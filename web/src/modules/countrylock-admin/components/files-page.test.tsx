@@ -1,9 +1,10 @@
 import type { ClFileDto } from '@shared/contract';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { installIntersectionObserver } from '@/test/intersection-observer';
 import { pickLink } from '@/test/link-field';
+import { mockMatchMedia } from '@/test/match-media';
 import { renderInRouter } from '@/test/render-in-router';
 
 const apiMock = vi.hoisted(() => vi.fn());
@@ -31,6 +32,9 @@ function file(id: string, path: string, overrides: Partial<ClFileDto> = {}): ClF
 }
 
 let files: ClFileDto[];
+let media: ReturnType<typeof mockMatchMedia> | undefined;
+let issues: { severity: 'error' | 'warning'; code: string; path?: string; message: string }[];
+let draftFails: boolean;
 const onSearchChange = vi.fn();
 
 beforeEach(() => {
@@ -42,9 +46,15 @@ beforeEach(() => {
     file('c', 'firmware/system.npk', { role: 'router', kind: 'binary', size: 5_000_000 }),
     file('d', 'lama/hapus.txt', { removed: true }),
   ];
+  issues = [];
+  draftFails = false;
   apiMock.mockReset();
   apiMock.mockImplementation(async (id: string, input: Record<string, unknown>) => {
     if (id === 'clFiles.list') return files;
+    if (id === 'clBundles.draft') {
+      if (draftFails) throw new Error('draf gagal');
+      return { issues };
+    }
     if (id === 'clFiles.remove') return null;
     if (id === 'clFiles.save') {
       return { ...file('n', String(input.path)), role: input.role, text: '' };
@@ -53,9 +63,140 @@ beforeEach(() => {
   });
 });
 
+afterEach(() => {
+  media?.restore();
+  media = undefined;
+});
+
 const page = (q = '') => renderInRouter(<FilesPage q={q} onSearchChange={onSearchChange} />);
 
 describe('FilesPage', () => {
+  test('dua area: Komputer dan Router jump, dengan keterangan folder transfer /temp', async () => {
+    await page();
+    expect(await screen.findByText(/^Komputer/)).toBeTruthy();
+    expect(screen.getByText(/^Router jump/)).toBeTruthy();
+    expect(
+      screen.getByText(/Berkas yang dikirim ke folder transfer \/temp di router jump saat inject/),
+    ).toBeTruthy();
+    expect(screen.getByText(/Pengaturan dan skrip yang dijalankan di komputer ini/)).toBeTruthy();
+  });
+
+  test('berkas ditampilkan dengan nama dasar di bawah folder; yang terhapus disembunyikan', async () => {
+    await page();
+    expect(await screen.findByText('mikrotik-ac.txt')).toBeTruthy();
+    expect(screen.getByText('MIKROTIK')).toBeTruthy();
+    expect(screen.getByText('XM.txt')).toBeTruthy();
+    expect(screen.getByText('system.npk')).toBeTruthy();
+    expect(screen.queryByText('hapus.txt')).toBeNull();
+    expect(screen.queryByText('lama')).toBeNull();
+  });
+
+  test('kolom Jenis menampilkan Teks atau Biner dan berkas router menampilkan tujuan /temp/<nama>', async () => {
+    await page();
+    await screen.findByText('system.npk');
+    expect(screen.getByRole('columnheader', { name: 'Jenis' })).toBeTruthy();
+    expect(screen.getAllByText('Teks').length).toBe(2);
+    expect(screen.getAllByText('Biner').length).toBe(1);
+    expect(screen.getByText('Dikirim ke folder transfer /temp/system.npk')).toBeTruthy();
+    expect(screen.getAllByText('Berkas router jump (/temp)').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Revisi 2').length).toBeGreaterThan(0);
+  });
+
+  test('melipat folder dan area lewat tombol panah dan lewat klik barisnya', async () => {
+    await page();
+    await screen.findByText('mikrotik-ac.txt');
+    await userEvent.click(screen.getByRole('button', { name: 'Lipat MIKROTIK' }));
+    expect(screen.queryByText('mikrotik-ac.txt')).toBeNull();
+    expect(screen.getByText('MIKROTIK')).toBeTruthy();
+    await userEvent.click(screen.getByText('MIKROTIK'));
+    expect(await screen.findByText('mikrotik-ac.txt')).toBeTruthy();
+    await userEvent.click(screen.getByText(/^Router jump/));
+    expect(screen.queryByText('system.npk')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Buka Router jump' })).toBeTruthy();
+  });
+
+  test('baris area dan folder tidak membuka halaman detail', async () => {
+    const { router } = await page();
+    await screen.findByText('mikrotik-ac.txt');
+    await userEvent.click(screen.getByText('UBIQUITI'));
+    expect(screen.queryByText('XM.txt')).toBeNull();
+    await userEvent.click(screen.getByText(/^Komputer/));
+    expect(screen.queryByText('mikrotik-ac.txt')).toBeNull();
+    expect(router.state.location.pathname).toBe('/');
+  });
+
+  test('Tambah berkas di sini pada folder MIKROTIK mengisi awalan dan peran skrip', async () => {
+    await page();
+    await userEvent.click(await screen.findByRole('button', { name: 'Skrip baru di MIKROTIK' }));
+    const dialog = await screen.findByRole('alertdialog');
+    expect((within(dialog).getByLabelText('Folder') as HTMLInputElement).value).toBe('MIKROTIK');
+    await userEvent.type(within(dialog).getByLabelText(/Nama berkas/), 'baru.txt');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Buat' }));
+    await waitFor(() =>
+      expect(apiMock).toHaveBeenCalledWith('clFiles.save', {
+        path: 'MIKROTIK/baru.txt',
+        role: 'script',
+        text: '',
+        message: 'Berkas dibuat',
+      }),
+    );
+  });
+
+  test('area Router jump menawarkan Berkas teks dan Unggah berkas', async () => {
+    await page();
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Tambah berkas di Router jump' }),
+    );
+    expect(
+      await screen.findByRole('menuitem', { name: 'Unggah berkas di Router jump' }),
+    ).toBeTruthy();
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Berkas teks di Router jump' }));
+    const dialog = await screen.findByRole('alertdialog');
+    await userEvent.type(within(dialog).getByLabelText(/Nama berkas/), 'system.cfg');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Buat' }));
+    await waitFor(() =>
+      expect(apiMock).toHaveBeenCalledWith(
+        'clFiles.save',
+        expect.objectContaining({ path: 'system.cfg', role: 'router' }),
+      ),
+    );
+  });
+
+  test('Unggah berkas pada folder router membuka dialog dengan pemilih berkas', async () => {
+    await page();
+    await userEvent.click(await screen.findByRole('button', { name: 'Tambah berkas di firmware' }));
+    await userEvent.click(
+      await screen.findByRole('menuitem', { name: 'Unggah berkas di firmware' }),
+    );
+    const dialog = await screen.findByRole('alertdialog');
+    expect((within(dialog).getByLabelText('Folder') as HTMLInputElement).value).toBe('firmware');
+    expect(within(dialog).getByRole('button', { name: 'Unggah' })).toBeTruthy();
+  });
+
+  test('tombol header Tambah berkas membuka dialog dengan pilihan area; tombol Unggah berkas biner sudah tiada', async () => {
+    await page();
+    await userEvent.click(await screen.findByRole('button', { name: 'Tambah berkas' }));
+    expect(screen.queryByRole('button', { name: 'Unggah berkas biner' })).toBeNull();
+    const dialog = await screen.findByRole('alertdialog');
+    expect((within(dialog).getByLabelText('Folder') as HTMLInputElement).value).toBe('');
+    await pickLink(within(dialog), 'Area', 'Router jump');
+    expect(within(dialog).getByLabelText('Cara menambah')).toBeTruthy();
+  });
+
+  test('Ganti berkas hanya untuk berkas biner', async () => {
+    await page();
+    await screen.findByText('system.npk');
+    expect(screen.getByRole('button', { name: 'Ganti berkas firmware/system.npk' })).toBeTruthy();
+    expect(
+      screen.queryByRole('button', { name: 'Ganti berkas MIKROTIK/mikrotik-ac.txt' }),
+    ).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Ganti berkas firmware/system.npk' }));
+    const dialog = await screen.findByRole('alertdialog');
+    expect((within(dialog).getByLabelText(/Nama berkas di bundel/) as HTMLInputElement).value).toBe(
+      'firmware/system.npk',
+    );
+  });
+
   test('berkas router menampilkan firmware pemakainya; kosong = belum dirujuk; skrip tidak punya keterangan ini', async () => {
     files = [
       file('r1', 'firmware/dipakai.npk', { role: 'router', kind: 'binary', usedBy: ['AC', 'XM'] }),
@@ -80,21 +221,36 @@ describe('FilesPage', () => {
     expect(screen.getByText(/Wajib ada; diubah lewat Pengaturan Router/)).toBeTruthy();
   });
 
-  test('menampilkan berkas hidup beserta peran, versi, dan ukuran; yang terhapus disembunyikan', async () => {
+  test('lencana per berkas dari temuan draf: merah bila ada error, kuning bila hanya peringatan', async () => {
+    issues = [
+      { severity: 'error', code: 'X', path: 'MIKROTIK/mikrotik-ac.txt', message: 'Rujukan rusak' },
+      { severity: 'warning', code: 'Y', path: 'UBIQUITI/XM.txt', message: 'Perlu dicek' },
+      { severity: 'warning', code: 'Z', path: 'UBIQUITI/XM.txt', message: 'Perlu dicek lagi' },
+      { severity: 'error', code: 'W', message: 'Tanpa jalur' },
+    ];
     await page();
-    expect(await screen.findByText('MIKROTIK/mikrotik-ac.txt')).toBeTruthy();
-    expect(screen.getByText('UBIQUITI/XM.txt')).toBeTruthy();
-    expect(screen.getByText('firmware/system.npk')).toBeTruthy();
-    expect(screen.queryByText('lama/hapus.txt')).toBeNull();
-    expect(screen.getAllByText('Skrip').length).toBeGreaterThan(0);
-    expect(screen.getAllByText('Berkas router').length).toBeGreaterThan(0);
-    expect(screen.getAllByText('Revisi 2').length).toBeGreaterThan(0);
+    const merah = await screen.findByTitle('Rujukan rusak');
+    expect(merah.textContent).toBe('1 peringatan');
+    expect(merah.className).toMatch(/destructive/);
+    const kuning = screen.getByTitle(/Perlu dicek Perlu dicek lagi/);
+    expect(kuning.textContent).toBe('2 peringatan');
+    expect(kuning.className).toMatch(/warning/);
+    expect(screen.queryByText('Tanpa jalur')).toBeNull();
   });
 
-  test('pencarian menyaring nama berkas di klien', async () => {
+  test('draf yang gagal dimuat tidak merusak halaman: berkas tampil tanpa lencana', async () => {
+    draftFails = true;
+    await page();
+    expect(await screen.findByText('mikrotik-ac.txt')).toBeTruthy();
+    expect(screen.queryByText(/peringatan$/)).toBeNull();
+  });
+
+  test('pencarian menyaring berkas di klien dan hanya menampilkan folder yang memuat hasil', async () => {
     await page('xm');
-    await screen.findByText('UBIQUITI/XM.txt');
-    expect(screen.queryByText('MIKROTIK/mikrotik-ac.txt')).toBeNull();
+    await screen.findByText('XM.txt');
+    expect(screen.getByText('UBIQUITI')).toBeTruthy();
+    expect(screen.queryByText('mikrotik-ac.txt')).toBeNull();
+    expect(screen.queryByText('MIKROTIK')).toBeNull();
   });
 
   test('hapus: konfirmasi dulu, lalu memanggil clFiles.remove', async () => {
@@ -106,50 +262,26 @@ describe('FilesPage', () => {
     await waitFor(() => expect(apiMock).toHaveBeenCalledWith('clFiles.remove', { id: 'b' }));
   });
 
-  test('Tambah berkas teks membuat berkas kosong lewat clFiles.save tanpa baseSeq', async () => {
-    await page();
-    await userEvent.click(await screen.findByRole('button', { name: 'Tambah berkas teks' }));
-    const dialog = await screen.findByRole('alertdialog');
-    await userEvent.type(within(dialog).getByLabelText(/Nama berkas/), 'MIKROTIK/baru.txt');
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Buat' }));
-    await waitFor(() =>
-      expect(apiMock).toHaveBeenCalledWith('clFiles.save', {
-        path: 'MIKROTIK/baru.txt',
-        role: 'script',
-        text: '',
-        message: 'Berkas dibuat',
-      }),
-    );
-  });
-
-  test('nama berkas tak sah ditolak di klien tanpa memanggil server', async () => {
-    await page();
-    await userEvent.click(await screen.findByRole('button', { name: 'Tambah berkas teks' }));
-    const dialog = await screen.findByRole('alertdialog');
-    await userEvent.type(within(dialog).getByLabelText(/Nama berkas/), 'a/../b.txt');
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Buat' }));
-    expect(await within(dialog).findByText(/tidak boleh memuat \. atau \.\./)).toBeTruthy();
-    expect(apiMock.mock.calls.some((call) => call[0] === 'clFiles.save')).toBe(false);
-  });
-
-  test('peran berkas baru dapat diganti ke berkas router teks', async () => {
-    await page();
-    await userEvent.click(await screen.findByRole('button', { name: 'Tambah berkas teks' }));
-    const dialog = await screen.findByRole('alertdialog');
-    await userEvent.type(within(dialog).getByLabelText(/Nama berkas/), 'system.cfg');
-    await pickLink(within(dialog), 'Peran', 'Berkas router (teks)');
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Buat' }));
-    await waitFor(() =>
-      expect(apiMock).toHaveBeenCalledWith(
-        'clFiles.save',
-        expect.objectContaining({ path: 'system.cfg', role: 'router' }),
-      ),
-    );
-  });
-
-  test('daftar kosong menampilkan keterangan', async () => {
+  test('daftar kosong tetap menampilkan kedua area dengan keterangan belum ada berkas', async () => {
     files = [];
     await page();
-    expect(await screen.findByText('Belum ada berkas.')).toBeTruthy();
+    expect(await screen.findByText(/^Komputer/)).toBeTruthy();
+    expect(screen.getByText(/^Router jump/)).toBeTruthy();
+    expect(screen.getAllByText(/Belum ada berkas\./).length).toBe(2);
+  });
+
+  test('ponsel (kartu): ketuk badan kartu area dan folder melipat/membuka, tidak membuka detail, dan tidak dihitung berkas', async () => {
+    media = mockMatchMedia(false);
+    const { router } = await page();
+    await screen.findByText('UBIQUITI');
+    await userEvent.click(screen.getByText('UBIQUITI'));
+    expect(screen.queryByText('XM.txt')).toBeNull();
+    await userEvent.click(screen.getByText('UBIQUITI'));
+    expect(await screen.findByText('XM.txt')).toBeTruthy();
+    await userEvent.click(screen.getByText(/^Router jump/));
+    expect(screen.queryByText('system.npk')).toBeNull();
+    expect(router.state.location.pathname).toBe('/');
+    // Hitungan di header hanya berkas yang tampil (2 berkas komputer), bukan baris area/folder.
+    expect(screen.getByText('2 berkas')).toBeTruthy();
   });
 });

@@ -19,6 +19,8 @@ export interface BinaryUploadDialogProps {
   onOpenChange: (open: boolean) => void;
   /** Jalur tetap (unggah versi baru berkas yang ada); kosong = nama dari pengguna (berkas baru). */
   fixedPath?: string;
+  /** Awalan folder untuk berkas baru ('' = akar); diabaikan bila `fixedPath` ada. */
+  folder?: string;
   /** Judul dialog; bawaan menurut `fixedPath`. */
   title?: string;
   onUploaded: (file: ClFileDto) => void;
@@ -32,10 +34,12 @@ export function BinaryUploadDialog({
   open,
   onOpenChange,
   fixedPath,
+  folder = '',
   title,
   onUploaded,
 }: BinaryUploadDialogProps) {
-  const [path, setPath] = useState(fixedPath ?? '');
+  const prefix = folder === '' ? '' : `${folder.replace(/\/+$/, '')}/`;
+  const [path, setPath] = useState(fixedPath ?? prefix);
   const [file, setFile] = useState<File | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [progress, setProgress] = useState<number | null>(null);
@@ -46,14 +50,14 @@ export function BinaryUploadDialog({
   // Dialog dibuka ulang = isian bersih.
   useEffect(() => {
     if (open) {
-      setPath(fixedPath ?? '');
+      setPath(fixedPath ?? prefix);
       setFile(null);
       setError(null);
       setProgress(null);
     } else {
       controller.current?.abort();
     }
-  }, [open, fixedPath]);
+  }, [open, fixedPath, prefix]);
 
   const pick = (files: File[]) => {
     const picked = files[0];
@@ -68,7 +72,9 @@ export function BinaryUploadDialog({
       return;
     }
     setFile(picked);
-    if (fixedPath === undefined && path.trim() === '') setPath(picked.name);
+    if (fixedPath === undefined && (path.trim() === '' || path === prefix)) {
+      setPath(`${prefix}${picked.name}`);
+    }
   };
 
   const submit = async (event: FormEvent) => {
@@ -116,7 +122,7 @@ export function BinaryUploadDialog({
       open={open}
       onOpenChange={onOpenChange}
       formId={FORM_ID}
-      title={title ?? (fixedPath === undefined ? 'Unggah berkas biner' : 'Unggah versi baru')}
+      title={title ?? (fixedPath === undefined ? 'Unggah berkas biner' : 'Ganti berkas')}
       description="Berkas diunggah ke Drive dan diteruskan ke router jump saat inject. Maksimal 64 MB."
       submitting={uploading}
       submitLabel="Unggah"

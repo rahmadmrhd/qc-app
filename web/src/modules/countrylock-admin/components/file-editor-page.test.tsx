@@ -287,7 +287,7 @@ describe('FileEditorPage: berkas biner', () => {
     expect(await screen.findByRole('tab', { name: 'Riwayat' })).toBeTruthy();
     expect(screen.queryByRole('tab', { name: 'Isi' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Simpan' })).toBeNull();
-    expect(screen.getByRole('button', { name: 'Unggah versi baru' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Ganti berkas' })).toBeTruthy();
     expect(await screen.findByRole('button', { name: 'Salin hash revisi 3' })).toBeTruthy();
     // Biner tidak punya diff dan tidak dapat "dikembalikan" dari daftar.
     expect(screen.queryByRole('button', { name: 'Bandingkan' })).toBeNull();

@@ -282,7 +282,7 @@ export function FileEditorPage({ fileId, onBack }: FileEditorPageProps) {
           {
             id: 'upload',
             action: 'upload',
-            label: 'Unggah versi baru',
+            label: 'Ganti berkas',
             primary: true,
             hidden: isText,
             onSelect: () => setUploadOpen(true),
