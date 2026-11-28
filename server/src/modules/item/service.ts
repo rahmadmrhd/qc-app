@@ -163,6 +163,7 @@ export function toItemDto(
     attachments: [...item.attachments],
     detail: item.detail,
     firmware: item.firmware,
+    parallelInject: item.parallelInject,
     proofRequired: item.proofRequired,
     proofMin: item.proofMin,
     boxSize: item.boxSize,
@@ -182,6 +183,7 @@ export function itemSnapshot(item: ItemView, detailHash?: string): Record<string
     model: item.model,
     isCountryLock: item.isCountryLock,
     firmware: item.firmware,
+    parallelInject: item.parallelInject,
     proofRequired: item.proofRequired,
     proofMin: item.proofMin,
     boxSize: item.boxSize,
@@ -642,6 +644,15 @@ async function resolveItemFirmware(
 }
 
 /**
+ * Bendera boleh inject paralel yang akan disimpan: hanya bermakna untuk item Country lock (selalu false bila bukan).
+ * Tidak dikirim (klien lama) = pertahankan nilai tersimpan (item baru: false).
+ */
+function resolveParallelInject(input: SaveItemInput, existing: ItemRecord | undefined): boolean {
+  if (!input.isCountryLock) return false;
+  return input.parallelInject ?? existing?.parallelInject ?? false;
+}
+
+/**
  * Bendera wajib foto bukti yang akan disimpan (spek 2026-11-18 §6.1): `proofMin` selalu 1 bila tidak wajib; dikirim di
  * luar rentang ditolak validator. Tidak dikirim (klien lama) = pertahankan nilai tersimpan (create: false dan 1).
  */
@@ -660,6 +671,7 @@ type ComparableItem = {
   model: string;
   isCountryLock: boolean;
   firmware: string;
+  parallelInject: boolean;
   proofRequired: boolean;
   proofMin: number;
   boxSize: number;
@@ -679,6 +691,7 @@ export function itemContentEquals(a: ComparableItem, b: ComparableItem): boolean
     a.model !== b.model ||
     a.isCountryLock !== b.isCountryLock ||
     a.firmware !== b.firmware ||
+    a.parallelInject !== b.parallelInject ||
     a.proofRequired !== b.proofRequired ||
     a.proofMin !== b.proofMin ||
     a.boxSize !== b.boxSize ||
@@ -976,6 +989,7 @@ export async function planItemWrite(
   }
   const key = itemKey(brand.name, input.model);
   const firmware = await resolveItemFirmware(env, input, brand.id, existing);
+  const parallelInject = resolveParallelInject(input, existing);
   const proof = resolveItemProof(input, existing);
   const id = existing?.id ?? options.id ?? newId();
   const owners = await loadNameOwners(env, input, key, id, existing);
@@ -999,6 +1013,7 @@ export async function planItemWrite(
     key,
     isCountryLock: input.isCountryLock,
     firmware,
+    parallelInject,
     proofRequired: proof.proofRequired,
     proofMin: proof.proofMin,
     boxSize: input.boxSize ?? existing?.boxSize ?? 0,

@@ -23,6 +23,7 @@ export interface ItemRecord {
   key: string;
   isCountryLock: boolean;
   firmware: string;
+  parallelInject: boolean;
   proofRequired: boolean;
   proofMin: number;
   boxSize: number;
@@ -46,6 +47,7 @@ export interface ItemRow {
   key: string;
   is_country_lock: string;
   firmware: string;
+  parallel_inject: number | string;
   proof_required: number | string;
   proof_min: number | string;
   box_size: number | string;
@@ -69,6 +71,7 @@ const ITEM_COLUMN_LIST = [
   '`key`',
   'is_country_lock',
   'firmware',
+  'parallel_inject',
   'proof_required',
   'proof_min',
   'box_size',
@@ -131,6 +134,7 @@ export function toItem(row: ItemRow): ItemRecord {
     key: row.key.trim(),
     isCountryLock: row.is_country_lock.trim() === 'true',
     firmware: row.firmware.trim(),
+    parallelInject: Number(row.parallel_inject) === 1,
     proofRequired: Number(row.proof_required) === 1,
     proofMin: Number(row.proof_min),
     boxSize: Number(row.box_size),
@@ -573,6 +577,7 @@ export function insertItemStmts(db: Db, item: ItemRecord): DbStatement[] {
     item.key,
     item.isCountryLock ? 'true' : 'false',
     item.firmware,
+    item.parallelInject ? 1 : 0,
     item.proofRequired ? 1 : 0,
     item.proofMin,
     item.boxSize,
@@ -589,7 +594,7 @@ export function insertItemStmts(db: Db, item: ItemRecord): DbStatement[] {
   statements.push(
     db
       .prepare(
-        `INSERT INTO items (id, brand_id, model, \`key\`, is_country_lock, firmware, proof_required, proof_min, box_size, aliases, alias_keys, accessories, attachments, detail_md, status, created_at, updated_at, updated_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO items (id, brand_id, model, \`key\`, is_country_lock, firmware, parallel_inject, proof_required, proof_min, box_size, aliases, alias_keys, accessories, attachments, detail_md, status, created_at, updated_at, updated_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .bind(...binds),
   );
@@ -614,7 +619,7 @@ export function updateItemStmts(
   statements.push(
     db
       .prepare(
-        `UPDATE items SET brand_id = ?, model = ?, \`key\` = ?, is_country_lock = ?, firmware = ?, proof_required = ?, proof_min = ?, box_size = ?, aliases = ?, alias_keys = ?, accessories = ?, attachments = ?, detail_md = ?, status = ?, ${CAS_UPDATED_AT_SET}, updated_by = ? WHERE id = ?`,
+        `UPDATE items SET brand_id = ?, model = ?, \`key\` = ?, is_country_lock = ?, firmware = ?, parallel_inject = ?, proof_required = ?, proof_min = ?, box_size = ?, aliases = ?, alias_keys = ?, accessories = ?, attachments = ?, detail_md = ?, status = ?, ${CAS_UPDATED_AT_SET}, updated_by = ? WHERE id = ?`,
       )
       .bind(
         item.brandId,
@@ -622,6 +627,7 @@ export function updateItemStmts(
         item.key,
         item.isCountryLock ? 'true' : 'false',
         item.firmware,
+        item.parallelInject ? 1 : 0,
         item.proofRequired ? 1 : 0,
         item.proofMin,
         item.boxSize,

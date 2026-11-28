@@ -22,6 +22,7 @@ const item: ItemDto = {
   model: 'AF 5XHD',
   isCountryLock: true,
   firmware: '',
+  parallelInject: false,
   proofRequired: false,
   proofMin: 1,
   boxSize: 0,
@@ -124,6 +125,17 @@ test('firmware tampil dengan label dari pilihan server; tanpa pilihan tampil kod
   unmount();
   await renderView({ item: withFirmware });
   expect(screen.getByText('af5xhd')).toBeInTheDocument();
+});
+
+test('Boleh inject paralel tampil Ya/Tidak untuk item Country lock dan tersembunyi untuk yang bukan', async () => {
+  const { unmount } = await renderView({
+    item: { ...item, isCountryLock: true, parallelInject: true },
+  });
+  expect(screen.getByText('Boleh inject paralel')).toBeInTheDocument();
+  expect(screen.getByText('Boleh inject paralel').nextElementSibling).toHaveTextContent('Ya');
+  unmount();
+  await renderView({ item: { ...item, isCountryLock: false, parallelInject: true } });
+  expect(screen.queryByText('Boleh inject paralel')).toBeNull();
 });
 
 test('tab terkendali: prop tab menentukan tab aktif', async () => {

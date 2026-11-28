@@ -901,6 +901,8 @@ export interface ItemDto extends ItemSummaryDto {
   detail: string;
   /** Kode firmware Country Lock (daftar dinamis `cl_firmwares`); '' = belum diisi atau bukan item Country lock. */
   firmware: string;
+  /** Tipe boleh di-inject paralel di aplikasi desktop (Multi-Device); hanya bermakna bila `isCountryLock`, selain itu false. */
+  parallelInject: boolean;
   /** Item wajib foto bukti pada Catat Serial (spek 2026-11-18); `proofMin` selalu 1 bila tidak wajib. */
   proofRequired: boolean;
   /** Jumlah foto bukti minimum (1 sampai `SERIAL_PROOF_LIMITS.perEntryMax`). */
@@ -925,6 +927,11 @@ export interface SaveItemInput {
    * lock atau kodenya tak berlaku bagi merk baru.
    */
   firmware?: string;
+  /**
+   * Boleh inject paralel (Multi-Device desktop); tidak dikirim = tak diubah (klien lama), item baru = false. Selalu
+   * disimpan false bila item bukan Country lock (nilai dikirim diabaikan, bukan galat).
+   */
+  parallelInject?: boolean;
   /** Wajib foto bukti; tidak dikirim = tak diubah (klien lama), item baru = false. */
   proofRequired?: boolean;
   /** Minimum foto (1 sampai 5); tidak dikirim = tak diubah, item baru = 1; disimpan 1 bila `proofRequired` salah. */

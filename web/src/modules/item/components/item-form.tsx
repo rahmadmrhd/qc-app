@@ -65,6 +65,7 @@ const TAB_FIELDS: Record<ItemFormTab, readonly (keyof ItemFieldErrors)[]> = {
     'businessUnitIds',
     'model',
     'firmware',
+    'parallelInject',
     'proofMin',
     'boxSize',
     'aliases',
@@ -453,6 +454,7 @@ export function ItemForm({
                   if (next !== true) {
                     form.setFieldValue('firmware', '');
                     clear('firmware');
+                    form.setFieldValue('parallelInject', false);
                   }
                 }}
               />
@@ -588,6 +590,38 @@ export function ItemForm({
               </form.Field>
             );
           }}
+        </form.Subscribe>
+        <form.Subscribe selector={(state) => state.values.isCountryLock}>
+          {(lock) =>
+            lock ? (
+              <form.Field name="parallelInject">
+                {(field) => (
+                  <div className="space-y-1.5">
+                    <div className="flex items-center gap-2">
+                      <Checkbox
+                        id="item-parallel-inject"
+                        checked={field.state.value}
+                        onCheckedChange={(next) => {
+                          field.handleChange(next === true);
+                          clear('parallelInject');
+                        }}
+                      />
+                      <Label htmlFor="item-parallel-inject" className="font-normal">
+                        Boleh inject paralel
+                      </Label>
+                    </div>
+                    <p className="text-xs text-muted-foreground">
+                      Dipakai mode Multi-Device di aplikasi desktop: Tipe ini boleh di-inject
+                      bersamaan di beberapa perangkat.
+                    </p>
+                    <FieldError
+                      errors={[...field.state.meta.errors, serverError('parallelInject')]}
+                    />
+                  </div>
+                )}
+              </form.Field>
+            ) : null
+          }
         </form.Subscribe>
         <form.Field name="aliasesText">
           {(field) => (

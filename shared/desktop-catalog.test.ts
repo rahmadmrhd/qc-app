@@ -51,6 +51,21 @@ describe('parseDesktopCatalog: brandId item', () => {
   });
 });
 
+describe('parseDesktopCatalog: parallelInject item', () => {
+  test('desktop atau server lama (tanpa field) tetap sah; boolean sah', () => {
+    expect(parseDesktopCatalog(catalogOf(item))).not.toBeNull();
+    expect(
+      parseDesktopCatalog(catalogOf({ ...item, parallelInject: true }))?.items[0]?.parallelInject,
+    ).toBe(true);
+    expect(parseDesktopCatalog(catalogOf({ ...item, parallelInject: false }))).not.toBeNull();
+  });
+  test('bukan boolean = katalog ditolak', () => {
+    for (const parallelInject of ['true', 1, null]) {
+      expect(parseDesktopCatalog(catalogOf({ ...item, parallelInject }))).toBeNull();
+    }
+  });
+});
+
 describe('parseDesktopCatalog: businessUnits pada item', () => {
   test('isi yang salah (null, id kosong, field bukan teks, bukan larik) = katalog ditolak; yang benar sah', () => {
     const ref = { id: 'b1', code: 'DEF', name: 'BU Bawaan' };

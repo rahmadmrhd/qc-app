@@ -171,6 +171,7 @@ test('mengirim brandId, businessUnitIds, dan nilai lengkap lainnya', async () =>
       model: 'ES 24 250W',
       isCountryLock: true,
       firmware: '',
+      parallelInject: false,
       proofRequired: false,
       proofMin: 1,
       boxSize: 0,
@@ -655,6 +656,35 @@ test('firmware: kolom hanya muncul saat Country lock dicentang; pilihan menurut 
       expect.objectContaining({ brandId: 'b1', isCountryLock: true, firmware: 'af5xhd' }),
     ),
   );
+});
+
+test('boleh inject paralel: centang hanya muncul saat Country lock; ikut terkirim; mati dan hilang saat Country lock dilepas', async () => {
+  const { onSubmit } = renderForm();
+  expect(screen.queryByRole('checkbox', { name: 'Boleh inject paralel' })).not.toBeInTheDocument();
+  await pickBrand('Ubiquiti');
+  await userEvent.type(screen.getByLabelText('Tipe'), 'AF-5XHD');
+  await userEvent.click(screen.getByRole('checkbox', { name: 'Country lock (wajib)' }));
+  const parallel = screen.getByRole('checkbox', { name: 'Boleh inject paralel' });
+  expect(parallel).not.toBeChecked();
+  await userEvent.click(parallel);
+  await userEvent.click(screen.getByRole('button', { name: 'Simpan' }));
+  await waitFor(() =>
+    expect(onSubmit).toHaveBeenCalledWith(
+      expect.objectContaining({ isCountryLock: true, parallelInject: true }),
+    ),
+  );
+  // Lepas Country lock: centang hilang dan nilainya direset ke mati.
+  await userEvent.click(screen.getByRole('checkbox', { name: 'Country lock (wajib)' }));
+  expect(screen.queryByRole('checkbox', { name: 'Boleh inject paralel' })).not.toBeInTheDocument();
+  await userEvent.click(screen.getByRole('button', { name: 'Simpan' }));
+  await waitFor(() =>
+    expect(onSubmit).toHaveBeenLastCalledWith(
+      expect.objectContaining({ isCountryLock: false, parallelInject: false }),
+    ),
+  );
+  // Dicentang lagi: tidak kembali otomatis menyala.
+  await userEvent.click(screen.getByRole('checkbox', { name: 'Country lock (wajib)' }));
+  expect(screen.getByRole('checkbox', { name: 'Boleh inject paralel' })).not.toBeChecked();
 });
 
 test('firmware dikosongkan saat Country lock dimatikan atau merk diganti ke merk yang kodenya tak berlaku', async () => {

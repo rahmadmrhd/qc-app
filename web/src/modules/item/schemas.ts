@@ -13,6 +13,7 @@ export const ITEM_FIELD_KEYS = [
   'businessUnitIds',
   'model',
   'firmware',
+  'parallelInject',
   'proofMin',
   'boxSize',
   'aliases',
@@ -81,6 +82,8 @@ export const itemFormSchema = z
       ),
     isCountryLock: z.boolean(),
     firmware: z.string(),
+    /** Boleh inject paralel (Multi-Device desktop); hanya bermakna bila `isCountryLock`. */
+    parallelInject: z.boolean(),
     proofRequired: z.boolean(),
     /** Hanya bermakna bila `proofRequired`; kolom kosong atau di luar rentang ditolak lewat `superRefine` di bawah. */
     proofMin: z.number(`Minimum foto harus 1–${SERIAL_PROOF_LIMITS.perEntryMax}`),
@@ -204,6 +207,7 @@ export function toItemFormDefaults(item?: ItemDto): ItemFormInput {
     model: item?.model ?? '',
     isCountryLock: item?.isCountryLock ?? false,
     firmware: item?.firmware ?? '',
+    parallelInject: item?.parallelInject ?? false,
     proofRequired: item?.proofRequired ?? false,
     proofMin: item?.proofMin ?? 1,
     boxSize: item?.boxSize ?? 0,
@@ -233,6 +237,7 @@ export function toSaveItemInput(
     model: values.model.trim(),
     isCountryLock: values.isCountryLock,
     firmware: values.isCountryLock ? values.firmware : '',
+    parallelInject: values.isCountryLock && values.parallelInject,
     proofRequired: values.proofRequired,
     proofMin: values.proofRequired ? values.proofMin : 1,
     boxSize: values.boxSize,

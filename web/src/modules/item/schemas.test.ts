@@ -8,6 +8,7 @@ const valid = {
   model: 'ES 24 250W',
   isCountryLock: false,
   firmware: '',
+  parallelInject: false,
   proofRequired: false,
   proofMin: 1,
   boxSize: 0,
@@ -193,6 +194,7 @@ test('toSaveItemInput merapikan teks dan mengubah nama lain menjadi daftar; id h
     model: 'ES 24',
     isCountryLock: false,
     firmware: '',
+    parallelInject: false,
     proofRequired: false,
     proofMin: 1,
     boxSize: 0,
@@ -222,6 +224,7 @@ const baseItem = {
   model: 'ES 24',
   isCountryLock: true,
   firmware: '',
+  parallelInject: false,
   proofRequired: false,
   proofMin: 1,
   boxSize: 0,
@@ -273,6 +276,7 @@ test('toItemFormDefaults: kosong tanpa item; dari item menggabungkan nama lain p
     model: '',
     isCountryLock: false,
     firmware: '',
+    parallelInject: false,
     proofRequired: false,
     proofMin: 1,
     boxSize: 0,
@@ -286,6 +290,7 @@ test('toItemFormDefaults: kosong tanpa item; dari item menggabungkan nama lain p
     brandId: 'b1',
     isCountryLock: true,
     firmware: '',
+    parallelInject: false,
     aliasesText: 'ES24\nAirFiber',
     stickerPhotos: [
       {
@@ -332,6 +337,7 @@ test('toSaveItemInput menyertakan expectedUpdatedAt hanya untuk ubah', () => {
     model: 'ES',
     isCountryLock: false,
     firmware: '',
+    parallelInject: false,
     proofRequired: false,
     proofMin: 1,
     boxSize: 0,
@@ -385,4 +391,17 @@ test('pcs per kardus: 0 sampai 1000 bilangan bulat, dikirim apa adanya', () => {
     expect(messages({ boxSize }).length).toBeGreaterThan(0);
   }
   expect(toItemFormDefaults({ ...baseItem, boxSize: 24 })).toMatchObject({ boxSize: 24 });
+});
+
+test('boleh inject paralel: dikirim hanya untuk item Country lock; default dari ItemDto', () => {
+  const on = itemFormSchema.parse({ ...valid, isCountryLock: true, parallelInject: true });
+  expect(toSaveItemInput(on)).toMatchObject({ isCountryLock: true, parallelInject: true });
+  // Country lock dilepas: nilai terkirim mati walau form masih memegang true.
+  const off = itemFormSchema.parse({ ...valid, isCountryLock: false, parallelInject: true });
+  expect(toSaveItemInput(off)).toMatchObject({ isCountryLock: false, parallelInject: false });
+  expect(toItemFormDefaults()).toMatchObject({ parallelInject: false });
+  expect(toItemFormDefaults({ ...baseItem, parallelInject: true })).toMatchObject({
+    parallelInject: true,
+  });
+  expect(messages({ parallelInject: 'ya' }).length).toBeGreaterThan(0);
 });

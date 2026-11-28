@@ -131,6 +131,11 @@ export function ItemDetailView({
             { label: 'Country lock', value: item.isCountryLock ? 'Ya' : 'Tidak' },
             { label: 'Firmware', value: firmwareLabel, hidden: !item.isCountryLock },
             {
+              label: 'Boleh inject paralel',
+              value: item.parallelInject ? 'Ya' : 'Tidak',
+              hidden: !item.isCountryLock,
+            },
+            {
               label: 'Wajib foto bukti',
               value: item.proofRequired ? `Ya (min ${item.proofMin})` : 'Tidak',
             },

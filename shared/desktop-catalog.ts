@@ -51,6 +51,8 @@ export interface CatalogItemDto {
    * dan pembaca lama mengabaikannya.
    */
   brandId?: string;
+  /** Tipe boleh di-inject paralel (Multi-Device). Opsional: server lama tidak mengirimnya (dibaca false). */
+  parallelInject?: boolean;
   businessUnits: BusinessUnitRefDto[];
   /** Stiker yang berlaku bagi item menurut aturan jenis (stiker aktif; urut nama), sudah diselesaikan server. */
   stickerIds: string[];
@@ -164,6 +166,7 @@ function validItem(entry: unknown): boolean {
     isArrayOf(entry.aliases, 100, isString) &&
     (entry.firmware === undefined ||
       (isString(entry.firmware) && entry.firmware.length <= FIRMWARE_CODE_MAX)) &&
+    (entry.parallelInject === undefined || typeof entry.parallelInject === 'boolean') &&
     (entry.brandId === undefined ||
       (isString(entry.brandId) && entry.brandId !== '' && entry.brandId.length <= BRAND_ID_MAX)) &&
     isArrayOf(entry.businessUnits, CATALOG_LIMITS.targets, validRef) &&
