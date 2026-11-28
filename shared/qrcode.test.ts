@@ -404,7 +404,7 @@ describe('parseDriveFileId', () => {
     expect(parseDriveFileId(`https://drive.google.com.evil.com/file/d/${id}/view`)).toBeNull();
     expect(parseDriveFileId('abc')).toBeNull();
     expect(parseDriveFileId('')).toBeNull();
-    expect(parseDriveFileId('https://drive.google.com/drive/folders/' + id)).toBeNull();
+    expect(parseDriveFileId(`https://drive.google.com/drive/folders/${id}`)).toBeNull();
   });
 });
 

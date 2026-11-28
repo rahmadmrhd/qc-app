@@ -24,7 +24,10 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { HandoverStatusBadge } from '@/modules/handover/components/handover-status-badge';
 import { WysiwygEditor } from '@/modules/markdown/wysiwyg-editor';
-import { StickerChecklist, type StickerListState } from '@/modules/serial/components/sticker-checklist';
+import {
+  StickerChecklist,
+  type StickerListState,
+} from '@/modules/serial/components/sticker-checklist';
 import { todayWib } from '@/modules/serial/lib/locations';
 import { serialStickerOptionsQueryOptions } from '@/modules/serial/queries';
 import {

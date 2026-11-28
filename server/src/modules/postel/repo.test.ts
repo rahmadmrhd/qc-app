@@ -319,7 +319,7 @@ describe('postel_numbers', () => {
     ]);
     await parkPostelNumberKeyStmt(env.DB, longId, 'p1').run();
     const parked = (await listPostelNumbers(env.DB, ['p1'])).find((row) => row.id === longId);
-    expect(parked?.numberKey).toBe('#' + 'x'.repeat(99));
+    expect(parked?.numberKey).toBe(`#${'x'.repeat(99)}`);
   });
 
   test('deletePostelNumberStmt hanya menghapus nomor milik catatannya', async () => {

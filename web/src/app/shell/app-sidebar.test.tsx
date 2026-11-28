@@ -46,7 +46,7 @@ vi.mock('@/modules/guide/lib/use-offered-guides', () => ({
 import { SidebarProvider } from '@/components/ui/sidebar';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { AppSidebar } from './app-sidebar';
-import { readSidebarState, SIDEBAR_STORAGE_KEY } from './sidebar-state';
+import { SIDEBAR_STORAGE_KEY } from './sidebar-state';
 
 function offer(id: string, halaman: string): { entry: GuideEntry; stepCount: number } {
   return {

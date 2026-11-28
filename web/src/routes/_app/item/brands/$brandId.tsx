@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query';
-import { createFileRoute, useNavigate } from '@tanstack/react-router';
+import { createFileRoute } from '@tanstack/react-router';
 import { useState } from 'react';
 import { toast } from 'sonner';
 import { PageContent } from '@/components/page/page-container';
@@ -49,7 +49,6 @@ function isMissing(error: unknown): boolean {
 
 function BrandDetailPage() {
   const { brandId } = Route.useParams();
-  const navigate = useNavigate();
   const stack = useStackNavigation();
   const queryClient = useQueryClient();
   const me = useMe();
