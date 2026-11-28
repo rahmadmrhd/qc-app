@@ -731,10 +731,11 @@ test('serial recorded tanpa rujukan terbaca tetap berlencana Tercatat WH; rujuka
   await renderPage();
   const row1 = (await screen.findByText('REC1')).closest('tr') as HTMLElement;
   expect(row1).toHaveTextContent('Tercatat WH');
-  expect(row1).toHaveTextContent('Pernah keluar di BU lain');
+  // Badge "Pernah keluar di BU lain" tidak lagi ditampilkan pada baris.
+  expect(row1).not.toHaveTextContent('Pernah keluar di BU lain');
   const row2 = screen.getByText('REC2').closest('tr') as HTMLElement;
   expect(row2).toHaveTextContent('Tercatat WH');
-  expect(row2).toHaveTextContent(/Pernah keluar di BU lain \(BU Z, /);
+  expect(row2).not.toHaveTextContent('Pernah keluar di BU lain');
 });
 
 function seedOneNewRow() {

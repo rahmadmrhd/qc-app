@@ -1552,6 +1552,8 @@ export interface WarehouseSerialDto {
   recorded: boolean;
   /** Nomor riwayat pengeluaran selesai yang mencatat serial ini pada BU terbaca pemanggil. */
   recordedNumbers?: string[];
+  /** Sama dengan `recordedNumbers`, plus id riwayat (untuk tautan ke halaman detail). */
+  recordedDispatches?: { id: string; number: string }[];
   /** Maks. 20 terbaru untuk BU terbaca (lengkap) + maks. 20 untuk BU tak terbaca (hanya `buCode` dan `dispatchedOn`). */
   dispatches: WarehouseDispatchRefDto[];
   /** Hanya bila input `orderId` dikirim: serial sudah ada di SO itu (pengeluaran pending atau selesai). */

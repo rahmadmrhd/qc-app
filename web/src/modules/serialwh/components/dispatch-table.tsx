@@ -1,5 +1,6 @@
 import type { WarehouseItemOptionDto, WarehouseSerialDto } from '@shared/contract';
 import type { SerialStatus } from '@shared/serials';
+import { Link } from '@tanstack/react-router';
 import { type MutableRefObject, useEffect, useMemo, useRef, useState } from 'react';
 import { type DataColumn, DataTable } from '@/components/data-table';
 import type { RowSelection } from '@/components/data-table/use-row-selection';
@@ -46,6 +47,7 @@ interface TableRow {
   isNew: boolean;
   recorded: boolean;
   recordedNumbers: string[];
+  recordedDispatches: { id: string; number: string }[];
   needsProof: boolean;
   warnings: RowWarning[];
   /** "SO-1, 12 Nov 2026" dari pengeluaran sebelumnya di BU sama. */
@@ -137,11 +139,22 @@ function RowBadges({ row }: { row: TableRow }) {
           Draf baru
         </Badge>
       ) : null}
-      {row.recorded ? (
+      {row.recordedDispatches.length > 0 ? (
+        row.recordedDispatches.map((dispatch) => (
+          <Link
+            key={dispatch.id}
+            to="/serial/gudang/riwayat/$dispatchId"
+            params={{ dispatchId: dispatch.id }}
+            className="no-underline"
+          >
+            <Badge color="info" variant="soft">
+              {dispatch.number}
+            </Badge>
+          </Link>
+        ))
+      ) : row.recorded ? (
         <Badge color="info" variant="soft">
-          {row.recordedNumbers.length > 0
-            ? `Tercatat WH (${row.recordedNumbers.join(', ')})`
-            : 'Tercatat WH'}
+          Tercatat WH
         </Badge>
       ) : null}
       {row.needsProof ? (
@@ -149,24 +162,18 @@ function RowBadges({ row }: { row: TableRow }) {
           Butuh foto
         </Badge>
       ) : null}
-      {row.warnings.map((warning) => {
-        const detail =
-          warning === 'prior_same_bu'
-            ? row.priorSameDetail
-            : warning === 'prior_other_bu'
-              ? row.priorOtherDetail
-              : '';
-        return (
-          <Badge
-            key={warning}
-            color={warning === 'prior_other_bu' ? 'info' : 'warning'}
-            variant="outline"
-          >
-            {WARNING_LABEL[warning]}
-            {detail ? ` (${detail})` : ''}
-          </Badge>
-        );
-      })}
+      {row.warnings
+        // "Pernah keluar di BU lain" dihilangkan dari baris: sudah terwakili badge "Tercatat WH" (per kode riwayat).
+        .filter((warning) => warning !== 'prior_other_bu')
+        .map((warning) => {
+          const detail = warning === 'prior_same_bu' ? row.priorSameDetail : '';
+          return (
+            <Badge key={warning} color="warning" variant="outline">
+              {WARNING_LABEL[warning]}
+              {detail ? ` (${detail})` : ''}
+            </Badge>
+          );
+        })}
       {row.reason ? (
         <Badge color="destructive" variant="soft">
           {row.reason}
@@ -229,6 +236,7 @@ export function DispatchTable({
           isNew: true,
           recorded: false,
           recordedNumbers: [],
+          recordedDispatches: [],
           needsProof: item?.proofRequired === true,
           warnings: rowWarnings(row, context),
           priorSameDetail: '',
@@ -251,6 +259,7 @@ export function DispatchTable({
         isNew: false,
         recorded: snapshot.recorded,
         recordedNumbers: snapshot.recordedNumbers ?? [],
+        recordedDispatches: snapshot.recordedDispatches ?? [],
         needsProof: snapshot.needsProof,
         warnings: rowWarnings(row, context),
         priorSameDetail: priorSameDetailOf(snapshot, formBuId),
@@ -276,6 +285,7 @@ export function DispatchTable({
           isNew: false,
           recorded: dto.recorded,
           recordedNumbers: dto.recordedNumbers ?? [],
+          recordedDispatches: dto.recordedDispatches ?? [],
           needsProof: dto.needsProof,
           warnings: eligible ? snapshotWarnings(dto, context) : [],
           priorSameDetail: priorSameDetailOf(dto, formBuId),
