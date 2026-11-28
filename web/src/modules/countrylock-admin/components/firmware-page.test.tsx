@@ -135,6 +135,24 @@ describe('FirmwarePage', () => {
     expect(screen.getByRole('button', { name: 'Ubah AC' })).toBeTruthy();
   });
 
+  test('form firmware tidak memuat panel rujukan skrip; skrip terpilih hanya punya tautan Buka skrip', async () => {
+    await page();
+    await userEvent.click(await screen.findByRole('button', { name: 'Ubah AC' }));
+    const dialog = await screen.findByRole('alertdialog');
+    const link = await within(dialog).findByRole('link', { name: 'Buka skrip' });
+    expect(link.getAttribute('href')).toContain('s1');
+    expect(within(dialog).queryByText('Yang dirujuk skrip ini')).toBeNull();
+    expect(within(dialog).queryByRole('button', { name: /^Unggah/ })).toBeNull();
+  });
+
+  test('tanpa skrip terpilih tidak ada tautan Buka skrip', async () => {
+    await page();
+    await userEvent.click(await screen.findByRole('button', { name: 'Ubah AX' }));
+    const dialog = await screen.findByRole('alertdialog');
+    await within(dialog).findByLabelText(/Kode/);
+    expect(within(dialog).queryByRole('link', { name: 'Buka skrip' })).toBeNull();
+  });
+
   test('Tambah firmware: Merk lewat BrandField dan skrip dari berkas role skrip saja, tanpa paralel, lalu clFirmwares.save', async () => {
     await page();
     await userEvent.click(await screen.findByRole('button', { name: 'Tambah firmware' }));

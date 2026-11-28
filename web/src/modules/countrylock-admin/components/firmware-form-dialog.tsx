@@ -2,6 +2,7 @@ import type { ClFirmwareDto } from '@shared/contract';
 import { FIRMWARE_CODE_MAX } from '@shared/countrylock-bundle';
 import { hasControlChars } from '@shared/text';
 import { useQuery } from '@tanstack/react-query';
+import { Link } from '@tanstack/react-router';
 import { type FormEvent, useEffect, useMemo, useState } from 'react';
 import { toast } from 'sonner';
 import { FormDialogShell } from '@/components/form-dialog-shell';
@@ -63,6 +64,13 @@ export function FirmwareFormDialog({
         .sort((a, b) => a.label.localeCompare(b.label)),
     [files.data],
   );
+
+  const selectedScript =
+    scriptPath === null
+      ? undefined
+      : (files.data ?? []).find(
+          (file) => !file.removed && file.role === 'script' && file.path === scriptPath,
+        );
 
   const identityLocked = firmware !== null && firmware.inUseCount > 0;
 
@@ -173,6 +181,15 @@ export function FirmwareFormDialog({
           loading={files.isPending}
           placeholder="Pilih berkas skrip (boleh dikosongkan)"
         />
+        {selectedScript === undefined ? null : (
+          <Link
+            to="/countrylock/files/$fileId"
+            params={{ fileId: selectedScript.id }}
+            className="-mt-2 inline-block text-sm underline"
+          >
+            Buka skrip
+          </Link>
+        )}
         <div className="space-y-1.5">
           <Label htmlFor="cl-fw-sort">Urutan</Label>
           <Input

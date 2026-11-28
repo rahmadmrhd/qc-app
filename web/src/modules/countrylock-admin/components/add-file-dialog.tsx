@@ -45,6 +45,8 @@ export interface AddFileDialogProps {
   folder: string;
   /** Cara awal untuk area Router jump; area Komputer selalu skrip teks. */
   mode?: AddFileMode;
+  /** Nama berkas yang sudah terisi saat dialog dibuka (mis. nama rujukan /temp dari skrip). */
+  initialName?: string;
   /** Berkas sudah dibuat (teks kosong revisi 1, atau biner terunggah); pemanggil membukanya. */
   onCreated: (file: ClFileDto) => void;
 }
@@ -67,6 +69,7 @@ export function AddFileDialog({
   chooseArea = false,
   folder,
   mode,
+  initialName = '',
   onCreated,
 }: AddFileDialogProps) {
   const files = useQuery({ ...filesQueryOptions(), enabled: open });
@@ -87,7 +90,7 @@ export function AddFileDialog({
     if (open) {
       setArea(initialArea);
       setFolderText(folder);
-      setName('');
+      setName(initialName);
       setChosen(mode ?? 'text');
       setFile(null);
       setProgress(null);
@@ -95,7 +98,7 @@ export function AddFileDialog({
     } else {
       controller.current?.abort();
     }
-  }, [open, initialArea, folder, mode]);
+  }, [open, initialArea, folder, mode, initialName]);
 
   const existing = files.data ?? [];
   const suggestions = folderSuggestions(existing, area).slice(0, SUGGESTIONS_MAX);

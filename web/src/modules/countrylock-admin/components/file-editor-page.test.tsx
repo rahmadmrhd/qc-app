@@ -1,5 +1,10 @@
-import type { ClFileDetailDto, ClRevisionDetailDto, ClRevisionDto } from '@shared/contract';
-import { screen, waitFor, within } from '@testing-library/react';
+import type {
+  ClFileDetailDto,
+  ClFileDto,
+  ClRevisionDetailDto,
+  ClRevisionDto,
+} from '@shared/contract';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 import { ApiError } from '@/lib/api/api-error';
@@ -86,15 +91,19 @@ const REVISIONS: ClRevisionDto[] = [
 ];
 
 let current: ClFileDetailDto;
+let listed: ClFileDto[] = [];
 const onBack = vi.fn();
 
 beforeEach(() => {
   installIntersectionObserver();
   current = detail();
+  listed = [];
   onBack.mockReset();
   apiMock.mockReset();
   apiMock.mockImplementation(async (id: string, input: Record<string, unknown>) => {
     if (id === 'clFiles.get') return current;
+    if (id === 'clFiles.list') return listed;
+    if (id === 'clBundles.draft') return { issues: [] };
     if (id === 'clFiles.history') return REVISIONS;
     if (id === 'clFiles.revision') {
       const seq = Number(input.seq);
@@ -316,5 +325,32 @@ describe('FileEditorPage: berkas tak ada', () => {
     expect(await screen.findByText('Berkas tidak ditemukan')).toBeTruthy();
     await userEvent.click(screen.getByRole('button', { name: 'Kembali ke daftar berkas' }));
     expect(onBack).toHaveBeenCalled();
+  });
+});
+
+describe('FileEditorPage: panel rujukan skrip', () => {
+  test('berkas skrip menampilkan panel di tab Isi dan menghitung dari teks yang belum disimpan', async () => {
+    await page();
+    expect(
+      await screen.findByRole('region', { name: 'Rujukan dan peringatan skrip' }),
+    ).toBeTruthy();
+    expect(screen.getByText('Tidak merujuk berkas /temp.')).toBeTruthy();
+    fireEvent.change(await editor(), { target: { value: '/file get {nope} /temp/os.npk' } });
+    expect(await screen.findByText('{nope} tidak dikenal')).toBeTruthy();
+    expect(screen.getByText('/temp/os.npk')).toBeTruthy();
+  });
+
+  test('berkas router dan settings.json tidak menampilkan panel skrip', async () => {
+    current = detail({ role: 'router', kind: 'binary', text: null, path: 'fw/os.npk' });
+    await page();
+    await screen.findByRole('tab', { name: 'Riwayat' });
+    expect(screen.queryByRole('region', { name: 'Rujukan dan peringatan skrip' })).toBeNull();
+  });
+
+  test('settings.json tidak memakai panel skrip', async () => {
+    current = detail({ role: 'settings', path: 'settings.json' });
+    await page();
+    await screen.findByLabelText('Isi settings.json');
+    expect(screen.queryByRole('region', { name: 'Rujukan dan peringatan skrip' })).toBeNull();
   });
 });
