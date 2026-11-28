@@ -121,11 +121,10 @@ const WORST: Inputs = {
   },
   'clFirmwares.save': {
     id: UUID,
-    brand: 'ubiquiti',
+    brandId: UUID,
     code: 'c'.repeat(FIRMWARE_CODE_MAX),
     label: text(120),
     scriptPath: 'p'.repeat(CL_PATH_MAX),
-    parallel: true,
     sort: 999_999_999,
     expectedUpdatedAt: STAMP,
   },

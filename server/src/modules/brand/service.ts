@@ -16,6 +16,7 @@ import {
 } from '@server/core/soft-delete';
 import type { UserContext } from '@server/modules/access/context';
 import { batchWrite, mapDuplicateError } from '@server/modules/access/repo';
+import { brandUsedByCountryLock } from '@server/modules/countrylock/repo';
 import type {
   BatchResult,
   IdBatchInput,
@@ -446,16 +447,22 @@ export function planBrandStatus(
   };
 }
 
-/** Perencana hapus lunak: hanya merk Nonaktif; sudah terhapus = `unchanged` (tanpa audit; `deleted_at` asli utuh). */
-export function planBrandRemove(
+/**
+ * Perencana hapus lunak: hanya merk Nonaktif yang tak dipakai Country Lock (firmware hidup atau profil di draf
+ * `settings.json` terbaru; `CONFLICT` generik); sudah terhapus = `unchanged` (tanpa audit; `deleted_at` asli utuh).
+ */
+export async function planBrandRemove(
   env: Env,
   found: LoadedBrand,
   actor: ActorRef,
-): PlanOutcome<RemoveResult> {
+): Promise<PlanOutcome<RemoveResult>> {
   const { brand } = found;
   if (brand.deletedAt !== '') return { unchanged: { id: brand.id } };
   if (brand.status !== 'inactive') {
     throw appError('CONFLICT', 'Nonaktifkan merk dulu sebelum dihapus');
+  }
+  if (await brandUsedByCountryLock(env.DB, brand.id)) {
+    throw appError('CONFLICT', 'Merk masih dipakai Country Lock (firmware atau profil)');
   }
   const now = nowIso(env);
   return {

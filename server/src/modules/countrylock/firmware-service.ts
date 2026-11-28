@@ -5,6 +5,7 @@ import type { Env } from '@server/core/env';
 import { nowIso } from '@server/core/env';
 import { appError, staleError } from '@server/core/errors';
 import { newId } from '@server/core/id';
+import { liveWhere } from '@server/core/soft-delete';
 import { readObject } from '@server/core/validate';
 import { mapDuplicateError } from '@server/modules/access/repo';
 import type {
@@ -14,7 +15,7 @@ import type {
   RemoveClFirmwareInput,
   SaveClFirmwareInput,
 } from '@shared/contract';
-import { CL_PATH_MAX, FIRMWARE_CODE_MAX } from '@shared/countrylock-bundle';
+import { CL_PATH_MAX, type ClDriver, FIRMWARE_CODE_MAX } from '@shared/countrylock-bundle';
 import { hasControlChars } from '@shared/text';
 import {
   CL_CONFLICTS,
@@ -24,23 +25,35 @@ import {
   firmwareUseCounts,
   getFileByPath,
   getFirmwareById,
+  liveBrandNames,
 } from './repo';
 
-const BRANDS = ['mikrotik', 'ubiquiti'] as const;
+const DRIVERS: readonly ClDriver[] = ['mikrotik', 'ubiquiti'];
 const LABEL_MAX = 120;
 const MAX_ID_LENGTH = 100;
 const SORT_MAX = 1_000_000_000;
 const STALE_MESSAGE = 'Firmware sudah diubah orang lain. Muat ulang lalu coba lagi.';
 const NOT_FOUND_MESSAGE = 'Firmware tidak ditemukan';
 const IN_USE_MESSAGE = 'Firmware masih dipakai item';
+const BRAND_NOT_FOUND_MESSAGE = 'Merk tidak ditemukan';
 
 // --- Validasi ----------------------------------------------------------------------------------------------------
 
 export function validateListFirmwareOptions(raw: unknown): ListClFirmwareOptionsInput {
   const reader = readObject(raw);
-  const brand = reader.oneOf('brand', BRANDS);
+  const rawBrand = reader.raw('brand');
+  const brandId = reader.str('brandId', { max: MAX_ID_LENGTH });
+  let brand: ClDriver | undefined;
+  if (rawBrand !== undefined && rawBrand !== null) {
+    if (typeof rawBrand !== 'string' || !DRIVERS.includes(rawBrand as ClDriver)) {
+      reader.fail('brand', 'Merk tidak dikenal');
+    } else {
+      brand = rawBrand as ClDriver;
+    }
+  }
+  if (brandId === '' && brand === undefined) reader.fail('brandId', 'Merk wajib dipilih');
   reader.done();
-  return { brand };
+  return { ...(brandId === '' ? {} : { brandId }), ...(brand === undefined ? {} : { brand }) };
 }
 
 export function validateRemoveClFirmware(raw: unknown): RemoveClFirmwareInput {
@@ -53,7 +66,7 @@ export function validateRemoveClFirmware(raw: unknown): RemoveClFirmwareInput {
 export function validateSaveClFirmware(raw: unknown): SaveClFirmwareInput {
   const reader = readObject(raw);
   const id = reader.optionalId('id');
-  const brand = reader.oneOf('brand', BRANDS);
+  const brandId = reader.str('brandId', { required: true, max: MAX_ID_LENGTH });
   const code = reader.str('code', { required: true, max: FIRMWARE_CODE_MAX });
   if (code !== '' && hasControlChars(code)) reader.fail('code', 'Kode firmware tidak valid');
   const label = reader.str('label', { required: true, max: LABEL_MAX });
@@ -71,8 +84,8 @@ export function validateSaveClFirmware(raw: unknown): SaveClFirmwareInput {
       scriptPath = rawScript;
     }
   }
-  const rawParallel = reader.raw('parallel');
-  if (typeof rawParallel !== 'boolean') reader.fail('parallel', 'Harus berupa ya/tidak');
+  // Klien lama masih mengirim `parallel` (kini melekat pada Tipe): dibaca agar tak dianggap kunci asing, nilainya diabaikan.
+  reader.raw('parallel');
   const rawSort = reader.raw('sort');
   let sort = 0;
   if (typeof rawSort !== 'number' || !Number.isInteger(rawSort) || Math.abs(rawSort) > SORT_MAX) {
@@ -84,11 +97,10 @@ export function validateSaveClFirmware(raw: unknown): SaveClFirmwareInput {
   reader.done();
   return {
     ...(id === undefined ? {} : { id }),
-    brand,
+    brandId,
     code,
     label,
     scriptPath,
-    parallel: rawParallel as boolean,
     sort,
     ...(expectedUpdatedAt === '' ? {} : { expectedUpdatedAt }),
   };
@@ -96,32 +108,68 @@ export function validateSaveClFirmware(raw: unknown): SaveClFirmwareInput {
 
 // --- Pembacaan ---------------------------------------------------------------------------------------------------
 
-function toDto(record: ClFirmwareRecord, inUseCount: number): ClFirmwareDto {
+function toDto(
+  record: ClFirmwareRecord,
+  inUseCount: number,
+  brandNames: ReadonlyMap<string, string>,
+): ClFirmwareDto {
+  const brandName = brandNames.get(record.brandId);
   return {
     id: record.id,
-    brand: record.brand,
+    brandId: record.brandId,
+    brandName: brandName ?? '',
     code: record.code,
     label: record.label,
     scriptPath: record.scriptPath,
-    parallel: record.parallel,
     sort: record.sort,
     inUseCount,
     updatedAt: record.updatedAt,
+    ...(brandName === undefined ? { unmapped: true } : {}),
   };
 }
 
+/** Daftar firmware hidup, urut nama Merk (yang belum terpetakan di akhir), urutan tampil, lalu kode. */
 export async function listClFirmwares(env: Env): Promise<ClFirmwareDto[]> {
   const [rows, counts] = await Promise.all([firmwareRows(env.DB), firmwareUseCounts(env.DB)]);
-  return rows.map((row) => toDto(row, counts.get(`${row.brand}:${row.code}`) ?? 0));
+  const names = await liveBrandNames(
+    env.DB,
+    rows.map((row) => row.brandId),
+  );
+  const orderKey = (row: ClFirmwareRecord): string => names.get(row.brandId) ?? `￿${row.brandId}`;
+  return [...rows]
+    .sort(
+      (a, b) =>
+        orderKey(a).localeCompare(orderKey(b)) ||
+        a.sort - b.sort ||
+        a.code.localeCompare(b.code) ||
+        a.id.localeCompare(b.id),
+    )
+    .map((row) => toDto(row, counts.get(`${row.brandId}:${row.code}`) ?? 0, names));
 }
 
-/** Pilihan firmware untuk form Item: hanya yang hidup pada merk itu, urut tampil (`sort`, lalu kode). */
+/**
+ * Pilihan firmware untuk form Item: hanya yang hidup pada Merk itu, urut tampil (`sort`, lalu kode). `brandId` menang;
+ * `brand` (klien lama: kunci 'mikrotik'/'ubiquiti') diterjemahkan ke Merk hidup berkunci itu (yang tertua), dan baris
+ * lama yang belum dipetakan (kolom masih berisi kunci itu) ikut terbaca.
+ */
 export async function listFirmwareOptions(
   env: Env,
   input: ListClFirmwareOptionsInput,
 ): Promise<ClFirmwareOptionDto[]> {
+  const wanted = new Set<string>();
+  if (input.brandId !== undefined) {
+    wanted.add(input.brandId);
+  } else if (input.brand !== undefined) {
+    wanted.add(input.brand);
+    const brand = await env.DB.prepare(
+      `SELECT b.id FROM brands b WHERE b.\`key\` = ? AND ${liveWhere('b')} ORDER BY b.created_at, b.id LIMIT 1`,
+    )
+      .bind(input.brand)
+      .first<{ id: string }>();
+    if (brand !== null) wanted.add(brand.id);
+  }
   return (await firmwareRows(env.DB))
-    .filter((row) => row.brand === input.brand)
+    .filter((row) => wanted.has(row.brandId))
     .map((row) => ({ code: row.code, label: row.label }));
 }
 
@@ -130,11 +178,10 @@ export async function listFirmwareOptions(
 /** Kolom firmware untuk snapshot audit. */
 function snapshotOf(record: ClFirmwareRecord) {
   return {
-    brand: record.brand,
+    brandId: record.brandId,
     code: record.code,
     label: record.label,
     scriptPath: record.scriptPath,
-    parallel: record.parallel,
     sort: record.sort,
   };
 }
@@ -149,11 +196,17 @@ async function writeFirmware<T>(env: Env, run: (tx: DbTx) => Promise<T>): Promis
   }
 }
 
+/** Nama Merk untuk target audit; id bila Merk tak hidup. */
+async function auditTarget(tx: DbTx, record: ClFirmwareRecord): Promise<string> {
+  const names = await liveBrandNames(tx, [record.brandId]);
+  return `${names.get(record.brandId) ?? record.brandId}/${record.code}`;
+}
+
 /**
- * Menyimpan firmware (baru bila tanpa `id`). Kode unik per merk di antara firmware hidup (`CONFLICT`); `scriptPath`
- * harus berkas HIDUP berperan `script`; mengganti kode atau merk firmware yang dipakai item = `CONFLICT`. Pembaruan
- * mengunci baris firmware (`FOR UPDATE`) sebelum menghitung item pemakai, sehingga `items.save` yang serentak (yang
- * dijaga `firmwareKeyGuardStmt`) tak dapat menyelip di antara hitungan dan penulisan.
+ * Menyimpan firmware (baru bila tanpa `id`). Merk harus hidup (`VALIDATION`); kode unik per Merk di antara firmware hidup
+ * (`CONFLICT`); `scriptPath` harus berkas HIDUP berperan `script`; mengganti kode atau Merk firmware yang dipakai item =
+ * `CONFLICT`. Pembaruan mengunci baris firmware (`FOR UPDATE`) sebelum menghitung item pemakai, sehingga `items.save`
+ * yang serentak (yang dijaga `firmwareKeyGuardStmt`) tak dapat menyelip di antara hitungan dan penulisan.
  */
 export async function saveClFirmware(
   env: Env,
@@ -161,6 +214,10 @@ export async function saveClFirmware(
   actor: ActorRef,
 ): Promise<ClFirmwareDto> {
   return writeFirmware(env, async (tx) => {
+    const names = await liveBrandNames(tx, [input.brandId]);
+    if (!names.has(input.brandId)) {
+      throw appError('VALIDATION', BRAND_NOT_FOUND_MESSAGE, { brandId: BRAND_NOT_FOUND_MESSAGE });
+    }
     if (input.scriptPath !== null) {
       const script = await getFileByPath(tx, input.scriptPath);
       if (script === null || script.path !== input.scriptPath || script.role !== 'script') {
@@ -173,19 +230,9 @@ export async function saveClFirmware(
       const id = newId();
       await tx
         .prepare(
-          "INSERT INTO cl_firmwares (id, brand, code, label, script_path, parallel, sort, removed_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, '', ?, ?)",
+          "INSERT INTO cl_firmwares (id, brand, code, label, script_path, sort, removed_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, '', ?, ?)",
         )
-        .bind(
-          id,
-          input.brand,
-          input.code,
-          input.label,
-          input.scriptPath,
-          input.parallel ? 1 : 0,
-          input.sort,
-          now,
-          now,
-        )
+        .bind(id, input.brandId, input.code, input.label, input.scriptPath, input.sort, now, now)
         .run();
       const created = await getFirmwareById(tx, id);
       if (created === null) throw appError('INTERNAL', 'Firmware gagal dibuat');
@@ -193,12 +240,12 @@ export async function saveClFirmware(
         ts: now,
         actor: actor.email,
         action: 'countrylock.firmware_save',
-        target: `${created.brand}/${created.code}`,
+        target: await auditTarget(tx, created),
         targetId: id,
         before: null,
         after: snapshotOf(created),
       }).run();
-      return toDto(created, 0);
+      return toDto(created, 0, names);
     }
 
     // Kunci baris lebih dulu; pembacaan berikutnya (hitungan item) melihat keadaan setelah kunci diperoleh.
@@ -213,25 +260,16 @@ export async function saveClFirmware(
     if (input.expectedUpdatedAt !== undefined && input.expectedUpdatedAt !== existing.updatedAt) {
       throw staleError(STALE_MESSAGE);
     }
-    const inUse = await countItemsUsingFirmware(tx, existing.brand, existing.code);
-    if ((input.code !== existing.code || input.brand !== existing.brand) && inUse > 0) {
-      const message = 'Kode dan merk firmware tidak dapat diubah selama dipakai item';
+    const inUse = await countItemsUsingFirmware(tx, existing.brandId, existing.code);
+    if ((input.code !== existing.code || input.brandId !== existing.brandId) && inUse > 0) {
+      const message = 'Kode dan Merk firmware tidak dapat diubah selama dipakai item';
       throw appError('CONFLICT', message, { code: message });
     }
     await tx
       .prepare(
-        'UPDATE cl_firmwares SET brand = ?, code = ?, label = ?, script_path = ?, parallel = ?, sort = ?, updated_at = ? WHERE id = ?',
+        'UPDATE cl_firmwares SET brand = ?, code = ?, label = ?, script_path = ?, sort = ?, updated_at = ? WHERE id = ?',
       )
-      .bind(
-        input.brand,
-        input.code,
-        input.label,
-        input.scriptPath,
-        input.parallel ? 1 : 0,
-        input.sort,
-        now,
-        existing.id,
-      )
+      .bind(input.brandId, input.code, input.label, input.scriptPath, input.sort, now, existing.id)
       .run();
     const updated = await getFirmwareById(tx, existing.id);
     if (updated === null) throw appError('INTERNAL', 'Firmware gagal diubah');
@@ -239,12 +277,12 @@ export async function saveClFirmware(
       ts: now,
       actor: actor.email,
       action: 'countrylock.firmware_save',
-      target: `${updated.brand}/${updated.code}`,
+      target: await auditTarget(tx, updated),
       targetId: updated.id,
       before: snapshotOf(existing),
       after: snapshotOf(updated),
     }).run();
-    return toDto(updated, inUse);
+    return toDto(updated, inUse, names);
   });
 }
 
@@ -268,7 +306,7 @@ export async function removeClFirmware(
     if (existing === null || existing.removedAt !== '') {
       throw appError('NOT_FOUND', NOT_FOUND_MESSAGE);
     }
-    if ((await countItemsUsingFirmware(tx, existing.brand, existing.code)) > 0) {
+    if ((await countItemsUsingFirmware(tx, existing.brandId, existing.code)) > 0) {
       throw appError('CONFLICT', IN_USE_MESSAGE);
     }
     const now = nowIso(env);
@@ -282,7 +320,7 @@ export async function removeClFirmware(
       ts: now,
       actor: actor.email,
       action: 'countrylock.firmware_remove',
-      target: `${existing.brand}/${existing.code}`,
+      target: await auditTarget(tx, existing),
       targetId: existing.id,
       before: snapshotOf(existing),
       after: null,

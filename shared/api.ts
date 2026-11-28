@@ -864,7 +864,12 @@ export const API_ROUTES: { [M in ApiId]: ApiRouteDef } = {
   'clFirmwares.options': {
     verb: 'GET',
     path: '/countrylock/firmware-options',
-    query: { brand: 'string' },
+    query: { brand: 'string', brandId: 'string' },
+  },
+  'clBrands.options': {
+    verb: 'GET',
+    path: '/countrylock/brand-options',
+    query: { query: 'string', ids: 'list', cursor: 'string', limit: 'number' },
   },
   'clFirmwares.save': {
     verb: 'PUT',

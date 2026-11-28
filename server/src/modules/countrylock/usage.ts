@@ -14,11 +14,6 @@ export async function loadRouterUsage(db: Preparer): Promise<Map<string, string[
   }));
   return routerUsedBy(
     files,
-    firmwares.map(({ brand, code, scriptPath, parallel }) => ({
-      brand,
-      code,
-      scriptPath,
-      parallel,
-    })),
+    firmwares.map(({ brandId, code, scriptPath }) => ({ brandId, code, scriptPath })),
   );
 }

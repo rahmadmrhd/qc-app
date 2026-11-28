@@ -10,7 +10,7 @@ import type {
   StatusBatchInput,
 } from './batch';
 import type { BuAssignment, BuPermissionMap } from './business-units';
-import type { ClBrand, ClFileRole, ClIssue, ClSettings } from './countrylock-bundle';
+import type { ClBrand, ClDriver, ClFileRole, ClIssue, ClSettings } from './countrylock-bundle';
 import type {
   DashboardOptionsDto,
   DashboardOptionsInput,
@@ -2069,15 +2069,19 @@ export interface FinishClUploadInput {
 /** Satu firmware Country Lock (daftar dinamis, spek §5.2); `inUseCount` = item hidup yang memakainya. */
 export interface ClFirmwareDto {
   id: string;
-  brand: ClBrand;
+  /** Id Merk pemilik firmware (`brands.id`). */
+  brandId: string;
+  /** Nama Merk saat ini; kosong bila `unmapped`. */
+  brandName: string;
   code: string;
   label: string;
   /** Jalur berkas skrip (role `script`) di draf; `null` = belum punya skrip. */
   scriptPath: string | null;
-  parallel: boolean;
   sort: number;
   inUseCount: number;
   updatedAt: string;
+  /** Nilai Merk tersimpan bukan id Merk hidup (data lama yang belum terpetakan): tampil "Merk belum dipetakan". */
+  unmapped?: boolean;
 }
 
 export interface ClFirmwareOptionDto {
@@ -2085,20 +2089,42 @@ export interface ClFirmwareOptionDto {
   label: string;
 }
 
+/** Salah satu wajib: `brandId` menang; `brand` (klien lama) diterjemahkan lewat kunci Merk. */
 export interface ListClFirmwareOptionsInput {
-  brand: ClBrand;
+  brand?: ClDriver;
+  brandId?: string;
 }
 
 export interface SaveClFirmwareInput {
   /** Tanpa `id` = firmware baru. */
   id?: string;
-  brand: ClBrand;
+  brandId: string;
   code: string;
   label: string;
   scriptPath: string | null;
-  parallel: boolean;
   sort: number;
   expectedUpdatedAt?: string;
+}
+
+/** Pilihan Merk (hanya Merk hidup) untuk form admin Country Lock. */
+export interface ClBrandOptionDto {
+  id: string;
+  name: string;
+  status: 'active' | 'inactive';
+}
+
+export interface ListClBrandOptionsInput {
+  query?: string;
+  /** Maks. 20 id: hanya meresolusi nama nilai terpilih (`query`/`cursor`/`limit` diabaikan). */
+  ids?: string[];
+  cursor?: string;
+  /** 1-100, bawaan 50. */
+  limit?: number;
+}
+
+export interface ListClBrandOptionsOutput {
+  items: ClBrandOptionDto[];
+  next: string | null;
 }
 
 export interface RemoveClFirmwareInput {
@@ -2496,6 +2522,7 @@ export interface ApiContract {
   'clFiles.revert': { input: RevertClFileInput; output: ClFileDetailDto };
   'clFirmwares.list': { input: null; output: ClFirmwareDto[] };
   'clFirmwares.options': { input: ListClFirmwareOptionsInput; output: ClFirmwareOptionDto[] };
+  'clBrands.options': { input: ListClBrandOptionsInput; output: ListClBrandOptionsOutput };
   'clFirmwares.save': { input: SaveClFirmwareInput; output: ClFirmwareDto };
   'clFirmwares.remove': { input: RemoveClFirmwareInput; output: null };
   'clUploads.start': { input: StartClUploadInput; output: ClUploadSessionDto };
