@@ -553,6 +553,8 @@ export interface StickerTypeDto {
   systemKind: StickerSystemKind;
   /** Minimum stok bawaan bagi stiker versi pertama pada jenis ini (0 = tanpa peringatan). */
   defaultMinQty: number;
+  /** Aturan `bu` saja: stiker berlaku otomatis untuk semua item di BU yang tertaut (bukan hanya lewat penanda). */
+  appliesToAllItems?: boolean;
   /** Jumlah stiker HIDUP (aktif, nonaktif, dan digantikan; tanpa yang terhapus) pada jenis ini. */
   stickerCount: number;
   updatedAt: string;
@@ -582,6 +584,8 @@ export interface SaveStickerTypeInput {
    * Konfigurasi Stiker, kolom yang sama); selain itu `FORBIDDEN`.
    */
   defaultMinQty?: number;
+  /** Hanya berarti pada aturan `bu`; tak dikirim = tak diubah. */
+  appliesToAllItems?: boolean;
 }
 
 export interface SetStickerTypeStatusInput {
@@ -888,7 +892,15 @@ export interface ItemPostelDto {
   daysLeft: number;
 }
 
+/** Stiker yang terbawa otomatis pada item (aturan `bu` dengan `appliesToAllItems`), ditampilkan di form Item. */
+export interface AutomaticStickerDto {
+  id: string;
+  name: string;
+  typeName: string;
+}
 export interface ItemDto extends ItemSummaryDto {
+  /** Hanya dari `items.get`: stiker terbawa otomatis untuk BU item (kosong bila tak ada). */
+  autoStickers?: AutomaticStickerDto[];
   /** Null bila item belum punya Manual Book berversi. */
   manualBook: ItemManualBookDto | null;
   /** Diisi hanya bila pemanggil punya `sticker: view` dan item tertaut ke catatan Postel; selain itu null. */

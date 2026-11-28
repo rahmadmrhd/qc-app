@@ -462,7 +462,11 @@ test('dialog tambah stiker dari penanda memuat Tambah Jenis; jenis baru dibuat d
   await userEvent.type(within(typeDialog).getByLabelText(/Nama jenis/), 'Segel');
   await userEvent.click(within(typeDialog).getByRole('button', { name: 'Simpan' }));
   await waitFor(() =>
-    expect(onCreateStickerType).toHaveBeenCalledWith({ name: 'Segel', rule: 'bu' }),
+    expect(onCreateStickerType).toHaveBeenCalledWith({
+      name: 'Segel',
+      rule: 'bu',
+      appliesToAllItems: false,
+    }),
   );
   expect(onSubmit).not.toHaveBeenCalled();
 });

@@ -1,5 +1,6 @@
 import type { Env } from '@server/core/env';
 import { liveWhere } from '@server/core/soft-delete';
+import { automaticStickersOf, groupStickersOf } from '@server/modules/sticker/automatic';
 import { loadItemInstructions } from '@server/modules/sticker/instruction-repo';
 import { buildInstructionViews } from '@server/modules/sticker/instruction-service';
 import type { ApplicableStickerDto } from '@shared/contract';
@@ -24,6 +25,15 @@ export async function applicableStickersOf(
         if (sticker.inactive || resolved.has(sticker.id)) continue;
         resolved.set(sticker.id, { id: sticker.id, name: sticker.name, alias: sticker.alias });
       }
+    }
+  }
+  // Stiker terbawa otomatis (jenis `bu` dengan `applies_to_all_items`) untuk BU serial; tanpa penanda pun berlaku.
+  for (const sticker of [
+    ...(await automaticStickersOf(env, [buId])),
+    ...(await groupStickersOf(env, itemId)),
+  ]) {
+    if (!resolved.has(sticker.id)) {
+      resolved.set(sticker.id, { id: sticker.id, name: sticker.name, alias: sticker.alias });
     }
   }
   if (resolved.size === 0) return [];

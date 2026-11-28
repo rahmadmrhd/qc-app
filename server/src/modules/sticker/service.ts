@@ -119,6 +119,7 @@ function toStickerTypeDto(type: StickerTypeRecord): StickerTypeDto {
     status: type.status,
     systemKind: type.systemKind,
     defaultMinQty: type.defaultMinQty,
+    appliesToAllItems: type.appliesToAllItems,
     stickerCount: type.liveStickerCount,
     updatedAt: type.updatedAt,
     ...(type.deletedAt === ''
@@ -236,6 +237,7 @@ async function createStickerType(
     status: 'active',
     systemKind: '',
     defaultMinQty,
+    appliesToAllItems: input.rule === 'bu' && input.appliesToAllItems === true,
     stickerCount: 0,
     liveStickerCount: 0,
     createdAt: now,
@@ -290,10 +292,13 @@ async function updateStickerType(
     if (existing.systemKind === '') assertUserRule(input.rule);
     const defaultMinQty = input.defaultMinQty ?? existing.defaultMinQty;
     if (defaultMinQty !== existing.defaultMinQty) assertMayChangeDefaultMin(actor);
+    const appliesToAllItems =
+      input.rule === 'bu' ? (input.appliesToAllItems ?? existing.appliesToAllItems) : false;
     if (
       existing.name === input.name &&
       existing.rule === input.rule &&
-      defaultMinQty === existing.defaultMinQty
+      defaultMinQty === existing.defaultMinQty &&
+      appliesToAllItems === existing.appliesToAllItems
     ) {
       return toStickerTypeDto(existing);
     }
@@ -307,6 +312,7 @@ async function updateStickerType(
       name: input.name,
       rule: input.rule,
       defaultMinQty,
+      appliesToAllItems,
       updatedAt: now,
       updatedBy: actor.email,
     };

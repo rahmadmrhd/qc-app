@@ -52,8 +52,18 @@ export function validateSaveStickerType(raw: unknown): SaveStickerTypeInput {
     rawDefault === undefined || rawDefault === null
       ? undefined
       : readQtyField(rawDefault, reader, 'defaultMinQty', 'Minimum stok bawaan');
+  const rawAll = reader.raw('appliesToAllItems');
+  if (rawAll !== undefined && rawAll !== null && typeof rawAll !== 'boolean') {
+    reader.fail('appliesToAllItems', 'Penanda berlaku untuk semua item tidak valid');
+  }
   reader.done();
-  const base = defaultMinQty === undefined ? { name, rule } : { name, rule, defaultMinQty };
+  const appliesToAllItems = typeof rawAll === 'boolean' ? rawAll : undefined;
+  const base = {
+    name,
+    rule,
+    ...(defaultMinQty === undefined ? {} : { defaultMinQty }),
+    ...(appliesToAllItems === undefined ? {} : { appliesToAllItems }),
+  };
   return id ? { id, expectedUpdatedAt, ...base } : base;
 }
 

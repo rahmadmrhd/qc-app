@@ -19,6 +19,7 @@ export interface StickerTypeRecord {
   systemKind: StickerSystemKind;
   /** Minimum stok bawaan bagi stiker versi pertama pada jenis ini. */
   defaultMinQty: number;
+  appliesToAllItems: boolean;
   /**
    * Jumlah SEMUA stiker pada jenis ini, juga yang terhapus; dihitung saat dibaca. Dasar penguncian aturan jenis dan
    * pengadopsian jenis (stiker terhapus yang dipulihkan kelak tak boleh menyalahi aturan jenisnya).
@@ -41,6 +42,7 @@ export interface StickerTypeRow {
   status: string;
   system_kind: string;
   default_min_qty: number | string;
+  applies_to_all_items: number | string;
   sticker_count: number | string;
   live_sticker_count: number | string;
   created_at: string;
@@ -55,7 +57,7 @@ export interface StickerTypeRow {
  * pemakai menambahkan `WHERE` sesuai keadaan yang diminta (hidup, terhapus, atau menurut id).
  */
 const TYPE_SELECT =
-  'SELECT t.id, t.name, t.rule, t.status, t.system_kind, t.default_min_qty, t.created_at, t.updated_at, t.updated_by, t.deleted_at, t.deleted_by, ' +
+  'SELECT t.id, t.name, t.rule, t.status, t.system_kind, t.default_min_qty, t.applies_to_all_items, t.created_at, t.updated_at, t.updated_by, t.deleted_at, t.deleted_by, ' +
   '(SELECT COUNT(*) FROM stickers s WHERE s.type_id = t.id) AS sticker_count, ' +
   "(SELECT COUNT(*) FROM stickers sl WHERE sl.type_id = t.id AND sl.deleted_at = '') AS live_sticker_count FROM sticker_types t";
 
@@ -77,6 +79,7 @@ export function toStickerType(row: StickerTypeRow): StickerTypeRecord {
     status: row.status.trim() === 'inactive' ? 'inactive' : 'active',
     systemKind: toSystemKind(row.system_kind),
     defaultMinQty: Number(row.default_min_qty) || 0,
+    appliesToAllItems: Number(row.applies_to_all_items) === 1,
     stickerCount: Number(row.sticker_count) || 0,
     liveStickerCount: Number(row.live_sticker_count) || 0,
     createdAt: row.created_at,
@@ -129,7 +132,7 @@ export async function lockStickerType(
 export function insertStickerTypeStmt(db: Preparer, type: StickerTypeRecord): DbStatement {
   return db
     .prepare(
-      'INSERT INTO sticker_types (id, name, rule, status, system_kind, default_min_qty, created_at, updated_at, updated_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      'INSERT INTO sticker_types (id, name, rule, status, system_kind, default_min_qty, applies_to_all_items, created_at, updated_at, updated_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
     )
     .bind(
       type.id,
@@ -138,6 +141,7 @@ export function insertStickerTypeStmt(db: Preparer, type: StickerTypeRecord): Db
       type.status,
       type.systemKind,
       type.defaultMinQty,
+      type.appliesToAllItems ? 1 : 0,
       type.createdAt,
       type.updatedAt,
       type.updatedBy,
@@ -148,14 +152,22 @@ export function updateStickerTypeStmt(
   db: Preparer,
   type: Pick<
     StickerTypeRecord,
-    'id' | 'name' | 'rule' | 'defaultMinQty' | 'updatedAt' | 'updatedBy'
+    'id' | 'name' | 'rule' | 'defaultMinQty' | 'appliesToAllItems' | 'updatedAt' | 'updatedBy'
   >,
 ): DbStatement {
   return db
     .prepare(
-      'UPDATE sticker_types SET name = ?, rule = ?, default_min_qty = ?, updated_at = ?, updated_by = ? WHERE id = ?',
+      'UPDATE sticker_types SET name = ?, rule = ?, default_min_qty = ?, applies_to_all_items = ?, updated_at = ?, updated_by = ? WHERE id = ?',
     )
-    .bind(type.name, type.rule, type.defaultMinQty, type.updatedAt, type.updatedBy, type.id);
+    .bind(
+      type.name,
+      type.rule,
+      type.defaultMinQty,
+      type.appliesToAllItems ? 1 : 0,
+      type.updatedAt,
+      type.updatedBy,
+      type.id,
+    );
 }
 
 export function setStickerTypeStatusStmt(
