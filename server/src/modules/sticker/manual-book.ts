@@ -64,6 +64,7 @@ export async function ensureManualBookType(env: Env, actor: string): Promise<Sti
           status: 'active',
           systemKind: 'manual_book',
           defaultMinQty: 0,
+          appliesToAllItems: false,
           stickerCount: 0,
           liveStickerCount: 0,
           createdAt: now,

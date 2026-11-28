@@ -353,7 +353,7 @@ export async function replaceProof(
   const invalid = (message = REPLACE_UNKNOWN_MESSAGE): never => appErrorOn('newPhotoId', message);
   const draft = input.newPhotoId === old.id ? null : await findProof(env.DB, input.newPhotoId);
   // Jawaban generik yang sama untuk draft yang tak ada, milik orang lain, atau bukan `draft` (tak membuka apa pun).
-  if (!draft || draft.state !== 'draft' || draft.createdBy !== user.email) return invalid();
+  if (draft?.state !== 'draft' || draft.createdBy !== user.email) return invalid();
   // Footer foto unggah ulang satu baris lebih tinggi: ukuran pengganti dinilai dengan kanvas sebenarnya.
   const sizeError = proofSizeError(draft.width, draft.height, STAMP_LINE_COUNT_REUPLOAD);
   if (sizeError !== null) return invalid(sizeError);

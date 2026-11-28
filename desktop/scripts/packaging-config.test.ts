@@ -15,6 +15,7 @@ describe('pengemasan installer (rencana bagian 4, Task 7)', () => {
   });
 
   test('nama installer tetap: QC-App-Setup-<versi>-<arch>.<ext> (dipakai manifest rilis)', () => {
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: placeholder literal YAML electron-builder
     expect(builder).toContain('artifactName: QC-App-Setup-${version}-${arch}.${ext}');
   });
 

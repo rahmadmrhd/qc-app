@@ -13,7 +13,7 @@ export interface SeedStatement {
 
 function insert(table: string, row: Record<string, string | number | null>): SeedStatement {
   const columns = Object.keys(row);
-  const names = columns.map((c) => '`' + c + '`').join(', ');
+  const names = columns.map((c) => `\`${c}\``).join(', ');
   const marks = columns.map(() => '?').join(', ');
   return {
     sql: `INSERT INTO ${table} (${names}) VALUES (${marks})`,

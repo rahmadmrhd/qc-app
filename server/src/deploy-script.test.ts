@@ -289,7 +289,7 @@ describe('deploy.sh: validasi input (tidak ada yang berjalan)', () => {
   });
 
   test('format sah diterima: hanya SHA commit 40 heksa huruf kecil', async () => {
-    for (const tag of [SHA_NEW, '0123456789abcdef'.repeat(2) + '01234567', 'f'.repeat(40)]) {
+    for (const tag of [SHA_NEW, `${'0123456789abcdef'.repeat(2)}01234567`, 'f'.repeat(40)]) {
       const result = await run(`deploy staging ${tag}`, ['--dry-run']);
       expect(result.code).toBe(0);
       expect(result.out).toContain(`tag=${tag}`);
