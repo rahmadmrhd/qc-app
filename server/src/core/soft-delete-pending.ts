@@ -132,7 +132,7 @@ export const SOFT_DELETE_EXEMPT: Record<string, string> = {
     'Baca/tulis merk menurut id oleh pemanggil yang menilai `deletedAt` sendiri (hapus, pulihkan, status; rujukan merk item tetap sah walau terhapus).',
   'server/src/modules/brand/service.ts#brands@3#7a248a06':
     'Baca merk menurut id (hidup atau terhapus) untuk hapus/pulihkan/status; pemanggil menilai `deletedAt`.',
-  'server/src/modules/desktop/catalog.ts#brands@1#309d8a43':
+  'server/src/modules/desktop/catalog.ts#brands@1#8d8c13bb':
     'Nama merk untuk tampilan/rujukan: merk terhapus tetap memberi nama pada item yang memakainya (keputusan T1, rujukan tersimpan tetap sah).',
   'server/src/modules/item/repo.ts#items@2#ebd0f806':
     'Baca menurut id yang SUDAH lolos penyaring hidup di pemanggil (daftar/detail) atau perencana hapus/pulihkan yang menilai `deletedAt` sendiri; JOIN merk = nama untuk tampilan.',

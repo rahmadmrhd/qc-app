@@ -152,7 +152,7 @@ export interface ClSettings {
 }
 
 /** Panjang maksimum id Merk (= kolom `brands.id`). */
-const BRAND_ID_MAX = 100;
+export const BRAND_ID_MAX = 100;
 const SETTINGS_V1_MESSAGE = 'Pengaturan masih berskema lama; simpan ulang lewat halaman Pengaturan';
 
 type Json = Record<string, unknown>;

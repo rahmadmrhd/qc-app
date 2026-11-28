@@ -693,8 +693,8 @@ const EXAMPLES: { [M in ApiId]: ApiInput<M> } = {
         },
       ],
     },
-    scripts: [{ path: 'mikrotik/AC.rsc', text: ':put 1', brand: 'mikrotik' }],
-    firmwares: [{ brand: 'mikrotik', code: 'AC', label: 'AC', scriptPath: 'mikrotik/AC.rsc' }],
+    scripts: [{ path: 'mikrotik/AC.rsc', text: ':put 1', brandId: 'b1' }],
+    firmwares: [{ brandId: 'b1', code: 'AC', label: 'AC', scriptPath: 'mikrotik/AC.rsc' }],
   },
 };
 

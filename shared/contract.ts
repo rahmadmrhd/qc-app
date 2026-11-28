@@ -10,7 +10,7 @@ import type {
   StatusBatchInput,
 } from './batch';
 import type { BuAssignment, BuPermissionMap } from './business-units';
-import type { ClBrand, ClDriver, ClFileRole, ClIssue, ClSettings } from './countrylock-bundle';
+import type { ClDriver, ClFileRole, ClIssue, ClSettings } from './countrylock-bundle';
 import type {
   DashboardOptionsDto,
   DashboardOptionsInput,
@@ -2131,13 +2131,15 @@ export interface RemoveClFirmwareInput {
   id: string;
 }
 
-/** Firmware dalam foto bundel (tanpa id/urutan: mengikuti manifest). */
+/** Firmware dalam foto bundel (tanpa id/urutan: mengikuti manifest skema 2). */
 export interface ClBundleFirmwareDto {
-  brand: ClBrand;
+  /** Id Merk (`brands.id`) yang tersimpan di manifest. */
+  brandId: string;
+  /** Nama Merk saat ini, diselesaikan server saat dibaca (bukan bagian manifest); kosong bila Merk sudah terhapus. */
+  brandName: string;
   code: string;
   label: string;
   scriptPath: string | null;
-  parallel: boolean;
 }
 
 /** Hasil validasi draf: berkas hidup, firmware, temuan, hash kandidat bundel, dan apakah berbeda dari bundel terbit terakhir. */
@@ -2188,9 +2190,11 @@ export interface ReactivateClBundleInput {
  * `CL_IMPORT_MAX_JSON_BYTES`; impor lebih besar dipecah klien ke beberapa panggilan (idempoten: berkas yang sudah ada dilewati).
  */
 export interface ImportClInput {
+  /** Pengaturan skema 2: tiap `profiles[].brandId` harus Merk hidup. */
   settings: ClSettings;
-  scripts: { path: string; text: string; brand: ClBrand }[];
-  firmwares: { brand: ClBrand; code: string; label: string; scriptPath: string | null }[];
+  /** `brandId` = id Merk (hidup) pemilik skrip. */
+  scripts: { path: string; text: string; brandId: string }[];
+  firmwares: { brandId: string; code: string; label: string; scriptPath: string | null }[];
 }
 
 export interface ImportClResult {

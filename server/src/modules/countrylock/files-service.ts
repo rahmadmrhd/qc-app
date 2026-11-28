@@ -15,7 +15,7 @@ import type {
   RevertClFileInput,
   SaveClFileInput,
 } from '@shared/contract';
-import { CL_FILES_MAX, parseSettingsFile } from '@shared/countrylock-bundle';
+import { CL_FILES_MAX, parseSettingsFile, pathKey } from '@shared/countrylock-bundle';
 import { clFileSnapshot } from './audit';
 import { sha256Hex } from './hash';
 import {
@@ -31,7 +31,9 @@ import {
   insertFileStmt,
   insertRevisionStmt,
   listFileHeads,
+  listFiles,
   listRevisions,
+  liveBrandNames,
   removeFileStmt,
 } from './repo';
 import { loadRouterUsage } from './usage';
@@ -40,6 +42,8 @@ import { settingsRoleProblem } from './validate';
 const STALE_MESSAGE = 'Berkas sudah diubah orang lain. Muat ulang lalu coba lagi.';
 const NOT_FOUND_MESSAGE = 'Berkas tidak ditemukan';
 const HISTORY_LIMIT = 200;
+const PATH_CLASH_MESSAGE = 'Jalur bentrok dengan berkas atau folder lain';
+const PROFILE_BRAND_MESSAGE = 'Merk pada profil tidak ditemukan';
 
 export function toFileDto(head: ClFileHead, usedBy?: Map<string, string[]>): ClFileDto {
   const { file, revision } = head;
@@ -93,12 +97,18 @@ async function requireLive(env: Env, id: string): Promise<ClFileHead> {
   return head;
 }
 
-function checkTextRules(path: string, role: string, text: string): void {
+async function checkTextRules(env: Env, path: string, role: string, text: string): Promise<void> {
   const roleProblem = settingsRoleProblem(path, role);
   if (roleProblem !== null) throw appError('VALIDATION', roleProblem, { role: roleProblem });
   if (role === 'settings') {
     const parsed = parseSettingsFile(text);
     if (!parsed.ok) throw appError('VALIDATION', parsed.error, { text: parsed.error });
+    // Tiap profil harus menunjuk Merk hidup (pesan generik: tak membocorkan Merk mana yang tak ada).
+    const brandIds = parsed.settings.profiles.map((profile) => profile.brandId);
+    const live = await liveBrandNames(env.DB, brandIds);
+    if (brandIds.some((brandId) => !live.has(brandId))) {
+      throw appError('VALIDATION', PROFILE_BRAND_MESSAGE, { text: PROFILE_BRAND_MESSAGE });
+    }
   }
 }
 
@@ -148,12 +158,28 @@ export async function assertRoomForNewFile(env: Env, field: string): Promise<voi
   }
 }
 
+/**
+ * Menolak jalur berkas BARU yang bentrok berkas-lawan-folder dengan berkas hidup lain (`os` saat `os/boot.cfg` ada, atau
+ * `os/boot.cfg/x`), tak peka huruf besar/kecil: draf seperti itu tak dapat menjadi folder di komputer atau router.
+ * Jalur yang sama persis (selain huruf besar/kecil) bukan bentrok di sini: pemanggil menanganinya sebagai berkas yang ada.
+ */
+export async function assertNoPathClash(env: Env, path: string, field: string): Promise<void> {
+  const key = pathKey(path);
+  for (const file of await listFiles(env.DB)) {
+    const other = pathKey(file.path);
+    if (other === key) continue;
+    if (other.startsWith(`${key}/`) || key.startsWith(`${other}/`)) {
+      throw appError('VALIDATION', PATH_CLASH_MESSAGE, { [field]: PATH_CLASH_MESSAGE });
+    }
+  }
+}
+
 export async function saveClFile(
   env: Env,
   input: SaveClFileInput,
   actor: ActorRef,
 ): Promise<ClFileDetailDto> {
-  checkTextRules(input.path, input.role, input.text);
+  await checkTextRules(env, input.path, input.role, input.text);
   const sha256 = await sha256Hex(input.text);
   const size = new TextEncoder().encode(input.text).length;
   const message = input.message ?? '';
@@ -163,6 +189,7 @@ export async function saveClFile(
     if (input.baseSeq !== undefined)
       throw staleError('Berkas sudah dihapus. Muat ulang daftar berkas.');
     await assertRoomForNewFile(env, 'path');
+    await assertNoPathClash(env, input.path, 'path');
     const now = nowIso(env);
     const id = newId();
     const revision: ClRevisionRecord = {
@@ -315,7 +342,7 @@ export async function revertClFile(
   if (source.textBody === null) {
     throw appError('VALIDATION', 'Revisi ini tidak memuat isi teks');
   }
-  checkTextRules(file.path, file.role, source.textBody);
+  await checkTextRules(env, file.path, file.role, source.textBody);
   if (source.sha256 === current.revision.sha256) return loadDetail(env, file.id);
 
   const now = nowIso(env);

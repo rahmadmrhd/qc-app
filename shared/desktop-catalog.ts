@@ -4,7 +4,7 @@
 // Murni (tanpa API runtime/DOM): dipakai server (penyusun), desktop (pemvalidasi cache), dan web (tampilan).
 
 import type { BusinessUnitRefDto, ItemStickerPhotoDto } from './contract';
-import { FIRMWARE_CODE_MAX } from './countrylock-bundle';
+import { BRAND_ID_MAX, FIRMWARE_CODE_MAX } from './countrylock-bundle';
 import type { StickerRule, StickerStatus, StickerSystemKind } from './stickers';
 
 export const DESKTOP_CATALOG_VERSION = 1;
@@ -46,6 +46,11 @@ export interface CatalogItemDto {
    * mengirimnya: pembaca memperlakukan tak ada sebagai ''.
    */
   firmware?: string;
+  /**
+   * Id Merk item (`brands.id`; kunci profil pengaturan Country Lock di desktop). Opsional: server lama tidak mengirimnya
+   * dan pembaca lama mengabaikannya.
+   */
+  brandId?: string;
   businessUnits: BusinessUnitRefDto[];
   /** Stiker yang berlaku bagi item menurut aturan jenis (stiker aktif; urut nama), sudah diselesaikan server. */
   stickerIds: string[];
@@ -159,6 +164,8 @@ function validItem(entry: unknown): boolean {
     isArrayOf(entry.aliases, 100, isString) &&
     (entry.firmware === undefined ||
       (isString(entry.firmware) && entry.firmware.length <= FIRMWARE_CODE_MAX)) &&
+    (entry.brandId === undefined ||
+      (isString(entry.brandId) && entry.brandId !== '' && entry.brandId.length <= BRAND_ID_MAX)) &&
     isArrayOf(entry.businessUnits, CATALOG_LIMITS.targets, validRef) &&
     isArrayOf(entry.stickerIds, CATALOG_LIMITS.stickers, isString) &&
     isArrayOf(entry.stickerPhotos, 100, validPhoto)
