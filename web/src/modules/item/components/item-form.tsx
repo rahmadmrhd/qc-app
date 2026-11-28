@@ -7,7 +7,6 @@ import type {
   StickerDto,
   StickerTypeDto,
 } from '@shared/contract';
-import { countryLockBrandOf } from '@shared/countrylock-bundle';
 import { normalizeKey } from '@shared/items';
 import { WAREHOUSE_BOX_LIMITS } from '@shared/serial-warehouse';
 import { SERIAL_PROOF_LIMITS } from '@shared/serials';
@@ -41,7 +40,7 @@ import {
 import type { StickerTypeSaveInput } from '@/modules/sticker/components/sticker-type-form-dialog';
 import { defaultBusinessUnitIds } from '../lib/default-business-units';
 import { errorText, errorTexts } from '../lib/row-error';
-import { type FirmwareOptionsByBrand, firmwareOptionsOf } from '../queries';
+import { useFirmwareOptions } from '../queries';
 import type { ItemFieldErrors, ItemFormInput, ItemFormOutput } from '../schemas';
 import { itemFormSchema } from '../schemas';
 import { AccessoryListField } from './accessory-list-field';
@@ -91,8 +90,6 @@ export interface ItemFormProps {
   onTabErrorsChange?: (errors: Record<ItemFormTab, boolean>) => void;
   /** Merk yang sudah ada (pilihan field Merk). */
   brands?: readonly BrandDto[];
-  /** Pilihan firmware Country Lock per merk (daftar dinamis server); kosong = field Firmware tanpa pilihan. */
-  firmwareOptions?: FirmwareOptionsByBrand;
   /** Semua BU (nama, kode, status) untuk label chip dan pilihan. */
   businessUnits?: readonly BusinessUnitOptionDto[];
   /** Id BU yang boleh diisi user (level `edit` ke atas); BU nonaktif tetap tidak ditawarkan. */
@@ -151,7 +148,6 @@ export function ItemForm({
   onActiveTabChange,
   onTabErrorsChange,
   brands = [],
-  firmwareOptions: firmwareOptionsByBrand,
   businessUnits = [],
   editableBusinessUnitIds = [],
   onCreateBrand,
@@ -205,10 +201,8 @@ export function ItemForm({
   const allBrands = [...brands, ...createdBrands.filter((c) => !brands.some((b) => b.id === c.id))];
   const brandById = (id: string) => allBrands.find((brand) => brand.id === id);
   const selectedBrandId = useStore(form.store, (state) => state.values.brandId);
-  const firmwareOptions = firmwareOptionsOf(
-    firmwareOptionsByBrand,
-    brandById(selectedBrandId)?.name ?? '',
-  );
+  // Pilihan firmware milik Merk terpilih (daftar dinamis server, satu query per id Merk).
+  const firmwareOptions = useFirmwareOptions(selectedBrandId);
   const brandLabel = (id: string) => {
     const brand = brandById(id);
     if (!brand) return undefined;
@@ -300,14 +294,12 @@ export function ItemForm({
   }
 
   function selectBrand(id: string | null, known?: BrandDto) {
-    // Merk LAMA harus dibaca sebelum `brandId` diganti: dibaca sesudahnya, `previousName` selalu sama dengan merk baru
-    // sehingga firmware lama tak pernah dikosongkan (kode merk lain ikut terkirim dan ditolak server).
-    const previousName = brandById(form.getFieldValue('brandId'))?.name ?? '';
+    // Merk LAMA harus dibaca sebelum `brandId` diganti. Kode firmware milik satu Merk: berganti Merk = kosongkan
+    // (kode Merk lama ikut terkirim akan ditolak server).
+    const previousId = form.getFieldValue('brandId');
     form.setFieldValue('brandId', id ?? '');
     clear('brandId');
-    // Kode firmware hanya berlaku untuk merk tertentu: kosongkan bila tak berlaku bagi merk baru.
-    const brandName = id === null ? '' : ((known ?? brandById(id))?.name ?? '');
-    if (countryLockBrandOf(brandName) !== countryLockBrandOf(previousName)) {
+    if ((id ?? '') !== previousId) {
       form.setFieldValue('firmware', '');
       clear('firmware');
     }

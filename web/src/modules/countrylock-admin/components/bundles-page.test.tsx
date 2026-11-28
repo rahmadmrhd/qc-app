@@ -57,7 +57,14 @@ beforeEach(() => {
         ...found,
         files: [{ path: 'settings.json', role: 'settings', sha256: 'e'.repeat(64), size: 900 }],
         firmwares: [
-          { brand: 'mikrotik', code: 'AC', label: 'AC', scriptPath: 'M/ac.txt', parallel: false },
+          {
+            brandId: 'b-mikrotik',
+            brandName: 'Mikrotik',
+            code: 'AC',
+            label: 'AC',
+            scriptPath: 'M/ac.txt',
+          },
+          { brandId: 'b-hilang', brandName: '', code: 'ZZ', label: 'ZZ', scriptPath: null },
         ],
       } as ClBundleDetailDto;
     }
@@ -132,5 +139,9 @@ describe('BundleView', () => {
     await view(1);
     expect(await screen.findByText('settings.json')).toBeTruthy();
     expect(screen.getByText('M/ac.txt')).toBeTruthy();
+    // Nama Merk saat ini (bukan driver tetap); Merk yang sudah terhapus ditandai, tanpa kolom paralel.
+    expect(screen.getByText('Mikrotik AC')).toBeTruthy();
+    expect(screen.getByText('Merk dihapus ZZ')).toBeTruthy();
+    expect(screen.queryByText('Paralel')).toBeNull();
   });
 });

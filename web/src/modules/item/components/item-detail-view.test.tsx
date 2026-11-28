@@ -119,7 +119,7 @@ test('berpindah tab menampilkan isinya dan memanggil onTabChange', async () => {
 
 test('firmware tampil dengan label dari pilihan server; tanpa pilihan tampil kodenya', async () => {
   const withFirmware = { ...item, firmware: 'af5xhd' };
-  const options = { mikrotik: [], ubiquiti: [{ code: 'af5xhd', label: 'AF-5XHD' }] };
+  const options = [{ code: 'af5xhd', label: 'AF-5XHD' }];
   const { unmount } = await renderView({ item: withFirmware, firmwareOptions: options });
   expect(screen.getByText('AF-5XHD')).toBeInTheDocument();
   unmount();

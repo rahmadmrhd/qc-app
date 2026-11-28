@@ -6,16 +6,12 @@ import { type FormEvent, useEffect, useMemo, useState } from 'react';
 import { toast } from 'sonner';
 import { FormDialogShell } from '@/components/form-dialog-shell';
 import { LinkField } from '@/components/link-field';
-import { Select } from '@/components/select';
 import { Alert, AlertDescription } from '@/components/ui/alert';
-import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { describeError } from '@/lib/api/describe-error';
-import { BRAND_OPTIONS } from '../lib/labels';
 import { filesQueryOptions, useSaveFirmware } from '../queries';
-import { BinaryUploadDialog } from './binary-upload';
-import { ScriptRefs } from './script-refs';
+import { BrandField } from './brand-field';
 
 const FORM_ID = 'cl-firmware-form';
 const LABEL_MAX = 120;
@@ -30,8 +26,8 @@ export interface FirmwareFormDialogProps {
 }
 
 /**
- * Form firmware (dialog): merk, kode, label, skrip (berkas role `script` di draf, dipilih lewat `LinkField`), paralel,
- * urutan. Merk dan kode terkunci selama masih dipakai Item (server menolak mengubahnya = CONFLICT). Mengubah firmware
+ * Form firmware (dialog): Merk (id Merk lewat `BrandField`), kode, label, skrip (berkas role `script` di draf, dipilih
+ * lewat `LinkField`), urutan. Merk dan kode terkunci selama masih dipakai Item (server menolak mengubahnya = CONFLICT). Mengubah firmware
  * mengirim `id` + `expectedUpdatedAt` agar suntingan yang basi ditolak server.
  */
 export function FirmwareFormDialog({
@@ -42,25 +38,21 @@ export function FirmwareFormDialog({
 }: FirmwareFormDialogProps) {
   const save = useSaveFirmware();
   const files = useQuery({ ...filesQueryOptions(), enabled: open });
-  const [brand, setBrand] = useState<'mikrotik' | 'ubiquiti'>('mikrotik');
+  const [brandId, setBrandId] = useState<string | null>(null);
   const [code, setCode] = useState('');
   const [label, setLabel] = useState('');
   const [scriptPath, setScriptPath] = useState<string | null>(null);
-  const [parallel, setParallel] = useState(false);
   const [sort, setSort] = useState('10');
   const [error, setError] = useState<string | null>(null);
-  const [uploadName, setUploadName] = useState<string | null>(null);
 
   useEffect(() => {
     if (!open) return;
-    setBrand(firmware?.brand ?? 'mikrotik');
+    setBrandId(firmware?.brandId ?? null);
     setCode(firmware?.code ?? '');
     setLabel(firmware?.label ?? '');
     setScriptPath(firmware?.scriptPath ?? null);
-    setParallel(firmware?.parallel ?? false);
     setSort(String(firmware?.sort ?? nextSort));
     setError(null);
-    setUploadName(null);
   }, [open, firmware, nextSort]);
 
   const scriptOptions = useMemo(
@@ -76,6 +68,10 @@ export function FirmwareFormDialog({
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
+    if (brandId === null) {
+      setError('Merk wajib dipilih');
+      return;
+    }
     const trimmedCode = code.trim();
     const trimmedLabel = label.trim();
     const sortNumber = Number(sort);
@@ -100,11 +96,10 @@ export function FirmwareFormDialog({
     save.mutate(
       {
         ...(firmware ? { id: firmware.id, expectedUpdatedAt: firmware.updatedAt } : {}),
-        brand,
+        brandId,
         code: trimmedCode,
         label: trimmedLabel,
         scriptPath,
-        parallel,
         sort: sortNumber,
       },
       {
@@ -118,105 +113,83 @@ export function FirmwareFormDialog({
   };
 
   return (
-    <>
-      <FormDialogShell
-        open={open}
-        onOpenChange={onOpenChange}
-        formId={FORM_ID}
-        title={firmware ? `Ubah firmware ${firmware.code}` : 'Tambah firmware'}
-        description="Firmware yang terdaftar muncul sebagai pilihan di form Item; perubahan masuk draf dan baru dipakai desktop setelah bundel diterbitkan."
-        submitting={save.isPending}
-        submitLabel="Simpan"
-      >
-        <form id={FORM_ID} onSubmit={submit} className="space-y-4">
-          <Select
-            id="cl-fw-brand"
-            label="Merk"
+    <FormDialogShell
+      open={open}
+      onOpenChange={onOpenChange}
+      formId={FORM_ID}
+      title={firmware ? `Ubah firmware ${firmware.code}` : 'Tambah firmware'}
+      description="Firmware yang terdaftar muncul sebagai pilihan di form Item; perubahan masuk draf dan baru dipakai desktop setelah bundel diterbitkan."
+      submitting={save.isPending}
+      submitLabel="Simpan"
+    >
+      <form id={FORM_ID} onSubmit={submit} className="space-y-4">
+        <BrandField
+          id="cl-fw-brand"
+          label="Merk"
+          required
+          disabled={identityLocked}
+          value={brandId}
+          onChange={setBrandId}
+        />
+        <div className="space-y-1.5">
+          <Label htmlFor="cl-fw-code" required>
+            Kode
+          </Label>
+          <Input
+            id="cl-fw-code"
+            value={code}
             required
+            aria-required="true"
             disabled={identityLocked}
-            options={BRAND_OPTIONS}
-            value={brand}
-            onValueChange={(value) => setBrand(value as 'mikrotik' | 'ubiquiti')}
+            maxLength={FIRMWARE_CODE_MAX}
+            onChange={(event) => setCode(event.target.value)}
           />
-          <div className="space-y-1.5">
-            <Label htmlFor="cl-fw-code" required>
-              Kode
-            </Label>
-            <Input
-              id="cl-fw-code"
-              value={code}
-              required
-              aria-required="true"
-              disabled={identityLocked}
-              maxLength={FIRMWARE_CODE_MAX}
-              onChange={(event) => setCode(event.target.value)}
-            />
-            {identityLocked ? (
-              <p className="text-xs text-muted-foreground">
-                Merk dan kode terkunci selama masih dipakai {firmware?.inUseCount} item.
-              </p>
-            ) : null}
-          </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="cl-fw-label" required>
-              Label
-            </Label>
-            <Input
-              id="cl-fw-label"
-              value={label}
-              required
-              aria-required="true"
-              maxLength={LABEL_MAX}
-              onChange={(event) => setLabel(event.target.value)}
-            />
-          </div>
-          <LinkField
-            id="cl-fw-script"
-            label="Skrip"
-            options={scriptOptions}
-            value={scriptPath}
-            onChange={setScriptPath}
-            localFilter
-            loading={files.isPending}
-            placeholder="Pilih berkas skrip (boleh dikosongkan)"
+          {identityLocked ? (
+            <p className="text-xs text-muted-foreground">
+              Merk dan kode terkunci selama masih dipakai {firmware?.inUseCount} item.
+            </p>
+          ) : null}
+        </div>
+        <div className="space-y-1.5">
+          <Label htmlFor="cl-fw-label" required>
+            Label
+          </Label>
+          <Input
+            id="cl-fw-label"
+            value={label}
+            required
+            aria-required="true"
+            maxLength={LABEL_MAX}
+            onChange={(event) => setLabel(event.target.value)}
           />
-          <ScriptRefs scriptPath={scriptPath} canUpload onUpload={setUploadName} />
-          <div className="flex items-center gap-2">
-            <Checkbox
-              id="cl-fw-parallel"
-              checked={parallel}
-              onCheckedChange={(checked) => setParallel(checked === true)}
-            />
-            <Label htmlFor="cl-fw-parallel">Jalankan paralel</Label>
-          </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="cl-fw-sort">Urutan</Label>
-            <Input
-              id="cl-fw-sort"
-              type="number"
-              inputMode="numeric"
-              min={0}
-              value={sort}
-              onChange={(event) => setSort(event.target.value)}
-            />
-          </div>
-          {error === null ? null : (
-            <Alert color="destructive">
-              <AlertDescription>{error}</AlertDescription>
-            </Alert>
-          )}
-        </form>
-      </FormDialogShell>
-      {/* Di luar <form>: dialog bersarang tidak boleh meneruskan submit ke form firmware. */}
-      <BinaryUploadDialog
-        open={uploadName !== null}
-        onOpenChange={(next) => {
-          if (!next) setUploadName(null);
-        }}
-        {...(uploadName === null ? {} : { fixedPath: uploadName })}
-        title="Unggah berkas router"
-        onUploaded={() => setUploadName(null)}
-      />
-    </>
+        </div>
+        <LinkField
+          id="cl-fw-script"
+          label="Skrip"
+          options={scriptOptions}
+          value={scriptPath}
+          onChange={setScriptPath}
+          localFilter
+          loading={files.isPending}
+          placeholder="Pilih berkas skrip (boleh dikosongkan)"
+        />
+        <div className="space-y-1.5">
+          <Label htmlFor="cl-fw-sort">Urutan</Label>
+          <Input
+            id="cl-fw-sort"
+            type="number"
+            inputMode="numeric"
+            min={0}
+            value={sort}
+            onChange={(event) => setSort(event.target.value)}
+          />
+        </div>
+        {error === null ? null : (
+          <Alert color="destructive">
+            <AlertDescription>{error}</AlertDescription>
+          </Alert>
+        )}
+      </form>
+    </FormDialogShell>
   );
 }

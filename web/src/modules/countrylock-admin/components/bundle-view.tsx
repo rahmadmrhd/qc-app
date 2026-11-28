@@ -18,7 +18,7 @@ import { describeError } from '@/lib/api/describe-error';
 import { formatStamp } from '@/lib/format-stamp';
 import { can } from '@/modules/auth/permissions';
 import { useMe } from '@/modules/auth/use-me';
-import { BRAND_LABELS, ROLE_LABELS } from '../lib/labels';
+import { brandNameOf, ROLE_LABELS } from '../lib/labels';
 import { bundleQueryOptions, bundlesQueryOptions, useReactivateBundle } from '../queries';
 import { bundleOrigin } from './bundles-page';
 
@@ -167,15 +167,10 @@ export function BundleView({ number, onBack }: BundleViewProps) {
       id: 'code',
       header: 'Kode',
       mobile: 'title',
-      cell: (firmware) => `${BRAND_LABELS[firmware.brand]} ${firmware.code}`,
+      cell: (firmware) => `${brandNameOf(firmware.brandName)} ${firmware.code}`,
     },
     { id: 'label', header: 'Label', cell: (firmware) => firmware.label },
     { id: 'script', header: 'Skrip', cell: (firmware) => firmware.scriptPath ?? 'Belum ada skrip' },
-    {
-      id: 'parallel',
-      header: 'Paralel',
-      cell: (firmware) => (firmware.parallel ? 'Ya' : 'Tidak'),
-    },
   ];
 
   return (
@@ -234,7 +229,7 @@ export function BundleView({ number, onBack }: BundleViewProps) {
         <ViewSection title={`Firmware (${bundle.firmwares.length})`}>
           <DataTable
             rows={bundle.firmwares}
-            rowKey={(firmware) => `${firmware.brand}:${firmware.code}`}
+            rowKey={(firmware) => `${firmware.brandId}:${firmware.code}`}
             columns={firmwareColumns}
             label="Firmware dalam bundel"
             fit="content"

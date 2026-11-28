@@ -22,7 +22,7 @@ const MODE = {
   interfaceBridge: 'BridgeAll',
 } as const;
 const SETTINGS: ClSettings = {
-  schema: 1,
+  schema: 2,
   router: {
     ip: '192.168.88.2',
     username: 'admin',
@@ -30,23 +30,31 @@ const SETTINGS: ClSettings = {
     interfaceBridge: 'BridgeAll',
   },
   network: { computerIp: '192.168.88.3', prefixLength: 24 },
-  brands: {
-    mikrotik: {
-      label: 'Mikrotik',
+  profiles: [
+    {
+      brandId: 'b-mikrotik',
+      driver: 'mikrotik',
       username: 'admin',
       password: '',
       web: 'http://{ip}/',
       modes: { single: { ...MODE, ip: '192.168.88.1' }, multi: MODE },
     },
-    ubiquiti: {
-      label: 'Ubiquiti',
+    {
+      brandId: 'b-ubiquiti',
+      driver: 'ubiquiti',
       username: 'ubnt',
       password: 'ubnt',
       web: 'https://{ip}/',
       modes: { single: { ...MODE, ip: '192.168.88.50', connectVia: 'Target' }, multi: MODE },
     },
-  },
+  ],
 };
+
+const BRAND_ROWS = [
+  { id: 'b-mikrotik', name: 'Mikrotik', status: 'active' },
+  { id: 'b-ubiquiti', name: 'Ubiquiti', status: 'active' },
+  { id: 'b-lain', name: 'Merk Lain', status: 'active' },
+];
 
 function listEntry(): ClFileDto {
   return {
@@ -73,10 +81,20 @@ beforeEach(() => {
   files = [listEntry()];
   detail = { ...listEntry(), text: `${JSON.stringify(SETTINGS, null, 2)}\n` };
   apiMock.mockReset();
-  apiMock.mockImplementation(async (id: string) => {
+  apiMock.mockImplementation(async (id: string, input: Record<string, unknown>) => {
     if (id === 'clFiles.list') return files;
     if (id === 'clFiles.get') return detail;
     if (id === 'clFiles.save') return { ...detail, headRev: 3 };
+    if (id === 'clBrands.options') {
+      const ids = input.ids as string[] | undefined;
+      const query = String(input.query ?? '').toLowerCase();
+      return {
+        items: BRAND_ROWS.filter((row) =>
+          ids ? ids.includes(row.id) : row.name.toLowerCase().includes(query),
+        ),
+        next: null,
+      };
+    }
     throw new Error(`api tak terduga: ${id}`);
   });
 });
@@ -117,7 +135,8 @@ describe('SettingsForm', () => {
     if (parsed.ok) {
       expect(parsed.settings.router.ip).toBe('192.168.88.9');
       expect(parsed.settings.router.password).toBe('rahasia-polos');
-      expect(parsed.settings.brands.ubiquiti.modes.single.ip).toBe('192.168.88.50');
+      expect(parsed.settings.schema).toBe(2);
+      expect(parsed.settings.profiles[1]?.modes.single.ip).toBe('192.168.88.50');
     }
     expect(sent?.text.endsWith('\n')).toBe(true);
     await waitFor(() => expect(onDone).toHaveBeenCalled());
@@ -133,7 +152,7 @@ describe('SettingsForm', () => {
     expect(saveCall()).toBeUndefined();
   });
 
-  test('tab Mikrotik dan Ubiquiti memuat kredensial bawaan dan mode single/multi', async () => {
+  test('tab profil bernama Merk memuat kredensial bawaan dan mode single/multi', async () => {
     await form();
     await userEvent.click(await screen.findByRole('tab', { name: 'Ubiquiti' }));
     expect(
@@ -142,6 +161,89 @@ describe('SettingsForm', () => {
     expect(
       (screen.getByLabelText('IP target mode single Ubiquiti') as HTMLInputElement).value,
     ).toBe('192.168.88.50');
+  });
+
+  test('tab Profil Merk: tambah profil lewat BrandField (Merk yang sudah punya profil tidak ditawarkan), lalu Simpan menulis skema 2', async () => {
+    await form();
+    await userEvent.click(await screen.findByRole('tab', { name: 'Profil Merk' }));
+    await userEvent.click(await screen.findByRole('combobox', { name: 'Merk profil baru' }));
+    const names = (await screen.findAllByRole('option')).map((option) => option.textContent);
+    expect(names).toEqual(['Merk Lain']);
+    await userEvent.click(screen.getByRole('option', { name: 'Merk Lain' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Tambah profil' }));
+    await userEvent.click(await screen.findByRole('tab', { name: 'Merk Lain' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Simpan' }));
+    await waitFor(() => expect(saveCall()).toBeDefined());
+    const parsed = parseSettingsFile(saveCall()?.text ?? '');
+    expect(parsed.ok).toBe(true);
+    if (parsed.ok) {
+      expect(parsed.settings.profiles.map((profile) => profile.brandId)).toEqual([
+        'b-mikrotik',
+        'b-ubiquiti',
+        'b-lain',
+      ]);
+      expect(parsed.settings.profiles[2]?.driver).toBe('mikrotik');
+    }
+  });
+
+  test('hapus profil menghilangkan tabnya dan tidak ikut tersimpan', async () => {
+    await form();
+    await userEvent.click(await screen.findByRole('tab', { name: 'Profil Merk' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Hapus profil Ubiquiti' }));
+    expect(screen.queryByRole('tab', { name: 'Ubiquiti' })).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Simpan' }));
+    await waitFor(() => expect(saveCall()).toBeDefined());
+    const parsed = parseSettingsFile(saveCall()?.text ?? '');
+    expect(parsed.ok && parsed.settings.profiles.map((profile) => profile.brandId)).toEqual([
+      'b-mikrotik',
+    ]);
+  });
+
+  test('settings.json dengan brandId kembar di server dianggap rusak: pesan jelas dan tidak dapat disimpan', async () => {
+    const duplicated = { ...SETTINGS, profiles: [SETTINGS.profiles[0], SETTINGS.profiles[0]] };
+    detail = { ...detail, text: JSON.stringify(duplicated) };
+    await form();
+    expect(await screen.findByText(/brandId kembar dengan profil lain/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Simpan' })).toBeNull();
+  });
+
+  test('draf skema 1 menampilkan Alert, memakai router dan jaringan lama, dan tak menimpa sebelum Simpan', async () => {
+    const legacy = {
+      schema: 1,
+      router: SETTINGS.router,
+      network: SETTINGS.network,
+      brands: {
+        mikrotik: {
+          label: 'Mikrotik',
+          username: 'admin',
+          password: '',
+          web: 'http://{ip}/',
+          modes: SETTINGS.profiles[0]?.modes,
+        },
+        ubiquiti: {
+          label: 'Ubiquiti',
+          username: 'ubnt',
+          password: 'ubnt',
+          web: 'https://{ip}/',
+          modes: SETTINGS.profiles[1]?.modes,
+        },
+      },
+    };
+    detail = { ...detail, text: `${JSON.stringify(legacy, null, 2)}\n` };
+    await form();
+    expect(await screen.findByText(/Pengaturan masih skema lama/)).toBeTruthy();
+    expect((screen.getByLabelText('Alamat router jump') as HTMLInputElement).value).toBe(
+      '192.168.88.2',
+    );
+    await userEvent.click(screen.getByRole('tab', { name: 'Profil Merk' }));
+    expect(await screen.findByText(/Belum ada profil/)).toBeTruthy();
+    // Belum ada panggilan tulis selama tidak menekan Simpan.
+    expect(saveCall()).toBeUndefined();
+    await userEvent.click(screen.getByRole('button', { name: 'Simpan' }));
+    await waitFor(() => expect(saveCall()).toBeDefined());
+    const parsed = parseSettingsFile(saveCall()?.text ?? '');
+    expect(parsed.ok && parsed.settings.schema).toBe(2);
+    expect(saveCall()).toMatchObject({ baseSeq: 2 });
   });
 
   test('revisi basi (412): dialog muat ulang dan isian tidak ditimpa', async () => {
