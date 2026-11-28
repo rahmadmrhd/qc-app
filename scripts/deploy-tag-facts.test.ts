@@ -177,7 +177,7 @@ describe.skipIf(!JQ)('deploy-tag.yml: langkah facts dengan gh dan docker palsu',
     });
     expect(result.raw.trim().split('\n')).toHaveLength(11);
     // nama image dari pemilik huruf kecil; token GHCR dicabut dari disk setelah image diperiksa
-    expect(dockerLog()).toContain('buildx imagetools inspect ghcr.io/pemilik/qc-app:' + SHA);
+    expect(dockerLog()).toContain(`buildx imagetools inspect ghcr.io/pemilik/qc-app:${SHA}`);
     expect(dockerLog().indexOf('logout ghcr.io')).toBeGreaterThan(
       dockerLog().indexOf('imagetools inspect'),
     );
@@ -253,7 +253,7 @@ describe.skipIf(!JQ)('deploy-tag.yml: langkah facts dengan gh dan docker palsu',
 
     writeFileSync(
       join(fix, 'image_target'),
-      'production' + String.fromCharCode(10) + 'image_exists=true',
+      `production${String.fromCharCode(10)}image_exists=true`,
     );
     const evil = await runFacts();
     expect(evil.code, evil.out).toBe(0);

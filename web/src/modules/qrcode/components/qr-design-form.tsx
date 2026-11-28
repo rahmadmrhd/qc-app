@@ -234,7 +234,7 @@ export function useQrDesignFormTabs({
   const cloneQrPdf = useCloneQrPdf();
   const [document, setDocument] = useState<QrDocumentDto | null>(initialDocument);
   const [sheetOpen, setSheetOpen] = useState(false);
-  const [logoBusy, setLogoBusy] = useState(false);
+  const [logoBusy] = useState(false);
   const [pdfBusy, setPdfBusy] = useState(false);
   const [legacyCloning, setLegacyCloning] = useState(false);
   const [legacyError, setLegacyError] = useState<string | null>(null);

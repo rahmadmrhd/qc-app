@@ -380,6 +380,7 @@ describe('skema baseline', () => {
       { name: '0045_indeks_kandidat_task_gudang.sql' },
       { name: '0046_country_lock_bundel.sql' },
       { name: '0047_wh_catatan.sql' },
+      { name: '0048_sticker_type_all_items.sql' },
     ]);
   });
 

@@ -110,7 +110,7 @@ async function resolveShare(c: PublicContext, token: string): Promise<ShareRow |
   const verified = await verifyShareToken(c.env.SESSION_SECRET, token, nowOf(c.env));
   if (!verified) return null;
   const row = await loadShare(c.env.DB, verified.shareId);
-  if (!row || row.revoked_at !== '') return null;
+  if (row?.revoked_at !== '') return null;
   if (row.expires_at <= new Date(nowOf(c.env)).toISOString()) return null;
   return row;
 }

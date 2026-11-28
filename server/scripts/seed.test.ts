@@ -187,7 +187,7 @@ describe('seed data contoh', () => {
     const before = (await env.DB.prepare('SELECT COUNT(*) AS n FROM brands').first<{ n: number }>())
       ?.n;
     // email panjang melebihi VARCHAR memicu galat di tengah batch; data sebelumnya harus utuh
-    await expect(applySeed(env.DB, 'x'.repeat(400) + '@example.test', NOW)).rejects.toThrow();
+    await expect(applySeed(env.DB, `${'x'.repeat(400)}@example.test`, NOW)).rejects.toThrow();
     const after = (await env.DB.prepare('SELECT COUNT(*) AS n FROM brands').first<{ n: number }>())
       ?.n;
     expect(after).toBe(before);

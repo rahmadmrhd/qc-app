@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { useUnsavedChanges } from '@/app/pwa/unsaved-changes';
 import { FormDialogShell } from '@/components/form-dialog-shell';
 import { Select } from '@/components/select';
+import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { useIsDesktop } from '@/hooks/use-is-desktop';
@@ -44,7 +45,7 @@ export interface StickerTypeFormDialogProps {
   onOpenChange: (open: boolean) => void;
   /** Jenis yang diubah; kosong = jenis baru. */
   type?: Pick<StickerTypeDto, 'id' | 'name' | 'rule' | 'stickerCount' | 'updatedAt'> &
-    Partial<Pick<StickerTypeDto, 'defaultMinQty' | 'systemKind'>>;
+    Partial<Pick<StickerTypeDto, 'defaultMinQty' | 'systemKind' | 'appliesToAllItems'>>;
   /**
    * Boleh mengubah minimum stok bawaan (`sticker: manage`, sama dengan Konfigurasi Stiker). Tanpa ini kolomnya hanya
    * tampil dan tidak dikirim.
@@ -87,6 +88,8 @@ export function StickerTypeForm({
   const system = type?.systemKind !== undefined && type.systemKind !== '';
   const [name, setName] = useState(type?.name ?? '');
   const [rule, setRule] = useState<StickerRule>(type?.rule ?? 'bu');
+  // Hanya aturan BU: stiker berlaku otomatis untuk semua item di BU yang tertaut (bukan hanya lewat penanda).
+  const [appliesToAllItems, setAppliesToAllItems] = useState(type?.appliesToAllItems ?? false);
   const [nameError, setNameError] = useState<string | null>(null);
   const [ruleError, setRuleError] = useState<string | null>(null);
   const initialDefaultMin = String(type?.defaultMinQty ?? 0);
@@ -96,6 +99,7 @@ export function StickerTypeForm({
   useUnsavedChanges(
     name !== (type?.name ?? '') ||
       rule !== (type?.rule ?? 'bu') ||
+      appliesToAllItems !== (type?.appliesToAllItems ?? false) ||
       (canSetDefaultMin && defaultMin !== initialDefaultMin),
   );
   // Versi saat form dibuka: tidak ikut berubah bila daftar dimuat ulang, agar versi usang tetap terdeteksi.
@@ -125,6 +129,8 @@ export function StickerTypeForm({
       canSetDefaultMin && parsed.data.defaultMinQty !== (type?.defaultMinQty ?? 0)
         ? { defaultMinQty: parsed.data.defaultMinQty }
         : {};
+    // Dikirim hanya untuk aturan BU pada jenis biasa; aturan lain selalu tanpa penanda otomatis.
+    const sendAll = !system && parsed.data.rule === 'bu' ? { appliesToAllItems } : {};
     setBusy(true);
     onBusyChange?.(true);
     let failure: StickerTypeSaveFailure | null;
@@ -136,8 +142,9 @@ export function StickerTypeForm({
             name: parsed.data.name,
             rule: system ? rule : parsed.data.rule,
             ...sendDefault,
+            ...sendAll,
           }
-        : { name: parsed.data.name, rule: parsed.data.rule, ...sendDefault };
+        : { name: parsed.data.name, rule: parsed.data.rule, ...sendDefault, ...sendAll };
       const result = await onSave(input);
       failure = typeof result === 'string' ? { message: result } : result;
     } catch {
@@ -221,6 +228,22 @@ export function StickerTypeForm({
             <p className="text-xs text-muted-foreground">{STICKER_RULE_HINT[rule]}</p>
           </>
         )}
+        {!system && rule === 'bu' ? (
+          <div className="flex items-start gap-2 pt-1">
+            <Checkbox
+              id="sticker-type-all-items"
+              checked={appliesToAllItems}
+              onCheckedChange={(next) => setAppliesToAllItems(next === true)}
+            />
+            <div className="space-y-0.5">
+              <Label htmlFor="sticker-type-all-items">Berlaku untuk semua item</Label>
+              <p className="text-xs text-muted-foreground">
+                Stiker ikut muncul otomatis di semua item pada BU yang tertaut. Tanpa centang,
+                stiker hanya berlaku lewat penanda di instruksi item.
+              </p>
+            </div>
+          </div>
+        ) : null}
       </div>
       <div className="space-y-1.5">
         <Label htmlFor="sticker-type-default-min">Minimum stok bawaan</Label>

@@ -28,6 +28,7 @@ import type { FileRecord } from '@server/modules/files/repo';
 import { activeFilesFromResults, activeFilesStatements } from '@server/modules/files/repo';
 import { planAttachFiles } from '@server/modules/files/service';
 import { postelSoonDays } from '@server/modules/postel/service';
+import { automaticStickersOf, groupStickersOf } from '@server/modules/sticker/automatic';
 import {
   hasInstructionsOf,
   instructionFilterSql,
@@ -470,12 +471,28 @@ export async function getItemDto(
     found,
     view.businessUnits.map((bu) => bu.id),
   );
-  return toItemDto(
+  const dto = toItemDto(
     view,
     await instructionViewsOf(env, view.id, view.businessUnits, view.instructions),
     (await loadItemManualBooks(env.DB, [view.id])).get(view.id) ?? null,
     await postelStateOf(env, user, view.id),
   );
+  // Stiker terbawa otomatis untuk BU item (ditampilkan di tab Detail dan Instruksi).
+  const automatic = [
+    ...(await automaticStickersOf(
+      env,
+      view.businessUnits.map((bu) => bu.id),
+    )),
+    ...(await groupStickersOf(env, view.id)),
+  ];
+  return {
+    ...dto,
+    autoStickers: automatic.map((sticker) => ({
+      id: sticker.id,
+      name: sticker.name,
+      typeName: sticker.typeName,
+    })),
+  };
 }
 
 interface OwnerRow {
