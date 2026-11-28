@@ -715,12 +715,7 @@ async function replayOpeningSticker(
   const replayId = await findOpeningStockReplay(env, actor, opening);
   if (replayId === null) return null;
   const loaded = await loadStickerAny(env, replayId);
-  if (
-    !loaded ||
-    loaded.sticker.deletedAt !== '' ||
-    loaded.type === undefined ||
-    loaded.type.systemKind !== ''
-  ) {
+  if (loaded?.sticker.deletedAt !== '' || loaded?.type?.systemKind !== '') {
     throw appError('CONFLICT', OPENING_STOCK_TAKEN_MESSAGE);
   }
   return dtoOfLoaded(loaded);

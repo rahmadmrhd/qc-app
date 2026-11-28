@@ -24,11 +24,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { HandoverStatusBadge } from '@/modules/handover/components/handover-status-badge';
 import { WysiwygEditor } from '@/modules/markdown/wysiwyg-editor';
-import {
-  defaultStickerChoice,
-  StickerChecklist,
-  type StickerListState,
-} from '@/modules/serial/components/sticker-checklist';
+import { StickerChecklist, type StickerListState } from '@/modules/serial/components/sticker-checklist';
 import { todayWib } from '@/modules/serial/lib/locations';
 import { serialStickerOptionsQueryOptions } from '@/modules/serial/queries';
 import {
@@ -148,7 +144,9 @@ function ConfirmBody({
             ? 'empty'
             : 'ready';
   const [stickerChoice, setStickerChoice] = useState<Map<string, number> | null>(null);
-  const chosenStickers = stickerChoice ?? defaultStickerChoice(stickerOptions);
+  // Tanpa jumlah: setiap stiker yang dicentang berjumlah 1 (tidak mengikuti defaultQty).
+  const chosenStickers =
+    stickerChoice ?? new Map(stickerOptions.map((sticker) => [sticker.id, 1] as const));
   // Task tertaut yang pernah dimuat pemilih (untuk konfirmasi kecocokan sebelum simpan).
   const candidateRegistry = useRef(new Map<string, WarehouseHandoverCandidateDto>());
   const [mismatch, setMismatch] = useState<WarehouseHandoverCandidateDto[] | null>(null);
@@ -381,6 +379,7 @@ function ConfirmBody({
                   state={stickerState}
                   options={stickerOptions}
                   chosen={chosenStickers}
+                  showQty={false}
                   onChange={setStickerChoice}
                 />
                 {stickerState === 'ready' ? (
