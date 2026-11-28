@@ -666,12 +666,13 @@ const EXAMPLES: { [M in ApiId]: ApiInput<M> } = {
   'clBundles.reactivate': { number: '1', note: 'kembali' },
   'clImport.run': {
     settings: {
-      schema: 1,
+      schema: 2,
       router: { ip: '10.0.0.1', username: 'admin', password: 'x', interfaceBridge: 'bridge1' },
       network: { computerIp: '10.0.0.5', prefixLength: 24 },
-      brands: {
-        mikrotik: {
-          label: 'Mikrotik',
+      profiles: [
+        {
+          brandId: 'b1',
+          driver: 'mikrotik',
           username: 'admin',
           password: '',
           web: 'http://{ip}',
@@ -690,27 +691,7 @@ const EXAMPLES: { [M in ApiId]: ApiInput<M> } = {
             },
           },
         },
-        ubiquiti: {
-          label: 'Ubiquiti',
-          username: 'ubnt',
-          password: 'ubnt',
-          web: 'http://{ip}',
-          modes: {
-            single: {
-              ip: '192.168.1.20',
-              ipServer: '10.0.0.1',
-              connectVia: 'Server',
-              interfaceBridge: 'bridge1',
-            },
-            multi: {
-              ip: '',
-              ipServer: '10.0.0.1',
-              connectVia: 'Server',
-              interfaceBridge: 'bridge1',
-            },
-          },
-        },
-      },
+      ],
     },
     scripts: [{ path: 'mikrotik/AC.rsc', text: ':put 1', brand: 'mikrotik' }],
     firmwares: [{ brand: 'mikrotik', code: 'AC', label: 'AC', scriptPath: 'mikrotik/AC.rsc' }],

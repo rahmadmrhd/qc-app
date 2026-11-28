@@ -1,6 +1,6 @@
 // Kontrak murni bundel Country Lock (spek `docs/superpowers/specs/2026-11-28-country-lock-sync-bundel-design.md`
 // §5.1-5.2): batas, validator nama jalur, penarik rujukan `/temp/...` dan `{placeholder}` dari skrip, dokumen
-// pengaturan berskema 1, validasi draf sebelum terbit, dan bentuk string kanonik hash. Murni: tanpa `node:*`,
+// pengaturan berskema 2 (profil per Merk), validasi draf sebelum terbit, dan bentuk string kanonik hash. Murni: tanpa `node:*`,
 // `crypto`, DOM, atau `fetch`; sha256 dihitung pemanggil (server, web, desktop), modul ini hanya membentuk stringnya.
 
 import { normalizeKey } from './items';
@@ -41,7 +41,11 @@ export const SETTINGS_PATH = 'settings.json';
 /** Peran berkas: pengaturan dan skrip dipakai komputer; `router` diunggah ke `/temp/` router jump. */
 export type ClFileRole = 'settings' | 'script' | 'router';
 
-export type ClBrand = 'mikrotik' | 'ubiquiti';
+/** Jenis driver inject per profil Merk (Fase 1b): menentukan cara skrip dijalankan, bukan identitas Merk. */
+export type ClDriver = 'mikrotik' | 'ubiquiti';
+
+/** @deprecated Dipakai jalur desktop lama sampai Fase 2; pakai `ClDriver` (identitas Merk = id Merk di `ClProfile`). */
+export type ClBrand = ClDriver;
 
 // Nama perangkat cadangan Windows (tak dapat dipakai sebagai nama berkas, dengan atau tanpa ekstensi, tak peka huruf).
 const WINDOWS_RESERVED = /^(con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])$/i;
@@ -106,12 +110,12 @@ export function extractPlaceholders(text: string): string[] {
 }
 
 /** Merk Country Lock dari nama merk di Data Item (tak peka huruf besar/kecil dan spasi); `null` bila bukan Mikrotik/Ubiquiti. */
-export function countryLockBrandOf(name: string): ClBrand | null {
+export function countryLockBrandOf(name: string): ClDriver | null {
   const key = normalizeKey(name);
   return key === 'mikrotik' || key === 'ubiquiti' ? key : null;
 }
 
-// --- Dokumen pengaturan (skema 1) -------------------------------------------------------------------------------
+// --- Dokumen pengaturan (skema 2) -------------------------------------------------------------------------------
 // Menggantikan `config.QC` (spek §5.2). Tidak ada `folder`, `version`, `manualCredentialInput`, `sshKeys`, `interfaceList`,
 // atau `interfaceComp`; daftar firmware ada di tabel firmware server, bukan di dokumen ini. Profil runtime mode dan
 // keadaan router menyusul di fase berikutnya lewat kenaikan `schema` dan `minApp`.
@@ -125,8 +129,11 @@ export interface ClMode {
   interfaceBridge: string;
 }
 
-export interface ClBrandSettings {
-  label: string;
+/** Profil per Merk (berkunci id Merk di Data Item): driver inject, kredensial bawaan target, tautan web, dan profil mode. */
+export interface ClProfile {
+  /** Id Merk (`brands.id`, maks. 100 karakter). */
+  brandId: string;
+  driver: ClDriver;
   /** Kredensial bawaan target. */
   username: string;
   password: string;
@@ -136,13 +143,17 @@ export interface ClBrandSettings {
 }
 
 export interface ClSettings {
-  schema: 1;
+  schema: 2;
   /** Router jump: alamat, kredensial, dan nama bridge. */
   router: { ip: string; username: string; password: string; interfaceBridge: string };
   /** Jaringan komputer yang diharapkan. */
   network: { computerIp: string; prefixLength: number };
-  brands: Record<ClBrand, ClBrandSettings>;
+  profiles: ClProfile[];
 }
+
+/** Panjang maksimum id Merk (= kolom `brands.id`). */
+const BRAND_ID_MAX = 100;
+const SETTINGS_V1_MESSAGE = 'Pengaturan masih berskema lama; simpan ulang lewat halaman Pengaturan';
 
 type Json = Record<string, unknown>;
 
@@ -201,28 +212,63 @@ function parseMode(parent: Json, key: 'single' | 'multi', where: string): ClMode
   };
 }
 
-function parseBrand(root: Json, brand: ClBrand): ClBrandSettings {
-  const where = `brands.${brand}`;
-  const node = object(object(root, 'brands', ''), brand, 'brands');
+const DRIVERS: readonly ClDriver[] = ['mikrotik', 'ubiquiti'];
+
+function parseWeb(node: Json, where: string): string {
   const web = text(node, 'web', where);
   if (web !== '' && !web.includes('{ip}')) {
     throw new SettingsError(`${where}.web harus memuat {ip}`);
   }
-  const label = text(node, 'label', where).trim();
-  if (label === '') throw new SettingsError(`${where}.label wajib diisi`);
+  return web;
+}
+
+function parseRouterNetwork(root: Json): {
+  router: ClSettings['router'];
+  network: ClSettings['network'];
+} {
+  const router = object(root, 'router', '');
+  const network = object(root, 'network', '');
+  const prefixLength = network.prefixLength;
+  if (
+    typeof prefixLength !== 'number' ||
+    !Number.isInteger(prefixLength) ||
+    prefixLength < 1 ||
+    prefixLength > 32
+  ) {
+    throw new SettingsError('network.prefixLength harus bilangan bulat 1-32');
+  }
   return {
-    label,
+    router: {
+      ip: ip(router, 'ip', 'router', false),
+      username: text(router, 'username', 'router'),
+      password: text(router, 'password', 'router'),
+      interfaceBridge: bridge(router, 'router'),
+    },
+    network: { computerIp: ip(network, 'computerIp', 'network', false), prefixLength },
+  };
+}
+
+function parseProfile(node: Json, where: string): ClProfile {
+  const brandId = text(node, 'brandId', where);
+  if (brandId === '') throw new SettingsError(`${where}.brandId wajib diisi`);
+  if (brandId.length > BRAND_ID_MAX) {
+    throw new SettingsError(`${where}.brandId maksimal ${BRAND_ID_MAX} karakter`);
+  }
+  const driver = node.driver;
+  if (driver !== 'mikrotik' && driver !== 'ubiquiti') {
+    throw new SettingsError(`${where}.driver harus mikrotik atau ubiquiti`);
+  }
+  return {
+    brandId,
+    driver,
     username: text(node, 'username', where),
     password: text(node, 'password', where),
-    web,
+    web: parseWeb(node, where),
     modes: { single: parseMode(node, 'single', where), multi: parseMode(node, 'multi', where) },
   };
 }
 
-/** Mengurai dan memvalidasi isi `settings.json` (skema 1). Kunci tak dikenal diabaikan. */
-export function parseSettingsFile(
-  source: string,
-): { ok: true; settings: ClSettings } | { ok: false; error: string } {
+function parseJsonObject(source: string): { ok: true; root: Json } | { ok: false; error: string } {
   let root: unknown;
   try {
     root = JSON.parse(source);
@@ -230,35 +276,128 @@ export function parseSettingsFile(
     return { ok: false, error: 'settings.json bukan JSON yang valid' };
   }
   if (!isObject(root)) return { ok: false, error: 'settings.json harus berupa objek JSON' };
+  return { ok: true, root };
+}
+
+/**
+ * Pengurai skema 2 tanpa menolak `brandId` kembar (dipakai `validateDraft` agar kembar menjadi `PROFILE_DUPLICATE`, bukan
+ * `SETTINGS_INVALID`); `parseSettingsFile` menolaknya.
+ */
+function parseSettingsLenient(
+  source: string,
+): { ok: true; settings: ClSettings } | { ok: false; error: string } {
+  const parsed = parseJsonObject(source);
+  if (!parsed.ok) return parsed;
+  const root = parsed.root;
   try {
-    if (root.schema !== 1) throw new SettingsError('schema harus 1');
-    const router = object(root, 'router', '');
-    const network = object(root, 'network', '');
-    const prefixLength = network.prefixLength;
-    if (
-      typeof prefixLength !== 'number' ||
-      !Number.isInteger(prefixLength) ||
-      prefixLength < 1 ||
-      prefixLength > 32
-    ) {
-      throw new SettingsError('network.prefixLength harus bilangan bulat 1-32');
-    }
-    const settings: ClSettings = {
-      schema: 1,
-      router: {
-        ip: ip(router, 'ip', 'router', false),
-        username: text(router, 'username', 'router'),
-        password: text(router, 'password', 'router'),
-        interfaceBridge: bridge(router, 'router'),
-      },
-      network: { computerIp: ip(network, 'computerIp', 'network', false), prefixLength },
-      brands: { mikrotik: parseBrand(root, 'mikrotik'), ubiquiti: parseBrand(root, 'ubiquiti') },
-    };
-    return { ok: true, settings };
+    if (root.schema === 1) throw new SettingsError(SETTINGS_V1_MESSAGE);
+    if (root.schema !== 2) throw new SettingsError('schema harus 2');
+    const { router, network } = parseRouterNetwork(root);
+    const list = root.profiles;
+    if (!Array.isArray(list)) throw new SettingsError('profiles harus berupa daftar');
+    const profiles = list.map((item, index) => {
+      const where = `profiles[${index}]`;
+      if (!isObject(item)) throw new SettingsError(`${where} harus berupa objek`);
+      return parseProfile(item, where);
+    });
+    return { ok: true, settings: { schema: 2, router, network, profiles } };
   } catch (error) {
     if (error instanceof SettingsError) return { ok: false, error: error.message };
     throw error;
   }
+}
+
+function duplicateBrandIds(profiles: ClProfile[]): string[] {
+  const seen = new Set<string>();
+  const duplicates: string[] = [];
+  for (const profile of profiles) {
+    if (seen.has(profile.brandId) && !duplicates.includes(profile.brandId)) {
+      duplicates.push(profile.brandId);
+    }
+    seen.add(profile.brandId);
+  }
+  return duplicates;
+}
+
+/** Mengurai dan memvalidasi isi `settings.json` (hanya skema 2). Kunci tak dikenal diabaikan. */
+export function parseSettingsFile(
+  source: string,
+): { ok: true; settings: ClSettings } | { ok: false; error: string } {
+  const parsed = parseSettingsLenient(source);
+  if (!parsed.ok) return parsed;
+  const index = parsed.settings.profiles.findIndex(
+    (profile, at, all) => all.findIndex((other) => other.brandId === profile.brandId) !== at,
+  );
+  if (index >= 0)
+    return { ok: false, error: `profiles[${index}].brandId kembar dengan profil lain` };
+  return parsed;
+}
+
+/** Router jump dan jaringan dari `settings.json` skema 1 atau 2 (pembanding `ADDRESS_CHANGED`); `null` bila tak terbaca. */
+export function readRouterNetwork(
+  source: string,
+): { router: ClSettings['router']; network: ClSettings['network'] } | null {
+  const parsed = parseJsonObject(source);
+  if (!parsed.ok) return null;
+  try {
+    return parseRouterNetwork(parsed.root);
+  } catch (error) {
+    if (error instanceof SettingsError) return null;
+    throw error;
+  }
+}
+
+function parseLegacyBrand(root: Json, driver: ClDriver): Omit<ClProfile, 'brandId'> {
+  const where = `brands.${driver}`;
+  const node = object(object(root, 'brands', ''), driver, 'brands');
+  const label = text(node, 'label', where).trim();
+  if (label === '') throw new SettingsError(`${where}.label wajib diisi`);
+  return {
+    driver,
+    username: text(node, 'username', where),
+    password: text(node, 'password', where),
+    web: parseWeb(node, where),
+    modes: { single: parseMode(node, 'single', where), multi: parseMode(node, 'multi', where) },
+  };
+}
+
+/**
+ * Mengubah `settings.json` skema 1 menjadi skema 2: satu profil untuk tiap driver yang punya id Merk di
+ * `brandIdByDriver` (driver tanpa id dilewati); `label` dibuang, nilai lain disalin.
+ */
+export function upgradeSettingsV1(
+  source: string,
+  brandIdByDriver: Partial<Record<ClDriver, string>>,
+): { ok: true; settings: ClSettings } | { ok: false; error: string } {
+  const parsed = parseJsonObject(source);
+  if (!parsed.ok) return parsed;
+  const root = parsed.root;
+  try {
+    if (root.schema !== 1) throw new SettingsError('schema harus 1');
+    const { router, network } = parseRouterNetwork(root);
+    const profiles: ClProfile[] = [];
+    for (const driver of DRIVERS) {
+      const legacy = parseLegacyBrand(root, driver);
+      const brandId = brandIdByDriver[driver];
+      if (brandId === undefined) continue;
+      if (brandId === '' || brandId.length > BRAND_ID_MAX) {
+        throw new SettingsError(`Id Merk untuk ${driver} tidak sah`);
+      }
+      profiles.push({ brandId, ...legacy });
+    }
+    if (duplicateBrandIds(profiles).length > 0) {
+      throw new SettingsError('Dua driver tidak boleh memakai Merk yang sama');
+    }
+    return { ok: true, settings: { schema: 2, router, network, profiles } };
+  } catch (error) {
+    if (error instanceof SettingsError) return { ok: false, error: error.message };
+    throw error;
+  }
+}
+
+/** Driver profil Merk itu; `null` bila Merk belum punya profil. */
+export function driverOf(settings: ClSettings, brandId: string): ClDriver | null {
+  return settings.profiles.find((profile) => profile.brandId === brandId)?.driver ?? null;
 }
 
 // --- Validasi draf -------------------------------------------------------------------------------------------------
@@ -273,10 +412,10 @@ export interface ClDraftFile {
 }
 
 export interface ClFirmwareRef {
-  brand: ClBrand;
+  /** Id Merk pemilik firmware (harus punya profil di settings.json). */
+  brandId: string;
   code: string;
   scriptPath: string | null;
-  parallel: boolean;
 }
 
 export interface ClIssue {
@@ -301,12 +440,76 @@ function flushesArpGlobally(script: string): boolean {
   return false;
 }
 
-/** Pengaturan bundel terbit sebelumnya, pembanding peringatan `ADDRESS_CHANGED`. */
-export interface ClPreviousBundle {
-  settings: ClSettings;
+/** Hasil analisis isi satu skrip (murni; dipakai server saat terbit dan editor web untuk peringatan langsung). */
+export interface ScriptAnalysis {
+  /** `{nama}` unik urut kemunculan; `known` = termasuk `PLACEHOLDER_NAMES`. */
+  placeholders: { name: string; known: boolean }[];
+  /** Nama berkas dari rujukan `/temp/<nama>`. */
+  tempRefs: string[];
+  /** Ada `/ip arp remove [find]` tanpa filter alamat. */
+  arpFlushGlobal: boolean;
 }
 
-function addressChanges(path: string, before: ClSettings, after: ClSettings): ClIssue[] {
+export function analyzeScript(text: string): ScriptAnalysis {
+  const known = new Set(PLACEHOLDER_NAMES);
+  return {
+    placeholders: extractPlaceholders(text).map((name) => ({ name, known: known.has(name) })),
+    tempRefs: extractTempRefs(text),
+    arpFlushGlobal: flushesArpGlobally(text),
+  };
+}
+
+/**
+ * Temuan satu skrip dari hasil `analyzeScript`: `PLACEHOLDER_UNKNOWN` (error), `TEMP_REF_MISSING` (error; nama dasar berkas
+ * router tidak ada di `routerBaseNames`), dan `ARP_FLUSH_GLOBAL` (warning).
+ */
+export function scriptIssues(
+  path: string,
+  analysis: ScriptAnalysis,
+  routerBaseNames: ReadonlySet<string>,
+): ClIssue[] {
+  const issues: ClIssue[] = [];
+  for (const placeholder of analysis.placeholders) {
+    if (placeholder.known) continue;
+    issues.push({
+      severity: 'error',
+      code: 'PLACEHOLDER_UNKNOWN',
+      path,
+      message: `Placeholder {${placeholder.name}} tidak dikenal`,
+    });
+  }
+  for (const name of analysis.tempRefs) {
+    if (routerBaseNames.has(name)) continue;
+    issues.push({
+      severity: 'error',
+      code: 'TEMP_REF_MISSING',
+      path,
+      message: `Skrip merujuk /temp/${name} tetapi berkas router itu tidak ada di bundel`,
+    });
+  }
+  if (analysis.arpFlushGlobal) {
+    issues.push({
+      severity: 'warning',
+      code: 'ARP_FLUSH_GLOBAL',
+      path,
+      message:
+        'Skrip menghapus semua entri ARP (/ip arp remove [find]) tanpa filter alamat; inject paralel bisa saling mengganggu',
+    });
+  }
+  return issues;
+}
+
+/** Router jump dan jaringan bundel terbit sebelumnya, pembanding peringatan `ADDRESS_CHANGED` (lihat `readRouterNetwork`). */
+export interface ClPreviousBundle {
+  router: ClSettings['router'];
+  network: ClSettings['network'];
+}
+
+function addressChanges(
+  path: string,
+  before: ClPreviousBundle,
+  after: ClPreviousBundle,
+): ClIssue[] {
   const issues: ClIssue[] = [];
   if (before.router.ip !== after.router.ip) {
     issues.push({
@@ -341,14 +544,19 @@ function addressChanges(path: string, before: ClSettings, after: ClSettings): Cl
  * `ORPHAN_ROUTER_FILE`, `ARP_FLUSH_GLOBAL`, `ADDRESS_CHANGED`. `DUPLICATE_ROUTER_NAME` (error): dua berkas router berbeda
  * bernama dasar sama bertabrakan di `/temp/` router yang datar. `previous` (opsional) = pengaturan bundel terbit sebelumnya;
  * bila alamat router, IP komputer, atau nama bridge router berbeda, tiap perbedaan jadi peringatan `ADDRESS_CHANGED`
- * (spek §5.2 f; hanya peringatan, tidak menghalangi terbit).
+ * (spek §5.2 f; hanya peringatan, tidak menghalangi terbit). Kode error Fase 1b: `FILE_FOLDER_CLASH` (satu jalur adalah
+ * folder bagi jalur lain), `PROFILE_DUPLICATE` (id Merk kembar di settings.json), `FIRMWARE_PROFILE_MISSING` (firmware
+ * ber-Merk tanpa profil), dan `PROFILE_BRAND_UNKNOWN` (profil menunjuk id Merk yang tak ada; hanya bila `brands`, peta id
+ * Merk ke nama, diberikan; nama itu juga dipakai pada pesan firmware).
  */
 export function validateDraft(
   files: ClDraftFile[],
   firmwares: ClFirmwareRef[],
   previous?: ClPreviousBundle,
+  brands?: ReadonlyMap<string, string>,
 ): ClIssue[] {
   const issues: ClIssue[] = [];
+  const brandName = (brandId: string): string => brands?.get(brandId) ?? brandId;
 
   // Berkas lama dengan nama yang kini ditolak (tetap terbaca, tetapi tak boleh masuk bundel).
   for (const file of files) {
@@ -380,6 +588,27 @@ export function validateDraft(
     }
   }
 
+  // Satu jalur tak boleh sekaligus berkas dan folder bagi jalur lain (`a` dan `a/b`), tak peka huruf besar/kecil.
+  const pathByKey = new Map<string, string>();
+  for (const file of files)
+    if (!pathByKey.has(pathKey(file.path))) pathByKey.set(pathKey(file.path), file.path);
+  const clashing = new Set<string>();
+  for (const key of pathByKey.keys()) {
+    for (let at = key.indexOf('/'); at >= 0; at = key.indexOf('/', at + 1)) {
+      const folderKey = key.slice(0, at);
+      if (pathByKey.has(folderKey)) clashing.add(folderKey);
+    }
+  }
+  for (const folderKey of clashing) {
+    const folder = pathByKey.get(folderKey) ?? folderKey;
+    issues.push({
+      severity: 'error',
+      code: 'FILE_FOLDER_CLASH',
+      path: folder,
+      message: `"${folder}" adalah berkas sekaligus folder bagi berkas lain; ganti nama salah satunya`,
+    });
+  }
+
   // Dua berkas router berbeda dengan nama dasar sama saling menimpa di /temp/ router (datar).
   const routerBase = new Map<string, string>();
   for (const file of files) {
@@ -398,6 +627,7 @@ export function validateDraft(
   }
 
   // Dokumen pengaturan.
+  let profileBrandIds: Set<string> | null = null;
   const settings = files.find((file) => pathKey(file.path) === pathKey(SETTINGS_PATH));
   if (!settings) {
     issues.push({
@@ -414,7 +644,7 @@ export function validateDraft(
       message: 'settings.json harus berupa berkas teks berperan pengaturan',
     });
   } else {
-    const parsed = parseSettingsFile(settings.text);
+    const parsed = parseSettingsLenient(settings.text);
     if (!parsed.ok) {
       issues.push({
         severity: 'error',
@@ -422,8 +652,43 @@ export function validateDraft(
         path: settings.path,
         message: parsed.error,
       });
-    } else if (previous !== undefined) {
-      issues.push(...addressChanges(settings.path, previous.settings, parsed.settings));
+    } else {
+      profileBrandIds = new Set(parsed.settings.profiles.map((profile) => profile.brandId));
+      for (const brandId of duplicateBrandIds(parsed.settings.profiles)) {
+        issues.push({
+          severity: 'error',
+          code: 'PROFILE_DUPLICATE',
+          path: settings.path,
+          message: `Merk ${brandName(brandId)} punya lebih dari satu profil di settings.json`,
+        });
+      }
+      if (brands !== undefined) {
+        for (const profile of parsed.settings.profiles) {
+          if (brands.has(profile.brandId)) continue;
+          issues.push({
+            severity: 'error',
+            code: 'PROFILE_BRAND_UNKNOWN',
+            path: settings.path,
+            message: `Profil menunjuk Merk "${profile.brandId}" yang tidak ditemukan; hapus profil itu atau pilih Merk yang ada`,
+          });
+        }
+      }
+      if (previous !== undefined) {
+        issues.push(...addressChanges(settings.path, previous, parsed.settings));
+      }
+    }
+  }
+
+  // Firmware ber-Merk wajib punya profil (hanya bila settings.json terbaca).
+  if (profileBrandIds !== null) {
+    for (const firmware of firmwares) {
+      if (profileBrandIds.has(firmware.brandId)) continue;
+      issues.push({
+        severity: 'error',
+        code: 'FIRMWARE_PROFILE_MISSING',
+        path: SETTINGS_PATH,
+        message: `Firmware ${brandName(firmware.brandId)} ${firmware.code} belum punya profil Merk di settings.json`,
+      });
     }
   }
 
@@ -436,54 +701,28 @@ export function validateDraft(
       issues.push({
         severity: 'error',
         code: 'SCRIPT_MISSING',
-        message: `Firmware ${firmware.brand} ${firmware.code} belum punya skrip`,
+        message: `Firmware ${brandName(firmware.brandId)} ${firmware.code} belum punya skrip`,
       });
     } else if (!scriptKeys.has(pathKey(firmware.scriptPath))) {
       issues.push({
         severity: 'error',
         code: 'SCRIPT_MISSING',
         path: firmware.scriptPath,
-        message: `Skrip "${firmware.scriptPath}" untuk firmware ${firmware.brand} ${firmware.code} tidak ada`,
+        message: `Skrip "${firmware.scriptPath}" untuk firmware ${brandName(firmware.brandId)} ${firmware.code} tidak ada`,
       });
     }
   }
 
-  // Isi skrip: placeholder, rujukan /temp, dan ARP flush global.
+  // Isi skrip: placeholder, rujukan /temp, dan ARP flush global (lewat `scriptIssues`).
   const routerNames = new Set(
     files.filter((file) => file.role === 'router').map((file) => basename(file.path)),
   );
   const referenced = new Set<string>();
-  const known = new Set(PLACEHOLDER_NAMES);
   for (const file of files) {
     if (file.role !== 'script' || file.text === undefined) continue;
-    for (const name of extractPlaceholders(file.text)) {
-      if (known.has(name)) continue;
-      issues.push({
-        severity: 'error',
-        code: 'PLACEHOLDER_UNKNOWN',
-        path: file.path,
-        message: `Placeholder {${name}} tidak dikenal`,
-      });
-    }
-    for (const name of extractTempRefs(file.text)) {
-      referenced.add(name);
-      if (routerNames.has(name)) continue;
-      issues.push({
-        severity: 'error',
-        code: 'TEMP_REF_MISSING',
-        path: file.path,
-        message: `Skrip merujuk /temp/${name} tetapi berkas router itu tidak ada di bundel`,
-      });
-    }
-    if (flushesArpGlobally(file.text)) {
-      issues.push({
-        severity: 'warning',
-        code: 'ARP_FLUSH_GLOBAL',
-        path: file.path,
-        message:
-          'Skrip menghapus semua entri ARP (/ip arp remove [find]) tanpa filter alamat; inject paralel bisa saling mengganggu',
-      });
-    }
+    const analysis = analyzeScript(file.text);
+    for (const name of analysis.tempRefs) referenced.add(name);
+    issues.push(...scriptIssues(file.path, analysis, routerNames));
   }
 
   // Berkas router yang tak dirujuk skrip mana pun.
@@ -521,19 +760,13 @@ export function canonicalHashInput(
 
 /** Manifest bundel terbit yang diunduh desktop. */
 export interface ClManifest {
-  schema: 1;
+  schema: 2;
   minApp: string;
   number: number;
   computerHash: string;
   routerHash: string;
   files: { path: string; role: ClFileRole; sha256: string; size: number }[];
-  firmwares: {
-    brand: ClBrand;
-    code: string;
-    label: string;
-    scriptPath: string | null;
-    parallel: boolean;
-  }[];
+  firmwares: { brandId: string; code: string; label: string; scriptPath: string | null }[];
 }
 
 /**
