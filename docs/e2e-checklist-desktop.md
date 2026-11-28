@@ -50,7 +50,7 @@ Kata sandi perangkat tidak boleh muncul di layar progres, log, atau berkas mana 
 | C2 | Buat/ubah satu data (mis. merk uji) dan unggah satu gambar item ukuran ~5 MB | Tersimpan; gambar tampil kembali | |
 | C3 | Unduh satu berkas (mis. PDF QR atau lampiran Postel) | Berkas terunduh utuh | |
 | C4 | Dari DevTools (bila dapat dibuka) jalankan `fetch('/api/openapi.json')` dan `fetch('/auth/login')` | Ditolak 403 `application/problem+json`; hanya `/api/v1/*`, `/api/ping`, `/auth/logout` yang diteruskan | |
-| C5 | Menu Country Lock tampil di sidebar | Menu tampil hanya bila peran memberi izin Country Lock (modul `countrylock`), baik di desktop maupun di peramban | |
+| C5 | Menu Country Lock tampil di sidebar | Section "Country Lock" (butir Country Lock, Berkas, Pengaturan, Firmware, Bundel, Impor; sejak Fase 1b bukan lagi di Pengaturan > Sistem) tampil hanya bila peran memberi izin Country Lock (modul `countrylock`), baik di desktop maupun di peramban | |
 | C6 | Logout | Kembali ke layar login; `auth.json` terhapus; Country Lock tetap dapat dibuka tanpa login | |
 | C7 | Login ulang | Berhasil seperti B2-B3 | |
 
