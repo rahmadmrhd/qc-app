@@ -108,6 +108,13 @@ describe('ScriptPanel', () => {
     expect(within(dialog).getByRole('button', { name: 'Unggah' })).toBeTruthy();
   });
 
+  test('rujukan yang cocok dengan berkas router berjenis teks: hanya tautan, tanpa tombol Ganti', async () => {
+    files = [file('t1', 'fw/boot.cfg', { kind: 'text' })];
+    await panel('/import file-name=/temp/boot.cfg');
+    expect(await screen.findByRole('link', { name: 'Ada: fw/boot.cfg' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Ganti boot.cfg' })).toBeNull();
+  });
+
   test('Ganti membuka dialog unggah dengan jalur tetap', async () => {
     await panel('/import file-name=/temp/os.npk');
     await userEvent.click(await screen.findByRole('button', { name: 'Ganti os.npk' }));

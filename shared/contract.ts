@@ -1988,8 +1988,8 @@ export interface ClFileDto {
   /** Berkas sudah dihapus (riwayatnya tetap). */
   removed: boolean;
   /**
-   * Hanya berkas peran `router` (dan tak terhapus): kode firmware yang skripnya merujuk `/temp/<nama dasar berkas>`
-   * (urut abjad; kosong = tak dirujuk skrip mana pun). Tidak ada untuk berkas lain.
+   * Hanya berkas peran `router` (dan tak terhapus): firmware yang skripnya merujuk `/temp/<nama dasar berkas>`, tiap
+   * entri `<Merk> / <kode>` (urut abjad; kosong = tak dirujuk skrip mana pun). Tidak ada untuk berkas lain.
    */
   usedBy?: string[];
 }

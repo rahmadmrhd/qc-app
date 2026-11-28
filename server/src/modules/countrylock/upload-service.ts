@@ -33,6 +33,7 @@ import {
   getRevision,
   insertFileStmt,
   insertRevisionStmt,
+  pathClashGuardStmts,
 } from './repo';
 import { settingsRoleProblem } from './validate';
 
@@ -368,7 +369,11 @@ export async function finishClUpload(
       createdAt: now,
       updatedAt: now,
     };
-    statements.push(insertFileStmt(env.DB, file), insertRevisionStmt(env.DB, revision));
+    statements.push(
+      ...pathClashGuardStmts(env.DB, [session.path]),
+      insertFileStmt(env.DB, file),
+      insertRevisionStmt(env.DB, revision),
+    );
     audit = writeAudit(env.DB, {
       ts: now,
       actor: actor.email,

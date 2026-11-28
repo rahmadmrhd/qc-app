@@ -772,17 +772,23 @@ export interface ClManifest {
 /**
  * "Dipakai oleh" tiap berkas router (spek §5.2): kode firmware yang skripnya merujuk `/temp/<nama dasar berkas>`. Kunci peta =
  * jalur berkas router (semua berkas router ada, daftar kosong bila tak dirujuk); kode urut abjad tanpa duplikat. Skrip dicari
- * lewat `scriptPath` tak peka huruf besar/kecil.
+ * lewat `scriptPath` tak peka huruf besar/kecil. Bila `brandNames` (id Merk -> nama) diberikan, tiap entri berbentuk
+ * `<Merk> / <kode>` agar kode yang sama di dua Merk tak ambigu (Merk tak dikenal = id Merk); tanpa itu hanya kode.
  */
 export function routerUsedBy(
   files: ClDraftFile[],
   firmwares: ClFirmwareRef[],
+  brandNames?: ReadonlyMap<string, string>,
 ): Map<string, string[]> {
   const textByKey = new Map<string, string>();
   for (const file of files) {
     if (file.role === 'script' && file.text !== undefined)
       textByKey.set(pathKey(file.path), file.text);
   }
+  const label = (firmware: ClFirmwareRef): string =>
+    brandNames === undefined
+      ? firmware.code
+      : `${brandNames.get(firmware.brandId) ?? firmware.brandId} / ${firmware.code}`;
   const used = new Map<string, Set<string>>();
   for (const file of files) if (file.role === 'router') used.set(file.path, new Set());
   for (const firmware of firmwares) {
@@ -792,7 +798,7 @@ export function routerUsedBy(
     const refs = new Set(extractTempRefs(text));
     for (const file of files) {
       if (file.role === 'router' && refs.has(basename(file.path)))
-        used.get(file.path)?.add(firmware.code);
+        used.get(file.path)?.add(label(firmware));
     }
   }
   return new Map([...used].map(([path, codes]) => [path, [...codes].sort()]));

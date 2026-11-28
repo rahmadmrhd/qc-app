@@ -20,6 +20,7 @@ import { clFileSnapshot } from './audit';
 import { sha256Hex } from './hash';
 import {
   advanceHeadStmt,
+  brandLiveGuardStmts,
   CL_CONFLICTS,
   type ClFileHead,
   type ClRevisionRecord,
@@ -34,6 +35,7 @@ import {
   listFiles,
   listRevisions,
   liveBrandNames,
+  pathClashGuardStmts,
   removeFileStmt,
 } from './repo';
 import { loadRouterUsage } from './usage';
@@ -42,7 +44,7 @@ import { settingsRoleProblem } from './validate';
 const STALE_MESSAGE = 'Berkas sudah diubah orang lain. Muat ulang lalu coba lagi.';
 const NOT_FOUND_MESSAGE = 'Berkas tidak ditemukan';
 const HISTORY_LIMIT = 200;
-const PATH_CLASH_MESSAGE = 'Jalur bentrok dengan berkas atau folder lain';
+export const PATH_CLASH_MESSAGE = 'Jalur bentrok dengan berkas atau folder lain';
 const PROFILE_BRAND_MESSAGE = 'Merk pada profil tidak ditemukan';
 
 export function toFileDto(head: ClFileHead, usedBy?: Map<string, string[]>): ClFileDto {
@@ -97,7 +99,13 @@ async function requireLive(env: Env, id: string): Promise<ClFileHead> {
   return head;
 }
 
-async function checkTextRules(env: Env, path: string, role: string, text: string): Promise<void> {
+/** Memeriksa aturan teks; mengembalikan id Merk yang disebut profil (kosong untuk berkas selain settings.json). */
+async function checkTextRules(
+  env: Env,
+  path: string,
+  role: string,
+  text: string,
+): Promise<string[]> {
   const roleProblem = settingsRoleProblem(path, role);
   if (roleProblem !== null) throw appError('VALIDATION', roleProblem, { role: roleProblem });
   if (role === 'settings') {
@@ -109,7 +117,9 @@ async function checkTextRules(env: Env, path: string, role: string, text: string
     if (brandIds.some((brandId) => !live.has(brandId))) {
       throw appError('VALIDATION', PROFILE_BRAND_MESSAGE, { text: PROFILE_BRAND_MESSAGE });
     }
+    return brandIds;
   }
+  return [];
 }
 
 export async function listClFiles(env: Env): Promise<ClFileDto[]> {
@@ -179,7 +189,7 @@ export async function saveClFile(
   input: SaveClFileInput,
   actor: ActorRef,
 ): Promise<ClFileDetailDto> {
-  await checkTextRules(env, input.path, input.role, input.text);
+  const profileBrands = await checkTextRules(env, input.path, input.role, input.text);
   const sha256 = await sha256Hex(input.text);
   const size = new TextEncoder().encode(input.text).length;
   const message = input.message ?? '';
@@ -216,6 +226,8 @@ export async function saveClFile(
     await batchGuarded(
       env.DB,
       [
+        ...brandLiveGuardStmts(env.DB, profileBrands),
+        ...pathClashGuardStmts(env.DB, [input.path]),
         insertFileStmt(env.DB, file),
         insertRevisionStmt(env.DB, revision),
         writeAudit(env.DB, {
@@ -273,6 +285,7 @@ export async function saveClFile(
   await batchGuarded(
     env.DB,
     [
+      ...brandLiveGuardStmts(env.DB, profileBrands),
       advanceHeadStmt(env.DB, existing.id, existing.headRev, revision.seq, now),
       insertRevisionStmt(env.DB, revision),
       writeAudit(env.DB, {
@@ -342,7 +355,7 @@ export async function revertClFile(
   if (source.textBody === null) {
     throw appError('VALIDATION', 'Revisi ini tidak memuat isi teks');
   }
-  await checkTextRules(env, file.path, file.role, source.textBody);
+  const revertBrands = await checkTextRules(env, file.path, file.role, source.textBody);
   if (source.sha256 === current.revision.sha256) return loadDetail(env, file.id);
 
   const now = nowIso(env);
@@ -360,6 +373,7 @@ export async function revertClFile(
   await batchGuarded(
     env.DB,
     [
+      ...brandLiveGuardStmts(env.DB, revertBrands),
       advanceHeadStmt(env.DB, file.id, file.headRev, revision.seq, now),
       insertRevisionStmt(env.DB, revision),
       writeAudit(env.DB, {

@@ -16,7 +16,7 @@ import {
 } from '@server/core/soft-delete';
 import type { UserContext } from '@server/modules/access/context';
 import { batchWrite, mapDuplicateError } from '@server/modules/access/repo';
-import { brandUsedByCountryLock } from '@server/modules/countrylock/repo';
+import { brandRemoveGuardStmts, brandUsedByCountryLock } from '@server/modules/countrylock/repo';
 import type {
   BatchResult,
   IdBatchInput,
@@ -468,6 +468,8 @@ export async function planBrandRemove(
   return {
     dto: { id: brand.id },
     stmts: [
+      // Pagar balapan dengan penulis firmware/profil: kunci baris Merk lalu periksa ulang pemakaian Country Lock.
+      ...brandRemoveGuardStmts(env.DB, brand.id),
       versionGuardStmt(env.DB, 'brands', brand.id, brand.updatedAt, 'live'),
       softDeleteStmt(env.DB, 'brands', brand.id, actor.email, now),
       stampStmt(env.DB, 'brands', brand.id, now, actor.email),

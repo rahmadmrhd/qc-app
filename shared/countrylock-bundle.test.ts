@@ -640,4 +640,22 @@ describe('routerUsedBy', () => {
     expect(used.get('mikrotik/yatim.npk')).toEqual([]);
     expect(used.has('mikrotik/AC.rsc')).toBe(false);
   });
+
+  test('dengan nama Merk: entri `<Merk> / <kode>`, kode sama di dua Merk tidak ambigu', () => {
+    const files = [
+      scriptFile('a.rsc', '/import file-name=/temp/os.npk'),
+      scriptFile('b.rsc', '/import file-name=/temp/os.npk'),
+      routerFile('fw/os.npk'),
+    ];
+    const names = new Map([[MIKROTIK_ID, 'Mikrotik']]);
+    const used = routerUsedBy(
+      files,
+      [
+        { brandId: MIKROTIK_ID, code: 'AC', scriptPath: 'a.rsc' },
+        { brandId: UBIQUITI_ID, code: 'AC', scriptPath: 'b.rsc' },
+      ],
+      names,
+    );
+    expect(used.get('fw/os.npk')).toEqual([`${UBIQUITI_ID} / AC`, 'Mikrotik / AC'].sort());
+  });
 });

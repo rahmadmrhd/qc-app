@@ -141,7 +141,7 @@ export function ScriptPanel({ path, text, canEdit }: ScriptPanelProps) {
                       >
                         {`Ada: ${existing.path}`}
                       </Link>
-                      {canEdit ? (
+                      {canEdit && existing.kind === 'binary' ? (
                         <Button
                           type="button"
                           size="sm"

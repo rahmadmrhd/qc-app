@@ -219,7 +219,7 @@ async function computeDraft(env: Env): Promise<DraftComputation> {
     scriptPath,
   }));
   const issues = validateDraft(draftFiles, refs, previous, brands);
-  const usedBy = routerUsedBy(draftFiles, refs);
+  const usedBy = routerUsedBy(draftFiles, refs, brands);
   const { computerHash, routerHash } = await computeHashes(
     manifestFiles,
     settingsText,

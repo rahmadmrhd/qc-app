@@ -244,19 +244,19 @@ describe('perbaikan review: peringatan dan validasi draf', () => {
     expect((await errorOf(publish())).code).toBe('CONFLICT');
   });
 
-  test('usedBy: berkas router membawa kode firmware yang skripnya merujuk /temp/<nama dasar> (draf dan daftar berkas)', async () => {
+  test('usedBy: berkas router membawa Merk dan kode firmware yang skripnya merujuk /temp/<nama dasar> (draf dan daftar berkas)', async () => {
     await validDraft();
     await putText('os/yatim.npk', 'router', 'x');
     const draft = await clDraft(env);
     const byPath = new Map(draft.files.map((file) => [file.path, file]));
-    expect(byPath.get('os/boot.cfg')?.usedBy).toEqual(['AC']);
+    expect(byPath.get('os/boot.cfg')?.usedBy).toEqual(['Mikrotik / AC']);
     expect(byPath.get('os/yatim.npk')?.usedBy).toEqual([]);
     expect(byPath.get('mikrotik/AC.rsc')?.usedBy).toBeUndefined();
     const { listClFiles, getClFile } = await import('./files-service');
     const list = await listClFiles(env);
     const boot = list.find((file) => file.path === 'os/boot.cfg');
-    expect(boot?.usedBy).toEqual(['AC']);
-    expect((await getClFile(env, { id: boot?.id ?? '' })).usedBy).toEqual(['AC']);
+    expect(boot?.usedBy).toEqual(['Mikrotik / AC']);
+    expect((await getClFile(env, { id: boot?.id ?? '' })).usedBy).toEqual(['Mikrotik / AC']);
   });
 
   test('sidik jari draf berbeda untuk hapus-berkas-B + buat-berkas-C (kasus yang lolos pada COUNT+SUM)', async () => {

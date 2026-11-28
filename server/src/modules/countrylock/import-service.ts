@@ -22,8 +22,10 @@ import {
   validateClPath,
 } from '@shared/countrylock-bundle';
 import { hasControlChars } from '@shared/text';
+import { PATH_CLASH_MESSAGE } from './files-service';
 import { sha256Hex } from './hash';
 import {
+  brandLiveGuardStmts,
   CL_CONFLICTS,
   type ClFileRecord,
   type ClRevisionRecord,
@@ -32,6 +34,7 @@ import {
   insertRevisionStmt,
   listFileHeads,
   liveBrandNames,
+  pathClashGuardStmts,
 } from './repo';
 import { hasForbiddenControl, settingsRoleProblem } from './validate';
 
@@ -281,6 +284,20 @@ export async function importCountryLock(
     created.push(file.path);
   }
 
+  // Bentrok berkas-lawan-folder (`a` lawan `a/b`) dengan berkas hidup atau antar berkas yang dibuat impor ini.
+  const liveKeys = heads
+    .filter((head) => head.file.removedAt === '')
+    .map((head) => pathKey(head.file.path));
+  const createdKeys = created.map((path) => pathKey(path));
+  for (const key of createdKeys) {
+    const clash = [...liveKeys, ...createdKeys].some(
+      (other) => other !== key && (other.startsWith(`${key}/`) || key.startsWith(`${other}/`)),
+    );
+    if (clash) {
+      throw appError('VALIDATION', PATH_CLASH_MESSAGE, { scripts: PATH_CLASH_MESSAGE });
+    }
+  }
+
   if (heads.length + created.length > CL_FILES_MAX) {
     throw appError('VALIDATION', `Draf maksimal ${CL_FILES_MAX} berkas`, {
       scripts: `Draf maksimal ${CL_FILES_MAX} berkas`,
@@ -380,6 +397,16 @@ export async function importCountryLock(
   };
   if (statements.length === 0) return result;
 
+  statements.push(...pathClashGuardStmts(env.DB, created));
+  const settingsCreated = created.some((path) => pathKey(path) === pathKey(SETTINGS_PATH));
+  if (settingsCreated) {
+    statements.push(
+      ...brandLiveGuardStmts(
+        env.DB,
+        input.settings.profiles.map((p) => p.brandId),
+      ),
+    );
+  }
   statements.push(
     writeAudit(env.DB, {
       ts: now,

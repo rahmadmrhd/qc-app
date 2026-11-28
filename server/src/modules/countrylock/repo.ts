@@ -212,6 +212,30 @@ export function blobGuardStmt(db: Preparer, sha256: string): DbStatement {
     .bind(sha256);
 }
 
+/**
+ * Penjaga atomik bentrok berkas-lawan-folder untuk jalur BARU (`a` lawan `a/b`, tak peka huruf besar/kecil), dipasang di
+ * batch yang membuat berkas. Pernyataan pertama menaikkan penghitung `clpath` (mengunci barisnya sampai transaksi selesai),
+ * jadi dua pembuatan serentak berurutan, dan pernyataan kedua (pembacaan baru setelah kunci diperoleh) melihat berkas
+ * yang dikomit pembuat lain. Bentrok = `CAS_FAIL_SQL` (batch batal). Pemeriksaan ramah (`assertNoPathClash`) tetap
+ * dilakukan lebih dulu untuk pesan `VALIDATION` yang jelas; ini hanya pagar saat balapan.
+ */
+export function pathClashGuardStmts(db: Preparer, paths: readonly string[]): DbStatement[] {
+  if (paths.length === 0) return [];
+  return [
+    db.prepare(
+      "INSERT INTO counters (`key`, value) VALUES ('clpath', 1) ON DUPLICATE KEY UPDATE value = value + 1",
+    ),
+    ...paths.map((path) => {
+      const key = pathKey(path);
+      return db
+        .prepare(
+          `SELECT CASE WHEN COUNT(*) = 0 THEN 1 ELSE ${CAS_FAIL_SQL} END AS guard_ok FROM cl_files WHERE removed_at = '' AND path_key <> ? AND (LEFT(path_key, CHAR_LENGTH(?) + 1) = CONCAT(?, '/') OR LEFT(?, CHAR_LENGTH(path_key) + 1) = CONCAT(path_key, '/'))`,
+        )
+        .bind(key, key, key, key);
+    }),
+  ];
+}
+
 /** Jumlah berkas hidup (batas `CL_FILES_MAX` per draf). */
 export async function countLiveFiles(db: Preparer): Promise<number> {
   const row = await db
@@ -456,6 +480,61 @@ export async function liveBrandNames(
     .bind(...unique)
     .all<Row>();
   return new Map(result.results.map((row) => [text(row.id), text(row.name)]));
+}
+
+/**
+ * Mengunci baris Merk HIDUP (`FOR UPDATE`) di dalam transaksi penulis firmware atau profil, lalu mengembalikan nama
+ * Merk yang hidup. Penghapus Merk (`brandRemoveGuardStmts`) mengunci baris yang sama, sehingga tepat satu pemenang:
+ * penulis menahan penghapusan sampai komit (dan penghapus melihat firmware/profil barunya), atau Merk sudah terhapus
+ * lebih dulu dan penulis melihatnya tak hidup. Id diurutkan agar penguncian banyak Merk tak saling mengunci silang.
+ */
+export async function lockLiveBrands(
+  db: Preparer,
+  ids: readonly string[],
+): Promise<Map<string, string>> {
+  const unique = [...new Set(ids)].sort();
+  if (unique.length === 0) return new Map();
+  const names = new Map<string, string>();
+  for (const id of unique) {
+    const row = await db
+      .prepare(`SELECT b.id, b.name FROM brands b WHERE b.id = ? AND ${liveWhere('b')} FOR UPDATE`)
+      .bind(id)
+      .first<Row>();
+    if (row !== null) names.set(text(row.id), text(row.name));
+  }
+  return names;
+}
+
+/**
+ * Pagar penulis profil di awal batch: mengunci baris tiap Merk yang disebut (urut id) dan membatalkan batch
+ * (`CAS_FAIL_SQL`) bila ada yang tak hidup lagi. Pasangan `brandRemoveGuardStmts`: lihat `lockLiveBrands`.
+ */
+export function brandLiveGuardStmts(db: Preparer, brandIds: readonly string[]): DbStatement[] {
+  return [...new Set(brandIds)]
+    .sort()
+    .map((id) =>
+      db
+        .prepare(
+          `SELECT CASE WHEN COUNT(*) = 1 THEN 1 ELSE ${CAS_FAIL_SQL} END AS guard_ok FROM brands WHERE id = ? AND deleted_at = '' FOR UPDATE`,
+        )
+        .bind(id),
+    );
+}
+
+/**
+ * Pagar penghapusan Merk di awal batch: pernyataan pertama mengunci baris Merk (menunggu penulis firmware/profil yang
+ * sedang berjalan sampai komit), pernyataan kedua (pembacaan baru setelah kunci) membatalkan batch (`CAS_FAIL_SQL`)
+ * bila kini ada firmware hidup atau profil di draf `settings.json` terbaru yang menyebut Merk itu.
+ */
+export function brandRemoveGuardStmts(db: Preparer, brandId: string): DbStatement[] {
+  return [
+    db.prepare('SELECT id FROM brands WHERE id = ? FOR UPDATE').bind(brandId),
+    db
+      .prepare(
+        `SELECT CASE WHEN (SELECT COUNT(*) FROM cl_firmwares WHERE brand = ? AND removed_at = '') = 0 AND (SELECT COUNT(*) FROM cl_files f JOIN cl_revisions r ON r.file_id = f.id AND r.seq = f.head_rev WHERE f.path_key = ? AND f.removed_at = '' AND JSON_SEARCH(CONVERT(r.text_body USING utf8mb4), 'one', ?, NULL, '$.profiles[*].brandId') IS NOT NULL) = 0 THEN 1 ELSE ${CAS_FAIL_SQL} END AS guard_ok`,
+      )
+      .bind(brandId, pathKey(SETTINGS_PATH), brandId),
+  ];
 }
 
 /**

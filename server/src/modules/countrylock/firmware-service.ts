@@ -26,6 +26,7 @@ import {
   getFileByPath,
   getFirmwareById,
   liveBrandNames,
+  lockLiveBrands,
 } from './repo';
 
 const DRIVERS: readonly ClDriver[] = ['mikrotik', 'ubiquiti'];
@@ -214,7 +215,8 @@ export async function saveClFirmware(
   actor: ActorRef,
 ): Promise<ClFirmwareDto> {
   return writeFirmware(env, async (tx) => {
-    const names = await liveBrandNames(tx, [input.brandId]);
+    // Mengunci baris Merk: penghapusan Merk serentak menunggu komit ini (atau Merk sudah terhapus dan kita menolak).
+    const names = await lockLiveBrands(tx, [input.brandId]);
     if (!names.has(input.brandId)) {
       throw appError('VALIDATION', BRAND_NOT_FOUND_MESSAGE, { brandId: BRAND_NOT_FOUND_MESSAGE });
     }
