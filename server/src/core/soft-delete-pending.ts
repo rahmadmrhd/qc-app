@@ -20,7 +20,7 @@ export const SOFT_DELETE_PENDING: Record<string, readonly string[]> = {
   'server/src/modules/item/service.ts': ['item_sticker_marks@1#0ea287d8'],
   // Modul sticker
   'server/src/modules/sticker/guide-repo.ts': ['users@1#21ba7e4d', 'users@2#efe68088'],
-  'server/src/modules/sticker/instruction-service.ts': ['business_units@1#8607d2a9'],
+  'server/src/modules/sticker/instruction-service.ts': ['business_units@1#0ccc57c6'],
   'server/src/modules/sticker/manual-book.ts': ['manual_book_versions@1#921b68f4'],
   'server/src/modules/sticker/repo.ts': [
     'business_units@1#c2e2358a',
@@ -246,7 +246,7 @@ export const SOFT_DELETE_EXEMPT: Record<string, string> = {
     'Penampil rujukan: nama/status stiker tampil walau terhapus (penempatan lama di item, versi Manual Book, stiker serial); pemanggil menilai `deleted_at` atau memakai id yang sudah dikenal (soft delete T1, rujukan tersimpan tetap sah).',
   'server/src/modules/item/repo.ts#stickers@1#2e0e05ed':
     'Penampil rujukan: nama/status stiker tampil walau terhapus (penempatan lama di item, versi Manual Book, stiker serial); pemanggil menilai `deleted_at` atau memakai id yang sudah dikenal (soft delete T1, rujukan tersimpan tetap sah).',
-  'server/src/modules/sticker/instruction-repo.ts#item_sticker_photos@1#6f472aca':
+  'server/src/modules/sticker/instruction-repo.ts#item_sticker_photos@1#1bfe771c':
     'Anak item (foto/penanda instruksi) dimuat menurut id item yang sudah disaring hidup oleh pemanggil (detail item, katalog desktop, penerjemah stiker Serial).',
   'server/src/modules/sticker/instruction-repo.ts#item_sticker_marks@1#be14975d':
     'Anak item (foto/penanda instruksi) dimuat menurut id item yang sudah disaring hidup oleh pemanggil (detail item, katalog desktop, penerjemah stiker Serial).',

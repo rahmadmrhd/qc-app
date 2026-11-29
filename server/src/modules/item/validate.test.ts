@@ -57,12 +57,14 @@ test('menormalisasi dan mengembalikan input yang sah', () => {
         guideId: 'g1',
         caption: 'Sisi depan',
         buId: 'bu-a',
+        buIds: ['bu-a'],
+        rotation: 0,
         marks: [
           { x: 10, y: 20, target: { kind: 'sticker', stickerId: 's1' }, note: 'kiri' },
           { x: 0, y: 1000, target: { kind: 'type', typeId: 't1' }, note: '' },
         ],
       },
-      { guideId: 'g2', caption: '', buId: null, marks: [] },
+      { guideId: 'g2', caption: '', buId: null, buIds: [], rotation: 0, marks: [] },
     ],
     accessories: [{ name: 'Kabel', qty: 2 }],
     attachments: ['a', 'b'],
@@ -168,8 +170,19 @@ test('instruksi stiker: catatan foto dan label BU', () => {
   ]);
   const withoutLabel = { guideId: 'g3', marks: [] };
   expect(validateSaveItem({ ...base, stickerPhotos: [withoutLabel] }).stickerPhotos).toEqual([
-    { guideId: 'g3', caption: '', buId: null, marks: [] },
+    { guideId: 'g3', caption: '', buId: null, buIds: [], rotation: 0, marks: [] },
   ]);
+  for (const rotation of [0, 90, 180, 270] as const) {
+    expect(
+      validateSaveItem({ ...base, stickerPhotos: [photo({ rotation })] }).stickerPhotos[0]
+        ?.rotation,
+    ).toBe(rotation);
+  }
+  for (const bad of [45, -90, 360, '90', null]) {
+    expect(photosError([photo({ rotation: bad })])).toBe(
+      'Foto 1: rotasi harus 0, 90, 180, atau 270',
+    );
+  }
 });
 
 test('instruksi stiker: penanda (jumlah, posisi, sasaran, catatan), pesan menyebut foto dan penanda', () => {

@@ -1,5 +1,11 @@
-import type { ItemStickerMarkDto, StickerDto, StickerTypeDto } from '@shared/contract';
+import type {
+  ItemStickerMarkDto,
+  PhotoRotation,
+  StickerDto,
+  StickerTypeDto,
+} from '@shared/contract';
 import { INSTRUCTION_LIMITS, type StickerMarkTarget } from '@shared/stickers';
+import type { CSSProperties } from 'react';
 
 /** Jepit ke 0..1000 dan bulatkan (permil). Nilai tak hingga atau NaN menjadi 0. */
 export function clampPermil(value: number): number {
@@ -118,4 +124,44 @@ export function groupInstructionErrors(messages: readonly string[]): GroupedInst
     else push(grouped.marks, `${photo}:${Number(match[2]) - 1}`, text);
   }
   return grouped;
+}
+
+/** Putar sudut rotasi foto 90 derajat searah atau berlawanan jarum jam. */
+export function rotatePhoto(rotation: PhotoRotation, direction: 'cw' | 'ccw'): PhotoRotation {
+  return ((rotation + (direction === 'cw' ? 90 : 270)) % 360) as PhotoRotation;
+}
+
+/** Putar koordinat penanda permil 90 derajat agar tetap menempel di titik gambar yang sama setelah rotasi. */
+export function rotateMarkPoint(
+  point: { x: number; y: number },
+  direction: 'cw' | 'ccw',
+): { x: number; y: number } {
+  return direction === 'cw'
+    ? { x: clampPermil(INSTRUCTION_LIMITS.coordMax - point.y), y: clampPermil(point.x) }
+    : { x: clampPermil(point.y), y: clampPermil(INSTRUCTION_LIMITS.coordMax - point.x) };
+}
+
+/** Dimensi tampilan setelah rotasi 90/270 menukar lebar dan tinggi. */
+export function rotatedDimensions(
+  width: number,
+  height: number,
+  rotation: PhotoRotation,
+): { width: number; height: number } {
+  return rotation === 90 || rotation === 270 ? { width: height, height: width } : { width, height };
+}
+
+/** Gaya CSS `<img>` di dalam bingkai ber-`container-type: size` agar gambar terputar pas mengisi bingkai. */
+export function rotatedImageStyle(rotation: PhotoRotation): CSSProperties | undefined {
+  if (rotation === 0) return undefined;
+  if (rotation === 180) return { transform: 'rotate(180deg)' };
+  return {
+    top: '50%',
+    left: '50%',
+    right: 'auto',
+    bottom: 'auto',
+    width: '100cqh',
+    height: '100cqw',
+    maxWidth: 'none',
+    transform: `translate(-50%, -50%) rotate(${rotation}deg)`,
+  };
 }

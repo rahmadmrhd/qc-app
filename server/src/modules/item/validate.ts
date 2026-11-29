@@ -1,14 +1,16 @@
 import type { ObjectReader } from '@server/core/validate';
 import { readFilterList, readObject } from '@server/core/validate';
 import type { ListStatusFilter } from '@shared/batch';
-import type {
-  GetItemInput,
-  ItemAccessoryDto,
-  ItemStickerMarkDto,
-  ItemStickerPhotoInput,
-  ListItemsPageInput,
-  SaveItemInput,
-  SetItemStatusInput,
+import {
+  type GetItemInput,
+  type ItemAccessoryDto,
+  type ItemStickerMarkDto,
+  type ItemStickerPhotoInput,
+  type ListItemsPageInput,
+  PHOTO_ROTATIONS,
+  type PhotoRotation,
+  type SaveItemInput,
+  type SetItemStatusInput,
 } from '@shared/contract';
 import { FIRMWARE_CODE_MAX } from '@shared/countrylock-bundle';
 import { MARKDOWN_MAX_LENGTH } from '@shared/files';
@@ -187,19 +189,61 @@ function readStickerPhotos(value: unknown, reader: ObjectReader): ItemStickerPho
       );
       return [];
     }
-    const rawBu = entry.buId;
-    if (rawBu !== undefined && rawBu !== null && typeof rawBu !== 'string') {
-      reader.fail('stickerPhotos', `${label}: label BU tidak valid`);
-      return [];
+    let buIds: string[] = [];
+    if (entry.buIds !== undefined) {
+      if (!Array.isArray(entry.buIds)) {
+        reader.fail('stickerPhotos', `${label}: label BU harus berupa daftar`);
+        return [];
+      }
+      if (entry.buIds.length > 50) {
+        reader.fail('stickerPhotos', `${label}: maksimal 50 label BU`);
+        return [];
+      }
+      const seenBu = new Set<string>();
+      for (const item of entry.buIds) {
+        if (typeof item !== 'string') {
+          reader.fail('stickerPhotos', `${label}: label BU tidak valid`);
+          return [];
+        }
+        const trimmed = item.trim();
+        if (trimmed === '' || trimmed.length > REF_ID_MAX) {
+          reader.fail('stickerPhotos', `${label}: label BU tidak valid`);
+          return [];
+        }
+        if (!seenBu.has(trimmed)) {
+          seenBu.add(trimmed);
+          buIds.push(trimmed);
+        }
+      }
+    } else {
+      const rawBu = entry.buId;
+      if (rawBu !== undefined && rawBu !== null && typeof rawBu !== 'string') {
+        reader.fail('stickerPhotos', `${label}: label BU tidak valid`);
+        return [];
+      }
+      const buId = typeof rawBu === 'string' && rawBu.trim() !== '' ? rawBu.trim() : null;
+      if (buId !== null && buId.length > REF_ID_MAX) {
+        reader.fail('stickerPhotos', `${label}: label BU tidak valid`);
+        return [];
+      }
+      buIds = buId ? [buId] : [];
     }
-    const buId = typeof rawBu === 'string' && rawBu.trim() !== '' ? rawBu.trim() : null;
-    if (buId !== null && buId.length > REF_ID_MAX) {
-      reader.fail('stickerPhotos', `${label}: label BU tidak valid`);
-      return [];
+    const buId = buIds[0] ?? null;
+    const rawRotation = entry.rotation;
+    let rotation: PhotoRotation = 0;
+    if (rawRotation !== undefined) {
+      if (
+        typeof rawRotation !== 'number' ||
+        !PHOTO_ROTATIONS.includes(rawRotation as PhotoRotation)
+      ) {
+        reader.fail('stickerPhotos', `${label}: rotasi harus 0, 90, 180, atau 270`);
+        return [];
+      }
+      rotation = rawRotation as PhotoRotation;
     }
     const marks = readPhotoMarks(entry.marks, label, reader);
     if (marks === null) return [];
-    result.push({ guideId, caption, buId, marks });
+    result.push({ guideId, caption, buId, buIds, rotation, marks });
   }
   return result;
 }
