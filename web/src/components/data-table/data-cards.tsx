@@ -44,6 +44,10 @@ interface DataCardsProps<T> {
   openOf?: ((row: T) => (() => void) | undefined) | undefined;
   /** Kartu yang disorot sebentar (hasil scan terakhir). */
   isHighlighted?: ((row: T) => boolean) | undefined;
+  /** Nada baris selang-seling (mis. pergantian kardus): `data-box-tone="a"|"b"` pada kartu. */
+  rowTone?: ((row: T) => 'a' | 'b' | undefined) | undefined;
+  /** Kelas tambahan per kartu ponsel. */
+  rowClassName?: ((row: T) => string | undefined) | undefined;
 }
 
 /**
@@ -64,6 +68,8 @@ export function DataCards<T>({
   isLoading,
   openOf,
   isHighlighted,
+  rowTone,
+  rowClassName,
 }: DataCardsProps<T>) {
   const roles = resolveMobileRoles(columns);
   const ids = rows.filter((row) => isSelectable?.(row) ?? true).map(rowKey);
@@ -136,12 +142,15 @@ export function DataCards<T>({
               selected={isSelected}
               {...(!selecting && openOf?.(row) ? { onOpen: openOf(row) } : {})}
               rootProps={{
+                'data-box-tone': rowTone?.(row),
                 className:
                   [
+                    'data-[box-tone=b]:bg-foreground/9 dark:data-[box-tone=b]:border-foreground/25 dark:data-[box-tone=b]:bg-foreground/18',
                     selection && selectable
                       ? `${selecting ? 'select-none ' : ''}[-webkit-touch-callout:none] data-[pressing]:select-none`
                       : '',
                     isHighlighted?.(row) ? 'bg-success-text/15 transition-colors' : '',
+                    rowClassName?.(row) ?? '',
                   ]
                     .filter(Boolean)
                     .join(' ')

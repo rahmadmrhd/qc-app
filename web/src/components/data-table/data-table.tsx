@@ -77,7 +77,7 @@ interface DataTableBase<T> {
    * Ditulis ke atribut `data-box-tone` baris; hanya tampilan tabel desktop.
    */
   rowTone?: (row: T) => 'a' | 'b' | undefined;
-  /** Kelas tambahan per baris tabel desktop (mis. batas lebih tegas saat pergantian kardus). */
+  /** Kelas tambahan per baris tabel desktop maupun kartu ponsel (mis. batas lebih tegas saat pergantian kardus). */
   rowClassName?: (row: T) => string | undefined;
   /**
    * Desktop: `viewport` = pembungkus gulir dua sumbu setinggi sisa layar (header tetap menempel, scrollbar horizontal
@@ -305,7 +305,7 @@ function DataTableImpl<T>({
                   data-highlight={rowHighlighted?.(row) ? '' : undefined}
                   data-box-tone={rowTone?.(row)}
                   className={cn(
-                    'group/row transition-colors data-[box-tone=b]:bg-foreground/9 data-[highlight]:bg-success-text/15 data-[state=selected]:bg-info-text/8',
+                    'group/row transition-colors data-[box-tone=b]:bg-foreground/9 dark:data-[box-tone=b]:bg-foreground/15 data-[highlight]:bg-success-text/15 data-[state=selected]:bg-info-text/8',
                     openRow && 'cursor-pointer',
                     rowClassName?.(row),
                   )}
@@ -404,6 +404,8 @@ function DataTableImpl<T>({
             isLoading={isLoading}
             openOf={openOf}
             isHighlighted={rowHighlighted}
+            rowTone={rowTone}
+            rowClassName={rowClassName}
           />
         )}
       </ListState>

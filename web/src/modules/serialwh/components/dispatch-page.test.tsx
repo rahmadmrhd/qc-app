@@ -249,14 +249,14 @@ test('pemangkasan pilihan kit tidak menghapus draf yang tidak ditampilkan', asyn
   await renderPage();
   expect(await screen.findByRole('button', { name: /Simpan \(250\)/ })).toBeEnabled();
   expect(
-    screen.getByRole('button', { name: /Tampilkan lebih banyak \(50 lebih lama\)/ }),
+    screen.getByRole('button', { name: /Tampilkan lebih banyak \(50 berikutnya\)/ }),
   ).toBeInTheDocument();
   // Beri waktu efek pemangkasan kit berjalan; jumlah tetap.
   await new Promise((resolve) => setTimeout(resolve, 50));
   expect(screen.getByRole('button', { name: /Simpan \(250\)/ })).toBeEnabled();
 });
 
-test('urutan draf tetap urutan scan walau ponsel menampilkan yang terbaru di atas', async () => {
+test('ponsel: urutan tampil dan kiriman menempatkan centang/scan pertama di atas', async () => {
   media.set(false);
   window.innerWidth = 375;
   seedDraft({
@@ -280,11 +280,11 @@ test('urutan draf tetap urutan scan walau ponsel menampilkan yang terbaru di ata
   });
   await renderPage();
   const titles = await screen.findAllByText(/^(AAA|BBB)$/);
-  expect(titles.map((node) => node.textContent)).toEqual(['BBB', 'AAA']);
+  expect(titles.map((node) => node.textContent)).toEqual(['AAA', 'BBB']);
   await userEvent.click(screen.getByRole('button', { name: /Simpan \(2\)/ }));
   await clickSave();
   await waitFor(() => expect(submitCalls).toHaveLength(1));
-  // Urutan kiriman (= seq = clipboard) tetap urutan scan.
+  // Urutan kiriman (= seq = clipboard) tetap urutan centang/scan pertama di atas.
   expect(submitCalls[0]?.rows.map((row) => row.serial)).toEqual(['AAA', 'BBB']);
 });
 
@@ -406,7 +406,7 @@ test('chip Tanggal uji yang terisi menang atas tanggal keluar untuk serial baru'
   expect(submitCalls[0]?.rows[0]).toMatchObject({ kind: 'new', testDate: '2026-11-18' });
 });
 
-test('urutan kiriman mengikuti urutan serial dipilih dari tabel, bukan urutan tampil', async () => {
+test('urutan tampil dan kiriman mengikuti urutan serial dipilih (pertama dicentang di atas)', async () => {
   serialsPage = [
     whSerial({ id: 's1', serial: 'S1' }),
     whSerial({ id: 's2', serial: 'S2' }),
@@ -416,6 +416,8 @@ test('urutan kiriman mengikuti urutan serial dipilih dari tabel, bukan urutan ta
   await renderPage();
   await userEvent.click(await screen.findByRole('checkbox', { name: 'Pilih S3' }));
   await userEvent.click(await screen.findByRole('checkbox', { name: 'Pilih S1' }));
+  const cells = screen.getAllByText(/^S[123]$/).map((node) => node.textContent);
+  expect(cells).toEqual(['S3', 'S1', 'S2']);
   await userEvent.click(await screen.findByRole('button', { name: /Simpan \(2\)/ }));
   await clickSave();
   await waitFor(() => expect(submitCalls).toHaveLength(1));
@@ -476,22 +478,22 @@ test('ponsel: ✕ dan kotak centang bar bawah meminta konfirmasi saat mengosongk
   expect(await screen.findByText('Batalkan pilihan?')).toBeInTheDocument();
 });
 
-test('ponsel: lebih dari satu halaman menampilkan serial TERBARU di atas', async () => {
+test('ponsel: lebih dari satu halaman menampilkan serial PERTAMA di atas', async () => {
   usePhone();
   const rows = Array.from({ length: 250 }, (_, index) => draftRow(`SN${index}`));
   seedDraft({ itemId: 'item1', rows });
   await renderPage();
   const titles = await screen.findAllByText(/^SN\d+$/);
-  expect(titles[0]?.textContent).toBe('SN249');
-  expect(titles.some((node) => node.textContent === 'SN0')).toBe(false);
+  expect(titles[0]?.textContent).toBe('SN0');
+  expect(titles.some((node) => node.textContent === 'SN249')).toBe(false);
 }, 60_000);
 
-test('desktop: lebih dari satu halaman tetap menampilkan serial terbaru', async () => {
+test('desktop: lebih dari satu halaman tetap menampilkan serial pertama di atas', async () => {
   const rows = Array.from({ length: 250 }, (_, index) => draftRow(`SN${index}`));
   seedDraft({ itemId: 'item1', rows });
   await renderPage();
-  expect(await screen.findByText('SN249')).toBeInTheDocument();
-  expect(screen.queryByText('SN0')).toBeNull();
+  expect(await screen.findByText('SN0')).toBeInTheDocument();
+  expect(screen.queryByText('SN249')).toBeNull();
 }, 60_000);
 
 test('hasil scan disorot sebentar, termasuk serial yang sudah ada di pilihan', async () => {
