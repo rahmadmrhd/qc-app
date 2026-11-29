@@ -446,12 +446,21 @@ export interface ItemStickerMarkDto {
   note: string;
 }
 
-/** Foto instruksi pada simpan item: gambar pustaka, catatan, label BU (murni tampilan), dan penanda berurutan. */
+/** Rotasi tampilan foto instruksi stiker (derajat searah jarum jam). */
+export type PhotoRotation = 0 | 90 | 180 | 270;
+
+export const PHOTO_ROTATIONS = [0, 90, 180, 270] as const;
+
+/** Foto instruksi pada simpan item: gambar pustaka, catatan, label BU (murni tampilan), rotasi, dan penanda berurutan. */
 export interface ItemStickerPhotoInput {
   guideId: string;
   caption: string;
-  /** Label BU foto; harus salah satu BU item, atau `null` (tanpa label). */
-  buId: string | null;
+  /** Label BU foto tunggal (kompatibilitas lama); bila `buIds` dikirim, `buIds` menang. */
+  buId?: string | null;
+  /** Label BU foto jamak (murni tampilan); boleh dari semua BU yang dimiliki hak user. */
+  buIds?: string[];
+  /** Rotasi tampilan foto (0, 90, 180, 270); bawaan 0 bila tidak dikirim. */
+  rotation?: PhotoRotation;
   marks: ItemStickerMarkDto[];
 }
 
@@ -488,6 +497,10 @@ export interface ItemStickerPhotoDto {
   height: number;
   caption: string;
   buId: string | null;
+  buIds?: string[];
+  /** Label BU terformat (`<kode> - <nama>`) sejajar dengan `buIds`. */
+  buLabels?: string[];
+  rotation: PhotoRotation;
   marks: ItemStickerMarkView[];
 }
 

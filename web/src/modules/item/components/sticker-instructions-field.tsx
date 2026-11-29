@@ -2,7 +2,16 @@ import type { ItemStickerMarkDto, StickerDto, StickerTypeDto } from '@shared/con
 import { MAX_IMAGE_BYTES } from '@shared/files';
 import { normalizeKey } from '@shared/items';
 import { INSTRUCTION_LIMITS } from '@shared/stickers';
-import { ArrowDown, ArrowUp, ImagePlus, Plus, Trash2 } from 'lucide-react';
+import {
+  ArrowDown,
+  ArrowUp,
+  ImagePlus,
+  Minus,
+  Plus,
+  RotateCcw,
+  RotateCw,
+  Trash2,
+} from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import {
   AttachmentView,
@@ -11,11 +20,18 @@ import {
   type LibraryItem,
 } from '@/components/file-dialog';
 import { useBackgroundUploads } from '@/components/file-dialog/use-background-uploads';
-import { LinkField, type LinkOption } from '@/components/link-field';
+import { LinkMultiField, type LinkOption } from '@/components/link-field';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { guidePreviewUrl, stickerGuideSource } from '@/modules/sticker/lib/guide-source';
-import { groupInstructionErrors, moveEntry } from '../lib/sticker-instructions';
+import {
+  groupInstructionErrors,
+  moveEntry,
+  rotatedDimensions,
+  rotateMarkPoint,
+  rotatePhoto,
+} from '../lib/sticker-instructions';
+import { useZoomPan } from '../lib/use-zoom-pan';
 import type { ItemFormInput } from '../schemas';
 import { CopyMarksDialog } from './copy-marks-dialog';
 import { MarkRow } from './mark-row';
@@ -34,8 +50,10 @@ export interface GuideInfo {
 export interface StickerInstructionsFieldProps {
   value: ItemFormInput['stickerPhotos'];
   onChange: (photos: ItemFormInput['stickerPhotos']) => void;
-  /** BU item yang sedang dipilih di form: pilihan label BU foto. Label yang BU-nya dilepas dikosongkan otomatis. */
+  /** Semua BU yang dimiliki hak user: pilihan label BU foto. */
   businessUnits: readonly { id: string; label: string }[];
+  /** Pemformat label BU tersimpan (termasuk BU nonaktif yang sudah tertaut). */
+  buLabelOf?: (id: string) => string;
   /** Katalog stiker dan jenis (sumber pilihan sasaran penanda dan label tersimpan). */
   stickers: readonly StickerDto[];
   types: readonly StickerTypeDto[];
@@ -85,6 +103,7 @@ export function StickerInstructionsField({
   value,
   onChange,
   businessUnits,
+  buLabelOf,
   stickers,
   types,
   knownGuides = [],
@@ -127,21 +146,6 @@ export function StickerInstructionsField({
     addedGuides[id] ??
     knownGuides.find((guide) => guide.id === id) ?? { id, name: 'Gambar', width: 0, height: 0 };
 
-  // Label BU foto yang BU-nya dilepas dari item dikosongkan (label harus salah satu BU item).
-  const buKey = businessUnits.map((bu) => bu.id).join('|');
-  // biome-ignore lint/correctness/useExhaustiveDependencies: `commit` memakai ref dan `onChange` terbaru; efek hanya bila BU atau foto berubah
-  useEffect(() => {
-    const ids = new Set(businessUnits.map((bu) => bu.id));
-    const current = valueRef.current;
-    if (current.some((photo) => photo.buId !== null && !ids.has(photo.buId))) {
-      commit(
-        current.map((photo) =>
-          photo.buId !== null && !ids.has(photo.buId) ? { ...photo, buId: null } : photo,
-        ),
-      );
-    }
-  }, [buKey, value]);
-
   function openDialog(files: File[], rejected: { name: string; reason: string }[]) {
     if (full) {
       setNotice(`Batas ${INSTRUCTION_LIMITS.photos} foto instruksi tercapai.`);
@@ -180,7 +184,16 @@ export function StickerInstructionsField({
     }));
     commit([
       ...current,
-      ...added.map((item): Photo => ({ guideId: item.id, caption: '', buId: null, marks: [] })),
+      ...added.map(
+        (item): Photo => ({
+          guideId: item.id,
+          caption: '',
+          buId: null,
+          buIds: [],
+          rotation: 0,
+          marks: [],
+        }),
+      ),
     ]);
     // Gambar yang sudah dipakai item lain menawarkan salin penanda (satu per satu).
     const reused = added.filter((item) => item.usageCount > 0);
@@ -209,7 +222,7 @@ export function StickerInstructionsField({
       <FileDropZone
         accept={stickerGuideSource.mimeTypes}
         onFiles={openDialog}
-        className="space-y-3"
+        className="min-w-0 space-y-3"
       >
         {value.length === 0 ? (
           <p className="text-sm text-muted-foreground">Belum ada foto instruksi.</p>
@@ -222,6 +235,7 @@ export function StickerInstructionsField({
             count={value.length}
             guide={guideOf(photo.guideId)}
             businessUnits={businessUnits}
+            buLabelOf={buLabelOf}
             stickers={stickers}
             types={types}
             photoErrors={grouped.photos.get(index) ?? []}
@@ -315,6 +329,7 @@ interface PhotoCardProps {
   count: number;
   guide: GuideInfo;
   businessUnits: readonly { id: string; label: string }[];
+  buLabelOf?: (id: string) => string;
   stickers: readonly StickerDto[];
   types: readonly StickerTypeDto[];
   photoErrors: readonly string[];
@@ -331,6 +346,7 @@ function PhotoCard({
   count,
   guide,
   businessUnits,
+  buLabelOf,
   stickers,
   types,
   photoErrors,
@@ -341,11 +357,44 @@ function PhotoCard({
   onCreateSticker,
 }: PhotoCardProps) {
   const number = index + 1;
+  const rotation = photo.rotation ?? 0;
   const [selected, setSelected] = useState<number | null>(null);
   const [buTerm, setBuTerm] = useState('');
+  const dim =
+    guide.width > 0 && guide.height > 0
+      ? rotatedDimensions(guide.width, guide.height, rotation)
+      : rotatedDimensions(4, 3, rotation);
+  const pendingAdd = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => {
+    return () => {
+      if (pendingAdd.current !== null) clearTimeout(pendingAdd.current);
+    };
+  }, []);
+  const zoomPan = useZoomPan({
+    aspectRatio: dim.height > 0 ? dim.width / dim.height : 4 / 3,
+    fallbackMaxWidth: `calc(min(56dvh, 26rem) * ${dim.width} / ${dim.height})`,
+    doubleClickZoom: true,
+    onDoubleClickZoom: () => {
+      if (pendingAdd.current !== null) {
+        clearTimeout(pendingAdd.current);
+        pendingAdd.current = null;
+      }
+    },
+  });
   const cardRef = useRef<HTMLFieldSetElement>(null);
   const focusMark = useRef<number | null>(null);
   const markCount = photo.marks.length;
+
+  function rotate(direction: 'cw' | 'ccw') {
+    onUpdate((current) => ({
+      ...current,
+      rotation: rotatePhoto(current.rotation ?? 0, direction),
+      marks: current.marks.map((mark) => ({
+        ...mark,
+        ...rotateMarkPoint(mark, direction),
+      })),
+    }));
+  }
 
   // Setelah "Tambah penanda": fokus ke pilihan sasaran baris barunya (jalur papan ketik).
   // biome-ignore lint/correctness/useExhaustiveDependencies: hanya bereaksi pada pertambahan jumlah penanda
@@ -370,6 +419,14 @@ function PhotoCard({
     setSelected(markCount);
   }
 
+  function scheduleAddMark(point: { x: number; y: number }) {
+    if (pendingAdd.current !== null) clearTimeout(pendingAdd.current);
+    pendingAdd.current = setTimeout(() => {
+      pendingAdd.current = null;
+      addMark(point, false);
+    }, 250);
+  }
+
   /**
    * Memasang sasaran baru pada penanda yang meminta pembuatan stiker/jenis. Penanda dikenali lewat identitas objeknya
    * (bukan nomor): objek penanda tak berubah selama dialog pembuatan terbuka, sedangkan nomornya dapat bergeser bila
@@ -390,11 +447,15 @@ function PhotoCard({
     });
   }
 
+  const buIds = photo.buIds ?? (photo.buId ? [photo.buId] : []);
   const buKey = normalizeKey(buTerm);
   const buOptions: LinkOption[] = businessUnits
+    .filter((bu) => !buIds.includes(bu.id))
     .filter((bu) => buKey === '' || normalizeKey(bu.label).includes(buKey))
     .slice(0, BU_OPTION_LIMIT)
     .map((bu) => ({ id: bu.id, label: bu.label }));
+  const resolveBuLabel = (id: string) =>
+    buLabelOf?.(id) ?? businessUnits.find((bu) => bu.id === id)?.label ?? id;
   const captionInvalid = photoErrors.some((message) => /catatan/i.test(message));
 
   return (
@@ -443,50 +504,130 @@ function PhotoCard({
           <Trash2 />
         </Button>
       </div>
-      <Input
-        aria-label={`Catatan foto ${number}`}
-        aria-invalid={captionInvalid ? true : undefined}
-        placeholder="Catatan foto, mis. bagian belakang kardus"
-        value={photo.caption}
-        onChange={(event) => {
-          const caption = event.target.value;
-          onUpdate((current) => ({ ...current, caption }));
-        }}
-      />
-      <LinkField
-        id={`photo-${photo.guideId}-bu`}
-        label={`Label BU foto ${number}`}
-        placeholder="Tanpa label BU"
-        value={photo.buId}
-        labelOf={(id) => businessUnits.find((bu) => bu.id === id)?.label}
-        options={buOptions}
-        searchDebounceMs={0}
-        onSearchChange={setBuTerm}
-        onChange={(buId) => onUpdate((current) => ({ ...current, buId }))}
-      />
       {photoErrors.map((message) => (
         <p key={message} role="alert" className="text-sm text-destructive-text">
           {capitalize(message)}
         </p>
       ))}
-      <MarkerCanvas
-        src={guidePreviewUrl(photo.guideId)}
-        width={guide.width}
-        height={guide.height}
-        marks={photo.marks}
-        selected={selected}
-        onSelect={setSelected}
-        onAdd={(point) => addMark(point, false)}
-        onMove={(markIndex, point) =>
-          setMarks((marks) =>
-            marks.map((mark, i) => (i === markIndex ? { ...mark, x: point.x, y: point.y } : mark)),
-          )
-        }
-      />
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <Button
+            type="button"
+            variant="outline"
+            color="primary"
+            size="sm"
+            aria-label={`Perkecil zoom foto ${number}`}
+            disabled={!zoomPan.canZoomOut}
+            onClick={zoomPan.zoomOut}
+          >
+            <Minus aria-hidden />
+          </Button>
+          <span className="min-w-12 text-center text-xs tabular-nums" aria-live="polite">
+            {Math.round(zoomPan.zoom * 100)}%
+          </span>
+          <Button
+            type="button"
+            variant="outline"
+            color="primary"
+            size="sm"
+            aria-label={`Perbesar zoom foto ${number}`}
+            disabled={!zoomPan.canZoomIn}
+            onClick={zoomPan.zoomIn}
+          >
+            <Plus aria-hidden />
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            color="primary"
+            size="sm"
+            disabled={zoomPan.isFit}
+            onClick={zoomPan.resetZoom}
+          >
+            Pas lebar
+          </Button>
+        </div>
+        <div className="flex items-center gap-1.5">
+          <Button
+            type="button"
+            variant="outline"
+            color="primary"
+            size="sm"
+            aria-label={`Putar foto ${number} ke kiri`}
+            onClick={() => rotate('ccw')}
+          >
+            <RotateCcw aria-hidden />
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            color="primary"
+            size="sm"
+            aria-label={`Putar foto ${number} ke kanan`}
+            onClick={() => rotate('cw')}
+          >
+            <RotateCw aria-hidden />
+          </Button>
+        </div>
+      </div>
+      <div className="w-full min-w-0 overflow-hidden rounded-lg border bg-muted/30">
+        <div
+          ref={zoomPan.viewportRef}
+          data-testid={`instruction-editor-viewport-${number}`}
+          style={{ contain: 'inline-size' }}
+          className="h-[min(60dvh,28rem)] w-full min-w-0 touch-manipulation overflow-auto p-2"
+          {...zoomPan.viewportProps}
+        >
+          <div ref={zoomPan.contentRef} className="mx-auto" style={zoomPan.contentStyle}>
+            <MarkerCanvas
+              src={guidePreviewUrl(photo.guideId)}
+              width={guide.width}
+              height={guide.height}
+              rotation={rotation}
+              marks={photo.marks}
+              selected={selected}
+              onSelect={setSelected}
+              onAdd={scheduleAddMark}
+              onMove={(markIndex, point) =>
+                setMarks((marks) =>
+                  marks.map((mark, i) =>
+                    i === markIndex ? { ...mark, x: point.x, y: point.y } : mark,
+                  ),
+                )
+              }
+            />
+          </div>
+        </div>
+      </div>
       <p className="text-xs text-muted-foreground">
         Ketuk foto untuk menambah penanda dan seret untuk memindahkan. Dengan papan ketik, pakai
         tombol Tambah penanda dan tombol panah pada penanda.
       </p>
+      <div className="space-y-2">
+        <LinkMultiField
+          id={`photo-${photo.guideId}-bu`}
+          label={`Label BU foto ${number}`}
+          placeholder="Pilih label BU"
+          value={buIds}
+          labelOf={resolveBuLabel}
+          options={buOptions}
+          searchDebounceMs={0}
+          onSearchChange={setBuTerm}
+          onChange={(nextIds) =>
+            onUpdate((current) => ({ ...current, buIds: nextIds, buId: nextIds[0] ?? null }))
+          }
+        />
+        <Input
+          aria-label={`Catatan foto ${number}`}
+          aria-invalid={captionInvalid ? true : undefined}
+          placeholder="Catatan foto, mis. bagian belakang kardus"
+          value={photo.caption}
+          onChange={(event) => {
+            const caption = event.target.value;
+            onUpdate((current) => ({ ...current, caption }));
+          }}
+        />
+      </div>
       <div className="space-y-2">
         {photo.marks.map((mark, markIndex) => (
           // biome-ignore lint/suspicious/noArrayIndexKey: penanda tak punya id; nomor = urutan

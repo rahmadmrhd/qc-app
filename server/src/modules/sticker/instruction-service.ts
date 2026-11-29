@@ -1,6 +1,7 @@
 import type { DbStatement } from '@server/core/db';
 import type { Env } from '@server/core/env';
 import { manualBookDesignIdsOf, postelStickerIdsOf } from '@server/modules/item/repo';
+import { formatBuLabel } from '@shared/business-units';
 import type {
   ItemStickerMarkView,
   ItemStickerPhotoDto,
@@ -48,6 +49,7 @@ interface StickerBuRow {
 interface BuRow {
   id: string;
   code: string;
+  name: string;
 }
 
 function toMatchStatus(status: string): StickerStatus {
@@ -101,6 +103,7 @@ export interface InstructionContext {
   types: ReadonlyMap<string, TypeRow>;
   buIdsOfSticker: ReadonlyMap<string, readonly string[]>;
   buCode: ReadonlyMap<string, string>;
+  buLabel: ReadonlyMap<string, string>;
   /** Id konfigurasi QR (Manual Book) tiap item, hanya bila ada penanda ke jenis group Manual Book. */
   designOf: ReadonlyMap<string, string>;
   /** Stiker versi terbaru tiap konfigurasi QR (`latestManualBookStickerIds`). */
@@ -116,9 +119,11 @@ export async function loadInstructionContext(
   const stickerIds = new Set<string>();
   const typeIds = new Set<string>();
   const guideIds = new Set<string>();
+  let hasPhotoBus = false;
   for (const input of inputs) {
     for (const photo of input.photos) {
       guideIds.add(photo.guideId);
+      if ((photo.buIds?.length ?? 0) > 0 || photo.buId !== null) hasPhotoBus = true;
       for (const mark of photo.marks) {
         if (mark.target.kind === 'sticker') stickerIds.add(mark.target.stickerId);
         else typeIds.add(mark.target.typeId);
@@ -159,8 +164,10 @@ export async function loadInstructionContext(
         `SELECT sb.sticker_id, sb.bu_id FROM sticker_business_units sb JOIN stickers s ON s.id = sb.sticker_id WHERE ${where}`,
       ).bind(...binds),
     );
+  }
+  if (stickerIds.size > 0 || typeIds.size > 0 || hasPhotoBus) {
     slots.bus = reads.length;
-    reads.push(env.DB.prepare('SELECT id, code FROM business_units'));
+    reads.push(env.DB.prepare('SELECT id, code, name FROM business_units'));
   }
   if (typeIds.size > 0) {
     slots.types = reads.length;
@@ -206,13 +213,15 @@ export async function loadInstructionContext(
     postelOf = await postelStickerIdsOf(env.DB, itemIds);
   }
 
+  const busRows = rowsOf<BuRow>(slots.bus);
   return {
     guides: new Map(rowsOf<GuideRow>(slots.guides).map((row) => [row.id, row])),
     stickers,
     stickersByType,
     types,
     buIdsOfSticker,
-    buCode: new Map(rowsOf<BuRow>(slots.bus).map((row) => [row.id, row.code])),
+    buCode: new Map(busRows.map((row) => [row.id, row.code])),
+    buLabel: new Map(busRows.map((row) => [row.id, formatBuLabel(row)])),
     designOf,
     latestByDesign,
     postelOf,
@@ -297,13 +306,17 @@ export function resolveInstructionViews(
       });
       return { ...mark, targetName: type.name, resolved, unresolved: resolved.length === 0 };
     });
+    const buIds = photo.buIds ?? (photo.buId ? [photo.buId] : []);
     return {
       guideId: photo.guideId,
       guideName: guide?.name ?? '',
       width: Number(guide?.width ?? 0),
       height: Number(guide?.height ?? 0),
       caption: photo.caption,
-      buId: photo.buId,
+      buId: buIds[0] ?? null,
+      buIds,
+      buLabels: buIds.map((id) => context.buLabel.get(id) ?? id),
+      rotation: photo.rotation,
       marks,
     };
   });

@@ -52,8 +52,10 @@ const markSchema = z.object({
 const stickerPhotoSchema = z.object({
   guideId: z.string(),
   caption: z.string(),
-  /** Label BU foto (murni tampilan); harus salah satu BU item, dicek di skema form. */
-  buId: z.string().nullable(),
+  /** Label BU foto tunggal (kompatibilitas lama); diselaraskan ke `buIds`. */
+  buId: z.string().nullable().default(null),
+  buIds: z.array(z.string()).default([]),
+  rotation: z.union([z.literal(0), z.literal(90), z.literal(180), z.literal(270)]).default(0),
   marks: z.array(markSchema),
 });
 
@@ -184,15 +186,6 @@ export const itemFormSchema = z
         message: `Minimum foto harus 1–${SERIAL_PROOF_LIMITS.perEntryMax}`,
       });
     }
-    values.stickerPhotos.forEach((photo, index) => {
-      if (photo.buId !== null && !values.businessUnitIds.includes(photo.buId)) {
-        ctx.addIssue({
-          code: 'custom',
-          path: ['stickerPhotos'],
-          message: `Foto ${index + 1}: label BU harus salah satu BU item`,
-        });
-      }
-    });
   });
 export type ItemFormInput = z.input<typeof itemFormSchema>;
 export type ItemFormOutput = z.output<typeof itemFormSchema>;
@@ -209,12 +202,17 @@ export function toItemFormDefaults(item?: ItemDto): ItemFormInput {
     boxSize: item?.boxSize ?? 0,
     aliasesText: item ? item.aliases.join('\n') : '',
     stickerPhotos: item
-      ? item.stickerPhotos.map((photo) => ({
-          guideId: photo.guideId,
-          caption: photo.caption,
-          buId: photo.buId,
-          marks: copyMarks(photo.marks),
-        }))
+      ? item.stickerPhotos.map((photo) => {
+          const buIds = photo.buIds ?? (photo.buId ? [photo.buId] : []);
+          return {
+            guideId: photo.guideId,
+            caption: photo.caption,
+            buId: buIds[0] ?? null,
+            buIds,
+            rotation: photo.rotation ?? 0,
+            marks: copyMarks(photo.marks),
+          };
+        })
       : [],
     accessories: item ? item.accessories.map((accessory) => ({ ...accessory })) : [],
     attachments: item ? [...item.attachments] : [],
@@ -237,17 +235,23 @@ export function toSaveItemInput(
     proofMin: values.proofRequired ? values.proofMin : 1,
     boxSize: values.boxSize,
     aliases: parseAliasLines(values.aliasesText),
-    stickerPhotos: values.stickerPhotos.map((photo) => ({
-      guideId: photo.guideId,
-      caption: photo.caption.trim(),
-      buId: photo.buId,
-      marks: photo.marks.map((mark) => ({
-        x: mark.x,
-        y: mark.y,
-        target: { ...mark.target },
-        note: mark.note.trim(),
-      })),
-    })),
+    stickerPhotos: values.stickerPhotos.map((photo) => {
+      const buIds =
+        photo.buIds && photo.buIds.length > 0 ? photo.buIds : photo.buId ? [photo.buId] : [];
+      return {
+        guideId: photo.guideId,
+        caption: photo.caption.trim(),
+        buId: buIds[0] ?? null,
+        buIds,
+        rotation: photo.rotation ?? 0,
+        marks: photo.marks.map((mark) => ({
+          x: mark.x,
+          y: mark.y,
+          target: { ...mark.target },
+          note: mark.note.trim(),
+        })),
+      };
+    }),
     accessories: values.accessories.map((accessory) => ({
       name: accessory.name.trim(),
       qty: accessory.qty,

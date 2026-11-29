@@ -168,14 +168,15 @@ describe('assertInstructionRefs', () => {
     );
   });
 
-  test('label BU di luar BU item ditolak; null dan BU item lolos', async () => {
-    expect(await messageOf(input([photo([], { buId: 'bu-b' })]))).toBe(
-      'Foto 1: label BU harus salah satu BU item',
+  test('label BU tidak dikenal ditolak; semua BU hidup dan kosong lolos', async () => {
+    expect(await messageOf(input([photo([], { buIds: ['bu-hilang'] })]))).toBe(
+      'Foto 1: label BU tidak ditemukan',
     );
+    await assertInstructionRefs(env, input([photo([], { buId: 'bu-b', buIds: ['bu-b'] })]));
     await assertInstructionRefs(
       env,
-      input([photo([], { buId: 'bu-b' })], { businessUnitIds: ['bu-a', 'bu-b'] }),
+      input([photo([], { buIds: ['bu-a', 'bu-b'] })], { businessUnitIds: ['bu-a'] }),
     );
-    await assertInstructionRefs(env, input([photo([], { buId: null })]));
+    await assertInstructionRefs(env, input([photo([], { buId: null, buIds: [] })]));
   });
 });

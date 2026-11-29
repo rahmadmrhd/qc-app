@@ -381,6 +381,8 @@ describe('skema baseline', () => {
       { name: '0046_country_lock_bundel.sql' },
       { name: '0047_wh_catatan.sql' },
       { name: '0048_sticker_type_all_items.sql' },
+      { name: '0049_instruksi_stiker_rotasi.sql' },
+      { name: '0050_instruksi_stiker_multi_bu.sql' },
     ]);
   });
 
