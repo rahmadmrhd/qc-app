@@ -214,7 +214,7 @@ export const WIDGETS: readonly WidgetMeta[] = [
     'sn.total',
     'number',
     'Total unit dicatat',
-    dateColumn('Tanggal dicatat'),
+    dateColumn('Tanggal uji'),
     { row: 'numbers', span: 6 },
     { delta: 'up' },
   ),
@@ -223,26 +223,26 @@ export const WIDGETS: readonly WidgetMeta[] = [
     'sn.avgMinutes',
     'number',
     'Rata-rata waktu per unit (menit)',
-    dateColumn('Tanggal dicatat'),
+    dateColumn('Tanggal uji'),
     { row: 'numbers', span: 6 },
   ),
-  widget(SERIAL, 'sn.trend', 'line', 'Dicatat per periode', dateColumn('Tanggal dicatat'), {
+  widget(SERIAL, 'sn.trend', 'line', 'Dicatat per periode', dateColumn('Tanggal uji'), {
     row: 'trend',
     span: 12,
   }),
-  widget(SERIAL, 'sn.status', 'donut', 'Komposisi status', dateColumn('Tanggal dicatat'), {
+  widget(SERIAL, 'sn.status', 'donut', 'Komposisi status', dateColumn('Tanggal uji'), {
     row: 'breakdown',
     span: 6,
   }),
-  widget(SERIAL, 'sn.byBu', 'donut', 'Unit per BU', dateColumn('Tanggal dicatat'), {
+  widget(SERIAL, 'sn.byBu', 'donut', 'Unit per BU', dateColumn('Tanggal uji'), {
     row: 'breakdown',
     span: 6,
   }),
-  widget(SERIAL, 'sn.byBrand', 'barH', 'Unit per brand', dateColumn('Tanggal dicatat'), {
+  widget(SERIAL, 'sn.byBrand', 'barH', 'Unit per brand', dateColumn('Tanggal uji'), {
     row: 'ranking',
     span: 6,
   }),
-  widget(SERIAL, 'sn.byItem', 'barH', 'Item teratas', dateColumn('Tanggal dicatat'), {
+  widget(SERIAL, 'sn.byItem', 'barH', 'Item teratas', dateColumn('Tanggal uji'), {
     row: 'ranking',
     span: 6,
   }),
@@ -251,7 +251,7 @@ export const WIDGETS: readonly WidgetMeta[] = [
     'sn.latest',
     'list',
     'Entri unit terakhir',
-    dateColumn('Tanggal dicatat'),
+    dateColumn('Tanggal uji'),
     { row: 'list', span: 12 },
     {
       listColumns: [
