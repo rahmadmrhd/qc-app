@@ -313,7 +313,7 @@ test('batas 30 penanda per foto menonaktifkan Tambah penanda', () => {
   expect(screen.getByRole('button', { name: 'Tambah penanda pada foto 1' })).toBeDisabled();
 });
 
-test('ketuk foto menambah penanda pada posisi ketukan; seret memindahkan; penanda terpilih menyorot barisnya', () => {
+test('ketuk foto menambah penanda pada posisi ketukan; seret memindahkan; penanda terpilih menyorot barisnya', async () => {
   vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({
     left: 0,
     top: 0,
@@ -330,7 +330,7 @@ test('ketuk foto menambah penanda pada posisi ketukan; seret memindahkan; penand
     clientX: 300,
     clientY: 400,
   });
-  expect(latest[0]?.marks).toHaveLength(2);
+  await waitFor(() => expect(latest[0]?.marks).toHaveLength(2));
   expect(latest[0]?.marks[1]).toEqual({
     x: 300,
     y: 400,
@@ -786,4 +786,15 @@ test('form instruksi stiker membatasi tinggi foto serta mendukung zoom dan rotas
   await userEvent.click(screen.getByRole('button', { name: 'Putar foto 1 ke kiri' }));
   await waitFor(() => expect(latest[0]?.rotation).toBe(0));
   expect(latest[0]?.marks[0]).toMatchObject({ x: 100, y: 200 });
+
+  // Double click pada foto di form memperbesar ke 200% tanpa menambah penanda baru
+  fireEvent.click(screen.getByRole('group', { name: 'Foto dengan penanda' }), {
+    clientX: 300,
+    clientY: 300,
+    detail: 1,
+  });
+  fireEvent.doubleClick(viewport, { clientX: 300, clientY: 300 });
+  expect(screen.getByText('200%')).toBeInTheDocument();
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  expect(latest[0]?.marks).toHaveLength(1);
 });

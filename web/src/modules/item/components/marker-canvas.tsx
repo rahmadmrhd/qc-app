@@ -69,8 +69,14 @@ export function MarkerCanvas({
     return frame ? pointToPermil(event, frame.getBoundingClientRect()) : null;
   }
 
-  function addAt(event: { clientX: number; clientY: number; target: EventTarget }) {
+  function addAt(event: {
+    clientX: number;
+    clientY: number;
+    target: EventTarget;
+    detail?: number;
+  }) {
     if (disabled) return;
+    if (event.detail !== undefined && event.detail > 1) return;
     // Ketukan pada penanda (termasuk akhir seretan) bukan penanda baru.
     if ((event.target as HTMLElement).closest('[data-marker]')) return;
     const point = pointOf(event);

@@ -1,5 +1,5 @@
 import type { ItemStickerPhotoDto } from '@shared/contract';
-import { ChevronLeft, ChevronRight, Minus, Plus, RotateCcw } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Maximize2, Minus, Plus } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -63,6 +63,7 @@ export function StickerInstructionDialog({
   const zoomPan = useZoomPan({
     aspectRatio: dim.height > 0 ? dim.width / dim.height : 4 / 3,
     resetKey: photoIndex,
+    doubleClickZoom: true,
   });
   const [hovered, setHovered] = useState<string | null>(null);
 
@@ -135,7 +136,7 @@ export function StickerInstructionDialog({
                     disabled={zoomPan.isFit}
                     onClick={zoomPan.resetZoom}
                   >
-                    <RotateCcw aria-hidden />
+                    <Maximize2 aria-hidden />
                     Pas lebar
                   </Button>
                 </div>
@@ -176,7 +177,7 @@ export function StickerInstructionDialog({
                 data-testid="instruction-photo-viewport"
                 style={{ contain: 'inline-size' }}
                 className={cn(
-                  'min-h-0 w-full min-w-0 flex-1 select-none overflow-auto rounded-lg border bg-muted/30 p-2',
+                  'min-h-0 w-full min-w-0 flex-1 touch-manipulation select-none overflow-auto rounded-lg border bg-muted/30 p-2',
                   zoomPan.zoom > 1 && 'cursor-grab active:cursor-grabbing',
                 )}
                 {...zoomPan.viewportProps}
@@ -209,23 +210,6 @@ export function StickerInstructionDialog({
               aria-label={`Detail foto instruksi ${number}`}
               className="flex max-h-56 shrink-0 flex-col gap-3 overflow-y-auto border-t pt-3 md:max-h-none md:border-t-0 md:border-l md:pt-0 md:pl-4"
             >
-              {photo.caption !== '' || badges.length > 0 ? (
-                <div className="space-y-1.5">
-                  {badges.length > 0 ? (
-                    <div className="flex flex-wrap items-center gap-1">
-                      {badges.map((label) => (
-                        <Badge key={label} variant="outline" color="primary" title="Label BU foto">
-                          {label}
-                        </Badge>
-                      ))}
-                    </div>
-                  ) : null}
-                  {photo.caption !== '' ? (
-                    <p className="text-sm font-medium">{photo.caption}</p>
-                  ) : null}
-                </div>
-              ) : null}
-
               {photo.marks.length > 0 ? (
                 <ol aria-label={`Penanda dialog foto ${number}`} className="space-y-2">
                   {photo.marks.map((mark, markIndex) => {

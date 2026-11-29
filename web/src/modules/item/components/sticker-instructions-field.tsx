@@ -364,9 +364,22 @@ function PhotoCard({
     guide.width > 0 && guide.height > 0
       ? rotatedDimensions(guide.width, guide.height, rotation)
       : rotatedDimensions(4, 3, rotation);
+  const pendingAdd = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => {
+    return () => {
+      if (pendingAdd.current !== null) clearTimeout(pendingAdd.current);
+    };
+  }, []);
   const zoomPan = useZoomPan({
     aspectRatio: dim.height > 0 ? dim.width / dim.height : 4 / 3,
     fallbackMaxWidth: `calc(min(56dvh, 26rem) * ${dim.width} / ${dim.height})`,
+    doubleClickZoom: true,
+    onDoubleClickZoom: () => {
+      if (pendingAdd.current !== null) {
+        clearTimeout(pendingAdd.current);
+        pendingAdd.current = null;
+      }
+    },
   });
   const cardRef = useRef<HTMLFieldSetElement>(null);
   const focusMark = useRef<number | null>(null);
@@ -404,6 +417,14 @@ function PhotoCard({
       marks.length >= INSTRUCTION_LIMITS.marks ? marks : [...marks, emptyMark(point)],
     );
     setSelected(markCount);
+  }
+
+  function scheduleAddMark(point: { x: number; y: number }) {
+    if (pendingAdd.current !== null) clearTimeout(pendingAdd.current);
+    pendingAdd.current = setTimeout(() => {
+      pendingAdd.current = null;
+      addMark(point, false);
+    }, 250);
   }
 
   /**
@@ -554,7 +575,7 @@ function PhotoCard({
           ref={zoomPan.viewportRef}
           data-testid={`instruction-editor-viewport-${number}`}
           style={{ contain: 'inline-size' }}
-          className="h-[min(60dvh,28rem)] w-full min-w-0 overflow-auto p-2"
+          className="h-[min(60dvh,28rem)] w-full min-w-0 touch-manipulation overflow-auto p-2"
           {...zoomPan.viewportProps}
         >
           <div ref={zoomPan.contentRef} className="mx-auto" style={zoomPan.contentStyle}>
@@ -566,7 +587,7 @@ function PhotoCard({
               marks={photo.marks}
               selected={selected}
               onSelect={setSelected}
-              onAdd={(point) => addMark(point, false)}
+              onAdd={scheduleAddMark}
               onMove={(markIndex, point) =>
                 setMarks((marks) =>
                   marks.map((mark, i) =>

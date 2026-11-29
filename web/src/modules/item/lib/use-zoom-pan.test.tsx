@@ -2,8 +2,14 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { expect, test, vi } from 'vitest';
 import { useZoomPan } from './use-zoom-pan';
 
-function Harness({ onCanvasClick }: { onCanvasClick?: () => void }) {
-  const zp = useZoomPan({ aspectRatio: 1 });
+function Harness({
+  onCanvasClick,
+  doubleClickZoom = false,
+}: {
+  onCanvasClick?: () => void;
+  doubleClickZoom?: boolean;
+}) {
+  const zp = useZoomPan({ aspectRatio: 1, doubleClickZoom });
   return (
     <div>
       <span data-testid="zoom">{Math.round(zp.zoom * 100)}%</span>
@@ -108,5 +114,45 @@ test('geser/drag menggeser viewport dan menahan klik; ketukan singkat tetap mene
   fireEvent.pointerUp(viewport, { pointerId: 2, pointerType: 'mouse', clientX: 100, clientY: 100 });
   fireEvent.click(kanvas);
 
+  expect(onCanvasClick).toHaveBeenCalledTimes(1);
+});
+
+test('double click memperbesar ke 200% dan double click lagi mengembalikan ke 100%', () => {
+  render(<Harness doubleClickZoom />);
+  const viewport = screen.getByTestId('viewport');
+  expect(screen.getByTestId('zoom')).toHaveTextContent('100%');
+
+  fireEvent.doubleClick(viewport, { clientX: 200, clientY: 200 });
+  expect(screen.getByTestId('zoom')).toHaveTextContent('200%');
+
+  fireEvent.doubleClick(viewport, { clientX: 200, clientY: 200 });
+  expect(screen.getByTestId('zoom')).toHaveTextContent('100%');
+});
+
+test('double tap sentuh (mobile) memperbesar ke 200% dan menahan click kedua', () => {
+  const onCanvasClick = vi.fn();
+  render(<Harness doubleClickZoom onCanvasClick={onCanvasClick} />);
+  const viewport = screen.getByTestId('viewport');
+  const kanvas = screen.getByRole('button', { name: 'kanvas' });
+
+  fireEvent.pointerDown(viewport, {
+    pointerId: 1,
+    pointerType: 'touch',
+    clientX: 180,
+    clientY: 180,
+  });
+  fireEvent.pointerUp(viewport, { pointerId: 1, pointerType: 'touch', clientX: 180, clientY: 180 });
+  fireEvent.click(kanvas);
+
+  fireEvent.pointerDown(viewport, {
+    pointerId: 2,
+    pointerType: 'touch',
+    clientX: 185,
+    clientY: 182,
+  });
+  fireEvent.pointerUp(viewport, { pointerId: 2, pointerType: 'touch', clientX: 185, clientY: 182 });
+  fireEvent.click(kanvas);
+
+  expect(screen.getByTestId('zoom')).toHaveTextContent('200%');
   expect(onCanvasClick).toHaveBeenCalledTimes(1);
 });

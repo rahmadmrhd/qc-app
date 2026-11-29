@@ -308,6 +308,12 @@ test('klik foto membuka dialog pratinjau dengan kontrol zoom dan navigasi antar 
   await userEvent.click(within(dialog).getByRole('button', { name: 'Pas lebar' }));
   expect(within(dialog).getByText('100%')).toBeInTheDocument();
 
+  // Double click memperbesar ke 200% dan double click lagi kembali ke 100%
+  fireEvent.doubleClick(viewport, { clientX: 100, clientY: 100 });
+  expect(within(dialog).getByText('200%')).toBeInTheDocument();
+  fireEvent.doubleClick(viewport, { clientX: 100, clientY: 100 });
+  expect(within(dialog).getByText('100%')).toBeInTheDocument();
+
   // Perkecil zoom
   await userEvent.click(within(dialog).getByRole('button', { name: 'Perkecil zoom' }));
   expect(within(dialog).getByText('75%')).toBeInTheDocument();
@@ -357,10 +363,12 @@ test('multi-BU label dan tooltip penanda tampil di grid serta dialog pratinjau',
 
   await userEvent.click(screen.getByRole('button', { name: /Perbesar foto instruksi 1/ }));
   const dialog = await screen.findByRole('dialog');
+  expect(within(dialog).getByText('RTL - Retail')).toBeInTheDocument();
+  expect(within(dialog).getByText('WHL - Wholesale')).toBeInTheDocument();
+  expect(within(dialog).getByText('Foto 1: Keterangan lengkap foto')).toBeInTheDocument();
   const aside = within(dialog).getByRole('complementary', { name: 'Detail foto instruksi 1' });
-  expect(within(aside).getByText('RTL - Retail')).toBeInTheDocument();
-  expect(within(aside).getByText('WHL - Wholesale')).toBeInTheDocument();
-  expect(within(aside).getByText('Keterangan lengkap foto')).toBeInTheDocument();
+  expect(within(aside).queryByText('RTL - Retail')).not.toBeInTheDocument();
+  expect(within(aside).queryByText('Keterangan lengkap foto')).not.toBeInTheDocument();
 
   // Di dialog: label penanda selalu tampil (baik desktop maupun ponsel), dan klik daftar penanda menyorot penanda di gambar
   const dialogMarker = within(dialog).getByRole('button', { name: 'Penanda 1' });

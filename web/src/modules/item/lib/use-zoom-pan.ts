@@ -11,8 +11,11 @@ import {
 
 export const ZOOM_STEPS = [0.5, 0.75, 1, 1.25, 1.5, 2, 3, 4] as const;
 export const FIT_ZOOM_INDEX = ZOOM_STEPS.indexOf(1);
+const DOUBLE_CLICK_ZOOM_INDEX = ZOOM_STEPS.indexOf(2);
 const VIEWPORT_PADDING_PX = 16;
 const DRAG_THRESHOLD_PX = 5;
+const DOUBLE_TAP_MS = 300;
+const DOUBLE_TAP_PX = 24;
 
 interface AnchorPoint {
   relX: number;
@@ -38,10 +41,14 @@ export function useZoomPan({
   aspectRatio,
   resetKey,
   fallbackMaxWidth,
+  doubleClickZoom = false,
+  onDoubleClickZoom,
 }: {
   aspectRatio: number;
   resetKey?: unknown;
   fallbackMaxWidth?: string;
+  doubleClickZoom?: boolean;
+  onDoubleClickZoom?: () => void;
 }) {
   const [viewport, setViewport] = useState<HTMLDivElement | null>(null);
   const contentRef = useRef<HTMLDivElement | null>(null);
@@ -52,6 +59,8 @@ export function useZoomPan({
   const pendingAnchor = useRef<AnchorPoint | null>(null);
   const drag = useRef<DragState | null>(null);
   const suppressClick = useRef(false);
+  const suppressDblClickUntil = useRef(0);
+  const lastTap = useRef<{ time: number; x: number; y: number } | null>(null);
 
   // Reset ke 100% (pas wadah) saat foto/dialog dibuka ulang.
   // biome-ignore lint/correctness/useExhaustiveDependencies: resetKey memang pemicu reset zoom
@@ -77,10 +86,10 @@ export function useZoomPan({
     return () => observer.disconnect();
   }, [viewport]);
 
-  const applyZoom = useCallback(
-    (delta: number, pointer?: { clientX: number; clientY: number }) => {
+  const setZoomAt = useCallback(
+    (nextIndex: number, pointer?: { clientX: number; clientY: number }) => {
       setZoomIndex((current) => {
-        const next = Math.min(ZOOM_STEPS.length - 1, Math.max(0, current + delta));
+        const next = Math.min(ZOOM_STEPS.length - 1, Math.max(0, nextIndex));
         if (next === current) return current;
         const content = contentRef.current;
         if (viewport && content) {
@@ -99,6 +108,13 @@ export function useZoomPan({
       });
     },
     [viewport],
+  );
+
+  const applyZoom = useCallback(
+    (delta: number, pointer?: { clientX: number; clientY: number }) => {
+      setZoomAt(zoomIndex + delta, pointer);
+    },
+    [setZoomAt, zoomIndex],
   );
 
   // Ctrl + roda mouse / pinch trackpad = zoom di titik kursor.
@@ -174,13 +190,43 @@ export function useZoomPan({
     }
   };
 
+  const toggleDoubleZoom = useCallback(
+    (pointer: { clientX: number; clientY: number }) => {
+      const nextIndex = zoomIndex > FIT_ZOOM_INDEX ? FIT_ZOOM_INDEX : DOUBLE_CLICK_ZOOM_INDEX;
+      setZoomAt(nextIndex, pointer);
+      onDoubleClickZoom?.();
+    },
+    [zoomIndex, setZoomAt, onDoubleClickZoom],
+  );
+
   const endDrag = (event: PointerEvent<HTMLDivElement>) => {
     const state = drag.current;
     if (!state || state.pointerId !== event.pointerId) return;
-    if (state.moved) suppressClick.current = true;
     drag.current = null;
     if (viewport?.hasPointerCapture?.(event.pointerId)) {
       viewport.releasePointerCapture?.(event.pointerId);
+    }
+    if (state.moved) {
+      suppressClick.current = true;
+      lastTap.current = null;
+      return;
+    }
+    // Mobile/sentuh sering tidak memicu `dblclick`: deteksi ketuk ganda di `pointerup`.
+    if (doubleClickZoom && event.pointerType !== 'mouse') {
+      const now = Date.now();
+      const prev = lastTap.current;
+      if (
+        prev &&
+        now - prev.time <= DOUBLE_TAP_MS &&
+        Math.hypot(event.clientX - prev.x, event.clientY - prev.y) <= DOUBLE_TAP_PX
+      ) {
+        lastTap.current = null;
+        suppressClick.current = true;
+        suppressDblClickUntil.current = now + 400;
+        toggleDoubleZoom({ clientX: event.clientX, clientY: event.clientY });
+        return;
+      }
+      lastTap.current = { time: now, x: event.clientX, y: event.clientY };
     }
   };
 
@@ -189,6 +235,13 @@ export function useZoomPan({
     suppressClick.current = false;
     event.stopPropagation();
     event.preventDefault();
+  };
+
+  const onDoubleClick = (event: MouseEvent<HTMLDivElement>) => {
+    if (!doubleClickZoom) return;
+    if (Date.now() < suppressDblClickUntil.current) return;
+    if ((event.target as HTMLElement).closest('[data-marker]')) return;
+    toggleDoubleZoom({ clientX: event.clientX, clientY: event.clientY });
   };
 
   return {
@@ -212,6 +265,7 @@ export function useZoomPan({
       onPointerUp: endDrag,
       onPointerCancel: endDrag,
       onClickCapture,
+      onDoubleClick,
     },
   };
 }
