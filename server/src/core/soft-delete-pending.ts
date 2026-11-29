@@ -110,7 +110,7 @@ export const SOFT_DELETE_EXEMPT: Record<string, string> = {
     'Penampil rujukan: referensi pengeluaran selesai menampilkan kode BU pemilik SO walau BU terhapus.',
   'server/src/modules/dashboard/widgets/serial.ts#items@1#cfe93ce1':
     'Filter brand grup Serial: subkueri mencocokkan brand pada item serial APA PUN statusnya (item terhapus tetap memiliki brand serialnya; sama dengan widget Item teratas); hanya membaca brand item untuk menyaring, tak ada keputusan hak.',
-  'server/src/modules/dashboard/widgets/serial.ts#items@3#a49297fc':
+  'server/src/modules/dashboard/widgets/serial.ts#items@3#b3326d2d':
     'Widget Serial per brand: brand dibaca dari item serial APA PUN statusnya (item terhapus tetap memiliki brand serialnya; serial yang dihitung sudah disaring `liveWhere`); nama brand terhapus diberi akhiran "(terhapus)".',
   'server/scripts/merge-duplicate-serials.ts#business_units@1#e09896a1':
     'Penampil kode BU pada laporan operator: BU terhapus tetap memberi kode (soft delete 9); skrip hanya membaca untuk tampilan.',

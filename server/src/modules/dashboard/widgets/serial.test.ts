@@ -102,6 +102,38 @@ describe('sn.total dan sn.avgMinutes', () => {
     expect(await run('sn.avgMinutes')).toMatchObject({ value: 180, note: '3 hari' });
   });
 
+  test('memakai test_date (bukan created_at) untuk rentang, tren, rata-rata, dan entri terakhir', async () => {
+    // createdAt di luar rentang (Nov 01), tetapi testDate di dalam rentang (Nov 12): HARUS terhitung.
+    await seed(env, {
+      id: 's1',
+      testDate: '2026-11-12',
+      createdAt: '2026-11-01T03:00:00.000Z',
+      itemId: 'i-1',
+      createdBy: 'a@x.id',
+    });
+    // createdAt di dalam rentang (Nov 13), tetapi testDate di luar rentang (Nov 05 = periode lalu):
+    // TIDAK dihitung pada periode ini, tetapi dihitung sebagai periode sebelumnya pada sn.total.
+    await seed(env, {
+      id: 's2',
+      testDate: '2026-11-05',
+      createdAt: '2026-11-13T03:00:00.000Z',
+      itemId: 'i-2',
+      createdBy: 'a@x.id',
+    });
+    expect(await run('sn.total')).toMatchObject({ kind: 'number', value: 1, previous: 1 });
+    expect(await run('sn.avgMinutes')).toMatchObject({ value: 240, note: '1 hari' });
+    expect(total(await run('sn.status'))).toBe(1);
+    expect(total(await run('sn.byBu'))).toBe(1);
+    expect(total(await run('sn.byBrand'))).toBe(1);
+    expect(total(await run('sn.byItem'))).toBe(1);
+    expect(((await run('sn.trend')) as SeriesData).series[0]?.values).toEqual([
+      0, 0, 1, 0, 0, 0, 0,
+    ]);
+    expect(((await run('sn.latest')) as ListData).rows).toEqual([
+      { id: 'i-1', date: '2026-11-12', item: 'Merk Satu', count: 1, by: 'a@x.id' },
+    ]);
+  });
+
   test('sn.avgMinutes tanpa serial atau tanpa cakupan = 0 dengan keterangan 0 hari', async () => {
     expect(await run('sn.avgMinutes')).toMatchObject({ value: 0, note: '0 hari' });
     await seed(env, { id: 's1', createdAt: IN_RANGE });
@@ -286,27 +318,31 @@ describe('brand: widget dan filter', () => {
 });
 
 describe('sn.latest', () => {
-  test('dikelompokkan per item, tanggal catat (WIB), dan pencatat; terbaru dulu', async () => {
+  test('dikelompokkan per item, tanggal uji (test_date), dan pencatat; terbaru dulu', async () => {
     await seed(env, {
       id: 's1',
+      testDate: '2026-11-11',
       createdAt: '2026-11-11T03:00:00.000Z',
       itemId: 'i-1',
       createdBy: 'a@x.id',
     });
     await seed(env, {
       id: 's2',
-      createdAt: '2026-11-11T04:00:00.000Z',
+      testDate: '2026-11-11',
+      createdAt: '2026-11-15T04:00:00.000Z',
       itemId: 'i-1',
       createdBy: 'a@x.id',
     });
     await seed(env, {
       id: 's3',
+      testDate: '2026-11-11',
       createdAt: '2026-11-11T05:00:00.000Z',
       itemId: 'i-1',
       createdBy: 'b@x.id',
     });
     await seed(env, {
       id: 's4',
+      testDate: '2026-11-12',
       createdAt: '2026-11-12T03:00:00.000Z',
       itemId: 'i-2',
       createdBy: 'a@x.id',
@@ -315,8 +351,8 @@ describe('sn.latest', () => {
     expect(data.total).toBe(3);
     expect(data.rows).toEqual([
       { id: 'i-2', date: '2026-11-12', item: 'Merk Dua', count: 1, by: 'a@x.id' },
-      { id: 'i-1', date: '2026-11-11', item: 'Merk Satu', count: 1, by: 'b@x.id' },
       { id: 'i-1', date: '2026-11-11', item: 'Merk Satu', count: 2, by: 'a@x.id' },
+      { id: 'i-1', date: '2026-11-11', item: 'Merk Satu', count: 1, by: 'b@x.id' },
     ]);
     expect(data.columns).toEqual([...(widgetMeta('sn.latest').listColumns ?? [])]);
   });
