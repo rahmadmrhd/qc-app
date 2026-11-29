@@ -184,9 +184,9 @@ function RowBadges({ row }: { row: TableRow }) {
 }
 
 /**
- * Tabel pilihan Keluar Gudang: baris draf (selalu di atas, urutan scan; di ponsel yang terbaru di atas) lalu serial dari
- * server yang belum dipilih. Kotak centang = masuk/keluar draf. Pangkas pilihan bawaan kit TIDAK boleh menghapus draf:
- * adaptor `remove`-nya sengaja kosong (draf bukan turunan dari baris yang dimuat).
+ * Tabel pilihan Keluar Gudang: baris draf (selalu di atas, urutan centang/scan pertama di atas) lalu serial dari server
+ * yang belum dipilih. Kotak centang = masuk/keluar draf. Pangkas pilihan bawaan kit TIDAK boleh menghapus draf: adaptor
+ * `remove`-nya sengaja kosong (draf bukan turunan dari baris yang dimuat).
  */
 export function DispatchTable({
   draftRows,
@@ -219,9 +219,9 @@ export function DispatchTable({
 
   const tableRows = useMemo<TableRow[]>(() => {
     const context = { formBuId, referenceTestDate: reference };
-    // Yang terbaru selalu terlihat: ambil ujung akhir draf (ponsel: terbaru di atas, desktop: terbaru di bawah draf).
-    const shown = draftRows.slice(-visible);
-    const draft = (phone ? [...shown].reverse() : shown).map((row): TableRow => {
+    // Urutan centang/scan pertama selalu di atas (ponsel dan desktop sama-sama menampilkan mulai dari awal draf).
+    const shown = draftRows.slice(0, visible);
+    const draft = shown.map((row): TableRow => {
       if (row.kind === 'new') {
         return {
           key: rowKey(row),
@@ -302,7 +302,6 @@ export function DispatchTable({
     formBuId,
     reference,
     visible,
-    phone,
     selectedKeys,
     skippedReasons,
     buCodeOf,
@@ -422,7 +421,7 @@ export function DispatchTable({
             color="primary"
             onClick={() => setVisible((current) => current + DRAFT_PAGE)}
           >
-            Tampilkan lebih banyak ({draftRows.length - visible} lebih lama)
+            Tampilkan lebih banyak ({draftRows.length - visible} berikutnya)
           </Button>
         </div>
       ) : null}
