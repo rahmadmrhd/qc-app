@@ -549,3 +549,33 @@ test('K9: bar judul selebar penuh dan ber-border, daftar tab setinggi 40 px, pan
   expect(list.className).toContain('group-data-horizontal/tabs:h-10');
   expect(list.className).not.toContain('h-auto');
 });
+
+test('ponsel: aside pindah ke bottom sheet dengan tombol pemicu di header halaman', async () => {
+  window.innerWidth = 360;
+  mockMatchMedia(false);
+  const { container, rerender } = render(
+    <ViewPage title="Item" aside={<p>info samping</p>}>
+      <p>isi</p>
+    </ViewPage>,
+  );
+
+  // Inline <aside> tidak dirender di ponsel; tombol Info tampil di header halaman.
+  expect(container.querySelector('aside')).toBeNull();
+  expect(screen.queryByText('info samping')).not.toBeInTheDocument();
+  const trigger = screen.getByRole('button', { name: 'Info halaman' });
+  expect(trigger.closest('[data-headroom-frame]')).not.toBeNull();
+
+  // Klik tombol Info membuka bottom sheet berisi konten aside.
+  await userEvent.click(trigger);
+  const dialog = await screen.findByRole('dialog');
+  expect(dialog).toHaveAttribute('data-side', 'bottom');
+  expect(within(dialog).getByText('info samping')).toBeInTheDocument();
+
+  // Tanpa aside: tombol Info halaman tidak tampil.
+  rerender(
+    <ViewPage title="Item">
+      <p>isi</p>
+    </ViewPage>,
+  );
+  expect(screen.queryByRole('button', { name: 'Info halaman' })).not.toBeInTheDocument();
+});
