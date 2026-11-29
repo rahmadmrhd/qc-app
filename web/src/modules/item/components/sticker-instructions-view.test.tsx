@@ -153,17 +153,33 @@ test('kode BU stiker tampil hanya untuk item beberapa BU', () => {
   expect(screen.queryByText('RTL')).not.toBeInTheDocument();
 });
 
-test('lencana BU foto; nama stiker di samping nomor hanya pada layar lebar; daftar selalu tampil', () => {
+test('lencana BU foto; label penanda di grid tersembunyi sampai diklik atau di-hover; daftar selalu tampil', async () => {
   renderView([photo({ buId: 'bu-a', marks: [mark()] })], { buLabels: { 'bu-a': 'RTL' } });
   expect(screen.getByText('RTL')).toBeInTheDocument();
   const marker = screen.getByRole('button', { name: 'Penanda 1' });
   const label = marker.parentElement?.querySelector('[data-mark-label]');
   expect(label?.textContent).toBe('Stiker Postel');
   expect(label?.className).toContain('hidden');
-  expect(label?.className).toContain('sm:');
-  // daftar di bawah foto tidak memakai kelas penyembunyi
+
+  // daftar di kartu grid selalu tampil
   const list = screen.getByRole('list', { name: 'Penanda foto 1' });
   expect(list.className).not.toContain('hidden');
+  const row = within(list).getAllByRole('listitem')[0] as HTMLElement;
+
+  // Hover pada baris daftar menyorot penanda dan menampilkan label di grid
+  await userEvent.hover(row);
+  expect(marker).toHaveAttribute('data-highlighted', 'true');
+  expect(row).toHaveAttribute('data-highlighted', 'true');
+  expect(label?.className).toContain('inline');
+  expect(label?.className).not.toContain('hidden');
+
+  await userEvent.unhover(row);
+  expect(label?.className).toContain('hidden');
+
+  // Klik pada baris daftar memilih dan menampilkan label di grid
+  await userEvent.click(row);
+  expect(marker).toHaveAttribute('aria-pressed', 'true');
+  expect(label?.className).toContain('inline');
 });
 
 test('mengetuk penanda menyorot barisnya di daftar', async () => {
@@ -296,9 +312,12 @@ test('klik foto membuka dialog pratinjau dengan kontrol zoom dan navigasi antar 
   await userEvent.click(within(dialog).getByRole('button', { name: 'Perkecil zoom' }));
   expect(within(dialog).getByText('75%')).toBeInTheDocument();
 
-  // Klik penanda di dialog menampilkan detail penanda di dalam dialog
+  // Klik penanda di dialog menyorot baris penanda pada panel samping/bawah dialog
   await userEvent.click(within(dialog).getByRole('button', { name: 'Penanda 1' }));
-  expect(within(dialog).getByText('Tempel di atas')).toBeInTheDocument();
+  const dialogMarks = within(dialog).getByRole('list', { name: 'Penanda dialog foto 1' });
+  expect(within(dialogMarks).getByText('Tempel di atas')).toBeInTheDocument();
+  expect(within(dialogMarks).getAllByRole('listitem')[0]).toHaveAttribute('data-selected', 'true');
+  expect(within(dialog).getByTestId('instruction-dialog-layout').className).toContain('md:grid');
 
   // Pindah ke foto berikutnya mereset zoom ke 100%
   await userEvent.click(within(dialog).getByRole('button', { name: 'Foto berikutnya' }));
@@ -318,4 +337,39 @@ test('foto dengan rotasi 90 menukar rasio tampilan dan meneruskan rotasi ke grid
   const dialogFrame = dialog.querySelector('img')?.parentElement as HTMLElement;
   expect(dialogFrame).toHaveAttribute('data-rotation', '90');
   expect(dialogFrame.getAttribute('style')).toContain('600 / 800');
+});
+
+test('multi-BU label dan tooltip penanda tampil di grid serta dialog pratinjau', async () => {
+  renderView([
+    photo({
+      guideId: 'g1',
+      buId: 'bu-a',
+      buIds: ['bu-a', 'bu-b'],
+      buLabels: ['RTL - Retail', 'WHL - Wholesale'],
+      caption: 'Keterangan lengkap foto',
+      marks: [mark({ note: 'Tempel pojok kiri' })],
+    }),
+  ]);
+  const group = screen.getByRole('group', { name: 'Foto instruksi 1' });
+  expect(within(group).getByText('RTL - Retail')).toBeInTheDocument();
+  expect(within(group).getByText('WHL - Wholesale')).toBeInTheDocument();
+  expect(within(group).getByText('Keterangan lengkap foto')).toBeInTheDocument();
+
+  await userEvent.click(screen.getByRole('button', { name: /Perbesar foto instruksi 1/ }));
+  const dialog = await screen.findByRole('dialog');
+  const aside = within(dialog).getByRole('complementary', { name: 'Detail foto instruksi 1' });
+  expect(within(aside).getByText('RTL - Retail')).toBeInTheDocument();
+  expect(within(aside).getByText('WHL - Wholesale')).toBeInTheDocument();
+  expect(within(aside).getByText('Keterangan lengkap foto')).toBeInTheDocument();
+
+  // Di dialog: label penanda selalu tampil (baik desktop maupun ponsel), dan klik daftar penanda menyorot penanda di gambar
+  const dialogMarker = within(dialog).getByRole('button', { name: 'Penanda 1' });
+  const dialogLabel = dialogMarker.parentElement?.querySelector('[data-mark-label]');
+  expect(dialogLabel?.textContent).toBe('Stiker Postel');
+  expect(dialogLabel?.className).not.toContain('hidden');
+
+  const dialogMarks = within(dialog).getByRole('list', { name: 'Penanda dialog foto 1' });
+  await userEvent.click(within(dialogMarks).getAllByRole('listitem')[0] as HTMLElement);
+  expect(dialogMarker).toHaveAttribute('aria-pressed', 'true');
+  expect(dialogMarker.className).toContain('ring-4');
 });

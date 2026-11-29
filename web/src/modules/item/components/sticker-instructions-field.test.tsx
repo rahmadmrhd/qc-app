@@ -122,6 +122,7 @@ const photo = (guideId: string, patch: Record<string, unknown> = {}) => ({
   guideId,
   caption: '',
   buId: null,
+  buIds: [] as string[],
   rotation: 0 as const,
   marks: [] as ReturnType<typeof mark>[],
   ...patch,
@@ -271,6 +272,7 @@ test('foto tanpa pemakai langsung ditambahkan; foto yang dipakai item lain menaw
     guideId: 'g1',
     caption: '', // catatan foto tidak ikut
     buId: null,
+    buIds: [],
     rotation: 0,
     marks: [{ x: 10, y: 20, target: { kind: 'sticker', stickerId: 's1' }, note: 'Pojok' }],
   });
@@ -376,31 +378,43 @@ test('catatan foto diubah; foto dapat dinaikkan, diturunkan, dan dihapus', async
   expect(latest.map((p) => p.guideId)).toEqual(['g2']);
 });
 
-test('label BU foto: pilihan = BU item; mengosongkan; BU yang dilepas dari item mengosongkan label', async () => {
-  const view = (extra: Partial<StickerInstructionsFieldProps> = {}) => (
-    <QueryClientProvider client={new QueryClient()}>
-      <Harness initial={[photo('g1', { buId: 'bu-b' })]} {...extra} />
-    </QueryClientProvider>
-  );
-  const { rerender } = render(view());
-  const combo = screen.getByRole('combobox', { name: 'Label BU foto 1' });
-  expect(combo).toHaveValue('WHL - Wholesale');
-  await userEvent.click(combo);
+test('label BU foto: multi-select dari semua BU user, menambah dan menghapus chip, serta letaknya di atas daftar penanda', async () => {
+  renderField({
+    initial: [
+      photo('g1', {
+        buId: 'bu-b',
+        buIds: ['bu-b'],
+        marks: [mark({ note: 'Pojok' })],
+      }),
+    ],
+  });
+  const card = screen.getByRole('group', { name: 'Foto instruksi 1' });
+  expect(within(card).getByText('WHL - Wholesale')).toBeInTheDocument();
+
+  // Urutan DOM: kanvas -> Label BU & Catatan foto -> daftar penanda
+  const canvas = within(card).getByRole('group', { name: 'Foto dengan penanda' });
+  const buCombo = within(card).getByRole('combobox', { name: 'Label BU foto 1' });
+  const captionInput = within(card).getByRole('textbox', { name: 'Catatan foto 1' });
+  const markRow = card.querySelector('[data-mark-row="0"]') as HTMLElement;
+  expect(canvas.compareDocumentPosition(buCombo) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(
+    buCombo.compareDocumentPosition(captionInput) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+  expect(
+    captionInput.compareDocumentPosition(markRow) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+
+  await userEvent.click(buCombo);
   expect((await screen.findAllByRole('option')).map((o) => o.textContent)).toEqual([
     'RTL - Retail',
-    'WHL - Wholesale',
   ]);
   await userEvent.click(screen.getByRole('option', { name: 'RTL - Retail' }));
-  expect(latest[0]?.buId).toBe('bu-a');
-  await userEvent.click(screen.getByRole('button', { name: 'Kosongkan Label BU foto 1' }));
-  expect(latest[0]?.buId).toBeNull();
-
-  // BU dilepas dari item: label foto yang memakainya otomatis dikosongkan
-  await userEvent.click(screen.getByRole('combobox', { name: 'Label BU foto 1' }));
-  await userEvent.click(await screen.findByRole('option', { name: 'WHL - Wholesale' }));
+  expect(latest[0]?.buIds).toEqual(['bu-b', 'bu-a']);
   expect(latest[0]?.buId).toBe('bu-b');
-  rerender(view({ businessUnits: [{ id: 'bu-a', label: 'RTL - Retail' }] }));
-  await waitFor(() => expect(latest[0]?.buId).toBeNull());
+
+  await userEvent.click(screen.getByRole('button', { name: 'Hapus WHL - Wholesale' }));
+  expect(latest[0]?.buIds).toEqual(['bu-a']);
+  expect(latest[0]?.buId).toBe('bu-a');
 });
 
 test('galat bernomor tampil pada foto, baris penanda, dan umum', () => {

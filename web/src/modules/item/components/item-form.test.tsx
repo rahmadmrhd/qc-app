@@ -370,33 +370,32 @@ test('bagian Instruksi stiker memuat foto item, penanda, dan sasaran dari katalo
   expect(within(card).getByRole('textbox', { name: 'Catatan foto 1' })).toHaveValue(
     'Belakang kardus',
   );
-  expect(within(card).getByRole('combobox', { name: 'Label BU foto 1' })).toHaveValue(
-    'RTL - Retail',
-  );
+  expect(within(card).getByText('RTL - Retail')).toBeInTheDocument();
   expect(within(card).getByRole('combobox', { name: 'Jenis atau stiker' })).toHaveValue(
     'Stiker Postel',
   );
   expect(screen.queryByRole('button', { name: 'Tambah stiker' })).not.toBeInTheDocument();
 });
 
-test('melepas BU item mengosongkan label BU foto yang memakainya', async () => {
+test('melepas BU item tidak mengosongkan label BU foto dan pilihan menawarkan semua BU hak user', async () => {
   renderForm({
     defaultValues: {
       ...toItemFormDefaults(),
       businessUnitIds: ['bu-a', 'bu-b'],
-      stickerPhotos: [{ guideId: 'g1', caption: '', buId: 'bu-a', marks: [] }],
+      stickerPhotos: [{ guideId: 'g1', caption: '', buId: 'bu-a', buIds: ['bu-a'], marks: [] }],
     },
     guides: GUIDES,
   });
   await openTab('Instruksi Stiker');
-  const label = screen.getByRole('combobox', { name: 'Label BU foto 1' });
-  expect(label).toHaveValue('RTL - Retail');
+  const card = screen.getByRole('group', { name: 'Foto instruksi 1' });
+  expect(within(card).getByText('RTL - Retail')).toBeInTheDocument();
   await openTab('Detail');
   await userEvent.click(screen.getByRole('button', { name: 'Hapus RTL - Retail' }));
   await openTab('Instruksi Stiker');
-  await waitFor(() =>
-    expect(screen.getByRole('combobox', { name: 'Label BU foto 1' })).toHaveValue(''),
-  );
+  const updatedCard = screen.getByRole('group', { name: 'Foto instruksi 1' });
+  expect(within(updatedCard).getByText('RTL - Retail')).toBeInTheDocument();
+  await userEvent.click(within(updatedCard).getByRole('combobox', { name: 'Label BU foto 1' }));
+  expect(await screen.findByRole('option', { name: 'WHL - Wholesale' })).toBeInTheDocument();
 });
 
 const STICKER_MARK_DEFAULTS = {

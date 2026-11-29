@@ -10,6 +10,19 @@ export interface StickerImageSource {
   sticker(id: string): string;
 }
 
+/** Mengambil daftar label BU foto untuk tampilan badge (mendukung `buLabels`, `buIds`, dan `buId` lama). */
+export function photoBuBadges(
+  photo: ItemStickerPhotoDto,
+  buLabels: Readonly<Record<string, string>>,
+): string[] {
+  if (photo.buLabels && photo.buLabels.length > 0) return photo.buLabels;
+  if (photo.buIds && photo.buIds.length > 0) {
+    return photo.buIds.map((id) => buLabels[id] ?? id).filter((label) => label !== '');
+  }
+  if (photo.buId) return [buLabels[photo.buId] ?? photo.buId];
+  return [];
+}
+
 /**
  * Bingkai foto dengan rasio konsisten untuk penempatan penanda permil.
  * `fit="contain"` menyesuaikan lebar/tinggi terhadap wadah kotak agar gambar tidak meluap atau terpotong.
@@ -74,12 +87,16 @@ export function PhotoMarkers({
   photoIndex,
   selected,
   onSelect,
+  hovered = null,
+  onHover,
   compact = false,
 }: {
   photo: ItemStickerPhotoDto;
   photoIndex: number;
   selected: string | null;
   onSelect: (key: string | null) => void;
+  hovered?: string | null;
+  onHover?: (key: string | null) => void;
   compact?: boolean;
 }) {
   return (
@@ -87,22 +104,30 @@ export function PhotoMarkers({
       {photo.marks.map((mark, markIndex) => {
         const key = `${photoIndex}:${markIndex}`;
         const isSelected = selected === key;
+        const isHovered = hovered === key;
+        const isActive = isSelected || isHovered;
         return (
           <div
             // biome-ignore lint/suspicious/noArrayIndexKey: penanda tak punya id; nomor = urutan
             key={markIndex}
-            className="pointer-events-auto absolute z-10 flex -translate-x-1/2 -translate-y-1/2 items-center gap-1"
+            className={cn(
+              'pointer-events-auto absolute flex -translate-x-1/2 -translate-y-1/2 items-center gap-1 transition-transform',
+              isActive ? 'z-20 scale-110' : 'z-10',
+            )}
             style={{ left: `${mark.x / 10}%`, top: `${mark.y / 10}%` }}
           >
             <button
               type="button"
               aria-label={`Penanda ${markIndex + 1}`}
               aria-pressed={isSelected}
+              data-highlighted={isActive ? 'true' : undefined}
               className={cn(
                 'flex items-center justify-center rounded-full border-2 border-background bg-primary font-semibold text-primary-foreground shadow-md outline-none focus-visible:ring-3 focus-visible:ring-ring',
                 compact ? 'size-5 text-[10px]' : 'size-7 text-xs',
-                isSelected && 'ring-3 ring-ring',
+                isActive && 'ring-4 ring-ring',
               )}
+              onMouseEnter={() => onHover?.(key)}
+              onMouseLeave={() => onHover?.(null)}
               onClick={() => onSelect(isSelected ? null : key)}
             >
               {markIndex + 1}
@@ -110,8 +135,11 @@ export function PhotoMarkers({
             <span
               data-mark-label=""
               className={cn(
-                'pointer-events-none hidden truncate rounded bg-background/90 shadow sm:inline',
-                compact ? 'max-w-20 px-1 py-0.5 text-[10px]' : 'max-w-48 px-1.5 py-0.5 text-xs',
+                'pointer-events-none truncate rounded bg-background/90 shadow',
+                compact
+                  ? cn('max-w-28 px-1 py-0.5 text-[10px]', isActive ? 'inline' : 'hidden')
+                  : 'inline max-w-48 px-1.5 py-0.5 text-xs',
+                isActive && 'font-semibold ring-2 ring-ring',
               )}
             >
               {mark.targetName}

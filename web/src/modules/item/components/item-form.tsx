@@ -677,35 +677,32 @@ export function ItemForm({
       >
         <form.Field name="stickerPhotos">
           {(field) => (
-            <form.Subscribe selector={(state) => state.values.businessUnitIds}>
-              {(selectedBuIds) => (
-                <StickerInstructionsField
-                  value={field.state.value}
-                  onChange={(photos) => {
-                    field.handleChange(photos);
-                    clear('stickerPhotos');
-                  }}
-                  businessUnits={selectedBuIds.map((id) => {
-                    const bu = buById.get(id);
-                    return { id, label: bu ? buLabel(bu) : id };
-                  })}
-                  stickers={allStickers}
-                  types={allTypes}
-                  knownGuides={guides ?? []}
-                  currentItemId={itemId}
-                  onBusyChange={setPhotosBusy}
-                  errors={errorTexts([...field.state.meta.errors, serverError('stickerPhotos')])}
-                  {...(onCreateSticker
-                    ? {
-                        onCreateSticker: (created: (sticker: StickerDto) => void) => {
-                          stickerCreated.current = created;
-                          setStickerDialogOpen(true);
-                        },
-                      }
-                    : {})}
-                />
-              )}
-            </form.Subscribe>
+            <StickerInstructionsField
+              value={field.state.value}
+              onChange={(photos) => {
+                field.handleChange(photos);
+                clear('stickerPhotos');
+              }}
+              businessUnits={addableBus.map((bu) => ({ id: bu.id, label: buLabel(bu) }))}
+              buLabelOf={(id) => {
+                const bu = buById.get(id);
+                return bu ? buLabel(bu) : id;
+              }}
+              stickers={allStickers}
+              types={allTypes}
+              knownGuides={guides ?? []}
+              currentItemId={itemId}
+              onBusyChange={setPhotosBusy}
+              errors={errorTexts([...field.state.meta.errors, serverError('stickerPhotos')])}
+              {...(onCreateSticker
+                ? {
+                    onCreateSticker: (created: (sticker: StickerDto) => void) => {
+                      stickerCreated.current = created;
+                      setStickerDialogOpen(true);
+                    },
+                  }
+                : {})}
+            />
           )}
         </form.Field>
       </FormSection>

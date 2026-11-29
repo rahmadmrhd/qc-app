@@ -138,11 +138,11 @@ test('instruksi stiker: koordinat harus bilangan bulat 0-1000', () => {
   expect(messages({ stickerPhotos: [photo({ marks: [mark({ x: 0, y: 1000 })] })] })).toEqual([]);
 });
 
-test('instruksi stiker: label BU foto harus salah satu BU item', () => {
+test('instruksi stiker: label BU foto boleh memakai BU di luar BU item', () => {
   expect(messages({ stickerPhotos: [photo({ buId: 'bu-a' })] })).toEqual([]);
-  expect(messages({ stickerPhotos: [photo({ buId: 'bu-x' })] })).toEqual([
-    'Foto 1: label BU harus salah satu BU item',
-  ]);
+  expect(messages({ stickerPhotos: [photo({ buId: 'bu-x', buIds: ['bu-x', 'bu-a'] })] })).toEqual(
+    [],
+  );
 });
 
 test('kelengkapan: nama wajib, jumlah bilangan bulat 1–999', () => {
@@ -202,6 +202,8 @@ test('toSaveItemInput merapikan teks dan mengubah nama lain menjadi daftar; id h
         guideId: 'g1',
         caption: 'Bagian belakang',
         buId: 'bu-a',
+        buIds: ['bu-a'],
+        rotation: 0,
         marks: [
           { x: 100, y: 200, target: { kind: 'sticker', stickerId: 's1' }, note: 'Pojok' },
           { x: 5, y: 6, target: { kind: 'type', typeId: 't9' }, note: '' },
@@ -293,6 +295,7 @@ test('toItemFormDefaults: kosong tanpa item; dari item menggabungkan nama lain p
         guideId: 'g1',
         caption: 'Bagian belakang',
         buId: 'bu-a',
+        buIds: ['bu-a'],
         rotation: 0,
         marks: [{ x: 100, y: 200, target: { kind: 'sticker', stickerId: 's1' }, note: 'Pojok' }],
       },
@@ -306,6 +309,7 @@ test('toItemFormDefaults: hanya field form (tanpa nama gambar, dimensi, atau has
   const photoDefaults = toItemFormDefaults(baseItem).stickerPhotos[0];
   expect(Object.keys(photoDefaults ?? {}).sort()).toEqual([
     'buId',
+    'buIds',
     'caption',
     'guideId',
     'marks',

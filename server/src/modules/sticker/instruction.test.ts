@@ -76,16 +76,18 @@ describe('instruksi stiker item: repo', () => {
     expect(replaceItemInstructionStmts(env.DB, 'i-lama', [], false)).toHaveLength(1);
     await env.DB.batch(fresh);
     const loaded = await loadItemInstructions(env.DB, ['i-baru']);
-    expect(loaded.get('i-baru')).toEqual([{ ...PHOTOS[0], rotation: 0, position: 0 }]);
+    expect(loaded.get('i-baru')).toEqual([
+      { ...PHOTOS[0], buId: 'bu1', buIds: ['bu1'], rotation: 0, position: 0 },
+    ]);
   });
 
   test('simpan lalu muat mengembalikan foto dan penanda berurutan persis', async () => {
     await save('i1', PHOTOS);
     const loaded = await loadItemInstructions(env.DB, ['i1']);
     expect(loaded.get('i1')).toEqual([
-      { ...PHOTOS[0], rotation: 0, position: 0 },
-      { ...PHOTOS[1], rotation: 0, position: 1 },
-      { ...PHOTOS[2], rotation: 0, position: 2 },
+      { ...PHOTOS[0], buId: 'bu1', buIds: ['bu1'], rotation: 0, position: 0 },
+      { ...PHOTOS[1], buId: null, buIds: [], rotation: 0, position: 1 },
+      { ...PHOTOS[2], buId: null, buIds: [], rotation: 0, position: 2 },
     ]);
   });
 
@@ -111,7 +113,9 @@ describe('instruksi stiker item: repo', () => {
     ];
     await save('i1', replacement);
     const loaded = await loadItemInstructions(env.DB, ['i1', 'i2']);
-    expect(loaded.get('i1')).toEqual([{ ...replacement[0], rotation: 0, position: 0 }]);
+    expect(loaded.get('i1')).toEqual([
+      { ...replacement[0], buId: 'bu2', buIds: ['bu2'], rotation: 0, position: 0 },
+    ]);
     expect(loaded.get('i2')?.length).toBe(1);
     expect(await count('item_sticker_photos')).toBe(2);
     expect(await count('item_sticker_marks')).toBe(2);

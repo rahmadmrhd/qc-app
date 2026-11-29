@@ -10,6 +10,7 @@ import {
   MarkDetails,
   PhotoFrame,
   PhotoMarkers,
+  photoBuBadges,
   type StickerImageSource,
 } from './sticker-instruction-frame';
 
@@ -55,6 +56,7 @@ export function StickerInstructionsView({
   imageSource,
 }: StickerInstructionsViewProps) {
   const [selected, setSelected] = useState<string | null>(null);
+  const [hovered, setHovered] = useState<string | null>(null);
   const [previewIndex, setPreviewIndex] = useState<number | null>(null);
   const rowRefs = useRef(new Map<string, HTMLLIElement>());
   // Penanda diketuk: gulirkan barisnya ke area terlihat (di ponsel daftar bisa panjang).
@@ -88,7 +90,7 @@ export function StickerInstructionsView({
         <div className={GRID_CLASS}>
           {photos.map((photo, photoIndex) => {
             const number = photoIndex + 1;
-            const buLabel = photo.buId ? buLabels[photo.buId] : undefined;
+            const badges = photoBuBadges(photo, buLabels);
             const openLabel = `Perbesar foto instruksi ${number}${photo.caption !== '' ? `: ${photo.caption}` : ''}`;
             return (
               <fieldset
@@ -126,34 +128,38 @@ export function StickerInstructionsView({
                         photoIndex={photoIndex}
                         selected={selected}
                         onSelect={setSelected}
+                        hovered={hovered}
+                        onHover={setHovered}
                         compact
                       />
                     </PhotoFrame>
                   </div>
                 </div>
-                <div className="flex flex-wrap items-center gap-1.5 border-t p-2">
-                  <span className="shrink-0 text-xs font-medium text-muted-foreground">
-                    Foto {number}
-                  </span>
+                <div className="flex flex-col gap-1 border-t p-2">
+                  <div className="flex flex-wrap items-center gap-1">
+                    <span className="shrink-0 text-xs font-medium text-muted-foreground">
+                      Foto {number}
+                    </span>
+                    {badges.map((label) => (
+                      <Badge key={label} variant="outline" color="primary" title="Label BU foto">
+                        {label}
+                      </Badge>
+                    ))}
+                  </div>
                   {photo.caption !== '' ? (
-                    <p
-                      className="min-w-0 flex-1 truncate text-xs font-medium"
-                      title={photo.caption}
-                    >
+                    <p className="line-clamp-2 text-xs font-medium" title={photo.caption}>
                       {photo.caption}
                     </p>
-                  ) : null}
-                  {buLabel ? (
-                    <Badge variant="outline" color="primary" title="Label BU foto">
-                      {buLabel}
-                    </Badge>
                   ) : null}
                 </div>
                 {photo.marks.length > 0 ? (
                   <ol aria-label={`Penanda foto ${number}`} className="space-y-1.5 border-t p-2">
                     {photo.marks.map((mark, markIndex) => {
                       const key = `${photoIndex}:${markIndex}`;
+                      const isSelected = selected === key;
+                      const isHovered = hovered === key;
                       return (
+                        // biome-ignore lint/a11y/useKeyWithClickEvents: penanda gambar sudah menyediakan kontrol papan ketik yang sama
                         <li
                           // biome-ignore lint/suspicious/noArrayIndexKey: penanda tak punya id; nomor = urutan
                           key={markIndex}
@@ -162,8 +168,14 @@ export function StickerInstructionsView({
                             else rowRefs.current.delete(key);
                           }}
                           data-mark={markIndex + 1}
-                          data-selected={selected === key ? 'true' : undefined}
-                          className="flex items-start gap-2 rounded-md border p-1.5 data-[selected=true]:border-ring data-[selected=true]:ring-2 data-[selected=true]:ring-ring/50"
+                          data-selected={isSelected ? 'true' : undefined}
+                          data-highlighted={isSelected || isHovered ? 'true' : undefined}
+                          className="flex cursor-pointer items-start gap-2 rounded-md border p-1.5 transition-colors hover:bg-muted/50 data-[highlighted=true]:border-ring data-[highlighted=true]:ring-2 data-[highlighted=true]:ring-ring/50"
+                          onMouseEnter={() => setHovered(key)}
+                          onMouseLeave={() =>
+                            setHovered((current) => (current === key ? null : current))
+                          }
+                          onClick={() => setSelected(isSelected ? null : key)}
                         >
                           <span
                             aria-hidden

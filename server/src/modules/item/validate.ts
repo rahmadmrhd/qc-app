@@ -189,16 +189,46 @@ function readStickerPhotos(value: unknown, reader: ObjectReader): ItemStickerPho
       );
       return [];
     }
-    const rawBu = entry.buId;
-    if (rawBu !== undefined && rawBu !== null && typeof rawBu !== 'string') {
-      reader.fail('stickerPhotos', `${label}: label BU tidak valid`);
-      return [];
+    let buIds: string[] = [];
+    if (entry.buIds !== undefined) {
+      if (!Array.isArray(entry.buIds)) {
+        reader.fail('stickerPhotos', `${label}: label BU harus berupa daftar`);
+        return [];
+      }
+      if (entry.buIds.length > 50) {
+        reader.fail('stickerPhotos', `${label}: maksimal 50 label BU`);
+        return [];
+      }
+      const seenBu = new Set<string>();
+      for (const item of entry.buIds) {
+        if (typeof item !== 'string') {
+          reader.fail('stickerPhotos', `${label}: label BU tidak valid`);
+          return [];
+        }
+        const trimmed = item.trim();
+        if (trimmed === '' || trimmed.length > REF_ID_MAX) {
+          reader.fail('stickerPhotos', `${label}: label BU tidak valid`);
+          return [];
+        }
+        if (!seenBu.has(trimmed)) {
+          seenBu.add(trimmed);
+          buIds.push(trimmed);
+        }
+      }
+    } else {
+      const rawBu = entry.buId;
+      if (rawBu !== undefined && rawBu !== null && typeof rawBu !== 'string') {
+        reader.fail('stickerPhotos', `${label}: label BU tidak valid`);
+        return [];
+      }
+      const buId = typeof rawBu === 'string' && rawBu.trim() !== '' ? rawBu.trim() : null;
+      if (buId !== null && buId.length > REF_ID_MAX) {
+        reader.fail('stickerPhotos', `${label}: label BU tidak valid`);
+        return [];
+      }
+      buIds = buId ? [buId] : [];
     }
-    const buId = typeof rawBu === 'string' && rawBu.trim() !== '' ? rawBu.trim() : null;
-    if (buId !== null && buId.length > REF_ID_MAX) {
-      reader.fail('stickerPhotos', `${label}: label BU tidak valid`);
-      return [];
-    }
+    const buId = buIds[0] ?? null;
     const rawRotation = entry.rotation;
     let rotation: PhotoRotation = 0;
     if (rawRotation !== undefined) {
@@ -213,7 +243,7 @@ function readStickerPhotos(value: unknown, reader: ObjectReader): ItemStickerPho
     }
     const marks = readPhotoMarks(entry.marks, label, reader);
     if (marks === null) return [];
-    result.push({ guideId, caption, buId, rotation, marks });
+    result.push({ guideId, caption, buId, buIds, rotation, marks });
   }
   return result;
 }

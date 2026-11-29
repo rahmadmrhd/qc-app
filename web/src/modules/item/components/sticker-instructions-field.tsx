@@ -20,7 +20,7 @@ import {
   type LibraryItem,
 } from '@/components/file-dialog';
 import { useBackgroundUploads } from '@/components/file-dialog/use-background-uploads';
-import { LinkField, type LinkOption } from '@/components/link-field';
+import { LinkMultiField, type LinkOption } from '@/components/link-field';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { guidePreviewUrl, stickerGuideSource } from '@/modules/sticker/lib/guide-source';
@@ -50,8 +50,10 @@ export interface GuideInfo {
 export interface StickerInstructionsFieldProps {
   value: ItemFormInput['stickerPhotos'];
   onChange: (photos: ItemFormInput['stickerPhotos']) => void;
-  /** BU item yang sedang dipilih di form: pilihan label BU foto. Label yang BU-nya dilepas dikosongkan otomatis. */
+  /** Semua BU yang dimiliki hak user: pilihan label BU foto. */
   businessUnits: readonly { id: string; label: string }[];
+  /** Pemformat label BU tersimpan (termasuk BU nonaktif yang sudah tertaut). */
+  buLabelOf?: (id: string) => string;
   /** Katalog stiker dan jenis (sumber pilihan sasaran penanda dan label tersimpan). */
   stickers: readonly StickerDto[];
   types: readonly StickerTypeDto[];
@@ -101,6 +103,7 @@ export function StickerInstructionsField({
   value,
   onChange,
   businessUnits,
+  buLabelOf,
   stickers,
   types,
   knownGuides = [],
@@ -143,21 +146,6 @@ export function StickerInstructionsField({
     addedGuides[id] ??
     knownGuides.find((guide) => guide.id === id) ?? { id, name: 'Gambar', width: 0, height: 0 };
 
-  // Label BU foto yang BU-nya dilepas dari item dikosongkan (label harus salah satu BU item).
-  const buKey = businessUnits.map((bu) => bu.id).join('|');
-  // biome-ignore lint/correctness/useExhaustiveDependencies: `commit` memakai ref dan `onChange` terbaru; efek hanya bila BU atau foto berubah
-  useEffect(() => {
-    const ids = new Set(businessUnits.map((bu) => bu.id));
-    const current = valueRef.current;
-    if (current.some((photo) => photo.buId !== null && !ids.has(photo.buId))) {
-      commit(
-        current.map((photo) =>
-          photo.buId !== null && !ids.has(photo.buId) ? { ...photo, buId: null } : photo,
-        ),
-      );
-    }
-  }, [buKey, value]);
-
   function openDialog(files: File[], rejected: { name: string; reason: string }[]) {
     if (full) {
       setNotice(`Batas ${INSTRUCTION_LIMITS.photos} foto instruksi tercapai.`);
@@ -197,7 +185,14 @@ export function StickerInstructionsField({
     commit([
       ...current,
       ...added.map(
-        (item): Photo => ({ guideId: item.id, caption: '', buId: null, rotation: 0, marks: [] }),
+        (item): Photo => ({
+          guideId: item.id,
+          caption: '',
+          buId: null,
+          buIds: [],
+          rotation: 0,
+          marks: [],
+        }),
       ),
     ]);
     // Gambar yang sudah dipakai item lain menawarkan salin penanda (satu per satu).
@@ -240,6 +235,7 @@ export function StickerInstructionsField({
             count={value.length}
             guide={guideOf(photo.guideId)}
             businessUnits={businessUnits}
+            buLabelOf={buLabelOf}
             stickers={stickers}
             types={types}
             photoErrors={grouped.photos.get(index) ?? []}
@@ -333,6 +329,7 @@ interface PhotoCardProps {
   count: number;
   guide: GuideInfo;
   businessUnits: readonly { id: string; label: string }[];
+  buLabelOf?: (id: string) => string;
   stickers: readonly StickerDto[];
   types: readonly StickerTypeDto[];
   photoErrors: readonly string[];
@@ -349,6 +346,7 @@ function PhotoCard({
   count,
   guide,
   businessUnits,
+  buLabelOf,
   stickers,
   types,
   photoErrors,
@@ -428,11 +426,15 @@ function PhotoCard({
     });
   }
 
+  const buIds = photo.buIds ?? (photo.buId ? [photo.buId] : []);
   const buKey = normalizeKey(buTerm);
   const buOptions: LinkOption[] = businessUnits
+    .filter((bu) => !buIds.includes(bu.id))
     .filter((bu) => buKey === '' || normalizeKey(bu.label).includes(buKey))
     .slice(0, BU_OPTION_LIMIT)
     .map((bu) => ({ id: bu.id, label: bu.label }));
+  const resolveBuLabel = (id: string) =>
+    buLabelOf?.(id) ?? businessUnits.find((bu) => bu.id === id)?.label ?? id;
   const captionInvalid = photoErrors.some((message) => /catatan/i.test(message));
 
   return (
@@ -481,27 +483,6 @@ function PhotoCard({
           <Trash2 />
         </Button>
       </div>
-      <Input
-        aria-label={`Catatan foto ${number}`}
-        aria-invalid={captionInvalid ? true : undefined}
-        placeholder="Catatan foto, mis. bagian belakang kardus"
-        value={photo.caption}
-        onChange={(event) => {
-          const caption = event.target.value;
-          onUpdate((current) => ({ ...current, caption }));
-        }}
-      />
-      <LinkField
-        id={`photo-${photo.guideId}-bu`}
-        label={`Label BU foto ${number}`}
-        placeholder="Tanpa label BU"
-        value={photo.buId}
-        labelOf={(id) => businessUnits.find((bu) => bu.id === id)?.label}
-        options={buOptions}
-        searchDebounceMs={0}
-        onSearchChange={setBuTerm}
-        onChange={(buId) => onUpdate((current) => ({ ...current, buId }))}
-      />
       {photoErrors.map((message) => (
         <p key={message} role="alert" className="text-sm text-destructive-text">
           {capitalize(message)}
@@ -601,6 +582,31 @@ function PhotoCard({
         Ketuk foto untuk menambah penanda dan seret untuk memindahkan. Dengan papan ketik, pakai
         tombol Tambah penanda dan tombol panah pada penanda.
       </p>
+      <div className="space-y-2">
+        <LinkMultiField
+          id={`photo-${photo.guideId}-bu`}
+          label={`Label BU foto ${number}`}
+          placeholder="Pilih label BU"
+          value={buIds}
+          labelOf={resolveBuLabel}
+          options={buOptions}
+          searchDebounceMs={0}
+          onSearchChange={setBuTerm}
+          onChange={(nextIds) =>
+            onUpdate((current) => ({ ...current, buIds: nextIds, buId: nextIds[0] ?? null }))
+          }
+        />
+        <Input
+          aria-label={`Catatan foto ${number}`}
+          aria-invalid={captionInvalid ? true : undefined}
+          placeholder="Catatan foto, mis. bagian belakang kardus"
+          value={photo.caption}
+          onChange={(event) => {
+            const caption = event.target.value;
+            onUpdate((current) => ({ ...current, caption }));
+          }}
+        />
+      </div>
       <div className="space-y-2">
         {photo.marks.map((mark, markIndex) => (
           // biome-ignore lint/suspicious/noArrayIndexKey: penanda tak punya id; nomor = urutan
