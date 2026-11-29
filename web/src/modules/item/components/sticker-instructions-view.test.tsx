@@ -45,6 +45,7 @@ const photo = (patch: Partial<ItemStickerPhotoDto> = {}): ItemStickerPhotoDto =>
   height: 600,
   caption: 'Bagian belakang kardus',
   buId: null,
+  rotation: 0,
   marks: [mark()],
   ...patch,
 });
@@ -235,4 +236,86 @@ test('mengetuk penanda menggulir barisnya ke area terlihat; membatalkan pilihan 
   } finally {
     Element.prototype.scrollIntoView = original;
   }
+});
+
+test('foto disusun dalam grid katalog dan gambar portrait/landscape fit di dalam bingkai kotak', () => {
+  renderView([
+    photo({ guideId: 'g-land', width: 1200, height: 800, caption: 'Depan' }),
+    photo({ guideId: 'g-port', width: 800, height: 1200, caption: 'Samping' }),
+  ]);
+  const firstGroup = screen.getByRole('group', { name: 'Foto instruksi 1' });
+  const grid = firstGroup.parentElement as HTMLElement;
+  expect(grid.className).toContain('grid');
+  expect(grid.className).toContain('xl:grid-cols-5');
+
+  const landFrame = firstGroup.querySelector('img')?.parentElement as HTMLElement;
+  expect(landFrame.className).toContain('w-full');
+  expect(landFrame.className).toContain('max-h-full');
+
+  const secondGroup = screen.getByRole('group', { name: 'Foto instruksi 2' });
+  const portFrame = secondGroup.querySelector('img')?.parentElement as HTMLElement;
+  expect(portFrame.className).toContain('h-full');
+  expect(portFrame.className).toContain('max-w-full');
+
+  // Daftar penanda berada di dalam kartu grid masing-masing foto
+  expect(within(firstGroup).getByRole('list', { name: 'Penanda foto 1' })).toBeInTheDocument();
+  expect(within(secondGroup).getByRole('list', { name: 'Penanda foto 2' })).toBeInTheDocument();
+});
+
+test('klik foto membuka dialog pratinjau dengan kontrol zoom dan navigasi antar foto', async () => {
+  renderView([
+    photo({ guideId: 'g1', caption: 'Depan', marks: [mark({ note: 'Tempel di atas' })] }),
+    photo({ guideId: 'g2', caption: 'Belakang', marks: [] }),
+  ]);
+
+  await userEvent.click(screen.getByRole('button', { name: 'Perbesar foto instruksi 1: Depan' }));
+
+  const dialog = await screen.findByRole('dialog');
+  expect(within(dialog).getByText('Foto 1: Depan')).toBeInTheDocument();
+  expect(within(dialog).getByText('100%')).toBeInTheDocument();
+
+  const viewport = within(dialog).getByTestId('instruction-photo-viewport');
+  const zoomWrapper = viewport.firstElementChild as HTMLElement;
+  expect(zoomWrapper.style.width).toBe('100%');
+
+  // Perbesar zoom lewat tombol
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Perbesar zoom' }));
+  expect(within(dialog).getByText('125%')).toBeInTheDocument();
+  expect(zoomWrapper.style.width).toBe('125%');
+
+  // Ctrl + roda mouse memperbesar/memperkecil zoom
+  fireEvent.wheel(viewport, { ctrlKey: true, deltaY: -100 });
+  expect(within(dialog).getByText('150%')).toBeInTheDocument();
+  expect(zoomWrapper.style.width).toBe('150%');
+
+  // Pas lebar mengembalikan ke 100%
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Pas lebar' }));
+  expect(within(dialog).getByText('100%')).toBeInTheDocument();
+
+  // Perkecil zoom
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Perkecil zoom' }));
+  expect(within(dialog).getByText('75%')).toBeInTheDocument();
+
+  // Klik penanda di dialog menampilkan detail penanda di dalam dialog
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Penanda 1' }));
+  expect(within(dialog).getByText('Tempel di atas')).toBeInTheDocument();
+
+  // Pindah ke foto berikutnya mereset zoom ke 100%
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Foto berikutnya' }));
+  expect(within(dialog).getByText('Foto 2: Belakang')).toBeInTheDocument();
+  expect(within(dialog).getByText('100%')).toBeInTheDocument();
+});
+
+test('foto dengan rotasi 90 menukar rasio tampilan dan meneruskan rotasi ke grid dan dialog', async () => {
+  renderView([photo({ guideId: 'g1', width: 800, height: 600, rotation: 90, caption: 'Tegak' })]);
+  const group = screen.getByRole('group', { name: 'Foto instruksi 1' });
+  const frame = group.querySelector('img')?.parentElement as HTMLElement;
+  expect(frame).toHaveAttribute('data-rotation', '90');
+  expect(frame.getAttribute('style')).toContain('600 / 800');
+
+  await userEvent.click(screen.getByRole('button', { name: 'Perbesar foto instruksi 1: Tegak' }));
+  const dialog = await screen.findByRole('dialog');
+  const dialogFrame = dialog.querySelector('img')?.parentElement as HTMLElement;
+  expect(dialogFrame).toHaveAttribute('data-rotation', '90');
+  expect(dialogFrame.getAttribute('style')).toContain('600 / 800');
 });

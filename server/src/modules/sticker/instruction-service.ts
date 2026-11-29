@@ -304,6 +304,7 @@ export function resolveInstructionViews(
       height: Number(guide?.height ?? 0),
       caption: photo.caption,
       buId: photo.buId,
+      rotation: photo.rotation,
       marks,
     };
   });

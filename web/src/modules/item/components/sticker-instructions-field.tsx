@@ -2,7 +2,16 @@ import type { ItemStickerMarkDto, StickerDto, StickerTypeDto } from '@shared/con
 import { MAX_IMAGE_BYTES } from '@shared/files';
 import { normalizeKey } from '@shared/items';
 import { INSTRUCTION_LIMITS } from '@shared/stickers';
-import { ArrowDown, ArrowUp, ImagePlus, Plus, Trash2 } from 'lucide-react';
+import {
+  ArrowDown,
+  ArrowUp,
+  ImagePlus,
+  Minus,
+  Plus,
+  RotateCcw,
+  RotateCw,
+  Trash2,
+} from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import {
   AttachmentView,
@@ -15,7 +24,14 @@ import { LinkField, type LinkOption } from '@/components/link-field';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { guidePreviewUrl, stickerGuideSource } from '@/modules/sticker/lib/guide-source';
-import { groupInstructionErrors, moveEntry } from '../lib/sticker-instructions';
+import {
+  groupInstructionErrors,
+  moveEntry,
+  rotatedDimensions,
+  rotateMarkPoint,
+  rotatePhoto,
+} from '../lib/sticker-instructions';
+import { useZoomPan } from '../lib/use-zoom-pan';
 import type { ItemFormInput } from '../schemas';
 import { CopyMarksDialog } from './copy-marks-dialog';
 import { MarkRow } from './mark-row';
@@ -180,7 +196,9 @@ export function StickerInstructionsField({
     }));
     commit([
       ...current,
-      ...added.map((item): Photo => ({ guideId: item.id, caption: '', buId: null, marks: [] })),
+      ...added.map(
+        (item): Photo => ({ guideId: item.id, caption: '', buId: null, rotation: 0, marks: [] }),
+      ),
     ]);
     // Gambar yang sudah dipakai item lain menawarkan salin penanda (satu per satu).
     const reused = added.filter((item) => item.usageCount > 0);
@@ -209,7 +227,7 @@ export function StickerInstructionsField({
       <FileDropZone
         accept={stickerGuideSource.mimeTypes}
         onFiles={openDialog}
-        className="space-y-3"
+        className="min-w-0 space-y-3"
       >
         {value.length === 0 ? (
           <p className="text-sm text-muted-foreground">Belum ada foto instruksi.</p>
@@ -341,11 +359,31 @@ function PhotoCard({
   onCreateSticker,
 }: PhotoCardProps) {
   const number = index + 1;
+  const rotation = photo.rotation ?? 0;
   const [selected, setSelected] = useState<number | null>(null);
   const [buTerm, setBuTerm] = useState('');
+  const dim =
+    guide.width > 0 && guide.height > 0
+      ? rotatedDimensions(guide.width, guide.height, rotation)
+      : rotatedDimensions(4, 3, rotation);
+  const zoomPan = useZoomPan({
+    aspectRatio: dim.height > 0 ? dim.width / dim.height : 4 / 3,
+    fallbackMaxWidth: `calc(min(56dvh, 26rem) * ${dim.width} / ${dim.height})`,
+  });
   const cardRef = useRef<HTMLFieldSetElement>(null);
   const focusMark = useRef<number | null>(null);
   const markCount = photo.marks.length;
+
+  function rotate(direction: 'cw' | 'ccw') {
+    onUpdate((current) => ({
+      ...current,
+      rotation: rotatePhoto(current.rotation ?? 0, direction),
+      marks: current.marks.map((mark) => ({
+        ...mark,
+        ...rotateMarkPoint(mark, direction),
+      })),
+    }));
+  }
 
   // Setelah "Tambah penanda": fokus ke pilihan sasaran baris barunya (jalur papan ketik).
   // biome-ignore lint/correctness/useExhaustiveDependencies: hanya bereaksi pada pertambahan jumlah penanda
@@ -469,20 +507,96 @@ function PhotoCard({
           {capitalize(message)}
         </p>
       ))}
-      <MarkerCanvas
-        src={guidePreviewUrl(photo.guideId)}
-        width={guide.width}
-        height={guide.height}
-        marks={photo.marks}
-        selected={selected}
-        onSelect={setSelected}
-        onAdd={(point) => addMark(point, false)}
-        onMove={(markIndex, point) =>
-          setMarks((marks) =>
-            marks.map((mark, i) => (i === markIndex ? { ...mark, x: point.x, y: point.y } : mark)),
-          )
-        }
-      />
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <Button
+            type="button"
+            variant="outline"
+            color="primary"
+            size="sm"
+            aria-label={`Perkecil zoom foto ${number}`}
+            disabled={!zoomPan.canZoomOut}
+            onClick={zoomPan.zoomOut}
+          >
+            <Minus aria-hidden />
+          </Button>
+          <span className="min-w-12 text-center text-xs tabular-nums" aria-live="polite">
+            {Math.round(zoomPan.zoom * 100)}%
+          </span>
+          <Button
+            type="button"
+            variant="outline"
+            color="primary"
+            size="sm"
+            aria-label={`Perbesar zoom foto ${number}`}
+            disabled={!zoomPan.canZoomIn}
+            onClick={zoomPan.zoomIn}
+          >
+            <Plus aria-hidden />
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            color="primary"
+            size="sm"
+            disabled={zoomPan.isFit}
+            onClick={zoomPan.resetZoom}
+          >
+            Pas lebar
+          </Button>
+        </div>
+        <div className="flex items-center gap-1.5">
+          <Button
+            type="button"
+            variant="outline"
+            color="primary"
+            size="sm"
+            aria-label={`Putar foto ${number} ke kiri`}
+            onClick={() => rotate('ccw')}
+          >
+            <RotateCcw aria-hidden />
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            color="primary"
+            size="sm"
+            aria-label={`Putar foto ${number} ke kanan`}
+            onClick={() => rotate('cw')}
+          >
+            <RotateCw aria-hidden />
+          </Button>
+        </div>
+      </div>
+      <div className="w-full min-w-0 overflow-hidden rounded-lg border bg-muted/30">
+        <div
+          ref={zoomPan.viewportRef}
+          data-testid={`instruction-editor-viewport-${number}`}
+          style={{ contain: 'inline-size' }}
+          className="h-[min(60dvh,28rem)] w-full min-w-0 overflow-auto p-2"
+          {...zoomPan.viewportProps}
+        >
+          <div ref={zoomPan.contentRef} className="mx-auto" style={zoomPan.contentStyle}>
+            <MarkerCanvas
+              src={guidePreviewUrl(photo.guideId)}
+              width={guide.width}
+              height={guide.height}
+              rotation={rotation}
+              marks={photo.marks}
+              selected={selected}
+              onSelect={setSelected}
+              onAdd={(point) => addMark(point, false)}
+              onMove={(markIndex, point) =>
+                setMarks((marks) =>
+                  marks.map((mark, i) =>
+                    i === markIndex ? { ...mark, x: point.x, y: point.y } : mark,
+                  ),
+                )
+              }
+            />
+          </div>
+        </div>
+      </div>
       <p className="text-xs text-muted-foreground">
         Ketuk foto untuk menambah penanda dan seret untuk memindahkan. Dengan papan ketik, pakai
         tombol Tambah penanda dan tombol panah pada penanda.

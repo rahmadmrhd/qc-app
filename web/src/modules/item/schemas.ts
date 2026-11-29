@@ -54,6 +54,7 @@ const stickerPhotoSchema = z.object({
   caption: z.string(),
   /** Label BU foto (murni tampilan); harus salah satu BU item, dicek di skema form. */
   buId: z.string().nullable(),
+  rotation: z.union([z.literal(0), z.literal(90), z.literal(180), z.literal(270)]).default(0),
   marks: z.array(markSchema),
 });
 
@@ -213,6 +214,7 @@ export function toItemFormDefaults(item?: ItemDto): ItemFormInput {
           guideId: photo.guideId,
           caption: photo.caption,
           buId: photo.buId,
+          rotation: photo.rotation ?? 0,
           marks: copyMarks(photo.marks),
         }))
       : [],
@@ -241,6 +243,7 @@ export function toSaveItemInput(
       guideId: photo.guideId,
       caption: photo.caption.trim(),
       buId: photo.buId,
+      rotation: photo.rotation,
       marks: photo.marks.map((mark) => ({
         x: mark.x,
         y: mark.y,

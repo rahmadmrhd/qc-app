@@ -29,6 +29,7 @@ function catalogOf(files: { id: string; size: number }[], items = 1): DesktopCat
         height: 10,
         caption: '',
         buId: null,
+        rotation: 0,
         marks: [],
       })),
     })),

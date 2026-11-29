@@ -122,6 +122,7 @@ const photo = (guideId: string, patch: Record<string, unknown> = {}) => ({
   guideId,
   caption: '',
   buId: null,
+  rotation: 0 as const,
   marks: [] as ReturnType<typeof mark>[],
   ...patch,
 });
@@ -270,6 +271,7 @@ test('foto tanpa pemakai langsung ditambahkan; foto yang dipakai item lain menaw
     guideId: 'g1',
     caption: '', // catatan foto tidak ikut
     buId: null,
+    rotation: 0,
     marks: [{ x: 10, y: 20, target: { kind: 'sticker', stickerId: 's1' }, note: 'Pojok' }],
   });
   await waitFor(() =>
@@ -540,6 +542,7 @@ test('salin penanda menerima katalog agar sasaran nonaktif ditandai di ringkasan
           height: 600,
           caption: '',
           buId: null,
+          rotation: 0,
           marks: [
             {
               ...mark({ target: { kind: 'sticker', stickerId: 's2' } }),
@@ -731,4 +734,42 @@ test('onBusyChange: true selama ada unggahan yang berjalan, false setelah selesa
   await waitFor(() => expect(onBusyChange).toHaveBeenLastCalledWith(true));
   resolvers['a.png']?.(libraryItem('gA'));
   await waitFor(() => expect(onBusyChange).toHaveBeenLastCalledWith(false));
+});
+
+test('form instruksi stiker membatasi tinggi foto serta mendukung zoom dan rotasi beserta penanda', async () => {
+  renderField({
+    initial: [photo('g1', { marks: [mark({ x: 100, y: 200 })] })],
+  });
+
+  const viewport = screen.getByTestId('instruction-editor-viewport-1');
+  expect(viewport.className).toContain('h-[min(60dvh,28rem)]');
+  expect(viewport.className).toContain('overflow-auto');
+  const zoomWrapper = viewport.firstElementChild as HTMLElement;
+  expect(zoomWrapper.style.width).toBe('100%');
+  expect(zoomWrapper.style.maxWidth).toContain('min(56dvh, 26rem)');
+
+  // Zoom perbesar, pas lebar, dan perkecil
+  await userEvent.click(screen.getByRole('button', { name: 'Perbesar zoom foto 1' }));
+  expect(screen.getByText('125%')).toBeInTheDocument();
+  expect(zoomWrapper.style.width).toBe('125%');
+
+  await userEvent.click(screen.getByRole('button', { name: 'Pas lebar' }));
+  expect(screen.getByText('100%')).toBeInTheDocument();
+
+  await userEvent.click(screen.getByRole('button', { name: 'Perkecil zoom foto 1' }));
+  expect(screen.getByText('75%')).toBeInTheDocument();
+
+  // Putar kanan 90°: rotasi menjadi 90 dan penanda (100, 200) ikut berputar ke (800, 100)
+  await userEvent.click(screen.getByRole('button', { name: 'Putar foto 1 ke kanan' }));
+  await waitFor(() => expect(latest[0]?.rotation).toBe(90));
+  expect(latest[0]?.marks[0]).toMatchObject({ x: 800, y: 100 });
+  expect(screen.getByRole('group', { name: 'Foto dengan penanda' })).toHaveAttribute(
+    'data-rotation',
+    '90',
+  );
+
+  // Putar kiri 90° mengembalikan rotasi ke 0 dan penanda ke (100, 200)
+  await userEvent.click(screen.getByRole('button', { name: 'Putar foto 1 ke kiri' }));
+  await waitFor(() => expect(latest[0]?.rotation).toBe(0));
+  expect(latest[0]?.marks[0]).toMatchObject({ x: 100, y: 200 });
 });

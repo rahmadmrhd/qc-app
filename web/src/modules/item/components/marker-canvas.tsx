@@ -1,6 +1,12 @@
+import type { PhotoRotation } from '@shared/contract';
 import { type KeyboardEvent, type PointerEvent, useRef, useState } from 'react';
 import { cn } from '@/lib/utils';
-import { clampPermil, pointToPermil } from '../lib/sticker-instructions';
+import {
+  clampPermil,
+  pointToPermil,
+  rotatedDimensions,
+  rotatedImageStyle,
+} from '../lib/sticker-instructions';
 
 /** Langkah geser penanda dengan tombol panah (permil dari lebar/tinggi foto). */
 const KEY_STEP = 10;
@@ -24,6 +30,8 @@ export interface MarkerCanvasProps {
   onAdd: (point: { x: number; y: number }) => void;
   /** Seret atau geser dengan papan ketik: posisi baru (permil, sudah dijepit 0-1000). */
   onMove: (index: number, point: { x: number; y: number }) => void;
+  /** Rotasi tampilan foto (0, 90, 180, 270 derajat searah jarum jam). */
+  rotation?: PhotoRotation;
   disabled?: boolean;
 }
 
@@ -41,14 +49,20 @@ export function MarkerCanvas({
   onSelect,
   onAdd,
   onMove,
+  rotation = 0,
   disabled,
 }: MarkerCanvasProps) {
   const frameRef = useRef<HTMLDivElement>(null);
   const dragging = useRef<number | null>(null);
   // Dimensi tak diketahui (0): rasio diukur dari gambar saat dimuat, agar permil dihitung terhadap area gambar.
   const [natural, setNatural] = useState<{ width: number; height: number } | null>(null);
-  const known = width > 0 && height > 0 ? { width, height } : natural;
-  const aspectRatio = known ? `${known.width} / ${known.height}` : '4 / 3';
+  const base = width > 0 && height > 0 ? { width, height } : natural;
+  const known = base ? rotatedDimensions(base.width, base.height, rotation) : null;
+  const aspectRatio = known
+    ? `${known.width} / ${known.height}`
+    : rotation === 90 || rotation === 270
+      ? '3 / 4'
+      : '4 / 3';
 
   function pointOf(event: { clientX: number; clientY: number }) {
     const frame = frameRef.current;
@@ -103,17 +117,22 @@ export function MarkerCanvas({
       ref={frameRef}
       role="group"
       aria-label="Foto dengan penanda"
+      data-rotation={rotation}
       className={cn(
-        'relative w-full select-none rounded-lg bg-muted',
+        'relative w-full select-none overflow-hidden rounded-lg bg-muted',
         disabled ? 'cursor-not-allowed' : 'cursor-crosshair',
       )}
-      style={{ aspectRatio }}
+      style={{
+        aspectRatio,
+        ...(rotation === 90 || rotation === 270 ? { containerType: 'size' } : {}),
+      }}
       onClick={(event) => addAt(event)}
     >
       <img
         src={src}
         alt=""
         draggable={false}
+        style={rotatedImageStyle(rotation)}
         onLoad={(event) => {
           const { naturalWidth, naturalHeight } = event.currentTarget;
           if (naturalWidth > 0 && naturalHeight > 0) {

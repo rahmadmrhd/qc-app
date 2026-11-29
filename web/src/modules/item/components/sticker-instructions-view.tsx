@@ -1,9 +1,17 @@
 import type { ItemStickerPhotoDto } from '@shared/contract';
-import { type ReactNode, useEffect, useRef, useState } from 'react';
+import { ZoomIn } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { GRID_CLASS } from '@/components/grid/grid-view';
 import { Badge } from '@/components/ui/badge';
 import { cn } from '@/lib/utils';
 import { guidePreviewUrl } from '@/modules/sticker/lib/guide-source';
-import { ImageThumb } from './image-thumb';
+import { StickerInstructionDialog } from './sticker-instruction-dialog';
+import {
+  MarkDetails,
+  PhotoFrame,
+  PhotoMarkers,
+  type StickerImageSource,
+} from './sticker-instruction-frame';
 
 export interface StickerInstructionsViewProps {
   photos: readonly ItemStickerPhotoDto[];
@@ -20,7 +28,7 @@ export interface StickerInstructionsViewProps {
    * Sumber gambar pengganti. Bawaan: foto lewat REST (butuh sesi). Katalog Tipe offline di desktop memberi alamat cache
    * lokal (`app://qc/catalog-files/<id>`) agar tampilan yang sama jalan tanpa login dan tanpa jaringan.
    */
-  imageSource?: { guide(id: string): string; sticker(id: string): string };
+  imageSource?: StickerImageSource;
 }
 
 /** Tanda kecil "belum ada instruksi stiker"; dipakai juga oleh tabel daftar item. */
@@ -32,44 +40,9 @@ export function NoInstructionsNote({ className }: { className?: string }) {
   );
 }
 
-/** Bingkai foto; dimensi 0 (tak diketahui): rasio diukur dari gambar saat dimuat agar posisi penanda konsisten. */
-function PhotoFrame({
-  src,
-  width,
-  height,
-  children,
-}: {
-  src: string;
-  width: number;
-  height: number;
-  children: ReactNode;
-}) {
-  const [natural, setNatural] = useState<{ width: number; height: number } | null>(null);
-  const known = width > 0 && height > 0 ? { width, height } : natural;
-  return (
-    <div
-      className="relative w-full rounded-lg bg-muted"
-      style={{ aspectRatio: known ? `${known.width} / ${known.height}` : '4 / 3' }}
-    >
-      <img
-        src={src}
-        alt=""
-        className="absolute inset-0 size-full rounded-lg object-contain"
-        onLoad={(event) => {
-          const { naturalWidth, naturalHeight } = event.currentTarget;
-          if (naturalWidth > 0 && naturalHeight > 0) {
-            setNatural({ width: naturalWidth, height: naturalHeight });
-          }
-        }}
-      />
-      {children}
-    </div>
-  );
-}
-
 /**
- * Tampilan baca instruksi stiker: tiap foto dengan penanda bernomor (layar lebar: nama di samping nomor; ponsel: hanya
- * nomor) dan SELALU daftar di bawah foto (nomor, gambar contoh, nama, catatan, tanda nonaktif/peringatan). Mengetuk
+ * Tampilan baca instruksi stiker: grid foto berukuran katalog (gambar fit di kotak, klik untuk dialog dengan zoom) dan
+ * daftar penanda bernomor di bawahnya (nomor, gambar contoh, nama, catatan, tanda nonaktif/peringatan). Mengetuk
  * penanda menyorot barisnya.
  */
 export function StickerInstructionsView({
@@ -82,6 +55,7 @@ export function StickerInstructionsView({
   imageSource,
 }: StickerInstructionsViewProps) {
   const [selected, setSelected] = useState<string | null>(null);
+  const [previewIndex, setPreviewIndex] = useState<number | null>(null);
   const rowRefs = useRef(new Map<string, HTMLLIElement>());
   // Penanda diketuk: gulirkan barisnya ke area terlihat (di ponsel daftar bisa panjang).
   useEffect(() => {
@@ -109,143 +83,121 @@ export function StickerInstructionsView({
           ) : null}
         </div>
       )}
-      {photos.map((photo, photoIndex) => {
-        const number = photoIndex + 1;
-        const buLabel = photo.buId ? buLabels[photo.buId] : undefined;
-        return (
-          <fieldset
-            key={photo.guideId}
-            aria-label={`Foto instruksi ${number}`}
-            className="m-0 min-w-0 space-y-3 rounded-lg border p-3"
-          >
-            {photo.caption !== '' || buLabel ? (
-              <div className="flex flex-wrap items-center gap-2">
-                {photo.caption !== '' ? (
-                  <p className="text-sm font-medium">{photo.caption}</p>
-                ) : null}
-                {buLabel ? (
-                  <Badge variant="outline" color="primary" title="Label BU foto">
-                    {buLabel}
-                  </Badge>
-                ) : null}
-              </div>
-            ) : null}
-            <PhotoFrame
-              src={imageSource ? imageSource.guide(photo.guideId) : guidePreviewUrl(photo.guideId)}
-              width={photo.width}
-              height={photo.height}
-            >
-              {photo.marks.map((mark, markIndex) => {
-                const key = `${photoIndex}:${markIndex}`;
-                const isSelected = selected === key;
-                return (
-                  <div
-                    // biome-ignore lint/suspicious/noArrayIndexKey: penanda tak punya id; nomor = urutan
-                    key={markIndex}
-                    className="absolute flex -translate-x-1/2 -translate-y-1/2 items-center gap-1"
-                    style={{ left: `${mark.x / 10}%`, top: `${mark.y / 10}%` }}
+
+      {photos.length > 0 ? (
+        <div className={GRID_CLASS}>
+          {photos.map((photo, photoIndex) => {
+            const number = photoIndex + 1;
+            const buLabel = photo.buId ? buLabels[photo.buId] : undefined;
+            const openLabel = `Perbesar foto instruksi ${number}${photo.caption !== '' ? `: ${photo.caption}` : ''}`;
+            return (
+              <fieldset
+                key={photo.guideId}
+                aria-label={`Foto instruksi ${number}`}
+                className="m-0 flex min-w-0 flex-col overflow-hidden rounded-lg border bg-card"
+              >
+                <div className="relative flex aspect-square w-full items-center justify-center overflow-hidden bg-muted p-1">
+                  <button
+                    type="button"
+                    aria-label={openLabel}
+                    className="absolute inset-0 z-0 cursor-zoom-in outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    onClick={() => setPreviewIndex(photoIndex)}
+                  />
+                  <span
+                    aria-hidden
+                    className="pointer-events-none absolute top-1.5 right-1.5 z-10 rounded bg-background/80 p-1 text-foreground shadow-xs"
                   >
-                    <button
-                      type="button"
-                      aria-label={`Penanda ${markIndex + 1}`}
-                      aria-pressed={isSelected}
-                      className={cn(
-                        'flex size-7 items-center justify-center rounded-full border-2 border-background bg-primary text-xs font-semibold text-primary-foreground shadow-md outline-none focus-visible:ring-3 focus-visible:ring-ring',
-                        isSelected && 'ring-3 ring-ring',
-                      )}
-                      onClick={() => setSelected(isSelected ? null : key)}
+                    <ZoomIn className="size-3.5" />
+                  </span>
+                  <div className="pointer-events-none flex size-full items-center justify-center">
+                    <PhotoFrame
+                      src={
+                        imageSource
+                          ? imageSource.guide(photo.guideId)
+                          : guidePreviewUrl(photo.guideId)
+                      }
+                      width={photo.width}
+                      height={photo.height}
+                      rotation={photo.rotation}
+                      fit="contain"
                     >
-                      {markIndex + 1}
-                    </button>
-                    <span
-                      data-mark-label=""
-                      className="pointer-events-none hidden max-w-40 truncate rounded bg-background/90 px-1.5 py-0.5 text-xs shadow sm:inline"
-                    >
-                      {mark.targetName}
-                    </span>
+                      <PhotoMarkers
+                        photo={photo}
+                        photoIndex={photoIndex}
+                        selected={selected}
+                        onSelect={setSelected}
+                        compact
+                      />
+                    </PhotoFrame>
                   </div>
-                );
-              })}
-            </PhotoFrame>
-            {photo.marks.length > 0 ? (
-              <ol aria-label={`Penanda foto ${number}`} className="space-y-2">
-                {photo.marks.map((mark, markIndex) => {
-                  const key = `${photoIndex}:${markIndex}`;
-                  return (
-                    <li
-                      // biome-ignore lint/suspicious/noArrayIndexKey: penanda tak punya id; nomor = urutan
-                      key={markIndex}
-                      ref={(node) => {
-                        if (node) rowRefs.current.set(key, node);
-                        else rowRefs.current.delete(key);
-                      }}
-                      data-mark={markIndex + 1}
-                      data-selected={selected === key ? 'true' : undefined}
-                      className="flex items-start gap-3 rounded-lg border p-2 data-[selected=true]:border-ring data-[selected=true]:ring-2 data-[selected=true]:ring-ring/50"
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5 border-t p-2">
+                  <span className="shrink-0 text-xs font-medium text-muted-foreground">
+                    Foto {number}
+                  </span>
+                  {photo.caption !== '' ? (
+                    <p
+                      className="min-w-0 flex-1 truncate text-xs font-medium"
+                      title={photo.caption}
                     >
-                      <span
-                        aria-hidden
-                        className="flex size-6 shrink-0 items-center justify-center rounded-full bg-primary text-xs font-semibold text-primary-foreground"
-                      >
-                        {markIndex + 1}
-                      </span>
-                      <div className="min-w-0 flex-1 space-y-2">
-                        {mark.unresolved ? (
-                          <p className="text-sm text-warning-text">
-                            Belum ada stiker {mark.targetName} untuk BU ini
-                          </p>
-                        ) : null}
-                        {mark.resolved.map((sticker) => (
-                          <div key={sticker.id} className="flex items-start gap-3">
-                            {sticker.fileId && imageSource ? (
-                              <img
-                                src={imageSource.sticker(sticker.fileId)}
-                                alt={`Contoh ${sticker.name}`}
-                                className="size-16 shrink-0 rounded-md border object-cover"
-                              />
-                            ) : sticker.fileId ? (
-                              <ImageThumb
-                                id={sticker.fileId}
-                                alt={`Contoh ${sticker.name}`}
-                                className="size-16 shrink-0"
-                              />
-                            ) : null}
-                            <div className="min-w-0">
-                              <div className="flex flex-wrap items-center gap-1.5">
-                                <span className="font-medium">{sticker.name}</span>
-                                {sticker.alias !== '' ? (
-                                  <span className="text-sm text-muted-foreground">
-                                    ({sticker.alias})
-                                  </span>
-                                ) : null}
-                                {sticker.inactive ? (
-                                  <Badge color="secondary" variant="soft">
-                                    nonaktif
-                                  </Badge>
-                                ) : null}
-                                {multiBu
-                                  ? sticker.buCodes.map((code) => (
-                                      <Badge key={code} variant="outline" color="primary">
-                                        {code}
-                                      </Badge>
-                                    ))
-                                  : null}
-                              </div>
-                            </div>
-                          </div>
-                        ))}
-                        {mark.note !== '' ? (
-                          <p className="text-sm text-muted-foreground">{mark.note}</p>
-                        ) : null}
-                      </div>
-                    </li>
-                  );
-                })}
-              </ol>
-            ) : null}
-          </fieldset>
-        );
-      })}
+                      {photo.caption}
+                    </p>
+                  ) : null}
+                  {buLabel ? (
+                    <Badge variant="outline" color="primary" title="Label BU foto">
+                      {buLabel}
+                    </Badge>
+                  ) : null}
+                </div>
+                {photo.marks.length > 0 ? (
+                  <ol aria-label={`Penanda foto ${number}`} className="space-y-1.5 border-t p-2">
+                    {photo.marks.map((mark, markIndex) => {
+                      const key = `${photoIndex}:${markIndex}`;
+                      return (
+                        <li
+                          // biome-ignore lint/suspicious/noArrayIndexKey: penanda tak punya id; nomor = urutan
+                          key={markIndex}
+                          ref={(node) => {
+                            if (node) rowRefs.current.set(key, node);
+                            else rowRefs.current.delete(key);
+                          }}
+                          data-mark={markIndex + 1}
+                          data-selected={selected === key ? 'true' : undefined}
+                          className="flex items-start gap-2 rounded-md border p-1.5 data-[selected=true]:border-ring data-[selected=true]:ring-2 data-[selected=true]:ring-ring/50"
+                        >
+                          <span
+                            aria-hidden
+                            className="flex size-5 shrink-0 items-center justify-center rounded-full bg-primary text-[10px] font-semibold text-primary-foreground"
+                          >
+                            {markIndex + 1}
+                          </span>
+                          <MarkDetails
+                            mark={mark}
+                            multiBu={multiBu}
+                            imageSource={imageSource}
+                            compact
+                          />
+                        </li>
+                      );
+                    })}
+                  </ol>
+                ) : null}
+              </fieldset>
+            );
+          })}
+        </div>
+      ) : null}
+
+      <StickerInstructionDialog
+        photos={photos}
+        photoIndex={previewIndex}
+        onPhotoIndexChange={setPreviewIndex}
+        selected={selected}
+        onSelect={setSelected}
+        buLabels={buLabels}
+        multiBu={multiBu}
+        imageSource={imageSource}
+      />
     </div>
   );
 }

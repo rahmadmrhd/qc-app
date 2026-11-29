@@ -1,12 +1,13 @@
 import type { Db, DbStatement, Preparer } from '@server/core/db';
 import { liveWhere } from '@server/core/soft-delete';
-import type { ItemStickerMarkDto, ItemStickerPhotoInput } from '@shared/contract';
+import type { ItemStickerMarkDto, ItemStickerPhotoInput, PhotoRotation } from '@shared/contract';
 
-/** Foto instruksi tersimpan: urutan (`position`), label BU (`null` = tanpa label), dan penanda berurutan. */
+/** Foto instruksi tersimpan: urutan (`position`), label BU (`null` = tanpa label), rotasi, dan penanda berurutan. */
 export interface StoredPhoto {
   guideId: string;
   caption: string;
   buId: string | null;
+  rotation: PhotoRotation;
   position: number;
   marks: ItemStickerMarkDto[];
 }
@@ -16,7 +17,13 @@ interface PhotoRow {
   guide_id: string;
   caption: string;
   bu_id: string;
+  rotation: number | string;
   position: number | string;
+}
+
+function normalizeRotation(value: unknown): PhotoRotation {
+  const n = Number(value);
+  return n === 90 || n === 180 || n === 270 ? n : 0;
 }
 
 interface MarkRow {
@@ -56,7 +63,7 @@ export function replaceItemInstructionStmts(
   statements.push(
     db
       .prepare(
-        `INSERT INTO item_sticker_photos (item_id, guide_id, caption, bu_id, \`position\`) VALUES ${photos.map(() => '(?, ?, ?, ?, ?)').join(', ')}`,
+        `INSERT INTO item_sticker_photos (item_id, guide_id, caption, bu_id, rotation, \`position\`) VALUES ${photos.map(() => '(?, ?, ?, ?, ?, ?)').join(', ')}`,
       )
       .bind(
         ...photos.flatMap((photo, index) => [
@@ -64,6 +71,7 @@ export function replaceItemInstructionStmts(
           photo.guideId,
           photo.caption,
           photo.buId ?? '',
+          photo.rotation ?? 0,
           index,
         ]),
       ),
@@ -105,7 +113,7 @@ export async function loadItemInstructions(
   const [photoRows, markRows] = await Promise.all([
     db
       .prepare(
-        `SELECT item_id, guide_id, caption, bu_id, \`position\` FROM item_sticker_photos WHERE item_id IN (${placeholders(itemIds.length)}) ORDER BY item_id, \`position\``,
+        `SELECT item_id, guide_id, caption, bu_id, rotation, \`position\` FROM item_sticker_photos WHERE item_id IN (${placeholders(itemIds.length)}) ORDER BY item_id, \`position\``,
       )
       .bind(...itemIds)
       .all<PhotoRow>(),
@@ -136,6 +144,7 @@ export async function loadItemInstructions(
       guideId: row.guide_id,
       caption: row.caption,
       buId: row.bu_id === '' ? null : row.bu_id,
+      rotation: normalizeRotation(row.rotation),
       position: Number(row.position),
       marks: marks.get(JSON.stringify([row.item_id, row.guide_id])) ?? [],
     });

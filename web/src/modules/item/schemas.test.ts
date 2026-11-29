@@ -246,6 +246,7 @@ const baseItem = {
       height: 600,
       caption: 'Bagian belakang',
       buId: 'bu-a',
+      rotation: 0,
       marks: [
         {
           x: 100,
@@ -292,6 +293,7 @@ test('toItemFormDefaults: kosong tanpa item; dari item menggabungkan nama lain p
         guideId: 'g1',
         caption: 'Bagian belakang',
         buId: 'bu-a',
+        rotation: 0,
         marks: [{ x: 100, y: 200, target: { kind: 'sticker', stickerId: 's1' }, note: 'Pojok' }],
       },
     ],
@@ -302,7 +304,13 @@ test('toItemFormDefaults: kosong tanpa item; dari item menggabungkan nama lain p
 
 test('toItemFormDefaults: hanya field form (tanpa nama gambar, dimensi, atau hasil penerjemahan)', () => {
   const photoDefaults = toItemFormDefaults(baseItem).stickerPhotos[0];
-  expect(Object.keys(photoDefaults ?? {}).sort()).toEqual(['buId', 'caption', 'guideId', 'marks']);
+  expect(Object.keys(photoDefaults ?? {}).sort()).toEqual([
+    'buId',
+    'caption',
+    'guideId',
+    'marks',
+    'rotation',
+  ]);
   expect(Object.keys(photoDefaults?.marks[0] ?? {}).sort()).toEqual(['note', 'target', 'x', 'y']);
 });
 

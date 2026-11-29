@@ -1,14 +1,16 @@
 import type { ObjectReader } from '@server/core/validate';
 import { readFilterList, readObject } from '@server/core/validate';
 import type { ListStatusFilter } from '@shared/batch';
-import type {
-  GetItemInput,
-  ItemAccessoryDto,
-  ItemStickerMarkDto,
-  ItemStickerPhotoInput,
-  ListItemsPageInput,
-  SaveItemInput,
-  SetItemStatusInput,
+import {
+  type GetItemInput,
+  type ItemAccessoryDto,
+  type ItemStickerMarkDto,
+  type ItemStickerPhotoInput,
+  type ListItemsPageInput,
+  PHOTO_ROTATIONS,
+  type PhotoRotation,
+  type SaveItemInput,
+  type SetItemStatusInput,
 } from '@shared/contract';
 import { FIRMWARE_CODE_MAX } from '@shared/countrylock-bundle';
 import { MARKDOWN_MAX_LENGTH } from '@shared/files';
@@ -197,9 +199,21 @@ function readStickerPhotos(value: unknown, reader: ObjectReader): ItemStickerPho
       reader.fail('stickerPhotos', `${label}: label BU tidak valid`);
       return [];
     }
+    const rawRotation = entry.rotation;
+    let rotation: PhotoRotation = 0;
+    if (rawRotation !== undefined) {
+      if (
+        typeof rawRotation !== 'number' ||
+        !PHOTO_ROTATIONS.includes(rawRotation as PhotoRotation)
+      ) {
+        reader.fail('stickerPhotos', `${label}: rotasi harus 0, 90, 180, atau 270`);
+        return [];
+      }
+      rotation = rawRotation as PhotoRotation;
+    }
     const marks = readPhotoMarks(entry.marks, label, reader);
     if (marks === null) return [];
-    result.push({ guideId, caption, buId, marks });
+    result.push({ guideId, caption, buId, rotation, marks });
   }
   return result;
 }

@@ -1036,6 +1036,7 @@ export async function planItemWrite(
     .sort((a, b) => a.code.localeCompare(b.code));
   const afterInstructions: StoredPhoto[] = input.stickerPhotos.map((photo, position) => ({
     ...photo,
+    rotation: photo.rotation ?? 0,
     position,
   }));
   const afterView = (record: ItemRecord): ItemView => ({
