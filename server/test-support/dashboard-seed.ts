@@ -1,4 +1,5 @@
 import type { Env } from '@server/core/env';
+import { wibDateIso } from '@shared/postel';
 
 export { seedPostel } from './postel-fixtures';
 
@@ -53,6 +54,7 @@ export interface SeedSerialRow {
   locationId?: string;
   status?: string;
   custody?: string;
+  testDate?: string;
   createdAt?: string;
   createdBy?: string;
   deletedAt?: string;
@@ -64,10 +66,11 @@ export interface SeedSerialRow {
 /** Serial langsung ke basis data beserta baris riwayat BU saat ini (`serial_business_units`). */
 export async function seedSerial(env: Db, row: SeedSerialRow): Promise<void> {
   const createdAt = row.createdAt ?? SEED_TIME;
+  const testDate = row.testDate ?? wibDateIso(Date.parse(createdAt));
   const buId = row.buId ?? 'bu-a';
   const location = row.locationId ?? 'loc-a';
   await env.DB.prepare(
-    "INSERT INTO serials (id, client_id, bu_id, serial, item_id, test_date, location_id, recorded_location_id, status, custody, transit_from_location_id, transit_to_location_id, transit_on, created_at, created_by, updated_at, updated_by, deleted_at, deleted_by) VALUES (?, ?, ?, ?, ?, '2026-11-10', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'seed@gmail.com', ?, ?)",
+    "INSERT INTO serials (id, client_id, bu_id, serial, item_id, test_date, location_id, recorded_location_id, status, custody, transit_from_location_id, transit_to_location_id, transit_on, created_at, created_by, updated_at, updated_by, deleted_at, deleted_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'seed@gmail.com', ?, ?)",
   )
     .bind(
       row.id,
@@ -75,6 +78,7 @@ export async function seedSerial(env: Db, row: SeedSerialRow): Promise<void> {
       buId,
       row.serial ?? `SN-${row.id}`,
       row.itemId ?? 'i-1',
+      testDate,
       location,
       location,
       row.status ?? 'good',

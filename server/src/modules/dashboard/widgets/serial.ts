@@ -1,13 +1,14 @@
 import { liveWhere } from '@server/core/soft-delete';
 import type { ListData, NumberData, PartsData, SeriesData } from '@shared/dashboard';
-import { widgetMeta } from '@shared/dashboard';
+import { previousRange, widgetMeta } from '@shared/dashboard';
 import { SERIAL_STATUS_LABELS, SERIAL_STATUSES } from '@shared/serials';
 import type { WidgetCtx, WidgetImpl } from '../registry';
-import { bucketKeys, fillSeries, inClause, num, wibDaySql } from './common';
+import { bucketKeys, fillSeries, inClause, num } from './common';
 
 // Widget grup Serial Number. Cakupan: `s.bu_id IN (scope.buIds)` (BU SAAT INI, bukan riwayat), serial hidup
 // (`liveWhere`), filter lokasi global bila diberikan (`s.location_id`), dan filter grup `status`, `custody`, `item`.
-// Daftar BU kosong, atau filter lokasi `[]`, = hasil nol TANPA menjalankan SQL. Tanggal: `s.created_at`.
+// Daftar BU kosong, atau filter lokasi `[]`, = hasil nol TANPA menjalankan SQL. Tanggal: `s.test_date` (`YYYY-MM-DD`
+// WIB, dibandingkan langsung dengan `range`, inklusif di kedua ujung).
 
 const TOP_N = 10;
 const LATEST_ROWS = 15;
@@ -50,7 +51,7 @@ function locationPart(ctx: WidgetCtx): Condition {
   return { sql: ` AND ${clause.sql}`, binds: clause.binds };
 }
 
-/** Semua kondisi widget berbasis tanggal-catat: BU, filter grup, dan lokasi (urutan bind = urutan potongan SQL). */
+/** Semua kondisi widget berbasis tanggal-uji: BU, filter grup, dan lokasi (urutan bind = urutan potongan SQL). */
 function conditions(ctx: WidgetCtx): Condition {
   const filters = filterParts(ctx);
   const location = locationPart(ctx);
@@ -61,25 +62,26 @@ function noScope(ctx: WidgetCtx): boolean {
   return ctx.scope.buIds.length === 0 || ctx.scope.serialLocationIds?.length === 0;
 }
 
-/** Total serial hidup yang dicatat pada periode (delta terhadap periode sebelumnya yang sama panjang). */
+/** Total serial hidup dengan `test_date` pada periode (delta terhadap periode sebelumnya yang sama panjang). */
 const total: WidgetImpl = {
   id: 'sn.total',
   async run(ctx): Promise<NumberData> {
     if (noScope(ctx)) return { kind: 'number', value: 0, previous: 0 };
     const where = conditions(ctx);
-    const count = async (fromIso: string, toIso: string) => {
+    const count = async (from: string, to: string) => {
       const row = await ctx.db
         .prepare(
-          `SELECT COUNT(*) AS n FROM serials s WHERE ${liveWhere('s')}${where.sql} AND s.created_at >= ? AND s.created_at < ?`,
+          `SELECT COUNT(*) AS n FROM serials s WHERE ${liveWhere('s')}${where.sql} AND s.test_date >= ? AND s.test_date <= ?`,
         )
-        .bind(...where.binds, fromIso, toIso)
+        .bind(...where.binds, from, to)
         .first<{ n: number | string }>();
       return num(row?.n);
     };
+    const previous = previousRange(ctx.scope.range);
     return {
       kind: 'number',
-      value: await count(ctx.scope.fromIso, ctx.scope.toIso),
-      previous: await count(ctx.scope.prevFromIso, ctx.scope.prevToIso),
+      value: await count(ctx.scope.range.from, ctx.scope.range.to),
+      previous: await count(previous.from, previous.to),
     };
   },
 };
@@ -104,9 +106,9 @@ const avgMinutes: WidgetImpl = {
     const where = conditions(ctx);
     const row = await ctx.db
       .prepare(
-        `SELECT COUNT(*) AS n, COUNT(DISTINCT ${wibDaySql('s.created_at')}) AS days FROM serials s WHERE ${liveWhere('s')}${where.sql} AND s.created_at >= ? AND s.created_at < ?`,
+        `SELECT COUNT(*) AS n, COUNT(DISTINCT s.test_date) AS days FROM serials s WHERE ${liveWhere('s')}${where.sql} AND s.test_date >= ? AND s.test_date <= ?`,
       )
-      .bind(...where.binds, ctx.scope.fromIso, ctx.scope.toIso)
+      .bind(...where.binds, ctx.scope.range.from, ctx.scope.range.to)
       .first<{ n: number | string; days: number | string }>();
     const days = num(row?.days);
     return {
@@ -124,9 +126,9 @@ const status: WidgetImpl = {
     const where = conditions(ctx);
     const rows = await ctx.db
       .prepare(
-        `SELECT s.status AS status, COUNT(*) AS n FROM serials s WHERE ${liveWhere('s')}${where.sql} AND s.created_at >= ? AND s.created_at < ? GROUP BY s.status`,
+        `SELECT s.status AS status, COUNT(*) AS n FROM serials s WHERE ${liveWhere('s')}${where.sql} AND s.test_date >= ? AND s.test_date <= ? GROUP BY s.status`,
       )
-      .bind(...where.binds, ctx.scope.fromIso, ctx.scope.toIso)
+      .bind(...where.binds, ctx.scope.range.from, ctx.scope.range.to)
       .all<{ status: string; n: number | string }>();
     const totals = new Map(rows.results.map((row) => [row.status, num(row.n)]));
     return {
@@ -156,9 +158,9 @@ const trend: WidgetImpl = {
     const where = conditions(ctx);
     const rows = await ctx.db
       .prepare(
-        `SELECT ${wibDaySql('s.created_at')} AS day, COUNT(*) AS n FROM serials s WHERE ${liveWhere('s')}${where.sql} AND s.created_at >= ? AND s.created_at < ? GROUP BY day`,
+        `SELECT s.test_date AS day, COUNT(*) AS n FROM serials s WHERE ${liveWhere('s')}${where.sql} AND s.test_date >= ? AND s.test_date <= ? GROUP BY s.test_date`,
       )
-      .bind(...where.binds, ctx.scope.fromIso, ctx.scope.toIso)
+      .bind(...where.binds, range.from, range.to)
       .all<{ day: string; n: number | string }>();
     return {
       kind: 'series',
@@ -178,9 +180,9 @@ const byItem: WidgetImpl = {
     const where = conditions(ctx);
     const rows = await ctx.db
       .prepare(
-        `SELECT s.item_id AS id, MAX(TRIM(CONCAT(CASE WHEN b.deleted_at = '' THEN COALESCE(b.name, '') ELSE CONCAT(b.name, ' (terhapus)') END, ' ', COALESCE(i.model, ''), CASE WHEN i.deleted_at <> '' THEN ' (terhapus)' ELSE '' END))) AS name, COUNT(*) AS n FROM serials s LEFT JOIN items i ON i.id = s.item_id LEFT JOIN brands b ON b.id = i.brand_id WHERE ${liveWhere('s')}${where.sql} AND s.created_at >= ? AND s.created_at < ? GROUP BY s.item_id ORDER BY n DESC, name, s.item_id LIMIT ${TOP_N}`,
+        `SELECT s.item_id AS id, MAX(TRIM(CONCAT(CASE WHEN b.deleted_at = '' THEN COALESCE(b.name, '') ELSE CONCAT(b.name, ' (terhapus)') END, ' ', COALESCE(i.model, ''), CASE WHEN i.deleted_at <> '' THEN ' (terhapus)' ELSE '' END))) AS name, COUNT(*) AS n FROM serials s LEFT JOIN items i ON i.id = s.item_id LEFT JOIN brands b ON b.id = i.brand_id WHERE ${liveWhere('s')}${where.sql} AND s.test_date >= ? AND s.test_date <= ? GROUP BY s.item_id ORDER BY n DESC, name, s.item_id LIMIT ${TOP_N}`,
       )
-      .bind(...where.binds, ctx.scope.fromIso, ctx.scope.toIso)
+      .bind(...where.binds, ctx.scope.range.from, ctx.scope.range.to)
       .all<{ id: string; name: string | null; n: number | string }>();
     return {
       kind: 'parts',
@@ -200,9 +202,9 @@ const byBu: WidgetImpl = {
     const where = conditions(ctx);
     const rows = await ctx.db
       .prepare(
-        `SELECT s.bu_id AS id, MAX(CASE WHEN bu.deleted_at = '' THEN bu.name ELSE CONCAT(bu.name, ' (terhapus)') END) AS name, COUNT(*) AS n FROM serials s LEFT JOIN business_units bu ON bu.id = s.bu_id WHERE ${liveWhere('s')}${where.sql} AND s.created_at >= ? AND s.created_at < ? GROUP BY s.bu_id ORDER BY n DESC, name, s.bu_id`,
+        `SELECT s.bu_id AS id, MAX(CASE WHEN bu.deleted_at = '' THEN bu.name ELSE CONCAT(bu.name, ' (terhapus)') END) AS name, COUNT(*) AS n FROM serials s LEFT JOIN business_units bu ON bu.id = s.bu_id WHERE ${liveWhere('s')}${where.sql} AND s.test_date >= ? AND s.test_date <= ? GROUP BY s.bu_id ORDER BY n DESC, name, s.bu_id`,
       )
-      .bind(...where.binds, ctx.scope.fromIso, ctx.scope.toIso)
+      .bind(...where.binds, ctx.scope.range.from, ctx.scope.range.to)
       .all<{ id: string; name: string | null; n: number | string }>();
     return {
       kind: 'parts',
@@ -222,9 +224,9 @@ const byBrand: WidgetImpl = {
     const where = conditions(ctx);
     const rows = await ctx.db
       .prepare(
-        `SELECT i.brand_id AS id, MAX(CASE WHEN b.id IS NULL THEN '' WHEN b.deleted_at = '' THEN b.name ELSE CONCAT(b.name, ' (terhapus)') END) AS name, COUNT(*) AS n FROM serials s LEFT JOIN items i ON i.id = s.item_id LEFT JOIN brands b ON b.id = i.brand_id WHERE ${liveWhere('s')}${where.sql} AND s.created_at >= ? AND s.created_at < ? GROUP BY i.brand_id ORDER BY n DESC, name, i.brand_id LIMIT ${TOP_N}`,
+        `SELECT i.brand_id AS id, MAX(CASE WHEN b.id IS NULL THEN '' WHEN b.deleted_at = '' THEN b.name ELSE CONCAT(b.name, ' (terhapus)') END) AS name, COUNT(*) AS n FROM serials s LEFT JOIN items i ON i.id = s.item_id LEFT JOIN brands b ON b.id = i.brand_id WHERE ${liveWhere('s')}${where.sql} AND s.test_date >= ? AND s.test_date <= ? GROUP BY i.brand_id ORDER BY n DESC, name, i.brand_id LIMIT ${TOP_N}`,
       )
-      .bind(...where.binds, ctx.scope.fromIso, ctx.scope.toIso)
+      .bind(...where.binds, ctx.scope.range.from, ctx.scope.range.to)
       .all<{ id: string | null; name: string | null; n: number | string }>();
     return {
       kind: 'parts',
@@ -238,8 +240,8 @@ const byBrand: WidgetImpl = {
 };
 
 /**
- * Entri terakhir: serial yang dicatat dikelompokkan per item, tanggal catat (WIB), dan pencatat, jumlahnya per
- * kelompok. Urut terbaru dulu. `id` = id item (tautan ke daftar Serial terfilter item itu).
+ * Entri terakhir: serial yang dicatat dikelompokkan per item, tanggal uji (`test_date`), dan pencatat, jumlahnya per
+ * kelompok. Urut tanggal uji terbaru dulu. `id` = id item (tautan ke daftar Serial terfilter item itu).
  */
 const latest: WidgetImpl = {
   id: 'sn.latest',
@@ -247,12 +249,11 @@ const latest: WidgetImpl = {
     const columns = [...(widgetMeta('sn.latest').listColumns ?? [])];
     if (noScope(ctx)) return { kind: 'list', columns, rows: [], total: 0 };
     const where = conditions(ctx);
-    const day = wibDaySql('s.created_at');
     const rows = await ctx.db
       .prepare(
-        `SELECT s.item_id AS item_id, ${day} AS day, s.created_by AS who, COUNT(*) AS n, MAX(TRIM(CONCAT(CASE WHEN b.deleted_at = '' THEN COALESCE(b.name, '') ELSE CONCAT(b.name, ' (terhapus)') END, ' ', COALESCE(i.model, ''), CASE WHEN i.deleted_at <> '' THEN ' (terhapus)' ELSE '' END))) AS item, MAX(s.created_at) AS last_at FROM serials s LEFT JOIN items i ON i.id = s.item_id LEFT JOIN brands b ON b.id = i.brand_id WHERE ${liveWhere('s')}${where.sql} AND s.created_at >= ? AND s.created_at < ? GROUP BY s.item_id, ${day}, s.created_by ORDER BY last_at DESC, s.item_id LIMIT ${LATEST_ROWS}`,
+        `SELECT s.item_id AS item_id, s.test_date AS day, s.created_by AS who, COUNT(*) AS n, MAX(TRIM(CONCAT(CASE WHEN b.deleted_at = '' THEN COALESCE(b.name, '') ELSE CONCAT(b.name, ' (terhapus)') END, ' ', COALESCE(i.model, ''), CASE WHEN i.deleted_at <> '' THEN ' (terhapus)' ELSE '' END))) AS item, MAX(s.created_at) AS last_at FROM serials s LEFT JOIN items i ON i.id = s.item_id LEFT JOIN brands b ON b.id = i.brand_id WHERE ${liveWhere('s')}${where.sql} AND s.test_date >= ? AND s.test_date <= ? GROUP BY s.item_id, s.test_date, s.created_by ORDER BY s.test_date DESC, last_at DESC, s.item_id LIMIT ${LATEST_ROWS}`,
       )
-      .bind(...where.binds, ctx.scope.fromIso, ctx.scope.toIso)
+      .bind(...where.binds, ctx.scope.range.from, ctx.scope.range.to)
       .all<{
         item_id: string;
         day: string;
@@ -262,9 +263,9 @@ const latest: WidgetImpl = {
       }>();
     const count = await ctx.db
       .prepare(
-        `SELECT COUNT(*) AS n FROM (SELECT 1 FROM serials s WHERE ${liveWhere('s')}${where.sql} AND s.created_at >= ? AND s.created_at < ? GROUP BY s.item_id, ${day}, s.created_by) g`,
+        `SELECT COUNT(*) AS n FROM (SELECT 1 FROM serials s WHERE ${liveWhere('s')}${where.sql} AND s.test_date >= ? AND s.test_date <= ? GROUP BY s.item_id, s.test_date, s.created_by) g`,
       )
-      .bind(...where.binds, ctx.scope.fromIso, ctx.scope.toIso)
+      .bind(...where.binds, ctx.scope.range.from, ctx.scope.range.to)
       .first<{ n: number | string }>();
     return {
       kind: 'list',
