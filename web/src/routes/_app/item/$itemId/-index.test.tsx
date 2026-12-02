@@ -39,6 +39,7 @@ const base: ItemDto = {
   model: 'RT-AX88U',
   isCountryLock: false,
   firmware: '',
+  parallelInject: false,
   proofRequired: false,
   proofMin: 1,
   boxSize: 0,

@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, test } from 'bun:test';
 import { isGuardFailure } from '@server/core/cas';
 import { DbError } from '@server/core/db';
 import { newId } from '@server/core/id';
+import { brandIdOf, seedBrand } from '@server-test/item-fixtures';
 import { createTestEnv, type TestEnv } from '@server-test/test-env';
 import {
   advanceHeadStmt,
@@ -51,13 +52,20 @@ async function duplicateKeyOf(promise: Promise<unknown>): Promise<string | undef
 
 async function insertFirmware(code: string, removedAt = ''): Promise<void> {
   await env.DB.prepare(
-    "INSERT INTO cl_firmwares (id, brand, code, label, script_path, parallel, sort, removed_at, created_at, updated_at) VALUES (?, 'mikrotik', ?, ?, NULL, 0, 0, ?, ?, ?)",
+    "INSERT INTO cl_firmwares (id, brand, code, label, script_path, sort, removed_at, created_at, updated_at) VALUES (?, 'mikrotik', ?, ?, NULL, 0, ?, ?, ?)",
   )
     .bind(newId(), code, code, removedAt, NOW, NOW)
     .run();
 }
 
 describe('seedCountryLockFirmwares', () => {
+  const MIKROTIK = brandIdOf('Mikrotik');
+  const UBIQUITI = brandIdOf('Ubiquiti');
+  beforeEach(async () => {
+    await seedBrand(env, 'Mikrotik');
+    await seedBrand(env, 'Ubiquiti');
+  });
+
   // Daftar awal sama dengan `config.QC` lama (daftar tetap lama yang sudah dihapus; kode dan label).
   const INITIAL = {
     mikrotik: [
@@ -92,12 +100,12 @@ describe('seedCountryLockFirmwares', () => {
     expect(second.inserted).toBe(0);
     const rows = await firmwareRows(env.DB);
     expect(rows).toHaveLength(17);
-    expect(rows.every((row) => row.removedAt === '' && row.parallel === false)).toBe(true);
+    expect(rows.every((row) => row.removedAt === '')).toBe(true);
     expect(rows.every((row) => row.scriptPath === null)).toBe(true);
-    expect(rows.filter((row) => row.brand === 'mikrotik').map((row) => row.code)).toEqual(
+    expect(rows.filter((row) => row.brandId === MIKROTIK).map((row) => row.code)).toEqual(
       INITIAL.mikrotik.map(([code]) => code),
     );
-    expect(rows.filter((row) => row.brand === 'ubiquiti').map((row) => row.label)).toEqual(
+    expect(rows.filter((row) => row.brandId === UBIQUITI).map((row) => row.label)).toEqual(
       INITIAL.ubiquiti.map(([, label]) => label),
     );
   });
@@ -109,33 +117,31 @@ describe('seedCountryLockFirmwares', () => {
 
   test('firmware yang sengaja dihapus admin tidak dihidupkan lagi oleh seed', async () => {
     await seedCountryLockFirmwares(env);
-    await env.DB.prepare(
-      "UPDATE cl_firmwares SET removed_at = ? WHERE brand = 'mikrotik' AND code = 'AC'",
-    )
-      .bind(NOW)
+    await env.DB.prepare("UPDATE cl_firmwares SET removed_at = ? WHERE brand = ? AND code = 'AC'")
+      .bind(NOW, MIKROTIK)
       .run();
     const again = await seedCountryLockFirmwares(env);
     expect(again.inserted).toBe(0);
     const live = await firmwareRows(env.DB);
     expect(live).toHaveLength(16);
-    expect(live.some((row) => row.brand === 'mikrotik' && row.code === 'AC')).toBe(false);
+    expect(live.some((row) => row.brandId === MIKROTIK && row.code === 'AC')).toBe(false);
     expect(await firmwareRows(env.DB, { includeRemoved: true })).toHaveLength(17);
   });
 
   test('admin mengganti kode firmware: seed berikutnya tidak membuat baris hantu berkode lama', async () => {
     await seedCountryLockFirmwares(env);
-    await env.DB.prepare(
-      "UPDATE cl_firmwares SET code = 'AC-v7' WHERE brand = 'mikrotik' AND code = 'AC'",
-    ).run();
+    await env.DB.prepare("UPDATE cl_firmwares SET code = 'AC-v7' WHERE brand = ? AND code = 'AC'")
+      .bind(MIKROTIK)
+      .run();
     const again = await seedCountryLockFirmwares(env);
     expect(again.inserted).toBe(0);
     const rows = await firmwareRows(env.DB, { includeRemoved: true });
     expect(rows).toHaveLength(17);
-    expect(rows.some((row) => row.brand === 'mikrotik' && row.code === 'AC')).toBe(false);
+    expect(rows.some((row) => row.brandId === MIKROTIK && row.code === 'AC')).toBe(false);
     expect(rows.some((row) => row.code === 'AC-v7')).toBe(true);
   });
 
-  test('seed hanya sekali: penanda di settings; tabel yang sudah berisi (lingkungan lama tanpa penanda) tidak diisi ulang', async () => {
+  test('seed hanya sekali: penanda di settings; tabel yang sudah berisi (lingkungan lama tanpa penanda, tiap driver sudah punya baris) tidak diisi ulang', async () => {
     const marker = () =>
       env.DB.prepare('SELECT value FROM settings WHERE `key` = ?')
         .bind(COUNTRYLOCK_FIRMWARE_SEEDED_KEY)
@@ -154,13 +160,53 @@ describe('seedCountryLockFirmwares', () => {
       .bind(COUNTRYLOCK_FIRMWARE_SEEDED_KEY)
       .run();
     await env.DB.prepare(
-      "INSERT INTO cl_firmwares (id, brand, code, label, script_path, parallel, sort, removed_at, created_at, updated_at) VALUES ('f1', 'mikrotik', 'X', 'X', NULL, 0, 10, '', ?, ?)",
+      "INSERT INTO cl_firmwares (id, brand, code, label, script_path, sort, removed_at, created_at, updated_at) VALUES ('f1', 'mikrotik', 'X', 'X', NULL, 10, '', ?, ?), ('f2', 'ubiquiti', 'Y', 'Y', NULL, 10, '', ?, ?)",
     )
-      .bind(NOW, NOW)
+      .bind(NOW, NOW, NOW, NOW)
       .run();
     expect((await seedCountryLockFirmwares(env)).inserted).toBe(0);
-    expect(await firmwareRows(env.DB, { includeRemoved: true })).toHaveLength(1);
+    expect(await firmwareRows(env.DB, { includeRemoved: true })).toHaveLength(2);
     expect(await marker()).not.toBeNull();
+  });
+});
+
+describe('seedCountryLockFirmwares dan Merk', () => {
+  const marker = () =>
+    env.DB.prepare('SELECT value FROM settings WHERE `key` = ?')
+      .bind(COUNTRYLOCK_FIRMWARE_SEEDED_KEY)
+      .first<{ value: string }>();
+
+  test('tanpa Merk: dilewati, penanda tak ditulis; setelah Merk dibuat start berikutnya melengkapi per driver', async () => {
+    expect((await seedCountryLockFirmwares(env)).inserted).toBe(0);
+    expect(await firmwareRows(env.DB, { includeRemoved: true })).toHaveLength(0);
+    expect(await marker()).toBeNull();
+
+    await seedBrand(env, 'Ubiquiti');
+    expect((await seedCountryLockFirmwares(env)).inserted).toBe(9);
+    expect(await marker()).toBeNull();
+    const ubiquitiOnly = await firmwareRows(env.DB);
+    expect(ubiquitiOnly.every((row) => row.brandId === brandIdOf('Ubiquiti'))).toBe(true);
+
+    await seedBrand(env, 'Mikrotik');
+    expect((await seedCountryLockFirmwares(env)).inserted).toBe(8);
+    expect(await marker()).not.toBeNull();
+    expect(await firmwareRows(env.DB)).toHaveLength(17);
+    expect((await seedCountryLockFirmwares(env)).inserted).toBe(0);
+  });
+
+  test('Merk terhapus-lunak tidak dipakai; baris lama berkunci driver mencegah seed ganda', async () => {
+    await seedBrand(env, 'Mikrotik');
+    await env.DB.prepare('UPDATE brands SET deleted_at = ? WHERE id = ?')
+      .bind(NOW, brandIdOf('Mikrotik'))
+      .run();
+    expect((await seedCountryLockFirmwares(env)).inserted).toBe(0);
+
+    await env.DB.prepare("UPDATE brands SET deleted_at = '' WHERE id = ?")
+      .bind(brandIdOf('Mikrotik'))
+      .run();
+    await insertFirmware('LAMA');
+    expect((await seedCountryLockFirmwares(env)).inserted).toBe(0);
+    expect(await firmwareRows(env.DB, { includeRemoved: true })).toHaveLength(1);
   });
 });
 

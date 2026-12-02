@@ -1,5 +1,12 @@
 import { beforeEach, describe, expect, test } from 'bun:test';
+import { newId } from '@server/core/id';
 import { seedRole, seedUser } from '@server-test/access-fixtures';
+import {
+  seedRawSettingsFile,
+  settingsV1Json,
+  settingsV2Json,
+} from '@server-test/countrylock-settings';
+import { brandIdOf, seedBrand } from '@server-test/item-fixtures';
 import { restCall } from '@server-test/rest-call';
 import { createTestEnv, type TestEnv } from '@server-test/test-env';
 import {
@@ -14,6 +21,8 @@ import {
 } from './bundle-service';
 import { saveClFile } from './files-service';
 import { saveClFirmware, validateSaveClFirmware } from './firmware-service';
+import { sha256Hex } from './hash';
+import { insertBundleFilesStmt, insertBundleStmt } from './repo';
 import { validateSaveClFile } from './validate';
 
 let env: TestEnv;
@@ -31,30 +40,13 @@ async function errorOf(promise: Promise<unknown>): Promise<Failure> {
 }
 
 function settingsJson(routerPassword = 'rahasia', routerIp = '10.0.0.1'): string {
-  const mode = (ipServer: string) => ({
-    ip: '',
-    ipServer,
-    connectVia: 'Target',
-    interfaceBridge: 'bridge1',
-  });
-  const brand = (label: string) => ({
-    label,
-    username: 'admin',
-    password: '',
-    web: 'http://{ip}',
-    modes: { single: { ...mode('10.0.0.1'), ip: '192.168.1.20' }, multi: mode('10.0.0.1') },
-  });
-  return JSON.stringify({
-    schema: 1,
-    router: {
-      ip: routerIp,
-      username: 'admin',
-      password: routerPassword,
-      interfaceBridge: 'bridge1',
-    },
-    network: { computerIp: '10.0.0.5', prefixLength: 24 },
-    brands: { mikrotik: brand('Mikrotik'), ubiquiti: brand('Ubiquiti') },
-  });
+  return settingsV2Json(
+    [
+      { brandId: brandIdOf('Mikrotik'), driver: 'mikrotik' },
+      { brandId: brandIdOf('Ubiquiti'), driver: 'ubiquiti' },
+    ],
+    { routerPassword, routerIp },
+  );
 }
 
 /** Menyimpan (atau memperbarui) berkas teks; berkas yang sudah ada diperbarui dari revisi terbarunya. */
@@ -77,11 +69,10 @@ async function putFirmware(extra: Record<string, unknown> = {}) {
   return saveClFirmware(
     env,
     validateSaveClFirmware({
-      brand: 'mikrotik',
+      brandId: brandIdOf('Mikrotik'),
       code: 'AC',
       label: 'AC',
       scriptPath: 'mikrotik/AC.rsc',
-      parallel: false,
       sort: 10,
       ...extra,
     }),
@@ -104,6 +95,8 @@ const reactivate = (number: number, note = '') =>
 beforeEach(async () => {
   env = await createTestEnv();
   env.clock.set(Date.parse('2026-11-28T00:00:00.000Z'));
+  await seedBrand(env, 'Mikrotik');
+  await seedBrand(env, 'Ubiquiti');
 });
 
 describe('clDraft', () => {
@@ -175,7 +168,7 @@ describe('publishClBundle', () => {
     expect((await errorOf(publish())).code).toBe('CONFLICT');
     env.clock.advance(1000);
     const before = await clDraft(env);
-    await putFirmware({ id: before.firmwares[0]?.id, parallel: true });
+    await putFirmware({ id: before.firmwares[0]?.id, label: 'AC baru' });
     const after = await clDraft(env);
     expect(after.changed).toBe(true);
     // Spek 5.1: daftar firmware ikut computerHash; tanpa itu desktop tak mengunduh bundel baru.
@@ -189,7 +182,7 @@ describe('publishClBundle', () => {
     await validDraft();
     const first = await publish();
     await putFirmware({
-      brand: 'ubiquiti',
+      brandId: brandIdOf('Ubiquiti'),
       code: 'XC2',
       label: 'XC2',
       scriptPath: 'mikrotik/AC.rsc',
@@ -251,19 +244,19 @@ describe('perbaikan review: peringatan dan validasi draf', () => {
     expect((await errorOf(publish())).code).toBe('CONFLICT');
   });
 
-  test('usedBy: berkas router membawa kode firmware yang skripnya merujuk /temp/<nama dasar> (draf dan daftar berkas)', async () => {
+  test('usedBy: berkas router membawa Merk dan kode firmware yang skripnya merujuk /temp/<nama dasar> (draf dan daftar berkas)', async () => {
     await validDraft();
     await putText('os/yatim.npk', 'router', 'x');
     const draft = await clDraft(env);
     const byPath = new Map(draft.files.map((file) => [file.path, file]));
-    expect(byPath.get('os/boot.cfg')?.usedBy).toEqual(['AC']);
+    expect(byPath.get('os/boot.cfg')?.usedBy).toEqual(['Mikrotik / AC']);
     expect(byPath.get('os/yatim.npk')?.usedBy).toEqual([]);
     expect(byPath.get('mikrotik/AC.rsc')?.usedBy).toBeUndefined();
     const { listClFiles, getClFile } = await import('./files-service');
     const list = await listClFiles(env);
     const boot = list.find((file) => file.path === 'os/boot.cfg');
-    expect(boot?.usedBy).toEqual(['AC']);
-    expect((await getClFile(env, { id: boot?.id ?? '' })).usedBy).toEqual(['AC']);
+    expect(boot?.usedBy).toEqual(['Mikrotik / AC']);
+    expect((await getClFile(env, { id: boot?.id ?? '' })).usedBy).toEqual(['Mikrotik / AC']);
   });
 
   test('sidik jari draf berbeda untuk hapus-berkas-B + buat-berkas-C (kasus yang lolos pada COUNT+SUM)', async () => {
@@ -379,11 +372,11 @@ describe('daftar dan rincian', () => {
     ]);
     expect(detail.firmwares).toEqual([
       {
-        brand: 'mikrotik',
+        brandId: brandIdOf('Mikrotik'),
+        brandName: 'Mikrotik',
         code: 'AC',
         label: 'AC',
         scriptPath: 'mikrotik/AC.rsc',
-        parallel: false,
       },
     ]);
     expect((await errorOf(clBundleDetail(env, validateGetClBundle({ number: '5' })))).code).toBe(
@@ -391,6 +384,140 @@ describe('daftar dan rincian', () => {
     );
     expect(() => validateGetClBundle({ number: '0' })).toThrow();
     expect(() => validatePublishClBundle({ note: 'x'.repeat(201) })).toThrow();
+  });
+});
+
+describe('skema 2: manifest, profil Merk, dan bundel lama', () => {
+  async function manifestOf(number: number) {
+    const row = await env.DB.prepare('SELECT manifest_json FROM cl_bundles WHERE number = ?')
+      .bind(number)
+      .first<{ manifest_json: string }>();
+    return JSON.parse(row?.manifest_json ?? 'null') as Record<string, unknown>;
+  }
+
+  test('terbit menulis manifest skema 2: firmware {brandId, code, label, scriptPath} urut brandId lalu kode', async () => {
+    await validDraft();
+    await putFirmware({ brandId: brandIdOf('Ubiquiti'), code: 'AA', label: 'Uba' });
+    await putFirmware({ code: 'AB', label: 'Mikrotik AB' });
+    await publish();
+    const manifest = await manifestOf(1);
+    expect(manifest.schema).toBe(2);
+    expect(manifest.number).toBe(1);
+    expect(Object.keys((manifest.firmwares as object[])[0] ?? {}).sort()).toEqual([
+      'brandId',
+      'code',
+      'label',
+      'scriptPath',
+    ]);
+    const entries = (manifest.firmwares as { brandId: string; code: string }[]).map(
+      (entry) => `${entry.brandId}:${entry.code}`,
+    );
+    expect(entries).toEqual([...entries].sort());
+    expect(entries).toHaveLength(3);
+  });
+
+  test('firmware tanpa profil Merk di settings.json = FIRMWARE_PROFILE_MISSING dan terbit ditolak', async () => {
+    await validDraft();
+    await putText(
+      'settings.json',
+      'settings',
+      settingsV2Json([{ brandId: brandIdOf('Ubiquiti'), driver: 'ubiquiti' }]),
+    );
+    const draft = await clDraft(env);
+    const missing = draft.issues.filter((issue) => issue.code === 'FIRMWARE_PROFILE_MISSING');
+    expect(missing).toHaveLength(1);
+    expect(missing[0]?.severity).toBe('error');
+    expect(missing[0]?.message).toContain('Mikrotik');
+    expect((await errorOf(publish())).code).toBe('CONFLICT');
+    expect(await listClBundles(env)).toEqual([]);
+  });
+
+  test('mengganti nama Merk tidak mengubah computerHash maupun status changed', async () => {
+    await validDraft();
+    const first = await publish();
+    await env.DB.prepare("UPDATE brands SET name = 'Mikrotik Baru' WHERE id = ?")
+      .bind(brandIdOf('Mikrotik'))
+      .run();
+    const draft = await clDraft(env);
+    expect(draft.computerHash).toBe(first.computerHash);
+    expect(draft.changed).toBe(false);
+  });
+
+  test('nama Merk pada rincian bundel diselesaikan saat dibaca; Merk terhapus = nama kosong', async () => {
+    await validDraft();
+    await publish();
+    await env.DB.prepare("UPDATE brands SET name = 'Mikrotik Baru' WHERE id = ?")
+      .bind(brandIdOf('Mikrotik'))
+      .run();
+    expect(
+      (await clBundleDetail(env, validateGetClBundle({ number: '1' }))).firmwares[0]?.brandName,
+    ).toBe('Mikrotik Baru');
+    await env.DB.prepare("UPDATE brands SET deleted_at = '2026-11-28T00:00:00.000Z' WHERE id = ?")
+      .bind(brandIdOf('Mikrotik'))
+      .run();
+    expect(
+      (await clBundleDetail(env, validateGetClBundle({ number: '1' }))).firmwares[0]?.brandName,
+    ).toBe('');
+  });
+
+  test('aktifkan ulang bundel berskema lama ditolak (CONFLICT) dan tak membuat bundel baru', async () => {
+    await validDraft();
+    await publish();
+    await putText(
+      'mikrotik/AC.rsc',
+      'script',
+      ':put {ipTarget}\n/file print file=/temp/boot.cfg\n:put 2',
+    );
+    await publish();
+    await env.DB.prepare(
+      "UPDATE cl_bundles SET manifest_json = JSON_SET(manifest_json, '$.schema', 1) WHERE number = 1",
+    ).run();
+    const error = await errorOf(reactivate(1));
+    expect(error.code).toBe('CONFLICT');
+    expect(error.message).toBe('Bundel ini memakai skema lama; salin isinya ke draf');
+    expect((await listClBundles(env)).map((bundle) => bundle.number)).toEqual([2, 1]);
+  });
+
+  test('ADDRESS_CHANGED tetap muncul terhadap bundel terbit berskema 1', async () => {
+    const v1 = settingsV1Json({ routerIp: '10.0.0.1' });
+    await seedRawSettingsFile(env, v1);
+    const bundleId = newId();
+    const manifest = {
+      schema: 1,
+      minApp: '0.0.0',
+      number: 1,
+      computerHash: 'a'.repeat(64),
+      routerHash: 'b'.repeat(64),
+      files: [],
+      firmwares: [],
+    };
+    await env.DB.batch([
+      insertBundleStmt(env.DB, {
+        id: bundleId,
+        number: 1,
+        computerHash: manifest.computerHash,
+        routerHash: manifest.routerHash,
+        minApp: '0.0.0',
+        manifestJson: JSON.stringify(manifest),
+        note: '',
+        publishedBy: 'admin@gmail.com',
+        sourceNumber: null,
+        createdAt: '2026-11-27T00:00:00.000Z',
+      }),
+      insertBundleFilesStmt(env.DB, bundleId, [
+        {
+          path: 'settings.json',
+          role: 'settings',
+          sha256: await sha256Hex(v1),
+          size: new TextEncoder().encode(v1).length,
+        },
+      ]),
+    ]);
+    await putText('settings.json', 'settings', settingsJson('rahasia', '10.9.9.1'));
+    const address = (await clDraft(env)).issues.filter((i) => i.code === 'ADDRESS_CHANGED');
+    expect(address).toHaveLength(1);
+    expect(address[0]?.message).toContain('10.0.0.1');
+    expect(address[0]?.message).toContain('10.9.9.1');
   });
 });
 

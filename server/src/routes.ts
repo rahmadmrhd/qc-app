@@ -269,6 +269,7 @@ export const ALL_API_IDS: Record<ApiId, true> = {
   'clFiles.revert': true,
   'clFirmwares.list': true,
   'clFirmwares.options': true,
+  'clBrands.options': true,
   'clFirmwares.save': true,
   'clFirmwares.remove': true,
   'clUploads.start': true,

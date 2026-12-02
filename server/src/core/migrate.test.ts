@@ -383,6 +383,7 @@ describe('skema baseline', () => {
       { name: '0048_sticker_type_all_items.sql' },
       { name: '0049_instruksi_stiker_rotasi.sql' },
       { name: '0050_instruksi_stiker_multi_bu.sql' },
+      { name: '0051_country_lock_fase_1b.sql' },
     ]);
   });
 

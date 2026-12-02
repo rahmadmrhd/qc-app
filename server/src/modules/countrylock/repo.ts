@@ -1,6 +1,7 @@
 import { CAS_FAIL_SQL } from '@server/core/cas';
 import type { Db, DbStatement, Preparer } from '@server/core/db';
-import { pathKey } from '@shared/countrylock-bundle';
+import { liveWhere } from '@server/core/soft-delete';
+import { pathKey, SETTINGS_PATH } from '@shared/countrylock-bundle';
 
 /**
  * Akses database modul Country Lock (`cl_*`, migrasi 0046). Penulisan memakai pernyataan siap-`batch()` (bersama audit)
@@ -10,7 +11,6 @@ import { pathKey } from '@shared/countrylock-bundle';
 
 export type ClRole = 'settings' | 'script' | 'router';
 export type ClKind = 'text' | 'binary';
-export type ClBrandKey = 'mikrotik' | 'ubiquiti';
 
 export interface ClFileRecord {
   id: string;
@@ -40,11 +40,11 @@ export interface ClRevisionRecord {
 
 export interface ClFirmwareRecord {
   id: string;
-  brand: ClBrandKey;
+  /** Id Merk (kolom `brand`; data era Fase 1 yang belum dipetakan masih berisi 'mikrotik'/'ubiquiti'). */
+  brandId: string;
   code: string;
   label: string;
   scriptPath: string | null;
-  parallel: boolean;
   sort: number;
   removedAt: string;
   createdAt: string;
@@ -212,6 +212,30 @@ export function blobGuardStmt(db: Preparer, sha256: string): DbStatement {
     .bind(sha256);
 }
 
+/**
+ * Penjaga atomik bentrok berkas-lawan-folder untuk jalur BARU (`a` lawan `a/b`, tak peka huruf besar/kecil), dipasang di
+ * batch yang membuat berkas. Pernyataan pertama menaikkan penghitung `clpath` (mengunci barisnya sampai transaksi selesai),
+ * jadi dua pembuatan serentak berurutan, dan pernyataan kedua (pembacaan baru setelah kunci diperoleh) melihat berkas
+ * yang dikomit pembuat lain. Bentrok = `CAS_FAIL_SQL` (batch batal). Pemeriksaan ramah (`assertNoPathClash`) tetap
+ * dilakukan lebih dulu untuk pesan `VALIDATION` yang jelas; ini hanya pagar saat balapan.
+ */
+export function pathClashGuardStmts(db: Preparer, paths: readonly string[]): DbStatement[] {
+  if (paths.length === 0) return [];
+  return [
+    db.prepare(
+      "INSERT INTO counters (`key`, value) VALUES ('clpath', 1) ON DUPLICATE KEY UPDATE value = value + 1",
+    ),
+    ...paths.map((path) => {
+      const key = pathKey(path);
+      return db
+        .prepare(
+          `SELECT CASE WHEN COUNT(*) = 0 THEN 1 ELSE ${CAS_FAIL_SQL} END AS guard_ok FROM cl_files WHERE removed_at = '' AND path_key <> ? AND (LEFT(path_key, CHAR_LENGTH(?) + 1) = CONCAT(?, '/') OR LEFT(?, CHAR_LENGTH(path_key) + 1) = CONCAT(path_key, '/'))`,
+        )
+        .bind(key, key, key, key);
+    }),
+  ];
+}
+
 /** Jumlah berkas hidup (batas `CL_FILES_MAX` per draf). */
 export async function countLiveFiles(db: Preparer): Promise<number> {
   const row = await db
@@ -309,16 +333,15 @@ export async function getRevision(
 // --- Firmware --------------------------------------------------------------------------------------------------------
 
 const FIRMWARE_COLUMNS =
-  'id, brand, code, label, script_path, parallel, sort, removed_at, created_at, updated_at';
+  'id, brand, code, label, script_path, sort, removed_at, created_at, updated_at';
 
 function toFirmware(row: Row): ClFirmwareRecord {
   return {
     id: text(row.id),
-    brand: text(row.brand) as ClBrandKey,
+    brandId: text(row.brand),
     code: text(row.code),
     label: text(row.label),
     scriptPath: row.script_path === null ? null : text(row.script_path),
-    parallel: Number(row.parallel) === 1,
     sort: Number(row.sort),
     removedAt: text(row.removed_at),
     createdAt: text(row.created_at),
@@ -390,15 +413,15 @@ export async function getFirmwareById(db: Preparer, id: string): Promise<ClFirmw
   return row === null ? null : toFirmware(row);
 }
 
-/** Apakah ada firmware HIDUP `brand`/`code`? (Pembacaan biasa: kepastian saat komit dijaga `firmwareKeyGuardStmt`.) */
+/** Apakah ada firmware HIDUP untuk Merk `brandId` dengan `code`? (Pembacaan biasa: kepastian saat komit dijaga `firmwareKeyGuardStmt`.) */
 export async function firmwareExists(
   db: Preparer,
-  brand: ClBrandKey,
+  brandId: string,
   code: string,
 ): Promise<boolean> {
   const row = await db
     .prepare("SELECT 1 AS ok FROM cl_firmwares WHERE brand = ? AND code = ? AND removed_at = ''")
-    .bind(brand, code)
+    .bind(brandId, code)
     .first<Row>();
   return row !== null;
 }
@@ -409,39 +432,139 @@ export async function firmwareExists(
  * penghapusan sampai batch ini selesai) lalu gagal dengan `CAS_FAIL_SQL` (batch batal, `runCas` memuat ulang dan
  * `resolveItemFirmware` menolak dengan `VALIDATION`) bila firmware itu tak ada atau sudah dihapus. Pola `brandKeyGuardStmt`.
  */
-export function firmwareKeyGuardStmt(db: Preparer, brand: ClBrandKey, code: string): DbStatement {
+export function firmwareKeyGuardStmt(db: Preparer, brandId: string, code: string): DbStatement {
   return db
     .prepare(
       `SELECT CASE WHEN COUNT(*) = 1 THEN 1 ELSE ${CAS_FAIL_SQL} END AS guard_ok FROM cl_firmwares WHERE brand = ? AND code = ? AND removed_at = '' FOR UPDATE`,
     )
-    .bind(brand, code);
+    .bind(brandId, code);
 }
 
-/** Jumlah item HIDUP yang memakai firmware `code` pada merk `brand` (kunci merk = nama merk ternormalisasi). */
+/** Jumlah item HIDUP milik Merk `brandId` yang memakai firmware `code` (Merk terhapus tetap pemilik item). */
 export async function countItemsUsingFirmware(
   db: Preparer,
-  brand: ClBrandKey,
+  brandId: string,
   code: string,
 ): Promise<number> {
   const row = await db
     .prepare(
-      `SELECT COUNT(*) AS n FROM items i JOIN brands b ON b.id = i.brand_id WHERE i.deleted_at = '' AND i.firmware = ? AND b.\`key\` = ?`,
+      "SELECT COUNT(*) AS n FROM items i WHERE i.deleted_at = '' AND i.brand_id = ? AND i.firmware = ?",
     )
-    .bind(code, brand)
+    .bind(brandId, code)
     .first<Row>();
   return Number(row?.n ?? 0);
 }
 
-/** Pemakaian firmware oleh item hidup: kunci `"<brand>:<code>"` -> jumlah item. */
+/** Pemakaian firmware oleh item hidup: kunci `"<brandId>:<code>"` -> jumlah item. */
 export async function firmwareUseCounts(db: Preparer): Promise<Map<string, number>> {
   const result = await db
     .prepare(
-      `SELECT b.\`key\` AS brand_key, i.firmware AS code, COUNT(*) AS n FROM items i JOIN brands b ON b.id = i.brand_id WHERE i.deleted_at = '' AND i.firmware <> '' GROUP BY b.\`key\`, i.firmware`,
+      "SELECT i.brand_id AS brand_id, i.firmware AS code, COUNT(*) AS n FROM items i WHERE i.deleted_at = '' AND i.firmware <> '' GROUP BY i.brand_id, i.firmware",
     )
     .all<Row>();
   return new Map(
-    result.results.map((row) => [`${text(row.brand_key)}:${text(row.code)}`, Number(row.n)]),
+    result.results.map((row) => [`${text(row.brand_id)}:${text(row.code)}`, Number(row.n)]),
   );
+}
+
+/** Nama Merk HIDUP menurut id (id yang tak hidup tak ada di peta). */
+export async function liveBrandNames(
+  db: Preparer,
+  ids: readonly string[],
+): Promise<Map<string, string>> {
+  const unique = [...new Set(ids)];
+  if (unique.length === 0) return new Map();
+  const marks = unique.map(() => '?').join(', ');
+  const result = await db
+    .prepare(`SELECT b.id, b.name FROM brands b WHERE ${liveWhere('b')} AND b.id IN (${marks})`)
+    .bind(...unique)
+    .all<Row>();
+  return new Map(result.results.map((row) => [text(row.id), text(row.name)]));
+}
+
+/**
+ * Mengunci baris Merk HIDUP (`FOR UPDATE`) di dalam transaksi penulis firmware atau profil, lalu mengembalikan nama
+ * Merk yang hidup. Penghapus Merk (`brandRemoveGuardStmts`) mengunci baris yang sama, sehingga tepat satu pemenang:
+ * penulis menahan penghapusan sampai komit (dan penghapus melihat firmware/profil barunya), atau Merk sudah terhapus
+ * lebih dulu dan penulis melihatnya tak hidup. Id diurutkan agar penguncian banyak Merk tak saling mengunci silang.
+ */
+export async function lockLiveBrands(
+  db: Preparer,
+  ids: readonly string[],
+): Promise<Map<string, string>> {
+  const unique = [...new Set(ids)].sort();
+  if (unique.length === 0) return new Map();
+  const names = new Map<string, string>();
+  for (const id of unique) {
+    const row = await db
+      .prepare(`SELECT b.id, b.name FROM brands b WHERE b.id = ? AND ${liveWhere('b')} FOR UPDATE`)
+      .bind(id)
+      .first<Row>();
+    if (row !== null) names.set(text(row.id), text(row.name));
+  }
+  return names;
+}
+
+/**
+ * Pagar penulis profil di awal batch: mengunci baris tiap Merk yang disebut (urut id) dan membatalkan batch
+ * (`CAS_FAIL_SQL`) bila ada yang tak hidup lagi. Pasangan `brandRemoveGuardStmts`: lihat `lockLiveBrands`.
+ */
+export function brandLiveGuardStmts(db: Preparer, brandIds: readonly string[]): DbStatement[] {
+  return [...new Set(brandIds)]
+    .sort()
+    .map((id) =>
+      db
+        .prepare(
+          `SELECT CASE WHEN COUNT(*) = 1 THEN 1 ELSE ${CAS_FAIL_SQL} END AS guard_ok FROM brands WHERE id = ? AND deleted_at = '' FOR UPDATE`,
+        )
+        .bind(id),
+    );
+}
+
+/**
+ * Pagar penghapusan Merk di awal batch: pernyataan pertama mengunci baris Merk (menunggu penulis firmware/profil yang
+ * sedang berjalan sampai komit), pernyataan kedua (pembacaan baru setelah kunci) membatalkan batch (`CAS_FAIL_SQL`)
+ * bila kini ada firmware hidup atau profil di draf `settings.json` terbaru yang menyebut Merk itu.
+ */
+export function brandRemoveGuardStmts(db: Preparer, brandId: string): DbStatement[] {
+  return [
+    db.prepare('SELECT id FROM brands WHERE id = ? FOR UPDATE').bind(brandId),
+    db
+      .prepare(
+        `SELECT CASE WHEN (SELECT COUNT(*) FROM cl_firmwares WHERE brand = ? AND removed_at = '') = 0 AND (SELECT COUNT(*) FROM cl_files f JOIN cl_revisions r ON r.file_id = f.id AND r.seq = f.head_rev WHERE f.path_key = ? AND f.removed_at = '' AND JSON_SEARCH(CONVERT(r.text_body USING utf8mb4), 'one', ?, NULL, '$.profiles[*].brandId') IS NOT NULL) = 0 THEN 1 ELSE ${CAS_FAIL_SQL} END AS guard_ok`,
+      )
+      .bind(brandId, pathKey(SETTINGS_PATH), brandId),
+  ];
+}
+
+/**
+ * Apakah Merk `brandId` masih dipakai Country Lock: punya firmware hidup, atau disebut `profiles[].brandId` di draf
+ * `settings.json` terbaru. Pembacaan profil sengaja longgar (JSON apa adanya, tanpa validasi skema): dokumen skema 1 atau
+ * yang rusak tidak menyebut profil sehingga tidak menahan siapa pun.
+ */
+export async function brandUsedByCountryLock(db: Preparer, brandId: string): Promise<boolean> {
+  const firmware = await db
+    .prepare("SELECT 1 AS ok FROM cl_firmwares WHERE brand = ? AND removed_at = '' LIMIT 1")
+    .bind(brandId)
+    .first<Row>();
+  if (firmware !== null) return true;
+  const row = await db
+    .prepare(
+      "SELECT r.text_body FROM cl_files f JOIN cl_revisions r ON r.file_id = f.id AND r.seq = f.head_rev WHERE f.path_key = ? AND f.removed_at = ''",
+    )
+    .bind(pathKey(SETTINGS_PATH))
+    .first<Row>();
+  if (row === null || row.text_body === null) return false;
+  try {
+    const root: unknown = JSON.parse(text(row.text_body));
+    const profiles = (root as { profiles?: unknown } | null)?.profiles;
+    return (
+      Array.isArray(profiles) &&
+      profiles.some((p) => (p as { brandId?: unknown } | null)?.brandId === brandId)
+    );
+  } catch {
+    return false;
+  }
 }
 
 // --- Bundel: pembacaan massal, sidik jari draf, dan penulisan -------------------------------------------------------
@@ -474,7 +597,7 @@ const FILES_FP_EXPR = fingerprintOf("CONCAT_WS('|', f.id, f.head_rev, r.sha256)"
 const FILES_FP_FROM =
   "FROM cl_files f JOIN cl_revisions r ON r.file_id = f.id AND r.seq = f.head_rev WHERE f.removed_at = ''";
 const FIRMWARES_FP_EXPR = fingerprintOf(
-  "CONCAT_WS('|', id, brand, code, label, IFNULL(script_path, ''), parallel, sort, updated_at)",
+  "CONCAT_WS('|', id, brand, code, label, IFNULL(script_path, ''), sort, updated_at)",
 );
 const FIRMWARES_FP_FROM = "FROM cl_firmwares WHERE removed_at = ''";
 

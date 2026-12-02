@@ -36,8 +36,9 @@ const importMode = (ip: string) => ({
   connectVia: 'Target' as const,
   interfaceBridge: 'b'.repeat(60),
 });
-const importBrand = (label: string) => ({
-  label,
+const importProfile = (brandId: string, driver: 'mikrotik' | 'ubiquiti') => ({
+  brandId,
+  driver,
   username: 'u'.repeat(60),
   password: 'p'.repeat(60),
   web: `http://${'w'.repeat(100)}/{ip}`,
@@ -94,7 +95,7 @@ const WORST: Inputs = {
   // JSON per karakter). Muatan lebih besar ditolak VALIDATION oleh validator, bukan 413, sehingga klien memecah impor.
   'clImport.run': {
     settings: {
-      schema: 1,
+      schema: 2,
       router: {
         ip: '10.0.0.1',
         username: 'admin',
@@ -102,18 +103,18 @@ const WORST: Inputs = {
         interfaceBridge: 'b',
       },
       network: { computerIp: '10.0.0.5', prefixLength: 24 },
-      brands: {
-        mikrotik: importBrand('Mikrotik'),
-        ubiquiti: importBrand('Ubiquiti'),
-      },
+      profiles: [
+        importProfile('a'.repeat(100), 'mikrotik'),
+        importProfile('b'.repeat(100), 'ubiquiti'),
+      ],
     },
     scripts: longList(4, (index) => ({
       path: `${'p'.repeat(190)}${index}.rsc`,
       text: '"'.repeat(100_000),
-      brand: 'mikrotik' as const,
+      brandId: 'a'.repeat(100),
     })),
     firmwares: longList(200, (index) => ({
-      brand: 'ubiquiti' as const,
+      brandId: 'b'.repeat(100),
       code: `${'c'.repeat(FIRMWARE_CODE_MAX - 4)}${String(index).padStart(4, '0')}`,
       label: 'l'.repeat(120),
       scriptPath: `${'p'.repeat(190)}0.rsc`,
@@ -121,11 +122,10 @@ const WORST: Inputs = {
   },
   'clFirmwares.save': {
     id: UUID,
-    brand: 'ubiquiti',
+    brandId: UUID,
     code: 'c'.repeat(FIRMWARE_CODE_MAX),
     label: text(120),
     scriptPath: 'p'.repeat(CL_PATH_MAX),
-    parallel: true,
     sort: 999_999_999,
     expectedUpdatedAt: STAMP,
   },

@@ -10,7 +10,7 @@ import type {
   StatusBatchInput,
 } from './batch';
 import type { BuAssignment, BuPermissionMap } from './business-units';
-import type { ClBrand, ClFileRole, ClIssue, ClSettings } from './countrylock-bundle';
+import type { ClDriver, ClFileRole, ClIssue, ClSettings } from './countrylock-bundle';
 import type {
   DashboardOptionsDto,
   DashboardOptionsInput,
@@ -926,6 +926,8 @@ export interface ItemDto extends ItemSummaryDto {
   detail: string;
   /** Kode firmware Country Lock (daftar dinamis `cl_firmwares`); '' = belum diisi atau bukan item Country lock. */
   firmware: string;
+  /** Tipe boleh di-inject paralel di aplikasi desktop (Multi-Device); hanya bermakna bila `isCountryLock`, selain itu false. */
+  parallelInject: boolean;
   /** Item wajib foto bukti pada Catat Serial (spek 2026-11-18); `proofMin` selalu 1 bila tidak wajib. */
   proofRequired: boolean;
   /** Jumlah foto bukti minimum (1 sampai `SERIAL_PROOF_LIMITS.perEntryMax`). */
@@ -950,6 +952,11 @@ export interface SaveItemInput {
    * lock atau kodenya tak berlaku bagi merk baru.
    */
   firmware?: string;
+  /**
+   * Boleh inject paralel (Multi-Device desktop); tidak dikirim = tak diubah (klien lama), item baru = false. Selalu
+   * disimpan false bila item bukan Country lock (nilai dikirim diabaikan, bukan galat).
+   */
+  parallelInject?: boolean;
   /** Wajib foto bukti; tidak dikirim = tak diubah (klien lama), item baru = false. */
   proofRequired?: boolean;
   /** Minimum foto (1 sampai 5); tidak dikirim = tak diubah, item baru = 1; disimpan 1 bila `proofRequired` salah. */
@@ -2029,8 +2036,8 @@ export interface ClFileDto {
   /** Berkas sudah dihapus (riwayatnya tetap). */
   removed: boolean;
   /**
-   * Hanya berkas peran `router` (dan tak terhapus): kode firmware yang skripnya merujuk `/temp/<nama dasar berkas>`
-   * (urut abjad; kosong = tak dirujuk skrip mana pun). Tidak ada untuk berkas lain.
+   * Hanya berkas peran `router` (dan tak terhapus): firmware yang skripnya merujuk `/temp/<nama dasar berkas>`, tiap
+   * entri `<Merk> / <kode>` (urut abjad; kosong = tak dirujuk skrip mana pun). Tidak ada untuk berkas lain.
    */
   usedBy?: string[];
 }
@@ -2117,15 +2124,19 @@ export interface FinishClUploadInput {
 /** Satu firmware Country Lock (daftar dinamis, spek §5.2); `inUseCount` = item hidup yang memakainya. */
 export interface ClFirmwareDto {
   id: string;
-  brand: ClBrand;
+  /** Id Merk pemilik firmware (`brands.id`). */
+  brandId: string;
+  /** Nama Merk saat ini; kosong bila `unmapped`. */
+  brandName: string;
   code: string;
   label: string;
   /** Jalur berkas skrip (role `script`) di draf; `null` = belum punya skrip. */
   scriptPath: string | null;
-  parallel: boolean;
   sort: number;
   inUseCount: number;
   updatedAt: string;
+  /** Nilai Merk tersimpan bukan id Merk hidup (data lama yang belum terpetakan): tampil "Merk belum dipetakan". */
+  unmapped?: boolean;
 }
 
 export interface ClFirmwareOptionDto {
@@ -2133,33 +2144,57 @@ export interface ClFirmwareOptionDto {
   label: string;
 }
 
+/** Salah satu wajib: `brandId` menang; `brand` (klien lama) diterjemahkan lewat kunci Merk. */
 export interface ListClFirmwareOptionsInput {
-  brand: ClBrand;
+  brand?: ClDriver;
+  brandId?: string;
 }
 
 export interface SaveClFirmwareInput {
   /** Tanpa `id` = firmware baru. */
   id?: string;
-  brand: ClBrand;
+  brandId: string;
   code: string;
   label: string;
   scriptPath: string | null;
-  parallel: boolean;
   sort: number;
   expectedUpdatedAt?: string;
+}
+
+/** Pilihan Merk (hanya Merk hidup) untuk form admin Country Lock. */
+export interface ClBrandOptionDto {
+  id: string;
+  name: string;
+  status: 'active' | 'inactive';
+}
+
+export interface ListClBrandOptionsInput {
+  query?: string;
+  /** Maks. 20 id: hanya meresolusi nama nilai terpilih (`query`/`cursor`/`limit` diabaikan). */
+  ids?: string[];
+  cursor?: string;
+  /** 1-100, bawaan 50. */
+  limit?: number;
+}
+
+export interface ListClBrandOptionsOutput {
+  items: ClBrandOptionDto[];
+  next: string | null;
 }
 
 export interface RemoveClFirmwareInput {
   id: string;
 }
 
-/** Firmware dalam foto bundel (tanpa id/urutan: mengikuti manifest). */
+/** Firmware dalam foto bundel (tanpa id/urutan: mengikuti manifest skema 2). */
 export interface ClBundleFirmwareDto {
-  brand: ClBrand;
+  /** Id Merk (`brands.id`) yang tersimpan di manifest. */
+  brandId: string;
+  /** Nama Merk saat ini, diselesaikan server saat dibaca (bukan bagian manifest); kosong bila Merk sudah terhapus. */
+  brandName: string;
   code: string;
   label: string;
   scriptPath: string | null;
-  parallel: boolean;
 }
 
 /** Hasil validasi draf: berkas hidup, firmware, temuan, hash kandidat bundel, dan apakah berbeda dari bundel terbit terakhir. */
@@ -2210,9 +2245,11 @@ export interface ReactivateClBundleInput {
  * `CL_IMPORT_MAX_JSON_BYTES`; impor lebih besar dipecah klien ke beberapa panggilan (idempoten: berkas yang sudah ada dilewati).
  */
 export interface ImportClInput {
+  /** Pengaturan skema 2: tiap `profiles[].brandId` harus Merk hidup. */
   settings: ClSettings;
-  scripts: { path: string; text: string; brand: ClBrand }[];
-  firmwares: { brand: ClBrand; code: string; label: string; scriptPath: string | null }[];
+  /** `brandId` = id Merk (hidup) pemilik skrip. */
+  scripts: { path: string; text: string; brandId: string }[];
+  firmwares: { brandId: string; code: string; label: string; scriptPath: string | null }[];
 }
 
 export interface ImportClResult {
@@ -2548,6 +2585,7 @@ export interface ApiContract {
   'clFiles.revert': { input: RevertClFileInput; output: ClFileDetailDto };
   'clFirmwares.list': { input: null; output: ClFirmwareDto[] };
   'clFirmwares.options': { input: ListClFirmwareOptionsInput; output: ClFirmwareOptionDto[] };
+  'clBrands.options': { input: ListClBrandOptionsInput; output: ListClBrandOptionsOutput };
   'clFirmwares.save': { input: SaveClFirmwareInput; output: ClFirmwareDto };
   'clFirmwares.remove': { input: RemoveClFirmwareInput; output: null };
   'clUploads.start': { input: StartClUploadInput; output: ClUploadSessionDto };

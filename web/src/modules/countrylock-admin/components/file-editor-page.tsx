@@ -33,6 +33,7 @@ import { fileQueryOptions, useAfterUpload, useRemoveFile, useSaveFile } from '..
 import { BinaryUploadDialog } from './binary-upload';
 import { CodeEditor } from './code-editor';
 import { HistoryPanel } from './history-panel';
+import { ScriptPanel } from './script-panel';
 import { UsedBy } from './used-by';
 
 const MESSAGE_MAX = 200;
@@ -228,6 +229,7 @@ export function FileEditorPage({ fileId, onBack }: FileEditorPageProps) {
         readOnly={settingsFile}
         label={`Isi ${file.path}`}
       />
+      {file.role === 'script' ? <ScriptPanel path={file.path} text={text} canEdit /> : null}
       {settingsFile ? null : (
         <div className="space-y-1.5">
           <Label htmlFor="cl-save-message">Catatan perubahan (opsional)</Label>
@@ -282,7 +284,7 @@ export function FileEditorPage({ fileId, onBack }: FileEditorPageProps) {
           {
             id: 'upload',
             action: 'upload',
-            label: 'Unggah versi baru',
+            label: 'Ganti berkas',
             primary: true,
             hidden: isText,
             onSelect: () => setUploadOpen(true),

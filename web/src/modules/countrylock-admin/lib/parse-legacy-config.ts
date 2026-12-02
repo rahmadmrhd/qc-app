@@ -6,13 +6,19 @@ import {
 } from '@countrylock/config';
 import type { ImportClInput } from '@shared/contract';
 import {
-  type ClBrand,
-  type ClBrandSettings,
+  type ClDriver,
+  type ClProfile,
   type ClSettings,
   validateClPath,
 } from '@shared/countrylock-bundle';
 
-const BRANDS: readonly ClBrand[] = ['mikrotik', 'ubiquiti'];
+const DRIVERS: readonly ClDriver[] = ['mikrotik', 'ubiquiti'];
+
+/**
+ * Id Merk (Data Item) yang dipilih admin untuk tiap driver config.QC lama; `config.QC` hanya mengenal dua driver tetap,
+ * jadi identitas Merk-nya harus dipilih. Nilai kosong = belum dipilih (permintaan belum boleh dikirim).
+ */
+export type LegacyBrandIds = Record<ClDriver, string>;
 const FALLBACK_BRIDGE = 'bridge1';
 
 /** Jaringan komputer operator: tidak ada di `config.QC`, jadi harus diisi admin (keputusan pemilik 2026-11-28). */
@@ -106,7 +112,9 @@ function stripStrayParens(text: string): { cleaned: string; lines: number[] } {
   return { cleaned: out, lines };
 }
 
-function defaultBrand(brand: ClBrand, config: CountryLockConfig): ClBrandSettings {
+type ProfileBody = Omit<ClProfile, 'brandId'>;
+
+function defaultBrand(brand: ClDriver, config: CountryLockConfig): ProfileBody {
   const bridge = config.server.interfaceBridge || FALLBACK_BRIDGE;
   const mode = {
     ip: '',
@@ -116,14 +124,14 @@ function defaultBrand(brand: ClBrand, config: CountryLockConfig): ClBrandSetting
   };
   return brand === 'mikrotik'
     ? {
-        label: 'Mikrotik',
+        driver: 'mikrotik',
         username: 'admin',
         password: '',
         web: 'http://{ip}/',
         modes: { single: mode, multi: mode },
       }
     : {
-        label: 'Ubiquiti',
+        driver: 'ubiquiti',
         username: 'ubnt',
         password: 'ubnt',
         web: 'https://{ip}/',
@@ -131,9 +139,9 @@ function defaultBrand(brand: ClBrand, config: CountryLockConfig): ClBrandSetting
       };
 }
 
-function mapBrand(brand: BrandConfig): ClBrandSettings {
+function mapBrand(driver: ClDriver, brand: BrandConfig): ProfileBody {
   return {
-    label: brand.label,
+    driver,
     username: brand.username,
     password: brand.password,
     web: brand.web,
@@ -196,6 +204,7 @@ function parseOrFail(configText: string): {
 export function parseLegacyConfig(
   configText: string,
   files: readonly { path: string; text: string }[],
+  brandIds: LegacyBrandIds,
 ): LegacyParseResult {
   const { parsed, problems } = parseOrFail(configText);
   if (!parsed) return { request: null, problems, notes: [] };
@@ -227,7 +236,7 @@ export function parseLegacyConfig(
   const firmwares: ImportClInput['firmwares'] = [];
   const scriptPaths = new Set<string>();
 
-  for (const brand of BRANDS) {
+  for (const brand of DRIVERS) {
     const brandConfig = config.brands[brand];
     if (!brandConfig) continue;
     const folder =
@@ -263,11 +272,16 @@ export function parseLegacyConfig(
           used.add(baseName(match.path).toLowerCase());
           if (!scriptPaths.has(candidate)) {
             scriptPaths.add(candidate);
-            scripts.push({ path: candidate, text: match.text, brand });
+            scripts.push({ path: candidate, text: match.text, brandId: brandIds[brand] });
           }
         }
       }
-      firmwares.push({ brand, code: firmware.code, label: firmware.label, scriptPath });
+      firmwares.push({
+        brandId: brandIds[brand],
+        code: firmware.code,
+        label: firmware.label,
+        scriptPath,
+      });
     }
   }
 
@@ -281,21 +295,20 @@ export function parseLegacyConfig(
 
   const routerIp = config.server.ip;
   const settings: LegacyImportRequest['settings'] = {
-    schema: 1,
+    schema: 2,
     router: {
       ip: routerIp,
       username: config.server.username,
       password: config.server.password,
       interfaceBridge: config.server.interfaceBridge || FALLBACK_BRIDGE,
     },
-    brands: {
-      mikrotik: config.brands.mikrotik
-        ? mapBrand(config.brands.mikrotik)
-        : defaultBrand('mikrotik', config),
-      ubiquiti: config.brands.ubiquiti
-        ? mapBrand(config.brands.ubiquiti)
-        : defaultBrand('ubiquiti', config),
-    },
+    // Selalu dua profil (satu per driver); driver yang tak ada di config.QC memakai nilai bawaan.
+    profiles: DRIVERS.map((driver) => ({
+      brandId: brandIds[driver],
+      ...(config.brands[driver]
+        ? mapBrand(driver, config.brands[driver])
+        : defaultBrand(driver, config)),
+    })),
   };
   return { request: { settings, scripts, firmwares }, problems, notes };
 }

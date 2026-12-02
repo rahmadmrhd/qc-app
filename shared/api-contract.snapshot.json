@@ -352,6 +352,18 @@
     "status": 200
   },
   {
+    "id": "clBrands.options",
+    "verb": "GET",
+    "path": "/countrylock/brand-options",
+    "query": {
+      "cursor": "string",
+      "ids": "list",
+      "limit": "number",
+      "query": "string"
+    },
+    "status": 200
+  },
+  {
     "id": "clBundles.draft",
     "verb": "GET",
     "path": "/countrylock/draft",
@@ -439,7 +451,8 @@
     "verb": "GET",
     "path": "/countrylock/firmware-options",
     "query": {
-      "brand": "string"
+      "brand": "string",
+      "brandId": "string"
     },
     "status": 200
   },

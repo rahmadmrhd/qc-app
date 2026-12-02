@@ -22,7 +22,7 @@ import {
 } from '@shared/countrylock-bundle';
 import { clFileSnapshot } from './audit';
 import { storeBlob } from './blob-store';
-import { assertRoomForNewFile, loadClFileDto } from './files-service';
+import { assertNoPathClash, assertRoomForNewFile, loadClFileDto } from './files-service';
 import { sha256Hex } from './hash';
 import {
   advanceHeadStmt,
@@ -33,6 +33,7 @@ import {
   getRevision,
   insertFileStmt,
   insertRevisionStmt,
+  pathClashGuardStmts,
 } from './repo';
 import { settingsRoleProblem } from './validate';
 
@@ -155,7 +156,10 @@ export async function startClUpload(
       path: 'Berkas teks tidak dapat diganti dengan biner',
     });
   }
-  if (existing === null) await assertRoomForNewFile(env, 'path');
+  if (existing === null) {
+    await assertRoomForNewFile(env, 'path');
+    await assertNoPathClash(env, input.path, 'path');
+  }
   const chunkBytes = options.chunkBytes ?? CL_CHUNK_BYTES;
   const now = nowIso(env);
   const id = newId();
@@ -333,7 +337,10 @@ export async function finishClUpload(
     return loadClFileDto(env, existing.id);
   }
 
-  if (existing === null) await assertRoomForNewFile(env, 'path');
+  if (existing === null) {
+    await assertRoomForNewFile(env, 'path');
+    await assertNoPathClash(env, session.path, 'path');
+  }
   // Biner disimpan LEBIH DULU: baris yang merujuknya tak pernah ada tanpa blob di Drive.
   await storeBlob(env, { sha256, bytes });
 
@@ -362,7 +369,11 @@ export async function finishClUpload(
       createdAt: now,
       updatedAt: now,
     };
-    statements.push(insertFileStmt(env.DB, file), insertRevisionStmt(env.DB, revision));
+    statements.push(
+      ...pathClashGuardStmts(env.DB, [session.path]),
+      insertFileStmt(env.DB, file),
+      insertRevisionStmt(env.DB, revision),
+    );
     audit = writeAudit(env.DB, {
       ts: now,
       actor: actor.email,

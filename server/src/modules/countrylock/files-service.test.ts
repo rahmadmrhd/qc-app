@@ -1,4 +1,6 @@
 import { beforeEach, describe, expect, test } from 'bun:test';
+import { settingsV1Json, settingsV2Json } from '@server-test/countrylock-settings';
+import { brandIdOf, seedBrand } from '@server-test/item-fixtures';
 import { createTestEnv, type TestEnv } from '@server-test/test-env';
 import { CL_FILES_MAX } from '@shared/countrylock-bundle';
 import {
@@ -173,6 +175,90 @@ describe('saveClFile', () => {
     expect(wrongRole.code).toBe('VALIDATION');
     const wrongPath = await errorOf(save({ path: 'lain.json', role: 'settings', text: '{}' }));
     expect(wrongPath.code).toBe('VALIDATION');
+  });
+
+  test('settings.json: profil Merk hidup diterima; Merk tak dikenal atau terhapus ditolak (VALIDATION di field text); skema 1 ditolak', async () => {
+    await seedBrand(env, 'Mikrotik');
+    await seedBrand(env, 'Ubiquiti');
+    const ok = await save({
+      path: 'settings.json',
+      role: 'settings',
+      text: settingsV2Json([{ brandId: brandIdOf('Mikrotik') }]),
+    });
+    expect(ok.headRev).toBe(1);
+
+    const unknown = await errorOf(
+      save({
+        path: 'settings.json',
+        role: 'settings',
+        text: settingsV2Json([
+          { brandId: brandIdOf('Mikrotik') },
+          { brandId: 'tidak-ada', driver: 'ubiquiti' },
+        ]),
+        baseSeq: 1,
+      }),
+    );
+    expect(unknown.code).toBe('VALIDATION');
+    expect(unknown.message).toBe('Merk pada profil tidak ditemukan');
+
+    await env.DB.prepare("UPDATE brands SET deleted_at = '2026-11-28T00:00:00.000Z' WHERE id = ?")
+      .bind(brandIdOf('Ubiquiti'))
+      .run();
+    const deleted = await errorOf(
+      save({
+        path: 'settings.json',
+        role: 'settings',
+        text: settingsV2Json([{ brandId: brandIdOf('Ubiquiti'), driver: 'ubiquiti' }]),
+        baseSeq: 1,
+      }),
+    );
+    expect(deleted.code).toBe('VALIDATION');
+
+    const legacy = await errorOf(
+      save({ path: 'settings.json', role: 'settings', text: settingsV1Json(), baseSeq: 1 }),
+    );
+    expect(legacy.code).toBe('VALIDATION');
+    expect((await getClFile(env, { id: ok.id })).headRev).toBe(1);
+  });
+
+  test('revert settings.json ke revisi yang profilnya menunjuk Merk yang kini terhapus ditolak', async () => {
+    await seedBrand(env, 'Mikrotik');
+    await seedBrand(env, 'Ubiquiti');
+    const first = await save({
+      path: 'settings.json',
+      role: 'settings',
+      text: settingsV2Json([{ brandId: brandIdOf('Ubiquiti'), driver: 'ubiquiti' }]),
+    });
+    await save({
+      path: 'settings.json',
+      role: 'settings',
+      text: settingsV2Json([{ brandId: brandIdOf('Mikrotik') }]),
+      baseSeq: 1,
+    });
+    await env.DB.prepare("UPDATE brands SET deleted_at = '2026-11-28T00:00:00.000Z' WHERE id = ?")
+      .bind(brandIdOf('Ubiquiti'))
+      .run();
+    const error = await errorOf(revertClFile(env, { id: first.id, seq: 1, baseSeq: 2 }, ACTOR));
+    expect(error.code).toBe('VALIDATION');
+  });
+
+  test('jalur bentrok berkas-lawan-folder dengan berkas hidup lain ditolak, tak peka huruf besar/kecil; berkas terhapus tak menghalangi', async () => {
+    const file = await save({ path: 'os/boot.cfg' });
+    for (const path of ['os', 'OS', 'os/boot.cfg/dalam.rsc', 'Os/BOOT.cfg/x']) {
+      const error = await errorOf(save({ path }));
+      expect(error.code).toBe('VALIDATION');
+      expect(error.message).toBe('Jalur bentrok dengan berkas atau folder lain');
+    }
+    // Folder dan berkas yang tak bersinggungan (awalan teks sama saja, bukan folder) tetap boleh.
+    expect((await save({ path: 'os2/boot.cfg' })).headRev).toBe(1);
+    expect((await save({ path: 'os/lain.cfg' })).headRev).toBe(1);
+    await removeClFile(env, { id: file.id }, ACTOR);
+    await removeClFile(
+      env,
+      { id: (await listClFiles(env)).find((entry) => entry.path === 'os/lain.cfg')?.id ?? '' },
+      ACTOR,
+    );
+    expect((await save({ path: 'os' })).headRev).toBe(1);
   });
 
   test('remove lalu simpan path sama membuat berkas baru (id beda), revisi lama tetap', async () => {

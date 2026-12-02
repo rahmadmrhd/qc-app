@@ -116,9 +116,9 @@ describe('firmware item', () => {
   test('pindah merk dengan kode yang sama dan hidup di merk baru: lolos dan kode tetap (M7)', async () => {
     const now = '2026-11-18T00:00:00.000Z';
     await env.DB.prepare(
-      "INSERT INTO cl_firmwares (id, brand, code, label, script_path, parallel, sort, removed_at, created_at, updated_at) VALUES ('fw-mt-wa', 'mikrotik', 'WA', 'WA', NULL, 0, 900, '', ?, ?)",
+      "INSERT INTO cl_firmwares (id, brand, code, label, script_path, sort, removed_at, created_at, updated_at) VALUES ('fw-mt-wa', ?, 'WA', 'WA', NULL, 900, '', ?, ?)",
     )
-      .bind(now, now)
+      .bind(brandIdOf('Mikrotik'), now, now)
       .run();
     const created = (await create({ ...base, firmware: 'WA' })).json;
     const moved = await update(created, {
@@ -149,8 +149,10 @@ describe('firmware item', () => {
     }
     // Item terhapus tak menahan penghapusan firmware: hapus 'XW' langsung lewat tabel (jalur admin = tak menghitung item terhapus).
     await env.DB.prepare(
-      "UPDATE cl_firmwares SET removed_at = '2026-11-18T01:00:00.000Z' WHERE brand = 'ubiquiti' AND code = 'XW'",
-    ).run();
+      "UPDATE cl_firmwares SET removed_at = '2026-11-18T01:00:00.000Z' WHERE brand = ? AND code = 'XW'",
+    )
+      .bind(brandIdOf('Ubiquiti'))
+      .run();
     env.clock.advance(1000);
     const restoredGone = await rest.post(`/items/${withGone.id as string}/restore`);
     expect(restoredGone.status).toBe(200);
@@ -163,6 +165,43 @@ describe('firmware item', () => {
       .bind(withGone.id as string)
       .first<{ after_json: string }>();
     expect(audit?.after_json).toContain('"firmware":""');
+  });
+
+  test('Merk bernama bebas (bukan Mikrotik/Ubiquiti) memilih firmware miliknya; firmware Merk lain ditolak', async () => {
+    const acme = await seedBrand(env, 'Acme Wireless');
+    const now = '2026-11-28T00:00:00.000Z';
+    await env.DB.prepare(
+      "INSERT INTO cl_firmwares (id, brand, code, label, script_path, sort, removed_at, created_at, updated_at) VALUES ('fw-acme', ?, 'ACME1', 'Acme 1', NULL, 10, '', ?, ?)",
+    )
+      .bind(acme, now, now)
+      .run();
+    const ok = await create({ ...base, brandId: acme, model: 'Acme-1', firmware: 'ACME1' });
+    expect(ok.response.status).toBe(201);
+    expect(ok.json.firmware).toBe('ACME1');
+    const foreign = await create({ ...base, brandId: acme, model: 'Acme-2', firmware: 'WA' });
+    expect(foreign.response.status).toBe(422);
+    const inverse = await create({ ...base, model: 'Ubnt-9', firmware: 'ACME1' });
+    expect(inverse.response.status).toBe(422);
+  });
+
+  test('mengganti nama Merk tidak mengosongkan firmware pada simpan maupun pulihkan', async () => {
+    const created = (await create({ ...base, firmware: 'WA' })).json;
+    await env.DB.prepare(
+      "UPDATE brands SET name = 'Ubiquiti Networks', `key` = 'ubiquiti networks' WHERE id = ?",
+    )
+      .bind(brandIdOf('Ubiquiti'))
+      .run();
+    const saved = await update(created, { ...base, detail: 'setelah ganti nama' });
+    expect(saved.response.status).toBe(200);
+    expect(saved.json.firmware).toBe('WA');
+    env.clock.advance(1000);
+    expect(
+      (await rest.patch(`/items/${created.id as string}`, { body: { status: 'inactive' } })).status,
+    ).toBe(200);
+    expect((await rest.del(`/items/${created.id as string}`)).status).toBe(200);
+    env.clock.advance(1000);
+    const restored = await rest.post(`/items/${created.id as string}/restore`);
+    expect(await jsonOf(restored)).toMatchObject({ firmware: 'WA' });
   });
 
   test('mengubah hanya firmware dihitung sebagai perubahan (updatedAt naik)', async () => {

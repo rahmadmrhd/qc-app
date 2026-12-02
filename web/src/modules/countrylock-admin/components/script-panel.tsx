@@ -1,0 +1,197 @@
+import type { ClFileDto } from '@shared/contract';
+import { analyzeScript, type ClIssue, scriptIssues } from '@shared/countrylock-bundle';
+import { useQuery } from '@tanstack/react-query';
+import { Link } from '@tanstack/react-router';
+import { useMemo, useState } from 'react';
+import { Alert, AlertDescription } from '@/components/ui/alert';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { baseNameOf } from '../lib/file-tree';
+import { draftQueryOptions, filesQueryOptions, useAfterUpload } from '../queries';
+import { AddFileDialog } from './add-file-dialog';
+import { BinaryUploadDialog } from './binary-upload';
+
+/**
+ * Temuan yang bisa dihitung langsung dari isi skrip (`scriptIssues`). Untuk jenis-jenis ini yang menentukan adalah isi
+ * editor yang BELUM disimpan, jadi temuan server berkode sama diabaikan: ia dihitung dari revisi tersimpan dan bisa basi
+ * (mis. sesaat setelah Simpan, sebelum draf dimuat ulang).
+ */
+const LIVE_CODES: ReadonlySet<string> = new Set([
+  'PLACEHOLDER_UNKNOWN',
+  'TEMP_REF_MISSING',
+  'ARP_FLUSH_GLOBAL',
+]);
+
+export interface ScriptPanelProps {
+  /** Jalur skrip yang sedang dibuka (berkas role skrip). */
+  path: string;
+  /** Isi editor saat ini, termasuk yang belum disimpan. */
+  text: string;
+  /** Boleh mengunggah/mengganti berkas router (`countrylock: edit`). */
+  canEdit: boolean;
+}
+
+/**
+ * Panel di bawah editor skrip: placeholder yang dipakai (yang tak dikenal ditandai), berkas `/temp/<nama>` yang dirujuk
+ * beserta statusnya di bundel (ada = tautan + Ganti; belum ada = Unggah), dan peringatan/galat untuk berkas ini. Dihitung
+ * langsung dari teks editor lewat fungsi yang sama dengan validasi terbit, digabung dengan temuan server berjalur sama
+ * dari draf bundel tanpa duplikat. Draf yang belum termuat atau gagal = hanya temuan langsung.
+ */
+export function ScriptPanel({ path, text, canEdit }: ScriptPanelProps) {
+  const files = useQuery(filesQueryOptions());
+  const draft = useQuery(draftQueryOptions());
+  const afterUpload = useAfterUpload();
+  const [uploadName, setUploadName] = useState<string | null>(null);
+  const [replaceTarget, setReplaceTarget] = useState<ClFileDto | null>(null);
+
+  const analysis = useMemo(() => analyzeScript(text), [text]);
+  // Rujukan /temp/<nama> dicocokkan dengan nama dasar berkas router di folder mana pun (seperti validasi server).
+  const routerByName = useMemo(() => {
+    const map = new Map<string, ClFileDto>();
+    for (const file of files.data ?? []) {
+      if (!file.removed && file.role === 'router') map.set(baseNameOf(file.path), file);
+    }
+    return map;
+  }, [files.data]);
+
+  const issues = useMemo(() => {
+    // Daftar berkas belum termuat: jangan menuduh semua rujukan /temp hilang.
+    const live = scriptIssues(path, analysis, new Set(routerByName.keys())).filter(
+      (issue) => files.data !== undefined || issue.code !== 'TEMP_REF_MISSING',
+    );
+    const fromServer = (draft.data?.issues ?? []).filter(
+      (issue) => issue.path === path && !LIVE_CODES.has(issue.code),
+    );
+    const seen = new Set<string>();
+    const merged: ClIssue[] = [];
+    for (const issue of [...live, ...fromServer]) {
+      const key = `${issue.code}\u0000${issue.message}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      merged.push(issue);
+    }
+    return merged.sort((a, b) => Number(b.severity === 'error') - Number(a.severity === 'error'));
+  }, [path, analysis, routerByName, files.data, draft.data]);
+
+  return (
+    <section
+      aria-label="Rujukan dan peringatan skrip"
+      className="space-y-3 rounded-md border bg-muted/30 p-3 text-sm"
+    >
+      <p className="font-medium">Yang dirujuk skrip ini</p>
+      <div className="space-y-1">
+        <p className="text-xs text-muted-foreground">Placeholder</p>
+        {analysis.placeholders.length === 0 ? (
+          <p className="text-muted-foreground">Tidak memakai placeholder.</p>
+        ) : (
+          <ul className="flex flex-wrap gap-1.5">
+            {analysis.placeholders.map((item) => (
+              <li key={item.name}>
+                {item.known ? (
+                  <Badge variant="soft" color="info">{`{${item.name}}`}</Badge>
+                ) : (
+                  <Badge variant="soft" color="destructive">
+                    {`{${item.name}} tidak dikenal`}
+                  </Badge>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+      <div className="space-y-1">
+        <p className="text-xs text-muted-foreground">
+          Berkas router yang dirujuk (dikirim ke folder transfer /temp di router jump)
+        </p>
+        {analysis.tempRefs.length === 0 ? (
+          <p className="text-muted-foreground">Tidak merujuk berkas /temp.</p>
+        ) : (
+          <ul className="space-y-1.5">
+            {analysis.tempRefs.map((name) => {
+              const existing = routerByName.get(name);
+              return (
+                <li key={name} className="flex flex-wrap items-center gap-2">
+                  <code className="text-xs">{`/temp/${name}`}</code>
+                  {existing === undefined ? (
+                    files.data === undefined ? (
+                      <span className="text-muted-foreground">Memeriksa bundel…</span>
+                    ) : (
+                      <>
+                        <span className="text-warning-text">Belum ada di bundel</span>
+                        {canEdit ? (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            color="primary"
+                            aria-label={`Unggah ${name}`}
+                            onClick={() => setUploadName(name)}
+                          >
+                            Unggah
+                          </Button>
+                        ) : null}
+                      </>
+                    )
+                  ) : (
+                    <>
+                      <Link
+                        to="/countrylock/files/$fileId"
+                        params={{ fileId: existing.id }}
+                        className="text-success-text underline"
+                      >
+                        {`Ada: ${existing.path}`}
+                      </Link>
+                      {canEdit && existing.kind === 'binary' ? (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          color="secondary"
+                          aria-label={`Ganti ${name}`}
+                          onClick={() => setReplaceTarget(existing)}
+                        >
+                          Ganti
+                        </Button>
+                      ) : null}
+                    </>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </div>
+      {issues.length === 0 ? null : (
+        <ul className="space-y-2" aria-label="Peringatan skrip">
+          {issues.map((issue) => (
+            <li key={`${issue.code}\u0000${issue.message}`}>
+              <Alert color={issue.severity === 'error' ? 'destructive' : 'warning'}>
+                <AlertDescription>{issue.message}</AlertDescription>
+              </Alert>
+            </li>
+          ))}
+        </ul>
+      )}
+      <AddFileDialog
+        open={uploadName !== null}
+        onOpenChange={(next) => {
+          if (!next) setUploadName(null);
+        }}
+        area="router"
+        folder=""
+        mode="upload"
+        initialName={uploadName ?? ''}
+        onCreated={() => undefined}
+      />
+      <BinaryUploadDialog
+        open={replaceTarget !== null}
+        onOpenChange={(next) => {
+          if (!next) setReplaceTarget(null);
+        }}
+        {...(replaceTarget === null ? {} : { fixedPath: replaceTarget.path })}
+        title="Ganti berkas"
+        onUploaded={afterUpload}
+      />
+    </section>
+  );
+}
