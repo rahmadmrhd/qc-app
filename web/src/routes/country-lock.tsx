@@ -1,5 +1,6 @@
 import { createFileRoute, Link } from '@tanstack/react-router';
 import { AppShell } from '@/app/shell/app-shell';
+import { BundleSyncChip } from '@/app/shell/bundle-sync-chip';
 import { UiUpdateBanner } from '@/app/shell/ui-update-banner';
 import { PageContent } from '@/components/page/page-container';
 import { ApiError } from '@/lib/api/api-error';
@@ -78,6 +79,7 @@ function CountryLockRoute() {
               Masuk
             </Link>
           )}
+          <BundleSyncChip />
           <ThemeToggle />
         </div>
       </header>

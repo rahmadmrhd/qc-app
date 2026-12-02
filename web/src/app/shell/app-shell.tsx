@@ -26,6 +26,7 @@ import { ApiDeprecatedBanner } from '../pwa/api-deprecated-banner';
 import { locationAwareOf, pageWidthOf } from '../route-meta';
 import { AppBreadcrumb } from './app-breadcrumb';
 import { AppSidebar } from './app-sidebar';
+import { BundleSyncChip } from './bundle-sync-chip';
 import { OutboxChip } from './outbox-chip';
 import { ServerStatusBanner } from './server-status-banner';
 import { readSidebarState, writeSidebarState } from './sidebar-state';
@@ -112,6 +113,8 @@ export function AppShell({ children }: { children?: ReactNode } = {}) {
                     {/* Ponsel (butir 42): lokasi, antrean, dan tema pindah ke baris kedua/lembar avatar. */}
                     {phone ? null : <LocationPicker />}
                     {phone ? null : <OutboxChip />}
+                    {/* Sinkron bundel Country Lock di background (desktop): tampil juga di ponsel, hanya ikon + persen. */}
+                    <BundleSyncChip />
                     <NotificationBell />
                     {phone ? null : <ThemeToggle />}
                     <UserMenu />

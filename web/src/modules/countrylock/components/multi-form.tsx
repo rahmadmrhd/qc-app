@@ -1,4 +1,4 @@
-import type { PackageDto } from '@countrylock/bridge-contract';
+import type { BundleDto } from '@countrylock/bridge-contract';
 import type { DesktopCatalogDto } from '@shared/desktop-catalog';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { LinkField } from '@/components/link-field';
@@ -18,6 +18,7 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { AUTO_INJECT_WARNING } from '../lib/auto-inject';
+import { DRIVER_LABEL, firmwaresOf } from '../lib/bundle-profile';
 import {
   isValidExcludeIp,
   loadMultiPrefs,
@@ -39,15 +40,14 @@ export const MULTI_BRAND = 'ubiquiti' as const;
  * berlaku saat mulai. Semua field wajib terisi sebelum Mulai (keputusan pemilik 2026-11-18).
  */
 export function MultiForm({
-  pkg,
+  bundle,
   catalog,
   multi,
 }: {
-  pkg: PackageDto;
+  bundle: BundleDto;
   catalog: DesktopCatalogDto | null;
   multi: UseMulti;
 }) {
-  const brandConfig = pkg.config.brands[MULTI_BRAND];
   const running = multi.snapshot?.running === true;
   const { actions } = multi;
 
@@ -61,7 +61,7 @@ export function MultiForm({
 
   const items = useMemo(() => tipeOptionsFor(catalog?.items ?? [], MULTI_BRAND), [catalog]);
   const tipe = items.find((item) => item.id === tipeId) ?? null;
-  const application = tipe ? resolveTypeApplication(tipe, pkg) : null;
+  const application = tipe ? resolveTypeApplication(tipe, bundle) : null;
   const firmwareLocked = application?.ok === true;
   const firmwareCode = application?.ok ? application.firmwareCode : manualFirmware;
   const target = useInjectTarget(catalog, tipeId);
@@ -137,7 +137,7 @@ export function MultiForm({
           required
           label="Merk"
           value={MULTI_BRAND}
-          options={[{ value: MULTI_BRAND, label: brandConfig?.label ?? 'Ubiquiti' }]}
+          options={[{ value: MULTI_BRAND, label: DRIVER_LABEL[MULTI_BRAND] }]}
           onValueChange={() => undefined}
           disabled
         />
@@ -167,7 +167,7 @@ export function MultiForm({
           label="Firmware"
           placeholder="Pilih firmware"
           value={firmwareCode}
-          options={(brandConfig?.firmware ?? []).map((firmware) => ({
+          options={firmwaresOf(bundle, MULTI_BRAND).map((firmware) => ({
             value: firmware.code,
             label: firmware.label || firmware.code,
           }))}

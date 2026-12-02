@@ -5,6 +5,8 @@
 import { BRIDGE_VERSION } from '@countrylock/bridge-channels';
 import type {
   AuthStatus,
+  BundleDto,
+  BundleStatus,
   CatalogStatus,
   InjectedEvent,
   InjectProgressDto,
@@ -12,14 +14,13 @@ import type {
   InjectResult,
   MultiDeviceDto,
   MultiSnapshot,
-  PackageDto,
   QcBridge,
 } from '@countrylock/bridge-contract';
 import { addPending, type PendingEntry } from '@countrylock/pending';
 
 export type FakeOverrides = {
   version?: number;
-  package?: Partial<QcBridge['package']>;
+  bundle?: Partial<QcBridge['bundle']>;
   device?: Partial<QcBridge['device']>;
   inject?: Partial<QcBridge['inject']>;
   pending?: Partial<QcBridge['pending']>;
@@ -55,6 +56,12 @@ export interface FakeBridge extends QcBridge {
   readonly multiState: MultiSnapshot;
   /** Menetapkan snapshot Multi lalu memberitahu semua pendengar `multi.onChange`. */
   emitMulti(patch: Partial<MultiSnapshot>): void;
+  /** Berapa kali `bundle.get` dan `bundle.sync` dipanggil (tes memeriksa pemicu sinkron dan muat ulang). */
+  readonly bundleCalls: { get: number; sync: number; status: number };
+  /** Bundel yang dikembalikan `bundle.get` (tes dapat menggantinya; `null` = belum ada bundel). */
+  setBundle(bundle: BundleDto | null): void;
+  /** Menetapkan status sinkron lalu memberitahu semua pendengar `bundle.onChange`. */
+  emitBundle(status: Partial<BundleStatus>): void;
 }
 
 export function createFakeMultiDevice(overrides: Partial<MultiDeviceDto> = {}): MultiDeviceDto {
@@ -106,6 +113,9 @@ export function createFakeMultiSnapshot(
 }
 
 export const FAKE_BRAND_PASSWORD = 'sandi-bawaan-merk';
+/** Id Merk di bundel palsu (kunci profil dan firmware). */
+export const FAKE_MIKROTIK_BRAND_ID = 'brand-mikrotik';
+export const FAKE_UBIQUITI_BRAND_ID = 'brand-ubiquiti';
 
 const DISABLED_CATALOG: CatalogStatus = {
   state: 'disabled',
@@ -114,50 +124,73 @@ const DISABLED_CATALOG: CatalogStatus = {
   error: null,
 };
 
-export function createFakePackage(overrides: Partial<PackageDto> = {}): PackageDto {
+/** Status sinkron bundel dasar: tidak sedang menyinkronkan, bundel nomor 1 aktif. */
+export function createFakeBundleStatus(patch: Partial<BundleStatus> = {}): BundleStatus {
+  return {
+    state: 'idle',
+    phase: null,
+    progress: null,
+    activeNumber: 1,
+    readyNumber: null,
+    syncedAt: null,
+    error: null,
+    retryAfterSeconds: null,
+    ...patch,
+  };
+}
+
+/** Bundel palsu: profil Mikrotik (firmware AC, WA) dan Ubiquiti (firmware XW); sandi router sudah dikosongkan seperti di DTO nyata. */
+export function createFakeBundle(overrides: Partial<BundleDto> = {}): BundleDto {
   const mode = { ip: '192.168.1.20', ipServer: '192.168.1.1', connectVia: 'Server' as const };
   return {
-    dir: 'C:\\paket-skrip',
-    config: {
-      server: {
-        ip: '192.168.88.1',
-        username: 'admin',
-        password: '',
-        interfaceComp: 'ether1',
-        interfaceList: ['ether1', 'ether2', 'ether3'],
-        interfaceBridge: 'bridge1',
-      },
-      brands: {
-        mikrotik: {
-          brand: 'mikrotik',
-          label: 'Mikrotik',
-          folder: 'MIKROTIK',
+    number: 1,
+    computerHash: 'a'.repeat(64),
+    routerHash: 'b'.repeat(64),
+    settings: {
+      schema: 2,
+      router: { ip: '192.168.88.1', username: 'admin', password: '', interfaceBridge: 'bridge1' },
+      network: { computerIp: '192.168.88.10', prefixLength: 24 },
+      profiles: [
+        {
+          brandId: FAKE_MIKROTIK_BRAND_ID,
+          driver: 'mikrotik',
           username: 'admin',
           password: FAKE_BRAND_PASSWORD,
           web: 'http://{ip}',
-          firmware: [
-            { code: 'AC', label: 'AC 6.x', file: 'ac.txt' },
-            { code: 'WA', label: 'WA 7.x', file: 'wa.txt' },
-          ],
-          single: { ...mode, interfaceBridge: 'bridge1' },
-          multi: { ...mode, ip: '', interfaceBridge: 'bridge1' },
+          modes: {
+            single: { ...mode, interfaceBridge: 'bridge1' },
+            multi: { ...mode, ip: '', interfaceBridge: 'bridge1' },
+          },
         },
-        ubiquiti: {
-          brand: 'ubiquiti',
-          label: 'Ubiquiti',
-          folder: 'UBIQUITI',
+        {
+          brandId: FAKE_UBIQUITI_BRAND_ID,
+          driver: 'ubiquiti',
           username: 'ubnt',
           password: 'ubnt',
           web: 'https://{ip}',
-          firmware: [{ code: 'XW', label: 'XW', file: 'xw.txt' }],
-          single: { ...mode, connectVia: 'Target', interfaceBridge: 'bridge1' },
-          multi: { ...mode, ip: '', connectVia: 'Target', interfaceBridge: 'bridge1' },
+          modes: {
+            single: { ...mode, connectVia: 'Target', interfaceBridge: 'bridge1' },
+            multi: { ...mode, ip: '', connectVia: 'Target', interfaceBridge: 'bridge1' },
+          },
         },
-      },
-      raw: null,
+      ],
     },
-    missing: [],
-    warnings: [],
+    firmwares: [
+      {
+        brandId: FAKE_MIKROTIK_BRAND_ID,
+        code: 'AC',
+        label: 'AC 6.x',
+        scriptPath: 'MIKROTIK/ac.txt',
+      },
+      {
+        brandId: FAKE_MIKROTIK_BRAND_ID,
+        code: 'WA',
+        label: 'WA 7.x',
+        scriptPath: 'MIKROTIK/wa.txt',
+      },
+      { brandId: FAKE_UBIQUITI_BRAND_ID, code: 'XW', label: 'XW', scriptPath: 'UBIQUITI/xw.txt' },
+    ],
+    routerFileCount: 0,
     ...overrides,
   };
 }
@@ -172,6 +205,10 @@ export function createFakeBridge(overrides: FakeOverrides = {}): FakeBridge {
   const multiEvents: InjectedEvent[] = [];
   const multiListeners = new Set<(s: MultiSnapshot) => void>();
   let multiState = createFakeMultiSnapshot();
+  let currentBundle: BundleDto | null = createFakeBundle();
+  let bundleStatus = createFakeBundleStatus();
+  const bundleListeners = new Set<(s: BundleStatus) => void>();
+  const bundleCalls = { get: 0, sync: 0, status: 0 };
   const setMulti = (patch: Partial<MultiSnapshot>) => {
     const devices = patch.devices ?? multiState.devices;
     const { counts: _counts, ...rest } = multiState;
@@ -199,10 +236,26 @@ export function createFakeBridge(overrides: FakeOverrides = {}): FakeBridge {
 
   return {
     version: overrides.version ?? BRIDGE_VERSION,
-    package: {
-      load: async () => createFakePackage(),
-      chooseDir: async () => createFakePackage(),
-      ...overrides.package,
+    bundle: {
+      get: async () => {
+        bundleCalls.get += 1;
+        return currentBundle;
+      },
+      sync: async () => {
+        bundleCalls.sync += 1;
+        return bundleStatus;
+      },
+      status: async () => {
+        bundleCalls.status += 1;
+        return bundleStatus;
+      },
+      onChange: (cb) => {
+        bundleListeners.add(cb);
+        return () => {
+          bundleListeners.delete(cb);
+        };
+      },
+      ...overrides.bundle,
     },
     device: {
       ping: async () => ({ ok: true, kind: 'success' as const }),
@@ -312,10 +365,6 @@ export function createFakeBridge(overrides: FakeOverrides = {}): FakeBridge {
         setMulti({ blockedReason: reason }),
       ),
       setRegistered: record('setRegistered'),
-      prepareBridge: async () => {
-        multiCalls.push({ name: 'prepareBridge', args: [] });
-        return { ok: true, message: 'Bridge router siap' };
-      },
       snapshot: async () => multiState,
       pendingEvents: async () => structuredClone(multiEvents),
       ackInjected: record('ackInjected', (ids: readonly string[]) => {
@@ -343,5 +392,13 @@ export function createFakeBridge(overrides: FakeOverrides = {}): FakeBridge {
       return multiState;
     },
     emitMulti: setMulti,
+    bundleCalls,
+    setBundle: (bundle) => {
+      currentBundle = bundle;
+    },
+    emitBundle: (patch) => {
+      bundleStatus = { ...bundleStatus, ...patch };
+      for (const listener of [...bundleListeners]) listener(bundleStatus);
+    },
   };
 }

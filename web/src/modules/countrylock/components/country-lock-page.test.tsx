@@ -4,14 +4,18 @@ import type {
   InjectResult,
   QcBridge,
 } from '@countrylock/bridge-contract';
+import type { ClProfile } from '@shared/countrylock-bundle';
+import type { CatalogItemDto } from '@shared/desktop-catalog';
 import { act, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { pickSelect } from '@/test/link-field';
 import {
   createFakeBridge,
-  createFakePackage,
+  createFakeBundle,
+  createFakeBundleStatus,
   FAKE_BRAND_PASSWORD,
+  FAKE_MIKROTIK_BRAND_ID,
   type FakeOverrides,
 } from '../fake-bridge';
 import { useCountryLock } from '../use-country-lock';
@@ -54,14 +58,33 @@ function deferred<T>() {
 }
 
 describe('CountryLockPage', () => {
-  test('tanpa paket menampilkan keadaan belum ada paket dan tombol pilih folder', async () => {
-    const chooseDir = vi.fn(async () => createFakePackage());
-    setup({ package: { load: async () => null, chooseDir } });
-    expect(await screen.findByText(/belum ada paket skrip/i)).toBeInTheDocument();
-    await userEvent.click(screen.getByRole('button', { name: 'Pilih folder paket' }));
-    expect(chooseDir).toHaveBeenCalledTimes(1);
-    // Setelah paket dipilih, kontrol merk muncul.
+  test('tanpa bundel menampilkan keadaan belum ada bundel dan tombol sinkron, tanpa teks folder paket', async () => {
+    const { bridge } = setup({ bundle: { get: async () => null } });
+    expect(await screen.findByText('Belum ada bundel Country Lock')).toBeInTheDocument();
+    expect(document.body.textContent).not.toMatch(/folder paket|config.QC/i);
+    expect(screen.queryByRole('combobox', { name: 'Merk' })).toBeNull();
+    // Dipicu sekali saat halaman dipasang; tombol manual memicu lagi.
+    await waitFor(() => expect(bridge.bundleCalls.sync).toBe(1));
+    await userEvent.click(screen.getByRole('button', { name: 'Sinkronkan sekarang' }));
+    expect(bridge.bundleCalls.sync).toBe(2);
+  });
+
+  test('dengan bundel: kontrol merk muncul, nomor bundel tampil, tanpa teks folder paket', async () => {
+    setup({ bundle: { get: async () => createFakeBundle({ number: 7 }) } });
     expect(await screen.findByRole('combobox', { name: 'Merk' })).toBeInTheDocument();
+    expect(screen.getByText('Bundel nomor 7')).toBeInTheDocument();
+    expect(document.body.textContent).not.toMatch(/folder paket|config.QC/i);
+    expect(screen.queryByRole('button', { name: /folder/i })).toBeNull();
+  });
+
+  test('galat sinkron saat bundel sudah ada: peringatan tampil dan bundel tetap dipakai', async () => {
+    setup({
+      bundle: {
+        status: async () => createFakeBundleStatus({ state: 'error', error: 'UNAVAILABLE' }),
+      },
+    });
+    expect(await screen.findByText(/Tidak dapat menghubungi server/)).toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: 'Merk' })).toBeInTheDocument();
   });
 
   test('tombol Inject nonaktif sebelum firmware dipilih dan serial terbaca', async () => {
@@ -125,6 +148,8 @@ describe('CountryLockPage', () => {
     expect(bridge.draftRows[0]).toMatchObject({ serial: 'ABC123', source: 'countrylock' });
     expect(bridge.injectRequests[0]).toMatchObject({
       brand: 'mikrotik',
+      // Merk profil (bukan hanya driver) ikut dikirim agar proses utama memilih profil yang sama.
+      brandId: FAKE_MIKROTIK_BRAND_ID,
       firmwareCode: 'AC',
       target: { ip: '192.168.1.20', username: 'admin', password: FAKE_BRAND_PASSWORD },
     });
@@ -299,7 +324,7 @@ describe('useCountryLock', () => {
     await act(async () => {
       await vi.advanceTimersByTimeAsync(0);
     });
-    expect(result.current.pkg).not.toBeNull();
+    expect(result.current.bundle).not.toBeNull();
     act(() => result.current.actions.select('mikrotik', 'AC'));
 
     await act(async () => {
@@ -316,12 +341,56 @@ describe('useCountryLock', () => {
     expect(reads).toBe(readsAtUnmount);
   });
 
+  test('inject mengirim brandId Merk Tipe terpilih dan memakai kredensial profil Merk itu', async () => {
+    const base = createFakeBundle();
+    const second = {
+      ...(base.settings.profiles[0] as ClProfile),
+      brandId: 'brand-mikrotik-2',
+      username: 'op2',
+      password: 'pw2',
+    };
+    const bundle = {
+      ...base,
+      settings: { ...base.settings, profiles: [...base.settings.profiles, second] },
+      firmwares: [
+        ...base.firmwares,
+        { brandId: 'brand-mikrotik-2', code: 'AC', label: 'AC 6.x', scriptPath: 'M2/ac.txt' },
+      ],
+    };
+    const bridge = createFakeBridge({ bundle: { get: async () => bundle } });
+    const { result } = renderHook(() => useLockWithDraft(bridge));
+    await waitFor(() => expect(result.current.bundle).not.toBeNull());
+    act(() => result.current.actions.select('mikrotik', null));
+    act(() =>
+      result.current.actions.selectTipe({
+        id: 't1',
+        brand: 'Mikrotik',
+        brandId: 'brand-mikrotik-2',
+        model: 'RB-2',
+        firmware: 'AC',
+        aliases: [],
+        businessUnits: [],
+        stickerIds: [],
+        stickerPhotos: [],
+      } as CatalogItemDto),
+    );
+    await waitFor(() => expect(result.current.state.serial).toBe('ABC123'));
+    expect(result.current.profile?.brandId).toBe('brand-mikrotik-2');
+    act(() => result.current.actions.inject());
+    await waitFor(() => expect(bridge.injectRequests).toHaveLength(1));
+    expect(bridge.injectRequests[0]).toMatchObject({
+      brandId: 'brand-mikrotik-2',
+      firmwareCode: 'AC',
+      target: { username: 'op2', password: 'pw2' },
+    });
+  });
+
   test('penjaga re-entry: dua panggilan inject beruntun hanya menjalankan satu inject', async () => {
     const gate = deferred<InjectResult>();
     const run = vi.fn((_req: InjectRequest) => gate.promise);
     const bridge = createFakeBridge({ inject: { run } });
     const { result } = renderHook(() => useLockWithDraft(bridge));
-    await waitFor(() => expect(result.current.pkg).not.toBeNull());
+    await waitFor(() => expect(result.current.bundle).not.toBeNull());
     act(() => result.current.actions.select('mikrotik', 'AC'));
     await waitFor(() => expect(result.current.state.serial).toBe('ABC123'));
 
@@ -345,7 +414,7 @@ describe('useCountryLock', () => {
     );
     const bridge = createFakeBridge({ inject: { run } });
     const { result } = renderHook(() => useLockWithDraft(bridge));
-    await waitFor(() => expect(result.current.pkg).not.toBeNull());
+    await waitFor(() => expect(result.current.bundle).not.toBeNull());
     act(() => result.current.actions.select('mikrotik', 'AC'));
     await waitFor(() => expect(result.current.state.serial).toBe('ABC123'));
     act(() => result.current.actions.toggleAuto(true));

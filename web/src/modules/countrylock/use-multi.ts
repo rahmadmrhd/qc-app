@@ -27,7 +27,6 @@ export interface MultiActions {
   stopQueue(): void;
   cancelAll(): void;
   addCredential(cred: MultiCredentialDto): void;
-  prepareBridge(): Promise<void>;
   openWeb(mac: string): void;
 }
 
@@ -278,17 +277,6 @@ export function useMulti(bridge: QcBridge, draft: DraftRows): UseMulti {
       cancelAll: () => fire(() => bridge.multi.cancelAll()),
       addCredential: (cred) => fire(() => bridge.multi.addCredential(cred)),
       openWeb: (mac) => fire(() => bridge.multi.openWeb(mac)),
-      prepareBridge: async () => {
-        if (!supported) return;
-        try {
-          const result = await bridge.multi.prepareBridge();
-          if (!aliveRef.current) return;
-          // Keberhasilan dilaporkan mesin lewat `snapshot.message`; hanya kegagalan yang menjadi galat di sini.
-          setError(result.ok ? null : safeLine(result.message, []));
-        } catch (cause) {
-          if (aliveRef.current) setError(errorText(cause));
-        }
-      },
     };
   }, [bridge, supported, run]);
 

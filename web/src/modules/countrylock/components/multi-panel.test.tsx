@@ -8,9 +8,9 @@ import { linkOptionNames, pickLink } from '@/test/link-field';
 import { mockMatchMedia } from '@/test/match-media';
 import {
   createFakeBridge,
+  createFakeBundle,
   createFakeMultiDevice,
   type createFakeMultiSnapshot,
-  createFakePackage,
   type FakeOverrides,
 } from '../fake-bridge';
 import { AUTO_INJECT_WARNING, CountryLockPage } from './country-lock-page';
@@ -140,18 +140,18 @@ describe('tombol mode', () => {
     );
   });
 
-  test('jembatan di bawah v9: tombol mode tidak ada', async () => {
+  test('jembatan di bawah v12 (tanpa bundel): tidak ada form dan tombol mode', async () => {
     renderPage(bridgeWith({ version: 8 }));
-    await screen.findByRole('combobox', { name: 'Merk' });
+    await screen.findByText('Belum ada bundel Country Lock');
     expect(screen.queryByRole('group', { name: 'Mode' })).toBeNull();
   });
 
-  test('paket tanpa merk Ubiquiti: tombol mode tidak ada', async () => {
-    const pkg = createFakePackage();
-    const { ubiquiti: _ubiquiti, ...brands } = pkg.config.brands;
+  test('bundel tanpa profil Ubiquiti: tombol mode tidak ada', async () => {
+    const bundle = createFakeBundle();
+    const profiles = bundle.settings.profiles.filter((profile) => profile.driver !== 'ubiquiti');
     renderPage(
       bridgeWith({
-        package: { load: async () => ({ ...pkg, config: { ...pkg.config, brands } }) },
+        bundle: { get: async () => ({ ...bundle, settings: { ...bundle.settings, profiles } }) },
       }),
     );
     await screen.findByRole('combobox', { name: 'Merk' });
@@ -508,83 +508,12 @@ describe('aksi massal dan bridge router', () => {
     }
   });
 
-  test('Siapkan bridge router meminta konfirmasi yang menyebut perintahnya; baru dipanggil setelah dikonfirmasi', async () => {
+  test('tidak ada lagi tombol atau dialog Siapkan bridge router (bridge disiapkan server/bundel)', async () => {
     const bridge = await openMulti();
-    await userEvent.click(screen.getByRole('button', { name: 'Siapkan bridge router' }));
-    const dialog = await screen.findByRole('alertdialog');
-    expect(within(dialog).getByText(/bridge1/)).toBeInTheDocument();
-    expect(within(dialog).getByText(/ether1/)).toBeInTheDocument();
-    expect(within(dialog).getByText(/ether2, ether3/)).toBeInTheDocument();
-    // Teks dibangun dari rencana yang sama dengan perintah di proses utama: host SSH = server.ip, cakupan SEMUA bridge,
-    // dan perintah persis (interfaceComp tidak ikut ditambahkan).
-    const text = dialog.textContent ?? '';
-    expect(text).toContain('192.168.88.1');
-    expect(text).toContain('SEMUA bridge');
-    expect(text).toContain('/interface bridge port remove [find interface!=ether1]');
-    expect(text).toContain('/interface bridge port add bridge=bridge1 interface=ether2');
-    expect(text).toContain('/interface bridge port add bridge=bridge1 interface=ether3');
-    expect(text).not.toContain('interface=ether1');
-    expect(callsOf(bridge, 'prepareBridge')).toHaveLength(0);
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Batal' }));
-    expect(callsOf(bridge, 'prepareBridge')).toHaveLength(0);
-    await userEvent.click(screen.getByRole('button', { name: 'Siapkan bridge router' }));
-    await userEvent.click(
-      within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Siapkan' }),
-    );
-    await waitFor(() => expect(callsOf(bridge, 'prepareBridge')).toHaveLength(1));
-  });
-
-  test('Siapkan bridge router nonaktif dengan petunjuk saat ada perangkat injecting atau antri; aktif lagi setelahnya', async () => {
-    const bridge = await openMulti();
+    expect(screen.queryByRole('button', { name: 'Siapkan bridge router' })).toBeNull();
     await startMulti(bridge);
-    const button = screen.getByRole('button', { name: 'Siapkan bridge router' });
-    expect(button).toBeEnabled();
-    act(() =>
-      bridge.emitMulti({ running: true, devices: [device(MAC1, { status: 'injecting' })] }),
-    );
-    await waitFor(() => expect(button).toBeDisabled());
-    expect(button).toHaveAttribute(
-      'title',
-      'Tidak dapat menyiapkan bridge saat inject sedang berjalan',
-    );
-    expect(
-      screen.getByText('Tidak dapat menyiapkan bridge saat inject sedang berjalan.'),
-    ).toBeInTheDocument();
-    act(() => bridge.emitMulti({ running: true, devices: [device(MAC1, { status: 'queued' })] }));
-    await waitFor(() => expect(button).toBeDisabled());
-    act(() => bridge.emitMulti({ running: true, devices: [device(MAC1, { status: 'success' })] }));
-    await waitFor(() => expect(button).toBeEnabled());
-  });
-
-  test('selama bridge disiapkan, Inject All dan tombol Siapkan nonaktif; aktif lagi setelah selesai', async () => {
-    let finish: () => void = () => undefined;
-    const bridge = await openMulti(
-      bridgeWith({
-        multi: {
-          prepareBridge: () =>
-            new Promise((resolve) => {
-              finish = () => resolve({ ok: true, message: 'Bridge siap' });
-            }),
-        },
-      }),
-    );
-    await startMulti(bridge);
-    await userEvent.click(screen.getByRole('button', { name: 'Siapkan bridge router' }));
-    await userEvent.click(
-      within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Siapkan' }),
-    );
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Inject All' })).toBeDisabled());
-    expect(screen.getByRole('button', { name: 'Siapkan bridge router' })).toBeDisabled();
-    expect(screen.getByText(/inject ditahan sampai selesai/)).toBeInTheDocument();
-    act(() => finish());
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Inject All' })).toBeEnabled());
-    expect(screen.getByRole('button', { name: 'Siapkan bridge router' })).toBeEnabled();
-  });
-
-  test('Mulai tidak pernah menyiapkan bridge router sendiri', async () => {
-    const bridge = await openMulti();
-    await startMulti(bridge);
-    expect(callsOf(bridge, 'prepareBridge')).toHaveLength(0);
+    expect(screen.queryByRole('button', { name: 'Siapkan bridge router' })).toBeNull();
+    expect(screen.queryByRole('alertdialog')).toBeNull();
   });
 
   test('galat dari proses utama tampil sebagai pesan', async () => {
