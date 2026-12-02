@@ -1,0 +1,231 @@
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, test } from 'vitest';
+import {
+  activateBundle,
+  MIKROTIK_BRAND_ID,
+  MIKROTIK_SCRIPT_PATH,
+  makeBundle,
+  UBIQUITI_BRAND_ID,
+} from '../../../test-support/make-bundle';
+import { removeTempDirSync } from '../../../test-support/safe-rm';
+import { BundleError, createBundleSession, toBundleDto } from './bundle-session';
+import { type BundleStore, createBundleStore } from './bundle-store';
+
+let dir: string;
+let store: BundleStore;
+let busy: boolean;
+beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), 'qc-bundle-session-'));
+  store = createBundleStore(dir);
+  busy = false;
+});
+afterEach(() => {
+  removeTempDirSync(dir);
+});
+
+const session = () => createBundleSession({ store, isBusy: () => busy });
+
+function expectBundleError(run: () => unknown, code: string): void {
+  try {
+    run();
+  } catch (error) {
+    expect(error).toBeInstanceOf(BundleError);
+    expect(error).toBeInstanceOf(Error);
+    expect((error as BundleError).code).toBe(code);
+    return;
+  }
+  throw new Error('BundleError diharapkan');
+}
+
+/** Merusak isi blob tanpa mengubah ukuran (byte pertama dibalik). */
+function corrupt(sha256: string): void {
+  const path = join(dir, 'blobs', sha256);
+  const bytes = readFileSync(path);
+  bytes[0] = (bytes[0] ?? 0) ^ 0xff;
+  writeFileSync(path, bytes);
+}
+
+const fileSha = (manifest: ReturnType<typeof makeBundle>, path: string): string => {
+  const file = manifest.files.find((entry) => entry.path === path);
+  if (!file) throw new Error(`berkas ${path} tidak ada`);
+  return file.sha256;
+};
+
+describe('createBundleSession', () => {
+  test('tanpa state: peek null dan ensure melempar NO_BUNDLE', () => {
+    const s = session();
+    expect(s.peek()).toBeNull();
+    expect(s.refresh()).toBeNull();
+    expectBundleError(() => s.ensure(), 'NO_BUNDLE');
+  });
+
+  test('bundel sah: pengaturan terurai, skrip sama persis dengan byte tertulis (BOM, CRLF, non-ASCII)', () => {
+    const text = '﻿# skrip\r\n:put "ä€ 日本"\r\n/ip address print\r\n';
+    const manifest = makeBundle(store, {
+      scripts: { [MIKROTIK_SCRIPT_PATH]: text },
+      firmwares: [
+        { brandId: MIKROTIK_BRAND_ID, code: 'AC', label: 'AC', scriptPath: MIKROTIK_SCRIPT_PATH },
+      ],
+    });
+    activateBundle(store, 1);
+    const bundle = session().ensure();
+    expect(bundle.number).toBe(1);
+    expect(bundle.manifest).toEqual(manifest);
+    expect(bundle.settings.schema).toBe(2);
+    expect(bundle.settings.profiles.map((p) => p.driver)).toEqual(['mikrotik', 'ubiquiti']);
+    expect(bundle.firmwares).toEqual(manifest.firmwares);
+    expect(bundle.scripts.get(MIKROTIK_SCRIPT_PATH)).toBe(text);
+  });
+
+  test('bawaan make-bundle memuat dua skrip fixture dan dua profil', () => {
+    makeBundle(store);
+    activateBundle(store, 1);
+    const bundle = session().ensure();
+    expect(bundle.scripts.size).toBe(2);
+    expect(bundle.scripts.get('MIKROTIK/mikrotik-ac.txt')).toContain('{');
+    expect(bundle.settings.profiles.map((p) => p.brandId)).toEqual([
+      MIKROTIK_BRAND_ID,
+      UBIQUITI_BRAND_ID,
+    ]);
+  });
+
+  test('toBundleDto mengosongkan sandi router dan menghitung berkas router', () => {
+    makeBundle(store, {
+      routerFiles: { 'os/a.cfg': Uint8Array.from([1, 2]), 'os/b.npk': Uint8Array.from([3]) },
+    });
+    activateBundle(store, 1);
+    const bundle = session().ensure();
+    expect(bundle.settings.router.password).toBe('router-secret');
+    const dto = toBundleDto(bundle);
+    expect(dto.settings.router.password).toBe('');
+    expect(dto.settings.router.ip).toBe(bundle.settings.router.ip);
+    expect(dto.number).toBe(1);
+    expect(dto.routerFileCount).toBe(2);
+    expect(dto.computerHash).toBe(bundle.manifest.computerHash);
+    expect(JSON.stringify(dto)).not.toContain('router-secret');
+    // bundel asli tak terubah
+    expect(bundle.settings.router.password).toBe('router-secret');
+  });
+
+  test('bundel dimuat sekali per nomor (cache)', () => {
+    makeBundle(store);
+    activateBundle(store, 1);
+    const s = session();
+    expect(s.ensure()).toBe(s.ensure());
+    expect(s.peek()).toBe(s.ensure());
+  });
+
+  test('ready dipromosikan saat tak sibuk dan DITAHAN saat isBusy true', () => {
+    makeBundle(store, { number: 1, scripts: { [MIKROTIK_SCRIPT_PATH]: 'satu' } });
+    makeBundle(store, { number: 2, scripts: { [MIKROTIK_SCRIPT_PATH]: 'dua' } });
+    store.writeState({ active: 1, previous: null, ready: 2, etag: '2-x', syncedAt: null });
+    const s = session();
+
+    busy = true;
+    expect(s.ensure().number).toBe(1);
+    expect(s.refresh()?.number).toBe(1);
+    expect(store.readState()).toMatchObject({ active: 1, previous: null, ready: 2 });
+
+    busy = false;
+    const next = s.ensure();
+    expect(next.number).toBe(2);
+    expect(next.scripts.get(MIKROTIK_SCRIPT_PATH)).toBe('dua');
+    expect(store.readState()).toMatchObject({ active: 2, previous: 1, ready: null, etag: '2-x' });
+  });
+
+  test('bundel pertama (ready tanpa active) dipromosikan', () => {
+    makeBundle(store);
+    store.writeState({ active: null, previous: null, ready: 1, etag: null, syncedAt: null });
+    expect(session().ensure().number).toBe(1);
+    expect(store.readState()).toMatchObject({ active: 1, previous: null, ready: null });
+  });
+
+  test('peek tidak mempromosikan dan tidak menulis state', () => {
+    makeBundle(store, { number: 1, scripts: { [MIKROTIK_SCRIPT_PATH]: 'satu' } });
+    makeBundle(store, { number: 2, scripts: { [MIKROTIK_SCRIPT_PATH]: 'dua' } });
+    const state = { active: 1, previous: null, ready: 2, etag: null, syncedAt: null };
+    store.writeState(state);
+    expect(session().peek()?.number).toBe(1);
+    expect(store.readState()).toEqual(state);
+  });
+
+  test('blob skrip aktif rusak: pulih ke previous dan state ditulis', () => {
+    makeBundle(store, { number: 1, scripts: { [MIKROTIK_SCRIPT_PATH]: 'versi satu' } });
+    const two = makeBundle(store, { number: 2, scripts: { [MIKROTIK_SCRIPT_PATH]: 'versi dua!' } });
+    store.writeState({ active: 2, previous: 1, ready: null, etag: null, syncedAt: null });
+    corrupt(fileSha(two, MIKROTIK_SCRIPT_PATH));
+    const bundle = session().ensure();
+    expect(bundle.number).toBe(1);
+    expect(bundle.scripts.get(MIKROTIK_SCRIPT_PATH)).toBe('versi satu');
+    expect(store.readState()).toMatchObject({ active: 1, previous: null });
+  });
+
+  test('ready yang rusak setelah promosi kembali ke bundel lama', () => {
+    makeBundle(store, { number: 1, scripts: { [MIKROTIK_SCRIPT_PATH]: 'versi satu' } });
+    const two = makeBundle(store, { number: 2, scripts: { [MIKROTIK_SCRIPT_PATH]: 'versi dua!' } });
+    store.writeState({ active: 1, previous: null, ready: 2, etag: null, syncedAt: null });
+    corrupt(fileSha(two, MIKROTIK_SCRIPT_PATH));
+    expect(session().ensure().number).toBe(1);
+    expect(store.readState()).toMatchObject({ active: 1, ready: null });
+  });
+
+  test('keduanya rusak: ensure melempar CORRUPT', () => {
+    const one = makeBundle(store, { number: 1 });
+    makeBundle(store, { number: 2 });
+    store.writeState({ active: 2, previous: 1, ready: null, etag: null, syncedAt: null });
+    // skrip bawaan dipakai bersama kedua bundel (blob beralamat-isi)
+    corrupt(fileSha(one, MIKROTIK_SCRIPT_PATH));
+    const s = session();
+    expect(s.peek()).toBeNull();
+    expectBundleError(() => s.ensure(), 'CORRUPT');
+  });
+
+  test('settings.json yang tak lolos parseSettingsFile dianggap rusak', () => {
+    makeBundle(store, { settingsText: '{"schema":2}' });
+    activateBundle(store, 1);
+    expectBundleError(() => session().ensure(), 'CORRUPT');
+  });
+
+  test('sha256 settings.json tak cocok dianggap rusak', () => {
+    const manifest = makeBundle(store);
+    activateBundle(store, 1);
+    corrupt(fileSha(manifest, 'settings.json'));
+    expectBundleError(() => session().ensure(), 'CORRUPT');
+  });
+
+  test('blob router hilang dianggap rusak', () => {
+    const manifest = makeBundle(store, { routerFiles: { 'os/a.cfg': Uint8Array.from([1, 2, 3]) } });
+    activateBundle(store, 1);
+    rmSync(join(dir, 'blobs', fileSha(manifest, 'os/a.cfg')));
+    expectBundleError(() => session().ensure(), 'CORRUPT');
+  });
+
+  test('manifest hilang dianggap rusak, bukan NO_BUNDLE', () => {
+    makeBundle(store);
+    activateBundle(store, 1);
+    rmSync(join(dir, 'manifests', '1.json'));
+    expectBundleError(() => session().ensure(), 'CORRUPT');
+  });
+
+  test('firmware tanpa skrip (scriptPath null): bundel sah, scripts tak memuat kuncinya', () => {
+    makeBundle(store, {
+      firmwares: [
+        { brandId: MIKROTIK_BRAND_ID, code: 'AC', label: 'AC', scriptPath: MIKROTIK_SCRIPT_PATH },
+        { brandId: MIKROTIK_BRAND_ID, code: 'KOSONG', label: 'Kosong', scriptPath: null },
+      ],
+    });
+    activateBundle(store, 1);
+    const bundle = session().ensure();
+    expect(bundle.firmwares.map((f) => f.code)).toEqual(['AC', 'KOSONG']);
+    expect([...bundle.scripts.keys()]).toEqual([MIKROTIK_SCRIPT_PATH]);
+  });
+
+  test('skrip yang tak dirujuk firmware manapun tidak ikut diverifikasi atau dimuat', () => {
+    const manifest = makeBundle(store, { firmwares: [] });
+    activateBundle(store, 1);
+    corrupt(fileSha(manifest, MIKROTIK_SCRIPT_PATH));
+    expect(session().ensure().scripts.size).toBe(0);
+  });
+});
