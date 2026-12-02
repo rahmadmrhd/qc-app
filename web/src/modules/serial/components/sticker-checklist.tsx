@@ -53,6 +53,8 @@ export interface StickerChecklistProps {
   /** Jumlah per stiker yang tercentang; stiker yang tak ada di peta = tak dicentang. */
   chosen: ReadonlyMap<string, number>;
   onChange: (next: Map<string, number>) => void;
+  /** Tampilkan kontrol jumlah (bawaan). Tanpa jumlah, setiap stiker yang dicentang bernilai 1. */
+  showQty?: boolean;
 }
 
 /**
@@ -65,10 +67,11 @@ export function StickerChecklist({
   options,
   chosen,
   onChange,
+  showQty = true,
 }: StickerChecklistProps) {
   function toggle(id: string, defaultQty: number, on: boolean) {
     const next = new Map(chosen);
-    if (on) next.set(id, next.get(id) ?? defaultQty);
+    if (on) next.set(id, next.get(id) ?? (showQty ? defaultQty : 1));
     else next.delete(id);
     onChange(next);
   }
@@ -117,36 +120,38 @@ export function StickerChecklist({
                     {sticker.typeName}
                   </span>
                 </label>
-                <div className="flex items-center gap-1">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    color="primary"
-                    size="icon-xs"
-                    aria-label={`Kurangi ${label}`}
-                    disabled={!checked || (qty ?? 1) <= 1}
-                    onClick={() => setQty(sticker.id, (qty ?? 1) - 1)}
-                  >
-                    <Minus aria-hidden />
-                  </Button>
-                  <output
-                    aria-label={`Jumlah ${label}`}
-                    className="w-6 text-center text-sm tabular-nums"
-                  >
-                    {qty ?? 0}
-                  </output>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    color="primary"
-                    size="icon-xs"
-                    aria-label={`Tambah ${label}`}
-                    disabled={!checked || (qty ?? 1) >= SERIAL_LIMITS.stickerQtyMax}
-                    onClick={() => setQty(sticker.id, (qty ?? 1) + 1)}
-                  >
-                    <Plus aria-hidden />
-                  </Button>
-                </div>
+                {showQty ? (
+                  <div className="flex items-center gap-1">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      color="primary"
+                      size="icon-xs"
+                      aria-label={`Kurangi ${label}`}
+                      disabled={!checked || (qty ?? 1) <= 1}
+                      onClick={() => setQty(sticker.id, (qty ?? 1) - 1)}
+                    >
+                      <Minus aria-hidden />
+                    </Button>
+                    <output
+                      aria-label={`Jumlah ${label}`}
+                      className="w-6 text-center text-sm tabular-nums"
+                    >
+                      {qty ?? 0}
+                    </output>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      color="primary"
+                      size="icon-xs"
+                      aria-label={`Tambah ${label}`}
+                      disabled={!checked || (qty ?? 1) >= SERIAL_LIMITS.stickerQtyMax}
+                      onClick={() => setQty(sticker.id, (qty ?? 1) + 1)}
+                    >
+                      <Plus aria-hidden />
+                    </Button>
+                  </div>
+                ) : null}
               </li>
             );
           })}

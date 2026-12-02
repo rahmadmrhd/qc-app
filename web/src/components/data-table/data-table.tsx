@@ -77,12 +77,16 @@ interface DataTableBase<T> {
    * Ditulis ke atribut `data-box-tone` baris; hanya tampilan tabel desktop.
    */
   rowTone?: (row: T) => 'a' | 'b' | undefined;
+  /** Kelas tambahan per baris tabel desktop maupun kartu ponsel (mis. batas lebih tegas saat pergantian kardus). */
+  rowClassName?: (row: T) => string | undefined;
   /**
    * Desktop: `viewport` = pembungkus gulir dua sumbu setinggi sisa layar (header tetap menempel, scrollbar horizontal
    * selalu terlihat di dasar layar); `content` = hanya gulir horizontal tanpa batas tinggi (tabel yang tertanam di View
    * atau dialog). Bawaan: `viewport` di dalam `ListPage`, selain itu `content`.
    */
   fit?: 'viewport' | 'content';
+  /** `fit="viewport"` di dalam halaman yang bleed ke tepi `<main>` (mis. `FormPage` di layar lebar). */
+  fitBleed?: boolean;
 }
 
 export interface RowTarget {
@@ -107,7 +111,7 @@ const HEAD_STICKY = 'sticky top-0 z-20 bg-muted';
 const CHECK_COL = 'w-10 min-w-10 max-w-10 px-0';
 /** Latar sel yang menempel harus opak agar kolom lain tak tembus; keadaan hover/terpilih dikomposit ke `--background`. */
 const STICKY_CELL_BG =
-  'bg-background group-data-[box-tone=b]/row:bg-[color-mix(in_oklab,var(--muted)_40%,var(--background))] group-hover/row:bg-[color-mix(in_oklab,var(--muted)_50%,var(--background))] group-has-aria-expanded/row:bg-[color-mix(in_oklab,var(--muted)_50%,var(--background))] group-data-[state=selected]/row:bg-[color-mix(in_oklab,var(--info-text)_8%,var(--background))] group-data-[highlight]/row:bg-[color-mix(in_oklab,var(--success-text)_15%,var(--background))]';
+  'bg-background group-data-[box-tone=b]/row:bg-[color-mix(in_oklab,var(--foreground)_9%,var(--background))] group-hover/row:bg-[color-mix(in_oklab,var(--muted)_50%,var(--background))] group-has-aria-expanded/row:bg-[color-mix(in_oklab,var(--muted)_50%,var(--background))] group-data-[state=selected]/row:bg-[color-mix(in_oklab,var(--info-text)_8%,var(--background))] group-data-[highlight]/row:bg-[color-mix(in_oklab,var(--success-text)_15%,var(--background))]';
 /**
  * Garis dan bayangan tepi kolom menempel terakhir; bayangan hanya tampil saat tabel tergulir ke kanan. Warna bayangan
  * hitam (bukan `foreground`, yang terang di mode gelap sehingga tampak seperti pita cahaya), lebih pekat di mode gelap.
@@ -165,7 +169,9 @@ function DataTableImpl<T>({
   onOpen,
   rowHighlighted,
   rowTone,
+  rowClassName,
   fit: fitProp,
+  fitBleed = false,
 }: DataTableProps<T>) {
   const desktop = useIsDesktop();
   const inList = useContext(ListFrameContext);
@@ -176,7 +182,8 @@ function DataTableImpl<T>({
   const fitHeight = useViewportFit(
     scroller,
     desktop && fit === 'viewport',
-    loadMoreError ? 64 : hasMore ? 48 : 0,
+    loadMoreError ? 64 : hasMore ? 44 : 0,
+    fitBleed,
   );
   // Lebar nyata kolom menempel (checkbox + Aksi) dipakai `scroll-padding-left` agar fokus keyboard tak tertutup kolom itu;
   // Aksi bisa lebih lebar dari perkiraan tetap karena jumlah tombol ikon berbeda per tabel.
@@ -298,8 +305,9 @@ function DataTableImpl<T>({
                   data-highlight={rowHighlighted?.(row) ? '' : undefined}
                   data-box-tone={rowTone?.(row)}
                   className={cn(
-                    'group/row transition-colors data-[box-tone=b]:bg-muted/40 data-[highlight]:bg-success-text/15 data-[state=selected]:bg-info-text/8',
+                    'group/row transition-colors data-[box-tone=b]:bg-foreground/9 dark:data-[box-tone=b]:bg-foreground/15 data-[highlight]:bg-success-text/15 data-[state=selected]:bg-info-text/8',
                     openRow && 'cursor-pointer',
+                    rowClassName?.(row),
                   )}
                   {...(openRow
                     ? {
@@ -396,6 +404,8 @@ function DataTableImpl<T>({
             isLoading={isLoading}
             openOf={openOf}
             isHighlighted={rowHighlighted}
+            rowTone={rowTone}
+            rowClassName={rowClassName}
           />
         )}
       </ListState>

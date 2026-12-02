@@ -2,6 +2,7 @@ import { formatBuLabel } from '@shared/business-units';
 import { WAREHOUSE_KIND_LABEL } from '@shared/serial-warehouse';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
+import { useState } from 'react';
 import { PageContent } from '@/components/page/page-container';
 import {
   DetailList,
@@ -19,10 +20,12 @@ import { formatStamp } from '@/lib/format-stamp';
 import { ActivityLog } from '@/modules/activity/components/activity-log';
 import { useMe } from '@/modules/auth/use-me';
 import { HandoverStatusBadge } from '@/modules/handover/components/handover-status-badge';
+import { MarkdownView } from '@/modules/markdown/markdown-view';
 import { formatDay } from '@/modules/serial/lib/labels';
 import { draftDispatchId } from '../lib/draft-store';
 import { warehouseDispatchQueryOptions } from '../queries';
 import { DISPATCH_STATUS, DispatchSerials, useCopyDispatch } from './dispatch-section';
+import { EditDispatchDialog } from './edit-dispatch-dialog';
 
 export interface DispatchDetailPageProps {
   dispatchId: string;
@@ -44,6 +47,7 @@ export function DispatchDetailPage({ dispatchId }: DispatchDetailPageProps) {
   const stack = useStackNavigation();
   const query = useQuery(warehouseDispatchQueryOptions(dispatchId));
   const copy = useCopyDispatch(dispatchId);
+  const [editOpen, setEditOpen] = useState(false);
   const dispatch = query.data;
 
   if (query.isPending) {
@@ -76,9 +80,19 @@ export function DispatchDetailPage({ dispatchId }: DispatchDetailPageProps) {
   const hasDraft = draftDispatchId(me.email) === dispatch.id;
   const actionItems: ViewAction[] = [
     {
+      id: 'edit',
+      action: 'edit',
+      label: 'Ubah',
+      onSelect: () => setEditOpen(true),
+      hidden: !(dispatch.canEdit && dispatch.kind === 'note' && dispatch.status === 'done'),
+      primary: true,
+    },
+    {
       id: 'copy',
       action: 'copy',
       label: 'Salin ulang',
+      color: 'primary',
+      variant: 'solid',
       onSelect: () => void copy.copyAgain(),
       busy: copy.copying,
       hidden: dispatch.status !== 'done',
@@ -108,6 +122,7 @@ export function DispatchDetailPage({ dispatchId }: DispatchDetailPageProps) {
             ) : (
               <ActivityLog
                 kind="warehouseOrder"
+                {...(dispatch.kind === 'note' ? { labelContext: { note: true } } : {})}
                 id={dispatch.orderId !== '' ? dispatch.orderId : dispatch.id}
                 createdAt={dispatch.createdAt}
               />
@@ -122,7 +137,7 @@ export function DispatchDetailPage({ dispatchId }: DispatchDetailPageProps) {
               { label: 'Jenis', value: WAREHOUSE_KIND_LABEL[dispatch.kind] },
               {
                 label: 'No SO',
-                hidden: dispatch.kind === 'ready',
+                hidden: dispatch.kind !== 'order',
                 // Penjualan tanpa No SO: tanpa tautan (tak ada halaman SO).
                 value:
                   dispatch.orderId === '' ? (
@@ -147,7 +162,7 @@ export function DispatchDetailPage({ dispatchId }: DispatchDetailPageProps) {
               },
               {
                 label: 'Customer',
-                hidden: dispatch.kind === 'ready',
+                hidden: dispatch.kind !== 'order',
                 value: dispatch.customerName || 'Tanpa customer',
               },
               { label: 'Tipe', value: dispatch.itemLabel || '—' },
@@ -163,7 +178,16 @@ export function DispatchDetailPage({ dispatchId }: DispatchDetailPageProps) {
                 label: 'Dicatat oleh',
                 value: `${dispatch.createdBy} · ${formatStamp(dispatch.createdAt)}`,
               },
-              { label: 'Catatan', hidden: dispatch.note === '', value: dispatch.note },
+              {
+                label: 'Catatan',
+                hidden: dispatch.note === '',
+                value:
+                  dispatch.kind === 'note' ? (
+                    <MarkdownView source={dispatch.note} />
+                  ) : (
+                    dispatch.note
+                  ),
+              },
             ]}
           />
         </ViewSection>
@@ -185,19 +209,21 @@ export function DispatchDetailPage({ dispatchId }: DispatchDetailPageProps) {
                 </Button>
               ) : (
                 <p className="text-muted-foreground">
-                  Draf tidak ada di perangkat ini; pengeluaran dibatalkan otomatis setelah 7 hari.
+                  Draf tidak ada di perangkat ini;{' '}
+                  {dispatch.kind === 'note' ? 'catatan' : 'pengeluaran'} dibatalkan otomatis setelah
+                  7 hari.
                 </p>
               )}
             </div>
           </ViewSection>
         ) : null}
 
-        {dispatch.kind === 'order' ? (
+        {dispatch.kind !== 'ready' ? (
           <ViewSection title="Task Serah Terima">
             {dispatch.handovers.length === 0 ? (
               <p className="text-sm text-muted-foreground">
                 {dispatch.orderId === ''
-                  ? 'Belum ada task Serah Terima tertaut pada pengeluaran ini.'
+                  ? `Belum ada task Serah Terima tertaut pada ${dispatch.kind === 'note' ? 'catatan' : 'pengeluaran'} ini.`
                   : 'Belum ada task Serah Terima tertaut pada SO ini.'}
               </p>
             ) : (
@@ -239,6 +265,7 @@ export function DispatchDetailPage({ dispatchId }: DispatchDetailPageProps) {
         ) : null}
       </ViewPage>
       {copy.dialog}
+      <EditDispatchDialog open={editOpen} onOpenChange={setEditOpen} dispatch={dispatch} />
     </>
   );
 }

@@ -14,7 +14,7 @@ const INPUT: StampPreviewInput = {
 };
 
 test('proofCameraStamp: renderNote menampilkan empat baris cap dan keterangan server', () => {
-  render(<>{proofCameraStamp(INPUT).renderNote()}</>);
+  render(proofCameraStamp(INPUT).renderNote());
   const note = screen.getByRole('note', { name: 'Pratinjau cap' });
   expect(note).toHaveTextContent('SN: ABC123');
   expect(note).toHaveTextContent('Cisco C9200');
@@ -26,9 +26,9 @@ test('proofCameraStamp: renderNote menampilkan empat baris cap dan keterangan se
 test('proofCameraStamp: renderToggle berlabel sesuai keadaan dan memanggil onToggle', async () => {
   const onToggle = vi.fn();
   const slot = proofCameraStamp(INPUT);
-  const { rerender } = render(<>{slot.renderToggle(true, onToggle)}</>);
+  const { rerender } = render(slot.renderToggle(true, onToggle));
   await userEvent.click(screen.getByRole('button', { name: 'Sembunyikan pratinjau cap' }));
   expect(onToggle).toHaveBeenCalledTimes(1);
-  rerender(<>{slot.renderToggle(false, onToggle)}</>);
+  rerender(slot.renderToggle(false, onToggle));
   expect(screen.getByRole('button', { name: 'Tampilkan pratinjau cap' })).toBeInTheDocument();
 });

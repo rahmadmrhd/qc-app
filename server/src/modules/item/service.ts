@@ -28,6 +28,7 @@ import type { FileRecord } from '@server/modules/files/repo';
 import { activeFilesFromResults, activeFilesStatements } from '@server/modules/files/repo';
 import { planAttachFiles } from '@server/modules/files/service';
 import { postelSoonDays } from '@server/modules/postel/service';
+import { automaticStickersOf, groupStickersOf } from '@server/modules/sticker/automatic';
 import {
   hasInstructionsOf,
   instructionFilterSql,
@@ -471,12 +472,28 @@ export async function getItemDto(
     found,
     view.businessUnits.map((bu) => bu.id),
   );
-  return toItemDto(
+  const dto = toItemDto(
     view,
     await instructionViewsOf(env, view.id, view.businessUnits, view.instructions),
     (await loadItemManualBooks(env.DB, [view.id])).get(view.id) ?? null,
     await postelStateOf(env, user, view.id),
   );
+  // Stiker terbawa otomatis untuk BU item (ditampilkan di tab Detail dan Instruksi).
+  const automatic = [
+    ...(await automaticStickersOf(
+      env,
+      view.businessUnits.map((bu) => bu.id),
+    )),
+    ...(await groupStickersOf(env, view.id)),
+  ];
+  return {
+    ...dto,
+    autoStickers: automatic.map((sticker) => ({
+      id: sticker.id,
+      name: sticker.name,
+      typeName: sticker.typeName,
+    })),
+  };
 }
 
 interface OwnerRow {
@@ -727,17 +744,14 @@ function placeholders(count: number): string {
 export async function assertInstructionRefs(env: Env, input: SaveItemInput): Promise<void> {
   const photos = input.stickerPhotos;
   if (photos.length === 0) return;
-  const itemBus = new Set(input.businessUnitIds);
-  photos.forEach((photo, index) => {
-    if (photo.buId !== null && !itemBus.has(photo.buId)) {
-      const message = `Foto ${index + 1}: label BU harus salah satu BU item`;
-      throw appError('VALIDATION', message, { stickerPhotos: message });
-    }
-  });
   const guideIds = photos.map((photo) => photo.guideId);
   const stickerIds = new Set<string>();
   const typeIds = new Set<string>();
+  const photoBuIds = new Set<string>();
   for (const photo of photos) {
+    for (const buId of photo.buIds ?? (photo.buId ? [photo.buId] : [])) {
+      photoBuIds.add(buId);
+    }
     for (const mark of photo.marks) {
       if (mark.target.kind === 'sticker') stickerIds.add(mark.target.stickerId);
       else typeIds.add(mark.target.typeId);
@@ -748,7 +762,7 @@ export async function assertInstructionRefs(env: Env, input: SaveItemInput): Pro
       `SELECT g.id FROM sticker_guide_images g JOIN files f ON f.id = g.id AND f.owner_type = 'stickerguide' AND f.status = 'active' WHERE g.id IN (${placeholders(guideIds.length)})`,
     ).bind(...guideIds),
   ];
-  const slots = { stickers: -1, types: -1, stored: -1 };
+  const slots = { stickers: -1, types: -1, stored: -1, bus: -1 };
   if (stickerIds.size > 0) {
     slots.stickers = reads.length;
     reads.push(
@@ -773,10 +787,19 @@ export async function assertInstructionRefs(env: Env, input: SaveItemInput): Pro
       ),
     );
   }
+  if (photoBuIds.size > 0) {
+    slots.bus = reads.length;
+    reads.push(
+      env.DB.prepare(
+        `SELECT id FROM business_units WHERE id IN (${placeholders(photoBuIds.size)}) AND deleted_at = ''`,
+      ).bind(...photoBuIds),
+    );
+  }
   const results = await env.DB.batch(reads);
   const rowsOf = <T>(slot: number): T[] =>
     slot < 0 ? [] : ((results[slot]?.results ?? []) as T[]);
   const knownGuides = new Set(rowsOf<{ id: string }>(0).map((row) => row.id));
+  const knownBus = new Set(rowsOf<{ id: string }>(slots.bus).map((row) => row.id));
   const stickerRows = new Map(
     rowsOf<{ id: string; status: string; deleted_at: string; system_kind: string }>(
       slots.stickers,
@@ -797,6 +820,9 @@ export async function assertInstructionRefs(env: Env, input: SaveItemInput): Pro
   photos.forEach((photo, photoIndex) => {
     const photoLabel = `Foto ${photoIndex + 1}`;
     if (!knownGuides.has(photo.guideId)) fail(`${photoLabel}: gambar tidak ditemukan`);
+    for (const buId of photo.buIds ?? (photo.buId ? [photo.buId] : [])) {
+      if (!knownBus.has(buId)) fail(`${photoLabel}: label BU tidak ditemukan`);
+    }
     photo.marks.forEach((mark, markIndex) => {
       const label = `${photoLabel}, penanda ${markIndex + 1}`;
       if (mark.target.kind === 'sticker') {
@@ -1030,10 +1056,16 @@ export async function planItemWrite(
     .filter((bu): bu is BusinessUnitBrief => bu !== undefined)
     .map((bu) => ({ id: bu.id, code: bu.code, name: bu.name }))
     .sort((a, b) => a.code.localeCompare(b.code));
-  const afterInstructions: StoredPhoto[] = input.stickerPhotos.map((photo, position) => ({
-    ...photo,
-    position,
-  }));
+  const afterInstructions: StoredPhoto[] = input.stickerPhotos.map((photo, position) => {
+    const buIds = photo.buIds ?? (photo.buId ? [photo.buId] : []);
+    return {
+      ...photo,
+      buId: buIds[0] ?? null,
+      buIds,
+      rotation: photo.rotation ?? 0,
+      position,
+    };
+  });
   const afterView = (record: ItemRecord): ItemView => ({
     ...record,
     brand: brand.name,

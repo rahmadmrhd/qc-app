@@ -1,6 +1,5 @@
 import {
   BellRing,
-  Check,
   ChevronRight,
   Clock,
   Download,

@@ -47,6 +47,7 @@ const item: ItemDto = {
       height: 600,
       caption: 'Bagian belakang',
       buId: null,
+      rotation: 0,
       marks: [
         {
           x: 100,

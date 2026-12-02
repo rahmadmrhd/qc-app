@@ -379,7 +379,11 @@ describe('skema baseline', () => {
       { name: '0044_wh_penjualan_tanpa_so.sql' },
       { name: '0045_indeks_kandidat_task_gudang.sql' },
       { name: '0046_country_lock_bundel.sql' },
-      { name: '0047_country_lock_fase_1b.sql' },
+      { name: '0047_wh_catatan.sql' },
+      { name: '0048_sticker_type_all_items.sql' },
+      { name: '0049_instruksi_stiker_rotasi.sql' },
+      { name: '0050_instruksi_stiker_multi_bu.sql' },
+      { name: '0051_country_lock_fase_1b.sql' },
     ]);
   });
 

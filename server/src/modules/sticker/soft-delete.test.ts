@@ -416,6 +416,7 @@ describe('instruksi stiker item dengan stiker/jenis terhapus', () => {
           guideId: 'g1',
           caption: '',
           buId: null,
+          rotation: 0,
           position: 0,
           marks: (
             await env.DB.prepare(

@@ -1,6 +1,6 @@
 import { Link, type LinkProps } from '@tanstack/react-router';
 import { cn } from 'cn';
-import { Ellipsis } from 'lucide-react';
+import { Ellipsis, PanelRightOpen } from 'lucide-react';
 import { type CSSProperties, Fragment, type ReactNode, useEffect, useRef, useState } from 'react';
 import { ACTIONS, ActionButton, type ActionKind } from '@/components/action-button';
 import { DisabledReason } from '@/components/disabled-reason';
@@ -13,7 +13,15 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+} from '@/components/ui/sheet';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import type { UiColor, UiVariant } from '@/components/ui/variant-style';
 import { useIsDesktop } from '@/hooks/use-is-desktop';
 import { useIsMobile } from '@/hooks/use-mobile';
 import { onFormTabRequest } from '@/lib/form-tab-request';
@@ -53,6 +61,9 @@ export interface ViewAction {
    * ia jadi grup datar di menu).
    */
   primary?: boolean;
+  /** Menimpa warna/gaya bawaan aksi (mis. tombol Salin ulang berwarna primary). */
+  color?: UiColor;
+  variant?: UiVariant;
   /** Label singkat di menu ponsel (bawaan: `label` lalu label bawaan jenis aksi). */
   shortLabel?: string;
   /**
@@ -244,9 +255,14 @@ export function ViewPage({
     desktop ? visibleActions : visibleActions.filter((entry) => !entry.submenu),
   );
   const menuActions = visibleActions.filter((entry) => !primaryActions.includes(entry));
-  // Bar atas memuat aksi bila ada `actions` atau (desktop) aksi terstruktur; selain itu, di ponsel tanpa lencana, kosong.
+  // Bar atas memuat aksi bila ada `actions` atau (desktop) aksi terstruktur, atau tombol pemicu panel info ponsel.
   const topActions = Boolean(actions) || (desktop && visibleActions.length > 0);
-  const emptyTop = phone && !badge && !topActions;
+  const hasAsideSheet = phone && Boolean(aside);
+  const emptyTop = phone && !badge && !topActions && !hasAsideSheet;
+  const [asideOpen, setAsideOpen] = useState(false);
+  useEffect(() => {
+    if (!phone) setAsideOpen(false);
+  }, [phone]);
   const [localTab, setLocalTab] = useState(tabs?.[0]?.id);
   const requested = tab ?? localTab;
   // Id tak dikenal (mis. `?tab=` basi) jatuh ke tab pertama agar panel tak kosong.
@@ -328,12 +344,29 @@ export function ViewPage({
                 </h1>
                 {badge}
               </div>
-              {topActions ? (
+              {topActions || hasAsideSheet ? (
                 <div
-                  data-tour={actionsTour}
-                  className="flex flex-wrap items-center gap-2 narrow:w-full"
+                  data-tour={topActions ? actionsTour : undefined}
+                  className={cn(
+                    'flex flex-wrap items-center gap-2',
+                    topActions && 'narrow:w-full',
+                    !topActions && hasAsideSheet && 'ml-auto',
+                  )}
                 >
-                  {actions}
+                  {hasAsideSheet ? (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      color="primary"
+                      size="sm"
+                      aria-label="Info halaman"
+                      onClick={() => setAsideOpen(true)}
+                    >
+                      <PanelRightOpen aria-hidden />
+                      Info
+                    </Button>
+                  ) : null}
+                  {topActions ? actions : null}
                   {desktop
                     ? primaryActions.map((entry) =>
                         entry.submenu ? (
@@ -346,6 +379,8 @@ export function ViewPage({
                             <ActionButton
                               action={entry.action}
                               label={entry.label}
+                              color={entry.color}
+                              variant={entry.variant}
                               busy={entry.busy}
                               disabled={entry.disabled}
                               onClick={entry.onSelect}
@@ -391,7 +426,7 @@ export function ViewPage({
             ) : null}
             {tabsBody}
           </div>
-          {aside ? (
+          {!phone && aside ? (
             <aside className="border-t text-sm @3xl/view:border-t-0 @3xl/view:border-l">
               <div
                 className={cn(
@@ -406,6 +441,22 @@ export function ViewPage({
           ) : null}
         </div>
       </div>
+      {hasAsideSheet ? (
+        <Sheet open={asideOpen} onOpenChange={setAsideOpen}>
+          <SheetContent
+            side="bottom"
+            className="max-h-[85dvh] gap-0 pb-[env(safe-area-inset-bottom)]"
+          >
+            <SheetHeader className="border-b px-4 py-3 pr-12">
+              <SheetTitle>Info</SheetTitle>
+              <SheetDescription className="sr-only">
+                Informasi tambahan dan aktivitas halaman
+              </SheetDescription>
+            </SheetHeader>
+            <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4 text-sm">{aside}</div>
+          </SheetContent>
+        </Sheet>
+      ) : null}
       {!desktop && (primaryActions.length > 0 || menuActions.length > 0) ? (
         <StickyActionBar label="Aksi halaman" busy={visibleActions.some((entry) => entry.busy)}>
           <div
@@ -424,6 +475,8 @@ export function ViewPage({
                 <ActionButton
                   action={entry.action}
                   label={entry.label}
+                  color={entry.color}
+                  variant={entry.variant}
                   emphasis="primary"
                   busy={entry.busy}
                   disabled={entry.disabled}

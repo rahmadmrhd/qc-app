@@ -10,7 +10,7 @@ import { MarkdownView } from '@/modules/markdown/markdown-view';
 import { PostelConditionBadge } from '@/modules/postel/components/postel-condition-badge';
 import { formatPostelDate } from '@/modules/postel/lib/condition';
 import { STICKER_STATUS_LABEL } from '@/modules/sticker/lib/status';
-
+import { AutomaticStickersNote } from './automatic-stickers-note';
 import { ImageThumb } from './image-thumb';
 import { NoManualBookNote } from './manual-book-note';
 import { NoPostelNote } from './no-postel-note';
@@ -85,6 +85,26 @@ export function ItemDetailView({
       ? ''
       : ((firmwareOptions ?? []).find((o) => o.code === item.firmware)?.label ?? item.firmware);
 
+  // Stiker yang digunakan item: terbawa otomatis (aturan BU) dan dari penanda instruksi, tanpa duplikat.
+  const usedStickers = (() => {
+    const byId = new Map<string, { id: string; name: string; sources: ('auto' | 'marks')[] }>();
+    const add = (id: string, name: string, source: 'auto' | 'marks') => {
+      const found = byId.get(id);
+      if (found) {
+        if (!found.sources.includes(source)) found.sources.push(source);
+      } else {
+        byId.set(id, { id, name, sources: [source] });
+      }
+    };
+    for (const sticker of item.autoStickers ?? []) add(sticker.id, sticker.name, 'auto');
+    for (const photo of item.stickerPhotos) {
+      for (const mark of photo.marks) {
+        for (const sticker of mark.resolved) add(sticker.id, sticker.name, 'marks');
+      }
+    }
+    return [...byId.values()].sort((a, b) => a.name.localeCompare(b.name));
+  })();
+
   const detailTab = (
     <div className="space-y-6">
       <ViewSection title="Identitas">
@@ -156,6 +176,28 @@ export function ItemDetailView({
         )}
       </ViewSection>
 
+      <ViewSection title="Stiker yang digunakan">
+        {usedStickers.length === 0 ? (
+          <p className="text-sm text-muted-foreground">Belum ada stiker.</p>
+        ) : (
+          <ul className="space-y-1.5 text-sm">
+            {usedStickers.map((sticker) => (
+              <li key={sticker.id} className="flex flex-wrap items-center gap-2">
+                <span>{sticker.name}</span>
+                {sticker.sources.map((source) => (
+                  <span
+                    key={source}
+                    className="rounded border px-1.5 py-0.5 text-xs text-muted-foreground"
+                  >
+                    {source === 'auto' ? 'Otomatis' : 'Penanda'}
+                  </span>
+                ))}
+              </li>
+            ))}
+          </ul>
+        )}
+      </ViewSection>
+
       <ViewSection title="Detail dan spesifikasi">
         {item.detail.trim() === '' ? (
           <p className="text-sm text-muted-foreground">Belum ada detail.</p>
@@ -183,14 +225,20 @@ export function ItemDetailView({
   );
 
   const stickerTab = (
-    <StickerInstructionsView
-      photos={item.stickerPhotos}
-      canEdit={canEdit && !deleted}
-      editHref={`/item/${encodeURIComponent(item.id)}/edit`}
-      onEdit={onEdit}
-      buLabels={Object.fromEntries(item.businessUnits.map((bu) => [bu.id, formatBuLabel(bu)]))}
-      multiBu={item.businessUnits.length > 1}
-    />
+    <div className="space-y-4">
+      <AutomaticStickersNote
+        stickers={item.autoStickers ?? []}
+        hasMarks={item.stickerPhotos.some((photo) => photo.marks.length > 0)}
+      />
+      <StickerInstructionsView
+        photos={item.stickerPhotos}
+        canEdit={canEdit && !deleted}
+        editHref={`/item/${encodeURIComponent(item.id)}/edit`}
+        onEdit={onEdit}
+        buLabels={Object.fromEntries(item.businessUnits.map((bu) => [bu.id, formatBuLabel(bu)]))}
+        multiBu={item.businessUnits.length > 1}
+      />
+    </div>
   );
 
   const manualHref = item.manualBook ? openManualBookHref?.(item.manualBook.designId) : null;

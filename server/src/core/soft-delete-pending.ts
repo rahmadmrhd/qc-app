@@ -20,7 +20,7 @@ export const SOFT_DELETE_PENDING: Record<string, readonly string[]> = {
   'server/src/modules/item/service.ts': ['item_sticker_marks@1#0ea287d8'],
   // Modul sticker
   'server/src/modules/sticker/guide-repo.ts': ['users@1#21ba7e4d', 'users@2#efe68088'],
-  'server/src/modules/sticker/instruction-service.ts': ['business_units@1#8607d2a9'],
+  'server/src/modules/sticker/instruction-service.ts': ['business_units@1#0ccc57c6'],
   'server/src/modules/sticker/manual-book.ts': ['manual_book_versions@1#921b68f4'],
   'server/src/modules/sticker/repo.ts': [
     'business_units@1#c2e2358a',
@@ -58,12 +58,16 @@ export const SOFT_DELETE_EXEMPT: Record<string, string> = {
     'Penampil rujukan: Riwayat pengeluaran menampilkan nama Item walau Item terhapus (LEFT JOIN); catatan historis, bukan keputusan hak.',
   'server/src/modules/serialwh/orders.ts#brands@1#a712a262':
     'Penampil rujukan: nama merk Item pada Riwayat pengeluaran tetap tampil walau merk terhapus.',
-  'server/src/modules/serialwh/dispatches.ts#business_units@1#0397fd8f':
+  'server/src/modules/serialwh/dispatches.ts#business_units@1#93981bde':
     'Riwayat pengeluaran menampilkan kode/nama BU walau BU terhapus (BU terhapus tetap memberi hak); dibatasi `bu_id` hak pemanggil.',
-  'server/src/modules/serialwh/dispatches.ts#items@1#0397fd8f':
+  'server/src/modules/serialwh/dispatches.ts#items@1#93981bde':
     'Penampil rujukan: Riwayat pengeluaran menampilkan nama Item walau Item terhapus (LEFT JOIN); catatan historis, bukan keputusan hak.',
-  'server/src/modules/serialwh/dispatches.ts#brands@1#0397fd8f':
+  'server/src/modules/serialwh/dispatches.ts#brands@1#93981bde':
     'Penampil rujukan: nama merk Item pada Riwayat pengeluaran tetap tampil walau merk terhapus.',
+  'server/src/modules/serialwh/dispatches.ts#item_business_units@1#5606f282':
+    'Cek tautan BU item saat Ubah riwayat: item diambil dari catatan yang sudah ada (bukan dari pilihan), dan tabel penghubung tak punya kolom terhapus sendiri; BU tujuan diperiksa aktif dan hidup di atasnya.',
+  'server/src/modules/serialwh/submit.ts#serial_stickers@1#97d2488a':
+    'Stiker yang sudah tertempel pada serial yang SUDAH ada: serial itu sudah lolos pemeriksaan hidup di rencana simpan (plans) sebelum kueri ini, jadi hanya anak dari serial hidup yang dibaca.',
   'server/src/modules/serialwh/dispatches.ts#business_units@2#fe798be5':
     'Riwayat pengeluaran menampilkan kode/nama BU walau BU terhapus (BU terhapus tetap memberi hak); dibatasi `bu_id` hak pemanggil.',
   'server/src/modules/serialwh/dispatches.ts#items@2#fe798be5':
@@ -102,7 +106,7 @@ export const SOFT_DELETE_EXEMPT: Record<string, string> = {
     'Penampil rujukan: referensi pengeluaran selesai menampilkan kode BU pemilik SO walau BU terhapus.',
   'server/src/modules/dashboard/widgets/serial.ts#items@1#cfe93ce1':
     'Filter brand grup Serial: subkueri mencocokkan brand pada item serial APA PUN statusnya (item terhapus tetap memiliki brand serialnya; sama dengan widget Item teratas); hanya membaca brand item untuk menyaring, tak ada keputusan hak.',
-  'server/src/modules/dashboard/widgets/serial.ts#items@3#a49297fc':
+  'server/src/modules/dashboard/widgets/serial.ts#items@3#b3326d2d':
     'Widget Serial per brand: brand dibaca dari item serial APA PUN statusnya (item terhapus tetap memiliki brand serialnya; serial yang dihitung sudah disaring `liveWhere`); nama brand terhapus diberi akhiran "(terhapus)".',
   'server/scripts/merge-duplicate-serials.ts#business_units@1#e09896a1':
     'Penampil kode BU pada laporan operator: BU terhapus tetap memberi kode (soft delete 9); skrip hanya membaca untuk tampilan.',
@@ -238,7 +242,7 @@ export const SOFT_DELETE_EXEMPT: Record<string, string> = {
     'Penampil rujukan: nama/status stiker tampil walau terhapus (penempatan lama di item, versi Manual Book, stiker serial); pemanggil menilai `deleted_at` atau memakai id yang sudah dikenal (soft delete T1, rujukan tersimpan tetap sah).',
   'server/src/modules/item/repo.ts#stickers@1#2e0e05ed':
     'Penampil rujukan: nama/status stiker tampil walau terhapus (penempatan lama di item, versi Manual Book, stiker serial); pemanggil menilai `deleted_at` atau memakai id yang sudah dikenal (soft delete T1, rujukan tersimpan tetap sah).',
-  'server/src/modules/sticker/instruction-repo.ts#item_sticker_photos@1#6f472aca':
+  'server/src/modules/sticker/instruction-repo.ts#item_sticker_photos@1#1bfe771c':
     'Anak item (foto/penanda instruksi) dimuat menurut id item yang sudah disaring hidup oleh pemanggil (detail item, katalog desktop, penerjemah stiker Serial).',
   'server/src/modules/sticker/instruction-repo.ts#item_sticker_marks@1#be14975d':
     'Anak item (foto/penanda instruksi) dimuat menurut id item yang sudah disaring hidup oleh pemanggil (detail item, katalog desktop, penerjemah stiker Serial).',
@@ -496,8 +500,6 @@ export const SOFT_DELETE_EXEMPT: Record<string, string> = {
     "Subkueri BU item di `serials.itemOptions`: item yang dibaca disaring `liveWhere('i')` di literal kueri yang sama; tabel penghubung `item_business_units` tak punya kolom terhapus sendiri.",
   'server/src/modules/serial/service.ts#business_units@1#3232c3a8':
     'Penampil rujukan atau pembaca kode BU menurut id yang sudah divalidasi hidup oleh jalur tulis (`activeItemWritableForBu`, `liveWhere` pada BU target); BU terhapus tetap memberi nama dan hak (soft delete 9).',
-  'server/src/modules/serial/service.ts#items@3#122b7dd8':
-    'Penampil rujukan: serial menampilkan nama item (LEFT JOIN) walau item terhapus; item terhapus tak dihitung/dipilih di jalur tulis (jalur tulis lain: `activeItemWritableForBu` (serial/repo.ts) menyaring hidup).',
   'server/src/modules/handover/repo.ts#customers@1#4f2b2d39':
     'Nama customer untuk tampilan: customer terhapus tetap memberi nama pada task yang memakainya (rujukan tersimpan tetap sah, soft delete T1); task disaring `liveWhere` di kueri yang sama.',
   'server/src/modules/handover/repo.ts#handovers@2#5ad762be':

@@ -168,6 +168,7 @@ test('ubah jenis bila stickerCount > 0: aturan terkunci dan tampil sebagai teks;
     expectedUpdatedAt: '2026-11-09 10:00:00',
     name: 'QC Hijau Baru',
     rule: 'bu',
+    appliesToAllItems: false,
   });
 });
 
@@ -183,6 +184,7 @@ test('ubah jenis tanpa stiker: aturan masih dapat dipilih', async () => {
     expectedUpdatedAt: '2026-11-09 10:00:00',
     name: 'Segel',
     rule: 'bu',
+    appliesToAllItems: false,
   });
 });
 

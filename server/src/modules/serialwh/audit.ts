@@ -9,6 +9,7 @@ export const WAREHOUSE_AUDIT = {
   dispatchCreate: 'serialwh.dispatch_create',
   /** Pengeluaran selesai (potongan terakhir masuk); ringkasan jumlah saja, tanpa daftar SN. */
   dispatchDone: 'serialwh.dispatch_done',
+  dispatchUpdate: 'serialwh.dispatch_update',
   dispatchCancel: 'serialwh.dispatch_cancel',
   linksUpdate: 'serialwh.links_update',
   readyCreate: 'serialwh.ready_create',
@@ -36,6 +37,16 @@ export const saleAuditTarget = (
   kind: 'order',
   targetId: dispatchId,
   label: `Penjualan ${dispatchedOn}`,
+});
+
+/** Catatan saja: jenis `order` (log `warehouseOrder`), `target_id` = id PENGELUARAN, label `Catatan <tanggal>`. */
+export const noteAuditTarget = (
+  dispatchId: string,
+  dispatchedOn: string,
+): WarehouseAuditTarget => ({
+  kind: 'order',
+  targetId: dispatchId,
+  label: `Catatan ${dispatchedOn}`,
 });
 
 export const readyAuditTarget = (

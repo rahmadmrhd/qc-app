@@ -4,7 +4,7 @@ import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { ApiError } from '@/lib/api/api-error';
-import { pickLink, pickSelect } from '@/test/link-field';
+import { pickLink } from '@/test/link-field';
 import { longPress } from '@/test/long-press';
 import { mockMatchMedia } from '@/test/match-media';
 import { renderInRouter } from '@/test/render-in-router';
@@ -24,6 +24,16 @@ const apiMock = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api')>()),
   api: apiMock,
+}));
+vi.mock('@/modules/markdown/wysiwyg-editor', () => ({
+  WysiwygEditor: (props: { id: string; value: string; onChange: (v: string) => void }) => (
+    <textarea
+      id={props.id}
+      aria-label="Isi catatan"
+      value={props.value}
+      onChange={(event) => props.onChange(event.target.value)}
+    />
+  ),
 }));
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn(), message: vi.fn() } }));
 
@@ -76,7 +86,7 @@ function api(id: string, input: Record<string, unknown>) {
       const done = body.chunkIndex + 1 === chunkCount;
       return Promise.resolve({
         dispatchId: 'd1',
-        ...(body.header.mode === 'ready'
+        ...(body.header.mode === 'note'
           ? {}
           : { orderId: 'o1', orderNumber: body.header.orderNumber }),
         status: done ? 'done' : 'pending',
@@ -145,7 +155,7 @@ async function scan(text: string) {
 test('tabel kosong sebelum Item terisi', async () => {
   await renderPage();
   expect(await screen.findByText('Pilih Item atau scan serial untuk mulai')).toBeInTheDocument();
-  expect(screen.getByRole('button', { name: /Salin ke clipboard \(0\)/ })).toBeDisabled();
+  expect(screen.getByRole('button', { name: /Simpan \(0\)/ })).toBeDisabled();
 });
 
 test('scan serial yang ada: dipilih, lalu Item terkunci dengan pesan', async () => {
@@ -154,7 +164,7 @@ test('scan serial yang ada: dipilih, lalu Item terkunci dengan pesan', async () 
   await renderPage();
   await scan('sn1');
   expect(await screen.findByText(/Terkunci karena 1 serial sudah dipilih/)).toBeInTheDocument();
-  expect(screen.getByRole('button', { name: /Salin ke clipboard \(1\)/ })).toBeEnabled();
+  expect(screen.getByRole('button', { name: /Simpan \(1\)/ })).toBeEnabled();
 });
 
 test('scan beda Tipe tanpa pilihan: tawaran Ganti Item', async () => {
@@ -171,9 +181,7 @@ test('scan beda Tipe dengan pilihan: dialog error, tidak dipilih', async () => {
   await renderPage();
   await scan('sn9');
   expect(await screen.findByText('Beda Tipe')).toBeInTheDocument();
-  expect(
-    screen.getByRole('button', { name: /Salin ke clipboard \(1\)/, hidden: true }),
-  ).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: /Simpan \(1\)/, hidden: true })).toBeInTheDocument();
 });
 
 test('scan belum ada tanpa BU, Lokasi, Tanggal uji: tetap jadi draf baru', async () => {
@@ -185,7 +193,7 @@ test('scan belum ada tanpa BU, Lokasi, Tanggal uji: tetap jadi draf baru', async
   await renderPage();
   await scan('baru1');
   expect(await screen.findByText('Draf baru')).toBeInTheDocument();
-  expect(screen.getByRole('button', { name: /Salin ke clipboard \(1\)/ })).toBeEnabled();
+  expect(screen.getByRole('button', { name: /Simpan \(1\)/ })).toBeEnabled();
 });
 
 test('kolom Serial Number terkunci sampai Item terisi', async () => {
@@ -201,7 +209,7 @@ test('scan belum ada dengan isian lengkap: jadi draf baru', async () => {
   await renderPage();
   await scan('baru1');
   expect(await screen.findByText('Draf baru')).toBeInTheDocument();
-  expect(screen.getByRole('button', { name: /Salin ke clipboard \(1\)/ })).toBeEnabled();
+  expect(screen.getByRole('button', { name: /Simpan \(1\)/ })).toBeEnabled();
 });
 
 test('dua scan cepat satu SN tidak menjadi dua draf', async () => {
@@ -210,7 +218,7 @@ test('dua scan cepat satu SN tidak menjadi dua draf', async () => {
   const input = await screen.findByRole('textbox', { name: 'Serial Number' });
   await userEvent.type(input, 'baru1{Enter}baru1{Enter}');
   await waitFor(() =>
-    expect(screen.getByRole('button', { name: /Salin ke clipboard \(1\)/ })).toBeInTheDocument(),
+    expect(screen.getByRole('button', { name: /Simpan \(1\)/ })).toBeInTheDocument(),
   );
 });
 
@@ -223,9 +231,7 @@ test('draf tahan muat ulang', async () => {
   // Tulis tertunda ~300 ms; lepas halaman juga menguras tulisan.
   first.unmount();
   await renderPage();
-  expect(
-    await screen.findByRole('button', { name: /Salin ke clipboard \(1\)/ }),
-  ).toBeInTheDocument();
+  expect(await screen.findByRole('button', { name: /Simpan \(1\)/ })).toBeInTheDocument();
 });
 
 test('pemangkasan pilihan kit tidak menghapus draf yang tidak ditampilkan', async () => {
@@ -241,16 +247,16 @@ test('pemangkasan pilihan kit tidak menghapus draf yang tidak ditampilkan', asyn
   );
   seedDraft({ itemId: 'item1', rows });
   await renderPage();
-  expect(await screen.findByRole('button', { name: /Salin ke clipboard \(250\)/ })).toBeEnabled();
+  expect(await screen.findByRole('button', { name: /Simpan \(250\)/ })).toBeEnabled();
   expect(
-    screen.getByRole('button', { name: /Tampilkan lebih banyak \(50 lebih lama\)/ }),
+    screen.getByRole('button', { name: /Tampilkan lebih banyak \(50 berikutnya\)/ }),
   ).toBeInTheDocument();
   // Beri waktu efek pemangkasan kit berjalan; jumlah tetap.
   await new Promise((resolve) => setTimeout(resolve, 50));
-  expect(screen.getByRole('button', { name: /Salin ke clipboard \(250\)/ })).toBeEnabled();
+  expect(screen.getByRole('button', { name: /Simpan \(250\)/ })).toBeEnabled();
 });
 
-test('urutan draf tetap urutan scan walau ponsel menampilkan yang terbaru di atas', async () => {
+test('ponsel: urutan tampil dan kiriman menempatkan centang/scan pertama di atas', async () => {
   media.set(false);
   window.innerWidth = 375;
   seedDraft({
@@ -274,13 +280,11 @@ test('urutan draf tetap urutan scan walau ponsel menampilkan yang terbaru di ata
   });
   await renderPage();
   const titles = await screen.findAllByText(/^(AAA|BBB)$/);
-  expect(titles.map((node) => node.textContent)).toEqual(['BBB', 'AAA']);
-  await userEvent.click(screen.getByRole('button', { name: /Salin ke clipboard \(2\)/ }));
-  await userEvent.type(await screen.findByLabelText('No SO'), 'SO-1');
-  await userEvent.type(await screen.findByLabelText('Customer'), 'PT Maju');
-  await userEvent.click(screen.getByRole('button', { name: 'Simpan & salin' }));
+  expect(titles.map((node) => node.textContent)).toEqual(['AAA', 'BBB']);
+  await userEvent.click(screen.getByRole('button', { name: /Simpan \(2\)/ }));
+  await clickSave();
   await waitFor(() => expect(submitCalls).toHaveLength(1));
-  // Urutan kiriman (= seq = clipboard) tetap urutan scan.
+  // Urutan kiriman (= seq = clipboard) tetap urutan centang/scan pertama di atas.
   expect(submitCalls[0]?.rows.map((row) => row.serial)).toEqual(['AAA', 'BBB']);
 });
 
@@ -311,10 +315,8 @@ test('clipboard gagal: dialog Salin lagi muncul tanpa mengirim ulang', async () 
       ],
     });
     await renderPage();
-    await userEvent.click(await screen.findByRole('button', { name: /Salin ke clipboard \(1\)/ }));
-    await userEvent.type(await screen.findByLabelText('No SO'), 'SO-1');
-    await userEvent.type(await screen.findByLabelText('Customer'), 'PT Maju');
-    await userEvent.click(screen.getByRole('button', { name: 'Simpan & salin' }));
+    await userEvent.click(await screen.findByRole('button', { name: /Simpan \(1\)/ }));
+    await clickSave();
     expect(await screen.findByRole('button', { name: 'Salin lagi' })).toBeInTheDocument();
     expect(screen.getByRole('textbox', { name: 'Daftar Serial Number' })).toHaveValue('AAA');
     expect(submitCalls).toHaveLength(1);
@@ -324,7 +326,7 @@ test('clipboard gagal: dialog Salin lagi muncul tanpa mengirim ulang', async () 
   }
 });
 
-test('tanpa No SO: header Penjualan tanpa SO (tanpa orderId) dan customer boleh kosong', async () => {
+test('header catatan: mode note tanpa SO, customer, dan orderId; kardus awal 1', async () => {
   seedDraft({
     itemId: 'item1',
     rows: [
@@ -338,13 +340,12 @@ test('tanpa No SO: header Penjualan tanpa SO (tanpa orderId) dan customer boleh 
     ],
   });
   await renderPage();
-  await userEvent.click(await screen.findByRole('button', { name: /Salin ke clipboard \(1\)/ }));
-  await userEvent.click(await screen.findByRole('button', { name: 'Simpan & salin' }));
+  await userEvent.click(await screen.findByRole('button', { name: /Simpan \(1\)/ }));
+  await clickSave();
   await waitFor(() => expect(submitCalls).toHaveLength(1));
   const header = submitCalls[0]?.header;
-  expect(header).toMatchObject({ orderNumber: '', customerName: '', buId: 'bu1' });
+  expect(header).toMatchObject({ mode: 'note', orderNumber: '', customerName: '', buId: 'bu1' });
   expect(header).not.toHaveProperty('orderId');
-  expect(header?.mode).toBeUndefined();
 });
 
 test('serial baru tanpa lokasi dan tanggal uji: memakai Lokasi dialog dan tanggal keluar', async () => {
@@ -355,9 +356,9 @@ test('serial baru tanpa lokasi dan tanggal uji: memakai Lokasi dialog dan tangga
   });
   await renderPage();
   await scan('baru1');
-  await userEvent.click(await screen.findByRole('button', { name: /Salin ke clipboard \(1\)/ }));
+  await userEvent.click(await screen.findByRole('button', { name: /Simpan \(1\)/ }));
   await pickLink(screen, 'Lokasi', 'Gudang 1');
-  await userEvent.click(screen.getByRole('button', { name: 'Simpan & salin' }));
+  await clickSave();
   await waitFor(() => expect(submitCalls).toHaveLength(1));
   const call = submitCalls[0];
   expect(call?.rows[0]).toMatchObject({
@@ -383,9 +384,9 @@ test('Lokasi dialog menjadi lokasi semua serial baru, menimpa lokasi chip saat s
     filters: { buId: 'bu1', locationId: 'loc1', testDate: '2026-11-20', hideRecorded: true },
   });
   await renderPage();
-  await userEvent.click(await screen.findByRole('button', { name: /Salin ke clipboard \(1\)/ }));
+  await userEvent.click(await screen.findByRole('button', { name: /Simpan \(1\)/ }));
   await pickLink(screen, 'Lokasi', 'Gudang 2');
-  await userEvent.click(screen.getByRole('button', { name: 'Simpan & salin' }));
+  await clickSave();
   await waitFor(() => expect(submitCalls).toHaveLength(1));
   expect(submitCalls[0]?.rows[0]).toMatchObject({ kind: 'new', locationId: 'loc2' });
 });
@@ -399,13 +400,13 @@ test('chip Tanggal uji yang terisi menang atas tanggal keluar untuk serial baru'
     filters: { buId: 'bu1', locationId: 'loc1', testDate: '2026-11-18', hideRecorded: true },
   });
   await renderPage();
-  await userEvent.click(await screen.findByRole('button', { name: /Salin ke clipboard \(1\)/ }));
-  await userEvent.click(await screen.findByRole('button', { name: 'Simpan & salin' }));
+  await userEvent.click(await screen.findByRole('button', { name: /Simpan \(1\)/ }));
+  await clickSave();
   await waitFor(() => expect(submitCalls).toHaveLength(1));
   expect(submitCalls[0]?.rows[0]).toMatchObject({ kind: 'new', testDate: '2026-11-18' });
 });
 
-test('urutan kiriman mengikuti urutan serial dipilih dari tabel, bukan urutan tampil', async () => {
+test('urutan tampil dan kiriman mengikuti urutan serial dipilih (pertama dicentang di atas)', async () => {
   serialsPage = [
     whSerial({ id: 's1', serial: 'S1' }),
     whSerial({ id: 's2', serial: 'S2' }),
@@ -415,8 +416,10 @@ test('urutan kiriman mengikuti urutan serial dipilih dari tabel, bukan urutan ta
   await renderPage();
   await userEvent.click(await screen.findByRole('checkbox', { name: 'Pilih S3' }));
   await userEvent.click(await screen.findByRole('checkbox', { name: 'Pilih S1' }));
-  await userEvent.click(await screen.findByRole('button', { name: /Salin ke clipboard \(2\)/ }));
-  await userEvent.click(await screen.findByRole('button', { name: 'Simpan & salin' }));
+  const cells = screen.getAllByText(/^S[123]$/).map((node) => node.textContent);
+  expect(cells).toEqual(['S3', 'S1', 'S2']);
+  await userEvent.click(await screen.findByRole('button', { name: /Simpan \(2\)/ }));
+  await clickSave();
   await waitFor(() => expect(submitCalls).toHaveLength(1));
   expect(submitCalls[0]?.rows.map((row) => row.serial)).toEqual(['S3', 'S1']);
 });
@@ -431,7 +434,7 @@ function usePhone() {
 
 const copyButton = (count: number) =>
   screen.getByRole('button', {
-    name: new RegExp(`Salin ke clipboard \\(${count}\\)`),
+    name: new RegExp(`Simpan \\(${count}\\)`),
     hidden: true,
   });
 
@@ -475,22 +478,22 @@ test('ponsel: ✕ dan kotak centang bar bawah meminta konfirmasi saat mengosongk
   expect(await screen.findByText('Batalkan pilihan?')).toBeInTheDocument();
 });
 
-test('ponsel: lebih dari satu halaman menampilkan serial TERBARU di atas', async () => {
+test('ponsel: lebih dari satu halaman menampilkan serial PERTAMA di atas', async () => {
   usePhone();
   const rows = Array.from({ length: 250 }, (_, index) => draftRow(`SN${index}`));
   seedDraft({ itemId: 'item1', rows });
   await renderPage();
   const titles = await screen.findAllByText(/^SN\d+$/);
-  expect(titles[0]?.textContent).toBe('SN249');
-  expect(titles.some((node) => node.textContent === 'SN0')).toBe(false);
+  expect(titles[0]?.textContent).toBe('SN0');
+  expect(titles.some((node) => node.textContent === 'SN249')).toBe(false);
 }, 60_000);
 
-test('desktop: lebih dari satu halaman tetap menampilkan serial terbaru', async () => {
+test('desktop: lebih dari satu halaman tetap menampilkan serial pertama di atas', async () => {
   const rows = Array.from({ length: 250 }, (_, index) => draftRow(`SN${index}`));
   seedDraft({ itemId: 'item1', rows });
   await renderPage();
-  expect(await screen.findByText('SN249')).toBeInTheDocument();
-  expect(screen.queryByText('SN0')).toBeNull();
+  expect(await screen.findByText('SN0')).toBeInTheDocument();
+  expect(screen.queryByText('SN249')).toBeNull();
 }, 60_000);
 
 test('hasil scan disorot sebentar, termasuk serial yang sudah ada di pilihan', async () => {
@@ -510,10 +513,8 @@ test('setelah potongan terkirim, cache serialwh ditandai basi lewat mutasi bersa
   seedDraft({ itemId: 'item1', rows: [draftRow('AAA')] });
   const { queryClient } = await renderPage();
   const spy = vi.spyOn(queryClient, 'invalidateQueries');
-  await userEvent.click(await screen.findByRole('button', { name: /Salin ke clipboard \(1\)/ }));
-  await userEvent.type(await screen.findByLabelText('No SO'), 'SO-1');
-  await userEvent.type(await screen.findByLabelText('Customer'), 'PT Maju');
-  await userEvent.click(screen.getByRole('button', { name: 'Simpan & salin' }));
+  await userEvent.click(await screen.findByRole('button', { name: /Simpan \(1\)/ }));
+  await clickSave();
   await waitFor(() => expect(submitCalls).toHaveLength(1));
   await waitFor(() => {
     const keys = spy.mock.calls.map((call) => JSON.stringify(call[0]?.queryKey));
@@ -536,13 +537,13 @@ test('klip dimulai sinkron dari klik Simpan & salin (sebelum menunggu server)', 
   try {
     seedDraft({ itemId: 'item1', rows: [draftRow('AAA')] });
     await renderPage();
-    await userEvent.click(await screen.findByRole('button', { name: /Salin ke clipboard \(1\)/ }));
-    await userEvent.type(await screen.findByLabelText('No SO'), 'SO-1');
-    await userEvent.type(await screen.findByLabelText('Customer'), 'PT Maju');
-    const save = screen.getByRole('button', { name: 'Simpan & salin' });
+    await userEvent.click(await screen.findByRole('button', { name: /Simpan \(1\)/ }));
+    // Klik Simpan & salin hanya membuka ringkasan; klik konfirmasi "Simpan" yang memulai kiriman dan klip.
+    await userEvent.click(screen.getByRole('button', { name: 'Simpan & salin' }));
+    const confirm = screen.getByRole('button', { name: 'Simpan' });
     // Klik mentah: pemeriksaan tepat setelah handler sinkron, sebelum mikrotask lain berjalan.
     act(() => {
-      save.click();
+      confirm.click();
     });
     expect(write).toHaveBeenCalledTimes(1);
   } finally {
@@ -580,10 +581,8 @@ test('banner peringatan dapat dibuka untuk melihat serialnya; baris menyebut SO 
 });
 
 async function sendDraft() {
-  await userEvent.click(await screen.findByRole('button', { name: /Salin ke clipboard \(\d+\)/ }));
-  await userEvent.type(await screen.findByLabelText('No SO'), 'SO-1');
-  await userEvent.type(await screen.findByLabelText('Customer'), 'PT Maju');
-  await userEvent.click(screen.getByRole('button', { name: 'Simpan & salin' }));
+  await userEvent.click(await screen.findByRole('button', { name: /Simpan \(\d+\)/ }));
+  await clickSave();
 }
 
 function stubClipboard() {
@@ -618,7 +617,7 @@ test('kiriman campuran: yang berhasil keluar dari draf, yang dilewati tetap dita
     expect(await screen.findByText('BBB')).toBeInTheDocument();
     expect(screen.queryByText('AAA')).toBeNull();
     expect(screen.getByText('Tipe berbeda')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Salin ke clipboard \(1\)/ })).toBeEnabled();
+    expect(screen.getByRole('button', { name: /Simpan \(1\)/ })).toBeEnabled();
   } finally {
     unstubClipboard();
   }
@@ -661,7 +660,7 @@ test('penanda kiriman berjalan menyala selama potongan dikirim dan padam setelah
 test('logout saat halaman terpasang: draf tidak tertulis lagi saat halaman dilepas', async () => {
   seedDraft({ itemId: 'item1', rows: [draftRow('AAA')] });
   const view = await renderPage();
-  await screen.findByRole('button', { name: /Salin ke clipboard \(1\)/ });
+  await screen.findByRole('button', { name: /Simpan \(1\)/ });
   clearAllWarehouseDrafts();
   expect(readWarehouseDraft('wh@x.com')).toBeNull();
   view.unmount();
@@ -734,10 +733,11 @@ test('serial recorded tanpa rujukan terbaca tetap berlencana Tercatat WH; rujuka
   await renderPage();
   const row1 = (await screen.findByText('REC1')).closest('tr') as HTMLElement;
   expect(row1).toHaveTextContent('Tercatat WH');
-  expect(row1).toHaveTextContent('Pernah keluar di BU lain');
+  // Badge "Pernah keluar di BU lain" tidak lagi ditampilkan pada baris.
+  expect(row1).not.toHaveTextContent('Pernah keluar di BU lain');
   const row2 = screen.getByText('REC2').closest('tr') as HTMLElement;
   expect(row2).toHaveTextContent('Tercatat WH');
-  expect(row2).toHaveTextContent(/Pernah keluar di BU lain \(BU Z, /);
+  expect(row2).not.toHaveTextContent('Pernah keluar di BU lain');
 });
 
 function seedOneNewRow() {
@@ -755,54 +755,32 @@ function seedOneNewRow() {
   });
 }
 
-test('Ready Stock: header tanpa SO, customer, dan task; hasil membuka detail ready', async () => {
+test('catatan: isi per kardus bawaan dari Item; hasil membuka detail riwayat', async () => {
   seedOneNewRow();
   const { router } = await renderPage();
-  await userEvent.click(await screen.findByRole('button', { name: /Salin ke clipboard \(1\)/ }));
-  await pickSelect(screen, 'Tujuan', 'Ready Stock');
-  // Bawaan isi per kardus = boxSize Item terpilih (whItem: 12).
+  await userEvent.click(await screen.findByRole('button', { name: /Simpan \(1\)/ }));
   await waitFor(() => expect(screen.getByLabelText('Isi per kardus')).toHaveValue(12));
-  await userEvent.click(screen.getByRole('button', { name: 'Simpan & salin' }));
+  await clickSave();
   await waitFor(() => expect(submitCalls).toHaveLength(1));
-  const header = submitCalls[0]?.header;
-  expect(header).toMatchObject({
-    mode: 'ready',
-    orderNumber: '',
-    customerName: '',
+  expect(submitCalls[0]?.header).toMatchObject({
+    mode: 'note',
     handoverIds: [],
     buId: 'bu1',
     boxStart: 1,
     boxSize: 12,
   });
-  expect(header).not.toHaveProperty('orderId');
   expect(await screen.findByRole('textbox', { name: 'Daftar Serial Number' })).toHaveValue('RDY1');
   await userEvent.click(screen.getByRole('button', { name: 'Buka riwayat' }));
   await waitFor(() => expect(router.state.location.pathname).toBe('/serial/gudang/riwayat/d1'));
 });
 
-test('Penjualan tetap mengirim header SO tanpa mode dan hasilnya membuka detail pengeluaran', async () => {
-  seedOneNewRow();
-  const { router } = await renderPage();
-  await userEvent.click(await screen.findByRole('button', { name: /Salin ke clipboard \(1\)/ }));
-  await userEvent.type(await screen.findByLabelText('No SO'), 'SO-1');
-  await userEvent.type(await screen.findByLabelText('Customer'), 'PT Maju');
-  await userEvent.click(screen.getByRole('button', { name: 'Simpan & salin' }));
-  await waitFor(() => expect(submitCalls).toHaveLength(1));
-  expect(submitCalls[0]?.header).not.toHaveProperty('mode');
-  await userEvent.click(await screen.findByRole('button', { name: 'Buka riwayat' }));
-  await waitFor(() => expect(router.state.location.pathname).toBe('/serial/gudang/riwayat/d1'));
-});
-
-test('tujuan Ready Stock mengubah arti filter Sembunyikan yang sudah tercatat (forMode)', async () => {
+test('filter Sembunyikan yang sudah tercatat memakai forMode note', async () => {
   seedOneNewRow();
   await renderPage();
   const serialsCalls = () =>
     apiMock.mock.calls.filter((call) => call[0] === 'serialWarehouse.serials');
   await waitFor(() => expect(serialsCalls().length).toBeGreaterThan(0));
-  expect(serialsCalls().at(-1)?.[1]).not.toHaveProperty('forMode');
-  await userEvent.click(await screen.findByRole('button', { name: /Salin ke clipboard \(1\)/ }));
-  await pickSelect(screen, 'Tujuan', 'Ready Stock');
-  await waitFor(() => expect(serialsCalls().at(-1)?.[1]).toMatchObject({ forMode: 'ready' }));
+  expect(serialsCalls().at(-1)?.[1]).toMatchObject({ forMode: 'note' });
 });
 
 test('desktop: bar pilihan di atas tabel (Batalkan pilihan + jumlah), tanpa menu Riwayat/Kosongkan di header', async () => {
@@ -829,5 +807,12 @@ test('ponsel: satu bar bawah berisi ✕, kotak centang, N dipilih, Batal, dan Si
   expect(screen.queryByRole('region', { name: 'Aksi massal' })).toBeNull();
   expect(document.querySelector('[data-slot="selection-bar"]')).toBeNull();
   expect(screen.getByRole('button', { name: 'Batal' })).toBeInTheDocument();
-  expect(screen.getByRole('button', { name: /Salin ke clipboard \(1\)/ })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: /Simpan \(1\)/ })).toBeInTheDocument();
 });
+
+/** Klik Simpan & salin, lalu konfirmasi ringkasan (langkah kedua) bila tampil. */
+async function clickSave() {
+  await userEvent.click(await screen.findByRole('button', { name: 'Simpan & salin' }));
+  const confirm = screen.queryByRole('button', { name: 'Simpan' });
+  if (confirm) await userEvent.click(confirm);
+}

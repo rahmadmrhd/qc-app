@@ -12,7 +12,7 @@
 
 ## Global Constraints
 
-- Migrasi: `server/migrations/0047_country_lock_fase_1b.sql`, expand-only dan idempoten (`IF NOT EXISTS`/`MODIFY`), TANPA `DROP`/`RENAME`/`CHANGE`, tanpa DML (pemeriksa dump pemulihan menolak DML dan `SET @var`); pengisian ulang data lewat fungsi startup idempoten (pola `seedCountryLockFirmwares` di `server/src/modules/countrylock/seed.ts`, dipanggil `server/src/server.ts`). Daftar migrasi/indeks di `server/src/core/migrate.test.ts` ikut diperbarui.
+- Migrasi: `server/migrations/0051_country_lock_fase_1b.sql`, expand-only dan idempoten (`IF NOT EXISTS`/`MODIFY`), TANPA `DROP`/`RENAME`/`CHANGE`, tanpa DML (pemeriksa dump pemulihan menolak DML dan `SET @var`); pengisian ulang data lewat fungsi startup idempoten (pola `seedCountryLockFirmwares` di `server/src/modules/countrylock/seed.ts`, dipanggil `server/src/server.ts`). Daftar migrasi/indeks di `server/src/core/migrate.test.ts` ikut diperbarui.
 - ID Merk adalah `VARCHAR(100)` (`brands.id`): tanpa regex ULID di parser shared; `brandId` = string tak kosong, maks. 100 karakter.
 - `settings.json` skema 2: `{ schema: 2, router: {ip, username, password, interfaceBridge}, network: {computerIp, prefixLength}, profiles: ClProfile[] }`; `ClProfile = { brandId, driver: 'mikrotik'|'ubiquiti', username, password, web, modes: {single: ClMode, multi: ClMode} }`; `ClMode` dan aturan IP/bridge tak berubah dari skema 1; tanpa `label`; `brandId` kembar = galat. Manifest `schema: 2`, `firmwares[] = {brandId, code, label, scriptPath}` (tanpa `brand`, tanpa `parallel`).
 - Potret kontrak `shared/api-contract.snapshot.json` hanya mencatat bentuk rute: jangan hapus/ganti query yang ada (`clFirmwares.options` tetap menerima `brand`; tambah `brandId` aditif); rute baru boleh. Jalankan `bun run api:snapshot` setelah mengubah rute. Contoh input per rute di `shared/api.test.ts` diperbarui manual.
@@ -73,7 +73,7 @@ Catatan serah-terima: setelah tugas ini hanya `shared/` yang hijau; `server/` ko
 ### Task 2: Server: identitas Merk pada firmware dan item, rute opsi Merk
 
 **Files:**
-- Create: `server/migrations/0047_country_lock_fase_1b.sql`, `server/src/modules/countrylock/brand-backfill.ts` (+ `.test.ts`), `server/src/modules/countrylock/brand-options.ts` (+ `.test.ts`)
+- Create: `server/migrations/0051_country_lock_fase_1b.sql`, `server/src/modules/countrylock/brand-backfill.ts` (+ `.test.ts`), `server/src/modules/countrylock/brand-options.ts` (+ `.test.ts`)
 - Modify: `server/src/modules/countrylock/{repo,firmware-service,seed,usage,routes,validate}.ts` (+ tes `repo.test.ts`, `firmware-service.test.ts`), `server/src/modules/item/service.ts` (+ `server/src/modules/item/firmware.test.ts`), `server/src/modules/brand/service.ts` (+ tes), `server/src/server.ts`, `server/src/core/migrate.test.ts`, `server/src/core/soft-delete-pending.ts`, `shared/contract.ts`, `shared/api.ts`, `shared/api.test.ts`, `shared/api-contract.snapshot.json`, `server/scripts/seed-data.ts` bila memuat firmware
 
 **Interfaces:**

@@ -78,6 +78,7 @@ const CATALOG_TYPES = [
     status: 'active' as const,
     stickerCount: 1,
     systemKind: '' as const,
+    appliesToAllItems: false,
     defaultMinQty: 0,
     updatedAt: '',
   },

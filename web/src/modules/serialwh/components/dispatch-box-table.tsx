@@ -1,10 +1,12 @@
 import type { WarehouseDispatchSerialDto } from '@shared/contract';
-import { type DataColumn, DataTable } from '@/components/data-table';
+import { type DataColumn, DataTable, type RowSelection } from '@/components/data-table';
 import { Badge } from '@/components/ui/badge';
+import { useIsDesktop } from '@/hooks/use-is-desktop';
 
 /** Satu serial pencatatan Ready dengan nada selang-seling per kardus (menurut urutan tampil = urutan `seq`). */
 export interface BoxSerialRow extends WarehouseDispatchSerialDto {
   tone: 'a' | 'b';
+  boxStart: boolean;
 }
 
 /** Kardus pada urutan `seq` sudah berurutan (penuh dulu, ecer terakhir): nada berganti tiap id kardus berganti. */
@@ -12,9 +14,10 @@ export function toBoxRows(rows: readonly WarehouseDispatchSerialDto[]): BoxSeria
   let tone: 'a' | 'b' = 'a';
   let previous: string | undefined;
   return rows.map((row) => {
-    if (previous !== undefined && row.boxId !== previous) tone = tone === 'a' ? 'b' : 'a';
+    const boxStart = previous !== undefined && row.boxId !== previous;
+    if (boxStart) tone = tone === 'a' ? 'b' : 'a';
     previous = row.boxId;
-    return { ...row, tone };
+    return { ...row, tone, boxStart };
   });
 }
 
@@ -80,6 +83,8 @@ export interface DispatchBoxTableProps {
   loadingMore?: boolean;
   loadMoreError?: boolean;
   onLoadMore?: () => void;
+  /** Pilihan baris (untuk "Salin terpilih"); tanpa ini tabel tanpa kotak centang. */
+  selection?: RowSelection;
 }
 
 /**
@@ -87,6 +92,7 @@ export interface DispatchBoxTableProps {
  * "isi/kapasitas" (kardus penuh lebih dulu, ecer terakhir mengikuti urutan `seq`).
  */
 export function DispatchBoxTable({ rows, ...rest }: DispatchBoxTableProps) {
+  const desktop = useIsDesktop();
   return (
     <DataTable
       rows={toBoxRows(rows)}
@@ -94,6 +100,16 @@ export function DispatchBoxTable({ rows, ...rest }: DispatchBoxTableProps) {
       columns={COLUMNS}
       label="Serial Number pencatatan per kardus"
       rowTone={(row) => row.tone}
+      rowClassName={(row) =>
+        desktop
+          ? row.boxStart
+            ? '[&_td]:border-b-foreground/20 [&_td]:border-t-2 [&_td]:border-t-foreground/30'
+            : '[&_td]:border-b-foreground/20'
+          : row.boxStart
+            ? 'relative mt-4 before:pointer-events-none before:absolute before:-top-2.5 before:inset-x-0 before:border-t-2 before:border-foreground/30'
+            : undefined
+      }
+      selectLabel={(row) => row.serial}
       fit="content"
       empty="Belum ada Serial Number."
       {...rest}

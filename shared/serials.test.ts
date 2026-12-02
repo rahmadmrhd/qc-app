@@ -61,7 +61,7 @@ describe('splitSerialInput', () => {
   });
 
   test('baris bermasalah masuk rejected', () => {
-    const result = splitSerialInput('OK1\nAB\u0000C\n' + 'X'.repeat(65));
+    const result = splitSerialInput(`OK1\nAB\u0000C\n${'X'.repeat(65)}`);
     expect(result.serials).toEqual(['OK1']);
     expect(result.rejected).toHaveLength(2);
   });
