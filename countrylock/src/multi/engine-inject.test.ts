@@ -458,22 +458,6 @@ describe('engine: inject, antrean, dan peristiwa', () => {
     await engine.stop();
   });
 
-  test('(i) prepareBridge memanggil port, hasilnya masuk snapshot.message, dan tak pernah otomatis', async () => {
-    const { f, engine } = await withReady(1);
-    expect(f.calls.ensureBridgePorts).toBe(0);
-    f.state.bridgeResult = { ok: false, message: 'Bridge gagal: ether2' };
-    const r = await engine.prepareBridge();
-    expect(r).toEqual({ ok: false, message: 'Bridge gagal: ether2' });
-    expect(f.calls.ensureBridgePorts).toBe(1);
-    expect(engine.snapshot().message).toBe('Bridge gagal: ether2');
-    f.ports.ensureBridgePorts = async () => {
-      throw new Error('ssh putus');
-    };
-    const r2 = await engine.prepareBridge();
-    expect(r2.ok).toBe(false);
-    await engine.stop();
-  });
-
   test('(j) log perangkat berisi progres berstempel waktu; pesan terakhir menjadi status', async () => {
     const { f, engine } = await withReady(1);
     engine.injectDevice(MAC1);

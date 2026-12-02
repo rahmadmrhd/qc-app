@@ -11,7 +11,7 @@ import {
   DRAFT_MAX_ROWS,
   MULTI_ACK_MAX,
 } from './bridge-channels';
-import type { CountryLockConfig } from './config';
+import type { BundleDto, BundleStatus } from './bundle-types';
 import type { DeviceInfo } from './device-info';
 import { isValidHost } from './host';
 import type { PingKind } from './inject-plan';
@@ -28,6 +28,8 @@ export {
   AUTH_ERROR_BRIDGE_VERSION,
   BRIDGE_CHANNELS,
   BRIDGE_VERSION,
+  BUNDLE_BRIDGE_VERSION,
+  BUNDLE_CHANGE_EVENT,
   CATALOG_BRIDGE_VERSION,
   CATALOG_CHANGE_EVENT,
   CATALOG_FILES_PATH,
@@ -46,6 +48,12 @@ export {
   UI_UPDATE_READY_EVENT,
 } from './bridge-channels';
 
+export type {
+  BundleDto,
+  BundlePhase,
+  BundleStatus,
+  BundleSyncError,
+} from './bundle-types';
 export type { MultiDeviceDto, MultiSnapshot } from './multi/snapshot';
 export type { InjectedEvent, MultiTarget } from './multi/types';
 
@@ -79,14 +87,6 @@ export interface InjectResult {
 export interface InjectProgressDto {
   stage: 'connecting' | 'sending' | 'running' | 'completed' | 'failed' | 'cancelled';
   message: string;
-}
-
-/** Paket skrip untuk renderer: isi skrip TIDAK dikirim, kata sandi server dikosongkan. */
-export interface PackageDto {
-  dir: string;
-  config: CountryLockConfig;
-  missing: string[];
-  warnings: string[];
 }
 
 export type DeviceInfoResult =
@@ -148,7 +148,7 @@ export interface CatalogSnapshot {
 }
 
 /**
- * Konfigurasi mode Multi dari renderer: kredensial dasar TIDAK ikut (proses utama membacanya dari paket skrip aktif,
+ * Konfigurasi mode Multi dari renderer: kredensial dasar TIDAK ikut (proses utama membacanya dari pengaturan bundel aktif,
  * merk selalu Ubiquiti), jadi sandi tak pernah lewat renderer.
  */
 export type MultiStartDto = Omit<MultiStartConfig, 'base'>;
@@ -169,9 +169,17 @@ export interface UpdateNowResult {
 
 export interface QcBridge {
   version: number;
-  package: {
-    load(): Promise<PackageDto | null>;
-    chooseDir(): Promise<PackageDto | null>;
+  /**
+   * Jembatan v12 (`BUNDLE_BRIDGE_VERSION`): bundel Country Lock aktif dari server (pengaturan, firmware); menggantikan
+   * `package`. Isi skrip dan sandi router TIDAK dikirim ke renderer (`BundleDto`).
+   */
+  bundle: {
+    /** Bundel aktif (setelah pergantian bila aman), atau `null` bila belum ada/rusak. Tak pernah melempar karena itu. */
+    get(): Promise<BundleDto | null>;
+    /** Menyinkronkan dari server sekarang (tombol manual); mengembalikan status akhir. */
+    sync(): Promise<BundleStatus>;
+    status(): Promise<BundleStatus>;
+    onChange(listener: (status: BundleStatus) => void): () => void;
   };
   device: {
     ping(host: string): Promise<PingResult>;
@@ -254,7 +262,6 @@ export interface QcBridge {
     setBlocked(reason: string | null): Promise<void>;
     /** Serial yang sudah ada di draft (sumber kebenaran = tabel draft di renderer). */
     setRegistered(serials: readonly string[]): Promise<void>;
-    prepareBridge(): Promise<{ ok: boolean; message: string }>;
     snapshot(): Promise<MultiSnapshot>;
     /** Peristiwa inject sukses yang belum di-ack; dikirim ulang sampai `ackInjected`. */
     pendingEvents(): Promise<InjectedEvent[]>;
@@ -401,8 +408,6 @@ export const MultiCredentialSchema = z.strictObject({
  * tak perlu mengimpor zod sendiri dan agar kontrak serta validasinya satu tempat.
  */
 export const BRIDGE_ARGS = {
-  packageLoad: z.tuple([]),
-  packageChooseDir: z.tuple([]),
   devicePing: z.tuple([HostSchema]),
   deviceReadInfo: z.tuple([DeviceRequestSchema]),
   deviceReadRouterInfo: z.tuple([DeviceRequestSchema]),
@@ -420,6 +425,9 @@ export const BRIDGE_ARGS = {
   catalogGet: z.tuple([]),
   catalogRefresh: z.tuple([]),
   catalogStatus: z.tuple([]),
+  bundleGet: z.tuple([]),
+  bundleSync: z.tuple([]),
+  bundleStatus: z.tuple([]),
   multiStart: z.tuple([MultiStartSchema]),
   multiStop: z.tuple([]),
   multiScan: z.tuple([]),
@@ -433,7 +441,6 @@ export const BRIDGE_ARGS = {
   multiAddCredential: z.tuple([MultiCredentialSchema]),
   multiSetBlocked: z.tuple([z.union([z.null(), plain(200)])]),
   multiSetRegistered: z.tuple([z.array(SerialArgSchema).max(DRAFT_MAX_ROWS)]),
-  multiPrepareBridge: z.tuple([]),
   multiSnapshot: z.tuple([]),
   multiPendingEvents: z.tuple([]),
   multiAckInjected: z.tuple([z.array(InjectIdSchema).max(MULTI_ACK_MAX)]),

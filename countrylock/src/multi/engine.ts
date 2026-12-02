@@ -42,7 +42,6 @@ export interface MultiPorts {
     signal: AbortSignal,
     onProgress: (message: string) => void,
   ): Promise<{ ok: boolean; stage: 'completed' | 'failed' | 'cancelled'; message: string }>;
-  ensureBridgePorts(): Promise<{ ok: boolean; message: string }>;
   events: { add(e: InjectedEvent): void; list(): InjectedEvent[]; ack(ids: string[]): void };
   newId(): string;
   /** Detail galat internal (bisa memuat jalur lokal): hanya untuk log proses utama, TIDAK pernah masuk snapshot. */
@@ -88,13 +87,6 @@ export interface MultiEngine {
   /** Seperti `stopQueue` lalu membatalkan juga yang `injecting`. */
   cancelAll(): void;
   /**
-   * Satu-satunya jalan mengubah konfigurasi router (tombol eksplisit); tidak pernah dipanggil otomatis. Selama berjalan,
-   * semua inject ditahan (alasan terpisah dari blokir draft); setelah selesai Auto Inject menyapu lagi.
-   */
-  prepareBridge(): Promise<{ ok: boolean; message: string }>;
-  /** `prepareBridge` sedang berjalan. */
-  isPreparingBridge(): boolean;
-  /**
    * Masih ada inject yang berjalan atau antre, TERMASUK inject yang sedang diselesaikan setelah `stop()` (stop membatalkan
    * secara sinkron, tetapi inject baru benar-benar selesai saat port menyelesaikan diri).
    */
@@ -136,7 +128,6 @@ const MSG_INFO_UNAVAILABLE = 'Info perangkat tidak terbaca';
 const MSG_IP_CHANGED = 'IP berubah, memeriksa ulang';
 const MSG_RECORD_FAILED =
   'Inject selesai tetapi hasil gagal dicatat (dicoba lagi otomatis, atau tekan Retry)';
-const MSG_PREPARING_BRIDGE = 'Sedang menyiapkan bridge router';
 const MSG_LEASE_RETRY = 'Gagal memeriksa lease, coba lagi';
 const MSG_LEASE_GIVE_UP = 'Gagal memeriksa lease, tekan Retry';
 
@@ -246,8 +237,6 @@ export function createMultiEngine(ports: MultiPorts): MultiEngine {
   let concurrency = 4;
   let autoInject = false;
   let blockedReason: string | null = null;
-  /** `prepareBridge` sedang berjalan: menahan inject (mengubah bridge port memutus perangkat), terpisah dari blokir draft. */
-  let preparingBridge = false;
   let notice = '';
   let queue: Credential[] = [];
   let baseCred: Credential | null = null;
@@ -373,9 +362,9 @@ export function createMultiEngine(ports: MultiPorts): MultiEngine {
     }
   }
 
-  /** Alasan inject ditahan: blokir draft dari renderer lebih dulu, lalu penyiapan bridge router. */
+  /** Alasan inject ditahan: blokir draft dari renderer (draft penuh/rusak/belum termuat). */
   function activeBlock(): string | null {
-    return blockedReason ?? (preparingBridge ? MSG_PREPARING_BRIDGE : null);
+    return blockedReason;
   }
 
   function live(r: Run, d: DeviceRecord, signal?: AbortSignal): boolean {
@@ -1053,7 +1042,7 @@ export function createMultiEngine(ports: MultiPorts): MultiEngine {
     }
   }
 
-  /** Menerapkan alasan tahan yang berlaku (blokir draft atau penyiapan bridge) pada antrean yang ada. */
+  /** Menerapkan alasan tahan yang berlaku (blokir draft) pada antrean yang ada. */
   function applyBlock(): void {
     const r = run;
     if (!r) return;
@@ -1267,33 +1256,6 @@ export function createMultiEngine(ports: MultiPorts): MultiEngine {
       r.heldByBlock.clear();
       for (const d of [...r.devices.values()]) cancelJob(r, d, 'Dibatalkan (masih antri)');
       scheduleEmit();
-    },
-
-    async prepareBridge() {
-      if (preparingBridge) return { ok: false, message: MSG_PREPARING_BRIDGE };
-      // Selama berjalan, inject (manual, Inject All, Auto Inject) ditahan; dilepas di finally lalu Auto Inject menyapu lagi.
-      preparingBridge = true;
-      applyBlock();
-      scheduleEmit();
-      let result: { ok: boolean; message: string };
-      try {
-        result = await ports.ensureBridgePorts();
-      } catch (e) {
-        result = {
-          ok: false,
-          message: `Gagal menyiapkan bridge router: ${e instanceof Error ? e.message : 'galat tak dikenal'}`,
-        };
-      } finally {
-        preparingBridge = false;
-      }
-      applyBlock();
-      const out = { ok: result.ok, message: mask(result.message) };
-      setNotice(out.message);
-      return out;
-    },
-
-    isPreparingBridge() {
-      return preparingBridge;
     },
 
     isBusy() {
