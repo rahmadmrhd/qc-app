@@ -1,14 +1,15 @@
-// Runner inject bersama (diekstrak dari `runInjectRequest` di `ipc.ts`, perilaku mode tunggal TIDAK berubah): memuat paket,
-// mengambil host key router bila skrip memakai {sshKey}, merencanakan skrip (`planInject`), menjalankan eksekutor SSH, dan
+// Runner inject bersama (diekstrak dari `runInjectRequest` di `ipc.ts`, perilaku mode tunggal TIDAK berubah): memuat bundel
+// aktif dari server, mengambil host key router bila skrip memakai {sshKey}, merencanakan skrip (`planInject`), menjalankan eksekutor SSH, dan
 // memetakan hasilnya ke pesan aman. Dipakai mode tunggal (lewat IPC, dengan `emitProgress`) dan mode Multi (lewat port
 // engine, dengan `onProgress`). Semua teks progres dan pesan hasil dibersihkan DI SINI (tanpa kontrol terminal, sandi
 // disamarkan) sebelum keluar ke pemanggil mana pun.
 
 import type { InjectProgressDto, InjectResult } from '@countrylock/bridge-contract';
-import { PlanError, planInject, scriptKey } from '@countrylock/inject-plan';
+import { PlanError, planInject } from '@countrylock/inject-plan';
 import { type Brand, ScriptRenderError } from '@countrylock/script-template';
+import type { ClProfile } from '@shared/countrylock-bundle';
+import { BUNDLE_ERROR_MESSAGES, BundleError, type LoadedBundle } from './bundle/bundle-session';
 import { sanitizeProgress } from './ipc-support';
-import { type LoadedPackage, PackageError } from './package/local-folder';
 import { type HostKey, HostKeyError, type HostKeyOptions } from './ssh/host-key';
 import type { InjectOptions, InjectOutcome, InjectReason } from './ssh/inject-session';
 import { SENTINEL_BY_BRAND } from './ssh/strategy';
@@ -25,8 +26,23 @@ export const REASON_MESSAGES: Record<InjectReason, string> = {
   error: 'Terjadi galat saat menjalankan skrip',
 };
 
+/**
+ * Profil Merk di bundel untuk satu driver. `brandId` (bila renderer mengirimnya) menentukan profil yang tepat; tanpa itu
+ * dipakai profil pertama berdriver itu (mode Multi selalu Ubiquiti). Tak ada = `PlanError('BRAND_MISSING')`.
+ */
+export function findProfile(bundle: LoadedBundle, driver: Brand, brandId?: string): ClProfile {
+  const candidates = bundle.settings.profiles.filter((profile) => profile.driver === driver);
+  const profile =
+    brandId === undefined
+      ? candidates[0]
+      : candidates.find((candidate) => candidate.brandId === brandId);
+  if (!profile) throw new PlanError('BRAND_MISSING', 'Bundel aktif tidak memuat Merk ini');
+  return profile;
+}
+
 export interface InjectRunnerDeps {
-  ensurePackage(): Promise<LoadedPackage | null>;
+  /** Bundel aktif (tak berubah selama satu inject: pergantian hanya saat tak sibuk); melempar `BundleError`. */
+  ensureBundle(): LoadedBundle;
   fetchHostKey(opts: HostKeyOptions): Promise<HostKey>;
   runInject(opts: InjectOptions): Promise<InjectOutcome>;
   /** Progres bertahap ke renderer (hanya mode tunggal; Multi memakai `onProgress` per panggilan). */
@@ -36,7 +52,10 @@ export interface InjectRunnerDeps {
 export interface InjectRunInput {
   id: string;
   mode: 'single' | 'multi';
+  /** Driver (cara inject), bukan identitas Merk. */
   brand: Brand;
+  /** Identitas Merk (Data Item) bila diketahui; memilih profil bila ada lebih dari satu berdriver sama. */
+  brandId?: string;
   firmwareCode: string;
   target: { ip: string; username: string; password: string };
 }
@@ -56,7 +75,7 @@ export interface InjectRunner {
 export function createInjectRunner(deps: InjectRunnerDeps): InjectRunner {
   return {
     async run(req, signal, onProgress) {
-      // Sandi yang diketahui sejauh ini; diperluas setelah paket dimuat. Semua pesan hasil disamarkan.
+      // Sandi yang diketahui sejauh ini; diperluas setelah bundel dimuat. Semua pesan hasil disamarkan.
       let known: string[] = [req.target.password];
       const failed = (message: string): InjectResult => ({
         ok: false,
@@ -65,35 +84,37 @@ export function createInjectRunner(deps: InjectRunnerDeps): InjectRunner {
       });
 
       try {
-        const pkg = await deps.ensurePackage();
-        if (!pkg) return failed('Paket skrip belum dipilih');
+        const bundle = deps.ensureBundle();
+        const { settings, firmwares, scripts } = bundle;
+        const profile = findProfile(bundle, req.brand, req.brandId);
+        const router = settings.router;
+        known = [req.target.password, router.password];
 
-        const { config } = pkg;
-        const serverPassword = config.server.password;
-        known = [req.target.password, serverPassword];
-
-        // {sshKey} = host key RSA router (server) yang diambil SAAT tersambung; hanya bila skrip memakainya.
-        let sshKey = '';
-        const brandConfig = config.brands[req.brand];
-        const firmware = brandConfig?.firmware.find((f) => f.code === req.firmwareCode);
+        // {sshKey} = host key RSA router yang diambil SAAT tersambung; hanya bila skrip memakainya. Firmware atau skrip
+        // yang tak ada dilaporkan `planInject` di bawah (SCRIPT_MISSING/FIRMWARE_UNKNOWN), bukan di sini.
+        const firmware = firmwares.find(
+          (entry) => entry.brandId === profile.brandId && entry.code === req.firmwareCode,
+        );
         const rawScript =
-          brandConfig && firmware ? pkg.scripts[scriptKey(brandConfig, firmware.file)] : undefined;
+          firmware && firmware.scriptPath !== null ? scripts.get(firmware.scriptPath) : undefined;
+        let sshKey = '';
         if (rawScript?.includes('{sshKey}')) {
           const hostKey = await deps.fetchHostKey({
-            host: config.server.ip,
-            username: config.server.username,
-            password: serverPassword,
+            host: router.ip,
+            username: router.username,
+            password: router.password,
             signal,
           });
           sshKey = hostKey.base64;
         }
 
         const plan = planInject({
-          config,
-          brand: req.brand,
+          settings,
+          firmwares,
+          scripts,
+          profile,
           mode: req.mode,
           firmwareCode: req.firmwareCode,
-          scripts: new Map(Object.entries(pkg.scripts)),
           target: req.target,
           sshKey,
         });
@@ -126,10 +147,10 @@ export function createInjectRunner(deps: InjectRunnerDeps): InjectRunner {
         if (signal.aborted && error instanceof HostKeyError) {
           return { ok: false, stage: 'cancelled', message: REASON_MESSAGES.cancelled };
         }
+        if (error instanceof BundleError) return failed(BUNDLE_ERROR_MESSAGES[error.code]);
         if (
           error instanceof PlanError ||
           error instanceof ScriptRenderError ||
-          error instanceof PackageError ||
           error instanceof HostKeyError
         ) {
           return failed(error.message);

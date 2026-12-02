@@ -10,7 +10,12 @@ import {
   UBIQUITI_BRAND_ID,
 } from '../../../test-support/make-bundle';
 import { removeTempDirSync } from '../../../test-support/safe-rm';
-import { BundleError, createBundleSession, toBundleDto } from './bundle-session';
+import {
+  BUNDLE_ERROR_MESSAGES,
+  BundleError,
+  createBundleSession,
+  toBundleDto,
+} from './bundle-session';
 import { type BundleStore, createBundleStore } from './bundle-store';
 
 let dir: string;
@@ -227,5 +232,50 @@ describe('createBundleSession', () => {
     activateBundle(store, 1);
     corrupt(fileSha(manifest, MIKROTIK_SCRIPT_PATH));
     expect(session().ensure().scripts.size).toBe(0);
+  });
+
+  test('blob yang gagal verifikasi dibuang (hasBlob false) agar sinkron berikutnya mengunduh ulang', () => {
+    makeBundle(store, { number: 1, scripts: { [MIKROTIK_SCRIPT_PATH]: 'versi satu' } });
+    const two = makeBundle(store, { number: 2, scripts: { [MIKROTIK_SCRIPT_PATH]: 'versi dua!' } });
+    store.writeState({ active: 2, previous: 1, ready: null, etag: 'e2', syncedAt: null });
+    const file = two.files.find((entry) => entry.path === MIKROTIK_SCRIPT_PATH);
+    if (!file) throw new Error('berkas skrip tak ada');
+    corrupt(file.sha256);
+    expect(store.hasBlob(file.sha256, file.size)).toBe(true);
+    expect(session().ensure().number).toBe(1);
+    expect(store.hasBlob(file.sha256, file.size)).toBe(false);
+    // etag dikosongkan: sinkron berikutnya mengambil manifest penuh, bukan 304 atas bundel previous
+    expect(store.readState()).toMatchObject({ active: 1, previous: null, etag: null });
+  });
+
+  test('tanpa bundel previous: blob rusak dibuang, ensure CORRUPT, etag dipertahankan (304 mengunduh ulang)', () => {
+    const manifest = makeBundle(store);
+    activateBundle(store, 1);
+    store.writeState({ ...store.readState(), etag: 'e1' });
+    const file = manifest.files.find((entry) => entry.path === MIKROTIK_SCRIPT_PATH);
+    if (!file) throw new Error('berkas skrip tak ada');
+    corrupt(file.sha256);
+    expectBundleError(() => session().ensure(), 'CORRUPT');
+    expect(store.hasBlob(file.sha256, file.size)).toBe(false);
+    expect(store.readState().etag).toBe('e1');
+  });
+
+  test('blob router dengan ukuran salah dibuang', () => {
+    const manifest = makeBundle(store, { routerFiles: { 'os/a.cfg': Uint8Array.from([1, 2, 3]) } });
+    activateBundle(store, 1);
+    const file = manifest.files.find((entry) => entry.path === 'os/a.cfg');
+    if (!file) throw new Error('berkas router tak ada');
+    writeFileSync(join(dir, 'blobs', file.sha256), Uint8Array.from([1, 2]));
+    expectBundleError(() => session().ensure(), 'CORRUPT');
+    expect(store.readBlob(file.sha256)).toBeNull();
+  });
+
+  test('BundleError memakai pesan pengguna bawaan per kode', () => {
+    for (const code of ['NO_BUNDLE', 'CORRUPT', 'SCRIPT_MISSING'] as const) {
+      expect(new BundleError(code).message).toBe(BUNDLE_ERROR_MESSAGES[code]);
+    }
+    expect(BUNDLE_ERROR_MESSAGES.NO_BUNDLE).toBe(
+      'Belum ada bundel Country Lock. Hubungkan ke server untuk menyinkronkan.',
+    );
   });
 });

@@ -13,6 +13,7 @@ import { fileURLToPath } from 'node:url';
 import {
   AUTH_CHANGE_EVENT,
   BRIDGE_VERSION,
+  BUNDLE_CHANGE_EVENT,
   CATALOG_CHANGE_EVENT,
   INJECT_PROGRESS_EVENT,
   MULTI_CHANGE_EVENT,
@@ -40,6 +41,9 @@ import {
   startLoopback,
 } from './auth/loopback';
 import { createTokenStore } from './auth/token-store';
+import { createBundleSession } from './bundle/bundle-session';
+import { createBundleStore } from './bundle/bundle-store';
+import { createBundleSync } from './bundle/bundle-sync';
 import { createCatalogStore } from './catalog/catalog-store';
 import { createCatalogSync } from './catalog/catalog-sync';
 import { CATALOG_TOKEN } from './catalog/catalog-token';
@@ -57,8 +61,6 @@ import {
 import { forwardNotificationsChanged } from './notify/forward';
 import { createNotificationStream } from './notify/notification-stream';
 import { createNotifier } from './notify/notifier';
-import { loadLocalPackage } from './package/local-folder';
-import { createPackageSession } from './package/package-session';
 import { devProtocolRegistration } from './protocol-registration';
 import { parseQcUrl } from './qc-url';
 import { createSettingsStore } from './settings';
@@ -502,24 +504,39 @@ function runApp(): void {
       openCountryLock: () => gate.load(`${APP_ORIGIN}/country-lock`),
     });
 
-    // Paket skrip aktif dibagi IPC, runner Multi, dan host Multi.
-    const packages = createPackageSession({
-      packageDir: () => settings.get().packageDir,
-      loadPackage: loadLocalPackage,
+    // Bundel Country Lock dari server (pengaturan, firmware, skrip): satu sesi aktif dibagi IPC, runner Multi, dan host Multi.
+    // Bundel `ready` hasil sinkron baru dipromosikan saat tak ada inject tunggal maupun Multi yang berjalan. Token bersama
+    // (`CATALOG_TOKEN`) hanya di proses utama; renderer hanya menerima `BundleStatus`/`BundleDto`.
+    const clStore = createBundleStore(join(userData, 'countrylock'));
+    const clBundles = createBundleSession({
+      store: clStore,
+      isBusy: () => (ipcHandle?.isInjecting() ?? false) || multiHost.isRunning(),
+    });
+    const clSync = createBundleSync({
+      serverUrl: () => settings.get().serverUrl,
+      token: CATALOG_TOKEN,
+      appVersion: app.getVersion(),
+      store: clStore,
+      fetchImpl: net.fetch as typeof fetch,
+      onStatus: (status) => {
+        if (mainWindow && !mainWindow.isDestroyed()) {
+          mainWindow.webContents.send(BUNDLE_CHANGE_EVENT, status);
+        }
+      },
     });
     const multiRunner = createInjectRunner({
-      ensurePackage: () => packages.ensure(),
+      ensureBundle: () => clBundles.ensure(),
       fetchHostKey,
       runInject: runInjectDetailed,
     });
     const multiHost = createMultiHost({
       ports: createMultiPorts({
-        packages,
+        ensureBundle: () => clBundles.ensure(),
         runner: multiRunner,
         events: multiEvents,
         logError: (scope, error) => console.error(`[${scope}]`, error),
       }),
-      ensurePackage: () => packages.ensure(),
+      ensureBundle: () => clBundles.ensure(),
       emitChange: (snapshot) => {
         if (mainWindow && !mainWindow.isDestroyed()) {
           mainWindow.webContents.send(MULTI_CHANGE_EVENT, snapshot);
@@ -536,17 +553,9 @@ function runApp(): void {
     let appUpdater: AppUpdater | null = null;
     ipcHandle = registerIpc({
       ipcMain,
-      settings,
-      loadPackage: loadLocalPackage,
-      packages,
+      bundles: clBundles,
+      bundleSync: clSync,
       multi: multiHost,
-      chooseDirectory: async () => {
-        const options = { properties: ['openDirectory' as const] };
-        const result = mainWindow
-          ? await dialog.showOpenDialog(mainWindow, options)
-          : await dialog.showOpenDialog(options);
-        return result.canceled ? null : (result.filePaths[0] ?? null);
-      },
       ping: pingOnce,
       readDeviceInfo,
       readRouterInfo,
@@ -785,6 +794,18 @@ function runApp(): void {
     runCatalog(0);
     mainWindow.on('focus', () => runCatalog(10 * 60 * 1000));
     setInterval(() => runCatalog(0), 60 * 60 * 1000).unref();
+    // Sinkron bundel Country Lock dengan pola yang sama (saat dibuka, fokus dengan jarak >= 10 menit, tiap jam). "Halaman
+    // dibuka" ditangani renderer lewat `bundle.sync` (jarak minimum antar-sinkron dijaga mesinnya). `refresh` tak pernah
+    // melempar; tanpa token (build tanpa katalog) tak menyentuh jaringan.
+    let lastBundleSync = 0;
+    const runBundleSync = (minGapMs: number): void => {
+      if (Date.now() - lastBundleSync < minGapMs) return;
+      lastBundleSync = Date.now();
+      void clSync.refresh();
+    };
+    runBundleSync(0);
+    mainWindow.on('focus', () => runBundleSync(10 * 60 * 1000));
+    setInterval(() => runBundleSync(0), 60 * 60 * 1000).unref();
     // Pembaruan otomatis aplikasi (spek desktop 5.5, rencana bagian 4): hanya aplikasi terkemas (bukan smoke) dengan kunci
     // rilis tertanam dan alamat server sah. Alamat server yang diubah pengguna berlaku setelah aplikasi dimulai ulang.
     const updateServerUrl = settings.get().serverUrl;

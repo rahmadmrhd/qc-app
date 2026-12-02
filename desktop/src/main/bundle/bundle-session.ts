@@ -23,10 +23,17 @@ export class BundleError extends Error {
     readonly code: BundleErrorCode,
     message?: string,
   ) {
-    super(message ?? code);
+    super(message ?? BUNDLE_ERROR_MESSAGES[code]);
     this.name = 'BundleError';
   }
 }
+
+/** Pesan untuk pengguna per kode galat bundel (dipakai runner inject dan IPC). */
+export const BUNDLE_ERROR_MESSAGES: Record<BundleErrorCode, string> = {
+  NO_BUNDLE: 'Belum ada bundel Country Lock. Hubungkan ke server untuk menyinkronkan.',
+  CORRUPT: 'Bundel Country Lock di komputer ini rusak. Sinkronkan ulang.',
+  SCRIPT_MISSING: 'Firmware ini belum punya skrip di bundel aktif.',
+};
 
 export interface LoadedBundle {
   number: number;
@@ -48,10 +55,22 @@ export interface BundleSession {
 
 const DECODER = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
 
+/**
+ * Membaca blob dan memverifikasi ukuran + sha256. Blob yang ADA tetapi gagal diverifikasi dibuang (`removeBlob`, keputusan
+ * pemilik 2026-12-03): kalau dibiarkan, `hasBlob` (hanya cek ukuran) di sinkron berikutnya menganggapnya utuh dan tak pernah
+ * mengunduh ulang. Blob yang memang tak ada tak perlu dibuang.
+ */
 function readVerified(store: BundleStore, file: { sha256: string; size: number }): Buffer | null {
   const bytes = store.readBlob(file.sha256);
-  if (!bytes || bytes.length !== file.size) return null;
-  return createHash('sha256').update(bytes).digest('hex') === file.sha256 ? bytes : null;
+  if (!bytes) return null;
+  if (
+    bytes.length === file.size &&
+    createHash('sha256').update(bytes).digest('hex') === file.sha256
+  ) {
+    return bytes;
+  }
+  store.removeBlob(file.sha256);
+  return null;
 }
 
 /** Memuat dan memverifikasi satu bundel dari disk; `null` bila ada yang rusak/hilang. */
@@ -69,7 +88,11 @@ function loadFromDisk(store: BundleStore, number: number): LoadedBundle | null {
     if (!parsed.ok) return null;
 
     for (const file of manifest.files) {
-      if (file.role === 'router' && !store.hasBlob(file.sha256, file.size)) return null;
+      if (file.role === 'router' && !store.hasBlob(file.sha256, file.size)) {
+        // Ukuran salah (blob ada tetapi tak utuh) dibuang agar diunduh ulang; blob yang tak ada: tak berbuat apa-apa.
+        store.removeBlob(file.sha256);
+        return null;
+      }
     }
 
     const scripts = new Map<string, string>();
@@ -120,7 +143,9 @@ export function createBundleSession(deps: {
       const bundle = load(state.previous);
       if (bundle) {
         if (options.recover) {
-          store.writeState({ ...state, active: state.previous, previous: null });
+          // `etag` dikosongkan: manifest terbaru di server (yang baru saja rusak) harus diambil penuh pada sinkron
+          // berikutnya, bukan dijawab 304 lalu hanya memeriksa blob bundel `previous`.
+          store.writeState({ ...state, active: state.previous, previous: null, etag: null });
           held = bundle;
         }
         return bundle;

@@ -69,6 +69,17 @@ describe('InjectRequestSchema', () => {
     expect(InjectRequestSchema.safeParse({ ...validInject, firmwareCode: '' }).success).toBe(false);
   });
 
+  test('brandId opsional: id Merk sah diterima, kosong atau kelewat panjang ditolak', () => {
+    expect(InjectRequestSchema.safeParse({ ...validInject, brandId: 'brand-1' }).success).toBe(
+      true,
+    );
+    expect(InjectRequestSchema.safeParse({ ...validInject, brandId: '' }).success).toBe(false);
+    expect(
+      InjectRequestSchema.safeParse({ ...validInject, brandId: 'x'.repeat(101) }).success,
+    ).toBe(false);
+    expect(InjectRequestSchema.safeParse({ ...validInject, brandId: 'a\nb' }).success).toBe(false);
+  });
+
   test('menolak id berkarakter aneh, merk tak dikenal, host tak sah, nilai kelewat panjang', () => {
     for (const patch of [
       { id: 'a b' },

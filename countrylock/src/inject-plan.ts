@@ -57,7 +57,7 @@ export function planInject(input: {
   }
   const raw = firmware.scriptPath === null ? undefined : scripts.get(firmware.scriptPath);
   if (raw === undefined) {
-    throw new PlanError('SCRIPT_MISSING', `Firmware "${firmwareCode}" belum punya skrip di bundel`);
+    throw new PlanError('SCRIPT_MISSING', 'Firmware ini belum punya skrip di bundel aktif.');
   }
 
   const modeConfig = profile.modes[mode];

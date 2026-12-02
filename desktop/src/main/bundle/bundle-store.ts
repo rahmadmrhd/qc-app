@@ -45,6 +45,8 @@ export interface BundleStore {
   /** Memindahkan `.part` menjadi blob bila ukurannya persis `size`; selain itu melempar dan `.part` tetap. */
   commitPart(sha256: string, size: number): void;
   removePart(sha256: string): void;
+  /** Membuang blob utuh (mis. gagal verifikasi saat dimuat) agar sinkron berikutnya mengunduh ulang; tak sah/tak ada = diam. */
+  removeBlob(sha256: string): void;
   /** Membuang manifest di luar `keepNumbers`, blob yang tak dirujuk manifest tersisa, `.part` yatim, dan sisa `.tmp`. */
   prune(keepNumbers: number[]): void;
 }
@@ -183,6 +185,11 @@ export function createBundleStore(dir: string): BundleStore {
       const path = blobFile(sha256);
       if (!path) return;
       rmSync(`${path}.part`, { force: true });
+    },
+    removeBlob(sha256) {
+      const path = blobFile(sha256);
+      if (!path) return;
+      rmSync(path, { force: true });
     },
     prune(keepNumbers) {
       const keep = new Set(keepNumbers.filter(isNumber));

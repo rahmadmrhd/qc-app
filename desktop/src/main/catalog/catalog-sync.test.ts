@@ -61,7 +61,7 @@ function setup(
   const store = createCatalogStore(dir);
   const sync = createCatalogSync({
     store,
-    settings: () => ({ packageDir: null, serverUrl: SERVER }),
+    settings: () => ({ serverUrl: SERVER }),
     token: options.token === undefined ? TOKEN : options.token,
     fetchImpl: (async (input: string | URL | Request, init?: RequestInit) => {
       const call = { url: String(input), headers: (init?.headers ?? {}) as Record<string, string> };

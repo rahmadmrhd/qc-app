@@ -203,6 +203,19 @@ describe('blob', () => {
     expect(() => store.removePart(SHA_A)).not.toThrow();
   });
 
+  test('removeBlob membuang blob utuh (tanpa menyentuh .part), diam bila tak ada atau sha tak sah', () => {
+    putBlob(SHA_A, [1, 2, 3]);
+    writeFileSync(store.partPath(SHA_B), Uint8Array.from([7]));
+    store.removeBlob(SHA_A);
+    expect(store.hasBlob(SHA_A, 3)).toBe(false);
+    expect(store.readBlob(SHA_A)).toBeNull();
+    expect(store.partSize(SHA_B)).toBe(1);
+    expect(() => store.removeBlob(SHA_A)).not.toThrow();
+    for (const bad of ['', 'xyz', '../../x', `${SHA_A}.part`]) {
+      expect(() => store.removeBlob(bad)).not.toThrow();
+    }
+  });
+
   test('byte disimpan apa adanya (BOM, CRLF, non-ASCII)', () => {
     const bytes = Buffer.from('﻿a\r\nb\r\nä€\n', 'utf8');
     writeFileSync(store.partPath(SHA_B), bytes);

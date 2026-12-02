@@ -1,18 +1,20 @@
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 import { LEASE_COMMAND } from '@countrylock/multi/lease';
 import type { InjectedEvent } from '@countrylock/multi/types';
-import { afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
+import type { ClSettings } from '@shared/countrylock-bundle';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { type FakeSshServer, startFakeSshServer } from '../../../test-support/fake-ssh-server';
+import { activateBundle, defaultSettings, makeBundle } from '../../../test-support/make-bundle';
 import { removeTempDirSync } from '../../../test-support/safe-rm';
+import { BundleError, createBundleSession, type LoadedBundle } from '../bundle/bundle-session';
+import { createBundleStore } from '../bundle/bundle-store';
 import type { InjectRunner } from '../inject-runner';
-import { type LoadedPackage, loadLocalPackage } from '../package/local-folder';
 import { execCommands, type SshTarget } from '../ssh/exec';
 import { openMultiEventStore } from '../store/multi-event-store';
 import { createMultiPorts, type MultiPortsDeps } from './ports';
 
-const FIXTURE = resolve(__dirname, '../../../../countrylock/fixtures/country-lock2');
 const SERVER_USER = 'admin';
 const SERVER_PASSWORD = 'Srv#Pw!9-sentinel';
 const DEVICE_PASSWORD = 'Dev#Pw-sentinel';
@@ -23,20 +25,23 @@ const LEASE_OUTPUT = [
   '',
 ].join('\r\n');
 
-let pkg: LoadedPackage;
 let tmp: string;
 const servers: FakeSshServer[] = [];
 
-beforeAll(async () => {
-  const real = await loadLocalPackage(FIXTURE);
-  pkg = {
-    ...real,
-    config: {
-      ...real.config,
-      server: { ...real.config.server, username: SERVER_USER, password: SERVER_PASSWORD },
-    },
+/** Bundel aktif dengan kredensial router tertentu (router = `defaultSettings().router`, ip 192.168.88.2). */
+function bundleWith(routerPassword: string, username = SERVER_USER): LoadedBundle {
+  const dir = mkdtempSync(join(tmp, 'bundle-'));
+  const store = createBundleStore(dir);
+  const base = defaultSettings();
+  const settings: ClSettings = {
+    ...base,
+    router: { ...base.router, username, password: routerPassword },
   };
-});
+  makeBundle(store, { settings });
+  activateBundle(store, 1);
+  return createBundleSession({ store, isBusy: () => false }).ensure();
+}
+
 beforeEach(() => {
   tmp = mkdtempSync(join(tmpdir(), 'qc-multi-ports-'));
 });
@@ -65,13 +70,16 @@ function execVia(server: FakeSshServer, targets: SshTarget[] = []): typeof execC
   };
 }
 
-function setup(patch: Partial<MultiPortsDeps> = {}, withPackage = true) {
+function setup(patch: Partial<MultiPortsDeps> = {}, withBundle = true) {
   const events = openMultiEventStore(join(tmp, 'draft.db'));
   const runner: InjectRunner = {
     run: vi.fn(async () => ({ ok: true, stage: 'completed' as const, message: 'Inject selesai' })),
   };
   const deps: MultiPortsDeps = {
-    packages: { ensure: async () => (withPackage ? pkg : null) },
+    ensureBundle: () => {
+      if (!withBundle) throw new BundleError('NO_BUNDLE');
+      return bundleWith(SERVER_PASSWORD);
+    },
     runner,
     events,
     ...patch,
@@ -106,16 +114,10 @@ describe('readLeases', () => {
       { ip: '192.168.88.11', mac: '58:D6:1F:0E:4E:FF' },
     ]);
     expect(commands).toEqual([LEASE_COMMAND]);
-    // Lease dan bridge memakai satu sumber host yang sama.
-    const bridgeTargets: SshTarget[] = [];
-    const bridge = setup({ exec: execVia(server, bridgeTargets) });
-    await bridge.ports.ensureBridgePorts();
-    expect(bridgeTargets[0]?.host).toBe(targets[0]?.host);
-    bridge.events.close();
-    // Host = config.server.ip (BUKAN ipServer, yang berbeda di fixture), kredensial = config.server.
-    expect(pkg.config.brands.ubiquiti?.multi.ipServer).not.toBe(pkg.config.server.ip);
+    // Host = settings.router.ip (BUKAN ipServer mode, yang berbeda), kredensial = settings.router.
+    expect(defaultSettings().profiles[1]?.modes.multi.ipServer).not.toBe('192.168.88.2');
     expect(targets[0]).toMatchObject({
-      host: pkg.config.server.ip,
+      host: '192.168.88.2',
       username: SERVER_USER,
       password: SERVER_PASSWORD,
     });
@@ -129,15 +131,11 @@ describe('readLeases', () => {
     events.close();
   });
 
-  test('server mati, kredensial salah, atau paket belum dipilih = null', async () => {
+  test('server mati, kredensial salah, atau bundel belum ada/rusak = null', async () => {
     const server = await fakeRouter({ [LEASE_COMMAND]: LEASE_OUTPUT });
-    const badPackage: LoadedPackage = {
-      ...pkg,
-      config: { ...pkg.config, server: { ...pkg.config.server, password: 'salah' } },
-    };
     const wrong = setup({
       exec: execVia(server),
-      packages: { ensure: async () => badPackage },
+      ensureBundle: () => bundleWith('salah'),
     });
     expect(await wrong.ports.readLeases()).toBeNull();
     wrong.events.close();
@@ -151,6 +149,20 @@ describe('readLeases', () => {
     const none = setup({}, false);
     expect(await none.ports.readLeases()).toBeNull();
     none.events.close();
+
+    const corrupt = setup({
+      ensureBundle: () => {
+        throw new BundleError('CORRUPT');
+      },
+    });
+    expect(await corrupt.ports.readLeases()).toBeNull();
+    corrupt.events.close();
+  });
+
+  test('port tidak lagi punya ensureBridgePorts (persiapan bridge dibuang sampai Fase 5)', () => {
+    const { ports, events } = setup();
+    expect('ensureBridgePorts' in ports).toBe(false);
+    events.close();
   });
 });
 
@@ -220,119 +232,6 @@ describe('inject', () => {
       controller.signal,
       expect.any(Function),
     );
-    events.close();
-  });
-});
-
-describe('ensureBridgePorts', () => {
-  test('mengirim tepat perintah L4.2 (hapus selain interfaceComp, tambah tiap interfaceList)', async () => {
-    const commands: string[] = [];
-    const server = await fakeRouter(
-      {
-        '/interface bridge port remove [find interface!=ether5]': '',
-        '/interface bridge port add bridge=BridgeAll interface=ether1': '',
-        '/interface bridge port add bridge=BridgeAll interface=ether2': '',
-        '/interface bridge port add bridge=BridgeAll interface=ether3': '',
-      },
-      commands,
-    );
-    const { ports, events } = setup({ exec: execVia(server) });
-    const result = await ports.ensureBridgePorts();
-    expect(result.ok).toBe(true);
-    expect(commands).toEqual([
-      '/interface bridge port remove [find interface!=ether5]',
-      '/interface bridge port add bridge=BridgeAll interface=ether1',
-      '/interface bridge port add bridge=BridgeAll interface=ether2',
-      '/interface bridge port add bridge=BridgeAll interface=ether3',
-    ]);
-    events.close();
-  });
-
-  test('daftar interface bersih: interfaceComp dan duplikat tidak ditambahkan (sama dengan teks dialog)', async () => {
-    const commands: string[] = [];
-    const server = await fakeRouter(
-      {
-        '/interface bridge port remove [find interface!=ether5]': '',
-        '/interface bridge port add bridge=BridgeAll interface=ether1': '',
-        '/interface bridge port add bridge=BridgeAll interface=ether2': '',
-      },
-      commands,
-    );
-    const dirty: LoadedPackage = {
-      ...pkg,
-      config: {
-        ...pkg.config,
-        server: {
-          ...pkg.config.server,
-          interfaceComp: 'ether5',
-          interfaceList: ['ether1', 'ether5', 'ether2', 'ether1'],
-        },
-      },
-    };
-    const { ports, events } = setup({
-      exec: execVia(server),
-      packages: { ensure: async () => dirty },
-    });
-    const result = await ports.ensureBridgePorts();
-    expect(result.ok).toBe(true);
-    expect(commands).toEqual([
-      '/interface bridge port remove [find interface!=ether5]',
-      '/interface bridge port add bridge=BridgeAll interface=ether1',
-      '/interface bridge port add bridge=BridgeAll interface=ether2',
-    ]);
-    events.close();
-  });
-
-  test('"already have such entry" dianggap berhasil (idempoten); galat lain dilaporkan ringkas dan disamarkan', async () => {
-    const server = await fakeRouter({
-      '/interface bridge port remove [find interface!=ether5]': '',
-      '/interface bridge port add bridge=BridgeAll interface=ether1':
-        'failure: already have such entry\r\n',
-      '/interface bridge port add bridge=BridgeAll interface=ether2': `failure: cannot ${SERVER_PASSWORD}\r\n`,
-      '/interface bridge port add bridge=BridgeAll interface=ether3': '',
-    });
-    const { ports, events } = setup({ exec: execVia(server) });
-    const result = await ports.ensureBridgePorts();
-    expect(result.ok).toBe(false);
-    expect(result.message).toContain('ether2');
-    expect(result.message).not.toContain('ether1');
-    expect(result.message).not.toContain(SERVER_PASSWORD);
-    events.close();
-  });
-
-  test('router tak terjangkau atau menolak kredensial dilaporkan tanpa sandi; paket belum dipilih juga', async () => {
-    const server = await fakeRouter({});
-    const badPackage: LoadedPackage = {
-      ...pkg,
-      config: { ...pkg.config, server: { ...pkg.config.server, password: 'salah' } },
-    };
-    const wrong = setup({ exec: execVia(server), packages: { ensure: async () => badPackage } });
-    const denied = await wrong.ports.ensureBridgePorts();
-    expect(denied.ok).toBe(false);
-    expect(denied.message).not.toContain('salah');
-    wrong.events.close();
-
-    const none = setup({}, false);
-    expect(await none.ports.ensureBridgePorts()).toEqual({
-      ok: false,
-      message: 'Paket skrip belum dipilih',
-    });
-    none.events.close();
-  });
-
-  test('nama interface/bridge dari config yang tak aman ditolak sebelum menyentuh router', async () => {
-    const exec = vi.fn();
-    const evil: LoadedPackage = {
-      ...pkg,
-      config: {
-        ...pkg.config,
-        server: { ...pkg.config.server, interfaceList: ['ether1; /system reset-configuration'] },
-      },
-    };
-    const { ports, events } = setup({ exec, packages: { ensure: async () => evil } });
-    const result = await ports.ensureBridgePorts();
-    expect(result.ok).toBe(false);
-    expect(exec).not.toHaveBeenCalled();
     events.close();
   });
 });

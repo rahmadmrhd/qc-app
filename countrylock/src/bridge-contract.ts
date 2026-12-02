@@ -73,7 +73,10 @@ export interface DeviceRequest {
 
 export interface InjectRequest {
   id: string;
+  /** Driver (cara inject). */
   brand: Brand;
+  /** Identitas Merk (Data Item) di bundel; memilih profil bila ada lebih dari satu berdriver sama. Tanpa ini: profil pertama. */
+  brandId?: string;
   firmwareCode: string;
   target: { ip: string; username: string; password: string };
 }
@@ -318,6 +321,7 @@ export const DeviceRequestSchema = z.strictObject({
 export const InjectRequestSchema = z.strictObject({
   id: InjectIdSchema,
   brand: BrandSchema,
+  brandId: plain(100).optional(),
   firmwareCode: plain(100),
   target: z.strictObject({
     ip: HostSchema,

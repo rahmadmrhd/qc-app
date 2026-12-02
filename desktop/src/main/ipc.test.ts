@@ -1,46 +1,54 @@
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 import {
   BRIDGE_CHANNELS,
+  type BundleStatus,
   hasControlChars,
   type InjectProgressDto,
 } from '@countrylock/bridge-contract';
 import { secretForms } from '@countrylock/script-template';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { activateBundle, defaultSettings, makeBundle } from '../../test-support/make-bundle';
 import { removeTempDirSync } from '../../test-support/safe-rm';
+import { createBundleSession } from './bundle/bundle-session';
+import { createBundleStore } from './bundle/bundle-store';
 import { type IpcDeps, type IpcEventLike, registerIpc } from './ipc';
 import { IpcError } from './ipc-support';
 import type { MultiHost } from './multi/host';
-import { type LoadedPackage, loadLocalPackage, PackageError } from './package/local-folder';
-import { DEFAULT_SERVER_URL, type Settings } from './settings';
+import { DEFAULT_SERVER_URL } from './settings';
 import type { InjectOptions, InjectOutcome } from './ssh/inject-session';
 import { SENTINEL_BY_BRAND } from './ssh/strategy';
 import { openDraftStore } from './store/draft-store';
 import { openPendingStore } from './store/pending-store';
 
-const FIXTURE = resolve(__dirname, '../../../countrylock/fixtures/country-lock2');
 const SERVER_PASSWORD = 'Srv#Pw!9';
 
 type Listener = (event: IpcEventLike, ...args: unknown[]) => unknown;
 
 let tmp: string;
-let fixturePkg: LoadedPackage;
 
-beforeEach(async () => {
+beforeEach(() => {
   tmp = mkdtempSync(join(tmpdir(), 'qc-ipc-'));
-  const real = await loadLocalPackage(FIXTURE);
-  // Paket uji: kata sandi server diisi agar penyamaran sandi server dapat diuji.
-  fixturePkg = {
-    ...real,
-    config: { ...real.config, server: { ...real.config.server, password: SERVER_PASSWORD } },
-  };
 });
 afterEach(() => {
   removeTempDirSync(tmp);
 });
 
-function setup(overrides: Partial<IpcDeps> = {}, packageDir: string | null = 'D:\\Paket') {
+/** Menulis bundel aktif (sandi router = SERVER_PASSWORD agar penyamaran sandi router dapat diuji). */
+function installBundle(
+  store: ReturnType<typeof createBundleStore>,
+  options: Parameters<typeof makeBundle>[1] = {},
+): void {
+  const base = defaultSettings();
+  makeBundle(store, {
+    settings: { router: { ...base.router, password: SERVER_PASSWORD } },
+    ...options,
+  });
+  activateBundle(store, options.number ?? 1);
+}
+
+function setup(overrides: Partial<IpcDeps> = {}, withBundle = true) {
   const handlers = new Map<string, Listener>();
   const store = openPendingStore(join(tmp, 'pending.db'));
   const draftStore = openDraftStore(join(tmp, 'draft.db'));
@@ -50,23 +58,38 @@ function setup(overrides: Partial<IpcDeps> = {}, packageDir: string | null = 'D:
     closePending();
     draftStore.close();
   };
+  const clStore = createBundleStore(join(tmp, 'countrylock'));
+  if (withBundle) installBundle(clStore);
+  let ipcRef: ReturnType<typeof registerIpc> | undefined;
+  const clBundles = createBundleSession({
+    store: clStore,
+    isBusy: () => (ipcRef?.isInjecting() ?? false) || multi.isRunning(),
+  });
   const multi = {
     handle: vi.fn(async (): Promise<unknown> => undefined),
     isRunning: vi.fn(() => false),
     isInjecting: vi.fn(() => false),
-    isPreparingBridge: vi.fn(() => false),
     dispose: vi.fn(),
   } satisfies MultiHost;
   const progress: Array<{ id: string } & InjectProgressDto> = [];
-  const saved: Settings = { packageDir, serverUrl: DEFAULT_SERVER_URL };
+  const bundleStatus: BundleStatus = {
+    state: 'idle',
+    phase: null,
+    progress: null,
+    activeNumber: 1,
+    readyNumber: null,
+    syncedAt: null,
+    error: null,
+    retryAfterSeconds: null,
+  };
+  const bundleSync = {
+    refresh: vi.fn(async (_options?: { force?: boolean }) => bundleStatus),
+    status: vi.fn(() => bundleStatus),
+  };
   const deps: IpcDeps = {
     ipcMain: { handle: (channel, listener) => void handlers.set(channel, listener) },
-    settings: {
-      get: () => ({ ...saved }),
-      set: (next) => Object.assign(saved, next),
-    },
-    loadPackage: vi.fn(async () => fixturePkg),
-    chooseDirectory: vi.fn(async () => 'D:\\Paket'),
+    bundles: clBundles,
+    bundleSync,
     ping: vi.fn(async () => ({ ok: true, kind: 'success' as const })),
     readDeviceInfo: vi.fn(async () => ({
       ok: true as const,
@@ -103,12 +126,13 @@ function setup(overrides: Partial<IpcDeps> = {}, packageDir: string | null = 'D:
     ...overrides,
   };
   const ipc = registerIpc(deps);
+  ipcRef = ipc;
   const call = (channel: string, ...args: unknown[]) => {
     const handler = handlers.get(channel);
     if (!handler) throw new Error(`kanal tak terdaftar: ${channel}`);
     return Promise.resolve(handler({}, ...args));
   };
-  return { deps, handlers, call, progress, saved, store, ipc, multi };
+  return { deps, handlers, call, progress, store, ipc, multi, clStore, clBundles, bundleSync };
 }
 
 const injectReq = (patch: Record<string, unknown> = {}) => ({
@@ -159,8 +183,11 @@ describe('registerIpc', () => {
       [BRIDGE_CHANNELS.draftSave, []],
       [BRIDGE_CHANNELS.draftSave, [['bukan objek']]],
       [BRIDGE_CHANNELS.draftSave, [[{ serial: 'A' }], 'lebih']],
-      [BRIDGE_CHANNELS.packageLoad, ['D:\\Lain']],
-      [BRIDGE_CHANNELS.packageChooseDir, ['D:\\Lain']],
+      [BRIDGE_CHANNELS.bundleGet, ['D:\\Lain']],
+      [BRIDGE_CHANNELS.bundleSync, [{ force: true }]],
+      [BRIDGE_CHANNELS.bundleStatus, ['jalur']],
+      [BRIDGE_CHANNELS.injectRun, [injectReq({ brandId: '' })]],
+      [BRIDGE_CHANNELS.injectRun, [injectReq({ brandId: 'x'.repeat(101) })]],
     ];
     for (const [channel, args] of bad) {
       await expect(call(channel, ...args), channel).rejects.toThrow(/Argumen tidak valid/);
@@ -170,8 +197,7 @@ describe('registerIpc', () => {
     expect(deps.readRouterInfo).not.toHaveBeenCalled();
     expect(deps.runInject).not.toHaveBeenCalled();
     expect(deps.fetchHostKey).not.toHaveBeenCalled();
-    expect(deps.chooseDirectory).not.toHaveBeenCalled();
-    expect(deps.loadPackage).not.toHaveBeenCalled();
+    expect(deps.bundleSync.refresh).not.toHaveBeenCalled();
     expect(store.list()).toEqual([]);
     store.close();
   });
@@ -232,46 +258,116 @@ describe('registerIpc', () => {
     store.close();
   });
 
-  describe('paket', () => {
-    test('load tanpa paket terpilih mengembalikan null tanpa memuat apa pun', async () => {
-      const { deps, call, store } = setup({}, null);
-      expect(await call(BRIDGE_CHANNELS.packageLoad)).toBeNull();
-      expect(deps.loadPackage).not.toHaveBeenCalled();
-      store.close();
-    });
-
-    test('chooseDir: dialog proses utama, simpan pengaturan, DTO tanpa skrip/sandi server/raw', async () => {
-      const { deps, call, saved, store } = setup({}, null);
-      const dto = (await call(BRIDGE_CHANNELS.packageChooseDir)) as Record<string, unknown>;
-      expect(deps.chooseDirectory).toHaveBeenCalledOnce();
-      expect(saved.packageDir).toBe('D:\\Paket');
+  describe('bundel', () => {
+    test('bundleGet: DTO tanpa sandi router dan tanpa isi skrip', async () => {
+      const { call, store } = setup();
+      const dto = (await call(BRIDGE_CHANNELS.bundleGet)) as Record<string, unknown>;
+      expect(dto).toMatchObject({ number: 1 });
       expect(dto).not.toHaveProperty('scripts');
       const json = JSON.stringify(dto);
       expect(json).not.toContain(SERVER_PASSWORD);
-      expect((dto.config as { raw: unknown }).raw).toBeNull();
-      expect((dto.config as { server: { ip: string } }).server.ip).toBe('192.168.88.2');
-      // load sesudahnya memakai pengaturan tersimpan
-      expect(await call(BRIDGE_CHANNELS.packageLoad)).not.toBeNull();
+      expect((dto.settings as { router: { ip: string; password: string } }).router).toMatchObject({
+        ip: '192.168.88.2',
+        password: '',
+      });
       store.close();
     });
 
-    test('chooseDir dibatalkan = null; folder tak valid melempar PackageError dan tidak menyimpan', async () => {
-      const cancelled = setup({ chooseDirectory: vi.fn(async () => null) }, null);
-      expect(await cancelled.call(BRIDGE_CHANNELS.packageChooseDir)).toBeNull();
-      expect(cancelled.saved.packageDir).toBeNull();
-      cancelled.store.close();
+    test('bundleGet tidak melempar tanpa bundel: null', async () => {
+      const { call, store } = setup({}, false);
+      expect(await call(BRIDGE_CHANNELS.bundleGet)).toBeNull();
+      store.close();
+    });
 
-      const bad = setup(
-        {
-          loadPackage: vi.fn(async () => {
-            throw new PackageError('NO_CONFIG', 'config.QC tidak ditemukan di folder paket');
-          }),
-        },
-        null,
+    test('bundleGet tidak melempar walau bundel rusak: null', async () => {
+      const { call, clStore, store } = setup();
+      clStore.writeState({ active: 99, previous: null, ready: null, etag: null, syncedAt: null });
+      expect(await call(BRIDGE_CHANNELS.bundleGet)).toBeNull();
+      store.close();
+    });
+
+    test('bundleSync memaksa sinkron dan bundleStatus hanya membaca status', async () => {
+      const { call, bundleSync, store } = setup();
+      await call(BRIDGE_CHANNELS.bundleSync);
+      expect(bundleSync.refresh).toHaveBeenCalledExactlyOnceWith({ force: true });
+      expect(bundleSync.status).not.toHaveBeenCalled();
+      expect(await call(BRIDGE_CHANNELS.bundleStatus)).toMatchObject({ state: 'idle' });
+      expect(bundleSync.status).toHaveBeenCalledOnce();
+      expect(bundleSync.refresh).toHaveBeenCalledOnce();
+      store.close();
+    });
+
+    test('hanya galat bundel (pesan pengguna) dan IpcError yang diteruskan; status sinkron tak memuat token', async () => {
+      const { call, bundleSync, store } = setup();
+      bundleSync.status.mockImplementationOnce(() => {
+        throw new Error('gagal dengan Bearer rahasia');
+      });
+      await expect(call(BRIDGE_CHANNELS.bundleStatus)).rejects.toThrow(
+        'Terjadi galat pada proses utama',
       );
-      await expect(bad.call(BRIDGE_CHANNELS.packageChooseDir)).rejects.toThrow(/config\.QC/);
-      expect(bad.saved.packageDir).toBeNull();
-      bad.store.close();
+      store.close();
+    });
+
+    test('bundel ready dipromosikan oleh bundleGet saat idle dan DITAHAN selama inject berjalan', async () => {
+      let release: () => void = () => undefined;
+      let started: () => void = () => undefined;
+      const startedPromise = new Promise<void>((resolveStarted) => {
+        started = resolveStarted;
+      });
+      const runInject = vi.fn(
+        () =>
+          new Promise<InjectOutcome>((resolveRun) => {
+            release = () => resolveRun({ ok: true, reason: 'completed' });
+            started();
+          }),
+      );
+      const { call, clStore, store } = setup({ runInject });
+      // Bundel 2 siap saat idle: bundleGet mempromosikannya.
+      installBundle(clStore, { number: 2 });
+      clStore.writeState({ ...clStore.readState(), active: 1, ready: 2 });
+      expect(((await call(BRIDGE_CHANNELS.bundleGet)) as { number: number }).number).toBe(2);
+      expect(clStore.readState()).toMatchObject({ active: 2, previous: 1, ready: null });
+
+      // Inject berjalan: bundel 3 yang tiba selama itu tidak dipromosikan sampai inject selesai.
+      const running = call(BRIDGE_CHANNELS.injectRun, injectReq());
+      await startedPromise;
+      installBundle(clStore, { number: 3 });
+      clStore.writeState({ ...clStore.readState(), active: 2, ready: 3 });
+      expect(((await call(BRIDGE_CHANNELS.bundleGet)) as { number: number }).number).toBe(2);
+      expect(clStore.readState()).toMatchObject({ active: 2, ready: 3 });
+      release();
+      await running;
+      expect(((await call(BRIDGE_CHANNELS.bundleGet)) as { number: number }).number).toBe(3);
+      store.close();
+    });
+
+    test('injectRun mempromosikan bundel ready SEBELUM berjalan, dan memakai bundel itu sampai selesai', async () => {
+      let captured: InjectOptions | undefined;
+      const runInject = vi.fn(async (opts: InjectOptions): Promise<InjectOutcome> => {
+        captured = opts;
+        return { ok: true, reason: 'completed' };
+      });
+      const { call, clStore, store } = setup({ runInject });
+      const base = defaultSettings();
+      installBundle(clStore, {
+        number: 2,
+        settings: {
+          router: { ...base.router, password: SERVER_PASSWORD },
+          profiles: base.profiles.map((profile) =>
+            profile.driver === 'mikrotik'
+              ? {
+                  ...profile,
+                  modes: { ...profile.modes, single: { ...profile.modes.single, ip: '10.9.9.9' } },
+                }
+              : profile,
+          ),
+        },
+      });
+      clStore.writeState({ ...clStore.readState(), active: 1, ready: 2 });
+      await call(BRIDGE_CHANNELS.injectRun, injectReq());
+      expect(clStore.readState()).toMatchObject({ active: 2, ready: null });
+      expect(captured).toBeDefined();
+      store.close();
     });
   });
 
@@ -616,17 +712,16 @@ describe('registerIpc', () => {
       store.close();
     });
 
-    test('paket belum dipilih, firmware tak dikenal, dan host key gagal menjadi hasil failed tanpa sandi', async () => {
-      const none = setup({}, null);
+    test('bundel belum ada, firmware tak dikenal, firmware tanpa skrip, dan host key gagal menjadi hasil failed tanpa sandi', async () => {
+      const none = setup({}, false);
       expect(await none.call(BRIDGE_CHANNELS.injectRun, injectReq())).toMatchObject({
         ok: false,
         stage: 'failed',
-        message: 'Paket skrip belum dipilih',
+        message: 'Belum ada bundel Country Lock. Hubungkan ke server untuk menyinkronkan.',
       });
       none.store.close();
 
       const unknown = setup();
-      await unknown.call(BRIDGE_CHANNELS.packageChooseDir);
       const r1 = (await unknown.call(
         BRIDGE_CHANNELS.injectRun,
         injectReq({ firmwareCode: 'TIDAK-ADA' }),
@@ -636,13 +731,31 @@ describe('registerIpc', () => {
       expect(unknown.deps.runInject).not.toHaveBeenCalled();
       unknown.store.close();
 
+      const noScript = setup();
+      installBundle(noScript.clStore, {
+        number: 5,
+        firmwares: [
+          { brandId: 'brand-mikrotik-test', code: 'KOSONG', label: 'Kosong', scriptPath: null },
+        ],
+      });
+      const r3 = (await noScript.call(
+        BRIDGE_CHANNELS.injectRun,
+        injectReq({ firmwareCode: 'KOSONG' }),
+      )) as { ok: boolean; message: string };
+      expect(r3).toEqual({
+        ok: false,
+        stage: 'failed',
+        message: 'Firmware ini belum punya skrip di bundel aktif.',
+      });
+      expect(noScript.deps.runInject).not.toHaveBeenCalled();
+      noScript.store.close();
+
       const { HostKeyError } = await import('./ssh/host-key');
       const hk = setup({
         fetchHostKey: vi.fn(async () => {
           throw new HostKeyError('AUTH', 'Kredensial router ditolak');
         }),
       });
-      await hk.call(BRIDGE_CHANNELS.packageChooseDir);
       const r2 = (await hk.call(
         BRIDGE_CHANNELS.injectRun,
         injectReq({ brand: 'ubiquiti', firmwareCode: 'WA' }),
@@ -650,6 +763,21 @@ describe('registerIpc', () => {
       expect(r2).toEqual({ ok: false, stage: 'failed', message: 'Kredensial router ditolak' });
       expect(hk.deps.runInject).not.toHaveBeenCalled();
       hk.store.close();
+    });
+
+    test('brandId diteruskan ke runner: id tak dikenal = gagal tanpa menyentuh eksekutor', async () => {
+      const { call, deps, store } = setup();
+      const result = (await call(
+        BRIDGE_CHANNELS.injectRun,
+        injectReq({ brandId: 'tidak-ada' }),
+      )) as { ok: boolean; message: string };
+      expect(result).toEqual({
+        ok: false,
+        stage: 'failed',
+        message: 'Bundel aktif tidak memuat Merk ini',
+      });
+      expect(deps.runInject).not.toHaveBeenCalled();
+      store.close();
     });
 
     test('galat tak terduga saat inject tidak membocorkan sandi', async () => {
@@ -775,21 +903,6 @@ describe('registerIpc', () => {
       store.close();
     });
 
-    test('injectRun ditolak selama Multi menyiapkan bridge router, dan jalan lagi setelahnya', async () => {
-      const { call, multi, deps, store } = setup();
-      multi.isPreparingBridge.mockReturnValue(true);
-      expect(await call(BRIDGE_CHANNELS.injectRun, injectReq())).toEqual({
-        ok: false,
-        stage: 'failed',
-        message: 'Sedang menyiapkan bridge router, coba lagi sebentar',
-      });
-      expect(deps.runInject).not.toHaveBeenCalled();
-      multi.isPreparingBridge.mockReturnValue(false);
-      const ok = (await call(BRIDGE_CHANNELS.injectRun, injectReq())) as { message: string };
-      expect(ok.message).not.toContain('menyiapkan bridge');
-      store.close();
-    });
-
     test('isInjecting menggabungkan inject tunggal dan Multi; isMultiBusy hanya Multi', async () => {
       const { ipc, multi, call, deps, store } = setup();
       expect(ipc.isInjecting()).toBe(false);
@@ -819,21 +932,6 @@ describe('registerIpc', () => {
       release();
       await running;
       expect(ipc.isInjecting()).toBe(false);
-      store.close();
-    });
-
-    test('paket tak dapat diganti selama Multi berjalan; package.load tidak memuat ulang dari folder', async () => {
-      const { call, multi, deps, store } = setup();
-      await call(BRIDGE_CHANNELS.packageLoad);
-      expect(deps.loadPackage).toHaveBeenCalledTimes(1);
-      multi.isRunning.mockReturnValue(true);
-      await expect(call(BRIDGE_CHANNELS.packageChooseDir)).rejects.toThrow('Hentikan Multi dulu');
-      expect(deps.chooseDirectory).not.toHaveBeenCalled();
-      await call(BRIDGE_CHANNELS.packageLoad);
-      expect(deps.loadPackage).toHaveBeenCalledTimes(1);
-      multi.isRunning.mockReturnValue(false);
-      await call(BRIDGE_CHANNELS.packageLoad);
-      expect(deps.loadPackage).toHaveBeenCalledTimes(2);
       store.close();
     });
   });

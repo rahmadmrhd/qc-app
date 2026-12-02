@@ -40,10 +40,10 @@ function fixtureText(relative: string): string {
 }
 
 export function defaultSettings(): ClSettings {
-  const mode = (ip: string) => ({
+  const mode = (ip: string, connectVia: 'Server' | 'Target', ipServer = '192.168.88.2') => ({
     ip,
-    ipServer: '192.168.88.2',
-    connectVia: 'Server' as const,
+    ipServer,
+    connectVia,
     interfaceBridge: 'BridgeAll',
   });
   return {
@@ -62,7 +62,7 @@ export function defaultSettings(): ClSettings {
         username: 'admin',
         password: '',
         web: 'http://{ip}/webfig/',
-        modes: { single: mode('192.168.88.1'), multi: mode('') },
+        modes: { single: mode('192.168.88.1', 'Server'), multi: mode('', 'Server') },
       },
       {
         brandId: UBIQUITI_BRAND_ID,
@@ -70,7 +70,10 @@ export function defaultSettings(): ClSettings {
         username: 'ubnt',
         password: 'ubnt',
         web: 'https://{ip}/',
-        modes: { single: mode('192.168.1.20'), multi: mode('') },
+        modes: {
+          single: mode('192.168.1.20', 'Target', '192.168.1.1'),
+          multi: mode('', 'Target', '192.168.1.1'),
+        },
       },
     ],
   };
