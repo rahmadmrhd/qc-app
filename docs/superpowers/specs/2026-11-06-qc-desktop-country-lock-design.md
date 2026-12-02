@@ -141,7 +141,8 @@ Bentuk mengikuti `config.QC` nyata dan `ConfigFile.Read` lama (lihat lampiran §
 ### 4.4 Penanaman ke laptop
 - Desktop memeriksa manifest saat dibuka, saat kembali fokus, dan berkala (≤ 1 jam), bila server terjangkau.
 - Unduh ke folder staging, verifikasi `sha256` semua berkas, baru **menjadikannya aktif** lewat pergantian penunjuk atomik; versi sebelumnya disimpan untuk pemulihan. Hasil unduhan setengah jadi tidak pernah aktif (A5).
-- Saat server tak terjangkau, paket aktif terakhir dipakai (G3). Tanpa paket sama sekali, halaman Country Lock menampilkan keadaan "belum ada paket"; unduhan pertama butuh server terjangkau sekali [Asumsi, §15].
+- Saat server tak terjangkau, paket aktif terakhir dipakai (G3). Tanpa paket sama sekali, halaman Country Lock menampilkan keadaan "belum ada bundel"; unduhan pertama butuh server terjangkau sekali [Asumsi, §15].
+- **Catatan fase 2 (dicatat 2026-12-03)**: mekanisme di atas dikerjakan di `desktop/src/main/bundle/` (penyimpanan `<userData>/countrylock/`, sinkron, sesi bundel) sesuai `docs/superpowers/specs/2026-11-28-country-lock-sync-bundel-design.md` §5.3 dan catatan fase 2 di sana. Pemilih folder paket dan `packageDir` sudah dibuang. Belum diuji di perangkat nyata.
 
 ## 5. Penanaman ke router jump
 

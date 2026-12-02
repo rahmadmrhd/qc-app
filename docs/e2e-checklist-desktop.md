@@ -6,11 +6,11 @@ Dijalankan pemilik pada perangkat nyata sebelum Fase 2 ditulis (rencana `docs/su
 
 - Laptop Windows 10/11 x64 **bersih** (tanpa Node, Bun, atau Git) dan satu laptop/PC lain sebagai pembanding berisi **aplikasi WPF Country Lock lama**.
 - Installer: `desktop/dist-app/QC-App-Setup-<versi>-<arch>.exe` (`<arch>` = `x64` atau `arm64`; dibuat `bun run build:desktop`, atau diunduh dari Drive hasil `release.yml`; pasang per pengguna, tanpa hak admin). Untuk uji tanpa installer: `bun run build && bun run --cwd desktop pack`, lalu `desktop/dist-app/win-unpacked/QC App.exe`.
-- Paket skrip: folder `Country Lock2` (berisi `config.QC`, `MIKROTIK\`, `UBIQUITI\`).
-- Router jump Mikrotik (alamat sesuai `server.ip` di `config.QC`) dan perangkat uji: satu Ubiquiti dan satu Mikrotik, keduanya **bukan** perangkat produksi.
+- Bundel Country Lock: server uji (staging atau production) dengan bundel v1 yang sudah terbit lewat impor sekali pakai, dan build desktop dengan `CATALOG_TOKEN` yang sama dengan `DESKTOP_CATALOG_TOKEN` server. Komputer uji tidak perlu folder paket apa pun.
+- Router jump Mikrotik (alamat sesuai `settings.router.ip` di bundel aktif) dan perangkat uji: satu Ubiquiti dan satu Mikrotik, keduanya **bukan** perangkat produksi.
 - Akun QC terdaftar di server (staging `https://qc-dev.rhd.my.id` atau production `https://qc.rhd.my.id`) dan peramban sistem yang dapat login Google.
 - **Gerbang spike perangkat nyata sudah lulus** (`docs/superpowers/spikes/2026-11-hardware-spike.md`, rencana Fase 0-1 Task 9 Step 6) sebelum bagian D dijalankan.
-- Folder data aplikasi (`userData`, di bawah `%APPDATA%`) berisi `settings.json` (folder paket, alamat server), `auth.json` (token terenkripsi), `pending.db`, dan `ui\` (bundel UI terunduh). Hapus folder ini untuk mengulang dari keadaan bersih.
+- Folder data aplikasi (`userData`, di bawah `%APPDATA%`) berisi `settings.json` (alamat server), `auth.json` (token terenkripsi), `pending.db`, `countrylock\` (bundel Country Lock tersimpan), dan `ui\` (bundel UI terunduh). Hapus folder ini untuk mengulang dari keadaan bersih.
 
 Kata sandi perangkat tidak boleh muncul di layar progres, log, atau berkas mana pun; periksa di setiap langkah inject.
 
@@ -22,10 +22,10 @@ Kata sandi perangkat tidak boleh muncul di layar progres, log, atau berkas mana 
 | A2 | Di mesin yang sama jalankan `"QC App.exe" --smoke` dari folder pasang | Mencetak JSON dengan `node` berawalan `24.`, `ssh2: true`, `sqlite: true` | |
 | A3 | Jalankan `"QC App.exe" --smoke-ui` | Mencetak `{"bridgeVersion":N}` (N sama dengan `BRIDGE_VERSION` di `countrylock/src/bridge-channels.ts`) lalu keluar | |
 | A4 | Putuskan jaringan (atau pastikan server tak terjangkau), hapus folder `userData`, buka aplikasi | Aplikasi terbuka dari UI dasar tanpa galat fatal; tidak ada layar kosong | |
-| A5 | Buka halaman Country Lock (menu atau `app://qc/country-lock`) tanpa login | Halaman tampil tanpa meminta login; belum ada paket terpilih | |
-| A6 | Pilih folder paket `Country Lock2` lewat dialog | Paket termuat; daftar merk dan firmware dari `config.QC` tampil; skrip yang hilang (bila ada) tercantum sebagai peringatan, bukan galat | |
-| A7 | Pilih folder yang tidak berisi `config.QC` | Pesan galat jelas; paket aktif sebelumnya tidak berubah | |
-| A8 | Tutup lalu buka aplikasi | Folder paket terakhir diingat dan termuat otomatis | |
+| A5 | Di komputer tanpa bundel dan tanpa server, buka Country Lock (menu atau `app://qc/country-lock`) tanpa login | Halaman tampil tanpa meminta login, tanpa meminta folder atau `config.QC`; keadaan "belum ada bundel" dengan alasan | |
+| A6 | Di komputer tanpa bundel, server terjangkau, buka Country Lock | Dialog sinkron terkunci tampil dan bundel terunduh; setelah selesai nomor bundel tampil di baris judul; `sha256` setiap berkas cocok | |
+| A7 | Tutup lalu buka aplikasi dengan server mati (bundel sudah ada) | Bundel terakhir yang utuh tetap dipakai; sinkron gagal hanya sebagai status, bundel tidak berubah | |
+| A8 | Tutup lalu buka aplikasi dengan server hidup dan bundel sudah sama | Tidak ada unduhan ulang bila nomor sama (manifest 304); Country Lock siap dipakai tanpa memilih folder | |
 
 ## B. Login Bearer lewat peramban sistem
 
@@ -145,7 +145,7 @@ Prasyarat: server (staging) sudah memuat rute katalog dengan `DESKTOP_CATALOG_TO
 | I6 | Build dengan `CATALOG_TOKEN` salah | Setelah menekan tombol sinkron: tooltipnya "Server menolak sinkron"; tidak ada galat lain | |
 | I7 | Hapus berkas di `<userData>/catalog/files/`, tekan Sinkronkan | Berkas yang hilang diunduh ulang | |
 | I8 | Di web, buka item Country lock (mis. Ubiquiti AF-5XHD), pilih Firmware (mis. AF-5XHD), simpan; di desktop tekan Sinkronkan, pilih Merk lalu Tipe itu di dropdown Tipe | Firmware terisi (AF-5XHD) dan terkunci; mengosongkan Tipe (x) atau mengganti Merk membuka Firmware | |
-| I9 | Pilih Tipe yang firmware-nya kosong atau kodenya tidak ada di paket skrip | Alasan tampil; Firmware kosong dan tetap dipilih manual | |
+| I9 | Pilih Tipe yang firmware-nya kosong atau kodenya tidak punya skrip di bundel aktif | Alasan tampil; Firmware kosong dan tetap dipilih manual | |
 | I11 | Inject berhasil dengan Tipe terpilih, lalu lihat daftar antrean pending | Kolom Tipe memuat nama Tipe (bukan "-"); tanpa Tipe terpilih kolom tetap "-" | |
 | I12 | Pilih Tipe yang punya satu BU; lalu Tipe yang punya dua BU; lalu Tipe tanpa BU | BU terisi sendiri pada Tipe satu BU; pada Tipe dua BU kosong dan hanya dua BU itu yang ditawarkan; pada Tipe tanpa BU kolom BU nonaktif dan kosong | |
 | I13 | Pilih BU dan Lokasi, inject, lalu lihat daftar pending; tutup dan buka lagi aplikasi | Kolom BU dan Lokasi memuat "<kode> - <nama>"; setelah dibuka lagi pilihan terakhir masih terpilih | |
@@ -163,7 +163,7 @@ Prasyarat: server (staging) sudah memuat rute katalog dengan `DESKTOP_CATALOG_TO
 
 ## J. Mode Multi-Device
 
-Prasyarat: build dengan katalog aktif (`CATALOG_TOKEN`), paket skrip Ubiquiti, router jump Mikrotik yang terjangkau lewat `server.ip` di `config.QC` dan memuat DHCP lease; beberapa perangkat Ubiquiti pabrikan di jaringan yang sama. Tombol mode "Tunggal | Multi-Device" hanya tampil pada jembatan >= 9.
+Prasyarat: build dengan katalog aktif (`CATALOG_TOKEN`), bundel aktif yang memuat profil Ubiquiti, router jump Mikrotik yang terjangkau lewat `settings.router.ip` di bundel aktif dan memuat DHCP lease; beberapa perangkat Ubiquiti pabrikan di jaringan yang sama. Tombol mode "Tunggal | Multi-Device" hanya tampil pada jembatan >= 9.
 
 | # | Langkah | Hasil yang diharapkan | Hasil |
 |---|---|---|---|
@@ -177,7 +177,7 @@ Prasyarat: build dengan katalog aktif (`CATALOG_TOKEN`), paket skrip Ubiquiti, r
 | J8 | Tekan Stop Antrean, lalu Cancel All saat banyak perangkat berjalan | Stop: yang berjalan selesai, antrean berhenti; Cancel All: semua inject dibatalkan, tak ada baris draft untuk yang batal | |
 | J9 | Muat ulang UI (Ctrl+R) atau tutup-buka jendela di tengah batch | Batch tetap berjalan di proses utama; setelah UI kembali, tabel dan hitungan pulih; baris `injected` yang belum di-ack tidak hilang dan tidak ganda | |
 | J10 | Mulai inject tunggal, lalu coba mulai Multi (dan sebaliknya) | Yang kedua ditolak dengan pesan jelas; mode pertama tidak terganggu | |
-| J11 | Tombol "Siapkan bridge router" (bila tersedia), juga saat ada perangkat antri atau injecting | Saat tidak ada inject: dialog menyebut host dan perintah, bridge disiapkan sekali dan hasilnya tampil; kegagalan tampil sebagai pesan, bukan crash. Saat ada inject (tunggal atau Multi) berjalan: tombol nonaktif dengan petunjuk, dan host menolak bila dipaksa. Selama bridge disiapkan: Inject All dan tombol Siapkan nonaktif, inject manual dan Auto Inject ditahan (inject tunggal ditolak), lalu Auto Inject berjalan lagi setelah selesai | |
+| J11 | Buka mode Multi-Device | Tombol "Siapkan bridge router" tidak tampil: sejak fase 2 dibuang dan dibangun ulang di fase 5, sehingga bridge disiapkan manual di router sampai itu | |
 | J12 | Draft penuh (1000 baris) atau draft rusak di tengah batch | Inject baru ditahan dengan alasan; perangkat yang sudah berjalan tidak menghilangkan baris; setelah ruang tersedia, penahanan dilepas | |
 | J13 | Serial yang sudah ada di draft/terdaftar muncul lagi sebagai perangkat | Tidak diinject ulang otomatis (ditandai sudah terdaftar); Inject All juga melewatinya (keputusan pemilik 2026-11-19), sedangkan tombol Inject di baris perangkat itu tetap bisa meng-inject manual | |
 | J14 | Server SSH router mati atau perintah lease gagal | Pesan galat tampil, batch yang berjalan tidak crash, pemindaian dicoba lagi berjenjang | |
@@ -226,22 +226,27 @@ Pembaruan paksa dan layar penahan (fase 3 versi API, 2026-11-20; spek `2026-11-2
 | K25 | Hapus rute yang dipakai tab web lama (catat di `RETIRED_ROUTES`, build server uji), lakukan aksi yang memanggilnya di tab itu | Server menjawab 426 `CLIENT_OUTDATED`; tab memuat ulang sendiri bila tak ada ketikan belum tersimpan, selain itu menunggu sampai tersimpan atau dibuang | |
 | K26 | Matikan koneksi, isi centang/komentar di PWA hingga masuk antrean offline, hapus rute yang dipakai entri itu di server uji, sambungkan kembali | Entri ditolak 426 dibuang ke jalur "ditolak" dengan alasan jelas (diumumkan sekali), tidak dicoba ulang tanpa henti dan tidak hilang tanpa jejak; berlaku untuk pengirim halaman DAN Background Sync (Chrome/Edge) | |
 
-## L. Sinkron bundel Country Lock (menyusul fase 2; BELUM dibangun dan BELUM diuji)
+## L. Sinkron bundel Country Lock (fase 2 sudah dikodekan; BELUM diuji di perangkat nyata)
 
-Prasyarat: fase 2 spek `docs/superpowers/specs/2026-11-28-country-lock-sync-bundel-design.md` selesai (sinkron komputer, jaringan, dan router jump). Fase 1 (server, admin web, unggah biner, impor, unduhan publik) sudah ada di kode, tetapi belum diuji di perangkat nyata. Jangan menandai hasil sebelum fase 2 selesai.
+Prasyarat: bundel v1 sudah terbit lewat impor sekali pakai (spek `docs/superpowers/specs/2026-11-28-country-lock-sync-bundel-design.md` §5.10 butir 4) SEBELUM rilis desktop fase 2 dipasang di komputer operator. Fase 1 (server, admin web, unggah biner, impor, unduhan publik) sudah ada di kode. Fase 2 (sinkron komputer) sudah ada di desktop; jaringan (fase 3) dan router jump (fase 5) belum dibangun. Jangan menandai hasil sebelum diuji di perangkat nyata.
 
 | # | Langkah | Hasil yang diharapkan | Hasil |
 |---|---|---|---|
 | L1 | Di komputer tanpa folder paket, buka Country Lock dengan server terjangkau | Halaman tidak meminta folder atau `config.QC`; bundel terbaru terunduh dan `sha256` setiap berkas cocok | |
 | L2 | Matikan server, buka Country Lock lagi | Bundel lokal terakhir yang utuh dipakai; mode tunggal tetap bisa inject | |
 | L3 | Putuskan jaringan di tengah unduhan bundel | Bundel setengah jadi tidak aktif; bundel sebelumnya tetap dipakai | |
-| L4 | Sambungkan router jump baru atau ganti mode single/multi | Sinkron router berjalan dengan dialog progres; inject terbuka hanya setelah `routerHash` cocok | |
-| L5 | Terbitkan bundel dengan IP komputer yang berbeda dari bundel sebelumnya | Peringatan keras tampil sebelum terbit berisi daftar akibatnya; komputer menyelaraskan IP setelah sinkron | |
+| L4 | (Fase 5, belum dibangun) Sambungkan router jump baru atau ganti mode single/multi | Sinkron router berjalan dengan dialog progres; inject terbuka hanya setelah `routerHash` cocok | |
+| L5 | (Fase 3, belum dibangun) Terbitkan bundel dengan IP komputer yang berbeda dari bundel sebelumnya | Peringatan keras tampil sebelum terbit berisi daftar akibatnya; komputer menyelaraskan IP setelah sinkron | |
 | L6 | `GET /api/desktop/countrylock/manifest` tanpa token, lalu dengan token salah 20 kali | Tanpa token atau token salah: 404 problem+json yang sama; setelah 20 kegagalan dari satu IP: 429 | |
 | L7 | `GET /api/desktop/countrylock/files/<sha256>` dengan header `Range` | Respons 206 dengan `Content-Range`; isi sesuai rentang; `sha256` berkas utuh cocok | |
 | L8 | Admin mendaftarkan firmware baru, lalu memilihnya di Data Item sebelum bundel terbit; coba hapus firmware yang masih dipakai item hidup | Firmware muncul dari daftar draf; penghapusan firmware yang dipakai ditolak | |
 | L9 | Impor `config.QC` dan skrip lama di halaman Impor dua kali | Impor kedua tidak menggandakan berkas atau firmware | |
 | L10 | Dua admin menyunting berkas yang sama | Admin kedua menerima "Berkas diubah orang lain" tanpa isian tertimpa | |
+| L11 | Terbitkan bundel baru di server saat inject sedang berjalan di komputer | Bundel baru terunduh, tetapi inject yang berjalan tetap memakai bundel lama; inject berikutnya memakai bundel baru setelah inject selesai | |
+| L12 | Server mati saat pertama kali membuka Country Lock di komputer tanpa bundel lokal | Keadaan "belum ada bundel" dengan alasan jelas, tanpa galat fatal; setelah server hidup dan dibuka lagi, sinkron berhasil | |
+| L13 | Picu 429: lebih dari 600 permintaan sah dalam 10 menit dari satu IP (mis. skrip uji), lalu buka halaman, fokus jendela, dan tekan tombol sinkron berulang | Sinkron ditahan sesuai `Retry-After` (maks. 1 jam); selama ditahan pemicu otomatis tidak mengirim permintaan, tombol manual pun tertahan; bundel aktif tetap dipakai | |
+| L14 | Terbitkan bundel dengan `minApp` lebih tinggi dari versi aplikasi uji, atau pakai aplikasi yang lebih tua | Bundel ditolak `APP_TOO_OLD`; bundel aktif tetap dipakai; pesan meminta pembaruan aplikasi tampil (tombol "Perbarui aplikasi" di layar keadaan kosong) | |
+| L15 | Saat sinkron berjalan, tekan "Jalankan di background", buka menu lain, lalu kembali ke Country Lock | Dialog tertutup dan sinkron tetap jalan; indikator status tampil di header; kembali ke Country Lock memunculkan dialog lagi; fitur Country Lock tidak dipakai selama sinkron | |
 
 ## Pengisian hasil
 
