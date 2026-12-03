@@ -1,4 +1,4 @@
-import type { PackageDto } from '@countrylock/bridge-contract';
+import type { BundleDto } from '@countrylock/bridge-contract';
 import type { DesktopCatalogDto } from '@shared/desktop-catalog';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { LinkField } from '@/components/link-field';
@@ -18,6 +18,7 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { AUTO_INJECT_WARNING } from '../lib/auto-inject';
+import { DRIVER_LABEL, effectiveProfile, firmwaresOf } from '../lib/bundle-profile';
 import {
   isValidExcludeIp,
   loadMultiPrefs,
@@ -26,7 +27,7 @@ import {
   parseConcurrency,
   saveMultiPrefs,
 } from '../lib/multi-prefs';
-import { resolveTypeApplication, tipeOptionsFor } from '../lib/type-firmware';
+import { resolveTypeApplication, tipeBrandIdOf, tipeOptionsFor } from '../lib/type-firmware';
 import { useInjectTarget } from '../use-inject-target';
 import type { UseMulti } from '../use-multi';
 
@@ -39,15 +40,17 @@ export const MULTI_BRAND = 'ubiquiti' as const;
  * berlaku saat mulai. Semua field wajib terisi sebelum Mulai (keputusan pemilik 2026-11-18).
  */
 export function MultiForm({
-  pkg,
+  bundle,
   catalog,
   multi,
+  startHeld,
 }: {
-  pkg: PackageDto;
+  bundle: BundleDto;
   catalog: DesktopCatalogDto | null;
   multi: UseMulti;
+  /** Bundel sedang diunduh: batch baru tak dapat dimulai (Hentikan tetap bisa). */
+  startHeld: boolean;
 }) {
-  const brandConfig = pkg.config.brands[MULTI_BRAND];
   const running = multi.snapshot?.running === true;
   const { actions } = multi;
 
@@ -59,11 +62,22 @@ export function MultiForm({
   const [localAuto, setLocalAuto] = useState(false);
   const [confirmAuto, setConfirmAuto] = useState(false);
 
-  const items = useMemo(() => tipeOptionsFor(catalog?.items ?? [], MULTI_BRAND), [catalog]);
+  const items = useMemo(
+    () => tipeOptionsFor(catalog?.items ?? [], MULTI_BRAND, bundle),
+    [catalog, bundle],
+  );
   const tipe = items.find((item) => item.id === tipeId) ?? null;
-  const application = tipe ? resolveTypeApplication(tipe, pkg) : null;
+  const application = tipe ? resolveTypeApplication(tipe, bundle) : null;
+  const tipeBrandId = tipeBrandIdOf(tipe && application ? { item: tipe, application } : null);
+  const firmwareOptions = firmwaresOf(bundle, MULTI_BRAND, tipeBrandId);
   const firmwareLocked = application?.ok === true;
-  const firmwareCode = application?.ok ? application.firmwareCode : manualFirmware;
+  // Pilihan manual yang tak lagi ada (bundel berganti) dianggap belum dipilih.
+  const manualAvailable = firmwareOptions.some((firmware) => firmware.code === manualFirmware);
+  const firmwareCode = application?.ok
+    ? application.firmwareCode
+    : manualAvailable
+      ? manualFirmware
+      : '';
   const target = useInjectTarget(catalog, tipeId);
 
   const concurrency = parseConcurrency(concurrencyText);
@@ -97,12 +111,19 @@ export function MultiForm({
     target.locationId === '' ? 'Lokasi' : null,
   ].filter((name): name is string => name !== null);
   const catalogReady = catalog !== null;
-  const canStart = missing.length === 0 && concurrency !== null && excludeIpValid;
+  // Saat berjalan, keputusan proses utama yang ditampilkan; sebelum mulai, centang Tipe di katalog.
+  const oneByOne = running
+    ? multi.snapshot?.parallel === false
+    : tipe !== null && tipe.parallelInject !== true;
+  const canStart = !startHeld && missing.length === 0 && concurrency !== null && excludeIpValid;
 
   function start() {
     if (!canStart || concurrency === null || tipe === null) return;
     const bu = target.pendingTarget;
+    // Merk profil ikut dikirim agar proses utama memakai profil yang sama (satu driver dapat dipakai beberapa Merk).
+    const profile = effectiveProfile(bundle, MULTI_BRAND, { tipeBrandId, firmwareCode });
     void multi.start({
+      ...(profile ? { brandId: profile.brandId } : {}),
       firmwareCode,
       concurrency,
       excludeIp: excludeIp.trim(),
@@ -137,7 +158,7 @@ export function MultiForm({
           required
           label="Merk"
           value={MULTI_BRAND}
-          options={[{ value: MULTI_BRAND, label: brandConfig?.label ?? 'Ubiquiti' }]}
+          options={[{ value: MULTI_BRAND, label: DRIVER_LABEL[MULTI_BRAND] }]}
           onValueChange={() => undefined}
           disabled
         />
@@ -167,7 +188,7 @@ export function MultiForm({
           label="Firmware"
           placeholder="Pilih firmware"
           value={firmwareCode}
-          options={(brandConfig?.firmware ?? []).map((firmware) => ({
+          options={firmwareOptions.map((firmware) => ({
             value: firmware.code,
             label: firmware.label || firmware.code,
           }))}
@@ -213,6 +234,12 @@ export function MultiForm({
       </div>
       {tipe && application && !application.ok ? (
         <p className="text-sm text-warning-text">{application.message}</p>
+      ) : null}
+      {oneByOne ? (
+        <p role="status" className="text-sm text-warning-text">
+          Tipe ini belum dicentang "Boleh inject paralel" di Data Item, jadi perangkat diproses satu
+          per satu.
+        </p>
       ) : null}
 
       <div className="grid items-start gap-4 sm:grid-cols-3">

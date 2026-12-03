@@ -6,6 +6,7 @@ import {
   AUTH_CHANGE_EVENT,
   BRIDGE_CHANNELS,
   BRIDGE_VERSION,
+  BUNDLE_CHANGE_EVENT,
   CATALOG_CHANGE_EVENT,
   INJECT_PROGRESS_EVENT,
   MULTI_CHANGE_EVENT,
@@ -20,9 +21,18 @@ const invoke = <T>(channel: string, ...args: unknown[]): Promise<T> =>
 
 const bridge: QcBridge = {
   version: BRIDGE_VERSION,
-  package: {
-    load: () => invoke(BRIDGE_CHANNELS.packageLoad),
-    chooseDir: () => invoke(BRIDGE_CHANNELS.packageChooseDir),
+  bundle: {
+    get: () => invoke(BRIDGE_CHANNELS.bundleGet),
+    sync: (options) => invoke(BRIDGE_CHANNELS.bundleSync, { force: options?.force === true }),
+    status: () => invoke(BRIDGE_CHANNELS.bundleStatus),
+    onChange: (cb) => {
+      // Hanya `BundleStatus` (tanpa token) yang diteruskan; objek `event` Electron tidak bocor ke renderer.
+      const listener = (_event: unknown, payload: Parameters<typeof cb>[0]): void => cb(payload);
+      ipcRenderer.on(BUNDLE_CHANGE_EVENT, listener);
+      return () => {
+        ipcRenderer.removeListener(BUNDLE_CHANGE_EVENT, listener);
+      };
+    },
   },
   device: {
     ping: (host) => invoke(BRIDGE_CHANNELS.devicePing, host),
@@ -117,7 +127,6 @@ const bridge: QcBridge = {
     setBlocked: (reason) => invoke(BRIDGE_CHANNELS.multiSetBlocked, reason),
     // Salinan array biasa: argumen `readonly` dari renderer dikloning struktural oleh IPC.
     setRegistered: (serials) => invoke(BRIDGE_CHANNELS.multiSetRegistered, [...serials]),
-    prepareBridge: () => invoke(BRIDGE_CHANNELS.multiPrepareBridge),
     snapshot: () => invoke(BRIDGE_CHANNELS.multiSnapshot),
     pendingEvents: () => invoke(BRIDGE_CHANNELS.multiPendingEvents),
     ackInjected: (eventIds) => invoke(BRIDGE_CHANNELS.multiAckInjected, [...eventIds]),

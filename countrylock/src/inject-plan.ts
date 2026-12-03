@@ -1,8 +1,8 @@
 // Rencana inject: memilih tujuan sambungan SSH dan merender skrip; kebijakan interval ping; rotasi
-// interface bridge. Murni: skrip datang sebagai peta yang sudah dibaca pemanggil.
+// interface bridge. Murni: pengaturan, daftar firmware, dan skrip datang dari bundel aktif yang sudah dimuat pemanggil.
 
-import type { BrandConfig, CountryLockConfig } from './config';
-import { type Brand, renderScript, secretForms } from './script-template';
+import type { ClManifest, ClProfile, ClSettings } from '../../shared/countrylock-bundle';
+import { renderScript, secretForms } from './script-template';
 
 export interface ConnectTarget {
   host: string;
@@ -13,9 +13,8 @@ export interface ConnectTarget {
 export interface InjectPlan {
   connect: ConnectTarget;
   script: string;
-  scriptKey: string;
   /**
-   * Kata sandi target dan server beserta SEMUA bentuk sisipannya di skrip (mentah dan escape),
+   * Kata sandi target dan router jump beserta SEMUA bentuk sisipannya di skrip (mentah dan escape),
    * tanpa string kosong. Pemanggil (IPC, Task 13) WAJIB meneruskannya ke `runInject({ secrets })`
    * agar progres/log tidak membocorkan sandi, termasuk bentuk terescape pada baris yang di-echo pty.
    */
@@ -34,40 +33,39 @@ export class PlanError extends Error {
   }
 }
 
-/** Kunci skrip pada peta paket: `<folder>/<file>`. */
-export function scriptKey(brand: BrandConfig, file: string): string {
-  return `${brand.folder}/${file}`;
-}
-
+/**
+ * `profile` = elemen `settings.profiles` untuk Merk yang dipilih (pemanggil mencarinya menurut `brandId`; cara inject
+ * ditentukan `profile.driver`, bukan nama Merk). Firmware dicari di `firmwares` menurut `brandId` profil + `firmwareCode`,
+ * skripnya lewat `scripts.get(firmware.scriptPath)`.
+ */
 export function planInject(input: {
-  config: CountryLockConfig;
-  brand: Brand;
+  settings: ClSettings;
+  firmwares: ClManifest['firmwares'];
+  scripts: ReadonlyMap<string, string>;
+  profile: ClProfile;
   mode: 'single' | 'multi';
   firmwareCode: string;
-  scripts: ReadonlyMap<string, string>;
   target: { ip: string; username: string; password: string };
   sshKey: string;
 }): InjectPlan {
-  const { config, brand, mode, firmwareCode, scripts, target, sshKey } = input;
-  const brandConfig = config.brands[brand];
-  if (!brandConfig) {
-    throw new PlanError('BRAND_MISSING', `Config.QC tidak memuat merk ${brand}`);
-  }
-  const firmware = brandConfig.firmware.find((f) => f.code === firmwareCode);
+  const { settings, firmwares, scripts, profile, mode, firmwareCode, target, sshKey } = input;
+  const firmware = firmwares.find(
+    (entry) => entry.brandId === profile.brandId && entry.code === firmwareCode,
+  );
   if (!firmware) {
-    throw new PlanError('FIRMWARE_UNKNOWN', `Firmware "${firmwareCode}" tidak ada di config.QC`);
+    throw new PlanError('FIRMWARE_UNKNOWN', `Firmware "${firmwareCode}" tidak ada di bundel`);
   }
-  const key = scriptKey(brandConfig, firmware.file);
-  const raw = scripts.get(key);
+  const raw = firmware.scriptPath === null ? undefined : scripts.get(firmware.scriptPath);
   if (raw === undefined) {
-    throw new PlanError('SCRIPT_MISSING', `Skrip ${key} tidak ditemukan di paket skrip`);
+    throw new PlanError('SCRIPT_MISSING', 'Firmware ini belum punya skrip di bundel aktif.');
   }
 
-  const modeConfig = brandConfig[mode];
+  const modeConfig = profile.modes[mode];
+  const router = settings.router;
   // Hanya mode tunggal yang mengikuti connectVia; Multi selalu menyambung ke perangkat target.
   const viaServer = mode === 'single' && modeConfig.connectVia === 'Server';
   const connect: ConnectTarget = viaServer
-    ? { host: config.server.ip, username: config.server.username, password: config.server.password }
+    ? { host: router.ip, username: router.username, password: router.password }
     : { host: target.ip, username: target.username, password: target.password };
 
   const script = renderScript(
@@ -77,16 +75,16 @@ export function planInject(input: {
       usernameTarget: target.username,
       passwordTarget: target.password,
       ipServer: modeConfig.ipServer,
-      usernameServer: config.server.username,
-      passwordServer: config.server.password,
+      usernameServer: router.username,
+      passwordServer: router.password,
       sshKey,
     },
-    brand,
+    profile.driver,
   );
   const secrets = [
-    ...new Set([...secretForms(target.password), ...secretForms(config.server.password)]),
+    ...new Set([...secretForms(target.password), ...secretForms(router.password)]),
   ].sort((a, b) => b.length - a.length);
-  return { connect, script, scriptKey: key, secrets };
+  return { connect, script, secrets };
 }
 
 export type PingKind = 'success' | 'unreachable' | 'timeout' | 'error';

@@ -1,16 +1,18 @@
 import type { CatalogStatus, MultiDeviceDto } from '@countrylock/bridge-contract';
+import type { ClProfile } from '@shared/countrylock-bundle';
 import type { CatalogItemDto, DesktopCatalogDto } from '@shared/desktop-catalog';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, configure, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { linkOptionNames, pickLink } from '@/test/link-field';
+import { linkOptionNames, pickLink, pickSelect, selectOptionNames } from '@/test/link-field';
 import { mockMatchMedia } from '@/test/match-media';
 import {
   createFakeBridge,
+  createFakeBundle,
   createFakeMultiDevice,
   type createFakeMultiSnapshot,
-  createFakePackage,
+  FAKE_UBIQUITI_BRAND_ID,
   type FakeOverrides,
 } from '../fake-bridge';
 import { AUTO_INJECT_WARNING, CountryLockPage } from './country-lock-page';
@@ -140,18 +142,18 @@ describe('tombol mode', () => {
     );
   });
 
-  test('jembatan di bawah v9: tombol mode tidak ada', async () => {
+  test('jembatan di bawah v12 (tanpa bundel): tidak ada form dan tombol mode', async () => {
     renderPage(bridgeWith({ version: 8 }));
-    await screen.findByRole('combobox', { name: 'Merk' });
+    await screen.findByText('Belum ada bundel Country Lock');
     expect(screen.queryByRole('group', { name: 'Mode' })).toBeNull();
   });
 
-  test('paket tanpa merk Ubiquiti: tombol mode tidak ada', async () => {
-    const pkg = createFakePackage();
-    const { ubiquiti: _ubiquiti, ...brands } = pkg.config.brands;
+  test('bundel tanpa profil Ubiquiti: tombol mode tidak ada', async () => {
+    const bundle = createFakeBundle();
+    const profiles = bundle.settings.profiles.filter((profile) => profile.driver !== 'ubiquiti');
     renderPage(
       bridgeWith({
-        package: { load: async () => ({ ...pkg, config: { ...pkg.config, brands } }) },
+        bundle: { get: async () => ({ ...bundle, settings: { ...bundle.settings, profiles } }) },
       }),
     );
     await screen.findByRole('combobox', { name: 'Merk' });
@@ -218,6 +220,7 @@ describe('form Multi', () => {
     const bridge = await openMulti();
     await startMulti(bridge);
     expect(callsOf(bridge, 'start')[0]?.args[0]).toEqual({
+      brandId: FAKE_UBIQUITI_BRAND_ID,
       firmwareCode: 'XW',
       concurrency: 4,
       excludeIp: '',
@@ -241,6 +244,55 @@ describe('form Multi', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Hentikan' }));
     await waitFor(() => expect(callsOf(bridge, 'stop')).toHaveLength(1));
     await waitFor(() => expect(screen.getByRole('button', { name: 'Tunggal' })).toBeEnabled());
+  });
+
+  test('Merk Ubiquiti kedua: Tipe memilih profil, daftar firmware, dan brandId Merk itu', async () => {
+    const base = createFakeBundle();
+    const second = {
+      ...(base.settings.profiles[1] as ClProfile),
+      brandId: 'brand-ubiquiti-2',
+      username: 'op2',
+    };
+    const bundle = {
+      ...base,
+      settings: { ...base.settings, profiles: [...base.settings.profiles, second] },
+      firmwares: [
+        ...base.firmwares,
+        { brandId: 'brand-ubiquiti-2', code: 'WA', label: 'WA', scriptPath: 'U2/wa.txt' },
+        { brandId: 'brand-ubiquiti-2', code: 'XW', label: 'XW', scriptPath: 'U2/xw.txt' },
+      ],
+    };
+    const catalog = {
+      ...CATALOG,
+      items: CATALOG.items.map((item) =>
+        // Tanpa firmware di Data Item: firmware dipilih manual, tetapi Merk tetap milik Tipe.
+        item.id === 'i-ubnt' ? { ...item, brandId: 'brand-ubiquiti-2', firmware: '' } : item,
+      ),
+    };
+    const bridge = await openMulti(
+      bridgeWith({
+        bundle: { get: async () => bundle },
+        catalog: {
+          get: async () => ({ catalog, syncedAt: OK.syncedAt ?? '' }),
+          status: async () => OK,
+        },
+      }),
+    );
+    await waitFor(async () => expect(await linkOptionNames(screen, 'Tipe')).toContain('AF-5XHD'));
+    await pickLink(screen, 'Tipe', 'AF-5XHD');
+    expect(await selectOptionNames(screen, 'Firmware')).toEqual(['WA', 'XW']);
+    await userEvent.keyboard('{Escape}');
+    await pickSelect(screen, 'Firmware', 'XW');
+    await waitFor(async () =>
+      expect(await linkOptionNames(screen, 'Lokasi')).toContain('QC-A - QC A'),
+    );
+    await pickLink(screen, 'Lokasi', 'QC-A - QC A');
+    await userEvent.click(screen.getByRole('button', { name: 'Mulai' }));
+    await waitFor(() => expect(callsOf(bridge, 'start')).toHaveLength(1));
+    expect(callsOf(bridge, 'start')[0]?.args[0]).toMatchObject({
+      brandId: 'brand-ubiquiti-2',
+      firmwareCode: 'XW',
+    });
   });
 
   test('Concurrent dan Exclude IP diingat di localStorage dan dipulihkan', async () => {
@@ -309,6 +361,103 @@ describe('form Multi', () => {
     await waitFor(() => expect(callsOf(bridge, 'setAutoInject').at(-1)?.args).toEqual([true]));
     await userEvent.click(screen.getByRole('checkbox', { name: 'Auto Inject' }));
     await waitFor(() => expect(callsOf(bridge, 'setAutoInject').at(-1)?.args).toEqual([false]));
+  });
+});
+
+describe('Tipe yang tak boleh paralel', () => {
+  const NOTE =
+    /Tipe ini belum dicentang "Boleh inject paralel" di Data Item, jadi perangkat diproses satu per satu\./;
+
+  test('alasan tampil setelah Tipe dipilih; Concurrent tetap dapat diubah dan pilihan tersimpan tak ditimpa', async () => {
+    const bridge = await openMulti();
+    expect(screen.queryByText(NOTE)).toBeNull();
+    await fillForm();
+    expect(screen.getByText(NOTE)).toBeInTheDocument();
+    const concurrent = screen.getByRole('spinbutton', { name: 'Concurrent' });
+    expect(concurrent).toBeEnabled();
+    expect(concurrent).toHaveValue(4);
+    await userEvent.click(screen.getByRole('button', { name: 'Mulai' }));
+    await waitFor(() => expect(callsOf(bridge, 'start')).toHaveLength(1));
+    // Batas ditegakkan proses utama: renderer tetap mengirim pilihan operator apa adanya.
+    expect(callsOf(bridge, 'start')[0]?.args[0]).toMatchObject({ concurrency: 4 });
+    act(() => bridge.emitMulti({ parallel: false }));
+    expect(screen.getByText(NOTE)).toBeInTheDocument();
+    expect(JSON.parse(localStorage.getItem('qc.countrylock.multi') ?? 'null')).toMatchObject({
+      concurrency: 4,
+    });
+  });
+
+  test('Tipe yang dicentang paralel: tanpa alasan', async () => {
+    const catalog = {
+      ...CATALOG,
+      items: CATALOG.items.map((item) => ({ ...item, parallelInject: true })),
+    };
+    await openMulti(
+      bridgeWith({
+        catalog: {
+          get: async () => ({ catalog, syncedAt: OK.syncedAt ?? '' }),
+          status: async () => OK,
+        },
+      }),
+    );
+    await fillForm();
+    expect(screen.queryByText(NOTE)).toBeNull();
+  });
+
+  test('batch berjalan setelah jendela dimuat ulang: alasan dari snapshot walau Tipe tak lagi terpilih', async () => {
+    const bridge = bridgeWith();
+    bridge.emitMulti({ running: true, parallel: false, concurrency: 8 });
+    renderPage(bridge);
+    expect(await screen.findByText(NOTE)).toBeInTheDocument();
+    expect(screen.getByRole('spinbutton', { name: 'Concurrent' })).toHaveValue(8);
+  });
+});
+
+describe('Multi dikunci selama bundel diunduh', () => {
+  const HOLD = 'Bundel Country Lock sedang diunduh. Inject dapat dipakai lagi setelah selesai.';
+
+  async function startDownload(bridge: ReturnType<typeof bridgeWith>) {
+    act(() => bridge.emitBundle({ state: 'syncing', phase: 'download' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Jalankan di background' }));
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+  }
+
+  test('Mulai nonaktif dengan alasan; aktif lagi setelah unduhan berakhir', async () => {
+    const bridge = await openMulti();
+    await fillForm();
+    expect(screen.getByRole('button', { name: 'Mulai' })).toBeEnabled();
+    await startDownload(bridge);
+    expect(screen.getByRole('button', { name: 'Mulai' })).toBeDisabled();
+    expect(screen.getByText(`Inject ditahan: ${HOLD}`)).toBeInTheDocument();
+    act(() => bridge.emitBundle({ state: 'error', error: 'DISK', phase: null }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Mulai' })).toBeEnabled());
+    expect(screen.queryByText(`Inject ditahan: ${HOLD}`)).toBeNull();
+  });
+
+  test('batch berjalan: renderer tak mendorong alasan unduhan (mesin memantaunya sendiri); Hentikan tetap bisa', async () => {
+    const bridge = await openMulti();
+    await startMulti(bridge);
+    await startDownload(bridge);
+    // Alasan dari mesin (snapshot) tampil; renderer tidak menjadi pengirimnya.
+    act(() => bridge.emitMulti({ blockedReason: HOLD }));
+    expect(await screen.findByText(`Inject ditahan: ${HOLD}`)).toBeInTheDocument();
+    expect(callsOf(bridge, 'setBlocked').some((call) => call.args[0] === HOLD)).toBe(false);
+    expect(screen.getByRole('button', { name: 'Hentikan' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Cancel All' })).toBeEnabled();
+    act(() => bridge.emitMulti({ blockedReason: null }));
+    await waitFor(() => expect(screen.queryByText(`Inject ditahan: ${HOLD}`)).toBeNull());
+  });
+
+  test('draft masih dimuat: alasan unduhan tetap terlihat selagi Mulai nonaktif', async () => {
+    const bridge = bridgeWith({ draft: { load: () => new Promise(() => undefined) } });
+    renderPage(bridge);
+    await userEvent.click(await screen.findByRole('button', { name: 'Multi-Device' }));
+    await screen.findByRole('button', { name: 'Mulai' });
+    act(() => bridge.emitBundle({ state: 'syncing', phase: 'download' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Jalankan di background' }));
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+    expect(screen.getByRole('button', { name: 'Mulai' })).toBeDisabled();
+    expect(screen.getByText(`Inject ditahan: ${HOLD}`)).toBeInTheDocument();
   });
 });
 
@@ -440,7 +589,10 @@ describe('tabel perangkat', () => {
       queueStopped: true,
     });
     expect(await screen.findByText('Antrian sedang dihentikan operator')).toBeInTheDocument();
-    expect(screen.getByText(/Draft menahan inject: Draft penuh/)).toBeInTheDocument();
+    expect(screen.getByText(/Inject ditahan: Draft penuh/)).toBeInTheDocument();
+    expect(
+      screen.getByText(/Perangkat yang dibatalkan hanya diulang lewat Retry atau Inject All\./),
+    ).toBeInTheDocument();
   });
 });
 
@@ -508,83 +660,12 @@ describe('aksi massal dan bridge router', () => {
     }
   });
 
-  test('Siapkan bridge router meminta konfirmasi yang menyebut perintahnya; baru dipanggil setelah dikonfirmasi', async () => {
+  test('tidak ada lagi tombol atau dialog Siapkan bridge router (bridge disiapkan server/bundel)', async () => {
     const bridge = await openMulti();
-    await userEvent.click(screen.getByRole('button', { name: 'Siapkan bridge router' }));
-    const dialog = await screen.findByRole('alertdialog');
-    expect(within(dialog).getByText(/bridge1/)).toBeInTheDocument();
-    expect(within(dialog).getByText(/ether1/)).toBeInTheDocument();
-    expect(within(dialog).getByText(/ether2, ether3/)).toBeInTheDocument();
-    // Teks dibangun dari rencana yang sama dengan perintah di proses utama: host SSH = server.ip, cakupan SEMUA bridge,
-    // dan perintah persis (interfaceComp tidak ikut ditambahkan).
-    const text = dialog.textContent ?? '';
-    expect(text).toContain('192.168.88.1');
-    expect(text).toContain('SEMUA bridge');
-    expect(text).toContain('/interface bridge port remove [find interface!=ether1]');
-    expect(text).toContain('/interface bridge port add bridge=bridge1 interface=ether2');
-    expect(text).toContain('/interface bridge port add bridge=bridge1 interface=ether3');
-    expect(text).not.toContain('interface=ether1');
-    expect(callsOf(bridge, 'prepareBridge')).toHaveLength(0);
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Batal' }));
-    expect(callsOf(bridge, 'prepareBridge')).toHaveLength(0);
-    await userEvent.click(screen.getByRole('button', { name: 'Siapkan bridge router' }));
-    await userEvent.click(
-      within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Siapkan' }),
-    );
-    await waitFor(() => expect(callsOf(bridge, 'prepareBridge')).toHaveLength(1));
-  });
-
-  test('Siapkan bridge router nonaktif dengan petunjuk saat ada perangkat injecting atau antri; aktif lagi setelahnya', async () => {
-    const bridge = await openMulti();
+    expect(screen.queryByRole('button', { name: 'Siapkan bridge router' })).toBeNull();
     await startMulti(bridge);
-    const button = screen.getByRole('button', { name: 'Siapkan bridge router' });
-    expect(button).toBeEnabled();
-    act(() =>
-      bridge.emitMulti({ running: true, devices: [device(MAC1, { status: 'injecting' })] }),
-    );
-    await waitFor(() => expect(button).toBeDisabled());
-    expect(button).toHaveAttribute(
-      'title',
-      'Tidak dapat menyiapkan bridge saat inject sedang berjalan',
-    );
-    expect(
-      screen.getByText('Tidak dapat menyiapkan bridge saat inject sedang berjalan.'),
-    ).toBeInTheDocument();
-    act(() => bridge.emitMulti({ running: true, devices: [device(MAC1, { status: 'queued' })] }));
-    await waitFor(() => expect(button).toBeDisabled());
-    act(() => bridge.emitMulti({ running: true, devices: [device(MAC1, { status: 'success' })] }));
-    await waitFor(() => expect(button).toBeEnabled());
-  });
-
-  test('selama bridge disiapkan, Inject All dan tombol Siapkan nonaktif; aktif lagi setelah selesai', async () => {
-    let finish: () => void = () => undefined;
-    const bridge = await openMulti(
-      bridgeWith({
-        multi: {
-          prepareBridge: () =>
-            new Promise((resolve) => {
-              finish = () => resolve({ ok: true, message: 'Bridge siap' });
-            }),
-        },
-      }),
-    );
-    await startMulti(bridge);
-    await userEvent.click(screen.getByRole('button', { name: 'Siapkan bridge router' }));
-    await userEvent.click(
-      within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Siapkan' }),
-    );
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Inject All' })).toBeDisabled());
-    expect(screen.getByRole('button', { name: 'Siapkan bridge router' })).toBeDisabled();
-    expect(screen.getByText(/inject ditahan sampai selesai/)).toBeInTheDocument();
-    act(() => finish());
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Inject All' })).toBeEnabled());
-    expect(screen.getByRole('button', { name: 'Siapkan bridge router' })).toBeEnabled();
-  });
-
-  test('Mulai tidak pernah menyiapkan bridge router sendiri', async () => {
-    const bridge = await openMulti();
-    await startMulti(bridge);
-    expect(callsOf(bridge, 'prepareBridge')).toHaveLength(0);
+    expect(screen.queryByRole('button', { name: 'Siapkan bridge router' })).toBeNull();
+    expect(screen.queryByRole('alertdialog')).toBeNull();
   });
 
   test('galat dari proses utama tampil sebagai pesan', async () => {

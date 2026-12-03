@@ -1,27 +1,15 @@
-import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { bridgeInterfaces, ConfigError, parseConfig, type ServerConfig } from './config';
+import { describe, expect, test } from 'vitest';
+import { ConfigError, parseConfig } from './legacy-config';
 
 const REAL = readFileSync(
-  join(import.meta.dir, '..', 'fixtures', 'country-lock2', 'config.QC'),
+  join(__dirname, '../../../../../countrylock/fixtures/country-lock2/config.QC'),
   'utf8',
 );
 
 function realObject(): Record<string, unknown> {
   return JSON.parse(REAL) as Record<string, unknown>;
-}
-
-function server(overrides: Partial<ServerConfig> = {}): ServerConfig {
-  return {
-    ip: '192.168.88.2',
-    username: 'admin',
-    password: '',
-    interfaceComp: 'ether5',
-    interfaceList: ['ether1', 'ether2', 'ether3'],
-    interfaceBridge: 'BridgeAll',
-    ...overrides,
-  };
 }
 
 describe('parseConfig', () => {
@@ -198,28 +186,5 @@ describe('parseConfig', () => {
     expect(config.brands.mikrotik?.firmware).toEqual([]);
     expect(config.brands.ubiquiti?.firmware).toEqual([{ code: 'WA', label: 'WA', file: '' }]);
     expect(warnings.length).toBeGreaterThanOrEqual(3);
-  });
-});
-
-describe('bridgeInterfaces', () => {
-  test('bridgeInterfaces membuang interfaceComp dan duplikat', () => {
-    expect(
-      bridgeInterfaces(
-        server({ interfaceList: ['ether1', 'ether2', 'ether3'], interfaceComp: 'ether5' }),
-      ),
-    ).toEqual(['ether1', 'ether2', 'ether3']);
-    expect(
-      bridgeInterfaces(
-        server({ interfaceList: ['ether1', 'ether2', 'ether3'], interfaceComp: 'ether1' }),
-      ),
-    ).toEqual(['ether2', 'ether3']);
-    expect(
-      bridgeInterfaces(
-        server({
-          interfaceList: ['ether2', 'ether2', 'ether3', 'ether3'],
-          interfaceComp: 'ether1',
-        }),
-      ),
-    ).toEqual(['ether2', 'ether3']);
   });
 });

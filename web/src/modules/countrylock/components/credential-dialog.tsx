@@ -101,7 +101,7 @@ function CredentialForm({
 
 /**
  * Meminta kredensial perangkat ketika yang dicoba ditolak ("Permission denied"). Isian awal =
- * kredensial bawaan merk dari `config.QC`. Password SENGAJA tampil apa adanya (keputusan pemilik 2026-11-18): ini
+ * kredensial bawaan profil Merk dari bundel aktif. Password SENGAJA tampil apa adanya (keputusan pemilik 2026-11-18): ini
  * kredensial bawaan pabrik perangkat baru yang akan di-inject, bukan rahasia pengguna, dan operator perlu melihatnya
  * untuk memastikan isiannya benar. Tetap tidak pernah dicatat ke log atau pesan galat.
  */

@@ -1,9 +1,10 @@
+// Salinan privat alat impor admin (config.QC lama; Fase 2 mencabutnya dari paket countrylock/ dan desktop). Hidup selama bundel v1 belum terbit.
 // Parser `config.QC` (JSON murni; skema di inventaris §6). Tulisan tangan dan toleran: hanya
 // `server.ip` yang wajib; node merk yang tak ada dilewati; kunci tak dikenal tetap ada di `raw`.
 // Peta `sshKeys` sengaja diabaikan (keputusan spek: `{sshKey}` diisi dari host key router saat
 // jabat tangan SSH); `version` tidak dipakai.
 
-import type { Brand } from './script-template';
+import type { Brand } from '@countrylock/script-template';
 
 export interface FirmwareEntry {
   code: string;
@@ -207,17 +208,4 @@ export function parseConfig(json: string): { config: CountryLockConfig; warnings
     if (parsed) brands[brand] = parsed;
   }
   return { config: { server, brands, raw: root }, warnings };
-}
-
-/** Interface yang dirotasi untuk bridge: `interfaceList` tanpa `interfaceComp`, tanpa duplikat. */
-export function bridgeInterfaces(server: ServerConfig): string[] {
-  const seen = new Set<string>();
-  const out: string[] = [];
-  for (const raw of server.interfaceList) {
-    const name = raw.trim();
-    if (name === '' || name === server.interfaceComp.trim() || seen.has(name)) continue;
-    seen.add(name);
-    out.push(name);
-  }
-  return out;
 }

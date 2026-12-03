@@ -1,29 +1,53 @@
-import { resolve } from 'node:path';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { hasControlChars } from '@countrylock/bridge-contract';
 import { secretForms } from '@countrylock/script-template';
-import { beforeAll, describe, expect, test, vi } from 'vitest';
-import { createInjectRunner, type InjectRunnerDeps } from './inject-runner';
-import { type LoadedPackage, loadLocalPackage } from './package/local-folder';
+import type { ClSettings } from '@shared/countrylock-bundle';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import {
+  activateBundle,
+  defaultSettings,
+  makeBundle,
+  UBIQUITI_BRAND_ID,
+  UBIQUITI_SCRIPT_PATH,
+} from '../../test-support/make-bundle';
+import { removeTempDirSync } from '../../test-support/safe-rm';
+import { createBundleSession } from './bundle/bundle-session';
+import { type BundleStore, createBundleStore } from './bundle/bundle-store';
+import { createInjectRunner, findProfile, type InjectRunnerDeps } from './inject-runner';
 import { HostKeyError } from './ssh/host-key';
 import type { InjectOptions, InjectOutcome } from './ssh/inject-session';
 import { SENTINEL_BY_BRAND } from './ssh/strategy';
 
-const FIXTURE = resolve(__dirname, '../../../countrylock/fixtures/country-lock2');
 const SERVER_PASSWORD = 'Srv#Pw!9';
 const DEVICE_PASSWORD = 'Pa$$w"rd?';
 
-let pkg: LoadedPackage;
-beforeAll(async () => {
-  const real = await loadLocalPackage(FIXTURE);
-  pkg = {
-    ...real,
-    config: { ...real.config, server: { ...real.config.server, password: SERVER_PASSWORD } },
-  };
+let dir: string;
+let store: BundleStore;
+beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), 'qc-inject-runner-'));
+  store = createBundleStore(dir);
+});
+afterEach(() => {
+  removeTempDirSync(dir);
 });
 
-function setup(patch: Partial<InjectRunnerDeps> = {}, withPackage = true) {
+/** Pengaturan bawaan dengan sandi router yang dapat dikenali di tes. */
+function settingsWithRouterPassword(): Partial<ClSettings> {
+  const base = defaultSettings();
+  return { router: { ...base.router, password: SERVER_PASSWORD } };
+}
+
+function installBundle(options: Parameters<typeof makeBundle>[1] = {}): void {
+  makeBundle(store, { settings: settingsWithRouterPassword(), ...options });
+  activateBundle(store, options.number ?? 1);
+}
+
+function setup(patch: Partial<InjectRunnerDeps> = {}) {
+  const session = createBundleSession({ store, isBusy: () => false });
   const deps: InjectRunnerDeps = {
-    ensurePackage: vi.fn(async () => (withPackage ? pkg : null)),
+    ensureBundle: () => session.ensure(),
     fetchHostKey: vi.fn(async () => ({ type: 'ssh-rsa', base64: 'QUFBQUhPU1RLRVk=' })),
     runInject: vi.fn(async (): Promise<InjectOutcome> => ({ ok: true, reason: 'completed' })),
     ...patch,
@@ -42,6 +66,7 @@ const input = (patch: Record<string, unknown> = {}) => ({
 
 describe('createInjectRunner', () => {
   test('sukses: host key diambil (skrip memakai {sshKey}), sentinel merk, semua bentuk sandi diteruskan', async () => {
+    installBundle();
     let captured: InjectOptions | undefined;
     const { deps, runner } = setup({
       runInject: vi.fn(async (opts: InjectOptions): Promise<InjectOutcome> => {
@@ -58,13 +83,25 @@ describe('createInjectRunner', () => {
       signal: expect.any(AbortSignal),
     });
     expect(captured?.sentinel).toBe(SENTINEL_BY_BRAND.ubiquiti);
+    // Ubiquiti tunggal bersetelan connectVia Target: menyambung ke IP perangkat.
     expect(captured?.host).toBe('192.168.1.20');
     expect(captured?.script).toContain('QUFBQUhPU1RLRVk=');
     for (const form of secretForms(DEVICE_PASSWORD)) expect(captured?.secrets).toContain(form);
     expect(captured?.secrets).toContain(SERVER_PASSWORD);
   });
 
+  test('host key hanya diambil bila skrip memuat {sshKey}', async () => {
+    installBundle({
+      scripts: { [UBIQUITI_SCRIPT_PATH]: 'echo {ipTarget} {passwordTarget}' },
+    });
+    const { deps, runner } = setup();
+    const result = await runner.run(input(), new AbortController().signal);
+    expect(result.ok).toBe(true);
+    expect(deps.fetchHostKey).not.toHaveBeenCalled();
+  });
+
   test('progres dibersihkan (ANSI dibuang, sandi disamarkan) sebelum emitProgress dan onProgress', async () => {
+    installBundle();
     const emitted: Array<{ id: string; stage: string; message: string }> = [];
     const progressed: string[] = [];
     const { runner } = setup({
@@ -89,6 +126,7 @@ describe('createInjectRunner', () => {
   });
 
   test('Mikrotik: tanpa {sshKey} host key tidak diambil; hasil gagal dipetakan tanpa sandi', async () => {
+    installBundle();
     const { deps, runner } = setup({
       runInject: vi.fn(async (opts: InjectOptions): Promise<InjectOutcome> => {
         expect(opts.sentinel).toBe('put');
@@ -108,6 +146,7 @@ describe('createInjectRunner', () => {
   });
 
   test('dibatalkan dipetakan ke stage cancelled', async () => {
+    installBundle();
     const { runner } = setup({
       runInject: vi.fn(async (): Promise<InjectOutcome> => ({ ok: false, reason: 'cancelled' })),
     });
@@ -118,12 +157,45 @@ describe('createInjectRunner', () => {
     });
   });
 
-  test('paket belum dipilih, firmware tak dikenal, skrip hilang, dan host key gagal menjadi hasil failed', async () => {
-    const none = setup({}, false);
-    expect(await none.runner.run(input(), new AbortController().signal)).toEqual({
+  test('NO_BUNDLE (belum pernah sinkron) menjadi pesan pengguna', async () => {
+    const { deps, runner } = setup();
+    expect(await runner.run(input(), new AbortController().signal)).toEqual({
       ok: false,
       stage: 'failed',
-      message: 'Paket skrip belum dipilih',
+      message: 'Belum ada bundel Country Lock. Hubungkan ke server untuk menyinkronkan.',
+    });
+    expect(deps.runInject).not.toHaveBeenCalled();
+  });
+
+  test('CORRUPT (blob skrip rusak, tanpa bundel sebelumnya) menjadi pesan pengguna', async () => {
+    const manifest = makeBundle(store, { settings: settingsWithRouterPassword() });
+    activateBundle(store, 1);
+    const file = manifest.files.find((entry) => entry.path === UBIQUITI_SCRIPT_PATH);
+    if (!file) throw new Error('skrip tak ada');
+    const path = join(dir, 'blobs', file.sha256);
+    const bytes = readFileSync(path);
+    bytes[0] = (bytes[0] ?? 0) ^ 0xff;
+    writeFileSync(path, bytes);
+    const { deps, runner } = setup();
+    expect(await runner.run(input(), new AbortController().signal)).toEqual({
+      ok: false,
+      stage: 'failed',
+      message: 'Bundel Country Lock di komputer ini rusak. Sinkronkan ulang.',
+    });
+    expect(deps.runInject).not.toHaveBeenCalled();
+  });
+
+  test('firmware tak dikenal, firmware tanpa skrip (SCRIPT_MISSING), dan host key gagal menjadi hasil failed', async () => {
+    installBundle({
+      firmwares: [
+        {
+          brandId: UBIQUITI_BRAND_ID,
+          code: 'WA',
+          label: 'WA Firmware',
+          scriptPath: UBIQUITI_SCRIPT_PATH,
+        },
+        { brandId: UBIQUITI_BRAND_ID, code: 'KOSONG', label: 'Kosong', scriptPath: null },
+      ],
     });
 
     const unknown = setup();
@@ -135,12 +207,17 @@ describe('createInjectRunner', () => {
     expect(r1.message).toContain('TIDAK-ADA');
     expect(unknown.deps.runInject).not.toHaveBeenCalled();
 
-    const missingScript = setup({
-      ensurePackage: async () => ({ ...pkg, scripts: {} }),
+    const missingScript = setup();
+    const r2 = await missingScript.runner.run(
+      input({ firmwareCode: 'KOSONG' }),
+      new AbortController().signal,
+    );
+    expect(r2).toEqual({
+      ok: false,
+      stage: 'failed',
+      message: 'Firmware ini belum punya skrip di bundel aktif.',
     });
-    const r2 = await missingScript.runner.run(input(), new AbortController().signal);
-    expect(r2.ok).toBe(false);
-    expect(r2.message).toContain('WA.txt');
+    expect(missingScript.deps.fetchHostKey).not.toHaveBeenCalled();
     expect(missingScript.deps.runInject).not.toHaveBeenCalled();
 
     const hk = setup({
@@ -156,7 +233,26 @@ describe('createInjectRunner', () => {
     expect(hk.deps.runInject).not.toHaveBeenCalled();
   });
 
+  test('bundel tanpa profil untuk driver itu menjadi hasil failed', async () => {
+    const base = defaultSettings();
+    installBundle({
+      settings: {
+        ...settingsWithRouterPassword(),
+        profiles: base.profiles.filter((profile) => profile.driver === 'mikrotik'),
+      },
+    });
+    const { deps, runner } = setup();
+    const result = await runner.run(input(), new AbortController().signal);
+    expect(result).toEqual({
+      ok: false,
+      stage: 'failed',
+      message: 'Bundel aktif tidak memuat Merk ini',
+    });
+    expect(deps.runInject).not.toHaveBeenCalled();
+  });
+
   test('dibatalkan saat mengambil host key = stage cancelled (bukan gagal), tanpa menjalankan skrip', async () => {
+    installBundle();
     const abort = new AbortController();
     const { deps, runner } = setup({
       fetchHostKey: vi.fn(async (opts: { signal?: AbortSignal }) => {
@@ -174,6 +270,7 @@ describe('createInjectRunner', () => {
   });
 
   test('galat tak terduga tidak membocorkan sandi', async () => {
+    installBundle();
     const { runner } = setup({
       runInject: vi.fn(async () => {
         throw new Error(`ssh gagal dengan ${DEVICE_PASSWORD}`);
@@ -188,6 +285,7 @@ describe('createInjectRunner', () => {
   });
 
   test('signal diteruskan ke eksekutor (pembatalan dari pemanggil)', async () => {
+    installBundle();
     let seen: AbortSignal | undefined;
     const { runner } = setup({
       runInject: vi.fn(async (opts: InjectOptions): Promise<InjectOutcome> => {
@@ -200,32 +298,22 @@ describe('createInjectRunner', () => {
     expect(seen).toBe(controller.signal);
   });
 
-  test("mode 'multi' mengabaikan connectVia: menyambung ke IP perangkat walau merk disetel Server", async () => {
-    let captured: InjectOptions | undefined;
-    const serverVia = {
-      ...pkg,
-      config: {
-        ...pkg.config,
-        brands: {
-          ...pkg.config.brands,
-          ubiquiti: {
-            ...(pkg.config.brands.ubiquiti as NonNullable<typeof pkg.config.brands.ubiquiti>),
-            single: {
-              ...(pkg.config.brands.ubiquiti as NonNullable<typeof pkg.config.brands.ubiquiti>)
-                .single,
-              connectVia: 'Server' as const,
-            },
-            multi: {
-              ...(pkg.config.brands.ubiquiti as NonNullable<typeof pkg.config.brands.ubiquiti>)
-                .multi,
-              connectVia: 'Server' as const,
-            },
+  test("mode 'multi' mengabaikan connectVia: menyambung ke IP perangkat walau profil disetel Server", async () => {
+    const base = defaultSettings();
+    installBundle({
+      settings: {
+        ...settingsWithRouterPassword(),
+        profiles: base.profiles.map((profile) => ({
+          ...profile,
+          modes: {
+            single: { ...profile.modes.single, connectVia: 'Server' as const },
+            multi: { ...profile.modes.multi, connectVia: 'Server' as const },
           },
-        },
+        })),
       },
-    };
+    });
+    let captured: InjectOptions | undefined;
     const { runner } = setup({
-      ensurePackage: async () => serverVia,
       runInject: vi.fn(async (opts: InjectOptions): Promise<InjectOutcome> => {
         captured = opts;
         return { ok: true, reason: 'completed' };
@@ -234,8 +322,74 @@ describe('createInjectRunner', () => {
     await runner.run(input({ mode: 'multi' }), new AbortController().signal);
     expect(captured?.host).toBe('192.168.1.20');
     expect(captured?.username).toBe('ubnt');
-    // Mode tunggal pada konfigurasi yang sama menyambung lewat server.
+    // Mode tunggal pada pengaturan yang sama menyambung lewat router.
     await runner.run(input({ mode: 'single' }), new AbortController().signal);
     expect(captured?.host).toBe('192.168.88.2');
+    expect(captured?.username).toBe('admin');
+  });
+
+  test('brandId memilih profil di antara dua profil berdriver sama', async () => {
+    const base = defaultSettings();
+    const ubiquiti = base.profiles.find((profile) => profile.driver === 'ubiquiti');
+    if (!ubiquiti) throw new Error('profil ubiquiti tak ada');
+    const second = {
+      ...ubiquiti,
+      brandId: 'brand-ubiquiti-kedua',
+      username: 'admin2',
+      modes: {
+        single: { ...ubiquiti.modes.single, ip: '192.168.1.77' },
+        multi: ubiquiti.modes.multi,
+      },
+    };
+    installBundle({
+      settings: { ...settingsWithRouterPassword(), profiles: [...base.profiles, second] },
+      firmwares: [
+        {
+          brandId: UBIQUITI_BRAND_ID,
+          code: 'WA',
+          label: 'WA Firmware',
+          scriptPath: UBIQUITI_SCRIPT_PATH,
+        },
+        {
+          brandId: 'brand-ubiquiti-kedua',
+          code: 'WA2',
+          label: 'WA kedua',
+          scriptPath: UBIQUITI_SCRIPT_PATH,
+        },
+      ],
+    });
+    const hostKeys: InjectOptions[] = [];
+    const { runner } = setup({
+      runInject: vi.fn(async (opts: InjectOptions): Promise<InjectOutcome> => {
+        hostKeys.push(opts);
+        return { ok: true, reason: 'completed' };
+      }),
+    });
+    // Firmware WA2 hanya milik profil kedua: tanpa brandId (profil pertama) tak ditemukan, dengan brandId berhasil.
+    const without = await runner.run(input({ firmwareCode: 'WA2' }), new AbortController().signal);
+    expect(without.ok).toBe(false);
+    const withId = await runner.run(
+      input({ firmwareCode: 'WA2', brandId: 'brand-ubiquiti-kedua' }),
+      new AbortController().signal,
+    );
+    expect(withId.ok).toBe(true);
+    const unknownId = await runner.run(
+      input({ brandId: 'tidak-ada' }),
+      new AbortController().signal,
+    );
+    expect(unknownId.ok).toBe(false);
+  });
+});
+
+describe('findProfile', () => {
+  test('profil pertama berdriver itu; brandId tak dikenal melempar PlanError BRAND_MISSING', () => {
+    makeBundle(store);
+    activateBundle(store, 1);
+    const bundle = createBundleSession({ store, isBusy: () => false }).ensure();
+    expect(findProfile(bundle, 'ubiquiti').driver).toBe('ubiquiti');
+    expect(findProfile(bundle, 'mikrotik').driver).toBe('mikrotik');
+    expect(() => findProfile(bundle, 'mikrotik', 'tidak-ada')).toThrow(
+      'Bundel aktif tidak memuat Merk ini',
+    );
   });
 });

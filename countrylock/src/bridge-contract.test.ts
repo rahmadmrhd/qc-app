@@ -8,6 +8,8 @@ import {
   BRIDGE_ARGS,
   BRIDGE_CHANNELS,
   BRIDGE_VERSION,
+  BUNDLE_BRIDGE_VERSION,
+  BUNDLE_CHANGE_EVENT,
   CATALOG_BRIDGE_VERSION,
   CATALOG_CHANGE_EVENT,
   CATALOG_FILES_PATH,
@@ -65,6 +67,17 @@ describe('InjectRequestSchema', () => {
     expect(InjectRequestSchema.safeParse(validInject).success).toBe(true);
     expect(InjectRequestSchema.safeParse({ ...validInject, id: '' }).success).toBe(false);
     expect(InjectRequestSchema.safeParse({ ...validInject, firmwareCode: '' }).success).toBe(false);
+  });
+
+  test('brandId opsional: id Merk sah diterima, kosong atau kelewat panjang ditolak', () => {
+    expect(InjectRequestSchema.safeParse({ ...validInject, brandId: 'brand-1' }).success).toBe(
+      true,
+    );
+    expect(InjectRequestSchema.safeParse({ ...validInject, brandId: '' }).success).toBe(false);
+    expect(
+      InjectRequestSchema.safeParse({ ...validInject, brandId: 'x'.repeat(101) }).success,
+    ).toBe(false);
+    expect(InjectRequestSchema.safeParse({ ...validInject, brandId: 'a\nb' }).success).toBe(false);
   });
 
   test('menolak id berkarakter aneh, merk tak dikenal, host tak sah, nilai kelewat panjang', () => {
@@ -170,7 +183,8 @@ describe('PendingEntrySchema dan SerialArgSchema', () => {
 
 describe('konstanta jembatan', () => {
   test('versi, dan semua nama kanal berpola qc:<grup>:<aksi> serta unik', () => {
-    expect(BRIDGE_VERSION).toBe(11);
+    expect(BRIDGE_VERSION).toBe(12);
+    expect(BUNDLE_BRIDGE_VERSION).toBe(12);
     expect(AUTH_ERROR_BRIDGE_VERSION).toBe(11);
     expect(APP_BRIDGE_VERSION).toBe(10);
     expect(MULTI_BRIDGE_VERSION).toBe(9);
@@ -248,8 +262,8 @@ describe('AuthStatus.error (jembatan v11)', () => {
     expect(AuthErrorCodeSchema.safeParse('APA_SAJA').success).toBe(false);
     expect(AuthErrorCodeSchema.safeParse('').success).toBe(false);
   });
-  test('UI_MIN_BRIDGE_VERSION tidak ikut naik: UI tetap jalan di jembatan lama dengan pesan umum', () => {
-    expect(UI_MIN_BRIDGE_VERSION).toBeLessThan(AUTH_ERROR_BRIDGE_VERSION);
+  test('field error opsional: jembatan v11 ke atas mengisinya, UI minimum sekarang v12 (bundel)', () => {
+    expect(UI_MIN_BRIDGE_VERSION).toBeGreaterThanOrEqual(AUTH_ERROR_BRIDGE_VERSION);
   });
 });
 
@@ -260,8 +274,8 @@ describe('UI_MIN_BRIDGE_VERSION', () => {
     expect(UI_MIN_BRIDGE_VERSION).toBeLessThanOrEqual(BRIDGE_VERSION);
   });
 
-  test('minimal 8: UI web memakai bridge.draft (Catat Serial Number bersama, jembatan v8)', () => {
-    expect(UI_MIN_BRIDGE_VERSION).toBe(8);
+  test('minimal 12: UI web memakai bridge.bundle dan tak punya package.* (jembatan v12); v8 = bridge.draft', () => {
+    expect(UI_MIN_BRIDGE_VERSION).toBe(12);
   });
 
   test('minimal 3: UI web memakai bridge.ui (onUpdateReady/reload, diperkenalkan di jembatan v3)', () => {
@@ -314,14 +328,14 @@ describe('kanal multi (jembatan v9)', () => {
   };
   const args = (name: keyof typeof BRIDGE_ARGS) => BRIDGE_ARGS[name];
 
-  test('18 kanal multi*, unik, berawalan qc:multi:, dan punya skema argumen', () => {
-    expect(multiKeys).toHaveLength(18);
+  test('17 kanal multi*, unik, berawalan qc:multi:, dan punya skema argumen', () => {
+    expect(multiKeys).toHaveLength(17);
     for (const key of multiKeys) {
       expect(BRIDGE_CHANNELS[key as keyof typeof BRIDGE_CHANNELS]).toMatch(/^qc:multi:[A-Za-z]+$/);
       expect(key in BRIDGE_ARGS).toBe(true);
     }
     expect(MULTI_CHANGE_EVENT).toBe('qc:multi:changed');
-    expect(UI_MIN_BRIDGE_VERSION).toBe(8); // UI lama tetap jalan; mode Multi disembunyikan di jembatan < 9
+    expect(UI_MIN_BRIDGE_VERSION).toBe(12);
   });
 
   test('kanal tanpa argumen menolak argumen berlebih', () => {
@@ -331,13 +345,21 @@ describe('kanal multi (jembatan v9)', () => {
       'multiInjectAll',
       'multiStopQueue',
       'multiCancelAll',
-      'multiPrepareBridge',
       'multiSnapshot',
       'multiPendingEvents',
     ] as const) {
       expect(args(name).safeParse([]).success).toBe(true);
       expect(args(name).safeParse(['x']).success).toBe(false);
     }
+  });
+
+  test('multiStart: brandId opsional, tak boleh kosong atau kepanjangan', () => {
+    const parse = (brandId: unknown) =>
+      BRIDGE_ARGS.multiStart.safeParse([{ ...validCfg, brandId }]).success;
+    expect(parse('brand-ubiquiti-2')).toBe(true);
+    expect(parse('')).toBe(false);
+    expect(parse('x'.repeat(101))).toBe(false);
+    expect(parse(5)).toBe(false);
   });
 
   test('multiStart: contoh sah diterima (excludeIp boleh kosong)', () => {
@@ -387,6 +409,8 @@ describe('kanal multi (jembatan v9)', () => {
         .success,
     ).toBe(false);
     expect(BRIDGE_ARGS.multiStart.safeParse([{ ...validCfg, password: 'p' }]).success).toBe(false);
+    // Boleh tidaknya paralel ditentukan proses utama dari katalog, tak dapat dikirim renderer.
+    expect(BRIDGE_ARGS.multiStart.safeParse([{ ...validCfg, parallel: true }]).success).toBe(false);
   });
 
   test('argumen MAC: dinormalisasi; bukan MAC, kepanjangan, atau berlebih ditolak', () => {
@@ -502,7 +526,34 @@ describe('kanal app (jembatan v10)', () => {
       expect(BRIDGE_ARGS[key].safeParse(['C:\rahasia']).success).toBe(false);
     }
   });
-  test('UI_MIN_BRIDGE_VERSION tidak naik: UI lama tetap jalan di jembatan sebelum v10', () => {
-    expect(UI_MIN_BRIDGE_VERSION).toBe(8);
+  test('UI_MIN_BRIDGE_VERSION = 12 (v10 app.* tetap dilindungi pemeriksaan versi di web)', () => {
+    expect(UI_MIN_BRIDGE_VERSION).toBe(12);
+  });
+});
+
+describe('kanal bundle (jembatan v12)', () => {
+  test('bundleSync menerima tepat satu opsi force', () => {
+    for (const force of [true, false]) {
+      expect(BRIDGE_ARGS.bundleSync.safeParse([{ force }]).success).toBe(true);
+    }
+    for (const args of [[], [undefined], [{}], [{ force: 1 }], [{ force: true, lain: 1 }]]) {
+      expect(BRIDGE_ARGS.bundleSync.safeParse(args).success).toBe(false);
+    }
+  });
+
+  test('tiga kanal baru terdaftar; get dan status tanpa argumen; package.* dan multiPrepareBridge sudah tidak ada', () => {
+    expect(BRIDGE_CHANNELS.bundleGet).toBe('qc:bundle:get');
+    expect(BRIDGE_CHANNELS.bundleSync).toBe('qc:bundle:sync');
+    expect(BRIDGE_CHANNELS.bundleStatus).toBe('qc:bundle:status');
+    expect(BUNDLE_CHANGE_EVENT).toBe('qc:bundle:changed');
+    for (const key of ['bundleGet', 'bundleStatus'] as const) {
+      expect(BRIDGE_ARGS[key].safeParse([]).success).toBe(true);
+      expect(BRIDGE_ARGS[key].safeParse(['C:\rahasia']).success).toBe(false);
+    }
+    const keys = Object.keys(BRIDGE_CHANNELS);
+    for (const gone of ['packageLoad', 'packageChooseDir', 'multiPrepareBridge']) {
+      expect(keys).not.toContain(gone);
+      expect(gone in BRIDGE_ARGS).toBe(false);
+    }
   });
 });

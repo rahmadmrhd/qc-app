@@ -34,6 +34,10 @@ export interface FakeSshServerOptions {
   banner?: string;
   /** Tunda pembukaan shell (ms): perangkat yang lambat menyiapkan pty/banner. */
   shellOpenDelayMs?: number;
+  /** Permintaan shell tak pernah dibalas (diterima pun ditolak pun tidak): perangkat yang macet. */
+  ignoreShell?: boolean;
+  /** Dipanggil saat permintaan shell tiba. */
+  onShellRequest?(): void;
   /**
    * Bungkus echo baris SKRIP (bukan penanda) dengan `\r\n` tiap N karakter, seperti terminal lebar
    * terbatas; menguji penyamaran sandi yang terbelah baris.
@@ -56,6 +60,10 @@ export interface FakeSshServer {
   files: Map<string, Buffer>;
   /** Berkas lokal shell BusyBox hasil `scp` (kunci = jalur lokal). */
   localFiles: Map<string, Buffer>;
+  /** Jumlah sambungan klien yang masih terbuka. */
+  openConnections(): number;
+  /** Memutus semua sambungan klien dari sisi server. */
+  dropConnections(): void;
   close(): Promise<void>;
 }
 
@@ -273,6 +281,8 @@ export function startFakeSshServer(opts: FakeSshServerOptions): Promise<FakeSshS
         const session = acceptSession();
         session.on('pty', (accept) => accept?.());
         session.on('shell', (accept) => {
+          opts.onShellRequest?.();
+          if (opts.ignoreShell) return;
           const open = () => runShell(accept(), () => conn.end());
           if (opts.shellOpenDelayMs) setTimeout(open, opts.shellOpenDelayMs);
           else open();
@@ -396,6 +406,10 @@ export function startFakeSshServer(opts: FakeSshServerOptions): Promise<FakeSshS
         hostKeyBase64: hostKey.base64,
         files,
         localFiles,
+        openConnections: () => connections.size,
+        dropConnections: () => {
+          for (const conn of connections) conn.end();
+        },
         close: () =>
           new Promise<void>((done) => {
             for (const conn of connections) conn.end();

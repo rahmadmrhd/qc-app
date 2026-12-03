@@ -1,4 +1,4 @@
-// Urutan kredensial per perangkat (legacy L4.4, L4.6): indeks 0 = default `config.QC` (sandi ada di port main, bukan
+// Urutan kredensial per perangkat (legacy L4.4, L4.6): indeks 0 = default profil Merk di pengaturan bundel (sandi ada di port main, bukan
 // di data perangkat), indeks i = antrean bersama [i-1]. Murni.
 
 import type { Credential } from './types';

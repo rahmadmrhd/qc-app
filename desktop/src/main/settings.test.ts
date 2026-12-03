@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
@@ -14,39 +14,47 @@ afterEach(() => {
 });
 
 describe('createSettingsStore', () => {
-  test('nilai bawaan packageDir null, set lalu get bertahan setelah buka ulang', () => {
+  test('nilai bawaan hanya serverUrl; set lalu get bertahan setelah buka ulang', () => {
     const file = join(dir, 'sub', 'settings.json');
     const store = createSettingsStore(file);
-    expect(store.get()).toEqual({ packageDir: null, serverUrl: DEFAULT_SERVER_URL });
-    store.set({ packageDir: 'D:\\Paket' });
-    expect(store.get().packageDir).toBe('D:\\Paket');
-    expect(createSettingsStore(file).get().packageDir).toBe('D:\\Paket');
+    expect(store.get()).toEqual({ serverUrl: DEFAULT_SERVER_URL });
+    store.set({ serverUrl: 'https://qc-dev.rhd.my.id' });
+    expect(store.get().serverUrl).toBe('https://qc-dev.rhd.my.id');
+    expect(createSettingsStore(file).get().serverUrl).toBe('https://qc-dev.rhd.my.id');
   });
 
   test('berkas rusak kembali ke nilai bawaan tanpa melempar', () => {
     const file = join(dir, 'settings.json');
     writeFileSync(file, '{ rusak');
-    expect(createSettingsStore(file).get()).toEqual({
-      packageDir: null,
-      serverUrl: DEFAULT_SERVER_URL,
-    });
-    writeFileSync(file, JSON.stringify({ packageDir: 42 }));
-    expect(createSettingsStore(file).get()).toEqual({
-      packageDir: null,
-      serverUrl: DEFAULT_SERVER_URL,
-    });
+    expect(createSettingsStore(file).get()).toEqual({ serverUrl: DEFAULT_SERVER_URL });
+    writeFileSync(file, JSON.stringify({ serverUrl: 42 }));
+    expect(createSettingsStore(file).get()).toEqual({ serverUrl: DEFAULT_SERVER_URL });
+  });
+
+  test('berkas lama yang masih memuat packageDir dibaca tanpa galat dan bidangnya diabaikan', () => {
+    const file = join(dir, 'settings.json');
+    writeFileSync(
+      file,
+      JSON.stringify({ packageDir: 'D:/Paket', serverUrl: 'https://qc-dev.rhd.my.id' }),
+    );
+    const store = createSettingsStore(file);
+    expect(store.get()).toEqual({ serverUrl: 'https://qc-dev.rhd.my.id' });
+    expect('packageDir' in store.get()).toBe(false);
+    // Tulis ulang membuang bidang lama dari berkas.
+    store.set({ serverUrl: 'https://qc.rhd.my.id' });
+    expect(readFileSync(file, 'utf8')).not.toContain('packageDir');
   });
 
   test('penulisan atomik: tidak ada berkas sementara tersisa dan get mengembalikan salinan', () => {
     const file = join(dir, 'settings.json');
     const store = createSettingsStore(file);
-    store.set({ packageDir: 'A' });
-    store.set({ packageDir: null });
+    store.set({ serverUrl: 'https://a.example.com' });
+    store.set({ serverUrl: 'https://b.example.com' });
     expect(existsSync(file)).toBe(true);
     expect(readdirSync(dir)).toEqual(['settings.json']);
     const snapshot = store.get();
-    snapshot.packageDir = 'diubah dari luar';
-    expect(store.get().packageDir).toBeNull();
+    snapshot.serverUrl = 'diubah dari luar';
+    expect(store.get().serverUrl).toBe('https://b.example.com');
   });
 });
 
@@ -58,8 +66,6 @@ describe('serverUrl', () => {
     store.set({ serverUrl: 'https://qc-dev.rhd.my.id/' });
     expect(store.get().serverUrl).toBe('https://qc-dev.rhd.my.id');
     expect(createSettingsStore(file).get().serverUrl).toBe('https://qc-dev.rhd.my.id');
-    store.set({ packageDir: 'D:Paket' });
-    expect(store.get().serverUrl).toBe('https://qc-dev.rhd.my.id');
   });
 
   test('https atau http hanya localhost/127.0.0.1; selain itu jatuh ke bawaan', () => {

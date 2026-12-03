@@ -46,7 +46,7 @@ beforeEach(() => {
 
 const flow = () =>
   createLoginFlow({
-    settings: (): Settings => ({ packageDir: null, serverUrl }),
+    settings: (): Settings => ({ serverUrl }),
     tokens,
     openExternal: async (url) => {
       opened.push(url);

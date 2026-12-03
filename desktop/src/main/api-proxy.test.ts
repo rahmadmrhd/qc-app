@@ -55,7 +55,7 @@ beforeEach(() => {
   tokens.set({ token: TOKEN, email: 'a@b.co', expiresAt: 9_999_999_999_999 });
 });
 
-const settings = (): Settings => ({ packageDir: null, serverUrl: `http://127.0.0.1:${port}` });
+const settings = (): Settings => ({ serverUrl: `http://127.0.0.1:${port}` });
 const proxy = (over: Partial<Parameters<typeof createApiProxy>[0]> = {}) =>
   createApiProxy({
     settings,
@@ -206,9 +206,7 @@ describe('header', () => {
     );
     // Server mati.
     expectHardened(
-      await proxy({ settings: () => ({ packageDir: null, serverUrl: 'http://127.0.0.1:1' }) })(
-        req('/api/v1/me'),
-      ),
+      await proxy({ settings: () => ({ serverUrl: 'http://127.0.0.1:1' }) })(req('/api/v1/me')),
     );
   });
 
@@ -303,7 +301,7 @@ describe('perilaku', () => {
 
   test('server mati = 503 problem+json UNAVAILABLE, bukan crash, tanpa membocorkan alamat/token', async () => {
     const res = await proxy({
-      settings: () => ({ packageDir: null, serverUrl: 'http://127.0.0.1:1' }),
+      settings: () => ({ serverUrl: 'http://127.0.0.1:1' }),
     })(req('/api/v1/me'));
     expect(res.status).toBe(503);
     expect(res.headers.get('content-type')).toContain('application/problem+json');
@@ -360,7 +358,7 @@ describe('perilaku', () => {
     expect(DEFAULT_SERVER_URL).toBe('https://qc.rhd.my.id');
     let target = '';
     const res = await createApiProxy({
-      settings: () => ({ packageDir: null, serverUrl: DEFAULT_SERVER_URL }),
+      settings: () => ({ serverUrl: DEFAULT_SERVER_URL }),
       tokens,
       onUnauthenticated: () => undefined,
       fetchImpl: (async (input: string | URL | Request) => {
