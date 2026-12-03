@@ -16,6 +16,13 @@ Pemilik produk ingin desktop QC setara aplikasi WPF lama (G2 spek induk, "fitur 
 - **Baris yang dihapus operator muncul lagi bila peristiwanya belum tersimpan** (2026-11-19, disetujui pemilik produk; perilaku sekarang dipertahankan). Bila penyimpanan draft gagal, baris ada di memori dan peristiwanya tetap di proses utama; jika operator menghapus baris itu sebelum tersimpan, baris dibuat lagi saat peristiwa dicoba ulang, lalu operator dapat menghapusnya lagi setelah tersimpan. Alasan: perangkat benar-benar sudah ter-Country-Lock, jadi tak boleh ada yang tak tercatat.
 - Semua field form wajib terisi sebelum Multi dimulai (keputusan 2026-11-18 berlaku juga di sini): Tipe, Firmware, Business Unit, Lokasi.
 
+## Catatan perubahan oleh fase 2 sinkron bundel (dicatat 2026-12-03)
+
+Sebagian rumusan di bawah tidak lagi sesuai kode; rujukan yang berlaku `2026-11-28-country-lock-sync-bundel-design.md` (catatan fase 2).
+
+- Tombol "Siapkan bridge router", kanal `multi.prepareBridge`, port `ensureBridgePorts()`, dan blokir dua arah yang menyertainya (dua butir keputusan 2026-11-19 tentang bridge di atas, §1, §2, §3) **dibuang di fase 2**; bridge Multi disiapkan manual di router sampai klien REST untuk bridge dibangun (fase 5). Ini dikerjakan sesuai rencana fase 2 dan **masih menunggu persetujuan pemilik** (tercatat di spek bundel).
+- Pengaturan, kredensial bawaan, dan skrip Multi tidak lagi dari `config.QC` atau paket skrip, melainkan dari profil Merk berdriver `ubiquiti` di bundel aktif; konfigurasi mulai membawa `brandId` Tipe.
+
 ## Tujuan
 
 1. Memindai DHCP lease router jump, mengenali perangkat dari **MAC** (bukan IP), dan menampilkannya dalam tabel dengan status yang diperbarui terus (L4.3, L4.4).
