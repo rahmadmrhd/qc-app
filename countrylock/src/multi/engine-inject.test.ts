@@ -17,6 +17,7 @@ const BASE: Credential = { username: 'ubnt', password: BASE_PW };
 
 function cfg(patch: Partial<MultiStartConfig> = {}): MultiStartConfig {
   return {
+    parallel: true,
     firmwareCode: 'XW',
     concurrency: 4,
     excludeIp: '',
@@ -583,5 +584,71 @@ describe('engine: inject, antrean, dan peristiwa', () => {
     expect(f.events).toHaveLength(0);
     expect(f.calls.inject).toHaveLength(1);
     expect(f.calls.inject[0]?.settled).toBe(true);
+  });
+});
+
+describe('engine: Tipe tak boleh paralel (satu per satu)', () => {
+  test('Inject All, manual, Auto Inject, dan setConcurrency(32) tak pernah menjalankan lebih dari satu inject', async () => {
+    const { f, engine } = await withReady(5, { parallel: false, concurrency: 8 });
+    const most = (): number => pendingInjects(f).length;
+    engine.injectDevice(MAC1);
+    engine.injectDevice(MAC2);
+    await f.advance(0);
+    expect(most()).toBe(1);
+    engine.setConcurrency(32);
+    await f.advance(0);
+    expect(most()).toBe(1);
+    engine.injectAll();
+    await f.advance(0);
+    expect(most()).toBe(1);
+    expect(engine.snapshot().counts).toMatchObject({ injecting: 1, queued: 4 });
+    engine.setAutoInject(true);
+    await f.advance(0);
+    expect(most()).toBe(1);
+    for (let done = 1; done <= 5; done += 1) {
+      const next = pendingInjects(f)[0];
+      expect(next).toBeDefined();
+      f.finishInject(next?.ip as string);
+      await f.advance(0);
+      expect(most()).toBe(done < 5 ? 1 : 0);
+    }
+    expect(engine.snapshot().counts.success).toBe(5);
+    await engine.stop();
+  });
+
+  test('Auto Inject sejak mulai juga satu per satu', async () => {
+    const { f, engine } = await withReady(3, {
+      parallel: false,
+      concurrency: 32,
+      autoInject: true,
+    });
+    await f.advance(0);
+    expect(pendingInjects(f)).toHaveLength(1);
+    await engine.stop();
+  });
+
+  test('inject yang dilepas dari blokir tetap satu per satu', async () => {
+    const { f, engine } = await withReady(3, { parallel: false, concurrency: 8 });
+    engine.setBlocked('Ditahan dulu');
+    engine.setAutoInject(true);
+    await f.advance(0);
+    expect(pendingInjects(f)).toHaveLength(0);
+    engine.setBlocked(null);
+    await f.advance(0);
+    expect(pendingInjects(f)).toHaveLength(1);
+    await engine.stop();
+  });
+
+  test('snapshot tetap melaporkan Concurrent pilihan operator, dengan penanda parallel terpisah', async () => {
+    const { f, engine } = await withReady(1, { parallel: false, concurrency: 8 });
+    expect(engine.snapshot()).toMatchObject({ concurrency: 8, parallel: false });
+    engine.setConcurrency(12);
+    expect(engine.snapshot()).toMatchObject({ concurrency: 12, parallel: false });
+    await engine.stop();
+    expect(engine.snapshot()).toMatchObject({ concurrency: 12, parallel: true });
+    engine.start(cfg({ concurrency: 3 }));
+    await f.advance(0);
+    expect(engine.snapshot()).toMatchObject({ concurrency: 3, parallel: true });
+    await engine.stop();
   });
 });

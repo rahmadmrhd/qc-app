@@ -82,6 +82,7 @@ function setup(patch: Partial<MultiHostDeps> = {}) {
     ensureBundle: () => createBundleSession({ store, isBusy: () => false }).ensure(),
     emitChange: (s) => emitted.push(s),
     isSingleInjecting: () => singleInjecting,
+    isParallelTipe: () => true,
     openExternal,
     onIdle,
     ...patch,
@@ -173,6 +174,7 @@ describe('multiStart', () => {
       ensureBundle: () => session.ensure(),
       emitChange: () => undefined,
       isSingleInjecting: () => false,
+      isParallelTipe: () => true,
       openExternal: async () => undefined,
     });
     fake.state.leases = LEASES;
@@ -351,6 +353,7 @@ describe('isInjecting setelah stop', () => {
       ensureBundle: () => createBundleSession({ store, isBusy: () => false }).ensure(),
       emitChange: () => undefined,
       isSingleInjecting: () => false,
+      isParallelTipe: () => true,
       openExternal: async () => undefined,
     });
     fake.state.leases = LEASES;
@@ -366,6 +369,64 @@ describe('isInjecting setelah stop', () => {
     (settle as unknown as () => void)();
     await stopped;
     expect(host.isInjecting()).toBe(false);
+    host.dispose();
+  });
+});
+
+describe('Tipe batch boleh paralel atau tidak (dibaca proses utama)', () => {
+  const MANY = [
+    { ip: '192.168.88.10', mac: '58:D6:1F:0E:4E:01' },
+    { ip: '192.168.88.11', mac: '58:D6:1F:0E:4E:02' },
+    { ip: '192.168.88.12', mac: '58:D6:1F:0E:4E:03' },
+  ];
+
+  test.each([
+    [false, 1],
+    [true, 3],
+  ])(
+    'katalog parallelInject %s: paling banyak %i inject walau Concurrent 32',
+    async (parallel, most) => {
+      const asked: string[] = [];
+      const { host, fake } = setup({
+        isParallelTipe: (itemId) => {
+          asked.push(itemId);
+          return parallel;
+        },
+      });
+      fake.state.leases = MANY;
+      await host.handle('multiStart', [startCfg({ concurrency: 32 })]);
+      await fake.advance(0);
+      await host.handle('multiInjectAll', []);
+      await host.handle('multiSetConcurrency', [32]);
+      await fake.advance(0);
+      expect(asked).toEqual(['item-1']);
+      expect(fake.calls.inject.filter((call) => !call.settled)).toHaveLength(most);
+      host.dispose();
+    },
+  );
+
+  test('batch tak paralel ditolak selama inject yang dibatalkan batch sebelumnya belum selesai', async () => {
+    const fake = createFakePorts();
+    const settlers: (() => void)[] = [];
+    fake.ports.inject = () =>
+      new Promise((resolve) => {
+        settlers.push(() => resolve({ ok: false, stage: 'cancelled', message: 'Dibatalkan' }));
+      });
+    const { host } = setup({ ports: fake.ports, isParallelTipe: () => false });
+    fake.state.leases = LEASES;
+    await host.handle('multiStart', [startCfg()]);
+    await fake.advance(0);
+    await host.handle('multiInjectDevice', [MAC]);
+    await fake.advance(1000);
+    const stopped = host.handle('multiStop', []);
+    await fake.advance(0);
+    await expect(host.handle('multiStart', [startCfg()])).rejects.toThrow(
+      'Inject sebelumnya masih ditutup',
+    );
+    for (const settle of settlers) settle();
+    await stopped;
+    await host.handle('multiStart', [startCfg()]);
+    expect(host.isRunning()).toBe(true);
     host.dispose();
   });
 });

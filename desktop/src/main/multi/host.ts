@@ -44,6 +44,8 @@ export interface MultiHostDeps {
   emitChange(snapshot: MultiSnapshot): void;
   /** Ada inject mode tunggal yang berjalan? (saling-kecualikan). */
   isSingleInjecting(): boolean;
+  /** Tipe (id Item) boleh di-inject paralel menurut katalog proses utama? Tak ditemukan = `false`. */
+  isParallelTipe(itemId: string): boolean;
   openExternal(url: string): Promise<void>;
   /** Dipanggil saat Multi berhenti sibuk (tak ada perangkat `queued`/`injecting`); melepas pemuatan halaman tertunda. */
   onIdle?(): void;
@@ -61,6 +63,7 @@ export interface MultiHost {
 }
 
 const MSG_SINGLE_BUSY = 'Hentikan inject tunggal dulu';
+const MSG_DRAINING = 'Inject sebelumnya masih ditutup. Tunggu sebentar lalu mulai lagi.';
 
 export function createMultiHost(deps: MultiHostDeps): MultiHost {
   const ports: MultiPorts = {
@@ -127,8 +130,13 @@ export function createMultiHost(deps: MultiHostDeps): MultiHost {
     // Seluruhnya sinkron: bundel dimuat (dan bundel `ready` dipromosikan, karena belum ada yang sibuk) tepat sebelum
     // engine berjalan, jadi satu sesi Multi memakai satu bundel dan tak ada celah untuk inject tunggal menyelip.
     const profile = resolveUbiquiti(cfg.firmwareCode, cfg.brandId);
+    // Diputuskan sekali saat mulai, berlaku sepanjang batch.
+    const parallel = deps.isParallelTipe(cfg.target.itemId);
+    // Satu per satu juga terhadap inject batch sebelumnya yang dibatalkan tetapi sesinya belum tertutup.
+    if (!parallel && engine.isBusy()) throw new IpcError(MSG_DRAINING);
     engine.start({
       ...cfg,
+      parallel,
       // Setiap inject memakai profil yang sama dengan kredensial dasar batch ini.
       brandId: profile.brandId,
       target: { ...cfg.target },

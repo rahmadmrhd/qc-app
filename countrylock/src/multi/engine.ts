@@ -53,6 +53,11 @@ export interface MultiStartConfig {
   /** Identitas Merk (Data Item) yang dipakai batch ini; memilih profil bila ada lebih dari satu berdriver sama. */
   brandId?: string;
   concurrency: number;
+  /**
+   * Tipe batch boleh di-inject paralel (Data Item "Boleh inject paralel"). `false` = satu per satu apa pun `concurrency`.
+   * Diisi proses utama dari katalognya, tak pernah dari renderer.
+   */
+  parallel: boolean;
   excludeIp: string;
   autoInject: boolean;
   target: MultiTarget;
@@ -263,6 +268,9 @@ export function createMultiEngine(ports: MultiPorts): MultiEngine {
   let unwrittenLoopOn = false;
   const unwrittenCtl = new AbortController();
 
+  /** Slot inject sebuah batch: satu-satunya gerbang semua jalur (Inject All, Auto Inject, manual, antre ulang). */
+  const slotsFor = (cfg: MultiStartConfig): number => (cfg.parallel ? concurrency : 1);
+
   // --- Emisi snapshot ------------------------------------------------------------------------
 
   function snapshot(): MultiSnapshot {
@@ -272,7 +280,9 @@ export function createMultiEngine(ports: MultiPorts): MultiEngine {
       blockedReason,
       queueStopped: run?.queueStopped ?? false,
       autoInject,
-      concurrency: run ? run.scheduler.limit : concurrency,
+      // Selalu pilihan operator (renderer menyimpannya); pembatasan Tipe tampil terpisah lewat `parallel`.
+      concurrency,
+      parallel: run?.cfg.parallel ?? true,
       devices: devices.map(toDeviceDto),
       counts: countDevices(devices),
       credentialCount: queue.length,
@@ -1095,7 +1105,7 @@ export function createMultiEngine(ports: MultiPorts): MultiEngine {
       const r: Run = {
         ctl,
         cfg: { ...cfg, base: { ...cfg.base }, target: { ...cfg.target } },
-        scheduler: createScheduler(concurrency),
+        scheduler: createScheduler(slotsFor(cfg)),
         devices: new Map(),
         loops: new Map(),
         jobs: new Map(),
@@ -1141,7 +1151,7 @@ export function createMultiEngine(ports: MultiPorts): MultiEngine {
 
     setConcurrency(n) {
       concurrency = clampConcurrency(n);
-      run?.scheduler.setLimit(concurrency);
+      run?.scheduler.setLimit(slotsFor(run.cfg));
       scheduleEmit();
     },
 

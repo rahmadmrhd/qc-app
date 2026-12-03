@@ -409,6 +409,8 @@ describe('kanal multi (jembatan v9)', () => {
         .success,
     ).toBe(false);
     expect(BRIDGE_ARGS.multiStart.safeParse([{ ...validCfg, password: 'p' }]).success).toBe(false);
+    // Boleh tidaknya paralel ditentukan proses utama dari katalog, tak dapat dikirim renderer.
+    expect(BRIDGE_ARGS.multiStart.safeParse([{ ...validCfg, parallel: true }]).success).toBe(false);
   });
 
   test('argumen MAC: dinormalisasi; bukan MAC, kepanjangan, atau berlebih ditolak', () => {

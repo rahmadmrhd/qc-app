@@ -364,6 +364,55 @@ describe('form Multi', () => {
   });
 });
 
+describe('Tipe yang tak boleh paralel', () => {
+  const NOTE =
+    /Tipe ini belum dicentang "Boleh inject paralel" di Data Item, jadi perangkat diproses satu per satu\./;
+
+  test('alasan tampil setelah Tipe dipilih; Concurrent tetap dapat diubah dan pilihan tersimpan tak ditimpa', async () => {
+    const bridge = await openMulti();
+    expect(screen.queryByText(NOTE)).toBeNull();
+    await fillForm();
+    expect(screen.getByText(NOTE)).toBeInTheDocument();
+    const concurrent = screen.getByRole('spinbutton', { name: 'Concurrent' });
+    expect(concurrent).toBeEnabled();
+    expect(concurrent).toHaveValue(4);
+    await userEvent.click(screen.getByRole('button', { name: 'Mulai' }));
+    await waitFor(() => expect(callsOf(bridge, 'start')).toHaveLength(1));
+    // Batas ditegakkan proses utama: renderer tetap mengirim pilihan operator apa adanya.
+    expect(callsOf(bridge, 'start')[0]?.args[0]).toMatchObject({ concurrency: 4 });
+    act(() => bridge.emitMulti({ parallel: false }));
+    expect(screen.getByText(NOTE)).toBeInTheDocument();
+    expect(JSON.parse(localStorage.getItem('qc.countrylock.multi') ?? 'null')).toMatchObject({
+      concurrency: 4,
+    });
+  });
+
+  test('Tipe yang dicentang paralel: tanpa alasan', async () => {
+    const catalog = {
+      ...CATALOG,
+      items: CATALOG.items.map((item) => ({ ...item, parallelInject: true })),
+    };
+    await openMulti(
+      bridgeWith({
+        catalog: {
+          get: async () => ({ catalog, syncedAt: OK.syncedAt ?? '' }),
+          status: async () => OK,
+        },
+      }),
+    );
+    await fillForm();
+    expect(screen.queryByText(NOTE)).toBeNull();
+  });
+
+  test('batch berjalan setelah jendela dimuat ulang: alasan dari snapshot walau Tipe tak lagi terpilih', async () => {
+    const bridge = bridgeWith();
+    bridge.emitMulti({ running: true, parallel: false, concurrency: 8 });
+    renderPage(bridge);
+    expect(await screen.findByText(NOTE)).toBeInTheDocument();
+    expect(screen.getByRole('spinbutton', { name: 'Concurrent' })).toHaveValue(8);
+  });
+});
+
 describe('tabel perangkat', () => {
   async function runningWithDevices(
     extra: Partial<Parameters<typeof createFakeMultiSnapshot>[0]> = {},

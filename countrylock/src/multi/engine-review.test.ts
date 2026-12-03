@@ -20,6 +20,7 @@ const IPS = ['10.0.0.2', '10.0.0.3', '10.0.0.4', '10.0.0.5', '10.0.0.6'];
 
 function cfg(patch: Partial<MultiStartConfig> = {}): MultiStartConfig {
   return {
+    parallel: true,
     firmwareCode: 'XW',
     concurrency: 4,
     excludeIp: '',

@@ -38,7 +38,10 @@ export interface MultiSnapshot {
   blockedReason: string | null;
   queueStopped: boolean;
   autoInject: boolean;
+  /** Concurrent pilihan operator. */
   concurrency: number;
+  /** `false` = Tipe batch yang berjalan tak boleh paralel, jadi diproses satu per satu; `true` saat tak berjalan. */
+  parallel: boolean;
   devices: MultiDeviceDto[];
   counts: MultiCounts;
   credentialCount: number;

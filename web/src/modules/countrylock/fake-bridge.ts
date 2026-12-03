@@ -105,6 +105,7 @@ export function createFakeMultiSnapshot(
     queueStopped: false,
     autoInject: false,
     concurrency: 4,
+    parallel: true,
     credentialCount: 0,
     message: '',
     injectedSeq: 0,

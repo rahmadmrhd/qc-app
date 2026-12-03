@@ -47,6 +47,7 @@ import { createBundleSync } from './bundle/bundle-sync';
 import { createCatalogStore } from './catalog/catalog-store';
 import { createCatalogSync } from './catalog/catalog-sync';
 import { CATALOG_TOKEN } from './catalog/catalog-token';
+import { isParallelTipe } from './catalog/parallel-tipe';
 import { readDeviceInfo, readRouterInfo } from './device/info';
 import { pingOnce } from './device/ping';
 import { createInjectRunner } from './inject-runner';
@@ -553,6 +554,7 @@ function runApp(): void {
         }
       },
       isSingleInjecting: () => ipcHandle?.isSingleInjecting() ?? false,
+      isParallelTipe: (itemId) => isParallelTipe(catalogStore, itemId),
       openExternal: (url) => shell.openExternal(url),
       // Muat ulang halaman yang tertunda selama Multi sibuk dilepas saat Multi berhenti sibuk.
       onIdle: () => gate.notifyIdle(),

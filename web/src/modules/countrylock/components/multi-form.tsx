@@ -108,6 +108,10 @@ export function MultiForm({
     target.locationId === '' ? 'Lokasi' : null,
   ].filter((name): name is string => name !== null);
   const catalogReady = catalog !== null;
+  // Saat berjalan, keputusan proses utama yang ditampilkan; sebelum mulai, centang Tipe di katalog.
+  const oneByOne = running
+    ? multi.snapshot?.parallel === false
+    : tipe !== null && tipe.parallelInject !== true;
   const canStart = missing.length === 0 && concurrency !== null && excludeIpValid;
 
   function start() {
@@ -227,6 +231,12 @@ export function MultiForm({
       </div>
       {tipe && application && !application.ok ? (
         <p className="text-sm text-warning-text">{application.message}</p>
+      ) : null}
+      {oneByOne ? (
+        <p role="status" className="text-sm text-warning-text">
+          Tipe ini belum dicentang "Boleh inject paralel" di Data Item, jadi perangkat diproses satu
+          per satu.
+        </p>
       ) : null}
 
       <div className="grid items-start gap-4 sm:grid-cols-3">
