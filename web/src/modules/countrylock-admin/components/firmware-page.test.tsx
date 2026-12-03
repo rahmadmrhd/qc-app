@@ -189,6 +189,20 @@ describe('FirmwarePage', () => {
     expect(sent).not.toHaveProperty('brand');
   });
 
+  test('form firmware tidak punya field Urutan dan tidak mengirim sort', async () => {
+    await page();
+    await userEvent.click(await screen.findByRole('button', { name: 'Ubah AX' }));
+    const dialog = await screen.findByRole('alertdialog');
+    await within(dialog).findByLabelText(/Kode/);
+    expect(screen.queryByLabelText('Urutan')).toBeNull();
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Simpan' }));
+    await waitFor(() =>
+      expect(apiMock).toHaveBeenCalledWith('clFirmwares.save', expect.anything()),
+    );
+    const sent = apiMock.mock.calls.find((call) => call[0] === 'clFirmwares.save')?.[1];
+    expect(sent).not.toHaveProperty('sort');
+  });
+
   test('Merk wajib: tanpa Merk terpilih tidak ada panggilan simpan', async () => {
     await page();
     await userEvent.click(await screen.findByRole('button', { name: 'Tambah firmware' }));

@@ -2157,7 +2157,8 @@ export interface SaveClFirmwareInput {
   code: string;
   label: string;
   scriptPath: string | null;
-  sort: number;
+  /** Diabaikan server (firmware urut menurut label); masih diterima dari klien lama. */
+  sort?: number;
   expectedUpdatedAt?: string;
 }
 

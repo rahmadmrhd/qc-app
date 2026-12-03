@@ -13,8 +13,6 @@ import { brandNameOf } from '../lib/labels';
 import { firmwaresQueryOptions, useRemoveFirmware } from '../queries';
 import { FirmwareFormDialog } from './firmware-form-dialog';
 
-const SORT_STEP = 10;
-
 /**
  * Daftar firmware Country Lock (kit CRUD): Merk (nama; "Merk belum dipetakan" untuk data lama), kode, label, skrip,
  * jumlah item pemakai. Ubah bagi
@@ -30,7 +28,6 @@ export function FirmwarePage() {
   const [deleteTarget, setDeleteTarget] = useState<ClFirmwareDto | null>(null);
 
   const rows = list.data ?? [];
-  const nextSort = rows.reduce((max, row) => Math.max(max, row.sort), 0) + SORT_STEP;
 
   const openForm = (firmware: ClFirmwareDto | null) => {
     setEditing(firmware);
@@ -125,12 +122,7 @@ export function FirmwarePage() {
           onRetry={() => void list.refetch()}
         />
       </ListPage>
-      <FirmwareFormDialog
-        open={formOpen}
-        onOpenChange={setFormOpen}
-        firmware={editing}
-        nextSort={nextSort}
-      />
+      <FirmwareFormDialog open={formOpen} onOpenChange={setFormOpen} firmware={editing} />
       <ConfirmDeleteDialog
         open={deleteTarget !== null}
         onOpenChange={(next) => {

@@ -22,28 +22,20 @@ export interface FirmwareFormDialogProps {
   onOpenChange: (open: boolean) => void;
   /** Firmware yang diubah; `null` = firmware baru. */
   firmware: ClFirmwareDto | null;
-  /** Urutan bawaan firmware baru (di bawah yang sudah ada). */
-  nextSort: number;
 }
 
 /**
  * Form firmware (dialog): Merk (id Merk lewat `BrandField`), kode, label, skrip (berkas role `script` di draf, dipilih
- * lewat `LinkField`), urutan. Merk dan kode terkunci selama masih dipakai Item (server menolak mengubahnya = CONFLICT). Mengubah firmware
+ * lewat `LinkField`). Merk dan kode terkunci selama masih dipakai Item (server menolak mengubahnya = CONFLICT). Mengubah firmware
  * mengirim `id` + `expectedUpdatedAt` agar suntingan yang basi ditolak server.
  */
-export function FirmwareFormDialog({
-  open,
-  onOpenChange,
-  firmware,
-  nextSort,
-}: FirmwareFormDialogProps) {
+export function FirmwareFormDialog({ open, onOpenChange, firmware }: FirmwareFormDialogProps) {
   const save = useSaveFirmware();
   const files = useQuery({ ...filesQueryOptions(), enabled: open });
   const [brandId, setBrandId] = useState<string | null>(null);
   const [code, setCode] = useState('');
   const [label, setLabel] = useState('');
   const [scriptPath, setScriptPath] = useState<string | null>(null);
-  const [sort, setSort] = useState('10');
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -52,9 +44,8 @@ export function FirmwareFormDialog({
     setCode(firmware?.code ?? '');
     setLabel(firmware?.label ?? '');
     setScriptPath(firmware?.scriptPath ?? null);
-    setSort(String(firmware?.sort ?? nextSort));
     setError(null);
-  }, [open, firmware, nextSort]);
+  }, [open, firmware]);
 
   const scriptOptions = useMemo(
     () =>
@@ -82,7 +73,6 @@ export function FirmwareFormDialog({
     }
     const trimmedCode = code.trim();
     const trimmedLabel = label.trim();
-    const sortNumber = Number(sort);
     // Aturan yang sama dengan server: 1 sampai FIRMWARE_CODE_MAX karakter, spasi boleh, tanpa karakter kontrol.
     if (
       trimmedCode === '' ||
@@ -96,10 +86,6 @@ export function FirmwareFormDialog({
       setError('Label wajib diisi dan tanpa karakter kontrol');
       return;
     }
-    if (!Number.isInteger(sortNumber) || sortNumber < 0) {
-      setError('Urutan harus bilangan bulat tidak negatif');
-      return;
-    }
     setError(null);
     save.mutate(
       {
@@ -108,7 +94,6 @@ export function FirmwareFormDialog({
         code: trimmedCode,
         label: trimmedLabel,
         scriptPath,
-        sort: sortNumber,
       },
       {
         onSuccess: () => {
@@ -190,17 +175,6 @@ export function FirmwareFormDialog({
             Buka skrip
           </Link>
         )}
-        <div className="space-y-1.5">
-          <Label htmlFor="cl-fw-sort">Urutan</Label>
-          <Input
-            id="cl-fw-sort"
-            type="number"
-            inputMode="numeric"
-            min={0}
-            value={sort}
-            onChange={(event) => setSort(event.target.value)}
-          />
-        </div>
         {error === null ? null : (
           <Alert color="destructive">
             <AlertDescription>{error}</AlertDescription>
