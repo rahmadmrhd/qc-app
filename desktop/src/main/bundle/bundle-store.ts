@@ -29,6 +29,19 @@ export interface BundleState {
   syncedAt: string | null;
 }
 
+/**
+ * Berkas penyimpanan ada (atau tak dapat dipastikan) tetapi tak terbaca, mis. `EBUSY`, `EPERM`, `EIO`: bukan "tidak ada"
+ * dan bukan bukti isinya rusak (keputusan pemilik 2026-12-03). Pemanggil tak boleh menghapus, menurunkan, atau menimpa
+ * apa pun karenanya. Pesan aslinya tak diteruskan (memuat jalur lokal).
+ */
+export class BundleReadError extends Error {
+  constructor() {
+    super('Berkas bundel tidak dapat dibaca');
+    this.name = 'BundleReadError';
+  }
+}
+
+/** Semua metode baca melempar `BundleReadError` untuk galat berkas selain `ENOENT`. */
 export interface BundleStore {
   readState(): BundleState;
   writeState(state: BundleState): void;
@@ -68,6 +81,25 @@ const isNumber = (value: unknown): value is number =>
 const numberOrNull = (value: unknown): boolean => value === null || isNumber(value);
 const stringOrNull = (value: unknown): boolean => value === null || typeof value === 'string';
 
+/** Menjalankan satu operasi baca; `null` hanya bila berkasnya memang tidak ada. */
+function readOrAbsent<T>(operation: () => T): T | null {
+  try {
+    return operation();
+  } catch (error) {
+    if ((error as { code?: unknown }).code === 'ENOENT') return null;
+    throw new BundleReadError();
+  }
+}
+
+/** `JSON.parse` yang mengembalikan `undefined` untuk teks yang bukan JSON (isi rusak, bukan galat baca). */
+function parseJson(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+}
+
 function writeAtomic(path: string, data: string | Uint8Array): void {
   const temp = `${path}.tmp`;
   writeFileSync(temp, data);
@@ -86,51 +118,43 @@ export function createBundleStore(dir: string): BundleStore {
 
   function sizeOf(path: string | null): number | null {
     if (!path) return null;
-    try {
-      const info = statSync(path);
-      return info.isFile() ? info.size : null;
-    } catch {
-      return null;
-    }
+    const info = readOrAbsent(() => statSync(path));
+    return info?.isFile() ? info.size : null;
   }
 
   function readManifest(number: number): ClManifest | null {
     const path = manifestFile(number);
     if (!path) return null;
-    try {
-      const parsed = parseClManifest(readFileSync(path, 'utf8'));
-      return parsed.ok && parsed.manifest.number === number ? parsed.manifest : null;
-    } catch {
-      return null;
-    }
+    const text = readOrAbsent(() => readFileSync(path, 'utf8'));
+    if (text === null) return null;
+    const parsed = parseClManifest(text);
+    return parsed.ok && parsed.manifest.number === number ? parsed.manifest : null;
   }
 
   return {
     readState() {
-      try {
-        const raw = JSON.parse(readFileSync(statePath, 'utf8')) as Record<string, unknown>;
-        if (
-          typeof raw !== 'object' ||
-          raw === null ||
-          Array.isArray(raw) ||
-          !numberOrNull(raw.active) ||
-          !numberOrNull(raw.previous) ||
-          !numberOrNull(raw.ready) ||
-          !stringOrNull(raw.etag) ||
-          !stringOrNull(raw.syncedAt)
-        ) {
-          return { ...EMPTY_STATE };
-        }
-        return {
-          active: raw.active as number | null,
-          previous: raw.previous as number | null,
-          ready: raw.ready as number | null,
-          etag: raw.etag as string | null,
-          syncedAt: raw.syncedAt as string | null,
-        };
-      } catch {
+      const text = readOrAbsent(() => readFileSync(statePath, 'utf8'));
+      if (text === null) return { ...EMPTY_STATE };
+      const raw = parseJson(text) as Record<string, unknown> | null | undefined;
+      if (
+        typeof raw !== 'object' ||
+        raw === null ||
+        Array.isArray(raw) ||
+        !numberOrNull(raw.active) ||
+        !numberOrNull(raw.previous) ||
+        !numberOrNull(raw.ready) ||
+        !stringOrNull(raw.etag) ||
+        !stringOrNull(raw.syncedAt)
+      ) {
         return { ...EMPTY_STATE };
       }
+      return {
+        active: raw.active as number | null,
+        previous: raw.previous as number | null,
+        ready: raw.ready as number | null,
+        etag: raw.etag as string | null,
+        syncedAt: raw.syncedAt as string | null,
+      };
     },
     writeState(state) {
       mkdirSync(dir, { recursive: true });
@@ -158,11 +182,7 @@ export function createBundleStore(dir: string): BundleStore {
     readBlob(sha256) {
       const path = blobFile(sha256);
       if (!path) return null;
-      try {
-        return readFileSync(path);
-      } catch {
-        return null;
-      }
+      return readOrAbsent(() => readFileSync(path));
     },
     partSize(sha256) {
       const path = blobFile(sha256);

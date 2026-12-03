@@ -108,7 +108,7 @@ describe('BundleEmptyState', () => {
     );
     expect(
       screen.getByText(
-        /Bundel tidak dapat disimpan di komputer ini\. Periksa ruang disk dan pastikan berkasnya tidak dikunci program lain\./,
+        /Berkas bundel di komputer ini tidak dapat dibaca atau disimpan\. Periksa ruang disk dan pastikan berkasnya tidak dikunci program lain\./,
       ),
     ).toBeInTheDocument();
     expect(screen.queryByText(/Tidak dapat menghubungi server/)).not.toBeInTheDocument();

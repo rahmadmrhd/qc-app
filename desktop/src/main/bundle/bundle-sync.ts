@@ -10,8 +10,8 @@ import { open } from 'node:fs/promises';
 import type { BundlePhase, BundleStatus, BundleSyncError } from '@countrylock/bundle-types';
 import type { ClManifest } from '@shared/countrylock-bundle';
 import { manifestNeedsNewerApp, parseClManifest } from '@shared/countrylock-manifest';
-import { readBundleContents } from './bundle-session';
-import type { BundleStore } from './bundle-store';
+import { type BundleSessionChange, readBundleContents } from './bundle-session';
+import { BundleReadError, type BundleState, type BundleStore } from './bundle-store';
 
 export interface BundleSyncDeps {
   serverUrl: () => string;
@@ -30,8 +30,8 @@ export interface BundleSync {
   /** Sinkron sekarang; panggilan serentak berbagi satu proses. Tidak pernah melempar. */
   refresh(options?: { force?: boolean }): Promise<BundleStatus>;
   status(): BundleStatus;
-  /** Dipanggil `BundleSession`: terbitkan nomor aktif/siap terbaru dan tanda bundel lokal rusak. */
-  sessionChanged(change: { corrupt: boolean }): void;
+  /** Dipanggil `BundleSession`: terbitkan nomor aktif/siap terbaru dan tanda bundel lokal rusak atau tak terbaca. */
+  sessionChanged(change: BundleSessionChange): void;
 }
 
 const MANIFEST_TIMEOUT_MS = 20_000;
@@ -63,6 +63,12 @@ async function onDisk<T>(operation: () => T | Promise<T>): Promise<T> {
   } catch (error) {
     throw error instanceof SyncFailure ? error : new SyncFailure('DISK');
   }
+}
+
+/** Galat apa pun dalam satu sinkron menjadi kode: berkas lokal yang tak terbaca = `DISK`, selebihnya dari asalnya. */
+function failureOf(error: unknown): SyncFailure {
+  if (error instanceof SyncFailure) return error;
+  return new SyncFailure(error instanceof BundleReadError ? 'DISK' : 'UNAVAILABLE');
 }
 
 /** Membaca badan hingga `max` byte; melebihi batas = galat (server salah isi tak boleh memenuhi memori). */
@@ -144,17 +150,30 @@ export function createBundleSync(deps: BundleSyncDeps): BundleSync {
   let lastStartedAt: number | null = null;
   let holdUntil: number | null = null;
 
-  const initial = store.readState();
+  /** Untuk jalur yang tak boleh melempar (pembukaan aplikasi, pelaporan galat): `null` = state tak terbaca. */
+  const readableState = (): BundleState | null => {
+    try {
+      return store.readState();
+    } catch (error) {
+      if (error instanceof BundleReadError) return null;
+      throw error;
+    }
+  };
+
+  const initial = readableState();
+  const unreadableAtStart = initial === null && deps.token !== null;
   let current: BundleStatus = {
-    state: deps.token === null ? 'disabled' : 'idle',
+    state: deps.token === null ? 'disabled' : unreadableAtStart ? 'error' : 'idle',
     phase: null,
     progress: null,
-    activeNumber: initial.active,
-    readyNumber: initial.ready,
-    syncedAt: initial.syncedAt,
-    error: null,
+    activeNumber: initial?.active ?? null,
+    readyNumber: initial?.ready ?? null,
+    syncedAt: initial?.syncedAt ?? null,
+    error: unreadableAtStart ? 'DISK' : null,
     retryAfterSeconds: null,
   };
+  /** `DISK` yang sedang tampil berasal dari berkas tak terbaca menurut sesi; muat berikutnya yang berhasil membersihkannya. */
+  let sessionUnreadable = unreadableAtStart;
 
   const damagedFlag = (): Pick<BundleStatus, 'damaged'> =>
     current.damaged ? { damaged: true } : {};
@@ -341,7 +360,7 @@ export function createBundleSync(deps: BundleSyncDeps): BundleSync {
           await downloadBlob(token, file, stop.signal);
         } catch (error) {
           if (!failure) {
-            failure = error instanceof SyncFailure ? error : new SyncFailure('UNAVAILABLE');
+            failure = failureOf(error);
             stop.abort();
           }
           return;
@@ -437,18 +456,18 @@ export function createBundleSync(deps: BundleSyncDeps): BundleSync {
       }
       return finishOk();
     } catch (error) {
-      const failure = error instanceof SyncFailure ? error : new SyncFailure('UNAVAILABLE');
+      const failure = failureOf(error);
       if (failure.kind === 'RATE_LIMITED') {
         holdUntil = now() + (failure.retryAfterSeconds ?? DEFAULT_RETRY_AFTER_SECONDS) * 1000;
       }
-      const state = store.readState();
+      const state = readableState();
       return publish({
         state: 'error',
         phase: null,
         progress: null,
-        activeNumber: state.active,
-        readyNumber: state.ready,
-        syncedAt: state.syncedAt,
+        activeNumber: state ? state.active : current.activeNumber,
+        readyNumber: state ? state.ready : current.readyNumber,
+        syncedAt: state ? state.syncedAt : current.syncedAt,
         error: failure.kind,
         retryAfterSeconds: failure.kind === 'RATE_LIMITED' ? failure.retryAfterSeconds : null,
         ...damagedFlag(),
@@ -456,22 +475,39 @@ export function createBundleSync(deps: BundleSyncDeps): BundleSync {
     }
   }
 
-  function sessionChanged(change: { corrupt: boolean }): void {
-    const state = store.readState();
-    const next: BundleStatus = { ...current, activeNumber: state.active, readyNumber: state.ready };
-    if (change.corrupt) next.damaged = true;
-    else delete next.damaged;
+  /** Keadaan galat `CORRUPT`, atau sisa waktu tunggu bila sinkron ulang masih ditahan 429. */
+  function afterHold(): Partial<BundleStatus> | null {
+    const left = remainingHold();
+    return left === null
+      ? null
+      : { state: 'error', error: 'RATE_LIMITED', retryAfterSeconds: left };
+  }
+
+  function sessionChanged(change: BundleSessionChange): void {
+    const state = readableState();
+    const next: BundleStatus = state
+      ? { ...current, activeNumber: state.active, readyNumber: state.ready }
+      : { ...current };
+    // Tak terbaca tak membuktikan apa pun tentang isi bundel: tanda rusak dibiarkan apa adanya.
+    if (!change.unreadable) {
+      if (change.corrupt) next.damaged = true;
+      else delete next.damaged;
+    }
     // Selama sinkron berjalan tahapnya dibiarkan; hasil akhirnya membawa tanda rusak ini.
     if (running === null && current.state !== 'disabled') {
-      if (change.corrupt) {
+      const recovered = sessionUnreadable && !change.unreadable && current.error === 'DISK';
+      sessionUnreadable = change.unreadable === true;
+      if (change.unreadable) {
+        Object.assign(next, { state: 'error', error: 'DISK', retryAfterSeconds: null });
+      } else if (change.corrupt) {
         // Selama ditahan 429, sisa waktu tunggu tetap yang ditampilkan: sinkron ulang belum dapat dikirim, dan tanda
         // `damaged` sudah memberi tahu bahwa bundelnya rusak.
-        const left = remainingHold();
-        Object.assign(next, {
-          state: 'error',
-          error: left === null ? 'CORRUPT' : 'RATE_LIMITED',
-          retryAfterSeconds: left,
-        });
+        Object.assign(
+          next,
+          afterHold() ?? { state: 'error', error: 'CORRUPT', retryAfterSeconds: null },
+        );
+      } else if (recovered) {
+        Object.assign(next, afterHold() ?? { state: 'idle', error: null });
       } else if (current.damaged && current.error === 'CORRUPT') {
         Object.assign(next, { state: 'idle', error: null });
       }

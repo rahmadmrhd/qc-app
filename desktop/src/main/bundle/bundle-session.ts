@@ -4,7 +4,9 @@
 // (hasil sinkron) hanya dipromosikan menjadi `active` saat `isBusy()` false (tak ada inject/Multi berjalan).
 // Bundel aktif rusak dipulihkan ke `previous`; keduanya rusak = tak ada bundel (`CORRUPT` bila datanya ada, `NO_BUNDLE` bila
 // memang kosong). Setiap promosi, pemulihan, atau temuan rusak diumumkan lewat `onChange` agar renderer tak memakai
-// bundel lama diam-diam. Skrip dibaca sebagai teks UTF-8 tanpa membuang BOM atau mengubah CRLF: sama byte-per-byte dengan yang
+// bundel lama diam-diam. Berkas yang tak terbaca (`BundleReadError`) BUKAN rusak: tak ada bundel untuk percobaan itu
+// (`DISK`), tanpa jatuh ke `previous`, tanpa mengubah state atau menghapus apa pun (keputusan pemilik 2026-12-03).
+// Skrip dibaca sebagai teks UTF-8 tanpa membuang BOM atau mengubah CRLF: sama byte-per-byte dengan yang
 // diverifikasi sha256-nya.
 
 import { createHash } from 'node:crypto';
@@ -16,9 +18,9 @@ import {
   pathKey,
   SETTINGS_PATH,
 } from '@shared/countrylock-bundle';
-import type { BundleStore } from './bundle-store';
+import { BundleReadError, type BundleStore } from './bundle-store';
 
-export type BundleErrorCode = 'NO_BUNDLE' | 'CORRUPT' | 'SCRIPT_MISSING';
+export type BundleErrorCode = 'NO_BUNDLE' | 'CORRUPT' | 'SCRIPT_MISSING' | 'DISK';
 
 export class BundleError extends Error {
   constructor(
@@ -35,6 +37,7 @@ export const BUNDLE_ERROR_MESSAGES: Record<BundleErrorCode, string> = {
   NO_BUNDLE: 'Belum ada bundel Country Lock. Hubungkan ke server untuk menyinkronkan.',
   CORRUPT: 'Bundel Country Lock di komputer ini rusak. Sinkronkan ulang.',
   SCRIPT_MISSING: 'Firmware ini belum punya skrip di bundel aktif.',
+  DISK: 'Berkas bundel di komputer ini tidak dapat dibaca atau disimpan. Periksa ruang disk dan pastikan berkasnya tidak dikunci program lain.',
 };
 
 export interface LoadedBundle {
@@ -46,12 +49,20 @@ export interface LoadedBundle {
   scripts: ReadonlyMap<string, string>;
 }
 
+export interface BundleSessionChange {
+  corrupt: boolean;
+  unreadable?: boolean;
+}
+
 export interface BundleSession {
-  /** Bundel aktif (setelah pergantian bila aman), atau melempar `BundleError` (`NO_BUNDLE`/`CORRUPT`). */
+  /** Bundel aktif (setelah pergantian bila aman), atau melempar `BundleError` (`NO_BUNDLE`/`CORRUPT`/`DISK`). */
   ensure(): LoadedBundle;
-  /** Bundel aktif tanpa pergantian dan tanpa menulis apa pun; `null` bila tak ada yang sah. */
+  /** Bundel aktif tanpa pergantian dan tanpa menulis apa pun; `null` bila tak ada yang sah atau tak terbaca. */
   peek(): LoadedBundle | null;
-  /** Mempromosikan `ready` bila tak sibuk, memulihkan bila rusak, lalu mengembalikan bundel aktif (atau `null`). */
+  /**
+   * Mempromosikan `ready` bila tak sibuk, memulihkan bila rusak, lalu mengembalikan bundel aktif (atau `null`, juga bila
+   * tak terbaca).
+   */
   refresh(): LoadedBundle | null;
 }
 
@@ -132,8 +143,10 @@ export function readBundleContents(store: BundleStore, manifest: ClManifest): Bu
         scripts,
       },
     };
-  } catch {
-    // Teks bukan UTF-8 yang sah (atau galat tak terduga saat membaca): isinya tak dapat dipakai.
+  } catch (error) {
+    // Tak terbaca bukan bukti isinya salah: diteruskan ke pemanggil.
+    if (error instanceof BundleReadError) throw error;
+    // Teks bukan UTF-8 yang sah (atau galat tak terduga): isinya tak dapat dipakai.
     return INVALID_CONTENTS;
   }
 }
@@ -150,14 +163,16 @@ export function createBundleSession(deps: {
   store: BundleStore;
   isBusy: () => boolean;
   /**
-   * Dipanggil sesudah `refresh`/`ensure` bila bundel di disk berganti (promosi, pemulihan), ditemukan rusak, atau pulih
-   * dari rusak. `corrupt` = ada datanya tetapi tak satu pun dapat dimuat.
+   * Dipanggil sesudah `refresh`/`ensure` bila bundel di disk berganti (promosi, pemulihan), ditemukan rusak atau tak
+   * terbaca, atau pulih darinya. `corrupt` = ada datanya tetapi tak satu pun dapat dimuat; `unreadable` = berkasnya tak
+   * terbaca (`corrupt` saat itu selalu salah: tak ada yang terbukti rusak).
    */
-  onChange?: (change: { corrupt: boolean }) => void;
+  onChange?: (change: BundleSessionChange) => void;
 }): BundleSession {
   const { store } = deps;
   let held: LoadedBundle | null = null;
   let wasCorrupt = false;
+  let wasUnreadable = false;
 
   /** Bundel `number` dari cache memori atau disk. */
   function load(number: number): LoadedBundle | null {
@@ -189,42 +204,72 @@ export function createBundleSession(deps: {
     return null;
   }
 
-  function announce(corrupt: boolean): void {
-    wasCorrupt = corrupt;
+  function notify(change: BundleSessionChange): void {
     try {
-      deps.onChange?.({ corrupt });
+      deps.onChange?.(change);
     } catch {
       // Pendengar (mis. jendela yang baru ditutup) tak boleh menggagalkan pemuatan bundel.
     }
   }
 
-  function refresh(): LoadedBundle | null {
+  function announce(corrupt: boolean): void {
+    wasCorrupt = corrupt;
+    wasUnreadable = false;
+    notify({ corrupt });
+  }
+
+  function switchAndResolve(): LoadedBundle | null {
     const before = JSON.stringify(store.readState());
     if (!deps.isBusy()) {
       const state = store.readState();
       if (state.ready !== null) {
+        // Dibaca SEBELUM state diubah: bila tak terbaca, promosi tidak dicatat (dan bundel lama tak dipakai).
+        const incoming = state.ready === state.active ? null : load(state.ready);
         const next =
           state.ready === state.active
             ? { ...state, ready: null }
             : { ...state, previous: state.active, active: state.ready, ready: null };
         store.writeState(next);
-        held = null;
+        held = incoming;
       }
     }
     const bundle = resolveActive({ recover: true });
     const after = store.readState();
     const corrupt = bundle === null && (after.active !== null || after.previous !== null);
-    if (corrupt || corrupt !== wasCorrupt || JSON.stringify(after) !== before) announce(corrupt);
+    if (corrupt || corrupt !== wasCorrupt || wasUnreadable || JSON.stringify(after) !== before) {
+      announce(corrupt);
+    }
     return bundle;
   }
 
+  /** `unreadable` = ada berkas yang tak terbaca; percobaan berikutnya memuat ulang dari awal. */
+  function attempt(): { bundle: LoadedBundle | null; unreadable: boolean } {
+    try {
+      return { bundle: switchAndResolve(), unreadable: false };
+    } catch (error) {
+      if (!(error instanceof BundleReadError)) throw error;
+      wasUnreadable = true;
+      notify({ corrupt: false, unreadable: true });
+      return { bundle: null, unreadable: true };
+    }
+  }
+
   return {
-    peek: () =>
-      held && store.readState().active === held.number ? held : resolveActive({ recover: false }),
-    refresh,
+    peek() {
+      try {
+        return held && store.readState().active === held.number
+          ? held
+          : resolveActive({ recover: false });
+      } catch (error) {
+        if (error instanceof BundleReadError) return null;
+        throw error;
+      }
+    },
+    refresh: () => attempt().bundle,
     ensure() {
-      const bundle = refresh();
+      const { bundle, unreadable } = attempt();
       if (bundle) return bundle;
+      if (unreadable) throw new BundleError('DISK');
       const state = store.readState();
       if (state.active !== null || state.previous !== null) throw new BundleError('CORRUPT');
       throw new BundleError('NO_BUNDLE');

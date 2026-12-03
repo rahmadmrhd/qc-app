@@ -23,7 +23,12 @@ import {
 import type { ConnectTarget, PingKind } from '@countrylock/inject-plan';
 import type { AddResult, PendingEntry } from '@countrylock/pending';
 import type { Brand } from '@countrylock/script-template';
-import { BundleError, type BundleSession, toBundleDto } from './bundle/bundle-session';
+import {
+  BUNDLE_ERROR_MESSAGES,
+  BundleError,
+  type BundleSession,
+  toBundleDto,
+} from './bundle/bundle-session';
 import type { BundleSync } from './bundle/bundle-sync';
 import { createInjectRunner } from './inject-runner';
 import { IpcError, parseArgs, sanitizeProgress } from './ipc-support';
@@ -188,12 +193,19 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
     if (deps.multi.isInjecting()) {
       return { ok: false, stage: 'failed', message: 'Hentikan Multi dulu' } satisfies InjectResult;
     }
-    // Bundel `ready` dipromosikan SEBELUM inject ditandai berjalan (selama berjalan promosi ditahan: satu inject = satu
-    // bundel). Galat disk diabaikan di sini; runner melaporkannya lewat `ensureBundle`.
+    // Bundel dipastikan (dan yang `ready` dipromosikan) SEBELUM inject ditandai berjalan: selama berjalan promosi
+    // ditahan (satu inject = satu bundel), jadi bundel siap yang tak terbaca harus menghentikan inject di sini, bukan
+    // membuat runner diam-diam memakai bundel lama. Galat lain diabaikan di sini; runner melaporkannya.
     try {
-      deps.bundles.refresh();
-    } catch {
-      // dilaporkan runner
+      deps.bundles.ensure();
+    } catch (error) {
+      if (error instanceof BundleError) {
+        return {
+          ok: false,
+          stage: 'failed',
+          message: BUNDLE_ERROR_MESSAGES[error.code],
+        } satisfies InjectResult;
+      }
     }
     return runInjectRequest(req);
   });

@@ -1,4 +1,4 @@
-import { mkdtempSync } from 'node:fs';
+import { mkdirSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -11,7 +11,7 @@ import { secretForms } from '@countrylock/script-template';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { activateBundle, defaultSettings, makeBundle } from '../../test-support/make-bundle';
 import { removeTempDirSync } from '../../test-support/safe-rm';
-import { createBundleSession } from './bundle/bundle-session';
+import { BUNDLE_ERROR_MESSAGES, createBundleSession } from './bundle/bundle-session';
 import { createBundleStore } from './bundle/bundle-store';
 import { type IpcDeps, type IpcEventLike, registerIpc } from './ipc';
 import { IpcError } from './ipc-support';
@@ -373,6 +373,22 @@ describe('registerIpc', () => {
       await call(BRIDGE_CHANNELS.injectRun, injectReq());
       expect(clStore.readState()).toMatchObject({ active: 2, ready: null });
       expect(captured).toBeDefined();
+      store.close();
+    });
+
+    test('bundel siap tak terbaca: injectRun gagal DISK, bukan memakai bundel lama', async () => {
+      const { deps, call, clStore, store } = setup();
+      // Folder di tempat berkas manifest: membacanya gagal dengan galat yang bukan "tidak ada".
+      mkdirSync(join(tmp, 'countrylock', 'manifests', '2.json'));
+      clStore.writeState({ ...clStore.readState(), active: 1, ready: 2 });
+      expect(await call(BRIDGE_CHANNELS.injectRun, injectReq())).toEqual({
+        ok: false,
+        stage: 'failed',
+        message: BUNDLE_ERROR_MESSAGES.DISK,
+      });
+      expect(deps.runInject).not.toHaveBeenCalled();
+      expect(clStore.readState()).toMatchObject({ active: 1, ready: 2 });
+      expect(await call(BRIDGE_CHANNELS.bundleGet)).toBeNull();
       store.close();
     });
   });

@@ -64,7 +64,7 @@ export function bundleErrorMessage(status: BundleStatus): string | null {
     case 'UNAVAILABLE':
       return 'Tidak dapat menghubungi server. Cek koneksi lalu coba lagi.';
     case 'DISK':
-      return 'Bundel tidak dapat disimpan di komputer ini. Periksa ruang disk dan pastikan berkasnya tidak dikunci program lain.';
+      return 'Berkas bundel di komputer ini tidak dapat dibaca atau disimpan. Periksa ruang disk dan pastikan berkasnya tidak dikunci program lain.';
     case 'REJECTED':
     case 'NO_BUNDLE':
       return 'Server belum punya bundel Country Lock untuk komputer ini, atau aksesnya ditolak. Hubungi admin.';
