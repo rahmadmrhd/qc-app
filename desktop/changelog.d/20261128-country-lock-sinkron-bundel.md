@@ -5,3 +5,5 @@ change(country-lock): memulai inject dikunci selama bundel diunduh, diverifikasi
 fix(country-lock): galat berkas lokal saat sinkron bundel tidak lagi disebut gangguan koneksi
 change(country-lock): inject Multi yang dibatalkan menahan giliran dan batch baru sampai sesinya benar-benar tertutup
 change(country-lock): berkas bundel yang tak terbaca menahan inject, tidak diam-diam memakai bundel sebelumnya
+change(country-lock): perangkat yang sesi injectnya belum tertutup tidak di-inject lagi sampai sesinya selesai
+fix(country-lock): gagal menulis saat bundel dimuat dilaporkan sebagai galat berkas dengan pesan yang jelas
