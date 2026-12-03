@@ -46,6 +46,8 @@ export interface MultiHostDeps {
   openExternal(url: string): Promise<void>;
   /** Dipanggil saat Multi berhenti sibuk (tak ada perangkat `queued`/`injecting`); melepas pemuatan halaman tertunda. */
   onIdle?(): void;
+  /** Dipanggil setelah `multiStop` selesai (Multi tak lagi berjalan): bundel `ready` yang tertahan boleh dipakai. */
+  onStopped?(): void;
 }
 
 export interface MultiHost {
@@ -139,6 +141,7 @@ export function createMultiHost(deps: MultiHostDeps): MultiHost {
           return start(args[0] as Parameters<typeof start>[0]);
         case 'multiStop':
           await engine.stop();
+          deps.onStopped?.();
           return undefined;
         case 'multiScan':
           await engine.scan();

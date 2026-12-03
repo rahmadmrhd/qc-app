@@ -184,7 +184,10 @@ describe('registerIpc', () => {
       [BRIDGE_CHANNELS.draftSave, [['bukan objek']]],
       [BRIDGE_CHANNELS.draftSave, [[{ serial: 'A' }], 'lebih']],
       [BRIDGE_CHANNELS.bundleGet, ['D:\\Lain']],
-      [BRIDGE_CHANNELS.bundleSync, [{ force: true }]],
+      [BRIDGE_CHANNELS.bundleSync, []],
+      [BRIDGE_CHANNELS.bundleSync, [{ force: 'ya' }]],
+      [BRIDGE_CHANNELS.bundleSync, [{ force: true, serverUrl: 'https://jahat.example' }]],
+      [BRIDGE_CHANNELS.bundleSync, [{ force: true }, 'lebih']],
       [BRIDGE_CHANNELS.bundleStatus, ['jalur']],
       [BRIDGE_CHANNELS.injectRun, [injectReq({ brandId: '' })]],
       [BRIDGE_CHANNELS.injectRun, [injectReq({ brandId: 'x'.repeat(101) })]],
@@ -286,14 +289,16 @@ describe('registerIpc', () => {
       store.close();
     });
 
-    test('bundleSync memaksa sinkron dan bundleStatus hanya membaca status', async () => {
+    test('bundleSync meneruskan force apa adanya dan bundleStatus hanya membaca status', async () => {
       const { call, bundleSync, store } = setup();
-      await call(BRIDGE_CHANNELS.bundleSync);
-      expect(bundleSync.refresh).toHaveBeenCalledExactlyOnceWith({ force: true });
+      await call(BRIDGE_CHANNELS.bundleSync, { force: false });
+      expect(bundleSync.refresh).toHaveBeenLastCalledWith({ force: false });
+      await call(BRIDGE_CHANNELS.bundleSync, { force: true });
+      expect(bundleSync.refresh).toHaveBeenLastCalledWith({ force: true });
       expect(bundleSync.status).not.toHaveBeenCalled();
       expect(await call(BRIDGE_CHANNELS.bundleStatus)).toMatchObject({ state: 'idle' });
       expect(bundleSync.status).toHaveBeenCalledOnce();
-      expect(bundleSync.refresh).toHaveBeenCalledOnce();
+      expect(bundleSync.refresh).toHaveBeenCalledTimes(2);
       store.close();
     });
 

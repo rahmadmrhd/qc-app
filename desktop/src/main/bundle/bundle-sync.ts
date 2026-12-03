@@ -30,6 +30,8 @@ export interface BundleSync {
   /** Sinkron sekarang; panggilan serentak berbagi satu proses. Tidak pernah melempar. */
   refresh(options?: { force?: boolean }): Promise<BundleStatus>;
   status(): BundleStatus;
+  /** Dipanggil `BundleSession`: terbitkan nomor aktif/siap terbaru dan tanda bundel lokal rusak. */
+  sessionChanged(change: { corrupt: boolean }): void;
 }
 
 const MANIFEST_TIMEOUT_MS = 20_000;
@@ -142,6 +144,8 @@ export function createBundleSync(deps: BundleSyncDeps): BundleSync {
     retryAfterSeconds: null,
   };
 
+  const damagedFlag = (): Pick<BundleStatus, 'damaged'> =>
+    current.damaged ? { damaged: true } : {};
   const publish = (next: BundleStatus): BundleStatus => {
     current = next;
     deps.onStatus({ ...next });
@@ -344,6 +348,7 @@ export function createBundleSync(deps: BundleSyncDeps): BundleSync {
       syncedAt: state.syncedAt,
       error: null,
       retryAfterSeconds: null,
+      ...damagedFlag(),
     });
   }
 
@@ -425,11 +430,30 @@ export function createBundleSync(deps: BundleSyncDeps): BundleSync {
         syncedAt: state.syncedAt,
         error: failure.kind,
         retryAfterSeconds: failure.kind === 'RATE_LIMITED' ? failure.retryAfterSeconds : null,
+        ...damagedFlag(),
       });
     }
   }
 
+  function sessionChanged(change: { corrupt: boolean }): void {
+    const state = store.readState();
+    const next: BundleStatus = { ...current, activeNumber: state.active, readyNumber: state.ready };
+    if (change.corrupt) next.damaged = true;
+    else delete next.damaged;
+    // Selama sinkron berjalan tahapnya dibiarkan; hasil akhirnya membawa tanda rusak ini.
+    if (running === null && current.state !== 'disabled') {
+      if (change.corrupt) {
+        Object.assign(next, { state: 'error', error: 'CORRUPT', retryAfterSeconds: null });
+      } else if (current.damaged && current.error === 'CORRUPT') {
+        Object.assign(next, { state: 'idle', error: null });
+      }
+    }
+    const keys = ['state', 'activeNumber', 'readyNumber', 'error', 'damaged'] as const;
+    if (keys.some((key) => next[key] !== current[key])) publish(next);
+  }
+
   return {
+    sessionChanged,
     status() {
       const left = remainingHold();
       return left !== null && current.error === 'RATE_LIMITED'

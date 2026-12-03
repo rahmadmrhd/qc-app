@@ -511,7 +511,17 @@ function runApp(): void {
     const clBundles = createBundleSession({
       store: clStore,
       isBusy: () => (ipcHandle?.isInjecting() ?? false) || multiHost.isRunning(),
+      // Promosi, pemulihan, dan temuan rusak diteruskan ke renderer lewat status sinkron.
+      onChange: (change) => clSync.sessionChanged(change),
     });
+    // Begitu tak ada lagi inject/Multi, bundel `ready` yang tertahan langsung dipakai (dan diumumkan).
+    const promoteIdleBundle = (): void => {
+      try {
+        clBundles.refresh();
+      } catch {
+        // Galat disk: dicoba lagi pada pemakaian bundel berikutnya, yang melaporkannya.
+      }
+    };
     const clSync = createBundleSync({
       serverUrl: () => settings.get().serverUrl,
       token: CATALOG_TOKEN,
@@ -546,6 +556,7 @@ function runApp(): void {
       openExternal: (url) => shell.openExternal(url),
       // Muat ulang halaman yang tertunda selama Multi sibuk dilepas saat Multi berhenti sibuk.
       onIdle: () => gate.notifyIdle(),
+      onStopped: promoteIdleBundle,
     });
 
     // Pengendali pembaruan (diisi `startAppUpdate`, sesudah registerIpc): kanal `app.update` memakainya; null = tak aktif
@@ -600,7 +611,10 @@ function runApp(): void {
           await shell.openExternal(url);
         },
       },
-      onInjectIdle: () => gate.notifyIdle(),
+      onInjectIdle: () => {
+        promoteIdleBundle();
+        gate.notifyIdle();
+      },
       isTrustedSender: (event) => isAppUrl(event.senderFrame?.url ?? ''),
     });
 
@@ -795,8 +809,9 @@ function runApp(): void {
     mainWindow.on('focus', () => runCatalog(10 * 60 * 1000));
     setInterval(() => runCatalog(0), 60 * 60 * 1000).unref();
     // Sinkron bundel Country Lock dengan pola yang sama (saat dibuka, fokus dengan jarak >= 10 menit, tiap jam). "Halaman
-    // dibuka" ditangani renderer lewat `bundle.sync` (jarak minimum antar-sinkron dijaga mesinnya). `refresh` tak pernah
-    // melempar; tanpa token (build tanpa katalog) tak menyentuh jaringan.
+    // dibuka" ditangani renderer lewat `bundle.sync()` tanpa `force`, sehingga jarak minimum 30 dtk mesin sinkron berlaku;
+    // hanya tombol manual yang memakai `force`. `refresh` tak pernah melempar; tanpa token (build tanpa katalog) tak
+    // menyentuh jaringan.
     let lastBundleSync = 0;
     const runBundleSync = (minGapMs: number): void => {
       if (Date.now() - lastBundleSync < minGapMs) return;

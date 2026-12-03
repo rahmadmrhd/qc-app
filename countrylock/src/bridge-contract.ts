@@ -179,8 +179,11 @@ export interface QcBridge {
   bundle: {
     /** Bundel aktif (setelah pergantian bila aman), atau `null` bila belum ada/rusak. Tak pernah melempar karena itu. */
     get(): Promise<BundleDto | null>;
-    /** Menyinkronkan dari server sekarang (tombol manual); mengembalikan status akhir. */
-    sync(): Promise<BundleStatus>;
+    /**
+     * Menyinkronkan dari server; mengembalikan status akhir. `force` = tombol manual (melewati jarak minimum 30 dtk);
+     * tanpa `force` = pemicu otomatis (mis. halaman dibuka).
+     */
+    sync(options?: { force?: boolean }): Promise<BundleStatus>;
     status(): Promise<BundleStatus>;
     onChange(listener: (status: BundleStatus) => void): () => void;
   };
@@ -430,7 +433,7 @@ export const BRIDGE_ARGS = {
   catalogRefresh: z.tuple([]),
   catalogStatus: z.tuple([]),
   bundleGet: z.tuple([]),
-  bundleSync: z.tuple([]),
+  bundleSync: z.tuple([z.strictObject({ force: z.boolean() })]),
   bundleStatus: z.tuple([]),
   multiStart: z.tuple([MultiStartSchema]),
   multiStop: z.tuple([]),

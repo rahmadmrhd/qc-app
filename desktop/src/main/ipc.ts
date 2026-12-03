@@ -47,7 +47,7 @@ export interface IpcDeps {
   /** Bundel aktif yang dibagi dengan runner Multi dan host Multi (satu muatan untuk semuanya). */
   bundles: BundleSession;
   /** Sinkron bundel dari server (token hanya di proses utama). */
-  bundleSync: BundleSync;
+  bundleSync: Pick<BundleSync, 'refresh' | 'status'>;
   ping(host: string, timeoutMs: number): Promise<{ ok: boolean; kind: PingKind }>;
   readDeviceInfo(brand: Brand, conn: ConnectTarget): Promise<DeviceInfoResult>;
   readRouterInfo(conn: ConnectTarget): Promise<RouterInfoResult>;
@@ -154,8 +154,8 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
   });
 
   handle(BRIDGE_CHANNELS.bundleSync, async (_event, ...args): Promise<BundleStatus> => {
-    parseArgs(BRIDGE_ARGS.bundleSync, args);
-    return deps.bundleSync.refresh({ force: true });
+    const [{ force }] = parseArgs(BRIDGE_ARGS.bundleSync, args);
+    return deps.bundleSync.refresh({ force });
   });
 
   handle(BRIDGE_CHANNELS.bundleStatus, async (_event, ...args): Promise<BundleStatus> => {

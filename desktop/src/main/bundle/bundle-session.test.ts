@@ -288,6 +288,87 @@ describe('createBundleSession', () => {
     expect(session().ensure().scripts.get('Mikrotik/V7.rsc')).toBe('isi skrip');
   });
 
+  describe('pengumuman perubahan (onChange)', () => {
+    const watched = () => {
+      const changes: { corrupt: boolean }[] = [];
+      const s = createBundleSession({
+        store,
+        isBusy: () => busy,
+        onChange: (change) => changes.push(change),
+      });
+      return { s, changes };
+    };
+
+    test('promosi mengumumkan sekali; refresh tanpa perubahan dan promosi yang ditahan diam', () => {
+      makeBundle(store, { number: 1, scripts: { [MIKROTIK_SCRIPT_PATH]: 'satu' } });
+      makeBundle(store, { number: 2, scripts: { [MIKROTIK_SCRIPT_PATH]: 'dua' } });
+      store.writeState({ active: 1, previous: null, ready: 2, etag: null, syncedAt: null });
+      const { s, changes } = watched();
+      busy = true;
+      s.refresh();
+      s.peek();
+      expect(changes).toEqual([]);
+      busy = false;
+      s.ensure();
+      expect(changes).toEqual([{ corrupt: false }]);
+      s.refresh();
+      expect(changes).toHaveLength(1);
+    });
+
+    test('pemulihan ke previous mengumumkan bukan rusak', () => {
+      makeBundle(store, { number: 1, scripts: { [MIKROTIK_SCRIPT_PATH]: 'versi satu' } });
+      const two = makeBundle(store, {
+        number: 2,
+        scripts: { [MIKROTIK_SCRIPT_PATH]: 'versi dua!' },
+      });
+      store.writeState({ active: 2, previous: 1, ready: null, etag: null, syncedAt: null });
+      corrupt(fileSha(two, MIKROTIK_SCRIPT_PATH));
+      const { s, changes } = watched();
+      s.refresh();
+      expect(changes).toEqual([{ corrupt: false }]);
+    });
+
+    test('tak satu pun sah = rusak; pulih setelah blob diunduh ulang diumumkan juga', () => {
+      const manifest = makeBundle(store);
+      activateBundle(store, 1);
+      const sha256 = fileSha(manifest, MIKROTIK_SCRIPT_PATH);
+      const original = readFileSync(join(dir, 'blobs', sha256));
+      corrupt(sha256);
+      const { s, changes } = watched();
+      expect(s.refresh()).toBeNull();
+      expect(changes).toEqual([{ corrupt: true }]);
+      writeFileSync(join(dir, 'blobs', sha256), original);
+      expect(s.refresh()?.number).toBe(1);
+      expect(changes).toEqual([{ corrupt: true }, { corrupt: false }]);
+    });
+
+    test('belum punya bundel bukan rusak dan tak diumumkan', () => {
+      const { s, changes } = watched();
+      s.refresh();
+      expect(changes).toEqual([]);
+    });
+
+    test('pendengar yang melempar tak menggagalkan pemuatan', () => {
+      makeBundle(store);
+      store.writeState({ active: null, previous: null, ready: 1, etag: null, syncedAt: null });
+      const s = createBundleSession({
+        store,
+        isBusy: () => false,
+        onChange: () => {
+          throw new Error('jendela sudah ditutup');
+        },
+      });
+      expect(s.ensure().number).toBe(1);
+    });
+  });
+
+  test('galat ensure memakai pesan pengguna bawaan', () => {
+    expect(() => session().ensure()).toThrow(BUNDLE_ERROR_MESSAGES.NO_BUNDLE);
+    makeBundle(store, { settingsText: '{"schema":2}' });
+    activateBundle(store, 1);
+    expect(() => session().ensure()).toThrow(BUNDLE_ERROR_MESSAGES.CORRUPT);
+  });
+
   test('BundleError memakai pesan pengguna bawaan per kode', () => {
     for (const code of ['NO_BUNDLE', 'CORRUPT', 'SCRIPT_MISSING'] as const) {
       expect(new BundleError(code).message).toBe(BUNDLE_ERROR_MESSAGES[code]);

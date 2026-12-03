@@ -521,12 +521,21 @@ describe('kanal app (jembatan v10)', () => {
 });
 
 describe('kanal bundle (jembatan v12)', () => {
-  test('tiga kanal baru terdaftar, tanpa argumen; package.* dan multiPrepareBridge sudah tidak ada', () => {
+  test('bundleSync menerima tepat satu opsi force', () => {
+    for (const force of [true, false]) {
+      expect(BRIDGE_ARGS.bundleSync.safeParse([{ force }]).success).toBe(true);
+    }
+    for (const args of [[], [undefined], [{}], [{ force: 1 }], [{ force: true, lain: 1 }]]) {
+      expect(BRIDGE_ARGS.bundleSync.safeParse(args).success).toBe(false);
+    }
+  });
+
+  test('tiga kanal baru terdaftar; get dan status tanpa argumen; package.* dan multiPrepareBridge sudah tidak ada', () => {
     expect(BRIDGE_CHANNELS.bundleGet).toBe('qc:bundle:get');
     expect(BRIDGE_CHANNELS.bundleSync).toBe('qc:bundle:sync');
     expect(BRIDGE_CHANNELS.bundleStatus).toBe('qc:bundle:status');
     expect(BUNDLE_CHANGE_EVENT).toBe('qc:bundle:changed');
-    for (const key of ['bundleGet', 'bundleSync', 'bundleStatus'] as const) {
+    for (const key of ['bundleGet', 'bundleStatus'] as const) {
       expect(BRIDGE_ARGS[key].safeParse([]).success).toBe(true);
       expect(BRIDGE_ARGS[key].safeParse(['C:\rahasia']).success).toBe(false);
     }

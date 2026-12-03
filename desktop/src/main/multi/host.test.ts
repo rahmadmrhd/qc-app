@@ -262,6 +262,21 @@ describe('isInjecting dan onIdle', () => {
   });
 });
 
+describe('onStopped', () => {
+  test('dipanggil setelah multiStop selesai, saat Multi sudah tidak berjalan (promosi bundel dilepas)', async () => {
+    const running: boolean[] = [];
+    let host: ReturnType<typeof createMultiHost> | undefined;
+    const made = setup({ onStopped: () => running.push(host?.isRunning() ?? true) });
+    host = made.host;
+    made.fake.state.leases = LEASES;
+    await host.handle('multiStart', [startCfg()]);
+    expect(running).toEqual([]);
+    await host.handle('multiStop', []);
+    expect(running).toEqual([false]);
+    host.dispose();
+  });
+});
+
 describe('isInjecting setelah stop', () => {
   test('tetap benar sampai inject yang dibatalkan stop benar-benar selesai (inject tunggal tak boleh menyela)', async () => {
     const fake = createFakePorts();

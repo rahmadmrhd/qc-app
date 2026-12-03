@@ -534,7 +534,7 @@ describe('createBundleSync', () => {
         {
           path: 'mikrotik/v7.rsc',
           role: 'script',
-          bytes: utf8('/system reboot' + String.fromCharCode(10)),
+          bytes: utf8('/system reboot\n'),
         },
       ],
       { number: 6 },
@@ -622,6 +622,72 @@ describe('createBundleSync', () => {
     ];
     const { sync } = setup(server(served));
     expect((await sync.refresh()).readyNumber).toBe(1);
+  });
+
+  test('sessionChanged menerbitkan nomor terbaru setelah promosi, dan diam bila tak ada yang berubah', async () => {
+    const { sync, store, statuses } = setup(server(simple()));
+    await sync.refresh();
+    store.writeState({ ...store.readState(), active: 1, ready: null });
+    const before = statuses.length;
+    sync.sessionChanged({ corrupt: false });
+    expect(statuses).toHaveLength(before + 1);
+    expect(statuses.at(-1)).toMatchObject({ state: 'ok', activeNumber: 1, readyNumber: null });
+    expect(sync.status().activeNumber).toBe(1);
+    sync.sessionChanged({ corrupt: false });
+    expect(statuses).toHaveLength(before + 1);
+  });
+
+  test('bundel lokal rusak = status CORRUPT dengan damaged, bertahan walau sinkron gagal karena hal lain', async () => {
+    const served = simple();
+    let down = false;
+    const { sync, store, statuses } = setup((url, call) =>
+      down ? new Response(null, { status: 503 }) : server(served)(url, call),
+    );
+    await sync.refresh();
+    store.writeState({ ...store.readState(), active: 1, ready: null });
+    sync.sessionChanged({ corrupt: true });
+    expect(sync.status()).toMatchObject({
+      state: 'error',
+      error: 'CORRUPT',
+      damaged: true,
+      activeNumber: 1,
+    });
+    const count = statuses.length;
+    sync.sessionChanged({ corrupt: true });
+    expect(statuses).toHaveLength(count);
+
+    down = true;
+    clock += 60_000;
+    expect(await sync.refresh()).toMatchObject({ error: 'UNAVAILABLE', damaged: true });
+
+    // Sinkron berhasil lalu sesi masih mendapati rusak: status kembali CORRUPT.
+    down = false;
+    clock += 60_000;
+    expect(await sync.refresh()).toMatchObject({ state: 'ok', damaged: true });
+    sync.sessionChanged({ corrupt: true });
+    expect(sync.status()).toMatchObject({ state: 'error', error: 'CORRUPT', damaged: true });
+
+    // Bundel dapat dimuat lagi: tanda rusak dan galat dari sesi hilang.
+    sync.sessionChanged({ corrupt: false });
+    expect(sync.status().damaged).toBeUndefined();
+    expect(sync.status()).toMatchObject({ state: 'idle', error: null });
+  });
+
+  test('sessionChanged saat sinkron berjalan tidak mengubah tahapnya', async () => {
+    const served = simple();
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const { sync, statuses } = setup(async (url, call) => {
+      await gate;
+      return server(served)(url, call);
+    });
+    const running = sync.refresh();
+    sync.sessionChanged({ corrupt: true });
+    expect(statuses.at(-1)).toMatchObject({ state: 'syncing', phase: 'manifest', damaged: true });
+    release();
+    expect(await running).toMatchObject({ state: 'ok', damaged: true });
   });
 
   test('manifest yang sama dengan bundel aktif tidak menjadi ready', async () => {

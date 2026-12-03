@@ -30,6 +30,11 @@ export interface BundleStatus {
   error: BundleSyncError | null;
   /** Sisa penahanan 429 dalam detik; `null` di luar `RATE_LIMITED`. */
   retryAfterSeconds: number | null;
+  /**
+   * Bundel lokal ada tetapi tak satu pun lolos verifikasi saat dimuat. Bertahan walau sinkron berikutnya gagal karena hal
+   * lain, sampai pemuat berhasil lagi.
+   */
+  damaged?: boolean;
 }
 
 /** Bundel aktif untuk renderer. `settings.router.password` SELALU dikosongkan sebelum sampai ke renderer. */

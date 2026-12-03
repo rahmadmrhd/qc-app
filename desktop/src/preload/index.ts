@@ -23,7 +23,7 @@ const bridge: QcBridge = {
   version: BRIDGE_VERSION,
   bundle: {
     get: () => invoke(BRIDGE_CHANNELS.bundleGet),
-    sync: () => invoke(BRIDGE_CHANNELS.bundleSync),
+    sync: (options) => invoke(BRIDGE_CHANNELS.bundleSync, { force: options?.force === true }),
     status: () => invoke(BRIDGE_CHANNELS.bundleStatus),
     onChange: (cb) => {
       // Hanya `BundleStatus` (tanpa token) yang diteruskan; objek `event` Electron tidak bocor ke renderer.

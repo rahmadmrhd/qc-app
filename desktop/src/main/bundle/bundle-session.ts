@@ -3,7 +3,8 @@
 // router) lalu menyimpannya dalam memori per nomor bundel, jadi satu batch tak pernah memegang dua bundel. Bundel `ready`
 // (hasil sinkron) hanya dipromosikan menjadi `active` saat `isBusy()` false (tak ada inject/Multi/prepare berjalan).
 // Bundel aktif rusak dipulihkan ke `previous`; keduanya rusak = tak ada bundel (`CORRUPT` bila datanya ada, `NO_BUNDLE` bila
-// memang kosong). Skrip dibaca sebagai teks UTF-8 tanpa membuang BOM atau mengubah CRLF: sama byte-per-byte dengan yang
+// memang kosong). Setiap promosi, pemulihan, atau temuan rusak diumumkan lewat `onChange` agar renderer tak memakai
+// bundel lama diam-diam. Skrip dibaca sebagai teks UTF-8 tanpa membuang BOM atau mengubah CRLF: sama byte-per-byte dengan yang
 // diverifikasi sha256-nya.
 
 import { createHash } from 'node:crypto';
@@ -148,9 +149,15 @@ function loadFromDisk(store: BundleStore, number: number): LoadedBundle | null {
 export function createBundleSession(deps: {
   store: BundleStore;
   isBusy: () => boolean;
+  /**
+   * Dipanggil sesudah `refresh`/`ensure` bila bundel di disk berganti (promosi, pemulihan), ditemukan rusak, atau pulih
+   * dari rusak. `corrupt` = ada datanya tetapi tak satu pun dapat dimuat.
+   */
+  onChange?: (change: { corrupt: boolean }) => void;
 }): BundleSession {
   const { store } = deps;
   let held: LoadedBundle | null = null;
+  let wasCorrupt = false;
 
   /** Bundel `number` dari cache memori atau disk. */
   function load(number: number): LoadedBundle | null {
@@ -182,7 +189,17 @@ export function createBundleSession(deps: {
     return null;
   }
 
+  function announce(corrupt: boolean): void {
+    wasCorrupt = corrupt;
+    try {
+      deps.onChange?.({ corrupt });
+    } catch {
+      // Pendengar (mis. jendela yang baru ditutup) tak boleh menggagalkan pemuatan bundel.
+    }
+  }
+
   function refresh(): LoadedBundle | null {
+    const before = JSON.stringify(store.readState());
     if (!deps.isBusy()) {
       const state = store.readState();
       if (state.ready !== null) {
@@ -194,7 +211,11 @@ export function createBundleSession(deps: {
         held = null;
       }
     }
-    return resolveActive({ recover: true });
+    const bundle = resolveActive({ recover: true });
+    const after = store.readState();
+    const corrupt = bundle === null && (after.active !== null || after.previous !== null);
+    if (corrupt || corrupt !== wasCorrupt || JSON.stringify(after) !== before) announce(corrupt);
+    return bundle;
   }
 
   return {
@@ -205,10 +226,8 @@ export function createBundleSession(deps: {
       const bundle = refresh();
       if (bundle) return bundle;
       const state = store.readState();
-      if (state.active !== null || state.previous !== null) {
-        throw new BundleError('CORRUPT', 'Bundel Country Lock rusak');
-      }
-      throw new BundleError('NO_BUNDLE', 'Belum ada bundel Country Lock');
+      if (state.active !== null || state.previous !== null) throw new BundleError('CORRUPT');
+      throw new BundleError('NO_BUNDLE');
     },
   };
 }
