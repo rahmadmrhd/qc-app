@@ -1,6 +1,6 @@
 # Admin Country Lock: profil Merk, folder berkas, pindah dan rename
 
-Tanggal: 2026-12-04. Status: menunggu persetujuan pemilik.
+Tanggal: 2026-12-04. Status: disetujui pemilik produk pada 2026-12-04.
 Melanjutkan dan mengubah sebagian `2026-11-28-country-lock-sync-bundel-design.md` (selanjutnya "spek bundel").
 
 Penanda: **[Pemilik]** = diminta atau diputuskan pemilik produk; **[Usulan]** = usulan perancang yang berlaku bila spek ini disetujui; **[Builder]** = keputusan teknis yang boleh disesuaikan pembangun tanpa mengubah perilaku.
