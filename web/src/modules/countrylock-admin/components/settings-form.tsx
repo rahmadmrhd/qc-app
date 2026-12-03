@@ -3,8 +3,6 @@ import {
   type ClMode,
   type ClProfile,
   type ClSettings,
-  parseSettingsFile,
-  readRouterNetwork,
   SETTINGS_PATH,
 } from '@shared/countrylock-bundle';
 import { useQuery } from '@tanstack/react-query';
@@ -34,6 +32,8 @@ import { describeError } from '@/lib/api/describe-error';
 import { isStaleSaveError } from '@/modules/sticker/lib/stale';
 import { defaultProfile, defaultSettings } from '../lib/default-settings';
 import { DRIVER_OPTIONS } from '../lib/labels';
+import { settingsText } from '../lib/profiles';
+import { readServerSettings } from '../lib/server-settings';
 import {
   brandOptionsQueryOptions,
   fileQueryOptions,
@@ -65,43 +65,13 @@ function toValues(settings: ClSettings): Values {
   return { settings, prefix: String(settings.network.prefixLength) };
 }
 
-/** `settings.json` di server: skema 2 (siap pakai), skema 1 yang belum terupgrade, atau tak terbaca. */
-type ServerSettings =
-  | { kind: 'ok'; settings: ClSettings }
-  | { kind: 'legacy'; settings: ClSettings }
-  | { kind: 'bad'; reason: string };
-
-function isSchema1(text: string): boolean {
-  try {
-    return (JSON.parse(text) as { schema?: unknown }).schema === 1;
-  } catch {
-    return false;
-  }
-}
-
-function readServerSettings(text: string): ServerSettings {
-  const parsed = parseSettingsFile(text);
-  if (parsed.ok) return { kind: 'ok', settings: parsed.settings };
-  if (isSchema1(text)) {
-    // Skema lama: router dan jaringan dipakai ulang, profil Merk dimulai kosong; tak ditulis sampai admin menekan Simpan.
-    const network = readRouterNetwork(text);
-    if (network !== null) {
-      return { kind: 'legacy', settings: { schema: 2, ...network, profiles: [] } };
-    }
-  }
-  return { kind: 'bad', reason: parsed.error };
-}
-
 /** Merakit `settings.json` kanonik dari isian; memvalidasi lewat parser yang sama dengan server. */
 function toCanonical(values: Values): { ok: true; text: string } | { ok: false; error: string } {
   const prefix = values.prefix.trim() === '' ? Number.NaN : Number(values.prefix);
-  const candidate = {
+  return settingsText({
     ...values.settings,
     network: { ...values.settings.network, prefixLength: prefix },
-  };
-  const parsed = parseSettingsFile(JSON.stringify(candidate));
-  if (!parsed.ok) return parsed;
-  return { ok: true, text: `${JSON.stringify(parsed.settings, null, 2)}\n` };
+  });
 }
 
 function TextField({
