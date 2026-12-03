@@ -48,7 +48,7 @@ Yang membuat hasilnya gagal: rujukan skrip atau skrip firmware yang rusak diam-d
 2. Berlaku di kedua area saat membuat berkas, membuat folder, unggah, rename, pindah, dan impor; ditegakkan di web (pesan di bawah field) dan server.
 3. Aturan baru ini **terpisah** dari pemeriksaan jalur yang dipakai pembaca manifest, agar desktop tidak menolak bundel lama. [Builder]
 4. Berkas lama yang namanya melanggar tetap terbaca, isinya tetap dapat diubah, tetapi Terbitkan menolaknya (`INVALID_PATH`) dengan saran rename.
-5. Impor: nama yang melanggar disesuaikan otomatis (karakter terlarang menjadi `-`), ditampilkan "lama → baru" sebelum impor dijalankan, dan kaitan firmware mengikuti nama baru. Bila hasilnya bertabrakan, impor ditahan sampai diperbaiki. [Usulan]
+5. Impor: nama yang melanggar disesuaikan otomatis (karakter terlarang menjadi `-`), ditampilkan "lama → baru" sebelum impor dijalankan, dan kaitan firmware mengikuti nama baru. Bila hasilnya bertabrakan (dengan hasil lain atau dengan berkas yang sudah ada), impor ditahan sampai diperbaiki; akibatnya mengimpor ulang config yang namanya pernah disesuaikan tertahan sampai nama sumbernya diperbaiki. [Usulan; akibatnya disetujui pemilik 2026-12-04]
 6. Dalam satu area, dua folder tidak boleh berbeda hanya pada huruf besar/kecil; berkas baru memakai penulisan folder yang sudah ada. [Builder]
 
 ## 6. Jalur di router jump
@@ -135,6 +135,8 @@ Mengubah spek bundel §9 butir 10 pada cara mengisi profil. [Pemilik]
 - Penyimpanan tetap ke `settings.json` dengan penjagaan versi yang ada; mengubah satu profil tidak menimpa perubahan orang lain. [Builder]
 - Hapus profil menyebut firmware Merk itu (Terbitkan akan menolak selama profilnya tak ada).
 - `settings.json` belum ada, masih skema lama, atau rusak: halaman Profil mengarahkan ke Pengaturan.
+- Hapus pada profil yang Merk-nya tidak ditemukan membuang **semua** profil semacam itu sekaligus, dan konfirmasinya menyebut jumlahnya. Alasan: server menolak menyimpan pengaturan selama masih ada profil semacam itu, jadi bila ada dua atau lebih, menghapus satu per satu selalu gagal (hanya mungkin dari data janggal, karena Merk berprofil tidak bisa dihapus). [Pemilik, disetujui 2026-12-04]
+- Pada form Ubah, Merk terkunci (ganti Merk = hapus lalu tambah). Di desktop operator harus memilih Merk (tidak otomatis memakai profil pertama), dan nama Merk yang kembar diberi akhiran `(1)`, `(2)`. [Pemilik, disetujui 2026-12-04]
 
 **Di desktop** [Usulan]: pilihan "Merk" pada form inject menampilkan **Merk yang punya profil di bundel**, bukan "Mikrotik/Ubiquiti". Nama diambil dari katalog Tipe (`brand` + `brandId`); tanpa nama di katalog dipakai nama cara inject. Tipe dan Firmware tersaring menurut Merk itu. Mode Multi menampilkan Merk bercara inject Ubiquiti. Tanpa perubahan manifest dan jembatan.
 
@@ -143,6 +145,7 @@ Mengubah spek bundel §9 butir 10 pada cara mengisi profil. [Pemilik]
 - Field **Urutan** dihapus. Firmware diurutkan menurut **label** dalam tiap Merk, di halaman Firmware dan pilihan Firmware pada form Item. [Pemilik] Kolom basis data dibiarkan dan input lama tetap diterima. [Builder]
 - Di dialog firmware, field Skrip dapat memilih yang ada, **membuat skrip baru** (folder, nama, isi di editor), atau **mengunggah berkas teks** (isinya dapat diperiksa dan disunting sebelum disimpan), tanpa pindah halaman. Skrip tersimpan saat dibuat (tetap ada walau dialog firmware dibatalkan) lalu langsung terpilih. Peringatan skrip tampil seperti di editor. [Pemilik: dukungan di dialog; Usulan: perilakunya]
 - Halaman Berkas area Komputer juga mendapat "Unggah berkas teks" (komponen yang sama). [Usulan]
+- Field Skrip hanya punya satu baris "Tambah Skrip"; di dialognya isi ditulis atau diambil dari berkas. Urutan pilihan Firmware di desktop tidak diubah. [Pemilik, disetujui 2026-12-04]
 
 ## 10. Menu
 
