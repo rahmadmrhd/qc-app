@@ -26,7 +26,8 @@ Yang membuat hasilnya gagal: rujukan skrip atau skrip firmware yang rusak diam-d
 - `settings.json` skema 2 tetap tempat profil, router, dan jaringan. Bentuk manifest bundel tidak berubah.
 - Komputer dan Router jump berbagi **satu ruang nama berkas** (manifest dikunci jalur): satu jalur hanya dapat dipakai satu berkas, di area mana pun. [Builder]
 - Migrasi expand-only; rute lama tetap kompatibel.
-- Belum ada bundel terbit di staging (manifest 404 pada 2026-12-04) dan bundel v1 belum diterbitkan. Perubahan rujukan router (§6) sebaiknya selesai **sebelum bundel v1 terbit**. [Usulan]
+- **Rilis desktop fase 2 tidak menunggu spek ini.** Bundel v1 boleh diterbitkan lebih dulu (dengan kode yang ada) asalkan **semua berkas router berada di akar Router jump**, sehingga rujukan `/temp/<nama>` sah menurut aturan lama maupun §6. Pemindahan ke folder menyusul lewat bundel berikutnya. Akibat yang diterima: sampai rilis desktop berikutnya, pilihan "Merk" di desktop masih "Mikrotik/Ubiquiti" (§8). [Pemilik, disetujui 2026-12-04]
+- Belum ada bundel terbit di staging (manifest 404 pada 2026-12-04).
 - Dokumentasi RouterOS (dibaca 2026-12-04): folder dapat dibuat dengan `/file/add name=... type=directory`; router melayani SFTP dan SCP; pada perangkat berfolder `flash`, semua di luarnya hilang saat reboot. Tidak dijelaskan: pembuatan folder induk otomatis, mkdir/rename lewat SFTP, `scp` dari folder bertingkat, serta aturan karakter dan panjang nama. Sumber: <https://manual.mikrotik.com/docs/system-information-and-utilities/files.md>, <https://manual.mikrotik.com/docs/management-tools/ssh.md>.
 
 ## 4. Pendekatan
@@ -65,6 +66,17 @@ system.cfg                   →   /temp/system.cfg
 - Skrip lama yang merujuk `/temp/<nama>` tetap sah selama berkasnya ada di akar Router jump. Draf yang berkas routernya sudah berada di folder tetapi skripnya masih merujuk nama pendek akan ditandai `TEMP_REF_MISSING` dan diperbaiki manual (tanpa penulisan ulang otomatis). [Usulan]
 - Tombol "Unggah" pada rujukan yang belum ada mengisi folder dan nama dari rujukan itu.
 - Catatan untuk fase 5 (ditulis ke spek bundel §5.8): folder dibuat tingkat demi tingkat dengan `type=directory` sebelum berkas dikirim; `scp` dari folder bertingkat dan mkdir lewat SFTP diuji di perangkat; bila `/temp` berada di RAM, sinkron harus dapat membangun ulang folder dan berkas setelah reboot; folder kosong tidak dikirim ke router.
+
+### 6.1 Selama sinkron router belum ada (sebelum fase 5) [Pemilik, disetujui 2026-12-04]
+
+Berkas di router disusun **manual**. Web hanya mengubah rujukan di skrip, sehingga Terbitkan bisa lolos walau router belum disusun sama dan inject gagal di tengah jalan. Pengamannya:
+
+1. Pratinjau pindah, rename, dan hapus yang menyangkut berkas router menampilkan daftar "lama → baru" yang harus dikerjakan di router.
+2. Dialog **Terbitkan** (dan Aktifkan ulang) menampilkan perubahan berkas router dibanding bundel terbit terakhir (ditambah, pindah/ganti nama, isi diganti, dihapus; tanpa bundel sebelumnya = semua ditambah) dan meminta centang **"Sudah saya siapkan di router"**. Tanpa perubahan berkas router = tanpa daftar dan tanpa centang. Konfirmasi ini di web; server tidak menolak klien lama. [Builder: cara membandingkan]
+3. Dialog yang sama menyarankan urutan aman: salin dulu ke tempat baru (yang lama dibiarkan), terbitkan, lalu hapus yang lama setelah semua komputer memakai bundel baru.
+4. Sebelum berkas router pertama kali dipindah ke folder pada pemakaian nyata, `scp` (Ubiquiti) dan `/tool fetch src-path` (Mikrotik) dari dalam folder diuji di satu perangkat; masuk checklist E2E.
+
+Ketika fase 5 membangun sinkron, pengaman 2 dan 3 ditinjau ulang.
 
 ## 7. Folder, pindah, rename, hapus
 
@@ -142,11 +154,13 @@ Mengubah spek bundel §9 butir 16. [Pemilik]
 
 1. Menu, hapus Urutan, skrip di dialog firmware. [Usulan]
 2. Halaman Profil dan Merk di desktop.
-3. Aturan nama, folder, jalur router, pindah/rename/hapus.
+3. Aturan nama, folder, jalur router (beserta §6.1), pindah/rename/hapus.
+
+Rilis desktop fase 2 tidak menunggu urutan ini (§3).
 
 ## 12. Yang diperbarui bersama kode
 
-Spek bundel (butir 10, 14, 16 dan §5.8 diubah, bukan hanya ditambah catatan), `CLAUDE.md`, potret kontrak API, fragmen changelog server dan desktop, checklist E2E desktop (pilihan Merk, skrip berjalur folder).
+Spek bundel (butir 10, 14, 16 dan §5.8 diubah, bukan hanya ditambah catatan), `CLAUDE.md`, potret kontrak API, fragmen changelog server dan desktop, checklist E2E desktop (pilihan Merk, skrip berjalur folder, uji `scp` dan `/tool fetch` dari dalam folder).
 
 ## 13. Diserahkan ke pembangun
 
