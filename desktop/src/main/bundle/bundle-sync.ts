@@ -53,6 +53,18 @@ class SyncFailure extends Error {
   }
 }
 
+/**
+ * Menjalankan SATU operasi berkas lokal (tulis, rename, mkdir, tulis `.part`, state): galatnya = `DISK`. Golongan
+ * ditentukan oleh asal galat, bukan `.code` (galat jaringan juga punya `.code`), jadi jangan membungkus kerja jaringan.
+ */
+async function onDisk<T>(operation: () => T | Promise<T>): Promise<T> {
+  try {
+    return await operation();
+  } catch (error) {
+    throw error instanceof SyncFailure ? error : new SyncFailure('DISK');
+  }
+}
+
 /** Membaca badan hingga `max` byte; melebihi batas = galat (server salah isi tak boleh memenuhi memori). */
 async function readLimited(
   response: Response,
@@ -196,15 +208,15 @@ export function createBundleSync(deps: BundleSyncDeps): BundleSync {
     stop: AbortSignal,
   ): Promise<void> {
     const { sha256, size } = file;
-    const partPath = store.partPath(sha256);
+    const partPath = await onDisk(() => store.partPath(sha256));
     let allowRange = true;
     for (let attempt = 0; attempt < 2; attempt++) {
       let have = store.partSize(sha256);
       if (have > size || !allowRange) {
-        store.removePart(sha256);
+        await onDisk(() => store.removePart(sha256));
         have = 0;
       }
-      const hash = have > 0 ? await hashOfFile(partPath) : createHash('sha256');
+      const hash = have > 0 ? await onDisk(() => hashOfFile(partPath)) : createHash('sha256');
 
       if (have < size || size === 0) {
         const idle = new AbortController();
@@ -221,11 +233,11 @@ export function createBundleSync(deps: BundleSyncDeps): BundleSync {
           let resume = have > 0;
           if (resume && response.status === 200) {
             // Server mengabaikan Range: mulai dari nol.
-            store.removePart(sha256);
+            await onDisk(() => store.removePart(sha256));
             resume = false;
           } else if (resume && response.status === 416) {
             await response.body?.cancel().catch(() => undefined);
-            store.removePart(sha256);
+            await onDisk(() => store.removePart(sha256));
             allowRange = false;
             continue;
           } else if (resume) {
@@ -241,7 +253,7 @@ export function createBundleSync(deps: BundleSyncDeps): BundleSync {
               total !== size
             ) {
               await response.body?.cancel().catch(() => undefined);
-              store.removePart(sha256);
+              await onDisk(() => store.removePart(sha256));
               allowRange = false;
               continue;
             }
@@ -249,41 +261,46 @@ export function createBundleSync(deps: BundleSyncDeps): BundleSync {
             throw new SyncFailure('UNAVAILABLE');
           }
 
-          const sink = await open(partPath, resume ? 'a' : 'w');
+          const sink = await onDisk(() => open(partPath, resume ? 'a' : 'w'));
           const fresh = resume ? hash : createHash('sha256');
           let written = resume ? have : 0;
+          let completed = false;
           try {
             const reader = response.body?.getReader();
             if (reader) {
-              try {
-                for (;;) {
-                  const { done, value } = await reader.read();
-                  if (done) break;
-                  touch();
-                  written += value.length;
-                  if (written > size) {
-                    await reader.cancel().catch(() => undefined);
-                    throw new SyncFailure('CORRUPT');
-                  }
-                  fresh.update(value);
-                  await sink.write(value);
+              for (;;) {
+                // Sisi baca = jaringan; sisi tulis (di bawah) = disk.
+                const { done, value } = await reader.read().catch(() => {
+                  throw new SyncFailure('UNAVAILABLE');
+                });
+                if (done) break;
+                touch();
+                written += value.length;
+                if (written > size) {
+                  await reader.cancel().catch(() => undefined);
+                  throw new SyncFailure('CORRUPT');
                 }
-              } catch (error) {
-                if (error instanceof SyncFailure) throw error;
-                throw new SyncFailure('UNAVAILABLE');
+                fresh.update(value);
+                await onDisk(() => sink.write(value));
               }
             }
+            completed = true;
           } finally {
-            await sink.close();
+            // Gagal menutup setelah galat lain tidak menimpa sebab aslinya.
+            await onDisk(() => sink.close()).catch((error: unknown) => {
+              if (completed) throw error;
+            });
           }
           if (written > size) throw new SyncFailure('CORRUPT');
           // Aliran selesai tetapi kurang: koneksi terputus bersih; `.part` dipertahankan untuk dilanjutkan.
           if (written < size) throw new SyncFailure('UNAVAILABLE');
           if (fresh.digest('hex') !== sha256) throw new SyncFailure('CORRUPT');
-          store.commitPart(sha256, size);
+          await onDisk(() => store.commitPart(sha256, size));
           return;
         } catch (error) {
-          if (error instanceof SyncFailure && error.kind === 'CORRUPT') store.removePart(sha256);
+          if (error instanceof SyncFailure && error.kind === 'CORRUPT') {
+            await onDisk(() => store.removePart(sha256));
+          }
           throw error;
         } finally {
           clearTimeout(timer);
@@ -292,10 +309,10 @@ export function createBundleSync(deps: BundleSyncDeps): BundleSync {
 
       // `.part` sudah selengkap ukuran (unduhan sebelumnya terputus tepat sebelum rename): cukup verifikasi.
       if (hash.digest('hex') !== sha256) {
-        store.removePart(sha256);
+        await onDisk(() => store.removePart(sha256));
         throw new SyncFailure('CORRUPT');
       }
-      store.commitPart(sha256, size);
+      await onDisk(() => store.commitPart(sha256, size));
       return;
     }
     throw new SyncFailure('UNAVAILABLE');
@@ -369,7 +386,9 @@ export function createBundleSync(deps: BundleSyncDeps): BundleSync {
         if (known === null) throw new SyncFailure('UNAVAILABLE');
         // Manifest sama; blob yang hilang dari disk (dibuang pengguna) diunduh ulang.
         await downloadMissing(token, known);
-        store.writeState({ ...store.readState(), syncedAt: new Date(now()).toISOString() });
+        await onDisk(() =>
+          store.writeState({ ...store.readState(), syncedAt: new Date(now()).toISOString() }),
+        );
         return finishOk();
       }
       if (response.status !== 200) throw new SyncFailure('UNAVAILABLE');
@@ -396,16 +415,18 @@ export function createBundleSync(deps: BundleSyncDeps): BundleSync {
         throw new SyncFailure(contents.reason === 'corrupt' ? 'CORRUPT' : 'INVALID');
 
       progressTo('activate');
-      store.writeManifest(manifest);
+      await onDisk(() => store.writeManifest(manifest));
       const before = store.readState();
       // Server menyajikan nomor yang sedang aktif: bundel `ready` yang lebih lama sudah ditarik admin, jangan dipromosikan.
       const ready = manifest.number === before.active ? null : manifest.number;
-      store.writeState({
-        ...before,
-        ready,
-        etag: etag === '' ? null : etag,
-        syncedAt: new Date(now()).toISOString(),
-      });
+      await onDisk(() =>
+        store.writeState({
+          ...before,
+          ready,
+          etag: etag === '' ? null : etag,
+          syncedAt: new Date(now()).toISOString(),
+        }),
+      );
       const after = store.readState();
       try {
         store.prune(

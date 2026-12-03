@@ -3,9 +3,13 @@
 
 import type { ClManifest, ClSettings } from '../../shared/countrylock-bundle';
 
-/** Galat sinkron bundel yang sampai ke UI. `RATE_LIMITED` membawa `retryAfterSeconds` pada status. */
+/**
+ * Galat sinkron bundel yang sampai ke UI. `RATE_LIMITED` membawa `retryAfterSeconds` pada status. `DISK` = operasi berkas
+ * lokal gagal (disk penuh, berkas terkunci, izin ditolak); `UNAVAILABLE` hanya untuk jaringan/server.
+ */
 export type BundleSyncError =
   | 'UNAVAILABLE'
+  | 'DISK'
   | 'REJECTED'
   | 'NO_BUNDLE'
   | 'APP_TOO_OLD'

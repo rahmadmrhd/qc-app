@@ -495,6 +495,129 @@ describe('createBundleSync', () => {
     expect((await broken.sync.refresh()).error).toBe('UNAVAILABLE');
   });
 
+  const coded = (code: string): Error => Object.assign(new Error(`${code} palsu`), { code });
+
+  test('galat jaringan ber-.code (ECONNRESET di tengah unduhan, ENOTFOUND saat meminta) tetap UNAVAILABLE', async () => {
+    const served = simple();
+    const settingsSha = sha(SETTINGS);
+    const dropped = setup((url, call) => {
+      if (!url.endsWith(settingsSha)) return server(served)(url, call);
+      let sent = false;
+      return new Response(
+        new ReadableStream<Uint8Array>({
+          pull(controller) {
+            if (sent) return controller.error(coded('ECONNRESET'));
+            sent = true;
+            controller.enqueue(SETTINGS.slice(0, 5));
+          },
+        }),
+        { status: 200 },
+      );
+    });
+    expect(await dropped.sync.refresh()).toMatchObject({ state: 'error', error: 'UNAVAILABLE' });
+
+    const offline = setup(() => {
+      throw coded('ENOTFOUND');
+    });
+    expect(await offline.sync.refresh()).toMatchObject({ state: 'error', error: 'UNAVAILABLE' });
+  });
+
+  test.each<[string, (base: BundleStore, fail: () => void) => Partial<BundleStore>]>([
+    [
+      'mkdir folder blob',
+      (base, fail) => ({
+        partPath: (hash) => {
+          fail();
+          return base.partPath(hash);
+        },
+      }),
+    ],
+    [
+      'rename .part menjadi blob',
+      (base, fail) => ({
+        commitPart: (hash, size) => {
+          fail();
+          base.commitPart(hash, size);
+        },
+      }),
+    ],
+    [
+      'tulis manifest',
+      (base, fail) => ({
+        writeManifest: (manifest) => {
+          fail();
+          base.writeManifest(manifest);
+        },
+      }),
+    ],
+    [
+      'tulis state',
+      (base, fail) => ({
+        writeState: (state) => {
+          fail();
+          base.writeState(state);
+        },
+      }),
+    ],
+  ])(
+    'galat berkas lokal (%s) = DISK, bukan UNAVAILABLE; sinkron berikutnya mencoba lagi',
+    async (_name, patch) => {
+      let broken = true;
+      const fail = (): void => {
+        if (broken) throw coded('ENOSPC');
+      };
+      const { sync, store } = setup(server(simple()), {
+        wrapStore: (base) => ({ ...base, ...patch(base, fail) }),
+      });
+      expect(await sync.refresh()).toMatchObject({ state: 'error', error: 'DISK' });
+      expect(store.readState().ready).toBeNull();
+
+      broken = false;
+      expect(await sync.refresh({ force: true })).toMatchObject({
+        state: 'ok',
+        error: null,
+        readyNumber: 1,
+      });
+    },
+  );
+
+  test('.part yang tak dapat dibuka untuk ditulis = DISK', async () => {
+    const { sync } = setup(server(simple()), {
+      // Jalur `.part` menunjuk folder: membukanya untuk ditulis gagal di sisi berkas lokal.
+      wrapStore: (base) => ({ ...base, partPath: () => dir }),
+    });
+    expect(await sync.refresh()).toMatchObject({ state: 'error', error: 'DISK' });
+  });
+
+  test('.part basi yang tak dapat dibuang = DISK', async () => {
+    const { sync } = setup(server(simple()), {
+      wrapStore: (base) => ({
+        ...base,
+        partSize: () => Number.MAX_SAFE_INTEGER,
+        removePart: () => {
+          throw coded('EPERM');
+        },
+      }),
+    });
+    expect(await sync.refresh()).toMatchObject({ state: 'error', error: 'DISK' });
+  });
+
+  test('304 tetapi waktu sinkron tak dapat ditulis = DISK', async () => {
+    let broken = false;
+    const { sync } = setup(server(simple()), {
+      wrapStore: (base) => ({
+        ...base,
+        writeState: (state) => {
+          if (broken) throw coded('EACCES');
+          base.writeState(state);
+        },
+      }),
+    });
+    expect((await sync.refresh()).state).toBe('ok');
+    broken = true;
+    expect(await sync.refresh({ force: true })).toMatchObject({ state: 'error', error: 'DISK' });
+  });
+
   test('bundel baru menggantikan ready lama, prune membuang blob yang tak dirujuk', async () => {
     const v1 = simple();
     const first = setup(server(v1));

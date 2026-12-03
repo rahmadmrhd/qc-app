@@ -98,6 +98,22 @@ describe('BundleEmptyState', () => {
     },
   );
 
+  test('galat berkas lokal: pesan menunjuk disk, bukan koneksi', () => {
+    render(
+      <BundleEmptyState
+        bridge={createFakeBridge()}
+        status={createFakeBundleStatus({ state: 'error', error: 'DISK' })}
+        onSync={() => undefined}
+      />,
+    );
+    expect(
+      screen.getByText(
+        /Bundel tidak dapat disimpan di komputer ini\. Periksa ruang disk dan pastikan berkasnya tidak dikunci program lain\./,
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/Tidak dapat menghubungi server/)).not.toBeInTheDocument();
+  });
+
   test('bundel rusak saat sinkron ditahan: tetap disebut rusak beserta sisa waktu tunggu', () => {
     render(
       <BundleEmptyState
