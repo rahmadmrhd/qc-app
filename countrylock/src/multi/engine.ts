@@ -77,8 +77,8 @@ export interface MultiEngine {
   setHold(reason: string | null): void;
   /**
    * Antre inject satu perangkat (`ready` atau `failed` = Retry). Pada perangkat `waiting` yang kredensialnya sudah habis,
-   * aksi yang sama berarti "coba ulang kredensial dari awal" (pemicu Retry manual di spek). Ditolak saat diblokir atau
-   * antrean dihentikan operator.
+   * aksi yang sama berarti "coba ulang kredensial dari awal" (pemicu Retry manual di spek). Ditolak saat diblokir,
+   * antrean dihentikan operator, atau sesi inject sebelumnya ke perangkat itu belum tertutup.
    */
   injectDevice(mac: string): void;
   /** Perangkat antre kembali `ready`; yang sedang `injecting` diminta batal (menjadi `failed` "Dibatalkan"). */
@@ -146,6 +146,9 @@ const MSG_RECORD_FAILED =
   'Inject selesai tetapi hasil gagal dicatat (dicoba lagi otomatis, atau tekan Retry)';
 const MSG_LEASE_RETRY = 'Gagal memeriksa lease, coba lagi';
 const MSG_LEASE_GIVE_UP = 'Gagal memeriksa lease, tekan Retry';
+const MSG_CANCELLED = 'Dibatalkan';
+const MSG_SESSION_OPEN =
+  'Inject sebelumnya ke perangkat ini masih ditutup. Tunggu sebentar lalu coba lagi.';
 
 type InfoResult = Awaited<ReturnType<MultiPorts['readInfo']>>;
 
@@ -158,6 +161,8 @@ interface InjectJob {
 }
 
 interface InjectSession {
+  /** Perangkat yang sesinya terbuka: selama itu tak boleh ada job inject lain untuknya. */
+  mac: string;
   /** `cfg.parallel` batch yang membukanya. */
   parallel: boolean;
   /** Pelepas slot yang ditahan karena sesinya masih terbuka setelah job selesai. */
@@ -277,7 +282,8 @@ export function createMultiEngine(ports: MultiPorts): MultiEngine {
   /**
    * Sesi inject yang promise port-nya belum selesai, lintas Run. Sesi yang dibatalkan tetap di sini setelah masa tenggang
    * (tampilan dan `stop()` sudah menganggapnya selesai) sampai port benar-benar selesai: ia tetap memegang slot, membuat
-   * `isBusy` benar, dan menahan batch baru (keputusan pemilik 2026-12-03). Sesi yang macet menahan antrean.
+   * `isBusy` benar, menahan batch baru, dan menahan inject lain ke MAC yang sama (keputusan pemilik 2026-12-03). Sesi
+   * yang macet menahan antrean dan perangkatnya.
    */
   const openSessions = new Set<InjectSession>();
   /** Satu penjadwal untuk semua Run, agar slot sesi yang belum tertutup ikut dihitung setelah `stop()` lalu `start()`. */
@@ -785,6 +791,15 @@ export function createMultiEngine(ports: MultiPorts): MultiEngine {
       if (manual) setNotice('Antrian sedang dihentikan operator');
       return false;
     }
+    // Satu sesi per perangkat, lintas batch: dua skrip tak boleh berjalan bersamaan di satu perangkat. Auto Inject diam
+    // dan menyapunya lagi saat sesi itu tertutup (`afterSessionLeftBehind`).
+    if (hasOpenSession(d.mac)) {
+      if (manual && d.message !== MSG_SESSION_OPEN) {
+        setStatus(d, d.status, MSG_SESSION_OPEN);
+        log(d, MSG_SESSION_OPEN);
+      }
+      return false;
+    }
     if (manual && d.alreadyRegistered) {
       log(d, 'SN sudah terdaftar di draft; inject manual dilanjutkan');
     }
@@ -835,13 +850,33 @@ export function createMultiEngine(ports: MultiPorts): MultiEngine {
     for (const cb of [...idleListeners]) cb();
   }
 
+  function hasOpenSession(mac: string): boolean {
+    for (const session of openSessions) if (session.mac === mac) return true;
+    return false;
+  }
+
+  /** Sesi yang tertinggal akhirnya tertutup: perangkatnya, di batch yang KINI berjalan, boleh diproses lagi. */
+  function afterSessionLeftBehind(mac: string): void {
+    const r = run;
+    const d = r?.devices.get(mac);
+    if (!r || !d) return;
+    if (d.message === MSG_SESSION_OPEN) {
+      setStatus(d, d.status, d.status === 'ready' ? readyMessage(d) : MSG_CANCELLED);
+    }
+    maybeAutoInject(r, d);
+  }
+
   /** Mencatat sesi inject sampai promise port-nya selesai (berhasil maupun melempar). */
-  function openSession(p: Promise<unknown>, parallel: boolean): InjectSession {
-    const session: InjectSession = { parallel, release: null };
+  function openSession(p: Promise<unknown>, mac: string, parallel: boolean): InjectSession {
+    const session: InjectSession = { mac, parallel, release: null };
     openSessions.add(session);
     const close = (): void => {
       openSessions.delete(session);
-      session.release?.();
+      // `release` terisi hanya bila job-nya sudah selesai lebih dulu (sesi tertinggal).
+      if (session.release) {
+        session.release();
+        afterSessionLeftBehind(mac);
+      }
       notifyIfIdle();
     };
     p.then(close, close);
@@ -922,7 +957,7 @@ export function createMultiEngine(ports: MultiPorts): MultiEngine {
           },
         );
         // Didaftarkan sebelum `injectWithGrace`: saat hasil biasa sampai di bawah, sesinya sudah tercatat tertutup.
-        session = openSession(pending, r.cfg.parallel);
+        session = openSession(pending, mac, r.cfg.parallel);
         result = await injectWithGrace(pending, job.ctl.signal);
       } catch (e) {
         const cancelled = isAbortError(e) || job.cancelled || job.ctl.signal.aborted;
@@ -1033,7 +1068,7 @@ export function createMultiEngine(ports: MultiPorts): MultiEngine {
       return;
     }
     if (result.stage === 'cancelled' || job.cancelled) {
-      setStatus(d, 'failed', 'Dibatalkan');
+      setStatus(d, 'failed', MSG_CANCELLED);
       log(d, '=== Dibatalkan oleh operator ===');
       return;
     }

@@ -522,6 +522,141 @@ describe('engine: sesi inject yang dibatalkan dihitung sampai benar-benar tertut
   });
 });
 
+const MSG_OPEN =
+  'Inject sebelumnya ke perangkat ini masih ditutup. Tunggu sebentar lalu coba lagi.';
+
+describe('engine: perangkat yang sesi injectnya belum tertutup tak boleh di-inject lagi', () => {
+  /** Meng-inject perangkat pertama, menghentikan batch, dan melewati masa tenggang dengan sesinya masih terbuka. */
+  async function leftOpen(patch: Partial<MultiStartConfig> = {}) {
+    const f = createFakePorts();
+    const engine = createMultiEngine(f.ports);
+    const sessions = hangingInjects(f);
+    f.state.leases = [{ ip: IPS[0] as string, mac: MACS[0] as string }];
+    engine.start(cfg(patch));
+    await f.advance(0);
+    if (!patch.autoInject) engine.injectDevice(MACS[0] as string);
+    await f.advance(0);
+    const stopping = engine.stop();
+    await f.advance(31_000);
+    await stopping;
+    expect(sessions).toHaveLength(1);
+    return { f, engine, sessions };
+  }
+
+  const closeAll = async (engine: Engine, sessions: { close(): void }[]) => {
+    const stopping = engine.stop();
+    for (const session of sessions) session.close();
+    await stopping;
+  };
+
+  test('lintas stop() lalu start() dengan Auto Inject: ditahan diam-diam, setelah tertutup di-inject tepat sekali', async () => {
+    const { f, engine, sessions } = await leftOpen({ autoInject: true });
+    f.state.leases = MACS.slice(0, 2).map((mac, i) => ({ ip: IPS[i] as string, mac }));
+    engine.start(cfg({ autoInject: true }));
+    await f.advance(10_000);
+    // Perangkat lain tetap diproses; yang sesinya terbuka tetap `ready` tanpa pesan penolakan.
+    expect(sessions.map((s) => s.ip)).toEqual([IPS[0] as string, IPS[1] as string]);
+    expect(device(engine, MACS[0] as string)).toMatchObject({
+      status: 'ready',
+      message: 'Siap inject',
+    });
+    sessions[0]?.close();
+    await f.advance(0);
+    expect(statusOf(engine, MACS[0] as string)).toBe('injecting');
+    await f.advance(10_000);
+    expect(sessions.map((s) => s.ip)).toEqual([
+      IPS[0] as string,
+      IPS[1] as string,
+      IPS[0] as string,
+    ]);
+    await closeAll(engine, sessions);
+  });
+
+  test.each([
+    ['inject manual', (engine: Engine) => engine.injectDevice(MACS[0] as string)],
+    ['Inject All', (engine: Engine) => engine.injectAll()],
+  ])(
+    '%s di batch baru ditolak dengan alasan pada perangkat; pesan hilang setelah tertutup',
+    async (_label, act) => {
+      const { f, engine, sessions } = await leftOpen();
+      engine.start(cfg());
+      await f.advance(0);
+      act(engine);
+      act(engine);
+      await f.advance(0);
+      expect(sessions).toHaveLength(1);
+      const refused = device(engine, MACS[0] as string);
+      expect(refused).toMatchObject({ status: 'ready', message: MSG_OPEN });
+      expect(refused?.log.filter((line) => line.includes(MSG_OPEN))).toHaveLength(1);
+      sessions[0]?.close();
+      await f.advance(0);
+      // Auto Inject mati: tak ada yang dimulai sendiri.
+      expect(device(engine, MACS[0] as string)).toMatchObject({
+        status: 'ready',
+        message: 'Siap inject',
+      });
+      expect(sessions).toHaveLength(1);
+      act(engine);
+      await f.advance(0);
+      expect(sessions).toHaveLength(2);
+      await closeAll(engine, sessions);
+    },
+  );
+
+  test('batch yang sama: Retry pada perangkat yang dibatalkan ditolak sampai sesinya tertutup, walau slot kosong', async () => {
+    const { f, engine } = await withReady(1, { autoInject: false });
+    const sessions = hangingInjects(f);
+    engine.injectDevice(MACS[0] as string);
+    await f.advance(0);
+    engine.cancelDevice(MACS[0] as string);
+    await f.advance(31_000);
+    engine.injectDevice(MACS[0] as string);
+    await f.advance(0);
+    expect(sessions).toHaveLength(1);
+    expect(device(engine, MACS[0] as string)).toMatchObject({
+      status: 'failed',
+      message: MSG_OPEN,
+    });
+    // Menyalakan Auto Inject juga tak membuka sesi kedua, dan yang dibatalkan operator tak diulang sendiri sesudahnya.
+    engine.setAutoInject(true);
+    await f.advance(0);
+    expect(sessions).toHaveLength(1);
+    sessions[0]?.close();
+    await f.advance(0);
+    expect(device(engine, MACS[0] as string)).toMatchObject({
+      status: 'failed',
+      message: 'Dibatalkan',
+    });
+    expect(sessions).toHaveLength(1);
+    engine.injectDevice(MACS[0] as string);
+    await f.advance(0);
+    expect(sessions).toHaveLength(2);
+    await closeAll(engine, sessions);
+  });
+
+  test('perangkat yang dicabut lalu muncul lagi di batch yang sama ditahan sampai sesinya tertutup', async () => {
+    const { f, engine } = await withReady(1, { autoInject: true });
+    f.finishInject(IPS[0] as string, { ok: false, stage: 'failed', message: 'gagal' });
+    await f.advance(0);
+    const sessions = hangingInjects(f);
+    engine.injectDevice(MACS[0] as string);
+    await f.advance(0);
+    engine.cancelDevice(MACS[0] as string);
+    await f.advance(31_000);
+    f.state.leases = [];
+    await f.advance(70_000);
+    expect(device(engine, MACS[0] as string)).toBeUndefined();
+    f.state.leases = [{ ip: IPS[0] as string, mac: MACS[0] as string }];
+    await f.advance(10_000);
+    expect(statusOf(engine, MACS[0] as string)).toBe('ready');
+    expect(sessions).toHaveLength(1);
+    sessions[0]?.close();
+    await f.advance(0);
+    expect(sessions).toHaveLength(2);
+    await closeAll(engine, sessions);
+  });
+});
+
 describe('engine: Inject All dan perangkat terdaftar', () => {
   test('Inject All melewati perangkat alreadyRegistered; inject manual per perangkat tetap boleh', async () => {
     const f = createFakePorts();
