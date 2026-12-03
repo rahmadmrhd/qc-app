@@ -28,12 +28,15 @@ export function MultiPanel({
   catalog,
   multi,
   injectBlocker,
+  startHeld,
 }: {
   bundle: BundleDto;
   catalog: DesktopCatalogDto | null;
   multi: UseMulti;
-  /** Alasan draft menahan inject (penuh/rusak), untuk ditampilkan sebelum batch dimulai. */
+  /** Alasan inject ditahan (unduhan bundel, draft penuh/rusak), untuk ditampilkan sebelum batch dimulai. */
   injectBlocker: string | null;
+  /** Memulai batch ikut dikunci (bundel sedang diunduh); alasannya ada di `injectBlocker`. */
+  startHeld: boolean;
 }) {
   const { snapshot, actions } = multi;
   const running = snapshot?.running === true;
@@ -51,7 +54,7 @@ export function MultiPanel({
           <CardTitle>Multi-Device (Ubiquiti)</CardTitle>
         </CardHeader>
         <CardContent className="space-y-4">
-          <MultiForm bundle={bundle} catalog={catalog} multi={multi} />
+          <MultiForm bundle={bundle} catalog={catalog} multi={multi} startHeld={startHeld} />
 
           <div className="flex flex-wrap gap-2">
             <Button
@@ -94,7 +97,7 @@ export function MultiPanel({
           ) : null}
           {heldReason !== null ? (
             <p role="status" className="text-sm text-warning-text">
-              Draft menahan inject: {heldReason}
+              Inject ditahan: {heldReason}
             </p>
           ) : null}
           {running && snapshot?.queueStopped ? (

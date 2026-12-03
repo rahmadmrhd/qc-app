@@ -1,5 +1,5 @@
 // Hook renderer mode Multi-Device (spek 2026-11-19 §3, §4, §5): mesinnya hidup di proses utama, jadi hook ini hanya
-// berlangganan snapshot, mengirim perintah, mendorong keadaan draft (alasan blokir + serial terdaftar) ke mesin, dan
+// berlangganan snapshot, mengirim perintah, mendorong alasan blokir (unduhan bundel, draft) + serial terdaftar ke mesin, dan
 // MENJADI SATU-SATUNYA yang mencatat peristiwa `injected` Multi ke draft lewat `useDraftRows.addInjected`.
 // Sandi tidak pernah lewat sini: snapshot tak memuatnya dan kredensial dasar dibaca proses utama dari profil Merk di
 // bundel aktif.
@@ -14,8 +14,10 @@ import type {
 } from '@countrylock/bridge-contract';
 import { normalizeSerial } from '@shared/serials';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { followBundleHold } from './lib/bundle-hold';
 import { safeLine } from './lib/safe-text';
-import { blockerOf } from './use-country-lock';
+import { supportsBundle, type UseBundle } from './use-bundle';
+import { blockerOf, draftBlockerOf } from './use-country-lock';
 import type { DraftRows } from './use-draft-rows';
 
 export interface MultiActions {
@@ -53,6 +55,20 @@ const BLOCK_REASON_MAX = 200;
 /** Batas panjang satu serial yang diterima kanal `multiSetRegistered` (skema kontrak). */
 const SERIAL_MAX = 64;
 
+/** Keadaan bundel yang dibutuhkan penahan inject. */
+export type UseMultiBundle = Pick<UseBundle, 'status' | 'loading'>;
+
+/** Pemantau kunci unduhan yang ditinggalkan halaman yang sudah dilepas (satu per jembatan). */
+const holdFollowers = new WeakMap<QcBridge, () => void>();
+
+function stopFollowing(bridge: QcBridge): void {
+  holdFollowers.get(bridge)?.();
+  holdFollowers.delete(bridge);
+}
+
+const channelReason = (reason: string | null): string | null =>
+  reason === null ? null : safeLine(reason, []).slice(0, BLOCK_REASON_MAX);
+
 /**
  * `clientId` baris draft dari id peristiwa (UUID/acak dari proses utama): sama setiap peristiwa dikirim ulang, jadi
  * pencatatan idempoten walau serialnya sudah diubah di tabel. Memenuhi pola `clientId` Serial Number (8-100, huruf/angka/-).
@@ -70,7 +86,7 @@ function errorText(cause: unknown): string {
   return text === '' ? 'Terjadi galat pada mode Multi' : safeLine(text, []);
 }
 
-export function useMulti(bridge: QcBridge, draft: DraftRows): UseMulti {
+export function useMulti(bridge: QcBridge, draft: DraftRows, bundle: UseMultiBundle): UseMulti {
   const supported =
     bridge.version >= MULTI_BRIDGE_VERSION &&
     typeof bridge.multi === 'object' &&
@@ -112,9 +128,12 @@ export function useMulti(bridge: QcBridge, draft: DraftRows): UseMulti {
     };
   }, [bridge, supported]);
 
-  // --- Dorong keadaan draft ke mesin (alasan blokir lebih dulu, lalu serial terdaftar) -------
-  const blocker = blockerOf(draft);
-  const blockReason = blocker === null ? null : safeLine(blocker, []).slice(0, BLOCK_REASON_MAX);
+  // --- Dorong alasan blokir (unduhan bundel, draft) dan serial terdaftar ke mesin -------
+  const blockReason = channelReason(blockerOf(draft, bundle.status));
+  const draftReason = channelReason(draftBlockerOf(draft));
+  const bundleLoading = bundle.loading;
+  /** Alasan draft yang terakhir didorong pemasangan ini; `undefined` = belum pernah mendorong. */
+  const pushedDraftRef = useRef<string | null | undefined>(undefined);
   const registeredKey = useMemo(() => {
     const serials: string[] = [];
     for (const row of draft.rows) {
@@ -128,10 +147,14 @@ export function useMulti(bridge: QcBridge, draft: DraftRows): UseMulti {
   }, [draft.rows]);
 
   const pushDraftState = useCallback(async () => {
+    // Status bundel belum diketahui: mesin dibiarkan seperti sebelumnya, agar kunci unduhan tak sempat terlepas.
+    if (bundleLoading) return;
+    stopFollowing(bridge);
+    pushedDraftRef.current = draftReason;
     // Serial terdaftar lebih dulu: pencabutan blokir menyapu Auto Inject, yang harus sudah melihat serial terbaru.
     await bridge.multi.setRegistered(registeredKey === '' ? [] : registeredKey.split('\n'));
     await bridge.multi.setBlocked(blockReason);
-  }, [bridge, blockReason, registeredKey]);
+  }, [bridge, bundleLoading, draftReason, blockReason, registeredKey]);
   const pushDraftStateRef = useRef(pushDraftState);
   pushDraftStateRef.current = pushDraftState;
 
@@ -141,6 +164,17 @@ export function useMulti(bridge: QcBridge, draft: DraftRows): UseMulti {
       if (aliveRef.current) setError(errorText(cause));
     });
   }, [supported, pushDraftState]);
+
+  // Halaman ditinggalkan: kunci unduhan tetap diteruskan ke mesin, dan tak tertinggal setelah unduhan berakhir.
+  useEffect(() => {
+    if (!supported || !supportsBundle(bridge)) return;
+    return () => {
+      const pushed = pushedDraftRef.current;
+      if (pushed === undefined) return;
+      stopFollowing(bridge);
+      holdFollowers.set(bridge, followBundleHold(bridge, pushed));
+    };
+  }, [bridge, supported]);
 
   // --- Peristiwa injected -> draft ----------------------------------------------------------
   const processEvents = useCallback(async () => {

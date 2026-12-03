@@ -413,6 +413,41 @@ describe('Tipe yang tak boleh paralel', () => {
   });
 });
 
+describe('Multi dikunci selama bundel diunduh', () => {
+  const HOLD = 'Bundel Country Lock sedang diunduh. Inject dapat dipakai lagi setelah selesai.';
+
+  async function startDownload(bridge: ReturnType<typeof bridgeWith>) {
+    act(() => bridge.emitBundle({ state: 'syncing', phase: 'download' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Jalankan di background' }));
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+  }
+
+  test('Mulai nonaktif dengan alasan; aktif lagi setelah unduhan berakhir', async () => {
+    const bridge = await openMulti();
+    await fillForm();
+    expect(screen.getByRole('button', { name: 'Mulai' })).toBeEnabled();
+    await startDownload(bridge);
+    expect(screen.getByRole('button', { name: 'Mulai' })).toBeDisabled();
+    expect(screen.getByText(`Inject ditahan: ${HOLD}`)).toBeInTheDocument();
+    act(() => bridge.emitBundle({ state: 'error', error: 'DISK', phase: null }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Mulai' })).toBeEnabled());
+    expect(screen.queryByText(`Inject ditahan: ${HOLD}`)).toBeNull();
+  });
+
+  test('batch berjalan: mesin diberi alasan unduhan, Hentikan tetap bisa, dilepas saat selesai', async () => {
+    const bridge = await openMulti();
+    await startMulti(bridge);
+    await startDownload(bridge);
+    await waitFor(() => expect(callsOf(bridge, 'setBlocked').at(-1)?.args).toEqual([HOLD]));
+    expect(await screen.findByText(`Inject ditahan: ${HOLD}`)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Hentikan' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Cancel All' })).toBeEnabled();
+    act(() => bridge.emitBundle({ state: 'ok', phase: null }));
+    await waitFor(() => expect(callsOf(bridge, 'setBlocked').at(-1)?.args).toEqual([null]));
+    await waitFor(() => expect(screen.queryByText(`Inject ditahan: ${HOLD}`)).toBeNull());
+  });
+});
+
 describe('tabel perangkat', () => {
   async function runningWithDevices(
     extra: Partial<Parameters<typeof createFakeMultiSnapshot>[0]> = {},
@@ -541,7 +576,7 @@ describe('tabel perangkat', () => {
       queueStopped: true,
     });
     expect(await screen.findByText('Antrian sedang dihentikan operator')).toBeInTheDocument();
-    expect(screen.getByText(/Draft menahan inject: Draft penuh/)).toBeInTheDocument();
+    expect(screen.getByText(/Inject ditahan: Draft penuh/)).toBeInTheDocument();
   });
 });
 

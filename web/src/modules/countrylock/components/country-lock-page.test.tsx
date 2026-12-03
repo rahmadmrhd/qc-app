@@ -620,3 +620,79 @@ describe('useCountryLock', () => {
     expect(run).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('Country Lock dikunci selama bundel diunduh', () => {
+  const HOLD = /Bundel Country Lock sedang diunduh\. Inject dapat dipakai lagi setelah selesai\./;
+
+  async function readyToInject() {
+    const view = setup();
+    await selectBrandAndFirmware();
+    await waitFor(() => expect(injectButton()).toBeEnabled());
+    return view;
+  }
+
+  async function startDownload(
+    bridge: ReturnType<typeof createFakeBridge>,
+    phase: 'download' | 'verify' | 'activate' = 'download',
+  ) {
+    act(() => bridge.emitBundle({ state: 'syncing', phase }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Jalankan di background' }));
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+  }
+
+  test.each(['download', 'verify', 'activate'] as const)(
+    'fase %s: Inject nonaktif dengan alasan, juga setelah Jalankan di background',
+    async (phase) => {
+      const { bridge } = await readyToInject();
+      await startDownload(bridge, phase);
+      expect(injectButton()).toBeDisabled();
+      expect(screen.getByText(HOLD)).toBeInTheDocument();
+    },
+  );
+
+  test('pemeriksaan manifest tidak mengunci', async () => {
+    const { bridge } = await readyToInject();
+    act(() => bridge.emitBundle({ state: 'syncing', phase: 'manifest' }));
+    expect(injectButton()).toBeEnabled();
+    expect(screen.queryByText(HOLD)).toBeNull();
+  });
+
+  test.each([
+    { state: 'ok', error: null },
+    { state: 'error', error: 'DISK' },
+    { state: 'disabled', error: null },
+    { state: 'idle', error: null },
+  ] as const)('keadaan akhir $state melepas kunci', async (end) => {
+    const { bridge } = await readyToInject();
+    await startDownload(bridge);
+    expect(injectButton()).toBeDisabled();
+    act(() => bridge.emitBundle({ ...end, phase: null }));
+    await waitFor(() => expect(injectButton()).toBeEnabled());
+    expect(screen.queryByText(HOLD)).toBeNull();
+  });
+
+  test('halaman dibuka lagi saat unduhan berjalan: tetap terkunci', async () => {
+    const bridge = createFakeBridge();
+    bridge.emitBundle({ state: 'syncing', phase: 'download' });
+    render(<CountryLockPage bridge={bridge} />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Jalankan di background' }));
+    await selectBrandAndFirmware();
+    expect(await screen.findByText('ABC123')).toBeInTheDocument();
+    expect(injectButton()).toBeDisabled();
+    expect(screen.getByText(HOLD)).toBeInTheDocument();
+  });
+
+  test('Auto Inject menunggu unduhan selesai', async () => {
+    const bridge = createFakeBridge();
+    render(<CountryLockPage bridge={bridge} />);
+    await screen.findByRole('combobox', { name: 'Merk' });
+    await startDownload(bridge);
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Auto Inject' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Lanjut' }));
+    await selectBrandAndFirmware();
+    expect(await screen.findByText('ABC123')).toBeInTheDocument();
+    expect(bridge.injectRequests).toHaveLength(0);
+    act(() => bridge.emitBundle({ state: 'ok', phase: null }));
+    await waitFor(() => expect(bridge.injectRequests).toHaveLength(1));
+  });
+});

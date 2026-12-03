@@ -43,10 +43,13 @@ export function MultiForm({
   bundle,
   catalog,
   multi,
+  startHeld,
 }: {
   bundle: BundleDto;
   catalog: DesktopCatalogDto | null;
   multi: UseMulti;
+  /** Bundel sedang diunduh: batch baru tak dapat dimulai (Hentikan tetap bisa). */
+  startHeld: boolean;
 }) {
   const running = multi.snapshot?.running === true;
   const { actions } = multi;
@@ -112,7 +115,7 @@ export function MultiForm({
   const oneByOne = running
     ? multi.snapshot?.parallel === false
     : tipe !== null && tipe.parallelInject !== true;
-  const canStart = missing.length === 0 && concurrency !== null && excludeIpValid;
+  const canStart = !startHeld && missing.length === 0 && concurrency !== null && excludeIpValid;
 
   function start() {
     if (!canStart || concurrency === null || tipe === null) return;

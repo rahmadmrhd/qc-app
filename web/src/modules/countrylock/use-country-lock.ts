@@ -25,6 +25,7 @@ import type { ClProfile } from '@shared/countrylock-bundle';
 import type { CatalogItemDto } from '@shared/desktop-catalog';
 import { normalizeSerial, SERIAL_LIMITS } from '@shared/serials';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { bundleBlockerOf } from './lib/bundle-hold';
 import { effectiveProfile, firmwaresOf } from './lib/bundle-profile';
 import { appendLog, isCredentialFailure, safeErrorMessage, safeLine } from './lib/safe-text';
 import {
@@ -109,8 +110,8 @@ export interface UseCountryLock {
   progress: InjectProgress | null;
   credentialPrompt: CredentialPrompt | null;
   /**
-   * Alasan inject (dan Auto Inject) diblokir selain form belum lengkap: draft belum termuat, gagal dimuat (berkas rusak:
-   * draft tidak boleh ditimpa), atau penuh. `null` = tidak diblokir.
+   * Alasan inject (dan Auto Inject) diblokir selain form belum lengkap: bundel sedang diunduh, atau draft belum termuat,
+   * gagal dimuat (berkas rusak: draft tidak boleh ditimpa), atau penuh. `null` = tidak diblokir.
    */
   injectBlocker: string | null;
   actions: CountryLockActions;
@@ -123,7 +124,7 @@ interface Credentials {
 
 let injectCounter = 0;
 /** Alasan draft memblokir inject (`null` = tidak diblokir). */
-export function blockerOf(draft: DraftRows): string | null {
+export function draftBlockerOf(draft: DraftRows): string | null {
   if (draft.status === 'loading') return 'Memuat draft...';
   if (draft.status === 'error') {
     return `Draft tidak dapat dimuat: ${draft.error ?? 'galat tak dikenal'}. Inject dinonaktifkan agar draft tersimpan tidak tertimpa.`;
@@ -132,6 +133,14 @@ export function blockerOf(draft: DraftRows): string | null {
     return `Draft penuh (maks. ${SERIAL_LIMITS.tableRows} baris): simpan atau hapus beberapa baris dulu.`;
   }
   return null;
+}
+
+/**
+ * SATU penahan inject untuk kedua mode: unduhan bundel lebih dulu (ia juga menonaktifkan Mulai Multi, jadi alasannya harus
+ * terlihat), lalu draft.
+ */
+export function blockerOf(draft: DraftRows, bundleStatus: BundleStatus | null): string | null {
+  return bundleBlockerOf(bundleStatus) ?? draftBlockerOf(draft);
 }
 
 /** Id inject: hanya huruf, angka, `_` dan `-` (skema kontrak jembatan). */
@@ -158,7 +167,7 @@ export function useCountryLock(bridge: QcBridge, draft: DraftRows): UseCountryLo
   const targetRef = useRef<PendingTarget>({});
   const draftRef = useRef(draft);
   draftRef.current = draft;
-  const injectBlocker = blockerOf(draft);
+  const injectBlocker = blockerOf(draft, bundleStatus);
   const injectBlockerRef = useRef<string | null>(injectBlocker);
   injectBlockerRef.current = injectBlocker;
   const formCompleteRef = useRef(true);
@@ -405,7 +414,7 @@ export function useCountryLock(bridge: QcBridge, draft: DraftRows): UseCountryLo
     if (!canInject(start) || !brandName || !start.firmwareCode || !config) return;
     // Semua field form wajib terisi (juga bagi Auto Inject): jaring pengaman di luar tombol yang dinonaktifkan.
     if (!formCompleteRef.current) return;
-    // Draft belum siap, rusak, atau penuh: serial hasil inject tak boleh hilang, jadi inject tak dimulai.
+    // Bundel sedang diunduh, atau draft belum siap/rusak/penuh (serial hasil inject tak boleh hilang): inject tak dimulai.
     if (injectBlockerRef.current !== null) return;
     const host = config.modes.single.ip;
     if (host === '') return;
