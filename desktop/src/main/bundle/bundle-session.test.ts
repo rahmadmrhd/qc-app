@@ -270,6 +270,24 @@ describe('createBundleSession', () => {
     expect(store.readBlob(file.sha256)).toBeNull();
   });
 
+  test('jalur skrip dan settings.json dicocokkan tanpa beda huruf besar/kecil (sama dengan pengurai manifest)', () => {
+    const manifest = makeBundle(store, {
+      scripts: { 'mikrotik/v7.rsc': 'isi skrip' },
+      firmwares: [
+        { brandId: MIKROTIK_BRAND_ID, code: 'AC', label: 'AC', scriptPath: 'Mikrotik/V7.rsc' },
+      ],
+    });
+    store.writeManifest({
+      ...manifest,
+      files: manifest.files.map((file) =>
+        file.role === 'settings' ? { ...file, path: 'Settings.json' } : file,
+      ),
+    });
+    activateBundle(store, 1);
+    // kunci peta tetap jalur yang dirujuk firmware
+    expect(session().ensure().scripts.get('Mikrotik/V7.rsc')).toBe('isi skrip');
+  });
+
   test('BundleError memakai pesan pengguna bawaan per kode', () => {
     for (const code of ['NO_BUNDLE', 'CORRUPT', 'SCRIPT_MISSING'] as const) {
       expect(new BundleError(code).message).toBe(BUNDLE_ERROR_MESSAGES[code]);

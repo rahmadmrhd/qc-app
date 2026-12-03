@@ -12,6 +12,7 @@ import {
   type ClManifest,
   type ClSettings,
   parseSettingsFile,
+  pathKey,
   SETTINGS_PATH,
 } from '@shared/countrylock-bundle';
 import type { BundleStore } from './bundle-store';
@@ -73,25 +74,38 @@ function readVerified(store: BundleStore, file: { sha256: string; size: number }
   return null;
 }
 
-/** Memuat dan memverifikasi satu bundel dari disk; `null` bila ada yang rusak/hilang. */
-function loadFromDisk(store: BundleStore, number: number): LoadedBundle | null {
-  const manifest = store.readManifest(number);
-  if (!manifest) return null;
+/**
+ * Hasil membaca isi bundel: `corrupt` = blob hilang atau gagal diverifikasi (mengunduh ulang dapat memperbaikinya),
+ * `invalid` = isinya tak dapat dipakai (mis. `settings.json` ditolak pengurai).
+ */
+export type BundleContents =
+  | { ok: true; bundle: LoadedBundle }
+  | { ok: false; reason: 'corrupt' | 'invalid' };
+
+const CORRUPT_CONTENTS: BundleContents = { ok: false, reason: 'corrupt' };
+const INVALID_CONTENTS: BundleContents = { ok: false, reason: 'invalid' };
+
+/**
+ * Membaca dan memverifikasi isi bundel `manifest` dari blob di disk. Dipakai pemuat sesi DAN tahap verifikasi sinkron,
+ * sehingga sinkron tak pernah menandai siap bundel yang tak dapat dimuat. Jalur `settings.json` dan skrip dicocokkan lewat
+ * `pathKey`, sama dengan pengurai manifest dan server; kunci peta `scripts` tetap jalur yang dirujuk firmware.
+ */
+export function readBundleContents(store: BundleStore, manifest: ClManifest): BundleContents {
   try {
     const settingsFile = manifest.files.find(
-      (file) => file.role === 'settings' && file.path === SETTINGS_PATH,
+      (file) => file.role === 'settings' && pathKey(file.path) === pathKey(SETTINGS_PATH),
     );
-    if (!settingsFile) return null;
+    if (!settingsFile) return INVALID_CONTENTS;
     const settingsBytes = readVerified(store, settingsFile);
-    if (!settingsBytes) return null;
+    if (!settingsBytes) return CORRUPT_CONTENTS;
     const parsed = parseSettingsFile(DECODER.decode(settingsBytes));
-    if (!parsed.ok) return null;
+    if (!parsed.ok) return INVALID_CONTENTS;
 
     for (const file of manifest.files) {
       if (file.role === 'router' && !store.hasBlob(file.sha256, file.size)) {
         // Ukuran salah (blob ada tetapi tak utuh) dibuang agar diunduh ulang; blob yang tak ada: tak berbuat apa-apa.
         store.removeBlob(file.sha256);
-        return null;
+        return CORRUPT_CONTENTS;
       }
     }
 
@@ -99,22 +113,36 @@ function loadFromDisk(store: BundleStore, number: number): LoadedBundle | null {
     for (const firmware of manifest.firmwares) {
       const path = firmware.scriptPath;
       if (path === null || scripts.has(path)) continue;
-      const file = manifest.files.find((entry) => entry.role === 'script' && entry.path === path);
-      if (!file) return null;
+      const file = manifest.files.find(
+        (entry) => entry.role === 'script' && pathKey(entry.path) === pathKey(path),
+      );
+      if (!file) return INVALID_CONTENTS;
       const bytes = readVerified(store, file);
-      if (!bytes) return null;
+      if (!bytes) return CORRUPT_CONTENTS;
       scripts.set(path, DECODER.decode(bytes));
     }
     return {
-      number,
-      manifest,
-      settings: parsed.settings,
-      firmwares: manifest.firmwares,
-      scripts,
+      ok: true,
+      bundle: {
+        number: manifest.number,
+        manifest,
+        settings: parsed.settings,
+        firmwares: manifest.firmwares,
+        scripts,
+      },
     };
   } catch {
-    return null;
+    // Teks bukan UTF-8 yang sah (atau galat tak terduga saat membaca): isinya tak dapat dipakai.
+    return INVALID_CONTENTS;
   }
+}
+
+/** Memuat dan memverifikasi satu bundel dari disk; `null` bila ada yang rusak/hilang. */
+function loadFromDisk(store: BundleStore, number: number): LoadedBundle | null {
+  const manifest = store.readManifest(number);
+  if (!manifest) return null;
+  const contents = readBundleContents(store, manifest);
+  return contents.ok ? contents.bundle : null;
 }
 
 export function createBundleSession(deps: {

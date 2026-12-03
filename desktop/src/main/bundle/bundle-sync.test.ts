@@ -5,8 +5,9 @@ import { join } from 'node:path';
 import type { BundleStatus } from '@countrylock/bundle-types';
 import type { ClFileRole, ClManifest } from '@shared/countrylock-bundle';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
+import { defaultSettings } from '../../../test-support/make-bundle';
 import { removeTempDirSync } from '../../../test-support/safe-rm';
-import { createBundleStore } from './bundle-store';
+import { type BundleStore, createBundleStore } from './bundle-store';
 import { createBundleSync } from './bundle-sync';
 
 const SERVER = 'https://qc.test';
@@ -50,7 +51,7 @@ function serve(
   return { manifest, blobs, etag: `${number}-abcdef` };
 }
 
-const SETTINGS = utf8('{"schema":2}');
+const SETTINGS = utf8(JSON.stringify(defaultSettings()));
 const SCRIPT = utf8('/ip address print\r\n');
 const simple = (): Served =>
   serve([
@@ -113,11 +114,17 @@ afterEach(() => {
 
 function setup(
   handler: (url: string, call: Call) => Response | Promise<Response>,
-  options: { token?: string | null; appVersion?: string; minIntervalMs?: number } = {},
+  options: {
+    token?: string | null;
+    appVersion?: string;
+    minIntervalMs?: number;
+    wrapStore?: (store: BundleStore) => BundleStore;
+  } = {},
 ) {
   const calls: Call[] = [];
   const statuses: BundleStatus[] = [];
-  const store = createBundleStore(dir);
+  const base = createBundleStore(dir);
+  const store = options.wrapStore?.(base) ?? base;
   const sync = createBundleSync({
     serverUrl: () => SERVER,
     token: options.token === undefined ? TOKEN : options.token,
@@ -508,6 +515,113 @@ describe('createBundleSync', () => {
     // ready lama (1) tak dijaga lagi karena hanya satu ready; blob skrip lama dibuang
     expect(second.store.hasBlob(sha(SCRIPT), SCRIPT.length)).toBe(false);
     expect(existsSync(join(dir, 'manifests', '1.json'))).toBe(false);
+  });
+
+  test('server kembali menyajikan nomor aktif: ready yang menunggu dibatalkan dan dibuang', async () => {
+    const v5 = serve(
+      [
+        { path: 'settings.json', role: 'settings', bytes: SETTINGS },
+        { path: 'mikrotik/v7.rsc', role: 'script', bytes: SCRIPT },
+      ],
+      { number: 5 },
+    );
+    const first = setup(server(v5));
+    await first.sync.refresh();
+    first.store.writeState({ ...first.store.readState(), active: 5, ready: null });
+    const v6 = serve(
+      [
+        { path: 'settings.json', role: 'settings', bytes: SETTINGS },
+        {
+          path: 'mikrotik/v7.rsc',
+          role: 'script',
+          bytes: utf8('/system reboot' + String.fromCharCode(10)),
+        },
+      ],
+      { number: 6 },
+    );
+    clock += 60_000;
+    const second = setup(server(v6));
+    expect((await second.sync.refresh()).readyNumber).toBe(6);
+
+    // Admin menarik 6: server menyajikan 5 lagi.
+    clock += 60_000;
+    const third = setup(server(v5));
+    const status = await third.sync.refresh();
+    expect(status.state).toBe('ok');
+    expect(status.activeNumber).toBe(5);
+    expect(status.readyNumber).toBeNull();
+    expect(third.store.readState().ready).toBeNull();
+    expect(third.store.readManifest(6)).toBeNull();
+  });
+
+  test('prune gagal setelah ready ditulis tidak mengubah sinkron menjadi galat', async () => {
+    const { sync, store } = setup(server(simple()), {
+      wrapStore: (base) => ({
+        ...base,
+        prune: () => {
+          throw new Error('EBUSY');
+        },
+      }),
+    });
+    const status = await sync.refresh();
+    expect(status.state).toBe('ok');
+    expect(status.error).toBeNull();
+    expect(status.readyNumber).toBe(1);
+    expect(store.readState().ready).toBe(1);
+  });
+
+  test('416 saat melanjutkan membatalkan badan respons lalu mengulang dari nol', async () => {
+    const big = utf8('z'.repeat(300));
+    const served = serve([
+      { path: 'settings.json', role: 'settings', bytes: SETTINGS },
+      { path: 'os/big.cfg', role: 'router', bytes: big },
+    ]);
+    const bigSha = sha(big);
+    const cut = setup(server(served, (hash) => (hash === bigSha ? { cutAt: 100, chunk: 50 } : {})));
+    await cut.sync.refresh();
+    expect(cut.store.partSize(bigSha)).toBe(100);
+
+    let cancelled = 0;
+    const normal = server(served);
+    const again = setup(
+      (url, call) => {
+        if (url.endsWith(bigSha) && call.headers.Range !== undefined) {
+          const body = new ReadableStream<Uint8Array>({
+            cancel() {
+              cancelled++;
+            },
+          });
+          return new Response(body, { status: 416 });
+        }
+        return normal(url, call);
+      },
+      { minIntervalMs: 0 },
+    );
+    expect((await again.sync.refresh()).state).toBe('ok');
+    expect(cancelled).toBe(1);
+  });
+
+  test('settings.json yang tak dapat dimuat sesi = INVALID, tak pernah ready', async () => {
+    const served = serve([
+      { path: 'settings.json', role: 'settings', bytes: utf8('{"schema":2}') },
+      { path: 'mikrotik/v7.rsc', role: 'script', bytes: SCRIPT },
+    ]);
+    const { sync, store } = setup(server(served));
+    const before = store.readState();
+    const status = await sync.refresh();
+    expect(status.state).toBe('error');
+    expect(status.error).toBe('INVALID');
+    expect(store.readState()).toEqual(before);
+    expect(store.readManifest(1)).toBeNull();
+  });
+
+  test('skrip rujukan yang beda huruf besar/kecil dengan berkasnya tetap menjadi ready', async () => {
+    const served = simple();
+    served.manifest.firmwares = [
+      { brandId: 'b1', code: 'AC', label: 'AC', scriptPath: 'Mikrotik/V7.rsc' },
+    ];
+    const { sync } = setup(server(served));
+    expect((await sync.refresh()).readyNumber).toBe(1);
   });
 
   test('manifest yang sama dengan bundel aktif tidak menjadi ready', async () => {

@@ -10,6 +10,7 @@ import { open } from 'node:fs/promises';
 import type { BundlePhase, BundleStatus, BundleSyncError } from '@countrylock/bundle-types';
 import type { ClManifest } from '@shared/countrylock-bundle';
 import { manifestNeedsNewerApp, parseClManifest } from '@shared/countrylock-manifest';
+import { readBundleContents } from './bundle-session';
 import type { BundleStore } from './bundle-store';
 
 export interface BundleSyncDeps {
@@ -96,9 +97,13 @@ function retryAfterOf(response: Response): number {
   return DEFAULT_RETRY_AFTER_SECONDS;
 }
 
-/** Memetakan status HTTP yang bukan sukses menjadi galat sinkron; sukses (2xx dan 304) dikembalikan apa adanya. */
-function checkStatus(response: Response, missingFile: boolean): void {
+/**
+ * Memetakan status HTTP yang bukan sukses menjadi galat sinkron; sukses (2xx dan 304) dikembalikan apa adanya. 416 atas
+ * permintaan ber-`Range` juga diteruskan: pemanggil membuang `.part` lalu mengulang dari nol.
+ */
+function checkStatus(response: Response, missingFile: boolean, ranged: boolean): void {
   const status = response.status;
+  if (status === 416 && ranged) return;
   if (status === 429) throw new SyncFailure('RATE_LIMITED', retryAfterOf(response));
   if (status >= 500) throw new SyncFailure('UNAVAILABLE');
   if (status === 404) throw new SyncFailure(missingFile ? 'UNAVAILABLE' : 'REJECTED');
@@ -176,7 +181,7 @@ export function createBundleSync(deps: BundleSyncDeps): BundleSync {
     } catch {
       throw new SyncFailure('UNAVAILABLE');
     }
-    checkStatus(response, missingFile);
+    checkStatus(response, missingFile, headers.Range !== undefined);
     return response;
   }
 
@@ -215,6 +220,7 @@ export function createBundleSync(deps: BundleSyncDeps): BundleSync {
             store.removePart(sha256);
             resume = false;
           } else if (resume && response.status === 416) {
+            await response.body?.cancel().catch(() => undefined);
             store.removePart(sha256);
             allowRange = false;
             continue;
@@ -379,11 +385,16 @@ export function createBundleSync(deps: BundleSyncDeps): BundleSync {
       for (const file of manifest.files) {
         if (!store.hasBlob(file.sha256, file.size)) throw new SyncFailure('CORRUPT');
       }
+      // Aturan yang sama dengan pemuat sesi: bundel yang tak dapat dimuat tak pernah ditandai siap.
+      const contents = readBundleContents(store, manifest);
+      if (!contents.ok)
+        throw new SyncFailure(contents.reason === 'corrupt' ? 'CORRUPT' : 'INVALID');
 
       progressTo('activate');
       store.writeManifest(manifest);
       const before = store.readState();
-      const ready = manifest.number === before.active ? before.ready : manifest.number;
+      // Server menyajikan nomor yang sedang aktif: bundel `ready` yang lebih lama sudah ditarik admin, jangan dipromosikan.
+      const ready = manifest.number === before.active ? null : manifest.number;
       store.writeState({
         ...before,
         ready,
@@ -391,9 +402,13 @@ export function createBundleSync(deps: BundleSyncDeps): BundleSync {
         syncedAt: new Date(now()).toISOString(),
       });
       const after = store.readState();
-      store.prune(
-        [after.active, after.previous, after.ready].filter((n): n is number => n !== null),
-      );
+      try {
+        store.prune(
+          [after.active, after.previous, after.ready].filter((n): n is number => n !== null),
+        );
+      } catch {
+        // Pembersihan hanya usaha terbaik (mis. berkas lama sedang dipindai antivirus): bundel baru sudah tercatat siap.
+      }
       return finishOk();
     } catch (error) {
       const failure = error instanceof SyncFailure ? error : new SyncFailure('UNAVAILABLE');
