@@ -66,5 +66,47 @@ describe('BundleEmptyState', () => {
     );
     await userEvent.click(screen.getByRole('button', { name: 'Perbarui aplikasi' }));
     expect(update).toHaveBeenCalledTimes(1);
+    expect(await screen.findByText('Mulai ulang')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Memperbarui...' })).toBeDisabled();
+  });
+
+  test.each([
+    [
+      'pesan hasil',
+      async () => ({ status: 'busy' as const, message: 'Inject masih berjalan' }),
+      'Inject masih berjalan',
+    ],
+    [
+      'galat jembatan',
+      async () => Promise.reject(new Error('rahasia internal')),
+      'Pembaruan aplikasi gagal. Coba lagi nanti.',
+    ],
+  ])(
+    'Perbarui aplikasi: %s tampil dan tombol dapat ditekan lagi',
+    async (_name, update, message) => {
+      render(
+        <BundleEmptyState
+          bridge={createFakeBridge({ app: { update } })}
+          status={createFakeBundleStatus({ state: 'error', error: 'APP_TOO_OLD' })}
+          onSync={() => undefined}
+        />,
+      );
+      await userEvent.click(screen.getByRole('button', { name: 'Perbarui aplikasi' }));
+      expect(await screen.findByText(message)).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Perbarui aplikasi' })).toBeEnabled();
+      expect(document.body.textContent).not.toContain('rahasia internal');
+    },
+  );
+
+  test('bundel lokal rusak: judul menyebut rusak, bukan belum ada', () => {
+    render(
+      <BundleEmptyState
+        bridge={createFakeBridge()}
+        status={createFakeBundleStatus({ state: 'error', error: 'CORRUPT', damaged: true })}
+        onSync={() => undefined}
+      />,
+    );
+    expect(screen.getByText('Bundel Country Lock rusak')).toBeInTheDocument();
+    expect(screen.queryByText('Belum ada bundel Country Lock')).toBeNull();
   });
 });

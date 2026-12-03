@@ -21,6 +21,33 @@ export function bundlePhaseLabel(status: BundleStatus): string {
   }
 }
 
+/** Hasil sinkron yang baru berakhir, untuk dialog; `null` selama belum berakhir dengan hasil. */
+export function bundleSyncResult(
+  status: BundleStatus,
+): { title: string; description: string } | null {
+  if (status.state === 'error') {
+    return {
+      title: 'Sinkron belum berhasil',
+      description: bundleErrorMessage(status) ?? 'Sinkron bundel gagal.',
+    };
+  }
+  if (status.state !== 'ok') return null;
+  const title = 'Sinkron selesai';
+  if (status.readyNumber !== null) {
+    return {
+      title,
+      description: `Bundel nomor ${status.readyNumber} sudah diunduh dan dipakai setelah inject yang berjalan selesai.`,
+    };
+  }
+  return {
+    title,
+    description:
+      status.activeNumber !== null
+        ? `Bundel nomor ${status.activeNumber} dipakai.`
+        : 'Bundel sudah disinkronkan.',
+  };
+}
+
 /** Persentase unduhan 0-100 (`null` bila belum ada hitungan). */
 export function bundleProgressPercent(status: BundleStatus): number | null {
   const { progress } = status;

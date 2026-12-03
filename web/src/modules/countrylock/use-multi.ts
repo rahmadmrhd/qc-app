@@ -1,7 +1,8 @@
 // Hook renderer mode Multi-Device (spek 2026-11-19 §3, §4, §5): mesinnya hidup di proses utama, jadi hook ini hanya
 // berlangganan snapshot, mengirim perintah, mendorong keadaan draft (alasan blokir + serial terdaftar) ke mesin, dan
 // MENJADI SATU-SATUNYA yang mencatat peristiwa `injected` Multi ke draft lewat `useDraftRows.addInjected`.
-// Sandi tidak pernah lewat sini: snapshot tak memuatnya dan kredensial dasar dibaca proses utama dari paket skrip.
+// Sandi tidak pernah lewat sini: snapshot tak memuatnya dan kredensial dasar dibaca proses utama dari profil Merk di
+// bundel aktif.
 
 import { DRAFT_MAX_ROWS, MULTI_ACK_MAX, MULTI_BRIDGE_VERSION } from '@countrylock/bridge-channels';
 import type {

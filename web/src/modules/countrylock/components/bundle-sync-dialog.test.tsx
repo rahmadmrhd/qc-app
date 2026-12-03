@@ -46,10 +46,11 @@ describe('BundleSyncDialog', () => {
     const dialog = await screen.findByRole('alertdialog');
     expect(dialog).toHaveTextContent('Mengunduh 2 dari 5 berkas');
     expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '40');
+    // Nama tahap juga diumumkan chip header, jadi dicari di dalam dialog.
     act(() => bridge.emitBundle({ phase: 'verify', progress: null }));
-    expect(await screen.findByText(/Memverifikasi/)).toBeInTheDocument();
+    await waitFor(() => expect(dialog).toHaveTextContent(/Memverifikasi/));
     act(() => bridge.emitBundle({ phase: 'activate' }));
-    expect(await screen.findByText(/Mengaktifkan/)).toBeInTheDocument();
+    await waitFor(() => expect(dialog).toHaveTextContent(/Mengaktifkan/));
   });
 
   test('fase memeriksa bundel tidak membuka dialog dan tidak memunculkan chip', async () => {
@@ -57,7 +58,52 @@ describe('BundleSyncDialog', () => {
     act(() => bridge.emitBundle({ state: 'syncing', phase: 'manifest' }));
     await waitFor(() => expect(bridge.bundleCalls.status).toBeGreaterThan(0));
     expect(screen.queryByRole('alertdialog')).toBeNull();
-    expect(screen.queryByRole('status')).toBeNull();
+    expect(screen.queryByRole('button', { name: /Bundel Country Lock/ })).toBeNull();
+    expect(screen.getByRole('status')).toBeEmptyDOMElement();
+  });
+
+  test('hasil sukses tampil di dialog yang sama dan ditutup lewat Tutup', async () => {
+    render(<Harness bridge={bridge} />);
+    act(() => bridge.emitBundle(DOWNLOAD));
+    await screen.findByRole('alertdialog');
+    act(() => bridge.emitBundle({ state: 'ok', phase: null, progress: null, activeNumber: 2 }));
+    const dialog = await screen.findByRole('alertdialog', { name: 'Sinkron selesai' });
+    expect(dialog).toHaveTextContent('Bundel nomor 2 dipakai');
+    expect(screen.queryByRole('progressbar')).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Tutup' }));
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+  });
+
+  test('hasil menyebut bundel yang menunggu inject selesai', async () => {
+    render(<Harness bridge={bridge} />);
+    act(() => bridge.emitBundle(DOWNLOAD));
+    await screen.findByRole('alertdialog');
+    act(() => bridge.emitBundle({ state: 'ok', phase: null, progress: null, readyNumber: 3 }));
+    expect(await screen.findByRole('alertdialog', { name: 'Sinkron selesai' })).toHaveTextContent(
+      'Bundel nomor 3 sudah diunduh dan dipakai setelah inject yang berjalan selesai',
+    );
+  });
+
+  test('hasil gagal memuat sebabnya dan boleh ditutup dengan Esc', async () => {
+    render(<Harness bridge={bridge} />);
+    act(() => bridge.emitBundle(DOWNLOAD));
+    await screen.findByRole('alertdialog');
+    act(() =>
+      bridge.emitBundle({ state: 'error', error: 'UNAVAILABLE', phase: null, progress: null }),
+    );
+    expect(
+      await screen.findByRole('alertdialog', { name: 'Sinkron belum berhasil' }),
+    ).toHaveTextContent('Tidak dapat menghubungi server');
+    await userEvent.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+  });
+
+  test('sinkron yang tak pernah membuka dialog tidak menampilkan hasil', async () => {
+    render(<Harness bridge={bridge} />);
+    act(() => bridge.emitBundle({ state: 'syncing', phase: 'manifest' }));
+    act(() => bridge.emitBundle({ state: 'ok', phase: null, progress: null }));
+    await waitFor(() => expect(bridge.bundleCalls.status).toBeGreaterThan(0));
+    expect(screen.queryByRole('alertdialog')).toBeNull();
   });
 
   test('terkunci: tanpa tombol batal, Esc dan klik luar tidak menutup', async () => {
@@ -91,6 +137,8 @@ describe('BundleSyncDialog', () => {
     await waitFor(() =>
       expect(screen.queryByRole('button', { name: /Bundel Country Lock/ })).toBeNull(),
     );
+    // Hasil sinkron yang dijalankan di background tidak memunculkan dialog lagi.
+    expect(screen.queryByRole('alertdialog')).toBeNull();
   });
 
   test('memasang ulang halaman saat sinkron masih berjalan membuka dialog lagi', async () => {

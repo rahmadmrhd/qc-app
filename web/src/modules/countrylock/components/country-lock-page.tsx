@@ -1,7 +1,7 @@
 import type { QcBridge } from '@countrylock/bridge-contract';
 import type { Brand } from '@countrylock/script-template';
 import { canInject } from '@countrylock/session-machine';
-import { ClipboardList, KeyRound, TriangleAlert } from 'lucide-react';
+import { ClipboardList, KeyRound, RefreshCw, TriangleAlert } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { LinkField } from '@/components/link-field';
 import { HeadroomBar, HeadroomFrame } from '@/components/page/headroom-bar';
@@ -40,6 +40,7 @@ import { DraftSummary } from './draft-summary';
 import { InjectProgressDialog } from './inject-progress-dialog';
 import { MultiPanel } from './multi-panel';
 import { RecordDialog } from './record-dialog';
+import { UpdateAppButton } from './update-app-button';
 
 export { AUTO_INJECT_WARNING };
 
@@ -109,7 +110,7 @@ export function CountryLockPage({
   const target = useInjectTarget(catalog.snapshot?.catalog ?? null, tipe?.id ?? null);
   // Tipe hanya ada bila katalog aktif di build ini; tanpa itu Merk dan Firmware dipilih manual seperti biasa.
   const showTipe = catalog.supported && catalog.status?.state !== 'disabled';
-  // BU/Lokasi ikut katalog offline (UI ini hanya berjalan di jembatan v8 ke atas, `UI_MIN_BRIDGE_VERSION`).
+  // BU/Lokasi ikut katalog offline.
   const showTarget = showTipe;
   // Semua field yang berlaku wajib terisi sebelum inject, termasuk Auto Inject (keputusan pemilik 2026-11-18).
   const missing = [
@@ -158,6 +159,23 @@ export function CountryLockPage({
             <h1 className="text-xl font-semibold">Country Lock</h1>
             {bundle ? (
               <span className="text-xs text-muted-foreground">Bundel nomor {bundle.number}</span>
+            ) : null}
+            {/* Tombol manual (memaksa sinkron); tanpa bundel tombolnya ada di keadaan kosong. */}
+            {bundle && bundleStatus?.state !== 'disabled' ? (
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                color="primary"
+                className="self-center"
+                disabled={bundleStatus?.state === 'syncing'}
+                onClick={actions.syncBundle}
+              >
+                <RefreshCw
+                  className={bundleStatus?.state === 'syncing' ? 'animate-spin' : undefined}
+                />
+                {bundleStatus?.state === 'syncing' ? 'Menyinkronkan...' : 'Sinkronkan sekarang'}
+              </Button>
             ) : null}
           </div>
           <div className="flex items-center gap-2">
@@ -208,6 +226,11 @@ export function CountryLockPage({
               <AlertDescription>
                 {syncError} Bundel nomor {bundle.number} tetap dipakai.
               </AlertDescription>
+              {bundleStatus?.error === 'APP_TOO_OLD' && bridge.app ? (
+                <div className="col-start-2 pt-2">
+                  <UpdateAppButton bridge={bridge} size="sm" />
+                </div>
+              ) : null}
             </Alert>
           ) : null}
 

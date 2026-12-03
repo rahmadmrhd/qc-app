@@ -123,6 +123,31 @@ describe('CountryLockPage', () => {
     expect(screen.getByRole('combobox', { name: 'Merk' })).toBeInTheDocument();
   });
 
+  test('tombol sinkron di baris judul memaksa sinkron; nonaktif selama menyinkronkan; hilang bila nonaktif', async () => {
+    const { bridge } = setup();
+    await screen.findByRole('combobox', { name: 'Merk' });
+    await userEvent.click(screen.getByRole('button', { name: 'Sinkronkan sekarang' }));
+    expect(bridge.bundleSyncForced).toEqual([false, true]);
+    act(() => bridge.emitBundle({ state: 'syncing', phase: 'manifest' }));
+    expect(screen.getByRole('button', { name: 'Menyinkronkan...' })).toBeDisabled();
+    act(() => bridge.emitBundle({ state: 'disabled', phase: null }));
+    expect(screen.queryByRole('button', { name: /Sinkronkan sekarang|Menyinkronkan/ })).toBeNull();
+  });
+
+  test('bundel lama dipakai karena aplikasi terlalu lama: peringatan memuat Perbarui aplikasi', async () => {
+    const update = vi.fn(async () => ({ status: 'up-to-date' as const, message: 'Sudah terbaru' }));
+    setup({
+      app: { update },
+      bundle: {
+        status: async () => createFakeBundleStatus({ state: 'error', error: 'APP_TOO_OLD' }),
+        sync: async () => createFakeBundleStatus({ state: 'error', error: 'APP_TOO_OLD' }),
+      },
+    });
+    await userEvent.click(await screen.findByRole('button', { name: 'Perbarui aplikasi' }));
+    expect(update).toHaveBeenCalledTimes(1);
+    expect(await screen.findByText('Sudah terbaru')).toBeInTheDocument();
+  });
+
   test('tombol Inject nonaktif sebelum firmware dipilih dan serial terbaca', async () => {
     setup();
     await screen.findByRole('combobox', { name: 'Merk' });
