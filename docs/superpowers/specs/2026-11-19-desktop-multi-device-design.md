@@ -20,13 +20,15 @@ Pemilik produk ingin desktop QC setara aplikasi WPF lama (G2 spek induk, "fitur 
 
 Sebagian rumusan di bawah tidak lagi sesuai kode; rujukan yang berlaku `2026-11-28-country-lock-sync-bundel-design.md` (catatan fase 2).
 
-- Tombol "Siapkan bridge router", kanal `multi.prepareBridge`, port `ensureBridgePorts()`, dan blokir dua arah yang menyertainya (dua butir keputusan 2026-11-19 tentang bridge di atas, §1, §2, §3) **dibuang di fase 2**; bridge Multi disiapkan manual di router sampai klien REST untuk bridge dibangun (fase 5). Ini dikerjakan sesuai rencana fase 2 dan **masih menunggu persetujuan pemilik** (tercatat di spek bundel).
+- Tombol "Siapkan bridge router", kanal `multi.prepareBridge`, port `ensureBridgePorts()`, dan blokir dua arah yang menyertainya (dua butir keputusan 2026-11-19 tentang bridge di atas, §1, §2, §3) **dibuang di fase 2**; bridge Multi disiapkan manual di router sampai klien REST untuk bridge dibangun (fase 5). **Disetujui pemilik produk 2026-12-03** (spek bundel §9 butir 20).
+- **Satu per satu untuk Tipe tanpa "Boleh inject paralel"** (keputusan pemilik 2026-12-03, spek bundel §9 butir 17): batas concurrency 1-32 di bawah hanya berlaku bila Tipe batch dicentang. Penanda `parallel` diisi proses utama dari katalog lokal, tidak diterima dari renderer.
+- **Inject ditahan selama bundel diunduh** (keputusan pemilik 2026-12-03, spek bundel §9 butir 18): alasannya dikirim lewat `setBlocked` yang sama dengan blokir draft (alasan bundel didahulukan selama berlaku).
 - Pengaturan, kredensial bawaan, dan skrip Multi tidak lagi dari `config.QC` atau paket skrip, melainkan dari profil Merk berdriver `ubiquiti` di bundel aktif; konfigurasi mulai membawa `brandId` Tipe.
 
 ## Tujuan
 
 1. Memindai DHCP lease router jump, mengenali perangkat dari **MAC** (bukan IP), dan menampilkannya dalam tabel dengan status yang diperbarui terus (L4.3, L4.4).
-2. Inject paralel (1 sampai 32, bawaan 4) lewat antrean; aksi Inject All, Stop Antrean, Cancel All; Auto Inject; perangkat yang sudah Selesai atau serialnya sudah ada di draft tidak di-inject ulang otomatis, dan Inject All juga melewatinya (inject manual per perangkat tetap boleh; keputusan pemilik 2026-11-19, lihat "Keputusan pemilik").
+2. Inject paralel (1 sampai 32, bawaan 4; satu per satu bila Tipe batch tidak dicentang "Boleh inject paralel", keputusan pemilik 2026-12-03) lewat antrean; aksi Inject All, Stop Antrean, Cancel All; Auto Inject; perangkat yang sudah Selesai atau serialnya sudah ada di draft tidak di-inject ulang otomatis, dan Inject All juga melewatinya (inject manual per perangkat tetap boleh; keputusan pemilik 2026-11-19, lihat "Keputusan pemilik").
 3. Hasil sukses masuk ke draft lewat jalur yang sama dengan mode tunggal (`useDraftRows.addInjected`), tanpa kehilangan baris walau jendela dimuat ulang saat inject berjalan.
 4. Mengganti dua cacat aplikasi lama yang tercatat di spek induk: retry tanpa batas saat kredensial habis (legacy §10 butir 6) dan semafor yang diganti di tengah inject (butir 5).
 
@@ -85,7 +87,7 @@ Saat inject sukses, engine membuat peristiwa `injected` `{eventId, mac, serial, 
 ### 5. UI renderer (`web/src/modules/countrylock/`)
 
 - Tombol mode **Tunggal | Multi-Device** di baris judul halaman Country Lock (Multi hanya bila jembatan >= 9 dan paket memuat merk Ubiquiti). Memilih Multi menampilkan form Multi menggantikan kartu "Perangkat"; ringkasan draft, tombol Catat Serial Number, dan dialognya tetap sama.
-- Form Multi: Merk (Ubiquiti, tetap), Tipe, Firmware, Business Unit, Lokasi (komponen yang sama dengan mode tunggal, `LinkField`), Concurrent (1 sampai 32), Exclude IP, Auto Inject (dengan konfirmasi yang sama). Tipe/Firmware/BU/Lokasi **terkunci selama mode Multi berjalan**; mengubahnya berarti Hentikan dulu (konfigurasi batch tetap satu).
+- Form Multi: Merk (Ubiquiti, tetap), Tipe, Firmware, Business Unit, Lokasi (komponen yang sama dengan mode tunggal, `LinkField`), Concurrent (1 sampai 32; bila Tipe terpilih tidak dicentang "Boleh inject paralel", form menulis bahwa perangkat diproses satu per satu dan pilihan operator tetap disimpan, keputusan pemilik 2026-12-03), Exclude IP, Auto Inject (dengan konfirmasi yang sama). Tipe/Firmware/BU/Lokasi **terkunci selama mode Multi berjalan**; mengubahnya berarti Hentikan dulu (konfigurasi batch tetap satu).
 - Tombol: Mulai/Hentikan mode, Scan, Siapkan bridge router, Inject All, Stop Antrean, Cancel All. Lencana ringkasan yang bisa diklik untuk menyaring (Menunggu, Antri, Inject, Selesai, Gagal) dan teks "N perangkat (M aktif)" (L4.5).
 - Tabel perangkat (kartu pada layar sempit): titik ping, MAC, IP, Model, Serial, Negara, sumber kredensial, status berwarna, aksi per baris (Inject/Retry atau Cancel), baris log yang dapat dilipat, tombol "Buka web" yang memanggil peramban sistem untuk `https://<ip>` (hanya IP dari snapshot, divalidasi di main).
 - Panel antrean kredensial: tombol `+` menambah kredensial manual tanpa duplikat (L4.6); menambah memicu percobaan ulang perangkat `waiting` yang menunggu kredensial.

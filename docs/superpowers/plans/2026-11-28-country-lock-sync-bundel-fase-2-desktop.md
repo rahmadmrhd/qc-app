@@ -22,7 +22,7 @@
 - Bahasa teks UI santai dan umum; "Serial Number" ditulis lengkap pada judul. Komponen web wajib kit (`ListPage`/dialog kit, `Alert color`, `ActionButton`); dilarang `<select>` dan `<input type="file">` baru.
 - Verifikasi akhir per tugas: tes terarah paket yang disentuh. Tugas 5-7 memutus kompilasi paket lain sampai serah-terima berikutnya selesai (lihat catatan tiap tugas); `bun run check` penuh hanya di akhir Tugas 8.
 
-## Rulings (keputusan perancang; pemilik dapat membalik, lihat daftar "Menunggu persetujuan" di akhir)
+## Rulings (keputusan perancang; butir yang butuh pemilik ada di daftar "Menunggu persetujuan" di akhir, disetujui 2026-12-03)
 
 1. **Penyimpanan beralamat-isi.** Berkas disimpan `blobs/<sha256>` (dedup antarversi, nama Windows tak pernah berasal dari jalur manifest sehingga bebas bentrok huruf besar/kecil, ADS, nama cadangan, batas 260 karakter). Yang dipertahankan: bundel aktif + sebelumnya (+ `ready` bila ada); sisanya dibuang `prune`. Tanpa batas ukuran total tambahan (batas per berkas sudah dijaga server dan pengurai).
 2. **Pergantian.** Sinkron yang sukses menulis `state.ready = <nomor>`; `BundleSession.refresh()` mempromosikan `ready` → `active` (aktif lama → `previous`) hanya bila `isBusy()` false (inject/Multi/prepare tidak berjalan). `ensure()` memanggil `refresh()` lebih dulu. Satu batch tak pernah memegang dua bundel.
@@ -231,7 +231,9 @@ Catatan: `web/` belum kompilasi sampai Tugas 7.
 - **Konsistensi tipe:** `BundleStatus`/`BundleDto` (Tugas 2) dipakai Tugas 3, 5, 6, 7; `LoadedBundle`/`BundleSession`/`BundleError` (Tugas 4) dipakai Tugas 6; `planInject` input (Tugas 5) dipakai Tugas 6; kanal `bundleGet|bundleSync|bundleStatus` + `BUNDLE_CHANGE_EVENT` konsisten Tugas 5-7.
 - **Review Focus** terpetakan: 1 → Tugas 3 (e, f, d, n), 2 → Tugas 3 (m) dan Tugas 4, 3 → Tugas 4 dan 6, 4 → Tugas 3 (g, h, j) dan Tugas 7 (`BundleEmptyState`), 5 → Tugas 1.
 
-## Menunggu persetujuan pemilik (sebelum eksekusi)
+## Menunggu persetujuan pemilik (sebelum eksekusi): DISETUJUI 2026-12-03
+
+Pemilik produk menyetujui kelima butir di bawah pada 2026-12-03 (spek bundel §9 butir 20). Butir 1 disetujui apa adanya (tombol dihapus sampai fase 5, alternatif tidak dipilih). Butir 5 berarti rilis desktop fase 2 ditahan sampai bundel v1 terbit. Pada tanggal yang sama pemilik juga memutuskan tiga temuan review akhir (spek §9 butir 17-19): Tipe tanpa "Boleh inject paralel" diproses satu per satu di Multi, memulai inject dikunci selama bundel diunduh, dan galat berkas lokal dilaporkan `DISK`.
 
 1. **Tombol "Siapkan bridge" Multi dihapus sampai fase 5** (Ruling 4): konsekuensinya bridge Multi disiapkan manual di router selama jeda fase 2 sampai 5. Alternatif: tahan rilis desktop fase 2 sampai fase 5 siap.
 2. **Rotasi bridge mode tunggal dimatikan sementara** (`interfaceCount = 0`), karena datanya (`interfaceList`) tidak ada di skema baru.
