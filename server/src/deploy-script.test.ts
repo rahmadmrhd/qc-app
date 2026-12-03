@@ -775,7 +775,57 @@ describe('deploy.sh: pagar downgrade skema', () => {
     expect(guardCalls()).toEqual([]);
   });
 
-  test('nama migrasi tercatat yang tak sah (bukan NNNN_nama.sql) ditolak walau ada kata izin, tanpa menjalankan nama itu', async () => {
+  // Format nama baru YYYYMMDDHHMMSS_nama.sql (penamaan migrasi berstempel waktu): pagar harus memperlakukannya sama
+  // dengan format lama (kata izin berlaku, penanda contract tetap mutlak), bukan menolaknya sebagai "nama tidak sah".
+  const M_STAMP = '20261203120000_tambah_x.sql';
+
+  test('migrasi berformat baru yang dilewati: dengan kata izin lolos dan dibaca dari image berjalan', async () => {
+    setApplied([M1, M_STAMP]);
+    setImage(SHA_NEW, [M1]);
+    setFirstLine(M_STAMP, '-- tambah x');
+    const result = await run(`deploy staging ${SHA_NEW}${ALLOW}`);
+    expect(result.code).toBe(0);
+    expect(result.out).toContain(M_STAMP);
+    expect(guardCalls().some((l) => l.includes('qc-app:tag-lama') && l.includes(M_STAMP))).toBe(
+      true,
+    );
+  });
+
+  test('migrasi berformat baru yang dilewati: tanpa kata izin kode 6', async () => {
+    setApplied([M1, M_STAMP]);
+    setImage(SHA_NEW, [M1]);
+    setFirstLine(M_STAMP, '-- tambah x');
+    const result = await run(`deploy staging ${SHA_NEW}`);
+    expect(result.code).toBe(6);
+    expect(result.out).toContain(M_STAMP);
+    expect(calls()).not.toContain(' up ');
+  });
+
+  test('migrasi berformat baru berpenanda -- qc:contract ditolak walau ada kata izin', async () => {
+    setApplied([M1, M_STAMP]);
+    setImage(SHA_NEW, [M1]);
+    setFirstLine(M_STAMP, '-- qc:contract');
+    const result = await run(`deploy staging ${SHA_NEW}${ALLOW}`);
+    expect(result.code).toBe(6);
+    expect(calls()).not.toContain(' up ');
+  });
+
+  test('nama berformat baru yang salah bentuk (13 atau 15 digit, huruf besar, ;) ditolak walau berizin, tanpa dijalankan', async () => {
+    for (const bad of [
+      '2026120312000_a.sql',
+      '202612031200000_a.sql',
+      '20261203120000_A.sql',
+      '20261203120000_a.sql;id',
+    ]) {
+      setApplied([M1, bad]);
+      setImage(SHA_NEW, [M1]);
+      const result = await run(`deploy staging ${SHA_NEW}${ALLOW}`);
+      expect(result.code, bad).toBe(6);
+      expect(guardCalls().some((l) => l.includes(bad))).toBe(false);
+    }
+  });
+
+  test('nama migrasi tercatat yang tak sah (bukan NNNN_nama.sql atau YYYYMMDDHHMMSS_nama.sql) ditolak walau ada kata izin, tanpa menjalankan nama itu', async () => {
     for (const bad of ['../x.sql', '0001_A.sql', 'x.sql', '0001_a.sql;id']) {
       setApplied([M1, bad]);
       setImage(SHA_NEW, [M1]);

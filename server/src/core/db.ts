@@ -76,8 +76,10 @@ const ER_DEADLOCK = 1213;
 const ER_LOCK_WAIT_TIMEOUT = 1205;
 const ER_DATA_OUT_OF_RANGE = 1690;
 
+// Petunjuk untuk operator/pengembang: hanya masuk log dan keluaran start (boot.ts); klien selalu menerima
+// `DB_UNAVAILABLE_MESSAGE` (router.ts) tanpa petunjuk ini.
 const UNAVAILABLE_HINT =
-  'Database tidak terjangkau. Pastikan MariaDB berjalan (dev/test: jalankan `bun run db:tunnel` di terminal lain).';
+  'Database tidak terjangkau. Pastikan MariaDB berjalan (dev/test: `bun run qc doctor` memeriksa penyebabnya; DB lokal: `bun run qc db:up` (Docker) atau `bun run qc db:provision` (tanpa Docker); khusus pemilik: `bun run db:tunnel` di terminal lain).';
 
 interface RawError {
   errno?: unknown;
@@ -160,12 +162,21 @@ async function retryConnect<T>(work: () => Promise<T>): Promise<T> {
   }
 }
 
-function connectionOptions(config: DbConfig) {
+/**
+ * Host untuk driver: `URL.hostname` mengembalikan IPv6 literal bertanda kurung (`[::1]`), sedangkan mysql2 (net.connect)
+ * hanya menerima alamat tanpa kurung, jadi kurungnya dibuang.
+ */
+function driverHost(hostname: string): string {
+  return hostname.startsWith('[') && hostname.endsWith(']') ? hostname.slice(1, -1) : hostname;
+}
+
+/** Opsi koneksi mysql2 dari URL basis data (diekspor untuk tes; murni, tanpa koneksi). */
+export function connectionOptions(config: DbConfig) {
   const u = new URL(config.url);
   const fromPath = decodeURIComponent(u.pathname.replace(/^\//, ''));
   const database = config.database ?? (fromPath || undefined);
   return {
-    host: u.hostname,
+    host: driverHost(u.hostname),
     port: u.port ? Number(u.port) : 3306,
     user: decodeURIComponent(u.username),
     password: decodeURIComponent(u.password),

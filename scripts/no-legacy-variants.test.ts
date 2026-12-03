@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
+import { expectNoViolations } from './guard-hints';
 import { stripComments } from './strip-comments';
 
 // Penutup redesain (spek 2026-11-20 §6.1, rencana fase 4d Task 5): Button, Badge, dan Alert memakai `color` x
@@ -59,8 +60,14 @@ function hasColorProp(tag: string): boolean {
   return /(?:^|\s)color=/.test(tag) || /\{\.\.\./.test(tag);
 }
 
-function violationsIn(source: string): string[] {
-  const out: string[] = [];
+/** Satu pelanggaran: nomor baris (mulai 1) dan uraiannya. */
+interface Violation {
+  line: number;
+  text: string;
+}
+
+function violationsIn(source: string): Violation[] {
+  const out: Violation[] = [];
   for (const m of source.matchAll(/<([A-Z][A-Za-z0-9]*)(?=[\s/>])/g)) {
     if (!CHECKED.has(m[1] as string)) continue;
     const start = (m.index ?? 0) + m[0].length;
@@ -70,9 +77,9 @@ function violationsIn(source: string): string[] {
     const literals = literalsIn(value);
     const line = source.slice(0, m.index).split('\n').length;
     const legacy = literals.find((l) => LEGACY.includes(l));
-    if (legacy) out.push(`${m[1]} variant="${legacy}" (baris ${line})`);
+    if (legacy) out.push({ line, text: `${m[1]} variant="${legacy}"` });
     else if (literals.some((l) => NEED_COLOR.includes(l)) && !hasColorProp(tag))
-      out.push(`${m[1]} variant="${literals.join('|')}" tanpa color (baris ${line})`);
+      out.push({ line, text: `${m[1]} variant="${literals.join('|')}" tanpa color` });
   }
   // Pemanggilan fungsi kelas: buttonVariants({ variant: 'ghost' }) / badgeVariants(...)
   for (const m of source.matchAll(/\b(?:button|badge)Variants\(\s*\{([^}]*)\}/g)) {
@@ -81,9 +88,9 @@ function violationsIn(source: string): string[] {
     const vname = v?.[1];
     if (!vname) continue;
     const line = source.slice(0, m.index).split('\n').length;
-    if (LEGACY.includes(vname)) out.push(`variants() variant "${vname}" (baris ${line})`);
+    if (LEGACY.includes(vname)) out.push({ line, text: `variants() variant "${vname}"` });
     else if (NEED_COLOR.includes(vname) && !/\bcolor:/.test(body))
-      out.push(`variants() variant "${vname}" tanpa color (baris ${line})`);
+      out.push({ line, text: `variants() variant "${vname}" tanpa color` });
   }
   return out;
 }
@@ -105,7 +112,17 @@ test('tak ada pemakai varian lama Button/Badge/Alert di web/src', () => {
   const violations: string[] = [];
   for (const file of walk(join(ROOT, SCAN_DIR))) {
     const source = stripComments(readFileSync(file, 'utf8'));
-    for (const v of violationsIn(source)) violations.push(`${relative(ROOT, file)}: ${v}`);
+    for (const v of violationsIn(source)) {
+      violations.push(`${relative(ROOT, file).split(sep).join('/')}:${v.line}: ${v.text}`);
+    }
   }
-  expect(violations).toEqual([]);
+  expectNoViolations(violations, {
+    summary: 'Varian lama Button/Badge/Alert (atau varian gaya tanpa color) dilarang di web/src',
+    fix: [
+      'varian shadcn lama (default, destructive, secondary) sudah tidak ada: pakai color x variant, mis. <Button color="primary" variant="solid">, <Button color="destructive" variant="outline">, <Badge color="success" variant="soft">',
+      "variant outline/ghost/link WAJIB menyebut color (primary, secondary, success, warning, info, destructive); untuk fungsi kelas: buttonVariants({ variant: 'ghost', color: 'secondary' })",
+      'aksi umum (Simpan, Batal, Hapus, dst.) lebih baik memakai ActionButton (web/src/components/action-button.tsx); definisi gaya: web/src/components/ui/variant-style.ts',
+    ],
+    id: 'legacy-variants',
+  });
 });

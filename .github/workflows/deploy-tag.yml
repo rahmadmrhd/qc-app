@@ -193,7 +193,7 @@ jobs:
               skipped=$(jq -rn --argjson a "$applied" --argjson b "$target" '($a - $b)[]')
               while IFS= read -r name; do
                 [ -n "$name" ] || continue
-                [[ $name =~ ^[0-9]{4}_[a-z0-9_]+\.sql$ ]] || continue
+                [[ $name =~ ^([0-9]{4}|[0-9]{14})_[a-z0-9_]+\.sql$ ]] || continue
                 line=$(gh api -H "Accept: application/vnd.github.raw" "repos/$REPO/contents/server/migrations/$name?ref=$deployed" | sed -n 1p) || continue
                 first_lines=$(jq -c --arg k "$name" --arg v "${line%$'\r'}" '. + {($k): $v}' <<< "$first_lines")
               done <<< "$skipped"

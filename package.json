@@ -26,7 +26,8 @@
     "test": "bun run scripts/test-scripts.ts && bun run --cwd shared test && bun run --cwd server test && bun run --cwd web test && bun run --cwd countrylock test && bun run --cwd desktop test",
     "check": "bun run typecheck && bun run lint && bun run test",
     "db:seed": "bun run --cwd server db:seed",
-    "db:tunnel": "bun run scripts/db-tunnel.ts"
+    "db:tunnel": "bun run scripts/db-tunnel.ts",
+    "qc": "bun run scripts/cli/main.ts"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.5.15",

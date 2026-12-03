@@ -8,6 +8,7 @@ import { join, relative } from 'node:path';
 import { listAuditPage } from '@server/modules/access/service';
 import { createTestEnv } from '@server-test/test-env';
 import { AUDIT_NON_ENTITY_ACTIONS, auditTargetKind } from '@shared/audit';
+import { expectNoViolations } from '../../../scripts/guard-hints';
 import { writeAudit } from './audit';
 
 const ROOT = join(import.meta.dir, '..');
@@ -103,6 +104,27 @@ function auditLiterals(): AuditLiteral[] {
   return found;
 }
 
+/** Gagal bila ada penulis audit entitas ber-View (atau beraksi dari variabel) tanpa `targetId`. */
+function expectTargetIds(literals: readonly AuditLiteral[]): void {
+  const missing = literals
+    .filter((entry) =>
+      entry.actions.length === 0
+        ? true // `action` dari variabel: wajib membawa targetId
+        : entry.actions.some((action) => auditTargetKind(action) !== undefined),
+    )
+    .filter((entry) => !/\btargetId:/.test(entry.body))
+    .map((entry) => `${entry.file}:${entry.line} (${entry.actions.join(' | ') || 'variabel'})`);
+  expectNoViolations(missing, {
+    summary:
+      'Penulis audit entitas ber-View tanpa targetId (entri Log Audit tidak tertaut ke View dan log aktivitas record itu)',
+    fix: [
+      'tambahkan targetId: <id record> pada objek yang dikirim ke writeAudit di berkas:baris itu ("variabel" = action dari variabel, tetap wajib ber-targetId)',
+      'bila aksinya memang bukan perubahan pada record ber-View, daftarkan di AUDIT_NON_ENTITY_ACTIONS (shared/audit.ts)',
+    ],
+    id: 'activity-wiring',
+  });
+}
+
 describe('auditTargetKind', () => {
   test('memetakan awalan aksi ke jenis entitas', () => {
     expect(auditTargetKind('brand.update')).toBe('brand');
@@ -142,15 +164,20 @@ describe('penulis audit entitas membawa targetId', () => {
   });
 
   test('setiap penulis audit berawalan entitas ber-View memuat targetId', () => {
-    const missing = literals
-      .filter((entry) =>
-        entry.actions.length === 0
-          ? true // `action` dari variabel: wajib membawa targetId
-          : entry.actions.some((action) => auditTargetKind(action) !== undefined),
-      )
-      .filter((entry) => !/\btargetId:/.test(entry.body))
-      .map((entry) => `${entry.file}:${entry.line} (${entry.actions.join(' | ') || 'variabel'})`);
-    expect(missing).toEqual([]);
+    expectTargetIds(literals);
+  });
+
+  test('pesan gagal menyebut berkas:baris, cara memperbaiki, dan rinciannya', () => {
+    const body = "{ actor: a, action: 'brand.update', target: t }";
+    const file = 'server/src/modules/x/service.ts';
+    expect(() =>
+      expectTargetIds([
+        { file, line: 7, body, actions: ['brand.update'] },
+        { file, line: 9, body, actions: [] },
+      ]),
+    ).toThrow(
+      /service\.ts:7 \(brand\.update\)[\s\S]*service\.ts:9 \(variabel\)[\s\S]*Cara memperbaiki: [\s\S]*Rincian: docs\/dev\/guards\.md#activity-wiring/,
+    );
   });
 });
 

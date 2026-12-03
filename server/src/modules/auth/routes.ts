@@ -22,6 +22,8 @@ import {
   HANDOFF_INVALID_MESSAGE,
   HANDOFF_TICKET_MAX_LENGTH,
 } from '@server/modules/desktop/handoff';
+import { DEV_PEER_HEADER } from '@shared/dev-peer';
+import type { Context } from 'hono';
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import { Hono } from 'hono/tiny';
 import {
@@ -46,6 +48,63 @@ type DesktopAuthError = (typeof DESKTOP_AUTH_ERRORS)[number];
 /** Port loopback hanya dari cookie bertanda tangan (sudah divalidasi); host SELALU literal 127.0.0.1. */
 function desktopTarget(desktop: { port?: number }): string {
   return desktop.port === undefined ? 'qc://auth' : `http://127.0.0.1:${desktop.port}/callback`;
+}
+
+/** Bahan penilaian dev-login (dipisah dari `Context` agar predikatnya murni dan dapat diuji tanpa DB). */
+export interface DevLoginProbe {
+  /** `DEV_LOGIN_EMAIL` dari konfigurasi (`server/.env`; ditolak `loadConfig` di produksi/origin non-lokal). */
+  devLoginEmail: string | undefined;
+  /** Alamat peer TCP (bukan header). */
+  peerAddress: string | undefined;
+  /** Header `CF-Connecting-IP`: ada = permintaan melewati reverse proxy. */
+  cfConnectingIp: string | undefined;
+  /** Header `x-qc-dev-peer` dari proxy dev Vite: alamat peminta ASLI. Tidak ada = tidak lewat proxy itu. */
+  devPeer: string | undefined;
+  /** URL permintaan (hanya hostname-nya yang dipakai). */
+  url: string;
+}
+
+/**
+ * SATU-SATUNYA definisi "dev-login diizinkan", dipakai `/dev-login` DAN `/desktop/start` agar kondisinya tak dapat
+ * menyimpang: `DEV_LOGIN_EMAIL` terisi, peer TCP loopback TANPA `CF-Connecting-IP` (bukan lewat reverse proxy), Host
+ * lokal, dan, bila lewat proxy dev Vite, peminta aslinya juga loopback (`vite --host` meneruskan perangkat lain
+ * dengan peer TCP loopback dan Host lokal; keputusan pemilik 2026-12-03). Host saja tidak cukup: header itu dapat
+ * dikirim siapa pun yang mencapai proses ini. Hasilnya email tetap dari konfigurasi (tak pernah dari parameter
+ * permintaan), atau `null` bila tak diizinkan.
+ */
+export function devLoginEmailOf(probe: DevLoginProbe): string | null {
+  const email = probe.devLoginEmail?.trim();
+  if (!email) return null;
+  const direct = isLoopbackAddress(probe.peerAddress ?? '') && probe.cfConnectingIp === undefined;
+  const fromThisMachine = probe.devPeer === undefined || isLoopbackAddress(probe.devPeer);
+  if (!direct || !fromThisMachine || !isLocalHostname(new URL(probe.url).hostname)) return null;
+  return email;
+}
+
+const devLoginEmail = (c: Context<AppBindings>): string | null =>
+  devLoginEmailOf({
+    devLoginEmail: c.env.DEV_LOGIN_EMAIL,
+    peerAddress: c.env.peerAddress,
+    cfConnectingIp: c.req.header('cf-connecting-ip'),
+    devPeer: c.req.header(DEV_PEER_HEADER),
+    url: c.req.url,
+  });
+
+/** Jawaban dev-login/desktop-dev untuk akun `DEV_LOGIN_EMAIL` yang belum ada (pesan sama di kedua jalur). */
+const devUserMissing = (c: Context<AppBindings>) =>
+  c.json(
+    errorEnvelope('UNAUTHENTICATED', 'DEV_LOGIN_EMAIL belum terdaftar; jalankan bun run db:seed'),
+    404,
+  );
+
+/** Kode sekali pakai ke tujuan callback desktop (loopback atau `qc://auth`); dipakai callback Google dan jalur dev. */
+async function redirectWithDesktopCode(
+  c: Context<AppBindings>,
+  desktop: { challenge: string; state: string; port?: number },
+  email: string,
+): Promise<Response> {
+  const desktopCode = await issueDesktopCode(c.env, email, desktop.challenge);
+  return c.redirect(`${desktopTarget(desktop)}?code=${desktopCode}&state=${desktop.state}`, 302);
 }
 
 /** Rute `/auth/*` (dipasang di `app.route('/auth', authApp)`). */
@@ -85,7 +144,14 @@ authApp.get('/desktop/start', async (c) => {
   if (port === null) {
     return c.json(errorEnvelope('VALIDATION', 'Parameter login desktop tidak valid'), 400);
   }
-  setCookie(c, DESKTOP_COOKIE, await signDesktopStart(c.env, { challenge, state, port }), {
+  // Kondisi dev-login yang sama persis (`devLoginEmailOf`): lewati Google, terbitkan kode untuk `DEV_LOGIN_EMAIL`.
+  // Jalur ini tanpa interaksi pengguna; risikonya setara `/auth/dev-login` dan diterima pemilik (spek dev-tooling-cli
+  // butir 5, 2026-12-03). Cookie `qc_desktop` TIDAK dipasang di sini: tak ada callback Google yang akan memakainya.
+  const devEmail = devLoginEmail(c);
+  if (devEmail && !(await loadUserContext(c.env, devEmail))) return devUserMissing(c);
+  const start = { challenge, state, ...(port === undefined ? {} : { port }) };
+  if (devEmail) return redirectWithDesktopCode(c, start, devEmail);
+  setCookie(c, DESKTOP_COOKIE, await signDesktopStart(c.env, start), {
     httpOnly: true,
     secure: cookieSecure(c.env),
     sameSite: 'Lax',
@@ -130,10 +196,7 @@ authApp.get('/callback', async (c) => {
   if (!(await loadUserContext(c.env, result.email))) return failLogin('NOT_WHITELISTED');
   // Kirim kode sekali pakai ke loopback `127.0.0.1:<port>` (bila start memberi port) atau `qc://auth`, JANGAN pasang
   // cookie sesi web.
-  if (desktop) {
-    const desktopCode = await issueDesktopCode(c.env, result.email, desktop.challenge);
-    return c.redirect(`${desktopTarget(desktop)}?code=${desktopCode}&state=${desktop.state}`, 302);
-  }
+  if (desktop) return redirectWithDesktopCode(c, desktop, result.email);
   setCookie(c, SESSION_COOKIE, await signSessionToken(c.env, result.email, nowOf(c.env)), {
     httpOnly: true,
     secure: cookieSecure(c.env),
@@ -226,18 +289,9 @@ authApp.post('/logout', (c) => {
  * Menerbitkan cookie sesi untuk email itu bila terdaftar/aktif (atau super admin).
  */
 authApp.get('/dev-login', async (c) => {
-  const email = c.env.DEV_LOGIN_EMAIL?.trim();
-  // Hanya dari mesin yang sama: peer TCP loopback DAN tanpa CF-Connecting-IP (bukan lewat reverse proxy), serta Host
-  // lokal. Host saja tidak cukup: header itu dapat dikirim siapa pun yang mencapai proses ini.
-  const direct =
-    isLoopbackAddress(c.env.peerAddress ?? '') && c.req.header('cf-connecting-ip') === undefined;
-  if (!email || !direct || !isLocalHostname(new URL(c.req.url).hostname)) return c.notFound();
-  if (!(await loadUserContext(c.env, email))) {
-    return c.json(
-      errorEnvelope('UNAUTHENTICATED', 'DEV_LOGIN_EMAIL belum terdaftar; jalankan bun run db:seed'),
-      404,
-    );
-  }
+  const email = devLoginEmail(c);
+  if (!email) return c.notFound();
+  if (!(await loadUserContext(c.env, email))) return devUserMissing(c);
   setCookie(c, SESSION_COOKIE, await signSessionToken(c.env, email, nowOf(c.env)), {
     httpOnly: true,
     secure: cookieSecure(c.env),

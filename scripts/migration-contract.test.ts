@@ -99,6 +99,13 @@ describe('listContractMigrations', () => {
   });
 });
 
+/** Nomor baris pertama pernyataan destruktif di luar komentar (untuk pesan galat), atau 1 bila tak ditemukan. */
+function firstDestructiveLine(sql: string): number {
+  const lines = sql.split('\n');
+  const index = lines.findIndex((line) => !/^\s*--/.test(line) && isDestructive(line));
+  return index === -1 ? 1 : index + 1;
+}
+
 describe('server/migrations: konvensi qc:contract', () => {
   test('ada migrasi yang dibaca (tes tidak kosong)', () => {
     expect(names.length).toBeGreaterThan(20);
@@ -108,23 +115,87 @@ describe('server/migrations: konvensi qc:contract', () => {
     const missing = names.filter(
       (name) => isDestructive(read(name)) && !hasContractMarker(read(name)),
     );
-    expect(missing).toEqual([]);
+    if (missing.length > 0) {
+      throw new Error(
+        `Migrasi destruktif (DROP, RENAME, atau CHANGE) tanpa penanda contract:\n${missing
+          .map((name) => `  - server/migrations/${name}:${firstDestructiveLine(read(name))}`)
+          .join('\n')}\n` +
+          'Cara memperbaiki: tulis `-- qc:contract` PERSIS di baris pertama berkas itu (fase contract: hanya di rilis berikutnya setelah tak ada image yang memakai skema lama; ' +
+          'kerangkanya: bun run qc make:migration <nama> --contract). Bila sebenarnya hanya menambah skema, buang DROP/RENAME/CHANGE-nya (kata di dalam string literal juga terhitung: pindahkan ke komentar).\n' +
+          'Rincian: docs/dev/guards.md#migrations',
+      );
+    }
   });
 
   test('penanda hanya dipasang pada migrasi yang memang destruktif', () => {
     const extra = names.filter(
       (name) => hasContractMarker(read(name)) && !isDestructive(read(name)),
     );
-    expect(extra).toEqual([]);
+    if (extra.length > 0) {
+      throw new Error(
+        `Migrasi berpenanda -- qc:contract tetapi tanpa DROP, RENAME, atau CHANGE di luar komentar:\n${extra
+          .map((name) => `  - server/migrations/${name}:1`)
+          .join('\n')}\n` +
+          'Cara memperbaiki: isi pernyataan contract yang sebenarnya (kerangka kosong tidak boleh ter-commit), atau buang baris `-- qc:contract` bila migrasi ini hanya menambah skema ' +
+          '(penanda pada migrasi yang tidak destruktif menutup jalan downgrade tanpa alasan).\n' +
+          'Rincian: docs/dev/guards.md#migrations',
+      );
+    }
   });
 
-  test('migrasi destruktif yang ada kini: 0002, 0003, 0012, 0030, 0036', () => {
-    expect(listContractMigrations(names, read)).toEqual([
+  // Dua tes di atas tetap hijau bila migrasi lama disunting dengan membuang penanda DAN pernyataan destruktifnya sekaligus.
+  // Karena itu daftar contract berkas bernomor `NNNN_` dikunci di sini. Berkas bernomor sudah beku (migrasi baru memakai
+  // stempel waktu), jadi daftar ini tidak perlu ditambah untuk migrasi baru.
+  test('migrasi lama (NNNN_) berpenanda contract terkunci: 0002, 0003, 0012, 0030, 0036', () => {
+    const frozen = [
       '0002_hapus_sync_rev.sql',
       '0003_hapus_external_id.sql',
       '0012_serial_number.sql',
       '0030_soft_delete_contract.sql',
       '0036_buang_indeks_serials_created_id.sql',
+    ];
+    const actual = listContractMigrations(
+      names.filter((name) => /^\d{4}_/.test(name)),
+      read,
+    );
+    const problems = [
+      ...frozen
+        .filter((name) => !actual.includes(name))
+        .map(
+          (name) =>
+            `server/migrations/${name}:1  kehilangan penanda -- qc:contract (atau berkasnya hilang/ganti nama)`,
+        ),
+      ...actual
+        .filter((name) => !frozen.includes(name))
+        .map(
+          (name) => `server/migrations/${name}:1  migrasi lama yang kini berpenanda -- qc:contract`,
+        ),
+    ];
+    if (problems.length > 0) {
+      throw new Error(
+        `Migrasi lama yang sudah diterapkan berubah status contract:\n${problems
+          .map((problem) => `  - ${problem}`)
+          .join('\n')}\n` +
+          'Cara memperbaiki: kembalikan isi berkas migrasi itu seperti semula (migrasi yang sudah diterapkan tidak boleh disunting; pagar downgrade deploy.sh membaca penandanya dari image). ' +
+          'Perubahan skema = migrasi baru: bun run qc make:migration <nama>.\n' +
+          'Rincian: docs/dev/guards.md#migrations',
+      );
+    }
+  });
+});
+
+describe('penanda contract pada nama berformat baru (YYYYMMDDHHMMSS_nama.sql)', () => {
+  const files: Record<string, string> = {
+    '0050_lama.sql': 'ALTER TABLE a ADD COLUMN IF NOT EXISTS b INT;',
+    '20261203141530_tambah_x.sql': '-- tambah x\nALTER TABLE a ADD COLUMN IF NOT EXISTS x INT;\n',
+    '20261204090000_buang_x.sql': '-- qc:contract\nALTER TABLE a DROP COLUMN x;\n',
+  };
+
+  test('berlaku identik: penanda dibaca dari isi, bukan nama', () => {
+    expect(listContractMigrations(Object.keys(files), (name) => files[name] ?? '')).toEqual([
+      '20261204090000_buang_x.sql',
     ]);
+    expect(isDestructive(files['20261204090000_buang_x.sql'] ?? '')).toBe(true);
+    expect(isDestructive(files['20261203141530_tambah_x.sql'] ?? '')).toBe(false);
   });
 });

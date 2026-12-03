@@ -1,8 +1,9 @@
 import { createDb, toDbError } from '@server/core/db';
+import { type DbEnv, resolveDatabaseUrl } from '@server/core/db-config';
 import { applyMigrations } from '@server/core/migrate';
 import { applySeed } from './seed-data';
 
-/** Satu-satunya skema yang boleh diisi data contoh (dev di VPS; tidak pernah staging/produksi). */
+/** Satu-satunya skema yang boleh diisi data contoh (DB dev: lokal atau VPS pemilik; tidak pernah staging/produksi). */
 export const SEED_DATABASE = 'qc_dev';
 
 export interface SeedArgs {
@@ -22,7 +23,7 @@ export function parseSeedArgs(argv: readonly string[]): SeedArgs {
   return args;
 }
 
-/** Nama database pada `DATABASE_URL` (kosong bila tidak ada). */
+/** Nama database pada URL koneksi (kosong bila tidak ada). */
 export function databaseNameOf(url: string): string {
   return decodeURIComponent(new URL(url).pathname.replace(/^\//, ''));
 }
@@ -31,16 +32,24 @@ export function databaseNameOf(url: string): string {
 export function assertSeedTarget(url: string | undefined): string {
   if (!url?.trim()) {
     throw new Error(
-      'DATABASE_URL belum diatur. Salin server/.env.example menjadi server/.env dan isi DATABASE_URL.',
+      'DATABASE_URL belum diatur (atau DB_HOST, DB_PORT, DB_DATABASE, DB_USERNAME, DB_PASSWORD). Salin server/.env.example menjadi server/.env dan isi konfigurasi DB.',
     );
   }
   const name = databaseNameOf(url.trim());
   if (name !== SEED_DATABASE) {
     throw new Error(
-      `db:seed hanya untuk skema ${SEED_DATABASE} (DATABASE_URL menunjuk skema "${name}"). Data contoh tidak boleh menyentuh database lain.`,
+      `db:seed hanya untuk skema ${SEED_DATABASE} (konfigurasi DB menunjuk skema "${name}"; periksa DB_DATABASE atau DATABASE_URL). Data contoh tidak boleh menyentuh database lain.`,
     );
   }
   return url.trim();
+}
+
+/**
+ * Koneksi sasaran seed dari lingkungan: `DATABASE_URL` atau `DB_HOST`/`DB_PORT`/`DB_DATABASE`/`DB_USERNAME`/`DB_PASSWORD`
+ * (`core/db-config.ts`), lalu wajib menunjuk skema `qc_dev`.
+ */
+export function resolveSeedTarget(env: DbEnv): string {
+  return assertSeedTarget(resolveDatabaseUrl(env));
 }
 
 export function resolveEmail(args: SeedArgs, env: Record<string, string | undefined>): string {
@@ -55,7 +64,7 @@ export function resolveEmail(args: SeedArgs, env: Record<string, string | undefi
 
 async function main(): Promise<void> {
   const args = parseSeedArgs(process.argv.slice(2));
-  const url = assertSeedTarget(process.env.DATABASE_URL);
+  const url = resolveSeedTarget(process.env);
   const email = resolveEmail(args, process.env);
   const db = createDb({ url, connectionLimit: 2 });
   try {
