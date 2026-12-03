@@ -58,6 +58,14 @@ const NON_LIVE_UNIQUE: Record<string, string> = {
   handovers_client_id: 'kunci idempoten simpan ulang (client_id) berlaku juga atas task terhapus',
 };
 
+/**
+ * Indeks pencarian BIASA (tidak unik) yang namanya kebetulan berakhiran `_live`, jadi bukan penjaga keunikan. Hanya
+ * berlaku selama indeksnya tidak unik; indeks `_live` lain yang lupa dibuat UNIK tetap ditolak.
+ */
+const NON_UNIQUE_LIVE: Record<string, string> = {
+  handovers_board_live: 'indeks kinerja papan Serah Terima (migrasi 0032)',
+};
+
 function placeholders(count: number): string {
   return Array.from({ length: count }, () => '?').join(', ');
 }
@@ -84,6 +92,7 @@ test('indeks unik pada tabel soft delete: berakhiran _live ber-kolom akhir delet
   const problems: string[] = [];
   let liveCount = 0;
   for (const [name, index] of byIndex) {
+    if (name in NON_UNIQUE_LIVE && !index.unique) continue;
     if (name.endsWith('_live')) {
       liveCount += 1;
       if (!index.unique) problems.push(`${index.table}.${name}: indeks _live harus UNIK`);
@@ -101,7 +110,8 @@ test('indeks unik pada tabel soft delete: berakhiran _live ber-kolom akhir delet
     throw new Error(
       `Indeks unik tabel soft delete tidak sesuai aturan:\n${problems.map((line) => `  - ${line}`).join('\n')}\n` +
         'Cara memperbaiki: untuk keunikan kunci pada tabel model, buat indeks `<nama>_live` berkolom (kunci..., deleted_at) agar record terhapus tidak menahan kunci (dan petakan namanya di peta konflik modul); ' +
-        'bila keunikan memang harus berlaku juga atas record terhapus, daftarkan nama indeksnya di NON_LIVE_UNIQUE (soft-delete-migration.test.ts) beserta alasannya.\n' +
+        'bila keunikan memang harus berlaku juga atas record terhapus, daftarkan nama indeksnya di NON_LIVE_UNIQUE (soft-delete-migration.test.ts) beserta alasannya; ' +
+        'indeks yang tidak unik jangan diberi akhiran `_live`.\n' +
         'Rincian: docs/dev/guards.md#soft-delete',
     );
   }

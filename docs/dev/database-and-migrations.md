@@ -281,6 +281,7 @@ deleted_by VARCHAR(254) NOT NULL DEFAULT ''
 - `''`, bukan `NULL`, karena `NULL` tidak dijaga indeks unik.
 - Indeks unik yang memuat kunci record diberi akhiran `_live` dan kolom terakhirnya `deleted_at`, mis.
   `UNIQUE KEY contoh_nama_live (nama, deleted_at)`. Nama dasarnya (tanpa `_live`) dipakai peta konflik.
+  Indeks yang tidak unik jangan diberi akhiran itu (satu pengecualian lama: `handovers_board_live`).
 - Tabel anak yang bergantung pada induk ber-soft-delete didaftarkan di `CHILD_PARENTS`
   (`server/src/core/soft-delete-scan.ts`).
 - Baca dengan `${liveWhere('alias')}`; hapus, pulihkan, dan penjaganya memakai helper di `soft-delete.ts`.
