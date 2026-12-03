@@ -312,10 +312,12 @@ interface BundleWrite {
   note: string;
   sourceNumber: number | null;
   guard: ReturnType<typeof draftGuardStmts>;
+  /** Dipesan SEBELUM bundel terakhir dibaca untuk dibandingkan (lihat `reserveBundleNumber`). */
+  reserved: Awaited<ReturnType<typeof reserveBundleNumber>>;
 }
 
 async function writeBundle(env: Env, plan: BundleWrite, actor: ActorRef): Promise<ClBundleDto> {
-  const { number, statements: numberStatements } = await reserveBundleNumber(env.DB);
+  const { number, statements: numberStatements } = plan.reserved;
   const now = nowIso(env);
   const manifest: ClManifest = { ...plan.manifest, number };
   const record: ClBundleRecord = {
@@ -358,8 +360,9 @@ async function writeBundle(env: Env, plan: BundleWrite, actor: ActorRef): Promis
 /**
  * Menerbitkan draf sebagai bundel baru. Ditolak `CONFLICT` bila ada temuan ber-severity error atau draf sama dengan
  * bundel terbit terakhir. Nomor dari penghitung CAS dan penjaga sidik jari draf berada di `batch()` yang sama dengan
- * penulisan; bila penerbit serentak menyela, draf dihitung ulang (yang kalah biasanya menjadi `changed = false` =
- * `CONFLICT`), jadi nomor tidak pernah ganda.
+ * penulisan; nomor dipesan sebelum draf dibandingkan, jadi bundel lain yang terbit di sela itu membatalkan penulisan
+ * dan draf dihitung ulang (yang kalah biasanya menjadi `changed = false` = `CONFLICT`): nomor tidak pernah ganda dan
+ * isi yang sama tidak terbit dua kali.
  */
 export async function publishClBundle(
   env: Env,
@@ -367,6 +370,7 @@ export async function publishClBundle(
   actor: ActorRef,
 ): Promise<ClBundleDto> {
   for (let attempt = 0; attempt < PUBLISH_ATTEMPTS; attempt++) {
+    const reserved = await reserveBundleNumber(env.DB);
     const draft = await computeDraft(env);
     if (draft.hasErrors) {
       throw appError('CONFLICT', 'Draf masih memuat kesalahan. Perbaiki lalu coba lagi.');
@@ -390,6 +394,7 @@ export async function publishClBundle(
           note: input.note,
           sourceNumber: null,
           guard: draftGuardStmts(env.DB, draft.fingerprint),
+          reserved,
         },
         actor,
       );
@@ -418,6 +423,7 @@ export async function reactivateClBundle(
     throw appError('CONFLICT', LEGACY_SCHEMA_MESSAGE);
   }
   for (let attempt = 0; attempt < PUBLISH_ATTEMPTS; attempt++) {
+    const reserved = await reserveBundleNumber(env.DB);
     const latest = await latestBundle(env.DB);
     if (
       latest !== null &&
@@ -446,6 +452,7 @@ export async function reactivateClBundle(
           note: input.note,
           sourceNumber: source.number,
           guard: [],
+          reserved,
         },
         actor,
       );
