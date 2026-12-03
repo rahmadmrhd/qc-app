@@ -84,7 +84,7 @@ export interface SettingsMerge {
   changed: boolean;
 }
 
-/** Menggabungkan `serverUrl` ke settings.json yang ada; kunci lain (mis. `packageDir`) dipertahankan. Berkas rusak = diganti. */
+/** Menggabungkan `serverUrl` ke settings.json yang ada; kunci lain dipertahankan. Berkas rusak = diganti. */
 export function mergeSettings(existing: string | undefined, serverUrl: string): SettingsMerge {
   const parsed = parseObject(existing);
   const text = `${JSON.stringify({ ...(parsed ?? {}), serverUrl }, null, 2)}\n`;

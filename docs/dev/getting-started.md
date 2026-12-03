@@ -190,11 +190,27 @@ bun run qc desktop:dev --dry-run       # hanya tampilkan rencananya
 ```
 
 - Login: tekan tombol masuk di aplikasi (**Masuk dengan Google**). Bila `DEV_LOGIN_EMAIL` terisi dan server ada di mesin ini, server melewati Google dan langsung masuk sebagai akun itu. Akunnya harus sudah ada (`bun run db:seed`); bila belum, peramban hanya menampilkan pesan "DEV_LOGIN_EMAIL belum terdaftar" dan aplikasi tidak diberi tahu. Jalankan seed, lalu tekan tombol masuk lagi.
-- Data aplikasi dev (token, draft, katalog) ada di `server/data/desktop-dev`, terpisah dari aplikasi yang terpasang. Hapus folder itu untuk mulai dari nol.
+- Data aplikasi dev (token, draft, katalog, bundel Country Lock) ada di `server/data/desktop-dev`, terpisah dari aplikasi yang terpasang. Hapus folder itu untuk mulai dari nol.
 - Setelah masuk, menutup jendela hanya menyembunyikannya ke tray. Keluar lewat ikon tray > Keluar, atau `Ctrl+C` di terminal.
-- Pilihan BU, Lokasi, dan Tipe di form inject Country Lock berasal dari katalog. Isi `DESKTOP_CATALOG_TOKEN` (minimal 32 karakter) di `server/.env`, restart server, lalu jalankan ulang `desktop:dev`.
+- `DESKTOP_CATALOG_TOKEN` (minimal 32 karakter) di `server/.env` menyalakan dua hal sekaligus: katalog Tipe (pilihan BU, Lokasi, dan Tipe di form inject) dan sinkron bundel Country Lock. Setelah mengisinya, restart server lalu jalankan ulang `desktop:dev`.
 - Inject sungguhan butuh perangkat dan router jump; tanpa itu kamu hanya bisa menguji sampai formnya.
 - Dikembangkan untuk Windows; platform lain hanya mendapat peringatan.
+
+### Bundel Country Lock di server lokal
+
+Pengaturan, skrip, firmware, dan berkas router datang dari **bundel yang diterbitkan di server**; tidak ada folder paket di komputer. Database baru belum punya bundel, sehingga halaman Country Lock di desktop menampilkan "Belum ada bundel Country Lock".
+
+Terbitkan lewat web (`http://localhost:3000`). Menerbitkan butuh izin Country Lock tingkat Kelola. Pengguna dev bawaan `env:init` memilikinya karena sama dengan `ADMIN_EMAIL` (super admin); peran Admin dari data contoh hanya Lihat.
+
+1. **Country Lock > Berkas**: tambahkan skrip untuk firmware yang akan kamu uji.
+2. **Country Lock > Firmware**: pasang skrip itu pada firmwarenya, lalu hapus firmware lain. Setelah `db:seed` dan server di-start ulang ada 17 firmware bawaan tanpa skrip, dan bundel tidak dapat diterbitkan selama masih ada firmware tanpa skrip.
+3. **Country Lock > Pengaturan**: isi dan simpan (ini membuat `settings.json`), termasuk profil untuk tiap Merk yang firmwarenya tersisa.
+4. **Country Lock > Bundel > Terbitkan**.
+5. Di aplikasi desktop, tekan **Sinkronkan sekarang**.
+
+Pengaturan dan skrip disimpan di database, jadi tidak butuh Google. Mengunggah berkas biner (misalnya berkas router) butuh Google (bagian 8).
+
+`db:seed` mengosongkan bundel dan firmware di database. Sesudahnya terbitkan ulang, dan hapus `server/data/desktop-dev` agar aplikasi tidak memakai sisa bundel lama.
 
 ## 8. Yang tidak jalan tanpa konfigurasi tambahan
 
@@ -205,7 +221,7 @@ Aplikasi tetap bisa dipakai, tetapi:
 | Unggah berkas/gambar, ekspor Sheets, ekspor QR, dan fitur lain yang memakai Drive | `GOOGLE_SA_KEY_FILE` + `GOOGLE_ROOT_FOLDER_ID` ([../setup-google.md](../setup-google.md)) | gagal dengan `UNAVAILABLE` ("Google belum dikonfigurasi") |
 | Email peringatan dan ringkasan | `SMTP_*` | dinonaktifkan |
 | Web Push | `VAPID_*` | dinonaktifkan; lonceng notifikasi tetap jalan |
-| Katalog Tipe desktop | `DESKTOP_CATALOG_TOKEN` | nonaktif |
+| Katalog Tipe dan sinkron bundel Country Lock di desktop | `DESKTOP_CATALOG_TOKEN` | keduanya nonaktif |
 | Login Google sungguhan | `OAUTH_CLIENT_ID`/`OAUTH_CLIENT_SECRET` milik sendiri | pakai login dev |
 
 Bila mengisi Google, pakai folder induk **uji** milikmu, bukan folder produksi, dan simpan berkas kunci di luar repositori.

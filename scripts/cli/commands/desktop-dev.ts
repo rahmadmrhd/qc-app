@@ -150,7 +150,9 @@ export async function runDesktopDev(ctx: Context, deps: DesktopDeps): Promise<nu
     out.dim(
       '  Pilih salah satu: isi DEV_LOGIN_EMAIL di server/.env (lalu bun run db:seed dan restart server), atau isi OAUTH_CLIENT_ID/SECRET milik sendiri (docs/setup-google.md).',
     );
-    out.dim('  Halaman Country Lock tanpa login tetap berjalan.');
+    out.dim(
+      '  Halaman Country Lock tetap dapat dibuka tanpa login (isinya dari bundel, lihat Token desktop).',
+    );
   } else if (login.kind === 'google') {
     out.line('  Login         : lewat Google dengan OAuth client dari server/.env.');
     if (login.hostMismatch)
@@ -163,16 +165,18 @@ export async function runDesktopDev(ctx: Context, deps: DesktopDeps): Promise<nu
     );
   }
 
+  // Satu token untuk dua hal: katalog Tipe (BU, Lokasi, Tipe) dan sinkron bundel Country Lock (pengaturan, skrip, berkas).
   const token = catalogTokenOf(serverEnv);
   if (token.kind === 'ok')
     out.line(
-      '  Katalog Tipe  : DESKTOP_CATALOG_TOKEN dari server/.env ditanam saat build desktop (BU, Lokasi, dan Tipe di form inject tersedia).',
+      '  Token desktop : DESKTOP_CATALOG_TOKEN dari server/.env ditanam saat build desktop; katalog Tipe dan sinkron bundel Country Lock aktif. Pengaturan dan skrip inject baru ada setelah bundel diterbitkan di server itu (web: Country Lock > Bundel).',
     );
-  else if (token.kind === 'invalid') out.warn(token.problem);
-  else
+  else {
+    if (token.kind === 'invalid') out.warn(token.problem);
     out.dim(
-      '  Katalog Tipe  : nonaktif. Untuk menguji form inject utuh, isi DESKTOP_CATALOG_TOKEN (>= 32 karakter) di server/.env, restart server, lalu jalankan ulang perintah ini.',
+      '  Token desktop : kosong atau tidak sah, jadi katalog Tipe dan sinkron bundel Country Lock nonaktif. Untuk menguji inject, isi DESKTOP_CATALOG_TOKEN (>= 32 karakter) di server/.env, restart server, lalu jalankan ulang perintah ini.',
     );
+  }
 
   // 1. Server lokal (hanya untuk menjalankan aplikasi; smoke tak membutuhkannya).
   if (normalRun) {
@@ -421,7 +425,7 @@ const command: Command = {
       name: 'user-data-dir',
       type: 'string',
       valueName: 'folder',
-      description: `Folder data aplikasi (token login, draft, katalog). Bawaan ${DEFAULT_USER_DATA_DIR}; relatif dihitung dari akar repo.`,
+      description: `Folder data aplikasi (token login, draft, katalog, bundel Country Lock). Bawaan ${DEFAULT_USER_DATA_DIR}; relatif dihitung dari akar repo.`,
     },
     {
       name: 'no-build',

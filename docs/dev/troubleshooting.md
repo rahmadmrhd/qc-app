@@ -277,6 +277,9 @@ bun run qc guard:soft-delete               # khusus soft delete
 | Login Google berputar tanpa hasil | host `serverUrl` beda dengan host `APP_ORIGIN` (`localhost` vs `127.0.0.1`) | samakan keduanya |
 | "Alamat server tidak sah" | hanya `https://` atau `http://localhost` / `http://127.0.0.1`; `[::1]` ditolak | perbaiki `--server-url` |
 | BU/Lokasi/Tipe kosong di form inject | katalog nonaktif | isi `DESKTOP_CATALOG_TOKEN` (>= 32 karakter) di `server/.env`, restart server, jalankan ulang `desktop:dev` |
+| Country Lock: "Sinkron bundel tidak aktif pada build ini" | desktop dibangun tanpa token yang sah | isi `DESKTOP_CATALOG_TOKEN`, restart server, jalankan ulang `desktop:dev` tanpa `--no-build` |
+| Country Lock: "Server belum punya bundel Country Lock ..., atau aksesnya ditolak" | belum ada bundel terbit, atau token server beda dengan yang tertanam di build desktop | [terbitkan bundel](getting-started.md#bundel-country-lock-di-server-lokal); bila token diubah, restart server dan jalankan ulang `desktop:dev` |
+| Bundel tidak dapat diterbitkan sesudah `db:seed` | 17 firmware bawaan belum punya skrip | pasang skrip atau hapus firmwarenya di **Country Lock > Firmware** |
 | Tautan `qc://` dari web tidak membuka aplikasi dev | skema belum didaftarkan | jalankan dengan `--register-protocol` (menimpa pendaftaran aplikasi terpasang) |
 
 Menghapus pendaftaran `qc://` milik dev (aplikasi terpasang mendaftar ulang saat dijalankan):

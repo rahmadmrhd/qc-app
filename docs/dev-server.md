@@ -113,7 +113,7 @@ bun run qc desktop:dev
 - Folder data bawaan: `server/data/desktop-dev` (tidak masuk git); ganti dengan `--user-data-dir`.
 - UI diambil dari `server/dist`, bukan dari Vite. Web hanya dibangun bila `server/dist` belum ada; setelah mengubah web pakai `--rebuild-web`. Desktop dibangun tiap kali kecuali `--no-build`.
 - `bun install` tidak mengunduh biner Electron (sekitar 100-150 MB). Pakai `--install-electron`, atau set `ELECTRON_MIRROR` / `ELECTRON_OVERRIDE_DIST_PATH`.
-- Katalog Tipe offline (pilihan Tipe, BU, dan Lokasi di form inject) butuh `DESKTOP_CATALOG_TOKEN` minimal 32 karakter di `server/.env`; setelah mengisinya, restart server lalu jalankan ulang `desktop:dev`.
+- Katalog Tipe offline (pilihan Tipe, BU, dan Lokasi di form inject) dan sinkron bundel Country Lock butuh `DESKTOP_CATALOG_TOKEN` minimal 32 karakter di `server/.env`; setelah mengisinya, restart server lalu jalankan ulang `desktop:dev`. Bundel harus diterbitkan dulu di server lokal: [dev/getting-started.md](dev/getting-started.md#bundel-country-lock-di-server-lokal).
 - `--register-protocol` mendaftarkan `qc://` di `HKCU\Software\Classes\qc`; tidak diperlukan untuk login dev. Hapus lagi dengan `reg delete HKCU\Software\Classes\qc /f` (di Git Bash tulis `//f`).
 - Setelah login, menutup jendela hanya menyembunyikan aplikasi ke tray.
 - Opsi lain: `--dry-run`, `--smoke`, `--smoke-ui`. Rinciannya: `bun run qc help desktop:dev`.

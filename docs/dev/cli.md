@@ -173,7 +173,7 @@ bun run qc desktop:dev [--server-url <url>] [--user-data-dir <folder>] [--no-bui
 | Opsi | Keterangan |
 |---|---|
 | `--server-url` | bawaan: `settings.json` di folder data bila ada, selain itu `http://localhost:<PORT di server/.env, bawaan 8788>`. Hanya `https://` atau `http://localhost` / `http://127.0.0.1` |
-| `--user-data-dir` | folder data (token login, draft, katalog); bawaan `server/data/desktop-dev`, relatif dari akar repo |
+| `--user-data-dir` | folder data (token login, draft, katalog, bundel Country Lock); bawaan `server/data/desktop-dev`, relatif dari akar repo |
 | `--no-build` | lewati build web dan desktop; hanya periksa hasilnya ada |
 | `--rebuild-web` | bangun ulang web walau `server/dist` sudah ada |
 | `--install-electron` | unduh binari Electron bila belum ada (sekitar 100-150 MB) |

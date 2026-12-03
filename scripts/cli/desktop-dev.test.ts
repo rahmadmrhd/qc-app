@@ -111,11 +111,11 @@ describe('settings.json', () => {
     expect(fresh.text).not.toContain('\r');
 
     const kept = mergeSettings(
-      '{"packageDir":"C:/paket","serverUrl":"https://qc.rhd.my.id"}',
+      '{"kunciLain":"tetap","serverUrl":"https://qc.rhd.my.id"}',
       'http://localhost:8788',
     );
     expect(JSON.parse(kept.text)).toEqual({
-      packageDir: 'C:/paket',
+      kunciLain: 'tetap',
       serverUrl: 'http://localhost:8788',
     });
     expect(kept.changed).toBe(true);
@@ -471,10 +471,10 @@ describe('desktop:dev menjalankan aplikasi', () => {
     const settings = join(DATA_DIR, 'settings.json');
     const { fs, stdout } = await run(
       ['--no-build', '--server-url', 'http://127.0.0.1:9000'],
-      readyFiles({ [settings]: '{"packageDir":"C:/paket","serverUrl":"http://localhost:8788"}' }),
+      readyFiles({ [settings]: '{"kunciLain":"tetap","serverUrl":"http://localhost:8788"}' }),
     );
     expect(JSON.parse(fs.readFile(settings))).toEqual({
-      packageDir: 'C:/paket',
+      kunciLain: 'tetap',
       serverUrl: 'http://127.0.0.1:9000',
     });
     expect(stdout()).toContain('dari --server-url');
@@ -535,6 +535,27 @@ describe('desktop:dev menjalankan aplikasi', () => {
     expect(stdout()).toContain('hanya di Windows');
     const t = testContext(desktopDev, ['sisa']);
     expect(await rejection(runDesktopDev(t.ctx, okServer))).toBeInstanceOf(UsageError);
+  });
+});
+
+describe('desktop:dev token desktop dan bundel Country Lock', () => {
+  const envWith = (token: string) =>
+    readyFiles({ [at('server/.env')]: `${ENV_DEV_LOGIN}DESKTOP_CATALOG_TOKEN=${token}\n` });
+
+  test('token sah: sinkron bundel disebut aktif, dengan syarat bundel sudah diterbitkan', async () => {
+    const { stdout } = await run(['--dry-run'], envWith(TOKEN));
+    expect(stdout()).toContain('katalog Tipe dan sinkron bundel Country Lock aktif');
+    expect(stdout()).toContain('diterbitkan di server itu (web: Country Lock > Bundel)');
+    expect(stdout()).not.toContain(TOKEN);
+  });
+
+  test.each([
+    ['tanpa token', ''],
+    ['token tidak sah', 'pendek'],
+  ])('%s: sinkron bundel disebut nonaktif', async (_label, token) => {
+    const { stdout } = await run(['--dry-run'], envWith(token));
+    expect(stdout()).toContain('katalog Tipe dan sinkron bundel Country Lock nonaktif');
+    expect(stdout()).toContain('DESKTOP_CATALOG_TOKEN');
   });
 });
 
