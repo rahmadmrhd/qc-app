@@ -2,7 +2,16 @@
 // `DISK`, tanpa mengubah `state.json`, tanpa jatuh ke bundel lain, dan percobaan berikutnya memuat ulang. Galat disuntik di
 // `node:fs` sehingga penyimpanan nyata yang diuji.
 
-import { existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmdirSync,
+  unlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { BundleStatus } from '@countrylock/bundle-types';
@@ -35,7 +44,6 @@ vi.mock('node:fs', async (importOriginal) => {
     statSync: guard('stat', real.statSync),
     writeFileSync: guard('write', real.writeFileSync),
     renameSync: guard('rename', real.renameSync),
-    rmSync: guard('rm', real.rmSync),
   };
 });
 
@@ -242,9 +250,10 @@ describe('createBundleStore: galat tulis', () => {
   });
 
   test('removeBlob gagal dilempar sebagai BundleReadError', () => {
-    const sha = shaOf(bundle(1), 'settings');
-    fault.code = 'EPERM';
-    fault.match = (call) => call === 'rm';
+    bundle(1);
+    const sha = 'c'.repeat(64);
+    // Folder di tempat blob: membuangnya (tanpa opsi rekursif) gagal.
+    mkdirSync(join(dir, 'blobs', sha));
     expect(() => store.removeBlob(sha)).toThrow(BundleReadError);
   });
 });
@@ -306,19 +315,19 @@ describe('createBundleSession: galat tulis saat bundel dimuat', () => {
     expect(store.readState()).toMatchObject({ active: 1, previous: null });
   });
 
-  test('blob rusak yang tak dapat dibuang (EPERM) = DISK, tanpa jatuh ke bundel sebelumnya', () => {
+  test('blob rusak yang tak dapat dibuang = DISK, tanpa jatuh ke bundel sebelumnya', () => {
     bundle(1);
     const active = bundle(2);
     store.writeState({ ...store.readState(), active: 2, previous: 1 });
-    const blob = join(dir, 'blobs', shaOf(active, 'settings'));
-    writeFileSync(blob, 'x');
+    const blob = join(dir, 'blobs', shaOf(active, 'router'));
+    unlinkSync(blob);
+    // Folder di tempat berkas router: ia bukan blob utuh, dan membuangnya gagal.
+    mkdirSync(blob);
     const run = session();
-    fault.code = 'EPERM';
-    fault.match = (call) => call === 'rm';
     diskError(() => run.session.ensure());
     expect(store.readState()).toMatchObject({ active: 2, previous: 1 });
     expect(existsSync(blob)).toBe(true);
-    fault.match = null;
+    rmdirSync(blob);
     expect(run.session.ensure().number).toBe(1);
   });
 
@@ -482,11 +491,16 @@ describe('createBundleSync: galat baca', () => {
     const sha = shaOf(next, 'settings');
     const file = next.files.find((entry) => entry.sha256 === sha);
     writeFileSync(join(dir, 'blobs', sha), 'x'.repeat(file?.size ?? 0));
+    const real = store;
+    store = {
+      ...real,
+      removeBlob() {
+        throw new BundleReadError();
+      },
+    };
     const { sync } = setup(next);
-    fault.code = 'EPERM';
-    fault.match = (call, path) => call === 'rm' && path.endsWith(`/blobs/${sha}`);
     expect(await sync.refresh()).toMatchObject({ state: 'error', error: 'DISK' });
-    expect(store.readState().ready).toBeNull();
+    expect(real.readState().ready).toBeNull();
   });
 
   test('selama ditahan 429, pulihnya baca mengembalikan status tunggu', async () => {
