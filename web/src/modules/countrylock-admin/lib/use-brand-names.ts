@@ -12,6 +12,14 @@ export interface BrandNames {
   isError: boolean;
 }
 
+/** Nama Merk untuk ditampilkan; "Merk tidak ditemukan" hanya disimpulkan setelah server menjawab semua id. */
+export function brandTitleOf(brands: BrandNames, brandId: string): string {
+  const name = brands.names.get(brandId);
+  if (name !== undefined) return name;
+  if (brands.ready) return 'Merk tidak ditemukan';
+  return brands.isError ? 'Merk' : 'Memuat…';
+}
+
 /** Meresolusi nama Merk untuk sekumpulan id, dipecah per 20. */
 export function useBrandNames(ids: readonly string[]): BrandNames {
   const unique = [...new Set(ids)];

@@ -1,10 +1,13 @@
 import {
   type ClDriver,
+  type ClMode,
   type ClProfile,
   type ClSettings,
   countryLockBrandOf,
   parseSettingsFile,
 } from '@shared/countrylock-bundle';
+import { ApiError } from '@/lib/api/api-error';
+import { describeError } from '@/lib/api/describe-error';
 import { defaultProfile } from './default-settings';
 
 /** Label "Cara inject" (nilai data tetap `driver`). */
@@ -12,6 +15,11 @@ export const INJECT_STYLE_LABELS: Record<ClDriver, string> = {
   mikrotik: 'Seperti Mikrotik (RouterOS)',
   ubiquiti: 'Seperti Ubiquiti (airOS)',
 };
+
+export const CONNECT_OPTIONS: { value: ClMode['connectVia']; label: string }[] = [
+  { value: 'Target', label: 'Langsung ke target' },
+  { value: 'Server', label: 'Lewat server' },
+];
 
 /**
  * Field "Cara inject" hanya perlu bila nama Merk tidak menentukannya, atau profil tersimpan memakai cara yang berbeda
@@ -63,4 +71,24 @@ export function settingsText(
   const parsed = parseSettingsFile(JSON.stringify(settings));
   if (!parsed.ok) return parsed;
   return { ok: true, text: `${JSON.stringify(parsed.settings, null, 2)}\n` };
+}
+
+/** Id profil yang Merk-nya tidak ditemukan; kosong selama nama Merk belum lengkap dimuat. */
+export function missingBrandIds(
+  profiles: readonly ClProfile[],
+  names: ReadonlyMap<string, string>,
+  ready: boolean,
+): string[] {
+  if (!ready) return [];
+  return profiles.map((profile) => profile.brandId).filter((brandId) => !names.has(brandId));
+}
+
+/**
+ * Pesan penolakan simpan `settings.json`. Selama masih ada profil lain yang Merk-nya tidak ditemukan, server menolak
+ * simpan apa pun, jadi pesannya disertai saran menghapus profil itu dulu.
+ */
+export function saveRefusalText(error: unknown, missingLeft: number): string {
+  const text = describeError(error);
+  if (missingLeft === 0 || !(error instanceof ApiError) || error.code !== 'VALIDATION') return text;
+  return `${text}. Masih ada profil yang Merk-nya tidak ditemukan; hapus profil itu dulu di halaman Profil.`;
 }

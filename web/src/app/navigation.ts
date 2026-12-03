@@ -17,6 +17,7 @@ import {
   FileText,
   History,
   House,
+  IdCard,
   Images,
   LayoutDashboard,
   Link2,
@@ -323,6 +324,12 @@ export const NAV_GROUPS: NavGroup[] = [
     // pembuka Country Lock (`countrylock: view`) ada di section Operasional.
     label: 'Country Lock',
     items: [
+      {
+        label: 'Profil',
+        to: '/countrylock/profiles',
+        icon: IdCard,
+        permission: { module: 'countrylock', level: 'edit' },
+      },
       {
         label: 'Berkas',
         to: '/countrylock/files',

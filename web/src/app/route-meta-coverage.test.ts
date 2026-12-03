@@ -83,6 +83,8 @@ const ROUTE_KINDS: Record<string, PageKind> = {
   '/countrylock/files/$fileId': 'view',
   '/countrylock/firmware': 'index',
   '/countrylock/import': 'form-narrow',
+  '/countrylock/profiles': 'index',
+  '/countrylock/profiles/$brandId': 'view',
   '/countrylock/settings': 'form-narrow',
   '/customer': 'index',
   '/customer/$customerId': 'view',

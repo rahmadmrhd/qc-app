@@ -563,6 +563,7 @@ test('countrylock view: butir Country Lock ada di section Operasional; section C
 test('countrylock edit: section Country Lock hanya berisi halaman admin', () => {
   expect(countryLockGroup('none', 'Country Lock')).toBeUndefined();
   expect(countryLockGroup('edit', 'Country Lock')?.items.map((item) => item.label)).toEqual([
+    'Profil',
     'Berkas',
     'Pengaturan',
     'Firmware',
@@ -570,6 +571,7 @@ test('countrylock edit: section Country Lock hanya berisi halaman admin', () => 
     'Impor',
   ]);
   for (const to of [
+    '/countrylock/profiles',
     '/countrylock/files',
     '/countrylock/settings',
     '/countrylock/firmware',
