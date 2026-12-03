@@ -391,6 +391,22 @@ describe('registerIpc', () => {
       expect(await call(BRIDGE_CHANNELS.bundleGet)).toBeNull();
       store.close();
     });
+
+    test('promosi tak dapat ditulis: bundleGet tak melempar dan injectRun gagal DISK', async () => {
+      const { deps, call, clStore, store } = setup();
+      clStore.writeState({ ...clStore.readState(), active: 1, ready: 2 });
+      // Folder di tempat berkas sementara: menulis `state.json` gagal.
+      mkdirSync(join(tmp, 'countrylock', 'state.json.tmp'));
+      expect(await call(BRIDGE_CHANNELS.bundleGet)).toBeNull();
+      expect(await call(BRIDGE_CHANNELS.injectRun, injectReq())).toEqual({
+        ok: false,
+        stage: 'failed',
+        message: BUNDLE_ERROR_MESSAGES.DISK,
+      });
+      expect(deps.runInject).not.toHaveBeenCalled();
+      expect(clStore.readState()).toMatchObject({ active: 1, ready: 2 });
+      store.close();
+    });
   });
 
   describe('auth', () => {

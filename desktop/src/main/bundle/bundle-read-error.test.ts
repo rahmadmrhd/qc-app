@@ -1,6 +1,6 @@
-// Galat BACA berkas bundel lokal selain "tidak ada" (keputusan pemilik 2026-12-03): `DISK`, tanpa menghapus berkas, tanpa
-// mengubah `state.json`, tanpa jatuh ke bundel sebelumnya, dan percobaan berikutnya memuat ulang. Galat disuntik di `node:fs`
-// sehingga penyimpanan nyata yang diuji.
+// Galat BACA berkas bundel lokal selain "tidak ada", dan galat TULIS saat bundel dimuat (keputusan pemilik 2026-12-03):
+// `DISK`, tanpa mengubah `state.json`, tanpa jatuh ke bundel lain, dan percobaan berikutnya memuat ulang. Galat disuntik di
+// `node:fs` sehingga penyimpanan nyata yang diuji.
 
 import { existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -16,13 +16,13 @@ import { createBundleSync } from './bundle-sync';
 
 const fault = vi.hoisted(() => ({
   code: 'EBUSY',
-  match: null as ((call: 'read' | 'stat', path: string) => boolean) | null,
+  match: null as ((call: string, path: string) => boolean) | null,
 }));
 
 vi.mock('node:fs', async (importOriginal) => {
   const real = await importOriginal<typeof import('node:fs')>();
   const guard =
-    (call: 'read' | 'stat', operation: (...args: never[]) => unknown) =>
+    (call: string, operation: (...args: never[]) => unknown) =>
     (...args: unknown[]) => {
       if (fault.match?.(call, String(args[0]).replaceAll('\\', '/'))) {
         throw Object.assign(new Error(`${fault.code}: disuntik tes`), { code: fault.code });
@@ -33,6 +33,9 @@ vi.mock('node:fs', async (importOriginal) => {
     ...real,
     readFileSync: guard('read', real.readFileSync),
     statSync: guard('stat', real.statSync),
+    writeFileSync: guard('write', real.writeFileSync),
+    renameSync: guard('rename', real.renameSync),
+    rmSync: guard('rm', real.rmSync),
   };
 });
 
@@ -222,6 +225,123 @@ describe('createBundleSession: galat baca', () => {
   });
 });
 
+const stateJson = (): string => readFileSync(join(dir, 'state.json'), 'utf8');
+const stateWrite = (call: string, path: string) =>
+  call === 'write' && path.endsWith('/state.json.tmp');
+const stateRename = (call: string, path: string) =>
+  call === 'rename' && path.endsWith('/state.json.tmp');
+
+describe('createBundleStore: galat tulis', () => {
+  test.each([
+    ['ENOSPC', stateWrite],
+    ['EPERM', stateRename],
+  ])('writeState gagal (%s) dilempar sebagai BundleReadError', (code, match) => {
+    fault.code = code;
+    fault.match = match;
+    expect(() => store.writeState(store.readState())).toThrow(BundleReadError);
+  });
+
+  test('removeBlob gagal dilempar sebagai BundleReadError', () => {
+    const sha = shaOf(bundle(1), 'settings');
+    fault.code = 'EPERM';
+    fault.match = (call) => call === 'rm';
+    expect(() => store.removeBlob(sha)).toThrow(BundleReadError);
+  });
+});
+
+describe('createBundleSession: galat tulis saat bundel dimuat', () => {
+  function session() {
+    const changes: { corrupt: boolean; unreadable?: boolean }[] = [];
+    return {
+      changes,
+      session: createBundleSession({
+        store,
+        isBusy: () => false,
+        onChange: (change) => changes.push(change),
+      }),
+    };
+  }
+
+  test.each([
+    ['ENOSPC', stateWrite],
+    ['EPERM', stateRename],
+  ])(
+    'promosi tak dapat ditulis (%s): DISK, state tetap, bundel lama tidak dipakai',
+    (code, match) => {
+      bundle(1);
+      bundle(2);
+      store.writeState({ ...store.readState(), active: 1, ready: 2 });
+      const run = session();
+      const before = stateJson();
+      fault.code = code;
+      fault.match = match;
+      diskError(() => run.session.ensure());
+      expect(run.session.refresh()).toBeNull();
+      expect(stateJson()).toBe(before);
+      expect(run.changes.length).toBeGreaterThan(0);
+      expect(run.changes.every((change) => change.unreadable === true && !change.corrupt)).toBe(
+        true,
+      );
+      fault.match = null;
+      expect(run.session.ensure().number).toBe(2);
+      expect(store.readState()).toMatchObject({ active: 2, previous: 1, ready: null });
+    },
+  );
+
+  test('pemulihan ke bundel sebelumnya tak dapat ditulis (ENOSPC): DISK, state tetap, sebelumnya tidak dipakai', () => {
+    bundle(1);
+    const active = bundle(2);
+    store.writeState({ ...store.readState(), active: 2, previous: 1 });
+    writeFileSync(join(dir, 'blobs', shaOf(active, 'settings')), 'x');
+    const run = session();
+    const before = stateJson();
+    fault.code = 'ENOSPC';
+    fault.match = stateWrite;
+    diskError(() => run.session.ensure());
+    expect(run.session.refresh()).toBeNull();
+    expect(stateJson()).toBe(before);
+    expect(run.changes.every((change) => change.unreadable === true)).toBe(true);
+    fault.match = null;
+    expect(run.session.ensure().number).toBe(1);
+    expect(store.readState()).toMatchObject({ active: 1, previous: null });
+  });
+
+  test('blob rusak yang tak dapat dibuang (EPERM) = DISK, tanpa jatuh ke bundel sebelumnya', () => {
+    bundle(1);
+    const active = bundle(2);
+    store.writeState({ ...store.readState(), active: 2, previous: 1 });
+    const blob = join(dir, 'blobs', shaOf(active, 'settings'));
+    writeFileSync(blob, 'x');
+    const run = session();
+    fault.code = 'EPERM';
+    fault.match = (call) => call === 'rm';
+    diskError(() => run.session.ensure());
+    expect(store.readState()).toMatchObject({ active: 2, previous: 1 });
+    expect(existsSync(blob)).toBe(true);
+    fault.match = null;
+    expect(run.session.ensure().number).toBe(1);
+  });
+
+  test('state.json yang mendadak tak terbaca di tengah ensure tak pernah lolos sebagai galat mentah', () => {
+    store.writeState({ ...store.readState(), active: 7, previous: 8 });
+    for (let from = 1; from <= 8; from += 1) {
+      let reads = 0;
+      fault.match = (call, path) => {
+        if (call !== 'read' || !path.endsWith('/state.json')) return false;
+        reads += 1;
+        return reads >= from;
+      };
+      let caught: unknown;
+      try {
+        session().session.ensure();
+      } catch (error) {
+        caught = error;
+      }
+      expect(caught).toBeInstanceOf(BundleError);
+    }
+  });
+});
+
 describe('createBundleSync: galat baca', () => {
   const TOKEN = 't'.repeat(40);
 
@@ -335,6 +455,38 @@ describe('createBundleSync: galat baca', () => {
     expect(sync.status().damaged).toBeUndefined();
     sync.sessionChanged({ corrupt: false });
     expect(sync.status()).toMatchObject({ state: 'idle', error: null });
+  });
+
+  test('promosi gagal ditulis: status sinkron menjadi DISK, lalu bersih saat berhasil', () => {
+    const { sync } = setup(active());
+    bundle(2);
+    store.writeState({ ...store.readState(), ready: 2 });
+    const session = createBundleSession({
+      store,
+      isBusy: () => false,
+      onChange: (change) => sync.sessionChanged(change),
+    });
+    fault.code = 'ENOSPC';
+    fault.match = stateWrite;
+    expect(session.refresh()).toBeNull();
+    expect(sync.status()).toMatchObject({ state: 'error', error: 'DISK', activeNumber: 1 });
+    expect(sync.status().damaged).toBeUndefined();
+    fault.match = null;
+    expect(session.refresh()?.number).toBe(2);
+    expect(sync.status()).toMatchObject({ error: null, activeNumber: 2 });
+  });
+
+  test('blob rusak yang tak dapat dibuang saat verifikasi sinkron = DISK, bukan CORRUPT', async () => {
+    active();
+    const next = bundle(2);
+    const sha = shaOf(next, 'settings');
+    const file = next.files.find((entry) => entry.sha256 === sha);
+    writeFileSync(join(dir, 'blobs', sha), 'x'.repeat(file?.size ?? 0));
+    const { sync } = setup(next);
+    fault.code = 'EPERM';
+    fault.match = (call, path) => call === 'rm' && path.endsWith(`/blobs/${sha}`);
+    expect(await sync.refresh()).toMatchObject({ state: 'error', error: 'DISK' });
+    expect(store.readState().ready).toBeNull();
   });
 
   test('selama ditahan 429, pulihnya baca mengembalikan status tunggu', async () => {

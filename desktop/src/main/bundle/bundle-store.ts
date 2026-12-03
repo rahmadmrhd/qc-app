@@ -30,18 +30,22 @@ export interface BundleState {
 }
 
 /**
- * Berkas penyimpanan ada (atau tak dapat dipastikan) tetapi tak terbaca, mis. `EBUSY`, `EPERM`, `EIO`: bukan "tidak ada"
- * dan bukan bukti isinya rusak (keputusan pemilik 2026-12-03). Pemanggil tak boleh menghapus, menurunkan, atau menimpa
- * apa pun karenanya. Pesan aslinya tak diteruskan (memuat jalur lokal).
+ * Operasi berkas penyimpanan gagal: berkas yang ada (atau tak dapat dipastikan) tak terbaca, mis. `EBUSY`, `EPERM`, `EIO`
+ * (bukan "tidak ada"), atau `writeState`/`removeBlob` gagal, mis. `ENOSPC`. Bukan bukti isi bundel rusak (keputusan
+ * pemilik 2026-12-03): pemanggil tak boleh menghapus, menurunkan, atau jatuh ke bundel lain karenanya. Pesan aslinya tak
+ * diteruskan (memuat jalur lokal). Namanya dari kasus baca; ia juga mencakup dua operasi tulis itu.
  */
 export class BundleReadError extends Error {
   constructor() {
-    super('Berkas bundel tidak dapat dibaca');
+    super('Berkas bundel tidak dapat dibaca atau disimpan');
     this.name = 'BundleReadError';
   }
 }
 
-/** Semua metode baca melempar `BundleReadError` untuk galat berkas selain `ENOENT`. */
+/**
+ * Semua metode baca melempar `BundleReadError` untuk galat berkas selain `ENOENT`; `writeState` dan `removeBlob` (dipakai
+ * saat bundel dimuat) melemparnya untuk galat tulis apa pun.
+ */
 export interface BundleStore {
   readState(): BundleState;
   writeState(state: BundleState): void;
@@ -87,6 +91,15 @@ function readOrAbsent<T>(operation: () => T): T | null {
     return operation();
   } catch (error) {
     if ((error as { code?: unknown }).code === 'ENOENT') return null;
+    throw new BundleReadError();
+  }
+}
+
+/** Menjalankan satu operasi tulis; galatnya digolongkan sebagai galat berkas penyimpanan. */
+function writeOrFail(operation: () => void): void {
+  try {
+    operation();
+  } catch {
     throw new BundleReadError();
   }
 }
@@ -157,17 +170,17 @@ export function createBundleStore(dir: string): BundleStore {
       };
     },
     writeState(state) {
-      mkdirSync(dir, { recursive: true });
-      writeAtomic(
-        statePath,
-        JSON.stringify({
-          active: state.active,
-          previous: state.previous,
-          ready: state.ready,
-          etag: state.etag,
-          syncedAt: state.syncedAt,
-        }),
-      );
+      const text = JSON.stringify({
+        active: state.active,
+        previous: state.previous,
+        ready: state.ready,
+        etag: state.etag,
+        syncedAt: state.syncedAt,
+      });
+      writeOrFail(() => {
+        mkdirSync(dir, { recursive: true });
+        writeAtomic(statePath, text);
+      });
     },
     readManifest,
     writeManifest(manifest) {
@@ -209,7 +222,7 @@ export function createBundleStore(dir: string): BundleStore {
     removeBlob(sha256) {
       const path = blobFile(sha256);
       if (!path) return;
-      rmSync(path, { force: true });
+      writeOrFail(() => rmSync(path, { force: true }));
     },
     prune(keepNumbers) {
       const keep = new Set(keepNumbers.filter(isNumber));

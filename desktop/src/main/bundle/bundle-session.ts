@@ -4,8 +4,9 @@
 // (hasil sinkron) hanya dipromosikan menjadi `active` saat `isBusy()` false (tak ada inject/Multi berjalan).
 // Bundel aktif rusak dipulihkan ke `previous`; keduanya rusak = tak ada bundel (`CORRUPT` bila datanya ada, `NO_BUNDLE` bila
 // memang kosong). Setiap promosi, pemulihan, atau temuan rusak diumumkan lewat `onChange` agar renderer tak memakai
-// bundel lama diam-diam. Berkas yang tak terbaca (`BundleReadError`) BUKAN rusak: tak ada bundel untuk percobaan itu
-// (`DISK`), tanpa jatuh ke `previous`, tanpa mengubah state atau menghapus apa pun (keputusan pemilik 2026-12-03).
+// bundel lama diam-diam. Berkas yang tak terbaca, atau yang tak dapat ditulis/dibuang saat memuat (`BundleReadError`),
+// BUKAN rusak: tak ada bundel untuk percobaan itu (`DISK`), tanpa jatuh ke bundel lain dan tanpa mengubah state (keputusan
+// pemilik 2026-12-03).
 // Skrip dibaca sebagai teks UTF-8 tanpa membuang BOM atau mengubah CRLF: sama byte-per-byte dengan yang
 // diverifikasi sha256-nya.
 
@@ -57,11 +58,11 @@ export interface BundleSessionChange {
 export interface BundleSession {
   /** Bundel aktif (setelah pergantian bila aman), atau melempar `BundleError` (`NO_BUNDLE`/`CORRUPT`/`DISK`). */
   ensure(): LoadedBundle;
-  /** Bundel aktif tanpa pergantian dan tanpa menulis apa pun; `null` bila tak ada yang sah atau tak terbaca. */
+  /** Bundel aktif tanpa pergantian dan tanpa mengubah state; `null` bila tak ada yang sah atau berkasnya bermasalah. */
   peek(): LoadedBundle | null;
   /**
    * Mempromosikan `ready` bila tak sibuk, memulihkan bila rusak, lalu mengembalikan bundel aktif (atau `null`, juga bila
-   * tak terbaca).
+   * berkasnya tak dapat dibaca atau disimpan).
    */
   refresh(): LoadedBundle | null;
 }
@@ -144,7 +145,7 @@ export function readBundleContents(store: BundleStore, manifest: ClManifest): Bu
       },
     };
   } catch (error) {
-    // Tak terbaca bukan bukti isinya salah: diteruskan ke pemanggil.
+    // Berkas tak terbaca atau tak dapat dibuang bukan bukti isinya salah: diteruskan ke pemanggil.
     if (error instanceof BundleReadError) throw error;
     // Teks bukan UTF-8 yang sah (atau galat tak terduga): isinya tak dapat dipakai.
     return INVALID_CONTENTS;
@@ -163,9 +164,9 @@ export function createBundleSession(deps: {
   store: BundleStore;
   isBusy: () => boolean;
   /**
-   * Dipanggil sesudah `refresh`/`ensure` bila bundel di disk berganti (promosi, pemulihan), ditemukan rusak atau tak
-   * terbaca, atau pulih darinya. `corrupt` = ada datanya tetapi tak satu pun dapat dimuat; `unreadable` = berkasnya tak
-   * terbaca (`corrupt` saat itu selalu salah: tak ada yang terbukti rusak).
+   * Dipanggil sesudah `refresh`/`ensure` bila bundel di disk berganti (promosi, pemulihan), ditemukan rusak atau
+   * berkasnya bermasalah, atau pulih darinya. `corrupt` = ada datanya tetapi tak satu pun dapat dimuat; `unreadable` =
+   * berkas tak dapat dibaca atau disimpan (`corrupt` saat itu selalu salah: tak ada yang terbukti rusak).
    */
   onChange?: (change: BundleSessionChange) => void;
 }): BundleSession {
@@ -218,7 +219,13 @@ export function createBundleSession(deps: {
     notify({ corrupt });
   }
 
-  function switchAndResolve(): LoadedBundle | null {
+  interface Resolved {
+    bundle: LoadedBundle | null;
+    /** Ada data bundel tetapi tak satu pun dapat dimuat. */
+    corrupt: boolean;
+  }
+
+  function switchAndResolve(): Resolved {
     const before = JSON.stringify(store.readState());
     if (!deps.isBusy()) {
       const state = store.readState();
@@ -239,18 +246,18 @@ export function createBundleSession(deps: {
     if (corrupt || corrupt !== wasCorrupt || wasUnreadable || JSON.stringify(after) !== before) {
       announce(corrupt);
     }
-    return bundle;
+    return { bundle, corrupt };
   }
 
-  /** `unreadable` = ada berkas yang tak terbaca; percobaan berikutnya memuat ulang dari awal. */
-  function attempt(): { bundle: LoadedBundle | null; unreadable: boolean } {
+  /** `unreadable` = ada berkas yang tak dapat dibaca atau disimpan; percobaan berikutnya memuat ulang dari awal. */
+  function attempt(): Resolved & { unreadable: boolean } {
     try {
-      return { bundle: switchAndResolve(), unreadable: false };
+      return { ...switchAndResolve(), unreadable: false };
     } catch (error) {
       if (!(error instanceof BundleReadError)) throw error;
       wasUnreadable = true;
       notify({ corrupt: false, unreadable: true });
-      return { bundle: null, unreadable: true };
+      return { bundle: null, corrupt: false, unreadable: true };
     }
   }
 
@@ -267,12 +274,10 @@ export function createBundleSession(deps: {
     },
     refresh: () => attempt().bundle,
     ensure() {
-      const { bundle, unreadable } = attempt();
+      const { bundle, corrupt, unreadable } = attempt();
       if (bundle) return bundle;
       if (unreadable) throw new BundleError('DISK');
-      const state = store.readState();
-      if (state.active !== null || state.previous !== null) throw new BundleError('CORRUPT');
-      throw new BundleError('NO_BUNDLE');
+      throw new BundleError(corrupt ? 'CORRUPT' : 'NO_BUNDLE');
     },
   };
 }

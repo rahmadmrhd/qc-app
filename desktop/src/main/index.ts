@@ -521,7 +521,7 @@ function runApp(): void {
       try {
         clBundles.refresh();
       } catch {
-        // Galat disk: dicoba lagi pada pemakaian bundel berikutnya, yang melaporkannya.
+        // Galat tak terduga (galat berkas dilaporkan sesi lewat `onChange`): dicoba lagi pada pemakaian berikutnya.
       }
     };
     // Unduhan bundel menahan inject mesin Multi dari status sinkron ini, tanpa bergantung pada renderer.
