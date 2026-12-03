@@ -539,15 +539,30 @@ test('Pengguna dan Role di induk Akses; Status Push dan Log Audit di Sistem (acc
   expect(pengaturan('none')).toBeUndefined();
 });
 
-test('section Country Lock: view hanya melihat butir Country Lock; edit melihat semua butir admin', () => {
-  const section = (level: 'none' | 'view' | 'edit') =>
-    visibleNavGroups(NAV_GROUPS, stickerMe({ countrylock: level })).find(
-      (group) => group.label === 'Country Lock',
-    );
-  expect(section('none')).toBeUndefined();
-  expect(section('view')?.items.map((item) => item.label)).toEqual(['Country Lock']);
-  expect(section('edit')?.items.map((item) => item.label)).toEqual([
+const countryLockGroup = (level: 'none' | 'view' | 'edit', label: string) =>
+  visibleNavGroups(NAV_GROUPS, stickerMe({ countrylock: level })).find(
+    (group) => group.label === label,
+  );
+
+test('countrylock view: butir Country Lock ada di section Operasional; section Country Lock tidak tampil', () => {
+  expect(countryLockGroup('none', 'Operasional')).toBeUndefined();
+  expect(countryLockGroup('view', 'Operasional')?.items.map((item) => item.label)).toEqual([
     'Country Lock',
+  ]);
+  expect(countryLockGroup('view', 'Country Lock')).toBeUndefined();
+  expect(NAV_GROUPS.find((group) => group.label === 'Operasional')?.items.at(-1)?.label).toBe(
+    'Country Lock',
+  );
+  expect(itemTo('/country-lock')).toMatchObject({
+    permission: { module: 'countrylock', level: 'view' },
+    hideOnPhone: true,
+    opensDesktopApp: true,
+  });
+});
+
+test('countrylock edit: section Country Lock hanya berisi halaman admin', () => {
+  expect(countryLockGroup('none', 'Country Lock')).toBeUndefined();
+  expect(countryLockGroup('edit', 'Country Lock')?.items.map((item) => item.label)).toEqual([
     'Berkas',
     'Pengaturan',
     'Firmware',
@@ -563,11 +578,6 @@ test('section Country Lock: view hanya melihat butir Country Lock; edit melihat 
   ]) {
     expect(itemTo(to)).toMatchObject({ permission: { module: 'countrylock', level: 'edit' } });
   }
-  expect(itemTo('/country-lock')).toMatchObject({
-    permission: { module: 'countrylock', level: 'view' },
-    hideOnPhone: true,
-    opensDesktopApp: true,
-  });
 });
 
 test('butir Dashboard tepat di bawah Beranda; tampil bagi pemegang izin widget mana pun saja', () => {
