@@ -9,11 +9,11 @@ import { newId } from '@server/core/id';
 import { readObject } from '@server/core/validate';
 import type { ImportClInput, ImportClResult } from '@shared/contract';
 import {
+  BRAND_ID_MAX,
   CL_FILES_MAX,
   CL_IMPORT_MAX_JSON_BYTES,
   CL_PATH_MAX,
   CL_TEXT_MAX_BYTES,
-  type ClBrand,
   type ClIssue,
   FIRMWARE_CODE_MAX,
   parseSettingsFile,
@@ -22,8 +22,10 @@ import {
   validateClPath,
 } from '@shared/countrylock-bundle';
 import { hasControlChars } from '@shared/text';
+import { PATH_CLASH_MESSAGE } from './files-service';
 import { sha256Hex } from './hash';
 import {
+  brandLiveGuardStmts,
   CL_CONFLICTS,
   type ClFileRecord,
   type ClRevisionRecord,
@@ -31,10 +33,11 @@ import {
   insertFileStmt,
   insertRevisionStmt,
   listFileHeads,
+  liveBrandNames,
+  pathClashGuardStmts,
 } from './repo';
 import { hasForbiddenControl, settingsRoleProblem } from './validate';
 
-const BRANDS = ['mikrotik', 'ubiquiti'] as const;
 const FIRMWARES_MAX = 200;
 const LABEL_MAX = 120;
 const IMPORT_MESSAGE = 'Impor dari konfigurasi lama';
@@ -44,10 +47,11 @@ const STALE_MESSAGE = 'Berkas draf berubah saat diimpor. Coba lagi.';
 
 type Reader = ReturnType<typeof readObject>;
 
-function brandOf(reader: Reader, where: string, value: unknown): ClBrand {
-  if (value === 'mikrotik' || value === 'ubiquiti') return value;
-  reader.fail(where, `Merk harus salah satu dari ${BRANDS.join(', ')}`);
-  return 'mikrotik';
+/** Id Merk (`brands.id`): teks tak kosong; apakah Merknya hidup diperiksa di `importCountryLock` (butuh basis data). */
+function brandIdOf(reader: Reader, where: string, value: unknown): string {
+  if (typeof value === 'string' && value !== '' && value.length <= BRAND_ID_MAX) return value;
+  reader.fail(where, 'Id Merk tidak valid');
+  return '';
 }
 
 function readScripts(reader: Reader): ImportClInput['scripts'] {
@@ -97,7 +101,7 @@ function readScripts(reader: Reader): ImportClInput['scripts'] {
       reader.fail(`${where}.text`, `Isi berkas maksimal ${CL_TEXT_MAX_BYTES / 1024} KB`);
       return;
     }
-    scripts.push({ path, text, brand: brandOf(reader, `${where}.brand`, item.brand) });
+    scripts.push({ path, text, brandId: brandIdOf(reader, `${where}.brandId`, item.brandId) });
   });
   return scripts;
 }
@@ -149,7 +153,7 @@ function readFirmwares(reader: Reader): ImportClInput['firmwares'] {
       path = scriptPath;
     }
     firmwares.push({
-      brand: brandOf(reader, `${where}.brand`, item.brand),
+      brandId: brandIdOf(reader, `${where}.brandId`, item.brandId),
       code,
       label,
       scriptPath: path,
@@ -198,11 +202,24 @@ export async function importCountryLock(
   input: ImportClInput,
   actor: ActorRef,
 ): Promise<ImportClResult> {
-  const settingsText = `${JSON.stringify(input.settings, null, 2)}\n`;
-  const incoming: { path: string; text: string; role: 'settings' | 'script'; brand?: ClBrand }[] = [
-    { path: SETTINGS_PATH, text: settingsText, role: 'settings' },
-    ...input.scripts.map((script) => ({ ...script, role: 'script' as const })),
+  // Semua Merk yang disebut impor (profil, skrip, firmware) harus Merk hidup: satu yang tak ada = tak ada yang disimpan.
+  const wantedBrandIds = [
+    ...input.settings.profiles.map((profile) => profile.brandId),
+    ...input.scripts.map((script) => script.brandId),
+    ...input.firmwares.map((firmware) => firmware.brandId),
   ];
+  const brandNames = await liveBrandNames(env.DB, wantedBrandIds);
+  if (wantedBrandIds.some((brandId) => !brandNames.has(brandId))) {
+    throw appError('VALIDATION', 'Merk pada impor tidak ditemukan', {
+      settings: 'Merk pada impor tidak ditemukan',
+    });
+  }
+  const settingsText = `${JSON.stringify(input.settings, null, 2)}\n`;
+  const incoming: { path: string; text: string; role: 'settings' | 'script'; brandId?: string }[] =
+    [
+      { path: SETTINGS_PATH, text: settingsText, role: 'settings' },
+      ...input.scripts.map((script) => ({ ...script, role: 'script' as const })),
+    ];
 
   const heads = await listFileHeads(env.DB);
   const existing = new Map(heads.map((head) => [pathKey(head.file.path), head]));
@@ -267,6 +284,20 @@ export async function importCountryLock(
     created.push(file.path);
   }
 
+  // Bentrok berkas-lawan-folder (`a` lawan `a/b`) dengan berkas hidup atau antar berkas yang dibuat impor ini.
+  const liveKeys = heads
+    .filter((head) => head.file.removedAt === '')
+    .map((head) => pathKey(head.file.path));
+  const createdKeys = created.map((path) => pathKey(path));
+  for (const key of createdKeys) {
+    const clash = [...liveKeys, ...createdKeys].some(
+      (other) => other !== key && (other.startsWith(`${key}/`) || key.startsWith(`${other}/`)),
+    );
+    if (clash) {
+      throw appError('VALIDATION', PATH_CLASH_MESSAGE, { scripts: PATH_CLASH_MESSAGE });
+    }
+  }
+
   if (heads.length + created.length > CL_FILES_MAX) {
     throw appError('VALIDATION', `Draf maksimal ${CL_FILES_MAX} berkas`, {
       scripts: `Draf maksimal ${CL_FILES_MAX} berkas`,
@@ -282,20 +313,20 @@ export async function importCountryLock(
     if (!existing.has(pathKey(script.path))) scriptKeys.add(pathKey(script.path));
   }
   const brandOfScript = new Map(
-    input.scripts.map((script) => [pathKey(script.path), script.brand]),
+    input.scripts.map((script) => [pathKey(script.path), script.brandId]),
   );
   // Jalur berkas SEBENARNYA (huruf besar/kecil persis seperti berkas hidup atau berkas yang dibuat impor ini).
   const realPathOf = new Map<string, string>();
   for (const script of input.scripts) realPathOf.set(pathKey(script.path), script.path);
   for (const head of heads) realPathOf.set(pathKey(head.file.path), head.file.path);
   const firmwares = new Map(
-    (await firmwareRows(env.DB)).map((row) => [`${row.brand}:${row.code}`, row]),
+    (await firmwareRows(env.DB)).map((row) => [`${row.brandId}:${row.code}`, row]),
   );
   const linkStatementIndexes: number[] = [];
   const plannedLinks = new Map<string, string>();
   for (const wanted of input.firmwares) {
-    const label = `${wanted.brand}/${wanted.code}`;
-    const row = firmwares.get(`${wanted.brand}:${wanted.code}`);
+    const label = `${brandNames.get(wanted.brandId) ?? wanted.brandId}/${wanted.code}`;
+    const row = firmwares.get(`${wanted.brandId}:${wanted.code}`);
     if (row === undefined) {
       issues.push({
         severity: 'warning',
@@ -315,12 +346,12 @@ export async function importCountryLock(
       continue;
     }
     const scriptBrand = brandOfScript.get(pathKey(wanted.scriptPath));
-    if (scriptBrand !== undefined && scriptBrand !== wanted.brand) {
+    if (scriptBrand !== undefined && scriptBrand !== wanted.brandId) {
       issues.push({
         severity: 'warning',
         code: 'IMPORT_BRAND_MISMATCH',
         path: wanted.scriptPath,
-        message: `Skrip firmware ${label} berasal dari merk ${scriptBrand}; kaitan dilewati`,
+        message: `Skrip firmware ${label} berasal dari merk ${brandNames.get(scriptBrand) ?? scriptBrand}; kaitan dilewati`,
       });
       continue;
     }
@@ -366,6 +397,16 @@ export async function importCountryLock(
   };
   if (statements.length === 0) return result;
 
+  statements.push(...pathClashGuardStmts(env.DB, created));
+  const settingsCreated = created.some((path) => pathKey(path) === pathKey(SETTINGS_PATH));
+  if (settingsCreated) {
+    statements.push(
+      ...brandLiveGuardStmts(
+        env.DB,
+        input.settings.profiles.map((p) => p.brandId),
+      ),
+    );
+  }
   statements.push(
     writeAudit(env.DB, {
       ts: now,

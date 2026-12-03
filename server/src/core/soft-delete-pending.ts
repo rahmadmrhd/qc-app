@@ -44,10 +44,8 @@ export const SOFT_DELETE_PENDING: Record<string, readonly string[]> = {
  * `"<berkas>#<kunci pemindai>"`, nilai = alasan.
  */
 export const SOFT_DELETE_EXEMPT: Record<string, string> = {
-  'server/src/modules/countrylock/repo.ts#brands@1#d38af334':
-    'Hitungan pemakaian firmware: kunci merk (Mikrotik/Ubiquiti) hanya mengidentifikasi merk item hidup; item hidup bermerk terhapus tetap memakai firmware (rujukan tersimpan dipertahankan), jadi merk terhapus HARUS ikut terhitung agar firmware itu tak dapat dihapus.',
-  'server/src/modules/countrylock/repo.ts#brands@2#77a507ea':
-    'Hitungan pemakaian firmware per daftar admin: alasan sama dengan kueri hitungan tunggal (merk hanya identitas, item hidup bermerk terhapus tetap pemakai).',
+  'server/src/modules/countrylock/repo.ts#brands@4#9dc42176':
+    'Pagar hapus Merk (`brandRemoveGuardStmts`): `SELECT ... FOR UPDATE` sengaja mengunci baris Merk tanpa melihat `deleted_at` agar menunggu penulis firmware/profil yang sedang berjalan sebelum penghapusan-lunak dikomit; hanya pengunci, tak ada keputusan hak atau aturan.',
   'server/src/modules/serialwh/stock.ts#business_units@1#8c10bf2f':
     'Stok Ready menampilkan kode/nama BU pemilik kardus walau BU terhapus (BU terhapus tetap memberi hak); kardus dibatasi `bu_id` hak pemanggil.',
   'server/src/modules/serialwh/options.ts#brands@1#91c85afe':
@@ -140,7 +138,7 @@ export const SOFT_DELETE_EXEMPT: Record<string, string> = {
     'Baca/tulis merk menurut id oleh pemanggil yang menilai `deletedAt` sendiri (hapus, pulihkan, status; rujukan merk item tetap sah walau terhapus).',
   'server/src/modules/brand/service.ts#brands@3#7a248a06':
     'Baca merk menurut id (hidup atau terhapus) untuk hapus/pulihkan/status; pemanggil menilai `deletedAt`.',
-  'server/src/modules/desktop/catalog.ts#brands@1#309d8a43':
+  'server/src/modules/desktop/catalog.ts#brands@1#0608610b':
     'Nama merk untuk tampilan/rujukan: merk terhapus tetap memberi nama pada item yang memakainya (keputusan T1, rujukan tersimpan tetap sah).',
   'server/src/modules/item/repo.ts#items@2#ebd0f806':
     'Baca menurut id yang SUDAH lolos penyaring hidup di pemanggil (daftar/detail) atau perencana hapus/pulihkan yang menilai `deletedAt` sendiri; JOIN merk = nama untuk tampilan.',

@@ -14,6 +14,7 @@ import { describeError } from '@/lib/api/describe-error';
 import { parseLegacyConfig, validateNetwork, withNetwork } from '../lib/parse-legacy-config';
 import { mergeImportResults, splitImport } from '../lib/split-import';
 import { useRunImport } from '../queries';
+import { BrandField } from './brand-field';
 
 const FORM_ID = 'cl-import-form';
 
@@ -77,9 +78,20 @@ export function ImportPage({ onCancel }: ImportPageProps) {
   const [report, setReport] = useState<ImportClResult | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
 
+  // Config.QC lama hanya mengenal dua driver tetap: identitas Merk (Data Item) tiap driver dipilih admin (Fase 1b).
+  const [mikrotikBrand, setMikrotikBrand] = useState<string | null>(null);
+  const [ubiquitiBrand, setUbiquitiBrand] = useState<string | null>(null);
+  const brandsReady = mikrotikBrand !== null && ubiquitiBrand !== null;
+  const sameBrand = brandsReady && mikrotikBrand === ubiquitiBrand;
   const parsed = useMemo(
-    () => (configText === null ? null : parseLegacyConfig(configText, scripts)),
-    [configText, scripts],
+    () =>
+      configText === null
+        ? null
+        : parseLegacyConfig(configText, scripts, {
+            mikrotik: mikrotikBrand ?? '',
+            ubiquiti: ubiquitiBrand ?? '',
+          }),
+    [configText, scripts, mikrotikBrand, ubiquitiBrand],
   );
   const request = parsed?.request ?? null;
   // Jaringan komputer tidak ada di config.QC dan tidak ditebak: admin wajib mengisinya (keputusan pemilik 2026-11-28).
@@ -141,7 +153,7 @@ export function ImportPage({ onCancel }: ImportPageProps) {
   }, [request]);
 
   const submit = async () => {
-    if (!request || !networkCheck.ok || busy) return;
+    if (!request || !networkCheck.ok || !brandsReady || sameBrand || busy) return;
     const parts = splitImport(withNetwork(request, networkCheck.network));
     setBusy(true);
     setFailure(null);
@@ -177,7 +189,9 @@ export function ImportPage({ onCancel }: ImportPageProps) {
       submitting={busy}
       busyText="Mengimpor…"
       submitLabel="Impor"
-      submitDisabled={request === null || !networkCheck.ok || report !== null}
+      submitDisabled={
+        request === null || !networkCheck.ok || !brandsReady || sameBrand || report !== null
+      }
     >
       <form
         id={FORM_ID}
@@ -189,9 +203,9 @@ export function ImportPage({ onCancel }: ImportPageProps) {
       >
         <Alert color="info">
           <AlertDescription>
-            Impor sekali pakai: membuat draf (pengaturan router, skrip, dan firmware) dari{' '}
-            <code>config.QC</code> dan berkas skrip aplikasi lama. Sesudahnya periksa Pengaturan
-            Router lalu terbitkan bundel.
+            Impor sekali pakai: membuat draf (pengaturan router dengan profil per Merk, skrip, dan
+            firmware) dari <code>config.QC</code> dan berkas skrip aplikasi lama. Sesudahnya periksa
+            Pengaturan Router lalu terbitkan bundel.
           </AlertDescription>
         </Alert>
 
@@ -256,7 +270,30 @@ export function ImportPage({ onCancel }: ImportPageProps) {
           ))}
         </FormSection>
 
-        <FormSection title="3. Jaringan komputer" columns={2}>
+        <FormSection title="3. Merk untuk tiap driver" columns={2}>
+          <p className="text-xs text-muted-foreground sm:col-span-2">
+            config.QC lama hanya mengenal Mikrotik dan Ubiquiti. Pilih Merk di Data Item yang
+            dipakai untuk masing-masing; keduanya wajib dan tidak boleh sama.
+          </p>
+          <BrandField
+            id="cl-import-brand-mikrotik"
+            label="Merk untuk Mikrotik"
+            required
+            value={mikrotikBrand}
+            onChange={setMikrotikBrand}
+            {...(ubiquitiBrand === null ? {} : { exclude: new Set([ubiquitiBrand]) })}
+          />
+          <BrandField
+            id="cl-import-brand-ubiquiti"
+            label="Merk untuk Ubiquiti"
+            required
+            value={ubiquitiBrand}
+            onChange={setUbiquitiBrand}
+            {...(mikrotikBrand === null ? {} : { exclude: new Set([mikrotikBrand]) })}
+          />
+        </FormSection>
+
+        <FormSection title="4. Jaringan komputer" columns={2}>
           <p className="text-xs text-muted-foreground sm:col-span-2">
             Alamat komputer operator tidak tercatat di config.QC lama, jadi tidak ada nilai awal:
             isi sendiri (alamat IPv4 komputer di segmen yang sama dengan router jump, dan panjang

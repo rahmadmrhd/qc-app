@@ -14,7 +14,9 @@ import {
 } from '@server/jobs/runner';
 import { createMariadbDumpRunner, parseDatabaseUrl } from '@server/modules/backup/dump';
 import { createVerifyPortsFactory } from '@server/modules/backup/verify-ports';
+import { backfillFirmwareBrands } from '@server/modules/countrylock/brand-backfill';
 import { seedCountryLockFirmwares } from '@server/modules/countrylock/seed';
+import { upgradeCountryLockSettings } from '@server/modules/countrylock/settings-upgrade';
 import { drainVisitRecordings } from '@server/modules/dashboard/share-visits';
 import { closeAllNotificationStreams } from '@server/modules/notification/stream-hub';
 import { createWebPushSender } from '@server/modules/notification/web-push';
@@ -134,6 +136,18 @@ export function createServer(config: Config, options: ServerOptions = {}): QcSer
           await seedCountryLockFirmwares(env);
         } catch (error) {
           console.error('Pengisian firmware awal Country Lock gagal:', error);
+        }
+        // Firmware era Fase 1 (kolom `brand` berisi 'mikrotik'/'ubiquiti') dipetakan ke id Merk; idempoten.
+        try {
+          await backfillFirmwareBrands(env.DB);
+        } catch (error) {
+          console.error('Pemetaan Merk firmware Country Lock gagal:', error);
+        }
+        // settings.json skema 1 (dua driver tetap) dinaikkan ke skema 2 (profil per Merk); idempoten.
+        try {
+          await upgradeCountryLockSettings(env);
+        } catch (error) {
+          console.error('Peningkatan pengaturan Country Lock ke skema 2 gagal:', error);
         }
         try {
           await backfillPostelStickers(env);

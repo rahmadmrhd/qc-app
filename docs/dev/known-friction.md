@@ -103,7 +103,8 @@ proyek. "Usul" bukan keputusan.
 
 ### Angka dan keterangan basi di `CLAUDE.md`
 
-- **Dampak:** menyebut potret kontrak 251, 203, 231, dan 197 rute di tempat berbeda (nyata di pohon ini: 252),
+- **Dampak:** bullet Country Lock sudah menyebut potret kontrak 253 rute (sesuai kode), tetapi bagian lain masih
+  menyebut 203, 231, dan 197,
   `BRIDGE_VERSION` "saat ini 10" (nyata: 11, `countrylock/src/bridge-channels.ts`), dan di bagian "Perintah" menyebut
   tiap berkas tes server memakai skema sementara sendiri (nyata: satu skema per proses `bun test`).
 - **Jalan memutar:** percayai kode dan keluaran perintah.

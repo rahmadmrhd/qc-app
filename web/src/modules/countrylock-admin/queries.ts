@@ -9,11 +9,19 @@ import type {
   ClRevisionDto,
   ImportClInput,
   ImportClResult,
+  ListClBrandOptionsInput,
+  ListClBrandOptionsOutput,
   RevertClFileInput,
   SaveClFileInput,
   SaveClFirmwareInput,
 } from '@shared/contract';
-import { queryOptions, useMutation, useQueryClient } from '@tanstack/react-query';
+import {
+  keepPreviousData,
+  queryOptions,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query';
 import { api } from '@/lib/api';
 import { firmwareOptionKeys } from '@/modules/item/queries';
 
@@ -28,6 +36,7 @@ export const clKeys = {
   history: (id: string) => ['countrylock', 'files', 'history', id] as const,
   revision: (id: string, seq: number) => ['countrylock', 'files', 'revision', id, seq] as const,
   firmwares: ['countrylock', 'firmwares'] as const,
+  brandOptions: ['countrylock', 'brand-options'] as const,
   draft: ['countrylock', 'draft'] as const,
   bundles: ['countrylock', 'bundles'] as const,
   bundle: (number: number) => ['countrylock', 'bundles', 'detail', number] as const,
@@ -75,6 +84,23 @@ export function firmwaresQueryOptions() {
     queryKey: clKeys.firmwares,
     queryFn: (): Promise<ClFirmwareDto[]> => api('clFirmwares.list', null),
     staleTime: HALF_MINUTE_MS,
+  });
+}
+
+/** Pilihan Merk Country Lock (hanya Merk hidup): pencarian di server, `ids` untuk nama nilai terpilih. */
+export function brandOptionsQueryOptions(input: ListClBrandOptionsInput) {
+  return queryOptions({
+    queryKey: [...clKeys.brandOptions, input] as const,
+    queryFn: (): Promise<ListClBrandOptionsOutput> => api('clBrands.options', input),
+    staleTime: HALF_MINUTE_MS,
+  });
+}
+
+/** Hasil pencarian Merk (halaman pertama saja; `next` menyalakan petunjuk "persempit pencarian"). */
+export function useClBrandOptions(query: string) {
+  return useQuery({
+    ...brandOptionsQueryOptions(query === '' ? {} : { query }),
+    placeholderData: keepPreviousData,
   });
 }
 

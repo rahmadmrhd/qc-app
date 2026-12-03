@@ -50,8 +50,8 @@ function ItemDetailPage() {
   const { tab } = Route.useSearch();
   const navigate = useNavigate({ from: Route.fullPath });
   const me = useMe();
-  const firmwareOptions = useFirmwareOptions();
   const { data: item } = useSuspenseQuery(itemQueryOptions(itemId));
+  const firmwareOptions = useFirmwareOptions(item.brandId);
   const setStatus = useSetItemStatus();
   const removeItems = useRemoveItems();
   const restoreItems = useRestoreItems();

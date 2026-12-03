@@ -19,11 +19,11 @@ import { FirmwarePage } from './firmware-page';
 function firmware(id: string, code: string, overrides: Partial<ClFirmwareDto> = {}): ClFirmwareDto {
   return {
     id,
-    brand: 'mikrotik',
+    brandId: 'b-mikrotik',
+    brandName: 'Mikrotik',
     code,
     label: `Label ${code}`,
     scriptPath: `MIKROTIK/${code}.txt`,
-    parallel: false,
     sort: 10,
     inUseCount: 0,
     updatedAt: '2026-11-28T01:00:00.000Z',
@@ -48,16 +48,30 @@ function file(id: string, path: string, role: ClFileDto['role'] = 'script'): ClF
 
 let firmwares: ClFirmwareDto[];
 
+const BRAND_ROWS = [
+  { id: 'b-mikrotik', name: 'Mikrotik', status: 'active' },
+  { id: 'b-ubiquiti', name: 'Ubiquiti', status: 'active' },
+];
+
 beforeEach(() => {
   installIntersectionObserver();
   me = makeMe({ permissions: { countrylock: 'manage' } });
   firmwares = [
-    firmware('f1', 'AC', { inUseCount: 3, parallel: true }),
+    firmware('f1', 'AC', { inUseCount: 3 }),
     firmware('f2', 'AX', { scriptPath: null }),
+    firmware('f3', 'OLD', { brandId: 'lama', brandName: '', unmapped: true }),
   ];
   apiMock.mockReset();
   apiMock.mockImplementation(async (id: string, input: Record<string, unknown>) => {
     if (id === 'clFirmwares.list') return firmwares;
+    if (id === 'clBrands.options') {
+      const ids = input.ids as string[] | undefined;
+      const query = String(input.query ?? '').toLowerCase();
+      const items = BRAND_ROWS.filter((row) =>
+        ids ? ids.includes(row.id) : row.name.toLowerCase().includes(query),
+      );
+      return { items, next: null };
+    }
     if (id === 'clFiles.list') {
       return [
         file('s1', 'MIKROTIK/AC.txt'),
@@ -65,19 +79,6 @@ beforeEach(() => {
         file('r1', 'firmware/system.npk', 'router'),
         file('st', 'settings.json', 'settings'),
       ];
-    }
-    if (id === 'clFiles.get') {
-      if (input.id === 's2') {
-        return {
-          ...file('s2', 'MIKROTIK/baru.txt'),
-          text: [
-            '/tool fetch url="{ipServer}" src-path=/temp/system.npk',
-            '/import file-name=/temp/belum.cfg',
-            ':put "{ipTarget} {bogus}"',
-          ].join('\n'),
-        };
-      }
-      return { ...file(String(input.id), 'MIKROTIK/AC.txt'), text: '# kosong' };
     }
     if (id === 'clFirmwares.save') return { ...firmware('fn', String(input.code)), ...input };
     if (id === 'clFirmwares.remove') return null;
@@ -88,12 +89,20 @@ beforeEach(() => {
 const page = () => renderInRouter(<FirmwarePage />);
 
 describe('FirmwarePage', () => {
-  test('daftar firmware: kode, skrip (atau belum ada), paralel, dan jumlah item pemakai', async () => {
+  test('daftar firmware: nama Merk, kode, skrip (atau belum ada), tanpa kolom paralel, dan jumlah item pemakai', async () => {
     await page();
     expect(await screen.findByText('Label AC')).toBeTruthy();
+    expect(screen.getAllByText('Mikrotik').length).toBeGreaterThan(0);
     expect(screen.getByText('MIKROTIK/AC.txt')).toBeTruthy();
     expect(screen.getByText('Belum ada skrip')).toBeTruthy();
     expect(screen.getByText('3 item')).toBeTruthy();
+    expect(screen.queryByText('Paralel')).toBeNull();
+  });
+
+  test('firmware dengan Merk yang belum dipetakan ditandai "Merk belum dipetakan"', async () => {
+    await page();
+    await screen.findByText('Label OLD');
+    expect(screen.getByText('Merk belum dipetakan')).toBeTruthy();
   });
 
   test('hapus firmware yang dipakai item: dialog menyebut jumlah item dan tombol Hapus nonaktif dengan alasan', async () => {
@@ -126,10 +135,31 @@ describe('FirmwarePage', () => {
     expect(screen.getByRole('button', { name: 'Ubah AC' })).toBeTruthy();
   });
 
-  test('Tambah firmware: skrip dipilih dari berkas role skrip saja, lalu clFirmwares.save', async () => {
+  test('form firmware tidak memuat panel rujukan skrip; skrip terpilih hanya punya tautan Buka skrip', async () => {
+    await page();
+    await userEvent.click(await screen.findByRole('button', { name: 'Ubah AC' }));
+    const dialog = await screen.findByRole('alertdialog');
+    const link = await within(dialog).findByRole('link', { name: 'Buka skrip' });
+    expect(link.getAttribute('href')).toContain('s1');
+    expect(within(dialog).queryByText('Yang dirujuk skrip ini')).toBeNull();
+    expect(within(dialog).queryByRole('button', { name: /^Unggah/ })).toBeNull();
+  });
+
+  test('tanpa skrip terpilih tidak ada tautan Buka skrip', async () => {
+    await page();
+    await userEvent.click(await screen.findByRole('button', { name: 'Ubah AX' }));
+    const dialog = await screen.findByRole('alertdialog');
+    await within(dialog).findByLabelText(/Kode/);
+    expect(within(dialog).queryByRole('link', { name: 'Buka skrip' })).toBeNull();
+  });
+
+  test('Tambah firmware: Merk lewat BrandField dan skrip dari berkas role skrip saja, tanpa paralel, lalu clFirmwares.save', async () => {
     await page();
     await userEvent.click(await screen.findByRole('button', { name: 'Tambah firmware' }));
     const dialog = await screen.findByRole('alertdialog');
+    expect(within(dialog).queryByRole('checkbox', { name: /paralel/i })).toBeNull();
+    await userEvent.click(within(dialog).getByRole('combobox', { name: 'Merk' }));
+    await userEvent.click(await screen.findByRole('option', { name: 'Ubiquiti' }));
     await userEvent.type(within(dialog).getByLabelText(/Kode/), 'NEW');
     await userEvent.type(within(dialog).getByLabelText(/Label/), 'Firmware baru');
     await userEvent.click(within(dialog).getByRole('combobox', { name: 'Skrip' }));
@@ -138,24 +168,51 @@ describe('FirmwarePage', () => {
     expect(options).not.toContain('firmware/system.npk');
     expect(options).not.toContain('settings.json');
     await userEvent.click(screen.getByRole('option', { name: 'MIKROTIK/baru.txt' }));
-    await userEvent.click(within(dialog).getByRole('checkbox', { name: /paralel/i }));
     await userEvent.click(within(dialog).getByRole('button', { name: 'Simpan' }));
     await waitFor(() =>
       expect(apiMock).toHaveBeenCalledWith(
         'clFirmwares.save',
         expect.objectContaining({
-          brand: 'mikrotik',
+          brandId: 'b-ubiquiti',
           code: 'NEW',
           label: 'Firmware baru',
           scriptPath: 'MIKROTIK/baru.txt',
-          parallel: true,
         }),
       ),
     );
-    const sent = apiMock.mock.calls.find((call) => call[0] === 'clFirmwares.save')?.[1] as {
-      id?: string;
-    };
+    const sent = apiMock.mock.calls.find((call) => call[0] === 'clFirmwares.save')?.[1] as Record<
+      string,
+      unknown
+    >;
     expect(sent.id).toBeUndefined();
+    expect(sent).not.toHaveProperty('parallel');
+    expect(sent).not.toHaveProperty('brand');
+  });
+
+  test('Merk wajib: tanpa Merk terpilih tidak ada panggilan simpan', async () => {
+    await page();
+    await userEvent.click(await screen.findByRole('button', { name: 'Tambah firmware' }));
+    const dialog = await screen.findByRole('alertdialog');
+    await userEvent.type(within(dialog).getByLabelText(/Kode/), 'NEW');
+    await userEvent.type(within(dialog).getByLabelText(/Label/), 'Firmware baru');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Simpan' }));
+    expect(await within(dialog).findByText('Merk wajib dipilih')).toBeTruthy();
+    expect(apiMock).not.toHaveBeenCalledWith('clFirmwares.save', expect.anything());
+  });
+
+  test('Merk dan kode terkunci selama firmware dipakai item', async () => {
+    await page();
+    await userEvent.click(await screen.findByRole('button', { name: 'Ubah AC' }));
+    const dialog = await screen.findByRole('alertdialog');
+    await waitFor(() =>
+      expect(
+        (within(dialog).getByRole('combobox', { name: /Merk/ }) as HTMLInputElement).value,
+      ).toBe('Mikrotik'),
+    );
+    expect(
+      (within(dialog).getByRole('combobox', { name: /Merk/ }) as HTMLInputElement).disabled,
+    ).toBe(true);
+    expect((within(dialog).getByLabelText(/Kode/) as HTMLInputElement).disabled).toBe(true);
   });
 
   test('Ubah firmware mengirim id dan expectedUpdatedAt', async () => {
@@ -201,6 +258,8 @@ describe('FirmwarePage', () => {
     const dialog = await screen.findByRole('alertdialog');
     const code = within(dialog).getByLabelText(/Kode/) as HTMLInputElement;
     expect(code.maxLength).toBe(40);
+    await userEvent.click(within(dialog).getByRole('combobox', { name: 'Merk' }));
+    await userEvent.click(await screen.findByRole('option', { name: 'Mikrotik' }));
     await userEvent.type(within(dialog).getByLabelText(/Label/), 'Panjang');
     await userEvent.type(code, 'K'.repeat(40));
     await userEvent.click(within(dialog).getByRole('button', { name: 'Simpan' }));
@@ -210,23 +269,5 @@ describe('FirmwarePage', () => {
         expect.objectContaining({ code: 'K'.repeat(40) }),
       ),
     );
-  });
-
-  test('memilih skrip menampilkan placeholder dan berkas /temp yang dirujuk; yang belum ada dapat diunggah', async () => {
-    await page();
-    await userEvent.click(await screen.findByRole('button', { name: 'Tambah firmware' }));
-    const dialog = await screen.findByRole('alertdialog');
-    await userEvent.click(within(dialog).getByRole('combobox', { name: 'Skrip' }));
-    await userEvent.click(await screen.findByRole('option', { name: 'MIKROTIK/baru.txt' }));
-    const refs = await within(dialog).findByRole('region', { name: 'Isi skrip yang dirujuk' });
-    expect(await within(refs).findByText('/temp/system.npk')).toBeTruthy();
-    expect(within(refs).getByText(/Ada: firmware\/system\.npk/)).toBeTruthy();
-    expect(within(refs).getByText('/temp/belum.cfg')).toBeTruthy();
-    expect(within(refs).getByText('Belum ada di bundel')).toBeTruthy();
-    expect(within(refs).getByText('{ipTarget}')).toBeTruthy();
-    expect(within(refs).getByText(/\{bogus\} tidak dikenal/)).toBeTruthy();
-    await userEvent.click(within(refs).getByRole('button', { name: 'Unggah belum.cfg' }));
-    const upload = await screen.findByLabelText(/Nama berkas di bundel/);
-    expect((upload as HTMLInputElement).value).toBe('belum.cfg');
   });
 });

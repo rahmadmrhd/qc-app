@@ -140,7 +140,7 @@ bun run qc guard:soft-delete --add <berkas>:<baris> --reason "alasan spesifik ku
 Keluaran sungguhan saat lolos (2026-12-03; angkanya berubah mengikuti kode):
 
 ```
-Dipindai 300 berkas: 536 rujukan ke tabel soft delete, 273 tanpa penyaring (daftar: 253 EXEMPT, 20 PENDING).
+Dipindai 303 berkas: 544 rujukan ke tabel soft delete, 272 tanpa penyaring (daftar: 252 EXEMPT, 20 PENDING).
 OK Penjaga soft delete lolos: semua rujukan tersaring atau terdaftar, tak ada entri basi.
 ```
 
@@ -303,7 +303,7 @@ bun run qc sync                          # perbarui potret dan routeTree
 ```
 
 `api:snapshot --check` **hanya** memeriksa kompatibilitas: rute baru yang belum masuk potret tetap lolos. Basinya potret
-terlihat lewat `qc sync --check`. Keluaran sungguhan saat lolos (2026-12-03): `Kontrak sesuai potret (252 rute).`
+terlihat lewat `qc sync --check`. Keluaran sungguhan saat lolos (2026-12-03): `Kontrak sesuai potret (253 rute).`
 
 **Contoh pesan gagal.** `Rute <id> hilang dari kontrak tanpa dicatat di RETIRED_ROUTES`, pesan sejenis untuk perubahan
 verba, jalur, atau query, dan dari tes server:

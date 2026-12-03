@@ -1,5 +1,6 @@
 import type { RouteTable } from '@server/core/router';
 import { expectNull } from '@server/core/validate';
+import { listClBrandOptions, validateListClBrandOptions } from './brand-options';
 import {
   clBundleDetail,
   clDraft,
@@ -54,6 +55,7 @@ type CountryLockMethod =
   | 'clFiles.revert'
   | 'clFirmwares.list'
   | 'clFirmwares.options'
+  | 'clBrands.options'
   | 'clFirmwares.save'
   | 'clFirmwares.remove'
   | 'clUploads.start'
@@ -116,6 +118,11 @@ export function countryLockRoutes(): Pick<RouteTable, CountryLockMethod> {
     'clFirmwares.options': {
       validate: validateListFirmwareOptions,
       handler: (input, ctx) => listFirmwareOptions(ctx.env, input),
+    },
+    'clBrands.options': {
+      permission: { module: 'countrylock', level: 'edit' },
+      validate: validateListClBrandOptions,
+      handler: (input, ctx) => listClBrandOptions(ctx.env, input),
     },
     'clFirmwares.save': {
       permission: { module: 'countrylock', level: 'edit' },

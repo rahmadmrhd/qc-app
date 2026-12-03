@@ -2,13 +2,13 @@ import type { ImportClInput, ImportClResult } from '@shared/contract';
 import { describe, expect, test } from 'vitest';
 import { mergeImportResults, splitImport } from './split-import';
 
-const SETTINGS = { schema: 1 } as ImportClInput['settings'];
+const SETTINGS = { schema: 2 } as ImportClInput['settings'];
 
 function script(index: number, size = 10): ImportClInput['scripts'][number] {
-  return { path: `M/s${index}.txt`, text: 'x'.repeat(size), brand: 'mikrotik' };
+  return { path: `M/s${index}.txt`, text: 'x'.repeat(size), brandId: 'b-mikrotik' };
 }
 const FIRMWARES: ImportClInput['firmwares'] = [
-  { brand: 'mikrotik', code: 'A', label: 'A', scriptPath: 'M/s0.txt' },
+  { brandId: 'b-mikrotik', code: 'A', label: 'A', scriptPath: 'M/s0.txt' },
 ];
 
 describe('splitImport', () => {
@@ -54,7 +54,7 @@ describe('splitImport', () => {
     const scripts = Array.from({ length: 6 }, (_, index) => ({
       path: `M/u${index}.txt`,
       text: 'é'.repeat(100_000), // 200 KB UTF-8 per skrip
-      brand: 'mikrotik' as const,
+      brandId: 'b-mikrotik',
     }));
     const parts = splitImport({ settings: SETTINGS, scripts, firmwares: [] });
     for (const part of parts) {

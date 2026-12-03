@@ -35,6 +35,37 @@ describe('parseDesktopCatalog: firmware item', () => {
   });
 });
 
+describe('parseDesktopCatalog: brandId item', () => {
+  test('desktop atau server lama (tanpa brandId) tetap sah; brandId teks tak kosong sah', () => {
+    expect(parseDesktopCatalog(catalogOf(item))).not.toBeNull();
+    const parsed = parseDesktopCatalog(
+      catalogOf({ ...item, brandId: '01ARZ3NDEKTSV4RRFFQ69G5FAV' }),
+    );
+    expect(parsed?.items[0]?.brandId).toBe('01ARZ3NDEKTSV4RRFFQ69G5FAV');
+  });
+  test('brandId bukan teks, kosong, atau lebih dari 100 karakter = katalog ditolak', () => {
+    expect(parseDesktopCatalog(catalogOf({ ...item, brandId: 5 }))).toBeNull();
+    expect(parseDesktopCatalog(catalogOf({ ...item, brandId: null }))).toBeNull();
+    expect(parseDesktopCatalog(catalogOf({ ...item, brandId: '' }))).toBeNull();
+    expect(parseDesktopCatalog(catalogOf({ ...item, brandId: 'x'.repeat(101) }))).toBeNull();
+  });
+});
+
+describe('parseDesktopCatalog: parallelInject item', () => {
+  test('desktop atau server lama (tanpa field) tetap sah; boolean sah', () => {
+    expect(parseDesktopCatalog(catalogOf(item))).not.toBeNull();
+    expect(
+      parseDesktopCatalog(catalogOf({ ...item, parallelInject: true }))?.items[0]?.parallelInject,
+    ).toBe(true);
+    expect(parseDesktopCatalog(catalogOf({ ...item, parallelInject: false }))).not.toBeNull();
+  });
+  test('bukan boolean = katalog ditolak', () => {
+    for (const parallelInject of ['true', 1, null]) {
+      expect(parseDesktopCatalog(catalogOf({ ...item, parallelInject }))).toBeNull();
+    }
+  });
+});
+
 describe('parseDesktopCatalog: businessUnits pada item', () => {
   test('isi yang salah (null, id kosong, field bukan teks, bukan larik) = katalog ditolak; yang benar sah', () => {
     const ref = { id: 'b1', code: 'DEF', name: 'BU Bawaan' };

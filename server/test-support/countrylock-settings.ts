@@ -1,0 +1,112 @@
+/** Pembangun `settings.json` Country Lock untuk tes: skema 2 (profil per Merk) dan skema 1 (era Fase 1). */
+import type { Env } from '@server/core/env';
+import { newId } from '@server/core/id';
+import { sha256Hex } from '@server/modules/countrylock/hash';
+import { insertFileStmt, insertRevisionStmt } from '@server/modules/countrylock/repo';
+
+interface RouterOptions {
+  routerPassword?: string;
+  routerIp?: string;
+}
+
+const mode = (ip: string) => ({
+  ip,
+  ipServer: '10.0.0.1',
+  connectVia: 'Target',
+  interfaceBridge: 'bridge1',
+});
+
+const modes = () => ({ single: mode('192.168.1.20'), multi: mode('') });
+
+function routerNetwork(options: RouterOptions) {
+  return {
+    router: {
+      ip: options.routerIp ?? '10.0.0.1',
+      username: 'admin',
+      password: options.routerPassword ?? 'rahasia',
+      interfaceBridge: 'bridge1',
+    },
+    network: { computerIp: '10.0.0.5', prefixLength: 24 },
+  };
+}
+
+export interface TestProfile {
+  brandId: string;
+  driver?: 'mikrotik' | 'ubiquiti';
+}
+
+/** Objek `settings.json` skema 2; driver bawaan: `mikrotik`. */
+export function settingsV2(
+  profiles: readonly TestProfile[],
+  options: RouterOptions = {},
+): Record<string, unknown> {
+  return {
+    schema: 2,
+    ...routerNetwork(options),
+    profiles: profiles.map((profile) => ({
+      brandId: profile.brandId,
+      driver: profile.driver ?? 'mikrotik',
+      username: 'admin',
+      password: '',
+      web: 'http://{ip}',
+      modes: modes(),
+    })),
+  };
+}
+
+export const settingsV2Json = (
+  profiles: readonly TestProfile[],
+  options: RouterOptions = {},
+): string => JSON.stringify(settingsV2(profiles, options));
+
+/** Objek `settings.json` skema 1: dua driver tetap (`brands.mikrotik` dan `brands.ubiquiti`). */
+export function settingsV1(options: RouterOptions = {}): Record<string, unknown> {
+  const brand = (label: string) => ({
+    label,
+    username: 'admin',
+    password: '',
+    web: 'http://{ip}',
+    modes: modes(),
+  });
+  return {
+    schema: 1,
+    ...routerNetwork(options),
+    brands: { mikrotik: brand('Mikrotik'), ubiquiti: brand('Ubiquiti') },
+  };
+}
+
+export const settingsV1Json = (options: RouterOptions = {}): string =>
+  JSON.stringify(settingsV1(options));
+
+/**
+ * Menaruh `settings.json` APA ADANYA sebagai revisi 1 (melewati aturan simpan, jadi dapat memuat skema 1 yang kini
+ * ditolak `saveClFile`); meniru data era Fase 1 yang sudah ada di basis data.
+ */
+export async function seedRawSettingsFile(env: Pick<Env, 'DB'>, text: string): Promise<void> {
+  const now = '2026-11-28T00:00:00.000Z';
+  const id = newId();
+  const bytes = new TextEncoder().encode(text);
+  await env.DB.batch([
+    insertFileStmt(env.DB, {
+      id,
+      path: 'settings.json',
+      role: 'settings',
+      kind: 'text',
+      headRev: 1,
+      removedAt: '',
+      createdAt: now,
+      updatedAt: now,
+    }),
+    insertRevisionStmt(env.DB, {
+      id: newId(),
+      fileId: id,
+      seq: 1,
+      sha256: await sha256Hex(text),
+      size: bytes.length,
+      textBody: text,
+      message: 'Fase 1',
+      author: 'admin@gmail.com',
+      createdAt: now,
+    }),
+  ]);
+}

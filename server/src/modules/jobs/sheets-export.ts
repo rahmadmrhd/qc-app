@@ -132,6 +132,7 @@ export const EXPORT_TABLES: readonly ExportTableSpec[] = [
     'manual_book_design_id',
     'postel_id',
     'firmware',
+    'parallel_inject',
     'proof_required',
     'proof_min',
     'box_size',

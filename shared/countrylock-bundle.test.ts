@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import {
+  analyzeScript,
   CL_BINARY_MAX_BYTES,
   CL_CHUNK_BYTES,
   CL_FILES_MAX,
@@ -9,62 +10,85 @@ import {
   type ClFirmwareRef,
   canonicalHashInput,
   countryLockBrandOf,
+  driverOf,
   extractPlaceholders,
   extractTempRefs,
   FIRMWARE_CODE_MAX,
   PLACEHOLDER_NAMES,
   parseSettingsFile,
   pathKey,
+  readRouterNetwork,
   routerUsedBy,
   SETTINGS_PATH,
+  scriptIssues,
+  upgradeSettingsV1,
   validateClPath,
   validateDraft,
 } from './countrylock-bundle';
 
+const MODE_SINGLE = {
+  ip: '192.168.88.2',
+  ipServer: '192.168.88.1',
+  connectVia: 'Target',
+  interfaceBridge: 'bridge1',
+};
+const MODE_MULTI = {
+  ip: '',
+  ipServer: '192.168.88.1',
+  connectVia: 'Server',
+  interfaceBridge: 'bridge1',
+};
+
+const MIKROTIK_ID = 'brand-mikrotik';
+const UBIQUITI_ID = 'brand-ubiquiti';
+
+const UBIQUITI_MODES = {
+  single: { ...MODE_SINGLE, ip: '192.168.1.20', ipServer: '192.168.1.1', connectVia: 'Server' },
+  multi: { ...MODE_MULTI, ipServer: '192.168.1.1' },
+};
+
 const VALID_SETTINGS = {
-  schema: 1,
+  schema: 2,
   router: { ip: '192.168.88.1', username: 'admin', password: '', interfaceBridge: 'bridge1' },
   network: { computerIp: '192.168.88.10', prefixLength: 24 },
+  profiles: [
+    {
+      brandId: MIKROTIK_ID,
+      driver: 'mikrotik',
+      username: 'admin',
+      password: '',
+      web: 'http://{ip}/',
+      modes: { single: MODE_SINGLE, multi: MODE_MULTI },
+    },
+    {
+      brandId: UBIQUITI_ID,
+      driver: 'ubiquiti',
+      username: 'ubnt',
+      password: 'ubnt',
+      web: 'https://{ip}/',
+      modes: UBIQUITI_MODES,
+    },
+  ],
+};
+
+const V1_SETTINGS = {
+  schema: 1,
+  router: VALID_SETTINGS.router,
+  network: VALID_SETTINGS.network,
   brands: {
     mikrotik: {
       label: 'Mikrotik',
       username: 'admin',
       password: '',
       web: 'http://{ip}/',
-      modes: {
-        single: {
-          ip: '192.168.88.2',
-          ipServer: '192.168.88.1',
-          connectVia: 'Target',
-          interfaceBridge: 'bridge1',
-        },
-        multi: {
-          ip: '',
-          ipServer: '192.168.88.1',
-          connectVia: 'Server',
-          interfaceBridge: 'bridge1',
-        },
-      },
+      modes: { single: MODE_SINGLE, multi: MODE_MULTI },
     },
     ubiquiti: {
       label: 'Ubiquiti',
       username: 'ubnt',
       password: 'ubnt',
       web: 'https://{ip}/',
-      modes: {
-        single: {
-          ip: '192.168.1.20',
-          ipServer: '192.168.1.1',
-          connectVia: 'Server',
-          interfaceBridge: 'bridge1',
-        },
-        multi: {
-          ip: '',
-          ipServer: '192.168.1.1',
-          connectVia: 'Server',
-          interfaceBridge: 'bridge1',
-        },
-      },
+      modes: UBIQUITI_MODES,
     },
   },
 };
@@ -85,10 +109,9 @@ function routerFile(path: string): ClDraftFile {
 }
 
 const FIRMWARE: ClFirmwareRef = {
-  brand: 'mikrotik',
+  brandId: MIKROTIK_ID,
   code: 'AC',
   scriptPath: 'mikrotik/AC.rsc',
-  parallel: false,
 };
 
 function codes(issues: { code: string }[]): string[] {
@@ -219,35 +242,168 @@ describe('countryLockBrandOf', () => {
 });
 
 describe('parseSettingsFile', () => {
-  test('menerima contoh sah', () => {
+  test('menerima contoh sah (skema 2)', () => {
     const result = parseSettingsFile(JSON.stringify(VALID_SETTINGS));
     expect(result.ok).toBe(true);
     if (result.ok) {
-      expect(result.settings.schema).toBe(1);
+      expect(result.settings.schema).toBe(2);
       expect(result.settings.router.ip).toBe('192.168.88.1');
       expect(result.settings.network.prefixLength).toBe(24);
-      expect(result.settings.brands.mikrotik.modes.multi.connectVia).toBe('Server');
+      expect(result.settings.profiles).toHaveLength(2);
+      expect(result.settings.profiles[0]?.brandId).toBe(MIKROTIK_ID);
+      expect(result.settings.profiles[0]?.modes.multi.connectVia).toBe('Server');
+      expect(driverOf(result.settings, UBIQUITI_ID)).toBe('ubiquiti');
+      expect(driverOf(result.settings, 'tidak-ada')).toBeNull();
     }
   });
 
-  test('menolak JSON rusak dan schema selain 1', () => {
+  test('daftar profil kosong sah', () => {
+    expect(parseSettingsFile(JSON.stringify({ ...VALID_SETTINGS, profiles: [] })).ok).toBe(true);
+  });
+
+  test('menolak skema 1 dengan pesan yang menyuruh simpan ulang', () => {
+    expect(parseSettingsFile(JSON.stringify(V1_SETTINGS))).toEqual({
+      ok: false,
+      error: 'Pengaturan masih berskema lama; simpan ulang lewat halaman Pengaturan',
+    });
+  });
+
+  test('menolak JSON rusak dan schema selain 2', () => {
     expect(parseSettingsFile('{bukan json').ok).toBe(false);
     expect(parseSettingsFile('[]').ok).toBe(false);
-    expect(parseSettingsFile(JSON.stringify({ ...VALID_SETTINGS, schema: 2 })).ok).toBe(false);
+    expect(parseSettingsFile(JSON.stringify({ ...VALID_SETTINGS, schema: 3 })).ok).toBe(false);
     expect(parseSettingsFile(JSON.stringify({ router: VALID_SETTINGS.router })).ok).toBe(false);
   });
 
-  test('menolak IP atau nilai mode yang tak sah', () => {
+  test('menolak brandId kosong, terlalu panjang, atau kembar, dan driver di luar enum', () => {
+    const withProfile = (patch: Record<string, unknown>) => {
+      const copy = structuredClone(VALID_SETTINGS);
+      Object.assign(copy.profiles[0] as Record<string, unknown>, patch);
+      return JSON.stringify(copy);
+    };
+    expect(parseSettingsFile(withProfile({ brandId: '' })).ok).toBe(false);
+    expect(parseSettingsFile(withProfile({ brandId: 'x'.repeat(101) })).ok).toBe(false);
+    expect(parseSettingsFile(withProfile({ brandId: 'x'.repeat(100) })).ok).toBe(true);
+    const dup = parseSettingsFile(withProfile({ brandId: UBIQUITI_ID }));
+    expect(dup.ok).toBe(false);
+    if (!dup.ok) expect(dup.error).toContain('brandId');
+    const driver = parseSettingsFile(withProfile({ driver: 'x' }));
+    expect(driver.ok).toBe(false);
+    if (!driver.ok) expect(driver.error).toContain('driver');
+  });
+
+  test('menolak mode tanpa ipServer, IP tak sah, connectVia lain, dan prefix di luar rentang', () => {
+    const noServer = structuredClone(VALID_SETTINGS);
+    const noServerMode = noServer.profiles[0]?.modes.single as { ipServer?: string };
+    noServerMode.ipServer = undefined;
+    expect(parseSettingsFile(JSON.stringify(noServer)).ok).toBe(false);
     const badIp = { ...VALID_SETTINGS, router: { ...VALID_SETTINGS.router, ip: '300.1.1.1' } };
     expect(parseSettingsFile(JSON.stringify(badIp)).ok).toBe(false);
     const badVia = structuredClone(VALID_SETTINGS);
-    (badVia.brands.mikrotik.modes.single as { connectVia: string }).connectVia = 'Lain';
+    (badVia.profiles[0]?.modes.single as { connectVia: string }).connectVia = 'Lain';
     expect(parseSettingsFile(JSON.stringify(badVia)).ok).toBe(false);
     const badPrefix = {
       ...VALID_SETTINGS,
       network: { computerIp: '192.168.88.10', prefixLength: 40 },
     };
     expect(parseSettingsFile(JSON.stringify(badPrefix)).ok).toBe(false);
+  });
+});
+
+describe('readRouterNetwork', () => {
+  test('membaca skema 1 dan 2', () => {
+    const expected = { router: VALID_SETTINGS.router, network: VALID_SETTINGS.network };
+    expect(readRouterNetwork(JSON.stringify(VALID_SETTINGS))).toEqual(expected);
+    expect(readRouterNetwork(JSON.stringify(V1_SETTINGS))).toEqual(expected);
+  });
+
+  test('null untuk sampah atau router/network tak sah', () => {
+    expect(readRouterNetwork('{rusak')).toBeNull();
+    expect(readRouterNetwork('[]')).toBeNull();
+    expect(readRouterNetwork('{}')).toBeNull();
+    expect(
+      readRouterNetwork(JSON.stringify({ ...VALID_SETTINGS, router: { ip: 'bukan-ip' } })),
+    ).toBeNull();
+  });
+});
+
+describe('upgradeSettingsV1', () => {
+  test('dua id Merk -> dua profil bernilai sama persis kecuali label', () => {
+    const result = upgradeSettingsV1(JSON.stringify(V1_SETTINGS), {
+      mikrotik: MIKROTIK_ID,
+      ubiquiti: UBIQUITI_ID,
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.settings.schema).toBe(2);
+    expect(result.settings.router).toEqual(VALID_SETTINGS.router);
+    expect(result.settings.network).toEqual(VALID_SETTINGS.network);
+    expect(result.settings.profiles).toEqual(VALID_SETTINGS.profiles as never);
+    for (const profile of result.settings.profiles) {
+      expect('label' in profile).toBe(false);
+    }
+  });
+
+  test('hanya satu id -> satu profil; tanpa id -> profiles kosong', () => {
+    const one = upgradeSettingsV1(JSON.stringify(V1_SETTINGS), { ubiquiti: UBIQUITI_ID });
+    expect(one.ok && one.settings.profiles.map((p) => p.driver)).toEqual(['ubiquiti']);
+    const none = upgradeSettingsV1(JSON.stringify(V1_SETTINGS), {});
+    expect(none.ok && none.settings.profiles).toEqual([]);
+  });
+
+  test('skema 1 rusak atau bukan skema 1 -> ok:false', () => {
+    expect(upgradeSettingsV1('{rusak', { mikrotik: MIKROTIK_ID }).ok).toBe(false);
+    expect(upgradeSettingsV1('{"schema":1}', { mikrotik: MIKROTIK_ID }).ok).toBe(false);
+    expect(upgradeSettingsV1(JSON.stringify(VALID_SETTINGS), { mikrotik: MIKROTIK_ID }).ok).toBe(
+      false,
+    );
+  });
+
+  test('id Merk yang sama untuk dua driver atau id tak sah -> ok:false', () => {
+    expect(
+      upgradeSettingsV1(JSON.stringify(V1_SETTINGS), { mikrotik: 'sama', ubiquiti: 'sama' }).ok,
+    ).toBe(false);
+    expect(upgradeSettingsV1(JSON.stringify(V1_SETTINGS), { mikrotik: '' }).ok).toBe(false);
+  });
+});
+
+describe('analyzeScript dan scriptIssues', () => {
+  test('placeholder dikenal dan tak dikenal', () => {
+    const analysis = analyzeScript(':put {ipTarget} {xyz} {ipTarget}');
+    expect(analysis.placeholders).toEqual([
+      { name: 'ipTarget', known: true },
+      { name: 'xyz', known: false },
+    ]);
+  });
+
+  test('rujukan /temp dari path biasa dan src-path', () => {
+    const analysis = analyzeScript('/import file-name=/temp/a.cfg\n/x src-path=/temp/b.npk');
+    expect(analysis.tempRefs).toEqual(['a.cfg', 'b.npk']);
+  });
+
+  test('ARP flush global vs berfilter alamat', () => {
+    expect(analyzeScript('/ip arp remove [find]').arpFlushGlobal).toBe(true);
+    expect(analyzeScript('/ip arp remove [find address=1.2.3.4]').arpFlushGlobal).toBe(false);
+    expect(analyzeScript('tanpa arp').arpFlushGlobal).toBe(false);
+  });
+
+  test('scriptIssues menghasilkan tiga kode dengan pesan yang sama seperti validateDraft', () => {
+    const text =
+      ':put {nope} {ipTarget}\n/import file-name=/temp/hilang.npk\n/ip arp remove [find]';
+    const path = 'mikrotik/AC.rsc';
+    const direct = scriptIssues(path, analyzeScript(text), new Set(['AC.cfg']));
+    expect(direct.map((i) => i.code).sort()).toEqual([
+      'ARP_FLUSH_GLOBAL',
+      'PLACEHOLDER_UNKNOWN',
+      'TEMP_REF_MISSING',
+    ]);
+    const files = [settingsFile(), scriptFile(path, text), routerFile('mikrotik/AC.cfg')];
+    const viaDraft = validateDraft(files, [FIRMWARE]).filter((i) => i.path === path);
+    const signature = (list: { code: string; path?: string; message: string }[]) =>
+      list.map((i) => `${i.code}|${i.path}|${i.message}`).sort();
+    expect(signature(viaDraft)).toEqual(signature(direct));
+    expect(direct.find((i) => i.code === 'ARP_FLUSH_GLOBAL')?.severity).toBe('warning');
+    expect(direct.find((i) => i.code === 'PLACEHOLDER_UNKNOWN')?.severity).toBe('error');
   });
 });
 
@@ -339,11 +495,9 @@ describe('validateDraft', () => {
   });
 
   test('alamat router, IP komputer, atau nama bridge beda dari bundel sebelumnya -> peringatan ADDRESS_CHANGED (bukan error)', () => {
-    const previous = parseSettingsFile(JSON.stringify(VALID_SETTINGS));
-    if (!previous.ok) throw new Error('fixture');
-    expect(codes(validateDraft(healthy(), [FIRMWARE], { settings: previous.settings }))).toEqual(
-      [],
-    );
+    const previous = readRouterNetwork(JSON.stringify(VALID_SETTINGS));
+    if (previous === null) throw new Error('fixture');
+    expect(codes(validateDraft(healthy(), [FIRMWARE], previous))).toEqual([]);
 
     const changed = {
       ...VALID_SETTINGS,
@@ -352,7 +506,7 @@ describe('validateDraft', () => {
     };
     const files = healthy();
     files[0] = settingsFile(JSON.stringify(changed));
-    const issues = validateDraft(files, [FIRMWARE], { settings: previous.settings });
+    const issues = validateDraft(files, [FIRMWARE], previous);
     const address = issues.filter((issue) => issue.code === 'ADDRESS_CHANGED');
     expect(address).toHaveLength(3);
     expect(address.every((issue) => issue.severity === 'warning')).toBe(true);
@@ -375,6 +529,66 @@ describe('validateDraft', () => {
     expect(issue?.severity).toBe('error');
     expect(issue?.path).toBe('os/CON.cfg');
     expect(validateDraft(healthy(), [FIRMWARE]).some((i) => i.code === 'INVALID_PATH')).toBe(false);
+  });
+
+  test('satu jalur adalah awalan folder dari jalur lain -> FILE_FOLDER_CLASH (error), tak peka huruf', () => {
+    const clash = validateDraft([...healthy(), routerFile('A'), routerFile('a/b.txt')], [FIRMWARE]);
+    const found = clash.filter((i) => i.code === 'FILE_FOLDER_CLASH');
+    expect(found).toHaveLength(1);
+    expect(found[0]?.severity).toBe('error');
+    expect(found[0]?.path).toBe('A');
+
+    const deep = validateDraft([...healthy(), routerFile('x/y'), routerFile('X/y/z')], [FIRMWARE]);
+    expect(deep.filter((i) => i.code === 'FILE_FOLDER_CLASH')).toHaveLength(1);
+
+    const fine = validateDraft([...healthy(), routerFile('x/y'), routerFile('x/yy')], [FIRMWARE]);
+    expect(codes(fine)).not.toContain('FILE_FOLDER_CLASH');
+  });
+
+  test('firmware tanpa profil -> FIRMWARE_PROFILE_MISSING; nama Merk dari peta bila ada', () => {
+    const firmware = { ...FIRMWARE, brandId: 'brand-lain' };
+    const plain = validateDraft(healthy(), [firmware]).find(
+      (i) => i.code === 'FIRMWARE_PROFILE_MISSING',
+    );
+    expect(plain?.severity).toBe('error');
+    expect(plain?.message).toContain('brand-lain');
+    const named = validateDraft(
+      healthy(),
+      [firmware],
+      undefined,
+      new Map([['brand-lain', 'Lainnya']]),
+    ).find((i) => i.code === 'FIRMWARE_PROFILE_MISSING');
+    expect(named?.message).toContain('Lainnya');
+    expect(named?.message).not.toContain('brand-lain');
+  });
+
+  test('PROFILE_BRAND_UNKNOWN hanya bila peta Merk diberikan', () => {
+    expect(codes(validateDraft(healthy(), [FIRMWARE]))).not.toContain('PROFILE_BRAND_UNKNOWN');
+    const brands = new Map([[MIKROTIK_ID, 'Mikrotik']]);
+    const issues = validateDraft(healthy(), [FIRMWARE], undefined, brands);
+    const unknown = issues.filter((i) => i.code === 'PROFILE_BRAND_UNKNOWN');
+    expect(unknown).toHaveLength(1);
+    expect(unknown[0]?.severity).toBe('error');
+    expect(unknown[0]?.message).toContain(UBIQUITI_ID);
+  });
+
+  test('profil kembar -> PROFILE_DUPLICATE (error)', () => {
+    const copy = structuredClone(VALID_SETTINGS);
+    (copy.profiles[1] as { brandId: string }).brandId = MIKROTIK_ID;
+    const files = healthy();
+    files[0] = settingsFile(JSON.stringify(copy));
+    const issues = validateDraft(files, [FIRMWARE]);
+    expect(issues.find((i) => i.code === 'PROFILE_DUPLICATE')?.severity).toBe('error');
+    expect(codes(issues)).not.toContain('SETTINGS_INVALID');
+  });
+
+  test('settings.json berskema 1 -> SETTINGS_INVALID dengan pesan parser', () => {
+    const files = healthy();
+    files[0] = settingsFile(JSON.stringify(V1_SETTINGS));
+    const issue = validateDraft(files, [FIRMWARE]).find((i) => i.code === 'SETTINGS_INVALID');
+    expect(issue?.message).toBe(
+      'Pengaturan masih berskema lama; simpan ulang lewat halaman Pengaturan',
+    );
   });
 });
 
@@ -419,11 +633,29 @@ describe('routerUsedBy', () => {
     ];
     const used = routerUsedBy(files, [
       FIRMWARE,
-      { brand: 'mikrotik', code: 'AD', scriptPath: 'MIKROTIK/ad.rsc', parallel: false },
-      { brand: 'ubiquiti', code: 'XM', scriptPath: null, parallel: false },
+      { brandId: MIKROTIK_ID, code: 'AD', scriptPath: 'MIKROTIK/ad.rsc' },
+      { brandId: UBIQUITI_ID, code: 'XM', scriptPath: null },
     ]);
     expect(used.get('mikrotik/AC.cfg')).toEqual(['AC', 'AD']);
     expect(used.get('mikrotik/yatim.npk')).toEqual([]);
     expect(used.has('mikrotik/AC.rsc')).toBe(false);
+  });
+
+  test('dengan nama Merk: entri `<Merk> / <kode>`, kode sama di dua Merk tidak ambigu', () => {
+    const files = [
+      scriptFile('a.rsc', '/import file-name=/temp/os.npk'),
+      scriptFile('b.rsc', '/import file-name=/temp/os.npk'),
+      routerFile('fw/os.npk'),
+    ];
+    const names = new Map([[MIKROTIK_ID, 'Mikrotik']]);
+    const used = routerUsedBy(
+      files,
+      [
+        { brandId: MIKROTIK_ID, code: 'AC', scriptPath: 'a.rsc' },
+        { brandId: UBIQUITI_ID, code: 'AC', scriptPath: 'b.rsc' },
+      ],
+      names,
+    );
+    expect(used.get('fw/os.npk')).toEqual([`${UBIQUITI_ID} / AC`, 'Mikrotik / AC'].sort());
   });
 });

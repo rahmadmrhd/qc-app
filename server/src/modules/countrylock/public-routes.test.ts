@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, test } from 'bun:test';
 import { app } from '@server/app';
 import { nowOf } from '@server/core/env';
+import { settingsV2Json } from '@server-test/countrylock-settings';
+import { brandIdOf, seedBrand } from '@server-test/item-fixtures';
 import { createTestEnv, type TestEnv } from '@server-test/test-env';
 import { publishClBundle, validatePublishClBundle } from './bundle-service';
 import { saveClFile } from './files-service';
@@ -30,25 +32,7 @@ const get = (path: string, headers: Record<string, string> = {}, e: object = env
 const auth = { authorization: `Bearer ${TOKEN}` };
 
 function settingsJson(): string {
-  const mode = (ip: string) => ({
-    ip,
-    ipServer: '10.0.0.1',
-    connectVia: 'Target',
-    interfaceBridge: 'bridge1',
-  });
-  const brand = (label: string) => ({
-    label,
-    username: 'admin',
-    password: '',
-    web: 'http://{ip}',
-    modes: { single: mode('192.168.1.20'), multi: mode('') },
-  });
-  return JSON.stringify({
-    schema: 1,
-    router: { ip: '10.0.0.1', username: 'admin', password: 'x', interfaceBridge: 'bridge1' },
-    network: { computerIp: '10.0.0.5', prefixLength: 24 },
-    brands: { mikrotik: brand('Mikrotik'), ubiquiti: brand('Ubiquiti') },
-  });
+  return settingsV2Json([{ brandId: brandIdOf('Mikrotik'), driver: 'mikrotik' }]);
 }
 
 async function readBytes(response: Response): Promise<Uint8Array> {
@@ -94,11 +78,10 @@ async function publishBundle(): Promise<{ scriptSha: string; binarySha: string }
   await saveClFirmware(
     env,
     validateSaveClFirmware({
-      brand: 'mikrotik',
+      brandId: brandIdOf('Mikrotik'),
       code: 'AC',
       label: 'AC',
       scriptPath: 'mikrotik/AC.rsc',
-      parallel: false,
       sort: 10,
     }),
     ACTOR,
@@ -111,6 +94,7 @@ beforeEach(async () => {
   env = await createTestEnv();
   env.clock.set(Date.parse('2026-11-28T00:00:00.000Z'));
   env.DESKTOP_CATALOG_TOKEN = TOKEN;
+  await seedBrand(env, 'Mikrotik');
 });
 
 describe('manifest publik', () => {
@@ -125,12 +109,17 @@ describe('manifest publik', () => {
     expect(res.headers.get('cache-control')).toBe('no-store');
     expect(res.headers.get('content-type')).toContain('application/json');
     const manifest = (await res.json()) as {
+      schema: number;
       number: number;
       computerHash: string;
       routerHash: string;
       files: { path: string; sha256: string; size: number }[];
-      firmwares: { code: string }[];
+      firmwares: { brandId: string; code: string; label: string; scriptPath: string | null }[];
     };
+    expect(manifest.schema).toBe(2);
+    expect(manifest.firmwares).toEqual([
+      { brandId: brandIdOf('Mikrotik'), code: 'AC', label: 'AC', scriptPath: 'mikrotik/AC.rsc' },
+    ]);
     expect(manifest.number).toBe(1);
     expect(manifest.computerHash).toMatch(/^[0-9a-f]{64}$/);
     expect(manifest.files.map((file) => file.path)).toEqual([

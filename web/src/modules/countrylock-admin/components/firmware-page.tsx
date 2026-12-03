@@ -9,14 +9,15 @@ import { Badge } from '@/components/ui/badge';
 import { describeError } from '@/lib/api/describe-error';
 import { can } from '@/modules/auth/permissions';
 import { useMe } from '@/modules/auth/use-me';
-import { BRAND_LABELS } from '../lib/labels';
+import { brandNameOf } from '../lib/labels';
 import { firmwaresQueryOptions, useRemoveFirmware } from '../queries';
 import { FirmwareFormDialog } from './firmware-form-dialog';
 
 const SORT_STEP = 10;
 
 /**
- * Daftar firmware Country Lock (kit CRUD): merk, kode, label, skrip, paralel, jumlah item pemakai. Ubah bagi
+ * Daftar firmware Country Lock (kit CRUD): Merk (nama; "Merk belum dipetakan" untuk data lama), kode, label, skrip,
+ * jumlah item pemakai. Ubah bagi
  * `countrylock: edit`; Hapus hanya bagi `manage` (server menolak menghapus firmware yang masih dipakai Item).
  */
 export function FirmwarePage() {
@@ -44,8 +45,8 @@ export function FirmwarePage() {
       cell: (firmware) => (
         <span className="inline-flex items-center gap-2">
           <span className="font-medium">{firmware.code}</span>
-          <Badge variant="soft" color={firmware.brand === 'mikrotik' ? 'info' : 'primary'}>
-            {BRAND_LABELS[firmware.brand]}
+          <Badge variant="soft" color={firmware.unmapped === true ? 'warning' : 'info'}>
+            {brandNameOf(firmware.brandName, firmware.unmapped)}
           </Badge>
         </span>
       ),
@@ -56,11 +57,6 @@ export function FirmwarePage() {
       header: 'Skrip',
       cell: (firmware) =>
         firmware.scriptPath ?? <span className="text-muted-foreground">Belum ada skrip</span>,
-    },
-    {
-      id: 'parallel',
-      header: 'Paralel',
-      cell: (firmware) => (firmware.parallel ? 'Ya' : 'Tidak'),
     },
     {
       id: 'inUse',
@@ -111,7 +107,7 @@ export function FirmwarePage() {
         createAction={{ label: 'Tambah firmware', onClick: () => openForm(null) }}
       >
         <p className="mb-3 text-sm text-muted-foreground">
-          Daftar firmware per merk. Skrip dipilih dari berkas Country Lock berperan Skrip; firmware
+          Daftar firmware per Merk. Skrip dipilih dari berkas Country Lock berperan Skrip; firmware
           tanpa skrip tidak dapat dijalankan desktop.
         </p>
         <DataTable
@@ -119,7 +115,9 @@ export function FirmwarePage() {
           rowKey={(firmware) => firmware.id}
           columns={columns}
           label="Daftar firmware Country Lock"
-          selectLabel={(firmware) => `${BRAND_LABELS[firmware.brand]} ${firmware.code}`}
+          selectLabel={(firmware) =>
+            `${brandNameOf(firmware.brandName, firmware.unmapped)} ${firmware.code}`
+          }
           actions={actions}
           empty="Belum ada firmware."
           isLoading={list.isPending}

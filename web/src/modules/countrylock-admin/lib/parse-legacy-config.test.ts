@@ -2,10 +2,22 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseSettingsFile } from '@shared/countrylock-bundle';
 import { describe, expect, test } from 'vitest';
-import { parseLegacyConfig, validateNetwork, withNetwork } from './parse-legacy-config';
+import {
+  type LegacyBrandIds,
+  parseLegacyConfig,
+  validateNetwork,
+  withNetwork,
+} from './parse-legacy-config';
 
 const FIXTURE = join(__dirname, '../../../../../countrylock/fixtures/country-lock2');
 const configText = readFileSync(join(FIXTURE, 'config.QC'), 'utf-8');
+
+/** Id Merk (Data Item) yang dipilih admin untuk dua driver config.QC lama. */
+const IDS: LegacyBrandIds = { mikrotik: 'brand-mikrotik', ubiquiti: 'brand-ubiquiti' };
+
+function parse(text: string, files: readonly { path: string; text: string }[]) {
+  return parseLegacyConfig(text, files, IDS);
+}
 
 /** Semua skrip fixture sebagai berkas terpilih (hanya nama berkas, seperti pilihan berkas di peramban). */
 function fixtureScripts() {
@@ -19,36 +31,36 @@ function fixtureScripts() {
 }
 
 describe('parseLegacyConfig dengan config.QC contoh', () => {
-  const result = parseLegacyConfig(configText, fixtureScripts());
+  const result = parse(configText, fixtureScripts());
 
   test('menghasilkan 17 firmware (8 Mikrotik + 9 Ubiquiti) dengan jalur skrip folder/berkas', () => {
     expect(result.request).not.toBeNull();
     const firmwares = result.request?.firmwares ?? [];
     expect(firmwares).toHaveLength(17);
-    expect(firmwares.filter((firmware) => firmware.brand === 'mikrotik')).toHaveLength(8);
-    expect(firmwares.filter((firmware) => firmware.brand === 'ubiquiti')).toHaveLength(9);
+    expect(firmwares.filter((firmware) => firmware.brandId === IDS.mikrotik)).toHaveLength(8);
+    expect(firmwares.filter((firmware) => firmware.brandId === IDS.ubiquiti)).toHaveLength(9);
     expect(firmwares.find((firmware) => firmware.code === 'AC')).toEqual({
-      brand: 'mikrotik',
+      brandId: IDS.mikrotik,
       code: 'AC',
       label: 'AC',
       scriptPath: 'MIKROTIK/mikrotik-ac.txt',
     });
     expect(firmwares.find((firmware) => firmware.code === 'af5xhd')).toMatchObject({
-      brand: 'ubiquiti',
+      brandId: IDS.ubiquiti,
       scriptPath: 'UBIQUITI/AF5XHD.txt',
     });
   });
 
-  test('skrip diberi jalur folder/berkas dan merk dari firmware yang merujuknya', () => {
+  test('skrip diberi jalur folder/berkas dan id Merk dari firmware yang merujuknya', () => {
     const scripts = result.request?.scripts ?? [];
     expect(scripts).toHaveLength(17);
     const ac = scripts.find((script) => script.path === 'MIKROTIK/mikrotik-ac.txt');
-    expect(ac?.brand).toBe('mikrotik');
+    expect(ac?.brandId).toBe(IDS.mikrotik);
     expect(ac?.text.length).toBeGreaterThan(0);
-    expect(scripts.find((script) => script.path === 'UBIQUITI/XM.txt')?.brand).toBe('ubiquiti');
+    expect(scripts.find((script) => script.path === 'UBIQUITI/XM.txt')?.brandId).toBe(IDS.ubiquiti);
   });
 
-  test('pengaturan hasil pemetaan lolos validasi settings.json skema 1', () => {
+  test('pengaturan hasil pemetaan lolos validasi settings.json skema 2 dengan satu profil per driver', () => {
     const settings = result.request?.settings;
     expect(settings).toBeDefined();
     const withNet = withNetwork(result.request as NonNullable<typeof result.request>, {
@@ -61,18 +73,24 @@ describe('parseLegacyConfig dengan config.QC contoh', () => {
       username: 'admin',
       interfaceBridge: 'BridgeAll',
     });
-    expect(settings?.brands.mikrotik.modes.single).toMatchObject({
+    expect(settings?.schema).toBe(2);
+    expect(settings?.profiles.map((profile) => [profile.brandId, profile.driver])).toEqual([
+      [IDS.mikrotik, 'mikrotik'],
+      [IDS.ubiquiti, 'ubiquiti'],
+    ]);
+    expect(settings?.profiles[0]).not.toHaveProperty('label');
+    expect(settings?.profiles[0]?.modes.single).toMatchObject({
       ip: '192.168.88.1',
       connectVia: 'Server',
       interfaceBridge: 'BridgeAll',
     });
-    expect(settings?.brands.ubiquiti.modes.single).toMatchObject({
+    expect(settings?.profiles[1]?.modes.single).toMatchObject({
       ip: '192.168.88.50',
       ipServer: '192.168.1.1',
       connectVia: 'Target',
     });
     // Mode Multi tidak punya IP target.
-    expect(settings?.brands.ubiquiti.modes.multi.ip).toBe('');
+    expect(settings?.profiles[1]?.modes.multi.ip).toBe('');
   });
 
   test('IP komputer tidak ditebak: hasil tanpa network dan tanpa masalah soal IP komputer', () => {
@@ -89,7 +107,7 @@ describe('parseLegacyConfig dengan config.QC contoh', () => {
 describe('parseLegacyConfig: kasus bermasalah', () => {
   test('skrip yang dirujuk firmware tetapi tidak dipilih: firmware tanpa skrip dan masalah dilaporkan', () => {
     const files = fixtureScripts().filter((file) => file.path !== 'mikrotik-ac.txt');
-    const result = parseLegacyConfig(configText, files);
+    const result = parse(configText, files);
     expect(
       result.request?.firmwares.find((firmware) => firmware.code === 'AC')?.scriptPath,
     ).toBeNull();
@@ -99,7 +117,7 @@ describe('parseLegacyConfig: kasus bermasalah', () => {
 
   test('berkas terpilih yang tak dirujuk firmware mana pun dilewati dan dilaporkan', () => {
     const files = [...fixtureScripts(), { path: 'catatan.txt', text: 'x' }];
-    const result = parseLegacyConfig(configText, files);
+    const result = parse(configText, files);
     expect(result.request?.scripts.some((script) => script.path.endsWith('catatan.txt'))).toBe(
       false,
     );
@@ -110,45 +128,46 @@ describe('parseLegacyConfig: kasus bermasalah', () => {
     const files = fixtureScripts().map((file) =>
       file.path === 'XM.txt' ? { ...file, path: 'xm.TXT' } : file,
     );
-    const result = parseLegacyConfig(configText, files);
+    const result = parse(configText, files);
     expect(result.request?.scripts.some((script) => script.path === 'UBIQUITI/XM.txt')).toBe(true);
   });
 
   test('JSON rusak: tidak ada permintaan dan masalah menjelaskan', () => {
-    const result = parseLegacyConfig('{ "server": ', []);
+    const result = parse('{ "server": ', []);
     expect(result.request).toBeNull();
     expect(result.problems[0]).toMatch(/config\.QC/);
   });
 
   test('server.ip kosong: tidak ada permintaan', () => {
-    const result = parseLegacyConfig(JSON.stringify({ mikrotik: {}, server: { ip: '' } }), []);
+    const result = parse(JSON.stringify({ mikrotik: {}, server: { ip: '' } }), []);
     expect(result.request).toBeNull();
     expect(result.problems[0]).toMatch(/server\.ip/);
   });
 
   test('")" nyasar di luar string: dibersihkan, dilaporkan, dan impor tetap dapat jalan', () => {
     const broken = configText.replace('"version": 5', '"version": 5)');
-    const result = parseLegacyConfig(broken, fixtureScripts());
+    const result = parse(broken, fixtureScripts());
     expect(result.request).not.toBeNull();
     expect(result.problems.some((problem) => /nyasar/.test(problem))).toBe(true);
     expect(result.request?.firmwares).toHaveLength(17);
   });
 
   test('")" di dalam nilai string (kunci SSH contoh) tidak dianggap nyasar', () => {
-    const result = parseLegacyConfig(configText, fixtureScripts());
+    const result = parse(configText, fixtureScripts());
     expect(result.problems.some((problem) => /nyasar/.test(problem))).toBe(false);
   });
 
-  test('config tanpa node merk memetakan hanya merk yang ada', () => {
+  test('config tanpa node merk: firmware hanya merk yang ada, profil tetap dua', () => {
     const only = JSON.stringify({
       server: { ip: '10.0.0.2', interfaceBridge: 'br' },
       mikrotik: { folder: 'M', firmware: { A: { label: 'A', file: 'a.txt' } } },
     });
-    const result = parseLegacyConfig(only, [{ path: 'a.txt', text: '# x' }]);
+    const result = parse(only, [{ path: 'a.txt', text: '# x' }]);
     expect(result.request?.firmwares).toEqual([
-      { brand: 'mikrotik', code: 'A', label: 'A', scriptPath: 'M/a.txt' },
+      { brandId: IDS.mikrotik, code: 'A', label: 'A', scriptPath: 'M/a.txt' },
     ]);
-    // Merk Ubiquiti tidak ada di config: pengaturannya diisi bawaan agar dokumen tetap sah.
+    // Merk Ubiquiti tidak ada di config: profilnya diisi bawaan agar dokumen tetap sah.
+    expect(result.request?.settings.profiles).toHaveLength(2);
     const withNet = withNetwork(result.request as NonNullable<typeof result.request>, {
       computerIp: '10.0.0.9',
       prefixLength: 24,
@@ -196,7 +215,7 @@ describe('berkas kembar antar folder', () => {
       ...fixtureScripts(),
       { path: 'mikrotik-ac.txt', text: '# versi lain dari folder lain' },
     ];
-    const result = parseLegacyConfig(configText, files);
+    const result = parse(configText, files);
     expect(
       result.problems.some(
         (problem) => /mikrotik-ac\.txt/.test(problem) && /lebih dari satu/.test(problem),
@@ -212,7 +231,7 @@ describe('berkas kembar antar folder', () => {
   test('nama sama dengan isi persis sama (dipilih dua kali): digabung tanpa masalah', () => {
     const scripts = fixtureScripts();
     const ac = scripts.find((file) => file.path === 'mikrotik-ac.txt');
-    const result = parseLegacyConfig(configText, [
+    const result = parse(configText, [
       ...scripts,
       { path: 'mikrotik-ac.txt', text: ac?.text ?? '' },
     ]);

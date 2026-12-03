@@ -1,8 +1,10 @@
 import {
-  type ClBrand,
+  type ClDriver,
   type ClMode,
+  type ClProfile,
   type ClSettings,
   parseSettingsFile,
+  readRouterNetwork,
   SETTINGS_PATH,
 } from '@shared/countrylock-bundle';
 import { useQuery } from '@tanstack/react-query';
@@ -30,12 +32,19 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { describeError } from '@/lib/api/describe-error';
 import { isStaleSaveError } from '@/modules/sticker/lib/stale';
-import { defaultSettings } from '../lib/default-settings';
-import { BRAND_LABELS } from '../lib/labels';
-import { fileQueryOptions, filesQueryOptions, useSaveFile } from '../queries';
+import { defaultProfile, defaultSettings } from '../lib/default-settings';
+import { DRIVER_OPTIONS } from '../lib/labels';
+import {
+  brandOptionsQueryOptions,
+  fileQueryOptions,
+  filesQueryOptions,
+  useSaveFile,
+} from '../queries';
+import { BrandField } from './brand-field';
 
 const FORM_ID = 'cl-settings-form';
-const BRANDS: readonly ClBrand[] = ['mikrotik', 'ubiquiti'];
+/** Batas id pada `clBrands.options` (nama tab profil diresolusi sekali jalan). */
+const NAME_IDS_MAX = 20;
 const CONNECT_OPTIONS = [
   { value: 'Target', label: 'Langsung ke target' },
   { value: 'Server', label: 'Lewat server' },
@@ -54,6 +63,33 @@ interface Base {
 
 function toValues(settings: ClSettings): Values {
   return { settings, prefix: String(settings.network.prefixLength) };
+}
+
+/** `settings.json` di server: skema 2 (siap pakai), skema 1 yang belum terupgrade, atau tak terbaca. */
+type ServerSettings =
+  | { kind: 'ok'; settings: ClSettings }
+  | { kind: 'legacy'; settings: ClSettings }
+  | { kind: 'bad'; reason: string };
+
+function isSchema1(text: string): boolean {
+  try {
+    return (JSON.parse(text) as { schema?: unknown }).schema === 1;
+  } catch {
+    return false;
+  }
+}
+
+function readServerSettings(text: string): ServerSettings {
+  const parsed = parseSettingsFile(text);
+  if (parsed.ok) return { kind: 'ok', settings: parsed.settings };
+  if (isSchema1(text)) {
+    // Skema lama: router dan jaringan dipakai ulang, profil Merk dimulai kosong; tak ditulis sampai admin menekan Simpan.
+    const network = readRouterNetwork(text);
+    if (network !== null) {
+      return { kind: 'legacy', settings: { schema: 2, ...network, profiles: [] } };
+    }
+  }
+  return { kind: 'bad', reason: parsed.error };
 }
 
 /** Merakit `settings.json` kanonik dari isian; memvalidasi lewat parser yang sama dengan server. */
@@ -103,7 +139,7 @@ export interface SettingsFormProps {
 }
 
 /**
- * Form Pengaturan Router (`FormPage`): router jump, jaringan komputer, dan kredensial/mode tiap merk. Disimpan sebagai
+ * Form Pengaturan Router (`FormPage`): router jump, jaringan komputer, dan profil per Merk (kredensial dan mode). Disimpan sebagai
  * `settings.json` kanonik (role `settings`) lewat `clFiles.save` dengan `baseSeq` + `If-Match`; isian divalidasi oleh
  * `parseSettingsFile` yang sama dengan server. Kredensial router tampil apa adanya (keputusan pemilik: bukan rahasia
  * terhadap admin Country Lock). Bila orang lain menyimpan lebih dulu (412) isian TIDAK ditimpa.
@@ -118,7 +154,10 @@ export function SettingsForm({ onCancel, onDone }: SettingsFormProps) {
   const [base, setBase] = useState<Base | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [stale, setStale] = useState(false);
+  const [legacy, setLegacy] = useState(false);
   const [tab, setTab] = useState('router');
+  const [newBrand, setNewBrand] = useState<string | null>(null);
+  const [newDriver, setNewDriver] = useState<ClDriver>('mikrotik');
   const dirty = values !== null && JSON.stringify(values) !== initial;
   const dirtyRef = useRef(dirty);
   dirtyRef.current = dirty;
@@ -126,15 +165,27 @@ export function SettingsForm({ onCancel, onDone }: SettingsFormProps) {
 
   const missing = list.isSuccess && entry === undefined;
   const parsedServer =
-    detail.isSuccess && detail.data.text !== null ? parseSettingsFile(detail.data.text) : null;
+    detail.isSuccess && detail.data.text !== null ? readServerSettings(detail.data.text) : null;
   const corruptReason = !detail.isSuccess
     ? null
     : parsedServer === null
       ? 'berkas bukan teks'
-      : parsedServer.ok
-        ? null
-        : parsedServer.error;
+      : parsedServer.kind === 'bad'
+        ? parsedServer.reason
+        : null;
   const corrupt = corruptReason !== null;
+
+  // Nama Merk tiap profil (untuk judul tab dan label field): satu query `ids`, dipanggil sebelum return dini.
+  const profileIds = (values?.settings.profiles ?? [])
+    .map((profile) => profile.brandId)
+    .slice(0, NAME_IDS_MAX);
+  const names = useQuery({
+    ...brandOptionsQueryOptions({ ids: profileIds }),
+    enabled: profileIds.length > 0,
+  });
+  const nameOf = (brandId: string) =>
+    names.data?.items.find((option) => option.id === brandId)?.name ??
+    (names.isError ? 'Merk' : 'Memuat…');
 
   // Memasang versi server ke form saat pertama dimuat dan saat berubah selama belum ada suntingan lokal.
   useEffect(() => {
@@ -144,16 +195,18 @@ export function SettingsForm({ onCancel, onDone }: SettingsFormProps) {
       setValues(next);
       setInitial(JSON.stringify(next));
       setBase(null);
+      setLegacy(false);
       return;
     }
     const file = detail.data;
     if (!file || file.text === null) return;
-    const parsed = parseSettingsFile(file.text);
-    if (!parsed.ok) return;
+    const parsed = readServerSettings(file.text);
+    if (parsed.kind === 'bad') return;
     const next = toValues(parsed.settings);
     setValues(next);
     setInitial(JSON.stringify(next));
     setBase({ seq: file.headRev, updatedAt: file.updatedAt });
+    setLegacy(parsed.kind === 'legacy');
   }, [missing, detail.data]);
 
   if (list.isPending || (entry !== undefined && detail.isPending)) {
@@ -185,25 +238,35 @@ export function SettingsForm({ onCancel, onDone }: SettingsFormProps) {
   const { settings } = values;
   const patch = (fn: (draft: ClSettings) => ClSettings) =>
     setValues({ ...values, settings: fn(settings) });
-  const patchMode = (brand: ClBrand, key: 'single' | 'multi', change: Partial<ClMode>) =>
+  const patchProfile = (brandId: string, change: (profile: ClProfile) => ClProfile) =>
     patch((draft) => ({
       ...draft,
-      brands: {
-        ...draft.brands,
-        [brand]: {
-          ...draft.brands[brand],
-          modes: {
-            ...draft.brands[brand].modes,
-            [key]: { ...draft.brands[brand].modes[key], ...change },
-          },
-        },
-      },
+      profiles: draft.profiles.map((profile) =>
+        profile.brandId === brandId ? change(profile) : profile,
+      ),
     }));
-  const patchBrand = (brand: ClBrand, change: Partial<ClSettings['brands'][ClBrand]>) =>
+  const patchMode = (brandId: string, key: 'single' | 'multi', change: Partial<ClMode>) =>
+    patchProfile(brandId, (profile) => ({
+      ...profile,
+      modes: { ...profile.modes, [key]: { ...profile.modes[key], ...change } },
+    }));
+  const takenBrandIds = new Set(settings.profiles.map((profile) => profile.brandId));
+  const addProfile = () => {
+    if (newBrand === null || takenBrandIds.has(newBrand)) return;
     patch((draft) => ({
       ...draft,
-      brands: { ...draft.brands, [brand]: { ...draft.brands[brand], ...change } },
+      profiles: [...draft.profiles, defaultProfile(newBrand, newDriver)],
     }));
+    setTab(`profile:${newBrand}`);
+    setNewBrand(null);
+  };
+  const removeProfile = (brandId: string) => {
+    patch((draft) => ({
+      ...draft,
+      profiles: draft.profiles.filter((profile) => profile.brandId !== brandId),
+    }));
+    setTab('profiles');
+  };
 
   const submit = () => {
     const canonical = toCanonical(values);
@@ -222,6 +285,7 @@ export function SettingsForm({ onCancel, onDone }: SettingsFormProps) {
       },
       {
         onSuccess: () => {
+          setLegacy(false);
           setInitial(JSON.stringify(values));
           toast.success('Pengaturan router disimpan');
           onDone();
@@ -237,94 +301,164 @@ export function SettingsForm({ onCancel, onDone }: SettingsFormProps) {
   const reload = async () => {
     const fresh = await detail.refetch();
     const file = fresh.data;
-    const parsed = file?.text ? parseSettingsFile(file.text) : null;
-    if (file && parsed?.ok) {
+    const parsed = file?.text ? readServerSettings(file.text) : null;
+    if (file && parsed !== null && parsed.kind !== 'bad') {
       const next = toValues(parsed.settings);
       setValues(next);
       setInitial(JSON.stringify(next));
       setBase({ seq: file.headRev, updatedAt: file.updatedAt });
+      setLegacy(parsed.kind === 'legacy');
       setError(null);
     }
     setStale(false);
   };
 
-  const modeFields = (brand: ClBrand, key: 'single' | 'multi') => {
-    const mode = settings.brands[brand].modes[key];
-    const name = BRAND_LABELS[brand];
-    const suffix = `mode ${key} ${name}`;
+  const modeFields = (profile: ClProfile, key: 'single' | 'multi') => {
+    const mode = profile.modes[key];
+    const brandId = profile.brandId;
+    const suffix = `mode ${key} ${nameOf(brandId)}`;
     return (
       <FormSection title={key === 'single' ? 'Mode single' : 'Mode multi'}>
         {key === 'single' ? (
           <TextField
-            id={`cl-${brand}-${key}-ip`}
+            id={`cl-${brandId}-${key}-ip`}
             label={`IP target ${suffix}`}
             value={mode.ip}
             placeholder="Kosong = diisi saat inject"
-            onChange={(value) => patchMode(brand, key, { ip: value })}
+            onChange={(value) => patchMode(brandId, key, { ip: value })}
           />
         ) : null}
         <TextField
-          id={`cl-${brand}-${key}-server`}
+          id={`cl-${brandId}-${key}-server`}
           label={`IP server ${suffix}`}
           value={mode.ipServer}
-          onChange={(value) => patchMode(brand, key, { ipServer: value })}
+          onChange={(value) => patchMode(brandId, key, { ipServer: value })}
         />
         <Select
-          id={`cl-${brand}-${key}-via`}
+          id={`cl-${brandId}-${key}-via`}
           label={`Koneksi ${suffix}`}
           options={CONNECT_OPTIONS}
           value={mode.connectVia}
           onValueChange={(value) =>
-            patchMode(brand, key, { connectVia: value as ClMode['connectVia'] })
+            patchMode(brandId, key, { connectVia: value as ClMode['connectVia'] })
           }
         />
         <TextField
-          id={`cl-${brand}-${key}-bridge`}
+          id={`cl-${brandId}-${key}-bridge`}
           label={`Bridge ${suffix}`}
           value={mode.interfaceBridge}
-          onChange={(value) => patchMode(brand, key, { interfaceBridge: value })}
+          onChange={(value) => patchMode(brandId, key, { interfaceBridge: value })}
         />
       </FormSection>
     );
   };
 
-  const brandTab = (brand: ClBrand) => {
-    const name = BRAND_LABELS[brand];
-    const config = settings.brands[brand];
+  const profileTab = (profile: ClProfile) => {
+    const brandId = profile.brandId;
+    const name = nameOf(brandId);
     return (
       <div className="space-y-6">
         <FormSection title="Kredensial bawaan perangkat">
-          <TextField
-            id={`cl-${brand}-label`}
-            label={`Nama merk ${name}`}
-            value={config.label}
-            onChange={(value) => patchBrand(brand, { label: value })}
+          <Select
+            id={`cl-${brandId}-driver`}
+            label={`Driver inject ${name}`}
+            options={DRIVER_OPTIONS}
+            value={profile.driver}
+            onValueChange={(value) =>
+              patchProfile(brandId, (current) => ({ ...current, driver: value as ClDriver }))
+            }
           />
           <TextField
-            id={`cl-${brand}-web`}
+            id={`cl-${brandId}-web`}
             label={`Templat tautan web ${name}`}
-            value={config.web}
+            value={profile.web}
             placeholder="https://{ip}/"
-            onChange={(value) => patchBrand(brand, { web: value })}
+            onChange={(value) => patchProfile(brandId, (current) => ({ ...current, web: value }))}
           />
           <TextField
-            id={`cl-${brand}-username`}
+            id={`cl-${brandId}-username`}
             label={`Username bawaan ${name}`}
-            value={config.username}
-            onChange={(value) => patchBrand(brand, { username: value })}
+            value={profile.username}
+            onChange={(value) =>
+              patchProfile(brandId, (current) => ({ ...current, username: value }))
+            }
           />
           <TextField
-            id={`cl-${brand}-password`}
+            id={`cl-${brandId}-password`}
             label={`Sandi bawaan ${name}`}
-            value={config.password}
-            onChange={(value) => patchBrand(brand, { password: value })}
+            value={profile.password}
+            onChange={(value) =>
+              patchProfile(brandId, (current) => ({ ...current, password: value }))
+            }
           />
         </FormSection>
-        {modeFields(brand, 'single')}
-        {modeFields(brand, 'multi')}
+        {modeFields(profile, 'single')}
+        {modeFields(profile, 'multi')}
       </div>
     );
   };
+
+  const profilesTab = (
+    <div className="space-y-6">
+      <FormSection title="Profil Merk">
+        {settings.profiles.length === 0 ? (
+          <p className="text-sm text-muted-foreground">
+            Belum ada profil. Tambah profil untuk Merk yang dipakai Country Lock.
+          </p>
+        ) : (
+          <ul className="space-y-2">
+            {settings.profiles.map((profile) => (
+              <li
+                key={profile.brandId}
+                className="flex items-center justify-between gap-2 rounded-md border px-3 py-2"
+              >
+                <span className="text-sm">
+                  {nameOf(profile.brandId)} ({profile.driver})
+                </span>
+                <Button
+                  type="button"
+                  variant="outline"
+                  color="destructive"
+                  size="sm"
+                  aria-label={`Hapus profil ${nameOf(profile.brandId)}`}
+                  onClick={() => removeProfile(profile.brandId)}
+                >
+                  Hapus
+                </Button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </FormSection>
+      <FormSection title="Tambah profil">
+        <BrandField
+          id="cl-new-profile-brand"
+          label="Merk profil baru"
+          value={newBrand}
+          onChange={setNewBrand}
+          exclude={takenBrandIds}
+        />
+        <Select
+          id="cl-new-profile-driver"
+          label="Driver profil baru"
+          options={DRIVER_OPTIONS}
+          value={newDriver}
+          onValueChange={(value) => setNewDriver(value as ClDriver)}
+        />
+        <div>
+          <Button
+            type="button"
+            variant="outline"
+            color="primary"
+            disabled={newBrand === null}
+            onClick={addProfile}
+          >
+            Tambah profil
+          </Button>
+        </div>
+      </FormSection>
+    </div>
+  );
 
   const routerTab = (
     <div className="space-y-6">
@@ -389,7 +523,7 @@ export function SettingsForm({ onCancel, onDone }: SettingsFormProps) {
         title="Pengaturan Router"
         onCancel={onCancel}
         submitting={save.isPending}
-        submitDisabled={!dirty && base !== null}
+        submitDisabled={!dirty && base !== null && !legacy}
       >
         <form
           id={FORM_ID}
@@ -399,6 +533,15 @@ export function SettingsForm({ onCancel, onDone }: SettingsFormProps) {
             submit();
           }}
         >
+          {legacy ? (
+            <Alert color="info">
+              <AlertDescription>
+                Pengaturan masih skema lama. Router dan jaringan dipakai ulang; tambah profil per
+                Merk di tab Profil Merk lalu Simpan untuk memakai skema baru. Isi di server belum
+                berubah sampai Anda menyimpan.
+              </AlertDescription>
+            </Alert>
+          ) : null}
           {missing ? (
             <Alert color="info">
               <AlertDescription>
@@ -417,10 +560,11 @@ export function SettingsForm({ onCancel, onDone }: SettingsFormProps) {
             onValueChange={setTab}
             tabs={[
               { id: 'router', label: 'Router dan jaringan', content: routerTab },
-              ...BRANDS.map((brand) => ({
-                id: brand,
-                label: BRAND_LABELS[brand],
-                content: brandTab(brand),
+              { id: 'profiles', label: 'Profil Merk', content: profilesTab },
+              ...settings.profiles.map((profile) => ({
+                id: `profile:${profile.brandId}`,
+                label: nameOf(profile.brandId),
+                content: profileTab(profile),
               })),
             ]}
           />

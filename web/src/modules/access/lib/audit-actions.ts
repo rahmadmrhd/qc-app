@@ -139,6 +139,7 @@ const AUDIT_FIELD_LABELS: Record<string, string> = {
   businessUnits: 'Business Unit',
   isCountryLock: 'Country lock',
   firmware: 'Firmware',
+  parallelInject: 'Boleh inject paralel',
   proofRequired: 'Wajib foto',
   proofMin: 'Minimum foto',
   aliases: 'Nama lain',
