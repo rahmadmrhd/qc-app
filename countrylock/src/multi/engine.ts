@@ -193,7 +193,7 @@ interface Run {
   /**
    * MAC yang pekerjaan injectnya dibatalkan operator pada batch ini: Auto Inject tak pernah mengulangnya, juga sesudah
    * perangkat tersambung ulang atau recordnya dibuang lalu dibuat lagi (keputusan pemilik 2026-12-03). Dilepas hanya saat
-   * operator meminta inject lagi.
+   * operator meminta inject lagi, atau injectnya ternyata sukses.
    */
   cancelledMacs: Set<string>;
   readSeq: number;
@@ -1074,6 +1074,8 @@ export function createMultiEngine(ports: MultiPorts): MultiEngine {
       r.sessionMacs.add(d.mac);
       r.sessionSerials.add(serialKey(d.serial));
       d.injectedThisSession = true;
+      // Sukses mengalahkan pembatalan yang terlambat; inject ulang otomatis tetap dijaga himpunan sesi di atas.
+      r.cancelledMacs.delete(d.mac);
       // Ditulis SEBELUM status `success` terlihat, jadi renderer tak pernah melihat "Selesai" tanpa peristiwanya.
       if (!recordEvent(d, event)) return;
       setStatus(d, 'success', 'Selesai');
@@ -1174,10 +1176,10 @@ export function createMultiEngine(ports: MultiPorts): MultiEngine {
     const held = r.heldByBlock.delete(mac);
     const waiting = held || r.autoRetry.has(mac);
     const job = r.jobs.get(mac);
-    if (!job && !waiting) return;
-    r.cancelledMacs.add(mac);
     const d = r.devices.get(mac);
-    if (!d) return;
+    // Record yang sudah dibuang registri tak terlihat operator, jadi tak ditandai walau job-nya belum selesai.
+    if (!d || (!job && !waiting)) return;
+    r.cancelledMacs.add(mac);
     if (job) cancelJob(r, d, MSG_QUEUE_CANCELLED);
     else if (d.status === 'ready') backToReady(d, MSG_QUEUE_CANCELLED);
   }

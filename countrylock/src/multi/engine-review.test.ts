@@ -879,6 +879,27 @@ describe('engine: Auto Inject tak mengulang perangkat yang dibatalkan operator',
     await engine.stop();
   });
 
+  test('dibatalkan tetapi suksesnya datang dalam masa tenggang: penanda batalnya dilepas', async () => {
+    const { f, engine } = await withReady(1);
+    let succeed = (): void => undefined;
+    f.ports.inject = () =>
+      new Promise((resolve) => {
+        succeed = () => resolve({ ok: true, stage: 'completed', message: 'Selesai' });
+      });
+    engine.injectDevice(A);
+    await f.advance(0);
+    engine.cancelDevice(A);
+    succeed();
+    await f.advance(0);
+    expect(statusOf(engine, A)).toBe('success');
+    f.state.leases = [];
+    await f.advance(70_000);
+    f.state.leases = [leaseOf(0)];
+    await f.advance(10_000);
+    expect(device(engine, A)).toMatchObject({ status: 'ready', message: 'Siap inject' });
+    await engine.stop();
+  });
+
   const RELEASES: [string, (engine: Engine) => void][] = [
     [
       'penahan draft dilepas',
