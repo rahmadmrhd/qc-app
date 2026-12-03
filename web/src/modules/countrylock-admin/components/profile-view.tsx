@@ -35,7 +35,7 @@ function modeItems(mode: ClMode) {
   ];
 }
 
-/** Halaman baca satu profil Merk, dengan Hapus. */
+/** Halaman baca satu profil Merk, dengan Ubah dan Hapus. */
 export function ProfileView({ brandId }: { brandId: string }) {
   const doc = useSettingsDocument();
   const stack = useStackNavigation();
@@ -74,6 +74,7 @@ export function ProfileView({ brandId }: { brandId: string }) {
       base={doc.base}
       reload={doc.refetch}
       onBack={back}
+      onEdit={() => stack.push({ to: '/countrylock/profiles/$brandId/edit', params: { brandId } })}
     />
   );
 }
@@ -84,12 +85,14 @@ function ProfileDetail({
   base,
   reload,
   onBack,
+  onEdit,
 }: {
   brandId: string;
   settings: ClSettings;
   base: SettingsBase;
   reload: () => void;
   onBack: () => void;
+  onEdit: () => void;
 }) {
   const brands = useBrandNames(settings.profiles.map((profile) => profile.brandId));
   const firmwares = useQuery(firmwaresQueryOptions());
@@ -177,6 +180,15 @@ function ProfileDetail({
       <ViewPage
         title={name}
         actionItems={[
+          {
+            id: 'edit',
+            primary: true,
+            action: 'edit',
+            label: 'Ubah',
+            // Profil tanpa Merk tak dapat disimpan; hanya bisa dihapus.
+            hidden: targetMissing,
+            onSelect: onEdit,
+          },
           {
             id: 'delete',
             action: 'delete',

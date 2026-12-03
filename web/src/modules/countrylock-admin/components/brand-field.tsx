@@ -40,8 +40,13 @@ export function BrandField({
     if (exclude?.has(option.id) && option.id !== value) continue;
     options.push({ id: option.id, label: option.name });
   }
-  const labelOf = (brandId: string) =>
-    remembered.current.get(brandId) ?? (resolved.isError ? 'Gagal memuat nama' : 'Memuat…');
+  const labelOf = (brandId: string) => {
+    const known = remembered.current.get(brandId);
+    if (known !== undefined) return known;
+    // Sudah dijawab server tanpa id itu: Merk-nya sudah tidak ada.
+    if (resolved.isSuccess && brandId === value) return 'Merk tidak ditemukan';
+    return resolved.isError ? 'Gagal memuat nama' : 'Memuat…';
+  };
   return (
     <LinkField
       id={id}

@@ -9,7 +9,8 @@ export interface SettingsBase {
   updatedAt: string;
 }
 
-export type SettingsDocument = { refetch: () => void } & (
+/** `refetch` memuat ulang daftar dan berkas; `false` bila gagal (data lama tetap dipakai). */
+export type SettingsDocument = { refetch: () => Promise<boolean> } & (
   | { status: 'loading' | 'missing' | 'legacy' | 'broken' }
   | { status: 'error'; error: unknown }
   | { status: 'ready'; settings: ClSettings; base: SettingsBase }
@@ -20,9 +21,12 @@ export function useSettingsDocument(): SettingsDocument {
   const list = useQuery(filesQueryOptions());
   const entry = list.data?.find((file) => file.role === 'settings' && !file.removed);
   const detail = useQuery({ ...fileQueryOptions(entry?.id ?? ''), enabled: entry !== undefined });
-  const refetch = () => {
-    void list.refetch();
-    if (entry !== undefined) void detail.refetch();
+  const refetch = async () => {
+    const results = await Promise.all([
+      list.refetch(),
+      ...(entry === undefined ? [] : [detail.refetch()]),
+    ]);
+    return results.every((result) => !result.isError);
   };
   // Galat muat ulang tidak membuang data yang sudah ada.
   if (list.data === undefined) {

@@ -56,6 +56,7 @@ import { Route as AppCountrylockBundlesIndexRouteImport } from './routes/_app/co
 import { Route as AppCountrylockBundlesNumberRouteImport } from './routes/_app/countrylock/bundles/$number'
 import { Route as AppCountrylockFilesIndexRouteImport } from './routes/_app/countrylock/files/index'
 import { Route as AppCountrylockProfilesIndexRouteImport } from './routes/_app/countrylock/profiles/index'
+import { Route as AppCountrylockProfilesNewRouteImport } from './routes/_app/countrylock/profiles/new'
 import { Route as AppDashboardLaporanIndexRouteImport } from './routes/_app/dashboard/laporan/index'
 import { Route as AppDashboardLaporanNewRouteImport } from './routes/_app/dashboard/laporan/new'
 import { Route as AppDashboardTautanIndexRouteImport } from './routes/_app/dashboard/tautan/index'
@@ -80,6 +81,7 @@ import { Route as AppStickerTypesIndexRouteImport } from './routes/_app/sticker/
 import { Route as AppStickerTypesTypeIdRouteImport } from './routes/_app/sticker/types/$typeId'
 import { Route as AppCountrylockFilesFileIdIndexRouteImport } from './routes/_app/countrylock/files/$fileId/index'
 import { Route as AppCountrylockProfilesBrandIdIndexRouteImport } from './routes/_app/countrylock/profiles/$brandId/index'
+import { Route as AppCountrylockProfilesBrandIdEditRouteImport } from './routes/_app/countrylock/profiles/$brandId/edit'
 import { Route as AppDashboardLaporanReportIdIndexRouteImport } from './routes/_app/dashboard/laporan/$reportId/index'
 import { Route as AppDashboardLaporanReportIdEditRouteImport } from './routes/_app/dashboard/laporan/$reportId/edit'
 import { Route as AppQrcodeDefaultPresetIdIndexRouteImport } from './routes/_app/qrcode/default/$presetId/index'
@@ -329,6 +331,12 @@ const AppCountrylockProfilesIndexRoute =
     path: '/countrylock/profiles/',
     getParentRoute: () => AppRoute,
   } as any)
+const AppCountrylockProfilesNewRoute =
+  AppCountrylockProfilesNewRouteImport.update({
+    id: '/countrylock/profiles/new',
+    path: '/countrylock/profiles/new',
+    getParentRoute: () => AppRoute,
+  } as any)
 const AppDashboardLaporanIndexRoute =
   AppDashboardLaporanIndexRouteImport.update({
     id: '/dashboard/laporan/',
@@ -455,6 +463,12 @@ const AppCountrylockProfilesBrandIdIndexRoute =
     path: '/countrylock/profiles/$brandId/',
     getParentRoute: () => AppRoute,
   } as any)
+const AppCountrylockProfilesBrandIdEditRoute =
+  AppCountrylockProfilesBrandIdEditRouteImport.update({
+    id: '/countrylock/profiles/$brandId/edit',
+    path: '/countrylock/profiles/$brandId/edit',
+    getParentRoute: () => AppRoute,
+  } as any)
 const AppDashboardLaporanReportIdIndexRoute =
   AppDashboardLaporanReportIdIndexRouteImport.update({
     id: '/dashboard/laporan/$reportId/',
@@ -538,6 +552,7 @@ export interface FileRoutesByFullPath {
   '/access/roles/$roleId': typeof AppAccessRolesRoleIdRoute
   '/access/users/$userId': typeof AppAccessUsersUserIdRoute
   '/countrylock/bundles/$number': typeof AppCountrylockBundlesNumberRoute
+  '/countrylock/profiles/new': typeof AppCountrylockProfilesNewRoute
   '/dashboard/laporan/new': typeof AppDashboardLaporanNewRoute
   '/dashboard/tautan/$shareId': typeof AppDashboardTautanShareIdRoute
   '/handover/$handoverId/edit': typeof AppHandoverHandoverIdEditRoute
@@ -567,6 +582,7 @@ export interface FileRoutesByFullPath {
   '/serial/gudang/': typeof AppSerialGudangIndexRoute
   '/serial/reports/': typeof AppSerialReportsIndexRoute
   '/sticker/types/': typeof AppStickerTypesIndexRoute
+  '/countrylock/profiles/$brandId/edit': typeof AppCountrylockProfilesBrandIdEditRoute
   '/dashboard/laporan/$reportId/edit': typeof AppDashboardLaporanReportIdEditRoute
   '/qrcode/default/$presetId/edit': typeof AppQrcodeDefaultPresetIdEditRoute
   '/serial/gudang/riwayat/$dispatchId': typeof AppSerialGudangRiwayatDispatchIdRoute
@@ -617,6 +633,7 @@ export interface FileRoutesByTo {
   '/access/roles/$roleId': typeof AppAccessRolesRoleIdRoute
   '/access/users/$userId': typeof AppAccessUsersUserIdRoute
   '/countrylock/bundles/$number': typeof AppCountrylockBundlesNumberRoute
+  '/countrylock/profiles/new': typeof AppCountrylockProfilesNewRoute
   '/dashboard/laporan/new': typeof AppDashboardLaporanNewRoute
   '/dashboard/tautan/$shareId': typeof AppDashboardTautanShareIdRoute
   '/handover/$handoverId/edit': typeof AppHandoverHandoverIdEditRoute
@@ -646,6 +663,7 @@ export interface FileRoutesByTo {
   '/serial/gudang': typeof AppSerialGudangIndexRoute
   '/serial/reports': typeof AppSerialReportsIndexRoute
   '/sticker/types': typeof AppStickerTypesIndexRoute
+  '/countrylock/profiles/$brandId/edit': typeof AppCountrylockProfilesBrandIdEditRoute
   '/dashboard/laporan/$reportId/edit': typeof AppDashboardLaporanReportIdEditRoute
   '/qrcode/default/$presetId/edit': typeof AppQrcodeDefaultPresetIdEditRoute
   '/serial/gudang/riwayat/$dispatchId': typeof AppSerialGudangRiwayatDispatchIdRoute
@@ -698,6 +716,7 @@ export interface FileRoutesById {
   '/_app/access/roles/$roleId': typeof AppAccessRolesRoleIdRoute
   '/_app/access/users/$userId': typeof AppAccessUsersUserIdRoute
   '/_app/countrylock/bundles/$number': typeof AppCountrylockBundlesNumberRoute
+  '/_app/countrylock/profiles/new': typeof AppCountrylockProfilesNewRoute
   '/_app/dashboard/laporan/new': typeof AppDashboardLaporanNewRoute
   '/_app/dashboard/tautan/$shareId': typeof AppDashboardTautanShareIdRoute
   '/_app/handover/$handoverId/edit': typeof AppHandoverHandoverIdEditRoute
@@ -727,6 +746,7 @@ export interface FileRoutesById {
   '/_app/serial/gudang/': typeof AppSerialGudangIndexRoute
   '/_app/serial/reports/': typeof AppSerialReportsIndexRoute
   '/_app/sticker/types/': typeof AppStickerTypesIndexRoute
+  '/_app/countrylock/profiles/$brandId/edit': typeof AppCountrylockProfilesBrandIdEditRoute
   '/_app/dashboard/laporan/$reportId/edit': typeof AppDashboardLaporanReportIdEditRoute
   '/_app/qrcode/default/$presetId/edit': typeof AppQrcodeDefaultPresetIdEditRoute
   '/_app/serial/gudang/riwayat/$dispatchId': typeof AppSerialGudangRiwayatDispatchIdRoute
@@ -779,6 +799,7 @@ export interface FileRouteTypes {
     | '/access/roles/$roleId'
     | '/access/users/$userId'
     | '/countrylock/bundles/$number'
+    | '/countrylock/profiles/new'
     | '/dashboard/laporan/new'
     | '/dashboard/tautan/$shareId'
     | '/handover/$handoverId/edit'
@@ -808,6 +829,7 @@ export interface FileRouteTypes {
     | '/serial/gudang/'
     | '/serial/reports/'
     | '/sticker/types/'
+    | '/countrylock/profiles/$brandId/edit'
     | '/dashboard/laporan/$reportId/edit'
     | '/qrcode/default/$presetId/edit'
     | '/serial/gudang/riwayat/$dispatchId'
@@ -858,6 +880,7 @@ export interface FileRouteTypes {
     | '/access/roles/$roleId'
     | '/access/users/$userId'
     | '/countrylock/bundles/$number'
+    | '/countrylock/profiles/new'
     | '/dashboard/laporan/new'
     | '/dashboard/tautan/$shareId'
     | '/handover/$handoverId/edit'
@@ -887,6 +910,7 @@ export interface FileRouteTypes {
     | '/serial/gudang'
     | '/serial/reports'
     | '/sticker/types'
+    | '/countrylock/profiles/$brandId/edit'
     | '/dashboard/laporan/$reportId/edit'
     | '/qrcode/default/$presetId/edit'
     | '/serial/gudang/riwayat/$dispatchId'
@@ -938,6 +962,7 @@ export interface FileRouteTypes {
     | '/_app/access/roles/$roleId'
     | '/_app/access/users/$userId'
     | '/_app/countrylock/bundles/$number'
+    | '/_app/countrylock/profiles/new'
     | '/_app/dashboard/laporan/new'
     | '/_app/dashboard/tautan/$shareId'
     | '/_app/handover/$handoverId/edit'
@@ -967,6 +992,7 @@ export interface FileRouteTypes {
     | '/_app/serial/gudang/'
     | '/_app/serial/reports/'
     | '/_app/sticker/types/'
+    | '/_app/countrylock/profiles/$brandId/edit'
     | '/_app/dashboard/laporan/$reportId/edit'
     | '/_app/qrcode/default/$presetId/edit'
     | '/_app/serial/gudang/riwayat/$dispatchId'
@@ -1317,6 +1343,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppCountrylockProfilesIndexRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/countrylock/profiles/new': {
+      id: '/_app/countrylock/profiles/new'
+      path: '/countrylock/profiles/new'
+      fullPath: '/countrylock/profiles/new'
+      preLoaderRoute: typeof AppCountrylockProfilesNewRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/dashboard/laporan/': {
       id: '/_app/dashboard/laporan/'
       path: '/dashboard/laporan'
@@ -1485,6 +1518,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppCountrylockProfilesBrandIdIndexRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/countrylock/profiles/$brandId/edit': {
+      id: '/_app/countrylock/profiles/$brandId/edit'
+      path: '/countrylock/profiles/$brandId/edit'
+      fullPath: '/countrylock/profiles/$brandId/edit'
+      preLoaderRoute: typeof AppCountrylockProfilesBrandIdEditRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/dashboard/laporan/$reportId/': {
       id: '/_app/dashboard/laporan/$reportId/'
       path: '/dashboard/laporan/$reportId'
@@ -1573,6 +1613,7 @@ interface AppRouteChildren {
   AppAccessRolesRoleIdRoute: typeof AppAccessRolesRoleIdRoute
   AppAccessUsersUserIdRoute: typeof AppAccessUsersUserIdRoute
   AppCountrylockBundlesNumberRoute: typeof AppCountrylockBundlesNumberRoute
+  AppCountrylockProfilesNewRoute: typeof AppCountrylockProfilesNewRoute
   AppDashboardLaporanNewRoute: typeof AppDashboardLaporanNewRoute
   AppDashboardTautanShareIdRoute: typeof AppDashboardTautanShareIdRoute
   AppHandoverHandoverIdEditRoute: typeof AppHandoverHandoverIdEditRoute
@@ -1602,6 +1643,7 @@ interface AppRouteChildren {
   AppSerialGudangIndexRoute: typeof AppSerialGudangIndexRoute
   AppSerialReportsIndexRoute: typeof AppSerialReportsIndexRoute
   AppStickerTypesIndexRoute: typeof AppStickerTypesIndexRoute
+  AppCountrylockProfilesBrandIdEditRoute: typeof AppCountrylockProfilesBrandIdEditRoute
   AppDashboardLaporanReportIdEditRoute: typeof AppDashboardLaporanReportIdEditRoute
   AppQrcodeDefaultPresetIdEditRoute: typeof AppQrcodeDefaultPresetIdEditRoute
   AppSerialGudangRiwayatDispatchIdRoute: typeof AppSerialGudangRiwayatDispatchIdRoute
@@ -1650,6 +1692,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppAccessRolesRoleIdRoute: AppAccessRolesRoleIdRoute,
   AppAccessUsersUserIdRoute: AppAccessUsersUserIdRoute,
   AppCountrylockBundlesNumberRoute: AppCountrylockBundlesNumberRoute,
+  AppCountrylockProfilesNewRoute: AppCountrylockProfilesNewRoute,
   AppDashboardLaporanNewRoute: AppDashboardLaporanNewRoute,
   AppDashboardTautanShareIdRoute: AppDashboardTautanShareIdRoute,
   AppHandoverHandoverIdEditRoute: AppHandoverHandoverIdEditRoute,
@@ -1679,6 +1722,8 @@ const AppRouteChildren: AppRouteChildren = {
   AppSerialGudangIndexRoute: AppSerialGudangIndexRoute,
   AppSerialReportsIndexRoute: AppSerialReportsIndexRoute,
   AppStickerTypesIndexRoute: AppStickerTypesIndexRoute,
+  AppCountrylockProfilesBrandIdEditRoute:
+    AppCountrylockProfilesBrandIdEditRoute,
   AppDashboardLaporanReportIdEditRoute: AppDashboardLaporanReportIdEditRoute,
   AppQrcodeDefaultPresetIdEditRoute: AppQrcodeDefaultPresetIdEditRoute,
   AppSerialGudangRiwayatDispatchIdRoute: AppSerialGudangRiwayatDispatchIdRoute,

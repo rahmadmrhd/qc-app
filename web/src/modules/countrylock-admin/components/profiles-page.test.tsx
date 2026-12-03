@@ -43,6 +43,12 @@ describe('ProfilesPage', () => {
     expect(within(mikrotik).getByText('1')).toBeInTheDocument();
   });
 
+  test('Tambah membuka form profil baru', async () => {
+    const { router } = await renderInRouter(<ProfilesPage />, { path: '/countrylock/profiles' });
+    await userEvent.click(await screen.findByRole('button', { name: 'Tambah profil' }));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/countrylock/profiles/new'));
+  });
+
   test.each([
     ['belum ada', null],
     ['skema lama', JSON.stringify({ ...profileSettings(), schema: 1, profiles: undefined })],

@@ -152,51 +152,47 @@ describe('SettingsForm', () => {
     expect(saveCall()).toBeUndefined();
   });
 
-  test('tab profil bernama Merk memuat kredensial bawaan dan mode single/multi', async () => {
+  test('menyimpan pengaturan router tidak mengubah profil, dan tidak ada field profil di halaman', async () => {
     await form();
-    await userEvent.click(await screen.findByRole('tab', { name: 'Ubiquiti' }));
-    expect(
-      (await screen.findByLabelText('Username bawaan Ubiquiti')) as HTMLInputElement,
-    ).toHaveProperty('value', 'ubnt');
-    expect(
-      (screen.getByLabelText('IP target mode single Ubiquiti') as HTMLInputElement).value,
-    ).toBe('192.168.88.50');
-  });
-
-  test('tab Profil Merk: tambah profil lewat BrandField (Merk yang sudah punya profil tidak ditawarkan), lalu Simpan menulis skema 2', async () => {
-    await form();
-    await userEvent.click(await screen.findByRole('tab', { name: 'Profil Merk' }));
-    await userEvent.click(await screen.findByRole('combobox', { name: 'Merk profil baru' }));
-    const names = (await screen.findAllByRole('option')).map((option) => option.textContent);
-    expect(names).toEqual(['Merk Lain']);
-    await userEvent.click(screen.getByRole('option', { name: 'Merk Lain' }));
-    await userEvent.click(screen.getByRole('button', { name: 'Tambah profil' }));
-    await userEvent.click(await screen.findByRole('tab', { name: 'Merk Lain' }));
+    const bridge = (await screen.findByLabelText('Nama bridge router')) as HTMLInputElement;
+    expect(screen.queryByRole('tab')).toBeNull();
+    expect(screen.queryByRole('combobox', { name: /Merk/ })).toBeNull();
+    expect(screen.queryByLabelText(/Username bawaan|Sandi bawaan|IP server/)).toBeNull();
+    await userEvent.clear(bridge);
+    await userEvent.type(bridge, 'BridgeLain');
     await userEvent.click(screen.getByRole('button', { name: 'Simpan' }));
     await waitFor(() => expect(saveCall()).toBeDefined());
     const parsed = parseSettingsFile(saveCall()?.text ?? '');
-    expect(parsed.ok).toBe(true);
-    if (parsed.ok) {
-      expect(parsed.settings.profiles.map((profile) => profile.brandId)).toEqual([
-        'b-mikrotik',
-        'b-ubiquiti',
-        'b-lain',
-      ]);
-      expect(parsed.settings.profiles[2]?.driver).toBe('mikrotik');
-    }
+    expect(parsed.ok && parsed.settings.profiles).toEqual(SETTINGS.profiles);
   });
 
-  test('hapus profil menghilangkan tabnya dan tidak ikut tersimpan', async () => {
+  test('profil Merk yang tidak ditemukan: penolakan server tampil beserta saran menghapus profil itu dulu', async () => {
+    detail = {
+      ...detail,
+      text: JSON.stringify({
+        ...SETTINGS,
+        profiles: [{ ...SETTINGS.profiles[0], brandId: 'b-hilang' }],
+      }),
+    };
+    const handle = apiMock.getMockImplementation();
+    apiMock.mockImplementation(async (id: string, input: Record<string, unknown>) => {
+      if (id !== 'clFiles.save') return handle?.(id, input);
+      throw new ApiError('VALIDATION', 'Merk pada profil tidak ditemukan', 'r1', {
+        text: 'Merk pada profil tidak ditemukan',
+      });
+    });
     await form();
-    await userEvent.click(await screen.findByRole('tab', { name: 'Profil Merk' }));
-    await userEvent.click(await screen.findByRole('button', { name: 'Hapus profil Ubiquiti' }));
-    expect(screen.queryByRole('tab', { name: 'Ubiquiti' })).toBeNull();
+    const username = (await screen.findByLabelText('Username router')) as HTMLInputElement;
+    await userEvent.clear(username);
+    await userEvent.type(username, 'baru');
+    await waitFor(() =>
+      expect(apiMock).toHaveBeenCalledWith('clBrands.options', { ids: ['b-hilang'] }),
+    );
     await userEvent.click(screen.getByRole('button', { name: 'Simpan' }));
-    await waitFor(() => expect(saveCall()).toBeDefined());
-    const parsed = parseSettingsFile(saveCall()?.text ?? '');
-    expect(parsed.ok && parsed.settings.profiles.map((profile) => profile.brandId)).toEqual([
-      'b-mikrotik',
-    ]);
+    expect(await screen.findByText(/hapus profil itu dulu/)).toHaveTextContent(
+      'Merk pada profil tidak ditemukan',
+    );
+    expect((screen.getByLabelText('Username router') as HTMLInputElement).value).toBe('baru');
   });
 
   test('settings.json dengan brandId kembar di server dianggap rusak: pesan jelas dan tidak dapat disimpan', async () => {
@@ -235,14 +231,13 @@ describe('SettingsForm', () => {
     expect((screen.getByLabelText('Alamat router jump') as HTMLInputElement).value).toBe(
       '192.168.88.2',
     );
-    await userEvent.click(screen.getByRole('tab', { name: 'Profil Merk' }));
-    expect(await screen.findByText(/Belum ada profil/)).toBeTruthy();
     // Belum ada panggilan tulis selama tidak menekan Simpan.
     expect(saveCall()).toBeUndefined();
     await userEvent.click(screen.getByRole('button', { name: 'Simpan' }));
     await waitFor(() => expect(saveCall()).toBeDefined());
     const parsed = parseSettingsFile(saveCall()?.text ?? '');
     expect(parsed.ok && parsed.settings.schema).toBe(2);
+    expect(parsed.ok && parsed.settings.profiles).toEqual([]);
     expect(saveCall()).toMatchObject({ baseSeq: 2 });
   });
 

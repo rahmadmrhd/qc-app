@@ -207,10 +207,14 @@ export function FileEditorPage({ fileId, onBack }: FileEditorPageProps) {
         <Alert color="info">
           <AlertDescription>
             settings.json diubah lewat halaman{' '}
+            <Link to="/countrylock/profiles" className="underline">
+              Profil
+            </Link>{' '}
+            (profil per Merk) dan{' '}
             <Link to="/countrylock/settings" className="underline">
               Pengaturan Router
             </Link>{' '}
-            (form yang divalidasi). Di sini hanya dibaca; tab Riwayat dapat mengembalikan revisi
+            (router jump dan jaringan). Di sini hanya dibaca; tab Riwayat dapat mengembalikan revisi
             lama.
           </AlertDescription>
         </Alert>

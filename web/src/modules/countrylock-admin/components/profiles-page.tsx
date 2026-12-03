@@ -2,6 +2,7 @@ import type { ClProfile } from '@shared/countrylock-bundle';
 import { useQuery } from '@tanstack/react-query';
 import { type DataColumn, DataTable, LinkCell } from '@/components/data-table';
 import { ListPage } from '@/components/page/list-page';
+import { useStackNavigation } from '@/hooks/use-stack-navigation';
 import { INJECT_STYLE_LABELS } from '../lib/profiles';
 import { brandTitleOf, useBrandNames } from '../lib/use-brand-names';
 import { useSettingsDocument } from '../lib/use-settings-document';
@@ -11,6 +12,7 @@ import { SettingsGate } from './settings-gate';
 /** Daftar profil per Merk (isi `settings.json`): Merk, cara inject, alamat web, dan jumlah firmware. */
 export function ProfilesPage() {
   const doc = useSettingsDocument();
+  const stack = useStackNavigation();
   const profiles = doc.status === 'ready' ? doc.settings.profiles : [];
   const brands = useBrandNames(profiles.map((profile) => profile.brandId));
   const firmwares = useQuery(firmwaresQueryOptions());
@@ -46,6 +48,14 @@ export function ProfilesPage() {
     <ListPage
       title="Profil Merk"
       count={profiles.length > 0 ? `${profiles.length} profil` : undefined}
+      createAction={
+        doc.status === 'ready'
+          ? {
+              label: 'Tambah profil',
+              onClick: () => stack.push({ to: '/countrylock/profiles/new' }),
+            }
+          : undefined
+      }
     >
       {doc.status === 'missing' || doc.status === 'legacy' || doc.status === 'broken' ? (
         <SettingsGate status={doc.status} />

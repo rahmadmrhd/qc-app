@@ -48,6 +48,7 @@ async function open(brandId: string, title: string) {
 /** Membuka konfirmasi Hapus; menunggu nama Merk dan firmware selesai dimuat. */
 async function askDelete() {
   await waitFor(() => expect(apiMock).toHaveBeenCalledWith('clFirmwares.list', null));
+  // Profil tanpa Merk tak punya Ubah, jadi Hapus menjadi satu-satunya tombol.
   if (hasNoMoreActions()) await userEvent.click(screen.getByRole('button', { name: 'Hapus' }));
   else await clickMoreAction('Hapus');
   return await screen.findByRole('alertdialog');
@@ -66,6 +67,14 @@ describe('ProfileView', () => {
     expect(screen.getByText('Mode multi')).toBeInTheDocument();
     expect(await screen.findByText('Label AC')).toBeInTheDocument();
     expect(screen.queryByText('Label ROS')).toBeNull();
+  });
+
+  test('Ubah membuka form profil itu', async () => {
+    const { router } = await open('b-ruijie', 'Ruijie');
+    await userEvent.click(screen.getByRole('button', { name: 'Ubah' }));
+    await waitFor(() =>
+      expect(router.state.location.pathname).toBe('/countrylock/profiles/b-ruijie/edit'),
+    );
   });
 
   test('hapus profil menyebut firmware Merk itu', async () => {
