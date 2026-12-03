@@ -1,7 +1,7 @@
 import type { ClProfile } from '@shared/countrylock-bundle';
 import { describe, expect, test } from 'vitest';
 import { createFakeBundle, FAKE_MIKROTIK_BRAND_ID, FAKE_UBIQUITI_BRAND_ID } from '../fake-bridge';
-import { driversOf, effectiveProfile, firmwaresOf, profilesOf } from './bundle-profile';
+import { driversOf, firmwaresOf, profileChoices, profileOf } from './bundle-profile';
 
 const bundle = createFakeBundle();
 const second = { ...(bundle.settings.profiles[0] as ClProfile), brandId: 'm2', username: 'op2' };
@@ -15,41 +15,54 @@ const two = createFakeBundle({
   ],
 });
 
+/** Bundel berisi profil menurut pasangan id Merk dan driver. */
+function bundleWith(pairs: [string, ClProfile['driver']][]) {
+  const base = bundle.settings.profiles[0] as ClProfile;
+  return createFakeBundle({
+    settings: {
+      ...bundle.settings,
+      profiles: pairs.map(([brandId, driver]) => ({ ...base, brandId, driver })),
+    },
+  });
+}
+
 describe('bundle-profile', () => {
-  test('driversOf dan profilesOf', () => {
+  test('driversOf dan profileOf: tak pernah jatuh ke profil pertama', () => {
     expect(driversOf(bundle)).toEqual(['mikrotik', 'ubiquiti']);
     expect(driversOf(null)).toEqual([]);
-    expect(profilesOf(two, 'mikrotik').map((p) => p.brandId)).toEqual([
-      FAKE_MIKROTIK_BRAND_ID,
-      'm2',
-    ]);
+    expect(profileOf(two, 'm2')?.username).toBe('op2');
+    expect(profileOf(two, 'tak-dikenal')).toBeNull();
+    expect(profileOf(two, null)).toBeNull();
+    expect(profileOf(null, 'm2')).toBeNull();
   });
 
-  test('firmwaresOf: hanya yang punya skrip, tanpa kode ganda, lintas profil satu driver', () => {
-    expect(firmwaresOf(two, 'mikrotik').map((f) => f.code)).toEqual(['AC', 'WA', 'ZZ']);
-    expect(firmwaresOf(two, 'ubiquiti').map((f) => f.code)).toEqual(['XW']);
-    expect(firmwaresOf(null, 'mikrotik')).toEqual([]);
-  });
-
-  test('firmwaresOf dengan Merk Tipe: hanya firmware Merk itu; Merk di luar driver diabaikan', () => {
-    expect(firmwaresOf(two, 'mikrotik', 'm2').map((f) => f.code)).toEqual(['ZZ', 'AC']);
-    expect(firmwaresOf(two, 'mikrotik', 'tak-dikenal').map((f) => f.code)).toEqual([
+  test('firmwaresOf: hanya Merk itu, yang punya skrip, tanpa kode ganda', () => {
+    expect(firmwaresOf(two, 'mikrotik', FAKE_MIKROTIK_BRAND_ID).map((f) => f.code)).toEqual([
       'AC',
       'WA',
-      'ZZ',
     ]);
-    expect(firmwaresOf(two, 'ubiquiti', 'm2').map((f) => f.code)).toEqual(['XW']);
+    expect(firmwaresOf(two, 'mikrotik', 'm2').map((f) => f.code)).toEqual(['ZZ', 'AC']);
+    expect(firmwaresOf(two, 'ubiquiti', FAKE_UBIQUITI_BRAND_ID).map((f) => f.code)).toEqual(['XW']);
+    // Belum dipilih, tak dikenal, atau cara inject lain: kosong, bukan gabungan.
+    expect(firmwaresOf(two, 'mikrotik', null)).toEqual([]);
+    expect(firmwaresOf(two, 'mikrotik', 'tak-dikenal')).toEqual([]);
+    expect(firmwaresOf(two, 'ubiquiti', 'm2')).toEqual([]);
+    expect(firmwaresOf(null, 'mikrotik', 'm2')).toEqual([]);
   });
 
-  test('effectiveProfile: Merk Tipe, lalu pemilik firmware, lalu profil pertama driver', () => {
-    expect(effectiveProfile(two, 'mikrotik', { tipeBrandId: 'm2' })?.brandId).toBe('m2');
-    expect(effectiveProfile(two, 'mikrotik', { firmwareCode: 'ZZ' })?.brandId).toBe('m2');
-    expect(effectiveProfile(two, 'mikrotik')?.brandId).toBe(FAKE_MIKROTIK_BRAND_ID);
-    // Merk Tipe dari driver lain diabaikan.
-    expect(effectiveProfile(two, 'ubiquiti', { tipeBrandId: 'm2' })?.brandId).toBe(
-      FAKE_UBIQUITI_BRAND_ID,
-    );
-    expect(effectiveProfile(two, null)).toBeNull();
-    expect(effectiveProfile(null, 'mikrotik')).toBeNull();
+  test('nama Merk diambil dari katalog, cadangan nama cara inject, kembar diberi nomor', () => {
+    const named = bundleWith([
+      ['m1', 'mikrotik'],
+      ['m2', 'mikrotik'],
+      ['r1', 'mikrotik'],
+    ]);
+    expect(
+      profileChoices(named, [{ brand: 'Ruijie', brandId: 'r1' }]).map((c) => [c.brandId, c.name]),
+    ).toEqual([
+      ['m1', 'Mikrotik (1)'],
+      ['m2', 'Mikrotik (2)'],
+      ['r1', 'Ruijie'],
+    ]);
+    expect(profileChoices(null, [])).toEqual([]);
   });
 });
