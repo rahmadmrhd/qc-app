@@ -546,6 +546,38 @@ describe('useCountryLock', () => {
     expect(result.current.state.brand).toBe('mikrotik');
   });
 
+  test.each([
+    ['firmware dari Tipe', { brandId: SECOND_BRAND }, null],
+    [
+      'firmware dipilih manual dari daftar Merk Tipe',
+      { brandId: SECOND_BRAND, firmware: '' },
+      'AC',
+    ],
+  ])(
+    'Merk Tipe hilang di bundel baru: Tipe dan %s dibuang, profil lain tak dipakai diam-diam',
+    async (_name, patch, manual) => {
+      const bridge = createFakeBridge();
+      bridge.setBundle(twoMikrotik());
+      const { result } = renderHook(() => useLockWithDraft(bridge));
+      await waitFor(() => expect(result.current.bundle).not.toBeNull());
+      act(() => result.current.actions.select('mikrotik', null));
+      act(() => result.current.actions.selectTipe(mikrotikTipe(patch)));
+      if (manual) act(() => result.current.actions.select('mikrotik', manual));
+      expect(result.current.state.firmwareCode).toBe('AC');
+      expect(result.current.profile?.brandId).toBe(SECOND_BRAND);
+
+      bridge.setBundle(createFakeBundle({ number: 2 }));
+      act(() => bridge.emitBundle({ state: 'ok', activeNumber: 2 }));
+      await waitFor(() => expect(result.current.tipe).toBeNull());
+      expect(result.current.state.brand).toBe('mikrotik');
+      expect(result.current.state.firmwareCode).toBeNull();
+      act(() => result.current.actions.inject());
+      expect(bridge.injectRequests).toHaveLength(0);
+      act(() => result.current.actions.openCredentials());
+      expect(result.current.credentialPrompt?.username).toBe('admin');
+    },
+  );
+
   test('penjaga re-entry: dua panggilan inject beruntun hanya menjalankan satu inject', async () => {
     const gate = deferred<InjectResult>();
     const run = vi.fn((_req: InjectRequest) => gate.promise);

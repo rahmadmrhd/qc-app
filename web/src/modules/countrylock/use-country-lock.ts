@@ -27,7 +27,12 @@ import { normalizeSerial, SERIAL_LIMITS } from '@shared/serials';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { effectiveProfile, firmwaresOf } from './lib/bundle-profile';
 import { appendLog, isCredentialFailure, safeErrorMessage, safeLine } from './lib/safe-text';
-import { resolveTypeApplication, type TypeApplication, tipeBrandIdOf } from './lib/type-firmware';
+import {
+  resolveTypeApplication,
+  type TypeApplication,
+  tipeBrandIdOf,
+  tipeOptionsFor,
+} from './lib/type-firmware';
 import { useBundle } from './use-bundle';
 import type { DraftRows } from './use-draft-rows';
 import type { PendingTarget } from './use-inject-target';
@@ -226,12 +231,26 @@ export function useCountryLock(bridge: QcBridge, draft: DraftRows): UseCountryLo
     firmwareCode: state.firmwareCode,
   });
 
+  const clearTipe = useCallback(() => {
+    tipeRef.current = null;
+    setTipe(null);
+  }, []);
+
   // --- Bundel berganti --------------------------------------------------------------------
   // Pilihan form dicocokkan ulang terhadap isi bundel yang sekarang: Tipe, lalu firmware yang sudah tak tersedia.
   useEffect(() => {
     const current = stateRef.current;
     if (!bundle || !current.brand) return;
     const picked = tipeRef.current;
+    // Merk Tipe tak ada lagi di bundel: Tipe dibuang beserta firmware yang dipilih dari daftar Merk itu, agar inject
+    // tidak diam-diam memakai profil Merk lain berdriver sama.
+    if (picked && tipeOptionsFor([picked.item], current.brand, bundle).length === 0) {
+      clearTipe();
+      if (current.firmwareCode !== null) {
+        apply({ type: 'select', brand: current.brand, firmwareCode: null });
+      }
+      return;
+    }
     let selection = picked;
     if (picked) {
       selection = { ...picked, application: resolveTypeApplication(picked.item, bundle) };
@@ -249,7 +268,7 @@ export function useCountryLock(bridge: QcBridge, draft: DraftRows): UseCountryLo
     if (code !== current.firmwareCode) {
       apply({ type: 'select', brand: current.brand, firmwareCode: code });
     }
-  }, [bundle, apply]);
+  }, [bundle, apply, clearTipe]);
 
   // --- Kredensial bawaan mengikuti profil efektif -----------------------------------------
   // Dideklarasikan sebelum loop ping agar pembacaan info pertama sudah memakai kredensial profil yang benar.
@@ -501,11 +520,6 @@ export function useCountryLock(bridge: QcBridge, draft: DraftRows): UseCountryLo
   }, [state, draft, injectBlocker, formComplete, runInject]);
 
   // --- Aksi -------------------------------------------------------------------------------
-  const clearTipe = useCallback(() => {
-    tipeRef.current = null;
-    setTipe(null);
-  }, []);
-
   const select = useCallback(
     (nextBrand: Brand, firmwareCode: string | null) => {
       if (stateRef.current.brand !== nextBrand) {
