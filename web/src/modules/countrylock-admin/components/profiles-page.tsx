@@ -7,6 +7,7 @@ import { INJECT_STYLE_LABELS } from '../lib/profiles';
 import { brandTitleOf, useBrandNames } from '../lib/use-brand-names';
 import { useSettingsDocument } from '../lib/use-settings-document';
 import { firmwaresQueryOptions } from '../queries';
+import { BrandNamesAlert } from './brand-names-alert';
 import { SettingsGate } from './settings-gate';
 
 /** Daftar profil per Merk (isi `settings.json`): Merk, cara inject, alamat web, dan jumlah firmware. */
@@ -65,6 +66,11 @@ export function ProfilesPage() {
             Satu profil per Merk: cara inject, kredensial bawaan perangkat, dan mode. Perubahan
             dipakai desktop setelah bundel diterbitkan.
           </p>
+          {brands.isError ? (
+            <div className="mb-3">
+              <BrandNamesAlert onRetry={brands.retry} />
+            </div>
+          ) : null}
           <DataTable
             rows={profiles}
             rowKey={(profile) => profile.brandId}

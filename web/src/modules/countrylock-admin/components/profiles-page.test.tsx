@@ -52,6 +52,17 @@ describe('ProfilesPage', () => {
     expect(within(row).queryByText('…')).toBeNull();
   });
 
+  test('nama Merk gagal dimuat: daftar mengatakannya, dan Coba lagi memuat namanya', async () => {
+    server.state.brandsError = new ApiError('UNAVAILABLE', 'Server tidak tersedia', 'r1');
+    await renderInRouter(<ProfilesPage />, { path: '/countrylock/profiles' });
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('Nama Merk gagal dimuat');
+    server.state.brandsError = null;
+    await userEvent.click(within(alert).getByRole('button', { name: 'Coba lagi' }));
+    expect(await screen.findByRole('link', { name: 'Ruijie' })).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
   test('Tambah membuka form profil baru', async () => {
     const { router } = await renderInRouter(<ProfilesPage />, { path: '/countrylock/profiles' });
     await userEvent.click(await screen.findByRole('button', { name: 'Tambah profil' }));
