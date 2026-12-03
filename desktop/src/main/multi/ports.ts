@@ -104,6 +104,7 @@ export function createMultiPorts(deps: MultiPortsDeps): MultiPorts {
           id: req.id,
           mode: 'multi',
           brand: 'ubiquiti',
+          ...(req.brandId === undefined ? {} : { brandId: req.brandId }),
           firmwareCode: req.firmwareCode,
           target: { ip: req.ip, username: req.cred.username, password: req.cred.password },
         },

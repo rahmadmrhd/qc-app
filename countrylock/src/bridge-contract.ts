@@ -151,8 +151,8 @@ export interface CatalogSnapshot {
 }
 
 /**
- * Konfigurasi mode Multi dari renderer: kredensial dasar TIDAK ikut (proses utama membacanya dari pengaturan bundel aktif,
- * merk selalu Ubiquiti), jadi sandi tak pernah lewat renderer.
+ * Konfigurasi mode Multi dari renderer: kredensial dasar TIDAK ikut (proses utama membacanya dari profil Merk di bundel
+ * aktif: driver selalu ubiquiti, `brandId` memilih Merknya, tanpa itu profil pertama), jadi sandi tak pernah lewat renderer.
  */
 export type MultiStartDto = Omit<MultiStartConfig, 'base'>;
 
@@ -391,6 +391,7 @@ const ExcludeIpSchema = z
 
 export const MultiStartSchema = z.strictObject({
   firmwareCode: plain(100),
+  brandId: plain(100).optional(),
   concurrency: ConcurrencySchema,
   excludeIp: ExcludeIpSchema,
   autoInject: z.boolean(),

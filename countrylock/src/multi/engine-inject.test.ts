@@ -60,6 +60,16 @@ async function withReady(n: number, patch: Partial<MultiStartConfig> = {}) {
 }
 
 describe('engine: inject, antrean, dan peristiwa', () => {
+  test('brandId konfigurasi diteruskan ke tiap inject', async () => {
+    const { f, engine } = await withReady(1, { brandId: 'brand-ubiquiti-kedua' });
+    engine.injectDevice(MAC1);
+    await f.advance(0);
+    expect(pendingInjects(f)[0]?.brandId).toBe('brand-ubiquiti-kedua');
+    f.finishInject(IP1);
+    await f.advance(0);
+    await engine.stop();
+  });
+
   test('(a) injectDevice: queued -> injecting -> success "Selesai" dengan tepat satu peristiwa injected', async () => {
     const { f, engine } = await withReady(1);
     const statusAtEvent: (string | undefined)[] = [];
@@ -74,6 +84,7 @@ describe('engine: inject, antrean, dan peristiwa', () => {
     expect(statusOf(engine, MAC1)).toBe('injecting');
     const call = pendingInjects(f)[0];
     expect(call).toMatchObject({ ip: IP1, firmwareCode: 'XW' });
+    expect(call).not.toHaveProperty('brandId');
     expect(call?.cred).toEqual(BASE);
     f.finishInject(IP1);
     await f.advance(0);

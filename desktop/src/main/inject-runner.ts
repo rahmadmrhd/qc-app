@@ -28,7 +28,7 @@ export const REASON_MESSAGES: Record<InjectReason, string> = {
 
 /**
  * Profil Merk di bundel untuk satu driver. `brandId` (bila renderer mengirimnya) menentukan profil yang tepat; tanpa itu
- * dipakai profil pertama berdriver itu (mode Multi selalu Ubiquiti). Tak ada = `PlanError('BRAND_MISSING')`.
+ * dipakai profil pertama berdriver itu. Tak ada = `PlanError('BRAND_MISSING')`.
  */
 export function findProfile(bundle: LoadedBundle, driver: Brand, brandId?: string): ClProfile {
   const candidates = bundle.settings.profiles.filter((profile) => profile.driver === driver);

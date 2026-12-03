@@ -201,6 +201,66 @@ describe('multiStart', () => {
   });
 });
 
+describe('dua Merk berdriver ubiquiti', () => {
+  const SECOND = 'brand-ubiquiti-kedua';
+  const SECOND_SECRET = 'Base-kedua';
+  function installTwo(): void {
+    const base = sentinelSettings();
+    const first = base.profiles.find((profile) => profile.driver === 'ubiquiti');
+    if (!first) throw new Error('profil ubiquiti tak ada');
+    installBundle({
+      number: 2,
+      settings: {
+        ...base,
+        profiles: [...base.profiles, { ...first, brandId: SECOND, password: SECOND_SECRET }],
+      },
+      firmwares: [
+        { brandId: UBIQUITI_BRAND_ID, code: 'WA', label: 'WA', scriptPath: UBIQUITI_SCRIPT_PATH },
+        { brandId: SECOND, code: 'XC', label: 'XC', scriptPath: UBIQUITI_SCRIPT_PATH },
+      ],
+    });
+  }
+
+  test('brandId memilih profil, firmware, dan kredensial dasar Merk itu; tiap inject membawanya', async () => {
+    installTwo();
+    const { host, fake } = setup();
+    fake.state.leases = LEASES;
+    await host.handle('multiStart', [startCfg({ firmwareCode: 'XC', brandId: SECOND })]);
+    await fake.advance(0);
+    expect(fake.calls.readInfo[0]?.cred.password).toBe(SECOND_SECRET);
+    fake.state.injectMode = 'auto';
+    await host.handle('multiInjectDevice', [MAC]);
+    await fake.advance(2000);
+    expect(fake.calls.inject[0]?.brandId).toBe(SECOND);
+    host.dispose();
+  });
+
+  test('tanpa brandId: profil ubiquiti pertama, dan inject membawa brandId profil itu', async () => {
+    installTwo();
+    const { host, fake } = setup();
+    fake.state.leases = LEASES;
+    fake.state.injectMode = 'auto';
+    await host.handle('multiStart', [startCfg()]);
+    await fake.advance(0);
+    await host.handle('multiInjectDevice', [MAC]);
+    await fake.advance(2000);
+    expect(fake.calls.inject[0]?.brandId).toBe(UBIQUITI_BRAND_ID);
+    host.dispose();
+  });
+
+  test('brandId yang tak ada di bundel, atau firmware milik Merk lain, ditolak', async () => {
+    installTwo();
+    const { host } = setup();
+    await expect(
+      host.handle('multiStart', [startCfg({ brandId: 'brand-hilang' })]),
+    ).rejects.toThrow('Bundel aktif tidak memuat Merk ini');
+    await expect(
+      host.handle('multiStart', [startCfg({ firmwareCode: 'XC', brandId: UBIQUITI_BRAND_ID })]),
+    ).rejects.toThrow('XC');
+    expect(host.isRunning()).toBe(false);
+  });
+});
+
 describe('perintah engine', () => {
   test('setConcurrency, setBlocked, setRegistered, autoInject, kredensial, stop diteruskan', async () => {
     const { host, fake } = setup();

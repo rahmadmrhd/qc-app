@@ -38,7 +38,7 @@ export interface MultiPorts {
     | { ok: false; error: 'PERMISSION_DENIED' | 'UNAVAILABLE' }
   >;
   inject(
-    req: { id: string; ip: string; cred: Credential; firmwareCode: string },
+    req: { id: string; ip: string; cred: Credential; firmwareCode: string; brandId?: string },
     signal: AbortSignal,
     onProgress: (message: string) => void,
   ): Promise<{ ok: boolean; stage: 'completed' | 'failed' | 'cancelled'; message: string }>;
@@ -50,6 +50,8 @@ export interface MultiPorts {
 
 export interface MultiStartConfig {
   firmwareCode: string;
+  /** Identitas Merk (Data Item) yang dipakai batch ini; memilih profil bila ada lebih dari satu berdriver sama. */
+  brandId?: string;
   concurrency: number;
   excludeIp: string;
   autoInject: boolean;
@@ -845,7 +847,13 @@ export function createMultiEngine(ports: MultiPorts): MultiEngine {
       try {
         result = await injectWithGrace(
           ports.inject(
-            { id: ports.newId(), ip, cred, firmwareCode: r.cfg.firmwareCode },
+            {
+              id: ports.newId(),
+              ip,
+              cred,
+              firmwareCode: r.cfg.firmwareCode,
+              ...(r.cfg.brandId === undefined ? {} : { brandId: r.cfg.brandId }),
+            },
             job.ctl.signal,
             (message) => {
               if (r.devices.get(mac) !== d || d.status !== 'injecting') return;

@@ -353,6 +353,15 @@ describe('kanal multi (jembatan v9)', () => {
     }
   });
 
+  test('multiStart: brandId opsional, tak boleh kosong atau kepanjangan', () => {
+    const parse = (brandId: unknown) =>
+      BRIDGE_ARGS.multiStart.safeParse([{ ...validCfg, brandId }]).success;
+    expect(parse('brand-ubiquiti-2')).toBe(true);
+    expect(parse('')).toBe(false);
+    expect(parse('x'.repeat(101))).toBe(false);
+    expect(parse(5)).toBe(false);
+  });
+
   test('multiStart: contoh sah diterima (excludeIp boleh kosong)', () => {
     expect(BRIDGE_ARGS.multiStart.safeParse([validCfg]).success).toBe(true);
     expect(BRIDGE_ARGS.multiStart.safeParse([{ ...validCfg, excludeIp: '' }]).success).toBe(true);

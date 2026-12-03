@@ -14,6 +14,7 @@ export interface FakeInjectCall {
   ip: string;
   cred: Credential;
   firmwareCode: string;
+  brandId?: string;
   signal: AbortSignal;
   progress(message: string): void;
   finish(result: {
@@ -141,6 +142,7 @@ export function createFakePorts() {
           ip: req.ip,
           cred: req.cred,
           firmwareCode: req.firmwareCode,
+          ...(req.brandId === undefined ? {} : { brandId: req.brandId }),
           signal,
           progress: onProgress,
           settled: false,

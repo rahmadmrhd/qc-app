@@ -234,6 +234,26 @@ describe('inject', () => {
     );
     events.close();
   });
+
+  test('brandId Tipe diteruskan ke runner agar profil yang tepat dipakai tiap perangkat', async () => {
+    const { ports, runner, events } = setup();
+    await ports.inject(
+      {
+        id: 'inj-2',
+        ip: '192.168.88.10',
+        cred: { username: 'ubnt', password: DEVICE_PASSWORD },
+        firmwareCode: 'WA',
+        brandId: 'brand-ubiquiti-kedua',
+      },
+      new AbortController().signal,
+      () => undefined,
+    );
+    expect(vi.mocked(runner.run).mock.calls.at(-1)?.[0]).toMatchObject({
+      brand: 'ubiquiti',
+      brandId: 'brand-ubiquiti-kedua',
+    });
+    events.close();
+  });
 });
 
 describe('events, waktu, dan id', () => {

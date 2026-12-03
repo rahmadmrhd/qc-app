@@ -1,7 +1,8 @@
 // Host mode Multi-Device di proses utama (spek 2026-11-19 §2): satu engine per aplikasi, perintah dari IPC (argumen SUDAH
 // divalidasi `BRIDGE_ARGS` oleh `ipc.ts`; host tidak mengurai ulang), saling-kecualikan dengan inject tunggal, dan
-// penerusan snapshot ke renderer. Kredensial dasar dibaca dari profil Ubiquiti di bundel aktif DI SINI (renderer tak
-// pernah mengirim sandi dasar). Galat yang sampai ke renderer hanya `IpcError` berpesan buatan sendiri.
+// penerusan snapshot ke renderer. Kredensial dasar dibaca DI SINI dari profil ubiquiti di bundel aktif milik Merk yang
+// dipilih (`brandId`; tanpa itu profil pertama), dan renderer tak pernah mengirim sandi dasar. Galat yang sampai ke
+// renderer hanya `IpcError` berpesan buatan sendiri.
 
 import type { BRIDGE_CHANNELS } from '@countrylock/bridge-contract';
 import { isValidHost } from '@countrylock/host';
@@ -86,11 +87,11 @@ export function createMultiHost(deps: MultiHostDeps): MultiHost {
     wasBusy = nowBusy;
   });
 
-  /** Profil Ubiquiti + firmware terpilih dari bundel aktif; galat bundel/profil menjadi `IpcError` berpesan buatan sendiri. */
-  function resolveUbiquiti(firmwareCode: string) {
+  /** Profil ubiquiti + firmware terpilih dari bundel aktif; galat bundel/profil menjadi `IpcError` berpesan buatan sendiri. */
+  function resolveUbiquiti(firmwareCode: string, brandId: string | undefined) {
     try {
       const bundle = deps.ensureBundle();
-      const profile = findProfile(bundle, 'ubiquiti');
+      const profile = findProfile(bundle, 'ubiquiti', brandId);
       const firmware = bundle.firmwares.find(
         (entry) => entry.brandId === profile.brandId && entry.code === firmwareCode,
       );
@@ -101,13 +102,20 @@ export function createMultiHost(deps: MultiHostDeps): MultiHost {
       return profile;
     } catch (error) {
       if (error instanceof BundleError) throw new IpcError(BUNDLE_ERROR_MESSAGES[error.code]);
-      if (error instanceof PlanError) throw new IpcError('Bundel aktif tidak memuat merk Ubiquiti');
+      if (error instanceof PlanError) {
+        throw new IpcError(
+          brandId === undefined
+            ? 'Bundel aktif tidak memuat merk Ubiquiti'
+            : 'Bundel aktif tidak memuat Merk ini',
+        );
+      }
       throw error;
     }
   }
 
   async function start(cfg: {
     firmwareCode: string;
+    brandId?: string;
     concurrency: number;
     excludeIp: string;
     autoInject: boolean;
@@ -118,9 +126,11 @@ export function createMultiHost(deps: MultiHostDeps): MultiHost {
     if (deps.isSingleInjecting()) throw new IpcError(MSG_SINGLE_BUSY);
     // Seluruhnya sinkron: bundel dimuat (dan bundel `ready` dipromosikan, karena belum ada yang sibuk) tepat sebelum
     // engine berjalan, jadi satu sesi Multi memakai satu bundel dan tak ada celah untuk inject tunggal menyelip.
-    const profile = resolveUbiquiti(cfg.firmwareCode);
+    const profile = resolveUbiquiti(cfg.firmwareCode, cfg.brandId);
     engine.start({
       ...cfg,
+      // Setiap inject memakai profil yang sama dengan kredensial dasar batch ini.
+      brandId: profile.brandId,
       target: { ...cfg.target },
       base: { username: profile.username, password: profile.password },
     });
