@@ -64,7 +64,7 @@ const EMPTY_STATE: BundleState = {
 };
 
 const isNumber = (value: unknown): value is number =>
-  typeof value === 'number' && Number.isInteger(value) && value >= 1;
+  typeof value === 'number' && Number.isSafeInteger(value) && value >= 1;
 const numberOrNull = (value: unknown): boolean => value === null || isNumber(value);
 const stringOrNull = (value: unknown): boolean => value === null || typeof value === 'string';
 

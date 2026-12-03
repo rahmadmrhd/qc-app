@@ -86,7 +86,7 @@ function parseFirmware(node: unknown, index: number): ClManifest['firmwares'][nu
 
 function parseBody(root: Json): ClManifest {
   const number = root.number;
-  if (typeof number !== 'number' || !Number.isInteger(number) || number < 1) {
+  if (typeof number !== 'number' || !Number.isSafeInteger(number) || number < 1) {
     return fail('number harus bilangan bulat minimal 1');
   }
   const minApp = root.minApp;
@@ -133,8 +133,9 @@ function parseBody(root: Json): ClManifest {
 }
 
 /**
- * Mengurai dan memvalidasi manifest. Skema dicek lebih dulu: selain `SUPPORTED_MANIFEST_SCHEMA` = `unsupported-schema`
- * (desktop terlalu lama atau bundel terlalu lama), apa pun isi bidang lain. Bidang tak dikenal diabaikan.
+ * Mengurai dan memvalidasi manifest. Skema dicek lebih dulu: hilang atau bukan bilangan bulat = `invalid` (bukan manifest);
+ * bilangan bulat selain `SUPPORTED_MANIFEST_SCHEMA` = `unsupported-schema` (desktop terlalu lama atau bundel terlalu
+ * lama), apa pun isi bidang lain. Bidang tak dikenal diabaikan.
  */
 export function parseClManifest(source: string): ManifestParseResult {
   let root: unknown;
@@ -145,6 +146,9 @@ export function parseClManifest(source: string): ManifestParseResult {
   }
   if (!isObject(root)) {
     return { ok: false, reason: 'invalid', error: 'Manifest harus berupa objek JSON' };
+  }
+  if (!Number.isInteger(root.schema)) {
+    return { ok: false, reason: 'invalid', error: 'schema harus bilangan bulat' };
   }
   if (root.schema !== SUPPORTED_MANIFEST_SCHEMA) {
     return {

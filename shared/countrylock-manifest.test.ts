@@ -100,15 +100,26 @@ describe('parseClManifest', () => {
     }
   });
 
-  test('skema selain 2 = unsupported-schema, dicek sebelum bidang lain', () => {
+  test('skema hilang atau bukan bilangan bulat = invalid', () => {
+    reject((m) => {
+      delete m.schema;
+    });
+    for (const value of ['2', null, 2.5, true]) {
+      reject((m) => {
+        m.schema = value;
+      });
+    }
+    const empty = parseClManifest('{}');
+    expect(empty.ok).toBe(false);
+    if (!empty.ok) expect(empty.reason).toBe('invalid');
+  });
+
+  test('bilangan bulat selain 2 = unsupported-schema, dicek sebelum bidang lain', () => {
     reject((m) => {
       m.schema = 1;
     }, 'unsupported-schema');
     reject((m) => {
       m.schema = 3;
-    }, 'unsupported-schema');
-    reject((m) => {
-      delete m.schema;
     }, 'unsupported-schema');
     // bidang lain rusak, skema tetap menentukan alasan
     reject((m) => {
@@ -119,7 +130,7 @@ describe('parseClManifest', () => {
   });
 
   test('number harus bilangan bulat >= 1', () => {
-    for (const value of [0, -1, 1.5, '1', null, Number.NaN]) {
+    for (const value of [0, -1, 1.5, '1', null, Number.NaN, 1e21, 2 ** 53 + 2]) {
       reject((m) => {
         m.number = value;
       });

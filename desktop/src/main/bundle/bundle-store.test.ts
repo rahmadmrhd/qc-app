@@ -90,6 +90,8 @@ describe('state', () => {
       { active: 1, previous: null, ready: 'x', etag: null, syncedAt: null },
       { active: 1, previous: null, ready: null, etag: 5, syncedAt: null },
       { active: 1, previous: null, ready: null, etag: null, syncedAt: 7 },
+      { active: 1e21, previous: null, ready: null, etag: null, syncedAt: null },
+      { active: 1, previous: null, ready: 2 ** 53 + 2, etag: null, syncedAt: null },
     ]) {
       writeFileSync(join(dir, 'state.json'), JSON.stringify(bad), 'utf8');
       expect(store.readState()).toEqual(empty);
