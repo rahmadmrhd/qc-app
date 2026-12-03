@@ -349,19 +349,167 @@ describe('engine: batas percobaan ulang verifikasi lease', () => {
   });
 });
 
-describe('engine: inject menggantung tak menahan isBusy selamanya', () => {
-  test('setelah batal, engine menunggu paling lama 30 detik lalu melepas isBusy', async () => {
+/** Port inject yang tak menghormati abort: sesinya baru "tertutup" saat tes menyelesaikan atau menggagalkannya. */
+function hangingInjects(f: ReturnType<typeof createFakePorts>) {
+  const sessions: { ip: string; close(): void; fail(): void }[] = [];
+  f.ports.inject = (req) =>
+    new Promise((resolve, reject) => {
+      sessions.push({
+        ip: req.ip,
+        close: () => resolve({ ok: false, stage: 'cancelled', message: 'Dibatalkan' }),
+        fail: () => reject(new Error('sambungan putus')),
+      });
+    });
+  return sessions;
+}
+
+describe('engine: sesi inject yang dibatalkan dihitung sampai benar-benar tertutup', () => {
+  test('setelah masa tenggang stop() kembali, tetapi isBusy tetap benar sampai port selesai', async () => {
     const { f, engine } = await withReady(1);
-    f.ports.inject = () => new Promise(() => undefined); // tak pernah selesai dan tak menghormati abort
+    const sessions = hangingInjects(f);
     engine.injectDevice(MACS[0] as string);
     await f.advance(0);
-    const stopped = engine.stop();
+    let stopped = false;
+    const stopping = engine.stop().then(() => {
+      stopped = true;
+    });
     await f.advance(29_000);
-    expect(engine.isBusy()).toBe(true);
+    expect(stopped).toBe(false);
     await f.advance(2000);
-    await stopped;
-    expect(engine.isBusy()).toBe(false);
+    await stopping;
+    expect(stopped).toBe(true);
+    expect(engine.isBusy()).toBe(true);
+    expect(engine.openSessions()).toEqual({ total: 1, serial: 0 });
+    await f.advance(3_600_000); // tak ada batas waktu yang melepasnya sendiri
+    expect(engine.isBusy()).toBe(true);
     expect(f.pendingSleeps).toBe(0);
+    sessions[0]?.close();
+    await f.advance(0);
+    expect(engine.isBusy()).toBe(false);
+    expect(engine.openSessions()).toEqual({ total: 0, serial: 0 });
+  });
+
+  test.each(['close', 'fail'] as const)(
+    'slot tetap dipegang setelah masa tenggang dan baru dilepas saat port selesai (%s)',
+    async (how) => {
+      const { f, engine } = await withReady(2, { parallel: false });
+      const sessions = hangingInjects(f);
+      engine.injectDevice(MACS[0] as string);
+      engine.injectDevice(MACS[1] as string);
+      await f.advance(0);
+      engine.cancelDevice(MACS[0] as string);
+      await f.advance(120_000);
+      expect(device(engine, MACS[0] as string)).toMatchObject({
+        status: 'failed',
+        message: 'Dibatalkan',
+      });
+      expect(statusOf(engine, MACS[1] as string)).toBe('queued');
+      expect(sessions).toHaveLength(1);
+      expect(engine.openSessions()).toEqual({ total: 1, serial: 1 });
+      sessions[0]?.[how]();
+      await f.advance(0);
+      expect(statusOf(engine, MACS[1] as string)).toBe('injecting');
+      expect(sessions).toHaveLength(2);
+      // Hasil yang datang terlambat tak mengubah tampilan perangkat yang sudah "Dibatalkan".
+      expect(device(engine, MACS[0] as string)?.message).toBe('Dibatalkan');
+      const stopping = engine.stop();
+      sessions[1]?.close();
+      await stopping;
+      expect(engine.isBusy()).toBe(false);
+    },
+  );
+
+  test('batch paralel: sesi yang belum tertutup tetap mengurangi slot', async () => {
+    const { f, engine } = await withReady(3, { concurrency: 2 });
+    const sessions = hangingInjects(f);
+    engine.injectDevice(MACS[0] as string);
+    engine.injectDevice(MACS[1] as string);
+    engine.injectDevice(MACS[2] as string);
+    await f.advance(0);
+    expect(sessions).toHaveLength(2);
+    engine.cancelDevice(MACS[0] as string);
+    await f.advance(31_000);
+    expect(statusOf(engine, MACS[2] as string)).toBe('queued');
+    expect(sessions).toHaveLength(2);
+    sessions[0]?.close();
+    await f.advance(0);
+    expect(statusOf(engine, MACS[2] as string)).toBe('injecting');
+    const stopping = engine.stop();
+    sessions[1]?.close();
+    sessions[2]?.close();
+    await stopping;
+  });
+
+  test('sesi terbuka tetap memegang slot lintas stop() lalu start()', async () => {
+    const { f, engine } = await withReady(3, { concurrency: 2 });
+    const sessions = hangingInjects(f);
+    engine.injectDevice(MACS[0] as string);
+    await f.advance(0);
+    const stopping = engine.stop();
+    await f.advance(31_000);
+    await stopping;
+    engine.start(cfg({ concurrency: 2 }));
+    await f.advance(0);
+    engine.injectDevice(MACS[1] as string);
+    engine.injectDevice(MACS[2] as string);
+    await f.advance(0);
+    expect(sessions.map((s) => s.ip)).toEqual([IPS[0] as string, IPS[1] as string]);
+    expect(statusOf(engine, MACS[2] as string)).toBe('queued');
+    sessions[0]?.close();
+    await f.advance(0);
+    expect(statusOf(engine, MACS[2] as string)).toBe('injecting');
+    const second = engine.stop();
+    sessions[1]?.close();
+    sessions[2]?.close();
+    await second;
+    expect(engine.isBusy()).toBe(false);
+  });
+
+  test('onIdle: dipanggil saat sesi yang tertinggal setelah stop() akhirnya tertutup', async () => {
+    const { f, engine } = await withReady(1);
+    const sessions = hangingInjects(f);
+    const idle: boolean[] = [];
+    engine.onIdle(() => idle.push(engine.isBusy()));
+    engine.injectDevice(MACS[0] as string);
+    await f.advance(0);
+    const stopping = engine.stop();
+    await f.advance(31_000);
+    await stopping;
+    expect(idle).toEqual([]);
+    sessions[0]?.close();
+    await f.advance(0);
+    expect(idle).toEqual([false]);
+  });
+
+  test('onIdle: dipanggil juga saat sesi tertinggal tertutup selagi batch masih berjalan', async () => {
+    const { f, engine } = await withReady(1);
+    const sessions = hangingInjects(f);
+    const idle: boolean[] = [];
+    engine.onIdle(() => idle.push(engine.isBusy()));
+    engine.injectDevice(MACS[0] as string);
+    await f.advance(0);
+    engine.cancelDevice(MACS[0] as string);
+    await f.advance(31_000);
+    expect(idle).toEqual([]);
+    sessions[0]?.close();
+    await f.advance(0);
+    expect(idle).toEqual([false]);
+    await engine.stop();
+    expect(idle).toEqual([false]);
+  });
+
+  test('onIdle: stop() yang menunggu inject memanggilnya sekali setelah tak sibuk; stop() tanpa inject tidak', async () => {
+    const { f, engine } = await withReady(1);
+    const idle: boolean[] = [];
+    engine.onIdle(() => idle.push(engine.isBusy()));
+    await engine.stop();
+    expect(idle).toEqual([]);
+    engine.start(cfg());
+    await f.advance(0);
+    engine.injectDevice(MACS[0] as string);
+    await f.advance(0);
+    await engine.stop();
+    expect(idle).toEqual([false]);
   });
 
   test('inject yang batal dan menyelesaikan diri sendiri tak meninggalkan timer tenggang', async () => {
@@ -370,6 +518,7 @@ describe('engine: inject menggantung tak menahan isBusy selamanya', () => {
     await f.advance(0);
     await engine.stop();
     expect(f.pendingSleeps).toBe(0);
+    expect(engine.openSessions()).toEqual({ total: 0, serial: 0 });
   });
 });
 

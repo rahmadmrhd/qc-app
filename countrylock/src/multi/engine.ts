@@ -13,13 +13,7 @@
 import { addCredential as addToQueue, credentialAt, nextCredentialIndex } from './credentials';
 import { normalizeMac } from './lease';
 import { type DeviceRecord, MSG_WAITING, reconcileLeases } from './registry';
-import {
-  abortError,
-  clampConcurrency,
-  createScheduler,
-  isAbortError,
-  type Scheduler,
-} from './scheduler';
+import { abortError, clampConcurrency, createScheduler, isAbortError } from './scheduler';
 import { countDevices, type MultiSnapshot, toDeviceDto } from './snapshot';
 import type { Credential, DeviceStatus, InjectedEvent, Lease, MultiTarget } from './types';
 
@@ -99,10 +93,17 @@ export interface MultiEngine {
   /** Seperti `stopQueue` lalu membatalkan juga yang `injecting`. */
   cancelAll(): void;
   /**
-   * Masih ada inject yang berjalan atau antre, TERMASUK inject yang sedang diselesaikan setelah `stop()` (stop membatalkan
-   * secara sinkron, tetapi inject baru benar-benar selesai saat port menyelesaikan diri).
+   * Masih ada inject yang berjalan atau antre, TERMASUK setiap sesi inject yang promise port-nya belum selesai (juga yang
+   * sudah dibatalkan, lewat masa tenggang, atau milik batch yang sudah dihentikan).
    */
   isBusy(): boolean;
+  /** Jumlah sesi inject yang belum tertutup, lintas batch; `serial` = yang dibuka batch tak paralel. */
+  openSessions(): { total: number; serial: number };
+  /**
+   * `isBusy` menjadi salah SETELAH snapshot sudah tak sibuk (sesi tertinggal akhirnya tertutup, atau `stop()` selesai
+   * menunggu inject), jadi `onChange` tak memberitahunya.
+   */
+  onIdle(cb: () => void): () => void;
   /** Peristiwa inject sukses yang belum di-ack (bertahan setelah berhenti dan muat ulang renderer). */
   pendingEvents(): InjectedEvent[];
   ackInjected(ids: string[]): void;
@@ -128,7 +129,10 @@ const AUTO_RETRY_MAX = 5;
 /** Jeda awal dan batas jeda menulis ulang peristiwa yang gagal tercatat (digandakan tiap gagal). */
 const UNWRITTEN_RETRY_MS = 5000;
 const UNWRITTEN_RETRY_MAX_MS = 60_000;
-/** Inject yang dibatalkan dibiarkan menyelesaikan diri paling lama ini; lewat itu engine tak lagi menunggunya. */
+/**
+ * Inject yang dibatalkan ditunggu tampilan dan `stop()` paling lama ini. Sesinya tetap dihitung terbuka (slot, `isBusy`)
+ * sampai port benar-benar selesai.
+ */
 const INJECT_CANCEL_GRACE_MS = 30_000;
 /** Sandi lebih pendek dari ini tidak disamarkan di teks (akan merusak angka/IP di baris log). */
 const MIN_MASK_LENGTH = 4;
@@ -153,6 +157,13 @@ interface InjectJob {
   auto: boolean;
 }
 
+interface InjectSession {
+  /** `cfg.parallel` batch yang membukanya. */
+  parallel: boolean;
+  /** Pelepas slot yang ditahan karena sesinya masih terbuka setelah job selesai. */
+  release: (() => void) | null;
+}
+
 interface LeaseRead {
   seq: number;
   /** `null` = galat baca. */
@@ -162,7 +173,6 @@ interface LeaseRead {
 interface Run {
   ctl: AbortController;
   cfg: MultiStartConfig;
-  scheduler: Scheduler;
   devices: Map<string, DeviceRecord>;
   loops: Map<string, AbortController>;
   jobs: Map<string, InjectJob>;
@@ -264,6 +274,17 @@ export function createMultiEngine(ports: MultiPorts): MultiEngine {
   let emitCtl = new AbortController();
   /** Run yang sudah dihentikan tetapi inject/tugasnya belum selesai (lihat `isBusy`). */
   const draining = new Set<Run>();
+  /**
+   * Sesi inject yang promise port-nya belum selesai, lintas Run. Sesi yang dibatalkan tetap di sini setelah masa tenggang
+   * (tampilan dan `stop()` sudah menganggapnya selesai) sampai port benar-benar selesai: ia tetap memegang slot, membuat
+   * `isBusy` benar, dan menahan batch baru (keputusan pemilik 2026-12-03). Sesi yang macet menahan antrean.
+   */
+  const openSessions = new Set<InjectSession>();
+  /** Satu penjadwal untuk semua Run, agar slot sesi yang belum tertutup ikut dihitung setelah `stop()` lalu `start()`. */
+  const scheduler = createScheduler(concurrency);
+  const idleListeners = new Set<() => void>();
+  /** Ada pihak yang menunggu engine tak sibuk lagi tanpa perubahan snapshot yang akan memberitahunya. */
+  let idleOwed = false;
   /** Penghitung monoton peristiwa `injected` yang berhasil ditulis (pemicu pencatatan di renderer). */
   let injectedSeq = 0;
   /**
@@ -807,13 +828,34 @@ export function createMultiEngine(ports: MultiPorts): MultiEngine {
     return 'ok';
   }
 
+  /** Memberi tahu pendengar `onIdle` bila ada yang menunggu dan engine kini benar-benar tak sibuk. */
+  function notifyIfIdle(): void {
+    if (!idleOwed || engine.isBusy()) return;
+    idleOwed = false;
+    for (const cb of [...idleListeners]) cb();
+  }
+
+  /** Mencatat sesi inject sampai promise port-nya selesai (berhasil maupun melempar). */
+  function openSession(p: Promise<unknown>, parallel: boolean): InjectSession {
+    const session: InjectSession = { parallel, release: null };
+    openSessions.add(session);
+    const close = (): void => {
+      openSessions.delete(session);
+      session.release?.();
+      notifyIfIdle();
+    };
+    p.then(close, close);
+    return session;
+  }
+
   async function runInject(r: Run, d: DeviceRecord, job: InjectJob): Promise<void> {
     const mac = d.mac;
     const ip = d.ip;
     let release: (() => void) | null = null;
+    let session: InjectSession | null = null;
     try {
       try {
-        release = await r.scheduler.acquire(job.ctl.signal);
+        release = await scheduler.acquire(job.ctl.signal);
       } catch (e) {
         if (isAbortError(e)) return; // status sudah diatur pembatal
         throw e;
@@ -864,24 +906,24 @@ export function createMultiEngine(ports: MultiPorts): MultiEngine {
       const cred = credentialAt(d.credentialIndex, r.cfg.base, queue) ?? r.cfg.base;
       let result: Awaited<ReturnType<MultiPorts['inject']>>;
       try {
-        result = await injectWithGrace(
-          ports.inject(
-            {
-              id: ports.newId(),
-              ip,
-              cred,
-              firmwareCode: r.cfg.firmwareCode,
-              ...(r.cfg.brandId === undefined ? {} : { brandId: r.cfg.brandId }),
-            },
-            job.ctl.signal,
-            (message) => {
-              if (r.devices.get(mac) !== d || d.status !== 'injecting') return;
-              d.message = mask(message);
-              log(d, message);
-            },
-          ),
+        const pending = ports.inject(
+          {
+            id: ports.newId(),
+            ip,
+            cred,
+            firmwareCode: r.cfg.firmwareCode,
+            ...(r.cfg.brandId === undefined ? {} : { brandId: r.cfg.brandId }),
+          },
           job.ctl.signal,
+          (message) => {
+            if (r.devices.get(mac) !== d || d.status !== 'injecting') return;
+            d.message = mask(message);
+            log(d, message);
+          },
         );
+        // Didaftarkan sebelum `injectWithGrace`: saat hasil biasa sampai di bawah, sesinya sudah tercatat tertutup.
+        session = openSession(pending, r.cfg.parallel);
+        result = await injectWithGrace(pending, job.ctl.signal);
       } catch (e) {
         const cancelled = isAbortError(e) || job.cancelled || job.ctl.signal.aborted;
         result = {
@@ -894,14 +936,20 @@ export function createMultiEngine(ports: MultiPorts): MultiEngine {
     } finally {
       if (r.jobs.get(mac) === job) r.jobs.delete(mac);
       detachChild(job.ctl);
-      release?.();
+      if (session && openSessions.has(session)) {
+        // Masa tenggang lewat tetapi sesinya masih terbuka: slot baru dilepas saat port benar-benar selesai.
+        session.release = release;
+        idleOwed = true;
+      } else {
+        release?.();
+      }
     }
   }
 
   /**
-   * Menunggu hasil inject. Setelah dibatalkan, port diberi `INJECT_CANCEL_GRACE_MS` untuk menyelesaikan diri; port yang
-   * menggantung dan tak menghormati abort tidak boleh menahan `stop()`/`isBusy` selamanya (hasilnya diabaikan bila baru
-   * datang kemudian).
+   * Menunggu hasil inject untuk TAMPILAN. Setelah dibatalkan, port diberi `INJECT_CANCEL_GRACE_MS` untuk menyelesaikan
+   * diri; selewatnya perangkat ditandai "Dibatalkan" dan `stop()` boleh kembali (hasil yang datang kemudian diabaikan).
+   * Sesinya sendiri tetap tercatat terbuka (`openSessions`) sampai port selesai.
    */
   function injectWithGrace(
     p: Promise<Awaited<ReturnType<MultiPorts['inject']>>>,
@@ -1114,7 +1162,6 @@ export function createMultiEngine(ports: MultiPorts): MultiEngine {
       const r: Run = {
         ctl,
         cfg: { ...cfg, base: { ...cfg.base }, target: { ...cfg.target } },
-        scheduler: createScheduler(slotsFor(cfg)),
         devices: new Map(),
         loops: new Map(),
         jobs: new Map(),
@@ -1130,6 +1177,7 @@ export function createMultiEngine(ports: MultiPorts): MultiEngine {
         autoRetry: new Set(),
         autoRetryCount: new Map(),
       };
+      scheduler.setLimit(slotsFor(cfg));
       run = r;
       if (unwritten.size > 0) flushUnwritten();
       lastEmitAt = Number.NEGATIVE_INFINITY;
@@ -1142,6 +1190,8 @@ export function createMultiEngine(ports: MultiPorts): MultiEngine {
       if (!r) return;
       run = null;
       notice = '';
+      // Snapshot berhenti sibuk sebelum sesinya tertutup: pendengar `onIdle` diberi tahu setelahnya.
+      if (openSessions.size > 0) idleOwed = true;
       draining.add(r);
       r.ctl.abort();
       cancelTrailingEmit();
@@ -1152,6 +1202,7 @@ export function createMultiEngine(ports: MultiPorts): MultiEngine {
         draining.delete(r);
       }
       flushEmit();
+      notifyIfIdle();
     },
 
     scan() {
@@ -1160,7 +1211,7 @@ export function createMultiEngine(ports: MultiPorts): MultiEngine {
 
     setConcurrency(n) {
       concurrency = clampConcurrency(n);
-      run?.scheduler.setLimit(slotsFor(run.cfg));
+      if (run) scheduler.setLimit(slotsFor(run.cfg));
       scheduleEmit();
     },
 
@@ -1294,12 +1345,25 @@ export function createMultiEngine(ports: MultiPorts): MultiEngine {
     },
 
     isBusy() {
-      if (draining.size > 0) return true;
+      if (draining.size > 0 || openSessions.size > 0) return true;
       if (!run) return false;
       for (const d of run.devices.values()) {
         if (d.status === 'queued' || d.status === 'injecting') return true;
       }
       return false;
+    },
+
+    openSessions() {
+      let serial = 0;
+      for (const session of openSessions) if (!session.parallel) serial += 1;
+      return { total: openSessions.size, serial };
+    },
+
+    onIdle(cb) {
+      idleListeners.add(cb);
+      return () => {
+        idleListeners.delete(cb);
+      };
     },
 
     pendingEvents() {

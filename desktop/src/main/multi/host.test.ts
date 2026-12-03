@@ -404,29 +404,110 @@ describe('Tipe batch boleh paralel atau tidak (dibaca proses utama)', () => {
       host.dispose();
     },
   );
+});
 
-  test('batch tak paralel ditolak selama inject yang dibatalkan batch sebelumnya belum selesai', async () => {
+describe('sesi batal yang belum tertutup menahan batch baru', () => {
+  const REJECT = 'Inject yang dibatalkan masih ditutup. Tunggu sebentar lalu mulai lagi.';
+
+  /** Port yang tak menghormati abort: sesi tertutup hanya saat `close()` dipanggil. */
+  function hanging(parallelOf: () => boolean, patch: Partial<MultiHostDeps> = {}) {
     const fake = createFakePorts();
     const settlers: (() => void)[] = [];
     fake.ports.inject = () =>
       new Promise((resolve) => {
         settlers.push(() => resolve({ ok: false, stage: 'cancelled', message: 'Dibatalkan' }));
       });
-    const { host } = setup({ ports: fake.ports, isParallelTipe: () => false });
+    const made = setup({ ports: fake.ports, isParallelTipe: parallelOf, ...patch });
     fake.state.leases = LEASES;
+    const close = async () => {
+      for (const settle of settlers.splice(0)) settle();
+      await fake.advance(0);
+    };
+    /** Mulai batch, inject satu perangkat, lalu hentikan dan lewati masa tenggang. */
+    const abandon = async () => {
+      await made.host.handle('multiStart', [startCfg()]);
+      await fake.advance(0);
+      await made.host.handle('multiInjectDevice', [MAC]);
+      await fake.advance(1000);
+      const stopped = made.host.handle('multiStop', []);
+      await fake.advance(31_000);
+      await stopped;
+    };
+    return { ...made, fake, close, abandon };
+  }
+
+  test.each([
+    ['batch lama tak paralel, batch baru tak paralel', false, false],
+    ['batch lama tak paralel, batch baru paralel', false, true],
+    ['batch lama paralel, batch baru tak paralel', true, false],
+  ])('%s: ditolak selagi sesi lama terbuka, diterima setelah tertutup', async (_n, old, next) => {
+    let parallel = old;
+    const { host, close, abandon } = hanging(() => parallel);
+    await abandon();
+    expect(host.isRunning()).toBe(false);
+    expect(host.isInjecting()).toBe(true);
+    parallel = next;
+    await expect(host.handle('multiStart', [startCfg()])).rejects.toThrow(REJECT);
+    expect(host.isRunning()).toBe(false);
+    await close();
+    expect(host.isInjecting()).toBe(false);
+    await host.handle('multiStart', [startCfg()]);
+    expect(host.isRunning()).toBe(true);
+    host.dispose();
+  });
+
+  test('batch lama paralel, batch baru paralel: boleh dimulai selagi sesi lama terbuka', async () => {
+    const { host, close, abandon } = hanging(() => true);
+    await abandon();
+    await host.handle('multiStart', [startCfg()]);
+    expect(host.isRunning()).toBe(true);
+    await close();
+    host.dispose();
+  });
+
+  test('ditolak juga selagi stop() batch lama masih menunggu di masa tenggang', async () => {
+    const { host, fake, close } = hanging(() => false);
     await host.handle('multiStart', [startCfg()]);
     await fake.advance(0);
     await host.handle('multiInjectDevice', [MAC]);
     await fake.advance(1000);
     const stopped = host.handle('multiStop', []);
     await fake.advance(0);
-    await expect(host.handle('multiStart', [startCfg()])).rejects.toThrow(
-      'Inject sebelumnya masih ditutup',
-    );
-    for (const settle of settlers) settle();
+    await expect(host.handle('multiStart', [startCfg()])).rejects.toThrow(REJECT);
+    await close();
     await stopped;
     await host.handle('multiStart', [startCfg()]);
     expect(host.isRunning()).toBe(true);
+    host.dispose();
+  });
+
+  test('sesi tertinggal yang akhirnya tertutup memanggil onIdle dan onStopped lagi', async () => {
+    const onStopped = vi.fn();
+    const { host, close, abandon, onIdle } = hanging(() => true, { onStopped });
+    await abandon();
+    onIdle.mockClear();
+    onStopped.mockClear();
+    await close();
+    expect(onIdle).toHaveBeenCalled();
+    expect(onStopped).toHaveBeenCalledTimes(1);
+    expect(host.isInjecting()).toBe(false);
+    host.dispose();
+  });
+
+  test('sesi yang tertutup selagi batch berjalan memanggil onIdle, bukan onStopped', async () => {
+    const onStopped = vi.fn();
+    const { host, fake, close, onIdle } = hanging(() => true, { onStopped });
+    await host.handle('multiStart', [startCfg()]);
+    await fake.advance(0);
+    await host.handle('multiInjectDevice', [MAC]);
+    await fake.advance(1000);
+    await host.handle('multiCancelDevice', [MAC]);
+    await fake.advance(31_000);
+    expect(host.isInjecting()).toBe(true);
+    onIdle.mockClear();
+    await close();
+    expect(onIdle).toHaveBeenCalled();
+    expect(onStopped).not.toHaveBeenCalled();
     host.dispose();
   });
 });

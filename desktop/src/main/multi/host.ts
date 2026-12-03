@@ -51,9 +51,15 @@ export interface MultiHostDeps {
    */
   isParallelTipe(itemId: string, batch: ParallelBatch): boolean;
   openExternal(url: string): Promise<void>;
-  /** Dipanggil saat Multi berhenti sibuk (tak ada perangkat `queued`/`injecting`); melepas pemuatan halaman tertunda. */
+  /**
+   * Dipanggil saat Multi berhenti sibuk (tak ada perangkat `queued`/`injecting`), dan lagi saat sesi inject yang
+   * tertinggal akhirnya tertutup; melepas pemuatan halaman tertunda.
+   */
   onIdle?(): void;
-  /** Dipanggil setelah `multiStop` selesai (Multi tak lagi berjalan): bundel `ready` yang tertahan boleh dipakai. */
+  /**
+   * Dipanggil setelah `multiStop` selesai (Multi tak lagi berjalan), dan lagi bila sesi inject yang masih terbuka saat
+   * itu akhirnya tertutup: bundel `ready` yang tertahan boleh dipakai.
+   */
   onStopped?(): void;
 }
 
@@ -61,7 +67,10 @@ export interface MultiHost {
   /** `args` = argumen yang sudah divalidasi zod untuk kanal itu. */
   handle(channel: MultiChannelKey, args: unknown[]): Promise<unknown>;
   isRunning(): boolean;
-  /** Ada perangkat yang sedang atau akan di-inject (`injecting` atau `queued`), termasuk yang dibatalkan dan belum selesai. */
+  /**
+   * Ada perangkat yang sedang atau akan di-inject (`injecting` atau `queued`), atau sesi inject yang dibatalkan tetapi
+   * belum tertutup.
+   */
   isInjecting(): boolean;
   /**
    * Alasan inject ditahan oleh proses utama sendiri (bundel sedang diunduh) atau `null`. Sumber kedua pada penahan yang
@@ -72,7 +81,7 @@ export interface MultiHost {
 }
 
 const MSG_SINGLE_BUSY = 'Hentikan inject tunggal dulu';
-const MSG_DRAINING = 'Inject sebelumnya masih ditutup. Tunggu sebentar lalu mulai lagi.';
+const MSG_DRAINING = 'Inject yang dibatalkan masih ditutup. Tunggu sebentar lalu mulai lagi.';
 
 export function createMultiHost(deps: MultiHostDeps): MultiHost {
   const ports: MultiPorts = {
@@ -97,6 +106,12 @@ export function createMultiHost(deps: MultiHostDeps): MultiHost {
     const nowBusy = busy(snapshot);
     if (wasBusy && !nowBusy) deps.onIdle?.();
     wasBusy = nowBusy;
+  });
+  // Sesi yang tertutup setelah snapshot sudah tak sibuk (atau setelah `stop()`) tak terlihat lewat `onChange`.
+  const unsubscribeIdle = engine.onIdle(() => {
+    if (disposed) return;
+    deps.onIdle?.();
+    if (!engine.snapshot().running) deps.onStopped?.();
   });
 
   /** Profil ubiquiti + firmware terpilih dari bundel aktif; galat bundel/profil menjadi `IpcError` berpesan buatan sendiri. */
@@ -146,8 +161,11 @@ export function createMultiHost(deps: MultiHostDeps): MultiHost {
       firmwareCode: cfg.firmwareCode,
       firmwares,
     });
-    // Satu per satu juga terhadap inject batch sebelumnya yang dibatalkan tetapi sesinya belum tertutup.
-    if (!parallel && engine.isBusy()) throw new IpcError(MSG_DRAINING);
+    // Satu per satu berlaku dua arah terhadap sesi batch sebelumnya yang belum tertutup: batch tak paralel tak boleh
+    // mulai selagi ada sesi apa pun, dan tak ada batch yang boleh mulai selagi ada sesi dari batch tak paralel.
+    if ((!parallel && engine.isBusy()) || engine.openSessions().serial > 0) {
+      throw new IpcError(MSG_DRAINING);
+    }
     engine.start({
       ...cfg,
       parallel,
@@ -220,7 +238,7 @@ export function createMultiHost(deps: MultiHostDeps): MultiHost {
       }
     },
     isRunning: () => engine.snapshot().running,
-    // Termasuk inject yang dibatalkan `stop()` tetapi belum selesai menutup sesi SSH-nya (`engine.isBusy`).
+    // Termasuk sesi SSH inject yang dibatalkan tetapi belum tertutup (`engine.isBusy`).
     isInjecting: () => engine.isBusy() || busy(engine.snapshot()),
     setBundleHold(reason) {
       if (!disposed) engine.setHold(reason);
@@ -229,6 +247,7 @@ export function createMultiHost(deps: MultiHostDeps): MultiHost {
       if (disposed) return;
       disposed = true;
       unsubscribe();
+      unsubscribeIdle();
       // `stop()` membatalkan semua loop dan inject secara SINKRON (abort) sebelum menunggu; Electron tak menunggu di will-quit.
       void engine.stop();
     },
