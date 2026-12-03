@@ -27,8 +27,8 @@ export default defineConfig({
   server: {
     port: 3000,
     fs: { allow: ['..'] },
-    // Backend lokal: `bun run dev:server` (server Bun, MariaDB dev lewat terowongan) di :8788. Cookie sesi tetap
-    // same-origin (:3000).
+    // Backend lokal: `bun run dev:server` (server Bun di :8788; MariaDB dev lokal lewat `bun run qc db:up` /
+    // `db:provision`, atau terowongan SSH pemilik). Cookie sesi tetap same-origin (:3000).
     proxy: {
       '/api': SERVER_DEV_URL,
       '/auth': SERVER_DEV_URL,

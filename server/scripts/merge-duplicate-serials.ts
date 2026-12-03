@@ -31,6 +31,7 @@
 import { mkdir } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { createDb, type Db, type DbTx } from '@server/core/db';
+import { resolveDatabaseUrl } from '@server/core/db-config';
 import { newId } from '@server/core/id';
 import { csvCell } from './csv-cell';
 
@@ -362,9 +363,10 @@ export function parseArgs(argv: string[]): Args {
 
 async function main(): Promise<void> {
   const args = parseArgs(process.argv.slice(2));
-  const url = process.env.DATABASE_URL ?? '';
-  if (url === '') throw new Error('DATABASE_URL tidak diset');
-  const databaseName = new URL(url).pathname.replace(/^\//, '') || '';
+  const url = resolveDatabaseUrl(process.env) ?? '';
+  if (url === '')
+    throw new Error('DATABASE_URL tidak diset (atau DB_HOST, DB_DATABASE, DB_USERNAME)');
+  const databaseName = decodeURIComponent(new URL(url).pathname.replace(/^\//, '')) || '';
   console.log(`Tujuan: ${new URL(url).host}/${databaseName} (hanya dibaca bila dry-run)`);
   const db = createDb({ url, connectionLimit: 2 });
   try {

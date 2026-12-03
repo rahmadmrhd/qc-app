@@ -12,14 +12,17 @@ try {
   config = loadConfig();
 } catch (error) {
   console.error(error instanceof ConfigError ? error.message : String(error));
-  console.error('Salin server/.env.example menjadi server/.env dan isi nilainya.');
+  console.error(
+    'Pengembangan lokal: jalankan `bun run qc env:init` (membuat server/.env), atau salin server/.env.example menjadi server/.env dan isi nilainya. `bun run qc doctor` memeriksa seluruh konfigurasi.',
+  );
   process.exit(1);
 }
 
 // Runner job dan penjadwal baru berjalan SETELAH persiapan basis data (migrasi) selesai.
 const app = createServer(config, { prepare: prepareDatabase });
 
-// Gagal cepat dan jelas bila basis data tidak terjangkau (dev: terowongan `bun run db:tunnel` belum jalan) atau
+// Gagal cepat dan jelas bila basis data tidak terjangkau (dev: `bun run qc doctor` menunjukkan penyebabnya; DB lokal
+// `bun run qc db:up` atau `bun run qc db:provision`; khusus pemilik: terowongan `bun run db:tunnel` belum jalan) atau
 // sebuah migrasi gagal. Migrasi yang belum diterapkan dijalankan SEBELUM port dibuka (image Docker tidak butuh
 // langkah migrasi terpisah).
 try {

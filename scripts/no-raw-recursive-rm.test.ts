@@ -2,6 +2,7 @@ import { expect, test } from 'bun:test';
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { expectNoViolations, findLines } from './guard-hints';
 import { findRawRm, stripSource } from './raw-rm-scan';
 
 // Aturan project (CLAUDE.md, "Aturan server"): tes tidak boleh menghapus folder secara rekursif langsung. `rm('', { recursive })`
@@ -45,6 +46,9 @@ function listSources(): string[] {
     .filter((rel) => existsSync(join(ROOT, rel)));
 }
 
+/** Petunjuk letak pemanggil penghapusan (pemindai `findRawRm` tidak memberi nomor baris). */
+const RM_HINT = /\b(?:rm|rmSync|rmdir|rmdirSync|rimraf)\b|Remove-Item/;
+
 function inScope(rel: string): boolean {
   if (EXEMPT.has(rel)) return false;
   const isTest = /\.test\.tsx?$/.test(rel);
@@ -66,10 +70,24 @@ test('tes dan pendukung tes tak menghapus folder rekursif langsung', () => {
   const violations: string[] = [];
   for (const rel of listSources()) {
     if (!inScope(rel)) continue;
-    const found = findRawRm(readFileSync(join(ROOT, rel), 'utf8'));
-    if (found.length > 0) violations.push(`${rel}: ${found.join(', ')}`);
+    const source = readFileSync(join(ROOT, rel), 'utf8');
+    const found = findRawRm(source);
+    if (found.length > 0) {
+      // Pemindai tidak melaporkan baris; ambil baris pertama yang memuat pemanggil penghapusan sebagai petunjuk.
+      const [near] = findLines(stripSource(source, false), RM_HINT);
+      violations.push(`${rel}${near ? `:${near.line}` : ''}: ${found.join(', ')}`);
+    }
   }
-  expect(violations).toEqual([]);
+  expectNoViolations(violations, {
+    summary:
+      'Tes menghapus folder secara rekursif langsung (bisa menghapus folder kerja bila variabelnya kosong)',
+    fix: [
+      'ganti dengan removeTempDir/removeTempDirSync dari server/test-support/safe-rm.ts (desktop: desktop/test-support/safe-rm.ts, web: web/src/test/safe-rm.ts); keduanya menolak jalur kosong, relatif, atau di luar os.tmpdir()',
+      'berlaku juga untuk rm -rf, Remove-Item -Recurse, rd /s, rimraf, dan opsi recursive lewat variabel atau spread',
+      'nomor baris adalah petunjuk (baris pertama yang memuat pemanggil rm/rmdir/rimraf/Remove-Item), bukan hasil pemindai',
+    ],
+    id: 'raw-recursive-rm',
+  });
 }, 60_000);
 
 test('cakupan memuat semua paket yang dijaga', () => {

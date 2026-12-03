@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import { buildMysqlUrl } from '@server/core/db-config';
 import { signSessionToken } from '@server/core/session';
 import { loadUserContext } from '@server/modules/access/context';
 import { COUNTRYLOCK_FIRMWARE_SEEDED_KEY } from '@server/modules/countrylock/seed';
@@ -7,7 +8,7 @@ import { getRoutes } from '@server/routes';
 import { callRoute } from '@server-test/call-route';
 import { createTestEnv } from '@server-test/test-env';
 import { applySeed, buildSeedStatements, RESET_TABLES, SEED_KEPT_TABLES } from './seed-data';
-import { assertSeedTarget, parseSeedArgs, resolveEmail } from './seed-dev';
+import { assertSeedTarget, parseSeedArgs, resolveEmail, resolveSeedTarget } from './seed-dev';
 
 const NOW = Date.parse('2026-10-25T03:00:00.000Z');
 
@@ -216,6 +217,41 @@ describe('argumen dan penjagaan target', () => {
       expect(() => assertSeedTarget(bad)).toThrow(/hanya untuk skema qc_dev/);
     }
     expect(() => assertSeedTarget(undefined)).toThrow(/DATABASE_URL belum diatur/);
+  });
+
+  test('resolveSeedTarget: DB_* terpisah atau DATABASE_URL, tetap hanya skema qc_dev', () => {
+    const separate = {
+      DB_HOST: '127.0.0.1',
+      DB_PORT: '3307',
+      DB_DATABASE: 'qc_dev',
+      DB_USERNAME: 'qc_dev',
+      DB_PASSWORD: 'p@ss',
+    };
+    expect(resolveSeedTarget(separate)).toBe('mysql://qc_dev:p%40ss@127.0.0.1:3307/qc_dev');
+    expect(resolveSeedTarget({ DATABASE_URL: 'mysql://u:p@h:1/qc_dev' })).toBe(
+      'mysql://u:p@h:1/qc_dev',
+    );
+    expect(() => resolveSeedTarget({ ...separate, DB_DATABASE: 'qc_prod' })).toThrow(
+      /hanya untuk skema qc_dev/,
+    );
+    expect(() => resolveSeedTarget({})).toThrow(/DATABASE_URL belum diatur/);
+    expect(() =>
+      resolveSeedTarget({ ...separate, DATABASE_URL: 'mysql://u:p@h:1/qc_dev' }),
+    ).toThrow(/tidak boleh diisi bersama/);
+  });
+
+  test('assertSeedTarget menerima URL hasil buildMysqlUrl (nama database dengan karakter khusus ditolak)', () => {
+    const url = buildMysqlUrl({
+      host: '127.0.0.1',
+      port: 3307,
+      username: 'qc dev',
+      password: 'p:@/#',
+      database: 'qc_dev',
+    });
+    expect(assertSeedTarget(url)).toBe(url);
+    expect(() =>
+      assertSeedTarget(buildMysqlUrl({ host: 'h', username: 'u', database: 'qc dev' })),
+    ).toThrow(/hanya untuk skema qc_dev/);
   });
 
   test('resolveEmail: argumen lebih dulu dari DEV_LOGIN_EMAIL; dinormalkan; kosong = galat', () => {

@@ -1,6 +1,7 @@
-import { expect, test } from 'bun:test';
-import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { test } from 'bun:test';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
+import { expectNoViolations, findLines, type GuardHint } from './guard-hints';
 import { stripComments } from './strip-comments';
 
 // Aturan redesain (spek 2026-11-20 §6.1): UI memakai token warna semantik (`success`, `warning`, `info`,
@@ -36,22 +37,45 @@ function walk(dir: string, found: string[] = [], ignored: Set<string> = IGNORED_
   return found;
 }
 
+const PALETTE_HINT: GuardHint = {
+  summary: 'Kelas warna palet Tailwind mentah dilarang di web/src (di luar components/ui)',
+  fix: [
+    'ganti dengan token semantik dari web/src/styles.css: primary, secondary, success, warning, info, destructive, muted',
+    'latar solid: bg-success + text-success-foreground; latar lembut: bg-success-text/15; teks, ikon, dan garis di atas latar halaman: akhiran -text (mis. text-success-text, border-warning-text)',
+    'bila warnanya DATA (pilihan pengguna, warna cetak) atau tampil di atas pratinjau kamera yang selalu gelap, tambahkan berkasnya ke ALLOWED di scripts/no-raw-palette.test.ts beserta alasannya',
+  ],
+  id: 'raw-palette',
+};
+
 test('tak ada kelas warna palet Tailwind mentah di web/src (di luar components/ui dan ALLOWED)', () => {
   const violations: string[] = [];
   for (const file of walk(join(ROOT, SCAN_DIR))) {
     const rel = relative(ROOT, file).split(sep).join('/');
     if (rel in ALLOWED) continue;
-    const matches = stripComments(readFileSync(file, 'utf8')).match(RAW_PALETTE);
-    if (matches) violations.push(`${rel}: ${[...new Set(matches)].join(' ')}`);
+    const seen = new Set<string>();
+    for (const { text, line } of findLines(
+      stripComments(readFileSync(file, 'utf8')),
+      RAW_PALETTE,
+    )) {
+      if (seen.has(text)) continue;
+      seen.add(text);
+      violations.push(`${rel}:${line}: ${text}`);
+    }
   }
-  expect(violations).toEqual([]);
+  expectNoViolations(violations, PALETTE_HINT);
 });
 
 test('setiap entri ALLOWED punya alasan dan berkasnya masih ada', () => {
+  const problems: string[] = [];
   for (const [file, reason] of Object.entries(ALLOWED)) {
-    expect(reason.trim().length).toBeGreaterThan(10);
-    expect(statSync(join(ROOT, file)).isFile()).toBe(true);
+    if (reason.trim().length <= 10) problems.push(`${file}: alasan kosong atau terlalu pendek`);
+    if (!existsSync(join(ROOT, file))) problems.push(`${file}: berkas tidak ada`);
   }
+  expectNoViolations(problems, {
+    summary: 'Entri ALLOWED di scripts/no-raw-palette.test.ts tidak sah',
+    fix: 'hapus entri bila berkasnya sudah dihapus atau dipindah (perbarui jalurnya), dan isi alasan yang menjelaskan mengapa warna mentah diperlukan',
+    id: 'raw-palette',
+  });
 });
 
 // Teks status polos (`text-destructive`, dst.) memakai warna solid yang kontrasnya di atas latar halaman gelap
@@ -61,12 +85,19 @@ const PLAIN_STATUS_TEXT = /(?<![-\w])text-(destructive|success|warning|info)(?![
 test('teks status memakai token -text (text-destructive-text, dst.), bukan text-destructive polos', () => {
   const violations: string[] = [];
   for (const file of walk(join(ROOT, SCAN_DIR), [], new Set(['node_modules', 'dist']))) {
-    const matches = stripComments(readFileSync(file, 'utf8')).match(PLAIN_STATUS_TEXT);
-    if (matches) {
-      violations.push(
-        `${relative(ROOT, file).split(sep).join('/')}: ${[...new Set(matches)].join(' ')} (gunakan akhiran -text)`,
-      );
+    const seen = new Set<string>();
+    for (const { text, line } of findLines(
+      stripComments(readFileSync(file, 'utf8')),
+      PLAIN_STATUS_TEXT,
+    )) {
+      if (seen.has(text)) continue;
+      seen.add(text);
+      violations.push(`${relative(ROOT, file).split(sep).join('/')}:${line}: ${text}`);
     }
   }
-  expect(violations).toEqual([]);
+  expectNoViolations(violations, {
+    summary: 'Teks status polos (text-destructive/success/warning/info) dilarang',
+    fix: 'tambahkan akhiran -text: text-destructive -> text-destructive-text, text-success -> text-success-text, dst. (warna solid kontrasnya kurang dari AA di atas latar halaman gelap)',
+    id: 'raw-palette',
+  });
 });

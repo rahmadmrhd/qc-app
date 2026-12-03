@@ -1,11 +1,12 @@
 import { beforeEach, describe, expect, test } from 'bun:test';
 import { seedLocation, seedRole, seedUser } from '@server-test/access-fixtures';
 import { createTestEnv, type TestEnv } from '@server-test/test-env';
+import { API_ROUTES } from '@shared/api';
 import type { ApiId } from '@shared/contract';
 import { app } from './app';
 import type { RouteTable } from './core/router';
 import { signSessionToken } from './core/session';
-import { ALL_API_IDS, getRoutes } from './routes';
+import { getRoutes } from './routes';
 
 let env: TestEnv;
 
@@ -38,17 +39,35 @@ beforeEach(async () => {
 
 describe('kontrak API', () => {
   test('tipe: tabel rute mencakup setiap kunci ApiContract', () => {
-    // Kompilator menolak literal yang kekurangan kunci.
+    // Kompilator menolak literal yang kekurangan kunci. Kelengkapan terhadap ApiContract dijaga tipe `RouteTable`
+    // (mapped type atas ApiId), jadi tidak perlu daftar id tulis-tangan.
     // @ts-expect-error tabel parsial bukan RouteTable
     const parsial: RouteTable = {};
     expect(parsial).toBeDefined();
-    const dihitung: Record<ApiId, true> = ALL_API_IDS;
-    expect(Object.keys(dihitung).length).toBeGreaterThan(40);
+    const lengkap: Record<ApiId, unknown> = getRoutes();
+    expect(Object.keys(lengkap).length).toBeGreaterThan(40);
   });
 
-  test('getRoutes memuat tepat semua method kontrak, masing-masing punya validate dan handler', () => {
+  test('getRoutes memuat tepat rute di API_ROUTES, masing-masing punya validate dan handler', () => {
     const routes = getRoutes();
-    expect(Object.keys(routes).sort()).toEqual(Object.keys(ALL_API_IDS).sort());
+    const registered = Object.keys(routes);
+    const declared = Object.keys(API_ROUTES);
+    const noHandler = declared.filter((id) => !registered.includes(id));
+    const noRoute = registered.filter((id) => !declared.includes(id));
+    if (noHandler.length > 0 || noRoute.length > 0) {
+      const lines = [
+        'Tabel rute server (server/src/routes.ts) tidak sama dengan API_ROUTES (shared/api.ts).',
+      ];
+      if (noHandler.length > 0)
+        lines.push(`Ada di API_ROUTES tanpa handler: ${noHandler.join(', ')}`);
+      if (noRoute.length > 0)
+        lines.push(`Ada handler tanpa entri API_ROUTES: ${noRoute.join(', ')}`);
+      lines.push(
+        'Cara memperbaiki: daftarkan fungsi `<modul>Routes()` di realRoutes() (server/src/routes.ts) dan pastikan tiap id punya handler di modulnya; `bun run qc make:route` menyisipkan semuanya sekaligus.',
+        'Rincian: docs/dev/guards.md#api-snapshot',
+      );
+      throw new Error(lines.join('\n'));
+    }
     for (const route of Object.values(routes)) {
       expect(typeof route.validate).toBe('function');
       expect(typeof route.handler).toBe('function');

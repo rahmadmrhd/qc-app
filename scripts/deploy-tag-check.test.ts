@@ -196,6 +196,41 @@ describe('checkDowngrade', () => {
     }
   });
 
+  test('format nama baru YYYYMMDDHHMMSS_nama.sql diperlakukan seperti format lama (izin berlaku, contract mutlak)', () => {
+    const NEW = '20261203141530_tambah_x.sql';
+    const base = { applied: [M1, NEW], target: [M1] };
+    expect(checkDowngrade({ ...base, firstLines: { [NEW]: '-- biasa' }, allow: true })).toEqual({
+      ok: true,
+      reason: expect.stringContaining(NEW),
+      skipped: [NEW],
+    });
+    expect(checkDowngrade({ ...base, firstLines: { [NEW]: '-- biasa' }, allow: false }).ok).toBe(
+      false,
+    );
+    expect(
+      checkDowngrade({ ...base, firstLines: { [NEW]: '-- qc:contract' }, allow: true }).ok,
+    ).toBe(false);
+  });
+
+  test('nama format baru yang salah bentuk (13/15 digit, huruf besar, ;) ditolak walau berizin', () => {
+    for (const bad of [
+      '2026120314153_a.sql',
+      '202612031415300_a.sql',
+      '20261203141530_A.sql',
+      '20261203141530_a.sql;id',
+      '20261203141530_a-b.sql',
+    ]) {
+      const result = checkDowngrade({
+        applied: [M1, bad],
+        target: [M1],
+        firstLines: { [bad]: '-- biasa' },
+        allow: true,
+      });
+      expect(result.ok, bad).toBe(false);
+      expect(result.reason, bad).toContain('tidak sah');
+    }
+  });
+
   test('migrasi yang hanya ada di target (B \\ A) tak berpengaruh', () => {
     expect(
       checkDowngrade({ applied: [M1, M2], target: [M1, M2, M3], firstLines: {}, allow: false }).ok,

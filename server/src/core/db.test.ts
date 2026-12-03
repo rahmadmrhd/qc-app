@@ -4,7 +4,7 @@
 // Diukur 2026-11-05 dari Windows lewat tunnel SSH ke VPS: rata-rata ~20 ms per query sederhana (SELECT 1,
 // 30 kali berurutan, satu koneksi hangat; dua kali jalan: 21,1 ms dan 20,1 ms). Anggaran T5: ~20 ms x jumlah round trip.
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
-import { createDb, type Db, DbError, toDbError } from '@server/core/db';
+import { connectionOptions, createDb, type Db, DbError, toDbError } from '@server/core/db';
 import { newTestSchemaName, testDbUrl } from '@server-test/db-env';
 
 const URL_NO_DB = testDbUrl();
@@ -220,8 +220,39 @@ describe('galat', () => {
     expect(err).toBeInstanceOf(DbError);
     expect((err as DbError).kind).toBe('unavailable');
     expect((err as DbError).message).toContain('db:tunnel');
+    // petunjuk jalur lokal (dev/test) ikut disebut
+    expect((err as DbError).message).toContain('bun run qc doctor');
+    expect((err as DbError).message).toContain('bun run qc db:up');
+    expect((err as DbError).message).toContain('bun run qc db:provision');
     expect(ms).toBeLessThan(5000);
   }, 15_000);
+});
+
+describe('connectionOptions (murni, tanpa koneksi)', () => {
+  test('IPv6 literal: kurung dibuang agar driver bisa menyambung', () => {
+    expect(connectionOptions({ url: 'mysql://u:p@[::1]:3307/' })).toMatchObject({
+      host: '::1',
+      port: 3307,
+    });
+    expect(connectionOptions({ url: 'mysql://u:p@[2001:db8::5]/qc' })).toMatchObject({
+      host: '2001:db8::5',
+      port: 3306,
+      database: 'qc',
+    });
+  });
+
+  test('IPv4 dan nama host tidak berubah; user dan password didekode, database dari opsi menimpa URL', () => {
+    expect(
+      connectionOptions({ url: 'mysql://qc%40x:p%3Aw@127.0.0.1:33063/dari_url', database: 'lain' }),
+    ).toMatchObject({
+      host: '127.0.0.1',
+      port: 33063,
+      user: 'qc@x',
+      password: 'p:w',
+      database: 'lain',
+    });
+    expect(connectionOptions({ url: 'mysql://u:p@db.internal/' }).host).toBe('db.internal');
+  });
 });
 
 describe('database terpilih', () => {

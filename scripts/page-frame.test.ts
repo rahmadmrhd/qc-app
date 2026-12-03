@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join, relative, resolve, sep } from 'node:path';
+import { expectNoViolations } from './guard-hints';
 import { stripComments } from './strip-comments';
 
 // Aturan redesain (spek 2026-11-20 §6.4): setiap halaman memakai kerangka kit (`ListPage`, `ViewPage`, `FormPage`,
@@ -170,9 +171,18 @@ test('setiap rute halaman memakai kerangka kit atau tercantum sebagai pengecuali
   for (const file of routeFiles()) {
     const key = posix(file, ROUTES);
     if (key in ROUTE_EXCEPTIONS) continue;
-    if (frameOf(file) === null) violations.push(key);
+    if (frameOf(file) === null)
+      violations.push(`web/src/routes/${key}: tidak merender kerangka kit`);
   }
-  expect(violations).toEqual([]);
+  expectNoViolations(violations, {
+    summary: 'Rute halaman tanpa kerangka kit',
+    fix: [
+      'render kerangka dari web/src/components/page/: ListPage (daftar, list-page.tsx), ViewPage (detail, view-page.tsx), FormPage (form, form-page.tsx), atau KanbanBoard (papan); langsung di berkas rute atau di komponen yang DIRENDER rute itu (cukup mengimpor tidak dihitung, kedalaman maksimal dua impor)',
+      'form dalam dialog memakai FormDialogShell (web/src/components/form-dialog-shell.tsx) di dalam halaman yang berkerangka',
+      'hanya bila halaman itu memang bukan halaman data CRUD (informasi, publik, pengalihan), tambahkan ke ROUTE_EXCEPTIONS di scripts/page-frame.test.ts beserta alasannya (keputusan pemilik)',
+    ],
+    id: 'page-frame',
+  });
 });
 
 test('pengecualian rute tidak basi: berkasnya ada dan memang tanpa kerangka kit', () => {
@@ -183,7 +193,11 @@ test('pengecualian rute tidak basi: berkasnya ada dan memang tanpa kerangka kit'
     else if (frameOf(file) !== null) stale.push(`${key}: kini memakai ${frameOf(file)}`);
     if (reason.trim() === '') stale.push(`${key}: alasan kosong`);
   }
-  expect(stale).toEqual([]);
+  expectNoViolations(stale, {
+    summary: 'Pengecualian rute di ROUTE_EXCEPTIONS basi',
+    fix: 'hapus entri itu dari ROUTE_EXCEPTIONS di scripts/page-frame.test.ts (berkasnya sudah hilang atau kini memakai kerangka kit); entri harus beralasan (alasan tidak boleh kosong)',
+    id: 'page-frame',
+  });
 });
 
 test('pengecualian komponen tidak basi: berkasnya ada dan beralasan', () => {
@@ -192,16 +206,32 @@ test('pengecualian komponen tidak basi: berkasnya ada dan beralasan', () => {
     if (!existsSync(join(SRC, key))) stale.push(`${key}: berkas tidak ada`);
     if (reason.trim() === '') stale.push(`${key}: alasan kosong`);
   }
-  expect(stale).toEqual([]);
+  expectNoViolations(stale, {
+    summary: 'Pengecualian komponen di COMPONENT_EXCEPTIONS basi',
+    fix: 'hapus atau perbarui jalurnya di COMPONENT_EXCEPTIONS (scripts/page-frame.test.ts) dan isi alasannya',
+    id: 'page-frame',
+  });
 });
 
 test('FormHeader (form lama) sudah dihapus dan tak ada pemakainya', () => {
-  expect(existsSync(join(SRC, 'components/form-header.tsx'))).toBe(false);
-  const users = walk(SRC)
-    .filter((file) => /\.tsx?$/.test(file))
-    .filter((file) => /\b(?:FormHeader|form-header)\b/.test(readFileSync(file, 'utf8')))
-    .map((file) => posix(file, SRC));
-  expect(users).toEqual([]);
+  const problems: string[] = [];
+  if (existsSync(join(SRC, 'components/form-header.tsx'))) {
+    problems.push('web/src/components/form-header.tsx: masih ada');
+  }
+  for (const file of walk(SRC)) {
+    if (!/\.tsx?$/.test(file)) continue;
+    const source = readFileSync(file, 'utf8');
+    const at = source.search(/\b(?:FormHeader|form-header)\b/);
+    if (at !== -1) {
+      const line = source.slice(0, at).split('\n').length;
+      problems.push(`web/src/${posix(file, SRC)}:${line}: memakai FormHeader`);
+    }
+  }
+  expectNoViolations(problems, {
+    summary: 'FormHeader (form lama) dipakai lagi',
+    fix: 'ganti dengan FormPage (halaman form, web/src/components/page/form-page.tsx) atau FormDialogShell (form dialog, web/src/components/form-dialog-shell.tsx); form-header.tsx sudah dihapus dan tidak boleh dibuat ulang',
+    id: 'page-frame',
+  });
 });
 
 test('pendeteksi kerangka: hanya yang dirender dihitung, bukan sekadar diimpor', () => {
@@ -250,8 +280,16 @@ test('pendeteksi kerangka: hanya yang dirender dihitung, bukan sekadar diimpor',
 });
 
 test('rute Catat dan Lapor Rusak Serial Number memakai FormPage (tanpa pengecualian)', () => {
+  const problems: string[] = [];
   for (const key of ['_app/serial/new.tsx', '_app/serial/report.tsx']) {
-    expect(key in ROUTE_EXCEPTIONS).toBe(false);
-    expect(frameOf(join(ROUTES, key))).toContain('FormPage');
+    if (key in ROUTE_EXCEPTIONS) problems.push(`${key}: tercantum di ROUTE_EXCEPTIONS`);
+    if (!frameOf(join(ROUTES, key))?.includes('FormPage')) {
+      problems.push(`web/src/routes/${key}: tidak merender FormPage`);
+    }
   }
+  expectNoViolations(problems, {
+    summary: 'Halaman Catat/Lapor Rusak Serial Number harus memakai FormPage',
+    fix: 'render FormPage (web/src/components/page/form-page.tsx) di rute itu atau di komponen yang dirender, dan jangan memasukkannya ke ROUTE_EXCEPTIONS (keputusan pemilik 2026-11-21)',
+    id: 'page-frame',
+  });
 });

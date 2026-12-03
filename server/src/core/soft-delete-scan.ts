@@ -231,10 +231,13 @@ const ALIAS_STOP = new Set([
 const KNOWN_TABLES = new Set<string>([...SOFT_DELETE_TABLES, ...Object.keys(CHILD_PARENTS)]);
 const TABLE_ALTERNATION = [...KNOWN_TABLES].sort((a, b) => b.length - a.length).join('|');
 
+export type JoinKind = 'from' | 'join' | 'left' | 'fragment';
+
 interface RawRef {
   table: string;
   alias: string;
   index: number;
+  joinKind: JoinKind;
 }
 
 /** Rentang `[mulai, akhir)` isi tanda kurung milik `EXISTS (`/`NOT EXISTS (` (di luar cakupan pemindai). */
@@ -266,10 +269,16 @@ function findRefs(text: string): RawRef[] {
     // `DELETE FROM x` adalah tulis, bukan baca.
     if (m[1]?.toUpperCase() === 'FROM' && /\bDELETE\s+$/i.test(text.slice(0, m.index))) continue;
     const table = (m[2] as string).toLowerCase();
+    const isFrom = m[1]?.toUpperCase() === 'FROM';
     refs.push({
       table,
       alias: aliasOf(text.slice(m.index + m[0].length), table),
       index: m.index,
+      joinKind: isFrom
+        ? 'from'
+        : /\b(?:LEFT|RIGHT)\s+(?:OUTER\s+)?$/i.test(text.slice(0, m.index))
+          ? 'left'
+          : 'join',
     });
   }
   // Fragmen FROM tersusun: literal diawali nama tabel diikuti alias dan/atau JOIN (mis. 'handovers h LEFT JOIN ...').
@@ -284,6 +293,7 @@ function findRefs(text: string): RawRef[] {
       table,
       alias: aliasOf(text.slice(start), table),
       index: lead[0].indexOf(lead[1] as string),
+      joinKind: 'fragment',
     });
   }
   return refs.sort((a, b) => a.index - b.index);
@@ -449,7 +459,7 @@ function expand(text: string, constants: ReadonlyMap<string, string>): string {
 }
 
 /** Sidik FNV-1a 32-bit (8 heksa) atas teks dengan spasi dinormalkan. */
-function fingerprint(text: string): string {
+export function fingerprint(text: string): string {
   let hash = 0x811c9dc5;
   for (const ch of text.replace(/\s+/g, ' ').trim()) {
     hash ^= ch.codePointAt(0) ?? 0;
@@ -465,17 +475,63 @@ function dynamicRefs(text: string): RawRef[] {
   const refs: RawRef[] = [];
   for (const m of text.matchAll(/\b(FROM|JOIN)\s+\$\{/gi)) {
     if (m[1]?.toUpperCase() === 'FROM' && /\bDELETE\s+$/i.test(text.slice(0, m.index))) continue;
-    refs.push({ table: DYNAMIC, alias: DYNAMIC, index: m.index });
+    refs.push({
+      table: DYNAMIC,
+      alias: DYNAMIC,
+      index: m.index,
+      joinKind: m[1]?.toUpperCase() === 'FROM' ? 'from' : 'join',
+    });
   }
   return refs;
 }
 
+export type RefReason =
+  | 'filtered'
+  | 'unfiltered'
+  | 'dynamic'
+  | 'child-no-parent'
+  | 'child-parent-unfiltered';
+
+export interface ParentStatus {
+  table: string;
+  /** Induk ikut di-JOIN di literal yang sama. */
+  present: boolean;
+  /** Induk itu tersaring. */
+  filtered: boolean;
+}
+
+/** Rujukan tabel beserta fakta penilaiannya (dipakai `qc guard:soft-delete --explain`). */
+export interface RefDetail extends TableRef {
+  /** Mengapa rujukan ini `ok` atau tidak. */
+  reason: RefReason;
+  /** Cara rujukan dibuka: `FROM`, `JOIN`, `LEFT/RIGHT JOIN`, atau fragmen FROM tersusun. */
+  joinKind: JoinKind;
+  /** Hanya untuk tabel anak: status tiap induknya. */
+  parents: ParentStatus[];
+}
+
+/** Satu literal yang memuat minimal satu rujukan tabel. */
+export interface LiteralDetail {
+  /** Isi literal MENTAH (sebelum fragmen diperluas). */
+  raw: string;
+  /** Isi literal setelah `${KONSTANTA}` diperluas. */
+  expanded: string;
+  /** Nomor baris (1-based) awal literal. */
+  line: number;
+  /** Alias/tabel yang `deleted_at`-nya dibandingkan atau disaring lewat `liveWhere`/`deletedWhere`. */
+  qualified: string[];
+  /** Ada penyaring tak-berkualifikasi (`deleted_at = ''` atau `${liveWhere()}`). */
+  bare: boolean;
+  refs: RefDetail[];
+}
+
 /**
- * Pindai satu berkas sumber; kembalikan semua rujukan tabel beserta penilaiannya. Interpolasi `${NAME}` ke konstanta
- * literal (fragmen FROM tersusun seperti `HANDOVER_FROM`) diperluas lebih dulu, sehingga SETIAP kueri pemakainya dinilai
- * dan fragmennya sendiri tidak dihitung. Rujukan dinamis yang tak dapat diperluas dilaporkan (tak pernah `ok`).
+ * Pindai satu berkas sumber per literal; kembalikan rujukan tabel beserta penilaian dan faktanya. Interpolasi `${NAME}`
+ * ke konstanta literal (fragmen FROM tersusun seperti `HANDOVER_FROM`) diperluas lebih dulu, sehingga SETIAP kueri
+ * pemakainya dinilai dan fragmennya sendiri tidak dihitung. Rujukan dinamis yang tak dapat diperluas dilaporkan (tak
+ * pernah `ok`).
  */
-export function scanSource(source: string, context?: ScanContext): TableRef[] {
+export function scanDetails(source: string, context?: ScanContext): LiteralDetail[] {
   const ctx = context ?? buildScanContext([source]);
   const fragmentStarts = new Set<number>();
   for (const { name, start } of topLevelConstants(source)) {
@@ -483,7 +539,7 @@ export function scanSource(source: string, context?: ScanContext): TableRef[] {
   }
   const constants = availableConstants(source, ctx);
   const counters = new Map<string, number>();
-  const result: TableRef[] = [];
+  const result: LiteralDetail[] = [];
   for (const literal of extractLiterals(source)) {
     if (fragmentStarts.has(literal.start)) continue;
     const text = expand(literal.text, constants);
@@ -504,25 +560,283 @@ export function scanSource(source: string, context?: ScanContext): TableRef[] {
     const plain = refs.filter((ref) => !(ref.table in CHILD_PARENTS) && ref.table !== DYNAMIC);
     const filteredTables = new Set(plain.filter(tableFiltered).map((ref) => ref.table));
     const presentTables = new Set(plain.map((ref) => ref.table));
+    const details: RefDetail[] = [];
     for (const ref of refs) {
       const n = (counters.get(ref.table) ?? 0) + 1;
       counters.set(ref.table, n);
       const parents = CHILD_PARENTS[ref.table];
       let ok: boolean;
+      let reason: RefReason;
+      let parentStatus: ParentStatus[] = [];
       if (parents) {
         // Setiap induk yang ikut di-JOIN harus tersaring, dan minimal satu induk harus ada (M4).
         const present = parents.filter((parent) => presentTables.has(parent));
         ok = present.length > 0 && present.every((parent) => filteredTables.has(parent));
-      } else ok = tableFiltered(ref);
-      result.push({
+        reason = ok
+          ? 'filtered'
+          : present.length === 0
+            ? 'child-no-parent'
+            : 'child-parent-unfiltered';
+        parentStatus = parents.map((parent) => ({
+          table: parent,
+          present: presentTables.has(parent),
+          filtered: filteredTables.has(parent),
+        }));
+      } else {
+        ok = tableFiltered(ref);
+        reason = ref.table === DYNAMIC ? 'dynamic' : ok ? 'filtered' : 'unfiltered';
+      }
+      details.push({
         table: ref.table,
         alias: ref.alias,
         line: lineAt(ref.index),
         n,
         key: `${ref.table}@${n}#${print}`,
         ok,
+        reason,
+        joinKind: ref.joinKind,
+        parents: parentStatus,
       });
     }
+    result.push({
+      raw: literal.text,
+      expanded: text,
+      line: literal.line,
+      qualified: [...qualified],
+      bare,
+      refs: details,
+    });
   }
   return result;
+}
+
+/**
+ * Pindai satu berkas sumber; kembalikan semua rujukan tabel beserta penilaiannya (lihat `scanDetails` untuk fakta
+ * lengkapnya).
+ */
+export function scanSource(source: string, context?: ScanContext): TableRef[] {
+  return scanDetails(source, context).flatMap((literal) =>
+    literal.refs.map(({ table, alias, line, n, key, ok }) => ({ table, alias, line, n, key, ok })),
+  );
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Analisis daftar pengecualian (`SOFT_DELETE_PENDING`/`SOFT_DELETE_EXEMPT`) terhadap hasil pemindaian. Dipakai tes
+// penjaga dan perintah `qc guard:soft-delete`, supaya keduanya selalu sepakat.
+// ---------------------------------------------------------------------------------------------------------------
+
+export interface RegistryData {
+  /** Berkas -> kunci pemindai `tabel@n#sidik`. */
+  pending: Readonly<Record<string, readonly string[]>>;
+  /** `"<berkas>#<kunci pemindai>"` -> alasan. */
+  exempt: Readonly<Record<string, string>>;
+}
+
+export interface KeyParts {
+  table: string;
+  n: number;
+  print: string;
+}
+
+const KEY_PATTERN = /^(.+)@(\d+)#([0-9a-f]{8})$/;
+
+/** Memecah kunci pemindai `tabel@n#sidik`; `null` bila bentuknya salah. */
+export function parseRefKey(key: string): KeyParts | null {
+  const match = KEY_PATTERN.exec(key);
+  if (!match) return null;
+  return { table: match[1] as string, n: Number(match[2]), print: match[3] as string };
+}
+
+export interface Violation {
+  file: string;
+  ref: TableRef;
+}
+
+/**
+ * Jenis entri basi:
+ * - `shifted`: ada rujukan tak terdaftar dengan tabel dan sidik SAMA tetapi nomor berbeda (sisipan/penghapusan di atasnya);
+ * - `edited`: ada rujukan tak terdaftar ke tabel yang sama di berkas yang sama dengan sidik berbeda (isi kueri berubah);
+ * - `ambiguous`: sidik sama tetapi jumlah entri basi dan rujukan baru tidak sama, jadi pasangannya tak dapat ditentukan;
+ * - `moved`: berkas hilang, tetapi kueri dengan sidik sama ada di berkas lain;
+ * - `now-filtered`: kueri itu kini tersaring;
+ * - `gone`: kueri itu sudah tidak ada;
+ * - `file-missing`: berkasnya tidak ada lagi.
+ */
+export type StaleKind =
+  | 'shifted'
+  | 'edited'
+  | 'ambiguous'
+  | 'moved'
+  | 'now-filtered'
+  | 'gone'
+  | 'file-missing';
+
+export interface StaleEntry {
+  source: 'pending' | 'exempt';
+  file: string;
+  /** Kunci pemindai `tabel@n#sidik`. */
+  key: string;
+  kind: StaleKind;
+  /** Hanya `shifted`: kunci pemindai baru (sidik sama, nomor berubah). */
+  to?: string;
+  /**
+   * `edited`/`ambiguous`: kunci pemindai rujukan tak terdaftar yang mungkin penggantinya; `moved`: `"<berkas>#<kunci>"`
+   * di berkas lain.
+   */
+  candidates: string[];
+  /** Aman dibuang tanpa kehilangan keputusan apa pun: kueri sudah tersaring atau sudah hilang. */
+  safeToPrune: boolean;
+}
+
+export interface RegistryAnalysis {
+  /** Rujukan tak tersaring yang belum terdaftar. */
+  violations: Violation[];
+  /** Entri yang tak lagi cocok dengan rujukan tak tersaring mana pun. */
+  stale: StaleEntry[];
+  /** Kerusakan daftar itu sendiri (kunci ganda, alasan kosong, entri di PENDING dan EXEMPT sekaligus, dst.). */
+  problems: string[];
+}
+
+const groupId = (file: string, table: string, print: string) =>
+  `${file}\u0000${table}\u0000${print}`;
+const byN = (a: { n: number }, b: { n: number }) => a.n - b.n;
+
+/** Menilai hasil pemindaian terhadap daftar pengecualian. Murni; tidak menyentuh berkas. */
+export function analyzeRegistry(
+  scanned: ReadonlyMap<string, readonly TableRef[]>,
+  registry: RegistryData,
+): RegistryAnalysis {
+  const problems: string[] = [];
+  const exemptByFile = new Map<string, string[]>();
+  for (const [full, reason] of Object.entries(registry.exempt)) {
+    const split = full.indexOf('#');
+    const file = split === -1 ? full : full.slice(0, split);
+    const key = split === -1 ? '' : full.slice(split + 1);
+    exemptByFile.set(file, [...(exemptByFile.get(file) ?? []), key]);
+    if (reason.trim() === '') problems.push(`EXEMPT ${full}: alasan kosong`);
+  }
+
+  for (const [file, keys] of Object.entries(registry.pending)) {
+    if (keys.length === 0) problems.push(`PENDING ${file}: tanpa entri (hapus kuncinya)`);
+    if (new Set(keys).size !== keys.length) problems.push(`PENDING ${file}: ada kunci ganda`);
+    for (const key of new Set(keys)) {
+      if (registry.exempt[`${file}#${key}`] !== undefined) {
+        problems.push(`${file}#${key}: tercatat di PENDING sekaligus EXEMPT`);
+      }
+    }
+  }
+
+  const violations: Violation[] = [];
+  const validKeys = new Map<string, Set<string>>();
+  for (const [file, refs] of scanned) {
+    const allowed = new Set([...(registry.pending[file] ?? []), ...(exemptByFile.get(file) ?? [])]);
+    const bad = refs.filter((ref) => !ref.ok);
+    validKeys.set(file, new Set(bad.map((ref) => ref.key)));
+    for (const ref of bad) if (!allowed.has(ref.key)) violations.push({ file, ref });
+  }
+
+  // Entri yang tak cocok dengan rujukan tak tersaring mana pun.
+  const raw: Array<{ source: 'pending' | 'exempt'; file: string; key: string }> = [];
+  for (const [file, keys] of Object.entries(registry.pending)) {
+    for (const key of keys) {
+      if (!validKeys.get(file)?.has(key)) raw.push({ source: 'pending', file, key });
+    }
+  }
+  for (const full of Object.keys(registry.exempt)) {
+    const split = full.indexOf('#');
+    const file = split === -1 ? full : full.slice(0, split);
+    const key = split === -1 ? '' : full.slice(split + 1);
+    if (!validKeys.get(file)?.has(key)) raw.push({ source: 'exempt', file, key });
+  }
+
+  type RawEntry = (typeof raw)[number];
+  const violationGroups = new Map<string, Array<{ violation: Violation; n: number }>>();
+  for (const violation of violations) {
+    const parts = parseRefKey(violation.ref.key);
+    if (!parts) continue;
+    const id = groupId(violation.file, parts.table, parts.print);
+    violationGroups.set(id, [...(violationGroups.get(id) ?? []), { violation, n: parts.n }]);
+  }
+  for (const list of violationGroups.values()) list.sort(byN);
+
+  const staleGroups = new Map<string, Array<{ entry: RawEntry; n: number }>>();
+  for (const entry of raw) {
+    const parts = parseRefKey(entry.key);
+    if (!parts || !scanned.has(entry.file)) continue;
+    const id = groupId(entry.file, parts.table, parts.print);
+    staleGroups.set(id, [...(staleGroups.get(id) ?? []), { entry, n: parts.n }]);
+  }
+
+  const consumed = new Set<Violation>();
+  const verdicts = new Map<RawEntry, Pick<StaleEntry, 'kind' | 'to' | 'candidates'>>();
+  for (const [id, entries] of staleGroups) {
+    entries.sort(byN);
+    const candidates = violationGroups.get(id) ?? [];
+    if (candidates.length === 0) continue;
+    if (candidates.length === entries.length) {
+      entries.forEach(({ entry }, i) => {
+        const target = (candidates[i] as { violation: Violation }).violation;
+        consumed.add(target);
+        verdicts.set(entry, { kind: 'shifted', to: target.ref.key, candidates: [] });
+      });
+    } else {
+      for (const { entry } of entries) {
+        verdicts.set(entry, {
+          kind: 'ambiguous',
+          candidates: candidates.map((candidate) => candidate.violation.ref.key),
+        });
+      }
+    }
+  }
+
+  const stale: StaleEntry[] = raw.map((entry): StaleEntry => {
+    const decided = verdicts.get(entry);
+    const finish = (
+      kind: StaleKind,
+      extra: Partial<Pick<StaleEntry, 'to' | 'candidates'>> = {},
+    ): StaleEntry => ({
+      source: entry.source,
+      file: entry.file,
+      key: entry.key,
+      kind,
+      candidates: [],
+      ...extra,
+      safeToPrune: kind === 'now-filtered' || kind === 'gone' || kind === 'file-missing',
+    });
+    if (decided) return finish(decided.kind, decided);
+    const parts = parseRefKey(entry.key);
+    if (!scanned.has(entry.file)) {
+      if (parts) {
+        const elsewhere: string[] = [];
+        for (const [id, list] of violationGroups) {
+          const [file, table, print] = id.split('\u0000');
+          if (table === parts.table && print === parts.print && file !== entry.file) {
+            for (const item of list) elsewhere.push(`${file}#${item.violation.ref.key}`);
+          }
+        }
+        if (elsewhere.length > 0) return finish('moved', { candidates: elsewhere });
+      }
+      return finish('file-missing');
+    }
+    if (!parts) return finish('gone');
+    const sameQuery = (scanned.get(entry.file) ?? []).some(
+      (ref) =>
+        ref.ok &&
+        parseRefKey(ref.key)?.table === parts.table &&
+        ref.key.endsWith(`#${parts.print}`),
+    );
+    if (sameQuery) return finish('now-filtered');
+    const nearby = violations
+      .filter(
+        (violation) =>
+          violation.file === entry.file &&
+          !consumed.has(violation) &&
+          parseRefKey(violation.ref.key)?.table === parts.table,
+      )
+      .map((violation) => violation.ref.key);
+    if (nearby.length > 0) return finish('edited', { candidates: nearby });
+    return finish('gone');
+  });
+
+  return { violations, stale, problems };
 }

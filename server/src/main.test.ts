@@ -38,6 +38,12 @@ function databaseUrlFor(schema: string): string {
 /** Variabel konfigurasi server yang dikosongkan dari lingkungan pengembang agar anak proses deterministik. */
 const SCRUBBED = [
   'DATABASE_URL',
+  // Bentuk DB terpisah (server/.env pengembang): bersama DATABASE_URL anak proses akan ditolak sebagai konfigurasi campuran.
+  'DB_HOST',
+  'DB_PORT',
+  'DB_DATABASE',
+  'DB_USERNAME',
+  'DB_PASSWORD',
   'APP_ORIGIN',
   'DEV_LOGIN_EMAIL',
   'NODE_ENV',
