@@ -653,6 +653,22 @@ describe('engine: perangkat yang sesi injectnya belum tertutup tak boleh di-inje
     await closeAll(engine, sessions);
   });
 
+  // Penjaga untuk sapuan ulang di setiap penutupan sesi: ia tak boleh membuka sesi kedua pada hasil normal.
+  test.each([
+    ['sukses', { ok: true, stage: 'completed', message: 'Selesai' }, 'success'],
+    ['gagal', { ok: false, stage: 'failed', message: 'gagal' }, 'failed'],
+  ] as const)(
+    'Auto Inject dengan hasil %s normal membuka tepat satu sesi',
+    async (_label, result, status) => {
+      const { f, engine } = await withReady(1, { autoInject: true });
+      f.finishInject(IPS[0] as string, result);
+      await f.advance(100_000);
+      expect(f.calls.inject).toHaveLength(1);
+      expect(statusOf(engine, MACS[0] as string)).toBe(status);
+      await engine.stop();
+    },
+  );
+
   test('perangkat yang dicabut lalu muncul lagi di batch yang sama ditahan sampai sesinya tertutup', async () => {
     const { f, engine } = await withReady(1, { autoInject: true });
     f.finishInject(IPS[0] as string, { ok: false, stage: 'failed', message: 'gagal' });
