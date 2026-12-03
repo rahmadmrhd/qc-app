@@ -201,7 +201,11 @@ describe('engine: inject, antrean, dan peristiwa', () => {
     engine.setAutoInject(true);
     expect(engine.snapshot().queueStopped).toBe(false);
     await f.advance(0);
-    expect(f.calls.inject.length).toBeGreaterThan(1);
+    // Yang dibatalkan operator tak diulang Auto Inject (keputusan pemilik 2026-12-03); Retry tetap bisa.
+    expect(f.calls.inject).toHaveLength(1);
+    engine.injectDevice(MAC2);
+    await f.advance(0);
+    expect(f.calls.inject).toHaveLength(2);
     await engine.stop();
   });
 

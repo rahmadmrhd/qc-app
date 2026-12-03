@@ -669,7 +669,7 @@ describe('engine: perangkat yang sesi injectnya belum tertutup tak boleh di-inje
     },
   );
 
-  test('perangkat yang dicabut lalu muncul lagi di batch yang sama ditahan sampai sesinya tertutup', async () => {
+  test('dibatalkan, dibuang, lalu muncul lagi di batch yang sama: Retry ditahan sampai sesi tertutup; Auto Inject tak mengulang', async () => {
     const { f, engine } = await withReady(1, { autoInject: true });
     f.finishInject(IPS[0] as string, { ok: false, stage: 'failed', message: 'gagal' });
     await f.advance(0);
@@ -684,8 +684,14 @@ describe('engine: perangkat yang sesi injectnya belum tertutup tak boleh di-inje
     f.state.leases = [{ ip: IPS[0] as string, mac: MACS[0] as string }];
     await f.advance(10_000);
     expect(statusOf(engine, MACS[0] as string)).toBe('ready');
+    engine.injectDevice(MACS[0] as string);
+    await f.advance(0);
     expect(sessions).toHaveLength(1);
+    expect(device(engine, MACS[0] as string)?.message).toBe(MSG_OPEN);
     sessions[0]?.close();
+    await f.advance(0);
+    expect(sessions).toHaveLength(1);
+    engine.injectDevice(MACS[0] as string);
     await f.advance(0);
     expect(sessions).toHaveLength(2);
     await closeAll(engine, sessions);
@@ -798,6 +804,327 @@ describe('engine: listener abort dan isBusy', () => {
     f.finishInject(IPS[0] as string);
     await f.advance(0);
     expect(engine.isBusy()).toBe(false);
+    await engine.stop();
+  });
+});
+
+const MSG_READY_CANCELLED = 'Siap inject (dibatalkan; tidak diulang Auto Inject)';
+const MSG_QUEUE_CANCELLED = 'Dibatalkan (masih antri)';
+
+describe('engine: Auto Inject tak mengulang perangkat yang dibatalkan operator', () => {
+  const A = MACS[0] as string;
+  const B = MACS[1] as string;
+  const C = MACS[2] as string;
+  const leaseOf = (index: number) => ({ ip: IPS[index] as string, mac: MACS[index] as string });
+  type Fake = ReturnType<typeof createFakePorts>;
+
+  /** Auto Inject meng-inject perangkat pertama, operator membatalkannya, sesinya langsung tertutup. */
+  async function cancelled() {
+    const { f, engine } = await withReady(1, { autoInject: true });
+    engine.cancelDevice(A);
+    await f.advance(0);
+    expect(f.calls.inject).toHaveLength(1);
+    expect(device(engine, A)).toMatchObject({ status: 'failed', message: 'Dibatalkan' });
+    return { f, engine };
+  }
+
+  /** Perangkat dicabut sebentar lalu muncul lagi dengan lease yang sama. */
+  async function reconnect(f: Fake) {
+    f.state.leases = [];
+    await f.advance(10_000);
+    f.state.leases = [leaseOf(0)];
+    await f.advance(10_000);
+  }
+
+  /** Perangkat pertama di-inject Auto Inject, sisanya antre (satu per satu). */
+  async function queuedBehind(n: number) {
+    const run = await withReady(n, { autoInject: true, parallel: false });
+    expect(statusOf(run.engine, A)).toBe('injecting');
+    for (const mac of MACS.slice(1, n)) expect(statusOf(run.engine, mac)).toBe('queued');
+    return run;
+  }
+
+  test.each([
+    ['lease hilang sebentar lalu kembali', reconnect],
+    [
+      'IP lease berganti',
+      async (f: Fake) => {
+        f.state.leases = [{ ip: '10.0.0.99', mac: A }];
+        await f.advance(10_000);
+      },
+    ],
+    [
+      'hilang lebih dari 60 dtk, dibuang, lalu muncul lagi',
+      async (f: Fake) => {
+        f.state.leases = [];
+        await f.advance(70_000);
+        f.state.leases = [leaseOf(0)];
+        await f.advance(10_000);
+      },
+    ],
+    [
+      'ping putus lalu pulih tanpa perubahan lease',
+      async (f: Fake) => {
+        f.state.ping = () => false;
+        await f.advance(5000);
+        f.state.ping = () => true;
+        await f.advance(5000);
+      },
+    ],
+  ])('dibatalkan saat di-inject, lalu %s: tidak di-inject ulang', async (_label, disturb) => {
+    const { f, engine } = await cancelled();
+    await disturb(f);
+    expect(f.calls.inject).toHaveLength(1);
+    expect(device(engine, A)).toMatchObject({ status: 'ready', message: MSG_READY_CANCELLED });
+    await engine.stop();
+  });
+
+  const RELEASES: [string, (engine: Engine) => void][] = [
+    [
+      'penahan draft dilepas',
+      (engine) => {
+        engine.setBlocked('Draft penuh');
+        engine.setBlocked(null);
+      },
+    ],
+    [
+      'penahan unduhan bundel dilepas',
+      (engine) => {
+        engine.setHold('Bundel sedang diunduh');
+        engine.setHold(null);
+      },
+    ],
+    [
+      'Auto Inject dinyalakan ulang',
+      (engine) => {
+        engine.setAutoInject(false);
+        engine.setAutoInject(true);
+      },
+    ],
+  ];
+
+  test.each(RELEASES)('dibatalkan saat antre, lalu %s: tidak diantre lagi', async (_label, act) => {
+    const { f, engine } = await queuedBehind(2);
+    engine.cancelDevice(B);
+    f.finishInject(IPS[0] as string);
+    await f.advance(0);
+    act(engine);
+    await f.advance(5000);
+    expect(f.calls.inject).toHaveLength(1);
+    expect(device(engine, B)).toMatchObject({ status: 'ready', message: MSG_QUEUE_CANCELLED });
+    await engine.stop();
+  });
+
+  test('dibatalkan selagi ditahan penahan: penahan dilepas tak mengantrenya lagi', async () => {
+    const { f, engine } = await queuedBehind(2);
+    engine.setBlocked('Draft penuh');
+    engine.cancelDevice(B);
+    expect(device(engine, B)?.message).toBe(MSG_QUEUE_CANCELLED);
+    f.finishInject(IPS[0] as string);
+    await f.advance(0);
+    engine.setBlocked(null);
+    await f.advance(5000);
+    expect(f.calls.inject).toHaveLength(1);
+    await engine.stop();
+  });
+
+  test.each([false, true])(
+    'Cancel All (antrean ditahan penahan: %s) lalu Auto Inject dinyalakan: tak satu pun diulang; Retry tetap bisa',
+    async (held) => {
+      const { f, engine } = await queuedBehind(3);
+      if (held) engine.setBlocked('Draft penuh');
+      engine.cancelAll();
+      await f.advance(0);
+      engine.setBlocked(null);
+      engine.setAutoInject(true);
+      await f.advance(5000);
+      expect(f.calls.inject).toHaveLength(1);
+      expect(device(engine, A)).toMatchObject({ status: 'failed', message: 'Dibatalkan' });
+      for (const mac of [B, C]) {
+        expect(device(engine, mac)).toMatchObject({
+          status: 'ready',
+          message: MSG_QUEUE_CANCELLED,
+        });
+      }
+      engine.injectDevice(B);
+      await f.advance(0);
+      expect(statusOf(engine, B)).toBe('injecting');
+      await engine.stop();
+    },
+  );
+
+  test('Cancel All selagi menunggu percobaan ulang verifikasi lease: tidak diulang', async () => {
+    const f = createFakePorts();
+    const engine = createMultiEngine(f.ports);
+    f.state.leases = [leaseOf(0)];
+    f.state.infoDelay = 100;
+    engine.start(cfg({ autoInject: true }));
+    await f.advance(0);
+    f.state.leases = null;
+    await f.advance(100);
+    expect(device(engine, A)?.message).toBe('Gagal memeriksa lease, coba lagi');
+    engine.cancelAll();
+    expect(device(engine, A)?.message).toBe(MSG_QUEUE_CANCELLED);
+    f.state.leases = [leaseOf(0)];
+    engine.setAutoInject(true);
+    await f.advance(20_000);
+    expect(f.calls.inject).toHaveLength(0);
+    await engine.stop();
+  });
+
+  test.each([
+    ['Retry perangkat', (engine: Engine) => engine.injectDevice(A)],
+    ['Inject All', (engine: Engine) => engine.injectAll()],
+  ])('%s meng-inject perangkat bertanda yang siap dan melepas penandanya', async (_label, act) => {
+    const { f, engine } = await cancelled();
+    await reconnect(f);
+    act(engine);
+    await f.advance(0);
+    expect(f.calls.inject).toHaveLength(2);
+    // Gagal biasa sesudahnya diulang Auto Inject seperti perangkat lain.
+    f.finishInject(IPS[0] as string, { ok: false, stage: 'failed', message: 'gagal' });
+    await f.advance(0);
+    await reconnect(f);
+    expect(f.calls.inject).toHaveLength(3);
+    await engine.stop();
+  });
+
+  test.each([
+    [
+      'antrean dihentikan',
+      (engine: Engine) => {
+        engine.stopQueue();
+        engine.injectDevice(A);
+        engine.setAutoInject(true);
+      },
+    ],
+    [
+      'Retry ditolak penahan',
+      (engine: Engine) => {
+        engine.setBlocked('Draft penuh');
+        engine.injectDevice(A);
+        engine.setBlocked(null);
+      },
+    ],
+    [
+      'Inject All ditolak penahan',
+      (engine: Engine) => {
+        engine.setBlocked('Draft penuh');
+        engine.injectAll();
+        engine.setBlocked(null);
+      },
+    ],
+  ])('permintaan manual yang ditolak (%s) tidak melepas penanda', async (_label, act) => {
+    const { f, engine } = await cancelled();
+    await reconnect(f);
+    act(engine);
+    await f.advance(5000);
+    expect(f.calls.inject).toHaveLength(1);
+    expect(device(engine, A)?.message).toBe(MSG_READY_CANCELLED);
+    await engine.stop();
+  });
+
+  test('Retry yang ditolak karena sesi masih terbuka tidak melepas penanda', async () => {
+    const { f, engine } = await withReady(1);
+    const sessions = hangingInjects(f);
+    engine.injectDevice(A);
+    await f.advance(0);
+    engine.cancelDevice(A);
+    await f.advance(31_000);
+    await reconnect(f);
+    engine.injectDevice(A);
+    engine.setAutoInject(true);
+    await f.advance(0);
+    sessions[0]?.close();
+    await f.advance(5000);
+    expect(sessions).toHaveLength(1);
+    expect(device(engine, A)).toMatchObject({ status: 'ready', message: MSG_READY_CANCELLED });
+    await engine.stop();
+  });
+
+  test('Retry pada perangkat yang kredensialnya habis melepas penanda', async () => {
+    const { f, engine } = await cancelled();
+    const working = f.state.info;
+    f.state.info = () => ({ ok: false, error: 'PERMISSION_DENIED' });
+    f.state.leases = [{ ip: '10.0.0.99', mac: A }];
+    await f.advance(10_000);
+    expect(device(engine, A)?.message).toBe('Permission denied!!!');
+    f.state.info = working;
+    engine.injectDevice(A);
+    await f.advance(5000);
+    expect(f.calls.inject).toHaveLength(2);
+    await engine.stop();
+  });
+
+  test('pesan "SN sudah terdaftar" didahulukan atas pesan dibatalkan', async () => {
+    const { f, engine } = await cancelled();
+    await reconnect(f);
+    engine.setRegistered([serialOfIp(IPS[0] as string)]);
+    expect(device(engine, A)?.message).toBe('Siap inject (SN sudah terdaftar)');
+    engine.setRegistered([]);
+    expect(device(engine, A)?.message).toBe(MSG_READY_CANCELLED);
+    await engine.stop();
+  });
+
+  test('Cancel pada perangkat yang tak antre atau berjalan tidak menandainya', async () => {
+    const { f, engine } = await withReady(1);
+    engine.cancelDevice(A);
+    engine.setAutoInject(true);
+    await f.advance(0);
+    expect(f.calls.inject).toHaveLength(1);
+    await engine.stop();
+  });
+
+  test('Stop Antrean tidak menandai: menyalakan Auto Inject melanjutkan antrean', async () => {
+    const { f, engine } = await queuedBehind(2);
+    engine.stopQueue();
+    f.finishInject(IPS[0] as string);
+    await f.advance(0);
+    expect(f.calls.inject).toHaveLength(1);
+    engine.setAutoInject(true);
+    await f.advance(0);
+    expect(f.calls.inject).toHaveLength(2);
+    await engine.stop();
+  });
+
+  test('pembatalan oleh penahan tidak menandai: antrean Auto Inject jalan lagi setelah lepas', async () => {
+    const { f, engine } = await queuedBehind(2);
+    engine.setHold('Bundel sedang diunduh');
+    f.finishInject(IPS[0] as string);
+    await f.advance(0);
+    engine.setHold(null);
+    await f.advance(0);
+    expect(f.calls.inject).toHaveLength(2);
+    await engine.stop();
+  });
+
+  test('pembatalan oleh pencabutan lease tidak menandai: perangkat yang antre lalu hilang tetap di-inject', async () => {
+    const { f, engine } = await queuedBehind(2);
+    f.state.leases = [leaseOf(0)];
+    await f.advance(10_000);
+    f.state.leases = [leaseOf(0), leaseOf(1)];
+    await f.advance(10_000);
+    f.finishInject(IPS[0] as string);
+    await f.advance(0);
+    expect(f.calls.inject).toHaveLength(2);
+    await engine.stop();
+  });
+
+  test('batch baru mulai bersih', async () => {
+    const { f, engine } = await cancelled();
+    await engine.stop();
+    engine.start(cfg({ autoInject: true }));
+    await f.advance(0);
+    expect(f.calls.inject).toHaveLength(2);
+    await engine.stop();
+  });
+
+  test('gagal biasa (bukan dibatalkan operator) lalu tersambung ulang tetap diulang', async () => {
+    const { f, engine } = await withReady(1, { autoInject: true });
+    f.finishInject(IPS[0] as string, { ok: false, stage: 'failed', message: 'gagal' });
+    await f.advance(0);
+    await reconnect(f);
+    expect(f.calls.inject).toHaveLength(2);
     await engine.stop();
   });
 });

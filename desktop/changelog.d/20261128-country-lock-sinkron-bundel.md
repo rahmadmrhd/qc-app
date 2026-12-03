@@ -8,3 +8,4 @@ change(country-lock): berkas bundel yang tak terbaca menahan inject, tidak diam-
 change(country-lock): perangkat yang sesi injectnya belum tertutup tidak di-inject lagi sampai sesinya selesai
 fix(country-lock): gagal menulis saat bundel dimuat dilaporkan sebagai galat berkas dengan pesan yang jelas
 fix(country-lock): inject tunggal yang ditolak setelah Multi dihentikan kini meminta menunggu sesi tertutup, bukan menghentikan Multi
+fix(country-lock): Auto Inject Multi tak lagi mengulang perangkat yang dibatalkan operator, juga setelah tersambung ulang, ganti IP, atau penahan inject lepas

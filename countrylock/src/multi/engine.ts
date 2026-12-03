@@ -81,7 +81,10 @@ export interface MultiEngine {
    * antrean dihentikan operator, atau sesi inject sebelumnya ke perangkat itu belum tertutup.
    */
   injectDevice(mac: string): void;
-  /** Perangkat antre kembali `ready`; yang sedang `injecting` diminta batal (menjadi `failed` "Dibatalkan"). */
+  /**
+   * Perangkat antre kembali `ready`; yang sedang `injecting` diminta batal (menjadi `failed` "Dibatalkan"). Auto Inject
+   * tak mengulang perangkat itu pada batch ini; `injectDevice` dan `injectAll` tetap boleh.
+   */
   cancelDevice(mac: string): void;
   /**
    * Menyapu perangkat `ready` sekali dan mencabut penghentian antrean. Yang sudah di-inject di sesi ini atau serialnya
@@ -90,7 +93,7 @@ export interface MultiEngine {
   injectAll(): void;
   /** Menghentikan antrean: yang `queued` dibatalkan, yang `injecting` dibiarkan selesai. */
   stopQueue(): void;
-  /** Seperti `stopQueue` lalu membatalkan juga yang `injecting`. */
+  /** Seperti `stopQueue` lalu membatalkan juga yang `injecting`; semuanya diperlakukan seperti `cancelDevice`. */
   cancelAll(): void;
   /**
    * Masih ada inject yang berjalan atau antre, TERMASUK setiap sesi inject yang promise port-nya belum selesai (juga yang
@@ -147,6 +150,8 @@ const MSG_RECORD_FAILED =
 const MSG_LEASE_RETRY = 'Gagal memeriksa lease, coba lagi';
 const MSG_LEASE_GIVE_UP = 'Gagal memeriksa lease, tekan Retry';
 const MSG_CANCELLED = 'Dibatalkan';
+const MSG_QUEUE_CANCELLED = 'Dibatalkan (masih antri)';
+const MSG_READY_CANCELLED = 'Siap inject (dibatalkan; tidak diulang Auto Inject)';
 const MSG_SESSION_OPEN =
   'Inject sebelumnya ke perangkat ini masih ditutup. Tunggu sebentar lalu coba lagi.';
 
@@ -185,6 +190,12 @@ interface Run {
   /** MAC dan serial yang sukses selama sesi ini (mencegah inject ulang otomatis; hilang saat berhenti). */
   sessionMacs: Set<string>;
   sessionSerials: Set<string>;
+  /**
+   * MAC yang pekerjaan injectnya dibatalkan operator pada batch ini: Auto Inject tak pernah mengulangnya, juga sesudah
+   * perangkat tersambung ulang atau recordnya dibuang lalu dibuat lagi (keputusan pemilik 2026-12-03). Dilepas hanya saat
+   * operator meminta inject lagi.
+   */
+  cancelledMacs: Set<string>;
   readSeq: number;
   appliedSeq: number;
   /** Satu pembacaan lease segar pada satu waktu; pemindaian dan verifikasi inject bergabung ke yang sedang berjalan. */
@@ -716,7 +727,7 @@ export function createMultiEngine(ports: MultiPorts): MultiEngine {
         const key = serialKey(serial);
         d.alreadyRegistered = registered.has(key);
         if (r.sessionSerials.has(key)) d.injectedThisSession = true;
-        setStatus(d, 'ready', readyMessage(d));
+        setStatus(d, 'ready', readyMessage(r, d));
         log(d, d.message);
         maybeAutoInject(r, d);
         return;
@@ -748,11 +759,12 @@ export function createMultiEngine(ports: MultiPorts): MultiEngine {
     log(d, MSG_DENIED);
   }
 
-  function readyMessage(d: DeviceRecord): string {
-    return d.alreadyRegistered ? 'Siap inject (SN sudah terdaftar)' : 'Siap inject';
+  function readyMessage(r: Run, d: DeviceRecord): string {
+    if (d.alreadyRegistered) return 'Siap inject (SN sudah terdaftar)';
+    return r.cancelledMacs.has(d.mac) ? MSG_READY_CANCELLED : 'Siap inject';
   }
 
-  /** Auto Inject hanya untuk perangkat yang belum terdaftar dan belum di-inject pada sesi ini. */
+  /** Auto Inject hanya untuk perangkat yang belum terdaftar, belum di-inject pada sesi ini, dan tak dibatalkan operator. */
   function autoEligible(r: Run, d: DeviceRecord): boolean {
     return (
       autoInject &&
@@ -760,7 +772,8 @@ export function createMultiEngine(ports: MultiPorts): MultiEngine {
       !r.queueStopped &&
       d.status === 'ready' &&
       !d.alreadyRegistered &&
-      !d.injectedThisSession
+      !d.injectedThisSession &&
+      !r.cancelledMacs.has(d.mac)
     );
   }
 
@@ -861,7 +874,7 @@ export function createMultiEngine(ports: MultiPorts): MultiEngine {
     const d = r?.devices.get(mac);
     if (!r || !d) return;
     if (d.message === MSG_SESSION_OPEN) {
-      setStatus(d, d.status, d.status === 'ready' ? readyMessage(d) : MSG_CANCELLED);
+      setStatus(d, d.status, d.status === 'ready' ? readyMessage(r, d) : MSG_CANCELLED);
     }
     maybeAutoInject(r, d);
   }
@@ -1152,6 +1165,23 @@ export function createMultiEngine(ports: MultiPorts): MultiEngine {
     }
   }
 
+  /**
+   * Pembatalan oleh OPERATOR atas pekerjaan inject satu perangkat: job antre atau berjalan, antrean yang sedang ditahan,
+   * atau percobaan ulang yang terjadwal. Hanya jalur ini yang menandai `cancelledMacs`; pembatalan oleh penahan, Stop
+   * Antrean, pencabutan lease, dan `stop()` tidak.
+   */
+  function cancelByOperator(r: Run, mac: string): void {
+    const held = r.heldByBlock.delete(mac);
+    const waiting = held || r.autoRetry.has(mac);
+    const job = r.jobs.get(mac);
+    if (!job && !waiting) return;
+    r.cancelledMacs.add(mac);
+    const d = r.devices.get(mac);
+    if (!d) return;
+    if (job) cancelJob(r, d, MSG_QUEUE_CANCELLED);
+    else if (d.status === 'ready') backToReady(d, MSG_QUEUE_CANCELLED);
+  }
+
   /** Menerapkan alasan tahan yang berlaku (unduhan bundel atau draft) pada antrean yang ada. */
   function applyBlock(): void {
     const r = run;
@@ -1203,6 +1233,7 @@ export function createMultiEngine(ports: MultiPorts): MultiEngine {
         tasks: new Set(),
         sessionMacs: new Set(),
         sessionSerials: new Set(),
+        cancelledMacs: new Set(),
         readSeq: 0,
         appliedSeq: 0,
         reading: null,
@@ -1286,7 +1317,7 @@ export function createMultiEngine(ports: MultiPorts): MultiEngine {
           if (d.serial === '') continue;
           const was = d.alreadyRegistered;
           d.alreadyRegistered = registered.has(serialKey(d.serial));
-          if (d.status === 'ready' && was !== d.alreadyRegistered) d.message = readyMessage(d);
+          if (d.status === 'ready' && was !== d.alreadyRegistered) d.message = readyMessage(run, d);
         }
       }
       scheduleEmit();
@@ -1324,19 +1355,20 @@ export function createMultiEngine(ports: MultiPorts): MultiEngine {
         // Retry manual: kredensial dicoba lagi dari awal.
         d.credentialIndex = 0;
         d.credentialsExhausted = false;
+        r.cancelledMacs.delete(mac);
         setStatus(d, 'waiting', MSG_WAITING);
         log(d, 'Coba ulang kredensial');
         return;
       }
-      queueDevice(r, d, true);
+      // Penanda batal dilepas hanya bila permintaan operator benar-benar diterima (bukan di `queueDevice`, yang juga
+      // dipakai penahan untuk mengantre ulang).
+      if (queueDevice(r, d, true)) r.cancelledMacs.delete(mac);
     },
 
     cancelDevice(mac) {
       const r = run;
-      const d = r?.devices.get(mac);
-      if (!r || !d) return;
-      r.heldByBlock.delete(mac);
-      cancelJob(r, d, 'Dibatalkan (masih antri)');
+      if (!r?.devices.has(mac)) return;
+      cancelByOperator(r, mac);
     },
 
     injectAll() {
@@ -1353,7 +1385,8 @@ export function createMultiEngine(ports: MultiPorts): MultiEngine {
         // Dilewati: perangkat yang sudah di-inject pada sesi ini (mis. muncul lagi setelah dicabut) dan yang serialnya
         // sudah terdaftar di draft (keputusan pemilik 2026-11-19; inject manual per perangkat tetap boleh).
         if (d.status === 'ready' && !d.injectedThisSession && !d.alreadyRegistered) {
-          queueDevice(r, d, true);
+          // Juga perangkat yang dibatalkan operator: Inject All adalah perintah baru (keputusan pemilik 2026-12-03).
+          if (queueDevice(r, d, true)) r.cancelledMacs.delete(d.mac);
         }
       }
     },
@@ -1365,7 +1398,7 @@ export function createMultiEngine(ports: MultiPorts): MultiEngine {
       r.heldByBlock.clear();
       for (const d of [...r.devices.values()]) {
         const job = r.jobs.get(d.mac);
-        if (job && job.phase === 'queued') cancelJob(r, d, 'Dibatalkan (masih antri)');
+        if (job && job.phase === 'queued') cancelJob(r, d, MSG_QUEUE_CANCELLED);
       }
       scheduleEmit();
     },
@@ -1374,8 +1407,8 @@ export function createMultiEngine(ports: MultiPorts): MultiEngine {
       const r = run;
       if (!r) return;
       r.queueStopped = true;
-      r.heldByBlock.clear();
-      for (const d of [...r.devices.values()]) cancelJob(r, d, 'Dibatalkan (masih antri)');
+      const pending = new Set([...r.jobs.keys(), ...r.heldByBlock.keys(), ...r.autoRetry]);
+      for (const mac of pending) cancelByOperator(r, mac);
       scheduleEmit();
     },
 
