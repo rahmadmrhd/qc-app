@@ -792,7 +792,7 @@ export function createMultiEngine(ports: MultiPorts): MultiEngine {
       return false;
     }
     // Satu sesi per perangkat, lintas batch: dua skrip tak boleh berjalan bersamaan di satu perangkat. Auto Inject diam
-    // dan menyapunya lagi saat sesi itu tertutup (`afterSessionLeftBehind`).
+    // dan menyapunya lagi saat sesi itu tertutup (`afterSessionClosed`).
     if (hasOpenSession(d.mac)) {
       if (manual && d.message !== MSG_SESSION_OPEN) {
         setStatus(d, d.status, MSG_SESSION_OPEN);
@@ -855,8 +855,8 @@ export function createMultiEngine(ports: MultiPorts): MultiEngine {
     return false;
   }
 
-  /** Sesi yang tertinggal akhirnya tertutup: perangkatnya, di batch yang KINI berjalan, boleh diproses lagi. */
-  function afterSessionLeftBehind(mac: string): void {
+  /** Sesi tertutup: perangkatnya, di batch yang KINI berjalan, boleh diproses lagi. */
+  function afterSessionClosed(mac: string): void {
     const r = run;
     const d = r?.devices.get(mac);
     if (!r || !d) return;
@@ -873,10 +873,10 @@ export function createMultiEngine(ports: MultiPorts): MultiEngine {
     const close = (): void => {
       openSessions.delete(session);
       // `release` terisi hanya bila job-nya sudah selesai lebih dulu (sesi tertinggal).
-      if (session.release) {
-        session.release();
-        afterSessionLeftBehind(mac);
-      }
+      session.release?.();
+      // Juga bila tertutup di dalam masa tenggang: batch baru (stop lalu start) bisa sudah menahan perangkat ini.
+      // Di batch pemilik sesi, status `injecting` membuat sapuan ini tak berbuat apa-apa.
+      afterSessionClosed(mac);
       notifyIfIdle();
     };
     p.then(close, close);

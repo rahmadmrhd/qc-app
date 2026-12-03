@@ -634,6 +634,25 @@ describe('engine: perangkat yang sesi injectnya belum tertutup tak boleh di-inje
     await closeAll(engine, sessions);
   });
 
+  test('sesi yang tertutup normal di dalam masa tenggang juga membuat Auto Inject memprosesnya lagi', async () => {
+    const f = createFakePorts();
+    const engine = createMultiEngine(f.ports);
+    const sessions = hangingInjects(f);
+    f.state.leases = [{ ip: IPS[0] as string, mac: MACS[0] as string }];
+    engine.start(cfg({ autoInject: true }));
+    await f.advance(0);
+    const stopping = engine.stop();
+    engine.start(cfg({ autoInject: true }));
+    await f.advance(1000);
+    expect(sessions).toHaveLength(1);
+    sessions[0]?.close();
+    await f.advance(0);
+    await stopping;
+    expect(sessions).toHaveLength(2);
+    expect(statusOf(engine, MACS[0] as string)).toBe('injecting');
+    await closeAll(engine, sessions);
+  });
+
   test('perangkat yang dicabut lalu muncul lagi di batch yang sama ditahan sampai sesinya tertutup', async () => {
     const { f, engine } = await withReady(1, { autoInject: true });
     f.finishInject(IPS[0] as string, { ok: false, stage: 'failed', message: 'gagal' });
