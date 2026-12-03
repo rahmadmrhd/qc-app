@@ -1,7 +1,7 @@
 import type { CatalogItemDto } from '@shared/desktop-catalog';
 import { describe, expect, test } from 'vitest';
 import { createFakeBundle, FAKE_MIKROTIK_BRAND_ID, FAKE_UBIQUITI_BRAND_ID } from '../fake-bridge';
-import { resolveTypeApplication, tipeOptionsFor } from './type-firmware';
+import { resolveTypeApplication, tipeBrandIdOf, tipeOptionsFor } from './type-firmware';
 
 const bundle = createFakeBundle();
 
@@ -81,13 +81,43 @@ describe('tipeOptionsFor', () => {
     item('4', 'Cambium', 'ePMP'),
   ];
 
-  test('hanya Tipe milik merk terpilih, urut menurut model tanpa peduli huruf besar/kecil', () => {
-    expect(tipeOptionsFor(items, 'ubiquiti').map((entry) => entry.model)).toEqual(['af5xhd', 'XW']);
-    expect(tipeOptionsFor(items, 'mikrotik').map((entry) => entry.id)).toEqual(['2']);
+  test('tanpa brandId (katalog lama): menurut nama Merk, urut menurut model tanpa peduli huruf besar/kecil', () => {
+    expect(tipeOptionsFor(items, 'ubiquiti', bundle).map((entry) => entry.model)).toEqual([
+      'af5xhd',
+      'XW',
+    ]);
+    expect(tipeOptionsFor(items, 'mikrotik', bundle).map((entry) => entry.id)).toEqual(['2']);
+  });
+  test('brandId menentukan driver lewat profil bundel, apa pun nama Merk-nya', () => {
+    const withIds = [
+      { ...item('5', 'Merk Lain', 'RB-X'), brandId: FAKE_MIKROTIK_BRAND_ID },
+      { ...item('6', 'Mikrotik', 'RB-Y'), brandId: 'brand-di-luar-bundel' },
+      { ...item('7', 'Mikrotik', 'RB-Z'), brandId: FAKE_UBIQUITI_BRAND_ID },
+    ];
+    expect(tipeOptionsFor(withIds, 'mikrotik', bundle).map((entry) => entry.id)).toEqual(['5']);
+    expect(tipeOptionsFor(withIds, 'ubiquiti', bundle).map((entry) => entry.id)).toEqual(['7']);
   });
   test('tanpa merk terpilih = kosong; daftar masukan tidak diubah urutannya', () => {
-    expect(tipeOptionsFor(items, null)).toEqual([]);
-    tipeOptionsFor(items, 'ubiquiti');
+    expect(tipeOptionsFor(items, null, bundle)).toEqual([]);
+    tipeOptionsFor(items, 'ubiquiti', bundle);
     expect(items.map((entry) => entry.id)).toEqual(['1', '2', '3', '4']);
+  });
+});
+
+describe('tipeBrandIdOf', () => {
+  test('Merk hasil pencocokan; bila tak dapat dipakai, brandId dari Data Item; tanpa keduanya null', () => {
+    const withId = { brand: 'Ubiquiti', brandId: FAKE_UBIQUITI_BRAND_ID, firmware: '' };
+    expect(
+      tipeBrandIdOf({ item: withId, application: resolveTypeApplication(withId, bundle) }),
+    ).toBe(FAKE_UBIQUITI_BRAND_ID);
+    const byName = { brand: 'Mikrotik', firmware: 'AC' };
+    expect(
+      tipeBrandIdOf({ item: byName, application: resolveTypeApplication(byName, bundle) }),
+    ).toBe(FAKE_MIKROTIK_BRAND_ID);
+    const neither = { brand: 'Mikrotik', firmware: '' };
+    expect(
+      tipeBrandIdOf({ item: neither, application: resolveTypeApplication(neither, bundle) }),
+    ).toBeNull();
+    expect(tipeBrandIdOf(null)).toBeNull();
   });
 });

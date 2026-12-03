@@ -31,6 +31,16 @@ describe('bundle-profile', () => {
     expect(firmwaresOf(null, 'mikrotik')).toEqual([]);
   });
 
+  test('firmwaresOf dengan Merk Tipe: hanya firmware Merk itu; Merk di luar driver diabaikan', () => {
+    expect(firmwaresOf(two, 'mikrotik', 'm2').map((f) => f.code)).toEqual(['ZZ', 'AC']);
+    expect(firmwaresOf(two, 'mikrotik', 'tak-dikenal').map((f) => f.code)).toEqual([
+      'AC',
+      'WA',
+      'ZZ',
+    ]);
+    expect(firmwaresOf(two, 'ubiquiti', 'm2').map((f) => f.code)).toEqual(['XW']);
+  });
+
   test('effectiveProfile: Merk Tipe, lalu pemilik firmware, lalu profil pertama driver', () => {
     expect(effectiveProfile(two, 'mikrotik', { tipeBrandId: 'm2' })?.brandId).toBe('m2');
     expect(effectiveProfile(two, 'mikrotik', { firmwareCode: 'ZZ' })?.brandId).toBe('m2');

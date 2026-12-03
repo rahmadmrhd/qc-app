@@ -1,16 +1,18 @@
 import type { CatalogStatus, MultiDeviceDto } from '@countrylock/bridge-contract';
+import type { ClProfile } from '@shared/countrylock-bundle';
 import type { CatalogItemDto, DesktopCatalogDto } from '@shared/desktop-catalog';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, configure, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { linkOptionNames, pickLink } from '@/test/link-field';
+import { linkOptionNames, pickLink, pickSelect, selectOptionNames } from '@/test/link-field';
 import { mockMatchMedia } from '@/test/match-media';
 import {
   createFakeBridge,
   createFakeBundle,
   createFakeMultiDevice,
   type createFakeMultiSnapshot,
+  FAKE_UBIQUITI_BRAND_ID,
   type FakeOverrides,
 } from '../fake-bridge';
 import { AUTO_INJECT_WARNING, CountryLockPage } from './country-lock-page';
@@ -218,6 +220,7 @@ describe('form Multi', () => {
     const bridge = await openMulti();
     await startMulti(bridge);
     expect(callsOf(bridge, 'start')[0]?.args[0]).toEqual({
+      brandId: FAKE_UBIQUITI_BRAND_ID,
       firmwareCode: 'XW',
       concurrency: 4,
       excludeIp: '',
@@ -241,6 +244,55 @@ describe('form Multi', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Hentikan' }));
     await waitFor(() => expect(callsOf(bridge, 'stop')).toHaveLength(1));
     await waitFor(() => expect(screen.getByRole('button', { name: 'Tunggal' })).toBeEnabled());
+  });
+
+  test('Merk Ubiquiti kedua: Tipe memilih profil, daftar firmware, dan brandId Merk itu', async () => {
+    const base = createFakeBundle();
+    const second = {
+      ...(base.settings.profiles[1] as ClProfile),
+      brandId: 'brand-ubiquiti-2',
+      username: 'op2',
+    };
+    const bundle = {
+      ...base,
+      settings: { ...base.settings, profiles: [...base.settings.profiles, second] },
+      firmwares: [
+        ...base.firmwares,
+        { brandId: 'brand-ubiquiti-2', code: 'WA', label: 'WA', scriptPath: 'U2/wa.txt' },
+        { brandId: 'brand-ubiquiti-2', code: 'XW', label: 'XW', scriptPath: 'U2/xw.txt' },
+      ],
+    };
+    const catalog = {
+      ...CATALOG,
+      items: CATALOG.items.map((item) =>
+        // Tanpa firmware di Data Item: firmware dipilih manual, tetapi Merk tetap milik Tipe.
+        item.id === 'i-ubnt' ? { ...item, brandId: 'brand-ubiquiti-2', firmware: '' } : item,
+      ),
+    };
+    const bridge = await openMulti(
+      bridgeWith({
+        bundle: { get: async () => bundle },
+        catalog: {
+          get: async () => ({ catalog, syncedAt: OK.syncedAt ?? '' }),
+          status: async () => OK,
+        },
+      }),
+    );
+    await waitFor(async () => expect(await linkOptionNames(screen, 'Tipe')).toContain('AF-5XHD'));
+    await pickLink(screen, 'Tipe', 'AF-5XHD');
+    expect(await selectOptionNames(screen, 'Firmware')).toEqual(['WA', 'XW']);
+    await userEvent.keyboard('{Escape}');
+    await pickSelect(screen, 'Firmware', 'XW');
+    await waitFor(async () =>
+      expect(await linkOptionNames(screen, 'Lokasi')).toContain('QC-A - QC A'),
+    );
+    await pickLink(screen, 'Lokasi', 'QC-A - QC A');
+    await userEvent.click(screen.getByRole('button', { name: 'Mulai' }));
+    await waitFor(() => expect(callsOf(bridge, 'start')).toHaveLength(1));
+    expect(callsOf(bridge, 'start')[0]?.args[0]).toMatchObject({
+      brandId: 'brand-ubiquiti-2',
+      firmwareCode: 'XW',
+    });
   });
 
   test('Concurrent dan Exclude IP diingat di localStorage dan dipulihkan', async () => {

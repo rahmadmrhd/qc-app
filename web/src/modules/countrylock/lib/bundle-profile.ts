@@ -24,10 +24,19 @@ export function driversOf(bundle: Pick<BundleDto, 'settings'> | null): Brand[] {
   );
 }
 
-/** Firmware yang dapat dipakai (punya skrip) untuk semua profil berdriver `driver`, tanpa kode ganda. */
-export function firmwaresOf(bundle: BundleLike | null, driver: Brand): BundleFirmware[] {
+/**
+ * Firmware yang dapat dipakai (punya skrip) untuk semua profil berdriver `driver`, tanpa kode ganda. Dengan `brandId`
+ * (Merk Tipe terpilih) yang termasuk driver itu, hanya firmware Merk tersebut.
+ */
+export function firmwaresOf(
+  bundle: BundleLike | null,
+  driver: Brand,
+  brandId?: string | null,
+): BundleFirmware[] {
   if (!bundle) return [];
-  const ids = new Set(profilesOf(bundle, driver).map((profile) => profile.brandId));
+  const all = profilesOf(bundle, driver);
+  const own = brandId ? all.filter((profile) => profile.brandId === brandId) : [];
+  const ids = new Set((own.length > 0 ? own : all).map((profile) => profile.brandId));
   const seen = new Set<string>();
   const result: BundleFirmware[] = [];
   for (const firmware of bundle.firmwares) {

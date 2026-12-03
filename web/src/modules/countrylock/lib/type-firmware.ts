@@ -6,7 +6,7 @@ import type { BundleDto } from '@countrylock/bridge-contract';
 import type { Brand } from '@countrylock/script-template';
 import { countryLockBrandOf } from '@shared/countrylock-bundle';
 import type { CatalogItemDto } from '@shared/desktop-catalog';
-import { effectiveProfile } from './bundle-profile';
+import { effectiveProfile, profilesOf } from './bundle-profile';
 
 export type TypeApplication =
   | { ok: true; brand: Brand; brandId: string; firmwareCode: string; firmwareLabel: string }
@@ -50,15 +50,36 @@ export function resolveTypeApplication(
 }
 
 /**
+ * Merk (id) milik Tipe terpilih: hasil pencocokan bila Tipe dapat dipakai; selain itu `brandId` dari Data Item, agar
+ * profil, kredensial, dan daftar firmware tetap milik Merk itu saat firmware harus dipilih manual. `null` = tidak
+ * diketahui (tanpa Tipe, atau katalog lama tanpa `brandId`).
+ */
+export function tipeBrandIdOf(
+  selection: {
+    item: Pick<CatalogItemDto, 'brand' | 'brandId'>;
+    application: TypeApplication;
+  } | null,
+): string | null {
+  if (!selection) return null;
+  if (selection.application.ok) return selection.application.brandId;
+  return selection.item.brandId || null;
+}
+
+/**
  * Tipe katalog yang boleh dipilih untuk Merk tertentu (daftar Tipe di form inject, seperti `UpdateListTipe` aplikasi
- * lama: hanya Tipe milik merk terpilih), diurut menurut nama Tipe (model) agar stabil antar sinkron.
+ * lama: hanya Tipe milik merk terpilih), diurut menurut nama Tipe (model) agar stabil antar sinkron. Merk Tipe dikenali
+ * lewat `brandId` terhadap profil bundel berdriver itu; nama Merk hanya cadangan untuk katalog lama tanpa `brandId`.
  */
 export function tipeOptionsFor(
   items: readonly CatalogItemDto[],
-  brand: Brand | null,
+  driver: Brand | null,
+  bundle: Pick<BundleDto, 'settings'> | null,
 ): CatalogItemDto[] {
-  if (!brand) return [];
+  if (!driver) return [];
+  const brandIds = new Set(profilesOf(bundle, driver).map((profile) => profile.brandId));
   return items
-    .filter((item) => countryLockBrandOf(item.brand) === brand)
+    .filter((item) =>
+      item.brandId ? brandIds.has(item.brandId) : countryLockBrandOf(item.brand) === driver,
+    )
     .sort((a, b) => a.model.localeCompare(b.model, 'id', { sensitivity: 'base' }));
 }

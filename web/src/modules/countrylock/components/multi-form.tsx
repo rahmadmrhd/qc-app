@@ -18,7 +18,7 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { AUTO_INJECT_WARNING } from '../lib/auto-inject';
-import { DRIVER_LABEL, firmwaresOf } from '../lib/bundle-profile';
+import { DRIVER_LABEL, effectiveProfile, firmwaresOf } from '../lib/bundle-profile';
 import {
   isValidExcludeIp,
   loadMultiPrefs,
@@ -27,7 +27,7 @@ import {
   parseConcurrency,
   saveMultiPrefs,
 } from '../lib/multi-prefs';
-import { resolveTypeApplication, tipeOptionsFor } from '../lib/type-firmware';
+import { resolveTypeApplication, tipeBrandIdOf, tipeOptionsFor } from '../lib/type-firmware';
 import { useInjectTarget } from '../use-inject-target';
 import type { UseMulti } from '../use-multi';
 
@@ -59,11 +59,22 @@ export function MultiForm({
   const [localAuto, setLocalAuto] = useState(false);
   const [confirmAuto, setConfirmAuto] = useState(false);
 
-  const items = useMemo(() => tipeOptionsFor(catalog?.items ?? [], MULTI_BRAND), [catalog]);
+  const items = useMemo(
+    () => tipeOptionsFor(catalog?.items ?? [], MULTI_BRAND, bundle),
+    [catalog, bundle],
+  );
   const tipe = items.find((item) => item.id === tipeId) ?? null;
   const application = tipe ? resolveTypeApplication(tipe, bundle) : null;
+  const tipeBrandId = tipeBrandIdOf(tipe && application ? { item: tipe, application } : null);
+  const firmwareOptions = firmwaresOf(bundle, MULTI_BRAND, tipeBrandId);
   const firmwareLocked = application?.ok === true;
-  const firmwareCode = application?.ok ? application.firmwareCode : manualFirmware;
+  // Pilihan manual yang tak lagi ada (bundel berganti) dianggap belum dipilih.
+  const manualAvailable = firmwareOptions.some((firmware) => firmware.code === manualFirmware);
+  const firmwareCode = application?.ok
+    ? application.firmwareCode
+    : manualAvailable
+      ? manualFirmware
+      : '';
   const target = useInjectTarget(catalog, tipeId);
 
   const concurrency = parseConcurrency(concurrencyText);
@@ -102,7 +113,10 @@ export function MultiForm({
   function start() {
     if (!canStart || concurrency === null || tipe === null) return;
     const bu = target.pendingTarget;
+    // Merk profil ikut dikirim agar proses utama memakai profil yang sama (satu driver dapat dipakai beberapa Merk).
+    const profile = effectiveProfile(bundle, MULTI_BRAND, { tipeBrandId, firmwareCode });
     void multi.start({
+      ...(profile ? { brandId: profile.brandId } : {}),
       firmwareCode,
       concurrency,
       excludeIp: excludeIp.trim(),
@@ -167,7 +181,7 @@ export function MultiForm({
           label="Firmware"
           placeholder="Pilih firmware"
           value={firmwareCode}
-          options={firmwaresOf(bundle, MULTI_BRAND).map((firmware) => ({
+          options={firmwareOptions.map((firmware) => ({
             value: firmware.code,
             label: firmware.label || firmware.code,
           }))}

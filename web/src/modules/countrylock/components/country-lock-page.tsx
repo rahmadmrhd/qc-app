@@ -26,7 +26,7 @@ import { isAuthenticated } from '@/modules/auth/session';
 import { AUTO_INJECT_WARNING } from '../lib/auto-inject';
 import { bundleErrorMessage } from '../lib/bundle-messages';
 import { DRIVER_LABEL, driversOf, firmwaresOf } from '../lib/bundle-profile';
-import { tipeOptionsFor } from '../lib/type-firmware';
+import { tipeBrandIdOf, tipeOptionsFor } from '../lib/type-firmware';
 import { useCatalog } from '../use-catalog';
 import { useCountryLock } from '../use-country-lock';
 import { useDraftRows } from '../use-draft-rows';
@@ -144,7 +144,7 @@ export function CountryLockPage({
   const missingDeviceIp = brandConfig !== null && deviceIp === '';
   const syncError = bundleStatus && bundle ? bundleErrorMessage(bundleStatus) : null;
   const catalogItems = catalog.snapshot?.catalog.items ?? [];
-  const tipeItems = tipeOptionsFor(catalogItems, state.brand);
+  const tipeItems = tipeOptionsFor(catalogItems, state.brand, bundle);
   // Firmware dikunci hanya bila Tipe terpilih punya firmware yang ada di bundel (aplikasi lama).
   const firmwareLocked = tipe?.application.ok === true;
   const catalogReady = catalog.snapshot !== null;
@@ -267,12 +267,13 @@ export function CountryLockPage({
                     label="Firmware"
                     placeholder={brandConfig ? 'Pilih firmware' : 'Pilih merk dulu'}
                     value={state.firmwareCode ?? ''}
-                    options={(state.brand ? firmwaresOf(bundle, state.brand) : []).map(
-                      (firmware) => ({
-                        value: firmware.code,
-                        label: firmware.label || firmware.code,
-                      }),
-                    )}
+                    options={(state.brand
+                      ? firmwaresOf(bundle, state.brand, tipeBrandIdOf(tipe))
+                      : []
+                    ).map((firmware) => ({
+                      value: firmware.code,
+                      label: firmware.label || firmware.code,
+                    }))}
                     onValueChange={(value) => state.brand && actions.select(state.brand, value)}
                     disabled={!brandConfig || state.injecting || firmwareLocked}
                   />
