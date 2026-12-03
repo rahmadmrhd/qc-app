@@ -8,6 +8,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
+import { Button } from '@/components/ui/button';
 
 /**
  * Konfirmasi hapus (soft delete): "Hapus {count} {subject}?", kalimat bahwa data dapat dipulihkan, dan `usage`
@@ -24,6 +25,7 @@ export function ConfirmDeleteDialog({
   permanent = false,
   consequence,
   blockedReason,
+  onRetry,
   onConfirm,
   busy = false,
 }: {
@@ -37,6 +39,8 @@ export function ConfirmDeleteDialog({
   consequence?: string;
   /** Alasan hapus tidak mungkin (mis. masih dipakai): tampil di dialog dan tombol Hapus nonaktif. */
   blockedReason?: string;
+  /** Bila alasannya data yang gagal dimuat: tombol "Coba lagi" di footer. */
+  onRetry?: () => void;
   onConfirm: () => void;
   busy?: boolean;
 }) {
@@ -66,6 +70,11 @@ export function ConfirmDeleteDialog({
         </AlertDialogHeader>
         <AlertDialogFooter>
           <AlertDialogCancel disabled={busy}>Batal</AlertDialogCancel>
+          {onRetry ? (
+            <Button type="button" variant="outline" color="primary" onClick={onRetry}>
+              Coba lagi
+            </Button>
+          ) : null}
           <AlertDialogAction
             color="destructive"
             variant="solid"

@@ -22,6 +22,7 @@ import {
 import { brandTitleOf, useBrandNames } from '../lib/use-brand-names';
 import { type SettingsBase, useSettingsDocument } from '../lib/use-settings-document';
 import { firmwaresQueryOptions, useSaveFile } from '../queries';
+import { BrandNamesAlert } from './brand-names-alert';
 import { SettingsGate } from './settings-gate';
 
 function modeItems(mode: ClMode) {
@@ -126,6 +127,21 @@ function ProfileDetail({
     .filter((firmware) => doomed.has(firmware.brandId))
     .map((firmware) => firmware.label);
 
+  // Hapus menunggu kedua daftar; bila gagal dimuat, katakan dan tawarkan muat ulang.
+  const firmwaresFailed = firmwares.isError && firmwares.data === undefined;
+  const loadFailure =
+    brands.isError && firmwaresFailed
+      ? 'Nama Merk dan daftar firmware gagal dimuat.'
+      : brands.isError
+        ? 'Nama Merk gagal dimuat.'
+        : firmwaresFailed
+          ? 'Daftar firmware gagal dimuat.'
+          : null;
+  const retryLoad = () => {
+    brands.retry();
+    if (firmwaresFailed) void firmwares.refetch();
+  };
+
   const notes = [
     doomed.size > 1
       ? `Semua ${doomed.size} profil yang Merk-nya tidak ditemukan ikut dibuang, karena server menolak menyimpan selama masih ada satu.`
@@ -200,11 +216,14 @@ function ProfileDetail({
           },
         ]}
         banner={
-          refusal === null ? null : (
-            <Alert color="destructive">
-              <AlertDescription>{refusal}</AlertDescription>
-            </Alert>
-          )
+          <>
+            {refusal === null ? null : (
+              <Alert color="destructive">
+                <AlertDescription>{refusal}</AlertDescription>
+              </Alert>
+            )}
+            {brands.isError ? <BrandNamesAlert onRetry={brands.retry} /> : null}
+          </>
         }
       >
         <ViewSection title="Kredensial bawaan perangkat">
@@ -230,10 +249,21 @@ function ProfileDetail({
           <DetailList items={modeItems(profile.modes.multi)} />
         </ViewSection>
         <ViewSection title="Firmware">
-          {firmwares.data === undefined ? (
-            <p className="text-sm text-muted-foreground">
-              {firmwares.isError ? describeError(firmwares.error) : 'Memuat…'}
-            </p>
+          {firmwaresFailed ? (
+            <div className="space-y-2">
+              <p className="text-sm text-destructive-text">{describeError(firmwares.error)}</p>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                color="primary"
+                onClick={() => void firmwares.refetch()}
+              >
+                Coba lagi
+              </Button>
+            </div>
+          ) : firmwares.data === undefined ? (
+            <p className="text-sm text-muted-foreground">Memuat…</p>
           ) : own.length === 0 ? (
             <p className="text-sm text-muted-foreground">Belum ada firmware untuk Merk ini.</p>
           ) : (
@@ -258,8 +288,9 @@ function ProfileDetail({
         blockedReason={
           brands.ready && firmwares.data !== undefined
             ? undefined
-            : 'Nama Merk dan daftar firmware masih dimuat.'
+            : (loadFailure ?? 'Nama Merk dan daftar firmware masih dimuat.')
         }
+        onRetry={loadFailure === null ? undefined : retryLoad}
         onConfirm={remove}
         busy={save.isPending}
       />

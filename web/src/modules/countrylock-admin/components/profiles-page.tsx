@@ -40,7 +40,7 @@ export function ProfilesPage() {
       id: 'firmware',
       header: 'Firmware',
       align: 'right',
-      cell: (profile) => firmwareCount(profile.brandId) ?? '…',
+      cell: (profile) => firmwareCount(profile.brandId) ?? (firmwares.isError ? '—' : '…'),
     },
   ];
 

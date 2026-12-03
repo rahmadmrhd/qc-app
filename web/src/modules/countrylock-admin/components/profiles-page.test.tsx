@@ -1,6 +1,7 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
+import { ApiError } from '@/lib/api/api-error';
 import { installIntersectionObserver } from '@/test/intersection-observer';
 import { renderInRouter } from '@/test/render-in-router';
 import { defaultProfile } from '../lib/default-settings';
@@ -41,6 +42,14 @@ describe('ProfilesPage', () => {
     const { row: mikrotik } = await rowOf('Mikrotik');
     expect(within(mikrotik).getByText('Seperti Mikrotik (RouterOS)')).toBeInTheDocument();
     expect(within(mikrotik).getByText('1')).toBeInTheDocument();
+  });
+
+  test('daftar firmware gagal dimuat: kolom Firmware berisi "—", bukan "…"', async () => {
+    server.state.firmwaresError = new ApiError('UNAVAILABLE', 'Server tidak tersedia', 'r1');
+    await renderInRouter(<ProfilesPage />, { path: '/countrylock/profiles' });
+    const { row } = await rowOf('Ruijie');
+    await waitFor(() => expect(within(row).getByText('—')).toBeInTheDocument());
+    expect(within(row).queryByText('…')).toBeNull();
   });
 
   test('Tambah membuka form profil baru', async () => {

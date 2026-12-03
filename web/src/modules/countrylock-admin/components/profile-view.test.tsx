@@ -144,6 +144,60 @@ describe('ProfileView', () => {
     await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
   });
 
+  const unavailable = () => new ApiError('UNAVAILABLE', 'Server tidak tersedia', 'r1');
+  const deleteButton = (dialog: HTMLElement) =>
+    within(dialog).getByRole('button', { name: 'Hapus' });
+  const retryIn = (scope: HTMLElement) =>
+    userEvent.click(within(scope).getByRole('button', { name: 'Coba lagi' }));
+
+  test('daftar firmware gagal dimuat: dialog Hapus mengatakannya, dan Coba lagi membuka tombol Hapus', async () => {
+    server.state.firmwaresError = unavailable();
+    await open('b-ruijie', 'Ruijie');
+    const dialog = await askDelete();
+    await waitFor(() => expect(dialog).toHaveTextContent('Daftar firmware gagal dimuat'));
+    expect(dialog).not.toHaveTextContent('masih dimuat');
+    expect(deleteButton(dialog)).toBeDisabled();
+    server.state.firmwaresError = null;
+    await retryIn(dialog);
+    await waitFor(() => expect(deleteButton(dialog)).toBeEnabled());
+    expect(dialog).toHaveTextContent('Label AC');
+    expect(within(dialog).queryByRole('button', { name: 'Coba lagi' })).toBeNull();
+  });
+
+  test('nama Merk gagal dimuat: dialog Hapus mengatakannya, dan Coba lagi membuka tombol Hapus', async () => {
+    server.state.brandsError = unavailable();
+    await open('b-ruijie', 'Merk');
+    const dialog = await askDelete();
+    await waitFor(() => expect(dialog).toHaveTextContent('Nama Merk gagal dimuat'));
+    expect(dialog).not.toHaveTextContent('masih dimuat');
+    expect(deleteButton(dialog)).toBeDisabled();
+    server.state.brandsError = null;
+    await retryIn(dialog);
+    await waitFor(() => expect(deleteButton(dialog)).toBeEnabled());
+    expect(dialog).toHaveTextContent('Hapus 1 profil Ruijie?');
+  });
+
+  test('nama Merk gagal dimuat: halaman menawarkan Coba lagi', async () => {
+    server.state.brandsError = unavailable();
+    await open('b-ruijie', 'Merk');
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('Nama Merk gagal dimuat');
+    server.state.brandsError = null;
+    await retryIn(alert);
+    expect(await screen.findByRole('heading', { level: 1, name: 'Ruijie' })).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  test('daftar firmware gagal dimuat: bagian Firmware menawarkan Coba lagi', async () => {
+    server.state.firmwaresError = unavailable();
+    await open('b-ruijie', 'Ruijie');
+    const retry = await screen.findByRole('button', { name: 'Coba lagi' });
+    server.state.firmwaresError = null;
+    await userEvent.click(retry);
+    expect(await screen.findByText('Label AC')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Coba lagi' })).toBeNull();
+  });
+
   test('id yang tidak punya profil: "Profil tidak ditemukan"', async () => {
     await open('b-lain', 'Profil tidak ditemukan');
     expect(screen.queryByRole('button', { name: 'Hapus' })).toBeNull();

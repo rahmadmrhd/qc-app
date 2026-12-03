@@ -10,6 +10,8 @@ export interface BrandNames {
   /** Semua id sudah dijawab server. Selama `false`, jangan menyimpulkan ada Merk yang hilang. */
   ready: boolean;
   isError: boolean;
+  /** Memuat ulang id yang belum terjawab ("Coba lagi" sesudah gagal). */
+  retry: () => void;
 }
 
 /** Nama Merk untuk ditampilkan; "Merk tidak ditemukan" hanya disimpulkan setelah server menjawab semua id. */
@@ -38,5 +40,8 @@ export function useBrandNames(ids: readonly string[]): BrandNames {
     names,
     ready: results.every((result) => result.data !== undefined),
     isError: results.some((result) => result.isError && result.data === undefined),
+    retry: () => {
+      for (const result of results) if (result.data === undefined) void result.refetch();
+    },
   };
 }

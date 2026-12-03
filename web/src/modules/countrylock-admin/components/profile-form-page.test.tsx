@@ -212,6 +212,24 @@ describe('ProfileFormPage', () => {
     expect(screen.getByRole('button', { name: 'Simpan' })).toBeDisabled();
   });
 
+  test('nama Merk gagal dimuat pada Ubah: form mengatakan gagal dan Coba lagi memulihkan', async () => {
+    server.state.brandsError = new ApiError('UNAVAILABLE', 'Server tidak tersedia', 'r1');
+    await openEdit('b-ruijie');
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('Nama Merk gagal dimuat');
+    await retype('Username', 'baru');
+    await save();
+    expect(screen.queryByText(/belum dimuat/)).toBeNull();
+    expect(server.state.saves).toHaveLength(0);
+    server.state.brandsError = null;
+    await userEvent.click(within(alert).getByRole('button', { name: 'Coba lagi' }));
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+    expect(field('Username').value).toBe('baru');
+    await save();
+    await waitFor(() => expect(server.state.saves).toHaveLength(1));
+    expect(server.state.saves[0]?.message).toBe('Profil Ruijie diperbarui');
+  });
+
   test('settings.json belum ada: diarahkan ke Pengaturan', async () => {
     server.state.text = null;
     await renderInRouter(<ProfileFormPage />, { path: '/countrylock/profiles/new' });

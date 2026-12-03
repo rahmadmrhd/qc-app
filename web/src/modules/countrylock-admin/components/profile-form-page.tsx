@@ -32,6 +32,7 @@ import { useBrandNames } from '../lib/use-brand-names';
 import { type SettingsDocument, useSettingsDocument } from '../lib/use-settings-document';
 import { useSaveFile } from '../queries';
 import { BrandField } from './brand-field';
+import { BrandNamesAlert } from './brand-names-alert';
 import { SettingsGate } from './settings-gate';
 import { StaleSettingsDialog } from './stale-settings-dialog';
 import { TextField } from './text-field';
@@ -180,7 +181,10 @@ function ProfileForm({
   const submit = () => {
     setDriverError(undefined);
     if (brandId === null) return setError('Pilih Merk dulu.');
-    if (brandName === null) return setError('Nama Merk belum dimuat; coba lagi sebentar.');
+    if (brandName === null) {
+      // Gagal dimuat sudah dijelaskan peringatan di atas form, beserta "Coba lagi".
+      return setError(chosen.isError ? null : 'Nama Merk belum dimuat; coba lagi sebentar.');
+    }
     if (driver === null) {
       setDriverError('Pilih Cara inject.');
       return setError(null);
@@ -272,6 +276,14 @@ function ProfileForm({
                 dihapus.
               </AlertDescription>
             </Alert>
+          ) : null}
+          {brands.isError || chosen.isError ? (
+            <BrandNamesAlert
+              onRetry={() => {
+                brands.retry();
+                chosen.retry();
+              }}
+            />
           ) : null}
           {error === null ? null : (
             <Alert color="destructive">

@@ -54,6 +54,10 @@ export function profileServer() {
     saves: [] as SaveClFileInput[],
     gets: 0,
     saveError: null as Error | null,
+    /** Selama diisi, daftar firmware gagal dimuat. */
+    firmwaresError: null as Error | null,
+    /** Selama diisi, pembacaan Merk (nama dan pencarian) gagal. */
+    brandsError: null as Error | null,
   };
   const detail = (): ClFileDetailDto => ({
     id: 'set1',
@@ -74,8 +78,12 @@ export function profileServer() {
       state.gets += 1;
       return detail();
     }
-    if (id === 'clFirmwares.list') return state.firmwares;
+    if (id === 'clFirmwares.list') {
+      if (state.firmwaresError) throw state.firmwaresError;
+      return state.firmwares;
+    }
     if (id === 'clBrands.options') {
+      if (state.brandsError) throw state.brandsError;
       const { ids, query } = (input ?? {}) as { ids?: string[]; query?: string };
       const needle = (query ?? '').toLowerCase();
       const items = state.brands.filter((row) =>
