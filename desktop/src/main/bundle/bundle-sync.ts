@@ -443,7 +443,14 @@ export function createBundleSync(deps: BundleSyncDeps): BundleSync {
     // Selama sinkron berjalan tahapnya dibiarkan; hasil akhirnya membawa tanda rusak ini.
     if (running === null && current.state !== 'disabled') {
       if (change.corrupt) {
-        Object.assign(next, { state: 'error', error: 'CORRUPT', retryAfterSeconds: null });
+        // Selama ditahan 429, sisa waktu tunggu tetap yang ditampilkan: sinkron ulang belum dapat dikirim, dan tanda
+        // `damaged` sudah memberi tahu bahwa bundelnya rusak.
+        const left = remainingHold();
+        Object.assign(next, {
+          state: 'error',
+          error: left === null ? 'CORRUPT' : 'RATE_LIMITED',
+          retryAfterSeconds: left,
+        });
       } else if (current.damaged && current.error === 'CORRUPT') {
         Object.assign(next, { state: 'idle', error: null });
       }

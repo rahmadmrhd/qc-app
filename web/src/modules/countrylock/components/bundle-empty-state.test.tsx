@@ -98,6 +98,23 @@ describe('BundleEmptyState', () => {
     },
   );
 
+  test('bundel rusak saat sinkron ditahan: tetap disebut rusak beserta sisa waktu tunggu', () => {
+    render(
+      <BundleEmptyState
+        bridge={createFakeBridge()}
+        status={createFakeBundleStatus({
+          state: 'error',
+          error: 'RATE_LIMITED',
+          retryAfterSeconds: 500,
+          damaged: true,
+        })}
+        onSync={() => undefined}
+      />,
+    );
+    expect(screen.getByText('Bundel Country Lock rusak')).toBeInTheDocument();
+    expect(screen.getByText(/Coba lagi sekitar 500 detik/)).toBeInTheDocument();
+  });
+
   test('bundel lokal rusak: judul menyebut rusak, bukan belum ada', () => {
     render(
       <BundleEmptyState

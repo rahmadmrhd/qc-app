@@ -673,6 +673,43 @@ describe('createBundleSync', () => {
     expect(sync.status()).toMatchObject({ state: 'idle', error: null });
   });
 
+  test('bundel rusak saat ditahan 429: galat dan sisa waktu tunggu dipertahankan, tanda rusak ditambah', async () => {
+    const served = simple();
+    let limited = false;
+    const { sync, calls, statuses } = setup((url, call) =>
+      limited
+        ? new Response(null, { status: 429, headers: { 'retry-after': '600' } })
+        : server(served)(url, call),
+    );
+    await sync.refresh();
+    limited = true;
+    clock += 60_000;
+    await sync.refresh();
+    const sent = calls.length;
+
+    clock += 100_000;
+    sync.sessionChanged({ corrupt: true });
+    expect(statuses.at(-1)).toMatchObject({
+      state: 'error',
+      error: 'RATE_LIMITED',
+      retryAfterSeconds: 500,
+      damaged: true,
+    });
+    clock += 100_000;
+    expect(await sync.refresh({ force: true })).toMatchObject({
+      error: 'RATE_LIMITED',
+      retryAfterSeconds: 400,
+      damaged: true,
+    });
+    expect(calls).toHaveLength(sent);
+
+    // Sesudah penahanan habis, temuan rusak tampil sebagai CORRUPT seperti biasa.
+    clock += 500_000;
+    sync.sessionChanged({ corrupt: false });
+    sync.sessionChanged({ corrupt: true });
+    expect(sync.status()).toMatchObject({ error: 'CORRUPT', retryAfterSeconds: null });
+  });
+
   test('sessionChanged saat sinkron berjalan tidak mengubah tahapnya', async () => {
     const served = simple();
     let release: () => void = () => undefined;
