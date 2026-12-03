@@ -13,6 +13,7 @@ import { Label } from '@/components/ui/label';
 import { describeError } from '@/lib/api/describe-error';
 import { filesQueryOptions, useSaveFirmware } from '../queries';
 import { BrandField } from './brand-field';
+import { ScriptDraftDialog } from './script-draft-dialog';
 
 const FORM_ID = 'cl-firmware-form';
 const LABEL_MAX = 120;
@@ -26,7 +27,7 @@ export interface FirmwareFormDialogProps {
 
 /**
  * Form firmware (dialog): Merk (id Merk lewat `BrandField`), kode, label, skrip (berkas role `script` di draf, dipilih
- * lewat `LinkField`). Merk dan kode terkunci selama masih dipakai Item (server menolak mengubahnya = CONFLICT). Mengubah firmware
+ * lewat `LinkField`; baris "Tambah Skrip" membuat atau mengunggahnya tanpa pindah halaman). Merk dan kode terkunci selama masih dipakai Item (server menolak mengubahnya = CONFLICT). Mengubah firmware
  * mengirim `id` + `expectedUpdatedAt` agar suntingan yang basi ditolak server.
  */
 export function FirmwareFormDialog({ open, onOpenChange, firmware }: FirmwareFormDialogProps) {
@@ -37,6 +38,7 @@ export function FirmwareFormDialog({ open, onOpenChange, firmware }: FirmwareFor
   const [label, setLabel] = useState('');
   const [scriptPath, setScriptPath] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [creatingScript, setCreatingScript] = useState(false);
 
   useEffect(() => {
     if (!open) return;
@@ -45,6 +47,7 @@ export function FirmwareFormDialog({ open, onOpenChange, firmware }: FirmwareFor
     setLabel(firmware?.label ?? '');
     setScriptPath(firmware?.scriptPath ?? null);
     setError(null);
+    setCreatingScript(false);
   }, [open, firmware]);
 
   const scriptOptions = useMemo(
@@ -162,6 +165,10 @@ export function FirmwareFormDialog({ open, onOpenChange, firmware }: FirmwareFor
           options={scriptOptions}
           value={scriptPath}
           onChange={setScriptPath}
+          // Skrip yang baru dibuat belum ada di `options` sampai daftar berkas dimuat ulang.
+          labelOf={(path) => path}
+          createLabel="Skrip"
+          onCreate={() => setCreatingScript(true)}
           localFilter
           loading={files.isPending}
           placeholder="Pilih berkas skrip (boleh dikosongkan)"
@@ -181,6 +188,16 @@ export function FirmwareFormDialog({ open, onOpenChange, firmware }: FirmwareFor
           </Alert>
         )}
       </form>
+      {/* Di luar <form>: event submit dari portal dialog ini tidak boleh menyimpan firmware. */}
+      <ScriptDraftDialog
+        open={creatingScript}
+        onOpenChange={setCreatingScript}
+        initialFolder=""
+        onSaved={(file) => {
+          setScriptPath(file.path);
+          setError(null);
+        }}
+      />
     </FormDialogShell>
   );
 }
