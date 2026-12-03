@@ -3,3 +3,5 @@ change(country-lock): pemilih folder paket dan config.QC lokal dihapus
 change(country-lock): Tipe tanpa "Boleh inject paralel" diproses satu per satu di mode Multi
 change(country-lock): memulai inject dikunci selama bundel diunduh, diverifikasi, dan diaktifkan
 fix(country-lock): galat berkas lokal saat sinkron bundel tidak lagi disebut gangguan koneksi
+change(country-lock): inject Multi yang dibatalkan menahan giliran dan batch baru sampai sesinya benar-benar tertutup
+change(country-lock): berkas bundel yang tak terbaca menahan inject, tidak diam-diam memakai bundel sebelumnya
