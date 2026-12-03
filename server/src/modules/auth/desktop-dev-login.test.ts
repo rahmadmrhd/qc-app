@@ -152,7 +152,13 @@ describe('GET /auth/desktop/start dengan kondisi dev-login', () => {
     expect(start.status).toBe(404);
     expect(start.headers.get('location')).toBeNull();
     expect(cookieOf(start, 'qc_desktop')).toBeUndefined();
-    expect(await start.json()).toEqual(await dev.json());
+    expect(dev.status).toBe(404);
+    // Isi harus sama persis, kecuali `requestId` yang dibuat baru tiap permintaan.
+    const devBody = (await dev.json()) as { error: Record<string, unknown> };
+    expect(await start.json()).toEqual({
+      ...devBody,
+      error: { ...devBody.error, requestId: expect.any(String) },
+    });
   });
 
   test('akun dev terhapus (soft delete) diperlakukan sebagai tidak terdaftar', async () => {
