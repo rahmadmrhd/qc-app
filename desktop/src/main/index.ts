@@ -52,6 +52,7 @@ import { readDeviceInfo, readRouterInfo } from './device/info';
 import { pingOnce } from './device/ping';
 import { createInjectRunner } from './inject-runner';
 import { type IpcHandle, registerIpc } from './ipc';
+import { forwardBundleHold } from './multi/bundle-hold-forward';
 import { createMultiHost } from './multi/host';
 import { createMultiPorts } from './multi/ports';
 import {
@@ -523,6 +524,10 @@ function runApp(): void {
         // Galat disk: dicoba lagi pada pemakaian bundel berikutnya, yang melaporkannya.
       }
     };
+    // Unduhan bundel menahan inject mesin Multi dari status sinkron ini, tanpa bergantung pada renderer.
+    const holdMulti = forwardBundleHold({
+      setBundleHold: (reason) => multiHost.setBundleHold(reason),
+    });
     const clSync = createBundleSync({
       serverUrl: () => settings.get().serverUrl,
       token: CATALOG_TOKEN,
@@ -530,6 +535,7 @@ function runApp(): void {
       store: clStore,
       fetchImpl: net.fetch as typeof fetch,
       onStatus: (status) => {
+        holdMulti(status);
         if (mainWindow && !mainWindow.isDestroyed()) {
           mainWindow.webContents.send(BUNDLE_CHANGE_EVENT, status);
         }
@@ -554,7 +560,7 @@ function runApp(): void {
         }
       },
       isSingleInjecting: () => ipcHandle?.isSingleInjecting() ?? false,
-      isParallelTipe: (itemId) => isParallelTipe(catalogStore, itemId),
+      isParallelTipe: (itemId, batch) => isParallelTipe(catalogStore, itemId, batch),
       openExternal: (url) => shell.openExternal(url),
       // Muat ulang halaman yang tertunda selama Multi sibuk dilepas saat Multi berhenti sibuk.
       onIdle: () => gate.notifyIdle(),

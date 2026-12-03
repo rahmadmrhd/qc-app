@@ -2,15 +2,9 @@ import type { InjectedEvent } from '@countrylock/bridge-contract';
 import { SERIAL_LIMITS } from '@shared/serials';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { describe, expect, test, vi } from 'vitest';
-import {
-  createFakeBridge,
-  createFakeBundleStatus,
-  createFakeMultiDevice,
-  createFakeMultiSnapshot,
-} from './fake-bridge';
-import { BUNDLE_DOWNLOAD_BLOCK } from './lib/bundle-hold';
+import { createFakeBridge, createFakeMultiDevice, createFakeMultiSnapshot } from './fake-bridge';
 import { useDraftRows } from './use-draft-rows';
-import { multiClientId, type UseMultiBundle, useMulti } from './use-multi';
+import { multiClientId, useMulti } from './use-multi';
 
 const savedRow = (serial: string, clientId = `cid-${serial}-00000000`) => ({
   clientId,
@@ -54,13 +48,10 @@ const START_CFG = {
   target: injected('x', 'x').target,
 };
 
-/** Bundel sudah diketahui dan tak sedang diunduh. */
-const NO_SYNC = { status: null, loading: false };
-
 async function setup(bridge = createFakeBridge()) {
   const view = renderHook(() => {
     const draft = useDraftRows(bridge);
-    const multi = useMulti(bridge, draft, NO_SYNC);
+    const multi = useMulti(bridge, draft);
     return { draft, multi };
   });
   await waitFor(() => expect(view.result.current.draft.status).not.toBe('loading'));
@@ -413,85 +404,5 @@ describe('useMulti: aksi dan galat', () => {
   test('snapshot palsu tidak memuat sandi apa pun', () => {
     const snapshot = createFakeMultiSnapshot({}, [createFakeMultiDevice()]);
     expect(JSON.stringify(snapshot)).not.toMatch(/password|sandi/i);
-  });
-});
-
-describe('useMulti: kunci unduhan bundel', () => {
-  const lastBlock = (bridge: ReturnType<typeof createFakeBridge>) =>
-    callsOf(bridge, 'setBlocked').at(-1)?.args[0];
-  const downloading = createFakeBundleStatus({ state: 'syncing', phase: 'download' });
-  const idle = createFakeBundleStatus();
-
-  function mount(bridge: ReturnType<typeof createFakeBridge>, initial: UseMultiBundle) {
-    return renderHook(
-      (bundle: UseMultiBundle) => {
-        const draft = useDraftRows(bridge);
-        useMulti(bridge, draft, bundle);
-        return draft.status;
-      },
-      { initialProps: initial },
-    );
-  }
-
-  test('mesin tak disentuh selama status bundel belum diketahui; lalu menerima alasan unduhan', async () => {
-    const bridge = createFakeBridge();
-    const view = mount(bridge, { status: null, loading: true });
-    await waitFor(() => expect(view.result.current).toBe('ready'));
-    expect(callsOf(bridge, 'setBlocked')).toHaveLength(0);
-    view.rerender({ status: downloading, loading: false });
-    await waitFor(() => expect(lastBlock(bridge)).toBe(BUNDLE_DOWNLOAD_BLOCK));
-    view.rerender({ status: idle, loading: false });
-    await waitFor(() => expect(lastBlock(bridge)).toBeNull());
-  });
-
-  test('halaman ditinggalkan di tengah unduhan: kunci bertahan lalu lepas saat unduhan berakhir', async () => {
-    const bridge = createFakeBridge();
-    bridge.emitBundle({ state: 'syncing', phase: 'download' });
-    const view = mount(bridge, { status: downloading, loading: false });
-    await waitFor(() => expect(view.result.current).toBe('ready'));
-    await waitFor(() => expect(lastBlock(bridge)).toBe(BUNDLE_DOWNLOAD_BLOCK));
-    view.unmount();
-    await act(async () => {
-      await Promise.resolve();
-    });
-    expect(lastBlock(bridge)).toBe(BUNDLE_DOWNLOAD_BLOCK);
-    act(() => bridge.emitBundle({ state: 'error', error: 'DISK', phase: null }));
-    await waitFor(() => expect(lastBlock(bridge)).toBeNull());
-  });
-
-  test('unduhan yang mulai selagi halaman ditinggalkan juga mengunci, lalu lepas', async () => {
-    const bridge = createFakeBridge();
-    const view = mount(bridge, { status: idle, loading: false });
-    await waitFor(() => expect(view.result.current).toBe('ready'));
-    await waitFor(() => expect(lastBlock(bridge)).toBeNull());
-    view.unmount();
-    act(() => bridge.emitBundle({ state: 'syncing', phase: 'manifest' }));
-    expect(lastBlock(bridge)).toBeNull();
-    act(() => bridge.emitBundle({ state: 'syncing', phase: 'download' }));
-    await waitFor(() => expect(lastBlock(bridge)).toBe(BUNDLE_DOWNLOAD_BLOCK));
-    act(() => bridge.emitBundle({ state: 'ok', phase: null }));
-    await waitFor(() => expect(lastBlock(bridge)).toBeNull());
-  });
-
-  test('halaman dibuka lagi mengambil alih; dibuka sebentar tanpa status bundel tak memutus pemantauan', async () => {
-    const bridge = createFakeBridge();
-    const first = mount(bridge, { status: idle, loading: false });
-    await waitFor(() => expect(lastBlock(bridge)).toBeNull());
-    first.unmount();
-
-    // Dibuka lalu ditinggalkan sebelum status bundel termuat: pemantau lama tetap bekerja.
-    mount(bridge, { status: null, loading: true }).unmount();
-    act(() => bridge.emitBundle({ state: 'syncing', phase: 'download' }));
-    await waitFor(() => expect(lastBlock(bridge)).toBe(BUNDLE_DOWNLOAD_BLOCK));
-
-    const again = mount(bridge, { status: idle, loading: false });
-    await waitFor(() => expect(again.result.current).toBe('ready'));
-    await waitFor(() => expect(lastBlock(bridge)).toBeNull());
-    const sent = callsOf(bridge, 'setBlocked').length;
-    act(() => bridge.emitBundle({ state: 'syncing', phase: 'verify' }));
-    await act(async () => {
-      await Promise.resolve();
-    });
-    expect(callsOf(bridge, 'setBlocked')).toHaveLength(sent);
   });
 });

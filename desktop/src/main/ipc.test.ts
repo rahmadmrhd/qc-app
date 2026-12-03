@@ -69,6 +69,7 @@ function setup(overrides: Partial<IpcDeps> = {}, withBundle = true) {
     handle: vi.fn(async (): Promise<unknown> => undefined),
     isRunning: vi.fn(() => false),
     isInjecting: vi.fn(() => false),
+    setBundleHold: vi.fn(),
     dispose: vi.fn(),
   } satisfies MultiHost;
   const progress: Array<{ id: string } & InjectProgressDto> = [];

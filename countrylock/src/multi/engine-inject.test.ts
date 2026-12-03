@@ -652,3 +652,82 @@ describe('engine: Tipe tak boleh paralel (satu per satu)', () => {
     await engine.stop();
   });
 });
+
+describe('engine: penahan dengan dua sumber (draft dan unduhan bundel)', () => {
+  const HOLD = 'Bundel sedang diunduh';
+
+  test('unduhan menahan walau draft longgar; dilepas saat unduhan berakhir tanpa renderer', async () => {
+    const { f, engine } = await withReady(2);
+    engine.setBlocked(null);
+    engine.setHold(HOLD);
+    expect(engine.snapshot().blockedReason).toBe(HOLD);
+    engine.injectAll();
+    await f.advance(0);
+    expect(pendingInjects(f)).toHaveLength(0);
+    expect(engine.snapshot().message).toContain(HOLD);
+    engine.setHold(null);
+    expect(engine.snapshot().blockedReason).toBeNull();
+    engine.injectAll();
+    await f.advance(0);
+    expect(pendingInjects(f)).toHaveLength(2);
+    await engine.stop();
+  });
+
+  test('melepas unduhan tidak melepas blokir draft, dan sebaliknya', async () => {
+    const { f, engine } = await withReady(2);
+    engine.setBlocked('Draft penuh');
+    engine.setHold(HOLD);
+    engine.setHold(null);
+    expect(engine.snapshot().blockedReason).toBe('Draft penuh');
+    engine.injectAll();
+    await f.advance(0);
+    expect(pendingInjects(f)).toHaveLength(0);
+
+    engine.setHold(HOLD);
+    engine.setBlocked(null);
+    expect(engine.snapshot().blockedReason).toBe(HOLD);
+    engine.injectAll();
+    await f.advance(0);
+    expect(pendingInjects(f)).toHaveLength(0);
+
+    engine.setHold(null);
+    engine.injectAll();
+    await f.advance(0);
+    expect(pendingInjects(f)).toHaveLength(2);
+    await engine.stop();
+  });
+
+  test('antrean yang tertahan kembali ready, inject yang berjalan selesai, dan Auto Inject lanjut setelah dilepas', async () => {
+    const { f, engine } = await withReady(3, { concurrency: 1, autoInject: false });
+    engine.injectAll();
+    await f.advance(0);
+    expect(engine.snapshot().counts).toMatchObject({ injecting: 1, queued: 2 });
+    engine.setHold(HOLD);
+    expect(statusOf(engine, MAC2)).toBe('ready');
+    expect(statusOf(engine, MAC1)).toBe('injecting');
+    f.finishInject(IP1);
+    await f.advance(0);
+    expect(statusOf(engine, MAC1)).toBe('success');
+    engine.setAutoInject(true);
+    await f.advance(0);
+    expect(pendingInjects(f)).toHaveLength(0);
+    engine.setHold(null);
+    await f.advance(0);
+    expect(pendingInjects(f)).toHaveLength(1);
+    await engine.stop();
+  });
+
+  test('unduhan yang mulai sebelum batch dimulai tetap berlaku untuk batch itu', async () => {
+    const { f, engine } = setup();
+    f.state.leases = [{ ip: IP1, mac: MAC1 }];
+    engine.setHold(HOLD);
+    engine.start(cfg({ autoInject: true }));
+    await f.advance(0);
+    expect(statusOf(engine, MAC1)).toBe('ready');
+    expect(engine.snapshot().blockedReason).toBe(HOLD);
+    engine.setHold(null);
+    await f.advance(0);
+    expect(statusOf(engine, MAC1)).toBe('injecting');
+    await engine.stop();
+  });
+});

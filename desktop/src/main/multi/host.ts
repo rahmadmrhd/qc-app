@@ -10,6 +10,7 @@ import { PlanError } from '@countrylock/inject-plan';
 import { createMultiEngine, type MultiPorts } from '@countrylock/multi/engine';
 import type { MultiSnapshot } from '@countrylock/multi/snapshot';
 import { BUNDLE_ERROR_MESSAGES, BundleError, type LoadedBundle } from '../bundle/bundle-session';
+import type { ParallelBatch } from '../catalog/parallel-tipe';
 import { findProfile } from '../inject-runner';
 import { IpcError } from '../ipc-support';
 
@@ -44,8 +45,11 @@ export interface MultiHostDeps {
   emitChange(snapshot: MultiSnapshot): void;
   /** Ada inject mode tunggal yang berjalan? (saling-kecualikan). */
   isSingleInjecting(): boolean;
-  /** Tipe (id Item) boleh di-inject paralel menurut katalog proses utama? Tak ditemukan = `false`. */
-  isParallelTipe(itemId: string): boolean;
+  /**
+   * Tipe (id Item) boleh di-inject paralel menurut katalog proses utama, dan cocok dengan batch (Merk dan firmware)?
+   * Tak ditemukan atau tak cocok = `false`.
+   */
+  isParallelTipe(itemId: string, batch: ParallelBatch): boolean;
   openExternal(url: string): Promise<void>;
   /** Dipanggil saat Multi berhenti sibuk (tak ada perangkat `queued`/`injecting`); melepas pemuatan halaman tertunda. */
   onIdle?(): void;
@@ -59,6 +63,11 @@ export interface MultiHost {
   isRunning(): boolean;
   /** Ada perangkat yang sedang atau akan di-inject (`injecting` atau `queued`), termasuk yang dibatalkan dan belum selesai. */
   isInjecting(): boolean;
+  /**
+   * Alasan inject ditahan oleh proses utama sendiri (bundel sedang diunduh) atau `null`. Sumber kedua pada penahan yang
+   * sama dengan `multiSetBlocked` milik renderer; dilepas oleh status sinkron, bukan oleh renderer.
+   */
+  setBundleHold(reason: string | null): void;
   dispose(): void;
 }
 
@@ -102,7 +111,7 @@ export function createMultiHost(deps: MultiHostDeps): MultiHost {
       if (firmware.scriptPath === null || bundle.scripts.get(firmware.scriptPath) === undefined) {
         throw new IpcError(BUNDLE_ERROR_MESSAGES.SCRIPT_MISSING);
       }
-      return profile;
+      return { profile, firmwares: bundle.firmwares };
     } catch (error) {
       if (error instanceof BundleError) throw new IpcError(BUNDLE_ERROR_MESSAGES[error.code]);
       if (error instanceof PlanError) {
@@ -129,9 +138,14 @@ export function createMultiHost(deps: MultiHostDeps): MultiHost {
     if (deps.isSingleInjecting()) throw new IpcError(MSG_SINGLE_BUSY);
     // Seluruhnya sinkron: bundel dimuat (dan bundel `ready` dipromosikan, karena belum ada yang sibuk) tepat sebelum
     // engine berjalan, jadi satu sesi Multi memakai satu bundel dan tak ada celah untuk inject tunggal menyelip.
-    const profile = resolveUbiquiti(cfg.firmwareCode, cfg.brandId);
-    // Diputuskan sekali saat mulai, berlaku sepanjang batch.
-    const parallel = deps.isParallelTipe(cfg.target.itemId);
+    const { profile, firmwares } = resolveUbiquiti(cfg.firmwareCode, cfg.brandId);
+    // Diputuskan sekali saat mulai, berlaku sepanjang batch. Tipe yang disebut renderer harus cocok dengan Merk dan
+    // firmware batch; selain itu diperlakukan tak paralel.
+    const parallel = deps.isParallelTipe(cfg.target.itemId, {
+      brandId: profile.brandId,
+      firmwareCode: cfg.firmwareCode,
+      firmwares,
+    });
     // Satu per satu juga terhadap inject batch sebelumnya yang dibatalkan tetapi sesinya belum tertutup.
     if (!parallel && engine.isBusy()) throw new IpcError(MSG_DRAINING);
     engine.start({
@@ -208,6 +222,9 @@ export function createMultiHost(deps: MultiHostDeps): MultiHost {
     isRunning: () => engine.snapshot().running,
     // Termasuk inject yang dibatalkan `stop()` tetapi belum selesai menutup sesi SSH-nya (`engine.isBusy`).
     isInjecting: () => engine.isBusy() || busy(engine.snapshot()),
+    setBundleHold(reason) {
+      if (!disposed) engine.setHold(reason);
+    },
     dispose() {
       if (disposed) return;
       disposed = true;

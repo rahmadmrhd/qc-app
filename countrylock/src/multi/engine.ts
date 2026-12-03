@@ -74,8 +74,13 @@ export interface MultiEngine {
   addCredential(c: Credential): void;
   /** Serial yang sudah ada di draft (didorong renderer tiap draft berubah). */
   setRegistered(serials: string[]): void;
-  /** Alasan inject ditahan (draft penuh/rusak/belum termuat) atau `null`. */
+  /** Alasan inject ditahan oleh draft (penuh/rusak/belum termuat) atau `null`; didorong renderer. */
   setBlocked(reason: string | null): void;
+  /**
+   * Alasan inject ditahan oleh proses utama sendiri (unduhan bundel) atau `null`. Sumber kedua pada penahan yang sama
+   * dengan `setBlocked`: menahan bila salah satu terisi, dan melepas satu tak melepas yang lain.
+   */
+  setHold(reason: string | null): void;
   /**
    * Antre inject satu perangkat (`ready` atau `failed` = Retry). Pada perangkat `waiting` yang kredensialnya sudah habis,
    * aksi yang sama berarti "coba ulang kredensial dari awal" (pemicu Retry manual di spek). Ditolak saat diblokir atau
@@ -244,6 +249,7 @@ export function createMultiEngine(ports: MultiPorts): MultiEngine {
   let concurrency = 4;
   let autoInject = false;
   let blockedReason: string | null = null;
+  let holdReason: string | null = null;
   let notice = '';
   let queue: Credential[] = [];
   let baseCred: Credential | null = null;
@@ -277,7 +283,7 @@ export function createMultiEngine(ports: MultiPorts): MultiEngine {
     const devices = run ? [...run.devices.values()] : [];
     return {
       running: run !== null,
-      blockedReason,
+      blockedReason: activeBlock(),
       queueStopped: run?.queueStopped ?? false,
       autoInject,
       // Selalu pilihan operator (renderer menyimpannya); pembatasan Tipe tampil terpisah lewat `parallel`.
@@ -374,9 +380,12 @@ export function createMultiEngine(ports: MultiPorts): MultiEngine {
     }
   }
 
-  /** Alasan inject ditahan: blokir draft dari renderer (draft penuh/rusak/belum termuat). */
+  /**
+   * Alasan inject ditahan: unduhan bundel dari proses utama (didahulukan, karena juga menonaktifkan Mulai di UI) atau
+   * blokir draft dari renderer (penuh/rusak/belum termuat). Dua sumber, satu penahan.
+   */
   function activeBlock(): string | null {
-    return blockedReason;
+    return holdReason ?? blockedReason;
   }
 
   function live(r: Run, d: DeviceRecord, signal?: AbortSignal): boolean {
@@ -928,7 +937,7 @@ export function createMultiEngine(ports: MultiPorts): MultiEngine {
     });
   }
 
-  /** Perangkat kembali `ready` karena blokir draft; diantre lagi (dengan asal yang sama) saat blokir dicabut. */
+  /** Perangkat kembali `ready` karena penahan; diantre lagi (dengan asal yang sama) saat penahan dicabut. */
   function holdForBlock(r: Run, d: DeviceRecord, job: InjectJob): void {
     r.heldByBlock.set(d.mac, !job.auto);
     backToReady(d, `Ditahan: ${activeBlock() ?? 'draft'}`);
@@ -1060,7 +1069,7 @@ export function createMultiEngine(ports: MultiPorts): MultiEngine {
     }
   }
 
-  /** Menerapkan alasan tahan yang berlaku (blokir draft) pada antrean yang ada. */
+  /** Menerapkan alasan tahan yang berlaku (unduhan bundel atau draft) pada antrean yang ada. */
   function applyBlock(): void {
     const r = run;
     if (!r) return;
@@ -1199,6 +1208,12 @@ export function createMultiEngine(ports: MultiPorts): MultiEngine {
 
     setBlocked(reason) {
       blockedReason = reason;
+      applyBlock();
+      scheduleEmit();
+    },
+
+    setHold(reason) {
+      holdReason = reason;
       applyBlock();
       scheduleEmit();
     },

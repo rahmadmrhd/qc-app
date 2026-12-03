@@ -386,10 +386,10 @@ describe('Tipe batch boleh paralel atau tidak (dibaca proses utama)', () => {
   ])(
     'katalog parallelInject %s: paling banyak %i inject walau Concurrent 32',
     async (parallel, most) => {
-      const asked: string[] = [];
+      const asked: unknown[] = [];
       const { host, fake } = setup({
-        isParallelTipe: (itemId) => {
-          asked.push(itemId);
+        isParallelTipe: (itemId, batch) => {
+          asked.push([itemId, batch.brandId, batch.firmwareCode, batch.firmwares.length > 0]);
           return parallel;
         },
       });
@@ -399,7 +399,7 @@ describe('Tipe batch boleh paralel atau tidak (dibaca proses utama)', () => {
       await host.handle('multiInjectAll', []);
       await host.handle('multiSetConcurrency', [32]);
       await fake.advance(0);
-      expect(asked).toEqual(['item-1']);
+      expect(asked).toEqual([['item-1', UBIQUITI_BRAND_ID, 'WA', true]]);
       expect(fake.calls.inject.filter((call) => !call.settled)).toHaveLength(most);
       host.dispose();
     },
@@ -427,6 +427,69 @@ describe('Tipe batch boleh paralel atau tidak (dibaca proses utama)', () => {
     await stopped;
     await host.handle('multiStart', [startCfg()]);
     expect(host.isRunning()).toBe(true);
+    host.dispose();
+  });
+});
+
+describe('penahan unduhan bundel di proses utama', () => {
+  const HOLD = 'Bundel sedang diunduh';
+  const TWO = [
+    { ip: '192.168.88.10', mac: '58:D6:1F:0E:4E:01' },
+    { ip: '192.168.88.11', mac: '58:D6:1F:0E:4E:02' },
+  ];
+  const pending = (fake: ReturnType<typeof setup>['fake']) =>
+    fake.calls.inject.filter((call) => !call.settled);
+
+  test('unduhan yang mulai tanpa renderer menahan inject di batch berjalan; berakhir melepasnya', async () => {
+    const { host, fake } = setup();
+    fake.state.leases = TWO;
+    await host.handle('multiStart', [startCfg()]);
+    await fake.advance(0);
+    host.setBundleHold(HOLD);
+    await host.handle('multiInjectAll', []);
+    await fake.advance(0);
+    expect(pending(fake)).toHaveLength(0);
+    expect(((await host.handle('multiSnapshot', [])) as MultiSnapshot).blockedReason).toBe(HOLD);
+    host.setBundleHold(null);
+    await host.handle('multiInjectAll', []);
+    await fake.advance(0);
+    expect(pending(fake)).toHaveLength(2);
+    host.dispose();
+  });
+
+  test('unduhan yang mulai sebelum batch dimulai menahan Auto Inject; lepas = lanjut', async () => {
+    const { host, fake } = setup();
+    fake.state.leases = TWO;
+    host.setBundleHold(HOLD);
+    await host.handle('multiStart', [startCfg({ autoInject: true })]);
+    await fake.advance(0);
+    expect(pending(fake)).toHaveLength(0);
+    host.setBundleHold(null);
+    await fake.advance(0);
+    expect(pending(fake)).toHaveLength(2);
+    host.dispose();
+  });
+
+  test('melepas unduhan tidak melepas blokir draft dari renderer, dan sebaliknya', async () => {
+    const { host, fake } = setup();
+    fake.state.leases = TWO;
+    await host.handle('multiStart', [startCfg()]);
+    await fake.advance(0);
+    await host.handle('multiSetBlocked', ['Draft penuh']);
+    host.setBundleHold(HOLD);
+    host.setBundleHold(null);
+    await host.handle('multiInjectAll', []);
+    await fake.advance(0);
+    expect(pending(fake)).toHaveLength(0);
+    host.setBundleHold(HOLD);
+    await host.handle('multiSetBlocked', [null]);
+    await host.handle('multiInjectAll', []);
+    await fake.advance(0);
+    expect(pending(fake)).toHaveLength(0);
+    host.setBundleHold(null);
+    await host.handle('multiInjectAll', []);
+    await fake.advance(0);
+    expect(pending(fake)).toHaveLength(2);
     host.dispose();
   });
 });

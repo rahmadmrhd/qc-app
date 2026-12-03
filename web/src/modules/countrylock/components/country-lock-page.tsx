@@ -1,4 +1,5 @@
 import type { QcBridge } from '@countrylock/bridge-contract';
+import { bundleBlockerOf } from '@countrylock/bundle-hold';
 import type { Brand } from '@countrylock/script-template';
 import { canInject } from '@countrylock/session-machine';
 import { ClipboardList, KeyRound, RefreshCw, TriangleAlert } from 'lucide-react';
@@ -24,7 +25,6 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Label } from '@/components/ui/label';
 import { isAuthenticated } from '@/modules/auth/session';
 import { AUTO_INJECT_WARNING } from '../lib/auto-inject';
-import { bundleBlockerOf } from '../lib/bundle-hold';
 import { bundleErrorMessage } from '../lib/bundle-messages';
 import { DRIVER_LABEL, driversOf, firmwaresOf } from '../lib/bundle-profile';
 import { tipeBrandIdOf, tipeOptionsFor } from '../lib/type-firmware';
@@ -97,7 +97,7 @@ export function CountryLockPage({
   const [mode, setMode] = useState<'single' | 'multi'>('single');
   // Multi hidup di proses utama (jembatan v9); `useMulti` tetap terpasang di semua mode agar peristiwa inject yang belum
   // dicatat selalu sampai ke draft, juga setelah batch dihentikan.
-  const multi = useMulti(bridge, draft, { status: bundleStatus, loading });
+  const multi = useMulti(bridge, draft);
   const multiRunning = multi.snapshot?.running === true;
   const multiAvailable =
     multi.supported && bundle !== null && driversOf(bundle).includes('ubiquiti');
@@ -240,7 +240,11 @@ export function CountryLockPage({
               bundle={bundle}
               catalog={catalog.snapshot?.catalog ?? null}
               multi={multi}
-              injectBlocker={draft.status === 'loading' ? null : injectBlocker}
+              injectBlocker={
+                // Draft masih dimuat: alasan draft belum berarti, tetapi kunci unduhan tetap harus terlihat
+                // (Mulai ikut nonaktif karenanya).
+                draft.status === 'loading' ? bundleBlockerOf(bundleStatus) : injectBlocker
+              }
               startHeld={bundleBlockerOf(bundleStatus) !== null}
             />
           ) : (

@@ -434,17 +434,30 @@ describe('Multi dikunci selama bundel diunduh', () => {
     expect(screen.queryByText(`Inject ditahan: ${HOLD}`)).toBeNull();
   });
 
-  test('batch berjalan: mesin diberi alasan unduhan, Hentikan tetap bisa, dilepas saat selesai', async () => {
+  test('batch berjalan: renderer tak mendorong alasan unduhan (mesin memantaunya sendiri); Hentikan tetap bisa', async () => {
     const bridge = await openMulti();
     await startMulti(bridge);
     await startDownload(bridge);
-    await waitFor(() => expect(callsOf(bridge, 'setBlocked').at(-1)?.args).toEqual([HOLD]));
+    // Alasan dari mesin (snapshot) tampil; renderer tidak menjadi pengirimnya.
+    act(() => bridge.emitMulti({ blockedReason: HOLD }));
     expect(await screen.findByText(`Inject ditahan: ${HOLD}`)).toBeInTheDocument();
+    expect(callsOf(bridge, 'setBlocked').some((call) => call.args[0] === HOLD)).toBe(false);
     expect(screen.getByRole('button', { name: 'Hentikan' })).toBeEnabled();
     expect(screen.getByRole('button', { name: 'Cancel All' })).toBeEnabled();
-    act(() => bridge.emitBundle({ state: 'ok', phase: null }));
-    await waitFor(() => expect(callsOf(bridge, 'setBlocked').at(-1)?.args).toEqual([null]));
+    act(() => bridge.emitMulti({ blockedReason: null }));
     await waitFor(() => expect(screen.queryByText(`Inject ditahan: ${HOLD}`)).toBeNull());
+  });
+
+  test('draft masih dimuat: alasan unduhan tetap terlihat selagi Mulai nonaktif', async () => {
+    const bridge = bridgeWith({ draft: { load: () => new Promise(() => undefined) } });
+    renderPage(bridge);
+    await userEvent.click(await screen.findByRole('button', { name: 'Multi-Device' }));
+    await screen.findByRole('button', { name: 'Mulai' });
+    act(() => bridge.emitBundle({ state: 'syncing', phase: 'download' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Jalankan di background' }));
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+    expect(screen.getByRole('button', { name: 'Mulai' })).toBeDisabled();
+    expect(screen.getByText(`Inject ditahan: ${HOLD}`)).toBeInTheDocument();
   });
 });
 

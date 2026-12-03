@@ -11,6 +11,7 @@ import type {
   InjectResult,
   QcBridge,
 } from '@countrylock/bridge-contract';
+import { bundleBlockerOf } from '@countrylock/bundle-hold';
 import type { DeviceInfo } from '@countrylock/device-info';
 import { nextPingDelayMs, type PingKind } from '@countrylock/inject-plan';
 import type { Brand } from '@countrylock/script-template';
@@ -25,7 +26,6 @@ import type { ClProfile } from '@shared/countrylock-bundle';
 import type { CatalogItemDto } from '@shared/desktop-catalog';
 import { normalizeSerial, SERIAL_LIMITS } from '@shared/serials';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { bundleBlockerOf } from './lib/bundle-hold';
 import { effectiveProfile, firmwaresOf } from './lib/bundle-profile';
 import { appendLog, isCredentialFailure, safeErrorMessage, safeLine } from './lib/safe-text';
 import {
@@ -136,8 +136,9 @@ export function draftBlockerOf(draft: DraftRows): string | null {
 }
 
 /**
- * SATU penahan inject untuk kedua mode: unduhan bundel lebih dulu (ia juga menonaktifkan Mulai Multi, jadi alasannya harus
- * terlihat), lalu draft.
+ * Penahan inject yang terlihat di renderer (mode tunggal dan panel Multi sebelum batch): unduhan bundel lebih dulu (ia juga
+ * menonaktifkan Mulai Multi, jadi alasannya harus terlihat), lalu draft. Ke mesin Multi renderer hanya mendorong blokir
+ * draft; alasan unduhan dipasang proses utama sendiri.
  */
 export function blockerOf(draft: DraftRows, bundleStatus: BundleStatus | null): string | null {
   return bundleBlockerOf(bundleStatus) ?? draftBlockerOf(draft);
