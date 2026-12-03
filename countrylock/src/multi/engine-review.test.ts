@@ -1108,6 +1108,38 @@ describe('engine: Auto Inject tak mengulang perangkat yang dibatalkan operator',
     await engine.stop();
   });
 
+  test.each([
+    ['antrean biasa', (_engine: Engine) => undefined],
+    ['antrean yang sedang ditahan', (engine: Engine) => engine.setHold('Bundel sedang diunduh')],
+  ])('Stop Antrean lalu Cancel All menandai yang dijeda (%s)', async (_label, before) => {
+    const { f, engine } = await queuedBehind(2);
+    before(engine);
+    engine.stopQueue();
+    engine.cancelAll();
+    await f.advance(0);
+    engine.setHold(null);
+    engine.setAutoInject(true);
+    await f.advance(5000);
+    expect(f.calls.inject).toHaveLength(1);
+    expect(device(engine, B)).toMatchObject({ status: 'ready', message: MSG_QUEUE_CANCELLED });
+    await engine.stop();
+  });
+
+  test('antrean yang sudah dilanjutkan tak lagi dianggap dijeda oleh Cancel All', async () => {
+    const { f, engine } = await queuedBehind(2);
+    engine.stopQueue();
+    engine.setRegistered([serialOfIp(IPS[1] as string)]);
+    engine.setAutoInject(true); // melanjutkan antrean; B terdaftar sehingga tak diantre lagi
+    engine.cancelAll();
+    await f.advance(0);
+    engine.setRegistered([]);
+    engine.setAutoInject(true);
+    await f.advance(0);
+    expect(f.calls.inject).toHaveLength(2);
+    expect(f.calls.inject[1]?.ip).toBe(IPS[1] as string);
+    await engine.stop();
+  });
+
   test('pembatalan oleh penahan tidak menandai: antrean Auto Inject jalan lagi setelah lepas', async () => {
     const { f, engine } = await queuedBehind(2);
     engine.setHold('Bundel sedang diunduh');

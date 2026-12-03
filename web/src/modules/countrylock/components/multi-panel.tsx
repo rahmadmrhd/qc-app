@@ -103,6 +103,7 @@ export function MultiPanel({
           {running && snapshot?.queueStopped ? (
             <p role="status" className="text-sm text-warning-text">
               Antrean sedang berhenti: tekan Inject All atau nyalakan Auto Inject untuk melanjutkan.
+              Perangkat yang dibatalkan hanya diulang lewat Retry atau Inject All.
             </p>
           ) : null}
           {multi.error ? (

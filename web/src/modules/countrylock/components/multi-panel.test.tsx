@@ -590,6 +590,9 @@ describe('tabel perangkat', () => {
     });
     expect(await screen.findByText('Antrian sedang dihentikan operator')).toBeInTheDocument();
     expect(screen.getByText(/Inject ditahan: Draft penuh/)).toBeInTheDocument();
+    expect(
+      screen.getByText(/Perangkat yang dibatalkan hanya diulang lewat Retry atau Inject All\./),
+    ).toBeInTheDocument();
   });
 });
 

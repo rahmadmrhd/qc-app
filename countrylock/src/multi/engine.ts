@@ -93,7 +93,10 @@ export interface MultiEngine {
   injectAll(): void;
   /** Menghentikan antrean: yang `queued` dibatalkan, yang `injecting` dibiarkan selesai. */
   stopQueue(): void;
-  /** Seperti `stopQueue` lalu membatalkan juga yang `injecting`; semuanya diperlakukan seperti `cancelDevice`. */
+  /**
+   * Seperti `stopQueue` lalu membatalkan juga yang `injecting`; semuanya, termasuk yang lebih dulu dijeda `stopQueue`,
+   * diperlakukan seperti `cancelDevice`.
+   */
   cancelAll(): void;
   /**
    * Masih ada inject yang berjalan atau antre, TERMASUK setiap sesi inject yang promise port-nya belum selesai (juga yang
@@ -196,6 +199,8 @@ interface Run {
    * operator meminta inject lagi, atau injectnya ternyata sukses.
    */
   cancelledMacs: Set<string>;
+  /** MAC yang pekerjaannya dijeda Stop Antrean; dikosongkan saat antrean dilanjutkan. Cancel All membatalkannya. */
+  pausedMacs: Set<string>;
   readSeq: number;
   appliedSeq: number;
   /** Satu pembacaan lease segar pada satu waktu; pemindaian dan verifikasi inject bergabung ke yang sedang berjalan. */
@@ -1168,13 +1173,14 @@ export function createMultiEngine(ports: MultiPorts): MultiEngine {
   }
 
   /**
-   * Pembatalan oleh OPERATOR atas pekerjaan inject satu perangkat: job antre atau berjalan, antrean yang sedang ditahan,
-   * atau percobaan ulang yang terjadwal. Hanya jalur ini yang menandai `cancelledMacs`; pembatalan oleh penahan, Stop
-   * Antrean, pencabutan lease, dan `stop()` tidak.
+   * Pembatalan oleh OPERATOR atas pekerjaan inject satu perangkat: job antre atau berjalan, antrean yang sedang ditahan
+   * atau dijeda Stop Antrean, atau percobaan ulang yang terjadwal. Hanya jalur ini yang menandai `cancelledMacs`;
+   * pembatalan oleh penahan, Stop Antrean saja, pencabutan lease, dan `stop()` tidak.
    */
   function cancelByOperator(r: Run, mac: string): void {
     const held = r.heldByBlock.delete(mac);
-    const waiting = held || r.autoRetry.has(mac);
+    const paused = r.pausedMacs.delete(mac);
+    const waiting = held || paused || r.autoRetry.has(mac);
     const job = r.jobs.get(mac);
     const d = r.devices.get(mac);
     // Record yang sudah dibuang registri tak terlihat operator, jadi tak ditandai walau job-nya belum selesai.
@@ -1182,6 +1188,12 @@ export function createMultiEngine(ports: MultiPorts): MultiEngine {
     r.cancelledMacs.add(mac);
     if (job) cancelJob(r, d, MSG_QUEUE_CANCELLED);
     else if (d.status === 'ready') backToReady(d, MSG_QUEUE_CANCELLED);
+  }
+
+  /** Mencabut Stop Antrean; yang tadinya dijeda tak lagi dianggap dijeda. */
+  function resumeQueue(r: Run): void {
+    r.queueStopped = false;
+    r.pausedMacs.clear();
   }
 
   /** Menerapkan alasan tahan yang berlaku (unduhan bundel atau draft) pada antrean yang ada. */
@@ -1236,6 +1248,7 @@ export function createMultiEngine(ports: MultiPorts): MultiEngine {
         sessionMacs: new Set(),
         sessionSerials: new Set(),
         cancelledMacs: new Set(),
+        pausedMacs: new Set(),
         readSeq: 0,
         appliedSeq: 0,
         reading: null,
@@ -1287,7 +1300,7 @@ export function createMultiEngine(ports: MultiPorts): MultiEngine {
       autoInject = on;
       if (on && run) {
         // Menyalakan Auto Inject mencabut penghentian antrean (L4.5) dan menyapu perangkat yang sudah `ready`.
-        run.queueStopped = false;
+        resumeQueue(run);
         clearNoticeIfHold();
         autoSweep(run);
       }
@@ -1376,7 +1389,7 @@ export function createMultiEngine(ports: MultiPorts): MultiEngine {
     injectAll() {
       const r = run;
       if (!r) return;
-      r.queueStopped = false;
+      resumeQueue(r);
       clearNoticeIfHold();
       const block = activeBlock();
       if (block !== null) {
@@ -1397,10 +1410,15 @@ export function createMultiEngine(ports: MultiPorts): MultiEngine {
       const r = run;
       if (!r) return;
       r.queueStopped = true;
+      // Dicatat sebelum `heldByBlock` dikosongkan: Cancel All sesudahnya harus tahu siapa yang sedang dijeda.
+      for (const mac of [...r.heldByBlock.keys(), ...r.autoRetry]) r.pausedMacs.add(mac);
       r.heldByBlock.clear();
       for (const d of [...r.devices.values()]) {
         const job = r.jobs.get(d.mac);
-        if (job && job.phase === 'queued') cancelJob(r, d, MSG_QUEUE_CANCELLED);
+        if (job && job.phase === 'queued') {
+          r.pausedMacs.add(d.mac);
+          cancelJob(r, d, MSG_QUEUE_CANCELLED);
+        }
       }
       scheduleEmit();
     },
@@ -1409,7 +1427,12 @@ export function createMultiEngine(ports: MultiPorts): MultiEngine {
       const r = run;
       if (!r) return;
       r.queueStopped = true;
-      const pending = new Set([...r.jobs.keys(), ...r.heldByBlock.keys(), ...r.autoRetry]);
+      const pending = new Set([
+        ...r.jobs.keys(),
+        ...r.heldByBlock.keys(),
+        ...r.pausedMacs,
+        ...r.autoRetry,
+      ]);
       for (const mac of pending) cancelByOperator(r, mac);
       scheduleEmit();
     },
