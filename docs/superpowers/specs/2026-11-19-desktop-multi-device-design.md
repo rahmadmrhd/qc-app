@@ -21,8 +21,8 @@ Pemilik produk ingin desktop QC setara aplikasi WPF lama (G2 spek induk, "fitur 
 Sebagian rumusan di bawah tidak lagi sesuai kode; rujukan yang berlaku `2026-11-28-country-lock-sync-bundel-design.md` (catatan fase 2).
 
 - Tombol "Siapkan bridge router", kanal `multi.prepareBridge`, port `ensureBridgePorts()`, dan blokir dua arah yang menyertainya (dua butir keputusan 2026-11-19 tentang bridge di atas, §1, §2, §3) **dibuang di fase 2**; bridge Multi disiapkan manual di router sampai klien REST untuk bridge dibangun (fase 5). **Disetujui pemilik produk 2026-12-03** (spek bundel §9 butir 20).
-- **Satu per satu untuk Tipe tanpa "Boleh inject paralel"** (keputusan pemilik 2026-12-03, spek bundel §9 butir 17): batas concurrency 1-32 di bawah hanya berlaku bila Tipe batch dicentang. Penanda `parallel` diisi proses utama dari katalog lokal, tidak diterima dari renderer.
-- **Inject ditahan selama bundel diunduh** (keputusan pemilik 2026-12-03, spek bundel §9 butir 18): alasannya dikirim lewat `setBlocked` yang sama dengan blokir draft (alasan bundel didahulukan selama berlaku).
+- **Satu per satu untuk Tipe tanpa "Boleh inject paralel"** (keputusan pemilik 2026-12-03, spek bundel §9 butir 17): batas concurrency 1-32 di bawah hanya berlaku bila Tipe batch dicentang. Penanda `parallel` diisi proses utama dari katalog lokal, tidak diterima dari renderer; Tipe yang disebut harus cocok dengan Merk dan firmware batch, selain itu satu per satu. Batas pada inject yang dibatalkan (masa tenggang 30 dtk) tercatat di spek bundel, catatan fase 2.
+- **Inject ditahan selama bundel diunduh** (keputusan pemilik 2026-12-03, spek bundel §9 butir 18): proses utama menahan mesin dari status sinkronnya sendiri (`setHold`), sebagai sumber kedua pada penahan yang sama dengan blokir draft dari renderer (`setBlocked`); alasan bundel didahulukan selama berlaku, dan lepasnya yang satu tidak melepas yang lain.
 - Pengaturan, kredensial bawaan, dan skrip Multi tidak lagi dari `config.QC` atau paket skrip, melainkan dari profil Merk berdriver `ubiquiti` di bundel aktif; konfigurasi mulai membawa `brandId` Tipe.
 
 ## Tujuan
