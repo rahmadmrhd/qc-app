@@ -1,7 +1,8 @@
 import type { QcBridge } from '@countrylock/bridge-contract';
+import { bundleBlockerOf } from '@countrylock/bundle-hold';
 import type { Brand } from '@countrylock/script-template';
 import { canInject } from '@countrylock/session-machine';
-import { ClipboardList, FolderOpen, KeyRound, TriangleAlert } from 'lucide-react';
+import { ClipboardList, KeyRound, RefreshCw, TriangleAlert } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { LinkField } from '@/components/link-field';
 import { HeadroomBar, HeadroomFrame } from '@/components/page/headroom-bar';
@@ -24,18 +25,23 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Label } from '@/components/ui/label';
 import { isAuthenticated } from '@/modules/auth/session';
 import { AUTO_INJECT_WARNING } from '../lib/auto-inject';
-import { tipeOptionsFor } from '../lib/type-firmware';
+import { bundleErrorMessage } from '../lib/bundle-messages';
+import { DRIVER_LABEL, driversOf, firmwaresOf } from '../lib/bundle-profile';
+import { tipeBrandIdOf, tipeOptionsFor } from '../lib/type-firmware';
 import { useCatalog } from '../use-catalog';
 import { useCountryLock } from '../use-country-lock';
 import { useDraftRows } from '../use-draft-rows';
 import { useInjectTarget } from '../use-inject-target';
 import { useMulti } from '../use-multi';
+import { BundleEmptyState } from './bundle-empty-state';
+import { BundleSyncDialog } from './bundle-sync-dialog';
 import { CatalogSyncButton } from './catalog-sync-button';
 import { CredentialDialog } from './credential-dialog';
 import { DraftSummary } from './draft-summary';
 import { InjectProgressDialog } from './inject-progress-dialog';
 import { MultiPanel } from './multi-panel';
 import { RecordDialog } from './record-dialog';
+import { UpdateAppButton } from './update-app-button';
 
 export { AUTO_INJECT_WARNING };
 
@@ -74,12 +80,13 @@ export function CountryLockPage({
   const draft = useDraftRows(bridge);
   const {
     state,
-    pkg,
+    bundle,
+    bundleStatus,
+    profile,
     info,
     tipe,
     log,
     loading,
-    loadError,
     progress,
     credentialPrompt,
     injectBlocker,
@@ -92,7 +99,8 @@ export function CountryLockPage({
   // dicatat selalu sampai ke draft, juga setelah batch dihentikan.
   const multi = useMulti(bridge, draft);
   const multiRunning = multi.snapshot?.running === true;
-  const multiAvailable = multi.supported && pkg?.config.brands.ubiquiti !== undefined;
+  const multiAvailable =
+    multi.supported && bundle !== null && driversOf(bundle).includes('ubiquiti');
   const activeMode = multiAvailable ? mode : 'single';
   // Jendela dimuat ulang di tengah batch: kembali ke tampilan Multi.
   useEffect(() => {
@@ -103,7 +111,7 @@ export function CountryLockPage({
   const target = useInjectTarget(catalog.snapshot?.catalog ?? null, tipe?.id ?? null);
   // Tipe hanya ada bila katalog aktif di build ini; tanpa itu Merk dan Firmware dipilih manual seperti biasa.
   const showTipe = catalog.supported && catalog.status?.state !== 'disabled';
-  // BU/Lokasi ikut katalog offline (UI ini hanya berjalan di jembatan v8 ke atas, `UI_MIN_BRIDGE_VERSION`).
+  // BU/Lokasi ikut katalog offline.
   const showTarget = showTipe;
   // Semua field yang berlaku wajib terisi sebelum inject, termasuk Auto Inject (keputusan pemilik 2026-11-18).
   const missing = [
@@ -129,15 +137,17 @@ export function CountryLockPage({
   }
 
   if (loading) {
-    return <p className="p-4 text-sm text-muted-foreground">Memuat paket skrip...</p>;
+    return <p className="p-4 text-sm text-muted-foreground">Memuat bundel Country Lock...</p>;
   }
 
-  const brandEntries = pkg ? Object.values(pkg.config.brands) : [];
-  const brandConfig = state.brand ? pkg?.config.brands[state.brand] : undefined;
-  const missingDeviceIp = brandConfig !== undefined && brandConfig.single.ip === '';
+  const drivers = driversOf(bundle);
+  const brandConfig = state.brand ? profile : null;
+  const deviceIp = profile?.modes.single.ip ?? '';
+  const missingDeviceIp = brandConfig !== null && deviceIp === '';
+  const syncError = bundleStatus && bundle ? bundleErrorMessage(bundleStatus) : null;
   const catalogItems = catalog.snapshot?.catalog.items ?? [];
-  const tipeItems = tipeOptionsFor(catalogItems, state.brand);
-  // Firmware dikunci hanya bila Tipe terpilih punya firmware yang ada di paket (aplikasi lama).
+  const tipeItems = tipeOptionsFor(catalogItems, state.brand, bundle);
+  // Firmware dikunci hanya bila Tipe terpilih punya firmware yang ada di bundel (aplikasi lama).
   const firmwareLocked = tipe?.application.ok === true;
   const catalogReady = catalog.snapshot !== null;
 
@@ -146,11 +156,33 @@ export function CountryLockPage({
     <HeadroomFrame className="w-full gap-4">
       <HeadroomBar className="pt-1 pb-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h1 className="text-xl font-semibold">Country Lock</h1>
+          <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+            <h1 className="text-xl font-semibold">Country Lock</h1>
+            {bundle ? (
+              <span className="text-xs text-muted-foreground">Bundel nomor {bundle.number}</span>
+            ) : null}
+            {/* Tombol manual (memaksa sinkron); tanpa bundel tombolnya ada di keadaan kosong. */}
+            {bundle && bundleStatus?.state !== 'disabled' ? (
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                color="primary"
+                className="self-center"
+                disabled={bundleStatus?.state === 'syncing'}
+                onClick={actions.syncBundle}
+              >
+                <RefreshCw
+                  className={bundleStatus?.state === 'syncing' ? 'animate-spin' : undefined}
+                />
+                {bundleStatus?.state === 'syncing' ? 'Menyinkronkan...' : 'Sinkronkan sekarang'}
+              </Button>
+            ) : null}
+          </div>
           <div className="flex items-center gap-2">
             {/* Sinkron data offline hanya relevan di halaman ini (keputusan pemilik 2026-11-18). */}
             <CatalogSyncButton bridge={bridge} />
-            {pkg && multiAvailable ? (
+            {bundle && multiAvailable ? (
               <fieldset className="m-0 flex min-w-0 items-center gap-1 border-0 p-0">
                 <legend className="sr-only">Mode</legend>
                 <Button
@@ -180,63 +212,40 @@ export function CountryLockPage({
                 ) : null}
               </fieldset>
             ) : null}
-            {pkg ? (
-              <Button type="button" variant="outline" color="primary" onClick={actions.chooseDir}>
-                <FolderOpen />
-                Ganti folder paket
-              </Button>
-            ) : null}
           </div>
         </div>
       </HeadroomBar>
 
-      {loadError ? (
-        <Alert color="destructive" icon={false}>
-          <TriangleAlert />
-          <AlertTitle>Paket tidak dapat dimuat</AlertTitle>
-          <AlertDescription>{loadError}</AlertDescription>
-        </Alert>
-      ) : null}
-
-      {!pkg ? (
-        <Card>
-          <CardHeader>
-            <CardTitle>Belum ada paket skrip</CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-3">
-            <p className="text-sm text-muted-foreground">
-              Pilih folder yang berisi <code>config.QC</code> beserta folder skrip per merk
-              (misalnya hasil unduhan dari server).
-            </p>
-            <Button type="button" onClick={actions.chooseDir}>
-              <FolderOpen />
-              Pilih folder paket
-            </Button>
-          </CardContent>
-        </Card>
+      {!bundle ? (
+        <BundleEmptyState bridge={bridge} status={bundleStatus} onSync={actions.syncBundle} />
       ) : (
         <>
-          {pkg.missing.length > 0 ? (
-            <Alert color="destructive" icon={false}>
+          {syncError ? (
+            <Alert color="warning" icon={false}>
               <TriangleAlert />
-              <AlertTitle>Berkas skrip tidak ditemukan</AlertTitle>
-              <AlertDescription>{pkg.missing.join(', ')}</AlertDescription>
-            </Alert>
-          ) : null}
-          {pkg.warnings.length > 0 ? (
-            <Alert>
-              <TriangleAlert />
-              <AlertTitle>Peringatan konfigurasi</AlertTitle>
-              <AlertDescription>{pkg.warnings.join('; ')}</AlertDescription>
+              <AlertTitle>Sinkron bundel belum berhasil</AlertTitle>
+              <AlertDescription>
+                {syncError} Bundel nomor {bundle.number} tetap dipakai.
+              </AlertDescription>
+              {bundleStatus?.error === 'APP_TOO_OLD' && bridge.app ? (
+                <div className="col-start-2 pt-2">
+                  <UpdateAppButton bridge={bridge} size="sm" />
+                </div>
+              ) : null}
             </Alert>
           ) : null}
 
           {activeMode === 'multi' ? (
             <MultiPanel
-              pkg={pkg}
+              bundle={bundle}
               catalog={catalog.snapshot?.catalog ?? null}
               multi={multi}
-              injectBlocker={draft.status === 'loading' ? null : injectBlocker}
+              injectBlocker={
+                // Draft masih dimuat: alasan draft belum berarti, tetapi kunci unduhan tetap harus terlihat
+                // (Mulai ikut nonaktif karenanya).
+                draft.status === 'loading' ? bundleBlockerOf(bundleStatus) : injectBlocker
+              }
+              startHeld={bundleBlockerOf(bundleStatus) !== null}
             />
           ) : (
             <Card className="w-full max-w-4xl">
@@ -253,9 +262,9 @@ export function CountryLockPage({
                     label="Merk"
                     placeholder="Pilih merk"
                     value={state.brand ?? ''}
-                    options={brandEntries.map((entry) => ({
-                      value: entry.brand,
-                      label: entry.label,
+                    options={drivers.map((driver) => ({
+                      value: driver,
+                      label: DRIVER_LABEL[driver],
                     }))}
                     onValueChange={(value) => actions.select(value as Brand, null)}
                     disabled={state.injecting}
@@ -287,7 +296,10 @@ export function CountryLockPage({
                     label="Firmware"
                     placeholder={brandConfig ? 'Pilih firmware' : 'Pilih merk dulu'}
                     value={state.firmwareCode ?? ''}
-                    options={(brandConfig?.firmware ?? []).map((firmware) => ({
+                    options={(state.brand
+                      ? firmwaresOf(bundle, state.brand, tipeBrandIdOf(tipe))
+                      : []
+                    ).map((firmware) => ({
                       value: firmware.code,
                       label: firmware.label || firmware.code,
                     }))}
@@ -339,7 +351,7 @@ export function CountryLockPage({
 
                 {missingDeviceIp ? (
                   <p className="text-sm text-destructive-text">
-                    IP perangkat mode tunggal belum diatur di config.QC untuk merk ini.
+                    IP perangkat mode tunggal belum diatur di bundel untuk merk ini.
                   </p>
                 ) : null}
 
@@ -352,7 +364,7 @@ export function CountryLockPage({
                   <InfoItem label="Model" value={info?.model ?? ''} />
                   <InfoItem label="Serial" value={state.serial} />
                   <InfoItem label="Negara" value={info?.country ?? ''} />
-                  <InfoItem label="Alamat" value={brandConfig?.single.ip ?? ''} />
+                  <InfoItem label="Alamat" value={deviceIp} />
                 </dl>
 
                 <div className="flex flex-wrap items-center gap-4">
@@ -429,6 +441,8 @@ export function CountryLockPage({
           )}
         </>
       )}
+
+      <BundleSyncDialog status={bundleStatus} />
 
       <AlertDialog open={confirmAuto} onOpenChange={setConfirmAuto}>
         <AlertDialogContent>

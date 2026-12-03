@@ -11,7 +11,7 @@ import {
   DRAFT_MAX_ROWS,
   MULTI_ACK_MAX,
 } from './bridge-channels';
-import type { CountryLockConfig } from './config';
+import type { BundleDto, BundleStatus } from './bundle-types';
 import type { DeviceInfo } from './device-info';
 import { isValidHost } from './host';
 import type { PingKind } from './inject-plan';
@@ -28,6 +28,8 @@ export {
   AUTH_ERROR_BRIDGE_VERSION,
   BRIDGE_CHANNELS,
   BRIDGE_VERSION,
+  BUNDLE_BRIDGE_VERSION,
+  BUNDLE_CHANGE_EVENT,
   CATALOG_BRIDGE_VERSION,
   CATALOG_CHANGE_EVENT,
   CATALOG_FILES_PATH,
@@ -46,6 +48,12 @@ export {
   UI_UPDATE_READY_EVENT,
 } from './bridge-channels';
 
+export type {
+  BundleDto,
+  BundlePhase,
+  BundleStatus,
+  BundleSyncError,
+} from './bundle-types';
 export type { MultiDeviceDto, MultiSnapshot } from './multi/snapshot';
 export type { InjectedEvent, MultiTarget } from './multi/types';
 
@@ -65,7 +73,10 @@ export interface DeviceRequest {
 
 export interface InjectRequest {
   id: string;
+  /** Driver (cara inject). */
   brand: Brand;
+  /** Identitas Merk (Data Item) di bundel; memilih profil bila ada lebih dari satu berdriver sama. Tanpa ini: profil pertama. */
+  brandId?: string;
   firmwareCode: string;
   target: { ip: string; username: string; password: string };
 }
@@ -79,14 +90,6 @@ export interface InjectResult {
 export interface InjectProgressDto {
   stage: 'connecting' | 'sending' | 'running' | 'completed' | 'failed' | 'cancelled';
   message: string;
-}
-
-/** Paket skrip untuk renderer: isi skrip TIDAK dikirim, kata sandi server dikosongkan. */
-export interface PackageDto {
-  dir: string;
-  config: CountryLockConfig;
-  missing: string[];
-  warnings: string[];
 }
 
 export type DeviceInfoResult =
@@ -148,10 +151,11 @@ export interface CatalogSnapshot {
 }
 
 /**
- * Konfigurasi mode Multi dari renderer: kredensial dasar TIDAK ikut (proses utama membacanya dari paket skrip aktif,
- * merk selalu Ubiquiti), jadi sandi tak pernah lewat renderer.
+ * Konfigurasi mode Multi dari renderer: kredensial dasar TIDAK ikut (proses utama membacanya dari profil Merk di bundel
+ * aktif: driver selalu ubiquiti, `brandId` memilih Merknya, tanpa itu profil pertama), jadi sandi tak pernah lewat renderer.
+ * `parallel` juga tak ikut: proses utama mencari Tipe `target.itemId` di katalognya sendiri.
  */
-export type MultiStartDto = Omit<MultiStartConfig, 'base'>;
+export type MultiStartDto = Omit<MultiStartConfig, 'base' | 'parallel'>;
 
 export interface MultiCredentialDto {
   username: string;
@@ -169,9 +173,20 @@ export interface UpdateNowResult {
 
 export interface QcBridge {
   version: number;
-  package: {
-    load(): Promise<PackageDto | null>;
-    chooseDir(): Promise<PackageDto | null>;
+  /**
+   * Jembatan v12 (`BUNDLE_BRIDGE_VERSION`): bundel Country Lock aktif dari server (pengaturan, firmware); menggantikan
+   * `package`. Isi skrip dan sandi router TIDAK dikirim ke renderer (`BundleDto`).
+   */
+  bundle: {
+    /** Bundel aktif (setelah pergantian bila aman), atau `null` bila belum ada/rusak. Tak pernah melempar karena itu. */
+    get(): Promise<BundleDto | null>;
+    /**
+     * Menyinkronkan dari server; mengembalikan status akhir. `force` = tombol manual (melewati jarak minimum 30 dtk);
+     * tanpa `force` = pemicu otomatis (mis. halaman dibuka).
+     */
+    sync(options?: { force?: boolean }): Promise<BundleStatus>;
+    status(): Promise<BundleStatus>;
+    onChange(listener: (status: BundleStatus) => void): () => void;
   };
   device: {
     ping(host: string): Promise<PingResult>;
@@ -254,7 +269,6 @@ export interface QcBridge {
     setBlocked(reason: string | null): Promise<void>;
     /** Serial yang sudah ada di draft (sumber kebenaran = tabel draft di renderer). */
     setRegistered(serials: readonly string[]): Promise<void>;
-    prepareBridge(): Promise<{ ok: boolean; message: string }>;
     snapshot(): Promise<MultiSnapshot>;
     /** Peristiwa inject sukses yang belum di-ack; dikirim ulang sampai `ackInjected`. */
     pendingEvents(): Promise<InjectedEvent[]>;
@@ -311,6 +325,7 @@ export const DeviceRequestSchema = z.strictObject({
 export const InjectRequestSchema = z.strictObject({
   id: InjectIdSchema,
   brand: BrandSchema,
+  brandId: plain(100).optional(),
   firmwareCode: plain(100),
   target: z.strictObject({
     ip: HostSchema,
@@ -377,6 +392,7 @@ const ExcludeIpSchema = z
 
 export const MultiStartSchema = z.strictObject({
   firmwareCode: plain(100),
+  brandId: plain(100).optional(),
   concurrency: ConcurrencySchema,
   excludeIp: ExcludeIpSchema,
   autoInject: z.boolean(),
@@ -401,8 +417,6 @@ export const MultiCredentialSchema = z.strictObject({
  * tak perlu mengimpor zod sendiri dan agar kontrak serta validasinya satu tempat.
  */
 export const BRIDGE_ARGS = {
-  packageLoad: z.tuple([]),
-  packageChooseDir: z.tuple([]),
   devicePing: z.tuple([HostSchema]),
   deviceReadInfo: z.tuple([DeviceRequestSchema]),
   deviceReadRouterInfo: z.tuple([DeviceRequestSchema]),
@@ -420,6 +434,9 @@ export const BRIDGE_ARGS = {
   catalogGet: z.tuple([]),
   catalogRefresh: z.tuple([]),
   catalogStatus: z.tuple([]),
+  bundleGet: z.tuple([]),
+  bundleSync: z.tuple([z.strictObject({ force: z.boolean() })]),
+  bundleStatus: z.tuple([]),
   multiStart: z.tuple([MultiStartSchema]),
   multiStop: z.tuple([]),
   multiScan: z.tuple([]),
@@ -433,7 +450,6 @@ export const BRIDGE_ARGS = {
   multiAddCredential: z.tuple([MultiCredentialSchema]),
   multiSetBlocked: z.tuple([z.union([z.null(), plain(200)])]),
   multiSetRegistered: z.tuple([z.array(SerialArgSchema).max(DRAFT_MAX_ROWS)]),
-  multiPrepareBridge: z.tuple([]),
   multiSnapshot: z.tuple([]),
   multiPendingEvents: z.tuple([]),
   multiAckInjected: z.tuple([z.array(InjectIdSchema).max(MULTI_ACK_MAX)]),

@@ -362,7 +362,6 @@ describe('useMulti: aksi dan galat', () => {
       actions.cancelAll();
       actions.addCredential({ username: 'u', password: 'p' });
       actions.openWeb('AA:BB:CC:DD:EE:01');
-      await actions.prepareBridge();
       await result.current.multi.stop();
     });
     const byName = Object.fromEntries(bridge.multiCalls.map((c) => [c.name, c.args]));
@@ -373,7 +372,7 @@ describe('useMulti: aksi dan galat', () => {
     expect(byName.cancelDevice).toEqual(['AA:BB:CC:DD:EE:02']);
     expect(byName.addCredential).toEqual([{ username: 'u', password: 'p' }]);
     expect(byName.openWeb).toEqual(['AA:BB:CC:DD:EE:01']);
-    for (const name of ['injectAll', 'stopQueue', 'cancelAll', 'prepareBridge', 'stop']) {
+    for (const name of ['injectAll', 'stopQueue', 'cancelAll', 'stop']) {
       expect(byName[name]).toBeDefined();
     }
   });
@@ -400,17 +399,6 @@ describe('useMulti: aksi dan galat', () => {
       result.current.multi.actions.scan();
     });
     await waitFor(() => expect(result.current.multi.error).toBe('SSH putus'));
-  });
-
-  test('prepareBridge yang gagal melaporkan pesannya sebagai error', async () => {
-    const bridge = createFakeBridge({
-      multi: { prepareBridge: async () => ({ ok: false, message: 'Perintah gagal' }) },
-    });
-    const { result } = await setup(bridge);
-    await act(async () => {
-      await result.current.multi.actions.prepareBridge();
-    });
-    expect(result.current.multi.error).toBe('Perintah gagal');
   });
 
   test('snapshot palsu tidak memuat sandi apa pun', () => {

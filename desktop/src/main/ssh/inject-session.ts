@@ -48,7 +48,7 @@ export interface InjectOptions {
    * (`password`) selalu ikut disamarkan otomatis.
    */
   secrets?: readonly string[];
-  timeouts?: Partial<{ connectMs: number; perLineMs: number; overallMs: number }>;
+  timeouts?: Partial<{ connectMs: number; shellMs: number; perLineMs: number; overallMs: number }>;
   onProgress(p: InjectProgress): void;
   /**
    * Dipanggil tepat sebelum tiap baris skrip (bukan penanda) ditulis ke shell. Harness spike
@@ -73,7 +73,12 @@ export interface InjectOutcome {
   reason: InjectReason;
 }
 
-const DEFAULT_TIMEOUTS = { connectMs: 10_000, perLineMs: 120_000, overallMs: 300_000 };
+const DEFAULT_TIMEOUTS = {
+  connectMs: 10_000,
+  shellMs: 30_000,
+  perLineMs: 120_000,
+  overallMs: 300_000,
+};
 /** Selang baca/periksa (inventaris §3.2); data yang datang membangunkan loop lebih cepat. */
 const POLL_MS = 100;
 const SENTINEL_ANY = /__QC_INJECT_[0-9a-f]{8}__/;
@@ -96,7 +101,12 @@ function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-/** Seperti `runInject`, tetapi mengembalikan juga alasan hasil (dipakai harness spike T9). */
+/**
+ * Seperti `runInject`, tetapi mengembalikan juga alasan hasil (dipakai harness spike T9).
+ *
+ * Selalu selesai dalam waktu terbatas: mesin Multi menahan slot inject sampai promise ini selesai (keputusan pemilik
+ * 2026-12-03). Setiap tahap yang menunggu perangkat harus lewat `waitUntil` (batas waktu DAN pembatalan).
+ */
 export async function runInjectDetailed(opts: InjectOptions): Promise<InjectOutcome> {
   const limits = { ...DEFAULT_TIMEOUTS, ...opts.timeouts };
   const dropPolicy: DropPolicy = opts.dropPolicy ?? 'legacy';
@@ -193,6 +203,8 @@ export async function runInjectDetailed(opts: InjectOptions): Promise<InjectOutc
   };
 
   let stream: ClientChannel | null = null;
+  /** Sesi dibatalkan atau perangkat berhenti menjawab: sambungan diputus paksa, tanpa menunggu perangkat. */
+  let abandoned = false;
   try {
     if (cancelled) return cancelledOutcome();
 
@@ -229,12 +241,31 @@ export async function runInjectDetailed(opts: InjectOptions): Promise<InjectOutc
     if (cancelled) return cancelledOutcome();
     emit('sending', 'Mengirim script...');
 
-    // 2. Shell interaktif: pty 200x50 (inventaris §3.1).
-    const opened = await new Promise<ClientChannel | Error>((resolve) => {
-      client.shell({ term: 'qc-inject', cols: 200, rows: 50, width: 800, height: 600 }, (err, ch) =>
-        resolve(err ?? ch),
-      );
+    // 2. Shell interaktif: pty 200x50 (inventaris §3.1). Callback `shell` bisa tak pernah dipanggil (perangkat macet,
+    // juga setelah `destroy`), jadi ia hanya mengisi `shell.opened`; yang ditunggu adalah `waitUntil`.
+    const shell: { opened: ClientChannel | Error | null } = { opened: null };
+    client.shell({ term: 'qc-inject', cols: 200, rows: 50, width: 800, height: 600 }, (err, ch) => {
+      shell.opened = err ?? ch;
+      nudge();
     });
+    const shellWait = await waitUntil(
+      () => shell.opened !== null || closed,
+      Date.now() + limits.shellMs,
+    );
+    if (shellWait === 'cancelled') return cancelledOutcome();
+    if (shellWait === 'timeout') {
+      abandoned = true;
+      return finish(false, 'timeout', 'failed', 'Gagal: timeout membuka shell perangkat.');
+    }
+    const opened = shell.opened;
+    if (opened === null) {
+      return finish(
+        false,
+        'dropped',
+        'failed',
+        failureMessage('Gagal: koneksi terputus sebelum skrip selesai.'),
+      );
+    }
     if (opened instanceof Error) {
       return finish(false, 'error', 'failed', `Gagal: ${opened.message}`);
     }
@@ -346,6 +377,7 @@ export async function runInjectDetailed(opts: InjectOptions): Promise<InjectOutc
       const waited = await waitUntil(() => hits >= 2 || closed, deadline);
       if (waited === 'cancelled') return cancelledOutcome();
       if (waited === 'timeout') {
+        abandoned = true;
         return finish(
           false,
           'timeout',
@@ -363,7 +395,7 @@ export async function runInjectDetailed(opts: InjectOptions): Promise<InjectOutc
   } finally {
     opts.signal?.removeEventListener('abort', onAbort);
     try {
-      if (connected) client.end();
+      if (connected && !cancelled && !abandoned) client.end();
       else client.destroy();
     } catch {
       // Sudah tertutup.

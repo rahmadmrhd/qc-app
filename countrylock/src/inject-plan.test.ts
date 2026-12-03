@@ -1,17 +1,63 @@
 import { describe, expect, test } from 'bun:test';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { type CountryLockConfig, parseConfig } from './config';
-import { nextBridgeIndex, nextPingDelayMs, PlanError, planInject, scriptKey } from './inject-plan';
+import {
+  type ClManifest,
+  type ClProfile,
+  type ClSettings,
+  parseSettingsFile,
+} from '../../shared/countrylock-bundle';
+import { nextBridgeIndex, nextPingDelayMs, PlanError, planInject } from './inject-plan';
 import { ScriptRenderError } from './script-template';
 
 const FIXTURE_DIR = join(import.meta.dir, '..', 'fixtures', 'country-lock2');
+const MIKROTIK_ID = 'brand-mikrotik';
+const UBIQUITI_ID = 'brand-ubiquiti';
 
-const config: CountryLockConfig = parseConfig(
-  readFileSync(join(FIXTURE_DIR, 'config.QC'), 'utf8'),
-).config;
+/** Pengaturan setara `config.QC` fixture (nilai dari berkas itu), dalam skema 2 melalui `parseSettingsFile`. */
+function loadSettings(): ClSettings {
+  const mode = (ip: string, ipServer: string, connectVia: string, interfaceBridge: string) => ({
+    ip,
+    ipServer,
+    connectVia,
+    interfaceBridge,
+  });
+  const parsed = parseSettingsFile(
+    JSON.stringify({
+      schema: 2,
+      router: { ip: '192.168.88.2', username: 'admin', password: '', interfaceBridge: 'BridgeAll' },
+      network: { computerIp: '192.168.88.10', prefixLength: 24 },
+      profiles: [
+        {
+          brandId: MIKROTIK_ID,
+          driver: 'mikrotik',
+          username: 'admin',
+          password: '',
+          web: 'http://{ip}/webfig/#Wireless.WiFi_Interfaces.1',
+          modes: {
+            single: mode('192.168.88.1', '192.168.88.2', 'Server', 'BridgeAll'),
+            multi: mode('', '192.168.88.2', 'Server', 'BridgeAll'),
+          },
+        },
+        {
+          brandId: UBIQUITI_ID,
+          driver: 'ubiquiti',
+          username: 'ubnt',
+          password: 'ubnt',
+          web: 'https://{ip}/',
+          modes: {
+            single: mode('192.168.88.50', '192.168.1.1', 'Target', 'UBNTSingle'),
+            multi: mode('', '192.168.1.1', 'Target', 'UBNTMulti'),
+          },
+        },
+      ],
+    }),
+  );
+  if (!parsed.ok) throw new Error(parsed.error);
+  return parsed.settings;
+}
 
-/** Paket skrip fixture: kunci `<folder>/<file>`. */
+/** Skrip fixture: kunci = jalur di manifest (`<folder>/<file>`). */
 function loadScripts(): Map<string, string> {
   const map = new Map<string, string>();
   for (const folder of ['MIKROTIK', 'UBIQUITI']) {
@@ -22,8 +68,24 @@ function loadScripts(): Map<string, string> {
   return map;
 }
 
+const settings = loadSettings();
 const scripts = loadScripts();
+const firmwares: ClManifest['firmwares'] = [
+  { brandId: MIKROTIK_ID, code: 'AC', label: 'AC', scriptPath: 'MIKROTIK/mikrotik-ac.txt' },
+  { brandId: MIKROTIK_ID, code: 'KOSONG', label: 'Kosong', scriptPath: null },
+  { brandId: UBIQUITI_ID, code: 'WA', label: 'WA Firmware', scriptPath: 'UBIQUITI/WA.txt' },
+  { brandId: UBIQUITI_ID, code: 'HILANG', label: 'Hilang', scriptPath: 'UBIQUITI/tidak-ada.txt' },
+];
 const SSH_KEY = 'AAAAB3NzaC1yc2EAAAABAwAAAQEAqTP7';
+
+function profileOf(brandId: string, from: ClSettings = settings): ClProfile {
+  const profile = from.profiles.find((entry) => entry.brandId === brandId);
+  if (!profile) throw new Error(`profil ${brandId} tidak ada`);
+  return profile;
+}
+
+const mikrotik = profileOf(MIKROTIK_ID);
+const ubiquiti = profileOf(UBIQUITI_ID);
 
 function planError(fn: () => unknown): PlanError {
   try {
@@ -36,13 +98,14 @@ function planError(fn: () => unknown): PlanError {
 }
 
 describe('planInject', () => {
-  test('mikrotik single AC: connectVia Server → sambung ke server.ip dengan kredensial server; skrip memuat address=192.168.88.1', () => {
+  test('mikrotik single AC: connectVia Server → sambung ke router dengan kredensial router; skrip memuat address=192.168.88.1', () => {
     const plan = planInject({
-      config,
-      brand: 'mikrotik',
+      settings,
+      firmwares,
+      scripts,
+      profile: mikrotik,
       mode: 'single',
       firmwareCode: 'AC',
-      scripts,
       target: { ip: '192.168.88.1', username: 'admin', password: '' },
       sshKey: '',
     });
@@ -50,36 +113,36 @@ describe('planInject', () => {
     expect(plan.script).toContain('address=192.168.88.1');
     expect(plan.script).toContain('user="admin" password=""');
     expect(plan.script).not.toContain('{');
-    expect(plan.scriptKey).toBe('MIKROTIK/mikrotik-ac.txt');
   });
 
   test('ubiquiti single WA: connectVia Target → sambung ke IP target; skrip memuat "192.168.1.1 ssh-rsa" dan kunci', () => {
     const plan = planInject({
-      config,
-      brand: 'ubiquiti',
+      settings,
+      firmwares,
+      scripts,
+      profile: ubiquiti,
       mode: 'single',
       firmwareCode: 'WA',
-      scripts,
       target: { ip: '192.168.88.50', username: 'ubnt', password: 'ubnt' },
       sshKey: SSH_KEY,
     });
     expect(plan.connect).toEqual({ host: '192.168.88.50', username: 'ubnt', password: 'ubnt' });
     expect(plan.script).toContain('192.168.1.1 ssh-rsa');
     expect(plan.script).toContain(`ssh-rsa ${SSH_KEY} >>`);
-    // {usernameServer}@{ipServer} dari server.username dan mode.single.ipServer
+    // {usernameServer}@{ipServer} dari router.username dan modes.single.ipServer
     expect(plan.script).toContain('scp admin@192.168.1.1:/temp/WA.bin');
-    expect(plan.scriptKey).toBe('UBIQUITI/WA.txt');
   });
 
   test('multi mengabaikan connectVia: selalu ke IP target', () => {
-    // Konfigurasi nyata: mikrotik.multi.connectVia = Server.
-    expect(config.brands.mikrotik?.multi.connectVia).toBe('Server');
+    // Pengaturan uji: mikrotik.modes.multi.connectVia = Server.
+    expect(mikrotik.modes.multi.connectVia).toBe('Server');
     const plan = planInject({
-      config,
-      brand: 'mikrotik',
+      settings,
+      firmwares,
+      scripts,
+      profile: mikrotik,
       mode: 'multi',
       firmwareCode: 'AC',
-      scripts,
       target: { ip: '192.168.88.77', username: 'admin', password: 'pw' },
       sshKey: '',
     });
@@ -87,64 +150,97 @@ describe('planInject', () => {
     expect(plan.script).toContain('address=192.168.88.77');
   });
 
-  test('firmware tak dikenal melempar FIRMWARE_UNKNOWN; skrip tak ada di peta melempar SCRIPT_MISSING; merk tanpa node melempar BRAND_MISSING', () => {
-    const base = {
-      config,
-      brand: 'ubiquiti' as const,
-      mode: 'single' as const,
+  test('tujuan SSH via Server memakai kredensial router (bukan kredensial target) bila router berkredensial', () => {
+    const custom: ClSettings = {
+      ...settings,
+      router: { ...settings.router, ip: '10.9.8.7', username: 'jump', password: 'rahasia-router' },
+    };
+    const plan = planInject({
+      settings: custom,
+      firmwares,
       scripts,
+      profile: profileOf(MIKROTIK_ID, custom),
+      mode: 'single',
+      firmwareCode: 'AC',
+      target: { ip: '192.168.88.1', username: 'admin', password: 'pw-target' },
+      sshKey: '',
+    });
+    expect(plan.connect).toEqual({
+      host: '10.9.8.7',
+      username: 'jump',
+      password: 'rahasia-router',
+    });
+    expect(plan.secrets).toContain('rahasia-router');
+    expect(plan.secrets).toContain('pw-target');
+  });
+
+  test('firmware tak dikenal melempar FIRMWARE_UNKNOWN (juga bila kodenya milik Merk lain)', () => {
+    const base = {
+      settings,
+      firmwares,
+      scripts,
+      profile: ubiquiti,
+      mode: 'single' as const,
       target: { ip: '192.168.88.50', username: 'ubnt', password: 'ubnt' },
       sshKey: SSH_KEY,
     };
     expect(planError(() => planInject({ ...base, firmwareCode: 'TIDAK-ADA' })).code).toBe(
       'FIRMWARE_UNKNOWN',
     );
-    expect(
-      planError(() => planInject({ ...base, firmwareCode: 'WA', scripts: new Map() })).code,
-    ).toBe('SCRIPT_MISSING');
-
-    const noMikrotik = parseConfig(
-      JSON.stringify({
-        server: { ip: '10.0.0.1' },
-        ubiquiti: { folder: 'UBIQUITI', firmware: {} },
-      }),
-    ).config;
-    expect(
-      planError(() =>
-        planInject({ ...base, config: noMikrotik, brand: 'mikrotik', firmwareCode: 'AC' }),
-      ).code,
-    ).toBe('BRAND_MISSING');
+    // AC milik Mikrotik, bukan Ubiquiti
+    expect(planError(() => planInject({ ...base, firmwareCode: 'AC' })).code).toBe(
+      'FIRMWARE_UNKNOWN',
+    );
   });
 
-  test('firmware tanpa file skrip melempar SCRIPT_MISSING', () => {
-    const cfg = parseConfig(
-      JSON.stringify({
-        server: { ip: '10.0.0.1' },
-        ubiquiti: { folder: 'UBIQUITI', firmware: { X: { label: 'X' } } },
-      }),
-    ).config;
+  test('scriptPath null, skrip tak ada di peta, atau peta kosong melempar SCRIPT_MISSING', () => {
+    const base = {
+      settings,
+      firmwares,
+      scripts,
+      mode: 'single' as const,
+      target: { ip: '192.168.88.50', username: 'ubnt', password: 'ubnt' },
+      sshKey: SSH_KEY,
+    };
+    expect(
+      planError(() => planInject({ ...base, profile: mikrotik, firmwareCode: 'KOSONG' })).code,
+    ).toBe('SCRIPT_MISSING');
+    expect(
+      planError(() => planInject({ ...base, profile: ubiquiti, firmwareCode: 'HILANG' })).code,
+    ).toBe('SCRIPT_MISSING');
     expect(
       planError(() =>
-        planInject({
-          config: cfg,
-          brand: 'ubiquiti',
-          mode: 'single',
-          firmwareCode: 'X',
-          scripts,
-          target: { ip: '1.1.1.1', username: 'u', password: 'p' },
-          sshKey: '',
-        }),
-      ).code,
-    ).toBe('SCRIPT_MISSING');
+        planInject({ ...base, profile: ubiquiti, firmwareCode: 'WA', scripts: new Map() }),
+      ).message,
+    ).not.toMatch(/config\.QC/);
+  });
+
+  test('cara inject mengikuti driver profil, bukan id Merk', () => {
+    // Id Merk berbeda (Merk lain ber-driver ubiquiti) tetap merender dengan aturan ubiquiti.
+    const other: ClProfile = { ...ubiquiti, brandId: 'brand-lain' };
+    const plan = planInject({
+      settings,
+      firmwares: [
+        { brandId: 'brand-lain', code: 'WA', label: 'WA', scriptPath: 'UBIQUITI/WA.txt' },
+      ],
+      scripts,
+      profile: other,
+      mode: 'single',
+      firmwareCode: 'WA',
+      target: { ip: '192.168.88.50', username: 'ubnt', password: 'ubnt' },
+      sshKey: SSH_KEY,
+    });
+    expect(plan.script).toContain('192.168.1.1 ssh-rsa');
   });
 
   test('nilai tak aman dirender aman: sandi berkutip di dalam kutip di-escape; nama pengguna berspasi tanpa kutip ditolak', () => {
     const base = {
-      config,
-      brand: 'mikrotik' as const,
+      settings,
+      firmwares,
+      scripts,
+      profile: mikrotik,
       mode: 'multi' as const,
       firmwareCode: 'AC',
-      scripts,
       sshKey: '',
     };
     const plan = planInject({
@@ -162,32 +258,24 @@ describe('planInject', () => {
     }
   });
 
-  test('plan.secrets memuat kata sandi target dan server beserta semua bentuk sisipannya, tanpa string kosong', () => {
-    const base = {
-      config,
-      brand: 'mikrotik' as const,
-      mode: 'single' as const,
-      firmwareCode: 'AC',
-      scripts,
-      sshKey: '',
-    };
+  test('plan.secrets memuat kata sandi target dan router beserta semua bentuk sisipannya, tanpa string kosong', () => {
     const plan = planInject({
-      ...base,
+      settings,
+      firmwares,
+      scripts,
+      profile: mikrotik,
+      mode: 'single',
+      firmwareCode: 'AC',
+      sshKey: '',
       target: { ip: '192.168.88.77', username: 'admin', password: 'a"b$c' },
     });
     expect(plan.secrets).toContain('a"b$c');
     expect(plan.secrets).toContain('a\\"b\\$c');
     expect(plan.secrets).not.toContain('');
-    // Sandi server config.QC nyata kosong: tidak menambah apa pun.
-    expect(config.server.password).toBe('');
+    // Sandi router uji kosong: tidak menambah apa pun.
+    expect(settings.router.password).toBe('');
     // Bentuk terescape yang benar-benar tampil di skrip termuat di secrets.
     expect(plan.script).toContain('password="a\\"b\\$c"');
-  });
-
-  test('scriptKey = folder/file', () => {
-    const brand = config.brands.ubiquiti;
-    if (!brand) throw new Error('fixture tanpa ubiquiti');
-    expect(scriptKey(brand, 'WA.txt')).toBe('UBIQUITI/WA.txt');
   });
 });
 

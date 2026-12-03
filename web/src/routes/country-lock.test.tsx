@@ -2,7 +2,9 @@ import type { MeDto } from '@shared/contract';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { RouterProvider } from '@tanstack/react-router';
 import { act, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, test } from 'vitest';
+import { resetBundleSyncStore, startBundleSyncWatch } from '@/app/bundle-sync-store';
 import { createAppRouter } from '@/app/router';
 import { meQueryKey } from '@/modules/auth/queries';
 import { ANONYMOUS_SESSION, initSession, markAuthenticated } from '@/modules/auth/session';
@@ -125,6 +127,28 @@ test('/country-lock di desktop menampilkan spanduk pembaruan UI saat bundel baru
   act(() => emit({ uiVersion: 'v2' }));
   expect(await screen.findByText(/versi ui baru tersedia/i)).toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Muat ulang' })).toBeInTheDocument();
+});
+
+test('/country-lock tanpa cangkang: chip sinkron bundel ada di header ringan', async () => {
+  const bridge = createFakeBridge();
+  (window as unknown as { qcBridge?: unknown }).qcBridge = bridge;
+  resetBundleSyncStore();
+  startBundleSyncWatch();
+  window.history.replaceState(null, '', '/country-lock');
+  const router = createAppRouter(new QueryClient());
+  render(
+    <ThemeProvider>
+      <RouterProvider router={router} />
+    </ThemeProvider>,
+  );
+  await screen.findByRole('combobox', { name: 'Merk' }, { timeout: 8000 });
+  act(() =>
+    bridge.emitBundle({ state: 'syncing', phase: 'download', progress: { done: 1, total: 2 } }),
+  );
+  await userEvent.click(await screen.findByRole('button', { name: 'Jalankan di background' }));
+  const chip = await screen.findByRole('button', { name: /Bundel Country Lock: Mengunduh/ });
+  expect(screen.getByRole('banner')).toContainElement(chip);
+  resetBundleSyncStore();
 });
 
 test('/country-lock bagi pengguna login (data pengguna tersedia) tampil di dalam AppShell: ada sidebar dan tanpa tautan "Kembali ke aplikasi"', async () => {

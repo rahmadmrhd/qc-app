@@ -1,6 +1,6 @@
 // Pendaftaran IPC proses utama (spek §6). Renderer TIDAK tepercaya: setiap argumen divalidasi zod
-// sebelum menyentuh layanan, tidak ada kanal yang menerima jalur berkas (folder paket dipilih lewat
-// dialog proses utama), dan galat ke renderer tidak pernah memuat kata sandi.
+// sebelum menyentuh layanan, tidak ada kanal yang menerima jalur berkas, dan galat ke renderer tidak pernah memuat
+// kata sandi (token dan sandi router tetap di proses utama; renderer hanya menerima `BundleDto` tanpa sandi router).
 //
 // Mode inject: `InjectRequest` selalu mode tunggal; mode Multi (jembatan v9) lewat kanal `multi*` ke `multi/host.ts`.
 
@@ -8,13 +8,14 @@ import {
   type AuthStatus,
   BRIDGE_ARGS,
   BRIDGE_CHANNELS,
+  type BundleDto,
+  type BundleStatus,
   type CatalogSnapshot,
   type CatalogStatus,
   type DeviceInfoResult,
   type InjectProgressDto,
   type InjectRequest,
   type InjectResult,
-  type PackageDto,
   type PingResult,
   type RouterInfoResult,
   type UpdateNowResult,
@@ -22,12 +23,16 @@ import {
 import type { ConnectTarget, PingKind } from '@countrylock/inject-plan';
 import type { AddResult, PendingEntry } from '@countrylock/pending';
 import type { Brand } from '@countrylock/script-template';
+import {
+  BUNDLE_ERROR_MESSAGES,
+  BundleError,
+  type BundleSession,
+  toBundleDto,
+} from './bundle/bundle-session';
+import type { BundleSync } from './bundle/bundle-sync';
 import { createInjectRunner } from './inject-runner';
 import { IpcError, parseArgs, sanitizeProgress } from './ipc-support';
 import { MULTI_CHANNEL_KEYS, type MultiHost } from './multi/host';
-import { type LoadedPackage, PackageError } from './package/local-folder';
-import { createPackageSession, type PackageSession } from './package/package-session';
-import type { Settings } from './settings';
 import type { HostKey, HostKeyOptions } from './ssh/host-key';
 import type { InjectOptions, InjectOutcome } from './ssh/inject-session';
 import type { DraftStore } from './store/draft-store';
@@ -44,15 +49,10 @@ export interface IpcMainLike {
 
 export interface IpcDeps {
   ipcMain: IpcMainLike;
-  settings: { get(): Settings; set(next: Partial<Settings>): void };
-  loadPackage(dir: string): Promise<LoadedPackage>;
-  /**
-   * Paket aktif yang dibagi dengan runner Multi dan host Multi (satu muatan untuk semuanya). Tanpa ini `registerIpc`
-   * membuat sendiri dari `settings` + `loadPackage`.
-   */
-  packages?: PackageSession;
-  /** Dialog pilih folder milik proses utama; null bila dibatalkan. Jalur tak pernah dari renderer. */
-  chooseDirectory(): Promise<string | null>;
+  /** Bundel aktif yang dibagi dengan runner Multi dan host Multi (satu muatan untuk semuanya). */
+  bundles: BundleSession;
+  /** Sinkron bundel dari server (token hanya di proses utama). */
+  bundleSync: Pick<BundleSync, 'refresh' | 'status'>;
   ping(host: string, timeoutMs: number): Promise<{ ok: boolean; kind: PingKind }>;
   readDeviceInfo(brand: Brand, conn: ConnectTarget): Promise<DeviceInfoResult>;
   readRouterInfo(conn: ConnectTarget): Promise<RouterInfoResult>;
@@ -98,16 +98,6 @@ export interface IpcDeps {
 
 const PING_TIMEOUT_MS = 1000;
 
-function toPackageDto(pkg: LoadedPackage): PackageDto {
-  return {
-    dir: pkg.dir,
-    // Renderer tak butuh kata sandi server maupun JSON mentah (keduanya dipakai proses utama saja).
-    config: { ...pkg.config, server: { ...pkg.config.server, password: '' }, raw: null },
-    missing: pkg.missing,
-    warnings: pkg.warnings,
-  };
-}
-
 /**
  * Galat penyimpanan draft: hanya pesan buatan sendiri (berkas draft rusak) yang diteruskan ke renderer agar pengguna tahu
  * kenapa inject diblokir; selebihnya pesan generik (tanpa isi galat SQLite).
@@ -134,12 +124,6 @@ export interface IpcHandle {
 
 export function registerIpc(deps: IpcDeps): IpcHandle {
   const running = new Map<string, AbortController>();
-  const packages =
-    deps.packages ??
-    createPackageSession({
-      packageDir: () => deps.settings.get().packageDir,
-      loadPackage: deps.loadPackage,
-    });
 
   const handle = (
     channel: string,
@@ -153,37 +137,35 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
         return await listener(event, ...args);
       } catch (error) {
         // Hanya galat yang sengaja dibuat (pesan aman) yang diteruskan; selebihnya generik.
-        if (error instanceof IpcError || error instanceof PackageError) throw error;
+        if (error instanceof IpcError || error instanceof BundleError) throw error;
         throw new IpcError('Terjadi galat pada proses utama');
       }
     });
   };
 
   const runner = createInjectRunner({
-    ensurePackage: () => packages.ensure(),
+    ensureBundle: () => deps.bundles.ensure(),
     fetchHostKey: deps.fetchHostKey,
     runInject: deps.runInject,
     emitProgress: deps.emitProgress,
   });
 
-  handle(BRIDGE_CHANNELS.packageLoad, async (_event, ...args) => {
-    parseArgs(BRIDGE_ARGS.packageLoad, args);
-    // Selama Multi berjalan paketnya tak boleh diganti di bawah batch (skrip, firmware, dan kredensial dibaca darinya):
-    // halaman yang dibuka ulang tetap mendapat paket aktif tanpa memuat ulang dari folder.
-    const pkg = deps.multi.isRunning() ? await packages.ensure() : await packages.reload();
-    return pkg ? toPackageDto(pkg) : null;
+  // Bundel Country Lock dari server. `bundleGet` tak pernah melempar: tak ada bundel = `null` (halaman menawarkan sinkron).
+  // Promosi bundel `ready` terjadi di sini bila tak ada inject/Multi (lihat `BundleSession.refresh`).
+  handle(BRIDGE_CHANNELS.bundleGet, async (_event, ...args): Promise<BundleDto | null> => {
+    parseArgs(BRIDGE_ARGS.bundleGet, args);
+    const bundle = deps.bundles.refresh();
+    return bundle ? toBundleDto(bundle) : null;
   });
 
-  handle(BRIDGE_CHANNELS.packageChooseDir, async (_event, ...args) => {
-    parseArgs(BRIDGE_ARGS.packageChooseDir, args);
-    if (deps.multi.isRunning()) throw new IpcError('Hentikan Multi dulu');
-    const dir = await deps.chooseDirectory();
-    if (!dir) return null;
-    // Dimuat dulu: folder tanpa config.QC yang sah tidak menggantikan paket aktif.
-    const pkg = await deps.loadPackage(dir);
-    deps.settings.set({ packageDir: dir });
-    packages.adopt(pkg);
-    return toPackageDto(pkg);
+  handle(BRIDGE_CHANNELS.bundleSync, async (_event, ...args): Promise<BundleStatus> => {
+    const [{ force }] = parseArgs(BRIDGE_ARGS.bundleSync, args);
+    return deps.bundleSync.refresh({ force });
+  });
+
+  handle(BRIDGE_CHANNELS.bundleStatus, async (_event, ...args): Promise<BundleStatus> => {
+    parseArgs(BRIDGE_ARGS.bundleStatus, args);
+    return deps.bundleSync.status();
   });
 
   handle(BRIDGE_CHANNELS.devicePing, async (_event, ...args): Promise<PingResult> => {
@@ -209,15 +191,25 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
     const [req] = parseArgs(BRIDGE_ARGS.injectRun, args);
     // Saling-kecualikan dengan Multi (L4.2): router yang sama tidak boleh dipakai dua mode sekaligus.
     if (deps.multi.isInjecting()) {
-      return { ok: false, stage: 'failed', message: 'Hentikan Multi dulu' } satisfies InjectResult;
+      // Multi yang sudah dihentikan tak bisa "dihentikan" lagi: yang tersisa sesi inject yang belum tertutup.
+      const message = deps.multi.isRunning()
+        ? 'Hentikan Multi dulu'
+        : 'Sesi inject Multi masih ditutup. Tunggu sebentar lalu coba lagi.';
+      return { ok: false, stage: 'failed', message } satisfies InjectResult;
     }
-    // Mengubah bridge port router memutus perangkat: inject tunggal menunggu penyiapan bridge selesai.
-    if (deps.multi.isPreparingBridge()) {
-      return {
-        ok: false,
-        stage: 'failed',
-        message: 'Sedang menyiapkan bridge router, coba lagi sebentar',
-      } satisfies InjectResult;
+    // Bundel dipastikan (dan yang `ready` dipromosikan) SEBELUM inject ditandai berjalan: selama berjalan promosi
+    // ditahan (satu inject = satu bundel), jadi bundel siap yang tak terbaca harus menghentikan inject di sini, bukan
+    // membuat runner diam-diam memakai bundel lama. Galat lain diabaikan di sini; runner melaporkannya.
+    try {
+      deps.bundles.ensure();
+    } catch (error) {
+      if (error instanceof BundleError) {
+        return {
+          ok: false,
+          stage: 'failed',
+          message: BUNDLE_ERROR_MESSAGES[error.code],
+        } satisfies InjectResult;
+      }
     }
     return runInjectRequest(req);
   });
@@ -344,6 +336,7 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
           id: req.id,
           mode: 'single',
           brand: req.brand,
+          ...(req.brandId === undefined ? {} : { brandId: req.brandId }),
           firmwareCode: req.firmwareCode,
           target: req.target,
         },

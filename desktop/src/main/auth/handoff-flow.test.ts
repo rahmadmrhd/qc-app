@@ -18,7 +18,7 @@ function setup(options: {
   const events: string[] = [];
   const requests: { url: string; body: string; headers: Record<string, string> }[] = [];
   const flow = createHandoffFlow({
-    settings: () => ({ packageDir: null, serverUrl: SERVER }),
+    settings: () => ({ serverUrl: SERVER }),
     tokens,
     fetchImpl: (async (input: string | URL | Request, init?: RequestInit) => {
       requests.push({

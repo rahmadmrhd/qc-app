@@ -1,16 +1,17 @@
-// Hook halaman Country Lock mode tunggal (spek §6.1): memuat paket, memutar loop ping perangkat dan
+// Hook halaman Country Lock mode tunggal (spek §6.1): memuat bundel aktif, memutar loop ping perangkat dan
 // router jump (interval dari `nextPingDelayMs`), membaca info perangkat saat ping naik, menjaga
 // `reduceSession`, menjalankan inject, dan mencatat hasilnya sebagai baris draft Catat Serial Number HANYA setelah
 // `inject.run` sukses.
 // Semua efek samping ada di sini; aturan murninya di `@countrylock/*`.
 
 import type {
+  BundleDto,
+  BundleStatus,
   InjectProgressDto,
   InjectResult,
-  PackageDto,
   QcBridge,
 } from '@countrylock/bridge-contract';
-import { bridgeInterfaces } from '@countrylock/config';
+import { bundleBlockerOf } from '@countrylock/bundle-hold';
 import type { DeviceInfo } from '@countrylock/device-info';
 import { nextPingDelayMs, type PingKind } from '@countrylock/inject-plan';
 import type { Brand } from '@countrylock/script-template';
@@ -21,11 +22,19 @@ import {
   type SessionEvent,
   type SessionState,
 } from '@countrylock/session-machine';
+import type { ClProfile } from '@shared/countrylock-bundle';
 import type { CatalogItemDto } from '@shared/desktop-catalog';
 import { normalizeSerial, SERIAL_LIMITS } from '@shared/serials';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { effectiveProfile, firmwaresOf } from './lib/bundle-profile';
 import { appendLog, isCredentialFailure, safeErrorMessage, safeLine } from './lib/safe-text';
-import { resolveTypeApplication, type TypeApplication } from './lib/type-firmware';
+import {
+  resolveTypeApplication,
+  type TypeApplication,
+  tipeBrandIdOf,
+  tipeOptionsFor,
+} from './lib/type-firmware';
+import { useBundle } from './use-bundle';
 import type { DraftRows } from './use-draft-rows';
 import type { PendingTarget } from './use-inject-target';
 
@@ -52,11 +61,13 @@ export interface CredentialPrompt {
 /**
  * Tipe katalog yang dipilih di form inject (spek desktop §6.6, alur aplikasi lama: Merk -> Tipe -> Firmware). `name`
  * (model) dicatat bersama serial di antrean pending; `application` menentukan apakah Firmware terisi dan terkunci
- * (`ok`) atau dipilih manual dengan alasan.
+ * (`ok`) atau dipilih manual dengan alasan. `item` disimpan agar pencocokan dapat diulang saat bundel berganti; Merk
+ * Tipe (`tipeBrandIdOf`) menentukan profil yang dipakai inject, juga saat firmwarenya dipilih manual.
  */
 export interface TipeSelection {
   id: string;
   name: string;
+  item: CatalogItemDto;
   application: TypeApplication;
 }
 
@@ -69,13 +80,14 @@ export interface CountryLockActions {
    * Auto Inject).
    */
   setForm(form: { target: PendingTarget; complete: boolean }): void;
-  /** Memilih (atau mengosongkan, `null`) Tipe katalog; mengisi Firmware bila Tipe punya firmware yang ada di paket. */
+  /** Memilih (atau mengosongkan, `null`) Tipe katalog; mengisi Firmware bila Tipe punya firmware yang ada di bundel. */
   selectTipe(item: CatalogItemDto | null): void;
   inject(): void;
   cancel(): void;
   toggleAuto(on: boolean): void;
   submitCredentials(username: string, password: string): void;
-  chooseDir(): void;
+  /** Menyinkronkan bundel dari server sekarang. */
+  syncBundle(): void;
   closeProgress(): void;
   openCredentials(): void;
   dismissCredentials(): void;
@@ -83,19 +95,23 @@ export interface CountryLockActions {
 
 export interface UseCountryLock {
   state: SessionState;
-  pkg: PackageDto | null;
+  /** Bundel aktif di komputer ini (null = belum ada atau belum termuat). */
+  bundle: BundleDto | null;
+  /** Status sinkron bundel dari server (null = belum diketahui). */
+  bundleStatus: BundleStatus | null;
+  /** Profil Merk yang dipakai inject (menurut Tipe, firmware, lalu profil pertama driver). */
+  profile: ClProfile | null;
   info: DeviceInfo | null;
   /** Tipe katalog terpilih (null = belum dipilih atau dipilih manual tanpa katalog). */
   tipe: TipeSelection | null;
   /** Log baca-saja inject terakhir (sudah disamarkan dan tanpa karakter kontrol). */
   log: string[];
   loading: boolean;
-  loadError: string | null;
   progress: InjectProgress | null;
   credentialPrompt: CredentialPrompt | null;
   /**
-   * Alasan inject (dan Auto Inject) diblokir selain form belum lengkap: draft belum termuat, gagal dimuat (berkas rusak:
-   * draft tidak boleh ditimpa), atau penuh. `null` = tidak diblokir.
+   * Alasan inject (dan Auto Inject) diblokir selain form belum lengkap: bundel sedang diunduh, atau draft belum termuat,
+   * gagal dimuat (berkas rusak: draft tidak boleh ditimpa), atau penuh. `null` = tidak diblokir.
    */
   injectBlocker: string | null;
   actions: CountryLockActions;
@@ -108,7 +124,7 @@ interface Credentials {
 
 let injectCounter = 0;
 /** Alasan draft memblokir inject (`null` = tidak diblokir). */
-export function blockerOf(draft: DraftRows): string | null {
+export function draftBlockerOf(draft: DraftRows): string | null {
   if (draft.status === 'loading') return 'Memuat draft...';
   if (draft.status === 'error') {
     return `Draft tidak dapat dimuat: ${draft.error ?? 'galat tak dikenal'}. Inject dinonaktifkan agar draft tersimpan tidak tertimpa.`;
@@ -119,6 +135,15 @@ export function blockerOf(draft: DraftRows): string | null {
   return null;
 }
 
+/**
+ * Penahan inject yang terlihat di renderer (mode tunggal dan panel Multi sebelum batch): unduhan bundel lebih dulu (ia juga
+ * menonaktifkan Mulai Multi, jadi alasannya harus terlihat), lalu draft. Ke mesin Multi renderer hanya mendorong blokir
+ * draft; alasan unduhan dipasang proses utama sendiri.
+ */
+export function blockerOf(draft: DraftRows, bundleStatus: BundleStatus | null): string | null {
+  return bundleBlockerOf(bundleStatus) ?? draftBlockerOf(draft);
+}
+
 /** Id inject: hanya huruf, angka, `_` dan `-` (skema kontrak jembatan). */
 function newInjectId(): string {
   injectCounter += 1;
@@ -126,9 +151,7 @@ function newInjectId(): string {
 }
 
 export function useCountryLock(bridge: QcBridge, draft: DraftRows): UseCountryLock {
-  const [pkg, setPkg] = useState<PackageDto | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState<string | null>(null);
+  const { bundle, status: bundleStatus, loading, sync: syncBundle } = useBundle(bridge);
   const [state, setState] = useState<SessionState>(INITIAL_SESSION);
   const [info, setInfo] = useState<DeviceInfo | null>(null);
   const [tipe, setTipe] = useState<TipeSelection | null>(null);
@@ -138,18 +161,21 @@ export function useCountryLock(bridge: QcBridge, draft: DraftRows): UseCountryLo
 
   // Salinan sinkron untuk penjaga re-entry dan loop async (state React baru terlihat setelah render).
   const stateRef = useRef<SessionState>(INITIAL_SESSION);
-  const pkgRef = useRef<PackageDto | null>(null);
+  const bundleRef = useRef<BundleDto | null>(null);
+  bundleRef.current = bundle;
   /** Salinan sinkron `tipe`: dibaca saat inject selesai untuk dicatat ke pending. */
   const tipeRef = useRef<TipeSelection | null>(null);
   const targetRef = useRef<PendingTarget>({});
   const draftRef = useRef(draft);
   draftRef.current = draft;
-  const injectBlocker = blockerOf(draft);
+  const injectBlocker = blockerOf(draft, bundleStatus);
   const injectBlockerRef = useRef<string | null>(injectBlocker);
   injectBlockerRef.current = injectBlocker;
   const formCompleteRef = useRef(true);
   const [formComplete, setFormComplete] = useState(true);
   const credentialsRef = useRef<Credentials>({ username: '', password: '' });
+  /** Merk yang kredensialnya diketik operator; selama profil efektif tetap Merk itu, ketikannya tidak ditimpa. */
+  const typedForRef = useRef<string | null>(null);
   /** Kredensial ditolak: pembacaan info berhenti sampai kredensial baru atau perangkat berganti. */
   const deniedRef = useRef(false);
   const injectIdRef = useRef<string | null>(null);
@@ -162,17 +188,18 @@ export function useCountryLock(bridge: QcBridge, draft: DraftRows): UseCountryLo
   const lastAutoSerialRef = useRef<string | null>(null);
 
   const apply = useCallback((event: SessionEvent) => {
-    const current = pkgRef.current;
-    const server = current?.config.server;
-    const interfaceCount = server ? bridgeInterfaces(server).length : 0;
-    const next = reduceSession(stateRef.current, event, { interfaceCount });
+    // Antarmuka bridge sudah ditangani bundel/server (bukan lagi syarat sesi): jumlahnya tak dihitung di renderer.
+    const next = reduceSession(stateRef.current, event, { interfaceCount: 0 });
     stateRef.current = next;
     setState(next);
   }, []);
 
-  const defaultCredentials = useCallback((brand: Brand | null): Credentials => {
-    const config = brand ? pkgRef.current?.config.brands[brand] : undefined;
-    return { username: config?.username ?? '', password: config?.password ?? '' };
+  /** Profil Merk terpilih menurut Tipe, firmware, lalu profil pertama driver (lihat `effectiveProfile`). */
+  const profileFor = useCallback((driver: Brand | null, firmwareCode: string | null) => {
+    return effectiveProfile(bundleRef.current, driver, {
+      tipeBrandId: tipeBrandIdOf(tipeRef.current),
+      firmwareCode,
+    });
   }, []);
 
   const requestCredentials = useCallback((reason: string) => {
@@ -181,27 +208,13 @@ export function useCountryLock(bridge: QcBridge, draft: DraftRows): UseCountryLo
     setCredentialPrompt({ username, password, reason });
   }, []);
 
-  // --- Muat paket -------------------------------------------------------------------------
   useEffect(() => {
     mountedRef.current = true;
-    let alive = true;
-    void (async () => {
-      try {
-        const loaded = await bridge.package.load();
-        if (!alive) return;
-        pkgRef.current = loaded;
-        setPkg(loaded);
-      } catch {
-        if (alive) setLoadError('Paket skrip tidak dapat dimuat');
-      }
-      if (alive) setLoading(false);
-    })();
     return () => {
-      alive = false;
       mountedRef.current = false;
       if (closeTimerRef.current) clearTimeout(closeTimerRef.current);
     };
-  }, [bridge]);
+  }, []);
 
   // --- Progres inject dari proses utama ---------------------------------------------------
   useEffect(
@@ -222,11 +235,71 @@ export function useCountryLock(bridge: QcBridge, draft: DraftRows): UseCountryLo
     [bridge],
   );
 
-  // --- Loop ping perangkat dan baca info --------------------------------------------------
   const brand = state.brand;
+  const profile = effectiveProfile(bundle, brand, {
+    tipeBrandId: tipeBrandIdOf(tipe),
+    firmwareCode: state.firmwareCode,
+  });
+
+  const clearTipe = useCallback(() => {
+    tipeRef.current = null;
+    setTipe(null);
+  }, []);
+
+  // --- Bundel berganti --------------------------------------------------------------------
+  // Pilihan form dicocokkan ulang terhadap isi bundel yang sekarang: Tipe, lalu firmware yang sudah tak tersedia.
   useEffect(() => {
-    const brandConfig = brand ? pkg?.config.brands[brand] : undefined;
-    const host = brandConfig?.single.ip ?? '';
+    const current = stateRef.current;
+    if (!bundle || !current.brand) return;
+    const picked = tipeRef.current;
+    // Merk Tipe tak ada lagi di bundel: Tipe dibuang beserta firmware yang dipilih dari daftar Merk itu, agar inject
+    // tidak diam-diam memakai profil Merk lain berdriver sama.
+    if (picked && tipeOptionsFor([picked.item], current.brand, bundle).length === 0) {
+      clearTipe();
+      if (current.firmwareCode !== null) {
+        apply({ type: 'select', brand: current.brand, firmwareCode: null });
+      }
+      return;
+    }
+    let selection = picked;
+    if (picked) {
+      selection = { ...picked, application: resolveTypeApplication(picked.item, bundle) };
+      tipeRef.current = selection;
+      setTipe(selection);
+    }
+    let code = current.firmwareCode;
+    if (selection?.application.ok) code = selection.application.firmwareCode;
+    else if (picked?.application.ok)
+      code = null; // firmware sebelumnya datang dari Tipe
+    else if (code) {
+      const available = firmwaresOf(bundle, current.brand, tipeBrandIdOf(selection));
+      if (!available.some((firmware) => firmware.code === code)) code = null;
+    }
+    if (code !== current.firmwareCode) {
+      apply({ type: 'select', brand: current.brand, firmwareCode: code });
+    }
+  }, [bundle, apply, clearTipe]);
+
+  // --- Kredensial bawaan mengikuti profil efektif -----------------------------------------
+  // Dideklarasikan sebelum loop ping agar pembacaan info pertama sudah memakai kredensial profil yang benar.
+  const profileBrandId = profile?.brandId ?? null;
+  const profileUsername = profile?.username ?? '';
+  const profilePassword = profile?.password ?? '';
+  useEffect(() => {
+    if (profileBrandId !== null && typedForRef.current === profileBrandId) return;
+    typedForRef.current = null;
+    const current = credentialsRef.current;
+    if (current.username === profileUsername && current.password === profilePassword) return;
+    credentialsRef.current = { username: profileUsername, password: profilePassword };
+    deniedRef.current = false;
+    setCredentialPrompt(null);
+  }, [profileBrandId, profileUsername, profilePassword]);
+
+  // --- Loop ping perangkat dan baca info --------------------------------------------------
+  const deviceHost = profile?.modes.single.ip ?? '';
+  const routerHost = bundle?.settings.router.ip ?? '';
+  useEffect(() => {
+    const host = deviceHost;
     if (!brand || host === '') return;
 
     let alive = true;
@@ -296,11 +369,11 @@ export function useCountryLock(bridge: QcBridge, draft: DraftRows): UseCountryLo
       alive = false;
       if (timer) clearTimeout(timer);
     };
-  }, [bridge, brand, pkg, apply, requestCredentials]);
+  }, [bridge, brand, deviceHost, apply, requestCredentials]);
 
   // --- Loop ping router jump --------------------------------------------------------------
   useEffect(() => {
-    const host = pkg?.config.server.ip ?? '';
+    const host = routerHost;
     if (!brand || host === '') return;
 
     let alive = true;
@@ -332,19 +405,19 @@ export function useCountryLock(bridge: QcBridge, draft: DraftRows): UseCountryLo
       alive = false;
       if (timer) clearTimeout(timer);
     };
-  }, [bridge, brand, pkg, apply]);
+  }, [bridge, brand, routerHost, apply]);
 
   // --- Inject -----------------------------------------------------------------------------
   const runInject = useCallback(async () => {
     const start = stateRef.current;
     const brandName = start.brand;
-    const config = brandName ? pkgRef.current?.config.brands[brandName] : undefined;
+    const config = profileFor(brandName, start.firmwareCode);
     if (!canInject(start) || !brandName || !start.firmwareCode || !config) return;
     // Semua field form wajib terisi (juga bagi Auto Inject): jaring pengaman di luar tombol yang dinonaktifkan.
     if (!formCompleteRef.current) return;
-    // Draft belum siap, rusak, atau penuh: serial hasil inject tak boleh hilang, jadi inject tak dimulai.
+    // Bundel sedang diunduh, atau draft belum siap/rusak/penuh (serial hasil inject tak boleh hilang): inject tak dimulai.
     if (injectBlockerRef.current !== null) return;
-    const host = config.single.ip;
+    const host = config.modes.single.ip;
     if (host === '') return;
 
     // Penjaga re-entry: diklaim sinkron sebelum kerja async apa pun.
@@ -369,6 +442,7 @@ export function useCountryLock(bridge: QcBridge, draft: DraftRows): UseCountryLo
       result = await bridge.inject.run({
         id,
         brand: brandName,
+        brandId: config.brandId,
         firmwareCode: start.firmwareCode,
         target: { ip: host, username: credentials.username, password: credentials.password },
       });
@@ -434,10 +508,12 @@ export function useCountryLock(bridge: QcBridge, draft: DraftRows): UseCountryLo
         setProgress((current) => (current?.id === id ? null : current));
       }, AUTO_CLOSE_MS);
     }
-  }, [bridge, apply, requestCredentials]);
+  }, [bridge, apply, requestCredentials, profileFor]);
 
   // --- Auto inject ------------------------------------------------------------------------
   useEffect(() => {
+    // Keadaan sudah diubah efek lain pada render ini (mis. bundel berganti): tunggu render berikutnya.
+    if (state !== stateRef.current) return;
     if (state.serial === '') {
       lastAutoSerialRef.current = null;
       return;
@@ -454,24 +530,18 @@ export function useCountryLock(bridge: QcBridge, draft: DraftRows): UseCountryLo
   }, [state, draft, injectBlocker, formComplete, runInject]);
 
   // --- Aksi -------------------------------------------------------------------------------
-  const clearTipe = useCallback(() => {
-    tipeRef.current = null;
-    setTipe(null);
-  }, []);
-
   const select = useCallback(
     (nextBrand: Brand, firmwareCode: string | null) => {
       if (stateRef.current.brand !== nextBrand) {
         // Daftar Tipe milik satu merk: Tipe lama tak berlaku lagi (aplikasi lama mengganti daftarnya).
         clearTipe();
-        credentialsRef.current = defaultCredentials(nextBrand);
         deniedRef.current = false;
         setCredentialPrompt(null);
         setInfo(null);
       }
       apply({ type: 'select', brand: nextBrand, firmwareCode });
     },
-    [apply, clearTipe, defaultCredentials],
+    [apply, clearTipe],
   );
 
   const setForm = useCallback((form: { target: PendingTarget; complete: boolean }) => {
@@ -487,8 +557,8 @@ export function useCountryLock(bridge: QcBridge, draft: DraftRows): UseCountryLo
         clearTipe();
         return;
       }
-      const application = resolveTypeApplication(item, pkgRef.current);
-      const next: TipeSelection = { id: item.id, name: item.model, application };
+      const application = resolveTypeApplication(item, bundleRef.current);
+      const next: TipeSelection = { id: item.id, name: item.model, item, application };
       tipeRef.current = next;
       setTipe(next);
       // Firmware ikut Tipe bila berlaku; selain itu dikosongkan dan dipilih manual (perilaku aplikasi lama).
@@ -514,33 +584,16 @@ export function useCountryLock(bridge: QcBridge, draft: DraftRows): UseCountryLo
     if (id) void bridge.inject.cancel(id).catch(() => undefined);
   }, [bridge]);
 
-  const submitCredentials = useCallback((username: string, password: string) => {
-    credentialsRef.current = { username, password };
-    deniedRef.current = false;
-    setCredentialPrompt(null);
-  }, []);
-
-  const chooseDir = useCallback(() => {
-    void (async () => {
-      let next: PackageDto | null;
-      try {
-        next = await bridge.package.chooseDir();
-      } catch {
-        setLoadError('Folder paket tidak dapat dibaca');
-        return;
-      }
-      if (!next) return; // dibatalkan: paket lama dipertahankan
-      setLoadError(null);
-      pkgRef.current = next;
-      credentialsRef.current = { username: '', password: '' };
+  const submitCredentials = useCallback(
+    (username: string, password: string) => {
+      credentialsRef.current = { username, password };
+      const { brand: driver, firmwareCode } = stateRef.current;
+      typedForRef.current = profileFor(driver, firmwareCode)?.brandId ?? null;
       deniedRef.current = false;
       setCredentialPrompt(null);
-      setInfo(null);
-      clearTipe();
-      apply({ type: 'reset' });
-      setPkg(next);
-    })();
-  }, [bridge, apply, clearTipe]);
+    },
+    [profileFor],
+  );
 
   const closeProgress = useCallback(() => {
     if (closeTimerRef.current) clearTimeout(closeTimerRef.current);
@@ -556,12 +609,13 @@ export function useCountryLock(bridge: QcBridge, draft: DraftRows): UseCountryLo
 
   return {
     state,
-    pkg,
+    bundle,
+    bundleStatus,
+    profile,
     info,
     tipe,
     log,
     loading,
-    loadError,
     progress,
     credentialPrompt,
     injectBlocker,
@@ -575,7 +629,7 @@ export function useCountryLock(bridge: QcBridge, draft: DraftRows): UseCountryLo
       cancel,
       toggleAuto,
       submitCredentials,
-      chooseDir,
+      syncBundle,
       closeProgress,
       openCredentials,
       dismissCredentials,

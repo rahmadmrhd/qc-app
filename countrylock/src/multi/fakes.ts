@@ -14,6 +14,7 @@ export interface FakeInjectCall {
   ip: string;
   cred: Credential;
   firmwareCode: string;
+  brandId?: string;
   signal: AbortSignal;
   progress(message: string): void;
   finish(result: {
@@ -58,7 +59,6 @@ export function createFakePorts() {
     /** 'manual' = tes menyelesaikan lewat `finishInject`; 'auto' = langsung sukses. */
     injectMode: 'manual' as 'manual' | 'auto',
     injectThrows: null as Error | null,
-    bridgeResult: { ok: true, message: 'Bridge siap' } as { ok: boolean; message: string },
   };
 
   const calls = {
@@ -66,7 +66,6 @@ export function createFakePorts() {
     ping: [] as string[],
     readInfo: [] as { ip: string; cred: Credential }[],
     inject: [] as FakeInjectCall[],
-    ensureBridgePorts: 0,
   };
 
   const events: InjectedEvent[] = [];
@@ -143,6 +142,7 @@ export function createFakePorts() {
           ip: req.ip,
           cred: req.cred,
           firmwareCode: req.firmwareCode,
+          ...(req.brandId === undefined ? {} : { brandId: req.brandId }),
           signal,
           progress: onProgress,
           settled: false,
@@ -163,10 +163,6 @@ export function createFakePorts() {
           call.finish({ ok: true, stage: 'completed', message: 'Selesai' });
         }
       });
-    },
-    async ensureBridgePorts() {
-      calls.ensureBridgePorts += 1;
-      return state.bridgeResult;
     },
     events: {
       add: (e) => {

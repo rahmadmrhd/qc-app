@@ -1,9 +1,3 @@
-import {
-  type BrandConfig,
-  ConfigError,
-  type CountryLockConfig,
-  parseConfig,
-} from '@countrylock/config';
 import type { ImportClInput } from '@shared/contract';
 import {
   type ClDriver,
@@ -11,6 +5,12 @@ import {
   type ClSettings,
   validateClPath,
 } from '@shared/countrylock-bundle';
+import {
+  type BrandConfig,
+  ConfigError,
+  type CountryLockConfig,
+  parseConfig,
+} from './legacy-config';
 
 const DRIVERS: readonly ClDriver[] = ['mikrotik', 'ubiquiti'];
 

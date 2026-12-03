@@ -1,12 +1,13 @@
 import { randomBytes } from 'node:crypto';
 import { renderScript, secretForms } from '@countrylock/script-template';
-import { afterEach, describe, expect, test } from 'vitest';
+import { afterEach, describe, expect, test, vi } from 'vitest';
 import { type FakeSshServer, startFakeSshServer } from '../../../test-support/fake-ssh-server';
 import {
   type InjectOptions,
   type InjectProgress,
   maskSecrets,
   runInject,
+  runInjectDetailed,
   sentinelCommand,
 } from './inject-session';
 
@@ -408,5 +409,64 @@ describe('kata sandi kosong dan onLineSent', () => {
     expect(order.filter((o) => o.startsWith('sent:'))).toEqual(['sent:0', 'sent:1']);
     expect(order.indexOf('sent:0')).toBeLessThan(order.indexOf('srv:one'));
     expect(order.indexOf('sent:1')).toBeLessThan(order.indexOf('srv:two'));
+  });
+});
+
+describe('perangkat yang tak pernah membalas permintaan shell', () => {
+  const stuck = async () => {
+    let asked: () => void = () => {};
+    const requested = new Promise<void>((resolve) => {
+      asked = resolve;
+    });
+    const server = await fake('busybox', { ignoreShell: true, onShellRequest: () => asked() });
+    return { server, requested };
+  };
+  const start = (server: FakeSshServer, extra: Partial<InjectOptions> = {}) =>
+    runInjectDetailed({
+      host: '127.0.0.1',
+      port: server.port,
+      username: USER,
+      password: PASSWORD,
+      script: 'echo satu',
+      sentinel: 'echo',
+      onProgress: () => {},
+      ...extra,
+    });
+  const closed = (server: FakeSshServer) =>
+    vi.waitFor(() => expect(server.openConnections()).toBe(0), { timeout: 3000 });
+
+  test('pembatalan saat menunggu shell menyelesaikan promise dan memutus sambungan', async () => {
+    const { server, requested } = await stuck();
+    const ctl = new AbortController();
+    const result = start(server, { signal: ctl.signal });
+    await requested;
+    ctl.abort();
+    await expect(result).resolves.toEqual({ ok: false, reason: 'cancelled' });
+    await closed(server);
+  });
+
+  test('tanpa pembatalan, menunggu shell punya batas waktu sendiri lalu sambungan diputus', async () => {
+    const { server } = await stuck();
+    const progress: InjectProgress[] = [];
+    const result = start(server, {
+      timeouts: { shellMs: 300 },
+      onProgress: (p) => progress.push(p),
+    });
+    await expect(result).resolves.toEqual({ ok: false, reason: 'timeout' });
+    expect(progress.at(-1)).toEqual({
+      stage: 'failed',
+      message: 'Gagal: timeout membuka shell perangkat.',
+    });
+    await closed(server);
+  });
+
+  test('sambungan diputus perangkat saat menunggu shell = gagal, tanpa menunggu batas waktu', async () => {
+    const { server, requested } = await stuck();
+    const result = start(server);
+    await requested;
+    server.dropConnections();
+    const outcome = await result;
+    expect(outcome.ok).toBe(false);
+    expect(['dropped', 'error']).toContain(outcome.reason);
   });
 });

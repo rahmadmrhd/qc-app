@@ -2,13 +2,11 @@
 // `bridge-contract.ts` (yang memuat zod) agar bundel preload tetap kecil.
 
 /** Versi kontrak jembatan; renderer menolak jembatan di bawah `MIN_BRIDGE_VERSION`. */
-export const BRIDGE_VERSION = 11;
+export const BRIDGE_VERSION = 12;
 export const MIN_BRIDGE_VERSION = 2;
 
 /** Kanal `ipcMain.handle` (permintaan-jawaban): `qc:<grup>:<aksi>`. */
 export const BRIDGE_CHANNELS = {
-  packageLoad: 'qc:package:load',
-  packageChooseDir: 'qc:package:chooseDir',
   devicePing: 'qc:device:ping',
   deviceReadInfo: 'qc:device:readInfo',
   deviceReadRouterInfo: 'qc:device:readRouterInfo',
@@ -26,6 +24,10 @@ export const BRIDGE_CHANNELS = {
   catalogGet: 'qc:catalog:get',
   catalogRefresh: 'qc:catalog:refresh',
   catalogStatus: 'qc:catalog:status',
+  // Bundel Country Lock dari server (jembatan v12, `BUNDLE_BRIDGE_VERSION`).
+  bundleGet: 'qc:bundle:get',
+  bundleSync: 'qc:bundle:sync',
+  bundleStatus: 'qc:bundle:status',
   // Mode Multi-Device (jembatan v9, `MULTI_BRIDGE_VERSION`).
   multiStart: 'qc:multi:start',
   multiStop: 'qc:multi:stop',
@@ -40,7 +42,6 @@ export const BRIDGE_CHANNELS = {
   multiAddCredential: 'qc:multi:addCredential',
   multiSetBlocked: 'qc:multi:setBlocked',
   multiSetRegistered: 'qc:multi:setRegistered',
-  multiPrepareBridge: 'qc:multi:prepareBridge',
   multiSnapshot: 'qc:multi:snapshot',
   multiPendingEvents: 'qc:multi:pendingEvents',
   multiAckInjected: 'qc:multi:ackInjected',
@@ -116,3 +117,14 @@ export const DRAFT_BRIDGE_VERSION = 8;
 /** Batas baris snapshot draft (sama dengan `SERIAL_LIMITS.tableRows`; dijaga tes web) dan ukuran JSON-nya. */
 export const DRAFT_MAX_ROWS = 1000;
 export const DRAFT_MAX_BYTES = 8 * 1024 * 1024;
+/**
+ * Status sinkron bundel Country Lock berubah (proses utama -> renderer); isinya hanya `BundleStatus`, tanpa token.
+ * Diperkenalkan di jembatan v12.
+ */
+export const BUNDLE_CHANGE_EVENT = 'qc:bundle:changed';
+/**
+ * Jembatan paling rendah yang punya `bundle` (bundel Country Lock dari server: pengaturan, firmware, dan skrip). Jembatan
+ * ini juga MENGHAPUS `package.*` dan `multi.prepareBridge`, jadi UI yang dibangun dari repo ini mensyaratkannya
+ * (`UI_MIN_BRIDGE_VERSION`).
+ */
+export const BUNDLE_BRIDGE_VERSION = 12;

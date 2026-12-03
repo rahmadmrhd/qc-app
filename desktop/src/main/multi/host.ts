@@ -1,15 +1,18 @@
 // Host mode Multi-Device di proses utama (spek 2026-11-19 §2): satu engine per aplikasi, perintah dari IPC (argumen SUDAH
 // divalidasi `BRIDGE_ARGS` oleh `ipc.ts`; host tidak mengurai ulang), saling-kecualikan dengan inject tunggal, dan
-// penerusan snapshot ke renderer. Kredensial dasar dibaca dari paket skrip aktif DI SINI (renderer tak pernah mengirim
-// sandi dasar). Galat yang sampai ke renderer hanya `IpcError` berpesan buatan sendiri.
+// penerusan snapshot ke renderer. Kredensial dasar dibaca DI SINI dari profil ubiquiti di bundel aktif milik Merk yang
+// dipilih (`brandId`; tanpa itu profil pertama), dan renderer tak pernah mengirim sandi dasar. Galat yang sampai ke
+// renderer hanya `IpcError` berpesan buatan sendiri.
 
 import type { BRIDGE_CHANNELS } from '@countrylock/bridge-contract';
 import { isValidHost } from '@countrylock/host';
-import { scriptKey } from '@countrylock/inject-plan';
+import { PlanError } from '@countrylock/inject-plan';
 import { createMultiEngine, type MultiPorts } from '@countrylock/multi/engine';
 import type { MultiSnapshot } from '@countrylock/multi/snapshot';
-import { IpcError, sanitizeProgress } from '../ipc-support';
-import type { LoadedPackage } from '../package/local-folder';
+import { BUNDLE_ERROR_MESSAGES, BundleError, type LoadedBundle } from '../bundle/bundle-session';
+import type { ParallelBatch } from '../catalog/parallel-tipe';
+import { findProfile } from '../inject-runner';
+import { IpcError } from '../ipc-support';
 
 /** Nama kunci kanal `multi*` di `BRIDGE_CHANNELS`/`BRIDGE_ARGS` (urutan = urutan di kontrak). */
 export const MULTI_CHANNEL_KEYS = [
@@ -26,7 +29,6 @@ export const MULTI_CHANNEL_KEYS = [
   'multiAddCredential',
   'multiSetBlocked',
   'multiSetRegistered',
-  'multiPrepareBridge',
   'multiSnapshot',
   'multiPendingEvents',
   'multiAckInjected',
@@ -37,33 +39,51 @@ export type MultiChannelKey = (typeof MULTI_CHANNEL_KEYS)[number];
 
 export interface MultiHostDeps {
   ports: MultiPorts;
-  ensurePackage(): Promise<LoadedPackage | null>;
+  /** Bundel aktif; melempar `BundleError` (`NO_BUNDLE`/`CORRUPT`) bila tak ada. */
+  ensureBundle(): LoadedBundle;
   /** Snapshot berubah (diteruskan ke renderer lewat `MULTI_CHANGE_EVENT`). */
   emitChange(snapshot: MultiSnapshot): void;
   /** Ada inject mode tunggal yang berjalan? (saling-kecualikan). */
   isSingleInjecting(): boolean;
+  /**
+   * Tipe (id Item) boleh di-inject paralel menurut katalog proses utama, dan cocok dengan batch (Merk dan firmware)?
+   * Tak ditemukan atau tak cocok = `false`.
+   */
+  isParallelTipe(itemId: string, batch: ParallelBatch): boolean;
   openExternal(url: string): Promise<void>;
-  /** Dipanggil saat Multi berhenti sibuk (tak ada perangkat `queued`/`injecting`); melepas pemuatan halaman tertunda. */
+  /**
+   * Dipanggil saat Multi berhenti sibuk (tak ada perangkat `queued`/`injecting`), dan lagi saat sesi inject yang
+   * tertinggal akhirnya tertutup; melepas pemuatan halaman tertunda.
+   */
   onIdle?(): void;
+  /**
+   * Dipanggil setelah `multiStop` selesai (Multi tak lagi berjalan), dan lagi bila sesi inject yang masih terbuka saat
+   * itu akhirnya tertutup: bundel `ready` yang tertahan boleh dipakai.
+   */
+  onStopped?(): void;
 }
 
 export interface MultiHost {
   /** `args` = argumen yang sudah divalidasi zod untuk kanal itu. */
   handle(channel: MultiChannelKey, args: unknown[]): Promise<unknown>;
   isRunning(): boolean;
-  /** "Siapkan bridge router" sedang berjalan: inject tunggal ditolak selama itu. */
-  isPreparingBridge(): boolean;
-  /** Ada perangkat yang sedang atau akan di-inject (`injecting` atau `queued`), termasuk yang dibatalkan dan belum selesai. */
+  /**
+   * Ada perangkat yang sedang atau akan di-inject (`injecting` atau `queued`), atau sesi inject yang dibatalkan tetapi
+   * belum tertutup.
+   */
   isInjecting(): boolean;
+  /**
+   * Alasan inject ditahan oleh proses utama sendiri (bundel sedang diunduh) atau `null`. Sumber kedua pada penahan yang
+   * sama dengan `multiSetBlocked` milik renderer; dilepas oleh status sinkron, bukan oleh renderer.
+   */
+  setBundleHold(reason: string | null): void;
   dispose(): void;
 }
 
 const MSG_SINGLE_BUSY = 'Hentikan inject tunggal dulu';
-const MSG_BRIDGE_BUSY = 'Tidak dapat menyiapkan bridge saat inject sedang berjalan';
+const MSG_DRAINING = 'Inject yang dibatalkan masih ditutup. Tunggu sebentar lalu mulai lagi.';
 
 export function createMultiHost(deps: MultiHostDeps): MultiHost {
-  // Pertahanan ganda: pesan hasil "Siapkan bridge router" disamarkan lagi di sini (sandi server dari paket aktif),
-  // walau port nyata sudah menyamarkannya; pesan itu juga masuk `snapshot().message`.
   const ports: MultiPorts = {
     ...deps.ports,
     // Arah sebaliknya dari penjaga `injectRun`: inject tunggal yang baru mulai saat Multi berjalan (diam) tak boleh
@@ -74,24 +94,8 @@ export function createMultiHost(deps: MultiHostDeps): MultiHost {
       }
       return deps.ports.inject(req, signal, onProgress);
     },
-    async ensureBridgePorts() {
-      const result = await deps.ports.ensureBridgePorts();
-      let secrets: string[] = [];
-      try {
-        const pkg = await deps.ensurePackage();
-        if (pkg) {
-          secrets = [pkg.config.server.password, pkg.config.brands.ubiquiti?.password ?? ''].filter(
-            (secret) => secret.length > 0,
-          );
-        }
-      } catch {
-        // Tanpa paket tak ada sandi yang dikenal untuk disamarkan.
-      }
-      return { ok: result.ok, message: sanitizeProgress(result.message, secrets) };
-    },
   };
   const engine = createMultiEngine(ports);
-  let starting = false;
   let disposed = false;
 
   const busy = (s: MultiSnapshot): boolean => s.counts.injecting > 0 || s.counts.queued > 0;
@@ -103,39 +107,73 @@ export function createMultiHost(deps: MultiHostDeps): MultiHost {
     if (wasBusy && !nowBusy) deps.onIdle?.();
     wasBusy = nowBusy;
   });
+  // Sesi yang tertutup setelah snapshot sudah tak sibuk (atau setelah `stop()`) tak terlihat lewat `onChange`.
+  const unsubscribeIdle = engine.onIdle(() => {
+    if (disposed) return;
+    deps.onIdle?.();
+    if (!engine.snapshot().running) deps.onStopped?.();
+  });
+
+  /** Profil ubiquiti + firmware terpilih dari bundel aktif; galat bundel/profil menjadi `IpcError` berpesan buatan sendiri. */
+  function resolveUbiquiti(firmwareCode: string, brandId: string | undefined) {
+    try {
+      const bundle = deps.ensureBundle();
+      const profile = findProfile(bundle, 'ubiquiti', brandId);
+      const firmware = bundle.firmwares.find(
+        (entry) => entry.brandId === profile.brandId && entry.code === firmwareCode,
+      );
+      if (!firmware) throw new IpcError(`Firmware "${firmwareCode}" tidak ada di bundel aktif`);
+      if (firmware.scriptPath === null || bundle.scripts.get(firmware.scriptPath) === undefined) {
+        throw new IpcError(BUNDLE_ERROR_MESSAGES.SCRIPT_MISSING);
+      }
+      return { profile, firmwares: bundle.firmwares };
+    } catch (error) {
+      if (error instanceof BundleError) throw new IpcError(BUNDLE_ERROR_MESSAGES[error.code]);
+      if (error instanceof PlanError) {
+        throw new IpcError(
+          brandId === undefined
+            ? 'Bundel aktif tidak memuat merk Ubiquiti'
+            : 'Bundel aktif tidak memuat Merk ini',
+        );
+      }
+      throw error;
+    }
+  }
 
   async function start(cfg: {
     firmwareCode: string;
+    brandId?: string;
     concurrency: number;
     excludeIp: string;
     autoInject: boolean;
     target: Parameters<typeof engine.start>[0]['target'];
   }): Promise<void> {
     // `engine.start` diam-diam tidak berbuat apa-apa bila sudah berjalan: periksa sendiri agar pesannya jelas.
-    if (starting || engine.snapshot().running) throw new IpcError('Multi sudah berjalan');
+    if (engine.snapshot().running) throw new IpcError('Multi sudah berjalan');
     if (deps.isSingleInjecting()) throw new IpcError(MSG_SINGLE_BUSY);
-    starting = true;
-    try {
-      const pkg = await deps.ensurePackage();
-      if (!pkg) throw new IpcError('Paket skrip belum dipilih');
-      const ubiquiti = pkg.config.brands.ubiquiti;
-      if (!ubiquiti) throw new IpcError('Paket skrip tidak memuat merk Ubiquiti');
-      const firmware = ubiquiti.firmware.find((f) => f.code === cfg.firmwareCode);
-      if (!firmware) throw new IpcError(`Firmware "${cfg.firmwareCode}" tidak ada di config.QC`);
-      const script = pkg.scripts[scriptKey(ubiquiti, firmware.file)];
-      if (script === undefined) {
-        throw new IpcError(`Skrip ${firmware.file} tidak ditemukan di paket skrip`);
-      }
-      // Inject tunggal bisa saja dimulai selama paket dimuat: periksa lagi tepat sebelum engine berjalan.
-      if (deps.isSingleInjecting()) throw new IpcError(MSG_SINGLE_BUSY);
-      engine.start({
-        ...cfg,
-        target: { ...cfg.target },
-        base: { username: ubiquiti.username, password: ubiquiti.password },
-      });
-    } finally {
-      starting = false;
+    // Seluruhnya sinkron: bundel dimuat (dan bundel `ready` dipromosikan, karena belum ada yang sibuk) tepat sebelum
+    // engine berjalan, jadi satu sesi Multi memakai satu bundel dan tak ada celah untuk inject tunggal menyelip.
+    const { profile, firmwares } = resolveUbiquiti(cfg.firmwareCode, cfg.brandId);
+    // Diputuskan sekali saat mulai, berlaku sepanjang batch. Tipe yang disebut renderer harus cocok dengan Merk dan
+    // firmware batch; selain itu diperlakukan tak paralel.
+    const parallel = deps.isParallelTipe(cfg.target.itemId, {
+      brandId: profile.brandId,
+      firmwareCode: cfg.firmwareCode,
+      firmwares,
+    });
+    // Satu per satu berlaku dua arah terhadap sesi batch sebelumnya yang belum tertutup: batch tak paralel tak boleh
+    // mulai selagi ada sesi apa pun, dan tak ada batch yang boleh mulai selagi ada sesi dari batch tak paralel.
+    if ((!parallel && engine.isBusy()) || engine.openSessions().serial > 0) {
+      throw new IpcError(MSG_DRAINING);
     }
+    engine.start({
+      ...cfg,
+      parallel,
+      // Setiap inject memakai profil yang sama dengan kredensial dasar batch ini.
+      brandId: profile.brandId,
+      target: { ...cfg.target },
+      base: { username: profile.username, password: profile.password },
+    });
   }
 
   async function openWeb(mac: string): Promise<void> {
@@ -153,6 +191,7 @@ export function createMultiHost(deps: MultiHostDeps): MultiHost {
           return start(args[0] as Parameters<typeof start>[0]);
         case 'multiStop':
           await engine.stop();
+          deps.onStopped?.();
           return undefined;
         case 'multiScan':
           await engine.scan();
@@ -187,12 +226,6 @@ export function createMultiHost(deps: MultiHostDeps): MultiHost {
         case 'multiSetRegistered':
           engine.setRegistered(args[0] as string[]);
           return undefined;
-        case 'multiPrepareBridge':
-          // Mengubah bridge port router memutus perangkat yang sedang di-inject (keputusan pemilik 2026-11-19).
-          if (deps.isSingleInjecting() || engine.isBusy() || busy(engine.snapshot())) {
-            throw new IpcError(MSG_BRIDGE_BUSY);
-          }
-          return engine.prepareBridge();
         case 'multiSnapshot':
           return engine.snapshot();
         case 'multiPendingEvents':
@@ -204,15 +237,17 @@ export function createMultiHost(deps: MultiHostDeps): MultiHost {
           return openWeb(args[0] as string);
       }
     },
-    // Termasuk jendela saat `multiStart` menunggu paket dimuat (paket tak boleh diganti di sela itu).
-    isPreparingBridge: () => engine.isPreparingBridge(),
-    isRunning: () => starting || engine.snapshot().running,
-    // Termasuk inject yang dibatalkan `stop()` tetapi belum selesai menutup sesi SSH-nya (`engine.isBusy`).
+    isRunning: () => engine.snapshot().running,
+    // Termasuk sesi SSH inject yang dibatalkan tetapi belum tertutup (`engine.isBusy`).
     isInjecting: () => engine.isBusy() || busy(engine.snapshot()),
+    setBundleHold(reason) {
+      if (!disposed) engine.setHold(reason);
+    },
     dispose() {
       if (disposed) return;
       disposed = true;
       unsubscribe();
+      unsubscribeIdle();
       // `stop()` membatalkan semua loop dan inject secara SINKRON (abort) sebelum menunggu; Electron tak menunggu di will-quit.
       void engine.stop();
     },

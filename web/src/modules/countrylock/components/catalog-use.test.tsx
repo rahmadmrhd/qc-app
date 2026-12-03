@@ -8,7 +8,7 @@ import { createFakeBridge } from '../fake-bridge';
 import { CountryLockPage } from './country-lock-page';
 
 // Tipe katalog -> form inject (spek desktop §6.6, keputusan pemilik 2026-11-18; alur aplikasi lama: Merk -> Tipe ->
-// Firmware): Tipe dipilih di dropdown form; Tipe dengan firmware yang ada di paket mengisi dan mengunci Firmware,
+// Firmware): Tipe dipilih di dropdown form; Tipe dengan firmware yang ada di bundel mengisi dan mengunci Firmware,
 // yang tidak, menampilkan alasannya dan Firmware dipilih manual. Tipe, BU, dan lokasi dicatat di baris draft Catat Serial Number.
 
 beforeEach(() => {
@@ -132,7 +132,7 @@ describe('Tipe katalog -> form inject', () => {
     expect(screen.getByRole('combobox', { name: 'Firmware' })).toBeEnabled();
   });
 
-  test('firmware kosong atau tak ada di paket: alasan tampil dan Firmware dipilih manual', async () => {
+  test('firmware kosong atau tak ada di bundel: alasan tampil dan Firmware dipilih manual', async () => {
     setup();
     await pickBrand();
     await pickTipe('Tanpa Firmware');
@@ -142,7 +142,7 @@ describe('Tipe katalog -> form inject', () => {
     expect(screen.getByRole('combobox', { name: 'Firmware' })).toHaveValue('WA 7.x');
 
     await pickTipe('Firmware Asing');
-    expect(await screen.findByText('Firmware "ARM" tidak ada di paket skrip.')).toBeInTheDocument();
+    expect(await screen.findByText('Firmware ini belum ada di bundel aktif.')).toBeInTheDocument();
     // Firmware dikosongkan saat Tipe berganti (aplikasi lama) dan tetap bebas dipilih.
     expect(screen.getByRole('combobox', { name: 'Firmware' })).toHaveValue('');
     expect(screen.getByRole('combobox', { name: 'Firmware' })).toBeEnabled();
@@ -279,7 +279,7 @@ describe('BU dan Lokasi -> form inject', () => {
     setup();
     await pickBrand('Ubiquiti');
     await pickTipe('AF-5XHD');
-    // Firmware 'af5xhd' tak ada di paket palsu: dipilih manual. Tipe berBU dua tidak mengisi BU sendiri.
+    // Firmware 'af5xhd' tak ada di bundel palsu: dipilih manual. Tipe berBU dua tidak mengisi BU sendiri.
     await pickSelect(screen, 'Firmware', 'XW');
     await waitFor(() =>
       expect(screen.getByText(/Wajib diisi sebelum inject: Business Unit, Lokasi\./)).toBeVisible(),

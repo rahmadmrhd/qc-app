@@ -109,7 +109,7 @@ Manifest (bentuk ilustrasi, final di rencana):
 {
   "version": 6,
   "files": [
-    { "path": "config.QC", "target": "laptop", "sha256": "…", "size": 5400 },
+    { "path": "settings.json", "target": "laptop", "sha256": "…", "size": 5400 },
     { "path": "MIKROTIK/mikrotik-ac.txt", "target": "laptop", "sha256": "…", "size": 300 },
     { "path": "customblock-ac.npk", "target": "router", "routerPath": "/temp/customblock-ac.npk", "sha256": "…", "size": 0 }
   ]
@@ -140,8 +140,9 @@ Bentuk mengikuti `config.QC` nyata dan `ConfigFile.Read` lama (lihat lampiran §
 
 ### 4.4 Penanaman ke laptop
 - Desktop memeriksa manifest saat dibuka, saat kembali fokus, dan berkala (≤ 1 jam), bila server terjangkau.
-- Unduh ke folder staging, verifikasi `sha256` semua berkas, baru **menjadikannya aktif** lewat pergantian penunjuk atomik; versi sebelumnya disimpan untuk pemulihan. Hasil unduhan setengah jadi tidak pernah aktif (A5).
-- Saat server tak terjangkau, paket aktif terakhir dipakai (G3). Tanpa paket sama sekali, halaman Country Lock menampilkan keadaan "belum ada paket"; unduhan pertama butuh server terjangkau sekali [Asumsi, §15].
+- Unduh ke folder staging, verifikasi `sha256` semua berkas, baru **menjadikannya aktif** lewat pergantian penunjuk atomik; versi sebelumnya disimpan untuk pemulihan (hanya bila berkas bundel aktif hilang atau terbukti salah; berkas yang tak terbaca, atau tak dapat ditulis saat bundel dimuat, = `DISK` tanpa memakai versi lain, spek `2026-11-28-country-lock-sync-bundel-design.md` §9 butir 19 dan 23). Hasil unduhan setengah jadi tidak pernah aktif (A5).
+- Saat server tak terjangkau, bundel aktif terakhir dipakai (G3). Tanpa bundel sama sekali, halaman Country Lock menampilkan keadaan "belum ada bundel"; unduhan pertama butuh server terjangkau sekali [Asumsi, §15].
+- **Catatan fase 2 (dicatat 2026-12-03)**: mekanisme di atas dikerjakan di `desktop/src/main/bundle/` (penyimpanan `<userData>/countrylock/`, sinkron, sesi bundel) sesuai `docs/superpowers/specs/2026-11-28-country-lock-sync-bundel-design.md` §5.3 dan catatan fase 2 di sana. Pemilih folder paket dan `packageDir` sudah dibuang. Belum diuji di perangkat nyata.
 
 ## 5. Penanaman ke router jump
 
@@ -202,7 +203,7 @@ Router jump **selalu diperlakukan sebagai Mikrotik** apa pun merk target (sintak
 - Host key SSH: untuk perangkat target dan router tetap diterima otomatis seperti lama (jaringan lokal [Pemilik]); host key router direkam untuk `{sshKey}`.
 
 ### 6.4 Mode Multi-Device (Ubiquiti saja)
-Identitas perangkat = MAC (bukan IP); penemuan lewat DHCP lease router (`/ip dhcp-server lease print terse … where status=bound`), interval pemindaian adaptif (1/3/5 dtk), masa tenggang 1 menit sebelum perangkat dibuang, deteksi IP diambil alih; satu loop independen per perangkat; antrean inject dengan batas paralel 1–32 (bawaan 4); aksi Inject All / Stop Antrean / Cancel All; perangkat yang sudah `Success` tidak di-inject ulang otomatis. Perbaikan atas aplikasi lama: batas dan jeda untuk retry tak berujung saat antrean kredensial habis; konkurensi diubah tanpa mengganti semafor di tengah inject (hindari `SemaphoreFullException`).
+Identitas perangkat = MAC (bukan IP); penemuan lewat DHCP lease router (`/ip dhcp-server lease print terse … where status=bound`), interval pemindaian adaptif (1/3/5 dtk), masa tenggang 1 menit sebelum perangkat dibuang, deteksi IP diambil alih; satu loop independen per perangkat; antrean inject dengan batas paralel 1–32 (bawaan 4; sejak 2026-12-03, keputusan pemilik, perangkat diproses satu per satu bila Tipe batch tidak dicentang "Boleh inject paralel", spek `2026-11-28-country-lock-sync-bundel-design.md` §9 butir 17; inject yang dibatalkan memegang giliran sampai sesinya tertutup dan perangkatnya tak di-inject lagi selama itu, butir 21, 22, dan 24 spek itu); aksi Inject All / Stop Antrean / Cancel All; perangkat yang sudah `Success` tidak di-inject ulang otomatis. Perbaikan atas aplikasi lama: batas dan jeda untuk retry tak berujung saat antrean kredensial habis; konkurensi diubah tanpa mengganti semafor di tengah inject (hindari `SemaphoreFullException`).
 
 **Dikerjakan 2026-11-19** [Pemilik: "Satu Tipe per batch", Arsitektur B = mesin di proses utama dengan logika murni di `countrylock/`]; rancangan lengkap, 14 pilihan perancang, dan risiko: `docs/superpowers/specs/2026-11-19-desktop-multi-device-design.md`, rencana `docs/superpowers/plans/2026-11-19-desktop-multi-device.md`. Ringkas: mesin `countrylock/src/multi/` (`createMultiEngine(ports)`, tanpa I/O langsung; penemuan lewat `LEASE_COMMAND`, host SSH router = `config.server.ip`, BUKAN `ipServer`) dijalankan `desktop/src/main/multi/host.ts`; satu batch memakai SATU Tipe/Firmware/BU/Lokasi (field wajib sama dengan mode tunggal) dan kredensial dicoba sekali per sesi IP; jembatan v9 (`multi.*`, `MULTI_BRIDGE_VERSION`; UI menyembunyikan Multi bila jembatan < 9); inject sukses menambah baris draft (`source: 'countrylock'`, peristiwa `injected` ditahan di tabel `multi_injected` pada `draft.db` sampai renderer meng-ack). Mode tunggal dan Multi saling mengecualikan.
 
