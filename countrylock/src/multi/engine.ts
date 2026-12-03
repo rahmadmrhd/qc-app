@@ -1213,6 +1213,8 @@ export function createMultiEngine(ports: MultiPorts): MultiEngine {
     },
 
     setHold(reason) {
+      // Dipanggil pada tiap publish status sinkron; tanpa perubahan alasan tak boleh menyentuh antrean atau pesan.
+      if (reason === holdReason) return;
       holdReason = reason;
       applyBlock();
       scheduleEmit();

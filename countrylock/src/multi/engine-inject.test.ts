@@ -717,6 +717,18 @@ describe('engine: penahan dengan dua sumber (draft dan unduhan bundel)', () => {
     await engine.stop();
   });
 
+  test('status sinkron berulang tanpa perubahan tidak menghapus pesan antrean dihentikan', async () => {
+    const { f, engine } = await withReady(2);
+    engine.stopQueue();
+    engine.injectDevice(MAC1);
+    engine.setHold(null);
+    expect(engine.snapshot().message).toBe('Antrian sedang dihentikan operator');
+    expect(engine.snapshot().queueStopped).toBe(true);
+    await f.advance(0);
+    expect(pendingInjects(f)).toHaveLength(0);
+    await engine.stop();
+  });
+
   test('unduhan yang mulai sebelum batch dimulai tetap berlaku untuk batch itu', async () => {
     const { f, engine } = setup();
     f.state.leases = [{ ip: IP1, mac: MAC1 }];
