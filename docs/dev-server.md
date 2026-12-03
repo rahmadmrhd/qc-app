@@ -91,7 +91,7 @@ Server menolak jalan dan menyebut semua variabel yang hilang atau tidak sah, tan
 
 ## Login pengembangan
 
-`GET /auth/dev-login` aktif **hanya bila** `DEV_LOGIN_EMAIL` terisi, host permintaan `localhost`/`127.0.0.1`, **dan** peer TCP-nya loopback tanpa header `CF-Connecting-IP` (bukan lewat reverse proxy); selain itu 404. Tombol **Masuk sebagai pengguna dev** memakai rute ini lewat proxy Vite, sehingga cookie sesi terbit di origin :3000. `loadConfig` menolak start bila `DEV_LOGIN_EMAIL` terisi dengan `NODE_ENV=production` atau `APP_ORIGIN` bukan `http://localhost`/`http://127.0.0.1`. Jangan isi variabel ini di produksi.
+`GET /auth/dev-login` aktif **hanya bila** `DEV_LOGIN_EMAIL` terisi, host permintaan `localhost`/`127.0.0.1`, **dan** peer TCP-nya loopback tanpa header `CF-Connecting-IP` (bukan lewat reverse proxy); selain itu 404. Lewat proxy Vite, peminta aslinya juga harus dari mesin ini: proxy mencap alamatnya pada header `x-qc-dev-peer`, jadi `vite --host` tidak membuka dev-login ke jaringan lokal (dan membuka Vite lewat IP LAN mesin sendiri pun ditolak; pakai `localhost`). Terowongan atau proxy lain yang menyambung dari mesin ini tetap terlihat lokal. Tombol **Masuk sebagai pengguna dev** memakai rute ini lewat proxy Vite, sehingga cookie sesi terbit di origin :3000. `loadConfig` menolak start bila `DEV_LOGIN_EMAIL` terisi dengan `NODE_ENV=production` atau `APP_ORIGIN` bukan `http://localhost`/`http://127.0.0.1`. Jangan isi variabel ini di produksi.
 
 Email harus terdaftar dan aktif, atau sama dengan `ADMIN_EMAIL` (`env:init` mengisi keduanya sama). Bila tidak, jawabannya 404 dengan pesan `DEV_LOGIN_EMAIL belum terdaftar; jalankan bun run db:seed`.
 

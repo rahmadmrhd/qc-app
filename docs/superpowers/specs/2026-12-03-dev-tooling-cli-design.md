@@ -63,6 +63,18 @@ dikecualikan untuk butir 2 dan 4, atas permintaan pemilik).
    developer ber-`DEV_LOGIN_EMAIL`. Cookie `qc_desktop` tidak dipasang pada jalur ini (tak ada callback Google yang
    memakainya).
 
+6. **Dev-login tertutup bagi perangkat lain lewat proxy Vite (disetujui pemilik 2026-12-03, perubahan perilaku
+   server; melengkapi syarat pada butir 5).** Terbukti dengan percobaan: saat Vite dijalankan dengan `--host`,
+   permintaan dari alamat LAN sampai ke server dengan peer loopback, `Host` lokal (`changeOrigin`), dan tanpa
+   `CF-Connecting-IP`, sehingga `/auth/dev-login` dan `/auth/desktop/start` terbuka bagi siapa pun di jaringan.
+   Keputusan: proxy dev (`web/src/app/dev-proxy.ts`) mencap alamat peminta asli pada header `x-qc-dev-peer`
+   (`shared/dev-peer.ts`), menimpa nilai kiriman klien, pada setiap permintaan; `devLoginEmailOf` mensyaratkan, bila
+   header itu ada, nilainya loopback (selain itu, termasuk `unknown` atau kosong, ditolak). Tanpa header perilaku tak
+   berubah (permintaan langsung ke server sudah dibatasi peer TCP loopback). Akibat yang disengaja: dev-login juga
+   ditolak bila mesin sendiri membuka Vite lewat IP LAN-nya; pakai `localhost`. Batas: penerus lain di mesin developer
+   (terowongan atau proxy yang menyambung dari loopback ke Vite atau langsung ke server) tetap terlihat sebagai lokal;
+   jangan membukanya selama `DEV_LOGIN_EMAIL` terisi.
+
 ## Batasan verifikasi
 Mesin pengembangan agen tidak punya Docker dan tidak punya akses DB, jadi `db:*` dan tes server tidak dapat dijalankan
 di sini. Yang diverifikasi: typecheck, Biome, tes skrip, penjaga yang ada (`page-frame`, `route-meta-coverage`,

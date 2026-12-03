@@ -47,19 +47,6 @@ proyek. "Usul" bukan keputusan.
 - **Usul:** tambahkan `.gitattributes` (`* text=auto eol=lf`).
 - **Ukuran:** K.
 
-### `vite --host` membuat dev-login terjangkau dari jaringan lokal
-
-- **Dampak:** proxy Vite (`web/vite.config.ts`, bentuk string) meneruskan ke server dengan Host diganti ke alamat
-  server lokal, dan koneksinya datang dari loopback tanpa `CF-Connecting-IP`. Ketiga syarat `devLoginEmailOf`
-  (`server/src/modules/auth/routes.ts`) terpenuhi untuk **siapa pun** yang membuka Vite dari LAN, jadi ia bisa masuk
-  sebagai `DEV_LOGIN_EMAIL` lewat `/auth/dev-login` atau `/auth/desktop/start`. Kesimpulan ini dari membaca kode kita
-  dan kode Vite; belum dicoba langsung. Bawaannya aman (`vite` tanpa `--host`, server di `127.0.0.1`).
-- **Jalan memutar:** jangan menjalankan Vite dengan `--host` selama `DEV_LOGIN_EMAIL` terisi; kosongkan dulu bila perlu
-  menguji dari perangkat lain.
-- **Usul:** tolak dev-login bila permintaan proxy berasal dari peer non-loopback (mis. proxy mengirim header peer asli
-  yang diperiksa server), atau gagalkan start Vite dengan `--host` saat dev-login aktif.
-- **Ukuran:** K.
-
 ### Pemicu CI selektif tidak mencakup semua dokumen yang dibaca tes
 
 - **Dampak:** `scripts/ci-workflows.test.ts` membaca `CLAUDE.md`, `docs/desktop-release-signing.md`,

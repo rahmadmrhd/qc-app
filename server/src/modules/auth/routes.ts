@@ -22,6 +22,7 @@ import {
   HANDOFF_INVALID_MESSAGE,
   HANDOFF_TICKET_MAX_LENGTH,
 } from '@server/modules/desktop/handoff';
+import { DEV_PEER_HEADER } from '@shared/dev-peer';
 import type { Context } from 'hono';
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import { Hono } from 'hono/tiny';
@@ -57,21 +58,26 @@ export interface DevLoginProbe {
   peerAddress: string | undefined;
   /** Header `CF-Connecting-IP`: ada = permintaan melewati reverse proxy. */
   cfConnectingIp: string | undefined;
+  /** Header `x-qc-dev-peer` dari proxy dev Vite: alamat peminta ASLI. Tidak ada = tidak lewat proxy itu. */
+  devPeer: string | undefined;
   /** URL permintaan (hanya hostname-nya yang dipakai). */
   url: string;
 }
 
 /**
  * SATU-SATUNYA definisi "dev-login diizinkan", dipakai `/dev-login` DAN `/desktop/start` agar kondisinya tak dapat
- * menyimpang: `DEV_LOGIN_EMAIL` terisi, peer TCP loopback TANPA `CF-Connecting-IP` (bukan lewat reverse proxy), dan
- * Host lokal. Host saja tidak cukup: header itu dapat dikirim siapa pun yang mencapai proses ini. Hasilnya email
- * tetap dari konfigurasi (tak pernah dari parameter permintaan), atau `null` bila tak diizinkan.
+ * menyimpang: `DEV_LOGIN_EMAIL` terisi, peer TCP loopback TANPA `CF-Connecting-IP` (bukan lewat reverse proxy), Host
+ * lokal, dan, bila lewat proxy dev Vite, peminta aslinya juga loopback (`vite --host` meneruskan perangkat lain
+ * dengan peer TCP loopback dan Host lokal; keputusan pemilik 2026-12-03). Host saja tidak cukup: header itu dapat
+ * dikirim siapa pun yang mencapai proses ini. Hasilnya email tetap dari konfigurasi (tak pernah dari parameter
+ * permintaan), atau `null` bila tak diizinkan.
  */
 export function devLoginEmailOf(probe: DevLoginProbe): string | null {
   const email = probe.devLoginEmail?.trim();
   if (!email) return null;
   const direct = isLoopbackAddress(probe.peerAddress ?? '') && probe.cfConnectingIp === undefined;
-  if (!direct || !isLocalHostname(new URL(probe.url).hostname)) return null;
+  const fromThisMachine = probe.devPeer === undefined || isLoopbackAddress(probe.devPeer);
+  if (!direct || !fromThisMachine || !isLocalHostname(new URL(probe.url).hostname)) return null;
   return email;
 }
 
@@ -80,6 +86,7 @@ const devLoginEmail = (c: Context<AppBindings>): string | null =>
     devLoginEmail: c.env.DEV_LOGIN_EMAIL,
     peerAddress: c.env.peerAddress,
     cfConnectingIp: c.req.header('cf-connecting-ip'),
+    devPeer: c.req.header(DEV_PEER_HEADER),
     url: c.req.url,
   });
 

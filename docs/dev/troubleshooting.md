@@ -191,7 +191,7 @@ Ingat: seed **mengosongkan** tabel data `qc_dev`.
 ### Tombol login dev tidak ada, atau `/auth/dev-login` 404
 
 - Tombol **Masuk sebagai pengguna dev** hanya muncul di web versi Vite (`http://localhost:3000`). Di `http://localhost:8788` (build) tombolnya tidak ada; buka langsung `http://localhost:8788/auth/dev-login`.
-- 404: syaratnya `DEV_LOGIN_EMAIL` terisi, alamat `localhost`/`127.0.0.1`, dan permintaan datang dari mesin yang sama tanpa reverse proxy publik. Restart server setelah mengubah `.env`.
+- 404: syaratnya `DEV_LOGIN_EMAIL` terisi, alamat `localhost`/`127.0.0.1`, dan permintaan datang dari mesin yang sama tanpa reverse proxy publik. Dengan `vite --host`, perangkat lain selalu ditolak, begitu juga mesinmu sendiri bila membuka Vite lewat IP LAN; pakai `localhost`. Restart server setelah mengubah `.env`.
 - "DEV_LOGIN_EMAIL belum terdaftar": jalankan `bun run db:seed`.
 - Server menolak start karena `DEV_LOGIN_EMAIL`: `APP_ORIGIN` harus `http://localhost...` atau `http://127.0.0.1...`, dan `NODE_ENV` bukan `production`.
 

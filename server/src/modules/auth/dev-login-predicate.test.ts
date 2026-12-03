@@ -6,6 +6,7 @@ const base: DevLoginProbe = {
   devLoginEmail: 'dev@example.test',
   peerAddress: '127.0.0.1',
   cfConnectingIp: undefined,
+  devPeer: undefined,
   url: 'http://localhost:8788/auth/dev-login',
 };
 
@@ -42,6 +43,27 @@ describe('devLoginEmailOf', () => {
   test('lewat reverse proxy (ada CF-Connecting-IP) = null', () => {
     expect(devLoginEmailOf({ ...base, cfConnectingIp: '198.51.100.9' })).toBeNull();
     expect(devLoginEmailOf({ ...base, cfConnectingIp: '' })).toBeNull();
+  });
+
+  // Lewat proxy Vite, peer TCP selalu loopback (proses Vite); alamat peminta asli ada di cap `x-qc-dev-peer`.
+  test('lewat proxy dev dari mesin ini (cap loopback): tetap diizinkan', () => {
+    for (const devPeer of ['127.0.0.1', '::1', '::ffff:127.0.0.1']) {
+      expect(devLoginEmailOf({ ...base, devPeer }), devPeer).toBe('dev@example.test');
+    }
+  });
+
+  test('lewat proxy dev dari perangkat lain atau cap tak terbaca = null', () => {
+    for (const devPeer of [
+      '192.168.1.5',
+      '::ffff:192.168.1.5',
+      '203.0.113.7',
+      'fe80::1%eth0',
+      'unknown',
+      '',
+      '127.0.0.1, 192.168.1.5',
+    ]) {
+      expect(devLoginEmailOf({ ...base, devPeer }), devPeer).toBeNull();
+    }
   });
 
   test('host bukan lokal = null', () => {

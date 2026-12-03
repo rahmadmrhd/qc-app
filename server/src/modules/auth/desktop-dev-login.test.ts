@@ -122,6 +122,15 @@ describe('GET /auth/desktop/start dengan kondisi dev-login', () => {
     expectLegacyStart(response);
   });
 
+  test('lewat proxy Vite dari perangkat lain (`vite --host`): perilaku lama', async () => {
+    const response = await app.request(
+      startUrl(await s256(newVerifier())),
+      { headers: { 'x-qc-dev-peer': '192.168.1.5' } },
+      devEnv(),
+    );
+    expectLegacyStart(response);
+  });
+
   test('peer bukan loopback atau tak diketahui: perilaku lama', async () => {
     for (const peerAddress of ['203.0.113.7', '::ffff:203.0.113.7', '172.18.0.1', undefined]) {
       const response = await app.request(
@@ -227,6 +236,11 @@ describe('GET /auth/dev-login tetap identik setelah predikat dipakai bersama', (
       [
         'http://localhost:8788/auth/dev-login',
         { headers: { 'CF-Connecting-IP': '198.51.100.9' } },
+        devEnv(),
+      ],
+      [
+        'http://localhost:8788/auth/dev-login',
+        { headers: { 'x-qc-dev-peer': '192.168.1.5' } },
         devEnv(),
       ],
       ['http://localhost:8788/auth/dev-login', {}, { ...devEnv(), peerAddress: '203.0.113.7' }],

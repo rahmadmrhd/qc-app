@@ -9,3 +9,4 @@ test(guard): pesan penjaga arsitektur memuat cara memperbaiki; qc guard:soft-del
 chore(db): host IPv6 bertanda kurung pada URL koneksi MariaDB diteruskan ke driver tanpa kurung
 chore(auth): server lokal ber-DEV_LOGIN_EMAIL menerbitkan kode login desktop tanpa Google
 docs(dev): panduan developer di docs/dev/ dan README dengan mulai cepat tanpa terowongan
+fix(auth): dev-login ditolak bagi perangkat lain yang masuk lewat proxy vite --host

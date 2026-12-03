@@ -161,7 +161,7 @@ Di web, izin dari `me` hanya dipakai untuk menyembunyikan atau mengarahkan UI (`
 | Jalur | Cara | Berkas |
 |---|---|---|
 | Web | Google OAuth lewat `/auth/login` dan `/auth/callback`; cookie `qc_session` bertanda tangan HMAC (`SESSION_SECRET`), 7 hari. Tidak ada tabel sesi: akun diperiksa tiap permintaan | `server/src/modules/auth/`, [core/session.ts](../../server/src/core/session.ts) |
-| Dev web | `/auth/dev-login` (tombol "Masuk sebagai pengguna dev"). Hanya bila `DEV_LOGIN_EMAIL` terisi, host lokal, dan koneksi loopback tanpa proxy | `devLoginEmailOf` di [auth/routes.ts](../../server/src/modules/auth/routes.ts) |
+| Dev web | `/auth/dev-login` (tombol "Masuk sebagai pengguna dev"). Hanya bila `DEV_LOGIN_EMAIL` terisi, host lokal, koneksi loopback tanpa reverse proxy, dan (lewat proxy Vite) peminta asli dari mesin ini | `devLoginEmailOf` di [auth/routes.ts](../../server/src/modules/auth/routes.ts) |
 | Desktop | login di peramban sistem dengan PKCE, kode dikirim balik ke `127.0.0.1:<port>` (cadangan `qc://auth`), ditukar menjadi token Bearer 30 hari. Token hanya disimpan di proses utama Electron | `auth/desktop.ts` (server), `desktop/src/main/auth/` |
 | Desktop dev | bila kondisi dev-login terpenuhi, `/auth/desktop/start` melewati Google | idem |
 
