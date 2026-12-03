@@ -1,6 +1,6 @@
 # Admin Country Lock: nama, folder, jalur router, pindah dan rename (rencana 2 dari 2)
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **Untuk agen pelaksana:** ikuti bagian "Cara menjalankan" di akhir dokumen (aturan pemilik: dua putaran, tanpa review per task, tiap putaran ditutup satu review independen dan putaran perbaikan). Langkah ditandai checkbox (`- [ ]`).
 
 **Goal:** Berkas dan folder Country Lock dikelola seperti di komputer: nama tervalidasi, folder tersimpan, susunan router jump sama dengan web, dan pindah/rename/hapus memperbaiki rujukannya secara atomik.
 

@@ -1,6 +1,6 @@
 # Admin Country Lock: menu, skrip firmware, profil Merk (rencana 1 dari 2)
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **Untuk agen pelaksana:** ikuti bagian "Cara menjalankan" di akhir dokumen (aturan pemilik: satu putaran implementasi tanpa review per task, lalu satu review independen dan putaran perbaikan). Langkah ditandai checkbox (`- [ ]`).
 
 **Goal:** Menu Country Lock tertata, field Urutan hilang, skrip bisa dibuat atau diunggah dari dialog firmware, profil Merk punya halaman sendiri, dan pilihan "Merk" di desktop berisi Merk yang punya profil.
 
@@ -37,6 +37,10 @@
 - Dialog firmware punya SATU baris "Tambah Skrip" yang membuka satu dialog; di dialog itu isi bisa ditulis atau diambil dari berkas.
 - Merk pada form Ubah profil terkunci (ganti Merk = hapus lalu tambah, sama seperti sekarang).
 - Nama pilihan Merk di desktop yang kembar diberi akhiran ` (1)`, ` (2)` menurut urutan profil di bundel.
+
+## Di luar spek, disetujui bersama rencana ini
+
+Server menolak menyimpan `settings.json` selama masih ada profil yang Merk-nya tidak ditemukan (hanya mungkin dari data janggal, karena Merk berprofil tak bisa dihapus). Bila ada dua atau lebih, menghapus satu per satu selalu gagal. Karena itu Hapus pada profil semacam itu ikut membuang SEMUA profil yang Merk-nya tidak ditemukan, dan konfirmasinya menyebut jumlahnya (Task 6). Task 10 mencatat keputusan ini di spek 2026-12-04 §8 (tanggal persetujuan, alasan, disetujui pemilik produk).
 
 ---
 
@@ -230,7 +234,8 @@ Rute `new`: `staticData { crumb: 'Tambah', pageWidth: 'narrow' }`; `edit`: `{ cr
   - `'profil tersimpan yang berbeda dari tebakan nama tetap menampilkan Cara inject'`.
   - `'Merk yang sudah punya profil tidak ditawarkan; pada Ubah, Merk terkunci'`.
   - `'admin lain menyimpan lebih dulu: simpan ditolak, isian tetap, dan tidak ada simpan ulang otomatis'`: `apiMock` melempar galat basi; `expect(saveCalls()).toHaveLength(1)`; isian Username masih nilai yang diketik; versi yang dikirim = versi saat form dibuka walau daftar sempat dimuat ulang.
-  - Pengaturan: `'menyimpan pengaturan router tidak mengubah profil'` dan tidak ada field profil di halaman.
+  - `'masih ada profil lain yang Merk-nya tidak ditemukan: penolakan server tampil beserta saran menghapus profil itu dulu, isian tetap'`.
+  - Pengaturan: `'menyimpan pengaturan router tidak mengubah profil'` dan tidak ada field profil di halaman; penolakan server yang sama tampil dengan saran yang sama.
 - [ ] **Step 2: Jalankan** tes itu, GAGAL.
 - [ ] **Step 3: Implementasi.** `FormPage` + `FormSection`: Merk; Cara inject (`Select`, hanya bila `showsInjectStyle`); "Kredensial bawaan perangkat" (Alamat web, Username, Sandi); "Mode single"; "Mode multi" (field yang sama dengan `modeFields` lama). Ganti driver memakai `withDriver`. Dokumen pengaturan dibekukan saat form pertama siap; kirim `upsertProfile` atas versi beku dengan `baseSeq` + `expectedUpdatedAt`; pesan revisi `Profil <Merk> ditambahkan` atau `Profil <Merk> diperbarui`.
 - [ ] **Step 4: Jalankan** `bun run qc sync`, `bun run --cwd web test src/modules/countrylock-admin src/app`, `bun run qc check:fast`, LULUS.
@@ -295,6 +300,7 @@ test('nama Merk diambil dari katalog, cadangan nama cara inject, kembar diberi n
 
 **Files:**
 - Modify: `docs/superpowers/specs/2026-11-28-country-lock-sync-bundel-design.md` §9 butir 10 dan 16 (UBAH isinya, jangan hanya menambah catatan; sebut tanggal 2026-12-04, disetujui pemilik produk, dan alasannya)
+- Modify: `docs/superpowers/specs/2026-12-04-country-lock-profil-folder-design.md` §8 (hapus profil yang Merk-nya tidak ditemukan; lihat "Di luar spek" di atas)
 - Modify: `CLAUDE.md` (butir "Bundel Country Lock": halaman Profil, menu, Urutan dihapus, Merk di desktop; "Serah-terima Country Lock": letak butir menu)
 - Modify: `docs/e2e-checklist-desktop.md` bagian L (baris baru: pilihan Merk menampilkan Merk berprofil di mode tunggal dan Multi; ganti Merk berdriver sama mengganti kredensial bawaan)
 - Create: fragmen changelog
