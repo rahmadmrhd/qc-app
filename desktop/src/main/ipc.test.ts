@@ -928,6 +928,7 @@ describe('registerIpc', () => {
 
     test('injectRun ditolak saat Multi sedang inject, dengan pesan jelas dan tanpa menyentuh eksekutor', async () => {
       const { call, multi, deps, store } = setup();
+      multi.isRunning.mockReturnValue(true);
       multi.isInjecting.mockReturnValue(true);
       expect(await call(BRIDGE_CHANNELS.injectRun, injectReq())).toEqual({
         ok: false,
@@ -935,9 +936,22 @@ describe('registerIpc', () => {
         message: 'Hentikan Multi dulu',
       });
       expect(deps.runInject).not.toHaveBeenCalled();
+      multi.isRunning.mockReturnValue(false);
       multi.isInjecting.mockReturnValue(false);
       const ok = (await call(BRIDGE_CHANNELS.injectRun, injectReq())) as { message: string };
       expect(ok.message).not.toBe('Hentikan Multi dulu');
+      store.close();
+    });
+
+    test('Multi sudah dihentikan tetapi sesinya belum tertutup: injectRun meminta menunggu, bukan menghentikan', async () => {
+      const { call, multi, deps, store } = setup();
+      multi.isInjecting.mockReturnValue(true);
+      expect(await call(BRIDGE_CHANNELS.injectRun, injectReq())).toEqual({
+        ok: false,
+        stage: 'failed',
+        message: 'Sesi inject Multi masih ditutup. Tunggu sebentar lalu coba lagi.',
+      });
+      expect(deps.runInject).not.toHaveBeenCalled();
       store.close();
     });
 

@@ -191,7 +191,11 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
     const [req] = parseArgs(BRIDGE_ARGS.injectRun, args);
     // Saling-kecualikan dengan Multi (L4.2): router yang sama tidak boleh dipakai dua mode sekaligus.
     if (deps.multi.isInjecting()) {
-      return { ok: false, stage: 'failed', message: 'Hentikan Multi dulu' } satisfies InjectResult;
+      // Multi yang sudah dihentikan tak bisa "dihentikan" lagi: yang tersisa sesi inject yang belum tertutup.
+      const message = deps.multi.isRunning()
+        ? 'Hentikan Multi dulu'
+        : 'Sesi inject Multi masih ditutup. Tunggu sebentar lalu coba lagi.';
+      return { ok: false, stage: 'failed', message } satisfies InjectResult;
     }
     // Bundel dipastikan (dan yang `ready` dipromosikan) SEBELUM inject ditandai berjalan: selama berjalan promosi
     // ditahan (satu inject = satu bundel), jadi bundel siap yang tak terbaca harus menghentikan inject di sini, bukan

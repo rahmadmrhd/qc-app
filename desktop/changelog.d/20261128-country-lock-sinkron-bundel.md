@@ -7,3 +7,4 @@ change(country-lock): inject Multi yang dibatalkan menahan giliran dan batch bar
 change(country-lock): berkas bundel yang tak terbaca menahan inject, tidak diam-diam memakai bundel sebelumnya
 change(country-lock): perangkat yang sesi injectnya belum tertutup tidak di-inject lagi sampai sesinya selesai
 fix(country-lock): gagal menulis saat bundel dimuat dilaporkan sebagai galat berkas dengan pesan yang jelas
+fix(country-lock): inject tunggal yang ditolak setelah Multi dihentikan kini meminta menunggu sesi tertutup, bukan menghentikan Multi
