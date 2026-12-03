@@ -58,6 +58,8 @@ export interface FakeBridge extends QcBridge {
   emitMulti(patch: Partial<MultiSnapshot>): void;
   /** Berapa kali `bundle.get` dan `bundle.sync` dipanggil (tes memeriksa pemicu sinkron dan muat ulang). */
   readonly bundleCalls: { get: number; sync: number; status: number };
+  /** Nilai `force` tiap panggilan `bundle.sync` menurut urutan (tombol manual = true, halaman dibuka = false). */
+  readonly bundleSyncForced: boolean[];
   /** Bundel yang dikembalikan `bundle.get` (tes dapat menggantinya; `null` = belum ada bundel). */
   setBundle(bundle: BundleDto | null): void;
   /** Menetapkan status sinkron lalu memberitahu semua pendengar `bundle.onChange`. */
@@ -209,6 +211,7 @@ export function createFakeBridge(overrides: FakeOverrides = {}): FakeBridge {
   let bundleStatus = createFakeBundleStatus();
   const bundleListeners = new Set<(s: BundleStatus) => void>();
   const bundleCalls = { get: 0, sync: 0, status: 0 };
+  const bundleSyncForced: boolean[] = [];
   const setMulti = (patch: Partial<MultiSnapshot>) => {
     const devices = patch.devices ?? multiState.devices;
     const { counts: _counts, ...rest } = multiState;
@@ -241,9 +244,11 @@ export function createFakeBridge(overrides: FakeOverrides = {}): FakeBridge {
         bundleCalls.get += 1;
         return currentBundle;
       },
-      sync: async () => {
+      sync: async (options) => {
         bundleCalls.sync += 1;
-        return bundleStatus;
+        bundleSyncForced.push(options?.force === true);
+        // Selaras dengan mesin nyata: sync mengembalikan status yang sama dengan `status()` (juga bila ditimpa tes).
+        return overrides.bundle?.status ? overrides.bundle.status() : bundleStatus;
       },
       status: async () => {
         bundleCalls.status += 1;
@@ -393,6 +398,7 @@ export function createFakeBridge(overrides: FakeOverrides = {}): FakeBridge {
     },
     emitMulti: setMulti,
     bundleCalls,
+    bundleSyncForced,
     setBundle: (bundle) => {
       currentBundle = bundle;
     },

@@ -1,3 +1,4 @@
+import type { BundleStatus } from '@countrylock/bridge-contract';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { describe, expect, test } from 'vitest';
 import { createFakeBridge, createFakeBundle, createFakeBundleStatus } from './fake-bridge';
@@ -22,6 +23,42 @@ describe('useBundle', () => {
     expect(bridge.bundleCalls.sync).toBe(1);
     act(() => result.current.sync());
     expect(bridge.bundleCalls.sync).toBe(2);
+    // Halaman dibuka menghormati jarak minimum; hanya tombol manual yang memaksa.
+    expect(bridge.bundleSyncForced).toEqual([false, true]);
+  });
+
+  test('hasil sync() dipakai bila tak ada pengumuman sesudah panggilan (jarak minimum: tanpa pengumuman)', async () => {
+    const bridge = createFakeBridge({
+      bundle: {
+        sync: async () => createFakeBundleStatus({ state: 'error', error: 'APP_TOO_OLD' }),
+      },
+    });
+    const { result } = renderHook(() => useBundle(bridge));
+    await waitFor(() => expect(result.current.status?.error).toBe('APP_TOO_OLD'));
+  });
+
+  test('hasil sync() yang datang sesudah pengumuman lebih baru tidak menimpanya', async () => {
+    let release!: (status: BundleStatus) => void;
+    const held = new Promise<BundleStatus>((resolve) => {
+      release = resolve;
+    });
+    const bridge = createFakeBridge({ bundle: { sync: () => held } });
+    const { result } = renderHook(() => useBundle(bridge));
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    act(() => bridge.emitBundle({ state: 'ok' }));
+    await act(async () =>
+      release(createFakeBundleStatus({ state: 'error', error: 'UNAVAILABLE' })),
+    );
+    expect(result.current.status?.state).toBe('ok');
+  });
+
+  test('penanda rusak berubah: bundel dimuat ulang', async () => {
+    const bridge = createFakeBridge();
+    const { result } = renderHook(() => useBundle(bridge));
+    await waitFor(() => expect(result.current.bundle?.number).toBe(1));
+    bridge.setBundle(null);
+    act(() => bridge.emitBundle({ state: 'error', error: 'CORRUPT', damaged: true }));
+    await waitFor(() => expect(result.current.bundle).toBeNull());
   });
 
   test('status berubah lewat onChange; bundel dimuat ulang saat nomor aktif berubah dan saat sinkron selesai', async () => {

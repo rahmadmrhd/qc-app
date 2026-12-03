@@ -21,21 +21,23 @@ export interface UseBundle {
   status: BundleStatus | null;
   /** Pemuatan pertama (bundel + status) belum selesai. */
   loading: boolean;
-  /** Menyinkronkan sekarang (tombol manual); status akhir datang lewat `status`. */
+  /** Menyinkronkan sekarang (tombol manual, memaksa); status akhir datang lewat `status`. */
   sync(): void;
 }
 
 /**
- * Memuat bundel aktif dan status sinkron, berlangganan perubahan status, dan memicu SATU sinkron saat dipasang (jarak antar
- * sinkron dijaga mesin di proses utama). Bundel dimuat ulang tiap nomor aktif berubah dan tiap sinkron selesai: `get`
- * di proses utama yang mempromosikan bundel siap saat tak ada inject/Multi berjalan.
+ * Memuat bundel aktif dan status sinkron, berlangganan perubahan status, dan memicu SATU sinkron saat dipasang. Sinkron
+ * saat halaman dibuka TIDAK memaksa (jarak minimum dijaga mesin di proses utama); hanya tombol manual yang memaksa.
+ * Bundel dimuat ulang tiap nomor aktif atau penanda rusak berubah dan tiap sinkron selesai: `get` di proses utama yang
+ * mempromosikan bundel siap saat tak ada inject/Multi berjalan.
  */
 export function useBundle(bridge: QcBridge): UseBundle {
   const supported = supportsBundle(bridge);
   const [bundle, setBundle] = useState<BundleDto | null>(null);
   const [status, setStatus] = useState<BundleStatus | null>(null);
   const [loading, setLoading] = useState(supported);
-  const activeRef = useRef<number | null | undefined>(undefined);
+  /** Pemicu sinkron manual milik pemasangan yang sedang hidup. */
+  const manualRef = useRef<() => void>(() => undefined);
 
   useEffect(() => {
     if (!supported) {
@@ -53,16 +55,27 @@ export function useBundle(bridge: QcBridge): UseBundle {
           if (!cancelled) setBundle(null);
         });
 
-    activeRef.current = undefined;
-    // Pengumuman dari proses utama lebih baru daripada hasil status() awal: yang awal tidak boleh menimpanya.
-    let announced = false;
+    let seen: BundleStatus | null = null;
+    /** Berapa status yang lebih baru daripada status() awal sudah diterima (pengumuman atau hasil sync). */
+    let fresh = 0;
+    const accept = (next: BundleStatus): void => {
+      const changed =
+        seen?.activeNumber !== next.activeNumber ||
+        (seen?.damaged === true) !== (next.damaged === true);
+      seen = next;
+      fresh += 1;
+      setStatus(next);
+      if (changed || next.state === 'ok') void loadBundle();
+    };
+
     void Promise.all([
       loadBundle(),
       bridge.bundle
         .status()
         .then((next) => {
-          if (cancelled || announced) return;
-          activeRef.current = next.activeNumber;
+          // Pengumuman dari proses utama lebih baru daripada hasil status() awal: yang awal tidak boleh menimpanya.
+          if (cancelled || fresh > 0) return;
+          seen = next;
           setStatus(next);
         })
         .catch(() => undefined),
@@ -70,25 +83,29 @@ export function useBundle(bridge: QcBridge): UseBundle {
       if (!cancelled) setLoading(false);
     });
 
-    const stop = bridge.bundle.onChange((next) => {
-      announced = true;
-      setStatus(next);
-      const changed = activeRef.current !== next.activeNumber;
-      activeRef.current = next.activeNumber;
-      if (changed || next.state === 'ok') void loadBundle();
-    });
-    // Halaman dibuka: satu sinkron (tanpa menunggu; tak pernah melempar).
-    void bridge.bundle.sync().catch(() => undefined);
+    const stop = bridge.bundle.onChange(accept);
+    const request = (options?: { force: boolean }): void => {
+      const before = fresh;
+      // Tanpa menunggu; tak pernah melempar. Hasilnya dipakai bila mesin tak mengumumkan apa pun sejak panggilan ini
+      // (mis. sinkron dilewati karena jarak minimum).
+      void bridge.bundle
+        .sync(options)
+        .then((next) => {
+          if (!cancelled && fresh === before) accept(next);
+        })
+        .catch(() => undefined);
+    };
+    manualRef.current = () => request({ force: true });
+    // Halaman dibuka: satu sinkron.
+    request();
     return () => {
       cancelled = true;
+      manualRef.current = () => undefined;
       stop();
     };
   }, [bridge, supported]);
 
-  const sync = useCallback(() => {
-    if (!supported) return;
-    void bridge.bundle.sync().catch(() => undefined);
-  }, [bridge, supported]);
+  const sync = useCallback(() => manualRef.current(), []);
 
   return { supported, bundle, status, loading, sync };
 }
