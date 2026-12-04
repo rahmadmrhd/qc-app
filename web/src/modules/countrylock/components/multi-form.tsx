@@ -18,7 +18,7 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { AUTO_INJECT_WARNING } from '../lib/auto-inject';
-import { firmwaresOf, profileChoices } from '../lib/bundle-profile';
+import { firmwaresOf } from '../lib/bundle-profile';
 import {
   isValidExcludeIp,
   loadMultiPrefs,
@@ -30,32 +30,31 @@ import {
 import { resolveTypeApplication, tipeOptionsFor } from '../lib/type-firmware';
 import { useInjectTarget } from '../use-inject-target';
 import type { UseMulti } from '../use-multi';
-
-/** Cara inject mode Multi: selalu Ubiquiti (aplikasi lama juga tidak mendukung Mikrotik di Multi). */
-export const MULTI_BRAND = 'ubiquiti' as const;
+import { MULTI_BRAND, type UseMultiBrand } from '../use-multi-brand';
 
 /**
- * Form konfigurasi batch Multi: Merk (yang bercara inject Ubiquiti; satu-satunya terpilih sendiri), Tipe, Firmware,
- * Business Unit, dan Lokasi dipilih sekali per batch (satu Tipe per batch, keputusan pemilik 2026-11-19) dan terkunci
- * selama Multi berjalan; Concurrent boleh diubah kapan saja; Exclude IP hanya
+ * Form konfigurasi batch Multi: Merk (yang bercara inject Ubiquiti; satu-satunya terpilih sendiri saat form pertama
+ * dibuka, dan Merk yang hilang dari bundel dikosongkan, lihat `useMultiBrand`), Tipe, Firmware, Business Unit, dan
+ * Lokasi dipilih sekali per batch (satu Tipe per batch, keputusan pemilik 2026-11-19) dan terkunci selama Multi berjalan; Concurrent boleh diubah kapan saja; Exclude IP hanya
  * berlaku saat mulai. Semua field wajib terisi sebelum Mulai (keputusan pemilik 2026-11-18).
  */
 export function MultiForm({
   bundle,
   catalog,
   multi,
+  merk,
   startHeld,
 }: {
   bundle: BundleDto;
   catalog: DesktopCatalogDto | null;
   multi: UseMulti;
+  merk: UseMultiBrand;
   /** Bundel sedang diunduh: batch baru tak dapat dimulai (Hentikan tetap bisa). */
   startHeld: boolean;
 }) {
   const running = multi.snapshot?.running === true;
   const { actions } = multi;
 
-  const [brandPick, setBrandPick] = useState<string | null>(null);
   const [tipeId, setTipeId] = useState<string | null>(null);
   const [manualFirmware, setManualFirmware] = useState('');
   const [prefs] = useState(loadMultiPrefs);
@@ -64,20 +63,9 @@ export function MultiForm({
   const [localAuto, setLocalAuto] = useState(false);
   const [confirmAuto, setConfirmAuto] = useState(false);
 
-  const brandChoices = useMemo(
-    () =>
-      profileChoices(bundle, catalog?.items ?? []).filter(
-        (choice) => choice.driver === MULTI_BRAND,
-      ),
-    [catalog, bundle],
-  );
-  // Pilihan operator selama Merk itu masih ada; tanpa itu hanya Merk tunggal yang terpilih sendiri.
-  const brand =
-    brandChoices.find((choice) => choice.brandId === brandPick) ??
-    (brandChoices.length === 1 ? brandChoices[0] : null) ??
-    null;
+  const { choices: brandChoices, brand } = merk;
   const brandId = brand?.brandId ?? null;
-  // Ganti Merk (oleh operator atau karena bundel baru) mengosongkan Tipe dan Firmware milik Merk lama.
+  // Ganti atau kosongnya Merk (oleh operator atau karena bundel baru) mengosongkan Tipe dan Firmware milik Merk lama.
   const [shownBrandId, setShownBrandId] = useState(brandId);
   if (shownBrandId !== brandId) {
     setShownBrandId(brandId);
@@ -179,7 +167,7 @@ export function MultiForm({
           value={brandId}
           options={brandChoices.map((choice) => ({ id: choice.brandId, label: choice.name }))}
           onChange={(id) => {
-            if (id !== null) setBrandPick(id);
+            if (id !== null) merk.pick(id);
           }}
           localFilter
           disabled={running || brandChoices.length === 0}

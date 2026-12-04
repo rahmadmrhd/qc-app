@@ -32,6 +32,7 @@ import { useCountryLock } from '../use-country-lock';
 import { useDraftRows } from '../use-draft-rows';
 import { useInjectTarget } from '../use-inject-target';
 import { useMulti } from '../use-multi';
+import { useMultiBrand } from '../use-multi-brand';
 import { BundleEmptyState } from './bundle-empty-state';
 import { BundleSyncDialog } from './bundle-sync-dialog';
 import { CatalogSyncButton } from './catalog-sync-button';
@@ -108,6 +109,11 @@ export function CountryLockPage({
   }, [multiRunning]);
   // Katalog offline dibaca sekali dan dipakai dropdown Tipe, BU, dan Lokasi di form.
   const catalog = useCatalog(bridge);
+  const multiBrand = useMultiBrand(
+    bundle,
+    catalog.snapshot?.catalog ?? null,
+    activeMode === 'multi',
+  );
   const target = useInjectTarget(catalog.snapshot?.catalog ?? null, tipe?.id ?? null);
   // Tipe hanya ada bila katalog aktif di build ini; tanpa itu Merk dan Firmware dipilih manual seperti biasa.
   const showTipe = catalog.supported && catalog.status?.state !== 'disabled';
@@ -133,6 +139,7 @@ export function CountryLockPage({
   function chooseMode(next: 'single' | 'multi') {
     // Auto Inject mode tunggal tak boleh tetap menyala di balik tampilan Multi.
     if (next === 'multi' && state.autoInject) actions.toggleAuto(false);
+    if (next === 'single') multiBrand.close();
     setMode(next);
   }
 
@@ -241,6 +248,7 @@ export function CountryLockPage({
               bundle={bundle}
               catalog={catalog.snapshot?.catalog ?? null}
               multi={multi}
+              merk={multiBrand}
               injectBlocker={
                 // Draft masih dimuat: alasan draft belum berarti, tetapi kunci unduhan tetap harus terlihat
                 // (Mulai ikut nonaktif karenanya).

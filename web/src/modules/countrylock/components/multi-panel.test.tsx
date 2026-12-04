@@ -197,23 +197,9 @@ describe('tombol mode', () => {
   });
 });
 
-/** Dua Merk bercara inject Ubiquiti: masing-masing punya Tipe, firmware, dan nama sendiri di katalog. */
-function twoUbiquiti(names: [string, string] = ['UniFi', 'LigoWave']) {
-  const base = createFakeBundle();
-  const second = {
-    ...(base.settings.profiles[1] as ClProfile),
-    brandId: SECOND_UBIQUITI,
-    username: 'op2',
-  };
-  const bundle = {
-    ...base,
-    settings: { ...base.settings, profiles: [...base.settings.profiles, second] },
-    firmwares: [
-      ...base.firmwares,
-      { brandId: SECOND_UBIQUITI, code: 'WA', label: 'WA', scriptPath: 'U2/wa.txt' },
-    ],
-  };
-  const catalog: DesktopCatalogDto = {
+/** Katalog yang memberi nama dan Tipe sendiri kepada dua Merk Ubiquiti. */
+function twoUbiquitiCatalog(names: [string, string] = ['UniFi', 'LigoWave']): DesktopCatalogDto {
+  return {
     ...CATALOG,
     items: [
       ...CATALOG.items.map((item) =>
@@ -231,6 +217,25 @@ function twoUbiquiti(names: [string, string] = ['UniFi', 'LigoWave']) {
       },
     ],
   };
+}
+
+/** Dua Merk bercara inject Ubiquiti: masing-masing punya Tipe, firmware, dan nama sendiri di katalog. */
+function twoUbiquiti(names: [string, string] = ['UniFi', 'LigoWave']) {
+  const base = createFakeBundle();
+  const second = {
+    ...(base.settings.profiles[1] as ClProfile),
+    brandId: SECOND_UBIQUITI,
+    username: 'op2',
+  };
+  const bundle = {
+    ...base,
+    settings: { ...base.settings, profiles: [...base.settings.profiles, second] },
+    firmwares: [
+      ...base.firmwares,
+      { brandId: SECOND_UBIQUITI, code: 'WA', label: 'WA', scriptPath: 'U2/wa.txt' },
+    ],
+  };
+  const catalog = twoUbiquitiCatalog(names);
   return bridgeWith({
     bundle: { get: async () => bundle },
     catalog: {
@@ -754,5 +759,165 @@ describe('antrean kredensial', () => {
     await userEvent.type(screen.getByLabelText('Username kredensial'), 'admin2');
     expect(screen.getByRole('button', { name: 'Tambah kredensial' })).toBeDisabled();
     expect(callsOf(bridge, 'addCredential')).toHaveLength(0);
+  });
+});
+
+describe('Merk Multi saat bundel berganti', () => {
+  const A = FAKE_UBIQUITI_BRAND_ID;
+  const B = SECOND_UBIQUITI;
+
+  /** Bundel nomor `number`: profil Mikrotik bawaan dan satu profil per Merk Ubiquiti yang disebut. */
+  function ubiquitiBundle(number: number, brandIds: string[]) {
+    const base = createFakeBundle({ number });
+    const [mikrotik, ubiquiti] = base.settings.profiles as [ClProfile, ClProfile];
+    return {
+      ...base,
+      settings: {
+        ...base.settings,
+        profiles: [mikrotik, ...brandIds.map((brandId) => ({ ...ubiquiti, brandId }))],
+      },
+      firmwares: [
+        ...base.firmwares.filter((firmware) => firmware.brandId !== A),
+        ...brandIds.map((brandId) => ({
+          brandId,
+          code: 'XW',
+          label: 'XW',
+          scriptPath: `${brandId}/xw.txt`,
+        })),
+      ],
+    };
+  }
+
+  function namedBridge(brandIds: string[]) {
+    const catalog = twoUbiquitiCatalog();
+    const bridge = bridgeWith({
+      catalog: {
+        get: async () => ({ catalog, syncedAt: OK.syncedAt ?? '' }),
+        status: async () => OK,
+      },
+    });
+    bridge.setBundle(ubiquitiBundle(1, brandIds));
+    return bridge;
+  }
+
+  async function swap(
+    bridge: ReturnType<typeof bridgeWith>,
+    bundle: ReturnType<typeof ubiquitiBundle>,
+  ) {
+    bridge.setBundle(bundle);
+    act(() => bridge.emitBundle({ state: 'ok', activeNumber: bundle.number }));
+    await screen.findByText(`Bundel nomor ${bundle.number}`);
+  }
+
+  const expectBrand = (name: string) => waitFor(() => expect(combo('Merk')).toHaveValue(name));
+
+  const expectEmptied = () => {
+    expect(combo('Merk')).toHaveValue('');
+    expect(combo('Tipe')).toHaveValue('');
+    expect(combo('Firmware')).toHaveValue('');
+    expect(screen.getByRole('button', { name: 'Mulai' })).toBeDisabled();
+    expect(
+      screen.getByText(/Wajib diisi sebelum Multi dimulai: Merk, Tipe, Firmware/),
+    ).toBeInTheDocument();
+  };
+
+  const toTunggalAndBack = async () => {
+    await userEvent.click(screen.getByRole('button', { name: 'Tunggal' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Multi-Device' }));
+    await screen.findByRole('button', { name: 'Mulai' });
+  };
+
+  const mikrotikOnlyForA = () => {
+    const bundle = ubiquitiBundle(2, [A, B]);
+    return {
+      ...bundle,
+      settings: {
+        ...bundle.settings,
+        profiles: bundle.settings.profiles.map((profile) =>
+          profile.brandId === A ? { ...profile, driver: 'mikrotik' as const } : profile,
+        ),
+      },
+    };
+  };
+
+  test.each([
+    ['profilnya dihapus', () => ubiquitiBundle(2, [B])],
+    ['cara injectnya bukan Ubiquiti lagi', mikrotikOnlyForA],
+  ])(
+    'Merk terpilih tak ada lagi (%s): dikosongkan walau tersisa satu Merk; Lokasi tetap',
+    async (_name, next) => {
+      const bridge = await openMulti(namedBridge([A, B]));
+      await pickWhenOffered('Merk', 'UniFi');
+      await pickWhenOffered('Tipe', 'AF-5XHD');
+      await pickWhenOffered('Lokasi', 'QC-A - QC A');
+      expect(screen.getByRole('button', { name: 'Mulai' })).toBeEnabled();
+
+      await swap(bridge, next());
+      expectEmptied();
+      expect(combo('Lokasi')).toHaveValue('QC-A - QC A');
+      // Operator memilih sendiri Merk yang tersisa.
+      await pickWhenOffered('Merk', 'LigoWave');
+      expect(combo('Merk')).toHaveValue('LigoWave');
+    },
+  );
+
+  test('Merk tunggal otomatis diganti Merk tunggal lain: tetap kosong, juga saat Merk lama kembali', async () => {
+    const bridge = await openMulti(namedBridge([A]));
+    await expectBrand('UniFi');
+
+    await swap(bridge, ubiquitiBundle(2, [B]));
+    expectEmptied();
+    await swap(bridge, ubiquitiBundle(3, [A]));
+    expectEmptied();
+    await swap(bridge, ubiquitiBundle(4, [A, B]));
+    expectEmptied();
+    // Pindah mode tidak mengisinya juga.
+    await toTunggalAndBack();
+    expectEmptied();
+  });
+
+  test('semua Merk Ubiquiti hilang lalu Merk lama kembali: Multi tampil lagi tanpa Merk terisi', async () => {
+    const bridge = await openMulti(namedBridge([A]));
+    await expectBrand('UniFi');
+
+    await swap(bridge, ubiquitiBundle(2, []));
+    expect(screen.queryByRole('group', { name: 'Mode' })).toBeNull();
+    await swap(bridge, ubiquitiBundle(3, [A]));
+    await screen.findByRole('button', { name: 'Mulai' });
+    expectEmptied();
+  });
+
+  test('Merk tunggal tetap terpilih sendiri saat form dibuka, juga bila katalog datang belakangan', async () => {
+    let deliver: () => void = () => undefined;
+    const late = new Promise<void>((resolve) => {
+      deliver = resolve;
+    });
+    const catalog = twoUbiquitiCatalog();
+    await openMulti(
+      bridgeWith({
+        catalog: {
+          get: async () => {
+            await late;
+            return { catalog, syncedAt: OK.syncedAt ?? '' };
+          },
+          status: async () => OK,
+        },
+      }),
+    );
+    expect(combo('Merk')).toHaveValue('Ubiquiti');
+    await act(async () => deliver());
+    await expectBrand('UniFi');
+    // Form yang ditutup operator mulai baru saat dibuka lagi.
+    await toTunggalAndBack();
+    await expectBrand('UniFi');
+  });
+
+  test('bundel berganti sebelum Multi pernah dibuka: Merk tunggal yang baru terpilih sendiri', async () => {
+    const bridge = namedBridge([A]);
+    renderPage(bridge);
+    await screen.findByRole('button', { name: 'Multi-Device' });
+    await swap(bridge, ubiquitiBundle(2, [B]));
+    await userEvent.click(screen.getByRole('button', { name: 'Multi-Device' }));
+    await expectBrand('LigoWave');
   });
 });
