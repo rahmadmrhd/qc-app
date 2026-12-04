@@ -192,7 +192,7 @@ Alasan: skrip diketik ke perangkat apa adanya, dan editor tidak menampilkan kara
 - **Editor dan tampilan beda** menampilkan karakter ini sebagai tanda yang terlihat, termasuk pada skrip yang sudah tersimpan.
 - **Terbitkan dan Aktifkan ulang** menolak selama skrip yang akan diterbitkan memuatnya, dengan menyebut berkas dan barisnya. Bundel yang sudah terbit tidak diubah, dan "Kembalikan revisi" tetap tidak memeriksa (§7.8): penjaganya Terbitkan. **Diubah 2026-12-05** (Aktifkan ulang ikut memeriksa; disetujui pemilik produk; alasan: bundel lama tidak boleh melewati aturan). [Pemilik]
 - `settings.json` tidak dicakup. [Pemilik, diputuskan 2026-12-05]
-- Sebelum perubahan ini masuk `dev` dan ter-deploy, skrip draf di staging diperiksa dan hasilnya dilaporkan ke pemilik. [Builder]
+- Sebelum perubahan ini masuk `dev` dan ter-deploy, skrip draf di staging diperiksa dan hasilnya dilaporkan ke pemilik. [Builder] **Sudah dilakukan 2026-12-05** atas permintaan pemilik (hanya membaca): 10 skrip area Komputer dan 1 berkas teks Router jump di staging tidak memuat karakter tersembunyi maupun BOM di awal; `settings.json` tidak dibaca. Berkas yang ditambahkan sesudah itu dijaga oleh Terbitkan.
 
 ## 8. Profil Merk
 
