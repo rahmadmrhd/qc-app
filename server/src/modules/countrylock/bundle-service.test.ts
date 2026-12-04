@@ -713,16 +713,51 @@ describe('file_id berkas bundel', () => {
     expect(await backfillBundleFileIds(env)).toEqual({ updated: 0 });
   });
 
-  test('backfill membiarkan kosong baris yang cocok dengan lebih dari satu berkas', async () => {
+  const bootRow = async () => (await idRows(1)).find((row) => row.path === 'os/boot.cfg')?.file_id;
+  const replaceBoot = async () => {
+    const old = (await liveIds()).get('os/boot.cfg') as string;
+    await removeClFile(env, { id: old }, ACTOR);
+    env.clock.advance(1000);
+    await putText('os/boot.cfg', 'router', 'config');
+    return old;
+  };
+
+  test('backfill membiarkan kosong baris dengan dua calon yang sama-sama tidak lebih baru dari bundel', async () => {
+    await validDraft();
+    await replaceBoot();
+    await publish();
+    await clearIds();
+
+    expect(await backfillBundleFileIds(env)).toEqual({ updated: 2 });
+    expect(await bootRow()).toBe('');
+  });
+
+  test('backfill memakai berkas lama bila penggantinya dibuat sesudah bundel', async () => {
+    await validDraft();
+    await publish();
+    env.clock.advance(1000);
+    const old = await replaceBoot();
+    await clearIds();
+
+    expect(await backfillBundleFileIds(env)).toEqual({ updated: 3 });
+    expect(await bootRow()).toBe(old);
+  });
+
+  test('backfill tidak mengisi id berkas yang dibuat sesudah bundel', async () => {
     await validDraft();
     await publish();
     const old = (await liveIds()).get('os/boot.cfg') as string;
-    await removeClFile(env, { id: old }, ACTOR);
+    // Seperti ganti nama: berkas asli pindah jalur, lalu berkas baru berisi sama menempati jalur lamanya.
+    await env.DB.prepare(
+      "UPDATE cl_files SET path = 'os/lama.cfg', path_key = 'os/lama.cfg' WHERE id = ?",
+    )
+      .bind(old)
+      .run();
     env.clock.advance(1000);
     await putText('os/boot.cfg', 'router', 'config');
     await clearIds();
 
     expect(await backfillBundleFileIds(env)).toEqual({ updated: 2 });
-    expect((await idRows(1)).find((row) => row.path === 'os/boot.cfg')?.file_id).toBe('');
+    expect(await bootRow()).toBe('');
   });
 });

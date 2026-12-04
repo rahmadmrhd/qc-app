@@ -825,22 +825,40 @@ export async function bundleFileIds(db: Preparer, bundleId: string): Promise<Map
   return new Map(result.results.map((row) => [text(row.path), text(row.file_id)]));
 }
 
-/**
- * Pasangan (baris bundel tanpa identitas, berkas) yang tak meragukan: tepat SATU berkas berjalur sama yang punya revisi
- * ber-sha256 sama. Lebih dari satu (mis. dihapus lalu diunggah lagi) dibiarkan kosong.
- */
-export async function bundleFileIdCandidates(
+/** Baris bundel yang belum punya identitas berkas, beserta waktu terbit bundelnya. */
+export async function bundleFilesWithoutId(
   db: Preparer,
-): Promise<{ bundleId: string; path: string; fileId: string }[]> {
+): Promise<{ bundleId: string; path: string; sha256: string; publishedAt: string }[]> {
   const result = await db
     .prepare(
-      "SELECT b.bundle_id, b.path, MIN(f.id) AS file_id FROM cl_bundle_files b JOIN cl_files f ON f.path = b.path JOIN cl_revisions r ON r.file_id = f.id AND r.sha256 = b.sha256 WHERE b.file_id = '' GROUP BY b.bundle_id, b.path HAVING COUNT(DISTINCT f.id) = 1",
+      "SELECT b.bundle_id, b.path, b.sha256, x.created_at FROM cl_bundle_files b JOIN cl_bundles x ON x.id = b.bundle_id WHERE b.file_id = ''",
     )
     .all<Row>();
   return result.results.map((row) => ({
     bundleId: text(row.bundle_id),
     path: text(row.path),
-    fileId: text(row.file_id),
+    sha256: text(row.sha256),
+    publishedAt: text(row.created_at),
+  }));
+}
+
+/** Semua revisi berkas (hidup maupun terhapus) pada kunci jalur itu; dicari lewat `path_key` yang berindeks. */
+export async function revisionsAtPathKeys(
+  db: Preparer,
+  keys: readonly string[],
+): Promise<{ fileId: string; path: string; createdAt: string; sha256: string }[]> {
+  if (keys.length === 0) return [];
+  const result = await db
+    .prepare(
+      `SELECT f.id, f.path, f.created_at, r.sha256 FROM cl_files f JOIN cl_revisions r ON r.file_id = f.id WHERE f.path_key IN (${keys.map(() => '?').join(', ')})`,
+    )
+    .bind(...keys)
+    .all<Row>();
+  return result.results.map((row) => ({
+    fileId: text(row.id),
+    path: text(row.path),
+    createdAt: text(row.created_at),
+    sha256: text(row.sha256),
   }));
 }
 

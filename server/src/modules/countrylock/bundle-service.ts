@@ -31,8 +31,8 @@ import { toFileDto } from './files-service';
 import { listClFirmwares } from './firmware-service';
 import { sha256Hex } from './hash';
 import {
-  bundleFileIdCandidates,
   bundleFileIds,
+  bundleFilesWithoutId,
   bundleSettingsText,
   type ClBundleRecord,
   type ClRole,
@@ -47,6 +47,7 @@ import {
   listLiveFilesWithText,
   liveBrandNames,
   reserveBundleNumber,
+  revisionsAtPathKeys,
   setBundleFileIdStmt,
 } from './repo';
 
@@ -308,11 +309,37 @@ export async function clBundleDetail(
 }
 
 /**
- * Mengisi `file_id` baris bundel yang terbit sebelum kolom itu ada (atau diterbitkan image lama setelah pengembalian),
- * hanya bila berkasnya tak meragukan. Idempoten; dipanggil saat server start.
+ * Mengisi `file_id` baris bundel yang terbit sebelum kolom itu ada (atau diterbitkan image lama setelah pengembalian).
+ * Calon = berkas berjalur persis sama yang punya revisi ber-sha256 sama dan dibuat tidak lebih baru dari bundelnya (yang
+ * lebih baru pasti bukan isinya, mis. berkas pengganti di jalur yang ditinggalkan); diisi hanya bila calonnya tepat satu.
+ * Idempoten; dipanggil saat server start.
  */
 export async function backfillBundleFileIds(env: Env): Promise<{ updated: number }> {
-  const found = await bundleFileIdCandidates(env.DB);
+  const rows = await bundleFilesWithoutId(env.DB);
+  const keys = [...new Set(rows.map((row) => pathKey(row.path)))];
+  const contentOf = (entry: { path: string; sha256: string }) => `${entry.sha256} ${entry.path}`;
+  const revisions = new Map<string, { fileId: string; createdAt: string }[]>();
+  for (let start = 0; start < keys.length; start += BACKFILL_CHUNK) {
+    for (const entry of await revisionsAtPathKeys(
+      env.DB,
+      keys.slice(start, start + BACKFILL_CHUNK),
+    )) {
+      const key = contentOf(entry);
+      const list = revisions.get(key) ?? [];
+      list.push(entry);
+      revisions.set(key, list);
+    }
+  }
+  const found = rows.flatMap((row) => {
+    const ids = new Set(
+      (revisions.get(contentOf(row)) ?? [])
+        .filter((entry) => entry.createdAt <= row.publishedAt)
+        .map((entry) => entry.fileId),
+    );
+    const [fileId] = ids;
+    if (ids.size !== 1 || fileId === undefined) return [];
+    return [{ bundleId: row.bundleId, path: row.path, fileId }];
+  });
   for (let start = 0; start < found.length; start += BACKFILL_CHUNK) {
     await env.DB.batch(
       found
