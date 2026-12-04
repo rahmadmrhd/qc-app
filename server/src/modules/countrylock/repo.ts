@@ -460,6 +460,17 @@ function toRevision(row: Row): ClRevisionRecord {
   };
 }
 
+/** Isi teks revisi mana pun ber-`sha256` itu (isi sama = teks sama), atau `null` bila tak ada revisi teksnya. */
+export async function revisionText(db: Preparer, sha256: string): Promise<string | null> {
+  const row = await db
+    .prepare(
+      'SELECT text_body AS body FROM cl_revisions WHERE sha256 = ? AND text_body IS NOT NULL LIMIT 1',
+    )
+    .bind(sha256)
+    .first<Row>();
+  return row === null ? null : text(row.body);
+}
+
 export function insertRevisionStmt(db: Preparer, revision: ClRevisionRecord): DbStatement {
   return db
     .prepare(`INSERT INTO cl_revisions (${REVISION_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`)

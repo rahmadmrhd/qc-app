@@ -799,3 +799,22 @@ describe('terbit dengan skrip berkarakter tersembunyi (spek 2026-12-04 §7.10)',
     expect((await errorOf(publish())).code).toBe('CONFLICT');
   });
 });
+
+describe('aktifkan ulang dan karakter tersembunyi (spek 2026-12-04 §7.10)', () => {
+  test('bundel lama yang skripnya memuatnya ditolak dengan berkas dan barisnya', async () => {
+    await validDraft();
+    await publish('satu');
+    // Meniru bundel yang terbit sebelum aturan ini: isi revisinya memuat karakter tersembunyi.
+    const original = ':put {ipTarget}\n/file print file=/temp/os/boot.cfg';
+    await env.DB.prepare('UPDATE cl_revisions SET text_body = ? WHERE sha256 = ?')
+      .bind(`${original} \u202E`, await sha256Hex(original))
+      .run();
+    await putText('mikrotik/AC.rsc', 'script', ':put 2\n/file print file=/temp/os/boot.cfg');
+    await publish('dua');
+    expect(await errorOf(reactivate(1))).toMatchObject({
+      code: 'CONFLICT',
+      message: 'mikrotik/AC.rsc: Baris 2 memuat karakter tersembunyi',
+    });
+    expect((await listClBundles(env)).map((bundle) => bundle.number)).toEqual([2, 1]);
+  });
+});

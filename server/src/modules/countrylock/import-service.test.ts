@@ -10,7 +10,7 @@ import {
   CL_IMPORT_MAX_JSON_BYTES,
   CL_TEXT_MAX_BYTES,
 } from '@shared/countrylock-bundle';
-import { listClFiles, saveClFile } from './files-service';
+import { getClFile, listClFiles, saveClFile } from './files-service';
 import { listClFirmwares, saveClFirmware, validateSaveClFirmware } from './firmware-service';
 import { importCountryLock, validateImportCl } from './import-service';
 import { validateSaveClFile } from './validate';
@@ -458,5 +458,18 @@ describe('impor skrip berkarakter tersembunyi (spek 2026-12-04 §7.10)', () => {
       message: 'mikrotik/AC.rsc: Baris 2 memuat karakter tersembunyi',
     });
     expect(await listClFiles(env)).toEqual([]);
+  });
+});
+
+describe('impor skrip ber-BOM (spek 2026-12-04 §7.10)', () => {
+  const withBom = () =>
+    payload({ scripts: [{ path: 'mikrotik/AC.rsc', text: '\uFEFF:put 1', brandId: MIKROTIK }] });
+
+  test('disimpan tanpa BOM dan impor ulang tidak melaporkan perbedaan', async () => {
+    await importCountryLock(env, withBom(), ACTOR);
+    const file = (await listClFiles(env)).find((item) => item.path === 'mikrotik/AC.rsc');
+    expect((await getClFile(env, { id: file?.id ?? '' })).text).toBe(':put 1');
+    const again = await importCountryLock(env, withBom(), ACTOR);
+    expect(again.issues.map((issue) => issue.code)).not.toContain('IMPORT_CONTENT_DIFFERS');
   });
 });

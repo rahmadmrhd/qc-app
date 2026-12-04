@@ -445,3 +445,29 @@ describe('karakter tersembunyi (spek 2026-12-04 §7.10)', () => {
     expect(reverted.text).toBe(HIDDEN);
   });
 });
+
+describe('BOM skrip Komputer dibuang di server (spek 2026-12-04 §7.10)', () => {
+  const BOM = '\uFEFF';
+
+  test('disimpan tanpa BOM; simpan ulang dengan BOM bukan revisi baru', async () => {
+    const saved = await save({ path: 'a.rsc', text: `${BOM}:put 1` });
+    expect(saved.text).toBe(':put 1');
+    expect(saved.size).toBe(6);
+    const again = await save({ path: 'a.rsc', text: `${BOM}:put 1`, baseSeq: 1 });
+    expect(again.headRev).toBe(1);
+    const next = await save({ path: 'a.rsc', text: `${BOM}:put 2`, baseSeq: 1 });
+    expect(next).toMatchObject({ headRev: 2, text: ':put 2' });
+  });
+
+  test('"Kembalikan revisi" lama ber-BOM tidak mengembalikan BOM-nya', async () => {
+    const id = await seedClFile(env, { path: 'lama.rsc', role: 'script', text: `${BOM}:put 1` });
+    await save({ path: 'lama.rsc', text: ':put 2', baseSeq: 1 });
+    const reverted = await revertClFile(env, { id, seq: 1, baseSeq: 2 }, ACTOR);
+    expect(reverted).toMatchObject({ headRev: 3, text: ':put 1', size: 6 });
+  });
+
+  test('berkas teks Router jump mempertahankan BOM', async () => {
+    const saved = await save({ path: 'a.cfg', role: 'router', text: `${BOM}x` });
+    expect(saved.text).toBe(`${BOM}x`);
+  });
+});

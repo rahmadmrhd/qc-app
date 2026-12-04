@@ -21,6 +21,8 @@ import {
   type ClManifest,
   type ClPreviousBundle,
   canonicalHashInput,
+  hiddenCharLine,
+  hiddenCharMessage,
   parseSettingsFile,
   pathKey,
   readRouterNetwork,
@@ -48,6 +50,7 @@ import {
   liveBrandNames,
   reserveBundleNumber,
   revisionsAtPathKeys,
+  revisionText,
   setBundleFileIdStmt,
 } from './repo';
 
@@ -465,6 +468,16 @@ export async function publishClBundle(
   throw staleError(STALE_MESSAGE);
 }
 
+/** Menolak (`CONFLICT`) bundel yang skripnya memuat karakter tersembunyi, dengan menyebut berkas dan barisnya. */
+async function assertScriptsWithoutHiddenChars(env: Env, manifest: ClManifest): Promise<void> {
+  for (const file of manifest.files) {
+    if (file.role !== 'script') continue;
+    const text = await revisionText(env.DB, file.sha256);
+    const line = text === null ? null : hiddenCharLine(text);
+    if (line !== null) throw appError('CONFLICT', `${file.path}: ${hiddenCharMessage(line)}`);
+  }
+}
+
 /**
  * Mengaktifkan ulang bundel lama sebagai bundel BARU (nomor berikutnya, `sourceNumber` = nomor asal) dengan isi persis
  * bundel asal (manifest disalin; revisi berkas tak perlu masih sama dengan draf). Ditolak `CONFLICT` bila isinya sudah
@@ -482,6 +495,7 @@ export async function reactivateClBundle(
   if ((sourceManifest.schema as number) !== MANIFEST_SCHEMA) {
     throw appError('CONFLICT', LEGACY_SCHEMA_MESSAGE);
   }
+  await assertScriptsWithoutHiddenChars(env, sourceManifest);
   const sourceFileIds = await bundleFileIds(env.DB, source.id);
   for (let attempt = 0; attempt < PUBLISH_ATTEMPTS; attempt++) {
     const reserved = await reserveBundleNumber(env.DB);

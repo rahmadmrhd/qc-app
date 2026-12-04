@@ -35,6 +35,7 @@ import {
   SETTINGS_PATH,
   sanitizeClPath,
   scriptIssues,
+  stripBom,
   upgradeSettingsV1,
   validateClPath,
   validateDraft,
@@ -936,7 +937,16 @@ describe('karakter tersembunyi (spek 2026-12-04 §7.10)', () => {
   const range = (from: number, to: number) =>
     Array.from({ length: to - from + 1 }, (_, index) => from + index);
   const BIDI = [0x061c, 0x200e, 0x200f, ...range(0x202a, 0x202e), ...range(0x2066, 0x2069)];
-  const HIDDEN = [0x7f, ...range(0x80, 0x9f), ...BIDI, ...range(0x200b, 0x200d), 0x2060, 0xfeff];
+  const SEPARATORS = [0x2028, 0x2029];
+  const HIDDEN = [
+    0x7f,
+    ...range(0x80, 0x9f),
+    ...BIDI,
+    ...range(0x200b, 0x200d),
+    ...SEPARATORS,
+    0x2060,
+    0xfeff,
+  ];
 
   test('tiap karakter pada daftar dikenali, juga oleh pola editor, dengan nomor baris pertama', () => {
     for (const code of HIDDEN) {
@@ -944,6 +954,12 @@ describe('karakter tersembunyi (spek 2026-12-04 §7.10)', () => {
       expect([code, hiddenCharLine(`a\nb${character}\nc${character}`)]).toEqual([code, 2]);
       expect([code, hiddenCharPattern().test(character)]).toEqual([code, true]);
     }
+  });
+
+  test('stripBom membuang hanya BOM di awal', () => {
+    expect(stripBom('\uFEFF:put 1')).toBe(':put 1');
+    expect(stripBom(':put \uFEFF')).toBe(':put \uFEFF');
+    expect(stripBom('')).toBe('');
   });
 
   test('BOM hanya diterima di awal berkas', () => {

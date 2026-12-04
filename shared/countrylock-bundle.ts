@@ -136,13 +136,14 @@ export function hasForbiddenControl(text: string): boolean {
 const BOM = 0xfeff;
 
 /**
- * Karakter tersembunyi (spek 2026-12-04 §7.10): DEL, kontrol C1, pengatur arah teks, dan karakter tanpa lebar. `U+FEFF`
- * di awal berkas (BOM) dikecualikan oleh `hiddenCharLine`.
+ * Karakter tersembunyi (spek 2026-12-04 §7.10): DEL, kontrol C1, pengatur arah teks, karakter tanpa lebar, dan pemisah
+ * baris/paragraf Unicode. `U+FEFF` di awal berkas (BOM) dikecualikan oleh `hiddenCharLine`.
  */
 const HIDDEN_RANGES: readonly (readonly [number, number])[] = [
   [0x7f, 0x9f],
   ...BIDI_RANGES,
   [0x200b, 0x200d],
+  [0x2028, 0x2029],
   [0x2060, 0x2060],
   [BOM, BOM],
 ];
@@ -168,6 +169,11 @@ export function hiddenCharLine(text: string): number | null {
     else if (isHidden(code) && !(i === 0 && code === BOM)) return line;
   }
   return null;
+}
+
+/** Skrip area Komputer disimpan tanpa BOM awal: ia diketik atau dikirim baris demi baris (spek 2026-12-04 §7.10). */
+export function stripBom(text: string): string {
+  return text.charCodeAt(0) === BOM ? text.slice(1) : text;
 }
 
 export const hiddenCharMessage = (line: number): string =>

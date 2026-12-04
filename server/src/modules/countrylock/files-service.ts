@@ -25,6 +25,7 @@ import {
   parentFolders,
   parseSettingsFile,
   pathKey,
+  stripBom,
 } from '@shared/countrylock-bundle';
 import { clFileSnapshot } from './audit';
 import { clearFirmwareScripts } from './firmware-service';
@@ -120,6 +121,10 @@ async function requireLive(env: Env, id: string): Promise<ClFileHead> {
 }
 
 /** Memeriksa aturan teks; mengembalikan id Merk yang disebut profil (kosong untuk berkas selain settings.json). */
+/** Isi yang disimpan: skrip area Komputer tanpa BOM awal, berkas lain apa adanya. */
+const storedText = (role: string, text: string): string =>
+  role === 'script' ? stripBom(text) : text;
+
 /** Skrip dan teks router tak boleh memuat karakter tersembunyi; `settings.json` belum dicakup (spek §7.10). */
 function assertNoHiddenChars(text: string): void {
   const line = hiddenCharLine(text);
@@ -222,8 +227,9 @@ export async function saveClFile(
   const profileBrands = await checkTextRules(env, input.path, input.role, input.text);
   // Hanya penyimpanan isi baru: "Kembalikan revisi" tidak memeriksa (spek 2026-12-04 §7.8 dan §7.10).
   if (input.role !== 'settings') assertNoHiddenChars(input.text);
-  const sha256 = await sha256Hex(input.text);
-  const bytes = new TextEncoder().encode(input.text);
+  const text = storedText(input.role, input.text);
+  const sha256 = await sha256Hex(text);
+  const bytes = new TextEncoder().encode(text);
   const size = bytes.length;
   const message = input.message ?? '';
   const existing = await getFileByPath(env.DB, input.path);
@@ -246,7 +252,7 @@ export async function saveClFile(
       seq: 1,
       sha256,
       size,
-      textBody: input.text,
+      textBody: text,
       message,
       author: actor.email,
       createdAt: now,
@@ -320,7 +326,7 @@ export async function saveClFile(
     seq: existing.headRev + 1,
     sha256,
     size,
-    textBody: input.text,
+    textBody: text,
     message,
     author: actor.email,
     createdAt: now,
@@ -413,16 +419,19 @@ export async function revertClFile(
     throw appError('VALIDATION', 'Revisi ini tidak memuat isi teks');
   }
   const revertBrands = await checkTextRules(env, file.path, file.role, source.textBody);
-  if (source.sha256 === current.revision.sha256) return loadDetail(env, file.id);
+  // Revisi lama ber-BOM tidak mengembalikan BOM-nya.
+  const body = storedText(file.role, source.textBody);
+  const sha256 = body === source.textBody ? source.sha256 : await sha256Hex(body);
+  if (sha256 === current.revision.sha256) return loadDetail(env, file.id);
 
   const now = nowIso(env);
   const revision: ClRevisionRecord = {
     id: newId(),
     fileId: file.id,
     seq: file.headRev + 1,
-    sha256: source.sha256,
-    size: source.size,
-    textBody: source.textBody,
+    sha256,
+    size: new TextEncoder().encode(body).length,
+    textBody: body,
     message: input.message ?? `Kembalikan ke revisi ${input.seq}`,
     author: actor.email,
     createdAt: now,

@@ -23,6 +23,7 @@ import {
   parseSettingsFile,
   pathKey,
   SETTINGS_PATH,
+  stripBom,
   validateClPath,
 } from '@shared/countrylock-bundle';
 import { hasControlChars } from '@shared/text';
@@ -244,7 +245,9 @@ export async function importCountryLock(
     .map((folder) => folder.path);
 
   for (const file of incoming) {
-    const sha256 = await sha256Hex(file.text);
+    // Skrip disimpan tanpa BOM awal; pemeriksaan karakter tersembunyi tetap atas isi aslinya.
+    const text = file.role === 'script' ? stripBom(file.text) : file.text;
+    const sha256 = await sha256Hex(text);
     const head = existing.get(pathKey(file.path));
     if (head !== undefined) {
       skipped += 1;
@@ -264,7 +267,11 @@ export async function importCountryLock(
           path: file.path,
           message: 'Berkas sudah ada dengan peran atau jenis berbeda; tidak ditimpa',
         });
-      } else if (head.revision.sha256 !== sha256) {
+      } else if (
+        head.revision.sha256 !== sha256 &&
+        // Berkas lama yang tersimpan ber-BOM dengan isi yang sama juga bukan perbedaan.
+        head.revision.sha256 !== (await sha256Hex(file.text))
+      ) {
         issues.push({
           severity: 'warning',
           code: 'IMPORT_CONTENT_DIFFERS',
@@ -279,7 +286,7 @@ export async function importCountryLock(
     const hidden = file.role === 'script' ? hiddenCharLine(file.text) : null;
     const problem =
       newClFileProblem(file.path) ??
-      clContentProblem(new TextEncoder().encode(file.text)) ??
+      clContentProblem(new TextEncoder().encode(text)) ??
       (hidden === null ? null : hiddenCharMessage(hidden));
     if (problem !== null) {
       const message = `${file.path}: ${problem}`;
@@ -305,8 +312,8 @@ export async function importCountryLock(
       fileId: id,
       seq: 1,
       sha256,
-      size: new TextEncoder().encode(file.text).length,
-      textBody: file.text,
+      size: new TextEncoder().encode(text).length,
+      textBody: text,
       message: IMPORT_MESSAGE,
       author: actor.email,
       createdAt: now,
