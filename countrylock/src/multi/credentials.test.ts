@@ -91,4 +91,11 @@ describe('pruneCredentials', () => {
       2, 3,
     ]);
   });
+
+  test('waktu pakai di masa depan (jam dimundurkan) diperlakukan sebagai sekarang', () => {
+    const queue = [q(1, 'a', 10 * MIN)];
+    expect(pruneCredentials(queue, new Set(), 0)).toEqual([q(1, 'a', 0)]);
+    expect(pruneCredentials(queue, new Set([1]), 0)).toEqual([q(1, 'a', 0)]);
+    expect(queue).toEqual([q(1, 'a', 10 * MIN)]);
+  });
 });

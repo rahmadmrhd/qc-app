@@ -17,6 +17,12 @@ export interface DeviceRecord {
   credentialId: number;
   /** Sudah berhasil masuk dengan `credentialId`: entri itu dipegang perangkat ini dan tak dibuang. */
   credentialOk: boolean;
+  /** Pembacaan dengan `credentialId` melewati jeda tak wajar (PC tidur): entri ditahan sampai pindai lease segar. */
+  credentialUnconfirmed: boolean;
+  /** Entri yang sedang dipakai atau ditelusuri sudah dibuang: habisnya antrean bukan berarti semua ditolak. */
+  credentialLost: boolean;
+  /** Antrean habis sesudah ada entri yang dibuang; tidak dicoba ulang sampai ada pemicu. */
+  credentialsLapsed: boolean;
   /** Semua kredensial sudah dicoba pada sesi IP ini; tidak dicoba ulang sampai ada pemicu. */
   credentialsExhausted: boolean;
   /** Serial sudah ada di draft (Auto Inject melewatinya; inject manual tetap boleh). */
@@ -44,6 +50,9 @@ export function newDevice(mac: string, ip: string, now: number): DeviceRecord {
     country: '',
     credentialId: 0,
     credentialOk: false,
+    credentialUnconfirmed: false,
+    credentialLost: false,
+    credentialsLapsed: false,
     credentialsExhausted: false,
     alreadyRegistered: false,
     injectedThisSession: false,
@@ -76,6 +85,9 @@ function resetToWaiting(device: DeviceRecord): void {
   device.message = MSG_WAITING;
   device.credentialId = 0;
   device.credentialOk = false;
+  device.credentialUnconfirmed = false;
+  device.credentialLost = false;
+  device.credentialsLapsed = false;
   device.credentialsExhausted = false;
 }
 

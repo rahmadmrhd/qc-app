@@ -182,7 +182,7 @@ Prasyarat: build dengan katalog aktif (`CATALOG_TOKEN`), bundel aktif yang memua
 | J13 | Serial yang sudah ada di draft/terdaftar muncul lagi sebagai perangkat | Tidak diinject ulang otomatis (ditandai sudah terdaftar); Inject All juga melewatinya (keputusan pemilik 2026-11-19), sedangkan tombol Inject di baris perangkat itu tetap bisa meng-inject manual | |
 | J14 | Server SSH router mati atau perintah lease gagal | Pesan galat tampil, batch yang berjalan tidak crash, pemindaian dicoba lagi berjenjang | |
 | J15 | Jalankan di build dengan jembatan lama (< 9) | Tombol mode Multi tidak tampil; mode tunggal normal | |
-| J16 | Tambah kredensial di panel, inject satu perangkat yang butuh kredensial itu, biarkan ia reboot lebih dari 60 dtk, lalu cabut semua perangkat lebih dari 31 menit | Sesudah reboot perangkat masuk lagi dengan "Antrian #N"; sesudah semua dicabut lebih dari 31 menit, jumlah antrean kredensial menjadi 0 | |
+| J16 | Tambah kredensial di panel, inject satu perangkat yang butuh kredensial itu, biarkan ia reboot lebih dari 60 dtk, lalu cabut semua perangkat lebih dari 33 menit | Sesudah reboot perangkat masuk lagi dengan "Antrian #N"; sesudah semua dicabut lebih dari 33 menit, jumlah antrean kredensial menjadi 0 | |
 
 ## K. Pembaruan otomatis (rilis desktop)
 

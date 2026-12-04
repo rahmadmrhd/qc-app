@@ -13,7 +13,8 @@
 ## Global Constraints
 
 - Masa berlaku: 30 menit (`30 * 60_000` ms) sejak terakhir dipakai; pembersihan tiap 1 menit (`60_000` ms) selama aplikasi terbuka, juga saat batch tidak berjalan, dan sekali saat batch dimulai.
-- "Dipakai" = ditambahkan (menambah pasangan yang sama menyegarkan waktunya), berhasil dipakai membaca info, atau masih dipegang perangkat di daftar yang sudah berhasil masuk dengannya. Entri yang dipegang atau sedang dipakai membaca info atau meng-inject tidak pernah dibuang.
+- "Dipakai" = ditambahkan (menambah pasangan yang sudah ada menyegarkan waktunya), dipakai membaca info perangkat dengan hasil apa pun kecuali ditolak (`PERMISSION_DENIED`), atau masih dipegang perangkat di daftar yang sudah berhasil masuk dengannya. Selama dipegang perangkat seperti itu, juga saat sedang dipakai membaca info atau meng-inject, entri tidak pernah dibuang; hitungan 30 menit baru berjalan sesudahnya. Pembacaan yang ditolak tidak memperpanjang masa berlaku. Pembacaan yang gagal tanpa penolakan (mis. perangkat sedang reboot atau tidak menjawab) dihitung dipakai agar password tidak habis saat perangkat masih dicoba; akibatnya perangkat yang terus tidak terbaca menjaga password itu selama ia di daftar, ditambah 30 menit (disetujui pemilik produk 2026-12-04; sebelumnya spek hanya menghitung pembacaan yang berhasil, sehingga nasib entri yang sedang dicoba bergantung pada waktu pembersihan).
+- Masa berlaku diperiksa juga tepat saat entri akan dipakai. Sesudah PC tidur, hanya bukti baru yang memperpanjang (pindai lease segar yang masih melihat perangkatnya, atau pembacaan yang berlangsung wajar). Revisi putaran perbaikan review 2026-12-04.
 - ID entri tetap; label "Antrian #N" memakai ID itu. ID 0 = kredensial bawaan profil.
 - Perangkat yang membutuhkan entri yang sudah dibuang tidak pernah memakai password lain diam-diam, juga bukan bawaan: tidak di-inject, kembali memeriksa dari awal.
 - Tanpa batas jumlah entri, tanpa pemisahan per Merk.
@@ -104,9 +105,9 @@ Pertahankan kasus lama yang masih berlaku (username atau sandi kosong ditolak, a
 
 - [ ] **Step 4: Implementasi.**
   - Di `engine.ts`: penghitung ID mulai 1; pegangan = ID dari perangkat dengan `credentialOk` ditambah ID yang `readInfo`-nya sedang berjalan (penghitung per ID di sekitar panggilan port).
-  - Segarkan `usedAt` entri yang dipegang sebelum menerapkan hasil lease dan di `stop()`, agar 30 menit dihitung dari saat pegangan lepas, bukan dari pembersihan terakhir.
+  - (Diganti pada putaran perbaikan review 2026-12-04; urutan lama "segarkan sebelum menerapkan lease dan di `stop()`" memberi 30 menit baru kepada perangkat yang dicabut selama PC tidur.) Hasil lease diterapkan dulu, lalu hanya pemegang yang terlihat di pindai itu yang disegarkan; `stop()` tidak menyegarkan. Pembacaan info yang tidak ditolak menyegarkan di akhirnya; bila durasinya tak wajar (di atas masa tenggang) penyegaran ditunda sampai pindai lease segar masih melihat perangkatnya. "Dilindungi dari pembuangan" (perangkat yang sudah masuk atau menunggu pindai, pembacaan berjalan, sesi inject terbuka) terpisah dari "disegarkan".
   - Satu loop pembersihan (pola `ensureUnwrittenLoop`) hidup selama antrean berisi, tidak ikut berhenti oleh `stop()`; `start()` membersihkan sekali sebelum perangkat dibaca.
-  - Penolakan izin: `credentialOk = false`, maju ke `nextCredentialId`. Entri yang sedang ditunjuk sudah hilang saat memeriksa: maju ke ID berikutnya, habis = `markExhausted`.
+  - Penolakan izin: `credentialOk = false`, maju ke `nextCredentialId`. Entri yang sedang ditunjuk sudah hilang saat memeriksa: maju ke ID berikutnya; habis = menunggu dengan pesan masa berlaku habis (bukan `Permission denied!!!`), dicoba lagi saat kredensial ditambah (revisi 2026-12-04).
   - Jalur inject: hapus cadangan `?? r.cfg.base`. Entri hilang = tidak memanggil `ports.inject`; perangkat kembali `waiting` dari ID 0 dengan baris log `Kredensial sudah kedaluwarsa, memeriksa ulang` (pengaman; tak terjangkau selama aturan pegangan benar).
   - Penyamaran log (`mask`) tetap memakai antrean yang berlaku: entri yang dibuang tak mungkin sedang dipakai, dan baris log lama sudah disamarkan saat ditulis.
   - `addCredential` mesin: hanya entri BARU yang memicu percobaan ulang perangkat yang kredensialnya habis.

@@ -66,12 +66,25 @@ export function touchCredentials(
   return queue.map((c) => (ids.has(c.id) ? { ...c, usedAt: now } : c));
 }
 
-/** Membuang entri kedaluwarsa yang tak di `held`; bila tak ada yang dibuang, antrean yang SAMA dikembalikan. */
+/**
+ * Membuang entri kedaluwarsa yang tak di `held`. Waktu pakai di masa depan (jam dimundurkan) diperlakukan sebagai `now`,
+ * agar umurnya tak memanjang sampai jam menyusul. Bila tak ada yang berubah, antrean yang SAMA dikembalikan.
+ */
 export function pruneCredentials(
   queue: readonly QueuedCredential[],
   held: ReadonlySet<number>,
   now: number,
 ): QueuedCredential[] {
-  const kept = queue.filter((c) => held.has(c.id) || now - c.usedAt < CREDENTIAL_TTL_MS);
-  return kept.length === queue.length ? (queue as QueuedCredential[]) : kept;
+  let changed = false;
+  const kept: QueuedCredential[] = [];
+  for (const entry of queue) {
+    const future = entry.usedAt > now;
+    if (!held.has(entry.id) && !future && now - entry.usedAt >= CREDENTIAL_TTL_MS) {
+      changed = true;
+      continue;
+    }
+    changed ||= future;
+    kept.push(future ? { ...entry, usedAt: now } : entry);
+  }
+  return changed ? kept : (queue as QueuedCredential[]);
 }

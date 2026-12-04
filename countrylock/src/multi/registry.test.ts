@@ -32,6 +32,9 @@ describe('newDevice', () => {
       message: 'Menunggu',
       credentialId: 0,
       credentialOk: false,
+      credentialUnconfirmed: false,
+      credentialLost: false,
+      credentialsLapsed: false,
       credentialsExhausted: false,
       alreadyRegistered: false,
       injectedThisSession: false,
@@ -66,6 +69,9 @@ describe('reconcileLeases', () => {
       const d = dev(A, '10.0.0.2', status, {
         credentialId: 2,
         credentialOk: true,
+        credentialUnconfirmed: true,
+        credentialLost: true,
+        credentialsLapsed: true,
         credentialsExhausted: true,
       });
       const r = reconcileLeases([d], [{ ip: '10.0.0.9', mac: A }], 50, OPTS);
@@ -75,6 +81,9 @@ describe('reconcileLeases', () => {
         status: 'waiting',
         credentialId: 0,
         credentialOk: false,
+        credentialUnconfirmed: false,
+        credentialLost: false,
+        credentialsLapsed: false,
         credentialsExhausted: false,
       });
     }
