@@ -1,6 +1,6 @@
 # Country Lock: inject tanpa shell interaktif
 
-Tanggal: 2026-12-05. Status: **menunggu persetujuan pemilik produk**.
+Tanggal: 2026-12-05. Status: **disetujui pemilik produk pada 2026-12-05**, termasuk semua butir [Usulan].
 Mengubah `2026-11-06-qc-desktop-country-lock-design.md` (selanjutnya "spek desktop") §6.3, §7 (butir putus koneksi), dan §11 risiko 1.
 
 Penanda: **[Pemilik]** = diminta atau diputuskan pemilik produk; **[Usulan]** = usulan perancang yang berlaku bila spek ini disetujui; **[Builder]** = keputusan teknis yang boleh disesuaikan pembangun tanpa mengubah perilaku.
@@ -91,7 +91,7 @@ Cara inject ditentukan profil Merk (`driver`), seperti sekarang.
 | `/quit` | dilewati | tidak berlaku |
 | `export NAMA=nilai` dengan nilai tetap | tidak berlaku | tidak dikirim sendiri; ditempel (`export NAMA=nilai; `) di depan setiap perintah sesudahnya |
 
-`#` di dalam kutip tidak disentuh: nilai yang disisipkan boleh memuatnya. Akhir baris CRLF dinormalkan lebih dulu, dan `/quit` dikenali walau di baris terakhir tanpa akhir baris. [Builder]
+`#` di dalam kutip tidak disentuh: nilai yang disisipkan boleh memuatnya. Akhir baris CRLF dinormalkan dan BOM di awal skrip dibuang lebih dulu, dan `/quit` dikenali walau di baris terakhir tanpa akhir baris. [Builder]
 
 **Ditolak** karena keadaannya tidak bisa dibawa ke `exec` berikutnya. [Usulan]
 
