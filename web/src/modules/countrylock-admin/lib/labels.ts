@@ -16,12 +16,13 @@ export const AREA_LABELS: Record<FileArea, string> = {
 /** Keterangan area; `/temp` selalu disebut sebagai folder transfer di router jump. */
 export const AREA_HINTS: Record<FileArea, string> = {
   computer: 'Pengaturan dan skrip yang dijalankan di komputer ini',
-  router: 'Berkas yang dikirim ke folder transfer /temp di router jump saat inject',
+  router:
+    'Berkas yang dikirim ke folder transfer /temp di router jump saat inject, dengan susunan folder yang sama',
 };
 
-/** Tujuan berkas router di router jump: selalu datar di `/temp/<nama dasar>`. */
+/** Tujuan berkas router di router jump: susunannya sama dengan di bundel. */
 export function tempTargetOf(path: string): string {
-  return `/temp/${path.slice(path.lastIndexOf('/') + 1)}`;
+  return `/temp/${path}`;
 }
 
 /** Nama Merk untuk tampilan: nama saat ini, atau penanda bila Merk belum dipetakan atau sudah terhapus. */

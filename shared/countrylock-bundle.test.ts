@@ -394,7 +394,7 @@ describe('analyzeScript dan scriptIssues', () => {
     const text =
       ':put {nope} {ipTarget}\n/import file-name=/temp/hilang.npk\n/ip arp remove [find]';
     const path = 'mikrotik/AC.rsc';
-    const direct = scriptIssues(path, analyzeScript(text), new Set(['AC.cfg']));
+    const direct = scriptIssues(path, analyzeScript(text), new Set(['mikrotik/AC.cfg']));
     expect(direct.map((i) => i.code).sort()).toEqual([
       'ARP_FLUSH_GLOBAL',
       'PLACEHOLDER_UNKNOWN',
@@ -413,7 +413,10 @@ describe('analyzeScript dan scriptIssues', () => {
 describe('validateDraft', () => {
   const healthy = (): ClDraftFile[] => [
     settingsFile(),
-    scriptFile('mikrotik/AC.rsc', '/file print\n:put {ipTarget}\n/import file-name=/temp/AC.cfg'),
+    scriptFile(
+      'mikrotik/AC.rsc',
+      '/file print\n:put {ipTarget}\n/import file-name=/temp/mikrotik/AC.cfg',
+    ),
     routerFile('mikrotik/AC.cfg'),
   ];
 
@@ -444,7 +447,7 @@ describe('validateDraft', () => {
     const files = healthy();
     files[1] = scriptFile(
       'mikrotik/AC.rsc',
-      ':put {nope} {ipTarget}\n/import file-name=/temp/AC.cfg',
+      ':put {nope} {ipTarget}\n/import file-name=/temp/mikrotik/AC.cfg',
     );
     const issues = validateDraft(files, [FIRMWARE]);
     const found = issues.filter((i) => i.code === 'PLACEHOLDER_UNKNOWN');
@@ -479,7 +482,7 @@ describe('validateDraft', () => {
     const global = healthy();
     global[1] = scriptFile(
       'mikrotik/AC.rsc',
-      '/ip arp remove [find]\n/import file-name=/temp/AC.cfg',
+      '/ip arp remove [find]\n/import file-name=/temp/mikrotik/AC.cfg',
     );
     const warned = validateDraft(global, [FIRMWARE]);
     expect(warned.find((i) => i.code === 'ARP_FLUSH_GLOBAL')?.severity).toBe('warning');
@@ -487,7 +490,7 @@ describe('validateDraft', () => {
     const scoped = healthy();
     scoped[1] = scriptFile(
       'mikrotik/AC.rsc',
-      '/ip arp remove [find address={ipTarget}]\n/import file-name=/temp/AC.cfg',
+      '/ip arp remove [find address={ipTarget}]\n/import file-name=/temp/mikrotik/AC.cfg',
     );
     expect(codes(validateDraft(scoped, [FIRMWARE]))).not.toContain('ARP_FLUSH_GLOBAL');
   });
@@ -519,11 +522,35 @@ describe('validateDraft', () => {
     expect(issues.some((issue) => issue.severity === 'error')).toBe(false);
   });
 
-  test('dua berkas router berbeda dengan nama dasar sama -> DUPLICATE_ROUTER_NAME (error)', () => {
+  test('dua berkas router bernama sama di folder berbeda sah', () => {
     const files = [...healthy(), routerFile('lain/AC.cfg')];
-    const issue = validateDraft(files, [FIRMWARE]).find((i) => i.code === 'DUPLICATE_ROUTER_NAME');
+    expect(validateDraft(files, [FIRMWARE]).some((i) => i.severity === 'error')).toBe(false);
+    expect(codes(validateDraft(files, [FIRMWARE]))).not.toContain('DUPLICATE_ROUTER_NAME');
+  });
+
+  test('rujukan nama pendek ke berkas di dalam folder = TEMP_REF_MISSING; jalur lengkap sah', () => {
+    const files = healthy();
+    files[1] = scriptFile('mikrotik/AC.rsc', '/import file-name=/temp/AC.cfg');
+    const issue = validateDraft(files, [FIRMWARE]).find((i) => i.code === 'TEMP_REF_MISSING');
     expect(issue?.severity).toBe('error');
-    expect(issue?.path).toBe('lain/AC.cfg');
+    expect(issue?.message).toContain('/temp/AC.cfg');
+    files[1] = scriptFile('mikrotik/AC.rsc', '/import file-name=/temp/mikrotik/AC.cfg');
+    expect(codes(validateDraft(files, [FIRMWARE]))).not.toContain('TEMP_REF_MISSING');
+  });
+
+  test('berkas router di akar tetap sah dirujuk /temp/<nama>', () => {
+    const files = [
+      settingsFile(),
+      scriptFile('mikrotik/AC.rsc', '/import file-name=/temp/AC.cfg'),
+      routerFile('AC.cfg'),
+    ];
+    expect(validateDraft(files, [FIRMWARE])).toEqual([]);
+  });
+
+  test('rujukan peka huruf besar/kecil', () => {
+    const files = healthy();
+    files[1] = scriptFile('mikrotik/AC.rsc', '/import file-name=/temp/Mikrotik/AC.cfg');
+    expect(codes(validateDraft(files, [FIRMWARE]))).toContain('TEMP_REF_MISSING');
   });
 
   test('berkas lama bernama berbahaya di Windows -> INVALID_PATH (error) saat diterbitkan', () => {
@@ -651,14 +678,14 @@ describe('canonicalHashInput', () => {
 });
 
 describe('routerUsedBy', () => {
-  test('berkas router -> kode firmware yang skripnya merujuk /temp/<nama dasar>', () => {
+  test('berkas router -> kode firmware yang skripnya merujuk /temp/<jalur>', () => {
     const files = [
-      scriptFile('mikrotik/AC.rsc', '/import file-name=/temp/AC.cfg'),
+      scriptFile('mikrotik/AC.rsc', '/import file-name=/temp/mikrotik/AC.cfg'),
       scriptFile(
         'mikrotik/AD.rsc',
-        '/import file-name=/temp/AC.cfg; /import file-name=/temp/lain.npk',
+        '/import file-name=/temp/mikrotik/AC.cfg; /import file-name=/temp/lain.npk',
       ),
-      scriptFile('mikrotik/bebas.rsc', '/import file-name=/temp/AC.cfg'),
+      scriptFile('mikrotik/bebas.rsc', '/import file-name=/temp/mikrotik/AC.cfg'),
       routerFile('mikrotik/AC.cfg'),
       routerFile('mikrotik/yatim.npk'),
     ];
@@ -674,8 +701,8 @@ describe('routerUsedBy', () => {
 
   test('dengan nama Merk: entri `<Merk> / <kode>`, kode sama di dua Merk tidak ambigu', () => {
     const files = [
-      scriptFile('a.rsc', '/import file-name=/temp/os.npk'),
-      scriptFile('b.rsc', '/import file-name=/temp/os.npk'),
+      scriptFile('a.rsc', '/import file-name=/temp/fw/os.npk'),
+      scriptFile('b.rsc', '/import file-name=/temp/fw/os.npk'),
       routerFile('fw/os.npk'),
     ];
     const names = new Map([[MIKROTIK_ID, 'Mikrotik']]);
@@ -688,5 +715,21 @@ describe('routerUsedBy', () => {
       names,
     );
     expect(used.get('fw/os.npk')).toEqual([`${UBIQUITI_ID} / AC`, 'Mikrotik / AC'].sort());
+  });
+});
+
+describe('rujukan /temp memakai jalur lengkap', () => {
+  test('routerUsedBy dan ORPHAN_ROUTER_FILE memakai jalur lengkap', () => {
+    const files = [
+      settingsFile(),
+      scriptFile('mikrotik/AC.rsc', '/import file-name=/temp/fw/os.npk'),
+      routerFile('fw/os.npk'),
+      routerFile('os.npk'),
+    ];
+    const used = routerUsedBy(files, [FIRMWARE]);
+    expect(used.get('fw/os.npk')).toEqual(['AC']);
+    expect(used.get('os.npk')).toEqual([]);
+    const orphans = validateDraft(files, [FIRMWARE]).filter((i) => i.code === 'ORPHAN_ROUTER_FILE');
+    expect(orphans.map((i) => i.path)).toEqual(['os.npk']);
   });
 });

@@ -83,7 +83,7 @@ async function putFirmware(extra: Record<string, unknown> = {}) {
 /** Draf sah minimum: settings.json, satu skrip, satu berkas router yang dirujuk, satu firmware. */
 async function validDraft(): Promise<void> {
   await putText('settings.json', 'settings', settingsJson());
-  await putText('mikrotik/AC.rsc', 'script', ':put {ipTarget}\n/file print file=/temp/boot.cfg');
+  await putText('mikrotik/AC.rsc', 'script', ':put {ipTarget}\n/file print file=/temp/os/boot.cfg');
   await putText('os/boot.cfg', 'router', 'config');
   await putFirmware();
 }
@@ -142,7 +142,7 @@ describe('publishClBundle', () => {
     await putText(
       'mikrotik/AC.rsc',
       'script',
-      ':put {ipTarget}\n/file print file=/temp/boot.cfg\n:put 2',
+      ':put {ipTarget}\n/file print file=/temp/os/boot.cfg\n:put 2',
     );
     const changed = await clDraft(env);
     expect(changed.changed).toBe(true);
@@ -206,7 +206,7 @@ describe('publishClBundle', () => {
     await putText(
       'mikrotik/AC.rsc',
       'script',
-      ':put {ipTarget}\n/file print file=/temp/boot.cfg\n:put 99',
+      ':put {ipTarget}\n/file print file=/temp/os/boot.cfg\n:put 99',
     );
     const attempts = await Promise.allSettled([publish('A'), publish('B')]);
     const fulfilled = attempts.filter((a) => a.status === 'fulfilled');
@@ -236,15 +236,15 @@ describe('perbaikan review: peringatan dan validasi draf', () => {
     expect((await clDraft(env)).issues.some((i) => i.code === 'ADDRESS_CHANGED')).toBe(false);
   });
 
-  test('dua berkas router bernama dasar sama di folder berbeda = error DUPLICATE_ROUTER_NAME dan publish ditolak', async () => {
+  test('dua berkas router bernama sama di folder berbeda sah dan dapat diterbitkan', async () => {
     await validDraft();
     await putText('lain/boot.cfg', 'router', 'config lain');
     const draft = await clDraft(env);
-    expect(draft.issues.find((i) => i.code === 'DUPLICATE_ROUTER_NAME')?.severity).toBe('error');
-    expect((await errorOf(publish())).code).toBe('CONFLICT');
+    expect(draft.issues.filter((i) => i.severity === 'error')).toEqual([]);
+    expect((await publish()).number).toBe(1);
   });
 
-  test('usedBy: berkas router membawa Merk dan kode firmware yang skripnya merujuk /temp/<nama dasar> (draf dan daftar berkas)', async () => {
+  test('usedBy: berkas router membawa Merk dan kode firmware yang skripnya merujuk /temp/<jalur> (draf dan daftar berkas)', async () => {
     await validDraft();
     await putText('os/yatim.npk', 'router', 'x');
     const draft = await clDraft(env);
@@ -317,7 +317,7 @@ describe('reactivateClBundle', () => {
     await putText(
       'mikrotik/AC.rsc',
       'script',
-      ':put {ipTarget}\n/file print file=/temp/boot.cfg\n:put 2',
+      ':put {ipTarget}\n/file print file=/temp/os/boot.cfg\n:put 2',
     );
     const second = await publish();
     const third = await reactivate(1, 'kembali');
@@ -349,7 +349,7 @@ describe('reactivateClBundle', () => {
     await putText(
       'mikrotik/AC.rsc',
       'script',
-      ':put {ipTarget}\n/file print file=/temp/boot.cfg\n:put 2',
+      ':put {ipTarget}\n/file print file=/temp/os/boot.cfg\n:put 2',
     );
     await publish();
     await reactivate(1);
@@ -361,7 +361,7 @@ describe('reactivateClBundle', () => {
 // Urutan sela yang pada `Promise.all` hanya kadang terjadi, dibuat pasti: penerbit "kalah" sudah membandingkan dengan
 // bundel terakhir, penulisannya belum dimulai, lalu penerbit pesaing selesai lebih dulu.
 describe('balapan: bundel lain terbit tepat setelah bundel terakhir diperiksa', () => {
-  const ORIGINAL_SCRIPT = ':put {ipTarget}\n/file print file=/temp/boot.cfg';
+  const ORIGINAL_SCRIPT = ':put {ipTarget}\n/file print file=/temp/os/boot.cfg';
 
   /** Env yang menjalankan `rival` satu kali, TEPAT setelah pembacaan "bundel terakhir" pertama miliknya selesai. */
   function rivalAfterLatestRead(rival: () => Promise<unknown>) {
@@ -570,7 +570,7 @@ describe('skema 2: manifest, profil Merk, dan bundel lama', () => {
     await putText(
       'mikrotik/AC.rsc',
       'script',
-      ':put {ipTarget}\n/file print file=/temp/boot.cfg\n:put 2',
+      ':put {ipTarget}\n/file print file=/temp/os/boot.cfg\n:put 2',
     );
     await publish();
     await env.DB.prepare(

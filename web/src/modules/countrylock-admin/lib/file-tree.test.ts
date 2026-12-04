@@ -6,7 +6,6 @@ import {
   folderKey,
   folderSuggestions,
   pathProblem,
-  routerNameProblem,
   type TreeRow,
 } from './file-tree';
 
@@ -168,14 +167,5 @@ describe('pathProblem', () => {
   test('berkas lawan folder ditolak dua arah', () => {
     expect(pathProblem(files, 'x/y.txt')).toMatch(/sudah berupa berkas/);
     expect(pathProblem(files, 'MIKROTIK')).toMatch(/sudah menjadi folder/);
-  });
-});
-
-describe('routerNameProblem', () => {
-  const files = [file('fw/os.npk', 'router'), file('MIKROTIK/os.npk')];
-  test('nama dasar sama dengan berkas router lain ditolak (skrip dengan nama itu tak dihitung)', () => {
-    expect(routerNameProblem(files, 'lain/os.npk')).toMatch(/saling menimpa/);
-    expect(routerNameProblem(files, 'fw/os.npk')).toBeNull();
-    expect(routerNameProblem(files, 'lain/baru.npk')).toBeNull();
   });
 });

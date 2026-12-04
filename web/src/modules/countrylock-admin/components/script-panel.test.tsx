@@ -88,12 +88,12 @@ describe('ScriptPanel', () => {
     expect(screen.queryByRole('list', { name: 'Peringatan skrip' })).toBeNull();
   });
 
-  test('rujukan /temp yang ada di subfolder area router: tautan ke berkasnya dan tombol Ganti', async () => {
-    await panel('/import file-name=/temp/os.npk');
+  test('rujukan /temp berjalur lengkap yang ada di folder: tautan ke berkasnya dan tombol Ganti', async () => {
+    await panel('/import file-name=/temp/fw/os.npk');
     const link = await screen.findByRole('link', { name: 'Ada: fw/os.npk' });
     expect(link.getAttribute('href')).toContain('r1');
-    expect(screen.getByRole('button', { name: 'Ganti os.npk' })).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Unggah os.npk' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Ganti fw/os.npk' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Unggah fw/os.npk' })).toBeNull();
     expect(screen.queryByText(/tetapi berkas router itu tidak ada/)).toBeNull();
   });
 
@@ -108,16 +108,30 @@ describe('ScriptPanel', () => {
     expect(within(dialog).getByRole('button', { name: 'Unggah' })).toBeTruthy();
   });
 
+  test('rujukan nama pendek ke berkas di dalam folder dianggap belum ada', async () => {
+    await panel('/import file-name=/temp/os.npk');
+    expect(await screen.findByText('Belum ada di bundel')).toBeTruthy();
+    expect(screen.queryByRole('link', { name: 'Ada: fw/os.npk' })).toBeNull();
+  });
+
+  test('Unggah pada rujukan MIKROTIK/x.npk membuka dialog dengan folder MIKROTIK dan nama x.npk', async () => {
+    await panel('/import file-name=/temp/MIKROTIK/x.npk');
+    await userEvent.click(await screen.findByRole('button', { name: 'Unggah MIKROTIK/x.npk' }));
+    const dialog = await screen.findByRole('alertdialog');
+    expect((within(dialog).getByLabelText(/Nama berkas/) as HTMLInputElement).value).toBe('x.npk');
+    expect((within(dialog).getByLabelText('Folder') as HTMLInputElement).value).toBe('MIKROTIK');
+  });
+
   test('rujukan yang cocok dengan berkas router berjenis teks: hanya tautan, tanpa tombol Ganti', async () => {
     files = [file('t1', 'fw/boot.cfg', { kind: 'text' })];
-    await panel('/import file-name=/temp/boot.cfg');
+    await panel('/import file-name=/temp/fw/boot.cfg');
     expect(await screen.findByRole('link', { name: 'Ada: fw/boot.cfg' })).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Ganti boot.cfg' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Ganti fw/boot.cfg' })).toBeNull();
   });
 
   test('Ganti membuka dialog unggah dengan jalur tetap', async () => {
-    await panel('/import file-name=/temp/os.npk');
-    await userEvent.click(await screen.findByRole('button', { name: 'Ganti os.npk' }));
+    await panel('/import file-name=/temp/fw/os.npk');
+    await userEvent.click(await screen.findByRole('button', { name: 'Ganti fw/os.npk' }));
     const dialog = await screen.findByRole('alertdialog');
     expect((within(dialog).getByLabelText(/Nama berkas di bundel/) as HTMLInputElement).value).toBe(
       'fw/os.npk',
@@ -125,7 +139,7 @@ describe('ScriptPanel', () => {
   });
 
   test('tanpa hak ubah: tanpa tombol Unggah dan Ganti', async () => {
-    await panel('/import file-name=/temp/os.npk /temp/x.cfg', false);
+    await panel('/import file-name=/temp/fw/os.npk /temp/x.cfg', false);
     await screen.findByText('Belum ada di bundel');
     expect(screen.queryByRole('button', { name: /^Unggah/ })).toBeNull();
     expect(screen.queryByRole('button', { name: /^Ganti/ })).toBeNull();

@@ -143,11 +143,19 @@ describe('AddFileDialog', () => {
     expect(apiMock.mock.calls.some((call) => String(call[0]).startsWith('clUploads'))).toBe(false);
   });
 
-  test('nama dasar berkas router yang sudah dipakai berkas router lain ditolak', async () => {
+  test('nama dasar yang sama dengan berkas router di folder lain sah; tujuan /temp memakai jalur lengkap', async () => {
     await dialog({ area: 'router' });
-    const form = await submitWith('lain', 'os.npk');
-    expect(await within(form).findByText(/saling menimpa di folder transfer \/temp/)).toBeTruthy();
-    expect(saveCalls()).toHaveLength(0);
+    const form = await screen.findByRole('alertdialog');
+    await userEvent.type(within(form).getByLabelText('Folder'), 'lain');
+    await userEvent.type(within(form).getByLabelText(/Nama berkas/), 'os.npk');
+    expect(within(form).getByText('/temp/lain/os.npk')).toBeTruthy();
+    await userEvent.click(within(form).getByRole('button', { name: 'Buat' }));
+    await waitFor(() =>
+      expect(apiMock).toHaveBeenCalledWith(
+        'clFiles.save',
+        expect.objectContaining({ path: 'lain/os.npk', role: 'router' }),
+      ),
+    );
   });
 
   test('jalur yang bentrok berkas-lawan-folder ditolak dua arah', async () => {

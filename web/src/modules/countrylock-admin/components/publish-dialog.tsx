@@ -14,12 +14,6 @@ import { clKeys, draftQueryOptions, usePublishBundle } from '../queries';
 const FORM_ID = 'cl-publish-form';
 const NOTE_MAX = 200;
 
-/** Penjelasan akibat per kode temuan (melengkapi pesan server): apa yang terjadi bila tetap terbit. */
-const HINTS: Record<string, string> = {
-  DUPLICATE_ROUTER_NAME:
-    'Dua berkas router bernama sama saling menimpa di /temp router jump, sehingga skrip memakai berkas yang salah. Ganti salah satu namanya.',
-};
-
 /** Akibat perubahan alamat/jaringan yang harus dipahami penerbit sebelum bundel diterbitkan. */
 const ADDRESS_CONSEQUENCES = [
   'Router yang sudah terpasang masih di alamat lama dan tidak akan ikut berubah sendiri.',
@@ -51,9 +45,6 @@ function IssueList({
             <li key={`${issue.code}-${issue.path ?? ''}-${index}`}>
               {issue.path ? <code className="mr-1 text-xs">{issue.path}</code> : null}
               {issue.message}
-              {HINTS[issue.code] ? (
-                <span className="mt-0.5 block text-xs">{HINTS[issue.code]}</span>
-              ) : null}
             </li>
           ))}
         </ul>

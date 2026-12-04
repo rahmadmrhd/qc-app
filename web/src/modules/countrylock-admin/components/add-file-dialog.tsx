@@ -18,7 +18,6 @@ import {
   folderSuggestions,
   joinPath,
   newFileProblem,
-  routerNameProblem,
 } from '../lib/file-tree';
 import { AREA_HINTS, AREA_LABELS, tempTargetOf } from '../lib/labels';
 import { uploadBinary } from '../lib/upload-chunks';
@@ -56,8 +55,7 @@ export interface AddFileDialogProps {
 /**
  * Dialog tambah berkas per area dan folder. Area Komputer = skrip teks; area Router jump = pilihan Ketik teks atau
  * Unggah berkas biner (maks. 64 MB). Jalur akhir = `folder/nama` (folder boleh kosong). Ditolak: jalur tak sah, `settings.json`,
- * jalur yang bentrok berkas lawan folder, dan nama dasar berkas router yang sudah dipakai berkas router lain (keduanya
- * saling menimpa di folder transfer /temp). Folder kosong tidak ada: folder lahir dari jalur berkas pertamanya.
+ * dan jalur yang bentrok berkas lawan folder. Folder kosong tidak ada: folder lahir dari jalur berkas pertamanya.
  */
 export function AddFileDialog({
   open,
@@ -123,9 +121,7 @@ export function AddFileDialog({
     if (uploading) return;
     const base = name.trim();
     const target = fullPath(base);
-    const problem =
-      newFileProblem(existing, base, target) ??
-      (area === 'router' ? routerNameProblem(existing, target) : null);
+    const problem = newFileProblem(existing, base, target);
     if (problem !== null) {
       setError(problem);
       return;

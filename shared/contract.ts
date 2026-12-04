@@ -2036,7 +2036,7 @@ export interface ClFileDto {
   /** Berkas sudah dihapus (riwayatnya tetap). */
   removed: boolean;
   /**
-   * Hanya berkas peran `router` (dan tak terhapus): firmware yang skripnya merujuk `/temp/<nama dasar berkas>`, tiap
+   * Hanya berkas peran `router` (dan tak terhapus): firmware yang skripnya merujuk `/temp/<jalur berkas>`, tiap
    * entri `<Merk> / <kode>` (urut abjad; kosong = tak dirujuk skrip mana pun). Tidak ada untuk berkas lain.
    */
   usedBy?: string[];

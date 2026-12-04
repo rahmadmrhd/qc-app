@@ -6,7 +6,7 @@ import { useMemo, useState } from 'react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { baseNameOf } from '../lib/file-tree';
+import { baseNameOf, folderOf } from '../lib/file-tree';
 import { draftQueryOptions, filesQueryOptions, useAfterUpload } from '../queries';
 import { AddFileDialog } from './add-file-dialog';
 import { BinaryUploadDialog } from './binary-upload';
@@ -32,7 +32,7 @@ export interface ScriptPanelProps {
 }
 
 /**
- * Panel di bawah editor skrip: placeholder yang dipakai (yang tak dikenal ditandai), berkas `/temp/<nama>` yang dirujuk
+ * Panel di bawah editor skrip: placeholder yang dipakai (yang tak dikenal ditandai), berkas `/temp/<jalur>` yang dirujuk
  * beserta statusnya di bundel (ada = tautan + Ganti; belum ada = Unggah), dan peringatan/galat untuk berkas ini. Dihitung
  * langsung dari teks editor lewat fungsi yang sama dengan validasi terbit, digabung dengan temuan server berjalur sama
  * dari draf bundel tanpa duplikat. Draf yang belum termuat atau gagal = hanya temuan langsung.
@@ -45,18 +45,18 @@ export function ScriptPanel({ path, text, canEdit }: ScriptPanelProps) {
   const [replaceTarget, setReplaceTarget] = useState<ClFileDto | null>(null);
 
   const analysis = useMemo(() => analyzeScript(text), [text]);
-  // Rujukan /temp/<nama> dicocokkan dengan nama dasar berkas router di folder mana pun (seperti validasi server).
-  const routerByName = useMemo(() => {
+  // Rujukan /temp/<jalur> dicocokkan dengan jalur lengkap berkas router (seperti validasi server).
+  const routerByPath = useMemo(() => {
     const map = new Map<string, ClFileDto>();
     for (const file of files.data ?? []) {
-      if (!file.removed && file.role === 'router') map.set(baseNameOf(file.path), file);
+      if (!file.removed && file.role === 'router') map.set(file.path, file);
     }
     return map;
   }, [files.data]);
 
   const issues = useMemo(() => {
     // Daftar berkas belum termuat: jangan menuduh semua rujukan /temp hilang.
-    const live = scriptIssues(path, analysis, new Set(routerByName.keys())).filter(
+    const live = scriptIssues(path, analysis, new Set(routerByPath.keys())).filter(
       (issue) => files.data !== undefined || issue.code !== 'TEMP_REF_MISSING',
     );
     const fromServer = (draft.data?.issues ?? []).filter(
@@ -71,7 +71,7 @@ export function ScriptPanel({ path, text, canEdit }: ScriptPanelProps) {
       merged.push(issue);
     }
     return merged.sort((a, b) => Number(b.severity === 'error') - Number(a.severity === 'error'));
-  }, [path, analysis, routerByName, files.data, draft.data]);
+  }, [path, analysis, routerByPath, files.data, draft.data]);
 
   return (
     <section
@@ -108,7 +108,7 @@ export function ScriptPanel({ path, text, canEdit }: ScriptPanelProps) {
         ) : (
           <ul className="space-y-1.5">
             {analysis.tempRefs.map((name) => {
-              const existing = routerByName.get(name);
+              const existing = routerByPath.get(name);
               return (
                 <li key={name} className="flex flex-wrap items-center gap-2">
                   <code className="text-xs">{`/temp/${name}`}</code>
@@ -178,9 +178,9 @@ export function ScriptPanel({ path, text, canEdit }: ScriptPanelProps) {
           if (!next) setUploadName(null);
         }}
         area="router"
-        folder=""
+        folder={folderOf(uploadName ?? '')}
         mode="upload"
-        initialName={uploadName ?? ''}
+        initialName={baseNameOf(uploadName ?? '')}
         onCreated={() => undefined}
       />
       <BinaryUploadDialog

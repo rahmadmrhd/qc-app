@@ -3,7 +3,6 @@ import { useQuery } from '@tanstack/react-query';
 import { useMemo } from 'react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
-import { baseNameOf } from '../lib/file-tree';
 import { filesQueryOptions } from '../queries';
 
 export interface ScriptWarningsProps {
@@ -15,22 +14,24 @@ export interface ScriptWarningsProps {
 
 /**
  * Ringkasan baca-saja untuk skrip yang belum disimpan (dialog skrip baru): placeholder yang dipakai, berkas
- * `/temp/<nama>` yang dirujuk beserta ada atau tidaknya di bundel, dan peringatan dari fungsi yang sama dengan validasi
+ * `/temp/<jalur>` yang dirujuk beserta ada atau tidaknya di bundel, dan peringatan dari fungsi yang sama dengan validasi
  * terbit. Tanpa tautan dan tombol: mengunggah berkas router tetap lewat editor skrip atau halaman Berkas.
  */
 export function ScriptWarnings({ path, text }: ScriptWarningsProps) {
   const files = useQuery(filesQueryOptions());
   const analysis = useMemo(() => analyzeScript(text), [text]);
-  // Rujukan /temp/<nama> dicocokkan dengan nama dasar berkas router di folder mana pun (seperti validasi server).
-  const routerByName = useMemo(() => {
-    const map = new Map<string, string>();
-    for (const file of files.data ?? []) {
-      if (!file.removed && file.role === 'router') map.set(baseNameOf(file.path), file.path);
-    }
-    return map;
-  }, [files.data]);
+  // Rujukan /temp/<jalur> dicocokkan dengan jalur lengkap berkas router (seperti validasi server).
+  const routerPaths = useMemo(
+    () =>
+      new Set(
+        (files.data ?? [])
+          .filter((file) => !file.removed && file.role === 'router')
+          .map((file) => file.path),
+      ),
+    [files.data],
+  );
   // Daftar berkas belum termuat: jangan menuduh semua rujukan /temp hilang.
-  const issues = scriptIssues(path, analysis, new Set(routerByName.keys())).filter(
+  const issues = scriptIssues(path, analysis, routerPaths).filter(
     (issue) => files.data !== undefined || issue.code !== 'TEMP_REF_MISSING',
   );
 
@@ -64,12 +65,12 @@ export function ScriptWarnings({ path, text }: ScriptWarningsProps) {
         ) : (
           <ul className="space-y-1">
             {analysis.tempRefs.map((name) => {
-              const existing = routerByName.get(name);
+              const existing = routerPaths.has(name);
               return (
                 <li key={name} className="flex flex-wrap items-center gap-2">
                   <code className="text-xs">{`/temp/${name}`}</code>
-                  {existing !== undefined ? (
-                    <span className="text-success-text">{`Ada: ${existing}`}</span>
+                  {existing ? (
+                    <span className="text-success-text">{`Ada: ${name}`}</span>
                   ) : files.data === undefined ? (
                     <span className="text-muted-foreground">Memeriksa bundel…</span>
                   ) : (

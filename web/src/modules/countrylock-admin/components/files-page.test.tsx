@@ -109,13 +109,13 @@ describe('FilesPage', () => {
     expect(screen.queryByText('lama')).toBeNull();
   });
 
-  test('kolom Jenis menampilkan Teks atau Biner dan berkas router menampilkan tujuan /temp/<nama>', async () => {
+  test('kolom Jenis menampilkan Teks atau Biner dan berkas router menampilkan tujuan /temp/<jalur>', async () => {
     await page();
     await screen.findByText('system.npk');
     expect(screen.getByRole('columnheader', { name: 'Jenis' })).toBeTruthy();
     expect(screen.getAllByText('Teks').length).toBe(2);
     expect(screen.getAllByText('Biner').length).toBe(1);
-    expect(screen.getByText('Dikirim ke folder transfer /temp/system.npk')).toBeTruthy();
+    expect(screen.getByText('Dikirim ke folder transfer /temp/firmware/system.npk')).toBeTruthy();
     expect(screen.getAllByText('Berkas router jump (/temp)').length).toBeGreaterThan(0);
     expect(screen.getAllByText('Revisi 2').length).toBeGreaterThan(0);
   });

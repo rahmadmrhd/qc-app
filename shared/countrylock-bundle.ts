@@ -38,7 +38,7 @@ export const PLACEHOLDER_NAMES: readonly string[] = [
 /** Jalur berkas dokumen pengaturan di bundel. */
 export const SETTINGS_PATH = 'settings.json';
 
-/** Peran berkas: pengaturan dan skrip dipakai komputer; `router` diunggah ke `/temp/` router jump. */
+/** Peran berkas: pengaturan dan skrip dipakai komputer; `router` ditaruh di `/temp/<jalur>` router jump. */
 export type ClFileRole = 'settings' | 'script' | 'router';
 
 /** Jenis driver inject per profil Merk (Fase 1b): menentukan cara skrip dijalankan, bukan identitas Merk. */
@@ -116,11 +116,11 @@ export function pathKey(path: string): string {
   return path.toLowerCase();
 }
 
-// `/temp/<nama>` yang tidak didahului karakter jalur (agar `/disk/temp/x` tidak terhitung); nama berhenti di spasi,
+// `/temp/<jalur>` yang tidak didahului karakter jalur (agar `/disk/temp/x` tidak terhitung); jalur berhenti di spasi,
 // kutip, titik koma, kurung, atau koma.
 const TEMP_REF_PATTERN = /(?<![\w.-])\/temp\/([^\s"'`;()[\]{}\\,]+)/g;
 
-/** Nama berkas dari rujukan `/temp/<nama>` (termasuk `src-path=/temp/<nama>`), tanpa duplikat, urut kemunculan. */
+/** Jalur berkas dari rujukan `/temp/<jalur>` (termasuk `src-path=/temp/<jalur>`), tanpa duplikat, urut kemunculan. */
 export function extractTempRefs(text: string): string[] {
   const result: string[] = [];
   for (const match of text.matchAll(TEMP_REF_PATTERN)) {
@@ -456,11 +456,6 @@ export interface ClIssue {
   message: string;
 }
 
-function basename(path: string): string {
-  const index = path.lastIndexOf('/');
-  return index < 0 ? path : path.slice(index + 1);
-}
-
 // `/ip arp remove [find ...]`; isi kurung siku diperiksa apakah memfilter menurut alamat.
 const ARP_REMOVE_PATTERN = /\/ip\s+arp\s+remove\s+\[\s*find\b([^\]]*)\]/gi;
 
@@ -475,7 +470,7 @@ function flushesArpGlobally(script: string): boolean {
 export interface ScriptAnalysis {
   /** `{nama}` unik urut kemunculan; `known` = termasuk `PLACEHOLDER_NAMES`. */
   placeholders: { name: string; known: boolean }[];
-  /** Nama berkas dari rujukan `/temp/<nama>`. */
+  /** Jalur berkas router dari rujukan `/temp/<jalur>`. */
   tempRefs: string[];
   /** Ada `/ip arp remove [find]` tanpa filter alamat. */
   arpFlushGlobal: boolean;
@@ -491,13 +486,14 @@ export function analyzeScript(text: string): ScriptAnalysis {
 }
 
 /**
- * Temuan satu skrip dari hasil `analyzeScript`: `PLACEHOLDER_UNKNOWN` (error), `TEMP_REF_MISSING` (error; nama dasar berkas
- * router tidak ada di `routerBaseNames`), dan `ARP_FLUSH_GLOBAL` (warning).
+ * Temuan satu skrip dari hasil `analyzeScript`: `PLACEHOLDER_UNKNOWN` (error), `TEMP_REF_MISSING` (error; rujukan
+ * `/temp/<jalur>` bukan jalur LENGKAP berkas router mana pun di `routerPaths`, peka huruf besar/kecil), dan
+ * `ARP_FLUSH_GLOBAL` (warning).
  */
 export function scriptIssues(
   path: string,
   analysis: ScriptAnalysis,
-  routerBaseNames: ReadonlySet<string>,
+  routerPaths: ReadonlySet<string>,
 ): ClIssue[] {
   const issues: ClIssue[] = [];
   for (const placeholder of analysis.placeholders) {
@@ -510,7 +506,7 @@ export function scriptIssues(
     });
   }
   for (const name of analysis.tempRefs) {
-    if (routerBaseNames.has(name)) continue;
+    if (routerPaths.has(name)) continue;
     issues.push({
       severity: 'error',
       code: 'TEMP_REF_MISSING',
@@ -572,8 +568,8 @@ function addressChanges(
 /**
  * Memeriksa draf bundel sebelum terbit. Kode `error` menolak penerbitan: `SETTINGS_MISSING`, `SETTINGS_INVALID`,
  * `SCRIPT_MISSING`, `TEMP_REF_MISSING`, `PLACEHOLDER_UNKNOWN`, `DUPLICATE_PATH_CASE`. Kode `warning` hanya peringatan:
- * `ORPHAN_ROUTER_FILE`, `ARP_FLUSH_GLOBAL`, `ADDRESS_CHANGED`. `DUPLICATE_ROUTER_NAME` (error): dua berkas router berbeda
- * bernama dasar sama bertabrakan di `/temp/` router yang datar. `previous` (opsional) = pengaturan bundel terbit sebelumnya;
+ * `ORPHAN_ROUTER_FILE`, `ARP_FLUSH_GLOBAL`, `ADDRESS_CHANGED`. Susunan di router jump = susunan di bundel
+ * (`<jalur>` menjadi `/temp/<jalur>`), jadi nama dasar yang sama di folder berbeda sah. `previous` (opsional) = pengaturan bundel terbit sebelumnya;
  * bila alamat router, IP komputer, atau nama bridge router berbeda, tiap perbedaan jadi peringatan `ADDRESS_CHANGED`
  * (spek §5.2 f; hanya peringatan, tidak menghalangi terbit). Kode error Fase 1b: `FILE_FOLDER_CLASH` (satu jalur adalah
  * folder bagi jalur lain), `PROFILE_DUPLICATE` (id Merk kembar di settings.json), `FIRMWARE_PROFILE_MISSING` (firmware
@@ -638,23 +634,6 @@ export function validateDraft(
       path: folder,
       message: `"${folder}" adalah berkas sekaligus folder bagi berkas lain; ganti nama salah satunya`,
     });
-  }
-
-  // Dua berkas router berbeda dengan nama dasar sama saling menimpa di /temp/ router (datar).
-  const routerBase = new Map<string, string>();
-  for (const file of files) {
-    if (file.role !== 'router') continue;
-    const first = routerBase.get(basename(file.path));
-    if (first === undefined) {
-      routerBase.set(basename(file.path), file.path);
-    } else if (first !== file.path) {
-      issues.push({
-        severity: 'error',
-        code: 'DUPLICATE_ROUTER_NAME',
-        path: file.path,
-        message: `Berkas router "${file.path}" bernama dasar sama dengan "${first}"; keduanya akan saling menimpa di /temp/ router`,
-      });
-    }
   }
 
   // Dokumen pengaturan.
@@ -745,20 +724,20 @@ export function validateDraft(
   }
 
   // Isi skrip: placeholder, rujukan /temp, dan ARP flush global (lewat `scriptIssues`).
-  const routerNames = new Set(
-    files.filter((file) => file.role === 'router').map((file) => basename(file.path)),
+  const routerPaths = new Set(
+    files.filter((file) => file.role === 'router').map((file) => file.path),
   );
   const referenced = new Set<string>();
   for (const file of files) {
     if (file.role !== 'script' || file.text === undefined) continue;
     const analysis = analyzeScript(file.text);
     for (const name of analysis.tempRefs) referenced.add(name);
-    issues.push(...scriptIssues(file.path, analysis, routerNames));
+    issues.push(...scriptIssues(file.path, analysis, routerPaths));
   }
 
   // Berkas router yang tak dirujuk skrip mana pun.
   for (const file of files) {
-    if (file.role !== 'router' || referenced.has(basename(file.path))) continue;
+    if (file.role !== 'router' || referenced.has(file.path)) continue;
     issues.push({
       severity: 'warning',
       code: 'ORPHAN_ROUTER_FILE',
@@ -801,7 +780,7 @@ export interface ClManifest {
 }
 
 /**
- * "Dipakai oleh" tiap berkas router (spek §5.2): kode firmware yang skripnya merujuk `/temp/<nama dasar berkas>`. Kunci peta =
+ * "Dipakai oleh" tiap berkas router (spek §5.2): kode firmware yang skripnya merujuk `/temp/<jalur berkas>`. Kunci peta =
  * jalur berkas router (semua berkas router ada, daftar kosong bila tak dirujuk); kode urut abjad tanpa duplikat. Skrip dicari
  * lewat `scriptPath` tak peka huruf besar/kecil. Bila `brandNames` (id Merk -> nama) diberikan, tiap entri berbentuk
  * `<Merk> / <kode>` agar kode yang sama di dua Merk tak ambigu (Merk tak dikenal = id Merk); tanpa itu hanya kode.
@@ -828,8 +807,7 @@ export function routerUsedBy(
     if (text === undefined) continue;
     const refs = new Set(extractTempRefs(text));
     for (const file of files) {
-      if (file.role === 'router' && refs.has(basename(file.path)))
-        used.get(file.path)?.add(label(firmware));
+      if (file.role === 'router' && refs.has(file.path)) used.get(file.path)?.add(label(firmware));
     }
   }
   return new Map([...used].map(([path, codes]) => [path, [...codes].sort()]));

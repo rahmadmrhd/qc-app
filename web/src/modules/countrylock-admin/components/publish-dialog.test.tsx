@@ -128,24 +128,6 @@ describe('PublishDialog', () => {
     expect(screen.queryByRole('checkbox', { name: 'Saya paham akibatnya' })).toBeNull();
   });
 
-  test('DUPLICATE_ROUTER_NAME memblokir seperti error lain dan menjelaskan akibatnya', async () => {
-    current = draft({
-      issues: [
-        {
-          severity: 'error',
-          code: 'DUPLICATE_ROUTER_NAME',
-          path: 'b/system.npk',
-          message: 'Berkas router "b/system.npk" bernama dasar sama dengan "a/system.npk"',
-        },
-      ],
-    });
-    await dialog();
-    expect(await screen.findByText(/bernama dasar sama/)).toBeTruthy();
-    expect(screen.getByText(/saling menimpa di \/temp router jump/i)).toBeTruthy();
-    await userEvent.type(screen.getByLabelText(/Catatan/), 'Rilis');
-    expect((await publishButton()).disabled).toBe(true);
-  });
-
   test('draf sama dengan bundel terbit terakhir: tidak ada yang diterbitkan', async () => {
     current = draft({ changed: false });
     await dialog();

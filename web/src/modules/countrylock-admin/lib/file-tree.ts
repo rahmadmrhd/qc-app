@@ -196,18 +196,3 @@ export function newFileProblem(
     pathProblem(files, path)
   );
 }
-
-/** Alasan nama dasar berkas router sudah dipakai berkas router lain (keduanya saling menimpa di /temp), atau `null`. */
-export function routerNameProblem(files: readonly ClFileDto[], path: string): string | null {
-  const name = baseNameOf(path);
-  const clash = files.find(
-    (file) =>
-      !file.removed &&
-      file.role === 'router' &&
-      file.path !== path &&
-      baseNameOf(file.path) === name,
-  );
-  return clash === undefined
-    ? null
-    : `Nama "${name}" sudah dipakai berkas router "${clash.path}"; keduanya akan saling menimpa di folder transfer /temp`;
-}
