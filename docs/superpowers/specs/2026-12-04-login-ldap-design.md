@@ -42,6 +42,9 @@ Harus tidak terjadi:
    **tidak ada perubahan data**.
 6. Server staging tetap di VPS yang sekarang.
 7. Cara A (aplikasi bicara langsung ke LDAP).
+8. Skrip bantu operator (`ldap-check.ts`, `ldap-unlock.ts`) berada di `scripts/` akar repo, bukan `server/scripts/`
+   seperti tulisan awal dokumen ini, karena image hanya menyalin skrip operator dari folder itu (sejajar
+   `restore-backup.ts`). Disetujui pemilik produk 2026-12-04.
 
 Hal di bagian 6 sampai 12 yang tidak tercantum di atas adalah usulan perancang, disetujui pemilik produk bersama dokumen
 ini pada 2026-12-04.
@@ -103,7 +106,7 @@ Variabel baru ditambahkan di `config.ts`, `deploy/compose.yml`, `deploy/.env.exa
 3. Pembatas percobaan gagal lewat `rate_limits`: per email + alamat IP (5 per 15 menit), per alamat IP (30 per 10
    menit), dan per email dari semua alamat (20 per 15 menit). Dihitung sebelum bind agar kiriman serentak tidak melewati
    batas; login berhasil tidak menghabiskan jatah. Batas per email harus lebih kecil daripada batas penguncian akun di
-   LDAP kantor. `server/scripts/ldap-unlock.ts <email>` (lewat SSH) menghapus hitungan sebagai jalan darurat.
+   LDAP kantor. `scripts/ldap-unlock.ts <email>` (lewat SSH) menghapus hitungan sebagai jalan darurat.
 4. Server bind dengan akun baca, mencari pengguna dengan `LDAP_USER_FILTER`; harus tepat satu hasil.
 5. Server bind sebagai DN hasil pencarian dengan password pengguna. Batas waktu seluruh proses 10 detik.
 6. Email diambil dari `LDAP_EMAIL_ATTRIBUTE` (tepat satu nilai yang sah, dinormalisasi), bukan dari isian pengguna.
@@ -235,7 +238,7 @@ Migrasi baru, expand-only. Tabel `users` tidak berubah.
 - Production VPS: tidak diubah (`AUTH_METHODS` kosong = Google).
 - Pengembangan lokal: LDAP uji opsional di `deploy/compose.dev.yml`.
 - Sebelum Google dimatikan di server kantor:
-  1. `server/scripts/ldap-check.ts <email>` dijalankan di server kantor: koneksi, TLS, bind akun baca, pencarian, ID,
+  1. `scripts/ldap-check.ts <email>` dijalankan di server kantor: koneksi, TLS, bind akun baca, pencarian, ID,
      dan nilai grup.
   2. Skrip yang sama dijalankan untuk **satu akun yang sengaja dinonaktifkan** di LDAP: harus "tidak ditemukan".
   3. `ADMIN_EMAIL` diisi email kantor yang ada di LDAP.
