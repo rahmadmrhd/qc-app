@@ -75,6 +75,14 @@ dikecualikan untuk butir 2 dan 4, atas permintaan pemilik).
    (terowongan atau proxy yang menyambung dari loopback ke Vite atau langsung ke server) tetap terlihat sebagai lokal;
    jangan membukanya selama `DEV_LOGIN_EMAIL` terisi.
 
+7. **Hambatan kecil yang ditutup (disetujui pemilik produk 2026-12-04).** Alasan: semuanya tercatat di
+   `docs/dev/known-friction.md` sebagai jebakan bagi developer baru. (a) `.gitattributes` di akar menetapkan
+   `* text=auto eol=lf`, sehingga akhiran baris tidak lagi bergantung pada `core.autocrlf` tiap mesin; pengecualian
+   fixture tetap di `countrylock/.gitattributes`; langkah CI yang mematikan `core.autocrlf` dipertahankan.
+   (b) `scripts/test-scripts.ts` memberi batas 60 detik per tes, sama dengan `qc guards`. (c) `scripts/verify-dist.ts`
+   memeriksa bahwa denylist service worker hasil build membiarkan `/dashboard-publik/<token>`. (d) Keterangan basi di
+   `CLAUDE.md` dibetulkan dan angka jumlah rute potret dibuang (baca dari kode).
+
 ## Batasan verifikasi
 Mesin pengembangan agen tidak punya Docker dan tidak punya akses DB, jadi `db:*` dan tes server tidak dapat dijalankan
 di sini. Yang diverifikasi: typecheck, Biome, tes skrip, penjaga yang ada (`page-frame`, `route-meta-coverage`,
