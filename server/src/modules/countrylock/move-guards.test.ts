@@ -213,17 +213,35 @@ describe('unggah ganti', () => {
     expect(await paths()).toEqual(['b.cfg']);
   });
 
-  test('rename yang menyela penyelesaian membuatnya basi', async () => {
-    const file = await save('a.cfg', 'router');
-    const id = await startUpload('a.cfg', 'pengganti', { replaceFileId: file.id });
-    const restore = beforeNextBatch(env.DB, () => rename(file.id, 'b.cfg', 'router'));
+  test.each([
+    ['rename', (id: string) => rename(id, 'b.cfg', 'router'), ['b.cfg']],
+    ['hapus', (id: string) => removeClFile(env, { id }, ACTOR), []],
+  ])(
+    '%s yang menyela penyelesaian dijawab berkasnya sudah tak ada di situ, sesi batal',
+    async (_name, interrupt, left) => {
+      const file = await save('a.cfg', 'router');
+      const id = await startUpload('a.cfg', 'pengganti', { replaceFileId: file.id });
+      const restore = beforeNextBatch(env.DB, () => interrupt(file.id));
+      try {
+        expect(await errorOf(finish(id))).toMatchObject({ code: 'CONFLICT', message: GONE });
+      } finally {
+        restore();
+      }
+      expect(await sessionState(id)).toBe('aborted');
+      expect(await paths()).toEqual(left);
+    },
+  );
+
+  test('revisi lain yang menyela penyelesaian tetap basi, bukan dianggap hilang', async () => {
+    const file = await save('a.cfg', 'router', 'satu');
+    const id = await startUpload('a.cfg', 'pengganti', { replaceFileId: file.id, baseSeq: 1 });
+    const restore = beforeNextBatch(env.DB, () => save('a.cfg', 'router', 'orang lain', 1));
     try {
-      expect(await errorOf(finish(id))).toMatchObject({ stale: true });
+      expect(await errorOf(finish(id))).toMatchObject({ stale: true, message: STALE });
     } finally {
       restore();
     }
-    expect(await paths()).toEqual(['b.cfg']);
-    expect((await getClFile(env, { id: file.id })).headRev).toBe(1);
+    expect(await getClFile(env, { id: file.id })).toMatchObject({ headRev: 2, text: 'orang lain' });
   });
 
   test('revisi lain yang masuk selagi mengunggah tidak ditimpa', async () => {
@@ -358,6 +376,71 @@ describe('firmware dan skrip', () => {
       scriptPath: 'a.rsc',
       updatedAt: firmware.updatedAt,
     });
+  });
+
+  test('audit hapus memuat revisi yang benar-benar dihapus, juga bila disimpan di antaranya', async () => {
+    const file = await save('a.rsc', 'script', 'satu');
+    const held = duringNextTransaction(env.DB, /FOR UPDATE/, () =>
+      save('a.rsc', 'script', 'dua yang lebih panjang', 1),
+    );
+    await removeClFile(env, { id: file.id }, ACTOR);
+    expect(await held.settled()).toMatchObject({ status: 'fulfilled' });
+    const row = await env.DB.prepare(
+      "SELECT `before` AS before_json FROM audit_log WHERE action = 'countrylock.file_remove'",
+    ).first<{ before_json: unknown }>();
+    const before: unknown =
+      typeof row?.before_json === 'string' ? JSON.parse(row.before_json) : row?.before_json;
+    expect(before).toMatchObject({
+      seq: 2,
+      sha256: await sha256Hex(bytesOf('dua yang lebih panjang')),
+    });
+  });
+
+  const relink = (id: string, code: string, scriptPath: string) =>
+    saveClFirmware(
+      env,
+      validateSaveClFirmware({
+        id,
+        brandId: brandIdOf('Mikrotik'),
+        code,
+        label: `${code} baru`,
+        scriptPath,
+      }),
+      ACTOR,
+    );
+
+  test('menghapus skrip tidak mengunci firmware yang menunjuk skrip lain', async () => {
+    const doomed = await save('a.rsc', 'script');
+    const other = await save('b.rsc', 'script');
+    await putFirmware('AC', doomed.path);
+    const bystander = await putFirmware('XR', other.path);
+    let committed = false;
+    let savedWhileOpen = false;
+    const held = duringNextTransaction(
+      env.DB,
+      /UPDATE cl_firmwares SET script_path = NULL/,
+      async () => {
+        await relink(bystander.id, 'XR', other.path);
+        savedWhileOpen = !committed;
+      },
+      15_000,
+    );
+    await removeClFile(env, { id: doomed.id }, ACTOR);
+    committed = true;
+    expect(await held.settled()).toMatchObject({ status: 'fulfilled' });
+    expect(savedWhileOpen).toBe(true);
+  });
+
+  test('firmware yang pindah ke skrip lain tepat sebelum dikunci tidak dikosongkan', async () => {
+    const doomed = await save('a.rsc', 'script');
+    const other = await save('b.rsc', 'script');
+    const firmware = await putFirmware('AC', doomed.path);
+    const held = duringNextTransaction(env.DB, /FROM cl_firmwares WHERE id = ? .*FOR UPDATE/, () =>
+      relink(firmware.id, 'AC', other.path),
+    );
+    await removeClFile(env, { id: doomed.id }, ACTOR);
+    expect(await held.settled()).toMatchObject({ status: 'fulfilled' });
+    expect((await listClFirmwares(env))[0]?.scriptPath).toBe(other.path);
   });
 
   test('hapus skrip serentak dengan penautan firmware tak meninggalkan jalur mati', async () => {

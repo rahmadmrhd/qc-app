@@ -597,6 +597,17 @@ export async function getFirmwareById(db: Preparer, id: string): Promise<ClFirmw
   return row === null ? null : toFirmware(row);
 }
 
+/** Firmware HIDUP yang barisnya dikunci sampai transaksi selesai; isinya yang terbaru, bukan snapshot transaksi. */
+export async function lockFirmwareById(db: Preparer, id: string): Promise<ClFirmwareRecord | null> {
+  const row = await db
+    .prepare(
+      `SELECT ${FIRMWARE_COLUMNS} FROM cl_firmwares WHERE id = ? AND removed_at = '' FOR UPDATE`,
+    )
+    .bind(id)
+    .first<Row>();
+  return row === null ? null : toFirmware(row);
+}
+
 /** Apakah ada firmware HIDUP untuk Merk `brandId` dengan `code`? (Pembacaan biasa: kepastian saat komit dijaga `firmwareKeyGuardStmt`.) */
 export async function firmwareExists(
   db: Preparer,

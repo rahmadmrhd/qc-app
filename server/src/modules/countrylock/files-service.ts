@@ -43,7 +43,6 @@ import {
   CL_CONFLICTS,
   type ClFileHead,
   type ClRevisionRecord,
-  type ClRole,
   countLiveFiles,
   folderFileGuardStmts,
   getFileById,
@@ -363,16 +362,15 @@ export async function removeClFile(
   input: GetClFileInput,
   actor: ActorRef,
 ): Promise<null> {
-  const head = await requireLive(env, input.id);
+  await requireLive(env, input.id);
   const now = nowIso(env);
   try {
     await env.DB.transaction(async (tx) => {
-      // Jalur dibaca ulang dengan kunci: berkas bisa diganti nama sesudah pembacaan awal.
-      const locked = await tx
-        .prepare('SELECT path, role FROM cl_files WHERE id = ? FOR UPDATE')
-        .bind(head.file.id)
-        .first<{ path: string; role: ClRole }>();
-      const file = { ...head.file, ...locked };
+      // Kepala dibaca SESUDAH barisnya terkunci (pembacaan biasa pertama transaksi ini): berkas bisa disimpan atau
+      // diganti nama sesudah pembacaan awal, dan audit harus memuat yang benar-benar dihapus.
+      await tx.prepare('SELECT id FROM cl_files WHERE id = ? FOR UPDATE').bind(input.id).first();
+      // Baris berkas tak pernah dibuang, jadi kepalanya pasti ada; yang sudah terhapus ditolak penjaga di bawah.
+      const { file, revision } = (await getFileHead(tx, input.id)) as ClFileHead;
       await removeFileStmt(tx, file.id, now).run();
       if (file.role === 'script') await clearFirmwareScripts(tx, file.path, actor, now);
       await writeAudit(tx, {
@@ -381,7 +379,7 @@ export async function removeClFile(
         action: 'countrylock.file_remove',
         target: file.path,
         targetId: file.id,
-        before: clFileSnapshot(file, head.revision),
+        before: clFileSnapshot(file, revision),
         after: null,
       }).run();
     });

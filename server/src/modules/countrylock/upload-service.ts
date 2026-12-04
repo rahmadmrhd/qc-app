@@ -4,7 +4,7 @@ import type { ActorRef } from '@server/core/context';
 import { DbError } from '@server/core/db';
 import type { Env } from '@server/core/env';
 import { nowIso } from '@server/core/env';
-import { appError, staleError } from '@server/core/errors';
+import { appError, isAppError, staleError } from '@server/core/errors';
 import { newId } from '@server/core/id';
 import { readObject } from '@server/core/validate';
 import type {
@@ -37,6 +37,7 @@ import {
   type ClRole,
   fileStateGuardStmt,
   folderFileGuardStmts,
+  getFileById,
   getFileByPath,
   getRevision,
   insertFileStmt,
@@ -524,8 +525,20 @@ export async function finishClUpload(
   }
   statements.push(audit);
   const born = existing === null ? parentFolders(path) : [];
-  await withFolderRoom(env, 'router', born, 'path', () =>
-    batchGuarded(env.DB, statements, CL_CONFLICTS, STALE_MESSAGE),
-  );
+  try {
+    await withFolderRoom(env, 'router', born, 'path', () =>
+      batchGuarded(env.DB, statements, CL_CONFLICTS, STALE_MESSAGE),
+    );
+  } catch (error) {
+    // Penjaga kepala juga gagal bila berkasnya dipindah atau dihapus sesudah pemeriksaan target di atas.
+    if (existing !== null && isAppError(error) && error.stale) {
+      const current = await getFileById(env.DB, existing.id);
+      if (current === null || current.removedAt !== '' || current.path !== existing.path) {
+        await abortSession(env, session.id);
+        throw appError('CONFLICT', UPLOAD_TARGET_GONE, { path: UPLOAD_TARGET_GONE });
+      }
+    }
+    throw error;
+  }
   return loadClFileDto(env, fileId);
 }

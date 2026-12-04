@@ -26,6 +26,7 @@ import {
   getFirmwareById,
   liveBrandNames,
   lockFileByPath,
+  lockFirmwareById,
   lockLiveBrands,
 } from './repo';
 
@@ -301,7 +302,8 @@ export async function saveClFirmware(
 
 /**
  * Mengosongkan skrip firmware hidup yang menunjuk `path` (tak peka huruf besar/kecil) beserta auditnya. Dipakai di dalam
- * transaksi penghapus skrip, sesudah baris berkasnya terkunci.
+ * transaksi penghapus skrip, sesudah baris berkasnya terkunci dan sebelum pembacaan biasa yang lebih tua dari kunci itu:
+ * penautan baru ke skrip itu tertahan kunci berkas, jadi pembacaan di sini memuat semua firmware yang menunjuknya.
  */
 export async function clearFirmwareScripts(
   tx: DbTx,
@@ -309,16 +311,18 @@ export async function clearFirmwareScripts(
   actor: ActorRef,
   now: string,
 ): Promise<void> {
-  await tx
-    .prepare(
-      "SELECT id, script_path FROM cl_firmwares WHERE removed_at = '' AND script_path IS NOT NULL FOR UPDATE",
-    )
-    .all();
   const wanted = pathKey(path);
-  const pointing = (await firmwareRows(tx)).filter(
-    (row) => row.scriptPath !== null && pathKey(row.scriptPath) === wanted,
-  );
-  for (const record of pointing) {
+  const points = (row: ClFirmwareRecord): boolean =>
+    row.scriptPath !== null && pathKey(row.scriptPath) === wanted;
+  const candidates = (await firmwareRows(tx))
+    .filter(points)
+    .map((row) => row.id)
+    .sort();
+  for (const id of candidates) {
+    // Satu per satu lewat kunci utama: `script_path` tak berindeks, jadi pembacaan berkunci menurut jalur akan
+    // mengunci semua firmware. Hasil pembacaan berkunci dinilai lagi karena firmware itu bisa baru dipindah skripnya.
+    const record = await lockFirmwareById(tx, id);
+    if (record === null || !points(record)) continue;
     await tx
       .prepare('UPDATE cl_firmwares SET script_path = NULL, updated_at = ? WHERE id = ?')
       .bind(now, record.id)
