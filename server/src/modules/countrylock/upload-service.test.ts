@@ -8,7 +8,7 @@ import {
   CL_NAME_MESSAGE,
 } from '@shared/countrylock-bundle';
 import { openBlob } from './blob-store';
-import { clFileHistory, listClFiles, removeClFile } from './files-service';
+import { clFileHistory, listClFiles, removeClFile, saveClFile } from './files-service';
 import { sha256Hex } from './hash';
 import { sweepCountryLockUploads } from './sweep';
 import {
@@ -19,6 +19,7 @@ import {
   validateFinishClUpload,
   validateStartClUpload,
 } from './upload-service';
+import { validateSaveClFile } from './validate';
 
 let env: TestEnv;
 const OWNER = { email: 'admin@gmail.com' };
@@ -427,5 +428,25 @@ describe('berkas yang ditolak pada unggahan (spek 2026-12-04 §7.8)', () => {
   test('isi yang sama dengan revisi tersimpan bukan isi baru: tetap no-op walau terlarang', async () => {
     const id = await seedClBinaryFile(env, { path: 'lama.bin', revisions: [PDF] });
     expect(await finish(await send('lama.bin', PDF))).toMatchObject({ id, headRev: 1 });
+  });
+});
+
+describe('jalur yang sudah dipakai berkas area lain', () => {
+  const MESSAGE = 'Nama sudah dipakai di area Komputer';
+  const saveScript = (path: string) =>
+    saveClFile(env, validateSaveClFile({ path, role: 'script', text: ':put 1' }), OWNER);
+
+  test('mulai unggah ditolak VALIDATION dengan nama areanya', async () => {
+    await saveScript('M/a.rsc');
+    const error = await errorOf(start('m/A.rsc', Uint8Array.from([0, 1])));
+    expect(error).toMatchObject({ code: 'VALIDATION', message: MESSAGE });
+  });
+
+  test('berkas komputer yang dibuat di antara mulai dan selesai: CONFLICT dengan nama areanya', async () => {
+    const bytes = Uint8Array.from([0, 1]);
+    const { uploadId } = await start('M/b.rsc', bytes, OWNER, 4);
+    await chunk(uploadId, 0, bytes);
+    await saveScript('M/b.rsc');
+    expect(await errorOf(finish(uploadId))).toMatchObject({ code: 'CONFLICT', message: MESSAGE });
   });
 });

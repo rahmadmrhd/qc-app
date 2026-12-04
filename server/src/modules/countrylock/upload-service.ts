@@ -15,6 +15,8 @@ import type {
   StartClUploadInput,
 } from '@shared/contract';
 import {
+  areaOfRole,
+  CL_AREA_LABELS,
   CL_BINARY_MAX_BYTES,
   CL_CHUNK_BYTES,
   CL_PATH_MAX,
@@ -32,6 +34,7 @@ import {
   blobGuardStmt,
   CL_CONFLICTS,
   type ClRevisionRecord,
+  type ClRole,
   fileStateGuardStmt,
   folderFileGuardStmts,
   getFileByPath,
@@ -44,7 +47,9 @@ import { assertNewFileName, clContentProblem, decodeClText } from './text-conten
 import { settingsRoleProblem } from './validate';
 
 const NOT_FOUND_MESSAGE = 'Sesi unggah tidak ditemukan';
-const ROLE_MESSAGE = 'Peran berkas tidak dapat diubah';
+/** Jalur unggahan (selalu Router jump) sudah dipakai berkas peran lain: sebut area pemakainya. */
+const otherAreaMessage = (role: ClRole): string =>
+  `Nama sudah dipakai di area ${CL_AREA_LABELS[areaOfRole(role)]}`;
 const NOT_TEXT_MESSAGE = `Berkas ini berkas teks; penggantinya harus teks UTF-8 tanpa karakter kontrol, maksimal ${CL_TEXT_MAX_BYTES / 1024} KB`;
 const SHA256_PATTERN = /^[0-9a-f]{64}$/;
 const IDX_PATTERN = /^\d{1,6}$/;
@@ -160,7 +165,8 @@ export async function startClUpload(
 ): Promise<ClUploadSessionDto> {
   const existing = await getFileByPath(env.DB, input.path);
   if (existing !== null && existing.role !== input.role) {
-    throw appError('VALIDATION', ROLE_MESSAGE, { path: ROLE_MESSAGE });
+    const message = otherAreaMessage(existing.role);
+    throw appError('VALIDATION', message, { path: message });
   }
   let path = input.path;
   if (existing === null) {
@@ -334,7 +340,9 @@ export async function finishClUpload(
 
   const existing = await getFileByPath(env.DB, session.path);
   if (existing !== null && (existing.role !== 'router' || existing.path !== session.path)) {
-    throw appError('CONFLICT', 'Nama berkas sudah dipakai', { path: 'Nama berkas sudah dipakai' });
+    const message =
+      existing.role === 'router' ? 'Nama berkas sudah dipakai' : otherAreaMessage(existing.role);
+    throw appError('CONFLICT', message, { path: message });
   }
   const head = existing === null ? null : await getRevision(env.DB, existing.id, existing.headRev);
   const now = nowIso(env);

@@ -150,6 +150,12 @@ export function pathKey(path: string): string {
 /** Area folder: berkas komputer (pengaturan, skrip) atau berkas router jump. Folder disimpan per area. */
 export type ClArea = 'computer' | 'router';
 
+/** Nama area untuk pesan dan tampilan. */
+export const CL_AREA_LABELS: Record<ClArea, string> = {
+  computer: 'Komputer',
+  router: 'Router jump',
+};
+
 export function areaOfRole(role: ClFileRole): ClArea {
   return role === 'router' ? 'router' : 'computer';
 }

@@ -1,4 +1,4 @@
-import type { ClFileRole } from '@shared/countrylock-bundle';
+import { CL_AREA_LABELS, type ClFileRole } from '@shared/countrylock-bundle';
 import type { FileArea } from './file-tree';
 
 export const ROLE_LABELS: Record<ClFileRole, string> = {
@@ -8,10 +8,7 @@ export const ROLE_LABELS: Record<ClFileRole, string> = {
 };
 
 /** Area berkas di halaman Berkas: yang dipakai komputer dan yang dikirim ke router jump. */
-export const AREA_LABELS: Record<FileArea, string> = {
-  computer: 'Komputer',
-  router: 'Router jump',
-};
+export const AREA_LABELS: Record<FileArea, string> = CL_AREA_LABELS;
 
 /** Pilihan area untuk `Select` (daftar tetap, bukan relasi). */
 export const AREA_OPTIONS = (Object.keys(AREA_LABELS) as FileArea[]).map((value) => ({
