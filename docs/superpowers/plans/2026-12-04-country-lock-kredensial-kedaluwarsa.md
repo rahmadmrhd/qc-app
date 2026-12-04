@@ -38,8 +38,8 @@ Pola pemilik (`CLAUDE.md` global): satu agent Sonnet baru mengerjakan Task 1 dan
 ### Task 1: Antrean berkedaluwarsa di mesin
 
 **Files:**
-- Modify: `countrylock/src/multi/credentials.ts`, `registry.ts`, `engine.ts`, `snapshot.ts`, `fakes.ts` (tambah `jump(ms)`: jam maju tanpa membangunkan `sleep`, meniru PC tidur)
-- Test: `countrylock/src/multi/credentials.test.ts` (ditulis ulang mengikuti signature baru), `registry.test.ts` (nama field), `engine-credentials.test.ts` (baru)
+- Modify: `countrylock/src/multi/credentials.ts`, `registry.ts`, `engine.ts`, `snapshot.ts`, `fakes.ts` (tambah `jump(ms)`: jam maju tanpa membangunkan `sleep`, meniru PC tidur), `desktop/src/main/multi/host.ts`
+- Test: `countrylock/src/multi/credentials.test.ts` (ditulis ulang mengikuti signature baru), `registry.test.ts` (nama field), `engine-credentials.test.ts` (baru), `desktop/src/main/multi/host.test.ts`
 
 **Interfaces:**
 - Produces (`credentials.ts`):
@@ -52,6 +52,7 @@ Pola pemilik (`CLAUDE.md` global): satu agent Sonnet baru mengerjakan Task 1 dan
   - `touchCredentials(queue, ids: ReadonlySet<number>, now: number): QueuedCredential[]`
   - `pruneCredentials(queue, held: ReadonlySet<number>, now: number): QueuedCredential[]` (buang bila `now - usedAt >= CREDENTIAL_TTL_MS` dan tidak di `held`; tak ada yang dibuang = array yang sama)
 - Produces (`registry.ts`): `DeviceRecord.credentialId: number` (menggantikan `credentialIndex`) dan `credentialOk: boolean` (sudah berhasil masuk dengan `credentialId`); `newDevice` dan reset ke `waiting` mengisinya `0` / `false`.
+- Produces (`engine.ts`): `MultiEngine.dispose(): void` = `stop()` ditambah membatalkan loop pembersihan dan mengosongkan antrean; `MultiHost.dispose()` memanggilnya (dipakai saat aplikasi keluar).
 - `MultiSnapshot` dan `MultiDeviceDto` tidak berubah bentuk.
 
 - [ ] **Step 1: Tulis tes fungsi murni yang gagal** (`credentials.test.ts`)
@@ -107,12 +108,15 @@ Pertahankan kasus lama yang masih berlaku (username atau sandi kosong ditolak, a
   - Satu loop pembersihan (pola `ensureUnwrittenLoop`) hidup selama antrean berisi, tidak ikut berhenti oleh `stop()`; `start()` membersihkan sekali sebelum perangkat dibaca.
   - Penolakan izin: `credentialOk = false`, maju ke `nextCredentialId`. Entri yang sedang ditunjuk sudah hilang saat memeriksa: maju ke ID berikutnya, habis = `markExhausted`.
   - Jalur inject: hapus cadangan `?? r.cfg.base`. Entri hilang = tidak memanggil `ports.inject`; perangkat kembali `waiting` dari ID 0 dengan baris log `Kredensial sudah kedaluwarsa, memeriksa ulang` (pengaman; tak terjangkau selama aturan pegangan benar).
+  - Penyamaran log (`mask`) tetap memakai antrean yang berlaku: entri yang dibuang tak mungkin sedang dipakai, dan baris log lama sudah disamarkan saat ditulis.
   - `addCredential` mesin: hanya entri BARU yang memicu percobaan ulang perangkat yang kredensialnya habis.
   - Tes lama yang menghitung `pendingSleeps` sesudah `stop()` boleh disesuaikan untuk satu `sleep` pembersihan selama antrean berisi.
 
-- [ ] **Step 5: Jalankan sampai lulus.** Run: `bun run --cwd countrylock test` lalu `bun run --cwd countrylock typecheck`. Expected: PASS.
+- [ ] **Step 5: Tes host** (di `describe('dispose')`): `dispose sesudah menambah kredensial tak menyisakan timer`: `multiAddCredential`, `host.dispose()`, `await fake.advance(0)`, `expect(fake.pendingSleeps).toBe(0)`.
 
-- [ ] **Step 6: Commit** `feat(countrylock): kredensial tambahan Multi kedaluwarsa sejak terakhir dipakai`.
+- [ ] **Step 6: Jalankan sampai lulus.** Run: `bun run --cwd countrylock test`, `bun run --cwd countrylock typecheck`, `bun run --cwd desktop test`. Expected: PASS.
+
+- [ ] **Step 7: Commit** `feat(countrylock): kredensial tambahan Multi kedaluwarsa sejak terakhir dipakai`.
 
 ### Task 2: Keterangan panel dan dokumen
 
