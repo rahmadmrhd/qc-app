@@ -14,6 +14,7 @@ import { baseNameOf, type FileArea, folderOf, treeGuides } from '../lib/file-tre
 import { AREA_LABELS } from '../lib/labels';
 import {
   fixedPathOf,
+  folderRunKey,
   type StagedFile,
   type StageRow,
   stagedPathOf,
@@ -185,11 +186,11 @@ function UploadRow({
   const { area, editing, drag, saving } = props;
   const path = pathOfRow(row);
   const folder = folderOfRow(row);
-  const run = row.kind === 'file' ? props.runs.get(row.item.id) : undefined;
+  const run = props.runs.get(row.kind === 'file' ? row.item.id : folderRunKey(row.path));
   const done = run?.status === 'done';
   const key = row.kind === 'folder' ? row.path : row.item.id;
   const renaming = editing !== null && editing.kind === row.kind && editing.key === key;
-  const movable = row.kind === 'folder' ? row.isNew : !done;
+  const movable = !done && (row.kind === 'file' || row.isNew);
   const actions = saving || editing !== null ? [] : props.actionsOf(row);
   const isTarget =
     drag !== null &&

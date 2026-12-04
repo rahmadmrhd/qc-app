@@ -22,6 +22,7 @@ import {
 } from './bundle-service';
 import { listClFiles, removeClFile, saveClFile } from './files-service';
 import { saveClFirmware, validateSaveClFirmware } from './firmware-service';
+import { createClFolder, validateCreateClFolder } from './folders-service';
 import { sha256Hex } from './hash';
 import { insertBundleFilesStmt, insertBundleStmt } from './repo';
 import { validateSaveClFile } from './validate';
@@ -759,5 +760,27 @@ describe('file_id berkas bundel', () => {
 
     expect(await backfillBundleFileIds(env)).toEqual({ updated: 2 });
     expect(await bootRow()).toBe('');
+  });
+});
+
+describe('folder kosong dan bundel (spek 2026-12-04 §7.1)', () => {
+  test('folder kosong tidak dianggap perubahan dan tidak ikut bundel', async () => {
+    await validDraft();
+    await publish();
+    await createClFolder(env, validateCreateClFolder({ area: 'router', path: 'kosong' }), ACTOR);
+    expect((await clDraft(env)).changed).toBe(false);
+    await putText('os/lain.cfg', 'router', 'x');
+    await publish();
+    const stored = await env.DB.prepare(
+      'SELECT manifest_json AS body FROM cl_bundles WHERE number = 2',
+    ).first<{ body: string }>();
+    expect(stored?.body).not.toContain('kosong');
+    const detail = await clBundleDetail(env, validateGetClBundle({ number: '2' }));
+    expect(detail.files.map((file) => file.path).sort()).toEqual([
+      'mikrotik/AC.rsc',
+      'os/boot.cfg',
+      'os/lain.cfg',
+      'settings.json',
+    ]);
   });
 });

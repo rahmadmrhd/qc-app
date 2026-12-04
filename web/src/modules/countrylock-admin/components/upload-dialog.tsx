@@ -1,5 +1,5 @@
 import type { ClFileDto } from '@shared/contract';
-import type { ClArea } from '@shared/countrylock-bundle';
+import { type ClArea, pathKey } from '@shared/countrylock-bundle';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
@@ -32,8 +32,12 @@ import {
   caseOnlyRefWarnings,
   discardStagedFolder,
   EMPTY_STAGE,
+  type EmptyFolder,
+  emptyNewFolders,
   fixedPathOf,
   fixStage,
+  folderRunKey,
+  isUnder,
   moveStagedFile,
   moveStagedFolder,
   newStagedFolderPath,
@@ -54,6 +58,7 @@ import {
   firmwaresQueryOptions,
   foldersQueryOptions,
   useAfterUpload,
+  useCreateClFolder,
 } from '../queries';
 import { type ActionSheetState, type FileAction, FileActionSheet } from './file-tree-list';
 import { ScriptDraftDialog, type StagedScript } from './script-draft-dialog';
@@ -79,7 +84,8 @@ export interface UploadDialogProps {
 
 /**
  * Satu dialog unggah untuk banyak berkas dan folder (spek 2026-12-04 §7.2): semuanya disusun dulu di daftar (pindah,
- * ganti nama, tulis skrip, atur nama bentrok) dan baru dikirim saat Simpan, satu per satu. Tiap pembukaan mulai dari
+ * ganti nama, tulis skrip, atur nama bentrok) dan baru dikirim saat Simpan, satu per satu: berkas dulu, lalu folder
+ * baru yang kosong. Tiap pembukaan mulai dari
  * daftar kosong; isi terakhir dipertahankan selama animasi menutup.
  */
 export function UploadDialog({ request, onClose }: UploadDialogProps) {
@@ -139,6 +145,7 @@ function UploadSession({
   // Hanya untuk peringatan rujukan: draf yang belum termuat atau gagal = tanpa peringatan.
   const draft = useQuery(draftQueryOptions());
   const afterUpload = useAfterUpload();
+  const createFolder = useCreateClFolder();
 
   const [area, setArea] = useState<ClArea>(request.area);
   const [base, setBase] = useState(request.folder);
@@ -182,8 +189,17 @@ function UploadSession({
   const queue = ready
     ? pending.items.filter((item) => SENT.has(plan.get(item.id)?.action ?? 'skip'))
     : [];
-  const failed = queue.filter((item) => runs.get(item.id)?.status === 'failed').length;
-  const done = stage.items.length - pending.items.length;
+  const newFolders = emptyNewFolders(stage, allFiles, allFolders, area).filter(
+    (folder) => runs.get(folderRunKey(folder.path))?.status !== 'done',
+  );
+  const folderQueue = ready ? newFolders : [];
+  const total = queue.length + folderQueue.length;
+  const sendKeys = [
+    ...queue.map((item) => item.id),
+    ...folderQueue.map((folder) => folderRunKey(folder.path)),
+  ];
+  const failed = sendKeys.filter((key) => runs.get(key)?.status === 'failed').length;
+  const done = [...runs.values()].filter((run) => run.status === 'done').length;
   const conflicts = pending.items.filter((item) => plan.get(item.id)?.conflict);
   const fixable = pending.items.filter((item) => plan.get(item.id)?.canFix);
 
@@ -370,10 +386,21 @@ function UploadSession({
 
   const switchArea = (next: ClArea) => {
     if (next === area || saving) return;
+    // Yang sudah tersimpan milik area lama: folder yang lahir karenanya tidak boleh dibuat lagi di area tujuan.
+    const saved = [
+      ...stageRef.current.items
+        .filter((item) => runs.get(item.id)?.status === 'done')
+        .map((item) => item.folder),
+      ...stagedFolderPaths(stageRef.current).filter(
+        (path) => runs.get(folderRunKey(path))?.status === 'done',
+      ),
+    ];
     setArea(next);
     setBase('');
     commit({
-      ...stageRef.current,
+      folders: stageRef.current.folders.filter(
+        (folder) => !saved.some((path) => path !== '' && isUnder(path, folder)),
+      ),
       items: stageRef.current.items
         .filter((item) => runs.get(item.id)?.status !== 'done')
         .map((item) => ({ ...item, resolve: '' })),
@@ -404,7 +431,7 @@ function UploadSession({
           onSelect: () => newFolder(path),
         },
       ];
-      if (!row.isNew) return actions;
+      if (!row.isNew || runs.get(folderRunKey(path))?.status === 'done') return actions;
       return [
         ...actions,
         {
@@ -497,8 +524,33 @@ function UploadSession({
   const setRun = (id: string, run: UploadRun) =>
     setRuns((previous) => new Map(previous).set(id, run));
 
+  /** Folder yang sudah lahir lebih dulu (dibuat orang lain) dihitung tersimpan. */
+  const saveFolder = async (folder: EmptyFolder, signal: AbortSignal): Promise<boolean> => {
+    const key = folderRunKey(folder.path);
+    const finished = (note: string) => setRun(key, { status: 'done', note, path: folder.target });
+    setRun(key, { status: 'sending', fraction: 0 });
+    try {
+      await createFolder.mutateAsync({ area, path: folder.target });
+      finished(
+        folder.target === folder.path ? 'Folder dibuat' : `Folder dibuat sebagai ${folder.target}`,
+      );
+    } catch (error) {
+      if (signal.aborted) return false;
+      const fresh = (await folders.refetch()).data ?? [];
+      if (
+        fresh.some((other) => other.area === area && pathKey(other.path) === pathKey(folder.target))
+      ) {
+        finished('Folder sudah ada');
+        return true;
+      }
+      setRun(key, { status: 'failed', note: `Gagal: ${describeError(error)}` });
+      return false;
+    }
+    return true;
+  };
+
   const save = async () => {
-    if (sending.current !== null || queue.length === 0) return;
+    if (sending.current !== null || total === 0) return;
     const controller = new AbortController();
     sending.current = controller;
     setSaving(true);
@@ -522,6 +574,10 @@ function UploadSession({
         broken = true;
         setRun(item.id, { status: 'failed', note: `Gagal: ${describeError(error)}` });
       }
+    }
+    for (const folder of folderQueue) {
+      if (controller.signal.aborted) break;
+      if (!(await saveFolder(folder, controller.signal))) broken = true;
     }
     // Gagal bisa berarti daftar draf sudah berubah (mis. revisi basi): ambil lagi sebelum diulang.
     if (broken) {
@@ -556,14 +612,25 @@ function UploadSession({
       ).length;
       return total === 0 ? '' : `${total} ${label}`;
     });
+    const waiting = newFolders.filter(
+      (folder) => runs.get(folderRunKey(folder.path))?.status !== 'failed',
+    ).length;
+    if (waiting > 0) counts.push(`${waiting} folder baru`);
     if (done > 0) counts.push(`${done} tersimpan`);
-    const stuck = pending.items.filter((item) => runs.get(item.id)?.status === 'failed').length;
+    const stuck = [
+      ...pending.items.map((item) => item.id),
+      ...newFolders.map((folder) => folderRunKey(folder.path)),
+    ].filter((key) => runs.get(key)?.status === 'failed').length;
     if (stuck > 0) counts.push(`${stuck} gagal`);
     return counts.filter(Boolean).join(' · ') || 'Belum ada berkas di daftar';
   };
 
+  const parts = [
+    queue.length > 0 || folderQueue.length === 0 ? `${queue.length} berkas` : '',
+    folderQueue.length > 0 ? `${folderQueue.length} folder` : '',
+  ].filter(Boolean);
   const saveLabel =
-    failed > 0 && failed === queue.length ? 'Ulangi yang gagal' : `Simpan ${queue.length} berkas`;
+    failed > 0 && failed === total ? 'Ulangi yang gagal' : `Simpan ${parts.join(' dan ')}`;
   const scriptItem = stage.items.find((item) => item.id === script.id);
 
   return (
@@ -762,14 +829,14 @@ function UploadSession({
             </p>
             <ActionButton
               action="cancel"
-              label={done > 0 && queue.length === 0 ? 'Tutup' : 'Batal'}
+              label={done > 0 && total === 0 ? 'Tutup' : 'Batal'}
               onClick={close}
             />
             <ActionButton
               action="save"
               label={saveLabel}
               busy={saving}
-              disabled={queue.length === 0}
+              disabled={total === 0}
               onClick={() => {
                 void save();
               }}

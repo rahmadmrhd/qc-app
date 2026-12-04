@@ -91,6 +91,39 @@ export function stagedFolderPaths(stage: UploadStage): string[] {
   return [...found];
 }
 
+/** Folder baru yang akan disimpan sendiri: `path` di daftar, `target` jalur yang dibuat di server. */
+export interface EmptyFolder {
+  path: string;
+  target: string;
+}
+
+/**
+ * Folder baru di daftar yang tidak berisi berkas apa pun (spek 2026-12-04 §7.7), tingkat terdalam saja karena membuat
+ * folder ikut membuat induknya. Folder yang berisi baris lahir bersama berkasnya. `stage` memuat SEMUA baris, juga yang
+ * sudah tersimpan.
+ */
+export function emptyNewFolders(
+  stage: UploadStage,
+  files: readonly ClFileDto[],
+  folders: readonly ClFolderDto[],
+  area: FileArea,
+): EmptyFolder[] {
+  const existing = new Set(folderList(files, folders, area).map(pathKey));
+  const stored = folders.filter((folder) => folder.area === area).map((folder) => folder.path);
+  const empty = stagedFolderPaths(stage).filter(
+    (path) =>
+      !existing.has(pathKey(path)) &&
+      !stage.items.some((item) => item.folder !== '' && isUnder(item.folder, path)),
+  );
+  return empty
+    .filter((path) => !empty.some((other) => other !== path && isUnder(other, path)))
+    .sort()
+    .map((path) => ({ path, target: applyFolderCasing(path, stored) }));
+}
+
+/** Kunci keadaan simpan sebuah folder daftar (berkas memakai id barisnya). */
+export const folderRunKey = (path: string): string => `folder:${path}`;
+
 const isSettingsPath = (path: string): boolean => pathKey(path) === pathKey(SETTINGS_PATH);
 
 function fixSegment(segment: string): string {

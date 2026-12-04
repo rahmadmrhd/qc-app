@@ -85,6 +85,18 @@ beforeEach(() => {
       session = path;
       return { uploadId: path, chunkBytes: 4 * 1024 * 1024 };
     }
+    if (id === 'clFolders.create') {
+      const path = String(input.path);
+      if (failOnce.delete(path)) throw new ApiError('UNAVAILABLE', 'Tidak ada koneksi', '-');
+      const created = {
+        id: path,
+        area: input.area as ClFolderDto['area'],
+        path,
+        updatedAt: '2026-12-04T01:00:00.000Z',
+      };
+      folders = [...folders, created];
+      return created;
+    }
     if (id === 'clUploads.chunk') return { received: 1 };
     if (id === 'clUploads.finish') return file('u', session, { headRev: 3 });
     if (id === 'clFiles.save') {
@@ -685,5 +697,83 @@ describe('UploadDialog: rujukan skrip beda huruf besar/kecil', () => {
     await pickFiles(dialog, [text('a.rsc')]);
     await waitFor(() => expect(paths(dialog)).toContain('a.rsc'));
     expect(within(dialog).queryByText(/Perbaiki rujukan di skrip/)).toBeNull();
+  });
+});
+
+describe('UploadDialog: folder baru yang kosong', () => {
+  async function addFolder(dialog: HTMLElement, button = 'Folder baru') {
+    await userEvent.click(await within(dialog).findByRole('button', { name: button }));
+    await userEvent.click(within(dialog).getByRole('button', { name: 'OK' }));
+  }
+  const button = (dialog: HTMLElement, name: string) =>
+    within(dialog).findByRole('button', { name }) as Promise<HTMLButtonElement>;
+
+  test('daftar yang hanya berisi folder bisa disimpan', async () => {
+    const dialog = await open();
+    await addFolder(dialog);
+    expect(within(dialog).getByRole('status').textContent).toBe('1 folder baru');
+    await userEvent.click(await button(dialog, 'Simpan 1 folder'));
+    expect(await within(row(dialog, 'folder-baru/')).findByText('Folder dibuat')).toBeTruthy();
+    expect(writes()).toEqual([['clFolders.create', { area: 'router', path: 'folder-baru' }]]);
+    const footer = dialog.querySelector<HTMLElement>('[data-slot="dialog-footer"]') as HTMLElement;
+    expect(within(footer).getByRole('button', { name: 'Tutup' })).toBeTruthy();
+    expect(
+      within(dialog).queryByRole('button', { name: 'Keluarkan folder-baru dari daftar' }),
+    ).toBeNull();
+  });
+
+  test('berkas disimpan dulu, lalu folder kosong terdalam; folder berisi berkas tak dibuat terpisah', async () => {
+    const dialog = await open();
+    await userEvent.upload(inputs(dialog, true)[0] as HTMLElement, [inFolder('p/a.cfg')]);
+    await waitFor(() => expect(paths(dialog)).toContain('p/a.cfg'));
+    await addFolder(dialog);
+    await addFolder(dialog, 'Folder baru di folder-baru');
+    await userEvent.click(await button(dialog, 'Simpan 1 berkas dan 1 folder'));
+    await waitFor(() => expect(calls('clFolders.create')).toHaveLength(1));
+    expect(writes().map((call) => call[0])).toEqual([
+      'clUploads.start',
+      'clUploads.chunk',
+      'clUploads.finish',
+      'clFolders.create',
+    ]);
+    expect(calls('clFolders.create')[0]?.[1].path).toBe('folder-baru/folder-baru');
+  });
+
+  test('folder yang gagal tetap di daftar dan bisa diulang', async () => {
+    failOnce.add('folder-baru');
+    const dialog = await open();
+    await addFolder(dialog);
+    await userEvent.click(await button(dialog, 'Simpan 1 folder'));
+    expect(
+      await within(row(dialog, 'folder-baru/')).findByText(/^Gagal: Tidak ada koneksi/),
+    ).toBeTruthy();
+    await userEvent.click(await button(dialog, 'Ulangi yang gagal'));
+    expect(await within(row(dialog, 'folder-baru/')).findByText('Folder dibuat')).toBeTruthy();
+    expect(calls('clFolders.create')).toHaveLength(2);
+  });
+
+  test('folder yang ternyata sudah dibuat orang lain dianggap tersimpan', async () => {
+    const base = apiMock.getMockImplementation() as (
+      id: string,
+      input: Record<string, unknown>,
+    ) => Promise<unknown>;
+    apiMock.mockImplementation(async (id: string, input: Record<string, unknown>) => {
+      if (id !== 'clFolders.create') return base(id, input);
+      await base(id, input);
+      throw new ApiError('CONFLICT', 'Folder sudah ada', '-');
+    });
+    const dialog = await open();
+    await addFolder(dialog);
+    await userEvent.click(await button(dialog, 'Simpan 1 folder'));
+    expect(await within(row(dialog, 'folder-baru/')).findByText('Folder sudah ada')).toBeTruthy();
+  });
+
+  test('folder yang sudah disimpan tidak ikut terbawa saat ganti area', async () => {
+    const dialog = await open();
+    await addFolder(dialog);
+    await userEvent.click(await button(dialog, 'Simpan 1 folder'));
+    await within(row(dialog, 'folder-baru/')).findByText('Folder dibuat');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Komputer' }));
+    expect(paths(dialog)).toEqual([]);
   });
 });
