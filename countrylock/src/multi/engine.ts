@@ -8,9 +8,20 @@
 // - Setiap cabang loop berakhir di `ports.sleep` (tidak ada putaran rapat), dan semua loop berhenti lewat satu AbortSignal.
 // - Kredensial dicoba paling banyak sekali per sesi IP; habis = `waiting` "Permission denied!!!" tanpa panggilan
 //   `readInfo` lagi sampai ada pemicu (kredensial baru, IP berubah, perangkat muncul lagi).
+// - Entri antrean tambahan kedaluwarsa sejak terakhir dipakai. Yang dipegang perangkat di daftar (sudah berhasil masuk)
+//   atau sedang dipakai membaca info tak pernah dibuang; perangkat tak pernah diam-diam memakai kredensial lain sebagai
+//   pengganti entri yang hilang.
 // - Sandi hanya ada di `base`/antrean engine; tidak pernah masuk snapshot, log, atau pesan (disamarkan sebagai pertahanan ganda).
 
-import { addCredential as addToQueue, credentialAt, nextCredentialIndex } from './credentials';
+import {
+  addCredential as addToQueue,
+  CREDENTIAL_SWEEP_MS,
+  credentialById,
+  nextCredentialId,
+  pruneCredentials,
+  type QueuedCredential,
+  touchCredentials,
+} from './credentials';
 import { normalizeMac } from './lease';
 import { type DeviceRecord, MSG_WAITING, reconcileLeases } from './registry';
 import { abortError, clampConcurrency, createScheduler, isAbortError } from './scheduler';
@@ -61,6 +72,8 @@ export interface MultiStartConfig {
 export interface MultiEngine {
   start(cfg: MultiStartConfig): void;
   stop(): Promise<void>;
+  /** Akhir umur engine (aplikasi keluar): `stop()`, membatalkan loop pembersihan kredensial, dan mengosongkan antrean. */
+  dispose(): void;
   /** Pemindaian lease sekarang (Scan manual); bila sudah ada yang berjalan, menunggu yang itu. */
   scan(): Promise<void>;
   setConcurrency(n: number): void;
@@ -153,6 +166,7 @@ const MSG_RECORD_FAILED =
 const MSG_LEASE_RETRY = 'Gagal memeriksa lease, coba lagi';
 const MSG_LEASE_GIVE_UP = 'Gagal memeriksa lease, tekan Retry';
 const MSG_CANCELLED = 'Dibatalkan';
+const MSG_CREDENTIAL_EXPIRED = 'Kredensial sudah kedaluwarsa, memeriksa ulang';
 const MSG_QUEUE_CANCELLED = 'Dibatalkan (masih antri)';
 const MSG_READY_CANCELLED = 'Siap inject (dibatalkan; tidak diulang Auto Inject)';
 const MSG_SESSION_OPEN =
@@ -282,7 +296,13 @@ export function createMultiEngine(ports: MultiPorts): MultiEngine {
   let blockedReason: string | null = null;
   let holdReason: string | null = null;
   let notice = '';
-  let queue: Credential[] = [];
+  let queue: QueuedCredential[] = [];
+  let nextEntryId = 1;
+  /** Jumlah `readInfo` yang sedang berjalan per ID kredensial: entri itu tak dibuang di tengah pemakaian. */
+  const reading = new Map<number, number>();
+  let sweepLoopOn = false;
+  /** Hanya `dispose()` yang membatalkannya: pembersihan sengaja hidup melewati `stop()`. */
+  const sweepCtl = new AbortController();
   let baseCred: Credential | null = null;
   let registered = new Set<string>();
   let run: Run | null = null;
@@ -458,15 +478,76 @@ export function createMultiEngine(ports: MultiPorts): MultiEngine {
 
   async function safeReadInfo(
     ip: string,
+    credentialId: number,
     cred: Credential,
     signal: AbortSignal,
   ): Promise<InfoResult> {
+    reading.set(credentialId, (reading.get(credentialId) ?? 0) + 1);
     try {
-      return await raceAbort(ports.readInfo(ip, cred), signal);
+      const res = await raceAbort(ports.readInfo(ip, cred), signal);
+      if (res.ok) touch(new Set([credentialId]));
+      return res;
     } catch (e) {
       if (isAbortError(e)) throw e;
       return { ok: false, error: 'UNAVAILABLE' };
+    } finally {
+      const left = (reading.get(credentialId) ?? 1) - 1;
+      if (left > 0) reading.set(credentialId, left);
+      else reading.delete(credentialId);
     }
+  }
+
+  // --- Antrean kredensial tambahan -------------------------------------------------------------
+
+  function touch(ids: ReadonlySet<number>): void {
+    queue = touchCredentials(queue, ids, ports.now());
+  }
+
+  /** ID yang dipegang: sudah dipakai masuk oleh perangkat di daftar, atau sedang dipakai membaca info. */
+  function heldIds(): Set<number> {
+    const ids = new Set(reading.keys());
+    for (const d of run?.devices.values() ?? []) if (d.credentialOk) ids.add(d.credentialId);
+    return ids;
+  }
+
+  /** Perangkat melepas pegangannya (bila ada): masa berlaku entri dihitung mulai sekarang. */
+  function releaseCredential(d: DeviceRecord): void {
+    if (d.credentialOk) touch(new Set([d.credentialId]));
+    d.credentialOk = false;
+  }
+
+  /** Pindah ke entri berikutnya; `false` = antrean sudah habis. */
+  function advanceCredential(d: DeviceRecord): boolean {
+    const next = nextCredentialId(d.credentialId, queue);
+    if (next === null) return false;
+    d.credentialId = next;
+    d.credentialOk = false;
+    return true;
+  }
+
+  function sweepCredentials(): void {
+    const kept = pruneCredentials(queue, heldIds(), ports.now());
+    if (kept === queue) return;
+    queue = kept;
+    scheduleEmit();
+  }
+
+  /** Satu loop pembersihan selama antrean berisi, juga saat batch tak berjalan. */
+  function ensureSweepLoop(): void {
+    if (sweepLoopOn || queue.length === 0) return;
+    sweepLoopOn = true;
+    void (async () => {
+      try {
+        while (queue.length > 0) {
+          await ports.sleep(CREDENTIAL_SWEEP_MS, sweepCtl.signal);
+          sweepCredentials();
+        }
+      } catch {
+        // Dibatalkan.
+      } finally {
+        sweepLoopOn = false;
+      }
+    })();
   }
 
   // --- Pemindaian lease ----------------------------------------------------------------------
@@ -483,6 +564,8 @@ export function createMultiEngine(ports: MultiPorts): MultiEngine {
   function applyLeases(r: Run, leases: readonly Lease[], seq: number): void {
     if (seq < r.appliedSeq) return;
     r.appliedSeq = seq;
+    // Rekonsiliasi dapat melepas pegangan (IP berubah, record dibuang): masa berlaku dihitung dari saat itu.
+    touch(heldIds());
     const before = new Map<string, DeviceStatus>();
     for (const [mac, d] of r.devices) before.set(mac, d.status);
     const res = reconcileLeases([...r.devices.values()], leases, ports.now(), {
@@ -678,9 +761,9 @@ export function createMultiEngine(ports: MultiPorts): MultiEngine {
     ip: string,
     signal: AbortSignal,
   ): Promise<void> {
-    const cred = credentialAt(d.credentialIndex, r.cfg.base, queue);
+    const cred = credentialById(d.credentialId, r.cfg.base, queue);
     if (!cred) return;
-    const res = await safeReadInfo(ip, cred, signal);
+    const res = await safeReadInfo(ip, d.credentialId, cred, signal);
     if (!live(r, d, signal) || d.ip !== ip || d.status !== 'success' || !res.ok) return;
     // Pembacaan ulang berkala (tiap 800 ms) hanya memicu emisi bila ada yang benar-benar berubah.
     let changed = false;
@@ -710,15 +793,18 @@ export function createMultiEngine(ports: MultiPorts): MultiEngine {
     const expected: DeviceStatus = quiet ? 'waiting' : 'fetching_info';
     if (!quiet) setStatus(d, 'fetching_info', 'Cek info...');
     for (;;) {
-      const cred = credentialAt(d.credentialIndex, r.cfg.base, queue);
+      const cred = credentialById(d.credentialId, r.cfg.base, queue);
       if (!cred) {
+        // Entri yang ditunjuk sudah kedaluwarsa saat menelusuri antrean: lanjut ke ID berikutnya.
+        if (advanceCredential(d)) continue;
         markExhausted(d);
         return;
       }
-      const res = await safeReadInfo(ip, cred, signal);
+      const res = await safeReadInfo(ip, d.credentialId, cred, signal);
       if (!live(r, d, signal) || d.ip !== ip || d.status !== expected) return;
 
       if (res.ok) {
+        d.credentialOk = true;
         const model = res.model.trim();
         const serial = res.serial.trim();
         if (serial === '' || model === '') {
@@ -738,13 +824,10 @@ export function createMultiEngine(ports: MultiPorts): MultiEngine {
         return;
       }
       if (res.error === 'PERMISSION_DENIED') {
-        const next = nextCredentialIndex(d.credentialIndex, queue.length);
-        if (next === null) {
-          markExhausted(d);
-          return;
-        }
-        d.credentialIndex = next;
-        continue;
+        releaseCredential(d);
+        if (advanceCredential(d)) continue;
+        markExhausted(d);
+        return;
       }
       setWaiting(d, MSG_INFO_UNAVAILABLE);
       return;
@@ -953,10 +1036,19 @@ export function createMultiEngine(ports: MultiPorts): MultiEngine {
         return;
       }
 
+      const cred = credentialById(d.credentialId, r.cfg.base, queue);
+      if (!cred) {
+        // Pengaman: entri yang dipegang tak pernah dibuang. Bila toh hilang, jangan memakai kredensial lain (juga bukan
+        // bawaan): periksa ulang dari awal.
+        d.credentialId = 0;
+        d.credentialOk = false;
+        setStatus(d, 'waiting', MSG_WAITING);
+        log(d, MSG_CREDENTIAL_EXPIRED);
+        return;
+      }
       job.phase = 'injecting';
       setStatus(d, 'injecting', 'Inject...');
       log(d, `=== Mulai inject (${ip}) ===`);
-      const cred = credentialAt(d.credentialIndex, r.cfg.base, queue) ?? r.cfg.base;
       let result: Awaited<ReturnType<MultiPorts['inject']>>;
       try {
         const pending = ports.inject(
@@ -1260,6 +1352,8 @@ export function createMultiEngine(ports: MultiPorts): MultiEngine {
       };
       scheduler.setLimit(slotsFor(cfg));
       run = r;
+      // Jeda panjang sejak batch sebelumnya (PC tidur): entri basi dibuang sebelum perangkat mana pun dibaca.
+      sweepCredentials();
       if (unwritten.size > 0) flushUnwritten();
       lastEmitAt = Number.NEGATIVE_INFINITY;
       scheduleEmit();
@@ -1269,6 +1363,8 @@ export function createMultiEngine(ports: MultiPorts): MultiEngine {
     async stop() {
       const r = run;
       if (!r) return;
+      // Semua pegangan lepas bersama batchnya.
+      touch(heldIds());
       run = null;
       notice = '';
       // Snapshot berhenti sibuk sebelum sesinya tertutup: pendengar `onIdle` diberi tahu setelahnya.
@@ -1284,6 +1380,13 @@ export function createMultiEngine(ports: MultiPorts): MultiEngine {
       }
       flushEmit();
       notifyIfIdle();
+    },
+
+    dispose() {
+      // `stop()` membatalkan loop dan inject secara sinkron sebelum menunggu.
+      void engine.stop();
+      sweepCtl.abort();
+      queue = [];
     },
 
     scan() {
@@ -1308,15 +1411,18 @@ export function createMultiEngine(ports: MultiPorts): MultiEngine {
     },
 
     addCredential(c) {
-      const next = addToQueue(queue, c);
+      const next = addToQueue(queue, c, nextEntryId, ports.now());
       if (next === queue) return;
+      const isNew = next.length > queue.length;
       queue = next;
+      ensureSweepLoop();
+      // Pasangan yang sudah ada hanya diperpanjang: tak ada yang perlu dicoba ulang.
+      if (!isNew) return;
+      nextEntryId += 1;
       // Perangkat yang kredensialnya habis dicoba SATU kali lagi, hanya dengan kredensial baru (bukan yang terakhir gagal).
       if (run) {
         for (const d of run.devices.values()) {
-          if (d.status === 'waiting' && d.credentialsExhausted) {
-            d.credentialIndex =
-              nextCredentialIndex(d.credentialIndex, queue.length) ?? d.credentialIndex;
+          if (d.status === 'waiting' && d.credentialsExhausted && advanceCredential(d)) {
             d.credentialsExhausted = false;
             d.message = MSG_WAITING;
           }
@@ -1368,7 +1474,7 @@ export function createMultiEngine(ports: MultiPorts): MultiEngine {
       }
       if (d.status === 'waiting' && d.credentialsExhausted) {
         // Retry manual: kredensial dicoba lagi dari awal.
-        d.credentialIndex = 0;
+        d.credentialId = 0;
         d.credentialsExhausted = false;
         r.cancelledMacs.delete(mac);
         setStatus(d, 'waiting', MSG_WAITING);

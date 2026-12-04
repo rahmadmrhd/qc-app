@@ -248,8 +248,9 @@ export function createMultiHost(deps: MultiHostDeps): MultiHost {
       disposed = true;
       unsubscribe();
       unsubscribeIdle();
-      // `stop()` membatalkan semua loop dan inject secara SINKRON (abort) sebelum menunggu; Electron tak menunggu di will-quit.
-      void engine.stop();
+      // `engine.dispose()` membatalkan semua loop (juga pembersihan kredensial) dan inject secara SINKRON (abort); Electron
+      // tak menunggu di will-quit.
+      engine.dispose();
     },
   };
 }

@@ -13,8 +13,10 @@ export interface DeviceRecord {
   model: string;
   serial: string;
   country: string;
-  /** Indeks kredensial yang sedang dicoba (0 = default, i = antrean[i-1]). Sandinya TIDAK disimpan di sini. */
-  credentialIndex: number;
+  /** ID kredensial yang sedang dicoba (0 = default, selain itu ID entri antrean). Sandinya TIDAK disimpan di sini. */
+  credentialId: number;
+  /** Sudah berhasil masuk dengan `credentialId`: entri itu dipegang perangkat ini dan tak dibuang. */
+  credentialOk: boolean;
   /** Semua kredensial sudah dicoba pada sesi IP ini; tidak dicoba ulang sampai ada pemicu. */
   credentialsExhausted: boolean;
   /** Serial sudah ada di draft (Auto Inject melewatinya; inject manual tetap boleh). */
@@ -40,7 +42,8 @@ export function newDevice(mac: string, ip: string, now: number): DeviceRecord {
     model: '',
     serial: '',
     country: '',
-    credentialIndex: 0,
+    credentialId: 0,
+    credentialOk: false,
     credentialsExhausted: false,
     alreadyRegistered: false,
     injectedThisSession: false,
@@ -71,7 +74,8 @@ function clone(device: DeviceRecord): DeviceRecord {
 function resetToWaiting(device: DeviceRecord): void {
   device.status = 'waiting';
   device.message = MSG_WAITING;
-  device.credentialIndex = 0;
+  device.credentialId = 0;
+  device.credentialOk = false;
   device.credentialsExhausted = false;
 }
 

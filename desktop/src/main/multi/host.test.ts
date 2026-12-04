@@ -671,4 +671,12 @@ describe('dispose', () => {
     expect(emitted.length).toBe(count);
     expect(fake.pendingSleeps).toBe(0);
   });
+
+  test('dispose sesudah menambah kredensial tak menyisakan timer', async () => {
+    const { host, fake } = setup();
+    await host.handle('multiAddCredential', [{ username: 'admin', password: QUEUE_SECRET }]);
+    host.dispose();
+    await fake.advance(0);
+    expect(fake.pendingSleeps).toBe(0);
+  });
 });
