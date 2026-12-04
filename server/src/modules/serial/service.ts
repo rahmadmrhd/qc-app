@@ -70,7 +70,7 @@ import { newSerialStatements } from './new-serial';
 import { canManageProof } from './proof/access';
 import { loadStampItemInfo, planProofAttach } from './proof/attach';
 import { listFailedProofsBySerial, listProofsByEvents } from './proof/repo';
-import { loadReadableSerialRow } from './readable';
+import { loadReadableSerialRow, loadSerialRowForReply } from './readable';
 import { recheckExistingSerial, recheckStickerTargetAllowed } from './recheck-entry';
 import {
   activeItemWritableForBu,
@@ -783,13 +783,41 @@ export async function toEventsWithProofs(
 /** Serial lengkap dengan stiker (nama) untuk DTO; BU di luar hak baca = `NOT_FOUND`. */
 export async function loadSerialDto(env: Env, user: UserContext, id: string): Promise<SerialDto> {
   // Baca: BU saat ini ATAU BU di riwayat (spek serial unik se-sistem §5.3); serial terhapus hanya bagi pemulih.
-  const row = await loadReadableSerialRow(env, user, id);
+  return serialDtoOfRow(env, await loadReadableSerialRow(env, user, id));
+}
+
+async function serialDtoOfRow(env: Env, row: SerialRow): Promise<SerialDto> {
   const [stickers, cases, buHistory] = await Promise.all([
     loadSerialStickers(env.DB, row.id.trim()),
     loadCases(env.DB, row.id.trim()),
     loadBuHistory(env.DB, row.id.trim()),
   ]);
   return toDto(row, stickers, cases, buHistory);
+}
+
+/** Cap tulisan pelaku: `updated_at` dan `updated_by` yang berlaku sesudah tulisannya. */
+export interface SerialWriteStamp {
+  updatedAt: string;
+  updatedBy: string;
+}
+
+/**
+ * Jawaban sesudah tulisan TERSIMPAN (keputusan pemilik 2026-12-04, spek soft delete §5 butir 27): serial yang dihapus pihak lain
+ * di sela komit dan pembacaan ini tetap dijawab berhasil, bukan `NOT_FOUND`. Pemegang hak Pulihkan menerima keadaan apa
+ * adanya (bertanda terhapus); selain itu tanda hapus dibuang dan `updatedAt`/`updatedBy` memakai cap tulisan pelaku,
+ * sehingga penghapus dan waktunya tidak ikut terkirim.
+ */
+export async function loadSerialDtoAfterWrite(
+  env: Env,
+  user: UserContext,
+  id: string,
+  written: SerialWriteStamp,
+): Promise<SerialDto> {
+  const { row, hideDeletion } = await loadSerialRowForReply(env, user, id);
+  const dto = await serialDtoOfRow(env, row);
+  if (!hideDeletion) return dto;
+  const { deleted: _deleted, ...live } = dto;
+  return { ...live, ...written };
 }
 
 /** Detail serial beserta linimasa: maks. 500 kejadian TERBARU, terbaru di atas (`seq` menurun); `eventsTruncated` bila ada yang lebih lama. */
@@ -955,7 +983,7 @@ async function updateOnce(
   user: UserContext,
   target: UpdateTarget,
   today: string,
-): Promise<string> {
+): Promise<SerialWriteStamp> {
   const parsed = parseEditable(target.fields, today, false);
   if (!parsed.ok) throw validationError(parsed.field, parsed.message);
   const fields = parsed.fields;
@@ -1019,7 +1047,7 @@ async function updateOnce(
     set.location_id = fields.locationId;
     changes.push({ field: 'location', from: row.location_name ?? '', to: name });
   }
-  if (changes.length === 0) return row.updated_at;
+  if (changes.length === 0) return { updatedAt: row.updated_at, updatedBy: row.updated_by };
 
   const now = nextStamp(nowIso(env), row.updated_at);
   await batchGuarded(
@@ -1050,7 +1078,7 @@ async function updateOnce(
     SERIAL_CONFLICTS,
     STALE_MESSAGE,
   );
-  return now;
+  return { updatedAt: now, updatedBy: user.email };
 }
 
 /** `serials.update`: PUT utuh bidang yang dapat diubah; CAS `updated_at` (usang = 412 bila `If-Match`). */
@@ -1061,8 +1089,8 @@ export async function updateSerial(
 ): Promise<SerialDto> {
   const today = wibDateIso(nowOf(env));
   const { id, expectedUpdatedAt, ...fields } = input;
-  await updateOnce(env, user, { id, expectedUpdatedAt, fields }, today);
-  return loadSerialDto(env, user, id);
+  const written = await updateOnce(env, user, { id, expectedUpdatedAt, fields }, today);
+  return loadSerialDtoAfterWrite(env, user, id, written);
 }
 
 /** `serials.updateBatch` (maks. 200): tiap baris atomik sendiri; hasil per baris, urut masukan. */
@@ -1087,7 +1115,7 @@ export async function updateSerialBatch(
       continue;
     }
     try {
-      const updatedAt = await updateOnce(
+      const { updatedAt } = await updateOnce(
         env,
         user,
         {

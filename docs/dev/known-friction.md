@@ -1,7 +1,7 @@
 # Hambatan developer yang belum diselesaikan
 
-Daftar jujur hal yang masih menyulitkan, per 2026-12-03. Nomor baris dapat bergeser. Hapus butir begitu diperbaiki, dan
-periksa ulang ke kode sebelum mengerjakannya.
+Daftar jujur hal yang masih menyulitkan, per 2026-12-03 (diperbarui 2026-12-04). Nomor baris dapat bergeser. Hapus
+butir begitu diperbaiki, dan periksa ulang ke kode sebelum mengerjakannya.
 
 Ukuran perkiraan: **K** (kecil, beberapa jam), **S** (sedang, 1-3 hari), **B** (besar, lebih dari itu).
 
@@ -38,15 +38,6 @@ proyek. "Usul" bukan keputusan.
 - **Usul:** samakan skrip dengan aturan (atau sebaliknya), dan tambah perintah lokal.
 - **Ukuran:** K.
 
-### Tidak ada `.gitattributes`
-
-- **Dampak:** akhiran baris bergantung pada `core.autocrlf` tiap mesin. Di Windows dengan `core.autocrlf=true`, berkas
-  menjadi CRLF sehingga Biome dan tes yang membaca sumber gagal. CI Windows mematikannya secara manual.
-- **Jalan memutar:** clone dengan `git clone -c core.autocrlf=false`
-  ([troubleshooting.md](troubleshooting.md#ratusan-galat-format-setelah-clone-crlf)).
-- **Usul:** tambahkan `.gitattributes` (`* text=auto eol=lf`).
-- **Ukuran:** K.
-
 ### Pemicu CI selektif tidak mencakup semua dokumen yang dibaca tes
 
 - **Dampak:** `scripts/ci-workflows.test.ts` membaca `CLAUDE.md`, `docs/desktop-release-signing.md`,
@@ -55,15 +46,6 @@ proyek. "Usul" bukan keputusan.
 - **Jalan memutar:** setelah menyunting dokumen itu, jalankan `bun test scripts/ci-workflows.test.ts --timeout 60000`
   (dari Git Bash di Windows).
 - **Usul:** tambahkan ketiga dokumen dan `CLAUDE.md` ke `DOC_EXCEPTIONS`.
-- **Ukuran:** K.
-
-### `verify-dist` tidak memeriksa tautan publik dashboard
-
-- **Dampak:** `MUST_ALLOW` di `scripts/verify-dist.ts` memeriksa `/laporan/`, belum `/dashboard-publik/`. Hasil build yang
-  denylist service worker-nya salah untuk tautan dashboard tidak tertangkap di sana (tes
-  `scripts/pwa-server-paths.test.ts` menjaga sumbernya).
-- **Jalan memutar:** jalankan `bun run qc guards --only pwa-server-paths`.
-- **Usul:** tambahkan jalur `/dashboard-publik/...` ke `MUST_ALLOW`.
 - **Ukuran:** K.
 
 ### Jenis pemilik berkas baru terbuka secara bawaan
@@ -88,16 +70,6 @@ proyek. "Usul" bukan keputusan.
 - **Usul:** buang kurung di `parseMysqlUrl`, tambah tes.
 - **Ukuran:** K.
 
-### Angka dan keterangan basi di `CLAUDE.md`
-
-- **Dampak:** bullet Country Lock sudah menyebut potret kontrak 253 rute (sesuai kode), tetapi bagian lain masih
-  menyebut 203, 231, dan 197,
-  `BRIDGE_VERSION` "saat ini 10" (nyata: 11, `countrylock/src/bridge-channels.ts`), dan di bagian "Perintah" menyebut
-  tiap berkas tes server memakai skema sementara sendiri (nyata: satu skema per proses `bun test`).
-- **Jalan memutar:** percayai kode dan keluaran perintah.
-- **Usul:** betulkan keterangannya dan buang angka yang bisa dibaca dari kode.
-- **Ukuran:** K.
-
 ### `make:module --no-migration` tidak bisa menunjuk tabel yang sudah ada
 
 - **Dampak:** nama tabel yang sudah dibuat migrasi ditolak, juga bila kamu sengaja menulis migrasinya lebih dulu lewat
@@ -111,8 +83,8 @@ proyek. "Usul" bukan keputusan.
 
 ### `CLAUDE.md` sangat besar dan ditulis untuk agen
 
-- **Dampak:** sekitar 279 KB dalam 177 baris, satu baris sampai 14.580 karakter. Sulit dibaca manusia, diff dan konflik
-  merge tidak terbaca.
+- **Dampak:** ratusan KB dalam kurang dari 200 baris; satu baris bisa belasan ribu karakter. Sulit dibaca manusia,
+  diff dan konflik merge tidak terbaca.
 - **Jalan memutar:** mulai dari [README.md](README.md) di folder ini; cari di `CLAUDE.md` dengan kata kunci modul.
 - **Usul:** pindahkan isi per modul ke `docs/` dan sisakan aturan inti serta tautan. Perlu keputusan pemilik, dan tes
   yang membaca `CLAUDE.md` harus ikut disesuaikan.
@@ -236,14 +208,6 @@ proyek. "Usul" bukan keputusan.
   ber-Docker.
 - **Jalan memutar:** percayai `bun run qc doctor` setelah `db:up`.
 - **Usul:** satu kali uji di mesin Windows dengan Docker Desktop.
-- **Ukuran:** K.
-
-### Batas waktu tes `scripts/` hanya 5 detik
-
-- **Dampak:** di Windows yang sibuk, tes pemindai atau yang memanggil proses dapat gagal karena waktu, bukan karena
-  salah. Tidak ada `bunfig.toml`.
-- **Jalan memutar:** `bun test ./scripts --timeout 60000`.
-- **Usul:** pasang batas di `scripts/test-scripts.ts`.
 - **Ukuran:** K.
 
 ### Tes yang memanggil `bash` di Windows

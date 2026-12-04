@@ -98,7 +98,7 @@ const INDEX_HTML = `<!doctype html><html><head>
 <link rel="manifest" href="/manifest.webmanifest">
 </head></html>`;
 
-const DENYLIST = String.raw`[/^\/api(?:[/?]|$)/,/^\/auth(?:[/?]|$)/,/^\/sync(?:[/?]|$)/,/^(?!\/laporan\/)[^?]*\/[^/?]+\.[^/?]+(?:\?|$)/]`;
+const DENYLIST = String.raw`[/^\/api(?:[/?]|$)/,/^\/auth(?:[/?]|$)/,/^\/sync(?:[/?]|$)/,/^(?!\/(?:laporan|dashboard-publik)\/)[^?]*\/[^/?]+\.[^/?]+(?:\?|$)/]`;
 
 /** Bentuk `sw.js` hasil `generateSW` (diperkecil) dengan daftar pra-cache dan denylist yang dapat diganti. */
 function swOf(
@@ -293,6 +293,24 @@ describe('checkPwa', () => {
     expect(checkPwa(healthyDist({ sw: noReportException })).join()).toContain(
       '/laporan/v1.c1.1799999999.sig_abc-123',
     );
+  });
+
+  test('denylist tanpa pengecualian /dashboard-publik/<token> bertitik ditolak (halaman publik dashboard)', () => {
+    const noShareException = swOf({
+      denylist: String.raw`[/^\/api(?:[/?]|$)/,/^\/auth(?:[/?]|$)/,/^\/sync(?:[/?]|$)/,/^(?!\/laporan\/)[^?]*\/[^/?]+\.[^/?]+(?:\?|$)/]`,
+    });
+    const text = checkPwa(healthyDist({ sw: noShareException })).join('\n');
+    expect(text).toContain(
+      '/dashboard-publik/v1.01hzx3k9m2n4p5q6r7s8t9v0wa.1799999999.sig_abc-123',
+    );
+    expect(text).toContain('/dashboard-publik/v1.a.b.c?bu=1');
+  });
+
+  test('pengecualian bertitik tidak boleh melebar ke awalan yang hanya mirip /dashboard-publik/', () => {
+    const loose = swOf({
+      denylist: String.raw`[/^\/api(?:[/?]|$)/,/^\/auth(?:[/?]|$)/,/^\/sync(?:[/?]|$)/,/^(?!\/(?:laporan\/|dashboard-publik))[^?]*\/[^/?]+\.[^/?]+(?:\?|$)/]`,
+    });
+    expect(checkPwa(healthyDist({ sw: loose })).join('\n')).toContain('/dashboard-publikx/a.b');
   });
 
   test('denylist yang mengenai titik di dalam query (/handover?q=a/b.c) ditolak', () => {

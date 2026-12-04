@@ -68,10 +68,13 @@ const MUST_DENY = [
   '/manifest.webmanifest',
   '/icons/icon-192.png',
   '/laporanx/a.b',
+  '/dashboard-publikx/a.b',
 ];
 const MUST_ALLOW = [
   '/laporan/v1.c1.1799999999.sig_abc-123',
   '/laporan/v1.a.b.c?x=1',
+  '/dashboard-publik/v1.01hzx3k9m2n4p5q6r7s8t9v0wa.1799999999.sig_abc-123',
+  '/dashboard-publik/v1.a.b.c?bu=1',
   '/',
   '/?authError=x',
   '/handover?x=1',

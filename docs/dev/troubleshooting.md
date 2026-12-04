@@ -39,12 +39,18 @@ Langkah: pasang Git for Windows dan jalankan tes dari **terminal Git Bash**. Per
 
 Gejala: `bun run lint` melaporkan perbedaan akhiran baris di banyak berkas, atau tes yang membaca sumber gagal.
 
-Penyebab: `core.autocrlf=true` mengubah berkas menjadi CRLF; repositori tidak punya `.gitattributes`.
+Penyebab: salinan dibuat dengan `core.autocrlf=true` sebelum repositori punya `.gitattributes`. Setelah aturan itu masuk lewat `git pull`, berkas yang tidak berubah tetap CRLF di disk walau `git status` bersih. Clone baru tidak terkena.
 
-Langkah: paling aman clone ulang (setelah memastikan tidak ada pekerjaan yang belum dipush):
+Langkah: commit dulu semua perubahanmu, sebab perintah kedua **membuang perubahan yang belum dikomit** pada berkas terlacak. Berkas yang diabaikan (mis. `server/.env`) dan yang belum dilacak tidak disentuh.
 
 ```powershell
-git clone -c core.autocrlf=false <url-repo> qc
+git status
+```
+
+Lanjutkan hanya bila tidak ada perubahan pada berkas terlacak, jalankan dari akar repositori:
+
+```powershell
+git rm -r -q --cached .; if ($?) { git reset -q --hard }
 ```
 
 ## Database
@@ -207,10 +213,10 @@ Gejala: "timed out after 5000ms" atau kegagalan yang hilang saat tes diulang sen
 
 Penyebab: mesin sibuk (typecheck dan tes berjalan bersamaan), atau tes yang menjalankan proses lain memang lambat di Windows.
 
-Langkah: jalankan sendirian, per berkas atau folder, dan longgarkan batasnya:
+Langkah: jalankan sendirian, per berkas atau folder. `bun run scripts/test-scripts.ts` (seluruh `scripts/`) sudah memakai 60 detik per tes; bila memanggil `bun test` langsung, longgarkan sendiri:
 
 ```powershell
-bun test ./scripts --timeout 60000                 # bun run scripts/test-scripts.ts tidak meneruskan opsi
+bun test ./scripts --timeout 60000
 bun run --cwd web test <berkas> --testTimeout=60000
 bun run --cwd server test src/modules/brand
 bun run qc guards --only <id>                      # penjaga bun test sudah memakai 60 dtk
