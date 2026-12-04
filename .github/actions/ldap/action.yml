@@ -1,0 +1,49 @@
+name: LDAP uji
+description: >-
+  Menjalankan OpenLDAP dengan overlay memberOf, entryUUID, LDAPS, dan StartTLS untuk tes integrasi klien LDAP.
+  Jalankan SETELAH actions/checkout. Sertifikat dibuat sekali pakai untuk nama ldap-uji.test (diarahkan ke 127.0.0.1);
+  data dari deploy/ldap-test/seed.ldif (password uji, bukan rahasia). Mengisi env QC_TEST_LDAP_CA.
+
+runs:
+  using: composite
+  steps:
+    - name: Sertifikat uji
+      shell: bash
+      run: |
+        set -euo pipefail
+        dir="$RUNNER_TEMP/qc-ldap"
+        mkdir -p "$dir/certs"
+        openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj "/CN=QC LDAP uji CA" \
+          -keyout "$dir/ca.key" -out "$dir/certs/ca.crt"
+        openssl req -newkey rsa:2048 -nodes -subj "/CN=ldap-uji.test" \
+          -keyout "$dir/certs/server.key" -out "$dir/server.csr"
+        printf 'subjectAltName=DNS:ldap-uji.test\nextendedKeyUsage=serverAuth\n' > "$dir/server.ext"
+        openssl x509 -req -days 2 -in "$dir/server.csr" -CA "$dir/certs/ca.crt" -CAkey "$dir/ca.key" \
+          -CAcreateserial -extfile "$dir/server.ext" -out "$dir/certs/server.crt"
+        cp "$dir/certs/ca.crt" "$dir/ca-klien.crt"
+        chmod 0644 "$dir"/certs/* "$dir/ca-klien.crt"
+        echo "127.0.0.1 ldap-uji.test" | sudo tee -a /etc/hosts > /dev/null
+        echo "QC_TEST_LDAP_CA=$dir/ca-klien.crt" >> "$GITHUB_ENV"
+    - name: Jalankan OpenLDAP
+      shell: bash
+      run: |
+        set -euo pipefail
+        docker run -d --name qc-ci-ldap --hostname ldap-uji.test \
+          -p 127.0.0.1:1389:389 -p 127.0.0.1:1636:636 \
+          -e LDAP_ORGANISATION="QC uji" -e LDAP_DOMAIN=ldap-uji.test -e LDAP_ADMIN_PASSWORD=uji-admin-ldap \
+          -e LDAP_READONLY_USER=true -e LDAP_READONLY_USER_USERNAME=baca \
+          -e LDAP_READONLY_USER_PASSWORD=uji-akun-baca \
+          -e LDAP_TLS_CRT_FILENAME=server.crt -e LDAP_TLS_KEY_FILENAME=server.key \
+          -e LDAP_TLS_CA_CRT_FILENAME=ca.crt -e LDAP_TLS_VERIFY_CLIENT=never \
+          -v "$RUNNER_TEMP/qc-ldap/certs:/container/service/slapd/assets/certs" \
+          osixia/openldap:1.5.0@sha256:0de3850635911109f0daf8f5957808ec4f4eb827fbaaa339100b5f1bab925745
+        admin=(-x -H ldap://localhost -D "cn=admin,dc=ldap-uji,dc=test" -w uji-admin-ldap)
+        for i in $(seq 1 60); do
+          if docker exec qc-ci-ldap ldapsearch "${admin[@]}" -b "dc=ldap-uji,dc=test" -s base > /dev/null 2>&1; then
+            docker exec -i qc-ci-ldap ldapadd "${admin[@]}" < deploy/ldap-test/seed.ldif
+            exit 0
+          fi
+          sleep 2
+        done
+        docker logs qc-ci-ldap
+        exit 1
