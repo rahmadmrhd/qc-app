@@ -102,6 +102,28 @@ export function sanitizeClPath(path: string): string {
   return path.replace(/[^A-Za-z0-9._/-]/gu, '-');
 }
 
+/**
+ * Nama pengganti saat `path` sudah terpakai ("Nama otomatis", spek 2026-12-04 §7.2): akhiran `-2`, `-3`, ... sebelum
+ * ekstensi terakhir, sampai `taken` tak lagi mengenalinya. Folder dan nama berawalan titik tanpa ekstensi lain diberi
+ * akhiran utuh di belakang. `taken` yang menentukan perbandingan (pemanggil membandingkan tanpa beda huruf besar/kecil).
+ */
+export function autoRenameClPath(
+  path: string,
+  taken: (candidate: string) => boolean,
+  isFolder: boolean,
+): string {
+  const slash = path.lastIndexOf('/');
+  const prefix = path.slice(0, slash + 1);
+  const name = path.slice(slash + 1);
+  const dot = isFolder ? -1 : name.lastIndexOf('.');
+  const stem = dot > 0 ? name.slice(0, dot) : name;
+  const extension = dot > 0 ? name.slice(dot) : '';
+  for (let index = 2; ; index += 1) {
+    const candidate = `${prefix}${stem}-${index}${extension}`;
+    if (!taken(candidate)) return candidate;
+  }
+}
+
 /** Karakter kontrol yang ditolak di isi berkas teks: semua C0 kecuali tab, LF, dan CR. */
 export function hasForbiddenControl(text: string): boolean {
   for (let i = 0; i < text.length; i++) {

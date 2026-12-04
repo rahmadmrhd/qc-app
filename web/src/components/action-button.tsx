@@ -10,6 +10,7 @@ import {
   FilePlus2,
   FolderInput,
   FolderPlus,
+  GripVertical,
   History,
   LoaderCircle,
   type LucideIcon,
@@ -75,7 +76,8 @@ export type ActionKind =
   | 'newScript'
   | 'newFolder'
   | 'rename'
-  | 'move';
+  | 'move'
+  | 'drag';
 
 type ActionSpec = {
   icon: LucideIcon;
@@ -331,6 +333,14 @@ export const ACTIONS: Record<ActionKind, ActionSpec> = {
     label: 'Pindah',
     color: 'secondary',
     variant: 'soft',
+    compactVariant: 'ghost',
+  },
+  // Pegangan seret baris; ditekan biasa membuka pemilih folder.
+  drag: {
+    icon: GripVertical,
+    label: 'Pindahkan',
+    color: 'secondary',
+    variant: 'ghost',
     compactVariant: 'ghost',
   },
 };

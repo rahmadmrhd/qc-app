@@ -200,6 +200,8 @@ export function FileTreeList({
           <li
             key={rowKeyOf(row)}
             data-slot="file-row"
+            data-drop-area={row.area}
+            data-drop-folder={row.kind === 'area' ? '' : row.folder}
             className={
               row.kind === 'file'
                 ? 'flex cursor-pointer items-stretch border-b px-2 last:border-b-0 hover:bg-muted/50'

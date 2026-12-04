@@ -1,4 +1,5 @@
 import type { ClFileDto } from '@shared/contract';
+import { CL_TEXT_MAX_BYTES } from '@shared/countrylock-bundle';
 import { useQuery } from '@tanstack/react-query';
 import { type FormEvent, useEffect, useRef, useState } from 'react';
 import { FieldError } from '@/components/field-error';
@@ -10,8 +11,14 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { ApiError } from '@/lib/api';
 import { describeError } from '@/lib/api/describe-error';
-import { type FileArea, joinPath, newFileProblem } from '../lib/file-tree';
-import { AREA_OPTIONS } from '../lib/labels';
+import {
+  type FileArea,
+  folderClash,
+  joinPath,
+  newFileProblem,
+  newNameProblem,
+} from '../lib/file-tree';
+import { AREA_LABELS, AREA_OPTIONS } from '../lib/labels';
 import { languageOf } from '../lib/language';
 import { readTextFile } from '../lib/read-text-file';
 import { filesQueryOptions, foldersQueryOptions, useSaveFile } from '../queries';
@@ -29,6 +36,13 @@ const DESCRIPTIONS: Record<FileArea, string> = {
     'Berkas teks yang dikirim ke folder transfer /temp di router jump. Ia tidak menjadi pilihan skrip firmware.',
 };
 
+/** Isi yang masuk daftar unggah, bukan ke server. */
+export interface StagedScript {
+  folder: string;
+  name: string;
+  text: string;
+}
+
 export interface ScriptDraftDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -41,13 +55,21 @@ export interface ScriptDraftDialogProps {
   /** Isi nama dengan nama bawaan area (`baru.rsc` / `baru.cfg`); nama bawaan ikut berganti bila area diganti. */
   suggestName?: boolean;
   /** Skrip sudah tersimpan sebagai berkas di draf; dialog menutup sendiri sesudahnya. */
-  onSaved: (file: ClFileDto) => void;
+  onSaved?: (file: ClFileDto) => void;
+  /** Dipakai dialog unggah: tidak menyimpan apa pun, hasilnya dikembalikan ke daftar. */
+  staged?: {
+    /** Baris yang disunting; tanpa ini = skrip baru. */
+    draft?: { name: string; text: string };
+    /** Folder yang baru ada di daftar. */
+    extraFolders: readonly string[];
+    onStage: (script: StagedScript) => void;
+  };
 }
 
 /**
  * Dialog skrip baru: folder, nama, dan isi yang ditulis di editor atau diambil dari berkas teks (dapat disunting sebelum
  * disimpan). Area Komputer menghasilkan skrip; area Router jump menghasilkan berkas teks router. Berkas tersimpan saat
- * Simpan ditekan. Dirender di luar `<form>` pemanggil.
+ * Simpan ditekan; dengan `staged` isinya hanya masuk daftar unggah. Dirender di luar `<form>` pemanggil.
  */
 export function ScriptDraftDialog({
   open,
@@ -57,6 +79,7 @@ export function ScriptDraftDialog({
   chooseArea = false,
   suggestName = false,
   onSaved,
+  staged,
 }: ScriptDraftDialogProps) {
   const files = useQuery({ ...filesQueryOptions(), enabled: open });
   const folders = useQuery({ ...foldersQueryOptions(), enabled: open });
@@ -70,18 +93,21 @@ export function ScriptDraftDialog({
   const [error, setError] = useState<string | null>(null);
   // Nomor pembacaan berkas: hasil yang terlambat (dialog sudah ditutup/dibuka lagi, atau berkas lain dipilih) dibuang.
   const reading = useRef(0);
+  const isStaged = staged !== undefined;
+  const draftName = staged?.draft?.name;
+  const draftText = staged?.draft?.text;
 
   useEffect(() => {
     reading.current += 1;
     if (!open) return;
     setArea(initialArea);
     setFolder(initialFolder);
-    setName(suggestName ? DEFAULT_NAMES[initialArea] : '');
-    setText('');
+    setName(draftName ?? (suggestName ? DEFAULT_NAMES[initialArea] : ''));
+    setText(draftText ?? '');
     setNameError(null);
     setFileError(null);
     setError(null);
-  }, [open, initialArea, initialFolder, suggestName]);
+  }, [open, initialArea, initialFolder, suggestName, draftName, draftText]);
 
   const base = name.trim();
   const path = joinPath(folder, base);
@@ -118,17 +144,29 @@ export function ScriptDraftDialog({
   const submit = (event: FormEvent) => {
     event.preventDefault();
     if (save.isPending) return;
-    const problem = newFileProblem(files.data ?? [], folders.data ?? [], base, path);
+    // Daftar unggah menampilkan bentrok nama sendiri (Lewati, Timpa, Nama otomatis): di sini cukup nama dan foldernya.
+    const problem = isStaged
+      ? (newNameProblem(base, path) ?? folderClash(files.data ?? [], folder))
+      : newFileProblem(files.data ?? [], folders.data ?? [], base, path);
     setNameError(problem);
     setError(null);
     if (problem !== null) return;
+    if (staged !== undefined) {
+      if (new TextEncoder().encode(text).length > CL_TEXT_MAX_BYTES) {
+        setError(`Isi melebihi ${CL_TEXT_MAX_BYTES / 1024} KB`);
+        return;
+      }
+      staged.onStage({ folder, name: base, text });
+      onOpenChange(false);
+      return;
+    }
     save.mutate(
       area === 'router'
         ? { path, role: 'router', text, message: 'Berkas dibuat' }
         : { path, role: 'script', text, message: 'Skrip dibuat' },
       {
         onSuccess: (created) => {
-          onSaved(created);
+          onSaved?.(created);
           onOpenChange(false);
         },
         onError: (failure) => {
@@ -145,14 +183,20 @@ export function ScriptDraftDialog({
       open={open}
       onOpenChange={onOpenChange}
       formId={FORM_ID}
-      title="Skrip baru"
-      description={DESCRIPTIONS[area]}
+      title={draftName === undefined ? 'Skrip baru' : 'Sunting skrip'}
+      description={
+        isStaged
+          ? `Masuk ke daftar unggah ${AREA_LABELS[area]}. Belum disimpan.`
+          : DESCRIPTIONS[area]
+      }
       submitting={save.isPending}
-      submitLabel="Simpan"
+      submitLabel={
+        isStaged ? (draftName === undefined ? 'Tambahkan ke daftar' : 'Perbarui') : 'Simpan'
+      }
       size="xl"
     >
       <form id={FORM_ID} onSubmit={submit} className="min-w-0 space-y-4">
-        {chooseArea ? (
+        {chooseArea && !isStaged ? (
           <Select
             id="cl-script-draft-area"
             label="Area"
@@ -163,6 +207,7 @@ export function ScriptDraftDialog({
         ) : null}
         <FolderField
           area={area}
+          {...(staged === undefined ? {} : { extraFolders: staged.extraFolders })}
           value={folder}
           onChange={(next) => {
             setFolder(next);

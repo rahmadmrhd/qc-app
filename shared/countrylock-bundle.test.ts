@@ -3,6 +3,7 @@ import {
   analyzeScript,
   applyFolderCasing,
   areaOfRole,
+  autoRenameClPath,
   CL_BINARY_MAX_BYTES,
   CL_CHUNK_BYTES,
   CL_FILES_MAX,
@@ -758,5 +759,33 @@ describe('folder', () => {
     );
     expect(applyFolderCasing('Mikrotik', ['MIKROTIK'])).toBe('Mikrotik');
     expect(applyFolderCasing('lain/x', ['MIKROTIK'])).toBe('lain/x');
+  });
+});
+
+describe('autoRenameClPath', () => {
+  const takenFrom = (...used: string[]) => {
+    const keys = new Set(used.map((path) => path.toLowerCase()));
+    return (candidate: string) => keys.has(candidate.toLowerCase());
+  };
+
+  test('akhiran -2 sebelum ekstensi terakhir, folder dipertahankan', () => {
+    expect(autoRenameClPath('fw/a.cfg', takenFrom('fw/a.cfg'), false)).toBe('fw/a-2.cfg');
+    expect(autoRenameClPath('system.cfg.lap120', takenFrom(), false)).toBe('system.cfg-2.lap120');
+  });
+
+  test('melewati akhiran yang sudah terpakai', () => {
+    expect(autoRenameClPath('a.cfg', takenFrom('a.cfg', 'A-2.CFG', 'a-3.cfg'), false)).toBe(
+      'a-4.cfg',
+    );
+  });
+
+  test('nama berawalan titik tanpa ekstensi lain dan nama tanpa ekstensi diperlakukan utuh', () => {
+    expect(autoRenameClPath('.env', takenFrom('.env'), false)).toBe('.env-2');
+    expect(autoRenameClPath('README', takenFrom('README'), false)).toBe('README-2');
+    expect(autoRenameClPath('.env.cfg', takenFrom(), false)).toBe('.env-2.cfg');
+  });
+
+  test('folder tidak dipotong di titik', () => {
+    expect(autoRenameClPath('a/paket.v1', takenFrom('a/paket.v1'), true)).toBe('a/paket.v1-2');
   });
 });

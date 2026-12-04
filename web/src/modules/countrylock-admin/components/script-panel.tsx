@@ -8,8 +8,8 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { baseNameOf, folderOf } from '../lib/file-tree';
 import { draftQueryOptions, filesQueryOptions, useAfterUpload } from '../queries';
-import { AddFileDialog } from './add-file-dialog';
 import { BinaryUploadDialog } from './binary-upload';
+import { UploadDialog, type UploadRequest } from './upload-dialog';
 
 /**
  * Temuan yang bisa dihitung langsung dari isi skrip (`scriptIssues`). Untuk jenis-jenis ini yang menentukan adalah isi
@@ -41,7 +41,7 @@ export function ScriptPanel({ path, text, canEdit }: ScriptPanelProps) {
   const files = useQuery(filesQueryOptions());
   const draft = useQuery(draftQueryOptions());
   const afterUpload = useAfterUpload();
-  const [uploadName, setUploadName] = useState<string | null>(null);
+  const [uploadRequest, setUploadRequest] = useState<UploadRequest | null>(null);
   const [replaceTarget, setReplaceTarget] = useState<ClFileDto | null>(null);
 
   const analysis = useMemo(() => analyzeScript(text), [text]);
@@ -125,7 +125,13 @@ export function ScriptPanel({ path, text, canEdit }: ScriptPanelProps) {
                             variant="outline"
                             color="primary"
                             aria-label={`Unggah ${name}`}
-                            onClick={() => setUploadName(name)}
+                            onClick={() =>
+                              setUploadRequest({
+                                area: 'router',
+                                folder: folderOf(name),
+                                suggestedName: baseNameOf(name),
+                              })
+                            }
                           >
                             Unggah
                           </Button>
@@ -172,24 +178,13 @@ export function ScriptPanel({ path, text, canEdit }: ScriptPanelProps) {
           ))}
         </ul>
       )}
-      <AddFileDialog
-        open={uploadName !== null}
-        onOpenChange={(next) => {
-          if (!next) setUploadName(null);
-        }}
-        area="router"
-        folder={folderOf(uploadName ?? '')}
-        mode="upload"
-        initialName={baseNameOf(uploadName ?? '')}
-        onCreated={() => undefined}
-      />
+      <UploadDialog request={uploadRequest} onClose={() => setUploadRequest(null)} />
       <BinaryUploadDialog
         open={replaceTarget !== null}
         onOpenChange={(next) => {
           if (!next) setReplaceTarget(null);
         }}
-        {...(replaceTarget === null ? {} : { fixedPath: replaceTarget.path })}
-        title="Ganti berkas"
+        fixedPath={replaceTarget?.path ?? ''}
         onUploaded={afterUpload}
       />
     </section>

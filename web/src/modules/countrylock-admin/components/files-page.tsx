@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
 import { toast } from 'sonner';
 import { ActionButton } from '@/components/action-button';
+import { FileDropZone } from '@/components/file-dialog/file-drop-zone';
 import { FilterBar } from '@/components/page/filter-bar';
 import { ListPage } from '@/components/page/list-page';
 import { ListState } from '@/components/page/list-state';
@@ -25,7 +26,6 @@ import {
   useAfterUpload,
   useRemoveFile,
 } from '../queries';
-import { AddFileDialog } from './add-file-dialog';
 import { BinaryUploadDialog } from './binary-upload';
 import {
   type ActionSheetState,
@@ -36,8 +36,9 @@ import {
 import { NewFolderDialog } from './new-folder-dialog';
 import { PublishDialog } from './publish-dialog';
 import { ScriptDraftDialog } from './script-draft-dialog';
+import { UploadDialog, type UploadRequest } from './upload-dialog';
 
-/** Keterangan baris area di pohon (lebih ringkas daripada `AREA_HINTS` di dialog). */
+/** Keterangan baris area di pohon. */
 const AREA_ROW_HINTS: Record<FileArea, string> = {
   computer: 'Pengaturan dan skrip',
   router: 'Dikirim ke /temp di router jump',
@@ -56,6 +57,18 @@ interface Target {
 }
 
 const HEADER_TARGET: Target = { area: 'computer', folder: '', chooseArea: true };
+/** Unggah tanpa baris asal (header, tombol melayang, seret-lepas di luar pohon) mulai di akar Router jump. */
+const HEADER_UPLOAD: UploadRequest = { area: 'router', folder: '' };
+
+/** Area dan folder baris pohon di bawah penunjuk saat berkas diseret ke halaman. */
+function dropPlaceOf(target: Element): Pick<UploadRequest, 'area' | 'folder'> {
+  const row = target.closest('[data-drop-area]');
+  if (row === null) return HEADER_UPLOAD;
+  return {
+    area: row.getAttribute('data-drop-area') as FileArea,
+    folder: row.getAttribute('data-drop-folder') ?? '',
+  };
+}
 
 interface FileIssueCount {
   errors: number;
@@ -68,7 +81,8 @@ interface FileIssueCount {
  * skrip) dan Router jump (berkas yang dikirim ke folder transfer /temp), dengan folder tersimpan di server. Tiap area
  * dan folder punya Unggah, Skrip baru, dan Folder baru; baris berkas membuka editor. Lencana peringatan per berkas
  * dihitung dari temuan draf bundel (`clBundles.draft`); draf yang belum termuat atau gagal = tanpa lencana. Cari di klien
- * (maks. 400 berkas, `CL_FILES_MAX`). Halaman dijaga rute minimal `countrylock: edit`; Terbitkan butuh `manage`.
+ * (maks. 400 berkas, `CL_FILES_MAX`). Berkas dan folder juga dapat diseret ke baris pohon: dialog unggah terbuka
+ * dengan tujuan baris itu. Halaman dijaga rute minimal `countrylock: edit`; Terbitkan butuh `manage`.
  */
 export function FilesPage({ q, onSearchChange }: FilesPageProps) {
   const me = useMe();
@@ -82,7 +96,7 @@ export function FilesPage({ q, onSearchChange }: FilesPageProps) {
   const afterUpload = useAfterUpload();
   const [text, setText] = useUrlSyncedText(q, (value) => onSearchChange({ q: value || undefined }));
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
-  const [uploadTarget, setUploadTarget] = useState<Target | null>(null);
+  const [uploadRequest, setUploadRequest] = useState<UploadRequest | null>(null);
   const [scriptTarget, setScriptTarget] = useState<(Target & { suggestName: boolean }) | null>(
     null,
   );
@@ -124,13 +138,6 @@ export function FilesPage({ q, onSearchChange }: FilesPageProps) {
     stack.push({ to: '/countrylock/files/$fileId', params: { fileId: id } });
   /** Skrip baru di sebuah baris atau header: nama bawaan terisi. */
   const newScript = (target: Target) => setScriptTarget({ ...target, suggestName: true });
-  // Unggah ke area Komputer = skrip dari berkas teks; ke router jump = berkas biner atau teks.
-  const upload = (target: Target) => {
-    if (target.area === 'computer' && !target.chooseArea) {
-      setScriptTarget({ ...target, suggestName: false });
-    } else setUploadTarget(target);
-  };
-
   const placeActions = (area: FileArea, folder: string): FileAction[] => {
     const scope = folder === '' ? AREA_LABELS[area] : folder;
     const target: Target = { area, folder, chooseArea: false };
@@ -140,7 +147,7 @@ export function FilesPage({ q, onSearchChange }: FilesPageProps) {
         action: 'upload',
         label: `Unggah ke ${scope}`,
         short: 'Unggah',
-        onSelect: () => upload(target),
+        onSelect: () => setUploadRequest({ area, folder }),
       },
       {
         id: 'script',
@@ -241,7 +248,7 @@ export function FilesPage({ q, onSearchChange }: FilesPageProps) {
         action: 'upload',
         label: 'Unggah berkas atau folder',
         short: 'Unggah berkas atau folder',
-        onSelect: () => upload(HEADER_TARGET),
+        onSelect: () => setUploadRequest(HEADER_UPLOAD),
       },
       {
         id: 'script',
@@ -306,7 +313,7 @@ export function FilesPage({ q, onSearchChange }: FilesPageProps) {
                     label="Unggah berkas"
                     color="primary"
                     variant="solid"
-                    onClick={() => upload(HEADER_TARGET)}
+                    onClick={() => setUploadRequest(HEADER_UPLOAD)}
                   />
                 </>
               ),
@@ -323,50 +330,49 @@ export function FilesPage({ q, onSearchChange }: FilesPageProps) {
           />
         }
       >
-        <p className="mb-3 text-sm text-muted-foreground">
-          Draf bundel: setiap Simpan menambah satu revisi. Bundel baru dibuat lewat Terbitkan
-          bundel.
-        </p>
-        <ListState
-          isError={loadFailed}
-          isEmpty={loadFailed}
-          onRetry={() => {
-            void list.refetch();
-            void folders.refetch();
+        <FileDropZone
+          onEntries={(dropped, target) => setUploadRequest({ ...dropPlaceOf(target), dropped })}
+          labelFor={(target) => {
+            const { area, folder } = dropPlaceOf(target);
+            const where = folder === '' ? AREA_LABELS[area] : `${AREA_LABELS[area]} / ${folder}`;
+            return `Lepaskan untuk mengunggah ke ${where}`;
           }}
         >
-          {list.isPending ? (
-            <div role="status" aria-label="Memuat berkas" className="space-y-2">
-              <Skeleton className="h-12 w-full" />
-              <Skeleton className="h-12 w-full" />
-              <Skeleton className="h-12 w-full" />
-            </div>
-          ) : (
-            <FileTreeList
-              rows={rows}
-              searching={searching}
-              onToggle={toggle}
-              onOpenFile={openFile}
-              actionsOf={actionsOf}
-              hintOf={hintOf}
-              badgeOf={badgeOf}
-              onMenu={setSheet}
-            />
-          )}
-        </ListState>
+          <p className="mb-3 text-sm text-muted-foreground">
+            Draf bundel: setiap Simpan menambah satu revisi. Bundel baru dibuat lewat Terbitkan
+            bundel.
+          </p>
+          <ListState
+            isError={loadFailed}
+            isEmpty={loadFailed}
+            onRetry={() => {
+              void list.refetch();
+              void folders.refetch();
+            }}
+          >
+            {list.isPending ? (
+              <div role="status" aria-label="Memuat berkas" className="space-y-2">
+                <Skeleton className="h-12 w-full" />
+                <Skeleton className="h-12 w-full" />
+                <Skeleton className="h-12 w-full" />
+              </div>
+            ) : (
+              <FileTreeList
+                rows={rows}
+                searching={searching}
+                onToggle={toggle}
+                onOpenFile={openFile}
+                actionsOf={actionsOf}
+                hintOf={hintOf}
+                badgeOf={badgeOf}
+                onMenu={setSheet}
+              />
+            )}
+          </ListState>
+        </FileDropZone>
       </ListPage>
       <FileActionSheet sheet={sheet} onClose={() => setSheet(null)} />
-      <AddFileDialog
-        open={uploadTarget !== null}
-        onOpenChange={(next) => {
-          if (!next) setUploadTarget(null);
-        }}
-        area={uploadTarget?.area ?? 'computer'}
-        chooseArea={uploadTarget?.chooseArea ?? false}
-        folder={uploadTarget?.folder ?? ''}
-        mode="upload"
-        onCreated={(file) => openFile(file.id)}
-      />
+      <UploadDialog request={uploadRequest} onClose={() => setUploadRequest(null)} />
       <ScriptDraftDialog
         open={scriptTarget !== null}
         onOpenChange={(next) => {
@@ -402,8 +408,7 @@ export function FilesPage({ q, onSearchChange }: FilesPageProps) {
         onOpenChange={(next) => {
           if (!next) setReplaceTarget(null);
         }}
-        {...(replaceTarget === null ? {} : { fixedPath: replaceTarget.path })}
-        title="Ganti berkas"
+        fixedPath={replaceTarget?.path ?? ''}
         onUploaded={afterUpload}
       />
       <ConfirmDeleteDialog

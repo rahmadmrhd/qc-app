@@ -19,13 +19,6 @@ export const AREA_OPTIONS = (Object.keys(AREA_LABELS) as FileArea[]).map((value)
   label: AREA_LABELS[value],
 }));
 
-/** Keterangan area; `/temp` selalu disebut sebagai folder transfer di router jump. */
-export const AREA_HINTS: Record<FileArea, string> = {
-  computer: 'Pengaturan dan skrip yang dijalankan di komputer ini',
-  router:
-    'Berkas yang dikirim ke folder transfer /temp di router jump saat inject, dengan susunan folder yang sama',
-};
-
 /** Tujuan berkas router di router jump: susunannya sama dengan di bundel. */
 export function tempTargetOf(path: string): string {
   return `/temp/${path}`;

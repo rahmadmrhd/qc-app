@@ -1,5 +1,5 @@
 import type { ClFileDto, ClFirmwareDto, ClFolderDto, MeDto } from '@shared/contract';
-import { screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { installIntersectionObserver } from '@/test/intersection-observer';
@@ -124,6 +124,10 @@ const folder = (area: ClFolderDto['area'], path: string): ClFolderDto => ({
 /** Nilai `Folder`/`Folder induk` (combobox) di dalam dialog. */
 const fieldValue = (scope: HTMLElement, name: string) =>
   (within(scope).getByRole('combobox', { name }) as HTMLInputElement).value;
+
+/** Tombol pilihan area di dialog unggah. */
+const areaPressed = (dialog: HTMLElement, name: string) =>
+  within(dialog).getByRole('button', { name }).getAttribute('aria-pressed');
 
 describe('FilesPage', () => {
   test('dua area: Komputer dan Router jump, dengan keterangan tujuan /temp dan jumlah berkas', async () => {
@@ -293,38 +297,12 @@ describe('FilesPage', () => {
     expect(name()).toBe('punyaku.cfg');
   });
 
-  test('unggah ke folder komputer: ambil dari berkas, simpan, lalu membuka editornya', async () => {
-    const { router } = await page();
-    await userEvent.click(await screen.findByRole('button', { name: 'Unggah ke MIKROTIK' }));
-    const dialog = await screen.findByRole('alertdialog');
-    expect(fieldValue(dialog, 'Folder')).toBe('MIKROTIK');
-    await userEvent.upload(
-      within(dialog).getByTestId('file-picker-input'),
-      new File([':put 1\n'], 'unggah.rsc'),
-    );
-    await waitFor(() =>
-      expect((within(dialog).getByLabelText('Isi skrip') as HTMLTextAreaElement).value).toBe(
-        ':put 1\n',
-      ),
-    );
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Simpan' }));
-    await waitFor(() =>
-      expect(apiMock).toHaveBeenCalledWith('clFiles.save', {
-        path: 'MIKROTIK/unggah.rsc',
-        role: 'script',
-        text: ':put 1\n',
-        message: 'Skrip dibuat',
-      }),
-    );
-    await waitFor(() => expect(router.state.location.pathname).toBe('/countrylock/files/n'));
-  });
-
-  test('unggah ke folder router membuka dialog dengan pemilih berkas dan folder terisi', async () => {
+  test('Unggah pada baris folder membuka dialog unggah di area dan folder itu', async () => {
     await page();
-    await userEvent.click(await screen.findByRole('button', { name: 'Unggah ke firmware' }));
-    const dialog = await screen.findByRole('alertdialog');
-    expect(fieldValue(dialog, 'Folder')).toBe('firmware');
-    expect(within(dialog).getByRole('button', { name: 'Unggah' })).toBeTruthy();
+    await userEvent.click(await screen.findByRole('button', { name: 'Unggah ke MIKROTIK' }));
+    const dialog = await screen.findByRole('alertdialog', { name: 'Unggah berkas' });
+    expect(within(dialog).getByText(/^Masuk ke MIKROTIK\./)).toBeTruthy();
+    expect(areaPressed(dialog, 'Komputer')).toBe('true');
   });
 
   test('header desktop: Terbitkan bundel dan Unggah berkas membuka dialognya', async () => {
@@ -335,8 +313,39 @@ describe('FilesPage', () => {
     await userEvent.click(within(dialog).getByRole('button', { name: 'Batal' }));
     await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
     await userEvent.click(screen.getByRole('button', { name: 'Unggah berkas' }));
-    dialog = await screen.findByRole('alertdialog');
-    expect(fieldValue(dialog, 'Area')).toBe('Komputer');
+    dialog = await screen.findByRole('alertdialog', { name: 'Unggah berkas' });
+    expect(areaPressed(dialog, 'Router jump')).toBe('true');
+  });
+
+  test('seret-lepas ke baris folder di halaman mengisi folder tujuan', async () => {
+    await page();
+    const name = await screen.findByText('UBIQUITI');
+    const target = name.closest('li') as HTMLElement;
+    const dataTransfer = {
+      types: ['Files'],
+      items: [],
+      files: [new File([':put 1\n'], 'jatuh.rsc')],
+    };
+    fireEvent.dragEnter(target, { dataTransfer });
+    fireEvent.dragOver(target, { dataTransfer });
+    expect(screen.getByText('Lepaskan untuk mengunggah ke Komputer / UBIQUITI')).toBeTruthy();
+    fireEvent.drop(target, { dataTransfer });
+    const dialog = await screen.findByRole('alertdialog', { name: 'Unggah berkas' });
+    expect(areaPressed(dialog, 'Komputer')).toBe('true');
+    await waitFor(() =>
+      expect(dialog.querySelector('[data-path="UBIQUITI/jatuh.rsc"]')).toBeTruthy(),
+    );
+  });
+
+  test('seret-lepas di luar baris folder membuka unggah ke akar Router jump', async () => {
+    await page();
+    const note = await screen.findByText(/^Draf bundel/);
+    const dataTransfer = { types: ['Files'], items: [], files: [new File(['x'], 'jatuh.cfg')] };
+    fireEvent.dragOver(note, { dataTransfer });
+    fireEvent.drop(note, { dataTransfer });
+    const dialog = await screen.findByRole('alertdialog', { name: 'Unggah berkas' });
+    expect(areaPressed(dialog, 'Router jump')).toBe('true');
+    await waitFor(() => expect(dialog.querySelector('[data-path="jatuh.cfg"]')).toBeTruthy());
   });
 
   test('Terbitkan bundel hanya untuk pengelola', async () => {

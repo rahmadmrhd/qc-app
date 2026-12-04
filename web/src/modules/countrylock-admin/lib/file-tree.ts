@@ -246,15 +246,10 @@ export function joinPath(folder: string, name: string): string {
 }
 
 /**
- * Alasan berkas BARU bernama `name` dengan jalur `path` ditolak, atau `null`: nama memuat garis miring, jalur tak sah,
- * memakai nama dokumen pengaturan, jenisnya termasuk daftar tolak, atau bentrok (`pathProblem`).
+ * Alasan NAMA berkas baru ditolak apa pun isi bundel, atau `null`: nama memuat garis miring, jalur tak sah, memakai nama
+ * dokumen pengaturan, atau jenisnya termasuk daftar tolak.
  */
-export function newFileProblem(
-  files: readonly ClFileDto[],
-  folders: readonly ClFolderDto[],
-  name: string,
-  path: string,
-): string | null {
+export function newNameProblem(name: string, path: string): string | null {
   if (name.includes('/') || name.includes('\\')) {
     return 'Nama berkas tidak boleh memuat garis miring; isi folder di kolom Folder';
   }
@@ -265,8 +260,17 @@ export function newFileProblem(
   }
   if (path.includes('/') && isReservedFolderPath(path)) return CL_SETTINGS_FOLDER_MESSAGE;
   const rejected = clRejectName(name);
-  if (rejected !== '') return `${CL_REJECT_PREFIX}${rejected}`;
-  return pathProblem(files, folders, path);
+  return rejected === '' ? null : `${CL_REJECT_PREFIX}${rejected}`;
+}
+
+/** Alasan berkas BARU `path` ditolak, atau `null`: namanya (`newNameProblem`) atau bentrok dengan bundel (`pathProblem`). */
+export function newFileProblem(
+  files: readonly ClFileDto[],
+  folders: readonly ClFolderDto[],
+  name: string,
+  path: string,
+): string | null {
+  return newNameProblem(name, path) ?? pathProblem(files, folders, path);
 }
 
 /** Garis pendukung satu tingkat: potongan tegak (penuh, sampai tengah baris, atau tak ada) dan siku ke baris itu. */

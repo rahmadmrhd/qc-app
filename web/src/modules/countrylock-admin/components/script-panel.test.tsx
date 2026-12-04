@@ -52,6 +52,7 @@ beforeEach(() => {
       if (draftFails) throw new Error('draf gagal');
       return { issues: draftIssues };
     }
+    if (id === 'clFolders.list') return [];
     throw new Error(`api tak terduga: ${id}`);
   });
 });
@@ -102,10 +103,11 @@ describe('ScriptPanel', () => {
     expect(await screen.findByText('Belum ada di bundel')).toBeTruthy();
     expect(screen.getByText(/tetapi berkas router itu tidak ada di bundel/)).toBeTruthy();
     await userEvent.click(screen.getByRole('button', { name: 'Unggah x.cfg' }));
-    const dialog = await screen.findByRole('alertdialog');
-    expect((within(dialog).getByLabelText(/Nama berkas/) as HTMLInputElement).value).toBe('x.cfg');
-    expect((within(dialog).getByLabelText('Folder') as HTMLInputElement).value).toBe('');
-    expect(within(dialog).getByRole('button', { name: 'Unggah' })).toBeTruthy();
+    const dialog = await screen.findByRole('alertdialog', { name: 'Unggah berkas' });
+    expect(
+      within(dialog).getByRole('button', { name: 'Router jump' }).getAttribute('aria-pressed'),
+    ).toBe('true');
+    expect(within(dialog).getByText(/diberi nama x\.cfg/)).toBeTruthy();
   });
 
   test('rujukan nama pendek ke berkas di dalam folder dianggap belum ada', async () => {
@@ -117,9 +119,9 @@ describe('ScriptPanel', () => {
   test('Unggah pada rujukan MIKROTIK/x.npk membuka dialog dengan folder MIKROTIK dan nama x.npk', async () => {
     await panel('/import file-name=/temp/MIKROTIK/x.npk');
     await userEvent.click(await screen.findByRole('button', { name: 'Unggah MIKROTIK/x.npk' }));
-    const dialog = await screen.findByRole('alertdialog');
-    expect((within(dialog).getByLabelText(/Nama berkas/) as HTMLInputElement).value).toBe('x.npk');
-    expect((within(dialog).getByLabelText('Folder') as HTMLInputElement).value).toBe('MIKROTIK');
+    const dialog = await screen.findByRole('alertdialog', { name: 'Unggah berkas' });
+    expect(within(dialog).getByText(/^Masuk ke MIKROTIK\./)).toBeTruthy();
+    expect(within(dialog).getByText(/diberi nama x\.npk/)).toBeTruthy();
   });
 
   test('rujukan yang cocok dengan berkas router berjenis teks: hanya tautan, tanpa tombol Ganti', async () => {

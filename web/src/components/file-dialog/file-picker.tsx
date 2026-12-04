@@ -1,5 +1,6 @@
-import { type ReactNode, useRef } from 'react';
+import { type ReactNode, useCallback, useRef } from 'react';
 import { Button } from '@/components/ui/button';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { partitionByType } from './accept';
 import type { RejectedFile } from './types';
 
@@ -12,6 +13,10 @@ export interface FilePickerProps {
    */
   anyType?: boolean;
   multiple?: boolean;
+  /** Memilih satu folder beserta seluruh isinya; jalur relatif tiap berkas ada di `webkitRelativePath`. */
+  directory?: boolean;
+  /** Tombol ikon saja: `children` = ikon, teks ini menjadi nama aksesibel dan isi tooltip. */
+  iconLabel?: string;
   disabled?: boolean;
   /** Berkas bertipe sah dan berkas yang ditolak (nama + alasan). Ukuran diperiksa pemanggil (`intakeFiles`). */
   onFiles(files: File[], rejected: RejectedFile[]): void;
@@ -28,26 +33,47 @@ export function FilePicker({
   accept,
   anyType = false,
   multiple,
+  directory = false,
+  iconLabel,
   disabled,
   onFiles,
   children,
   className,
 }: FilePickerProps) {
-  const inputRef = useRef<HTMLInputElement>(null);
+  const inputRef = useRef<HTMLInputElement | null>(null);
+  // `webkitdirectory` bukan atribut yang dikenal React, jadi dipasang lewat elemennya.
+  const attach = useCallback(
+    (input: HTMLInputElement | null) => {
+      inputRef.current = input;
+      if (directory) input?.setAttribute('webkitdirectory', '');
+    },
+    [directory],
+  );
+  const button = (
+    <Button
+      type="button"
+      variant="outline"
+      color="primary"
+      disabled={disabled}
+      className={className}
+      {...(iconLabel === undefined ? {} : { size: 'icon' as const, 'aria-label': iconLabel })}
+      onClick={() => inputRef.current?.click()}
+    >
+      {children}
+    </Button>
+  );
   return (
     <>
-      <Button
-        type="button"
-        variant="outline"
-        color="primary"
-        disabled={disabled}
-        className={className}
-        onClick={() => inputRef.current?.click()}
-      >
-        {children}
-      </Button>
+      {iconLabel === undefined ? (
+        button
+      ) : (
+        <Tooltip>
+          <TooltipTrigger asChild>{button}</TooltipTrigger>
+          <TooltipContent>{iconLabel}</TooltipContent>
+        </Tooltip>
+      )}
       <input
-        ref={inputRef}
+        ref={attach}
         type="file"
         hidden
         multiple={multiple}
