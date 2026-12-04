@@ -243,12 +243,12 @@ onExecRequest?(info: { command: string; ptyRequested: boolean }): void;
   - `FakeSshServer` bertambah `ptyRequests(): number` (jumlah permintaan pty di sesi mana pun).
   - Emulasi bawaan menurut `shell`: `routeros` — perintah berbentuk `<x>; :put "<token>"`: jalankan `<x>` lewat `execute`; keluaran berawalan `bad command name`, `syntax error`, `expected end of command`, `failure:`, atau `no such item` = tulis keluaran tanpa token; selain itu keluaran lalu `token\r\n`; selalu exit 0. Perintah lain = `execMap` lalu `execRouterOs` (perilaku sekarang). `busybox` — buang awalan `export N=v; ` (catat lingkungan), jalankan sisanya: perintah tak dikenal → stderr `sh: <kata>: not found`, kode 127; `scp` berkas tak ada → stderr, kode 1; `false` → 1; `sh -c 'exit N'` → N; `cat` → `waitStdinEof`; `sleep N` → tunda.
   - `startFreezeProxy(targetPort: number): Promise<{ port: number; freeze(): void; close(): Promise<void> }>`: proksi `node:net` yang meneruskan dua arah; `freeze()` berhenti meneruskan tanpa menutup soket (perangkat diam; keepalive klien yang memutuskan).
-  - Dibuang (setelah `git grep` memastikan tak ada pemakai selain tes shell inject): handler `shell`, `runShell`, `SENTINEL_LINE`, dan opsi `onLine`, `dropAfterLine`, `echoTwice`, `banner`, `shellOpenDelayMs`, `ignoreShell`, `onShellRequest`, `wrapEchoAt`, `echoChunkSize`. Tes lama yang memakainya ikut diganti di Task B4/B6.
+  - Task ini HANYA menambah. Emulasi shell interaktif (handler `shell`, `runShell`, `SENTINEL_LINE`, opsi `onLine`, `dropAfterLine`, `echoTwice`, `banner`, `shellOpenDelayMs`, `ignoreShell`, `onShellRequest`, `wrapEchoAt`, `echoChunkSize`) dibuang di Task B6, setelah semua pemakainya ditulis ulang.
 
 - [ ] **Step 1:** Tulis tes kecil untuk server palsu di `desktop/test-support/fake-ssh-server.test.ts`: exec routeros `':put x; :put "__QC_INJECT_00000000__"'` → stdout memuat token; `'nope; :put "__QC_INJECT_00000000__"'` → tanpa token, exit 0; busybox `'export A=1; nope'` → exit 127; `ptyRequests()` naik bila klien meminta pty; proksi `freeze()` membuat klien ber-keepalive 200 ms/2 menerima galat keepalive.
 - [ ] **Step 2:** `bun run --cwd desktop test test-support` → FAIL.
 - [ ] **Step 3:** Implementasi.
-- [ ] **Step 4:** → PASS, dan tes host-key/device/ports tetap lulus. **Commit** `test(desktop): server SSH palsu meniru exec per perangkat`.
+- [ ] **Step 4:** → PASS, tes host-key/device/ports/spike tetap lulus, dan `bun run --cwd desktop typecheck` lulus. **Commit** `test(desktop): server SSH palsu meniru exec per perangkat`.
 
 ### Task B4: Pengirim `exec` per baris (Sonnet)
 
@@ -256,6 +256,7 @@ onExecRequest?(info: { command: string; ptyRequested: boolean }): void;
 - Modify: `desktop/src/main/ssh/inject-session.ts` (ditulis ulang), `desktop/src/main/ssh/inject-session.test.ts` (diganti)
 - Delete: `desktop/src/main/ssh/strategy.ts`
 - Create: `desktop/src/main/ssh/no-interactive-shell.test.ts`
+- Modify seminimal mungkin agar tetap terkompilasi dan lulus (pemanggil `sentinel`/`strategy.ts`): `desktop/src/main/inject-runner.ts` (`sentinel: SENTINEL_BY_BRAND[req.brand]` → `driver: req.brand`), `desktop/src/main/inject-runner.test.ts` dan `desktop/src/main/ipc.test.ts` (asersi `opts.sentinel` → `opts.driver`), `desktop/spike/hardware-spike.ts` (`injectCheck` meneruskan `driver` alih-alih strategi; cek `sentinelEcho`/`sentinelPut` sementara memakai pengirim baru dengan nama lama, ditulis ulang di Task B6) dan tes spike yang terdampak
 
 **Interfaces:**
 - Consumes: `prepareInjectScript`, `formatInjectIssue` (Task A1, via `@shared/countrylock-inject-lines`); `judgeLine`, `isMarkerLine`, `LineEnd` (Task B2); `StreamMasker` (ada).
@@ -301,10 +302,11 @@ Alur `runInjectDetailed` (yang belum ditentukan tes):
   - `test('overallMs membatasi total')`, `test('batal: cancelled, baris berikutnya tidak dikirim, tanpa pengecualian')`, `test('kredensial salah = auth; host tak terjangkau = connect')`.
   - `test('skrip ditolak sebelum menyambung')`: `cd /tmp` Ubiquiti → `script-rejected`, `line: 1`, server palsu tidak menerima sambungan.
   - `describe('sandi tidak bocor')`: sandi `a"b$c` dan `a b'c` (pakai `secretForms` sebagai `secrets`); server palsu menulis sandi dalam bentuk mentah DAN terescape ke stdout dan stderr, terbelah antar potongan; satu kasus memaksa galat ssh2 yang pesannya memuat sandi (mis. `exec` palsu menutup sambungan dengan pesan) → gabungan semua `onProgress.message` dan `JSON.stringify(outcome)` tidak memuat bentuk sandi mana pun; baris yang dikirim (`> ...`) tersamarkan.
-  - `no-interactive-shell.test.ts`: pindai semua `.ts` di `desktop/src` (pakai `stripComments` dari `scripts/strip-comments.ts`) → tidak ada `.shell(`.
+  - Kasus galat ssh2: buat `client.on('error')` menerima galat yang pesannya memuat sandi lewat seam tes (mis. server palsu menolak `exec` sesudah sambungan siap dengan menutup kanal, ditambah `vi.spyOn(Client.prototype, 'exec')` yang memanggil callback dengan `new Error('gagal untuk <sandi>')`) → progres `failed` dan `JSON.stringify(outcome)` tidak memuat sandi. Bila seam itu tak dapat dibuat bersih, cukup kasus stdout/stderr dan catat di laporan putaran.
+  - `no-interactive-shell.test.ts`: pindai semua `.ts` di `desktop/src` DAN `desktop/spike` (pakai `stripComments` dari `scripts/strip-comments.ts`) → tidak ada `.shell(`.
 - [ ] **Step 2:** `bun run --cwd desktop test src/main/ssh` → FAIL.
 - [ ] **Step 3:** Implementasi; hapus `strategy.ts`; komentar kepala berkas menjelaskan alur baru dan merujuk spek 2026-12-05 (komentar "menunggu spike" dihapus).
-- [ ] **Step 4:** → PASS. **Commit** `feat(desktop): inject Country Lock lewat exec per baris tanpa shell`.
+- [ ] **Step 4:** → PASS untuk `bun run --cwd desktop test src/main/ssh src/main/inject-runner.test.ts src/main/ipc.test.ts spike`, dan `bun run --cwd desktop typecheck` lulus. **Commit** `feat(desktop): inject Country Lock lewat exec per baris tanpa shell`.
 
 ### Task B5: Runner, IPC, dan pesan hasil (Sonnet)
 
@@ -318,17 +320,17 @@ Alur `runInjectDetailed` (yang belum ditentukan tes):
 
 - [ ] **Step 1: Tes gagal.**
   - `test('skrip mentah ditolak sebelum host key diambil')`: skrip firmware memakai `{sshKey}` dan `cd /tmp` → `fetchHostKey` dan `runInject` tidak dipanggil; `message` = `formatInjectIssue(...)`.
-  - `test('driver diteruskan dari req.brand')` (mengganti tes `SENTINEL_BY_BRAND` di `inject-runner.test.ts` dan `ipc.test.ts`).
+  - `test('driver diteruskan dari req.brand')` untuk Mikrotik dan Ubiquiti (melengkapi asersi yang diganti di Task B4).
   - `test('pesan hasil memuat nomor baris dan bukan teks perangkat')`: `runInject` palsu → `{ ok: false, reason: 'line-failed', line: 4 }` → `message === 'Perangkat gagal menjalankan baris skrip (baris 4)'`.
   - Tes Multi yang ada (`desktop/src/main/multi`, `countrylock/src/multi`) tetap lulus tanpa diubah.
 - [ ] **Step 2:** `bun run --cwd desktop test src/main/inject-runner.test.ts src/main/ipc.test.ts` → FAIL.
 - [ ] **Step 3:** Implementasi: pra-periksa `rawScript` dengan `prepareInjectScript(rawScript, profile.driver)` sebelum `fetchHostKey`; teruskan `driver: req.brand`; peta pesan.
-- [ ] **Step 4:** → PASS; lalu `bun run --cwd desktop test src/main/multi` dan `bun run --cwd countrylock test` → PASS; `bun run --cwd desktop typecheck`. **Commit** `feat(desktop): pesan hasil inject per baris dan pra-periksa skrip`.
+- [ ] **Step 4:** → PASS; lalu `bun run --cwd desktop test src/main/multi` dan `bun run --cwd countrylock test` → PASS; `bun run --cwd desktop typecheck` lulus. **Commit** `feat(desktop): pesan hasil inject per baris dan pra-periksa skrip`.
 
 ### Task B6: Harness spike dan alat baca-saja untuk gerbang (Sonnet)
 
 **Files:**
-- Modify: `desktop/spike/hardware-spike.ts`, `desktop/spike/hardware-spike.test.ts`
+- Modify: `desktop/spike/hardware-spike.ts`, `desktop/spike/hardware-spike.test.ts`, `desktop/test-support/fake-ssh-server.ts` (buang emulasi shell interaktif dan opsinya, daftar di Task B3, setelah `git grep` memastikan tak ada pemakai tersisa)
 - Create: `scripts/cl-check-inject-scripts.ts`, `scripts/cl-check-inject-scripts.test.ts`
 
 **Interfaces:**
@@ -336,11 +338,11 @@ Alur `runInjectDetailed` (yang belum ditentukan tes):
 - Produces:
   - Cek `sentinelEcho`/`sentinelPut` diganti cek `exec` NON-MERUSAK: router `execOk` (`:delay 2s` lolos dengan penanda, ≥ 1,8 dtk), `execFailDetected` (perintah tak ada → `line-failed`), `execTrailingSemicolon` (`:put "x";` → hasil apa adanya, dicatat; bahan gerbang §7 butir 5); Ubiquiti `execOk` (`sleep 2`), `execFailDetected` (`false`), `stdinClosed` (`cat` selesai cepat), dan `scpFromRouter` lewat pengirim baru. `gateVerdict` disesuaikan (SFTP dan host key tetap).
   - Mode baru `--run-script <berkas> --driver <mikrotik|ubiquiti> --target <ip> --target-user <u>` (sandi hanya dari `SPIKE_TARGET_PASSWORD` atau `--target-empty-password`, pola yang ada): menjalankan skrip uji pemilik lewat `runInjectDetailed` dan mencetak per baris `sourceLine`, `end` (kode/sinyal/putus), `markerSeen`, `elapsedMs`, serta hasil akhir, semuanya lewat `maskSecrets`. Dipakai Task G.
-  - `scripts/cl-check-inject-scripts.ts --driver <mikrotik|ubiquiti> <berkas...>`: baca berkas, cetak `OK <berkas>` atau `<berkas>: <formatInjectIssue>` per temuan; kode keluar 1 bila ada temuan. Tidak menyambung ke mana pun.
+  - `scripts/cl-check-inject-scripts.ts --driver <mikrotik|ubiquiti> <berkas-atau-folder...>`: baca berkas (folder = semua berkas di dalamnya), cetak `OK <berkas>` atau `<berkas>: <formatInjectIssue>` per temuan; kode keluar 1 bila ada temuan. Tidak menyambung ke mana pun.
 - [ ] **Step 1: Tes gagal**: harness dengan server palsu (cek baru menghasilkan `ok`; `--run-script` mencetak baris per perintah dan tidak memuat sandi); CLI dengan berkas sementara (`removeTempDir` dari `server/test-support/safe-rm.ts`) → kode 0 untuk skrip contoh, 1 dan pesan `baris N` untuk skrip buruk.
 - [ ] **Step 2:** `bun run --cwd desktop test spike` dan `bun test scripts/cl-check-inject-scripts.test.ts` → FAIL.
 - [ ] **Step 3:** Implementasi.
-- [ ] **Step 4:** → PASS. **Commit** `test(desktop): harness spike exec dan pemeriksa skrip baca-saja`.
+- [ ] **Step 4:** → PASS; `bun run --cwd desktop typecheck` lulus. Tulis di lembar spike (bahan Task B7) dari mana pemilik mengambil skrip **bundel aktif** secara baca-saja: periksa (tanpa menyambung ke server produksi) apakah folder cache bundel aktif desktop di `userData` menyimpan skrip sebagai berkas biasa (lihat `desktop/src/main/bundle/`); bila ya, itu jalurnya; bila tidak, pakai halaman detail bundel aktif (`/countrylock/bundles/<nomor>`) dan cocokkan sha256 tiap skrip. **Commit** `test(desktop): harness spike exec dan pemeriksa skrip baca-saja`.
 
 ### Task B7: Dokumen dan changelog (Haiku)
 
@@ -366,7 +368,7 @@ Agen tidak menjalankan task ini dan tidak menyambung ke perangkat. Tiap butir me
 - [ ] **G5 (§7 butir 5):** hasil cek `execTrailingSemicolon` harness; bila `/a;` lalu penanda bertingkah lain dari yang dipilih di Task A1 → Task C2.
 - [ ] **G6 (§7 butir 6):** mode Multi dengan beberapa perangkat serentak di aplikasi (dev build); catat kegagalan sambungan atau batas waktu.
 - [ ] **G7:** satu inject penuh Mikrotik lewat router jump di aplikasi (termasuk `/ip arp remove [find]` awal dan akhir) dan satu inject penuh Ubiquiti per keluarga perangkat yang tersedia, termasuk airMAX M (`M.txt`); keluarga yang tidak tersedia dicatat sebagai risiko yang diterima pemilik.
-- [ ] **G8:** ekspor skrip bundel aktif server (baca saja, dari halaman Berkas), jalankan `bun run scripts/cl-check-inject-scripts.ts --driver <driver> <berkas...>` per driver → semua `OK`; pemilik meninjau apakah ada baris yang boleh gagal (bila ada: tulis ulang `|| true` atau `:do { ... } on-error={}` lewat editor, lalu Terbitkan).
+- [ ] **G8:** ambil skrip **bundel aktif** (bukan draf di halaman Berkas, yang bisa berbeda) secara baca-saja menurut jalur yang ditulis di lembar spike (Task B6 Step 4), jalankan `bun run scripts/cl-check-inject-scripts.ts --driver <driver> <berkas...>` per driver → semua `OK`; pemilik meninjau apakah ada baris yang boleh gagal (bila ada: tulis ulang `|| true` atau `:do { ... } on-error={}` lewat editor, lalu Terbitkan).
 - [ ] **G9:** keputusan pemilik dicatat (tanggal, hasil tiap butir, risiko yang diterima) di lembar spike dan di spek 2026-12-05 §7.
 
 ## Task bersyarat (hanya bila Task G menunjukkannya; perlu perubahan spek lebih dulu bila mengubah perilaku)
