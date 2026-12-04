@@ -6,7 +6,12 @@ import { settingsV2Json } from '@server-test/countrylock-settings';
 import { brandIdOf, seedBrand } from '@server-test/item-fixtures';
 import { restCall } from '@server-test/rest-call';
 import { createTestEnv, type TestEnv } from '@server-test/test-env';
-import type { ClArea, ClFileRole } from '@shared/countrylock-bundle';
+import {
+  CL_FOLDERS_MAX,
+  CL_FOLDERS_MESSAGE,
+  type ClArea,
+  type ClFileRole,
+} from '@shared/countrylock-bundle';
 import type { ClOperation, ClOperationTarget } from '@shared/countrylock-operations';
 import { clBundleDetail, publishClBundle, validatePublishClBundle } from './bundle-service';
 import { clFileHistory, getClFile, getClRevision, listClFiles, saveClFile } from './files-service';
@@ -333,6 +338,33 @@ describe('penolakan tanpa perubahan', () => {
     }
   });
 
+  test('folder baru yang jalurnya berkas, tanpa perpindahan, ditolak VALIDATION (bukan basi)', async () => {
+    const file = await save('a.rsc', 'script');
+    const operation = move(aFile(file.id), 'computer', 'a.rsc', {
+      createFolders: [{ area: 'router', path: 'a.rsc' }],
+    });
+    const shown = await preview(operation);
+    expect(shown.blockers).toEqual(['a.rsc: Jalur bentrok dengan berkas atau folder lain']);
+    expect(await errorOf(apply(operation, shown.token))).toMatchObject({ code: 'VALIDATION' });
+  });
+
+  test('Timpa yang dilarang ditolak VALIDATION dengan alasannya', async () => {
+    const source = await save('a.cfg', 'router', 'sumber');
+    await save('s.rsc', 'script');
+    const operation = move(aFile(source.id), 'router', 's.rsc', {
+      onFileClash: { [source.id]: 'overwrite' },
+    });
+    const shown = await preview(operation);
+    const message = 's.rsc: Nama sudah dipakai di area Komputer';
+    expect(shown.blockers).toEqual([message]);
+    const before = await snapshot();
+    expect(await errorOf(apply(operation, shown.token))).toMatchObject({
+      code: 'VALIDATION',
+      message,
+    });
+    expect(await snapshot()).toEqual(before);
+  });
+
   test('bentrok yang belum dipilih ditolak VALIDATION tanpa perubahan', async () => {
     const source = await save('a.cfg', 'router', 'sumber');
     await save('b.cfg', 'router', 'tujuan');
@@ -342,6 +374,115 @@ describe('penolakan tanpa perubahan', () => {
     const before = await snapshot();
     expect((await errorOf(apply(operation, shown.token))).code).toBe('VALIDATION');
     expect(await snapshot()).toEqual(before);
+  });
+});
+
+describe('folder: id, audit, dan batas', () => {
+  const idsByPath = async () =>
+    new Map((await listClFolders(env)).map((item) => [`${item.area}:${item.path}`, item.id]));
+  const folderAudit = async () =>
+    (
+      await env.DB.prepare(
+        "SELECT action, target, target_id FROM audit_log WHERE action LIKE 'countrylock.folder%' AND actor = ? AND ts = ? ORDER BY action, target",
+      )
+        .bind(ACTOR.email, new Date(env.clock.now()).toISOString())
+        .all<{ action: string; target: string; target_id: string }>()
+    ).results;
+  const later = () => env.clock.set(env.clock.now() + 60_000);
+
+  test('folder yang dipindah mempertahankan id; subfolder dan folder otomatis ikut tercatat', async () => {
+    await save('a/sub/x.rsc', 'script');
+    const before = await idsByPath();
+    later();
+    await run(move(aFolder('computer', 'a'), 'computer', 'p/q'));
+    const after = await idsByPath();
+    expect(after.get('computer:p/q')).toBe(before.get('computer:a') as string);
+    expect(after.get('computer:p/q/sub')).toBe(before.get('computer:a/sub') as string);
+    expect(await folderAudit()).toEqual([
+      {
+        action: 'countrylock.folder_create',
+        target: 'p',
+        target_id: after.get('computer:p') ?? '',
+      },
+      {
+        action: 'countrylock.folder_move',
+        target: 'p/q',
+        target_id: before.get('computer:a') ?? '',
+      },
+      {
+        action: 'countrylock.folder_move',
+        target: 'p/q/sub',
+        target_id: before.get('computer:a/sub') ?? '',
+      },
+    ]);
+  });
+
+  test('pindah antar area mempertahankan id dan berpindah area', async () => {
+    await mkdir('computer', 'a');
+    const before = await idsByPath();
+    later();
+    await run(move(aFolder('computer', 'a'), 'router', 'a'));
+    expect(await idsByPath()).toEqual(new Map([['router:a', before.get('computer:a') as string]]));
+  });
+
+  test('folder yang melebur dan yang dihapus dicatat folder_remove dengan idnya', async () => {
+    await mkdir('computer', 'a/sub');
+    await mkdir('computer', 'b/sub');
+    const before = await idsByPath();
+    later();
+    await run(move(aFolder('computer', 'a'), 'computer', 'b', { onFolderClash: 'merge' }));
+    expect(await folderAudit()).toEqual([
+      {
+        action: 'countrylock.folder_remove',
+        target: 'a',
+        target_id: before.get('computer:a') ?? '',
+      },
+      {
+        action: 'countrylock.folder_remove',
+        target: 'a/sub',
+        target_id: before.get('computer:a/sub') ?? '',
+      },
+    ]);
+    later();
+    await run(remove(aFolder('computer', 'b')));
+    expect(await folderAudit()).toEqual([
+      {
+        action: 'countrylock.folder_remove',
+        target: 'b',
+        target_id: before.get('computer:b') ?? '',
+      },
+      {
+        action: 'countrylock.folder_remove',
+        target: 'b/sub',
+        target_id: before.get('computer:b/sub') ?? '',
+      },
+    ]);
+  });
+
+  test('melewati batas folder: penghalang di pratinjau dan VALIDATION di penerapan', async () => {
+    const file = await save('a.rsc', 'script');
+    for (let index = 0; index < CL_FOLDERS_MAX; index += 1) await mkdir('computer', `f${index}`);
+    for (const operation of [
+      move(aFile(file.id), 'computer', 'baru/a.rsc'),
+      move(aFile(file.id), 'computer', 'a.rsc', {
+        createFolders: [{ area: 'router', path: 'q' }],
+      }),
+    ]) {
+      const shown = await preview(operation);
+      expect(shown.blockers).toEqual([CL_FOLDERS_MESSAGE]);
+      const before = await snapshot();
+      expect(await errorOf(apply(operation, shown.token))).toMatchObject({
+        code: 'VALIDATION',
+        message: CL_FOLDERS_MESSAGE,
+      });
+      expect(await snapshot()).toEqual(before);
+    }
+    // Rename tak menambah folder, jadi tetap boleh di batas.
+    expect(await run(move(aFolder('computer', 'f0'), 'computer', 'lain'))).toEqual({
+      moved: 0,
+      removed: 0,
+      rewritten: 0,
+    });
   });
 });
 

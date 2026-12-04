@@ -173,7 +173,8 @@ async function loadDraft(tx: DbTx): Promise<Draft> {
   const firmwares = await firmwareRows(tx);
   return {
     state: {
-      files: heads.map(({ file, text }) => ({
+      files: heads.map(({ file, revision, text }) => ({
+        sha256: revision.sha256,
         id: file.id,
         path: file.path,
         role: file.role,
@@ -241,6 +242,13 @@ async function writeFiles(
   for (const id of plan.folderRemovals) {
     await tx.prepare('DELETE FROM cl_folders WHERE id = ?').bind(id).run();
   }
+  // Folder yang dipindah mempertahankan barisnya; kuncinya disisihkan dulu seperti kunci jalur berkas di bawah.
+  for (const { id } of plan.folderMoves) {
+    await tx
+      .prepare("UPDATE cl_folders SET path_key = CONCAT(':', id) WHERE id = ?")
+      .bind(id)
+      .run();
+  }
   const creates = [...plan.folderCreates].sort(
     (a, b) => parentFolders(a.path).length - parentFolders(b.path).length,
   );
@@ -251,6 +259,14 @@ async function writeFiles(
     ]) {
       await statement.run();
     }
+  }
+  for (const { id, area, path } of plan.folderMoves) {
+    await tx
+      .prepare(
+        'UPDATE cl_folders SET area = ?, path = ?, path_key = ?, updated_at = ? WHERE id = ?',
+      )
+      .bind(area, path, pathKey(path), now, id)
+      .run();
   }
   // Dua tahap: jalur dalam satu operasi dapat berantai (`a/b/x` -> `a/x` selagi `a/x` pindah), jadi semua kunci jalur
   // disisihkan dulu ke nilai yang tak mungkin dipakai nama berkas (`:`), baru diisi.
@@ -291,6 +307,7 @@ async function writeFiles(
   }
   const written = [
     ...plan.folderCreates.map((folder) => folder.path),
+    ...plan.folderMoves.map((folder) => folder.path),
     ...plan.fileUpdates.map((file) => file.path),
   ];
   for (const statement of folderFileGuardStmts(tx, written)) await statement.run();
@@ -329,12 +346,15 @@ async function writeFirmwares(
   }
 }
 
-/** Catatan audit pemindahan dan penghapusan: satu per berkas, satu untuk folder sasaran, satu per folder pilihan. */
+/**
+ * Catatan audit pemindahan dan penghapusan: satu per berkas dan satu per baris folder (termasuk subfolder dan folder yang
+ * dibuat otomatis), tiap catatan memakai id barisnya sendiri. Folder yang hanya tersirat di jalur berkas (tanpa baris)
+ * tidak punya id, jadi tidak dicatat tersendiri.
+ */
 async function writeOperationAudit(
   tx: DbTx,
   draft: Draft,
   plan: ClPlan,
-  operation: ClOperation,
   actor: ActorRef,
   now: string,
 ): Promise<void> {
@@ -363,14 +383,40 @@ async function writeOperationAudit(
       after: clFileSnapshot(update, revision),
     }).run();
   }
-  const created = await listFolders(tx);
-  const findFolder = (area: ClArea, path: string) =>
-    created.find((folder) => folder.area === area && pathKey(folder.path) === pathKey(path));
-  for (const picked of operation.type === 'move' ? (operation.createFolders ?? []) : []) {
-    const wanted = plan.folderCreates.find(
-      (folder) => folder.area === picked.area && pathKey(folder.path) === pathKey(picked.path),
+  const folderOf = (id: string) => {
+    const { area, path } = draft.state.folders.find((folder) => folder.id === id) as {
+      area: ClArea;
+      path: string;
+    };
+    return { area, path };
+  };
+  for (const id of plan.folderRemovals) {
+    const before = folderOf(id);
+    await writeAudit(tx, {
+      ...base,
+      action: 'countrylock.folder_remove',
+      target: before.path,
+      targetId: id,
+      before,
+      after: null,
+    }).run();
+  }
+  for (const { id, area, path } of plan.folderMoves) {
+    await writeAudit(tx, {
+      ...base,
+      action: 'countrylock.folder_move',
+      target: path,
+      targetId: id,
+      before: folderOf(id),
+      after: { area, path },
+    }).run();
+  }
+  if (plan.folderCreates.length === 0) return;
+  const stored = await listFolders(tx);
+  for (const { area, path } of plan.folderCreates) {
+    const folder = stored.find(
+      (item) => item.area === area && pathKey(item.path) === pathKey(path),
     );
-    const folder = wanted === undefined ? undefined : findFolder(wanted.area, wanted.path);
     if (folder === undefined) continue;
     await writeAudit(tx, {
       ...base,
@@ -381,39 +427,6 @@ async function writeOperationAudit(
       after: { area: folder.area, path: folder.path },
     }).run();
   }
-  const { target } = operation;
-  if (target.kind !== 'folder') return;
-  if (plan.folderRemovals.length === 0 && plan.fileUpdates.length === 0) return;
-  const key = pathKey(target.path);
-  const source = draft.state.folders.find(
-    (folder) => folder.area === target.area && pathKey(folder.path) === key,
-  );
-  const before = { area: target.area, path: source?.path ?? target.path };
-  if (operation.type === 'delete') {
-    await writeAudit(tx, {
-      ...base,
-      action: 'countrylock.folder_remove',
-      target: before.path,
-      targetId: source?.id ?? '',
-      before,
-      after: null,
-    }).run();
-    return;
-  }
-  const after = {
-    area: operation.toArea,
-    path: plan.preview.folderClash?.renamedTo ?? operation.toPath,
-  };
-  const stored = findFolder(after.area, after.path);
-  if (stored !== undefined) after.path = stored.path;
-  await writeAudit(tx, {
-    ...base,
-    action: 'countrylock.folder_move',
-    target: after.path,
-    targetId: source?.id ?? stored?.id ?? '',
-    before,
-    after,
-  }).run();
 }
 
 /**
@@ -439,7 +452,7 @@ export async function applyClOperation(
       const now = nowIso(env);
       await writeFiles(tx, draft, plan, actor, now);
       await writeFirmwares(tx, draft, plan, actor, now);
-      await writeOperationAudit(tx, draft, plan, input.operation, actor, now);
+      await writeOperationAudit(tx, draft, plan, actor, now);
       return {
         moved: plan.fileUpdates.length,
         removed: plan.fileRemovals.length,

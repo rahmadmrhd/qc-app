@@ -3,17 +3,21 @@ import {
   applyFolderCasing,
   areaOfRole,
   autoRenameClPath,
+  CL_FOLDERS_MESSAGE,
+  CL_PATH_MAX,
   CL_SETTINGS_FOLDER_MESSAGE,
   CL_TEXT_MAX_BYTES,
   type ClArea,
   type ClFileRole,
   type ClRouterFileRef,
+  exceedsFolderLimit,
   extractTempRefs,
   isReservedFolderPath,
   parentFolders,
   pathKey,
   routerChanges,
   SETTINGS_PATH,
+  validateClPath,
   validateNewClPath,
 } from '@shared/countrylock-bundle';
 import {
@@ -40,6 +44,8 @@ export interface ClPlanState {
     role: ClFileRole;
     kind: 'text' | 'binary';
     headRev: number;
+    /** sha256 revisi terbaru; hanya untuk menilai apakah isi di sebuah jalur router berganti. */
+    sha256: string;
     text: string | null;
   }[];
   folders: { id: string; area: ClArea; path: string }[];
@@ -53,8 +59,10 @@ export interface ClPlan {
   fileRemovals: string[];
   rewrites: { fileId: string; text: string; message: string }[];
   firmwareUpdates: { id: string; scriptPath: string | null }[];
-  /** Id baris folder yang dibuang. */
+  /** Id baris folder yang dibuang: dihapus, atau melebur ke folder tujuan. */
   folderRemovals: string[];
+  /** Baris folder yang dipindah atau diganti nama; id-nya tetap. */
+  folderMoves: { id: string; area: ClArea; path: string }[];
   folderCreates: { area: ClArea; path: string }[];
 }
 
@@ -75,6 +83,9 @@ const compareText = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 
 const byPath = (a: { path: string; id: string }, b: { path: string; id: string }): number =>
   compareText(pathKey(a.path), pathKey(b.path)) || compareText(a.id, b.id);
 const baseName = (path: string): string => path.slice(path.lastIndexOf('/') + 1);
+const folderPartOf = (path: string): string => parentFolders(path).at(-1) ?? '';
+const prefixKey = (segments: readonly string[], index: number): string =>
+  pathKey(segments.slice(0, index + 1).join('/'));
 const isUnder = (key: string, folderKey: string): boolean => key.startsWith(`${folderKey}/`);
 
 function emptyPlan(): ClPlan {
@@ -97,6 +108,7 @@ function emptyPlan(): ClPlan {
     rewrites: [],
     firmwareUpdates: [],
     folderRemovals: [],
+    folderMoves: [],
     folderCreates: [],
   };
 }
@@ -149,6 +161,20 @@ function resolveTarget(state: ClPlanState, target: ClOperationTarget): Target {
   return { files, folders, root: { area: target.area, path: row?.path ?? target.path } };
 }
 
+/**
+ * Galat aturan nama pada bagian `path` yang diperkenalkan operasi (spek §5.2): bagian yang `kept` (tidak diganti, atau
+ * folder yang sudah ada) tidak diperiksa dan baru ditahan saat Terbitkan. Panjang tetap dinilai atas seluruh jalur.
+ */
+function introducedNameProblem(path: string, kept: (index: number) => boolean): string | null {
+  if (path.length > CL_PATH_MAX) return validateClPath(path);
+  return validateNewClPath(
+    path
+      .split('/')
+      .map((segment, index) => (kept(index) ? 'x' : segment))
+      .join('/'),
+  );
+}
+
 // --- Dampak ke skrip, firmware, dan router -----------------------------------------------------------------------
 
 interface Change {
@@ -158,12 +184,12 @@ interface Change {
 }
 
 function routerRefs(
-  files: readonly { id: string; path: string; role: ClFileRole }[],
+  files: readonly { file: PlanFile; path: string; role: ClFileRole }[],
 ): ClRouterFileRef[] {
-  // Isi berkas router tak pernah diubah operasi ini, jadi identitas berkas sudah cukup sebagai pembanding.
+  // Isi berkas router tak pernah diubah operasi ini; sha256 membedakan jalur yang kini ditempati isi lain.
   return files
-    .filter((file) => file.role === 'router')
-    .map((file) => ({ fileId: file.id, path: file.path, sha256: '' }));
+    .filter((item) => item.role === 'router')
+    .map((item) => ({ fileId: item.file.id, path: item.path, sha256: item.file.sha256 }));
 }
 
 function revisionMessage(text: string, moves: ReadonlyMap<string, string>): string {
@@ -267,8 +293,8 @@ function addEffects(
   }
 
   plan.preview.routerWork = routerChanges(
-    routerRefs(state.files),
-    routerRefs(after.map((item) => ({ id: item.file.id, path: item.path, role: item.role }))),
+    routerRefs(state.files.map((file) => ({ file, path: file.path, role: file.role }))),
+    routerRefs(after),
   );
 
   if (routerTouched.length === 0) return;
@@ -297,12 +323,32 @@ function addEffects(
       oldPrefixes.add(change.file.path.split('/').slice(0, depth).join('/'));
     }
   }
+  /** Folder lama berkas router yang dipindah atau dihapus ('' = akar), untuk jalur yang disusun dari variabel. */
+  const touched = new Set([
+    ...routerTouched.map((change) => folderPartOf(change.file.path)),
+    ...oldPrefixes,
+  ]);
+  /** Bagian tetap rujukan ber-`$` (sebelum variabel pertama) berada di salah satu folder itu. */
+  const builtUnder = (ref: string): boolean => {
+    const segments = ref.split('/');
+    const fixed = segments
+      .slice(
+        0,
+        segments.findIndex((segment) => segment.includes('$')),
+      )
+      .join('/');
+    return [...touched].some((folder) =>
+      folder === '' ? fixed === '' : fixed === folder || isUnder(fixed, folder),
+    );
+  };
   for (const item of scripts) {
     if (item.file.role !== 'script') continue;
     for (const ref of extractTempRefs(item.file.text ?? '')) {
       if (existing.has(ref)) continue;
-      const underOld = [...oldPrefixes].some((prefix) => ref === prefix || isUnder(ref, prefix));
-      if (!underOld && !ref.includes('$')) continue;
+      const suspicious = ref.includes('$')
+        ? builtUnder(ref)
+        : [...oldPrefixes].some((prefix) => ref === prefix || isUnder(ref, prefix));
+      if (!suspicious) continue;
       plan.preview.warnings.push(
         `Periksa skrip ${item.path}: memuat /temp/${ref} tanpa berkas yang cocok`,
       );
@@ -334,11 +380,15 @@ function planDelete(state: ClPlanState, target: Target): ClPlan {
 
 interface Item {
   file: PlanFile;
+  /** Jalur tujuan yang diminta (penulisan folder sudah disesuaikan). */
+  requested: string;
   /** Jalur tujuan; sesudah bentrok diselesaikan = jalur akhir. */
   to: string;
   /** Bentrok yang belum dipilih: nama akhirnya belum diketahui. */
   pending: boolean;
 }
+
+const itemOf = (file: PlanFile, to: string): Item => ({ file, requested: to, to, pending: false });
 
 function planMove(state: ClPlanState, target: Target, operation: MoveOperation): ClPlan {
   const { toArea, toPath } = operation;
@@ -355,7 +405,7 @@ function planMove(state: ClPlanState, target: Target, operation: MoveOperation):
   const otherFolders = state.folders.filter((folder) => !movingFolders.has(folder.id));
   const fileByKey = new Map(otherFiles.map((file) => [pathKey(file.path), file]));
 
-  /** Penulisan folder yang berlaku per area: folder yang tidak ikut dipindah, lalu yang akan dibuat. */
+  /** Penulisan folder yang berlaku per area: folder yang tidak ikut dipindah, lalu yang akan ada. */
   const known: Record<ClArea, string[]> = { computer: [], router: [] };
   for (const folder of otherFolders) known[folder.area].push(folder.path);
 
@@ -370,6 +420,7 @@ function planMove(state: ClPlanState, target: Target, operation: MoveOperation):
     folderKeys.computer.has(key) || folderKeys.router.has(key);
 
   const creates = new Map<string, { area: ClArea; path: string }>();
+  const planned = (area: ClArea, key: string): boolean => creates.has(`${area}/${key}`);
   const addCreate = (area: ClArea, path: string): void => {
     for (const item of [...parentFolders(path), path]) {
       const key = pathKey(item);
@@ -378,8 +429,19 @@ function planMove(state: ClPlanState, target: Target, operation: MoveOperation):
       creates.set(`${area}/${key}`, { area, path: item });
     }
   };
-  const folderProblem = (path: string): string | null =>
-    validateNewClPath(path) ?? (isReservedFolderPath(path) ? CL_SETTINGS_FOLDER_MESSAGE : null);
+
+  /** Awalan `segments` sampai `index` sudah menjadi folder di `area`, atau sama dengan awalan tempat asal. */
+  const oldParent = (
+    area: ClArea,
+    segments: readonly string[],
+    index: number,
+    source: readonly string[] = [],
+  ): boolean => {
+    const key = prefixKey(segments, index);
+    return (
+      folderKeys[area].has(key) || (index < source.length - 1 && key === prefixKey(source, index))
+    );
+  };
 
   // Folder baru dari pemilih pohon, dibuat lebih dulu agar tujuan mengikuti penulisannya.
   const requested = [...(operation.createFolders ?? [])].sort(
@@ -392,12 +454,15 @@ function planMove(state: ClPlanState, target: Target, operation: MoveOperation):
       blockers.push(INTO_ITSELF_BLOCKER);
       continue;
     }
-    const problem = folderProblem(folder.path);
+    const cased = applyFolderCasing(folder.path, known[folder.area]);
+    const segments = cased.split('/');
+    const problem =
+      introducedNameProblem(cased, (index) => oldParent(folder.area, segments, index)) ??
+      (isReservedFolderPath(cased) ? CL_SETTINGS_FOLDER_MESSAGE : null);
     if (problem !== null) {
       blockers.push(`${folder.path}: ${problem}`);
       continue;
     }
-    const cased = applyFolderCasing(folder.path, known[folder.area]);
     addCreate(folder.area, cased);
     pickedFolders.push(cased);
   }
@@ -412,23 +477,42 @@ function planMove(state: ClPlanState, target: Target, operation: MoveOperation):
 
   const sourcePath = root?.path ?? (target.files[0] as PlanFile).path;
   const sourceArea = root?.area ?? areaOfRole((target.files[0] as PlanFile).role);
+  const sourceSegments = sourcePath.split('/');
   const cased = applyFolderCasing(toPath, known[toArea]);
   if (sourceArea === toArea && (toPath === sourcePath || cased === sourcePath)) {
     // Tujuan sama dengan tempat sekarang: hanya folder baru dari pemilih pohon (bila ada).
+    const fileKeys = new Set(state.files.map((file) => pathKey(file.path)));
+    for (const path of pickedFolders) {
+      if ([...parentFolders(path), path].some((item) => fileKeys.has(pathKey(item)))) {
+        blockers.push(`${path}: ${PATH_CLASH_MESSAGE}`);
+      }
+    }
+    if (exceedsFolderLimit(state.folders.length, creates.size)) blockers.push(CL_FOLDERS_MESSAGE);
     if (blockers.length > 0) return withheld(null, [], 0, blockers);
     const plan = emptyPlan();
     plan.folderCreates = [...creates.values()];
     return plan;
   }
 
+  /** Bagian jalur folder sasaran (sebanyak `segments`) yang tidak diperkenalkan operasi ini. */
+  const rootKept = (segments: readonly string[], index: number): boolean =>
+    index === segments.length - 1
+      ? baseName(cased) === baseName(sourcePath) ||
+        folderKeys[toArea].has(prefixKey(segments, index))
+      : oldParent(toArea, segments, index, sourceSegments);
+
   // Folder sasaran: bentrok folder, lalu jalur tiap folder dan berkas di dalamnya.
   let folderClash: ClPlan['preview']['folderClash'] = null;
+  const folderMoves: ClPlan['folderMoves'] = [];
+  const folderRemovals: string[] = [];
+  /** Jalur baru folder yang dipindah (bukan yang melebur ke folder tujuan). */
   const movedFolders: string[] = [];
+  let destination: string[] = [];
   let items: Item[];
   if (root === null) {
-    items = [{ file: target.files[0] as PlanFile, to: cased, pending: false }];
+    items = [itemOf(target.files[0] as PlanFile, cased)];
   } else {
-    let destination = cased;
+    let folder = cased;
     const key = pathKey(cased);
     const exists = folderKeys[toArea].has(key);
     const usedByFile = fileByKey.has(key);
@@ -436,8 +520,10 @@ function planMove(state: ClPlanState, target: Target, operation: MoveOperation):
       const canMerge = exists && !usedByFile;
       const renamed = autoRenameClPath(
         cased,
-        (candidate) =>
-          fileByKey.has(pathKey(candidate)) || folderKeys[toArea].has(pathKey(candidate)),
+        (candidate) => {
+          const other = pathKey(candidate);
+          return fileByKey.has(other) || folderKeys[toArea].has(other) || planned(toArea, other);
+        },
         true,
       );
       const wanted = operation.onFolderClash;
@@ -449,30 +535,47 @@ function planMove(state: ClPlanState, target: Target, operation: MoveOperation):
         renamedTo: choice === 'rename' ? renamed : null,
       };
       if (choice === null) {
-        const problem = validateNewClPath(toPath);
+        const segments = cased.split('/');
+        const problem = introducedNameProblem(cased, (index) => rootKept(segments, index));
         if (problem !== null) blockers.push(`${toPath}: ${problem}`);
         return withheld(folderClash, [], 1, blockers);
       }
-      if (choice === 'rename') destination = renamed;
+      if (choice === 'rename') folder = renamed;
       else {
-        destination =
-          otherFolders.find((folder) => folder.area === toArea && pathKey(folder.path) === key)
-            ?.path ?? cased;
+        folder =
+          otherFolders.find((item) => item.area === toArea && pathKey(item.path) === key)?.path ??
+          cased;
       }
     }
-    const depth = root.path.split('/').length;
+    destination = folder.split('/');
+    const depth = sourceSegments.length;
     const rebase = (path: string): string =>
-      applyFolderCasing([destination, ...path.split('/').slice(depth)].join('/'), known[toArea]);
+      applyFolderCasing([folder, ...path.split('/').slice(depth)].join('/'), known[toArea]);
+    const targetRows = new Set(
+      otherFolders.filter((item) => item.area === toArea).map((item) => pathKey(item.path)),
+    );
     // Urut jalur: induk selalu lebih dulu, sehingga penulisannya berlaku bagi turunannya.
-    const sources = target.folders.length > 0 ? target.folders : [{ path: root.path }];
-    for (const folder of sources) {
-      const next = rebase(folder.path);
+    const sources = target.folders.length > 0 ? target.folders : [{ id: '', path: root.path }];
+    for (const source of sources) {
+      const next = rebase(source.path);
       const nextKey = pathKey(next);
-      if (known[toArea].some((other) => pathKey(other) === nextKey)) continue;
+      if (targetRows.has(nextKey) || folderMoves.some((item) => pathKey(item.path) === nextKey)) {
+        if (source.id !== '') folderRemovals.push(source.id);
+        continue;
+      }
+      const parent = parentFolders(next).at(-1);
+      if (parent !== undefined) addCreate(toArea, parent);
       movedFolders.push(next);
-      addCreate(toArea, next);
+      if (source.id === '') {
+        addCreate(toArea, next);
+        continue;
+      }
+      // Baris lama dipakai (id tetap), juga bila folder yang sama baru saja dipilih untuk dibuat.
+      creates.delete(`${toArea}/${nextKey}`);
+      known[toArea] = [...known[toArea].filter((item) => pathKey(item) !== nextKey), next];
+      folderMoves.push({ id: source.id, area: toArea, path: next });
     }
-    items = target.files.map((file) => ({ file, to: rebase(file.path), pending: false }));
+    items = target.files.map((file) => itemOf(file, rebase(file.path)));
   }
 
   // Bentrok berkas.
@@ -486,6 +589,8 @@ function planMove(state: ClPlanState, target: Target, operation: MoveOperation):
     return (
       fileByKey.has(key) ||
       anyFolder(key) ||
+      planned('computer', key) ||
+      planned('router', key) ||
       wantedKeys.has(key) ||
       assigned.has(key) ||
       movedFolderKeys.has(key)
@@ -507,6 +612,7 @@ function planMove(state: ClPlanState, target: Target, operation: MoveOperation):
     const canOverwrite = reason === '';
     const wanted = operation.onFileClash?.[item.file.id];
     const choice = wanted === 'rename' || (wanted === 'overwrite' && canOverwrite) ? wanted : null;
+    if (wanted === 'overwrite' && !canOverwrite) blockers.push(`${item.to}: ${reason}`);
     const clash: Clash = {
       fileId: item.file.id,
       from: item.file.path,
@@ -543,7 +649,11 @@ function planMove(state: ClPlanState, target: Target, operation: MoveOperation):
     parentFolders(path).some((parent) => finalFileKeys.has(pathKey(parent)));
 
   for (const path of movedFolders) {
-    const problem = folderProblem(path);
+    const problem =
+      introducedNameProblem(
+        path,
+        (index) => index >= destination.length || rootKept(destination, index),
+      ) ?? (isReservedFolderPath(path) ? CL_SETTINGS_FOLDER_MESSAGE : null);
     if (problem !== null) blockers.push(`${path}: ${problem}`);
   }
   for (const path of [...movedFolders, ...pickedFolders]) {
@@ -554,7 +664,15 @@ function planMove(state: ClPlanState, target: Target, operation: MoveOperation):
 
   for (const item of changed) {
     const path = item.to;
-    let problem = validateNewClPath(path);
+    const segments = path.split('/');
+    const source = item.file.path.split('/');
+    // Akhiran "Nama otomatis" bukan nama baru: yang dinilai nama yang diminta (spek §7.8).
+    const sameName = baseName(item.requested) === baseName(item.file.path);
+    let problem = introducedNameProblem(path, (index) => {
+      // Isi folder yang dipindah: hanya bagian folder sasarannya yang bisa baru.
+      if (root !== null) return index >= destination.length || rootKept(destination, index);
+      return index === segments.length - 1 ? sameName : oldParent(toArea, segments, index, source);
+    });
     if (problem === null && !item.pending) {
       const isSettingsName = pathKey(path) === pathKey(SETTINGS_PATH);
       const underSettings = path.includes('/') && isReservedFolderPath(path);
@@ -565,12 +683,14 @@ function planMove(state: ClPlanState, target: Target, operation: MoveOperation):
       blockers.push(`${path}: ${problem}`);
       continue;
     }
-    const name = baseName(path);
-    const rejected = name === baseName(item.file.path) ? '' : clRejectName(name);
+    const rejected = sameName ? '' : clRejectName(baseName(path));
     if (rejected !== '') blockers.push(`${path} ditolak: ${rejected}`);
   }
   for (const item of changed) {
     for (const parent of parentFolders(item.to)) addCreate(toArea, parent);
+  }
+  if (exceedsFolderLimit(state.folders.length, creates.size - folderRemovals.length)) {
+    blockers.push(CL_FOLDERS_MESSAGE);
   }
 
   const unresolved = clashes.filter((clash) => clash.choice === null).length;
@@ -581,7 +701,8 @@ function planMove(state: ClPlanState, target: Target, operation: MoveOperation):
   const plan = emptyPlan();
   plan.preview.folderClash = folderClash;
   plan.preview.clashes = clashes;
-  plan.folderRemovals = target.folders.map((folder) => folder.id);
+  plan.folderRemovals = folderRemovals;
+  plan.folderMoves = folderMoves;
   plan.folderCreates = [...creates.values()];
   plan.fileRemovals = overwritten.map((file) => file.id);
   plan.preview.overwritten = overwritten.map((file) => ({
