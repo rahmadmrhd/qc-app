@@ -852,9 +852,9 @@ export type ClRouterChange =
 /**
  * Perubahan berkas router dari `previous` (bundel terbit terakhir; `null` = belum ada) ke `next` (spek 2026-12-04 §6.1).
  * Berkas dicocokkan menurut `fileId`; yang tak berpasangan dicocokkan menurut jalur (peka huruf besar/kecil, seperti di
- * router). Berkas lama yang hilang tetapi jalurnya kini ditempati berkas lain dilaporkan `replaced` pada jalur itu,
- * bukan `removed`, agar operator tidak menghapus berkas yang baru disalin. Pindah sekaligus isi berubah = dua butir.
- * Hasil urut menurut `path`.
+ * router). Berkas lama yang hilang tetapi jalurnya kini ditempati berkas lain tidak dilaporkan `removed`, agar operator
+ * tidak menghapus berkas yang baru disalin: jalur itu `replaced` bila isinya berbeda, dan tanpa butir bila sama (dari
+ * sisi router tak ada yang berubah). Pindah sekaligus isi berubah = dua butir. Hasil urut menurut `path`.
  */
 export function routerChanges(
   previous: readonly ClRouterFileRef[] | null,
@@ -886,10 +886,7 @@ export function routerChanges(
       removed.push(old.path);
       continue;
     }
-    const identityUnknown = old.fileId === '' || here.fileId === '';
-    if (covered.has(here) || !identityUnknown || old.sha256 !== here.sha256) {
-      replaced.add(here.path);
-    }
+    if (old.sha256 !== here.sha256) replaced.add(here.path);
     covered.add(here);
   }
   const changes: ClRouterChange[] = [

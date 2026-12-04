@@ -848,6 +848,16 @@ describe('routerChanges', () => {
     ]);
   });
 
+  test('dihapus lalu diunggah lagi dengan isi sama: router tidak berubah', () => {
+    expect(routerChanges([ref('1', 'a.npk', 'x')], [ref('2', 'a.npk', 'x')])).toEqual([]);
+  });
+
+  test('Timpa dengan isi sama: berkas tetap harus dipindah, tanpa "isi diganti"', () => {
+    expect(
+      routerChanges([ref('1', 'a.npk', 'x'), ref('2', 'b.npk', 'x')], [ref('2', 'a.npk', 'x')]),
+    ).toEqual([{ kind: 'moved', from: 'b.npk', path: 'a.npk' }]);
+  });
+
   test('jalur yang ditinggalkan lalu diisi berkas baru: pindah dan tambah', () => {
     expect(
       routerChanges([ref('1', 'a.npk', 'x')], [ref('1', 'os/a.npk', 'x'), ref('2', 'a.npk', 'n')]),
