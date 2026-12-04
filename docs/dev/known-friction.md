@@ -1,7 +1,7 @@
 # Hambatan developer yang belum diselesaikan
 
-Daftar jujur hal yang masih menyulitkan, per 2026-12-03. Nomor baris dapat bergeser. Hapus butir begitu diperbaiki, dan
-periksa ulang ke kode sebelum mengerjakannya.
+Daftar jujur hal yang masih menyulitkan, per 2026-12-03 (diperbarui 2026-12-04). Nomor baris dapat bergeser. Hapus
+butir begitu diperbaiki, dan periksa ulang ke kode sebelum mengerjakannya.
 
 Ukuran perkiraan: **K** (kecil, beberapa jam), **S** (sedang, 1-3 hari), **B** (besar, lebih dari itu).
 
