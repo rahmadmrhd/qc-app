@@ -11,10 +11,13 @@ import type { ClFolderDto, CreateClFolderInput } from '@shared/contract';
 import {
   applyFolderCasing,
   areaOfRole,
+  CL_FOLDERS_MESSAGE,
   CL_PATH_MAX,
   CL_SETTINGS_FOLDER_MESSAGE,
   type ClArea,
+  exceedsFolderLimit,
   isReservedFolderPath,
+  missingFolders,
   parentFolders,
   pathKey,
   validateNewClPath,
@@ -25,6 +28,7 @@ import {
   ensureFolderStmts,
   folderCasingGuardStmts,
   folderFileGuardStmts,
+  folderLimitGuardStmts,
   insertFolderStmt,
   listFiles,
   listFolders,
@@ -74,9 +78,42 @@ export async function assertNoFolderAt(env: Env, path: string, field: string): P
   }
 }
 
+/** Menolak penambahan folder yang melewati batas (spek §7.1); yang tak menambah folder selalu boleh. */
+export async function assertFolderRoom(
+  env: Env,
+  area: ClArea,
+  paths: readonly string[],
+  field: string,
+): Promise<void> {
+  const folders = await listFolders(env.DB);
+  if (exceedsFolderLimit(folders.length, missingFolders(paths, folders, area).length)) {
+    throw appError('VALIDATION', CL_FOLDERS_MESSAGE, { [field]: CL_FOLDERS_MESSAGE });
+  }
+}
+
 /**
- * Pernyataan `batch()` yang menjamin folder-folder `folders` ada di area itu dengan penulisan persis. Pasang sesudah
- * `pathLockStmt` (atau `pathClashGuardStmts`).
+ * Menjalankan penulisan yang dapat menambah folder `paths`: diperiksa dulu, dan penulis yang kalah balapan pada penjaga
+ * batas dijawab pesan batas, bukan "daftar berubah".
+ */
+export async function withFolderRoom<T>(
+  env: Env,
+  area: ClArea,
+  paths: readonly string[],
+  field: string,
+  write: () => Promise<T>,
+): Promise<T> {
+  await assertFolderRoom(env, area, paths, field);
+  try {
+    return await write();
+  } catch (error) {
+    await assertFolderRoom(env, area, paths, field);
+    throw error;
+  }
+}
+
+/**
+ * Pernyataan `batch()` yang menjamin folder-folder `folders` ada di area itu dengan penulisan persis, dalam batas jumlah
+ * folder. Pasang sesudah `pathLockStmt` (atau `pathClashGuardStmts`), dan jalankan `batch()`-nya lewat `withFolderRoom`.
  */
 export function requireFolderStmts(
   db: Preparer,
@@ -85,6 +122,7 @@ export function requireFolderStmts(
   now: string,
 ): DbStatement[] {
   return [
+    ...folderLimitGuardStmts(db, area, folders),
     ...ensureFolderStmts(db, area, folders, now),
     ...folderCasingGuardStmts(db, area, folders),
   ];
@@ -120,25 +158,28 @@ export async function createClFolder(
     createdAt: now,
     updatedAt: now,
   };
-  await batchGuarded(
-    env.DB,
-    [
-      pathLockStmt(env.DB),
-      ...requireFolderStmts(env.DB, input.area, parents, now),
-      insertFolderStmt(env.DB, folder),
-      ...folderFileGuardStmts(env.DB, chain),
-      writeAudit(env.DB, {
-        ts: now,
-        actor: actor.email,
-        action: 'countrylock.folder_create',
-        target: path,
-        targetId: folder.id,
-        before: null,
-        after: { area: folder.area, path: folder.path },
-      }),
-    ],
-    CL_CONFLICTS,
-    STALE_MESSAGE,
+  await withFolderRoom(env, input.area, [path], 'path', () =>
+    batchGuarded(
+      env.DB,
+      [
+        pathLockStmt(env.DB),
+        ...folderLimitGuardStmts(env.DB, input.area, chain),
+        ...requireFolderStmts(env.DB, input.area, parents, now),
+        insertFolderStmt(env.DB, folder),
+        ...folderFileGuardStmts(env.DB, chain),
+        writeAudit(env.DB, {
+          ts: now,
+          actor: actor.email,
+          action: 'countrylock.folder_create',
+          target: path,
+          targetId: folder.id,
+          before: null,
+          after: { area: folder.area, path: folder.path },
+        }),
+      ],
+      CL_CONFLICTS,
+      STALE_MESSAGE,
+    ),
   );
   return toFolderDto(folder);
 }

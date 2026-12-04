@@ -16,6 +16,7 @@ import {
 } from './folders-service';
 import { sha256Hex } from './hash';
 import { importCountryLock, validateImportCl } from './import-service';
+import { ensureFolderStmts } from './repo';
 import {
   finishClUpload,
   putClUploadChunk,
@@ -321,5 +322,106 @@ describe('folder bernama settings.json (spek 2026-12-04 §7.1)', () => {
     await seedClFile(env, { path: 'settings.json/x.cfg', role: 'router', text: 'a' });
     expect(await backfillClFolders(env)).toEqual({ inserted: 0 });
     expect(await listClFolders(env)).toEqual([]);
+  });
+});
+
+describe('batas 20 folder (spek 2026-12-04 §7.1)', () => {
+  const FULL = 'Paling banyak 20 folder';
+  /** Menyisipkan folder langsung, dibagi ke dua area (jauh lebih cepat daripada lewat layanan). */
+  async function fill(count: number) {
+    const names = Array.from({ length: count }, (_, index) => `f${String(index).padStart(2, '0')}`);
+    const half = Math.floor(count / 2);
+    const now = new Date(env.clock.now()).toISOString();
+    await env.DB.batch([
+      ...ensureFolderStmts(env.DB, 'computer', names.slice(0, half), now),
+      ...ensureFolderStmts(env.DB, 'router', names.slice(half), now),
+    ]);
+  }
+  const count = async () => (await listClFolders(env)).length;
+  const refused = async (write: Promise<unknown>) =>
+    expect(await errorOf(write)).toMatchObject({ code: 'VALIDATION', message: FULL });
+
+  test('gabungan kedua area, tiap tingkat dihitung satu', async () => {
+    await fill(19);
+    await refused(create('router', 'a/b'));
+    await create('router', 'z');
+    expect(await count()).toBe(20);
+    await refused(create('computer', 'y'));
+    expect(await count()).toBe(20);
+  });
+
+  test('folder yang lahir otomatis dari simpan, unggah, dan impor ikut dibatasi', async () => {
+    await seedBrand(env, 'Mikrotik');
+    const brandId = brandIdOf('Mikrotik');
+    await fill(20);
+    await refused(save('baru/x.rsc'));
+    await refused(upload('baru/x.npk'));
+    await refused(
+      importCountryLock(
+        env,
+        validateImportCl({
+          settings: settingsV2([{ brandId, driver: 'mikrotik' }]),
+          scripts: [{ path: 'baru/x.rsc', text: 'a', brandId }],
+          firmwares: [],
+        }),
+        ACTOR,
+      ),
+    );
+    expect(await paths()).toEqual([]);
+    expect(await count()).toBe(20);
+  });
+
+  test('unggahan yang dimulai sebelum penuh ditolak saat selesai', async () => {
+    await fill(19);
+    const session = await startClUpload(
+      env,
+      validateStartClUpload({
+        path: 'baru/x.npk',
+        role: 'router',
+        size: BYTES.length,
+        sha256: await sha256Hex(BYTES),
+      }),
+      ACTOR,
+    );
+    await putClUploadChunk(
+      env,
+      validateChunkClUpload({ id: session.uploadId, idx: '0', bytes: BYTES }),
+      ACTOR,
+    );
+    await create('computer', 'penuh');
+    await refused(finishClUpload(env, validateFinishClUpload({ id: session.uploadId }), ACTOR));
+    expect(await paths()).toEqual([]);
+  });
+
+  test('di atas batas dari pengisian awal: start tidak gagal, folder lama tetap bisa dipakai', async () => {
+    for (let index = 0; index < 22; index += 1) {
+      await seedClFile(env, { path: `lama${index}/a.rsc`, role: 'script', text: 'a' });
+    }
+    expect(await backfillClFolders(env)).toEqual({ inserted: 22 });
+    await save('lama1/baru.rsc');
+    await upload('akar.npk');
+    await refused(save('baru/x.rsc'));
+    await refused(create('computer', 'baru'));
+    expect(await count()).toBe(22);
+  });
+
+  test('balapan di 19: dua pembuatan serentak, tepat satu yang berhasil', async () => {
+    await fill(19);
+    const results = await Promise.allSettled([create('computer', 'satu'), create('router', 'dua')]);
+    expect(results.filter((result) => result.status === 'fulfilled')).toHaveLength(1);
+    const failed = results.find((result) => result.status === 'rejected');
+    expect((failed as PromiseRejectedResult).reason).toMatchObject({
+      code: 'VALIDATION',
+      message: FULL,
+    });
+    expect(await count()).toBe(20);
+  });
+
+  test('balapan di 19: dua simpan ke folder baru berbeda, tepat satu yang berhasil', async () => {
+    await fill(19);
+    const results = await Promise.allSettled([save('satu/a.rsc'), save('dua/b.rsc')]);
+    expect(results.filter((result) => result.status === 'fulfilled')).toHaveLength(1);
+    expect(await count()).toBe(20);
+    expect(await paths()).toHaveLength(1);
   });
 });

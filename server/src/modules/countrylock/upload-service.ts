@@ -27,7 +27,7 @@ import {
 import { clFileSnapshot } from './audit';
 import { storeBlob } from './blob-store';
 import { assertNoPathClash, assertRoomForNewFile, loadClFileDto } from './files-service';
-import { casedPath, requireFolderStmts } from './folders-service';
+import { assertFolderRoom, casedPath, requireFolderStmts, withFolderRoom } from './folders-service';
 import { sha256Hex } from './hash';
 import {
   advanceHeadStmt,
@@ -174,6 +174,7 @@ export async function startClUpload(
     await assertRoomForNewFile(env, 'path');
     path = await casedPath(env, 'router', input.path);
     await assertNoPathClash(env, path, 'path');
+    await assertFolderRoom(env, 'router', parentFolders(path), 'path');
   }
   const chunkBytes = options.chunkBytes ?? CL_CHUNK_BYTES;
   const now = nowIso(env);
@@ -377,6 +378,7 @@ export async function finishClUpload(
     await assertRoomForNewFile(env, 'path');
     path = await casedPath(env, 'router', session.path);
     await assertNoPathClash(env, path, 'path');
+    await assertFolderRoom(env, 'router', parentFolders(path), 'path');
   }
   // Biner disimpan LEBIH DULU: baris yang merujuknya tak pernah ada tanpa blob di Drive.
   if (text === null) await storeBlob(env, { sha256, bytes });
@@ -443,11 +445,14 @@ export async function finishClUpload(
     });
   }
   statements.push(audit);
-  await batchGuarded(
-    env.DB,
-    statements,
-    CL_CONFLICTS,
-    'Berkas sudah diubah orang lain. Muat ulang lalu coba lagi.',
+  const born = existing === null ? parentFolders(path) : [];
+  await withFolderRoom(env, 'router', born, 'path', () =>
+    batchGuarded(
+      env.DB,
+      statements,
+      CL_CONFLICTS,
+      'Berkas sudah diubah orang lain. Muat ulang lalu coba lagi.',
+    ),
   );
   return loadClFileDto(env, fileId);
 }

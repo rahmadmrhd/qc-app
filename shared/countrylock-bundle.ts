@@ -166,6 +166,36 @@ export function parentFolders(path: string): string[] {
   return segments.slice(1).map((_, index) => segments.slice(0, index + 1).join('/'));
 }
 
+/** Batas folder tersimpan: gabungan kedua area, tiap tingkat dihitung satu (spek 2026-12-04 §7.1). */
+export const CL_FOLDERS_MAX = 20;
+export const CL_FOLDERS_MESSAGE = `Paling banyak ${CL_FOLDERS_MAX} folder`;
+
+/** Folder pada `paths` (beserta induknya) yang belum tersimpan di `area`; tak peka huruf besar/kecil, tanpa duplikat. */
+export function missingFolders(
+  paths: readonly string[],
+  folders: readonly { area: ClArea; path: string }[],
+  area: ClArea,
+): string[] {
+  const known = new Set(
+    folders.filter((folder) => folder.area === area).map((folder) => pathKey(folder.path)),
+  );
+  const missing: string[] = [];
+  for (const path of paths) {
+    if (path === '') continue;
+    for (const folder of [...parentFolders(path), path]) {
+      if (known.has(pathKey(folder))) continue;
+      known.add(pathKey(folder));
+      missing.push(folder);
+    }
+  }
+  return missing;
+}
+
+/** Menambah `added` folder ke `total` melewati batas; yang tak menambah folder selalu boleh, juga di atas batas. */
+export function exceedsFolderLimit(total: number, added: number): boolean {
+  return added > 0 && total + added > CL_FOLDERS_MAX;
+}
+
 /**
  * Menulis bagian folder pada `path` mengikuti penulisan folder yang sudah ada (`folders` dari area yang sama), agar satu
  * folder tak punya dua penulisan huruf besar/kecil. Nama terakhir tak pernah diubah.

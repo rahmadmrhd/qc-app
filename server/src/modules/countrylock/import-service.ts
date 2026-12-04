@@ -24,7 +24,7 @@ import {
   validateClPath,
 } from '@shared/countrylock-bundle';
 import { hasControlChars } from '@shared/text';
-import { PATH_CLASH_MESSAGE, requireFolderStmts } from './folders-service';
+import { PATH_CLASH_MESSAGE, requireFolderStmts, withFolderRoom } from './folders-service';
 import { sha256Hex } from './hash';
 import {
   brandLiveGuardStmts,
@@ -457,7 +457,9 @@ export async function importCountryLock(
       },
     }),
   );
-  const results = await batchGuarded(env.DB, statements, CL_CONFLICTS, STALE_MESSAGE);
+  const results = await withFolderRoom(env, 'computer', parents, 'scripts', () =>
+    batchGuarded(env.DB, statements, CL_CONFLICTS, STALE_MESSAGE),
+  );
   // Hitungan jujur: hanya UPDATE yang benar-benar mengubah baris (penjaga `script_path IS NULL` dapat mengalahkan kita).
   result.firmwaresLinked = linkStatementIndexes.filter(
     (index) => (results[index]?.meta.changes ?? 0) > 0,

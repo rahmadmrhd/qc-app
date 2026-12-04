@@ -28,6 +28,7 @@ import {
   casedPath,
   PATH_CLASH_MESSAGE,
   requireFolderStmts,
+  withFolderRoom,
 } from './folders-service';
 import { sha256Hex } from './hash';
 import {
@@ -244,27 +245,29 @@ export async function saveClFile(
       createdAt: now,
       updatedAt: now,
     };
-    await batchGuarded(
-      env.DB,
-      [
-        ...brandLiveGuardStmts(env.DB, profileBrands),
-        ...pathClashGuardStmts(env.DB, [path]),
-        ...requireFolderStmts(env.DB, area, folders, now),
-        insertFileStmt(env.DB, file),
-        insertRevisionStmt(env.DB, revision),
-        ...folderFileGuardStmts(env.DB, [...folders, path]),
-        writeAudit(env.DB, {
-          ts: now,
-          actor: actor.email,
-          action: 'countrylock.file_save',
-          target: path,
-          targetId: id,
-          before: null,
-          after: clFileSnapshot(file, revision),
-        }),
-      ],
-      CL_CONFLICTS,
-      STALE_MESSAGE,
+    await withFolderRoom(env, area, folders, 'path', () =>
+      batchGuarded(
+        env.DB,
+        [
+          ...brandLiveGuardStmts(env.DB, profileBrands),
+          ...pathClashGuardStmts(env.DB, [path]),
+          ...requireFolderStmts(env.DB, area, folders, now),
+          insertFileStmt(env.DB, file),
+          insertRevisionStmt(env.DB, revision),
+          ...folderFileGuardStmts(env.DB, [...folders, path]),
+          writeAudit(env.DB, {
+            ts: now,
+            actor: actor.email,
+            action: 'countrylock.file_save',
+            target: path,
+            targetId: id,
+            before: null,
+            after: clFileSnapshot(file, revision),
+          }),
+        ],
+        CL_CONFLICTS,
+        STALE_MESSAGE,
+      ),
     );
     return loadDetail(env, id);
   }

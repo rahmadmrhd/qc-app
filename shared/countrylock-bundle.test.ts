@@ -7,6 +7,7 @@ import {
   CL_BINARY_MAX_BYTES,
   CL_CHUNK_BYTES,
   CL_FILES_MAX,
+  CL_FOLDERS_MAX,
   CL_NAME_MESSAGE,
   CL_PATH_MAX,
   CL_TEXT_MAX_BYTES,
@@ -15,9 +16,11 @@ import {
   canonicalHashInput,
   countryLockBrandOf,
   driverOf,
+  exceedsFolderLimit,
   extractPlaceholders,
   extractTempRefs,
   FIRMWARE_CODE_MAX,
+  missingFolders,
   PLACEHOLDER_NAMES,
   parentFolders,
   parseSettingsFile,
@@ -883,5 +886,29 @@ describe('routerChanges', () => {
     expect(routerChanges([ref('1', 'a.npk', 'x')], [ref('1', 'A.npk', 'x')])).toEqual([
       { kind: 'moved', from: 'a.npk', path: 'A.npk' },
     ]);
+  });
+});
+
+describe('batas folder (spek 2026-12-04 §7.1)', () => {
+  const stored = [
+    { area: 'computer' as const, path: 'MIKROTIK' },
+    { area: 'router' as const, path: 'os' },
+  ];
+
+  test('folder yang belum ada dihitung per tingkat, per area, tanpa beda huruf dan tanpa duplikat', () => {
+    expect(missingFolders(['mikrotik/a/b', 'MIKROTIK/a', 'os', ''], stored, 'computer')).toEqual([
+      'mikrotik/a',
+      'mikrotik/a/b',
+      'os',
+    ]);
+    expect(missingFolders(['OS', 'os/x'], stored, 'router')).toEqual(['os/x']);
+  });
+
+  test('hanya penambahan yang melewati batas yang ditolak', () => {
+    expect(CL_FOLDERS_MAX).toBe(20);
+    expect(exceedsFolderLimit(19, 1)).toBe(false);
+    expect(exceedsFolderLimit(19, 2)).toBe(true);
+    expect(exceedsFolderLimit(25, 0)).toBe(false);
+    expect(exceedsFolderLimit(25, 1)).toBe(true);
   });
 });

@@ -2,7 +2,7 @@ import { CAS_FAIL_SQL } from '@server/core/cas';
 import type { Db, DbStatement, Preparer } from '@server/core/db';
 import { newId } from '@server/core/id';
 import { liveWhere } from '@server/core/soft-delete';
-import { type ClArea, pathKey, SETTINGS_PATH } from '@shared/countrylock-bundle';
+import { CL_FOLDERS_MAX, type ClArea, pathKey, SETTINGS_PATH } from '@shared/countrylock-bundle';
 
 /**
  * Akses database modul Country Lock (`cl_*`, migrasi 0046). Penulisan memakai pernyataan siap-`batch()` (bersama audit)
@@ -321,6 +321,28 @@ export function ensureFolderStmts(
       .prepare(`${INSERT_FOLDER} ON DUPLICATE KEY UPDATE id = id`)
       .bind(...folderValues({ id: newId(), area, path, createdAt: now, updatedAt: now })),
   );
+}
+
+/**
+ * Penjaga batas folder (spek §7.1): gagal (`CAS_FAIL_SQL`) bila `chain` (semua folder yang harus ada di area itu, beserta
+ * induknya) akan menambah folder dan jumlahnya melewati `CL_FOLDERS_MAX`. Pasang sesudah `pathLockStmt` dan SEBELUM
+ * penyisipan folder. Pembacaannya mengunci (`FOR UPDATE`) agar melihat folder yang sudah di-commit penulis sebelumnya.
+ */
+export function folderLimitGuardStmts(
+  db: Preparer,
+  area: ClArea,
+  chain: readonly string[],
+): DbStatement[] {
+  const keys = [...new Set(chain.map(pathKey))];
+  if (keys.length === 0) return [];
+  const present = `COALESCE(SUM(area = ? AND path_key IN (${keys.map(() => '?').join(', ')})), 0)`;
+  return [
+    db
+      .prepare(
+        `SELECT CASE WHEN ? - ${present} <= 0 OR COUNT(*) + ? - ${present} <= ? THEN 1 ELSE ${CAS_FAIL_SQL} END AS guard_ok FROM cl_folders FOR UPDATE`,
+      )
+      .bind(keys.length, area, ...keys, keys.length, area, ...keys, CL_FOLDERS_MAX),
+  ];
 }
 
 /**
