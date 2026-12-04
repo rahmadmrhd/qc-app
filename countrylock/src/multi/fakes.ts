@@ -186,6 +186,10 @@ export function createFakePorts() {
     events,
     advance,
     settle,
+    /** Jam maju tanpa membangunkan `sleep` (meniru PC tidur); `sleep` yang lewat waktu baru bangun pada `advance`. */
+    jump(ms: number): void {
+      time += ms;
+    },
     get time() {
       return time;
     },

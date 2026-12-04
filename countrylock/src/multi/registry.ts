@@ -13,8 +13,14 @@ export interface DeviceRecord {
   model: string;
   serial: string;
   country: string;
-  /** Indeks kredensial yang sedang dicoba (0 = default, i = antrean[i-1]). Sandinya TIDAK disimpan di sini. */
-  credentialIndex: number;
+  /** ID kredensial yang sedang dicoba (0 = default, selain itu ID entri antrean). Sandinya TIDAK disimpan di sini. */
+  credentialId: number;
+  /** Pembacaan terakhir dengan `credentialId` selesai tanpa penolakan: entri itu dipegang perangkat ini dan tak dibuang. */
+  credentialHeld: boolean;
+  /** Entri yang sedang dipakai atau ditelusuri sudah dibuang: habisnya antrean bukan berarti semua ditolak. */
+  credentialLost: boolean;
+  /** Antrean habis sesudah ada entri yang dibuang; tidak dicoba ulang sampai ada pemicu. */
+  credentialsLapsed: boolean;
   /** Semua kredensial sudah dicoba pada sesi IP ini; tidak dicoba ulang sampai ada pemicu. */
   credentialsExhausted: boolean;
   /** Serial sudah ada di draft (Auto Inject melewatinya; inject manual tetap boleh). */
@@ -23,6 +29,8 @@ export interface DeviceRecord {
   injectedThisSession: boolean;
   /** Terakhir terlihat di lease (ms, jam engine). */
   lastSeenAt: number;
+  /** Ping atau pembacaan berhasil terakhir yang menyambung bukti sebelumnya (ms); 0 = belum ada. */
+  aliveAt: number;
   log: string[];
 }
 
@@ -40,11 +48,15 @@ export function newDevice(mac: string, ip: string, now: number): DeviceRecord {
     model: '',
     serial: '',
     country: '',
-    credentialIndex: 0,
+    credentialId: 0,
+    credentialHeld: false,
+    credentialLost: false,
+    credentialsLapsed: false,
     credentialsExhausted: false,
     alreadyRegistered: false,
     injectedThisSession: false,
     lastSeenAt: now,
+    aliveAt: 0,
     log: [],
   };
 }
@@ -71,7 +83,10 @@ function clone(device: DeviceRecord): DeviceRecord {
 function resetToWaiting(device: DeviceRecord): void {
   device.status = 'waiting';
   device.message = MSG_WAITING;
-  device.credentialIndex = 0;
+  device.credentialId = 0;
+  device.credentialHeld = false;
+  device.credentialLost = false;
+  device.credentialsLapsed = false;
   device.credentialsExhausted = false;
 }
 

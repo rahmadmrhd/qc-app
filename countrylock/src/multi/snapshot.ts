@@ -64,7 +64,7 @@ export function toDeviceDto(d: DeviceRecord): MultiDeviceDto {
     alreadyRegistered: d.alreadyRegistered,
     injectedThisSession: d.injectedThisSession,
     log: [...d.log],
-    credentialSource: credentialSource(d.credentialIndex),
+    credentialSource: credentialSource(d.credentialId),
   };
 }
 
