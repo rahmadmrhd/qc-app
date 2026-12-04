@@ -12,7 +12,9 @@ import {
   applyFolderCasing,
   areaOfRole,
   CL_PATH_MAX,
+  CL_SETTINGS_FOLDER_MESSAGE,
   type ClArea,
+  isReservedFolderPath,
   parentFolders,
   pathKey,
   validateNewClPath,
@@ -94,7 +96,9 @@ export async function createClFolder(
   input: CreateClFolderInput,
   actor: ActorRef,
 ): Promise<ClFolderDto> {
-  const problem = validateNewClPath(input.path);
+  const problem =
+    validateNewClPath(input.path) ??
+    (isReservedFolderPath(input.path) ? CL_SETTINGS_FOLDER_MESSAGE : null);
   if (problem !== null) throw appError('VALIDATION', problem, { path: problem });
   const path = await casedPath(env, input.area, input.path);
   const parents = parentFolders(path);
@@ -154,7 +158,12 @@ export async function backfillClFolders(env: Env): Promise<{ inserted: number }>
     const area = areaOfRole(file.role);
     for (const parent of parentFolders(applyFolderCasing(file.path, known[area]))) {
       const key = pathKey(parent);
-      if (fileKeys.has(key) || known[area].some((path) => pathKey(path) === key)) continue;
+      if (
+        isReservedFolderPath(parent) ||
+        fileKeys.has(key) ||
+        known[area].some((path) => pathKey(path) === key)
+      )
+        continue;
       known[area].push(parent);
       missing.push({ area, path: parent });
     }

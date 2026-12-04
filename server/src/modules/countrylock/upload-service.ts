@@ -24,12 +24,7 @@ import {
 } from '@shared/countrylock-bundle';
 import { clFileSnapshot } from './audit';
 import { storeBlob } from './blob-store';
-import {
-  assertNewFileName,
-  assertNoPathClash,
-  assertRoomForNewFile,
-  loadClFileDto,
-} from './files-service';
+import { assertNoPathClash, assertRoomForNewFile, loadClFileDto } from './files-service';
 import { casedPath, requireFolderStmts } from './folders-service';
 import { sha256Hex } from './hash';
 import {
@@ -45,7 +40,7 @@ import {
   insertRevisionStmt,
   pathClashGuardStmts,
 } from './repo';
-import { decodeClText } from './text-content';
+import { assertNewFileName, clContentProblem, decodeClText } from './text-content';
 import { settingsRoleProblem } from './validate';
 
 const NOT_FOUND_MESSAGE = 'Sesi unggah tidak ditemukan';
@@ -310,8 +305,8 @@ function closeSessionStmts(env: Env, sessionId: string, now: string) {
  * Merakit potongan, memeriksa jumlah/ukuran/sha256, lalu membuat berkas (revisi 1) atau revisi baru. Jenis berkas BARU
  * ditentukan isinya (spek 2026-12-04 §7.6): teks disimpan di basis data, selain itu biner di Drive (tak diunggah ulang
  * bila sha256 sudah ada). Pengganti mengikuti jenis berkas yang ada: berkas biner tetap biner; berkas teks hanya menerima
- * isi teks. Isi sama dengan revisi terbaru = no-op. Ukuran/sha256 tak cocok, atau isi bukan teks untuk berkas teks, =
- * `VALIDATION` dan sesi ditandai `aborted` (potongan dibuang; mulai sesi baru). `finish` ulang pada sesi selesai
+ * isi teks. Isi sama dengan revisi terbaru = no-op. Ukuran/sha256 tak cocok, isi baru yang ditolak (§7.8), atau isi bukan
+ * teks untuk berkas teks, = `VALIDATION` dan sesi ditandai `aborted` (potongan dibuang; mulai sesi baru). `finish` ulang pada sesi selesai
  * mengembalikan berkas yang sama.
  */
 export async function finishClUpload(
@@ -351,6 +346,12 @@ export async function finishClUpload(
       'Sesi unggah sudah diselesaikan',
     );
     return loadClFileDto(env, existing.id);
+  }
+
+  const rejected = clContentProblem(bytes);
+  if (rejected !== null) {
+    await abortSession(env, session.id);
+    throw appError('VALIDATION', rejected, { path: rejected });
   }
 
   // `null` = disimpan sebagai biner.

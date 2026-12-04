@@ -848,3 +848,10 @@ export function routerUsedBy(
   }
   return new Map([...used].map(([path, codes]) => [path, [...codes].sort()]));
 }
+
+export const CL_SETTINGS_FOLDER_MESSAGE = `Nama ${SETTINGS_PATH} hanya untuk berkas pengaturan`;
+
+/** Folder tak boleh berjalur `settings.json` (juga sebagai induk): nama itu milik berkas pengaturan (spek §7.1). */
+export function isReservedFolderPath(path: string): boolean {
+  return pathKey(path.split('/')[0] ?? '') === pathKey(SETTINGS_PATH);
+}

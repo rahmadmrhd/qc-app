@@ -426,3 +426,17 @@ describe('rute REST clImport.run', () => {
     expect(denied.error?.code).toBe('FORBIDDEN');
   });
 });
+
+describe('berkas yang ditolak pada impor (spek 2026-12-04 §7.8, penjaga server)', () => {
+  test.each([
+    [{ path: 'mikrotik/logo.png', text: ':put a', brandId: MIKROTIK }, 'berkas gambar .png'],
+    [{ path: 'mikrotik/isi.rsc', text: '%PDF-1.7\n', brandId: MIKROTIK }, 'isinya PDF'],
+  ])('berkas baru ditolak VALIDATION dan tak ada yang tersimpan', async (script, reason) => {
+    const failure = await errorOf(
+      importCountryLock(env, payload({ scripts: [script], firmwares: [] }), ACTOR),
+    );
+    expect(failure.code).toBe('VALIDATION');
+    expect(failure.message).toBe(`${script.path}: Berkas ditolak: ${reason}`);
+    expect(await listClFiles(env)).toEqual([]);
+  });
+});

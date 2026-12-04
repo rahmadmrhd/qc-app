@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, test } from 'bun:test';
+import { seedClBinaryFile } from '@server-test/countrylock-files';
 import { createTestEnv, type TestEnv } from '@server-test/test-env';
 import {
   CL_BINARY_MAX_BYTES,
@@ -367,5 +368,64 @@ describe('aturan nama berkas baru pada unggahan (spek 2026-12-04 §5)', () => {
     await removeClFile(env, { id }, OWNER);
     expect((await errorOf(finish(session))).code).toBe('VALIDATION');
     expect(await listClFiles(env)).toEqual([]);
+  });
+});
+
+describe('berkas yang ditolak pada unggahan (spek 2026-12-04 §7.8)', () => {
+  const PDF = new TextEncoder().encode('%PDF-1.7\n\u0000isi');
+
+  async function send(path: string, bytes: Uint8Array) {
+    const session = await start(path, bytes, OWNER, 64);
+    await chunk(session.uploadId, 0, bytes);
+    return session.uploadId;
+  }
+
+  const sessionStates = async () =>
+    (await env.DB.prepare('SELECT state FROM cl_uploads').all<{ state: string }>()).results.map(
+      (row) => row.state,
+    );
+
+  test('mulai unggah berkas baru bernama terlarang ditolak, tanpa sesi', async () => {
+    for (const [path, reason] of [
+      ['foto.png', 'berkas gambar .png'],
+      ['hotspot/._boot.cfg', 'berkas sistem komputer'],
+    ] as const) {
+      const error = await errorOf(start(path, DATA));
+      expect(error.code).toBe('VALIDATION');
+      expect(error.message).toBe(`Berkas ditolak: ${reason}`);
+    }
+    expect(await sessionStates()).toEqual([]);
+  });
+
+  test('selesai unggah berisi PDF berekstensi .cfg ditolak dan sesinya dibatalkan', async () => {
+    const id = await send('dokumen.cfg', PDF);
+    const error = await errorOf(finish(id));
+    expect(error.code).toBe('VALIDATION');
+    expect(error.message).toBe('Berkas ditolak: isinya PDF');
+    expect(await sessionStates()).toEqual(['aborted']);
+    expect(await listClFiles(env)).toEqual([]);
+    expect(driveUploads()).toHaveLength(0);
+  });
+
+  test('mengganti isi dengan isi terlarang ditolak; revisi lama bertahan', async () => {
+    const file = await finish(await send('a.npk', DATA));
+    expect((await errorOf(finish(await send('a.npk', PDF)))).message).toBe(
+      'Berkas ditolak: isinya PDF',
+    );
+    expect(await clFileHistory(env, { id: file.id })).toHaveLength(1);
+  });
+
+  test('mengganti isi berkas lama yang namanya terlarang tetap boleh', async () => {
+    const file = await finish(await send('lama.npk', DATA));
+    await env.DB.prepare('UPDATE cl_files SET path = ?, path_key = ? WHERE id = ?')
+      .bind('lama.png', 'lama.png', file.id)
+      .run();
+    const updated = await finish(await send('lama.png', Uint8Array.from([0, 9, 9])));
+    expect(updated).toMatchObject({ id: file.id, headRev: 2, path: 'lama.png' });
+  });
+
+  test('isi yang sama dengan revisi tersimpan bukan isi baru: tetap no-op walau terlarang', async () => {
+    const id = await seedClBinaryFile(env, { path: 'lama.bin', revisions: [PDF] });
+    expect(await finish(await send('lama.bin', PDF))).toMatchObject({ id, headRev: 1 });
   });
 });

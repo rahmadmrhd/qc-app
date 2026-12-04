@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, test } from 'bun:test';
 import { app } from '@server/app';
 import { nowOf } from '@server/core/env';
-import { seedClBinaryFile } from '@server-test/countrylock-files';
+import { seedClBinaryFile, seedClFile } from '@server-test/countrylock-files';
 import { settingsV2Json } from '@server-test/countrylock-settings';
 import { brandIdOf, seedBrand } from '@server-test/item-fixtures';
 import { createTestEnv, type TestEnv } from '@server-test/test-env';
@@ -360,5 +360,17 @@ describe('berkas menurut sha256', () => {
     const old = await get(`/files/${scriptSha}`, auth);
     expect(old.status).toBe(200);
     expect(new TextDecoder().decode(await readBytes(old))).toBe(SCRIPT);
+  });
+});
+
+describe('berkas lama yang kini terlarang (spek 2026-12-04 §7.8)', () => {
+  test('tidak menghalangi Terbitkan dan tetap terunduh', async () => {
+    await publishBundle();
+    await seedClFile(env, { path: 'hotspot/logo.png', role: 'router', text: 'lama' });
+    await publishClBundle(env, validatePublishClBundle({ note: 'dengan logo' }), ACTOR);
+    expect(await (await get('/manifest', auth)).text()).toContain('hotspot/logo.png');
+    const res = await get(`/files/${await sha256Hex('lama')}`, auth);
+    expect(res.status).toBe(200);
+    expect(new TextDecoder().decode(await readBytes(res))).toBe('lama');
   });
 });

@@ -5,7 +5,7 @@ import { settingsV2 } from '@server-test/countrylock-settings';
 import { brandIdOf, seedBrand } from '@server-test/item-fixtures';
 import { restCall } from '@server-test/rest-call';
 import { createTestEnv, type TestEnv } from '@server-test/test-env';
-import type { ClArea } from '@shared/countrylock-bundle';
+import { CL_SETTINGS_FOLDER_MESSAGE, type ClArea } from '@shared/countrylock-bundle';
 import { listClFiles, removeClFile, saveClFile } from './files-service';
 import { listClFirmwares, saveClFirmware, validateSaveClFirmware } from './firmware-service';
 import {
@@ -289,5 +289,28 @@ describe('rute REST clFolders', () => {
     expect(audit.results).toHaveLength(1);
     expect(audit.results[0]?.target).toBe('MIKROTIK');
     expect(audit.results[0]?.target_id).toHaveLength(26);
+  });
+});
+
+describe('folder bernama settings.json (spek 2026-12-04 §7.1)', () => {
+  test.each(['settings.json', 'Settings.JSON/isi'])(
+    'membuat folder %s ditolak VALIDATION',
+    async (path) => {
+      for (const area of ['computer', 'router'] as const) {
+        const failure = await create(area, path).then(
+          () => null,
+          (error: { code?: string; message: string }) => error,
+        );
+        expect(failure?.code).toBe('VALIDATION');
+        expect(failure?.message).toBe(CL_SETTINGS_FOLDER_MESSAGE);
+      }
+      expect(await listClFolders(env)).toEqual([]);
+    },
+  );
+
+  test('backfill tidak membuat folder settings.json dari berkas lama', async () => {
+    await seedClFile(env, { path: 'settings.json/x.cfg', role: 'router', text: 'a' });
+    expect(await backfillClFolders(env)).toEqual({ inserted: 0 });
+    expect(await listClFolders(env)).toEqual([]);
   });
 });

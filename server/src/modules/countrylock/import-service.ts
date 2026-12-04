@@ -22,7 +22,6 @@ import {
   pathKey,
   SETTINGS_PATH,
   validateClPath,
-  validateNewClPath,
 } from '@shared/countrylock-bundle';
 import { hasControlChars } from '@shared/text';
 import { PATH_CLASH_MESSAGE, requireFolderStmts } from './folders-service';
@@ -41,6 +40,7 @@ import {
   liveBrandNames,
   pathClashGuardStmts,
 } from './repo';
+import { clContentProblem, newClFileProblem } from './text-content';
 import { hasForbiddenControl, settingsRoleProblem } from './validate';
 
 const FIRMWARES_MAX = 200;
@@ -270,10 +270,12 @@ export async function importCountryLock(
       }
       continue;
     }
-    // Hanya berkas yang akan DIBUAT yang kena aturan nama baru; berkas lama bernama sama sudah dilewati di atas.
-    const nameProblem = validateNewClPath(file.path);
-    if (nameProblem !== null) {
-      const message = `${file.path}: ${nameProblem}`;
+    // Hanya berkas yang akan DIBUAT yang diperiksa; berkas lama bernama sama sudah dilewati di atas. Web menyaring berkas
+    // yang ditolak sebelum mengirim, jadi ini penjaga terakhir.
+    const problem =
+      newClFileProblem(file.path) ?? clContentProblem(new TextEncoder().encode(file.text));
+    if (problem !== null) {
+      const message = `${file.path}: ${problem}`;
       throw appError('VALIDATION', message, { scripts: message });
     }
     const path = applyFolderCasing(file.path, folderCasing);

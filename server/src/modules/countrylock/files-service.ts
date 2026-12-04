@@ -21,7 +21,6 @@ import {
   parentFolders,
   parseSettingsFile,
   pathKey,
-  validateNewClPath,
 } from '@shared/countrylock-bundle';
 import { clFileSnapshot } from './audit';
 import {
@@ -52,6 +51,7 @@ import {
   pathClashGuardStmts,
   removeFileStmt,
 } from './repo';
+import { assertAcceptedContent, assertNewFileName } from './text-content';
 import { loadRouterUsage } from './usage';
 import { settingsRoleProblem } from './validate';
 
@@ -181,12 +181,6 @@ export async function assertRoomForNewFile(env: Env, field: string): Promise<voi
   }
 }
 
-/** Aturan nama baru (spek 2026-12-04 §5) di tiap jalur yang MEMBUAT berkas; berkas yang sudah ada tak diperiksa. */
-export function assertNewFileName(path: string, field: string): void {
-  const problem = validateNewClPath(path);
-  if (problem !== null) throw appError('VALIDATION', problem, { [field]: problem });
-}
-
 /**
  * Menolak jalur berkas BARU yang bentrok berkas-lawan-folder dengan berkas hidup lain (`os` saat `os/boot.cfg` ada, atau
  * `os/boot.cfg/x`) atau sejalur dengan folder tersimpan, tak peka huruf besar/kecil: draf seperti itu tak dapat menjadi
@@ -212,7 +206,8 @@ export async function saveClFile(
 ): Promise<ClFileDetailDto> {
   const profileBrands = await checkTextRules(env, input.path, input.role, input.text);
   const sha256 = await sha256Hex(input.text);
-  const size = new TextEncoder().encode(input.text).length;
+  const bytes = new TextEncoder().encode(input.text);
+  const size = bytes.length;
   const message = input.message ?? '';
   const existing = await getFileByPath(env.DB, input.path);
 
@@ -220,6 +215,7 @@ export async function saveClFile(
     if (input.baseSeq !== undefined)
       throw staleError('Berkas sudah dihapus. Muat ulang daftar berkas.');
     assertNewFileName(input.path, 'path');
+    assertAcceptedContent(bytes, 'path');
     await assertRoomForNewFile(env, 'path');
     const area = areaOfRole(input.role);
     const path = await casedPath(env, area, input.path);
@@ -296,6 +292,7 @@ export async function saveClFile(
   const head = await getRevision(env.DB, existing.id, existing.headRev);
   if (head === null) throw staleError(STALE_MESSAGE);
   if (head.sha256 === sha256) return loadDetail(env, existing.id);
+  assertAcceptedContent(bytes, 'path');
 
   const now = nowIso(env);
   const revision: ClRevisionRecord = {

@@ -3,7 +3,11 @@ import { seedClFile } from '@server-test/countrylock-files';
 import { settingsV1Json, settingsV2Json } from '@server-test/countrylock-settings';
 import { brandIdOf, seedBrand } from '@server-test/item-fixtures';
 import { createTestEnv, type TestEnv } from '@server-test/test-env';
-import { CL_FILES_MAX, CL_NAME_MESSAGE } from '@shared/countrylock-bundle';
+import {
+  CL_FILES_MAX,
+  CL_NAME_MESSAGE,
+  CL_SETTINGS_FOLDER_MESSAGE,
+} from '@shared/countrylock-bundle';
 import {
   clFileHistory,
   getClFile,
@@ -366,5 +370,48 @@ describe('aturan nama berkas baru (spek 2026-12-04 §5)', () => {
     const id = await seedClFile(env, { path: 'a b.rsc', role: 'script', text: 'lama' });
     const saved = await save({ path: 'a b.rsc', text: 'baru', baseSeq: 1 });
     expect(saved).toMatchObject({ id, headRev: 2, text: 'baru' });
+  });
+});
+
+describe('berkas yang ditolak (spek 2026-12-04 §7.8)', () => {
+  test('berkas teks BARU bernama gambar ditolak VALIDATION, di area mana pun', async () => {
+    for (const [path, role] of [
+      ['hotspot/logo.png', 'router'],
+      ['foto.JPG', 'script'],
+    ] as const) {
+      const error = await errorOf(save({ path, role }));
+      expect(error.code).toBe('VALIDATION');
+      expect(error.message).toStartWith('Berkas ditolak: berkas gambar .');
+    }
+    expect(await listClFiles(env)).toEqual([]);
+  });
+
+  test('isi yang dikenali sebagai PDF ditolak, sebagai berkas baru maupun revisi baru', async () => {
+    const fresh = await errorOf(save({ path: 'baru.cfg', text: '%PDF-1.7\n' }));
+    expect(fresh.message).toBe('Berkas ditolak: isinya PDF');
+    const first = await save({ path: 'a.rsc', text: 'satu' });
+    const next = await errorOf(save({ path: 'a.rsc', text: '%PDF-1.7\n', baseSeq: 1 }));
+    expect(next.code).toBe('VALIDATION');
+    expect(await clFileHistory(env, { id: first.id })).toHaveLength(1);
+    expect(await listClFiles(env)).toHaveLength(1);
+  });
+
+  test('berkas lama yang namanya terlarang tetap terbaca dan isinya tetap bisa diubah', async () => {
+    const id = await seedClFile(env, { path: 'hotspot/logo.png', role: 'router', text: 'lama' });
+    expect((await getClFile(env, { id })).text).toBe('lama');
+    const saved = await save({
+      path: 'hotspot/logo.png',
+      role: 'router',
+      text: 'baru',
+      baseSeq: 1,
+    });
+    expect(saved).toMatchObject({ id, headRev: 2, text: 'baru' });
+  });
+
+  test('berkas baru di bawah jalur settings.json ditolak walau settings.json belum ada', async () => {
+    const error = await errorOf(save({ path: 'Settings.json/x.cfg', role: 'router' }));
+    expect(error.code).toBe('VALIDATION');
+    expect(error.message).toBe(CL_SETTINGS_FOLDER_MESSAGE);
+    expect(await listClFiles(env)).toEqual([]);
   });
 });
