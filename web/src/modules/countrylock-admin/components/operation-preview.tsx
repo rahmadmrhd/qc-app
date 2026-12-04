@@ -46,8 +46,10 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 function Lines({ items }: { items: readonly string[] }) {
   return (
     <ul className="space-y-1">
-      {items.map((item) => (
-        <li key={item} className="break-all">
+      {items.map((item, index) => (
+        // Dua baris dapat bertuliskan sama (mis. label firmware kembar), jadi posisinya ikut menjadi kunci.
+        // biome-ignore lint/suspicious/noArrayIndexKey: daftar hanya-baca yang diganti utuh tiap pratinjau
+        <li key={`${index}:${item}`} className="break-all">
           {item}
         </li>
       ))}

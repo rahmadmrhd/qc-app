@@ -30,6 +30,7 @@ import {
   useQueryClient,
 } from '@tanstack/react-query';
 import { api } from '@/lib/api';
+import { ApiError } from '@/lib/api/api-error';
 import { firmwareOptionKeys } from '@/modules/item/queries';
 
 /**
@@ -230,6 +231,10 @@ export function useApplyClOperation() {
   const after = useAfterFilesChange();
   return useMutation({
     mutationFn: (input: ApplyClOperationInput) => api('clOps.apply', input),
+    onError: (error) => {
+      // Sasarannya sudah tak ada: daftar yang tampil sudah usang.
+      if (error instanceof ApiError && error.code === 'NOT_FOUND') after();
+    },
     onSuccess: (_result, { operation }) => {
       if (operation.type === 'delete' && operation.target.kind === 'file') {
         client.removeQueries({ queryKey: clKeys.file(operation.target.id) });

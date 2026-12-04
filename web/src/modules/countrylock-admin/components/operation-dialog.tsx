@@ -23,7 +23,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { ApiError } from '@/lib/api/api-error';
 import { describeError } from '@/lib/api/describe-error';
-import { baseNameOf, filesUnder, folderOf, joinPath } from '../lib/file-tree';
+import { baseNameOf, filesUnder, folderOf, joinPath, renameProblem } from '../lib/file-tree';
 import { AREA_LABELS } from '../lib/labels';
 import {
   filesQueryOptions,
@@ -56,9 +56,11 @@ const VERBS: Record<OperationIntent['type'], { title: string; apply: string; don
   delete: { title: 'Hapus', apply: 'Hapus', done: 'dihapus' },
 };
 
+const OUTDATED_CODES: readonly string[] = ['CONFLICT', 'VALIDATION', 'NOT_FOUND'];
+
 /** Penerapan ditolak karena keadaan sudah lain dari pratinjaunya: pratinjau harus dihitung ulang. */
 function isOutdated(error: unknown): boolean {
-  return error instanceof ApiError && (error.code === 'CONFLICT' || error.code === 'VALIDATION');
+  return error instanceof ApiError && OUTDATED_CODES.includes(error.code);
 }
 
 /**
@@ -96,9 +98,15 @@ function OperationSteps({
   const [outdated, setOutdated] = useState<string | null>(null);
 
   const newName = name.trim();
-  const nameProblem = /[/\\]/.test(newName)
-    ? 'Nama tidak boleh memuat garis miring; pakai Pindah'
-    : null;
+  const nameProblem =
+    intent.type === 'rename'
+      ? renameProblem(
+          files.data ?? [],
+          folders.data ?? [],
+          { kind: intent.target.kind, area: intent.area, path: intent.path },
+          newName,
+        )
+      : null;
   const destination: Place | null =
     intent.type === 'rename'
       ? newName === '' || newName === baseNameOf(intent.path) || nameProblem !== null
@@ -237,7 +245,7 @@ function OperationSteps({
 
   const review = (
     <div className="min-w-0 space-y-4">
-      {outdated === null ? null : (
+      {outdated === null || preview.isError ? null : (
         <Alert color="warning">
           <AlertDescription>{outdated}</AlertDescription>
         </Alert>
@@ -259,7 +267,8 @@ function OperationSteps({
           Menghitung pratinjau…
         </p>
       ) : null}
-      {data === undefined || operation === null ? null : (
+      {/* Pratinjau lama tidak ditampilkan bila yang baru gagal dihitung, mis. sasarannya sudah tak ada. */}
+      {data === undefined || preview.isError || operation === null ? null : (
         <OperationPreview
           preview={data}
           operation={operation}

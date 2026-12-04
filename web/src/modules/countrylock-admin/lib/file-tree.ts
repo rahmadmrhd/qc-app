@@ -2,6 +2,7 @@ import type { ClFileDto, ClFolderDto } from '@shared/contract';
 import {
   areaOfRole,
   CL_FOLDERS_MESSAGE,
+  CL_PATH_MAX,
   CL_SETTINGS_FOLDER_MESSAGE,
   type ClArea,
   exceedsFolderLimit,
@@ -10,6 +11,7 @@ import {
   parentFolders,
   pathKey,
   SETTINGS_PATH,
+  validateClPath,
   validateNewClPath,
 } from '@shared/countrylock-bundle';
 import { CL_REJECT_PREFIX, clRejectName } from '@shared/countrylock-reject';
@@ -304,6 +306,35 @@ export function newNameProblem(name: string, path: string): string | null {
   if (path.includes('/') && isReservedFolderPath(path)) return CL_SETTINGS_FOLDER_MESSAGE;
   const rejected = clRejectName(name);
   return rejected === '' ? null : `${CL_REJECT_PREFIX}${rejected}`;
+}
+
+/**
+ * Alasan nama baru `name` pada "Ganti nama" ditolak, atau `null`. Seperti di server (spek §5.2), hanya yang berubah
+ * diperiksa: nama yang tetap tak ditegur, dan folder yang sudah ada (digabung) tak diperiksa lagi. Daftar tolak hanya
+ * mengenai nama berkas.
+ */
+export function renameProblem(
+  files: readonly ClFileDto[],
+  folders: readonly ClFolderDto[],
+  subject: { kind: 'file' | 'folder'; area: FileArea; path: string },
+  name: string,
+): string | null {
+  if (name === '' || name === baseNameOf(subject.path)) return null;
+  if (name.includes('/') || name.includes('\\')) {
+    return 'Nama tidak boleh memuat garis miring; pakai Pindah';
+  }
+  const next = joinPath(folderOf(subject.path), name);
+  if (next.length > CL_PATH_MAX) return validateClPath(next);
+  if (subject.kind === 'file') {
+    const invalid = validateNewClPath(name);
+    if (invalid !== null) return invalid;
+    const rejected = clRejectName(name);
+    return rejected === '' ? null : `${CL_REJECT_PREFIX}${rejected}`;
+  }
+  const merges =
+    pathKey(next) !== pathKey(subject.path) &&
+    folderList(files, folders, subject.area).some((other) => pathKey(other) === pathKey(next));
+  return merges ? null : validateNewClPath(name);
 }
 
 /** Alasan berkas BARU `path` ditolak, atau `null`: namanya (`newNameProblem`) atau bentrok dengan bundel (`pathProblem`). */

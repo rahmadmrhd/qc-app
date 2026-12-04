@@ -1,4 +1,5 @@
 import type { ClFileDto, ClFolderDto } from '@shared/contract';
+import { CL_NAME_MESSAGE } from '@shared/countrylock-bundle';
 import type { ClOperation, ClOperationPreviewDto } from '@shared/countrylock-operations';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -190,6 +191,67 @@ describe('OperationDialog: ganti nama', () => {
       within(dialog).getByText('Nama tidak boleh memuat garis miring; pakai Pindah'),
     ).toBeTruthy();
     expect(button(dialog, 'Lihat pratinjau').disabled).toBe(true);
+  });
+
+  async function typeName(intent: OperationIntent, value: string) {
+    await open(intent);
+    const dialog = await screen.findByRole('dialog');
+    const name = within(dialog).getByLabelText(/^Nama baru/);
+    await userEvent.clear(name);
+    await userEvent.type(name, value);
+    return dialog;
+  }
+
+  test.each([
+    ['a b.cfg', CL_NAME_MESSAGE],
+    ['foto.png', 'Berkas ditolak: berkas gambar .png'],
+    ['x'.repeat(198), 'Nama berkas maksimal 200 karakter'],
+  ])(
+    'nama baru %s diberi tahu di bawah isian dan tidak dapat dipratinjau',
+    async (value, message) => {
+      const dialog = await typeName(renameBoot, value);
+      expect(within(dialog).getByText(message)).toBeTruthy();
+      expect(button(dialog, 'Lihat pratinjau').disabled).toBe(true);
+    },
+  );
+
+  test('nama lama yang melanggar tidak ditegur selama belum diubah', async () => {
+    files.push(file('l', 'os/logo lama.png', { role: 'router', kind: 'binary' }));
+    await open({
+      type: 'rename',
+      target: { kind: 'file', id: 'l' },
+      area: 'router',
+      path: 'os/logo lama.png',
+    });
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).queryByText(CL_NAME_MESSAGE)).toBeNull();
+    expect(within(dialog).queryByText(/^Berkas ditolak/)).toBeNull();
+    const name = within(dialog).getByLabelText(/^Nama baru/);
+    await userEvent.clear(name);
+    await userEvent.type(name, 'logo.png');
+    expect(within(dialog).getByText('Berkas ditolak: berkas gambar .png')).toBeTruthy();
+  });
+
+  test('nama folder tidak terkena daftar tolak berkas; nama folder yang sudah ada tidak diperiksa lagi', async () => {
+    folders.push(folder('computer', 'lama sekali'));
+    const dialog = await typeName(
+      {
+        type: 'rename',
+        target: { kind: 'folder', area: 'computer', path: 'MIKROTIK' },
+        area: 'computer',
+        path: 'MIKROTIK',
+      },
+      'foto.png',
+    );
+    expect(within(dialog).queryByText(/^Berkas ditolak/)).toBeNull();
+    expect(button(dialog, 'Lihat pratinjau').disabled).toBe(false);
+    const name = within(dialog).getByLabelText(/^Nama baru/);
+    await userEvent.clear(name);
+    await userEvent.type(name, 'Lama Sekali');
+    await waitFor(() => expect(button(dialog, 'Lihat pratinjau').disabled).toBe(false));
+    expect(within(dialog).queryByText(CL_NAME_MESSAGE)).toBeNull();
+    await userEvent.type(name, ' baru');
+    expect(within(dialog).getByText(CL_NAME_MESSAGE)).toBeTruthy();
   });
 
   test('rename folder kosong: baris folder kosong tampil walau tak ada berkas yang berpindah', async () => {
@@ -599,6 +661,36 @@ describe('OperationDialog: hasil pratinjau', () => {
       await within(dialog).findByText('Masih ada nama bentrok yang belum dipilih'),
     ).toBeTruthy();
     await waitFor(() => expect(callsOf('clOps.preview').length).toBe(before + 2));
+  });
+
+  test('sasaran hilang saat diterapkan: pratinjau lama dibuang, terapkan nonaktif, daftar dimuat ulang', async () => {
+    let gone = false;
+    previewOf = () => {
+      if (gone) throw new ApiError('NOT_FOUND', 'Berkas tidak ditemukan', 'r4');
+      return oneMove();
+    };
+    await open(moveBoot);
+    const dialog = await previewMoveToRouterRoot();
+    await within(dialog).findByText('os/boot.cfg → boot.cfg');
+    gone = true;
+    applyError = new ApiError('NOT_FOUND', 'Berkas tidak ditemukan', 'r4');
+    const lists = callsOf('clFiles.list').length;
+    await userEvent.click(button(dialog, 'Pindahkan'));
+    expect(await within(dialog).findByText('Berkas tidak ditemukan')).toBeTruthy();
+    await waitFor(() => expect(within(dialog).queryByText('os/boot.cfg → boot.cfg')).toBeNull());
+    expect(button(dialog, 'Pindahkan').disabled).toBe(true);
+    await waitFor(() => expect(callsOf('clFiles.list').length).toBeGreaterThan(lists));
+    expect(onDone).not.toHaveBeenCalled();
+  });
+
+  test('baris bertuliskan sama tampil semua tanpa kunci kembar', async () => {
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    previewOf = () => preview({ ...oneMove(), warnings: ['Peringatan sama', 'Peringatan sama'] });
+    await open(moveBoot);
+    const dialog = await previewMoveToRouterRoot();
+    expect(await within(dialog).findAllByText('Peringatan sama')).toHaveLength(2);
+    expect(errors.mock.calls.filter((call) => String(call[0]).includes('same key'))).toEqual([]);
+    errors.mockRestore();
   });
 
   test('pratinjau yang gagal dimuat: pesan dan Coba lagi; tombol terapkan nonaktif', async () => {
