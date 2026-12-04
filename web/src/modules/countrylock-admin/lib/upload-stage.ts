@@ -9,6 +9,9 @@ import {
   CL_TEXT_MAX_BYTES,
   type ClIssue,
   exceedsFolderLimit,
+  hasForbiddenControl,
+  hiddenCharLine,
+  hiddenCharMessage,
   isClTextContent,
   isReservedFolderPath,
   missingFolders,
@@ -47,6 +50,8 @@ export interface StagedFile {
   file: File | null;
   /** Isi teks; `null` = biner. */
   text: string | null;
+  /** Biner hanya karena karakter tersembunyi: baris pertama yang memuatnya (agar area Komputer dapat menyebutnya). */
+  hiddenLine?: number;
   /** Pilihan pengguna bila namanya bentrok; '' = belum dipilih (Lewati). */
   resolve: UploadChoice | '';
 }
@@ -242,7 +247,10 @@ export function planUploadStage(
       continue;
     }
     if (area === 'computer' && item.text === null) {
-      row.reason = 'Area Komputer hanya berisi teks';
+      row.reason =
+        item.hiddenLine === undefined
+          ? 'Area Komputer hanya berisi teks'
+          : hiddenCharMessage(item.hiddenLine);
       continue;
     }
     if (path.includes('/') && isReservedFolderPath(path)) {
@@ -453,16 +461,18 @@ async function rejectionOf(file: File): Promise<string> {
   return /^(image|video|audio)\//.test(file.type) ? `dikenali peramban sebagai ${file.type}` : '';
 }
 
-/** Isi teks menurut aturan server (§7.6), BOM dipertahankan; `null` = biner. */
-async function textOf(file: File): Promise<string | null> {
-  if (file.size > CL_TEXT_MAX_BYTES) return null;
+/** Isi teks menurut aturan server (§7.6), BOM dipertahankan; `text: null` = biner. */
+async function textOf(file: File): Promise<Pick<StagedFile, 'text' | 'hiddenLine'>> {
+  if (file.size > CL_TEXT_MAX_BYTES) return { text: null };
   try {
     const text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(
       await file.arrayBuffer(),
     );
-    return isClTextContent(text, file.size) ? text : null;
+    if (isClTextContent(text, file.size)) return { text };
+    const line = hasForbiddenControl(text) ? null : hiddenCharLine(text);
+    return line === null ? { text: null } : { text: null, hiddenLine: line };
   } catch {
-    return null;
+    return { text: null };
   }
 }
 
@@ -514,7 +524,7 @@ export async function readStagedFiles(
       name: file.name,
       size: file.size,
       file,
-      text: await textOf(file),
+      ...(await textOf(file)),
       resolve: '',
     });
   }

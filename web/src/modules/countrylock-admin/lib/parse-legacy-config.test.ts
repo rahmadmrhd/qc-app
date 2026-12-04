@@ -377,3 +377,24 @@ describe('batas 20 folder pada impor', () => {
     expect(run(stored(20), new Set(['MIKROTIK/a.rsc'])).blockers).toEqual([]);
   });
 });
+
+describe('skrip impor berkarakter tersembunyi (spek 2026-12-04 §7.10)', () => {
+  const config = JSON.stringify({
+    server: { ip: '10.0.0.2', interfaceBridge: 'br' },
+    mikrotik: { folder: 'MIKROTIK', firmware: { A: { label: 'A', file: 'a.rsc' } } },
+  });
+  const files = [{ path: 'a.rsc', text: ':put 1\n:put \u200B2' }];
+
+  test('tidak diimpor dan didaftar beserta barisnya', () => {
+    const result = parseLegacyConfig(config, files, IDS);
+    expect(result.request?.scripts).toEqual([]);
+    expect(result.problems).toContain(
+      'Berkas MIKROTIK/a.rsc ditolak (Baris 2 memuat karakter tersembunyi); tidak diimpor',
+    );
+  });
+
+  test('berkas yang sudah ada di draf dilewati server, jadi tidak diperiksa', () => {
+    const result = parseLegacyConfig(config, files, IDS, new Set(['MIKROTIK/a.rsc']));
+    expect(result.request?.scripts).toHaveLength(1);
+  });
+});

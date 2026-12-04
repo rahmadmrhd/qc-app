@@ -290,3 +290,17 @@ describe('ScriptDraftDialog', () => {
     expect(saveCalls()[0]?.[1]).toMatchObject({ path: 'a.rsc' });
   });
 });
+
+describe('ScriptDraftDialog: karakter tersembunyi (spek 2026-12-04 §7.10)', () => {
+  test('tidak disimpan; barisnya disebut', async () => {
+    const dialog = await open();
+    await userEvent.type(nameInput(dialog), 'x.rsc');
+    await userEvent.type(editor(dialog), 'a{Enter}b\u200B');
+    await userEvent.click(dialog.getByRole('button', { name: 'Simpan' }));
+    // Disebut oleh ringkasan peringatan skrip dan oleh galat simpan.
+    await waitFor(() =>
+      expect(dialog.getAllByText('Baris 2 memuat karakter tersembunyi')).toHaveLength(2),
+    );
+    expect(apiMock.mock.calls.some((call) => call[0] === 'clFiles.save')).toBe(false);
+  });
+});

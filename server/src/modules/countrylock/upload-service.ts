@@ -50,7 +50,7 @@ const NOT_FOUND_MESSAGE = 'Sesi unggah tidak ditemukan';
 /** Jalur unggahan (selalu Router jump) sudah dipakai berkas peran lain: sebut area pemakainya. */
 const otherAreaMessage = (role: ClRole): string =>
   `Nama sudah dipakai di area ${CL_AREA_LABELS[areaOfRole(role)]}`;
-const NOT_TEXT_MESSAGE = `Berkas ini berkas teks; penggantinya harus teks UTF-8 tanpa karakter kontrol, maksimal ${CL_TEXT_MAX_BYTES / 1024} KB`;
+const NOT_TEXT_MESSAGE = `Berkas ini berkas teks; penggantinya harus teks UTF-8 tanpa karakter kontrol atau karakter tersembunyi, maksimal ${CL_TEXT_MAX_BYTES / 1024} KB`;
 const SHA256_PATTERN = /^[0-9a-f]{64}$/;
 const IDX_PATTERN = /^\d{1,6}$/;
 const MAX_ID_LENGTH = 100;

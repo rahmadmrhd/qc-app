@@ -440,3 +440,23 @@ describe('berkas yang ditolak pada impor (spek 2026-12-04 §7.8, penjaga server)
     expect(await listClFiles(env)).toEqual([]);
   });
 });
+
+describe('impor skrip berkarakter tersembunyi (spek 2026-12-04 §7.10)', () => {
+  test('ditolak dengan nama berkas dan barisnya, tanpa menulis apa pun', async () => {
+    const failure = await errorOf(
+      importCountryLock(
+        env,
+        payload({
+          scripts: [{ path: 'mikrotik/AC.rsc', text: 'a\nb\u007F', brandId: MIKROTIK }],
+          firmwares: [],
+        }),
+        ACTOR,
+      ),
+    );
+    expect(failure).toMatchObject({
+      code: 'VALIDATION',
+      message: 'mikrotik/AC.rsc: Baris 2 memuat karakter tersembunyi',
+    });
+    expect(await listClFiles(env)).toEqual([]);
+  });
+});

@@ -17,6 +17,7 @@ import { UploadDialog, type UploadRequest } from './upload-dialog';
  * (mis. sesaat setelah Simpan, sebelum draf dimuat ulang).
  */
 const LIVE_CODES: ReadonlySet<string> = new Set([
+  'SCRIPT_HIDDEN_CHAR',
   'PLACEHOLDER_UNKNOWN',
   'TEMP_REF_MISSING',
   'ARP_FLUSH_GLOBAL',

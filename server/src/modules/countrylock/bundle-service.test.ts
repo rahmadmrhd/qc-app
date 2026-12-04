@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, test } from 'bun:test';
 import { newId } from '@server/core/id';
 import { seedRole, seedUser } from '@server-test/access-fixtures';
+import { seedClFile } from '@server-test/countrylock-files';
 import {
   seedRawSettingsFile,
   settingsV1Json,
@@ -782,5 +783,19 @@ describe('folder kosong dan bundel (spek 2026-12-04 §7.1)', () => {
       'os/lain.cfg',
       'settings.json',
     ]);
+  });
+});
+
+describe('terbit dengan skrip berkarakter tersembunyi (spek 2026-12-04 §7.10)', () => {
+  test('ditolak dengan menyebut berkas dan baris', async () => {
+    await validDraft();
+    await seedClFile(env, { path: 'mikrotik/lama.rsc', role: 'script', text: ':put 1\n\u007F' });
+    expect((await clDraft(env)).issues).toContainEqual({
+      severity: 'error',
+      code: 'SCRIPT_HIDDEN_CHAR',
+      path: 'mikrotik/lama.rsc',
+      message: 'Baris 2 memuat karakter tersembunyi',
+    });
+    expect((await errorOf(publish())).code).toBe('CONFLICT');
   });
 });

@@ -7,6 +7,8 @@ import {
   type ClProfile,
   type ClSettings,
   exceedsFolderLimit,
+  hiddenCharLine,
+  hiddenCharMessage,
   isReservedFolderPath,
   missingFolders,
   pathKey,
@@ -249,9 +251,11 @@ function scriptPlacer(
   const decide = (from: string, file: LegacyScriptFile): string | null => {
     let to = from;
     if (!existingKeys.has(pathKey(from))) {
+      const hidden = hiddenCharLine(file.text);
       const rejected =
         clRejectName(baseName(from)) ||
-        clRejectContent(file.head ?? new TextEncoder().encode(file.text.slice(0, 64)));
+        clRejectContent(file.head ?? new TextEncoder().encode(file.text.slice(0, 64))) ||
+        (hidden === null ? '' : hiddenCharMessage(hidden));
       if (rejected !== '') {
         report.problems.push(`Berkas ${from} ditolak (${rejected}); tidak diimpor`);
         return null;

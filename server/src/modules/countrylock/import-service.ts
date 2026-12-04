@@ -17,6 +17,8 @@ import {
   CL_TEXT_MAX_BYTES,
   type ClIssue,
   FIRMWARE_CODE_MAX,
+  hiddenCharLine,
+  hiddenCharMessage,
   parentFolders,
   parseSettingsFile,
   pathKey,
@@ -272,8 +274,11 @@ export async function importCountryLock(
     }
     // Hanya berkas yang akan DIBUAT yang diperiksa; berkas lama bernama sama sudah dilewati di atas. Web menyaring berkas
     // yang ditolak sebelum mengirim, jadi ini penjaga terakhir.
+    const hidden = file.role === 'script' ? hiddenCharLine(file.text) : null;
     const problem =
-      newClFileProblem(file.path) ?? clContentProblem(new TextEncoder().encode(file.text));
+      newClFileProblem(file.path) ??
+      clContentProblem(new TextEncoder().encode(file.text)) ??
+      (hidden === null ? null : hiddenCharMessage(hidden));
     if (problem !== null) {
       const message = `${file.path}: ${problem}`;
       throw appError('VALIDATION', message, { scripts: message });

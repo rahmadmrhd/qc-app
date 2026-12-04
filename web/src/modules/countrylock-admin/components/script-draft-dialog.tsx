@@ -1,5 +1,5 @@
 import type { ClFileDto } from '@shared/contract';
-import { CL_TEXT_MAX_BYTES } from '@shared/countrylock-bundle';
+import { CL_TEXT_MAX_BYTES, hiddenCharLine, hiddenCharMessage } from '@shared/countrylock-bundle';
 import { useQuery } from '@tanstack/react-query';
 import { type FormEvent, useEffect, useRef, useState } from 'react';
 import { FieldError } from '@/components/field-error';
@@ -151,6 +151,11 @@ export function ScriptDraftDialog({
     setNameError(problem);
     setError(null);
     if (problem !== null) return;
+    const hidden = hiddenCharLine(text);
+    if (hidden !== null) {
+      setError(hiddenCharMessage(hidden));
+      return;
+    }
     if (staged !== undefined) {
       if (new TextEncoder().encode(text).length > CL_TEXT_MAX_BYTES) {
         setError(`Isi melebihi ${CL_TEXT_MAX_BYTES / 1024} KB`);

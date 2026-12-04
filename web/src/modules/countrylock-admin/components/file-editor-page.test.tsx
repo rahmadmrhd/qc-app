@@ -354,3 +354,20 @@ describe('FileEditorPage: panel rujukan skrip', () => {
     expect(screen.queryByRole('region', { name: 'Rujukan dan peringatan skrip' })).toBeNull();
   });
 });
+
+describe('FileEditorPage: karakter tersembunyi (spek 2026-12-04 §7.10)', () => {
+  test.each(['script', 'router'] as const)(
+    'berkas %s yang memuatnya tidak dapat disimpan sampai dibersihkan',
+    async (role) => {
+      current = detail({ role, text: 'satu\u007F' });
+      await page();
+      await userEvent.type(await editor(), '!');
+      const save = () => screen.getByRole('button', { name: 'Simpan' }) as HTMLButtonElement;
+      expect(screen.getAllByText('Baris 1 memuat karakter tersembunyi').length).toBeGreaterThan(0);
+      expect(save().disabled).toBe(true);
+      await userEvent.clear(await editor());
+      await userEvent.type(await editor(), 'bersih');
+      await waitFor(() => expect(save().disabled).toBe(false));
+    },
+  );
+});

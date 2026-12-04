@@ -4,7 +4,7 @@
 // `crypto`, DOM, atau `fetch`; sha256 dihitung pemanggil (server, web, desktop), modul ini hanya membentuk stringnya.
 
 import { normalizeKey } from './items';
-import { hasControlChars } from './text';
+import { BIDI_RANGES, hasControlChars } from './text';
 
 /** Batas isi berkas teks (skrip, pengaturan) per revisi. */
 export const CL_TEXT_MAX_BYTES = 200 * 1024;
@@ -133,13 +133,53 @@ export function hasForbiddenControl(text: string): boolean {
   return false;
 }
 
+const BOM = 0xfeff;
+
+/**
+ * Karakter tersembunyi (spek 2026-12-04 §7.10): DEL, kontrol C1, pengatur arah teks, dan karakter tanpa lebar. `U+FEFF`
+ * di awal berkas (BOM) dikecualikan oleh `hiddenCharLine`.
+ */
+const HIDDEN_RANGES: readonly (readonly [number, number])[] = [
+  [0x7f, 0x9f],
+  ...BIDI_RANGES,
+  [0x200b, 0x200d],
+  [0x2060, 0x2060],
+  [BOM, BOM],
+];
+
+const isHidden = (code: number): boolean =>
+  HIDDEN_RANGES.some(([from, to]) => code >= from && code <= to);
+
+/** Pola semua karakter tersembunyi, agar editor menampilkannya sebagai tanda yang terlihat. */
+export function hiddenCharPattern(): RegExp {
+  const escaped = (code: number) => `\\u${code.toString(16).padStart(4, '0')}`;
+  const body = HIDDEN_RANGES.map(([from, to]) =>
+    from === to ? escaped(from) : `${escaped(from)}-${escaped(to)}`,
+  ).join('');
+  return new RegExp(`[${body}]`);
+}
+
+/** Nomor baris (mulai 1) karakter tersembunyi pertama, atau `null`. BOM di awal berkas bukan temuan. */
+export function hiddenCharLine(text: string): number | null {
+  let line = 1;
+  for (let i = 0; i < text.length; i++) {
+    const code = text.charCodeAt(i);
+    if (code === 0x0a || (code === 0x0d && text.charCodeAt(i + 1) !== 0x0a)) line += 1;
+    else if (isHidden(code) && !(i === 0 && code === BOM)) return line;
+  }
+  return null;
+}
+
+export const hiddenCharMessage = (line: number): string =>
+  `Baris ${line} memuat karakter tersembunyi`;
+
 /**
  * Aturan "berkas teks" (spek 2026-12-04 §7.6) atas isi yang sudah terbukti UTF-8 sah: tanpa karakter kontrol selain tab,
- * LF, dan CR, dan ukuran aslinya (`size`, byte) tak melebihi `CL_TEXT_MAX_BYTES`. Ekstensi berkas tidak dipakai. Pemanggil
+ * LF, dan CR, tanpa karakter tersembunyi (§7.10), dan ukuran aslinya (`size`, byte) tak melebihi `CL_TEXT_MAX_BYTES`. Ekstensi berkas tidak dipakai. Pemanggil
  * yang membaca byte wajib memakai pembaca UTF-8 fatal yang mempertahankan BOM, agar isinya tersimpan sama persis.
  */
 export function isClTextContent(text: string, size: number): boolean {
-  return size <= CL_TEXT_MAX_BYTES && !hasForbiddenControl(text);
+  return size <= CL_TEXT_MAX_BYTES && !hasForbiddenControl(text) && hiddenCharLine(text) === null;
 }
 
 /** Kunci perbandingan nama jalur (huruf kecil) untuk mendeteksi bentrok huruf besar/kecil. */
@@ -570,6 +610,8 @@ export interface ScriptAnalysis {
   tempRefs: string[];
   /** Ada `/ip arp remove [find]` tanpa filter alamat. */
   arpFlushGlobal: boolean;
+  /** Baris pertama yang memuat karakter tersembunyi (spek 2026-12-04 §7.10), atau `null`. */
+  hiddenLine: number | null;
 }
 
 export function analyzeScript(text: string): ScriptAnalysis {
@@ -578,11 +620,13 @@ export function analyzeScript(text: string): ScriptAnalysis {
     placeholders: extractPlaceholders(text).map((name) => ({ name, known: known.has(name) })),
     tempRefs: extractTempRefs(text),
     arpFlushGlobal: flushesArpGlobally(text),
+    hiddenLine: hiddenCharLine(text),
   };
 }
 
 /**
- * Temuan satu skrip dari hasil `analyzeScript`: `PLACEHOLDER_UNKNOWN` (error), `TEMP_REF_MISSING` (error; rujukan
+ * Temuan satu skrip dari hasil `analyzeScript`: `SCRIPT_HIDDEN_CHAR` (error; karakter tersembunyi), `PLACEHOLDER_UNKNOWN`
+ * (error), `TEMP_REF_MISSING` (error; rujukan
  * `/temp/<jalur>` bukan jalur LENGKAP berkas router mana pun di `routerPaths`, peka huruf besar/kecil), dan
  * `ARP_FLUSH_GLOBAL` (warning).
  */
@@ -592,6 +636,14 @@ export function scriptIssues(
   routerPaths: ReadonlySet<string>,
 ): ClIssue[] {
   const issues: ClIssue[] = [];
+  if (analysis.hiddenLine !== null) {
+    issues.push({
+      severity: 'error',
+      code: 'SCRIPT_HIDDEN_CHAR',
+      path,
+      message: hiddenCharMessage(analysis.hiddenLine),
+    });
+  }
   for (const placeholder of analysis.placeholders) {
     if (placeholder.known) continue;
     issues.push({
@@ -664,7 +716,7 @@ function addressChanges(
 
 /**
  * Memeriksa draf bundel sebelum terbit. Kode `error` menolak penerbitan: `SETTINGS_MISSING`, `SETTINGS_INVALID`,
- * `SCRIPT_MISSING`, `TEMP_REF_MISSING`, `PLACEHOLDER_UNKNOWN`, `DUPLICATE_PATH_CASE`. Kode `warning` hanya peringatan:
+ * `SCRIPT_MISSING`, `SCRIPT_HIDDEN_CHAR`, `TEMP_REF_MISSING`, `PLACEHOLDER_UNKNOWN`, `DUPLICATE_PATH_CASE`. Kode `warning` hanya peringatan:
  * `ORPHAN_ROUTER_FILE`, `ARP_FLUSH_GLOBAL`, `ADDRESS_CHANGED`. Susunan di router jump = susunan di bundel
  * (`<jalur>` menjadi `/temp/<jalur>`), jadi nama dasar yang sama di folder berbeda sah. `previous` (opsional) = pengaturan bundel terbit sebelumnya;
  * bila alamat router, IP komputer, atau nama bridge router berbeda, tiap perbedaan jadi peringatan `ADDRESS_CHANGED`

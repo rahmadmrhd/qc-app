@@ -1,4 +1,4 @@
-import { CL_TEXT_MAX_BYTES } from '@shared/countrylock-bundle';
+import { CL_TEXT_MAX_BYTES, hiddenCharLine, hiddenCharMessage } from '@shared/countrylock-bundle';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { useEffect, useRef, useState } from 'react';
@@ -123,7 +123,15 @@ export function FileEditorPage({ fileId, onBack }: FileEditorPageProps) {
   const language = languageOf(file.path);
   const textBytes = isText ? new TextEncoder().encode(text).length : 0;
   const tooLarge = textBytes > CL_TEXT_MAX_BYTES;
-  const canSave = isText && !settingsFile && base !== null && dirty && !tooLarge;
+  // `settings.json` belum dicakup aturan karakter tersembunyi (spek 2026-12-04 §7.10).
+  const hidden = isText && !settingsFile ? hiddenCharLine(text) : null;
+  const canSave = isText && !settingsFile && base !== null && dirty && !tooLarge && hidden === null;
+  const blockedReason =
+    hidden !== null
+      ? hiddenCharMessage(hidden)
+      : dirty
+        ? 'Isi terlalu besar'
+        : 'Belum ada perubahan';
 
   const submit = () => {
     if (!base || !canSave) return;
@@ -226,6 +234,11 @@ export function FileEditorPage({ fileId, onBack }: FileEditorPageProps) {
           </AlertDescription>
         </Alert>
       ) : null}
+      {hidden === null ? null : (
+        <Alert color="destructive">
+          <AlertDescription>{hiddenCharMessage(hidden)}</AlertDescription>
+        </Alert>
+      )}
       <CodeEditor
         value={text}
         onChange={setText}
@@ -280,9 +293,7 @@ export function FileEditorPage({ fileId, onBack }: FileEditorPageProps) {
             hidden: !isText || settingsFile,
             busy: save.isPending,
             disabled: !canSave,
-            ...(canSave || !isText
-              ? {}
-              : { disabledReason: dirty ? 'Isi terlalu besar' : 'Belum ada perubahan' }),
+            ...(canSave || !isText ? {} : { disabledReason: blockedReason }),
             onSelect: submit,
           },
           {

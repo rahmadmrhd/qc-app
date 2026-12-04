@@ -397,3 +397,17 @@ describe('batas 20 folder pada daftar unggah', () => {
     ).toEqual(['', MESSAGE]);
   });
 });
+
+describe('karakter tersembunyi pada berkas yang masuk (spek 2026-12-04 §7.10)', () => {
+  const picked = () => [{ file: new File(['a\nb\u007F'], 'a.rsc'), folder: '' }];
+
+  test('area Komputer menyebut barisnya; Router jump menerimanya sebagai biner', async () => {
+    const { items } = await readStagedFiles(picked(), { base: '', files: [], items: [] });
+    expect(items[0]?.text).toBeNull();
+    expect(rowOf(items, [], { area: 'computer' })).toMatchObject({
+      action: 'error',
+      reason: 'Baris 2 memuat karakter tersembunyi',
+    });
+    expect(rowOf(items, [], { area: 'router' }).action).toBe('new');
+  });
+});

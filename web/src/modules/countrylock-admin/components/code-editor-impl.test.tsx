@@ -50,3 +50,25 @@ describe('DiffViewImpl (CodeMirror merge di jsdom)', () => {
     expect(container.querySelectorAll('.cm-editor')).toHaveLength(2);
   });
 });
+
+describe('karakter tersembunyi di editor dan beda (spek 2026-12-04 §7.10)', () => {
+  const HIDDEN = 'a\u200Cb\u2060c\u202Ad';
+
+  test('editor menampilkannya sebagai tanda', () => {
+    const { container } = render(<CodeEditorImpl value={HIDDEN} language="rsc" label="Isi" />);
+    expect(container.querySelectorAll('.cm-specialChar')).toHaveLength(3);
+  });
+
+  test('tampilan beda juga', () => {
+    const { container } = render(
+      <DiffViewImpl
+        original={HIDDEN}
+        modified={HIDDEN}
+        language="text"
+        originalLabel="A"
+        modifiedLabel="B"
+      />,
+    );
+    expect(container.querySelectorAll('.cm-specialChar').length).toBeGreaterThanOrEqual(6);
+  });
+});

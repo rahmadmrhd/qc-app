@@ -415,3 +415,33 @@ describe('berkas yang ditolak (spek 2026-12-04 §7.8)', () => {
     expect(await listClFiles(env)).toEqual([]);
   });
 });
+
+describe('karakter tersembunyi (spek 2026-12-04 §7.10)', () => {
+  const HIDDEN = ':put 1\n:put \u202E2';
+  const MESSAGE = 'Baris 2 memuat karakter tersembunyi';
+
+  test('skrip dan teks router yang memuatnya ditolak dengan nomor barisnya', async () => {
+    for (const [path, role] of [
+      ['a.rsc', 'script'],
+      ['os/a.cfg', 'router'],
+    ] as const) {
+      expect(await errorOf(save({ path, role, text: HIDDEN }))).toMatchObject({
+        code: 'VALIDATION',
+        message: MESSAGE,
+      });
+    }
+    await save({ path: 'b.rsc', text: 'bersih' });
+    expect((await errorOf(save({ path: 'b.rsc', text: HIDDEN, baseSeq: 1 }))).message).toBe(
+      MESSAGE,
+    );
+    // BOM di awal bukan karakter tersembunyi.
+    expect((await save({ path: 'os/bom.cfg', role: 'router', text: '\uFEFFa' })).headRev).toBe(1);
+  });
+
+  test('revisi lama yang memuatnya tetap dapat dikembalikan', async () => {
+    const id = await seedClFile(env, { path: 'lama.rsc', role: 'script', text: HIDDEN });
+    await save({ path: 'lama.rsc', text: 'bersih', baseSeq: 1 });
+    const reverted = await revertClFile(env, { id, seq: 1, baseSeq: 2 }, ACTOR);
+    expect(reverted.text).toBe(HIDDEN);
+  });
+});

@@ -20,6 +20,10 @@ import {
   extractPlaceholders,
   extractTempRefs,
   FIRMWARE_CODE_MAX,
+  hasForbiddenControl,
+  hiddenCharLine,
+  hiddenCharPattern,
+  isClTextContent,
   missingFolders,
   PLACEHOLDER_NAMES,
   parentFolders,
@@ -36,6 +40,7 @@ import {
   validateDraft,
   validateNewClPath,
 } from './countrylock-bundle';
+import { hasBidiControls, hasControlChars } from './text';
 
 const MODE_SINGLE = {
   ip: '192.168.88.2',
@@ -910,5 +915,68 @@ describe('batas folder (spek 2026-12-04 §7.1)', () => {
     expect(exceedsFolderLimit(19, 2)).toBe(true);
     expect(exceedsFolderLimit(25, 0)).toBe(false);
     expect(exceedsFolderLimit(25, 1)).toBe(true);
+  });
+});
+
+describe('karakter tersembunyi (spek 2026-12-04 §7.10)', () => {
+  const range = (from: number, to: number) =>
+    Array.from({ length: to - from + 1 }, (_, index) => from + index);
+  const BIDI = [0x061c, 0x200e, 0x200f, ...range(0x202a, 0x202e), ...range(0x2066, 0x2069)];
+  const HIDDEN = [0x7f, ...range(0x80, 0x9f), ...BIDI, ...range(0x200b, 0x200d), 0x2060, 0xfeff];
+
+  test('tiap karakter pada daftar dikenali, juga oleh pola editor, dengan nomor baris pertama', () => {
+    for (const code of HIDDEN) {
+      const character = String.fromCharCode(code);
+      expect([code, hiddenCharLine(`a\nb${character}\nc${character}`)]).toEqual([code, 2]);
+      expect([code, hiddenCharPattern().test(character)]).toEqual([code, true]);
+    }
+  });
+
+  test('BOM hanya diterima di awal berkas', () => {
+    expect(hiddenCharLine('\uFEFF:put 1\n')).toBeNull();
+    expect(hiddenCharLine('\uFEFF:put 1\n\uFEFFx')).toBe(2);
+    expect(hiddenCharLine('x\uFEFF')).toBe(1);
+  });
+
+  test('huruf beraksen, huruf non-Inggris, tab, dan akhir baris lolos', () => {
+    const plain = 'café ñandú ابج שלום 日本 😀\t\r\n:put 1';
+    expect(hiddenCharLine(plain)).toBeNull();
+    expect(plain.split('').some((character) => hiddenCharPattern().test(character))).toBe(false);
+    expect(hiddenCharLine('a\r\nb\rc\u007F')).toBe(3);
+  });
+
+  test('isi bercirikan itu bukan berkas teks, tanpa mengubah arti karakter kontrol lama', () => {
+    expect(isClTextContent('a\u007Fb', 3)).toBe(false);
+    expect(hasForbiddenControl('a\u007Fb')).toBe(false);
+    expect(isClTextContent('\uFEFFa', 4)).toBe(true);
+  });
+
+  test('pengatur arah teks tetap dikenali pemeriksaan teks bebas', () => {
+    for (const code of BIDI) {
+      expect(hasBidiControls(String.fromCharCode(code))).toBe(true);
+      expect(hasControlChars(String.fromCharCode(code))).toBe(true);
+    }
+    expect(hasBidiControls('\u200B\u007F\n')).toBe(false);
+  });
+
+  const draftWith = (script: string, settings = settingsFile()): ClDraftFile[] => [
+    settings,
+    scriptFile('mikrotik/AC.rsc', script),
+  ];
+
+  test('skrip yang memuatnya menghalangi terbit dengan menyebut barisnya; settings.json tidak diperiksa', () => {
+    const files = draftWith(':put 1\n:put \u202E2');
+    const found = validateDraft(files, [FIRMWARE]).filter((i) => i.code === 'SCRIPT_HIDDEN_CHAR');
+    expect(found).toEqual([
+      {
+        severity: 'error',
+        code: 'SCRIPT_HIDDEN_CHAR',
+        path: 'mikrotik/AC.rsc',
+        message: 'Baris 2 memuat karakter tersembunyi',
+      },
+    ]);
+    const document = settingsFile();
+    const settings = draftWith(':put 1', { ...document, text: `${document.text}\u200B` });
+    expect(codes(validateDraft(settings, [FIRMWARE]))).not.toContain('SCRIPT_HIDDEN_CHAR');
   });
 });

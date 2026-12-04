@@ -18,6 +18,8 @@ import type {
 import {
   areaOfRole,
   CL_FILES_MAX,
+  hiddenCharLine,
+  hiddenCharMessage,
   parentFolders,
   parseSettingsFile,
   pathKey,
@@ -114,6 +116,14 @@ async function requireLive(env: Env, id: string): Promise<ClFileHead> {
 }
 
 /** Memeriksa aturan teks; mengembalikan id Merk yang disebut profil (kosong untuk berkas selain settings.json). */
+/** Skrip dan teks router tak boleh memuat karakter tersembunyi; `settings.json` belum dicakup (spek §7.10). */
+function assertNoHiddenChars(text: string): void {
+  const line = hiddenCharLine(text);
+  if (line === null) return;
+  const message = hiddenCharMessage(line);
+  throw appError('VALIDATION', message, { text: message });
+}
+
 async function checkTextRules(
   env: Env,
   path: string,
@@ -206,6 +216,8 @@ export async function saveClFile(
   actor: ActorRef,
 ): Promise<ClFileDetailDto> {
   const profileBrands = await checkTextRules(env, input.path, input.role, input.text);
+  // Hanya penyimpanan isi baru: "Kembalikan revisi" tidak memeriksa (spek 2026-12-04 §7.8 dan §7.10).
+  if (input.role !== 'settings') assertNoHiddenChars(input.text);
   const sha256 = await sha256Hex(input.text);
   const bytes = new TextEncoder().encode(input.text);
   const size = bytes.length;

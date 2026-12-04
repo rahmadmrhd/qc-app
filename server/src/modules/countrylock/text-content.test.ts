@@ -232,3 +232,26 @@ describe('upgradeClTextFiles', () => {
     expect((await listClFiles(env))[0]?.kind).toBe('text');
   });
 });
+
+describe('karakter tersembunyi dan jenis berkas (spek 2026-12-04 §7.6 dan §7.10)', () => {
+  const HIDDEN = encode('hostname=a\u200Bb');
+
+  test('bukan teks, sedangkan BOM di awal tetap teks', () => {
+    expect(decodeClText(HIDDEN)).toBeNull();
+    expect(decodeClText(encode('\uFEFFa'))).toBe('\uFEFFa');
+  });
+
+  test('biner lama yang memuatnya tidak diubah menjadi teks', async () => {
+    const id = await seedClBinaryFile(env, { path: 'ubnt/lama.cfg', revisions: [HIDDEN] });
+    expect(await upgradeClTextFiles(env)).toEqual({ converted: 0 });
+    expect((await listClFiles(env))[0]).toMatchObject({ id, kind: 'binary' });
+  });
+
+  test('unggahan router yang memuatnya disimpan biner; berkas teks tidak menerimanya', async () => {
+    expect((await upload('os/rahasia.cfg', HIDDEN)).kind).toBe('binary');
+    expect((await upload('os/teks.cfg', encode('bersih'))).kind).toBe('text');
+    const failure = await errorOf(upload('os/teks.cfg', HIDDEN));
+    expect(failure.code).toBe('VALIDATION');
+    expect(failure.message).toContain('karakter tersembunyi');
+  });
+});
