@@ -190,6 +190,14 @@ export function buildFileTree(
   return rows;
 }
 
+/** Berkas hidup di dalam folder `path` sebuah area, termasuk subfoldernya. */
+export function filesUnder(files: readonly ClFileDto[], area: FileArea, path: string): ClFileDto[] {
+  const prefix = `${pathKey(path)}/`;
+  return files.filter(
+    (file) => !file.removed && areaOf(file) === area && pathKey(file.path).startsWith(prefix),
+  );
+}
+
 /**
  * Semua folder satu area, urut pohon: folder tersimpan, awalan jalur berkas hidup, dan `extra` (folder yang baru dipilih
  * tetapi belum tersimpan), masing-masing beserta induknya.

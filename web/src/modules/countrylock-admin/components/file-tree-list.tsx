@@ -232,7 +232,7 @@ export function FileTreeList({
                 </>
               ) : null}
               {desktop ? (
-                <div className="flex w-36 shrink-0 justify-end gap-1">
+                <div className="touch:w-72 flex w-56 shrink-0 justify-end gap-1">
                   {actions.map((entry) => (
                     <ActionButton
                       key={entry.id}

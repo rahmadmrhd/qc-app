@@ -17,6 +17,11 @@ import type {
   SaveClFileInput,
   SaveClFirmwareInput,
 } from '@shared/contract';
+import type {
+  ApplyClOperationInput,
+  ClOperation,
+  ClOperationPreviewDto,
+} from '@shared/countrylock-operations';
 import {
   keepPreviousData,
   queryOptions,
@@ -41,6 +46,8 @@ export const clKeys = {
   firmwares: ['countrylock', 'firmwares'] as const,
   brandOptions: ['countrylock', 'brand-options'] as const,
   draft: ['countrylock', 'draft'] as const,
+  /** Pratinjau operasi pindah, ganti nama, dan hapus. */
+  operation: ['countrylock', 'operation'] as const,
   bundles: ['countrylock', 'bundles'] as const,
   bundle: (number: number) => ['countrylock', 'bundles', 'detail', number] as const,
 };
@@ -183,14 +190,53 @@ export function useSaveFile() {
   });
 }
 
-export function useRemoveFile() {
+/** Bagian operasi yang menentukan tujuannya; pilihan bentrok tidak ikut. */
+function destinationOf(operation: ClOperation | null): string {
+  if (operation === null) return '';
+  if (operation.type === 'delete') return JSON.stringify([operation.type, operation.target]);
+  const { type, target, toArea, toPath, createFolders } = operation;
+  return JSON.stringify([type, target, toArea, toPath, createFolders ?? []]);
+}
+
+/**
+ * Pratinjau operasi pindah, ganti nama, atau hapus (spek 2026-12-04 §7.2). Selalu dihitung server saat diminta dan tak
+ * disimpan; `null` = belum diminta. Penandanya hanya cocok dengan operasi yang sama persis, jadi selama pratinjau baru
+ * dihitung yang lama (`isPlaceholderData`) hanya boleh ditampilkan, tak boleh diterapkan. Pratinjau lama itu dipertahankan
+ * hanya saat pilihan bentrok berubah, bukan saat tujuannya diganti.
+ */
+export function usePreviewClOperation(operation: ClOperation | null) {
+  const destination = destinationOf(operation);
+  return useQuery({
+    queryKey: [...clKeys.operation, destination, operation] as const,
+    queryFn: (): Promise<ClOperationPreviewDto> => api('clOps.preview', operation as ClOperation),
+    enabled: operation !== null,
+    placeholderData: (previous, previousQuery) =>
+      previousQuery?.queryKey[2] === destination ? previous : undefined,
+    staleTime: 0,
+    gcTime: 0,
+    refetchInterval: false,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+    retry: false,
+  });
+}
+
+/**
+ * Menerapkan operasi sesuai pratinjaunya. Rujukan skrip dan skrip firmware ikut berubah, jadi berkas (daftar, rincian,
+ * riwayat), folder, firmware, dan draf bundel usang.
+ */
+export function useApplyClOperation() {
   const client = useQueryClient();
   const after = useAfterFilesChange();
   return useMutation({
-    mutationFn: (id: string) => api('clFiles.remove', { id }),
-    onSuccess: (_result, id) => {
-      client.removeQueries({ queryKey: clKeys.file(id) });
+    mutationFn: (input: ApplyClOperationInput) => api('clOps.apply', input),
+    onSuccess: (_result, { operation }) => {
+      if (operation.type === 'delete' && operation.target.kind === 'file') {
+        client.removeQueries({ queryKey: clKeys.file(operation.target.id) });
+      }
       after();
+      void client.invalidateQueries({ queryKey: clKeys.firmwares });
+      void client.invalidateQueries({ queryKey: firmwareOptionKeys.all });
     },
   });
 }

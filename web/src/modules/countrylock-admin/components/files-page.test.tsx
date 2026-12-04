@@ -99,7 +99,23 @@ beforeEach(() => {
         routerHash: 'r',
       };
     }
-    if (id === 'clFiles.remove') return null;
+    if (id === 'clOps.preview') {
+      return {
+        token: 'f'.repeat(64),
+        moves: [],
+        removed: [],
+        folderClash: null,
+        clashes: [],
+        overwritten: [],
+        unresolved: 0,
+        scripts: [],
+        firmwares: [],
+        routerWork: [],
+        warnings: [],
+        blockers: [],
+      };
+    }
+    if (id === 'clOps.apply') return { moved: 0, removed: 1, rewritten: 0 };
     if (id === 'clFiles.save') {
       return { ...file('n', String(input.path)), role: input.role, text: '' };
     }
@@ -438,13 +454,51 @@ describe('FilesPage', () => {
     expect(screen.queryByText('kosong')).toBeNull();
   });
 
-  test('hapus: konfirmasi dulu, lalu memanggil clFiles.remove', async () => {
+  test('hapus: pratinjau dampak dulu, lalu menerapkan operasi hapus', async () => {
     await page();
     await userEvent.click(await screen.findByRole('button', { name: 'Hapus UBIQUITI/XM.txt' }));
-    expect(apiMock.mock.calls.some((call) => call[0] === 'clFiles.remove')).toBe(false);
-    const dialog = await screen.findByRole('alertdialog');
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Hapus' }));
-    await waitFor(() => expect(apiMock).toHaveBeenCalledWith('clFiles.remove', { id: 'b' }));
+    const dialog = await screen.findByRole('dialog');
+    const operation = { type: 'delete', target: { kind: 'file', id: 'b' } };
+    await waitFor(() => expect(apiMock).toHaveBeenCalledWith('clOps.preview', operation));
+    expect(apiMock.mock.calls.some((call) => call[0] === 'clOps.apply')).toBe(false);
+    const confirm = within(dialog).getByRole('button', { name: 'Hapus' }) as HTMLButtonElement;
+    await waitFor(() => expect(confirm.disabled).toBe(false));
+    await userEvent.click(confirm);
+    await waitFor(() =>
+      expect(apiMock).toHaveBeenCalledWith('clOps.apply', { operation, token: 'f'.repeat(64) }),
+    );
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+
+  test('berkas dan folder punya aksi Ganti nama, Pindah, Hapus; settings.json tidak', async () => {
+    files = [
+      file('s', 'settings.json', { role: 'settings' }),
+      file('a', 'MIKROTIK/mikrotik-ac.txt'),
+      file('c', 'firmware/system.npk', { role: 'router', kind: 'binary' }),
+    ];
+    await page();
+    await screen.findByText('settings.json');
+    for (const verb of ['Ganti nama', 'Pindah', 'Hapus']) {
+      for (const name of [
+        'MIKROTIK/mikrotik-ac.txt',
+        'firmware/system.npk',
+        'folder MIKROTIK',
+        'folder firmware',
+      ]) {
+        expect(screen.getByRole('button', { name: `${verb} ${name}` })).toBeTruthy();
+      }
+      expect(screen.queryByRole('button', { name: `${verb} settings.json` })).toBeNull();
+      expect(screen.queryByRole('button', { name: `${verb} folder Komputer` })).toBeNull();
+      expect(screen.queryByRole('button', { name: `${verb} folder Router jump` })).toBeNull();
+    }
+  });
+
+  test('Pindah folder membuka dialog dengan sasaran folder itu', async () => {
+    await page();
+    await userEvent.click(await screen.findByRole('button', { name: 'Pindah folder UBIQUITI' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByRole('heading', { name: 'Pindah UBIQUITI' })).toBeTruthy();
+    expect(await within(dialog).findByRole('list', { name: 'Folder di Router jump' })).toBeTruthy();
   });
 
   test('daftar kosong tetap menampilkan kedua area dengan keterangan belum ada berkas', async () => {
@@ -488,7 +542,7 @@ describe('FilesPage', () => {
     expect(screen.queryByRole('button', { name: 'Hapus MIKROTIK/mikrotik-ac.txt' })).toBeNull();
     await userEvent.click(screen.getByRole('button', { name: 'Aksi untuk MIKROTIK' }));
     const sheet = await screen.findByRole('dialog');
-    for (const label of ['Unggah', 'Skrip baru', 'Folder baru']) {
+    for (const label of ['Unggah', 'Skrip baru', 'Folder baru', 'Ganti nama', 'Pindah', 'Hapus']) {
       expect(within(sheet).getByRole('button', { name: label }).querySelector('svg')).toBeTruthy();
     }
     // Membuka lembar tidak melipat barisnya.
@@ -499,7 +553,7 @@ describe('FilesPage', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   });
 
-  test('ponsel: lembar baris berkas memuat Sunting dan Hapus', async () => {
+  test('ponsel: lembar baris berkas memuat Sunting, Ganti nama, Pindah, dan Hapus', async () => {
     media = mockMatchMedia(false);
     await page();
     await screen.findByText('mikrotik-ac.txt');
@@ -508,11 +562,20 @@ describe('FilesPage', () => {
       screen.getByRole('button', { name: 'Aksi untuk MIKROTIK/mikrotik-ac.txt' }),
     );
     const sheet = await screen.findByRole('dialog');
-    expect(within(sheet).getByRole('button', { name: 'Sunting' })).toBeTruthy();
+    for (const label of ['Sunting', 'Ganti nama', 'Pindah']) {
+      expect(within(sheet).getByRole('button', { name: label })).toBeTruthy();
+    }
     await userEvent.click(within(sheet).getByRole('button', { name: 'Hapus' }));
-    const confirm = await screen.findByRole('alertdialog');
-    await userEvent.click(within(confirm).getByRole('button', { name: 'Hapus' }));
-    await waitFor(() => expect(apiMock).toHaveBeenCalledWith('clFiles.remove', { id: 'a' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Hapus MIKROTIK/mikrotik-ac.txt' });
+    const confirm = within(dialog).getByRole('button', { name: 'Hapus' }) as HTMLButtonElement;
+    await waitFor(() => expect(confirm.disabled).toBe(false));
+    await userEvent.click(confirm);
+    await waitFor(() =>
+      expect(apiMock).toHaveBeenCalledWith('clOps.apply', {
+        operation: { type: 'delete', target: { kind: 'file', id: 'a' } },
+        token: 'f'.repeat(64),
+      }),
+    );
   });
 
   test('ponsel: satu tombol melayang berisi Unggah, Skrip baru, Folder baru, Terbitkan bundel', async () => {

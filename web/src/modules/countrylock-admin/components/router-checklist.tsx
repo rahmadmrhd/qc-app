@@ -28,7 +28,8 @@ export function routerRefsOf(files: readonly AnyBundleFile[]): ClRouterFileRef[]
     }));
 }
 
-function changeText(change: ClRouterChange): string {
+/** Satu butir pekerjaan router; dipakai daftar kerja terbit dan pratinjau operasi berkas. */
+export function routerChangeText(change: ClRouterChange): string {
   switch (change.kind) {
     case 'added':
       return `Ditambah: /temp/${change.path}`;
@@ -63,7 +64,7 @@ export function RouterChecklist({
           <ul className="list-disc space-y-1 pl-5">
             {changes.map((change) => (
               <li key={`${change.kind}:${change.path}`} className="break-all">
-                {changeText(change)}
+                {routerChangeText(change)}
               </li>
             ))}
           </ul>

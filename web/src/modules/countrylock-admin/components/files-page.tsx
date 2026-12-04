@@ -1,22 +1,19 @@
 import type { ClFileDto } from '@shared/contract';
 import { useQuery } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
-import { toast } from 'sonner';
-import { ActionButton } from '@/components/action-button';
+import { ACTIONS, ActionButton } from '@/components/action-button';
 import { FileDropZone } from '@/components/file-dialog/file-drop-zone';
 import { FilterBar } from '@/components/page/filter-bar';
 import { ListPage } from '@/components/page/list-page';
 import { ListState } from '@/components/page/list-state';
-import { ConfirmDeleteDialog } from '@/components/soft-delete/confirm-delete-dialog';
 import { Badge } from '@/components/ui/badge';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useIsDesktop } from '@/hooks/use-is-desktop';
 import { useStackNavigation } from '@/hooks/use-stack-navigation';
-import { describeError } from '@/lib/api/describe-error';
 import { useUrlSyncedText } from '@/modules/access/lib/use-url-synced-text';
 import { can } from '@/modules/auth/permissions';
 import { useMe } from '@/modules/auth/use-me';
-import { buildFileTree, type FileArea, type TreeRow } from '../lib/file-tree';
+import { areaOf, buildFileTree, type FileArea, type TreeRow } from '../lib/file-tree';
 import { AREA_LABELS, tempTargetOf } from '../lib/labels';
 import {
   draftQueryOptions,
@@ -24,7 +21,6 @@ import {
   firmwaresQueryOptions,
   foldersQueryOptions,
   useAfterUpload,
-  useRemoveFile,
 } from '../queries';
 import { BinaryUploadDialog } from './binary-upload';
 import {
@@ -34,6 +30,7 @@ import {
   FileTreeList,
 } from './file-tree-list';
 import { NewFolderDialog } from './new-folder-dialog';
+import { OperationDialog, type OperationIntent } from './operation-dialog';
 import { PublishDialog } from './publish-dialog';
 import { ScriptDraftDialog } from './script-draft-dialog';
 import { UploadDialog, type UploadRequest } from './upload-dialog';
@@ -92,7 +89,6 @@ export function FilesPage({ q, onSearchChange }: FilesPageProps) {
   const folders = useQuery(foldersQueryOptions());
   const firmwares = useQuery(firmwaresQueryOptions());
   const draft = useQuery(draftQueryOptions());
-  const remove = useRemoveFile();
   const afterUpload = useAfterUpload();
   const [text, setText] = useUrlSyncedText(q, (value) => onSearchChange({ q: value || undefined }));
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
@@ -104,7 +100,7 @@ export function FilesPage({ q, onSearchChange }: FilesPageProps) {
   const [publishOpen, setPublishOpen] = useState(false);
   const [sheet, setSheet] = useState<ActionSheetState | null>(null);
   const [replaceTarget, setReplaceTarget] = useState<ClFileDto | null>(null);
-  const [deleteTarget, setDeleteTarget] = useState<ClFileDto | null>(null);
+  const [operation, setOperation] = useState<OperationIntent | null>(null);
   const canPublish = can(me, 'countrylock', 'manage');
 
   const needle = text.trim().toLowerCase();
@@ -138,6 +134,18 @@ export function FilesPage({ q, onSearchChange }: FilesPageProps) {
     stack.push({ to: '/countrylock/files/$fileId', params: { fileId: id } });
   /** Skrip baru di sebuah baris atau header: nama bawaan terisi. */
   const newScript = (target: Target) => setScriptTarget({ ...target, suggestName: true });
+  /** Ganti nama, pindah, dan hapus sebuah berkas atau folder; `scope` = sebutannya di label tombol. */
+  const operationActions = (subject: Omit<OperationIntent, 'type'>, scope: string): FileAction[] =>
+    (['rename', 'move', 'delete'] as const).map((type) => {
+      const short = ACTIONS[type].label;
+      return {
+        id: type,
+        action: type,
+        label: `${short} ${scope}`,
+        short,
+        onSelect: () => setOperation({ ...subject, type }),
+      };
+    });
   const placeActions = (area: FileArea, folder: string): FileAction[] => {
     const scope = folder === '' ? AREA_LABELS[area] : folder;
     const target: Target = { area, folder, chooseArea: false };
@@ -185,24 +193,24 @@ export function FilesPage({ q, onSearchChange }: FilesPageProps) {
         onSelect: () => setReplaceTarget(file),
       });
     }
-    // settings.json wajib ada (bundel tidak dapat terbit tanpanya); editor berkas juga menyembunyikan Hapus.
+    // settings.json wajib ada (bundel tidak dapat terbit tanpanya); editor berkas juga menyembunyikan aksi ini.
     if (file.role !== 'settings') {
-      actions.push({
-        id: 'delete',
-        action: 'delete',
-        label: `Hapus ${file.path}`,
-        short: 'Hapus',
-        busy: remove.isPending && remove.variables === file.id,
-        disabled: remove.isPending,
-        onSelect: () => setDeleteTarget(file),
-      });
+      const subject = { target: { kind: 'file', id: file.id } as const, path: file.path };
+      actions.push(...operationActions({ ...subject, area: areaOf(file) }, file.path));
     }
     return actions;
   };
 
   const actionsOf = (row: TreeRow): FileAction[] => {
     if (row.kind === 'area') return placeActions(row.area, '');
-    if (row.kind === 'folder') return placeActions(row.area, row.folder);
+    if (row.kind === 'folder') {
+      const { area, folder } = row;
+      const target = { kind: 'folder', area, path: folder } as const;
+      return [
+        ...placeActions(area, folder),
+        ...operationActions({ target, area, path: folder }, `folder ${folder}`),
+      ];
+    }
     return fileActions(row.file);
   };
 
@@ -275,16 +283,6 @@ export function FilesPage({ q, onSearchChange }: FilesPageProps) {
       });
     }
     setSheet({ title: 'Tambah', actions });
-  };
-
-  const confirmDelete = () => {
-    const target = deleteTarget;
-    if (!target) return;
-    remove.mutate(target.id, {
-      onSuccess: () => toast.success(`${target.path} dihapus`),
-      onError: (error) => toast.error(describeError(error)),
-      onSettled: () => setDeleteTarget(null),
-    });
   };
 
   const loadFailed = list.isLoadingError || folders.isLoadingError;
@@ -411,17 +409,12 @@ export function FilesPage({ q, onSearchChange }: FilesPageProps) {
         target={replaceTarget}
         onUploaded={afterUpload}
       />
-      <ConfirmDeleteDialog
-        open={deleteTarget !== null}
+      <OperationDialog
+        intent={operation}
         onOpenChange={(next) => {
-          if (!next) setDeleteTarget(null);
+          if (!next) setOperation(null);
         }}
-        count={1}
-        subject={deleteTarget ? `berkas ${deleteTarget.path}` : 'berkas'}
-        permanent
-        usage="Riwayat revisinya tetap tersimpan di server; berkas dapat dibuat lagi dengan nama yang sama. Bundel yang sudah terbit tidak terpengaruh."
-        onConfirm={confirmDelete}
-        busy={remove.isPending}
+        onDone={() => undefined}
       />
     </>
   );

@@ -7,7 +7,6 @@ import { useUnsavedChanges } from '@/app/pwa/unsaved-changes';
 import { formatBytes } from '@/components/file-dialog/accept';
 import { PageContent } from '@/components/page/page-container';
 import { DetailList, ViewMeta, ViewPage } from '@/components/page/view-page';
-import { ConfirmDeleteDialog } from '@/components/soft-delete/confirm-delete-dialog';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import {
   AlertDialog,
@@ -27,16 +26,20 @@ import { ApiError } from '@/lib/api/api-error';
 import { describeError } from '@/lib/api/describe-error';
 import { formatStamp } from '@/lib/format-stamp';
 import { isStaleSaveError } from '@/modules/sticker/lib/stale';
+import { areaOf } from '../lib/file-tree';
 import { ROLE_LABELS } from '../lib/labels';
 import { languageOf } from '../lib/language';
-import { fileQueryOptions, useAfterUpload, useRemoveFile, useSaveFile } from '../queries';
+import { fileQueryOptions, useAfterUpload, useSaveFile } from '../queries';
 import { BinaryUploadDialog } from './binary-upload';
 import { CodeEditor } from './code-editor';
 import { HistoryPanel } from './history-panel';
+import { OperationDialog, type OperationIntent } from './operation-dialog';
 import { ScriptPanel } from './script-panel';
 import { UsedBy } from './used-by';
 
 const MESSAGE_MAX = 200;
+const UNSAVED_REASON = 'Simpan atau buang perubahan dulu';
+const OPERATIONS = ['rename', 'move', 'delete'] as const;
 
 /** Berkas tak ada (atau sudah dihapus): server menjawab `NOT_FOUND` seragam. */
 function isMissing(error: unknown): boolean {
@@ -65,14 +68,13 @@ export interface FileEditorPageProps {
 export function FileEditorPage({ fileId, onBack }: FileEditorPageProps) {
   const detail = useQuery(fileQueryOptions(fileId));
   const save = useSaveFile();
-  const remove = useRemoveFile();
   const afterUpload = useAfterUpload();
   const file = detail.data;
   const [base, setBase] = useState<Base | null>(null);
   const [text, setText] = useState('');
   const [message, setMessage] = useState('');
   const [stale, setStale] = useState(false);
-  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [operation, setOperation] = useState<OperationIntent['type'] | null>(null);
   const [uploadOpen, setUploadOpen] = useState(false);
   const dirty = base !== null && text !== base.text;
   const dirtyRef = useRef(dirty);
@@ -173,19 +175,6 @@ export function FileEditorPage({ fileId, onBack }: FileEditorPageProps) {
     }
     setStale(false);
   };
-
-  const doDelete = () =>
-    remove.mutate(file.id, {
-      onSuccess: () => {
-        setConfirmDelete(false);
-        toast.success(`${file.path} dihapus`);
-        onBack();
-      },
-      onError: (error) => {
-        setConfirmDelete(false);
-        toast.error(describeError(error));
-      },
-    });
 
   const info = (
     <DetailList
@@ -304,12 +293,15 @@ export function FileEditorPage({ fileId, onBack }: FileEditorPageProps) {
             hidden: isText,
             onSelect: () => setUploadOpen(true),
           },
-          {
-            id: 'delete',
-            action: 'delete',
+          // Operasi berkas membaca revisi tersimpan, jadi suntingan yang belum disimpan harus selesai dulu.
+          ...OPERATIONS.map((type) => ({
+            id: type,
+            action: type,
             hidden: settingsFile,
-            onSelect: () => setConfirmDelete(true),
-          },
+            disabled: dirty,
+            ...(dirty ? { disabledReason: UNSAVED_REASON } : {}),
+            onSelect: () => setOperation(type),
+          })),
         ]}
         tabs={
           isText
@@ -340,15 +332,23 @@ export function FileEditorPage({ fileId, onBack }: FileEditorPageProps) {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-      <ConfirmDeleteDialog
-        open={confirmDelete}
-        onOpenChange={setConfirmDelete}
-        count={1}
-        subject={`berkas ${file.path}`}
-        permanent
-        usage="Riwayat revisinya tetap tersimpan di server; berkas dapat dibuat lagi dengan nama yang sama. Bundel yang sudah terbit tidak terpengaruh."
-        onConfirm={doDelete}
-        busy={remove.isPending}
+      <OperationDialog
+        intent={
+          operation === null
+            ? null
+            : {
+                type: operation,
+                target: { kind: 'file', id: file.id },
+                area: areaOf(file),
+                path: file.path,
+              }
+        }
+        onOpenChange={(next) => {
+          if (!next) setOperation(null);
+        }}
+        onDone={() => {
+          if (operation === 'delete') onBack();
+        }}
       />
       <BinaryUploadDialog
         open={uploadOpen}
