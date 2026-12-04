@@ -339,7 +339,6 @@ describe('OperationDialog: pindah', () => {
     await userEvent.click(button(tree('Router jump'), 'Folder baru di Router jump'));
     await userEvent.type(within(dialog).getByLabelText('Nama folder baru'), 'OS{Enter}');
     expect(within(dialog).getByText('Sudah ada berkas atau folder bernama OS')).toBeTruthy();
-    folders = [];
   });
 
   test('batas 20 folder berlaku bagi folder baru di pemilih', async () => {
