@@ -107,9 +107,26 @@ function nodesAlong(root: Node, path: string): Node[] {
 }
 
 /**
+ * Mencatat `path` beserta induknya di `known` (kunci tanpa beda huruf -> penulisan) dan mengembalikan penulisannya.
+ * Yang dicatat lebih dulu menang, jadi folder tersimpan dicatat sebelum awalan jalur berkas (spek 2026-12-04 §5.6:
+ * satu folder tak tampil kembar hanya karena berkas lama menulisnya dengan huruf lain).
+ */
+function knownFolder(known: Map<string, string>, path: string): string {
+  let current = '';
+  for (const segment of path === '' ? [] : path.split('/')) {
+    const candidate = joinPath(current, segment);
+    const key = pathKey(candidate);
+    current = known.get(key) ?? candidate;
+    known.set(key, current);
+  }
+  return current;
+}
+
+/**
  * Pohon berkas draf untuk halaman Berkas: dua area (Komputer lebih dulu, lalu Router jump) selalu ada walau kosong.
  * Folder = folder tersimpan (`folders`, tampil walau kosong) digabung awalan jalur berkas (bertingkat, abjad, sebelum
- * berkas); `collapsed` berisi `folderKey`. Pencarian (`needle`, tak peka huruf besar/kecil) menyaring berkas dan hanya
+ * berkas; yang hanya beda huruf besar/kecil disatukan memakai penulisan tersimpan, jalur berkasnya tetap); `collapsed`
+ * berisi `folderKey`. Pencarian (`needle`, tak peka huruf besar/kecil) menyaring berkas dan hanya
  * menampilkan folder yang memuat hasil; saat mencari semua folder terbuka. Berkas lawan folder (`a` dan `a/b`) tampil
  * keduanya: berkas `a` di akar, folder `a` berisi `b`.
  */
@@ -122,15 +139,20 @@ export function buildFileTree(
   const term = needle.trim().toLowerCase();
   const searching = term !== '';
   const roots: Record<FileArea, Node> = { computer: newNode(), router: newNode() };
+  const known: Record<FileArea, Map<string, string>> = { computer: new Map(), router: new Map() };
+  for (const folder of folders) knownFolder(known[folder.area], folder.path);
   for (const file of files) {
     if (file.removed) continue;
     if (searching && !file.path.toLowerCase().includes(term)) continue;
-    const nodes = nodesAlong(roots[areaOf(file)], folderOf(file.path));
+    const area = areaOf(file);
+    const nodes = nodesAlong(roots[area], knownFolder(known[area], folderOf(file.path)));
     for (const node of nodes) node.count += 1;
     nodes.at(-1)?.files.push(file);
   }
   if (!searching) {
-    for (const folder of folders) nodesAlong(roots[folder.area], folder.path);
+    for (const folder of folders) {
+      nodesAlong(roots[folder.area], knownFolder(known[folder.area], folder.path));
+    }
   }
 
   const rows: TreeRow[] = [];
@@ -175,18 +197,13 @@ export function folderList(
   area: FileArea,
   extra: readonly string[] = [],
 ): string[] {
-  const found = new Set<string>();
-  const add = (path: string) => {
-    if (path === '') return;
-    for (const parent of parentFolders(path)) found.add(parent);
-    found.add(path);
-  };
+  const known = new Map<string, string>();
+  for (const folder of folders) if (folder.area === area) knownFolder(known, folder.path);
   for (const file of files) {
-    if (!file.removed && areaOf(file) === area) add(folderOf(file.path));
+    if (!file.removed && areaOf(file) === area) knownFolder(known, folderOf(file.path));
   }
-  for (const folder of folders) if (folder.area === area) add(folder.path);
-  for (const path of extra) add(path);
-  return [...found].sort(comparePaths);
+  for (const path of extra) knownFolder(known, path);
+  return [...known.values()].sort(comparePaths);
 }
 
 /** Alasan `path` tak dapat dipakai sebagai folder karena ia (atau induknya) sudah berupa berkas hidup, atau `null`. */

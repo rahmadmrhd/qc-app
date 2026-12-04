@@ -127,9 +127,9 @@ describe('buildFileTree', () => {
     ]);
   });
 
-  test('jalur beda huruf besar/kecil tidak dilebur', () => {
+  test('folder yang hanya beda huruf besar/kecil tidak tampil kembar', () => {
     const rows = buildFileTree([file('M/a.txt'), file('m/b.txt')], [], new Set(), '');
-    expect(rows.filter((row) => row.kind === 'folder')).toHaveLength(2);
+    expect(rows.filter((row) => row.kind === 'folder')).toHaveLength(1);
   });
 
   test('nama dasar router kembar di folder berbeda sama-sama tampil', () => {
@@ -189,6 +189,45 @@ describe('buildFileTree dengan folder tersimpan', () => {
       'folder:MIKROTIK(1)@1',
       'file:MIKROTIK/a.txt@1',
       'area:router(0)',
+    ]);
+  });
+});
+
+describe('folder beda huruf dari berkas lama', () => {
+  const files = [file('mikrotik/b.txt'), file('Mikrotik/Sub/c.txt'), file('MIKROTIK/a.txt')];
+  const stored = [folder('computer', 'MIKROTIK'), folder('computer', 'MIKROTIK/sub')];
+
+  test('disatukan memakai penulisan folder tersimpan; jalur berkas tetap', () => {
+    expect(shape(buildFileTree(files, stored, new Set(), ''))).toEqual([
+      'area:computer(3)',
+      'folder:MIKROTIK(3)@1',
+      'folder:MIKROTIK/sub(1)@2',
+      'file:Mikrotik/Sub/c.txt@2',
+      'file:MIKROTIK/a.txt@1',
+      'file:mikrotik/b.txt@1',
+      'area:router(0)',
+    ]);
+    expect(folderList(files, stored, 'computer', ['mikrotik/SUB'])).toEqual([
+      'MIKROTIK',
+      'MIKROTIK/sub',
+    ]);
+  });
+
+  test('saat mencari tetap memakai penulisan tersimpan', () => {
+    expect(shape(buildFileTree(files, stored, new Set(), 'b.txt'))).toEqual([
+      'area:computer(1)',
+      'folder:MIKROTIK(1)@1',
+      'file:mikrotik/b.txt@1',
+      'area:router(0)',
+    ]);
+  });
+
+  test('tanpa folder tersimpan: satu folder dengan penulisan berkas pertama', () => {
+    expect(folderList(files, [], 'computer')).toEqual(['mikrotik', 'mikrotik/Sub']);
+    expect(shape(buildFileTree(files, [], new Set(), '')).slice(0, 3)).toEqual([
+      'area:computer(3)',
+      'folder:mikrotik(3)@1',
+      'folder:mikrotik/Sub(1)@2',
     ]);
   });
 });

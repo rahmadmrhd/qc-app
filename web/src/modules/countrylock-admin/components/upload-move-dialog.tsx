@@ -70,12 +70,13 @@ export function UploadMoveDialog({
   const shown = ['', ...all.filter((path) => !hidden(path))];
   const depthOf = (path: string) => (path === '' ? 0 : path.split('/').length);
   const guides = treeGuides(shown.map(depthOf));
-  const current = folderOf(subject.path);
+  // Daftar folder memakai penulisan tersimpan, sedangkan baris yang dipindah bisa ditulis dengan huruf lain.
+  const current = pathKey(folderOf(subject.path));
+  const isMoved = (path: string) =>
+    subject.kind === 'folder' && path !== '' && isUnder(pathKey(path), pathKey(subject.path));
   const reasonOf = (path: string): string => {
-    if (subject.kind === 'folder' && path !== '' && isUnder(path, subject.path)) {
-      return 'folder yang dipindah';
-    }
-    return path === current ? 'lokasi sekarang' : '';
+    if (isMoved(path)) return 'folder yang dipindah';
+    return pathKey(path) === current ? 'lokasi sekarang' : '';
   };
   const merged =
     picked !== null &&
@@ -171,9 +172,7 @@ export function UploadMoveDialog({
                       compact
                       action="newFolder"
                       label={`Folder baru di ${title}`}
-                      disabled={
-                        subject.kind === 'folder' && path !== '' && isUnder(path, subject.path)
-                      }
+                      disabled={isMoved(path)}
                       onClick={() => {
                         setCreating({ parent: path, value: '' });
                         setError(null);

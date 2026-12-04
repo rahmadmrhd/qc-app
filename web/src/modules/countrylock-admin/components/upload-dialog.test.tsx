@@ -609,3 +609,19 @@ describe('UploadDialog: jalur akhir', () => {
     ).toBeTruthy();
   });
 });
+
+describe('UploadDialog: pindah di daftar dengan folder beda huruf', () => {
+  test('lokasi sekarang dan folder yang dipindah tetap dikenali', async () => {
+    folders = [{ id: 'f', area: 'router', path: 'OS', updatedAt: '2026-12-04T01:00:00.000Z' }];
+    const dialog = await open();
+    await userEvent.upload(inputs(dialog, true)[0] as HTMLElement, [inFolder('os/sub/a.cfg')]);
+    await waitFor(() => expect(paths(dialog)).toContain('os/sub/a.cfg'));
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Pindah os/sub' }));
+    const picker = await screen.findByRole('alertdialog', { name: 'Pindahkan sub' });
+    const target = (name: string) =>
+      within(picker).getByRole('button', { name }) as HTMLButtonElement;
+    expect(target('OS (lokasi sekarang)').disabled).toBe(true);
+    expect(target('sub (folder yang dipindah)').disabled).toBe(true);
+    expect(target('Folder baru di OS/sub').disabled).toBe(true);
+  });
+});
