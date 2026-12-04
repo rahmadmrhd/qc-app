@@ -18,6 +18,7 @@ import {
   CL_BINARY_MAX_BYTES,
   CL_CHUNK_BYTES,
   CL_PATH_MAX,
+  parentFolders,
   validateClPath,
 } from '@shared/countrylock-bundle';
 import { clFileSnapshot } from './audit';
@@ -28,12 +29,14 @@ import {
   assertRoomForNewFile,
   loadClFileDto,
 } from './files-service';
+import { casedPath, requireFolderStmts } from './folders-service';
 import { sha256Hex } from './hash';
 import {
   advanceHeadStmt,
   blobGuardStmt,
   CL_CONFLICTS,
   type ClRevisionRecord,
+  folderFileGuardStmts,
   getFileByPath,
   getRevision,
   insertFileStmt,
@@ -161,10 +164,12 @@ export async function startClUpload(
       path: 'Berkas teks tidak dapat diganti dengan biner',
     });
   }
+  let path = input.path;
   if (existing === null) {
     assertNewFileName(input.path, 'path');
     await assertRoomForNewFile(env, 'path');
-    await assertNoPathClash(env, input.path, 'path');
+    path = await casedPath(env, 'router', input.path);
+    await assertNoPathClash(env, path, 'path');
   }
   const chunkBytes = options.chunkBytes ?? CL_CHUNK_BYTES;
   const now = nowIso(env);
@@ -174,7 +179,7 @@ export async function startClUpload(
   )
     .bind(
       id,
-      input.path,
+      path,
       input.size,
       input.sha256,
       Math.ceil(input.size / chunkBytes),
@@ -343,11 +348,14 @@ export async function finishClUpload(
     return loadClFileDto(env, existing.id);
   }
 
+  // Penulisan folder diperiksa lagi: folder bisa dibuat di antara mulai dan selesai.
+  let path = session.path;
   if (existing === null) {
     // Diperiksa lagi: berkas lama bernama melanggar bisa dihapus di antara mulai dan selesai.
     assertNewFileName(session.path, 'path');
     await assertRoomForNewFile(env, 'path');
-    await assertNoPathClash(env, session.path, 'path');
+    path = await casedPath(env, 'router', session.path);
+    await assertNoPathClash(env, path, 'path');
   }
   // Biner disimpan LEBIH DULU: baris yang merujuknya tak pernah ada tanpa blob di Drive.
   await storeBlob(env, { sha256, bytes });
@@ -367,9 +375,10 @@ export async function finishClUpload(
   const statements = [blobGuardStmt(env.DB, sha256), ...closeSessionStmts(env, session.id, now)];
   let audit: ReturnType<typeof writeAudit>;
   if (existing === null) {
+    const folders = parentFolders(path);
     const file = {
       id: fileId,
-      path: session.path,
+      path,
       role: 'router' as const,
       kind: 'binary' as const,
       headRev: 1,
@@ -378,15 +387,17 @@ export async function finishClUpload(
       updatedAt: now,
     };
     statements.push(
-      ...pathClashGuardStmts(env.DB, [session.path]),
+      ...pathClashGuardStmts(env.DB, [path]),
+      ...requireFolderStmts(env.DB, 'router', folders, now),
       insertFileStmt(env.DB, file),
       insertRevisionStmt(env.DB, revision),
+      ...folderFileGuardStmts(env.DB, [...folders, path]),
     );
     audit = writeAudit(env.DB, {
       ts: now,
       actor: actor.email,
       action: 'countrylock.file_save',
-      target: session.path,
+      target: path,
       targetId: fileId,
       before: null,
       after: clFileSnapshot(file, revision),

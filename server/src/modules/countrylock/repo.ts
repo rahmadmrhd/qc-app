@@ -1,7 +1,8 @@
 import { CAS_FAIL_SQL } from '@server/core/cas';
 import type { Db, DbStatement, Preparer } from '@server/core/db';
+import { newId } from '@server/core/id';
 import { liveWhere } from '@server/core/soft-delete';
-import { pathKey, SETTINGS_PATH } from '@shared/countrylock-bundle';
+import { type ClArea, pathKey, SETTINGS_PATH } from '@shared/countrylock-bundle';
 
 /**
  * Akses database modul Country Lock (`cl_*`, migrasi 0046). Penulisan memakai pernyataan siap-`batch()` (bersama audit)
@@ -76,6 +77,7 @@ function text(value: unknown): string {
  */
 export const CL_CONFLICTS: Record<string, { message: string; field: string }> = {
   cl_files_path_live: { message: 'Nama berkas sudah dipakai', field: 'path' },
+  cl_folders_area_path: { message: 'Folder sudah ada', field: 'path' },
   cl_revisions_file_seq: { message: 'Berkas sudah diubah orang lain', field: 'path' },
   cl_firmwares_code_live: { message: 'Kode firmware sudah dipakai', field: 'code' },
   cl_bundles_number: { message: 'Nomor bundel bentrok, coba lagi', field: 'number' },
@@ -213,6 +215,16 @@ export function blobGuardStmt(db: Preparer, sha256: string): DbStatement {
 }
 
 /**
+ * Mengunci penghitung `clpath` sampai transaksi selesai: semua penulis jalur (berkas baru, folder baru) berurutan, dan
+ * pembacaan biasa SESUDAHNYA di batch yang sama melihat apa yang dikomit pemegang kunci sebelumnya.
+ */
+export function pathLockStmt(db: Preparer): DbStatement {
+  return db.prepare(
+    "INSERT INTO counters (`key`, value) VALUES ('clpath', 1) ON DUPLICATE KEY UPDATE value = value + 1",
+  );
+}
+
+/**
  * Penjaga atomik bentrok berkas-lawan-folder untuk jalur BARU (`a` lawan `a/b`, tak peka huruf besar/kecil), dipasang di
  * batch yang membuat berkas. Pernyataan pertama menaikkan penghitung `clpath` (mengunci barisnya sampai transaksi selesai),
  * jadi dua pembuatan serentak berurutan, dan pernyataan kedua (pembacaan baru setelah kunci diperoleh) melihat berkas
@@ -222,9 +234,7 @@ export function blobGuardStmt(db: Preparer, sha256: string): DbStatement {
 export function pathClashGuardStmts(db: Preparer, paths: readonly string[]): DbStatement[] {
   if (paths.length === 0) return [];
   return [
-    db.prepare(
-      "INSERT INTO counters (`key`, value) VALUES ('clpath', 1) ON DUPLICATE KEY UPDATE value = value + 1",
-    ),
+    pathLockStmt(db),
     ...paths.map((path) => {
       const key = pathKey(path);
       return db
@@ -235,6 +245,100 @@ export function pathClashGuardStmts(db: Preparer, paths: readonly string[]): DbS
     }),
   ];
 }
+
+// --- Folder ----------------------------------------------------------------------------------------------------------
+
+export interface ClFolderRecord {
+  id: string;
+  area: ClArea;
+  path: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+const FOLDER_COLUMNS = 'id, area, path, created_at, updated_at';
+
+/** Semua folder, urut area lalu nama jalur. */
+export async function listFolders(db: Preparer): Promise<ClFolderRecord[]> {
+  const result = await db
+    .prepare(`SELECT ${FOLDER_COLUMNS} FROM cl_folders ORDER BY area, path_key`)
+    .all<Row>();
+  return result.results.map((row) => ({
+    id: text(row.id),
+    area: text(row.area) as ClArea,
+    path: text(row.path),
+    createdAt: text(row.created_at),
+    updatedAt: text(row.updated_at),
+  }));
+}
+
+function folderValues(folder: ClFolderRecord): string[] {
+  return [
+    folder.id,
+    folder.area,
+    folder.path,
+    pathKey(folder.path),
+    folder.createdAt,
+    folder.updatedAt,
+  ];
+}
+
+const INSERT_FOLDER =
+  'INSERT INTO cl_folders (id, area, path, path_key, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)';
+
+/** Menyisipkan folder; sudah ada di area itu = bentrok indeks unik (`cl_folders_area_path`). */
+export function insertFolderStmt(db: Preparer, folder: ClFolderRecord): DbStatement {
+  return db.prepare(INSERT_FOLDER).bind(...folderValues(folder));
+}
+
+/** Menyisipkan tiap folder bila belum ada di area itu; yang sudah ada dibiarkan. */
+export function ensureFolderStmts(
+  db: Preparer,
+  area: ClArea,
+  folders: readonly string[],
+  now: string,
+): DbStatement[] {
+  return folders.map((path) =>
+    db
+      .prepare(`${INSERT_FOLDER} ON DUPLICATE KEY UPDATE id = id`)
+      .bind(...folderValues({ id: newId(), area, path, createdAt: now, updatedAt: now })),
+  );
+}
+
+/**
+ * Penjaga: tiap folder harus ada di area itu dengan penulisan PERSIS (huruf besar/kecil sama). Gagal bila penulis lain
+ * lebih dulu membuat folder yang sama dengan penulisan berbeda (`CAS_FAIL_SQL`). Pasang sesudah `ensureFolderStmts`.
+ */
+export function folderCasingGuardStmts(
+  db: Preparer,
+  area: ClArea,
+  folders: readonly string[],
+): DbStatement[] {
+  return folders.map((path) =>
+    db
+      .prepare(
+        `SELECT CASE WHEN COUNT(*) = 1 THEN 1 ELSE ${CAS_FAIL_SQL} END AS guard_ok FROM cl_folders WHERE area = ? AND path_key = ? AND path = ?`,
+      )
+      .bind(area, pathKey(path), path),
+  );
+}
+
+/**
+ * Penjaga: tak boleh ada jalur yang sekaligus berkas hidup dan folder (area mana pun). Pasang SESUDAH penyisipan berkas
+ * atau folder di batch yang sama, dengan `pathLockStmt` sudah dipasang sebelumnya.
+ */
+export function folderFileGuardStmts(db: Preparer, paths: readonly string[]): DbStatement[] {
+  return paths.map((path) => {
+    const key = pathKey(path);
+    return db
+      .prepare(
+        `SELECT CASE WHEN (SELECT COUNT(*) FROM cl_files WHERE removed_at = '' AND path_key = ?) = 0 OR (SELECT COUNT(*) FROM cl_folders WHERE path_key = ?) = 0 THEN 1 ELSE ${CAS_FAIL_SQL} END AS guard_ok`,
+      )
+      .bind(key, key);
+  });
+}
+
+// --- Berkas (lanjutan) -----------------------------------------------------------------------------------------------
 
 /** Jumlah berkas hidup (batas `CL_FILES_MAX` per draf). */
 export async function countLiveFiles(db: Preparer): Promise<number> {

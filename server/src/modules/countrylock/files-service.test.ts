@@ -243,7 +243,7 @@ describe('saveClFile', () => {
     expect(error.code).toBe('VALIDATION');
   });
 
-  test('jalur bentrok berkas-lawan-folder dengan berkas hidup lain ditolak, tak peka huruf besar/kecil; berkas terhapus tak menghalangi', async () => {
+  test('jalur bentrok berkas-lawan-folder ditolak, tak peka huruf besar/kecil; folder tetap menghalangi setelah isinya dihapus, berkas terhapus tidak', async () => {
     const file = await save({ path: 'os/boot.cfg' });
     for (const path of ['os', 'OS', 'os/boot.cfg/dalam.rsc', 'Os/BOOT.cfg/x']) {
       const error = await errorOf(save({ path }));
@@ -259,7 +259,11 @@ describe('saveClFile', () => {
       { id: (await listClFiles(env)).find((entry) => entry.path === 'os/lain.cfg')?.id ?? '' },
       ACTOR,
     );
-    expect((await save({ path: 'os' })).headRev).toBe(1);
+    // Folder `os` tersimpan dan tidak hilang bersama isinya (spek 2026-12-04 §7.1).
+    expect((await errorOf(save({ path: 'os' }))).code).toBe('VALIDATION');
+    const solo = await save({ path: 'solo' });
+    await removeClFile(env, { id: solo.id }, ACTOR);
+    expect((await save({ path: 'solo/isi.cfg' })).headRev).toBe(1);
   });
 
   test('remove lalu simpan path sama membuat berkas baru (id beda), revisi lama tetap', async () => {

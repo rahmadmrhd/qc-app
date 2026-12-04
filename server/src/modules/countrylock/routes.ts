@@ -29,6 +29,7 @@ import {
   validateRemoveClFirmware,
   validateSaveClFirmware,
 } from './firmware-service';
+import { createClFolder, listClFolders, validateCreateClFolder } from './folders-service';
 import { importCountryLock, validateImportCl } from './import-service';
 import {
   finishClUpload,
@@ -46,6 +47,8 @@ import {
 } from './validate';
 
 type CountryLockMethod =
+  | 'clFolders.list'
+  | 'clFolders.create'
   | 'clFiles.list'
   | 'clFiles.get'
   | 'clFiles.save'
@@ -74,6 +77,16 @@ type CountryLockMethod =
  */
 export function countryLockRoutes(): Pick<RouteTable, CountryLockMethod> {
   return {
+    'clFolders.list': {
+      permission: { module: 'countrylock', level: 'edit' },
+      validate: expectNull,
+      handler: (_input, ctx) => listClFolders(ctx.env),
+    },
+    'clFolders.create': {
+      permission: { module: 'countrylock', level: 'edit' },
+      validate: validateCreateClFolder,
+      handler: (input, ctx) => createClFolder(ctx.env, input, ctx.user),
+    },
     'clFiles.list': {
       permission: { module: 'countrylock', level: 'edit' },
       validate: expectNull,

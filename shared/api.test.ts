@@ -632,6 +632,8 @@ const EXAMPLES: { [M in ApiId]: ApiInput<M> } = {
   'dashboardReports.remove': { id: 'r1' },
   'dashboardReports.sendTest': { id: 'r1' },
   'dashboardReports.preview': { id: 'r1' },
+  'clFolders.list': null,
+  'clFolders.create': { area: 'router', path: 'MIKROTIK/ac' },
   'clFiles.list': null,
   'clFiles.get': { id: 'f1' },
   'clFiles.save': {

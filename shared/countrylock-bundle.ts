@@ -116,6 +116,33 @@ export function pathKey(path: string): string {
   return path.toLowerCase();
 }
 
+/** Area folder: berkas komputer (pengaturan, skrip) atau berkas router jump. Folder disimpan per area. */
+export type ClArea = 'computer' | 'router';
+
+export function areaOfRole(role: ClFileRole): ClArea {
+  return role === 'router' ? 'router' : 'computer';
+}
+
+/** Folder tempat sebuah jalur berada, dari yang terluar: `a/b/c` menjadi `['a', 'a/b']`. */
+export function parentFolders(path: string): string[] {
+  const segments = path.split('/');
+  return segments.slice(1).map((_, index) => segments.slice(0, index + 1).join('/'));
+}
+
+/**
+ * Menulis bagian folder pada `path` mengikuti penulisan folder yang sudah ada (`folders` dari area yang sama), agar satu
+ * folder tak punya dua penulisan huruf besar/kecil. Nama terakhir tak pernah diubah.
+ */
+export function applyFolderCasing(path: string, folders: readonly string[]): string {
+  const known = new Map(folders.map((folder) => [pathKey(folder), folder]));
+  const segments = path.split('/');
+  for (const [index, parent] of parentFolders(path).entries()) {
+    const existing = known.get(pathKey(parent));
+    if (existing !== undefined) segments.splice(0, index + 1, ...existing.split('/'));
+  }
+  return segments.join('/');
+}
+
 // `/temp/<jalur>` yang tidak didahului karakter jalur (agar `/disk/temp/x` tidak terhitung); jalur berhenti di spasi,
 // kutip, titik koma, kurung, atau koma.
 const TEMP_REF_PATTERN = /(?<![\w.-])\/temp\/([^\s"'`;()[\]{}\\,]+)/g;

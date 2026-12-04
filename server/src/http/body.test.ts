@@ -89,6 +89,7 @@ const WORST: Inputs = {
     sha256: 'f'.repeat(64),
   },
   'clUploads.finish': { id: UUID },
+  'clFolders.create': { area: 'computer', path: 'p'.repeat(CL_PATH_MAX) },
   'clBundles.publish': { note: text(200) },
   'clBundles.reactivate': { number: '999999999', note: text(200) },
   // Impor sekali pakai: muatan terbesar yang DITERIMA validator (<= CL_IMPORT_MAX_JSON_BYTES = 900 KB; tanda kutip = 2 byte

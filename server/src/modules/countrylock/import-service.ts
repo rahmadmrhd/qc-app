@@ -9,6 +9,7 @@ import { newId } from '@server/core/id';
 import { readObject } from '@server/core/validate';
 import type { ImportClInput, ImportClResult } from '@shared/contract';
 import {
+  applyFolderCasing,
   BRAND_ID_MAX,
   CL_FILES_MAX,
   CL_IMPORT_MAX_JSON_BYTES,
@@ -16,6 +17,7 @@ import {
   CL_TEXT_MAX_BYTES,
   type ClIssue,
   FIRMWARE_CODE_MAX,
+  parentFolders,
   parseSettingsFile,
   pathKey,
   SETTINGS_PATH,
@@ -23,7 +25,7 @@ import {
   validateNewClPath,
 } from '@shared/countrylock-bundle';
 import { hasControlChars } from '@shared/text';
-import { PATH_CLASH_MESSAGE } from './files-service';
+import { PATH_CLASH_MESSAGE, requireFolderStmts } from './folders-service';
 import { sha256Hex } from './hash';
 import {
   brandLiveGuardStmts,
@@ -31,9 +33,11 @@ import {
   type ClFileRecord,
   type ClRevisionRecord,
   firmwareRows,
+  folderFileGuardStmts,
   insertFileStmt,
   insertRevisionStmt,
   listFileHeads,
+  listFolders,
   liveBrandNames,
   pathClashGuardStmts,
 } from './repo';
@@ -229,13 +233,20 @@ export async function importCountryLock(
   const now = nowIso(env);
   const created: string[] = [];
   let skipped = 0;
+  const folders = await listFolders(env.DB);
+  // Penulisan folder area komputer (pengaturan dan skrip), bertambah selagi berkas baru direncanakan.
+  const folderCasing = folders
+    .filter((folder) => folder.area === 'computer')
+    .map((folder) => folder.path);
 
   for (const file of incoming) {
     const sha256 = await sha256Hex(file.text);
     const head = existing.get(pathKey(file.path));
     if (head !== undefined) {
       skipped += 1;
-      if (head.file.path !== file.path) {
+      // Beda penulisan yang hanya berasal dari penulisan folder tersimpan bukan perbedaan (impor ulang tetap diam).
+      const same = [file.path, applyFolderCasing(file.path, folderCasing)].includes(head.file.path);
+      if (!same) {
         issues.push({
           severity: 'warning',
           code: 'IMPORT_CONTENT_DIFFERS',
@@ -265,10 +276,14 @@ export async function importCountryLock(
       const message = `${file.path}: ${nameProblem}`;
       throw appError('VALIDATION', message, { scripts: message });
     }
+    const path = applyFolderCasing(file.path, folderCasing);
+    for (const parent of parentFolders(path)) {
+      if (!folderCasing.includes(parent)) folderCasing.push(parent);
+    }
     const id = newId();
     const record: ClFileRecord = {
       id,
-      path: file.path,
+      path,
       role: file.role,
       kind: 'text',
       headRev: 1,
@@ -288,18 +303,22 @@ export async function importCountryLock(
       createdAt: now,
     };
     statements.push(insertFileStmt(env.DB, record), insertRevisionStmt(env.DB, revision));
-    created.push(file.path);
+    created.push(path);
   }
 
-  // Bentrok berkas-lawan-folder (`a` lawan `a/b`) dengan berkas hidup atau antar berkas yang dibuat impor ini.
+  // Bentrok berkas-lawan-folder (`a` lawan `a/b`, atau berkas sejalur folder tersimpan) dengan draf atau antar berkas
+  // yang dibuat impor ini.
   const liveKeys = heads
     .filter((head) => head.file.removedAt === '')
     .map((head) => pathKey(head.file.path));
   const createdKeys = created.map((path) => pathKey(path));
+  const folderKeys = new Set(folders.map((folder) => pathKey(folder.path)));
   for (const key of createdKeys) {
-    const clash = [...liveKeys, ...createdKeys].some(
-      (other) => other !== key && (other.startsWith(`${key}/`) || key.startsWith(`${other}/`)),
-    );
+    const clash =
+      folderKeys.has(key) ||
+      [...liveKeys, ...createdKeys].some(
+        (other) => other !== key && (other.startsWith(`${key}/`) || key.startsWith(`${other}/`)),
+      );
     if (clash) {
       throw appError('VALIDATION', PATH_CLASH_MESSAGE, { scripts: PATH_CLASH_MESSAGE });
     }
@@ -325,6 +344,7 @@ export async function importCountryLock(
   // Jalur berkas SEBENARNYA (huruf besar/kecil persis seperti berkas hidup atau berkas yang dibuat impor ini).
   const realPathOf = new Map<string, string>();
   for (const script of input.scripts) realPathOf.set(pathKey(script.path), script.path);
+  for (const path of created) realPathOf.set(pathKey(path), path);
   for (const head of heads) realPathOf.set(pathKey(head.file.path), head.file.path);
   const firmwares = new Map(
     (await firmwareRows(env.DB)).map((row) => [`${row.brandId}:${row.code}`, row]),
@@ -404,7 +424,12 @@ export async function importCountryLock(
   };
   if (statements.length === 0) return result;
 
-  statements.push(...pathClashGuardStmts(env.DB, created));
+  const parents = [...new Set(created.flatMap(parentFolders))];
+  statements.push(
+    ...pathClashGuardStmts(env.DB, created),
+    ...requireFolderStmts(env.DB, 'computer', parents, now),
+    ...folderFileGuardStmts(env.DB, [...parents, ...created]),
+  );
   const settingsCreated = created.some((path) => pathKey(path) === pathKey(SETTINGS_PATH));
   if (settingsCreated) {
     statements.push(

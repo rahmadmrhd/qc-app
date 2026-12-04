@@ -16,12 +16,20 @@ import type {
   SaveClFileInput,
 } from '@shared/contract';
 import {
+  areaOfRole,
   CL_FILES_MAX,
+  parentFolders,
   parseSettingsFile,
   pathKey,
   validateNewClPath,
 } from '@shared/countrylock-bundle';
 import { clFileSnapshot } from './audit';
+import {
+  assertNoFolderAt,
+  casedPath,
+  PATH_CLASH_MESSAGE,
+  requireFolderStmts,
+} from './folders-service';
 import { sha256Hex } from './hash';
 import {
   advanceHeadStmt,
@@ -30,6 +38,7 @@ import {
   type ClFileHead,
   type ClRevisionRecord,
   countLiveFiles,
+  folderFileGuardStmts,
   getFileById,
   getFileByPath,
   getFileHead,
@@ -49,7 +58,6 @@ import { settingsRoleProblem } from './validate';
 const STALE_MESSAGE = 'Berkas sudah diubah orang lain. Muat ulang lalu coba lagi.';
 const NOT_FOUND_MESSAGE = 'Berkas tidak ditemukan';
 const HISTORY_LIMIT = 200;
-export const PATH_CLASH_MESSAGE = 'Jalur bentrok dengan berkas atau folder lain';
 const PROFILE_BRAND_MESSAGE = 'Merk pada profil tidak ditemukan';
 
 export function toFileDto(head: ClFileHead, usedBy?: Map<string, string[]>): ClFileDto {
@@ -181,8 +189,9 @@ export function assertNewFileName(path: string, field: string): void {
 
 /**
  * Menolak jalur berkas BARU yang bentrok berkas-lawan-folder dengan berkas hidup lain (`os` saat `os/boot.cfg` ada, atau
- * `os/boot.cfg/x`), tak peka huruf besar/kecil: draf seperti itu tak dapat menjadi folder di komputer atau router.
- * Jalur yang sama persis (selain huruf besar/kecil) bukan bentrok di sini: pemanggil menanganinya sebagai berkas yang ada.
+ * `os/boot.cfg/x`) atau sejalur dengan folder tersimpan, tak peka huruf besar/kecil: draf seperti itu tak dapat menjadi
+ * folder di komputer atau router. Berkas yang jalurnya sama persis (selain huruf besar/kecil) bukan bentrok di sini:
+ * pemanggil menanganinya sebagai berkas yang ada.
  */
 export async function assertNoPathClash(env: Env, path: string, field: string): Promise<void> {
   const key = pathKey(path);
@@ -193,6 +202,7 @@ export async function assertNoPathClash(env: Env, path: string, field: string): 
       throw appError('VALIDATION', PATH_CLASH_MESSAGE, { [field]: PATH_CLASH_MESSAGE });
     }
   }
+  await assertNoFolderAt(env, path, field);
 }
 
 export async function saveClFile(
@@ -211,7 +221,10 @@ export async function saveClFile(
       throw staleError('Berkas sudah dihapus. Muat ulang daftar berkas.');
     assertNewFileName(input.path, 'path');
     await assertRoomForNewFile(env, 'path');
-    await assertNoPathClash(env, input.path, 'path');
+    const area = areaOfRole(input.role);
+    const path = await casedPath(env, area, input.path);
+    await assertNoPathClash(env, path, 'path');
+    const folders = parentFolders(path);
     const now = nowIso(env);
     const id = newId();
     const revision: ClRevisionRecord = {
@@ -227,7 +240,7 @@ export async function saveClFile(
     };
     const file = {
       id,
-      path: input.path,
+      path,
       role: input.role,
       kind: 'text' as const,
       headRev: 1,
@@ -239,14 +252,16 @@ export async function saveClFile(
       env.DB,
       [
         ...brandLiveGuardStmts(env.DB, profileBrands),
-        ...pathClashGuardStmts(env.DB, [input.path]),
+        ...pathClashGuardStmts(env.DB, [path]),
+        ...requireFolderStmts(env.DB, area, folders, now),
         insertFileStmt(env.DB, file),
         insertRevisionStmt(env.DB, revision),
+        ...folderFileGuardStmts(env.DB, [...folders, path]),
         writeAudit(env.DB, {
           ts: now,
           actor: actor.email,
           action: 'countrylock.file_save',
-          target: input.path,
+          target: path,
           targetId: id,
           before: null,
           after: clFileSnapshot(file, revision),

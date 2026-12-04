@@ -10,7 +10,7 @@ import type {
   StatusBatchInput,
 } from './batch';
 import type { BuAssignment, BuPermissionMap } from './business-units';
-import type { ClDriver, ClFileRole, ClIssue, ClSettings } from './countrylock-bundle';
+import type { ClArea, ClDriver, ClFileRole, ClIssue, ClSettings } from './countrylock-bundle';
 import type {
   DashboardOptionsDto,
   DashboardOptionsInput,
@@ -2020,6 +2020,19 @@ export interface ItemNameOptionsDto {
 // --- Country Lock: berkas draf bundel (fase 1; spek 2026-11-28-country-lock-sync-bundel-design.md §5.2) ---------------
 
 /** Satu berkas draf Country Lock (teks atau biner); ukuran/hash/penulis dari revisi terbaru. */
+/** Folder tersimpan di satu area; folder tetap ada walau tak berisi berkas. */
+export interface ClFolderDto {
+  id: string;
+  area: ClArea;
+  path: string;
+  updatedAt: string;
+}
+
+export interface CreateClFolderInput {
+  area: ClArea;
+  path: string;
+}
+
 export interface ClFileDto {
   id: string;
   path: string;
@@ -2577,6 +2590,8 @@ export interface ApiContract {
     input: GetDashboardReportInput;
     output: DashboardReportPreviewDto;
   };
+  'clFolders.list': { input: null; output: ClFolderDto[] };
+  'clFolders.create': { input: CreateClFolderInput; output: ClFolderDto };
   'clFiles.list': { input: null; output: ClFileDto[] };
   'clFiles.get': { input: GetClFileInput; output: ClFileDetailDto };
   'clFiles.save': { input: SaveClFileInput; output: ClFileDetailDto };

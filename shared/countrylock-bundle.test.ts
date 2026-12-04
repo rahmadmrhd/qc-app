@@ -1,6 +1,8 @@
 import { describe, expect, test } from 'bun:test';
 import {
   analyzeScript,
+  applyFolderCasing,
+  areaOfRole,
   CL_BINARY_MAX_BYTES,
   CL_CHUNK_BYTES,
   CL_FILES_MAX,
@@ -16,6 +18,7 @@ import {
   extractTempRefs,
   FIRMWARE_CODE_MAX,
   PLACEHOLDER_NAMES,
+  parentFolders,
   parseSettingsFile,
   pathKey,
   readRouterNetwork,
@@ -731,5 +734,29 @@ describe('rujukan /temp memakai jalur lengkap', () => {
     expect(used.get('os.npk')).toEqual([]);
     const orphans = validateDraft(files, [FIRMWARE]).filter((i) => i.code === 'ORPHAN_ROUTER_FILE');
     expect(orphans.map((i) => i.path)).toEqual(['os.npk']);
+  });
+});
+
+describe('folder', () => {
+  test('areaOfRole: hanya berkas router di area router', () => {
+    expect([areaOfRole('settings'), areaOfRole('script'), areaOfRole('router')]).toEqual([
+      'computer',
+      'computer',
+      'router',
+    ]);
+  });
+
+  test('parentFolders memberi folder dari yang terluar', () => {
+    expect(parentFolders('a/b/c')).toEqual(['a', 'a/b']);
+    expect(parentFolders('a')).toEqual([]);
+  });
+
+  test('applyFolderCasing mengikuti penulisan folder yang ada, nama terakhir tetap', () => {
+    expect(applyFolderCasing('mikrotik/ac/X.rsc', ['MIKROTIK'])).toBe('MIKROTIK/ac/X.rsc');
+    expect(applyFolderCasing('mikrotik/ac/x.rsc', ['MIKROTIK', 'MIKROTIK/AC'])).toBe(
+      'MIKROTIK/AC/x.rsc',
+    );
+    expect(applyFolderCasing('Mikrotik', ['MIKROTIK'])).toBe('Mikrotik');
+    expect(applyFolderCasing('lain/x', ['MIKROTIK'])).toBe('lain/x');
   });
 });

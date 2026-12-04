@@ -471,6 +471,18 @@
     "ifMatch": "expectedUpdatedAt"
   },
   {
+    "id": "clFolders.create",
+    "verb": "POST",
+    "path": "/countrylock/folders",
+    "status": 201
+  },
+  {
+    "id": "clFolders.list",
+    "verb": "GET",
+    "path": "/countrylock/folders",
+    "status": 200
+  },
+  {
     "id": "clImport.run",
     "verb": "POST",
     "path": "/countrylock/import",
