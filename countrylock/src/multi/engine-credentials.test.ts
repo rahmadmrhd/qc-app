@@ -273,26 +273,21 @@ describe('masa berlaku kredensial tambahan', () => {
     async () => {
       const { f, engine } = setup();
       f.state.leases = [{ ip: IP1, mac: MAC1 }];
-      // Q1 tak pernah berhasil (tak terbaca, bukan ditolak).
-      f.state.info = (ip, cred) => {
-        if (cred.password === Q2_PW) return found(ip);
-        return cred.password === Q1_PW ? unavailable : denied;
-      };
-      engine.addCredential(Q1);
+      f.state.info = (ip, cred) => (cred.password === Q2_PW ? found(ip) : denied);
       engine.start(cfg);
-      await f.advance(5000);
-      expect(device(engine)).toMatchObject({
-        message: 'Info perangkat tidak terbaca',
-        credentialSource: 'Antrian #1',
-      });
-      // Tak ada pembacaan selama lebih dari 30 menit (PC tidur); Q2 ditambah di tengahnya.
+      await f.advance(2000);
+      // Q1 menjadi tujuan perangkat selagi ia tak menjawab ping, lalu habis masa berlaku sebelum sempat dibaca.
+      f.state.ping = () => false;
+      engine.addCredential(Q1);
+      await f.advance(2000);
       f.jump(20 * MIN);
       engine.addCredential(Q2);
       f.jump(11 * MIN);
+      f.state.ping = () => true;
       await f.advance(5000);
       expect(device(engine)).toMatchObject({ status: 'ready', credentialSource: 'Antrian #2' });
       expect(engine.snapshot().credentialCount).toBe(1);
-      expect(passwords(f).filter((p) => p === BASE_PW)).toHaveLength(1);
+      expect(passwords(f)).toEqual([BASE_PW, Q2_PW]);
       await engine.stop();
       engine.dispose();
     },
@@ -621,10 +616,11 @@ describe('PC tidur saat batch berjalan', () => {
   test('loop perangkat bangun sebelum pindai dan pembersihan: entri basi yang ditunjuk tak dibaca', async () => {
     const { f, engine } = setup();
     f.state.leases = [{ ip: IP1, mac: MAC1 }];
-    f.state.info = (_ip, cred) => (cred.password === Q1_PW ? unavailable : denied);
-    engine.addCredential(Q1);
+    f.state.info = () => denied;
     engine.start(cfg);
     await f.advance(5000);
+    // Q1 menjadi tujuan perangkat, lalu PC tidur sebelum sempat dibaca.
+    engine.addCredential(Q1);
     f.jump(2 * HOUR);
     accepts(f, Q1_PW);
     const before = f.calls.readInfo.length;
@@ -801,16 +797,18 @@ describe('entri dipegang sesi inject', () => {
 });
 
 describe('entri habis masa berlaku saat ditelusuri', () => {
-  /** Q1 tak terbaca (bukan ditolak), lalu tak ada pembacaan selama lebih dari 30 menit (PC tidur). */
+  /** Q1 ditambah selagi perangkat (yang menolak bawaan) tak menjawab ping, lalu habis sebelum sempat dibaca. */
   async function lapsing(second?: Credential) {
     const { f, engine } = setup();
     f.state.leases = [{ ip: IP1, mac: MAC1 }];
-    f.state.info = (_ip, cred) => (cred.password === Q1_PW ? unavailable : denied);
-    engine.addCredential(Q1);
+    f.state.info = () => denied;
     engine.start(cfg);
-    await f.advance(5000);
+    await f.advance(2000);
+    f.state.ping = () => false;
+    engine.addCredential(Q1);
+    await f.advance(2000);
     expect(device(engine)).toMatchObject({
-      message: 'Info perangkat tidak terbaca',
+      message: 'Tidak merespon ping',
       credentialSource: 'Antrian #1',
     });
     if (second) {
@@ -818,6 +816,7 @@ describe('entri habis masa berlaku saat ditelusuri', () => {
       engine.addCredential(second);
       f.jump(11 * MIN);
     } else f.jump(31 * MIN);
+    f.state.ping = () => true;
     await f.advance(20_000);
     return { f, engine };
   }
@@ -904,6 +903,146 @@ describe('entri habis masa berlaku saat ditelusuri', () => {
     await engine.stop();
     engine.dispose();
   });
+});
+
+describe('perangkat yang pembacaan terakhirnya tak ditolak memegang entrinya', () => {
+  /** Q1 sudah dibaca (tak terbaca, bukan ditolak) oleh satu-satunya perangkat. */
+  async function unread() {
+    const { f, engine } = setup();
+    f.state.leases = [{ ip: IP1, mac: MAC1 }];
+    f.state.info = (_ip, cred) => (cred.password === Q1_PW ? unavailable : denied);
+    engine.addCredential(Q1);
+    engine.start(cfg);
+    await f.advance(5000);
+    expect(device(engine)).toMatchObject({
+      message: 'Info perangkat tidak terbaca',
+      credentialSource: 'Antrian #1',
+    });
+    return { f, engine };
+  }
+
+  function slowDown(f: Fake): void {
+    f.state.leaseDelay = 20_000;
+    f.state.pingDelay = 60_000;
+  }
+
+  /** Sama, lalu perangkatnya tak menjawab ping lebih dari 30 menit selagi tetap di lease. */
+  async function silent() {
+    const { f, engine } = await unread();
+    f.state.ping = () => false;
+    slowDown(f);
+    await f.advance(31 * MIN);
+    return { f, engine };
+  }
+
+  test(
+    'ping gagal lebih dari 30 menit selagi tetap di lease: entrinya ada dan dibaca lagi',
+    async () => {
+      const { f, engine } = await silent();
+      expect(engine.snapshot().credentialCount).toBe(1);
+      expect(device(engine)?.message).toBe('Info perangkat tidak terbaca');
+      accepts(f, Q1_PW);
+      f.state.ping = () => true;
+      f.state.pingDelay = 0;
+      const before = f.calls.readInfo.length;
+      // Ping lambat yang sedang berjalan selesai dulu, lalu satu pembacaan.
+      await f.advance(61_000);
+      expect(passwords(f, before)).toEqual([Q1_PW]);
+      expect(device(engine)).toMatchObject({ status: 'ready', credentialSource: 'Antrian #1' });
+      await engine.stop();
+      engine.dispose();
+    },
+    LONG,
+  );
+
+  test(
+    'sesudah perangkat yang bungkam itu hilang dari daftar, entrinya habis 30 menit kemudian',
+    async () => {
+      const { f, engine } = await silent();
+      f.state.leases = [];
+      await f.advance(3 * MIN);
+      expect(device(engine)).toBeUndefined();
+      await f.advance(25 * MIN);
+      expect(engine.snapshot().credentialCount).toBe(1);
+      await f.advance(6 * MIN);
+      expect(engine.snapshot().credentialCount).toBe(0);
+      await engine.stop();
+      engine.dispose();
+    },
+    LONG,
+  );
+
+  test(
+    'penolakan melepas pegangan',
+    async () => {
+      const { f, engine } = await unread();
+      f.state.info = () => denied;
+      await f.advance(3000);
+      expect(device(engine)?.credentialsExhausted).toBe(true);
+      slowDown(f);
+      await f.advance(31 * MIN);
+      expect(engine.snapshot().credentialCount).toBe(0);
+      await engine.stop();
+      engine.dispose();
+    },
+    LONG,
+  );
+
+  test('penolakan sesudah PC tidur tidak memberi 30 menit baru', async () => {
+    const { f, engine } = await unread();
+    f.jump(2 * HOUR);
+    f.state.info = () => denied;
+    // Loop perangkat bangun sebelum pindai lease berikutnya.
+    await f.advance(600);
+    expect(device(engine)?.credentialsExhausted).toBe(true);
+    expect(engine.snapshot().credentialCount).toBe(0);
+    await engine.stop();
+    engine.dispose();
+  });
+
+  test('dicabut selama tidur: tak memberi 30 menit baru', async () => {
+    const { f, engine } = await unread();
+    f.jump(2 * HOUR);
+    f.state.leases = [];
+    f.state.ping = () => false;
+    await f.advance(10_000);
+    expect(device(engine)).toBeUndefined();
+    expect(engine.snapshot().credentialCount).toBe(0);
+    await engine.stop();
+    engine.dispose();
+  });
+
+  test('masih ada sesudah tidur walau belum menjawab ping: entrinya tetap', async () => {
+    const { f, engine } = await unread();
+    f.jump(2 * HOUR);
+    f.state.ping = () => false;
+    await f.advance(90_000);
+    expect(engine.snapshot().credentialCount).toBe(1);
+    await engine.stop();
+    engine.dispose();
+  });
+
+  test(
+    'selagi lease tak terbaca, tiap pembacaan tak terbaca tetap memperpanjang',
+    async () => {
+      const { f, engine } = await unread();
+      f.state.leases = null;
+      f.state.pingDelay = 20_000;
+      await f.advance(40 * MIN);
+      // Lease pulih dan perangkatnya ternyata sudah tak ada: dihitung dari pembacaan terakhir.
+      f.state.leases = [];
+      f.state.ping = () => false;
+      await f.advance(3 * MIN);
+      expect(device(engine)).toBeUndefined();
+      await f.advance(25 * MIN);
+      expect(engine.snapshot().credentialCount).toBe(1);
+      await f.advance(6 * MIN);
+      expect(engine.snapshot().credentialCount).toBe(0);
+      await engine.stop();
+      engine.dispose();
+    },
+    LONG,
+  );
 });
 
 describe('masa berlaku: hal kecil', () => {

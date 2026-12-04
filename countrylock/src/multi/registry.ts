@@ -15,10 +15,10 @@ export interface DeviceRecord {
   country: string;
   /** ID kredensial yang sedang dicoba (0 = default, selain itu ID entri antrean). Sandinya TIDAK disimpan di sini. */
   credentialId: number;
-  /** Sudah berhasil masuk dengan `credentialId`: entri itu dipegang perangkat ini dan tak dibuang. */
+  /** Sudah berhasil masuk dengan `credentialId`: melepasnya (kini ditolak) menghitung masa berlaku dari saat itu. */
   credentialOk: boolean;
-  /** Pembacaan dengan `credentialId` melewati jeda tak wajar (PC tidur): entri ditahan sampai pindai lease segar. */
-  credentialUnconfirmed: boolean;
+  /** Pembacaan terakhir dengan `credentialId` selesai tanpa penolakan: entri itu dipegang perangkat ini dan tak dibuang. */
+  credentialHeld: boolean;
   /** Entri yang sedang dipakai atau ditelusuri sudah dibuang: habisnya antrean bukan berarti semua ditolak. */
   credentialLost: boolean;
   /** Antrean habis sesudah ada entri yang dibuang; tidak dicoba ulang sampai ada pemicu. */
@@ -50,7 +50,7 @@ export function newDevice(mac: string, ip: string, now: number): DeviceRecord {
     country: '',
     credentialId: 0,
     credentialOk: false,
-    credentialUnconfirmed: false,
+    credentialHeld: false,
     credentialLost: false,
     credentialsLapsed: false,
     credentialsExhausted: false,
@@ -85,7 +85,7 @@ function resetToWaiting(device: DeviceRecord): void {
   device.message = MSG_WAITING;
   device.credentialId = 0;
   device.credentialOk = false;
-  device.credentialUnconfirmed = false;
+  device.credentialHeld = false;
   device.credentialLost = false;
   device.credentialsLapsed = false;
   device.credentialsExhausted = false;

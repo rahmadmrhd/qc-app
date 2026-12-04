@@ -523,34 +523,36 @@ export function createMultiEngine(ports: MultiPorts): MultiEngine {
   }
 
   /**
-   * Pembacaan yang melewati PC tidur: perangkatnya bisa sudah dicabut, jadi waktunya baru disegarkan bila pindai lease
-   * segar masih melihatnya (entrinya ditahan sampai pindai itu memutuskan).
+   * Pembacaan yang tak ditolak: perangkat memegang entrinya (juga bila sesudah itu ia bungkam) dan masa berlakunya
+   * disegarkan. Pembacaan yang melewati PC tidur tidak menyegarkan sendiri: perangkatnya bisa sudah dicabut, jadi hanya
+   * pindai lease segar yang masih melihatnya yang memperpanjang.
    */
   function markUsed(d: DeviceRecord, credentialId: number, startedAt: number): void {
-    if (ports.now() - startedAt < READ_CONFIRM_MS) {
-      touch(new Set([credentialId]));
-      d.credentialUnconfirmed = false;
-    } else if (d.credentialId === credentialId) d.credentialUnconfirmed = true;
+    if (d.credentialId === credentialId) d.credentialHeld = true;
+    if (ports.now() - startedAt < READ_CONFIRM_MS) touch(new Set([credentialId]));
   }
 
   /**
-   * ID yang dilindungi dari pembuangan: dipakai masuk (atau menunggu pindai segar) oleh perangkat di daftar, sedang
-   * dipakai membaca info, atau dipakai sesi inject yang belum tertutup. Dilindungi tidak sama dengan disegarkan.
+   * ID yang dilindungi dari pembuangan: dipegang perangkat di daftar, sedang dipakai membaca info, atau dipakai sesi
+   * inject yang belum tertutup. Dilindungi tidak sama dengan disegarkan.
    */
   function heldIds(): Set<number> {
     const ids = new Set(reading.keys());
     for (const session of openSessions) ids.add(session.credentialId);
     for (const d of run?.devices.values() ?? []) {
-      if (d.credentialOk || d.credentialUnconfirmed) ids.add(d.credentialId);
+      if (d.credentialHeld) ids.add(d.credentialId);
     }
     return ids;
   }
 
-  /** Perangkat melepas pegangannya (bila ada): masa berlaku entri dihitung mulai sekarang. */
+  /**
+   * Entrinya ditolak: pegangan lepas. Hanya perangkat yang pernah berhasil masuk yang menghitung masa berlaku mulai
+   * sekarang; selain itu penolakan tidak memperpanjang apa pun.
+   */
   function releaseCredential(d: DeviceRecord): void {
     if (d.credentialOk) touch(new Set([d.credentialId]));
     d.credentialOk = false;
-    d.credentialUnconfirmed = false;
+    d.credentialHeld = false;
   }
 
   /** Pindah ke entri berikutnya; `false` = antrean sudah habis. */
@@ -561,7 +563,7 @@ export function createMultiEngine(ports: MultiPorts): MultiEngine {
     if (next === null) return false;
     d.credentialId = next;
     d.credentialOk = false;
-    d.credentialUnconfirmed = false;
+    d.credentialHeld = false;
     return true;
   }
 
@@ -614,7 +616,7 @@ export function createMultiEngine(ports: MultiPorts): MultiEngine {
     const now = ports.now();
     // Dicatat sebelum rekonsiliasi: IP yang berganti mereset catatan perangkatnya.
     const holders = [...r.devices.values()]
-      .filter((d) => d.credentialOk || d.credentialUnconfirmed)
+      .filter((d) => d.credentialHeld)
       .map((d) => ({ mac: d.mac, credentialId: d.credentialId }));
     const before = new Map<string, DeviceStatus>();
     for (const [mac, d] of r.devices) before.set(mac, d.status);
@@ -640,7 +642,6 @@ export function createMultiEngine(ports: MultiPorts): MultiEngine {
       const d = next.get(mac);
       if (d?.lastSeenAt !== now) continue;
       seen.add(credentialId);
-      d.credentialUnconfirmed = false;
     }
     touch(seen);
 
@@ -1121,6 +1122,7 @@ export function createMultiEngine(ports: MultiPorts): MultiEngine {
         // bawaan): periksa ulang dari awal.
         d.credentialId = 0;
         d.credentialOk = false;
+        d.credentialHeld = false;
         setStatus(d, 'waiting', MSG_WAITING);
         log(d, MSG_CREDENTIAL_EXPIRED);
         return;
