@@ -126,6 +126,29 @@ Ketika fase 5 membangun sinkron, pengaman 2 dan 3 ditinjau ulang.
 - Skrip firmware yang menunjuk skrip terhapus dikosongkan. Rujukan `/temp/` ke berkas terhapus dibiarkan dan ditandai saat Terbitkan.
 - Berkas terhapus tetap menyimpan riwayat (seperti sekarang). Folder terhapus hilang permanen.
 
+### 7.6 Teks atau biner dikenali dari isi [Pemilik, diminta 2026-12-04]
+
+Alasan: berkas `.cfg` yang diunggah tercatat biner dan tidak bisa disunting, sedangkan `.cfg` yang dibuat lewat "berkas teks" bisa. Jalur masuk tidak boleh menentukan jenis.
+
+- Berkas dianggap **teks** bila isinya UTF-8 sah, tanpa karakter kontrol selain tab, LF, dan CR, dan tidak lebih dari 200 KB. Selain itu biner. Ekstensi tidak dipakai. [Builder: aturan]
+- Aturan ditegakkan di server pada setiap unggahan. Isi berkas router tersimpan sama persis byte demi byte (BOM dan CRLF dipertahankan). [Builder]
+- Berkas biner yang sudah tersimpan dan memenuhi aturan di atas diubah menjadi teks saat server mulai (idempoten); id, jalur, dan riwayat revisinya tetap, bundel terbit tidak berubah. [Usulan]
+- "Ganti berkas" mengikuti jenis berkas yang ada: berkas teks hanya dapat diganti isi yang memenuhi aturan teks. [Usulan]
+
+### 7.7 Unggah berkas [Pemilik: butir yang diminta 2026-12-04; Usulan menunggu persetujuan]
+
+Mengganti tiga dialog unggah yang berbeda (area Komputer, Router jump, "Ganti berkas" untuk berkas baru) dengan **satu dialog untuk kedua area**.
+
+- Halaman Berkas punya tombol "Unggah berkas" dan menerima **seret-lepas**. [Pemilik]
+- **Banyak berkas sekaligus.** [Pemilik]
+- Sebelum disimpan, tampil **pohon berkas**: mengatur folder dan nama berkas, sekaligus konfirmasi. Tidak ada yang dikirim sebelum "Simpan". [Pemilik]
+- Di pohon: ganti nama berkas dan folder, folder baru, pindahkan ke folder lain, keluarkan dari daftar; jenis (Teks/Biner), ukuran, dan galat tampil per baris. [Usulan]
+- Menjatuhkan **folder** dari komputer mempertahankan susunannya. Menjatuhkan pada baris folder di halaman mengisi folder tujuan. [Usulan]
+- Jalur yang sudah dipakai: baris ditandai dan tidak ikut disimpan, kecuali pengguna mencentang "Ganti isi" (revisi baru, riwayat tetap). [Usulan]
+- Area Komputer hanya menerima teks; baris biner ditandai. [Builder]
+- Penyimpanan berurutan per berkas, **tidak atomik**: yang gagal tetap di daftar dengan pesannya dan dapat diulang. [Usulan]
+- "Skrip baru" (tulis di editor) dan "Tambah Skrip" di dialog firmware tetap ada. Butir §9 "Unggah berkas teks" di halaman Berkas digantikan dialog ini; isinya disunting sesudah tersimpan. [Usulan]
+
 ## 8. Profil Merk
 
 Mengubah spek bundel §9 butir 10 pada cara mengisi profil. [Pemilik]
