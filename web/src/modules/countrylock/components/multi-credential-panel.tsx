@@ -1,3 +1,4 @@
+import { CREDENTIAL_TTL_MS } from '@countrylock/multi/credentials';
 import { Plus } from 'lucide-react';
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
@@ -7,10 +8,11 @@ import { hasControlChars } from '../lib/safe-text';
 /** Batas sama dengan skema kontrak jembatan (`MultiCredentialSchema`). */
 const USERNAME_MAX = 128;
 const PASSWORD_MAX = 256;
+const TTL_MINUTES = CREDENTIAL_TTL_MS / 60_000;
 
 /**
- * Antrean kredensial tambahan (L4.6): kredensial bawaan merk dicoba lebih dulu, lalu antrean ini. Hanya jumlahnya yang
- * tampil; sandi tidak pernah dirender (juga tidak oleh proses utama: snapshot hanya memuat jumlah).
+ * Antrean kredensial tambahan (L4.6): kredensial bawaan merk dicoba lebih dulu, lalu antrean ini. Hanya jumlah entri yang
+ * masih berlaku yang tampil; sandi tidak pernah dirender (juga tidak oleh proses utama: snapshot hanya memuat jumlah).
  */
 export function MultiCredentialPanel({
   count,
@@ -40,8 +42,9 @@ export function MultiCredentialPanel({
     <fieldset className="space-y-2 rounded-md border p-3">
       <legend className="px-1 text-sm font-medium">Kredensial tambahan</legend>
       <p className="text-xs text-muted-foreground">
-        Dicoba setelah kredensial bawaan merk. Antrian kredensial: {count}. Menambah kredensial
-        mencoba lagi perangkat yang menolak kredensial sebelumnya.
+        Dicoba setelah kredensial bawaan merk. Antrian kredensial: {count}. Tiap entri kedaluwarsa{' '}
+        {TTL_MINUTES} menit sejak terakhir dipakai. Menambah kredensial mencoba lagi perangkat yang
+        menolak kredensial sebelumnya.
       </p>
       <form
         className="flex flex-wrap items-center gap-2"
