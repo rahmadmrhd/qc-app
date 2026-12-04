@@ -632,6 +632,18 @@ const EXAMPLES: { [M in ApiId]: ApiInput<M> } = {
   'dashboardReports.remove': { id: 'r1' },
   'dashboardReports.sendTest': { id: 'r1' },
   'dashboardReports.preview': { id: 'r1' },
+  'clOps.preview': {
+    type: 'move',
+    target: { kind: 'file', id: 'f1' },
+    toArea: 'router',
+    toPath: 'MIKROTIK/a.npk',
+    onFileClash: { f1: 'overwrite' },
+    createFolders: [{ area: 'router', path: 'MIKROTIK' }],
+  },
+  'clOps.apply': {
+    operation: { type: 'delete', target: { kind: 'folder', area: 'router', path: 'MIKROTIK' } },
+    token: 'a'.repeat(64),
+  },
   'clFolders.list': null,
   'clFolders.create': { area: 'router', path: 'MIKROTIK/ac' },
   'clFiles.list': null,

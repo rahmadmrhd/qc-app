@@ -489,6 +489,18 @@
     "status": 200
   },
   {
+    "id": "clOps.apply",
+    "verb": "POST",
+    "path": "/countrylock/operations",
+    "status": 200
+  },
+  {
+    "id": "clOps.preview",
+    "verb": "POST",
+    "path": "/countrylock/operations/preview",
+    "status": 200
+  },
+  {
     "id": "clUploads.chunk",
     "verb": "PUT",
     "path": "/countrylock/uploads/{id}/chunks/{idx}",

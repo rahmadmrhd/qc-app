@@ -4,6 +4,7 @@ import { BATCH_MAX } from '@shared/batch';
 import type { ApiId, ApiInput } from '@shared/contract';
 import {
   CL_BINARY_MAX_BYTES,
+  CL_FILES_MAX,
   CL_PATH_MAX,
   CL_TEXT_MAX_BYTES,
   FIRMWARE_CODE_MAX,
@@ -48,6 +49,22 @@ const importProfile = (brandId: string, driver: 'mikrotik' | 'ubiquiti') => ({
 const longList = <T>(count: number, make: (index: number) => T): T[] =>
   Array.from({ length: count }, (_, index) => make(index));
 
+/** Operasi Country Lock terbesar yang diterima validator: 400 pilihan bentrok dan 50 folder baru. */
+function worstClOperation(): ApiInput<'clOps.preview'> {
+  const path = text(CL_PATH_MAX);
+  return {
+    type: 'move',
+    target: { kind: 'folder', area: 'computer', path },
+    toArea: 'router',
+    toPath: path,
+    onFolderClash: 'rename',
+    onFileClash: Object.fromEntries(
+      longList(CL_FILES_MAX, (index) => [`${text(96)}${1000 + index}`, 'overwrite' as const]),
+    ),
+    createFolders: longList(50, () => ({ area: 'computer' as const, path })),
+  };
+}
+
 /** Satu muatan terburuk per id rute JSON bertubuh (penugasan: 500 lokasi x 20 peran, jauh di atas data nyata). */
 const WORST: Inputs = {
   'access.users.save': {
@@ -89,6 +106,8 @@ const WORST: Inputs = {
     sha256: 'f'.repeat(64),
   },
   'clUploads.finish': { id: UUID },
+  'clOps.preview': worstClOperation(),
+  'clOps.apply': { operation: worstClOperation(), token: 'f'.repeat(64) },
   'clFolders.create': { area: 'computer', path: 'p'.repeat(CL_PATH_MAX) },
   'clBundles.publish': { note: text(200) },
   'clBundles.reactivate': { number: '999999999', note: text(200) },

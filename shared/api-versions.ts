@@ -47,6 +47,7 @@ export const API_GROUP_VERSIONS: Record<string, GroupVersions> = {
   clBrands: { latest: 1, deprecated: [] },
   clFirmwares: { latest: 1, deprecated: [] },
   clFolders: { latest: 1, deprecated: [] },
+  clOps: { latest: 1, deprecated: [] },
   clBundles: { latest: 1, deprecated: [] },
   clImport: { latest: 1, deprecated: [] },
   customers: { latest: 1, deprecated: [] },
