@@ -93,6 +93,15 @@ Cara inject ditentukan profil Merk (`driver`), seperti sekarang.
 
 `#` di dalam kutip tidak disentuh: nilai yang disisipkan boleh memuatnya. Akhir baris CRLF dinormalkan dan BOM di awal skrip dibuang lebih dulu, dan `/quit` dikenali walau di baris terakhir tanpa akhir baris. [Builder]
 
+Ketentuan tambahan [Pemilik, disetujui pemilik produk 2026-12-05, dari pertanyaan penyusun rencana]:
+- Kutip yang belum ditutup di akhir baris ditolak seperti baris bersambung.
+- Ubiquiti: bentuk `export` selain tepat satu `NAMA=nilai` pada baris sendiri (mis. `export A`, `export A=1 B=2`) ditolak, karena keadaannya tidak terbawa.
+- Nilai `export` yang memuat `$` ter-escape (`"a\$b"`) dianggap nilai tetap.
+- Mikrotik: baris yang diawali `{` tetap ditolak; blok ditulis `:do { ... }`.
+- Mikrotik: satu `;` di ujung baris (di luar kutip) dibuang sebelum penanda ditempel. Aturan **sementara** sampai uji §7 butir 5.
+- Skrip yang belum dipakai firmware tidak diperingatkan soal cara inject: cara injectnya belum diketahui, dan Terbitkan hanya memeriksa skrip firmware (§5.6).
+- Mode Multi selalu inject sebagai Ubiquiti (`desktop/src/main/multi/ports.ts`), jadi skrip Mikrotik tidak dijalankan lewat Multi.
+
 **Ditolak** karena keadaannya tidak bisa dibawa ke `exec` berikutnya. [Usulan]
 
 | Cara inject | Ditolak |
