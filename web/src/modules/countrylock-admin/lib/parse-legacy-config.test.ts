@@ -277,6 +277,21 @@ describe('nama berkas disesuaikan saat impor', () => {
     expect(result.blockers[0]).toMatch(/a-b\.rsc.*a b\.rsc/);
   });
 
+  test('berkas yang sudah ada di server dengan huruf berbeda dibiarkan apa adanya', () => {
+    const result = parseLegacyConfig(
+      small(['A', 'a b.rsc']),
+      scriptsFor('a b.rsc'),
+      IDS,
+      new Set(['mikrotik/A B.rsc']),
+    );
+    expect(result.renames).toEqual([]);
+    expect(result.blockers).toEqual([]);
+    expect(pathsOf(result)).toEqual(['MIKROTIK/a b.rsc']);
+    expect(result.request?.firmwares.map((firmware) => firmware.scriptPath)).toEqual([
+      'MIKROTIK/a b.rsc',
+    ]);
+  });
+
   test('dua jalur yang hanya berbeda huruf besar/kecil juga menahan impor', () => {
     const result = parse(small(['A', 'x.rsc'], ['B', 'X.rsc']), scriptsFor('x.rsc'));
     expect(result.blockers).toHaveLength(1);

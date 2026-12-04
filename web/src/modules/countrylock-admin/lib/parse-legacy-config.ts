@@ -228,9 +228,9 @@ function pathsClash(a: string, b: string): boolean {
 }
 
 /**
- * Menentukan jalur tiap skrip yang diimpor. Jalur yang persis sudah ada di draf dibiarkan apa adanya; selain itu nama
- * baru: jenis terlarang tidak diimpor, karakter terlarang diganti `-`, dan hasil yang bertabrakan atau tetap tidak sah
- * menahan impor.
+ * Menentukan jalur tiap skrip yang diimpor. Jalur yang sudah ada di draf (tak peka huruf besar/kecil, seperti server yang
+ * akan melewatinya) dibiarkan apa adanya; selain itu nama baru: jenis terlarang tidak diimpor, karakter terlarang
+ * diganti `-`, dan hasil yang bertabrakan atau tetap tidak sah menahan impor.
  */
 function scriptPlacer(
   existing: ReadonlySet<string>,
@@ -239,10 +239,11 @@ function scriptPlacer(
   /** Jalur asli -> jalur tujuan (`null` = tidak diimpor). */
   const decided = new Map<string, string | null>();
   const placed: { from: string; to: string }[] = [];
+  const existingKeys = new Set([...existing].map(pathKey));
 
   const decide = (from: string, file: LegacyScriptFile): string | null => {
     let to = from;
-    if (!existing.has(from)) {
+    if (!existingKeys.has(pathKey(from))) {
       const rejected =
         clRejectName(baseName(from)) ||
         clRejectContent(file.head ?? new TextEncoder().encode(file.text.slice(0, 64)));
