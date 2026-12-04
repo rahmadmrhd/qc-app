@@ -21,6 +21,15 @@ import {
   FormDialogTitle,
 } from '@/components/form-dialog';
 import { Alert, AlertDescription } from '@/components/ui/alert';
+import {
+  AlertDialog,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
 import { Button } from '@/components/ui/button';
 import { describeError } from '@/lib/api/describe-error';
 import { newUuid } from '@/lib/uuid';
@@ -162,6 +171,7 @@ function UploadSession({
   });
   const [moving, setMoving] = useState<UploadMoveSubject | null>(null);
   const [sheet, setSheet] = useState<ActionSheetState | null>(null);
+  const [confirmClose, setConfirmClose] = useState(false);
 
   // Pembacaan berkas berjalan di luar render: susunan terbaru dibaca dari ref.
   const stageRef = useRef(stage);
@@ -593,6 +603,11 @@ function UploadSession({
       toast.info('Tunggu sampai penyimpanan selesai.');
       return;
     }
+    // Semua jalan tutup lewat sini (tombol, Escape, tombol kembali ponsel): susunan yang belum disimpan ditanyakan.
+    if (pending.items.length > 0 || newFolders.length > 0) {
+      setConfirmClose(true);
+      return;
+    }
     onClose();
   };
 
@@ -844,6 +859,31 @@ function UploadSession({
           </FormDialogFooter>
         </FormDialogContent>
       </FormDialog>
+      <AlertDialog open={confirmClose && open} onOpenChange={setConfirmClose}>
+        <AlertDialogContent size="sm">
+          <AlertDialogHeader>
+            <AlertDialogTitle>Buang daftar unggah?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Masih ada berkas atau folder baru yang belum disimpan. Kalau ditutup sekarang, susunan
+              itu hilang.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Tetap di sini</AlertDialogCancel>
+            <Button
+              type="button"
+              variant="soft"
+              color="destructive"
+              onClick={() => {
+                setConfirmClose(false);
+                onClose();
+              }}
+            >
+              Tutup dan buang
+            </Button>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
       <FileActionSheet sheet={sheet} onClose={() => setSheet(null)} />
       <ScriptDraftDialog
         open={script.open}

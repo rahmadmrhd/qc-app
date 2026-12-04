@@ -777,3 +777,77 @@ describe('UploadDialog: folder baru yang kosong', () => {
     expect(paths(dialog)).toEqual([]);
   });
 });
+
+describe('UploadDialog: menutup selagi ada yang belum disimpan', () => {
+  const TITLE = 'Buang daftar unggah?';
+  const asked = () => screen.findByRole('alertdialog', { name: TITLE });
+  const footerButton = (dialog: HTMLElement, name: string) =>
+    within(
+      dialog.querySelector<HTMLElement>('[data-slot="dialog-footer"]') as HTMLElement,
+    ).getByRole('button', { name });
+  async function withFile() {
+    const dialog = await open();
+    await pickFiles(dialog, [text('a.cfg')]);
+    await waitFor(() => expect(paths(dialog)).toContain('a.cfg'));
+    return dialog;
+  }
+  const stay = async () => {
+    await userEvent.click(within(await asked()).getByRole('button', { name: 'Tetap di sini' }));
+    await waitFor(() => expect(screen.queryByRole('alertdialog', { name: TITLE })).toBeNull());
+  };
+
+  test.each([
+    ['tombol Batal', (dialog: HTMLElement) => userEvent.click(footerButton(dialog, 'Batal'))],
+    [
+      'tombol tutup di sudut',
+      (dialog: HTMLElement) =>
+        userEvent.click(within(dialog).getByRole('button', { name: 'Tutup' })),
+    ],
+    ['Escape', () => userEvent.keyboard('{Escape}')],
+  ])('%s meminta konfirmasi', async (_way, close) => {
+    const dialog = await withFile();
+    await close(dialog);
+    await stay();
+    expect(onClose).not.toHaveBeenCalled();
+    expect(paths(dialog)).toContain('a.cfg');
+    await close(dialog);
+    await userEvent.click(within(await asked()).getByRole('button', { name: 'Tutup dan buang' }));
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  test('tombol kembali ponsel meminta konfirmasi, juga sesudah memilih tetap di sini', async () => {
+    media = mockMatchMedia(false);
+    window.innerWidth = 360;
+    try {
+      await withFile();
+      const back = () =>
+        act(async () => {
+          window.history.back();
+          await new Promise((resolve) => setTimeout(resolve, 150));
+        });
+      await back();
+      await stay();
+      await back();
+      expect(await asked()).toBeTruthy();
+      expect(onClose).not.toHaveBeenCalled();
+    } finally {
+      window.innerWidth = 1024;
+    }
+  });
+
+  test('folder baru saja juga ditanyakan', async () => {
+    const dialog = await open();
+    await userEvent.click(await within(dialog).findByRole('button', { name: 'Folder baru' }));
+    await userEvent.click(within(dialog).getByRole('button', { name: 'OK' }));
+    await userEvent.click(footerButton(dialog, 'Batal'));
+    expect(await asked()).toBeTruthy();
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  test('daftar kosong ditutup langsung', async () => {
+    const dialog = await open();
+    await userEvent.click(footerButton(dialog, 'Batal'));
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('alertdialog', { name: TITLE })).toBeNull();
+  });
+});
