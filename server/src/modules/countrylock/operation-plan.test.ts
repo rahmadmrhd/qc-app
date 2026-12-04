@@ -1,0 +1,782 @@
+import { describe, expect, test } from 'bun:test';
+import {
+  CL_NAME_MESSAGE,
+  CL_SETTINGS_FOLDER_MESSAGE,
+  CL_TEXT_MAX_BYTES,
+  type ClArea,
+  type ClFileRole,
+} from '@shared/countrylock-bundle';
+import type { ClOperation, ClOperationTarget } from '@shared/countrylock-operations';
+import { type ClPlan, type ClPlanState, planClOperation, planToken } from './operation-plan';
+
+type PlanFile = ClPlanState['files'][number];
+
+const file = (
+  id: string,
+  path: string,
+  role: ClFileRole,
+  text: string | null = 'isi',
+): PlanFile => ({
+  id,
+  path,
+  role,
+  kind: text === null ? 'binary' : 'text',
+  headRev: 1,
+  text,
+});
+const script = (id: string, path: string, text = 'isi') => file(id, path, 'script', text);
+const router = (id: string, path: string, text: string | null = null) =>
+  file(id, path, 'router', text);
+const settings = file('set', 'settings.json', 'settings', '{}');
+const folder = (id: string, area: ClArea, path: string) => ({ id, area, path });
+const firmware = (id: string, label: string, scriptPath: string | null) => ({
+  id,
+  label,
+  scriptPath,
+  updatedAt: '2026-12-04T00:00:00.000Z',
+});
+const state = (
+  files: PlanFile[],
+  folders: ClPlanState['folders'] = [],
+  firmwares: ClPlanState['firmwares'] = [],
+): ClPlanState => ({ files, folders, firmwares });
+
+const aFile = (id: string): ClOperationTarget => ({ kind: 'file', id });
+const aFolder = (area: ClArea, path: string): ClOperationTarget => ({ kind: 'folder', area, path });
+type Move = Extract<ClOperation, { type: 'move' }>;
+const move = (
+  target: ClOperationTarget,
+  toArea: ClArea,
+  toPath: string,
+  extra: Partial<Move> = {},
+): ClOperation => ({ type: 'move', target, toArea, toPath, ...extra });
+const remove = (target: ClOperationTarget): ClOperation => ({ type: 'delete', target });
+
+const VARIABLE_WARNING = 'Jalur yang disusun skrip lewat variabel tidak dapat dideteksi.';
+
+/** Semua daftar perubahan kosong (dipakai saat ada penghalang atau bentrok belum dipilih). */
+function expectNoChanges(plan: ClPlan): void {
+  expect({
+    moves: plan.preview.moves,
+    removed: plan.preview.removed,
+    overwritten: plan.preview.overwritten,
+    scripts: plan.preview.scripts,
+    firmwares: plan.preview.firmwares,
+    routerWork: plan.preview.routerWork,
+    warnings: plan.preview.warnings,
+    fileUpdates: plan.fileUpdates,
+    fileRemovals: plan.fileRemovals,
+    rewrites: plan.rewrites,
+    firmwareUpdates: plan.firmwareUpdates,
+    folderRemovals: plan.folderRemovals,
+    folderCreates: plan.folderCreates,
+  }).toEqual({
+    moves: [],
+    removed: [],
+    overwritten: [],
+    scripts: [],
+    firmwares: [],
+    routerWork: [],
+    warnings: [],
+    fileUpdates: [],
+    fileRemovals: [],
+    rewrites: [],
+    firmwareUpdates: [],
+    folderRemovals: [],
+    folderCreates: [],
+  });
+}
+
+const creates = (plan: ClPlan) => plan.folderCreates.map((f) => `${f.area}:${f.path}`).sort();
+const updates = (plan: ClPlan) => plan.fileUpdates.map((f) => `${f.id}:${f.role}:${f.path}`).sort();
+
+describe('rename dan pindah berkas', () => {
+  test('rename berkas router: pindah, baris skrip, revisi, dan pekerjaan router', () => {
+    const plan = planClOperation(
+      state([
+        router('r1', 'a.npk'),
+        script('s1', 'mikrotik/AC.rsc', ':put 1\n/tool fetch src-path=/temp/a.npk'),
+        script('s2', 'lain.rsc', 'tanpa rujukan'),
+      ]),
+      move(aFile('r1'), 'router', 'MT/b.npk'),
+    );
+    expect(plan.preview.blockers).toEqual([]);
+    expect(plan.preview.unresolved).toBe(0);
+    expect(plan.preview.moves).toEqual([
+      { fileId: 'r1', from: 'a.npk', fromArea: 'router', to: 'MT/b.npk', toArea: 'router' },
+    ]);
+    expect(plan.preview.scripts).toEqual([
+      {
+        path: 'mikrotik/AC.rsc',
+        lines: [
+          {
+            line: 2,
+            before: '/tool fetch src-path=/temp/a.npk',
+            after: '/tool fetch src-path=/temp/MT/b.npk',
+          },
+        ],
+      },
+    ]);
+    expect(plan.preview.routerWork).toEqual([{ kind: 'moved', from: 'a.npk', path: 'MT/b.npk' }]);
+    expect(plan.preview.warnings).toEqual([VARIABLE_WARNING]);
+    expect(updates(plan)).toEqual(['r1:router:MT/b.npk']);
+    expect(creates(plan)).toEqual(['router:MT']);
+    expect(plan.rewrites).toHaveLength(1);
+    expect(plan.rewrites[0]?.fileId).toBe('s1');
+    expect(plan.rewrites[0]?.text).toBe(':put 1\n/tool fetch src-path=/temp/MT/b.npk');
+    expect(plan.rewrites[0]?.message).toContain('/temp/a.npk → /temp/MT/b.npk');
+    expect(plan.rewrites[0]?.message.length).toBeLessThanOrEqual(200);
+  });
+
+  test('pesan revisi dipotong sampai 200 karakter', () => {
+    const names = Array.from({ length: 12 }, (_, i) => `berkas-yang-cukup-panjang-${i}.npk`);
+    const plan = planClOperation(
+      state(
+        [
+          ...names.map((name, i) => router(`r${i}`, `lama/${name}`)),
+          script('s1', 'a.rsc', names.map((name) => `/temp/lama/${name}`).join('\n')),
+        ],
+        [folder('d1', 'router', 'lama')],
+      ),
+      move(aFolder('router', 'lama'), 'router', 'baru'),
+    );
+    expect(plan.preview.scripts[0]?.lines).toHaveLength(12);
+    expect(plan.rewrites[0]?.message.length).toBeLessThanOrEqual(200);
+    expect(plan.rewrites[0]?.message).toContain('/temp/lama/');
+  });
+
+  test('rename skrip: firmware mengikuti', () => {
+    const plan = planClOperation(
+      state(
+        [script('s1', 'a.rsc')],
+        [],
+        [firmware('f1', 'AC', 'a.rsc'), firmware('f2', 'B', null)],
+      ),
+      move(aFile('s1'), 'computer', 'b.rsc'),
+    );
+    expect(plan.preview.firmwares).toEqual([{ id: 'f1', label: 'AC', from: 'a.rsc', to: 'b.rsc' }]);
+    expect(plan.firmwareUpdates).toEqual([{ id: 'f1', scriptPath: 'b.rsc' }]);
+    expect(updates(plan)).toEqual(['s1:script:b.rsc']);
+    expect(plan.preview.routerWork).toEqual([]);
+    expect(plan.preview.warnings).toEqual([]);
+  });
+
+  test('skrip Komputer ke Router jump: peran router, firmware dikosongkan dengan peringatan', () => {
+    const plan = planClOperation(
+      state([script('s1', 'a.rsc')], [], [firmware('f1', 'AC', 'a.rsc')]),
+      move(aFile('s1'), 'router', 'a.rsc'),
+    );
+    expect(updates(plan)).toEqual(['s1:router:a.rsc']);
+    expect(plan.preview.moves).toEqual([
+      { fileId: 's1', from: 'a.rsc', fromArea: 'computer', to: 'a.rsc', toArea: 'router' },
+    ]);
+    expect(plan.firmwareUpdates).toEqual([{ id: 'f1', scriptPath: null }]);
+    expect(plan.preview.firmwares).toEqual([{ id: 'f1', label: 'AC', from: 'a.rsc', to: null }]);
+    expect(plan.preview.warnings).toEqual([
+      'Skrip firmware AC dikosongkan karena a.rsc pindah ke Router jump',
+    ]);
+    expect(plan.preview.routerWork).toEqual([{ kind: 'added', path: 'a.rsc' }]);
+  });
+
+  test('teks Router jump ke Komputer: peran script, skrip perujuk diperingatkan tanpa penulisan ulang', () => {
+    const plan = planClOperation(
+      state([router('r1', 'r.cfg', 'x'), script('s1', 's.rsc', '/temp/r.cfg')]),
+      move(aFile('r1'), 'computer', 'os/r.cfg'),
+    );
+    expect(updates(plan)).toEqual(['r1:script:os/r.cfg']);
+    expect(plan.rewrites).toEqual([]);
+    expect(plan.preview.scripts).toEqual([]);
+    expect(plan.preview.warnings).toEqual([
+      'Skrip s.rsc masih merujuk /temp/r.cfg; ubah manual',
+      VARIABLE_WARNING,
+    ]);
+    expect(plan.preview.routerWork).toEqual([{ kind: 'removed', path: 'r.cfg' }]);
+    expect(creates(plan)).toEqual(['computer:os']);
+  });
+
+  test('biner Router jump ke Komputer: penghalang', () => {
+    const plan = planClOperation(
+      state([router('r1', 'r.npk')]),
+      move(aFile('r1'), 'computer', 'os/r.npk'),
+    );
+    expect(plan.preview.blockers).toEqual(['r.npk: area Komputer hanya berisi teks']);
+    expectNoChanges(plan);
+  });
+
+  test('folder induk tujuan mengikuti penulisan folder yang ada', () => {
+    const plan = planClOperation(
+      state([script('s1', 'a.rsc')], [folder('d1', 'computer', 'MIKROTIK')]),
+      move(aFile('s1'), 'computer', 'mikrotik/baru/a.rsc'),
+    );
+    expect(updates(plan)).toEqual(['s1:script:MIKROTIK/baru/a.rsc']);
+    expect(creates(plan)).toEqual(['computer:MIKROTIK/baru']);
+  });
+
+  test('rename berkas hanya huruf besar/kecil tidak dianggap bentrok dengan dirinya', () => {
+    const plan = planClOperation(
+      state([router('r1', 'a.npk'), script('s1', 's.rsc', '/temp/a.npk')]),
+      move(aFile('r1'), 'router', 'A.npk'),
+    );
+    expect(plan.preview.blockers).toEqual([]);
+    expect(plan.preview.clashes).toEqual([]);
+    expect(updates(plan)).toEqual(['r1:router:A.npk']);
+    expect(plan.rewrites[0]?.text).toBe('/temp/A.npk');
+  });
+
+  test('tujuan sama dengan jalur sekarang: tanpa perubahan, juga untuk nama lama yang melanggar', () => {
+    const files = [script('s1', 'a b.rsc')];
+    const plan = planClOperation(state(files), move(aFile('s1'), 'computer', 'a b.rsc'));
+    expect(plan.preview.blockers).toEqual([]);
+    expectNoChanges(plan);
+  });
+
+  test('target yang tak ada = NOT_FOUND', () => {
+    expect(() => planClOperation(state([]), remove(aFile('x')))).toThrow('Berkas tidak ditemukan');
+    expect(() =>
+      planClOperation(state([script('s1', 'a.rsc')]), remove(aFolder('computer', 'tak-ada'))),
+    ).toThrow('Folder tidak ditemukan');
+    // Folder disimpan per area: nama yang ada di area lain bukan target.
+    expect(() =>
+      planClOperation(state([], [folder('d1', 'computer', 'os')]), remove(aFolder('router', 'os'))),
+    ).toThrow('Folder tidak ditemukan');
+  });
+});
+
+describe('folder', () => {
+  const tree = () =>
+    state(
+      [router('r1', 'lama/a.npk'), router('r2', 'lama/sub/b.npk'), router('r3', 'lain.npk')],
+      [
+        folder('d1', 'router', 'lama'),
+        folder('d2', 'router', 'lama/sub'),
+        folder('d3', 'router', 'lama/kosong'),
+        folder('d4', 'computer', 'lama'),
+      ],
+    );
+
+  test('folder dengan subfolder kosong ikut pindah; folder area lain tidak', () => {
+    const plan = planClOperation(tree(), move(aFolder('router', 'lama'), 'router', 'baru/isi'));
+    expect(plan.preview.blockers).toEqual([]);
+    expect(updates(plan)).toEqual(['r1:router:baru/isi/a.npk', 'r2:router:baru/isi/sub/b.npk']);
+    expect([...plan.folderRemovals].sort()).toEqual(['d1', 'd2', 'd3']);
+    expect(creates(plan)).toEqual([
+      'router:baru',
+      'router:baru/isi',
+      'router:baru/isi/kosong',
+      'router:baru/isi/sub',
+    ]);
+  });
+
+  test('folder ke dalam dirinya sendiri ditolak; ke jalur yang sama di area lain boleh', () => {
+    const plan = planClOperation(tree(), move(aFolder('router', 'lama'), 'router', 'LAMA/dalam'));
+    expect(plan.preview.blockers).toEqual(['Folder tidak dapat dipindah ke dalam dirinya sendiri']);
+    expectNoChanges(plan);
+    const across = planClOperation(
+      state([script('s1', 'x/a.rsc')], [folder('d1', 'computer', 'x')]),
+      move(aFolder('computer', 'x'), 'router', 'x/dalam'),
+    );
+    expect(across.preview.blockers).toEqual([]);
+    expect(updates(across)).toEqual(['s1:router:x/dalam/a.rsc']);
+  });
+
+  test('satu isi yang terhalang menggagalkan semuanya', () => {
+    const plan = planClOperation(
+      state(
+        [router('r1', 'x/a.npk'), router('r2', 'x/b.cfg', 'teks')],
+        [folder('d1', 'router', 'x')],
+      ),
+      move(aFolder('router', 'x'), 'computer', 'x'),
+    );
+    expect(plan.preview.blockers).toEqual(['x/a.npk: area Komputer hanya berisi teks']);
+    expectNoChanges(plan);
+  });
+
+  test('folder yang memuat nama lama melanggar tak dapat dipindah', () => {
+    const plan = planClOperation(
+      state([script('s1', 'x/a b.rsc')], [folder('d1', 'computer', 'x')]),
+      move(aFolder('computer', 'x'), 'computer', 'y'),
+    );
+    expect(plan.preview.blockers).toEqual([`y/a b.rsc: ${CL_NAME_MESSAGE}`]);
+    expectNoChanges(plan);
+  });
+
+  test('rename folder hanya huruf besar/kecil: berkas, folder, dan rujukan ikut', () => {
+    const plan = planClOperation(
+      state(
+        [router('r1', 'mikrotik/ac/a.npk'), script('s1', 's.rsc', '/temp/mikrotik/ac/a.npk')],
+        [folder('d1', 'router', 'mikrotik'), folder('d2', 'router', 'mikrotik/ac')],
+      ),
+      move(aFolder('router', 'mikrotik'), 'router', 'MIKROTIK'),
+    );
+    expect(plan.preview.blockers).toEqual([]);
+    expect(plan.preview.folderClash).toBeNull();
+    expect(plan.preview.clashes).toEqual([]);
+    expect(updates(plan)).toEqual(['r1:router:MIKROTIK/ac/a.npk']);
+    expect([...plan.folderRemovals].sort()).toEqual(['d1', 'd2']);
+    expect(creates(plan)).toEqual(['router:MIKROTIK', 'router:MIKROTIK/ac']);
+    expect(plan.rewrites[0]?.text).toBe('/temp/MIKROTIK/ac/a.npk');
+    expect(plan.preview.routerWork).toEqual([
+      { kind: 'moved', from: 'mikrotik/ac/a.npk', path: 'MIKROTIK/ac/a.npk' },
+    ]);
+  });
+
+  test('skrip yang menyusun jalur dari variabel disebut dan teksnya tidak diubah', () => {
+    const text = ':foreach f in=$list do={/file print file="/temp/MIKROTIK/$f"}\n/temp/MIKROTIK';
+    const plan = planClOperation(
+      state(
+        [router('r1', 'MIKROTIK/a.npk'), script('s1', 's.rsc', text)],
+        [folder('d1', 'router', 'MIKROTIK')],
+      ),
+      move(aFolder('router', 'MIKROTIK'), 'router', 'MT'),
+    );
+    expect(plan.rewrites).toEqual([]);
+    expect(plan.preview.scripts).toEqual([]);
+    expect(plan.preview.warnings).toEqual([
+      VARIABLE_WARNING,
+      'Periksa skrip s.rsc: memuat /temp/MIKROTIK/$f tanpa berkas yang cocok',
+      'Periksa skrip s.rsc: memuat /temp/MIKROTIK tanpa berkas yang cocok',
+    ]);
+  });
+
+  test('hapus folder: berkas dihapus, subfolder hilang, firmware dikosongkan', () => {
+    const plan = planClOperation(
+      state(
+        [script('s1', 'os/a.rsc'), script('s2', 'os/sub/b.rsc'), script('s3', 'c.rsc')],
+        [folder('d1', 'computer', 'os'), folder('d2', 'computer', 'os/sub')],
+        [firmware('f1', 'AC', 'os/sub/b.rsc'), firmware('f2', 'XR', 'c.rsc')],
+      ),
+      remove(aFolder('computer', 'os')),
+    );
+    expect(plan.preview.removed).toEqual([
+      { fileId: 's1', path: 'os/a.rsc', area: 'computer' },
+      { fileId: 's2', path: 'os/sub/b.rsc', area: 'computer' },
+    ]);
+    expect(plan.fileRemovals).toEqual(['s1', 's2']);
+    expect([...plan.folderRemovals].sort()).toEqual(['d1', 'd2']);
+    expect(plan.folderCreates).toEqual([]);
+    expect(plan.firmwareUpdates).toEqual([{ id: 'f1', scriptPath: null }]);
+    expect(plan.preview.warnings).toEqual(['Skrip firmware AC dikosongkan']);
+    expect(plan.preview.routerWork).toEqual([]);
+  });
+
+  test('hapus folder router: skrip perujuk diperingatkan dan tidak diubah', () => {
+    const plan = planClOperation(
+      state(
+        [router('r1', 'fw/a.npk'), script('s1', 's.rsc', '/temp/fw/a.npk')],
+        [folder('d1', 'router', 'fw')],
+      ),
+      remove(aFolder('router', 'fw')),
+    );
+    expect(plan.rewrites).toEqual([]);
+    expect(plan.preview.warnings).toEqual([
+      'Skrip s.rsc merujuk /temp/fw/a.npk yang akan dihapus',
+      VARIABLE_WARNING,
+    ]);
+    expect(plan.preview.routerWork).toEqual([{ kind: 'removed', path: 'fw/a.npk' }]);
+  });
+
+  test('hapus folder kosong tanpa baris berkas', () => {
+    const plan = planClOperation(
+      state([], [folder('d1', 'router', 'kosong')]),
+      remove(aFolder('router', 'kosong')),
+    );
+    expect(plan.folderRemovals).toEqual(['d1']);
+    expect(plan.preview.warnings).toEqual([]);
+  });
+
+  test('folder baru dari pemilih pohon ikut dibuat, mengikuti penulisan folder yang ada', () => {
+    const plan = planClOperation(
+      state([script('s1', 'a.rsc')], [folder('d1', 'computer', 'OS')]),
+      move(aFile('s1'), 'computer', 'os/baru/a.rsc', {
+        createFolders: [
+          { area: 'computer', path: 'os/baru' },
+          { area: 'router', path: 'lain/dalam' },
+        ],
+      }),
+    );
+    expect(plan.preview.blockers).toEqual([]);
+    expect(updates(plan)).toEqual(['s1:script:OS/baru/a.rsc']);
+    expect(creates(plan)).toEqual(['computer:OS/baru', 'router:lain', 'router:lain/dalam']);
+  });
+
+  test('folder baru yang namanya tak sah atau sama dengan berkas = penghalang', () => {
+    const plan = planClOperation(
+      state([script('s1', 'a.rsc'), script('s2', 'x.rsc')]),
+      move(aFile('s1'), 'computer', 'b.rsc', {
+        createFolders: [
+          { area: 'computer', path: 'c d' },
+          { area: 'router', path: 'x.rsc' },
+          { area: 'router', path: 'settings.json' },
+        ],
+      }),
+    );
+    expect([...plan.preview.blockers].sort()).toEqual(
+      [
+        `c d: ${CL_NAME_MESSAGE}`,
+        `settings.json: ${CL_SETTINGS_FOLDER_MESSAGE}`,
+        'x.rsc: Jalur bentrok dengan berkas atau folder lain',
+      ].sort(),
+    );
+    expectNoChanges(plan);
+  });
+});
+
+describe('penghalang nama', () => {
+  test('settings.json tak dapat dipindah atau dihapus', () => {
+    for (const operation of [move(aFile('set'), 'computer', 'lain.json'), remove(aFile('set'))]) {
+      const plan = planClOperation(state([settings]), operation);
+      expect(plan.preview.blockers).toEqual([
+        'settings.json tidak dapat dipindah, diganti nama, atau dihapus',
+      ]);
+      expectNoChanges(plan);
+    }
+  });
+
+  test('rename menjadi nama terlarang atau tak sah = penghalang', () => {
+    const files = [router('r1', 'a.npk')];
+    expect(
+      planClOperation(state(files), move(aFile('r1'), 'router', 'a.png')).preview.blockers,
+    ).toEqual(['a.png ditolak: berkas gambar .png']);
+    expect(
+      planClOperation(state(files), move(aFile('r1'), 'router', 'a b.npk')).preview.blockers,
+    ).toEqual([`a b.npk: ${CL_NAME_MESSAGE}`]);
+    expect(
+      planClOperation(state(files), move(aFile('r1'), 'router', '../a.npk')).preview.blockers[0],
+    ).toStartWith('../a.npk: ');
+  });
+
+  test('pindah tanpa ganti nama atas berkas lama bernama terlarang diizinkan', () => {
+    const plan = planClOperation(
+      state([router('r1', 'logo.png')]),
+      move(aFile('r1'), 'router', 'hotspot/logo.png'),
+    );
+    expect(plan.preview.blockers).toEqual([]);
+    expect(updates(plan)).toEqual(['r1:router:hotspot/logo.png']);
+  });
+
+  test('tujuan settings.json tanpa dokumen pengaturan, atau di bawahnya, = penghalang', () => {
+    const files = [script('s1', 'a.rsc')];
+    for (const toPath of ['settings.json', 'Settings.JSON', 'settings.json/a.rsc']) {
+      expect(
+        planClOperation(state(files), move(aFile('s1'), 'computer', toPath)).preview.blockers,
+      ).toEqual([`${toPath}: ${CL_SETTINGS_FOLDER_MESSAGE}`]);
+    }
+    expect(
+      planClOperation(
+        state(files, [folder('d1', 'computer', 'os')]),
+        move(aFolder('computer', 'os'), 'computer', 'settings.json'),
+      ).preview.blockers,
+    ).toEqual([`settings.json: ${CL_SETTINGS_FOLDER_MESSAGE}`]);
+  });
+
+  test('induk tujuan yang ternyata berkas = penghalang', () => {
+    const plan = planClOperation(
+      state([script('s1', 'a.rsc'), router('r1', 'b.npk')]),
+      move(aFile('s1'), 'computer', 'B.npk/a.rsc'),
+    );
+    expect(plan.preview.blockers).toEqual([
+      'B.npk/a.rsc: Jalur bentrok dengan berkas atau folder lain',
+    ]);
+    expectNoChanges(plan);
+  });
+
+  test('skrip melebihi 200 KB setelah rujukannya diubah = penghalang', () => {
+    const ref = '\n/temp/a';
+    const text = 'x'.repeat(CL_TEXT_MAX_BYTES - ref.length) + ref;
+    const plan = planClOperation(
+      state([router('r1', 'a'), script('s1', 's.rsc', text)]),
+      move(aFile('r1'), 'router', 'lebih-panjang'),
+    );
+    expect(plan.preview.blockers).toEqual([
+      's.rsc: skrip melebihi 200 KB setelah rujukannya diubah',
+    ]);
+    expectNoChanges(plan);
+  });
+});
+
+describe('bentrok berkas', () => {
+  const files = () => [
+    settings,
+    router('r1', 'a.cfg', 'teks'),
+    router('r2', 'b.cfg', 'teks'),
+    router('bin', 'c.npk'),
+    script('s1', 'os/skrip.rsc'),
+  ];
+  const folders = () => [folder('d1', 'computer', 'os'), folder('d2', 'router', 'kosong')];
+
+  test.each([
+    ['r1', 'router', 'B.cfg', true, ''],
+    ['r1', 'router', 'os/skrip.rsc', false, 'Nama sudah dipakai di area Komputer'],
+    ['r1', 'router', 'Kosong', false, 'Ada folder bernama sama'],
+    ['r1', 'router', 'os', false, 'Ada folder bernama sama'],
+    ['r1', 'router', 'settings.json', false, 'settings.json tidak dapat ditimpa'],
+    ['bin', 'router', 'a.cfg', false, 'Berkas teks tidak bisa ditimpa biner'],
+    ['s1', 'computer', 'a.cfg', false, 'Nama sudah dipakai di area Router jump'],
+  ] as const)('%s ke %s %s: bentrok (Timpa %p) %s', (id, area, toPath, canOverwrite, reason) => {
+    const plan = planClOperation(state(files(), folders()), move(aFile(id), area, toPath));
+    expect(plan.preview.clashes).toHaveLength(1);
+    expect(plan.preview.clashes[0]).toMatchObject({
+      fileId: id,
+      canOverwrite,
+      reason,
+      choice: null,
+      renamedTo: null,
+    });
+    expect(plan.preview.unresolved).toBe(1);
+    expect(plan.preview.blockers).toEqual([]);
+    expectNoChanges(plan);
+  });
+
+  test('Timpa yang dilarang tidak diterima: pilihan tetap kosong', () => {
+    const plan = planClOperation(
+      state(files(), folders()),
+      move(aFile('bin'), 'router', 'a.cfg', { onFileClash: { bin: 'overwrite' } }),
+    );
+    expect(plan.preview.clashes[0]?.choice).toBeNull();
+    expect(plan.preview.unresolved).toBe(1);
+    expectNoChanges(plan);
+  });
+
+  test('Nama otomatis melewati yang sudah terpakai', () => {
+    const plan = planClOperation(
+      state([...files(), router('r3', 'B-2.cfg', 'teks')], folders()),
+      move(aFile('r1'), 'router', 'b.cfg', { onFileClash: { r1: 'rename' } }),
+    );
+    expect(plan.preview.clashes[0]).toMatchObject({ choice: 'rename', renamedTo: 'b-3.cfg' });
+    expect(plan.preview.unresolved).toBe(0);
+    expect(updates(plan)).toEqual(['r1:router:b-3.cfg']);
+    expect(plan.fileRemovals).toEqual([]);
+  });
+
+  test('Timpa berkas router: tujuan terhapus, jalurnya ditempati, router dapat pindah dan ganti isi', () => {
+    const plan = planClOperation(
+      state(
+        [
+          router('r1', 'a.cfg', 'teks'),
+          router('r2', 'b.cfg', 'teks'),
+          script('s1', 's.rsc', '/temp/a.cfg /temp/b.cfg'),
+        ],
+        [],
+      ),
+      move(aFile('r1'), 'router', 'B.cfg', { onFileClash: { r1: 'overwrite' } }),
+    );
+    expect(plan.preview.overwritten).toEqual([{ fileId: 'r2', path: 'b.cfg', area: 'router' }]);
+    expect(plan.fileRemovals).toEqual(['r2']);
+    expect(updates(plan)).toEqual(['r1:router:b.cfg']);
+    expect(plan.rewrites[0]?.text).toBe('/temp/b.cfg /temp/b.cfg');
+    expect(plan.preview.routerWork).toEqual([
+      { kind: 'moved', from: 'a.cfg', path: 'b.cfg' },
+      { kind: 'replaced', path: 'b.cfg' },
+    ]);
+  });
+
+  test('Timpa skrip: firmware yang menunjuk jalur itu tetap menunjuknya dan disebut', () => {
+    const plan = planClOperation(
+      state(
+        [script('s1', 'a.rsc'), script('s2', 'b.rsc')],
+        [],
+        [firmware('f1', 'AC', 'a.rsc'), firmware('f2', 'XR', 'b.rsc')],
+      ),
+      move(aFile('s1'), 'computer', 'b.rsc', { onFileClash: { s1: 'overwrite' } }),
+    );
+    expect(plan.firmwareUpdates).toEqual([{ id: 'f1', scriptPath: 'b.rsc' }]);
+    expect(plan.preview.warnings).toEqual([
+      'XR: tetap menunjuk b.rsc, kini berisi berkas yang dipindah',
+    ]);
+    expect(plan.fileRemovals).toEqual(['s2']);
+  });
+});
+
+describe('bentrok folder', () => {
+  const merged = () =>
+    state(
+      [
+        router('r1', 'asal/a.npk'),
+        router('r2', 'asal/Sub/b.npk'),
+        router('r3', 'Tujuan/a.npk'),
+        router('r4', 'Tujuan/sub/c.npk'),
+        script('s1', 's.rsc', '/temp/asal/a.npk /temp/asal/Sub/b.npk /temp/Tujuan/a.npk'),
+      ],
+      [
+        folder('d1', 'router', 'asal'),
+        folder('d2', 'router', 'asal/Sub'),
+        folder('d3', 'router', 'Tujuan'),
+        folder('d4', 'router', 'Tujuan/sub'),
+      ],
+    );
+  const op = (extra: Partial<Move> = {}) =>
+    move(aFolder('router', 'asal'), 'router', 'tujuan', extra);
+
+  test('tanpa pilihan: hanya bentrok folder, tanpa perubahan', () => {
+    const plan = planClOperation(merged(), op());
+    expect(plan.preview.folderClash).toEqual({
+      path: 'tujuan',
+      canMerge: true,
+      choice: null,
+      renamedTo: null,
+    });
+    expect(plan.preview.unresolved).toBe(1);
+    expectNoChanges(plan);
+  });
+
+  test('Gabungkan: bentrok berkas di dalamnya wajib dipilih', () => {
+    const plan = planClOperation(merged(), op({ onFolderClash: 'merge' }));
+    expect(plan.preview.clashes).toEqual([
+      {
+        fileId: 'r1',
+        from: 'asal/a.npk',
+        to: 'Tujuan/a.npk',
+        canOverwrite: true,
+        reason: '',
+        choice: null,
+        renamedTo: null,
+      },
+    ]);
+    expect(plan.preview.unresolved).toBe(1);
+    expectNoChanges(plan);
+  });
+
+  test('Gabungkan dengan subfolder: memakai penulisan folder tujuan', () => {
+    const plan = planClOperation(
+      merged(),
+      op({ onFolderClash: 'merge', onFileClash: { r1: 'rename' } }),
+    );
+    expect(plan.preview.blockers).toEqual([]);
+    expect(updates(plan)).toEqual(['r1:router:Tujuan/a-2.npk', 'r2:router:Tujuan/sub/b.npk']);
+    expect([...plan.folderRemovals].sort()).toEqual(['d1', 'd2']);
+    expect(plan.folderCreates).toEqual([]);
+    expect(plan.rewrites[0]?.text).toBe(
+      '/temp/Tujuan/a-2.npk /temp/Tujuan/sub/b.npk /temp/Tujuan/a.npk',
+    );
+  });
+
+  test('folder ke induknya dengan Gabungkan: rujukan berantai tidak saling menimpa', () => {
+    const plan = planClOperation(
+      state(
+        [
+          router('r1', 'a/x.npk'),
+          router('r2', 'a/b/x.npk'),
+          router('r3', 'a/b/b/x.npk'),
+          script('s1', 's.rsc', '/temp/a/b/b/x.npk /temp/a/b/x.npk /temp/a/x.npk'),
+        ],
+        [
+          folder('d1', 'router', 'a'),
+          folder('d2', 'router', 'a/b'),
+          folder('d3', 'router', 'a/b/b'),
+        ],
+      ),
+      move(aFolder('router', 'a/b'), 'router', 'a', {
+        onFolderClash: 'merge',
+        onFileClash: { r2: 'overwrite' },
+      }),
+    );
+    expect(plan.preview.blockers).toEqual([]);
+    expect(updates(plan)).toEqual(['r2:router:a/x.npk', 'r3:router:a/b/x.npk']);
+    expect(plan.fileRemovals).toEqual(['r1']);
+    expect(plan.rewrites[0]?.text).toBe('/temp/a/b/x.npk /temp/a/x.npk /temp/a/x.npk');
+    expect(creates(plan)).toEqual(['router:a/b']);
+    expect([...plan.folderRemovals].sort()).toEqual(['d2', 'd3']);
+  });
+
+  test('Nama otomatis untuk folder', () => {
+    const plan = planClOperation(merged(), op({ onFolderClash: 'rename' }));
+    expect(plan.preview.folderClash).toMatchObject({ choice: 'rename', renamedTo: 'tujuan-2' });
+    expect(updates(plan)).toEqual(['r1:router:tujuan-2/a.npk', 'r2:router:tujuan-2/Sub/b.npk']);
+    expect(creates(plan)).toEqual(['router:tujuan-2', 'router:tujuan-2/Sub']);
+  });
+
+  test('Gabungkan ditolak bila jalurnya dipakai berkas', () => {
+    const files = state(
+      [script('s1', 'asal/a.rsc'), router('r1', 'tujuan')],
+      [folder('d1', 'computer', 'asal')],
+    );
+    const operation = move(aFolder('computer', 'asal'), 'computer', 'tujuan', {
+      onFolderClash: 'merge',
+    });
+    const plan = planClOperation(files, operation);
+    expect(plan.preview.folderClash).toMatchObject({ canMerge: false, choice: null });
+    expect(plan.preview.unresolved).toBe(1);
+    expectNoChanges(plan);
+  });
+
+  test('menggabungkan subfolder ke jalur berkas = penghalang', () => {
+    const plan = planClOperation(
+      state(
+        [script('s1', 'asal/y/a.rsc'), script('s2', 'tujuan/y')],
+        [
+          folder('d1', 'computer', 'asal'),
+          folder('d2', 'computer', 'asal/y'),
+          folder('d3', 'computer', 'tujuan'),
+        ],
+      ),
+      move(aFolder('computer', 'asal'), 'computer', 'tujuan', { onFolderClash: 'merge' }),
+    );
+    expect(plan.preview.blockers).toContain(
+      'tujuan/y: Jalur bentrok dengan berkas atau folder lain',
+    );
+    expectNoChanges(plan);
+  });
+});
+
+describe('planToken', () => {
+  const base = () =>
+    state(
+      [router('r1', 'a.npk'), script('s1', 'a.rsc')],
+      [folder('d1', 'router', 'x')],
+      [firmware('f1', 'AC', 'a.rsc')],
+    );
+  const operation = move(aFile('r1'), 'router', 'b.npk', {
+    onFileClash: { r1: 'rename', s1: 'overwrite' },
+  });
+
+  test('stabil terhadap urutan daftar dan kunci pilihan; teks tak ikut', async () => {
+    const token = await planToken(base(), operation);
+    expect(token).toMatch(/^[0-9a-f]{64}$/);
+    const shuffled = base();
+    shuffled.files.reverse();
+    (shuffled.files[0] as PlanFile).text = 'lain';
+    expect(
+      await planToken(
+        shuffled,
+        move(aFile('r1'), 'router', 'b.npk', { onFileClash: { s1: 'overwrite', r1: 'rename' } }),
+      ),
+    ).toBe(token);
+  });
+
+  const changes: [string, (s: ClPlanState) => void][] = [
+    ['headRev', (s) => Object.assign(s.files[0] as object, { headRev: 2 })],
+    ['jalur berkas', (s) => Object.assign(s.files[0] as object, { path: 'A.npk' })],
+    ['peran', (s) => Object.assign(s.files[0] as object, { role: 'script' })],
+    ['jenis', (s) => Object.assign(s.files[0] as object, { kind: 'text' })],
+    ['berkas baru', (s) => s.files.push(router('r9', 'z.npk'))],
+    ['folder', (s) => Object.assign(s.folders[0] as object, { path: 'X' })],
+    ['folder baru', (s) => s.folders.push(folder('d9', 'router', 'y'))],
+    ['scriptPath firmware', (s) => Object.assign(s.firmwares[0] as object, { scriptPath: null })],
+    ['label firmware', (s) => Object.assign(s.firmwares[0] as object, { label: 'B' })],
+    ['waktu firmware', (s) => Object.assign(s.firmwares[0] as object, { updatedAt: 'x' })],
+  ];
+
+  test.each(changes)('berubah bila %s berubah', async (_name, mutate) => {
+    const changed = base();
+    mutate(changed);
+    expect(await planToken(changed, operation)).not.toBe(await planToken(base(), operation));
+  });
+
+  test('berubah bila operasi atau pilihannya berubah', async () => {
+    const tokens = await Promise.all(
+      [
+        operation,
+        move(aFile('r1'), 'router', 'b.npk'),
+        move(aFile('r1'), 'router', 'b.npk', { onFileClash: { r1: 'overwrite', s1: 'overwrite' } }),
+        move(aFile('r1'), 'router', 'c.npk'),
+        move(aFile('r1'), 'computer', 'b.npk'),
+        move(aFile('r1'), 'router', 'b.npk', { createFolders: [{ area: 'router', path: 'q' }] }),
+        move(aFile('r1'), 'router', 'b.npk', { onFolderClash: 'merge' }),
+        remove(aFile('r1')),
+        remove(aFile('s1')),
+        remove(aFolder('router', 'x')),
+      ].map((item) => planToken(base(), item)),
+    );
+    expect(new Set(tokens).size).toBe(tokens.length);
+  });
+});

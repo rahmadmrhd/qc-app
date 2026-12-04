@@ -12,6 +12,12 @@ import type {
 import type { BuAssignment, BuPermissionMap } from './business-units';
 import type { ClArea, ClDriver, ClFileRole, ClIssue, ClSettings } from './countrylock-bundle';
 import type {
+  ApplyClOperationInput,
+  ApplyClOperationResult,
+  ClOperation,
+  ClOperationPreviewDto,
+} from './countrylock-operations';
+import type {
   DashboardOptionsDto,
   DashboardOptionsInput,
   DashboardQueryInput,
@@ -2591,6 +2597,8 @@ export interface ApiContract {
     input: GetDashboardReportInput;
     output: DashboardReportPreviewDto;
   };
+  'clOps.preview': { input: ClOperation; output: ClOperationPreviewDto };
+  'clOps.apply': { input: ApplyClOperationInput; output: ApplyClOperationResult };
   'clFolders.list': { input: null; output: ClFolderDto[] };
   'clFolders.create': { input: CreateClFolderInput; output: ClFolderDto };
   'clFiles.list': { input: null; output: ClFileDto[] };

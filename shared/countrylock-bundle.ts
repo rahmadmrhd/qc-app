@@ -252,7 +252,7 @@ export function applyFolderCasing(path: string, folders: readonly string[]): str
 
 // `/temp/<jalur>` yang tidak didahului karakter jalur (agar `/disk/temp/x` tidak terhitung); jalur berhenti di spasi,
 // kutip, titik koma, kurung, atau koma.
-const TEMP_REF_PATTERN = /(?<![\w.-])\/temp\/([^\s"'`;()[\]{}\\,]+)/g;
+export const TEMP_REF_PATTERN = /(?<![\w.-])\/temp\/([^\s"'`;()[\]{}\\,]+)/g;
 
 /** Jalur berkas dari rujukan `/temp/<jalur>` (termasuk `src-path=/temp/<jalur>`), tanpa duplikat, urut kemunculan. */
 export function extractTempRefs(text: string): string[] {

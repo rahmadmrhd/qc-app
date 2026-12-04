@@ -737,7 +737,8 @@ export async function listLiveFilesWithText(db: Preparer): Promise<ClFileHeadWit
 // `head_rev` yang hanya naik.
 const fingerprintOf = (rowText: string): string =>
   `CONCAT(COUNT(*), ':', COALESCE(SUM(CAST(CONV(SUBSTR(MD5(${rowText}), 1, 12), 16, 10) AS UNSIGNED)), 0), ':', COALESCE(SUM(CAST(CONV(SUBSTR(MD5(${rowText}), 13, 12), 16, 10) AS UNSIGNED)), 0))`;
-const FILES_FP_EXPR = fingerprintOf("CONCAT_WS('|', f.id, f.head_rev, r.sha256)");
+// `path` dan `role` ikut: pindah atau ganti nama tidak menaikkan `head_rev`.
+const FILES_FP_EXPR = fingerprintOf("CONCAT_WS('|', f.id, f.path, f.role, f.head_rev, r.sha256)");
 const FILES_FP_FROM =
   "FROM cl_files f JOIN cl_revisions r ON r.file_id = f.id AND r.seq = f.head_rev WHERE f.removed_at = ''";
 const FIRMWARES_FP_EXPR = fingerprintOf(
@@ -745,7 +746,7 @@ const FIRMWARES_FP_EXPR = fingerprintOf(
 );
 const FIRMWARES_FP_FROM = "FROM cl_firmwares WHERE removed_at = ''";
 
-/** Sidik jari draf: berkas hidup (id, nomor revisi terbaru, sha256) dan firmware hidup (seluruh isi baris). */
+/** Sidik jari draf: berkas hidup (id, jalur, peran, nomor revisi terbaru, sha256) dan firmware hidup (seluruh isi baris). */
 export interface DraftFingerprint {
   files: string;
   firmwares: string;
