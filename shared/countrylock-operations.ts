@@ -100,6 +100,6 @@ export interface ApplyClOperationResult {
   moved: number;
   /** Berkas yang ditandai terhapus, termasuk yang ditimpa. */
   removed: number;
-  /** Skrip yang mendapat revisi baru karena rujukannya diubah. */
+  /** Berkas yang mendapat revisi baru: skrip yang rujukannya diubah, dan teks Router jump yang BOM-nya dibuang. */
   rewritten: number;
 }

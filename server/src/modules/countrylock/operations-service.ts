@@ -30,6 +30,7 @@ import {
   advanceHeadStmt,
   CL_CONFLICTS,
   type ClFileHeadWithText,
+  type ClFileRecord,
   type ClFirmwareRecord,
   type ClRevisionRecord,
   ensureFolderStmts,
@@ -230,13 +231,36 @@ function assertApplicable(plan: ClPlan): void {
   }
 }
 
+/** Catatan audit satu revisi baru buatan operasi. */
+function fileSaveAudit(
+  tx: DbTx,
+  draft: Draft,
+  fileId: string,
+  at: Pick<ClFileRecord, 'path' | 'role'>,
+  revision: ClRevisionRecord,
+  actor: ActorRef,
+  now: string,
+) {
+  const { revision: head } = draft.heads.get(fileId) as ClFileHeadWithText;
+  return writeAudit(tx, {
+    ts: now,
+    actor: actor.email,
+    action: 'countrylock.file_save',
+    target: at.path,
+    targetId: fileId,
+    before: clFileSnapshot(at, head),
+    after: clFileSnapshot(at, revision),
+  });
+}
+
+/** Menulis perubahan berkas dan folder; mengembalikan revisi baru per id berkas. */
 async function writeFiles(
   tx: DbTx,
   draft: Draft,
   plan: ClPlan,
   actor: ActorRef,
   now: string,
-): Promise<void> {
+): Promise<Map<string, ClRevisionRecord>> {
   // Tandai terhapus lebih dulu (termasuk yang ditimpa), agar jalurnya bebas.
   for (const id of plan.fileRemovals) await removeFileStmt(tx, id, now).run();
   for (const id of plan.folderRemovals) {
@@ -279,8 +303,11 @@ async function writeFiles(
       .bind(path, pathKey(path), role, now, id)
       .run();
   }
+  const updates = new Map(plan.fileUpdates.map((update) => [update.id, update]));
+  const revisions = new Map<string, ClRevisionRecord>();
   for (const rewrite of plan.rewrites) {
-    const { file, revision: head } = draft.heads.get(rewrite.fileId) as ClFileHeadWithText;
+    const { file } = draft.heads.get(rewrite.fileId) as ClFileHeadWithText;
+    const moved = updates.get(file.id);
     const revision: ClRevisionRecord = {
       id: newId(),
       fileId: file.id,
@@ -292,18 +319,14 @@ async function writeFiles(
       author: actor.email,
       createdAt: now,
     };
-    // Skrip yang ditulis ulang tak pernah ikut dipindah, jadi jalurnya masih jalur lamanya.
-    await advanceHeadStmt(tx, file.id, file.headRev, revision.seq, now, file.path).run();
+    // Teks Router jump yang kehilangan BOM-nya juga dipindah, dan jalurnya sudah diperbarui di atas.
+    await advanceHeadStmt(tx, file.id, file.headRev, revision.seq, now, (moved ?? file).path).run();
     await insertRevisionStmt(tx, revision).run();
-    await writeAudit(tx, {
-      ts: now,
-      actor: actor.email,
-      action: 'countrylock.file_save',
-      target: file.path,
-      targetId: file.id,
-      before: clFileSnapshot(file, head),
-      after: clFileSnapshot(file, revision),
-    }).run();
+    revisions.set(file.id, revision);
+    // Revisi berkas yang dipindah dicatat sesudah catatan pindahnya (`writeOperationAudit`).
+    if (moved === undefined) {
+      await fileSaveAudit(tx, draft, file.id, file, revision, actor, now).run();
+    }
   }
   const written = [
     ...plan.folderCreates.map((folder) => folder.path),
@@ -311,6 +334,7 @@ async function writeFiles(
     ...plan.fileUpdates.map((file) => file.path),
   ];
   for (const statement of folderFileGuardStmts(tx, written)) await statement.run();
+  return revisions;
 }
 
 async function writeFirmwares(
@@ -355,6 +379,7 @@ async function writeOperationAudit(
   tx: DbTx,
   draft: Draft,
   plan: ClPlan,
+  revisions: ReadonlyMap<string, ClRevisionRecord>,
   actor: ActorRef,
   now: string,
 ): Promise<void> {
@@ -372,7 +397,7 @@ async function writeOperationAudit(
     }).run();
   }
   for (const update of plan.fileUpdates) {
-    // Berkas yang dipindah tak pernah sekaligus ditulis ulang, jadi revisinya sama sebelum dan sesudah.
+    // Pindahnya sendiri tak mengubah isi; revisi baru (BOM dibuang) dicatat tersendiri di jalur barunya.
     const { file, revision } = headOf(update.id);
     await writeAudit(tx, {
       ...base,
@@ -382,6 +407,10 @@ async function writeOperationAudit(
       before: clFileSnapshot(file, revision),
       after: clFileSnapshot(update, revision),
     }).run();
+    const next = revisions.get(update.id);
+    if (next !== undefined) {
+      await fileSaveAudit(tx, draft, update.id, update, next, actor, now).run();
+    }
   }
   const folderOf = (id: string) => {
     const { area, path } = draft.state.folders.find((folder) => folder.id === id) as {
@@ -450,9 +479,9 @@ export async function applyClOperation(
       const plan = planClOperation(draft.state, input.operation);
       assertApplicable(plan);
       const now = nowIso(env);
-      await writeFiles(tx, draft, plan, actor, now);
+      const revisions = await writeFiles(tx, draft, plan, actor, now);
       await writeFirmwares(tx, draft, plan, actor, now);
-      await writeOperationAudit(tx, draft, plan, actor, now);
+      await writeOperationAudit(tx, draft, plan, revisions, actor, now);
       return {
         moved: plan.fileUpdates.length,
         removed: plan.fileRemovals.length,

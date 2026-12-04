@@ -200,6 +200,75 @@ describe('rename dan pindah berkas', () => {
     expect(creates(plan)).toEqual(['computer:os']);
   });
 
+  const BOM = String.fromCharCode(0xfeff);
+  const HIDDEN = String.fromCharCode(0x200b);
+
+  test('teks Router jump ber-BOM ke Komputer: revisi baru tanpa BOM dan disebut di pratinjau', () => {
+    const plan = planClOperation(
+      state(
+        [router('r1', 'os/a.cfg', `${BOM}:put 1\n:put 2`), router('r2', 'os/b.cfg', ':put 3')],
+        [folder('d1', 'router', 'os')],
+      ),
+      move(aFolder('router', 'os'), 'computer', 'mt'),
+    );
+    expect(plan.preview.blockers).toEqual([]);
+    expect(updates(plan)).toEqual(['r1:script:mt/a.cfg', 'r2:script:mt/b.cfg']);
+    expect(plan.rewrites).toEqual([
+      { fileId: 'r1', text: ':put 1\n:put 2', message: 'BOM di awal dibuang' },
+    ]);
+    expect(plan.preview.scripts).toEqual([]);
+    expect(plan.preview.warnings.filter((warning) => warning.includes('BOM'))).toEqual([
+      'mt/a.cfg: BOM di awal dibuang',
+    ]);
+  });
+
+  test('BOM teks Router jump dipertahankan selama berkasnya tetap di Router jump', () => {
+    const plan = planClOperation(
+      state([router('r1', 'a.cfg', `${BOM}:put 1${HIDDEN}`)]),
+      move(aFile('r1'), 'router', 'b.cfg'),
+    );
+    expect(plan.preview.blockers).toEqual([]);
+    expect(plan.rewrites).toEqual([]);
+    expect(plan.preview.warnings.filter((warning) => warning.includes('BOM'))).toEqual([]);
+  });
+
+  test('teks Router jump ber-BOM sebesar batas teks tetap bisa menjadi skrip', () => {
+    // BOM = 3 byte, jadi isi tepat pada batas.
+    const text = `${BOM}${'a'.repeat(CL_TEXT_MAX_BYTES - 3)}`;
+    const plan = planClOperation(
+      state([router('r1', 'a.cfg', text)]),
+      move(aFile('r1'), 'computer', 'a.cfg'),
+    );
+    expect(plan.preview.blockers).toEqual([]);
+    expect(new TextEncoder().encode(plan.rewrites[0]?.text).length).toBe(CL_TEXT_MAX_BYTES - 3);
+  });
+
+  test('teks Router jump berkarakter tersembunyi ke Komputer: penghalang dengan jalur dan nomor baris', () => {
+    const files = [
+      router('r1', 'os/a.cfg', `${BOM}satu\ndua${HIDDEN}`),
+      router('r2', 'os/b.cfg', `${HIDDEN}`),
+      router('r3', 'os/c.cfg', 'bersih'),
+    ];
+    const plan = planClOperation(
+      state(files, [folder('d1', 'router', 'os')]),
+      move(aFolder('router', 'os'), 'computer', 'mt'),
+    );
+    expect(plan.preview.blockers).toEqual([
+      'os/a.cfg: Baris 2 memuat karakter tersembunyi',
+      'os/b.cfg: Baris 1 memuat karakter tersembunyi',
+    ]);
+    expectNoChanges(plan);
+  });
+
+  test('penghalang karakter tersembunyi sudah tampil selagi bentrok belum dipilih', () => {
+    const plan = planClOperation(
+      state([router('r1', 'a.cfg', `x${HIDDEN}`), script('s1', 'mt/a.cfg')]),
+      move(aFile('r1'), 'computer', 'mt/a.cfg'),
+    );
+    expect(plan.preview.unresolved).toBe(1);
+    expect(plan.preview.blockers).toEqual(['a.cfg: Baris 1 memuat karakter tersembunyi']);
+  });
+
   test('biner Router jump ke Komputer: penghalang', () => {
     const plan = planClOperation(
       state([router('r1', 'r.npk')]),

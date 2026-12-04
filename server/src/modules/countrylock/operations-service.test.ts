@@ -163,6 +163,52 @@ describe('penerapan', () => {
     expect(await folders()).toEqual(['computer:mikrotik', 'router:mikrotik']);
   });
 
+  test('teks Router jump ber-BOM pindah ke Komputer: revisi baru tanpa BOM dalam penerapan yang sama', async () => {
+    const BOM = String.fromCharCode(0xfeff);
+    const source = await save('a.cfg', 'router', `${BOM}:put 1`);
+    const operation = move(aFile(source.id), 'computer', 'os/a.rsc');
+    expect((await preview(operation)).warnings).toContain('os/a.rsc: BOM di awal dibuang');
+    env.clock.set(Date.parse('2026-12-04T01:00:00.000Z'));
+
+    expect(await run(operation)).toEqual({ moved: 1, removed: 0, rewritten: 1 });
+
+    const moved = await getClFile(env, { id: source.id });
+    expect(moved).toMatchObject({
+      path: 'os/a.rsc',
+      role: 'script',
+      headRev: 2,
+      text: ':put 1',
+      size: 6,
+      sha256: await sha256Hex(':put 1'),
+    });
+    const history = await clFileHistory(env, { id: source.id });
+    expect(history.map((revision) => [revision.seq, revision.message])).toEqual([
+      [2, 'BOM di awal dibuang'],
+      [1, expect.any(String)],
+    ]);
+    expect((await getClRevision(env, { id: source.id, seq: '1' })).text).toBe(`${BOM}:put 1`);
+    // Pindahnya tercatat dengan revisi lama, lalu revisi barunya di jalur baru.
+    const audit = await env.DB.prepare(
+      'SELECT action, `before` AS b, `after` AS a FROM audit_log WHERE target_id = ? AND ts = ? ORDER BY id',
+    )
+      .bind(source.id, '2026-12-04T01:00:00.000Z')
+      .all<{ action: string; b: unknown; a: unknown }>();
+    const json = (value: unknown): unknown =>
+      typeof value === 'string' ? JSON.parse(value) : value;
+    expect(audit.results.map((row) => [row.action, json(row.b), json(row.a)])).toMatchObject([
+      [
+        'countrylock.file_move',
+        { path: 'a.cfg', role: 'router', seq: 1 },
+        { path: 'os/a.rsc', role: 'script', seq: 1 },
+      ],
+      [
+        'countrylock.file_save',
+        { path: 'os/a.rsc', role: 'script', seq: 1 },
+        { path: 'os/a.rsc', role: 'script', seq: 2 },
+      ],
+    ]);
+  });
+
   test('timpa lewat pindah: tujuan ditandai terhapus dengan riwayat utuh', async () => {
     const source = await save('a.cfg', 'router', 'sumber');
     const target = await save('b.cfg', 'router', 'lama');

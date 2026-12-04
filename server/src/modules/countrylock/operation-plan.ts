@@ -12,11 +12,14 @@ import {
   type ClRouterFileRef,
   exceedsFolderLimit,
   extractTempRefs,
+  hiddenCharLine,
+  hiddenCharMessage,
   isReservedFolderPath,
   parentFolders,
   pathKey,
   routerChanges,
   SETTINGS_PATH,
+  stripBom,
   validateClPath,
   validateNewClPath,
 } from '@shared/countrylock-bundle';
@@ -78,6 +81,7 @@ const FILE_NOT_FOUND = 'Berkas tidak ditemukan';
 const FOLDER_NOT_FOUND = 'Folder tidak ditemukan';
 const AREA_LABEL: Record<ClArea, string> = { computer: 'Komputer', router: 'Router jump' };
 const REVISION_MESSAGE_MAX = 200;
+const BOM_MESSAGE = 'BOM di awal dibuang';
 
 const compareText = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 const byPath = (a: { path: string; id: string }, b: { path: string; id: string }): number =>
@@ -255,6 +259,16 @@ function addEffects(
       message: revisionMessage(item.file.text, rewrites),
     });
     plan.preview.scripts.push({ path: item.path, lines: out.lines });
+  }
+
+  // Teks Router jump yang menjadi skrip: BOM di awalnya dibuang lewat revisi baru (spek §7.10). Isinya hanya
+  // memendek, jadi batas ukuran skrip tetap terpenuhi.
+  for (const { file, next } of changes) {
+    if (file.role !== 'router' || next?.role !== 'script' || file.text === null) continue;
+    const text = stripBom(file.text);
+    if (text === file.text) continue;
+    plan.rewrites.push({ fileId: file.id, text, message: BOM_MESSAGE });
+    plan.preview.warnings.push(`${next.path}: ${BOM_MESSAGE}`);
   }
 
   // Skrip firmware.
@@ -468,10 +482,12 @@ function planMove(state: ClPlanState, target: Target, operation: MoveOperation):
   }
 
   if (toArea === 'computer') {
+    // Berkas Router jump yang akan menjadi skrip: harus teks, tanpa karakter tersembunyi (spek §7.10).
     for (const file of target.files) {
-      if (file.role === 'router' && file.kind === 'binary') {
-        blockers.push(`${file.path}: area Komputer hanya berisi teks`);
-      }
+      if (file.role !== 'router') continue;
+      const line = file.text === null ? null : hiddenCharLine(file.text);
+      if (file.kind === 'binary') blockers.push(`${file.path}: area Komputer hanya berisi teks`);
+      else if (line !== null) blockers.push(`${file.path}: ${hiddenCharMessage(line)}`);
     }
   }
 
