@@ -510,12 +510,16 @@ function planMove(state: ClPlanState, target: Target, operation: MoveOperation):
     return plan;
   }
 
+  const sameArea = sourceArea === toArea;
+  /** Awalan tempat asal hanya "sudah ada" di area asalnya: di area lain foldernya baru dibuat (spek §5.2). */
+  const keptSource = sameArea ? sourceSegments : [];
+
   /** Bagian jalur folder sasaran (sebanyak `segments`) yang tidak diperkenalkan operasi ini. */
   const rootKept = (segments: readonly string[], index: number): boolean =>
     index === segments.length - 1
-      ? baseName(cased) === baseName(sourcePath) ||
+      ? (sameArea && baseName(cased) === baseName(sourcePath)) ||
         folderKeys[toArea].has(prefixKey(segments, index))
-      : oldParent(toArea, segments, index, sourceSegments);
+      : oldParent(toArea, segments, index, keptSource);
 
   // Folder sasaran: bentrok folder, lalu jalur tiap folder dan berkas di dalamnya.
   let folderClash: ClPlan['preview']['folderClash'] = null;
@@ -524,6 +528,11 @@ function planMove(state: ClPlanState, target: Target, operation: MoveOperation):
   /** Jalur baru folder yang dipindah (bukan yang melebur ke folder tujuan). */
   const movedFolders: string[] = [];
   let destination: string[] = [];
+  /** Bagian folder jalur di dalam folder yang dipindah: di area yang sama hanya folder sasarannya yang bisa baru. */
+  const insideKept = (segments: readonly string[], index: number): boolean =>
+    index < destination.length
+      ? rootKept(destination, index)
+      : sameArea || folderKeys[toArea].has(prefixKey(segments, index));
   let items: Item[];
   if (root === null) {
     items = [itemOf(target.files[0] as PlanFile, cased)];
@@ -665,11 +674,10 @@ function planMove(state: ClPlanState, target: Target, operation: MoveOperation):
     parentFolders(path).some((parent) => finalFileKeys.has(pathKey(parent)));
 
   for (const path of movedFolders) {
+    const segments = path.split('/');
     const problem =
-      introducedNameProblem(
-        path,
-        (index) => index >= destination.length || rootKept(destination, index),
-      ) ?? (isReservedFolderPath(path) ? CL_SETTINGS_FOLDER_MESSAGE : null);
+      introducedNameProblem(path, (index) => insideKept(segments, index)) ??
+      (isReservedFolderPath(path) ? CL_SETTINGS_FOLDER_MESSAGE : null);
     if (problem !== null) blockers.push(`${path}: ${problem}`);
   }
   for (const path of [...movedFolders, ...pickedFolders]) {
@@ -685,9 +693,10 @@ function planMove(state: ClPlanState, target: Target, operation: MoveOperation):
     // Akhiran "Nama otomatis" bukan nama baru: yang dinilai nama yang diminta (spek §7.8).
     const sameName = baseName(item.requested) === baseName(item.file.path);
     let problem = introducedNameProblem(path, (index) => {
-      // Isi folder yang dipindah: hanya bagian folder sasarannya yang bisa baru.
-      if (root !== null) return index >= destination.length || rootKept(destination, index);
-      return index === segments.length - 1 ? sameName : oldParent(toArea, segments, index, source);
+      const isName = index === segments.length - 1;
+      // Isi folder yang dipindah: nama berkasnya tetap.
+      if (root !== null) return isName || insideKept(segments, index);
+      return isName ? sameName : oldParent(toArea, segments, index, sameArea ? source : []);
     });
     if (problem === null && !item.pending) {
       const isSettingsName = pathKey(path) === pathKey(SETTINGS_PATH);

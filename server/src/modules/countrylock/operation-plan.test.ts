@@ -553,6 +553,65 @@ describe('bagian nama yang diperiksa (spek §5.2)', () => {
     expectNoChanges(plan);
   });
 
+  const acrossAreas = (more: ClPlanState['folders'] = []) =>
+    state(
+      [script('s1', 'lama b/a.rsc'), script('s2', 'a b.rsc')],
+      [folder('d1', 'computer', 'lama b'), ...more],
+    );
+
+  test('pindah ke area lain: folder yang baru dibuat di sana diperiksa walau teks jalurnya sama', () => {
+    const plan = planClOperation(acrossAreas(), move(aFile('s1'), 'router', 'lama b/a.rsc'));
+    expect(plan.preview.blockers).toEqual([`lama b/a.rsc: ${CL_NAME_MESSAGE}`]);
+    expectNoChanges(plan);
+  });
+
+  test('pindah ke area lain: folder yang sudah ada di tujuan dan nama berkas yang tetap tidak diperiksa ulang', () => {
+    const existing = planClOperation(
+      acrossAreas([folder('d2', 'router', 'lama b')]),
+      move(aFile('s1'), 'router', 'lama b/a.rsc'),
+    );
+    expect(existing.preview.blockers).toEqual([]);
+    const kept = planClOperation(acrossAreas(), move(aFile('s2'), 'router', 'a b.rsc'));
+    expect(kept.preview.blockers).toEqual([]);
+    expect(updates(kept)).toEqual(['s2:router:a b.rsc']);
+  });
+
+  const legacyTree = (more: ClPlanState['folders'] = []) =>
+    state(
+      [router('r1', 'os x/dalam y/a b.cfg', 'isi')],
+      [folder('d1', 'router', 'os x'), folder('d2', 'router', 'os x/dalam y'), ...more],
+    );
+
+  test('pindah folder ke area lain: folder sasaran dan subfoldernya diperiksa', () => {
+    const plan = planClOperation(legacyTree(), move(aFolder('router', 'os x'), 'computer', 'os x'));
+    expect([...plan.preview.blockers].sort()).toEqual(
+      [
+        `os x: ${CL_NAME_MESSAGE}`,
+        `os x/dalam y: ${CL_NAME_MESSAGE}`,
+        `os x/dalam y/a b.cfg: ${CL_NAME_MESSAGE}`,
+      ].sort(),
+    );
+    expectNoChanges(plan);
+  });
+
+  test('pindah folder ke area lain dengan nama baru yang sah: subfolder lama tetap diperiksa', () => {
+    const plan = planClOperation(
+      legacyTree(),
+      move(aFolder('router', 'os x'), 'computer', 'bersih'),
+    );
+    expect(plan.preview.blockers).toContain(`bersih/dalam y: ${CL_NAME_MESSAGE}`);
+    expectNoChanges(plan);
+  });
+
+  test('pindah folder ke area lain yang foldernya sudah ada (digabung) tidak diperiksa ulang', () => {
+    const plan = planClOperation(
+      legacyTree([folder('c1', 'computer', 'os x'), folder('c2', 'computer', 'os x/dalam y')]),
+      move(aFolder('router', 'os x'), 'computer', 'os x', { onFolderClash: 'merge' }),
+    );
+    expect(plan.preview.blockers).toEqual([]);
+    expect(updates(plan)).toEqual(['r1:script:os x/dalam y/a b.cfg']);
+  });
+
   test('rename folder menjadi nama yang melanggar = penghalang', () => {
     const plan = planClOperation(legacy(), move(aFolder('computer', 'my dir'), 'computer', 'x y'));
     expect(plan.preview.blockers).toContain(`x y: ${CL_NAME_MESSAGE}`);
