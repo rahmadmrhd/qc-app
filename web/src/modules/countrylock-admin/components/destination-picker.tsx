@@ -36,6 +36,17 @@ export interface Place {
   path: string;
 }
 
+/**
+ * Folder baru dari pemilih yang ikut dibuat bila `destination` dipilih: yang berada di jalur tujuan (folder tujuan itu
+ * sendiri atau induknya). Yang lain dibuang (spek 2026-12-04 §7.2).
+ */
+export function foldersOnPath(added: readonly Place[], destination: Place): Place[] {
+  return added.filter(
+    (item) =>
+      item.area === destination.area && isUnder(pathKey(destination.path), pathKey(item.path)),
+  );
+}
+
 export interface DestinationPickerProps {
   target: ClOperationTarget;
   /** Area dan jalur sasaran saat ini. */
@@ -45,7 +56,7 @@ export interface DestinationPickerProps {
   folders: readonly ClFolderDto[];
   picked: Place | null;
   onPick: (place: Place) => void;
-  /** Folder baru yang dibuat di pemilih; ikut dibuat saat operasi diterapkan. */
+  /** Folder baru yang dibuat di pemilih; hanya yang di jalur tujuan ikut dibuat (`foldersOnPath`). */
   added: readonly Place[];
   onAdd: (place: Place) => void;
 }
@@ -112,7 +123,13 @@ export function DestinationPicker({
             : (validateNewClPath(name) ??
               (isReservedFolderPath(next) ? CL_SETTINGS_FOLDER_MESSAGE : null) ??
               folderClash(files, next) ??
-              folderRoomProblem(folders, creating.area, next, waiting));
+              // Folder baru ini akan menjadi tujuan, jadi yang ikut dihitung hanya induk barunya.
+              folderRoomProblem(
+                folders,
+                creating.area,
+                next,
+                foldersOnPath(added, { area: creating.area, path: next }).map((item) => item.path),
+              ));
     setError(problem);
     if (problem !== null) return;
     const place = { area: creating.area, path: next };

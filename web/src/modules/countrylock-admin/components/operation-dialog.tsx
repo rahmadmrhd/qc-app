@@ -31,7 +31,7 @@ import {
   useApplyClOperation,
   usePreviewClOperation,
 } from '../queries';
-import { DestinationPicker, type Place } from './destination-picker';
+import { DestinationPicker, foldersOnPath, type Place } from './destination-picker';
 import { type FolderClashChoice, OperationPreview } from './operation-preview';
 
 const FORM_ID = 'cl-operation';
@@ -116,6 +116,9 @@ function OperationSteps({
         ? null
         : { area: picked.area, path: joinPath(picked.path, baseNameOf(intent.path)) };
 
+  /** Folder baru dari pemilih yang benar-benar dikirim: hanya yang di jalur tujuan. */
+  const createFolders = picked === null ? [] : foldersOnPath(added, picked);
+
   const operation: ClOperation | null = deleting
     ? { type: 'delete', target: intent.target }
     : destination === null
@@ -127,7 +130,7 @@ function OperationSteps({
           toPath: destination.path,
           ...(folderChoice === null ? {} : { onFolderClash: folderChoice }),
           ...(Object.keys(fileChoices).length === 0 ? {} : { onFileClash: fileChoices }),
-          ...(added.length === 0 ? {} : { createFolders: [...added] }),
+          ...(createFolders.length === 0 ? {} : { createFolders }),
         };
 
   const preview = usePreviewClOperation(reviewing ? operation : null);
@@ -275,7 +278,7 @@ function OperationSteps({
           area={intent.area}
           path={intent.path}
           emptyFolder={emptyFolder}
-          added={added}
+          added={createFolders}
           onFolderChoice={(choice) => {
             // Bentrok berkas dihitung ulang setelah folder tujuannya berbeda.
             setFolderChoice(choice);

@@ -25,7 +25,7 @@ export interface OperationPreviewProps {
   path: string;
   /** Sasaran folder yang tidak berisi berkas: daftar perubahan berkasnya kosong, jadi barisnya disusun di sini. */
   emptyFolder: boolean;
-  /** Folder baru dari pemilih pohon. */
+  /** Folder baru dari pemilih pohon yang ikut dibuat. */
   added: readonly Place[];
   onFolderChoice: (choice: FolderClashChoice) => void;
   onFileChoice: (changes: Record<string, ClFileClashChoice>) => void;

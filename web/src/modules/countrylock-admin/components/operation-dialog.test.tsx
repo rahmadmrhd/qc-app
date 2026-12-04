@@ -394,6 +394,83 @@ describe('OperationDialog: pindah', () => {
     expect(callsOf('clOps.apply')[0]?.[1]).toEqual({ operation: expected, token: TOKEN });
   });
 
+  const moveScript: OperationIntent = {
+    type: 'move',
+    target: { kind: 'file', id: 's' },
+    area: 'computer',
+    path: 'MIKROTIK/ac.rsc',
+  };
+
+  async function createFolder(area: 'Komputer' | 'Router jump', parent: string, name: string) {
+    await userEvent.click(button(tree(area), `Folder baru di ${parent}`));
+    await userEvent.type(screen.getByLabelText('Nama folder baru'), `${name}{Enter}`);
+  }
+
+  /** `createFolders` pada pratinjau yang diminta dengan tujuan baris `row`. */
+  async function foldersSentFor(area: 'Komputer' | 'Router jump', row: string) {
+    const dialog = screen.getByRole('dialog');
+    await userEvent.click(button(tree(area), row));
+    const before = callsOf('clOps.preview').length;
+    await userEvent.click(button(dialog, 'Lihat pratinjau'));
+    await waitFor(() => expect(callsOf('clOps.preview').length).toBeGreaterThan(before));
+    const sent = lastPreview() as Extract<ClOperation, { type: 'move' }>;
+    await userEvent.click(await within(dialog).findByRole('button', { name: 'Kembali' }));
+    return sent.createFolders?.map((item) => `${item.area}:${item.path}`) ?? [];
+  }
+
+  test('hanya folder baru di jalur tujuan yang dikirim; yang lain dibuang', async () => {
+    await open(moveScript);
+    await screen.findByRole('list', { name: 'Folder di Router jump' });
+    await createFolder('Komputer', 'Komputer', 'lepas');
+    await createFolder('Router jump', 'os', 'v2');
+    await createFolder('Router jump', 'os/v2', 'v3');
+    await createFolder('Router jump', 'Router jump', 'lain');
+
+    expect(await foldersSentFor('Router jump', 'os/v2/v3 (folder baru)')).toEqual([
+      'router:os/v2',
+      'router:os/v2/v3',
+    ]);
+    expect(await foldersSentFor('Router jump', 'os/v2 (folder baru)')).toEqual(['router:os/v2']);
+    expect(await foldersSentFor('Router jump', 'os')).toEqual([]);
+    expect(await foldersSentFor('Komputer', 'Komputer (akar area)')).toEqual([]);
+  });
+
+  test('pratinjau hanya menyebut folder baru yang dikirim', async () => {
+    previewOf = () =>
+      preview({
+        moves: [
+          {
+            fileId: 's',
+            from: 'MIKROTIK/ac.rsc',
+            fromArea: 'computer',
+            to: 'baru/ac.rsc',
+            toArea: 'computer',
+          },
+        ],
+      });
+    await open(moveScript);
+    const dialog = await screen.findByRole('dialog');
+    await screen.findByRole('list', { name: 'Folder di Komputer' });
+    await createFolder('Router jump', 'os', 'lepas');
+    await createFolder('Komputer', 'Komputer', 'baru');
+    await userEvent.click(button(dialog, 'Lihat pratinjau'));
+    expect(await within(dialog).findByText('baru (Komputer)')).toBeTruthy();
+    expect(within(dialog).queryByText(/lepas/)).toBeNull();
+  });
+
+  test('batas 20 folder hanya menghitung folder baru yang akan dikirim', async () => {
+    folders = Array.from({ length: 19 }, (_, index) => folder('computer', `f${index}`));
+    await open(moveScript);
+    const dialog = await screen.findByRole('dialog');
+    await screen.findByRole('list', { name: 'Folder di Router jump' });
+    await createFolder('Router jump', 'Router jump', 'satu');
+    // "satu" tidak berada di jalur "dua", jadi hanya "dua" yang menambah hitungan.
+    await createFolder('Router jump', 'Router jump', 'dua');
+    expect(within(dialog).queryByText('Paling banyak 20 folder')).toBeNull();
+    await createFolder('Router jump', 'dua', 'tiga');
+    expect(within(dialog).getByText('Paling banyak 20 folder')).toBeTruthy();
+  });
+
   test('folder baru yang namanya sudah dipakai atau melewati batas ditolak di pemilih', async () => {
     await open(moveBoot);
     const dialog = await screen.findByRole('dialog');
