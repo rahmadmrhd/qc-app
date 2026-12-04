@@ -115,7 +115,7 @@ Variabel yang dibuat dan dipakai **dalam satu baris** tetap boleh. Perintah bert
 ### 5.4 Putus koneksi, batas waktu, batal
 
 - Batas waktu tetap: menyambung 10 dtk, tiap baris 2 menit, total 5 menit.
-- **Putus** berarti: sambungan atau `exec` tertutup tanpa kode keluar, `exec` Ubiquiti berakhir dengan sinyal, atau sambungan dinyatakan mati oleh keepalive SSH (perangkat diam tanpa menutup sambungan). Batas waktu selagi sambungan masih menjawab keepalive **bukan** putus: gagal. [Builder]
+- **Putus** berarti: sambungan atau `exec` tertutup tanpa kode keluar, `exec` Ubiquiti berakhir dengan sinyal, atau sambungan dinyatakan mati oleh keepalive SSH (perangkat diam tanpa menutup sambungan). Batas waktu selagi sambungan masih menjawab keepalive **bukan** putus: gagal. [Usulan]
 - Putus **dianggap sukses hanya bila terjadi saat baris perintah terakhir berjalan** (perangkat reboot atau `fwupdate`). Putus di baris lain = gagal. [Usulan] Menggantikan aturan paritas "putus setelah ada keluaran = sukses" (spek desktop §7): aturan lama mengandalkan gema terminal, yang kini tidak ada, dan sudah diakui berisiko sukses palsu.
 - Batal: baris berikutnya tidak dikirim dan sambungan diputus; perintah yang sedang jalan di perangkat bisa tetap berlanjut (seperti sekarang).
 
