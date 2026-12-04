@@ -45,7 +45,7 @@ Yang membuat hasilnya gagal: rujukan skrip atau skrip firmware yang rusak diam-d
 ## 5. Nama berkas dan folder
 
 1. Setiap bagian jalur hanya boleh berisi huruf `A-Z a-z`, angka, titik, `_`, dan `-`, ditambah larangan yang sudah ada (nama cadangan Windows, akhiran titik, panjang 200). [Pemilik: validasi saat membuat; Usulan: daftar karakternya] Alasan: spasi, kutip, kurung, koma, dan `;` memotong rujukan di skrip, dan dokumentasi RouterOS tidak mendefinisikan karakter yang aman.
-2. Berlaku di kedua area saat membuat berkas, membuat folder, unggah, rename, pindah, dan impor; ditegakkan di web (pesan di bawah field) dan server.
+2. Berlaku di kedua area saat membuat berkas, membuat folder, unggah, rename, pindah, dan impor; ditegakkan di web (pesan di bawah field) dan server. Pada **rename dan pindah hanya bagian nama yang berubah** yang diperiksa; bagian lama yang melanggar dibiarkan dan tetap ditahan saat Terbitkan. **Diubah 2026-12-05** (disetujui pemilik produk; alasan: folder lama berisi berkas bernama lama tidak bisa dibetulkan satu per satu). [Pemilik]
 3. Aturan baru ini **terpisah** dari pemeriksaan jalur yang dipakai pembaca manifest, agar desktop tidak menolak bundel lama. [Builder]
 4. Berkas lama yang namanya melanggar tetap terbaca, isinya tetap dapat diubah, tetapi Terbitkan menolaknya (`INVALID_PATH`) dengan saran rename.
 5. Impor: nama yang melanggar disesuaikan otomatis (karakter terlarang menjadi `-`), ditampilkan "lama → baru" sebelum impor dijalankan, dan kaitan firmware mengikuti nama baru. Bila hasilnya bertabrakan (dengan hasil lain atau dengan berkas yang sudah ada), impor ditahan sampai diperbaiki; akibatnya mengimpor ulang config yang namanya pernah disesuaikan tertahan sampai nama sumbernya diperbaiki. [Usulan; akibatnya disetujui pemilik 2026-12-04]
@@ -118,7 +118,7 @@ Ketika fase 5 membangun sinkron, pengaman 2 dan 3 ditinjau ulang.
 
 - Rename/pindah berkas router: setiap rujukan `/temp/<jalur lama>` di semua skrip diganti `/temp/<jalur baru>`, menjadi satu revisi baru per skrip dengan pesan yang menyebut perpindahannya. Hanya rujukan yang persis cocok yang diganti.
 - Rename/pindah skrip: skrip firmware yang menunjuknya mengikuti jalur baru.
-- Path yang disusun skrip lewat variabel tidak dapat dideteksi; pratinjau mengatakannya dan menyebut skrip yang memuat awalan folder lama tanpa nama berkas yang cocok. [Builder]
+- Path yang disusun skrip lewat variabel tidak dapat dideteksi; pratinjau mengatakannya dan menyebut skrip yang memuat awalan folder lama tanpa nama berkas yang cocok. [Builder] Rujukan yang memuat `$` hanya disebut bila awalannya folder berkas yang dipindah, diganti nama, atau dihapus, bukan semua rujukan ber-`$`. **Ditegaskan 2026-12-05** (disetujui pemilik produk; alasan: peringatan yang terlalu luas diabaikan pengguna). [Pemilik]
 
 ### 7.4 Antar area [Pemilik: diizinkan; Usulan: aturannya]
 
@@ -160,7 +160,8 @@ Mengganti tiga dialog unggah yang berbeda (area Komputer, Router jump, "Ganti be
 - Area Komputer hanya menerima teks; baris biner ditandai. [Builder]
 - Penyimpanan berurutan per berkas, **tidak atomik**: yang gagal tetap di daftar dengan pesannya dan dapat diulang. [Usulan disetujui]
 - **Folder baru yang kosong** di daftar ikut disimpan (tetapi tidak ikut bundel, §7.1). **Diubah 2026-12-04** (disetujui pemilik produk; alasan: pohonnya berjudul "Susunan yang akan disimpan", jadi isinya tidak boleh hilang diam-diam; menggantikan perilaku mockup). [Pemilik]
-- Menutup dialog selagi daftar masih memuat yang belum disimpan meminta **konfirmasi** (tombol tutup, Esc, klik luar, dan tombol kembali ponsel). Alasan: mencegah susunan hilang tanpa sengaja. [Pemilik, disetujui 2026-12-04]
+- Menutup dialog selagi daftar masih memuat yang belum disimpan meminta **konfirmasi** (tombol tutup, Esc, klik luar, dan tombol kembali ponsel). Alasan: mencegah susunan hilang tanpa sengaja. [Pemilik, disetujui 2026-12-04] Baris yang **sengaja dilewati** tidak dihitung: bila yang tersisa hanya baris "Dilewati", dialog langsung tertutup. **Diubah 2026-12-05** (disetujui pemilik produk; alasan: tidak ada yang akan hilang). [Pemilik]
+- Daftar unggah menampung paling banyak 400 berkas dan berkas **baru** paling banyak 400 dikurangi berkas yang sudah ada (batas bundel); impor di server tetap menolak berkas terlarang dengan `VALIDATION` sebagai penjaga cadangan, walau web melewati dan mendaftarnya. [Pemilik, disetujui pemilik produk 2026-12-05]
 - "Skrip baru" dan "Tambah Skrip" di dialog firmware tetap ada. Butir §9 "Unggah berkas teks" di halaman Berkas digantikan dialog ini. "Ganti berkas" pada berkas biner tetap seperti sekarang (§7.6). [Builder]
 
 ### 7.8 Berkas yang ditolak [Pemilik, disetujui 2026-12-04]
@@ -170,7 +171,7 @@ Alasan: hanya berkas yang berguna bagi proses Country Lock yang boleh masuk.
 - Ditolak menurut nama: gambar (`jpg jpeg png gif bmp webp svg ico tif tiff heic heif avif psd`), video (`mp4 m4v mkv mov avi webm wmv flv 3gp mpg mpeg`), audio (`mp3 wav ogg oga flac aac m4a wma opus mid midi amr`), PDF dan dokumen kantor (`pdf doc docx xls xlsx ppt pptx odt ods odp rtf`), program komputer (`exe msi dll apk dmg iso`), font (`ttf otf woff woff2`), dan berkas sistem komputer (`Thumbs.db`, `desktop.ini`, `.DS_Store`, `._*`). Arsip (`zip rar 7z tar`) dan ekstensi tak lazim diterima. Gambar tetap ditolak walau merupakan aset halaman hotspot Mikrotik. [Pemilik]
 - Ditolak menurut isi, apa pun namanya: PDF, gambar (PNG, JPEG, GIF, WEBP), video dan audio (MP4, Matroska, AVI, Ogg, FLAC, WAVE, MP3 ber-ID3), dokumen kantor (format lama maupun berbasis ZIP). Tanda dua byte (`BM`, `MZ`) sengaja tidak dipakai. Web juga menolak berkas yang dilaporkan peramban sebagai gambar, video, atau audio. [Builder: tandanya]
 - Ditegakkan di web (daftar berkas ditolak beserta alasannya; tidak dihitung ke batas 400) **dan server** (`VALIDATION`). [Pemilik]
-- Aturan nama berlaku untuk nama **baru**: buat, unggah, rename, dan impor (yang ditolak dilewati dan didaftar). Berkas yang sudah tersimpan tidak dihapus, tetap terbaca, boleh dipindah tanpa ganti nama, boleh diganti isinya, dan tidak menghalangi Terbitkan. Aturan isi berlaku pada setiap isi baru. [Builder]
+- Aturan nama berlaku untuk nama **baru**: buat, unggah, rename, dan impor (yang ditolak dilewati dan didaftar). Berkas yang sudah tersimpan tidak dihapus, tetap terbaca, boleh dipindah tanpa ganti nama, boleh diganti isinya, dan tidak menghalangi Terbitkan. Aturan isi berlaku pada setiap isi baru. [Builder] **Nama otomatis** pada bentrok tetap boleh untuk berkas lama yang kini terlarang: akhiran `-2` tidak dihitung sebagai nama baru karena jenis berkasnya tidak berubah. **Diubah 2026-12-05** (disetujui pemilik produk; alasan: pilihan yang ditawarkan tidak boleh berakhir sebagai penghalang). [Pemilik]
 - "Kembalikan revisi" **tidak** memeriksa ulang aturan isi: revisi lama bukan isi baru, dan hanya berlaku pada berkas teks sehingga praktis tidak bisa dipakai melewati aturan. [Pemilik, disetujui pemilik produk 2026-12-04]
 
 ### 7.9 Tampilan halaman Berkas [Pemilik, disetujui 2026-12-04 berdasarkan mockup]
@@ -184,12 +185,13 @@ Alasan: hanya berkas yang berguna bagi proses Country Lock yang boleh masuk.
 
 Alasan: skrip diketik ke perangkat apa adanya, dan editor tidak menampilkan karakter ini, sehingga yang dibaca pemeriksa dapat berbeda dari yang diterima perangkat (DEL umumnya dibaca terminal sebagai tombol hapus; efeknya belum diuji di perangkat).
 
-- Daftarnya: DEL (`U+007F`); kontrol C1 (`U+0080`-`U+009F`); pengubah arah teks (`U+061C`, `U+200E`, `U+200F`, `U+202A`-`U+202E`, `U+2066`-`U+2069`); karakter tanpa lebar (`U+200B`-`U+200D`, `U+2060`, dan `U+FEFF` di mana pun selain BOM di awal berkas). Huruf beraksen dan huruf non-Inggris biasa tetap diterima.
+- Daftarnya: DEL (`U+007F`); kontrol C1 (`U+0080`-`U+009F`); pengubah arah teks (`U+061C`, `U+200E`, `U+200F`, `U+202A`-`U+202E`, `U+2066`-`U+2069`); karakter tanpa lebar (`U+200B`-`U+200D`, `U+2060`, dan `U+FEFF` di mana pun selain BOM di awal berkas); pemisah baris dan paragraf (`U+2028`, `U+2029`; ditambahkan 2026-12-05, disetujui pemilik produk, agar sejalan dengan `shared/text.ts`). Huruf beraksen dan huruf non-Inggris biasa tetap diterima.
+- **BOM di awal skrip area Komputer dibuang di server** saat disimpan lewat jalan mana pun, termasuk impor. Berkas teks Router jump tetap mempertahankannya (§7.6). Alasan: skrip diketik atau dikirim baris demi baris, sehingga BOM ikut terkirim, dan inject tanpa shell akan menolak baris pertama yang diawalinya. **Ditetapkan 2026-12-05** (disetujui pemilik produk). [Pemilik]
 - **Skrip area Komputer** menolaknya di semua jalan masuk (simpan dari editor, skrip baru, unggah, unggah berkas teks, impor), di web dan server, dengan menyebut nomor baris pertama yang memuatnya.
 - **Berkas Router jump** yang diunggah dan memuatnya disimpan sebagai **Biner** (dikirim utuh, tidak diketik ke terminal). Berkas teks router tidak dapat disimpan dari editor selagi memuatnya. [Builder: butir editor]
 - **Editor dan tampilan beda** menampilkan karakter ini sebagai tanda yang terlihat, termasuk pada skrip yang sudah tersimpan.
-- **Terbitkan** menolak selama masih ada skrip area Komputer yang memuatnya, dengan menyebut berkas dan barisnya. Bundel yang sudah terbit tidak diubah, dan "Kembalikan revisi" tetap tidak memeriksa (§7.8): penjaganya Terbitkan.
-- `settings.json` belum dicakup. [Terbuka]
+- **Terbitkan dan Aktifkan ulang** menolak selama skrip yang akan diterbitkan memuatnya, dengan menyebut berkas dan barisnya. Bundel yang sudah terbit tidak diubah, dan "Kembalikan revisi" tetap tidak memeriksa (§7.8): penjaganya Terbitkan. **Diubah 2026-12-05** (Aktifkan ulang ikut memeriksa; disetujui pemilik produk; alasan: bundel lama tidak boleh melewati aturan). [Pemilik]
+- `settings.json` tidak dicakup. [Pemilik, diputuskan 2026-12-05]
 - Sebelum perubahan ini masuk `dev` dan ter-deploy, skrip draf di staging diperiksa dan hasilnya dilaporkan ke pemilik. [Builder]
 
 ## 8. Profil Merk
