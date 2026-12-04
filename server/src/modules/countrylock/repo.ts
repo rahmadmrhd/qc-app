@@ -7,7 +7,8 @@ import { type ClArea, pathKey, SETTINGS_PATH } from '@shared/countrylock-bundle'
 /**
  * Akses database modul Country Lock (`cl_*`, migrasi 0046). Penulisan memakai pernyataan siap-`batch()` (bersama audit)
  * dengan penjaga CAS; pembacaan murni. `cl_revisions` hanya ditambah (tidak pernah UPDATE/DELETE) dan berkas/firmware
- * yang dihapus hanya diberi `removed_at` (bukan `deleted_at`: bukan model soft delete kit).
+ * yang dihapus hanya diberi `removed_at` (bukan `deleted_at`: bukan model soft delete kit). Satu pengecualian:
+ * `text-upgrade.ts` mengisi `text_body` revisi biner lama yang isinya terbukti teks (sha256, ukuran, dan penulis tetap).
  */
 
 export type ClRole = 'settings' | 'script' | 'router';
@@ -165,6 +166,23 @@ export function advanceHeadStmt(
       `UPDATE cl_files SET head_rev = CASE WHEN head_rev = ? AND removed_at = '' THEN ? ELSE ${CAS_FAIL_SQL} END, updated_at = ? WHERE id = ?`,
     )
     .bind(expected, next, now, fileId);
+}
+
+/**
+ * Penjaga: berkas hidup itu masih berjenis `kind` dengan kepala `headRev`; baris dikunci sampai transaksi selesai. Dipakai
+ * penulis yang bergantung pada jenis berkas, karena pengubah biner menjadi teks tidak menaikkan `head_rev`.
+ */
+export function fileStateGuardStmt(
+  db: Preparer,
+  fileId: string,
+  kind: ClKind,
+  headRev: number,
+): DbStatement {
+  return db
+    .prepare(
+      `SELECT CASE WHEN COUNT(*) = 1 THEN 1 ELSE ${CAS_FAIL_SQL} END AS guard_ok FROM cl_files WHERE id = ? AND kind = ? AND head_rev = ? AND removed_at = '' FOR UPDATE`,
+    )
+    .bind(fileId, kind, headRev);
 }
 
 /** Menandai berkas dihapus (riwayat revisi tetap). Berkas yang sudah dihapus membatalkan batch (`CAS_FAIL_SQL`). */

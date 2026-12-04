@@ -111,6 +111,15 @@ export function hasForbiddenControl(text: string): boolean {
   return false;
 }
 
+/**
+ * Aturan "berkas teks" (spek 2026-12-04 §7.6) atas isi yang sudah terbukti UTF-8 sah: tanpa karakter kontrol selain tab,
+ * LF, dan CR, dan ukuran aslinya (`size`, byte) tak melebihi `CL_TEXT_MAX_BYTES`. Ekstensi berkas tidak dipakai. Pemanggil
+ * yang membaca byte wajib memakai pembaca UTF-8 fatal yang mempertahankan BOM, agar isinya tersimpan sama persis.
+ */
+export function isClTextContent(text: string, size: number): boolean {
+  return size <= CL_TEXT_MAX_BYTES && !hasForbiddenControl(text);
+}
+
 /** Kunci perbandingan nama jalur (huruf kecil) untuk mendeteksi bentrok huruf besar/kecil. */
 export function pathKey(path: string): string {
   return path.toLowerCase();

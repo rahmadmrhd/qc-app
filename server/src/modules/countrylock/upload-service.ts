@@ -18,6 +18,7 @@ import {
   CL_BINARY_MAX_BYTES,
   CL_CHUNK_BYTES,
   CL_PATH_MAX,
+  CL_TEXT_MAX_BYTES,
   parentFolders,
   validateClPath,
 } from '@shared/countrylock-bundle';
@@ -36,6 +37,7 @@ import {
   blobGuardStmt,
   CL_CONFLICTS,
   type ClRevisionRecord,
+  fileStateGuardStmt,
   folderFileGuardStmts,
   getFileByPath,
   getRevision,
@@ -43,9 +45,12 @@ import {
   insertRevisionStmt,
   pathClashGuardStmts,
 } from './repo';
+import { decodeClText } from './text-content';
 import { settingsRoleProblem } from './validate';
 
 const NOT_FOUND_MESSAGE = 'Sesi unggah tidak ditemukan';
+const ROLE_MESSAGE = 'Peran berkas tidak dapat diubah';
+const NOT_TEXT_MESSAGE = `Berkas ini berkas teks; penggantinya harus teks UTF-8 tanpa karakter kontrol, maksimal ${CL_TEXT_MAX_BYTES / 1024} KB`;
 const SHA256_PATTERN = /^[0-9a-f]{64}$/;
 const IDX_PATTERN = /^\d{1,6}$/;
 const MAX_ID_LENGTH = 100;
@@ -159,10 +164,8 @@ export async function startClUpload(
   options: { chunkBytes?: number } = {},
 ): Promise<ClUploadSessionDto> {
   const existing = await getFileByPath(env.DB, input.path);
-  if (existing !== null && existing.kind !== 'binary') {
-    throw appError('VALIDATION', 'Berkas teks tidak dapat diganti dengan biner', {
-      path: 'Berkas teks tidak dapat diganti dengan biner',
-    });
+  if (existing !== null && existing.role !== input.role) {
+    throw appError('VALIDATION', ROLE_MESSAGE, { path: ROLE_MESSAGE });
   }
   let path = input.path;
   if (existing === null) {
@@ -304,10 +307,12 @@ function closeSessionStmts(env: Env, sessionId: string, now: string) {
 }
 
 /**
- * Merakit potongan, memeriksa jumlah/ukuran/sha256, menyimpan biner ke Drive (tak diunggah ulang bila sha256 sudah ada)
- * lalu membuat berkas biner (revisi 1) atau revisi baru pada berkas biner yang ada. Isi sama dengan revisi terbaru =
- * no-op. Ukuran/sha256 tak cocok = `VALIDATION` dan sesi ditandai `aborted` (potongan dibuang; mulai sesi baru). `finish` ulang pada sesi selesai mengembalikan
- * berkas yang sama.
+ * Merakit potongan, memeriksa jumlah/ukuran/sha256, lalu membuat berkas (revisi 1) atau revisi baru. Jenis berkas BARU
+ * ditentukan isinya (spek 2026-12-04 §7.6): teks disimpan di basis data, selain itu biner di Drive (tak diunggah ulang
+ * bila sha256 sudah ada). Pengganti mengikuti jenis berkas yang ada: berkas biner tetap biner; berkas teks hanya menerima
+ * isi teks. Isi sama dengan revisi terbaru = no-op. Ukuran/sha256 tak cocok, atau isi bukan teks untuk berkas teks, =
+ * `VALIDATION` dan sesi ditandai `aborted` (potongan dibuang; mulai sesi baru). `finish` ulang pada sesi selesai
+ * mengembalikan berkas yang sama.
  */
 export async function finishClUpload(
   env: Env,
@@ -333,7 +338,7 @@ export async function finishClUpload(
   }
 
   const existing = await getFileByPath(env.DB, session.path);
-  if (existing !== null && (existing.kind !== 'binary' || existing.path !== session.path)) {
+  if (existing !== null && (existing.role !== 'router' || existing.path !== session.path)) {
     throw appError('CONFLICT', 'Nama berkas sudah dipakai', { path: 'Nama berkas sudah dipakai' });
   }
   const head = existing === null ? null : await getRevision(env.DB, existing.id, existing.headRev);
@@ -348,6 +353,13 @@ export async function finishClUpload(
     return loadClFileDto(env, existing.id);
   }
 
+  // `null` = disimpan sebagai biner.
+  const text = existing?.kind === 'binary' ? null : decodeClText(bytes);
+  if (existing?.kind === 'text' && text === null) {
+    await abortSession(env, session.id);
+    throw appError('VALIDATION', NOT_TEXT_MESSAGE, { path: NOT_TEXT_MESSAGE });
+  }
+
   // Penulisan folder diperiksa lagi: folder bisa dibuat di antara mulai dan selesai.
   let path = session.path;
   if (existing === null) {
@@ -358,7 +370,7 @@ export async function finishClUpload(
     await assertNoPathClash(env, path, 'path');
   }
   // Biner disimpan LEBIH DULU: baris yang merujuknya tak pernah ada tanpa blob di Drive.
-  await storeBlob(env, { sha256, bytes });
+  if (text === null) await storeBlob(env, { sha256, bytes });
 
   const fileId = existing?.id ?? newId();
   const revision: ClRevisionRecord = {
@@ -367,12 +379,15 @@ export async function finishClUpload(
     seq: existing === null ? 1 : existing.headRev + 1,
     sha256,
     size: bytes.length,
-    textBody: null,
+    textBody: text,
     message: '',
     author: actor.email,
     createdAt: now,
   };
-  const statements = [blobGuardStmt(env.DB, sha256), ...closeSessionStmts(env, session.id, now)];
+  const statements = [
+    ...(text === null ? [blobGuardStmt(env.DB, sha256)] : []),
+    ...closeSessionStmts(env, session.id, now),
+  ];
   let audit: ReturnType<typeof writeAudit>;
   if (existing === null) {
     const folders = parentFolders(path);
@@ -380,7 +395,7 @@ export async function finishClUpload(
       id: fileId,
       path,
       role: 'router' as const,
-      kind: 'binary' as const,
+      kind: text === null ? ('binary' as const) : ('text' as const),
       headRev: 1,
       removedAt: '',
       createdAt: now,
@@ -405,6 +420,7 @@ export async function finishClUpload(
   } else {
     statements.push(
       advanceHeadStmt(env.DB, existing.id, existing.headRev, revision.seq, now),
+      fileStateGuardStmt(env.DB, existing.id, existing.kind, revision.seq),
       insertRevisionStmt(env.DB, revision),
     );
     audit = writeAudit(env.DB, {

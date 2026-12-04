@@ -132,8 +132,9 @@ Alasan: berkas `.cfg` yang diunggah tercatat biner dan tidak bisa disunting, sed
 
 - Berkas dianggap **teks** bila isinya UTF-8 sah, tanpa karakter kontrol selain tab, LF, dan CR, dan tidak lebih dari 200 KB. Selain itu biner. Ekstensi tidak dipakai. [Builder: aturan]
 - Aturan ditegakkan di server pada setiap unggahan. Isi berkas router tersimpan sama persis byte demi byte (BOM dan CRLF dipertahankan). [Builder]
-- Berkas biner yang sudah tersimpan dan memenuhi aturan di atas diubah menjadi teks saat server mulai (idempoten); id, jalur, dan riwayat revisinya tetap, bundel terbit tidak berubah. [Usulan]
-- "Ganti berkas" mengikuti jenis berkas yang ada: berkas teks hanya dapat diganti isi yang memenuhi aturan teks. [Usulan]
+- Berkas biner yang sudah tersimpan dan **seluruh revisinya** memenuhi aturan di atas diubah menjadi teks secara otomatis; satu revisi saja tidak memenuhi berarti berkasnya tetap biner. Id, jalur, nomor revisi, dan waktu ubahnya tetap; bundel terbit tidak berubah dan tetap terunduh; perubahan jenis tercatat di audit. [Usulan; cakupan "seluruh revisi" ditegaskan 2026-12-04]
+- Pengubahan itu dijalankan penjadwal server (saat mulai lalu tiap jam), idempoten, tanpa menunda atau menggagalkan start; bila Google Drive tidak terjangkau atau belum diatur, berkasnya dilewati, dicatat singkat di log, dan dicoba lagi. Berkas yang sudah dihapus tidak diubah. [Builder]
+- "Ganti berkas" mengikuti jenis berkas yang ada: berkas teks hanya dapat diganti isi yang memenuhi aturan teks (selain itu ditolak dan sesi unggahnya dibatalkan), berkas biner tetap biner. [Usulan]
 
 ### 7.7 Unggah berkas [Pemilik: butir yang diminta 2026-12-04; Usulan menunggu persetujuan]
 

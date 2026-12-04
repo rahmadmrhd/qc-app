@@ -100,6 +100,7 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   'serialwh.links_update': 'Tautan task SO diubah',
   'countrylock.folder_create': 'Folder Country Lock dibuat',
   'countrylock.file_save': 'Berkas Country Lock disimpan',
+  'countrylock.file_text': 'Berkas Country Lock dikenali sebagai teks',
   'countrylock.file_remove': 'Berkas Country Lock dihapus',
   'countrylock.file_revert': 'Berkas Country Lock dikembalikan ke revisi lama',
   'countrylock.firmware_save': 'Firmware Country Lock disimpan',

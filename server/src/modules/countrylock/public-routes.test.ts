@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, test } from 'bun:test';
 import { app } from '@server/app';
 import { nowOf } from '@server/core/env';
+import { seedClBinaryFile } from '@server-test/countrylock-files';
 import { settingsV2Json } from '@server-test/countrylock-settings';
 import { brandIdOf, seedBrand } from '@server-test/item-fixtures';
 import { createTestEnv, type TestEnv } from '@server-test/test-env';
@@ -9,6 +10,7 @@ import { saveClFile } from './files-service';
 import { saveClFirmware, validateSaveClFirmware } from './firmware-service';
 import { sha256Hex } from './hash';
 import { DOWNLOAD_RATE_LIMIT, DOWNLOAD_RATE_WINDOW_MS } from './public-routes';
+import { upgradeClTextFiles } from './text-upgrade';
 import {
   finishClUpload,
   putClUploadChunk,
@@ -304,6 +306,42 @@ describe('berkas menurut sha256', () => {
     const res = await get(`/files/${scriptSha}`, auth);
     expect(res.status).toBe(200);
     expect(new TextDecoder().decode(await readBytes(res))).toBe(SCRIPT);
+  });
+
+  test('berkas router teks hasil unggahan (BOM, CRLF, tanpa baris akhir) terunduh sama persis byte demi byte', async () => {
+    await publishBundle();
+    const bytes = new TextEncoder().encode('\uFEFFa=1\r\nnama=é\r\nakhir');
+    const sha256 = await sha256Hex(bytes);
+    const session = await startClUpload(
+      env,
+      validateStartClUpload({ path: 'os/M.cfg', role: 'router', size: bytes.length, sha256 }),
+      ACTOR,
+    );
+    await putClUploadChunk(
+      env,
+      validateChunkClUpload({ id: session.uploadId, idx: '0', bytes }),
+      ACTOR,
+    );
+    const file = await finishClUpload(env, validateFinishClUpload({ id: session.uploadId }), ACTOR);
+    expect(file).toMatchObject({ kind: 'text', sha256 });
+    await publishClBundle(env, validatePublishClBundle({ note: 'cfg' }), ACTOR);
+    const res = await get(`/files/${sha256}`, auth);
+    expect(res.status).toBe(200);
+    expect(res.headers.get('content-length')).toBe(String(bytes.length));
+    expect(await readBytes(res)).toEqual(bytes);
+  });
+
+  test('biner lama yang diubah menjadi teks: bundel terbit tak berubah dan tetap terunduh sama persis', async () => {
+    await publishBundle();
+    const bytes = new TextEncoder().encode('\uFEFFlama=1\r\n');
+    await seedClBinaryFile(env, { path: 'os/lama.cfg', revisions: [bytes] });
+    await publishClBundle(env, validatePublishClBundle({ note: 'lama' }), ACTOR);
+    const manifest = await (await get('/manifest', auth)).text();
+    expect(await upgradeClTextFiles(env)).toEqual({ converted: 1 });
+    expect(await (await get('/manifest', auth)).text()).toBe(manifest);
+    const res = await get(`/files/${await sha256Hex(bytes)}`, auth);
+    expect(res.status).toBe(200);
+    expect(await readBytes(res)).toEqual(bytes);
   });
 
   test('berkas dari bundel lama tetap terunduh walau draf sudah berubah', async () => {
