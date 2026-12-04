@@ -183,23 +183,22 @@ peluncur WSL (`C:\Windows\System32\bash.exe`), bukan Git Bash. Jalankan tes ters
 
 | Cara | Batas per tes |
 |---|---|
-| `bun test` di `scripts/`, `shared/`, `countrylock/` | 5 detik (bawaan Bun), kecuali berkasnya menaikkan sendiri |
+| `bun run scripts/test-scripts.ts` (juga lewat `bun run test`) | 60 detik |
+| `bun test` langsung di `scripts/`, `shared/`, `countrylock/` | 5 detik (bawaan Bun), kecuali berkasnya menaikkan sendiri |
 | runner tes server | 30 detik |
 | vitest web | 15 detik |
 | vitest desktop | 30 detik |
 | `bun run qc guards` (penjaga berbasis `bun test`) | 60 detik |
 
-Bila tes `scripts/` habis waktu karena mesin sibuk, ulangi dengan batas lebih longgar:
+Bila tes `scripts/` yang dipanggil langsung dengan `bun test` habis waktu karena mesin sibuk, ulangi dengan batas lebih longgar:
 
 ```powershell
 bun test ./scripts --timeout 60000
 ```
 
-**Akhiran baris.** CI Windows mematikan `core.autocrlf`. Set di mesinmu agar berkas tetap LF:
-
-```powershell
-git config core.autocrlf input
-```
+**Akhiran baris.** [`.gitattributes`](../../.gitattributes) menetapkan LF untuk semua berkas teks di semua mesin (dijaga
+`scripts/gitattributes.test.ts`), jadi `core.autocrlf` tidak perlu diatur. Salinan lama yang masih CRLF:
+[troubleshooting.md](troubleshooting.md#ratusan-galat-format-setelah-clone-crlf).
 
 ## Build dan `verify-dist`
 

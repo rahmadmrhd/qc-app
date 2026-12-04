@@ -38,10 +38,10 @@ Bila `bun` tidak dikenali, lihat [troubleshooting.md](troubleshooting.md#bun-tid
 
 ## 2. Clone dan pasang dependensi
 
-Repositori tidak punya `.gitattributes`, sedangkan Biome dan sejumlah tes mengharapkan akhiran baris **LF**. Git for Windows sering memakai `core.autocrlf=true`, jadi matikan saat clone:
+Biome dan sejumlah tes mengharapkan akhiran baris **LF**. Itu diatur [`.gitattributes`](../../.gitattributes) di repositori, jadi clone biasa sudah cukup, apa pun nilai `core.autocrlf` di mesinmu:
 
 ```powershell
-git clone -c core.autocrlf=false <url-repo> qc
+git clone <url-repo> qc
 cd qc
 git switch dev          # pekerjaan baru berangkat dari dev, lihat workflow.md
 bun install
