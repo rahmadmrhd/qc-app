@@ -6,6 +6,8 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   'user.deactivate': 'User dinonaktifkan',
   'user.delete': 'User dihapus',
   'user.restore': 'User dipulihkan',
+  'user.ldap_create': 'User dibuat dari aturan LDAP',
+  'user.ldap_link_conflict': 'Login LDAP ditolak: tautan tidak cocok',
   'role.create': 'Role dibuat',
   'role.update': 'Role diubah',
   'role.delete': 'Role dihapus',

@@ -102,6 +102,8 @@ export const AUDIT_NON_ENTITY_ACTIONS: ReadonlySet<string> = new Set([
   'qrcode.logo_library_update',
   'qrcode.pdf_upload',
   'qrcode.pdf_clone',
+  // Penolakan login LDAP: targetnya email, yang belum tentu punya record user.
+  'user.ldap_link_conflict',
 ]);
 
 /** Jenis entitas yang diubah oleh `action`, atau `undefined` bila aksi itu tak menaut ke entitas ber-View. */
