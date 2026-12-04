@@ -138,7 +138,7 @@ Ketika fase 5 membangun sinkron, pengaman 2 dan 3 ditinjau ulang.
 
 Alasan: berkas `.cfg` yang diunggah tercatat biner dan tidak bisa disunting, sedangkan `.cfg` yang dibuat lewat "berkas teks" bisa. Jalur masuk tidak boleh menentukan jenis.
 
-- Berkas dianggap **teks** bila isinya UTF-8 sah, tanpa karakter kontrol selain tab, LF, dan CR, dan tidak lebih dari 200 KB. Selain itu biner. Ekstensi tidak dipakai. [Builder: aturan]
+- Berkas dianggap **teks** bila isinya UTF-8 sah, tanpa karakter kontrol selain tab, LF, dan CR, tanpa karakter tersembunyi (§7.10), dan tidak lebih dari 200 KB. Selain itu biner. Ekstensi tidak dipakai. [Builder: aturan; karakter tersembunyi: Pemilik, disetujui 2026-12-04]
 - Aturan ditegakkan di server pada setiap unggahan. Isi berkas router tersimpan sama persis byte demi byte (BOM dan CRLF dipertahankan). [Builder]
 - Berkas biner yang sudah tersimpan dan **seluruh revisinya** memenuhi aturan di atas diubah menjadi teks secara otomatis; satu revisi saja tidak memenuhi berarti berkasnya tetap biner. Id, jalur, nomor revisi, dan waktu ubahnya tetap; bundel terbit tidak berubah dan tetap terunduh; perubahan jenis tercatat di audit. [Usulan; cakupan "seluruh revisi" ditegaskan 2026-12-04]
 - Pengubahan itu dijalankan penjadwal server (saat mulai lalu tiap jam), idempoten, tanpa menunda atau menggagalkan start; bila Google Drive tidak terjangkau atau belum diatur, berkasnya dilewati, dicatat singkat di log, dan dicoba lagi. Berkas yang sudah dihapus tidak diubah. [Builder]
@@ -179,6 +179,18 @@ Alasan: hanya berkas yang berguna bagi proses Country Lock yang boleh masuk.
 - Tombol baris yang maknanya terwakili ikon (Sunting, Lihat, Ganti nama, Pindah, Hapus, Unggah, Skrip baru, Folder baru) berupa **ikon saja** dengan tooltip shadcn (`ActionButton compact`) dan label untuk pembaca layar; warnanya mengikuti `ACTIONS` kit, bukan warna di mockup. Pilihan tanpa ikon yang mewakili (Lewati, Timpa, Nama otomatis, Gabungkan) tetap berlabel.
 - **"Skrip baru" tersedia di kedua area.** Di Router jump ia membuat berkas teks (nama bawaan `baru.cfg`) yang tidak menjadi pilihan skrip firmware.
 - Ponsel: dialog layar penuh dengan header dan footer tetap (hanya badan yang digulir, juga di desktop), target sentuh minimal 44 px, aksi baris lewat satu tombol ⋯ yang membuka lembar bawah berikon dan berlabel, dan satu tombol melayang berisi Unggah berkas atau folder, Skrip baru, Folder baru, Terbitkan bundel.
+
+### 7.10 Karakter tersembunyi [Pemilik, disetujui pemilik produk 2026-12-04]
+
+Alasan: skrip diketik ke perangkat apa adanya, dan editor tidak menampilkan karakter ini, sehingga yang dibaca pemeriksa dapat berbeda dari yang diterima perangkat (DEL umumnya dibaca terminal sebagai tombol hapus; efeknya belum diuji di perangkat).
+
+- Daftarnya: DEL (`U+007F`); kontrol C1 (`U+0080`-`U+009F`); pengubah arah teks (`U+061C`, `U+200E`, `U+200F`, `U+202A`-`U+202E`, `U+2066`-`U+2069`); karakter tanpa lebar (`U+200B`-`U+200D`, `U+2060`, dan `U+FEFF` di mana pun selain BOM di awal berkas). Huruf beraksen dan huruf non-Inggris biasa tetap diterima.
+- **Skrip area Komputer** menolaknya di semua jalan masuk (simpan dari editor, skrip baru, unggah, unggah berkas teks, impor), di web dan server, dengan menyebut nomor baris pertama yang memuatnya.
+- **Berkas Router jump** yang diunggah dan memuatnya disimpan sebagai **Biner** (dikirim utuh, tidak diketik ke terminal). Berkas teks router tidak dapat disimpan dari editor selagi memuatnya. [Builder: butir editor]
+- **Editor dan tampilan beda** menampilkan karakter ini sebagai tanda yang terlihat, termasuk pada skrip yang sudah tersimpan.
+- **Terbitkan** menolak selama masih ada skrip area Komputer yang memuatnya, dengan menyebut berkas dan barisnya. Bundel yang sudah terbit tidak diubah, dan "Kembalikan revisi" tetap tidak memeriksa (§7.8): penjaganya Terbitkan.
+- `settings.json` belum dicakup. [Terbuka]
+- Sebelum perubahan ini masuk `dev` dan ter-deploy, skrip draf di staging diperiksa dan hasilnya dilaporkan ke pemilik. [Builder]
 
 ## 8. Profil Merk
 
