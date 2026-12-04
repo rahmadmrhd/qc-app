@@ -1,5 +1,5 @@
-import type { ClBundleDto, ClDraftDto } from '@shared/contract';
-import { screen, waitFor, within } from '@testing-library/react';
+import type { ClBundleDetailDto, ClBundleDto, ClDraftDto } from '@shared/contract';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 import { renderInRouter } from '@/test/render-in-router';
@@ -29,15 +29,38 @@ let current: ClDraftDto;
 const onOpenChange = vi.fn();
 const onPublished = vi.fn();
 
+type RouterFile = { fileId?: string; path: string; sha256: string };
+/** Bundel terbit yang dikenal server tes: nomor -> berkas router-nya. */
+let published: Record<number, RouterFile[]>;
+
+const draftRouter = (...files: [id: string, path: string, sha: string][]): ClDraftDto['files'] =>
+  files.map(
+    ([id, path, sha256]) => ({ id, path, sha256, role: 'router' }) as ClDraftDto['files'][number],
+  );
+
+function bundleReply(id: string, input: unknown): unknown {
+  if (id === 'clBundles.list') {
+    return Object.keys(published).map((number) => ({ number: Number(number) }) as ClBundleDto);
+  }
+  if (id !== 'clBundles.get') throw new Error(`api tak terduga: ${id}`);
+  const number = Number((input as { number: string }).number);
+  return {
+    number,
+    files: (published[number] ?? []).map((file) => ({ ...file, role: 'router', size: 1 })),
+    firmwares: [],
+  } as unknown as ClBundleDetailDto;
+}
+
 beforeEach(() => {
   current = draft();
+  published = {};
   onOpenChange.mockReset();
   onPublished.mockReset();
   apiMock.mockReset();
-  apiMock.mockImplementation(async (id: string) => {
+  apiMock.mockImplementation(async (id: string, input: unknown) => {
     if (id === 'clBundles.draft') return current;
     if (id === 'clBundles.publish') return PUBLISHED;
-    throw new Error(`api tak terduga: ${id}`);
+    return bundleReply(id, input);
   });
 });
 
@@ -147,8 +170,9 @@ describe('PublishDialog', () => {
 
   test('galat server (mis. konflik penerbit serentak) ditampilkan di dialog', async () => {
     const { ApiError } = await import('@/lib/api/api-error');
-    apiMock.mockImplementation(async (id: string) => {
+    apiMock.mockImplementation(async (id: string, input: unknown) => {
       if (id === 'clBundles.draft') return current;
+      if (id !== 'clBundles.publish') return bundleReply(id, input);
       throw new ApiError('CONFLICT', 'Draf berubah saat diterbitkan. Coba lagi.', '-');
     });
     await dialog();
@@ -156,5 +180,110 @@ describe('PublishDialog', () => {
     await userEvent.click(await publishButton());
     expect(await screen.findByText('Draf berubah saat diterbitkan. Coba lagi.')).toBeTruthy();
     expect(onPublished).not.toHaveBeenCalled();
+  });
+});
+
+describe('PublishDialog: berkas router', () => {
+  const CONFIRM = 'Sudah saya siapkan di router';
+  const HINT =
+    'Urutan aman: salin dulu ke tempat baru di router (yang lama dibiarkan), terbitkan, lalu hapus yang lama setelah semua komputer memakai bundel baru.';
+  const confirmBox = () => screen.queryByRole('checkbox', { name: CONFIRM });
+  const typeNote = async () => userEvent.type(await screen.findByLabelText(/Catatan/), 'Rilis');
+  const enabled = () => waitFor(async () => expect((await publishButton()).disabled).toBe(false));
+
+  test('perubahan berkas router tampil dan Terbitkan nonaktif sampai dicentang "Sudah saya siapkan di router"', async () => {
+    published = {
+      1: [{ fileId: 'z', path: 'usang.bin', sha256: 'u' }],
+      3: [
+        { fileId: '1', path: 'a.npk', sha256: 'x' },
+        { fileId: '2', path: 'b.cfg', sha256: 'y' },
+        { fileId: '3', path: 'c.bin', sha256: 'z' },
+      ],
+    };
+    current = draft({
+      files: draftRouter(['1', 'MIKROTIK/a.npk', 'x'], ['2', 'b.cfg', 'y2'], ['4', 'd.bin', 'q']),
+    });
+    await dialog();
+    expect(
+      await screen.findByText('Pindah/ganti nama: /temp/a.npk → /temp/MIKROTIK/a.npk'),
+    ).toBeTruthy();
+    expect(screen.getByText('Isi diganti: /temp/b.cfg')).toBeTruthy();
+    expect(screen.getByText('Dihapus: /temp/c.bin')).toBeTruthy();
+    expect(screen.getByText('Ditambah: /temp/d.bin')).toBeTruthy();
+    expect(screen.getByText(HINT)).toBeTruthy();
+    // Pembanding hanya bundel bernomor tertinggi.
+    expect(screen.queryByText(/usang\.bin/)).toBeNull();
+    await typeNote();
+    expect((await publishButton()).disabled).toBe(true);
+    await userEvent.click(screen.getByRole('checkbox', { name: CONFIRM }));
+    await enabled();
+    await userEvent.click(await publishButton());
+    await waitFor(() =>
+      expect(apiMock).toHaveBeenCalledWith('clBundles.publish', { note: 'Rilis' }),
+    );
+  });
+
+  test('tanpa perubahan router tidak ada daftar dan centang', async () => {
+    published = { 1: [{ fileId: '1', path: 'a.npk', sha256: 'x' }] };
+    current = draft({
+      files: [
+        ...draftRouter(['1', 'a.npk', 'x']),
+        { id: 's', path: 'ac.rsc', sha256: 'k', role: 'script' } as ClDraftDto['files'][number],
+      ],
+    });
+    await dialog();
+    await typeNote();
+    await enabled();
+    expect(confirmBox()).toBeNull();
+    expect(screen.queryByText(HINT)).toBeNull();
+  });
+
+  test('belum ada bundel: semua tampil sebagai ditambah', async () => {
+    current = draft({ files: draftRouter(['1', 'a.npk', 'x'], ['2', 'os/b.cfg', 'y']) });
+    await dialog();
+    expect(await screen.findByText('Ditambah: /temp/a.npk')).toBeTruthy();
+    expect(screen.getByText('Ditambah: /temp/os/b.cfg')).toBeTruthy();
+    await typeNote();
+    expect((await publishButton()).disabled).toBe(true);
+    expect(apiMock.mock.calls.some((call) => call[0] === 'clBundles.get')).toBe(false);
+  });
+
+  test.each(['clBundles.list', 'clBundles.get'])(
+    'gagal memuat bundel terakhir (%s): Terbitkan nonaktif, ada Coba lagi',
+    async (failing) => {
+      published = { 2: [{ fileId: '1', path: 'a.npk', sha256: 'x' }] };
+      current = draft({ files: draftRouter(['1', 'a.npk', 'x']) });
+      let broken = true;
+      apiMock.mockImplementation(async (id: string, input: unknown) => {
+        if (id === 'clBundles.draft') return current;
+        if (id === failing && broken) throw new Error('putus');
+        return bundleReply(id, input);
+      });
+      await dialog();
+      expect(await screen.findByText(/Bundel terbit terakhir tidak dapat dimuat/)).toBeTruthy();
+      await typeNote();
+      expect((await publishButton()).disabled).toBe(true);
+      broken = false;
+      await userEvent.click(screen.getByRole('button', { name: 'Coba lagi' }));
+      await enabled();
+      expect(screen.queryByText(/Bundel terbit terakhir tidak dapat dimuat/)).toBeNull();
+    },
+  );
+
+  test('berkas router berubah sesudah dicentang: centang batal', async () => {
+    current = draft({ files: draftRouter(['1', 'a.npk', 'x']) });
+    const { queryClient } = await dialog();
+    await screen.findByText('Ditambah: /temp/a.npk');
+    await typeNote();
+    await userEvent.click(screen.getByRole('checkbox', { name: CONFIRM }));
+    await enabled();
+    current = draft({ files: draftRouter(['1', 'a.npk', 'x2']) });
+    await act(() => queryClient.invalidateQueries({ queryKey: ['countrylock', 'draft'] }));
+    await waitFor(() =>
+      expect(screen.getByRole('checkbox', { name: CONFIRM }).getAttribute('aria-checked')).toBe(
+        'false',
+      ),
+    );
+    expect((await publishButton()).disabled).toBe(true);
   });
 });

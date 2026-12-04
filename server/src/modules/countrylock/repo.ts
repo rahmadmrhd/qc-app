@@ -798,18 +798,61 @@ export function insertBundleStmt(db: Preparer, bundle: ClBundleRecord): DbStatem
     );
 }
 
-/** Foto berkas bundel (satu INSERT banyak baris; maks. `CL_FILES_MAX` baris). */
+/** Foto berkas bundel (satu INSERT banyak baris; maks. `CL_FILES_MAX` baris). `fileId` kosong = tak diketahui. */
 export function insertBundleFilesStmt(
   db: Preparer,
   bundleId: string,
-  files: { path: string; role: ClRole; sha256: string; size: number }[],
+  files: { path: string; role: ClRole; sha256: string; size: number; fileId?: string }[],
 ): DbStatement {
-  const values = files.map(() => '(?, ?, ?, ?, ?)').join(', ');
+  const values = files.map(() => '(?, ?, ?, ?, ?, ?)').join(', ');
   const binds: (string | number)[] = [];
-  for (const file of files) binds.push(bundleId, file.path, file.role, file.sha256, file.size);
+  for (const file of files) {
+    binds.push(bundleId, file.path, file.role, file.sha256, file.size, file.fileId ?? '');
+  }
   return db
-    .prepare(`INSERT INTO cl_bundle_files (bundle_id, path, role, sha256, size) VALUES ${values}`)
+    .prepare(
+      `INSERT INTO cl_bundle_files (bundle_id, path, role, sha256, size, file_id) VALUES ${values}`,
+    )
     .bind(...binds);
+}
+
+/** Identitas berkas pada satu bundel (jalur -> id berkas); baris tanpa identitas tidak dimuat. */
+export async function bundleFileIds(db: Preparer, bundleId: string): Promise<Map<string, string>> {
+  const result = await db
+    .prepare("SELECT path, file_id FROM cl_bundle_files WHERE bundle_id = ? AND file_id <> ''")
+    .bind(bundleId)
+    .all<Row>();
+  return new Map(result.results.map((row) => [text(row.path), text(row.file_id)]));
+}
+
+/**
+ * Pasangan (baris bundel tanpa identitas, berkas) yang tak meragukan: tepat SATU berkas berjalur sama yang punya revisi
+ * ber-sha256 sama. Lebih dari satu (mis. dihapus lalu diunggah lagi) dibiarkan kosong.
+ */
+export async function bundleFileIdCandidates(
+  db: Preparer,
+): Promise<{ bundleId: string; path: string; fileId: string }[]> {
+  const result = await db
+    .prepare(
+      "SELECT b.bundle_id, b.path, MIN(f.id) AS file_id FROM cl_bundle_files b JOIN cl_files f ON f.path = b.path JOIN cl_revisions r ON r.file_id = f.id AND r.sha256 = b.sha256 WHERE b.file_id = '' GROUP BY b.bundle_id, b.path HAVING COUNT(DISTINCT f.id) = 1",
+    )
+    .all<Row>();
+  return result.results.map((row) => ({
+    bundleId: text(row.bundle_id),
+    path: text(row.path),
+    fileId: text(row.file_id),
+  }));
+}
+
+export function setBundleFileIdStmt(
+  db: Preparer,
+  target: { bundleId: string; path: string; fileId: string },
+): DbStatement {
+  return db
+    .prepare(
+      "UPDATE cl_bundle_files SET file_id = ? WHERE bundle_id = ? AND path = ? AND file_id = ''",
+    )
+    .bind(target.fileId, target.bundleId, target.path);
 }
 
 /**

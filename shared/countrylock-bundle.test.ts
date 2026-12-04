@@ -23,6 +23,7 @@ import {
   parseSettingsFile,
   pathKey,
   readRouterNetwork,
+  routerChanges,
   routerUsedBy,
   SETTINGS_PATH,
   sanitizeClPath,
@@ -787,5 +788,88 @@ describe('autoRenameClPath', () => {
 
   test('folder tidak dipotong di titik', () => {
     expect(autoRenameClPath('a/paket.v1', takenFrom('a/paket.v1'), true)).toBe('a/paket.v1-2');
+  });
+});
+
+describe('routerChanges', () => {
+  const ref = (fileId: string, path: string, sha256: string) => ({ fileId, path, sha256 });
+
+  test('routerChanges membedakan pindah, ganti isi, hapus, dan tambah', () => {
+    const previous = [
+      { fileId: '1', path: 'a.npk', sha256: 'x' },
+      { fileId: '2', path: 'b.cfg', sha256: 'y' },
+      { fileId: '3', path: 'c.bin', sha256: 'z' },
+    ];
+    const next = [
+      { fileId: '1', path: 'MIKROTIK/a.npk', sha256: 'x' },
+      { fileId: '2', path: 'b.cfg', sha256: 'y2' },
+      { fileId: '4', path: 'd.bin', sha256: 'q' },
+    ];
+    expect(routerChanges(previous, next)).toEqual([
+      { kind: 'moved', from: 'a.npk', path: 'MIKROTIK/a.npk' },
+      { kind: 'replaced', path: 'b.cfg' },
+      { kind: 'removed', path: 'c.bin' },
+      { kind: 'added', path: 'd.bin' },
+    ]);
+    expect(routerChanges(null, next).map((c) => c.kind)).toEqual(['added', 'added', 'added']);
+  });
+
+  test('daftar yang sama tidak menghasilkan butir', () => {
+    const files = [ref('1', 'a.npk', 'x'), ref('', 'b.cfg', 'y')];
+    expect(routerChanges(files, files)).toEqual([]);
+    expect(routerChanges([], [])).toEqual([]);
+  });
+
+  test('pindah sekaligus isi berubah menghasilkan dua butir', () => {
+    expect(routerChanges([ref('1', 'a.npk', 'x')], [ref('1', 'os/a.npk', 'x2')])).toEqual([
+      { kind: 'moved', from: 'a.npk', path: 'os/a.npk' },
+      { kind: 'replaced', path: 'os/a.npk' },
+    ]);
+  });
+
+  test('jalur lama yang kini ditempati berkas lain dilaporkan isi diganti, bukan dihapus', () => {
+    // Dihapus lalu diunggah lagi dengan nama sama.
+    expect(routerChanges([ref('1', 'a.npk', 'x')], [ref('2', 'a.npk', 'x2')])).toEqual([
+      { kind: 'replaced', path: 'a.npk' },
+    ]);
+    // Timpa: berkas lain dipindah ke jalur itu.
+    expect(
+      routerChanges([ref('1', 'a.npk', 'x'), ref('2', 'b.npk', 'y')], [ref('2', 'a.npk', 'y')]),
+    ).toEqual([
+      { kind: 'moved', from: 'b.npk', path: 'a.npk' },
+      { kind: 'replaced', path: 'a.npk' },
+    ]);
+    // Timpa dengan isi berkas yang dipindah juga berubah: "isi diganti" tetap satu butir.
+    expect(
+      routerChanges([ref('1', 'a.npk', 'x'), ref('2', 'b.npk', 'y')], [ref('2', 'a.npk', 'y2')]),
+    ).toEqual([
+      { kind: 'moved', from: 'b.npk', path: 'a.npk' },
+      { kind: 'replaced', path: 'a.npk' },
+    ]);
+  });
+
+  test('jalur yang ditinggalkan lalu diisi berkas baru: pindah dan tambah', () => {
+    expect(
+      routerChanges([ref('1', 'a.npk', 'x')], [ref('1', 'os/a.npk', 'x'), ref('2', 'a.npk', 'n')]),
+    ).toEqual([
+      { kind: 'added', path: 'a.npk' },
+      { kind: 'moved', from: 'a.npk', path: 'os/a.npk' },
+    ]);
+  });
+
+  test('bundel lama tanpa fileId dicocokkan menurut jalur', () => {
+    const previous = [ref('', 'a.npk', 'x'), ref('', 'b.cfg', 'y'), ref('', 'c.bin', 'z')];
+    const next = [ref('1', 'a.npk', 'x'), ref('2', 'b.cfg', 'y2'), ref('3', 'os/c.bin', 'z')];
+    expect(routerChanges(previous, next)).toEqual([
+      { kind: 'replaced', path: 'b.cfg' },
+      { kind: 'removed', path: 'c.bin' },
+      { kind: 'added', path: 'os/c.bin' },
+    ]);
+  });
+
+  test('nama yang hanya beda huruf besar/kecil adalah pindah (router peka huruf)', () => {
+    expect(routerChanges([ref('1', 'a.npk', 'x')], [ref('1', 'A.npk', 'x')])).toEqual([
+      { kind: 'moved', from: 'a.npk', path: 'A.npk' },
+    ]);
   });
 });

@@ -837,6 +837,73 @@ export interface ClManifest {
   firmwares: { brandId: string; code: string; label: string; scriptPath: string | null }[];
 }
 
+/** Berkas router sebuah draf atau bundel, untuk dibandingkan. `fileId` kosong = identitasnya tak diketahui. */
+export interface ClRouterFileRef {
+  fileId: string;
+  path: string;
+  sha256: string;
+}
+
+/** Satu pekerjaan di router jump; `path` = tempat sesudah perubahan (untuk `removed`: tempat yang dihapus). */
+export type ClRouterChange =
+  | { kind: 'added' | 'replaced' | 'removed'; path: string }
+  | { kind: 'moved'; path: string; from: string };
+
+/**
+ * Perubahan berkas router dari `previous` (bundel terbit terakhir; `null` = belum ada) ke `next` (spek 2026-12-04 §6.1).
+ * Berkas dicocokkan menurut `fileId`; yang tak berpasangan dicocokkan menurut jalur (peka huruf besar/kecil, seperti di
+ * router). Berkas lama yang hilang tetapi jalurnya kini ditempati berkas lain dilaporkan `replaced` pada jalur itu,
+ * bukan `removed`, agar operator tidak menghapus berkas yang baru disalin. Pindah sekaligus isi berubah = dua butir.
+ * Hasil urut menurut `path`.
+ */
+export function routerChanges(
+  previous: readonly ClRouterFileRef[] | null,
+  next: readonly ClRouterFileRef[],
+): ClRouterChange[] {
+  const moved: ClRouterChange[] = [];
+  const replaced = new Set<string>();
+  const removed: string[] = [];
+  const covered = new Set<ClRouterFileRef>();
+  const byId = new Map(
+    next.filter((file) => file.fileId !== '').map((file) => [file.fileId, file]),
+  );
+  const unmatched: ClRouterFileRef[] = [];
+  for (const old of previous ?? []) {
+    const same = old.fileId === '' ? undefined : byId.get(old.fileId);
+    if (same === undefined) {
+      unmatched.push(old);
+      continue;
+    }
+    covered.add(same);
+    if (old.path !== same.path) moved.push({ kind: 'moved', from: old.path, path: same.path });
+    if (old.sha256 !== same.sha256) replaced.add(same.path);
+  }
+  // Sesudah semua pasangan menurut identitas diketahui: siapa yang kini menempati jalur berkas lama yang hilang.
+  const byPath = new Map(next.map((file) => [file.path, file]));
+  for (const old of unmatched) {
+    const here = byPath.get(old.path);
+    if (here === undefined) {
+      removed.push(old.path);
+      continue;
+    }
+    const identityUnknown = old.fileId === '' || here.fileId === '';
+    if (covered.has(here) || !identityUnknown || old.sha256 !== here.sha256) {
+      replaced.add(here.path);
+    }
+    covered.add(here);
+  }
+  const changes: ClRouterChange[] = [
+    ...moved,
+    ...[...replaced].map((path): ClRouterChange => ({ kind: 'replaced', path })),
+    ...removed.map((path): ClRouterChange => ({ kind: 'removed', path })),
+    ...next
+      .filter((file) => !covered.has(file))
+      .map((file): ClRouterChange => ({ kind: 'added', path: file.path })),
+  ];
+  // Urutan stabil: pada jalur yang sama, "pindah" tetap mendahului "isi diganti".
+  return changes.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+}
+
 /**
  * "Dipakai oleh" tiap berkas router (spek §5.2): kode firmware yang skripnya merujuk `/temp/<jalur berkas>`. Kunci peta =
  * jalur berkas router (semua berkas router ada, daftar kosong bila tak dirujuk); kode urut abjad tanpa duplikat. Skrip dicari

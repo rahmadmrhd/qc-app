@@ -31,6 +31,8 @@ import { toFileDto } from './files-service';
 import { listClFirmwares } from './firmware-service';
 import { sha256Hex } from './hash';
 import {
+  bundleFileIdCandidates,
+  bundleFileIds,
   bundleSettingsText,
   type ClBundleRecord,
   type ClRole,
@@ -45,6 +47,7 @@ import {
   listLiveFilesWithText,
   liveBrandNames,
   reserveBundleNumber,
+  setBundleFileIdStmt,
 } from './repo';
 
 /** `minApp` fase 1; dinaikkan hanya bila `schema` manifest naik. */
@@ -52,6 +55,7 @@ const MIN_APP = '0.0.0';
 const NOTE_MAX = 200;
 const PUBLISH_ATTEMPTS = 4;
 const LIST_LIMIT = 100;
+const BACKFILL_CHUNK = 200;
 const STALE_MESSAGE =
   'Draf atau daftar bundel berubah saat diterbitkan. Muat ulang lalu coba lagi.';
 const MANIFEST_SCHEMA = 2;
@@ -98,6 +102,8 @@ interface DraftComputation {
   dto: ClDraftDto;
   fingerprint: DraftFingerprint;
   manifestFiles: ClManifest['files'];
+  /** Jalur -> id berkas; disimpan di `cl_bundle_files`, TIDAK di manifest (kontrak unduhan desktop dan dasar hash). */
+  fileIds: Map<string, string>;
   manifestFirmwares: ManifestFirmware[];
   hasErrors: boolean;
 }
@@ -231,6 +237,7 @@ async function computeDraft(env: Env): Promise<DraftComputation> {
   return {
     fingerprint,
     manifestFiles,
+    fileIds: new Map(heads.map(({ file }) => [file.path, file.id])),
     manifestFirmwares,
     hasErrors: issues.some((issue) => issue.severity === 'error'),
     dto: {
@@ -289,11 +296,31 @@ export async function clBundleDetail(
     label: entry.label ?? '',
     scriptPath: entry.scriptPath ?? null,
   }));
+  const ids = await bundleFileIds(env.DB, record.id);
   return {
     ...toBundleDto(record, manifest.files.length),
-    files: manifest.files,
+    files: manifest.files.map((file) => {
+      const fileId = ids.get(file.path);
+      return fileId === undefined ? file : { ...file, fileId };
+    }),
     firmwares,
   };
+}
+
+/**
+ * Mengisi `file_id` baris bundel yang terbit sebelum kolom itu ada (atau diterbitkan image lama setelah pengembalian),
+ * hanya bila berkasnya tak meragukan. Idempoten; dipanggil saat server start.
+ */
+export async function backfillBundleFileIds(env: Env): Promise<{ updated: number }> {
+  const found = await bundleFileIdCandidates(env.DB);
+  for (let start = 0; start < found.length; start += BACKFILL_CHUNK) {
+    await env.DB.batch(
+      found
+        .slice(start, start + BACKFILL_CHUNK)
+        .map((target) => setBundleFileIdStmt(env.DB, target)),
+    );
+  }
+  return { updated: found.length };
 }
 
 /** Kegagalan tulis yang aman diulang setelah memuat ulang keadaan: penjaga CAS, deadlock, atau nomor bundel bentrok. */
@@ -309,6 +336,7 @@ function isRetryableBundleError(error: unknown): boolean {
 interface BundleWrite {
   action: 'countrylock.publish' | 'countrylock.reactivate';
   manifest: Omit<ClManifest, 'number'>;
+  fileIds: ReadonlyMap<string, string>;
   note: string;
   sourceNumber: number | null;
   guard: ReturnType<typeof draftGuardStmts>;
@@ -336,7 +364,11 @@ async function writeBundle(env: Env, plan: BundleWrite, actor: ActorRef): Promis
     ...plan.guard,
     ...numberStatements,
     insertBundleStmt(env.DB, record),
-    insertBundleFilesStmt(env.DB, record.id, manifest.files),
+    insertBundleFilesStmt(
+      env.DB,
+      record.id,
+      manifest.files.map((file) => ({ ...file, fileId: plan.fileIds.get(file.path) })),
+    ),
     writeAudit(env.DB, {
       ts: now,
       actor: actor.email,
@@ -391,6 +423,7 @@ export async function publishClBundle(
             files: draft.manifestFiles,
             firmwares: draft.manifestFirmwares,
           },
+          fileIds: draft.fileIds,
           note: input.note,
           sourceNumber: null,
           guard: draftGuardStmts(env.DB, draft.fingerprint),
@@ -422,6 +455,7 @@ export async function reactivateClBundle(
   if ((sourceManifest.schema as number) !== MANIFEST_SCHEMA) {
     throw appError('CONFLICT', LEGACY_SCHEMA_MESSAGE);
   }
+  const sourceFileIds = await bundleFileIds(env.DB, source.id);
   for (let attempt = 0; attempt < PUBLISH_ATTEMPTS; attempt++) {
     const reserved = await reserveBundleNumber(env.DB);
     const latest = await latestBundle(env.DB);
@@ -449,6 +483,7 @@ export async function reactivateClBundle(
             files: sourceManifest.files,
             firmwares: sourceManifest.firmwares,
           },
+          fileIds: sourceFileIds,
           note: input.note,
           sourceNumber: source.number,
           guard: [],

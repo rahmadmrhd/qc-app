@@ -10,6 +10,7 @@ import { brandIdOf, seedBrand } from '@server-test/item-fixtures';
 import { restCall } from '@server-test/rest-call';
 import { createTestEnv, type TestEnv } from '@server-test/test-env';
 import {
+  backfillBundleFileIds,
   clBundleDetail,
   clDraft,
   listClBundles,
@@ -19,7 +20,7 @@ import {
   validatePublishClBundle,
   validateReactivateClBundle,
 } from './bundle-service';
-import { saveClFile } from './files-service';
+import { listClFiles, removeClFile, saveClFile } from './files-service';
 import { saveClFirmware, validateSaveClFirmware } from './firmware-service';
 import { sha256Hex } from './hash';
 import { insertBundleFilesStmt, insertBundleStmt } from './repo';
@@ -655,5 +656,73 @@ describe('rute REST clBundles', () => {
       (await call('cl-manage@gmail.com', 'clBundles.reactivate', { number: '1', note: '' })).error
         ?.code,
     ).toBe('CONFLICT');
+  });
+});
+
+describe('file_id berkas bundel', () => {
+  const idRows = async (number: number) =>
+    (
+      await env.DB.prepare(
+        'SELECT b.path, b.file_id FROM cl_bundle_files b JOIN cl_bundles x ON x.id = b.bundle_id WHERE x.number = ? ORDER BY b.path',
+      )
+        .bind(number)
+        .all<{ path: string; file_id: string }>()
+    ).results;
+  const liveIds = async () =>
+    new Map(
+      (await listClFiles(env)).filter((file) => !file.removed).map((file) => [file.path, file.id]),
+    );
+  const clearIds = () => env.DB.prepare("UPDATE cl_bundle_files SET file_id = ''").run();
+  const detailIds = async (number: number) =>
+    new Map(
+      (await clBundleDetail(env, validateGetClBundle({ number: String(number) }))).files.map(
+        (file) => [file.path, file.fileId],
+      ),
+    );
+
+  test('bundel terbit dan aktif ulang menyimpan file_id', async () => {
+    await validDraft();
+    await publish();
+    const ids = await liveIds();
+    const first = await idRows(1);
+    expect(first).toHaveLength(3);
+    for (const row of first) expect(row.file_id).toBe(ids.get(row.path) ?? 'tak ada');
+    expect((await detailIds(1)).get('os/boot.cfg')).toBe(ids.get('os/boot.cfg'));
+    // Manifest (kontrak unduhan desktop dan dasar hash) tidak berubah.
+    const stored = await env.DB.prepare(
+      'SELECT manifest_json AS body FROM cl_bundles WHERE number = 1',
+    ).first<{ body: string }>();
+    expect(stored?.body).not.toContain('fileId');
+
+    await putText('os/boot.cfg', 'router', 'config baru');
+    await publish();
+    await reactivate(1);
+    expect(await idRows(3)).toEqual(first);
+    expect((await detailIds(3)).get('os/boot.cfg')).toBe(ids.get('os/boot.cfg'));
+  });
+
+  test('backfill mengisi file_id bundel lama dan idempoten', async () => {
+    await validDraft();
+    await publish();
+    const filled = await idRows(1);
+    await clearIds();
+    expect((await detailIds(1)).get('os/boot.cfg')).toBeUndefined();
+
+    expect(await backfillBundleFileIds(env)).toEqual({ updated: 3 });
+    expect(await idRows(1)).toEqual(filled);
+    expect(await backfillBundleFileIds(env)).toEqual({ updated: 0 });
+  });
+
+  test('backfill membiarkan kosong baris yang cocok dengan lebih dari satu berkas', async () => {
+    await validDraft();
+    await publish();
+    const old = (await liveIds()).get('os/boot.cfg') as string;
+    await removeClFile(env, { id: old }, ACTOR);
+    env.clock.advance(1000);
+    await putText('os/boot.cfg', 'router', 'config');
+    await clearIds();
+
+    expect(await backfillBundleFileIds(env)).toEqual({ updated: 2 });
+    expect((await idRows(1)).find((row) => row.path === 'os/boot.cfg')?.file_id).toBe('');
   });
 });

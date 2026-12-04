@@ -15,6 +15,7 @@ import {
 import { createMariadbDumpRunner, parseDatabaseUrl } from '@server/modules/backup/dump';
 import { createVerifyPortsFactory } from '@server/modules/backup/verify-ports';
 import { backfillFirmwareBrands } from '@server/modules/countrylock/brand-backfill';
+import { backfillBundleFileIds } from '@server/modules/countrylock/bundle-service';
 import { backfillClFolders } from '@server/modules/countrylock/folders-service';
 import { seedCountryLockFirmwares } from '@server/modules/countrylock/seed';
 import { upgradeCountryLockSettings } from '@server/modules/countrylock/settings-upgrade';
@@ -155,6 +156,12 @@ export function createServer(config: Config, options: ServerOptions = {}): QcSer
           await backfillClFolders(env);
         } catch (error) {
           console.error('Pengisian folder Country Lock gagal:', error);
+        }
+        // Identitas berkas pada bundel Country Lock yang terbit sebelum kolomnya ada; idempoten.
+        try {
+          await backfillBundleFileIds(env);
+        } catch (error) {
+          console.error('Pengisian identitas berkas bundel Country Lock gagal:', error);
         }
         try {
           await backfillPostelStickers(env);

@@ -21,6 +21,7 @@ import { useMe } from '@/modules/auth/use-me';
 import { brandNameOf, ROLE_LABELS } from '../lib/labels';
 import { bundleQueryOptions, bundlesQueryOptions, useReactivateBundle } from '../queries';
 import { bundleOrigin } from './bundles-page';
+import { RouterChecklistSection, routerRefsOf, useRouterChecklist } from './router-checklist';
 
 const FORM_ID = 'cl-reactivate-form';
 
@@ -45,9 +46,11 @@ function ReactivateDialog({
   const reactivate = useReactivateBundle();
   const [note, setNote] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const router = useRouterChecklist(open, routerRefsOf(bundle.files));
+  const canSubmit = note.trim() !== '' && router.allows;
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    if (note.trim() === '') return;
+    if (!canSubmit) return;
     setError(null);
     reactivate.mutate(
       { number: bundle.number, note: note.trim() },
@@ -77,10 +80,11 @@ function ReactivateDialog({
       title={`Jadikan bundel ${bundle.number} versi aktif`}
       description="Isi bundel ini diterbitkan lagi sebagai bundel BARU (nomor berikutnya); riwayat tidak ditulis ulang dan desktop akan memakainya."
       submitting={reactivate.isPending}
-      submitDisabled={note.trim() === ''}
+      submitDisabled={!canSubmit}
       submitLabel="Jadikan versi aktif"
     >
       <form id={FORM_ID} onSubmit={submit} className="space-y-4">
+        <RouterChecklistSection state={router} />
         <div className="space-y-1.5">
           <Label htmlFor="cl-reactivate-note" required>
             Catatan

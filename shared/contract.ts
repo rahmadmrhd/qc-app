@@ -2236,7 +2236,8 @@ export interface ClBundleDto {
 }
 
 export interface ClBundleDetailDto extends ClBundleDto {
-  files: { path: string; role: ClFileRole; sha256: string; size: number }[];
+  /** `fileId` = identitas berkas draf saat bundel terbit; tak ada bila tak diketahui (bundel lama). */
+  files: { path: string; role: ClFileRole; sha256: string; size: number; fileId?: string }[];
   firmwares: ClBundleFirmwareDto[];
 }
 
