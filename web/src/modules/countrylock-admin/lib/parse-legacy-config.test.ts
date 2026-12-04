@@ -4,6 +4,7 @@ import { parseSettingsFile } from '@shared/countrylock-bundle';
 import { describe, expect, test } from 'vitest';
 import {
   type LegacyBrandIds,
+  type LegacyScriptFile,
   parseLegacyConfig,
   validateNetwork,
   withNetwork,
@@ -15,7 +16,7 @@ const configText = readFileSync(join(FIXTURE, 'config.QC'), 'utf-8');
 /** Id Merk (Data Item) yang dipilih admin untuk dua driver config.QC lama. */
 const IDS: LegacyBrandIds = { mikrotik: 'brand-mikrotik', ubiquiti: 'brand-ubiquiti' };
 
-function parse(text: string, files: readonly { path: string; text: string }[]) {
+function parse(text: string, files: readonly LegacyScriptFile[]) {
   return parseLegacyConfig(text, files, IDS);
 }
 
@@ -239,5 +240,99 @@ describe('berkas kembar antar folder', () => {
     expect(result.request?.firmwares.find((firmware) => firmware.code === 'AC')?.scriptPath).toBe(
       'MIKROTIK/mikrotik-ac.txt',
     );
+  });
+});
+
+describe('nama berkas disesuaikan saat impor', () => {
+  /** config.QC kecil: satu firmware Mikrotik per entri `[kode, nama berkas]`. */
+  const small = (...entries: [string, string][]) =>
+    JSON.stringify({
+      server: { ip: '10.0.0.2', interfaceBridge: 'br' },
+      mikrotik: {
+        folder: 'MIKROTIK',
+        firmware: Object.fromEntries(entries.map(([code, file]) => [code, { label: code, file }])),
+      },
+    });
+  const scriptsFor = (...names: string[]) => names.map((path) => ({ path, text: `# ${path}` }));
+  const pathsOf = (result: ReturnType<typeof parse>) =>
+    result.request?.scripts.map((script) => script.path);
+
+  test('nama bermasalah disesuaikan dan firmware mengikuti', () => {
+    const result = parse(small(['A', 'a b.rsc'], ['B', 'a b.rsc']), scriptsFor('a b.rsc'));
+    expect(result.renames).toEqual([{ from: 'MIKROTIK/a b.rsc', to: 'MIKROTIK/a-b.rsc' }]);
+    expect(result.blockers).toEqual([]);
+    expect(pathsOf(result)).toEqual(['MIKROTIK/a-b.rsc']);
+    expect(result.request?.firmwares.map((firmware) => firmware.scriptPath)).toEqual([
+      'MIKROTIK/a-b.rsc',
+      'MIKROTIK/a-b.rsc',
+    ]);
+  });
+
+  test('tabrakan a b.rsc dengan a-b.rsc menahan impor', () => {
+    const result = parse(
+      small(['A', 'a-b.rsc'], ['B', 'a b.rsc']),
+      scriptsFor('a-b.rsc', 'a b.rsc'),
+    );
+    expect(result.blockers).toHaveLength(1);
+    expect(result.blockers[0]).toMatch(/a-b\.rsc.*a b\.rsc/);
+  });
+
+  test('dua jalur yang hanya berbeda huruf besar/kecil juga menahan impor', () => {
+    const result = parse(small(['A', 'x.rsc'], ['B', 'X.rsc']), scriptsFor('x.rsc'));
+    expect(result.blockers).toHaveLength(1);
+  });
+
+  test('hasil penyesuaian yang menabrak berkas di server menahan impor', () => {
+    const result = parseLegacyConfig(
+      small(['A', 'a b.rsc']),
+      scriptsFor('a b.rsc'),
+      IDS,
+      new Set(['mikrotik/A-B.rsc']),
+    );
+    expect(result.blockers).toHaveLength(1);
+    expect(result.blockers[0]).toMatch(/sudah ada di server/);
+    expect(result.renames).toEqual([]);
+  });
+
+  test('berkas lama bernama persis sama tidak disesuaikan', () => {
+    const result = parseLegacyConfig(
+      small(['A', 'a b.rsc'], ['B', 'foto.png']),
+      scriptsFor('a b.rsc', 'foto.png'),
+      IDS,
+      new Set(['MIKROTIK/a b.rsc', 'MIKROTIK/foto.png']),
+    );
+    expect(result).toMatchObject({ renames: [], blockers: [], problems: [] });
+    expect(pathsOf(result)).toEqual(['MIKROTIK/a b.rsc', 'MIKROTIK/foto.png']);
+  });
+
+  test('nama yang tetap tidak sah setelah disesuaikan menahan impor', () => {
+    const result = parse(small(['A', 'CON.rsc']), scriptsFor('CON.rsc'));
+    expect(result.blockers).toHaveLength(1);
+    expect(result.blockers[0]).toMatch(/cadangan Windows/);
+  });
+
+  test('berkas baru yang ditolak menurut nama atau isi tidak diimpor dan didaftar', () => {
+    const result = parse(small(['A', 'foto.png'], ['B', 'dok.rsc'], ['C', 'gambar.rsc']), [
+      { path: 'foto.png', text: '# x' },
+      { path: 'dok.rsc', text: '%PDF-1.7' },
+      // Byte awal PNG tidak selamat dari pembacaan teks: halaman menyerahkannya terpisah.
+      {
+        path: 'gambar.rsc',
+        text: '�PNG',
+        head: new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+      },
+    ]);
+    expect(result.request?.scripts).toEqual([]);
+    expect(result.request?.firmwares.map((firmware) => firmware.scriptPath)).toEqual([
+      null,
+      null,
+      null,
+    ]);
+    expect(result.blockers).toEqual([]);
+    expect(result.problems).toEqual([
+      'Berkas MIKROTIK/foto.png ditolak (berkas gambar .png); tidak diimpor',
+      'Berkas MIKROTIK/dok.rsc ditolak (isinya PDF); tidak diimpor',
+      'Berkas MIKROTIK/gambar.rsc ditolak (isinya gambar); tidak diimpor',
+    ]);
   });
 });
