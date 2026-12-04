@@ -22,10 +22,13 @@
 - Aturan nama baru adalah fungsi TERPISAH dari `validateClPath` (dipakai pembaca manifest desktop; jangan diperketat). Berlaku saat membuat, unggah, rename, pindah, impor, dan saat Terbitkan; berkas lama yang melanggar tetap terbaca dan isinya tetap bisa diubah.
 - Komputer dan Router jump berbagi satu ruang nama berkas; folder disimpan per area. Folder tidak boleh berjalur sama dengan berkas mana pun. Dalam satu area dua folder tidak boleh beda hanya huruf besar/kecil.
 - Jalur router = jalur web: `MIKROTIK/x.npk` ke `/temp/MIKROTIK/x.npk`. Rujukan dicocokkan jalur lengkap, peka huruf besar/kecil.
-- `settings.json` tidak dapat dipindah, diganti nama, atau dihapus. Tidak ada timpa atau gabung folder. Bundel terbit tidak berubah dan tetap bisa diunduh. Bentuk manifest tidak berubah.
+- `settings.json` tidak dapat dipindah, diganti nama, dihapus, atau ditimpa. Nama yang bentrok diselesaikan lewat pilihan pengguna (Lewati, Timpa, Nama otomatis, Gabungkan folder; spek §7.2 dan §7.7, disetujui pemilik produk 2026-12-04). Bundel terbit tidak berubah dan tetap bisa diunduh. Bentuk manifest tidak berubah.
+- Gambar, video, audio, PDF, dokumen kantor, program komputer, font, dan berkas sistem komputer ditolak di web DAN server (spek §7.8).
+- Tombol baris berupa ikon saja lewat `ActionButton compact` (tooltip shadcn `components/ui/tooltip.tsx`; jangan membuat tooltip lain atau memakai atribut `title`), warna mengikuti `ACTIONS`. Label dipertahankan bila tak ada ikon yang mewakili (Lewati, Timpa, Nama otomatis, Gabungkan).
+- Acuan tampilan: mockup yang disetujui pemilik 2026-12-04 (jalurnya diberikan di brief). Warna pada mockup TIDAK mengikat; bentuk, susunan, dan perilakunya mengikat.
 - Id dan riwayat revisi berkas tetap setelah pindah/rename.
 - Centang di dialog Terbitkan dan Aktifkan ulang, verbatim: `Sudah saya siapkan di router`.
-- Field Folder = `LinkField` + baris "Tambah folder"; kosong = akar area.
+- Field Folder bergaya `LinkField` dengan pilihan berbentuk pohon; folder yang belum ada dibuat saat disimpan; kosong = akar area. Dialog Pindah memakai pemilih pohon (pengecualian dari aturan `LinkField`, spek §7.1).
 - Migrasi expand-only, dibuat dengan `bun run qc make:migration <nama>` (nama `YYYYMMDDHHMMSS_nama.sql`), idempoten. Tabel baru didaftarkan di `server/scripts/seed-data.ts`. Rute lama tetap kompatibel.
 - Izin `countrylock: edit`; setiap perubahan tercatat di audit ber-`targetId`, labelnya di `web/src/modules/access/lib/audit-actions.ts`.
 - Rute baru: kontrak, `API_ROUTES`, `API_GROUP_VERSIONS`, `api.test.ts`, `body.test.ts` (muatan terbesar), `routes.ts` termasuk union `CountryLockMethod`; lalu `bun run qc sync`.
@@ -162,23 +165,62 @@ Skema (gaya `0046`): `cl_folders(id CHAR(26) PK, area VARCHAR(10), path VARCHAR(
 - [ ] **Step 4: Jalankan** tes server countrylock, `seed.test.ts`, `migrate.test.ts`, tes shared, `bun run qc sync`, `bun run qc check:fast`, LULUS.
 - [ ] **Step 5: Commit** `feat(countrylock): folder tersimpan di server`
 
-### Task A5: Folder di web
+### Task A4c: Tolak berkas yang tidak relevan (shared + server)
 
 **Files:**
-- Modify: `web/src/components/combobox.tsx:53` (`onCreate?: (query: string) => void`; pemanggil lama tak berubah)
-- Create: `components/folder-field.tsx`, `components/new-folder-dialog.tsx`
-- Modify: `queries.ts`, `lib/file-tree.ts` (hapus `folderSuggestions`), `files-page.tsx`, `add-file-dialog.tsx`, `binary-upload.tsx`, `script-draft-dialog.tsx`
-- Test: `lib/file-tree.test.ts`, `files-page.test.tsx`, `add-file-dialog.test.tsx`
+- Create: `shared/countrylock-reject.ts`, `shared/countrylock-reject.test.ts`
+- Modify: `files-service.ts` (`saveClFile`), `upload-service.ts` (`startClUpload`, `finishClUpload`)
+- Test: `files-service.test.ts`, `upload-service.test.ts`
+
+**Interfaces:**
+- Produces: `clRejectName(name: string): string` (nama dasar; `''` = diterima, selain itu alasan, mis. `berkas gambar .jpg`, `berkas sistem komputer`); `clRejectContent(head: Uint8Array): string` (cukup 64 byte pertama; mis. `isinya PDF`); `CL_REJECT_PREFIX = 'Berkas ditolak: '`.
+
+Daftar (spek §7.8): gambar `jpg jpeg png gif bmp webp svg ico tif tiff heic heif avif psd`; video `mp4 m4v mkv mov avi webm wmv flv 3gp mpg mpeg`; audio `mp3 wav ogg oga flac aac m4a wma opus mid midi amr`; dokumen `pdf doc docx xls xlsx ppt pptx odt ods odp rtf`; program komputer `exe msi dll apk dmg iso`; font `ttf otf woff woff2`; berkas sistem `thumbs.db desktop.ini .ds_store ._*`. Arsip (`zip rar 7z tar gz`) dan ekstensi tak lazim (`system.cfg.lap120`) diterima.
+
+Tanda isi: `%PDF-`; PNG, JPEG, GIF, WEBP; MP4 (byte 0 dan 1 nol, `ftyp` di offset 4), Matroska, AVI; `OggS`, `fLaC`, WAVE, `ID3` dengan byte 3 bernilai 2-4; OLE2 (`D0 CF 11 E0`); ZIP berisi `[Content_Types].xml` atau `mimetype` di offset 30. `BM` dan `MZ` sengaja tidak dipakai (terlalu pendek, rawan salah tolak).
+
+- [ ] **Step 1: Tes shared (gagal dulu):** tiap kelompok ekstensi (tanpa beda huruf besar/kecil); `system.cfg.lap120`, `XM.bin`, `x.npk`, `a.zip`, `README` diterima; tiap tanda isi; teks `set ftype=1` dan ZIP biasa diterima.
+- [ ] **Step 2: Tes server (gagal dulu):** `'berkas teks baru bernama gambar ditolak VALIDATION'`; `'mulai unggah dengan nama terlarang ditolak'`; `'selesai unggah berisi PDF berekstensi .cfg ditolak dan sesinya dibatalkan'`; `'mengganti isi berkas lama yang namanya terlarang tetap boleh'`; `'berkas lama yang namanya terlarang tetap terbaca dan tidak menghalangi Terbitkan'`.
+- [ ] **Step 3: Jalankan**, GAGAL.
+- [ ] **Step 4: Implementasi.** Aturan nama hanya pada jalur BARU (buat, unggah, dan kelak rename serta impor); aturan isi pada setiap isi baru. Letakkan di samping pemeriksaan teks (`text-content.ts`) agar satu gerbang. Galat `VALIDATION` pada field `path`, pesan `CL_REJECT_PREFIX` + alasan.
+- [ ] **Step 5: Jalankan** tes shared, server countrylock, `bun run qc check:fast`, LULUS.
+- [ ] **Step 6: Commit** `feat(countrylock): tolak berkas yang tidak relevan`
+
+### Task A5: Folder dan tampilan halaman Berkas
+
+**Files:**
+- Create: `components/folder-field.tsx`, `components/new-folder-dialog.tsx`, `components/tree-guides.tsx`
+- Modify: `web/src/components/action-button.tsx` (`ACTIONS`: jenis baru `rename` dan `move`, warna secondary), `web/src/components/combobox.tsx` bila perlu untuk pilihan berbentuk pohon (pemanggil lama tak berubah), `queries.ts`, `lib/file-tree.ts` (hapus `folderSuggestions`), `files-page.tsx`, `add-file-dialog.tsx`, `binary-upload.tsx`, `script-draft-dialog.tsx`
+- Test: `lib/file-tree.test.ts`, `files-page.test.tsx`, `add-file-dialog.test.tsx`, `script-draft-dialog.test.tsx`
 
 **Interfaces:**
 - Consumes: Task A4.
-- Produces: `clKeys.folders`, `foldersQueryOptions()`, `useCreateClFolder()`; `FolderField({ area, value, onChange, disabled }: { area: ClArea; value: string; onChange: (path: string) => void; disabled?: boolean })`; `NewFolderDialog({ open, onOpenChange, area, initialPath, onCreated }: { ...; initialPath: string; onCreated: (folder: ClFolderDto) => void })`; `buildFileTree(files, folders: readonly ClFolderDto[], collapsed, needle)`; `pathProblem(files, folders, path)`.
+- Produces: `clKeys.folders`, `foldersQueryOptions()`, `useCreateClFolder()`; `FolderField({ area, value, onChange, label, extraFolders, disabled }: { area: ClArea; value: string; onChange: (path: string) => void; label?: string; extraFolders?: readonly string[]; disabled?: boolean })`; `NewFolderDialog({ open, onOpenChange, area, initialParent, onCreated }: { ...; initialParent: string; onCreated: (folder: ClFolderDto) => void })`; `TreeGuides` (garis pendukung nesting, dipakai halaman, dialog unggah, pemilih Pindah, dan `FolderField`); `buildFileTree(files, folders: readonly ClFolderDto[], collapsed, needle)`; `pathProblem(files, folders, path)`.
 
-- [ ] **Step 1: Tes (gagal dulu):** `'pohon menampilkan folder kosong di areanya'`; `'Folder baru di area dan di folder memanggil clFolders.create dengan jalur induk'`; `'field Folder: pilih yang ada; mengetik yang belum ada lalu Tambah folder membuat dan memilihnya'`; `'Folder kosong = akar area'`.
+- [ ] **Step 1: Tes (gagal dulu):** `'pohon menampilkan folder kosong di areanya'`; `'Folder baru tersedia di kedua area, di header, area, dan folder; dialognya punya Area dan Folder induk'`; `'field Folder: pilihan berbentuk pohon; pencarian tetap menampilkan induknya'`; `'mengetik folder yang belum ada lalu Tambah Folder memilihnya tanpa membuat apa pun; folder dibuat saat berkas disimpan'`; `'jalur folder yang bentrok dengan berkas = galat'`; `'Folder kosong = akar area'`; `'Skrip baru ada di kedua area; di Router jump nama bawaannya baru.cfg'`; `'tombol baris berupa ikon dengan aria-label dan tooltip; di ponsel satu tombol ⋯ membuka lembar bawah berikon dan berlabel'`.
 - [ ] **Step 2: Jalankan** tes web countrylock-admin, GAGAL.
-- [ ] **Step 3: Implementasi.** `FolderField` = `LinkField` `localFilter` atas folder area itu, `createLabel="folder"`, teks kosong "Akar area"; dialog folder baru di luar `<form>` induk. Mutasi berkas ikut menginvalidasi `clKeys.folders`.
+- [ ] **Step 3: Implementasi.** `FolderField` dibangun di atas inti `LinkField`/`ComboboxBase` (keyboard dan portal seragam). Ponsel: dialog `size="full-on-phone"`, target 44 px, aksi baris lewat `Sheet side="bottom"`, FAB berisi Unggah berkas atau folder (disambung di A5b), Skrip baru, Folder baru, Terbitkan bundel. "Skrip baru" di Router jump membuat berkas teks area router; ia tidak pernah menjadi pilihan skrip firmware. Mutasi berkas ikut menginvalidasi `clKeys.folders`.
 - [ ] **Step 4: Jalankan** tes web countrylock-admin, tes `src/components`, `bun run qc check:fast`, LULUS.
-- [ ] **Step 5: Commit** `feat(countrylock): folder di halaman Berkas dan dialog`
+- [ ] **Step 5: Commit** `feat(countrylock): folder dan tampilan baru halaman Berkas`
+
+### Task A5b: Satu dialog unggah untuk kedua area (spek §7.7)
+
+**Files:**
+- Create: `components/upload-dialog.tsx`, `components/upload-tree.tsx`, `components/upload-move-dialog.tsx`, `lib/upload-stage.ts`, `lib/upload-stage.test.ts`, `upload-dialog.test.tsx`
+- Modify: `web/src/components/file-dialog/file-picker.tsx` dan `file-drop-zone.tsx` (pilih dan jatuhkan folder secara rekursif; pemanggil lama tak berubah), `shared/countrylock-bundle.ts`, `files-page.tsx`, `add-file-dialog.tsx`, `binary-upload.tsx` (bagian unggah berkas BARU digantikan dialog ini)
+- Test: `shared/countrylock-bundle.test.ts`
+
+**Interfaces:**
+- Consumes: Task A4c (`clRejectName`, `clRejectContent`), Task A5 (`FolderField`, `TreeGuides`).
+- Produces (shared): `autoRenameClPath(path: string, taken: (candidate: string) => boolean, isFolder: boolean): string` (akhiran `-2`, `-3`, ... sebelum ekstensi terakhir; folder dan nama berawalan titik tanpa ekstensi lain diperlakukan utuh).
+- Produces (web): `planUploadStage(stage, files, folders, area)` (fungsi murni: per baris `new | overwrite | rename | skip | error`, jalur tujuan, dan apakah boleh ditimpa beserta alasannya).
+
+- [ ] **Step 1: Tes murni (gagal dulu):** bawaan bentrok = Lewati; Timpa terlarang untuk `settings.json`, berkas teks ditimpa biner, nama dipakai area lain, nama sama dengan folder, dan nama kembar di daftar; Nama otomatis memberi `a-2.cfg` dan melewati yang sudah terpakai; nama tidak sah dan nama terlarang = galat; area Komputer menolak biner.
+- [ ] **Step 2: Tes web (gagal dulu):** `'banyak berkas sekaligus tampil sebagai pohon; tidak ada yang dikirim sebelum Simpan'`; `'memilih folder memuat semua isinya secara rekursif dan menjaga susunannya'`; `'berkas yang ditolak tampil dengan alasan dan tidak dihitung'`; `'lebih dari 400 berkas ditolak'`; `'ganti nama menjadi ekstensi terlarang diblokir'`; `'pilihan per berkas dan massal: Lewati, Timpa, Nama otomatis'`; `'Skrip baru menambah baris teks yang bisa disunting'`; `'seret pegangan memindah berkas atau folder baru; folder tidak bisa masuk ke dirinya sendiri'`; `'Pindahkan lewat pemilih pohon; folder bernama sama digabung'`; `'yang gagal tetap di daftar dan bisa diulang'`; `'seret-lepas ke baris folder di halaman mengisi folder tujuan'`.
+- [ ] **Step 3: Jalankan**, GAGAL.
+- [ ] **Step 4: Implementasi.** Area unggah menyatu dengan "Susunan yang akan disimpan". Pegangan seret `⠿` di kanan baris, hanya untuk berkas yang belum disimpan dan folder baru; memakai pointer event (mouse dan sentuh) tanpa dependensi baru kecuali ada yang sudah dipakai repo; pegangan juga tombol (ditekan = membuka pemilih pohon). Urutan dalam folder mengikuti nama. Pakai `FilePicker`, `FileDropZone`, `intakeFiles`, `UploadProgress` (jangan membuat `<input type="file">` baru). Nama tidak sah punya "Perbaiki semua". Penyimpanan berurutan per berkas, tidak atomik. Header dan footer dialog tetap, hanya badan yang digulir; `size="full-on-phone"`.
+- [ ] **Step 5: Jalankan** tes web countrylock-admin, tes `src/components`, tes `scripts`, `bun run qc check:fast`, LULUS.
+- [ ] **Step 6: Commit** `feat(countrylock): unggah banyak berkas dan folder dalam satu dialog`
 
 ### Task A6: Impor menyesuaikan nama
 
@@ -189,7 +231,7 @@ Skema (gaya `0046`): `cl_folders(id CHAR(26) PK, area VARCHAR(10), path VARCHAR(
 **Interfaces:**
 - Produces: `parseLegacyConfig(configText, files, brandIds, existingPaths: ReadonlySet<string> = new Set())`; hasilnya menambah `renames: { from: string; to: string }[]` dan `blockers: string[]`.
 
-Aturan: jalur yang sudah ada di server persis sama dibiarkan. Selain itu disesuaikan dengan `sanitizeClPath`. Bila hasil penyesuaian bertabrakan dengan hasil lain atau dengan berkas yang ada, atau masih tidak lolos `validateNewClPath`, masuk `blockers` dan impor ditahan.
+Aturan: jalur yang sudah ada di server persis sama dibiarkan. Selain itu disesuaikan dengan `sanitizeClPath`. Bila hasil penyesuaian bertabrakan dengan hasil lain atau dengan berkas yang ada, atau masih tidak lolos `validateNewClPath`, masuk `blockers` dan impor ditahan. Berkas baru yang ditolak `clRejectName` atau `clRejectContent` (Task A4c) tidak diimpor dan didaftar beserta alasannya, sama seperti dialog unggah.
 
 - [ ] **Step 1: Tes (gagal dulu):** `'nama bermasalah disesuaikan dan firmware mengikuti'` (`MIKROTIK/a b.rsc` ke `MIKROTIK/a-b.rsc`, `renames` dan `scriptPath`); `'tabrakan a b.rsc dengan a-b.rsc menahan impor'`; `'berkas lama bernama persis sama tidak disesuaikan'`; halaman: daftar `lama → baru` tampil dan tombol impor nonaktif selama ada `blockers`.
 - [ ] **Step 2: Jalankan** kedua berkas tes, GAGAL.
@@ -209,7 +251,7 @@ Aturan: jalur yang sudah ada di server persis sama dibiarkan. Selain itu disesua
 - Produces:
   - `interface ClRouterFileRef { fileId: string; path: string; sha256: string }`
   - `type ClRouterChange = { kind: 'added' | 'replaced' | 'removed'; path: string } | { kind: 'moved'; path: string; from: string }`
-  - `routerChanges(previous: readonly ClRouterFileRef[] | null, next: readonly ClRouterFileRef[]): ClRouterChange[]` (cocokkan menurut `fileId` bila keduanya terisi, sisanya menurut `path`; pindah sekaligus isi berubah menghasilkan dua butir; urut `path` dengan perbandingan biasa)
+  - `routerChanges(previous: readonly ClRouterFileRef[] | null, next: readonly ClRouterFileRef[]): ClRouterChange[]` (cocokkan menurut `fileId` bila keduanya terisi, sisanya menurut `path`; pindah sekaligus isi berubah menghasilkan dua butir; urut `path` dengan perbandingan biasa; berkas lama yang hilang tetapi jalurnya kini ditempati berkas lain, akibat Timpa, TIDAK dilaporkan `removed` melainkan `replaced` pada jalur itu, agar operator tidak menghapus berkas yang baru disalin; tambahkan tesnya)
   - `ClBundleDetailDto.files[].fileId?: string`
   - `backfillBundleFileIds(env): Promise<{ updated: number }>` (isi `file_id` kosong dari revisi ber-sha256 sama pada berkas berjalur sama; dipanggil saat start)
   - `RouterChecklist({ changes, checked, onCheckedChange }: { changes: ClRouterChange[]; checked: boolean; onCheckedChange: (checked: boolean) => void })`
@@ -271,13 +313,26 @@ export interface ClRewriteLine { line: number; before: string; after: string }
 export function rewriteTempRefs(text: string, moves: ReadonlyMap<string, string>): { text: string; lines: ClRewriteLine[] };
 
 export type ClOperationTarget = { kind: 'file'; id: string } | { kind: 'folder'; area: ClArea; path: string };
+export type ClFileClashChoice = 'overwrite' | 'rename';
 export type ClOperation =
-  | { type: 'move'; target: ClOperationTarget; toArea: ClArea; toPath: string } // rename = move
+  | {
+      type: 'move'; // rename = move
+      target: ClOperationTarget;
+      toArea: ClArea;
+      toPath: string;
+      onFolderClash?: 'merge' | 'rename';
+      onFileClash?: Record<string, ClFileClashChoice>; // kunci = id berkas yang dipindah
+      createFolders?: { area: ClArea; path: string }[]; // folder baru dari pemilih pohon
+    }
   | { type: 'delete'; target: ClOperationTarget };
 export interface ClOperationPreviewDto {
   token: string;
   moves: { fileId: string; from: string; fromArea: ClArea; to: string; toArea: ClArea }[];
   removed: { fileId: string; path: string; area: ClArea }[];
+  folderClash: { path: string; canMerge: boolean; choice: 'merge' | 'rename' | null; renamedTo: string | null } | null;
+  clashes: { fileId: string; from: string; to: string; canOverwrite: boolean; reason: string; choice: ClFileClashChoice | null; renamedTo: string | null }[];
+  overwritten: { fileId: string; path: string; area: ClArea }[];
+  unresolved: number; // bentrok yang belum dipilih; selama > 0 daftar perubahan kosong dan penerapan ditolak
   scripts: { path: string; lines: ClRewriteLine[] }[];
   firmwares: { id: string; label: string; from: string; to: string | null }[];
   routerWork: ClRouterChange[];
@@ -307,7 +362,14 @@ export function planClOperation(state: ClPlanState, operation: ClOperation): ClP
 export function planToken(state: ClPlanState, operation: ClOperation): Promise<string>;
 ```
 
-Penghalang (teks persis): `settings.json tidak dapat dipindah, diganti nama, atau dihapus`; `Sudah ada berkas atau folder bernama <jalur>`; `Folder tidak dapat dipindah ke dalam dirinya sendiri`; `<jalur>: area Komputer hanya berisi teks`; `<jalur>: <pesan validateNewClPath>`; `<jalur>: skrip melebihi 200 KB setelah rujukannya diubah`. Bila ada satu penghalang, semua daftar perubahan di `ClPlan` kosong.
+Penghalang (teks persis): `settings.json tidak dapat dipindah, diganti nama, atau dihapus`; `Folder tidak dapat dipindah ke dalam dirinya sendiri`; `<jalur>: area Komputer hanya berisi teks`; `<jalur>: <pesan validateNewClPath>`; `<jalur> ditolak: <alasan clRejectName>` (hanya bila nama dasarnya BERUBAH); `<jalur>: skrip melebihi 200 KB setelah rujukannya diubah`. Bila ada satu penghalang, semua daftar perubahan di `ClPlan` kosong.
+
+Bentrok (spek §7.2; nama dibandingkan tanpa beda huruf besar/kecil) bukan penghalang melainkan pilihan wajib:
+
+- Folder tujuan sudah ada (atau jalurnya dipakai berkas): `merge` (hanya bila tak ada berkas di jalur itu) atau `rename` (`autoRenameClPath`, Task A5b).
+- Berkas tujuan sudah ada, juga di dalam folder yang digabung: `overwrite` atau `rename`. `overwrite` terlarang (alasan: `Ada folder bernama sama`, `Nama sudah dipakai di area <area>`, `settings.json tidak dapat ditimpa`, `Berkas teks tidak bisa ditimpa biner`).
+- `overwrite`: berkas tujuan ditandai terhapus (riwayat tetap) dan berkas yang dipindah menempati jalurnya dengan id dan riwayatnya sendiri. Skrip yang ditimpa tidak ditulis ulang. Firmware yang menunjuk jalur itu tetap menunjuknya, dan pratinjau menyebut `<label>: tetap menunjuk <jalur>, kini berisi berkas yang dipindah`.
+- Pilihan ikut dalam `operation`, jadi ikut `planToken`.
 
 Peringatan: `Skrip firmware <label> dikosongkan karena <jalur> pindah ke Router jump`; `Skrip firmware <label> dikosongkan`; `Skrip <p> masih merujuk /temp/<lama>; ubah manual`; `Skrip <p> merujuk /temp/<lama> yang akan dihapus`; bila ada berkas router pindah atau dihapus: `Jalur yang disusun skrip lewat variabel tidak dapat dideteksi.` dan, untuk tiap skrip yang memuat rujukan berawalan folder lama (atau memuat `$`) tanpa berkas yang cocok, `Periksa skrip <p>: memuat /temp/<rujukan> tanpa berkas yang cocok`.
 
@@ -337,7 +399,9 @@ test('dua berkas bertukar rujukan sekaligus tidak saling menimpa', () => {
   - rename folder hanya huruf besar/kecil (`mikrotik` ke `MIKROTIK`): tanpa penghalang; berkas, folder, dan rujukan ikut.
   - skrip memuat `"/temp/MIKROTIK/$f"` saat folder diganti nama: peringatan menyebut skrip itu, teksnya tidak berubah.
   - hapus folder: berkas dihapus, subfolder hilang, firmware dikosongkan, perujuk router diperingatkan.
-  - target dipakai berkas atau folder lain (berkas: area mana pun) = penghalang; `settings.json` = penghalang.
+  - target dipakai berkas atau folder lain (berkas: area mana pun) = bentrok; tanpa pilihan `unresolved > 0` dan daftar perubahan kosong; `settings.json` yang dipindah = penghalang.
+  - `overwrite`, `rename`, dan `merge`: tiap larangan timpa; folder gabungan dengan subfolder dan bentrok per berkas; `merge` ditolak bila jalurnya dipakai berkas.
+  - rename menjadi nama terlarang = penghalang; pindah tanpa ganti nama atas berkas lama bernama terlarang diizinkan.
   - `planToken` berubah bila `headRev`, jalur, peran, folder, atau `scriptPath` firmware berubah.
 - [ ] **Step 3: Jalankan** `bun run --cwd shared test` dan `QC_TEST_SHARDS=1 bun run --cwd server test src/modules/countrylock/operation-plan.test.ts`, GAGAL.
 - [ ] **Step 4: Implementasi.** `rewriteTempRefs` memakai `TEMP_REF_PATTERN` yang sama dengan `extractTempRefs` (titik di akhir dipertahankan), satu kali jalan. Folder induk tujuan mengikuti `applyFolderCasing` terhadap folder selain yang sedang dipindah. `planToken` = sha256 JSON kanonik dari keadaan (tanpa teks) dan operasinya.
@@ -363,7 +427,7 @@ test('dua berkas bertukar rujukan sekaligus tidak saling menimpa', () => {
   - `'rename murni mengubah sidik jari draf'` (penerbitan serentak tidak boleh menulis jalur lama).
   - rute: `countrylock: view` = `FORBIDDEN`; audit `countrylock.file_move`, `file_remove`, `folder_move`, `folder_remove` ber-`targetId`.
 - [ ] **Step 2: Jalankan** tes itu, GAGAL.
-- [ ] **Step 3: Implementasi.** `env.DB.transaction`: pernyataan pertama menaikkan penghitung `clpath`; lalu baca berkas hidup, folder, dan firmware dengan `FOR UPDATE`; hitung `planToken`, beda = `staleError('Data berubah sejak pratinjau. Periksa pratinjau yang baru.')`; ada penghalang = `VALIDATION`. Urutan tulis: hapus baris folder lama, sisip folder baru, perbarui berkas, tandai terhapus, revisi skrip, firmware, audit.
+- [ ] **Step 3: Implementasi.** `env.DB.transaction`: pernyataan pertama menaikkan penghitung `clpath`; lalu baca berkas hidup, folder, dan firmware dengan `FOR UPDATE`; hitung `planToken`, beda = `staleError('Data berubah sejak pratinjau. Periksa pratinjau yang baru.')`; ada penghalang atau `unresolved > 0` = `VALIDATION`. Urutan tulis: tandai terhapus (termasuk yang ditimpa, agar jalurnya bebas), hapus baris folder lama, sisip folder baru, perbarui berkas, revisi skrip, firmware, audit. Tambahkan tes `'timpa lewat pindah: tujuan ditandai terhapus dengan riwayat utuh'`.
 - [ ] **Step 4: Jalankan** tes server countrylock, tes shared, `bun run qc sync`, `bun run qc check:fast`, LULUS.
 - [ ] **Step 5: Commit** `feat(countrylock): rute pratinjau dan penerapan operasi berkas`
 
@@ -395,19 +459,21 @@ test('dua berkas bertukar rujukan sekaligus tidak saling menimpa', () => {
 - Modify: `queries.ts`, `files-page.tsx`, `file-editor-page.tsx`
 
 **Interfaces:**
-- Consumes: Task A5 (`FolderField`), Task B2.
+- Consumes: Task A5 (`FolderField`, `TreeGuides`, `ACTIONS` `rename`/`move`), Task A5b, Task B2.
 - Produces: `usePreviewClOperation()`, `useApplyClOperation()` (menginvalidasi berkas, folder, firmware, draf); `type OperationIntent = { type: 'rename' | 'move' | 'delete'; target: ClOperationTarget; area: ClArea; path: string }`; `OperationDialog({ intent, onOpenChange, onDone }: { intent: OperationIntent | null; onOpenChange: (open: boolean) => void; onDone: () => void })`.
 
 - [ ] **Step 1: Tes (gagal dulu):**
   - `'rename: isi nama, pratinjau menampilkan lama → baru, baris skrip, firmware, dan Kerjakan di router'`.
-  - `'pindah: pilih area dan folder'`.
+  - `'pindah: pemilih pohon dua area; folder yang dipindah, lokasi sekarang, dan area Komputer untuk biner tidak bisa dipilih, dengan alasan'`.
+  - `'folder baru dari pemilih pohon ikut diterapkan'`.
+  - `'bentrok: Timpa atau Nama otomatis wajib dipilih (ada pilihan massal); Gabungkan untuk folder; tombol terapkan nonaktif selama belum dipilih'`.
   - `'tanpa dampak: konfirmasi singkat'`.
   - `'ada penghalang: tombol terapkan nonaktif'`.
   - `'penerapan usang: pratinjau dihitung ulang dan pesannya tampil'`.
   - `'berkas dan folder punya aksi Ganti nama, Pindah, Hapus; settings.json tidak'`.
   - editor: `'selagi ada perubahan belum disimpan, aksi itu nonaktif dengan alasan'`.
 - [ ] **Step 2: Jalankan**, GAGAL.
-- [ ] **Step 3: Implementasi.** Dua langkah dalam satu dialog (isian, lalu pratinjau; hapus langsung pratinjau), `size="full-on-phone"`. Rename mengisi nama saja (folder induk tetap); pindah mengisi area (`Select`) dan folder (`FolderField`, dikosongkan saat area berganti) dengan nama tetap; `toPath` = folder tujuan + `/` + nama. `routerWork` tampil di bawah judul `Kerjakan di router`. Hapus lewat dialog ini, menggantikan `ConfirmDeleteDialog` lama di Berkas dan editor.
+- [ ] **Step 3: Implementasi.** Dua langkah dalam satu dialog (isian, lalu pratinjau; hapus langsung pratinjau), `size="full-on-phone"`. Rename mengisi nama saja (folder induk tetap); pindah memakai pemilih pohon berisi kedua area dengan "Folder baru di <folder>" (bukan `Select` + `FolderField`; spek §7.1) dengan nama tetap; `toPath` = folder tujuan + `/` + nama. Mengubah nama atau tujuan membuang pilihan bentrok. Pilihan massal "Timpa" memberi Nama otomatis pada baris yang tidak boleh ditimpa. `routerWork` tampil di bawah judul `Kerjakan di router`. Hapus lewat dialog ini, menggantikan `ConfirmDeleteDialog` lama di Berkas dan editor.
 - [ ] **Step 4: Jalankan** `bun run --cwd web test src/modules/countrylock-admin` dan `bun run qc check:fast`, LULUS.
 - [ ] **Step 5: Commit** `feat(countrylock): pindah, rename, dan hapus berkas serta folder`
 
@@ -423,4 +489,4 @@ test('dua berkas bertukar rujukan sekaligus tidak saling menimpa', () => {
 
 ## Cara menjalankan (sesuai aturan pemilik)
 
-Dua putaran (A lalu B), masing-masing: implementasi tanpa review per task (Task A1-A7 dan B1-B4 Sonnet, A8 dan B5 Haiku; subagent tidak boleh membuat subagent lain), satu review independen atas seluruh perubahan putaran (kesesuaian spek + skill `security-audit`, fokus: otorisasi rute baru, validasi jalur, balapan, dan unduhan publik), putaran perbaikan oleh implementer yang sama, lalu satu review atas diff perbaikan.
+Dua putaran (A lalu B), masing-masing: implementasi tanpa review per task (Task A1-A7, termasuk A4c dan A5b, dan B1-B4 Sonnet, A8 dan B5 Haiku; subagent tidak boleh membuat subagent lain), satu review independen atas seluruh perubahan putaran (kesesuaian spek + skill `security-audit`, fokus: otorisasi rute baru, validasi jalur, balapan, dan unduhan publik), putaran perbaikan oleh implementer yang sama, lalu satu review atas diff perbaikan.
