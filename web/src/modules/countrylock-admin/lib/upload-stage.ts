@@ -4,11 +4,14 @@ import {
   autoRenameClPath,
   CL_BINARY_MAX_BYTES,
   CL_FILES_MAX,
+  CL_FOLDERS_MESSAGE,
   CL_SETTINGS_FOLDER_MESSAGE,
   CL_TEXT_MAX_BYTES,
   type ClIssue,
+  exceedsFolderLimit,
   isClTextContent,
   isReservedFolderPath,
+  missingFolders,
   parentFolders,
   pathKey,
   SETTINGS_PATH,
@@ -91,22 +94,46 @@ export function stagedFolderPaths(stage: UploadStage): string[] {
   return [...found];
 }
 
+const SENT_ACTIONS: ReadonlySet<UploadAction> = new Set(['new', 'overwrite', 'rename']);
+
+/** Baris rencana ini dikirim saat Simpan. */
+export const isSent = (action: UploadAction): boolean => SENT_ACTIONS.has(action);
+
 /** Folder baru yang akan disimpan sendiri: `path` di daftar, `target` jalur yang dibuat di server. */
 export interface EmptyFolder {
   path: string;
   target: string;
+  /** Alasan tak dapat dibuat (batas folder); '' = siap disimpan. */
+  reason: string;
+}
+
+/**
+ * Menambahkan folder yang lahir karena `paths` ke `born` (folder yang sudah direncanakan lahir), bila masih dalam batas;
+ * `false` = melewati batas dan `born` tidak berubah.
+ */
+function reserveFolders(
+  born: string[],
+  paths: readonly string[],
+  folders: readonly ClFolderDto[],
+  area: FileArea,
+): boolean {
+  const next = missingFolders([...born, ...paths], folders, area);
+  if (exceedsFolderLimit(folders.length + born.length, next.length - born.length)) return false;
+  born.splice(0, born.length, ...next);
+  return true;
 }
 
 /**
  * Folder baru di daftar yang tidak berisi berkas apa pun (spek 2026-12-04 §7.7), tingkat terdalam saja karena membuat
  * folder ikut membuat induknya. Folder yang berisi baris lahir bersama berkasnya. `stage` memuat SEMUA baris, juga yang
- * sudah tersimpan.
+ * sudah tersimpan. Batas folder dihitung sesudah folder yang lahir bersama berkas menurut `plan` (berkas disimpan dulu).
  */
 export function emptyNewFolders(
   stage: UploadStage,
   files: readonly ClFileDto[],
   folders: readonly ClFolderDto[],
   area: FileArea,
+  plan: ReadonlyMap<string, UploadPlanRow>,
 ): EmptyFolder[] {
   const existing = new Set(folderList(files, folders, area).map(pathKey));
   const stored = folders.filter((folder) => folder.area === area).map((folder) => folder.path);
@@ -115,10 +142,19 @@ export function emptyNewFolders(
       !existing.has(pathKey(path)) &&
       !stage.items.some((item) => item.folder !== '' && isUnder(item.folder, path)),
   );
+  const born = missingFolders(
+    [...plan.values()].filter((row) => isSent(row.action)).map((row) => folderOf(row.target)),
+    folders,
+    area,
+  );
   return empty
     .filter((path) => !empty.some((other) => other !== path && isUnder(other, path)))
     .sort()
-    .map((path) => ({ path, target: applyFolderCasing(path, stored) }));
+    .map((path) => {
+      const target = applyFolderCasing(path, stored);
+      const fits = reserveFolders(born, [target], folders, area);
+      return { path, target, reason: fits ? '' : CL_FOLDERS_MESSAGE };
+    });
 }
 
 /** Kunci keadaan simpan sebuah folder daftar (berkas memakai id barisnya). */
@@ -173,6 +209,10 @@ export function planUploadStage(
   };
 
   const plan = new Map<string, UploadPlanRow>();
+  // Folder yang lahir bersama baris-baris sebelumnya: batas folder dihitung menurut urutan daftar.
+  const born: string[] = [];
+  const overLimit = (row: UploadPlanRow) =>
+    !reserveFolders(born, [folderOf(row.target)], folders, area);
   for (const item of stage.items) {
     const path = stagedPathOf(item);
     const key = pathKey(path);
@@ -222,6 +262,10 @@ export function planUploadStage(
     const isFolder = folderKeys.has(key);
     const twice = claimed.has(key);
     if (existing === null && !isFolder && !twice) {
+      if (overLimit(row)) {
+        row.reason = CL_FOLDERS_MESSAGE;
+        continue;
+      }
       claimed.add(key);
       row.action = 'new';
       continue;
@@ -241,7 +285,12 @@ export function planUploadStage(
     row.action = chosen === 'overwrite' && !row.canOverwrite ? 'skip' : chosen;
     if (row.action === 'rename') row.target = autoRenameClPath(cased, taken, false);
     else if (row.action === 'overwrite') row.target = existing?.path ?? cased;
-    if (row.action !== 'skip') claimed.add(pathKey(row.target));
+    if (row.action === 'skip') continue;
+    if (overLimit(row)) {
+      Object.assign(row, { action: 'error', conflict: false, reason: CL_FOLDERS_MESSAGE });
+      continue;
+    }
+    claimed.add(pathKey(row.target));
   }
   return plan;
 }

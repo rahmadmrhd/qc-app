@@ -351,3 +351,29 @@ describe('nama berkas disesuaikan saat impor', () => {
     ]);
   });
 });
+
+describe('batas 20 folder pada impor', () => {
+  const stored = (count: number) =>
+    Array.from({ length: count }, (_, index) => ({ area: 'computer' as const, path: `f${index}` }));
+  const config = JSON.stringify({
+    server: { ip: '10.0.0.2', interfaceBridge: 'br' },
+    mikrotik: { folder: 'MIKROTIK', firmware: { A: { label: 'A', file: 'a.rsc' } } },
+  });
+  const run = (
+    folders: readonly { area: 'computer' | 'router'; path: string }[],
+    existing: ReadonlySet<string> = new Set(),
+  ) => parseLegacyConfig(config, [{ path: 'a.rsc', text: '# a' }], IDS, existing, folders);
+
+  test('menambah folder melewati batas menahan impor', () => {
+    expect(run(stored(20)).blockers).toEqual([
+      'Paling banyak 20 folder: impor ini menambah 1 folder, sedangkan sudah ada 20',
+    ]);
+    expect(run(stored(19)).blockers).toEqual([]);
+  });
+
+  test('folder yang sudah ada atau berkas yang dilewati tidak dihitung', () => {
+    const full = [...stored(19), { area: 'computer' as const, path: 'mikrotik' }];
+    expect(run(full).blockers).toEqual([]);
+    expect(run(stored(20), new Set(['MIKROTIK/a.rsc'])).blockers).toEqual([]);
+  });
+});

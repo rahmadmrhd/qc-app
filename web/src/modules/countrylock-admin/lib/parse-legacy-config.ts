@@ -1,15 +1,20 @@
 import type { ImportClInput } from '@shared/contract';
 import {
+  CL_FOLDERS_MESSAGE,
   CL_SETTINGS_FOLDER_MESSAGE,
+  type ClArea,
   type ClDriver,
   type ClProfile,
   type ClSettings,
+  exceedsFolderLimit,
   isReservedFolderPath,
+  missingFolders,
   pathKey,
   sanitizeClPath,
   validateNewClPath,
 } from '@shared/countrylock-bundle';
 import { clRejectContent, clRejectName } from '@shared/countrylock-reject';
+import { folderOf } from './file-tree';
 import {
   type BrandConfig,
   ConfigError,
@@ -295,13 +300,15 @@ function scriptPlacer(
  * dengan firmware lewat nama berkas (tak peka huruf besar/kecil) dan diberi jalur `<folder>/<berkas>`; skrip yang tak
  * dirujuk firmware mana pun dilewati. `sshKeys`, `version`, dan daftar interface lama tidak dibawa (spek §5.2). IP komputer
  * tidak ada di `config.QC` dan TIDAK ditebak: admin mengisinya di halaman impor (`validateNetwork`, `withNetwork`).
- * Jalur skrip yang belum ada di draf (`existingPaths`) harus memenuhi aturan nama baru (`renames`, `blockers`).
+ * Jalur skrip yang belum ada di draf (`existingPaths`) harus memenuhi aturan nama baru (`renames`, `blockers`), dan
+ * folder yang lahir karenanya tak boleh melewati batas (`existingFolders` = folder tersimpan kedua area).
  */
 export function parseLegacyConfig(
   configText: string,
   files: readonly LegacyScriptFile[],
   brandIds: LegacyBrandIds,
   existingPaths: ReadonlySet<string> = new Set(),
+  existingFolders: readonly { area: ClArea; path: string }[] = [],
 ): LegacyParseResult {
   const { parsed, problems } = parseOrFail(configText);
   if (!parsed) return unusable(problems);
@@ -399,5 +406,19 @@ export function parseLegacyConfig(
         : defaultBrand(driver, config)),
     })),
   };
+  // Hanya berkas yang akan dibuat yang melahirkan folder; yang sudah ada dilewati server.
+  const existingKeys = new Set([...existingPaths].map(pathKey));
+  const born = missingFolders(
+    scripts
+      .filter((script) => !existingKeys.has(pathKey(script.path)))
+      .map((s) => folderOf(s.path)),
+    existingFolders,
+    'computer',
+  ).length;
+  if (exceedsFolderLimit(existingFolders.length, born)) {
+    blockers.push(
+      `${CL_FOLDERS_MESSAGE}: impor ini menambah ${born} folder, sedangkan sudah ada ${existingFolders.length}`,
+    );
+  }
   return { request: { settings, scripts, firmwares }, problems, notes, renames, blockers };
 }

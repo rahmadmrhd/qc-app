@@ -3,6 +3,7 @@ import { CL_BINARY_MAX_BYTES, CL_FILES_MAX, CL_TEXT_MAX_BYTES } from '@shared/co
 import { describe, expect, test } from 'vitest';
 import {
   buildStageRows,
+  emptyNewFolders,
   fixStage,
   moveStagedFile,
   moveStagedFolder,
@@ -364,5 +365,35 @@ describe('readStagedFiles', () => {
     const result = await read([pick('baru1.cfg'), pick('baru2.cfg'), pick('ada0.cfg')], { files });
     expect(result.items.map((item) => item.name)).toEqual(['baru1.cfg', 'ada0.cfg']);
     expect(result.skipped).toBe(1);
+  });
+});
+
+describe('batas 20 folder pada daftar unggah', () => {
+  const stored = Array.from({ length: 19 }, (_, index) => folder('router', `f${index}`));
+  const MESSAGE = 'Paling banyak 20 folder';
+
+  test('baris yang akan menambah folder melewati batas ditandai, dihitung menurut urutan daftar', () => {
+    const items = [staged('a/x.cfg'), staged('b/y.cfg'), staged('a/z.cfg'), staged('f1/w.cfg')];
+    const plan = planUploadStage(stageOf(items), [], stored, 'router');
+    expect(items.map((item) => plan.get(item.id)?.action)).toEqual(['new', 'error', 'new', 'new']);
+    expect(plan.get(items[1]?.id ?? '')?.reason).toBe(MESSAGE);
+  });
+
+  test('folder kosong dihitung sesudah folder yang lahir bersama berkas', () => {
+    const stage = stageOf([staged('a/x.cfg')], ['kosong']);
+    const plan = planUploadStage(stage, [], stored, 'router');
+    expect(emptyNewFolders(stage, [], stored, 'router', plan)).toEqual([
+      { path: 'kosong', target: 'kosong', reason: MESSAGE },
+    ]);
+    const alone = stageOf([], ['kosong', 'lain']);
+    expect(
+      emptyNewFolders(
+        alone,
+        [],
+        stored,
+        'router',
+        planUploadStage(alone, [], stored, 'router'),
+      ).map((entry) => entry.reason),
+    ).toEqual(['', MESSAGE]);
   });
 });

@@ -56,6 +56,8 @@ export interface UploadTreeProps {
   usageOf: (existing: ClFileDto) => string;
   /** Peringatan yang ditampilkan di bawah baris berkas. */
   warningsOf: (item: StagedFile) => string[];
+  /** Alasan folder baru yang kosong tak dapat dibuat; '' = tidak ada. */
+  folderReason: (path: string) => string;
   saving: boolean;
   editing: UploadEditing | null;
   drag: StageDrag | null;
@@ -324,6 +326,9 @@ function UploadRow({
           )}
         </div>
         {row.kind === 'file' && !done ? <PlanLine {...props} item={row.item} /> : null}
+        {row.kind === 'folder' && !done && props.folderReason(row.path) !== '' ? (
+          <p className="text-xs text-destructive-text">{props.folderReason(row.path)}</p>
+        ) : null}
         {run?.status === 'sending' ? (
           <UploadProgress phase="uploading" fraction={run.fraction} />
         ) : null}

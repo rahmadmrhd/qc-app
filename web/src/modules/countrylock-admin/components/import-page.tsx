@@ -20,7 +20,7 @@ import {
   withNetwork,
 } from '../lib/parse-legacy-config';
 import { mergeImportResults, splitImport } from '../lib/split-import';
-import { filesQueryOptions, useRunImport } from '../queries';
+import { filesQueryOptions, foldersQueryOptions, useRunImport } from '../queries';
 import { BrandField } from './brand-field';
 
 const FORM_ID = 'cl-import-form';
@@ -92,6 +92,8 @@ export function ImportPage({ onCancel }: ImportPageProps) {
     () => new Set((files.data ?? []).filter((file) => !file.removed).map((file) => file.path)),
     [files.data],
   );
+  // Folder tersimpan menentukan sisa tempat (batas jumlah folder).
+  const folders = useQuery(foldersQueryOptions());
   const parsed = useMemo(
     () =>
       configText === null
@@ -101,13 +103,15 @@ export function ImportPage({ onCancel }: ImportPageProps) {
             scripts,
             { mikrotik: mikrotikBrand ?? '', ubiquiti: ubiquitiBrand ?? '' },
             existing,
+            folders.data,
           ),
-    [configText, scripts, mikrotikBrand, ubiquitiBrand, existing],
+    [configText, scripts, mikrotikBrand, ubiquitiBrand, existing, folders.data],
   );
   const request = parsed?.request ?? null;
   // Sesudah ada laporan, draf sudah memuat hasil impor ini: penyesuaian nama tak lagi dihitung ulang untuk ditampilkan.
   const names = report === null ? parsed : null;
-  const held = files.data === undefined || (parsed?.blockers.length ?? 0) > 0;
+  const held =
+    files.data === undefined || folders.data === undefined || (parsed?.blockers.length ?? 0) > 0;
   // Jaringan komputer tidak ada di config.QC dan tidak ditebak: admin wajib mengisinya (keputusan pemilik 2026-11-28).
   const [computerIp, setComputerIp] = useState('');
   const [prefix, setPrefix] = useState('');
@@ -361,14 +365,17 @@ export function ImportPage({ onCancel }: ImportPageProps) {
           </Alert>
         ) : null}
 
-        {files.isLoadingError ? (
+        {files.isLoadingError || folders.isLoadingError ? (
           <Alert color="destructive">
             <AlertDescription className="flex flex-wrap items-center gap-2">
               Daftar berkas draf tidak dapat dimuat, jadi impor belum bisa dijalankan.
               <ActionButton
                 action="refresh"
                 label="Coba lagi"
-                onClick={() => void files.refetch()}
+                onClick={() => {
+                  void files.refetch();
+                  void folders.refetch();
+                }}
               />
             </AlertDescription>
           </Alert>
@@ -392,7 +399,7 @@ export function ImportPage({ onCancel }: ImportPageProps) {
               <Alert color="destructive">
                 <AlertDescription>
                   <p className="font-medium">
-                    Impor ditahan sampai nama ini dibereskan di config.QC atau di draf:
+                    Impor ditahan sampai hal ini dibereskan di config.QC atau di draf:
                   </p>
                   <MessageList items={names.blockers.map((text) => ({ text }))} />
                 </AlertDescription>

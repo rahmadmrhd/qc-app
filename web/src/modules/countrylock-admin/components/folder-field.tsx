@@ -12,6 +12,7 @@ import {
   folderClash,
   folderList,
   folderProblem,
+  folderRoomProblem,
   treeGuides,
 } from '../lib/file-tree';
 import { AREA_LABELS } from '../lib/labels';
@@ -96,11 +97,15 @@ export function FolderField({
   });
 
   const isNewTerm = typed !== '' && !all.some((path) => pathKey(path) === query);
-  const termProblem = isNewTerm ? folderProblem(files.data ?? [], typed) : null;
+  const roomProblem = (path: string) =>
+    folderRoomProblem(folders.data ?? [], area, path, extraFolders);
+  const termProblem = isNewTerm
+    ? (folderProblem(files.data ?? [], typed) ?? roomProblem(typed))
+    : null;
   const canCreate = isNewTerm && termProblem === null;
   const isNewValue = value !== '' && !existingKeys.has(pathKey(value));
   const valueProblem = isNewValue
-    ? folderProblem(files.data ?? [], value)
+    ? (folderProblem(files.data ?? [], value) ?? roomProblem(value))
     : folderClash(files.data ?? [], value);
   const problem = typed === '' ? valueProblem : termProblem;
 

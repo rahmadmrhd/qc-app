@@ -11,7 +11,13 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { ApiError } from '@/lib/api';
 import { describeError } from '@/lib/api/describe-error';
-import { type FileArea, folderList, folderProblem, joinPath } from '../lib/file-tree';
+import {
+  type FileArea,
+  folderList,
+  folderProblem,
+  folderRoomProblem,
+  joinPath,
+} from '../lib/file-tree';
 import { AREA_OPTIONS } from '../lib/labels';
 import { filesQueryOptions, foldersQueryOptions, useCreateClFolder } from '../queries';
 import { FolderField } from './folder-field';
@@ -71,7 +77,8 @@ export function NewFolderDialog({
     const problem =
       nameProblem(base) ??
       folderProblem(files.data ?? [], path) ??
-      (known.some((other) => pathKey(other) === pathKey(path)) ? 'Folder sudah ada' : null);
+      (known.some((other) => pathKey(other) === pathKey(path)) ? 'Folder sudah ada' : null) ??
+      folderRoomProblem(folders.data ?? [], area, path);
     setNameError(problem);
     setError(null);
     if (problem !== null) return;

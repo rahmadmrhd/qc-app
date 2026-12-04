@@ -851,3 +851,24 @@ describe('UploadDialog: menutup selagi ada yang belum disimpan', () => {
     expect(screen.queryByRole('alertdialog', { name: TITLE })).toBeNull();
   });
 });
+
+describe('UploadDialog: batas 20 folder', () => {
+  test('folder baru dan berkas yang akan melewati batas menampilkan alasan dan tidak dikirim', async () => {
+    folders = Array.from({ length: 20 }, (_, index) => ({
+      id: `f${index}`,
+      area: 'router' as const,
+      path: `f${index}`,
+      updatedAt: '2026-12-04T01:00:00.000Z',
+    }));
+    const dialog = await open();
+    await userEvent.upload(inputs(dialog, true)[0] as HTMLElement, [inFolder('baru/a.cfg')]);
+    await waitFor(() => expect(paths(dialog)).toContain('baru/a.cfg'));
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Folder baru' }));
+    await userEvent.click(within(dialog).getByRole('button', { name: 'OK' }));
+    const message = 'Paling banyak 20 folder';
+    expect(within(row(dialog, 'baru/a.cfg')).getByText(message)).toBeTruthy();
+    expect(within(row(dialog, 'folder-baru/')).getByText(message)).toBeTruthy();
+    const save = within(dialog).getByRole('button', { name: /^Simpan/ }) as HTMLButtonElement;
+    expect(save.disabled).toBe(true);
+  });
+});

@@ -46,6 +46,7 @@ import {
   fixedPathOf,
   fixStage,
   folderRunKey,
+  isSent,
   isUnder,
   moveStagedFile,
   moveStagedFolder,
@@ -127,8 +128,6 @@ const SUMMARY: readonly { action: UploadAction; label: string }[] = [
   { action: 'error', label: 'bermasalah' },
 ];
 
-const SENT: ReadonlySet<UploadAction> = new Set(['new', 'overwrite', 'rename']);
-
 /** Catatan hasil satu baris; jalur akhir dari server disebut bila berbeda dari tempatnya di daftar. */
 function doneNote(action: UploadAction, saved: ClFileDto, listed: string): string {
   const elsewhere = saved.path !== listed;
@@ -197,12 +196,12 @@ function UploadSession({
   const staged = stagedFolderPaths(stage);
 
   const queue = ready
-    ? pending.items.filter((item) => SENT.has(plan.get(item.id)?.action ?? 'skip'))
+    ? pending.items.filter((item) => isSent(plan.get(item.id)?.action ?? 'skip'))
     : [];
-  const newFolders = emptyNewFolders(stage, allFiles, allFolders, area).filter(
+  const newFolders = emptyNewFolders(stage, allFiles, allFolders, area, plan).filter(
     (folder) => runs.get(folderRunKey(folder.path))?.status !== 'done',
   );
-  const folderQueue = ready ? newFolders : [];
+  const folderQueue = ready ? newFolders.filter((folder) => folder.reason === '') : [];
   const total = queue.length + folderQueue.length;
   const sendKeys = [
     ...queue.map((item) => item.id),
@@ -525,7 +524,7 @@ function UploadSession({
     const run = runs.get(item.id);
     const row = plan.get(item.id);
     const target =
-      run?.status === 'done' ? run.path : row && SENT.has(row.action) ? row.target : null;
+      run?.status === 'done' ? run.path : row && isSent(row.action) ? row.target : null;
     return target === null ? [] : caseOnlyRefWarnings(draft.data?.issues ?? [], target);
   };
 
@@ -628,9 +627,11 @@ function UploadSession({
       return total === 0 ? '' : `${total} ${label}`;
     });
     const waiting = newFolders.filter(
-      (folder) => runs.get(folderRunKey(folder.path))?.status !== 'failed',
+      (folder) => folder.reason === '' && runs.get(folderRunKey(folder.path))?.status !== 'failed',
     ).length;
     if (waiting > 0) counts.push(`${waiting} folder baru`);
+    const refused = newFolders.filter((folder) => folder.reason !== '').length;
+    if (refused > 0) counts.push(`${refused} folder bermasalah`);
     if (done > 0) counts.push(`${done} tersimpan`);
     const stuck = [
       ...pending.items.map((item) => item.id),
@@ -814,6 +815,9 @@ function UploadSession({
                 runs={runs}
                 usageOf={usageOf}
                 warningsOf={warningsOf}
+                folderReason={(path) =>
+                  newFolders.find((folder) => folder.path === path)?.reason ?? ''
+                }
                 saving={saving}
                 editing={editing}
                 drag={drag.drag}

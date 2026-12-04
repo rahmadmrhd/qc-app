@@ -54,15 +54,21 @@ const RESULT: ImportClResult = {
 const onBack = vi.fn();
 /** Jalur berkas yang sudah ada di draf server. */
 let existing: string[];
+/** Jumlah folder komputer yang sudah tersimpan di server. */
+let storedFolders: number;
+const folderList = () =>
+  Array.from({ length: storedFolders }, (_, index) => ({ area: 'computer', path: `f${index}` }));
 
 beforeEach(() => {
   existing = [];
+  storedFolders = 0;
   installIntersectionObserver();
   onBack.mockReset();
   apiMock.mockReset();
   apiMock.mockImplementation(async (id: string, input: Record<string, unknown>) => {
     if (id === 'clImport.run') return RESULT;
     if (id === 'clFiles.list') return existing.map((path) => ({ id: path, path, removed: false }));
+    if (id === 'clFolders.list') return folderList();
     if (id === 'clBrands.options') return brandOptionsReply(input);
     throw new Error(`api tak terduga: ${id}`);
   });
@@ -209,7 +215,7 @@ describe('ImportPage', () => {
         return { filesCreated: 60, filesSkipped: 0, firmwaresLinked: 0, issues: [] };
       }
       if (id === 'clBrands.options') return brandOptionsReply(input);
-      if (id === 'clFiles.list') return [];
+      if (id === 'clFiles.list' || id === 'clFolders.list') return [];
       throw new Error(`api tak terduga: ${id}`);
     });
     await page();
@@ -246,7 +252,7 @@ describe('ImportPage', () => {
         };
       }
       if (id === 'clBrands.options') return brandOptionsReply(input);
-      if (id === 'clFiles.list') return [];
+      if (id === 'clFiles.list' || id === 'clFolders.list') return [];
       throw new Error(`api tak terduga: ${id}`);
     });
     await page();
@@ -354,6 +360,14 @@ describe('ImportPage: nama berkas disesuaikan', () => {
     await read(['a-b.rsc', 'a b.rsc']);
     expect(await screen.findByText(/Impor ditahan/)).toBeTruthy();
     expect(screen.getByText(/"MIKROTIK\/a-b\.rsc" dan "MIKROTIK\/a b\.rsc"/)).toBeTruthy();
+    await fillAll();
+    expect(importButton().disabled).toBe(true);
+  });
+
+  test('folder yang akan melewati batas menahan impor', async () => {
+    storedFolders = 20;
+    await read(['a.rsc']);
+    expect(await screen.findByText(/Paling banyak 20 folder: impor ini menambah 1/)).toBeTruthy();
     await fillAll();
     expect(importButton().disabled).toBe(true);
   });

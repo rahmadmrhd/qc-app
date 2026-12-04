@@ -1,9 +1,12 @@
 import type { ClFileDto, ClFolderDto } from '@shared/contract';
 import {
   areaOfRole,
+  CL_FOLDERS_MESSAGE,
   CL_SETTINGS_FOLDER_MESSAGE,
   type ClArea,
+  exceedsFolderLimit,
   isReservedFolderPath,
+  missingFolders,
   parentFolders,
   pathKey,
   SETTINGS_PATH,
@@ -224,6 +227,21 @@ export function folderProblem(files: readonly ClFileDto[], path: string): string
     (isReservedFolderPath(path) ? CL_SETTINGS_FOLDER_MESSAGE : null) ??
     folderClash(files, path)
   );
+}
+
+/**
+ * Alasan folder `path` tak boleh ditambahkan karena batas jumlah folder (spek 2026-12-04 §7.1), atau `null`. `waiting` =
+ * folder yang sudah menunggu dibuat dan ikut memakai tempat.
+ */
+export function folderRoomProblem(
+  folders: readonly ClFolderDto[],
+  area: FileArea,
+  path: string,
+  waiting: readonly string[] = [],
+): string | null {
+  const before = missingFolders(waiting, folders, area).length;
+  const added = missingFolders([...waiting, path], folders, area).length - before;
+  return exceedsFolderLimit(folders.length + before, added) ? CL_FOLDERS_MESSAGE : null;
 }
 
 /**

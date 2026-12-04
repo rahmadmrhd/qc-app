@@ -539,3 +539,30 @@ describe('FilesPage', () => {
     expect(fieldValue(await screen.findByRole('alertdialog'), 'Area')).toBe('Komputer');
   });
 });
+
+describe('FilesPage: batas 20 folder', () => {
+  const full = () => {
+    folders = Array.from({ length: 20 }, (_, index) => folder('computer', `f${index}`));
+  };
+
+  test('dialog Folder baru menolak sebelum mengirim', async () => {
+    full();
+    await page();
+    await userEvent.click(await screen.findByRole('button', { name: 'Folder baru' }));
+    const dialog = await screen.findByRole('alertdialog');
+    await userEvent.type(within(dialog).getByLabelText(/^Nama/), 'baru');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Buat' }));
+    expect(await within(dialog).findByText('Paling banyak 20 folder')).toBeTruthy();
+    expect(apiMock.mock.calls.some((call) => call[0] === 'clFolders.create')).toBe(false);
+  });
+
+  test('field Folder tidak menawarkan folder baru dan menyebut alasannya', async () => {
+    full();
+    await page();
+    await userEvent.click(await screen.findByRole('button', { name: 'Skrip baru' }));
+    const dialog = await screen.findByRole('alertdialog');
+    await userEvent.type(within(dialog).getByRole('combobox', { name: 'Folder' }), 'zzz');
+    expect(await screen.findByText('Paling banyak 20 folder')).toBeTruthy();
+    expect(screen.queryByRole('option', { name: /Folder "zzz"/ })).toBeNull();
+  });
+});
