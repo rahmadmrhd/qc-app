@@ -18,6 +18,7 @@ import { backfillFirmwareBrands } from '@server/modules/countrylock/brand-backfi
 import { seedCountryLockFirmwares } from '@server/modules/countrylock/seed';
 import { upgradeCountryLockSettings } from '@server/modules/countrylock/settings-upgrade';
 import { drainVisitRecordings } from '@server/modules/dashboard/share-visits';
+import { createLdapDirectory } from '@server/modules/ldap/client';
 import { closeAllNotificationStreams } from '@server/modules/notification/stream-hub';
 import { createWebPushSender } from '@server/modules/notification/web-push';
 import { backfillPostelStickers } from '@server/modules/postel/stickers';
@@ -77,6 +78,16 @@ export function envFromConfig(config: Config, db: Db): Env {
     OAUTH_CLIENT_SECRET: config.oauthClientSecret,
     BUILD_SHA: config.buildSha,
     ADMIN_EMAIL: config.adminEmail,
+    AUTH_GOOGLE: config.auth.google,
+    // Membuat direktori membaca berkas CA: jalur yang salah menggagalkan start, bukan login pertama.
+    ...(config.auth.ldap === null
+      ? {}
+      : {
+          LDAP: {
+            directory: createLdapDirectory(config.auth.ldap.settings),
+            policy: config.auth.ldap.policy,
+          },
+        }),
     // Cadangan malam hanya di produksi dengan Google terkonfigurasi dan `BACKUP_ENABLED` tidak `false` (staging memakainya untuk mati; CLI pemulihan tak terpengaruh) (dev memakai basis data bersama di VPS dan tak
     // punya mariadb-dump); `parseDatabaseUrl` hanya dipakai bila dump dijalankan (URL sudah divalidasi `loadConfig`).
     BACKUP_ENABLED:
