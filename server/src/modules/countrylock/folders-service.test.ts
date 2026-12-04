@@ -78,6 +78,15 @@ beforeEach(async () => {
   env.clock.set(Date.parse('2026-12-04T00:00:00.000Z'));
 });
 
+describe('indeks cl_folders', () => {
+  test('pencarian menurut path_key saja (penjaga jalur) punya indeks', async () => {
+    const rows = await env.DB.prepare(
+      "SELECT INDEX_NAME AS name FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'cl_folders' AND SEQ_IN_INDEX = 1 AND COLUMN_NAME = 'path_key'",
+    ).all<{ name: string }>();
+    expect(rows.results.map((row) => row.name)).toEqual(['cl_folders_path_key']);
+  });
+});
+
 describe('createClFolder', () => {
   test('membuat A/B ikut membuat A', async () => {
     const folder = await create('computer', 'A/B');
