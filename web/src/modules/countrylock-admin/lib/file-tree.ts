@@ -1,5 +1,5 @@
 import type { ClFileDto } from '@shared/contract';
-import { pathKey } from '@shared/countrylock-bundle';
+import { pathKey, SETTINGS_PATH, validateClPath } from '@shared/countrylock-bundle';
 
 /** Area berkas di bundel: yang dipakai komputer (pengaturan dan skrip) dan yang dikirim ke router jump. */
 export type FileArea = 'computer' | 'router';
@@ -164,6 +164,37 @@ export function pathProblem(files: readonly ClFileDto[], path: string): string |
     }
   }
   return null;
+}
+
+/** Isian folder tanpa spasi tepi dan garis miring di ujung; kosong = akar area. */
+export function cleanFolder(folder: string): string {
+  return folder.trim().replace(/^\/+|\/+$/g, '');
+}
+
+/** Jalur berkas dari folder (sudah bersih; '' = akar area) dan nama berkas. */
+export function joinPath(folder: string, name: string): string {
+  return folder === '' ? name : `${folder}/${name}`;
+}
+
+/**
+ * Alasan berkas BARU bernama `name` dengan jalur `path` ditolak, atau `null`: nama memuat garis miring, jalur tak sah,
+ * memakai nama dokumen pengaturan, atau bentrok dengan berkas hidup (`pathProblem`).
+ */
+export function newFileProblem(
+  files: readonly ClFileDto[],
+  name: string,
+  path: string,
+): string | null {
+  if (name.includes('/') || name.includes('\\')) {
+    return 'Nama berkas tidak boleh memuat garis miring; isi folder di kolom Folder';
+  }
+  return (
+    validateClPath(path) ??
+    (pathKey(path) === pathKey(SETTINGS_PATH)
+      ? 'settings.json diatur lewat halaman Pengaturan Router'
+      : null) ??
+    pathProblem(files, path)
+  );
 }
 
 /** Alasan nama dasar berkas router sudah dipakai berkas router lain (keduanya saling menimpa di /temp), atau `null`. */

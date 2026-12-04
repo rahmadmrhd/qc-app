@@ -13,6 +13,24 @@ vi.mock('@/lib/api', async (importOriginal) => ({
   api: apiMock,
 }));
 
+vi.mock('./code-editor', () => ({
+  CodeEditor: ({
+    value,
+    onChange,
+    label,
+  }: {
+    value: string;
+    onChange?: (value: string) => void;
+    label: string;
+  }) => (
+    <textarea
+      aria-label={label}
+      value={value}
+      onChange={(event) => onChange?.(event.target.value)}
+    />
+  ),
+}));
+
 import { FilesPage } from './files-page';
 
 function file(id: string, path: string, overrides: Partial<ClFileDto> = {}): ClFileDto {
@@ -125,9 +143,10 @@ describe('FilesPage', () => {
     expect(router.state.location.pathname).toBe('/');
   });
 
-  test('Tambah berkas di sini pada folder MIKROTIK mengisi awalan dan peran skrip', async () => {
+  test('Skrip baru pada folder MIKROTIK mengisi awalan dan peran skrip', async () => {
     await page();
-    await userEvent.click(await screen.findByRole('button', { name: 'Skrip baru di MIKROTIK' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Tambah skrip di MIKROTIK' }));
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Skrip baru di MIKROTIK' }));
     const dialog = await screen.findByRole('alertdialog');
     expect((within(dialog).getByLabelText('Folder') as HTMLInputElement).value).toBe('MIKROTIK');
     await userEvent.type(within(dialog).getByLabelText(/Nama berkas/), 'baru.txt');
@@ -140,6 +159,47 @@ describe('FilesPage', () => {
         message: 'Berkas dibuat',
       }),
     );
+  });
+
+  test('area Komputer dan tiap foldernya menawarkan Skrip baru dan Unggah berkas teks', async () => {
+    await page();
+    for (const scope of ['Komputer', 'MIKROTIK', 'UBIQUITI']) {
+      await userEvent.click(
+        await screen.findByRole('button', { name: `Tambah skrip di ${scope}` }),
+      );
+      expect(await screen.findByRole('menuitem', { name: `Skrip baru di ${scope}` })).toBeTruthy();
+      expect(screen.getByRole('menuitem', { name: `Unggah berkas teks di ${scope}` })).toBeTruthy();
+      await userEvent.keyboard('{Escape}');
+    }
+  });
+
+  test('Unggah berkas teks pada folder MIKROTIK membuka dialog skrip, lalu membuka editor berkasnya', async () => {
+    const { router } = await page();
+    await userEvent.click(await screen.findByRole('button', { name: 'Tambah skrip di MIKROTIK' }));
+    await userEvent.click(
+      await screen.findByRole('menuitem', { name: 'Unggah berkas teks di MIKROTIK' }),
+    );
+    const dialog = await screen.findByRole('alertdialog');
+    expect((within(dialog).getByLabelText('Folder') as HTMLInputElement).value).toBe('MIKROTIK');
+    await userEvent.upload(
+      within(dialog).getByTestId('file-picker-input'),
+      new File([':put 1\n'], 'unggah.rsc'),
+    );
+    await waitFor(() =>
+      expect((within(dialog).getByLabelText('Isi skrip') as HTMLTextAreaElement).value).toBe(
+        ':put 1\n',
+      ),
+    );
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Simpan' }));
+    await waitFor(() =>
+      expect(apiMock).toHaveBeenCalledWith('clFiles.save', {
+        path: 'MIKROTIK/unggah.rsc',
+        role: 'script',
+        text: ':put 1\n',
+        message: 'Skrip dibuat',
+      }),
+    );
+    await waitFor(() => expect(router.state.location.pathname).toBe('/countrylock/files/n'));
   });
 
   test('area Router jump menawarkan Berkas teks dan Unggah berkas', async () => {

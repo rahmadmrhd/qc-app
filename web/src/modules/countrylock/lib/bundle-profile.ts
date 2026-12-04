@@ -1,77 +1,85 @@
 // Memilih profil Merk dan daftar firmware dari bundel aktif (`BundleDto`). Profil dikunci ke id Merk (`brandId`), sedangkan
-// `driver` ('mikrotik' | 'ubiquiti') menentukan cara inject; satu driver dapat dipakai lebih dari satu Merk. Murni: tanpa efek
-// samping, dites tersendiri.
+// `driver` ('mikrotik' | 'ubiquiti') menentukan cara inject; satu driver dapat dipakai lebih dari satu Merk. Operator
+// memilih Merk, jadi tak ada fungsi di sini yang jatuh ke "profil pertama" suatu driver. Murni: tanpa efek samping,
+// dites tersendiri.
 
 import type { BundleDto } from '@countrylock/bridge-contract';
 import type { Brand } from '@countrylock/script-template';
 import type { ClProfile } from '@shared/countrylock-bundle';
+import type { CatalogItemDto } from '@shared/desktop-catalog';
 
 type BundleLike = Pick<BundleDto, 'settings' | 'firmwares'>;
 export type BundleFirmware = BundleDto['firmwares'][number];
 
-/** Nama tampilan driver di pilihan Merk (bundel tidak membawa nama Merk, hanya id). */
+/** Nama cadangan Merk bila katalog tak mengenalnya (bundel tidak membawa nama Merk, hanya id). */
 export const DRIVER_LABEL: Record<Brand, string> = { mikrotik: 'Mikrotik', ubiquiti: 'Ubiquiti' };
 
-/** Profil berdriver `driver`, urut seperti di bundel. */
-export function profilesOf(bundle: Pick<BundleDto, 'settings'> | null, driver: Brand): ClProfile[] {
-  return (bundle?.settings.profiles ?? []).filter((profile) => profile.driver === driver);
+/** Satu pilihan Merk di desktop: Merk yang punya profil di bundel. */
+export interface ProfileChoice {
+  brandId: string;
+  driver: Brand;
+  name: string;
+}
+
+/**
+ * Pilihan Merk, satu per profil, urut menurut nama. Nama diambil dari katalog Tipe (`brand` item ber-`brandId` sama);
+ * tanpa itu nama cara inject. Nama kembar diberi akhiran ` (1)`, ` (2)` menurut urutan profil di bundel.
+ */
+export function profileChoices(
+  bundle: Pick<BundleDto, 'settings'> | null,
+  items: readonly Pick<CatalogItemDto, 'brand' | 'brandId'>[],
+): ProfileChoice[] {
+  const choices = (bundle?.settings.profiles ?? []).map((profile) => ({
+    brandId: profile.brandId,
+    driver: profile.driver,
+    name:
+      items.find((item) => item.brandId === profile.brandId)?.brand || DRIVER_LABEL[profile.driver],
+  }));
+  const total = new Map<string, number>();
+  for (const choice of choices) total.set(choice.name, (total.get(choice.name) ?? 0) + 1);
+  const used = new Map<string, number>();
+  return choices
+    .map((choice) => {
+      if (total.get(choice.name) === 1) return choice;
+      const index = (used.get(choice.name) ?? 0) + 1;
+      used.set(choice.name, index);
+      return { ...choice, name: `${choice.name} (${index})` };
+    })
+    .sort((a, b) => a.name.localeCompare(b.name, 'id', { sensitivity: 'base' }));
+}
+
+/** Profil Merk `brandId`; `null` bila belum dipilih atau bundel tak lagi memuatnya. */
+export function profileOf(
+  bundle: Pick<BundleDto, 'settings'> | null,
+  brandId: string | null,
+): ClProfile | null {
+  return bundle?.settings.profiles.find((profile) => profile.brandId === brandId) ?? null;
 }
 
 /** Driver yang punya minimal satu profil di bundel (urut: Mikrotik lalu Ubiquiti). */
 export function driversOf(bundle: Pick<BundleDto, 'settings'> | null): Brand[] {
-  return (['mikrotik', 'ubiquiti'] as const).filter(
-    (driver) => profilesOf(bundle, driver).length > 0,
+  return (['mikrotik', 'ubiquiti'] as const).filter((driver) =>
+    (bundle?.settings.profiles ?? []).some((profile) => profile.driver === driver),
   );
 }
 
 /**
- * Firmware yang dapat dipakai (punya skrip) untuk semua profil berdriver `driver`, tanpa kode ganda. Dengan `brandId`
- * (Merk Tipe terpilih) yang termasuk driver itu, hanya firmware Merk tersebut.
+ * Firmware yang dapat dipakai (punya skrip) untuk profil Merk `brandId` bercara inject `driver`, tanpa kode ganda.
+ * Kosong bila Merk belum dipilih atau tak punya profil dengan driver itu.
  */
 export function firmwaresOf(
   bundle: BundleLike | null,
   driver: Brand,
-  brandId?: string | null,
+  brandId: string | null,
 ): BundleFirmware[] {
-  if (!bundle) return [];
-  const all = profilesOf(bundle, driver);
-  const own = brandId ? all.filter((profile) => profile.brandId === brandId) : [];
-  const ids = new Set((own.length > 0 ? own : all).map((profile) => profile.brandId));
+  if (!bundle || profileOf(bundle, brandId)?.driver !== driver) return [];
   const seen = new Set<string>();
   const result: BundleFirmware[] = [];
   for (const firmware of bundle.firmwares) {
-    if (!ids.has(firmware.brandId) || firmware.scriptPath === null) continue;
+    if (firmware.brandId !== brandId || firmware.scriptPath === null) continue;
     if (seen.has(firmware.code)) continue;
     seen.add(firmware.code);
     result.push(firmware);
   }
   return result;
-}
-
-/**
- * Profil yang dipakai untuk satu inject. Urutan: Merk Tipe terpilih (`tipeBrandId`), lalu Merk pemilik firmware yang
- * dipilih manual, lalu profil pertama berdriver itu. `null` bila bundel tak punya profil untuk driver itu.
- */
-export function effectiveProfile(
-  bundle: BundleLike | null,
-  driver: Brand | null,
-  options: { tipeBrandId?: string | null; firmwareCode?: string | null } = {},
-): ClProfile | null {
-  if (!bundle || !driver) return null;
-  const candidates = profilesOf(bundle, driver);
-  const { tipeBrandId, firmwareCode } = options;
-  if (tipeBrandId) {
-    const byTipe = candidates.find((profile) => profile.brandId === tipeBrandId);
-    if (byTipe) return byTipe;
-  }
-  if (firmwareCode) {
-    const owner = bundle.firmwares.find(
-      (firmware) =>
-        firmware.code === firmwareCode &&
-        candidates.some((profile) => profile.brandId === firmware.brandId),
-    );
-    const byFirmware = owner && candidates.find((profile) => profile.brandId === owner.brandId);
-    if (byFirmware) return byFirmware;
-  }
-  return candidates[0] ?? null;
 }

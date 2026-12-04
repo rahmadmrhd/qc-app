@@ -14,6 +14,24 @@ vi.mock('@/lib/api', async (importOriginal) => ({
 let me: MeDto;
 vi.mock('@/modules/auth/use-me', () => ({ useMe: () => me }));
 
+vi.mock('./code-editor', () => ({
+  CodeEditor: ({
+    value,
+    onChange,
+    label,
+  }: {
+    value: string;
+    onChange?: (value: string) => void;
+    label: string;
+  }) => (
+    <textarea
+      aria-label={label}
+      value={value}
+      onChange={(event) => onChange?.(event.target.value)}
+    />
+  ),
+}));
+
 import { FirmwarePage } from './firmware-page';
 
 function firmware(id: string, code: string, overrides: Partial<ClFirmwareDto> = {}): ClFirmwareDto {
@@ -82,6 +100,8 @@ beforeEach(() => {
     }
     if (id === 'clFirmwares.save') return { ...firmware('fn', String(input.code)), ...input };
     if (id === 'clFirmwares.remove') return null;
+    // Daftar berkas sengaja tidak ikut memuat skrip baru: field harus menampilkannya tanpa menunggu muat ulang.
+    if (id === 'clFiles.save') return { ...file('sn', String(input.path)), text: input.text };
     throw new Error(`api tak terduga: ${id}`);
   });
 });
@@ -187,6 +207,71 @@ describe('FirmwarePage', () => {
     expect(sent.id).toBeUndefined();
     expect(sent).not.toHaveProperty('parallel');
     expect(sent).not.toHaveProperty('brand');
+  });
+
+  test('form firmware tidak punya field Urutan dan tidak mengirim sort', async () => {
+    await page();
+    await userEvent.click(await screen.findByRole('button', { name: 'Ubah AX' }));
+    const dialog = await screen.findByRole('alertdialog');
+    await within(dialog).findByLabelText(/Kode/);
+    expect(screen.queryByLabelText('Urutan')).toBeNull();
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Simpan' }));
+    await waitFor(() =>
+      expect(apiMock).toHaveBeenCalledWith('clFirmwares.save', expect.anything()),
+    );
+    const sent = apiMock.mock.calls.find((call) => call[0] === 'clFirmwares.save')?.[1];
+    expect(sent).not.toHaveProperty('sort');
+  });
+
+  /** Membuka form Ubah AX, memilih baris "Tambah Skrip", lalu menyimpan skrip baru dari dialognya. */
+  async function createScriptFromFirmwareDialog() {
+    await page();
+    await userEvent.click(await screen.findByRole('button', { name: 'Ubah AX' }));
+    const dialog = await screen.findByRole('alertdialog');
+    await userEvent.click(within(dialog).getByRole('combobox', { name: 'Skrip' }));
+    await userEvent.click(await screen.findByRole('option', { name: 'Tambah Skrip' }));
+    const draft = await screen.findByRole('alertdialog', { name: 'Skrip baru' });
+    await userEvent.type(within(draft).getByLabelText('Folder'), 'MIKROTIK');
+    await userEvent.type(within(draft).getByLabelText(/^Nama/), 'ax.rsc');
+    await userEvent.type(within(draft).getByLabelText('Isi skrip'), ':put 1');
+    await userEvent.click(within(draft).getByRole('button', { name: 'Simpan' }));
+    await waitFor(() =>
+      expect(screen.queryByRole('alertdialog', { name: 'Skrip baru' })).toBeNull(),
+    );
+    return dialog;
+  }
+
+  const callsOf = (id: string) => apiMock.mock.calls.filter((call) => call[0] === id);
+
+  test('Tambah Skrip dari dialog firmware menyimpan skrip lalu langsung memilihnya', async () => {
+    const dialog = await createScriptFromFirmwareDialog();
+    expect(callsOf('clFiles.save')).toEqual([
+      [
+        'clFiles.save',
+        { path: 'MIKROTIK/ax.rsc', role: 'script', text: ':put 1', message: 'Skrip dibuat' },
+      ],
+    ]);
+    // Menyimpan skrip tidak ikut menyimpan firmware (dialog skrip berada di luar form firmware).
+    expect(callsOf('clFirmwares.save')).toHaveLength(0);
+    expect(
+      (within(dialog).getByRole('combobox', { name: 'Skrip' }) as HTMLInputElement).value,
+    ).toBe('MIKROTIK/ax.rsc');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Simpan' }));
+    await waitFor(() =>
+      expect(apiMock).toHaveBeenCalledWith(
+        'clFirmwares.save',
+        expect.objectContaining({ id: 'f2', scriptPath: 'MIKROTIK/ax.rsc' }),
+      ),
+    );
+  });
+
+  test('membatalkan dialog firmware sesudahnya tidak menghapus skrip', async () => {
+    const dialog = await createScriptFromFirmwareDialog();
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Batal' }));
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+    expect(callsOf('clFiles.save')).toHaveLength(1);
+    expect(callsOf('clFiles.remove')).toHaveLength(0);
+    expect(callsOf('clFirmwares.save')).toHaveLength(0);
   });
 
   test('Merk wajib: tanpa Merk terpilih tidak ada panggilan simpan', async () => {

@@ -1,6 +1,5 @@
 import type { QcBridge } from '@countrylock/bridge-contract';
 import { bundleBlockerOf } from '@countrylock/bundle-hold';
-import type { Brand } from '@countrylock/script-template';
 import { canInject } from '@countrylock/session-machine';
 import { ClipboardList, KeyRound, RefreshCw, TriangleAlert } from 'lucide-react';
 import { useEffect, useState } from 'react';
@@ -26,13 +25,14 @@ import { Label } from '@/components/ui/label';
 import { isAuthenticated } from '@/modules/auth/session';
 import { AUTO_INJECT_WARNING } from '../lib/auto-inject';
 import { bundleErrorMessage } from '../lib/bundle-messages';
-import { DRIVER_LABEL, driversOf, firmwaresOf } from '../lib/bundle-profile';
-import { tipeBrandIdOf, tipeOptionsFor } from '../lib/type-firmware';
+import { driversOf, firmwaresOf, profileChoices } from '../lib/bundle-profile';
+import { tipeOptionsFor } from '../lib/type-firmware';
 import { useCatalog } from '../use-catalog';
 import { useCountryLock } from '../use-country-lock';
 import { useDraftRows } from '../use-draft-rows';
 import { useInjectTarget } from '../use-inject-target';
 import { useMulti } from '../use-multi';
+import { useMultiBrand } from '../use-multi-brand';
 import { BundleEmptyState } from './bundle-empty-state';
 import { BundleSyncDialog } from './bundle-sync-dialog';
 import { CatalogSyncButton } from './catalog-sync-button';
@@ -82,6 +82,7 @@ export function CountryLockPage({
     state,
     bundle,
     bundleStatus,
+    brandId,
     profile,
     info,
     tipe,
@@ -108,6 +109,11 @@ export function CountryLockPage({
   }, [multiRunning]);
   // Katalog offline dibaca sekali dan dipakai dropdown Tipe, BU, dan Lokasi di form.
   const catalog = useCatalog(bridge);
+  const multiBrand = useMultiBrand(
+    bundle,
+    catalog.snapshot?.catalog ?? null,
+    activeMode === 'multi',
+  );
   const target = useInjectTarget(catalog.snapshot?.catalog ?? null, tipe?.id ?? null);
   // Tipe hanya ada bila katalog aktif di build ini; tanpa itu Merk dan Firmware dipilih manual seperti biasa.
   const showTipe = catalog.supported && catalog.status?.state !== 'disabled';
@@ -115,7 +121,7 @@ export function CountryLockPage({
   const showTarget = showTipe;
   // Semua field yang berlaku wajib terisi sebelum inject, termasuk Auto Inject (keputusan pemilik 2026-11-18).
   const missing = [
-    state.brand === null ? 'Merk' : null,
+    brandId === null ? 'Merk' : null,
     showTipe && tipe === null ? 'Tipe' : null,
     !state.firmwareCode ? 'Firmware' : null,
     showTarget && target.buId === '' ? 'Business Unit' : null,
@@ -133,6 +139,7 @@ export function CountryLockPage({
   function chooseMode(next: 'single' | 'multi') {
     // Auto Inject mode tunggal tak boleh tetap menyala di balik tampilan Multi.
     if (next === 'multi' && state.autoInject) actions.toggleAuto(false);
+    if (next === 'single') multiBrand.close();
     setMode(next);
   }
 
@@ -140,13 +147,14 @@ export function CountryLockPage({
     return <p className="p-4 text-sm text-muted-foreground">Memuat bundel Country Lock...</p>;
   }
 
-  const drivers = driversOf(bundle);
-  const brandConfig = state.brand ? profile : null;
   const deviceIp = profile?.modes.single.ip ?? '';
-  const missingDeviceIp = brandConfig !== null && deviceIp === '';
+  const missingDeviceIp = profile !== null && deviceIp === '';
   const syncError = bundleStatus && bundle ? bundleErrorMessage(bundleStatus) : null;
   const catalogItems = catalog.snapshot?.catalog.items ?? [];
-  const tipeItems = tipeOptionsFor(catalogItems, state.brand, bundle);
+  // Pilihan Merk = Merk yang punya profil di bundel; Tipe dan Firmware mengikuti Merk terpilih.
+  const brandChoices = profileChoices(bundle, catalogItems);
+  const tipeItems = tipeOptionsFor(catalogItems, profile);
+  const firmwareChoices = profile ? firmwaresOf(bundle, profile.driver, profile.brandId) : [];
   // Firmware dikunci hanya bila Tipe terpilih punya firmware yang ada di bundel (aplikasi lama).
   const firmwareLocked = tipe?.application.ok === true;
   const catalogReady = catalog.snapshot !== null;
@@ -240,6 +248,7 @@ export function CountryLockPage({
               bundle={bundle}
               catalog={catalog.snapshot?.catalog ?? null}
               multi={multi}
+              merk={multiBrand}
               injectBlocker={
                 // Draft masih dimuat: alasan draft belum berarti, tetapi kunci unduhan tetap harus terlihat
                 // (Mulai ikut nonaktif karenanya).
@@ -256,18 +265,22 @@ export function CountryLockPage({
                 <div
                   className={showTipe ? 'grid gap-4 sm:grid-cols-3' : 'grid gap-4 sm:grid-cols-2'}
                 >
-                  <Select
+                  <LinkField
                     id="country-lock-brand"
                     required
                     label="Merk"
-                    placeholder="Pilih merk"
-                    value={state.brand ?? ''}
-                    options={drivers.map((driver) => ({
-                      value: driver,
-                      label: DRIVER_LABEL[driver],
+                    placeholder={brandChoices.length === 0 ? 'Belum ada profil Merk' : 'Pilih merk'}
+                    value={brandId}
+                    options={brandChoices.map((choice) => ({
+                      id: choice.brandId,
+                      label: choice.name,
                     }))}
-                    onValueChange={(value) => actions.select(value as Brand, null)}
-                    disabled={state.injecting}
+                    // Mengosongkan field tidak membuang pilihan: Merk hanya diganti, tak dilepas.
+                    onChange={(id) => {
+                      if (id !== null && id !== brandId) actions.select(id, null);
+                    }}
+                    localFilter
+                    disabled={state.injecting || brandChoices.length === 0}
                   />
                   {showTipe ? (
                     <LinkField
@@ -275,7 +288,7 @@ export function CountryLockPage({
                       required
                       label="Tipe"
                       placeholder={
-                        !brandConfig
+                        !profile
                           ? 'Pilih merk dulu'
                           : tipeItems.length === 0
                             ? 'Belum ada Tipe di katalog'
@@ -287,24 +300,21 @@ export function CountryLockPage({
                         actions.selectTipe(tipeItems.find((item) => item.id === id) ?? null)
                       }
                       localFilter
-                      disabled={!brandConfig || state.injecting || tipeItems.length === 0}
+                      disabled={!profile || state.injecting || tipeItems.length === 0}
                     />
                   ) : null}
                   <Select
                     id="country-lock-firmware"
                     required
                     label="Firmware"
-                    placeholder={brandConfig ? 'Pilih firmware' : 'Pilih merk dulu'}
+                    placeholder={profile ? 'Pilih firmware' : 'Pilih merk dulu'}
                     value={state.firmwareCode ?? ''}
-                    options={(state.brand
-                      ? firmwaresOf(bundle, state.brand, tipeBrandIdOf(tipe))
-                      : []
-                    ).map((firmware) => ({
+                    options={firmwareChoices.map((firmware) => ({
                       value: firmware.code,
                       label: firmware.label || firmware.code,
                     }))}
-                    onValueChange={(value) => state.brand && actions.select(state.brand, value)}
-                    disabled={!brandConfig || state.injecting || firmwareLocked}
+                    onValueChange={(value) => brandId && actions.select(brandId, value)}
+                    disabled={!profile || state.injecting || firmwareLocked}
                   />
                 </div>
                 {showTarget ? (
@@ -392,7 +402,7 @@ export function CountryLockPage({
                     variant="outline"
                     color="primary"
                     onClick={actions.openCredentials}
-                    disabled={!brandConfig}
+                    disabled={!profile}
                   >
                     <KeyRound />
                     Kredensial

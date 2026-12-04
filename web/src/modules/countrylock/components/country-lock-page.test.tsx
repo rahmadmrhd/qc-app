@@ -5,11 +5,11 @@ import type {
   QcBridge,
 } from '@countrylock/bridge-contract';
 import type { ClProfile } from '@shared/countrylock-bundle';
-import type { CatalogItemDto } from '@shared/desktop-catalog';
+import type { CatalogItemDto, DesktopCatalogDto } from '@shared/desktop-catalog';
 import { act, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { pickSelect } from '@/test/link-field';
+import { linkOptionNames, pickLink, pickSelect } from '@/test/link-field';
 import {
   createFakeBridge,
   createFakeBundle,
@@ -82,6 +82,34 @@ function mikrotikTipe(patch: Partial<CatalogItemDto>): CatalogItemDto {
     stickerPhotos: [],
     ...patch,
   } as CatalogItemDto;
+}
+
+const CATALOG_AT = '2026-11-18T10:00:00.000Z';
+
+/** Katalog yang memberi nama dua Merk berdriver Mikrotik. */
+const NAMED: DesktopCatalogDto = {
+  version: 1,
+  items: [
+    mikrotikTipe({ id: 'c1', brand: 'Router A', brandId: FAKE_MIKROTIK_BRAND_ID, model: 'RB-1' }),
+    mikrotikTipe({ id: 'c2', brand: 'Router B', brandId: SECOND_BRAND, model: 'RB-2' }),
+  ],
+  businessUnits: [],
+  locations: [],
+  stickerTypes: [],
+  stickers: [],
+  files: [],
+};
+
+const namedCatalog: FakeOverrides['catalog'] = {
+  get: async () => ({ catalog: NAMED, syncedAt: CATALOG_AT }),
+  status: async () => ({ state: 'ok', itemCount: 2, syncedAt: CATALOG_AT, error: null }),
+};
+
+/** Perangkat yang hanya terbaca dengan kredensial Merk pertama. */
+async function onlyAdminReads(request: DeviceRequest) {
+  return request.username === 'admin'
+    ? { ok: true as const, info: { model: 'M', serial: 'LAMA1', country: 'id' } }
+    : { ok: false as const, error: 'UNAVAILABLE' as const, message: 'belum siap' };
 }
 
 /** Promise yang diselesaikan dari luar (menahan `inject.run` agar dialog progres dapat diperiksa). */
@@ -386,7 +414,7 @@ describe('useCountryLock', () => {
       await vi.advanceTimersByTimeAsync(0);
     });
     expect(result.current.bundle).not.toBeNull();
-    act(() => result.current.actions.select('mikrotik', 'AC'));
+    act(() => result.current.actions.select(FAKE_MIKROTIK_BRAND_ID, 'AC'));
 
     await act(async () => {
       await vi.advanceTimersByTimeAsync(3000);
@@ -402,7 +430,7 @@ describe('useCountryLock', () => {
     expect(reads).toBe(readsAtUnmount);
   });
 
-  test('inject mengirim brandId Merk Tipe terpilih dan memakai kredensial profil Merk itu', async () => {
+  test('inject mengirim brandId Merk terpilih dan memakai kredensial profil Merk itu', async () => {
     const base = createFakeBundle();
     const second = {
       ...(base.settings.profiles[0] as ClProfile),
@@ -421,7 +449,7 @@ describe('useCountryLock', () => {
     const bridge = createFakeBridge({ bundle: { get: async () => bundle } });
     const { result } = renderHook(() => useLockWithDraft(bridge));
     await waitFor(() => expect(result.current.bundle).not.toBeNull());
-    act(() => result.current.actions.select('mikrotik', null));
+    act(() => result.current.actions.select('brand-mikrotik-2', null));
     act(() =>
       result.current.actions.selectTipe({
         id: 't1',
@@ -446,7 +474,7 @@ describe('useCountryLock', () => {
     });
   });
 
-  test('kredensial bawaan mengikuti profil efektif: Tipe dilepas dan firmware manual Merk kedua', async () => {
+  test('kredensial bawaan mengikuti Merk terpilih; ketikan Merk lama tidak terbawa', async () => {
     const bridge = createFakeBridge({ bundle: { get: async () => twoMikrotik() } });
     const { result } = renderHook(() => useLockWithDraft(bridge));
     await waitFor(() => expect(result.current.bundle).not.toBeNull());
@@ -457,42 +485,58 @@ describe('useCountryLock', () => {
       return value;
     };
 
-    act(() => result.current.actions.select('mikrotik', null));
+    act(() => result.current.actions.select(FAKE_MIKROTIK_BRAND_ID, null));
     expect(username()).toBe('admin');
-    // A -> B -> A lewat Tipe.
-    act(() => result.current.actions.selectTipe(mikrotikTipe({ brandId: SECOND_BRAND })));
-    expect(username()).toBe('op2');
-    act(() => result.current.actions.selectTipe(null));
-    act(() => result.current.actions.select('mikrotik', null));
-    expect(username()).toBe('admin');
-    // Firmware manual yang hanya dimiliki Merk kedua.
-    act(() => result.current.actions.select('mikrotik', 'ZZ'));
+    act(() => result.current.actions.submitCredentials('milik-operator', 'rahasia'));
+    act(() => result.current.actions.select(SECOND_BRAND, null));
     expect(result.current.profile?.brandId).toBe(SECOND_BRAND);
     expect(username()).toBe('op2');
-    act(() => result.current.actions.select('mikrotik', 'WA'));
+    act(() => result.current.actions.select(FAKE_MIKROTIK_BRAND_ID, null));
     expect(username()).toBe('admin');
   });
 
-  test('Tipe yang firmwarenya belum diisi tetap memakai profil, kredensial, dan firmware Merknya', async () => {
+  test('Tipe yang firmwarenya belum diisi tetap memakai profil dan kredensial Merk terpilih', async () => {
     const bridge = createFakeBridge({ bundle: { get: async () => twoMikrotik() } });
     const { result } = renderHook(() => useLockWithDraft(bridge));
     await waitFor(() => expect(result.current.bundle).not.toBeNull());
-    act(() => result.current.actions.select('mikrotik', null));
+    act(() => result.current.actions.select(SECOND_BRAND, null));
     act(() =>
       result.current.actions.selectTipe(mikrotikTipe({ brandId: SECOND_BRAND, firmware: '' })),
     );
+    expect(result.current.tipe?.application.ok).toBe(false);
     expect(result.current.profile?.brandId).toBe(SECOND_BRAND);
     act(() => result.current.actions.openCredentials());
     expect(result.current.credentialPrompt?.username).toBe('op2');
+  });
+
+  test('ganti Merk berdriver sama membuang Tipe dan serial perangkat lama; Tipe Merk lain ditolak', async () => {
+    const bridge = createFakeBridge({
+      bundle: { get: async () => twoMikrotik() },
+      device: { readInfo: onlyAdminReads },
+    });
+    const { result } = renderHook(() => useLockWithDraft(bridge));
+    await waitFor(() => expect(result.current.bundle).not.toBeNull());
+    act(() => result.current.actions.select(FAKE_MIKROTIK_BRAND_ID, null));
+    act(() => result.current.actions.selectTipe(mikrotikTipe({})));
+    expect(result.current.tipe).not.toBeNull();
+    await waitFor(() => expect(result.current.state.serial).toBe('LAMA1'));
+
+    act(() => result.current.actions.select(SECOND_BRAND, null));
+    expect(result.current.tipe).toBeNull();
+    expect(result.current.state.firmwareCode).toBeNull();
+    expect(result.current.state.serial).toBe('');
+    expect(result.current.info).toBeNull();
+    act(() => result.current.actions.selectTipe(mikrotikTipe({ brandId: FAKE_MIKROTIK_BRAND_ID })));
+    expect(result.current.tipe).toBeNull();
   });
 
   test('kredensial ketikan operator bertahan selama profilnya sama', async () => {
     const bridge = createFakeBridge();
     const { result } = renderHook(() => useLockWithDraft(bridge));
     await waitFor(() => expect(result.current.bundle).not.toBeNull());
-    act(() => result.current.actions.select('mikrotik', 'AC'));
+    act(() => result.current.actions.select(FAKE_MIKROTIK_BRAND_ID, 'AC'));
     act(() => result.current.actions.submitCredentials('milik-operator', 'rahasia'));
-    act(() => result.current.actions.select('mikrotik', 'WA'));
+    act(() => result.current.actions.select(FAKE_MIKROTIK_BRAND_ID, 'WA'));
     bridge.setBundle(createFakeBundle({ number: 2 }));
     act(() => bridge.emitBundle({ state: 'ok', activeNumber: 2 }));
     await waitFor(() => expect(result.current.bundle?.number).toBe(2));
@@ -504,7 +548,7 @@ describe('useCountryLock', () => {
     const bridge = createFakeBridge();
     const { result } = renderHook(() => useLockWithDraft(bridge));
     await waitFor(() => expect(result.current.bundle).not.toBeNull());
-    act(() => result.current.actions.select('mikrotik', null));
+    act(() => result.current.actions.select(FAKE_MIKROTIK_BRAND_ID, null));
     act(() => result.current.actions.selectTipe(mikrotikTipe({})));
     expect(result.current.state.firmwareCode).toBe('AC');
 
@@ -538,7 +582,7 @@ describe('useCountryLock', () => {
     const bridge = createFakeBridge();
     const { result } = renderHook(() => useLockWithDraft(bridge));
     await waitFor(() => expect(result.current.bundle).not.toBeNull());
-    act(() => result.current.actions.select('mikrotik', 'WA'));
+    act(() => result.current.actions.select(FAKE_MIKROTIK_BRAND_ID, 'WA'));
     const base = createFakeBundle({ number: 2 });
     bridge.setBundle({ ...base, firmwares: base.firmwares.filter((f) => f.code !== 'WA') });
     act(() => bridge.emitBundle({ state: 'ok', activeNumber: 2 }));
@@ -547,34 +591,33 @@ describe('useCountryLock', () => {
   });
 
   test.each([
-    ['firmware dari Tipe', { brandId: SECOND_BRAND }, null],
-    [
-      'firmware dipilih manual dari daftar Merk Tipe',
-      { brandId: SECOND_BRAND, firmware: '' },
-      'AC',
-    ],
+    ['firmware dari Tipe', {}, null],
+    ['firmware dipilih manual', { firmware: '' }, 'AC'],
   ])(
-    'Merk Tipe hilang di bundel baru: Tipe dan %s dibuang, profil lain tak dipakai diam-diam',
+    'Merk terpilih hilang dari bundel baru: Merk, Tipe, dan %s dikosongkan; profil lain tak dipakai',
     async (_name, patch, manual) => {
       const bridge = createFakeBridge();
       bridge.setBundle(twoMikrotik());
       const { result } = renderHook(() => useLockWithDraft(bridge));
       await waitFor(() => expect(result.current.bundle).not.toBeNull());
-      act(() => result.current.actions.select('mikrotik', null));
-      act(() => result.current.actions.selectTipe(mikrotikTipe(patch)));
-      if (manual) act(() => result.current.actions.select('mikrotik', manual));
+      act(() => result.current.actions.select(SECOND_BRAND, null));
+      act(() =>
+        result.current.actions.selectTipe(mikrotikTipe({ brandId: SECOND_BRAND, ...patch })),
+      );
+      if (manual) act(() => result.current.actions.select(SECOND_BRAND, manual));
       expect(result.current.state.firmwareCode).toBe('AC');
       expect(result.current.profile?.brandId).toBe(SECOND_BRAND);
 
       bridge.setBundle(createFakeBundle({ number: 2 }));
       act(() => bridge.emitBundle({ state: 'ok', activeNumber: 2 }));
-      await waitFor(() => expect(result.current.tipe).toBeNull());
-      expect(result.current.state.brand).toBe('mikrotik');
+      await waitFor(() => expect(result.current.brandId).toBeNull());
+      expect(result.current.tipe).toBeNull();
+      expect(result.current.profile).toBeNull();
       expect(result.current.state.firmwareCode).toBeNull();
       act(() => result.current.actions.inject());
       expect(bridge.injectRequests).toHaveLength(0);
       act(() => result.current.actions.openCredentials());
-      expect(result.current.credentialPrompt?.username).toBe('admin');
+      expect(result.current.credentialPrompt?.username).toBe('');
     },
   );
 
@@ -584,7 +627,7 @@ describe('useCountryLock', () => {
     const bridge = createFakeBridge({ inject: { run } });
     const { result } = renderHook(() => useLockWithDraft(bridge));
     await waitFor(() => expect(result.current.bundle).not.toBeNull());
-    act(() => result.current.actions.select('mikrotik', 'AC'));
+    act(() => result.current.actions.select(FAKE_MIKROTIK_BRAND_ID, 'AC'));
     await waitFor(() => expect(result.current.state.serial).toBe('ABC123'));
 
     act(() => {
@@ -608,7 +651,7 @@ describe('useCountryLock', () => {
     const bridge = createFakeBridge({ inject: { run } });
     const { result } = renderHook(() => useLockWithDraft(bridge));
     await waitFor(() => expect(result.current.bundle).not.toBeNull());
-    act(() => result.current.actions.select('mikrotik', 'AC'));
+    act(() => result.current.actions.select(FAKE_MIKROTIK_BRAND_ID, 'AC'));
     await waitFor(() => expect(result.current.state.serial).toBe('ABC123'));
     act(() => result.current.actions.toggleAuto(true));
 
@@ -694,5 +737,77 @@ describe('Country Lock dikunci selama bundel diunduh', () => {
     expect(bridge.injectRequests).toHaveLength(0);
     act(() => bridge.emitBundle({ state: 'ok', phase: null }));
     await waitFor(() => expect(bridge.injectRequests).toHaveLength(1));
+  });
+});
+
+describe('pilihan Merk mengikuti profil bundel', () => {
+  const merk = () => screen.getByRole('combobox', { name: 'Merk' });
+  const combo = (name: string) => screen.getByRole('combobox', { name });
+
+  async function pick(field: string, option: string) {
+    await waitFor(async () => expect(await linkOptionNames(screen, field)).toContain(option));
+    await pickLink(screen, field, option);
+  }
+
+  test('pilihan Merk berisi Merk yang punya profil, bukan nama cara inject', async () => {
+    setup({ bundle: { get: async () => twoMikrotik() }, catalog: namedCatalog });
+    await screen.findByRole('combobox', { name: 'Merk' });
+    await waitFor(async () =>
+      expect(await linkOptionNames(screen, 'Merk')).toEqual(['Router A', 'Router B', 'Ubiquiti']),
+    );
+    expect(merk()).toHaveValue('');
+  });
+
+  test('ganti Merk berdriver sama mengosongkan Tipe dan Firmware, mengganti kredensial bawaan, dan membuang info perangkat lama', async () => {
+    setup({
+      bundle: { get: async () => twoMikrotik() },
+      catalog: namedCatalog,
+      device: { readInfo: onlyAdminReads },
+    });
+    await screen.findByRole('combobox', { name: 'Merk' });
+    await pick('Merk', 'Router A');
+    await pick('Tipe', 'RB-1');
+    expect(combo('Firmware')).toHaveValue('AC 6.x');
+    expect(await screen.findByText('LAMA1')).toBeInTheDocument();
+
+    await pick('Merk', 'Router B');
+    expect(merk()).toHaveValue('Router B');
+    expect(combo('Tipe')).toHaveValue('');
+    expect(combo('Firmware')).toHaveValue('');
+    expect(screen.queryByText('LAMA1')).toBeNull();
+    expect(await linkOptionNames(screen, 'Tipe')).toEqual(['RB-2']);
+    await userEvent.keyboard('{Escape}');
+    await userEvent.click(screen.getByRole('button', { name: 'Kredensial' }));
+    const dialog = await screen.findByRole('alertdialog', { name: /kredensial perangkat/i });
+    expect(within(dialog).getByDisplayValue('op2')).toBeInTheDocument();
+  });
+
+  test('Merk terpilih hilang dari bundel baru: Merk, Tipe, Firmware kosong dan Inject nonaktif', async () => {
+    const bridge = createFakeBridge({ catalog: namedCatalog });
+    bridge.setBundle(twoMikrotik());
+    render(<CountryLockPage bridge={bridge} />);
+    await screen.findByRole('combobox', { name: 'Merk' });
+    await pick('Merk', 'Router B');
+    await pick('Tipe', 'RB-2');
+    expect(combo('Firmware')).toHaveValue('AC 6.x');
+
+    bridge.setBundle(createFakeBundle({ number: 2 }));
+    act(() => bridge.emitBundle({ state: 'ok', activeNumber: 2 }));
+    await waitFor(() => expect(merk()).toHaveValue(''));
+    expect(combo('Tipe')).toHaveValue('');
+    expect(combo('Firmware')).toHaveValue('');
+    expect(injectButton()).toBeDisabled();
+    expect(screen.getByText(/Wajib diisi sebelum inject: Merk/)).toBeInTheDocument();
+  });
+
+  test('inject mengirim brandId Merk terpilih, juga tanpa Tipe', async () => {
+    const { bridge } = setup({ bundle: { get: async () => twoMikrotik() } });
+    await screen.findByRole('combobox', { name: 'Merk' });
+    await pick('Merk', 'Mikrotik (2)');
+    await pickSelect(screen, 'Firmware', 'ZZ');
+    await waitFor(() => expect(injectButton()).toBeEnabled());
+    await userEvent.click(injectButton());
+    await waitFor(() => expect(bridge.injectRequests).toHaveLength(1));
+    expect(bridge.injectRequests[0]).toMatchObject({ brandId: SECOND_BRAND, firmwareCode: 'ZZ' });
   });
 });

@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { cn } from '@/lib/utils';
 import type { UseMulti } from '../use-multi';
+import type { UseMultiBrand } from '../use-multi-brand';
 import { MultiCredentialPanel } from './multi-credential-panel';
 import { type DeviceFilter, filterDevices, MultiDeviceTable } from './multi-device-table';
 import { MultiForm } from './multi-form';
@@ -27,12 +28,15 @@ export function MultiPanel({
   bundle,
   catalog,
   multi,
+  merk,
   injectBlocker,
   startHeld,
 }: {
   bundle: BundleDto;
   catalog: DesktopCatalogDto | null;
   multi: UseMulti;
+  /** Merk batch Multi; dipegang halaman agar bertahan saat panel dilepas. */
+  merk: UseMultiBrand;
   /** Alasan inject ditahan (unduhan bundel, draft penuh/rusak), untuk ditampilkan sebelum batch dimulai. */
   injectBlocker: string | null;
   /** Memulai batch ikut dikunci (bundel sedang diunduh); alasannya ada di `injectBlocker`. */
@@ -54,7 +58,13 @@ export function MultiPanel({
           <CardTitle>Multi-Device (Ubiquiti)</CardTitle>
         </CardHeader>
         <CardContent className="space-y-4">
-          <MultiForm bundle={bundle} catalog={catalog} multi={multi} startHeld={startHeld} />
+          <MultiForm
+            bundle={bundle}
+            catalog={catalog}
+            multi={multi}
+            merk={merk}
+            startHeld={startHeld}
+          />
 
           <div className="flex flex-wrap gap-2">
             <Button

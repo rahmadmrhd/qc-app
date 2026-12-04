@@ -80,6 +80,15 @@ export function validateClPath(path: string): string | null {
   return null;
 }
 
+/** Karakter kontrol yang ditolak di isi berkas teks: semua C0 kecuali tab, LF, dan CR. */
+export function hasForbiddenControl(text: string): boolean {
+  for (let i = 0; i < text.length; i++) {
+    const code = text.charCodeAt(i);
+    if (code < 0x20 && code !== 0x09 && code !== 0x0a && code !== 0x0d) return true;
+  }
+  return false;
+}
+
 /** Kunci perbandingan nama jalur (huruf kecil) untuk mendeteksi bentrok huruf besar/kecil. */
 export function pathKey(path: string): string {
   return path.toLowerCase();

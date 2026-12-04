@@ -1,10 +1,5 @@
 import type { ClFileDto } from '@shared/contract';
-import {
-  CL_BINARY_MAX_BYTES,
-  pathKey,
-  SETTINGS_PATH,
-  validateClPath,
-} from '@shared/countrylock-bundle';
+import { CL_BINARY_MAX_BYTES } from '@shared/countrylock-bundle';
 import { useQuery } from '@tanstack/react-query';
 import { type FormEvent, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
@@ -17,7 +12,14 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { describeError } from '@/lib/api/describe-error';
-import { type FileArea, folderSuggestions, pathProblem, routerNameProblem } from '../lib/file-tree';
+import {
+  cleanFolder,
+  type FileArea,
+  folderSuggestions,
+  joinPath,
+  newFileProblem,
+  routerNameProblem,
+} from '../lib/file-tree';
 import { AREA_HINTS, AREA_LABELS, tempTargetOf } from '../lib/labels';
 import { uploadBinary } from '../lib/upload-chunks';
 import { filesQueryOptions, useAfterUpload, useSaveFile } from '../queries';
@@ -49,11 +51,6 @@ export interface AddFileDialogProps {
   initialName?: string;
   /** Berkas sudah dibuat (teks kosong revisi 1, atau biner terunggah); pemanggil membukanya. */
   onCreated: (file: ClFileDto) => void;
-}
-
-/** Folder tanpa garis miring di ujung; kosong = akar area. */
-function cleanFolder(folder: string): string {
-  return folder.trim().replace(/^\/+|\/+$/g, '');
 }
 
 /**
@@ -103,7 +100,7 @@ export function AddFileDialog({
   const existing = files.data ?? [];
   const suggestions = folderSuggestions(existing, area).slice(0, SUGGESTIONS_MAX);
   const cleaned = cleanFolder(folderText);
-  const fullPath = (base: string) => (cleaned === '' ? base : `${cleaned}/${base}`);
+  const fullPath = (base: string) => joinPath(cleaned, base);
 
   const pick = (picked: File[]) => {
     const first = picked[0];
@@ -125,17 +122,9 @@ export function AddFileDialog({
     event.preventDefault();
     if (uploading) return;
     const base = name.trim();
-    if (base.includes('/') || base.includes('\\')) {
-      setError('Nama berkas tidak boleh memuat garis miring; isi folder di kolom Folder');
-      return;
-    }
     const target = fullPath(base);
     const problem =
-      validateClPath(target) ??
-      (pathKey(target) === pathKey(SETTINGS_PATH)
-        ? 'settings.json diatur lewat halaman Pengaturan Router'
-        : null) ??
-      pathProblem(existing, target) ??
+      newFileProblem(existing, base, target) ??
       (area === 'router' ? routerNameProblem(existing, target) : null);
     if (problem !== null) {
       setError(problem);

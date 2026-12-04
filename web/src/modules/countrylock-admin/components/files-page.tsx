@@ -24,6 +24,7 @@ import { AREA_HINTS, AREA_LABELS, ROLE_LABELS, tempTargetOf } from '../lib/label
 import { draftQueryOptions, filesQueryOptions, useAfterUpload, useRemoveFile } from '../queries';
 import { AddFileDialog, type AddFileMode } from './add-file-dialog';
 import { BinaryUploadDialog } from './binary-upload';
+import { ScriptDraftDialog } from './script-draft-dialog';
 import { UsedBy } from './used-by';
 
 const ROLE_COLOR = { settings: 'info', script: 'primary', router: 'secondary' } as const;
@@ -76,6 +77,8 @@ export function FilesPage({ q, onSearchChange }: FilesPageProps) {
   const [text, setText] = useUrlSyncedText(q, (value) => onSearchChange({ q: value || undefined }));
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
   const [addTarget, setAddTarget] = useState<AddTarget | null>(null);
+  // Folder awal dialog "Unggah berkas teks" area Komputer ('' = akar area); `null` = tertutup.
+  const [scriptFolder, setScriptFolder] = useState<string | null>(null);
   const [replaceTarget, setReplaceTarget] = useState<ClFileDto | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<ClFileDto | null>(null);
 
@@ -259,9 +262,25 @@ export function FilesPage({ q, onSearchChange }: FilesPageProps) {
         {
           id: 'add',
           action: 'create',
-          label: `Skrip baru di ${scope}`,
-          shortLabel: 'Skrip baru',
-          onSelect: () => setAddTarget({ area, folder, mode: 'text', chooseArea: false }),
+          label: `Tambah skrip di ${scope}`,
+          shortLabel: 'Tambah skrip di sini',
+          onSelect: () => undefined,
+          submenu: [
+            {
+              id: 'add-text',
+              action: 'create',
+              label: `Skrip baru di ${scope}`,
+              shortLabel: 'Skrip baru',
+              onSelect: () => setAddTarget({ area, folder, mode: 'text', chooseArea: false }),
+            },
+            {
+              id: 'add-upload',
+              action: 'upload',
+              label: `Unggah berkas teks di ${scope}`,
+              shortLabel: 'Unggah berkas teks',
+              onSelect: () => setScriptFolder(folder),
+            },
+          ],
         },
       ];
     }
@@ -378,6 +397,14 @@ export function FilesPage({ q, onSearchChange }: FilesPageProps) {
         folder={addTarget?.folder ?? ''}
         {...(addTarget === null ? {} : { mode: addTarget.mode })}
         onCreated={(file) => openFile(file.id)}
+      />
+      <ScriptDraftDialog
+        open={scriptFolder !== null}
+        onOpenChange={(next) => {
+          if (!next) setScriptFolder(null);
+        }}
+        initialFolder={scriptFolder ?? ''}
+        onSaved={(file) => openFile(file.id)}
       />
       <BinaryUploadDialog
         open={replaceTarget !== null}

@@ -17,6 +17,7 @@ import {
   FileText,
   History,
   House,
+  IdCard,
   Images,
   LayoutDashboard,
   Link2,
@@ -188,6 +189,14 @@ export const NAV_GROUPS: NavGroup[] = [
           },
         ],
       },
+      {
+        label: 'Country Lock',
+        to: '/country-lock',
+        icon: Lock,
+        permission: { module: 'countrylock', level: 'view' },
+        opensDesktopApp: true,
+        hideOnPhone: true,
+      },
     ],
   },
   {
@@ -311,18 +320,16 @@ export const NAV_GROUPS: NavGroup[] = [
     ],
   },
   {
-    // Section tersendiri: halaman Country Lock untuk semua pemegang `countrylock` (view), sisanya admin bundel (edit).
+    // Section tersendiri: admin bundel Country Lock (menyunting draf, menerbitkan bundel), `countrylock: edit`. Butir
+    // pembuka Country Lock (`countrylock: view`) ada di section Operasional.
     label: 'Country Lock',
     items: [
       {
-        label: 'Country Lock',
-        to: '/country-lock',
-        icon: Lock,
-        permission: { module: 'countrylock', level: 'view' },
-        opensDesktopApp: true,
-        hideOnPhone: true,
+        label: 'Profil',
+        to: '/countrylock/profiles',
+        icon: IdCard,
+        permission: { module: 'countrylock', level: 'edit' },
       },
-      // Admin bundel (menyunting draf, menerbitkan bundel): `countrylock: edit`.
       {
         label: 'Berkas',
         to: '/countrylock/files',

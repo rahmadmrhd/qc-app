@@ -1,4 +1,4 @@
-import type { ClDriver, ClFileRole } from '@shared/countrylock-bundle';
+import type { ClFileRole } from '@shared/countrylock-bundle';
 import type { FileArea } from './file-tree';
 
 export const ROLE_LABELS: Record<ClFileRole, string> = {
@@ -23,17 +23,6 @@ export const AREA_HINTS: Record<FileArea, string> = {
 export function tempTargetOf(path: string): string {
   return `/temp/${path.slice(path.lastIndexOf('/') + 1)}`;
 }
-
-/** Jenis driver inject (cara skrip dijalankan), bukan identitas Merk. */
-export const DRIVER_LABELS: Record<ClDriver, string> = {
-  mikrotik: 'Mikrotik',
-  ubiquiti: 'Ubiquiti',
-};
-
-export const DRIVER_OPTIONS: { value: ClDriver; label: string }[] = [
-  { value: 'mikrotik', label: DRIVER_LABELS.mikrotik },
-  { value: 'ubiquiti', label: DRIVER_LABELS.ubiquiti },
-];
 
 /** Nama Merk untuk tampilan: nama saat ini, atau penanda bila Merk belum dipetakan atau sudah terhapus. */
 export function brandNameOf(brandName: string, unmapped?: boolean): string {

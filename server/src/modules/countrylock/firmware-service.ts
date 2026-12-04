@@ -32,7 +32,6 @@ import {
 const DRIVERS: readonly ClDriver[] = ['mikrotik', 'ubiquiti'];
 const LABEL_MAX = 120;
 const MAX_ID_LENGTH = 100;
-const SORT_MAX = 1_000_000_000;
 const STALE_MESSAGE = 'Firmware sudah diubah orang lain. Muat ulang lalu coba lagi.';
 const NOT_FOUND_MESSAGE = 'Firmware tidak ditemukan';
 const IN_USE_MESSAGE = 'Firmware masih dipakai item';
@@ -85,15 +84,10 @@ export function validateSaveClFirmware(raw: unknown): SaveClFirmwareInput {
       scriptPath = rawScript;
     }
   }
-  // Klien lama masih mengirim `parallel` (kini melekat pada Tipe): dibaca agar tak dianggap kunci asing, nilainya diabaikan.
+  // Klien lama masih mengirim `parallel` (kini melekat pada Tipe) dan `sort` (firmware kini urut menurut label): dibaca
+  // agar tak dianggap kunci asing, nilainya diabaikan.
   reader.raw('parallel');
-  const rawSort = reader.raw('sort');
-  let sort = 0;
-  if (typeof rawSort !== 'number' || !Number.isInteger(rawSort) || Math.abs(rawSort) > SORT_MAX) {
-    reader.fail('sort', 'Urutan harus bilangan bulat');
-  } else {
-    sort = rawSort;
-  }
+  reader.raw('sort');
   const expectedUpdatedAt = reader.str('expectedUpdatedAt', { max: 40 });
   reader.done();
   return {
@@ -102,7 +96,6 @@ export function validateSaveClFirmware(raw: unknown): SaveClFirmwareInput {
     code,
     label,
     scriptPath,
-    sort,
     ...(expectedUpdatedAt === '' ? {} : { expectedUpdatedAt }),
   };
 }
@@ -129,7 +122,18 @@ function toDto(
   };
 }
 
-/** Daftar firmware hidup, urut nama Merk (yang belum terpetakan di akhir), urutan tampil, lalu kode. */
+/** Urutan firmware dalam satu Merk: label (tak peka huruf, angka berurutan), lalu kode. */
+export function compareByLabel(
+  a: { label: string; code: string },
+  b: { label: string; code: string },
+): number {
+  return (
+    a.label.localeCompare(b.label, 'id', { sensitivity: 'base', numeric: true }) ||
+    a.code.localeCompare(b.code)
+  );
+}
+
+/** Daftar firmware hidup, urut nama Merk (yang belum terpetakan di akhir), label, lalu kode. */
 export async function listClFirmwares(env: Env): Promise<ClFirmwareDto[]> {
   const [rows, counts] = await Promise.all([firmwareRows(env.DB), firmwareUseCounts(env.DB)]);
   const names = await liveBrandNames(
@@ -141,15 +145,15 @@ export async function listClFirmwares(env: Env): Promise<ClFirmwareDto[]> {
     .sort(
       (a, b) =>
         orderKey(a).localeCompare(orderKey(b)) ||
-        a.sort - b.sort ||
-        a.code.localeCompare(b.code) ||
+        a.brandId.localeCompare(b.brandId) ||
+        compareByLabel(a, b) ||
         a.id.localeCompare(b.id),
     )
     .map((row) => toDto(row, counts.get(`${row.brandId}:${row.code}`) ?? 0, names));
 }
 
 /**
- * Pilihan firmware untuk form Item: hanya yang hidup pada Merk itu, urut tampil (`sort`, lalu kode). `brandId` menang;
+ * Pilihan firmware untuk form Item: hanya yang hidup pada Merk itu, urut label (lalu kode) dalam tiap Merk. `brandId` menang;
  * `brand` (klien lama: kunci 'mikrotik'/'ubiquiti') diterjemahkan ke Merk hidup berkunci itu (yang tertua), dan baris
  * lama yang belum dipetakan (kolom masih berisi kunci itu) ikut terbaca.
  */
@@ -169,8 +173,14 @@ export async function listFirmwareOptions(
       .first<{ id: string }>();
     if (brand !== null) wanted.add(brand.id);
   }
-  return (await firmwareRows(env.DB))
-    .filter((row) => wanted.has(row.brandId))
+  const rows = (await firmwareRows(env.DB)).filter((row) => wanted.has(row.brandId));
+  // Kelompok Merk mengikuti urutan repo (id Merk dan kunci lama bisa sama-sama terpilih); di dalamnya urut label.
+  const brandOrder = [...new Set(rows.map((row) => row.brandId))];
+  return rows
+    .sort(
+      (a, b) =>
+        brandOrder.indexOf(a.brandId) - brandOrder.indexOf(b.brandId) || compareByLabel(a, b),
+    )
     .map((row) => ({ code: row.code, label: row.label }));
 }
 
@@ -183,7 +193,6 @@ function snapshotOf(record: ClFirmwareRecord) {
     code: record.code,
     label: record.label,
     scriptPath: record.scriptPath,
-    sort: record.sort,
   };
 }
 
@@ -232,9 +241,9 @@ export async function saveClFirmware(
       const id = newId();
       await tx
         .prepare(
-          "INSERT INTO cl_firmwares (id, brand, code, label, script_path, sort, removed_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, '', ?, ?)",
+          "INSERT INTO cl_firmwares (id, brand, code, label, script_path, sort, removed_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 0, '', ?, ?)",
         )
-        .bind(id, input.brandId, input.code, input.label, input.scriptPath, input.sort, now, now)
+        .bind(id, input.brandId, input.code, input.label, input.scriptPath, now, now)
         .run();
       const created = await getFirmwareById(tx, id);
       if (created === null) throw appError('INTERNAL', 'Firmware gagal dibuat');
@@ -269,9 +278,9 @@ export async function saveClFirmware(
     }
     await tx
       .prepare(
-        'UPDATE cl_firmwares SET brand = ?, code = ?, label = ?, script_path = ?, sort = ?, updated_at = ? WHERE id = ?',
+        'UPDATE cl_firmwares SET brand = ?, code = ?, label = ?, script_path = ?, updated_at = ? WHERE id = ?',
       )
-      .bind(input.brandId, input.code, input.label, input.scriptPath, input.sort, now, existing.id)
+      .bind(input.brandId, input.code, input.label, input.scriptPath, now, existing.id)
       .run();
     const updated = await getFirmwareById(tx, existing.id);
     if (updated === null) throw appError('INTERNAL', 'Firmware gagal diubah');
