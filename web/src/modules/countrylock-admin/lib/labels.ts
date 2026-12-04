@@ -13,6 +13,12 @@ export const AREA_LABELS: Record<FileArea, string> = {
   router: 'Router jump',
 };
 
+/** Pilihan area untuk `Select` (daftar tetap, bukan relasi). */
+export const AREA_OPTIONS = (Object.keys(AREA_LABELS) as FileArea[]).map((value) => ({
+  value,
+  label: AREA_LABELS[value],
+}));
+
 /** Keterangan area; `/temp` selalu disebut sebagai folder transfer di router jump. */
 export const AREA_HINTS: Record<FileArea, string> = {
   computer: 'Pengaturan dan skrip yang dijalankan di komputer ini',

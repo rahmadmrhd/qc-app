@@ -7,6 +7,9 @@ import {
   Copy,
   Download,
   Eye,
+  FilePlus2,
+  FolderInput,
+  FolderPlus,
   History,
   LoaderCircle,
   type LucideIcon,
@@ -26,6 +29,7 @@ import {
   Send,
   SlidersHorizontal,
   Sticker,
+  TextCursorInput,
   Trash2,
   TriangleAlert,
   Upload,
@@ -67,7 +71,11 @@ export type ActionKind =
   | 'warehouse'
   | 'pause'
   | 'resume'
-  | 'sendTest';
+  | 'sendTest'
+  | 'newScript'
+  | 'newFolder'
+  | 'rename'
+  | 'move';
 
 type ActionSpec = {
   icon: LucideIcon;
@@ -294,6 +302,35 @@ export const ACTIONS: Record<ActionKind, ActionSpec> = {
     label: 'Kirim uji',
     color: 'primary',
     variant: 'outline',
+    compactVariant: 'ghost',
+  },
+  // Berkas Country Lock: menulis skrip, membuat folder, mengganti nama, dan memindah.
+  newScript: {
+    icon: FilePlus2,
+    label: 'Skrip baru',
+    color: 'secondary',
+    variant: 'outline',
+    compactVariant: 'ghost',
+  },
+  newFolder: {
+    icon: FolderPlus,
+    label: 'Folder baru',
+    color: 'secondary',
+    variant: 'outline',
+    compactVariant: 'ghost',
+  },
+  rename: {
+    icon: TextCursorInput,
+    label: 'Ganti nama',
+    color: 'secondary',
+    variant: 'soft',
+    compactVariant: 'ghost',
+  },
+  move: {
+    icon: FolderInput,
+    label: 'Pindah',
+    color: 'secondary',
+    variant: 'soft',
     compactVariant: 'ghost',
   },
 };

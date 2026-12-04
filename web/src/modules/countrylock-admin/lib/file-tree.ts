@@ -1,8 +1,18 @@
-import type { ClFileDto } from '@shared/contract';
-import { pathKey, SETTINGS_PATH, validateNewClPath } from '@shared/countrylock-bundle';
+import type { ClFileDto, ClFolderDto } from '@shared/contract';
+import {
+  areaOfRole,
+  CL_SETTINGS_FOLDER_MESSAGE,
+  type ClArea,
+  isReservedFolderPath,
+  parentFolders,
+  pathKey,
+  SETTINGS_PATH,
+  validateNewClPath,
+} from '@shared/countrylock-bundle';
+import { CL_REJECT_PREFIX, clRejectName } from '@shared/countrylock-reject';
 
 /** Area berkas di bundel: yang dipakai komputer (pengaturan dan skrip) dan yang dikirim ke router jump. */
-export type FileArea = 'computer' | 'router';
+export type FileArea = ClArea;
 
 export type TreeRow =
   | { kind: 'area'; area: FileArea; fileCount: number; open: boolean }
@@ -32,7 +42,7 @@ export const AREAS: readonly FileArea[] = ['computer', 'router'];
 
 /** Pengaturan dan skrip dipakai komputer; berkas router dikirim ke router jump. */
 export function areaOf(file: Pick<ClFileDto, 'role'>): FileArea {
-  return file.role === 'router' ? 'router' : 'computer';
+  return areaOfRole(file.role);
 }
 
 /** Kunci keadaan lipat: `area` untuk area, `area:folder` untuk folder. */
@@ -56,6 +66,19 @@ function compareNames(a: string, b: string): number {
   return a.localeCompare(b, 'id', { sensitivity: 'base' }) || (a < b ? -1 : a > b ? 1 : 0);
 }
 
+/** Urutan pohon: dibandingkan segmen demi segmen, sehingga induk selalu tepat di atas anak-anaknya. */
+function comparePaths(a: string, b: string): number {
+  const left = a.split('/');
+  const right = b.split('/');
+  for (const [index, segment] of left.entries()) {
+    const other = right[index];
+    if (other === undefined) return 1;
+    const order = compareNames(segment, other);
+    if (order !== 0) return order;
+  }
+  return left.length - right.length;
+}
+
 interface Node {
   /** Subfolder menurut nama segmen. */
   folders: Map<string, Node>;
@@ -67,14 +90,32 @@ function newNode(): Node {
   return { folders: new Map(), files: [], count: 0 };
 }
 
+/** Simpul folder `path` di bawah `root` (dibuat bila belum ada), beserta semua simpul yang dilewati. */
+function nodesAlong(root: Node, path: string): Node[] {
+  const nodes = [root];
+  let node = root;
+  for (const segment of path === '' ? [] : path.split('/')) {
+    let next = node.folders.get(segment);
+    if (!next) {
+      next = newNode();
+      node.folders.set(segment, next);
+    }
+    node = next;
+    nodes.push(node);
+  }
+  return nodes;
+}
+
 /**
  * Pohon berkas draf untuk halaman Berkas: dua area (Komputer lebih dulu, lalu Router jump) selalu ada walau kosong.
- * Folder = awalan jalur sebelum `/` terakhir (bertingkat, abjad, sebelum berkas); `collapsed` berisi `folderKey`. Pencarian
- * (`needle`, tak peka huruf besar/kecil) menyaring berkas dan hanya menampilkan folder yang memuat hasil; saat mencari
- * semua folder terbuka. Berkas lawan folder (`a` dan `a/b`) tampil keduanya: berkas `a` di akar, folder `a` berisi `b`.
+ * Folder = folder tersimpan (`folders`, tampil walau kosong) digabung awalan jalur berkas (bertingkat, abjad, sebelum
+ * berkas); `collapsed` berisi `folderKey`. Pencarian (`needle`, tak peka huruf besar/kecil) menyaring berkas dan hanya
+ * menampilkan folder yang memuat hasil; saat mencari semua folder terbuka. Berkas lawan folder (`a` dan `a/b`) tampil
+ * keduanya: berkas `a` di akar, folder `a` berisi `b`.
  */
 export function buildFileTree(
   files: readonly ClFileDto[],
+  folders: readonly ClFolderDto[],
   collapsed: ReadonlySet<string>,
   needle: string,
 ): TreeRow[] {
@@ -84,21 +125,12 @@ export function buildFileTree(
   for (const file of files) {
     if (file.removed) continue;
     if (searching && !file.path.toLowerCase().includes(term)) continue;
-    let node = roots[areaOf(file)];
-    node.count += 1;
-    const folder = folderOf(file.path);
-    if (folder !== '') {
-      for (const segment of folder.split('/')) {
-        let next = node.folders.get(segment);
-        if (!next) {
-          next = newNode();
-          node.folders.set(segment, next);
-        }
-        node = next;
-        node.count += 1;
-      }
-    }
-    node.files.push(file);
+    const nodes = nodesAlong(roots[areaOf(file)], folderOf(file.path));
+    for (const node of nodes) node.count += 1;
+    nodes.at(-1)?.files.push(file);
+  }
+  if (!searching) {
+    for (const folder of folders) nodesAlong(roots[folder.area], folder.path);
   }
 
   const rows: TreeRow[] = [];
@@ -133,24 +165,60 @@ export function buildFileTree(
   return rows;
 }
 
-/** Semua folder (termasuk induk bertingkat) yang dipakai berkas hidup di satu area, urut abjad; untuk saran isian Folder. */
-export function folderSuggestions(files: readonly ClFileDto[], area: FileArea): string[] {
-  const folders = new Set<string>();
+/**
+ * Semua folder satu area, urut pohon: folder tersimpan, awalan jalur berkas hidup, dan `extra` (folder yang baru dipilih
+ * tetapi belum tersimpan), masing-masing beserta induknya.
+ */
+export function folderList(
+  files: readonly ClFileDto[],
+  folders: readonly ClFolderDto[],
+  area: FileArea,
+  extra: readonly string[] = [],
+): string[] {
+  const found = new Set<string>();
+  const add = (path: string) => {
+    if (path === '') return;
+    for (const parent of parentFolders(path)) found.add(parent);
+    found.add(path);
+  };
   for (const file of files) {
-    if (file.removed || areaOf(file) !== area) continue;
-    const segments = folderOf(file.path).split('/').filter(Boolean);
-    for (let length = 1; length <= segments.length; length += 1) {
-      folders.add(segments.slice(0, length).join('/'));
-    }
+    if (!file.removed && areaOf(file) === area) add(folderOf(file.path));
   }
-  return [...folders].sort(compareNames);
+  for (const folder of folders) if (folder.area === area) add(folder.path);
+  for (const path of extra) add(path);
+  return [...found].sort(comparePaths);
+}
+
+/** Alasan `path` tak dapat dipakai sebagai folder karena ia (atau induknya) sudah berupa berkas hidup, atau `null`. */
+export function folderClash(files: readonly ClFileDto[], path: string): string | null {
+  if (path === '') return null;
+  const keys = new Set([...parentFolders(path), path].map(pathKey));
+  const file = files.find((other) => !other.removed && keys.has(pathKey(other.path)));
+  return file === undefined
+    ? null
+    : `"${file.path}" sudah berupa berkas, jadi tidak dapat dipakai sebagai folder`;
+}
+
+/** Alasan folder BARU `path` ditolak, atau `null` ('' = akar area): nama tidak sah, `settings.json`, atau bentrok berkas. */
+export function folderProblem(files: readonly ClFileDto[], path: string): string | null {
+  if (path === '') return null;
+  return (
+    validateNewClPath(path) ??
+    (isReservedFolderPath(path) ? CL_SETTINGS_FOLDER_MESSAGE : null) ??
+    folderClash(files, path)
+  );
 }
 
 /**
- * Alasan jalur baru tak boleh dibuat, atau `null`: jalur sudah dipakai berkas hidup, atau satu jalur menjadi berkas
- * sekaligus folder bagi jalur lain (`a` dan `a/b`); semuanya tak peka huruf besar/kecil, seperti validasi draf di server.
+ * Alasan jalur berkas baru tak boleh dibuat, atau `null`: jalur sudah dipakai berkas hidup, satu jalur menjadi berkas
+ * sekaligus folder bagi jalur lain (`a` dan `a/b`), atau sama dengan folder tersimpan di area mana pun; semuanya tak
+ * peka huruf besar/kecil, seperti validasi di server.
  */
-export function pathProblem(files: readonly ClFileDto[], path: string): string | null {
+export function pathProblem(
+  files: readonly ClFileDto[],
+  folders: readonly ClFolderDto[],
+  path: string,
+): string | null {
   const key = pathKey(path);
   for (const file of files) {
     if (file.removed) continue;
@@ -163,7 +231,8 @@ export function pathProblem(files: readonly ClFileDto[], path: string): string |
       return `"${path}" sudah menjadi folder bagi berkas lain; pilih nama lain`;
     }
   }
-  return null;
+  const folder = folders.find((entry) => pathKey(entry.path) === key);
+  return folder === undefined ? null : `Sudah ada folder bernama "${folder.path}"; pilih nama lain`;
 }
 
 /** Isian folder tanpa spasi tepi dan garis miring di ujung; kosong = akar area. */
@@ -178,21 +247,51 @@ export function joinPath(folder: string, name: string): string {
 
 /**
  * Alasan berkas BARU bernama `name` dengan jalur `path` ditolak, atau `null`: nama memuat garis miring, jalur tak sah,
- * memakai nama dokumen pengaturan, atau bentrok dengan berkas hidup (`pathProblem`).
+ * memakai nama dokumen pengaturan, jenisnya termasuk daftar tolak, atau bentrok (`pathProblem`).
  */
 export function newFileProblem(
   files: readonly ClFileDto[],
+  folders: readonly ClFolderDto[],
   name: string,
   path: string,
 ): string | null {
   if (name.includes('/') || name.includes('\\')) {
     return 'Nama berkas tidak boleh memuat garis miring; isi folder di kolom Folder';
   }
-  return (
-    validateNewClPath(path) ??
-    (pathKey(path) === pathKey(SETTINGS_PATH)
-      ? 'settings.json diatur lewat halaman Pengaturan Router'
-      : null) ??
-    pathProblem(files, path)
-  );
+  const invalid = validateNewClPath(path);
+  if (invalid !== null) return invalid;
+  if (pathKey(path) === pathKey(SETTINGS_PATH)) {
+    return 'settings.json diatur lewat halaman Pengaturan Router';
+  }
+  if (path.includes('/') && isReservedFolderPath(path)) return CL_SETTINGS_FOLDER_MESSAGE;
+  const rejected = clRejectName(name);
+  if (rejected !== '') return `${CL_REJECT_PREFIX}${rejected}`;
+  return pathProblem(files, folders, path);
+}
+
+/** Garis pendukung satu tingkat: potongan tegak (penuh, sampai tengah baris, atau tak ada) dan siku ke baris itu. */
+export interface TreeGuide {
+  vertical: 'full' | 'half' | 'none';
+  elbow: boolean;
+}
+
+/**
+ * Garis pendukung nesting untuk daftar baris pohon yang sudah rata (urut tampil), satu entri per tingkat di atas akar.
+ * Garis tingkat itu menerus selama masih ada saudara sesudahnya sebelum pohon naik ke tingkat yang lebih dangkal.
+ */
+export function treeGuides(depths: readonly number[]): TreeGuide[][] {
+  // Dibaca dari bawah: tingkat yang masih punya baris di bawah baris yang sedang diperiksa.
+  const later = new Set<number>();
+  const result: TreeGuide[][] = depths.map(() => []);
+  for (let index = depths.length - 1; index >= 0; index -= 1) {
+    const depth = depths[index] ?? 0;
+    result[index] = Array.from({ length: depth }, (_, position) => {
+      const level = position + 1;
+      const own = level === depth;
+      return { vertical: later.has(level) ? 'full' : own ? 'half' : 'none', elbow: own };
+    });
+    for (const level of later) if (level > depth) later.delete(level);
+    if (depth > 0) later.add(depth);
+  }
+  return result;
 }

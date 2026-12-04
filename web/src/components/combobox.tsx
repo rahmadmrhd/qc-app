@@ -2,6 +2,7 @@ import { Check, ExternalLink, Plus, X } from 'lucide-react';
 import {
   createContext,
   type PointerEvent,
+  type ReactNode,
   type TouchEvent,
   useCallback,
   useContext,
@@ -34,6 +35,10 @@ export interface LinkOption {
   label: string;
   description?: string;
   disabled?: boolean;
+  /** Hiasan di depan label (mis. garis pohon dan ikon folder); setinggi baris opsi. */
+  leading?: ReactNode;
+  /** Nama aksesibel opsi bila label saja tidak cukup (mis. jalur lengkap folder, sementara label hanya segmennya). */
+  accessibleName?: string;
 }
 
 export interface ComboboxCommon {
@@ -78,11 +83,16 @@ export interface ComboboxCommon {
   maxSelected?: number;
   /** Daftar pendek yang tak perlu diketik (enum kecil): papan ketik layar tidak dimunculkan saat field diketuk. */
   keyboardless?: boolean;
+  /**
+   * Baris yang disorot (dipilih Enter) sebelum pengguna memindah sorotan: id opsi, atau `CREATE_OPTION_ID` untuk baris
+   * "Tambah". Bawaan: opsi pertama yang aktif.
+   */
+  preferredId?: string;
 }
 
 const DEFAULT_DEBOUNCE_MS = 200;
 /** Id baris aksi "Tambah" di bawah daftar; bukan id record. */
-const CREATE_ID = '__link_field_create__';
+export const CREATE_OPTION_ID = '__link_field_create__';
 
 /** Tinggi daftar saran paling besar (setara `max-h-60`) dan jarak ke input/tepi layar, dalam piksel. */
 const LIST_MAX_HEIGHT = 240;
@@ -278,6 +288,7 @@ export function ComboboxBase({
   localFilter,
   highlight,
   keyboardless,
+  preferredId,
   maxSelected,
   hideLabel,
   required,
@@ -310,8 +321,13 @@ export function ComboboxBase({
   const enabled = visible.filter((option) => !option.disabled);
   const canCreate = Boolean(onCreate) && !disabled;
   // Urutan sorotan keyboard: opsi aktif lalu baris aksi "Tambah" (seperti LinkModel erp).
-  const navigable = [...enabled.map((option) => option.id), ...(canCreate ? [CREATE_ID] : [])];
-  const activeKey = activeId !== null && navigable.includes(activeId) ? activeId : enabled[0]?.id;
+  const navigable = [
+    ...enabled.map((option) => option.id),
+    ...(canCreate ? [CREATE_OPTION_ID] : []),
+  ];
+  const initialKey =
+    preferredId !== undefined && navigable.includes(preferredId) ? preferredId : enabled[0]?.id;
+  const activeKey = activeId !== null && navigable.includes(activeId) ? activeId : initialKey;
   const active = enabled.find((option) => option.id === activeKey);
   const showList = (inline || open) && !disabled;
   const optionDomId = (optionId: string) => `${listId}-${optionId}`;
@@ -524,6 +540,7 @@ export function ComboboxBase({
             tabIndex={-1}
             aria-selected={selected.has(option.id)}
             aria-disabled={option.disabled || undefined}
+            aria-label={option.accessibleName}
             className={cn(
               'flex cursor-default items-center gap-2 rounded-sm px-2 py-1.5 select-none touch:min-h-11',
               option.id === activeKey && 'bg-muted text-foreground',
@@ -536,6 +553,7 @@ export function ComboboxBase({
             }}
             onClick={() => pick(option)}
           >
+            {option.leading}
             <span className="flex min-w-0 flex-1 flex-col">
               <span className="truncate">
                 {highlight ? <Highlighted text={option.label} term={term} /> : option.label}
@@ -566,16 +584,16 @@ export function ComboboxBase({
           <div className="sticky bottom-0 -mx-1 -mb-1 border-t bg-popover p-1">
             {/* biome-ignore lint/a11y/useKeyWithClickEvents: keyboard ditangani input (ArrowUp/Down/Enter), baris tidak menerima fokus */}
             <div
-              id={optionDomId(CREATE_ID)}
+              id={optionDomId(CREATE_OPTION_ID)}
               role="option"
               tabIndex={-1}
               aria-selected={false}
               className={cn(
                 'flex cursor-default items-center gap-2 rounded-sm px-2 py-1.5 select-none touch:min-h-11',
-                activeKey === CREATE_ID && 'bg-muted text-foreground',
+                activeKey === CREATE_OPTION_ID && 'bg-muted text-foreground',
               )}
               onMouseDown={(event) => event.preventDefault()}
-              onMouseEnter={() => setActiveId(CREATE_ID)}
+              onMouseEnter={() => setActiveId(CREATE_OPTION_ID)}
               onClick={create}
             >
               <Plus className="size-4" aria-hidden />
@@ -690,7 +708,7 @@ export function ComboboxBase({
                   // Enter pada daftar terbuka memilih opsi yang disorot dan tidak pernah mengirim form.
                   if (showList) {
                     event.preventDefault();
-                    if (activeKey === CREATE_ID) create();
+                    if (activeKey === CREATE_OPTION_ID) create();
                     else if (active) pick(active);
                   }
                 } else if (event.key === 'Backspace' && multi && term === '') {

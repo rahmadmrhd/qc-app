@@ -4,42 +4,64 @@ import { type FormEvent, useEffect, useRef, useState } from 'react';
 import { FieldError } from '@/components/field-error';
 import { FilePicker } from '@/components/file-dialog/file-picker';
 import { FormDialogShell } from '@/components/form-dialog-shell';
+import { Select } from '@/components/select';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { ApiError } from '@/lib/api';
 import { describeError } from '@/lib/api/describe-error';
-import { cleanFolder, joinPath, newFileProblem } from '../lib/file-tree';
+import { type FileArea, joinPath, newFileProblem } from '../lib/file-tree';
+import { AREA_OPTIONS } from '../lib/labels';
 import { languageOf } from '../lib/language';
 import { readTextFile } from '../lib/read-text-file';
-import { filesQueryOptions, useSaveFile } from '../queries';
+import { filesQueryOptions, foldersQueryOptions, useSaveFile } from '../queries';
 import { CodeEditor } from './code-editor';
+import { FolderField } from './folder-field';
 import { ScriptWarnings } from './script-warnings';
 
 const FORM_ID = 'cl-script-draft';
 const NAME_ERROR_ID = 'cl-script-draft-name-error';
+/** Nama bawaan skrip baru per area (spek 2026-12-04 §7.9). */
+const DEFAULT_NAMES: Record<FileArea, string> = { computer: 'baru.rsc', router: 'baru.cfg' };
+const DESCRIPTIONS: Record<FileArea, string> = {
+  computer: 'Tulis isinya di editor atau ambil dari berkas teks. Skrip masuk draf begitu disimpan.',
+  router:
+    'Berkas teks yang dikirim ke folder transfer /temp di router jump. Ia tidak menjadi pilihan skrip firmware.',
+};
 
 export interface ScriptDraftDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  /** Folder awal ('' = akar area Komputer); dapat diubah di dialog. */
+  /** Folder awal ('' = akar area); dapat diubah di dialog. */
   initialFolder: string;
+  /** Area awal; bawaan Komputer. */
+  initialArea?: FileArea;
+  /** Tampilkan pilihan Area (tombol Skrip baru di header, tanpa baris asal). */
+  chooseArea?: boolean;
+  /** Isi nama dengan nama bawaan area (`baru.rsc` / `baru.cfg`); nama bawaan ikut berganti bila area diganti. */
+  suggestName?: boolean;
   /** Skrip sudah tersimpan sebagai berkas di draf; dialog menutup sendiri sesudahnya. */
   onSaved: (file: ClFileDto) => void;
 }
 
 /**
- * Dialog skrip baru di area Komputer: folder, nama, dan isi yang ditulis di editor atau diambil dari berkas teks (dapat
- * disunting sebelum disimpan). Skrip tersimpan saat Simpan ditekan. Dirender di luar `<form>` pemanggil.
+ * Dialog skrip baru: folder, nama, dan isi yang ditulis di editor atau diambil dari berkas teks (dapat disunting sebelum
+ * disimpan). Area Komputer menghasilkan skrip; area Router jump menghasilkan berkas teks router. Berkas tersimpan saat
+ * Simpan ditekan. Dirender di luar `<form>` pemanggil.
  */
 export function ScriptDraftDialog({
   open,
   onOpenChange,
   initialFolder,
+  initialArea = 'computer',
+  chooseArea = false,
+  suggestName = false,
   onSaved,
 }: ScriptDraftDialogProps) {
   const files = useQuery({ ...filesQueryOptions(), enabled: open });
+  const folders = useQuery({ ...foldersQueryOptions(), enabled: open });
   const save = useSaveFile();
+  const [area, setArea] = useState(initialArea);
   const [folder, setFolder] = useState(initialFolder);
   const [name, setName] = useState('');
   const [text, setText] = useState('');
@@ -52,16 +74,29 @@ export function ScriptDraftDialog({
   useEffect(() => {
     reading.current += 1;
     if (!open) return;
+    setArea(initialArea);
     setFolder(initialFolder);
-    setName('');
+    setName(suggestName ? DEFAULT_NAMES[initialArea] : '');
     setText('');
     setNameError(null);
     setFileError(null);
     setError(null);
-  }, [open, initialFolder]);
+  }, [open, initialArea, initialFolder, suggestName]);
 
   const base = name.trim();
-  const path = joinPath(cleanFolder(folder), base);
+  const path = joinPath(folder, base);
+  /** Nama yang belum disentuh pengguna: kosong atau masih nama bawaan area. */
+  const untouched = (value: string) =>
+    value.trim() === '' || (suggestName && value === DEFAULT_NAMES[area]);
+
+  const changeArea = (next: FileArea) => {
+    setName((previous) =>
+      suggestName && previous === DEFAULT_NAMES[area] ? DEFAULT_NAMES[next] : previous,
+    );
+    setArea(next);
+    setFolder('');
+    setNameError(null);
+  };
 
   const pick = async (picked: File[]) => {
     const first = picked[0];
@@ -76,19 +111,21 @@ export function ScriptDraftDialog({
       return;
     }
     setText(result.text);
-    setName((previous) => (previous.trim() === '' ? first.name : previous));
+    setName((previous) => (untouched(previous) ? first.name : previous));
     setNameError(null);
   };
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
     if (save.isPending) return;
-    const problem = newFileProblem(files.data ?? [], base, path);
+    const problem = newFileProblem(files.data ?? [], folders.data ?? [], base, path);
     setNameError(problem);
     setError(null);
     if (problem !== null) return;
     save.mutate(
-      { path, role: 'script', text, message: 'Skrip dibuat' },
+      area === 'router'
+        ? { path, role: 'router', text, message: 'Berkas dibuat' }
+        : { path, role: 'script', text, message: 'Skrip dibuat' },
       {
         onSuccess: (created) => {
           onSaved(created);
@@ -109,25 +146,29 @@ export function ScriptDraftDialog({
       onOpenChange={onOpenChange}
       formId={FORM_ID}
       title="Skrip baru"
-      description="Tulis isinya di editor atau ambil dari berkas teks. Skrip masuk draf begitu disimpan."
+      description={DESCRIPTIONS[area]}
       submitting={save.isPending}
       submitLabel="Simpan"
       size="xl"
     >
       <form id={FORM_ID} onSubmit={submit} className="min-w-0 space-y-4">
-        <div className="space-y-1.5">
-          <Label htmlFor="cl-script-draft-folder">Folder</Label>
-          <Input
-            id="cl-script-draft-folder"
-            value={folder}
-            autoComplete="off"
-            placeholder="Kosong = langsung di area Komputer, mis. MIKROTIK"
-            onChange={(event) => {
-              setFolder(event.target.value);
-              setNameError(null);
-            }}
+        {chooseArea ? (
+          <Select
+            id="cl-script-draft-area"
+            label="Area"
+            options={AREA_OPTIONS}
+            value={area}
+            onValueChange={(value) => changeArea(value as FileArea)}
           />
-        </div>
+        ) : null}
+        <FolderField
+          area={area}
+          value={folder}
+          onChange={(next) => {
+            setFolder(next);
+            setNameError(null);
+          }}
+        />
         <div className="space-y-1.5">
           <Label htmlFor="cl-script-draft-name" required>
             Nama
@@ -140,7 +181,7 @@ export function ScriptDraftDialog({
             aria-invalid={nameError !== null}
             aria-describedby={nameError === null ? undefined : NAME_ERROR_ID}
             autoComplete="off"
-            placeholder="mis. mikrotik-ac.rsc"
+            placeholder={area === 'router' ? 'mis. system.cfg' : 'mis. mikrotik-ac.rsc'}
             onChange={(event) => {
               setName(event.target.value);
               setNameError(null);
@@ -165,7 +206,7 @@ export function ScriptDraftDialog({
             label="Isi skrip"
           />
         </div>
-        <ScriptWarnings path={path} text={text} />
+        {area === 'computer' ? <ScriptWarnings path={path} text={text} /> : null}
         {error === null ? null : (
           <Alert color="destructive">
             <AlertDescription>{error}</AlertDescription>

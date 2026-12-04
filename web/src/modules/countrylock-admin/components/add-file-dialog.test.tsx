@@ -46,6 +46,7 @@ beforeEach(() => {
   apiMock.mockReset();
   apiMock.mockImplementation(async (id: string, input: Record<string, unknown>) => {
     if (id === 'clFiles.list') return files;
+    if (id === 'clFolders.list') return [];
     if (id === 'clFiles.save') return { ...file('n', String(input.path)), role: input.role };
     throw new Error(`api tak terduga: ${id}`);
   });
@@ -63,12 +64,20 @@ const dialog = (props: { area: 'computer' | 'router'; folder?: string; mode?: Ad
     />,
   );
 
+const folderInput = (form: HTMLElement) =>
+  within(form).getByRole('combobox', { name: 'Folder' }) as HTMLInputElement;
+
+async function typeFolder(form: HTMLElement, value: string) {
+  await userEvent.click(folderInput(form));
+  await userEvent.clear(folderInput(form));
+  await userEvent.type(folderInput(form), value);
+}
+
 async function submitWith(folder: string | null, name: string, label = 'Buat') {
   const form = await screen.findByRole('alertdialog');
-  if (folder !== null) {
-    const folderField = within(form).getByLabelText('Folder');
-    await userEvent.clear(folderField);
-    if (folder !== '') await userEvent.type(folderField, folder);
+  if (folder !== null && folder !== '') {
+    await typeFolder(form, folder);
+    await userEvent.keyboard('{Enter}');
   }
   await userEvent.type(within(form).getByLabelText(/Nama berkas/), name);
   await userEvent.click(within(form).getByRole('button', { name: label }));
@@ -104,12 +113,14 @@ describe('AddFileDialog', () => {
     );
   });
 
-  test('saran folder yang sudah ada di area itu mengisi kolom Folder', async () => {
+  test('pilihan Folder hanya memuat folder area itu', async () => {
     await dialog({ area: 'computer' });
     const form = await screen.findByRole('alertdialog');
-    await userEvent.click(await within(form).findByRole('button', { name: 'MIKROTIK' }));
-    expect((within(form).getByLabelText('Folder') as HTMLInputElement).value).toBe('MIKROTIK');
-    expect(within(form).queryByRole('button', { name: 'fw' })).toBeNull();
+    await userEvent.click(folderInput(form));
+    await userEvent.click(await screen.findByRole('option', { name: 'MIKROTIK' }));
+    expect(folderInput(form).value).toBe('MIKROTIK');
+    await userEvent.click(folderInput(form));
+    expect(screen.queryByRole('option', { name: 'fw' })).toBeNull();
   });
 
   test('area Router jump: pilihan cara menambah dan berkas teks berperan router', async () => {
@@ -146,7 +157,8 @@ describe('AddFileDialog', () => {
   test('nama dasar yang sama dengan berkas router di folder lain sah; tujuan /temp memakai jalur lengkap', async () => {
     await dialog({ area: 'router' });
     const form = await screen.findByRole('alertdialog');
-    await userEvent.type(within(form).getByLabelText('Folder'), 'lain');
+    await typeFolder(form, 'lain');
+    await userEvent.keyboard('{Enter}');
     await userEvent.type(within(form).getByLabelText(/Nama berkas/), 'os.npk');
     expect(within(form).getByText('/temp/lain/os.npk')).toBeTruthy();
     await userEvent.click(within(form).getByRole('button', { name: 'Buat' }));
@@ -160,14 +172,13 @@ describe('AddFileDialog', () => {
 
   test('jalur yang bentrok berkas-lawan-folder ditolak dua arah', async () => {
     await dialog({ area: 'computer' });
-    let form = await submitWith('x', 'y.txt');
+    const form = await screen.findByRole('alertdialog');
+    await typeFolder(form, 'x');
     expect(await within(form).findByText(/sudah berupa berkas/)).toBeTruthy();
-    expect(saveCalls()).toHaveLength(0);
-    await userEvent.clear(within(form).getByLabelText(/Nama berkas/));
-    await userEvent.clear(within(form).getByLabelText('Folder'));
+    expect(screen.queryByRole('option', { name: 'Tambah Folder "x"' })).toBeNull();
+    await userEvent.tab();
     await userEvent.type(within(form).getByLabelText(/Nama berkas/), 'MIKROTIK');
     await userEvent.click(within(form).getByRole('button', { name: 'Buat' }));
-    form = await screen.findByRole('alertdialog');
     expect(await within(form).findByText(/sudah menjadi folder bagi berkas lain/)).toBeTruthy();
     expect(saveCalls()).toHaveLength(0);
   });
@@ -190,12 +201,9 @@ describe('AddFileDialog', () => {
     await dialog({ area: 'computer' });
     const form = await submitWith('', 'a/b.txt');
     expect(await within(form).findByText(/tidak boleh memuat garis miring/)).toBeTruthy();
-    await userEvent.clear(within(form).getByLabelText(/Nama berkas/));
-    await userEvent.type(within(form).getByLabelText(/Nama berkas/), 'ok.txt');
-    await userEvent.clear(within(form).getByLabelText('Folder'));
-    await userEvent.type(within(form).getByLabelText('Folder'), 'a/../b');
-    await userEvent.click(within(form).getByRole('button', { name: 'Buat' }));
+    await typeFolder(form, 'a/../b');
     expect(await within(form).findByText(/tidak boleh memuat \. atau \.\./)).toBeTruthy();
+    expect(screen.queryByRole('option', { name: /^Tambah Folder/ })).toBeNull();
     expect(saveCalls()).toHaveLength(0);
   });
 });

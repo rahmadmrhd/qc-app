@@ -8,31 +8,20 @@ import { FilePicker } from '@/components/file-dialog/file-picker';
 import { FormDialogShell } from '@/components/form-dialog-shell';
 import { Select } from '@/components/select';
 import { Alert, AlertDescription } from '@/components/ui/alert';
-import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { describeError } from '@/lib/api/describe-error';
-import {
-  cleanFolder,
-  type FileArea,
-  folderSuggestions,
-  joinPath,
-  newFileProblem,
-} from '../lib/file-tree';
-import { AREA_HINTS, AREA_LABELS, tempTargetOf } from '../lib/labels';
+import { type FileArea, joinPath, newFileProblem } from '../lib/file-tree';
+import { AREA_HINTS, AREA_OPTIONS, tempTargetOf } from '../lib/labels';
 import { uploadBinary } from '../lib/upload-chunks';
-import { filesQueryOptions, useAfterUpload, useSaveFile } from '../queries';
+import { filesQueryOptions, foldersQueryOptions, useAfterUpload, useSaveFile } from '../queries';
+import { FolderField } from './folder-field';
 
 const FORM_ID = 'cl-add-file-form';
-const AREA_OPTIONS = (Object.keys(AREA_LABELS) as FileArea[]).map((value) => ({
-  value,
-  label: AREA_LABELS[value],
-}));
 const MODE_OPTIONS = [
   { value: 'text', label: 'Ketik teks (isi disunting sesudahnya)' },
   { value: 'upload', label: 'Unggah berkas' },
 ];
-const SUGGESTIONS_MAX = 8;
 
 export type AddFileMode = 'text' | 'upload';
 
@@ -54,8 +43,8 @@ export interface AddFileDialogProps {
 
 /**
  * Dialog tambah berkas per area dan folder. Area Komputer = skrip teks; area Router jump = pilihan Ketik teks atau
- * Unggah berkas biner (maks. 64 MB). Jalur akhir = `folder/nama` (folder boleh kosong). Ditolak: jalur tak sah, `settings.json`,
- * dan jalur yang bentrok berkas lawan folder. Folder kosong tidak ada: folder lahir dari jalur berkas pertamanya.
+ * Unggah berkas biner (maks. 64 MB). Jalur akhir = `folder/nama` (folder boleh kosong = akar area; folder yang belum ada
+ * dibuat saat berkas disimpan). Ditolak: jalur tak sah, `settings.json`, jenis yang ditolak, dan jalur yang bentrok.
  */
 export function AddFileDialog({
   open,
@@ -68,10 +57,11 @@ export function AddFileDialog({
   onCreated,
 }: AddFileDialogProps) {
   const files = useQuery({ ...filesQueryOptions(), enabled: open });
+  const folders = useQuery({ ...foldersQueryOptions(), enabled: open });
   const save = useSaveFile();
   const afterUpload = useAfterUpload();
   const [area, setArea] = useState(initialArea);
-  const [folderText, setFolderText] = useState(folder);
+  const [chosenFolder, setChosenFolder] = useState(folder);
   const [name, setName] = useState('');
   const [chosen, setChosen] = useState<AddFileMode>(mode ?? 'text');
   const [file, setFile] = useState<File | null>(null);
@@ -84,7 +74,7 @@ export function AddFileDialog({
   useEffect(() => {
     if (open) {
       setArea(initialArea);
-      setFolderText(folder);
+      setChosenFolder(folder);
       setName(initialName);
       setChosen(mode ?? 'text');
       setFile(null);
@@ -95,10 +85,7 @@ export function AddFileDialog({
     }
   }, [open, initialArea, folder, mode, initialName]);
 
-  const existing = files.data ?? [];
-  const suggestions = folderSuggestions(existing, area).slice(0, SUGGESTIONS_MAX);
-  const cleaned = cleanFolder(folderText);
-  const fullPath = (base: string) => joinPath(cleaned, base);
+  const fullPath = (base: string) => joinPath(chosenFolder, base);
 
   const pick = (picked: File[]) => {
     const first = picked[0];
@@ -121,7 +108,7 @@ export function AddFileDialog({
     if (uploading) return;
     const base = name.trim();
     const target = fullPath(base);
-    const problem = newFileProblem(existing, base, target);
+    const problem = newFileProblem(files.data ?? [], folders.data ?? [], base, target);
     if (problem !== null) {
       setError(problem);
       return;
@@ -195,7 +182,10 @@ export function AddFileDialog({
             options={AREA_OPTIONS}
             value={area}
             disabled={uploading}
-            onValueChange={(value) => setArea(value as FileArea)}
+            onValueChange={(value) => {
+              setArea(value as FileArea);
+              setChosenFolder('');
+            }}
           />
         ) : null}
         {area === 'router' ? (
@@ -208,35 +198,12 @@ export function AddFileDialog({
             onValueChange={(value) => setChosen(value as AddFileMode)}
           />
         ) : null}
-        <div className="space-y-1.5">
-          <Label htmlFor="cl-add-folder">Folder</Label>
-          <Input
-            id="cl-add-folder"
-            value={folderText}
-            disabled={uploading}
-            autoComplete="off"
-            placeholder="Kosong = langsung di area ini, mis. MIKROTIK"
-            onChange={(event) => setFolderText(event.target.value)}
-          />
-          {suggestions.length > 0 ? (
-            <fieldset className="flex flex-wrap gap-1.5 border-0 p-0">
-              <legend className="sr-only">Folder yang sudah ada</legend>
-              {suggestions.map((suggestion) => (
-                <Button
-                  key={suggestion}
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  color="secondary"
-                  disabled={uploading}
-                  onClick={() => setFolderText(suggestion)}
-                >
-                  {suggestion}
-                </Button>
-              ))}
-            </fieldset>
-          ) : null}
-        </div>
+        <FolderField
+          area={area}
+          value={chosenFolder}
+          onChange={setChosenFolder}
+          disabled={uploading}
+        />
         {effectiveMode === 'upload' ? (
           <div className="space-y-1.5">
             <Label>Berkas</Label>

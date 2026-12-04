@@ -5,8 +5,10 @@ import type {
   ClFileDetailDto,
   ClFileDto,
   ClFirmwareDto,
+  ClFolderDto,
   ClRevisionDetailDto,
   ClRevisionDto,
+  CreateClFolderInput,
   ImportClInput,
   ImportClResult,
   ListClBrandOptionsInput,
@@ -35,6 +37,7 @@ export const clKeys = {
   file: (id: string) => ['countrylock', 'files', 'detail', id] as const,
   history: (id: string) => ['countrylock', 'files', 'history', id] as const,
   revision: (id: string, seq: number) => ['countrylock', 'files', 'revision', id, seq] as const,
+  folders: ['countrylock', 'folders'] as const,
   firmwares: ['countrylock', 'firmwares'] as const,
   brandOptions: ['countrylock', 'brand-options'] as const,
   draft: ['countrylock', 'draft'] as const,
@@ -49,6 +52,15 @@ export function filesQueryOptions() {
   return queryOptions({
     queryKey: clKeys.files,
     queryFn: (): Promise<ClFileDto[]> => api('clFiles.list', null),
+    staleTime: HALF_MINUTE_MS,
+  });
+}
+
+/** Folder tersimpan kedua area, termasuk yang tak berisi berkas. */
+export function foldersQueryOptions() {
+  return queryOptions({
+    queryKey: clKeys.folders,
+    queryFn: (): Promise<ClFolderDto[]> => api('clFolders.list', null),
     staleTime: HALF_MINUTE_MS,
   });
 }
@@ -129,14 +141,32 @@ export function bundleQueryOptions(number: number) {
   });
 }
 
-/** Berkas berubah: daftar, riwayat, dan draf bundel (temuan validasi, hash) ikut usang; log aktivitas bertambah. */
+/**
+ * Berkas berubah: daftar, folder (menyimpan berkas membuat folder induknya), riwayat, dan draf bundel (temuan validasi,
+ * hash) ikut usang; log aktivitas bertambah.
+ */
 function useAfterFilesChange() {
   const client = useQueryClient();
   return () => {
     void client.invalidateQueries({ queryKey: clKeys.files });
+    void client.invalidateQueries({ queryKey: clKeys.folders });
     void client.invalidateQueries({ queryKey: clKeys.draft });
     void client.invalidateQueries({ queryKey: ['activity'] });
   };
+}
+
+export function useCreateClFolder() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (input: CreateClFolderInput) => api('clFolders.create', input),
+    onSuccess: (folder) => {
+      client.setQueryData<ClFolderDto[]>(clKeys.folders, (previous) =>
+        previous === undefined ? previous : [...previous, folder],
+      );
+      void client.invalidateQueries({ queryKey: clKeys.folders });
+      void client.invalidateQueries({ queryKey: ['activity'] });
+    },
+  });
 }
 
 /** Menyimpan berkas teks (revisi baru). Hasil server langsung dipasang ke cache detail. */
