@@ -112,10 +112,13 @@ const SUMMARY: readonly { action: UploadAction; label: string }[] = [
 
 const SENT: ReadonlySet<UploadAction> = new Set(['new', 'overwrite', 'rename']);
 
-function doneNote(action: UploadAction, saved: ClFileDto, target: string): string {
-  if (action === 'rename') return `Tersimpan sebagai ${baseNameOf(target)}`;
-  if (action === 'overwrite') return `Ditimpa (revisi ${saved.headRev})`;
-  return 'Tersimpan';
+/** Catatan hasil satu baris; jalur akhir dari server disebut bila berbeda dari tempatnya di daftar. */
+function doneNote(action: UploadAction, saved: ClFileDto, listed: string): string {
+  const elsewhere = saved.path !== listed;
+  if (action === 'overwrite') {
+    return `Ditimpa${elsewhere ? ` ${saved.path}` : ''} (revisi ${saved.headRev})`;
+  }
+  return elsewhere ? `Tersimpan sebagai ${saved.path}` : 'Tersimpan';
 }
 
 function UploadSession({
@@ -499,7 +502,7 @@ function UploadSession({
           onProgress: (fraction) => setRun(item.id, { status: 'sending', fraction }),
         });
         afterUpload(saved);
-        setRun(item.id, { status: 'done', note: doneNote(row.action, saved, row.target) });
+        setRun(item.id, { status: 'done', note: doneNote(row.action, saved, stagedPathOf(item)) });
       } catch (error) {
         if (controller.signal.aborted) break;
         broken = true;

@@ -71,6 +71,23 @@ const rowOf = (
 };
 
 describe('planUploadStage', () => {
+  test('tujuan mengikuti penulisan folder tersimpan di area itu saja', () => {
+    const folders = [folder('router', 'MIKROTIK'), folder('computer', 'Lain')];
+    const target = (path: string) => rowOf([staged(path)], [], { folders }).target;
+    expect(target('mikrotik/a.npk')).toBe('MIKROTIK/a.npk');
+    expect(target('mikrotik/sub/a.npk')).toBe('MIKROTIK/sub/a.npk');
+    expect(target('lain/a.npk')).toBe('lain/a.npk');
+  });
+
+  test('nama otomatis dihitung dari tujuan berpenulisan tersimpan', () => {
+    const row = rowOf(
+      [staged('mikrotik/a.npk', { resolve: 'rename' })],
+      [file('1', 'MIKROTIK/a.npk')],
+      { folders: [folder('router', 'MIKROTIK')] },
+    );
+    expect(row).toMatchObject({ action: 'rename', target: 'MIKROTIK/a-2.npk' });
+  });
+
   test('nama yang belum dipakai: baru, ke folder/nama', () => {
     expect(rowOf([staged('fw/a.cfg')], [])).toMatchObject({
       action: 'new',

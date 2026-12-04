@@ -575,3 +575,37 @@ describe('UploadDialog: seret-lepas terpotong', () => {
     ).toBeTruthy();
   });
 });
+
+describe('UploadDialog: jalur akhir', () => {
+  test('berkas dikirim memakai penulisan folder tersimpan dan jalur dari server ditampilkan', async () => {
+    folders = [
+      { id: 'f', area: 'router', path: 'MIKROTIK', updatedAt: '2026-12-04T01:00:00.000Z' },
+    ];
+    const dialog = await open();
+    await userEvent.upload(inputs(dialog, true)[0] as HTMLElement, [inFolder('mikrotik/a.cfg')]);
+    await waitFor(() => expect(saveButton(dialog).textContent).toBe('Simpan 1 berkas'));
+    await userEvent.click(saveButton(dialog));
+    await waitFor(() => expect(calls('clUploads.finish')).toHaveLength(1));
+    expect(calls('clUploads.start')[0]?.[1].path).toBe('MIKROTIK/a.cfg');
+    expect(
+      await within(row(dialog, 'mikrotik/a.cfg')).findByText('Tersimpan sebagai MIKROTIK/a.cfg'),
+    ).toBeTruthy();
+  });
+
+  test('jalur yang diubah server tampil walau daftar folder di web belum mengetahuinya', async () => {
+    const base = apiMock.getMockImplementation() as (
+      id: string,
+      input: Record<string, unknown>,
+    ) => Promise<unknown>;
+    apiMock.mockImplementation(async (id: string, input: Record<string, unknown>) =>
+      id === 'clUploads.finish' ? file('u', 'OS/a.cfg') : base(id, input),
+    );
+    const dialog = await open();
+    await userEvent.upload(inputs(dialog, true)[0] as HTMLElement, [inFolder('os/a.cfg')]);
+    await waitFor(() => expect(saveButton(dialog).textContent).toBe('Simpan 1 berkas'));
+    await userEvent.click(saveButton(dialog));
+    expect(
+      await within(row(dialog, 'os/a.cfg')).findByText('Tersimpan sebagai OS/a.cfg'),
+    ).toBeTruthy();
+  });
+});

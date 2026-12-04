@@ -1,5 +1,6 @@
 import type { ClFileDto, ClFolderDto } from '@shared/contract';
 import {
+  applyFolderCasing,
   autoRenameClPath,
   CL_BINARY_MAX_BYTES,
   CL_FILES_MAX,
@@ -58,7 +59,7 @@ export type UploadAction = 'new' | 'overwrite' | 'rename' | 'skip' | 'error';
 
 export interface UploadPlanRow {
   action: UploadAction;
-  /** Jalur tujuan: nama otomatis untuk `rename`, penulisan tersimpan untuk `overwrite`. */
+  /** Jalur tujuan: bagian folder mengikuti penulisan tersimpan; nama otomatis untuk `rename`, jalur berkas untuk `overwrite`. */
   target: string;
   /** Galat (`error`), atau alasan Timpa terlarang pada bentrok. */
   reason: string;
@@ -129,6 +130,8 @@ export function planUploadStage(
     ),
   );
   const listed = new Set(stage.items.map((item) => pathKey(stagedPathOf(item))));
+  // Sama dengan server (`casedPath`): hanya folder TERSIMPAN area itu yang menentukan penulisan (spek §5.6).
+  const stored = folders.filter((folder) => folder.area === area).map((folder) => folder.path);
   const claimed = new Set<string>();
   const taken = (candidate: string) => {
     const key = pathKey(candidate);
@@ -140,9 +143,10 @@ export function planUploadStage(
     const path = stagedPathOf(item);
     const key = pathKey(path);
     const existing = fileByKey.get(key) ?? null;
+    const cased = applyFolderCasing(path, stored);
     const row: UploadPlanRow = {
       action: 'error',
-      target: path,
+      target: cased,
       reason: '',
       conflict: false,
       canOverwrite: false,
@@ -201,8 +205,8 @@ export function planUploadStage(
     row.canOverwrite = row.reason === '';
     const chosen = item.resolve === '' ? 'skip' : item.resolve;
     row.action = chosen === 'overwrite' && !row.canOverwrite ? 'skip' : chosen;
-    if (row.action === 'rename') row.target = autoRenameClPath(path, taken, false);
-    else if (row.action === 'overwrite') row.target = existing?.path ?? path;
+    if (row.action === 'rename') row.target = autoRenameClPath(cased, taken, false);
+    else if (row.action === 'overwrite') row.target = existing?.path ?? cased;
     if (row.action !== 'skip') claimed.add(pathKey(row.target));
   }
   return plan;
