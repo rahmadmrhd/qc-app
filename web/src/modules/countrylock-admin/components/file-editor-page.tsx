@@ -353,7 +353,7 @@ export function FileEditorPage({ fileId, onBack }: FileEditorPageProps) {
       <BinaryUploadDialog
         open={uploadOpen}
         onOpenChange={setUploadOpen}
-        fixedPath={file.path}
+        target={file}
         onUploaded={afterUpload}
       />
     </>

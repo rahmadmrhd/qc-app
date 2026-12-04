@@ -185,6 +185,11 @@ describe('UploadDialog', () => {
       'fw/boot.cfg',
       'fw/os.npk',
     ]);
+    // Berkas baru: server menolak bila jalurnya ternyata sudah terisi.
+    for (const call of calls('clUploads.start')) {
+      expect(call[1]).toMatchObject({ baseSeq: 0 });
+      expect(call[1]).not.toHaveProperty('replaceFileId');
+    }
     await waitFor(() => expect(within(dialog).getByRole('status').textContent).toBe('2 tersimpan'));
     // Footer berganti dari Batal menjadi Tutup (tombol X di sudut juga bernama Tutup).
     const footer = dialog.querySelector<HTMLElement>('[data-slot="dialog-footer"]') as HTMLElement;
@@ -328,7 +333,12 @@ describe('UploadDialog', () => {
     await userEvent.click(choice(dialog, 'fw/boot.cfg', 'Timpa'));
     await userEvent.click(saveButton(dialog));
     await waitFor(() => expect(calls('clUploads.finish')).toHaveLength(1));
-    expect(calls('clUploads.start')[0]?.[1].path).toBe('fw/boot.cfg');
+    // Timpa membawa berkas dan revisi yang dilihat pengunggah.
+    expect(calls('clUploads.start')[0]?.[1]).toMatchObject({
+      path: 'fw/boot.cfg',
+      replaceFileId: '2',
+      baseSeq: 2,
+    });
     expect(await within(row(dialog, 'fw/boot.cfg')).findByText('Ditimpa (revisi 3)')).toBeTruthy();
   });
 
@@ -813,6 +823,26 @@ describe('UploadDialog: menutup selagi ada yang belum disimpan', () => {
     await close(dialog);
     await userEvent.click(within(await asked()).getByRole('button', { name: 'Tutup dan buang' }));
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  test('bila yang tersisa hanya baris Dilewati, dialog langsung tertutup', async () => {
+    files = [file('1', 'a.cfg')];
+    const dialog = await open();
+    await pickFiles(dialog, [text('a.cfg')]);
+    await within(dialog).findByText('1 nama bentrok');
+    await userEvent.click(footerButton(dialog, 'Batal'));
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('alertdialog', { name: TITLE })).toBeNull();
+  });
+
+  test('baris Dilewati bersama baris yang akan hilang tetap ditanyakan', async () => {
+    files = [file('1', 'a.cfg')];
+    const dialog = await open();
+    await pickFiles(dialog, [text('a.cfg'), text('b.cfg')]);
+    await within(dialog).findByText('1 nama bentrok');
+    await userEvent.click(footerButton(dialog, 'Batal'));
+    expect(await asked()).toBeTruthy();
+    expect(onClose).not.toHaveBeenCalled();
   });
 
   test('tombol kembali ponsel meminta konfirmasi, juga sesudah memilih tetap di sini', async () => {

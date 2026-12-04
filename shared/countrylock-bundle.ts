@@ -736,13 +736,13 @@ export function validateDraft(
 
   // Berkas lama dengan nama yang kini ditolak (tetap terbaca, tetapi tak boleh masuk bundel).
   for (const file of files) {
-    const problem = validateClPath(file.path);
+    const problem = validateNewClPath(file.path);
     if (problem !== null) {
       issues.push({
         severity: 'error',
         code: 'INVALID_PATH',
         path: file.path,
-        message: `Nama berkas "${file.path}" tidak sah: ${problem}. Buat berkas baru dengan nama yang sah lalu hapus yang lama`,
+        message: `Nama berkas "${file.path}" tidak sah: ${problem}. Gunakan aksi Ganti nama.`,
       });
     }
   }

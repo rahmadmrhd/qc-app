@@ -185,7 +185,7 @@ export function ScriptPanel({ path, text, canEdit }: ScriptPanelProps) {
         onOpenChange={(next) => {
           if (!next) setReplaceTarget(null);
         }}
-        fixedPath={replaceTarget?.path ?? ''}
+        target={replaceTarget}
         onUploaded={afterUpload}
       />
     </section>

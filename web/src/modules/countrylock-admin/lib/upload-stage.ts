@@ -285,7 +285,10 @@ export function planUploadStage(
     } else if (existing?.role === 'settings') {
       row.reason = 'settings.json hanya diubah lewat Pengaturan';
     } else if (existing?.kind === 'text' && item.text === null) {
-      row.reason = 'Berkas teks tidak bisa ditimpa biner';
+      row.reason =
+        item.hiddenLine === undefined
+          ? 'Berkas teks tidak bisa ditimpa biner'
+          : hiddenCharMessage(item.hiddenLine);
     }
     row.conflict = true;
     row.canOverwrite = row.reason === '';

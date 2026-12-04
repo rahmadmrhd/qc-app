@@ -276,7 +276,8 @@ async function writeFiles(
       author: actor.email,
       createdAt: now,
     };
-    await advanceHeadStmt(tx, file.id, file.headRev, revision.seq, now).run();
+    // Skrip yang ditulis ulang tak pernah ikut dipindah, jadi jalurnya masih jalur lamanya.
+    await advanceHeadStmt(tx, file.id, file.headRev, revision.seq, now, file.path).run();
     await insertRevisionStmt(tx, revision).run();
     await writeAudit(tx, {
       ts: now,

@@ -122,6 +122,20 @@ export async function getFileByPath(db: Preparer, path: string): Promise<ClFileR
   return row === null ? null : toFile(row);
 }
 
+/**
+ * Seperti `getFileByPath`, tetapi barisnya dikunci sampai transaksi selesai (pindah, ganti nama, dan hapus menunggu).
+ * Pakai di dalam `transaction()`, sebelum mengunci baris firmware.
+ */
+export async function lockFileByPath(db: Preparer, path: string): Promise<ClFileRecord | null> {
+  const row = await db
+    .prepare(
+      `SELECT ${FILE_COLUMNS} FROM cl_files WHERE path_key = ? AND removed_at = '' FOR UPDATE`,
+    )
+    .bind(pathKey(path))
+    .first<Row>();
+  return row === null ? null : toFile(row);
+}
+
 /** Berkas menurut id (hidup atau terhapus): pemanggil menilai `removedAt`. */
 export async function getFileById(db: Preparer, id: string): Promise<ClFileRecord | null> {
   const row = await db
@@ -151,8 +165,9 @@ export function insertFileStmt(db: Preparer, file: ClFileRecord): DbStatement {
 
 /**
  * Memajukan `head_rev` dari `expected` ke `next` dengan penjaga CAS yang digabung ke UPDATE: bila kepala sudah bukan
- * `expected` (penulis lain menyela) atau berkas sudah dihapus, seluruh `batch()` dibatalkan (`CAS_FAIL_SQL`). Pasang
- * PERTAMA di batch (UPDATE mengunci baris, penulis serentak menunggu lalu gagal CAS) dan `insertRevisionStmt` sesudahnya.
+ * `expected` (penulis lain menyela), berkas sudah dihapus, atau jalurnya bukan lagi `path` persis (dipindah atau diganti
+ * nama), seluruh `batch()` dibatalkan (`CAS_FAIL_SQL`). Pasang PERTAMA di batch (UPDATE mengunci baris, penulis serentak
+ * menunggu lalu gagal CAS) dan `insertRevisionStmt` sesudahnya.
  */
 export function advanceHeadStmt(
   db: Preparer,
@@ -160,12 +175,13 @@ export function advanceHeadStmt(
   expected: number,
   next: number,
   now: string,
+  path: string,
 ): DbStatement {
   return db
     .prepare(
-      `UPDATE cl_files SET head_rev = CASE WHEN head_rev = ? AND removed_at = '' THEN ? ELSE ${CAS_FAIL_SQL} END, updated_at = ? WHERE id = ?`,
+      `UPDATE cl_files SET head_rev = CASE WHEN head_rev = ? AND removed_at = '' AND path = ? THEN ? ELSE ${CAS_FAIL_SQL} END, updated_at = ? WHERE id = ?`,
     )
-    .bind(expected, next, now, fileId);
+    .bind(expected, path, next, now, fileId);
 }
 
 /**
@@ -183,6 +199,19 @@ export function fileStateGuardStmt(
       `SELECT CASE WHEN COUNT(*) = 1 THEN 1 ELSE ${CAS_FAIL_SQL} END AS guard_ok FROM cl_files WHERE id = ? AND kind = ? AND head_rev = ? AND removed_at = '' FOR UPDATE`,
     )
     .bind(fileId, kind, headRev);
+}
+
+/**
+ * Penjaga: skrip hidup berjalur PERSIS `path` masih ada (belum dipindah, diganti nama, atau dihapus); barisnya dikunci
+ * sampai transaksi selesai. Dipakai penulis yang menautkan firmware ke skrip yang sudah ada; pasang sebelum UPDATE
+ * firmware.
+ */
+export function liveScriptGuardStmt(db: Preparer, path: string): DbStatement {
+  return db
+    .prepare(
+      `SELECT CASE WHEN COUNT(*) = 1 THEN 1 ELSE ${CAS_FAIL_SQL} END AS guard_ok FROM cl_files WHERE path_key = ? AND path = ? AND role = 'script' AND removed_at = '' FOR UPDATE`,
+    )
+    .bind(pathKey(path), path);
 }
 
 /** Menandai berkas dihapus (riwayat revisi tetap). Berkas yang sudah dihapus membatalkan batch (`CAS_FAIL_SQL`). */

@@ -104,6 +104,8 @@ const WORST: Inputs = {
     role: 'router',
     size: CL_BINARY_MAX_BYTES,
     sha256: 'f'.repeat(64),
+    replaceFileId: 'i'.repeat(100),
+    baseSeq: 999_999_999,
   },
   'clUploads.finish': { id: UUID },
   'clOps.preview': worstClOperation(),

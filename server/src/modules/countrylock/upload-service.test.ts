@@ -15,6 +15,7 @@ import {
   finishClUpload,
   putClUploadChunk,
   startClUpload,
+  UPLOAD_TARGET_GONE,
   validateChunkClUpload,
   validateFinishClUpload,
   validateStartClUpload,
@@ -367,7 +368,10 @@ describe('aturan nama berkas baru pada unggahan (spek 2026-12-04 §5)', () => {
     const id = await legacyBinary('a b.npk');
     const session = await send('a b.npk', Uint8Array.from([0, 8, 8]));
     await removeClFile(env, { id }, OWNER);
-    expect((await errorOf(finish(session))).code).toBe('VALIDATION');
+    expect(await errorOf(finish(session))).toMatchObject({
+      code: 'CONFLICT',
+      message: UPLOAD_TARGET_GONE,
+    });
     expect(await listClFiles(env)).toEqual([]);
   });
 });

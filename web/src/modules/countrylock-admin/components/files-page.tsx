@@ -408,7 +408,7 @@ export function FilesPage({ q, onSearchChange }: FilesPageProps) {
         onOpenChange={(next) => {
           if (!next) setReplaceTarget(null);
         }}
-        fixedPath={replaceTarget?.path ?? ''}
+        target={replaceTarget}
         onUploaded={afterUpload}
       />
       <ConfirmDeleteDialog

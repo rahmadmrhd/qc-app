@@ -40,7 +40,9 @@ import {
   listFileHeads,
   listFolders,
   liveBrandNames,
+  liveScriptGuardStmt,
   pathClashGuardStmts,
+  pathLockStmt,
 } from './repo';
 import { clContentProblem, newClFileProblem } from './text-content';
 import { hasForbiddenControl, settingsRoleProblem } from './validate';
@@ -437,15 +439,21 @@ export async function importCountryLock(
     ...requireFolderStmts(env.DB, 'computer', parents, now),
     ...folderFileGuardStmts(env.DB, [...parents, ...created]),
   );
+  // Pembuka batch, searah dengan penulis lain: Merk, kunci jalur, baru baris berkas, sebelum ada berkas disisipkan atau
+  // firmware diubah. Skrip lama yang akan ditautkan harus masih hidup di jalur itu (bisa dipindah selagi impor disusun).
   const settingsCreated = created.some((path) => pathKey(path) === pathKey(SETTINGS_PATH));
-  if (settingsCreated) {
-    statements.push(
-      ...brandLiveGuardStmts(
-        env.DB,
-        input.settings.profiles.map((p) => p.brandId),
-      ),
-    );
-  }
+  const opening = [
+    ...(settingsCreated
+      ? brandLiveGuardStmts(
+          env.DB,
+          input.settings.profiles.map((p) => p.brandId),
+        )
+      : []),
+    pathLockStmt(env.DB),
+    ...[...new Set(plannedLinks.values())]
+      .filter((path) => existing.has(pathKey(path)))
+      .map((path) => liveScriptGuardStmt(env.DB, path)),
+  ];
   statements.push(
     writeAudit(env.DB, {
       ts: now,
@@ -463,11 +471,11 @@ export async function importCountryLock(
     }),
   );
   const results = await withFolderRoom(env, 'computer', parents, 'scripts', () =>
-    batchGuarded(env.DB, statements, CL_CONFLICTS, STALE_MESSAGE),
+    batchGuarded(env.DB, [...opening, ...statements], CL_CONFLICTS, STALE_MESSAGE),
   );
   // Hitungan jujur: hanya UPDATE yang benar-benar mengubah baris (penjaga `script_path IS NULL` dapat mengalahkan kita).
   result.firmwaresLinked = linkStatementIndexes.filter(
-    (index) => (results[index]?.meta.changes ?? 0) > 0,
+    (index) => (results[opening.length + index]?.meta.changes ?? 0) > 0,
   ).length;
   return result;
 }

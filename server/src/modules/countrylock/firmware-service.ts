@@ -15,7 +15,7 @@ import type {
   RemoveClFirmwareInput,
   SaveClFirmwareInput,
 } from '@shared/contract';
-import { CL_PATH_MAX, type ClDriver, FIRMWARE_CODE_MAX } from '@shared/countrylock-bundle';
+import { CL_PATH_MAX, type ClDriver, FIRMWARE_CODE_MAX, pathKey } from '@shared/countrylock-bundle';
 import { hasControlChars } from '@shared/text';
 import {
   CL_CONFLICTS,
@@ -23,9 +23,9 @@ import {
   countItemsUsingFirmware,
   firmwareRows,
   firmwareUseCounts,
-  getFileByPath,
   getFirmwareById,
   liveBrandNames,
+  lockFileByPath,
   lockLiveBrands,
 } from './repo';
 
@@ -230,7 +230,9 @@ export async function saveClFirmware(
       throw appError('VALIDATION', BRAND_NOT_FOUND_MESSAGE, { brandId: BRAND_NOT_FOUND_MESSAGE });
     }
     if (input.scriptPath !== null) {
-      const script = await getFileByPath(tx, input.scriptPath);
+      // Baris berkas skrip dikunci SEBELUM baris firmware (searah dengan operasi berkas dan hapus berkas): skrip tak
+      // dapat dipindah atau dihapus sampai firmware ini tersimpan.
+      const script = await lockFileByPath(tx, input.scriptPath);
       if (script === null || script.path !== input.scriptPath || script.role !== 'script') {
         const message = 'Berkas skrip tidak ditemukan di draf';
         throw appError('VALIDATION', message, { scriptPath: message });
@@ -295,6 +297,42 @@ export async function saveClFirmware(
     }).run();
     return toDto(updated, inUse, names);
   });
+}
+
+/**
+ * Mengosongkan skrip firmware hidup yang menunjuk `path` (tak peka huruf besar/kecil) beserta auditnya. Dipakai di dalam
+ * transaksi penghapus skrip, sesudah baris berkasnya terkunci.
+ */
+export async function clearFirmwareScripts(
+  tx: DbTx,
+  path: string,
+  actor: ActorRef,
+  now: string,
+): Promise<void> {
+  await tx
+    .prepare(
+      "SELECT id, script_path FROM cl_firmwares WHERE removed_at = '' AND script_path IS NOT NULL FOR UPDATE",
+    )
+    .all();
+  const wanted = pathKey(path);
+  const pointing = (await firmwareRows(tx)).filter(
+    (row) => row.scriptPath !== null && pathKey(row.scriptPath) === wanted,
+  );
+  for (const record of pointing) {
+    await tx
+      .prepare('UPDATE cl_firmwares SET script_path = NULL, updated_at = ? WHERE id = ?')
+      .bind(now, record.id)
+      .run();
+    await writeAudit(tx, {
+      ts: now,
+      actor: actor.email,
+      action: 'countrylock.firmware_save',
+      target: await auditTarget(tx, record),
+      targetId: record.id,
+      before: snapshotOf(record),
+      after: snapshotOf({ ...record, scriptPath: null }),
+    }).run();
+  }
 }
 
 /**

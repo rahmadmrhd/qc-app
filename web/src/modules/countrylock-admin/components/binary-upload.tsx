@@ -17,8 +17,8 @@ const FORM_ID = 'cl-binary-upload-form';
 export interface BinaryUploadDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  /** Jalur berkas yang diganti isinya. */
-  fixedPath: string;
+  /** Berkas yang diganti isinya; `null` selama dialog tertutup. */
+  target: Pick<ClFileDto, 'id' | 'path' | 'headRev'> | null;
   onUploaded: (file: ClFileDto) => void;
 }
 
@@ -30,9 +30,15 @@ export interface BinaryUploadDialogProps {
 export function BinaryUploadDialog({
   open,
   onOpenChange,
-  fixedPath,
+  target,
   onUploaded,
 }: BinaryUploadDialogProps) {
+  // Berkas dan revisi yang terlihat saat dialog dibuka: perubahan sesudahnya membuat unggahan ditolak, bukan ditimpa.
+  // Isi terakhir dipertahankan selama animasi menutup.
+  const [seen, setSeen] = useState({ open, target });
+  if (open !== seen.open) setSeen({ open, target: open ? target : seen.target });
+  const replaced = seen.target;
+  const fixedPath = replaced?.path ?? '';
   const [file, setFile] = useState<File | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [progress, setProgress] = useState<number | null>(null);
@@ -86,6 +92,7 @@ export function BinaryUploadDialog({
     try {
       const saved = await uploadBinary(file, fixedPath, {
         signal: abort.signal,
+        ...(replaced === null ? {} : { replaceFileId: replaced.id, baseSeq: replaced.headRev }),
         onProgress: (sent, total) => setProgress(Math.round((sent / total) * 100)),
       });
       // Cache daftar/riwayat/draf disegarkan apa pun yang terjadi: berkasnya sudah ada di server.

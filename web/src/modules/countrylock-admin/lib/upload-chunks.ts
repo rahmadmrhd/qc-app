@@ -21,6 +21,10 @@ export async function sha256Hex(bytes: Uint8Array): Promise<string> {
 }
 
 export interface UploadBinaryOptions {
+  /** Berkas yang diganti (Timpa, "Ganti berkas"). */
+  replaceFileId?: string;
+  /** Revisi yang dilihat pengunggah; 0 = berkas baru (lihat `StartClUploadInput`). */
+  baseSeq?: number;
   /** Disuntik tes; bawaan = klien API aplikasi. */
   api?: ApiCall;
   /** Dipanggil dengan jumlah byte yang sudah diterima server (naik setelah tiap potongan). */
@@ -56,7 +60,14 @@ export async function uploadBinary(
   }
   const sha256 = await sha256Hex(new Uint8Array(await file.arrayBuffer()));
   if (options.signal?.aborted) throw abortedError();
-  const session = await call('clUploads.start', { path, role: 'router', size: file.size, sha256 });
+  const session = await call('clUploads.start', {
+    path,
+    role: 'router',
+    size: file.size,
+    sha256,
+    ...(options.replaceFileId === undefined ? {} : { replaceFileId: options.replaceFileId }),
+    ...(options.baseSeq === undefined ? {} : { baseSeq: options.baseSeq }),
+  });
   const total = file.size;
   let sent = 0;
   for (let index = 0, offset = 0; offset < total; index += 1, offset += session.chunkBytes) {

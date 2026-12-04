@@ -1,10 +1,12 @@
 import { writeAudit } from '@server/core/audit';
-import { batchGuarded } from '@server/core/cas';
+import { batchGuarded, isGuardFailure, isRetryableWriteError } from '@server/core/cas';
 import type { ActorRef } from '@server/core/context';
+import { DbError } from '@server/core/db';
 import type { Env } from '@server/core/env';
 import { nowIso } from '@server/core/env';
 import { appError, staleError } from '@server/core/errors';
 import { newId } from '@server/core/id';
+import { mapDuplicateError } from '@server/modules/access/repo';
 import type {
   ClFileDetailDto,
   ClFileDto,
@@ -25,6 +27,7 @@ import {
   pathKey,
 } from '@shared/countrylock-bundle';
 import { clFileSnapshot } from './audit';
+import { clearFirmwareScripts } from './firmware-service';
 import {
   assertNoFolderAt,
   casedPath,
@@ -39,6 +42,7 @@ import {
   CL_CONFLICTS,
   type ClFileHead,
   type ClRevisionRecord,
+  type ClRole,
   countLiveFiles,
   folderFileGuardStmts,
   getFileById,
@@ -325,7 +329,7 @@ export async function saveClFile(
     env.DB,
     [
       ...brandLiveGuardStmts(env.DB, profileBrands),
-      advanceHeadStmt(env.DB, existing.id, existing.headRev, revision.seq, now),
+      advanceHeadStmt(env.DB, existing.id, existing.headRev, revision.seq, now, existing.path),
       insertRevisionStmt(env.DB, revision),
       writeAudit(env.DB, {
         ts: now,
@@ -343,7 +347,11 @@ export async function saveClFile(
   return loadDetail(env, existing.id);
 }
 
-/** Menandai berkas dihapus (revisinya tetap); path-nya dapat dipakai berkas baru. */
+/**
+ * Menandai berkas dihapus (revisinya tetap); path-nya dapat dipakai berkas baru. Skrip firmware yang menunjuk skrip itu
+ * dikosongkan dalam transaksi yang sama (spek 2026-12-04 §7.5). Urutan kunci: baris berkas, lalu firmware (searah dengan
+ * penyimpanan firmware dan penerapan operasi), sehingga penautan serentak menunggu dan melihat skripnya sudah tak ada.
+ */
 export async function removeClFile(
   env: Env,
   input: GetClFileInput,
@@ -351,23 +359,33 @@ export async function removeClFile(
 ): Promise<null> {
   const head = await requireLive(env, input.id);
   const now = nowIso(env);
-  await batchGuarded(
-    env.DB,
-    [
-      removeFileStmt(env.DB, head.file.id, now),
-      writeAudit(env.DB, {
+  try {
+    await env.DB.transaction(async (tx) => {
+      // Jalur dibaca ulang dengan kunci: berkas bisa diganti nama sesudah pembacaan awal.
+      const locked = await tx
+        .prepare('SELECT path, role FROM cl_files WHERE id = ? FOR UPDATE')
+        .bind(head.file.id)
+        .first<{ path: string; role: ClRole }>();
+      const file = { ...head.file, ...locked };
+      await removeFileStmt(tx, file.id, now).run();
+      if (file.role === 'script') await clearFirmwareScripts(tx, file.path, actor, now);
+      await writeAudit(tx, {
         ts: now,
         actor: actor.email,
         action: 'countrylock.file_remove',
-        target: head.file.path,
-        targetId: head.file.id,
-        before: clFileSnapshot(head.file, head.revision),
+        target: file.path,
+        targetId: file.id,
+        before: clFileSnapshot(file, head.revision),
         after: null,
-      }),
-    ],
-    CL_CONFLICTS,
-    'Berkas sudah dihapus',
-  );
+      }).run();
+    });
+  } catch (error) {
+    if (isGuardFailure(error)) throw staleError('Berkas sudah dihapus');
+    // Deadlock yang lolos dari ulang sekali: ada penulis lain.
+    if (isRetryableWriteError(error)) throw staleError(STALE_MESSAGE);
+    if (error instanceof DbError) throw mapDuplicateError(error, CL_CONFLICTS);
+    throw error;
+  }
   return null;
 }
 
@@ -413,7 +431,7 @@ export async function revertClFile(
     env.DB,
     [
       ...brandLiveGuardStmts(env.DB, revertBrands),
-      advanceHeadStmt(env.DB, file.id, file.headRev, revision.seq, now),
+      advanceHeadStmt(env.DB, file.id, file.headRev, revision.seq, now, file.path),
       insertRevisionStmt(env.DB, revision),
       writeAudit(env.DB, {
         ts: now,

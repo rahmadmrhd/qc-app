@@ -29,13 +29,15 @@ beforeEach(() => {
   });
 });
 
-const dialog = (fixedPath = 'firmware/system.npk') =>
+const target = (path: string) => ({ id: 'f9', path, headRev: 3 });
+
+const dialog = (path = 'firmware/system.npk') =>
   renderInRouter(
     <BinaryUploadDialog
       open
       onOpenChange={onOpenChange}
       onUploaded={onUploaded}
-      fixedPath={fixedPath}
+      target={target(path)}
     />,
   );
 
@@ -59,8 +61,31 @@ describe('BinaryUploadDialog (Ganti berkas)', () => {
       path: 'firmware/system.npk',
       role: 'router',
       size: 5,
+      replaceFileId: 'f9',
+      baseSeq: 3,
     });
     expect(onOpenChange).toHaveBeenCalledWith(false);
+  });
+
+  test('revisi yang dikirim adalah yang terlihat saat dialog dibuka', async () => {
+    let bump: () => void = () => undefined;
+    function Host() {
+      const [headRev, setHeadRev] = useState(3);
+      bump = () => setHeadRev(4);
+      return (
+        <BinaryUploadDialog
+          open
+          onOpenChange={onOpenChange}
+          onUploaded={onUploaded}
+          target={{ id: 'f9', path: 'firmware/system.npk', headRev }}
+        />
+      );
+    }
+    await renderInRouter(<Host />);
+    await userEvent.upload(await screen.findByTestId('file-picker-input'), biner());
+    act(() => bump());
+    await userEvent.click(screen.getByRole('button', { name: 'Unggah' }));
+    await waitFor(() => expect(apiMock.mock.calls[0]?.[1]).toMatchObject({ baseSeq: 3 }));
   });
 
   test('tanpa berkas: pesan galat dan server tidak dihubungi', async () => {
@@ -98,7 +123,7 @@ describe('BinaryUploadDialog (Ganti berkas)', () => {
           open={open}
           onOpenChange={onOpenChange}
           onUploaded={onUploaded}
-          fixedPath="firmware/system.npk"
+          target={target('firmware/system.npk')}
         />
       );
     }

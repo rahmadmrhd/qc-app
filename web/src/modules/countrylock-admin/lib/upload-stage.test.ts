@@ -411,3 +411,22 @@ describe('karakter tersembunyi pada berkas yang masuk (spek 2026-12-04 §7.10)',
     expect(rowOf(items, [], { area: 'router' }).action).toBe('new');
   });
 });
+
+describe('mengganti berkas teks Router jump dengan isi berkarakter tersembunyi', () => {
+  const existing = [file('1', 'a.cfg')];
+
+  test('Timpa terlarang dengan menyebut baris karakter tersembunyinya', () => {
+    const row = rowOf([staged('a.cfg', { text: null, hiddenLine: 4 })], existing);
+    expect(row).toMatchObject({
+      conflict: true,
+      canOverwrite: false,
+      reason: 'Baris 4 memuat karakter tersembunyi',
+    });
+  });
+
+  test('biner biasa tetap disebut biner', () => {
+    expect(rowOf([staged('a.cfg', { text: null })], existing).reason).toBe(
+      'Berkas teks tidak bisa ditimpa biner',
+    );
+  });
+});

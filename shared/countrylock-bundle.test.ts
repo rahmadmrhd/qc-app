@@ -576,6 +576,20 @@ describe('validateDraft', () => {
     expect(validateDraft(healthy(), [FIRMWARE]).some((i) => i.code === 'INVALID_PATH')).toBe(false);
   });
 
+  test('nama lama yang melanggar = INVALID_PATH dengan saran Ganti nama', () => {
+    const files = [...healthy(), routerFile('os/a b.cfg'), routerFile('hotspot/logo.png')];
+    const found = validateDraft(files, [FIRMWARE]).filter((i) => i.code === 'INVALID_PATH');
+    // Nama yang jenisnya kini ditolak tetapi karakternya sah tidak menghalangi Terbitkan (spek 2026-12-04 §7.8).
+    expect(found).toEqual([
+      {
+        severity: 'error',
+        code: 'INVALID_PATH',
+        path: 'os/a b.cfg',
+        message: `Nama berkas "os/a b.cfg" tidak sah: ${CL_NAME_MESSAGE}. Gunakan aksi Ganti nama.`,
+      },
+    ]);
+  });
+
   test('satu jalur adalah awalan folder dari jalur lain -> FILE_FOLDER_CLASH (error), tak peka huruf', () => {
     const clash = validateDraft([...healthy(), routerFile('A'), routerFile('a/b.txt')], [FIRMWARE]);
     const found = clash.filter((i) => i.code === 'FILE_FOLDER_CLASH');

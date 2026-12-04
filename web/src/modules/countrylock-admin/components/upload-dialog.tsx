@@ -603,7 +603,11 @@ function UploadSession({
       return;
     }
     // Semua jalan tutup lewat sini (tombol, Escape, tombol kembali ponsel): susunan yang belum disimpan ditanyakan.
-    if (pending.items.length > 0 || newFolders.length > 0) {
+    // Baris yang dilewati tidak dihitung: tak ada yang hilang bersamanya.
+    if (
+      pending.items.some((item) => plan.get(item.id)?.action !== 'skip') ||
+      newFolders.length > 0
+    ) {
       setConfirmClose(true);
       return;
     }

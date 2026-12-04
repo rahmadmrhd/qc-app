@@ -13,7 +13,7 @@ export interface SaveStagedOptions {
 /**
  * Mengirim satu baris daftar unggah menurut rencananya. Router jump: berkas dari komputer dikirim apa adanya (byte demi
  * byte, spek §7.6); isi yang ditulis atau disunting dikirim sebagai teks. Komputer: skrip teks tanpa BOM, karena skrip
- * dikirim ke perangkat baris demi baris. Timpa teks membawa revisi yang ditimpa; biner yang ada tetap biner.
+ * dikirim ke perangkat baris demi baris. Timpa membawa revisi yang ditimpa; biner yang ada tetap biner.
  */
 export async function saveStagedFile(
   item: StagedFile,
@@ -21,15 +21,19 @@ export async function saveStagedFile(
   area: FileArea,
   { signal, onProgress }: SaveStagedOptions,
 ): Promise<ClFileDto> {
+  const replaced = row.action === 'overwrite' ? row.existing : null;
   const upload = (file: File) =>
     uploadBinary(file, row.target, {
       signal,
+      // Timpa membawa berkas dan revisi yang dilihat; selain itu berkas baru yang tak boleh menimpa apa pun.
+      ...(replaced === null
+        ? { baseSeq: 0 }
+        : { replaceFileId: replaced.id, baseSeq: replaced.headRev }),
       onProgress: (sent, total) => onProgress(sent / total),
     });
   if (area === 'router' && item.file !== null) return upload(item.file);
   if (item.text === null) throw new Error('Area Komputer hanya berisi teks');
   const text = area === 'computer' ? item.text.replace(/^\uFEFF/, '') : item.text;
-  const replaced = row.action === 'overwrite' ? row.existing : null;
   if (replaced?.kind === 'binary') return upload(new File([text], baseNameOf(row.target)));
 
   const role = replaced?.role ?? (area === 'router' ? 'router' : 'script');

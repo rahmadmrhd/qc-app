@@ -2121,6 +2121,13 @@ export interface StartClUploadInput {
   size: number;
   /** 64 heksadesimal huruf kecil. */
   sha256: string;
+  /** Berkas yang akan diganti (Timpa, "Ganti berkas"): selesai ditolak bila ia dipindah atau dihapus. */
+  replaceFileId?: string;
+  /**
+   * Revisi terbaru yang dilihat pengunggah; `0` = berkas BARU (tidak boleh menimpa yang sudah ada). Revisi lain yang
+   * masuk sesudahnya membuat penyelesaian basi. Isi yang sama dengan revisi terbaru selalu diterima.
+   */
+  baseSeq?: number;
 }
 
 export interface ClUploadSessionDto {
