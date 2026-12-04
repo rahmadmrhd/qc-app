@@ -6,11 +6,16 @@
 // - Identitas perangkat = MAC. Objek `DeviceRecord` di peta engine berumur panjang (hasil `reconcileLeases` digabung
 //   ke objek yang sama); tiap `await` diikuti pemeriksaan "masih record yang sama, IP sama, status yang saya set".
 // - Setiap cabang loop berakhir di `ports.sleep` (tidak ada putaran rapat), dan semua loop berhenti lewat satu AbortSignal.
-// - Kredensial dicoba paling banyak sekali per sesi IP; habis = `waiting` "Permission denied!!!" tanpa panggilan
-//   `readInfo` lagi sampai ada pemicu (kredensial baru, IP berubah, perangkat muncul lagi).
-// - Entri antrean tambahan kedaluwarsa sejak terakhir dipakai. Yang dipegang perangkat di daftar (sudah berhasil masuk)
-//   atau sedang dipakai membaca info tak pernah dibuang; perangkat tak pernah diam-diam memakai kredensial lain sebagai
-//   pengganti entri yang hilang.
+// - Kredensial dicoba paling banyak sekali per sesi IP; antrean habis = `waiting` tanpa panggilan `readInfo` lagi sampai
+//   ada pemicu (kredensial baru, IP berubah, perangkat muncul lagi). Pesannya "Permission denied!!!", atau "Masa berlaku
+//   password habis" bila entri tujuan perangkat habis sebelum sempat dibaca.
+// - Entri antrean tambahan kedaluwarsa sejak terakhir dipakai. Tak pernah dibuang: yang dipegang perangkat di daftar
+//   (pembacaan terakhirnya dengan entri itu tak ditolak, juga yang tak terbaca), yang sedang dipakai membaca info, dan
+//   yang dipakai sesi inject yang belum tertutup (juga sesudah `dispose()`, agar sandinya tetap disamarkan). Perangkat tak
+//   pernah diam-diam memakai kredensial lain sebagai pengganti entri yang hilang.
+// - Pegangan melindungi; yang memperpanjang hanya bukti perangkatnya masih ada: terlihat di pindai lease, atau ping atau
+//   pembacaan berhasil yang menyambung bukti sebelumnya (jaraknya tak lebih dari masa tenggang). Rantai yang putus (PC
+//   tidur: IP-nya bisa sudah milik perangkat lain) hanya disambung lagi oleh pindai lease.
 // - Sandi hanya ada di `base`/antrean engine; tidak pernah masuk snapshot, log, atau pesan (disamarkan sebagai pertahanan ganda).
 
 import {
@@ -134,11 +139,9 @@ export interface MultiEngine {
 
 const GRACE_MS = 60_000;
 /**
- * Pembacaan info yang lebih lama dari ini pasti melewati jeda tak wajar (PC tidur): port nyata memutusnya dalam belasan
- * detik. Hasilnya tak menyegarkan masa berlaku sebelum pindai lease segar masih melihat perangkatnya.
+ * Sesi inject yang lebih lama dari ini pasti melewati jeda tak wajar (PC tidur): port nyata memutus sesi di 5 menit.
+ * Penutupannya tak memperpanjang masa berlaku.
  */
-const READ_CONFIRM_MS = GRACE_MS;
-/** Sama untuk sesi inject (port nyata memutus sesi di 5 menit). */
 const INJECT_CONFIRM_MS = 10 * 60_000;
 const SCAN_IDLE_MS = 1000;
 const SCAN_WITH_DEVICES_MS = 3000;
@@ -496,7 +499,6 @@ export function createMultiEngine(ports: MultiPorts): MultiEngine {
     signal: AbortSignal,
   ): Promise<InfoResult> {
     const credentialId = d.credentialId;
-    const startedAt = ports.now();
     reading.set(credentialId, (reading.get(credentialId) ?? 0) + 1);
     try {
       let res: InfoResult;
@@ -507,7 +509,7 @@ export function createMultiEngine(ports: MultiPorts): MultiEngine {
         res = { ok: false, error: 'UNAVAILABLE' };
       }
       // Dipakai = hasil apa pun kecuali ditolak, juga tak terbaca (perangkat reboot atau tak menjawab).
-      if (res.ok || res.error !== 'PERMISSION_DENIED') markUsed(d, credentialId, startedAt);
+      if (res.ok || res.error !== 'PERMISSION_DENIED') markUsed(d, credentialId, res.ok);
       return res;
     } finally {
       const left = (reading.get(credentialId) ?? 1) - 1;
@@ -522,14 +524,31 @@ export function createMultiEngine(ports: MultiPorts): MultiEngine {
     queue = touchCredentials(queue, ids, ports.now());
   }
 
+  /** Bukti perangkatnya masih ada (pindai lease, atau ping/pembacaan yang menyambung) belum lebih tua dari masa tenggang. */
+  function evidenceFresh(d: DeviceRecord): boolean {
+    return ports.now() - Math.max(d.lastSeenAt, d.aliveAt) <= GRACE_MS;
+  }
+
   /**
-   * Pembacaan yang tak ditolak: perangkat memegang entrinya (juga bila sesudah itu ia bungkam) dan masa berlakunya
-   * disegarkan. Pembacaan yang melewati PC tidur tidak menyegarkan sendiri: perangkatnya bisa sudah dicabut, jadi hanya
-   * pindai lease segar yang masih melihatnya yang memperpanjang.
+   * Ping berhasil. Ia hanya menyambung rantai bukti yang belum putus: sesudah PC tidur IP perangkat bisa sudah dipakai
+   * perangkat lain, jadi sebelum pindai lease melihat MAC-nya lagi ping tak memperpanjang apa pun.
    */
-  function markUsed(d: DeviceRecord, credentialId: number, startedAt: number): void {
+  function noteAlive(d: DeviceRecord): void {
+    if (!evidenceFresh(d)) return;
+    d.aliveAt = ports.now();
+    if (d.credentialHeld) touch(new Set([d.credentialId]));
+  }
+
+  /**
+   * Pembacaan yang tak ditolak: perangkat memegang entrinya (juga bila sesudah itu ia bungkam). Masa berlakunya
+   * disegarkan, dan pembacaan berhasil ikut menjadi bukti, hanya bila rantai buktinya belum putus; selain itu (pembacaan
+   * melewati PC tidur, atau sesudahnya sebelum ada pindai) entrinya sekadar dipegang sampai pindai lease memutuskan.
+   */
+  function markUsed(d: DeviceRecord, credentialId: number, ok: boolean): void {
     if (d.credentialId === credentialId) d.credentialHeld = true;
-    if (ports.now() - startedAt < READ_CONFIRM_MS) touch(new Set([credentialId]));
+    if (!evidenceFresh(d)) return;
+    if (ok) d.aliveAt = ports.now();
+    touch(new Set([credentialId]));
   }
 
   /**
@@ -545,16 +564,6 @@ export function createMultiEngine(ports: MultiPorts): MultiEngine {
     return ids;
   }
 
-  /**
-   * Entrinya ditolak: pegangan lepas. Hanya perangkat yang pernah berhasil masuk yang menghitung masa berlaku mulai
-   * sekarang; selain itu penolakan tidak memperpanjang apa pun.
-   */
-  function releaseCredential(d: DeviceRecord): void {
-    if (d.credentialOk) touch(new Set([d.credentialId]));
-    d.credentialOk = false;
-    d.credentialHeld = false;
-  }
-
   /** Pindah ke entri berikutnya; `false` = antrean sudah habis. */
   function advanceCredential(d: DeviceRecord): boolean {
     // Entri yang sudah lewat masa tetapi belum tersapu tak boleh dipilih.
@@ -562,7 +571,6 @@ export function createMultiEngine(ports: MultiPorts): MultiEngine {
     const next = nextCredentialId(d.credentialId, queue);
     if (next === null) return false;
     d.credentialId = next;
-    d.credentialOk = false;
     d.credentialHeld = false;
     return true;
   }
@@ -572,6 +580,12 @@ export function createMultiEngine(ports: MultiPorts): MultiEngine {
     d.credentialLost = false;
     d.credentialsLapsed = false;
     d.credentialsExhausted = false;
+  }
+
+  /** Sesudah `dispose()` hanya sandi yang masih dipakai sesi terbuka yang disimpan (untuk menyamarkan keluarannya). */
+  function dropUnusedCredentials(): void {
+    const open = new Set([...openSessions].map((session) => session.credentialId));
+    queue = queue.filter((c) => open.has(c.id));
   }
 
   function sweepCredentials(): void {
@@ -789,6 +803,7 @@ export function createMultiEngine(ports: MultiPorts): MultiEngine {
     }
     const ok = await safePing(ip, signal);
     if (!live(r, d, signal) || d.ip !== ip || d.status !== expected) return LOOP_FAST_MS;
+    if (ok) noteAlive(d);
     if (d.pingable !== ok) {
       d.pingable = ok;
       scheduleEmit();
@@ -869,7 +884,6 @@ export function createMultiEngine(ports: MultiPorts): MultiEngine {
       if (!live(r, d, signal) || d.ip !== ip || d.status !== expected) return;
 
       if (res.ok) {
-        d.credentialOk = true;
         d.credentialLost = false;
         const model = res.model.trim();
         const serial = res.serial.trim();
@@ -890,7 +904,8 @@ export function createMultiEngine(ports: MultiPorts): MultiEngine {
         return;
       }
       if (res.error === 'PERMISSION_DENIED') {
-        releaseCredential(d);
+        // Pegangan lepas; penolakan tidak memperpanjang masa berlaku.
+        d.credentialHeld = false;
         if (advanceCredential(d)) continue;
         endOfQueue(d);
         return;
@@ -1053,6 +1068,7 @@ export function createMultiEngine(ports: MultiPorts): MultiEngine {
       // Masa berlaku dihitung sesudah inject. Sesi berumur tak wajar melewati PC tidur dan tak memperpanjang apa pun.
       if (ports.now() - openedAt < INJECT_CONFIRM_MS) touch(new Set([credentialId]));
       openSessions.delete(session);
+      if (disposed) dropUnusedCredentials();
       // `release` terisi hanya bila job-nya sudah selesai lebih dulu (sesi tertinggal).
       session.release?.();
       // Juga bila tertutup di dalam masa tenggang: batch baru (stop lalu start) bisa sudah menahan perangkat ini.
@@ -1121,7 +1137,6 @@ export function createMultiEngine(ports: MultiPorts): MultiEngine {
         // Pengaman: entri yang dipegang tak pernah dibuang. Bila toh hilang, jangan memakai kredensial lain (juga bukan
         // bawaan): periksa ulang dari awal.
         d.credentialId = 0;
-        d.credentialOk = false;
         d.credentialHeld = false;
         setStatus(d, 'waiting', MSG_WAITING);
         log(d, MSG_CREDENTIAL_EXPIRED);
@@ -1444,8 +1459,13 @@ export function createMultiEngine(ports: MultiPorts): MultiEngine {
     async stop() {
       const r = run;
       if (!r) return;
-      // Pegangan lepas bersama batchnya. Waktunya tidak diperpanjang di sini: sudah disegarkan oleh pembacaan atau
-      // pindai terakhir, dan sesudah PC tidur belum ada bukti perangkatnya masih ada.
+      // Pegangan lepas bersama batchnya: bagi pemegang yang buktinya masih baru (juga lewat ping, bila daftar lease
+      // sedang tak terbaca) 30 menit dihitung dari sekarang. Rantai yang putus (PC tidur) tidak diperpanjang.
+      const present = new Set<number>();
+      for (const d of r.devices.values()) {
+        if (d.credentialHeld && evidenceFresh(d)) present.add(d.credentialId);
+      }
+      touch(present);
       run = null;
       notice = '';
       // Snapshot berhenti sibuk sebelum sesinya tertutup: pendengar `onIdle` diberi tahu setelahnya.
@@ -1468,7 +1488,7 @@ export function createMultiEngine(ports: MultiPorts): MultiEngine {
       // `stop()` membatalkan loop dan inject secara sinkron sebelum menunggu.
       void engine.stop();
       sweepCtl.abort();
-      queue = [];
+      dropUnusedCredentials();
     },
 
     scan() {

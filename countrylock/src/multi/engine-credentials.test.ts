@@ -443,22 +443,136 @@ describe('masa berlaku kredensial tambahan', () => {
     LONG,
   );
 
+  /** `ready` dengan Q1, lalu daftar lease router tak terbaca 40 menit; `pingOk` = perangkatnya tetap menjawab ping. */
+  async function leaseOutage(pingOk: boolean) {
+    const { f, engine } = setup();
+    slowDevice(f);
+    f.state.pingDelay = 20_000;
+    accepts(f, Q1_PW);
+    engine.addCredential(Q1);
+    engine.start(cfg);
+    await f.advance(3 * MIN);
+    expect(device(engine)?.status).toBe('ready');
+    f.state.leases = null;
+    if (!pingOk) f.state.ping = () => false;
+    await f.advance(40 * MIN);
+    // Selama dipegang tetap ada.
+    expect(engine.snapshot().credentialCount).toBe(1);
+    return { f, engine };
+  }
+
   test(
-    'stop sesudah lease lama tak terbaca: tanpa pindai yang melihat perangkat, entri tidak diperpanjang',
+    'stop sesudah lease lama tak terbaca, ping tetap berhasil: 30 menit dihitung dari stop',
+    async () => {
+      const { f, engine } = await leaseOutage(true);
+      await engine.stop();
+      await f.advance(29 * MIN);
+      expect(engine.snapshot().credentialCount).toBe(1);
+      await f.advance(2 * MIN);
+      expect(engine.snapshot().credentialCount).toBe(0);
+    },
+    LONG,
+  );
+
+  test(
+    'hitungan mulai saat stop, bukan dari ping terakhir',
+    async () => {
+      const { f, engine } = await leaseOutage(true);
+      let pingedAt = 0;
+      const ping = f.ports.ping;
+      f.ports.ping = (ip) =>
+        ping(ip).then((ok) => {
+          pingedAt = f.time;
+          return ok;
+        });
+      while (pingedAt === 0) await f.advance(1000);
+      // Berhenti 45 dtk sesudah ping terakhir: buktinya masih baru.
+      f.state.pingDelay = 50_000;
+      const last = pingedAt;
+      while (pingedAt === last) await f.advance(1000);
+      await f.advance(45_000);
+      await engine.stop();
+      await f.advance(30 * MIN - 20_000);
+      expect(engine.snapshot().credentialCount).toBe(1);
+      await f.advance(40_000);
+      expect(engine.snapshot().credentialCount).toBe(0);
+    },
+    LONG,
+  );
+
+  test(
+    'stop sesudah lease lama tak terbaca dan ping juga gagal: entri tidak diperpanjang',
+    async () => {
+      const { engine } = await leaseOutage(false);
+      await engine.stop();
+      expect(engine.snapshot().credentialCount).toBe(0);
+    },
+    LONG,
+  );
+
+  test(
+    'lease pulih sesudah lama gagal dan perangkatnya ternyata dicabut: hitungan belum habis dari sebelumnya',
+    async () => {
+      const { f, engine } = await leaseOutage(true);
+      f.state.leases = [];
+      f.state.ping = () => false;
+      await f.advance(3 * MIN);
+      expect(device(engine)).toBeUndefined();
+      await f.advance(25 * MIN);
+      expect(engine.snapshot().credentialCount).toBe(1);
+      await f.advance(6 * MIN);
+      expect(engine.snapshot().credentialCount).toBe(0);
+      await engine.stop();
+      engine.dispose();
+    },
+    LONG,
+  );
+
+  test(
+    'perangkat success saat lease tak terbaca: pembacaan yang berhasil menyambung bukti',
     async () => {
       const { f, engine } = setup();
-      slowDevice(f);
+      f.state.leases = [{ ip: IP1, mac: MAC1 }];
       accepts(f, Q1_PW);
       engine.addCredential(Q1);
       engine.start(cfg);
-      await f.advance(3 * MIN);
-      expect(device(engine)?.status).toBe('ready');
+      await f.advance(5000);
+      engine.injectDevice(MAC1);
+      await f.advance(1000);
+      f.finishInject(IP1);
+      await f.advance(1000);
+      expect(device(engine)?.status).toBe('success');
       f.state.leases = null;
+      // Satu putaran (ping lalu baca) lebih dari 60 dtk; tiap bagiannya kurang dari itu.
+      f.state.pingDelay = 35_000;
+      f.state.infoDelay = 30_000;
       await f.advance(40 * MIN);
-      // Selama dipegang tetap ada.
+      await engine.stop();
+      expect(engine.snapshot().credentialCount).toBe(1);
+      engine.dispose();
+    },
+    LONG,
+  );
+
+  test(
+    'perangkat yang hilang tepat sesudah pembacaan tak terbaca: dihitung dari pembacaan itu',
+    async () => {
+      const { f, engine } = setup();
+      engine.addCredential(Q1);
+      await f.advance(29 * MIN);
+      f.state.leases = [{ ip: IP1, mac: MAC1 }];
+      f.state.info = (_ip, cred) => (cred.password === Q1_PW ? unavailable : denied);
+      engine.start(cfg);
+      await f.advance(100);
+      expect(passwords(f)).toEqual([BASE_PW, Q1_PW]);
+      f.state.leases = [];
+      f.state.ping = () => false;
+      f.state.leaseDelay = 20_000;
+      await f.advance(5 * MIN);
+      expect(device(engine)).toBeUndefined();
       expect(engine.snapshot().credentialCount).toBe(1);
       await engine.stop();
-      expect(engine.snapshot().credentialCount).toBe(0);
+      engine.dispose();
     },
     LONG,
   );
@@ -471,8 +585,6 @@ describe('masa berlaku kredensial tambahan', () => {
       accepts(f, Q1_PW);
       engine.addCredential(Q1);
       engine.start(cfg);
-      await f.advance(3 * MIN);
-      f.state.leases = null;
       await f.advance(40 * MIN);
       // Sandi perangkat berubah; ping sempat gagal sehingga info dibaca ulang.
       f.state.info = () => denied;
@@ -720,6 +832,95 @@ describe('PC tidur saat batch berjalan', () => {
   });
 });
 
+describe('sesudah PC tidur, ping mendahului pindai lease dan IP sudah dipakai perangkat lain', () => {
+  /** Satu perangkat `ready` dengan Q1; PC tidur 2 jam, dan pindai lease pertama sesudahnya lambat. */
+  async function asleep() {
+    const { f, engine } = setup();
+    f.state.leases = [{ ip: IP1, mac: MAC1 }];
+    accepts(f, Q1_PW);
+    engine.addCredential(Q1);
+    engine.start(cfg);
+    await f.advance(5000);
+    expect(device(engine)).toMatchObject({ status: 'ready', credentialSource: 'Antrian #1' });
+    f.state.leaseDelay = 300_000;
+    f.jump(2 * HOUR);
+    // Sesudah bangun, IP itu sudah milik perangkat lain.
+    f.state.leases = [{ ip: IP1, mac: MAC2 }];
+    return { f, engine };
+  }
+
+  test('ping berhasil tidak memberi 30 menit baru: stop sebelum pindai', async () => {
+    const { f, engine } = await asleep();
+    const pings = f.calls.ping.length;
+    await f.advance(10_000);
+    expect(f.calls.ping.length).toBeGreaterThan(pings + 3);
+    expect(engine.snapshot().credentialCount).toBe(1);
+    await engine.stop();
+    expect(engine.snapshot().credentialCount).toBe(0);
+    engine.dispose();
+  });
+
+  test('ping berhasil tidak memberi 30 menit baru: pindai kemudian mencabut perangkat lama', async () => {
+    const { f, engine } = await asleep();
+    await f.advance(10_000);
+    f.state.info = () => denied;
+    await f.advance(320_000);
+    expect(device(engine)).toBeUndefined();
+    expect(engine.snapshot().credentialCount).toBe(0);
+    await engine.stop();
+    engine.dispose();
+  });
+
+  test('perangkat lain itu menolak sandinya: tidak memberi 30 menit baru', async () => {
+    const { f, engine } = await asleep();
+    f.state.info = () => denied;
+    // Jaringan belum pulih pada ping pertama, lalu IP itu menjawab.
+    f.state.ping = () => false;
+    await f.advance(100);
+    f.state.ping = () => true;
+    await f.advance(10_000);
+    expect(device(engine)?.credentialsExhausted).toBe(true);
+    expect(engine.snapshot().credentialCount).toBe(0);
+    await engine.stop();
+    engine.dispose();
+  });
+
+  test('perangkat lain itu tak terbaca: tidak memberi 30 menit baru', async () => {
+    const { f, engine } = await asleep();
+    f.state.info = () => unavailable;
+    f.state.ping = () => false;
+    await f.advance(100);
+    f.state.ping = () => true;
+    await f.advance(10_000);
+    expect(device(engine)?.message).toBe('Info perangkat tidak terbaca');
+    await engine.stop();
+    expect(engine.snapshot().credentialCount).toBe(0);
+    engine.dispose();
+  });
+
+  test('perangkat success: pembacaan berkala yang berhasil tidak memberi 30 menit baru', async () => {
+    const { f, engine } = setup();
+    f.state.leases = [{ ip: IP1, mac: MAC1 }];
+    accepts(f, Q1_PW);
+    engine.addCredential(Q1);
+    engine.start(cfg);
+    await f.advance(5000);
+    engine.injectDevice(MAC1);
+    await f.advance(1000);
+    f.finishInject(IP1);
+    await f.advance(1000);
+    expect(device(engine)?.status).toBe('success');
+    f.state.leaseDelay = 300_000;
+    f.jump(2 * HOUR);
+    const reads = f.calls.readInfo.length;
+    await f.advance(10_000);
+    expect(f.calls.readInfo.length).toBeGreaterThan(reads);
+    await engine.stop();
+    expect(engine.snapshot().credentialCount).toBe(0);
+    engine.dispose();
+  });
+});
+
 describe('entri dipegang sesi inject', () => {
   test(
     'perangkat hilang dari lease selama inject: 30 menit dihitung sesudah inject berakhir',
@@ -794,6 +995,33 @@ describe('entri dipegang sesi inject', () => {
     },
     LONG,
   );
+});
+
+describe('dispose selagi sesi inject masih terbuka', () => {
+  test('entri sesi itu disimpan untuk penyamaran sampai sesinya tertutup, yang lain langsung dibuang', async () => {
+    const { f, engine } = setup();
+    f.state.leases = [{ ip: IP1, mac: MAC1 }];
+    accepts(f, Q1_PW);
+    engine.addCredential(Q1);
+    engine.addCredential(Q2);
+    engine.start(cfg);
+    await f.advance(5000);
+    let finishHung: () => void = () => undefined;
+    f.ports.inject = () =>
+      new Promise((resolve) => {
+        finishHung = () => resolve({ ok: false, stage: 'cancelled', message: 'Dibatalkan' });
+      });
+    engine.injectDevice(MAC1);
+    await f.advance(1000);
+    engine.dispose();
+    await f.advance(MIN);
+    // Hanya Q1 (dipakai sesi yang belum tertutup) yang tersisa.
+    expect(engine.snapshot().credentialCount).toBe(1);
+    finishHung();
+    await f.advance(0);
+    expect(engine.snapshot().credentialCount).toBe(0);
+    expect(f.pendingSleeps).toBe(0);
+  });
 });
 
 describe('entri habis masa berlaku saat ditelusuri', () => {

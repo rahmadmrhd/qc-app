@@ -23,7 +23,7 @@ function dev(
 }
 
 describe('newDevice', () => {
-  test('status waiting, ID 0 belum berhasil masuk, pesan Menunggu', () => {
+  test('status waiting, ID 0 belum dipegang, pesan Menunggu', () => {
     const d = newDevice(A, '10.0.0.2', 5);
     expect(d).toMatchObject({
       mac: A,
@@ -31,7 +31,6 @@ describe('newDevice', () => {
       status: 'waiting',
       message: 'Menunggu',
       credentialId: 0,
-      credentialOk: false,
       credentialHeld: false,
       credentialLost: false,
       credentialsLapsed: false,
@@ -39,6 +38,7 @@ describe('newDevice', () => {
       alreadyRegistered: false,
       injectedThisSession: false,
       lastSeenAt: 5,
+      aliveAt: 0,
       log: [],
     });
   });
@@ -68,7 +68,6 @@ describe('reconcileLeases', () => {
     ] as const) {
       const d = dev(A, '10.0.0.2', status, {
         credentialId: 2,
-        credentialOk: true,
         credentialHeld: true,
         credentialLost: true,
         credentialsLapsed: true,
@@ -80,7 +79,6 @@ describe('reconcileLeases', () => {
         ip: '10.0.0.9',
         status: 'waiting',
         credentialId: 0,
-        credentialOk: false,
         credentialHeld: false,
         credentialLost: false,
         credentialsLapsed: false,
@@ -91,7 +89,7 @@ describe('reconcileLeases', () => {
 
   test('(b) injecting dan success tidak diubah statusnya saat IP berubah (success tidak diproses ulang)', () => {
     for (const status of ['injecting', 'success'] as const) {
-      const d = dev(A, '10.0.0.2', status, { message: 'x', credentialId: 1, credentialOk: true });
+      const d = dev(A, '10.0.0.2', status, { message: 'x', credentialId: 1, credentialHeld: true });
       const r = reconcileLeases([d], [{ ip: '10.0.0.9', mac: A }], 50, OPTS);
       expect(r.ipChanged).toEqual([A]);
       expect(r.devices[0]).toMatchObject({
@@ -99,7 +97,7 @@ describe('reconcileLeases', () => {
         status,
         message: 'x',
         credentialId: 1,
-        credentialOk: true,
+        credentialHeld: true,
       });
     }
   });
@@ -107,7 +105,7 @@ describe('reconcileLeases', () => {
   test('IP sama: status dan kredensial tidak diubah, lastSeenAt diperbarui', () => {
     const d = dev(A, '10.0.0.2', 'ready', {
       credentialId: 1,
-      credentialOk: true,
+      credentialHeld: true,
       credentialsExhausted: true,
     });
     const r = reconcileLeases([d], [{ ip: '10.0.0.2', mac: A }], 70, OPTS);
@@ -115,7 +113,7 @@ describe('reconcileLeases', () => {
     expect(r.devices[0]).toMatchObject({
       status: 'ready',
       credentialId: 1,
-      credentialOk: true,
+      credentialHeld: true,
       credentialsExhausted: true,
       lastSeenAt: 70,
     });
@@ -194,7 +192,7 @@ describe('reconcileLeases', () => {
     const d = dev(A, '10.0.0.2', 'disconnected', {
       lastSeenAt: 0,
       credentialId: 3,
-      credentialOk: true,
+      credentialHeld: true,
       credentialsExhausted: true,
     });
     const same = reconcileLeases([d], [{ ip: '10.0.0.2', mac: A }], 30_000, OPTS);
@@ -203,7 +201,7 @@ describe('reconcileLeases', () => {
       status: 'waiting',
       lastSeenAt: 30_000,
       credentialId: 0,
-      credentialOk: false,
+      credentialHeld: false,
       credentialsExhausted: false,
     });
     const moved = reconcileLeases([d], [{ ip: '10.0.0.9', mac: A }], 30_000, OPTS);
