@@ -694,6 +694,9 @@ export function insertBundleFilesStmt(
  * Memesan nomor bundel berikutnya lewat penghitung CAS di `counters` (kunci `clbundle`; pola `reserveDispatchNumber`):
  * `statements` WAJIB ikut `batch()` penulisnya. Penerbit serentak yang kalah memicu `CAS_FAIL_SQL` (diulang pemanggil),
  * dan UNIQUE `cl_bundles.number` menjadi jaring kedua. Tanpa baris penghitung, urutan dilanjutkan dari nomor tertinggi.
+ * WAJIB dipanggil SEBELUM membaca bundel terakhir yang dibandingkan: penghitung sekaligus menjadi versi daftar bundel,
+ * sehingga CAS yang lolos membuktikan tak ada bundel terbit sejak pemeriksaan itu. Dipesan sesudahnya, isi yang sama
+ * dapat terbit dua kali dengan nomor berurutan.
  */
 export async function reserveBundleNumber(
   db: Preparer,

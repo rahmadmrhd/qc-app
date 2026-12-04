@@ -358,6 +358,110 @@ describe('reactivateClBundle', () => {
   });
 });
 
+// Urutan sela yang pada `Promise.all` hanya kadang terjadi, dibuat pasti: penerbit "kalah" sudah membandingkan dengan
+// bundel terakhir, penulisannya belum dimulai, lalu penerbit pesaing selesai lebih dulu.
+describe('balapan: bundel lain terbit tepat setelah bundel terakhir diperiksa', () => {
+  const ORIGINAL_SCRIPT = ':put {ipTarget}\n/file print file=/temp/boot.cfg';
+
+  /** Env yang menjalankan `rival` satu kali, TEPAT setelah pembacaan "bundel terakhir" pertama miliknya selesai. */
+  function rivalAfterLatestRead(rival: () => Promise<unknown>) {
+    const state = { fired: false };
+    const prepare = env.DB.prepare.bind(env.DB);
+    const interposed: TestEnv = {
+      ...env,
+      DB: {
+        ...env.DB,
+        prepare: (sql: string) => {
+          const statement = prepare(sql);
+          if (!sql.includes('FROM cl_bundles ORDER BY number DESC LIMIT 1')) return statement;
+          const first = statement.first.bind(statement);
+          statement.first = async <T>() => {
+            const row = await first<T>();
+            if (!state.fired) {
+              state.fired = true;
+              await rival();
+            }
+            return row;
+          };
+          return statement;
+        },
+      },
+    };
+    return { interposed, state };
+  }
+
+  const publishOn = (target: TestEnv) =>
+    publishClBundle(target, validatePublishClBundle({ note: 'kalah' }), ACTOR);
+  const reactivateOn = (target: TestEnv, number: number) =>
+    reactivateClBundle(
+      target,
+      validateReactivateClBundle({ number: String(number), note: 'kalah' }),
+      ACTOR,
+    );
+  const numbers = async () => (await listClBundles(env)).map((bundle) => bundle.number);
+  const putScript = (suffix: string) =>
+    putText('mikrotik/AC.rsc', 'script', `${ORIGINAL_SCRIPT}${suffix}`);
+
+  /** Bundel 1 (skrip asli) lalu bundel 2 (skrip diubah). */
+  async function twoBundles(): Promise<void> {
+    await validDraft();
+    await publish();
+    await putScript('\n:put 2');
+    await publish();
+  }
+
+  test('publish vs publish: yang kalah ditolak CONFLICT, isi tak pernah terbit dua kali', async () => {
+    await validDraft();
+    await publish();
+    await putScript('\n:put 2');
+    const { interposed, state } = rivalAfterLatestRead(() => publish('pesaing'));
+    const error = await errorOf(publishOn(interposed));
+    expect(state.fired).toBe(true);
+    expect(error.code).toBe('CONFLICT');
+    expect(error.message).toBe('Tidak ada perubahan sejak bundel terakhir diterbitkan');
+    expect(await numbers()).toEqual([2, 1]);
+  });
+
+  test('terbitan pertama (baris penghitung belum ada): hanya satu bundel yang lahir', async () => {
+    await validDraft();
+    const { interposed, state } = rivalAfterLatestRead(() => publish('pesaing'));
+    const error = await errorOf(publishOn(interposed));
+    expect(state.fired).toBe(true);
+    expect(error.code).toBe('CONFLICT');
+    expect(await numbers()).toEqual([1]);
+  });
+
+  test('aktifkan ulang vs aktifkan ulang: yang kalah ditolak CONFLICT', async () => {
+    await twoBundles();
+    const { interposed, state } = rivalAfterLatestRead(() => reactivate(1));
+    const error = await errorOf(reactivateOn(interposed, 1));
+    expect(state.fired).toBe(true);
+    expect(error.code).toBe('CONFLICT');
+    expect(error.message).toBe('Bundel terbit terakhir sudah berisi sama dengan bundel ini');
+    expect(await numbers()).toEqual([3, 2, 1]);
+  });
+
+  test('aktifkan ulang vs publish berisi sama: yang kalah ditolak CONFLICT', async () => {
+    await twoBundles();
+    await putScript('');
+    const { interposed, state } = rivalAfterLatestRead(() => publish('pesaing'));
+    const error = await errorOf(reactivateOn(interposed, 1));
+    expect(state.fired).toBe(true);
+    expect(error.code).toBe('CONFLICT');
+    expect(await numbers()).toEqual([3, 2, 1]);
+  });
+
+  test('aktifkan ulang vs publish berisi beda: dicoba ulang dan tetap berhasil', async () => {
+    await twoBundles();
+    await putScript('\n:put 3');
+    const { interposed, state } = rivalAfterLatestRead(() => publish('pesaing'));
+    const result = await reactivateOn(interposed, 1);
+    expect(state.fired).toBe(true);
+    expect(result).toMatchObject({ number: 4, sourceNumber: 1 });
+    expect(await numbers()).toEqual([4, 3, 2, 1]);
+  });
+});
+
 describe('daftar dan rincian', () => {
   test('list urut nomor menurun; get memuat berkas dan firmware', async () => {
     await validDraft();
