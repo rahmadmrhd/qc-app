@@ -20,8 +20,9 @@ runs:
         printf 'subjectAltName=DNS:ldap-uji.test\nextendedKeyUsage=serverAuth\n' > "$dir/server.ext"
         openssl x509 -req -days 2 -in "$dir/server.csr" -CA "$dir/certs/ca.crt" -CAkey "$dir/ca.key" \
           -CAcreateserial -extfile "$dir/server.ext" -out "$dir/certs/server.crt"
-        # Tanpa berkas ini image membuat parameter DH 2048-bit saat start dan bisa melewati batas tunggu.
-        openssl dhparam -dsaparam -out "$dir/certs/dhparam.pem" 2048
+        # Tanpa berkas ini image membuat parameter DH 2048-bit saat start dan bisa melewati batas tunggu. Grup baku:
+        # langsung jadi dan berformat `DH PARAMETERS` (format X9.42 ditolak slapd saat memasang TLS).
+        openssl genpkey -genparam -algorithm DH -pkeyopt group:ffdhe2048 -out "$dir/certs/dhparam.pem"
         cp "$dir/certs/ca.crt" "$dir/ca-klien.crt"
         chmod 0644 "$dir"/certs/* "$dir/ca-klien.crt"
         echo "127.0.0.1 ldap-uji.test" | sudo tee -a /etc/hosts > /dev/null

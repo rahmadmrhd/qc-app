@@ -1184,6 +1184,10 @@ describe('ci.yml dan aksi setup (workflow yang dapat dipanggil)', () => {
     const action = read('.github/actions/ldap/action.yml');
     expect(action).toMatch(/osixia\/openldap:1\.5\.0@sha256:[0-9a-f]{64}/);
     expect(action).toContain('deploy/ldap-test/seed.ldif');
+    // `openssl dhparam -dsaparam` menulis format X9.42 yang ditolak slapd (GnuTLS) saat memasang TLS (status 80);
+    // pakai grup baku agar formatnya `DH PARAMETERS` dan langsung jadi.
+    expect(action).not.toContain('-dsaparam');
+    expect(action).toContain('group:ffdhe2048');
     // port hanya di loopback runner
     expect(action).toContain('127.0.0.1:1389:389');
     expect(action).toContain('127.0.0.1:1636:636');
