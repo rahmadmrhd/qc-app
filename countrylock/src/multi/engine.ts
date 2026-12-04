@@ -15,7 +15,8 @@
 //   pernah diam-diam memakai kredensial lain sebagai pengganti entri yang hilang.
 // - Pegangan melindungi; yang memperpanjang hanya bukti perangkatnya masih ada: terlihat di pindai lease, atau ping atau
 //   pembacaan berhasil yang menyambung bukti sebelumnya (jaraknya tak lebih dari masa tenggang). Rantai yang putus (PC
-//   tidur: IP-nya bisa sudah milik perangkat lain) hanya disambung lagi oleh pindai lease.
+//   tidur: IP-nya bisa sudah milik perangkat lain) hanya disambung lagi oleh pindai lease. Sesi inject yang tertutup
+//   dengan umur di bawah `INJECT_CONFIRM_MS` juga memperpanjang.
 // - Sandi hanya ada di `base`/antrean engine; tidak pernah masuk snapshot, log, atau pesan (disamarkan sebagai pertahanan ganda).
 
 import {
