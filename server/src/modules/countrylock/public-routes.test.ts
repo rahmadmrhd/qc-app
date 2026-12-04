@@ -296,6 +296,16 @@ describe('berkas menurut sha256', () => {
     expect(bodies.size).toBe(1);
   });
 
+  test('teks bundel terbit tetap terunduh setelah jalur berkasnya berubah', async () => {
+    const { scriptSha } = await publishBundle();
+    await env.DB.prepare('UPDATE cl_files SET path = ?, path_key = ? WHERE path = ?')
+      .bind('mikrotik/lain.rsc', 'mikrotik/lain.rsc', 'mikrotik/AC.rsc')
+      .run();
+    const res = await get(`/files/${scriptSha}`, auth);
+    expect(res.status).toBe(200);
+    expect(new TextDecoder().decode(await readBytes(res))).toBe(SCRIPT);
+  });
+
   test('berkas dari bundel lama tetap terunduh walau draf sudah berubah', async () => {
     const { scriptSha } = await publishBundle();
     await saveClFile(

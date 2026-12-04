@@ -97,9 +97,10 @@ countryLockPublicApp.get('/files/:sha256', async (c) => {
     return response;
   }
 
-  // Berkas teks: isi di `cl_revisions.text_body` (dicari lewat jalur dan sha256 yang dirujuk bundel).
+  // Berkas teks: isi di `cl_revisions.text_body`, dicari menurut ISI (sha256 sudah dipastikan dirujuk bundel di atas),
+  // bukan jalur berkas: bundel terbit tetap terunduh setelah berkasnya diganti nama atau dipindah.
   const text = await c.env.DB.prepare(
-    'SELECT r.text_body AS body FROM cl_bundle_files b JOIN cl_files f ON f.path = b.path JOIN cl_revisions r ON r.file_id = f.id AND r.sha256 = b.sha256 WHERE b.sha256 = ? AND r.text_body IS NOT NULL LIMIT 1',
+    'SELECT text_body AS body FROM cl_revisions WHERE sha256 = ? AND text_body IS NOT NULL LIMIT 1',
   )
     .bind(sha256)
     .first<{ body: string }>();
