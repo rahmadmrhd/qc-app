@@ -26,7 +26,7 @@ import { TreeGuides } from './tree-guides';
 
 export type UploadRun =
   | { status: 'sending'; fraction: number }
-  | { status: 'done'; note: string }
+  | { status: 'done'; note: string; path: string }
   | { status: 'failed'; note: string };
 
 /** Isian "Ganti nama" yang sedang terbuka. */
@@ -53,6 +53,8 @@ export interface UploadTreeProps {
   runs: ReadonlyMap<string, UploadRun>;
   /** Keterangan pemakai berkas yang akan ditimpa ('' = tak ada). */
   usageOf: (existing: ClFileDto) => string;
+  /** Peringatan yang ditampilkan di bawah baris berkas. */
+  warningsOf: (item: StagedFile) => string[];
   saving: boolean;
   editing: UploadEditing | null;
   drag: StageDrag | null;
@@ -325,6 +327,13 @@ function UploadRow({
           <UploadProgress phase="uploading" fraction={run.fraction} />
         ) : null}
         {run?.status === 'done' ? <p className="text-xs text-success-text">{run.note}</p> : null}
+        {row.kind === 'file'
+          ? props.warningsOf(row.item).map((warning) => (
+              <p key={warning} className="break-all text-xs text-warning-text">
+                {warning}
+              </p>
+            ))
+          : null}
         {run?.status === 'failed' ? (
           <p className="text-xs text-destructive-text">{run.note}</p>
         ) : null}

@@ -512,6 +512,8 @@ export interface ClIssue {
   code: string;
   path?: string;
   message: string;
+  /** Hanya `TEMP_REF_MISSING`: jalur rujukan `/temp/<ref>` yang tidak ada berkasnya. */
+  ref?: string;
 }
 
 // `/ip arp remove [find ...]`; isi kurung siku diperiksa apakah memfilter menurut alamat.
@@ -569,6 +571,7 @@ export function scriptIssues(
       severity: 'error',
       code: 'TEMP_REF_MISSING',
       path,
+      ref: name,
       message: `Skrip merujuk /temp/${name} tetapi berkas router itu tidak ada di bundel`,
     });
   }

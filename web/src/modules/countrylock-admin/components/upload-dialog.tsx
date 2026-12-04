@@ -29,6 +29,7 @@ import { AREA_LABELS } from '../lib/labels';
 import { saveStagedFile } from '../lib/upload-save';
 import {
   buildStageRows,
+  caseOnlyRefWarnings,
   discardStagedFolder,
   EMPTY_STAGE,
   fixedPathOf,
@@ -48,6 +49,7 @@ import {
 } from '../lib/upload-stage';
 import { dragReason, useStageDrag } from '../lib/use-stage-drag';
 import {
+  draftQueryOptions,
   filesQueryOptions,
   firmwaresQueryOptions,
   foldersQueryOptions,
@@ -134,6 +136,8 @@ function UploadSession({
   const files = useQuery(filesQueryOptions());
   const folders = useQuery(foldersQueryOptions());
   const firmwares = useQuery(firmwaresQueryOptions());
+  // Hanya untuk peringatan rujukan: draf yang belum termuat atau gagal = tanpa peringatan.
+  const draft = useQuery(draftQueryOptions());
   const afterUpload = useAfterUpload();
 
   const [area, setArea] = useState<ClArea>(request.area);
@@ -479,6 +483,15 @@ function UploadSession({
     return users.length === 0 ? '' : ` · dipakai ${users.join(', ')}`;
   };
 
+  const warningsOf = (item: StagedFile): string[] => {
+    if (area !== 'router') return [];
+    const run = runs.get(item.id);
+    const row = plan.get(item.id);
+    const target =
+      run?.status === 'done' ? run.path : row && SENT.has(row.action) ? row.target : null;
+    return target === null ? [] : caseOnlyRefWarnings(draft.data?.issues ?? [], target);
+  };
+
   // --- Simpan ---
 
   const setRun = (id: string, run: UploadRun) =>
@@ -502,7 +515,8 @@ function UploadSession({
           onProgress: (fraction) => setRun(item.id, { status: 'sending', fraction }),
         });
         afterUpload(saved);
-        setRun(item.id, { status: 'done', note: doneNote(row.action, saved, stagedPathOf(item)) });
+        const note = doneNote(row.action, saved, stagedPathOf(item));
+        setRun(item.id, { status: 'done', note, path: saved.path });
       } catch (error) {
         if (controller.signal.aborted) break;
         broken = true;
@@ -717,6 +731,7 @@ function UploadSession({
                 plan={plan}
                 runs={runs}
                 usageOf={usageOf}
+                warningsOf={warningsOf}
                 saving={saving}
                 editing={editing}
                 drag={drag.drag}

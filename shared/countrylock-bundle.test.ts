@@ -467,6 +467,8 @@ describe('validateDraft', () => {
     const issues = validateDraft(files, [FIRMWARE]);
     expect(codes(issues)).toContain('TEMP_REF_MISSING');
     expect(issues.find((i) => i.code === 'TEMP_REF_MISSING')?.message).toContain('x.npk');
+    // Rujukan mentahnya ikut dibawa, agar web tak membaca kalimat pesan.
+    expect(issues.find((i) => i.code === 'TEMP_REF_MISSING')?.ref).toBe('x.npk');
   });
 
   test('dua jalur beda huruf besar/kecil -> DUPLICATE_PATH_CASE', () => {

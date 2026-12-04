@@ -6,6 +6,7 @@ import {
   CL_FILES_MAX,
   CL_SETTINGS_FOLDER_MESSAGE,
   CL_TEXT_MAX_BYTES,
+  type ClIssue,
   isClTextContent,
   isReservedFolderPath,
   parentFolders,
@@ -210,6 +211,24 @@ export function planUploadStage(
     if (row.action !== 'skip') claimed.add(pathKey(row.target));
   }
   return plan;
+}
+
+/**
+ * Peringatan untuk berkas router yang akan (atau sudah) disimpan di `target`: ada skrip yang merujuk jalur itu dengan
+ * huruf besar/kecil lain, padahal rujukan peka huruf (spek 2026-12-04 §5.6). Penulisan folder tidak mengikuti rujukan,
+ * jadi yang diminta diperbaiki adalah skripnya. `issues` = temuan draf bundel.
+ */
+export function caseOnlyRefWarnings(issues: readonly ClIssue[], target: string): string[] {
+  return issues.flatMap((issue) =>
+    issue.code === 'TEMP_REF_MISSING' &&
+    issue.ref !== undefined &&
+    issue.ref !== target &&
+    pathKey(issue.ref) === pathKey(target)
+      ? [
+          `Skrip ${issue.path} merujuk /temp/${issue.ref}, tetapi berkas ini disimpan sebagai /temp/${target}. Perbaiki rujukan di skrip.`,
+        ]
+      : [],
+  );
 }
 
 // --- Mengubah susunan --------------------------------------------------------------------------------------------

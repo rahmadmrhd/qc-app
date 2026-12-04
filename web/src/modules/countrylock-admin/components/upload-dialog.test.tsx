@@ -54,6 +54,15 @@ let folders: ClFolderDto[];
 /** Jalur yang pembukaan sesi unggahnya ditolak sekali. */
 let failOnce: Set<string>;
 let session: string;
+/** Rujukan `/temp/<ref>` yang dilaporkan draf belum ada berkasnya. */
+let missingRefs: string[];
+const missingIssue = (ref: string) => ({
+  severity: 'error',
+  code: 'TEMP_REF_MISSING',
+  path: 'MIKROTIK/ac.rsc',
+  ref,
+  message: `Skrip merujuk /temp/${ref}`,
+});
 let media: ReturnType<typeof mockMatchMedia> | undefined;
 const onClose = vi.fn();
 
@@ -62,12 +71,14 @@ beforeEach(() => {
   folders = [];
   failOnce = new Set();
   session = '';
+  missingRefs = [];
   onClose.mockReset();
   apiMock.mockReset();
   apiMock.mockImplementation(async (id: string, input: Record<string, unknown>) => {
     if (id === 'clFiles.list') return files;
     if (id === 'clFolders.list') return folders;
     if (id === 'clFirmwares.list') return [];
+    if (id === 'clBundles.draft') return { issues: missingRefs.map(missingIssue) };
     if (id === 'clUploads.start') {
       const path = String(input.path);
       if (failOnce.delete(path)) throw new ApiError('UNAVAILABLE', 'Tidak ada koneksi', '-');
@@ -623,5 +634,56 @@ describe('UploadDialog: pindah di daftar dengan folder beda huruf', () => {
     expect(target('OS (lokasi sekarang)').disabled).toBe(true);
     expect(target('sub (folder yang dipindah)').disabled).toBe(true);
     expect(target('Folder baru di OS/sub').disabled).toBe(true);
+  });
+});
+
+describe('UploadDialog: rujukan skrip beda huruf besar/kecil', () => {
+  const warning = (ref: string, path: string) =>
+    `Skrip MIKROTIK/ac.rsc merujuk /temp/${ref}, tetapi berkas ini disimpan sebagai /temp/${path}. Perbaiki rujukan di skrip.`;
+  const stored = () => {
+    folders = [
+      { id: 'f', area: 'router', path: 'MIKROTIK', updatedAt: '2026-12-04T01:00:00.000Z' },
+    ];
+  };
+
+  test('memperingatkan sebelum dan sesudah disimpan, tanpa mengikuti penulisan rujukan', async () => {
+    stored();
+    missingRefs = ['mikrotik/a.cfg'];
+    const dialog = await open();
+    await userEvent.upload(inputs(dialog, true)[0] as HTMLElement, [inFolder('mikrotik/a.cfg')]);
+    await waitFor(() => expect(paths(dialog)).toContain('mikrotik/a.cfg'));
+    const text = warning('mikrotik/a.cfg', 'MIKROTIK/a.cfg');
+    expect(await within(row(dialog, 'mikrotik/a.cfg')).findByText(text)).toBeTruthy();
+    await userEvent.click(saveButton(dialog));
+    await waitFor(() => expect(calls('clUploads.finish')).toHaveLength(1));
+    expect(calls('clUploads.start')[0]?.[1].path).toBe('MIKROTIK/a.cfg');
+    await within(row(dialog, 'mikrotik/a.cfg')).findByText(/Tersimpan/);
+    expect(within(row(dialog, 'mikrotik/a.cfg')).getByText(text)).toBeTruthy();
+  });
+
+  test('tanpa peringatan bila rujukannya persis, berbeda nama, atau baris tidak disimpan', async () => {
+    stored();
+    files = [file('1', 'MIKROTIK/b.cfg')];
+    missingRefs = ['MIKROTIK/a.cfg', 'lain/c.cfg', 'mikrotik/B.cfg'];
+    const dialog = await open({ folder: 'MIKROTIK' });
+    await pickFiles(dialog, [text('a.cfg'), text('c.cfg'), text('b.cfg')]);
+    await within(dialog).findByText('1 nama bentrok');
+    await waitFor(() => expect(calls('clBundles.draft')).not.toHaveLength(0));
+    expect(within(dialog).queryByText(/Perbaiki rujukan di skrip/)).toBeNull();
+    // Dipilih Timpa: berkas itu kini disimpan, jadi beda hurufnya diperingatkan.
+    await userEvent.click(choice(dialog, 'MIKROTIK/b.cfg', 'Timpa'));
+    expect(
+      await within(row(dialog, 'MIKROTIK/b.cfg')).findByText(
+        warning('mikrotik/B.cfg', 'MIKROTIK/b.cfg'),
+      ),
+    ).toBeTruthy();
+  });
+
+  test('area Komputer tidak diperiksa', async () => {
+    missingRefs = ['A.rsc'];
+    const dialog = await open({ area: 'computer' });
+    await pickFiles(dialog, [text('a.rsc')]);
+    await waitFor(() => expect(paths(dialog)).toContain('a.rsc'));
+    expect(within(dialog).queryByText(/Perbaiki rujukan di skrip/)).toBeNull();
   });
 });
