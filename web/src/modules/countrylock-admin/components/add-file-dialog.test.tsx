@@ -1,4 +1,5 @@
 import type { ClFileDto } from '@shared/contract';
+import { CL_NAME_MESSAGE } from '@shared/countrylock-bundle';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
@@ -167,6 +168,13 @@ describe('AddFileDialog', () => {
     await dialog({ area: 'computer' });
     const form = await submitWith('', 'Settings.JSON');
     expect(await within(form).findByText(/diatur lewat halaman Pengaturan Router/)).toBeTruthy();
+    expect(saveCalls()).toHaveLength(0);
+  });
+
+  test('nama dengan spasi ditolak dengan pesan aturan nama baru', async () => {
+    await dialog({ area: 'computer' });
+    const form = await submitWith(null, 'a b.rsc');
+    expect(await within(form).findByText(CL_NAME_MESSAGE)).toBeTruthy();
     expect(saveCalls()).toHaveLength(0);
   });
 

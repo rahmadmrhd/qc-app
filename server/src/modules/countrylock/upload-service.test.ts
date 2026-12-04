@@ -1,8 +1,13 @@
 import { beforeEach, describe, expect, test } from 'bun:test';
 import { createTestEnv, type TestEnv } from '@server-test/test-env';
-import { CL_BINARY_MAX_BYTES, CL_CHUNK_BYTES, CL_FILES_MAX } from '@shared/countrylock-bundle';
+import {
+  CL_BINARY_MAX_BYTES,
+  CL_CHUNK_BYTES,
+  CL_FILES_MAX,
+  CL_NAME_MESSAGE,
+} from '@shared/countrylock-bundle';
 import { openBlob } from './blob-store';
-import { clFileHistory, listClFiles } from './files-service';
+import { clFileHistory, listClFiles, removeClFile } from './files-service';
 import { sha256Hex } from './hash';
 import { sweepCountryLockUploads } from './sweep';
 import {
@@ -320,5 +325,47 @@ describe('sweepCountryLockUploads', () => {
     }>();
     expect(chunks.results.map((row) => row.upload_id)).toEqual([fresh.uploadId]);
     expect((await errorOf(chunk(old.uploadId, 1, DATA.slice(4, 8)))).code).toBe('NOT_FOUND');
+  });
+});
+
+describe('aturan nama berkas baru pada unggahan (spek 2026-12-04 §5)', () => {
+  async function send(path: string, bytes: Uint8Array) {
+    const session = await start(path, bytes, OWNER, 64);
+    await chunk(session.uploadId, 0, bytes);
+    return session.uploadId;
+  }
+
+  /** Berkas biner lama bernama melanggar: diunggah dengan nama sah lalu jalurnya ditulis langsung ke basis data. */
+  async function legacyBinary(path: string) {
+    const file = await finish(await send('lama.npk', DATA));
+    await env.DB.prepare('UPDATE cl_files SET path = ?, path_key = ? WHERE id = ?')
+      .bind(path, path.toLowerCase(), file.id)
+      .run();
+    return file.id;
+  }
+
+  test('sesi unggah berkas baru bernama "a b.npk" ditolak VALIDATION', async () => {
+    const failure = await errorOf(start('a b.npk', DATA));
+    expect(failure.code).toBe('VALIDATION');
+    expect(failure.message).toBe(CL_NAME_MESSAGE);
+    const rows = await env.DB.prepare('SELECT COUNT(*) AS n FROM cl_uploads').first<{
+      n: number;
+    }>();
+    expect(Number(rows?.n)).toBe(0);
+  });
+
+  test('berkas lama bernama melanggar masih bisa diunggah gantinya', async () => {
+    const id = await legacyBinary('a b.npk');
+    const next = Uint8Array.from([0, 7, 7]);
+    const updated = await finish(await send('a b.npk', next));
+    expect(updated).toMatchObject({ id, headRev: 2, path: 'a b.npk' });
+  });
+
+  test('berkas lama dihapus sebelum selesai: tidak lahir berkas baru bernama melanggar', async () => {
+    const id = await legacyBinary('a b.npk');
+    const session = await send('a b.npk', Uint8Array.from([0, 8, 8]));
+    await removeClFile(env, { id }, OWNER);
+    expect((await errorOf(finish(session))).code).toBe('VALIDATION');
+    expect(await listClFiles(env)).toEqual([]);
   });
 });

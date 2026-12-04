@@ -1,8 +1,9 @@
 import { beforeEach, describe, expect, test } from 'bun:test';
+import { seedClFile } from '@server-test/countrylock-files';
 import { settingsV1Json, settingsV2Json } from '@server-test/countrylock-settings';
 import { brandIdOf, seedBrand } from '@server-test/item-fixtures';
 import { createTestEnv, type TestEnv } from '@server-test/test-env';
-import { CL_FILES_MAX } from '@shared/countrylock-bundle';
+import { CL_FILES_MAX, CL_NAME_MESSAGE } from '@shared/countrylock-bundle';
 import {
   clFileHistory,
   getClFile,
@@ -343,5 +344,23 @@ describe('saveClFile', () => {
     expect(list.map((row) => row.path)).toEqual(['a.rsc', 'b.rsc']);
     expect(list.map((row) => row.size)).toEqual([1, 2]);
     expect(list[0]?.sha256).toMatch(/^[0-9a-f]{64}$/);
+  });
+});
+
+describe('aturan nama berkas baru (spek 2026-12-04 §5)', () => {
+  test('berkas baru bernama "a b.rsc" ditolak VALIDATION pada field path', async () => {
+    const failure = (await errorOf(save({ path: 'a b.rsc' }))) as Failure & {
+      fields?: Record<string, string>;
+    };
+    expect(failure.code).toBe('VALIDATION');
+    expect(failure.fields?.path).toBe(CL_NAME_MESSAGE);
+    expect((await errorOf(save({ path: 'dir x/a.rsc' }))).code).toBe('VALIDATION');
+    expect(await listClFiles(env)).toEqual([]);
+  });
+
+  test('berkas lama yang namanya melanggar masih bisa disimpan ulang isinya', async () => {
+    const id = await seedClFile(env, { path: 'a b.rsc', role: 'script', text: 'lama' });
+    const saved = await save({ path: 'a b.rsc', text: 'baru', baseSeq: 1 });
+    expect(saved).toMatchObject({ id, headRev: 2, text: 'baru' });
   });
 });

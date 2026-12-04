@@ -1,4 +1,5 @@
 import type { ClFileDto } from '@shared/contract';
+import { CL_NAME_MESSAGE } from '@shared/countrylock-bundle';
 import { act, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
@@ -92,6 +93,24 @@ describe('BinaryUploadDialog', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Unggah' }));
     expect(await screen.findByText(/tidak boleh diawali garis miring/)).toBeTruthy();
     expect(apiMock).not.toHaveBeenCalled();
+  });
+
+  test('berkas baru bernama dengan spasi ditolak di klien', async () => {
+    await dialog();
+    await userEvent.upload(await screen.findByTestId('file-picker-input'), biner());
+    const input = (await screen.findByLabelText(/Nama berkas di bundel/)) as HTMLInputElement;
+    await userEvent.clear(input);
+    await userEvent.type(input, 'a b.bin');
+    await userEvent.click(screen.getByRole('button', { name: 'Unggah' }));
+    expect(await screen.findByText(CL_NAME_MESSAGE)).toBeTruthy();
+    expect(apiMock).not.toHaveBeenCalled();
+  });
+
+  test('versi baru berkas lama bernama melanggar tetap dapat diunggah', async () => {
+    await dialog('lama/a b.npk');
+    await userEvent.upload(await screen.findByTestId('file-picker-input'), biner());
+    await userEvent.click(screen.getByRole('button', { name: 'Unggah' }));
+    await waitFor(() => expect(apiMock.mock.calls[0]?.[1]).toMatchObject({ path: 'lama/a b.npk' }));
   });
 
   test('dialog ditutup saat unggahan hampir selesai: tidak berpindah halaman (onUploaded tak dipanggil)', async () => {

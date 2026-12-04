@@ -1,5 +1,5 @@
 import type { ClFileDto } from '@shared/contract';
-import { pathKey, SETTINGS_PATH, validateClPath } from '@shared/countrylock-bundle';
+import { pathKey, SETTINGS_PATH, validateNewClPath } from '@shared/countrylock-bundle';
 
 /** Area berkas di bundel: yang dipakai komputer (pengaturan dan skrip) dan yang dikirim ke router jump. */
 export type FileArea = 'computer' | 'router';
@@ -189,7 +189,7 @@ export function newFileProblem(
     return 'Nama berkas tidak boleh memuat garis miring; isi folder di kolom Folder';
   }
   return (
-    validateClPath(path) ??
+    validateNewClPath(path) ??
     (pathKey(path) === pathKey(SETTINGS_PATH)
       ? 'settings.json diatur lewat halaman Pengaturan Router'
       : null) ??

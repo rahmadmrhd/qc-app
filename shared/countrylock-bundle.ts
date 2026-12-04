@@ -80,6 +80,28 @@ export function validateClPath(path: string): string | null {
   return null;
 }
 
+/** Pesan untuk nama baru yang memuat karakter di luar daftar yang diizinkan. */
+export const CL_NAME_MESSAGE =
+  'Nama hanya boleh berisi huruf (A-Z), angka, titik, garis bawah (_), dan tanda hubung (-)';
+
+const NEW_SEGMENT = /^[A-Za-z0-9._-]+$/;
+
+/**
+ * Aturan untuk nama BARU (membuat, unggah berkas baru, impor, folder): `validateClPath` ditambah daftar karakter yang aman
+ * dipakai di rujukan skrip dan di router (spasi, kutip, kurung, koma, dan `;` memotong rujukan). Sengaja terpisah dari
+ * `validateClPath`, yang juga dipakai pembaca manifest desktop: bundel dan berkas lama tetap terbaca.
+ */
+export function validateNewClPath(path: string): string | null {
+  const problem = validateClPath(path);
+  if (problem !== null) return problem;
+  return path.split('/').every((segment) => NEW_SEGMENT.test(segment)) ? null : CL_NAME_MESSAGE;
+}
+
+/** Mengganti tiap karakter terlarang dengan `-` (garis miring dipertahankan sebagai pemisah folder). */
+export function sanitizeClPath(path: string): string {
+  return path.replace(/[^A-Za-z0-9._/-]/gu, '-');
+}
+
 /** Karakter kontrol yang ditolak di isi berkas teks: semua C0 kecuali tab, LF, dan CR. */
 export function hasForbiddenControl(text: string): boolean {
   for (let i = 0; i < text.length; i++) {

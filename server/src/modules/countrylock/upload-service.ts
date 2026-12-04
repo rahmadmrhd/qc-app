@@ -22,7 +22,12 @@ import {
 } from '@shared/countrylock-bundle';
 import { clFileSnapshot } from './audit';
 import { storeBlob } from './blob-store';
-import { assertNoPathClash, assertRoomForNewFile, loadClFileDto } from './files-service';
+import {
+  assertNewFileName,
+  assertNoPathClash,
+  assertRoomForNewFile,
+  loadClFileDto,
+} from './files-service';
 import { sha256Hex } from './hash';
 import {
   advanceHeadStmt,
@@ -157,6 +162,7 @@ export async function startClUpload(
     });
   }
   if (existing === null) {
+    assertNewFileName(input.path, 'path');
     await assertRoomForNewFile(env, 'path');
     await assertNoPathClash(env, input.path, 'path');
   }
@@ -338,6 +344,8 @@ export async function finishClUpload(
   }
 
   if (existing === null) {
+    // Diperiksa lagi: berkas lama bernama melanggar bisa dihapus di antara mulai dan selesai.
+    assertNewFileName(session.path, 'path');
     await assertRoomForNewFile(env, 'path');
     await assertNoPathClash(env, session.path, 'path');
   }

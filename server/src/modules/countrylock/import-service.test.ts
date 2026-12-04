@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, test } from 'bun:test';
 import { seedRole, seedUser } from '@server-test/access-fixtures';
+import { seedClFile } from '@server-test/countrylock-files';
 import { settingsV2 } from '@server-test/countrylock-settings';
 import { brandIdOf, seedBrand } from '@server-test/item-fixtures';
 import { restCall } from '@server-test/rest-call';
@@ -384,6 +385,25 @@ describe('Merk pada impor skema 2', () => {
       payload({ scripts: [{ path: 'mikrotik/AC.rsc', text: 'a', brandId: '' }] }),
     ).toThrow();
     expect(() => payload({ settings: { ...settings(), schema: 1 } })).toThrow();
+  });
+});
+
+describe('aturan nama berkas baru pada impor (spek 2026-12-04 §5)', () => {
+  const BAD = { path: 'mikrotik/a b.rsc', text: ':put lama', brandId: MIKROTIK };
+
+  test('berkas baru bernama "a b.rsc" ditolak VALIDATION dan tak ada yang tersimpan', async () => {
+    const failure = await errorOf(
+      importCountryLock(env, payload({ scripts: [...SCRIPTS, BAD], firmwares: [] }), ACTOR),
+    );
+    expect(failure.code).toBe('VALIDATION');
+    expect(failure.message).toContain('mikrotik/a b.rsc');
+    expect(await listClFiles(env)).toEqual([]);
+  });
+
+  test('impor ulang atas berkas lama bernama melanggar tetap dilewati', async () => {
+    await seedClFile(env, { path: BAD.path, role: 'script', text: BAD.text });
+    const result = await importCountryLock(env, payload({ scripts: [BAD], firmwares: [] }), ACTOR);
+    expect(result).toMatchObject({ filesCreated: 1, filesSkipped: 1, issues: [] });
   });
 });
 

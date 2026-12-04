@@ -15,7 +15,12 @@ import type {
   RevertClFileInput,
   SaveClFileInput,
 } from '@shared/contract';
-import { CL_FILES_MAX, parseSettingsFile, pathKey } from '@shared/countrylock-bundle';
+import {
+  CL_FILES_MAX,
+  parseSettingsFile,
+  pathKey,
+  validateNewClPath,
+} from '@shared/countrylock-bundle';
 import { clFileSnapshot } from './audit';
 import { sha256Hex } from './hash';
 import {
@@ -168,6 +173,12 @@ export async function assertRoomForNewFile(env: Env, field: string): Promise<voi
   }
 }
 
+/** Aturan nama baru (spek 2026-12-04 §5) di tiap jalur yang MEMBUAT berkas; berkas yang sudah ada tak diperiksa. */
+export function assertNewFileName(path: string, field: string): void {
+  const problem = validateNewClPath(path);
+  if (problem !== null) throw appError('VALIDATION', problem, { [field]: problem });
+}
+
 /**
  * Menolak jalur berkas BARU yang bentrok berkas-lawan-folder dengan berkas hidup lain (`os` saat `os/boot.cfg` ada, atau
  * `os/boot.cfg/x`), tak peka huruf besar/kecil: draf seperti itu tak dapat menjadi folder di komputer atau router.
@@ -198,6 +209,7 @@ export async function saveClFile(
   if (existing === null) {
     if (input.baseSeq !== undefined)
       throw staleError('Berkas sudah dihapus. Muat ulang daftar berkas.');
+    assertNewFileName(input.path, 'path');
     await assertRoomForNewFile(env, 'path');
     await assertNoPathClash(env, input.path, 'path');
     const now = nowIso(env);

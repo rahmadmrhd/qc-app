@@ -4,6 +4,7 @@ import {
   CL_BINARY_MAX_BYTES,
   CL_CHUNK_BYTES,
   CL_FILES_MAX,
+  CL_NAME_MESSAGE,
   CL_PATH_MAX,
   CL_TEXT_MAX_BYTES,
   type ClDraftFile,
@@ -20,10 +21,12 @@ import {
   readRouterNetwork,
   routerUsedBy,
   SETTINGS_PATH,
+  sanitizeClPath,
   scriptIssues,
   upgradeSettingsV1,
   validateClPath,
   validateDraft,
+  validateNewClPath,
 } from './countrylock-bundle';
 
 const MODE_SINGLE = {
@@ -589,6 +592,34 @@ describe('validateDraft', () => {
     expect(issue?.message).toBe(
       'Pengaturan masih berskema lama; simpan ulang lewat halaman Pengaturan',
     );
+  });
+});
+
+describe('aturan nama baru', () => {
+  test('tanda kutip ganda sudah ditolak aturan lama (tidak sah di Windows)', () => {
+    expect(validateNewClPath('a"b.rsc')).toBe(validateClPath('a"b.rsc'));
+    expect(validateNewClPath('a"b.rsc')).not.toBeNull();
+  });
+
+  test.each(['a b.rsc', "a'b", 'a(1).npk', 'a;b', 'a,b', 'é.rsc', 'dir x/a.rsc', '$a'])(
+    'validateNewClPath menolak %s',
+    (path) => {
+      expect(validateNewClPath(path)).toBe(CL_NAME_MESSAGE);
+    },
+  );
+
+  test('aturan lama tetap berlaku dan pembaca manifest tidak diperketat', () => {
+    expect(validateNewClPath('MIKROTIK/customblock-ac_v2.npk')).toBeNull();
+    expect(validateNewClPath(SETTINGS_PATH)).toBeNull();
+    expect(validateNewClPath('CON.txt')).toBe(validateClPath('CON.txt'));
+    expect(validateNewClPath('a//b')).toBe(validateClPath('a//b'));
+    expect(validateClPath('a b.rsc')).toBeNull();
+  });
+
+  test('sanitizeClPath: tiap karakter terlarang menjadi tanda hubung, garis miring tetap', () => {
+    expect(sanitizeClPath('dir x/a (1).rsc')).toBe('dir-x/a--1-.rsc');
+    expect(sanitizeClPath(`a${String.fromCodePoint(0x1f600)}b`)).toBe('a-b');
+    expect(sanitizeClPath('MIKROTIK/x.npk')).toBe('MIKROTIK/x.npk');
   });
 });
 

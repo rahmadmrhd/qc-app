@@ -20,6 +20,7 @@ import {
   pathKey,
   SETTINGS_PATH,
   validateClPath,
+  validateNewClPath,
 } from '@shared/countrylock-bundle';
 import { hasControlChars } from '@shared/text';
 import { PATH_CLASH_MESSAGE } from './files-service';
@@ -257,6 +258,12 @@ export async function importCountryLock(
         });
       }
       continue;
+    }
+    // Hanya berkas yang akan DIBUAT yang kena aturan nama baru; berkas lama bernama sama sudah dilewati di atas.
+    const nameProblem = validateNewClPath(file.path);
+    if (nameProblem !== null) {
+      const message = `${file.path}: ${nameProblem}`;
+      throw appError('VALIDATION', message, { scripts: message });
     }
     const id = newId();
     const record: ClFileRecord = {

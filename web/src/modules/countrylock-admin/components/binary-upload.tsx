@@ -1,5 +1,5 @@
 import type { ClFileDto } from '@shared/contract';
-import { CL_BINARY_MAX_BYTES, validateClPath } from '@shared/countrylock-bundle';
+import { CL_BINARY_MAX_BYTES, validateClPath, validateNewClPath } from '@shared/countrylock-bundle';
 import { type FormEvent, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { formatBytes } from '@/components/file-dialog/accept';
@@ -81,7 +81,8 @@ export function BinaryUploadDialog({
     event.preventDefault();
     if (uploading) return;
     const target = (fixedPath ?? path).trim();
-    const pathProblem = validateClPath(target);
+    // Versi baru berkas yang ada (`fixedPath`) boleh bernama lama; nama BARU kena aturan yang lebih ketat.
+    const pathProblem = (fixedPath === undefined ? validateNewClPath : validateClPath)(target);
     if (pathProblem !== null) {
       setError(pathProblem);
       return;
