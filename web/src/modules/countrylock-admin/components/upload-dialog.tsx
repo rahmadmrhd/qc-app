@@ -7,6 +7,7 @@ import { ActionButton } from '@/components/action-button';
 import { FileDropZone } from '@/components/file-dialog/file-drop-zone';
 import {
   type DroppedFiles,
+  ENTRY_LIMIT,
   type PickedFile,
   pickedFromFiles,
 } from '@/components/file-dialog/read-dropped';
@@ -228,6 +229,9 @@ function UploadSession({
   const receive = useCallback(
     (dropped: DroppedFiles, folder: string, suggested?: string) => {
       if (dropped.failed) toast.error('Sebagian berkas tidak dapat dibaca.');
+      if (dropped.truncated) {
+        toast.warning(`Hanya ${ENTRY_LIMIT} berkas pertama yang dibaca; sisanya tidak dimasukkan.`);
+      }
       if (dropped.files.length > 0) addFiles(dropped.files, folder, suggested);
     },
     [addFiles],

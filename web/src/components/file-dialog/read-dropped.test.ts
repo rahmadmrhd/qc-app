@@ -63,12 +63,20 @@ describe('readEntryTree', () => {
     expect(result.failed).toBe(true);
   });
 
-  test('berhenti pada batas', async () => {
-    const result = await readEntryTree(
-      [folderEntry('p', [fileEntry('1'), fileEntry('2'), fileEntry('3')])],
-      2,
-    );
-    expect(result.files).toHaveLength(2);
+  const three = () => folderEntry('p', [fileEntry('1'), fileEntry('2'), fileEntry('3')]);
+
+  test('berhenti pada batas dan menandai terpotong', async () => {
+    const inside = await readEntryTree([three()], 2);
+    expect(inside.files).toHaveLength(2);
+    expect(inside.truncated).toBe(true);
+    const loose = await readEntryTree([fileEntry('a'), fileEntry('b'), fileEntry('c')], 2);
+    expect(loose.files).toHaveLength(2);
+    expect(loose.truncated).toBe(true);
+  });
+
+  test('jumlah tepat pada batas tidak ditandai terpotong', async () => {
+    expect((await readEntryTree([three()], 3)).truncated).toBe(false);
+    expect((await readEntryTree([fileEntry('a'), fileEntry('b')], 2)).truncated).toBe(false);
   });
 });
 

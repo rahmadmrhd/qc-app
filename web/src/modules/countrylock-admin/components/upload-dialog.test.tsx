@@ -564,3 +564,14 @@ describe('UploadDialog', () => {
     await waitFor(() => expect(paths(dialog)).toEqual([]));
   });
 });
+
+describe('UploadDialog: seret-lepas terpotong', () => {
+  test('batas pembacaan tercapai diberi tahu', async () => {
+    await open({
+      dropped: { files: [{ file: text('a.cfg'), folder: '' }], failed: false, truncated: true },
+    });
+    expect(
+      await screen.findByText('Hanya 1000 berkas pertama yang dibaca; sisanya tidak dimasukkan.'),
+    ).toBeTruthy();
+  });
+});
