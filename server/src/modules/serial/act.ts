@@ -51,7 +51,7 @@ import {
 } from './repo';
 import {
   LOCATION_MESSAGE,
-  loadSerialDto,
+  loadSerialDtoAfterWrite,
   nextStamp,
   SERIAL_CONFLICTS,
   STALE_MESSAGE,
@@ -283,7 +283,10 @@ export async function actOnSerial(
   }
   const withCase = opensCase(input);
   let tries = 0;
-  const attempt = () => applyAct(env, input, user, today, withCase, tries++ > 0);
+  let writtenAt = '';
+  const attempt = async () => {
+    writtenAt = await applyAct(env, input, user, today, withCase, tries++ > 0);
+  };
   try {
     if (withCase) {
       await runWithCaseNumber(env, input.id, input.expectedUpdatedAt, attempt, STALE_MESSAGE);
@@ -293,7 +296,8 @@ export async function actOnSerial(
   } catch (error) {
     throw mapDuplicateError(error, SERIAL_CONFLICTS);
   }
-  return loadSerialDto(env, user, input.id);
+  const written = { updatedAt: writtenAt, updatedBy: user.email };
+  return loadSerialDtoAfterWrite(env, user, input.id, written);
 }
 
 async function applyAct(
@@ -303,7 +307,7 @@ async function applyAct(
   today: string,
   withCase: boolean,
   retried: boolean,
-): Promise<void> {
+): Promise<string> {
   const row = await loadSerialRow(env.DB, input.id);
   if (!row) throw appError('NOT_FOUND', 'Serial Number tidak ditemukan');
   const buId = row.bu_id.trim();
@@ -768,4 +772,5 @@ async function applyAct(
       throw staleError(STALE_MESSAGE);
     }
   }
+  return now;
 }

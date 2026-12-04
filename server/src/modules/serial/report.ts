@@ -34,7 +34,7 @@ import {
 import {
   ITEM_MESSAGE,
   LOCATION_MESSAGE,
-  loadSerialDto,
+  loadSerialDtoAfterWrite,
   toSummary,
   validationError,
 } from './service';
@@ -117,6 +117,7 @@ export async function reportNewSerial(
   const buCode = buRow.code.trim();
   const period = caseNumberPeriod(today);
 
+  let writtenAt = '';
   const attempt = async (): Promise<void> => {
     const exists = await env.DB.prepare(
       `SELECT 1 AS present FROM serials WHERE ${liveWhere()} AND serial = ?`,
@@ -196,6 +197,7 @@ export async function reportNewSerial(
       ...attach,
     ];
     await env.DB.batch(statements);
+    writtenAt = now;
   };
 
   try {
@@ -217,5 +219,8 @@ export async function reportNewSerial(
     }
     throw error;
   }
-  return loadSerialDto(env, user, serialId);
+  return loadSerialDtoAfterWrite(env, user, serialId, {
+    updatedAt: writtenAt,
+    updatedBy: user.email,
+  });
 }
