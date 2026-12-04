@@ -49,7 +49,7 @@ Yang membuat hasilnya gagal: rujukan skrip atau skrip firmware yang rusak diam-d
 3. Aturan baru ini **terpisah** dari pemeriksaan jalur yang dipakai pembaca manifest, agar desktop tidak menolak bundel lama. [Builder]
 4. Berkas lama yang namanya melanggar tetap terbaca, isinya tetap dapat diubah, tetapi Terbitkan menolaknya (`INVALID_PATH`) dengan saran rename.
 5. Impor: nama yang melanggar disesuaikan otomatis (karakter terlarang menjadi `-`), ditampilkan "lama → baru" sebelum impor dijalankan, dan kaitan firmware mengikuti nama baru. Bila hasilnya bertabrakan (dengan hasil lain atau dengan berkas yang sudah ada), impor ditahan sampai diperbaiki; akibatnya mengimpor ulang config yang namanya pernah disesuaikan tertahan sampai nama sumbernya diperbaiki. [Usulan; akibatnya disetujui pemilik 2026-12-04]
-6. Dalam satu area, dua folder tidak boleh berbeda hanya pada huruf besar/kecil; berkas baru memakai penulisan folder yang sudah ada. [Builder]
+6. Dalam satu area, dua folder tidak boleh berbeda hanya pada huruf besar/kecil; berkas baru memakai penulisan folder yang sudah ada. [Builder] Bila karena itu jalur yang disimpan berbeda dari rujukan skrip hanya pada huruf besar/kecil, dialog unggah **memperingatkan** agar rujukan di skrip diperbaiki; penulisan folder tidak mengikuti rujukan. Alasan: rujukan peka huruf (§6), jadi tanpa peringatan berkas tampak sudah diunggah tetapi tetap dianggap hilang. [Pemilik, disetujui pemilik produk 2026-12-04]
 
 ## 6. Jalur di router jump
 
@@ -89,6 +89,8 @@ Ketika fase 5 membangun sinkron, pengaman 2 dan 3 ditinjau ulang.
 - Dialog **Pindah**, juga pemindahan di dalam dialog unggah, memakai **pemilih pohon** dengan aksi "Folder baru di ...", bukan `LinkField`. Ini pengecualian yang disengaja dari aturan "setiap field relasi memakai `LinkField`" (CLAUDE.md). Alasan: pemilik meminta tujuan pindah dilihat sebagai pohon. [Pemilik, disetujui pemilik produk 2026-12-04]
 - "Folder baru" tersedia di **kedua area** (header halaman, area, dan folder), di desktop dan ponsel; dialognya memuat Area, Folder induk, dan Nama. [Pemilik, disetujui 2026-12-04]
 - Halaman Berkas: pohon dua area menampilkan folder kosong.
+- Paling banyak **20 folder** (gabungan kedua area; tiap tingkat dihitung satu), termasuk folder yang dibuat otomatis oleh simpan, unggah, impor, dan pindah. Penambahan melewati batas ditolak. Folder yang sudah ada dari berkas lama (pengisian awal) tidak dihapus dan tidak menggagalkan start walau lebih dari 20. Alasan: tanpa batas, setiap penulisan makin lambat, dan susunan Country Lock hanya butuh sedikit folder. [Pemilik, ditetapkan 2026-12-04; Builder: cara menghitung]
+- Bundel hanya memuat berkas; **folder kosong tidak ikut dalam bundel**. [Pemilik, disetujui 2026-12-04]
 - Izin: `countrylock: edit`, sama seperti berkas. Tercatat di audit.
 
 ### 7.2 Operasi
@@ -157,6 +159,8 @@ Mengganti tiga dialog unggah yang berbeda (area Komputer, Router jump, "Ganti be
 - Nama yang melanggar §5 dapat diperbaiki sekaligus ("Perbaiki semua"). [Usulan disetujui]
 - Area Komputer hanya menerima teks; baris biner ditandai. [Builder]
 - Penyimpanan berurutan per berkas, **tidak atomik**: yang gagal tetap di daftar dengan pesannya dan dapat diulang. [Usulan disetujui]
+- **Folder baru yang kosong** di daftar ikut disimpan (tetapi tidak ikut bundel, §7.1). **Diubah 2026-12-04** (disetujui pemilik produk; alasan: pohonnya berjudul "Susunan yang akan disimpan", jadi isinya tidak boleh hilang diam-diam; menggantikan perilaku mockup). [Pemilik]
+- Menutup dialog selagi daftar masih memuat yang belum disimpan meminta **konfirmasi** (tombol tutup, Esc, klik luar, dan tombol kembali ponsel). Alasan: mencegah susunan hilang tanpa sengaja. [Pemilik, disetujui 2026-12-04]
 - "Skrip baru" dan "Tambah Skrip" di dialog firmware tetap ada. Butir §9 "Unggah berkas teks" di halaman Berkas digantikan dialog ini. "Ganti berkas" pada berkas biner tetap seperti sekarang (§7.6). [Builder]
 
 ### 7.8 Berkas yang ditolak [Pemilik, disetujui 2026-12-04]
@@ -167,6 +171,7 @@ Alasan: hanya berkas yang berguna bagi proses Country Lock yang boleh masuk.
 - Ditolak menurut isi, apa pun namanya: PDF, gambar (PNG, JPEG, GIF, WEBP), video dan audio (MP4, Matroska, AVI, Ogg, FLAC, WAVE, MP3 ber-ID3), dokumen kantor (format lama maupun berbasis ZIP). Tanda dua byte (`BM`, `MZ`) sengaja tidak dipakai. Web juga menolak berkas yang dilaporkan peramban sebagai gambar, video, atau audio. [Builder: tandanya]
 - Ditegakkan di web (daftar berkas ditolak beserta alasannya; tidak dihitung ke batas 400) **dan server** (`VALIDATION`). [Pemilik]
 - Aturan nama berlaku untuk nama **baru**: buat, unggah, rename, dan impor (yang ditolak dilewati dan didaftar). Berkas yang sudah tersimpan tidak dihapus, tetap terbaca, boleh dipindah tanpa ganti nama, boleh diganti isinya, dan tidak menghalangi Terbitkan. Aturan isi berlaku pada setiap isi baru. [Builder]
+- "Kembalikan revisi" **tidak** memeriksa ulang aturan isi: revisi lama bukan isi baru, dan hanya berlaku pada berkas teks sehingga praktis tidak bisa dipakai melewati aturan. [Pemilik, disetujui pemilik produk 2026-12-04]
 
 ### 7.9 Tampilan halaman Berkas [Pemilik, disetujui 2026-12-04 berdasarkan mockup]
 

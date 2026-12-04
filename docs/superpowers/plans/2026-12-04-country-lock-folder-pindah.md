@@ -448,6 +448,7 @@ test('dua berkas bertukar rujukan sekaligus tidak saling menimpa', () => {
   - `'hapus berkas skrip mengosongkan skrip firmware'` (lewat rute lama `clFiles.remove`).
   - `'validateDraft: nama lama yang melanggar = INVALID_PATH dengan saran Ganti nama'`.
 - [ ] **Step 2: Jalankan**, GAGAL.
+- [ ] **Step 2b: Batas 20 folder pada operasi** (spek §7.1; `CL_FOLDERS_MAX`, dibuat pada putaran perbaikan A): pindah, rename, dan `createFolders` yang membuat jumlah folder melewati 20 DAN lebih banyak daripada sebelumnya = penghalang `Paling banyak 20 folder`. Tes untuk rute pratinjau dan penerapan.
 - [ ] **Step 3: Implementasi.** `saveClFirmware` memasang penjaga `FOR UPDATE` bahwa skrip masih hidup di jalur itu. `startClUpload` mencatat `target_file_id`; `finishClUpload` menolak bila target hilang atau jalurnya berbeda dan menandai sesi `aborted`. `removeClFile` mengosongkan `script_path` firmware penunjuk dalam `batch()` yang sama (spek §7.5) berikut auditnya. Pesan `INVALID_PATH`: alasan dari `validateNewClPath` diikuti `. Gunakan aksi Ganti nama.`
 - [ ] **Step 4: Jalankan** tes server countrylock, shared, web countrylock-admin, LULUS.
 - [ ] **Step 5: Commit** `fix(countrylock): penulis lain menghormati pindah dan rename`
