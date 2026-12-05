@@ -1,13 +1,27 @@
-// Server SSH palsu untuk tes (bukan produk): meniru cukup banyak perilaku shell interaktif
-// BusyBox/dropbear dan RouterOS agar eksekutor inject dan harness spike dapat dites tanpa
-// perangkat nyata. Asumsi tiruan dapat meleset dari perangkat sungguhan (spek §11); spike T9
-// di perangkat nyata yang menentukan.
+// Server SSH palsu untuk tes (bukan produk): meniru cukup banyak perilaku `exec` dan shell
+// interaktif BusyBox/dropbear dan RouterOS agar eksekutor inject dan harness spike dapat dites tanpa
+// perangkat nyata. Perilaku `exec` mengikuti uji perangkat nyata (spek 2026-12-05 §3); asumsi tiruan
+// lain dapat meleset dari perangkat sungguhan, dan spike di perangkat nyata yang menentukan.
 
 import { generateKeyPairSync } from 'node:crypto';
-import { Server, type SFTPWrapper, utils } from 'ssh2';
+import { Server, type ServerChannel, type SFTPWrapper, utils } from 'ssh2';
+import { runBusybox } from './fake-busybox';
 
 export type FakeShell = 'busybox' | 'routeros';
 export type FakeHostKeyType = 'rsa' | 'ed25519';
+
+export interface FakeExecResult {
+  stdout?: string;
+  stderr?: string;
+  /** Bawaan 0. `null` = kirim exit bersinyal (`signal` wajib) atau, dengan `end: 'no-exit'`, tanpa exit. */
+  code?: number | null;
+  signal?: string;
+  delayMs?: number;
+  /** `normal` (exit lalu tutup), `no-exit` (tutup kanal tanpa exit), `drop` (putuskan sambungan), `hang` (tidak pernah selesai). */
+  end?: 'normal' | 'no-exit' | 'drop' | 'hang';
+  /** Tahan keluaran sampai klien menutup stdin (EOF). */
+  waitStdinEof?: boolean;
+}
 
 export interface FakeSshServerOptions {
   username: string;
@@ -26,8 +40,12 @@ export interface FakeSshServerOptions {
   deviceMode?: { mode: string; importBlocked?: boolean };
   /** Perintah exec-channel (kunci = teks perintah persis) -> keluaran; didahulukan dari bawaan. */
   execMap?: Record<string, string>;
+  /** Hasil buatan untuk satu `exec`; didahulukan dari `execMap` dan emulasi bawaan. */
+  exec?(command: string): FakeExecResult | undefined;
   /** Dipanggil untuk tiap perintah exec-channel yang diterima. */
   onExec?(command: string): void;
+  /** Seperti `onExec`, beserta apakah sesi itu meminta terminal (pty). */
+  onExecRequest?(info: { command: string; ptyRequested: boolean }): void;
   /** Simulasi konsol yang menggambar ulang ketikan: echo tiap baris tampil dua kali. */
   echoTwice?: boolean;
   /** Teks yang dikirim segera setelah shell dibuka (banner/prompt; perangkat nyata selalu punya). */
@@ -62,6 +80,8 @@ export interface FakeSshServer {
   localFiles: Map<string, Buffer>;
   /** Jumlah sambungan klien yang masih terbuka. */
   openConnections(): number;
+  /** Jumlah permintaan pty di sesi mana pun. */
+  ptyRequests(): number;
   /** Memutus semua sambungan klien dari sisi server. */
   dropConnections(): void;
   close(): Promise<void>;
@@ -170,6 +190,60 @@ function execRouterOs(
   return `bad command name ${command.split(/\s+/)[0] ?? ''} (line 1 column 1)\r\n`;
 }
 
+const MARKED_COMMAND = /^([\s\S]*); :put "(__QC_INJECT_[0-9a-f]{8}__)"$/;
+const ROUTER_ERROR =
+  /^(bad command name|syntax error|expected end of command|failure:|no such item)/;
+
+/** Keluaran satu perintah RouterOS pada `exec` baru (tanpa variabel dari `exec` sebelumnya). */
+async function routerOsLine(ctx: ExecContext, line: string): Promise<string> {
+  const put = /^:put (.*)$/.exec(line);
+  if (!put) return execute(ctx, line);
+  const value = put[1] as string;
+  if (/^\$\w+$/.test(value)) return '\r\n';
+  return `${/^"(.*)"$/.exec(value)?.[1] ?? value}\r\n`;
+}
+
+/**
+ * Emulasi bawaan `exec` RouterOS (spek 2026-12-05 §3.1): kode keluar selalu 0 dan galat hanya berupa
+ * teks. Pada `<perintah>; :put "<penanda>"`, penanda tampil hanya bila perintahnya berhasil.
+ */
+async function routerOsExec(
+  ctx: ExecContext,
+  opts: FakeSshServerOptions,
+  files: Map<string, Buffer>,
+  command: string,
+): Promise<FakeExecResult> {
+  const marked = MARKED_COMMAND.exec(command);
+  if (!marked) return { stdout: execRouterOs(opts, files, command) };
+  const output = await routerOsLine(ctx, marked[1] as string);
+  return { stdout: ROUTER_ERROR.test(output) ? output : `${output}${marked[2]}\r\n` };
+}
+
+/** Menyampaikan hasil `exec` ke klien menurut `result.end`. */
+async function serveExec(
+  stream: ServerChannel,
+  result: FakeExecResult,
+  stdinClosed: Promise<void>,
+  hangUp: () => void,
+): Promise<void> {
+  if (result.waitStdinEof) await stdinClosed;
+  // Tanpa menahan proses tes: perintah lama boleh ditinggalkan saat sambungan sudah putus.
+  if (result.delayMs) await new Promise((resolve) => setTimeout(resolve, result.delayMs).unref());
+  if (result.stdout) stream.write(result.stdout);
+  if (result.stderr) stream.stderr.write(result.stderr);
+  const end = result.end ?? 'normal';
+  if (end === 'hang') return;
+  if (end === 'drop') {
+    hangUp();
+    return;
+  }
+  if (end === 'normal') {
+    if (result.signal) stream.exit(result.signal);
+    else if (result.code !== null) stream.exit(result.code ?? 0);
+  }
+  stream.end();
+}
+
 /** SFTP dalam memori: cukup untuk put (open/write/close), rename, stat, dan hapus. */
 function serveSftp(sftp: SFTPWrapper, files: Map<string, Buffer>): void {
   const { OPEN_MODE, STATUS_CODE } = utils.sftp;
@@ -260,6 +334,17 @@ export function startFakeSshServer(opts: FakeSshServerOptions): Promise<FakeSshS
   const localFiles = new Map<string, Buffer>();
   const execContext: ExecContext = { shell: opts.shell, localFiles, scpSource: opts.scpSource };
   const connections = new Set<{ end(): void }>();
+  let ptyCount = 0;
+
+  const execResult = async (command: string): Promise<FakeExecResult> => {
+    const custom = opts.exec?.(command);
+    if (custom) return custom;
+    const mapped = opts.execMap?.[command];
+    if (mapped !== undefined) return { stdout: mapped };
+    return opts.shell === 'routeros'
+      ? routerOsExec(execContext, opts, files, command)
+      : runBusybox(execContext, command);
+  };
 
   const server = new Server({ hostKeys: [hostKey.pem] }, (conn) => {
     connections.add(conn);
@@ -279,7 +364,12 @@ export function startFakeSshServer(opts: FakeSshServerOptions): Promise<FakeSshS
     conn.on('ready', () => {
       conn.on('session', (acceptSession) => {
         const session = acceptSession();
-        session.on('pty', (accept) => accept?.());
+        let ptyRequested = false;
+        session.on('pty', (accept) => {
+          ptyRequested = true;
+          ptyCount += 1;
+          accept?.();
+        });
         session.on('shell', (accept) => {
           opts.onShellRequest?.();
           if (opts.ignoreShell) return;
@@ -289,10 +379,17 @@ export function startFakeSshServer(opts: FakeSshServerOptions): Promise<FakeSshS
         });
         session.on('exec', (accept, _reject, info) => {
           const stream = accept();
+          const stdinClosed = new Promise<void>((resolve) => {
+            stream.once('end', () => resolve());
+          });
+          stream.on('error', () => {});
+          // Aliran harus mengalir agar EOF stdin dari klien teramati.
+          stream.resume();
           opts.onExec?.(info.command);
-          stream.write(opts.execMap?.[info.command] ?? execRouterOs(opts, files, info.command));
-          stream.exit(0);
-          stream.end();
+          opts.onExecRequest?.({ command: info.command, ptyRequested });
+          void execResult(info.command).then((result) =>
+            serveExec(stream, result, stdinClosed, () => conn.end()),
+          );
         });
         session.on('sftp', (accept) => serveSftp(accept(), files));
       });
@@ -407,6 +504,7 @@ export function startFakeSshServer(opts: FakeSshServerOptions): Promise<FakeSshS
         files,
         localFiles,
         openConnections: () => connections.size,
+        ptyRequests: () => ptyCount,
         dropConnections: () => {
           for (const conn of connections) conn.end();
         },

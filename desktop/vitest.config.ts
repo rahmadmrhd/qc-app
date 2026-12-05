@@ -11,7 +11,12 @@ export default defineConfig({
   },
   test: {
     environment: 'node',
-    include: ['src/**/*.test.ts', 'spike/**/*.test.ts', 'scripts/**/*.test.ts'],
+    include: [
+      'src/**/*.test.ts',
+      'spike/**/*.test.ts',
+      'scripts/**/*.test.ts',
+      'test-support/**/*.test.ts',
+    ],
     testTimeout: 30_000,
   },
 });
