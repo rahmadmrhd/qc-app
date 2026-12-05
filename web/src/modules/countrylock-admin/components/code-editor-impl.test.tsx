@@ -125,6 +125,9 @@ describe('pintasan editor (spek 2026-12-05 §5.7)', () => {
     const content = show();
     expect(ctrl(content, 'g', 71)).toBe(true);
     expect(document.querySelector('.cm-goto-line')?.textContent).toContain('Ke baris');
+    expect(document.querySelector('.cm-goto-line button[type="submit"]')?.textContent).toBe(
+      'Lompat',
+    );
     expect(searchPanelOpen(viewIn().state)).toBe(false);
   });
 

@@ -24,7 +24,7 @@ const PHRASES: Record<string, string> = {
   'replace all': 'ganti semua',
   close: 'Tutup',
   'Go to line': 'Ke baris',
-  go: 'Buka',
+  go: 'Lompat',
   'current match': 'hasil saat ini',
   'on line': 'di baris',
   'replaced match on line $': 'hasil di baris $ diganti',
