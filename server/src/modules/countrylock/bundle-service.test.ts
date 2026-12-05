@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, test } from 'bun:test';
 import { newId } from '@server/core/id';
 import { seedRole, seedUser } from '@server-test/access-fixtures';
+import { seedClFile } from '@server-test/countrylock-files';
 import {
   seedRawSettingsFile,
   settingsV1Json,
@@ -10,6 +11,7 @@ import { brandIdOf, seedBrand } from '@server-test/item-fixtures';
 import { restCall } from '@server-test/rest-call';
 import { createTestEnv, type TestEnv } from '@server-test/test-env';
 import {
+  backfillBundleFileIds,
   clBundleDetail,
   clDraft,
   listClBundles,
@@ -19,8 +21,9 @@ import {
   validatePublishClBundle,
   validateReactivateClBundle,
 } from './bundle-service';
-import { saveClFile } from './files-service';
+import { listClFiles, removeClFile, saveClFile } from './files-service';
 import { saveClFirmware, validateSaveClFirmware } from './firmware-service';
+import { createClFolder, validateCreateClFolder } from './folders-service';
 import { sha256Hex } from './hash';
 import { insertBundleFilesStmt, insertBundleStmt } from './repo';
 import { validateSaveClFile } from './validate';
@@ -83,7 +86,7 @@ async function putFirmware(extra: Record<string, unknown> = {}) {
 /** Draf sah minimum: settings.json, satu skrip, satu berkas router yang dirujuk, satu firmware. */
 async function validDraft(): Promise<void> {
   await putText('settings.json', 'settings', settingsJson());
-  await putText('mikrotik/AC.rsc', 'script', ':put {ipTarget}\n/file print file=/temp/boot.cfg');
+  await putText('mikrotik/AC.rsc', 'script', ':put {ipTarget}\n/file print file=/temp/os/boot.cfg');
   await putText('os/boot.cfg', 'router', 'config');
   await putFirmware();
 }
@@ -142,7 +145,7 @@ describe('publishClBundle', () => {
     await putText(
       'mikrotik/AC.rsc',
       'script',
-      ':put {ipTarget}\n/file print file=/temp/boot.cfg\n:put 2',
+      ':put {ipTarget}\n/file print file=/temp/os/boot.cfg\n:put 2',
     );
     const changed = await clDraft(env);
     expect(changed.changed).toBe(true);
@@ -206,7 +209,7 @@ describe('publishClBundle', () => {
     await putText(
       'mikrotik/AC.rsc',
       'script',
-      ':put {ipTarget}\n/file print file=/temp/boot.cfg\n:put 99',
+      ':put {ipTarget}\n/file print file=/temp/os/boot.cfg\n:put 99',
     );
     const attempts = await Promise.allSettled([publish('A'), publish('B')]);
     const fulfilled = attempts.filter((a) => a.status === 'fulfilled');
@@ -236,15 +239,15 @@ describe('perbaikan review: peringatan dan validasi draf', () => {
     expect((await clDraft(env)).issues.some((i) => i.code === 'ADDRESS_CHANGED')).toBe(false);
   });
 
-  test('dua berkas router bernama dasar sama di folder berbeda = error DUPLICATE_ROUTER_NAME dan publish ditolak', async () => {
+  test('dua berkas router bernama sama di folder berbeda sah dan dapat diterbitkan', async () => {
     await validDraft();
     await putText('lain/boot.cfg', 'router', 'config lain');
     const draft = await clDraft(env);
-    expect(draft.issues.find((i) => i.code === 'DUPLICATE_ROUTER_NAME')?.severity).toBe('error');
-    expect((await errorOf(publish())).code).toBe('CONFLICT');
+    expect(draft.issues.filter((i) => i.severity === 'error')).toEqual([]);
+    expect((await publish()).number).toBe(1);
   });
 
-  test('usedBy: berkas router membawa Merk dan kode firmware yang skripnya merujuk /temp/<nama dasar> (draf dan daftar berkas)', async () => {
+  test('usedBy: berkas router membawa Merk dan kode firmware yang skripnya merujuk /temp/<jalur> (draf dan daftar berkas)', async () => {
     await validDraft();
     await putText('os/yatim.npk', 'router', 'x');
     const draft = await clDraft(env);
@@ -317,7 +320,7 @@ describe('reactivateClBundle', () => {
     await putText(
       'mikrotik/AC.rsc',
       'script',
-      ':put {ipTarget}\n/file print file=/temp/boot.cfg\n:put 2',
+      ':put {ipTarget}\n/file print file=/temp/os/boot.cfg\n:put 2',
     );
     const second = await publish();
     const third = await reactivate(1, 'kembali');
@@ -349,7 +352,7 @@ describe('reactivateClBundle', () => {
     await putText(
       'mikrotik/AC.rsc',
       'script',
-      ':put {ipTarget}\n/file print file=/temp/boot.cfg\n:put 2',
+      ':put {ipTarget}\n/file print file=/temp/os/boot.cfg\n:put 2',
     );
     await publish();
     await reactivate(1);
@@ -361,7 +364,7 @@ describe('reactivateClBundle', () => {
 // Urutan sela yang pada `Promise.all` hanya kadang terjadi, dibuat pasti: penerbit "kalah" sudah membandingkan dengan
 // bundel terakhir, penulisannya belum dimulai, lalu penerbit pesaing selesai lebih dulu.
 describe('balapan: bundel lain terbit tepat setelah bundel terakhir diperiksa', () => {
-  const ORIGINAL_SCRIPT = ':put {ipTarget}\n/file print file=/temp/boot.cfg';
+  const ORIGINAL_SCRIPT = ':put {ipTarget}\n/file print file=/temp/os/boot.cfg';
 
   /** Env yang menjalankan `rival` satu kali, TEPAT setelah pembacaan "bundel terakhir" pertama miliknya selesai. */
   function rivalAfterLatestRead(rival: () => Promise<unknown>) {
@@ -570,7 +573,7 @@ describe('skema 2: manifest, profil Merk, dan bundel lama', () => {
     await putText(
       'mikrotik/AC.rsc',
       'script',
-      ':put {ipTarget}\n/file print file=/temp/boot.cfg\n:put 2',
+      ':put {ipTarget}\n/file print file=/temp/os/boot.cfg\n:put 2',
     );
     await publish();
     await env.DB.prepare(
@@ -655,5 +658,163 @@ describe('rute REST clBundles', () => {
       (await call('cl-manage@gmail.com', 'clBundles.reactivate', { number: '1', note: '' })).error
         ?.code,
     ).toBe('CONFLICT');
+  });
+});
+
+describe('file_id berkas bundel', () => {
+  const idRows = async (number: number) =>
+    (
+      await env.DB.prepare(
+        'SELECT b.path, b.file_id FROM cl_bundle_files b JOIN cl_bundles x ON x.id = b.bundle_id WHERE x.number = ? ORDER BY b.path',
+      )
+        .bind(number)
+        .all<{ path: string; file_id: string }>()
+    ).results;
+  const liveIds = async () =>
+    new Map(
+      (await listClFiles(env)).filter((file) => !file.removed).map((file) => [file.path, file.id]),
+    );
+  const clearIds = () => env.DB.prepare("UPDATE cl_bundle_files SET file_id = ''").run();
+  const detailIds = async (number: number) =>
+    new Map(
+      (await clBundleDetail(env, validateGetClBundle({ number: String(number) }))).files.map(
+        (file) => [file.path, file.fileId],
+      ),
+    );
+
+  test('bundel terbit dan aktif ulang menyimpan file_id', async () => {
+    await validDraft();
+    await publish();
+    const ids = await liveIds();
+    const first = await idRows(1);
+    expect(first).toHaveLength(3);
+    for (const row of first) expect(row.file_id).toBe(ids.get(row.path) ?? 'tak ada');
+    expect((await detailIds(1)).get('os/boot.cfg')).toBe(ids.get('os/boot.cfg'));
+    // Manifest (kontrak unduhan desktop dan dasar hash) tidak berubah.
+    const stored = await env.DB.prepare(
+      'SELECT manifest_json AS body FROM cl_bundles WHERE number = 1',
+    ).first<{ body: string }>();
+    expect(stored?.body).not.toContain('fileId');
+
+    await putText('os/boot.cfg', 'router', 'config baru');
+    await publish();
+    await reactivate(1);
+    expect(await idRows(3)).toEqual(first);
+    expect((await detailIds(3)).get('os/boot.cfg')).toBe(ids.get('os/boot.cfg'));
+  });
+
+  test('backfill mengisi file_id bundel lama dan idempoten', async () => {
+    await validDraft();
+    await publish();
+    const filled = await idRows(1);
+    await clearIds();
+    expect((await detailIds(1)).get('os/boot.cfg')).toBeUndefined();
+
+    expect(await backfillBundleFileIds(env)).toEqual({ updated: 3 });
+    expect(await idRows(1)).toEqual(filled);
+    expect(await backfillBundleFileIds(env)).toEqual({ updated: 0 });
+  });
+
+  const bootRow = async () => (await idRows(1)).find((row) => row.path === 'os/boot.cfg')?.file_id;
+  const replaceBoot = async () => {
+    const old = (await liveIds()).get('os/boot.cfg') as string;
+    await removeClFile(env, { id: old }, ACTOR);
+    env.clock.advance(1000);
+    await putText('os/boot.cfg', 'router', 'config');
+    return old;
+  };
+
+  test('backfill membiarkan kosong baris dengan dua calon yang sama-sama tidak lebih baru dari bundel', async () => {
+    await validDraft();
+    await replaceBoot();
+    await publish();
+    await clearIds();
+
+    expect(await backfillBundleFileIds(env)).toEqual({ updated: 2 });
+    expect(await bootRow()).toBe('');
+  });
+
+  test('backfill memakai berkas lama bila penggantinya dibuat sesudah bundel', async () => {
+    await validDraft();
+    await publish();
+    env.clock.advance(1000);
+    const old = await replaceBoot();
+    await clearIds();
+
+    expect(await backfillBundleFileIds(env)).toEqual({ updated: 3 });
+    expect(await bootRow()).toBe(old);
+  });
+
+  test('backfill tidak mengisi id berkas yang dibuat sesudah bundel', async () => {
+    await validDraft();
+    await publish();
+    const old = (await liveIds()).get('os/boot.cfg') as string;
+    // Seperti ganti nama: berkas asli pindah jalur, lalu berkas baru berisi sama menempati jalur lamanya.
+    await env.DB.prepare(
+      "UPDATE cl_files SET path = 'os/lama.cfg', path_key = 'os/lama.cfg' WHERE id = ?",
+    )
+      .bind(old)
+      .run();
+    env.clock.advance(1000);
+    await putText('os/boot.cfg', 'router', 'config');
+    await clearIds();
+
+    expect(await backfillBundleFileIds(env)).toEqual({ updated: 2 });
+    expect(await bootRow()).toBe('');
+  });
+});
+
+describe('folder kosong dan bundel (spek 2026-12-04 §7.1)', () => {
+  test('folder kosong tidak dianggap perubahan dan tidak ikut bundel', async () => {
+    await validDraft();
+    await publish();
+    await createClFolder(env, validateCreateClFolder({ area: 'router', path: 'kosong' }), ACTOR);
+    expect((await clDraft(env)).changed).toBe(false);
+    await putText('os/lain.cfg', 'router', 'x');
+    await publish();
+    const stored = await env.DB.prepare(
+      'SELECT manifest_json AS body FROM cl_bundles WHERE number = 2',
+    ).first<{ body: string }>();
+    expect(stored?.body).not.toContain('kosong');
+    const detail = await clBundleDetail(env, validateGetClBundle({ number: '2' }));
+    expect(detail.files.map((file) => file.path).sort()).toEqual([
+      'mikrotik/AC.rsc',
+      'os/boot.cfg',
+      'os/lain.cfg',
+      'settings.json',
+    ]);
+  });
+});
+
+describe('terbit dengan skrip berkarakter tersembunyi (spek 2026-12-04 §7.10)', () => {
+  test('ditolak dengan menyebut berkas dan baris', async () => {
+    await validDraft();
+    await seedClFile(env, { path: 'mikrotik/lama.rsc', role: 'script', text: ':put 1\n\u007F' });
+    expect((await clDraft(env)).issues).toContainEqual({
+      severity: 'error',
+      code: 'SCRIPT_HIDDEN_CHAR',
+      path: 'mikrotik/lama.rsc',
+      message: 'Baris 2 memuat karakter tersembunyi',
+    });
+    expect((await errorOf(publish())).code).toBe('CONFLICT');
+  });
+});
+
+describe('aktifkan ulang dan karakter tersembunyi (spek 2026-12-04 §7.10)', () => {
+  test('bundel lama yang skripnya memuatnya ditolak dengan berkas dan barisnya', async () => {
+    await validDraft();
+    await publish('satu');
+    // Meniru bundel yang terbit sebelum aturan ini: isi revisinya memuat karakter tersembunyi.
+    const original = ':put {ipTarget}\n/file print file=/temp/os/boot.cfg';
+    await env.DB.prepare('UPDATE cl_revisions SET text_body = ? WHERE sha256 = ?')
+      .bind(`${original} \u202E`, await sha256Hex(original))
+      .run();
+    await putText('mikrotik/AC.rsc', 'script', ':put 2\n/file print file=/temp/os/boot.cfg');
+    await publish('dua');
+    expect(await errorOf(reactivate(1))).toMatchObject({
+      code: 'CONFLICT',
+      message: 'mikrotik/AC.rsc: Baris 2 memuat karakter tersembunyi',
+    });
+    expect((await listClBundles(env)).map((bundle) => bundle.number)).toEqual([2, 1]);
   });
 });

@@ -1,4 +1,4 @@
-import type { ClFileDto } from '@shared/contract';
+import type { ClFileDto, ClFolderDto } from '@shared/contract';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
@@ -48,6 +48,7 @@ function file(id: string, path: string, overrides: Partial<ClFileDto> = {}): ClF
 }
 
 let files: ClFileDto[];
+let folders: ClFolderDto[];
 let saveFails: ApiError | null;
 const onSaved = vi.fn();
 const onOpenChange = vi.fn();
@@ -55,12 +56,14 @@ const onOpenChange = vi.fn();
 beforeEach(() => {
   installIntersectionObserver();
   files = [file('r1', 'ada.cfg', { role: 'router' })];
+  folders = [];
   saveFails = null;
   onSaved.mockReset();
   onOpenChange.mockReset();
   apiMock.mockReset();
   apiMock.mockImplementation(async (id: string, input: Record<string, unknown>) => {
     if (id === 'clFiles.list') return files;
+    if (id === 'clFolders.list') return folders;
     if (id === 'clFiles.save') {
       if (saveFails !== null) throw saveFails;
       return { ...file('n', String(input.path)), text: input.text };
@@ -84,7 +87,29 @@ async function open(initialFolder = '') {
 type Dialog = Awaited<ReturnType<typeof open>>;
 const editor = (dialog: Dialog) => dialog.getByLabelText('Isi skrip') as HTMLTextAreaElement;
 const nameInput = (dialog: Dialog) => dialog.getByLabelText(/^Nama/) as HTMLInputElement;
-const folderInput = (dialog: Dialog) => dialog.getByLabelText('Folder') as HTMLInputElement;
+const folderInput = (dialog: Dialog) =>
+  dialog.getByRole('combobox', { name: 'Folder' }) as HTMLInputElement;
+/** Membuka field Folder dan mengetik; daftar saran ada di `document.body`. */
+async function typeFolder(dialog: Dialog, value: string) {
+  const input = folderInput(dialog);
+  await userEvent.click(input);
+  await userEvent.clear(input);
+  await userEvent.type(input, value);
+}
+async function newFolderValue(dialog: Dialog, value: string) {
+  await typeFolder(dialog, value);
+  await userEvent.click(await screen.findByRole('option', { name: `Tambah Folder "${value}"` }));
+}
+const folder = (path: string, area: ClFolderDto['area'] = 'computer'): ClFolderDto => ({
+  id: `${area}:${path}`,
+  area,
+  path,
+  updatedAt: '2026-12-04T01:00:00.000Z',
+});
+const optionNames = () =>
+  screen
+    .queryAllByRole('option')
+    .map((option) => option.getAttribute('aria-label') ?? option.textContent);
 const save = (dialog: Dialog) => userEvent.click(dialog.getByRole('button', { name: 'Simpan' }));
 const pickFile = (dialog: Dialog, picked: File) =>
   userEvent.upload(dialog.getByTestId('file-picker-input'), picked);
@@ -93,7 +118,7 @@ const saveCalls = () => apiMock.mock.calls.filter((call) => call[0] === 'clFiles
 describe('ScriptDraftDialog', () => {
   test('menyimpan skrip baru dari isian', async () => {
     const dialog = await open();
-    await userEvent.type(folderInput(dialog), 'MIKROTIK');
+    await newFolderValue(dialog, 'MIKROTIK');
     await userEvent.type(nameInput(dialog), 'a.rsc');
     await userEvent.type(editor(dialog), ':put 1');
     await save(dialog);
@@ -108,10 +133,9 @@ describe('ScriptDraftDialog', () => {
     expect(onOpenChange).toHaveBeenCalledWith(false);
   });
 
-  test('folder awal terisi dan garis miring di ujungnya dibuang', async () => {
+  test('folder awal terisi dengan jalur lengkapnya', async () => {
     const dialog = await open('MIKROTIK/ac');
     expect(folderInput(dialog).value).toBe('MIKROTIK/ac');
-    await userEvent.type(folderInput(dialog), '/');
     await userEvent.type(nameInput(dialog), 'a.rsc');
     await save(dialog);
     await waitFor(() => expect(onSaved).toHaveBeenCalled());
@@ -194,5 +218,89 @@ describe('ScriptDraftDialog', () => {
     expect(warnings.queryByRole('button')).toBeNull();
     expect(warnings.queryByRole('link')).toBeNull();
     expect(dialog.queryByRole('button', { name: /^Unggah/ })).toBeNull();
+  });
+
+  test('field Folder: pilihan berbentuk pohon; pencarian tetap menampilkan induknya', async () => {
+    files = [file('s1', 'MIKROTIK/ac/x.rsc'), file('r1', 'fw/os.npk', { role: 'router' })];
+    folders = [folder('UBIQUITI'), folder('UBIQUITI/xm'), folder('hanya-router', 'router')];
+    const dialog = await open();
+    await userEvent.click(folderInput(dialog));
+    await waitFor(() =>
+      expect(optionNames()).toEqual([
+        'Akar area',
+        'MIKROTIK',
+        'MIKROTIK/ac',
+        'UBIQUITI',
+        'UBIQUITI/xm',
+      ]),
+    );
+    const guides = screen
+      .getByRole('option', { name: 'UBIQUITI/xm' })
+      .querySelectorAll('[data-slot="tree-guide"]');
+    expect(guides).toHaveLength(2);
+    await userEvent.type(folderInput(dialog), 'xm');
+    expect(optionNames()).toEqual(['UBIQUITI', 'UBIQUITI/xm', 'Tambah Folder "xm"']);
+    // Enter memilih hasil yang cocok, bukan induknya.
+    await userEvent.keyboard('{Enter}');
+    expect(folderInput(dialog).value).toBe('UBIQUITI/xm');
+    expect(dialog.getByText('Tujuan: Komputer / UBIQUITI/xm')).toBeTruthy();
+  });
+
+  test('mengetik folder yang belum ada lalu Tambah Folder memilihnya tanpa membuat apa pun; folder dibuat saat berkas disimpan', async () => {
+    const dialog = await open();
+    await typeFolder(dialog, 'baru/dalam');
+    // Tanpa hasil, Enter menambah folder yang diketik.
+    await userEvent.keyboard('{Enter}');
+    expect(folderInput(dialog).value).toBe('baru/dalam');
+    expect(
+      dialog.getByText('Folder "baru/dalam" belum ada dan dibuat otomatis saat disimpan.'),
+    ).toBeTruthy();
+    expect(apiMock.mock.calls.some((call) => call[0] === 'clFolders.create')).toBe(false);
+    expect(saveCalls()).toHaveLength(0);
+    await userEvent.type(nameInput(dialog), 'a.rsc');
+    await save(dialog);
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
+    expect(saveCalls()[0]?.[1]).toMatchObject({ path: 'baru/dalam/a.rsc' });
+    expect(apiMock.mock.calls.some((call) => call[0] === 'clFolders.create')).toBe(false);
+  });
+
+  test('jalur folder yang bentrok dengan berkas = galat', async () => {
+    files = [file('x', 'berkas.rsc')];
+    const dialog = await open();
+    await typeFolder(dialog, 'berkas.rsc/sub');
+    expect(dialog.getByText(/"berkas.rsc" sudah berupa berkas/)).toBeTruthy();
+    expect(screen.queryByRole('option', { name: /^Tambah Folder/ })).toBeNull();
+    await userEvent.clear(folderInput(dialog));
+    await userEvent.type(folderInput(dialog), 'a b');
+    expect(dialog.getByText(/Nama hanya boleh berisi/)).toBeTruthy();
+    expect(screen.queryByRole('option', { name: /^Tambah Folder/ })).toBeNull();
+  });
+
+  test('Folder kosong = akar area', async () => {
+    folders = [folder('MIKROTIK')];
+    const dialog = await open('MIKROTIK');
+    expect(dialog.getByText('Tujuan: Komputer / MIKROTIK')).toBeTruthy();
+    await userEvent.click(folderInput(dialog));
+    await userEvent.click(await screen.findByRole('option', { name: 'Akar area' }));
+    expect(folderInput(dialog).value).toBe('');
+    expect(dialog.getByText('Tujuan: Komputer')).toBeTruthy();
+    await userEvent.type(nameInput(dialog), 'a.rsc');
+    await save(dialog);
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
+    expect(saveCalls()[0]?.[1]).toMatchObject({ path: 'a.rsc' });
+  });
+});
+
+describe('ScriptDraftDialog: karakter tersembunyi (spek 2026-12-04 §7.10)', () => {
+  test('tidak disimpan; barisnya disebut', async () => {
+    const dialog = await open();
+    await userEvent.type(nameInput(dialog), 'x.rsc');
+    await userEvent.type(editor(dialog), 'a{Enter}b\u200B');
+    await userEvent.click(dialog.getByRole('button', { name: 'Simpan' }));
+    // Disebut oleh ringkasan peringatan skrip dan oleh galat simpan.
+    await waitFor(() =>
+      expect(dialog.getAllByText('Baris 2 memuat karakter tersembunyi')).toHaveLength(2),
+    );
+    expect(apiMock.mock.calls.some((call) => call[0] === 'clFiles.save')).toBe(false);
   });
 });

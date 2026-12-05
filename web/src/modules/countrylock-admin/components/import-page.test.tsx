@@ -52,13 +52,23 @@ const RESULT: ImportClResult = {
   issues: [],
 };
 const onBack = vi.fn();
+/** Jalur berkas yang sudah ada di draf server. */
+let existing: string[];
+/** Jumlah folder komputer yang sudah tersimpan di server. */
+let storedFolders: number;
+const folderList = () =>
+  Array.from({ length: storedFolders }, (_, index) => ({ area: 'computer', path: `f${index}` }));
 
 beforeEach(() => {
+  existing = [];
+  storedFolders = 0;
   installIntersectionObserver();
   onBack.mockReset();
   apiMock.mockReset();
   apiMock.mockImplementation(async (id: string, input: Record<string, unknown>) => {
     if (id === 'clImport.run') return RESULT;
+    if (id === 'clFiles.list') return existing.map((path) => ({ id: path, path, removed: false }));
+    if (id === 'clFolders.list') return folderList();
     if (id === 'clBrands.options') return brandOptionsReply(input);
     throw new Error(`api tak terduga: ${id}`);
   });
@@ -205,6 +215,7 @@ describe('ImportPage', () => {
         return { filesCreated: 60, filesSkipped: 0, firmwaresLinked: 0, issues: [] };
       }
       if (id === 'clBrands.options') return brandOptionsReply(input);
+      if (id === 'clFiles.list' || id === 'clFolders.list') return [];
       throw new Error(`api tak terduga: ${id}`);
     });
     await page();
@@ -241,6 +252,7 @@ describe('ImportPage', () => {
         };
       }
       if (id === 'clBrands.options') return brandOptionsReply(input);
+      if (id === 'clFiles.list' || id === 'clFolders.list') return [];
       throw new Error(`api tak terduga: ${id}`);
     });
     await page();
@@ -315,5 +327,85 @@ describe('ImportPage: beberapa folder dan batas ukuran', () => {
     await userEvent.upload(config as HTMLInputElement, big);
     expect(await screen.findByText(/config\.QC.*melebihi batas/)).toBeTruthy();
     expect(textSpy).not.toHaveBeenCalled();
+  });
+});
+
+describe('ImportPage: nama berkas disesuaikan', () => {
+  const small = (...names: string[]) =>
+    configFile(
+      JSON.stringify({
+        server: { ip: '10.0.0.2', interfaceBridge: 'br' },
+        mikrotik: {
+          folder: 'MIKROTIK',
+          firmware: Object.fromEntries(names.map((file, i) => [`F${i}`, { label: file, file }])),
+        },
+      }),
+    );
+  const read = async (names: string[], scripts = names.map((name) => new File(['# x'], name))) => {
+    await page();
+    const [config, picker] = await pickers();
+    await userEvent.upload(config as HTMLInputElement, small(...names));
+    await userEvent.upload(picker as HTMLInputElement, scripts);
+    expect(await screen.findByText(new RegExp(`${names.length} firmware`))).toBeTruthy();
+  };
+
+  test('daftar lama → baru tampil dan impor tetap dapat jalan', async () => {
+    await read(['a b.rsc']);
+    expect(await screen.findByText('MIKROTIK/a b.rsc → MIKROTIK/a-b.rsc')).toBeTruthy();
+    await fillAll();
+    expect(importButton().disabled).toBe(false);
+  });
+
+  test('tabrakan nama: alasannya tampil dan tombol Impor nonaktif', async () => {
+    await read(['a-b.rsc', 'a b.rsc']);
+    expect(await screen.findByText(/Impor ditahan/)).toBeTruthy();
+    expect(screen.getByText(/"MIKROTIK\/a-b\.rsc" dan "MIKROTIK\/a b\.rsc"/)).toBeTruthy();
+    await fillAll();
+    expect(importButton().disabled).toBe(true);
+  });
+
+  test('folder yang akan melewati batas menahan impor', async () => {
+    storedFolders = 20;
+    await read(['a.rsc']);
+    expect(await screen.findByText(/Paling banyak 20 folder: impor ini menambah 1/)).toBeTruthy();
+    await fillAll();
+    expect(importButton().disabled).toBe(true);
+  });
+
+  test('berkas bernama persis sama di draf tidak disesuaikan', async () => {
+    existing = ['MIKROTIK/a b.rsc'];
+    await read(['a b.rsc']);
+    await fillAll();
+    await waitFor(() => expect(importButton().disabled).toBe(false));
+    expect(screen.queryByText(/→/)).toBeNull();
+    await userEvent.click(importButton());
+    await waitFor(() => expect(importCalls()).toHaveLength(1));
+    const sent = importCalls()[0]?.[1] as ImportClInput;
+    expect(sent.scripts.map((script) => script.path)).toEqual(['MIKROTIK/a b.rsc']);
+  });
+
+  test('berkas gambar yang diberi nama skrip dikenali dari isinya dan tidak dikirim', async () => {
+    const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    await read(['logo.rsc'], [new File([png], 'logo.rsc')]);
+    expect(
+      await screen.findByText('Berkas MIKROTIK/logo.rsc ditolak (isinya gambar); tidak diimpor'),
+    ).toBeTruthy();
+    expect(screen.getByText(/0 skrip/)).toBeTruthy();
+  });
+
+  test('daftar berkas draf gagal dimuat: impor ditahan dan bisa dicoba lagi', async () => {
+    let fail = true;
+    const base = apiMock.getMockImplementation() as (...args: unknown[]) => Promise<unknown>;
+    apiMock.mockImplementation(async (id: string, input: unknown) => {
+      if (id === 'clFiles.list' && fail) throw new Error('putus');
+      return base(id, input);
+    });
+    await read(['a.rsc']);
+    await fillAll();
+    expect(await screen.findByText(/Daftar berkas draf tidak dapat dimuat/)).toBeTruthy();
+    expect(importButton().disabled).toBe(true);
+    fail = false;
+    await userEvent.click(screen.getByRole('button', { name: 'Coba lagi' }));
+    await waitFor(() => expect(importButton().disabled).toBe(false));
   });
 });

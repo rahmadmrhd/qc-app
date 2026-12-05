@@ -10,15 +10,10 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { describeError } from '@/lib/api/describe-error';
 import { clKeys, draftQueryOptions, usePublishBundle } from '../queries';
+import { RouterChecklistSection, routerRefsOf, useRouterChecklist } from './router-checklist';
 
 const FORM_ID = 'cl-publish-form';
 const NOTE_MAX = 200;
-
-/** Penjelasan akibat per kode temuan (melengkapi pesan server): apa yang terjadi bila tetap terbit. */
-const HINTS: Record<string, string> = {
-  DUPLICATE_ROUTER_NAME:
-    'Dua berkas router bernama sama saling menimpa di /temp router jump, sehingga skrip memakai berkas yang salah. Ganti salah satu namanya.',
-};
 
 /** Akibat perubahan alamat/jaringan yang harus dipahami penerbit sebelum bundel diterbitkan. */
 const ADDRESS_CONSEQUENCES = [
@@ -51,9 +46,6 @@ function IssueList({
             <li key={`${issue.code}-${issue.path ?? ''}-${index}`}>
               {issue.path ? <code className="mr-1 text-xs">{issue.path}</code> : null}
               {issue.message}
-              {HINTS[issue.code] ? (
-                <span className="mt-0.5 block text-xs">{HINTS[issue.code]}</span>
-              ) : null}
             </li>
           ))}
         </ul>
@@ -71,7 +63,8 @@ export interface PublishDialogProps {
 /**
  * Dialog Terbitkan: menghitung ulang draf saat dibuka (berkas hidup, firmware, temuan validasi, hash kandidat). Temuan
  * `error` memblokir tombol, `warning` hanya ditampilkan; catatan wajib; draf yang sama dengan bundel terbit terakhir tidak
- * dapat diterbitkan lagi. Server tetap penjaga: draf yang berubah di tengah jalan menjawab konflik dan dialog menampilkannya.
+ * dapat diterbitkan lagi. Perubahan berkas router harus dicentang sudah disiapkan (hanya penjaga di web; spek 2026-12-04
+ * §6.1). Server tetap penjaga: draf yang berubah di tengah jalan menjawab konflik dan dialog menampilkannya.
  */
 export function PublishDialog({ open, onOpenChange, onPublished }: PublishDialogProps) {
   const client = useQueryClient();
@@ -92,6 +85,10 @@ export function PublishDialog({ open, onOpenChange, onPublished }: PublishDialog
   }, [open, client]);
 
   const data = draft.data;
+  const router = useRouterChecklist(
+    open,
+    data === undefined ? undefined : routerRefsOf(data.files),
+  );
   const errors = data?.issues.filter((issue) => issue.severity === 'error') ?? [];
   const addressChanges = data?.issues.filter((issue) => issue.code === 'ADDRESS_CHANGED') ?? [];
   const warnings =
@@ -114,7 +111,8 @@ export function PublishDialog({ open, onOpenChange, onPublished }: PublishDialog
     !draft.isFetching &&
     blockedReason === null &&
     note.trim() !== '' &&
-    (!needsAcknowledge || understood);
+    (!needsAcknowledge || understood) &&
+    router.allows;
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
@@ -193,6 +191,7 @@ export function PublishDialog({ open, onOpenChange, onPublished }: PublishDialog
               </div>
             ) : null}
             <IssueList issues={warnings} color="warning" />
+            <RouterChecklistSection state={router} />
             {data.changed ? null : (
               <Alert color="info">
                 <AlertDescription>

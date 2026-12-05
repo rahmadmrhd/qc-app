@@ -4,7 +4,7 @@
 // `crypto`, DOM, atau `fetch`; sha256 dihitung pemanggil (server, web, desktop), modul ini hanya membentuk stringnya.
 
 import { normalizeKey } from './items';
-import { hasControlChars } from './text';
+import { BIDI_RANGES, hasControlChars } from './text';
 
 /** Batas isi berkas teks (skrip, pengaturan) per revisi. */
 export const CL_TEXT_MAX_BYTES = 200 * 1024;
@@ -38,7 +38,7 @@ export const PLACEHOLDER_NAMES: readonly string[] = [
 /** Jalur berkas dokumen pengaturan di bundel. */
 export const SETTINGS_PATH = 'settings.json';
 
-/** Peran berkas: pengaturan dan skrip dipakai komputer; `router` diunggah ke `/temp/` router jump. */
+/** Peran berkas: pengaturan dan skrip dipakai komputer; `router` ditaruh di `/temp/<jalur>` router jump. */
 export type ClFileRole = 'settings' | 'script' | 'router';
 
 /** Jenis driver inject per profil Merk (Fase 1b): menentukan cara skrip dijalankan, bukan identitas Merk. */
@@ -80,6 +80,50 @@ export function validateClPath(path: string): string | null {
   return null;
 }
 
+/** Pesan untuk nama baru yang memuat karakter di luar daftar yang diizinkan. */
+export const CL_NAME_MESSAGE =
+  'Nama hanya boleh berisi huruf (A-Z), angka, titik, garis bawah (_), dan tanda hubung (-)';
+
+const NEW_SEGMENT = /^[A-Za-z0-9._-]+$/;
+
+/**
+ * Aturan untuk nama BARU (membuat, unggah berkas baru, impor, folder): `validateClPath` ditambah daftar karakter yang aman
+ * dipakai di rujukan skrip dan di router (spasi, kutip, kurung, koma, dan `;` memotong rujukan). Sengaja terpisah dari
+ * `validateClPath`, yang juga dipakai pembaca manifest desktop: bundel dan berkas lama tetap terbaca.
+ */
+export function validateNewClPath(path: string): string | null {
+  const problem = validateClPath(path);
+  if (problem !== null) return problem;
+  return path.split('/').every((segment) => NEW_SEGMENT.test(segment)) ? null : CL_NAME_MESSAGE;
+}
+
+/** Mengganti tiap karakter terlarang dengan `-` (garis miring dipertahankan sebagai pemisah folder). */
+export function sanitizeClPath(path: string): string {
+  return path.replace(/[^A-Za-z0-9._/-]/gu, '-');
+}
+
+/**
+ * Nama pengganti saat `path` sudah terpakai ("Nama otomatis", spek 2026-12-04 §7.2): akhiran `-2`, `-3`, ... sebelum
+ * ekstensi terakhir, sampai `taken` tak lagi mengenalinya. Folder dan nama berawalan titik tanpa ekstensi lain diberi
+ * akhiran utuh di belakang. `taken` yang menentukan perbandingan (pemanggil membandingkan tanpa beda huruf besar/kecil).
+ */
+export function autoRenameClPath(
+  path: string,
+  taken: (candidate: string) => boolean,
+  isFolder: boolean,
+): string {
+  const slash = path.lastIndexOf('/');
+  const prefix = path.slice(0, slash + 1);
+  const name = path.slice(slash + 1);
+  const dot = isFolder ? -1 : name.lastIndexOf('.');
+  const stem = dot > 0 ? name.slice(0, dot) : name;
+  const extension = dot > 0 ? name.slice(dot) : '';
+  for (let index = 2; ; index += 1) {
+    const candidate = `${prefix}${stem}-${index}${extension}`;
+    if (!taken(candidate)) return candidate;
+  }
+}
+
 /** Karakter kontrol yang ditolak di isi berkas teks: semua C0 kecuali tab, LF, dan CR. */
 export function hasForbiddenControl(text: string): boolean {
   for (let i = 0; i < text.length; i++) {
@@ -89,16 +133,134 @@ export function hasForbiddenControl(text: string): boolean {
   return false;
 }
 
+const BOM = 0xfeff;
+
+/**
+ * Karakter tersembunyi (spek 2026-12-04 §7.10): DEL, kontrol C1, pengatur arah teks, karakter tanpa lebar, dan pemisah
+ * baris/paragraf Unicode. `U+FEFF` di awal berkas (BOM) dikecualikan oleh `hiddenCharLine`.
+ */
+const HIDDEN_RANGES: readonly (readonly [number, number])[] = [
+  [0x7f, 0x9f],
+  ...BIDI_RANGES,
+  [0x200b, 0x200d],
+  [0x2028, 0x2029],
+  [0x2060, 0x2060],
+  [BOM, BOM],
+];
+
+const isHidden = (code: number): boolean =>
+  HIDDEN_RANGES.some(([from, to]) => code >= from && code <= to);
+
+/** Pola semua karakter tersembunyi, agar editor menampilkannya sebagai tanda yang terlihat. */
+export function hiddenCharPattern(): RegExp {
+  const escaped = (code: number) => `\\u${code.toString(16).padStart(4, '0')}`;
+  const body = HIDDEN_RANGES.map(([from, to]) =>
+    from === to ? escaped(from) : `${escaped(from)}-${escaped(to)}`,
+  ).join('');
+  return new RegExp(`[${body}]`);
+}
+
+/** Nomor baris (mulai 1) karakter tersembunyi pertama, atau `null`. BOM di awal berkas bukan temuan. */
+export function hiddenCharLine(text: string): number | null {
+  let line = 1;
+  for (let i = 0; i < text.length; i++) {
+    const code = text.charCodeAt(i);
+    if (code === 0x0a || (code === 0x0d && text.charCodeAt(i + 1) !== 0x0a)) line += 1;
+    else if (isHidden(code) && !(i === 0 && code === BOM)) return line;
+  }
+  return null;
+}
+
+/** Skrip area Komputer disimpan tanpa BOM awal: ia diketik atau dikirim baris demi baris (spek 2026-12-04 §7.10). */
+export function stripBom(text: string): string {
+  return text.charCodeAt(0) === BOM ? text.slice(1) : text;
+}
+
+export const hiddenCharMessage = (line: number): string =>
+  `Baris ${line} memuat karakter tersembunyi`;
+
+/**
+ * Aturan "berkas teks" (spek 2026-12-04 §7.6) atas isi yang sudah terbukti UTF-8 sah: tanpa karakter kontrol selain tab,
+ * LF, dan CR, tanpa karakter tersembunyi (§7.10), dan ukuran aslinya (`size`, byte) tak melebihi `CL_TEXT_MAX_BYTES`. Ekstensi berkas tidak dipakai. Pemanggil
+ * yang membaca byte wajib memakai pembaca UTF-8 fatal yang mempertahankan BOM, agar isinya tersimpan sama persis.
+ */
+export function isClTextContent(text: string, size: number): boolean {
+  return size <= CL_TEXT_MAX_BYTES && !hasForbiddenControl(text) && hiddenCharLine(text) === null;
+}
+
 /** Kunci perbandingan nama jalur (huruf kecil) untuk mendeteksi bentrok huruf besar/kecil. */
 export function pathKey(path: string): string {
   return path.toLowerCase();
 }
 
-// `/temp/<nama>` yang tidak didahului karakter jalur (agar `/disk/temp/x` tidak terhitung); nama berhenti di spasi,
-// kutip, titik koma, kurung, atau koma.
-const TEMP_REF_PATTERN = /(?<![\w.-])\/temp\/([^\s"'`;()[\]{}\\,]+)/g;
+/** Area folder: berkas komputer (pengaturan, skrip) atau berkas router jump. Folder disimpan per area. */
+export type ClArea = 'computer' | 'router';
 
-/** Nama berkas dari rujukan `/temp/<nama>` (termasuk `src-path=/temp/<nama>`), tanpa duplikat, urut kemunculan. */
+/** Nama area untuk pesan dan tampilan. */
+export const CL_AREA_LABELS: Record<ClArea, string> = {
+  computer: 'Komputer',
+  router: 'Router jump',
+};
+
+export function areaOfRole(role: ClFileRole): ClArea {
+  return role === 'router' ? 'router' : 'computer';
+}
+
+/** Folder tempat sebuah jalur berada, dari yang terluar: `a/b/c` menjadi `['a', 'a/b']`. */
+export function parentFolders(path: string): string[] {
+  const segments = path.split('/');
+  return segments.slice(1).map((_, index) => segments.slice(0, index + 1).join('/'));
+}
+
+/** Batas folder tersimpan: gabungan kedua area, tiap tingkat dihitung satu (spek 2026-12-04 §7.1). */
+export const CL_FOLDERS_MAX = 20;
+export const CL_FOLDERS_MESSAGE = `Paling banyak ${CL_FOLDERS_MAX} folder`;
+
+/** Folder pada `paths` (beserta induknya) yang belum tersimpan di `area`; tak peka huruf besar/kecil, tanpa duplikat. */
+export function missingFolders(
+  paths: readonly string[],
+  folders: readonly { area: ClArea; path: string }[],
+  area: ClArea,
+): string[] {
+  const known = new Set(
+    folders.filter((folder) => folder.area === area).map((folder) => pathKey(folder.path)),
+  );
+  const missing: string[] = [];
+  for (const path of paths) {
+    if (path === '') continue;
+    for (const folder of [...parentFolders(path), path]) {
+      if (known.has(pathKey(folder))) continue;
+      known.add(pathKey(folder));
+      missing.push(folder);
+    }
+  }
+  return missing;
+}
+
+/** Menambah `added` folder ke `total` melewati batas; yang tak menambah folder selalu boleh, juga di atas batas. */
+export function exceedsFolderLimit(total: number, added: number): boolean {
+  return added > 0 && total + added > CL_FOLDERS_MAX;
+}
+
+/**
+ * Menulis bagian folder pada `path` mengikuti penulisan folder yang sudah ada (`folders` dari area yang sama), agar satu
+ * folder tak punya dua penulisan huruf besar/kecil. Nama terakhir tak pernah diubah.
+ */
+export function applyFolderCasing(path: string, folders: readonly string[]): string {
+  const known = new Map(folders.map((folder) => [pathKey(folder), folder]));
+  const segments = path.split('/');
+  for (const [index, parent] of parentFolders(path).entries()) {
+    const existing = known.get(pathKey(parent));
+    if (existing !== undefined) segments.splice(0, index + 1, ...existing.split('/'));
+  }
+  return segments.join('/');
+}
+
+// `/temp/<jalur>` yang tidak didahului karakter jalur (agar `/disk/temp/x` tidak terhitung); jalur berhenti di spasi,
+// kutip, titik koma, kurung, atau koma.
+export const TEMP_REF_PATTERN = /(?<![\w.-])\/temp\/([^\s"'`;()[\]{}\\,]+)/g;
+
+/** Jalur berkas dari rujukan `/temp/<jalur>` (termasuk `src-path=/temp/<jalur>`), tanpa duplikat, urut kemunculan. */
 export function extractTempRefs(text: string): string[] {
   const result: string[] = [];
   for (const match of text.matchAll(TEMP_REF_PATTERN)) {
@@ -432,11 +594,8 @@ export interface ClIssue {
   code: string;
   path?: string;
   message: string;
-}
-
-function basename(path: string): string {
-  const index = path.lastIndexOf('/');
-  return index < 0 ? path : path.slice(index + 1);
+  /** Hanya `TEMP_REF_MISSING`: jalur rujukan `/temp/<ref>` yang tidak ada berkasnya. */
+  ref?: string;
 }
 
 // `/ip arp remove [find ...]`; isi kurung siku diperiksa apakah memfilter menurut alamat.
@@ -453,10 +612,12 @@ function flushesArpGlobally(script: string): boolean {
 export interface ScriptAnalysis {
   /** `{nama}` unik urut kemunculan; `known` = termasuk `PLACEHOLDER_NAMES`. */
   placeholders: { name: string; known: boolean }[];
-  /** Nama berkas dari rujukan `/temp/<nama>`. */
+  /** Jalur berkas router dari rujukan `/temp/<jalur>`. */
   tempRefs: string[];
   /** Ada `/ip arp remove [find]` tanpa filter alamat. */
   arpFlushGlobal: boolean;
+  /** Baris pertama yang memuat karakter tersembunyi (spek 2026-12-04 §7.10), atau `null`. */
+  hiddenLine: number | null;
 }
 
 export function analyzeScript(text: string): ScriptAnalysis {
@@ -465,19 +626,30 @@ export function analyzeScript(text: string): ScriptAnalysis {
     placeholders: extractPlaceholders(text).map((name) => ({ name, known: known.has(name) })),
     tempRefs: extractTempRefs(text),
     arpFlushGlobal: flushesArpGlobally(text),
+    hiddenLine: hiddenCharLine(text),
   };
 }
 
 /**
- * Temuan satu skrip dari hasil `analyzeScript`: `PLACEHOLDER_UNKNOWN` (error), `TEMP_REF_MISSING` (error; nama dasar berkas
- * router tidak ada di `routerBaseNames`), dan `ARP_FLUSH_GLOBAL` (warning).
+ * Temuan satu skrip dari hasil `analyzeScript`: `SCRIPT_HIDDEN_CHAR` (error; karakter tersembunyi), `PLACEHOLDER_UNKNOWN`
+ * (error), `TEMP_REF_MISSING` (error; rujukan
+ * `/temp/<jalur>` bukan jalur LENGKAP berkas router mana pun di `routerPaths`, peka huruf besar/kecil), dan
+ * `ARP_FLUSH_GLOBAL` (warning).
  */
 export function scriptIssues(
   path: string,
   analysis: ScriptAnalysis,
-  routerBaseNames: ReadonlySet<string>,
+  routerPaths: ReadonlySet<string>,
 ): ClIssue[] {
   const issues: ClIssue[] = [];
+  if (analysis.hiddenLine !== null) {
+    issues.push({
+      severity: 'error',
+      code: 'SCRIPT_HIDDEN_CHAR',
+      path,
+      message: hiddenCharMessage(analysis.hiddenLine),
+    });
+  }
   for (const placeholder of analysis.placeholders) {
     if (placeholder.known) continue;
     issues.push({
@@ -488,11 +660,12 @@ export function scriptIssues(
     });
   }
   for (const name of analysis.tempRefs) {
-    if (routerBaseNames.has(name)) continue;
+    if (routerPaths.has(name)) continue;
     issues.push({
       severity: 'error',
       code: 'TEMP_REF_MISSING',
       path,
+      ref: name,
       message: `Skrip merujuk /temp/${name} tetapi berkas router itu tidak ada di bundel`,
     });
   }
@@ -549,9 +722,9 @@ function addressChanges(
 
 /**
  * Memeriksa draf bundel sebelum terbit. Kode `error` menolak penerbitan: `SETTINGS_MISSING`, `SETTINGS_INVALID`,
- * `SCRIPT_MISSING`, `TEMP_REF_MISSING`, `PLACEHOLDER_UNKNOWN`, `DUPLICATE_PATH_CASE`. Kode `warning` hanya peringatan:
- * `ORPHAN_ROUTER_FILE`, `ARP_FLUSH_GLOBAL`, `ADDRESS_CHANGED`. `DUPLICATE_ROUTER_NAME` (error): dua berkas router berbeda
- * bernama dasar sama bertabrakan di `/temp/` router yang datar. `previous` (opsional) = pengaturan bundel terbit sebelumnya;
+ * `SCRIPT_MISSING`, `SCRIPT_HIDDEN_CHAR`, `TEMP_REF_MISSING`, `PLACEHOLDER_UNKNOWN`, `DUPLICATE_PATH_CASE`. Kode `warning` hanya peringatan:
+ * `ORPHAN_ROUTER_FILE`, `ARP_FLUSH_GLOBAL`, `ADDRESS_CHANGED`. Susunan di router jump = susunan di bundel
+ * (`<jalur>` menjadi `/temp/<jalur>`), jadi nama dasar yang sama di folder berbeda sah. `previous` (opsional) = pengaturan bundel terbit sebelumnya;
  * bila alamat router, IP komputer, atau nama bridge router berbeda, tiap perbedaan jadi peringatan `ADDRESS_CHANGED`
  * (spek §5.2 f; hanya peringatan, tidak menghalangi terbit). Kode error Fase 1b: `FILE_FOLDER_CLASH` (satu jalur adalah
  * folder bagi jalur lain), `PROFILE_DUPLICATE` (id Merk kembar di settings.json), `FIRMWARE_PROFILE_MISSING` (firmware
@@ -569,13 +742,13 @@ export function validateDraft(
 
   // Berkas lama dengan nama yang kini ditolak (tetap terbaca, tetapi tak boleh masuk bundel).
   for (const file of files) {
-    const problem = validateClPath(file.path);
+    const problem = validateNewClPath(file.path);
     if (problem !== null) {
       issues.push({
         severity: 'error',
         code: 'INVALID_PATH',
         path: file.path,
-        message: `Nama berkas "${file.path}" tidak sah: ${problem}. Buat berkas baru dengan nama yang sah lalu hapus yang lama`,
+        message: `Nama berkas "${file.path}" tidak sah: ${problem}. Gunakan aksi Ganti nama.`,
       });
     }
   }
@@ -616,23 +789,6 @@ export function validateDraft(
       path: folder,
       message: `"${folder}" adalah berkas sekaligus folder bagi berkas lain; ganti nama salah satunya`,
     });
-  }
-
-  // Dua berkas router berbeda dengan nama dasar sama saling menimpa di /temp/ router (datar).
-  const routerBase = new Map<string, string>();
-  for (const file of files) {
-    if (file.role !== 'router') continue;
-    const first = routerBase.get(basename(file.path));
-    if (first === undefined) {
-      routerBase.set(basename(file.path), file.path);
-    } else if (first !== file.path) {
-      issues.push({
-        severity: 'error',
-        code: 'DUPLICATE_ROUTER_NAME',
-        path: file.path,
-        message: `Berkas router "${file.path}" bernama dasar sama dengan "${first}"; keduanya akan saling menimpa di /temp/ router`,
-      });
-    }
   }
 
   // Dokumen pengaturan.
@@ -723,20 +879,20 @@ export function validateDraft(
   }
 
   // Isi skrip: placeholder, rujukan /temp, dan ARP flush global (lewat `scriptIssues`).
-  const routerNames = new Set(
-    files.filter((file) => file.role === 'router').map((file) => basename(file.path)),
+  const routerPaths = new Set(
+    files.filter((file) => file.role === 'router').map((file) => file.path),
   );
   const referenced = new Set<string>();
   for (const file of files) {
     if (file.role !== 'script' || file.text === undefined) continue;
     const analysis = analyzeScript(file.text);
     for (const name of analysis.tempRefs) referenced.add(name);
-    issues.push(...scriptIssues(file.path, analysis, routerNames));
+    issues.push(...scriptIssues(file.path, analysis, routerPaths));
   }
 
   // Berkas router yang tak dirujuk skrip mana pun.
   for (const file of files) {
-    if (file.role !== 'router' || referenced.has(basename(file.path))) continue;
+    if (file.role !== 'router' || referenced.has(file.path)) continue;
     issues.push({
       severity: 'warning',
       code: 'ORPHAN_ROUTER_FILE',
@@ -778,8 +934,72 @@ export interface ClManifest {
   firmwares: { brandId: string; code: string; label: string; scriptPath: string | null }[];
 }
 
+/** Berkas router sebuah draf atau bundel, untuk dibandingkan. `fileId` kosong = identitasnya tak diketahui. */
+export interface ClRouterFileRef {
+  fileId: string;
+  path: string;
+  sha256: string;
+}
+
+/** Satu pekerjaan di router jump; `path` = tempat sesudah perubahan (untuk `removed`: tempat yang dihapus). */
+export type ClRouterChange =
+  | { kind: 'added' | 'replaced' | 'removed'; path: string }
+  | { kind: 'moved'; path: string; from: string };
+
 /**
- * "Dipakai oleh" tiap berkas router (spek §5.2): kode firmware yang skripnya merujuk `/temp/<nama dasar berkas>`. Kunci peta =
+ * Perubahan berkas router dari `previous` (bundel terbit terakhir; `null` = belum ada) ke `next` (spek 2026-12-04 §6.1).
+ * Berkas dicocokkan menurut `fileId`; yang tak berpasangan dicocokkan menurut jalur (peka huruf besar/kecil, seperti di
+ * router). Berkas lama yang hilang tetapi jalurnya kini ditempati berkas lain tidak dilaporkan `removed`, agar operator
+ * tidak menghapus berkas yang baru disalin: jalur itu `replaced` bila isinya berbeda, dan tanpa butir bila sama (dari
+ * sisi router tak ada yang berubah). Pindah sekaligus isi berubah = dua butir. Hasil urut menurut `path`.
+ */
+export function routerChanges(
+  previous: readonly ClRouterFileRef[] | null,
+  next: readonly ClRouterFileRef[],
+): ClRouterChange[] {
+  const moved: ClRouterChange[] = [];
+  const replaced = new Set<string>();
+  const removed: string[] = [];
+  const covered = new Set<ClRouterFileRef>();
+  const byId = new Map(
+    next.filter((file) => file.fileId !== '').map((file) => [file.fileId, file]),
+  );
+  const unmatched: ClRouterFileRef[] = [];
+  for (const old of previous ?? []) {
+    const same = old.fileId === '' ? undefined : byId.get(old.fileId);
+    if (same === undefined) {
+      unmatched.push(old);
+      continue;
+    }
+    covered.add(same);
+    if (old.path !== same.path) moved.push({ kind: 'moved', from: old.path, path: same.path });
+    if (old.sha256 !== same.sha256) replaced.add(same.path);
+  }
+  // Sesudah semua pasangan menurut identitas diketahui: siapa yang kini menempati jalur berkas lama yang hilang.
+  const byPath = new Map(next.map((file) => [file.path, file]));
+  for (const old of unmatched) {
+    const here = byPath.get(old.path);
+    if (here === undefined) {
+      removed.push(old.path);
+      continue;
+    }
+    if (old.sha256 !== here.sha256) replaced.add(here.path);
+    covered.add(here);
+  }
+  const changes: ClRouterChange[] = [
+    ...moved,
+    ...[...replaced].map((path): ClRouterChange => ({ kind: 'replaced', path })),
+    ...removed.map((path): ClRouterChange => ({ kind: 'removed', path })),
+    ...next
+      .filter((file) => !covered.has(file))
+      .map((file): ClRouterChange => ({ kind: 'added', path: file.path })),
+  ];
+  // Urutan stabil: pada jalur yang sama, "pindah" tetap mendahului "isi diganti".
+  return changes.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+}
+
+/**
+ * "Dipakai oleh" tiap berkas router (spek §5.2): kode firmware yang skripnya merujuk `/temp/<jalur berkas>`. Kunci peta =
  * jalur berkas router (semua berkas router ada, daftar kosong bila tak dirujuk); kode urut abjad tanpa duplikat. Skrip dicari
  * lewat `scriptPath` tak peka huruf besar/kecil. Bila `brandNames` (id Merk -> nama) diberikan, tiap entri berbentuk
  * `<Merk> / <kode>` agar kode yang sama di dua Merk tak ambigu (Merk tak dikenal = id Merk); tanpa itu hanya kode.
@@ -806,9 +1026,15 @@ export function routerUsedBy(
     if (text === undefined) continue;
     const refs = new Set(extractTempRefs(text));
     for (const file of files) {
-      if (file.role === 'router' && refs.has(basename(file.path)))
-        used.get(file.path)?.add(label(firmware));
+      if (file.role === 'router' && refs.has(file.path)) used.get(file.path)?.add(label(firmware));
     }
   }
   return new Map([...used].map(([path, codes]) => [path, [...codes].sort()]));
+}
+
+export const CL_SETTINGS_FOLDER_MESSAGE = `Nama ${SETTINGS_PATH} hanya untuk berkas pengaturan`;
+
+/** Folder tak boleh berjalur `settings.json` (juga sebagai induk): nama itu milik berkas pengaturan (spek §7.1). */
+export function isReservedFolderPath(path: string): boolean {
+  return pathKey(path.split('/')[0] ?? '') === pathKey(SETTINGS_PATH);
 }

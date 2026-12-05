@@ -1,12 +1,14 @@
 import { CAS_FAIL_SQL } from '@server/core/cas';
 import type { Db, DbStatement, Preparer } from '@server/core/db';
+import { newId } from '@server/core/id';
 import { liveWhere } from '@server/core/soft-delete';
-import { pathKey, SETTINGS_PATH } from '@shared/countrylock-bundle';
+import { CL_FOLDERS_MAX, type ClArea, pathKey, SETTINGS_PATH } from '@shared/countrylock-bundle';
 
 /**
  * Akses database modul Country Lock (`cl_*`, migrasi 0046). Penulisan memakai pernyataan siap-`batch()` (bersama audit)
  * dengan penjaga CAS; pembacaan murni. `cl_revisions` hanya ditambah (tidak pernah UPDATE/DELETE) dan berkas/firmware
- * yang dihapus hanya diberi `removed_at` (bukan `deleted_at`: bukan model soft delete kit).
+ * yang dihapus hanya diberi `removed_at` (bukan `deleted_at`: bukan model soft delete kit). Satu pengecualian:
+ * `text-upgrade.ts` mengisi `text_body` revisi biner lama yang isinya terbukti teks (sha256, ukuran, dan penulis tetap).
  */
 
 export type ClRole = 'settings' | 'script' | 'router';
@@ -76,6 +78,7 @@ function text(value: unknown): string {
  */
 export const CL_CONFLICTS: Record<string, { message: string; field: string }> = {
   cl_files_path_live: { message: 'Nama berkas sudah dipakai', field: 'path' },
+  cl_folders_area_path: { message: 'Folder sudah ada', field: 'path' },
   cl_revisions_file_seq: { message: 'Berkas sudah diubah orang lain', field: 'path' },
   cl_firmwares_code_live: { message: 'Kode firmware sudah dipakai', field: 'code' },
   cl_bundles_number: { message: 'Nomor bundel bentrok, coba lagi', field: 'number' },
@@ -119,6 +122,20 @@ export async function getFileByPath(db: Preparer, path: string): Promise<ClFileR
   return row === null ? null : toFile(row);
 }
 
+/**
+ * Seperti `getFileByPath`, tetapi barisnya dikunci sampai transaksi selesai (pindah, ganti nama, dan hapus menunggu).
+ * Pakai di dalam `transaction()`, sebelum mengunci baris firmware.
+ */
+export async function lockFileByPath(db: Preparer, path: string): Promise<ClFileRecord | null> {
+  const row = await db
+    .prepare(
+      `SELECT ${FILE_COLUMNS} FROM cl_files WHERE path_key = ? AND removed_at = '' FOR UPDATE`,
+    )
+    .bind(pathKey(path))
+    .first<Row>();
+  return row === null ? null : toFile(row);
+}
+
 /** Berkas menurut id (hidup atau terhapus): pemanggil menilai `removedAt`. */
 export async function getFileById(db: Preparer, id: string): Promise<ClFileRecord | null> {
   const row = await db
@@ -148,8 +165,9 @@ export function insertFileStmt(db: Preparer, file: ClFileRecord): DbStatement {
 
 /**
  * Memajukan `head_rev` dari `expected` ke `next` dengan penjaga CAS yang digabung ke UPDATE: bila kepala sudah bukan
- * `expected` (penulis lain menyela) atau berkas sudah dihapus, seluruh `batch()` dibatalkan (`CAS_FAIL_SQL`). Pasang
- * PERTAMA di batch (UPDATE mengunci baris, penulis serentak menunggu lalu gagal CAS) dan `insertRevisionStmt` sesudahnya.
+ * `expected` (penulis lain menyela), berkas sudah dihapus, atau jalurnya bukan lagi `path` persis (dipindah atau diganti
+ * nama), seluruh `batch()` dibatalkan (`CAS_FAIL_SQL`). Pasang PERTAMA di batch (UPDATE mengunci baris, penulis serentak
+ * menunggu lalu gagal CAS) dan `insertRevisionStmt` sesudahnya.
  */
 export function advanceHeadStmt(
   db: Preparer,
@@ -157,12 +175,43 @@ export function advanceHeadStmt(
   expected: number,
   next: number,
   now: string,
+  path: string,
 ): DbStatement {
   return db
     .prepare(
-      `UPDATE cl_files SET head_rev = CASE WHEN head_rev = ? AND removed_at = '' THEN ? ELSE ${CAS_FAIL_SQL} END, updated_at = ? WHERE id = ?`,
+      `UPDATE cl_files SET head_rev = CASE WHEN head_rev = ? AND removed_at = '' AND path = ? THEN ? ELSE ${CAS_FAIL_SQL} END, updated_at = ? WHERE id = ?`,
     )
-    .bind(expected, next, now, fileId);
+    .bind(expected, path, next, now, fileId);
+}
+
+/**
+ * Penjaga: berkas hidup itu masih berjenis `kind` dengan kepala `headRev`; baris dikunci sampai transaksi selesai. Dipakai
+ * penulis yang bergantung pada jenis berkas, karena pengubah biner menjadi teks tidak menaikkan `head_rev`.
+ */
+export function fileStateGuardStmt(
+  db: Preparer,
+  fileId: string,
+  kind: ClKind,
+  headRev: number,
+): DbStatement {
+  return db
+    .prepare(
+      `SELECT CASE WHEN COUNT(*) = 1 THEN 1 ELSE ${CAS_FAIL_SQL} END AS guard_ok FROM cl_files WHERE id = ? AND kind = ? AND head_rev = ? AND removed_at = '' FOR UPDATE`,
+    )
+    .bind(fileId, kind, headRev);
+}
+
+/**
+ * Penjaga: skrip hidup berjalur PERSIS `path` masih ada (belum dipindah, diganti nama, atau dihapus); barisnya dikunci
+ * sampai transaksi selesai. Dipakai penulis yang menautkan firmware ke skrip yang sudah ada; pasang sebelum UPDATE
+ * firmware.
+ */
+export function liveScriptGuardStmt(db: Preparer, path: string): DbStatement {
+  return db
+    .prepare(
+      `SELECT CASE WHEN COUNT(*) = 1 THEN 1 ELSE ${CAS_FAIL_SQL} END AS guard_ok FROM cl_files WHERE path_key = ? AND path = ? AND role = 'script' AND removed_at = '' FOR UPDATE`,
+    )
+    .bind(pathKey(path), path);
 }
 
 /** Menandai berkas dihapus (riwayat revisi tetap). Berkas yang sudah dihapus membatalkan batch (`CAS_FAIL_SQL`). */
@@ -213,6 +262,16 @@ export function blobGuardStmt(db: Preparer, sha256: string): DbStatement {
 }
 
 /**
+ * Mengunci penghitung `clpath` sampai transaksi selesai: semua penulis jalur (berkas baru, folder baru) berurutan, dan
+ * pembacaan biasa SESUDAHNYA di batch yang sama melihat apa yang dikomit pemegang kunci sebelumnya.
+ */
+export function pathLockStmt(db: Preparer): DbStatement {
+  return db.prepare(
+    "INSERT INTO counters (`key`, value) VALUES ('clpath', 1) ON DUPLICATE KEY UPDATE value = value + 1",
+  );
+}
+
+/**
  * Penjaga atomik bentrok berkas-lawan-folder untuk jalur BARU (`a` lawan `a/b`, tak peka huruf besar/kecil), dipasang di
  * batch yang membuat berkas. Pernyataan pertama menaikkan penghitung `clpath` (mengunci barisnya sampai transaksi selesai),
  * jadi dua pembuatan serentak berurutan, dan pernyataan kedua (pembacaan baru setelah kunci diperoleh) melihat berkas
@@ -222,9 +281,7 @@ export function blobGuardStmt(db: Preparer, sha256: string): DbStatement {
 export function pathClashGuardStmts(db: Preparer, paths: readonly string[]): DbStatement[] {
   if (paths.length === 0) return [];
   return [
-    db.prepare(
-      "INSERT INTO counters (`key`, value) VALUES ('clpath', 1) ON DUPLICATE KEY UPDATE value = value + 1",
-    ),
+    pathLockStmt(db),
     ...paths.map((path) => {
       const key = pathKey(path);
       return db
@@ -235,6 +292,122 @@ export function pathClashGuardStmts(db: Preparer, paths: readonly string[]): DbS
     }),
   ];
 }
+
+// --- Folder ----------------------------------------------------------------------------------------------------------
+
+export interface ClFolderRecord {
+  id: string;
+  area: ClArea;
+  path: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+const FOLDER_COLUMNS = 'id, area, path, created_at, updated_at';
+
+/** Semua folder, urut area lalu nama jalur. */
+export async function listFolders(db: Preparer): Promise<ClFolderRecord[]> {
+  const result = await db
+    .prepare(`SELECT ${FOLDER_COLUMNS} FROM cl_folders ORDER BY area, path_key`)
+    .all<Row>();
+  return result.results.map((row) => ({
+    id: text(row.id),
+    area: text(row.area) as ClArea,
+    path: text(row.path),
+    createdAt: text(row.created_at),
+    updatedAt: text(row.updated_at),
+  }));
+}
+
+function folderValues(folder: ClFolderRecord): string[] {
+  return [
+    folder.id,
+    folder.area,
+    folder.path,
+    pathKey(folder.path),
+    folder.createdAt,
+    folder.updatedAt,
+  ];
+}
+
+const INSERT_FOLDER =
+  'INSERT INTO cl_folders (id, area, path, path_key, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)';
+
+/** Menyisipkan folder; sudah ada di area itu = bentrok indeks unik (`cl_folders_area_path`). */
+export function insertFolderStmt(db: Preparer, folder: ClFolderRecord): DbStatement {
+  return db.prepare(INSERT_FOLDER).bind(...folderValues(folder));
+}
+
+/** Menyisipkan tiap folder bila belum ada di area itu; yang sudah ada dibiarkan. */
+export function ensureFolderStmts(
+  db: Preparer,
+  area: ClArea,
+  folders: readonly string[],
+  now: string,
+): DbStatement[] {
+  return folders.map((path) =>
+    db
+      .prepare(`${INSERT_FOLDER} ON DUPLICATE KEY UPDATE id = id`)
+      .bind(...folderValues({ id: newId(), area, path, createdAt: now, updatedAt: now })),
+  );
+}
+
+/**
+ * Penjaga batas folder (spek §7.1): gagal (`CAS_FAIL_SQL`) bila `chain` (semua folder yang harus ada di area itu, beserta
+ * induknya) akan menambah folder dan jumlahnya melewati `CL_FOLDERS_MAX`. Pasang sesudah `pathLockStmt` dan SEBELUM
+ * penyisipan folder. Pembacaannya mengunci (`FOR UPDATE`) agar melihat folder yang sudah di-commit penulis sebelumnya.
+ */
+export function folderLimitGuardStmts(
+  db: Preparer,
+  area: ClArea,
+  chain: readonly string[],
+): DbStatement[] {
+  const keys = [...new Set(chain.map(pathKey))];
+  if (keys.length === 0) return [];
+  const present = `COALESCE(SUM(area = ? AND path_key IN (${keys.map(() => '?').join(', ')})), 0)`;
+  return [
+    db
+      .prepare(
+        `SELECT CASE WHEN ? - ${present} <= 0 OR COUNT(*) + ? - ${present} <= ? THEN 1 ELSE ${CAS_FAIL_SQL} END AS guard_ok FROM cl_folders FOR UPDATE`,
+      )
+      .bind(keys.length, area, ...keys, keys.length, area, ...keys, CL_FOLDERS_MAX),
+  ];
+}
+
+/**
+ * Penjaga: tiap folder harus ada di area itu dengan penulisan PERSIS (huruf besar/kecil sama). Gagal bila penulis lain
+ * lebih dulu membuat folder yang sama dengan penulisan berbeda (`CAS_FAIL_SQL`). Pasang sesudah `ensureFolderStmts`.
+ */
+export function folderCasingGuardStmts(
+  db: Preparer,
+  area: ClArea,
+  folders: readonly string[],
+): DbStatement[] {
+  return folders.map((path) =>
+    db
+      .prepare(
+        `SELECT CASE WHEN COUNT(*) = 1 THEN 1 ELSE ${CAS_FAIL_SQL} END AS guard_ok FROM cl_folders WHERE area = ? AND path_key = ? AND path = ?`,
+      )
+      .bind(area, pathKey(path), path),
+  );
+}
+
+/**
+ * Penjaga: tak boleh ada jalur yang sekaligus berkas hidup dan folder (area mana pun). Pasang SESUDAH penyisipan berkas
+ * atau folder di batch yang sama, dengan `pathLockStmt` sudah dipasang sebelumnya.
+ */
+export function folderFileGuardStmts(db: Preparer, paths: readonly string[]): DbStatement[] {
+  return paths.map((path) => {
+    const key = pathKey(path);
+    return db
+      .prepare(
+        `SELECT CASE WHEN (SELECT COUNT(*) FROM cl_files WHERE removed_at = '' AND path_key = ?) = 0 OR (SELECT COUNT(*) FROM cl_folders WHERE path_key = ?) = 0 THEN 1 ELSE ${CAS_FAIL_SQL} END AS guard_ok`,
+      )
+      .bind(key, key);
+  });
+}
+
+// --- Berkas (lanjutan) -----------------------------------------------------------------------------------------------
 
 /** Jumlah berkas hidup (batas `CL_FILES_MAX` per draf). */
 export async function countLiveFiles(db: Preparer): Promise<number> {
@@ -285,6 +458,17 @@ function toRevision(row: Row): ClRevisionRecord {
     author: text(row.author),
     createdAt: text(row.created_at),
   };
+}
+
+/** Isi teks revisi mana pun ber-`sha256` itu (isi sama = teks sama), atau `null` bila tak ada revisi teksnya. */
+export async function revisionText(db: Preparer, sha256: string): Promise<string | null> {
+  const row = await db
+    .prepare(
+      'SELECT text_body AS body FROM cl_revisions WHERE sha256 = ? AND text_body IS NOT NULL LIMIT 1',
+    )
+    .bind(sha256)
+    .first<Row>();
+  return row === null ? null : text(row.body);
 }
 
 export function insertRevisionStmt(db: Preparer, revision: ClRevisionRecord): DbStatement {
@@ -408,6 +592,17 @@ export async function getBundleByNumber(
 export async function getFirmwareById(db: Preparer, id: string): Promise<ClFirmwareRecord | null> {
   const row = await db
     .prepare(`SELECT ${FIRMWARE_COLUMNS} FROM cl_firmwares WHERE id = ?`)
+    .bind(id)
+    .first<Row>();
+  return row === null ? null : toFirmware(row);
+}
+
+/** Firmware HIDUP yang barisnya dikunci sampai transaksi selesai; isinya yang terbaru, bukan snapshot transaksi. */
+export async function lockFirmwareById(db: Preparer, id: string): Promise<ClFirmwareRecord | null> {
+  const row = await db
+    .prepare(
+      `SELECT ${FIRMWARE_COLUMNS} FROM cl_firmwares WHERE id = ? AND removed_at = '' FOR UPDATE`,
+    )
     .bind(id)
     .first<Row>();
   return row === null ? null : toFirmware(row);
@@ -593,7 +788,8 @@ export async function listLiveFilesWithText(db: Preparer): Promise<ClFileHeadWit
 // `head_rev` yang hanya naik.
 const fingerprintOf = (rowText: string): string =>
   `CONCAT(COUNT(*), ':', COALESCE(SUM(CAST(CONV(SUBSTR(MD5(${rowText}), 1, 12), 16, 10) AS UNSIGNED)), 0), ':', COALESCE(SUM(CAST(CONV(SUBSTR(MD5(${rowText}), 13, 12), 16, 10) AS UNSIGNED)), 0))`;
-const FILES_FP_EXPR = fingerprintOf("CONCAT_WS('|', f.id, f.head_rev, r.sha256)");
+// `path` dan `role` ikut: pindah atau ganti nama tidak menaikkan `head_rev`.
+const FILES_FP_EXPR = fingerprintOf("CONCAT_WS('|', f.id, f.path, f.role, f.head_rev, r.sha256)");
 const FILES_FP_FROM =
   "FROM cl_files f JOIN cl_revisions r ON r.file_id = f.id AND r.seq = f.head_rev WHERE f.removed_at = ''";
 const FIRMWARES_FP_EXPR = fingerprintOf(
@@ -601,7 +797,7 @@ const FIRMWARES_FP_EXPR = fingerprintOf(
 );
 const FIRMWARES_FP_FROM = "FROM cl_firmwares WHERE removed_at = ''";
 
-/** Sidik jari draf: berkas hidup (id, nomor revisi terbaru, sha256) dan firmware hidup (seluruh isi baris). */
+/** Sidik jari draf: berkas hidup (id, jalur, peran, nomor revisi terbaru, sha256) dan firmware hidup (seluruh isi baris). */
 export interface DraftFingerprint {
   files: string;
   firmwares: string;
@@ -676,18 +872,79 @@ export function insertBundleStmt(db: Preparer, bundle: ClBundleRecord): DbStatem
     );
 }
 
-/** Foto berkas bundel (satu INSERT banyak baris; maks. `CL_FILES_MAX` baris). */
+/** Foto berkas bundel (satu INSERT banyak baris; maks. `CL_FILES_MAX` baris). `fileId` kosong = tak diketahui. */
 export function insertBundleFilesStmt(
   db: Preparer,
   bundleId: string,
-  files: { path: string; role: ClRole; sha256: string; size: number }[],
+  files: { path: string; role: ClRole; sha256: string; size: number; fileId?: string }[],
 ): DbStatement {
-  const values = files.map(() => '(?, ?, ?, ?, ?)').join(', ');
+  const values = files.map(() => '(?, ?, ?, ?, ?, ?)').join(', ');
   const binds: (string | number)[] = [];
-  for (const file of files) binds.push(bundleId, file.path, file.role, file.sha256, file.size);
+  for (const file of files) {
+    binds.push(bundleId, file.path, file.role, file.sha256, file.size, file.fileId ?? '');
+  }
   return db
-    .prepare(`INSERT INTO cl_bundle_files (bundle_id, path, role, sha256, size) VALUES ${values}`)
+    .prepare(
+      `INSERT INTO cl_bundle_files (bundle_id, path, role, sha256, size, file_id) VALUES ${values}`,
+    )
     .bind(...binds);
+}
+
+/** Identitas berkas pada satu bundel (jalur -> id berkas); baris tanpa identitas tidak dimuat. */
+export async function bundleFileIds(db: Preparer, bundleId: string): Promise<Map<string, string>> {
+  const result = await db
+    .prepare("SELECT path, file_id FROM cl_bundle_files WHERE bundle_id = ? AND file_id <> ''")
+    .bind(bundleId)
+    .all<Row>();
+  return new Map(result.results.map((row) => [text(row.path), text(row.file_id)]));
+}
+
+/** Baris bundel yang belum punya identitas berkas, beserta waktu terbit bundelnya. */
+export async function bundleFilesWithoutId(
+  db: Preparer,
+): Promise<{ bundleId: string; path: string; sha256: string; publishedAt: string }[]> {
+  const result = await db
+    .prepare(
+      "SELECT b.bundle_id, b.path, b.sha256, x.created_at FROM cl_bundle_files b JOIN cl_bundles x ON x.id = b.bundle_id WHERE b.file_id = ''",
+    )
+    .all<Row>();
+  return result.results.map((row) => ({
+    bundleId: text(row.bundle_id),
+    path: text(row.path),
+    sha256: text(row.sha256),
+    publishedAt: text(row.created_at),
+  }));
+}
+
+/** Semua revisi berkas (hidup maupun terhapus) pada kunci jalur itu; dicari lewat `path_key` yang berindeks. */
+export async function revisionsAtPathKeys(
+  db: Preparer,
+  keys: readonly string[],
+): Promise<{ fileId: string; path: string; createdAt: string; sha256: string }[]> {
+  if (keys.length === 0) return [];
+  const result = await db
+    .prepare(
+      `SELECT f.id, f.path, f.created_at, r.sha256 FROM cl_files f JOIN cl_revisions r ON r.file_id = f.id WHERE f.path_key IN (${keys.map(() => '?').join(', ')})`,
+    )
+    .bind(...keys)
+    .all<Row>();
+  return result.results.map((row) => ({
+    fileId: text(row.id),
+    path: text(row.path),
+    createdAt: text(row.created_at),
+    sha256: text(row.sha256),
+  }));
+}
+
+export function setBundleFileIdStmt(
+  db: Preparer,
+  target: { bundleId: string; path: string; fileId: string },
+): DbStatement {
+  return db
+    .prepare(
+      "UPDATE cl_bundle_files SET file_id = ? WHERE bundle_id = ? AND path = ? AND file_id = ''",
+    )
+    .bind(target.fileId, target.bundleId, target.path);
 }
 
 /**

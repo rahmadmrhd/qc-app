@@ -268,7 +268,7 @@ describe('cl_files dan revisi', () => {
     });
     await env.DB.batch([
       insertRevisionStmt(env.DB, revision(1)),
-      advanceHeadStmt(env.DB, record.id, 0, 1, NOW),
+      advanceHeadStmt(env.DB, record.id, 0, 1, NOW, 's.rsc'),
     ]);
     expect(await duplicateKeyOf(env.DB.batch([insertRevisionStmt(env.DB, revision(1))]))).toBe(
       'cl_revisions_file_seq',
@@ -277,7 +277,7 @@ describe('cl_files dan revisi', () => {
     // Penulis basis 0 sementara kepala sudah 1: seluruh batch batal, revisi 2 tidak tertulis.
     const stale = await env.DB.batch([
       insertRevisionStmt(env.DB, revision(2)),
-      advanceHeadStmt(env.DB, record.id, 0, 2, NOW),
+      advanceHeadStmt(env.DB, record.id, 0, 2, NOW, 's.rsc'),
     ]).then(
       () => null,
       (caught: unknown) => caught,
@@ -287,9 +287,16 @@ describe('cl_files dan revisi', () => {
     expect(revisions.map((row) => row.seq)).toEqual([1]);
     expect((await getFileByPath(env.DB, 's.rsc'))?.headRev).toBe(1);
 
+    // Jalur yang bukan lagi milik berkas itu (dipindah atau diganti nama) juga membatalkan.
+    const moved = await env.DB.batch([advanceHeadStmt(env.DB, record.id, 1, 2, NOW, 'S.rsc')]).then(
+      () => null,
+      (caught: unknown) => caught,
+    );
+    expect(isGuardFailure(moved)).toBe(true);
+
     await env.DB.batch([
       insertRevisionStmt(env.DB, revision(2)),
-      advanceHeadStmt(env.DB, record.id, 1, 2, NOW),
+      advanceHeadStmt(env.DB, record.id, 1, 2, NOW, 's.rsc'),
     ]);
     expect((await listRevisions(env.DB, record.id)).map((row) => row.seq)).toEqual([2, 1]);
   });

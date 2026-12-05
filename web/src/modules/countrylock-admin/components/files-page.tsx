@@ -1,46 +1,70 @@
 import type { ClFileDto } from '@shared/contract';
 import { useQuery } from '@tanstack/react-query';
-import { ChevronDown, ChevronRight, Folder } from 'lucide-react';
 import { useMemo, useState } from 'react';
-import { toast } from 'sonner';
-import { type DataColumn, DataTable, LinkCell, type RowAction } from '@/components/data-table';
-import { formatBytes } from '@/components/file-dialog/accept';
+import { ACTIONS, ActionButton } from '@/components/action-button';
+import { FileDropZone } from '@/components/file-dialog/file-drop-zone';
 import { FilterBar } from '@/components/page/filter-bar';
 import { ListPage } from '@/components/page/list-page';
-import { ConfirmDeleteDialog } from '@/components/soft-delete/confirm-delete-dialog';
+import { ListState } from '@/components/page/list-state';
 import { Badge } from '@/components/ui/badge';
+import { Skeleton } from '@/components/ui/skeleton';
+import { useIsDesktop } from '@/hooks/use-is-desktop';
 import { useStackNavigation } from '@/hooks/use-stack-navigation';
-import { describeError } from '@/lib/api/describe-error';
-import { formatStamp } from '@/lib/format-stamp';
 import { useUrlSyncedText } from '@/modules/access/lib/use-url-synced-text';
+import { can } from '@/modules/auth/permissions';
+import { useMe } from '@/modules/auth/use-me';
+import { areaOf, buildFileTree, type FileArea, type TreeRow } from '../lib/file-tree';
+import { AREA_LABELS, tempTargetOf } from '../lib/labels';
 import {
-  baseNameOf,
-  buildFileTree,
-  type FileArea,
-  folderKey,
-  type TreeRow,
-} from '../lib/file-tree';
-import { AREA_HINTS, AREA_LABELS, ROLE_LABELS, tempTargetOf } from '../lib/labels';
-import { draftQueryOptions, filesQueryOptions, useAfterUpload, useRemoveFile } from '../queries';
-import { AddFileDialog, type AddFileMode } from './add-file-dialog';
+  draftQueryOptions,
+  filesQueryOptions,
+  firmwaresQueryOptions,
+  foldersQueryOptions,
+  useAfterUpload,
+} from '../queries';
 import { BinaryUploadDialog } from './binary-upload';
+import {
+  type ActionSheetState,
+  type FileAction,
+  FileActionSheet,
+  FileTreeList,
+} from './file-tree-list';
+import { NewFolderDialog } from './new-folder-dialog';
+import { OperationDialog, type OperationIntent } from './operation-dialog';
+import { PublishDialog } from './publish-dialog';
 import { ScriptDraftDialog } from './script-draft-dialog';
-import { UsedBy } from './used-by';
+import { UploadDialog, type UploadRequest } from './upload-dialog';
 
-const ROLE_COLOR = { settings: 'info', script: 'primary', router: 'secondary' } as const;
-/** Lebar indentasi per tingkat folder. */
-const INDENT_REM = 1.25;
+/** Keterangan baris area di pohon. */
+const AREA_ROW_HINTS: Record<FileArea, string> = {
+  computer: 'Pengaturan dan skrip',
+  router: 'Dikirim ke /temp di router jump',
+};
 
 export interface FilesPageProps {
   q: string;
   onSearchChange: (patch: { q?: string | undefined }) => void;
 }
 
-interface AddTarget {
+/** Baris asal sebuah dialog: area, folder, dan apakah areanya masih boleh dipilih (aksi di header). */
+interface Target {
   area: FileArea;
   folder: string;
-  mode: AddFileMode;
   chooseArea: boolean;
+}
+
+const HEADER_TARGET: Target = { area: 'computer', folder: '', chooseArea: true };
+/** Unggah tanpa baris asal (header, tombol melayang, seret-lepas di luar pohon) mulai di akar Router jump. */
+const HEADER_UPLOAD: UploadRequest = { area: 'router', folder: '' };
+
+/** Area dan folder baris pohon di bawah penunjuk saat berkas diseret ke halaman. */
+function dropPlaceOf(target: Element): Pick<UploadRequest, 'area' | 'folder'> {
+  const row = target.closest('[data-drop-area]');
+  if (row === null) return HEADER_UPLOAD;
+  return {
+    area: row.getAttribute('data-drop-area') as FileArea,
+    folder: row.getAttribute('data-drop-folder') ?? '',
+  };
 }
 
 interface FileIssueCount {
@@ -49,44 +73,41 @@ interface FileIssueCount {
   messages: string[];
 }
 
-function rowKeyOf(row: TreeRow): string {
-  if (row.kind === 'area') return `area:${row.area}`;
-  if (row.kind === 'folder') return `folder:${folderKey(row.area, row.folder)}`;
-  return row.file.id;
-}
-
-function rowNameOf(row: TreeRow): string {
-  if (row.kind === 'area') return AREA_LABELS[row.area];
-  if (row.kind === 'folder') return row.folder;
-  return row.file.path;
-}
-
 /**
- * Halaman Berkas draf bundel Country Lock (kit CRUD): pohon dua area, Komputer (pengaturan dan skrip) dan Router jump
- * (berkas yang dikirim ke folder transfer /temp), dengan folder dari awalan jalur. Baris area dan folder dapat dilipat
- * (klik baris atau tombol panah) dan punya aksi "Tambah berkas di sini"; baris berkas membuka editor. Lencana
- * peringatan per berkas dihitung dari temuan draf bundel (`clBundles.draft`); draf yang belum termuat atau gagal =
- * tanpa lencana. Cari di klien (maks. 400 berkas, `CL_FILES_MAX`). Halaman dijaga rute minimal `countrylock: edit`.
+ * Halaman Berkas draf bundel Country Lock (kit CRUD, spek 2026-12-04 §7.9): pohon dua area, Komputer (pengaturan dan
+ * skrip) dan Router jump (berkas yang dikirim ke folder transfer /temp), dengan folder tersimpan di server. Tiap area
+ * dan folder punya Unggah, Skrip baru, dan Folder baru; baris berkas membuka editor. Lencana peringatan per berkas
+ * dihitung dari temuan draf bundel (`clBundles.draft`); draf yang belum termuat atau gagal = tanpa lencana. Cari di klien
+ * (maks. 400 berkas, `CL_FILES_MAX`). Berkas dan folder juga dapat diseret ke baris pohon: dialog unggah terbuka
+ * dengan tujuan baris itu. Halaman dijaga rute minimal `countrylock: edit`; Terbitkan butuh `manage`.
  */
 export function FilesPage({ q, onSearchChange }: FilesPageProps) {
+  const me = useMe();
+  const desktop = useIsDesktop();
   const stack = useStackNavigation();
   const list = useQuery(filesQueryOptions());
+  const folders = useQuery(foldersQueryOptions());
+  const firmwares = useQuery(firmwaresQueryOptions());
   const draft = useQuery(draftQueryOptions());
-  const remove = useRemoveFile();
   const afterUpload = useAfterUpload();
   const [text, setText] = useUrlSyncedText(q, (value) => onSearchChange({ q: value || undefined }));
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
-  const [addTarget, setAddTarget] = useState<AddTarget | null>(null);
-  // Folder awal dialog "Unggah berkas teks" area Komputer ('' = akar area); `null` = tertutup.
-  const [scriptFolder, setScriptFolder] = useState<string | null>(null);
+  const [uploadRequest, setUploadRequest] = useState<UploadRequest | null>(null);
+  const [scriptTarget, setScriptTarget] = useState<(Target & { suggestName: boolean }) | null>(
+    null,
+  );
+  const [folderTarget, setFolderTarget] = useState<Target | null>(null);
+  const [publishOpen, setPublishOpen] = useState(false);
+  const [sheet, setSheet] = useState<ActionSheetState | null>(null);
   const [replaceTarget, setReplaceTarget] = useState<ClFileDto | null>(null);
-  const [deleteTarget, setDeleteTarget] = useState<ClFileDto | null>(null);
+  const [operation, setOperation] = useState<OperationIntent | null>(null);
+  const canPublish = can(me, 'countrylock', 'manage');
 
   const needle = text.trim().toLowerCase();
   const searching = needle !== '';
   const rows = useMemo(
-    () => buildFileTree(list.data ?? [], collapsed, needle),
-    [list.data, collapsed, needle],
+    () => buildFileTree(list.data ?? [], folders.data ?? [], collapsed, needle),
+    [list.data, folders.data, collapsed, needle],
   );
   const fileTotal = rows.filter((row) => row.kind === 'file').length;
   const issuesByPath = useMemo(() => {
@@ -109,255 +130,193 @@ export function FilesPage({ q, onSearchChange }: FilesPageProps) {
       else next.add(key);
       return next;
     });
-  const rowToggleKey = (row: TreeRow): string | null =>
-    row.kind === 'area'
-      ? folderKey(row.area, '')
-      : row.kind === 'folder'
-        ? folderKey(row.area, row.folder)
-        : null;
   const openFile = (id: string) =>
     stack.push({ to: '/countrylock/files/$fileId', params: { fileId: id } });
-  // Klik baris: berkas membuka editor; area dan folder melipat/membuka (saat mencari semuanya terbuka).
-  const openRow = (row: TreeRow) => {
-    if (row.kind === 'file') {
-      openFile(row.file.id);
-      return;
-    }
-    const key = rowToggleKey(row);
-    if (key !== null && !searching) toggle(key);
-  };
-
-  const toggleButton = (row: TreeRow & { kind: 'area' | 'folder' }) => {
-    const name = rowNameOf(row);
-    return (
-      <button
-        type="button"
-        aria-expanded={row.open}
-        aria-label={`${row.open ? 'Lipat' : 'Buka'} ${name}`}
-        disabled={searching}
-        className="touch:size-11 inline-flex size-6 shrink-0 items-center justify-center rounded hover:bg-muted disabled:opacity-60"
-        onClick={() => {
-          const key = rowToggleKey(row);
-          if (key !== null) toggle(key);
-        }}
-      >
-        {row.open ? (
-          <ChevronDown className="size-4" aria-hidden="true" />
-        ) : (
-          <ChevronRight className="size-4" aria-hidden="true" />
-        )}
-      </button>
-    );
-  };
-
-  const pathCell = (row: TreeRow) => {
-    if (row.kind === 'area') {
-      return (
-        <span className="flex items-start gap-1.5">
-          {toggleButton(row)}
-          <span className="flex flex-col">
-            <span className="font-semibold">
-              {AREA_LABELS[row.area]}{' '}
-              <span className="font-normal text-muted-foreground">({row.fileCount} berkas)</span>
-            </span>
-            <span className="text-xs text-muted-foreground">
-              {AREA_HINTS[row.area]}
-              {row.fileCount === 0 ? '. Belum ada berkas.' : ''}
-            </span>
-          </span>
-        </span>
-      );
-    }
-    if (row.kind === 'folder') {
-      return (
-        <span
-          className="flex items-center gap-1.5"
-          style={{ paddingLeft: `${row.depth * INDENT_REM}rem` }}
-        >
-          {toggleButton(row)}
-          <Folder className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-          <span className="font-medium">{row.name}</span>
-          <span className="text-xs text-muted-foreground">({row.fileCount} berkas)</span>
-        </span>
-      );
-    }
-    const { file } = row;
-    const counts = issuesByPath.get(file.path);
-    const total = counts === undefined ? 0 : counts.errors + counts.warnings;
-    return (
-      <span className="flex flex-col" style={{ paddingLeft: `${(row.depth + 1) * INDENT_REM}rem` }}>
-        <span className="flex flex-wrap items-center gap-2">
-          <LinkCell to="/countrylock/files/$fileId" params={{ fileId: file.id }} title={file.path}>
-            {baseNameOf(file.path)}
-          </LinkCell>
-          {counts !== undefined && total > 0 ? (
-            <Badge
-              variant="soft"
-              color={counts.errors > 0 ? 'destructive' : 'warning'}
-              title={counts.messages.join('\n')}
-            >
-              {total} peringatan
-            </Badge>
-          ) : null}
-        </span>
-        {file.role === 'router' ? (
-          <span className="text-xs text-muted-foreground">
-            Dikirim ke folder transfer {tempTargetOf(file.path)}
-          </span>
-        ) : null}
-        {file.role === 'settings' ? (
-          <span className="text-xs text-muted-foreground">
-            Wajib ada; diubah lewat Pengaturan Router, tidak dapat dihapus.
-          </span>
-        ) : null}
-        <UsedBy file={file} />
-      </span>
-    );
-  };
-
-  const fileOnly = (render: (file: ClFileDto) => React.ReactNode) => (row: TreeRow) =>
-    row.kind === 'file' ? render(row.file) : null;
-
-  const columns: DataColumn<TreeRow>[] = [
-    { id: 'path', header: 'Nama berkas', mobile: 'title', cell: pathCell },
-    {
-      id: 'role',
-      header: 'Peran',
-      mobile: 'badge',
-      cell: fileOnly((file) => (
-        <Badge variant="soft" color={ROLE_COLOR[file.role]}>
-          {ROLE_LABELS[file.role]}
-        </Badge>
-      )),
-    },
-    {
-      id: 'kind',
-      header: 'Jenis',
-      cell: fileOnly((file) => (file.kind === 'binary' ? 'Biner' : 'Teks')),
-    },
-    {
-      id: 'rev',
-      header: 'Versi',
-      align: 'right',
-      cell: fileOnly((file) => `Revisi ${file.headRev}`),
-    },
-    {
-      id: 'size',
-      header: 'Ukuran',
-      align: 'right',
-      cell: fileOnly((file) => formatBytes(file.size)),
-    },
-    {
-      id: 'updated',
-      header: 'Diubah',
-      className: 'text-sm text-muted-foreground',
-      cell: fileOnly((file) => `${formatStamp(file.updatedAt)} oleh ${file.updatedBy}`),
-    },
-  ];
-
-  const addActions = (area: FileArea, folder: string): RowAction[] => {
+  /** Skrip baru di sebuah baris atau header: nama bawaan terisi. */
+  const newScript = (target: Target) => setScriptTarget({ ...target, suggestName: true });
+  /** Ganti nama, pindah, dan hapus sebuah berkas atau folder; `scope` = sebutannya di label tombol. */
+  const operationActions = (subject: Omit<OperationIntent, 'type'>, scope: string): FileAction[] =>
+    (['rename', 'move', 'delete'] as const).map((type) => {
+      const short = ACTIONS[type].label;
+      return {
+        id: type,
+        action: type,
+        label: `${short} ${scope}`,
+        short,
+        onSelect: () => setOperation({ ...subject, type }),
+      };
+    });
+  const placeActions = (area: FileArea, folder: string): FileAction[] => {
     const scope = folder === '' ? AREA_LABELS[area] : folder;
-    if (area === 'computer') {
-      return [
-        {
-          id: 'add',
-          action: 'create',
-          label: `Tambah skrip di ${scope}`,
-          shortLabel: 'Tambah skrip di sini',
-          onSelect: () => undefined,
-          submenu: [
-            {
-              id: 'add-text',
-              action: 'create',
-              label: `Skrip baru di ${scope}`,
-              shortLabel: 'Skrip baru',
-              onSelect: () => setAddTarget({ area, folder, mode: 'text', chooseArea: false }),
-            },
-            {
-              id: 'add-upload',
-              action: 'upload',
-              label: `Unggah berkas teks di ${scope}`,
-              shortLabel: 'Unggah berkas teks',
-              onSelect: () => setScriptFolder(folder),
-            },
-          ],
-        },
-      ];
-    }
+    const target: Target = { area, folder, chooseArea: false };
     return [
       {
-        id: 'add',
-        action: 'create',
-        label: `Tambah berkas di ${scope}`,
-        shortLabel: 'Tambah berkas di sini',
-        onSelect: () => undefined,
-        submenu: [
-          {
-            id: 'add-text',
-            action: 'create',
-            label: `Berkas teks di ${scope}`,
-            shortLabel: 'Berkas teks',
-            onSelect: () => setAddTarget({ area, folder, mode: 'text', chooseArea: false }),
-          },
-          {
-            id: 'add-upload',
-            action: 'upload',
-            label: `Unggah berkas di ${scope}`,
-            shortLabel: 'Unggah berkas',
-            onSelect: () => setAddTarget({ area, folder, mode: 'upload', chooseArea: false }),
-          },
-        ],
+        id: 'upload',
+        action: 'upload',
+        label: `Unggah ke ${scope}`,
+        short: 'Unggah',
+        onSelect: () => setUploadRequest({ area, folder }),
+      },
+      {
+        id: 'script',
+        action: 'newScript',
+        label: `Skrip baru di ${scope}`,
+        short: 'Skrip baru',
+        onSelect: () => newScript(target),
+      },
+      {
+        id: 'folder',
+        action: 'newFolder',
+        label: `Folder baru di ${scope}`,
+        short: 'Folder baru',
+        onSelect: () => setFolderTarget(target),
       },
     ];
   };
 
-  const actions = (row: TreeRow): RowAction[] => {
-    if (row.kind === 'area') return addActions(row.area, '');
-    if (row.kind === 'folder') return addActions(row.area, row.folder);
-    const { file } = row;
-    return [
+  const fileActions = (file: ClFileDto): FileAction[] => {
+    const actions: FileAction[] = [
       {
+        id: 'open',
+        action: file.kind === 'text' ? 'edit' : 'view',
+        label: `${file.kind === 'text' ? 'Sunting' : 'Lihat'} ${file.path}`,
+        short: file.kind === 'text' ? 'Sunting' : 'Lihat',
+        onSelect: () => openFile(file.id),
+      },
+    ];
+    if (file.kind === 'binary') {
+      actions.push({
         id: 'replace',
         action: 'upload',
         label: `Ganti berkas ${file.path}`,
-        shortLabel: 'Ganti berkas',
-        hidden: file.kind !== 'binary',
+        short: 'Ganti berkas',
         onSelect: () => setReplaceTarget(file),
-      },
-      {
-        id: 'delete',
-        action: 'delete',
-        label: `Hapus ${file.path}`,
-        shortLabel: 'Hapus',
-        // settings.json wajib ada (bundel tidak dapat terbit tanpanya); editor berkas juga menyembunyikannya.
-        hidden: file.role === 'settings',
-        busy: remove.isPending && remove.variables === file.id,
-        disabled: remove.isPending,
-        onSelect: () => setDeleteTarget(file),
-      },
-    ];
+      });
+    }
+    // settings.json wajib ada (bundel tidak dapat terbit tanpanya); editor berkas juga menyembunyikan aksi ini.
+    if (file.role !== 'settings') {
+      const subject = { target: { kind: 'file', id: file.id } as const, path: file.path };
+      actions.push(...operationActions({ ...subject, area: areaOf(file) }, file.path));
+    }
+    return actions;
   };
 
-  const confirmDelete = () => {
-    const target = deleteTarget;
-    if (!target) return;
-    remove.mutate(target.id, {
-      onSuccess: () => toast.success(`${target.path} dihapus`),
-      onError: (error) => toast.error(describeError(error)),
-      onSettled: () => setDeleteTarget(null),
-    });
+  const actionsOf = (row: TreeRow): FileAction[] => {
+    if (row.kind === 'area') return placeActions(row.area, '');
+    if (row.kind === 'folder') {
+      const { area, folder } = row;
+      const target = { kind: 'folder', area, path: folder } as const;
+      return [
+        ...placeActions(area, folder),
+        ...operationActions({ target, area, path: folder }, `folder ${folder}`),
+      ];
+    }
+    return fileActions(row.file);
   };
+
+  const hintOf = (row: TreeRow): string => {
+    if (row.kind === 'area') {
+      return `${AREA_ROW_HINTS[row.area]}${row.fileCount === 0 ? '. Belum ada berkas.' : ''}`;
+    }
+    if (row.kind === 'folder') return `${row.fileCount} berkas`;
+    const { file } = row;
+    if (file.role === 'settings') return 'Wajib ada; tidak dapat dipindah atau dihapus';
+    if (file.role === 'router') {
+      const target = tempTargetOf(file.path);
+      if (file.usedBy === undefined) return target;
+      return file.usedBy.length === 0
+        ? `${target} · belum dirujuk skrip`
+        : `${target} · dipakai ${file.usedBy.join(', ')}`;
+    }
+    return (firmwares.data ?? [])
+      .filter((firmware) => firmware.scriptPath === file.path)
+      .map((firmware) => `skrip firmware ${firmware.code}`)
+      .join(', ');
+  };
+
+  const badgeOf = (row: TreeRow & { kind: 'file' }) => {
+    const counts = issuesByPath.get(row.file.path);
+    if (counts === undefined) return null;
+    return (
+      <Badge
+        variant="soft"
+        color={counts.errors > 0 ? 'destructive' : 'warning'}
+        title={counts.messages.join('\n')}
+      >
+        {counts.errors + counts.warnings} peringatan
+      </Badge>
+    );
+  };
+
+  /** Tombol melayang ponsel: satu lembar berisi semua cara menambah. */
+  const openAddSheet = () => {
+    const actions: FileAction[] = [
+      {
+        id: 'upload',
+        action: 'upload',
+        label: 'Unggah berkas atau folder',
+        short: 'Unggah berkas atau folder',
+        onSelect: () => setUploadRequest(HEADER_UPLOAD),
+      },
+      {
+        id: 'script',
+        action: 'newScript',
+        label: 'Skrip baru',
+        short: 'Skrip baru',
+        onSelect: () => newScript(HEADER_TARGET),
+      },
+      {
+        id: 'folder',
+        action: 'newFolder',
+        label: 'Folder baru',
+        short: 'Folder baru',
+        onSelect: () => setFolderTarget(HEADER_TARGET),
+      },
+    ];
+    if (canPublish) {
+      actions.push({
+        id: 'publish',
+        action: 'export',
+        label: 'Terbitkan bundel',
+        short: 'Terbitkan bundel',
+        onSelect: () => setPublishOpen(true),
+      });
+    }
+    setSheet({ title: 'Tambah', actions });
+  };
+
+  const loadFailed = list.isLoadingError || folders.isLoadingError;
 
   return (
     <>
       <ListPage
         title="Berkas Country Lock"
         count={list.isSuccess && (fileTotal > 0 || searching) ? `${fileTotal} berkas` : undefined}
-        createAction={{
-          label: 'Tambah berkas',
-          onClick: () =>
-            setAddTarget({ area: 'computer', folder: '', mode: 'text', chooseArea: true }),
-        }}
+        {...(desktop
+          ? {
+              actions: (
+                <>
+                  {canPublish ? (
+                    <ActionButton
+                      action="export"
+                      label="Terbitkan bundel"
+                      variant="outline"
+                      onClick={() => setPublishOpen(true)}
+                    />
+                  ) : null}
+                  <ActionButton action="newFolder" onClick={() => setFolderTarget(HEADER_TARGET)} />
+                  <ActionButton action="newScript" onClick={() => newScript(HEADER_TARGET)} />
+                  <ActionButton
+                    action="upload"
+                    label="Unggah berkas"
+                    color="primary"
+                    variant="solid"
+                    onClick={() => setUploadRequest(HEADER_UPLOAD)}
+                  />
+                </>
+              ),
+            }
+          : { createAction: { label: 'Tambah atau unggah', onClick: openAddSheet } })}
         filters={
           <FilterBar
             search={{
@@ -369,63 +328,93 @@ export function FilesPage({ q, onSearchChange }: FilesPageProps) {
           />
         }
       >
-        <p className="mb-3 text-sm text-muted-foreground">
-          Draf bundel: setiap Simpan menambah satu revisi. Bundel baru dibuat lewat Terbitkan di
-          halaman Bundel Country Lock.
-        </p>
-        <DataTable
-          rows={rows}
-          rowKey={rowKeyOf}
-          columns={columns}
-          label="Daftar berkas Country Lock"
-          onOpen={openRow}
-          selectLabel={rowNameOf}
-          actions={actions}
-          empty="Belum ada berkas."
-          isLoading={list.isPending}
-          isError={list.isLoadingError}
-          onRetry={() => void list.refetch()}
-        />
+        <FileDropZone
+          onEntries={(dropped, target) => setUploadRequest({ ...dropPlaceOf(target), dropped })}
+          labelFor={(target) => {
+            const { area, folder } = dropPlaceOf(target);
+            const where = folder === '' ? AREA_LABELS[area] : `${AREA_LABELS[area]} / ${folder}`;
+            return `Lepaskan untuk mengunggah ke ${where}`;
+          }}
+        >
+          <p className="mb-3 text-sm text-muted-foreground">
+            Draf bundel: setiap Simpan menambah satu revisi. Bundel baru dibuat lewat Terbitkan
+            bundel.
+          </p>
+          <ListState
+            isError={loadFailed}
+            isEmpty={loadFailed}
+            onRetry={() => {
+              void list.refetch();
+              void folders.refetch();
+            }}
+          >
+            {list.isPending ? (
+              <div role="status" aria-label="Memuat berkas" className="space-y-2">
+                <Skeleton className="h-12 w-full" />
+                <Skeleton className="h-12 w-full" />
+                <Skeleton className="h-12 w-full" />
+              </div>
+            ) : (
+              <FileTreeList
+                rows={rows}
+                searching={searching}
+                onToggle={toggle}
+                onOpenFile={openFile}
+                actionsOf={actionsOf}
+                hintOf={hintOf}
+                badgeOf={badgeOf}
+                onMenu={setSheet}
+              />
+            )}
+          </ListState>
+        </FileDropZone>
       </ListPage>
-      <AddFileDialog
-        open={addTarget !== null}
-        onOpenChange={(next) => {
-          if (!next) setAddTarget(null);
-        }}
-        area={addTarget?.area ?? 'computer'}
-        chooseArea={addTarget?.chooseArea ?? false}
-        folder={addTarget?.folder ?? ''}
-        {...(addTarget === null ? {} : { mode: addTarget.mode })}
-        onCreated={(file) => openFile(file.id)}
-      />
+      <FileActionSheet sheet={sheet} onClose={() => setSheet(null)} />
+      <UploadDialog request={uploadRequest} onClose={() => setUploadRequest(null)} />
       <ScriptDraftDialog
-        open={scriptFolder !== null}
+        open={scriptTarget !== null}
         onOpenChange={(next) => {
-          if (!next) setScriptFolder(null);
+          if (!next) setScriptTarget(null);
         }}
-        initialFolder={scriptFolder ?? ''}
+        initialArea={scriptTarget?.area ?? 'computer'}
+        chooseArea={scriptTarget?.chooseArea ?? false}
+        initialFolder={scriptTarget?.folder ?? ''}
+        suggestName={scriptTarget?.suggestName ?? false}
         onSaved={(file) => openFile(file.id)}
+      />
+      <NewFolderDialog
+        open={folderTarget !== null}
+        onOpenChange={(next) => {
+          if (!next) setFolderTarget(null);
+        }}
+        area={folderTarget?.area ?? 'computer'}
+        initialParent={folderTarget?.folder ?? ''}
+        onCreated={() => undefined}
+      />
+      <PublishDialog
+        open={publishOpen}
+        onOpenChange={setPublishOpen}
+        onPublished={(bundle) =>
+          stack.push({
+            to: '/countrylock/bundles/$number',
+            params: { number: String(bundle.number) },
+          })
+        }
       />
       <BinaryUploadDialog
         open={replaceTarget !== null}
         onOpenChange={(next) => {
           if (!next) setReplaceTarget(null);
         }}
-        {...(replaceTarget === null ? {} : { fixedPath: replaceTarget.path })}
-        title="Ganti berkas"
+        target={replaceTarget}
         onUploaded={afterUpload}
       />
-      <ConfirmDeleteDialog
-        open={deleteTarget !== null}
+      <OperationDialog
+        intent={operation}
         onOpenChange={(next) => {
-          if (!next) setDeleteTarget(null);
+          if (!next) setOperation(null);
         }}
-        count={1}
-        subject={deleteTarget ? `berkas ${deleteTarget.path}` : 'berkas'}
-        permanent
-        usage="Riwayat revisinya tetap tersimpan di server; berkas dapat dibuat lagi dengan nama yang sama. Bundel yang sudah terbit tidak terpengaruh."
-        onConfirm={confirmDelete}
-        busy={remove.isPending}
+        onDone={() => undefined}
       />
     </>
   );

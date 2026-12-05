@@ -4,7 +4,7 @@ import type { ActorRef } from '@server/core/context';
 import { DbError } from '@server/core/db';
 import type { Env } from '@server/core/env';
 import { nowIso } from '@server/core/env';
-import { appError } from '@server/core/errors';
+import { appError, isAppError, staleError } from '@server/core/errors';
 import { newId } from '@server/core/id';
 import { readObject } from '@server/core/validate';
 import type {
@@ -15,32 +15,50 @@ import type {
   StartClUploadInput,
 } from '@shared/contract';
 import {
+  areaOfRole,
+  CL_AREA_LABELS,
   CL_BINARY_MAX_BYTES,
   CL_CHUNK_BYTES,
   CL_PATH_MAX,
+  CL_TEXT_MAX_BYTES,
+  parentFolders,
   validateClPath,
 } from '@shared/countrylock-bundle';
 import { clFileSnapshot } from './audit';
 import { storeBlob } from './blob-store';
 import { assertNoPathClash, assertRoomForNewFile, loadClFileDto } from './files-service';
+import { assertFolderRoom, casedPath, requireFolderStmts, withFolderRoom } from './folders-service';
 import { sha256Hex } from './hash';
 import {
   advanceHeadStmt,
   blobGuardStmt,
   CL_CONFLICTS,
   type ClRevisionRecord,
+  type ClRole,
+  fileStateGuardStmt,
+  folderFileGuardStmts,
+  getFileById,
   getFileByPath,
   getRevision,
   insertFileStmt,
   insertRevisionStmt,
   pathClashGuardStmts,
 } from './repo';
+import { assertNewFileName, clContentProblem, decodeClText } from './text-content';
 import { settingsRoleProblem } from './validate';
 
 const NOT_FOUND_MESSAGE = 'Sesi unggah tidak ditemukan';
+/** Jalur unggahan (selalu Router jump) sudah dipakai berkas peran lain: sebut area pemakainya. */
+const otherAreaMessage = (role: ClRole): string =>
+  `Nama sudah dipakai di area ${CL_AREA_LABELS[areaOfRole(role)]}`;
+const NOT_TEXT_MESSAGE = `Berkas ini berkas teks; penggantinya harus teks UTF-8 tanpa karakter kontrol atau karakter tersembunyi, maksimal ${CL_TEXT_MAX_BYTES / 1024} KB`;
 const SHA256_PATTERN = /^[0-9a-f]{64}$/;
 const IDX_PATTERN = /^\d{1,6}$/;
 const MAX_ID_LENGTH = 100;
+const BASE_SEQ_MAX = 1_000_000_000;
+export const UPLOAD_TARGET_GONE = 'Berkas yang akan diganti sudah dipindah atau dihapus';
+const PATH_TAKEN_MESSAGE = 'Nama berkas sudah dipakai';
+const STALE_MESSAGE = 'Berkas sudah diubah orang lain. Muat ulang lalu coba lagi.';
 
 // --- Validasi ----------------------------------------------------------------------------------------------------
 
@@ -71,8 +89,34 @@ export function validateStartClUpload(raw: unknown): StartClUploadInput {
     const problem = validateClPath(path) ?? settingsRoleProblem(path, role);
     if (problem !== null) reader.fail('path', problem);
   }
+  const replaceFileId = reader.raw('replaceFileId');
+  if (
+    replaceFileId !== undefined &&
+    (typeof replaceFileId !== 'string' ||
+      replaceFileId === '' ||
+      replaceFileId.length > MAX_ID_LENGTH)
+  ) {
+    reader.fail('replaceFileId', 'ID berkas tidak valid');
+  }
+  const baseSeq = reader.raw('baseSeq');
+  if (
+    baseSeq !== undefined &&
+    (typeof baseSeq !== 'number' ||
+      !Number.isInteger(baseSeq) ||
+      baseSeq < (replaceFileId === undefined ? 0 : 1) ||
+      baseSeq > BASE_SEQ_MAX)
+  ) {
+    reader.fail('baseSeq', 'Nomor revisi tidak valid');
+  }
   reader.done();
-  return { path, role, size, sha256 };
+  return {
+    path,
+    role,
+    size,
+    sha256,
+    ...(replaceFileId === undefined ? {} : { replaceFileId: replaceFileId as string }),
+    ...(baseSeq === undefined ? {} : { baseSeq: baseSeq as number }),
+  };
 }
 
 export function validateChunkClUpload(raw: unknown): ChunkClUploadInput {
@@ -108,11 +152,15 @@ interface UploadSession {
   chunkCount: number;
   state: 'open' | 'done' | 'aborted';
   owner: string;
+  /** Berkas yang digantikan sesi ini; `''` = berkas baru. */
+  targetFileId: string;
+  /** Revisi terbaru berkas itu saat sesi dibuka. */
+  targetRev: number;
 }
 
 async function loadSession(env: Env, id: string, actor: ActorRef): Promise<UploadSession> {
   const row = await env.DB.prepare(
-    'SELECT id, file_path, size, sha256, chunk_count, state, owner FROM cl_uploads WHERE id = ?',
+    'SELECT id, file_path, size, sha256, chunk_count, state, owner, target_file_id, target_rev FROM cl_uploads WHERE id = ?',
   )
     .bind(id)
     .first<{
@@ -123,6 +171,8 @@ async function loadSession(env: Env, id: string, actor: ActorRef): Promise<Uploa
       chunk_count: number | string;
       state: UploadSession['state'];
       owner: string;
+      target_file_id: string;
+      target_rev: number | string;
     }>();
   // Sesi milik orang lain dijawab sama dengan sesi yang tak ada.
   if (row === null || row.owner !== actor.email) throw appError('NOT_FOUND', NOT_FOUND_MESSAGE);
@@ -134,6 +184,8 @@ async function loadSession(env: Env, id: string, actor: ActorRef): Promise<Uploa
     chunkCount: Number(row.chunk_count),
     state: row.state,
     owner: row.owner,
+    targetFileId: row.target_file_id,
+    targetRev: Number(row.target_rev),
   };
 }
 
@@ -151,30 +203,53 @@ export async function startClUpload(
   options: { chunkBytes?: number } = {},
 ): Promise<ClUploadSessionDto> {
   const existing = await getFileByPath(env.DB, input.path);
-  if (existing !== null && existing.kind !== 'binary') {
-    throw appError('VALIDATION', 'Berkas teks tidak dapat diganti dengan biner', {
-      path: 'Berkas teks tidak dapat diganti dengan biner',
-    });
+  const replacing = input.replaceFileId !== undefined || (input.baseSeq ?? 0) > 0;
+  if (
+    replacing &&
+    (existing === null ||
+      existing.path !== input.path ||
+      (input.replaceFileId !== undefined && existing.id !== input.replaceFileId))
+  ) {
+    throw appError('CONFLICT', UPLOAD_TARGET_GONE, { path: UPLOAD_TARGET_GONE });
   }
+  if (existing !== null && existing.role !== input.role) {
+    const message = otherAreaMessage(existing.role);
+    throw appError('VALIDATION', message, { path: message });
+  }
+  if (existing !== null && input.baseSeq !== undefined && input.baseSeq !== existing.headRev) {
+    // Pengulangan kiriman yang sebenarnya sudah berhasil tetap diterima: isinya sama dengan revisi terbaru.
+    const head = await getRevision(env.DB, existing.id, existing.headRev);
+    if (head?.sha256 !== input.sha256) {
+      if (input.baseSeq > 0) throw staleError(STALE_MESSAGE);
+      throw appError('CONFLICT', PATH_TAKEN_MESSAGE, { path: PATH_TAKEN_MESSAGE });
+    }
+  }
+  let path = input.path;
   if (existing === null) {
+    assertNewFileName(input.path, 'path');
     await assertRoomForNewFile(env, 'path');
-    await assertNoPathClash(env, input.path, 'path');
+    path = await casedPath(env, 'router', input.path);
+    await assertNoPathClash(env, path, 'path');
+    await assertFolderRoom(env, 'router', parentFolders(path), 'path');
   }
   const chunkBytes = options.chunkBytes ?? CL_CHUNK_BYTES;
   const now = nowIso(env);
   const id = newId();
   await env.DB.prepare(
-    "INSERT INTO cl_uploads (id, file_path, size, sha256, chunk_count, state, owner, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 'open', ?, ?, ?)",
+    "INSERT INTO cl_uploads (id, file_path, size, sha256, chunk_count, state, owner, created_at, updated_at, target_file_id, target_rev) VALUES (?, ?, ?, ?, ?, 'open', ?, ?, ?, ?, ?)",
   )
     .bind(
       id,
-      input.path,
+      path,
       input.size,
       input.sha256,
       Math.ceil(input.size / chunkBytes),
       actor.email,
       now,
       now,
+      // Berkas yang ada saat sesi dibuka adalah yang digantikan, juga untuk klien yang tak mengirim `replaceFileId`.
+      existing?.id ?? '',
+      existing?.headRev ?? 0,
     )
     .run();
   return { uploadId: id, chunkBytes };
@@ -293,10 +368,14 @@ function closeSessionStmts(env: Env, sessionId: string, now: string) {
 }
 
 /**
- * Merakit potongan, memeriksa jumlah/ukuran/sha256, menyimpan biner ke Drive (tak diunggah ulang bila sha256 sudah ada)
- * lalu membuat berkas biner (revisi 1) atau revisi baru pada berkas biner yang ada. Isi sama dengan revisi terbaru =
- * no-op. Ukuran/sha256 tak cocok = `VALIDATION` dan sesi ditandai `aborted` (potongan dibuang; mulai sesi baru). `finish` ulang pada sesi selesai mengembalikan
- * berkas yang sama.
+ * Merakit potongan, memeriksa jumlah/ukuran/sha256, lalu membuat berkas (revisi 1) atau revisi baru. Jenis berkas BARU
+ * ditentukan isinya (spek 2026-12-04 §7.6): teks disimpan di basis data, selain itu biner di Drive (tak diunggah ulang
+ * bila sha256 sudah ada). Pengganti mengikuti jenis berkas yang ada: berkas biner tetap biner; berkas teks hanya menerima
+ * isi teks. Isi sama dengan revisi terbaru = no-op. Ukuran/sha256 tak cocok, isi baru yang ditolak (§7.8), atau isi bukan
+ * teks untuk berkas teks, = `VALIDATION` dan sesi ditandai `aborted` (potongan dibuang; mulai sesi baru). Berkas yang
+ * digantikan sudah dipindah atau dihapus (`UPLOAD_TARGET_GONE`), berubah revisinya sejak sesi dibuka (basi), atau jalur
+ * berkas baru kini terisi = `CONFLICT` dan sesi dibatalkan. `finish` ulang pada sesi selesai mengembalikan berkas yang
+ * sama.
  */
 export async function finishClUpload(
   env: Env,
@@ -322,8 +401,19 @@ export async function finishClUpload(
   }
 
   const existing = await getFileByPath(env.DB, session.path);
-  if (existing !== null && (existing.kind !== 'binary' || existing.path !== session.path)) {
-    throw appError('CONFLICT', 'Nama berkas sudah dipakai', { path: 'Nama berkas sudah dipakai' });
+  // Sesi pengganti hanya boleh menulis ke berkas yang sama di jalur yang sama persis: tidak pernah melahirkan berkas
+  // baru di jalur yang ditinggalkan.
+  if (
+    session.targetFileId !== '' &&
+    (existing === null || existing.id !== session.targetFileId || existing.path !== session.path)
+  ) {
+    await abortSession(env, session.id);
+    throw appError('CONFLICT', UPLOAD_TARGET_GONE, { path: UPLOAD_TARGET_GONE });
+  }
+  if (existing !== null && (existing.role !== 'router' || existing.path !== session.path)) {
+    const message =
+      existing.role === 'router' ? PATH_TAKEN_MESSAGE : otherAreaMessage(existing.role);
+    throw appError('CONFLICT', message, { path: message });
   }
   const head = existing === null ? null : await getRevision(env.DB, existing.id, existing.headRev);
   const now = nowIso(env);
@@ -336,13 +426,41 @@ export async function finishClUpload(
     );
     return loadClFileDto(env, existing.id);
   }
+  if (existing !== null && session.targetFileId === '') {
+    // Sesi untuk berkas baru tidak menimpa berkas yang lahir di jalur itu sesudah sesi dibuka.
+    await abortSession(env, session.id);
+    throw appError('CONFLICT', PATH_TAKEN_MESSAGE, { path: PATH_TAKEN_MESSAGE });
+  }
+  if (existing !== null && existing.headRev !== session.targetRev) {
+    await abortSession(env, session.id);
+    throw staleError(STALE_MESSAGE);
+  }
 
+  const rejected = clContentProblem(bytes);
+  if (rejected !== null) {
+    await abortSession(env, session.id);
+    throw appError('VALIDATION', rejected, { path: rejected });
+  }
+
+  // `null` = disimpan sebagai biner.
+  const text = existing?.kind === 'binary' ? null : decodeClText(bytes);
+  if (existing?.kind === 'text' && text === null) {
+    await abortSession(env, session.id);
+    throw appError('VALIDATION', NOT_TEXT_MESSAGE, { path: NOT_TEXT_MESSAGE });
+  }
+
+  // Penulisan folder diperiksa lagi: folder bisa dibuat di antara mulai dan selesai.
+  let path = session.path;
   if (existing === null) {
+    // Diperiksa lagi: berkas lama bernama melanggar bisa dihapus di antara mulai dan selesai.
+    assertNewFileName(session.path, 'path');
     await assertRoomForNewFile(env, 'path');
-    await assertNoPathClash(env, session.path, 'path');
+    path = await casedPath(env, 'router', session.path);
+    await assertNoPathClash(env, path, 'path');
+    await assertFolderRoom(env, 'router', parentFolders(path), 'path');
   }
   // Biner disimpan LEBIH DULU: baris yang merujuknya tak pernah ada tanpa blob di Drive.
-  await storeBlob(env, { sha256, bytes });
+  if (text === null) await storeBlob(env, { sha256, bytes });
 
   const fileId = existing?.id ?? newId();
   const revision: ClRevisionRecord = {
@@ -351,41 +469,48 @@ export async function finishClUpload(
     seq: existing === null ? 1 : existing.headRev + 1,
     sha256,
     size: bytes.length,
-    textBody: null,
+    textBody: text,
     message: '',
     author: actor.email,
     createdAt: now,
   };
-  const statements = [blobGuardStmt(env.DB, sha256), ...closeSessionStmts(env, session.id, now)];
+  const statements = [
+    ...(text === null ? [blobGuardStmt(env.DB, sha256)] : []),
+    ...closeSessionStmts(env, session.id, now),
+  ];
   let audit: ReturnType<typeof writeAudit>;
   if (existing === null) {
+    const folders = parentFolders(path);
     const file = {
       id: fileId,
-      path: session.path,
+      path,
       role: 'router' as const,
-      kind: 'binary' as const,
+      kind: text === null ? ('binary' as const) : ('text' as const),
       headRev: 1,
       removedAt: '',
       createdAt: now,
       updatedAt: now,
     };
     statements.push(
-      ...pathClashGuardStmts(env.DB, [session.path]),
+      ...pathClashGuardStmts(env.DB, [path]),
+      ...requireFolderStmts(env.DB, 'router', folders, now),
       insertFileStmt(env.DB, file),
       insertRevisionStmt(env.DB, revision),
+      ...folderFileGuardStmts(env.DB, [...folders, path]),
     );
     audit = writeAudit(env.DB, {
       ts: now,
       actor: actor.email,
       action: 'countrylock.file_save',
-      target: session.path,
+      target: path,
       targetId: fileId,
       before: null,
       after: clFileSnapshot(file, revision),
     });
   } else {
     statements.push(
-      advanceHeadStmt(env.DB, existing.id, existing.headRev, revision.seq, now),
+      advanceHeadStmt(env.DB, existing.id, existing.headRev, revision.seq, now, existing.path),
+      fileStateGuardStmt(env.DB, existing.id, existing.kind, revision.seq),
       insertRevisionStmt(env.DB, revision),
     );
     audit = writeAudit(env.DB, {
@@ -399,11 +524,21 @@ export async function finishClUpload(
     });
   }
   statements.push(audit);
-  await batchGuarded(
-    env.DB,
-    statements,
-    CL_CONFLICTS,
-    'Berkas sudah diubah orang lain. Muat ulang lalu coba lagi.',
-  );
+  const born = existing === null ? parentFolders(path) : [];
+  try {
+    await withFolderRoom(env, 'router', born, 'path', () =>
+      batchGuarded(env.DB, statements, CL_CONFLICTS, STALE_MESSAGE),
+    );
+  } catch (error) {
+    // Penjaga kepala juga gagal bila berkasnya dipindah atau dihapus sesudah pemeriksaan target di atas.
+    if (existing !== null && isAppError(error) && error.stale) {
+      const current = await getFileById(env.DB, existing.id);
+      if (current === null || current.removedAt !== '' || current.path !== existing.path) {
+        await abortSession(env, session.id);
+        throw appError('CONFLICT', UPLOAD_TARGET_GONE, { path: UPLOAD_TARGET_GONE });
+      }
+    }
+    throw error;
+  }
   return loadClFileDto(env, fileId);
 }

@@ -90,6 +90,7 @@ beforeEach(() => {
       );
       return { items, next: null };
     }
+    if (id === 'clFolders.list') return [];
     if (id === 'clFiles.list') {
       return [
         file('s1', 'MIKROTIK/AC.txt'),
@@ -231,7 +232,8 @@ describe('FirmwarePage', () => {
     await userEvent.click(within(dialog).getByRole('combobox', { name: 'Skrip' }));
     await userEvent.click(await screen.findByRole('option', { name: 'Tambah Skrip' }));
     const draft = await screen.findByRole('alertdialog', { name: 'Skrip baru' });
-    await userEvent.type(within(draft).getByLabelText('Folder'), 'MIKROTIK');
+    await userEvent.type(within(draft).getByRole('combobox', { name: 'Folder' }), 'MIKROTIK');
+    await userEvent.keyboard('{Enter}');
     await userEvent.type(within(draft).getByLabelText(/^Nama/), 'ax.rsc');
     await userEvent.type(within(draft).getByLabelText('Isi skrip'), ':put 1');
     await userEvent.click(within(draft).getByRole('button', { name: 'Simpan' }));

@@ -15,7 +15,7 @@ import type {
   RemoveClFirmwareInput,
   SaveClFirmwareInput,
 } from '@shared/contract';
-import { CL_PATH_MAX, type ClDriver, FIRMWARE_CODE_MAX } from '@shared/countrylock-bundle';
+import { CL_PATH_MAX, type ClDriver, FIRMWARE_CODE_MAX, pathKey } from '@shared/countrylock-bundle';
 import { hasControlChars } from '@shared/text';
 import {
   CL_CONFLICTS,
@@ -23,9 +23,10 @@ import {
   countItemsUsingFirmware,
   firmwareRows,
   firmwareUseCounts,
-  getFileByPath,
   getFirmwareById,
   liveBrandNames,
+  lockFileByPath,
+  lockFirmwareById,
   lockLiveBrands,
 } from './repo';
 
@@ -230,7 +231,9 @@ export async function saveClFirmware(
       throw appError('VALIDATION', BRAND_NOT_FOUND_MESSAGE, { brandId: BRAND_NOT_FOUND_MESSAGE });
     }
     if (input.scriptPath !== null) {
-      const script = await getFileByPath(tx, input.scriptPath);
+      // Baris berkas skrip dikunci SEBELUM baris firmware (searah dengan operasi berkas dan hapus berkas): skrip tak
+      // dapat dipindah atau dihapus sampai firmware ini tersimpan.
+      const script = await lockFileByPath(tx, input.scriptPath);
       if (script === null || script.path !== input.scriptPath || script.role !== 'script') {
         const message = 'Berkas skrip tidak ditemukan di draf';
         throw appError('VALIDATION', message, { scriptPath: message });
@@ -295,6 +298,45 @@ export async function saveClFirmware(
     }).run();
     return toDto(updated, inUse, names);
   });
+}
+
+/**
+ * Mengosongkan skrip firmware hidup yang menunjuk `path` (tak peka huruf besar/kecil) beserta auditnya. Dipakai di dalam
+ * transaksi penghapus skrip, sesudah baris berkasnya terkunci dan sebelum pembacaan biasa yang lebih tua dari kunci itu:
+ * penautan baru ke skrip itu tertahan kunci berkas, jadi pembacaan di sini memuat semua firmware yang menunjuknya.
+ */
+export async function clearFirmwareScripts(
+  tx: DbTx,
+  path: string,
+  actor: ActorRef,
+  now: string,
+): Promise<void> {
+  const wanted = pathKey(path);
+  const points = (row: ClFirmwareRecord): boolean =>
+    row.scriptPath !== null && pathKey(row.scriptPath) === wanted;
+  const candidates = (await firmwareRows(tx))
+    .filter(points)
+    .map((row) => row.id)
+    .sort();
+  for (const id of candidates) {
+    // Satu per satu lewat kunci utama: `script_path` tak berindeks, jadi pembacaan berkunci menurut jalur akan
+    // mengunci semua firmware. Hasil pembacaan berkunci dinilai lagi karena firmware itu bisa baru dipindah skripnya.
+    const record = await lockFirmwareById(tx, id);
+    if (record === null || !points(record)) continue;
+    await tx
+      .prepare('UPDATE cl_firmwares SET script_path = NULL, updated_at = ? WHERE id = ?')
+      .bind(now, record.id)
+      .run();
+    await writeAudit(tx, {
+      ts: now,
+      actor: actor.email,
+      action: 'countrylock.firmware_save',
+      target: await auditTarget(tx, record),
+      targetId: record.id,
+      before: snapshotOf(record),
+      after: snapshotOf({ ...record, scriptPath: null }),
+    }).run();
+  }
 }
 
 /**

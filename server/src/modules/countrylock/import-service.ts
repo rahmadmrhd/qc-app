@@ -9,6 +9,7 @@ import { newId } from '@server/core/id';
 import { readObject } from '@server/core/validate';
 import type { ImportClInput, ImportClResult } from '@shared/contract';
 import {
+  applyFolderCasing,
   BRAND_ID_MAX,
   CL_FILES_MAX,
   CL_IMPORT_MAX_JSON_BYTES,
@@ -16,13 +17,17 @@ import {
   CL_TEXT_MAX_BYTES,
   type ClIssue,
   FIRMWARE_CODE_MAX,
+  hiddenCharLine,
+  hiddenCharMessage,
+  parentFolders,
   parseSettingsFile,
   pathKey,
   SETTINGS_PATH,
+  stripBom,
   validateClPath,
 } from '@shared/countrylock-bundle';
 import { hasControlChars } from '@shared/text';
-import { PATH_CLASH_MESSAGE } from './files-service';
+import { PATH_CLASH_MESSAGE, requireFolderStmts, withFolderRoom } from './folders-service';
 import { sha256Hex } from './hash';
 import {
   brandLiveGuardStmts,
@@ -30,12 +35,17 @@ import {
   type ClFileRecord,
   type ClRevisionRecord,
   firmwareRows,
+  folderFileGuardStmts,
   insertFileStmt,
   insertRevisionStmt,
   listFileHeads,
+  listFolders,
   liveBrandNames,
+  liveScriptGuardStmt,
   pathClashGuardStmts,
+  pathLockStmt,
 } from './repo';
+import { clContentProblem, newClFileProblem } from './text-content';
 import { hasForbiddenControl, settingsRoleProblem } from './validate';
 
 const FIRMWARES_MAX = 200;
@@ -228,13 +238,22 @@ export async function importCountryLock(
   const now = nowIso(env);
   const created: string[] = [];
   let skipped = 0;
+  const folders = await listFolders(env.DB);
+  // Penulisan folder area komputer (pengaturan dan skrip), bertambah selagi berkas baru direncanakan.
+  const folderCasing = folders
+    .filter((folder) => folder.area === 'computer')
+    .map((folder) => folder.path);
 
   for (const file of incoming) {
-    const sha256 = await sha256Hex(file.text);
+    // Skrip disimpan tanpa BOM awal; pemeriksaan karakter tersembunyi tetap atas isi aslinya.
+    const text = file.role === 'script' ? stripBom(file.text) : file.text;
+    const sha256 = await sha256Hex(text);
     const head = existing.get(pathKey(file.path));
     if (head !== undefined) {
       skipped += 1;
-      if (head.file.path !== file.path) {
+      // Beda penulisan yang hanya berasal dari penulisan folder tersimpan bukan perbedaan (impor ulang tetap diam).
+      const same = [file.path, applyFolderCasing(file.path, folderCasing)].includes(head.file.path);
+      if (!same) {
         issues.push({
           severity: 'warning',
           code: 'IMPORT_CONTENT_DIFFERS',
@@ -248,7 +267,11 @@ export async function importCountryLock(
           path: file.path,
           message: 'Berkas sudah ada dengan peran atau jenis berbeda; tidak ditimpa',
         });
-      } else if (head.revision.sha256 !== sha256) {
+      } else if (
+        head.revision.sha256 !== sha256 &&
+        // Berkas lama yang tersimpan ber-BOM dengan isi yang sama juga bukan perbedaan.
+        head.revision.sha256 !== (await sha256Hex(file.text))
+      ) {
         issues.push({
           severity: 'warning',
           code: 'IMPORT_CONTENT_DIFFERS',
@@ -258,10 +281,25 @@ export async function importCountryLock(
       }
       continue;
     }
+    // Hanya berkas yang akan DIBUAT yang diperiksa; berkas lama bernama sama sudah dilewati di atas. Web menyaring berkas
+    // yang ditolak sebelum mengirim, jadi ini penjaga terakhir.
+    const hidden = file.role === 'script' ? hiddenCharLine(file.text) : null;
+    const problem =
+      newClFileProblem(file.path) ??
+      clContentProblem(new TextEncoder().encode(text)) ??
+      (hidden === null ? null : hiddenCharMessage(hidden));
+    if (problem !== null) {
+      const message = `${file.path}: ${problem}`;
+      throw appError('VALIDATION', message, { scripts: message });
+    }
+    const path = applyFolderCasing(file.path, folderCasing);
+    for (const parent of parentFolders(path)) {
+      if (!folderCasing.includes(parent)) folderCasing.push(parent);
+    }
     const id = newId();
     const record: ClFileRecord = {
       id,
-      path: file.path,
+      path,
       role: file.role,
       kind: 'text',
       headRev: 1,
@@ -274,25 +312,29 @@ export async function importCountryLock(
       fileId: id,
       seq: 1,
       sha256,
-      size: new TextEncoder().encode(file.text).length,
-      textBody: file.text,
+      size: new TextEncoder().encode(text).length,
+      textBody: text,
       message: IMPORT_MESSAGE,
       author: actor.email,
       createdAt: now,
     };
     statements.push(insertFileStmt(env.DB, record), insertRevisionStmt(env.DB, revision));
-    created.push(file.path);
+    created.push(path);
   }
 
-  // Bentrok berkas-lawan-folder (`a` lawan `a/b`) dengan berkas hidup atau antar berkas yang dibuat impor ini.
+  // Bentrok berkas-lawan-folder (`a` lawan `a/b`, atau berkas sejalur folder tersimpan) dengan draf atau antar berkas
+  // yang dibuat impor ini.
   const liveKeys = heads
     .filter((head) => head.file.removedAt === '')
     .map((head) => pathKey(head.file.path));
   const createdKeys = created.map((path) => pathKey(path));
+  const folderKeys = new Set(folders.map((folder) => pathKey(folder.path)));
   for (const key of createdKeys) {
-    const clash = [...liveKeys, ...createdKeys].some(
-      (other) => other !== key && (other.startsWith(`${key}/`) || key.startsWith(`${other}/`)),
-    );
+    const clash =
+      folderKeys.has(key) ||
+      [...liveKeys, ...createdKeys].some(
+        (other) => other !== key && (other.startsWith(`${key}/`) || key.startsWith(`${other}/`)),
+      );
     if (clash) {
       throw appError('VALIDATION', PATH_CLASH_MESSAGE, { scripts: PATH_CLASH_MESSAGE });
     }
@@ -318,6 +360,7 @@ export async function importCountryLock(
   // Jalur berkas SEBENARNYA (huruf besar/kecil persis seperti berkas hidup atau berkas yang dibuat impor ini).
   const realPathOf = new Map<string, string>();
   for (const script of input.scripts) realPathOf.set(pathKey(script.path), script.path);
+  for (const path of created) realPathOf.set(pathKey(path), path);
   for (const head of heads) realPathOf.set(pathKey(head.file.path), head.file.path);
   const firmwares = new Map(
     (await firmwareRows(env.DB)).map((row) => [`${row.brandId}:${row.code}`, row]),
@@ -397,16 +440,27 @@ export async function importCountryLock(
   };
   if (statements.length === 0) return result;
 
-  statements.push(...pathClashGuardStmts(env.DB, created));
+  const parents = [...new Set(created.flatMap(parentFolders))];
+  statements.push(
+    ...pathClashGuardStmts(env.DB, created),
+    ...requireFolderStmts(env.DB, 'computer', parents, now),
+    ...folderFileGuardStmts(env.DB, [...parents, ...created]),
+  );
+  // Pembuka batch, searah dengan penulis lain: Merk, kunci jalur, baru baris berkas, sebelum ada berkas disisipkan atau
+  // firmware diubah. Skrip lama yang akan ditautkan harus masih hidup di jalur itu (bisa dipindah selagi impor disusun).
   const settingsCreated = created.some((path) => pathKey(path) === pathKey(SETTINGS_PATH));
-  if (settingsCreated) {
-    statements.push(
-      ...brandLiveGuardStmts(
-        env.DB,
-        input.settings.profiles.map((p) => p.brandId),
-      ),
-    );
-  }
+  const opening = [
+    ...(settingsCreated
+      ? brandLiveGuardStmts(
+          env.DB,
+          input.settings.profiles.map((p) => p.brandId),
+        )
+      : []),
+    pathLockStmt(env.DB),
+    ...[...new Set(plannedLinks.values())]
+      .filter((path) => existing.has(pathKey(path)))
+      .map((path) => liveScriptGuardStmt(env.DB, path)),
+  ];
   statements.push(
     writeAudit(env.DB, {
       ts: now,
@@ -423,10 +477,12 @@ export async function importCountryLock(
       },
     }),
   );
-  const results = await batchGuarded(env.DB, statements, CL_CONFLICTS, STALE_MESSAGE);
+  const results = await withFolderRoom(env, 'computer', parents, 'scripts', () =>
+    batchGuarded(env.DB, [...opening, ...statements], CL_CONFLICTS, STALE_MESSAGE),
+  );
   // Hitungan jujur: hanya UPDATE yang benar-benar mengubah baris (penjaga `script_path IS NULL` dapat mengalahkan kita).
   result.firmwaresLinked = linkStatementIndexes.filter(
-    (index) => (results[index]?.meta.changes ?? 0) > 0,
+    (index) => (results[opening.length + index]?.meta.changes ?? 0) > 0,
   ).length;
   return result;
 }

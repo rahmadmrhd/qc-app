@@ -471,9 +471,33 @@
     "ifMatch": "expectedUpdatedAt"
   },
   {
+    "id": "clFolders.create",
+    "verb": "POST",
+    "path": "/countrylock/folders",
+    "status": 201
+  },
+  {
+    "id": "clFolders.list",
+    "verb": "GET",
+    "path": "/countrylock/folders",
+    "status": 200
+  },
+  {
     "id": "clImport.run",
     "verb": "POST",
     "path": "/countrylock/import",
+    "status": 200
+  },
+  {
+    "id": "clOps.apply",
+    "verb": "POST",
+    "path": "/countrylock/operations",
+    "status": 200
+  },
+  {
+    "id": "clOps.preview",
+    "verb": "POST",
+    "path": "/countrylock/operations/preview",
     "status": 200
   },
   {

@@ -1,7 +1,9 @@
 import type { ImportClResult } from '@shared/contract';
 import { CL_TEXT_MAX_BYTES } from '@shared/countrylock-bundle';
+import { useQuery } from '@tanstack/react-query';
 import { X } from 'lucide-react';
 import { useMemo, useRef, useState } from 'react';
+import { ActionButton } from '@/components/action-button';
 import { formatBytes } from '@/components/file-dialog/accept';
 import { FilePicker } from '@/components/file-dialog/file-picker';
 import { FormPage } from '@/components/page/form-page';
@@ -11,22 +13,22 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { describeError } from '@/lib/api/describe-error';
-import { parseLegacyConfig, validateNetwork, withNetwork } from '../lib/parse-legacy-config';
+import {
+  type LegacyScriptFile,
+  parseLegacyConfig,
+  validateNetwork,
+  withNetwork,
+} from '../lib/parse-legacy-config';
 import { mergeImportResults, splitImport } from '../lib/split-import';
-import { useRunImport } from '../queries';
+import { filesQueryOptions, foldersQueryOptions, useRunImport } from '../queries';
 import { BrandField } from './brand-field';
 
 const FORM_ID = 'cl-import-form';
 
-interface ScriptFile {
-  path: string;
-  text: string;
-}
-
 /** Satu kali memilih skrip (satu folder lama); pilihan berikutnya menjadi kelompok baru, bukan mengganti. */
 interface ScriptGroup {
   id: number;
-  files: ScriptFile[];
+  files: LegacyScriptFile[];
 }
 
 /** `config.QC` lama berukuran beberapa KB; batas ini hanya pelindung terhadap salah pilih berkas. */
@@ -62,7 +64,8 @@ export interface ImportPageProps {
 
 /**
  * Impor sekali pakai dari aplikasi Country Lock lama (`FormPage`): admin memilih `config.QC` dan berkas skrip lama; web
- * memetakannya ke draf (pengaturan, skrip, firmware), menampilkan masalah sebelum mengirim, lalu mengirim bertahap
+ * memetakannya ke draf (pengaturan, skrip, firmware), menampilkan masalah dan nama yang disesuaikan (impor ditahan
+ * selama ada nama yang tak dapat disesuaikan) sebelum mengirim, lalu mengirim bertahap
  * (`splitImport`: batas ukuran server). Impor idempoten: mengulang tidak menimpa berkas yang isinya sudah ada.
  */
 export function ImportPage({ onCancel }: ImportPageProps) {
@@ -83,17 +86,32 @@ export function ImportPage({ onCancel }: ImportPageProps) {
   const [ubiquitiBrand, setUbiquitiBrand] = useState<string | null>(null);
   const brandsReady = mikrotikBrand !== null && ubiquitiBrand !== null;
   const sameBrand = brandsReady && mikrotikBrand === ubiquitiBrand;
+  // Berkas draf yang sudah ada menentukan nama mana yang baru (dan karena itu harus disesuaikan).
+  const files = useQuery(filesQueryOptions());
+  const existing = useMemo(
+    () => new Set((files.data ?? []).filter((file) => !file.removed).map((file) => file.path)),
+    [files.data],
+  );
+  // Folder tersimpan menentukan sisa tempat (batas jumlah folder).
+  const folders = useQuery(foldersQueryOptions());
   const parsed = useMemo(
     () =>
       configText === null
         ? null
-        : parseLegacyConfig(configText, scripts, {
-            mikrotik: mikrotikBrand ?? '',
-            ubiquiti: ubiquitiBrand ?? '',
-          }),
-    [configText, scripts, mikrotikBrand, ubiquitiBrand],
+        : parseLegacyConfig(
+            configText,
+            scripts,
+            { mikrotik: mikrotikBrand ?? '', ubiquiti: ubiquitiBrand ?? '' },
+            existing,
+            folders.data,
+          ),
+    [configText, scripts, mikrotikBrand, ubiquitiBrand, existing, folders.data],
   );
   const request = parsed?.request ?? null;
+  // Sesudah ada laporan, draf sudah memuat hasil impor ini: penyesuaian nama tak lagi dihitung ulang untuk ditampilkan.
+  const names = report === null ? parsed : null;
+  const held =
+    files.data === undefined || folders.data === undefined || (parsed?.blockers.length ?? 0) > 0;
   // Jaringan komputer tidak ada di config.QC dan tidak ditebak: admin wajib mengisinya (keputusan pemilik 2026-11-28).
   const [computerIp, setComputerIp] = useState('');
   const [prefix, setPrefix] = useState('');
@@ -125,7 +143,11 @@ export function ImportPage({ onCancel }: ImportPageProps) {
     );
     if (accepted.length === 0) return;
     const read = await Promise.all(
-      accepted.map(async (file) => ({ path: file.name, text: await file.text() })),
+      accepted.map(async (file) => ({
+        path: file.name,
+        text: await file.text(),
+        head: new Uint8Array(await file.slice(0, 64).arrayBuffer()),
+      })),
     );
     // Pilihan berikutnya MENAMBAH: dialog berkas hanya dapat memilih satu folder sekali jalan.
     setGroups((previous) => [...previous, { id: nextGroupId.current++, files: read }]);
@@ -153,7 +175,7 @@ export function ImportPage({ onCancel }: ImportPageProps) {
   }, [request]);
 
   const submit = async () => {
-    if (!request || !networkCheck.ok || !brandsReady || sameBrand || busy) return;
+    if (!request || !networkCheck.ok || !brandsReady || sameBrand || held || busy) return;
     const parts = splitImport(withNetwork(request, networkCheck.network));
     setBusy(true);
     setFailure(null);
@@ -190,7 +212,7 @@ export function ImportPage({ onCancel }: ImportPageProps) {
       busyText="Mengimpor…"
       submitLabel="Impor"
       submitDisabled={
-        request === null || !networkCheck.ok || !brandsReady || sameBrand || report !== null
+        request === null || !networkCheck.ok || !brandsReady || sameBrand || held || report !== null
       }
     >
       <form
@@ -343,6 +365,22 @@ export function ImportPage({ onCancel }: ImportPageProps) {
           </Alert>
         ) : null}
 
+        {files.isLoadingError || folders.isLoadingError ? (
+          <Alert color="destructive">
+            <AlertDescription className="flex flex-wrap items-center gap-2">
+              Daftar berkas draf tidak dapat dimuat, jadi impor belum bisa dijalankan.
+              <ActionButton
+                action="refresh"
+                label="Coba lagi"
+                onClick={() => {
+                  void files.refetch();
+                  void folders.refetch();
+                }}
+              />
+            </AlertDescription>
+          </Alert>
+        ) : null}
+
         {parsed ? (
           <FormSection title="Hasil pembacaan" columns={1}>
             {request ? (
@@ -356,6 +394,28 @@ export function ImportPage({ onCancel }: ImportPageProps) {
                   <li key={folder}>{`${folder}: ${count} skrip`}</li>
                 ))}
               </ul>
+            ) : null}
+            {names && names.blockers.length > 0 ? (
+              <Alert color="destructive">
+                <AlertDescription>
+                  <p className="font-medium">
+                    Impor ditahan sampai hal ini dibereskan di config.QC atau di draf:
+                  </p>
+                  <MessageList items={names.blockers.map((text) => ({ text }))} />
+                </AlertDescription>
+              </Alert>
+            ) : null}
+            {names && names.renames.length > 0 ? (
+              <Alert color="info">
+                <AlertDescription>
+                  <p className="font-medium">
+                    Nama berikut disesuaikan (hanya huruf, angka, titik, _ dan -):
+                  </p>
+                  <MessageList
+                    items={names.renames.map(({ from, to }) => ({ text: `${from} → ${to}` }))}
+                  />
+                </AlertDescription>
+              </Alert>
             ) : null}
             {parsed.problems.length > 0 ? (
               <Alert color={request ? 'warning' : 'destructive'}>

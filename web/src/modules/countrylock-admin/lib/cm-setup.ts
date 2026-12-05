@@ -13,10 +13,12 @@ import {
   EditorView,
   highlightActiveLine,
   highlightActiveLineGutter,
+  highlightSpecialChars,
   keymap,
   lineNumbers,
 } from '@codemirror/view';
 import { tags } from '@lezer/highlight';
+import { hiddenCharPattern } from '@shared/countrylock-bundle';
 import type { CodeLanguage } from './language';
 
 /** Penyorot skrip RouterOS (`.rsc`): komentar `#`, string, variabel `$x`, `{placeholder}`, jalur menu `/ip ...`, `kunci=`. */
@@ -95,6 +97,8 @@ export function baseExtensions(language: CodeLanguage, readOnly: boolean): Exten
     syntaxHighlighting(highlightStyle),
     languageExtension(language),
     lineNumbers(),
+    // Karakter tersembunyi tampil sebagai tanda, juga pada skrip yang sudah tersimpan (spek 2026-12-04 §7.10).
+    highlightSpecialChars({ addSpecialChars: hiddenCharPattern() }),
     EditorView.lineWrapping,
     EditorView.editable.of(!readOnly),
     ...(readOnly ? [EditorView.contentAttributes.of({ 'aria-readonly': 'true' })] : []),

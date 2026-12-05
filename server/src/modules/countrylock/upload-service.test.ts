@@ -1,18 +1,26 @@
 import { beforeEach, describe, expect, test } from 'bun:test';
+import { seedClBinaryFile } from '@server-test/countrylock-files';
 import { createTestEnv, type TestEnv } from '@server-test/test-env';
-import { CL_BINARY_MAX_BYTES, CL_CHUNK_BYTES, CL_FILES_MAX } from '@shared/countrylock-bundle';
+import {
+  CL_BINARY_MAX_BYTES,
+  CL_CHUNK_BYTES,
+  CL_FILES_MAX,
+  CL_NAME_MESSAGE,
+} from '@shared/countrylock-bundle';
 import { openBlob } from './blob-store';
-import { clFileHistory, listClFiles } from './files-service';
+import { clFileHistory, listClFiles, removeClFile, saveClFile } from './files-service';
 import { sha256Hex } from './hash';
 import { sweepCountryLockUploads } from './sweep';
 import {
   finishClUpload,
   putClUploadChunk,
   startClUpload,
+  UPLOAD_TARGET_GONE,
   validateChunkClUpload,
   validateFinishClUpload,
   validateStartClUpload,
 } from './upload-service';
+import { validateSaveClFile } from './validate';
 
 let env: TestEnv;
 const OWNER = { email: 'admin@gmail.com' };
@@ -320,5 +328,129 @@ describe('sweepCountryLockUploads', () => {
     }>();
     expect(chunks.results.map((row) => row.upload_id)).toEqual([fresh.uploadId]);
     expect((await errorOf(chunk(old.uploadId, 1, DATA.slice(4, 8)))).code).toBe('NOT_FOUND');
+  });
+});
+
+describe('aturan nama berkas baru pada unggahan (spek 2026-12-04 §5)', () => {
+  async function send(path: string, bytes: Uint8Array) {
+    const session = await start(path, bytes, OWNER, 64);
+    await chunk(session.uploadId, 0, bytes);
+    return session.uploadId;
+  }
+
+  /** Berkas biner lama bernama melanggar: diunggah dengan nama sah lalu jalurnya ditulis langsung ke basis data. */
+  async function legacyBinary(path: string) {
+    const file = await finish(await send('lama.npk', DATA));
+    await env.DB.prepare('UPDATE cl_files SET path = ?, path_key = ? WHERE id = ?')
+      .bind(path, path.toLowerCase(), file.id)
+      .run();
+    return file.id;
+  }
+
+  test('sesi unggah berkas baru bernama "a b.npk" ditolak VALIDATION', async () => {
+    const failure = await errorOf(start('a b.npk', DATA));
+    expect(failure.code).toBe('VALIDATION');
+    expect(failure.message).toBe(CL_NAME_MESSAGE);
+    const rows = await env.DB.prepare('SELECT COUNT(*) AS n FROM cl_uploads').first<{
+      n: number;
+    }>();
+    expect(Number(rows?.n)).toBe(0);
+  });
+
+  test('berkas lama bernama melanggar masih bisa diunggah gantinya', async () => {
+    const id = await legacyBinary('a b.npk');
+    const next = Uint8Array.from([0, 7, 7]);
+    const updated = await finish(await send('a b.npk', next));
+    expect(updated).toMatchObject({ id, headRev: 2, path: 'a b.npk' });
+  });
+
+  test('berkas lama dihapus sebelum selesai: tidak lahir berkas baru bernama melanggar', async () => {
+    const id = await legacyBinary('a b.npk');
+    const session = await send('a b.npk', Uint8Array.from([0, 8, 8]));
+    await removeClFile(env, { id }, OWNER);
+    expect(await errorOf(finish(session))).toMatchObject({
+      code: 'CONFLICT',
+      message: UPLOAD_TARGET_GONE,
+    });
+    expect(await listClFiles(env)).toEqual([]);
+  });
+});
+
+describe('berkas yang ditolak pada unggahan (spek 2026-12-04 §7.8)', () => {
+  const PDF = new TextEncoder().encode('%PDF-1.7\n\u0000isi');
+
+  async function send(path: string, bytes: Uint8Array) {
+    const session = await start(path, bytes, OWNER, 64);
+    await chunk(session.uploadId, 0, bytes);
+    return session.uploadId;
+  }
+
+  const sessionStates = async () =>
+    (await env.DB.prepare('SELECT state FROM cl_uploads').all<{ state: string }>()).results.map(
+      (row) => row.state,
+    );
+
+  test('mulai unggah berkas baru bernama terlarang ditolak, tanpa sesi', async () => {
+    for (const [path, reason] of [
+      ['foto.png', 'berkas gambar .png'],
+      ['hotspot/._boot.cfg', 'berkas sistem komputer'],
+    ] as const) {
+      const error = await errorOf(start(path, DATA));
+      expect(error.code).toBe('VALIDATION');
+      expect(error.message).toBe(`Berkas ditolak: ${reason}`);
+    }
+    expect(await sessionStates()).toEqual([]);
+  });
+
+  test('selesai unggah berisi PDF berekstensi .cfg ditolak dan sesinya dibatalkan', async () => {
+    const id = await send('dokumen.cfg', PDF);
+    const error = await errorOf(finish(id));
+    expect(error.code).toBe('VALIDATION');
+    expect(error.message).toBe('Berkas ditolak: isinya PDF');
+    expect(await sessionStates()).toEqual(['aborted']);
+    expect(await listClFiles(env)).toEqual([]);
+    expect(driveUploads()).toHaveLength(0);
+  });
+
+  test('mengganti isi dengan isi terlarang ditolak; revisi lama bertahan', async () => {
+    const file = await finish(await send('a.npk', DATA));
+    expect((await errorOf(finish(await send('a.npk', PDF)))).message).toBe(
+      'Berkas ditolak: isinya PDF',
+    );
+    expect(await clFileHistory(env, { id: file.id })).toHaveLength(1);
+  });
+
+  test('mengganti isi berkas lama yang namanya terlarang tetap boleh', async () => {
+    const file = await finish(await send('lama.npk', DATA));
+    await env.DB.prepare('UPDATE cl_files SET path = ?, path_key = ? WHERE id = ?')
+      .bind('lama.png', 'lama.png', file.id)
+      .run();
+    const updated = await finish(await send('lama.png', Uint8Array.from([0, 9, 9])));
+    expect(updated).toMatchObject({ id: file.id, headRev: 2, path: 'lama.png' });
+  });
+
+  test('isi yang sama dengan revisi tersimpan bukan isi baru: tetap no-op walau terlarang', async () => {
+    const id = await seedClBinaryFile(env, { path: 'lama.bin', revisions: [PDF] });
+    expect(await finish(await send('lama.bin', PDF))).toMatchObject({ id, headRev: 1 });
+  });
+});
+
+describe('jalur yang sudah dipakai berkas area lain', () => {
+  const MESSAGE = 'Nama sudah dipakai di area Komputer';
+  const saveScript = (path: string) =>
+    saveClFile(env, validateSaveClFile({ path, role: 'script', text: ':put 1' }), OWNER);
+
+  test('mulai unggah ditolak VALIDATION dengan nama areanya', async () => {
+    await saveScript('M/a.rsc');
+    const error = await errorOf(start('m/A.rsc', Uint8Array.from([0, 1])));
+    expect(error).toMatchObject({ code: 'VALIDATION', message: MESSAGE });
+  });
+
+  test('berkas komputer yang dibuat di antara mulai dan selesai: CONFLICT dengan nama areanya', async () => {
+    const bytes = Uint8Array.from([0, 1]);
+    const { uploadId } = await start('M/b.rsc', bytes, OWNER, 4);
+    await chunk(uploadId, 0, bytes);
+    await saveScript('M/b.rsc');
+    expect(await errorOf(finish(uploadId))).toMatchObject({ code: 'CONFLICT', message: MESSAGE });
   });
 });
