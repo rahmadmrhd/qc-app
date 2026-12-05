@@ -5,7 +5,6 @@ import {
   pathKey,
   validateNewClPath,
 } from '@shared/countrylock-bundle';
-import type { ClOperationTarget } from '@shared/countrylock-operations';
 import { Folder } from 'lucide-react';
 import { useState } from 'react';
 import { ActionButton } from '@/components/action-button';
@@ -13,6 +12,7 @@ import { FieldError } from '@/components/field-error';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
+import type { SelectedSubject } from '../lib/file-selection';
 import {
   AREAS,
   baseNameOf,
@@ -48,10 +48,8 @@ export function foldersOnPath(added: readonly Place[], destination: Place): Plac
 }
 
 export interface DestinationPickerProps {
-  target: ClOperationTarget;
-  /** Area dan jalur sasaran saat ini. */
-  area: FileArea;
-  path: string;
+  /** Berkas dan folder yang dipindah, beserta tempatnya sekarang. */
+  subjects: readonly SelectedSubject[];
   files: readonly ClFileDto[];
   folders: readonly ClFolderDto[];
   picked: Place | null;
@@ -67,9 +65,7 @@ export interface DestinationPickerProps {
  * dipilih; alasannya tertulis di barisnya.
  */
 export function DestinationPicker({
-  target,
-  area,
-  path,
+  subjects,
   files,
   folders,
   picked,
@@ -80,19 +76,24 @@ export function DestinationPicker({
   const [creating, setCreating] = useState<(Place & { value: string }) | null>(null);
   const [error, setError] = useState<string | null>(null);
   /** Sasaran memuat berkas biner, yang tidak dapat masuk area Komputer. */
-  const binary = (
-    target.kind === 'file'
-      ? files.filter((file) => file.id === target.id)
-      : filesUnder(files, area, path)
-  ).some((file) => file.kind === 'binary');
+  const binary = subjects
+    .flatMap(({ target, area, path }) =>
+      target.kind === 'file'
+        ? files.filter((file) => file.id === target.id)
+        : filesUnder(files, area, path),
+    )
+    .some((file) => file.kind === 'binary');
   const addedIn = (place: FileArea) =>
     added.filter((item) => item.area === place).map((item) => item.path);
 
   const isMoved = (place: Place) =>
-    target.kind === 'folder' &&
-    place.area === area &&
     place.path !== '' &&
-    isUnder(pathKey(place.path), pathKey(path));
+    subjects.some(
+      ({ target, area, path }) =>
+        target.kind === 'folder' &&
+        place.area === area &&
+        isUnder(pathKey(place.path), pathKey(path)),
+    );
   const blockedReason = (place: Place): string => {
     if (isMoved(place)) return 'folder yang dipindah';
     return place.area === 'computer' && binary ? 'Komputer hanya berisi teks' : '';
@@ -100,7 +101,9 @@ export function DestinationPicker({
   const reasonOf = (place: Place): string => {
     const blocked = blockedReason(place);
     if (blocked !== '') return blocked;
-    const current = place.area === area && pathKey(place.path) === pathKey(folderOf(path));
+    const current = subjects.every(
+      ({ area, path }) => place.area === area && pathKey(place.path) === pathKey(folderOf(path)),
+    );
     return current ? 'lokasi sekarang' : '';
   };
 
