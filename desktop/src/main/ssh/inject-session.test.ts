@@ -4,6 +4,7 @@
 import { randomBytes } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import { renderScript, secretForms } from '@countrylock/script-template';
+import { INJECT_LINE_MESSAGES } from '@shared/countrylock-inject-lines';
 import { Client } from 'ssh2';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import {
@@ -605,6 +606,22 @@ describe('runInjectDetailed exec', () => {
     expect(run.progress).toHaveLength(1);
     expect(run.progress[0]?.stage).toBe('failed');
     expect(run.progress[0]?.message).toMatch(/^Skrip tidak dapat dikirim: baris 1: /);
+  });
+
+  test.each([
+    ['ubiquiti', '# hanya komentar\n\nexport A=1'],
+    ['mikrotik', '# kosong\n/quit'],
+  ] as const)('skrip tanpa perintah (%s) ditolak tanpa menunjuk baris', async (driver, script) => {
+    const connect = vi.spyOn(Client.prototype, 'connect');
+    const run = start({ port: 1 }, driver, script);
+    expect(await run.outcome).toEqual({ ok: false, reason: 'script-rejected' });
+    expect(connect).not.toHaveBeenCalled();
+    expect(run.progress).toEqual([
+      {
+        stage: 'failed',
+        message: `Skrip tidak dapat dikirim: ${INJECT_LINE_MESSAGES.SCRIPT_EMPTY}`,
+      },
+    ]);
   });
 
   test('sandi sambungan kosong dapat dipakai (router bersandi kosong)', async () => {

@@ -17,6 +17,7 @@ import {
   formatInjectIssue,
   type InjectCommand,
   type InjectLineIssue,
+  isWholeScriptIssue,
   prepareInjectScript,
 } from '@shared/countrylock-inject-lines';
 import { Client, type ClientChannel } from 'ssh2';
@@ -251,7 +252,9 @@ export async function runInjectDetailed(opts: InjectOptions): Promise<InjectOutc
   const prepared = prepareInjectScript(opts.script, opts.driver);
   if (!prepared.ok) {
     const issue = prepared.issues[0] as InjectLineIssue;
-    return finish(false, 'script-rejected', 'failed', formatInjectIssue(issue), issue.line);
+    // Temuan tentang seluruh skrip (mis. tanpa perintah) tidak menunjuk baris mana pun.
+    const line = isWholeScriptIssue(issue) ? undefined : issue.line;
+    return finish(false, 'script-rejected', 'failed', formatInjectIssue(issue), line);
   }
 
   // Keadaan bersama untuk pendengar peristiwa dan loop utama.

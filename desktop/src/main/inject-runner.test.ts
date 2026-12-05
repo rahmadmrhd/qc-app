@@ -169,6 +169,19 @@ describe('createInjectRunner', () => {
     expect(deps.runInject).not.toHaveBeenCalled();
   });
 
+  test('skrip tanpa perintah ditolak dengan pesan tanpa nomor baris', async () => {
+    installBundle({ scripts: { [UBIQUITI_SCRIPT_PATH]: '# kosong\n' } });
+    const { deps, runner } = setup();
+    const result = await runner.run(input(), new AbortController().signal);
+    expect(result).toEqual({
+      ok: false,
+      stage: 'failed',
+      message: `Skrip tidak dapat dikirim: ${INJECT_LINE_MESSAGES.SCRIPT_EMPTY}`,
+    });
+    expect(result.message).not.toMatch(/baris 1/i);
+    expect(deps.runInject).not.toHaveBeenCalled();
+  });
+
   test('17 skrip contoh mentah lolos pra-periksa runner dan sampai ke pengirim', async () => {
     const root = fileURLToPath(
       new URL('../../../countrylock/fixtures/country-lock2/', import.meta.url),
