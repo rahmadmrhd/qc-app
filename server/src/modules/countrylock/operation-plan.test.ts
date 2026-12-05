@@ -501,27 +501,21 @@ describe('folder', () => {
     );
     expect(plan.preview.blockers).toEqual([]);
     expect(updates(plan)).toEqual(['s1:script:OS/baru/a.rsc']);
-    expect(creates(plan)).toEqual(['computer:OS/baru', 'router:lain', 'router:lain/dalam']);
+    expect(creates(plan)).toEqual(['computer:OS/baru']);
   });
 
-  test('folder baru yang namanya tak sah atau sama dengan berkas = penghalang', () => {
+  test.each([
+    ['c d', CL_NAME_MESSAGE],
+    ['x.rsc', 'Jalur bentrok dengan berkas atau folder lain'],
+    ['settings.json', CL_SETTINGS_FOLDER_MESSAGE],
+  ])('folder baru di jalur tujuan yang tak boleh dibuat (%s) = penghalang', (path, message) => {
     const plan = planClOperation(
       state([script('s1', 'a.rsc'), script('s2', 'x.rsc')]),
-      move(aFile('s1'), 'computer', 'b.rsc', {
-        createFolders: [
-          { area: 'computer', path: 'c d' },
-          { area: 'router', path: 'x.rsc' },
-          { area: 'router', path: 'settings.json' },
-        ],
+      move(aFile('s1'), 'computer', `${path}/b.rsc`, {
+        createFolders: [{ area: 'computer', path }],
       }),
     );
-    expect([...plan.preview.blockers].sort()).toEqual(
-      [
-        `c d: ${CL_NAME_MESSAGE}`,
-        `settings.json: ${CL_SETTINGS_FOLDER_MESSAGE}`,
-        'x.rsc: Jalur bentrok dengan berkas atau folder lain',
-      ].sort(),
-    );
+    expect(plan.preview.blockers).toContain(`${path}: ${message}`);
     expectNoChanges(plan);
   });
 });
@@ -631,7 +625,7 @@ describe('bagian nama yang diperiksa (spek §5.2)', () => {
 describe('batas folder (spek §7.1)', () => {
   const full = (extra: PlanFile[] = [], count = CL_FOLDERS_MAX) =>
     state(
-      [script('s1', 'a.rsc'), ...extra],
+      [script('s1', 'a.rsc'), script('g1', 'g/b.rsc'), ...extra],
       Array.from({ length: count }, (_, index) => folder(`d${index}`, 'computer', `f${index}`)),
     );
 
@@ -639,11 +633,15 @@ describe('batas folder (spek §7.1)', () => {
     ['pindah ke folder baru', move(aFile('s1'), 'computer', 'baru/a.rsc')],
     [
       'folder baru dari pemilih pohon',
-      move(aFile('s1'), 'computer', 'b.rsc', { createFolders: [{ area: 'router', path: 'q' }] }),
+      move(aFile('s1'), 'computer', 'q/a.rsc', {
+        createFolders: [{ area: 'computer', path: 'q' }],
+      }),
     ],
     [
-      'folder baru tanpa perpindahan',
-      move(aFile('s1'), 'computer', 'a.rsc', { createFolders: [{ area: 'router', path: 'q' }] }),
+      'folder induk tersirat yang diminta tanpa perpindahan',
+      move(aFile('g1'), 'computer', 'g/b.rsc', {
+        createFolders: [{ area: 'computer', path: 'g' }],
+      }),
     ],
     ['rename folder ke tempat berinduk baru', move(aFolder('computer', 'f0'), 'computer', 'x/f0')],
   ])('%s melewati batas = penghalang', (_name, operation) => {
@@ -667,11 +665,14 @@ describe('batas folder (spek §7.1)', () => {
 
 describe('penghalang nama', () => {
   test('folder baru yang jalurnya berkas = penghalang, juga tanpa perpindahan', () => {
-    const files = [script('s1', 'a.rsc'), script('s2', 'x.rsc')];
-    for (const path of ['x.rsc', 'a.rsc/dalam']) {
+    for (const path of ['x.rsc', 'x.rsc/dalam']) {
+      // Berkas lama: `x.rsc` berkas sekaligus awalan jalur berkas lain.
+      const files = [script('s1', `${path}/a.rsc`), script('s2', 'x.rsc')];
       const plan = planClOperation(
         state(files),
-        move(aFile('s1'), 'computer', 'a.rsc', { createFolders: [{ area: 'router', path }] }),
+        move(aFile('s1'), 'computer', `${path}/a.rsc`, {
+          createFolders: [{ area: 'computer', path }],
+        }),
       );
       expect(plan.preview.blockers).toEqual([
         `${path}: Jalur bentrok dengan berkas atau folder lain`,
@@ -796,7 +797,7 @@ describe('bentrok berkas', () => {
     expectNoChanges(plan);
   });
 
-  test('Nama otomatis melewati folder baru dari pemilih pohon', () => {
+  test('folder baru di luar jalur tujuan tidak memengaruhi Nama otomatis', () => {
     const plan = planClOperation(
       state(files(), folders()),
       move(aFile('r1'), 'router', 'b.cfg', {
@@ -808,7 +809,8 @@ describe('bentrok berkas', () => {
       }),
     );
     expect(plan.preview.blockers).toEqual([]);
-    expect(plan.preview.clashes[0]?.renamedTo).toBe('b-4.cfg');
+    expect(plan.preview.clashes[0]?.renamedTo).toBe('b-2.cfg');
+    expect(creates(plan)).toEqual([]);
   });
 
   test('Nama otomatis atas nama lama yang terlarang atau melanggar diizinkan', () => {
@@ -991,12 +993,12 @@ describe('bentrok folder', () => {
     expect(creates(plan)).toEqual([]);
   });
 
-  test('Nama otomatis untuk folder melewati folder baru dari pemilih pohon', () => {
+  test('entri folder baru yang menyamai nama otomatis folder sasaran tidak mengubah hasil', () => {
     const plan = planClOperation(
       merged(),
       op({ onFolderClash: 'rename', createFolders: [{ area: 'router', path: 'tujuan-2' }] }),
     );
-    expect(plan.preview.folderClash?.renamedTo).toBe('tujuan-3');
+    expect(plan).toEqual(planClOperation(merged(), op({ onFolderClash: 'rename' })));
   });
 
   test('Gabungkan ditolak bila jalurnya dipakai berkas', () => {
@@ -1029,6 +1031,110 @@ describe('bentrok folder', () => {
       'tujuan/y: Jalur bentrok dengan berkas atau folder lain',
     );
     expectNoChanges(plan);
+  });
+});
+
+describe('folder baru dari pemilih pohon hanya yang di jalur tujuan (spek §7.2)', () => {
+  const into = (area: ClArea, path: string) => ({ area, path });
+
+  test('entri lain diabaikan seluruhnya: area lain, saudara, anak, nama tak sah, dan batas folder', () => {
+    const full = state(
+      [script('s1', 'a.rsc'), script('s2', 'x.rsc')],
+      Array.from({ length: CL_FOLDERS_MAX }, (_, i) => folder(`d${i}`, 'computer', `f${i}`)),
+    );
+    const ignored = [
+      into('router', 'f0'),
+      into('computer', 'lepas'),
+      into('computer', 'f0/anak'),
+      into('computer', 'f0/a.rsc'),
+      into('computer', 'c d'),
+      into('router', 'x.rsc'),
+      into('router', 'settings.json'),
+    ];
+    for (const toPath of ['f0/a.rsc', 'a.rsc']) {
+      const plan = planClOperation(
+        full,
+        move(aFile('s1'), 'computer', toPath, { createFolders: ignored }),
+      );
+      expect(plan).toEqual(planClOperation(full, move(aFile('s1'), 'computer', toPath)));
+      expect(plan.preview.blockers).toEqual([]);
+      expect(creates(plan)).toEqual([]);
+    }
+  });
+
+  test('induk bertingkat diterima tanpa beda huruf besar/kecil, dan penulisannya dipakai', () => {
+    const plan = planClOperation(
+      state([script('s1', 'a.rsc')]),
+      move(aFile('s1'), 'computer', 'baru/dalam/a.rsc', {
+        createFolders: [into('computer', 'BARU'), into('computer', 'baru/Dalam')],
+      }),
+    );
+    expect(plan.preview.blockers).toEqual([]);
+    expect(creates(plan)).toEqual(['computer:BARU', 'computer:BARU/Dalam']);
+    expect(updates(plan)).toEqual(['s1:script:BARU/Dalam/a.rsc']);
+  });
+
+  /** `wadah` hanya tersirat di jalur berkas, jadi pemilih lain dapat mengirimnya sebagai folder baru. */
+  const implicit = () =>
+    state(
+      [router('r1', 'asal/x.cfg', 'x'), router('r2', 'wadah/asal/y.cfg', 'y')],
+      [folder('d1', 'router', 'asal')],
+    );
+
+  test.each([
+    ['merge', 'Wadah/asal/x.cfg'],
+    ['rename', 'Wadah/asal-2/x.cfg'],
+  ] as const)(
+    'pindah folder dengan bentrok (%s): induk jalur akhir tetap diterima',
+    (choice, to) => {
+      const plan = planClOperation(
+        implicit(),
+        move(aFolder('router', 'asal'), 'router', 'Wadah/asal', {
+          onFolderClash: choice,
+          createFolders: [into('router', 'Wadah')],
+        }),
+      );
+      expect(plan.preview.blockers).toEqual([]);
+      expect(updates(plan)).toEqual([`r1:router:${to}`]);
+      expect(creates(plan)).toEqual(['router:Wadah']);
+    },
+  );
+
+  test('pindah folder ke folder baru yang dipilih: induknya dibuat, folder sasaran memakai barisnya', () => {
+    const plan = planClOperation(
+      implicit(),
+      move(aFolder('router', 'asal'), 'router', 'Baru/Dalam/asal', {
+        createFolders: [into('router', 'Baru'), into('router', 'Baru/Dalam')],
+      }),
+    );
+    expect(plan.preview.blockers).toEqual([]);
+    expect(creates(plan)).toEqual(['router:Baru', 'router:Baru/Dalam']);
+    expect(moves(plan)).toEqual(['d1:router:Baru/Dalam/asal']);
+  });
+
+  test('berkas dengan Nama otomatis: induknya tetap diterima', () => {
+    const plan = planClOperation(
+      state([router('r1', 'a.cfg', 'x'), router('r2', 'wadah/a.cfg', 'y')]),
+      move(aFile('r1'), 'router', 'wadah/a.cfg', {
+        onFileClash: { r1: 'rename' },
+        createFolders: [into('router', 'WADAH')],
+      }),
+    );
+    expect(plan.preview.blockers).toEqual([]);
+    expect(updates(plan)).toEqual(['r1:router:WADAH/a-2.cfg']);
+    expect(creates(plan)).toEqual(['router:WADAH']);
+  });
+
+  test('tanpa perpindahan: hanya induk jalur sekarang yang dapat diminta', () => {
+    const plan = planClOperation(
+      state([script('s1', 'g/a.rsc')]),
+      move(aFile('s1'), 'computer', 'g/a.rsc', {
+        createFolders: [into('computer', 'g'), into('computer', 'lepas'), into('router', 'g')],
+      }),
+    );
+    expect(plan.preview.blockers).toEqual([]);
+    expect(creates(plan)).toEqual(['computer:g']);
+    expect(plan.fileUpdates).toEqual([]);
   });
 });
 

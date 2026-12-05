@@ -24,7 +24,7 @@ import {
   validateApplyClOperation,
   validateClOperation,
 } from './operations-service';
-import { draftFingerprint, draftGuardStmts } from './repo';
+import { draftFingerprint, draftGuardStmts, ensureFolderStmts } from './repo';
 import { validateSaveClFile } from './validate';
 
 let env: TestEnv;
@@ -285,18 +285,22 @@ describe('penerapan', () => {
     expect((await getClFile(env, { id: first.id })).removed).toBe(true);
   });
 
-  test('folder baru dari pemilih pohon ikut dibuat', async () => {
+  test('folder baru dari pemilih pohon: hanya yang di jalur tujuan dibuat dan diaudit', async () => {
     const file = await save('a.rsc', 'script');
-    await run(
-      move(aFile(file.id), 'computer', 'baru/a.rsc', {
-        createFolders: [
-          { area: 'computer', path: 'baru' },
-          { area: 'router', path: 'lain/dalam' },
-        ],
-      }),
-    );
-    expect(await folders()).toEqual(['computer:baru', 'router:lain', 'router:lain/dalam']);
+    const operation = move(aFile(file.id), 'computer', 'baru/a.rsc', {
+      createFolders: [
+        { area: 'computer', path: 'baru' },
+        { area: 'computer', path: 'lepas' },
+        { area: 'router', path: 'lain/dalam' },
+      ],
+    });
+    await run(operation);
+    expect(await folders()).toEqual(['computer:baru']);
     expect(await paths()).toEqual(['script:baru/a.rsc']);
+    const audit = await env.DB.prepare(
+      "SELECT target FROM audit_log WHERE action = 'countrylock.folder_create' ORDER BY id",
+    ).all<{ target: string }>();
+    expect(audit.results.map((row) => row.target)).toEqual(['baru']);
   });
 
   test('berkas lama bernama melanggar dapat diganti nama', async () => {
@@ -385,12 +389,14 @@ describe('penolakan tanpa perubahan', () => {
   });
 
   test('folder baru yang jalurnya berkas, tanpa perpindahan, ditolak VALIDATION (bukan basi)', async () => {
-    const file = await save('a.rsc', 'script');
-    const operation = move(aFile(file.id), 'computer', 'a.rsc', {
-      createFolders: [{ area: 'router', path: 'a.rsc' }],
+    // Berkas lama: `x` berkas sekaligus awalan jalur berkas lain.
+    await seedClFile(env, { path: 'x', role: 'script', text: 'x' });
+    const id = await seedClFile(env, { path: 'x/a.rsc', role: 'script', text: 'a' });
+    const operation = move(aFile(id), 'computer', 'x/a.rsc', {
+      createFolders: [{ area: 'computer', path: 'x' }],
     });
     const shown = await preview(operation);
-    expect(shown.blockers).toEqual(['a.rsc: Jalur bentrok dengan berkas atau folder lain']);
+    expect(shown.blockers).toEqual(['x: Jalur bentrok dengan berkas atau folder lain']);
     expect(await errorOf(apply(operation, shown.token))).toMatchObject({ code: 'VALIDATION' });
   });
 
@@ -507,11 +513,16 @@ describe('folder: id, audit, dan batas', () => {
 
   test('melewati batas folder: penghalang di pratinjau dan VALIDATION di penerapan', async () => {
     const file = await save('a.rsc', 'script');
-    for (let index = 0; index < CL_FOLDERS_MAX; index += 1) await mkdir('computer', `f${index}`);
+    // Berkas lama yang folder induknya tak punya baris.
+    const implicit = await seedClFile(env, { path: 'g/b.rsc', role: 'script', text: 'b' });
+    // Disisipkan sekaligus: dibuat satu per satu lewat layanan memakan hampir seluruh batas waktu tes.
+    const names = Array.from({ length: CL_FOLDERS_MAX }, (_, index) => `f${index}`);
+    const now = new Date(env.clock.now()).toISOString();
+    await env.DB.batch(ensureFolderStmts(env.DB, 'computer', names, now));
     for (const operation of [
       move(aFile(file.id), 'computer', 'baru/a.rsc'),
-      move(aFile(file.id), 'computer', 'a.rsc', {
-        createFolders: [{ area: 'router', path: 'q' }],
+      move(aFile(implicit), 'computer', 'g/b.rsc', {
+        createFolders: [{ area: 'computer', path: 'g' }],
       }),
     ]) {
       const shown = await preview(operation);

@@ -53,7 +53,7 @@ export type ClOperation =
       onFolderClash?: 'merge' | 'rename';
       /** Kunci = id berkas yang dipindah. */
       onFileClash?: Record<string, ClFileClashChoice>;
-      /** Folder baru dari pemilih pohon; ikut dibuat saat diterapkan. */
+      /** Folder baru dari pemilih pohon. Hanya induk `toPath` di `toArea` yang ikut dibuat; yang lain diabaikan. */
       createFolders?: { area: ClArea; path: string }[];
     }
   | { type: 'delete'; target: ClOperationTarget };

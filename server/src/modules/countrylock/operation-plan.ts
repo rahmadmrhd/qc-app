@@ -457,17 +457,15 @@ function planMove(state: ClPlanState, target: Target, operation: MoveOperation):
     );
   };
 
-  // Folder baru dari pemilih pohon, dibuat lebih dulu agar tujuan mengikuti penulisannya.
-  const requested = [...(operation.createFolders ?? [])].sort(
-    (a, b) => compareText(a.area, b.area) || compareText(a.path, b.path),
-  );
+  // Folder baru dari pemilih pohon: hanya induk jalur tujuan di area tujuan yang dipakai, entri lain diabaikan
+  // seluruhnya (spek §7.2). Folder sasarannya sendiri dibuat oleh pemindahannya, dan gabung atau Nama otomatis hanya
+  // mengubah bagian terakhir jalur, jadi induknya tetap. Dibuat lebih dulu agar tujuan mengikuti penulisannya.
+  const onDestination = new Set(parentFolders(toPath).map(pathKey));
+  const requested = (operation.createFolders ?? [])
+    .filter((folder) => folder.area === toArea && onDestination.has(pathKey(folder.path)))
+    .sort((a, b) => compareText(a.path, b.path));
   const pickedFolders: string[] = [];
   for (const folder of requested) {
-    const key = pathKey(folder.path);
-    if (root !== null && root.area === folder.area && (key === rootKey || isUnder(key, rootKey))) {
-      blockers.push(INTO_ITSELF_BLOCKER);
-      continue;
-    }
     const cased = applyFolderCasing(folder.path, known[folder.area]);
     const segments = cased.split('/');
     const problem =
@@ -547,7 +545,7 @@ function planMove(state: ClPlanState, target: Target, operation: MoveOperation):
         cased,
         (candidate) => {
           const other = pathKey(candidate);
-          return fileByKey.has(other) || folderKeys[toArea].has(other) || planned(toArea, other);
+          return fileByKey.has(other) || folderKeys[toArea].has(other);
         },
         true,
       );
