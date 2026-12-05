@@ -3,6 +3,7 @@
 // pengaturan berskema 2 (profil per Merk), validasi draf sebelum terbit, dan bentuk string kanonik hash. Murni: tanpa `node:*`,
 // `crypto`, DOM, atau `fetch`; sha256 dihitung pemanggil (server, web, desktop), modul ini hanya membentuk stringnya.
 
+import { isWholeScriptIssue, prepareInjectScript } from './countrylock-inject-lines';
 import { normalizeKey } from './items';
 import { BIDI_RANGES, hasControlChars } from './text';
 
@@ -681,6 +682,67 @@ export function scriptIssues(
   return issues;
 }
 
+/**
+ * Cara inject tiap skrip yang dipakai firmware, menurut profil Merk di `settings.json`: kunci = `pathKey(scriptPath)`,
+ * nilai = driver unik berurutan tetap. Firmware tanpa skrip atau profil dilewati; pengaturan tak terbaca = kosong.
+ */
+export function scriptDriversOf(
+  files: readonly ClDraftFile[],
+  firmwares: readonly ClFirmwareRef[],
+): Record<string, ClDriver[]> {
+  const document = files.find((file) => pathKey(file.path) === pathKey(SETTINGS_PATH));
+  if (document?.role !== 'settings' || document.text === undefined) return {};
+  const parsed = parseSettingsLenient(document.text);
+  if (!parsed.ok) return {};
+  const used = new Map<string, Set<ClDriver>>();
+  for (const firmware of firmwares) {
+    const driver = driverOf(parsed.settings, firmware.brandId);
+    if (firmware.scriptPath === null || driver === null) continue;
+    const key = pathKey(firmware.scriptPath);
+    used.set(key, (used.get(key) ?? new Set()).add(driver));
+  }
+  return Object.fromEntries(
+    [...used].map(([key, drivers]) => [key, DRIVERS.filter((driver) => drivers.has(driver))]),
+  );
+}
+
+/** Cara inject skrip di `path` menurut hasil `scriptDriversOf`; kosong bila skrip itu tak dipakai firmware. */
+export function driversOfScript(
+  scriptDrivers: Readonly<Record<string, readonly ClDriver[]>> | undefined,
+  path: string,
+): readonly ClDriver[] {
+  const key = pathKey(path);
+  // Kunci berasal dari nama berkas: nama seperti `constructor` tak boleh membaca properti bawaan objek.
+  return scriptDrivers !== undefined && Object.hasOwn(scriptDrivers, key)
+    ? (scriptDrivers[key] ?? [])
+    : [];
+}
+
+const DRIVER_LABELS: Record<ClDriver, string> = { mikrotik: 'Mikrotik', ubiquiti: 'Ubiquiti' };
+
+/**
+ * Temuan `SCRIPT_NOT_SENDABLE` (error): baris yang tak dapat dikirim satu per satu (`prepareInjectScript`, spek
+ * 2026-12-05 §5.6), satu per baris per cara inject. Satu-satunya pembentuknya, dipakai Terbitkan dan editor web.
+ */
+export function sendableIssues(
+  path: string,
+  text: string,
+  drivers: readonly ClDriver[],
+): ClIssue[] {
+  return drivers.flatMap((driver) => {
+    const result = prepareInjectScript(text, driver);
+    if (result.ok) return [];
+    return result.issues.map(
+      (issue): ClIssue => ({
+        severity: 'error',
+        code: 'SCRIPT_NOT_SENDABLE',
+        path,
+        message: `${isWholeScriptIssue(issue) ? '' : `Baris ${issue.line}: `}${issue.message} (cara inject ${DRIVER_LABELS[driver]})`,
+      }),
+    );
+  });
+}
+
 /** Router jump dan jaringan bundel terbit sebelumnya, pembanding peringatan `ADDRESS_CHANGED` (lihat `readRouterNetwork`). */
 export interface ClPreviousBundle {
   router: ClSettings['router'];
@@ -722,7 +784,8 @@ function addressChanges(
 
 /**
  * Memeriksa draf bundel sebelum terbit. Kode `error` menolak penerbitan: `SETTINGS_MISSING`, `SETTINGS_INVALID`,
- * `SCRIPT_MISSING`, `SCRIPT_HIDDEN_CHAR`, `TEMP_REF_MISSING`, `PLACEHOLDER_UNKNOWN`, `DUPLICATE_PATH_CASE`. Kode `warning` hanya peringatan:
+ * `SCRIPT_MISSING`, `SCRIPT_HIDDEN_CHAR`, `SCRIPT_NOT_SENDABLE` (skrip firmware, menurut cara inject profil Merk-nya),
+ * `TEMP_REF_MISSING`, `PLACEHOLDER_UNKNOWN`, `DUPLICATE_PATH_CASE`. Kode `warning` hanya peringatan:
  * `ORPHAN_ROUTER_FILE`, `ARP_FLUSH_GLOBAL`, `ADDRESS_CHANGED`. Susunan di router jump = susunan di bundel
  * (`<jalur>` menjadi `/temp/<jalur>`), jadi nama dasar yang sama di folder berbeda sah. `previous` (opsional) = pengaturan bundel terbit sebelumnya;
  * bila alamat router, IP komputer, atau nama bridge router berbeda, tiap perbedaan jadi peringatan `ADDRESS_CHANGED`
@@ -878,16 +941,18 @@ export function validateDraft(
     }
   }
 
-  // Isi skrip: placeholder, rujukan /temp, dan ARP flush global (lewat `scriptIssues`).
+  // Isi skrip: placeholder, rujukan /temp, dan ARP flush global (lewat `scriptIssues`), lalu dapat tidaknya dikirim.
   const routerPaths = new Set(
     files.filter((file) => file.role === 'router').map((file) => file.path),
   );
   const referenced = new Set<string>();
+  const scriptDrivers = scriptDriversOf(files, firmwares);
   for (const file of files) {
     if (file.role !== 'script' || file.text === undefined) continue;
     const analysis = analyzeScript(file.text);
     for (const name of analysis.tempRefs) referenced.add(name);
     issues.push(...scriptIssues(file.path, analysis, routerPaths));
+    issues.push(...sendableIssues(file.path, file.text, driversOfScript(scriptDrivers, file.path)));
   }
 
   // Berkas router yang tak dirujuk skrip mana pun.

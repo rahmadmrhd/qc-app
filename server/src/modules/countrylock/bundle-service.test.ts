@@ -127,6 +127,35 @@ describe('clDraft', () => {
   });
 });
 
+describe('skrip yang tak dapat dikirim per baris (spek 2026-12-05 §5.6)', () => {
+  test('draf memuat temuan dan cara inject tiap skrip; Terbitkan ditolak', async () => {
+    await validDraft();
+    expect((await clDraft(env)).scriptDrivers).toEqual({ 'mikrotik/ac.rsc': ['mikrotik'] });
+    await putText('ubiquiti/XW.txt', 'script', 'echo 1\ncat <<EOF');
+    await putFirmware({
+      brandId: brandIdOf('Ubiquiti'),
+      code: 'XW',
+      label: 'XW',
+      scriptPath: 'ubiquiti/XW.txt',
+    });
+    const draft = await clDraft(env);
+    expect(draft.scriptDrivers).toEqual({
+      'mikrotik/ac.rsc': ['mikrotik'],
+      'ubiquiti/xw.txt': ['ubiquiti'],
+    });
+    expect(draft.issues.filter((issue) => issue.severity === 'error')).toEqual([
+      {
+        severity: 'error',
+        code: 'SCRIPT_NOT_SENDABLE',
+        path: 'ubiquiti/XW.txt',
+        message: 'Baris 2: Heredoc (<<) tidak bisa dikirim per baris (cara inject Ubiquiti)',
+      },
+    ]);
+    expect((await errorOf(publish())).code).toBe('CONFLICT');
+    expect(await listClBundles(env)).toEqual([]);
+  });
+});
+
 describe('publishClBundle', () => {
   test('nomor 1 lalu 2; ubah skrip: computerHash beda, routerHash sama; ubah sandi router: routerHash berubah', async () => {
     await validDraft();
@@ -797,6 +826,76 @@ describe('terbit dengan skrip berkarakter tersembunyi (spek 2026-12-04 §7.10)',
       message: 'Baris 2 memuat karakter tersembunyi',
     });
     expect((await errorOf(publish())).code).toBe('CONFLICT');
+  });
+});
+
+describe('aktifkan ulang dan skrip yang tak dapat dikirim (spek 2026-12-05 §5.6)', () => {
+  const SCRIPT = 'echo 1\necho 2';
+
+  /** Bundel 1 memuat skrip Ubiquiti; draf lalu memindahkan Merk itu ke cara inject Mikrotik dan terbit sebagai bundel 2. */
+  async function twoBundles(): Promise<void> {
+    await validDraft();
+    await putText('ubiquiti/XW.txt', 'script', SCRIPT);
+    await putFirmware({
+      brandId: brandIdOf('Ubiquiti'),
+      code: 'XW',
+      label: 'XW',
+      scriptPath: 'ubiquiti/XW.txt',
+    });
+    await publish('satu');
+    await putText(
+      'settings.json',
+      'settings',
+      settingsV2Json(
+        [
+          { brandId: brandIdOf('Mikrotik'), driver: 'mikrotik' },
+          { brandId: brandIdOf('Ubiquiti'), driver: 'mikrotik' },
+        ],
+        { routerPassword: 'rahasia', routerIp: '10.0.0.1' },
+      ),
+    );
+    await putText('ubiquiti/XW.txt', 'script', '/x');
+    await publish('dua');
+  }
+
+  // Data rusak: isi yang diperlukan untuk memeriksa bundel asal hilang atau tak terbaca.
+  test.each([
+    ['settings.json', null, /^settings\.json: isi berkas di bundel ini tidak ditemukan$/],
+    ['settings.json', '{', /^settings\.json: .*bukan JSON/],
+    ['ubiquiti/XW.txt', null, /^ubiquiti\/XW\.txt: isi berkas di bundel ini tidak ditemukan$/],
+  ])(
+    'aktifkan ulang menolak bila isi %s menjadi %j, dengan menyebut berkasnya',
+    async (path, body, message) => {
+      await twoBundles();
+      const source = await clBundleDetail(env, validateGetClBundle({ number: '1' }));
+      const file = source.files.find((entry) => entry.path === path);
+      await env.DB.prepare('UPDATE cl_revisions SET text_body = ? WHERE sha256 = ?')
+        .bind(body, file?.sha256 ?? '')
+        .run();
+      expect(await errorOf(reactivate(1))).toMatchObject({
+        code: 'CONFLICT',
+        message: expect.stringMatching(message),
+      });
+      expect((await listClBundles(env)).map((bundle) => bundle.number)).toEqual([2, 1]);
+    },
+  );
+
+  test('aktifkan ulang memakai pengaturan dan firmware bundel asal, bukan draf', async () => {
+    await twoBundles();
+    expect(await reactivate(1)).toMatchObject({ number: 3, sourceNumber: 1 });
+  });
+
+  test('aktifkan ulang menolak bundel asal yang skripnya tak dapat dikirim, dengan berkas dan baris', async () => {
+    await twoBundles();
+    // Meniru bundel yang terbit sebelum aturan ini.
+    await env.DB.prepare('UPDATE cl_revisions SET text_body = ? WHERE sha256 = ?')
+      .bind('echo 1\ncd /tmp', await sha256Hex(SCRIPT))
+      .run();
+    expect(await errorOf(reactivate(1))).toMatchObject({
+      code: 'CONFLICT',
+      message: expect.stringMatching(/^ubiquiti\/XW\.txt: Baris 2: .*\(cara inject Ubiquiti\)$/),
+    });
+    expect((await listClBundles(env)).map((bundle) => bundle.number)).toEqual([2, 1]);
   });
 });
 

@@ -35,6 +35,7 @@ let files: ClFileDto[];
 let filesFail: boolean;
 let draftIssues: { severity: 'error' | 'warning'; code: string; path?: string; message: string }[];
 let draftFails: boolean;
+let scriptDrivers: Record<string, ('mikrotik' | 'ubiquiti')[]> | undefined;
 
 beforeEach(() => {
   installIntersectionObserver();
@@ -42,6 +43,7 @@ beforeEach(() => {
   filesFail = false;
   draftIssues = [];
   draftFails = false;
+  scriptDrivers = undefined;
   apiMock.mockReset();
   apiMock.mockImplementation(async (id: string) => {
     if (id === 'clFiles.list') {
@@ -50,7 +52,7 @@ beforeEach(() => {
     }
     if (id === 'clBundles.draft') {
       if (draftFails) throw new Error('draf gagal');
-      return { issues: draftIssues };
+      return { issues: draftIssues, scriptDrivers };
     }
     if (id === 'clFolders.list') return [];
     throw new Error(`api tak terduga: ${id}`);
@@ -248,5 +250,50 @@ describe('ScriptPanel', () => {
     expect(screen.getByText('/temp/x.cfg')).toBeTruthy();
     expect(screen.getByText(/Skrip menghapus semua entri ARP/)).toBeTruthy();
     expect(draftCalls()).toBe(before);
+  });
+
+  const KEY = 'mikrotik/mikrotik-ac.txt';
+  const serverIssue = (code: string, message: string) => ({
+    severity: 'error' as const,
+    code,
+    path: PATH,
+    message,
+  });
+
+  test('teks editor yang tak dapat dikirim menampilkan Baris N dan hilang setelah diperbaiki', async () => {
+    scriptDrivers = { [KEY]: ['ubiquiti'] };
+    await renderInRouter(<Harness initial={'echo 1\ncd /tmp'} />);
+    const message = await screen.findByText(
+      /^Baris 2: Hanya mengubah keadaan.*\(cara inject Ubiquiti\)$/,
+    );
+    expect(message.closest('[role="alert"]')?.className).toMatch(/destructive/);
+    fireEvent.change(screen.getByLabelText('editor'), { target: { value: 'cd /tmp && ls' } });
+    await waitFor(() => expect(screen.queryByText(/cara inject/)).toBeNull());
+  });
+
+  test('skrip yang dipakai firmware tetapi belum berisi perintah diberi tahu tanpa nomor baris', async () => {
+    scriptDrivers = { [KEY]: ['ubiquiti'] };
+    await panel('');
+    const message = await screen.findByText(/^Belum ada perintah.*\(cara inject Ubiquiti\)$/);
+    expect(message.closest('[role="alert"]')?.className).toMatch(/destructive/);
+  });
+
+  test('temuan server basi berkode sama diabaikan', async () => {
+    scriptDrivers = { [KEY]: ['ubiquiti'] };
+    draftIssues = [
+      serverIssue('SCRIPT_NOT_SENDABLE', 'Baris 9: temuan lama (cara inject Ubiquiti)'),
+      serverIssue('FILE_FOLDER_CLASH', 'Bentrok dengan folder'),
+    ];
+    await panel('echo 1');
+    expect(await screen.findByText('Bentrok dengan folder')).toBeTruthy();
+    expect(screen.queryByText(/cara inject/)).toBeNull();
+  });
+
+  test('skrip tanpa driver tidak diberi peringatan cara inject', async () => {
+    scriptDrivers = { 'lain.txt': ['ubiquiti'] };
+    draftIssues = [serverIssue('FILE_FOLDER_CLASH', 'Bentrok dengan folder')];
+    await panel('cd /tmp');
+    expect(await screen.findByText('Bentrok dengan folder')).toBeTruthy();
+    expect(screen.queryByText(/cara inject/)).toBeNull();
   });
 });

@@ -7,6 +7,7 @@ import {
   type ClSettings,
   parseSettingsFile,
 } from '../../shared/countrylock-bundle';
+import { prepareInjectScript } from '../../shared/countrylock-inject-lines';
 import { nextBridgeIndex, nextPingDelayMs, PlanError, planInject } from './inject-plan';
 import { ScriptRenderError } from './script-template';
 
@@ -276,6 +277,85 @@ describe('planInject', () => {
     expect(settings.router.password).toBe('');
     // Bentuk terescape yang benar-benar tampil di skrip termuat di secrets.
     expect(plan.script).toContain('password="a\\"b\\$c"');
+  });
+});
+
+describe('pemeriksaan skrip sesudah render (inject per baris)', () => {
+  // Nilai yang memuat kutip, `$`, spasi, `#`, dan kurung: tidak boleh membuat skrip contoh ditolak.
+  const NASTY_TARGET = 'a"b$c #{}';
+  const NASTY_ROUTER = "a b'c";
+  const LONG_KEY = `AAAAB3NzaC1yc2EAAAADAQABAAABAQ${'q+/9'.repeat(80)}==`;
+  const nasty: ClSettings = {
+    ...settings,
+    router: { ...settings.router, password: NASTY_ROUTER },
+  };
+
+  test('17 skrip contoh lolos sesudah render dengan nilai jahat', () => {
+    const files = [...scripts.keys()];
+    expect(files).toHaveLength(17);
+    const counts = new Map<string, number>();
+    for (const path of files) {
+      const brandId = path.startsWith('MIKROTIK/') ? MIKROTIK_ID : UBIQUITI_ID;
+      const profile = profileOf(brandId, nasty);
+      const plan = planInject({
+        settings: nasty,
+        firmwares: [{ brandId, code: path, label: path, scriptPath: path }],
+        scripts,
+        profile,
+        mode: 'single',
+        firmwareCode: path,
+        target: { ip: '192.168.88.77', username: profile.username, password: NASTY_TARGET },
+        sshKey: LONG_KEY,
+      });
+      // Render tidak menambah atau mengurangi perintah dibanding skrip mentah.
+      const raw = prepareInjectScript(scripts.get(path) as string, profile.driver);
+      if (!raw.ok) throw new Error(`skrip mentah ${path} ditolak`);
+      expect(plan.commands.map((c) => c.sourceLine)).toEqual(raw.commands.map((c) => c.sourceLine));
+      expect(plan.commands).toEqual(
+        (prepareInjectScript(plan.script, profile.driver) as typeof raw).commands,
+      );
+      counts.set(path, plan.commands.length);
+    }
+    expect([...new Set(counts.values())].sort()).toEqual([4, 5]);
+    expect(counts.get('MIKROTIK/mikrotik-2.txt')).toBe(4);
+    expect(counts.get('MIKROTIK/mikrotik-hapac2.txt')).toBe(5);
+    expect(counts.get('UBIQUITI/XW.txt')).toBe(5);
+    expect(counts.get('UBIQUITI/M.txt')).toBe(4);
+  });
+
+  test('skrip tanpa perintah: PlanError SCRIPT_REJECTED tanpa nomor baris', () => {
+    const error = planError(() =>
+      planInject({
+        settings,
+        firmwares: [{ brandId: UBIQUITI_ID, code: 'K', label: 'K', scriptPath: 'k.txt' }],
+        scripts: new Map([['k.txt', '# belum ditulis\n']]),
+        profile: ubiquiti,
+        mode: 'single',
+        firmwareCode: 'K',
+        target: { ip: '192.168.88.50', username: 'ubnt', password: 'rahasia1' },
+        sshKey: '',
+      }),
+    );
+    expect(error.code).toBe('SCRIPT_REJECTED');
+    expect(error.message).toStartWith('Skrip tidak dapat dikirim: Belum ada perintah');
+  });
+
+  test('skrip sesudah render ditolak: PlanError SCRIPT_REJECTED tanpa isi baris', () => {
+    const error = planError(() =>
+      planInject({
+        settings,
+        firmwares: [{ brandId: UBIQUITI_ID, code: 'CD', label: 'CD', scriptPath: 'cd.txt' }],
+        scripts: new Map([['cd.txt', 'cd {passwordTarget}']]),
+        profile: ubiquiti,
+        mode: 'single',
+        firmwareCode: 'CD',
+        target: { ip: '192.168.88.50', username: 'ubnt', password: 'rahasia1' },
+        sshKey: '',
+      }),
+    );
+    expect(error.code).toBe('SCRIPT_REJECTED');
+    expect(error.message).toContain('baris 1');
+    expect(error.message).not.toContain('rahasia1');
   });
 });
 

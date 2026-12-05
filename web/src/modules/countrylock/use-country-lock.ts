@@ -12,6 +12,7 @@ import type {
   QcBridge,
 } from '@countrylock/bridge-contract';
 import { bundleBlockerOf } from '@countrylock/bundle-hold';
+import { isCredentialFailure } from '@countrylock/credential-failure';
 import type { DeviceInfo } from '@countrylock/device-info';
 import { nextPingDelayMs, type PingKind } from '@countrylock/inject-plan';
 import {
@@ -26,7 +27,7 @@ import type { CatalogItemDto } from '@shared/desktop-catalog';
 import { normalizeSerial, SERIAL_LIMITS } from '@shared/serials';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { firmwaresOf, profileOf } from './lib/bundle-profile';
-import { appendLog, isCredentialFailure, safeErrorMessage, safeLine } from './lib/safe-text';
+import { appendLog, safeErrorMessage, safeLine } from './lib/safe-text';
 import { resolveTypeApplication, type TypeApplication, tipeOptionsFor } from './lib/type-firmware';
 import { useBundle } from './use-bundle';
 import type { DraftRows } from './use-draft-rows';
