@@ -336,6 +336,8 @@ describe('prepareInjectScript: kurung, grup, dan baris bersambung (spek §5.2 pe
     ['ubiquiti', 'echo $(case x in a) echo;; esac)'],
     ['ubiquiti', 'echo $(dirname $(readlink /f))'],
     ['ubiquiti', 'echo "$(date)" ${VAR} ${#x} ${y:-a b} ${z%)} ${w:-$(date)}'],
+    // `}` di dalam `$(...)` milik perintah di dalamnya, bukan penutup `${`.
+    ['ubiquiti', 'echo ${v:-$(echo })} ${w:-$(echo ${x})}'],
     ['ubiquiti', '[ -f /x ] && cat /x'],
     ['ubiquiti', 'test -f /x || { echo no; exit 1; }'],
     ['ubiquiti', 'if a; then { b; }; fi'],
@@ -506,6 +508,8 @@ describe('prepareInjectScript: susunan baris yang rusak (spek §5.2 tambahan ked
     // biome-ignore lint/suspicious/noTemplateCurlyInString: sintaks shell yang diuji
     'echo ${a:-${b}',
     'x=${',
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: sintaks shell yang diuji
+    'echo ${a:-$(echo }',
   ])('ubiquiti %j ditolak (UB_OPEN_BLOCK)', (text) => {
     expect(found(text, 'ubiquiti')).toEqual([{ line: 1, code: 'UB_OPEN_BLOCK' }]);
   });

@@ -109,8 +109,9 @@ function maskParameters(code: string): string | null {
     } else if (ch === ')') {
       const depth = open.at(-1) as number;
       if (depth > 0) open[open.length - 1] = depth - 1;
-    } else if (ch === '}') {
-      if (open.pop() !== 0) return null;
+    } else if (ch === '}' && open.at(-1) === 0) {
+      // Selama masih ada `$(` terbuka, `}` milik perintah di dalamnya (mis. `${x:-$(echo })}`).
+      open.pop();
       if (open.length === 0) result += '_';
     }
   }
