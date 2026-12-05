@@ -24,7 +24,7 @@ import {
 } from '@codemirror/view';
 import { tags } from '@lezer/highlight';
 import { hiddenCharPattern } from '@shared/countrylock-bundle';
-import { braceFold } from './brace-fold';
+import { braceFold, routerOsBraceFold } from './brace-fold';
 import { searchExtensions } from './cm-search';
 import type { CodeLanguage } from './language';
 
@@ -132,7 +132,7 @@ function languageExtension(language: CodeLanguage): Extension {
   if (language === 'json') return json();
   if (language === 'sh') return [StreamLanguage.define(shell), foldService.of(braceFold)];
   if (language === 'rsc') {
-    return [StreamLanguage.define(routerOsParser), foldService.of(braceFold)];
+    return [StreamLanguage.define(routerOsParser), foldService.of(routerOsBraceFold)];
   }
   return [];
 }
