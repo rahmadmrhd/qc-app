@@ -80,7 +80,7 @@ Ke-17 skrip di `countrylock/fixtures/country-lock2` berisi 5-6 baris, tanpa vari
 - **Tanpa terminal (pty) dan masukan (stdin) langsung ditutup** pada tiap `exec`. Ini syarat, bukan rincian: karena inilah pertanyaan seperti `continue connecting?` langsung gagal, tidak menggantung. [Builder]
 - Tidak ada jalan cadangan ke shell interaktif. [Pemilik]
 - Berlaku untuk mode tunggal dan Multi, kedua cara inject. [Pemilik]
-- Saat login, pertanyaan keyboard-interactive hanya dijawab dengan sandi bila berupa **satu pertanyaan sandi biasa**; permintaan sandi baru atau beberapa pertanyaan sekaligus tidak dijawab dan sambungan gagal. [Pemilik, disetujui pemilik produk 2026-12-05; alasan: tujuan inject tidak boleh tertahan atau mengubah sandi perangkat]
+- Saat login, pertanyaan keyboard-interactive hanya dijawab dengan sandi bila berupa **satu pertanyaan sandi biasa**; permintaan sandi baru atau beberapa pertanyaan sekaligus tidak dijawab dan sambungan gagal. [Pemilik, disetujui pemilik produk 2026-12-05; alasan: tujuan inject tidak boleh tertahan atau mengubah sandi perangkat] Bentuk `<pengguna>'s password:` termasuk pertanyaan sandi biasa (ditambahkan 2026-12-05). Pembacaan info perangkat dan lease (`exec` biasa) dibiarkan: bila perangkat meminta ganti sandi, ia berakhir pada batas waktunya tanpa mengubah sandi. [Pemilik, disetujui pemilik produk 2026-12-05]
 
 ### 5.2 Prapemrosesan
 
@@ -120,6 +120,11 @@ Perluasan daftar tolak [Pemilik, disetujui pemilik produk 2026-12-05, dari revie
 - Ubiquiti: perintah lain yang efeknya hanya keadaan shell ditolak bila berdiri sendiri (`.`, `source`, `readonly`, `local`, `unset`, `umask`, `set`, `trap`, `alias`, `ulimit`, `exec` tanpa perintah, definisi fungsi). Baris yang **seluruh** perintahnya hanya keadaan juga ditolak (mis. `cd /a; cd /b`, `{ cd /a; }`); di Mikrotik begitu pula baris yang isinya hanya `:local`/`:global`.
 - `/quit;` dikenali sama seperti `/quit`. `/quit` yang bukan perintah terakhir ditolak (cara lama berhenti di situ).
 - Skrip yang tidak menghasilkan satu pun perintah (kosong, hanya komentar, hanya `export`, atau hanya `/quit`) ditolak.
+
+Tambahan kedua [Pemilik, disetujui pemilik produk 2026-12-05, dari review perbaikan]:
+- Ubiquiti: susunan baris yang rusak ditolak, mis. `then`/`do`/`else` tanpa pembukanya, `while ...; done` tanpa `do`, `if` tanpa `then`, baris diawali `|`, `&&`, atau `||`, operator rusak (`x & ; y`, `a &&& b`), kurung yang menempel sesudah kata (`echo (a)`), dan `${` yang tidak ditutup.
+- Ubiquiti: `shift`, `getopts`, `hash`, dan `let` yang berdiri sendiri ditolak seperti perintah keadaan lain. `eval` tidak ditolak karena dapat menjalankan perintah sungguhan.
+- **Batasan yang diterima:** `$(` yang tidak ditutup di dalam kutip ganda tidak terdeteksi (melacaknya berarti menulis penafsir shell, dan menambah risiko menolak skrip sah). `function nama { ... }` tetap ditolak sampai ada skrip yang memerlukannya.
 
 ### 5.3 Menilai hasil
 
