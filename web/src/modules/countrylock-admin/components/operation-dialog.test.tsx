@@ -111,14 +111,32 @@ const button = (scope: HTMLElement, name: string | RegExp) =>
 const tree = (area: 'Komputer' | 'Router jump') =>
   screen.getByRole('list', { name: `Folder di ${area}` });
 
+/** Isi baris diff (tanpa tanda − dan +): yang lama (`del`) atau baru (`ins`). */
+const diffLines = (scope: HTMLElement, tag: 'del' | 'ins') =>
+  [...scope.querySelectorAll(`${tag} code`)].map((code) => code.textContent);
+const marks = (scope: HTMLElement, tag: 'del' | 'ins') =>
+  [...scope.querySelectorAll(`${tag} mark`)].map((mark) => mark.textContent);
+
 /** Pilih akar Komputer pada pemilih pohon lalu minta pratinjau. */
 async function previewMoveToComputerRoot(dialog: HTMLElement) {
   await screen.findByRole('list', { name: 'Folder di Komputer' });
-  await userEvent.click(button(tree('Komputer'), 'Komputer (akar area)'));
+  await userEvent.click(button(tree('Komputer'), 'Komputer (/)'));
   await userEvent.click(button(dialog, 'Lihat pratinjau'));
 }
 
 describe('OperationDialog: ganti nama', () => {
+  test('berkas di akar area: letaknya ditulis sebagai /', async () => {
+    files = [file('s', 'ac.rsc')];
+    await open({
+      type: 'rename',
+      target: { kind: 'file', id: 's' },
+      area: 'computer',
+      path: 'ac.rsc',
+    });
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText('Di / (Komputer)')).toBeTruthy();
+  });
+
   test('rename: isi nama, pratinjau menampilkan lama → baru, baris skrip, firmware, dan Kerjakan di router', async () => {
     previewOf = () =>
       preview({
@@ -161,9 +179,13 @@ describe('OperationDialog: ganti nama', () => {
     });
     expect(within(dialog).getByText('Rujukan di skrip diperbaiki otomatis')).toBeTruthy();
     expect(within(dialog).getByText('MIKROTIK/ac.rsc')).toBeTruthy();
-    expect(within(dialog).getByText('get /temp/os/boot2.cfg')).toBeTruthy();
+    expect(diffLines(dialog, 'del')).toEqual(['get /temp/os/boot.cfg', 'Skrip: a/lama.rsc']);
+    expect(diffLines(dialog, 'ins')).toEqual(['get /temp/os/boot2.cfg', 'Skrip: a/baru.rsc']);
+    expect(marks(dialog, 'del')).toEqual(['boot', 'lama']);
+    expect(marks(dialog, 'ins')).toEqual(['boot2', 'baru']);
+    expect(within(dialog).getByText('Baris 2')).toBeTruthy();
     expect(within(dialog).getByText('Firmware terdampak')).toBeTruthy();
-    expect(within(dialog).getByText('TP-Link AC: a/lama.rsc → a/baru.rsc')).toBeTruthy();
+    expect(within(dialog).getByText('TP-Link AC')).toBeTruthy();
     expect(within(dialog).getByText('Kerjakan di router')).toBeTruthy();
     expect(
       within(dialog).getByText('Pindah/ganti nama: /temp/os/boot.cfg → /temp/os/boot2.cfg'),
@@ -298,7 +320,7 @@ describe('OperationDialog: pindah', () => {
     expect(button(computer, 'MIKROTIK (folder yang dipindah)').disabled).toBe(true);
     expect(button(computer, 'MIKROTIK/lama (folder yang dipindah)').disabled).toBe(true);
     expect(button(computer, 'Folder baru di MIKROTIK').disabled).toBe(true);
-    expect(button(tree('Router jump'), 'Router jump (akar area)').disabled).toBe(false);
+    expect(button(tree('Router jump'), 'Router jump (/)').disabled).toBe(false);
     expect(button(tree('Router jump'), 'os').disabled).toBe(false);
     expect(button(screen.getByRole('dialog'), 'Lihat pratinjau').disabled).toBe(true);
     moving.unmount();
@@ -432,7 +454,7 @@ describe('OperationDialog: pindah', () => {
     ]);
     expect(await foldersSentFor('Router jump', 'os/v2 (folder baru)')).toEqual(['router:os/v2']);
     expect(await foldersSentFor('Router jump', 'os')).toEqual([]);
-    expect(await foldersSentFor('Komputer', 'Komputer (akar area)')).toEqual([]);
+    expect(await foldersSentFor('Komputer', 'Komputer (/)')).toEqual([]);
   });
 
   test('pratinjau hanya menyebut folder baru yang dikirim', async () => {
@@ -638,7 +660,7 @@ describe('OperationDialog: hasil pratinjau', () => {
   async function previewMoveToRouterRoot() {
     const dialog = await screen.findByRole('dialog');
     await screen.findByRole('list', { name: 'Folder di Router jump' });
-    await userEvent.click(button(tree('Router jump'), 'Router jump (akar area)'));
+    await userEvent.click(button(tree('Router jump'), 'Router jump (/)'));
     await userEvent.click(button(dialog, 'Lihat pratinjau'));
     return dialog;
   }
@@ -705,10 +727,12 @@ describe('OperationDialog: hasil pratinjau', () => {
         'ac.rsc: diganti berkas yang dipindah; riwayat lamanya tetap tersimpan',
       ),
     ).toBeTruthy();
-    expect(
-      within(dialog).getByText('Pindah: skrip dikosongkan karena pindah ke Router jump'),
-    ).toBeTruthy();
-    expect(within(dialog).getByText('Lain: skrip dikosongkan')).toBeTruthy();
+    expect(diffLines(dialog, 'del')).toEqual(['Skrip: MIKROTIK/ac.rsc', 'Skrip: x.rsc']);
+    expect(diffLines(dialog, 'ins')).toEqual(['Skrip: (dikosongkan)', 'Skrip: (dikosongkan)']);
+    // Alasannya hanya untuk skrip yang dikosongkan karena pindah ke Router jump.
+    expect(within(dialog).getAllByText('Dikosongkan karena pindah ke Router jump')).toHaveLength(1);
+    expect(within(dialog).getByText('Pindah')).toBeTruthy();
+    expect(within(dialog).getByText('Lain')).toBeTruthy();
   });
 
   test('penerapan usang: pratinjau dihitung ulang dan pesannya tampil', async () => {
@@ -758,6 +782,26 @@ describe('OperationDialog: hasil pratinjau', () => {
     expect(button(dialog, 'Pindahkan').disabled).toBe(true);
     await waitFor(() => expect(callsOf('clFiles.list').length).toBeGreaterThan(lists));
     expect(onDone).not.toHaveBeenCalled();
+  });
+
+  test('sisipan folder pada rujukan: hanya bagian itu yang disorot', async () => {
+    previewOf = () =>
+      preview({
+        ...oneMove(),
+        scripts: [
+          {
+            path: 'MIKROTIK/ac.rsc',
+            lines: [{ line: 4, before: '/temp/ac.npk', after: '/temp/MIKROTIK/ac.npk' }],
+          },
+        ],
+      });
+    await open(moveBoot);
+    const dialog = await previewMoveToRouterRoot();
+    await within(dialog).findByText('Baris 4');
+    expect(marks(dialog, 'ins')).toEqual(['MIKROTIK/']);
+    expect(marks(dialog, 'del')).toEqual([]);
+    expect(dialog.querySelector('del')?.textContent).toBe('−/temp/ac.npk');
+    expect(dialog.querySelector('ins')?.textContent).toBe('+/temp/MIKROTIK/ac.npk');
   });
 
   test('baris bertuliskan sama tampil semua tanpa kunci kembar', async () => {

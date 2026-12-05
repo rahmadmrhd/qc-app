@@ -495,9 +495,21 @@
     "status": 200
   },
   {
+    "id": "clOps.applyBatch",
+    "verb": "POST",
+    "path": "/countrylock/operations/batch",
+    "status": 200
+  },
+  {
     "id": "clOps.preview",
     "verb": "POST",
     "path": "/countrylock/operations/preview",
+    "status": 200
+  },
+  {
+    "id": "clOps.previewBatch",
+    "verb": "POST",
+    "path": "/countrylock/operations/batch/preview",
     "status": 200
   },
   {

@@ -17,6 +17,7 @@ import type {
   ReactivateClBundleInput,
 } from '@shared/contract';
 import {
+  bundleMembership,
   type ClDraftFile,
   type ClManifest,
   type ClPreviousBundle,
@@ -205,14 +206,6 @@ async function computeDraft(env: Env): Promise<DraftComputation> {
     const previousText = await bundleSettingsText(env.DB, latest.id);
     previous = (previousText === null ? null : readRouterNetwork(previousText)) ?? undefined;
   }
-  const manifestFiles: ClManifest['files'] = [...draftFiles]
-    .sort((a, b) => {
-      const left = pathKey(a.path);
-      const right = pathKey(b.path);
-      if (left !== right) return left < right ? -1 : 1;
-      return a.path < b.path ? -1 : a.path > b.path ? 1 : 0;
-    })
-    .map(({ path, role, sha256, size }) => ({ path, role, sha256, size }));
   const manifestFirmwares = sortFirmwares(
     firmwares.map(({ brandId, code, label, scriptPath }) => ({
       brandId,
@@ -221,17 +214,28 @@ async function computeDraft(env: Env): Promise<DraftComputation> {
       scriptPath,
     })),
   );
+  const refs = manifestFirmwares.map(({ brandId, code, scriptPath }) => ({
+    brandId,
+    code,
+    scriptPath,
+  }));
+  // Hanya berkas yang dipakai yang terbit (spek 2026-12-05 §5.8); draf dan `dto.files` tetap utuh.
+  const { included } = bundleMembership(draftFiles, refs);
+  const manifestFiles: ClManifest['files'] = draftFiles
+    .filter((file) => included.has(file.path))
+    .sort((a, b) => {
+      const left = pathKey(a.path);
+      const right = pathKey(b.path);
+      if (left !== right) return left < right ? -1 : 1;
+      return a.path < b.path ? -1 : a.path > b.path ? 1 : 0;
+    })
+    .map(({ path, role, sha256, size }) => ({ path, role, sha256, size }));
   const settingsText = draftFiles.find((file) => file.role === 'settings')?.text;
   // Merk hidup (id -> nama) untuk memeriksa profil settings.json dan menamai firmware pada temuan.
   const brands = await liveBrandNames(env.DB, [
     ...firmwares.map((firmware) => firmware.brandId),
     ...profileBrandIdsOf(settingsText),
   ]);
-  const refs = manifestFirmwares.map(({ brandId, code, scriptPath }) => ({
-    brandId,
-    code,
-    scriptPath,
-  }));
   const issues = validateDraft(draftFiles, refs, previous, brands);
   const usedBy = routerUsedBy(draftFiles, refs, brands);
   const { computerHash, routerHash } = await computeHashes(

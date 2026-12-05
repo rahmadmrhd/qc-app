@@ -3,6 +3,7 @@ import {
   analyzeScript,
   type ClIssue,
   driversOfScript,
+  NOT_IN_BUNDLE_CODE,
   scriptIssues,
   sendableIssues,
 } from '@shared/countrylock-bundle';
@@ -74,7 +75,12 @@ export function ScriptPanel({ path, text, canEdit }: ScriptPanelProps) {
     );
     const seen = new Set<string>();
     const merged: ClIssue[] = [];
-    for (const issue of [...live, ...unsendable, ...fromServer]) {
+    // Skrip yang tidak ikut bundel tak menahan Terbitkan (spek 2026-12-05 §5.8): temuan langsungnya hanya peringatan.
+    const outside = fromServer.some((issue) => issue.code === NOT_IN_BUNDLE_CODE);
+    const fromText = [...live, ...unsendable].map(
+      (issue): ClIssue => (outside ? { ...issue, severity: 'warning' } : issue),
+    );
+    for (const issue of [...fromText, ...fromServer]) {
       const key = `${issue.code}\u0000${issue.message}`;
       if (seen.has(key)) continue;
       seen.add(key);

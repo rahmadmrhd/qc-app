@@ -8,6 +8,7 @@ import { type ReactNode, useId } from 'react';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { AREA_LABELS } from '../lib/labels';
+import { ChangeDiff } from './change-diff';
 import type { Place } from './destination-picker';
 import { routerChangeText } from './router-checklist';
 
@@ -17,17 +18,29 @@ const NO_IMPACT = 'Tidak ada skrip, firmware, atau pekerjaan router yang terdamp
 
 export type FolderClashChoice = 'merge' | 'rename';
 
+/** Satu folder tujuan yang sudah ada. `key` membedakannya; `from` ditulis bila sasarannya lebih dari satu. */
+export type FolderClashView = NonNullable<ClOperationPreviewDto['folderClash']> & {
+  key: string;
+  from?: string;
+};
+
 export interface OperationPreviewProps {
-  preview: ClOperationPreviewDto;
-  operation: ClOperation;
-  /** Area dan jalur sasaran saat ini. */
-  area: Place['area'];
-  path: string;
-  /** Sasaran folder yang tidak berisi berkas: daftar perubahan berkasnya kosong, jadi barisnya disusun di sini. */
-  emptyFolder: boolean;
+  preview: Omit<ClOperationPreviewDto, 'token' | 'folderClash'>;
+  type: ClOperation['type'];
+  folderClashes: readonly FolderClashView[];
+  /** Pilihan yang sedang dikirim, per `key` folder dan per id berkas. */
+  folderChoices: Readonly<Record<string, FolderClashChoice>>;
+  fileChoices: Readonly<Record<string, ClFileClashChoice>>;
+  /**
+   * Folder sasaran tanpa berkas, yang tak muncul di daftar perubahan berkas: baris "lama → baru" saat pindah, atau
+   * jalurnya saat dihapus.
+   */
+  emptyFolders: readonly string[];
   /** Folder baru dari pemilih pohon yang ikut dibuat. */
   added: readonly Place[];
-  onFolderChoice: (choice: FolderClashChoice) => void;
+  /** Sasaran massal yang sudah berada di tujuan. */
+  skipped?: readonly string[];
+  onFolderChoice: (key: string, choice: FolderClashChoice) => void;
   onFileChoice: (changes: Record<string, ClFileClashChoice>) => void;
 }
 
@@ -111,13 +124,16 @@ function ClashGroup({
 
 function Clashes({
   preview,
-  operation,
+  folderClashes,
+  folderChoices,
+  fileChoices: chosen,
   onFolderChoice,
   onFileChoice,
-}: Pick<OperationPreviewProps, 'preview' | 'operation' | 'onFolderChoice' | 'onFileChoice'>) {
-  if (operation.type !== 'move') return null;
-  const { folderClash, clashes } = preview;
-  const chosen = operation.onFileClash ?? {};
+}: Pick<
+  OperationPreviewProps,
+  'preview' | 'folderClashes' | 'folderChoices' | 'fileChoices' | 'onFolderChoice' | 'onFileChoice'
+>) {
+  const { clashes } = preview;
   /** Pilihan berikutnya: hanya berkas yang memang bentrok di pratinjau ini. */
   const next = (pick: (id: string, canOverwrite: boolean) => ClFileClashChoice | undefined) => {
     const result: Record<string, ClFileClashChoice> = {};
@@ -129,30 +145,32 @@ function Clashes({
   };
   return (
     <>
-      {folderClash === null ? null : (
+      {folderClashes.map((clash) => (
         <ClashGroup
-          title={`Tujuan "${folderClash.path}" sudah ada`}
+          key={clash.key}
+          title={`Tujuan "${clash.path}" sudah ada`}
           notes={[
-            folderClash.renamedTo !== null
-              ? `→ menjadi ${folderClash.renamedTo}`
-              : folderClash.canMerge
+            ...(clash.from === undefined ? [] : [`Folder ${clash.from}`]),
+            clash.renamedTo !== null
+              ? `→ menjadi ${clash.renamedTo}`
+              : clash.canMerge
                 ? 'Gabungkan isinya, atau simpan sebagai folder bernama baru'
                 : 'Ada berkas bernama sama',
           ]}
         >
           <Choice
             label="Gabungkan"
-            pressed={operation.onFolderClash === 'merge'}
-            disabled={!folderClash.canMerge}
-            onClick={() => onFolderChoice('merge')}
+            pressed={folderChoices[clash.key] === 'merge'}
+            disabled={!clash.canMerge}
+            onClick={() => onFolderChoice(clash.key, 'merge')}
           />
           <Choice
             label="Nama otomatis"
-            pressed={operation.onFolderClash === 'rename'}
-            onClick={() => onFolderChoice('rename')}
+            pressed={folderChoices[clash.key] === 'rename'}
+            onClick={() => onFolderChoice(clash.key, 'rename')}
           />
         </ClashGroup>
-      )}
+      ))}
       {clashes.length > 1 ? (
         <ClashGroup title="Untuk semua berkas bentrok" notes={[]}>
           <Choice
@@ -200,11 +218,13 @@ function Clashes({
 /** Dampak operasi seperti yang dihitung server (spek 2026-12-04 §7.2), beserta pilihan bentroknya. */
 export function OperationPreview({
   preview,
-  operation,
-  area,
-  path,
-  emptyFolder,
+  type,
+  folderClashes,
+  folderChoices,
+  fileChoices,
+  emptyFolders,
   added,
+  skipped = [],
   onFolderChoice,
   onFileChoice,
 }: OperationPreviewProps) {
@@ -214,11 +234,7 @@ export function OperationPreview({
     (move) =>
       `${move.from} → ${move.to}${move.fromArea === move.toArea ? '' : ` (${AREA_LABELS[move.toArea]})`}`,
   );
-  if (settled && emptyFolder && operation.type === 'move') {
-    const destination = preview.folderClash?.renamedTo ?? operation.toPath;
-    const suffix = operation.toArea === area ? '' : ` (${AREA_LABELS[operation.toArea]})`;
-    moveLines.push(`${path} → ${destination} (folder kosong)${suffix}`);
-  }
+  if (settled && type === 'move') moveLines.push(...emptyFolders);
   const toRouter = (from: string) =>
     moves.some(
       (move) =>
@@ -242,29 +258,37 @@ export function OperationPreview({
           </AlertDescription>
         </Alert>
       )}
-      <Clashes
-        preview={preview}
-        operation={operation}
-        onFolderChoice={onFolderChoice}
-        onFileChoice={onFileChoice}
-      />
+      {type === 'delete' ? null : (
+        <Clashes
+          preview={preview}
+          folderClashes={folderClashes}
+          folderChoices={folderChoices}
+          fileChoices={fileChoices}
+          onFolderChoice={onFolderChoice}
+          onFileChoice={onFileChoice}
+        />
+      )}
       {unresolved === 0 ? null : (
         <p className="text-muted-foreground">
           Pilih penyelesaian tiap nama bentrok untuk melihat perubahannya.
         </p>
       )}
-      {operation.type === 'delete' && settled ? (
-        removed.length > 0 ? (
-          <Section title="Akan dihapus">
-            <Lines items={removed.map((item) => item.path)} />
-            <p className="text-muted-foreground">{DELETE_NOTE}</p>
-          </Section>
-        ) : (
-          <Section title="Folder kosong">
-            <Lines items={[path]} />
-          </Section>
-        )
+      {type === 'delete' && settled && removed.length > 0 ? (
+        <Section title="Akan dihapus">
+          <Lines items={removed.map((item) => item.path)} />
+          <p className="text-muted-foreground">{DELETE_NOTE}</p>
+        </Section>
       ) : null}
+      {type === 'delete' && settled && emptyFolders.length > 0 ? (
+        <Section title="Folder kosong">
+          <Lines items={emptyFolders} />
+        </Section>
+      ) : null}
+      {skipped.length === 0 ? null : (
+        <Section title="Dilewati (sudah di tujuan)">
+          <Lines items={skipped} />
+        </Section>
+      )}
       {moveLines.length === 0 ? null : (
         <Section title="Lama → baru">
           <Lines items={moveLines} />
@@ -293,14 +317,12 @@ export function OperationPreview({
                 <span className="font-medium break-all">{script.path}</span>
                 <ul className="space-y-1">
                   {script.lines.map((line) => (
-                    <li key={line.line} className="rounded-md bg-muted p-2 text-xs">
-                      <span className="block text-muted-foreground">{`Baris ${line.line}`}</span>
-                      <del className="block break-all text-muted-foreground">
-                        <code>{line.before}</code>
-                      </del>
-                      <ins className="block break-all no-underline">
-                        <code>{line.after}</code>
-                      </ins>
+                    <li key={line.line}>
+                      <ChangeDiff
+                        caption={`Baris ${line.line}`}
+                        before={line.before}
+                        after={line.after}
+                      />
                     </li>
                   ))}
                 </ul>
@@ -311,16 +333,20 @@ export function OperationPreview({
       )}
       {firmwares.length === 0 ? null : (
         <Section title="Firmware terdampak">
-          <Lines
-            items={firmwares.map((firmware) => {
-              if (firmware.to !== null) {
-                return `${firmware.label}: ${firmware.from} → ${firmware.to}`;
-              }
-              return toRouter(firmware.from)
-                ? `${firmware.label}: skrip dikosongkan karena pindah ke Router jump`
-                : `${firmware.label}: skrip dikosongkan`;
-            })}
-          />
+          <ul className="space-y-1">
+            {firmwares.map((firmware) => (
+              <li key={firmware.id}>
+                <ChangeDiff
+                  caption={firmware.label}
+                  before={`Skrip: ${firmware.from}`}
+                  after={`Skrip: ${firmware.to ?? '(dikosongkan)'}`}
+                  {...(firmware.to === null && toRouter(firmware.from)
+                    ? { note: 'Dikosongkan karena pindah ke Router jump' }
+                    : {})}
+                />
+              </li>
+            ))}
+          </ul>
         </Section>
       )}
       {preview.warnings.length === 0 ? null : (

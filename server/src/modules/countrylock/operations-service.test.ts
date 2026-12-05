@@ -12,16 +12,25 @@ import {
   type ClArea,
   type ClFileRole,
 } from '@shared/countrylock-bundle';
-import type { ClOperation, ClOperationTarget } from '@shared/countrylock-operations';
+import {
+  CL_BATCH_TARGETS_MAX,
+  type ClBatchOperation,
+  type ClOperation,
+  type ClOperationTarget,
+} from '@shared/countrylock-operations';
 import { clBundleDetail, publishClBundle, validatePublishClBundle } from './bundle-service';
 import { clFileHistory, getClFile, getClRevision, listClFiles, saveClFile } from './files-service';
 import { listClFirmwares, saveClFirmware, validateSaveClFirmware } from './firmware-service';
 import { createClFolder, listClFolders, validateCreateClFolder } from './folders-service';
 import { sha256Hex } from './hash';
 import {
+  applyClBatch,
   applyClOperation,
+  previewClBatch,
   previewClOperation,
+  validateApplyClBatch,
   validateApplyClOperation,
+  validateClBatch,
   validateClOperation,
 } from './operations-service';
 import { draftFingerprint, draftGuardStmts, ensureFolderStmts } from './repo';
@@ -753,5 +762,157 @@ describe('rute REST clOps', () => {
       'countrylock.firmware_save:firmware',
       'countrylock.file_move:skrip',
     ]);
+  });
+});
+
+describe('operasi massal', () => {
+  const previewMany = (operation: ClBatchOperation) =>
+    previewClBatch(env, validateClBatch(operation));
+  const applyMany = (operation: ClBatchOperation, token: string) =>
+    applyClBatch(env, validateApplyClBatch({ operation, token }), ACTOR);
+  const moveMany = (ids: string[], toFolder: string): ClBatchOperation => ({
+    type: 'move',
+    targets: ids.map(aFile),
+    toArea: 'router',
+    toFolder,
+  });
+
+  async function pair() {
+    const a = await save('a.npk', 'router', 'isi a');
+    const b = await save('b.npk', 'router', 'isi b');
+    const script = await save('mikrotik/AC.rsc', 'script', ':put /temp/a.npk\n:put /temp/b.npk');
+    return { a, b, script };
+  }
+
+  test('diterapkan sekali: satu revisi skrip dan satu audit per berkas', async () => {
+    const { a, b, script } = await pair();
+    const operation = moveMany([a.id, b.id], 'MT');
+    const shown = await previewMany(operation);
+    expect(shown.folderClashes).toEqual([]);
+    expect(shown.skipped).toEqual([]);
+    env.clock.set(Date.parse('2026-12-04T01:00:00.000Z'));
+
+    expect(await applyMany(operation, shown.token)).toEqual({ moved: 2, removed: 0, rewritten: 1 });
+
+    expect(await paths()).toEqual(['router:MT/a.npk', 'router:MT/b.npk', 'script:mikrotik/AC.rsc']);
+    expect(await getClFile(env, { id: script.id })).toMatchObject({
+      headRev: 2,
+      text: ':put /temp/MT/a.npk\n:put /temp/MT/b.npk',
+    });
+    const rows = (
+      await env.DB.prepare(
+        "SELECT action, target_id FROM audit_log WHERE ts = ? AND action = 'countrylock.file_move' ORDER BY target",
+      )
+        .bind('2026-12-04T01:00:00.000Z')
+        .all<{ action: string; target_id: string }>()
+    ).results;
+    expect(rows.map((row) => row.target_id)).toEqual([a.id, b.id]);
+  });
+
+  test('hapus massal menghapus semua sasaran dan barisnya foldernya', async () => {
+    await pair();
+    await save('MT/c.npk', 'router', 'isi c');
+    const loose = await save('lepas.npk', 'router', 'isi');
+    const operation: ClBatchOperation = {
+      type: 'delete',
+      targets: [aFile(loose.id), aFolder('router', 'MT')],
+    };
+    const shown = await previewMany(operation);
+
+    expect(await applyMany(operation, shown.token)).toMatchObject({ moved: 0, removed: 2 });
+
+    expect(await paths()).toEqual(['router:a.npk', 'router:b.npk', 'script:mikrotik/AC.rsc']);
+    expect(await folders()).not.toContain('router:MT');
+  });
+
+  test('data berubah sejak pratinjau = galat basi tanpa perubahan', async () => {
+    const { a, b } = await pair();
+    const operation = moveMany([a.id, b.id], 'MT');
+    const shown = await previewMany(operation);
+    await save('baru.npk', 'router', 'isi baru');
+    const before = await snapshot();
+
+    expect(await errorOf(applyMany(operation, shown.token))).toMatchObject({
+      stale: true,
+      message: STALE,
+    });
+    expect(await snapshot()).toEqual(before);
+  });
+
+  test('bentrok belum dipilih = VALIDATION tanpa perubahan', async () => {
+    const { a } = await pair();
+    await save('MT/a.npk', 'router', 'penghuni');
+    const operation = moveMany([a.id], 'MT');
+    const shown = await previewMany(operation);
+    expect(shown.unresolved).toBe(1);
+    const before = await snapshot();
+
+    expect(await errorOf(applyMany(operation, shown.token))).toMatchObject({ code: 'VALIDATION' });
+    expect(await snapshot()).toEqual(before);
+  });
+
+  const valid = {
+    type: 'move',
+    targets: [{ kind: 'file', id: 'f1' }],
+    toArea: 'router',
+    toFolder: '',
+  };
+  const control = String.fromCharCode(1);
+
+  test('tujuan / sah', () => {
+    expect(validateClBatch(valid)).toEqual(valid as ClBatchOperation);
+  });
+
+  test.each([
+    ['sasaran bukan daftar', { ...valid, targets: { kind: 'file', id: 'f1' } }],
+    ['sasaran kosong', { ...valid, targets: [] }],
+    [
+      'sasaran terlalu banyak',
+      { ...valid, targets: Array.from({ length: CL_BATCH_TARGETS_MAX + 1 }, () => aFile('f1')) },
+    ],
+    ['satu sasaran rusak', { ...valid, targets: [aFile('f1'), { kind: 'folder', area: 'x' }] }],
+    ['folder tujuan bukan teks', { ...valid, toFolder: 1 }],
+    ['folder tujuan terlalu panjang', { ...valid, toFolder: 'a'.repeat(201) }],
+    ['pilihan folder bukan peta', { ...valid, onFolderClash: 'merge' }],
+    ['pilihan folder tak dikenal', { ...valid, onFolderClash: { k: 'overwrite' } }],
+    ['kunci folder terlalu panjang', { ...valid, onFolderClash: { ['k'.repeat(421)]: 'merge' } }],
+    ['pilihan berkas tak dikenal', { ...valid, onFileClash: { f1: 'merge' } }],
+    ['karakter kontrol di id sasaran', { ...valid, targets: [aFile(`f${control}`)] }],
+    ['karakter kontrol di jalur sasaran', { ...valid, targets: [aFolder('router', control)] }],
+    ['karakter kontrol di folder tujuan', { ...valid, toFolder: control }],
+    ['karakter kontrol di kunci pilihan', { ...valid, onFolderClash: { [control]: 'merge' } }],
+    [
+      'karakter kontrol di folder baru',
+      { ...valid, createFolders: [{ area: 'router', path: control }] },
+    ],
+  ])('%s ditolak', (_name, input) => {
+    expect(() => validateClBatch(input)).toThrow();
+  });
+
+  test('REST: view = FORBIDDEN, tubuh tak sah = VALIDATION, edit boleh', async () => {
+    type Reply = { ok: boolean; data?: { token?: string }; error?: { code: string } };
+    await seedRole(env, { id: 'r-e', name: 'CL edit', permissions: { countrylock: 'edit' } });
+    await seedRole(env, { id: 'r-v', name: 'CL view', permissions: { countrylock: 'view' } });
+    await seedUser(env, { id: 'u-e', email: 'cl-edit@gmail.com', roleIds: ['r-e'] });
+    await seedUser(env, { id: 'u-v', email: 'cl-view@gmail.com', roleIds: ['r-v'] });
+    const { a } = await pair();
+    const call = async (email: string, id: string, input: unknown) =>
+      (await restCall(env, email, id, input)) as Reply;
+    const operation = moveMany([a.id], 'MT');
+
+    expect((await call('cl-view@gmail.com', 'clOps.previewBatch', operation)).error?.code).toBe(
+      'FORBIDDEN',
+    );
+    expect(
+      (await call('cl-edit@gmail.com', 'clOps.previewBatch', { ...operation, targets: [] })).error
+        ?.code,
+    ).toBe('VALIDATION');
+    const token = (await call('cl-edit@gmail.com', 'clOps.previewBatch', operation)).data?.token;
+    expect(
+      (await call('cl-view@gmail.com', 'clOps.applyBatch', { operation, token })).error?.code,
+    ).toBe('FORBIDDEN');
+    expect((await call('cl-edit@gmail.com', 'clOps.applyBatch', { operation, token })).ok).toBe(
+      true,
+    );
   });
 });

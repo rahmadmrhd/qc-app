@@ -93,6 +93,9 @@ export function ScriptDraftDialog({
   const [error, setError] = useState<string | null>(null);
   // Nomor pembacaan berkas: hasil yang terlambat (dialog sudah ditutup/dibuka lagi, atau berkas lain dipilih) dibuang.
   const reading = useRef(0);
+  const form = useRef<HTMLFormElement>(null);
+  // `isPending` baru terbaca pada render berikutnya: dua Ctrl+S beruntun harus tetap satu kiriman.
+  const sending = useRef(false);
   const isStaged = staged !== undefined;
   const draftName = staged?.draft?.name;
   const draftText = staged?.draft?.text;
@@ -100,6 +103,7 @@ export function ScriptDraftDialog({
   useEffect(() => {
     reading.current += 1;
     if (!open) return;
+    sending.current = false;
     setArea(initialArea);
     setFolder(initialFolder);
     setName(draftName ?? (suggestName ? DEFAULT_NAMES[initialArea] : ''));
@@ -143,7 +147,7 @@ export function ScriptDraftDialog({
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    if (save.isPending) return;
+    if (save.isPending || sending.current) return;
     // Daftar unggah menampilkan bentrok nama sendiri (Lewati, Timpa, Nama otomatis): di sini cukup nama dan foldernya.
     const problem = isStaged
       ? (newNameProblem(base, path) ?? folderClash(files.data ?? [], folder))
@@ -161,10 +165,13 @@ export function ScriptDraftDialog({
         setError(`Isi melebihi ${CL_TEXT_MAX_BYTES / 1024} KB`);
         return;
       }
+      // Dialog masih terpasang selama animasi menutup: Ctrl+S beruntun tak boleh menambah baris kembar.
+      sending.current = true;
       staged.onStage({ folder, name: base, text });
       onOpenChange(false);
       return;
     }
+    sending.current = true;
     save.mutate(
       area === 'router'
         ? { path, role: 'router', text, message: 'Berkas dibuat' }
@@ -178,6 +185,9 @@ export function ScriptDraftDialog({
           const pathMessage = failure instanceof ApiError ? failure.fields?.path : undefined;
           if (pathMessage) setNameError(pathMessage);
           else setError(describeError(failure));
+        },
+        onSettled: () => {
+          sending.current = false;
         },
       },
     );
@@ -200,7 +210,7 @@ export function ScriptDraftDialog({
       }
       size="xl"
     >
-      <form id={FORM_ID} onSubmit={submit} className="min-w-0 space-y-4">
+      <form ref={form} id={FORM_ID} onSubmit={submit} className="min-w-0 space-y-4">
         {chooseArea && !isStaged ? (
           <Select
             id="cl-script-draft-area"
@@ -254,6 +264,7 @@ export function ScriptDraftDialog({
             onChange={setText}
             language={languageOf(base)}
             label="Isi skrip"
+            onSave={() => form.current?.requestSubmit()}
           />
         </div>
         {area === 'computer' ? <ScriptWarnings path={path} text={text} /> : null}

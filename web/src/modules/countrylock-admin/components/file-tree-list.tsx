@@ -1,14 +1,20 @@
+import { operationTargetKey } from '@shared/countrylock-operations';
 import { ChevronDown, ChevronRight, Ellipsis, Folder } from 'lucide-react';
-import { type ReactNode, useMemo } from 'react';
+import { type MouseEvent, type ReactNode, useMemo } from 'react';
 import { ACTIONS, ActionButton, type ActionKind } from '@/components/action-button';
-import { LinkCell } from '@/components/data-table';
+import { LinkCell, type RowSelection, useRangeSelect } from '@/components/data-table';
+import { useLongPressSelect } from '@/components/data-table/use-long-press-select';
 import { formatBytes } from '@/components/file-dialog/accept';
 import { isCardOpenClick } from '@/components/mobile/card-open';
+import { useRegisterSelectMode } from '@/components/page/select-mode';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { useIsDesktop } from '@/hooks/use-is-desktop';
 import { runAfterOverlays } from '@/lib/nav-stack';
+import { cn } from '@/lib/utils';
+import { isCovered, targetOfRow } from '../lib/file-selection';
 import { baseNameOf, folderKey, type TreeRow, treeGuides } from '../lib/file-tree';
 import { AREA_LABELS } from '../lib/labels';
 import { TreeGuides } from './tree-guides';
@@ -109,12 +115,23 @@ export interface FileTreeListProps {
   /** Lencana di samping nama berkas (mis. peringatan draf). */
   badgeOf: (row: TreeRow & { kind: 'file' }) => ReactNode;
   onMenu: (sheet: ActionSheetState) => void;
+  /** Pilihan untuk pindah dan hapus massal; kuncinya `operationTargetKey`. */
+  selection: RowSelection;
+}
+
+/** Kunci pilihan sebuah baris; `null` = baris yang tak dapat dipilih. */
+function selectKeyOf(row: TreeRow): string | null {
+  const target = targetOfRow(row);
+  return target === null ? null : operationTargetKey(target);
 }
 
 /**
  * Pohon halaman Berkas (spek 2026-12-04 §7.9): baris area, folder, dan berkas dengan garis nesting. Klik badan baris
  * melipat/membuka area dan folder atau membuka editor berkas. Desktop: jenis, revisi, ukuran, dan tombol ikon
  * bertooltip. Ponsel: ringkasan di bawah nama dan satu tombol ⋯ yang membuka lembar bawah.
+ *
+ * Pilih massal (spek 2026-12-05 §5.2): berkas dan folder berkotak centang (desktop selalu, ponsel di mode pilih lewat
+ * tekan lama atau "Pilih" di lembar baris). Folder terpilih mengunci seluruh isinya.
  */
 export function FileTreeList({
   rows,
@@ -125,9 +142,35 @@ export function FileTreeList({
   hintOf,
   badgeOf,
   onMenu,
+  selection,
 }: FileTreeListProps) {
   const desktop = useIsDesktop();
   const guides = useMemo(() => treeGuides(rows.map(guideDepthOf)), [rows]);
+  const isSelected = (key: string) => selection.selected.has(key);
+  /** Baris tampil yang pilihannya dapat diubah, urut tampil (rentang Shift+klik dan pilih tarik). */
+  const selectableIds = rows.flatMap((row) => {
+    const key = selectKeyOf(row);
+    return key === null || isCovered(row, selection.selected) ? [] : [key];
+  });
+  const allSelected = selectableIds.length > 0 && selectableIds.every(isSelected);
+  const { selecting, bind, exit } = useLongPressSelect(selection, !desktop, { ids: selectableIds });
+  const { checkboxProps } = useRangeSelect({
+    ids: selectableIds,
+    isSelected,
+    apply: (ids, on) => {
+      selection.setAll(ids, on);
+      return undefined;
+    },
+  });
+  useRegisterSelectMode(selecting, {
+    count: selection.count,
+    allSelected,
+    exit,
+    toggleAll: () => {
+      if (allSelected) selection.clear();
+      else selection.setAll(selectableIds, true);
+    },
+  });
 
   const toggleKeyOf = (row: TreeRow & { kind: 'area' | 'folder' }) =>
     folderKey(row.area, row.kind === 'area' ? '' : row.folder);
@@ -145,6 +188,7 @@ export function FileTreeList({
           type="button"
           aria-expanded={row.open}
           aria-label={`${row.open ? 'Lipat' : 'Buka'} ${rowTitleOf(row)}`}
+          data-no-longpress=""
           disabled={searching}
           className="touch:size-11 inline-flex size-6 shrink-0 items-center justify-center rounded hover:bg-muted disabled:opacity-60"
           onClick={() => onToggle(toggleKeyOf(row))}
@@ -181,7 +225,7 @@ export function FileTreeList({
           </span>
         )}
         {hint === '' ? null : (
-          <span className="text-xs break-all text-muted-foreground">{hint}</span>
+          <span className="text-xs wrap-anywhere text-muted-foreground">{hint}</span>
         )}
       </span>
     );
@@ -195,6 +239,33 @@ export function FileTreeList({
       {rows.map((row, index) => {
         const title = rowTitleOf(row);
         const actions = actionsOf(row);
+        const key = selectKeyOf(row);
+        const covered = isCovered(row, selection.selected);
+        const binding = key === null || covered ? {} : bind(key);
+        /** Mode pilih: ketukan mengubah pilihan, kecuali pada tombol di dalam baris (lipat, lencana). */
+        const captureClick = (event: MouseEvent<HTMLElement>) => {
+          if ((event.target as HTMLElement).closest('[data-no-longpress]')) return;
+          if (selecting && covered && row.kind === 'file') {
+            event.preventDefault();
+            event.stopPropagation();
+            return;
+          }
+          binding.onClickCapture?.(event);
+        };
+        /** Lembar ⋯ baris yang dapat dipilih memuat "Pilih": jalan masuk mode pilih tanpa gestur. */
+        const menu =
+          key === null || covered
+            ? actions
+            : [
+                ...actions,
+                {
+                  id: 'select',
+                  action: 'select' as const,
+                  label: `Pilih ${title}`,
+                  short: 'Pilih',
+                  onSelect: () => selection.setAll([key], true),
+                },
+              ];
         return (
           // biome-ignore lint/a11y/useKeyWithClickEvents: jalur keyboard = tombol lipat dan tautan nama berkas di dalam baris
           <li
@@ -202,15 +273,39 @@ export function FileTreeList({
             data-slot="file-row"
             data-drop-area={row.area}
             data-drop-folder={row.kind === 'area' ? '' : row.folder}
-            className={
-              row.kind === 'file'
-                ? 'flex cursor-pointer items-stretch border-b px-2 last:border-b-0 hover:bg-muted/50'
-                : 'flex cursor-pointer items-stretch border-b bg-muted/40 px-2 last:border-b-0 hover:bg-muted'
-            }
+            {...binding}
+            className={cn(
+              'flex cursor-pointer items-stretch border-b px-2 last:border-b-0',
+              row.kind === 'file' ? 'hover:bg-muted/50' : 'bg-muted/40 hover:bg-muted',
+              !desktop &&
+                key !== null &&
+                '[-webkit-touch-callout:none] data-[pressing]:select-none',
+              selecting && 'select-none',
+            )}
+            onClickCapture={captureClick}
             onClick={(event) => {
               if (isCardOpenClick(event)) open(row);
             }}
           >
+            {desktop || selecting ? (
+              <div
+                data-select-lane={key === null ? undefined : ''}
+                className={cn(
+                  'flex shrink-0 items-center justify-center',
+                  desktop ? 'w-6' : 'w-11 touch-none',
+                )}
+              >
+                {key === null ? null : (
+                  <Checkbox
+                    aria-label={`Pilih ${row.kind === 'folder' ? `folder ${title}` : title}`}
+                    checked={covered || isSelected(key)}
+                    disabled={covered}
+                    onCheckedChange={() => selection.toggle(key)}
+                    {...checkboxProps(key)}
+                  />
+                )}
+              </div>
+            ) : null}
             <TreeGuides guides={guides[index] ?? []} />
             <div className="flex min-h-12 min-w-0 flex-1 items-center gap-3 py-1.5">
               <div className="flex min-w-0 flex-1 items-center gap-1.5">
@@ -245,7 +340,7 @@ export function FileTreeList({
                     />
                   ))}
                 </div>
-              ) : (
+              ) : selecting ? null : (
                 <Button
                   type="button"
                   variant="ghost"
@@ -254,7 +349,7 @@ export function FileTreeList({
                   className="size-11 shrink-0"
                   aria-label={`Aksi untuk ${title}`}
                   aria-haspopup="dialog"
-                  onClick={() => onMenu({ title, actions })}
+                  onClick={() => onMenu({ title, actions: menu })}
                 >
                   <Ellipsis aria-hidden />
                 </Button>

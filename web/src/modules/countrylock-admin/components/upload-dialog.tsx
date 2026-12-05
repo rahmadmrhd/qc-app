@@ -558,12 +558,52 @@ function UploadSession({
     return true;
   };
 
+  /**
+   * Sesudah satu putaran Simpan: tidak ada baris maupun folder baru yang tersisa belum tersimpan berarti dialog selesai
+   * dan menutup sendiri (spek 2026-12-05 §5.6). Dibaca dari susunan terbaru, bukan dari render saat Simpan ditekan.
+   */
+  const closeWhenFinished = (saved: ReadonlySet<string>) => {
+    const latest = stageRef.current;
+    const unsaved =
+      latest.items.some((item) => !saved.has(item.id)) ||
+      emptyNewFolders(latest, allFiles, allFolders, area, plan).some(
+        (folder) => !saved.has(folderRunKey(folder.path)),
+      );
+    if (unsaved) return;
+    const fileCount = latest.items.length;
+    const folderCount = saved.size - fileCount;
+    const counted = [
+      fileCount > 0 ? `${fileCount} berkas` : '',
+      folderCount > 0 ? `${folderCount} folder` : '',
+    ].filter(Boolean);
+    toast.success(`${counted.join(' dan ')} tersimpan`);
+    onClose();
+  };
+
   const save = async () => {
     if (sending.current !== null || total === 0) return;
     const controller = new AbortController();
     sending.current = controller;
     setSaving(true);
     setEditing(null);
+    // Baris yang dilewati keluar dari daftar saat Simpan ditekan (spek 2026-12-05 §5.5). Baris gagal yang jadi bentrok
+    // sesudah daftar diambil ulang belum "dilewati" selama pengunggah tidak memilih Lewati sendiri (§5.6).
+    const kept: UploadStage = {
+      ...stageRef.current,
+      items: stageRef.current.items.filter(
+        (item) =>
+          plan.get(item.id)?.action !== 'skip' ||
+          (runs.get(item.id)?.status === 'failed' && item.resolve !== 'skip'),
+      ),
+    };
+    commit(kept);
+    // Yang sudah tersimpan, termasuk dari putaran sebelumnya.
+    const saved = new Set([...runs].filter(([, run]) => run.status === 'done').map(([key]) => key));
+    // Dihitung dari susunan sesudah baris dilewati keluar: folder baru yang isinya hanya baris itu kini kosong dan
+    // ikut dibuat.
+    const emptied = emptyNewFolders(kept, allFiles, allFolders, area, plan).filter(
+      (folder) => folder.reason === '' && !saved.has(folderRunKey(folder.path)),
+    );
     // Rencana dipakai apa adanya untuk seluruh putaran: nama tujuan sudah dibagi tanpa saling bertabrakan.
     let broken = false;
     for (const item of queue) {
@@ -571,22 +611,24 @@ function UploadSession({
       if (row === undefined || controller.signal.aborted) break;
       setRun(item.id, { status: 'sending', fraction: 0 });
       try {
-        const saved = await saveStagedFile(item, row, area, {
+        const stored = await saveStagedFile(item, row, area, {
           signal: controller.signal,
           onProgress: (fraction) => setRun(item.id, { status: 'sending', fraction }),
         });
-        afterUpload(saved);
-        const note = doneNote(row.action, saved, stagedPathOf(item));
-        setRun(item.id, { status: 'done', note, path: saved.path });
+        afterUpload(stored);
+        const note = doneNote(row.action, stored, stagedPathOf(item));
+        setRun(item.id, { status: 'done', note, path: stored.path });
+        saved.add(item.id);
       } catch (error) {
         if (controller.signal.aborted) break;
         broken = true;
         setRun(item.id, { status: 'failed', note: `Gagal: ${describeError(error)}` });
       }
     }
-    for (const folder of folderQueue) {
+    for (const folder of emptied) {
       if (controller.signal.aborted) break;
-      if (!(await saveFolder(folder, controller.signal))) broken = true;
+      if (await saveFolder(folder, controller.signal)) saved.add(folderRunKey(folder.path));
+      else broken = true;
     }
     // Gagal bisa berarti daftar draf sudah berubah (mis. revisi basi): ambil lagi sebelum diulang.
     if (broken) {
@@ -595,6 +637,7 @@ function UploadSession({
     }
     sending.current = null;
     setSaving(false);
+    if (!controller.signal.aborted) closeWhenFinished(saved);
   };
 
   const close = () => {
@@ -622,7 +665,7 @@ function UploadSession({
       if (current.target === null) return `Seret ${current.label} ke folder tujuan`;
       const reason = dragReason(current, current.target);
       if (reason !== '') return `Tidak bisa: ${reason}`;
-      return `Lepaskan untuk memindahkan ${current.label} ke ${current.target || `akar ${AREA_LABELS[area]}`}`;
+      return `Lepaskan untuk memindahkan ${current.label} ke ${current.target || `/ (${AREA_LABELS[area]})`}`;
     }
     const counts = SUMMARY.map(({ action, label }) => {
       const total = pending.items.filter(
@@ -705,7 +748,7 @@ function UploadSession({
               receive(dropped, dropFolderOf(target) ?? base, request.suggestedName)
             }
             labelFor={(target) =>
-              `Lepaskan untuk memasukkan ke ${(dropFolderOf(target) ?? base) || `akar ${AREA_LABELS[area]}`}`
+              `Lepaskan untuk memasukkan ke ${(dropFolderOf(target) ?? base) || `/ (${AREA_LABELS[area]})`}`
             }
           >
             <div className="space-y-3">

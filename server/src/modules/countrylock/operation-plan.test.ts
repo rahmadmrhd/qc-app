@@ -8,8 +8,20 @@ import {
   type ClArea,
   type ClFileRole,
 } from '@shared/countrylock-bundle';
-import type { ClOperation, ClOperationTarget } from '@shared/countrylock-operations';
-import { type ClPlan, type ClPlanState, planClOperation, planToken } from './operation-plan';
+import type {
+  ClBatchOperation,
+  ClOperation,
+  ClOperationTarget,
+} from '@shared/countrylock-operations';
+import {
+  batchToken,
+  type ClBatchPlan,
+  type ClPlan,
+  type ClPlanState,
+  planClBatch,
+  planClOperation,
+  planToken,
+} from './operation-plan';
 
 type PlanFile = ClPlanState['files'][number];
 
@@ -58,7 +70,7 @@ const remove = (target: ClOperationTarget): ClOperation => ({ type: 'delete', ta
 const VARIABLE_WARNING = 'Jalur yang disusun skrip lewat variabel tidak dapat dideteksi.';
 
 /** Semua daftar perubahan kosong (dipakai saat ada penghalang atau bentrok belum dipilih). */
-function expectNoChanges(plan: ClPlan): void {
+function expectNoChanges(plan: ClPlan | ClBatchPlan): void {
   expect({
     moves: plan.preview.moves,
     removed: plan.preview.removed,
@@ -1198,5 +1210,297 @@ describe('planToken', () => {
       ].map((item) => planToken(base(), item)),
     );
     expect(new Set(tokens).size).toBe(tokens.length);
+  });
+});
+
+describe('rujukan di berkas teks Router jump (spek 2026-12-05 §5.8)', () => {
+  const files = () => [
+    router('r1', 'fw/a.cfg', 'x'),
+    router('r2', 'fw/daftar.cfg', '/import src-path=/temp/fw/a.cfg'),
+    script('s1', 's.rsc', '/temp/fw/daftar.cfg'),
+  ];
+  const tree = () => state(files(), [folder('d1', 'router', 'fw')]);
+
+  test('ganti nama: diperingatkan dan isinya tidak ditulis ulang', () => {
+    const plan = planClOperation(tree(), move(aFile('r1'), 'router', 'fw/b.cfg'));
+    expect(plan.rewrites).toEqual([]);
+    expect(plan.preview.warnings).toEqual([
+      'Berkas router fw/daftar.cfg masih merujuk /temp/fw/a.cfg; ubah manual',
+      VARIABLE_WARNING,
+    ]);
+  });
+
+  test('hapus: menyebut berkas yang akan dihapus', () => {
+    const plan = planClOperation(tree(), remove(aFile('r1')));
+    expect(plan.preview.warnings).toEqual([
+      'Berkas router fw/daftar.cfg merujuk /temp/fw/a.cfg yang akan dihapus',
+      VARIABLE_WARNING,
+    ]);
+  });
+
+  test('pindah ke Komputer: perujuk diperingatkan', () => {
+    const plan = planClOperation(tree(), move(aFile('r1'), 'computer', 'a.cfg'));
+    expect(plan.preview.warnings).toEqual([
+      'Berkas router fw/daftar.cfg masih merujuk /temp/fw/a.cfg; ubah manual',
+      VARIABLE_WARNING,
+    ]);
+  });
+
+  test('perujuk yang ikut dipindah disebut dengan jalur barunya', () => {
+    const plan = planClOperation(tree(), move(aFolder('router', 'fw'), 'router', 'os'));
+    expect(plan.preview.warnings).toContain(
+      'Berkas router os/daftar.cfg masih merujuk /temp/fw/a.cfg; ubah manual',
+    );
+    expect(plan.rewrites.map((item) => item.fileId)).toEqual(['s1']);
+  });
+});
+
+describe('operasi massal', () => {
+  type MoveBatch = Extract<ClBatchOperation, { type: 'move' }>;
+  const moveAll = (
+    targets: ClOperationTarget[],
+    toArea: ClArea,
+    toFolder: string,
+    extra: Partial<MoveBatch> = {},
+  ): ClBatchOperation => ({ type: 'move', targets, toArea, toFolder, ...extra });
+  const removeAll = (targets: ClOperationTarget[]): ClBatchOperation => ({
+    type: 'delete',
+    targets,
+  });
+  const CLAIMED = 'Nama ini dipakai berkas lain yang ikut dipindah';
+
+  test('dua berkas dipindah: satu revisi per skrip memuat kedua jalur baru', () => {
+    const plan = planClBatch(
+      state([
+        router('a', 'a.npk'),
+        router('b', 'b.npk'),
+        script('s', 'mikrotik/AC.rsc', 'x /temp/a.npk\ny /temp/b.npk'),
+      ]),
+      moveAll([aFile('a'), aFile('b')], 'router', 'MT'),
+    );
+    expect(plan.rewrites).toHaveLength(1);
+    expect(plan.rewrites[0]?.text).toBe('x /temp/MT/a.npk\ny /temp/MT/b.npk');
+    expect(plan.preview.scripts).toHaveLength(1);
+    expect(plan.preview.scripts[0]?.lines).toHaveLength(2);
+    expect(plan.fileUpdates.map((file) => file.path)).toEqual(['MT/a.npk', 'MT/b.npk']);
+    expect(plan.folderCreates).toEqual([{ area: 'router', path: 'MT' }]);
+    expect(plan.preview.skipped).toEqual([]);
+    expect(plan.preview.folderClashes).toEqual([]);
+  });
+
+  test('sasaran yang sudah di tujuan dilewati; semuanya dilewati = tanpa perubahan', () => {
+    const draft = state(
+      [router('a', 'MT/a.npk'), router('b', 'b.npk')],
+      [folder('f', 'router', 'MT')],
+    );
+    const some = planClBatch(draft, moveAll([aFile('a'), aFile('b')], 'router', 'mt'));
+    expect(some.preview.skipped).toEqual([{ area: 'router', path: 'MT/a.npk' }]);
+    expect(some.fileUpdates).toEqual([{ id: 'b', path: 'MT/b.npk', role: 'router' }]);
+    const all = planClBatch(draft, moveAll([aFile('a')], 'router', 'MT'));
+    expect(all.preview.skipped).toHaveLength(1);
+    expect(all.preview.blockers).toEqual([]);
+    expectNoChanges(all);
+  });
+
+  test('dua nama sama ke satu tujuan: yang kedua tidak dapat Timpa; Nama otomatis memberi -2', () => {
+    const draft = state([router('a', 'x/f.npk'), router('b', 'y/f.npk')]);
+    const held = planClBatch(draft, moveAll([aFile('a'), aFile('b')], 'router', 'z'));
+    expect(held.preview.clashes).toMatchObject([
+      { fileId: 'b', to: 'z/f.npk', canOverwrite: false, reason: CLAIMED, choice: null },
+    ]);
+    expect(held.preview.unresolved).toBe(1);
+    expectNoChanges(held);
+
+    const renamed = planClBatch(
+      draft,
+      moveAll([aFile('a'), aFile('b')], 'router', 'z', { onFileClash: { b: 'rename' } }),
+    );
+    expect(renamed.fileUpdates.map((file) => file.path)).toEqual(['z/f.npk', 'z/f-2.npk']);
+  });
+
+  test('nama yang diminta sasaran tertahan tidak dapat direbut sasaran berikutnya', () => {
+    const draft = state([router('a', 'x/f.npk'), router('b', 'y/f.npk'), router('o', 'z/f.npk')]);
+    const held = planClBatch(draft, moveAll([aFile('a'), aFile('b')], 'router', 'z'));
+    expect(held.preview.clashes).toMatchObject([
+      { fileId: 'a', canOverwrite: true, reason: '' },
+      { fileId: 'b', canOverwrite: false, reason: CLAIMED },
+    ]);
+    expect(held.preview.unresolved).toBe(2);
+    const forced = planClBatch(
+      draft,
+      moveAll([aFile('a'), aFile('b')], 'router', 'z', { onFileClash: { b: 'overwrite' } }),
+    );
+    expect(forced.preview.blockers).toEqual([`y/f.npk: z/f.npk: ${CLAIMED}`]);
+    expectNoChanges(forced);
+  });
+
+  test('berkas terpilih yang sudah di tujuan tidak dapat ditimpa', () => {
+    const plan = planClBatch(
+      state([router('a', 'x/f.npk'), router('o', 'z/f.npk')]),
+      moveAll([aFile('a'), aFile('o')], 'router', 'z'),
+    );
+    expect(plan.preview.skipped).toEqual([{ area: 'router', path: 'z/f.npk' }]);
+    expect(plan.preview.clashes).toMatchObject([
+      { fileId: 'a', canOverwrite: false, reason: CLAIMED },
+    ]);
+  });
+
+  test('dua folder bernama sama: bentrok kedua berkunci sasarannya; Gabungkan menggabung isi', () => {
+    const draft = state(
+      [router('a', 'x/m/a.npk'), router('b', 'y/m/b.npk')],
+      [
+        folder('x', 'router', 'x'),
+        folder('xm', 'router', 'x/m'),
+        folder('y', 'router', 'y'),
+        folder('ym', 'router', 'y/m'),
+      ],
+    );
+    const targets = [aFolder('router', 'x/m'), aFolder('router', 'y/m')];
+    const held = planClBatch(draft, moveAll(targets, 'router', 'z'));
+    expect(held.preview.folderClashes).toEqual([
+      {
+        key: 'folder:router:y/m',
+        from: 'y/m',
+        path: 'z/m',
+        canMerge: true,
+        choice: null,
+        renamedTo: null,
+      },
+    ]);
+    expect(held.preview.unresolved).toBe(1);
+    expectNoChanges(held);
+
+    const merged = planClBatch(
+      draft,
+      moveAll(targets, 'router', 'z', { onFolderClash: { 'folder:router:y/m': 'merge' } }),
+    );
+    expect(merged.fileUpdates.map((file) => file.path)).toEqual(['z/m/a.npk', 'z/m/b.npk']);
+    expect(merged.folderMoves).toEqual([{ id: 'xm', area: 'router', path: 'z/m' }]);
+    expect(merged.folderRemovals).toEqual(['ym']);
+    expect(merged.folderCreates).toEqual([{ area: 'router', path: 'z' }]);
+  });
+
+  test('yang keluar dari folder di dalam tujuan diproses sebelum yang masuk ke sana', () => {
+    const draft = state(
+      [router('in', 'x/y/z/f.npk'), router('out', 'w/y/z/f.npk')],
+      [
+        folder('x', 'router', 'x'),
+        folder('xy', 'router', 'x/y'),
+        folder('xyz', 'router', 'x/y/z'),
+        folder('w', 'router', 'w'),
+        folder('wy', 'router', 'w/y'),
+        folder('wyz', 'router', 'w/y/z'),
+      ],
+    );
+    const plan = planClBatch(
+      draft,
+      moveAll([aFolder('router', 'w/y'), aFolder('router', 'x/y/z')], 'router', 'x', {
+        onFolderClash: { 'folder:router:w/y': 'merge' },
+      }),
+    );
+    expect(plan.preview.clashes).toEqual([]);
+    expect(Object.fromEntries(plan.fileUpdates.map((file) => [file.id, file.path]))).toEqual({
+      in: 'x/z/f.npk',
+      out: 'x/y/z/f.npk',
+    });
+  });
+
+  test('folder dan isinya dipilih bersama: isinya tidak diproses dua kali', () => {
+    const draft = state([router('a', 'm/a.npk')], [folder('m', 'router', 'm')]);
+    const targets = [aFile('a'), aFolder('router', 'm'), aFolder('router', 'M')];
+    const moved = planClBatch(draft, moveAll(targets, 'router', 'z'));
+    expect(moved.fileUpdates).toEqual([{ id: 'a', path: 'z/m/a.npk', role: 'router' }]);
+    expect(moved.preview.moves).toHaveLength(1);
+    const removed = planClBatch(draft, removeAll(targets));
+    expect(removed.fileRemovals).toEqual(['a']);
+    expect(removed.folderRemovals).toEqual(['m']);
+    expect(removed.preview.removed).toHaveLength(1);
+  });
+
+  test('tujuan di dalam folder terpilih: penghalang, dan sasaran lain pun tidak berubah', () => {
+    const plan = planClBatch(
+      state(
+        [router('a', 'a.npk'), router('b', 'm/b.npk')],
+        [folder('m', 'router', 'm'), folder('ms', 'router', 'm/sub')],
+      ),
+      moveAll([aFile('a'), aFolder('router', 'm')], 'router', 'm/sub'),
+    );
+    expect(plan.preview.blockers).toEqual([
+      'm: Folder tidak dapat dipindah ke dalam dirinya sendiri',
+    ]);
+    expectNoChanges(plan);
+  });
+
+  test('settings.json ikut terpilih: seluruh operasi tertahan', () => {
+    const draft = state([settings, router('a', 'a.npk')]);
+    const targets = [aFile('a'), aFile('set')];
+    for (const operation of [moveAll(targets, 'router', 'z'), removeAll(targets)]) {
+      const plan = planClBatch(draft, operation);
+      expect(plan.preview.blockers).toEqual([
+        'settings.json tidak dapat dipindah, diganti nama, atau dihapus',
+      ]);
+      expectNoChanges(plan);
+    }
+  });
+
+  test('batas folder dinilai atas hasil akhir', () => {
+    const full = Array.from({ length: CL_FOLDERS_MAX }, (_, index) =>
+      folder(`f${index}`, 'router', `d${index}`),
+    );
+    const draft = state([router('a', 'a.npk'), router('b', 'b.npk')], full);
+    const over = planClBatch(draft, moveAll([aFile('a'), aFile('b')], 'router', 'baru'));
+    expect(over.preview.blockers).toEqual([CL_FOLDERS_MESSAGE]);
+    expectNoChanges(over);
+    // Satu folder dilebur sambil satu folder baru dibuat: jumlah akhirnya tetap di batas.
+    const swapped = planClBatch(
+      state(
+        [router('a', 'd0/m/a.npk'), router('b', 'd1/m/b.npk')],
+        [...full.slice(0, -2), folder('m0', 'router', 'd0/m'), folder('m1', 'router', 'd1/m')],
+      ),
+      moveAll([aFolder('router', 'd0/m'), aFolder('router', 'd1/m')], 'router', 'baru', {
+        onFolderClash: { 'folder:router:d1/m': 'merge' },
+      }),
+    );
+    expect(swapped.preview.blockers).toEqual([]);
+    expect(swapped.folderCreates).toEqual([{ area: 'router', path: 'baru' }]);
+    expect(swapped.folderRemovals).toEqual(['m1']);
+  });
+
+  test('hapus massal: skrip firmware dikosongkan, pekerjaan router satu daftar', () => {
+    const plan = planClBatch(
+      state(
+        [
+          script('s', 'mikrotik/AC.rsc', ':put /temp/a.npk'),
+          router('a', 'a.npk'),
+          router('b', 'MT/b.npk'),
+        ],
+        [folder('mt', 'router', 'MT')],
+        [firmware('fw', 'AC', 'mikrotik/AC.rsc')],
+      ),
+      removeAll([aFile('s'), aFile('a'), aFolder('router', 'MT')]),
+    );
+    expect([...plan.fileRemovals].sort()).toEqual(['a', 'b', 's']);
+    expect(plan.folderRemovals).toEqual(['mt']);
+    expect(plan.firmwareUpdates).toEqual([{ id: 'fw', scriptPath: null }]);
+    expect(plan.preview.firmwares).toMatchObject([{ id: 'fw', to: null }]);
+    expect(plan.preview.routerWork).toEqual([
+      { kind: 'removed', path: 'MT/b.npk' },
+      { kind: 'removed', path: 'a.npk' },
+    ]);
+  });
+
+  test('urutan sasaran dari klien tidak mengubah rencana maupun penanda', async () => {
+    const draft = state([router('a', 'x/f.npk'), router('b', 'y/f.npk')]);
+    const one = moveAll([aFile('a'), aFile('b')], 'router', 'z', {
+      onFileClash: { b: 'rename' },
+    });
+    const two = moveAll([aFile('b'), aFile('a')], 'router', 'z', {
+      onFileClash: { b: 'rename' },
+    });
+    expect(planClBatch(draft, two)).toEqual(planClBatch(draft, one));
+    expect(await batchToken(draft, two)).toBe(await batchToken(draft, one));
+    expect(await batchToken(draft, moveAll([aFile('a')], 'router', 'z'))).not.toBe(
+      await batchToken(draft, one),
+    );
   });
 });

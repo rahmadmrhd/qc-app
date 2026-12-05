@@ -2,6 +2,7 @@ import type { ClArea } from '@shared/countrylock-bundle';
 import type {
   ClFileClashChoice,
   ClOperation,
+  ClOperationPreviewDto,
   ClOperationTarget,
 } from '@shared/countrylock-operations';
 import { useQuery } from '@tanstack/react-query';
@@ -9,7 +10,6 @@ import { type FormEvent, useState } from 'react';
 import { toast } from 'sonner';
 import { ActionButton } from '@/components/action-button';
 import { FieldError } from '@/components/field-error';
-import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -21,7 +21,6 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { ApiError } from '@/lib/api/api-error';
 import { describeError } from '@/lib/api/describe-error';
 import { baseNameOf, filesUnder, folderOf, joinPath, renameProblem } from '../lib/file-tree';
 import { AREA_LABELS } from '../lib/labels';
@@ -32,9 +31,12 @@ import {
   usePreviewClOperation,
 } from '../queries';
 import { DestinationPicker, foldersOnPath, type Place } from './destination-picker';
+import { isOutdated, PreviewFrame, WithDraftLists } from './operation-parts';
 import { type FolderClashChoice, OperationPreview } from './operation-preview';
 
 const FORM_ID = 'cl-operation';
+/** Operasi satu sasaran paling banyak punya satu bentrok folder. */
+const FOLDER_CLASH_KEY = 'folder';
 
 export interface OperationIntent {
   type: 'rename' | 'move' | 'delete';
@@ -55,13 +57,6 @@ const VERBS: Record<OperationIntent['type'], { title: string; apply: string; don
   move: { title: 'Pindah', apply: 'Pindahkan', done: 'dipindahkan' },
   delete: { title: 'Hapus', apply: 'Hapus', done: 'dihapus' },
 };
-
-const OUTDATED_CODES: readonly string[] = ['CONFLICT', 'VALIDATION', 'NOT_FOUND'];
-
-/** Penerapan ditolak karena keadaan sudah lain dari pratinjaunya: pratinjau harus dihitung ulang. */
-function isOutdated(error: unknown): boolean {
-  return error instanceof ApiError && OUTDATED_CODES.includes(error.code);
-}
 
 /**
  * Dialog ganti nama, pindah, dan hapus berkas atau folder Country Lock (spek 2026-12-04 §7.2): isian, lalu pratinjau
@@ -203,83 +198,54 @@ function OperationSteps({
             }}
           />
           <p className="text-xs break-all text-muted-foreground">
-            {`Di ${folderOf(intent.path) === '' ? `akar area ${AREA_LABELS[intent.area]}` : folderOf(intent.path)}`}
+            {`Di ${folderOf(intent.path) === '' ? `/ (${AREA_LABELS[intent.area]})` : folderOf(intent.path)}`}
           </p>
           <FieldError errors={[nameProblem]} />
         </div>
-      ) : files.data === undefined || folders.data === undefined ? (
-        files.isError || folders.isError ? (
-          <Alert color="destructive">
-            <AlertDescription className="flex flex-wrap items-center gap-2">
-              Daftar folder tidak dapat dimuat.
-              <ActionButton
-                action="refresh"
-                label="Coba lagi"
-                onClick={() => {
-                  void files.refetch();
-                  void folders.refetch();
-                }}
-              />
-            </AlertDescription>
-          </Alert>
-        ) : (
-          <p role="status" className="text-muted-foreground">
-            Memuat folder…
-          </p>
-        )
       ) : (
-        <DestinationPicker
-          target={intent.target}
-          area={intent.area}
-          path={intent.path}
-          files={files.data}
-          folders={folders.data}
-          picked={picked}
-          onPick={(place) => {
-            setPicked(place);
-            resetChoices();
-          }}
-          added={added}
-          onAdd={(place) => setAdded((previous) => [...previous, place])}
-        />
+        <WithDraftLists>
+          {(loadedFiles, loadedFolders) => (
+            <DestinationPicker
+              subjects={[{ target: intent.target, area: intent.area, path: intent.path }]}
+              files={loadedFiles}
+              folders={loadedFolders}
+              picked={picked}
+              onPick={(place) => {
+                setPicked(place);
+                resetChoices();
+              }}
+              added={added}
+              onAdd={(place) => setAdded((previous) => [...previous, place])}
+            />
+          )}
+        </WithDraftLists>
       )}
     </form>
   );
 
+  /** Baris folder sasaran yang tak berisi berkas, disusun di sini karena tak ada di daftar perubahan berkas. */
+  const emptyFolders = (shown: ClOperationPreviewDto, current: ClOperation): readonly string[] => {
+    if (current.type === 'delete') return shown.removed.length === 0 ? [intent.path] : [];
+    if (!emptyFolder) return [];
+    const to = shown.folderClash?.renamedTo ?? current.toPath;
+    const suffix = current.toArea === intent.area ? '' : ` (${AREA_LABELS[current.toArea]})`;
+    return [`${intent.path} → ${to} (folder kosong)${suffix}`];
+  };
+
   const review = (
-    <div className="min-w-0 space-y-4">
-      {outdated === null || preview.isError ? null : (
-        <Alert color="warning">
-          <AlertDescription>{outdated}</AlertDescription>
-        </Alert>
-      )}
-      {preview.isError ? (
-        <Alert color="destructive">
-          <AlertDescription className="flex flex-wrap items-center gap-2">
-            {describeError(preview.error)}
-            <ActionButton
-              action="refresh"
-              label="Coba lagi"
-              onClick={() => void preview.refetch()}
-            />
-          </AlertDescription>
-        </Alert>
-      ) : null}
-      {preview.isFetching ? (
-        <p role="status" className="text-muted-foreground">
-          Menghitung pratinjau…
-        </p>
-      ) : null}
-      {/* Pratinjau lama tidak ditampilkan bila yang baru gagal dihitung, mis. sasarannya sudah tak ada. */}
-      {data === undefined || preview.isError || operation === null ? null : (
+    <PreviewFrame outdated={outdated} preview={preview}>
+      {data === undefined || operation === null ? null : (
         <OperationPreview
           preview={data}
-          operation={operation}
-          area={intent.area}
-          path={intent.path}
-          emptyFolder={emptyFolder}
+          type={operation.type}
+          folderClashes={
+            data.folderClash === null ? [] : [{ ...data.folderClash, key: FOLDER_CLASH_KEY }]
+          }
+          folderChoices={folderChoice === null ? {} : { [FOLDER_CLASH_KEY]: folderChoice }}
+          fileChoices={fileChoices}
+          emptyFolders={emptyFolders(data, operation)}
           added={createFolders}
-          onFolderChoice={(choice) => {
+          onFolderChoice={(_key, choice) => {
             // Bentrok berkas dihitung ulang setelah folder tujuannya berbeda.
             setFolderChoice(choice);
             setFileChoices({});
@@ -291,7 +257,7 @@ function OperationSteps({
           }}
         />
       )}
-    </div>
+    </PreviewFrame>
   );
 
   return (

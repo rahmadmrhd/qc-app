@@ -1,18 +1,20 @@
 import type { ClFileDto } from '@shared/contract';
+import type { ClIssue } from '@shared/countrylock-bundle';
 import { useQuery } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
 import { ACTIONS, ActionButton } from '@/components/action-button';
+import { BulkBar, usePruneSelection, useRowSelection } from '@/components/data-table';
 import { FileDropZone } from '@/components/file-dialog/file-drop-zone';
 import { FilterBar } from '@/components/page/filter-bar';
 import { ListPage } from '@/components/page/list-page';
 import { ListState } from '@/components/page/list-state';
-import { Badge } from '@/components/ui/badge';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useIsDesktop } from '@/hooks/use-is-desktop';
 import { useStackNavigation } from '@/hooks/use-stack-navigation';
 import { useUrlSyncedText } from '@/modules/access/lib/use-url-synced-text';
 import { can } from '@/modules/auth/permissions';
 import { useMe } from '@/modules/auth/use-me';
+import { selectableKeys, selectedSubjects } from '../lib/file-selection';
 import { areaOf, buildFileTree, type FileArea, type TreeRow } from '../lib/file-tree';
 import { AREA_LABELS, tempTargetOf } from '../lib/labels';
 import {
@@ -22,6 +24,7 @@ import {
   foldersQueryOptions,
   useAfterUpload,
 } from '../queries';
+import { type BatchIntent, BatchOperationDialog } from './batch-operation-dialog';
 import { BinaryUploadDialog } from './binary-upload';
 import {
   type ActionSheetState,
@@ -29,6 +32,7 @@ import {
   FileActionSheet,
   FileTreeList,
 } from './file-tree-list';
+import { IssueBadge } from './issue-badge';
 import { NewFolderDialog } from './new-folder-dialog';
 import { OperationDialog, type OperationIntent } from './operation-dialog';
 import { PublishDialog } from './publish-dialog';
@@ -67,12 +71,6 @@ function dropPlaceOf(target: Element): Pick<UploadRequest, 'area' | 'folder'> {
   };
 }
 
-interface FileIssueCount {
-  errors: number;
-  warnings: number;
-  messages: string[];
-}
-
 /**
  * Halaman Berkas draf bundel Country Lock (kit CRUD, spek 2026-12-04 §7.9): pohon dua area, Komputer (pengaturan dan
  * skrip) dan Router jump (berkas yang dikirim ke folder transfer /temp), dengan folder tersimpan di server. Tiap area
@@ -101,6 +99,7 @@ export function FilesPage({ q, onSearchChange }: FilesPageProps) {
   const [sheet, setSheet] = useState<ActionSheetState | null>(null);
   const [replaceTarget, setReplaceTarget] = useState<ClFileDto | null>(null);
   const [operation, setOperation] = useState<OperationIntent | null>(null);
+  const [batch, setBatch] = useState<BatchIntent | null>(null);
   const canPublish = can(me, 'countrylock', 'manage');
 
   const needle = text.trim().toLowerCase();
@@ -110,15 +109,22 @@ export function FilesPage({ q, onSearchChange }: FilesPageProps) {
     [list.data, folders.data, collapsed, needle],
   );
   const fileTotal = rows.filter((row) => row.kind === 'file').length;
+  // Pencarian menyembunyikan baris, jadi pilihannya dikosongkan; melipat folder tidak.
+  const selection = useRowSelection(needle);
+  const selectable = useMemo(
+    () => selectableKeys(list.data ?? [], folders.data ?? []),
+    [list.data, folders.data],
+  );
+  usePruneSelection(selection, selectable, list.isSuccess && folders.isSuccess);
+  const subjects = useMemo(
+    () => selectedSubjects(selection.selected, list.data ?? [], folders.data ?? []),
+    [selection.selected, list.data, folders.data],
+  );
   const issuesByPath = useMemo(() => {
-    const map = new Map<string, FileIssueCount>();
+    const map = new Map<string, ClIssue[]>();
     for (const issue of draft.data?.issues ?? []) {
       if (issue.path === undefined) continue;
-      const entry = map.get(issue.path) ?? { errors: 0, warnings: 0, messages: [] };
-      if (issue.severity === 'error') entry.errors += 1;
-      else entry.warnings += 1;
-      entry.messages.push(issue.message);
-      map.set(issue.path, entry);
+      map.set(issue.path, [...(map.get(issue.path) ?? []), issue]);
     }
     return map;
   }, [draft.data]);
@@ -225,7 +231,7 @@ export function FilesPage({ q, onSearchChange }: FilesPageProps) {
       const target = tempTargetOf(file.path);
       if (file.usedBy === undefined) return target;
       return file.usedBy.length === 0
-        ? `${target} · belum dirujuk skrip`
+        ? `${target} · tidak ikut bundel`
         : `${target} · dipakai ${file.usedBy.join(', ')}`;
     }
     return (firmwares.data ?? [])
@@ -234,19 +240,9 @@ export function FilesPage({ q, onSearchChange }: FilesPageProps) {
       .join(', ');
   };
 
-  const badgeOf = (row: TreeRow & { kind: 'file' }) => {
-    const counts = issuesByPath.get(row.file.path);
-    if (counts === undefined) return null;
-    return (
-      <Badge
-        variant="soft"
-        color={counts.errors > 0 ? 'destructive' : 'warning'}
-        title={counts.messages.join('\n')}
-      >
-        {counts.errors + counts.warnings} peringatan
-      </Badge>
-    );
-  };
+  const badgeOf = (row: TreeRow & { kind: 'file' }) => (
+    <IssueBadge path={row.file.path} issues={issuesByPath.get(row.file.path) ?? []} />
+  );
 
   /** Tombol melayang ponsel: satu lembar berisi semua cara menambah. */
   const openAddSheet = () => {
@@ -317,6 +313,12 @@ export function FilesPage({ q, onSearchChange }: FilesPageProps) {
               ),
             }
           : { createAction: { label: 'Tambah atau unggah', onClick: openAddSheet } })}
+        bulkBar={
+          <BulkBar count={subjects.length} onClear={selection.clear}>
+            <ActionButton action="move" onClick={() => setBatch({ type: 'move', subjects })} />
+            <ActionButton action="delete" onClick={() => setBatch({ type: 'delete', subjects })} />
+          </BulkBar>
+        }
         filters={
           <FilterBar
             search={{
@@ -364,6 +366,7 @@ export function FilesPage({ q, onSearchChange }: FilesPageProps) {
                 hintOf={hintOf}
                 badgeOf={badgeOf}
                 onMenu={setSheet}
+                selection={selection}
               />
             )}
           </ListState>
@@ -408,6 +411,13 @@ export function FilesPage({ q, onSearchChange }: FilesPageProps) {
         }}
         target={replaceTarget}
         onUploaded={afterUpload}
+      />
+      <BatchOperationDialog
+        intent={batch}
+        onOpenChange={(next) => {
+          if (!next) setBatch(null);
+        }}
+        onDone={selection.clear}
       />
       <OperationDialog
         intent={operation}

@@ -261,14 +261,21 @@ export function applyFolderCasing(path: string, folders: readonly string[]): str
 // kutip, titik koma, kurung, atau koma.
 export const TEMP_REF_PATTERN = /(?<![\w.-])\/temp\/([^\s"'`;()[\]{}\\,]+)/g;
 
+/** Membuang titik di akhir rujukan. Bukan regex `\.+$`: pada deretan titik panjang ia memakan waktu kuadratik. */
+export function trimTrailingDots(raw: string): string {
+  let end = raw.length;
+  while (end > 0 && raw[end - 1] === '.') end -= 1;
+  return raw.slice(0, end);
+}
+
 /** Jalur berkas dari rujukan `/temp/<jalur>` (termasuk `src-path=/temp/<jalur>`), tanpa duplikat, urut kemunculan. */
 export function extractTempRefs(text: string): string[] {
-  const result: string[] = [];
+  const found = new Set<string>();
   for (const match of text.matchAll(TEMP_REF_PATTERN)) {
-    const name = (match[1] ?? '').replace(/\.+$/, '');
-    if (name !== '' && !result.includes(name)) result.push(name);
+    const name = trimTrailingDots(match[1] ?? '');
+    if (name !== '') found.add(name);
   }
-  return result;
+  return [...found];
 }
 
 /** Isi `{nama}` unik pada teks, urut kemunculan (nama tak dikenal ikut; pemanggil membandingkan dengan `PLACEHOLDER_NAMES`). */
@@ -782,11 +789,86 @@ function addressChanges(
   return issues;
 }
 
+export const NOT_IN_BUNDLE_CODE = 'NOT_IN_BUNDLE';
+
+const UNUSED_SCRIPT_REASON = 'belum dipasang ke firmware mana pun';
+const UNUSED_ROUTER_REASON = 'tidak dirujuk skrip atau berkas router yang ikut bundel';
+
+export interface ClBundleMembership {
+  /** Jalur persis berkas draf yang ikut bundel. */
+  included: ReadonlySet<string>;
+  /** Berkas draf yang tidak ikut, urut jalur. */
+  excluded: { path: string; role: ClFileRole; reason: string }[];
+}
+
+/**
+ * Jalur berkas router yang terjangkau dari rujukan `/temp/<jalur>` di `texts`, berantai lewat berkas teks router yang
+ * terjangkau. Tiap berkas dikunjungi sekali, jadi rujukan melingkar berhenti sendiri.
+ */
+function reachableRouterPaths(
+  texts: readonly string[],
+  files: readonly ClDraftFile[],
+  refsOf: (text: string) => readonly string[] = extractTempRefs,
+): Set<string> {
+  const routerText = new Map<string, string | undefined>();
+  for (const file of files) if (file.role === 'router') routerText.set(file.path, file.text);
+  const reached = new Set<string>();
+  const queue = [...texts];
+  // Antrean bertambah selagi dibaca.
+  for (let at = 0; at < queue.length; at++) {
+    for (const name of refsOf(queue[at] ?? '')) {
+      if (!routerText.has(name) || reached.has(name)) continue;
+      reached.add(name);
+      const text = routerText.get(name);
+      if (text !== undefined) queue.push(text);
+    }
+  }
+  return reached;
+}
+
+/**
+ * Berkas draf yang ikut bundel (spek 2026-12-05 §5.8): `settings.json`, skrip yang ditunjuk firmware (tak peka huruf
+ * besar/kecil), dan berkas router yang jalur persisnya dirujuk skrip itu atau berkas teks router yang ikut, berantai.
+ * Satu-satunya definisinya: dipakai `validateDraft` dan penerbitan bundel.
+ */
+export function bundleMembership(
+  files: readonly ClDraftFile[],
+  firmwares: readonly ClFirmwareRef[],
+): ClBundleMembership {
+  const used = new Set(
+    firmwares.flatMap((f) => (f.scriptPath === null ? [] : [pathKey(f.scriptPath)])),
+  );
+  const isUsedScript = (file: ClDraftFile): boolean =>
+    file.role === 'script' && used.has(pathKey(file.path));
+  const router = reachableRouterPaths(
+    files.filter(isUsedScript).map((file) => file.text ?? ''),
+    files,
+  );
+  const included = new Set<string>();
+  const excluded: ClBundleMembership['excluded'] = [];
+  for (const file of files) {
+    if (
+      pathKey(file.path) === pathKey(SETTINGS_PATH) ||
+      isUsedScript(file) ||
+      (file.role === 'router' && router.has(file.path))
+    ) {
+      included.add(file.path);
+    } else {
+      const reason = file.role === 'script' ? UNUSED_SCRIPT_REASON : UNUSED_ROUTER_REASON;
+      excluded.push({ path: file.path, role: file.role, reason });
+    }
+  }
+  excluded.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+  return { included, excluded };
+}
+
 /**
  * Memeriksa draf bundel sebelum terbit. Kode `error` menolak penerbitan: `SETTINGS_MISSING`, `SETTINGS_INVALID`,
  * `SCRIPT_MISSING`, `SCRIPT_HIDDEN_CHAR`, `SCRIPT_NOT_SENDABLE` (skrip firmware, menurut cara inject profil Merk-nya),
  * `TEMP_REF_MISSING`, `PLACEHOLDER_UNKNOWN`, `DUPLICATE_PATH_CASE`. Kode `warning` hanya peringatan:
- * `ORPHAN_ROUTER_FILE`, `ARP_FLUSH_GLOBAL`, `ADDRESS_CHANGED`. Susunan di router jump = susunan di bundel
+ * `NOT_IN_BUNDLE`, `ARP_FLUSH_GLOBAL`, `ADDRESS_CHANGED`. Temuan nama dan isi pada berkas yang tidak ikut bundel
+ * (`bundleMembership`) turun menjadi peringatan, dan bentrok jalur hanya error bila kedua pihaknya ikut. Rujukan hilang
+ * di berkas teks router yang ikut hanya peringatan. Susunan di router jump = susunan di bundel
  * (`<jalur>` menjadi `/temp/<jalur>`), jadi nama dasar yang sama di folder berbeda sah. `previous` (opsional) = pengaturan bundel terbit sebelumnya;
  * bila alamat router, IP komputer, atau nama bridge router berbeda, tiap perbedaan jadi peringatan `ADDRESS_CHANGED`
  * (spek §5.2 f; hanya peringatan, tidak menghalangi terbit). Kode error Fase 1b: `FILE_FOLDER_CLASH` (satu jalur adalah
@@ -802,13 +884,18 @@ export function validateDraft(
 ): ClIssue[] {
   const issues: ClIssue[] = [];
   const brandName = (brandId: string): string => brands?.get(brandId) ?? brandId;
+  const membership = bundleMembership(files, firmwares);
+  const inBundle = (path: string): boolean => membership.included.has(path);
+  /** Temuan sebuah berkas: yang tidak ikut bundel tak pernah menahan penerbitan. */
+  const forFile = (path: string, found: ClIssue[]): ClIssue[] =>
+    inBundle(path) ? found : found.map((issue): ClIssue => ({ ...issue, severity: 'warning' }));
 
   // Berkas lama dengan nama yang kini ditolak (tetap terbaca, tetapi tak boleh masuk bundel).
   for (const file of files) {
     const problem = validateNewClPath(file.path);
     if (problem !== null) {
       issues.push({
-        severity: 'error',
+        severity: inBundle(file.path) ? 'error' : 'warning',
         code: 'INVALID_PATH',
         path: file.path,
         message: `Nama berkas "${file.path}" tidak sah: ${problem}. Gunakan aksi Ganti nama.`,
@@ -816,21 +903,23 @@ export function validateDraft(
     }
   }
 
-  // Bentrok huruf besar/kecil (atau jalur kembar).
-  const seen = new Map<string, string>();
+  // Bentrok huruf besar/kecil (atau jalur kembar). Error bila berkas yang ikut bentrok dengan berkas ikut sebelumnya.
+  const seen = new Map<string, { first: string; included: string | null }>();
   for (const file of files) {
     const key = pathKey(file.path);
-    const first = seen.get(key);
-    if (first === undefined) {
-      seen.set(key, file.path);
-    } else {
-      issues.push({
-        severity: 'error',
-        code: 'DUPLICATE_PATH_CASE',
-        path: file.path,
-        message: `Nama berkas bentrok dengan "${first}" (beda huruf besar/kecil tidak dianggap berbeda)`,
-      });
+    const group = seen.get(key);
+    if (group === undefined) {
+      seen.set(key, { first: file.path, included: inBundle(file.path) ? file.path : null });
+      continue;
     }
+    const other = inBundle(file.path) ? group.included : null;
+    issues.push({
+      severity: other === null ? 'warning' : 'error',
+      code: 'DUPLICATE_PATH_CASE',
+      path: file.path,
+      message: `Nama berkas bentrok dengan "${other ?? group.first}" (beda huruf besar/kecil tidak dianggap berbeda)`,
+    });
+    if (group.included === null && inBundle(file.path)) group.included = file.path;
   }
 
   // Satu jalur tak boleh sekaligus berkas dan folder bagi jalur lain (`a` dan `a/b`), tak peka huruf besar/kecil.
@@ -846,8 +935,11 @@ export function validateDraft(
   }
   for (const folderKey of clashing) {
     const folder = pathByKey.get(folderKey) ?? folderKey;
+    const blocks =
+      files.some((file) => pathKey(file.path) === folderKey && inBundle(file.path)) &&
+      files.some((file) => pathKey(file.path).startsWith(`${folderKey}/`) && inBundle(file.path));
     issues.push({
-      severity: 'error',
+      severity: blocks ? 'error' : 'warning',
       code: 'FILE_FOLDER_CLASH',
       path: folder,
       message: `"${folder}" adalah berkas sekaligus folder bagi berkas lain; ganti nama salah satunya`,
@@ -945,24 +1037,38 @@ export function validateDraft(
   const routerPaths = new Set(
     files.filter((file) => file.role === 'router').map((file) => file.path),
   );
-  const referenced = new Set<string>();
   const scriptDrivers = scriptDriversOf(files, firmwares);
   for (const file of files) {
     if (file.role !== 'script' || file.text === undefined) continue;
-    const analysis = analyzeScript(file.text);
-    for (const name of analysis.tempRefs) referenced.add(name);
-    issues.push(...scriptIssues(file.path, analysis, routerPaths));
-    issues.push(...sendableIssues(file.path, file.text, driversOfScript(scriptDrivers, file.path)));
+    issues.push(
+      ...forFile(file.path, [
+        ...scriptIssues(file.path, analyzeScript(file.text), routerPaths),
+        ...sendableIssues(file.path, file.text, driversOfScript(scriptDrivers, file.path)),
+      ]),
+    );
   }
 
-  // Berkas router yang tak dirujuk skrip mana pun.
+  // Berkas teks router yang ikut: rujukannya menentukan isi bundel, tetapi yang hilang hanya diperingatkan.
   for (const file of files) {
-    if (file.role !== 'router' || referenced.has(file.path)) continue;
+    if (file.role !== 'router' || file.text === undefined || !inBundle(file.path)) continue;
+    for (const name of extractTempRefs(file.text)) {
+      if (routerPaths.has(name)) continue;
+      issues.push({
+        severity: 'warning',
+        code: 'TEMP_REF_MISSING',
+        path: file.path,
+        ref: name,
+        message: `Berkas router merujuk /temp/${name} tetapi berkas router itu tidak ada`,
+      });
+    }
+  }
+
+  for (const file of membership.excluded) {
     issues.push({
       severity: 'warning',
-      code: 'ORPHAN_ROUTER_FILE',
+      code: NOT_IN_BUNDLE_CODE,
       path: file.path,
-      message: `Berkas router "${file.path}" tidak dirujuk skrip mana pun`,
+      message: `Tidak ikut bundel: ${file.reason}`,
     });
   }
 
@@ -1064,35 +1170,46 @@ export function routerChanges(
 }
 
 /**
- * "Dipakai oleh" tiap berkas router (spek §5.2): kode firmware yang skripnya merujuk `/temp/<jalur berkas>`. Kunci peta =
- * jalur berkas router (semua berkas router ada, daftar kosong bila tak dirujuk); kode urut abjad tanpa duplikat. Skrip dicari
- * lewat `scriptPath` tak peka huruf besar/kecil. Bila `brandNames` (id Merk -> nama) diberikan, tiap entri berbentuk
- * `<Merk> / <kode>` agar kode yang sama di dua Merk tak ambigu (Merk tak dikenal = id Merk); tanpa itu hanya kode.
+ * "Dipakai oleh" tiap berkas router (spek §5.2): kode firmware yang skripnya merujuk `/temp/<jalur berkas>`, langsung atau
+ * berantai lewat berkas teks router (spek 2026-12-05 §5.8), sehingga berkas router yang ikut bundel selalu punya pemakai.
+ * Kunci peta = jalur berkas router (semua berkas router ada, daftar kosong bila tak dirujuk); kode urut abjad tanpa
+ * duplikat. Skrip dicari lewat `scriptPath` tak peka huruf besar/kecil. Bila `brandNames` (id Merk -> nama) diberikan,
+ * tiap entri berbentuk `<Merk> / <kode>` agar kode yang sama di dua Merk tak ambigu (Merk tak dikenal = id Merk); tanpa
+ * itu hanya kode.
  */
 export function routerUsedBy(
   files: ClDraftFile[],
   firmwares: ClFirmwareRef[],
   brandNames?: ReadonlyMap<string, string>,
 ): Map<string, string[]> {
-  const textByKey = new Map<string, string>();
-  for (const file of files) {
-    if (file.role === 'script' && file.text !== undefined)
-      textByKey.set(pathKey(file.path), file.text);
-  }
   const label = (firmware: ClFirmwareRef): string =>
     brandNames === undefined
       ? firmware.code
       : `${brandNames.get(firmware.brandId) ?? firmware.brandId} / ${firmware.code}`;
   const used = new Map<string, Set<string>>();
   for (const file of files) if (file.role === 'router') used.set(file.path, new Set());
+  // Banyak firmware berbagi skrip dan berkas router: tiap teks diurai sekali dan tiap skrip ditelusuri sekali.
+  const parsed = new Map<string, readonly string[]>();
+  const refsOf = (text: string): readonly string[] => {
+    const known = parsed.get(text) ?? extractTempRefs(text);
+    parsed.set(text, known);
+    return known;
+  };
+  const walked = new Map<string, ReadonlySet<string>>();
+  const reachedBy = (key: string): ReadonlySet<string> => {
+    const known = walked.get(key);
+    if (known !== undefined) return known;
+    const texts = files
+      .filter((file) => file.role === 'script' && pathKey(file.path) === key)
+      .map((file) => file.text ?? '');
+    const reached = reachableRouterPaths(texts, files, refsOf);
+    walked.set(key, reached);
+    return reached;
+  };
   for (const firmware of firmwares) {
     if (firmware.scriptPath === null) continue;
-    const text = textByKey.get(pathKey(firmware.scriptPath));
-    if (text === undefined) continue;
-    const refs = new Set(extractTempRefs(text));
-    for (const file of files) {
-      if (file.role === 'router' && refs.has(file.path)) used.get(file.path)?.add(label(firmware));
-    }
+    for (const path of reachedBy(pathKey(firmware.scriptPath)))
+      used.get(path)?.add(label(firmware));
   }
   return new Map([...used].map(([path, codes]) => [path, [...codes].sort()]));
 }

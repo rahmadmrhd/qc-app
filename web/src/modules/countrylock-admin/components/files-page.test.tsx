@@ -116,6 +116,24 @@ beforeEach(() => {
       };
     }
     if (id === 'clOps.apply') return { moved: 0, removed: 1, rewritten: 0 };
+    if (id === 'clOps.previewBatch') {
+      return {
+        token: 'f'.repeat(64),
+        moves: [],
+        removed: [{ fileId: 'a', path: 'MIKROTIK/mikrotik-ac.txt', area: 'computer' }],
+        folderClashes: [],
+        skipped: [],
+        clashes: [],
+        overwritten: [],
+        unresolved: 0,
+        scripts: [],
+        firmwares: [],
+        routerWork: [],
+        warnings: [],
+        blockers: [],
+      };
+    }
+    if (id === 'clOps.applyBatch') return { moved: 0, removed: 2, rewritten: 0 };
     if (id === 'clFiles.save') {
       return { ...file('n', String(input.path)), role: input.role, text: '' };
     }
@@ -403,9 +421,9 @@ describe('FilesPage', () => {
     ];
     await page();
     expect(await screen.findByText('/temp/firmware/dipakai.npk · dipakai AC, XM')).toBeTruthy();
-    expect(screen.getByText('/temp/firmware/yatim.npk · belum dirujuk skrip')).toBeTruthy();
+    expect(screen.getByText('/temp/firmware/yatim.npk · tidak ikut bundel')).toBeTruthy();
     expect(await screen.findByText('skrip firmware AC')).toBeTruthy();
-    expect(screen.queryAllByText(/· dipakai|belum dirujuk|^skrip firmware/)).toHaveLength(3);
+    expect(screen.queryAllByText(/· dipakai|tidak ikut bundel|^skrip firmware/)).toHaveLength(3);
   });
 
   test('settings.json tidak dapat dihapus dari daftar: tombol Hapus tersembunyi dan alasannya tampil', async () => {
@@ -427,13 +445,22 @@ describe('FilesPage', () => {
       { severity: 'warning', code: 'Z', path: 'UBIQUITI/XM.txt', message: 'Perlu dicek lagi' },
       { severity: 'error', code: 'W', message: 'Tanpa jalur' },
     ];
-    await page();
-    const merah = await screen.findByTitle('Rujukan rusak');
+    const { router } = await page();
+    const merah = await screen.findByRole('button', {
+      name: '1 peringatan untuk MIKROTIK/mikrotik-ac.txt (1 kesalahan)',
+    });
     expect(merah.textContent).toBe('1 peringatan');
-    expect(merah.className).toMatch(/destructive/);
-    const kuning = screen.getByTitle(/Perlu dicek Perlu dicek lagi/);
-    expect(kuning.textContent).toBe('2 peringatan');
-    expect(kuning.className).toMatch(/warning/);
+    expect(merah.querySelector('[data-slot="badge"]')?.getAttribute('data-color')).toBe(
+      'destructive',
+    );
+    expect(merah.getAttribute('title')).toBeNull();
+    const kuning = screen.getByRole('button', { name: '2 peringatan untuk UBIQUITI/XM.txt' });
+    expect(kuning.querySelector('[data-slot="badge"]')?.getAttribute('data-color')).toBe('warning');
+    // Mengetuk lencana menampilkan temuannya, bukan membuka berkas.
+    await userEvent.click(kuning);
+    const tip = await screen.findByRole('tooltip');
+    expect(within(tip).getByText('Perlu dicek lagi', { exact: false })).toBeTruthy();
+    expect(router.state.location.pathname).toBe('/');
     expect(screen.queryByText('Tanpa jalur')).toBeNull();
   });
 
@@ -627,5 +654,93 @@ describe('FilesPage: batas 20 folder', () => {
     await userEvent.type(within(dialog).getByRole('combobox', { name: 'Folder' }), 'zzz');
     expect(await screen.findByText('Paling banyak 20 folder')).toBeTruthy();
     expect(screen.queryByRole('option', { name: /Folder "zzz"/ })).toBeNull();
+  });
+});
+
+describe('FilesPage: pindah dan hapus massal', () => {
+  const box = (name: string) => screen.queryByRole('checkbox', { name });
+  const checkbox = (name: string) => screen.getByRole('checkbox', { name }) as HTMLButtonElement;
+  const bulk = () => screen.queryByRole('region', { name: 'Aksi massal' });
+  const withSettings = () => {
+    files = [...files, file('set', 'settings.json', { role: 'settings' })];
+  };
+
+  test('centang folder mengunci isinya; area dan settings.json tanpa kotak', async () => {
+    withSettings();
+    await page();
+    await screen.findByText('mikrotik-ac.txt');
+    expect(box('Pilih settings.json')).toBeNull();
+    expect(box('Pilih Komputer')).toBeNull();
+    expect(bulk()).toBeNull();
+
+    await userEvent.click(checkbox('Pilih folder MIKROTIK'));
+
+    const child = checkbox('Pilih MIKROTIK/mikrotik-ac.txt');
+    expect(child.getAttribute('aria-checked')).toBe('true');
+    expect(child.disabled).toBe(true);
+    expect(within(bulk() as HTMLElement).getByText('1 dipilih')).toBeTruthy();
+  });
+
+  test('melipat folder tidak membuang pilihan; mencari mengosongkannya', async () => {
+    await page();
+    await screen.findByText('XM.txt');
+    await userEvent.click(checkbox('Pilih UBIQUITI/XM.txt'));
+    await userEvent.click(screen.getByRole('button', { name: 'Lipat UBIQUITI' }));
+    expect(screen.queryByText('XM.txt')).toBeNull();
+    expect(within(bulk() as HTMLElement).getByText('1 dipilih')).toBeTruthy();
+
+    await userEvent.type(screen.getByRole('searchbox', { name: 'Cari berkas' }), 'mik');
+
+    await waitFor(() => expect(bulk()).toBeNull());
+  });
+
+  test('shift-klik memilih rentang baris yang tampil', async () => {
+    const user = userEvent.setup();
+    await page();
+    await screen.findByText('XM.txt');
+    await user.click(checkbox('Pilih MIKROTIK/mikrotik-ac.txt'));
+    await user.keyboard('{Shift>}');
+    await user.click(checkbox('Pilih UBIQUITI/XM.txt'));
+    await user.keyboard('{/Shift}');
+    expect(checkbox('Pilih folder UBIQUITI').getAttribute('aria-checked')).toBe('true');
+    expect(checkbox('Pilih MIKROTIK/mikrotik-ac.txt').getAttribute('aria-checked')).toBe('true');
+  });
+
+  test('hapus massal mengirim semua sasaran lalu mengosongkan pilihan', async () => {
+    await page();
+    await screen.findByText('XM.txt');
+    await userEvent.click(checkbox('Pilih MIKROTIK/mikrotik-ac.txt'));
+    await userEvent.click(checkbox('Pilih folder UBIQUITI'));
+    await userEvent.click(within(bulk() as HTMLElement).getByRole('button', { name: 'Hapus' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByRole('heading', { name: 'Hapus 2 pilihan' })).toBeTruthy();
+    const confirm = () =>
+      within(dialog).getByRole('button', { name: 'Hapus' }) as HTMLButtonElement;
+    await waitFor(() => expect(confirm().disabled).toBe(false));
+    await userEvent.click(confirm());
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(bulk()).toBeNull();
+    const sent = apiMock.mock.calls.find((call) => call[0] === 'clOps.applyBatch')?.[1];
+    expect(sent.operation.targets).toEqual([
+      { kind: 'file', id: 'a' },
+      { kind: 'folder', area: 'computer', path: 'UBIQUITI' },
+    ]);
+  });
+
+  test('ponsel: kotak centang baru tampil setelah "Pilih" di lembar baris', async () => {
+    media = mockMatchMedia(false);
+    await page();
+    await screen.findByText('XM.txt');
+    expect(screen.queryAllByRole('checkbox')).toHaveLength(0);
+    await userEvent.click(screen.getByRole('button', { name: 'Aksi untuk UBIQUITI/XM.txt' }));
+    const sheet = await screen.findByRole('dialog');
+    await userEvent.click(within(sheet).getByRole('button', { name: 'Pilih' }));
+
+    await waitFor(() =>
+      expect(checkbox('Pilih UBIQUITI/XM.txt').getAttribute('aria-checked')).toBe('true'),
+    );
+    // Mode pilih: tombol ⋯ baris disembunyikan.
+    expect(screen.queryByRole('button', { name: 'Aksi untuk UBIQUITI/XM.txt' })).toBeNull();
   });
 });

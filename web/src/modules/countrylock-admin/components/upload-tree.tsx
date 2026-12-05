@@ -404,7 +404,7 @@ function PlanLine({
       {plan.action === 'rename' ? (
         <p className="text-muted-foreground">
           {`→ disimpan sebagai ${baseNameOf(plan.target)}${
-            props.area === 'router' ? ' (belum dirujuk skrip mana pun)' : ''
+            props.area === 'router' ? ' (belum dirujuk, jadi belum ikut bundel)' : ''
           }`}
         </p>
       ) : null}

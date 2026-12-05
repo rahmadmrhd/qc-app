@@ -70,6 +70,43 @@ const publishButton = async () =>
   (await screen.findByRole('button', { name: 'Terbitkan' })) as HTMLButtonElement;
 
 describe('PublishDialog', () => {
+  test('berkas yang tidak ikut: daftar tersendiri, jumlah isi bundel, dan Dihapus di daftar kerja router', async () => {
+    current = draft({
+      files: draftRouter(['r1', 'os/a.cfg', 'a'.repeat(64)], ['r2', 'os/lama.cfg', 'b'.repeat(64)]),
+      issues: [
+        {
+          severity: 'warning',
+          code: 'NOT_IN_BUNDLE',
+          path: 'os/lama.cfg',
+          message: 'Tidak ikut bundel: tidak dirujuk skrip atau berkas router yang ikut bundel',
+        },
+      ],
+    });
+    published = {
+      3: [
+        { fileId: 'r1', path: 'os/a.cfg', sha256: 'a'.repeat(64) },
+        { fileId: 'r2', path: 'os/lama.cfg', sha256: 'b'.repeat(64) },
+      ],
+    };
+    await dialog();
+    expect(await screen.findByText('1 berkas, 0 firmware')).toBeTruthy();
+    expect(screen.getByText('Isi bundel')).toBeTruthy();
+    const outside = screen.getByRole('region', { name: 'Tidak ikut bundel' });
+    expect(within(outside).getByText('os/lama.cfg')).toBeTruthy();
+    expect(
+      within(outside).getByText('tidak dirujuk skrip atau berkas router yang ikut bundel'),
+    ).toBeTruthy();
+    // Tidak diulang di daftar peringatan.
+    expect(screen.queryByText(/peringatan \(tidak menghalangi terbit\)/)).toBeNull();
+    expect(await screen.findByText('Dihapus: /temp/os/lama.cfg')).toBeTruthy();
+    expect(screen.queryByText('Dihapus: /temp/os/a.cfg')).toBeNull();
+    expect(
+      screen.getByText(
+        'Bundel memuat revisi terbaru berkas yang dipakai firmware beserta rujukannya, dan tidak dapat diubah setelah terbit.',
+      ),
+    ).toBeTruthy();
+  });
+
   test('temuan berat error memblokir tombol Terbitkan dan ditampilkan', async () => {
     current = draft({
       issues: [
@@ -92,7 +129,7 @@ describe('PublishDialog', () => {
       issues: [
         {
           severity: 'warning',
-          code: 'ORPHAN_ROUTER_FILE',
+          code: 'ARP_FLUSH_GLOBAL',
           path: 'a.npk',
           message: 'Berkas a.npk tak dirujuk',
         },

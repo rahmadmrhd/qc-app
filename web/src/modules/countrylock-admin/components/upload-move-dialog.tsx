@@ -131,7 +131,7 @@ export function UploadMoveDialog({
       <form id={FORM_ID} onSubmit={submit} className="min-w-0 space-y-3">
         <ul aria-label="Folder tujuan" className="overflow-hidden rounded-lg border text-sm">
           {shown.map((path, index) => {
-            const name = path === '' ? 'Akar area' : baseNameOf(path);
+            const name = path === '' ? '/' : baseNameOf(path);
             const title = path === '' ? name : path;
             const reason = reasonOf(path);
             const hasChildren = path !== '' && all.some((other) => folderOf(other) === path);
