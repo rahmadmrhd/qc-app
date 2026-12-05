@@ -297,3 +297,25 @@ describe('ScriptPanel', () => {
     expect(screen.queryByText(/cara inject/)).toBeNull();
   });
 });
+
+describe('ScriptPanel: skrip yang tidak ikut bundel', () => {
+  test('temuan langsung dari teks tampil sebagai peringatan', async () => {
+    draftIssues = [
+      {
+        severity: 'warning',
+        code: 'NOT_IN_BUNDLE',
+        path: PATH,
+        message: 'Tidak ikut bundel: belum dipasang ke firmware mana pun',
+      },
+    ];
+    await panel(':put {tidakAda}');
+    expect(await screen.findByText(/Tidak ikut bundel: belum dipasang/)).toBeTruthy();
+    await waitFor(() => {
+      const alert = screen
+        .getByText('Placeholder {tidakAda} tidak dikenal')
+        .closest('[data-slot="alert"]');
+      expect(alert?.className).toContain('warning');
+      expect(alert?.className).not.toContain('destructive');
+    });
+  });
+});

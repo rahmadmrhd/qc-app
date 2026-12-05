@@ -226,13 +226,7 @@ describe('ScriptDraftDialog', () => {
     const dialog = await open();
     await userEvent.click(folderInput(dialog));
     await waitFor(() =>
-      expect(optionNames()).toEqual([
-        '/',
-        'MIKROTIK',
-        'MIKROTIK/ac',
-        'UBIQUITI',
-        'UBIQUITI/xm',
-      ]),
+      expect(optionNames()).toEqual(['/', 'MIKROTIK', 'MIKROTIK/ac', 'UBIQUITI', 'UBIQUITI/xm']),
     );
     const guides = screen
       .getByRole('option', { name: 'UBIQUITI/xm' })

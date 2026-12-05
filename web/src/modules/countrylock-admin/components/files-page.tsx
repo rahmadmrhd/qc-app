@@ -225,7 +225,7 @@ export function FilesPage({ q, onSearchChange }: FilesPageProps) {
       const target = tempTargetOf(file.path);
       if (file.usedBy === undefined) return target;
       return file.usedBy.length === 0
-        ? `${target} · belum dirujuk skrip`
+        ? `${target} · tidak ikut bundel`
         : `${target} · dipakai ${file.usedBy.join(', ')}`;
     }
     return (firmwares.data ?? [])

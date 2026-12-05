@@ -337,10 +337,14 @@ describe('FileEditorPage: berkas biner', () => {
     expect(await screen.findByText('Dipakai oleh: AC, XM')).toBeTruthy();
   });
 
-  test('berkas router tanpa rujukan skrip: tertulis belum dirujuk', async () => {
+  test('berkas router tanpa rujukan: tertulis tidak ikut bundel', async () => {
     current = { ...current, usedBy: [] };
     await page();
-    expect(await screen.findByText('Belum dirujuk skrip mana pun')).toBeTruthy();
+    expect(
+      await screen.findByText(
+        'Tidak ikut bundel: belum dirujuk skrip atau berkas router yang dipakai',
+      ),
+    ).toBeTruthy();
   });
 });
 

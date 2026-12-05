@@ -121,7 +121,12 @@ async function previewMoveToComputerRoot(dialog: HTMLElement) {
 describe('OperationDialog: ganti nama', () => {
   test('berkas di akar area: letaknya ditulis sebagai /', async () => {
     files = [file('s', 'ac.rsc')];
-    await open({ type: 'rename', target: { kind: 'file', id: 's' }, area: 'computer', path: 'ac.rsc' });
+    await open({
+      type: 'rename',
+      target: { kind: 'file', id: 's' },
+      area: 'computer',
+      path: 'ac.rsc',
+    });
     const dialog = await screen.findByRole('dialog');
     expect(within(dialog).getByText('Di / (Komputer)')).toBeTruthy();
   });

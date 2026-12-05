@@ -403,9 +403,9 @@ describe('FilesPage', () => {
     ];
     await page();
     expect(await screen.findByText('/temp/firmware/dipakai.npk · dipakai AC, XM')).toBeTruthy();
-    expect(screen.getByText('/temp/firmware/yatim.npk · belum dirujuk skrip')).toBeTruthy();
+    expect(screen.getByText('/temp/firmware/yatim.npk · tidak ikut bundel')).toBeTruthy();
     expect(await screen.findByText('skrip firmware AC')).toBeTruthy();
-    expect(screen.queryAllByText(/· dipakai|belum dirujuk|^skrip firmware/)).toHaveLength(3);
+    expect(screen.queryAllByText(/· dipakai|tidak ikut bundel|^skrip firmware/)).toHaveLength(3);
   });
 
   test('settings.json tidak dapat dihapus dari daftar: tombol Hapus tersembunyi dan alasannya tampil', async () => {
