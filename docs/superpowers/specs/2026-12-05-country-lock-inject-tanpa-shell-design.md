@@ -80,6 +80,7 @@ Ke-17 skrip di `countrylock/fixtures/country-lock2` berisi 5-6 baris, tanpa vari
 - **Tanpa terminal (pty) dan masukan (stdin) langsung ditutup** pada tiap `exec`. Ini syarat, bukan rincian: karena inilah pertanyaan seperti `continue connecting?` langsung gagal, tidak menggantung. [Builder]
 - Tidak ada jalan cadangan ke shell interaktif. [Pemilik]
 - Berlaku untuk mode tunggal dan Multi, kedua cara inject. [Pemilik]
+- Saat login, pertanyaan keyboard-interactive hanya dijawab dengan sandi bila berupa **satu pertanyaan sandi biasa**; permintaan sandi baru atau beberapa pertanyaan sekaligus tidak dijawab dan sambungan gagal. [Pemilik, disetujui pemilik produk 2026-12-05; alasan: tujuan inject tidak boleh tertahan atau mengubah sandi perangkat]
 
 ### 5.2 Prapemrosesan
 
@@ -112,6 +113,14 @@ Ketentuan tambahan [Pemilik, disetujui pemilik produk 2026-12-05, dari pertanyaa
 
 Variabel yang dibuat dan dipakai **dalam satu baris** tetap boleh. Perintah bertingkat atau bersambung ditulis dalam satu baris.
 
+Perluasan daftar tolak [Pemilik, disetujui pemilik produk 2026-12-05, dari review pembangunan; alasan: bentuk-bentuk ini lolos tetapi gagal di tengah inject, setelah baris sebelumnya sudah berjalan]:
+- Ubiquiti: baris diakhiri `&&`, `||`, atau `|` ditolak seperti baris bersambung; kurung `(` / `)`, grup `{` / `}`, dan `$(` yang tidak seimbang ditolak seperti blok yang tidak selesai.
+- Mikrotik: `[` / `]` dan `(` / `)` di luar kutip yang tidak seimbang ditolak seperti kurung `{}`.
+- Yang **tidak** boleh ditolak: perintah dalam subshell seperti `(cd /x)`, dan `$((1<<2))` (bukan heredoc).
+- Ubiquiti: perintah lain yang efeknya hanya keadaan shell ditolak bila berdiri sendiri (`.`, `source`, `readonly`, `local`, `unset`, `umask`, `set`, `trap`, `alias`, `ulimit`, `exec` tanpa perintah, definisi fungsi). Baris yang **seluruh** perintahnya hanya keadaan juga ditolak (mis. `cd /a; cd /b`, `{ cd /a; }`); di Mikrotik begitu pula baris yang isinya hanya `:local`/`:global`.
+- `/quit;` dikenali sama seperti `/quit`. `/quit` yang bukan perintah terakhir ditolak (cara lama berhenti di situ).
+- Skrip yang tidak menghasilkan satu pun perintah (kosong, hanya komentar, hanya `export`, atau hanya `/quit`) ditolak.
+
 ### 5.3 Menilai hasil
 
 - **Mikrotik:** tiap baris dikirim sebagai `<perintah>; :put "<penanda acak>"`. Berhasil hanya bila penanda muncul. Kode keluar diabaikan. Penanda tidak ditampilkan. [Pemilik: hasil uji; Builder: bentuk penanda]
@@ -137,6 +146,7 @@ Variabel yang dibuat dan dipakai **dalam satu baris** tetap boleh. Perintah bert
 
 - Satu fungsi murni memutuskan apakah skrip dapat dikirim, dipakai oleh: **Terbitkan** (menolak, menyebut berkas dan nomor baris), editor skrip (peringatan yang sama), dan **desktop sebelum menyambung** (menolak seluruh inject sehingga perangkat tidak pernah setengah jalan; juga melindungi bundel yang terbit sebelum perubahan ini). [Usulan]
 - Terbitkan memeriksa skrip yang dipakai firmware, dengan cara inject profil Merk firmware itu. Desktop memeriksa skrip sesudah nilai disisipkan. [Builder]
+- **Aktifkan ulang** memeriksa sama seperti Terbitkan, dengan pengaturan dan firmware milik bundel asal itu sendiri. [Pemilik, disetujui pemilik produk 2026-12-05; alasan: bundel lama yang tak dapat dikirim akan membuat semua komputer menolak inject]
 - Penolakan karakter baris baru di dalam nilai sisipan (`script-template.ts`) tetap berlaku: dalam satu `exec`, baris baru tetap memulai perintah baru.
 - Server tidak mengimpor `countrylock/`, jadi fungsi ini diletakkan di berkas baru di `shared/`, mengikuti `analyzeScript`. Ini pengecualian terhadap aturan "logika Country Lock tidak di `shared/`" (CLAUDE.md), dengan alasan yang sama. [Builder]
 - Tes wajib: ke-17 skrip contoh lolos.
@@ -158,7 +168,7 @@ Tiap butir mengubah perangkat, jadi dijalankan hanya dengan izin pemilik pada pe
 | 5 | Baris Mikrotik yang sudah diakhiri `;` | Cara menempel penanda disesuaikan |
 | 6 | Banyak sambungan serentak pada mode Multi | Batas paralel ditinjau |
 
-Uji butir 1 dan 3 juga mencatat bentuk penutupannya (kode keluar, sinyal, atau putus).
+Uji butir 1 dan 3 juga mencatat bentuk penutupannya (kode keluar, sinyal, atau putus). Pemeriksaan `/import` dan device-mode pada harness lama **bukan** syarat rilis lagi. [Pemilik, disetujui pemilik produk 2026-12-05; alasan: rancangan ini tidak memakai `/import`]
 
 Desktop dengan pengirim baru **tidak dirilis** sebelum semua ini terpenuhi: [Usulan]
 - butir 1-4 lulus pada perangkat nyata;
