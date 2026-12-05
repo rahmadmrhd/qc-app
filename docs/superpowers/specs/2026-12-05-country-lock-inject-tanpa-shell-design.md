@@ -181,6 +181,17 @@ Tiap butir mengubah perangkat, jadi dijalankan hanya dengan izin pemilik pada pe
 | 6 | Banyak sambungan serentak pada mode Multi | Batas paralel ditinjau |
 | 7 | Baris reboot target dengan sandi yang salah pada akun target yang bersandi: keluarannya bukan bentuk `<peer disconnected>` (ditambahkan 2026-12-06, [Usulan], bukan syarat rilis). Diamati sejauh ini: akun tanpa sandi menerima sandi apa pun; pengguna tak ada memberi `authentication failure` (gagal) | Inject gagal terbaca berhasil; aturan §5.3 ditinjau |
 
+**Hasil uji perangkat 2026-12-05/06** (pengirim produksi lewat harness; lembar gerbang tetap diisi pemilik):
+
+| # | Hasil |
+|---|---|
+| 1 | Penanda tidak muncul; aturan §5.3 diubah; lulus pada uji ulang |
+| 2 | Salin `.npk` 12,5 MB ke hAP ac lite: 2,1 dtk |
+| 3 | Rocket M5: baris `cfgmtd ... && fwupdate -m` berakhir **kode keluar 0** dalam 4,6 dtk (bukan putus); perangkat reboot dan hidup kembali dengan `XW.v6.3.11` (sebelumnya `v6.2.0`). `cfgmtd` juga mencetak `tar: persistent: No such file or directory` tanpa menggagalkan baris |
+| 4 | `XW.bin` dan `system.cfg` tersimpan utuh di antena (MD5 sama) |
+| 5 | Baris berakhiran `;` lalu penanda: penanda muncul |
+| 6, 7 | Belum diuji |
+
 Uji butir 1 dan 3 juga mencatat bentuk penutupannya (kode keluar, sinyal, atau putus). Pemeriksaan `/import` dan device-mode pada harness lama **bukan** syarat rilis lagi. [Pemilik, disetujui pemilik produk 2026-12-05; alasan: rancangan ini tidak memakai `/import`]
 
 Desktop dengan pengirim baru **tidak dirilis** sebelum semua ini terpenuhi: [Usulan]
