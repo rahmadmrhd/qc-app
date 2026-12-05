@@ -111,6 +111,12 @@ const button = (scope: HTMLElement, name: string | RegExp) =>
 const tree = (area: 'Komputer' | 'Router jump') =>
   screen.getByRole('list', { name: `Folder di ${area}` });
 
+/** Isi baris diff (tanpa tanda − dan +): yang lama (`del`) atau baru (`ins`). */
+const diffLines = (scope: HTMLElement, tag: 'del' | 'ins') =>
+  [...scope.querySelectorAll(`${tag} code`)].map((code) => code.textContent);
+const marks = (scope: HTMLElement, tag: 'del' | 'ins') =>
+  [...scope.querySelectorAll(`${tag} mark`)].map((mark) => mark.textContent);
+
 /** Pilih akar Komputer pada pemilih pohon lalu minta pratinjau. */
 async function previewMoveToComputerRoot(dialog: HTMLElement) {
   await screen.findByRole('list', { name: 'Folder di Komputer' });
@@ -173,9 +179,13 @@ describe('OperationDialog: ganti nama', () => {
     });
     expect(within(dialog).getByText('Rujukan di skrip diperbaiki otomatis')).toBeTruthy();
     expect(within(dialog).getByText('MIKROTIK/ac.rsc')).toBeTruthy();
-    expect(within(dialog).getByText('get /temp/os/boot2.cfg')).toBeTruthy();
+    expect(diffLines(dialog, 'del')).toEqual(['get /temp/os/boot.cfg', 'Skrip: a/lama.rsc']);
+    expect(diffLines(dialog, 'ins')).toEqual(['get /temp/os/boot2.cfg', 'Skrip: a/baru.rsc']);
+    expect(marks(dialog, 'del')).toEqual(['boot', 'lama']);
+    expect(marks(dialog, 'ins')).toEqual(['boot2', 'baru']);
+    expect(within(dialog).getByText('Baris 2')).toBeTruthy();
     expect(within(dialog).getByText('Firmware terdampak')).toBeTruthy();
-    expect(within(dialog).getByText('TP-Link AC: a/lama.rsc → a/baru.rsc')).toBeTruthy();
+    expect(within(dialog).getByText('TP-Link AC')).toBeTruthy();
     expect(within(dialog).getByText('Kerjakan di router')).toBeTruthy();
     expect(
       within(dialog).getByText('Pindah/ganti nama: /temp/os/boot.cfg → /temp/os/boot2.cfg'),
@@ -717,10 +727,12 @@ describe('OperationDialog: hasil pratinjau', () => {
         'ac.rsc: diganti berkas yang dipindah; riwayat lamanya tetap tersimpan',
       ),
     ).toBeTruthy();
-    expect(
-      within(dialog).getByText('Pindah: skrip dikosongkan karena pindah ke Router jump'),
-    ).toBeTruthy();
-    expect(within(dialog).getByText('Lain: skrip dikosongkan')).toBeTruthy();
+    expect(diffLines(dialog, 'del')).toEqual(['Skrip: MIKROTIK/ac.rsc', 'Skrip: x.rsc']);
+    expect(diffLines(dialog, 'ins')).toEqual(['Skrip: (dikosongkan)', 'Skrip: (dikosongkan)']);
+    // Alasannya hanya untuk skrip yang dikosongkan karena pindah ke Router jump.
+    expect(within(dialog).getAllByText('Dikosongkan karena pindah ke Router jump')).toHaveLength(1);
+    expect(within(dialog).getByText('Pindah')).toBeTruthy();
+    expect(within(dialog).getByText('Lain')).toBeTruthy();
   });
 
   test('penerapan usang: pratinjau dihitung ulang dan pesannya tampil', async () => {
@@ -770,6 +782,26 @@ describe('OperationDialog: hasil pratinjau', () => {
     expect(button(dialog, 'Pindahkan').disabled).toBe(true);
     await waitFor(() => expect(callsOf('clFiles.list').length).toBeGreaterThan(lists));
     expect(onDone).not.toHaveBeenCalled();
+  });
+
+  test('sisipan folder pada rujukan: hanya bagian itu yang disorot', async () => {
+    previewOf = () =>
+      preview({
+        ...oneMove(),
+        scripts: [
+          {
+            path: 'MIKROTIK/ac.rsc',
+            lines: [{ line: 4, before: '/temp/ac.npk', after: '/temp/MIKROTIK/ac.npk' }],
+          },
+        ],
+      });
+    await open(moveBoot);
+    const dialog = await previewMoveToRouterRoot();
+    await within(dialog).findByText('Baris 4');
+    expect(marks(dialog, 'ins')).toEqual(['MIKROTIK/']);
+    expect(marks(dialog, 'del')).toEqual([]);
+    expect(dialog.querySelector('del')?.textContent).toBe('−/temp/ac.npk');
+    expect(dialog.querySelector('ins')?.textContent).toBe('+/temp/MIKROTIK/ac.npk');
   });
 
   test('baris bertuliskan sama tampil semua tanpa kunci kembar', async () => {

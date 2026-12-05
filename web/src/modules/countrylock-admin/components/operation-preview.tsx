@@ -8,6 +8,7 @@ import { type ReactNode, useId } from 'react';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { AREA_LABELS } from '../lib/labels';
+import { ChangeDiff } from './change-diff';
 import type { Place } from './destination-picker';
 import { routerChangeText } from './router-checklist';
 
@@ -293,14 +294,12 @@ export function OperationPreview({
                 <span className="font-medium break-all">{script.path}</span>
                 <ul className="space-y-1">
                   {script.lines.map((line) => (
-                    <li key={line.line} className="rounded-md bg-muted p-2 text-xs">
-                      <span className="block text-muted-foreground">{`Baris ${line.line}`}</span>
-                      <del className="block break-all text-muted-foreground">
-                        <code>{line.before}</code>
-                      </del>
-                      <ins className="block break-all no-underline">
-                        <code>{line.after}</code>
-                      </ins>
+                    <li key={line.line}>
+                      <ChangeDiff
+                        caption={`Baris ${line.line}`}
+                        before={line.before}
+                        after={line.after}
+                      />
                     </li>
                   ))}
                 </ul>
@@ -311,16 +310,20 @@ export function OperationPreview({
       )}
       {firmwares.length === 0 ? null : (
         <Section title="Firmware terdampak">
-          <Lines
-            items={firmwares.map((firmware) => {
-              if (firmware.to !== null) {
-                return `${firmware.label}: ${firmware.from} → ${firmware.to}`;
-              }
-              return toRouter(firmware.from)
-                ? `${firmware.label}: skrip dikosongkan karena pindah ke Router jump`
-                : `${firmware.label}: skrip dikosongkan`;
-            })}
-          />
+          <ul className="space-y-1">
+            {firmwares.map((firmware) => (
+              <li key={firmware.id}>
+                <ChangeDiff
+                  caption={firmware.label}
+                  before={`Skrip: ${firmware.from}`}
+                  after={`Skrip: ${firmware.to ?? '(dikosongkan)'}`}
+                  {...(firmware.to === null && toRouter(firmware.from)
+                    ? { note: 'Dikosongkan karena pindah ke Router jump' }
+                    : {})}
+                />
+              </li>
+            ))}
+          </ul>
         </Section>
       )}
       {preview.warnings.length === 0 ? null : (
