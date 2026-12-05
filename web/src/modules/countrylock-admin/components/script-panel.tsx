@@ -1,5 +1,11 @@
 import type { ClFileDto } from '@shared/contract';
-import { analyzeScript, type ClIssue, scriptIssues } from '@shared/countrylock-bundle';
+import {
+  analyzeScript,
+  type ClIssue,
+  driversOfScript,
+  scriptIssues,
+  sendableIssues,
+} from '@shared/countrylock-bundle';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { useMemo, useState } from 'react';
@@ -12,7 +18,7 @@ import { BinaryUploadDialog } from './binary-upload';
 import { UploadDialog, type UploadRequest } from './upload-dialog';
 
 /**
- * Temuan yang bisa dihitung langsung dari isi skrip (`scriptIssues`). Untuk jenis-jenis ini yang menentukan adalah isi
+ * Temuan yang bisa dihitung langsung dari isi skrip (`scriptIssues` dan `sendableIssues`). Untuk jenis-jenis ini yang menentukan adalah isi
  * editor yang BELUM disimpan, jadi temuan server berkode sama diabaikan: ia dihitung dari revisi tersimpan dan bisa basi
  * (mis. sesaat setelah Simpan, sebelum draf dimuat ulang).
  */
@@ -21,6 +27,7 @@ const LIVE_CODES: ReadonlySet<string> = new Set([
   'PLACEHOLDER_UNKNOWN',
   'TEMP_REF_MISSING',
   'ARP_FLUSH_GLOBAL',
+  'SCRIPT_NOT_SENDABLE',
 ]);
 
 export interface ScriptPanelProps {
@@ -60,19 +67,21 @@ export function ScriptPanel({ path, text, canEdit }: ScriptPanelProps) {
     const live = scriptIssues(path, analysis, new Set(routerByPath.keys())).filter(
       (issue) => files.data !== undefined || issue.code !== 'TEMP_REF_MISSING',
     );
+    // Cara inject diketahui dari draf (profil Merk firmware yang memakai skrip ini); skrip lain tidak diperiksa.
+    const unsendable = sendableIssues(path, text, driversOfScript(draft.data?.scriptDrivers, path));
     const fromServer = (draft.data?.issues ?? []).filter(
       (issue) => issue.path === path && !LIVE_CODES.has(issue.code),
     );
     const seen = new Set<string>();
     const merged: ClIssue[] = [];
-    for (const issue of [...live, ...fromServer]) {
+    for (const issue of [...live, ...unsendable, ...fromServer]) {
       const key = `${issue.code}\u0000${issue.message}`;
       if (seen.has(key)) continue;
       seen.add(key);
       merged.push(issue);
     }
     return merged.sort((a, b) => Number(b.severity === 'error') - Number(a.severity === 'error'));
-  }, [path, analysis, routerByPath, files.data, draft.data]);
+  }, [path, text, analysis, routerByPath, files.data, draft.data]);
 
   return (
     <section
