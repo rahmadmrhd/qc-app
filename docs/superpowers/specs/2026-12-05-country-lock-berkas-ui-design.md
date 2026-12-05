@@ -140,9 +140,15 @@ Editor tetap CodeMirror 6 dengan kemampuan setara Monaco. Ctrl dibaca Cmd di mac
 **Yang ikut bundel:**
 1. `settings.json`;
 2. skrip yang ditunjuk skrip firmware mana pun;
-3. berkas router yang dirujuk `/temp/<jalur lengkap>` (peka huruf, seperti sekarang) oleh skrip yang ikut, ditelusuri berantai. Apakah rujukan di berkas teks Router jump ikut dihitung: **menunggu keputusan pemilik produk (§9)**.
+3. berkas router yang dirujuk `/temp/<jalur lengkap>` (peka huruf, seperti sekarang) oleh skrip yang ikut, **atau oleh berkas teks Router jump yang ikut**, ditelusuri berantai. [Pemilik, pilihan A 2026-12-05, §9]
 
 Selain itu tidak ikut, termasuk skrip yang belum dipasang ke firmware. [Pemilik]
+
+**Rujukan di berkas teks Router jump** [Pemilik, pilihan A 2026-12-05]:
+- Isinya tidak pernah diubah otomatis; rujukannya dibetulkan manual.
+- Pratinjau pindah, ganti nama, dan hapus memperingatkan, dengan menyebut berkas teks Router jump yang masih merujuk jalur lama.
+- Rujukan yang berkasnya tidak ada, pada berkas teks Router jump yang ikut bundel, hanya **peringatan**; tidak menahan Terbitkan.
+- Keterangan baris dan "Dipakai oleh" tidak boleh menyebut berkas yang hanya dirujuk berkas teks Router jump sebagai tidak dirujuk. [Builder]
 
 **Akibat.**
 - Draf tidak diubah; tidak ada berkas yang dihapus. [Pemilik]
@@ -162,7 +168,7 @@ Selain itu tidak ikut, termasuk skrip yang belum dipasang ke firmware. [Pemilik]
 
 ## 6. Pengujian
 
-- Fungsi murni di `shared/`: penentuan berkas yang ikut bundel (berantai, huruf besar/kecil, skrip tanpa firmware), dan penurunan temuan.
+- Fungsi murni di `shared/`: penentuan berkas yang ikut bundel (berantai termasuk lewat berkas teks Router jump, huruf besar/kecil, skrip tanpa firmware), peringatan rujukan berkas teks Router jump, dan penurunan temuan.
 - Server: rencana dan penerapan massal (gabungan dampak, bentrok antar sasaran, penghalang membatalkan semuanya, data usang), Terbitkan dengan berkas yang tidak ikut.
 - Web: pemilihan, dialog massal, diff (perubahan per kata), unggah (Dilewati, tutup sendiri, gagal sebagian), pintasan editor yang bisa diuji di jsdom, teks "/".
 - Belum bisa diuji otomatis: gestur sentuh dan pintasan di peramban sungguhan; diperiksa manual di staging.
@@ -175,9 +181,9 @@ Selain itu tidak ikut, termasuk skrip yang belum dipasang ke firmware. [Pemilik]
 
 Nama rute dan bentuk data massal, cara menyusun rencana gabungan, susunan komponen, algoritma perbandingan kata, letak tombol Pintasan dan Cari, dan teks alasan "tidak ikut bundel".
 
-## 9. Pertanyaan terbuka
+## 9. Keputusan yang diambil sesudah cek spek
 
-**Rujukan `/temp/` di dalam berkas teks Router jump** (ditemukan cek spek 2026-12-05). Sekarang kode hanya membaca dan memperbaiki rujukan di skrip (area Komputer); isi berkas router tidak pernah diubah operasi pindah, ganti nama, atau hapus (profil-folder §7.3 dan §7.6).
+**Rujukan `/temp/` di dalam berkas teks Router jump** (ditemukan cek spek 2026-12-05). Saat itu kode hanya membaca dan memperbaiki rujukan di skrip (area Komputer); isi berkas router tidak pernah diubah operasi pindah, ganti nama, atau hapus (profil-folder §7.3 dan §7.6). **Pemilik produk memilih A pada 2026-12-05**; aturannya di §5.8. Tidak ada pertanyaan terbuka.
 
 | Pilihan | Isi | Pertukaran |
 |---|---|---|

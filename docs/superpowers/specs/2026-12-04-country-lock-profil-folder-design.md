@@ -120,7 +120,7 @@ Ketika fase 5 membangun sinkron, pengaman 2 dan 3 ditinjau ulang.
 
 ### 7.3 Perbaikan rujukan
 
-- Rename/pindah berkas router: setiap rujukan `/temp/<jalur lama>` di semua skrip diganti `/temp/<jalur baru>`, menjadi satu revisi baru per skrip dengan pesan yang menyebut perpindahannya. Hanya rujukan yang persis cocok yang diganti.
+- Rename/pindah berkas router: setiap rujukan `/temp/<jalur lama>` di semua skrip diganti `/temp/<jalur baru>`, menjadi satu revisi baru per skrip dengan pesan yang menyebut perpindahannya. Hanya rujukan yang persis cocok yang diganti. **Ditambahkan 2026-12-05** (disetujui pemilik produk; alasan: rujukan di berkas teks Router jump kini menentukan isi bundel): rujukan di **berkas teks Router jump** tidak diubah otomatis; pratinjau pindah, ganti nama, dan hapus memperingatkan dengan menyebut berkasnya (`2026-12-05-country-lock-berkas-ui-design.md` §5.8). [Pemilik]
 - Rename/pindah skrip: skrip firmware yang menunjuknya mengikuti jalur baru.
 - Path yang disusun skrip lewat variabel tidak dapat dideteksi; pratinjau mengatakannya dan menyebut skrip yang memuat awalan folder lama tanpa nama berkas yang cocok. [Builder] Rujukan yang memuat `$` hanya disebut bila awalannya folder berkas yang dipindah, diganti nama, atau dihapus, bukan semua rujukan ber-`$`. **Ditegaskan 2026-12-05** (disetujui pemilik produk; alasan: peringatan yang terlalu luas diabaikan pengguna). [Pemilik]
 
