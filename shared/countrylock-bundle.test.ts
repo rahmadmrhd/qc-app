@@ -455,7 +455,9 @@ describe('validateDraft', () => {
     const found = notSendable(files, [UBIQUITI_FIRMWARE]);
     expect(found).toHaveLength(1);
     expect(found[0]).toMatchObject({ severity: 'error', path: 'ubiquiti/XW.txt' });
-    expect(found[0]?.message).toMatch(/^Baris 2: cd, read.*\(cara inject Ubiquiti\)$/);
+    expect(found[0]?.message).toMatch(
+      /^Baris 2: Hanya mengubah keadaan.*\(cara inject Ubiquiti\)$/,
+    );
   });
 
   test('skrip firmware tanpa perintah ditolak tanpa nomor baris', () => {
@@ -481,7 +483,7 @@ describe('validateDraft', () => {
     const messages = notSendable(files, [shared, FIRMWARE]).map((i) => i.message);
     expect(messages).toHaveLength(2);
     expect(messages[0]).toMatch(/^Baris 1: Perintah harus diawali.*\(cara inject Mikrotik\)$/);
-    expect(messages[1]).toMatch(/^Baris 1: cd, read.*\(cara inject Ubiquiti\)$/);
+    expect(messages[1]).toMatch(/^Baris 1: Hanya mengubah keadaan.*\(cara inject Ubiquiti\)$/);
   });
 
   test('temuan cara inject berdampingan dengan karakter tersembunyi', () => {

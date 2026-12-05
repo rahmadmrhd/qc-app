@@ -12,8 +12,8 @@ export interface ShellShape {
   first: string[];
   /** Ada pemisah atau kurung di tingkat teratas. */
   operators: boolean;
-  /** Ada perintah yang hanya mengubah keadaan shell. */
-  state: boolean;
+  /** Seluruh perintahnya hanya mengubah keadaan shell (tak terbawa ke `exec` berikutnya). */
+  stateOnly: boolean;
 }
 
 interface Token {
@@ -89,9 +89,39 @@ export function maskArithmetic(code: string): string {
 export const ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*=/;
 const FUNCTION_NAME = /^[A-Za-z_][A-Za-z0-9_-]*$/;
 
-function isStateCommand(words: readonly string[]): boolean {
-  const [name] = words;
-  return name === 'cd' || name === 'read' || words.every((word) => ASSIGNMENT.test(word));
+/** Perintah yang efeknya hanya pada keadaan shell. `exec` termasuk hanya bila tanpa perintah (pengalihan saja). */
+const STATE_COMMANDS: ReadonlySet<string> = new Set([
+  '.',
+  'alias',
+  'cd',
+  'export',
+  'local',
+  'read',
+  'readonly',
+  'set',
+  'source',
+  'trap',
+  'ulimit',
+  'umask',
+  'unset',
+]);
+/** Pengalihan beserta sasarannya: `>f`, `2>&1`, `>> f`, `3< f`, `&>f`. */
+const REDIRECTION = /(?:(?<![^ ])\d+)?(?:&>>|&>|>>|>&|<&|<>|>\||>|<) *[^ <>]*/g;
+
+type Kind = 'state' | 'effect' | 'redirect';
+
+function classify(words: readonly string[]): Kind {
+  const bare = words
+    .join(' ')
+    .replace(REDIRECTION, ' ')
+    .split(' ')
+    .filter((word) => word !== '');
+  if (bare.length === 0) return 'redirect';
+  const at = bare.findIndex((word) => !ASSIGNMENT.test(word));
+  if (at < 0) return 'state';
+  const name = bare[at] as string;
+  if (name === 'exec') return bare.length === at + 1 ? 'state' : 'effect';
+  return STATE_COMMANDS.has(name) ? 'state' : 'effect';
 }
 
 type Mode = 'command' | 'forHeader' | 'caseSubject' | 'casePattern';
@@ -112,9 +142,11 @@ export function inspectShellLine(source: string): ShellShape {
     commands: 0,
     first: [],
     operators: false,
-    state: false,
+    stateOnly: false,
   };
   if (code.includes('`')) return shape;
+  let state = false;
+  let effect = false;
 
   const tokens = tokenize(code);
   const stack: Frame[] = [];
@@ -125,17 +157,24 @@ export function inspectShellLine(source: string): ShellShape {
   let patternStart = false;
   let functionBody = false;
   let joinNext = false;
+  // Sesudah penutup perintah majemuk: pengalihan di sini milik perintah majemuk itu, bukan perintah baru.
+  let afterClose = false;
 
-  const count = (state: boolean) => {
+  const count = (kind: 'state' | 'effect') => {
     if (hidden > 0) return;
     shape.commands += 1;
-    if (state) shape.state = true;
+    if (kind === 'state') state = true;
+    else effect = true;
   };
   const flush = () => {
     if (words.length === 0) return;
-    if (hidden === 0 && shape.commands === 0) shape.first = words;
-    count(isStateCommand(words));
+    const kind = classify(words);
+    if (kind !== 'redirect' || !afterClose) {
+      if (hidden === 0 && shape.commands === 0) shape.first = words;
+      count(kind === 'state' ? 'state' : 'effect');
+    }
     words = [];
+    afterClose = false;
   };
   const open = (frame: Frame) => {
     stack.push(frame);
@@ -195,12 +234,13 @@ export function inspectShellLine(source: string): ShellShape {
       ) {
         words = [];
         functionBody = true;
-        count(false);
+        // Mendefinisikan fungsi tidak menjalankan badannya.
+        count('state');
         i += 1;
       } else {
         if (stack.length === 0) shape.operators = true;
         if (words.length === 0) {
-          count(false);
+          count('effect');
           open({ end: ')', hidden: true });
         } else {
           open({ end: ')', hidden: true, resume: { words, mode } });
@@ -220,13 +260,14 @@ export function inspectShellLine(source: string): ShellShape {
           words[words.length - 1] += '_';
           joinNext = true;
         }
-      }
+      } else afterClose = true;
       continue;
     }
     if (OPERATORS.has(text)) {
       if (functionBody) return shape;
       flush();
       joinNext = false;
+      afterClose = false;
       if (stack.length === 0) shape.operators = true;
       if (text === ';;') {
         if (stack.at(-1)?.end !== 'esac') return shape;
@@ -255,19 +296,22 @@ export function inspectShellLine(source: string): ShellShape {
       open({ end: '}', hidden: false });
     } else if (keyword === '}' || keyword === 'fi' || keyword === 'done' || keyword === 'esac') {
       if (close(keyword) === null) return shape;
+      afterClose = true;
+      // Pengalihan yang menempel pada penutup (`fi>>log`, `}> f`) dibaca sebagai pengalihan, bukan perintah.
+      if (text !== keyword) words.push(text.slice(keyword.length));
     } else if (text === 'if') {
-      count(false);
+      count('effect');
       open({ end: 'fi', hidden: false });
     } else if (text === 'while' || text === 'until') {
-      count(false);
+      count('effect');
       open({ end: 'done', hidden: false });
     } else if (text === 'for') {
-      count(false);
+      count('effect');
       open({ end: 'done', hidden: false });
       mode = 'forHeader';
       headerWords = 0;
     } else if (text === 'case') {
-      count(false);
+      count('effect');
       open({ end: 'esac', hidden: false });
       mode = 'caseSubject';
     } else if (!['then', 'do', 'else', 'elif', '!'].includes(text)) {
@@ -276,5 +320,6 @@ export function inspectShellLine(source: string): ShellShape {
   }
   flush();
   shape.balanced = stack.length === 0 && !functionBody;
+  shape.stateOnly = state && !effect;
   return shape;
 }

@@ -370,3 +370,77 @@ describe('prepareInjectScript: kurung, grup, dan baris bersambung (spek §5.2 pe
     expect(performance.now() - started).toBeLessThan(5000);
   });
 });
+
+describe('prepareInjectScript: baris yang hanya mengubah keadaan (spek §5.2 perluasan)', () => {
+  test.each([
+    '. /etc/profile',
+    'source /etc/profile',
+    'readonly A=1',
+    'local a',
+    'unset A',
+    'umask 077',
+    'set -e',
+    "trap 'rm /tmp/x' EXIT",
+    'alias l=ls',
+    'ulimit -n 64',
+    'exec',
+    'exec >/tmp/log 2>&1',
+    'exec 3< /tmp/f',
+    'f() { echo 1; }',
+    'f () (echo 1)',
+    'cd /a; cd /b',
+    '{ cd /a; }',
+    '{ cd /a; cd /b; } 2>/dev/null',
+    '{ cd /a; } >> /tmp/log',
+    '! cd /x',
+    'set -e && cd /x',
+    'cd /a | cd /b',
+    'A=1; B=2',
+    'A=1 cd /x',
+    'A=1 >/tmp/x',
+    'cd>/tmp/x',
+    'export A=1; cd /x',
+    'export A=1; export B=2',
+    '{ export A=1; }',
+    'f() { echo 1; }; umask 077',
+  ])('ubiquiti %j ditolak (UB_STATE_ALONE)', (text) => {
+    expect(found(text, 'ubiquiti')).toEqual([{ line: 1, code: 'UB_STATE_ALONE' }]);
+  });
+
+  test.each([':local a 1; :local b 2', ':global x 1; :local y 2;'])(
+    'mikrotik %j ditolak (MT_VAR_ALONE)',
+    (text) => {
+      expect(found(text, 'mikrotik')).toEqual([{ line: 1, code: 'MT_VAR_ALONE' }]);
+    },
+  );
+
+  test.each([
+    ['ubiquiti', 'x || true'],
+    ['ubiquiti', 'A=1 cmd'],
+    ['ubiquiti', 'cd /x && ls'],
+    ['ubiquiti', 'cd /x || exit 1'],
+    ['ubiquiti', '[ -d /x ] && cd /x'],
+    ['ubiquiti', 'set -e; cmd'],
+    ['ubiquiti', 'unset A; env'],
+    ['ubiquiti', 'umask 077 && touch /x'],
+    ['ubiquiti', '. /etc/profile && cmd'],
+    ['ubiquiti', 'exec /bin/sh -c true'],
+    ['ubiquiti', 'f() { :; }; f'],
+    ['ubiquiti', 'cd /x; (cd /y)'],
+    ['ubiquiti', '(umask 077)'],
+    ['ubiquiti', 'if true; then cd /x; fi'],
+    ['ubiquiti', 'case $x in a) cd /y;; esac'],
+    ['ubiquiti', '{ cd /a; ls; }'],
+    ['ubiquiti', 'cd /x; > /tmp/y'],
+    ['ubiquiti', '> /tmp/y'],
+    ['ubiquiti', 'read x < /tmp/f && echo $x'],
+    ['ubiquiti', 'cat /f | read x'],
+    ['ubiquiti', 'settings=1 printenv'],
+    ['mikrotik', ':local a 1; :put $a'],
+    ['mikrotik', ':global a 1; :do { :local b 2 }'],
+    ['mikrotik', ':localx 1'],
+  ] as const)('%s %j lolos', (driver, text) => {
+    expect(issues(text, driver)).toEqual([]);
+    expect(commands(text, driver)).toHaveLength(1);
+  });
+});

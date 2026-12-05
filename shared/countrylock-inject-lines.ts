@@ -49,7 +49,7 @@ export const INJECT_LINE_MESSAGES: Record<InjectLineIssueCode, string> = {
   MT_NOT_ABSOLUTE:
     'Perintah harus diawali / atau : karena tiap baris dikirim sendiri dan tidak mengikuti menu sebelumnya',
   MT_VAR_ALONE:
-    ':local atau :global sendirian tidak terbawa ke baris berikutnya; gabungkan dengan perintah yang memakainya, pisahkan dengan ;',
+    ':local atau :global saja tidak terbawa ke baris berikutnya; gabungkan dengan perintah yang memakainya, pisahkan dengan ;',
   MT_BRACES: 'Kurung { }, [ ], atau ( ) tidak seimbang; tulis seluruh blok dalam satu baris',
   MT_TRAILING_COMMENT:
     'Komentar # di belakang perintah membuat galat; pindahkan ke barisnya sendiri',
@@ -57,7 +57,7 @@ export const INJECT_LINE_MESSAGES: Record<InjectLineIssueCode, string> = {
   UB_EXPORT_DYNAMIC: 'Nilai export harus tetap, tanpa $ atau tanda `; tulis nilainya langsung',
   UB_EXPORT_FORM: 'export yang berdiri sendiri harus tepat satu NAMA=nilai tanpa tambahan lain',
   UB_STATE_ALONE:
-    'cd, read, atau NAMA=nilai sendirian tidak terbawa ke baris berikutnya; gabungkan dengan perintah yang memakainya',
+    'Hanya mengubah keadaan shell (mis. cd, read, NAMA=nilai, set, umask, atau fungsi) yang tidak terbawa ke baris berikutnya; gabungkan dengan perintah yang memakainya',
   UB_OPEN_BLOCK:
     'Blok (if, case, for, while, until), grup { }, kurung ( ), $(, atau tanda ` tidak seimbang; tulis lengkap dalam satu baris',
   UB_HEREDOC: 'Heredoc (<<) tidak bisa dikirim per baris',
@@ -185,7 +185,7 @@ function mikrotikIssue(line: string, scan: LineScan): InjectLineIssueCode | null
   const commands = mikrotikCommands(scan.code);
   const quit = commands.indexOf('/quit');
   if (quit >= 0 && quit < commands.length - 1) return 'MT_QUIT_NOT_LAST';
-  if (commands.length === 1 && /^:(local|global)(\s|$)/.test(commands[0] ?? '')) {
+  if (commands.length > 0 && commands.every((command) => /^:(local|global)(\s|$)/.test(command))) {
     return 'MT_VAR_ALONE';
   }
   return null;
@@ -213,7 +213,7 @@ function ubiquitiVerdict(scan: LineScan): ShellVerdict {
     if (!exact) return { issue: 'UB_EXPORT_FORM' };
     return scan.expands ? { issue: 'UB_EXPORT_DYNAMIC' } : { issue: null, isExport: true };
   }
-  if (shape.commands === 1 && shape.state) return { issue: 'UB_STATE_ALONE' };
+  if (shape.stateOnly) return { issue: 'UB_STATE_ALONE' };
   return { issue: null, isExport: false };
 }
 

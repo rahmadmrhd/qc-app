@@ -263,7 +263,9 @@ describe('ScriptPanel', () => {
   test('teks editor yang tak dapat dikirim menampilkan Baris N dan hilang setelah diperbaiki', async () => {
     scriptDrivers = { [KEY]: ['ubiquiti'] };
     await renderInRouter(<Harness initial={'echo 1\ncd /tmp'} />);
-    const message = await screen.findByText(/^Baris 2: cd, read.*\(cara inject Ubiquiti\)$/);
+    const message = await screen.findByText(
+      /^Baris 2: Hanya mengubah keadaan.*\(cara inject Ubiquiti\)$/,
+    );
     expect(message.closest('[role="alert"]')?.className).toMatch(/destructive/);
     fireEvent.change(screen.getByLabelText('editor'), { target: { value: 'cd /tmp && ls' } });
     await waitFor(() => expect(screen.queryByText(/cara inject/)).toBeNull());
