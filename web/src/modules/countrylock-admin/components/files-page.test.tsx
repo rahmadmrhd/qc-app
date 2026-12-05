@@ -427,13 +427,22 @@ describe('FilesPage', () => {
       { severity: 'warning', code: 'Z', path: 'UBIQUITI/XM.txt', message: 'Perlu dicek lagi' },
       { severity: 'error', code: 'W', message: 'Tanpa jalur' },
     ];
-    await page();
-    const merah = await screen.findByTitle('Rujukan rusak');
+    const { router } = await page();
+    const merah = await screen.findByRole('button', {
+      name: '1 peringatan untuk MIKROTIK/mikrotik-ac.txt',
+    });
     expect(merah.textContent).toBe('1 peringatan');
-    expect(merah.className).toMatch(/destructive/);
-    const kuning = screen.getByTitle(/Perlu dicek Perlu dicek lagi/);
-    expect(kuning.textContent).toBe('2 peringatan');
-    expect(kuning.className).toMatch(/warning/);
+    expect(merah.querySelector('[data-slot="badge"]')?.getAttribute('data-color')).toBe(
+      'destructive',
+    );
+    expect(merah.getAttribute('title')).toBeNull();
+    const kuning = screen.getByRole('button', { name: '2 peringatan untuk UBIQUITI/XM.txt' });
+    expect(kuning.querySelector('[data-slot="badge"]')?.getAttribute('data-color')).toBe('warning');
+    // Mengetuk lencana menampilkan temuannya, bukan membuka berkas.
+    await userEvent.click(kuning);
+    const tip = await screen.findByRole('tooltip');
+    expect(within(tip).getByText('Perlu dicek lagi', { exact: false })).toBeTruthy();
+    expect(router.state.location.pathname).toBe('/');
     expect(screen.queryByText('Tanpa jalur')).toBeNull();
   });
 

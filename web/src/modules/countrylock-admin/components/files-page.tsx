@@ -1,4 +1,5 @@
 import type { ClFileDto } from '@shared/contract';
+import type { ClIssue } from '@shared/countrylock-bundle';
 import { useQuery } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
 import { ACTIONS, ActionButton } from '@/components/action-button';
@@ -6,7 +7,6 @@ import { FileDropZone } from '@/components/file-dialog/file-drop-zone';
 import { FilterBar } from '@/components/page/filter-bar';
 import { ListPage } from '@/components/page/list-page';
 import { ListState } from '@/components/page/list-state';
-import { Badge } from '@/components/ui/badge';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useIsDesktop } from '@/hooks/use-is-desktop';
 import { useStackNavigation } from '@/hooks/use-stack-navigation';
@@ -29,6 +29,7 @@ import {
   FileActionSheet,
   FileTreeList,
 } from './file-tree-list';
+import { IssueBadge } from './issue-badge';
 import { NewFolderDialog } from './new-folder-dialog';
 import { OperationDialog, type OperationIntent } from './operation-dialog';
 import { PublishDialog } from './publish-dialog';
@@ -65,12 +66,6 @@ function dropPlaceOf(target: Element): Pick<UploadRequest, 'area' | 'folder'> {
     area: row.getAttribute('data-drop-area') as FileArea,
     folder: row.getAttribute('data-drop-folder') ?? '',
   };
-}
-
-interface FileIssueCount {
-  errors: number;
-  warnings: number;
-  messages: string[];
 }
 
 /**
@@ -111,14 +106,10 @@ export function FilesPage({ q, onSearchChange }: FilesPageProps) {
   );
   const fileTotal = rows.filter((row) => row.kind === 'file').length;
   const issuesByPath = useMemo(() => {
-    const map = new Map<string, FileIssueCount>();
+    const map = new Map<string, ClIssue[]>();
     for (const issue of draft.data?.issues ?? []) {
       if (issue.path === undefined) continue;
-      const entry = map.get(issue.path) ?? { errors: 0, warnings: 0, messages: [] };
-      if (issue.severity === 'error') entry.errors += 1;
-      else entry.warnings += 1;
-      entry.messages.push(issue.message);
-      map.set(issue.path, entry);
+      map.set(issue.path, [...(map.get(issue.path) ?? []), issue]);
     }
     return map;
   }, [draft.data]);
@@ -234,19 +225,9 @@ export function FilesPage({ q, onSearchChange }: FilesPageProps) {
       .join(', ');
   };
 
-  const badgeOf = (row: TreeRow & { kind: 'file' }) => {
-    const counts = issuesByPath.get(row.file.path);
-    if (counts === undefined) return null;
-    return (
-      <Badge
-        variant="soft"
-        color={counts.errors > 0 ? 'destructive' : 'warning'}
-        title={counts.messages.join('\n')}
-      >
-        {counts.errors + counts.warnings} peringatan
-      </Badge>
-    );
-  };
+  const badgeOf = (row: TreeRow & { kind: 'file' }) => (
+    <IssueBadge path={row.file.path} issues={issuesByPath.get(row.file.path) ?? []} />
+  );
 
   /** Tombol melayang ponsel: satu lembar berisi semua cara menambah. */
   const openAddSheet = () => {
