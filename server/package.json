@@ -12,6 +12,7 @@
   },
   "dependencies": {
     "hono": "^4.13.13",
+    "ldapts": "9.3.6",
     "mysql2": "^3.24.6",
     "nodemailer": "^10.3.1"
   },

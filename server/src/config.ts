@@ -10,6 +10,7 @@ import { isValidEmail } from '@server/core/email';
 import { isDriveId } from '@server/core/google/settings';
 import type { SmtpSettings } from '@server/core/mail';
 import { DEFAULT_TRUSTED_PROXY, parseTrustedProxy, type TrustedProxy } from '@server/http/proxy';
+import { type AuthConfig, readAuthConfig } from '@server/modules/ldap/config';
 import { isValidVapidKeys } from '@server/modules/notification/web-push';
 
 /** Konfigurasi proses server, dibaca dari variabel lingkungan (Bun memuat `server/.env` saat dijalankan dari `server/`). */
@@ -22,6 +23,8 @@ export interface Config {
   /** Jumlah koneksi maksimum pool MariaDB (VPS bersama: `max_connections` 40). */
   dbPoolSize: number;
   sessionSecret: string;
+  /** Metode login aktif (`AUTH_METHODS`, `LDAP_*`); `OAUTH_*` wajib hanya bila Google aktif. */
+  auth: AuthConfig;
   oauthClientId: string;
   oauthClientSecret: string;
   /** Jalur berkas kunci service account Google (JSON); '' = belum dikonfigurasi (wajib di produksi). Isi kunci TIDAK pernah dari env. */
@@ -118,12 +121,7 @@ export class ConfigError extends Error {
 }
 
 // Koneksi DB (DATABASE_URL atau DB_HOST dkk) diperiksa terpisah lewat `resolveDatabaseUrl`, bukan lewat daftar ini.
-const REQUIRED = [
-  'SESSION_SECRET',
-  'OAUTH_CLIENT_ID',
-  'OAUTH_CLIENT_SECRET',
-  'ADMIN_EMAIL',
-] as const;
+const REQUIRED = ['SESSION_SECRET', 'ADMIN_EMAIL'] as const;
 
 function integerIn(raw: string, min: number, max: number): number | null {
   if (!/^\d+$/.test(raw)) return null;
@@ -170,11 +168,20 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     if (!(error instanceof DbConfigError)) throw error;
     problems.push(error.message);
   }
+  const { auth, problems: authProblems } = readAuthConfig(get);
+  const oauth = auth.google
+    ? [
+        ...(get('OAUTH_CLIENT_ID') === '' ? ['OAUTH_CLIENT_ID'] : []),
+        ...(get('OAUTH_CLIENT_SECRET') === '' ? ['OAUTH_CLIENT_SECRET'] : []),
+      ]
+    : [];
   const missing: string[] = [
     ...(databaseMissing ? [dbMissingLabel(APP_DB_VARS)] : []),
     ...REQUIRED.filter((name) => get(name) === ''),
+    ...oauth,
   ];
   if (missing.length > 0) problems.unshift(`variabel wajib belum diisi: ${missing.join(', ')}`);
+  problems.push(...authProblems);
   const sessionSecret = get('SESSION_SECRET');
   if (sessionSecret !== '' && sessionSecret.length < SESSION_SECRET_MIN_LENGTH) {
     problems.push(`SESSION_SECRET minimal ${SESSION_SECRET_MIN_LENGTH} karakter`);
@@ -318,6 +325,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     databaseUrl,
     dbPoolSize,
     sessionSecret,
+    auth,
     oauthClientId: get('OAUTH_CLIENT_ID'),
     oauthClientSecret: get('OAUTH_CLIENT_SECRET'),
     googleSaKeyFile: get('GOOGLE_SA_KEY_FILE'),
