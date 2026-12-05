@@ -269,6 +269,13 @@ describe('ScriptPanel', () => {
     await waitFor(() => expect(screen.queryByText(/cara inject/)).toBeNull());
   });
 
+  test('skrip yang dipakai firmware tetapi belum berisi perintah diberi tahu tanpa nomor baris', async () => {
+    scriptDrivers = { [KEY]: ['ubiquiti'] };
+    await panel('');
+    const message = await screen.findByText(/^Belum ada perintah.*\(cara inject Ubiquiti\)$/);
+    expect(message.closest('[role="alert"]')?.className).toMatch(/destructive/);
+  });
+
   test('temuan server basi berkode sama diabaikan', async () => {
     scriptDrivers = { [KEY]: ['ubiquiti'] };
     draftIssues = [

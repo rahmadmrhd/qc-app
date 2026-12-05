@@ -3,7 +3,7 @@
 // pengaturan berskema 2 (profil per Merk), validasi draf sebelum terbit, dan bentuk string kanonik hash. Murni: tanpa `node:*`,
 // `crypto`, DOM, atau `fetch`; sha256 dihitung pemanggil (server, web, desktop), modul ini hanya membentuk stringnya.
 
-import { prepareInjectScript } from './countrylock-inject-lines';
+import { isWholeScriptIssue, prepareInjectScript } from './countrylock-inject-lines';
 import { normalizeKey } from './items';
 import { BIDI_RANGES, hasControlChars } from './text';
 
@@ -737,7 +737,7 @@ export function sendableIssues(
         severity: 'error',
         code: 'SCRIPT_NOT_SENDABLE',
         path,
-        message: `Baris ${issue.line}: ${issue.message} (cara inject ${DRIVER_LABELS[driver]})`,
+        message: `${isWholeScriptIssue(issue) ? '' : `Baris ${issue.line}: `}${issue.message} (cara inject ${DRIVER_LABELS[driver]})`,
       }),
     );
   });

@@ -91,6 +91,7 @@ describe('prepareInjectScript: prapemrosesan', () => {
 
   test('/quit hanya dilewati pada Mikrotik, juga dengan satu ; di ujung', () => {
     for (const quit of ['/quit', '  /quit  ', '/quit;', '/quit ;']) {
+      expect(issues(quit, 'mikrotik').map((issue) => issue.code)).toEqual(['SCRIPT_EMPTY']);
       expect([quit, sends(`/a\n${quit}\n\n# selesai`, 'mikrotik')]).toEqual([quit, ['/a']]);
     }
     expect(sends('/a\n/quit\n/quit;', 'mikrotik')).toEqual(['/a']);
@@ -112,9 +113,26 @@ describe('prepareInjectScript: prapemrosesan', () => {
     expect(found('/a ";/quit;"\n/b', 'mikrotik')).toEqual([]);
   });
 
-  test('skrip tanpa perintah lolos dengan daftar kosong', () => {
-    expect(commands('', 'mikrotik')).toEqual([]);
-    expect(commands('export A=1\n', 'ubiquiti')).toEqual([]);
+  test.each([
+    ['mikrotik', ''],
+    ['mikrotik', '# catatan\n\n   '],
+    ['mikrotik', '/quit'],
+    ['mikrotik', '/quit;\n/quit'],
+    ['ubiquiti', ''],
+    ['ubiquiti', '\uFEFF# catatan'],
+    ['ubiquiti', 'export A=1\nexport B=2\n'],
+  ] as const)('%s %j tanpa perintah ditolak tanpa nomor baris di pesannya', (driver, text) => {
+    const [issue, ...rest] = issues(text, driver);
+    expect(rest).toEqual([]);
+    expect(issue).toEqual({
+      line: 1,
+      code: 'SCRIPT_EMPTY',
+      message: INJECT_LINE_MESSAGES.SCRIPT_EMPTY,
+    });
+    if (issue === undefined) throw new Error('seharusnya ditolak');
+    expect(formatInjectIssue(issue)).toBe(
+      `Skrip tidak dapat dikirim: ${INJECT_LINE_MESSAGES.SCRIPT_EMPTY}`,
+    );
   });
 
   test('export berurutan ditempel ke setiap perintah sesudahnya', () => {

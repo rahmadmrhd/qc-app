@@ -235,7 +235,10 @@ export function FileEditorPage({ fileId, onBack }: FileEditorPageProps) {
         readOnly={settingsFile}
         label={`Isi ${file.path}`}
       />
-      {file.role === 'script' ? <ScriptPanel path={file.path} text={text} canEdit /> : null}
+      {/* Menunggu isi terpasang (`base`): editor yang masih kosong tak boleh dinilai sebagai skrip kosong. */}
+      {file.role === 'script' && base !== null ? (
+        <ScriptPanel path={file.path} text={text} canEdit />
+      ) : null}
       {settingsFile ? null : (
         <div className="space-y-1.5">
           <Label htmlFor="cl-save-message">Catatan perubahan (opsional)</Label>

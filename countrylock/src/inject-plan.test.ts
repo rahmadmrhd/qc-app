@@ -323,6 +323,23 @@ describe('pemeriksaan skrip sesudah render (inject per baris)', () => {
     expect(counts.get('UBIQUITI/M.txt')).toBe(4);
   });
 
+  test('skrip tanpa perintah: PlanError SCRIPT_REJECTED tanpa nomor baris', () => {
+    const error = planError(() =>
+      planInject({
+        settings,
+        firmwares: [{ brandId: UBIQUITI_ID, code: 'K', label: 'K', scriptPath: 'k.txt' }],
+        scripts: new Map([['k.txt', '# belum ditulis\n']]),
+        profile: ubiquiti,
+        mode: 'single',
+        firmwareCode: 'K',
+        target: { ip: '192.168.88.50', username: 'ubnt', password: 'rahasia1' },
+        sshKey: '',
+      }),
+    );
+    expect(error.code).toBe('SCRIPT_REJECTED');
+    expect(error.message).toStartWith('Skrip tidak dapat dikirim: Belum ada perintah');
+  });
+
   test('skrip sesudah render ditolak: PlanError SCRIPT_REJECTED tanpa isi baris', () => {
     const error = planError(() =>
       planInject({

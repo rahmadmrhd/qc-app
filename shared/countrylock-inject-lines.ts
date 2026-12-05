@@ -25,9 +25,12 @@ export type InjectLineIssueCode =
   | 'UB_EXPORT_FORM'
   | 'UB_STATE_ALONE'
   | 'UB_OPEN_BLOCK'
-  | 'UB_HEREDOC';
+  | 'UB_HEREDOC'
+  /** Seluruh skrip: tak ada satu pun perintah yang dikirim. */
+  | 'SCRIPT_EMPTY';
 
 export interface InjectLineIssue {
+  /** Nomor baris sumber (1-based). `SCRIPT_EMPTY` berlaku untuk seluruh skrip dan membawa 1. */
   line: number;
   code: InjectLineIssueCode;
   message: string;
@@ -57,11 +60,18 @@ export const INJECT_LINE_MESSAGES: Record<InjectLineIssueCode, string> = {
   UB_OPEN_BLOCK:
     'Blok if, case, for, while, atau until tidak selesai di baris yang sama; tulis dalam satu baris',
   UB_HEREDOC: 'Heredoc (<<) tidak bisa dikirim per baris',
+  SCRIPT_EMPTY:
+    'Belum ada perintah yang bisa dikirim; baris kosong, komentar, export, dan /quit tidak dikirim',
 };
 
-/** `Skrip tidak dapat dikirim: baris <n>: <pesan>`; tidak pernah memuat isi baris. */
+/** Temuan tentang seluruh skrip ditampilkan tanpa nomor baris. */
+export const isWholeScriptIssue = (issue: InjectLineIssue): boolean =>
+  issue.code === 'SCRIPT_EMPTY';
+
+/** `Skrip tidak dapat dikirim: baris <n>: <pesan>` (temuan seluruh skrip tanpa baris); tidak pernah memuat isi baris. */
 export function formatInjectIssue(issue: InjectLineIssue): string {
-  return `Skrip tidak dapat dikirim: baris ${issue.line}: ${issue.message}`;
+  const where = isWholeScriptIssue(issue) ? '' : `baris ${issue.line}: `;
+  return `Skrip tidak dapat dikirim: ${where}${issue.message}`;
 }
 
 interface LineScan {
@@ -310,5 +320,6 @@ export function prepareInjectScript(text: string, driver: ClDriver): PreparedInj
       else commands.push({ sourceLine, send: `${exports}${line}`, display: line });
     }
   }
+  if (issues.length === 0 && commands.length === 0) rejectLine(1, 'SCRIPT_EMPTY');
   return issues.length > 0 ? { ok: false, issues } : { ok: true, commands };
 }

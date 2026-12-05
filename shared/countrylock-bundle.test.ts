@@ -44,6 +44,7 @@ import {
   validateDraft,
   validateNewClPath,
 } from './countrylock-bundle';
+import { INJECT_LINE_MESSAGES } from './countrylock-inject-lines';
 import { hasBidiControls, hasControlChars } from './text';
 
 const MODE_SINGLE = {
@@ -455,6 +456,13 @@ describe('validateDraft', () => {
     expect(found).toHaveLength(1);
     expect(found[0]).toMatchObject({ severity: 'error', path: 'ubiquiti/XW.txt' });
     expect(found[0]?.message).toMatch(/^Baris 2: cd, read.*\(cara inject Ubiquiti\)$/);
+  });
+
+  test('skrip firmware tanpa perintah ditolak tanpa nomor baris', () => {
+    const files = [settingsFile(), scriptFile('ubiquiti/XW.txt', '# belum ditulis\n')];
+    expect(notSendable(files, [UBIQUITI_FIRMWARE]).map((i) => i.message)).toEqual([
+      `${INJECT_LINE_MESSAGES.SCRIPT_EMPTY} (cara inject Ubiquiti)`,
+    ]);
   });
 
   test('skrip tanpa firmware tidak diperiksa cara inject', () => {

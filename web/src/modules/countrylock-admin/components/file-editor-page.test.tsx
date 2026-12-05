@@ -368,6 +368,14 @@ describe('FileEditorPage: panel rujukan skrip', () => {
     expect(screen.getByText('/temp/os.npk')).toBeTruthy();
   });
 
+  // Panel menilai isi editor; sebelum isi berkas terpasang, editor yang masih kosong tak boleh dinilai.
+  test('panel menunggu isi berkas terpasang di editor', async () => {
+    current = detail({ text: null });
+    await page();
+    await editor();
+    expect(screen.queryByRole('region', { name: 'Rujukan dan peringatan skrip' })).toBeNull();
+  });
+
   test('berkas router dan settings.json tidak menampilkan panel skrip', async () => {
     current = detail({ role: 'router', kind: 'binary', text: null, path: 'fw/os.npk' });
     await page();
