@@ -21,6 +21,7 @@ import {
   type ClManifest,
   type ClPreviousBundle,
   canonicalHashInput,
+  driversOfScript,
   hiddenCharLine,
   hiddenCharMessage,
   parseSettingsFile,
@@ -28,6 +29,7 @@ import {
   readRouterNetwork,
   routerUsedBy,
   scriptDriversOf,
+  sendableIssues,
   validateDraft,
 } from '@shared/countrylock-bundle';
 import { toFileDto } from './files-service';
@@ -470,13 +472,31 @@ export async function publishClBundle(
   throw staleError(STALE_MESSAGE);
 }
 
-/** Menolak (`CONFLICT`) bundel yang skripnya memuat karakter tersembunyi, dengan menyebut berkas dan barisnya. */
-async function assertScriptsWithoutHiddenChars(env: Env, manifest: ClManifest): Promise<void> {
+/**
+ * Memeriksa skrip bundel lama seperti Terbitkan, dengan pengaturan dan firmware milik bundel itu sendiri (bukan draf):
+ * karakter tersembunyi lebih dulu, lalu dapat tidaknya skrip firmware dikirim. Menolak (`CONFLICT`) dengan menyebut
+ * berkas dan barisnya.
+ */
+async function assertBundleScripts(env: Env, manifest: ClManifest): Promise<void> {
+  const files: ClDraftFile[] = [];
   for (const file of manifest.files) {
-    if (file.role !== 'script') continue;
+    if (file.role === 'router') continue;
     const text = await revisionText(env.DB, file.sha256);
-    const line = text === null ? null : hiddenCharLine(text);
-    if (line !== null) throw appError('CONFLICT', `${file.path}: ${hiddenCharMessage(line)}`);
+    if (text !== null) files.push({ ...file, text });
+  }
+  const scripts = files.filter((file) => file.role === 'script');
+  for (const script of scripts) {
+    const line = hiddenCharLine(script.text ?? '');
+    if (line !== null) throw appError('CONFLICT', `${script.path}: ${hiddenCharMessage(line)}`);
+  }
+  const drivers = scriptDriversOf(files, manifest.firmwares);
+  for (const script of scripts) {
+    const [issue] = sendableIssues(
+      script.path,
+      script.text ?? '',
+      driversOfScript(drivers, script.path),
+    );
+    if (issue !== undefined) throw appError('CONFLICT', `${script.path}: ${issue.message}`);
   }
 }
 
@@ -497,7 +517,7 @@ export async function reactivateClBundle(
   if ((sourceManifest.schema as number) !== MANIFEST_SCHEMA) {
     throw appError('CONFLICT', LEGACY_SCHEMA_MESSAGE);
   }
-  await assertScriptsWithoutHiddenChars(env, sourceManifest);
+  await assertBundleScripts(env, sourceManifest);
   const sourceFileIds = await bundleFileIds(env.DB, source.id);
   for (let attempt = 0; attempt < PUBLISH_ATTEMPTS; attempt++) {
     const reserved = await reserveBundleNumber(env.DB);
