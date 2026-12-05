@@ -1,8 +1,17 @@
+import { openSearchPanel } from '@codemirror/search';
 import { Compartment, EditorState } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { useEffect, useRef } from 'react';
-import { baseExtensions, editingExtensions, followAppTheme, isDarkTheme } from '../lib/cm-setup';
+import { trapEditorEscape } from '../lib/cm-search';
+import {
+  baseExtensions,
+  editingExtensions,
+  followAppTheme,
+  isDarkTheme,
+  navigationExtensions,
+} from '../lib/cm-setup';
 import type { CodeLanguage } from '../lib/language';
+import { EditorToolbar } from './editor-toolbar';
 
 export interface CodeEditorProps {
   value: string;
@@ -11,6 +20,8 @@ export interface CodeEditorProps {
   readOnly?: boolean;
   /** Nama aksesibel area teks. */
   label: string;
+  /** Ctrl+S di dalam editor; tanpa ini pintasan itu dibiarkan ke peramban. */
+  onSave?: () => void;
 }
 
 /**
@@ -23,11 +34,14 @@ export default function CodeEditorImpl({
   language,
   readOnly = false,
   label,
+  onSave,
 }: CodeEditorProps) {
   const host = useRef<HTMLDivElement>(null);
   const viewRef = useRef<EditorView | null>(null);
   const onChangeRef = useRef(onChange);
   onChangeRef.current = onChange;
+  const onSaveRef = useRef(onSave);
+  onSaveRef.current = onSave;
   // Isi terkini untuk membangun ulang editor (ganti bahasa/readOnly) tanpa kehilangan teks.
   const valueRef = useRef(value);
   valueRef.current = value;
@@ -45,6 +59,7 @@ export default function CodeEditorImpl({
         doc: valueRef.current,
         extensions: [
           ...baseExtensions(language, readOnly),
+          ...navigationExtensions(),
           ...(readOnly ? [] : editingExtensions()),
           theme.of(EditorView.darkTheme.of(isDarkTheme())),
           EditorView.contentAttributes.of({ 'aria-label': label }),
@@ -58,7 +73,19 @@ export default function CodeEditorImpl({
     });
     viewRef.current = view;
     const stopFollowing = followAppTheme(theme, [view]);
+    const releaseEscape = trapEditorEscape([view]);
+    // Dipasang di akar editor, bukan di keymap, agar juga berlaku dari panel cari dan isian baris.
+    const saveShortcut = (event: KeyboardEvent) => {
+      const save = onSaveRef.current;
+      const modified = (event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey;
+      if (!save || !modified || event.key.toLowerCase() !== 's') return;
+      event.preventDefault();
+      save();
+    };
+    view.dom.addEventListener('keydown', saveShortcut);
     return () => {
+      view.dom.removeEventListener('keydown', saveShortcut);
+      releaseEscape();
       stopFollowing();
       view.destroy();
       viewRef.current = null;
@@ -80,10 +107,17 @@ export default function CodeEditorImpl({
   }, [value]);
 
   return (
-    <div
-      ref={host}
-      data-slot="code-editor"
-      className="max-h-[70vh] min-h-48 overflow-auto rounded-lg border [&_.cm-editor]:min-h-48"
-    />
+    <div className="min-w-0 space-y-1">
+      <EditorToolbar
+        onSearch={() => {
+          if (viewRef.current) openSearchPanel(viewRef.current);
+        }}
+      />
+      <div
+        ref={host}
+        data-slot="code-editor"
+        className="max-h-[70vh] min-h-48 overflow-auto rounded-lg border [&_.cm-editor]:min-h-48"
+      />
+    </div>
   );
 }

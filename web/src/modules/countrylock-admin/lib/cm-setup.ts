@@ -1,13 +1,18 @@
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands';
 import { json } from '@codemirror/lang-json';
 import {
+  bracketMatching,
+  foldGutter,
+  foldKeymap,
+  foldService,
   HighlightStyle,
   StreamLanguage,
   type StreamParser,
   syntaxHighlighting,
 } from '@codemirror/language';
 import { shell } from '@codemirror/legacy-modes/mode/shell';
-import type { Compartment, Extension } from '@codemirror/state';
+import { highlightSelectionMatches } from '@codemirror/search';
+import { type Compartment, EditorState, type Extension } from '@codemirror/state';
 import {
   drawSelection,
   EditorView,
@@ -19,11 +24,14 @@ import {
 } from '@codemirror/view';
 import { tags } from '@lezer/highlight';
 import { hiddenCharPattern } from '@shared/countrylock-bundle';
+import { braceFold } from './brace-fold';
+import { searchExtensions } from './cm-search';
 import type { CodeLanguage } from './language';
 
 /** Penyorot skrip RouterOS (`.rsc`): komentar `#`, string, variabel `$x`, `{placeholder}`, jalur menu `/ip ...`, `kunci=`. */
 const routerOsParser: StreamParser<unknown> = {
   name: 'routeros',
+  languageData: { commentTokens: { line: '#' } },
   token(stream) {
     if (stream.eatSpace()) return null;
     if (stream.peek() === '#') {
@@ -78,6 +86,43 @@ const theme = EditorView.theme({
   '.cm-activeLineGutter': { backgroundColor: 'var(--accent)' },
   '&.cm-focused': { outline: '2px solid var(--ring)' },
   '.cm-cursor': { borderLeftColor: 'var(--foreground)' },
+  '.cm-panels': { backgroundColor: 'var(--muted)', color: 'var(--foreground)' },
+  '.cm-panels-top': { borderBottom: '1px solid var(--border)' },
+  '.cm-textfield': {
+    backgroundColor: 'var(--background)',
+    border: '1px solid var(--border)',
+    borderRadius: '6px',
+  },
+  '.cm-button': {
+    backgroundImage: 'none',
+    backgroundColor: 'var(--background)',
+    border: '1px solid var(--border)',
+    borderRadius: '6px',
+  },
+  // Di layar sentuh: sasaran sentuh cukup besar dan isian 16px agar peramban ponsel tidak memperbesar halaman.
+  '@media (pointer: coarse)': {
+    '.cm-textfield': { fontSize: '16px', minHeight: '44px' },
+    '.cm-button': { fontSize: '14px', minHeight: '44px' },
+    '.cm-panel.cm-search [name=close], .cm-dialog-close': { minWidth: '44px', minHeight: '44px' },
+  },
+  '.cm-searchMatch': {
+    backgroundColor: 'color-mix(in oklab, var(--warning-text) 30%, transparent)',
+  },
+  '.cm-searchMatch-selected': {
+    backgroundColor: 'color-mix(in oklab, var(--warning-text) 55%, transparent)',
+  },
+  '.cm-selectionMatch': {
+    backgroundColor: 'color-mix(in oklab, var(--success-text) 20%, transparent)',
+  },
+  '&.cm-focused .cm-matchingBracket': {
+    backgroundColor: 'color-mix(in oklab, var(--success-text) 25%, transparent)',
+    outline: '1px solid var(--success-text)',
+  },
+  '.cm-foldPlaceholder': {
+    backgroundColor: 'var(--muted)',
+    border: '1px solid var(--border)',
+    color: 'var(--muted-foreground)',
+  },
   '&.cm-focused .cm-selectionBackground, .cm-selectionBackground, ::selection': {
     backgroundColor: 'color-mix(in oklab, var(--info-text) 30%, transparent)',
   },
@@ -85,12 +130,14 @@ const theme = EditorView.theme({
 
 function languageExtension(language: CodeLanguage): Extension {
   if (language === 'json') return json();
-  if (language === 'sh') return StreamLanguage.define(shell);
-  if (language === 'rsc') return StreamLanguage.define(routerOsParser);
+  if (language === 'sh') return [StreamLanguage.define(shell), foldService.of(braceFold)];
+  if (language === 'rsc') {
+    return [StreamLanguage.define(routerOsParser), foldService.of(braceFold)];
+  }
   return [];
 }
 
-/** Ekstensi dasar bersama editor dan diff: tema, sorotan, bahasa, dan perilaku baca-saja. */
+/** Ekstensi dasar bersama editor dan diff: tema, sorotan, bahasa, pencarian, dan perilaku baca-saja. */
 export function baseExtensions(language: CodeLanguage, readOnly: boolean): Extension[] {
   return [
     theme,
@@ -100,9 +147,19 @@ export function baseExtensions(language: CodeLanguage, readOnly: boolean): Exten
     // Karakter tersembunyi tampil sebagai tanda, juga pada skrip yang sudah tersimpan (spek 2026-12-04 §7.10).
     highlightSpecialChars({ addSpecialChars: hiddenCharPattern() }),
     EditorView.lineWrapping,
+    searchExtensions(),
+    EditorState.readOnly.of(readOnly),
     EditorView.editable.of(!readOnly),
-    ...(readOnly ? [EditorView.contentAttributes.of({ 'aria-readonly': 'true' })] : []),
+    // Teks baca-saja tetap dapat difokus agar pencarian dan pintasannya jalan.
+    ...(readOnly
+      ? [EditorView.contentAttributes.of({ 'aria-readonly': 'true', tabindex: '0' })]
+      : []),
   ];
+}
+
+/** Bantuan menjelajah di editor: pasangan kurung, kemunculan teks terpilih, dan lajur lipat blok. */
+export function navigationExtensions(): Extension[] {
+  return [bracketMatching(), highlightSelectionMatches(), foldGutter(), keymap.of(foldKeymap)];
 }
 
 /** Ekstensi khusus penyunting (riwayat undo, kursor, pintasan). */
@@ -110,6 +167,8 @@ export function editingExtensions(): Extension[] {
   return [
     history(),
     drawSelection(),
+    EditorState.allowMultipleSelections.of(true),
+    EditorView.clickAddsSelectionRange.of((event) => event.altKey),
     highlightActiveLine(),
     highlightActiveLineGutter(),
     keymap.of([...defaultKeymap, ...historyKeymap, indentWithTab]),

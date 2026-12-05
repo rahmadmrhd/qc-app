@@ -81,6 +81,8 @@ export function FileEditorPage({ fileId, onBack }: FileEditorPageProps) {
   dirtyRef.current = dirty;
   const baseRef = useRef<Base | null>(null);
   baseRef.current = base;
+  // `isPending` baru terbaca pada render berikutnya: dua Ctrl+S beruntun harus tetap satu kiriman.
+  const sending = useRef(false);
   useUnsavedChanges(dirty);
 
   // Memasang versi server ke editor saat pertama dimuat, dan saat berubah selama belum ada suntingan lokal.
@@ -136,7 +138,8 @@ export function FileEditorPage({ fileId, onBack }: FileEditorPageProps) {
         : 'Belum ada perubahan';
 
   const submit = () => {
-    if (!base || !canSave) return;
+    if (!base || !canSave || sending.current) return;
+    sending.current = true;
     const note = message.trim();
     save.mutate(
       {
@@ -161,8 +164,18 @@ export function FileEditorPage({ fileId, onBack }: FileEditorPageProps) {
           if (isStaleSaveError(error)) setStale(true);
           else toast.error(describeError(error));
         },
+        onSettled: () => {
+          sending.current = false;
+        },
       },
     );
+  };
+
+  /** Ctrl+S di editor: sama dengan tombol Simpan; bila belum bisa, alasannya disebut. */
+  const saveShortcut = () => {
+    if (settingsFile) toast.info('settings.json hanya dibaca');
+    else if (!canSave) toast.info(blockedReason);
+    else submit();
   };
 
   const reload = async () => {
@@ -234,6 +247,7 @@ export function FileEditorPage({ fileId, onBack }: FileEditorPageProps) {
         language={language}
         readOnly={settingsFile}
         label={`Isi ${file.path}`}
+        onSave={saveShortcut}
       />
       {/* Menunggu isi terpasang (`base`): editor yang masih kosong tak boleh dinilai sebagai skrip kosong. */}
       {file.role === 'script' && base !== null ? (
