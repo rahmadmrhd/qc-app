@@ -215,12 +215,13 @@ describe('OperationDialog: ganti nama', () => {
     expect(button(dialog, 'Lihat pratinjau').disabled).toBe(true);
   });
 
-  async function typeName(intent: OperationIntent, value: string) {
+  /** Mengisi nama baru dengan sekali tempel: mengetik ratusan karakter satu per satu melewati batas waktu saat paralel. */
+  async function fillName(intent: OperationIntent, value: string) {
     await open(intent);
     const dialog = await screen.findByRole('dialog');
     const name = within(dialog).getByLabelText(/^Nama baru/);
     await userEvent.clear(name);
-    await userEvent.type(name, value);
+    await userEvent.paste(value);
     return dialog;
   }
 
@@ -231,7 +232,7 @@ describe('OperationDialog: ganti nama', () => {
   ])(
     'nama baru %s diberi tahu di bawah isian dan tidak dapat dipratinjau',
     async (value, message) => {
-      const dialog = await typeName(renameBoot, value);
+      const dialog = await fillName(renameBoot, value);
       expect(within(dialog).getByText(message)).toBeTruthy();
       expect(button(dialog, 'Lihat pratinjau').disabled).toBe(true);
     },
@@ -256,7 +257,7 @@ describe('OperationDialog: ganti nama', () => {
 
   test('nama folder tidak terkena daftar tolak berkas; nama folder yang sudah ada tidak diperiksa lagi', async () => {
     folders.push(folder('computer', 'lama sekali'));
-    const dialog = await typeName(
+    const dialog = await fillName(
       {
         type: 'rename',
         target: { kind: 'folder', area: 'computer', path: 'MIKROTIK' },
