@@ -20,6 +20,7 @@ export type InjectLineIssueCode =
   | 'MT_VAR_ALONE'
   | 'MT_BRACES'
   | 'MT_TRAILING_COMMENT'
+  | 'MT_QUIT_NOT_LAST'
   | 'UB_EXPORT_DYNAMIC'
   | 'UB_EXPORT_FORM'
   | 'UB_STATE_ALONE'
@@ -48,6 +49,7 @@ export const INJECT_LINE_MESSAGES: Record<InjectLineIssueCode, string> = {
   MT_BRACES: 'Kurung { } tidak seimbang; tulis seluruh blok dalam satu baris',
   MT_TRAILING_COMMENT:
     'Komentar # di belakang perintah membuat galat; pindahkan ke barisnya sendiri',
+  MT_QUIT_NOT_LAST: '/quit harus menjadi perintah terakhir; hapus /quit atau perintah sesudahnya',
   UB_EXPORT_DYNAMIC: 'Nilai export harus tetap, tanpa $ atau tanda `; tulis nilainya langsung',
   UB_EXPORT_FORM: 'export yang berdiri sendiri harus tepat satu NAMA=nilai tanpa tambahan lain',
   UB_STATE_ALONE:
@@ -148,11 +150,19 @@ function mikrotikCommands(code: string): string[] {
   return result.map((command) => command.trim()).filter((command) => command !== '');
 }
 
+const withoutTrailingSemicolon = (line: string): string =>
+  line.endsWith(';') ? line.slice(0, -1).trimEnd() : line;
+
+/** `/quit` sendirian, dengan atau tanpa satu `;` di ujung. */
+const isQuit = (line: string): boolean => withoutTrailingSemicolon(line) === '/quit';
+
 function mikrotikIssue(line: string, scan: LineScan): InjectLineIssueCode | null {
   if (!line.startsWith('/') && !line.startsWith(':')) return 'MT_NOT_ABSOLUTE';
   if (scan.comment) return 'MT_TRAILING_COMMENT';
   if (!bracesBalanced(scan.code)) return 'MT_BRACES';
   const commands = mikrotikCommands(scan.code);
+  const quit = commands.indexOf('/quit');
+  if (quit >= 0 && quit < commands.length - 1) return 'MT_QUIT_NOT_LAST';
   if (commands.length === 1 && /^:(local|global)(\s|$)/.test(commands[0] ?? '')) {
     return 'MT_VAR_ALONE';
   }
@@ -258,7 +268,7 @@ function ubiquitiVerdict(scan: LineScan): ShellVerdict {
 
 /**
  * Memecah skrip menjadi daftar perintah, atau daftar baris yang ditolak. Baris kosong dan komentar penuh dibuang
- * (Mikrotik: juga `/quit`). Ubiquiti: `export NAMA=nilai` yang berdiri sendiri tidak dikirim sendiri, melainkan ditempel
+ * (Mikrotik: juga `/quit` di akhir skrip; yang masih diikuti perintah ditolak). Ubiquiti: `export NAMA=nilai` yang berdiri sendiri tidak dikirim sendiri, melainkan ditempel
  * di depan setiap perintah sesudahnya.
  */
 export function prepareInjectScript(text: string, driver: ClDriver): PreparedInjectScript {
@@ -266,14 +276,22 @@ export function prepareInjectScript(text: string, driver: ClDriver): PreparedInj
   const commands: InjectCommand[] = [];
   const issues: InjectLineIssue[] = [];
   let exports = '';
+  // Baris Mikrotik yang berakhir dengan `/quit`: sah hanya bila tak ada perintah sesudahnya.
+  let quits: number[] = [];
+  const rejectLine = (line: number, code: InjectLineIssueCode) => {
+    issues.push({ line, code, message: INJECT_LINE_MESSAGES[code] });
+  };
   for (const [index, raw] of source.split(/\r\n|\r|\n/).entries()) {
     const line = raw.trim();
     if (line === '' || line.startsWith('#')) continue;
-    if (driver === 'mikrotik' && line === '/quit') continue;
     const sourceLine = index + 1;
-    const reject = (code: InjectLineIssueCode) => {
-      issues.push({ line: sourceLine, code, message: INJECT_LINE_MESSAGES[code] });
-    };
+    if (driver === 'mikrotik' && isQuit(line)) {
+      quits.push(sourceLine);
+      continue;
+    }
+    for (const quit of quits) rejectLine(quit, 'MT_QUIT_NOT_LAST');
+    quits = [];
+    const reject = (code: InjectLineIssueCode) => rejectLine(sourceLine, code);
     const scan = scanLine(line, driver);
     if (scan.openQuote || (!scan.comment && endsWithContinuation(line))) {
       reject('CONTINUED_LINE');
@@ -282,8 +300,8 @@ export function prepareInjectScript(text: string, driver: ClDriver): PreparedInj
       if (issue !== null) reject(issue);
       else {
         // Satu `;` di ujung dibuang sebelum penanda ditempel (sementara sampai uji perangkat, spek §7 butir 5).
-        const send = line.endsWith(';') ? line.slice(0, -1).trimEnd() : line;
-        commands.push({ sourceLine, send, display: line });
+        commands.push({ sourceLine, send: withoutTrailingSemicolon(line), display: line });
+        if (mikrotikCommands(scan.code).at(-1) === '/quit') quits.push(sourceLine);
       }
     } else {
       const verdict = ubiquitiVerdict(scan);

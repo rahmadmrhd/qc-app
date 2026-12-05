@@ -89,9 +89,27 @@ describe('prepareInjectScript: prapemrosesan', () => {
     ]);
   });
 
-  test('/quit hanya dilewati pada Mikrotik', () => {
-    expect(commands('  /quit  ', 'mikrotik')).toEqual([]);
+  test('/quit hanya dilewati pada Mikrotik, juga dengan satu ; di ujung', () => {
+    for (const quit of ['/quit', '  /quit  ', '/quit;', '/quit ;']) {
+      expect([quit, sends(`/a\n${quit}\n\n# selesai`, 'mikrotik')]).toEqual([quit, ['/a']]);
+    }
+    expect(sends('/a\n/quit\n/quit;', 'mikrotik')).toEqual(['/a']);
     expect(sends('/quit', 'ubiquiti')).toEqual(['/quit']);
+  });
+
+  test('/quit yang masih diikuti perintah ditolak pada barisnya, urut baris', () => {
+    expect(found('/quit\n/a', 'mikrotik')).toEqual([{ line: 1, code: 'MT_QUIT_NOT_LAST' }]);
+    expect(found('/a\n/quit;\n# c\n/b', 'mikrotik')).toEqual([
+      { line: 2, code: 'MT_QUIT_NOT_LAST' },
+    ]);
+    expect(found('/quit\n:local x 1\n/quit\n/b', 'mikrotik')).toEqual([
+      { line: 1, code: 'MT_QUIT_NOT_LAST' },
+      { line: 2, code: 'MT_VAR_ALONE' },
+      { line: 3, code: 'MT_QUIT_NOT_LAST' },
+    ]);
+    expect(found('/a; /quit; /b', 'mikrotik')).toEqual([{ line: 1, code: 'MT_QUIT_NOT_LAST' }]);
+    expect(found('/a; /quit\n/b', 'mikrotik')).toEqual([{ line: 1, code: 'MT_QUIT_NOT_LAST' }]);
+    expect(found('/a ";/quit;"\n/b', 'mikrotik')).toEqual([]);
   });
 
   test('skrip tanpa perintah lolos dengan daftar kosong', () => {
