@@ -3,11 +3,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { hasControlChars } from '@countrylock/bridge-contract';
+import { isCredentialFailure } from '@countrylock/credential-failure';
 import { secretForms } from '@countrylock/script-template';
 import type { ClSettings } from '@shared/countrylock-bundle';
 import { formatInjectIssue, INJECT_LINE_MESSAGES } from '@shared/countrylock-inject-lines';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { isCredentialFailure } from '../../../web/src/modules/countrylock/lib/safe-text';
 import {
   activateBundle,
   defaultSettings,
