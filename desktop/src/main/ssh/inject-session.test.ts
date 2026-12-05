@@ -208,9 +208,24 @@ describe('runInjectDetailed exec', () => {
           ? { stdout: `${tokenOf(command)}\r\n`, end: 'hang' }
           : undefined,
     });
-    const run = start(server, 'mikrotik', '/lama\n/b', { timeouts: { perLineMs: 400 } });
+    const started = Date.now();
+    const run = start(server, 'mikrotik', '/lama\n/b', {
+      // Batas per baris besar: yang ditunggu hanya tenggang penutupan kanal.
+      timeouts: { perLineMs: 60_000, closeGraceMs: 300 },
+    });
     expect(await run.outcome).toEqual({ ok: true, reason: 'completed' });
+    expect(Date.now() - started).toBeLessThan(5_000);
     expect(received).toHaveLength(2);
+  });
+
+  test('tanpa disuntik, kanal yang tak ditutup hanya ditunggu sebentar, bukan sampai batas per baris', async () => {
+    const server = await fake('routeros', {
+      exec: (command) => ({ stdout: `${tokenOf(command)}\r\n`, end: 'hang' }),
+    });
+    const started = Date.now();
+    const run = start(server, 'mikrotik', '/lama', { timeouts: { perLineMs: 60_000 } });
+    expect(await run.outcome).toEqual({ ok: true, reason: 'completed' });
+    expect(Date.now() - started).toBeLessThan(8_000);
   });
 
   test('Ubiquiti: export ditempel ke setiap perintah dan tidak ditampilkan', async () => {
@@ -299,20 +314,81 @@ describe('runInjectDetailed exec', () => {
     await idle(server);
   });
 
-  test('kode keluar sudah diterima tetapi kanal tak ditutup: dinilai dari kode keluar, bukan batas waktu', async () => {
-    const server = await fake('busybox');
-    const codes = [0, 3];
-    stubExec((_command, callback) => {
+  /** Kanal tiruan yang tak pernah ditutup; `drive` memancarkan peristiwanya. */
+  function openChannels(drive: (channel: EventEmitter, command: string) => void) {
+    stubExec((command, callback) => {
       const channel = Object.assign(new EventEmitter(), {
         stderr: new EventEmitter(),
         end: () => {},
         close: () => {},
       });
       callback(undefined, channel);
-      setImmediate(() => channel.emit('exit', codes.shift()));
+      setImmediate(() => drive(channel, command));
     });
-    const run = start(server, 'ubiquiti', 'satu\ndua', { timeouts: { perLineMs: 200 } });
+  }
+
+  test('kode keluar sudah diterima tetapi kanal tak ditutup: dinilai dari kode keluar sesudah tenggang singkat', async () => {
+    const server = await fake('busybox');
+    const codes = [0, 3];
+    openChannels((channel) => channel.emit('exit', codes.shift()));
+    const ends: string[] = [];
+    const started = Date.now();
+    const run = start(server, 'ubiquiti', 'satu\ndua', {
+      timeouts: { perLineMs: 60_000, closeGraceMs: 200 },
+      onLineResult: (r) => ends.push(r.end.kind),
+    });
     expect(await run.outcome).toEqual({ ok: false, reason: 'line-failed', line: 2 });
+    expect(Date.now() - started).toBeLessThan(5_000);
+    expect(ends).toEqual(['exit', 'exit']);
+  });
+
+  test('keluaran yang datang dalam tenggang sesudah kode keluar tetap terbaca', async () => {
+    const server = await fake('busybox');
+    openChannels((channel) => {
+      channel.emit('exit', 0);
+      setTimeout(() => channel.emit('data', Buffer.from('terlambat\n')), 50);
+    });
+    const run = start(server, 'ubiquiti', 'satu', {
+      timeouts: { perLineMs: 60_000, closeGraceMs: 400 },
+    });
+    expect(await run.outcome).toEqual({ ok: true, reason: 'completed' });
+    expect(run.progress.map((p) => p.message)).toContain('terlambat');
+  });
+
+  test('Mikrotik: penanda yang datang sesudah kode keluar, dalam tenggang, tetap terbaca', async () => {
+    const server = await fake('routeros');
+    openChannels((channel, command) => {
+      channel.emit('exit', 0);
+      setTimeout(() => channel.emit('data', Buffer.from(`${tokenOf(command)}\r\n`)), 50);
+    });
+    const run = start(server, 'mikrotik', '/ip address print', {
+      timeouts: { perLineMs: 60_000, closeGraceMs: 400 },
+    });
+    expect(await run.outcome).toEqual({ ok: true, reason: 'completed' });
+  });
+
+  test('tenggang penutupan kanal tidak melewati batas total', async () => {
+    const server = await fake('busybox');
+    openChannels((channel) => channel.emit('exit', 0));
+    const started = Date.now();
+    const run = start(server, 'ubiquiti', 'satu', {
+      timeouts: { overallMs: 500, closeGraceMs: 60_000 },
+    });
+    expect(await run.outcome).toEqual({ ok: true, reason: 'completed' });
+    expect(Date.now() - started).toBeLessThan(5_000);
+  });
+
+  test('batal selagi menunggu kanal ditutup', async () => {
+    const server = await fake('busybox');
+    openChannels((channel) => channel.emit('exit', 0));
+    const controller = new AbortController();
+    const run = start(server, 'ubiquiti', 'satu', {
+      timeouts: { closeGraceMs: 60_000 },
+      signal: controller.signal,
+    });
+    setTimeout(() => controller.abort(), 200);
+    expect(await run.outcome).toEqual({ ok: false, reason: 'cancelled' });
+    await idle(server);
   });
 
   test('perangkat diam: keepalive memutus = putus (sukses hanya di perintah terakhir)', async () => {

@@ -53,7 +53,13 @@ export interface InjectOptions {
    * tidak cocok dengan sandi mentah. Sandi sambungan (`password`) selalu ikut disamarkan otomatis.
    */
   secrets?: readonly string[];
-  timeouts?: Partial<{ connectMs: number; perLineMs: number; overallMs: number }>;
+  /** `closeGraceMs`: tenggang menunggu kanal ditutup sesudah hasil baris diketahui (bawaan `SETTLED_CLOSE_GRACE_MS`). */
+  timeouts?: Partial<{
+    connectMs: number;
+    perLineMs: number;
+    overallMs: number;
+    closeGraceMs: number;
+  }>;
   /** Keepalive SSH: perangkat yang diam tanpa menutup sambungan dinyatakan putus. Bawaan 5000 ms x 3. */
   keepalive?: { intervalMs: number; countMax: number };
   onProgress(p: InjectProgress): void;
@@ -89,7 +95,18 @@ export interface InjectOutcome {
   line?: number;
 }
 
-const DEFAULT_TIMEOUTS = { connectMs: 10_000, perLineMs: 120_000, overallMs: 300_000 };
+/**
+ * Sesudah hasil baris diketahui (kode keluar diterima, atau penanda Mikrotik terlihat) kanal hanya diberi waktu
+ * sebentar untuk menyerahkan sisa keluaran dan menutup diri; perangkat yang tak menutupnya tidak boleh membuat
+ * baris menunggu sampai batas per baris, apalagi menghabiskan batas total.
+ */
+const SETTLED_CLOSE_GRACE_MS = 2_000;
+const DEFAULT_TIMEOUTS = {
+  connectMs: 10_000,
+  perLineMs: 120_000,
+  overallMs: 300_000,
+  closeGraceMs: SETTLED_CLOSE_GRACE_MS,
+};
 const DEFAULT_KEEPALIVE = { intervalMs: 5_000, countMax: 3 };
 /** Selang periksa (inventaris §3.2); peristiwa membangunkan loop lebih cepat. */
 const POLL_MS = 100;
@@ -142,6 +159,10 @@ function markerWatcher(token: string) {
           partial = '';
         }
       });
+    },
+    /** Baris penanda utuh sudah terlihat. */
+    get seen(): boolean {
+      return seen;
     },
     /** Kanal selesai: sisa tanpa akhir baris juga satu baris. */
     finish(): boolean {
@@ -370,8 +391,16 @@ export async function runInjectDetailed(opts: InjectOptions): Promise<InjectOutc
       return { end: { kind: 'closed' }, accepted: false, markerSeen: false };
     }
 
-    const waited = await waitUntil(() => exec.closed || exec.refused !== null || closed, deadline);
+    const ended = (): boolean => exec.closed || exec.refused !== null || closed;
+    // Hasil sudah diketahui: kode keluar diterima, atau penanda terlihat (`:put` itu hanya jalan sesudah
+    // perintahnya berhasil, jadi tak ada galat yang dapat menyusulnya).
+    const settled = (): boolean => exec.exit !== null || marker?.seen === true;
+    const waited = await waitUntil(() => ended() || settled(), deadline);
     if (waited === 'cancelled') return cancel();
+    if (!ended() && settled()) {
+      const grace = Math.min(deadline, Date.now() + limits.closeGraceMs);
+      if ((await waitUntil(ended, grace)) === 'cancelled') return cancel();
+    }
     if (exec.refused !== null && !closed) {
       await nextTurn();
       if (!closed) return { refused: exec.refused.message };
