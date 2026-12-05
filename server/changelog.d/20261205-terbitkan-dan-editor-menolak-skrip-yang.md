@@ -1,0 +1,2 @@
+feat(countrylock): Terbitkan dan editor menolak skrip yang tak dapat dikirim per baris
+feat(countrylock-admin): editor skrip memperingatkan baris yang tak dapat dikirim sebelum Terbitkan

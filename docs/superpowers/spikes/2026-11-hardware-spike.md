@@ -126,3 +126,51 @@ Perangkat:
 - [ ] Gerbang lolos; `SENTINEL_BY_BRAND` disesuaikan dan Task 10 dst. dilanjutkan.
 - [ ] Gerbang TIDAK lolos; spek diperbarui dengan persetujuan pemilik (tanggal/alasan): __________
 - Catatan lain / perilaku tak terduga (ANSI, lebar 200 kolom, baris panjang, versi RouterOS): __________
+
+---
+
+## Gerbang inject tanpa shell (spek 2026-12-05 §7)
+
+Ditambahkan 2026-12-05. Bagian ini untuk gerbang pengirim inject baru (satu baris per `exec`, tanpa shell interaktif). Agen tidak menjalankan langkah di sini dan tidak menyambung ke perangkat. Tabel "Apa yang diuji" dan "Cara menafsirkan" di atas memuat cek shell lama (`sentinelEcho`, `sentinelPut`, `ubiquiti.sentinelEcho`). Cek itu sudah tidak ada di harness dan tetap disimpan sebagai riwayat.
+
+### Alat
+
+1. **Cek harness** (`bun run --cwd desktop spike -- --router <ip> ...`, bendera sama seperti sebelumnya). Cek baru:
+   - Router: `execOk` (baris yang memakan waktu selesai dan berpenanda), `execFailDetected` (perintah yang tak ada terbaca sebagai baris gagal), `execTrailingSemicolon` (`:put "x";` lalu penanda ditempel apa adanya; bahan gerbang §7 butir 5).
+   - Ubiquiti: `execOk`, `execFailDetected`, `stdinClosed` (perintah yang membaca masukan selesai sendiri), `scpFromRouter` (scp dari router ke `/tmp`).
+   - Nilai `ok` berarti lulus. Cek lain yang tertulis `error` atau `false` perlu dicatat di kolom catatan lembar hasil.
+2. **Mode `--run-script`** (DAPAT MENGUBAH perangkat, mis. reboot atau fwupdate):
+   `bun run --cwd desktop spike -- --run-script <berkas> --driver <mikrotik|ubiquiti> --target <ip> --target-user <pengguna> [--target-port <port>]`.
+   Sandi target hanya dari `SPIKE_TARGET_PASSWORD`, atau bendera `--target-empty-password` untuk akun tanpa sandi. Mode ini mencetak per baris: nomor baris sumber, cara berakhir (kode keluar, sinyal, putus, keepalive, batas waktu), apakah penanda terlihat, lama (ms), lalu hasil akhir.
+   **Peringatan:** keluaran perangkat dicetak apa adanya. Yang disamarkan hanya sandi target dan nilai `password=...` yang tertulis di skrip. Tinjau keluaran sebelum ditempel ke lembar hasil atau dibagikan.
+3. **Pemeriksa skrip baca-saja** (tidak menyambung ke mana pun):
+   `bun run scripts/cl-check-inject-scripts.ts --driver <mikrotik|ubiquiti> <berkas-atau-folder>...`.
+   Cetak `OK <berkas>` untuk berkas yang lolos, atau `<berkas>: baris N ...` untuk tiap temuan. Kode keluar 0 bila semua lolos, 1 bila ada temuan, 2 bila pemakaian salah atau berkas tak terbaca. Folder berarti semua berkas di dalamnya.
+
+### Lokasi skrip bundel aktif (baca saja)
+
+Skrip bundel aktif tersimpan di `<userData>/countrylock/`:
+- `state.json`: penanda bundel aktif.
+- `manifests/<nomor>.json`: daftar berkas per nomor bundel beserta sha256 tiap berkas.
+- `blobs/<sha256>`: isi berkas. Nama berkasnya adalah sha256 isinya, tanpa ekstensi.
+
+**Belum diverifikasi:** lokasi `userData` di Windows (nama folder aplikasi di `%APPDATA%`) belum dicek pada perangkat ini. Tulis hasil pemeriksaannya di lembar ini. Cara baca: cocokkan sha256 `blobs/<sha256>` dengan nilai di manifest, lalu salin berkas itu ke folder kerja untuk diperiksa dengan CLI di atas. Jangan mengubah isi folder `countrylock/`. Alternatif bila folder sulit ditemukan: halaman detail bundel aktif `/countrylock/bundles/<nomor>`, lalu cocokkan sha256 tiap skrip.
+
+### Tabel gerbang (Task G, diisi pemilik)
+
+| Butir | Uji (spek §7) | Perintah atau cara | Yang dicatat | Tanggal | Hasil dan keputusan |
+|---|---|---|---|---|---|
+| G1 | Penanda saat target reboot (butir 1) | `--run-script` Mikrotik ke router jump; baris `/system ssh-exec ... command="/system reboot"` lalu `:put "lanjut"` | `markerSeen`, `end`, `elapsedMs` | | |
+| G2 | Lama `/tool fetch` berkas `.npk` ±11 MB (butir 2) | `--run-script` Mikrotik | `elapsedMs` | | |
+| G3 | Akhir `cfgmtd ... && fwupdate -m` (butir 3) | `--run-script` Ubiquiti dengan firmware sah | `end` (kode, sinyal, atau putus) | | |
+| G4 | `scp` sampai berkas utuh (butir 4) | `scp` dari antena ke router jump | `wc -c` sama dengan ukuran asli, atau `md5sum` | | |
+| G5 | Baris Mikrotik berakhiran `;` (butir 5) | hasil `execTrailingSemicolon` | nilai `ok` atau tidak | | |
+| G6 | Banyak sambungan serentak, mode Multi (butir 6) | aplikasi dev, beberapa perangkat | kegagalan sambungan atau batas waktu | | |
+| G7 | Inject penuh per keluarga perangkat | Mikrotik lewat router jump; Ubiquiti per keluarga, termasuk airMAX M (`M.txt`) | hasil akhir tiap perangkat; keluarga yang tak tersedia dicatat sebagai risiko yang diterima | | |
+| G8 | Pemeriksaan skrip bundel aktif | `cl-check-inject-scripts.ts` per driver | semua `OK`; pemilik meninjau baris yang boleh gagal | | |
+| G9 | Keputusan pemilik | di sini dan di spek 2026-12-05 §7 | tanggal, hasil tiap butir, risiko yang diterima | | |
+
+### Catatan
+
+- Sandi tidak boleh masuk lembar ini. Setelah uji, hapus variabel sesi: `Remove-Item Env:SPIKE_TARGET_PASSWORD`.
+- Desktop dengan pengirim baru tidak dirilis (tanpa `release:prepare desktop` atau `both`) sebelum G1 sampai G9 terpenuhi.
