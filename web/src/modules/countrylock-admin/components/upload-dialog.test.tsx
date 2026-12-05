@@ -1,8 +1,8 @@
 import type { ClFileDto, ClFolderDto } from '@shared/contract';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { Toaster } from 'sonner';
-import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { Toaster, toast } from 'sonner';
+import { afterEach, beforeEach, describe, expect, type MockInstance, test, vi } from 'vitest';
 import { ApiError } from '@/lib/api/api-error';
 import { mockMatchMedia } from '@/test/match-media';
 import { renderInRouter } from '@/test/render-in-router';
@@ -65,6 +65,8 @@ const missingIssue = (ref: string) => ({
 });
 let media: ReturnType<typeof mockMatchMedia> | undefined;
 const onClose = vi.fn();
+/** Toast `sonner` tersimpan global antar tes: notifikasi diperiksa dari pemanggilannya, bukan dari DOM. */
+let announced: MockInstance<typeof toast.success>;
 
 beforeEach(() => {
   files = [];
@@ -73,6 +75,7 @@ beforeEach(() => {
   session = '';
   missingRefs = [];
   onClose.mockReset();
+  announced = vi.spyOn(toast, 'success');
   apiMock.mockReset();
   apiMock.mockImplementation(async (id: string, input: Record<string, unknown>) => {
     if (id === 'clFiles.list') return files;
@@ -107,6 +110,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  announced.mockRestore();
   media?.restore();
   media = undefined;
 });
@@ -190,11 +194,9 @@ describe('UploadDialog', () => {
       expect(call[1]).toMatchObject({ baseSeq: 0 });
       expect(call[1]).not.toHaveProperty('replaceFileId');
     }
-    await waitFor(() => expect(within(dialog).getByRole('status').textContent).toBe('2 tersimpan'));
-    // Footer berganti dari Batal menjadi Tutup (tombol X di sudut juga bernama Tutup).
-    const footer = dialog.querySelector<HTMLElement>('[data-slot="dialog-footer"]') as HTMLElement;
-    await userEvent.click(within(footer).getByRole('button', { name: 'Tutup' }));
-    expect(onClose).toHaveBeenCalled();
+    // Semua berhasil: dialog menutup sendiri.
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+    expect(announced).toHaveBeenLastCalledWith('2 berkas tersimpan');
   });
 
   test('area Komputer menyimpan skrip lewat clFiles.save tanpa BOM; biner ditandai dan tidak dikirim', async () => {
@@ -542,6 +544,9 @@ describe('UploadDialog', () => {
       'b.cfg',
       'b.cfg',
     ]);
+    // Hitungannya mencakup yang berhasil di putaran sebelumnya.
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+    expect(announced).toHaveBeenLastCalledWith('2 berkas tersimpan');
   });
 
   test('selama menyimpan dialog tidak dapat ditutup', async () => {
@@ -833,6 +838,7 @@ describe('UploadDialog: menutup selagi ada yang belum disimpan', () => {
     const dialog = await open();
     await pickFiles(dialog, [text('a.cfg')]);
     await within(dialog).findByText('1 nama bentrok');
+    expect((saveButton(dialog) as HTMLButtonElement).disabled).toBe(true);
     await userEvent.click(footerButton(dialog, 'Batal'));
     expect(onClose).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole('alertdialog', { name: TITLE })).toBeNull();
@@ -882,6 +888,125 @@ describe('UploadDialog: menutup selagi ada yang belum disimpan', () => {
     await userEvent.click(footerButton(dialog, 'Batal'));
     expect(onClose).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole('alertdialog', { name: TITLE })).toBeNull();
+  });
+});
+
+describe('UploadDialog: Dilewati dan menutup sendiri', () => {
+  const settled = (dialog: HTMLElement, path: string) =>
+    waitFor(() => expect(within(row(dialog, path)).getByText(/^Tersimpan/)).toBeTruthy());
+
+  test('baris Dilewati tidak dikirim; semua berhasil = dialog menutup dengan notifikasi', async () => {
+    files = [file('1', 'a.cfg')];
+    const dialog = await open();
+    await pickFiles(dialog, [text('a.cfg'), text('baru.cfg')]);
+    await within(dialog).findByText('1 nama bentrok');
+    await userEvent.click(saveButton(dialog));
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+    expect(announced).toHaveBeenLastCalledWith('1 berkas tersimpan');
+    expect(calls('clUploads.start').map((call) => call[1].path)).toEqual(['baru.cfg']);
+  });
+
+  test('ada yang gagal: dialog tetap, baris Dilewati keluar, nama otomatis tidak bergeser', async () => {
+    files = [file('1', 'a.cfg'), file('2', 'b.cfg')];
+    failOnce.add('b-2.cfg');
+    const dialog = await open();
+    await pickFiles(dialog, [text('a.cfg'), text('b.cfg')]);
+    await within(dialog).findByText('2 nama bentrok');
+    await userEvent.click(choice(dialog, 'b.cfg', 'Nama otomatis'));
+    await userEvent.click(saveButton(dialog));
+    expect(await within(row(dialog, 'b.cfg')).findByText(/^Gagal: Tidak ada koneksi/)).toBeTruthy();
+    expect(paths(dialog)).toEqual(['/', 'b.cfg']);
+    expect(onClose).not.toHaveBeenCalled();
+    expect(within(row(dialog, 'b.cfg')).getByText(/disimpan sebagai b-2\.cfg/)).toBeTruthy();
+    await userEvent.click(saveButton(dialog));
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+    expect(announced).toHaveBeenLastCalledWith('1 berkas tersimpan');
+    expect(calls('clUploads.start').map((call) => call[1].path)).toEqual(['b-2.cfg', 'b-2.cfg']);
+  });
+
+  test('baris gagal yang kemudian bentrok tidak dibuang diam-diam; Lewati pilihan sendiri membuangnya', async () => {
+    failOnce.add('a.cfg').add('b.cfg').add('c.cfg');
+    const dialog = await open();
+    await pickFiles(dialog, [text('a.cfg'), text('b.cfg'), text('c.cfg')]);
+    await waitFor(() => expect(saveButton(dialog).textContent).toBe('Simpan 3 berkas'));
+    // Orang lain lebih dulu membuat a.cfg: sesudah daftar diambil ulang, baris itu bentrok.
+    files = [file('1', 'a.cfg')];
+    await userEvent.click(saveButton(dialog));
+    await within(dialog).findByText('1 nama bentrok');
+    await userEvent.click(saveButton(dialog));
+    await settled(dialog, 'c.cfg');
+    expect(paths(dialog)).toContain('a.cfg');
+    expect(onClose).not.toHaveBeenCalled();
+
+    // Dipilih sendiri: baris itu keluar pada Simpan berikutnya.
+    await userEvent.click(choice(dialog, 'a.cfg', 'Lewati'));
+    await pickFiles(dialog, [text('d.cfg')]);
+    await waitFor(() => expect(saveButton(dialog).textContent).toBe('Simpan 1 berkas'));
+    await userEvent.click(saveButton(dialog));
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+    expect(paths(dialog)).not.toContain('a.cfg');
+  });
+
+  test('baris bermasalah menahan penutupan', async () => {
+    const dialog = await open({ area: 'computer' });
+    await pickFiles(dialog, [text('a.rsc'), binary('os.npk')]);
+    await within(dialog).findByText('Area Komputer hanya berisi teks');
+    await userEvent.click(saveButton(dialog));
+    await settled(dialog, 'a.rsc');
+    await waitFor(() => expect((saveButton(dialog) as HTMLButtonElement).disabled).toBe(true));
+    expect(paths(dialog)).toContain('os.npk');
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  test('folder yang tidak bisa dibuat menahan penutupan', async () => {
+    folders = Array.from({ length: 20 }, (_, index) => ({
+      id: `f${index}`,
+      area: 'router' as const,
+      path: `f${index}`,
+      updatedAt: '2026-12-04T01:00:00.000Z',
+    }));
+    const dialog = await open();
+    await pickFiles(dialog, [text('a.cfg')]);
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Folder baru' }));
+    await userEvent.click(within(dialog).getByRole('button', { name: 'OK' }));
+    await userEvent.click(saveButton(dialog));
+    await settled(dialog, 'a.cfg');
+    await waitFor(() =>
+      expect(within(dialog).getByRole('status').textContent).toBe(
+        '1 folder bermasalah · 1 tersimpan',
+      ),
+    );
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  test('daftar berkas ditolak tidak menahan penutupan', async () => {
+    const dialog = await open();
+    await pickFiles(dialog, [text('a.cfg'), binary('foto.png')]);
+    await within(dialog).findByText('1 berkas ditolak');
+    await userEvent.click(saveButton(dialog));
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+  });
+
+  test('notifikasi menyebut folder bersama berkas, atau folder saja', async () => {
+    const dialog = await open();
+    await pickFiles(dialog, [text('a.cfg')]);
+    await waitFor(() => expect(paths(dialog)).toContain('a.cfg'));
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Folder baru' }));
+    await userEvent.click(within(dialog).getByRole('button', { name: 'OK' }));
+    await userEvent.click(
+      within(dialog).getByRole('button', { name: 'Simpan 1 berkas dan 1 folder' }),
+    );
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+    expect(announced).toHaveBeenLastCalledWith('1 berkas dan 1 folder tersimpan');
+  });
+
+  test('hanya folder: notifikasi menghitung folder', async () => {
+    const dialog = await open();
+    await userEvent.click(await within(dialog).findByRole('button', { name: 'Folder baru' }));
+    await userEvent.click(within(dialog).getByRole('button', { name: 'OK' }));
+    await userEvent.click(await within(dialog).findByRole('button', { name: 'Simpan 1 folder' }));
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+    expect(announced).toHaveBeenLastCalledWith('1 folder tersimpan');
   });
 });
 
