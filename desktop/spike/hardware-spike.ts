@@ -13,13 +13,13 @@
 import { writeFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import type { Brand } from '@countrylock/script-template';
 import { Client, type SFTPWrapper, type Stats } from 'ssh2';
 import { type HostKey, HostKeyError, probeHostKey } from '../src/main/ssh/host-key';
 import {
   type InjectProgress,
   maskSecrets,
   runInjectDetailed,
-  type SentinelStrategy,
 } from '../src/main/ssh/inject-session';
 
 export type CheckResult = 'ok' | 'timeout' | 'error';
@@ -173,14 +173,14 @@ interface Session {
 async function injectCheck(
   session: Session,
   target: SpikeTarget,
-  strategy: SentinelStrategy,
+  driver: Brand,
   script: string,
   perLineMs: number,
   minElapsedMs?: number,
 ): Promise<{ result: CheckResult; output: string[] }> {
   const output: string[] = [];
-  // Waktu dihitung sejak baris uji PERTAMA benar-benar ditulis ke shell (`onLineSent`), jadi
-  // lamanya koneksi, autentikasi, banner, dan pembukaan shell tidak menggelembungkan hasil.
+  // Waktu dihitung sejak baris uji PERTAMA dikirim (`onLineSent`), jadi lamanya koneksi dan
+  // autentikasi tidak menggelembungkan hasil.
   let firstLineSentAt = 0;
   const outcome = await runInjectDetailed({
     host: target.host,
@@ -188,7 +188,7 @@ async function injectCheck(
     username: target.username,
     password: target.password,
     script,
-    sentinel: strategy,
+    driver,
     secrets: session.secrets,
     timeouts: { connectMs: session.timeouts.connectMs, perLineMs },
     onLineSent: (index) => {
@@ -202,13 +202,13 @@ async function injectCheck(
   let result: CheckResult = outcome.ok ? 'ok' : outcome.reason === 'timeout' ? 'timeout' : 'error';
   if (!outcome.ok) {
     session.note(
-      `penanda ${strategy} pada ${target.host}: ${outcome.reason}; keluaran terakhir: ${output.slice(-3).join(' | ') || '(kosong)'}`,
+      `inject ${driver} pada ${target.host}: ${outcome.reason}; keluaran terakhir: ${output.slice(-3).join(' | ') || '(kosong)'}`,
     );
   } else if (minElapsedMs !== undefined && elapsedMs < minElapsedMs) {
     // Token kembali dua kali padahal baris belum mungkin selesai: penanda tidak andal.
     result = 'error';
     session.note(
-      `penanda ${strategy} pada ${target.host} kembali dalam ${elapsedMs} ms, padahal baris uji butuh >= ${minElapsedMs} ms: penanda TIDAK menandai selesainya baris`,
+      `inject ${driver} pada ${target.host} selesai dalam ${elapsedMs} ms, padahal baris uji butuh >= ${minElapsedMs} ms: hasil TIDAK menandai selesainya baris`,
     );
   }
   return { result, output };
@@ -270,25 +270,17 @@ export async function runChecks(env: SpikeEnv): Promise<SpikeReport> {
 
   try {
     if (hostKey) {
-      // 2-3. Penanda: `echo` vs `:put` pada shell interaktif router (baris uji valid RouterOS).
-      const echo = await injectCheck(
+      // 2-3. Satu baris uji lewat `exec` (nama cek lama dipertahankan sementara).
+      const check = await injectCheck(
         session,
         env.router,
-        'echo',
+        'mikrotik',
         probe.routerLine,
         timeouts.perLineMs,
         probe.minElapsedMs,
       );
-      router.sentinelEcho = echo.result;
-      const put = await injectCheck(
-        session,
-        env.router,
-        'put',
-        probe.routerLine,
-        timeouts.perLineMs,
-        probe.minElapsedMs,
-      );
-      router.sentinelPut = put.result;
+      router.sentinelEcho = check.result;
+      router.sentinelPut = check.result;
 
       // 4. SFTP put, rename, stat pada /temp/ dengan berkas uji 1 KB; lalu device-mode dan /import.
       try {
@@ -389,7 +381,7 @@ export async function runChecks(env: SpikeEnv): Promise<SpikeReport> {
       const echo = await injectCheck(
         session,
         ubnt,
-        'echo',
+        'ubiquiti',
         probe.ubiquitiLine,
         timeouts.perLineMs,
         probe.minElapsedMs,
@@ -413,7 +405,7 @@ export async function runChecks(env: SpikeEnv): Promise<SpikeReport> {
           `wc -c < /tmp/${TEST_FILE}`,
           `rm -f /tmp/${TEST_FILE}`,
         ].join('\n');
-        const scp = await injectCheck(session, ubnt, 'echo', script, timeouts.commandMs);
+        const scp = await injectCheck(session, ubnt, 'ubiquiti', script, timeouts.commandMs);
         scpFromRouter = scp.output.some((line) => line.trim() === String(TEST_SIZE));
         if (!scpFromRouter) {
           session.note(

@@ -18,7 +18,6 @@ import { type BundleStore, createBundleStore } from './bundle/bundle-store';
 import { createInjectRunner, findProfile, type InjectRunnerDeps } from './inject-runner';
 import { HostKeyError } from './ssh/host-key';
 import type { InjectOptions, InjectOutcome } from './ssh/inject-session';
-import { SENTINEL_BY_BRAND } from './ssh/strategy';
 
 const SERVER_PASSWORD = 'Srv#Pw!9';
 const DEVICE_PASSWORD = 'Pa$$w"rd?';
@@ -65,7 +64,7 @@ const input = (patch: Record<string, unknown> = {}) => ({
 });
 
 describe('createInjectRunner', () => {
-  test('sukses: host key diambil (skrip memakai {sshKey}), sentinel merk, semua bentuk sandi diteruskan', async () => {
+  test('sukses: host key diambil (skrip memakai {sshKey}), cara inject merk, semua bentuk sandi diteruskan', async () => {
     installBundle();
     let captured: InjectOptions | undefined;
     const { deps, runner } = setup({
@@ -82,7 +81,7 @@ describe('createInjectRunner', () => {
       password: SERVER_PASSWORD,
       signal: expect.any(AbortSignal),
     });
-    expect(captured?.sentinel).toBe(SENTINEL_BY_BRAND.ubiquiti);
+    expect(captured?.driver).toBe('ubiquiti');
     // Ubiquiti tunggal bersetelan connectVia Target: menyambung ke IP perangkat.
     expect(captured?.host).toBe('192.168.1.20');
     expect(captured?.script).toContain('QUFBQUhPU1RLRVk=');
@@ -129,7 +128,7 @@ describe('createInjectRunner', () => {
     installBundle();
     const { deps, runner } = setup({
       runInject: vi.fn(async (opts: InjectOptions): Promise<InjectOutcome> => {
-        expect(opts.sentinel).toBe('put');
+        expect(opts.driver).toBe('mikrotik');
         return { ok: false, reason: 'auth' };
       }),
     });

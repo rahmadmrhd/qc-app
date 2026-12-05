@@ -2,7 +2,11 @@ import { randomBytes } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
-import { type FakeSshServer, startFakeSshServer } from '../test-support/fake-ssh-server';
+import {
+  type FakeSshServer,
+  type FakeSshServerOptions,
+  startFakeSshServer,
+} from '../test-support/fake-ssh-server';
 import {
   desktopRootFrom,
   gateVerdict,
@@ -23,7 +27,7 @@ afterEach(async () => {
 
 async function router(
   deviceMode?: { mode: string; importBlocked?: boolean },
-  extra: { echoTwice?: boolean } = {},
+  extra: Partial<FakeSshServerOptions> = {},
 ) {
   const server = await startFakeSshServer({
     username: USER,
@@ -44,17 +48,16 @@ function routerEnv(server: FakeSshServer): SpikeEnv {
       username: USER,
       password: ROUTER_PASSWORD,
     },
-    // Singkat: pada RouterOS palsu, penanda `echo` memang harus kehabisan waktu.
     timeouts: { connectMs: 3000, perLineMs: 1500, commandMs: 3000 },
-    probe: { routerLine: ':delay 400ms', ubiquitiLine: 'sleep 400', minElapsedMs: 300 },
+    probe: { routerLine: ':delay 400ms', ubiquitiLine: 'sleep 0.4', minElapsedMs: 300 },
   };
 }
 
 describe('runChecks', () => {
-  test('runChecks melaporkan sentinelEcho timeout dan sentinelPut ok pada router berperilaku RouterOS', async () => {
+  test('router berperilaku RouterOS: baris uji lewat exec ok dan semua berkas uji dibersihkan', async () => {
     const server = await router({ mode: 'advanced' });
     const report = await runChecks(routerEnv(server));
-    expect(report.router.sentinelEcho).toBe('timeout');
+    expect(report.router.sentinelEcho).toBe('ok');
     expect(report.router.sentinelPut).toBe('ok');
     expect(report.router.sftpPut).toBe(true);
     expect(report.router.sftpRename).toBe(true);
@@ -81,9 +84,16 @@ describe('runChecks', () => {
     expect(report.notes.join('\n')).toMatch(/rename ke nama yang sudah ada: GAGAL/);
   });
 
-  test('penanda yang kembali seketika (echo digambar ulang) dilaporkan error, bukan ok', async () => {
-    // Konsol yang menggambar ulang ketikan membuat token muncul dua kali dari echo saja.
-    const server = await router({ mode: 'advanced' }, { echoTwice: true });
+  test('penanda yang kembali seketika (baris uji tak benar-benar ditunggu) dilaporkan error, bukan ok', async () => {
+    const server = await router(
+      { mode: 'advanced' },
+      {
+        exec: (command) => {
+          const token = /__QC_INJECT_[0-9a-f]{8}__/.exec(command)?.[0];
+          return token ? { stdout: `${token}\r\n` } : undefined;
+        },
+      },
+    );
     const report = await runChecks(routerEnv(server));
     expect(report.router.sentinelPut).toBe('error');
     expect(report.notes.join('\n')).toMatch(/TIDAK menandai selesainya baris/);
@@ -124,7 +134,8 @@ describe('runChecks', () => {
     const report = await runChecks(env);
     expect(report.ubiquiti).toEqual({ sentinelEcho: 'ok', scpFromRouter: true });
     expect([...routerServer.files.keys()]).toEqual([]);
-    expect([...ubnt.localFiles.keys()]).toEqual([]);
+    // Berkas uji dihapus; hanya baris known_hosts (sengaja ditinggalkan, seperti skrip produksi) yang tersisa.
+    expect([...ubnt.localFiles.keys()]).toEqual(['/var/etc/persistent/.ssh/known_hosts']);
   });
 
   test('laporan tidak memuat kata sandi', async () => {
@@ -321,26 +332,6 @@ describe('sandi kosong eksplisit (A1)', () => {
     expect(report.router.hostKeyType).toBe('ssh-rsa');
     expect(report.router.sentinelPut).toBe('ok');
     expect(report.router.sftpPut).toBe(true);
-  });
-});
-
-describe('waktu uji penanda dihitung sejak baris pertama ditulis (A2)', () => {
-  test('pembukaan shell yang lambat tidak menghasilkan sentinelPut ok palsu', async () => {
-    // Konsol menggambar ulang ketikan (token dua kali seketika) dan shell butuh 900 ms untuk
-    // terbuka. Diukur sejak progres `sending` (perilaku lama), selisihnya >= 300 ms tampak "ok".
-    const server = await startFakeSshServer({
-      username: USER,
-      password: ROUTER_PASSWORD,
-      shell: 'routeros',
-      echoTwice: true,
-      shellOpenDelayMs: 900,
-    });
-    servers.push(server);
-    const env = routerEnv(server);
-    env.timeouts = { connectMs: 3000, perLineMs: 3000, commandMs: 3000 };
-    const report = await runChecks(env);
-    expect(report.router.sentinelPut).toBe('error');
-    expect(report.notes.join('\n')).toMatch(/TIDAK menandai selesainya baris/);
   });
 });
 

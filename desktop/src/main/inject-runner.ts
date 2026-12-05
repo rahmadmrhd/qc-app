@@ -12,7 +12,6 @@ import { BUNDLE_ERROR_MESSAGES, BundleError, type LoadedBundle } from './bundle/
 import { sanitizeProgress } from './ipc-support';
 import { type HostKey, HostKeyError, type HostKeyOptions } from './ssh/host-key';
 import type { InjectOptions, InjectOutcome, InjectReason } from './ssh/inject-session';
-import { SENTINEL_BY_BRAND } from './ssh/strategy';
 
 export const REASON_MESSAGES: Record<InjectReason, string> = {
   completed: 'Inject selesai',
@@ -24,6 +23,8 @@ export const REASON_MESSAGES: Record<InjectReason, string> = {
   connect: 'Tidak dapat tersambung ke perangkat',
   cancelled: 'Inject dibatalkan',
   error: 'Terjadi galat saat menjalankan skrip',
+  'line-failed': 'Perangkat gagal menjalankan baris skrip',
+  'script-rejected': 'Skrip tidak dapat dikirim dengan cara inject ini',
 };
 
 /**
@@ -127,7 +128,7 @@ export function createInjectRunner(deps: InjectRunnerDeps): InjectRunner {
           username: plan.connect.username,
           password: plan.connect.password,
           script: plan.script,
-          sentinel: SENTINEL_BY_BRAND[req.brand],
+          driver: req.brand,
           secrets,
           signal,
           onProgress: (progress) => {

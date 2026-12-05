@@ -18,7 +18,6 @@ import { IpcError } from './ipc-support';
 import type { MultiHost } from './multi/host';
 import { DEFAULT_SERVER_URL } from './settings';
 import type { InjectOptions, InjectOutcome } from './ssh/inject-session';
-import { SENTINEL_BY_BRAND } from './ssh/strategy';
 import { openDraftStore } from './store/draft-store';
 import { openPendingStore } from './store/pending-store';
 
@@ -686,18 +685,18 @@ describe('registerIpc', () => {
   });
 
   describe('inject.run', () => {
-    test('mengambil host key router, merencanakan inject, menjalankan eksekutor dengan SENTINEL_BY_BRAND dan menyamarkan kata sandi', async () => {
+    test('mengambil host key router, merencanakan inject, menjalankan eksekutor dengan cara inject merk dan menyamarkan kata sandi', async () => {
       let captured: InjectOptions | undefined;
       const runInject = vi.fn(async (opts: InjectOptions): Promise<InjectOutcome> => {
         captured = opts;
-        // Pty meng-echo sandi dalam bentuk terescape dan dengan urutan ANSI di tengahnya.
+        // Perangkat mengembalikan sandi dalam bentuk terescape dan dengan urutan ANSI di tengahnya.
         const escaped = secretForms('Pa$$w"rd?')[1] ?? 'Pa$$w"rd?';
         opts.onProgress({ stage: 'sending', message: `\u001b[31mkirim ${escaped}\u001b[0m` });
         opts.onProgress({ stage: 'running', message: 'Pa$$w\u001b[0m"rd? dan Srv#Pw!9' });
         opts.onProgress({ stage: 'completed', message: 'selesai\r\n' });
         return { ok: true, reason: 'completed' };
       });
-      // Ubiquiti memakai {sshKey}; konek ke Target (connectVia) dan sentinel echo.
+      // Ubiquiti memakai {sshKey}; konek ke Target (connectVia).
       const { deps, call, progress, store } = setup({ runInject });
       const result = await call(
         BRIDGE_CHANNELS.injectRun,
@@ -714,7 +713,7 @@ describe('registerIpc', () => {
         password: SERVER_PASSWORD,
         signal: expect.any(AbortSignal),
       });
-      expect(captured?.sentinel).toBe(SENTINEL_BY_BRAND.ubiquiti);
+      expect(captured?.driver).toBe('ubiquiti');
       expect(captured?.script).toContain('QUFBQUhPU1RLRVk='); // {sshKey} terisi dari host key
       expect(captured?.host).toBe('192.168.1.20');
       // plan.secrets (semua bentuk) + sandi mentah target dan server diteruskan ke eksekutor
@@ -732,10 +731,9 @@ describe('registerIpc', () => {
       store.close();
     });
 
-    test('Mikrotik: tanpa {sshKey} host key tidak diambil; sentinel put; hasil gagal dipetakan tanpa sandi', async () => {
+    test('Mikrotik: tanpa {sshKey} host key tidak diambil; cara inject mikrotik; hasil gagal dipetakan tanpa sandi', async () => {
       const runInject = vi.fn(async (opts: InjectOptions): Promise<InjectOutcome> => {
-        expect(opts.sentinel).toBe(SENTINEL_BY_BRAND.mikrotik);
-        expect(opts.sentinel).toBe('put');
+        expect(opts.driver).toBe('mikrotik');
         return { ok: false, reason: 'auth' };
       });
       const { deps, call, store } = setup({ runInject });

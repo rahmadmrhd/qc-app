@@ -1,23 +1,28 @@
-// Eksekutor inject SSH (spek §6.3; perilaku lama: inventaris §3).
+// Eksekutor inject SSH (spek 2026-12-05 §5; perilaku lama: inventaris §3).
 //
-// Skrip dikirim lewat SHELL INTERAKTIF (bukan exec-channel: pada perangkat nyata exec-channel tidak
-// mempertahankan state antar baris), SATU baris per kiriman. Tiap baris diikuti perintah penanda
-// (`echo <token>` atau `:put <token>`), dan baris berikutnya baru dikirim setelah token muncul DUA
-// kali: kemunculan pertama = echo ketikan pty, kedua = keluaran penanda sungguhan (baris sebelumnya
-// tuntas). Keluaran tidak didekode ANSI.
+// Satu sambungan SSH per inject; satu perintah per `exec`, TANPA terminal (pty) dan dengan stdin langsung
+// ditutup, berurutan: perintah berikutnya baru dikirim sesudah yang sebelumnya selesai. Tanpa terminal,
+// perangkat tidak dapat menahan skrip dengan pertanyaan (mis. ganti sandi atau "continue connecting?").
+// Tidak ada jalan cadangan ke terminal interaktif.
+//
+// Skrip dipecah `prepareInjectScript` sebelum menyambung; skrip yang ditolak tidak pernah dikirim sebagian.
+// Hasil tiap baris diputuskan `judgeLine` dan baris gagal menghentikan inject. RouterOS selalu berkode 0,
+// jadi tiap perintah Mikrotik diikuti `:put` penanda acak. Teks perangkat hanya masuk progres (tersamar),
+// tidak pernah ke hasil akhir. Keluaran tidak didekode ANSI.
 
 import { randomBytes } from 'node:crypto';
 import { isPermissionDenied } from '@countrylock/device-info';
+import type { Brand } from '@countrylock/script-template';
+import {
+  formatInjectIssue,
+  type InjectCommand,
+  type InjectLineIssue,
+  prepareInjectScript,
+} from '@shared/countrylock-inject-lines';
 import { Client, type ClientChannel } from 'ssh2';
+import { isMarkerLine, judgeLine, type LineEnd } from './exec-outcome';
 import { StreamMasker } from './stream-mask';
 
-export type SentinelStrategy = 'echo' | 'put';
-/**
- * Kebijakan koneksi putus di tengah skrip. `legacy`: putus SETELAH ada keluaran = sukses (perangkat
- * reboot; perilaku aplikasi lama, berisiko sukses palsu bila putus di baris awal). `last-line-only`:
- * hanya putus saat baris TERAKHIR sedang berjalan yang dianggap sukses.
- */
-export type DropPolicy = 'legacy' | 'last-line-only';
 export type InjectStage =
   | 'connecting'
   | 'sending'
@@ -37,24 +42,31 @@ export interface InjectOptions {
   port?: number;
   username: string;
   password: string;
+  /** Skrip yang SUDAH dirender. */
   script: string;
-  sentinel: SentinelStrategy;
-  dropPolicy?: DropPolicy;
+  /** Cara inject menurut profil Merk. */
+  driver: Brand;
   /**
-   * Nilai rahasia tambahan yang disamarkan di progres. Pemanggil (IPC, Task 13) WAJIB meneruskan
-   * `plan.secrets` dari `planInject` (countrylock): memuat kata sandi target/server beserta semua
-   * bentuk sisipannya di skrip (escape Mikrotik/Ubiquiti, kutip tunggal), karena pty meng-echo
-   * baris skrip dalam bentuk TERESCAPE yang tidak cocok dengan sandi mentah. Sandi sambungan
-   * (`password`) selalu ikut disamarkan otomatis.
+   * Nilai rahasia tambahan yang disamarkan di progres. Pemanggil WAJIB meneruskan `plan.secrets` dari
+   * `planInject` (countrylock): memuat kata sandi target/server beserta semua bentuk sisipannya di skrip
+   * (escape Mikrotik/Ubiquiti, kutip tunggal), karena baris yang ditampilkan memuat bentuk TERESCAPE yang
+   * tidak cocok dengan sandi mentah. Sandi sambungan (`password`) selalu ikut disamarkan otomatis.
    */
   secrets?: readonly string[];
-  timeouts?: Partial<{ connectMs: number; shellMs: number; perLineMs: number; overallMs: number }>;
+  timeouts?: Partial<{ connectMs: number; perLineMs: number; overallMs: number }>;
+  /** Keepalive SSH: perangkat yang diam tanpa menutup sambungan dinyatakan putus. Bawaan 5000 ms x 3. */
+  keepalive?: { intervalMs: number; countMax: number };
   onProgress(p: InjectProgress): void;
-  /**
-   * Dipanggil tepat sebelum tiap baris skrip (bukan penanda) ditulis ke shell. Harness spike
-   * memakainya untuk mengukur waktu uji penanda sejak baris uji benar-benar terkirim.
-   */
+  /** Dipanggil tepat sebelum tiap perintah dikirim (`lineIndex` = urutan perintah, mulai 0). */
   onLineSent?(lineIndex: number): void;
+  /** Pengamat (harness gerbang): tanpa teks perangkat, aman dilog. */
+  onLineResult?(r: {
+    index: number;
+    sourceLine: number;
+    end: LineEnd;
+    markerSeen: boolean;
+    elapsedMs: number;
+  }): void;
   signal?: AbortSignal;
 }
 
@@ -66,26 +78,25 @@ export type InjectReason =
   | 'auth'
   | 'connect'
   | 'cancelled'
-  | 'error';
+  | 'error'
+  | 'line-failed'
+  | 'script-rejected';
 
 export interface InjectOutcome {
   ok: boolean;
   reason: InjectReason;
+  /** Baris skrip sumber terkait (gagal, putus, batas waktu, ditolak, atau putus-sukses). */
+  line?: number;
 }
 
-const DEFAULT_TIMEOUTS = {
-  connectMs: 10_000,
-  shellMs: 30_000,
-  perLineMs: 120_000,
-  overallMs: 300_000,
-};
-/** Selang baca/periksa (inventaris §3.2); data yang datang membangunkan loop lebih cepat. */
+const DEFAULT_TIMEOUTS = { connectMs: 10_000, perLineMs: 120_000, overallMs: 300_000 };
+const DEFAULT_KEEPALIVE = { intervalMs: 5_000, countMax: 3 };
+/** Selang periksa (inventaris §3.2); peristiwa membangunkan loop lebih cepat. */
 const POLL_MS = 100;
-const SENTINEL_ANY = /__QC_INJECT_[0-9a-f]{8}__/;
-
-export function sentinelCommand(strategy: SentinelStrategy, token: string): string {
-  return strategy === 'put' ? `:put ${token}` : `echo ${token}`;
-}
+/** Sesudah sambungan tertutup: tunggu singkat agar kanal sempat menyerahkan sisa keluarannya. */
+const CHANNEL_CLOSE_GRACE_MS = 500;
+/** Baris stdout yang lebih panjang dari ini bukan penanda dan tidak disimpan. */
+const MARKER_LINE_MAX = 4096;
 
 /** Ganti tiap kemunculan rahasia dengan `****` (yang terpanjang lebih dahulu; rahasia kosong diabaikan). */
 export function maskSecrets(text: string, secrets: readonly string[]): string {
@@ -101,61 +112,156 @@ function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+/** Memanggil pengamat milik pemanggil; galatnya tidak boleh menjatuhkan sesi. */
+function observe(call: () => void): void {
+  try {
+    call();
+  } catch {
+    // Diabaikan.
+  }
+}
+
+/** Mencari baris stdout MENTAH yang sama dengan penanda (penyamaran tidak ikut menentukan hasil). */
+function markerWatcher(token: string) {
+  let partial = '';
+  let tooLong = false;
+  let seen = false;
+  const endLine = (): void => {
+    if (!tooLong && isMarkerLine(partial, token)) seen = true;
+    partial = '';
+    tooLong = false;
+  };
+  return {
+    push(text: string): void {
+      text.split(/[\r\n]/).forEach((part, index) => {
+        if (index > 0) endLine();
+        if (tooLong) return;
+        partial += part;
+        if (partial.length > MARKER_LINE_MAX) {
+          tooLong = true;
+          partial = '';
+        }
+      });
+    },
+    /** Kanal selesai: sisa tanpa akhir baris juga satu baris. */
+    finish(): boolean {
+      endLine();
+      return seen;
+    },
+  };
+}
+
+/** Satu aliran keluaran (stdout atau stderr) satu `exec`: disamarkan lalu diteruskan per baris. */
+function outputRelay(secrets: readonly string[], forward: (line: string) => void) {
+  const decoder = new TextDecoder('utf-8');
+  const masker = new StreamMasker(secrets);
+  const send = (lines: readonly string[]): void => {
+    for (const line of lines) forward(line);
+  };
+  return {
+    push(chunk: Buffer): string {
+      const text = decoder.decode(chunk, { stream: true });
+      send(masker.push(text));
+      return text;
+    },
+    /**
+     * `complete`: perintah selesai sendiri, jadi sisa tanpa akhir baris adalah baris utuh. Bila
+     * terpotong, sisa itu dibuang: dapat berupa awalan sandi yang belum dapat dikenali.
+     */
+    end(complete: boolean): void {
+      if (complete) send(masker.push('\n'));
+      send(masker.flush());
+    },
+  };
+}
+
+/** Keadaan satu `exec`. */
+interface Exec {
+  /** Terisi = perangkat menerima perintahnya: baris itu benar-benar berjalan. */
+  channel: ClientChannel | null;
+  refused: Error | null;
+  exit: LineEnd | null;
+  closed: boolean;
+  /** Baris sudah diputuskan: peristiwa yang datang belakangan diabaikan. */
+  done: boolean;
+}
+
+type LineRun =
+  | 'cancelled'
+  /** `exec` ditolak selagi sambungan hidup. */
+  | { refused: string }
+  | { end: LineEnd; accepted: boolean; markerSeen: boolean };
+
 /**
- * Seperti `runInject`, tetapi mengembalikan juga alasan hasil (dipakai harness spike T9).
+ * Seperti `runInject`, tetapi mengembalikan juga alasan hasil dan baris terkait.
  *
  * Selalu selesai dalam waktu terbatas: mesin Multi menahan slot inject sampai promise ini selesai (keputusan pemilik
  * 2026-12-03). Setiap tahap yang menunggu perangkat harus lewat `waitUntil` (batas waktu DAN pembatalan).
  */
 export async function runInjectDetailed(opts: InjectOptions): Promise<InjectOutcome> {
   const limits = { ...DEFAULT_TIMEOUTS, ...opts.timeouts };
-  const dropPolicy: DropPolicy = opts.dropPolicy ?? 'legacy';
+  const keepalive = opts.keepalive ?? DEFAULT_KEEPALIVE;
   const secrets = [opts.password, ...(opts.secrets ?? [])];
 
   // `premasked`: pesan sudah melewati StreamMasker (jangan disamarkan ulang).
   const emit = (stage: InjectStage, message: string, premasked = false): void => {
-    try {
-      opts.onProgress({ stage, message: premasked ? message : maskSecrets(message, secrets) });
-    } catch {
-      // Pemanggil progres tidak boleh menjatuhkan sesi.
-    }
+    observe(() =>
+      opts.onProgress({ stage, message: premasked ? message : maskSecrets(message, secrets) }),
+    );
   };
+  const finish = (
+    ok: boolean,
+    reason: InjectReason,
+    stage: InjectStage,
+    message: string,
+    line?: number,
+  ): InjectOutcome => {
+    emit(stage, message);
+    return { ok, reason, ...(line === undefined ? {} : { line }) };
+  };
+  const cancelledOutcome = () => finish(false, 'cancelled', 'cancelled', 'Dibatalkan.');
+
+  // 0. Skrip diperiksa utuh sebelum menyambung: perangkat tidak boleh berhenti setengah jalan.
+  const prepared = prepareInjectScript(opts.script, opts.driver);
+  if (!prepared.ok) {
+    const issue = prepared.issues[0] as InjectLineIssue;
+    return finish(false, 'script-rejected', 'failed', formatInjectIssue(issue), issue.line);
+  }
 
   // Keadaan bersama untuk pendengar peristiwa dan loop utama.
   let cancelled = false;
   let connected = false;
   let closed = false;
+  let keepaliveDead = false;
   let lastError = null as (Error & { level?: string }) | null;
-  let receivedAnyOutput = false;
   let wake: (() => void) | null = null;
   const nudge = (): void => {
     const fn = wake;
     wake = null;
     fn?.();
   };
+  const markClosed = (): void => {
+    closed = true;
+    nudge();
+  };
 
   const client = new Client();
   // Pendengar 'error' wajib ada sepanjang hidup klien; tanpa itu galat soket menjatuhkan proses.
   client.on('error', (error: Error & { level?: string }) => {
     lastError = error;
-    closed = true;
-    nudge();
+    // Sesudah tersambung, `client-timeout` hanya datang dari keepalive; sebelumnya batas jabat tangan.
+    if (connected && error.level === 'client-timeout') keepaliveDead = true;
+    markClosed();
   });
-  client.on('close', () => {
-    closed = true;
-    nudge();
-  });
-  client.on('end', () => {
-    closed = true;
-    nudge();
-  });
+  client.on('close', markClosed);
+  client.on('end', markClosed);
   client.on('ready', () => {
     connected = true;
     nudge();
   });
   // Perangkat tertentu hanya menawarkan keyboard-interactive; jawab dengan kata sandi yang sama.
-  client.on('keyboard-interactive', (_name, _instructions, _lang, prompts, finish) => {
-    finish(prompts.map(() => opts.password));
+  client.on('keyboard-interactive', (_name, _instructions, _lang, prompts, done) => {
+    done(prompts.map(() => opts.password));
   });
 
   // Pembatalan hanya menyalakan bendera (tidak pernah dilempar atau diteruskan ke promise lain),
@@ -170,8 +276,8 @@ export async function runInjectDetailed(opts: InjectOptions): Promise<InjectOutc
   type Wait = 'ok' | 'timeout' | 'cancelled';
   const waitUntil = async (condition: () => boolean, deadline: number): Promise<Wait> => {
     for (;;) {
-      if (condition()) return 'ok';
       if (cancelled) return 'cancelled';
+      if (condition()) return 'ok';
       const remaining = deadline - Date.now();
       if (remaining <= 0) return 'timeout';
       await new Promise<void>((resolve) => {
@@ -184,27 +290,135 @@ export async function runInjectDetailed(opts: InjectOptions): Promise<InjectOutc
       wake = null;
     }
   };
+  const nextTurn = () => new Promise<void>((resolve) => setImmediate(resolve));
 
-  // Diisi saat shell terbuka: mengosongkan baris keluaran yang masih ditahan penyamar.
-  let flushOutput: () => void = () => {};
-  const finish = (ok: boolean, reason: InjectReason, stage: InjectStage, message: string) => {
-    flushOutput();
-    emit(stage, message);
-    return { ok, reason } satisfies InjectOutcome;
-  };
-  const cancelledOutcome = () => finish(false, 'cancelled', 'cancelled', 'Dibatalkan.');
-  const failureMessage = (fallback: string): string => {
-    const err = lastError;
-    if (!err) return fallback;
-    if (err.level === 'client-authentication' || isPermissionDenied(err.message)) {
-      return 'Gagal: Permission denied!!!';
+  /** Mengirim satu perintah lewat `exec` dan menunggu bagaimana ia berakhir. */
+  const runLine = async (command: InjectCommand, deadline: number): Promise<LineRun> => {
+    const token =
+      opts.driver === 'mikrotik' ? `__QC_INJECT_${randomBytes(4).toString('hex')}__` : null;
+    const text = token === null ? command.send : `${command.send}; :put "${token}"`;
+    const marker = token === null ? null : markerWatcher(token);
+    const forward = (raw: string): void => {
+      let line = raw.trim();
+      if (token !== null) {
+        if (isMarkerLine(line, token)) return;
+        // Perangkat dapat menggemakan perintah di dalam pesan galat: penandanya tidak ditampilkan.
+        line = line.replaceAll(`; :put "${token}"`, '').replaceAll(token, '').trim();
+      }
+      if (line !== '') emit('running', line, true);
+    };
+    const stdout = outputRelay(secrets, forward);
+    const stderr = outputRelay(secrets, forward);
+    const exec: Exec = { channel: null, refused: null, exit: null, closed: false, done: false };
+
+    const onChannel = (error: Error | undefined, channel: ClientChannel): void => {
+      if (exec.done) {
+        // Dibalas sesudah baris ditinggalkan.
+        if (!error) channel.close();
+        return;
+      }
+      if (error) {
+        exec.refused = error;
+        nudge();
+        return;
+      }
+      exec.channel = channel;
+      const closeChannel = (): void => {
+        exec.closed = true;
+        nudge();
+      };
+      channel.on('data', (chunk: Buffer) => {
+        if (exec.done) return;
+        // Selalu diteruskan ke progres; penanda (Mikrotik) dicari pada teks mentahnya.
+        const text = stdout.push(chunk);
+        marker?.push(text);
+      });
+      channel.stderr.on('data', (chunk: Buffer) => {
+        if (!exec.done) stderr.push(chunk);
+      });
+      channel.on('exit', (code: number | null, signal?: string) => {
+        exec.exit = { kind: 'exit', code: code ?? null, signal: signal ?? null };
+        nudge();
+      });
+      channel.on('close', closeChannel);
+      channel.on('error', (channelError: Error) => {
+        lastError ??= channelError;
+        closeChannel();
+      });
+      channel.stderr.on('error', () => {});
+      // Masukan ditutup: perintah yang bertanya langsung mendapat akhir berkas, bukan menggantung.
+      channel.end();
+    };
+
+    /** Baris selesai atau ditinggalkan: keluaran yang tertahan dikeluarkan, sisanya diabaikan. */
+    const leave = (complete: boolean): void => {
+      exec.done = true;
+      stdout.end(complete);
+      stderr.end(complete);
+      if (exec.channel !== null && !exec.closed) observe(() => exec.channel?.close());
+    };
+    const cancel = (): LineRun => {
+      leave(false);
+      return 'cancelled';
+    };
+
+    try {
+      // Tanpa opsi: tanpa pty.
+      client.exec(text, onChannel);
+    } catch {
+      // `Not connected`: sambungan tertutup sebelum perintah terkirim.
+      return { end: { kind: 'closed' }, accepted: false, markerSeen: false };
     }
-    return `Gagal: ${err.message}`;
+
+    const waited = await waitUntil(() => exec.closed || exec.refused !== null || closed, deadline);
+    if (waited === 'cancelled') return cancel();
+    if (exec.refused !== null && !closed) {
+      await nextTurn();
+      if (!closed) return { refused: exec.refused.message };
+    }
+    // Sambungan tertutup: kanal masih akan menyerahkan sisa keluarannya.
+    if (closed && exec.channel !== null) {
+      const drained = await waitUntil(() => exec.closed, Date.now() + CHANNEL_CLOSE_GRACE_MS);
+      if (drained === 'cancelled') return cancel();
+    }
+    await nextTurn();
+
+    // Kode keluar yang sudah diterima tetap berlaku, apa pun yang terjadi sesudahnya.
+    const end: LineEnd =
+      exec.exit ??
+      (keepaliveDead
+        ? { kind: 'keepalive-dead' }
+        : closed || exec.closed
+          ? { kind: 'closed' }
+          : { kind: 'timeout' });
+    leave(exec.exit !== null && exec.closed);
+    return { end, accepted: exec.channel !== null, markerSeen: marker?.finish() ?? false };
   };
 
-  let stream: ClientChannel | null = null;
   /** Sesi dibatalkan atau perangkat berhenti menjawab: sambungan diputus paksa, tanpa menunggu perangkat. */
   let abandoned = false;
+  const droppedOutcome = (line: number): InjectOutcome => {
+    abandoned = true;
+    const detail = lastError ? ` (${lastError.message})` : '';
+    return finish(
+      false,
+      'dropped',
+      'failed',
+      `Gagal: koneksi terputus pada baris ${line}, sebelum skrip selesai${detail}.`,
+      line,
+    );
+  };
+  const timeoutOutcome = (line: number): InjectOutcome => {
+    abandoned = true;
+    return finish(
+      false,
+      'timeout',
+      'failed',
+      `Gagal: timeout menunggu penyelesaian baris ${line}.`,
+      line,
+    );
+  };
+
   try {
     if (cancelled) return cancelledOutcome();
 
@@ -217,6 +431,8 @@ export async function runInjectDetailed(opts: InjectOptions): Promise<InjectOutc
       password: opts.password,
       tryKeyboard: true,
       readyTimeout: limits.connectMs,
+      keepaliveInterval: keepalive.intervalMs,
+      keepaliveCountMax: keepalive.countMax,
     });
     const connectWait = await waitUntil(
       () => connected || closed,
@@ -227,6 +443,7 @@ export async function runInjectDetailed(opts: InjectOptions): Promise<InjectOutc
       return finish(false, 'connect', 'failed', 'Gagal: timeout menghubungkan ke perangkat.');
     }
     if (!connected) {
+      // Alasan `auth` hanya ditentukan di tahap ini: sesudahnya "Permission denied" berasal dari perintah.
       const auth =
         lastError?.level === 'client-authentication' ||
         isPermissionDenied(lastError?.message ?? '');
@@ -234,172 +451,85 @@ export async function runInjectDetailed(opts: InjectOptions): Promise<InjectOutc
         false,
         auth ? 'auth' : 'connect',
         'failed',
-        failureMessage('Gagal: tidak dapat terhubung ke perangkat.'),
+        auth
+          ? 'Gagal: Permission denied!!!'
+          : lastError
+            ? `Gagal: ${lastError.message}`
+            : 'Gagal: tidak dapat terhubung ke perangkat.',
       );
     }
 
-    if (cancelled) return cancelledOutcome();
     emit('sending', 'Mengirim script...');
 
-    // 2. Shell interaktif: pty 200x50 (inventaris §3.1). Callback `shell` bisa tak pernah dipanggil (perangkat macet,
-    // juga setelah `destroy`), jadi ia hanya mengisi `shell.opened`; yang ditunggu adalah `waitUntil`.
-    const shell: { opened: ClientChannel | Error | null } = { opened: null };
-    client.shell({ term: 'qc-inject', cols: 200, rows: 50, width: 800, height: 600 }, (err, ch) => {
-      shell.opened = err ?? ch;
-      nudge();
-    });
-    const shellWait = await waitUntil(
-      () => shell.opened !== null || closed,
-      Date.now() + limits.shellMs,
-    );
-    if (shellWait === 'cancelled') return cancelledOutcome();
-    if (shellWait === 'timeout') {
-      abandoned = true;
-      return finish(false, 'timeout', 'failed', 'Gagal: timeout membuka shell perangkat.');
-    }
-    const opened = shell.opened;
-    if (opened === null) {
-      return finish(
-        false,
-        'dropped',
-        'failed',
-        failureMessage('Gagal: koneksi terputus sebelum skrip selesai.'),
-      );
-    }
-    if (opened instanceof Error) {
-      return finish(false, 'error', 'failed', `Gagal: ${opened.message}`);
-    }
-    stream = opened;
-
-    // 3. Pembacaan: hitung kemunculan token langkah berjalan dan teruskan baris lain sebagai log.
-    const decoder = new TextDecoder('utf-8');
-    let token = '';
-    let hits = 0;
-    let carry = '';
-    // Penyamar aliran: menahan ekor yang dapat berupa awalan rahasia, tidak merusak token penanda,
-    // dan tidak menyamarkan ulang hasil penyamaran.
-    const masker = new StreamMasker(secrets);
-
-    const forward = (rawLine: string): void => {
-      const line = rawLine.trim();
-      if (line === '' || SENTINEL_ANY.test(line)) return;
-      emit('running', line, true);
-    };
-    flushOutput = () => {
-      const lines = masker.flush();
-      flushOutput = () => {};
-      for (const line of lines) forward(line);
-    };
-    stream.on('data', (chunk: Buffer) => {
-      receivedAnyOutput = true;
-      const text = decoder.decode(chunk, { stream: true });
-      if (token) {
-        // `carry` (token.length - 1 karakter terakhir) menangkap token yang terbelah antar potongan
-        // tanpa menghitung dua kali: token utuh tidak muat di dalam carry.
-        const scan = carry + text;
-        let at = scan.indexOf(token);
-        while (at !== -1) {
-          hits += 1;
-          at = scan.indexOf(token, at + token.length);
-        }
-        carry = scan.slice(Math.max(0, scan.length - (token.length - 1)));
-      }
-      for (const line of masker.push(text)) forward(line);
-      nudge();
-    });
-    stream.on('close', () => {
-      closed = true;
-      nudge();
-    });
-    stream.on('error', (error: Error) => {
-      lastError = lastError ?? error;
-      closed = true;
-      nudge();
-    });
-
-    const lines = opts.script
-      .replace(/\r\n?/g, '\n')
-      .split('\n')
-      .filter((line) => line.trim() !== '');
+    // 2. Satu `exec` per perintah.
     const overallDeadline = Date.now() + limits.overallMs;
-
-    const writeLine = (text: string): boolean => {
-      if (closed || !stream?.writable) return false;
-      try {
-        stream.write(`${text}\r`);
-        return true;
-      } catch {
-        return false;
-      }
-    };
-
-    // Putus di tengah skrip (reboot/fwupdate memutus sesi): putuskan sukses atau gagal menurut kebijakan.
-    const dropped = async (lineIndex: number, written: boolean): Promise<InjectOutcome> => {
-      // Beri kesempatan data yang sudah diterima soket (mis. banner sebelum putus) dibaca dulu:
-      // peristiwa 'close' klien dapat mendahului penyaluran data aliran.
-      await new Promise<void>((resolve) => setImmediate(resolve));
-      const isLast = lineIndex === lines.length - 1;
-      const treatAsDone = receivedAnyOutput && (dropPolicy === 'legacy' || (isLast && written));
-      if (treatAsDone) {
-        return finish(
-          true,
-          'dropped-after-output',
-          'completed',
-          'Selesai (koneksi terputus - kemungkinan perangkat reboot).',
-        );
-      }
-      return finish(
-        false,
-        'dropped',
-        'failed',
-        lastError ? failureMessage('') : 'Gagal: koneksi terputus sebelum skrip selesai.',
-      );
-    };
-
-    for (let i = 0; i < lines.length; i += 1) {
+    for (const [index, command] of prepared.commands.entries()) {
+      const line = command.sourceLine;
       if (cancelled) return cancelledOutcome();
-      if (closed) return await dropped(i, false);
+      // Sambungan sudah tertutup sebelum perintah dikirim: perintah ini tidak berjalan.
+      if (closed) return droppedOutcome(line);
+      if (Date.now() >= overallDeadline) return timeoutOutcome(line);
 
-      token = `__QC_INJECT_${randomBytes(4).toString('hex')}__`;
-      hits = 0;
-      carry = '';
-      const line = lines[i] as string;
-      try {
-        opts.onLineSent?.(i);
-      } catch {
-        // Pengamat tidak boleh menjatuhkan sesi.
-      }
-      if (!writeLine(line) || !writeLine(sentinelCommand(opts.sentinel, token))) {
-        return await dropped(i, false);
-      }
-
-      const deadline = Math.min(Date.now() + limits.perLineMs, overallDeadline);
-      const waited = await waitUntil(() => hits >= 2 || closed, deadline);
-      if (waited === 'cancelled') return cancelledOutcome();
-      if (waited === 'timeout') {
-        abandoned = true;
+      emit('running', `> ${command.display}`);
+      observe(() => opts.onLineSent?.(index));
+      const sentAt = Date.now();
+      const run = await runLine(command, Math.min(sentAt + limits.perLineMs, overallDeadline));
+      if (run === 'cancelled') return cancelledOutcome();
+      if ('refused' in run) {
         return finish(
           false,
-          'timeout',
+          'error',
           'failed',
-          'Gagal: timeout menunggu penyelesaian baris script.',
+          `Gagal: perangkat menolak menjalankan baris ${line} (${run.refused}).`,
+          line,
         );
       }
-      if (hits < 2) return await dropped(i, true);
+      const { end, accepted, markerSeen } = run;
+      observe(() =>
+        opts.onLineResult?.({
+          index,
+          sourceLine: line,
+          end,
+          markerSeen,
+          elapsedMs: Date.now() - sentAt,
+        }),
+      );
+
+      const verdict = judgeLine({ driver: opts.driver, end, markerSeen });
+      if (verdict === 'ok') continue;
+      if (verdict === 'timeout') return timeoutOutcome(line);
+      if (verdict === 'failed') {
+        return finish(
+          false,
+          'line-failed',
+          'failed',
+          `Gagal: perangkat gagal menjalankan baris ${line}.`,
+          line,
+        );
+      }
+      // Putus: sukses hanya bila terjadi selagi perintah terakhir berjalan (reboot atau fwupdate).
+      if (!accepted || index !== prepared.commands.length - 1) return droppedOutcome(line);
+      abandoned = true;
+      return finish(
+        true,
+        'dropped-after-output',
+        'completed',
+        'Selesai (koneksi terputus saat baris terakhir berjalan - kemungkinan perangkat reboot).',
+        line,
+      );
     }
 
     return finish(true, 'completed', 'completed', 'Selesai.');
   } catch (error) {
     // Pembatalan tidak pernah sampai di sini sebagai pengecualian; ini hanya galat tak terduga.
+    abandoned = true;
     return finish(false, 'error', 'failed', `Gagal: ${errorMessage(error)}`);
   } finally {
     opts.signal?.removeEventListener('abort', onAbort);
-    try {
+    observe(() => {
       if (connected && !cancelled && !abandoned) client.end();
       else client.destroy();
-    } catch {
-      // Sudah tertutup.
-    }
+    });
   }
 }
 
