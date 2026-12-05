@@ -24,7 +24,7 @@ import { validateSaveClFile } from './validate';
 const TOKEN = 't'.repeat(40);
 const BASE = 'https://qc.test/api/desktop/countrylock';
 const ACTOR = { email: 'admin@gmail.com' };
-const SCRIPT = ':put {ipTarget}\n/file print file=/temp/boot.cfg';
+const SCRIPT = ':put {ipTarget}\n/file print file=/temp/os/boot.cfg';
 const BINARY = Uint8Array.from({ length: 10 }, (_, index) => index * 7 + 3);
 
 let env: TestEnv;

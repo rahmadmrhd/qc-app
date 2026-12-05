@@ -1,10 +1,22 @@
 import type { ImportClInput } from '@shared/contract';
 import {
+  CL_FOLDERS_MESSAGE,
+  CL_SETTINGS_FOLDER_MESSAGE,
+  type ClArea,
   type ClDriver,
   type ClProfile,
   type ClSettings,
-  validateClPath,
+  exceedsFolderLimit,
+  hiddenCharLine,
+  hiddenCharMessage,
+  isReservedFolderPath,
+  missingFolders,
+  pathKey,
+  sanitizeClPath,
+  validateNewClPath,
 } from '@shared/countrylock-bundle';
+import { clRejectContent, clRejectName } from '@shared/countrylock-reject';
+import { folderOf } from './file-tree';
 import {
   type BrandConfig,
   ConfigError,
@@ -36,6 +48,18 @@ export interface LegacyParseResult {
   problems: string[];
   /** Keterangan saja (mis. data lama yang memang tidak dibawa). */
   notes: string[];
+  /** Jalur skrip yang disesuaikan agar memenuhi aturan nama baru (spek 2026-12-04 §5). */
+  renames: { from: string; to: string }[];
+  /** Nama yang tidak dapat disesuaikan; selama ada, impor ditahan. */
+  blockers: string[];
+}
+
+/** Berkas skrip lama yang dipilih admin. */
+export interface LegacyScriptFile {
+  path: string;
+  text: string;
+  /** Byte awal berkas asli: tanda isi (gambar, dsb.) tidak selamat dari pembacaan sebagai teks. */
+  head?: Uint8Array;
 }
 
 function isIpv4(value: string): boolean {
@@ -195,26 +219,106 @@ function parseOrFail(configText: string): {
   return { parsed: result, problems };
 }
 
+const unusable = (problems: string[]): LegacyParseResult => ({
+  request: null,
+  problems,
+  notes: [],
+  renames: [],
+  blockers: [],
+});
+
+/** Dua jalur tak dapat hidup bersama: sama (tak peka huruf besar/kecil), atau yang satu menjadi folder bagi yang lain. */
+function pathsClash(a: string, b: string): boolean {
+  const left = pathKey(a);
+  const right = pathKey(b);
+  return left === right || left.startsWith(`${right}/`) || right.startsWith(`${left}/`);
+}
+
+/**
+ * Menentukan jalur tiap skrip yang diimpor. Jalur yang sudah ada di draf (tak peka huruf besar/kecil, seperti server yang
+ * akan melewatinya) dibiarkan apa adanya; selain itu nama baru: jenis terlarang tidak diimpor, karakter terlarang
+ * diganti `-`, dan hasil yang bertabrakan atau tetap tidak sah menahan impor.
+ */
+function scriptPlacer(
+  existing: ReadonlySet<string>,
+  report: Pick<LegacyParseResult, 'problems' | 'renames' | 'blockers'>,
+) {
+  /** Jalur asli -> jalur tujuan (`null` = tidak diimpor). */
+  const decided = new Map<string, string | null>();
+  const placed: { from: string; to: string }[] = [];
+  const existingKeys = new Set([...existing].map(pathKey));
+
+  const decide = (from: string, file: LegacyScriptFile): string | null => {
+    let to = from;
+    if (!existingKeys.has(pathKey(from))) {
+      const hidden = hiddenCharLine(file.text);
+      const rejected =
+        clRejectName(baseName(from)) ||
+        clRejectContent(file.head ?? new TextEncoder().encode(file.text.slice(0, 64))) ||
+        (hidden === null ? '' : hiddenCharMessage(hidden));
+      if (rejected !== '') {
+        report.problems.push(`Berkas ${from} ditolak (${rejected}); tidak diimpor`);
+        return null;
+      }
+      to = sanitizeClPath(from);
+      const invalid =
+        validateNewClPath(to) ?? (isReservedFolderPath(to) ? CL_SETTINGS_FOLDER_MESSAGE : null);
+      if (invalid !== null) {
+        report.blockers.push(`"${from}" tidak dapat dijadikan nama yang sah (${invalid})`);
+        return null;
+      }
+      if (to !== from) {
+        const stored = [...existing].find((path) => pathsClash(path, to));
+        if (stored !== undefined) {
+          report.blockers.push(
+            `"${from}" disesuaikan menjadi "${to}", tetapi "${stored}" sudah ada di server`,
+          );
+          return null;
+        }
+      }
+    }
+    const other = placed.find((entry) => pathsClash(entry.to, to));
+    if (other !== undefined) {
+      report.blockers.push(
+        `"${other.from}" dan "${from}" menjadi jalur yang bertabrakan ("${to}")`,
+      );
+      return null;
+    }
+    placed.push({ from, to });
+    if (to !== from) report.renames.push({ from, to });
+    return to;
+  };
+
+  /** `added` = jalur yang baru pertama kali diputuskan untuk diimpor. */
+  return (from: string, file: LegacyScriptFile): { to: string | null; added: boolean } => {
+    const known = decided.get(from);
+    if (known !== undefined) return { to: known, added: false };
+    const to = decide(from, file);
+    decided.set(from, to);
+    return { to, added: to !== null };
+  };
+}
+
 /**
  * Memetakan `config.QC` lama dan berkas skrip terpilih ke permintaan impor (spek §5.2, impor sekali pakai). Skrip dicocokkan
  * dengan firmware lewat nama berkas (tak peka huruf besar/kecil) dan diberi jalur `<folder>/<berkas>`; skrip yang tak
  * dirujuk firmware mana pun dilewati. `sshKeys`, `version`, dan daftar interface lama tidak dibawa (spek §5.2). IP komputer
  * tidak ada di `config.QC` dan TIDAK ditebak: admin mengisinya di halaman impor (`validateNetwork`, `withNetwork`).
+ * Jalur skrip yang belum ada di draf (`existingPaths`) harus memenuhi aturan nama baru (`renames`, `blockers`), dan
+ * folder yang lahir karenanya tak boleh melewati batas (`existingFolders` = folder tersimpan kedua area).
  */
 export function parseLegacyConfig(
   configText: string,
-  files: readonly { path: string; text: string }[],
+  files: readonly LegacyScriptFile[],
   brandIds: LegacyBrandIds,
+  existingPaths: ReadonlySet<string> = new Set(),
+  existingFolders: readonly { area: ClArea; path: string }[] = [],
 ): LegacyParseResult {
   const { parsed, problems } = parseOrFail(configText);
-  if (!parsed) return { request: null, problems, notes: [] };
+  if (!parsed) return unusable(problems);
   const { config, warnings } = parsed;
   if (!isIpv4(config.server.ip)) {
-    return {
-      request: null,
-      problems: [...problems, `server.ip "${config.server.ip}" bukan alamat IPv4 yang sah`],
-      notes: [],
-    };
+    return unusable([...problems, `server.ip "${config.server.ip}" bukan alamat IPv4 yang sah`]);
   }
 
   const notes = warnings.filter((warning) => /sshKeys/.test(warning));
@@ -223,7 +327,7 @@ export function parseLegacyConfig(
   }
 
   // Berkas bernama sama (mis. dari dua folder lama) dikelompokkan: isi sama = satu berkas, isi berbeda = ambigu.
-  const byName = new Map<string, { path: string; text: string }[]>();
+  const byName = new Map<string, LegacyScriptFile[]>();
   for (const file of files) {
     const key = baseName(file.path).toLowerCase();
     const group = byName.get(key) ?? [];
@@ -234,7 +338,9 @@ export function parseLegacyConfig(
   const used = new Set<string>();
   const scripts: ImportClInput['scripts'] = [];
   const firmwares: ImportClInput['firmwares'] = [];
-  const scriptPaths = new Set<string>();
+  const renames: LegacyParseResult['renames'] = [];
+  const blockers: string[] = [];
+  const place = scriptPlacer(existingPaths, { problems, renames, blockers });
 
   for (const brand of DRIVERS) {
     const brandConfig = config.brands[brand];
@@ -249,13 +355,7 @@ export function parseLegacyConfig(
         const nameKey = baseName(firmware.file).toLowerCase();
         const candidates = byName.get(nameKey) ?? [];
         const match = candidates.length === 1 ? candidates[0] : undefined;
-        const candidate = `${folder}/${firmware.file}`;
-        const pathProblem = validateClPath(candidate);
-        if (pathProblem !== null) {
-          problems.push(
-            `Firmware ${firmware.code}: jalur skrip "${candidate}" tidak sah (${pathProblem})`,
-          );
-        } else if (candidates.length > 1) {
+        if (candidates.length > 1) {
           used.add(nameKey);
           if (!reportedAmbiguous.has(nameKey)) {
             reportedAmbiguous.add(nameKey);
@@ -268,11 +368,11 @@ export function parseLegacyConfig(
             `Skrip ${firmware.file} untuk firmware ${firmware.code} (${brand}) tidak ada di berkas yang dipilih`,
           );
         } else {
-          scriptPath = candidate;
           used.add(baseName(match.path).toLowerCase());
-          if (!scriptPaths.has(candidate)) {
-            scriptPaths.add(candidate);
-            scripts.push({ path: candidate, text: match.text, brandId: brandIds[brand] });
+          const { to, added } = place(`${folder}/${firmware.file}`, match);
+          scriptPath = to;
+          if (added && to !== null) {
+            scripts.push({ path: to, text: match.text, brandId: brandIds[brand] });
           }
         }
       }
@@ -310,5 +410,19 @@ export function parseLegacyConfig(
         : defaultBrand(driver, config)),
     })),
   };
-  return { request: { settings, scripts, firmwares }, problems, notes };
+  // Hanya berkas yang akan dibuat yang melahirkan folder; yang sudah ada dilewati server.
+  const existingKeys = new Set([...existingPaths].map(pathKey));
+  const born = missingFolders(
+    scripts
+      .filter((script) => !existingKeys.has(pathKey(script.path)))
+      .map((s) => folderOf(s.path)),
+    existingFolders,
+    'computer',
+  ).length;
+  if (exceedsFolderLimit(existingFolders.length, born)) {
+    blockers.push(
+      `${CL_FOLDERS_MESSAGE}: impor ini menambah ${born} folder, sedangkan sudah ada ${existingFolders.length}`,
+    );
+  }
+  return { request: { settings, scripts, firmwares }, problems, notes, renames, blockers };
 }

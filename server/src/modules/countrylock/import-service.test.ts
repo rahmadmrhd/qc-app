@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, test } from 'bun:test';
 import { seedRole, seedUser } from '@server-test/access-fixtures';
+import { seedClFile } from '@server-test/countrylock-files';
 import { settingsV2 } from '@server-test/countrylock-settings';
 import { brandIdOf, seedBrand } from '@server-test/item-fixtures';
 import { restCall } from '@server-test/rest-call';
@@ -9,7 +10,7 @@ import {
   CL_IMPORT_MAX_JSON_BYTES,
   CL_TEXT_MAX_BYTES,
 } from '@shared/countrylock-bundle';
-import { listClFiles, saveClFile } from './files-service';
+import { getClFile, listClFiles, saveClFile } from './files-service';
 import { listClFirmwares, saveClFirmware, validateSaveClFirmware } from './firmware-service';
 import { importCountryLock, validateImportCl } from './import-service';
 import { validateSaveClFile } from './validate';
@@ -387,6 +388,25 @@ describe('Merk pada impor skema 2', () => {
   });
 });
 
+describe('aturan nama berkas baru pada impor (spek 2026-12-04 §5)', () => {
+  const BAD = { path: 'mikrotik/a b.rsc', text: ':put lama', brandId: MIKROTIK };
+
+  test('berkas baru bernama "a b.rsc" ditolak VALIDATION dan tak ada yang tersimpan', async () => {
+    const failure = await errorOf(
+      importCountryLock(env, payload({ scripts: [...SCRIPTS, BAD], firmwares: [] }), ACTOR),
+    );
+    expect(failure.code).toBe('VALIDATION');
+    expect(failure.message).toContain('mikrotik/a b.rsc');
+    expect(await listClFiles(env)).toEqual([]);
+  });
+
+  test('impor ulang atas berkas lama bernama melanggar tetap dilewati', async () => {
+    await seedClFile(env, { path: BAD.path, role: 'script', text: BAD.text });
+    const result = await importCountryLock(env, payload({ scripts: [BAD], firmwares: [] }), ACTOR);
+    expect(result).toMatchObject({ filesCreated: 1, filesSkipped: 1, issues: [] });
+  });
+});
+
 describe('rute REST clImport.run', () => {
   test('izin edit boleh, tanpa izin countrylock = FORBIDDEN', async () => {
     await seedRole(env, { id: 'r-e', name: 'CL edit', permissions: { countrylock: 'edit' } });
@@ -404,5 +424,52 @@ describe('rute REST clImport.run', () => {
       error?: { code: string };
     };
     expect(denied.error?.code).toBe('FORBIDDEN');
+  });
+});
+
+describe('berkas yang ditolak pada impor (spek 2026-12-04 §7.8, penjaga server)', () => {
+  test.each([
+    [{ path: 'mikrotik/logo.png', text: ':put a', brandId: MIKROTIK }, 'berkas gambar .png'],
+    [{ path: 'mikrotik/isi.rsc', text: '%PDF-1.7\n', brandId: MIKROTIK }, 'isinya PDF'],
+  ])('berkas baru ditolak VALIDATION dan tak ada yang tersimpan', async (script, reason) => {
+    const failure = await errorOf(
+      importCountryLock(env, payload({ scripts: [script], firmwares: [] }), ACTOR),
+    );
+    expect(failure.code).toBe('VALIDATION');
+    expect(failure.message).toBe(`${script.path}: Berkas ditolak: ${reason}`);
+    expect(await listClFiles(env)).toEqual([]);
+  });
+});
+
+describe('impor skrip berkarakter tersembunyi (spek 2026-12-04 §7.10)', () => {
+  test('ditolak dengan nama berkas dan barisnya, tanpa menulis apa pun', async () => {
+    const failure = await errorOf(
+      importCountryLock(
+        env,
+        payload({
+          scripts: [{ path: 'mikrotik/AC.rsc', text: 'a\nb\u007F', brandId: MIKROTIK }],
+          firmwares: [],
+        }),
+        ACTOR,
+      ),
+    );
+    expect(failure).toMatchObject({
+      code: 'VALIDATION',
+      message: 'mikrotik/AC.rsc: Baris 2 memuat karakter tersembunyi',
+    });
+    expect(await listClFiles(env)).toEqual([]);
+  });
+});
+
+describe('impor skrip ber-BOM (spek 2026-12-04 §7.10)', () => {
+  const withBom = () =>
+    payload({ scripts: [{ path: 'mikrotik/AC.rsc', text: '\uFEFF:put 1', brandId: MIKROTIK }] });
+
+  test('disimpan tanpa BOM dan impor ulang tidak melaporkan perbedaan', async () => {
+    await importCountryLock(env, withBom(), ACTOR);
+    const file = (await listClFiles(env)).find((item) => item.path === 'mikrotik/AC.rsc');
+    expect((await getClFile(env, { id: file?.id ?? '' })).text).toBe(':put 1');
+    const again = await importCountryLock(env, withBom(), ACTOR);
+    expect(again.issues.map((issue) => issue.code)).not.toContain('IMPORT_CONTENT_DIFFERS');
   });
 });

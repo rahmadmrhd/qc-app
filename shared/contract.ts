@@ -10,7 +10,13 @@ import type {
   StatusBatchInput,
 } from './batch';
 import type { BuAssignment, BuPermissionMap } from './business-units';
-import type { ClDriver, ClFileRole, ClIssue, ClSettings } from './countrylock-bundle';
+import type { ClArea, ClDriver, ClFileRole, ClIssue, ClSettings } from './countrylock-bundle';
+import type {
+  ApplyClOperationInput,
+  ApplyClOperationResult,
+  ClOperation,
+  ClOperationPreviewDto,
+} from './countrylock-operations';
 import type {
   DashboardOptionsDto,
   DashboardOptionsInput,
@@ -2020,6 +2026,19 @@ export interface ItemNameOptionsDto {
 // --- Country Lock: berkas draf bundel (fase 1; spek 2026-11-28-country-lock-sync-bundel-design.md §5.2) ---------------
 
 /** Satu berkas draf Country Lock (teks atau biner); ukuran/hash/penulis dari revisi terbaru. */
+/** Folder tersimpan di satu area; folder tetap ada walau tak berisi berkas. */
+export interface ClFolderDto {
+  id: string;
+  area: ClArea;
+  path: string;
+  updatedAt: string;
+}
+
+export interface CreateClFolderInput {
+  area: ClArea;
+  path: string;
+}
+
 export interface ClFileDto {
   id: string;
   path: string;
@@ -2036,7 +2055,7 @@ export interface ClFileDto {
   /** Berkas sudah dihapus (riwayatnya tetap). */
   removed: boolean;
   /**
-   * Hanya berkas peran `router` (dan tak terhapus): firmware yang skripnya merujuk `/temp/<nama dasar berkas>`, tiap
+   * Hanya berkas peran `router` (dan tak terhapus): firmware yang skripnya merujuk `/temp/<jalur berkas>`, tiap
    * entri `<Merk> / <kode>` (urut abjad; kosong = tak dirujuk skrip mana pun). Tidak ada untuk berkas lain.
    */
   usedBy?: string[];
@@ -2102,6 +2121,13 @@ export interface StartClUploadInput {
   size: number;
   /** 64 heksadesimal huruf kecil. */
   sha256: string;
+  /** Berkas yang akan diganti (Timpa, "Ganti berkas"): selesai ditolak bila ia dipindah atau dihapus. */
+  replaceFileId?: string;
+  /**
+   * Revisi terbaru yang dilihat pengunggah; `0` = berkas BARU (tidak boleh menimpa yang sudah ada). Revisi lain yang
+   * masuk sesudahnya membuat penyelesaian basi. Isi yang sama dengan revisi terbaru selalu diterima.
+   */
+  baseSeq?: number;
 }
 
 export interface ClUploadSessionDto {
@@ -2223,7 +2249,8 @@ export interface ClBundleDto {
 }
 
 export interface ClBundleDetailDto extends ClBundleDto {
-  files: { path: string; role: ClFileRole; sha256: string; size: number }[];
+  /** `fileId` = identitas berkas draf saat bundel terbit; tak ada bila tak diketahui (bundel lama). */
+  files: { path: string; role: ClFileRole; sha256: string; size: number; fileId?: string }[];
   firmwares: ClBundleFirmwareDto[];
 }
 
@@ -2577,6 +2604,10 @@ export interface ApiContract {
     input: GetDashboardReportInput;
     output: DashboardReportPreviewDto;
   };
+  'clOps.preview': { input: ClOperation; output: ClOperationPreviewDto };
+  'clOps.apply': { input: ApplyClOperationInput; output: ApplyClOperationResult };
+  'clFolders.list': { input: null; output: ClFolderDto[] };
+  'clFolders.create': { input: CreateClFolderInput; output: ClFolderDto };
   'clFiles.list': { input: null; output: ClFileDto[] };
   'clFiles.get': { input: GetClFileInput; output: ClFileDetailDto };
   'clFiles.save': { input: SaveClFileInput; output: ClFileDetailDto };

@@ -1,9 +1,14 @@
 import { describe, expect, test } from 'bun:test';
 import {
   analyzeScript,
+  applyFolderCasing,
+  areaOfRole,
+  autoRenameClPath,
   CL_BINARY_MAX_BYTES,
   CL_CHUNK_BYTES,
   CL_FILES_MAX,
+  CL_FOLDERS_MAX,
+  CL_NAME_MESSAGE,
   CL_PATH_MAX,
   CL_TEXT_MAX_BYTES,
   type ClDraftFile,
@@ -11,20 +16,32 @@ import {
   canonicalHashInput,
   countryLockBrandOf,
   driverOf,
+  exceedsFolderLimit,
   extractPlaceholders,
   extractTempRefs,
   FIRMWARE_CODE_MAX,
+  hasForbiddenControl,
+  hiddenCharLine,
+  hiddenCharPattern,
+  isClTextContent,
+  missingFolders,
   PLACEHOLDER_NAMES,
+  parentFolders,
   parseSettingsFile,
   pathKey,
   readRouterNetwork,
+  routerChanges,
   routerUsedBy,
   SETTINGS_PATH,
+  sanitizeClPath,
   scriptIssues,
+  stripBom,
   upgradeSettingsV1,
   validateClPath,
   validateDraft,
+  validateNewClPath,
 } from './countrylock-bundle';
+import { hasBidiControls, hasControlChars } from './text';
 
 const MODE_SINGLE = {
   ip: '192.168.88.2',
@@ -391,7 +408,7 @@ describe('analyzeScript dan scriptIssues', () => {
     const text =
       ':put {nope} {ipTarget}\n/import file-name=/temp/hilang.npk\n/ip arp remove [find]';
     const path = 'mikrotik/AC.rsc';
-    const direct = scriptIssues(path, analyzeScript(text), new Set(['AC.cfg']));
+    const direct = scriptIssues(path, analyzeScript(text), new Set(['mikrotik/AC.cfg']));
     expect(direct.map((i) => i.code).sort()).toEqual([
       'ARP_FLUSH_GLOBAL',
       'PLACEHOLDER_UNKNOWN',
@@ -410,7 +427,10 @@ describe('analyzeScript dan scriptIssues', () => {
 describe('validateDraft', () => {
   const healthy = (): ClDraftFile[] => [
     settingsFile(),
-    scriptFile('mikrotik/AC.rsc', '/file print\n:put {ipTarget}\n/import file-name=/temp/AC.cfg'),
+    scriptFile(
+      'mikrotik/AC.rsc',
+      '/file print\n:put {ipTarget}\n/import file-name=/temp/mikrotik/AC.cfg',
+    ),
     routerFile('mikrotik/AC.cfg'),
   ];
 
@@ -441,7 +461,7 @@ describe('validateDraft', () => {
     const files = healthy();
     files[1] = scriptFile(
       'mikrotik/AC.rsc',
-      ':put {nope} {ipTarget}\n/import file-name=/temp/AC.cfg',
+      ':put {nope} {ipTarget}\n/import file-name=/temp/mikrotik/AC.cfg',
     );
     const issues = validateDraft(files, [FIRMWARE]);
     const found = issues.filter((i) => i.code === 'PLACEHOLDER_UNKNOWN');
@@ -456,6 +476,8 @@ describe('validateDraft', () => {
     const issues = validateDraft(files, [FIRMWARE]);
     expect(codes(issues)).toContain('TEMP_REF_MISSING');
     expect(issues.find((i) => i.code === 'TEMP_REF_MISSING')?.message).toContain('x.npk');
+    // Rujukan mentahnya ikut dibawa, agar web tak membaca kalimat pesan.
+    expect(issues.find((i) => i.code === 'TEMP_REF_MISSING')?.ref).toBe('x.npk');
   });
 
   test('dua jalur beda huruf besar/kecil -> DUPLICATE_PATH_CASE', () => {
@@ -476,7 +498,7 @@ describe('validateDraft', () => {
     const global = healthy();
     global[1] = scriptFile(
       'mikrotik/AC.rsc',
-      '/ip arp remove [find]\n/import file-name=/temp/AC.cfg',
+      '/ip arp remove [find]\n/import file-name=/temp/mikrotik/AC.cfg',
     );
     const warned = validateDraft(global, [FIRMWARE]);
     expect(warned.find((i) => i.code === 'ARP_FLUSH_GLOBAL')?.severity).toBe('warning');
@@ -484,7 +506,7 @@ describe('validateDraft', () => {
     const scoped = healthy();
     scoped[1] = scriptFile(
       'mikrotik/AC.rsc',
-      '/ip arp remove [find address={ipTarget}]\n/import file-name=/temp/AC.cfg',
+      '/ip arp remove [find address={ipTarget}]\n/import file-name=/temp/mikrotik/AC.cfg',
     );
     expect(codes(validateDraft(scoped, [FIRMWARE]))).not.toContain('ARP_FLUSH_GLOBAL');
   });
@@ -516,11 +538,35 @@ describe('validateDraft', () => {
     expect(issues.some((issue) => issue.severity === 'error')).toBe(false);
   });
 
-  test('dua berkas router berbeda dengan nama dasar sama -> DUPLICATE_ROUTER_NAME (error)', () => {
+  test('dua berkas router bernama sama di folder berbeda sah', () => {
     const files = [...healthy(), routerFile('lain/AC.cfg')];
-    const issue = validateDraft(files, [FIRMWARE]).find((i) => i.code === 'DUPLICATE_ROUTER_NAME');
+    expect(validateDraft(files, [FIRMWARE]).some((i) => i.severity === 'error')).toBe(false);
+    expect(codes(validateDraft(files, [FIRMWARE]))).not.toContain('DUPLICATE_ROUTER_NAME');
+  });
+
+  test('rujukan nama pendek ke berkas di dalam folder = TEMP_REF_MISSING; jalur lengkap sah', () => {
+    const files = healthy();
+    files[1] = scriptFile('mikrotik/AC.rsc', '/import file-name=/temp/AC.cfg');
+    const issue = validateDraft(files, [FIRMWARE]).find((i) => i.code === 'TEMP_REF_MISSING');
     expect(issue?.severity).toBe('error');
-    expect(issue?.path).toBe('lain/AC.cfg');
+    expect(issue?.message).toContain('/temp/AC.cfg');
+    files[1] = scriptFile('mikrotik/AC.rsc', '/import file-name=/temp/mikrotik/AC.cfg');
+    expect(codes(validateDraft(files, [FIRMWARE]))).not.toContain('TEMP_REF_MISSING');
+  });
+
+  test('berkas router di akar tetap sah dirujuk /temp/<nama>', () => {
+    const files = [
+      settingsFile(),
+      scriptFile('mikrotik/AC.rsc', '/import file-name=/temp/AC.cfg'),
+      routerFile('AC.cfg'),
+    ];
+    expect(validateDraft(files, [FIRMWARE])).toEqual([]);
+  });
+
+  test('rujukan peka huruf besar/kecil', () => {
+    const files = healthy();
+    files[1] = scriptFile('mikrotik/AC.rsc', '/import file-name=/temp/Mikrotik/AC.cfg');
+    expect(codes(validateDraft(files, [FIRMWARE]))).toContain('TEMP_REF_MISSING');
   });
 
   test('berkas lama bernama berbahaya di Windows -> INVALID_PATH (error) saat diterbitkan', () => {
@@ -529,6 +575,20 @@ describe('validateDraft', () => {
     expect(issue?.severity).toBe('error');
     expect(issue?.path).toBe('os/CON.cfg');
     expect(validateDraft(healthy(), [FIRMWARE]).some((i) => i.code === 'INVALID_PATH')).toBe(false);
+  });
+
+  test('nama lama yang melanggar = INVALID_PATH dengan saran Ganti nama', () => {
+    const files = [...healthy(), routerFile('os/a b.cfg'), routerFile('hotspot/logo.png')];
+    const found = validateDraft(files, [FIRMWARE]).filter((i) => i.code === 'INVALID_PATH');
+    // Nama yang jenisnya kini ditolak tetapi karakternya sah tidak menghalangi Terbitkan (spek 2026-12-04 §7.8).
+    expect(found).toEqual([
+      {
+        severity: 'error',
+        code: 'INVALID_PATH',
+        path: 'os/a b.cfg',
+        message: `Nama berkas "os/a b.cfg" tidak sah: ${CL_NAME_MESSAGE}. Gunakan aksi Ganti nama.`,
+      },
+    ]);
   });
 
   test('satu jalur adalah awalan folder dari jalur lain -> FILE_FOLDER_CLASH (error), tak peka huruf', () => {
@@ -592,6 +652,34 @@ describe('validateDraft', () => {
   });
 });
 
+describe('aturan nama baru', () => {
+  test('tanda kutip ganda sudah ditolak aturan lama (tidak sah di Windows)', () => {
+    expect(validateNewClPath('a"b.rsc')).toBe(validateClPath('a"b.rsc'));
+    expect(validateNewClPath('a"b.rsc')).not.toBeNull();
+  });
+
+  test.each(['a b.rsc', "a'b", 'a(1).npk', 'a;b', 'a,b', 'é.rsc', 'dir x/a.rsc', '$a'])(
+    'validateNewClPath menolak %s',
+    (path) => {
+      expect(validateNewClPath(path)).toBe(CL_NAME_MESSAGE);
+    },
+  );
+
+  test('aturan lama tetap berlaku dan pembaca manifest tidak diperketat', () => {
+    expect(validateNewClPath('MIKROTIK/customblock-ac_v2.npk')).toBeNull();
+    expect(validateNewClPath(SETTINGS_PATH)).toBeNull();
+    expect(validateNewClPath('CON.txt')).toBe(validateClPath('CON.txt'));
+    expect(validateNewClPath('a//b')).toBe(validateClPath('a//b'));
+    expect(validateClPath('a b.rsc')).toBeNull();
+  });
+
+  test('sanitizeClPath: tiap karakter terlarang menjadi tanda hubung, garis miring tetap', () => {
+    expect(sanitizeClPath('dir x/a (1).rsc')).toBe('dir-x/a--1-.rsc');
+    expect(sanitizeClPath(`a${String.fromCodePoint(0x1f600)}b`)).toBe('a-b');
+    expect(sanitizeClPath('MIKROTIK/x.npk')).toBe('MIKROTIK/x.npk');
+  });
+});
+
 describe('canonicalHashInput', () => {
   const entries = [
     { path: 'b/two.rsc', sha256: HASH_B },
@@ -620,14 +708,14 @@ describe('canonicalHashInput', () => {
 });
 
 describe('routerUsedBy', () => {
-  test('berkas router -> kode firmware yang skripnya merujuk /temp/<nama dasar>', () => {
+  test('berkas router -> kode firmware yang skripnya merujuk /temp/<jalur>', () => {
     const files = [
-      scriptFile('mikrotik/AC.rsc', '/import file-name=/temp/AC.cfg'),
+      scriptFile('mikrotik/AC.rsc', '/import file-name=/temp/mikrotik/AC.cfg'),
       scriptFile(
         'mikrotik/AD.rsc',
-        '/import file-name=/temp/AC.cfg; /import file-name=/temp/lain.npk',
+        '/import file-name=/temp/mikrotik/AC.cfg; /import file-name=/temp/lain.npk',
       ),
-      scriptFile('mikrotik/bebas.rsc', '/import file-name=/temp/AC.cfg'),
+      scriptFile('mikrotik/bebas.rsc', '/import file-name=/temp/mikrotik/AC.cfg'),
       routerFile('mikrotik/AC.cfg'),
       routerFile('mikrotik/yatim.npk'),
     ];
@@ -643,8 +731,8 @@ describe('routerUsedBy', () => {
 
   test('dengan nama Merk: entri `<Merk> / <kode>`, kode sama di dua Merk tidak ambigu', () => {
     const files = [
-      scriptFile('a.rsc', '/import file-name=/temp/os.npk'),
-      scriptFile('b.rsc', '/import file-name=/temp/os.npk'),
+      scriptFile('a.rsc', '/import file-name=/temp/fw/os.npk'),
+      scriptFile('b.rsc', '/import file-name=/temp/fw/os.npk'),
       routerFile('fw/os.npk'),
     ];
     const names = new Map([[MIKROTIK_ID, 'Mikrotik']]);
@@ -657,5 +745,268 @@ describe('routerUsedBy', () => {
       names,
     );
     expect(used.get('fw/os.npk')).toEqual([`${UBIQUITI_ID} / AC`, 'Mikrotik / AC'].sort());
+  });
+});
+
+describe('rujukan /temp memakai jalur lengkap', () => {
+  test('routerUsedBy dan ORPHAN_ROUTER_FILE memakai jalur lengkap', () => {
+    const files = [
+      settingsFile(),
+      scriptFile('mikrotik/AC.rsc', '/import file-name=/temp/fw/os.npk'),
+      routerFile('fw/os.npk'),
+      routerFile('os.npk'),
+    ];
+    const used = routerUsedBy(files, [FIRMWARE]);
+    expect(used.get('fw/os.npk')).toEqual(['AC']);
+    expect(used.get('os.npk')).toEqual([]);
+    const orphans = validateDraft(files, [FIRMWARE]).filter((i) => i.code === 'ORPHAN_ROUTER_FILE');
+    expect(orphans.map((i) => i.path)).toEqual(['os.npk']);
+  });
+});
+
+describe('folder', () => {
+  test('areaOfRole: hanya berkas router di area router', () => {
+    expect([areaOfRole('settings'), areaOfRole('script'), areaOfRole('router')]).toEqual([
+      'computer',
+      'computer',
+      'router',
+    ]);
+  });
+
+  test('parentFolders memberi folder dari yang terluar', () => {
+    expect(parentFolders('a/b/c')).toEqual(['a', 'a/b']);
+    expect(parentFolders('a')).toEqual([]);
+  });
+
+  test('applyFolderCasing mengikuti penulisan folder yang ada, nama terakhir tetap', () => {
+    expect(applyFolderCasing('mikrotik/ac/X.rsc', ['MIKROTIK'])).toBe('MIKROTIK/ac/X.rsc');
+    expect(applyFolderCasing('mikrotik/ac/x.rsc', ['MIKROTIK', 'MIKROTIK/AC'])).toBe(
+      'MIKROTIK/AC/x.rsc',
+    );
+    expect(applyFolderCasing('Mikrotik', ['MIKROTIK'])).toBe('Mikrotik');
+    expect(applyFolderCasing('lain/x', ['MIKROTIK'])).toBe('lain/x');
+  });
+});
+
+describe('autoRenameClPath', () => {
+  const takenFrom = (...used: string[]) => {
+    const keys = new Set(used.map((path) => path.toLowerCase()));
+    return (candidate: string) => keys.has(candidate.toLowerCase());
+  };
+
+  test('akhiran -2 sebelum ekstensi terakhir, folder dipertahankan', () => {
+    expect(autoRenameClPath('fw/a.cfg', takenFrom('fw/a.cfg'), false)).toBe('fw/a-2.cfg');
+    expect(autoRenameClPath('system.cfg.lap120', takenFrom(), false)).toBe('system.cfg-2.lap120');
+  });
+
+  test('melewati akhiran yang sudah terpakai', () => {
+    expect(autoRenameClPath('a.cfg', takenFrom('a.cfg', 'A-2.CFG', 'a-3.cfg'), false)).toBe(
+      'a-4.cfg',
+    );
+  });
+
+  test('nama berawalan titik tanpa ekstensi lain dan nama tanpa ekstensi diperlakukan utuh', () => {
+    expect(autoRenameClPath('.env', takenFrom('.env'), false)).toBe('.env-2');
+    expect(autoRenameClPath('README', takenFrom('README'), false)).toBe('README-2');
+    expect(autoRenameClPath('.env.cfg', takenFrom(), false)).toBe('.env-2.cfg');
+  });
+
+  test('folder tidak dipotong di titik', () => {
+    expect(autoRenameClPath('a/paket.v1', takenFrom('a/paket.v1'), true)).toBe('a/paket.v1-2');
+  });
+});
+
+describe('routerChanges', () => {
+  const ref = (fileId: string, path: string, sha256: string) => ({ fileId, path, sha256 });
+
+  test('routerChanges membedakan pindah, ganti isi, hapus, dan tambah', () => {
+    const previous = [
+      { fileId: '1', path: 'a.npk', sha256: 'x' },
+      { fileId: '2', path: 'b.cfg', sha256: 'y' },
+      { fileId: '3', path: 'c.bin', sha256: 'z' },
+    ];
+    const next = [
+      { fileId: '1', path: 'MIKROTIK/a.npk', sha256: 'x' },
+      { fileId: '2', path: 'b.cfg', sha256: 'y2' },
+      { fileId: '4', path: 'd.bin', sha256: 'q' },
+    ];
+    expect(routerChanges(previous, next)).toEqual([
+      { kind: 'moved', from: 'a.npk', path: 'MIKROTIK/a.npk' },
+      { kind: 'replaced', path: 'b.cfg' },
+      { kind: 'removed', path: 'c.bin' },
+      { kind: 'added', path: 'd.bin' },
+    ]);
+    expect(routerChanges(null, next).map((c) => c.kind)).toEqual(['added', 'added', 'added']);
+  });
+
+  test('daftar yang sama tidak menghasilkan butir', () => {
+    const files = [ref('1', 'a.npk', 'x'), ref('', 'b.cfg', 'y')];
+    expect(routerChanges(files, files)).toEqual([]);
+    expect(routerChanges([], [])).toEqual([]);
+  });
+
+  test('pindah sekaligus isi berubah menghasilkan dua butir', () => {
+    expect(routerChanges([ref('1', 'a.npk', 'x')], [ref('1', 'os/a.npk', 'x2')])).toEqual([
+      { kind: 'moved', from: 'a.npk', path: 'os/a.npk' },
+      { kind: 'replaced', path: 'os/a.npk' },
+    ]);
+  });
+
+  test('jalur lama yang kini ditempati berkas lain dilaporkan isi diganti, bukan dihapus', () => {
+    // Dihapus lalu diunggah lagi dengan nama sama.
+    expect(routerChanges([ref('1', 'a.npk', 'x')], [ref('2', 'a.npk', 'x2')])).toEqual([
+      { kind: 'replaced', path: 'a.npk' },
+    ]);
+    // Timpa: berkas lain dipindah ke jalur itu.
+    expect(
+      routerChanges([ref('1', 'a.npk', 'x'), ref('2', 'b.npk', 'y')], [ref('2', 'a.npk', 'y')]),
+    ).toEqual([
+      { kind: 'moved', from: 'b.npk', path: 'a.npk' },
+      { kind: 'replaced', path: 'a.npk' },
+    ]);
+    // Timpa dengan isi berkas yang dipindah juga berubah: "isi diganti" tetap satu butir.
+    expect(
+      routerChanges([ref('1', 'a.npk', 'x'), ref('2', 'b.npk', 'y')], [ref('2', 'a.npk', 'y2')]),
+    ).toEqual([
+      { kind: 'moved', from: 'b.npk', path: 'a.npk' },
+      { kind: 'replaced', path: 'a.npk' },
+    ]);
+  });
+
+  test('dihapus lalu diunggah lagi dengan isi sama: router tidak berubah', () => {
+    expect(routerChanges([ref('1', 'a.npk', 'x')], [ref('2', 'a.npk', 'x')])).toEqual([]);
+  });
+
+  test('Timpa dengan isi sama: berkas tetap harus dipindah, tanpa "isi diganti"', () => {
+    expect(
+      routerChanges([ref('1', 'a.npk', 'x'), ref('2', 'b.npk', 'x')], [ref('2', 'a.npk', 'x')]),
+    ).toEqual([{ kind: 'moved', from: 'b.npk', path: 'a.npk' }]);
+  });
+
+  test('jalur yang ditinggalkan lalu diisi berkas baru: pindah dan tambah', () => {
+    expect(
+      routerChanges([ref('1', 'a.npk', 'x')], [ref('1', 'os/a.npk', 'x'), ref('2', 'a.npk', 'n')]),
+    ).toEqual([
+      { kind: 'added', path: 'a.npk' },
+      { kind: 'moved', from: 'a.npk', path: 'os/a.npk' },
+    ]);
+  });
+
+  test('bundel lama tanpa fileId dicocokkan menurut jalur', () => {
+    const previous = [ref('', 'a.npk', 'x'), ref('', 'b.cfg', 'y'), ref('', 'c.bin', 'z')];
+    const next = [ref('1', 'a.npk', 'x'), ref('2', 'b.cfg', 'y2'), ref('3', 'os/c.bin', 'z')];
+    expect(routerChanges(previous, next)).toEqual([
+      { kind: 'replaced', path: 'b.cfg' },
+      { kind: 'removed', path: 'c.bin' },
+      { kind: 'added', path: 'os/c.bin' },
+    ]);
+  });
+
+  test('nama yang hanya beda huruf besar/kecil adalah pindah (router peka huruf)', () => {
+    expect(routerChanges([ref('1', 'a.npk', 'x')], [ref('1', 'A.npk', 'x')])).toEqual([
+      { kind: 'moved', from: 'a.npk', path: 'A.npk' },
+    ]);
+  });
+});
+
+describe('batas folder (spek 2026-12-04 §7.1)', () => {
+  const stored = [
+    { area: 'computer' as const, path: 'MIKROTIK' },
+    { area: 'router' as const, path: 'os' },
+  ];
+
+  test('folder yang belum ada dihitung per tingkat, per area, tanpa beda huruf dan tanpa duplikat', () => {
+    expect(missingFolders(['mikrotik/a/b', 'MIKROTIK/a', 'os', ''], stored, 'computer')).toEqual([
+      'mikrotik/a',
+      'mikrotik/a/b',
+      'os',
+    ]);
+    expect(missingFolders(['OS', 'os/x'], stored, 'router')).toEqual(['os/x']);
+  });
+
+  test('hanya penambahan yang melewati batas yang ditolak', () => {
+    expect(CL_FOLDERS_MAX).toBe(20);
+    expect(exceedsFolderLimit(19, 1)).toBe(false);
+    expect(exceedsFolderLimit(19, 2)).toBe(true);
+    expect(exceedsFolderLimit(25, 0)).toBe(false);
+    expect(exceedsFolderLimit(25, 1)).toBe(true);
+  });
+});
+
+describe('karakter tersembunyi (spek 2026-12-04 §7.10)', () => {
+  const range = (from: number, to: number) =>
+    Array.from({ length: to - from + 1 }, (_, index) => from + index);
+  const BIDI = [0x061c, 0x200e, 0x200f, ...range(0x202a, 0x202e), ...range(0x2066, 0x2069)];
+  const SEPARATORS = [0x2028, 0x2029];
+  const HIDDEN = [
+    0x7f,
+    ...range(0x80, 0x9f),
+    ...BIDI,
+    ...range(0x200b, 0x200d),
+    ...SEPARATORS,
+    0x2060,
+    0xfeff,
+  ];
+
+  test('tiap karakter pada daftar dikenali, juga oleh pola editor, dengan nomor baris pertama', () => {
+    for (const code of HIDDEN) {
+      const character = String.fromCharCode(code);
+      expect([code, hiddenCharLine(`a\nb${character}\nc${character}`)]).toEqual([code, 2]);
+      expect([code, hiddenCharPattern().test(character)]).toEqual([code, true]);
+    }
+  });
+
+  test('stripBom membuang hanya BOM di awal', () => {
+    expect(stripBom('\uFEFF:put 1')).toBe(':put 1');
+    expect(stripBom(':put \uFEFF')).toBe(':put \uFEFF');
+    expect(stripBom('')).toBe('');
+  });
+
+  test('BOM hanya diterima di awal berkas', () => {
+    expect(hiddenCharLine('\uFEFF:put 1\n')).toBeNull();
+    expect(hiddenCharLine('\uFEFF:put 1\n\uFEFFx')).toBe(2);
+    expect(hiddenCharLine('x\uFEFF')).toBe(1);
+  });
+
+  test('huruf beraksen, huruf non-Inggris, tab, dan akhir baris lolos', () => {
+    const plain = 'café ñandú ابج שלום 日本 😀\t\r\n:put 1';
+    expect(hiddenCharLine(plain)).toBeNull();
+    expect(plain.split('').some((character) => hiddenCharPattern().test(character))).toBe(false);
+    expect(hiddenCharLine('a\r\nb\rc\u007F')).toBe(3);
+  });
+
+  test('isi bercirikan itu bukan berkas teks, tanpa mengubah arti karakter kontrol lama', () => {
+    expect(isClTextContent('a\u007Fb', 3)).toBe(false);
+    expect(hasForbiddenControl('a\u007Fb')).toBe(false);
+    expect(isClTextContent('\uFEFFa', 4)).toBe(true);
+  });
+
+  test('pengatur arah teks tetap dikenali pemeriksaan teks bebas', () => {
+    for (const code of BIDI) {
+      expect(hasBidiControls(String.fromCharCode(code))).toBe(true);
+      expect(hasControlChars(String.fromCharCode(code))).toBe(true);
+    }
+    expect(hasBidiControls('\u200B\u007F\n')).toBe(false);
+  });
+
+  const draftWith = (script: string, settings = settingsFile()): ClDraftFile[] => [
+    settings,
+    scriptFile('mikrotik/AC.rsc', script),
+  ];
+
+  test('skrip yang memuatnya menghalangi terbit dengan menyebut barisnya; settings.json tidak diperiksa', () => {
+    const files = draftWith(':put 1\n:put \u202E2');
+    const found = validateDraft(files, [FIRMWARE]).filter((i) => i.code === 'SCRIPT_HIDDEN_CHAR');
+    expect(found).toEqual([
+      {
+        severity: 'error',
+        code: 'SCRIPT_HIDDEN_CHAR',
+        path: 'mikrotik/AC.rsc',
+        message: 'Baris 2 memuat karakter tersembunyi',
+      },
+    ]);
+    const document = settingsFile();
+    const settings = draftWith(':put 1', { ...document, text: `${document.text}\u200B` });
+    expect(codes(validateDraft(settings, [FIRMWARE]))).not.toContain('SCRIPT_HIDDEN_CHAR');
   });
 });

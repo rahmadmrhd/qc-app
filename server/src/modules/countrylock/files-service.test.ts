@@ -1,8 +1,13 @@
 import { beforeEach, describe, expect, test } from 'bun:test';
+import { seedClFile } from '@server-test/countrylock-files';
 import { settingsV1Json, settingsV2Json } from '@server-test/countrylock-settings';
 import { brandIdOf, seedBrand } from '@server-test/item-fixtures';
 import { createTestEnv, type TestEnv } from '@server-test/test-env';
-import { CL_FILES_MAX } from '@shared/countrylock-bundle';
+import {
+  CL_FILES_MAX,
+  CL_NAME_MESSAGE,
+  CL_SETTINGS_FOLDER_MESSAGE,
+} from '@shared/countrylock-bundle';
 import {
   clFileHistory,
   getClFile,
@@ -242,7 +247,7 @@ describe('saveClFile', () => {
     expect(error.code).toBe('VALIDATION');
   });
 
-  test('jalur bentrok berkas-lawan-folder dengan berkas hidup lain ditolak, tak peka huruf besar/kecil; berkas terhapus tak menghalangi', async () => {
+  test('jalur bentrok berkas-lawan-folder ditolak, tak peka huruf besar/kecil; folder tetap menghalangi setelah isinya dihapus, berkas terhapus tidak', async () => {
     const file = await save({ path: 'os/boot.cfg' });
     for (const path of ['os', 'OS', 'os/boot.cfg/dalam.rsc', 'Os/BOOT.cfg/x']) {
       const error = await errorOf(save({ path }));
@@ -258,7 +263,11 @@ describe('saveClFile', () => {
       { id: (await listClFiles(env)).find((entry) => entry.path === 'os/lain.cfg')?.id ?? '' },
       ACTOR,
     );
-    expect((await save({ path: 'os' })).headRev).toBe(1);
+    // Folder `os` tersimpan dan tidak hilang bersama isinya (spek 2026-12-04 §7.1).
+    expect((await errorOf(save({ path: 'os' }))).code).toBe('VALIDATION');
+    const solo = await save({ path: 'solo' });
+    await removeClFile(env, { id: solo.id }, ACTOR);
+    expect((await save({ path: 'solo/isi.cfg' })).headRev).toBe(1);
   });
 
   test('remove lalu simpan path sama membuat berkas baru (id beda), revisi lama tetap', async () => {
@@ -343,5 +352,122 @@ describe('saveClFile', () => {
     expect(list.map((row) => row.path)).toEqual(['a.rsc', 'b.rsc']);
     expect(list.map((row) => row.size)).toEqual([1, 2]);
     expect(list[0]?.sha256).toMatch(/^[0-9a-f]{64}$/);
+  });
+});
+
+describe('aturan nama berkas baru (spek 2026-12-04 §5)', () => {
+  test('berkas baru bernama "a b.rsc" ditolak VALIDATION pada field path', async () => {
+    const failure = (await errorOf(save({ path: 'a b.rsc' }))) as Failure & {
+      fields?: Record<string, string>;
+    };
+    expect(failure.code).toBe('VALIDATION');
+    expect(failure.fields?.path).toBe(CL_NAME_MESSAGE);
+    expect((await errorOf(save({ path: 'dir x/a.rsc' }))).code).toBe('VALIDATION');
+    expect(await listClFiles(env)).toEqual([]);
+  });
+
+  test('berkas lama yang namanya melanggar masih bisa disimpan ulang isinya', async () => {
+    const id = await seedClFile(env, { path: 'a b.rsc', role: 'script', text: 'lama' });
+    const saved = await save({ path: 'a b.rsc', text: 'baru', baseSeq: 1 });
+    expect(saved).toMatchObject({ id, headRev: 2, text: 'baru' });
+  });
+});
+
+describe('berkas yang ditolak (spek 2026-12-04 §7.8)', () => {
+  test('berkas teks BARU bernama gambar ditolak VALIDATION, di area mana pun', async () => {
+    for (const [path, role] of [
+      ['hotspot/logo.png', 'router'],
+      ['foto.JPG', 'script'],
+    ] as const) {
+      const error = await errorOf(save({ path, role }));
+      expect(error.code).toBe('VALIDATION');
+      expect(error.message).toStartWith('Berkas ditolak: berkas gambar .');
+    }
+    expect(await listClFiles(env)).toEqual([]);
+  });
+
+  test('isi yang dikenali sebagai PDF ditolak, sebagai berkas baru maupun revisi baru', async () => {
+    const fresh = await errorOf(save({ path: 'baru.cfg', text: '%PDF-1.7\n' }));
+    expect(fresh.message).toBe('Berkas ditolak: isinya PDF');
+    const first = await save({ path: 'a.rsc', text: 'satu' });
+    const next = await errorOf(save({ path: 'a.rsc', text: '%PDF-1.7\n', baseSeq: 1 }));
+    expect(next.code).toBe('VALIDATION');
+    expect(await clFileHistory(env, { id: first.id })).toHaveLength(1);
+    expect(await listClFiles(env)).toHaveLength(1);
+  });
+
+  test('berkas lama yang namanya terlarang tetap terbaca dan isinya tetap bisa diubah', async () => {
+    const id = await seedClFile(env, { path: 'hotspot/logo.png', role: 'router', text: 'lama' });
+    expect((await getClFile(env, { id })).text).toBe('lama');
+    const saved = await save({
+      path: 'hotspot/logo.png',
+      role: 'router',
+      text: 'baru',
+      baseSeq: 1,
+    });
+    expect(saved).toMatchObject({ id, headRev: 2, text: 'baru' });
+  });
+
+  test('berkas baru di bawah jalur settings.json ditolak walau settings.json belum ada', async () => {
+    const error = await errorOf(save({ path: 'Settings.json/x.cfg', role: 'router' }));
+    expect(error.code).toBe('VALIDATION');
+    expect(error.message).toBe(CL_SETTINGS_FOLDER_MESSAGE);
+    expect(await listClFiles(env)).toEqual([]);
+  });
+});
+
+describe('karakter tersembunyi (spek 2026-12-04 §7.10)', () => {
+  const HIDDEN = ':put 1\n:put \u202E2';
+  const MESSAGE = 'Baris 2 memuat karakter tersembunyi';
+
+  test('skrip dan teks router yang memuatnya ditolak dengan nomor barisnya', async () => {
+    for (const [path, role] of [
+      ['a.rsc', 'script'],
+      ['os/a.cfg', 'router'],
+    ] as const) {
+      expect(await errorOf(save({ path, role, text: HIDDEN }))).toMatchObject({
+        code: 'VALIDATION',
+        message: MESSAGE,
+      });
+    }
+    await save({ path: 'b.rsc', text: 'bersih' });
+    expect((await errorOf(save({ path: 'b.rsc', text: HIDDEN, baseSeq: 1 }))).message).toBe(
+      MESSAGE,
+    );
+    // BOM di awal bukan karakter tersembunyi.
+    expect((await save({ path: 'os/bom.cfg', role: 'router', text: '\uFEFFa' })).headRev).toBe(1);
+  });
+
+  test('revisi lama yang memuatnya tetap dapat dikembalikan', async () => {
+    const id = await seedClFile(env, { path: 'lama.rsc', role: 'script', text: HIDDEN });
+    await save({ path: 'lama.rsc', text: 'bersih', baseSeq: 1 });
+    const reverted = await revertClFile(env, { id, seq: 1, baseSeq: 2 }, ACTOR);
+    expect(reverted.text).toBe(HIDDEN);
+  });
+});
+
+describe('BOM skrip Komputer dibuang di server (spek 2026-12-04 §7.10)', () => {
+  const BOM = '\uFEFF';
+
+  test('disimpan tanpa BOM; simpan ulang dengan BOM bukan revisi baru', async () => {
+    const saved = await save({ path: 'a.rsc', text: `${BOM}:put 1` });
+    expect(saved.text).toBe(':put 1');
+    expect(saved.size).toBe(6);
+    const again = await save({ path: 'a.rsc', text: `${BOM}:put 1`, baseSeq: 1 });
+    expect(again.headRev).toBe(1);
+    const next = await save({ path: 'a.rsc', text: `${BOM}:put 2`, baseSeq: 1 });
+    expect(next).toMatchObject({ headRev: 2, text: ':put 2' });
+  });
+
+  test('"Kembalikan revisi" lama ber-BOM tidak mengembalikan BOM-nya', async () => {
+    const id = await seedClFile(env, { path: 'lama.rsc', role: 'script', text: `${BOM}:put 1` });
+    await save({ path: 'lama.rsc', text: ':put 2', baseSeq: 1 });
+    const reverted = await revertClFile(env, { id, seq: 1, baseSeq: 2 }, ACTOR);
+    expect(reverted).toMatchObject({ headRev: 3, text: ':put 1', size: 6 });
+  });
+
+  test('berkas teks Router jump mempertahankan BOM', async () => {
+    const saved = await save({ path: 'a.cfg', role: 'router', text: `${BOM}x` });
+    expect(saved.text).toBe(`${BOM}x`);
   });
 });

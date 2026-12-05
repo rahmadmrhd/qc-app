@@ -17,29 +17,28 @@ const FORM_ID = 'cl-binary-upload-form';
 export interface BinaryUploadDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  /** Jalur tetap (unggah versi baru berkas yang ada); kosong = nama dari pengguna (berkas baru). */
-  fixedPath?: string;
-  /** Awalan folder untuk berkas baru ('' = akar); diabaikan bila `fixedPath` ada. */
-  folder?: string;
-  /** Judul dialog; bawaan menurut `fixedPath`. */
-  title?: string;
+  /** Berkas yang diganti isinya; `null` selama dialog tertutup. */
+  target: Pick<ClFileDto, 'id' | 'path' | 'headRev'> | null;
   onUploaded: (file: ClFileDto) => void;
 }
 
 /**
- * Dialog unggah berkas biner router (firmware, `.npk`, `.cfg`): pilih berkas (jenis apa pun, maks. 64 MB), nama jalur di
- * bundel, lalu unggah bertahap dengan kemajuan. Menutup dialog saat berjalan membatalkan unggahan.
+ * Dialog "Ganti berkas" biner router (firmware, `.npk`, `.cfg`): versi baru berkas yang sudah ada (jenis apa pun, maks.
+ * 64 MB), diunggah bertahap dengan kemajuan. Menutup dialog saat berjalan membatalkan unggahan. Berkas BARU diunggah
+ * lewat `UploadDialog`.
  */
 export function BinaryUploadDialog({
   open,
   onOpenChange,
-  fixedPath,
-  folder = '',
-  title,
+  target,
   onUploaded,
 }: BinaryUploadDialogProps) {
-  const prefix = folder === '' ? '' : `${folder.replace(/\/+$/, '')}/`;
-  const [path, setPath] = useState(fixedPath ?? prefix);
+  // Berkas dan revisi yang terlihat saat dialog dibuka: perubahan sesudahnya membuat unggahan ditolak, bukan ditimpa.
+  // Isi terakhir dipertahankan selama animasi menutup.
+  const [seen, setSeen] = useState({ open, target });
+  if (open !== seen.open) setSeen({ open, target: open ? target : seen.target });
+  const replaced = seen.target;
+  const fixedPath = replaced?.path ?? '';
   const [file, setFile] = useState<File | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [progress, setProgress] = useState<number | null>(null);
@@ -50,14 +49,13 @@ export function BinaryUploadDialog({
   // Dialog dibuka ulang = isian bersih.
   useEffect(() => {
     if (open) {
-      setPath(fixedPath ?? prefix);
       setFile(null);
       setError(null);
       setProgress(null);
     } else {
       controller.current?.abort();
     }
-  }, [open, fixedPath, prefix]);
+  }, [open]);
 
   const pick = (files: File[]) => {
     const picked = files[0];
@@ -72,16 +70,13 @@ export function BinaryUploadDialog({
       return;
     }
     setFile(picked);
-    if (fixedPath === undefined && (path.trim() === '' || path === prefix)) {
-      setPath(`${prefix}${picked.name}`);
-    }
   };
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     if (uploading) return;
-    const target = (fixedPath ?? path).trim();
-    const pathProblem = validateClPath(target);
+    // Versi baru berkas yang ada boleh bernama lama, jadi cukup aturan jalur dasar (bukan aturan nama baru).
+    const pathProblem = validateClPath(fixedPath);
     if (pathProblem !== null) {
       setError(pathProblem);
       return;
@@ -95,8 +90,9 @@ export function BinaryUploadDialog({
     const abort = new AbortController();
     controller.current = abort;
     try {
-      const saved = await uploadBinary(file, target, {
+      const saved = await uploadBinary(file, fixedPath, {
         signal: abort.signal,
+        ...(replaced === null ? {} : { replaceFileId: replaced.id, baseSeq: replaced.headRev }),
         onProgress: (sent, total) => setProgress(Math.round((sent / total) * 100)),
       });
       // Cache daftar/riwayat/draf disegarkan apa pun yang terjadi: berkasnya sudah ada di server.
@@ -122,25 +118,15 @@ export function BinaryUploadDialog({
       open={open}
       onOpenChange={onOpenChange}
       formId={FORM_ID}
-      title={title ?? (fixedPath === undefined ? 'Unggah berkas biner' : 'Ganti berkas')}
+      title="Ganti berkas"
       description="Berkas diunggah ke Drive dan diteruskan ke router jump saat inject. Maksimal 64 MB."
       submitting={uploading}
       submitLabel="Unggah"
     >
       <form id={FORM_ID} onSubmit={(event) => void submit(event)} className="space-y-4">
         <div className="space-y-1.5">
-          <Label htmlFor="cl-upload-path" required>
-            Nama berkas di bundel
-          </Label>
-          <Input
-            id="cl-upload-path"
-            value={fixedPath ?? path}
-            disabled={fixedPath !== undefined || uploading}
-            required
-            aria-required="true"
-            placeholder="mis. firmware/system.npk"
-            onChange={(event) => setPath(event.target.value)}
-          />
+          <Label htmlFor="cl-upload-path">Nama berkas di bundel</Label>
+          <Input id="cl-upload-path" value={fixedPath} disabled />
         </div>
         <div className="space-y-1.5">
           <Label>Berkas</Label>

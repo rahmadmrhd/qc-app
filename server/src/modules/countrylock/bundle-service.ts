@@ -21,6 +21,8 @@ import {
   type ClManifest,
   type ClPreviousBundle,
   canonicalHashInput,
+  hiddenCharLine,
+  hiddenCharMessage,
   parseSettingsFile,
   pathKey,
   readRouterNetwork,
@@ -31,6 +33,8 @@ import { toFileDto } from './files-service';
 import { listClFirmwares } from './firmware-service';
 import { sha256Hex } from './hash';
 import {
+  bundleFileIds,
+  bundleFilesWithoutId,
   bundleSettingsText,
   type ClBundleRecord,
   type ClRole,
@@ -45,6 +49,9 @@ import {
   listLiveFilesWithText,
   liveBrandNames,
   reserveBundleNumber,
+  revisionsAtPathKeys,
+  revisionText,
+  setBundleFileIdStmt,
 } from './repo';
 
 /** `minApp` fase 1; dinaikkan hanya bila `schema` manifest naik. */
@@ -52,6 +59,7 @@ const MIN_APP = '0.0.0';
 const NOTE_MAX = 200;
 const PUBLISH_ATTEMPTS = 4;
 const LIST_LIMIT = 100;
+const BACKFILL_CHUNK = 200;
 const STALE_MESSAGE =
   'Draf atau daftar bundel berubah saat diterbitkan. Muat ulang lalu coba lagi.';
 const MANIFEST_SCHEMA = 2;
@@ -98,6 +106,8 @@ interface DraftComputation {
   dto: ClDraftDto;
   fingerprint: DraftFingerprint;
   manifestFiles: ClManifest['files'];
+  /** Jalur -> id berkas; disimpan di `cl_bundle_files`, TIDAK di manifest (kontrak unduhan desktop dan dasar hash). */
+  fileIds: Map<string, string>;
   manifestFirmwares: ManifestFirmware[];
   hasErrors: boolean;
 }
@@ -231,6 +241,7 @@ async function computeDraft(env: Env): Promise<DraftComputation> {
   return {
     fingerprint,
     manifestFiles,
+    fileIds: new Map(heads.map(({ file }) => [file.path, file.id])),
     manifestFirmwares,
     hasErrors: issues.some((issue) => issue.severity === 'error'),
     dto: {
@@ -289,11 +300,57 @@ export async function clBundleDetail(
     label: entry.label ?? '',
     scriptPath: entry.scriptPath ?? null,
   }));
+  const ids = await bundleFileIds(env.DB, record.id);
   return {
     ...toBundleDto(record, manifest.files.length),
-    files: manifest.files,
+    files: manifest.files.map((file) => {
+      const fileId = ids.get(file.path);
+      return fileId === undefined ? file : { ...file, fileId };
+    }),
     firmwares,
   };
+}
+
+/**
+ * Mengisi `file_id` baris bundel yang terbit sebelum kolom itu ada (atau diterbitkan image lama setelah pengembalian).
+ * Calon = berkas berjalur persis sama yang punya revisi ber-sha256 sama dan dibuat tidak lebih baru dari bundelnya (yang
+ * lebih baru pasti bukan isinya, mis. berkas pengganti di jalur yang ditinggalkan); diisi hanya bila calonnya tepat satu.
+ * Idempoten; dipanggil saat server start.
+ */
+export async function backfillBundleFileIds(env: Env): Promise<{ updated: number }> {
+  const rows = await bundleFilesWithoutId(env.DB);
+  const keys = [...new Set(rows.map((row) => pathKey(row.path)))];
+  const contentOf = (entry: { path: string; sha256: string }) => `${entry.sha256} ${entry.path}`;
+  const revisions = new Map<string, { fileId: string; createdAt: string }[]>();
+  for (let start = 0; start < keys.length; start += BACKFILL_CHUNK) {
+    for (const entry of await revisionsAtPathKeys(
+      env.DB,
+      keys.slice(start, start + BACKFILL_CHUNK),
+    )) {
+      const key = contentOf(entry);
+      const list = revisions.get(key) ?? [];
+      list.push(entry);
+      revisions.set(key, list);
+    }
+  }
+  const found = rows.flatMap((row) => {
+    const ids = new Set(
+      (revisions.get(contentOf(row)) ?? [])
+        .filter((entry) => entry.createdAt <= row.publishedAt)
+        .map((entry) => entry.fileId),
+    );
+    const [fileId] = ids;
+    if (ids.size !== 1 || fileId === undefined) return [];
+    return [{ bundleId: row.bundleId, path: row.path, fileId }];
+  });
+  for (let start = 0; start < found.length; start += BACKFILL_CHUNK) {
+    await env.DB.batch(
+      found
+        .slice(start, start + BACKFILL_CHUNK)
+        .map((target) => setBundleFileIdStmt(env.DB, target)),
+    );
+  }
+  return { updated: found.length };
 }
 
 /** Kegagalan tulis yang aman diulang setelah memuat ulang keadaan: penjaga CAS, deadlock, atau nomor bundel bentrok. */
@@ -309,6 +366,7 @@ function isRetryableBundleError(error: unknown): boolean {
 interface BundleWrite {
   action: 'countrylock.publish' | 'countrylock.reactivate';
   manifest: Omit<ClManifest, 'number'>;
+  fileIds: ReadonlyMap<string, string>;
   note: string;
   sourceNumber: number | null;
   guard: ReturnType<typeof draftGuardStmts>;
@@ -336,7 +394,11 @@ async function writeBundle(env: Env, plan: BundleWrite, actor: ActorRef): Promis
     ...plan.guard,
     ...numberStatements,
     insertBundleStmt(env.DB, record),
-    insertBundleFilesStmt(env.DB, record.id, manifest.files),
+    insertBundleFilesStmt(
+      env.DB,
+      record.id,
+      manifest.files.map((file) => ({ ...file, fileId: plan.fileIds.get(file.path) })),
+    ),
     writeAudit(env.DB, {
       ts: now,
       actor: actor.email,
@@ -391,6 +453,7 @@ export async function publishClBundle(
             files: draft.manifestFiles,
             firmwares: draft.manifestFirmwares,
           },
+          fileIds: draft.fileIds,
           note: input.note,
           sourceNumber: null,
           guard: draftGuardStmts(env.DB, draft.fingerprint),
@@ -403,6 +466,16 @@ export async function publishClBundle(
     }
   }
   throw staleError(STALE_MESSAGE);
+}
+
+/** Menolak (`CONFLICT`) bundel yang skripnya memuat karakter tersembunyi, dengan menyebut berkas dan barisnya. */
+async function assertScriptsWithoutHiddenChars(env: Env, manifest: ClManifest): Promise<void> {
+  for (const file of manifest.files) {
+    if (file.role !== 'script') continue;
+    const text = await revisionText(env.DB, file.sha256);
+    const line = text === null ? null : hiddenCharLine(text);
+    if (line !== null) throw appError('CONFLICT', `${file.path}: ${hiddenCharMessage(line)}`);
+  }
 }
 
 /**
@@ -422,6 +495,8 @@ export async function reactivateClBundle(
   if ((sourceManifest.schema as number) !== MANIFEST_SCHEMA) {
     throw appError('CONFLICT', LEGACY_SCHEMA_MESSAGE);
   }
+  await assertScriptsWithoutHiddenChars(env, sourceManifest);
+  const sourceFileIds = await bundleFileIds(env.DB, source.id);
   for (let attempt = 0; attempt < PUBLISH_ATTEMPTS; attempt++) {
     const reserved = await reserveBundleNumber(env.DB);
     const latest = await latestBundle(env.DB);
@@ -449,6 +524,7 @@ export async function reactivateClBundle(
             files: sourceManifest.files,
             firmwares: sourceManifest.firmwares,
           },
+          fileIds: sourceFileIds,
           note: input.note,
           sourceNumber: source.number,
           guard: [],

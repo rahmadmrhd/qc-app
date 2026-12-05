@@ -845,6 +845,10 @@ export const API_ROUTES: { [M in ApiId]: ApiRouteDef } = {
   'dashboardReports.remove': { verb: 'DELETE', path: '/dashboard-reports/{id}' },
   'dashboardReports.sendTest': { verb: 'POST', path: '/dashboard-reports/{id}/send-test' },
   'dashboardReports.preview': { verb: 'GET', path: '/dashboard-reports/{id}/preview' },
+  'clOps.preview': { verb: 'POST', path: '/countrylock/operations/preview' },
+  'clOps.apply': { verb: 'POST', path: '/countrylock/operations' },
+  'clFolders.list': { verb: 'GET', path: '/countrylock/folders' },
+  'clFolders.create': { verb: 'POST', path: '/countrylock/folders', status: 201 },
   'clFiles.list': { verb: 'GET', path: '/countrylock/files' },
   'clFiles.save': {
     verb: 'PUT',
