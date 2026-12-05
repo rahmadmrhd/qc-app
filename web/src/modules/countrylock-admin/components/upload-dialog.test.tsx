@@ -947,6 +947,23 @@ describe('UploadDialog: Dilewati dan menutup sendiri', () => {
     expect(paths(dialog)).not.toContain('a.cfg');
   });
 
+  test('folder baru yang isinya hanya baris Dilewati ikut dibuat pada Simpan yang sama', async () => {
+    // Jalurnya sudah dipakai berkas router, jadi baris di area Komputer ini hanya bisa dilewati.
+    files = [file('1', 'folder-baru/a.rsc')];
+    const dialog = await open({ area: 'computer' });
+    await userEvent.click(await within(dialog).findByRole('button', { name: 'Folder baru' }));
+    await userEvent.click(within(dialog).getByRole('button', { name: 'OK' }));
+    await userEvent.upload(inputs(dialog, true)[0] as HTMLElement, [inFolder('folder-baru/a.rsc')]);
+    await pickFiles(dialog, [text('b.rsc')]);
+    await waitFor(() => expect(saveButton(dialog).textContent).toBe('Simpan 1 berkas'));
+    await userEvent.click(saveButton(dialog));
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+    expect(calls('clFolders.create').map((call) => call[1])).toEqual([
+      { area: 'computer', path: 'folder-baru' },
+    ]);
+    expect(announced).toHaveBeenLastCalledWith('1 berkas dan 1 folder tersimpan');
+  });
+
   test('baris bermasalah menahan penutupan', async () => {
     const dialog = await open({ area: 'computer' });
     await pickFiles(dialog, [text('a.rsc'), binary('os.npk')]);

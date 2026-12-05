@@ -588,16 +588,22 @@ function UploadSession({
     setEditing(null);
     // Baris yang dilewati keluar dari daftar saat Simpan ditekan (spek 2026-12-05 §5.5). Baris gagal yang jadi bentrok
     // sesudah daftar diambil ulang belum "dilewati" selama pengunggah tidak memilih Lewati sendiri (§5.6).
-    commit({
+    const kept: UploadStage = {
       ...stageRef.current,
       items: stageRef.current.items.filter(
         (item) =>
           plan.get(item.id)?.action !== 'skip' ||
           (runs.get(item.id)?.status === 'failed' && item.resolve !== 'skip'),
       ),
-    });
+    };
+    commit(kept);
     // Yang sudah tersimpan, termasuk dari putaran sebelumnya.
     const saved = new Set([...runs].filter(([, run]) => run.status === 'done').map(([key]) => key));
+    // Dihitung dari susunan sesudah baris dilewati keluar: folder baru yang isinya hanya baris itu kini kosong dan
+    // ikut dibuat.
+    const emptied = emptyNewFolders(kept, allFiles, allFolders, area, plan).filter(
+      (folder) => folder.reason === '' && !saved.has(folderRunKey(folder.path)),
+    );
     // Rencana dipakai apa adanya untuk seluruh putaran: nama tujuan sudah dibagi tanpa saling bertabrakan.
     let broken = false;
     for (const item of queue) {
@@ -619,7 +625,7 @@ function UploadSession({
         setRun(item.id, { status: 'failed', note: `Gagal: ${describeError(error)}` });
       }
     }
-    for (const folder of folderQueue) {
+    for (const folder of emptied) {
       if (controller.signal.aborted) break;
       if (await saveFolder(folder, controller.signal)) saved.add(folderRunKey(folder.path));
       else broken = true;
