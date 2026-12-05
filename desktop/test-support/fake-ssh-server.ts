@@ -1,7 +1,7 @@
-// Server SSH palsu untuk tes (bukan produk): meniru cukup banyak perilaku `exec` dan shell
-// interaktif BusyBox/dropbear dan RouterOS agar eksekutor inject dan harness spike dapat dites tanpa
-// perangkat nyata. Perilaku `exec` mengikuti uji perangkat nyata (spek 2026-12-05 §3); asumsi tiruan
-// lain dapat meleset dari perangkat sungguhan, dan spike di perangkat nyata yang menentukan.
+// Server SSH palsu untuk tes (bukan produk): meniru cukup banyak perilaku `exec` BusyBox/dropbear dan
+// RouterOS (serta SFTP) agar eksekutor inject dan harness spike dapat dites tanpa perangkat nyata. Perilaku
+// `exec` mengikuti uji perangkat nyata (spek 2026-12-05 §3); asumsi tiruan lain dapat meleset dari
+// perangkat sungguhan, dan spike di perangkat nyata yang menentukan. Permintaan shell ditolak.
 
 import { generateKeyPairSync } from 'node:crypto';
 import { Server, type ServerChannel, type SFTPWrapper, utils } from 'ssh2';
@@ -27,13 +27,6 @@ export interface FakeSshServerOptions {
   username: string;
   password: string;
   shell: FakeShell;
-  /** Dipanggil untuk tiap baris masukan yang DITERIMA (termasuk baris penanda), saat diterima. */
-  onLine?(line: string): void;
-  /**
-   * Putuskan koneksi tepat setelah baris skrip ke-N diterima (baris penanda tidak dihitung;
-   * echo baris itu sudah terkirim). 0 = putus segera setelah shell dibuka, tanpa keluaran apa pun.
-   */
-  dropAfterLine?: number;
   /** Jenis kunci host (bawaan 'rsa'). */
   hostKeyType?: FakeHostKeyType;
   /** RouterOS: keluaran `/system device-mode print` dan apakah `/import` diblokir (spike T9). */
@@ -46,26 +39,6 @@ export interface FakeSshServerOptions {
   onExec?(command: string): void;
   /** Seperti `onExec`, beserta apakah sesi itu meminta terminal (pty). */
   onExecRequest?(info: { command: string; ptyRequested: boolean }): void;
-  /** Simulasi konsol yang menggambar ulang ketikan: echo tiap baris tampil dua kali. */
-  echoTwice?: boolean;
-  /** Teks yang dikirim segera setelah shell dibuka (banner/prompt; perangkat nyata selalu punya). */
-  banner?: string;
-  /** Tunda pembukaan shell (ms): perangkat yang lambat menyiapkan pty/banner. */
-  shellOpenDelayMs?: number;
-  /** Permintaan shell tak pernah dibalas (diterima pun ditolak pun tidak): perangkat yang macet. */
-  ignoreShell?: boolean;
-  /** Dipanggil saat permintaan shell tiba. */
-  onShellRequest?(): void;
-  /**
-   * Bungkus echo baris SKRIP (bukan penanda) dengan `\r\n` tiap N karakter, seperti terminal lebar
-   * terbatas; menguji penyamaran sandi yang terbelah baris.
-   */
-  wrapEchoAt?: number;
-  /**
-   * Kirim echo baris SKRIP dalam potongan N karakter dengan jeda antar potongan (tiap potongan
-   * tiba sebagai peristiwa data terpisah); menguji penyamaran sandi yang terbelah antar potongan.
-   */
-  echoChunkSize?: number;
   /** BusyBox: sumber berkas untuk `scp <u>@<h>:<jauh> <lokal>`; undefined = berkas tak ada. */
   scpSource?(remotePath: string): Buffer | undefined;
 }
@@ -76,7 +49,7 @@ export interface FakeSshServer {
   hostKeyBase64: string;
   /** Berkas yang diunggah lewat SFTP (kunci = jalur SFTP, mis. `/temp/x.rsc`). */
   files: Map<string, Buffer>;
-  /** Berkas lokal shell BusyBox hasil `scp` (kunci = jalur lokal). */
+  /** Berkas pada perangkat BusyBox, mis. hasil `scp` (kunci = jalur). */
   localFiles: Map<string, Buffer>;
   /** Jumlah sambungan klien yang masih terbuka. */
   openConnections(): number;
@@ -115,59 +88,27 @@ function hostKeyFor(type: FakeHostKeyType): HostKey {
   return entry;
 }
 
-const SENTINEL_LINE = /^(echo|:put) __QC_INJECT_[0-9a-f]{8}__$/;
-
-function delay(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
-interface ExecContext {
-  shell: FakeShell;
-  localFiles: Map<string, Buffer>;
-  scpSource: FakeSshServerOptions['scpSource'];
-}
-
-/** Eksekusi satu baris pada shell tiruan; mengembalikan keluaran (tanpa echo ketikan). */
-async function execute(ctx: ExecContext, line: string): Promise<string> {
-  // `sleep <ms>`: perintah lama yang menahan shell; tipikal `scp`/`fwupdate` pada perangkat nyata.
-  const sleep = /^sleep (\d+)$/.exec(line);
-  if (sleep) {
-    await delay(Number(sleep[1]));
-    return '';
-  }
-  // RouterOS: `:delay 2s` / `:delay 500ms` menahan skrip (sintaks perangkat nyata).
-  const routerDelay = ctx.shell === 'routeros' ? /^:delay (\d+)(ms|s)?$/.exec(line) : null;
-  if (routerDelay) {
-    await delay(Number(routerDelay[1]) * (routerDelay[2] === 'ms' ? 1 : 1000));
-    return '';
-  }
-  if (ctx.shell === 'busybox') {
-    const echo = /^echo (.*)$/.exec(line);
-    if (echo) return `${echo[1]}\r\n`;
-    const scp = /^scp \S+@\S+:(\S+) (\S+)$/.exec(line);
-    if (scp) {
-      const data = ctx.scpSource?.(scp[1] as string);
-      if (!data) return `scp: ${scp[1]}: No such file or directory\r\n`;
-      ctx.localFiles.set(scp[2] as string, data);
-      return '';
-    }
-    const wc = /^wc -c < (\S+)$/.exec(line);
-    if (wc) {
-      const data = ctx.localFiles.get(wc[1] as string);
-      return data ? `${data.length}\r\n` : `sh: can't open '${wc[1]}'\r\n`;
-    }
-    const rm = /^rm -f (\S+)$/.exec(line);
-    if (rm) ctx.localFiles.delete(rm[1] as string);
+/** Keluaran satu perintah RouterOS pada `exec` baru (tanpa variabel dari `exec` sebelumnya). */
+async function routerOsLine(line: string): Promise<string> {
+  // `:delay 2s` / `:delay 500ms` menahan perintah (sintaks perangkat nyata).
+  const wait = /^:delay (\d+)(ms|s)?$/.exec(line);
+  if (wait) {
+    const ms = Number(wait[1]) * (wait[2] === 'ms' ? 1 : 1000);
+    await new Promise((resolve) => setTimeout(resolve, ms).unref());
     return '';
   }
   const put = /^:put (.*)$/.exec(line);
-  if (put) return `${put[1]}\r\n`;
+  if (put) {
+    const value = put[1] as string;
+    if (/^\$\w+$/.test(value)) return '\r\n';
+    return `${/^"(.*)"$/.exec(value)?.[1] ?? value}\r\n`;
+  }
   if (line.startsWith(':') || line.startsWith('/')) return '';
   const word = line.split(/\s+/)[0] ?? '';
   return `bad command name ${word} (line 1 column 1)\r\n`;
 }
 
-/** Perintah satu-kali (exec-channel) RouterOS yang dipakai harness spike. */
+/** Perintah RouterOS tanpa penanda yang dipakai harness spike (`device-mode`, `/import`). */
 function execRouterOs(
   opts: FakeSshServerOptions,
   files: Map<string, Buffer>,
@@ -194,28 +135,18 @@ const MARKED_COMMAND = /^([\s\S]*); :put "(__QC_INJECT_[0-9a-f]{8}__)"$/;
 const ROUTER_ERROR =
   /^(bad command name|syntax error|expected end of command|failure:|no such item)/;
 
-/** Keluaran satu perintah RouterOS pada `exec` baru (tanpa variabel dari `exec` sebelumnya). */
-async function routerOsLine(ctx: ExecContext, line: string): Promise<string> {
-  const put = /^:put (.*)$/.exec(line);
-  if (!put) return execute(ctx, line);
-  const value = put[1] as string;
-  if (/^\$\w+$/.test(value)) return '\r\n';
-  return `${/^"(.*)"$/.exec(value)?.[1] ?? value}\r\n`;
-}
-
 /**
  * Emulasi bawaan `exec` RouterOS (spek 2026-12-05 §3.1): kode keluar selalu 0 dan galat hanya berupa
  * teks. Pada `<perintah>; :put "<penanda>"`, penanda tampil hanya bila perintahnya berhasil.
  */
 async function routerOsExec(
-  ctx: ExecContext,
   opts: FakeSshServerOptions,
   files: Map<string, Buffer>,
   command: string,
 ): Promise<FakeExecResult> {
   const marked = MARKED_COMMAND.exec(command);
   if (!marked) return { stdout: execRouterOs(opts, files, command) };
-  const output = await routerOsLine(ctx, marked[1] as string);
+  const output = await routerOsLine(marked[1] as string);
   return { stdout: ROUTER_ERROR.test(output) ? output : `${output}${marked[2]}\r\n` };
 }
 
@@ -332,7 +263,7 @@ export function startFakeSshServer(opts: FakeSshServerOptions): Promise<FakeSshS
   const hostKey = hostKeyFor(opts.hostKeyType ?? 'rsa');
   const files = new Map<string, Buffer>();
   const localFiles = new Map<string, Buffer>();
-  const execContext: ExecContext = { shell: opts.shell, localFiles, scpSource: opts.scpSource };
+  const busybox = { localFiles, scpSource: opts.scpSource };
   const connections = new Set<{ end(): void }>();
   let ptyCount = 0;
 
@@ -342,8 +273,8 @@ export function startFakeSshServer(opts: FakeSshServerOptions): Promise<FakeSshS
     const mapped = opts.execMap?.[command];
     if (mapped !== undefined) return { stdout: mapped };
     return opts.shell === 'routeros'
-      ? routerOsExec(execContext, opts, files, command)
-      : runBusybox(execContext, command);
+      ? routerOsExec(opts, files, command)
+      : runBusybox(busybox, command);
   };
 
   const server = new Server({ hostKeys: [hostKey.pem] }, (conn) => {
@@ -370,13 +301,6 @@ export function startFakeSshServer(opts: FakeSshServerOptions): Promise<FakeSshS
           ptyCount += 1;
           accept?.();
         });
-        session.on('shell', (accept) => {
-          opts.onShellRequest?.();
-          if (opts.ignoreShell) return;
-          const open = () => runShell(accept(), () => conn.end());
-          if (opts.shellOpenDelayMs) setTimeout(open, opts.shellOpenDelayMs);
-          else open();
-        });
         session.on('exec', (accept, _reject, info) => {
           const stream = accept();
           const stdinClosed = new Promise<void>((resolve) => {
@@ -395,100 +319,6 @@ export function startFakeSshServer(opts: FakeSshServerOptions): Promise<FakeSshS
       });
     });
   });
-
-  function runShell(
-    stream: NodeJS.ReadWriteStream & { end(): void; writable: boolean },
-    hangUp: () => void,
-  ): void {
-    let dead = false;
-    // Semua tulisan lewat satu rantai agar urutan (echo, potongan berjeda, keluaran) terjaga.
-    let chain: Promise<void> = Promise.resolve();
-    const enqueue = (task: () => void | Promise<void>) => {
-      chain = chain.then(task);
-    };
-    const die = () => {
-      dead = true;
-    };
-    stream.on('close', die);
-    stream.on('error', die);
-    const send = (text: string) => {
-      enqueue(() => {
-        if (!dead && text) stream.write(text);
-      });
-    };
-    const sendInPieces = (text: string, size: number) => {
-      enqueue(async () => {
-        for (let at = 0; at < text.length && !dead; at += size) {
-          stream.write(text.slice(at, at + size));
-          await delay(25);
-        }
-      });
-    };
-    let halted = false;
-    const dropNow = () => {
-      halted = true;
-      enqueue(() => {
-        dead = true;
-        stream.end();
-        hangUp();
-      });
-    };
-    if (opts.banner) send(opts.banner);
-    if (opts.dropAfterLine === 0) {
-      dropNow();
-      return;
-    }
-    const echoOf = (line: string): string => {
-      const width = opts.wrapEchoAt;
-      if (!width || SENTINEL_LINE.test(line)) return `${line}\r\n`;
-      const chunks: string[] = [];
-      for (let at = 0; at < line.length; at += width) chunks.push(line.slice(at, at + width));
-      return `${chunks.join('\r\n')}\r\n`;
-    };
-
-    let inbuf = '';
-    let scriptLines = 0;
-    const queue: string[] = [];
-    let draining = false;
-
-    const drain = async () => {
-      if (draining) return;
-      draining = true;
-      while (!dead && !halted && queue.length > 0) {
-        const line = queue.shift() as string;
-        send(await execute(execContext, line));
-      }
-      draining = false;
-    };
-
-    stream.on('data', (chunk: Buffer) => {
-      inbuf += chunk.toString('utf8');
-      for (;;) {
-        const match = /[\r\n]/.exec(inbuf);
-        if (!match || dead || halted) break;
-        const line = inbuf.slice(0, match.index);
-        inbuf = inbuf.slice(match.index + 1);
-        if (line.trim() === '') continue;
-        // Echo pty: ketikan tampil segera, sebelum perintah dieksekusi.
-        if (opts.echoChunkSize && !SENTINEL_LINE.test(line)) {
-          sendInPieces(echoOf(line), opts.echoChunkSize);
-        } else {
-          send(echoOf(line));
-        }
-        if (opts.echoTwice) send(echoOf(line));
-        opts.onLine?.(line);
-        if (!SENTINEL_LINE.test(line)) {
-          scriptLines += 1;
-          if (opts.dropAfterLine === scriptLines) {
-            dropNow();
-            return;
-          }
-        }
-        queue.push(line);
-      }
-      void drain();
-    });
-  }
 
   return new Promise((resolve, reject) => {
     server.once('error', reject);

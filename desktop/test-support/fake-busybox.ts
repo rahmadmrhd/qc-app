@@ -1,4 +1,4 @@
-// `sh -c` mini untuk server SSH palsu (bukan produk): satu panggilan = satu `exec` tanpa terminal
+// Shell mini untuk server SSH palsu (bukan produk): satu panggilan = satu `exec` tanpa terminal
 // pada perangkat Ubiquiti (spek 2026-12-05 §3.2). Kode keluar akurat, galat di stderr, lingkungan
 // shell baru tiap `exec`, tetapi berkas terlihat antar `exec`. Cukup untuk skrip Ubiquiti contoh
 // dan harness spike; bukan shell lengkap (tanpa pipa, blok, atau `cd`).
