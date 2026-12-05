@@ -162,10 +162,10 @@ interface WantedFile {
 
 /** Dipanggil `downloadBlob` untuk satu berkas. */
 interface Tracker {
-  /** Posisi awal tiap percobaan (0 bila `.part` dibuang); hitungan "menunggu" mulai dari sini. */
+  /** Sisa unduhan sedang diperiksa di disk: tampil, tetapi tak dihitung "menunggu server". */
+  checking(received: number): void;
+  /** Posisi terbaru (awal percobaan, 0 bila `.part` dibuang, atau potongan data); hitungan "menunggu" mulai lagi. */
   at(received: number): void;
-  /** Potongan data diterima. */
-  data(received: number): void;
 }
 
 interface DownloadBoard {
@@ -241,13 +241,16 @@ function createDownloadBoard(
         }
         return found;
       };
-      const moved = (received: number): void => {
+      const set = (received: number, since: number): void => {
         const found = entry();
         found.received = received;
-        found.at = now();
+        found.at = since;
         changed();
       };
-      return { at: moved, data: moved };
+      return {
+        checking: (received) => set(received, Number.POSITIVE_INFINITY),
+        at: (received) => set(received, now()),
+      };
     },
     finished(file) {
       active.delete(file.sha256);
@@ -362,8 +365,9 @@ export function createBundleSync(deps: BundleSyncDeps): BundleSync {
       }
       // Sebelum menghitung hash `.part`: untuk sisa unduhan besar hitungan itu makan waktu, dan berkasnya harus sudah
       // tampil beserta byte-nya.
-      tracker.at(have);
+      tracker.checking(have);
       const hash = have > 0 ? await onDisk(() => hashOfFile(partPath)) : createHash('sha256');
+      tracker.at(have);
 
       if (have < size || size === 0) {
         const idle = new AbortController();
@@ -430,7 +434,7 @@ export function createBundleSync(deps: BundleSyncDeps): BundleSync {
                 }
                 fresh.update(value);
                 await onDisk(() => sink.write(value));
-                tracker.data(written);
+                tracker.at(written);
               }
             }
             completed = true;

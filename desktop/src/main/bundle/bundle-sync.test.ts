@@ -122,6 +122,7 @@ function setup(
     progressIntervalMs?: number;
     tickMs?: number;
     wrapStore?: (store: BundleStore) => BundleStore;
+    watch?: (status: BundleStatus) => void;
   } = {},
 ) {
   const calls: Call[] = [];
@@ -133,7 +134,10 @@ function setup(
     token: options.token === undefined ? TOKEN : options.token,
     appVersion: options.appVersion ?? '0.1.0',
     store,
-    onStatus: (status) => statuses.push(status),
+    onStatus: (status) => {
+      statuses.push(status);
+      options.watch?.(status);
+    },
     fetchImpl: (async (input: string | URL | Request, init?: RequestInit) => {
       const call: Call = {
         url: String(input),
@@ -953,6 +957,41 @@ describe('createBundleSync: kemajuan menurut ukuran (spek §9 butir 29)', () => 
       .find((f) => f.name === 'besar.bin');
     // Sudah tampil sebelum potongan pertama datang, dengan sisa unduhan lama.
     expect(first?.received).toBe(120_000);
+  });
+
+  test('waktu menghitung hash sisa unduhan tidak dihitung sebagai menunggu server', async () => {
+    let cut = true;
+    let jumped = false;
+    const served = large();
+    const base = server(served, (hash) =>
+      cut && hash === sha(BIG) ? { cutAt: 120_000, chunk: 60_000 } : {},
+    );
+    const big = (status: BundleStatus) =>
+      status.progress?.active?.find((f) => f.name === 'besar.bin');
+    const { sync, statuses } = setup(
+      async (url, call) => {
+        if (!cut && url.endsWith(sha(BIG))) await new Promise((resolve) => setTimeout(resolve, 40));
+        return base(url, call);
+      },
+      {
+        progressIntervalMs: 0,
+        tickMs: 5,
+        minIntervalMs: 0,
+        // Jam melompat tepat saat baris sisa unduhan pertama tampil, yaitu sebelum hash `.part` dihitung.
+        watch: (status) => {
+          if (!cut && !jumped && big(status)?.received === 120_000) {
+            jumped = true;
+            clock += 20_000;
+          }
+        },
+      },
+    );
+    expect((await sync.refresh()).state).toBe('error');
+    cut = false;
+    statuses.length = 0;
+    expect((await sync.refresh({ force: true })).state).toBe('ok');
+    expect(jumped).toBe(true);
+    expect(statuses.some((status) => big(status)?.stalled === true)).toBe(false);
   });
 
   test('server mengabaikan Range atau menjawab 416: hitungan kembali ke nol, tanpa tanda menunggu warisan', async () => {
