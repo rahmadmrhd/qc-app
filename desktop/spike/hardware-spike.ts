@@ -13,7 +13,8 @@
 //
 // Keamanan: kata sandi HANYA dari variabel lingkungan (SPIKE_ROUTER_PASSWORD, SPIKE_UBNT_PASSWORD,
 // SPIKE_TARGET_PASSWORD), tidak pernah dari argumen CLI, dan tidak pernah masuk laporan atau keluaran
-// (semuanya melewati maskSecrets).
+// (semuanya melewati maskSecrets). Pada `--run-script`, rahasia lain di keluaran perangkat hanya
+// tersamar bila ditulis sebagai `password=...` di skrip atau diberikan lewat SPIKE_EXTRA_SECRET*.
 
 import { randomBytes } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -567,6 +568,23 @@ export interface RunScriptEnv {
   scriptPath: string;
   driver: Brand;
   target: SpikeTarget;
+  /** Nilai lain yang harus disamarkan, dari variabel lingkungan `SPIKE_EXTRA_SECRET*`. */
+  extraSecrets: string[];
+}
+
+/** Satu rahasia per variabel, sehingga nilainya boleh memuat koma, spasi, atau tanda apa pun. */
+const EXTRA_SECRET_PREFIX = 'SPIKE_EXTRA_SECRET';
+const MASKING_LIMITS =
+  'Yang disamarkan HANYA sandi target, nilai password=... di skrip uji, dan nilai variabel lingkungan ' +
+  `${EXTRA_SECRET_PREFIX}* (satu rahasia per variabel, mis. ${EXTRA_SECRET_PREFIX}_2). Rahasia lain ` +
+  'TIDAK disamarkan: periksa keluaran sebelum disalin atau dibagikan.';
+
+function extraSecretsFrom(env: Readonly<Record<string, string | undefined>>): string[] {
+  return Object.keys(env)
+    .filter((name) => name.startsWith(EXTRA_SECRET_PREFIX))
+    .sort()
+    .map((name) => env[name] ?? '')
+    .filter((value) => value !== '');
 }
 
 /** Sandi yang tertulis di skrip uji (`password=...`), mentah dan tanpa escape, agar ikut disamarkan. */
@@ -597,23 +615,26 @@ function describeEnd(end: LineEnd): string {
 /**
  * Menjalankan skrip uji lewat pengirim produksi (batas waktunya juga bawaan produksi) dan mencetak per baris
  * nomor sumber, cara berakhir, penanda, dan lama, lalu hasil akhir. Keluaran perangkat ikut dicetak;
- * perintahnya sendiri tidak.
+ * perintahnya sendiri tidak. Keluaran diawali peringatan tentang batas penyamaran.
  */
 export async function runScript(
   options: {
     target: SpikeTarget;
     driver: Brand;
     script: string;
+    extraSecrets?: readonly string[];
     timeouts?: InjectOptions['timeouts'];
   },
   print: (line: string) => void,
 ): Promise<InjectOutcome> {
-  const { target, driver, script } = options;
-  const secrets = [
-    target.password,
-    ...secretForms(target.password),
-    ...passwordsInScript(script),
-  ].filter((secret) => secret !== '');
+  const { target, driver, script, extraSecrets = [] } = options;
+  // Tiap nilai juga disamarkan dalam bentuk sisipannya di skrip (escape dan kutip).
+  const secrets = [target.password, ...passwordsInScript(script), ...extraSecrets].flatMap(
+    secretForms,
+  );
+  print(
+    `PERINGATAN: skrip dijalankan apa adanya dan DAPAT MENGUBAH perangkat; keluaran perangkat dicetak. ${MASKING_LIMITS} (${extraSecrets.length} rahasia tambahan diterima.)`,
+  );
   const out = (line: string): void => print(maskSecrets(line, secrets));
   let last = '';
   const outcome = await runInjectDetailed({
@@ -662,7 +683,7 @@ export function gateVerdict(report: SpikeReport): { pass: boolean; reasons: stri
   return { pass: reasons.length === 0, reasons };
 }
 
-const USAGE = `Pemakaian (cek, tidak merusak):
+export const USAGE = `Pemakaian (cek, tidak merusak):
   bun run --cwd desktop spike -- --router <ip> --router-user <pengguna> [--router-port <port>]
       [--ubnt <ip> --ubnt-user <pengguna> [--ubnt-port <port>] [--router-from-ubnt <ip>]]
 Pemakaian (menjalankan skrip uji; DAPAT MENGUBAH perangkat):
@@ -671,7 +692,8 @@ Pemakaian (menjalankan skrip uji; DAPAT MENGUBAH perangkat):
 Kata sandi HANYA dari variabel lingkungan SPIKE_ROUTER_PASSWORD, SPIKE_UBNT_PASSWORD, dan
 SPIKE_TARGET_PASSWORD. Sandi kosong (mis. router jump bawaan): jangan isi variabelnya dan tambahkan
 --router-empty-password (atau --ubnt-empty-password, --target-empty-password). Di PowerShell
-$env:X = '' menghapus variabel, sebab itu bendera ini ada.`;
+$env:X = '' menghapus variabel, sebab itu bendera ini ada.
+PERINGATAN --run-script: ${MASKING_LIMITS}`;
 
 // Bendera tanpa nilai: sandi kosong HARUS eksplisit karena `$env:X = ''` di PowerShell menghapus
 // variabel (tidak dapat dibedakan dari "belum diatur"). Bendera ini bukan sandi dan bukan nilai.
@@ -784,6 +806,7 @@ export function parseRunScriptArgs(
     scriptPath,
     driver,
     target: { host, ...(port !== undefined ? { port } : {}), username, password },
+    extraSecrets: extraSecretsFrom(env),
   };
 }
 
@@ -875,6 +898,7 @@ async function runScriptMain(argv: readonly string[]): Promise<void> {
       target: request.target,
       driver: request.driver,
       script: readFileSync(request.scriptPath, 'utf8'),
+      extraSecrets: request.extraSecrets,
     },
     (line) => console.log(line),
   );

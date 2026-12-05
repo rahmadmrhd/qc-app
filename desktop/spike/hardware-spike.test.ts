@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { secretForms } from '@countrylock/script-template';
 import { Client } from 'ssh2';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import {
@@ -17,6 +18,7 @@ import {
   runScript,
   type SpikeEnv,
   type SpikeReport,
+  USAGE,
 } from './hardware-spike';
 
 const USER = 'admin';
@@ -440,11 +442,58 @@ describe('mode --run-script (alat gerbang)', () => {
   const args = ['--run-script', 'uji.rsc', '--driver', 'mikrotik', '--target', '10.0.0.1'];
   const withUser = [...args, '--target-user', 'admin'];
 
+  test('rahasia tambahan: satu per variabel lingkungan berawalan SPIKE_EXTRA_SECRET', () => {
+    const parsed = parseRunScriptArgs(withUser, {
+      SPIKE_TARGET_PASSWORD: 'p',
+      SPIKE_EXTRA_SECRET_2: 'kedua, dengan koma dan spasi',
+      SPIKE_EXTRA_SECRET: 'pertama',
+      SPIKE_EXTRA_SECRET_KOSONG: '',
+      LAIN: 'bukan',
+    });
+    expect(parsed.extraSecrets).toEqual(['pertama', 'kedua, dengan koma dan spasi']);
+    expect(() =>
+      parseRunScriptArgs([...withUser, '--extra-secret', 'x'], { SPIKE_TARGET_PASSWORD: 'p' }),
+    ).toThrow(/variabel lingkungan/);
+  });
+
+  test('bantuan menyebut rahasia tambahan dan memperingatkan batas penyamaran', () => {
+    expect(USAGE).toContain('SPIKE_EXTRA_SECRET');
+    expect(USAGE).toMatch(/TIDAK disamarkan/);
+  });
+
+  test('keluaran diawali peringatan; rahasia tambahan disamarkan mentah maupun terescape', async () => {
+    const extra = `kunci "rahasia"$${randomBytes(4).toString('hex')}`;
+    const escaped = secretForms(extra);
+    const server = await router(undefined, {
+      exec: (command) => ({
+        stdout: `${escaped.join('\r\n')}\r\n${tokenOf(command)}\r\n`,
+      }),
+    });
+    const printed: string[] = [];
+    await runScript(
+      {
+        target: { host: '127.0.0.1', port: server.port, username: USER, password: ROUTER_PASSWORD },
+        driver: 'mikrotik',
+        script: ':put halo',
+        extraSecrets: [extra],
+      },
+      (line) => printed.push(line),
+    );
+    expect(printed[0]).toMatch(/PERINGATAN/);
+    expect(printed[0]).toMatch(/TIDAK disamarkan/);
+    expect(printed[0]).toContain('SPIKE_EXTRA_SECRET');
+    expect(printed[0]).toContain('1 rahasia tambahan');
+    const text = printed.join('\n');
+    for (const form of escaped) expect(text).not.toContain(form);
+    expect(text).toContain('| ****');
+  });
+
   test('argumen: sandi hanya dari variabel lingkungan atau bendera sandi kosong', () => {
     expect(parseRunScriptArgs(withUser, { SPIKE_TARGET_PASSWORD: 'dari-env' })).toEqual({
       scriptPath: 'uji.rsc',
       driver: 'mikrotik',
       target: { host: '10.0.0.1', username: 'admin', password: 'dari-env' },
+      extraSecrets: [],
     });
     expect(
       parseRunScriptArgs([...withUser, '--target-empty-password', '--target-port', '2222'], {})
