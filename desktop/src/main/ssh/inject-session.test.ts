@@ -312,13 +312,69 @@ describe('runInjectDetailed exec', () => {
     expect(received).toEqual(['true']);
   });
 
-  test('sambungan sudah tertutup saat exec dipanggil (lemparan sinkron) = gagal', async () => {
+  test('sambungan sudah tertutup saat exec dipanggil (lemparan sinkron) = gagal, tanpa menunjuk baris', async () => {
     const server = await fake('busybox');
     stubExec(() => {
       throw new Error('Not connected');
     });
-    const run = start(server, 'ubiquiti', 'reboot');
-    expect(await run.outcome).toEqual({ ok: false, reason: 'dropped', line: 1 });
+    const results: number[] = [];
+    const run = start(server, 'ubiquiti', 'reboot', {
+      onLineResult: (r) => results.push(r.sourceLine),
+    });
+    expect(await run.outcome).toEqual({ ok: false, reason: 'dropped' });
+    expect(run.progress.at(-1)).toEqual({
+      stage: 'failed',
+      message: 'Gagal: koneksi terputus sebelum perintah pertama dikirim.',
+    });
+    expect(results).toEqual([]);
+  });
+
+  test('sambungan sudah tertutup sebelum perintah berikutnya dikirim: pesan menunjuk baris terakhir yang berjalan', async () => {
+    const server = await fake('busybox');
+    const sent: string[] = [];
+    vi.spyOn(Client.prototype, 'exec').mockImplementation(function (
+      this: Client,
+      ...args: unknown[]
+    ) {
+      sent.push(args[0] as string);
+      const channel = Object.assign(new EventEmitter(), {
+        stderr: new EventEmitter(),
+        end: () => {},
+        close: () => {},
+      });
+      (args.at(-1) as ExecCallback)(undefined, channel);
+      setImmediate(() => {
+        channel.emit('exit', 0);
+        channel.emit('close');
+        (this as EventEmitter).emit('close');
+      });
+      return this;
+    } as never);
+    const run = start(server, 'ubiquiti', '# awal\ntrue\nreboot');
+    expect(await run.outcome).toEqual({ ok: false, reason: 'dropped' });
+    expect(run.progress.at(-1)?.message).toBe(
+      'Gagal: koneksi terputus sesudah baris 2 selesai, sebelum perintah berikutnya dikirim.',
+    );
+    expect(sent).toEqual(['true']);
+    expect(textOf(run.progress)).not.toContain('reboot');
+  });
+
+  test('batas total habis sebelum perintah berikutnya dikirim: tidak menunjuk perintah yang belum dikirim', async () => {
+    const { server, received } = await recording('busybox');
+    const run = start(server, 'ubiquiti', 'true\n\nreboot', {
+      timeouts: { overallMs: 1_000 },
+      // Menahan loop sampai batas total lewat, tepat di antara dua perintah.
+      onLineResult: () => {
+        const until = Date.now() + 1_100;
+        while (Date.now() < until);
+      },
+    });
+    expect(await run.outcome).toEqual({ ok: false, reason: 'timeout' });
+    expect(run.progress.at(-1)?.message).toBe(
+      'Gagal: batas waktu total habis sesudah baris 1 selesai; perintah berikutnya tidak dikirim.',
+    );
+    expect(received).toEqual(['true']);
+    expect(textOf(run.progress)).not.toContain('reboot');
   });
 
   test('exec ditolak selagi sambungan hidup = error, tidak pernah dianggap putus-sukses', async () => {

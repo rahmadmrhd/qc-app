@@ -209,6 +209,8 @@ interface Exec {
 
 type LineRun =
   | 'cancelled'
+  /** Sambungan sudah tertutup saat `exec` dipanggil: perintahnya tidak terkirim. */
+  | 'unsent'
   /** `exec` ditolak selagi sambungan hidup. */
   | { refused: string }
   | { end: LineEnd; accepted: boolean; markerSeen: boolean };
@@ -387,8 +389,8 @@ export async function runInjectDetailed(opts: InjectOptions): Promise<InjectOutc
       // Tanpa opsi: tanpa pty.
       client.exec(text, onChannel);
     } catch {
-      // `Not connected`: sambungan tertutup sebelum perintah terkirim.
-      return { end: { kind: 'closed' }, accepted: false, markerSeen: false };
+      // `Not connected`.
+      return 'unsent';
     }
 
     const ended = (): boolean => exec.closed || exec.refused !== null || closed;
@@ -426,16 +428,33 @@ export async function runInjectDetailed(opts: InjectOptions): Promise<InjectOutc
 
   /** Sesi dibatalkan atau perangkat berhenti menjawab: sambungan diputus paksa, tanpa menunggu perangkat. */
   let abandoned = false;
+  const errorDetail = (): string => (lastError ? ` (${lastError.message})` : '');
   const droppedOutcome = (line: number): InjectOutcome => {
     abandoned = true;
-    const detail = lastError ? ` (${lastError.message})` : '';
     return finish(
       false,
       'dropped',
       'failed',
-      `Gagal: koneksi terputus pada baris ${line}, sebelum skrip selesai${detail}.`,
+      `Gagal: koneksi terputus pada baris ${line}, sebelum skrip selesai${errorDetail()}.`,
       line,
     );
+  };
+  // Gagal di antara dua perintah: hasilnya tanpa nomor baris, dan pesannya hanya menyebut baris yang sudah berjalan.
+  const droppedBetween = (done: number | undefined): InjectOutcome => {
+    abandoned = true;
+    const where =
+      done === undefined
+        ? 'sebelum perintah pertama dikirim'
+        : `sesudah baris ${done} selesai, sebelum perintah berikutnya dikirim`;
+    return finish(false, 'dropped', 'failed', `Gagal: koneksi terputus ${where}${errorDetail()}.`);
+  };
+  const outOfTime = (done: number | undefined): InjectOutcome => {
+    abandoned = true;
+    const where =
+      done === undefined
+        ? 'sebelum perintah pertama dikirim'
+        : `sesudah baris ${done} selesai; perintah berikutnya tidak dikirim`;
+    return finish(false, 'timeout', 'failed', `Gagal: batas waktu total habis ${where}.`);
   };
   const timeoutOutcome = (line: number): InjectOutcome => {
     abandoned = true;
@@ -492,18 +511,19 @@ export async function runInjectDetailed(opts: InjectOptions): Promise<InjectOutc
 
     // 2. Satu `exec` per perintah.
     const overallDeadline = Date.now() + limits.overallMs;
+    let completedLine: number | undefined;
     for (const [index, command] of prepared.commands.entries()) {
       const line = command.sourceLine;
       if (cancelled) return cancelledOutcome();
-      // Sambungan sudah tertutup sebelum perintah dikirim: perintah ini tidak berjalan.
-      if (closed) return droppedOutcome(line);
-      if (Date.now() >= overallDeadline) return timeoutOutcome(line);
+      if (closed) return droppedBetween(completedLine);
+      if (Date.now() >= overallDeadline) return outOfTime(completedLine);
 
       emit('running', `> ${command.display}`);
       observe(() => opts.onLineSent?.(index));
       const sentAt = Date.now();
       const run = await runLine(command, Math.min(sentAt + limits.perLineMs, overallDeadline));
       if (run === 'cancelled') return cancelledOutcome();
+      if (run === 'unsent') return droppedBetween(completedLine);
       if ('refused' in run) {
         return finish(
           false,
@@ -525,7 +545,10 @@ export async function runInjectDetailed(opts: InjectOptions): Promise<InjectOutc
       );
 
       const verdict = judgeLine({ driver: opts.driver, end, markerSeen });
-      if (verdict === 'ok') continue;
+      if (verdict === 'ok') {
+        completedLine = line;
+        continue;
+      }
       if (verdict === 'timeout') return timeoutOutcome(line);
       if (verdict === 'failed') {
         return finish(
