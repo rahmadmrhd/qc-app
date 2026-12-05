@@ -13,6 +13,9 @@ describe('isPlainPasswordPrompt', () => {
     'Password for admin:',
     'Password for admin@router:',
     "admin@192.168.1.1's password:",
+    "admin's password:",
+    "ubnt's Password: ",
+    "newton's password:",
     '(admin@router) Password:',
     'Kata sandi:',
     'passwd:',
@@ -35,6 +38,18 @@ describe('isPlainPasswordPrompt', () => {
     'Verification code:',
     'Username:',
     'Your password has expired. New password:',
+    "Enter admin's new password:",
+    "admin's old password:",
+    "admin's new password:",
+    "admin's current password:",
+    "Retype admin's password:",
+    "Confirm admin's password:",
+    "new admin's password:",
+    "new's password:",
+    "old's password:",
+    "current's password:",
+    "confirm's password:",
+    "'s password:",
   ])('bukan: %j', (prompt) => {
     expect(one(prompt)).toBe(false);
   });
@@ -50,6 +65,7 @@ describe('isPlainPasswordPrompt', () => {
     expect(prompt(PROMPT_MAX_LENGTH)).toHaveLength(PROMPT_MAX_LENGTH);
     expect(one(prompt(PROMPT_MAX_LENGTH))).toBe(true);
     expect(one(prompt(PROMPT_MAX_LENGTH + 1))).toBe(false);
+    expect(one(`${'a'.repeat(PROMPT_MAX_LENGTH)}'s password:`)).toBe(false);
   });
 
   test('teks panjang penuh `@` tanpa spasi ditolak seketika', () => {

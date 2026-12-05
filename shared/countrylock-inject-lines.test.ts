@@ -453,3 +453,116 @@ describe('prepareInjectScript: baris yang hanya mengubah keadaan (spek §5.2 per
     expect(commands(text, driver)).toHaveLength(1);
   });
 });
+
+describe('prepareInjectScript: susunan baris yang rusak (spek §5.2 tambahan kedua)', () => {
+  test.each([
+    '| a',
+    '&& a',
+    '|| a',
+    '; a',
+    'x & ; y',
+    'a &&& b',
+    'a && ; b',
+    'a; ; b',
+    'then x',
+    'do x',
+    'else x',
+    'x; elif y',
+    'if a; fi',
+    'if a; b; fi',
+    'if then x; fi',
+    'if a; then; b; fi',
+    'if a; then fi',
+    'if a; then b; else fi',
+    'if a; then b; do c; fi',
+    'if a; then b; else c; else d; fi',
+    'if a; then b; else c; elif d; then e; fi',
+    'while a; done',
+    'until a; done',
+    'while a; then b; done',
+    'for i in 1 2; done',
+    'for i in 1; x; do y; done',
+    'for i in 1; do; x; done',
+    'for ; do x; done',
+    '{ }',
+    '( )',
+    '(a &&)',
+    '{ a || }',
+    '!',
+    'echo (a)',
+    'echo(a)',
+    'find /tmp ( -name a -o -name b )',
+    'A=(1 2)',
+    'echo > (y)',
+    'if a; then b; fi x',
+    '{ a; } b',
+    '(a) (b)',
+  ])('ubiquiti %j ditolak (UB_BAD_SYNTAX)', (text) => {
+    expect(found(text, 'ubiquiti')).toEqual([{ line: 1, code: 'UB_BAD_SYNTAX' }]);
+  });
+
+  test.each([
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: sintaks shell yang diuji
+    'echo ${a',
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: sintaks shell yang diuji
+    'echo ${a:-${b}',
+    'x=${',
+  ])('ubiquiti %j ditolak (UB_OPEN_BLOCK)', (text) => {
+    expect(found(text, 'ubiquiti')).toEqual([{ line: 1, code: 'UB_OPEN_BLOCK' }]);
+  });
+
+  test.each(['shift', 'shift 2', 'getopts ab opt', 'hash -r', 'let x=1', 'cd /a; shift'])(
+    'ubiquiti %j ditolak (UB_STATE_ALONE)',
+    (text) => {
+      expect(found(text, 'ubiquiti')).toEqual([{ line: 1, code: 'UB_STATE_ALONE' }]);
+    },
+  );
+
+  // Sintaks shell yang diuji, bukan templat JavaScript.
+  /* biome-ignore-start lint/suspicious/noTemplateCurlyInString: sintaks shell yang diuji */
+  test.each([
+    'if a; then b; elif c; then d; else e; fi',
+    'if ! a; then b; fi',
+    'if { a; } then b; fi',
+    'if (a) then b; fi',
+    'if if a; then b; fi then c; fi',
+    'for i in 1 2; do x; done',
+    'for i do x; done',
+    'for i in $(ls /tmp); do echo $i; done',
+    'while a; do b; done',
+    'until a; do b; done',
+    'while a; do if b; then c; fi done',
+    'case x in a|b) c;; *) d;; esac',
+    'case x in a) ;; b) c; esac',
+    '! grep -q x f && y',
+    'a || b',
+    'a & b',
+    'a; b &',
+    'a | while read l; do :; done',
+    '(a) 2>/dev/null | b',
+    'if a; then b; fi >/dev/null 2>&1 &',
+    '{ a; } > $(echo f)',
+    'x >(y)',
+    'x <(y) z',
+    'echo $()',
+    'echo ${a:-${b:-c}} ${d:-$(e)} }',
+    'find /tmp \\( -name a -o -name b \\)',
+    'eval "$x"',
+    'eval cd /x',
+    'shifted=1 cmd',
+  ])('ubiquiti %j lolos', (text) => {
+    expect(issues(text, 'ubiquiti')).toEqual([]);
+    expect(commands(text, 'ubiquiti')).toHaveLength(1);
+  });
+  /* biome-ignore-end lint/suspicious/noTemplateCurlyInString: sintaks shell yang diuji */
+
+  test('${ bersarang sangat dalam diperiksa tanpa lama', () => {
+    const started = performance.now();
+    expect(found('${'.repeat(100_000), 'ubiquiti')).toEqual([{ line: 1, code: 'UB_OPEN_BLOCK' }]);
+    expect(issues(`echo ${'${a:-'.repeat(50_000)}${'}'.repeat(50_000)}`, 'ubiquiti')).toEqual([]);
+    expect(found('| '.repeat(100_000).trim() + ' a', 'ubiquiti')).toEqual([
+      { line: 1, code: 'UB_BAD_SYNTAX' },
+    ]);
+    expect(performance.now() - started).toBeLessThan(5000);
+  });
+});

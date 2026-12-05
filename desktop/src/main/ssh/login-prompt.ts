@@ -9,9 +9,10 @@ export const LOGIN_PROMPT_MESSAGE =
   'Perangkat meminta isian login selain kata sandi biasa (mis. membuat sandi baru); selesaikan di perangkat lalu coba lagi';
 
 // Daftar yang DIIZINKAN, bukan daftar kata terlarang: teks pertanyaan yang tak dikenal tidak dijawab.
-// Menerima mis. `Password:`, `Password for admin:`, `admin@host's password:`, `(admin@host) Password:`.
+// Menerima mis. `Password:`, `Password for admin:`, `admin's password:`, `admin@host's password:`,
+// `(admin@host) Password:`. Pada bentuk `<pengguna>'s`, kata `new`, `old`, `current`, dan `confirm` bukan pengguna.
 const PASSWORD_PROMPT =
-  /^(?:\(?[^\s()]+@[^\s()]+?\)?(?:'s)? )?(?:enter )?(?:password|passwd|kata sandi|sandi)(?: for [^\s:?>]+)?\s*[:?>]?$/i;
+  /^(?:\(?[^\s()]+@[^\s()]+?\)?(?:'s)? |(?!(?:new|old|current|confirm)'s )[^\s()@']+'s )?(?:enter )?(?:password|passwd|kata sandi|sandi)(?: for [^\s:?>]+)?\s*[:?>]?$/i;
 
 /**
  * Pertanyaan yang lebih panjang tidak dijawab. Teksnya berasal dari perangkat dan diuji di proses utama, sedangkan

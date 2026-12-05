@@ -26,6 +26,7 @@ export type InjectLineIssueCode =
   | 'UB_EXPORT_FORM'
   | 'UB_STATE_ALONE'
   | 'UB_OPEN_BLOCK'
+  | 'UB_BAD_SYNTAX'
   | 'UB_HEREDOC'
   /** Seluruh skrip: tak ada satu pun perintah yang dikirim. */
   | 'SCRIPT_EMPTY';
@@ -59,7 +60,9 @@ export const INJECT_LINE_MESSAGES: Record<InjectLineIssueCode, string> = {
   UB_STATE_ALONE:
     'Hanya mengubah keadaan shell (mis. cd, read, NAMA=nilai, set, umask, atau fungsi) yang tidak terbawa ke baris berikutnya; gabungkan dengan perintah yang memakainya',
   UB_OPEN_BLOCK:
-    'Blok (if, case, for, while, until), grup { }, kurung ( ), $(, atau tanda ` tidak seimbang; tulis lengkap dalam satu baris',
+    'Blok (if, case, for, while, until), grup { }, kurung ( ), $(, ${, atau tanda ` tidak seimbang; tulis lengkap dalam satu baris',
+  UB_BAD_SYNTAX:
+    'Susunan perintah rusak (mis. operator tanpa perintah, then/do/else di tempat yang salah, atau kurung sesudah kata)',
   UB_HEREDOC: 'Heredoc (<<) tidak bisa dikirim per baris',
   SCRIPT_EMPTY:
     'Belum ada perintah yang bisa dikirim; baris kosong, komentar, export, dan /quit tidak dikirim',
@@ -211,6 +214,7 @@ function ubiquitiVerdict(scan: LineScan): ShellVerdict {
   const code = maskArithmetic(scan.code).trim();
   if (code.includes('<<')) return { issue: 'UB_HEREDOC' };
   const shape = inspectShellLine(code);
+  if (shape.malformed) return { issue: 'UB_BAD_SYNTAX' };
   if (!shape.balanced) return { issue: 'UB_OPEN_BLOCK' };
   const [first, second] = shape.first;
   // Hanya `export` yang menjadi satu-satunya perintah di barisnya; di dalam grup atau subshell tidak dihitung di sini.
