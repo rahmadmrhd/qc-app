@@ -225,7 +225,7 @@ export function FileTreeList({
           </span>
         )}
         {hint === '' ? null : (
-          <span className="text-xs break-all text-muted-foreground">{hint}</span>
+          <span className="text-xs wrap-anywhere text-muted-foreground">{hint}</span>
         )}
       </span>
     );
