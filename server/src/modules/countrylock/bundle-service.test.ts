@@ -858,6 +858,28 @@ describe('aktifkan ulang dan skrip yang tak dapat dikirim (spek 2026-12-05 §5.6
     await publish('dua');
   }
 
+  // Data rusak: isi yang diperlukan untuk memeriksa bundel asal hilang atau tak terbaca.
+  test.each([
+    ['settings.json', null, /^settings\.json: isi berkas di bundel ini tidak ditemukan$/],
+    ['settings.json', '{', /^settings\.json: .*bukan JSON/],
+    ['ubiquiti/XW.txt', null, /^ubiquiti\/XW\.txt: isi berkas di bundel ini tidak ditemukan$/],
+  ])(
+    'aktifkan ulang menolak bila isi %s menjadi %j, dengan menyebut berkasnya',
+    async (path, body, message) => {
+      await twoBundles();
+      const source = await clBundleDetail(env, validateGetClBundle({ number: '1' }));
+      const file = source.files.find((entry) => entry.path === path);
+      await env.DB.prepare('UPDATE cl_revisions SET text_body = ? WHERE sha256 = ?')
+        .bind(body, file?.sha256 ?? '')
+        .run();
+      expect(await errorOf(reactivate(1))).toMatchObject({
+        code: 'CONFLICT',
+        message: expect.stringMatching(message),
+      });
+      expect((await listClBundles(env)).map((bundle) => bundle.number)).toEqual([2, 1]);
+    },
+  );
+
   test('aktifkan ulang memakai pengaturan dan firmware bundel asal, bukan draf', async () => {
     await twoBundles();
     expect(await reactivate(1)).toMatchObject({ number: 3, sourceNumber: 1 });

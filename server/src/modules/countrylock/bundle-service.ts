@@ -28,6 +28,7 @@ import {
   pathKey,
   readRouterNetwork,
   routerUsedBy,
+  SETTINGS_PATH,
   scriptDriversOf,
   sendableIssues,
   validateDraft,
@@ -475,15 +476,24 @@ export async function publishClBundle(
 /**
  * Memeriksa skrip bundel lama seperti Terbitkan, dengan pengaturan dan firmware milik bundel itu sendiri (bukan draf):
  * karakter tersembunyi lebih dulu, lalu dapat tidaknya skrip firmware dikirim. Menolak (`CONFLICT`) dengan menyebut
- * berkas dan barisnya.
+ * berkas dan barisnya, juga bila isi yang diperlukan hilang atau `settings.json`-nya tak terbaca (tak boleh terlewati).
  */
 async function assertBundleScripts(env: Env, manifest: ClManifest): Promise<void> {
   const files: ClDraftFile[] = [];
   for (const file of manifest.files) {
     if (file.role === 'router') continue;
     const text = await revisionText(env.DB, file.sha256);
-    if (text !== null) files.push({ ...file, text });
+    if (text === null) {
+      throw appError('CONFLICT', `${file.path}: isi berkas di bundel ini tidak ditemukan`);
+    }
+    files.push({ ...file, text });
   }
+  const settings = files.find((file) => file.role === 'settings');
+  if (settings === undefined) {
+    throw appError('CONFLICT', `${SETTINGS_PATH}: tidak ada di bundel ini`);
+  }
+  const parsed = parseSettingsFile(settings.text ?? '');
+  if (!parsed.ok) throw appError('CONFLICT', `${settings.path}: ${parsed.error}`);
   const scripts = files.filter((file) => file.role === 'script');
   for (const script of scripts) {
     const line = hiddenCharLine(script.text ?? '');
