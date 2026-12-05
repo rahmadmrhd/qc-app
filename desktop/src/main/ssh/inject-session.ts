@@ -6,7 +6,7 @@
 // Tidak ada jalan cadangan ke terminal interaktif.
 //
 // Skrip dipecah `prepareInjectScript` sebelum menyambung; skrip yang ditolak tidak pernah dikirim sebagian.
-// Hasil tiap baris diputuskan `judgeLine` dan baris gagal menghentikan inject. RouterOS selalu berkode 0,
+// Hasil tiap baris diputuskan `judgeLine` dan baris gagal menghentikan inject. Kode keluar RouterOS tidak dipercaya,
 // jadi tiap perintah Mikrotik diikuti `:put` penanda acak. Teks perangkat hanya masuk progres (tersamar),
 // tidak pernah ke hasil akhir. Keluaran tidak didekode ANSI.
 

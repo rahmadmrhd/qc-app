@@ -27,7 +27,7 @@ const TABLE: Row[] = [
   ['mikrotik', 'tutup tanpa exit + penanda', CLOSED, true, 'ok'],
   ['mikrotik', 'keepalive mati + penanda', DEAD, true, 'ok'],
   ['mikrotik', 'batas waktu + penanda', TIMEOUT, true, 'ok'],
-  // RouterOS selalu berkode 0, juga saat perintah gagal (§3.1): tanpa penanda = gagal.
+  // Perintah RouterOS yang gagal pun dapat berkode 0 (§3.1): tanpa penanda = gagal, apa pun kodenya.
   ['mikrotik', 'exit 0 tanpa penanda', exit(0), false, 'failed'],
   ['mikrotik', 'exit 1 tanpa penanda', exit(1), false, 'failed'],
   ['mikrotik', 'sinyal tanpa penanda', exit(null, 'SIGTERM'), false, 'dropped'],

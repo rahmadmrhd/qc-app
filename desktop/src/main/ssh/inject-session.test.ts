@@ -876,6 +876,17 @@ describe('baris reboot target (spek 2026-12-05 §5.3, uji perangkat G1)', () => 
     },
   );
 
+  test('penanda terlihat pada baris reboot = berhasil biasa, tanpa catatan target terputus', async () => {
+    const { server, received } = await recording('routeros', {
+      exec: (command) => ({ stdout: `${tokenOf(command)}\n` }),
+    });
+    const run = start(server, 'mikrotik', `${REBOOT}\n/b`);
+    expect(await run.outcome).toEqual({ ok: true, reason: 'completed' });
+    expect(received).toHaveLength(2);
+    expect(textOf(run.progress)).not.toContain('Target memutus sambungan');
+    await idle(server);
+  });
+
   test.each([
     [
       'target tak terjangkau',

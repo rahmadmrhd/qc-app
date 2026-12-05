@@ -41,7 +41,7 @@ export function judgeLine(input: {
   rebootOutput?: string;
 }): LineVerdict {
   const { driver, end, markerSeen, rebootOutput } = input;
-  // RouterOS selalu berkode 0, juga saat perintah gagal: hanya penanda yang berarti sukses, dan
+  // Kode keluar RouterOS tidak dipercaya (perintah gagal pun dapat berkode 0): penanda yang berarti sukses, dan
   // penanda yang sudah terlihat tetap berlaku bagaimana pun `exec`-nya berakhir.
   if (driver === 'mikrotik' && markerSeen) return 'ok';
   if (end.kind === 'timeout') return 'timeout';
