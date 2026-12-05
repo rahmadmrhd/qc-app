@@ -462,6 +462,9 @@ describe('UploadDialog', () => {
       expect(paths(dialog)).toContain('satu/dalam/lepas.cfg');
 
       drag('satu/dalam', '/');
+      expect(within(dialog).getByRole('status').textContent).toBe(
+        'Lepaskan untuk memindahkan satu/dalam ke / (Router jump)',
+      );
       release();
       // `satu` hanya ada karena isinya, jadi ikut hilang setelah isinya dipindah.
       expect(paths(dialog)).toEqual(['/', 'dalam/', 'dalam/a.cfg', 'dalam/lepas.cfg']);
@@ -490,7 +493,7 @@ describe('UploadDialog', () => {
         }) as HTMLButtonElement
       ).disabled,
     ).toBe(true);
-    await userEvent.click(within(picker).getByRole('button', { name: /^Akar area/ }));
+    await userEvent.click(within(picker).getByRole('button', { name: /^\/( |$)/ }));
     expect(within(picker).getByText('Folder bernama sama sudah ada')).toBeTruthy();
     await userEvent.click(within(picker).getByRole('button', { name: 'Pindahkan' }));
     await waitFor(() => expect(paths(dialog)).toEqual(['/', 'a/', 'a/x.cfg', 'a/y.cfg']));
@@ -501,7 +504,7 @@ describe('UploadDialog', () => {
     await pickFiles(dialog, [text('x.cfg')]);
     await userEvent.click(await within(dialog).findByRole('button', { name: 'Pindah x.cfg' }));
     const picker = await screen.findByRole('alertdialog', { name: 'Pindahkan x.cfg' });
-    await userEvent.click(within(picker).getByRole('button', { name: 'Folder baru di Akar area' }));
+    await userEvent.click(within(picker).getByRole('button', { name: 'Folder baru di /' }));
     await userEvent.type(within(picker).getByLabelText('Nama folder baru'), 'tujuan{Enter}');
     await userEvent.click(within(picker).getByRole('button', { name: 'Pindahkan' }));
     await waitFor(() => expect(paths(dialog)).toEqual(['/', 'tujuan/', 'tujuan/x.cfg']));

@@ -622,7 +622,7 @@ function UploadSession({
       if (current.target === null) return `Seret ${current.label} ke folder tujuan`;
       const reason = dragReason(current, current.target);
       if (reason !== '') return `Tidak bisa: ${reason}`;
-      return `Lepaskan untuk memindahkan ${current.label} ke ${current.target || `akar ${AREA_LABELS[area]}`}`;
+      return `Lepaskan untuk memindahkan ${current.label} ke ${current.target || `/ (${AREA_LABELS[area]})`}`;
     }
     const counts = SUMMARY.map(({ action, label }) => {
       const total = pending.items.filter(
@@ -705,7 +705,7 @@ function UploadSession({
               receive(dropped, dropFolderOf(target) ?? base, request.suggestedName)
             }
             labelFor={(target) =>
-              `Lepaskan untuk memasukkan ke ${(dropFolderOf(target) ?? base) || `akar ${AREA_LABELS[area]}`}`
+              `Lepaskan untuk memasukkan ke ${(dropFolderOf(target) ?? base) || `/ (${AREA_LABELS[area]})`}`
             }
           >
             <div className="space-y-3">

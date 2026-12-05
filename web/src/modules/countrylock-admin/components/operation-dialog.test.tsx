@@ -114,11 +114,18 @@ const tree = (area: 'Komputer' | 'Router jump') =>
 /** Pilih akar Komputer pada pemilih pohon lalu minta pratinjau. */
 async function previewMoveToComputerRoot(dialog: HTMLElement) {
   await screen.findByRole('list', { name: 'Folder di Komputer' });
-  await userEvent.click(button(tree('Komputer'), 'Komputer (akar area)'));
+  await userEvent.click(button(tree('Komputer'), 'Komputer (/)'));
   await userEvent.click(button(dialog, 'Lihat pratinjau'));
 }
 
 describe('OperationDialog: ganti nama', () => {
+  test('berkas di akar area: letaknya ditulis sebagai /', async () => {
+    files = [file('s', 'ac.rsc')];
+    await open({ type: 'rename', target: { kind: 'file', id: 's' }, area: 'computer', path: 'ac.rsc' });
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText('Di / (Komputer)')).toBeTruthy();
+  });
+
   test('rename: isi nama, pratinjau menampilkan lama → baru, baris skrip, firmware, dan Kerjakan di router', async () => {
     previewOf = () =>
       preview({
@@ -298,7 +305,7 @@ describe('OperationDialog: pindah', () => {
     expect(button(computer, 'MIKROTIK (folder yang dipindah)').disabled).toBe(true);
     expect(button(computer, 'MIKROTIK/lama (folder yang dipindah)').disabled).toBe(true);
     expect(button(computer, 'Folder baru di MIKROTIK').disabled).toBe(true);
-    expect(button(tree('Router jump'), 'Router jump (akar area)').disabled).toBe(false);
+    expect(button(tree('Router jump'), 'Router jump (/)').disabled).toBe(false);
     expect(button(tree('Router jump'), 'os').disabled).toBe(false);
     expect(button(screen.getByRole('dialog'), 'Lihat pratinjau').disabled).toBe(true);
     moving.unmount();
@@ -432,7 +439,7 @@ describe('OperationDialog: pindah', () => {
     ]);
     expect(await foldersSentFor('Router jump', 'os/v2 (folder baru)')).toEqual(['router:os/v2']);
     expect(await foldersSentFor('Router jump', 'os')).toEqual([]);
-    expect(await foldersSentFor('Komputer', 'Komputer (akar area)')).toEqual([]);
+    expect(await foldersSentFor('Komputer', 'Komputer (/)')).toEqual([]);
   });
 
   test('pratinjau hanya menyebut folder baru yang dikirim', async () => {
@@ -638,7 +645,7 @@ describe('OperationDialog: hasil pratinjau', () => {
   async function previewMoveToRouterRoot() {
     const dialog = await screen.findByRole('dialog');
     await screen.findByRole('list', { name: 'Folder di Router jump' });
-    await userEvent.click(button(tree('Router jump'), 'Router jump (akar area)'));
+    await userEvent.click(button(tree('Router jump'), 'Router jump (/)'));
     await userEvent.click(button(dialog, 'Lihat pratinjau'));
     return dialog;
   }

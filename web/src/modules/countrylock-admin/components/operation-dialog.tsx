@@ -203,7 +203,7 @@ function OperationSteps({
             }}
           />
           <p className="text-xs break-all text-muted-foreground">
-            {`Di ${folderOf(intent.path) === '' ? `akar area ${AREA_LABELS[intent.area]}` : folderOf(intent.path)}`}
+            {`Di ${folderOf(intent.path) === '' ? `/ (${AREA_LABELS[intent.area]})` : folderOf(intent.path)}`}
           </p>
           <FieldError errors={[nameProblem]} />
         </div>

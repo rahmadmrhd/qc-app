@@ -157,7 +157,7 @@ export function DestinationPicker({
             reason !== ''
               ? reason
               : item === ''
-                ? 'akar area'
+                ? '/'
                 : waiting.includes(item)
                   ? 'folder baru'
                   : '';

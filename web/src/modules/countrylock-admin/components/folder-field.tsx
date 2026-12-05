@@ -19,7 +19,7 @@ import { AREA_LABELS } from '../lib/labels';
 import { filesQueryOptions, foldersQueryOptions } from '../queries';
 import { TreeGuides } from './tree-guides';
 
-/** Id opsi "Akar area"; bukan jalur folder (jalur tak pernah diawali garis miring). */
+/** Id opsi "/"; bukan jalur folder (jalur tak pernah diawali garis miring). */
 const ROOT_ID = '/';
 
 export interface FolderFieldProps {
@@ -41,7 +41,7 @@ function destinationOf(area: FileArea, folder: string): string {
 }
 
 /**
- * Pilih folder tujuan di satu area sebagai pohon (spek 2026-12-04 §7.1): "Akar area", semua folder area itu dengan garis
+ * Pilih folder tujuan di satu area sebagai pohon (spek 2026-12-04 §7.1): "/" (akar area), semua folder area itu dengan garis
  * nesting, dan pencarian yang tetap menampilkan induk hasil. Jalur yang belum ada dapat dipakai lewat baris
  * "Tambah Folder"; memilihnya tidak membuat apa pun, folder lahir saat berkas disimpan.
  */
@@ -82,7 +82,7 @@ export function FolderField({
   ];
   const guides = treeGuides(rows.map((row) => row.depth));
   const options: LinkOption[] = rows.map((row, index) => {
-    const name = row.path === '' ? 'Akar area' : baseNameOf(row.path);
+    const name = row.path === '' ? '/' : baseNameOf(row.path);
     return {
       id: row.path === '' ? ROOT_ID : row.path,
       label: name,
@@ -118,7 +118,7 @@ export function FolderField({
         labelOf={(path) => path}
         onChange={(picked) => onChange(picked === null || picked === ROOT_ID ? '' : picked)}
         options={options}
-        placeholder="Akar area"
+        placeholder="/"
         loading={files.isPending || folders.isPending}
         searchDebounceMs={0}
         onSearchChange={setTerm}

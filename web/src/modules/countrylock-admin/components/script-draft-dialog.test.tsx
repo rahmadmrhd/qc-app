@@ -227,7 +227,7 @@ describe('ScriptDraftDialog', () => {
     await userEvent.click(folderInput(dialog));
     await waitFor(() =>
       expect(optionNames()).toEqual([
-        'Akar area',
+        '/',
         'MIKROTIK',
         'MIKROTIK/ac',
         'UBIQUITI',
@@ -276,12 +276,12 @@ describe('ScriptDraftDialog', () => {
     expect(screen.queryByRole('option', { name: /^Tambah Folder/ })).toBeNull();
   });
 
-  test('Folder kosong = akar area', async () => {
+  test('Folder kosong = /', async () => {
     folders = [folder('MIKROTIK')];
     const dialog = await open('MIKROTIK');
     expect(dialog.getByText('Tujuan: Komputer / MIKROTIK')).toBeTruthy();
     await userEvent.click(folderInput(dialog));
-    await userEvent.click(await screen.findByRole('option', { name: 'Akar area' }));
+    await userEvent.click(await screen.findByRole('option', { name: '/' }));
     expect(folderInput(dialog).value).toBe('');
     expect(dialog.getByText('Tujuan: Komputer')).toBeTruthy();
     await userEvent.type(nameInput(dialog), 'a.rsc');
