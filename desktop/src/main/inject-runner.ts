@@ -1,13 +1,18 @@
 // Runner inject bersama (diekstrak dari `runInjectRequest` di `ipc.ts`, perilaku mode tunggal TIDAK berubah): memuat bundel
-// aktif dari server, mengambil host key router bila skrip memakai {sshKey}, merencanakan skrip (`planInject`), menjalankan eksekutor SSH, dan
-// memetakan hasilnya ke pesan aman. Dipakai mode tunggal (lewat IPC, dengan `emitProgress`) dan mode Multi (lewat port
-// engine, dengan `onProgress`). Semua teks progres dan pesan hasil dibersihkan DI SINI (tanpa kontrol terminal, sandi
-// disamarkan) sebelum keluar ke pemanggil mana pun.
+// aktif dari server, memeriksa apakah skripnya dapat dikirim, mengambil host key router bila skrip memakai {sshKey},
+// merencanakan skrip (`planInject`), menjalankan eksekutor SSH, dan memetakan hasilnya ke pesan aman. Dipakai mode
+// tunggal (lewat IPC, dengan `emitProgress`) dan mode Multi (lewat port engine, dengan `onProgress`). Semua teks progres
+// dan pesan hasil dibersihkan DI SINI (tanpa kontrol terminal, sandi disamarkan) sebelum keluar ke pemanggil mana pun.
 
 import type { InjectProgressDto, InjectResult } from '@countrylock/bridge-contract';
 import { PlanError, planInject } from '@countrylock/inject-plan';
 import { type Brand, ScriptRenderError } from '@countrylock/script-template';
 import type { ClProfile } from '@shared/countrylock-bundle';
+import {
+  formatInjectIssue,
+  type InjectLineIssue,
+  prepareInjectScript,
+} from '@shared/countrylock-inject-lines';
 import { BUNDLE_ERROR_MESSAGES, BundleError, type LoadedBundle } from './bundle/bundle-session';
 import { sanitizeProgress } from './ipc-support';
 import { type HostKey, HostKeyError, type HostKeyOptions } from './ssh/host-key';
@@ -16,7 +21,7 @@ import type { InjectOptions, InjectOutcome, InjectReason } from './ssh/inject-se
 export const REASON_MESSAGES: Record<InjectReason, string> = {
   completed: 'Inject selesai',
   'dropped-after-output':
-    'Inject selesai; perangkat memutus sambungan setelah skrip berjalan (kemungkinan memulai ulang)',
+    'Inject selesai; perangkat memutus sambungan saat baris terakhir berjalan (kemungkinan memulai ulang)',
   timeout: 'Perangkat tidak menjawab dalam batas waktu',
   dropped: 'Sambungan ke perangkat terputus sebelum skrip selesai',
   auth: 'Perangkat menolak kredensial',
@@ -26,6 +31,13 @@ export const REASON_MESSAGES: Record<InjectReason, string> = {
   'line-failed': 'Perangkat gagal menjalankan baris skrip',
   'script-rejected': 'Skrip tidak dapat dikirim dengan cara inject ini',
 };
+
+/** Pesan hasil: teks tetap per alasan beserta nomor baris skrip; teks dari perangkat hanya masuk progres. */
+function outcomeMessage({ reason, line }: InjectOutcome): string {
+  return line === undefined
+    ? REASON_MESSAGES[reason]
+    : `${REASON_MESSAGES[reason]} (baris ${line})`;
+}
 
 /**
  * Profil Merk di bundel untuk satu driver. `brandId` (bila renderer mengirimnya) menentukan profil yang tepat; tanpa itu
@@ -98,6 +110,12 @@ export function createInjectRunner(deps: InjectRunnerDeps): InjectRunner {
         );
         const rawScript =
           firmware && firmware.scriptPath !== null ? scripts.get(firmware.scriptPath) : undefined;
+        // Skrip yang tak dapat dikirim ditolak sebelum ada sambungan apa pun, juga ke router untuk host key.
+        // `planInject` memeriksanya lagi sesudah nilai disisipkan.
+        if (rawScript !== undefined) {
+          const checked = prepareInjectScript(rawScript, profile.driver);
+          if (!checked.ok) return failed(formatInjectIssue(checked.issues[0] as InjectLineIssue));
+        }
         let sshKey = '';
         if (rawScript?.includes('{sshKey}')) {
           const hostKey = await deps.fetchHostKey({
@@ -142,7 +160,7 @@ export function createInjectRunner(deps: InjectRunnerDeps): InjectRunner {
           : outcome.reason === 'cancelled'
             ? 'cancelled'
             : 'failed';
-        return { ok: outcome.ok, stage, message: REASON_MESSAGES[outcome.reason] };
+        return { ok: outcome.ok, stage, message: outcomeMessage(outcome) };
       } catch (error) {
         // Dibatalkan saat mengambil host key router: sama dengan pembatalan saat inject berjalan.
         if (signal.aborted && error instanceof HostKeyError) {

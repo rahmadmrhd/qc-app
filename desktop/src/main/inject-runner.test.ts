@@ -1,13 +1,17 @@
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { hasControlChars } from '@countrylock/bridge-contract';
 import { secretForms } from '@countrylock/script-template';
 import type { ClSettings } from '@shared/countrylock-bundle';
+import { formatInjectIssue, INJECT_LINE_MESSAGES } from '@shared/countrylock-inject-lines';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { isCredentialFailure } from '../../../web/src/modules/countrylock/lib/safe-text';
 import {
   activateBundle,
   defaultSettings,
+  MIKROTIK_BRAND_ID,
   makeBundle,
   UBIQUITI_BRAND_ID,
   UBIQUITI_SCRIPT_PATH,
@@ -15,7 +19,12 @@ import {
 import { removeTempDirSync } from '../../test-support/safe-rm';
 import { createBundleSession } from './bundle/bundle-session';
 import { type BundleStore, createBundleStore } from './bundle/bundle-store';
-import { createInjectRunner, findProfile, type InjectRunnerDeps } from './inject-runner';
+import {
+  createInjectRunner,
+  findProfile,
+  type InjectRunnerDeps,
+  REASON_MESSAGES,
+} from './inject-runner';
 import { HostKeyError } from './ssh/host-key';
 import type { InjectOptions, InjectOutcome } from './ssh/inject-session';
 
@@ -142,6 +151,105 @@ describe('createInjectRunner', () => {
       stage: 'failed',
       message: 'Perangkat menolak kredensial',
     });
+  });
+
+  test('skrip mentah ditolak sebelum host key diambil', async () => {
+    installBundle({ scripts: { [UBIQUITI_SCRIPT_PATH]: 'echo {sshKey}\ncd /tmp' } });
+    const { deps, runner } = setup();
+    expect(await runner.run(input(), new AbortController().signal)).toEqual({
+      ok: false,
+      stage: 'failed',
+      message: formatInjectIssue({
+        line: 2,
+        code: 'UB_STATE_ALONE',
+        message: INJECT_LINE_MESSAGES.UB_STATE_ALONE,
+      }),
+    });
+    expect(deps.fetchHostKey).not.toHaveBeenCalled();
+    expect(deps.runInject).not.toHaveBeenCalled();
+  });
+
+  test('17 skrip contoh mentah lolos pra-periksa runner dan sampai ke pengirim', async () => {
+    const root = fileURLToPath(
+      new URL('../../../countrylock/fixtures/country-lock2/', import.meta.url),
+    );
+    const paths = ['MIKROTIK', 'UBIQUITI'].flatMap((folder) =>
+      readdirSync(join(root, folder)).map((name) => `${folder}/${name}`),
+    );
+    expect(paths).toHaveLength(17);
+    const brandOf = (path: string) => (path.startsWith('MIKROTIK/') ? 'mikrotik' : 'ubiquiti');
+    installBundle({
+      scripts: Object.fromEntries(
+        paths.map((path) => [path, readFileSync(join(root, path), 'utf8')]),
+      ),
+      firmwares: paths.map((path) => ({
+        brandId: brandOf(path) === 'mikrotik' ? MIKROTIK_BRAND_ID : UBIQUITI_BRAND_ID,
+        code: path,
+        label: path,
+        scriptPath: path,
+      })),
+    });
+    const { deps, runner } = setup();
+    for (const path of paths) {
+      const result = await runner.run(
+        input({ brand: brandOf(path), firmwareCode: path }),
+        new AbortController().signal,
+      );
+      expect(result, path).toEqual({ ok: true, stage: 'completed', message: 'Inject selesai' });
+    }
+    expect(deps.runInject).toHaveBeenCalledTimes(17);
+  });
+
+  test.each([
+    ['mikrotik', 'AC'],
+    ['ubiquiti', 'WA'],
+  ] as const)('cara inject diteruskan dari req.brand (%s)', async (brand, firmwareCode) => {
+    installBundle();
+    const { deps, runner } = setup();
+    await runner.run(input({ brand, firmwareCode }), new AbortController().signal);
+    expect(deps.runInject).toHaveBeenCalledWith(expect.objectContaining({ driver: brand }));
+  });
+
+  test('pesan hasil memuat nomor baris dan bukan teks perangkat', async () => {
+    installBundle();
+    const { runner } = setup({
+      runInject: vi.fn(async (opts: InjectOptions): Promise<InjectOutcome> => {
+        opts.onProgress({ stage: 'running', message: 'scp: /temp/x: Permission denied' });
+        return { ok: false, reason: 'line-failed', line: 4 };
+      }),
+    });
+    const result = await runner.run(input(), new AbortController().signal);
+    expect(result).toEqual({
+      ok: false,
+      stage: 'failed',
+      message: 'Perangkat gagal menjalankan baris skrip (baris 4)',
+    });
+    // Renderer tidak boleh menganggapnya kredensial ditolak.
+    expect(isCredentialFailure(result.message)).toBe(false);
+  });
+
+  test('putus pada baris terakhir tetap sukses dengan pesan dan nomor barisnya', async () => {
+    installBundle();
+    const { runner } = setup({
+      runInject: vi.fn(
+        async (): Promise<InjectOutcome> => ({ ok: true, reason: 'dropped-after-output', line: 6 }),
+      ),
+    });
+    expect(await runner.run(input(), new AbortController().signal)).toEqual({
+      ok: true,
+      stage: 'completed',
+      message:
+        'Inject selesai; perangkat memutus sambungan saat baris terakhir berjalan (kemungkinan memulai ulang) (baris 6)',
+    });
+  });
+
+  test('hanya alasan auth yang terbaca sebagai kredensial ditolak oleh renderer', () => {
+    for (const [reason, message] of Object.entries(REASON_MESSAGES)) {
+      expect(isCredentialFailure(`${message} (baris 1)`), reason).toBe(reason === 'auth');
+    }
+    for (const message of Object.values(INJECT_LINE_MESSAGES)) {
+      expect(isCredentialFailure(message), message).toBe(false);
+    }
   });
 
   test('dibatalkan dipetakan ke stage cancelled', async () => {
