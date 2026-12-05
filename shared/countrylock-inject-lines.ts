@@ -9,7 +9,7 @@ import { ASSIGNMENT, inspectShellLine, maskArithmetic } from './countrylock-shel
 export interface InjectCommand {
   /** Nomor baris di skrip sumber (1-based, termasuk baris kosong dan komentar). */
   sourceLine: number;
-  /** Teks yang dikirim lewat `exec` (Ubiquiti: berawalan `export ...; `; Mikrotik: tanpa `;` di ujung dan tanpa penanda). */
+  /** Teks yang dikirim lewat `exec` (Ubiquiti: berawalan `export ...; `; Mikrotik: tanpa `/quit` dan `;` di ujung, tanpa penanda). */
   send: string;
   /** Teks yang ditampilkan di progres: baris asli tanpa spasi pinggir. */
   display: string;
@@ -178,6 +178,17 @@ const withoutTrailingSemicolon = (line: string): string =>
 /** `/quit` sendirian, dengan atau tanpa satu `;` di ujung. */
 const isQuit = (line: string): boolean => withoutTrailingSemicolon(line) === '/quit';
 
+/**
+ * Yang dikirim dari satu baris: tanpa `/quit` di ujung baris gabungan (agar sesi tidak berakhir sebelum penanda;
+ * posisinya dibaca dari salinan bertopeng) dan tanpa satu `;` di ujung.
+ */
+function mikrotikSend(line: string, code: string): string {
+  if (mikrotikCommands(code).at(-1) !== '/quit') return withoutTrailingSemicolon(line);
+  let end = code.lastIndexOf('/quit');
+  while (end > 0 && '; \t'.includes(line.charAt(end - 1))) end -= 1;
+  return line.slice(0, end);
+}
+
 function mikrotikIssue(line: string, scan: LineScan): InjectLineIssueCode | null {
   if (!line.startsWith('/') && !line.startsWith(':')) return 'MT_NOT_ABSOLUTE';
   if (scan.comment) return 'MT_TRAILING_COMMENT';
@@ -185,7 +196,8 @@ function mikrotikIssue(line: string, scan: LineScan): InjectLineIssueCode | null
   const commands = mikrotikCommands(scan.code);
   const quit = commands.indexOf('/quit');
   if (quit >= 0 && quit < commands.length - 1) return 'MT_QUIT_NOT_LAST';
-  if (commands.length > 0 && commands.every((command) => /^:(local|global)(\s|$)/.test(command))) {
+  const sent = quit < 0 ? commands : commands.slice(0, quit);
+  if (sent.length > 0 && sent.every((command) => /^:(local|global)(\s|$)/.test(command))) {
     return 'MT_VAR_ALONE';
   }
   return null;
@@ -253,7 +265,7 @@ export function prepareInjectScript(text: string, driver: ClDriver): PreparedInj
       if (issue !== null) reject(issue);
       else {
         // Satu `;` di ujung dibuang sebelum penanda ditempel (sementara sampai uji perangkat, spek §7 butir 5).
-        commands.push({ sourceLine, send: withoutTrailingSemicolon(line), display: line });
+        commands.push({ sourceLine, send: mikrotikSend(line, scan.code), display: line });
         if (mikrotikCommands(scan.code).at(-1) === '/quit') quits.push(sourceLine);
       }
     } else {

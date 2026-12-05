@@ -98,6 +98,15 @@ describe('prepareInjectScript: prapemrosesan', () => {
     expect(sends('/quit', 'ubiquiti')).toEqual(['/quit']);
   });
 
+  test('/quit di ujung baris gabungan tidak ikut dikirim, tetapi tetap ditampilkan', () => {
+    for (const line of ['/a; /quit', '/a; /quit;', '/a ;; /quit ;']) {
+      expect(commands(line, 'mikrotik')).toEqual([{ sourceLine: 1, send: '/a', display: line }]);
+    }
+    expect(sends('/a "x;/quit"; /b; /quit', 'mikrotik')).toEqual(['/a "x;/quit"; /b']);
+    expect(sends('/a ";/quit"', 'mikrotik')).toEqual(['/a ";/quit"']);
+    expect(found(':local a 1; /quit', 'mikrotik')).toEqual([{ line: 1, code: 'MT_VAR_ALONE' }]);
+  });
+
   test('/quit yang masih diikuti perintah ditolak pada barisnya, urut baris', () => {
     expect(found('/quit\n/a', 'mikrotik')).toEqual([{ line: 1, code: 'MT_QUIT_NOT_LAST' }]);
     expect(found('/a\n/quit;\n# c\n/b', 'mikrotik')).toEqual([
