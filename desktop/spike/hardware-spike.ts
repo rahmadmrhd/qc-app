@@ -31,6 +31,7 @@ import {
   maskSecrets,
   runInjectDetailed,
 } from '../src/main/ssh/inject-session';
+import { answerLoginPrompts, LOGIN_PROMPT_MESSAGE } from '../src/main/ssh/login-prompt';
 
 export type CheckResult = 'ok' | 'timeout' | 'error';
 
@@ -120,8 +121,11 @@ function connectClient(target: SpikeTarget, timeoutMs: number): Promise<Client> 
         resolveClient(client);
       }
     });
-    client.on('keyboard-interactive', (_name, _instructions, _lang, prompts, finish) => {
-      finish(prompts.map(() => target.password));
+    answerLoginPrompts(client, target.password, () => {
+      if (settled) return;
+      settled = true;
+      client.destroy();
+      rejectClient(new Error(LOGIN_PROMPT_MESSAGE));
     });
     client.connect({
       host: target.host,
@@ -308,8 +312,8 @@ async function ubiquitiChecks(
     minElapsedMs: context.probe.minElapsedMs,
   });
   report.execOk = first.result;
-  // Kredensial salah atau perangkat mati: satu sambungan percobaan saja.
-  if (first.reason === 'auth' || first.reason === 'connect') return report;
+  // Login gagal atau perangkat mati: satu sambungan percobaan saja.
+  if (['auth', 'connect', 'login-prompt'].includes(first.reason)) return report;
   const failing = await lineCheck(session, ubnt, 'ubiquiti', {
     name: 'execFailDetected',
     line: 'false',

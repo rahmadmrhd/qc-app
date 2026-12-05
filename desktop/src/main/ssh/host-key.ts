@@ -2,6 +2,7 @@
 // ssh2 dalam base64 persis isi known_hosts dropbear Ubiquiti (`<ip> ssh-rsa <base64>`).
 
 import { Client } from 'ssh2';
+import { answerLoginPrompts, LOGIN_PROMPT_MESSAGE } from './login-prompt';
 
 export interface HostKey {
   /** Nama jenis kunci dari blob, mis. `ssh-rsa`. */
@@ -10,7 +11,7 @@ export interface HostKey {
   base64: string;
 }
 
-export type HostKeyErrorCode = 'NOT_RSA' | 'UNREACHABLE' | 'AUTH';
+export type HostKeyErrorCode = 'NOT_RSA' | 'UNREACHABLE' | 'AUTH' | 'LOGIN_PROMPT';
 
 export class HostKeyError extends Error {
   readonly code: HostKeyErrorCode;
@@ -106,8 +107,10 @@ export function probeHostKey(opts: HostKeyOptions): Promise<HostKey> {
         }
       });
     });
-    client.on('keyboard-interactive', (_name, _instructions, _lang, prompts, finish) => {
-      finish(prompts.map(() => opts.password));
+    answerLoginPrompts(client, opts.password, () => {
+      settle(() =>
+        reject(new HostKeyError('LOGIN_PROMPT', `Router jump: ${LOGIN_PROMPT_MESSAGE}`)),
+      );
     });
 
     try {

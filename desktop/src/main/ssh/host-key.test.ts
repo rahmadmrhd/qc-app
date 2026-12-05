@@ -122,6 +122,54 @@ describe('fetchHostKey', () => {
     expect(Date.now() - started).toBeLessThan(1000);
   });
 
+  test('login keyboard-interactive satu pertanyaan sandi biasa tetap mengambil kunci', async () => {
+    const answers: string[][] = [];
+    const server = await startFakeSshServer({
+      username: USER,
+      password: PASSWORD,
+      shell: 'routeros',
+      keyboardPrompts: [['Password:']],
+      onAuthAnswer: (given) => answers.push(given),
+    });
+    servers.push(server);
+    const key = await fetchHostKey({
+      host: '127.0.0.1',
+      port: server.port,
+      username: USER,
+      password: PASSWORD,
+    });
+    expect(key.base64).toBe(server.hostKeyBase64);
+    expect(answers).toEqual([[PASSWORD]]);
+  });
+
+  test('permintaan sandi baru tidak dijawab dan melempar LOGIN_PROMPT', async () => {
+    for (const auth of [
+      { keyboardPrompts: [['new password>']] },
+      { requestPasswordChange: true },
+    ]) {
+      const answers: string[][] = [];
+      const server = await startFakeSshServer({
+        username: USER,
+        password: PASSWORD,
+        shell: 'routeros',
+        onAuthAnswer: (given) => answers.push(given),
+        ...auth,
+      });
+      servers.push(server);
+      const error = await fetchHostKey({
+        host: '127.0.0.1',
+        port: server.port,
+        username: USER,
+        password: PASSWORD,
+      }).catch((e: unknown) => e);
+      expect((error as HostKeyError).code).toBe('LOGIN_PROMPT');
+      expect((error as HostKeyError).message).not.toMatch(
+        /permission denied|username|menolak kredensial/i,
+      );
+      expect(answers).toEqual([]);
+    }
+  });
+
   test('kredensial salah melempar AUTH', async () => {
     const server = await fake();
     const error = await fetchHostKey({

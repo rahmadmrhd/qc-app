@@ -21,6 +21,7 @@ import {
 } from '@shared/countrylock-inject-lines';
 import { Client, type ClientChannel } from 'ssh2';
 import { isMarkerLine, judgeLine, type LineEnd } from './exec-outcome';
+import { answerLoginPrompts, LOGIN_PROMPT_MESSAGE } from './login-prompt';
 import { StreamMasker } from './stream-mask';
 
 export type InjectStage =
@@ -86,7 +87,9 @@ export type InjectReason =
   | 'cancelled'
   | 'error'
   | 'line-failed'
-  | 'script-rejected';
+  | 'script-rejected'
+  /** Perangkat meminta isian login yang sengaja tidak dijawab (mis. sandi baru). */
+  | 'login-prompt';
 
 export interface InjectOutcome {
   ok: boolean;
@@ -282,9 +285,11 @@ export async function runInjectDetailed(opts: InjectOptions): Promise<InjectOutc
     connected = true;
     nudge();
   });
-  // Perangkat tertentu hanya menawarkan keyboard-interactive; jawab dengan kata sandi yang sama.
-  client.on('keyboard-interactive', (_name, _instructions, _lang, prompts, done) => {
-    done(prompts.map(() => opts.password));
+  // Perangkat tertentu hanya menawarkan keyboard-interactive; hanya pertanyaan sandi biasa yang dijawab.
+  let loginRefused = false;
+  answerLoginPrompts(client, opts.password, () => {
+    loginRefused = true;
+    nudge();
   });
 
   // Pembatalan hanya menyalakan bendera (tidak pernah dilempar atau diteruskan ke promise lain),
@@ -483,10 +488,14 @@ export async function runInjectDetailed(opts: InjectOptions): Promise<InjectOutc
       keepaliveCountMax: keepalive.countMax,
     });
     const connectWait = await waitUntil(
-      () => connected || closed,
+      () => connected || closed || loginRefused,
       Date.now() + limits.connectMs + 1_000,
     );
     if (connectWait === 'cancelled') return cancelledOutcome();
+    // Sambungan diputus paksa di `finally`, tanpa menjawab.
+    if (loginRefused) {
+      return finish(false, 'login-prompt', 'failed', `Gagal: ${LOGIN_PROMPT_MESSAGE}.`);
+    }
     if (connectWait === 'timeout') {
       return finish(false, 'connect', 'failed', 'Gagal: timeout menghubungkan ke perangkat.');
     }

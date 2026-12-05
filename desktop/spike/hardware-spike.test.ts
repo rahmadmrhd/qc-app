@@ -244,6 +244,18 @@ describe('runChecks', () => {
     expect(report.router.importBlocked).toBe('unknown');
   });
 
+  test('router yang meminta sandi baru tidak dijawab: berhenti setelah percobaan pertama', async () => {
+    const answers: string[][] = [];
+    const server = await router(undefined, {
+      keyboardPrompts: [['new password>']],
+      onAuthAnswer: (given) => answers.push(given),
+    });
+    const report = await runChecks(routerEnv(server));
+    expect(report.router.hostKeyType).toBe('error:LOGIN_PROMPT');
+    expect(report.router.execOk).toBe('error');
+    expect(answers).toEqual([]);
+  });
+
   test('kredensial router salah: berhenti setelah sambungan percobaan pertama (tanpa ulang)', async () => {
     const server = await router();
     const env = routerEnv(server);

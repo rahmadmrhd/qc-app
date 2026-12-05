@@ -1,0 +1,34 @@
+// Penjawab pertanyaan saat login (spek 2026-12-05 §5.1, disetujui pemilik 2026-12-05): kata sandi hanya
+// diberikan untuk SATU pertanyaan sandi biasa. Permintaan sandi baru atau beberapa pertanyaan sekaligus
+// tidak dijawab, agar inject tidak pernah mengubah sandi perangkat; pemanggil memutus sambungannya.
+
+import type { Client } from 'ssh2';
+
+/** Dipakai progres dan pesan hasil; tidak boleh terbaca sebagai "kredensial ditolak" di renderer. */
+export const LOGIN_PROMPT_MESSAGE =
+  'Perangkat meminta isian login selain kata sandi biasa (mis. membuat sandi baru); selesaikan di perangkat lalu coba lagi';
+
+// Daftar yang DIIZINKAN, bukan daftar kata terlarang: teks pertanyaan yang tak dikenal tidak dijawab.
+// Menerima mis. `Password:`, `Password for admin:`, `admin@host's password:`, `(admin@host) Password:`.
+const PASSWORD_PROMPT =
+  /^(?:\(?[^\s()]+@[^\s()]+?\)?(?:'s)? )?(?:enter )?(?:password|passwd|kata sandi|sandi)(?: for [^\s:?>]+)?\s*[:?>]?$/i;
+
+export function isPlainPasswordPrompt(prompts: readonly { prompt: string }[]): boolean {
+  const [only] = prompts;
+  return prompts.length === 1 && only !== undefined && PASSWORD_PROMPT.test(only.prompt.trim());
+}
+
+/**
+ * Memasang penjawab login pada klien. Pertanyaan tanpa isian (hanya informasi) diteruskan. `onRefused`
+ * dipanggil bila perangkat meminta hal lain; tidak ada jawaban yang dikirim, jadi pemanggil harus memutus
+ * sambungan.
+ */
+export function answerLoginPrompts(client: Client, password: string, onRefused: () => void): void {
+  client.on('keyboard-interactive', (_name, _instructions, _language, prompts, finish) => {
+    if (prompts.length === 0) finish([]);
+    else if (isPlainPasswordPrompt(prompts)) finish([password]);
+    else onRefused();
+  });
+  // Permintaan ganti sandi pada autentikasi kata sandi: tidak pernah dijawab.
+  client.on('change password', () => onRefused());
+}

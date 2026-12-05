@@ -17,6 +17,7 @@ import { BUNDLE_ERROR_MESSAGES, BundleError, type LoadedBundle } from './bundle/
 import { sanitizeProgress } from './ipc-support';
 import { type HostKey, HostKeyError, type HostKeyOptions } from './ssh/host-key';
 import type { InjectOptions, InjectOutcome, InjectReason } from './ssh/inject-session';
+import { LOGIN_PROMPT_MESSAGE } from './ssh/login-prompt';
 
 export const REASON_MESSAGES: Record<InjectReason, string> = {
   completed: 'Inject selesai',
@@ -30,6 +31,7 @@ export const REASON_MESSAGES: Record<InjectReason, string> = {
   error: 'Terjadi galat saat menjalankan skrip',
   'line-failed': 'Perangkat gagal menjalankan baris skrip',
   'script-rejected': 'Skrip tidak dapat dikirim dengan cara inject ini',
+  'login-prompt': LOGIN_PROMPT_MESSAGE,
 };
 
 /** Pesan hasil: teks tetap per alasan beserta nomor baris skrip; teks dari perangkat hanya masuk progres. */

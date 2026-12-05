@@ -19,6 +19,7 @@ import {
   runInject,
   runInjectDetailed,
 } from './inject-session';
+import { LOGIN_PROMPT_MESSAGE } from './login-prompt';
 
 // Kredensial acak per proses tes; tidak ada kata sandi nyata di repo.
 const USER = 'admin';
@@ -659,6 +660,52 @@ describe('runInjectDetailed exec', () => {
         onLineResult: fail,
       }),
     ).resolves.toBe(true);
+  });
+});
+
+describe('login keyboard-interactive', () => {
+  async function interactive(extra: Partial<FakeSshServerOptions>) {
+    const answers: string[][] = [];
+    const { server, received } = await recording('busybox', {
+      onAuthAnswer: (given) => answers.push(given),
+      ...extra,
+    });
+    return { server, received, answers };
+  }
+
+  test('satu pertanyaan sandi biasa dijawab; putaran tanpa pertanyaan diteruskan', async () => {
+    const { server, received, answers } = await interactive({
+      keyboardPrompts: [[], ['Password: ']],
+    });
+    const run = start(server, 'ubiquiti', 'true');
+    expect(await run.outcome).toEqual({ ok: true, reason: 'completed' });
+    expect(answers).toEqual([[], [PASSWORD]]);
+    expect(received).toEqual(['true']);
+  });
+
+  test('sandi salah tetap dilaporkan auth', async () => {
+    const { server } = await interactive({ keyboardPrompts: [['Password:']] });
+    const run = start(server, 'ubiquiti', 'true', { password: 'salah-sandi' });
+    expect(await run.outcome).toEqual({ ok: false, reason: 'auth' });
+  });
+
+  test.each([
+    ['permintaan sandi baru', { keyboardPrompts: [['new password>']] }, 0],
+    ['sandi baru sesudah sandi', { keyboardPrompts: [['Password:'], ['New password:']] }, 1],
+    ['dua pertanyaan sekaligus', { keyboardPrompts: [['Password:', 'Verification code:']] }, 0],
+    ['permintaan ganti sandi lewat login sandi', { requestPasswordChange: true }, 0],
+  ] as const)('%s tidak dijawab dan sambungan gagal', async (_label, auth, answered) => {
+    const { server, received, answers } = await interactive(auth as Partial<FakeSshServerOptions>);
+    const started = Date.now();
+    const run = start(server, 'ubiquiti', 'true', { timeouts: { connectMs: 20_000 } });
+    expect(await run.outcome).toEqual({ ok: false, reason: 'login-prompt' });
+    expect(Date.now() - started).toBeLessThan(5_000);
+    expect(answers).toHaveLength(answered);
+    expect(received).toEqual([]);
+    const last = run.progress.at(-1);
+    expect(last).toEqual({ stage: 'failed', message: `Gagal: ${LOGIN_PROMPT_MESSAGE}.` });
+    expect(last?.message).not.toMatch(/permission denied|username|menolak kredensial/i);
+    await idle(server);
   });
 });
 

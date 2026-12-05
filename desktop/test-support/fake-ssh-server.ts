@@ -4,7 +4,14 @@
 // perangkat sungguhan, dan spike di perangkat nyata yang menentukan. Permintaan shell ditolak.
 
 import { generateKeyPairSync } from 'node:crypto';
-import { Server, type ServerChannel, type SFTPWrapper, utils } from 'ssh2';
+import {
+  type AuthContext,
+  type KeyboardAuthContext,
+  Server,
+  type ServerChannel,
+  type SFTPWrapper,
+  utils,
+} from 'ssh2';
 import { runBusybox } from './fake-busybox';
 
 export type FakeShell = 'busybox' | 'routeros';
@@ -39,6 +46,12 @@ export interface FakeSshServerOptions {
   onExec?(command: string): void;
   /** Seperti `onExec`, beserta apakah sesi itu meminta terminal (pty). */
   onExecRequest?(info: { command: string; ptyRequested: boolean }): void;
+  /** Login hanya lewat keyboard-interactive: tiap unsur = satu putaran berisi teks pertanyaannya. */
+  keyboardPrompts?: string[][];
+  /** Login kata sandi yang benar dijawab dengan permintaan sandi baru. */
+  requestPasswordChange?: boolean;
+  /** Dipanggil untuk tiap jawaban keyboard-interactive atau sandi baru yang diterima server. */
+  onAuthAnswer?(answers: string[]): void;
   /** BusyBox: sumber berkas untuk `scp <u>@<h>:<jauh> <lokal>`; undefined = berkas tak ada. */
   scpSource?(remotePath: string): Buffer | undefined;
 }
@@ -312,6 +325,51 @@ function serveSftp(sftp: SFTPWrapper, files: Map<string, Buffer>): void {
   });
 }
 
+/** Putaran pertanyaan keyboard-interactive; diterima bila setiap putaran berisian dijawab kata sandi. */
+function askKeyboard(opts: FakeSshServerOptions, ctx: KeyboardAuthContext): void {
+  let correct = true;
+  const ask = (index: number): void => {
+    const round = opts.keyboardPrompts?.[index];
+    if (!round) {
+      if (correct) ctx.accept();
+      else ctx.reject(['keyboard-interactive']);
+      return;
+    }
+    ctx.prompt(
+      round.map((prompt) => ({ prompt, echo: false })),
+      (answers) => {
+        // Klien memutus tanpa menjawab.
+        if (!Array.isArray(answers)) return;
+        opts.onAuthAnswer?.(answers);
+        if (round.length > 0 && answers.join('\n') !== opts.password) correct = false;
+        ask(index + 1);
+      },
+    );
+  };
+  ask(0);
+}
+
+function authenticate(opts: FakeSshServerOptions, ctx: AuthContext): void {
+  const known = ctx.username === opts.username;
+  if (opts.keyboardPrompts) {
+    if (known && ctx.method === 'keyboard-interactive') askKeyboard(opts, ctx);
+    else ctx.reject(['keyboard-interactive']);
+    return;
+  }
+  if (!known || ctx.method !== 'password' || ctx.password !== opts.password) {
+    ctx.reject(['password']);
+    return;
+  }
+  if (opts.requestPasswordChange) {
+    ctx.requestChange('New password:', (answer) => {
+      opts.onAuthAnswer?.([String(answer)]);
+      ctx.accept();
+    });
+    return;
+  }
+  ctx.accept();
+}
+
 export function startFakeSshServer(opts: FakeSshServerOptions): Promise<FakeSshServer> {
   const hostKey = hostKeyFor(opts.hostKeyType ?? 'rsa');
   const files = new Map<string, Buffer>();
@@ -334,17 +392,7 @@ export function startFakeSshServer(opts: FakeSshServerOptions): Promise<FakeSshS
     connections.add(conn);
     conn.on('error', () => {});
     conn.on('close', () => connections.delete(conn));
-    conn.on('authentication', (ctx) => {
-      if (
-        ctx.method === 'password' &&
-        ctx.username === opts.username &&
-        ctx.password === opts.password
-      ) {
-        ctx.accept();
-      } else {
-        ctx.reject(['password']);
-      }
-    });
+    conn.on('authentication', (ctx) => authenticate(opts, ctx));
     conn.on('ready', () => {
       conn.on('session', (acceptSession) => {
         const session = acceptSession();
