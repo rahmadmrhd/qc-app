@@ -63,6 +63,7 @@ Yang membuat hasilnya gagal: pindah atau hapus massal yang berhenti di tengah; r
 - Sasaran yang sudah berada di tujuan dilewati dan disebut di pratinjau. Bila semuanya sudah di sana, tidak ada yang diterapkan.
 - Bentrok nama mengikuti profil-folder §7.2: berkas memilih Timpa atau Nama otomatis (ada pilihan massal), folder memilih Gabungkan atau Nama otomatis, per folder.
 - Berkas yang termasuk pilihan tidak dapat ditimpa. Bila dua sasaran bernama sama menuju tujuan yang sama, yang diproses kemudian (urut jalur) tidak boleh menimpa yang pertama; dua folder bernama sama boleh digabung. [Usulan]
+- Kasus itu tampil sebagai bentrok biasa dengan **Timpa** mati beserta alasannya, sehingga diselesaikan dengan Nama otomatis; bukan penghalang. Hal yang sama berlaku untuk isi dua folder yang digabung. Pratinjau menampilkan setiap bentrok folder, bukan hanya satu. [Builder, temuan cek spek 2026-12-05]
 
 **Hapus.** Langsung ke pratinjau, seperti sekarang.
 
@@ -93,6 +94,7 @@ Nama aksesibel mengikuti teks baru. [Usulan: bentuk kalimatnya]
 - **Bagian yang benar-benar berubah di dalam baris disorot pekat** (merah di baris lama, hijau di baris baru), sehingga pengguna langsung melihatnya tanpa membandingkan seluruh baris. **Ditegaskan 2026-12-05.** [Pemilik] Beberapa perubahan dalam satu baris disorot masing-masing; bagian yang sama di antaranya tidak.
 - Satuan perbandingan: kata (huruf, angka, `_`) dan tiap tanda baca. Contoh: `/temp/ac.npk` → `/temp/MIKROTIK/ac.npk` hanya menyorot `MIKROTIK/`. Baris yang terlalu panjang untuk dibandingkan rinci cukup menyorot bagian tengah yang berbeda. [Builder]
 - "Firmware terdampak" memakai tampilan yang sama: nama firmware, "− Skrip: lama", "+ Skrip: baru" atau "+ Skrip: (dikosongkan)", dengan alasannya bila dikosongkan karena pindah ke Router jump.
+- Alasan "dikosongkan" dikirim server sebagai data tambahan di pratinjau (kompatibel mundur). [Builder]
 - Tanda "−" dan "+" tetap ada sehingga tidak hanya mengandalkan warna. Baris panjang membungkus; tidak melebarkan dialog. Tanpa baris konteks di sekitarnya. [Usulan]
 - Berlaku untuk pratinjau satu sasaran dan massal.
 
@@ -138,7 +140,7 @@ Editor tetap CodeMirror 6 dengan kemampuan setara Monaco. Ctrl dibaca Cmd di mac
 **Yang ikut bundel:**
 1. `settings.json`;
 2. skrip yang ditunjuk skrip firmware mana pun;
-3. berkas router yang dirujuk `/temp/<jalur lengkap>` (peka huruf, seperti sekarang) oleh skrip yang ikut, **atau oleh berkas teks Router jump yang ikut**, ditelusuri berantai.
+3. berkas router yang dirujuk `/temp/<jalur lengkap>` (peka huruf, seperti sekarang) oleh skrip yang ikut, ditelusuri berantai. Apakah rujukan di berkas teks Router jump ikut dihitung: **menunggu keputusan pemilik produk (§9)**.
 
 Selain itu tidak ikut, termasuk skrip yang belum dipasang ke firmware. [Pemilik]
 
@@ -146,6 +148,8 @@ Selain itu tidak ikut, termasuk skrip yang belum dipasang ke firmware. [Pemilik]
 - Draf tidak diubah; tidak ada berkas yang dihapus. [Pemilik]
 - Manifest, `computerHash`, `routerHash`, jumlah berkas, dan penilaian "ada perubahan" hanya memakai berkas yang ikut. Menyunting berkas yang tidak ikut bukan perubahan bundel.
 - Kesalahan pada berkas yang tidak ikut (nama tidak sah, placeholder tak dikenal, rujukan hilang, karakter tersembunyi, bentrok nama) **tidak menghalangi Terbitkan**; di draf tampil sebagai peringatan. [Pemilik] Kesalahan tingkat firmware dan pengaturan tidak berubah.
+- Bentrok jalur (hanya beda huruf besar/kecil; berkas lawan folder) menahan Terbitkan hanya bila kedua berkasnya ikut. Skrip firmware yang cocok dengan dua berkas (beda huruf besar/kecil) membuat keduanya ikut, jadi tetap kesalahan. [Builder, temuan cek spek 2026-12-05]
+- Terbitan pertama sesudah perubahan ini dapat dinilai "ada perubahan" walau draf tidak disunting, karena berkas yang tidak ikut keluar dari hash; disebut di changelog. [Builder]
 - Tiap berkas yang tidak ikut mendapat peringatan "tidak ikut bundel" beserta alasannya; menggantikan peringatan `ORPHAN_ROUTER_FILE`.
 - Dialog **Terbitkan** menampilkan daftar "Tidak ikut bundel" (jalur dan alasan) dan jumlah berkas yang ikut. Daftar kerja router di dialog itu hanya menghitung berkas yang ikut, sehingga berkas yang pernah terbit lalu kini tidak ikut tampil sebagai "Dihapus".
 - Halaman Berkas: lencana peringatan berkas itu memuat keterangannya; keterangan baris berkas router yang tidak ikut menyebutnya.
@@ -170,3 +174,13 @@ Selain itu tidak ikut, termasuk skrip yang belum dipasang ke firmware. [Pemilik]
 ## 8. Diserahkan ke pembangun
 
 Nama rute dan bentuk data massal, cara menyusun rencana gabungan, susunan komponen, algoritma perbandingan kata, letak tombol Pintasan dan Cari, dan teks alasan "tidak ikut bundel".
+
+## 9. Pertanyaan terbuka
+
+**Rujukan `/temp/` di dalam berkas teks Router jump** (ditemukan cek spek 2026-12-05). Sekarang kode hanya membaca dan memperbaiki rujukan di skrip (area Komputer); isi berkas router tidak pernah diubah operasi pindah, ganti nama, atau hapus (profil-folder §7.3 dan §7.6).
+
+| Pilihan | Isi | Pertukaran |
+|---|---|---|
+| A (rekomendasi) | Rujukannya ikut menentukan berkas yang ikut bundel, tetapi isinya tidak diubah otomatis; pratinjau pindah, ganti nama, dan hapus serta draf hanya memperingatkan | Tidak ada berkas terpakai yang keluar diam-diam; rujukan dibetulkan manual |
+| B | Tidak dihitung; hanya rujukan skrip | Paling kecil; berkas yang hanya dirujuk berkas router lain tidak ikut, terlihat di daftar "Tidak ikut bundel" |
+| C | Diperlakukan seperti skrip: diperbaiki otomatis dan rujukan hilang menahan Terbitkan | Isi berkas router berubah (mengubah §7.6) dan harus disalin ulang ke router |
