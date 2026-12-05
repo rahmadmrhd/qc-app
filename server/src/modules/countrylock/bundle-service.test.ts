@@ -127,6 +127,35 @@ describe('clDraft', () => {
   });
 });
 
+describe('skrip yang tak dapat dikirim per baris (spek 2026-12-05 §5.6)', () => {
+  test('draf memuat temuan dan cara inject tiap skrip; Terbitkan ditolak', async () => {
+    await validDraft();
+    expect((await clDraft(env)).scriptDrivers).toEqual({ 'mikrotik/ac.rsc': ['mikrotik'] });
+    await putText('ubiquiti/XW.txt', 'script', 'echo 1\ncat <<EOF');
+    await putFirmware({
+      brandId: brandIdOf('Ubiquiti'),
+      code: 'XW',
+      label: 'XW',
+      scriptPath: 'ubiquiti/XW.txt',
+    });
+    const draft = await clDraft(env);
+    expect(draft.scriptDrivers).toEqual({
+      'mikrotik/ac.rsc': ['mikrotik'],
+      'ubiquiti/xw.txt': ['ubiquiti'],
+    });
+    expect(draft.issues.filter((issue) => issue.severity === 'error')).toEqual([
+      {
+        severity: 'error',
+        code: 'SCRIPT_NOT_SENDABLE',
+        path: 'ubiquiti/XW.txt',
+        message: 'Baris 2: Heredoc (<<) tidak bisa dikirim per baris (cara inject Ubiquiti)',
+      },
+    ]);
+    expect((await errorOf(publish())).code).toBe('CONFLICT');
+    expect(await listClBundles(env)).toEqual([]);
+  });
+});
+
 describe('publishClBundle', () => {
   test('nomor 1 lalu 2; ubah skrip: computerHash beda, routerHash sama; ubah sandi router: routerHash berubah', async () => {
     await validDraft();

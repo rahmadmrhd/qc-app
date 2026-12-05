@@ -16,6 +16,7 @@ import {
   canonicalHashInput,
   countryLockBrandOf,
   driverOf,
+  driversOfScript,
   exceedsFolderLimit,
   extractPlaceholders,
   extractTempRefs,
@@ -34,7 +35,9 @@ import {
   routerUsedBy,
   SETTINGS_PATH,
   sanitizeClPath,
+  scriptDriversOf,
   scriptIssues,
+  sendableIssues,
   stripBom,
   upgradeSettingsV1,
   validateClPath,
@@ -438,6 +441,48 @@ describe('validateDraft', () => {
     expect(validateDraft(healthy(), [FIRMWARE])).toEqual([]);
   });
 
+  const UBIQUITI_FIRMWARE: ClFirmwareRef = {
+    brandId: UBIQUITI_ID,
+    code: 'XW',
+    scriptPath: 'ubiquiti/XW.txt',
+  };
+  const notSendable = (files: ClDraftFile[], firmwares: ClFirmwareRef[]) =>
+    validateDraft(files, firmwares).filter((i) => i.code === 'SCRIPT_NOT_SENDABLE');
+
+  test('skrip firmware Ubiquiti dengan cd berdiri sendiri = SCRIPT_NOT_SENDABLE berbaris', () => {
+    const files = [settingsFile(), scriptFile('ubiquiti/XW.txt', 'echo 1\ncd /tmp')];
+    const found = notSendable(files, [UBIQUITI_FIRMWARE]);
+    expect(found).toHaveLength(1);
+    expect(found[0]).toMatchObject({ severity: 'error', path: 'ubiquiti/XW.txt' });
+    expect(found[0]?.message).toMatch(/^Baris 2: cd, read.*\(cara inject Ubiquiti\)$/);
+  });
+
+  test('skrip tanpa firmware tidak diperiksa cara inject', () => {
+    const files = [...healthy(), scriptFile('ubiquiti/lepas.txt', 'cd /tmp')];
+    expect(notSendable(files, [FIRMWARE])).toEqual([]);
+  });
+
+  test('skrip firmware dicocokkan tanpa beda huruf besar/kecil', () => {
+    const files = [settingsFile(), scriptFile('Ubiquiti/xw.txt', 'cd /tmp')];
+    expect(notSendable(files, [UBIQUITI_FIRMWARE]).map((i) => i.path)).toEqual(['Ubiquiti/xw.txt']);
+  });
+
+  test('satu skrip dipakai dua driver diperiksa per driver', () => {
+    const files = [settingsFile(), scriptFile('mikrotik/AC.rsc', 'cd /tmp')];
+    const shared = { ...UBIQUITI_FIRMWARE, scriptPath: FIRMWARE.scriptPath };
+    const messages = notSendable(files, [shared, FIRMWARE]).map((i) => i.message);
+    expect(messages).toHaveLength(2);
+    expect(messages[0]).toMatch(/^Baris 1: Perintah harus diawali.*\(cara inject Mikrotik\)$/);
+    expect(messages[1]).toMatch(/^Baris 1: cd, read.*\(cara inject Ubiquiti\)$/);
+  });
+
+  test('temuan cara inject berdampingan dengan karakter tersembunyi', () => {
+    const files = [settingsFile(), scriptFile('ubiquiti/XW.txt', 'echo \u202E\ncd /tmp')];
+    expect(
+      codes(validateDraft(files, [UBIQUITI_FIRMWARE])).filter((code) => code.startsWith('SCRIPT_')),
+    ).toEqual(['SCRIPT_HIDDEN_CHAR', 'SCRIPT_NOT_SENDABLE']);
+  });
+
   test('tanpa settings.json -> SETTINGS_MISSING', () => {
     const issues = validateDraft(healthy().slice(1), [FIRMWARE]);
     expect(codes(issues)).toContain('SETTINGS_MISSING');
@@ -761,6 +806,47 @@ describe('rujukan /temp memakai jalur lengkap', () => {
     expect(used.get('os.npk')).toEqual([]);
     const orphans = validateDraft(files, [FIRMWARE]).filter((i) => i.code === 'ORPHAN_ROUTER_FILE');
     expect(orphans.map((i) => i.path)).toEqual(['os.npk']);
+  });
+});
+
+describe('cara inject skrip', () => {
+  const XW: ClFirmwareRef = { brandId: UBIQUITI_ID, code: 'XW', scriptPath: 'Mikrotik/ac.rsc' };
+  const files = [settingsFile(), scriptFile('mikrotik/AC.rsc', '/ip a')];
+
+  test('scriptDriversOf: kunci pathKey, driver unik berurutan tetap', () => {
+    expect(scriptDriversOf(files, [FIRMWARE])).toEqual({
+      [pathKey('mikrotik/AC.rsc')]: ['mikrotik'],
+    });
+    expect(scriptDriversOf(files, [XW, FIRMWARE, { ...FIRMWARE, code: 'AX' }])).toEqual({
+      'mikrotik/ac.rsc': ['mikrotik', 'ubiquiti'],
+    });
+  });
+
+  test('scriptDriversOf melewati firmware tanpa skrip atau profil, dan pengaturan tak terbaca', () => {
+    expect(
+      scriptDriversOf(files, [
+        { ...FIRMWARE, scriptPath: null },
+        { ...FIRMWARE, brandId: 'brand-lain' },
+      ]),
+    ).toEqual({});
+    expect(scriptDriversOf(files.slice(1), [FIRMWARE])).toEqual({});
+    expect(scriptDriversOf([settingsFile('{'), ...files.slice(1)], [FIRMWARE])).toEqual({});
+  });
+
+  test('driversOfScript: jalur yang tak terdaftar kosong, juga yang bernama seperti properti objek', () => {
+    const drivers = scriptDriversOf(files, [FIRMWARE]);
+    expect(driversOfScript(drivers, 'MIKROTIK/AC.rsc')).toEqual(['mikrotik']);
+    expect(driversOfScript(drivers, 'constructor')).toEqual([]);
+    expect(driversOfScript(undefined, 'mikrotik/AC.rsc')).toEqual([]);
+  });
+
+  test('sendableIssues: satu temuan per baris per driver, tanpa isi baris', () => {
+    expect(sendableIssues('a.txt', 'echo 1', ['ubiquiti'])).toEqual([]);
+    expect(sendableIssues('a.txt', 'cd /tmp', [])).toEqual([]);
+    const found = sendableIssues('a.txt', 'cd s3cr3t\ncat <<EOF', ['ubiquiti']);
+    expect(found.map((i) => i.message.slice(0, 8))).toEqual(['Baris 1:', 'Baris 2:']);
+    expect(found.every((i) => i.severity === 'error' && i.path === 'a.txt')).toBe(true);
+    expect(JSON.stringify(found)).not.toContain('s3cr3t');
   });
 });
 

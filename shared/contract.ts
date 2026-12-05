@@ -2229,6 +2229,8 @@ export interface ClDraftDto {
   files: ClFileDto[];
   firmwares: ClFirmwareDto[];
   issues: ClIssue[];
+  /** Cara inject tiap skrip yang dipakai firmware (kunci `pathKey` jalur skrip; lihat `scriptDriversOf`). */
+  scriptDrivers?: Record<string, ClDriver[]>;
   computerHash: string;
   routerHash: string;
   /** Berbeda dari bundel terbit terakhir (belum ada bundel = true). */

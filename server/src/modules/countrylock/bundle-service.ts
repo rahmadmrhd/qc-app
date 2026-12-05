@@ -27,6 +27,7 @@ import {
   pathKey,
   readRouterNetwork,
   routerUsedBy,
+  scriptDriversOf,
   validateDraft,
 } from '@shared/countrylock-bundle';
 import { toFileDto } from './files-service';
@@ -248,6 +249,7 @@ async function computeDraft(env: Env): Promise<DraftComputation> {
       files: heads.map((head) => toFileDto(head, usedBy)),
       firmwares,
       issues,
+      scriptDrivers: scriptDriversOf(draftFiles, refs),
       computerHash,
       routerHash,
       changed,
