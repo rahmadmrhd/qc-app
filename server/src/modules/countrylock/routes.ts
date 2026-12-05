@@ -32,9 +32,13 @@ import {
 import { createClFolder, listClFolders, validateCreateClFolder } from './folders-service';
 import { importCountryLock, validateImportCl } from './import-service';
 import {
+  applyClBatch,
   applyClOperation,
+  previewClBatch,
   previewClOperation,
+  validateApplyClBatch,
   validateApplyClOperation,
+  validateClBatch,
   validateClOperation,
 } from './operations-service';
 import {
@@ -55,6 +59,8 @@ import {
 type CountryLockMethod =
   | 'clOps.preview'
   | 'clOps.apply'
+  | 'clOps.previewBatch'
+  | 'clOps.applyBatch'
   | 'clFolders.list'
   | 'clFolders.create'
   | 'clFiles.list'
@@ -94,6 +100,16 @@ export function countryLockRoutes(): Pick<RouteTable, CountryLockMethod> {
       permission: { module: 'countrylock', level: 'edit' },
       validate: validateApplyClOperation,
       handler: (input, ctx) => applyClOperation(ctx.env, input, ctx.user),
+    },
+    'clOps.previewBatch': {
+      permission: { module: 'countrylock', level: 'edit' },
+      validate: validateClBatch,
+      handler: (input, ctx) => previewClBatch(ctx.env, input),
+    },
+    'clOps.applyBatch': {
+      permission: { module: 'countrylock', level: 'edit' },
+      validate: validateApplyClBatch,
+      handler: (input, ctx) => applyClBatch(ctx.env, input, ctx.user),
     },
     'clFolders.list': {
       permission: { module: 'countrylock', level: 'edit' },

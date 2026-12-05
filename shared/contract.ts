@@ -12,8 +12,11 @@ import type {
 import type { BuAssignment, BuPermissionMap } from './business-units';
 import type { ClArea, ClDriver, ClFileRole, ClIssue, ClSettings } from './countrylock-bundle';
 import type {
+  ApplyClBatchInput,
   ApplyClOperationInput,
   ApplyClOperationResult,
+  ClBatchOperation,
+  ClBatchPreviewDto,
   ClOperation,
   ClOperationPreviewDto,
 } from './countrylock-operations';
@@ -2608,6 +2611,8 @@ export interface ApiContract {
   };
   'clOps.preview': { input: ClOperation; output: ClOperationPreviewDto };
   'clOps.apply': { input: ApplyClOperationInput; output: ApplyClOperationResult };
+  'clOps.previewBatch': { input: ClBatchOperation; output: ClBatchPreviewDto };
+  'clOps.applyBatch': { input: ApplyClBatchInput; output: ApplyClOperationResult };
   'clFolders.list': { input: null; output: ClFolderDto[] };
   'clFolders.create': { input: CreateClFolderInput; output: ClFolderDto };
   'clFiles.list': { input: null; output: ClFileDto[] };

@@ -644,6 +644,22 @@ const EXAMPLES: { [M in ApiId]: ApiInput<M> } = {
     operation: { type: 'delete', target: { kind: 'folder', area: 'router', path: 'MIKROTIK' } },
     token: 'a'.repeat(64),
   },
+  'clOps.previewBatch': {
+    type: 'move',
+    targets: [
+      { kind: 'file', id: 'f1' },
+      { kind: 'folder', area: 'router', path: 'MIKROTIK' },
+    ],
+    toArea: 'router',
+    toFolder: '',
+    onFolderClash: { 'folder:router:mikrotik': 'merge' },
+    onFileClash: { f1: 'rename' },
+    createFolders: [{ area: 'router', path: 'MIKROTIK' }],
+  },
+  'clOps.applyBatch': {
+    operation: { type: 'delete', targets: [{ kind: 'file', id: 'f1' }] },
+    token: 'a'.repeat(64),
+  },
   'clFolders.list': null,
   'clFolders.create': { area: 'router', path: 'MIKROTIK/ac' },
   'clFiles.list': null,

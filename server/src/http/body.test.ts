@@ -9,6 +9,7 @@ import {
   CL_TEXT_MAX_BYTES,
   FIRMWARE_CODE_MAX,
 } from '@shared/countrylock-bundle';
+import { CL_BATCH_TARGETS_MAX } from '@shared/countrylock-operations';
 import { MARKDOWN_MAX_LENGTH, MAX_IMAGE_BYTES } from '@shared/files';
 import { HANDOVER_LIMITS } from '@shared/handover';
 import { ITEM_LIMITS } from '@shared/items';
@@ -65,6 +66,38 @@ function worstClOperation(): ApiInput<'clOps.preview'> {
   };
 }
 
+/**
+ * Operasi massal Country Lock terbesar: semua sasaran folder berjalur penuh beserta pilihan bentroknya. Validatornya
+ * menolak karakter kontrol, jadi karakter terburuk yang sah adalah huruf 3 byte per karakter.
+ */
+function worstClBatch(): ApiInput<'clOps.previewBatch'> {
+  const wide = (chars: number) => String.fromCharCode(0x4e2d).repeat(chars);
+  const path = wide(CL_PATH_MAX);
+  return {
+    type: 'move',
+    targets: longList(CL_BATCH_TARGETS_MAX, () => ({
+      kind: 'folder' as const,
+      area: 'computer' as const,
+      path,
+    })),
+    toArea: 'router',
+    toFolder: path,
+    onFolderClash: Object.fromEntries(
+      longList(CL_BATCH_TARGETS_MAX, (index) => [
+        `folder:computer:${wide(CL_PATH_MAX - 4)}${1000 + index}`,
+        'rename' as const,
+      ]),
+    ),
+    onFileClash: Object.fromEntries(
+      longList(CL_BATCH_TARGETS_MAX, (index) => [
+        `${wide(96)}${1000 + index}`,
+        'overwrite' as const,
+      ]),
+    ),
+    createFolders: longList(50, () => ({ area: 'computer' as const, path })),
+  };
+}
+
 /** Satu muatan terburuk per id rute JSON bertubuh (penugasan: 500 lokasi x 20 peran, jauh di atas data nyata). */
 const WORST: Inputs = {
   'access.users.save': {
@@ -110,6 +143,8 @@ const WORST: Inputs = {
   'clUploads.finish': { id: UUID },
   'clOps.preview': worstClOperation(),
   'clOps.apply': { operation: worstClOperation(), token: 'f'.repeat(64) },
+  'clOps.previewBatch': worstClBatch(),
+  'clOps.applyBatch': { operation: worstClBatch(), token: 'f'.repeat(64) },
   'clFolders.create': { area: 'computer', path: 'p'.repeat(CL_PATH_MAX) },
   'clBundles.publish': { note: text(200) },
   'clBundles.reactivate': { number: '999999999', note: text(200) },

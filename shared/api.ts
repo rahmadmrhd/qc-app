@@ -847,6 +847,8 @@ export const API_ROUTES: { [M in ApiId]: ApiRouteDef } = {
   'dashboardReports.preview': { verb: 'GET', path: '/dashboard-reports/{id}/preview' },
   'clOps.preview': { verb: 'POST', path: '/countrylock/operations/preview' },
   'clOps.apply': { verb: 'POST', path: '/countrylock/operations' },
+  'clOps.previewBatch': { verb: 'POST', path: '/countrylock/operations/batch/preview' },
+  'clOps.applyBatch': { verb: 'POST', path: '/countrylock/operations/batch' },
   'clFolders.list': { verb: 'GET', path: '/countrylock/folders' },
   'clFolders.create': { verb: 'POST', path: '/countrylock/folders', status: 201 },
   'clFiles.list': { verb: 'GET', path: '/countrylock/files' },

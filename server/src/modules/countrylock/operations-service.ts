@@ -15,17 +15,29 @@ import {
   parentFolders,
   pathKey,
 } from '@shared/countrylock-bundle';
-import type {
-  ApplyClOperationInput,
-  ApplyClOperationResult,
-  ClFileClashChoice,
-  ClOperation,
-  ClOperationPreviewDto,
-  ClOperationTarget,
+import {
+  type ApplyClBatchInput,
+  type ApplyClOperationInput,
+  type ApplyClOperationResult,
+  CL_BATCH_TARGETS_MAX,
+  type ClBatchOperation,
+  type ClBatchPreviewDto,
+  type ClFileClashChoice,
+  type ClOperation,
+  type ClOperationPreviewDto,
+  type ClOperationTarget,
 } from '@shared/countrylock-operations';
+import { hasControlChars } from '@shared/text';
 import { clFileSnapshot } from './audit';
 import { sha256Hex } from './hash';
-import { type ClPlan, type ClPlanState, planClOperation, planToken } from './operation-plan';
+import {
+  batchToken,
+  type ClPlan,
+  type ClPlanState,
+  planClBatch,
+  planClOperation,
+  planToken,
+} from './operation-plan';
 import {
   advanceHeadStmt,
   CL_CONFLICTS,
@@ -54,6 +66,8 @@ import {
 const STALE_MESSAGE = 'Data berubah sejak pratinjau. Periksa pratinjau yang baru.';
 const UNRESOLVED_MESSAGE = 'Masih ada nama bentrok yang belum dipilih';
 const MAX_ID_LENGTH = 100;
+/** Panjang kunci sasaran folder (`folder:<area>:<kunci jalur>`); huruf kecil Unicode dapat lebih panjang dari aslinya. */
+const FOLDER_KEY_MAX = CL_PATH_MAX * 2 + 20;
 const CREATE_FOLDERS_MAX = 50;
 const TOKEN_PATTERN = /^[0-9a-f]{64}$/;
 const AREAS = ['computer', 'router'] as const;
@@ -75,33 +89,60 @@ function isArea(value: unknown): value is ClArea {
   return AREAS.includes(value as ClArea);
 }
 
-function readTarget(reader: Reader, raw: unknown): ClOperationTarget {
-  if (isRecord(raw)) {
-    const { kind, id, area, path } = raw;
-    if (kind === 'file' && typeof id === 'string' && id !== '' && id.length <= MAX_ID_LENGTH) {
-      return { kind, id };
-    }
-    if (kind === 'folder' && isArea(area) && isPathText(path)) return { kind, area, path };
+function parseTarget(raw: unknown): ClOperationTarget | null {
+  if (!isRecord(raw)) return null;
+  const { kind, id, area, path } = raw;
+  if (kind === 'file' && typeof id === 'string' && id !== '' && id.length <= MAX_ID_LENGTH) {
+    return { kind, id };
   }
+  if (kind === 'folder' && isArea(area) && isPathText(path)) return { kind, area, path };
+  return null;
+}
+
+function readTarget(reader: Reader, raw: unknown): ClOperationTarget {
+  const target = parseTarget(raw);
+  if (target !== null) return target;
   reader.fail('target', 'Sasaran operasi tidak valid');
   return { kind: 'file', id: '' };
 }
 
-function readFileClash(reader: Reader, raw: unknown): Record<string, ClFileClashChoice> {
+function readTargets(reader: Reader, raw: unknown): ClOperationTarget[] {
+  if (Array.isArray(raw) && raw.length > 0 && raw.length <= CL_BATCH_TARGETS_MAX) {
+    const targets = raw.map(parseTarget);
+    if (targets.every((target) => target !== null)) return targets;
+  }
+  reader.fail('targets', 'Daftar sasaran tidak valid');
+  return [];
+}
+
+/** Peta pilihan bentrok: paling banyak `max` butir, kunci paling panjang `keyMax`, nilai salah satu `values`. */
+function readChoices<T extends string>(
+  reader: Reader,
+  raw: unknown,
+  rule: { field: string; message: string; values: readonly T[]; max: number; keyMax: number },
+): Record<string, T> {
   const entries = isRecord(raw) ? Object.entries(raw) : null;
   if (
     entries === null ||
-    entries.length > CL_FILES_MAX ||
+    entries.length > rule.max ||
     !entries.every(
-      ([id, choice]) =>
-        id.length <= MAX_ID_LENGTH && (choice === 'overwrite' || choice === 'rename'),
+      ([key, choice]) => key.length <= rule.keyMax && rule.values.includes(choice as T),
     )
   ) {
-    reader.fail('onFileClash', 'Pilihan bentrok berkas tidak valid');
+    reader.fail(rule.field, rule.message);
     return {};
   }
-  return Object.fromEntries(entries) as Record<string, ClFileClashChoice>;
+  return Object.fromEntries(entries) as Record<string, T>;
 }
+
+const readFileClash = (reader: Reader, raw: unknown, max: number) =>
+  readChoices<ClFileClashChoice>(reader, raw, {
+    field: 'onFileClash',
+    message: 'Pilihan bentrok berkas tidak valid',
+    values: ['overwrite', 'rename'],
+    max,
+    keyMax: MAX_ID_LENGTH,
+  });
 
 function readCreateFolders(reader: Reader, raw: unknown): { area: ClArea; path: string }[] {
   if (
@@ -132,7 +173,8 @@ export function validateClOperation(raw: unknown): ClOperation {
       ? undefined
       : reader.oneOf('onFolderClash', ['merge', 'rename'] as const);
   const rawFileClash = reader.raw('onFileClash');
-  const onFileClash = rawFileClash === undefined ? undefined : readFileClash(reader, rawFileClash);
+  const onFileClash =
+    rawFileClash === undefined ? undefined : readFileClash(reader, rawFileClash, CL_FILES_MAX);
   const rawFolders = reader.raw('createFolders');
   const createFolders =
     rawFolders === undefined ? undefined : readCreateFolders(reader, rawFolders);
@@ -148,7 +190,72 @@ export function validateClOperation(raw: unknown): ClOperation {
   };
 }
 
-export function validateApplyClOperation(raw: unknown): ApplyClOperationInput {
+const targetTexts = (targets: readonly ClOperationTarget[]): string[] =>
+  targets.map((target) => (target.kind === 'file' ? target.id : target.path));
+
+/**
+ * Id dan nama berkas yang sah tak pernah memuat karakter kontrol (`validateClPath`). Menolaknya di operasi massal juga
+ * menjaga badan terbesarnya jauh di bawah batas: karakter kontrol memakan 6 byte per karakter di JSON.
+ */
+function assertPlainText(reader: Reader, texts: readonly string[]): void {
+  if (texts.some(hasControlChars)) {
+    reader.fail('targets', 'Nama berkas atau folder memuat karakter kontrol');
+  }
+}
+
+export function validateClBatch(raw: unknown): ClBatchOperation {
+  const reader = readObject(raw);
+  const type = reader.oneOf('type', ['move', 'delete'] as const);
+  const targets = readTargets(reader, reader.raw('targets'));
+  if (type === 'delete') {
+    assertPlainText(reader, targetTexts(targets));
+    reader.done();
+    return { type, targets };
+  }
+  const toArea = reader.oneOf('toArea', AREAS);
+  const toFolder = reader.raw('toFolder');
+  if (typeof toFolder !== 'string' || toFolder.length > CL_PATH_MAX) {
+    reader.fail('toFolder', 'Folder tujuan tidak valid');
+  }
+  const rawFolderClash = reader.raw('onFolderClash');
+  const onFolderClash =
+    rawFolderClash === undefined
+      ? undefined
+      : readChoices(reader, rawFolderClash, {
+          field: 'onFolderClash',
+          message: 'Pilihan bentrok folder tidak valid',
+          values: ['merge', 'rename'] as const,
+          max: CL_BATCH_TARGETS_MAX,
+          keyMax: FOLDER_KEY_MAX,
+        });
+  const rawFileClash = reader.raw('onFileClash');
+  const onFileClash =
+    rawFileClash === undefined
+      ? undefined
+      : readFileClash(reader, rawFileClash, CL_BATCH_TARGETS_MAX);
+  const rawFolders = reader.raw('createFolders');
+  const createFolders =
+    rawFolders === undefined ? undefined : readCreateFolders(reader, rawFolders);
+  assertPlainText(reader, [
+    ...targetTexts(targets),
+    typeof toFolder === 'string' ? toFolder : '',
+    ...Object.keys(onFolderClash ?? {}),
+    ...Object.keys(onFileClash ?? {}),
+    ...(createFolders ?? []).map((folder) => folder.path),
+  ]);
+  reader.done();
+  return {
+    type,
+    targets,
+    toArea,
+    toFolder: toFolder as string,
+    ...(onFolderClash === undefined ? {} : { onFolderClash }),
+    ...(onFileClash === undefined ? {} : { onFileClash }),
+    ...(createFolders === undefined ? {} : { createFolders }),
+  };
+}
+
+function readApply(raw: unknown): { operation: Record<string, unknown>; token: string } {
   const reader = readObject(raw);
   const token = reader.raw('token');
   if (typeof token !== 'string' || !TOKEN_PATTERN.test(token)) {
@@ -157,7 +264,17 @@ export function validateApplyClOperation(raw: unknown): ApplyClOperationInput {
   const operation = reader.raw('operation');
   if (!isRecord(operation)) reader.fail('operation', 'Operasi tidak valid');
   reader.done();
-  return { operation: validateClOperation(operation), token: token as string };
+  return { operation: operation as Record<string, unknown>, token: token as string };
+}
+
+export function validateApplyClOperation(raw: unknown): ApplyClOperationInput {
+  const { operation, token } = readApply(raw);
+  return { operation: validateClOperation(operation), token };
+}
+
+export function validateApplyClBatch(raw: unknown): ApplyClBatchInput {
+  const { operation, token } = readApply(raw);
+  return { operation: validateClBatch(operation), token };
 }
 
 // --- Keadaan -----------------------------------------------------------------------------------------------------
@@ -221,9 +338,22 @@ export async function previewClOperation(
   return { token: await planToken(state, operation), ...plan.preview };
 }
 
+export async function previewClBatch(
+  env: Env,
+  operation: ClBatchOperation,
+): Promise<ClBatchPreviewDto> {
+  const { state } = await env.DB.transaction(loadDraft);
+  const plan = planClBatch(state, operation);
+  return { token: await batchToken(state, operation), ...plan.preview };
+}
+
 // --- Penerapan ---------------------------------------------------------------------------------------------------
 
-function assertApplicable(plan: ClPlan): void {
+/** Daftar perubahan sebuah rencana, tanpa pratinjaunya. */
+type PlanChanges = Omit<ClPlan, 'preview'>;
+type ApplicablePlan = PlanChanges & { preview: Pick<ClPlan['preview'], 'blockers' | 'unresolved'> };
+
+function assertApplicable(plan: ApplicablePlan): void {
   const { blockers, unresolved } = plan.preview;
   const message = blockers[0] ?? (unresolved > 0 ? UNRESOLVED_MESSAGE : undefined);
   if (message !== undefined) {
@@ -257,7 +387,7 @@ function fileSaveAudit(
 async function writeFiles(
   tx: DbTx,
   draft: Draft,
-  plan: ClPlan,
+  plan: PlanChanges,
   actor: ActorRef,
   now: string,
 ): Promise<Map<string, ClRevisionRecord>> {
@@ -340,7 +470,7 @@ async function writeFiles(
 async function writeFirmwares(
   tx: DbTx,
   draft: Draft,
-  plan: ClPlan,
+  plan: PlanChanges,
   actor: ActorRef,
   now: string,
 ): Promise<void> {
@@ -378,7 +508,7 @@ async function writeFirmwares(
 async function writeOperationAudit(
   tx: DbTx,
   draft: Draft,
-  plan: ClPlan,
+  plan: PlanChanges,
   revisions: ReadonlyMap<string, ClRevisionRecord>,
   actor: ActorRef,
   now: string,
@@ -463,20 +593,22 @@ async function writeOperationAudit(
  * baris berkas, folder, dan firmware, lalu keadaan dibaca ulang. Penanda berbeda dari pratinjau = galat basi; penghalang
  * atau bentrok belum dipilih = `VALIDATION`. Gagal di mana pun = tidak ada yang berubah.
  */
-export async function applyClOperation(
+async function applyPlanned(
   env: Env,
-  input: ApplyClOperationInput,
   actor: ActorRef,
+  token: string,
+  tokenOf: (state: ClPlanState) => Promise<string>,
+  planOf: (state: ClPlanState) => ApplicablePlan,
 ): Promise<ApplyClOperationResult> {
   try {
     return await env.DB.transaction(async (tx) => {
       await pathLockStmt(tx).run();
       await lockDraft(tx);
       const draft = await loadDraft(tx);
-      if ((await planToken(draft.state, input.operation)) !== input.token) {
+      if ((await tokenOf(draft.state)) !== token) {
         throw staleError(STALE_MESSAGE);
       }
-      const plan = planClOperation(draft.state, input.operation);
+      const plan = planOf(draft.state);
       assertApplicable(plan);
       const now = nowIso(env);
       const revisions = await writeFiles(tx, draft, plan, actor, now);
@@ -494,4 +626,32 @@ export async function applyClOperation(
     if (error instanceof DbError) throw mapDuplicateError(error, CL_CONFLICTS);
     throw error;
   }
+}
+
+export function applyClOperation(
+  env: Env,
+  input: ApplyClOperationInput,
+  actor: ActorRef,
+): Promise<ApplyClOperationResult> {
+  return applyPlanned(
+    env,
+    actor,
+    input.token,
+    (state) => planToken(state, input.operation),
+    (state) => planClOperation(state, input.operation),
+  );
+}
+
+export function applyClBatch(
+  env: Env,
+  input: ApplyClBatchInput,
+  actor: ActorRef,
+): Promise<ApplyClOperationResult> {
+  return applyPlanned(
+    env,
+    actor,
+    input.token,
+    (state) => batchToken(state, input.operation),
+    (state) => planClBatch(state, input.operation),
+  );
 }
