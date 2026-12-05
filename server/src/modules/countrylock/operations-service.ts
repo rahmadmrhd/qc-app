@@ -115,11 +115,20 @@ function readTargets(reader: Reader, raw: unknown): ClOperationTarget[] {
   return [];
 }
 
+/** Aturan satu peta pilihan bentrok beserta field dan pesan galatnya. */
+interface ChoiceRule<T extends string> {
+  field: string;
+  message: string;
+  values: readonly T[];
+  max: number;
+  keyMax: number;
+}
+
 /** Peta pilihan bentrok: paling banyak `max` butir, kunci paling panjang `keyMax`, nilai salah satu `values`. */
 function readChoices<T extends string>(
   reader: Reader,
   raw: unknown,
-  rule: { field: string; message: string; values: readonly T[]; max: number; keyMax: number },
+  rule: ChoiceRule<T>,
 ): Record<string, T> {
   const entries = isRecord(raw) ? Object.entries(raw) : null;
   if (
