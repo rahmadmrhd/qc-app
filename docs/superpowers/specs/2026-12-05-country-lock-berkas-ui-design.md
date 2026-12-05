@@ -2,6 +2,8 @@
 
 Tanggal: 2026-12-05. Dasar: delapan permintaan pemilik produk setelah mencoba halaman Berkas di staging. Rancangan dan rekomendasinya disetujui pemilik produk 2026-12-05; butir 4 ditegaskan pada hari yang sama.
 
+**Status: disetujui pemilik produk 2026-12-05.**
+
 Tanda: **[Pemilik]** diminta atau disetujui pemilik produk; **[Usulan]** pilihan perancang yang ikut disetujui bersama rancangan; **[Builder]** keputusan teknis pembangun.
 
 Melengkapi `2026-12-04-country-lock-profil-folder-design.md` (profil-folder) dan `2026-11-28-country-lock-sync-bundel-design.md` (bundel). Butir yang berubah di sana ikut disunting.
@@ -94,7 +96,7 @@ Nama aksesibel mengikuti teks baru. [Usulan: bentuk kalimatnya]
 - **Bagian yang benar-benar berubah di dalam baris disorot pekat** (merah di baris lama, hijau di baris baru), sehingga pengguna langsung melihatnya tanpa membandingkan seluruh baris. **Ditegaskan 2026-12-05.** [Pemilik] Beberapa perubahan dalam satu baris disorot masing-masing; bagian yang sama di antaranya tidak.
 - Satuan perbandingan: kata (huruf, angka, `_`) dan tiap tanda baca. Contoh: `/temp/ac.npk` → `/temp/MIKROTIK/ac.npk` hanya menyorot `MIKROTIK/`. Baris yang terlalu panjang untuk dibandingkan rinci cukup menyorot bagian tengah yang berbeda. [Builder]
 - "Firmware terdampak" memakai tampilan yang sama: nama firmware, "− Skrip: lama", "+ Skrip: baru" atau "+ Skrip: (dikosongkan)", dengan alasannya bila dikosongkan karena pindah ke Router jump.
-- Alasan "dikosongkan" dikirim server sebagai data tambahan di pratinjau (kompatibel mundur). [Builder]
+- Alasan "dikosongkan" diturunkan web dari daftar berkas yang dipindah, seperti sekarang; tanpa perubahan kontrak. [Builder]
 - Tanda "−" dan "+" tetap ada sehingga tidak hanya mengandalkan warna. Baris panjang membungkus; tidak melebarkan dialog. Tanpa baris konteks di sekitarnya. [Usulan]
 - Berlaku untuk pratinjau satu sasaran dan massal.
 
