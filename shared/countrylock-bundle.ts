@@ -280,12 +280,12 @@ export function extractTempRefs(text: string): string[] {
 
 /** Isi `{nama}` unik pada teks, urut kemunculan (nama tak dikenal ikut; pemanggil membandingkan dengan `PLACEHOLDER_NAMES`). */
 export function extractPlaceholders(text: string): string[] {
-  const result: string[] = [];
+  const found = new Set<string>();
   for (const match of text.matchAll(/\{([A-Za-z0-9_]+)\}/g)) {
     const name = match[1] ?? '';
-    if (name !== '' && !result.includes(name)) result.push(name);
+    if (name !== '') found.add(name);
   }
-  return result;
+  return [...found];
 }
 
 /** Merk Country Lock dari nama merk di Data Item (tak peka huruf besar/kecil dan spasi); `null` bila bukan Mikrotik/Ubiquiti. */
@@ -606,12 +606,20 @@ export interface ClIssue {
   ref?: string;
 }
 
-// `/ip arp remove [find ...]`; isi kurung siku diperiksa apakah memfilter menurut alamat.
-const ARP_REMOVE_PATTERN = /\/ip\s+arp\s+remove\s+\[\s*find\b([^\]]*)\]/gi;
+// Awal `/ip arp remove [find ...]`; isinya (sampai `]` pertama) diperiksa apakah memfilter menurut alamat.
+const ARP_REMOVE_OPENING = /\/ip\s+arp\s+remove\s+\[\s*find\b/gi;
 
 function flushesArpGlobally(script: string): boolean {
-  for (const match of script.matchAll(ARP_REMOVE_PATTERN)) {
-    if (!/\baddress\s*=/i.test(match[1] ?? '')) return true;
+  let consumed = 0;
+  for (const match of script.matchAll(ARP_REMOVE_OPENING)) {
+    // Perintah yang berada di dalam kurung sebelumnya adalah bagian isi kurung itu.
+    if (match.index < consumed) continue;
+    const from = match.index + match[0].length;
+    // Bukan `[^\]]*\]` di regex: tanpa `]`, teks dibaca sampai habis dari tiap perintah (waktu kuadratik).
+    const close = script.indexOf(']', from);
+    if (close === -1) return false;
+    if (!/\baddress\s*=/i.test(script.slice(from, close))) return true;
+    consumed = close + 1;
   }
   return false;
 }

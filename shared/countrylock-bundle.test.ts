@@ -257,6 +257,10 @@ describe('extractPlaceholders', () => {
     expect(extractPlaceholders('{ipTarget} {nope} {ipTarget}')).toEqual(['ipTarget', 'nope']);
     expect(extractPlaceholders('tanpa placeholder')).toEqual([]);
   });
+
+  test('urut kemunculan pertama walau nama berulang berselang', () => {
+    expect(extractPlaceholders('{b} {a} {b} {{c}} {} {a}')).toEqual(['b', 'a', 'c']);
+  });
 });
 
 describe('countryLockBrandOf', () => {
@@ -412,6 +416,29 @@ describe('analyzeScript dan scriptIssues', () => {
     expect(analyzeScript('/ip arp remove [find]').arpFlushGlobal).toBe(true);
     expect(analyzeScript('/ip arp remove [find address=1.2.3.4]').arpFlushGlobal).toBe(false);
     expect(analyzeScript('tanpa arp').arpFlushGlobal).toBe(false);
+  });
+
+  test.each([
+    ['huruf besar', '/IP ARP REMOVE [FIND]', true],
+    ['filter huruf besar dengan spasi', '/ip arp remove [find ADDRESS =1]', false],
+    ['kata lain berawalan find', '/ip arp remove [findx]', false],
+    ['kurung dan kata dipisah baris', '/ip\narp\nremove\n[\nfind\n]', true],
+    ['filter di baris lain', '/ip arp remove [ find\n  address=1\n]', false],
+    ['address di luar kurung', '/ip arp remove [find] address=1', true],
+    ['tanpa penutup', '/ip arp remove [find', false],
+    ['berfilter lalu tanpa penutup', '/ip arp remove [find address=1] /ip arp remove [find', false],
+    ['berfilter lalu global', '/ip arp remove [find address=1]\n/ip arp remove [find]', true],
+    [
+      'menempel pada kurung sebelumnya',
+      '/ip arp remove [find address=1]/ip arp remove [find]',
+      true,
+    ],
+    // Isi kurung berakhir di `]` pertama; kepala di dalamnya ikut terbaca sebagai isi.
+    ['bersarang, filter di dalam', '/ip arp remove [find /ip arp remove [find address=1]', false],
+    ['bersarang, filter di luar', '/ip arp remove [find address=1 /ip arp remove [find]', false],
+    ['bersarang tanpa filter', '/ip arp remove [find /ip arp remove [find]', true],
+  ])('ARP flush: %s', (_name, script, global) => {
+    expect(analyzeScript(script).arpFlushGlobal).toBe(global);
   });
 
   test('scriptIssues menghasilkan tiga kode dengan pesan yang sama seperti validateDraft', () => {
@@ -1257,7 +1284,7 @@ describe('berkas yang ikut bundel', () => {
   });
 });
 
-describe('rujukan /temp dalam jumlah besar tidak memblokir server', () => {
+describe('pembacaan skrip besar tidak memblokir server', () => {
   const elapsed = (work: () => void) => {
     const start = performance.now();
     work();
@@ -1265,6 +1292,37 @@ describe('rujukan /temp dalam jumlah besar tidak memblokir server', () => {
   };
   const many = (prefix: string, count: number) =>
     Array.from({ length: count }, (_, index) => `/temp/${prefix}/${index}`).join('\n');
+
+  /** Potongan berurutan sebanyak yang muat dalam satu skrip seukuran batas. */
+  const fullScript = (piece: (index: number) => string) => {
+    let text = '';
+    for (let index = 0; ; index++) {
+      const next = piece(index);
+      if (text.length + next.length > CL_TEXT_MAX_BYTES) return text;
+      text += next;
+    }
+  };
+
+  test('placeholder yang semuanya berbeda pada skrip seukuran batas', () => {
+    const text = fullScript((index) => `{${index.toString(36)}}`);
+    let found: string[] = [];
+    const spent = elapsed(() => {
+      found = extractPlaceholders(text);
+    });
+    expect(found).toHaveLength(text.split('{').length - 1);
+    expect(found.slice(0, 3)).toEqual(['0', '1', '2']);
+    expect(spent).toBeLessThan(1000);
+  });
+
+  test('kepala ARP berulang tanpa penutup pada skrip seukuran batas', () => {
+    const text = fullScript(() => '/ip arp remove [find');
+    let global = true;
+    const spent = elapsed(() => {
+      global = analyzeScript(text).arpFlushGlobal;
+    });
+    expect(global).toBe(false);
+    expect(spent).toBeLessThan(1000);
+  });
 
   test('puluhan ribu rujukan: tetap urut kemunculan tanpa duplikat, selesai cepat', () => {
     const text = `${many('x', 40_000)}\n/temp/x/0`;
