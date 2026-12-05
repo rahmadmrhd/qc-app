@@ -228,13 +228,13 @@ describe('batas laju permintaan sah (600 per 10 menit per IP)', () => {
 });
 
 describe('berkas menurut sha256', () => {
-  test('berkas teks dan biner terunduh persis, dengan header cache immutable dan Accept-Ranges', async () => {
+  test('berkas teks dan biner terunduh persis, tanpa boleh disimpan cache, dengan Accept-Ranges', async () => {
     const { scriptSha, binarySha } = await publishBundle();
     const text = await get(`/files/${scriptSha}`, auth);
     expect(text.status).toBe(200);
     expect(text.headers.get('content-type')).toBe('application/octet-stream');
     expect(text.headers.get('accept-ranges')).toBe('bytes');
-    expect(text.headers.get('cache-control')).toBe('private, max-age=31536000, immutable');
+    expect(text.headers.get('cache-control')).toBe('no-store');
     expect(text.headers.get('referrer-policy')).toBe('no-referrer');
     expect(text.headers.get('x-content-type-options')).toBe('nosniff');
     expect(new TextDecoder().decode(await readBytes(text))).toBe(SCRIPT);

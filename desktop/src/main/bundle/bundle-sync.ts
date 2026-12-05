@@ -7,7 +7,12 @@
 import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import { open } from 'node:fs/promises';
-import type { BundlePhase, BundleStatus, BundleSyncError } from '@countrylock/bundle-types';
+import type {
+  BundlePhase,
+  BundleProgress,
+  BundleStatus,
+  BundleSyncError,
+} from '@countrylock/bundle-types';
 import type { ClManifest } from '@shared/countrylock-bundle';
 import { manifestNeedsNewerApp, parseClManifest } from '@shared/countrylock-manifest';
 import { type BundleSessionChange, readBundleContents } from './bundle-session';
@@ -24,6 +29,10 @@ export interface BundleSyncDeps {
   now?: () => number;
   /** Jarak minimum antar-sinkron (bawaan 30 dtk); `force` melewatinya. */
   minIntervalMs?: number;
+  /** Jarak minimum antar-status selama unduhan (bawaan 500 ms); awal tahap dan selesainya semua berkas selalu diterbitkan. */
+  progressIntervalMs?: number;
+  /** Jeda pemeriksaan berkas yang diam selama tahap unduh (bawaan 1 dtk). */
+  tickMs?: number;
 }
 
 export interface BundleSync {
@@ -40,6 +49,10 @@ const FILE_IDLE_TIMEOUT_MS = 60_000;
 const MAX_MANIFEST_BYTES = 512 * 1024;
 const DOWNLOAD_CONCURRENCY = 3;
 const DEFAULT_MIN_INTERVAL_MS = 30_000;
+const DEFAULT_PROGRESS_INTERVAL_MS = 500;
+const DEFAULT_TICK_MS = 1_000;
+/** Berkas yang selama ini tak menerima data ditandai `stalled`; batas gagalnya tetap `FILE_IDLE_TIMEOUT_MS`. */
+const STALLED_AFTER_MS = 10_000;
 const DEFAULT_RETRY_AFTER_SECONDS = 600;
 const MAX_RETRY_AFTER_SECONDS = 3600;
 const API = '/api/desktop/countrylock';
@@ -141,6 +154,114 @@ function hashOfFile(path: string): Promise<ReturnType<typeof createHash>> {
   });
 }
 
+interface WantedFile {
+  sha256: string;
+  size: number;
+  name: string;
+}
+
+/** Dipanggil `downloadBlob` untuk satu berkas. */
+interface Tracker {
+  /** Posisi awal tiap percobaan (0 bila `.part` dibuang); hitungan "menunggu" mulai dari sini. */
+  at(received: number): void;
+  /** Potongan data diterima. */
+  data(received: number): void;
+}
+
+interface DownloadBoard {
+  track(file: WantedFile): Tracker;
+  finished(file: WantedFile): void;
+  /** Menghentikan pemeriksaan berkala; tak ada status lagi sesudahnya. */
+  close(): void;
+}
+
+/** Kemajuan satu tahap unduh: berkas selesai, byte, dan berkas yang sedang berjalan. */
+function createDownloadBoard(
+  files: readonly WantedFile[],
+  options: {
+    now: () => number;
+    intervalMs: number;
+    tickMs: number;
+    publish: (progress: BundleProgress) => void;
+  },
+): DownloadBoard {
+  const { now, intervalMs } = options;
+  const totalBytes = files.reduce((sum, file) => sum + file.size, 0);
+  const active = new Map<string, { name: string; size: number; received: number; at: number }>();
+  let done = 0;
+  let finishedBytes = 0;
+  let publishedAt = 0;
+  let publishedStalled = '';
+  let unpublished = false;
+
+  const stalledKeys = (): string =>
+    [...active]
+      .filter(([, f]) => now() - f.at >= STALLED_AFTER_MS)
+      .map(([key]) => key)
+      .join();
+  const report = (): void => {
+    publishedAt = now();
+    publishedStalled = stalledKeys();
+    unpublished = false;
+    const list = [...active.values()].map(({ name, size, received, at }) => ({
+      name,
+      received,
+      size,
+      ...(now() - at >= STALLED_AFTER_MS ? { stalled: true } : {}),
+    }));
+    options.publish({
+      done,
+      total: files.length,
+      doneBytes: list.reduce((sum, f) => sum + f.received, finishedBytes),
+      totalBytes,
+      active: list,
+    });
+  };
+
+  /** Perubahan biasa: diterbitkan paling sering tiap `intervalMs`; sisanya disusulkan pemeriksa berkala. */
+  const changed = (): void => {
+    unpublished = true;
+    if (now() - publishedAt >= intervalMs) report();
+  };
+
+  report();
+  const ticker = setInterval(() => {
+    if (stalledKeys() !== publishedStalled || (unpublished && now() - publishedAt >= intervalMs)) {
+      report();
+    }
+  }, options.tickMs);
+
+  return {
+    track(file) {
+      const entry = () => {
+        let found = active.get(file.sha256);
+        if (!found) {
+          found = { name: file.name, size: file.size, received: 0, at: now() };
+          active.set(file.sha256, found);
+        }
+        return found;
+      };
+      const moved = (received: number): void => {
+        const found = entry();
+        found.received = received;
+        found.at = now();
+        changed();
+      };
+      return { at: moved, data: moved };
+    },
+    finished(file) {
+      active.delete(file.sha256);
+      done++;
+      finishedBytes += file.size;
+      if (done === files.length) report();
+      else changed();
+    },
+    close() {
+      clearInterval(ticker);
+    },
+  };
+}
+
 export function createBundleSync(deps: BundleSyncDeps): BundleSync {
   const doFetch = deps.fetchImpl ?? fetch;
   const now = deps.now ?? Date.now;
@@ -210,6 +331,9 @@ export function createBundleSync(deps: BundleSyncDeps): BundleSync {
         method: 'GET',
         headers,
         credentials: 'omit',
+        // Tanpa cache HTTP (spek §9 butir 28): bila tidak, `net.fetch` menyimpan salinan kedua bundel (termasuk berkas
+        // pengaturan bersandi) di folder `Cache` profil.
+        cache: 'no-store',
         redirect: 'manual',
         signal,
       });
@@ -225,6 +349,7 @@ export function createBundleSync(deps: BundleSyncDeps): BundleSync {
     token: string,
     file: { sha256: string; size: number },
     stop: AbortSignal,
+    tracker: Tracker,
   ): Promise<void> {
     const { sha256, size } = file;
     const partPath = await onDisk(() => store.partPath(sha256));
@@ -235,6 +360,9 @@ export function createBundleSync(deps: BundleSyncDeps): BundleSync {
         await onDisk(() => store.removePart(sha256));
         have = 0;
       }
+      // Sebelum menghitung hash `.part`: untuk sisa unduhan besar hitungan itu makan waktu, dan berkasnya harus sudah
+      // tampil beserta byte-nya.
+      tracker.at(have);
       const hash = have > 0 ? await onDisk(() => hashOfFile(partPath)) : createHash('sha256');
 
       if (have < size || size === 0) {
@@ -254,6 +382,7 @@ export function createBundleSync(deps: BundleSyncDeps): BundleSync {
             // Server mengabaikan Range: mulai dari nol.
             await onDisk(() => store.removePart(sha256));
             resume = false;
+            tracker.at(0);
           } else if (resume && response.status === 416) {
             await response.body?.cancel().catch(() => undefined);
             await onDisk(() => store.removePart(sha256));
@@ -301,6 +430,7 @@ export function createBundleSync(deps: BundleSyncDeps): BundleSync {
                 }
                 fresh.update(value);
                 await onDisk(() => sink.write(value));
+                tracker.data(written);
               }
             }
             completed = true;
@@ -338,16 +468,20 @@ export function createBundleSync(deps: BundleSyncDeps): BundleSync {
   }
 
   async function downloadMissing(token: string, manifest: ClManifest): Promise<void> {
-    const wanted = new Map<string, { sha256: string; size: number }>();
+    const wanted = new Map<string, WantedFile>();
     for (const file of manifest.files) {
       if (!store.hasBlob(file.sha256, file.size) && !wanted.has(file.sha256)) {
-        wanted.set(file.sha256, { sha256: file.sha256, size: file.size });
+        wanted.set(file.sha256, { sha256: file.sha256, size: file.size, name: file.path });
       }
     }
     const queue = [...wanted.values()];
     if (queue.length === 0) return;
-    let done = 0;
-    progressTo('download', { done, total: queue.length });
+    const board = createDownloadBoard(queue, {
+      now,
+      intervalMs: deps.progressIntervalMs ?? DEFAULT_PROGRESS_INTERVAL_MS,
+      tickMs: deps.tickMs ?? DEFAULT_TICK_MS,
+      publish: (progress) => progressTo('download', progress),
+    });
     const stop = new AbortController();
     let failure: SyncFailure | null = null;
     let next = 0;
@@ -357,7 +491,7 @@ export function createBundleSync(deps: BundleSyncDeps): BundleSync {
         const file = queue[next++];
         if (!file) return;
         try {
-          await downloadBlob(token, file, stop.signal);
+          await downloadBlob(token, file, stop.signal, board.track(file));
         } catch (error) {
           if (!failure) {
             failure = failureOf(error);
@@ -365,11 +499,14 @@ export function createBundleSync(deps: BundleSyncDeps): BundleSync {
           }
           return;
         }
-        done++;
-        progressTo('download', { done, total: queue.length });
+        board.finished(file);
       }
     };
-    await Promise.all(Array.from({ length: DOWNLOAD_CONCURRENCY }, worker));
+    try {
+      await Promise.all(Array.from({ length: DOWNLOAD_CONCURRENCY }, worker));
+    } finally {
+      board.close();
+    }
     if (failure) throw failure;
   }
 

@@ -49,8 +49,10 @@ export {
 } from './bridge-channels';
 
 export type {
+  BundleActiveDownload,
   BundleDto,
   BundlePhase,
+  BundleProgress,
   BundleStatus,
   BundleSyncError,
 } from './bundle-types';

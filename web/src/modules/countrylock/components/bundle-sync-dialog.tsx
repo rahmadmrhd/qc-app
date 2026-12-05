@@ -10,7 +10,12 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
-import { bundlePhaseLabel, bundleProgressPercent, bundleSyncResult } from '../lib/bundle-messages';
+import {
+  bundleProgressDetail,
+  bundleProgressPercent,
+  bundleSyncResult,
+} from '../lib/bundle-messages';
+import { BundleActiveFiles, BundleProgressBar } from './bundle-progress';
 
 /**
  * Dialog sinkron bundel Country Lock (unduh, verifikasi, aktifkan) beserta hasilnya. Selama berjalan dialog terkunci
@@ -60,27 +65,14 @@ export function BundleSyncDialog({ status }: { status: BundleStatus | null }) {
           <AlertDialogDescription>
             {result
               ? result.description
-              : `${status ? bundlePhaseLabel(status) : ''}. Jangan tutup aplikasi sampai selesai.`}
+              : `${status ? bundleProgressDetail(status) : ''}. Jangan tutup aplikasi sampai selesai.`}
           </AlertDialogDescription>
         </AlertDialogHeader>
         {result ? null : (
-          <div
-            role="progressbar"
-            aria-label="Progres sinkron bundel"
-            aria-valuemin={0}
-            aria-valuemax={100}
-            aria-valuenow={percent ?? undefined}
-            className="h-2 w-full overflow-hidden rounded-full bg-muted"
-          >
-            <div
-              className={
-                percent === null
-                  ? 'h-full w-1/3 animate-pulse rounded-full bg-primary'
-                  : 'h-full rounded-full bg-primary transition-all'
-              }
-              style={percent === null ? undefined : { width: `${percent}%` }}
-            />
-          </div>
+          <>
+            <BundleProgressBar label="Progres sinkron bundel" percent={percent} />
+            <BundleActiveFiles files={status?.progress?.active ?? []} />
+          </>
         )}
         <AlertDialogFooter>
           {result ? (

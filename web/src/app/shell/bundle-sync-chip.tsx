@@ -2,7 +2,12 @@ import { LoaderCircle } from 'lucide-react';
 import { useBundleSyncStatus } from '@/app/bundle-sync-store';
 import { Button } from '@/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
-import { bundlePhaseLabel, bundleProgressPercent } from '@/modules/countrylock/lib/bundle-messages';
+import { BundleActiveFiles } from '@/modules/countrylock/components/bundle-progress';
+import {
+  bundlePhaseLabel,
+  bundleProgressDetail,
+  bundleProgressPercent,
+} from '@/modules/countrylock/lib/bundle-messages';
 
 /**
  * Chip di header: bundel Country Lock sedang disinkronkan di background (setelah "Jalankan di background" atau saat
@@ -47,7 +52,8 @@ export function BundleSyncChip() {
           </PopoverTrigger>
           <PopoverContent align="end" className="w-72 max-w-[calc(100vw-2rem)]">
             <p className="text-sm font-medium">Menyinkronkan bundel Country Lock</p>
-            <p className="text-sm text-muted-foreground">{phase}</p>
+            <p className="text-sm text-muted-foreground">{bundleProgressDetail(status)}</p>
+            <BundleActiveFiles files={status.progress?.active ?? []} />
           </PopoverContent>
         </Popover>
       ) : null}

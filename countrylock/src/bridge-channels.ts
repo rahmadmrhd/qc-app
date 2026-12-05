@@ -1,8 +1,12 @@
 // Konstanta jembatan renderer <-> proses utama yang juga dibutuhkan preload. Dipisah dari
 // `bridge-contract.ts` (yang memuat zod) agar bundel preload tetap kecil.
 
-/** Versi kontrak jembatan; renderer menolak jembatan di bawah `MIN_BRIDGE_VERSION`. */
-export const BRIDGE_VERSION = 12;
+/**
+ * Versi kontrak jembatan; renderer menolak jembatan di bawah `MIN_BRIDGE_VERSION`. v13: kemajuan sinkron bundel memuat
+ * ukuran dan berkas yang sedang diunduh. Field-nya opsional, jadi UI lama mengabaikannya dan UI baru di jembatan lama
+ * jatuh ke hitungan berkas: `UI_MIN_BRIDGE_VERSION` tidak naik.
+ */
+export const BRIDGE_VERSION = 13;
 export const MIN_BRIDGE_VERSION = 2;
 
 /** Kanal `ipcMain.handle` (permintaan-jawaban): `qc:<grup>:<aksi>`. */

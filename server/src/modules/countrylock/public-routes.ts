@@ -29,8 +29,6 @@ const guard = createTokenGuard('desktop-countrylock', 'Bundel tidak tersedia', {
   windowMs: DOWNLOAD_RATE_WINDOW_MS,
 });
 const SHA256 = /^[0-9a-f]{64}$/;
-// `private`: tak boleh disimpan cache bersama (proxy/CDN): akses berkas dijaga token bersama, bukan sekadar URL.
-const IMMUTABLE = 'private, max-age=31536000, immutable';
 
 countryLockPublicApp.get('/manifest', async (c) => {
   const rejected = await guard.reject(c);
@@ -107,7 +105,9 @@ countryLockPublicApp.get('/files/:sha256', async (c) => {
   const baseHeaders: Record<string, string> = {
     'content-type': 'application/octet-stream',
     'accept-ranges': 'bytes',
-    'cache-control': IMMUTABLE,
+    // Tak boleh disimpan cache mana pun (spek bundel §9 butir 28): akses dijaga token bersama, dan cache HTTP klien
+    // menyimpan salinan kedua berkas pengaturan bersandi.
+    'cache-control': 'no-store',
     'x-content-type-options': 'nosniff',
     'referrer-policy': 'no-referrer',
   };

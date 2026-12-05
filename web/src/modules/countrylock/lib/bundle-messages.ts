@@ -1,6 +1,7 @@
 // Teks status sinkron bundel Country Lock untuk pengguna (santai, tanpa istilah teknis). Murni.
 
-import type { BundleStatus } from '@countrylock/bridge-contract';
+import type { BundleActiveDownload, BundleStatus } from '@countrylock/bridge-contract';
+import { formatBytes } from '@/modules/desktop-download/lib/format';
 
 /** Judul tahap sinkron yang sedang berjalan (`null` = tak ada tahap yang perlu ditampilkan). */
 export function bundlePhaseLabel(status: BundleStatus): string {
@@ -48,11 +49,40 @@ export function bundleSyncResult(
   };
 }
 
-/** Persentase unduhan 0-100 (`null` bila belum ada hitungan). */
+/** Persen menurut byte, dibulatkan ke bawah agar 100% tak tampil sebelum benar-benar selesai. */
+function bytePercent(received: number, size: number): number {
+  return size > 0 ? Math.min(100, Math.floor((received / size) * 100)) : 0;
+}
+
+/**
+ * Persentase unduhan 0-100 (`null` bila belum ada hitungan): menurut ukuran, atau menurut jumlah berkas pada desktop
+ * lama yang tak mengirim ukuran.
+ */
 export function bundleProgressPercent(status: BundleStatus): number | null {
   const { progress } = status;
   if (!progress || progress.total <= 0) return null;
+  if (progress.totalBytes) return bytePercent(progress.doneBytes ?? 0, progress.totalBytes);
   return Math.min(100, Math.round((progress.done / progress.total) * 100));
+}
+
+/** Judul tahap beserta persen dan ukuran terunduh selama unduhan (spek bundel §5.9). */
+export function bundleProgressDetail(status: BundleStatus): string {
+  const label = bundlePhaseLabel(status);
+  const { phase, progress } = status;
+  if (phase !== 'download' || !progress?.totalBytes) return label;
+  const sizes = `${formatBytes(progress.doneBytes ?? 0)} dari ${formatBytes(progress.totalBytes)}`;
+  return `${label} · ${bundleProgressPercent(status)}% (${sizes})`;
+}
+
+/** Persentase satu berkas yang sedang diunduh. */
+export function bundleFilePercent(file: BundleActiveDownload): number {
+  return bytePercent(file.received, file.size);
+}
+
+/** Keterangan satu berkas yang sedang diunduh. */
+export function bundleFileDetail(file: BundleActiveDownload): string {
+  const text = `${bundleFilePercent(file)}% · ${formatBytes(file.received)} dari ${formatBytes(file.size)}`;
+  return file.stalled ? `${text} · menunggu server…` : text;
 }
 
 /** Pesan galat sinkron terakhir; `null` bila tak ada galat. */

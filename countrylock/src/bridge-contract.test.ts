@@ -183,7 +183,7 @@ describe('PendingEntrySchema dan SerialArgSchema', () => {
 
 describe('konstanta jembatan', () => {
   test('versi, dan semua nama kanal berpola qc:<grup>:<aksi> serta unik', () => {
-    expect(BRIDGE_VERSION).toBe(12);
+    expect(BRIDGE_VERSION).toBe(13);
     expect(BUNDLE_BRIDGE_VERSION).toBe(12);
     expect(AUTH_ERROR_BRIDGE_VERSION).toBe(11);
     expect(APP_BRIDGE_VERSION).toBe(10);

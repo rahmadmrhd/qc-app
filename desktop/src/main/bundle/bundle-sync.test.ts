@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { BundleStatus } from '@countrylock/bundle-types';
 import type { ClFileRole, ClManifest } from '@shared/countrylock-bundle';
-import { afterEach, beforeEach, describe, expect, test } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { defaultSettings } from '../../../test-support/make-bundle';
 import { removeTempDirSync } from '../../../test-support/safe-rm';
 import { type BundleStore, createBundleStore } from './bundle-store';
@@ -100,6 +100,7 @@ interface Call {
   url: string;
   headers: Record<string, string>;
   credentials: string | undefined;
+  cache: string | undefined;
 }
 
 let dir: string;
@@ -118,6 +119,8 @@ function setup(
     token?: string | null;
     appVersion?: string;
     minIntervalMs?: number;
+    progressIntervalMs?: number;
+    tickMs?: number;
     wrapStore?: (store: BundleStore) => BundleStore;
   } = {},
 ) {
@@ -136,12 +139,17 @@ function setup(
         url: String(input),
         headers: (init?.headers ?? {}) as Record<string, string>,
         credentials: init?.credentials,
+        cache: init?.cache,
       };
       calls.push(call);
       return handler(call.url, call);
     }) as typeof fetch,
     now: () => clock,
     ...(options.minIntervalMs === undefined ? {} : { minIntervalMs: options.minIntervalMs }),
+    ...(options.progressIntervalMs === undefined
+      ? {}
+      : { progressIntervalMs: options.progressIntervalMs }),
+    ...(options.tickMs === undefined ? {} : { tickMs: options.tickMs }),
   });
   return { sync, store, calls, statuses };
 }
@@ -207,7 +215,14 @@ describe('createBundleSync', () => {
     expect(phasesOf(statuses)).toEqual(['manifest', 'download', 'verify', 'activate']);
     expect(statuses.at(-1)?.state).toBe('ok');
     const progress = statuses.filter((s) => s.progress).map((s) => s.progress);
-    expect(progress.at(-1)).toEqual({ done: 2, total: 2 });
+    const bytes = SETTINGS.length + SCRIPT.length;
+    expect(progress.at(-1)).toEqual({
+      done: 2,
+      total: 2,
+      doneBytes: bytes,
+      totalBytes: bytes,
+      active: [],
+    });
 
     const state = store.readState();
     expect(state.ready).toBe(1);
@@ -861,5 +876,214 @@ describe('createBundleSync', () => {
     expect(status.state).toBe('ok');
     expect(status.activeNumber).toBe(1);
     expect(status.readyNumber).toBeNull();
+  });
+});
+
+describe('createBundleSync: tanpa cache HTTP (spek §9 butir 28)', () => {
+  test('manifest dan setiap berkas diminta dengan cache no-store, juga saat 304', async () => {
+    const served = simple();
+    const { sync, calls } = setup(server(served), { minIntervalMs: 0 });
+    await sync.refresh();
+    await sync.refresh();
+    expect(calls.length).toBeGreaterThanOrEqual(4);
+    expect(new Set(calls.map((call) => call.cache))).toEqual(new Set(['no-store']));
+    expect(calls.at(-1)?.headers['If-None-Match']).toBe(`"${served.etag}"`);
+  });
+});
+
+describe('createBundleSync: kemajuan menurut ukuran (spek §9 butir 29)', () => {
+  const BIG = new Uint8Array(300_000).fill(7);
+  const SMALL = new Uint8Array(100_000).fill(9);
+  const large = (): Served =>
+    serve([
+      { path: 'settings.json', role: 'settings', bytes: SETTINGS },
+      { path: 'mikrotik/v7.rsc', role: 'script', bytes: SCRIPT },
+      { path: 'besar.bin', role: 'router', bytes: BIG },
+      { path: 'kecil.bin', role: 'router', bytes: SMALL },
+    ]);
+  const total = SETTINGS.length + SCRIPT.length + BIG.length + SMALL.length;
+  const downloads = (statuses: BundleStatus[]) =>
+    statuses.flatMap((s) => (s.phase === 'download' && s.progress ? [s.progress] : []));
+
+  test('tiap berkas yang sedang diunduh dilaporkan dengan nama, ukuran, dan byte diterima', async () => {
+    const { sync, statuses } = setup(
+      server(large(), () => ({ chunk: 50_000 })),
+      {
+        progressIntervalMs: 0,
+      },
+    );
+    expect((await sync.refresh()).state).toBe('ok');
+    const seen = downloads(statuses);
+    expect(seen.every((p) => p.totalBytes === total)).toBe(true);
+    expect(seen.every((p) => (p.active?.length ?? 0) <= 3)).toBe(true);
+    const big = seen.flatMap((p) => p.active ?? []).filter((f) => f.name === 'besar.bin');
+    expect(big.every((f) => f.size === BIG.length)).toBe(true);
+    expect(big.some((f) => f.received > 0 && f.received < BIG.length)).toBe(true);
+    const bytes = seen.map((p) => p.doneBytes as number);
+    expect([...bytes].sort((a, b) => a - b)).toEqual(bytes);
+    expect(seen.at(-1)).toMatchObject({ done: 4, total: 4, doneBytes: total, active: [] });
+  });
+
+  test('tanpa jeda yang cukup, potongan data tidak membanjiri status', async () => {
+    const { sync, statuses } = setup(
+      server(large(), () => ({ chunk: 1_000 })),
+      {
+        progressIntervalMs: 500,
+      },
+    );
+    await sync.refresh();
+    // Jam tes diam: hanya awal tahap unduh dan saat semua berkas selesai.
+    expect(downloads(statuses)).toHaveLength(2);
+    expect(downloads(statuses).at(-1)).toMatchObject({ done: 4, total: 4, active: [] });
+  });
+
+  test('lanjutan unduhan: byte yang sudah ada ikut dihitung', async () => {
+    let cut = true;
+    const served = large();
+    const { sync, statuses } = setup(
+      server(served, (hash) => (cut && hash === sha(BIG) ? { cutAt: 120_000, chunk: 60_000 } : {})),
+      { progressIntervalMs: 0, minIntervalMs: 0 },
+    );
+    expect((await sync.refresh()).state).toBe('error');
+    cut = false;
+    statuses.length = 0;
+    expect((await sync.refresh({ force: true })).state).toBe('ok');
+    const first = downloads(statuses)
+      .flatMap((p) => p.active ?? [])
+      .find((f) => f.name === 'besar.bin');
+    // Sudah tampil sebelum potongan pertama datang, dengan sisa unduhan lama.
+    expect(first?.received).toBe(120_000);
+  });
+
+  test('server mengabaikan Range atau menjawab 416: hitungan kembali ke nol, tanpa tanda menunggu warisan', async () => {
+    for (const mode of ['abaikan', '416'] as const) {
+      let cut = true;
+      const served = large();
+      const base = server(served, (hash) => {
+        if (hash !== sha(BIG)) return {};
+        if (cut) return { cutAt: 120_000, chunk: 60_000 };
+        return { ignoreRange: mode === 'abaikan', chunk: 60_000 };
+      });
+      const { sync, statuses } = setup(
+        (url, call) => {
+          if (!cut && mode === '416' && url.endsWith(sha(BIG)) && call.headers.Range) {
+            clock += 20_000;
+            return new Response(null, { status: 416 });
+          }
+          return base(url, call);
+        },
+        { progressIntervalMs: 0, minIntervalMs: 0 },
+      );
+      expect((await sync.refresh()).state).toBe('error');
+      cut = false;
+      statuses.length = 0;
+      expect((await sync.refresh({ force: true })).state).toBe('ok');
+      const big = downloads(statuses)
+        .flatMap((p) => p.active ?? [])
+        .filter((f) => f.name === 'besar.bin');
+      const received = big.map((f) => f.received);
+      expect(received[0]).toBe(120_000);
+      expect(received).toContain(0);
+      expect(received.at(-1)).toBe(BIG.length);
+      expect(big.filter((f) => f.received === 0).some((f) => f.stalled)).toBe(false);
+      removeTempDirSync(dir);
+      dir = mkdtempSync(join(tmpdir(), 'qc-bundle-sync-'));
+    }
+  });
+
+  test('potongan yang tertahan pembatas tetap disusulkan oleh pemeriksaan berkala', async () => {
+    let feed: ReadableStreamDefaultController<Uint8Array> | undefined;
+    const served = serve([
+      { path: 'settings.json', role: 'settings', bytes: SETTINGS },
+      { path: 'mikrotik/v7.rsc', role: 'script', bytes: SCRIPT },
+      { path: 'besar.bin', role: 'router', bytes: BIG },
+    ]);
+    const base = server(served);
+    const { sync, statuses } = setup(
+      (url, call) => {
+        if (!url.endsWith(sha(BIG))) return base(url, call);
+        return new Response(
+          new ReadableStream<Uint8Array>({
+            start(controller) {
+              feed = controller;
+              controller.enqueue(BIG.slice(0, 1_000));
+            },
+          }),
+          { status: 200 },
+        );
+      },
+      { progressIntervalMs: 500, tickMs: 5 },
+    );
+    const running = sync.refresh();
+    const shown = () =>
+      downloads(statuses)
+        .at(-1)
+        ?.active?.find((f) => f.name === 'besar.bin')?.received;
+    await vi.waitFor(() => expect(feed).toBeDefined());
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    expect(shown() ?? 0).toBe(0);
+    clock += 600;
+    await vi.waitFor(() => expect(shown()).toBe(1_000));
+    feed?.enqueue(BIG.slice(1_000));
+    feed?.close();
+    expect((await running).state).toBe('ok');
+  });
+
+  test('pemeriksa berkala dibersihkan, juga saat unduhan gagal', async () => {
+    const started = vi.spyOn(globalThis, 'setInterval');
+    const cleared = vi.spyOn(globalThis, 'clearInterval');
+    try {
+      const good = setup(server(large()), { tickMs: 7 });
+      expect((await good.sync.refresh()).state).toBe('ok');
+      removeTempDirSync(dir);
+      dir = mkdtempSync(join(tmpdir(), 'qc-bundle-sync-'));
+      const bad = setup(
+        server(large(), (hash) => (hash === sha(BIG) ? { status: 500 } : {})),
+        { tickMs: 7 },
+      );
+      expect((await bad.sync.refresh()).state).toBe('error');
+      const timers = started.mock.results.filter((_, i) => started.mock.calls[i]?.[1] === 7);
+      expect(timers).toHaveLength(2);
+      for (const timer of timers) {
+        expect(cleared).toHaveBeenCalledWith(timer.value);
+      }
+    } finally {
+      started.mockRestore();
+      cleared.mockRestore();
+    }
+  });
+
+  test('berkas yang 10 detik tidak menerima data ditandai menunggu', async () => {
+    let release = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const served = serve([
+      { path: 'settings.json', role: 'settings', bytes: SETTINGS },
+      { path: 'mikrotik/v7.rsc', role: 'script', bytes: SCRIPT },
+      { path: 'besar.bin', role: 'router', bytes: BIG },
+    ]);
+    const base = server(served);
+    const { sync, statuses } = setup(
+      async (url, call) => {
+        if (url.endsWith(sha(BIG))) await held;
+        return base(url, call);
+      },
+      { progressIntervalMs: 0, tickMs: 5 },
+    );
+    const running = sync.refresh();
+    const waiting = () =>
+      downloads(statuses)
+        .at(-1)
+        ?.active?.find((f) => f.name === 'besar.bin');
+    await vi.waitFor(() => expect(waiting()).toBeDefined());
+    expect(waiting()?.stalled).toBeUndefined();
+    clock += 10_000;
+    await vi.waitFor(() => expect(waiting()?.stalled).toBe(true));
+    release();
+    expect((await running).state).toBe('ok');
+    const count = statuses.length;
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(statuses.length).toBe(count);
   });
 });

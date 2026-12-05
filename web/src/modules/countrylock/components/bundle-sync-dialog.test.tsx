@@ -162,3 +162,47 @@ describe('BundleSyncDialog', () => {
     expect(await screen.findByRole('alertdialog')).toBeInTheDocument();
   });
 });
+
+describe('BundleSyncDialog: kemajuan menurut ukuran (spek §9 butir 29)', () => {
+  const MB = 1024 * 1024;
+  const BYTES = {
+    state: 'syncing' as const,
+    phase: 'download' as const,
+    progress: {
+      done: 2,
+      total: 32,
+      doneBytes: 31 * MB,
+      totalBytes: 100 * MB,
+      active: [
+        { name: 'af5xhd.bin', received: 11.25 * MB, size: 25 * MB },
+        { name: 'MIKROTIK/mikrotik-ac.txt', received: 0, size: 349, stalled: true },
+      ],
+    },
+  };
+
+  test('total menurut ukuran dan satu baris berpersentase per berkas aktif', async () => {
+    render(<Harness bridge={bridge} />);
+    act(() => bridge.emitBundle(BYTES));
+    const dialog = await screen.findByRole('alertdialog');
+    expect(dialog).toHaveTextContent('Mengunduh 2 dari 32 berkas · 31% (31 MB dari 100 MB)');
+    expect(screen.getByRole('progressbar', { name: 'Progres sinkron bundel' })).toHaveAttribute(
+      'aria-valuenow',
+      '31',
+    );
+    const big = screen.getByRole('progressbar', { name: 'Progres af5xhd.bin' });
+    expect(big).toHaveAttribute('aria-valuenow', '45');
+    expect(dialog).toHaveTextContent('45% · 11,3 MB dari 25 MB');
+    expect(dialog).toHaveTextContent('menunggu server…');
+    expect(
+      screen.getByRole('progressbar', { name: 'Progres MIKROTIK/mikrotik-ac.txt' }),
+    ).toHaveAttribute('aria-valuenow', '0');
+  });
+
+  test('desktop lama tanpa data ukuran: hitungan berkas seperti sebelumnya, tanpa baris berkas', async () => {
+    render(<Harness bridge={bridge} />);
+    act(() => bridge.emitBundle(DOWNLOAD));
+    const dialog = await screen.findByRole('alertdialog');
+    expect(dialog).toHaveTextContent('Mengunduh 2 dari 5 berkas. Jangan tutup aplikasi');
+    expect(screen.getAllByRole('progressbar')).toHaveLength(1);
+  });
+});

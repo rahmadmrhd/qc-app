@@ -57,3 +57,30 @@ describe('BundleSyncChip', () => {
     expect(region()).toBeEmptyDOMElement();
   });
 });
+
+describe('BundleSyncChip: persentase menurut ukuran', () => {
+  test('chip memakai ukuran, bukan jumlah berkas, dan rinciannya memuat berkas aktif', async () => {
+    render(<BundleSyncChip />);
+    act(() =>
+      bridge.emitBundle({
+        state: 'syncing',
+        phase: 'download',
+        progress: {
+          done: 1,
+          total: 32,
+          doneBytes: 70,
+          totalBytes: 100,
+          active: [{ name: 'XW.bin', received: 20, size: 40 }],
+        },
+      }),
+    );
+    const button = screen.getByRole('button', { name: /Mengunduh 1 dari 32 berkas/ });
+    expect(button).toHaveTextContent('70%');
+    await userEvent.click(button);
+    expect(await screen.findByText('XW.bin')).toBeInTheDocument();
+    expect(screen.getByRole('progressbar', { name: 'Progres XW.bin' })).toHaveAttribute(
+      'aria-valuenow',
+      '50',
+    );
+  });
+});
