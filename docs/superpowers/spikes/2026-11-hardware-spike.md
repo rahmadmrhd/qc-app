@@ -25,10 +25,13 @@ produksi; aman diulang karena memakai `grep -q ... ||`). Bila ada berkas uji yan
 memuat catatan `BERKAS UJI TERSISA di router: ...`: hapus manual (`/file remove`).
 
 Router yang salah kredensial atau tak terjangkau menghentikan semua cek router setelah SATU sambungan
-percobaan (pemeriksaan host key). Catatan akurat: `ssh2` dikonfigurasi dengan `tryKeyboard`, jadi pada
-sandi yang salah sambungan itu dapat menghitung hingga DUA kegagalan autentikasi di router (`password`
-lalu `keyboard-interactive` dengan sandi yang sama). Bila router memakai pembatas gagal-login yang ketat,
-pastikan sandi benar sebelum menjalankan; tidak ada percobaan ulang otomatis.
+percobaan (pemeriksaan host key). Catatan akurat: `ssh2` dikonfigurasi dengan `tryKeyboard`. Sejak 2026-12-05 (spek 2026-12-05 §5.1,
+disetujui pemilik produk) pertanyaan keyboard-interactive hanya dijawab dengan sandi bila berupa SATU
+pertanyaan sandi biasa; permintaan sandi baru, konfirmasi, atau beberapa pertanyaan sekaligus tidak
+dijawab dan sambungan gagal. Dengan begitu pada sandi yang salah sambungan tidak lagi menghitung dua
+kegagalan dari satu sandi yang sama (`password` lalu `keyboard-interactive`) seperti catatan lama. Bila router memakai
+pembatas gagal-login yang ketat, pastikan sandi benar sebelum menjalankan; tidak ada percobaan ulang
+otomatis.
 
 ## Prasyarat
 
@@ -174,4 +177,5 @@ Skrip bundel aktif tersimpan di `<userData>/countrylock/`:
 ### Catatan
 
 - Sandi tidak boleh masuk lembar ini. Setelah uji, hapus variabel sesi: `Remove-Item Env:SPIKE_TARGET_PASSWORD, Env:SPIKE_EXTRA_SECRET* -ErrorAction SilentlyContinue`.
+- Pada Mikrotik, `--run-script` mencetak `batas waktu | penanda ya` untuk baris yang sebenarnya berhasil bila perangkat tidak menutup kanal `exec` setelah penanda muncul. Hasil baris itu tetap berhasil; baca `penanda ya` sebagai hasil utama dan `batas waktu` sebagai akhir kanal, bukan sebagai kegagalan. Teks ini berasal dari `describeEnd` dan `onLineResult` di `desktop/spike/hardware-spike.ts`.
 - Desktop dengan pengirim baru tidak dirilis (tanpa `release:prepare desktop` atau `both`) sebelum G1 sampai G9 terpenuhi.
