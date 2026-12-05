@@ -14,6 +14,22 @@ export type LineEnd =
   /** Batas waktu baris/total habis selagi sambungan masih menjawab. */
   | { kind: 'timeout' };
 
+/**
+ * Keluaran RouterOS saat target `ssh-exec reboot` benar-benar reboot (uji perangkat 2026-12-05, RouterOS 7.22.2).
+ * Daftar yang DIIZINKAN: galat lain, mis. `<connection failed>`, tetap gagal.
+ */
+const TARGET_GONE =
+  /^failure: closing connection: <peer disconnected> \S+:\d{1,5}(?: \(\d+\))?(?: \(\/system\/ssh-exec; line \d+\))?$/;
+
+/** Seluruh keluaran baris itu tepat satu baris "target memutus sambungan". */
+export function isTargetGoneOutput(output: string): boolean {
+  const lines = output
+    .split(/[\r\n]+/)
+    .map((line) => line.trim())
+    .filter((line) => line !== '');
+  return lines.length === 1 && TARGET_GONE.test(lines[0] as string);
+}
+
 /** `dropped` = putus; apakah itu dianggap sukses (hanya di baris terakhir) diputuskan pengirim. */
 export type LineVerdict = 'ok' | 'failed' | 'dropped' | 'timeout';
 
@@ -21,8 +37,10 @@ export function judgeLine(input: {
   driver: Brand;
   end: LineEnd;
   markerSeen: boolean;
+  /** Keluaran mentah perangkat; diisi HANYA untuk baris reboot target (`InjectCommand.rebootTarget`). */
+  rebootOutput?: string;
 }): LineVerdict {
-  const { driver, end, markerSeen } = input;
+  const { driver, end, markerSeen, rebootOutput } = input;
   // RouterOS selalu berkode 0, juga saat perintah gagal: hanya penanda yang berarti sukses, dan
   // penanda yang sudah terlihat tetap berlaku bagaimana pun `exec`-nya berakhir.
   if (driver === 'mikrotik' && markerSeen) return 'ok';
@@ -30,8 +48,11 @@ export function judgeLine(input: {
   if (end.kind !== 'exit') return 'dropped';
   // Tanpa kode keluar atau bersinyal = perintah tidak selesai sendiri.
   if (end.signal !== null || end.code === null) return 'dropped';
-  // Mikrotik tanpa penanda: perintah selesai tetapi gagal, apa pun kodenya.
-  if (driver === 'mikrotik') return 'failed';
+  // Mikrotik tanpa penanda: perintah selesai tetapi gagal, apa pun kodenya. Kecuali baris reboot target: target
+  // yang reboot memutus sambungan `ssh-exec`, sehingga penandanya tidak pernah tampil (spek §5.3).
+  if (driver === 'mikrotik') {
+    return rebootOutput !== undefined && isTargetGoneOutput(rebootOutput) ? 'ok' : 'failed';
+  }
   return end.code === 0 ? 'ok' : 'failed';
 }
 

@@ -806,3 +806,99 @@ describe('sandi tidak bocor', () => {
     expect(run.progress.at(-1)).toEqual({ stage: 'failed', message: 'Gagal: tolak ****' });
   });
 });
+
+describe('sambungan Mikrotik tanpa keepalive SSH (spek 2026-12-05 §5.4, uji perangkat)', () => {
+  test.each([
+    ['mikrotik', 'routeros', ':put "x"', 0],
+    ['ubiquiti', 'busybox', 'true', 5_000],
+  ] as const)('%s: selang keepalive yang dipakai', async (driver, shell, script, interval) => {
+    const server = await fake(shell);
+    const connect = vi.spyOn(Client.prototype, 'connect');
+    expect((await start(server, driver, script).outcome).ok).toBe(true);
+    expect(connect.mock.calls[0]?.[0].keepaliveInterval ?? 0).toBe(interval);
+    await idle(server);
+  });
+
+  test('server palsu RouterOS tidak membalas keepalive, jadi keepalive memutus sambungan yang sehat', async () => {
+    const server = await fake('routeros', {
+      exec: (command) => ({ stdout: `${tokenOf(command)}\n`, delayMs: 1_500 }),
+    });
+    const ends: string[] = [];
+    const run = start(server, 'mikrotik', '/a\n/b', {
+      keepalive: { intervalMs: 100, countMax: 2 },
+      onLineResult: (r) => ends.push(r.end.kind),
+    });
+    expect(await run.outcome).toEqual({ ok: false, reason: 'dropped', line: 1 });
+    expect(ends).toEqual(['keepalive-dead']);
+  });
+
+  test('Mikrotik: perangkat diam dibatasi batas per baris, juga di baris terakhir (bukan putus-sukses)', async () => {
+    let freeze = () => {};
+    const server = await fake('routeros', {
+      exec: () => ({ end: 'hang' }),
+      onExec: () => setTimeout(() => freeze(), 100),
+    });
+    const proxy = await frozenProxy(server);
+    freeze = proxy.freeze;
+    const run = start(proxy, 'mikrotik', '/diam', { timeouts: { perLineMs: 900 } });
+    expect(await run.outcome).toEqual({ ok: false, reason: 'timeout', line: 1 });
+  });
+});
+
+describe('baris reboot target (spek 2026-12-05 §5.3, uji perangkat G1)', () => {
+  const REBOOT =
+    '/system ssh-exec address=192.168.88.1 user=admin password="" command="/system reboot"';
+  /** Keluaran perangkat nyata (RouterOS 7.22.2) saat target benar-benar reboot. */
+  const GONE =
+    'failure: closing connection: <peer disconnected> 192.168.88.1:22 (7) (/system/ssh-exec; line 1)\r\n';
+  const answering = (output: Partial<{ stdout: string; stderr: string; code: number }>) => ({
+    exec: (command: string) =>
+      command.startsWith('/system ssh-exec')
+        ? { code: 1, ...output }
+        : { stdout: `${tokenOf(command)}\n` },
+  });
+
+  test.each([
+    ['stdout', { stdout: GONE }],
+    ['stderr', { stderr: GONE }],
+    ['kode keluar 0', { stdout: GONE, code: 0 }],
+  ] as const)(
+    'target memutus sambungan (%s) = baris berhasil, baris berikutnya dikirim',
+    async (...row) => {
+      const { server, received } = await recording('routeros', answering(row[1]));
+      const run = start(server, 'mikrotik', `${REBOOT}\n/ip arp remove [find]`);
+      expect(await run.outcome).toEqual({ ok: true, reason: 'completed' });
+      expect(received).toHaveLength(2);
+      expect(textOf(run.progress)).toContain(
+        'Target memutus sambungan karena reboot; baris 1 dianggap berhasil.',
+      );
+      await idle(server);
+    },
+  );
+
+  test.each([
+    [
+      'target tak terjangkau',
+      REBOOT,
+      'failure: closing connection: <connection failed> 192.168.88.1:22 (7)\r\n',
+    ],
+    [
+      'galat lain',
+      REBOOT,
+      'failure: closing connection: <authentication failed> 192.168.88.1:22 (7)\r\n',
+    ],
+    ['ditambah galat lain', REBOOT, `${GONE}failure: sesuatu\r\n`],
+    ['tanpa keluaran', REBOOT, ''],
+    [
+      'bukan perintah reboot',
+      '/system ssh-exec address=192.168.88.1 user=admin password="" command="/system resource print"',
+      GONE,
+    ],
+  ])('%s = line-failed', async (_name, line, stdout) => {
+    const { server, received } = await recording('routeros', answering({ stdout }));
+    const run = start(server, 'mikrotik', `${line}\n/b`);
+    expect(await run.outcome).toEqual({ ok: false, reason: 'line-failed', line: 1 });
+    expect(received).toHaveLength(1);
+    await idle(server);
+  });
+});

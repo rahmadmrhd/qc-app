@@ -13,6 +13,8 @@ export interface InjectCommand {
   send: string;
   /** Teks yang ditampilkan di progres: baris asli tanpa spasi pinggir. */
   display: string;
+  /** Mikrotik: baris `ssh-exec` yang me-reboot target; penilai hasilnya punya pengecualian (spek §5.3). */
+  rebootTarget?: true;
 }
 
 export type InjectLineIssueCode =
@@ -206,6 +208,23 @@ function mikrotikIssue(line: string, scan: LineScan): InjectLineIssueCode | null
   return null;
 }
 
+const SSH_EXEC = /^\/system[ /]ssh-exec\s/;
+const REBOOT_ARGUMENT = 'command="/system reboot"';
+
+/**
+ * Satu perintah `ssh-exec` yang perintah jarak jauhnya tepat `/system reboot` (spek §5.3). Argumennya dicari pada
+ * salinan bertopeng, sehingga teks yang sama di dalam nilai berkutip (mis. sandi) tidak dihitung.
+ */
+function isRebootTarget(send: string): boolean {
+  const { code } = scanLine(send, 'mikrotik');
+  if (!SSH_EXEC.test(code) || mikrotikCommands(code).length !== 1) return false;
+  return [...code.matchAll(/\scommand="/g)].some((match) => {
+    const start = match.index + 1;
+    const end = start + REBOOT_ARGUMENT.length;
+    return send.startsWith(REBOOT_ARGUMENT, start) && /^(\s|$)/.test(send.slice(end));
+  });
+}
+
 // --- Ubiquiti (BusyBox ash) ---------------------------------------------------------------------------------------
 
 type ShellVerdict = { issue: InjectLineIssueCode } | { issue: null; isExport: boolean };
@@ -269,7 +288,9 @@ export function prepareInjectScript(text: string, driver: ClDriver): PreparedInj
       if (issue !== null) reject(issue);
       else {
         // Satu `;` di ujung dibuang sebelum penanda ditempel (sementara sampai uji perangkat, spek §7 butir 5).
-        commands.push({ sourceLine, send: mikrotikSend(line, scan.code), display: line });
+        const send = mikrotikSend(line, scan.code);
+        const reboot = isRebootTarget(send) ? ({ rebootTarget: true } as const) : {};
+        commands.push({ sourceLine, send, display: line, ...reboot });
         if (mikrotikCommands(scan.code).at(-1) === '/quit') quits.push(sourceLine);
       }
     } else {
