@@ -502,7 +502,6 @@ describe('prepareInjectScript: susunan baris yang rusak (spek §5.2 tambahan ked
   });
 
   test.each([
-    // biome-ignore lint/suspicious/noTemplateCurlyInString: sintaks shell yang diuji
     'echo ${a',
     // biome-ignore lint/suspicious/noTemplateCurlyInString: sintaks shell yang diuji
     'echo ${a:-${b}',
@@ -560,7 +559,7 @@ describe('prepareInjectScript: susunan baris yang rusak (spek §5.2 tambahan ked
     const started = performance.now();
     expect(found('${'.repeat(100_000), 'ubiquiti')).toEqual([{ line: 1, code: 'UB_OPEN_BLOCK' }]);
     expect(issues(`echo ${'${a:-'.repeat(50_000)}${'}'.repeat(50_000)}`, 'ubiquiti')).toEqual([]);
-    expect(found('| '.repeat(100_000).trim() + ' a', 'ubiquiti')).toEqual([
+    expect(found(`${'| '.repeat(100_000).trim()} a`, 'ubiquiti')).toEqual([
       { line: 1, code: 'UB_BAD_SYNTAX' },
     ]);
     expect(performance.now() - started).toBeLessThan(5000);
