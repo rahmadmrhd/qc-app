@@ -1,27 +1,26 @@
-import type { EditorState } from '@codemirror/state';
+import type { EditorState, Text } from '@codemirror/state';
 
 /** Karakter sebelum `#` yang menjadikannya awal komentar; `#` di tengah kata (mis. `${#x}`) bukan komentar. */
 const COMMENT_LEAD = /[\s;]/;
 
+interface Range {
+  from: number;
+  to: number;
+}
+
 /**
- * Rentang lipat blok `{ ... }` untuk skrip shell dan RouterOS, yang penyorotnya tak membawa informasi lipat: dari
- * sesudah kurung pembuka terluar yang belum tertutup di baris ini sampai sebelum penutupnya. Kurung di dalam string
- * dan komentar diabaikan; kutip tunggal hanya dianggap string bila pasangannya ada di baris yang sama.
+ * Rentang lipat tiap baris (nomor baris -> rentang) dalam satu kali telusur. Kurung di dalam string dan komentar
+ * diabaikan; kutip tunggal hanya dianggap string bila pasangannya ada di baris yang sama.
  */
-export function braceFold(
-  state: EditorState,
-  lineStart: number,
-  lineEnd: number,
-): { from: number; to: number } | null {
-  const { doc } = state;
-  const open: number[] = [];
+function foldsOf(doc: Text): ReadonlyMap<number, Range> {
+  const folds = new Map<number, Range>();
+  const open: { pos: number; line: number }[] = [];
   let quote = '';
-  const first = doc.lineAt(lineStart).number;
-  for (let number = first; number <= doc.lines; number += 1) {
-    const line = doc.line(number);
-    const { text } = line;
-    const start = number === first ? lineStart - line.from : 0;
-    for (let index = start; index < text.length; index += 1) {
+  let number = 0;
+  let lineStart = 0;
+  for (const text of doc.iterLines()) {
+    number += 1;
+    for (let index = 0; index < text.length; index += 1) {
       const char = text[index] as string;
       if (char === '\\' && quote !== "'") {
         index += 1;
@@ -33,15 +32,33 @@ export function braceFold(
       }
       if (char === '#' && (index === 0 || COMMENT_LEAD.test(text[index - 1] as string))) break;
       if (char === '"' || (char === "'" && text.includes("'", index + 1))) quote = char;
-      else if (char === '{') open.push(line.from + index);
+      else if (char === '{') open.push({ pos: lineStart + index, line: number });
       else if (char === '}') {
-        const from = open.pop();
-        if (from !== undefined && open.length === 0 && line.from > lineEnd) {
-          return { from: from + 1, to: line.from + index };
+        const start = open.pop();
+        // Hanya pembuka terluar sebuah baris yang melipat baris itu.
+        if (start && start.line < number && open.at(-1)?.line !== start.line) {
+          folds.set(start.line, { from: start.pos + 1, to: lineStart + index });
         }
       }
     }
-    if (number === first && open.length === 0) return null;
+    lineStart += text.length + 1;
   }
-  return null;
+  return folds;
+}
+
+// `foldGutter` bertanya per baris terlihat: satu versi dokumen cukup ditelusuri sekali.
+const cache = new WeakMap<Text, ReadonlyMap<number, Range>>();
+
+/**
+ * Rentang lipat blok `{ ... }` untuk skrip shell dan RouterOS, yang penyorotnya tak membawa informasi lipat: dari
+ * sesudah kurung pembuka terluar yang belum tertutup di baris ini sampai sebelum penutupnya.
+ */
+export function braceFold(state: EditorState, lineStart: number, _lineEnd: number): Range | null {
+  const { doc } = state;
+  let folds = cache.get(doc);
+  if (folds === undefined) {
+    folds = foldsOf(doc);
+    cache.set(doc, folds);
+  }
+  return folds.get(doc.lineAt(lineStart).number) ?? null;
 }

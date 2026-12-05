@@ -1256,3 +1256,66 @@ describe('berkas yang ikut bundel', () => {
     expect(clash('/temp/x /temp/x/y.npk')).toBe('error');
   });
 });
+
+describe('rujukan /temp dalam jumlah besar tidak memblokir server', () => {
+  const elapsed = (work: () => void) => {
+    const start = performance.now();
+    work();
+    return performance.now() - start;
+  };
+  const many = (prefix: string, count: number) =>
+    Array.from({ length: count }, (_, index) => `/temp/${prefix}/${index}`).join('\n');
+
+  test('puluhan ribu rujukan: tetap urut kemunculan tanpa duplikat, selesai cepat', () => {
+    const text = `${many('x', 40_000)}\n/temp/x/0`;
+    let found: string[] = [];
+    const spent = elapsed(() => {
+      found = extractTempRefs(text);
+    });
+    expect(found).toHaveLength(40_000);
+    expect([found[0], found.at(-1)]).toEqual(['x/0', 'x/39999']);
+    expect(spent).toBeLessThan(1000);
+  });
+
+  test('deretan titik yang panjang tidak membuat pembacaan macet', () => {
+    const text = `/temp/a${'.'.repeat(80_000)}b /temp/c...`;
+    let found: string[] = [];
+    const spent = elapsed(() => {
+      found = extractTempRefs(text);
+    });
+    expect(found).toEqual([`a${'.'.repeat(80_000)}b`, 'c']);
+    expect(spent).toBeLessThan(1000);
+  });
+
+  test('"Dipakai oleh" membaca tiap berkas sekali walau banyak firmware berbagi berkas router', () => {
+    const router = (path: string, text: string): ClDraftFile => ({
+      path,
+      role: 'router',
+      sha256: 'a'.repeat(64),
+      size: text.length,
+      text,
+    });
+    const files: ClDraftFile[] = [
+      router('a.rsc', `/temp/b.rsc\n/temp/c.rsc\n${many('p', 9000)}`),
+      router('b.rsc', many('q', 9000)),
+      router('c.rsc', many('r', 9000)),
+    ];
+    const firmwares: ClFirmwareRef[] = [];
+    for (let index = 0; index < 40; index++) {
+      files.push({
+        path: `s${index}.rsc`,
+        role: 'script',
+        sha256: 'a'.repeat(64),
+        size: 11,
+        text: '/temp/a.rsc',
+      });
+      firmwares.push({ brandId: 'b', code: `f${index}`, scriptPath: `s${index}.rsc` });
+    }
+    let used = new Map<string, string[]>();
+    const spent = elapsed(() => {
+      used = routerUsedBy(files, firmwares);
+    });
+    expect(used.get('c.rsc')).toHaveLength(40);
+    expect(spent).toBeLessThan(1000);
+  });
+});

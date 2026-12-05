@@ -447,7 +447,7 @@ describe('FilesPage', () => {
     ];
     const { router } = await page();
     const merah = await screen.findByRole('button', {
-      name: '1 peringatan untuk MIKROTIK/mikrotik-ac.txt',
+      name: '1 peringatan untuk MIKROTIK/mikrotik-ac.txt (1 kesalahan)',
     });
     expect(merah.textContent).toBe('1 peringatan');
     expect(merah.querySelector('[data-slot="badge"]')?.getAttribute('data-color')).toBe(

@@ -103,6 +103,7 @@ export function ScriptDraftDialog({
   useEffect(() => {
     reading.current += 1;
     if (!open) return;
+    sending.current = false;
     setArea(initialArea);
     setFolder(initialFolder);
     setName(draftName ?? (suggestName ? DEFAULT_NAMES[initialArea] : ''));
@@ -164,6 +165,8 @@ export function ScriptDraftDialog({
         setError(`Isi melebihi ${CL_TEXT_MAX_BYTES / 1024} KB`);
         return;
       }
+      // Dialog masih terpasang selama animasi menutup: Ctrl+S beruntun tak boleh menambah baris kembar.
+      sending.current = true;
       staged.onStage({ folder, name: base, text });
       onOpenChange(false);
       return;

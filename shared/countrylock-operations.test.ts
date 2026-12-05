@@ -46,3 +46,13 @@ describe('rewriteTempRefs', () => {
     expect(rewriteTempRefs('/temp/a', new Map())).toEqual({ text: '/temp/a', lines: [] });
   });
 });
+
+describe('rewriteTempRefs: deretan titik yang panjang', () => {
+  test('tidak membuat penulisan ulang macet dan titik di akhir tetap utuh', () => {
+    const dots = '.'.repeat(80_000);
+    const start = performance.now();
+    const out = rewriteTempRefs(`/temp/a${dots}b /temp/lama...`, new Map([['lama', 'baru']]));
+    expect(performance.now() - start).toBeLessThan(1000);
+    expect(out.text).toBe(`/temp/a${dots}b /temp/baru...`);
+  });
+});

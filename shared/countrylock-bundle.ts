@@ -261,14 +261,21 @@ export function applyFolderCasing(path: string, folders: readonly string[]): str
 // kutip, titik koma, kurung, atau koma.
 export const TEMP_REF_PATTERN = /(?<![\w.-])\/temp\/([^\s"'`;()[\]{}\\,]+)/g;
 
+/** Membuang titik di akhir rujukan. Bukan regex `\.+$`: pada deretan titik panjang ia memakan waktu kuadratik. */
+export function trimTrailingDots(raw: string): string {
+  let end = raw.length;
+  while (end > 0 && raw[end - 1] === '.') end -= 1;
+  return raw.slice(0, end);
+}
+
 /** Jalur berkas dari rujukan `/temp/<jalur>` (termasuk `src-path=/temp/<jalur>`), tanpa duplikat, urut kemunculan. */
 export function extractTempRefs(text: string): string[] {
-  const result: string[] = [];
+  const found = new Set<string>();
   for (const match of text.matchAll(TEMP_REF_PATTERN)) {
-    const name = (match[1] ?? '').replace(/\.+$/, '');
-    if (name !== '' && !result.includes(name)) result.push(name);
+    const name = trimTrailingDots(match[1] ?? '');
+    if (name !== '') found.add(name);
   }
-  return result;
+  return [...found];
 }
 
 /** Isi `{nama}` unik pada teks, urut kemunculan (nama tak dikenal ikut; pemanggil membandingkan dengan `PLACEHOLDER_NAMES`). */
@@ -801,6 +808,7 @@ export interface ClBundleMembership {
 function reachableRouterPaths(
   texts: readonly string[],
   files: readonly ClDraftFile[],
+  refsOf: (text: string) => readonly string[] = extractTempRefs,
 ): Set<string> {
   const routerText = new Map<string, string | undefined>();
   for (const file of files) if (file.role === 'router') routerText.set(file.path, file.text);
@@ -808,7 +816,7 @@ function reachableRouterPaths(
   const queue = [...texts];
   // Antrean bertambah selagi dibaca.
   for (let at = 0; at < queue.length; at++) {
-    for (const name of extractTempRefs(queue[at] ?? '')) {
+    for (const name of refsOf(queue[at] ?? '')) {
       if (!routerText.has(name) || reached.has(name)) continue;
       reached.add(name);
       const text = routerText.get(name);
@@ -1180,13 +1188,28 @@ export function routerUsedBy(
       : `${brandNames.get(firmware.brandId) ?? firmware.brandId} / ${firmware.code}`;
   const used = new Map<string, Set<string>>();
   for (const file of files) if (file.role === 'router') used.set(file.path, new Set());
-  for (const firmware of firmwares) {
-    if (firmware.scriptPath === null) continue;
-    const key = pathKey(firmware.scriptPath);
+  // Banyak firmware berbagi skrip dan berkas router: tiap teks diurai sekali dan tiap skrip ditelusuri sekali.
+  const parsed = new Map<string, readonly string[]>();
+  const refsOf = (text: string): readonly string[] => {
+    const known = parsed.get(text) ?? extractTempRefs(text);
+    parsed.set(text, known);
+    return known;
+  };
+  const walked = new Map<string, ReadonlySet<string>>();
+  const reachedBy = (key: string): ReadonlySet<string> => {
+    const known = walked.get(key);
+    if (known !== undefined) return known;
     const texts = files
       .filter((file) => file.role === 'script' && pathKey(file.path) === key)
       .map((file) => file.text ?? '');
-    for (const path of reachableRouterPaths(texts, files)) used.get(path)?.add(label(firmware));
+    const reached = reachableRouterPaths(texts, files, refsOf);
+    walked.set(key, reached);
+    return reached;
+  };
+  for (const firmware of firmwares) {
+    if (firmware.scriptPath === null) continue;
+    for (const path of reachedBy(pathKey(firmware.scriptPath)))
+      used.get(path)?.add(label(firmware));
   }
   return new Map([...used].map(([path, codes]) => [path, [...codes].sort()]));
 }

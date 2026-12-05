@@ -8,6 +8,7 @@ import {
   type ClRouterChange,
   pathKey,
   TEMP_REF_PATTERN,
+  trimTrailingDots,
 } from './countrylock-bundle';
 
 /** Satu baris skrip yang berubah (nomor baris mulai 1; tanpa akhir baris). */
@@ -29,7 +30,7 @@ export function rewriteTempRefs(
   const lines: ClRewriteLine[] = [];
   const result = text.split('\n').map((before, index) => {
     const after = before.replace(TEMP_REF_PATTERN, (match, raw: string) => {
-      const name = raw.replace(/\.+$/, '');
+      const name = trimTrailingDots(raw);
       const target = moves.get(name);
       return target === undefined ? match : `/temp/${target}${raw.slice(name.length)}`;
     });

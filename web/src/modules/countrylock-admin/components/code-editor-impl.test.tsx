@@ -345,7 +345,10 @@ describe('Ctrl+S menjalankan Simpan tempat editor berada', () => {
       />,
     );
     const { content } = await editorNamed('Isi skrip');
+    // Dialog masih terpasang selama animasi menutup: tekanan kedua tidak boleh menambah baris kembar.
     ctrl(content, 's', 83);
+    ctrl(content, 's', 83);
+    expect(onStage).toHaveBeenCalledTimes(1);
     expect(onStage).toHaveBeenCalledWith({ folder: '', name: 'baru.rsc', text: '' });
   });
 });

@@ -321,7 +321,9 @@ describe('UploadDialog', () => {
 
     await userEvent.click(choice(dialog, 'fw/os.cfg', 'Nama otomatis'));
     expect(
-      within(dialog).getByText('→ disimpan sebagai os-2.cfg (belum dirujuk skrip mana pun)'),
+      within(dialog).getByText(
+        '→ disimpan sebagai os-2.cfg (belum dirujuk, jadi belum ikut bundel)',
+      ),
     ).toBeTruthy();
     expect(within(dialog).getByRole('status').textContent).toBe('1 nama otomatis · 1 dilewati');
 
@@ -962,6 +964,18 @@ describe('UploadDialog: Dilewati dan menutup sendiri', () => {
       { area: 'computer', path: 'folder-baru' },
     ]);
     expect(announced).toHaveBeenLastCalledWith('1 berkas dan 1 folder tersimpan');
+  });
+
+  test('folder yang hanya lahir dari unggahan direktori ikut hilang bersama baris Dilewati', async () => {
+    files = [file('1', 'p/a.rsc')];
+    const dialog = await open({ area: 'computer' });
+    await userEvent.upload(inputs(dialog, true)[0] as HTMLElement, [inFolder('p/a.rsc')]);
+    await pickFiles(dialog, [text('b.rsc')]);
+    await waitFor(() => expect(saveButton(dialog).textContent).toBe('Simpan 1 berkas'));
+    await userEvent.click(saveButton(dialog));
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+    expect(calls('clFolders.create')).toHaveLength(0);
+    expect(announced).toHaveBeenLastCalledWith('1 berkas tersimpan');
   });
 
   test('baris bermasalah menahan penutupan', async () => {

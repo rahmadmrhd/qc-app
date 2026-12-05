@@ -21,6 +21,7 @@ export function IssueBadge({ path, issues }: { path: string; issues: readonly Cl
   const sorted = [...issues].sort(
     (a, b) => Number(b.severity === 'error') - Number(a.severity === 'error'),
   );
+  const errors = issues.filter((issue) => issue.severity === 'error').length;
   const change = (next: boolean) => {
     if (!next) pinned.current = false;
     setOpen(next);
@@ -34,7 +35,7 @@ export function IssueBadge({ path, issues }: { path: string; issues: readonly Cl
           type="button"
           data-no-open=""
           data-no-longpress=""
-          aria-label={`${issues.length} peringatan untuk ${path}`}
+          aria-label={`${issues.length} peringatan untuk ${path}${errors === 0 ? '' : ` (${errors} kesalahan)`}`}
           className="touch:min-h-11 inline-flex items-center rounded-4xl outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
           // Radix menutup tooltip pada pointerdown dan klik pemicunya; keduanya ditahan agar ketukan dapat membuka.
           onPointerDown={(event) => event.preventDefault()}
@@ -59,8 +60,9 @@ export function IssueBadge({ path, issues }: { path: string; issues: readonly Cl
         }}
       >
         <ul className="space-y-1">
-          {sorted.map((issue) => (
-            <li key={`${issue.code}\u0000${issue.message}`} className="break-words">
+          {sorted.map((issue, index) => (
+            // biome-ignore lint/suspicious/noArrayIndexKey: dua temuan dapat sama persis; daftarnya tak berubah urut
+            <li key={`${issue.code}\u0000${issue.message}\u0000${index}`} className="break-words">
               <span className="font-semibold">{SEVERITY_LABELS[issue.severity]}:</span>{' '}
               {issue.message}
             </li>

@@ -38,6 +38,16 @@ describe('braceFold', () => {
     expect(foldedAt('a={ b={\n x\n }\n}')).toBe(' b={\n x\n }\n');
   });
 
+  test('ribuan kurung tak tertutup: dokumen cukup ditelusuri sekali, bukan sekali per baris', () => {
+    const state = EditorState.create({ doc: 'a={\n'.repeat(6000) });
+    const start = performance.now();
+    for (let number = 1; number <= state.doc.lines; number += 1) {
+      const line = state.doc.line(number);
+      expect(braceFold(state, line.from, line.to)).toBeNull();
+    }
+    expect(performance.now() - start).toBeLessThan(1000);
+  });
+
   test('penutup di awal baris tidak mengacaukan pembuka sesudahnya', () => {
     expect(foldedAt('a={\n} else={\n y\n}', 2)).toBe('\n y\n');
   });
