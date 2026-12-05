@@ -167,7 +167,7 @@ describe('runInjectDetailed exec', () => {
       exec: (command) =>
         command.startsWith('/nope') ? { stdout: 'bad command name nope\r\n' } : undefined,
     });
-    const run = start(server, 'mikrotik', '/a\n\n/nope\n/b');
+    const run = start(server, 'mikrotik', '/ip address print\n\n/nope\n/ip route print');
     expect(await run.outcome).toEqual({ ok: false, reason: 'line-failed', line: 3 });
     expect(received).toHaveLength(2);
     expect(textOf(run.progress)).toContain('bad command name nope');
@@ -176,6 +176,22 @@ describe('runInjectDetailed exec', () => {
       message: 'Gagal: perangkat gagal menjalankan baris 3.',
     });
     await idle(server);
+  });
+
+  test('Mikrotik: galat pada pernyataan kedua dalam satu baris menghilangkan penanda', async () => {
+    const { server, received } = await recording('routeros');
+    const run = start(
+      server,
+      'mikrotik',
+      ':put satu; /qc-tidak-ada print; :put dua\n/ip address print',
+    );
+    expect(await run.outcome).toEqual({ ok: false, reason: 'line-failed', line: 1 });
+    expect(received).toHaveLength(1);
+    expect(
+      run.progress
+        .filter((p) => p.stage === 'running' && !p.message.startsWith('> '))
+        .map((p) => p.message),
+    ).toEqual(['satu', 'bad command name qc-tidak-ada (line 1 column 2)']);
   });
 
   test('Mikrotik: token di dalam teks galat bukan sukses dan tidak ditampilkan', async () => {
@@ -209,7 +225,7 @@ describe('runInjectDetailed exec', () => {
           : undefined,
     });
     const started = Date.now();
-    const run = start(server, 'mikrotik', '/lama\n/b', {
+    const run = start(server, 'mikrotik', '/lama\n/ip address print', {
       // Batas per baris besar: yang ditunggu hanya tenggang penutupan kanal.
       timeouts: { perLineMs: 60_000, closeGraceMs: 300 },
     });
@@ -537,7 +553,7 @@ describe('runInjectDetailed exec', () => {
   test('sandi sambungan kosong dapat dipakai (router bersandi kosong)', async () => {
     const server = await startFakeSshServer({ username: USER, password: '', shell: 'routeros' });
     cleanups.push(() => server.close());
-    const run = start(server, 'mikrotik', '/a', { password: '' });
+    const run = start(server, 'mikrotik', '/ip address print', { password: '' });
     expect(await run.outcome).toEqual({ ok: true, reason: 'completed' });
   });
 

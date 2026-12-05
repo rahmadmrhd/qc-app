@@ -88,24 +88,72 @@ function hostKeyFor(type: FakeHostKeyType): HostKey {
   return entry;
 }
 
-/** Keluaran satu perintah RouterOS pada `exec` baru (tanpa variabel dari `exec` sebelumnya). */
-async function routerOsLine(line: string): Promise<string> {
-  // `:delay 2s` / `:delay 500ms` menahan perintah (sintaks perangkat nyata).
-  const wait = /^:delay (\d+)(ms|s)?$/.exec(line);
-  if (wait) {
-    const ms = Number(wait[1]) * (wait[2] === 'ms' ? 1 : 1000);
+// Yang dikenal tiruan RouterOS; selain ini = `bad command name`, seperti perintah tak ada di perangkat.
+const ROUTER_COMMANDS: ReadonlySet<string> = new Set(
+  ':delay :do :for :foreach :global :if :local :log :put :set :while'.split(' '),
+);
+const ROUTER_MENUS: ReadonlySet<string> = new Set(
+  'certificate file import interface ip ipv6 log ppp queue quit routing system tool user'.split(
+    ' ',
+  ),
+);
+
+/** Pecah pada `;` di luar kutip dan di luar kurung (blok `{ }` tetap satu pernyataan). */
+function routerStatements(line: string): string[] {
+  const statements: string[] = [];
+  let current = '';
+  let quoted = false;
+  let depth = 0;
+  for (let i = 0; i < line.length; i += 1) {
+    const ch = line.charAt(i);
+    if (quoted && ch === '\\') {
+      i += 1;
+      current += ch + line.charAt(i);
+      continue;
+    }
+    if (ch === '"') quoted = !quoted;
+    else if (!quoted && '{[('.includes(ch)) depth += 1;
+    else if (!quoted && '}])'.includes(ch)) depth -= 1;
+    if (ch === ';' && !quoted && depth === 0) {
+      statements.push(current);
+      current = '';
+    } else {
+      current += ch;
+    }
+  }
+  statements.push(current);
+  return statements.map((statement) => statement.trim()).filter((statement) => statement !== '');
+}
+
+const unquote = (value: string): string => /^"(.*)"$/.exec(value)?.[1] ?? value;
+
+/** Satu pernyataan RouterOS; `variables` hanya hidup selama satu `exec`. */
+async function routerOsStatement(
+  statement: string,
+  variables: Map<string, string>,
+): Promise<{ output: string; failed: boolean }> {
+  const [word = '', name = ''] = statement.split(/\s+/);
+  const known = word.startsWith('/')
+    ? ROUTER_MENUS.has(word.slice(1).split('/')[0] ?? '')
+    : ROUTER_COMMANDS.has(word);
+  if (!known) {
+    const [shown, column] = word.startsWith('/') ? [word.slice(1), 2] : [word, 1];
+    return { output: `bad command name ${shown} (line 1 column ${column})\r\n`, failed: true };
+  }
+  const rest = statement.slice(word.length).trim();
+  if (word === ':delay') {
+    // `:delay 2s` / `:delay 500ms` menahan perintah (sintaks perangkat nyata).
+    const wait = /^(\d+)(ms|s)?$/.exec(rest);
+    const ms = Number(wait?.[1] ?? 0) * (wait?.[2] === 'ms' ? 1 : 1000);
     await new Promise((resolve) => setTimeout(resolve, ms).unref());
-    return '';
   }
-  const put = /^:put (.*)$/.exec(line);
-  if (put) {
-    const value = put[1] as string;
-    if (/^\$\w+$/.test(value)) return '\r\n';
-    return `${/^"(.*)"$/.exec(value)?.[1] ?? value}\r\n`;
+  if (word === ':local' || word === ':global' || word === ':set') {
+    variables.set(name, unquote(rest.slice(name.length).trim()));
   }
-  if (line.startsWith(':') || line.startsWith('/')) return '';
-  const word = line.split(/\s+/)[0] ?? '';
-  return `bad command name ${word} (line 1 column 1)\r\n`;
+  if (word !== ':put') return { output: '', failed: false };
+  const variable = /^\$(\w+)$/.exec(rest);
+  const value = variable ? (variables.get(variable[1] as string) ?? '') : unquote(rest);
+  return { output: `${value}\r\n`, failed: false };
 }
 
 /** Perintah RouterOS tanpa penanda yang dipakai harness spike (`device-mode`, `/import`). */
@@ -132,12 +180,11 @@ function execRouterOs(
 }
 
 const MARKED_COMMAND = /^([\s\S]*); :put "(__QC_INJECT_[0-9a-f]{8}__)"$/;
-const ROUTER_ERROR =
-  /^(bad command name|syntax error|expected end of command|failure:|no such item)/;
 
 /**
  * Emulasi bawaan `exec` RouterOS (spek 2026-12-05 §3.1): kode keluar selalu 0 dan galat hanya berupa
- * teks. Pada `<perintah>; :put "<penanda>"`, penanda tampil hanya bila perintahnya berhasil.
+ * teks. Pada `<perintah>; :put "<penanda>"`, pernyataan dijalankan berurutan dan berhenti pada galat
+ * pertama, sehingga penanda tampil hanya bila semuanya berhasil.
  */
 async function routerOsExec(
   opts: FakeSshServerOptions,
@@ -146,8 +193,14 @@ async function routerOsExec(
 ): Promise<FakeExecResult> {
   const marked = MARKED_COMMAND.exec(command);
   if (!marked) return { stdout: execRouterOs(opts, files, command) };
-  const output = await routerOsLine(marked[1] as string);
-  return { stdout: ROUTER_ERROR.test(output) ? output : `${output}${marked[2]}\r\n` };
+  const variables = new Map<string, string>();
+  let output = '';
+  for (const statement of routerStatements(marked[1] as string)) {
+    const ran = await routerOsStatement(statement, variables);
+    output += ran.output;
+    if (ran.failed) return { stdout: output };
+  }
+  return { stdout: `${output}${marked[2]}\r\n` };
 }
 
 /** Menyampaikan hasil `exec` ke klien menurut `result.end`. */

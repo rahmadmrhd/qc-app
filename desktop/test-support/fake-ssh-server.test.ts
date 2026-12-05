@@ -99,6 +99,30 @@ describe('exec RouterOS (spek §3.1)', () => {
     expect(result.stdout).not.toContain(TOKEN);
   });
 
+  test('beberapa pernyataan dijalankan berurutan dan berhenti pada galat pertama', async () => {
+    const client = await connect((await fake('routeros')).port);
+    expect(await run(client, `:put satu; /qc-tidak-ada print; :put dua; :put "${TOKEN}"`)).toEqual(
+      ok('satu\r\nbad command name qc-tidak-ada (line 1 column 2)\r\n'),
+    );
+    expect((await run(client, `:qc-tidak-ada; :put "${TOKEN}"`)).stdout).toMatch(
+      /^bad command name :qc-tidak-ada/,
+    );
+    expect((await run(client, `/ip arp print; print; :put "${TOKEN}"`)).stdout).toMatch(
+      /^bad command name print/,
+    );
+  });
+
+  test('`;` di dalam kutip atau blok tidak memisah; variabel terbawa dalam satu perintah', async () => {
+    const client = await connect((await fake('routeros')).port);
+    expect(await run(client, `:put "a;b"; :put "${TOKEN}"`)).toEqual(ok(`a;b\r\n${TOKEN}\r\n`));
+    expect(await run(client, `:do { /ip a; :put 1 } on-error={}; :put "${TOKEN}"`)).toEqual(
+      ok(`${TOKEN}\r\n`),
+    );
+    expect(await run(client, `:local x 1; :put $x; :put "${TOKEN}"`)).toEqual(
+      ok(`1\r\n${TOKEN}\r\n`),
+    );
+  });
+
   test('variabel tidak terbawa ke exec berikutnya', async () => {
     const client = await connect((await fake('routeros')).port);
     await run(client, `:local x 1; :put "${TOKEN}"`);

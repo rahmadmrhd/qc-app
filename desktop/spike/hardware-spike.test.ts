@@ -32,12 +32,6 @@ afterEach(async () => {
 const tokenOf = (command: string): string =>
   /__QC_INJECT_[0-9a-f]{8}__/.exec(command)?.[0] as string;
 
-/** Seperti RouterOS (spek 2026-12-05 §3.1): perintah tak ada = pesan galat tanpa penanda. */
-const missingCommand = (command: string) =>
-  command.startsWith(MISSING)
-    ? { stdout: 'bad command name qc-spike-tidak-ada (line 1 column 2)' }
-    : undefined;
-
 async function router(
   deviceMode?: { mode: string; importBlocked?: boolean },
   extra: Partial<FakeSshServerOptions> = {},
@@ -46,7 +40,6 @@ async function router(
     username: USER,
     password: ROUTER_PASSWORD,
     shell: 'routeros',
-    exec: missingCommand,
     ...(deviceMode ? { deviceMode } : {}),
     ...extra,
   });
@@ -132,7 +125,10 @@ describe('runChecks', () => {
   test('baris uji yang selesai seketika dilaporkan error, bukan ok', async () => {
     const server = await router(
       { mode: 'advanced' },
-      { exec: (command) => missingCommand(command) ?? { stdout: tokenOf(command) ?? '' } },
+      {
+        exec: (command) =>
+          command.startsWith(MISSING) ? undefined : { stdout: tokenOf(command) ?? '' },
+      },
     );
     const report = await runChecks(routerEnv(server));
     expect(report.router.execOk).toBe('error');
@@ -140,7 +136,12 @@ describe('runChecks', () => {
   });
 
   test('perintah tak ada yang terbaca berhasil = execFailDetected error', async () => {
-    const server = await router({ mode: 'advanced' }, { exec: undefined });
+    const server = await router(
+      { mode: 'advanced' },
+      {
+        exec: (command) => (command.startsWith(MISSING) ? { stdout: tokenOf(command) } : undefined),
+      },
+    );
     const report = await runChecks(routerEnv(server));
     expect(report.router.execFailDetected).toBe('error');
   });
@@ -150,7 +151,7 @@ describe('runChecks', () => {
       { mode: 'advanced' },
       {
         exec: (command) =>
-          command.startsWith(':put "x";;') ? { stdout: 'syntax error' } : missingCommand(command),
+          command.startsWith(':put "x";;') ? { stdout: 'syntax error' } : undefined,
       },
     );
     const report = await runChecks(routerEnv(server));
