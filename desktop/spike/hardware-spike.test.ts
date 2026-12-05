@@ -575,6 +575,44 @@ describe('mode --run-script (alat gerbang)', () => {
     expect(text).toMatch(/Hasil: berhasil \(dropped-after-output, baris 2\)/);
   });
 
+  test('Mikrotik: kanal yang tak ditutup sesudah penanda dicetak dengan keterangan, bukan "batas waktu"', async () => {
+    const server = await router(undefined, {
+      exec: (command) => ({ stdout: `${tokenOf(command)}\r\n`, end: 'hang' }),
+    });
+    const printed: string[] = [];
+    const outcome = await runScript(
+      {
+        target: { host: '127.0.0.1', port: server.port, username: USER, password: ROUTER_PASSWORD },
+        driver: 'mikrotik',
+        script: ':put halo',
+        timeouts: { closeGraceMs: 200 },
+      },
+      (line) => printed.push(line),
+    );
+    expect(outcome).toEqual({ ok: true, reason: 'completed' });
+    const text = printed.join('\n');
+    expect(text).toMatch(
+      /baris 1: kanal tidak ditutup perangkat, hasil dinilai dari penanda \| penanda ya \| \d+ ms/,
+    );
+    expect(text).not.toContain('batas waktu');
+  });
+
+  test('Mikrotik: batas waktu tanpa penanda tetap dicetak "batas waktu"', async () => {
+    const server = await router(undefined, { exec: () => ({ end: 'hang' }) });
+    const printed: string[] = [];
+    const outcome = await runScript(
+      {
+        target: { host: '127.0.0.1', port: server.port, username: USER, password: ROUTER_PASSWORD },
+        driver: 'mikrotik',
+        script: ':put halo',
+        timeouts: { perLineMs: 400 },
+      },
+      (line) => printed.push(line),
+    );
+    expect(outcome).toEqual({ ok: false, reason: 'timeout', line: 1 });
+    expect(printed.join('\n')).toMatch(/baris 1: batas waktu \| penanda tidak \| \d+ ms/);
+  });
+
   test('skrip yang ditolak dicetak tanpa menyambung', async () => {
     const printed: string[] = [];
     const outcome = await runScript(

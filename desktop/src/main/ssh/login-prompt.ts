@@ -13,9 +13,17 @@ export const LOGIN_PROMPT_MESSAGE =
 const PASSWORD_PROMPT =
   /^(?:\(?[^\s()]+@[^\s()]+?\)?(?:'s)? )?(?:enter )?(?:password|passwd|kata sandi|sandi)(?: for [^\s:?>]+)?\s*[:?>]?$/i;
 
+/**
+ * Pertanyaan yang lebih panjang tidak dijawab. Teksnya berasal dari perangkat dan diuji di proses utama, sedangkan
+ * pola di atas bekerja kuadratik pada teks panjang berisi banyak `@`.
+ */
+export const PROMPT_MAX_LENGTH = 256;
+
 export function isPlainPasswordPrompt(prompts: readonly { prompt: string }[]): boolean {
   const [only] = prompts;
-  return prompts.length === 1 && only !== undefined && PASSWORD_PROMPT.test(only.prompt.trim());
+  if (prompts.length !== 1 || only === undefined) return false;
+  const text = only.prompt.trim();
+  return text.length <= PROMPT_MAX_LENGTH && PASSWORD_PROMPT.test(text);
 }
 
 /**

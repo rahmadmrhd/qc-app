@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { isPlainPasswordPrompt, LOGIN_PROMPT_MESSAGE } from './login-prompt';
+import { isPlainPasswordPrompt, LOGIN_PROMPT_MESSAGE, PROMPT_MAX_LENGTH } from './login-prompt';
 
 const one = (prompt: string) => isPlainPasswordPrompt([{ prompt }]);
 
@@ -42,6 +42,20 @@ describe('isPlainPasswordPrompt', () => {
   test('lebih dari satu pertanyaan, atau tanpa pertanyaan, bukan satu pertanyaan sandi', () => {
     expect(isPlainPasswordPrompt([{ prompt: 'Password:' }, { prompt: 'Password:' }])).toBe(false);
     expect(isPlainPasswordPrompt([])).toBe(false);
+  });
+
+  // Teks pertanyaan berasal dari perangkat dan diuji di proses utama: panjangnya dibatasi.
+  test('pertanyaan yang terlalu panjang tidak dijawab', () => {
+    const prompt = (length: number) => `Password for ${'a'.repeat(length - 14)}:`;
+    expect(prompt(PROMPT_MAX_LENGTH)).toHaveLength(PROMPT_MAX_LENGTH);
+    expect(one(prompt(PROMPT_MAX_LENGTH))).toBe(true);
+    expect(one(prompt(PROMPT_MAX_LENGTH + 1))).toBe(false);
+  });
+
+  test('teks panjang penuh `@` tanpa spasi ditolak seketika', () => {
+    const started = performance.now();
+    expect(one('a@'.repeat(20_000))).toBe(false);
+    expect(performance.now() - started).toBeLessThan(100);
   });
 
   test('pesan penolakan tidak terbaca sebagai kredensial ditolak', () => {

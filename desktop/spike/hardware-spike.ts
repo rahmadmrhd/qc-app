@@ -601,7 +601,11 @@ function passwordsInScript(script: string): string[] {
   return found;
 }
 
-function describeEnd(end: LineEnd): string {
+function describeEnd(end: LineEnd, markerSeen: boolean): string {
+  // Penanda sudah terlihat tetapi `exec` tak pernah berakhir: bukan baris yang kehabisan waktu.
+  if (end.kind === 'timeout' && markerSeen) {
+    return 'kanal tidak ditutup perangkat, hasil dinilai dari penanda';
+  }
   switch (end.kind) {
     case 'exit':
       return end.signal === null
@@ -656,7 +660,9 @@ export async function runScript(
     },
     onLineResult: (r) => {
       const marker = driver === 'mikrotik' ? ` | penanda ${r.markerSeen ? 'ya' : 'tidak'}` : '';
-      out(`baris ${r.sourceLine}: ${describeEnd(r.end)}${marker} | ${r.elapsedMs} ms`);
+      out(
+        `baris ${r.sourceLine}: ${describeEnd(r.end, r.markerSeen)}${marker} | ${r.elapsedMs} ms`,
+      );
     },
   });
   const where = outcome.line === undefined ? '' : `, baris ${outcome.line}`;
