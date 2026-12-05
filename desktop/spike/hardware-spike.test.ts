@@ -344,19 +344,21 @@ describe('gateVerdict', () => {
   test('lolos bila cek exec dan SFTP ok; cek ";" di ujung hanya bahan, bukan gerbang', () => {
     expect(gateVerdict(good)).toEqual({ pass: true, reasons: [] });
     expect(gateVerdict({ ...good, ubiquiti }).pass).toBe(true);
-    expect(
-      gateVerdict({ ...good, router: { ...good.router, importBlocked: 'unknown' } }).pass,
-    ).toBe(true);
   });
 
-  test('gagal bila cek exec atau SFTP gagal, atau import diblokir', () => {
+  test('gagal bila cek exec atau SFTP gagal', () => {
     const fail = (patch: Partial<SpikeReport['router']>) =>
       gateVerdict({ ...good, router: { ...good.router, ...patch } });
     expect(fail({ execOk: 'timeout' }).pass).toBe(false);
     expect(fail({ execFailDetected: 'error' }).pass).toBe(false);
     expect(fail({ sftpPut: false }).pass).toBe(false);
     expect(fail({ sftpRename: false }).pass).toBe(false);
-    expect(fail({ importBlocked: true }).reasons).toEqual(['/import diblokir device-mode']);
+  });
+
+  // Keputusan pemilik 2026-12-05 (spek 2026-12-05 §7): rancangan ini tidak memakai `/import`.
+  test('/import dan device-mode hanya catatan, bukan penentu gerbang', () => {
+    const router = { ...good.router, importBlocked: true, deviceMode: 'home' } as const;
+    expect(gateVerdict({ ...good, router })).toEqual({ pass: true, reasons: [] });
   });
 
   test('cek Ubiquiti ikut dinilai bila dijalankan', () => {

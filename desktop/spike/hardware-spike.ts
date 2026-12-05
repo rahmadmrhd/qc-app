@@ -668,7 +668,8 @@ export async function runScript(
 
 /**
  * Cek yang harus lolos sebelum menjalankan skrip uji di perangkat. `execTrailingSemicolon` tidak ikut: ia
- * hanya bahan gerbang §7 butir 5.
+ * hanya bahan gerbang §7 butir 5. `/import` dan device-mode juga hanya catatan di laporan: rancangan ini
+ * tidak memakainya (keputusan pemilik 2026-12-05, spek 2026-12-05 §7).
  */
 export function gateVerdict(report: SpikeReport): { pass: boolean; reasons: string[] } {
   const reasons: string[] = [];
@@ -676,7 +677,6 @@ export function gateVerdict(report: SpikeReport): { pass: boolean; reasons: stri
   if (report.router.execFailDetected !== 'ok') reasons.push('execFailDetected bukan ok');
   if (!report.router.sftpPut) reasons.push('sftpPut gagal');
   if (!report.router.sftpRename) reasons.push('sftpRename gagal');
-  if (report.router.importBlocked === true) reasons.push('/import diblokir device-mode');
   const ubnt = report.ubiquiti;
   if (ubnt) {
     if (ubnt.execOk !== 'ok') reasons.push('Ubiquiti: execOk bukan ok');

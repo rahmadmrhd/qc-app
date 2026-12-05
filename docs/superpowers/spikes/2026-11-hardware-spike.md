@@ -14,7 +14,7 @@ Spike mengerjakan butir 1, 2, 3, dan 7 spek §11 pada perangkat sungguhan:
 | `sentinelEcho` / `sentinelPut` (router) | Shell interaktif `ssh2`, baris uji yang MEMAKAN WAKTU (`:delay 2s`) dengan penanda `echo <token>` lalu `:put <token>`; batas 10 detik per baris. `ok` hanya bila penanda kembali SETELAH baris selesai (>= 1,8 detik sejak shell dibuka); penanda yang kembali seketika dilaporkan `error` (token muncul dua kali dari echo saja = "Selesai palsu"). Di RouterOS, `echo` seharusnya **timeout** dan `:put` **ok** | 1 |
 | `sftpPut`, `sftpRename`, `sftpStat` | Membersihkan sisa uji lama, menulis berkas uji 1 KB `/temp/qc-spike.tmp.part`, mengganti nama ke `/temp/qc-spike.tmp`, `stat` memeriksa ukuran 1024. Lalu (hanya catatan, bukan penentu gerbang) menguji apakah rename ke nama yang SUDAH ADA menimpa atau gagal: penting untuk sinkron §5 | 2 |
 | `hostKeyType` | Jabat tangan SSH menangkap host key router (harus `ssh-rsa`, kunci non-RSA menggagalkan `{sshKey}`) | 3 |
-| `deviceMode`, `importBlocked` | `/system device-mode print`, lalu menulis `/temp/qc-spike.rsc` (satu baris komentar) dan menjalankan `/import file-name=temp/qc-spike.rsc` | 7 |
+| `deviceMode`, `importBlocked` | `/system device-mode print`, lalu menulis `/temp/qc-spike.rsc` (satu baris komentar) dan menjalankan `/import file-name=temp/qc-spike.rsc`. Sejak 2026-12-05 hanya catatan, bukan syarat rilis (keputusan pemilik) | 7 |
 | `ubiquiti.sentinelEcho` | Shell interaktif ke perangkat Ubiquiti, baris uji `sleep 2` dengan penanda `echo`; aturan waktu sama seperti router | 1 |
 | `ubiquiti.scpFromRouter` | Di perangkat Ubiquiti: menambah baris `known_hosts` router lalu `scp <user>@<router>:/temp/qc-spike.tmp /tmp/qc-spike.tmp` (persis seperti skrip produksi), `wc -c` harus 1024 | 2 |
 
@@ -81,8 +81,8 @@ terlepas dari direktori kerja saat perintah dijalankan (berkas ini diabaikan git
 |---|---|---|
 | `router.sentinelPut` ≠ `ok` | Penanda `:put` tidak andal di RouterOS | **Berhenti**; perbarui spek bersama pemilik sebelum Task 18 |
 | `router.sftpPut` atau `router.sftpRename` = `false` | Sinkron router §5 tak dapat memakai SFTP | **Berhenti**; perbarui spek |
-| `router.importBlocked` = `true` | `/import` diblokir device-mode (penerapan `.rsc` §5.1) | **Berhenti**; perbarui spek |
-| `router.importBlocked` = `"unknown"` | Keluaran `/import` tak dikenali (lihat `notes`) | Laporkan; bukan penghenti otomatis |
+| `router.importBlocked` = `true` | `/import` diblokir device-mode (penerapan `.rsc` §5.1) | Catat saja. Bukan syarat rilis lagi (keputusan pemilik 2026-12-05: inject tanpa shell tidak memakai `/import`) |
+| `router.importBlocked` = `"unknown"` | Keluaran `/import` tak dikenali (lihat `notes`) | Catat saja; bukan penghenti |
 | `router.hostKeyType` ≠ `ssh-rsa` | Router tidak menawarkan RSA; `{sshKey}` untuk dropbear Ubiquiti bermasalah (T8 melempar `NOT_RSA`) | Laporkan (risiko §11 butir 3) |
 | `ubiquiti.sentinelEcho` ≠ `ok` | `echo` tidak andal di perangkat Ubiquiti | Laporkan; `SENTINEL_BY_BRAND.ubiquiti` perlu diganti |
 | `ubiquiti.scpFromRouter` = `false` | `scp` dari router gagal (mis. meminta kata sandi, host key, atau berkas tak ada) | Laporkan; lihat `notes` |
@@ -117,7 +117,7 @@ Perangkat:
 | SFTP rename | | |
 | SFTP stat | | |
 | Host key router | | (harapan: ssh-rsa) |
-| device-mode / `/import` | | |
+| device-mode / `/import` (hanya catatan) | | |
 | Penanda `echo` di Ubiquiti | | |
 | `scp` dari router di Ubiquiti | | |
 
@@ -139,10 +139,11 @@ Ditambahkan 2026-12-05. Bagian ini untuk gerbang pengirim inject baru (satu bari
    - Router: `execOk` (baris yang memakan waktu selesai dan berpenanda), `execFailDetected` (perintah yang tak ada terbaca sebagai baris gagal), `execTrailingSemicolon` (`:put "x";` lalu penanda ditempel apa adanya; bahan gerbang §7 butir 5).
    - Ubiquiti: `execOk`, `execFailDetected`, `stdinClosed` (perintah yang membaca masukan selesai sendiri), `scpFromRouter` (scp dari router ke `/tmp`).
    - Nilai `ok` berarti lulus. Cek lain yang tertulis `error` atau `false` perlu dicatat di kolom catatan lembar hasil.
+   - Baris `GERBANG` ditentukan oleh `execOk`, `execFailDetected`, SFTP put dan rename, serta (bila Ubiquiti diuji) `execOk`, `execFailDetected`, `stdinClosed`, dan `scpFromRouter`. `execTrailingSemicolon`, `deviceMode`, dan `importBlocked` hanya catatan; `/import` dan device-mode bukan syarat rilis lagi (keputusan pemilik 2026-12-05).
 2. **Mode `--run-script`** (DAPAT MENGUBAH perangkat, mis. reboot atau fwupdate):
    `bun run --cwd desktop spike -- --run-script <berkas> --driver <mikrotik|ubiquiti> --target <ip> --target-user <pengguna> [--target-port <port>]`.
    Sandi target hanya dari `SPIKE_TARGET_PASSWORD`, atau bendera `--target-empty-password` untuk akun tanpa sandi. Mode ini mencetak per baris: nomor baris sumber, cara berakhir (kode keluar, sinyal, putus, keepalive, batas waktu), apakah penanda terlihat, lama (ms), lalu hasil akhir.
-   **Peringatan:** keluaran perangkat dicetak apa adanya. Yang disamarkan hanya sandi target dan nilai `password=...` yang tertulis di skrip. Tinjau keluaran sebelum ditempel ke lembar hasil atau dibagikan.
+   **Peringatan:** keluaran perangkat dicetak apa adanya. Yang disamarkan hanya sandi target, nilai `password=...` yang tertulis di skrip, dan nilai variabel lingkungan `SPIKE_EXTRA_SECRET*` (satu rahasia per variabel, mis. `SPIKE_EXTRA_SECRET`, `SPIKE_EXTRA_SECRET_2`). Rahasia lain (mis. sandi router jump di bentuk lain, kunci) isi lewat variabel itu. Tinjau keluaran sebelum ditempel ke lembar hasil atau dibagikan.
 3. **Pemeriksa skrip baca-saja** (tidak menyambung ke mana pun):
    `bun run scripts/cl-check-inject-scripts.ts --driver <mikrotik|ubiquiti> <berkas-atau-folder>...`.
    Cetak `OK <berkas>` untuk berkas yang lolos, atau `<berkas>: baris N ...` untuk tiap temuan. Kode keluar 0 bila semua lolos, 1 bila ada temuan, 2 bila pemakaian salah atau berkas tak terbaca. Folder berarti semua berkas di dalamnya.
@@ -172,5 +173,5 @@ Skrip bundel aktif tersimpan di `<userData>/countrylock/`:
 
 ### Catatan
 
-- Sandi tidak boleh masuk lembar ini. Setelah uji, hapus variabel sesi: `Remove-Item Env:SPIKE_TARGET_PASSWORD`.
+- Sandi tidak boleh masuk lembar ini. Setelah uji, hapus variabel sesi: `Remove-Item Env:SPIKE_TARGET_PASSWORD, Env:SPIKE_EXTRA_SECRET* -ErrorAction SilentlyContinue`.
 - Desktop dengan pengirim baru tidak dirilis (tanpa `release:prepare desktop` atau `both`) sebelum G1 sampai G9 terpenuhi.
