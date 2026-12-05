@@ -4,6 +4,7 @@ import {
   applyFolderCasing,
   areaOfRole,
   autoRenameClPath,
+  bundleMembership,
   CL_BINARY_MAX_BYTES,
   CL_CHUNK_BYTES,
   CL_FILES_MAX,
@@ -26,6 +27,7 @@ import {
   hiddenCharPattern,
   isClTextContent,
   missingFolders,
+  NOT_IN_BUNDLE_CODE,
   PLACEHOLDER_NAMES,
   parentFolders,
   parseSettingsFile,
@@ -134,6 +136,10 @@ const FIRMWARE: ClFirmwareRef = {
   code: 'AC',
   scriptPath: 'mikrotik/AC.rsc',
 };
+
+function routerText(path: string, text: string): ClDraftFile {
+  return { path, role: 'router', sha256: HASH_B, size: text.length, text };
+}
 
 function codes(issues: { code: string }[]): string[] {
   return issues.map((issue) => issue.code);
@@ -540,13 +546,16 @@ describe('validateDraft', () => {
     expect(codes(validateDraft(files, [FIRMWARE]))).toContain('DUPLICATE_PATH_CASE');
   });
 
-  test('berkas router tak dirujuk skrip -> peringatan ORPHAN_ROUTER_FILE', () => {
+  test('berkas router tak dirujuk -> hanya peringatan NOT_IN_BUNDLE beserta alasannya', () => {
     const issues = validateDraft([...healthy(), routerFile('mikrotik/yatim.npk')], [FIRMWARE]);
-    const orphan = issues.filter((i) => i.code === 'ORPHAN_ROUTER_FILE');
-    expect(orphan).toHaveLength(1);
-    expect(orphan[0]?.severity).toBe('warning');
-    expect(orphan[0]?.path).toBe('mikrotik/yatim.npk');
-    expect(issues.some((i) => i.severity === 'error')).toBe(false);
+    expect(issues).toEqual([
+      {
+        severity: 'warning',
+        code: NOT_IN_BUNDLE_CODE,
+        path: 'mikrotik/yatim.npk',
+        message: 'Tidak ikut bundel: tidak dirujuk skrip atau berkas router yang ikut bundel',
+      },
+    ]);
   });
 
   test('ARP flush global -> peringatan; dengan filter address tidak', () => {
@@ -626,6 +635,7 @@ describe('validateDraft', () => {
 
   test('berkas lama bernama berbahaya di Windows -> INVALID_PATH (error) saat diterbitkan', () => {
     const files = [...healthy(), routerFile('os/CON.cfg')];
+    files[1] = scriptFile('mikrotik/AC.rsc', '/temp/mikrotik/AC.cfg /temp/os/CON.cfg');
     const issue = validateDraft(files, [FIRMWARE]).find((i) => i.code === 'INVALID_PATH');
     expect(issue?.severity).toBe('error');
     expect(issue?.path).toBe('os/CON.cfg');
@@ -636,9 +646,10 @@ describe('validateDraft', () => {
     const files = [...healthy(), routerFile('os/a b.cfg'), routerFile('hotspot/logo.png')];
     const found = validateDraft(files, [FIRMWARE]).filter((i) => i.code === 'INVALID_PATH');
     // Nama yang jenisnya kini ditolak tetapi karakternya sah tidak menghalangi Terbitkan (spek 2026-12-04 §7.8).
+    // Nama berspasi tak dapat dirujuk `/temp/`, jadi berkasnya tak ikut bundel dan hanya diperingatkan.
     expect(found).toEqual([
       {
-        severity: 'error',
+        severity: 'warning',
         code: 'INVALID_PATH',
         path: 'os/a b.cfg',
         message: `Nama berkas "os/a b.cfg" tidak sah: ${CL_NAME_MESSAGE}. Gunakan aksi Ganti nama.`,
@@ -647,7 +658,9 @@ describe('validateDraft', () => {
   });
 
   test('satu jalur adalah awalan folder dari jalur lain -> FILE_FOLDER_CLASH (error), tak peka huruf', () => {
-    const clash = validateDraft([...healthy(), routerFile('A'), routerFile('a/b.txt')], [FIRMWARE]);
+    const used = healthy();
+    used[1] = scriptFile('mikrotik/AC.rsc', '/temp/mikrotik/AC.cfg /temp/A /temp/a/b.txt');
+    const clash = validateDraft([...used, routerFile('A'), routerFile('a/b.txt')], [FIRMWARE]);
     const found = clash.filter((i) => i.code === 'FILE_FOLDER_CLASH');
     expect(found).toHaveLength(1);
     expect(found[0]?.severity).toBe('error');
@@ -804,7 +817,7 @@ describe('routerUsedBy', () => {
 });
 
 describe('rujukan /temp memakai jalur lengkap', () => {
-  test('routerUsedBy dan ORPHAN_ROUTER_FILE memakai jalur lengkap', () => {
+  test('routerUsedBy dan NOT_IN_BUNDLE memakai jalur lengkap', () => {
     const files = [
       settingsFile(),
       scriptFile('mikrotik/AC.rsc', '/import file-name=/temp/fw/os.npk'),
@@ -814,8 +827,8 @@ describe('rujukan /temp memakai jalur lengkap', () => {
     const used = routerUsedBy(files, [FIRMWARE]);
     expect(used.get('fw/os.npk')).toEqual(['AC']);
     expect(used.get('os.npk')).toEqual([]);
-    const orphans = validateDraft(files, [FIRMWARE]).filter((i) => i.code === 'ORPHAN_ROUTER_FILE');
-    expect(orphans.map((i) => i.path)).toEqual(['os.npk']);
+    const outside = validateDraft(files, [FIRMWARE]).filter((i) => i.code === NOT_IN_BUNDLE_CODE);
+    expect(outside.map((i) => i.path)).toEqual(['os.npk']);
   });
 });
 
@@ -1104,5 +1117,142 @@ describe('karakter tersembunyi (spek 2026-12-04 §7.10)', () => {
     const document = settingsFile();
     const settings = draftWith(':put 1', { ...document, text: `${document.text}\u200B` });
     expect(codes(validateDraft(settings, [FIRMWARE]))).not.toContain('SCRIPT_HIDDEN_CHAR');
+  });
+});
+
+describe('berkas yang ikut bundel', () => {
+  const AC: ClFirmwareRef = { brandId: MIKROTIK_ID, code: 'AC', scriptPath: 'A.rsc' };
+  const files = (): ClDraftFile[] => [
+    settingsFile(),
+    scriptFile('a.rsc', '/import file-name=/temp/MT/x.cfg'),
+    scriptFile('lain.rsc', '/import file-name=/temp/z.npk'),
+    routerText('MT/x.cfg', '/import src-path=/temp/y.npk'),
+    routerFile('y.npk'),
+    routerFile('z.npk'),
+  ];
+  const severities = (issues: { code: string; severity: string; path?: string }[]) =>
+    issues.map((i) => `${i.severity} ${i.code} ${i.path ?? ''}`).sort();
+
+  test('skrip tanpa firmware dan berkas yang hanya dirujuknya tidak ikut', () => {
+    const result = bundleMembership(files(), [AC]);
+    expect([...result.included].sort()).toEqual(['MT/x.cfg', 'a.rsc', 'settings.json', 'y.npk']);
+    expect(result.excluded).toEqual([
+      { path: 'lain.rsc', role: 'script', reason: 'belum dipasang ke firmware mana pun' },
+      {
+        path: 'z.npk',
+        role: 'router',
+        reason: 'tidak dirujuk skrip atau berkas router yang ikut bundel',
+      },
+    ]);
+  });
+
+  test('rujukan router melingkar tanpa skrip tidak ikut dan tidak menggantung', () => {
+    const loop = [
+      settingsFile(),
+      scriptFile('a.rsc', '/ip a'),
+      routerText('a.cfg', '/temp/b.cfg'),
+      routerText('b.cfg', '/temp/a.cfg'),
+    ];
+    expect([...bundleMembership(loop, [AC]).included].sort()).toEqual(['a.rsc', 'settings.json']);
+  });
+
+  test('rujukan melingkar yang dipakai skrip ikut sekali', () => {
+    const loop = [
+      settingsFile(),
+      scriptFile('a.rsc', '/temp/a.cfg'),
+      routerText('a.cfg', '/temp/b.cfg'),
+      routerText('b.cfg', '/temp/a.cfg'),
+    ];
+    expect([...bundleMembership(loop, [AC]).included].sort()).toEqual([
+      'a.cfg',
+      'a.rsc',
+      'b.cfg',
+      'settings.json',
+    ]);
+    expect(routerUsedBy(loop, [AC]).get('b.cfg')).toEqual(['AC']);
+  });
+
+  test('routerUsedBy mengikuti rantai lewat berkas teks router', () => {
+    const used = routerUsedBy(files(), [AC]);
+    expect(used.get('MT/x.cfg')).toEqual(['AC']);
+    expect(used.get('y.npk')).toEqual(['AC']);
+    expect(used.get('z.npk')).toEqual([]);
+  });
+
+  test('kesalahan skrip dan nama pada berkas yang tidak ikut hanya peringatan', () => {
+    const draft = [
+      ...files(),
+      scriptFile('sisa.rsc', ':put {tidakAda}\n/import file-name=/temp/hilang.npk\u200B'),
+      routerFile('buruk.'),
+    ];
+    const issues = validateDraft(draft, [AC]);
+    expect(issues.filter((i) => i.severity === 'error')).toEqual([]);
+    expect(severities(issues.filter((i) => i.path === 'sisa.rsc'))).toEqual([
+      'warning NOT_IN_BUNDLE sisa.rsc',
+      'warning PLACEHOLDER_UNKNOWN sisa.rsc',
+      'warning SCRIPT_HIDDEN_CHAR sisa.rsc',
+      'warning TEMP_REF_MISSING sisa.rsc',
+    ]);
+    expect(severities(issues.filter((i) => i.path === 'buruk.'))).toEqual([
+      'warning INVALID_PATH buruk.',
+      'warning NOT_IN_BUNDLE buruk.',
+    ]);
+  });
+
+  test('rujukan hilang di berkas teks router yang ikut hanya peringatan; yang tidak ikut tidak diperiksa', () => {
+    const draft = [
+      settingsFile(),
+      scriptFile('a.rsc', '/temp/ikut.cfg'),
+      routerText('ikut.cfg', '/temp/tidak-ada.npk'),
+      routerText('luar.cfg', '/temp/juga-tidak-ada.npk'),
+    ];
+    const missing = validateDraft(draft, [AC]).filter((i) => i.code === 'TEMP_REF_MISSING');
+    expect(missing).toEqual([
+      {
+        severity: 'warning',
+        code: 'TEMP_REF_MISSING',
+        path: 'ikut.cfg',
+        ref: 'tidak-ada.npk',
+        message: 'Berkas router merujuk /temp/tidak-ada.npk tetapi berkas router itu tidak ada',
+      },
+    ]);
+  });
+
+  test('bentrok huruf besar/kecil: error hanya bila dua berkasnya ikut', () => {
+    const mixed = [
+      settingsFile(),
+      scriptFile('a.rsc', '/temp/os.npk'),
+      routerFile('OS.npk'),
+      routerFile('os.npk'),
+    ];
+    expect(validateDraft(mixed, [AC]).find((i) => i.code === 'DUPLICATE_PATH_CASE')?.severity).toBe(
+      'warning',
+    );
+    // Yang pertama dalam kelompok tidak ikut, dua berikutnya ikut: tetap kesalahan.
+    const both = [
+      settingsFile(),
+      scriptFile('a.rsc', '/temp/os.npk /temp/Os.npk'),
+      routerFile('OS.npk'),
+      routerFile('os.npk'),
+      routerFile('Os.npk'),
+    ];
+    const found = validateDraft(both, [AC]).filter((i) => i.code === 'DUPLICATE_PATH_CASE');
+    expect(found.map((i) => `${i.severity} ${i.path}`)).toEqual(['warning os.npk', 'error Os.npk']);
+    // Skrip firmware yang cocok dengan dua berkas membuat keduanya ikut.
+    const twoScripts = [settingsFile(), scriptFile('a.rsc', '/ip a'), scriptFile('A.rsc', '/ip a')];
+    expect(
+      validateDraft(twoScripts, [AC]).find((i) => i.code === 'DUPLICATE_PATH_CASE')?.severity,
+    ).toBe('error');
+  });
+
+  test('berkas lawan folder: error hanya bila berkas dan salah satu isinya ikut', () => {
+    const clash = (script: string) =>
+      validateDraft(
+        [settingsFile(), scriptFile('a.rsc', script), routerFile('x'), routerFile('x/y.npk')],
+        [AC],
+      ).find((i) => i.code === 'FILE_FOLDER_CLASH')?.severity;
+    expect(clash('/temp/x')).toBe('warning');
+    expect(clash('/temp/x/y.npk')).toBe('warning');
+    expect(clash('/temp/x /temp/x/y.npk')).toBe('error');
   });
 });
