@@ -40,6 +40,13 @@ Satu sambungan SSH, banyak `exec`, tanpa terminal. Sesudah uji, daftar berkas da
 
 Prompt ganti sandi tidak muncul. Masuk 0,3-0,5 dtk. Tiap `exec` di bawah 0,1 dtk.
 
+**Temuan uji perangkat 2026-12-05 (malam), mengoreksi tabel di atas:**
+
+- Kode keluar RouterOS **tidak selalu 0**. Saat target hAP ac lite (RouterOS 6.48.6) benar-benar reboot, baris `/system ssh-exec ... command="/system reboot"` berakhir dalam 0,6 dtk dengan **kode keluar 1**, tanpa penanda, dengan satu baris `failure: closing connection: <peer disconnected> 192.168.88.1:22 (7) (/system/ssh-exec; line 1)`. Target tak terjangkau memberi `failure: closing connection: <connection failed> ...`.
+- Uji ulang 2026-12-06 dengan perbaikan §5.3: target yang sama reboot, baris itu memberi **kode keluar 0** dan `(8)`, bukan 1 dan `(7)`; dinilai berhasil, baris berikutnya jalan, target hidup kembali.
+- Akun target **tanpa sandi menerima sandi apa pun** pada `ssh-exec` (perintah berjalan). Login yang gagal (pengguna tak ada) memberi `failure: authentication failure (/system/ssh-exec; line 1)`, kode keluar 0, dinilai gagal.
+- RouterOS 7.22.2 **tidak pernah membalas** `keepalive@openssh.com`, baik saat diam maupun saat perintah berjalan: `:delay 30s` selesai tanpa keepalive, tetapi dengan keepalive 5000 ms × 3 sambungan diputus di 20 dtk. Ubiquiti (Rocket M5, dropbear) membalas: `sleep 30` selesai normal.
+
 ### 3.2 Ubiquiti: Rocket M5, firmware XW.v6.2.0 (2026-12-05)
 
 | Perintah | Kode keluar | Keluaran |
@@ -130,15 +137,15 @@ Tambahan kedua [Pemilik, disetujui pemilik produk 2026-12-05, dari review perbai
 
 - **Mikrotik:** tiap baris dikirim sebagai `<perintah>; :put "<penanda acak>"`. Berhasil hanya bila penanda muncul. Kode keluar diabaikan. Penanda tidak ditampilkan. [Pemilik: hasil uji; Builder: bentuk penanda]
 - **Ubiquiti:** berhasil bila kode keluar 0. Tanpa penanda. Pada baris berisi beberapa perintah, yang dinilai adalah kode keluar akhir baris itu. [Usulan]
-- Mikrotik: teks keluaran **tidak** diklasifikasi untuk menebak galat. Perintah yang selesai (ada kode keluar) tanpa penanda = gagal. [Builder]
-- **Pengecualian reboot target** (hanya bila uji §7 butir 1 membuktikan penanda tidak muncul): pada baris `/system ssh-exec` yang perintah jarak jauhnya `reboot`, gagal hanya bila keluaran memuat galat sambungan atau autentikasi (mis. `failure: failed to connect`). Alasan: pada 8 skrip Mikrotik baris ini bukan baris terakhir, dan yang reboot adalah target, bukan perangkat yang tersambung. [Usulan]
-- Hasil akhir yang ditampilkan berupa teks tetap beserta **nomor baris**; teks dari perangkat hanya masuk progres dan log. Alasan: teks perangkat seperti `Permission denied` dari `scp` akan salah dikenali sebagai kredensial target salah. Ditambah alasan hasil baru untuk "baris gagal" dan "skrip ditolak sebelum menyambung". [Builder]
+- Mikrotik: teks keluaran **tidak** diklasifikasi untuk menebak galat. Perintah yang selesai (ada kode keluar) tanpa penanda = gagal. Satu-satunya pengecualian: baris reboot target di bawah. [Builder; pengecualian ditambahkan 2026-12-06]
+- **Pengecualian reboot target** (**diubah 2026-12-06**, disetujui pemilik produk; alasan: uji perangkat §3.1 membuktikan penanda tidak muncul saat target benar-benar reboot): berlaku hanya untuk baris Mikrotik berupa SATU perintah `/system ssh-exec` yang perintah jarak jauhnya tepat `/system reboot`. Tanpa penanda, baris itu berhasil **hanya** bila `exec` selesai berkode dan seluruh keluarannya tepat satu baris `failure: closing connection: <peer disconnected> <alamat>:<port>` (boleh diikuti `(<kode>)`, teramati 7 dan 8, dan `(/system/ssh-exec; line <n>)`). Keluaran lain, termasuk `<connection failed>`, galat lain, atau tanpa keluaran, tetap gagal. Ini daftar yang diizinkan, menggantikan usulan awal "gagal hanya bila ada galat sambungan atau autentikasi", agar galat yang belum dikenal tidak terbaca berhasil. Progres menyebut bahwa target memutus sambungan karena reboot. Belum diamati: keluaran untuk sandi yang salah pada akun target yang bersandi (§7 butir 7).
+- Hasil akhir yang ditampilkan berupa teks tetap beserta **nomor baris**; teks dari perangkat hanya masuk progres dan log (dan, khusus baris reboot target, dibaca penilai; tidak pernah ke hasil akhir). Alasan: teks perangkat seperti `Permission denied` dari `scp` akan salah dikenali sebagai kredensial target salah. Ditambah alasan hasil baru untuk "baris gagal" dan "skrip ditolak sebelum menyambung". [Builder]
 - **Baris gagal menghentikan inject**: baris berikutnya tidak dikirim. [Usulan] Ini **mengubah perilaku**: shell lama terus mengirim baris berikutnya walau baris sebelumnya gagal, sehingga mis. `fwupdate` tetap jalan setelah `scp` gagal. Ke-17 skrip contoh tidak memuat baris yang sengaja boleh gagal; yang membutuhkannya ditulis `perintah || true` (Ubiquiti) atau `:do { ... } on-error={}` (Mikrotik).
 
 ### 5.4 Putus koneksi, batas waktu, batal
 
 - Batas waktu tetap: menyambung 10 dtk, tiap baris 2 menit, total 5 menit.
-- **Putus** berarti: sambungan atau `exec` tertutup tanpa kode keluar, `exec` Ubiquiti berakhir dengan sinyal, atau sambungan dinyatakan mati oleh keepalive SSH (perangkat diam tanpa menutup sambungan). Batas waktu selagi sambungan masih menjawab keepalive **bukan** putus: gagal. [Usulan]
+- **Putus** berarti: sambungan atau `exec` tertutup tanpa kode keluar, `exec` Ubiquiti berakhir dengan sinyal, atau (Ubiquiti saja) sambungan dinyatakan mati oleh keepalive SSH (perangkat diam tanpa menutup sambungan). Batas waktu selagi sambungan masih menjawab keepalive **bukan** putus: gagal. [Usulan] **Diubah 2026-12-06** (disetujui pemilik produk; alasan: §3.1, RouterOS tidak membalas keepalive sehingga baris lebih dari 20 dtk diputus, dan di baris terakhir terbaca berhasil): sambungan cara inject **Mikrotik tidak memakai keepalive SSH**. Router yang diam tanpa menutup sambungan dibatasi batas per baris (2 menit) dan total, dan hasilnya **gagal**, juga di baris terakhir. Penerimaan: baris Mikrotik yang berjalan 30 dtk selesai (diperiksa 2026-12-06 pada router jump, 30.132 ms).
 - Putus **dianggap sukses hanya bila terjadi saat baris perintah terakhir berjalan** (perangkat reboot atau `fwupdate`). Putus di baris lain = gagal. [Usulan] Menggantikan aturan paritas "putus setelah ada keluaran = sukses" (spek desktop §7): aturan lama mengandalkan gema terminal, yang kini tidak ada, dan sudah diakui berisiko sukses palsu.
 - Batal: baris berikutnya tidak dikirim dan sambungan diputus; perintah yang sedang jalan di perangkat bisa tetap berlanjut (seperti sekarang).
 
@@ -166,12 +173,24 @@ Tiap butir mengubah perangkat, jadi dijalankan hanya dengan izin pemilik pada pe
 
 | # | Yang belum diketahui | Bila meleset |
 |---|---|---|
-| 1 | Baris Mikrotik `/system ssh-exec ... command="/system reboot"`: apakah penanda muncul ketika target reboot | Inject berhasil terbaca gagal; aturan baris itu ditinjau |
+| 1 | Baris Mikrotik `/system ssh-exec ... command="/system reboot"`: apakah penanda muncul ketika target reboot. **Terjawab 2026-12-05: tidak** (§3.1); aturan §5.3 diubah, dan **lulus pada uji ulang 2026-12-06** | Inject berhasil terbaca gagal; aturan baris itu ditinjau |
 | 2 | Lama `/tool fetch` berkas `.npk` sekitar 11 MB lewat `exec` | Batas 2 menit per baris ditinjau |
 | 3 | Akhir `cfgmtd ... && fwupdate -m` pada Ubiquiti: putus atau berkode keluar | Aturan §5.4 ditinjau |
 | 4 | `scp` sampai berkas tersimpan utuh di antena | Syarat §6 atau rancangan ditinjau |
 | 5 | Baris Mikrotik yang sudah diakhiri `;` | Cara menempel penanda disesuaikan |
 | 6 | Banyak sambungan serentak pada mode Multi | Batas paralel ditinjau |
+| 7 | Baris reboot target dengan sandi yang salah pada akun target yang bersandi: keluarannya bukan bentuk `<peer disconnected>` (ditambahkan 2026-12-06, [Usulan], bukan syarat rilis). Diamati sejauh ini: akun tanpa sandi menerima sandi apa pun; pengguna tak ada memberi `authentication failure` (gagal) | Inject gagal terbaca berhasil; aturan §5.3 ditinjau |
+
+**Hasil uji perangkat 2026-12-05/06** (pengirim produksi lewat harness; lembar gerbang tetap diisi pemilik):
+
+| # | Hasil |
+|---|---|
+| 1 | Penanda tidak muncul; aturan §5.3 diubah; lulus pada uji ulang |
+| 2 | Salin `.npk` 12,5 MB ke hAP ac lite: 2,1 dtk |
+| 3 | Rocket M5: baris `cfgmtd ... && fwupdate -m` berakhir **kode keluar 0** dalam 4,6 dtk (bukan putus); perangkat reboot dan hidup kembali dengan `XW.v6.3.11` (sebelumnya `v6.2.0`). `cfgmtd` juga mencetak `tar: persistent: No such file or directory` tanpa menggagalkan baris |
+| 4 | `XW.bin` dan `system.cfg` tersimpan utuh di antena (MD5 sama) |
+| 5 | Baris berakhiran `;` lalu penanda: penanda muncul |
+| 6, 7 | Belum diuji |
 
 Uji butir 1 dan 3 juga mencatat bentuk penutupannya (kode keluar, sinyal, atau putus). Pemeriksaan `/import` dan device-mode pada harness lama **bukan** syarat rilis lagi. [Pemilik, disetujui pemilik produk 2026-12-05; alasan: rancangan ini tidak memakai `/import`]
 

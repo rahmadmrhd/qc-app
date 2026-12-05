@@ -64,11 +64,12 @@ Jalankan hanya setelah gerbang spike lulus. Selalu bandingkan dengan aplikasi WP
 | D2 | Klik baca info | Model, serial, dan negara tampil; kredensial salah memunculkan "Permission denied!!!" (bukan galat jaringan umum) | |
 | D3 | Inject Ubiquiti (manual) | Progres bergerak (menghubungkan, mengirim, berjalan, selesai); tiap baris tampil bersama keluarannya; baris gagal (kode keluar bukan 0) menghentikan inject, baris berikutnya tidak dikirim, dan hasil akhir menyebut nomor baris; setelah perangkat reboot negara terkunci ke **Indonesia**, sama dengan hasil aplikasi WPF lama pada perangkat sejenis | |
 | D4 | Ulangi D1-D3 untuk perangkat Mikrotik | Hasil sama dengan aplikasi WPF lama (negara terkunci, skrip RouterOS berjalan sampai selesai) | |
+| D4b | Inject Mikrotik sampai baris reboot target, dengan target sungguhan | Progres menyebut target memutus sambungan karena reboot, inject berlanjut dan berhasil; dengan target yang dicabut sebelum baris itu = gagal | |
 | D5 | Selama inject, periksa layar progres dan seluruh teks yang tampil (baris, stdout, dan stderr) | Kata sandi tidak muncul (diganti `****`), juga bentuk yang di-escape; baris yang tampil tanpa awalan `export` dan tanpa penanda `:put`; tidak ada urutan kendali terminal mentah | |
 | D6 | Mulai inject lalu klik batal | Inject berhenti, status "dibatalkan", dapat dimulai lagi | |
 | D7 | Nyalakan auto-inject dan sambungkan perangkat baru | Inject berjalan otomatis sekali; setelah sukses interface bridge router berganti ke berikutnya | |
 | D8 | Sambungkan lagi perangkat dengan serial yang **sudah** tercatat di pending | Tidak di-auto-inject; tampil sebagai "sudah terdaftar"; inject manual tetap mungkin dan mencatat waktu inject ulang pada entri yang sama | |
-| D9 | Cabut perangkat saat inject berjalan | Putus dianggap sukses hanya bila terjadi saat baris perintah terakhir berjalan (perangkat reboot atau `fwupdate`); putus di baris lain = gagal dengan nomor baris; tidak ada hang | |
+| D9 | Cabut perangkat saat inject berjalan | Putus dianggap sukses hanya bila terjadi saat baris perintah terakhir berjalan (perangkat reboot atau `fwupdate`); putus di baris lain = gagal dengan nomor baris; router Mikrotik yang diam tanpa menutup sambungan = gagal sesudah batas 2 menit per baris; tidak ada hang | |
 | D10 | Tutup paksa aplikasi (Task Manager > Akhiri tugas) saat ada beberapa entri pending, lalu buka lagi | Semua entri pending masih ada (`pending.db`) | |
 | D11 | Hapus satu entri pending | Entri hilang dan tetap hilang setelah aplikasi dibuka ulang | |
 

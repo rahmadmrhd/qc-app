@@ -569,3 +569,44 @@ describe('prepareInjectScript: susunan baris yang rusak (spek §5.2 tambahan ked
     expect(performance.now() - started).toBeLessThan(5000);
   });
 });
+
+describe('prepareInjectScript: baris reboot target (spek 2026-12-05 §5.3)', () => {
+  const marked = (text: string, driver: ClDriver = 'mikrotik') =>
+    commands(text, driver).map((command) => command.rebootTarget === true);
+
+  test('tiap skrip Mikrotik contoh menandai tepat satu baris: ssh-exec reboot', () => {
+    for (const name of readdirSync(join(FIXTURES, FOLDERS.mikrotik))) {
+      const found = commands(sample('mikrotik', name), 'mikrotik').filter((c) => c.rebootTarget);
+      expect(
+        found.map((c) => c.send),
+        name,
+      ).toHaveLength(1);
+      expect(found[0]?.send).toContain('command="/system reboot"');
+    }
+  });
+
+  test.each([
+    '/system ssh-exec address=1.2.3.4 user=admin password="" command="/system reboot"',
+    '/system/ssh-exec address=1.2.3.4 user=admin password="a b" command="/system reboot"',
+    '/system ssh-exec command="/system reboot" address=1.2.3.4 user=admin;',
+    '/system ssh-exec address=1.2.3.4 user=admin password="x \\"y" command="/system reboot"',
+  ])('ditandai: %s', (line) => {
+    expect(marked(line)).toEqual([true]);
+  });
+
+  test.each([
+    '/system reboot',
+    '/system ssh-exec address=1.2.3.4 user=admin command="/system resource print"',
+    '/system ssh-exec address=1.2.3.4 user=admin command="/system reboot; /ip address print"',
+    '/system ssh-exec address=1.2.3.4 user=admin password="command=\\"/system reboot\\"" command="/ip arp print"',
+    '/system ssh-exec address=1.2.3.4 user=admin command="/system reboot"; :put "x"',
+    ':do { /system ssh-exec address=1.2.3.4 user=admin command="/system reboot" } on-error={}',
+    '/tool fetch comment="/system ssh-exec" command="/system reboot"',
+  ])('tidak ditandai: %s', (line) => {
+    expect(marked(line)).toEqual([false]);
+  });
+
+  test('Ubiquiti tidak pernah ditandai', () => {
+    expect(marked('ssh x command="/system reboot"', 'ubiquiti')).toEqual([false]);
+  });
+});

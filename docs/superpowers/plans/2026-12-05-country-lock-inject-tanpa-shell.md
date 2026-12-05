@@ -374,6 +374,7 @@ Agen tidak menjalankan task ini dan tidak menyambung ke perangkat. Tiap butir me
 ## Task bersyarat (hanya bila Task G menunjukkannya; perlu perubahan spek lebih dulu bila mengubah perilaku)
 
 - **C1 — pengecualian reboot target (spek §5.3, [Usulan] yang sudah disetujui bersyarat):** hanya bila G1 membuktikan penanda tidak muncul. Di `exec-outcome.ts` tambah masukan `rebootLine: boolean` (baris Mikrotik `/system ssh-exec` yang `command`-nya berisi `reboot`, dideteksi `prepareInjectScript` sebagai `InjectCommand.rebootTarget?: true`) dan masukan `deviceText` yang HANYA dipakai di sini: gagal hanya bila keluaran memuat galat sambungan/autentikasi (`failure: failed to connect`, `failure: ...authentication...`; daftar persisnya dari keluaran G1). Tes tabel + tes pengirim.
+  - **Dikerjakan 2026-12-06** setelah G1 gagal di perangkat nyata, dengan daftar yang DIIZINKAN (bukan daftar tolak di atas) menurut spek §5.3 yang diubah, disetujui pemilik produk. Bersamaan dengan itu keepalive SSH dimatikan untuk Mikrotik (spek §5.4), menggantikan nilai di Global Constraints.
 - **C2 — tempel penanda pada baris berakhiran `;`:** hanya bila G5 berbeda dari pilihan sementara di Task A1. Ubah aturan `send` Mikrotik dan tesnya.
 - **C3 — batas per baris:** hanya bila G2 mendekati batas; perubahan nilai butuh persetujuan pemilik (spek menetapkan 2 menit).
 

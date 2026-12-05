@@ -54,6 +54,11 @@ export interface FakeSshServerOptions {
   onAuthAnswer?(answers: string[]): void;
   /** BusyBox: sumber berkas untuk `scp <u>@<h>:<jauh> <lokal>`; undefined = berkas tak ada. */
   scpSource?(remotePath: string): Buffer | undefined;
+  /**
+   * Apakah permintaan global (termasuk `keepalive@openssh.com`) dibalas. Bawaan: tidak untuk RouterOS (uji perangkat
+   * 2026-12-05: RouterOS 7.22.2 tidak pernah membalas), ya untuk BusyBox.
+   */
+  answersGlobalRequests?: boolean;
 }
 
 export interface FakeSshServer {
@@ -370,6 +375,13 @@ function authenticate(opts: FakeSshServerOptions, ctx: AuthContext): void {
   ctx.accept();
 }
 
+/** Membuang permintaan global tanpa balasan; hanya lewat penangan internal `ssh2` per sambungan. */
+function ignoreGlobalRequests(conn: unknown): void {
+  const protocol = (conn as { _protocol?: { _handlers?: Record<string, unknown> } })._protocol;
+  if (!protocol?._handlers) throw new Error('server palsu: penangan ssh2 tidak ditemukan');
+  protocol._handlers.GLOBAL_REQUEST = () => {};
+}
+
 export function startFakeSshServer(opts: FakeSshServerOptions): Promise<FakeSshServer> {
   const hostKey = hostKeyFor(opts.hostKeyType ?? 'rsa');
   const files = new Map<string, Buffer>();
@@ -389,6 +401,7 @@ export function startFakeSshServer(opts: FakeSshServerOptions): Promise<FakeSshS
   };
 
   const server = new Server({ hostKeys: [hostKey.pem] }, (conn) => {
+    if (!(opts.answersGlobalRequests ?? opts.shell !== 'routeros')) ignoreGlobalRequests(conn);
     connections.add(conn);
     conn.on('error', () => {});
     conn.on('close', () => connections.delete(conn));

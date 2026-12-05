@@ -6,7 +6,7 @@
 // Tidak ada jalan cadangan ke terminal interaktif.
 //
 // Skrip dipecah `prepareInjectScript` sebelum menyambung; skrip yang ditolak tidak pernah dikirim sebagian.
-// Hasil tiap baris diputuskan `judgeLine` dan baris gagal menghentikan inject. RouterOS selalu berkode 0,
+// Hasil tiap baris diputuskan `judgeLine` dan baris gagal menghentikan inject. Kode keluar RouterOS tidak dipercaya,
 // jadi tiap perintah Mikrotik diikuti `:put` penanda acak. Teks perangkat hanya masuk progres (tersamar),
 // tidak pernah ke hasil akhir. Keluaran tidak didekode ANSI.
 
@@ -62,7 +62,10 @@ export interface InjectOptions {
     overallMs: number;
     closeGraceMs: number;
   }>;
-  /** Keepalive SSH: perangkat yang diam tanpa menutup sambungan dinyatakan putus. Bawaan 5000 ms x 3. */
+  /**
+   * Keepalive SSH: perangkat yang diam tanpa menutup sambungan dinyatakan putus. Bawaan: Ubiquiti 5000 ms x 3;
+   * Mikrotik tanpa keepalive (spek §5.4).
+   */
   keepalive?: { intervalMs: number; countMax: number };
   onProgress(p: InjectProgress): void;
   /** Dipanggil tepat sebelum tiap perintah dikirim (`lineIndex` = urutan perintah, mulai 0). */
@@ -111,7 +114,11 @@ const DEFAULT_TIMEOUTS = {
   overallMs: 300_000,
   closeGraceMs: SETTLED_CLOSE_GRACE_MS,
 };
-const DEFAULT_KEEPALIVE = { intervalMs: 5_000, countMax: 3 };
+/**
+ * Keepalive hanya untuk Ubiquiti. RouterOS tidak pernah membalasnya, juga saat diam (uji perangkat 2026-12-05),
+ * sehingga memasangnya memutus sambungan sehat sesudah sekitar 20 dtk; di sana yang membatasi adalah batas waktu.
+ */
+const UBIQUITI_KEEPALIVE = { intervalMs: 5_000, countMax: 3 };
 /** Selang periksa (inventaris §3.2); peristiwa membangunkan loop lebih cepat. */
 const POLL_MS = 100;
 /** Sesudah sambungan tertutup: tunggu singkat agar kanal sempat menyerahkan sisa keluarannya. */
@@ -200,6 +207,29 @@ function outputRelay(secrets: readonly string[], forward: (line: string) => void
   };
 }
 
+/** Keluaran mentah baris reboot target untuk penilai; yang terlalu panjang dianggap bukan bentuk yang dikenali. */
+function rawOutput() {
+  let out = '';
+  let err = '';
+  let tooLong = false;
+  const add = (current: string, text: string): string => {
+    if (tooLong || out.length + err.length + text.length > MARKER_LINE_MAX) {
+      tooLong = true;
+      return '';
+    }
+    return current + text;
+  };
+  return {
+    stdout(text: string): void {
+      out = add(out, text);
+    },
+    stderr(text: string): void {
+      err = add(err, text);
+    },
+    value: (): string => (tooLong ? '' : `${out}\n${err}`),
+  };
+}
+
 /** Keadaan satu `exec`. */
 interface Exec {
   /** Terisi = perangkat menerima perintahnya: baris itu benar-benar berjalan. */
@@ -217,7 +247,7 @@ type LineRun =
   | 'unsent'
   /** `exec` ditolak selagi sambungan hidup. */
   | { refused: string }
-  | { end: LineEnd; accepted: boolean; markerSeen: boolean };
+  | { end: LineEnd; accepted: boolean; markerSeen: boolean; rebootOutput: string | undefined };
 
 /**
  * Seperti `runInject`, tetapi mengembalikan juga alasan hasil dan baris terkait.
@@ -227,7 +257,7 @@ type LineRun =
  */
 export async function runInjectDetailed(opts: InjectOptions): Promise<InjectOutcome> {
   const limits = { ...DEFAULT_TIMEOUTS, ...opts.timeouts };
-  const keepalive = opts.keepalive ?? DEFAULT_KEEPALIVE;
+  const keepalive = opts.keepalive ?? (opts.driver === 'ubiquiti' ? UBIQUITI_KEEPALIVE : null);
   const secrets = [opts.password, ...(opts.secrets ?? [])];
 
   // `premasked`: pesan sudah melewati StreamMasker (jangan disamarkan ulang).
@@ -340,6 +370,7 @@ export async function runInjectDetailed(opts: InjectOptions): Promise<InjectOutc
     };
     const stdout = outputRelay(secrets, forward);
     const stderr = outputRelay(secrets, forward);
+    const raw = command.rebootTarget ? rawOutput() : null;
     const exec: Exec = { channel: null, refused: null, exit: null, closed: false, done: false };
 
     const onChannel = (error: Error | undefined, channel: ClientChannel): void => {
@@ -363,9 +394,12 @@ export async function runInjectDetailed(opts: InjectOptions): Promise<InjectOutc
         // Selalu diteruskan ke progres; penanda (Mikrotik) dicari pada teks mentahnya.
         const text = stdout.push(chunk);
         marker?.push(text);
+        raw?.stdout(text);
       });
       channel.stderr.on('data', (chunk: Buffer) => {
-        if (!exec.done) stderr.push(chunk);
+        if (exec.done) return;
+        const text = stderr.push(chunk);
+        raw?.stderr(text);
       });
       channel.on('exit', (code: number | null, signal?: string) => {
         exec.exit = { kind: 'exit', code: code ?? null, signal: signal ?? null };
@@ -431,7 +465,12 @@ export async function runInjectDetailed(opts: InjectOptions): Promise<InjectOutc
           ? { kind: 'closed' }
           : { kind: 'timeout' });
     leave(exec.exit !== null && exec.closed);
-    return { end, accepted: exec.channel !== null, markerSeen: marker?.finish() ?? false };
+    return {
+      end,
+      accepted: exec.channel !== null,
+      markerSeen: marker?.finish() ?? false,
+      rebootOutput: raw?.value(),
+    };
   };
 
   /** Sesi dibatalkan atau perangkat berhenti menjawab: sambungan diputus paksa, tanpa menunggu perangkat. */
@@ -487,8 +526,9 @@ export async function runInjectDetailed(opts: InjectOptions): Promise<InjectOutc
       password: opts.password,
       tryKeyboard: true,
       readyTimeout: limits.connectMs,
-      keepaliveInterval: keepalive.intervalMs,
-      keepaliveCountMax: keepalive.countMax,
+      ...(keepalive === null
+        ? {}
+        : { keepaliveInterval: keepalive.intervalMs, keepaliveCountMax: keepalive.countMax }),
     });
     const connectWait = await waitUntil(
       () => connected || closed || loginRefused,
@@ -545,7 +585,7 @@ export async function runInjectDetailed(opts: InjectOptions): Promise<InjectOutc
           line,
         );
       }
-      const { end, accepted, markerSeen } = run;
+      const { end, accepted, markerSeen, rebootOutput } = run;
       observe(() =>
         opts.onLineResult?.({
           index,
@@ -556,8 +596,19 @@ export async function runInjectDetailed(opts: InjectOptions): Promise<InjectOutc
         }),
       );
 
-      const verdict = judgeLine({ driver: opts.driver, end, markerSeen });
+      const verdict = judgeLine({
+        driver: opts.driver,
+        end,
+        markerSeen,
+        ...(rebootOutput === undefined ? {} : { rebootOutput }),
+      });
       if (verdict === 'ok') {
+        if (rebootOutput !== undefined && !markerSeen) {
+          emit(
+            'running',
+            `Target memutus sambungan karena reboot; baris ${line} dianggap berhasil.`,
+          );
+        }
         completedLine = line;
         continue;
       }
