@@ -273,3 +273,100 @@ describe('prepareInjectScript: yang tidak boleh ditolak', () => {
     expect(commands(text, driver)).toHaveLength(1);
   });
 });
+
+describe('prepareInjectScript: kurung, grup, dan baris bersambung (spek §5.2 perluasan)', () => {
+  test.each([
+    ['ubiquiti', 'a &&', 'CONTINUED_LINE'],
+    ['ubiquiti', 'a ||', 'CONTINUED_LINE'],
+    ['ubiquiti', 'a |', 'CONTINUED_LINE'],
+    ['ubiquiti', 'a && # catatan', 'CONTINUED_LINE'],
+    ['ubiquiti', '(a', 'UB_OPEN_BLOCK'],
+    ['ubiquiti', 'echo a)', 'UB_OPEN_BLOCK'],
+    ['ubiquiti', '(cd /x))', 'UB_OPEN_BLOCK'],
+    ['ubiquiti', 'f() {', 'UB_OPEN_BLOCK'],
+    ['ubiquiti', 'f()', 'UB_OPEN_BLOCK'],
+    ['ubiquiti', '{ a;', 'UB_OPEN_BLOCK'],
+    ['ubiquiti', '{ a }', 'UB_OPEN_BLOCK'],
+    ['ubiquiti', 'a; }', 'UB_OPEN_BLOCK'],
+    ['ubiquiti', '{ (a; }', 'UB_OPEN_BLOCK'],
+    ['ubiquiti', 'if a; then (b; fi)', 'UB_OPEN_BLOCK'],
+    ['ubiquiti', 'echo $(a', 'UB_OPEN_BLOCK'],
+    ['ubiquiti', 'echo $(a))', 'UB_OPEN_BLOCK'],
+    ['ubiquiti', 'A=$(cat /f', 'UB_OPEN_BLOCK'],
+    ['ubiquiti', 'echo $((1+2)', 'UB_OPEN_BLOCK'],
+    ['ubiquiti', 'x=$(case y in a) b;;)', 'UB_OPEN_BLOCK'],
+    ['ubiquiti', 'echo `date', 'UB_OPEN_BLOCK'],
+    ['ubiquiti', 'echo $((1<<2)); cat <<EOF', 'UB_HEREDOC'],
+    ['ubiquiti', 'echo $(cat <<EOF)', 'UB_HEREDOC'],
+    ['ubiquiti', 'cat <<-EOF', 'UB_HEREDOC'],
+    ['mikrotik', '/a [find', 'MT_BRACES'],
+    ['mikrotik', '/a find]', 'MT_BRACES'],
+    ['mikrotik', '/a (', 'MT_BRACES'],
+    ['mikrotik', '/a )', 'MT_BRACES'],
+    ['mikrotik', ':if ([find) do={}', 'MT_BRACES'],
+    ['mikrotik', '/a {[}]', 'MT_BRACES'],
+  ] as const)('%s %j ditolak (%s)', (driver, text, code) => {
+    expect(found(text, driver)).toEqual([{ line: 1, code }]);
+  });
+
+  // Sintaks shell yang diuji, bukan templat JavaScript.
+  /* biome-ignore-start lint/suspicious/noTemplateCurlyInString: sintaks shell yang diuji */
+  test.each([
+    ['ubiquiti', '(cd /x)'],
+    ['ubiquiti', '(cd /x) && ls'],
+    ['ubiquiti', '(export A=1)'],
+    ['ubiquiti', 'echo $((1<<2))'],
+    ['ubiquiti', 'echo $(( (1<<2) + $((3<<1)) ))'],
+    ['ubiquiti', 'A=$((1+2)) cmd'],
+    ['ubiquiti', 'echo "a ( { $(" \')\' \\( \\{'],
+    ['ubiquiti', 'case $x in a) echo 1;; esac'],
+    ['ubiquiti', 'case $x in (a) echo 1;; (b|c) echo 2; esac'],
+    ['ubiquiti', 'case "$1" in if) echo;; done|fi) echo;; *) ;; esac'],
+    ['ubiquiti', 'case x in a) (cd /y);; b) { c; };; esac'],
+    ['ubiquiti', 'case x in esac'],
+    ['ubiquiti', 'echo $(case x in a) echo;; esac)'],
+    ['ubiquiti', 'echo $(dirname $(readlink /f))'],
+    ['ubiquiti', 'echo "$(date)" ${VAR} ${#x} ${y:-a b} ${z%)} ${w:-$(date)}'],
+    ['ubiquiti', '[ -f /x ] && cat /x'],
+    ['ubiquiti', 'test -f /x || { echo no; exit 1; }'],
+    ['ubiquiti', 'if a; then { b; }; fi'],
+    ['ubiquiti', '{ if a; then b; fi }'],
+    ['ubiquiti', 'echo { } }'],
+    ['ubiquiti', 'find /tmp -name x -exec rm {} \\;'],
+    ['ubiquiti', 'grep -q "{ipServer} ssh-rsa" /f || echo {ipServer} ssh-rsa {sshKey} >> /f'],
+    ['ubiquiti', 'scp {usernameServer}@{ipServer}:/temp/a.bin /tmp/a.bin'],
+    ['ubiquiti', 'f() { echo 1; }; f'],
+    ['ubiquiti', 'for f in $(ls /tmp); do echo $f; done'],
+    ['ubiquiti', 'case $(uname -r) in 2.*) a;; esac'],
+    ['ubiquiti', 'echo `date` `echo )`'],
+    ['ubiquiti', '{ a; }>/tmp/log 2>&1'],
+    ['ubiquiti', 'if a; then b; fi>>/f'],
+    ['mikrotik', '/ip arp remove [find]'],
+    ['mikrotik', ':put [:len [/ip find where name="a)"]]'],
+    ['mikrotik', ':foreach i in=[/ip find] do={ :put ($i + 1) }'],
+    ['mikrotik', '/tool fetch address={ipTarget} user="{usernameTarget}" src-path=/temp/a'],
+    ['mikrotik', ':put "[({"'],
+  ] as const)('%s %j lolos', (driver, text) => {
+    expect(issues(text, driver)).toEqual([]);
+    expect(commands(text, driver)).toHaveLength(1);
+  });
+  /* biome-ignore-end lint/suspicious/noTemplateCurlyInString: sintaks shell yang diuji */
+
+  test('sarang yang sangat dalam ditolak tanpa kehabisan stack dan tanpa lama', () => {
+    const started = performance.now();
+    for (const text of [
+      '('.repeat(100_000),
+      '{ '.repeat(100_000),
+      'case x in a) '.repeat(15_000),
+      '$('.repeat(100_000),
+      '$(('.repeat(60_000),
+      'f() { '.repeat(30_000),
+    ]) {
+      expect(found(text, 'ubiquiti')).toEqual([{ line: 1, code: 'UB_OPEN_BLOCK' }]);
+    }
+    expect(found('['.repeat(100_000).replace('[', '/['), 'mikrotik')).toEqual([
+      { line: 1, code: 'MT_BRACES' },
+    ]);
+    expect(performance.now() - started).toBeLessThan(5000);
+  });
+});

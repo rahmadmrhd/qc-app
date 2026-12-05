@@ -4,6 +4,7 @@
 // Hanya mengimpor TIPE dari `countrylock-bundle`, karena modul itu mengimpor modul ini (hindari impor melingkar).
 
 import type { ClDriver } from './countrylock-bundle';
+import { ASSIGNMENT, inspectShellLine, maskArithmetic } from './countrylock-shell';
 
 export interface InjectCommand {
   /** Nomor baris di skrip sumber (1-based, termasuk baris kosong dan komentar). */
@@ -44,12 +45,12 @@ export type PreparedInjectScript =
 /** Pesan tetap per kode. Tidak pernah memuat isi baris: sesudah nilai disisipkan, baris bisa berisi sandi. */
 export const INJECT_LINE_MESSAGES: Record<InjectLineIssueCode, string> = {
   CONTINUED_LINE:
-    'Baris bersambung ke baris berikutnya (diakhiri \\ atau tanda kutip belum ditutup); tulis dalam satu baris',
+    'Baris bersambung ke baris berikutnya (diakhiri \\, &&, ||, atau |, atau tanda kutip belum ditutup); tulis dalam satu baris',
   MT_NOT_ABSOLUTE:
     'Perintah harus diawali / atau : karena tiap baris dikirim sendiri dan tidak mengikuti menu sebelumnya',
   MT_VAR_ALONE:
     ':local atau :global sendirian tidak terbawa ke baris berikutnya; gabungkan dengan perintah yang memakainya, pisahkan dengan ;',
-  MT_BRACES: 'Kurung { } tidak seimbang; tulis seluruh blok dalam satu baris',
+  MT_BRACES: 'Kurung { }, [ ], atau ( ) tidak seimbang; tulis seluruh blok dalam satu baris',
   MT_TRAILING_COMMENT:
     'Komentar # di belakang perintah membuat galat; pindahkan ke barisnya sendiri',
   MT_QUIT_NOT_LAST: '/quit harus menjadi perintah terakhir; hapus /quit atau perintah sesudahnya',
@@ -58,7 +59,7 @@ export const INJECT_LINE_MESSAGES: Record<InjectLineIssueCode, string> = {
   UB_STATE_ALONE:
     'cd, read, atau NAMA=nilai sendirian tidak terbawa ke baris berikutnya; gabungkan dengan perintah yang memakainya',
   UB_OPEN_BLOCK:
-    'Blok if, case, for, while, atau until tidak selesai di baris yang sama; tulis dalam satu baris',
+    'Blok (if, case, for, while, until), grup { }, kurung ( ), $(, atau tanda ` tidak seimbang; tulis lengkap dalam satu baris',
   UB_HEREDOC: 'Heredoc (<<) tidak bisa dikirim per baris',
   SCRIPT_EMPTY:
     'Belum ada perintah yang bisa dikirim; baris kosong, komentar, export, dan /quit tidak dikirim',
@@ -122,8 +123,13 @@ function scanLine(line: string, driver: ClDriver): LineScan {
   return { code, comment: false, openQuote: quote !== null, expands };
 }
 
-/** Diakhiri `\` yang tidak ter-escape (jumlah `\` di ujung ganjil). */
-function endsWithContinuation(line: string): boolean {
+/**
+ * Baris bersambung: diakhiri `\` yang tidak ter-escape (jumlahnya di ujung ganjil), atau, di shell, kodenya diakhiri
+ * `&&`, `||`, atau `|` (komentar di belakangnya tidak mengakhiri sambungan itu).
+ */
+function isContinued(line: string, scan: LineScan, driver: ClDriver): boolean {
+  if (driver === 'ubiquiti' && /(&&|\|)$/.test(scan.code.trimEnd())) return true;
+  if (scan.comment) return false;
   let count = 0;
   while (line.charAt(line.length - 1 - count) === '\\') count += 1;
   return count % 2 === 1;
@@ -131,14 +137,20 @@ function endsWithContinuation(line: string): boolean {
 
 // --- Mikrotik -----------------------------------------------------------------------------------------------------
 
-function bracesBalanced(code: string): boolean {
-  let depth = 0;
+const CLOSING: ReadonlyMap<string, string> = new Map([
+  ['}', '{'],
+  [']', '['],
+  [')', '('],
+]);
+
+/** `{}`, `[]`, dan `()` di luar kutip berpasangan dengan benar. */
+function bracketsBalanced(code: string): boolean {
+  const open: string[] = [];
   for (const ch of code) {
-    if (ch === '{') depth += 1;
-    else if (ch === '}') depth -= 1;
-    if (depth < 0) return false;
+    if (ch === '{' || ch === '[' || ch === '(') open.push(ch);
+    else if (CLOSING.has(ch) && open.pop() !== CLOSING.get(ch)) return false;
   }
-  return depth === 0;
+  return open.length === 0;
 }
 
 /** Perintah tidak kosong yang dipisah `;` di luar semua kurung. */
@@ -169,7 +181,7 @@ const isQuit = (line: string): boolean => withoutTrailingSemicolon(line) === '/q
 function mikrotikIssue(line: string, scan: LineScan): InjectLineIssueCode | null {
   if (!line.startsWith('/') && !line.startsWith(':')) return 'MT_NOT_ABSOLUTE';
   if (scan.comment) return 'MT_TRAILING_COMMENT';
-  if (!bracesBalanced(scan.code)) return 'MT_BRACES';
+  if (!bracketsBalanced(scan.code)) return 'MT_BRACES';
   const commands = mikrotikCommands(scan.code);
   const quit = commands.indexOf('/quit');
   if (quit >= 0 && quit < commands.length - 1) return 'MT_QUIT_NOT_LAST';
@@ -181,96 +193,27 @@ function mikrotikIssue(line: string, scan: LineScan): InjectLineIssueCode | null
 
 // --- Ubiquiti (BusyBox ash) ---------------------------------------------------------------------------------------
 
-/** Pemisah perintah. `&` tunggal ikut memisah, kecuali bagian pengalihan (`2>&1`, `<&3`, `&>berkas`). */
-const SHELL_SEPARATORS = /;|&&|\|\||\||\(|\)|(?<![<>])&(?!>)/;
-const ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*=/;
-/** Kata di posisi perintah yang diikuti perintah lain. */
-const COMMAND_PREFIXES: ReadonlySet<string> = new Set(['then', 'do', 'else', 'elif', '!', '{']);
-const BLOCK_END: ReadonlyMap<string, string> = new Map([
-  ['if', 'fi'],
-  ['case', 'esac'],
-  ['for', 'done'],
-  ['while', 'done'],
-  ['until', 'done'],
-]);
-const BLOCK_ENDS: ReadonlySet<string> = new Set(BLOCK_END.values());
-
-const segmentsOf = (code: string): string[] =>
-  code
-    .split(SHELL_SEPARATORS)
-    .map((segment) => segment.trim())
-    .filter((segment) => segment !== '');
-
-const wordsOf = (segment: string): string[] => segment.split(/\s+/);
-
-function blocksBalanced(code: string): boolean {
-  const expected: string[] = [];
-  for (const segment of segmentsOf(code)) {
-    for (const raw of wordsOf(segment)) {
-      const word = raw.replace(/[<>&].*$/, '');
-      const end = BLOCK_END.get(word);
-      if (end !== undefined) expected.push(end);
-      else if (BLOCK_ENDS.has(word) && expected.pop() !== word) return false;
-      if (!COMMAND_PREFIXES.has(word)) break;
-    }
-  }
-  return expected.length === 0;
-}
-
-/** Panjang substitusi perintah (`$(...)` atau backtick) yang mulai di `start`; 0 bila bukan substitusi. */
-function substitutionLength(code: string, start: number): number {
-  if (code.charAt(start) === '`') {
-    const end = code.indexOf('`', start + 1);
-    return (end < 0 ? code.length : end + 1) - start;
-  }
-  if (code.charAt(start) !== '$' || code.charAt(start + 1) !== '(') return 0;
-  let depth = 0;
-  for (let i = start + 1; i < code.length; i += 1) {
-    if (code.charAt(i) === '(') depth += 1;
-    else if (code.charAt(i) === ')') {
-      depth -= 1;
-      if (depth === 0) return i + 1 - start;
-    }
-  }
-  return code.length - start;
-}
-
-/** Substitusi perintah dijadikan bagian kata, agar `A=$(date)` terbaca sebagai satu penugasan. */
-function collapseSubstitutions(code: string): string {
-  let result = '';
-  for (let i = 0; i < code.length; ) {
-    const length = substitutionLength(code, i);
-    result += length > 0 ? '_'.repeat(length) : code.charAt(i);
-    i += length > 0 ? length : 1;
-  }
-  return result;
-}
-
 type ShellVerdict = { issue: InjectLineIssueCode } | { issue: null; isExport: boolean };
 
 function ubiquitiVerdict(scan: LineScan): ShellVerdict {
-  if (scan.code.includes('<<')) return { issue: 'UB_HEREDOC' };
-  if (!blocksBalanced(scan.code)) return { issue: 'UB_OPEN_BLOCK' };
-  const code = collapseSubstitutions(scan.code).trim();
-  const segments = segmentsOf(code);
-  const [only] = segments;
-  if (segments.length !== 1 || only === undefined) return { issue: null, isExport: false };
-  const words = wordsOf(only);
-  const [first, second] = words;
-  if (first === 'export') {
+  const code = maskArithmetic(scan.code).trim();
+  if (code.includes('<<')) return { issue: 'UB_HEREDOC' };
+  const shape = inspectShellLine(code);
+  if (!shape.balanced) return { issue: 'UB_OPEN_BLOCK' };
+  const [first, second] = shape.first;
+  // Hanya `export` yang menjadi satu-satunya perintah di barisnya; di dalam grup atau subshell tidak dihitung di sini.
+  if (shape.commands === 1 && first === 'export' && code.startsWith('export')) {
     const exact =
       !scan.comment &&
-      code === only &&
-      words.length === 2 &&
+      !shape.operators &&
+      shape.first.length === 2 &&
       second !== undefined &&
       ASSIGNMENT.test(second) &&
       !/[&<>]/.test(second);
     if (!exact) return { issue: 'UB_EXPORT_FORM' };
     return scan.expands ? { issue: 'UB_EXPORT_DYNAMIC' } : { issue: null, isExport: true };
   }
-  if (first === 'cd' || first === 'read' || words.every((word) => ASSIGNMENT.test(word))) {
-    return { issue: 'UB_STATE_ALONE' };
-  }
+  if (shape.commands === 1 && shape.state) return { issue: 'UB_STATE_ALONE' };
   return { issue: null, isExport: false };
 }
 
@@ -303,7 +246,7 @@ export function prepareInjectScript(text: string, driver: ClDriver): PreparedInj
     quits = [];
     const reject = (code: InjectLineIssueCode) => rejectLine(sourceLine, code);
     const scan = scanLine(line, driver);
-    if (scan.openQuote || (!scan.comment && endsWithContinuation(line))) {
+    if (scan.openQuote || isContinued(line, scan, driver)) {
       reject('CONTINUED_LINE');
     } else if (driver === 'mikrotik') {
       const issue = mikrotikIssue(line, scan);
