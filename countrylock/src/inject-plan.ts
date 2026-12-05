@@ -1,7 +1,13 @@
-// Rencana inject: memilih tujuan sambungan SSH dan merender skrip; kebijakan interval ping; rotasi
+// Rencana inject: memilih tujuan sambungan SSH, merender skrip, dan memecahnya per perintah; kebijakan interval ping; rotasi
 // interface bridge. Murni: pengaturan, daftar firmware, dan skrip datang dari bundel aktif yang sudah dimuat pemanggil.
 
 import type { ClManifest, ClProfile, ClSettings } from '../../shared/countrylock-bundle';
+import {
+  formatInjectIssue,
+  type InjectCommand,
+  type InjectLineIssue,
+  prepareInjectScript,
+} from '../../shared/countrylock-inject-lines';
 import { renderScript, secretForms } from './script-template';
 
 export interface ConnectTarget {
@@ -13,6 +19,8 @@ export interface ConnectTarget {
 export interface InjectPlan {
   connect: ConnectTarget;
   script: string;
+  /** Perintah yang dikirim satu per `exec`: hasil pemeriksaan skrip sesudah render. */
+  commands: InjectCommand[];
   /**
    * Kata sandi target dan router jump beserta SEMUA bentuk sisipannya di skrip (mentah dan escape),
    * tanpa string kosong. Pemanggil (IPC, Task 13) WAJIB meneruskannya ke `runInject({ secrets })`
@@ -21,7 +29,11 @@ export interface InjectPlan {
   secrets: string[];
 }
 
-export type PlanErrorCode = 'FIRMWARE_UNKNOWN' | 'SCRIPT_MISSING' | 'BRAND_MISSING';
+export type PlanErrorCode =
+  | 'FIRMWARE_UNKNOWN'
+  | 'SCRIPT_MISSING'
+  | 'BRAND_MISSING'
+  | 'SCRIPT_REJECTED';
 
 export class PlanError extends Error {
   readonly code: PlanErrorCode;
@@ -81,10 +93,19 @@ export function planInject(input: {
     },
     profile.driver,
   );
+  // Diperiksa sesudah nilai disisipkan, sebelum ada sambungan: perangkat tidak boleh berhenti setengah jalan.
+  const prepared = prepareInjectScript(script, profile.driver);
+  if (!prepared.ok) {
+    // Hanya nomor baris dan pesan tetap: baris yang sudah dirender dapat berisi sandi.
+    throw new PlanError(
+      'SCRIPT_REJECTED',
+      formatInjectIssue(prepared.issues[0] as InjectLineIssue),
+    );
+  }
   const secrets = [
     ...new Set([...secretForms(target.password), ...secretForms(router.password)]),
   ].sort((a, b) => b.length - a.length);
-  return { connect, script, secrets };
+  return { connect, script, commands: prepared.commands, secrets };
 }
 
 export type PingKind = 'success' | 'unreachable' | 'timeout' | 'error';
