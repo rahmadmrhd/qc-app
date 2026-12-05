@@ -92,6 +92,20 @@ async function publishBundle(): Promise<{ scriptSha: string; binarySha: string }
   return { scriptSha: await sha256Hex(SCRIPT), binarySha };
 }
 
+/** Skrip firmware ikut merujuk `path`, sehingga berkas itu masuk bundel (spek 2026-12-05 §5.8). */
+async function referAlso(path: string): Promise<void> {
+  await saveClFile(
+    env,
+    validateSaveClFile({
+      path: 'mikrotik/AC.rsc',
+      role: 'script',
+      text: `${SCRIPT}\n/file print file=/temp/${path}`,
+      baseSeq: 1,
+    }),
+    ACTOR,
+  );
+}
+
 beforeEach(async () => {
   env = await createTestEnv();
   env.clock.set(Date.parse('2026-11-28T00:00:00.000Z'));
@@ -324,6 +338,7 @@ describe('berkas menurut sha256', () => {
     );
     const file = await finishClUpload(env, validateFinishClUpload({ id: session.uploadId }), ACTOR);
     expect(file).toMatchObject({ kind: 'text', sha256 });
+    await referAlso('os/M.cfg');
     await publishClBundle(env, validatePublishClBundle({ note: 'cfg' }), ACTOR);
     const res = await get(`/files/${sha256}`, auth);
     expect(res.status).toBe(200);
@@ -335,6 +350,7 @@ describe('berkas menurut sha256', () => {
     await publishBundle();
     const bytes = new TextEncoder().encode('\uFEFFlama=1\r\n');
     await seedClBinaryFile(env, { path: 'os/lama.cfg', revisions: [bytes] });
+    await referAlso('os/lama.cfg');
     await publishClBundle(env, validatePublishClBundle({ note: 'lama' }), ACTOR);
     const manifest = await (await get('/manifest', auth)).text();
     expect(await upgradeClTextFiles(env)).toEqual({ converted: 1 });
@@ -367,6 +383,7 @@ describe('berkas lama yang kini terlarang (spek 2026-12-04 §7.8)', () => {
   test('tidak menghalangi Terbitkan dan tetap terunduh', async () => {
     await publishBundle();
     await seedClFile(env, { path: 'hotspot/logo.png', role: 'router', text: 'lama' });
+    await referAlso('hotspot/logo.png');
     await publishClBundle(env, validatePublishClBundle({ note: 'dengan logo' }), ACTOR);
     expect(await (await get('/manifest', auth)).text()).toContain('hotspot/logo.png');
     const res = await get(`/files/${await sha256Hex('lama')}`, auth);

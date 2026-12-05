@@ -1200,3 +1200,45 @@ describe('planToken', () => {
     expect(new Set(tokens).size).toBe(tokens.length);
   });
 });
+
+describe('rujukan di berkas teks Router jump (spek 2026-12-05 §5.8)', () => {
+  const files = () => [
+    router('r1', 'fw/a.cfg', 'x'),
+    router('r2', 'fw/daftar.cfg', '/import src-path=/temp/fw/a.cfg'),
+    script('s1', 's.rsc', '/temp/fw/daftar.cfg'),
+  ];
+  const tree = () => state(files(), [folder('d1', 'router', 'fw')]);
+
+  test('ganti nama: diperingatkan dan isinya tidak ditulis ulang', () => {
+    const plan = planClOperation(tree(), move(aFile('r1'), 'router', 'fw/b.cfg'));
+    expect(plan.rewrites).toEqual([]);
+    expect(plan.preview.warnings).toEqual([
+      'Berkas router fw/daftar.cfg masih merujuk /temp/fw/a.cfg; ubah manual',
+      VARIABLE_WARNING,
+    ]);
+  });
+
+  test('hapus: menyebut berkas yang akan dihapus', () => {
+    const plan = planClOperation(tree(), remove(aFile('r1')));
+    expect(plan.preview.warnings).toEqual([
+      'Berkas router fw/daftar.cfg merujuk /temp/fw/a.cfg yang akan dihapus',
+      VARIABLE_WARNING,
+    ]);
+  });
+
+  test('pindah ke Komputer: perujuk diperingatkan', () => {
+    const plan = planClOperation(tree(), move(aFile('r1'), 'computer', 'a.cfg'));
+    expect(plan.preview.warnings).toEqual([
+      'Berkas router fw/daftar.cfg masih merujuk /temp/fw/a.cfg; ubah manual',
+      VARIABLE_WARNING,
+    ]);
+  });
+
+  test('perujuk yang ikut dipindah disebut dengan jalur barunya', () => {
+    const plan = planClOperation(tree(), move(aFolder('router', 'fw'), 'router', 'os'));
+    expect(plan.preview.warnings).toContain(
+      'Berkas router os/daftar.cfg masih merujuk /temp/fw/a.cfg; ubah manual',
+    );
+    expect(plan.rewrites.map((item) => item.fileId)).toEqual(['s1']);
+  });
+});

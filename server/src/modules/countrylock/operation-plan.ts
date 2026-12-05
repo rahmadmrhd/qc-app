@@ -323,6 +323,19 @@ function addEffects(
       );
     }
   }
+  // Berkas teks Router jump tak pernah ditulis ulang (spek 2026-12-05 §5.8), jadi rujukan lamanya diperingatkan.
+  const stale = new Set([...lost, ...rewrites.keys()]);
+  for (const item of after) {
+    if (item.role !== 'router' || item.file.text === null) continue;
+    for (const ref of extractTempRefs(item.file.text)) {
+      if (!stale.has(ref)) continue;
+      plan.preview.warnings.push(
+        deleting
+          ? `Berkas router ${item.path} merujuk /temp/${ref} yang akan dihapus`
+          : `Berkas router ${item.path} masih merujuk /temp/${ref}; ubah manual`,
+      );
+    }
+  }
   plan.preview.warnings.push(VARIABLE_WARNING);
 
   const existing = new Set(

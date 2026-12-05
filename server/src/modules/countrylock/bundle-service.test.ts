@@ -800,6 +800,11 @@ describe('folder kosong dan bundel (spek 2026-12-04 §7.1)', () => {
     await createClFolder(env, validateCreateClFolder({ area: 'router', path: 'kosong' }), ACTOR);
     expect((await clDraft(env)).changed).toBe(false);
     await putText('os/lain.cfg', 'router', 'x');
+    await putText(
+      'mikrotik/AC.rsc',
+      'script',
+      ':put {ipTarget}\n/file print file=/temp/os/boot.cfg\n/file print file=/temp/os/lain.cfg',
+    );
     await publish();
     const stored = await env.DB.prepare(
       'SELECT manifest_json AS body FROM cl_bundles WHERE number = 2',
@@ -819,6 +824,13 @@ describe('terbit dengan skrip berkarakter tersembunyi (spek 2026-12-04 §7.10)',
   test('ditolak dengan menyebut berkas dan baris', async () => {
     await validDraft();
     await seedClFile(env, { path: 'mikrotik/lama.rsc', role: 'script', text: ':put 1\n\u007F' });
+    // Hanya skrip yang dipasang ke firmware yang menahan Terbitkan (spek 2026-12-05 §5.8).
+    await putFirmware({
+      brandId: brandIdOf('Ubiquiti'),
+      code: 'XW',
+      label: 'XW',
+      scriptPath: 'mikrotik/lama.rsc',
+    });
     expect((await clDraft(env)).issues).toContainEqual({
       severity: 'error',
       code: 'SCRIPT_HIDDEN_CHAR',
@@ -915,5 +927,44 @@ describe('aktifkan ulang dan karakter tersembunyi (spek 2026-12-04 §7.10)', () 
       message: 'mikrotik/AC.rsc: Baris 2 memuat karakter tersembunyi',
     });
     expect((await listClBundles(env)).map((bundle) => bundle.number)).toEqual([2, 1]);
+  });
+});
+
+describe('hanya berkas yang dipakai yang terbit (spek 2026-12-05 §5.8)', () => {
+  const published = async (number: number) =>
+    (await clBundleDetail(env, validateGetClBundle({ number: String(number) }))).files
+      .map((file) => file.path)
+      .sort();
+
+  test('skrip tanpa firmware yang bermasalah tidak menahan Terbitkan dan tidak masuk bundel', async () => {
+    await validDraft();
+    await putText('sisa.rsc', 'script', ':put {tidakAda}');
+    const draft = await clDraft(env);
+    expect(draft.files).toHaveLength(4);
+    expect(draft.issues.filter((i) => i.severity === 'error')).toEqual([]);
+    expect(draft.issues.filter((i) => i.code === 'NOT_IN_BUNDLE').map((i) => i.path)).toEqual([
+      'sisa.rsc',
+    ]);
+    expect((await publish()).fileCount).toBe(3);
+    expect(await published(1)).toEqual(['mikrotik/AC.rsc', 'os/boot.cfg', 'settings.json']);
+  });
+
+  test('menyunting berkas yang tidak ikut bukan perubahan bundel', async () => {
+    await validDraft();
+    await putText('os/sisa.cfg', 'router', 'a');
+    await publish();
+    await putText('os/sisa.cfg', 'router', 'b');
+    await putText('sisa.rsc', 'script', 'x');
+    expect((await clDraft(env)).changed).toBe(false);
+    expect((await errorOf(publish())).code).toBe('CONFLICT');
+  });
+
+  test('berkas yang pernah terbit lalu dilepas dari rujukan tidak ada di manifest baru', async () => {
+    await validDraft();
+    const first = await publish();
+    await putText('mikrotik/AC.rsc', 'script', ':put {ipTarget}');
+    const second = await publish();
+    expect(second.routerHash).not.toBe(first.routerHash);
+    expect(await published(2)).toEqual(['mikrotik/AC.rsc', 'settings.json']);
   });
 });
