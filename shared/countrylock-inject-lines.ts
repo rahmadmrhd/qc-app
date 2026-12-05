@@ -161,7 +161,8 @@ function mikrotikIssue(line: string, scan: LineScan): InjectLineIssueCode | null
 
 // --- Ubiquiti (BusyBox ash) ---------------------------------------------------------------------------------------
 
-const SHELL_SEPARATORS = /;|&&|\|\||\||\(|\)/;
+/** Pemisah perintah. `&` tunggal ikut memisah, kecuali bagian pengalihan (`2>&1`, `<&3`, `&>berkas`). */
+const SHELL_SEPARATORS = /;|&&|\|\||\||\(|\)|(?<![<>])&(?!>)/;
 const ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*=/;
 /** Kata di posisi perintah yang diikuti perintah lain. */
 const COMMAND_PREFIXES: ReadonlySet<string> = new Set(['then', 'do', 'else', 'elif', '!', '{']);
