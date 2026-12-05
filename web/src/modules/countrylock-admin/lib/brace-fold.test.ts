@@ -24,6 +24,7 @@ describe('braceFold', () => {
   });
 
   test('tanda # di tengah kata bukan komentar; kutip tunggal tanpa pasangan bukan string', () => {
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: contoh skrip shell, bukan templat
     expect(foldedAt('echo ${#x}; f() {\n}')).toBe('\n');
     expect(foldedAt("comment=it's {\n}")).toBe('\n');
   });
