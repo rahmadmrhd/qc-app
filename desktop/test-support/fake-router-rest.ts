@@ -14,7 +14,11 @@ export type FakeMode =
   | 'error'
   | 'html'
   | 'huge'
-  | 'slow';
+  | 'slow'
+  /** Header 200 terkirim, badan menggantung (tak pernah selesai). */
+  | 'stall-body'
+  /** Header 200 terkirim, lalu soket diputus. */
+  | 'reset-body';
 
 export interface FakeRouterData {
   resource?: unknown;
@@ -96,6 +100,15 @@ export function startFakeRouterRest(
         timers.add(timer);
         return;
       }
+      case 'stall-body':
+        res.writeHead(200, { 'content-type': 'application/json', 'content-length': '1000' });
+        res.write('{"version":');
+        return;
+      case 'reset-body':
+        res.writeHead(200, { 'content-type': 'application/json', 'content-length': '1000' });
+        res.write('{"version":');
+        setTimeout(() => res.socket?.destroy(), 20);
+        return;
       default:
         if (path in payloads) return json(200, payloads[path]);
         return json(404, { error: 404, message: 'Not Found' });

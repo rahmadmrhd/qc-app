@@ -114,6 +114,7 @@ function setup(overrides: Partial<IpcDeps> = {}, withBundle = true) {
     found: [],
     checkedAt: 1,
     busy: false,
+    paused: false,
   } satisfies RouterStatus;
   const router = {
     status: vi.fn(() => routerStatus),
@@ -1079,6 +1080,7 @@ describe('kanal router (jembatan v15)', () => {
         'busy',
         'checkedAt',
         'found',
+        'paused',
         'router',
         'verdict',
       ]);

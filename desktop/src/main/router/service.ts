@@ -19,11 +19,17 @@ import type { probeRouter } from './rest-client';
 export interface RouterServiceDeps {
   probe: typeof probeRouter;
   listen: typeof listenMndp;
-  /** null = tak ada bundel aktif. */
-  bundle: () => { routerIp: string; username: string; password: string; routerHash: string } | null;
+  /** null = tak ada bundel aktif. `number` (nomor bundel) ikut dalam kunci masukan bila tersedia. */
+  bundle: () => {
+    routerIp: string;
+    username: string;
+    password: string;
+    routerHash: string;
+    number?: number;
+  } | null;
   /** true bila verdict jaringan ok atau unavailable yang dipintas. */
   networkReady: () => boolean;
-  /** true saat inject tunggal atau Multi berjalan. */
+  /** true saat inject tunggal atau Multi berjalan (pemeriksaan otomatis dan manual ditunda). */
   injecting: () => boolean;
   windowVisible: () => boolean;
   now: () => number;
@@ -41,6 +47,8 @@ export interface RouterService {
   bundleChanged(): void;
   /** Verdict jaringan berubah: membatalkan yang berjalan, lalu memeriksa bila jaringan siap. */
   networkChanged(): void;
+  /** Inject/Multi mulai atau selesai: `paused` di status dihitung ulang dan diumumkan bila berubah. */
+  injectionChanged(): void;
   onChange(cb: (status: RouterStatus) => void): () => void;
   start(): void;
   stop(): void;
@@ -50,6 +58,16 @@ const DEFAULT_PERIOD_MS = 60_000;
 const DEFAULT_SEARCH_SECONDS = 65;
 
 type Bundle = NonNullable<ReturnType<RouterServiceDeps['bundle']>>;
+
+/**
+ * Kunci masukan sebuah pemeriksaan (tanpa sandi): hasil milik kunci lain tak boleh dinilai terhadap bundel yang sekarang
+ * (fakta router A tak boleh dibandingkan dengan hash router bundel B).
+ */
+function inputKey(bundle: Bundle | null): string | null {
+  return bundle === null
+    ? null
+    : `${bundle.number ?? ''}|${bundle.routerIp}|${bundle.username}|${bundle.routerHash}`;
+}
 
 export function createRouterService(deps: RouterServiceDeps): RouterService {
   const periodMs = deps.periodMs ?? DEFAULT_PERIOD_MS;
@@ -61,6 +79,8 @@ export function createRouterService(deps: RouterServiceDeps): RouterService {
   let searching = false;
   let probe: RouterProbe | null = null;
   let search: MndpSearch | null = null;
+  /** Kunci masukan pemilik `probe`/`search`/`pending`; null = belum ada. */
+  let resultKey: string | null = null;
   let checkedAt: number | null = null;
   let inflight: Promise<void> | null = null;
   let controller: AbortController | null = null;
@@ -97,21 +117,24 @@ export function createRouterService(deps: RouterServiceDeps): RouterService {
 
   function status(): RouterStatus {
     const bundle = readBundle();
+    // Hasil milik masukan lain (bundel berganti tanpa pemberitahuan) dianggap belum ada: `checking`.
+    const fresh = resultKey === null || resultKey === inputKey(bundle);
     const verdict = judgeRouter({
       hasBundle: bundle !== null,
       networkReady: networkReady(),
-      pending,
-      searching,
+      pending: fresh ? pending : true,
+      searching: fresh && searching,
       routerIp: bundle?.routerIp ?? '',
       bundleRouterHash: bundle?.routerHash ?? '',
-      probe,
-      search,
+      probe: fresh ? probe : null,
+      search: fresh ? search : null,
     });
     let router: RouterStatus['router'] = null;
     if (
       (verdict.kind === 'ok' ||
         verdict.kind === 'device-restricted' ||
         verdict.kind === 'not-v7') &&
+      fresh &&
       probe?.ok
     ) {
       const { facts } = probe;
@@ -136,6 +159,7 @@ export function createRouterService(deps: RouterServiceDeps): RouterService {
       })),
       checkedAt,
       busy: inflight !== null,
+      paused: flag(deps.injecting, true),
     };
   }
 
@@ -167,15 +191,19 @@ export function createRouterService(deps: RouterServiceDeps): RouterService {
     timer.unref?.();
   }
 
-  function periodic(): void {
-    timer = null;
-    const eligible =
+  /** Pemeriksaan otomatis (berkala, masukan berubah, start) hanya bila ada bundel, jaringan siap, jendela terlihat, tanpa inject. */
+  function autoEligible(): boolean {
+    return (
       readBundle() !== null &&
       networkReady() &&
       flag(deps.windowVisible, false) &&
-      !flag(deps.injecting, true) &&
-      inflight === null;
-    if (eligible) void runCheck();
+      !flag(deps.injecting, true)
+    );
+  }
+
+  function periodic(): void {
+    timer = null;
+    if (autoEligible() && inflight === null) void runCheck();
     else schedule();
   }
 
@@ -197,7 +225,17 @@ export function createRouterService(deps: RouterServiceDeps): RouterService {
     const mine = ++token;
     const own = new AbortController();
     controller = own;
-    const stale = (): boolean => mine !== token;
+    const runKey = inputKey(bundle);
+    // Hasil lama milik masukan lain dibuang sebelum yang baru berjalan.
+    if (resultKey !== runKey) {
+      probe = null;
+      search = null;
+      pending = true;
+      checkedAt = null;
+    }
+    resultKey = runKey;
+    // Masukan berubah selama pemeriksaan (bundel tanpa pemberitahuan) = hasilnya bukan untuk bundel sekarang.
+    const stale = (): boolean => mine !== token || inputKey(readBundle()) !== runKey;
 
     const run = (async () => {
       let result: RouterProbe;
@@ -208,8 +246,9 @@ export function createRouterService(deps: RouterServiceDeps): RouterService {
               host: bundle.routerIp,
               username: bundle.username,
               password: bundle.password,
+              signal: own.signal,
             })
-          : { ok: false, outcome: 'unavailable' };
+          : { ok: false, outcome: 'unavailable', detail: 'bad-address' };
       } catch {
         result = { ok: false, outcome: 'unavailable' };
       }
@@ -258,10 +297,12 @@ export function createRouterService(deps: RouterServiceDeps): RouterService {
     cancelRunning();
     probe = null;
     search = null;
+    resultKey = null;
     pending = true;
     checkedAt = null;
     emit();
-    if (readBundle() !== null && networkReady()) void runCheck();
+    // Hanya bila jendela terlihat dan tak ada inject/Multi: selebihnya `checking` menunggu pemeriksaan renderer (fokus).
+    if (autoEligible()) void runCheck();
     else schedule();
   }
 
@@ -277,6 +318,7 @@ export function createRouterService(deps: RouterServiceDeps): RouterService {
     check,
     bundleChanged: inputChanged,
     networkChanged: inputChanged,
+    injectionChanged: emit,
     onChange(cb) {
       listeners.add(cb);
       return () => {
@@ -286,7 +328,7 @@ export function createRouterService(deps: RouterServiceDeps): RouterService {
     start() {
       if (started || stopped) return;
       started = true;
-      if (readBundle() !== null && networkReady() && !flag(deps.injecting, true)) {
+      if (autoEligible()) {
         void runCheck();
       } else {
         schedule();

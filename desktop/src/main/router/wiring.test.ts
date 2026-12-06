@@ -26,7 +26,8 @@ describe('index.ts: layanan router', () => {
 
   test('jaringan siap = ok atau pintasan; inject tunggal/Multi dan jendela terlihat dibaca', () => {
     expect(source).toContain("s.verdict.kind === 'ok' || s.bypassed");
-    expect(source).toContain('multiHost.isInjecting()');
+    expect(source).toContain('multiHost.isRunning() || (ipcHandle?.isSingleInjecting() ?? false)');
+    expect(source).not.toContain('multiHost.isInjecting() ||');
     expect(source).toContain('ipcHandle?.isSingleInjecting()');
     expect(source).toContain('mainWindow.isVisible()');
     expect(source).toContain('!mainWindow.isMinimized()');
@@ -48,5 +49,15 @@ describe('index.ts: layanan router', () => {
 
   test('registerIpc menerima layanan router', () => {
     expect(source).toContain('router: routerService,');
+  });
+});
+
+describe('index.ts: status "ditunda" router', () => {
+  test('mulai/selesai inject dan Multi memanggil router?.injectionChanged()', () => {
+    expect(source.match(/router\?\.injectionChanged\(\)/g)?.length).toBeGreaterThanOrEqual(3);
+  });
+
+  test('perubahan verdict jaringan disaring lewat networkInputKey', () => {
+    expect(source).toContain('networkInputKey(status)');
   });
 });

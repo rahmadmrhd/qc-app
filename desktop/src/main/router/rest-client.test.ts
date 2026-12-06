@@ -197,10 +197,78 @@ describe('probeRouter: kegagalan pada resource', () => {
         username: 'admin',
         password: SENTINEL,
       });
-      expect(result).toEqual({ ok: false, outcome: 'unavailable' });
+      expect(result).toEqual({ ok: false, outcome: 'unavailable', detail: 'bad-address' });
       expectNoSecret(result);
     }
     expect(server.requests).toHaveLength(0);
+  });
+
+  test('badan gagal dibaca setelah header 200 (menggantung atau soket diputus) = unavailable, bukan unreachable', async () => {
+    for (const mode of ['stall-body', 'reset-body'] as const) {
+      const server = await start({ [RESOURCE]: mode });
+      const result = await probe(server, { timeoutMs: 300 });
+      expect(result).toEqual({ ok: false, outcome: 'unavailable' });
+      expectNoSecret(result);
+    }
+  });
+});
+
+describe('probeRouter: pembatalan', () => {
+  test('signal yang dibatalkan saat resource berjalan menghentikan probe dan tak mengirim permintaan lain', async () => {
+    const server = await start({ [RESOURCE]: 'slow' });
+    const controller = new AbortController();
+    const pending = probeRouter({
+      host: HOST,
+      port: server.port,
+      username: 'admin',
+      password: SENTINEL,
+      timeoutMs: 30_000,
+      signal: controller.signal,
+    });
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    const started = Date.now();
+    controller.abort();
+    const result = await pending;
+    expect(Date.now() - started).toBeLessThan(2000);
+    expect(result.ok).toBe(false);
+    expect(server.requests.map((r) => r.path)).toEqual([RESOURCE]);
+    expectNoSecret(result);
+  });
+
+  test('signal yang sudah dibatalkan = tanpa permintaan sama sekali', async () => {
+    const server = await start();
+    const controller = new AbortController();
+    controller.abort();
+    const result = await probeRouter({
+      host: HOST,
+      port: server.port,
+      username: 'admin',
+      password: SENTINEL,
+      signal: controller.signal,
+    });
+    expect(result.ok).toBe(false);
+    expect(server.requests).toHaveLength(0);
+  });
+
+  test('dibatalkan setelah resource sukses: tiga permintaan lanjutan tidak dikirim', async () => {
+    const server = await start({}, {});
+    const controller = new AbortController();
+    const fetchImpl = (async (url: string, init?: RequestInit) => {
+      const response = await fetch(url, init);
+      // batalkan segera setelah jawaban resource tiba, sebelum pembacaan lanjutan
+      if (url.endsWith('/rest/system/resource')) controller.abort();
+      return response;
+    }) as unknown as typeof fetch;
+    const result = await probeRouter({
+      host: HOST,
+      port: server.port,
+      username: 'admin',
+      password: SENTINEL,
+      signal: controller.signal,
+      fetchImpl,
+    });
+    expect(result.ok).toBe(false);
+    expect(server.requests.map((r) => r.path)).toEqual([RESOURCE]);
   });
 });
 

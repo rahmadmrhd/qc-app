@@ -71,6 +71,7 @@ import { createNotifier } from './notify/notifier';
 import { devProtocolRegistration } from './protocol-registration';
 import { parseQcUrl } from './qc-url';
 import { listenMndp } from './router/mndp-listener';
+import { networkInputKey } from './router/network-key';
 import { probeRouter } from './router/rest-client';
 import { createRouterService, type RouterService } from './router/service';
 import { createSettingsStore } from './settings';
@@ -578,6 +579,8 @@ function runApp(): void {
         if (mainWindow && !mainWindow.isDestroyed()) {
           mainWindow.webContents.send(MULTI_CHANGE_EVENT, snapshot);
         }
+        // Multi mulai/berhenti: status "ditunda" router ikut dihitung ulang.
+        router?.injectionChanged();
       },
       isSingleInjecting: () => ipcHandle?.isSingleInjecting() ?? false,
       isParallelTipe: (itemId, batch) => isParallelTipe(catalogStore, itemId, batch),
@@ -629,6 +632,7 @@ function runApp(): void {
               username: loaded.settings.router.username,
               password: loaded.settings.router.password,
               routerHash: loaded.manifest.routerHash,
+              number: loaded.number,
             }
           : null;
       },
@@ -636,7 +640,8 @@ function runApp(): void {
         const s = networkService.status();
         return s.verdict.kind === 'ok' || s.bypassed;
       },
-      injecting: () => multiHost.isInjecting() || (ipcHandle?.isSingleInjecting() ?? false),
+      // Pemeriksaan router ditunda selama inject tunggal ATAU mode Multi berjalan (spek 5.2).
+      injecting: () => multiHost.isRunning() || (ipcHandle?.isSingleInjecting() ?? false),
       windowVisible: () =>
         mainWindow !== null &&
         !mainWindow.isDestroyed() &&
@@ -651,9 +656,9 @@ function runApp(): void {
       }
     });
     // Hanya perubahan verdict jaringan (atau pintasannya) yang membatalkan pemeriksaan router yang berjalan.
-    let lastNetworkKey = `${networkService.status().verdict.kind}:${networkService.status().bypassed}`;
+    let lastNetworkKey = networkInputKey(networkService.status());
     networkService.onChange((status) => {
-      const key = `${status.verdict.kind}:${status.bypassed}`;
+      const key = networkInputKey(status);
       if (key === lastNetworkKey) return;
       lastNetworkKey = key;
       routerService.networkChanged();
@@ -681,6 +686,7 @@ function runApp(): void {
         if (mainWindow && !mainWindow.isDestroyed()) {
           mainWindow.webContents.send(INJECT_PROGRESS_EVENT, event);
         }
+        router?.injectionChanged();
       },
       catalog: {
         snapshot: () => {
@@ -714,6 +720,7 @@ function runApp(): void {
         },
       },
       onInjectIdle: () => {
+        router?.injectionChanged();
         promoteIdleBundle();
         gate.notifyIdle();
       },

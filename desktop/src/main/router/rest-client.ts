@@ -17,6 +17,11 @@ export interface ProbeRouterOptions {
   fetchImpl?: typeof fetch;
   /** Batas waktu per permintaan; bawaan 4 detik. */
   timeoutMs?: number;
+  /**
+   * Pembatalan dari pemanggil (pemeriksaan diganti atau dihentikan): permintaan yang berjalan diputus dan tak ada permintaan
+   * lanjutan yang dikirim, jadi kredensial bundel lama tak terus mengalir ke router.
+   */
+  signal?: AbortSignal;
 }
 
 const DEFAULT_TIMEOUT_MS = 4000;
@@ -63,6 +68,7 @@ async function getJson(
   path: string,
   authorization: string,
   timeoutMs: number,
+  signal: AbortSignal | undefined,
 ): Promise<Fetched> {
   let response: Response;
   try {
@@ -71,7 +77,10 @@ async function getJson(
       headers: { authorization, accept: 'application/json' },
       redirect: 'manual',
       cache: 'no-store',
-      signal: AbortSignal.timeout(timeoutMs),
+      signal:
+        signal === undefined
+          ? AbortSignal.timeout(timeoutMs)
+          : AbortSignal.any([AbortSignal.timeout(timeoutMs), signal]),
     });
   } catch {
     // Galat jaringan atau batas waktu: dibedakan dari pengalihan lewat status, bukan lewat teks galat.
@@ -94,7 +103,9 @@ async function getJson(
   try {
     text = await readLimited(response);
   } catch {
-    return fail('unreachable');
+    // Header sudah diterima (router menjawab) tetapi badan gagal dibaca (menggantung, putus, batas waktu): router
+    // terjangkau, jadi bukan `unreachable` (yang memulai pencarian MNDP dan dapat menyimpulkan `rest-off` keliru).
+    return fail('unavailable');
   }
   if (text === null) return fail('bad-response');
   try {
@@ -153,13 +164,15 @@ export async function probeRouter(options: ProbeRouterOptions): Promise<RouterPr
     const { host, username, password } = options;
     const port = options.port ?? 80;
     if (!isIpv4(host) || !Number.isInteger(port) || port < 1 || port > 65535) {
-      return { ok: false, outcome: 'unavailable' };
+      return { ok: false, outcome: 'unavailable', detail: 'bad-address' };
     }
+    const signal = options.signal;
+    if (signal?.aborted) return { ok: false, outcome: 'unreachable' };
     const fetchImpl = options.fetchImpl ?? fetch;
     const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
     const base = `http://${host}:${port}`;
     const authorization = `Basic ${Buffer.from(`${username}:${password}`, 'utf8').toString('base64')}`;
-    const get = (path: string) => getJson(fetchImpl, base, path, authorization, timeoutMs);
+    const get = (path: string) => getJson(fetchImpl, base, path, authorization, timeoutMs, signal);
 
     const resource = await get(PATH_RESOURCE);
     if (!resource.ok) return resource;
@@ -169,6 +182,9 @@ export async function probeRouter(options: ProbeRouterOptions): Promise<RouterPr
     if (typeof version !== 'string' || typeof board !== 'string') {
       return { ok: false, outcome: 'bad-response' };
     }
+
+    // Dibatalkan selagi `resource` berjalan: jangan kirim tiga permintaan lanjutan.
+    if (signal?.aborted) return { ok: false, outcome: 'unreachable' };
 
     // Kegagalan sendiri-sendiri setelah `resource` sukses bersifat parsial, bukan galat.
     const [identity, deviceMode, script] = await Promise.all([

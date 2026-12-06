@@ -47,6 +47,7 @@ interface Bundle {
   username: string;
   password: string;
   routerHash: string;
+  number?: number;
 }
 
 function setup(opts: { periodMs?: number; searchSeconds?: number } = {}) {
@@ -112,6 +113,8 @@ function setup(opts: { periodMs?: number; searchSeconds?: number } = {}) {
       clock += ms;
     },
     bundle: () => bundle,
+    /** Bundel saat ini (selalu ada di tes yang memanggilnya). */
+    current: () => bundle as Bundle,
   };
 }
 
@@ -161,6 +164,7 @@ describe('pemeriksaan', () => {
       host: ROUTER_IP,
       username: 'admin',
       password: SENTINEL,
+      signal: expect.any(AbortSignal),
     });
     expect(t.listen).not.toHaveBeenCalled();
   });
@@ -263,6 +267,16 @@ describe('pemeriksaan', () => {
     }
     expect(t.probe).not.toHaveBeenCalled();
     expect(t.listen).not.toHaveBeenCalled();
+  });
+
+  test('alamat router tak sah: unavailable dengan pesan khusus', async () => {
+    const t = setup();
+    t.setBundle({ routerIp: '', username: 'admin', password: SENTINEL, routerHash: HASH });
+    const status = await t.service.check();
+    expect(status.verdict.kind).toBe('unavailable');
+    expect(status.verdict.message).toBe(
+      'Alamat router di bundel tidak sah. Hubungi admin untuk memperbaikinya.',
+    );
   });
 
   test('probe yang melempar = unavailable', async () => {
@@ -384,6 +398,107 @@ describe('masukan berubah', () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(t.service.status().verdict.kind).toBe('no-bundle');
     expect(t.probe).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('hasil milik bundel yang lain', () => {
+  test('hasil tersimpan untuk bundel lama tak pernah dinilai terhadap hash bundel baru (checking)', async () => {
+    const t = setup();
+    t.probeQueue.push(async () => ({ ok: true, facts: facts({ identity: 'Router A' }) }));
+    expect((await t.service.check()).verdict.kind).toBe('ok');
+    // bundel berganti tanpa pemberitahuan: hash router berbeda
+    t.setBundle({ ...t.current(), routerHash: 'b'.repeat(64), number: 2 });
+    const status = t.service.status();
+    expect(status.verdict.kind).toBe('checking');
+    expect(status.router).toBeNull();
+  });
+
+  test('bundel yang sama dengan masukan sama tetap menampilkan hasilnya', async () => {
+    const t = setup();
+    await t.service.check();
+    expect(t.service.status().verdict.kind).toBe('ok');
+  });
+
+  test('pemeriksaan yang selesai setelah masukannya berubah (tanpa pemberitahuan) dibuang', async () => {
+    const t = setup();
+    const slow = defer<RouterProbe>();
+    t.probeQueue.push(() => slow.promise);
+    const done = t.service.check();
+    await vi.advanceTimersByTimeAsync(0);
+    t.setBundle({ ...t.current(), routerHash: 'c'.repeat(64) });
+    slow.resolve(OK);
+    await done;
+    expect(t.service.status().verdict.kind).toBe('checking');
+    expect(t.service.status().checkedAt).toBeNull();
+  });
+
+  test('probe menerima signal; bundleChanged() membatalkannya', async () => {
+    const t = setup();
+    const slow = defer<RouterProbe>();
+    t.probeQueue.push(() => slow.promise);
+    void t.service.check();
+    await vi.advanceTimersByTimeAsync(0);
+    const options = (t.probe as unknown as ReturnType<typeof vi.fn>).mock.calls[0]?.[0] as {
+      signal: AbortSignal;
+    };
+    expect(options.signal.aborted).toBe(false);
+    t.probeQueue.push(async () => OK);
+    t.service.bundleChanged();
+    expect(options.signal.aborted).toBe(true);
+    slow.resolve(OK);
+    await vi.advanceTimersByTimeAsync(0);
+  });
+});
+
+describe('pemicu masukan menghormati jendela dan inject', () => {
+  test('bundleChanged() dan networkChanged() tak memeriksa saat jendela tak terlihat atau inject berjalan', async () => {
+    for (const block of ['hidden', 'injecting'] as const) {
+      const t = setup();
+      if (block === 'hidden') t.setVisible(false);
+      else t.setInjecting(true);
+      t.service.bundleChanged();
+      t.service.networkChanged();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(t.probe).not.toHaveBeenCalled();
+      expect(t.listen).not.toHaveBeenCalled();
+      expect(t.service.status().verdict.kind).toBe('checking');
+    }
+  });
+
+  test('start() tak memeriksa saat jendela tak terlihat', async () => {
+    const t = setup();
+    t.setVisible(false);
+    t.service.start();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(t.probe).not.toHaveBeenCalled();
+    t.service.stop();
+  });
+
+  test('begitu jendela terlihat, check() dari renderer menjalankannya', async () => {
+    const t = setup();
+    t.setVisible(false);
+    t.service.bundleChanged();
+    t.setVisible(true);
+    await t.service.check();
+    expect(t.probe).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('paused', () => {
+  test('paused mengikuti injecting(); check() tak berlaku saat paused; injectionChanged() mengumumkan', async () => {
+    const t = setup();
+    expect(t.service.status().paused).toBe(false);
+    const count = t.emitted.length;
+    t.setInjecting(true);
+    t.service.injectionChanged();
+    expect(t.service.status().paused).toBe(true);
+    expect(t.emitted.length).toBe(count + 1);
+    expect(t.emitted.at(-1)?.paused).toBe(true);
+    await t.service.check();
+    expect(t.probe).not.toHaveBeenCalled();
+    t.setInjecting(false);
+    t.service.injectionChanged();
+    expect(t.service.status().paused).toBe(false);
   });
 });
 
