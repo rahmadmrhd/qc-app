@@ -203,7 +203,7 @@ Kartu (spek §5.4): tidak render bila `!supported` atau status `null` atau verdi
 **Files:**
 - Modify: `docs/e2e-checklist-desktop.md` (bagian N baru), `CLAUDE.md` (satu butir "Klien router Country Lock (fase 5a)" setelah butir jaringan), `desktop/vitest.config.ts` (kecualikan `scripts/spike/**` dari proses `test` bawaan, bila durasinya > 15 detik atau memakai soket UDP; catat perintah `bunx vitest run scripts/spike`)
 - Create: `desktop/changelog.d/20261206-klien-router-fase-5a.md`, `server/changelog.d/20261206-klien-router-fase-5a.md`
-- Add ke git: `desktop/scripts/spike/` (kit spike fase 4, sudah lulus 58 tes), perubahan spek §5.11 dan §9 yang sudah ada di pohon kerja
+- Add ke git: `desktop/scripts/spike/` (kit spike fase 4, sudah lulus 58 tes; satu-satunya berkas yang masih untracked saat Task 9 dimulai, spek dan catatan M15 sudah di-commit lebih dulu)
 
 **Interfaces:** tidak ada (dokumen).
 
