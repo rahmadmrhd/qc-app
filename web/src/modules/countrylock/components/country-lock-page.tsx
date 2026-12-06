@@ -42,9 +42,11 @@ import { ConnectionCard } from './connection-card';
 import { CredentialDialog } from './credential-dialog';
 import { DraftSummary } from './draft-summary';
 import { InjectProgressDialog } from './inject-progress-dialog';
+import { InjectResultCard } from './inject-result-card';
 import { MultiPanel } from './multi-panel';
 import { RecordDialog } from './record-dialog';
 import { UpdateAppButton } from './update-app-button';
+import { WorkbenchLayout } from './workbench-layout';
 
 export { AUTO_INJECT_WARNING };
 
@@ -53,15 +55,6 @@ function StatusBadge({ label, up }: { label: string; up: boolean }) {
     <Badge color={up ? 'success' : 'destructive'} variant="soft">
       {label}: {up ? 'terhubung' : 'tidak terjangkau'}
     </Badge>
-  );
-}
-
-function InfoItem({ label, value }: { label: string; value: string }) {
-  return (
-    <div>
-      <dt className="text-xs text-muted-foreground">{label}</dt>
-      <dd className="font-mono text-sm">{value === '' ? '-' : value}</dd>
-    </div>
   );
 }
 
@@ -98,6 +91,7 @@ export function CountryLockPage({
     log,
     loading,
     progress,
+    lastResult,
     credentialPrompt,
     injectBlocker,
     actions,
@@ -167,6 +161,200 @@ export function CountryLockPage({
   // Firmware dikunci hanya bila Tipe terpilih punya firmware yang ada di bundel (aplikasi lama).
   const firmwareLocked = tipe?.application.ok === true;
   const catalogReady = catalog.snapshot !== null;
+
+  const connectionCard = <ConnectionCard network={network} router={router} />;
+
+  // Kartu pilihan perangkat mode tunggal (kolom kontrol).
+  const deviceCard = (
+    <Card className="w-full">
+      <CardHeader>
+        <CardTitle>Perangkat</CardTitle>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        <div className={showTipe ? 'grid gap-4 sm:grid-cols-3' : 'grid gap-4 sm:grid-cols-2'}>
+          <LinkField
+            id="country-lock-brand"
+            required
+            label="Merk"
+            placeholder={brandChoices.length === 0 ? 'Belum ada profil Merk' : 'Pilih merk'}
+            value={brandId}
+            options={brandChoices.map((choice) => ({
+              id: choice.brandId,
+              label: choice.name,
+            }))}
+            // Mengosongkan field tidak membuang pilihan: Merk hanya diganti, tak dilepas.
+            onChange={(id) => {
+              if (id !== null && id !== brandId) actions.select(id, null);
+            }}
+            localFilter
+            disabled={state.injecting || brandChoices.length === 0}
+          />
+          {showTipe ? (
+            <LinkField
+              id="country-lock-tipe"
+              required
+              label="Tipe"
+              placeholder={
+                !profile
+                  ? 'Pilih merk dulu'
+                  : tipeItems.length === 0
+                    ? 'Belum ada Tipe di katalog'
+                    : 'Pilih tipe'
+              }
+              value={tipe?.id ?? null}
+              options={tipeItems.map((item) => ({ id: item.id, label: item.model }))}
+              onChange={(id) =>
+                actions.selectTipe(tipeItems.find((item) => item.id === id) ?? null)
+              }
+              localFilter
+              disabled={!profile || state.injecting || tipeItems.length === 0}
+            />
+          ) : null}
+          <Select
+            id="country-lock-firmware"
+            required
+            label="Firmware"
+            placeholder={profile ? 'Pilih firmware' : 'Pilih merk dulu'}
+            value={state.firmwareCode ?? ''}
+            options={firmwareChoices.map((firmware) => ({
+              value: firmware.code,
+              label: firmware.label || firmware.code,
+            }))}
+            onValueChange={(value) => brandId && actions.select(brandId, value)}
+            disabled={!profile || state.injecting || firmwareLocked}
+          />
+        </div>
+        {showTarget ? (
+          <div className="grid gap-4 sm:grid-cols-2">
+            <LinkField
+              id="country-lock-bu"
+              required
+              label="Business Unit"
+              placeholder={
+                !catalogReady
+                  ? 'Belum tersinkron'
+                  : target.buOptions.length === 0
+                    ? 'Tidak ada BU'
+                    : 'Pilih BU'
+              }
+              options={target.buOptions}
+              value={target.buId === '' ? null : target.buId}
+              onChange={target.setBu}
+              localFilter
+              disabled={state.injecting || target.buOptions.length === 0}
+            />
+            <LinkField
+              id="country-lock-location"
+              required
+              label="Lokasi"
+              placeholder={
+                !catalogReady
+                  ? 'Belum tersinkron'
+                  : target.locationOptions.length === 0
+                    ? 'Tidak ada lokasi'
+                    : 'Pilih lokasi'
+              }
+              options={target.locationOptions}
+              value={target.locationId === '' ? null : target.locationId}
+              onChange={target.setLocation}
+              localFilter
+              disabled={state.injecting || target.locationOptions.length === 0}
+            />
+          </div>
+        ) : null}
+        {tipe && !tipe.application.ok ? (
+          <p className="text-sm text-warning-text">{tipe.application.message}</p>
+        ) : null}
+
+        {missingDeviceIp ? (
+          <p className="text-sm text-destructive-text">
+            IP perangkat mode tunggal belum diatur di bundel untuk merk ini.
+          </p>
+        ) : null}
+
+        <div className="flex flex-wrap gap-2">
+          <StatusBadge label="Perangkat" up={state.devicePingable} />
+          {/* Dengan jembatan v15, keadaan router ada di kartu Koneksi (REST); chip ping hanya untuk jembatan lama,
+                      supaya satu layar tidak memuat dua status router yang saling bertentangan. */}
+          {router.supported ? null : <StatusBadge label="Router jump" up={state.routerPingable} />}
+        </div>
+
+        {/* Model, serial, negara, dan alamat perangkat tampil di kartu Hasil inject (kolom pemantauan). */}
+
+        <div className="flex flex-wrap items-center gap-4">
+          <div className="flex items-center gap-2">
+            <Checkbox
+              id="country-lock-auto"
+              checked={state.autoInject}
+              onCheckedChange={(checked) => {
+                // Konfirmasi hanya saat dinyalakan; mematikan tanpa konfirmasi.
+                if (checked === true) setConfirmAuto(true);
+                else actions.toggleAuto(false);
+              }}
+            />
+            <Label htmlFor="country-lock-auto">Auto Inject</Label>
+          </div>
+          <Button
+            type="button"
+            onClick={actions.inject}
+            disabled={!canInject(state) || !formComplete || injectBlocker !== null}
+          >
+            Inject
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            color="primary"
+            onClick={actions.openCredentials}
+            disabled={!profile}
+          >
+            <KeyRound />
+            Kredensial
+          </Button>
+        </div>
+        {injectBlocker !== null && draft.status !== 'loading' ? (
+          <p role="status" className="text-sm text-warning-text">
+            {injectBlocker}
+          </p>
+        ) : null}
+        {!formComplete ? (
+          <p className="text-sm text-muted-foreground">
+            Wajib diisi sebelum inject: {missing.join(', ')}.
+            {showTipe && !catalogReady
+              ? ' Katalog belum tersinkron: tekan tombol sinkron di kanan atas halaman ini.'
+              : ''}
+          </p>
+        ) : null}
+      </CardContent>
+    </Card>
+  );
+
+  // Ringkasan draft (kolom pemantauan), sama di kedua mode.
+  const draftSummary =
+    draft.status === 'loading' ? (
+      <p className="text-sm text-muted-foreground">Memuat draft...</p>
+    ) : draft.status === 'error' ? null : (
+      <DraftSummary
+        rows={draft.rows}
+        note={
+          canRecord
+            ? 'Belum diunggah ke Daftar Serial Number. Hasil inject disimpan di komputer ini.'
+            : `${
+                signedIn
+                  ? 'Akun ini tidak punya izin mencatat Serial Number'
+                  : 'Masuk dulu untuk mencatat ke Daftar Serial Number'
+              }. Hasil inject disimpan di komputer ini.`
+        }
+        action={
+          canRecord ? (
+            <Button type="button" onClick={() => setRecordOpen(true)}>
+              <ClipboardList />
+              Catat Serial Number
+            </Button>
+          ) : null
+        }
+      />
+    );
 
   return (
     // Kerangka seragam (kit): lebar dan padding datang dari PageContainer (AppShell) atau pembungkus ringan rute.
@@ -252,8 +440,7 @@ export function CountryLockPage({
             </Alert>
           ) : null}
 
-          <ConnectionCard network={network} router={router} />
-
+          {/* Ruang kerja dua kolom: kontrol di kiri, pemantauan di kanan (satu kolom di layar sempit). */}
           {activeMode === 'multi' ? (
             <MultiPanel
               bundle={bundle}
@@ -268,201 +455,38 @@ export function CountryLockPage({
                   : injectBlocker
               }
               startHeld={bundleBlockerOf(bundleStatus) !== null || networkHold !== null}
-            />
+            >
+              {(parts) => (
+                <WorkbenchLayout
+                  controls={
+                    <>
+                      {connectionCard}
+                      {parts.controls}
+                    </>
+                  }
+                  monitoring={
+                    <>
+                      {parts.monitoring}
+                      {draftSummary}
+                    </>
+                  }
+                />
+              )}
+            </MultiPanel>
           ) : (
-            <Card className="w-full">
-              <CardHeader>
-                <CardTitle>Perangkat</CardTitle>
-              </CardHeader>
-              <CardContent className="space-y-4">
-                <div
-                  className={showTipe ? 'grid gap-4 sm:grid-cols-3' : 'grid gap-4 sm:grid-cols-2'}
-                >
-                  <LinkField
-                    id="country-lock-brand"
-                    required
-                    label="Merk"
-                    placeholder={brandChoices.length === 0 ? 'Belum ada profil Merk' : 'Pilih merk'}
-                    value={brandId}
-                    options={brandChoices.map((choice) => ({
-                      id: choice.brandId,
-                      label: choice.name,
-                    }))}
-                    // Mengosongkan field tidak membuang pilihan: Merk hanya diganti, tak dilepas.
-                    onChange={(id) => {
-                      if (id !== null && id !== brandId) actions.select(id, null);
-                    }}
-                    localFilter
-                    disabled={state.injecting || brandChoices.length === 0}
-                  />
-                  {showTipe ? (
-                    <LinkField
-                      id="country-lock-tipe"
-                      required
-                      label="Tipe"
-                      placeholder={
-                        !profile
-                          ? 'Pilih merk dulu'
-                          : tipeItems.length === 0
-                            ? 'Belum ada Tipe di katalog'
-                            : 'Pilih tipe'
-                      }
-                      value={tipe?.id ?? null}
-                      options={tipeItems.map((item) => ({ id: item.id, label: item.model }))}
-                      onChange={(id) =>
-                        actions.selectTipe(tipeItems.find((item) => item.id === id) ?? null)
-                      }
-                      localFilter
-                      disabled={!profile || state.injecting || tipeItems.length === 0}
-                    />
-                  ) : null}
-                  <Select
-                    id="country-lock-firmware"
-                    required
-                    label="Firmware"
-                    placeholder={profile ? 'Pilih firmware' : 'Pilih merk dulu'}
-                    value={state.firmwareCode ?? ''}
-                    options={firmwareChoices.map((firmware) => ({
-                      value: firmware.code,
-                      label: firmware.label || firmware.code,
-                    }))}
-                    onValueChange={(value) => brandId && actions.select(brandId, value)}
-                    disabled={!profile || state.injecting || firmwareLocked}
-                  />
-                </div>
-                {showTarget ? (
-                  <div className="grid gap-4 sm:grid-cols-2">
-                    <LinkField
-                      id="country-lock-bu"
-                      required
-                      label="Business Unit"
-                      placeholder={
-                        !catalogReady
-                          ? 'Belum tersinkron'
-                          : target.buOptions.length === 0
-                            ? 'Tidak ada BU'
-                            : 'Pilih BU'
-                      }
-                      options={target.buOptions}
-                      value={target.buId === '' ? null : target.buId}
-                      onChange={target.setBu}
-                      localFilter
-                      disabled={state.injecting || target.buOptions.length === 0}
-                    />
-                    <LinkField
-                      id="country-lock-location"
-                      required
-                      label="Lokasi"
-                      placeholder={
-                        !catalogReady
-                          ? 'Belum tersinkron'
-                          : target.locationOptions.length === 0
-                            ? 'Tidak ada lokasi'
-                            : 'Pilih lokasi'
-                      }
-                      options={target.locationOptions}
-                      value={target.locationId === '' ? null : target.locationId}
-                      onChange={target.setLocation}
-                      localFilter
-                      disabled={state.injecting || target.locationOptions.length === 0}
-                    />
-                  </div>
-                ) : null}
-                {tipe && !tipe.application.ok ? (
-                  <p className="text-sm text-warning-text">{tipe.application.message}</p>
-                ) : null}
-
-                {missingDeviceIp ? (
-                  <p className="text-sm text-destructive-text">
-                    IP perangkat mode tunggal belum diatur di bundel untuk merk ini.
-                  </p>
-                ) : null}
-
-                <div className="flex flex-wrap gap-2">
-                  <StatusBadge label="Perangkat" up={state.devicePingable} />
-                  {/* Dengan jembatan v15, keadaan router ada di kartu Koneksi (REST); chip ping hanya untuk jembatan lama,
-                      supaya satu layar tidak memuat dua status router yang saling bertentangan. */}
-                  {router.supported ? null : (
-                    <StatusBadge label="Router jump" up={state.routerPingable} />
-                  )}
-                </div>
-
-                <dl className="grid grid-cols-2 gap-3 rounded-md border p-3 sm:grid-cols-4">
-                  <InfoItem label="Model" value={info?.model ?? ''} />
-                  <InfoItem label="Serial" value={state.serial} />
-                  <InfoItem label="Negara" value={info?.country ?? ''} />
-                  <InfoItem label="Alamat" value={deviceIp} />
-                </dl>
-
-                <div className="flex flex-wrap items-center gap-4">
-                  <div className="flex items-center gap-2">
-                    <Checkbox
-                      id="country-lock-auto"
-                      checked={state.autoInject}
-                      onCheckedChange={(checked) => {
-                        // Konfirmasi hanya saat dinyalakan; mematikan tanpa konfirmasi.
-                        if (checked === true) setConfirmAuto(true);
-                        else actions.toggleAuto(false);
-                      }}
-                    />
-                    <Label htmlFor="country-lock-auto">Auto Inject</Label>
-                  </div>
-                  <Button
-                    type="button"
-                    onClick={actions.inject}
-                    disabled={!canInject(state) || !formComplete || injectBlocker !== null}
-                  >
-                    Inject
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    color="primary"
-                    onClick={actions.openCredentials}
-                    disabled={!profile}
-                  >
-                    <KeyRound />
-                    Kredensial
-                  </Button>
-                </div>
-                {injectBlocker !== null && draft.status !== 'loading' ? (
-                  <p role="status" className="text-sm text-warning-text">
-                    {injectBlocker}
-                  </p>
-                ) : null}
-                {!formComplete ? (
-                  <p className="text-sm text-muted-foreground">
-                    Wajib diisi sebelum inject: {missing.join(', ')}.
-                    {showTipe && !catalogReady
-                      ? ' Katalog belum tersinkron: tekan tombol sinkron di kanan atas halaman ini.'
-                      : ''}
-                  </p>
-                ) : null}
-              </CardContent>
-            </Card>
-          )}
-
-          {draft.status === 'loading' ? (
-            <p className="text-sm text-muted-foreground">Memuat draft...</p>
-          ) : draft.status === 'error' ? null : (
-            <DraftSummary
-              rows={draft.rows}
-              note={
-                canRecord
-                  ? 'Belum diunggah ke Daftar Serial Number. Hasil inject disimpan di komputer ini.'
-                  : `${
-                      signedIn
-                        ? 'Akun ini tidak punya izin mencatat Serial Number'
-                        : 'Masuk dulu untuk mencatat ke Daftar Serial Number'
-                    }. Hasil inject disimpan di komputer ini.`
+            <WorkbenchLayout
+              controls={
+                <>
+                  {connectionCard}
+                  {deviceCard}
+                </>
               }
-              action={
-                canRecord ? (
-                  <Button type="button" onClick={() => setRecordOpen(true)}>
-                    <ClipboardList />
-                    Catat Serial Number
-                  </Button>
-                ) : null
+              monitoring={
+                <>
+                  {/* Slot penampil web perangkat (Task B4) dipasang di sini, di atas daftar pemantauan. */}
+                  <InjectResultCard result={lastResult} info={info} address={deviceIp} />
+                  {draftSummary}
+                </>
               }
             />
           )}

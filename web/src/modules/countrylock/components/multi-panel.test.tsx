@@ -15,7 +15,11 @@ import {
   FAKE_UBIQUITI_BRAND_ID,
   type FakeOverrides,
 } from '../fake-bridge';
+import { useDraftRows } from '../use-draft-rows';
+import { useMulti } from '../use-multi';
+import { useMultiBrand } from '../use-multi-brand';
 import { AUTO_INJECT_WARNING, CountryLockPage } from './country-lock-page';
+import { MultiPanel } from './multi-panel';
 
 // Mode Multi-Device di halaman Country Lock (spek 2026-11-19 §5): form Multi, tabel perangkat, aksi massal, kredensial.
 
@@ -950,5 +954,84 @@ describe('Merk Multi saat bundel berganti', () => {
     await swap(bridge, ubiquitiBundle(2, [B]));
     await userEvent.click(screen.getByRole('button', { name: 'Multi-Device' }));
     await expectBrand('LigoWave');
+  });
+});
+
+describe('susunan MultiPanel (ruang kerja)', () => {
+  /** MultiPanel nyata dengan hook yang sama seperti halaman; `children` opsional menguji render prop. */
+  function PanelHarness({
+    bridge,
+    children,
+  }: {
+    bridge: ReturnType<typeof bridgeWith>;
+    children?: Parameters<typeof MultiPanel>[0]['children'];
+  }) {
+    const draft = useDraftRows(bridge);
+    const bundle = createFakeBundle();
+    const multi = useMulti(bridge, draft);
+    const merk = useMultiBrand(bundle, CATALOG, true);
+    return (
+      <QueryClientProvider client={new QueryClient()}>
+        <MultiPanel
+          bundle={bundle}
+          catalog={CATALOG}
+          multi={multi}
+          merk={merk}
+          injectBlocker={null}
+          startHeld={false}
+        >
+          {children}
+        </MultiPanel>
+      </QueryClientProvider>
+    );
+  }
+
+  test('tanpa children: form lalu daftar perangkat berurutan (perilaku lama)', async () => {
+    render(<PanelHarness bridge={bridgeWith()} />);
+    const form = await screen.findByText('Multi-Device (Ubiquiti)');
+    const list = screen.getByRole('region', { name: 'Daftar perangkat Multi' });
+    expect(form.compareDocumentPosition(list)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  });
+
+  test('dengan children: menerima controls dan monitoring terpisah dan tidak merender sendiri', async () => {
+    render(
+      <PanelHarness bridge={bridgeWith()}>
+        {({ controls, monitoring }) => (
+          <div>
+            <div data-testid="kiri">{controls}</div>
+            <div data-testid="kanan">{monitoring}</div>
+          </div>
+        )}
+      </PanelHarness>,
+    );
+    const kiri = await screen.findByTestId('kiri');
+    const kanan = screen.getByTestId('kanan');
+    expect(within(kiri).getByText('Multi-Device (Ubiquiti)')).toBeInTheDocument();
+    expect(within(kiri).getByRole('button', { name: 'Mulai' })).toBeInTheDocument();
+    expect(within(kiri).queryByRole('region', { name: 'Daftar perangkat Multi' })).toBeNull();
+    expect(
+      within(kanan).getByRole('region', { name: 'Daftar perangkat Multi' }),
+    ).toBeInTheDocument();
+    expect(within(kanan).queryByText('Multi-Device (Ubiquiti)')).toBeNull();
+    // Hanya satu salinan masing-masing (panel tidak merender di luar slot yang diberikan).
+    expect(screen.getAllByText('Multi-Device (Ubiquiti)')).toHaveLength(1);
+    expect(screen.getAllByRole('region', { name: 'Daftar perangkat Multi' })).toHaveLength(1);
+  });
+
+  test('halaman mode Multi: form di kolom kontrol, Perangkat Multi dan draft di kolom pemantauan, Koneksi di kontrol', async () => {
+    await openMulti();
+    const controls = document.querySelector('[data-slot="workbench-controls"]') as HTMLElement;
+    const monitoring = document.querySelector('[data-slot="workbench-monitoring"]') as HTMLElement;
+    expect(within(controls).getByText('Multi-Device (Ubiquiti)')).toBeInTheDocument();
+    expect(within(monitoring).queryByText('Multi-Device (Ubiquiti)')).toBeNull();
+    expect(
+      within(monitoring).getByRole('region', { name: 'Daftar perangkat Multi' }),
+    ).toBeInTheDocument();
+    expect(
+      within(monitoring).getByRole('region', { name: 'Draft Serial Number' }),
+    ).toBeInTheDocument();
+    expect(within(controls).getByText('Koneksi')).toBeInTheDocument();
+    // Kartu Hasil inject hanya untuk mode tunggal.
+    expect(within(monitoring).queryByText('Hasil inject')).toBeNull();
   });
 });

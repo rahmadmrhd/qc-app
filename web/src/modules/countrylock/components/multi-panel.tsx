@@ -1,7 +1,7 @@
 import type { BundleDto } from '@countrylock/bridge-contract';
 import type { DesktopCatalogDto } from '@shared/desktop-catalog';
 import { Radar } from 'lucide-react';
-import { useState } from 'react';
+import { type ReactNode, useState } from 'react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -31,6 +31,7 @@ export function MultiPanel({
   merk,
   injectBlocker,
   startHeld,
+  children,
 }: {
   bundle: BundleDto;
   catalog: DesktopCatalogDto | null;
@@ -41,6 +42,11 @@ export function MultiPanel({
   injectBlocker: string | null;
   /** Memulai batch ikut dikunci (bundel sedang diunduh); alasannya ada di `injectBlocker`. */
   startHeld: boolean;
+  /**
+   * Penyusun tata letak (ruang kerja dua kolom): menerima `controls` (form dan aksi massal) dan `monitoring` (daftar
+   * perangkat) terpisah, lalu halaman menempatkannya. Tanpa ini keduanya dirender berurutan.
+   */
+  children?: (parts: { controls: ReactNode; monitoring: ReactNode }) => ReactNode;
 }) {
   const { snapshot, actions } = multi;
   const running = snapshot?.running === true;
@@ -51,123 +57,131 @@ export function MultiPanel({
   const shown = filterDevices(devices, filter);
   const heldReason = running ? (snapshot?.blockedReason ?? null) : injectBlocker;
 
+  const controls = (
+    <Card className="w-full">
+      <CardHeader>
+        <CardTitle>Multi-Device (Ubiquiti)</CardTitle>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        <MultiForm
+          bundle={bundle}
+          catalog={catalog}
+          multi={multi}
+          merk={merk}
+          startHeld={startHeld}
+        />
+
+        <div className="flex flex-wrap gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            color="primary"
+            disabled={!running}
+            onClick={actions.scan}
+          >
+            <Radar />
+            Scan
+          </Button>
+          <Button type="button" disabled={!running} onClick={actions.injectAll}>
+            Inject All
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            color="primary"
+            disabled={!running}
+            onClick={actions.stopQueue}
+          >
+            Stop Antrean
+          </Button>
+          <Button
+            type="button"
+            variant="soft"
+            color="destructive"
+            disabled={!running}
+            onClick={actions.cancelAll}
+          >
+            Cancel All
+          </Button>
+        </div>
+
+        {snapshot?.message ? (
+          <p role="status" className="text-sm">
+            {snapshot.message}
+          </p>
+        ) : null}
+        {heldReason !== null ? (
+          <p role="status" className="text-sm text-warning-text">
+            Inject ditahan: {heldReason}
+          </p>
+        ) : null}
+        {running && snapshot?.queueStopped ? (
+          <p role="status" className="text-sm text-warning-text">
+            Antrean sedang berhenti: tekan Inject All atau nyalakan Auto Inject untuk melanjutkan.
+            Perangkat yang dibatalkan hanya diulang lewat Retry atau Inject All.
+          </p>
+        ) : null}
+        {multi.error ? (
+          <Alert color="destructive" icon={false}>
+            <AlertDescription>{multi.error}</AlertDescription>
+          </Alert>
+        ) : null}
+
+        <MultiCredentialPanel
+          count={snapshot?.credentialCount ?? 0}
+          onAdd={actions.addCredential}
+        />
+      </CardContent>
+    </Card>
+  );
+
+  const monitoring = (
+    <section
+      aria-label="Daftar perangkat Multi"
+      className="space-y-3 rounded-lg border bg-card p-4"
+    >
+      <div className="flex flex-wrap items-center gap-2">
+        <h2 className="text-sm font-semibold">Perangkat Multi</h2>
+        <span className="text-sm text-muted-foreground">
+          {devices.length} perangkat ({counts?.active ?? 0} aktif)
+        </span>
+      </div>
+      <div className="flex flex-wrap gap-2">
+        {BADGES.map(({ filter: key, label, tone }) => {
+          const active = filter === key;
+          return (
+            <Button
+              key={key}
+              type="button"
+              size="sm"
+              variant={active ? 'solid' : 'outline'}
+              color="primary"
+              aria-pressed={active}
+              className={cn(!active && tone)}
+              onClick={() => setFilter(active ? null : key)}
+            >
+              {label} {counts?.[key] ?? 0}
+            </Button>
+          );
+        })}
+      </div>
+      <MultiDeviceTable
+        devices={shown}
+        unrecorded={multi.unrecorded}
+        actions={{
+          onInject: actions.injectDevice,
+          onCancel: actions.cancelDevice,
+          onOpenWeb: actions.openWeb,
+        }}
+      />
+    </section>
+  );
+
+  if (children) return <>{children({ controls, monitoring })}</>;
   return (
     <>
-      <Card className="w-full">
-        <CardHeader>
-          <CardTitle>Multi-Device (Ubiquiti)</CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          <MultiForm
-            bundle={bundle}
-            catalog={catalog}
-            multi={multi}
-            merk={merk}
-            startHeld={startHeld}
-          />
-
-          <div className="flex flex-wrap gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              color="primary"
-              disabled={!running}
-              onClick={actions.scan}
-            >
-              <Radar />
-              Scan
-            </Button>
-            <Button type="button" disabled={!running} onClick={actions.injectAll}>
-              Inject All
-            </Button>
-            <Button
-              type="button"
-              variant="outline"
-              color="primary"
-              disabled={!running}
-              onClick={actions.stopQueue}
-            >
-              Stop Antrean
-            </Button>
-            <Button
-              type="button"
-              variant="soft"
-              color="destructive"
-              disabled={!running}
-              onClick={actions.cancelAll}
-            >
-              Cancel All
-            </Button>
-          </div>
-
-          {snapshot?.message ? (
-            <p role="status" className="text-sm">
-              {snapshot.message}
-            </p>
-          ) : null}
-          {heldReason !== null ? (
-            <p role="status" className="text-sm text-warning-text">
-              Inject ditahan: {heldReason}
-            </p>
-          ) : null}
-          {running && snapshot?.queueStopped ? (
-            <p role="status" className="text-sm text-warning-text">
-              Antrean sedang berhenti: tekan Inject All atau nyalakan Auto Inject untuk melanjutkan.
-              Perangkat yang dibatalkan hanya diulang lewat Retry atau Inject All.
-            </p>
-          ) : null}
-          {multi.error ? (
-            <Alert color="destructive" icon={false}>
-              <AlertDescription>{multi.error}</AlertDescription>
-            </Alert>
-          ) : null}
-
-          <MultiCredentialPanel
-            count={snapshot?.credentialCount ?? 0}
-            onAdd={actions.addCredential}
-          />
-        </CardContent>
-      </Card>
-
-      <section
-        aria-label="Daftar perangkat Multi"
-        className="space-y-3 rounded-lg border bg-card p-4"
-      >
-        <div className="flex flex-wrap items-center gap-2">
-          <h2 className="text-sm font-semibold">Perangkat Multi</h2>
-          <span className="text-sm text-muted-foreground">
-            {devices.length} perangkat ({counts?.active ?? 0} aktif)
-          </span>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          {BADGES.map(({ filter: key, label, tone }) => {
-            const active = filter === key;
-            return (
-              <Button
-                key={key}
-                type="button"
-                size="sm"
-                variant={active ? 'solid' : 'outline'}
-                color="primary"
-                aria-pressed={active}
-                className={cn(!active && tone)}
-                onClick={() => setFilter(active ? null : key)}
-              >
-                {label} {counts?.[key] ?? 0}
-              </Button>
-            );
-          })}
-        </div>
-        <MultiDeviceTable
-          devices={shown}
-          unrecorded={multi.unrecorded}
-          actions={{
-            onInject: actions.injectDevice,
-            onCancel: actions.cancelDevice,
-            onOpenWeb: actions.openWeb,
-          }}
-        />
-      </section>
+      {controls}
+      {monitoring}
     </>
   );
 }

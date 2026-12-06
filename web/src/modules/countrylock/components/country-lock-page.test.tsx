@@ -392,6 +392,63 @@ describe('CountryLockPage', () => {
   });
 });
 
+describe('ruang kerja dua kolom (mode tunggal)', () => {
+  function columns() {
+    return {
+      controls: document.querySelector('[data-slot="workbench-controls"]') as HTMLElement,
+      monitoring: document.querySelector('[data-slot="workbench-monitoring"]') as HTMLElement,
+    };
+  }
+
+  test('kartu Perangkat dan Koneksi di kolom kontrol; Hasil inject dan draft di kolom pemantauan', async () => {
+    setup();
+    await screen.findByRole('combobox', { name: 'Merk' });
+    const { controls, monitoring } = columns();
+    expect(within(controls).getByRole('combobox', { name: 'Merk' })).toBeInTheDocument();
+    expect(within(controls).getByRole('button', { name: 'Inject' })).toBeInTheDocument();
+    expect(within(controls).getByText('Koneksi')).toBeInTheDocument();
+    expect(within(controls).queryByText('Hasil inject')).toBeNull();
+    expect(within(monitoring).getByText('Hasil inject')).toBeInTheDocument();
+    expect(within(monitoring).getByText('Belum ada inject pada sesi ini')).toBeInTheDocument();
+    expect(
+      within(monitoring).getByRole('region', { name: 'Draft Serial Number' }),
+    ).toBeInTheDocument();
+    expect(within(monitoring).queryByRole('combobox', { name: 'Merk' })).toBeNull();
+  });
+
+  test('peringatan sinkron bundel di atas kedua kolom, bukan di dalamnya', async () => {
+    setup({
+      bundle: {
+        status: async () => createFakeBundleStatus({ state: 'error', error: 'UNAVAILABLE' }),
+      },
+    });
+    const title = await screen.findByText('Sinkron bundel belum berhasil');
+    const workbench = document.querySelector('[data-slot="workbench"]') as HTMLElement;
+    expect(workbench.contains(title)).toBe(false);
+    expect(
+      title.compareDocumentPosition(workbench) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
+  test('hasil inject terakhir tampil di kartu Hasil inject (gagal, lalu pesan galat)', async () => {
+    const failure: InjectResult = {
+      ok: false,
+      stage: 'failed',
+      message: 'Perangkat tidak menjawab dalam batas waktu',
+    };
+    setup({ inject: { run: async () => failure } });
+    await selectBrandAndFirmware();
+    await waitFor(() => expect(injectButton()).toBeEnabled());
+    await userEvent.click(injectButton());
+    await screen.findByText('Gagal.');
+    const monitoring = document.querySelector('[data-slot="workbench-monitoring"]') as HTMLElement;
+    expect(within(monitoring).getByText('Gagal')).toBeInTheDocument();
+    expect(within(monitoring).getByText(failure.message)).toBeInTheDocument();
+    // Info perangkat yang sedang terbaca tampil di kartu itu, lengkap dengan alamat dari bundel.
+    expect(within(monitoring).getByText('192.168.1.20')).toBeInTheDocument();
+  });
+});
+
 describe('useCountryLock', () => {
   test('loop ping berhenti saat komponen di-unmount', async () => {
     vi.useFakeTimers();
