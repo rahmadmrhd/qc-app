@@ -56,9 +56,6 @@ export {
   ROUTER_CHANGE_EVENT,
   UI_UPDATE_READY_EVENT,
 } from './bridge-channels';
-
-export type { DeviceWebState, DeviceWebStatus, DeviceWebTarget, Rect } from './device-web/types';
-
 export type {
   BundleActiveDownload,
   BundleDto,
@@ -67,6 +64,7 @@ export type {
   BundleStatus,
   BundleSyncError,
 } from './bundle-types';
+export type { DeviceWebState, DeviceWebStatus, DeviceWebTarget, Rect } from './device-web/types';
 export type { MultiDeviceDto, MultiSnapshot } from './multi/snapshot';
 export type { InjectedEvent, MultiTarget } from './multi/types';
 export type {
