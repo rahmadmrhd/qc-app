@@ -61,7 +61,7 @@ function hardened(response: Response): Response {
 const METHODS = new Set(['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE']);
 
 export interface ApiProxyDeps {
-  settings: () => Settings;
+  settings: () => Pick<Settings, 'serverUrl'>;
   tokens: TokenStore;
   /** `net.fetch` Electron di aplikasi; `fetch` global di tes. */
   fetchImpl?: typeof fetch;

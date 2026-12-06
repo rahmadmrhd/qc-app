@@ -1,0 +1,293 @@
+// Layanan keadaan jaringan komputer (fase 3). Satu-satunya pemilik verdict, status, dan pintasan; renderer, mesin Multi, dan
+// `injectRun` hanya membaca `NetworkStatus.held`. Pemeriksaan berjalan satu per satu: dua `check()` bersamaan berbagi satu
+// pembacaan, dan pembacaan berkala yang gagal tidak mengubah verdict sukses terakhir.
+
+import {
+  type ExpectedNetwork,
+  judgeNetwork,
+  macKey,
+  type NetworkSnapshot,
+  type NetworkStatus,
+  type NetworkVerdict,
+  networkHoldOf,
+} from '@countrylock/network';
+import type { Settings } from '../settings';
+import type { ApplyResult, applyIp } from './apply';
+
+export type NetworkApplyOutcome = ApplyResult | { ok: false; reason: 'not-needed' | 'busy' };
+
+export interface NetworkService {
+  status(): NetworkStatus;
+  /** Periksa ulang sekarang (dipanggil renderer: halaman dibuka, jendela fokus, "Periksa lagi"). */
+  check(): Promise<NetworkStatus>;
+  apply(): Promise<{ result: NetworkApplyOutcome; status: NetworkStatus }>;
+  setAdapter(mac: string | null): Promise<NetworkStatus>;
+  bypass(): NetworkStatus;
+  heldReason(): string | null;
+  onChange(cb: (status: NetworkStatus) => void): () => void;
+  /** Bundel aktif berganti: nilai yang diharapkan berubah, verdict kembali ke `checking` lalu diperiksa. */
+  bundleChanged(): void;
+  start(): void;
+  stop(): void;
+}
+
+export interface NetworkServiceDeps {
+  readNetwork: () => Promise<NetworkSnapshot>;
+  applyIp: typeof applyIp;
+  /** `true` bila ada yang menjawab ping di alamat itu. */
+  ping: (host: string) => Promise<boolean>;
+  settings: { get(): Settings; set(patch: Partial<Settings>): void };
+  expected: () => ExpectedNetwork | null;
+  now: () => number;
+  /** Selang pemeriksaan berkala; bawaan 60 detik. */
+  periodMs?: number;
+}
+
+const DEFAULT_PERIOD_MS = 60_000;
+
+export function createNetworkService(deps: NetworkServiceDeps): NetworkService {
+  const periodMs = deps.periodMs ?? DEFAULT_PERIOD_MS;
+  const listeners = new Set<(status: NetworkStatus) => void>();
+
+  let snapshot: NetworkSnapshot | null = null;
+  let readFailed = false;
+  let pending = true;
+  let bypassed = false;
+  let applying = false;
+  let checkedAt: number | null = null;
+  /** Ping menjawab di alamat bundel: verdict `needs-fix`/`add` dinaikkan menjadi `conflict` sampai pemeriksaan manual. */
+  let pingConflict = false;
+  let inflight: Promise<void> | null = null;
+  let timer: ReturnType<typeof setInterval> | null = null;
+  let lastKey = '';
+
+  function judged(): NetworkVerdict {
+    const expected = deps.expected();
+    const base = judgeNetwork({
+      snapshot,
+      expected,
+      savedMac: deps.settings.get().ethernetAdapterMac,
+      pending,
+      readFailed,
+    });
+    if (pingConflict && expected && base.kind === 'needs-fix' && base.fix === 'add') {
+      return {
+        ...base,
+        kind: 'conflict',
+        fix: null,
+        message: `Alamat ${expected.computerIp} sudah dijawab perangkat lain di jaringan. Cabut atau ganti alamat perangkat itu, lalu tekan Periksa lagi.`,
+      };
+    }
+    return base;
+  }
+
+  function planOf(verdict: NetworkVerdict, expected: ExpectedNetwork | null): string | null {
+    if (verdict.fix === null || !expected) return null;
+    const adapter = verdict.adapterName ?? 'Ethernet';
+    const target = `${expected.computerIp}/${expected.prefixLength}`;
+    const what =
+      verdict.fix === 'add'
+        ? `Akan menambahkan ${target} ke adapter ${adapter}.`
+        : `Akan membetulkan panjang awalan ${expected.computerIp} di adapter ${adapter} menjadi /${expected.prefixLength}.`;
+    return `${what} Alamat lain tidak diubah. Windows akan meminta izin administrator.`;
+  }
+
+  function status(): NetworkStatus {
+    const expected = deps.expected();
+    const verdict = judged();
+    return {
+      verdict,
+      held: networkHoldOf(verdict, bypassed),
+      bypassed: bypassed && verdict.kind === 'unavailable',
+      checkedAt,
+      busy: applying,
+      expected: expected
+        ? { computerIp: expected.computerIp, prefixLength: expected.prefixLength }
+        : null,
+      planText: planOf(verdict, expected),
+    };
+  }
+
+  function emit(): void {
+    const current = status();
+    // `checkedAt` tak ikut pembanding: pemeriksaan berkala yang hasilnya sama tidak membuat renderer dibangunkan.
+    const key = JSON.stringify({ ...current, checkedAt: null });
+    if (key === lastKey) return;
+    lastKey = key;
+    for (const cb of [...listeners]) {
+      try {
+        cb(current);
+      } catch {
+        // Pendengar yang melempar tidak boleh mengganggu layanan.
+      }
+    }
+  }
+
+  /** Satu pembacaan; pemanggil bersamaan berbagi hasilnya. */
+  function runCheck(): Promise<void> {
+    if (inflight) return inflight;
+    const run = (async () => {
+      try {
+        const next = await deps.readNetwork();
+        snapshot = next;
+        readFailed = false;
+        bypassed = false;
+        checkedAt = deps.now();
+      } catch {
+        // Pembacaan sukses terakhir tetap dipakai; hanya bila belum pernah ada, hasilnya "tidak dapat diperiksa".
+        if (snapshot === null) readFailed = true;
+      } finally {
+        pending = false;
+        inflight = null;
+      }
+      // Override ping hanya bermakna selama verdict dasarnya masih needs-fix/add.
+      if (pingConflict) {
+        const base = judgeNetwork({
+          snapshot,
+          expected: deps.expected(),
+          savedMac: deps.settings.get().ethernetAdapterMac,
+          pending,
+          readFailed,
+        });
+        if (base.kind !== 'needs-fix' || base.fix !== 'add') pingConflict = false;
+      }
+      emit();
+    })();
+    inflight = run;
+    return run;
+  }
+
+  async function check(): Promise<NetworkStatus> {
+    // Selama apply berjalan, pembacaan ulang dilakukan apply sendiri.
+    if (applying) return status();
+    pingConflict = false;
+    if (!deps.expected()) {
+      emit();
+      return status();
+    }
+    await runCheck();
+    return status();
+  }
+
+  function periodic(): void {
+    if (applying || !deps.expected()) return;
+    void runCheck();
+  }
+
+  async function apply(): Promise<{ result: NetworkApplyOutcome; status: NetworkStatus }> {
+    if (applying) return { result: { ok: false, reason: 'busy' }, status: status() };
+    // Pembacaan yang sedang berjalan dimulai sebelum keputusan ini; tunggu supaya keputusan memakai data segar.
+    if (inflight) await inflight.catch(() => undefined);
+    if (applying) return { result: { ok: false, reason: 'busy' }, status: status() };
+
+    const expected = deps.expected();
+    const verdict = judged();
+    const adapter =
+      snapshot && verdict.adapterMac
+        ? snapshot.adapters.find((a) => macKey(a.mac) === macKey(verdict.adapterMac ?? ''))
+        : undefined;
+    if (!expected || verdict.fix === null || !adapter) {
+      return { result: { ok: false, reason: 'not-needed' }, status: status() };
+    }
+
+    applying = true;
+    emit();
+    let result: NetworkApplyOutcome;
+    let viaPing = false;
+    try {
+      // Alamat yang sudah dijawab perangkat lain tak boleh ditambah. Pada `fix-prefix` alamatnya milik sendiri
+      // (ping akan dijawab komputer ini), jadi hanya mode `add` yang diperiksa.
+      if (verdict.fix === 'add' && (await safePing(expected.computerIp))) {
+        pingConflict = true;
+        viaPing = true;
+        result = { ok: false, reason: 'conflict' };
+      } else {
+        result = await deps.applyIp({
+          ip: expected.computerIp,
+          prefixLength: expected.prefixLength,
+          interfaceIndex: adapter.index,
+          mac: adapter.mac,
+          mode: verdict.fix,
+        });
+      }
+    } catch {
+      result = { ok: false, reason: 'failed' };
+    }
+
+    // Keadaan nyata dibaca ulang; bundel yang berganti selama apply ikut terhitung karena `expected()` dibaca lazim.
+    if (!viaPing) {
+      snapshot = null;
+      readFailed = false;
+      pending = true;
+    }
+    applying = false;
+    if (deps.expected()) await runCheck();
+    else {
+      pending = false;
+      emit();
+    }
+    return { result, status: status() };
+  }
+
+  async function safePing(host: string): Promise<boolean> {
+    try {
+      return await deps.ping(host);
+    } catch {
+      return false;
+    }
+  }
+
+  async function setAdapter(mac: string | null): Promise<NetworkStatus> {
+    let value: string | null = null;
+    if (mac !== null) {
+      const key = macKey(mac);
+      if (!/^[0-9A-F]{12}$/.test(key)) return status();
+      value = key.match(/.{2}/g)?.join('-') ?? null;
+    }
+    deps.settings.set({ ethernetAdapterMac: value });
+    pingConflict = false;
+    emit();
+    return check();
+  }
+
+  function bypass(): NetworkStatus {
+    if (judged().kind === 'unavailable') {
+      bypassed = true;
+      emit();
+    }
+    return status();
+  }
+
+  function bundleChanged(): void {
+    pending = true;
+    pingConflict = false;
+    emit();
+    if (!applying && deps.expected()) void runCheck();
+  }
+
+  return {
+    status,
+    check,
+    apply,
+    setAdapter,
+    bypass,
+    heldReason: () => status().held,
+    onChange(cb) {
+      listeners.add(cb);
+      return () => {
+        listeners.delete(cb);
+      };
+    },
+    bundleChanged,
+    start() {
+      if (timer) return;
+      timer = setInterval(periodic, periodMs);
+      timer.unref?.();
+      if (deps.expected()) void runCheck();
+    },
+    stop() {
+      if (timer) clearInterval(timer);
+      timer = null;
+    },
+  };
+}

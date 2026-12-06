@@ -55,7 +55,7 @@ beforeEach(() => {
   tokens.set({ token: TOKEN, email: 'a@b.co', expiresAt: 9_999_999_999_999 });
 });
 
-const settings = (): Settings => ({ serverUrl: `http://127.0.0.1:${port}` });
+const settings = (): Pick<Settings, 'serverUrl'> => ({ serverUrl: `http://127.0.0.1:${port}` });
 const proxy = (over: Partial<Parameters<typeof createApiProxy>[0]> = {}) =>
   createApiProxy({
     settings,

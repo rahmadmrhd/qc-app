@@ -14,10 +14,10 @@ afterEach(() => {
 });
 
 describe('createSettingsStore', () => {
-  test('nilai bawaan hanya serverUrl; set lalu get bertahan setelah buka ulang', () => {
+  test('nilai bawaan serverUrl dan ethernetAdapterMac null; set lalu get bertahan setelah buka ulang', () => {
     const file = join(dir, 'sub', 'settings.json');
     const store = createSettingsStore(file);
-    expect(store.get()).toEqual({ serverUrl: DEFAULT_SERVER_URL });
+    expect(store.get()).toEqual({ serverUrl: DEFAULT_SERVER_URL, ethernetAdapterMac: null });
     store.set({ serverUrl: 'https://qc-dev.rhd.my.id' });
     expect(store.get().serverUrl).toBe('https://qc-dev.rhd.my.id');
     expect(createSettingsStore(file).get().serverUrl).toBe('https://qc-dev.rhd.my.id');
@@ -26,9 +26,15 @@ describe('createSettingsStore', () => {
   test('berkas rusak kembali ke nilai bawaan tanpa melempar', () => {
     const file = join(dir, 'settings.json');
     writeFileSync(file, '{ rusak');
-    expect(createSettingsStore(file).get()).toEqual({ serverUrl: DEFAULT_SERVER_URL });
+    expect(createSettingsStore(file).get()).toEqual({
+      serverUrl: DEFAULT_SERVER_URL,
+      ethernetAdapterMac: null,
+    });
     writeFileSync(file, JSON.stringify({ serverUrl: 42 }));
-    expect(createSettingsStore(file).get()).toEqual({ serverUrl: DEFAULT_SERVER_URL });
+    expect(createSettingsStore(file).get()).toEqual({
+      serverUrl: DEFAULT_SERVER_URL,
+      ethernetAdapterMac: null,
+    });
   });
 
   test('berkas lama yang masih memuat packageDir dibaca tanpa galat dan bidangnya diabaikan', () => {
@@ -38,7 +44,10 @@ describe('createSettingsStore', () => {
       JSON.stringify({ packageDir: 'D:/Paket', serverUrl: 'https://qc-dev.rhd.my.id' }),
     );
     const store = createSettingsStore(file);
-    expect(store.get()).toEqual({ serverUrl: 'https://qc-dev.rhd.my.id' });
+    expect(store.get()).toEqual({
+      serverUrl: 'https://qc-dev.rhd.my.id',
+      ethernetAdapterMac: null,
+    });
     expect('packageDir' in store.get()).toBe(false);
     // Tulis ulang membuang bidang lama dari berkas.
     store.set({ serverUrl: 'https://qc.rhd.my.id' });
@@ -96,5 +105,42 @@ describe('serverUrl', () => {
     const store = createSettingsStore(join(dir, 'lain.json'));
     store.set({ serverUrl: 'http://evil.example.com' });
     expect(store.get().serverUrl).toBe(DEFAULT_SERVER_URL);
+  });
+});
+
+describe('ethernetAdapterMac', () => {
+  test('MAC sah (huruf besar, tanda hubung) bertahan setelah buka ulang', () => {
+    const file = join(dir, 'settings.json');
+    const store = createSettingsStore(file);
+    expect(store.get().ethernetAdapterMac).toBeNull();
+    store.set({ ethernetAdapterMac: 'AA-BB-CC-00-00-01' });
+    expect(store.get().ethernetAdapterMac).toBe('AA-BB-CC-00-00-01');
+    expect(createSettingsStore(file).get().ethernetAdapterMac).toBe('AA-BB-CC-00-00-01');
+    store.set({ ethernetAdapterMac: null });
+    expect(createSettingsStore(file).get().ethernetAdapterMac).toBeNull();
+  });
+
+  test.each([
+    'aa-bb-cc-00-00-01',
+    'AA:BB:CC:00:00:01',
+    'AA-BB-CC-00-00',
+    'AA-BB-CC-00-00-01-02',
+    'ZZ-BB-CC-00-00-01',
+    '',
+    42,
+    {},
+  ])('nilai tak sah %j menjadi null', (bad) => {
+    const file = join(dir, 'settings.json');
+    writeFileSync(file, JSON.stringify({ ethernetAdapterMac: bad }));
+    expect(createSettingsStore(file).get().ethernetAdapterMac).toBeNull();
+  });
+
+  test('kunci tak dikenal tetap dibuang saat disimpan', () => {
+    const file = join(dir, 'settings.json');
+    writeFileSync(file, JSON.stringify({ ethernetAdapterMac: 'AA-BB-CC-00-00-01', rahasia: 'x' }));
+    const store = createSettingsStore(file);
+    store.set({ serverUrl: 'https://qc.rhd.my.id' });
+    const saved = JSON.parse(readFileSync(file, 'utf8')) as Record<string, unknown>;
+    expect(Object.keys(saved).sort()).toEqual(['ethernetAdapterMac', 'serverUrl']);
   });
 });

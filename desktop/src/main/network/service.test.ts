@@ -1,0 +1,540 @@
+import type {
+  ExpectedNetwork,
+  NetAdapter,
+  NetAddress,
+  NetworkSnapshot,
+  NetworkStatus,
+} from '@countrylock/network';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import type { Settings } from '../settings';
+import type { ApplyResult } from './apply';
+import { createNetworkService } from './service';
+
+const EXPECTED: ExpectedNetwork = {
+  computerIp: '10.3.1.50',
+  prefixLength: 24,
+  routerIp: '10.3.1.1',
+};
+
+const addr = (ip: string, over: Partial<NetAddress> = {}): NetAddress => ({
+  ip,
+  prefixLength: 24,
+  state: 'preferred',
+  ...over,
+});
+
+const eth = (addresses: NetAddress[] = [], over: Partial<NetAdapter> = {}): NetAdapter => ({
+  mac: 'AA-BB-CC-00-00-01',
+  name: 'Ethernet',
+  index: 12,
+  status: 'up',
+  hardware: true,
+  wired: true,
+  carriesDefaultRoute: false,
+  addresses,
+  ...over,
+});
+
+const snap = (...adapters: NetAdapter[]): NetworkSnapshot => ({ adapters });
+
+interface Deferred<T> {
+  promise: Promise<T>;
+  resolve(v: T): void;
+  reject(e: unknown): void;
+}
+function defer<T>(): Deferred<T> {
+  let resolve!: (v: T) => void;
+  let reject!: (e: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
+function setup(opts: { expected?: ExpectedNetwork | null; periodMs?: number } = {}) {
+  let expected: ExpectedNetwork | null = opts.expected === undefined ? EXPECTED : opts.expected;
+  let stored: Settings = { serverUrl: 'https://qc.rhd.my.id', ethernetAdapterMac: null };
+  let clock = 1000;
+  const reads: Array<() => Promise<NetworkSnapshot>> = [];
+  const readNetwork = vi.fn(async () => {
+    const next = reads.shift();
+    if (!next) throw new Error('tidak ada pembacaan terjadwal');
+    return next();
+  });
+  const applyIp = vi.fn(async (): Promise<ApplyResult> => ({ ok: true }));
+  const ping = vi.fn(async () => false);
+  const svc = createNetworkService({
+    readNetwork,
+    applyIp,
+    ping,
+    settings: {
+      get: () => ({ ...stored }),
+      set: (patch) => {
+        stored = { ...stored, ...patch };
+      },
+    },
+    expected: () => expected,
+    now: () => clock++,
+    periodMs: opts.periodMs ?? 60_000,
+  });
+  const events: NetworkStatus[] = [];
+  svc.onChange((s) => events.push(s));
+  return {
+    svc,
+    readNetwork,
+    applyIp,
+    ping,
+    events,
+    reads,
+    queue(...items: Array<NetworkSnapshot | Error | (() => Promise<NetworkSnapshot>)>) {
+      for (const item of items) {
+        reads.push(
+          typeof item === 'function'
+            ? item
+            : item instanceof Error
+              ? async () => {
+                  throw item;
+                }
+              : async () => item,
+        );
+      }
+    },
+    setExpected(next: ExpectedNetwork | null) {
+      expected = next;
+    },
+    settings: () => stored,
+  };
+}
+
+const NEEDS_ADD = snap(eth());
+const OK = snap(eth([addr('10.3.1.50')]));
+
+beforeEach(() => {
+  vi.useFakeTimers();
+});
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+describe('keadaan awal', () => {
+  test('awal checking dan menahan inject', () => {
+    const { svc } = setup();
+    const s = svc.status();
+    expect(s.verdict.kind).toBe('checking');
+    expect(s.held).toBe('Memeriksa jaringan komputer…');
+    expect(s.expected).toEqual({ computerIp: '10.3.1.50', prefixLength: 24 });
+    expect(svc.heldReason()).toBe(s.held);
+  });
+
+  test('tanpa bundel: no-bundle, tidak menahan, dan tidak menjalankan PowerShell', async () => {
+    const { svc, readNetwork } = setup({ expected: null });
+    expect(svc.status().verdict.kind).toBe('no-bundle');
+    expect(svc.status().held).toBeNull();
+    expect(svc.status().expected).toBeNull();
+    const s = await svc.check();
+    expect(s.verdict.kind).toBe('no-bundle');
+    expect(readNetwork).not.toHaveBeenCalled();
+  });
+
+  test('check() membaca lalu menilai', async () => {
+    const t = setup();
+    t.queue(OK);
+    const s = await t.svc.check();
+    expect(s.verdict.kind).toBe('ok');
+    expect(s.held).toBeNull();
+    expect(s.checkedAt).not.toBeNull();
+  });
+});
+
+describe('satu pemeriksaan pada satu waktu', () => {
+  test('check() ganda bersamaan = satu pembacaan', async () => {
+    const t = setup();
+    const gate = defer<NetworkSnapshot>();
+    t.queue(() => gate.promise);
+    const a = t.svc.check();
+    const b = t.svc.check();
+    gate.resolve(OK);
+    const [sa, sb] = await Promise.all([a, b]);
+    expect(t.readNetwork).toHaveBeenCalledTimes(1);
+    expect(sa.verdict.kind).toBe('ok');
+    expect(sb.verdict.kind).toBe('ok');
+  });
+});
+
+describe('bundel', () => {
+  test('bundleChanged() kembali ke checking lalu memeriksa', async () => {
+    const t = setup();
+    t.queue(OK);
+    await t.svc.check();
+    expect(t.svc.status().verdict.kind).toBe('ok');
+
+    const gate = defer<NetworkSnapshot>();
+    t.queue(() => gate.promise);
+    t.setExpected({ computerIp: '10.9.0.50', prefixLength: 24, routerIp: '10.9.0.1' });
+    t.svc.bundleChanged();
+    expect(t.svc.status().verdict.kind).toBe('checking');
+    expect(t.svc.status().held).not.toBeNull();
+    gate.resolve(OK);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(t.svc.status().verdict.kind).toBe('needs-fix');
+  });
+
+  test('bundel dihapus: no-bundle dan tidak menahan', async () => {
+    const t = setup();
+    t.queue(OK);
+    await t.svc.check();
+    t.setExpected(null);
+    t.svc.bundleChanged();
+    expect(t.svc.status().verdict.kind).toBe('no-bundle');
+    expect(t.svc.heldReason()).toBeNull();
+  });
+});
+
+describe('pembacaan gagal', () => {
+  test('gagal pada pembacaan pertama = unavailable', async () => {
+    const t = setup();
+    t.queue(new Error('powershell diblokir'));
+    const s = await t.svc.check();
+    expect(s.verdict.kind).toBe('unavailable');
+    expect(s.held).toBe(s.verdict.message);
+  });
+
+  test('pembacaan berkala yang gagal tidak mengubah verdict sukses terakhir', async () => {
+    const t = setup({ periodMs: 1000 });
+    t.queue(OK, new Error('sesaat'), new Error('lagi'));
+    t.svc.start();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(t.svc.status().verdict.kind).toBe('ok');
+    await vi.advanceTimersByTimeAsync(1000);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(t.readNetwork).toHaveBeenCalledTimes(3);
+    expect(t.svc.status().verdict.kind).toBe('ok');
+    expect(t.svc.status().held).toBeNull();
+    t.svc.stop();
+  });
+
+  test('pemeriksaan berkala berjalan tiap periode dan berhenti setelah stop()', async () => {
+    const t = setup({ periodMs: 1000 });
+    t.queue(OK, OK, OK, OK);
+    t.svc.start();
+    await vi.advanceTimersByTimeAsync(0);
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(t.readNetwork).toHaveBeenCalledTimes(3);
+    t.svc.stop();
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(t.readNetwork).toHaveBeenCalledTimes(3);
+  });
+
+  test('tanpa bundel, timer tidak menjalankan PowerShell', async () => {
+    const t = setup({ expected: null, periodMs: 1000 });
+    t.svc.start();
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(t.readNetwork).not.toHaveBeenCalled();
+    t.svc.stop();
+  });
+});
+
+describe('apply', () => {
+  test('hanya jalan saat ada tombol perbaikan; selain itu not-needed', async () => {
+    const t = setup();
+    t.queue(OK);
+    await t.svc.check();
+    const r = await t.svc.apply();
+    expect(r.result).toEqual({ ok: false, reason: 'not-needed' });
+    expect(t.applyIp).not.toHaveBeenCalled();
+  });
+
+  test('sebelum pembacaan pertama (checking) = not-needed', async () => {
+    const t = setup();
+    expect((await t.svc.apply()).result).toEqual({ ok: false, reason: 'not-needed' });
+  });
+
+  test('ping dijawab = conflict tanpa memanggil applyIp', async () => {
+    const t = setup();
+    t.queue(NEEDS_ADD, NEEDS_ADD);
+    await t.svc.check();
+    t.ping.mockResolvedValueOnce(true);
+    const r = await t.svc.apply();
+    expect(t.ping).toHaveBeenCalledWith('10.3.1.50');
+    expect(t.applyIp).not.toHaveBeenCalled();
+    expect(r.result).toEqual({ ok: false, reason: 'conflict' });
+    expect(r.status.verdict.kind).toBe('conflict');
+    expect(r.status.verdict.fix).toBeNull();
+    expect(r.status.held).not.toBeNull();
+  });
+
+  test('conflict hasil ping bertahan lewat pemeriksaan berkala, hilang pada pemeriksaan manual', async () => {
+    const t = setup({ periodMs: 1000 });
+    t.queue(NEEDS_ADD, NEEDS_ADD, NEEDS_ADD, NEEDS_ADD);
+    await t.svc.check();
+    t.ping.mockResolvedValueOnce(true);
+    await t.svc.apply();
+    t.svc.start();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(t.svc.status().verdict.kind).toBe('conflict');
+    t.svc.stop();
+    const manual = await t.svc.check();
+    expect(manual.verdict.kind).toBe('needs-fix');
+    expect(manual.verdict.fix).toBe('add');
+  });
+
+  test('sukses: applyIp dipanggil dengan adapter dan angka bundel, lalu dibaca ulang jadi ok', async () => {
+    const t = setup();
+    t.queue(NEEDS_ADD, OK);
+    await t.svc.check();
+    const r = await t.svc.apply();
+    expect(t.applyIp).toHaveBeenCalledTimes(1);
+    expect(t.applyIp).toHaveBeenCalledWith({
+      ip: '10.3.1.50',
+      prefixLength: 24,
+      interfaceIndex: 12,
+      mac: 'AA-BB-CC-00-00-01',
+      mode: 'add',
+    });
+    expect(r.result).toEqual({ ok: true });
+    expect(r.status.verdict.kind).toBe('ok');
+    expect(r.status.held).toBeNull();
+    expect(r.status.busy).toBe(false);
+  });
+
+  test('fix-prefix: mode fix-prefix dan tanpa ping (alamat itu milik sendiri)', async () => {
+    const t = setup();
+    t.queue(snap(eth([addr('10.3.1.50', { prefixLength: 16 })])), OK);
+    await t.svc.check();
+    const r = await t.svc.apply();
+    expect(t.ping).not.toHaveBeenCalled();
+    expect(t.applyIp).toHaveBeenCalledWith(expect.objectContaining({ mode: 'fix-prefix' }));
+    expect(r.status.verdict.kind).toBe('ok');
+  });
+
+  test.each(['cancelled', 'conflict', 'failed'] as const)(
+    '%s: verdict dibaca ulang dan hasil dikembalikan',
+    async (reason) => {
+      const t = setup();
+      t.queue(NEEDS_ADD, NEEDS_ADD);
+      await t.svc.check();
+      t.applyIp.mockResolvedValueOnce({ ok: false, reason });
+      const r = await t.svc.apply();
+      expect(r.result).toEqual({ ok: false, reason });
+      expect(t.readNetwork).toHaveBeenCalledTimes(2);
+      expect(r.status.verdict.kind).toBe('needs-fix');
+    },
+  );
+
+  test('applyIp melempar = failed', async () => {
+    const t = setup();
+    t.queue(NEEDS_ADD, NEEDS_ADD);
+    await t.svc.check();
+    t.applyIp.mockRejectedValueOnce(new Error('boom'));
+    expect((await t.svc.apply()).result).toEqual({ ok: false, reason: 'failed' });
+  });
+
+  test('apply() saat busy = busy; status menandai busy selama apply', async () => {
+    const t = setup();
+    t.queue(NEEDS_ADD, OK);
+    await t.svc.check();
+    const gate = defer<ApplyResult>();
+    t.applyIp.mockReturnValueOnce(gate.promise);
+    const first = t.svc.apply();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(t.svc.status().busy).toBe(true);
+    const second = await t.svc.apply();
+    expect(second.result).toEqual({ ok: false, reason: 'busy' });
+    expect(t.applyIp).toHaveBeenCalledTimes(1);
+    gate.resolve({ ok: true });
+    await first;
+    expect(t.svc.status().busy).toBe(false);
+  });
+
+  test('check() saat apply berjalan tidak membaca (apply membaca ulang sendiri)', async () => {
+    const t = setup();
+    t.queue(NEEDS_ADD, OK);
+    await t.svc.check();
+    const gate = defer<ApplyResult>();
+    t.applyIp.mockReturnValueOnce(gate.promise);
+    const applying = t.svc.apply();
+    await vi.advanceTimersByTimeAsync(0);
+    await t.svc.check();
+    expect(t.readNetwork).toHaveBeenCalledTimes(1);
+    gate.resolve({ ok: true });
+    await applying;
+    expect(t.readNetwork).toHaveBeenCalledTimes(2);
+  });
+
+  test('pemeriksaan berkala tidak berjalan selama apply', async () => {
+    const t = setup({ periodMs: 1000 });
+    t.queue(NEEDS_ADD, OK);
+    t.svc.start();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(t.svc.status().verdict.kind).toBe('needs-fix');
+    const gate = defer<ApplyResult>();
+    t.applyIp.mockReturnValueOnce(gate.promise);
+    const applying = t.svc.apply();
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(t.readNetwork).toHaveBeenCalledTimes(1);
+    gate.resolve({ ok: true });
+    await applying;
+    expect(t.readNetwork).toHaveBeenCalledTimes(2);
+    t.svc.stop();
+  });
+
+  test('bundel berganti saat apply jalan: diperiksa ulang setelahnya dengan angka baru', async () => {
+    const t = setup();
+    t.queue(NEEDS_ADD, snap(eth([addr('10.3.1.50')])));
+    await t.svc.check();
+    const gate = defer<ApplyResult>();
+    t.applyIp.mockReturnValueOnce(gate.promise);
+    const applying = t.svc.apply();
+    await vi.advanceTimersByTimeAsync(0);
+    t.setExpected({ computerIp: '10.9.0.50', prefixLength: 24, routerIp: '10.9.0.1' });
+    t.svc.bundleChanged();
+    expect(t.readNetwork).toHaveBeenCalledTimes(1);
+    gate.resolve({ ok: true });
+    const r = await applying;
+    expect(t.readNetwork).toHaveBeenCalledTimes(2);
+    expect(r.status.verdict.kind).toBe('needs-fix');
+    expect(r.status.expected?.computerIp).toBe('10.9.0.50');
+  });
+
+  test('apply menunggu pembacaan yang sedang berjalan agar keputusan memakai data segar', async () => {
+    const t = setup();
+    const gate = defer<NetworkSnapshot>();
+    t.queue(() => gate.promise, OK);
+    const checking = t.svc.check();
+    const applying = t.svc.apply();
+    gate.resolve(OK);
+    await checking;
+    const r = await applying;
+    expect(r.result).toEqual({ ok: false, reason: 'not-needed' });
+    expect(t.applyIp).not.toHaveBeenCalled();
+  });
+});
+
+describe('setAdapter', () => {
+  const two = snap(
+    eth([addr('10.3.1.50')]),
+    eth([], { mac: 'AA-BB-CC-00-00-02', name: 'Ethernet 2', index: 13 }),
+  );
+
+  test('menyimpan MAC ke pengaturan dan memeriksa ulang', async () => {
+    const t = setup();
+    t.queue(two, two);
+    expect((await t.svc.check()).verdict.kind).toBe('choose-adapter');
+    const s = await t.svc.setAdapter('AA-BB-CC-00-00-01');
+    expect(t.settings().ethernetAdapterMac).toBe('AA-BB-CC-00-00-01');
+    expect(t.readNetwork).toHaveBeenCalledTimes(2);
+    expect(s.verdict.kind).toBe('ok');
+  });
+
+  test('MAC huruf kecil dinormalisasi; MAC tak sah diabaikan; null menghapus pilihan', async () => {
+    const t = setup();
+    t.queue(two, two, two);
+    await t.svc.check();
+    await t.svc.setAdapter('aa:bb:cc:00:00:02');
+    expect(t.settings().ethernetAdapterMac).toBe('AA-BB-CC-00-00-02');
+    await t.svc.setAdapter('zz');
+    expect(t.settings().ethernetAdapterMac).toBe('AA-BB-CC-00-00-02');
+    const s = await t.svc.setAdapter(null);
+    expect(t.settings().ethernetAdapterMac).toBeNull();
+    expect(s.verdict.kind).toBe('choose-adapter');
+  });
+});
+
+describe('pintasan', () => {
+  test('hanya berlaku saat unavailable dan melepas penahan', async () => {
+    const t = setup();
+    t.queue(new Error('diblokir'));
+    await t.svc.check();
+    expect(t.svc.heldReason()).not.toBeNull();
+    const s = t.svc.bypass();
+    expect(s.bypassed).toBe(true);
+    expect(s.held).toBeNull();
+    expect(t.svc.heldReason()).toBeNull();
+  });
+
+  test('di verdict lain bypass() tidak mengubah held', async () => {
+    const t = setup();
+    t.queue(NEEDS_ADD);
+    await t.svc.check();
+    const before = t.svc.status().held;
+    const s = t.svc.bypass();
+    expect(s.bypassed).toBe(false);
+    expect(s.held).toBe(before);
+    expect(before).not.toBeNull();
+  });
+
+  test('tak berlaku saat checking', () => {
+    const t = setup();
+    expect(t.svc.bypass().held).not.toBeNull();
+  });
+
+  test('dibuang saat pembacaan sukses berikutnya, jadi verdict ketidakcocokan menahan lagi', async () => {
+    const t = setup();
+    t.queue(new Error('diblokir'), NEEDS_ADD);
+    await t.svc.check();
+    t.svc.bypass();
+    expect(t.svc.heldReason()).toBeNull();
+    const s = await t.svc.check();
+    expect(s.verdict.kind).toBe('needs-fix');
+    expect(s.bypassed).toBe(false);
+    expect(s.held).not.toBeNull();
+    // Gagal lagi sesudahnya: snapshot lama tetap dipakai, pintasan tak hidup lagi.
+    t.queue(new Error('gagal lagi'));
+    expect((await t.svc.check()).held).not.toBeNull();
+  });
+
+  test('pintasan hilang dari status saat verdict bukan unavailable', async () => {
+    const t = setup();
+    t.queue(new Error('diblokir'));
+    await t.svc.check();
+    t.svc.bypass();
+    t.setExpected(null);
+    expect(t.svc.status().bypassed).toBe(false);
+  });
+});
+
+describe('onChange', () => {
+  test('hanya saat status berubah, bukan saat pembacaan hasilnya sama', async () => {
+    const t = setup();
+    t.queue(OK, OK, NEEDS_ADD);
+    await t.svc.check();
+    const afterFirst = t.events.length;
+    expect(afterFirst).toBeGreaterThan(0);
+    expect(t.events.at(-1)?.verdict.kind).toBe('ok');
+    await t.svc.check();
+    expect(t.events.length).toBe(afterFirst);
+    await t.svc.check();
+    expect(t.events.length).toBe(afterFirst + 1);
+    expect(t.events.at(-1)?.verdict.kind).toBe('needs-fix');
+  });
+
+  test('berhenti mendengar setelah unsubscribe; pendengar yang melempar tak mengganggu', async () => {
+    const t = setup();
+    const received: NetworkStatus[] = [];
+    const off = t.svc.onChange((s) => received.push(s));
+    t.svc.onChange(() => {
+      throw new Error('buruk');
+    });
+    t.queue(OK, NEEDS_ADD);
+    await t.svc.check();
+    const n = received.length;
+    expect(n).toBeGreaterThan(0);
+    off();
+    await t.svc.check();
+    expect(received.length).toBe(n);
+  });
+});
+
+describe('planText', () => {
+  test('terisi hanya saat ada tombol perbaikan, memuat angka dan peringatan UAC', async () => {
+    const t = setup();
+    t.queue(NEEDS_ADD, OK);
+    const s = await t.svc.check();
+    expect(s.planText).toContain('10.3.1.50/24');
+    expect(s.planText).toContain('Ethernet');
+    expect(s.planText).toContain('Alamat lain tidak diubah');
+    expect(s.planText).toContain('administrator');
+    expect((await t.svc.check()).planText).toBeNull();
+  });
+});
