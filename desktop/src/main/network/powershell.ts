@@ -11,7 +11,8 @@ export type PowerShellRunner = (script: string, opts: { timeoutMs: number }) => 
 
 /**
  * Jalur absolut `powershell.exe` bawaan Windows (tiru `auth/login-window.ts`): tak dicari lewat PATH atau folder kerja, jadi
- * program bernama sama di tempat yang dapat ditulis pengguna tak ikut terjalan.
+ * program bernama sama di tempat yang dapat ditulis pengguna tak ikut terjalan. Hanya untuk proses TAK berhak admin (proses
+ * utama Electron); di dalam skrip PowerShell (terutama yang naik hak) jalurnya diambil dari `[Environment]::SystemDirectory`.
  */
 export function powershellPath(env: NodeJS.ProcessEnv = process.env): string {
   return `${env.SystemRoot ?? 'C:\\Windows'}\\System32\\WindowsPowerShell\\v1.0\\powershell.exe`;
@@ -20,11 +21,14 @@ export function powershellPath(env: NodeJS.ProcessEnv = process.env): string {
 /**
  * Awal skrip yang mengunci modul jaringan ke System32 SEBELUM cmdlet apa pun dipanggil: `PSModulePath` hanya menunjuk modul
  * sistem (bukan ditambah ke yang ada, yang dapat memuat folder tulis-pengguna) dan modul diimpor dari jalur absolutnya.
- * Gagal mengimpor = kode keluar 4. Tanpa tanda kutip ganda dan tanpa baris baru; dipakai skrip baca dan skrip admin.
+ * Folder sistem diambil dari API Windows (`[Environment]::SystemDirectory`), bukan dari variabel lingkungan yang dapat
+ * dibelokkan. Gagal mengimpor = kode keluar 4. Tanpa tanda kutip ganda dan tanpa baris baru; dipakai skrip baca dan skrip
+ * admin. Menyetel variabel `$sd`; skrip pemakai tidak boleh memakai nama itu untuk hal lain.
  */
 export const MODULE_PRELUDE = [
-  "$env:PSModulePath=$env:SystemRoot+'\\System32\\WindowsPowerShell\\v1.0\\Modules'",
-  "try{Import-Module ($env:SystemRoot+'\\System32\\WindowsPowerShell\\v1.0\\Modules\\NetAdapter\\NetAdapter.psd1') -ErrorAction Stop;Import-Module ($env:SystemRoot+'\\System32\\WindowsPowerShell\\v1.0\\Modules\\NetTCPIP\\NetTCPIP.psd1') -ErrorAction Stop}catch{exit 4}",
+  '$sd=[Environment]::SystemDirectory',
+  "$env:PSModulePath=$sd+'\\WindowsPowerShell\\v1.0\\Modules'",
+  "try{Import-Module ($sd+'\\WindowsPowerShell\\v1.0\\Modules\\NetAdapter\\NetAdapter.psd1') -ErrorAction Stop;Import-Module ($sd+'\\WindowsPowerShell\\v1.0\\Modules\\NetTCPIP\\NetTCPIP.psd1') -ErrorAction Stop}catch{exit 4}",
 ].join(';');
 
 export const defaultRunner: PowerShellRunner = (script, { timeoutMs }) =>

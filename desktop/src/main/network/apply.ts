@@ -71,7 +71,8 @@ export function buildAdminScript(a: ApplyArgs): string {
     '$o=Get-NetIPAddress -InterfaceIndex $i -IPAddress $ip -AddressFamily IPv4 -ErrorAction SilentlyContinue',
     '$old=0;if($o){$old=$o.PrefixLength}',
     'if($f){if(-not $o){exit 3};Set-NetIPAddress -InterfaceIndex $i -IPAddress $ip -PrefixLength $n|Out-Null}',
-    'else{if($o){exit 4};New-NetIPAddress -InterfaceIndex $i -IPAddress $ip -PrefixLength $n|Out-Null}',
+    // Mode add idempoten: alamat sudah ada dengan awalan sama = sudah beres (keluar 0); awalan lain tidak ditimpa di sini.
+    'else{if($o){if($o.PrefixLength -eq $n){exit 0}else{exit 4}}else{New-NetIPAddress -InterfaceIndex $i -IPAddress $ip -PrefixLength $n|Out-Null}}',
     'for($t=0;$t -lt 12;$t++){',
     '$s=[string](Get-NetIPAddress -InterfaceIndex $i -IPAddress $ip -AddressFamily IPv4).AddressState',
     "if($s -eq 'Duplicate'){if($f){Set-NetIPAddress -InterfaceIndex $i -IPAddress $ip -PrefixLength $old|Out-Null}else{Remove-NetIPAddress -InterfaceIndex $i -IPAddress $ip -Confirm:$false};exit 5}",
@@ -83,14 +84,25 @@ export function buildAdminScript(a: ApplyArgs): string {
 }
 
 /**
- * Perintah luar (tanpa hak admin) yang memunculkan satu UAC dan menjalankan skrip admin lewat `-EncodedCommand`.
- * Penolakan UAC (galat Win32 1223 dari `Start-Process`) = kode keluar 9; kegagalan lain menjalankan = 4.
+ * Perintah luar (tanpa hak admin) yang memunculkan satu UAC dan menjalankan skrip admin lewat `-EncodedCommand`. Memakai
+ * `Process.Start` dengan `ProcessStartInfo` (Verb runas, UseShellExecute) alih-alih `Start-Process`: galat penolakan UAC
+ * (Win32 1223) terbaca lewat `NativeErrorCode`, tak bergantung bahasa Windows. Karena dipanggil sebagai metode, PowerShell
+ * membungkusnya di `MethodInvocationException`, jadi kode dibaca dari `InnerException` juga (cadangan terakhir: teks
+ * pesan). 1223 = kode keluar 9 (dibatalkan), kegagalan lain menjalankan = 4. Folder sistem dari API Windows, bukan
+ * variabel lingkungan.
  */
 export function buildElevatedCommand(a: ApplyArgs): string {
   const encoded = encodeCommand(buildAdminScript(a));
   return [
     "$ErrorActionPreference='Stop'",
-    `try{$p=Start-Process -FilePath ($env:SystemRoot+'\\System32\\WindowsPowerShell\\v1.0\\powershell.exe') -Verb RunAs -Wait -PassThru -WindowStyle Hidden -ArgumentList @('-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-EncodedCommand','${encoded}') -ErrorAction Stop}catch{$x=$_.Exception;if($x.NativeErrorCode -eq 1223 -or $x.InnerException.NativeErrorCode -eq 1223 -or $x.Message -match 'canceled by the user|dibatalkan'){exit ${EXIT.cancelled}};exit ${EXIT.failed}}`,
+    '$sd=[Environment]::SystemDirectory',
+    '$si=New-Object Diagnostics.ProcessStartInfo',
+    "$si.FileName=$sd+'\\WindowsPowerShell\\v1.0\\powershell.exe'",
+    `$si.Arguments='-NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand ${encoded}'`,
+    "$si.Verb='runas'",
+    '$si.UseShellExecute=$true',
+    "$si.WindowStyle='Hidden'",
+    `try{$p=[Diagnostics.Process]::Start($si);if($null -eq $p){exit ${EXIT.failed}};$p.WaitForExit()}catch{$x=$_.Exception;if($x.NativeErrorCode -eq 1223 -or $x.InnerException.NativeErrorCode -eq 1223 -or $x.Message -match 'canceled by the user|dibatalkan'){exit ${EXIT.cancelled}};exit ${EXIT.failed}}`,
     'exit $p.ExitCode',
   ].join(';');
 }

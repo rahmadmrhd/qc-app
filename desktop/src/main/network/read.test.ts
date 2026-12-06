@@ -117,6 +117,10 @@ describe('readNetwork', () => {
   });
 
   test('modul jaringan diimpor dari System32 SEBELUM cmdlet jaringan apa pun, dengan PSModulePath dikunci', () => {
+    expect(READ_SCRIPT.indexOf('$sd=[Environment]::SystemDirectory')).toBeLessThan(
+      READ_SCRIPT.indexOf('$env:PSModulePath='),
+    );
+    expect(READ_SCRIPT).not.toMatch(/SystemRoot|windir/i);
     const psModulePath = READ_SCRIPT.indexOf('$env:PSModulePath=');
     const firstImport = READ_SCRIPT.indexOf('Import-Module');
     const firstCmdlet = READ_SCRIPT.search(/(Get|Set|New|Remove)-Net/);

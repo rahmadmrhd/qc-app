@@ -1,3 +1,4 @@
+import { execFile } from 'node:child_process';
 import { describe, expect, test } from 'vitest';
 import {
   type ApplyArgs,
@@ -7,7 +8,7 @@ import {
   EXIT,
   validateApplyArgs,
 } from './apply';
-import type { PowerShellRunner } from './powershell';
+import { type PowerShellRunner, powershellPath } from './powershell';
 
 const OK: ApplyArgs = {
   ip: '10.3.1.50',
@@ -136,24 +137,35 @@ describe('skrip', () => {
 
   test('modul jaringan diimpor dari System32 SEBELUM cmdlet jaringan apa pun, dengan PSModulePath dikunci', () => {
     for (const script of [buildAdminScript(OK), buildAdminScript({ ...OK, mode: 'fix-prefix' })]) {
+      const sd = script.indexOf('$sd=[Environment]::SystemDirectory');
       const psModulePath = script.indexOf('$env:PSModulePath=');
       const firstImport = script.indexOf('Import-Module');
       const firstCmdlet = script.search(/(Get|Set|New|Remove)-Net/);
-      expect(psModulePath).toBeGreaterThanOrEqual(0);
+      expect(sd).toBeGreaterThanOrEqual(0);
+      expect(sd).toBeLessThan(psModulePath);
       expect(psModulePath).toBeLessThan(firstImport);
       expect(firstImport).toBeLessThan(firstCmdlet);
-      expect(script).toContain(
-        '\\System32\\WindowsPowerShell\\v1.0\\Modules\\NetAdapter\\NetAdapter.psd1',
-      );
-      expect(script).toContain(
-        '\\System32\\WindowsPowerShell\\v1.0\\Modules\\NetTCPIP\\NetTCPIP.psd1',
-      );
+      expect(script).toContain('\\WindowsPowerShell\\v1.0\\Modules\\NetAdapter\\NetAdapter.psd1');
+      expect(script).toContain('\\WindowsPowerShell\\v1.0\\Modules\\NetTCPIP\\NetTCPIP.psd1');
+      // Tidak membaca variabel lingkungan yang dapat dibelokkan: jalur sistem dari API Windows.
+      expect(script).not.toMatch(/SystemRoot|windir/i);
       // PSModulePath hanya menunjuk folder modul sistem, bukan ditambah ke yang ada.
       expect(script).not.toMatch(/PSModulePath=[^\n]*\$env:PSModulePath/);
       // Gagal mengimpor = kode keluar 4 sebelum menyentuh adapter.
       const importBlock = script.slice(firstImport, script.indexOf('\n', firstImport));
       expect(importBlock).toContain('exit 4');
     }
+  });
+
+  test('mode add idempoten: alamat sudah ada dengan awalan sama = keluar 0; awalan lain = 4', () => {
+    const script = buildAdminScript(OK);
+    const branch = script.slice(script.indexOf('else{if($o){'));
+    expect(branch).toMatch(
+      /^else\{if\(\$o\)\{if\(\$o\.PrefixLength -eq \$n\)\{exit 0\}else\{exit 4\}\}/,
+    );
+    // Penambahan baru tetap lewat New-NetIPAddress (tanpa gateway); awalan lain tidak ditimpa diam-diam di mode add.
+    expect(branch).toContain('New-NetIPAddress');
+    expect(branch.slice(0, branch.indexOf('New-NetIPAddress'))).not.toContain('Set-NetIPAddress');
   });
 
   test('mode fix-prefix memakai Set-NetIPAddress di tempat', () => {
@@ -165,19 +177,78 @@ describe('skrip', () => {
     expect(() => buildAdminScript({ ...OK, ip: '1.2.3.4; calc' })).toThrow();
   });
 
-  test('pembungkus: -Verb RunAs dan -EncodedCommand, bukan -File; sandi skrip dapat didekode', () => {
+  test('pembungkus: ProcessStartInfo runas dengan WaitForExit, EncodedCommand, bukan -File; skrip dapat didekode', () => {
     const outer = buildElevatedCommand(OK);
-    expect(outer).toContain('-Verb RunAs');
-    expect(outer).toContain('-EncodedCommand');
+    expect(outer).toContain('New-Object Diagnostics.ProcessStartInfo');
+    expect(outer).toContain("$si.Verb='runas'");
+    expect(outer).toContain('$si.UseShellExecute=$true');
+    expect(outer).toContain('WaitForExit()');
+    expect(outer).toContain('exit $p.ExitCode');
     expect(outer).not.toMatch(/-File(?![A-Za-z])/);
+    expect(outer).not.toContain('Start-Process');
     expect(outer).not.toContain('"');
-    expect(outer).toContain(`exit ${EXIT.cancelled}`);
-    // powershell.exe berhak admin dijalankan dari jalur absolut System32, bukan dicari lewat PATH.
-    expect(outer).toContain('\\System32\\WindowsPowerShell\\v1.0\\powershell.exe');
-    expect(outer).not.toMatch(/-FilePath powershell\.exe/);
-    const encoded = /'-EncodedCommand','([A-Za-z0-9+/=]+)'/.exec(outer)?.[1] ?? '';
+    // powershell.exe berhak admin dari jalur absolut System32 (API Windows, bukan variabel lingkungan), bukan lewat PATH.
+    expect(outer).toContain('$sd=[Environment]::SystemDirectory');
+    expect(outer).toContain("$si.FileName=$sd+'\\WindowsPowerShell\\v1.0\\powershell.exe'");
+    expect(outer).not.toMatch(/SystemRoot|windir/i);
+    const encoded = /-EncodedCommand ([A-Za-z0-9+/=]+)'/.exec(outer)?.[1] ?? '';
     expect(Buffer.from(encoded, 'base64').toString('utf16le')).toBe(buildAdminScript(OK));
     // Skrip admin tak pernah muncul polos di perintah luar.
     expect(outer).not.toContain('New-NetIPAddress');
   });
+
+  test('UAC ditolak: peta NativeErrorCode 1223 -> 9 (juga lewat InnerException), selain itu 4', () => {
+    const outer = buildElevatedCommand(OK);
+    const catchBlock = outer.slice(outer.indexOf('catch{'), outer.indexOf('exit $p.ExitCode'));
+    expect(catchBlock).toContain('$x.NativeErrorCode -eq 1223');
+    // Process.Start dipanggil sebagai metode: PowerShell membungkus Win32Exception di MethodInvocationException.
+    expect(catchBlock).toContain('$x.InnerException.NativeErrorCode -eq 1223');
+    expect(catchBlock).toContain(`exit ${EXIT.cancelled}`);
+    expect(catchBlock.lastIndexOf(`exit ${EXIT.failed}`)).toBeGreaterThan(
+      catchBlock.indexOf('exit 9'),
+    );
+  });
+
+  // Menjalankan pembungkus NYATA di PowerShell dengan pemanggilan Process.Start diganti pelempar galat: tanpa UAC dan tanpa
+  // skrip admin. Penjaga di bawah memastikan penggantian benar-benar terjadi (kalau tidak, UAC sungguhan akan muncul).
+  const START = '$p=[Diagnostics.Process]::Start($si)';
+  const runWrapper = (replacement: string): Promise<number> => {
+    const outer = buildElevatedCommand(OK);
+    if (!outer.includes(START)) throw new Error('titik penggantian tak ditemukan');
+    const script = outer.replace(START, replacement);
+    if (script.includes('Process]::Start($si)') && !script.includes('qc-tidak-ada')) {
+      throw new Error('pemanggilan nyata masih ada');
+    }
+    return new Promise((resolve) => {
+      execFile(
+        powershellPath(),
+        ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', script],
+        { windowsHide: true, timeout: 30_000 },
+        (error) => resolve(error ? Number((error as { code?: unknown }).code) : 0),
+      );
+    });
+  };
+  const onWindows = process.platform === 'win32';
+
+  test.skipIf(!onWindows)('PowerShell nyata: Win32Exception 1223 = 9 (dibatalkan)', async () => {
+    expect(await runWrapper('throw (New-Object ComponentModel.Win32Exception 1223)')).toBe(
+      EXIT.cancelled,
+    );
+  });
+
+  test.skipIf(!onWindows)('PowerShell nyata: Win32Exception lain = 4 (gagal)', async () => {
+    expect(await runWrapper('throw (New-Object ComponentModel.Win32Exception 2)')).toBe(
+      EXIT.failed,
+    );
+  });
+
+  test.skipIf(!onWindows)(
+    'PowerShell nyata: berkas tak ada lewat Process.Start (galat terbungkus) = 4, bukan 9',
+    async () => {
+      const code = await runWrapper(
+        "$si.FileName='C:\\qc-tidak-ada\\x.exe';$si.Arguments='';$p=[Diagnostics.Process]::Start($si)",
+      );
+      expect(code).toBe(EXIT.failed);
+    },
+  );
 });
