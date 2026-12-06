@@ -75,6 +75,8 @@ export interface NetworkApplyRequest {
   /** MAC bentuk Windows (`AA-BB-CC-DD-EE-FF`, huruf besar) adapter yang dikonfirmasi. */
   adapterMac: string;
   computerIp: string;
+  /** Panjang awalan bundel yang dibaca operator (1-32); berubah di bundel = konfirmasi basi (keputusan 37). */
+  prefixLength: number;
 }
 
 export interface NetworkVerdict {

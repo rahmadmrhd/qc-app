@@ -44,6 +44,7 @@ const req = (fix: NetworkFix, over: Partial<NetworkApplyRequest> = {}): NetworkA
   fix,
   adapterMac: 'AA-BB-CC-00-00-01',
   computerIp: '10.3.1.50',
+  prefixLength: 24,
   ...over,
 });
 
@@ -765,6 +766,36 @@ describe('apply: konfirmasi terikat ke adapter dan alamat (keputusan 36)', () =>
     const r = await t.svc.apply(req('add', { computerIp: '10.9.0.50' }));
     expect(r.result).toEqual({ ok: false, reason: 'stale' });
     expect(t.applyIp).not.toHaveBeenCalled();
+  });
+
+  test('keputusan 37: prefixLength berbeda dari yang dikonfirmasi = stale tanpa UAC dan tanpa ping', async () => {
+    const t = setup();
+    t.queue(NEEDS_ADD);
+    await t.svc.check();
+    const r = await t.svc.apply(req('add', { prefixLength: 16 }));
+    expect(r.result).toEqual({ ok: false, reason: 'stale' });
+    expect(t.applyIp).not.toHaveBeenCalled();
+    expect(t.ping).not.toHaveBeenCalled();
+  });
+
+  test('keputusan 37: bundel berganti /24 -> /16 dengan IP sama sesudah dikonfirmasi = stale', async () => {
+    const t = setup();
+    t.queue(NEEDS_ADD, NEEDS_ADD);
+    await t.svc.check();
+    t.setExpected({ computerIp: '10.3.1.50', prefixLength: 16, routerIp: '10.3.1.1' });
+    const r = await t.svc.apply(req('add'));
+    expect(r.result).toEqual({ ok: false, reason: 'stale' });
+    expect(t.applyIp).not.toHaveBeenCalled();
+  });
+
+  test('keputusan 37: DHCP dengan prefixLength berbeda = stale setelah pembacaan segar, tanpa UAC', async () => {
+    const t = setup();
+    t.queue(snap(eth([], { dhcp: true })), snap(eth([], { dhcp: true })));
+    await t.svc.check();
+    const r = await t.svc.apply(req('disable-dhcp', { prefixLength: 16 }));
+    expect(r.result).toEqual({ ok: false, reason: 'stale' });
+    expect(t.applyIp).not.toHaveBeenCalled();
+    expect(t.ping).not.toHaveBeenCalled();
   });
 
   test('bundel berganti SESUDAH dikonfirmasi: expected() baru berbeda = stale', async () => {

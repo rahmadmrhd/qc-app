@@ -1068,6 +1068,7 @@ describe('kanal network (jembatan v14)', () => {
       fix: 'disable-dhcp',
       adapterMac: 'AA-BB-CC-00-00-01',
       computerIp: '10.3.1.50',
+      prefixLength: 24,
     };
     const res = (await call(BRIDGE_CHANNELS.networkApply, confirmed)) as {
       result: { ok: boolean };
@@ -1084,8 +1085,24 @@ describe('kanal network (jembatan v14)', () => {
     await expect(call(BRIDGE_CHANNELS.networkApply, { ip: '1.2.3.4' })).rejects.toThrow();
     await expect(call(BRIDGE_CHANNELS.networkApply)).rejects.toThrow();
     await expect(call(BRIDGE_CHANNELS.networkApply, 'add')).rejects.toThrow();
+    // Keputusan 37: tanpa prefixLength atau di luar 1-32 ditolak sebelum menyentuh layanan.
+    for (const prefixLength of [undefined, 0, 33, 24.5, '24']) {
+      await expect(
+        call(BRIDGE_CHANNELS.networkApply, {
+          fix: 'add',
+          adapterMac: 'AA-BB-CC-00-00-01',
+          computerIp: '10.3.1.50',
+          prefixLength,
+        }),
+      ).rejects.toThrow();
+    }
     await expect(
-      call(BRIDGE_CHANNELS.networkApply, { fix: 'add', adapterMac: 'zz', computerIp: '10.3.1.50' }),
+      call(BRIDGE_CHANNELS.networkApply, {
+        fix: 'add',
+        adapterMac: 'zz',
+        computerIp: '10.3.1.50',
+        prefixLength: 24,
+      }),
     ).rejects.toThrow();
     await expect(
       call(BRIDGE_CHANNELS.networkApply, { fix: 'add', adapterMac: 'AA-BB-CC-00-00-01' }),
@@ -1095,6 +1112,7 @@ describe('kanal network (jembatan v14)', () => {
         fix: 'add',
         adapterMac: 'AA-BB-CC-00-00-01',
         computerIp: '10.3.1.50',
+        prefixLength: 24,
         lain: 1,
       }),
     ).rejects.toThrow();

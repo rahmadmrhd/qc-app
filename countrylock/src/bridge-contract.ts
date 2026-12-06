@@ -203,7 +203,7 @@ export interface QcBridge {
   };
   /**
    * Jembatan v14 (`NETWORK_BRIDGE_VERSION`): jaringan komputer. Status dimiliki proses utama; `apply` hanya dipanggil
-   * dari tombol (satu UAC) dan membawa fix, adapter, dan alamat yang dikonfirmasi operator; yang ditambahkan selalu IP bundel di adapter terpilih. `bypass`
+   * dari tombol (satu UAC) dan membawa fix, adapter, alamat, dan awalan yang dikonfirmasi operator; yang ditambahkan selalu IP bundel di adapter terpilih. `bypass`
    * hanya berlaku saat verdict `unavailable`.
    */
   network: {
@@ -420,7 +420,7 @@ const NetworkFixSchema = z.enum(['add', 'fix-prefix', 'disable-dhcp']);
 /** MAC adapter bentuk Windows (`AA-BB-CC-DD-EE-FF`, huruf besar); disimpan apa adanya di pengaturan. */
 const WindowsMacSchema = z.string().regex(/^[0-9A-F]{2}(-[0-9A-F]{2}){5}$/);
 
-/** Konfirmasi perbaikan (keputusan 36): objek ketat, tepat tiga bidang. */
+/** Konfirmasi perbaikan (keputusan 36 dan 37): objek ketat, tepat empat bidang. */
 const NetworkApplyRequestSchema = z.strictObject({
   fix: NetworkFixSchema,
   adapterMac: WindowsMacSchema,
@@ -428,6 +428,7 @@ const NetworkApplyRequestSchema = z.strictObject({
     .string()
     .max(15)
     .refine((v) => isIpv4(v), 'IP komputer harus alamat IPv4'),
+  prefixLength: z.number().int().min(1).max(32),
 });
 
 /** IPv4 ketat atau kosong (kosong = tak ada IP yang dikecualikan); nama host tidak diterima. */

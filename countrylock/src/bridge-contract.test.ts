@@ -596,7 +596,12 @@ describe('kanal network (jembatan v14)', () => {
   });
 
   test('networkApply membawa SATU objek ketat {fix, adapterMac, computerIp} yang dikonfirmasi operator (keputusan 36)', () => {
-    const ok = { fix: 'disable-dhcp', adapterMac: 'AA-BB-CC-00-00-01', computerIp: '10.3.1.50' };
+    const ok = {
+      fix: 'disable-dhcp',
+      adapterMac: 'AA-BB-CC-00-00-01',
+      computerIp: '10.3.1.50',
+      prefixLength: 24,
+    };
     const parse = (...args: unknown[]) => BRIDGE_ARGS.networkApply.safeParse(args).success;
     expect(parse(ok)).toBe(true);
     for (const fix of ['add', 'fix-prefix', 'disable-dhcp'])
@@ -607,7 +612,7 @@ describe('kanal network (jembatan v14)', () => {
     expect(parse(ok, ok)).toBe(false);
     expect(parse(ok, 'x')).toBe(false);
     // Objek tak lengkap atau berlebih.
-    for (const key of ['fix', 'adapterMac', 'computerIp']) {
+    for (const key of ['fix', 'adapterMac', 'computerIp', 'prefixLength']) {
       const rest: Record<string, unknown> = { ...ok };
       delete rest[key];
       expect(parse(rest)).toBe(false);
@@ -625,6 +630,12 @@ describe('kanal network (jembatan v14)', () => {
       "AA-BB-CC-00-00-0'",
     ]) {
       expect(parse({ ...ok, adapterMac })).toBe(false);
+    }
+    // Keputusan 37: prefixLength bilangan bulat 1-32.
+    for (const prefixLength of [1, 8, 16, 24, 32])
+      expect(parse({ ...ok, prefixLength })).toBe(true);
+    for (const prefixLength of [0, 33, -1, 24.5, '24', null, undefined, Number.NaN, {}]) {
+      expect(parse({ ...ok, prefixLength })).toBe(false);
     }
     for (const computerIp of ['10.3.1', '10.3.1.50; calc', 'host.local', '', '01.2.3.4', null]) {
       expect(parse({ ...ok, computerIp })).toBe(false);

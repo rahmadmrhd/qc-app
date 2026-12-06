@@ -23,7 +23,7 @@ export interface NetworkService {
   /** Periksa ulang sekarang (dipanggil renderer: halaman dibuka, jendela fokus, "Periksa lagi"). */
   check(): Promise<NetworkStatus>;
   /**
-   * Menjalankan perbaikan yang DIKONFIRMASI operator: fix, adapter, dan alamat bundel harus sama dengan keadaan saat ini
+   * Menjalankan perbaikan yang DIKONFIRMASI operator: fix, adapter, alamat, dan awalan bundel harus sama dengan keadaan saat ini
    * (untuk DHCP: dari pembacaan segar), kalau tidak = `stale` tanpa UAC dan tanpa ping.
    */
   apply(confirmed: NetworkApplyRequest): Promise<NetworkApplyResponse>;
@@ -221,11 +221,12 @@ export function createNetworkService(deps: NetworkServiceDeps): NetworkService {
         : undefined;
     if (!expected || verdict.fix === null || !adapter) return { reject: 'not-needed' };
     // Yang dikonfirmasi operator harus tepat yang akan dijalankan (I2).
-    // Fix, adapter, DAN alamat bundel harus tepat yang dibaca operator (keputusan 36); satu saja berbeda = stale.
+    // Fix, adapter, alamat, DAN awalan bundel harus tepat yang dibaca operator (keputusan 36 dan 37); satu saja berbeda = stale.
     if (
       verdict.fix !== confirmed.fix ||
       macKey(verdict.adapterMac ?? '') !== macKey(confirmed.adapterMac) ||
-      expected.computerIp !== confirmed.computerIp
+      expected.computerIp !== confirmed.computerIp ||
+      expected.prefixLength !== confirmed.prefixLength
     ) {
       return { reject: 'stale' };
     }

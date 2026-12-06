@@ -6,10 +6,11 @@ import { supportsNetwork, useNetwork } from './use-network';
 
 const confirm = (
   fix: 'add' | 'fix-prefix' | 'disable-dhcp',
-): { fix: typeof fix; adapterMac: string; computerIp: string } => ({
+): { fix: typeof fix; adapterMac: string; computerIp: string; prefixLength: number } => ({
   fix,
   adapterMac: 'AA-BB-CC-00-00-01',
   computerIp: '192.168.1.20',
+  prefixLength: 24,
 });
 
 describe('supportsNetwork', () => {

@@ -63,9 +63,9 @@ function applyResultMessage(result: NetworkApplyOutcome | null): string | null {
   }
 }
 
-/** Kunci keadaan yang dikonfirmasi: fix + adapter + alamat bundel. */
+/** Kunci keadaan yang dikonfirmasi: fix + adapter + alamat + awalan bundel. */
 function requestKey(request: NetworkApplyRequest): string {
-  return `${request.fix}|${request.adapterMac}|${request.computerIp}`;
+  return `${request.fix}|${request.adapterMac}|${request.computerIp}|${request.prefixLength}`;
 }
 
 /** `null` bila tak ada perbaikan yang bisa dijalankan (tanpa fix, adapter, atau alamat bundel). */
@@ -77,6 +77,7 @@ function stateKey(status: NetworkStatus | null): string | null {
     fix: verdict.fix,
     adapterMac: verdict.adapterMac,
     computerIp: status.expected.computerIp,
+    prefixLength: status.expected.prefixLength,
   });
 }
 
@@ -223,6 +224,7 @@ export function NetworkCard({ network }: { network: UseNetwork }) {
                     fix: verdict.fix,
                     adapterMac: verdict.adapterMac,
                     computerIp: status.expected.computerIp,
+                    prefixLength: status.expected.prefixLength,
                   },
                   plan: status.planText ?? verdict.message,
                 });

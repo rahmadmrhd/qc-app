@@ -31,6 +31,7 @@ const CONFIRM = (fix: 'add' | 'fix-prefix' | 'disable-dhcp') => ({
   fix,
   adapterMac: 'AA-BB-CC-00-00-01',
   computerIp: '192.168.1.20',
+  prefixLength: 24,
 });
 
 function network(status: NetworkStatus | null, patch: Partial<UseNetwork> = {}): UseNetwork {
@@ -168,6 +169,18 @@ describe('NetworkCard: konfirmasi terikat ke tindakan (I2)', () => {
     await screen.findByRole('alertdialog');
     const moved = { ...withFix('add'), expected: { computerIp: '10.9.0.50', prefixLength: 24 } };
     rerender(<NetworkCard network={network(moved, { apply })} />);
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+    expect(screen.getByText('Keadaan jaringan berubah, coba lagi.')).toBeInTheDocument();
+    expect(apply).not.toHaveBeenCalled();
+  });
+
+  test('keputusan 37: prefixLength bundel berubah saat dialog terbuka (IP sama): dialog menutup dan pesan tampil', async () => {
+    const apply = vi.fn(async () => undefined);
+    const { rerender } = render(<NetworkCard network={network(withFix('add'), { apply })} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Perbaiki jaringan' }));
+    await screen.findByRole('alertdialog');
+    const wider = { ...withFix('add'), expected: { computerIp: '192.168.1.20', prefixLength: 16 } };
+    rerender(<NetworkCard network={network(wider, { apply })} />);
     await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
     expect(screen.getByText('Keadaan jaringan berubah, coba lagi.')).toBeInTheDocument();
     expect(apply).not.toHaveBeenCalled();
