@@ -15,7 +15,8 @@ export interface DeviceWebView {
   reload(): void;
   setBounds(rect: Rect): void;
   setVisible(visible: boolean): void;
-  destroy(): void;
+  /** Membuang tampilan dan SEMUA keadaan sesinya (penyimpanan, cache HTTP, autentikasi, koneksi); selesai bila tuntas. */
+  destroy(): Promise<void>;
   onEvent(
     cb: (event: { type: 'loading' | 'loaded' | 'failed' | 'gone'; error?: string }) => void,
   ): void;
@@ -42,6 +43,18 @@ export interface DeviceWebHost {
   setVisible(visible: boolean): void;
   status(): DeviceWebStatus;
   closeFor(reason: DeviceWebCloseReason): void;
+  /** Sasaran yang sedang dibuka (null bila tak ada tampilan). */
+  target(): DeviceWebTarget | null;
+  /**
+   * Menilai ulang `deps.blocked` untuk sasaran yang dibuka (inject mulai atau selesai pada perangkat itu): tampilan
+   * disembunyikan oleh proses utama sendiri selama diblokir dan ditampilkan lagi sesudahnya.
+   */
+  refreshBlocked(): void;
+  /**
+   * Snapshot Multi berubah: bila perangkat yang dilihat kini beralamat IP lain, tampilan ditutup. `ipOf` mengembalikan
+   * `null` untuk perangkat yang tak ada di snapshot (tampilan dibiarkan: perangkat mungkin sedang restart).
+   */
+  checkIp(ipOf: (mac: string) => string | null): void;
 }
 
 /** Galat yang dikirim ke renderer: sengaja generik (tanpa URL, kode jaringan, atau isi halaman). */
@@ -54,10 +67,18 @@ const IDLE: DeviceWebStatus = { state: 'idle', host: null, visible: false, error
 
 export function createDeviceWebHost(deps: DeviceWebHostDeps): DeviceWebHost {
   let view: DeviceWebView | null = null;
+  let current: DeviceWebTarget | null = null;
   let status: DeviceWebStatus = IDLE;
   /** Keinginan renderer (bawaan tampil); tampilan baru benar-benar terlihat bila ada kotak yang layak. */
   let wantVisible = true;
   let usable: Rect | null = null;
+  /** Inject berjalan pada perangkat yang dilihat: disembunyikan oleh proses utama, apa pun keinginan renderer. */
+  let held = false;
+  let shown = false;
+  /** Pembuangan tampilan lama berjalan berantai; `open` menunggunya sebelum membuat tampilan baru (tanpa sesi bersama). */
+  let teardown: Promise<void> = Promise.resolve();
+  /** Setiap open/close menaikkan angka ini; open yang tertinggal (ada yang lebih baru) berhenti. */
+  let generation = 0;
 
   function publish(next: Partial<DeviceWebStatus>): void {
     const merged = { ...status, ...next };
@@ -70,25 +91,45 @@ export function createDeviceWebHost(deps: DeviceWebHostDeps): DeviceWebHost {
     if (changed) deps.emit({ ...status });
   }
 
+  /**
+   * Satu-satunya tempat yang menentukan terlihat atau tidak: ada kotak layak, renderer menginginkannya, tidak diblokir
+   * inject, dan halaman tidak gagal (supaya keterangan "tidak menjawab" di HTML terlihat). Fokus kembali ke halaman utama
+   * hanya saat tampilan benar-benar berpindah dari terlihat ke tersembunyi.
+   */
   function applyVisibility(): void {
     if (view === null) return;
-    const show = wantVisible && usable !== null;
+    const show = wantVisible && usable !== null && !held && status.state !== 'failed';
+    const wasShown = shown;
+    shown = show;
     view.setVisible(show);
     publish({ visible: show });
+    if (wasShown && !show) deps.focusMain();
   }
 
   function destroyView(): void {
     const old = view;
     view = null;
+    current = null;
     usable = null;
-    if (old !== null) {
-      old.setVisible(false);
-      old.destroy();
-      deps.focusMain();
-    }
+    held = false;
+    shown = false;
+    if (old === null) return;
+    old.setVisible(false);
+    // `destroy` dipanggil seketika (sinkron); yang berantai hanya penantiannya.
+    const done = (async () => {
+      try {
+        await old.destroy();
+      } catch {
+        // Pembuangan yang gagal tak boleh menahan pembukaan berikutnya.
+      }
+    })();
+    teardown = Promise.all([teardown, done]).then(() => undefined);
+    // Penutupan selalu mengembalikan fokus (tampilan asli mungkin memegangnya).
+    deps.focusMain();
   }
 
   function close(): DeviceWebStatus {
+    generation += 1;
     destroyView();
     publish({ state: 'idle', host: null, visible: false, error: null });
     return { ...status };
@@ -101,13 +142,16 @@ export function createDeviceWebHost(deps: DeviceWebHostDeps): DeviceWebHost {
       switch (event.type) {
         case 'loading':
           publish({ state: 'loading', error: null });
+          applyVisibility();
           break;
         case 'loaded':
           publish({ state: 'loaded', error: null });
+          applyVisibility();
           break;
         case 'failed':
           // Isi galat dari tampilan (kode jaringan, URL) tidak diteruskan.
           publish({ state: 'failed', error: DEVICE_WEB_ERRORS.failed });
+          applyVisibility();
           break;
         case 'gone':
           close();
@@ -118,8 +162,13 @@ export function createDeviceWebHost(deps: DeviceWebHostDeps): DeviceWebHost {
 
   return {
     async open(target) {
-      // Satu tampilan sekaligus: yang lama ditutup dulu, apa pun hasil pembukaan yang baru.
+      // Satu tampilan sekaligus: yang lama dibuang dulu, dan pembuangannya TUNTAS sebelum yang baru dibuat (sesi tak
+      // dipakai bersama antar perangkat di IP yang sama).
+      generation += 1;
+      const mine = generation;
       destroyView();
+      await teardown;
+      if (mine !== generation) return { ...status };
       const resolved = deps.blocked(target) ? null : deps.resolve(target);
       if (resolved === null) {
         publish({ state: 'failed', host: null, visible: false, error: DEVICE_WEB_ERRORS.refused });
@@ -133,11 +182,14 @@ export function createDeviceWebHost(deps: DeviceWebHostDeps): DeviceWebHost {
         return { ...status };
       }
       view = created;
+      current = target;
       attach(created);
       publish({ state: 'loading', host: resolved.host, visible: false, error: null });
       // Tidak ditunggu: perangkat yang tak menjawab dapat memakan puluhan detik; status berjalan lewat peristiwa.
       created.load(resolved.url).catch(() => {
-        if (view === created) publish({ state: 'failed', error: DEVICE_WEB_ERRORS.failed });
+        if (view !== created) return;
+        publish({ state: 'failed', error: DEVICE_WEB_ERRORS.failed });
+        applyVisibility();
       });
       return { ...status };
     },
@@ -145,6 +197,7 @@ export function createDeviceWebHost(deps: DeviceWebHostDeps): DeviceWebHost {
     reload() {
       if (view === null) return { ...status };
       publish({ state: 'loading', error: null });
+      applyVisibility();
       view.reload();
       return { ...status };
     },
@@ -155,11 +208,8 @@ export function createDeviceWebHost(deps: DeviceWebHostDeps): DeviceWebHost {
       if (view === null) return;
       const dip = clampRect(toDip(rect, deps.zoomFactor()), deps.contentSize());
       if (dip === null || !isUsableRect(dip)) {
-        const wasShown = status.visible;
         usable = null;
-        view.setVisible(false);
-        publish({ visible: false });
-        if (wasShown) deps.focusMain();
+        applyVisibility();
         return;
       }
       usable = dip;
@@ -169,13 +219,6 @@ export function createDeviceWebHost(deps: DeviceWebHostDeps): DeviceWebHost {
 
     setVisible(visible) {
       wantVisible = visible;
-      if (view === null) return;
-      if (!visible) {
-        view.setVisible(false);
-        publish({ visible: false });
-        deps.focusMain();
-        return;
-      }
       applyVisibility();
     },
 
@@ -186,6 +229,24 @@ export function createDeviceWebHost(deps: DeviceWebHostDeps): DeviceWebHost {
     closeFor() {
       if (view === null) return;
       close();
+    },
+
+    target() {
+      return view === null ? null : current;
+    },
+
+    refreshBlocked() {
+      if (view === null || current === null) return;
+      const next = deps.blocked(current);
+      if (next === held) return;
+      held = next;
+      applyVisibility();
+    },
+
+    checkIp(ipOf) {
+      if (view === null || current === null || current.kind !== 'multi') return;
+      const ip = ipOf(current.mac);
+      if (ip !== null && ip !== status.host) close();
     },
   };
 }

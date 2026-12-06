@@ -116,6 +116,8 @@ export function createMultiHost(deps: MultiHostDeps): MultiHost {
   };
   const engine = createMultiEngine(ports);
   let disposed = false;
+  /** Merk batch Multi yang berjalan (profil hasil resolusi bundel, bukan kiriman renderer); null bila tak ada batch. */
+  let batchBrandId: string | null = null;
 
   const busy = (s: MultiSnapshot): boolean => s.counts.injecting > 0 || s.counts.queued > 0;
   let wasBusy = false;
@@ -130,7 +132,10 @@ export function createMultiHost(deps: MultiHostDeps): MultiHost {
   const unsubscribeIdle = engine.onIdle(() => {
     if (disposed) return;
     deps.onIdle?.();
-    if (!engine.snapshot().running) deps.onStopped?.();
+    if (!engine.snapshot().running) {
+      batchBrandId = null;
+      deps.onStopped?.();
+    }
   });
 
   /** Profil ubiquiti + firmware terpilih dari bundel aktif; galat bundel/profil menjadi `IpcError` berpesan buatan sendiri. */
@@ -200,9 +205,6 @@ export function createMultiHost(deps: MultiHostDeps): MultiHost {
     deps.onStarted?.();
   }
 
-  /** Merk batch Multi terakhir yang dimulai (profil hasil resolusi bundel, bukan kiriman renderer). */
-  let batchBrandId: string | null = null;
-
   function webTarget(mac: string): { ip: string; brandId: string } | null {
     const device = engine.snapshot().devices.find((d) => d.mac === mac);
     if (!device || batchBrandId === null) return null;
@@ -224,6 +226,7 @@ export function createMultiHost(deps: MultiHostDeps): MultiHost {
           return start(args[0] as Parameters<typeof start>[0]);
         case 'multiStop':
           await engine.stop();
+          batchBrandId = null;
           deps.onStopped?.();
           return undefined;
         case 'multiScan':

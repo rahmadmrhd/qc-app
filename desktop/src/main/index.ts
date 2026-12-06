@@ -588,6 +588,9 @@ function runApp(): void {
         }
         // Multi mulai/berhenti: status "ditunda" router ikut dihitung ulang.
         router?.injectionChanged();
+        // Penampil: IP perangkat yang dilihat berubah = ditutup; baris itu mulai/selesai inject = disembunyikan/ditampilkan.
+        deviceWeb?.checkIp((mac) => multiHost.webTarget(mac)?.ip ?? null);
+        deviceWeb?.refreshBlocked();
       },
       isSingleInjecting: () => ipcHandle?.isSingleInjecting() ?? false,
       isParallelTipe: (itemId, batch) => isParallelTipe(catalogStore, itemId, batch),
@@ -597,8 +600,9 @@ function runApp(): void {
       onIdle: () => gate.notifyIdle(),
       onStopped: () => {
         promoteIdleBundle();
-        // Mode berganti: tampilan perangkat Multi (MAC dari batch itu) tak berlaku lagi.
-        deviceWeb?.closeFor('mode');
+        // Mode berganti: tampilan perangkat Multi (MAC dari batch itu) tak berlaku lagi. `onStopped` juga datang terlambat
+        // dari sesi inject yang baru tertutup; tampilan mode tunggal yang dibuka sesudah Multi berhenti tak ikut ditutup.
+        if (deviceWeb?.target()?.kind === 'multi') deviceWeb.closeFor('mode');
       },
       onStarted: () => deviceWeb?.closeFor('mode'),
     });
@@ -733,6 +737,8 @@ function runApp(): void {
           mainWindow.webContents.send(INJECT_PROGRESS_EVENT, event);
         }
         router?.injectionChanged();
+        // Inject tunggal berjalan: penampil perangkat itu disembunyikan proses utama sendiri (tak hanya oleh renderer).
+        deviceWeb?.refreshBlocked();
       },
       catalog: {
         snapshot: () => {
@@ -767,6 +773,7 @@ function runApp(): void {
       },
       onInjectIdle: () => {
         router?.injectionChanged();
+        deviceWeb?.refreshBlocked();
         promoteIdleBundle();
         gate.notifyIdle();
       },
@@ -779,6 +786,7 @@ function runApp(): void {
       blockReload: () => gate.isReloadBlocked(),
     });
     mainWindow.on('closed', () => {
+      deviceWeb?.closeFor('quit');
       mainWindow = null;
     });
     // Penampil ikut ditutup saat halaman utama dinavigasi (muat ulang, ganti rute lewat muat penuh) atau prosesnya mati;
@@ -787,6 +795,7 @@ function runApp(): void {
       if (details.isMainFrame && !details.isSameDocument) deviceWeb?.closeFor('navigation');
     });
     mainWindow.webContents.on('render-process-gone', () => deviceWeb?.closeFor('crash'));
+    mainWindow.webContents.on('destroyed', () => deviceWeb?.closeFor('quit'));
 
     // Notifikasi latar (Web Push tidak tersedia di Electron; keputusan pemilik 2026-11-16): selama masuk, aliran
     // SSE dari server menjadi notifikasi OS dan menutup jendela hanya menyembunyikannya ke tray.

@@ -2,8 +2,10 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, test } from 'vitest';
 
-const source = readFileSync(new URL('../index.ts', import.meta.url), 'utf8');
-const preload = readFileSync(new URL('../../preload/index.ts', import.meta.url), 'utf8');
+/** Sumber dengan spasi dan akhir baris dilipat jadi satu spasi: asersi tak bergantung pemformatan atau EOL. */
+const flat = (text: string): string => text.replace(/\s+/g, ' ');
+const source = flat(readFileSync(new URL('../index.ts', import.meta.url), 'utf8'));
+const preload = flat(readFileSync(new URL('../../preload/index.ts', import.meta.url), 'utf8'));
 
 describe('index.ts: penampil web perangkat', () => {
   test('host dibuat dengan tampilan Electron di jendela utama dan resolve lewat resolveDeviceTarget', () => {
@@ -31,7 +33,7 @@ describe('index.ts: penampil web perangkat', () => {
 
   test('closeFor dipanggil di kelima titik: bundle, mode (mulai dan berhenti Multi), navigasi, crash, keluar', () => {
     expect(source).toContain("deviceWeb?.closeFor('bundle')");
-    expect(source.match(/deviceWeb\?\.closeFor\('mode'\)/g)).toHaveLength(2);
+    expect(source.match(/deviceWeb\??\.closeFor\('mode'\)/g)).toHaveLength(2);
     expect(source).toContain("'did-start-navigation'");
     expect(source).toContain('details.isMainFrame && !details.isSameDocument');
     expect(source).toContain("deviceWeb?.closeFor('navigation')");
@@ -46,8 +48,28 @@ describe('index.ts: penampil web perangkat', () => {
     expect(block.slice(0, 160)).toContain("deviceWeb?.closeFor('bundle')");
   });
 
+  test('C7: onStopped hanya menutup tampilan Multi, onStarted menutup apa pun (mode berganti)', () => {
+    expect(source).toContain(
+      "if (deviceWeb?.target()?.kind === 'multi') deviceWeb.closeFor('mode')",
+    );
+    expect(source).toContain("onStarted: () => deviceWeb?.closeFor('mode')");
+  });
+
+  test('S5: snapshot Multi memeriksa perubahan IP dan inject (checkIp dan refreshBlocked)', () => {
+    expect(source).toContain('deviceWeb?.checkIp((mac) => multiHost.webTarget(mac)?.ip ?? null)');
+    // refreshBlocked: perubahan Multi, progres inject tunggal, dan inject selesai.
+    expect(source.match(/deviceWeb\?\.refreshBlocked\(\)/g)).toHaveLength(3);
+  });
+
+  test('jendela utama closed dan webContents destroyed menutup penampil (keluar)', () => {
+    expect(source).toMatch(/mainWindow\.on\('closed', \(\) => \{ deviceWeb\?\.closeFor\('quit'\)/);
+    expect(source).toContain(
+      "mainWindow.webContents.on('destroyed', () => deviceWeb?.closeFor('quit'))",
+    );
+  });
+
   test('registerIpc menerima host penampil', () => {
-    expect(source).toContain('      deviceWeb,\n');
+    expect(source).toMatch(/registerIpc\(\{[\s\S]*?router: routerService, deviceWeb,/);
   });
 });
 

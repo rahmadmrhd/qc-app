@@ -10,6 +10,7 @@ function fakeView() {
   const visible: boolean[] = [];
   let listener: ((event: ViewEvent) => void) | null = null;
   let loadResult: Promise<void> = Promise.resolve();
+  let destroyResult: Promise<void> = Promise.resolve();
   const view: DeviceWebView = {
     load: (url) => {
       calls.push(`load:${url}`);
@@ -18,7 +19,10 @@ function fakeView() {
     reload: () => void calls.push('reload'),
     setBounds: (rect) => void bounds.push(rect),
     setVisible: (value) => void visible.push(value),
-    destroy: () => void calls.push('destroy'),
+    destroy: () => {
+      calls.push('destroy');
+      return destroyResult;
+    },
     onEvent: (cb) => {
       listener = cb;
     },
@@ -29,6 +33,14 @@ function fakeView() {
     bounds,
     visible,
     fire: (event: ViewEvent) => listener?.(event),
+    /** `destroy()` baru selesai setelah fungsi yang dikembalikan dipanggil. */
+    holdDestroy: () => {
+      let release!: () => void;
+      destroyResult = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      return release;
+    },
     failLoad: () => {
       loadResult = Promise.reject(new Error('ERR_CONNECTION_REFUSED http://10.0.0.1/secret'));
     },
@@ -46,6 +58,7 @@ function setup(
     blocked?: boolean;
   } = {},
 ) {
+  const flags = { blocked: options.blocked ?? false };
   const views: ReturnType<typeof fakeView>[] = [];
   const emitted: DeviceWebStatus[] = [];
   const focusMain = vi.fn();
@@ -66,9 +79,9 @@ function setup(
     contentSize: () => options.content ?? { width: 1920, height: 1080 },
     focusMain,
     emit: (status) => emitted.push(status),
-    blocked: () => options.blocked ?? false,
+    blocked: () => flags.blocked,
   });
-  return { host, views, emitted, focusMain, createView, resolve };
+  return { host, views, emitted, focusMain, createView, resolve, flags };
 }
 
 describe('open', () => {
@@ -203,31 +216,30 @@ describe('setBounds', () => {
     expect(() => host.setBounds(RECT)).not.toThrow();
   });
 
-  test.each([-3, -2, -1, 0, 1, 2, 3])('zoom 1.2^%i: DIP benar dan terjepit', async (n) => {
-    const zoom = 1.2 ** n;
-    const content = { width: 1000, height: 700 };
-    const { host, views } = setup({ zoom, content });
+  // Kotak CSS {100,50,800,500} pada area konten 1000x700; hasil dihitung tangan (bulatkan lalu jepit).
+  test.each([
+    [-3, { x: 58, y: 29, width: 463, height: 289 }],
+    [-2, { x: 69, y: 35, width: 556, height: 347 }],
+    [-1, { x: 83, y: 42, width: 667, height: 417 }],
+    [0, { x: 100, y: 50, width: 800, height: 500 }],
+    [1, { x: 120, y: 60, width: 880, height: 600 }],
+    [2, { x: 144, y: 72, width: 856, height: 628 }],
+    [3, { x: 173, y: 86, width: 827, height: 614 }],
+  ] as const)('zoom 1.2^%i: DIP benar dan terjepit', async (n, expected) => {
+    const { host, views } = setup({ zoom: 1.2 ** n, content: { width: 1000, height: 700 } });
     await host.open(SINGLE);
     host.setBounds(RECT);
-    const x = Math.round(RECT.x * zoom);
-    const y = Math.round(RECT.y * zoom);
-    const right = Math.min(
-      Math.round(RECT.x * zoom) + Math.round(RECT.width * zoom),
-      content.width,
-    );
-    const bottom = Math.min(
-      Math.round(RECT.y * zoom) + Math.round(RECT.height * zoom),
-      content.height,
-    );
-    const last = views[0]?.bounds.at(-1);
-    if (last === undefined) {
-      // Hanya boleh terjadi bila hasil jepit di bawah minimum.
-      expect(right - x < 320 || bottom - y < 200).toBe(true);
-      return;
-    }
-    expect(last).toEqual({ x, y, width: right - x, height: bottom - y });
-    expect(last.x + last.width).toBeLessThanOrEqual(content.width);
-    expect(last.y + last.height).toBeLessThanOrEqual(content.height);
+    expect(views[0]?.bounds).toEqual([expected]);
+    expect(views[0]?.visible.at(-1)).toBe(true);
+  });
+
+  test('zoom besar pada area sempit: hasil jepit di bawah minimum disembunyikan tanpa setBounds', async () => {
+    const { host, views } = setup({ zoom: 1.2 ** 3, content: { width: 400, height: 700 } });
+    await host.open(SINGLE);
+    host.setBounds(RECT);
+    expect(views[0]?.bounds).toEqual([]);
+    expect(views[0]?.visible.at(-1)).toBe(false);
+    expect(host.status().visible).toBe(false);
   });
 
   test('kotak layak: dikirim ke tampilan dan penampil terlihat', async () => {
@@ -269,6 +281,19 @@ describe('setVisible dan fokus', () => {
     host.setVisible(false);
     expect(views[0]?.visible.at(-1)).toBe(false);
     expect(host.status().visible).toBe(false);
+    expect(focusMain).toHaveBeenCalledTimes(1);
+  });
+
+  test('focusMain hanya saat berpindah dari terlihat ke tersembunyi, bukan tiap panggilan sembunyi', async () => {
+    const { host, focusMain } = setup();
+    await host.open(SINGLE);
+    host.setVisible(false);
+    host.setVisible(false);
+    expect(focusMain).not.toHaveBeenCalled();
+    host.setVisible(true);
+    host.setBounds({ x: 0, y: 0, width: 800, height: 500 });
+    host.setVisible(false);
+    host.setVisible(false);
     expect(focusMain).toHaveBeenCalledTimes(1);
   });
 
@@ -329,4 +354,137 @@ describe('closeFor', () => {
       expect(focusMain.mock.calls.length).toBe(focusCalls);
     },
   );
+});
+
+describe('sesi tak dipakai bersama (S1)', () => {
+  test('open(B) tidak membuat tampilan sebelum destroy(A) tuntas', async () => {
+    const { host, views, createView } = setup();
+    await host.open(SINGLE);
+    const release = views[0]?.holdDestroy() as () => void;
+    // `holdDestroy` berlaku untuk destroy berikutnya: pasang sebelum menutup.
+    const opening = host.open(MULTI);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(createView).toHaveBeenCalledTimes(1);
+    release();
+    await opening;
+    expect(createView).toHaveBeenCalledTimes(2);
+  });
+
+  test('open yang tertinggal (ada open atau close lebih baru) tidak membuat tampilan', async () => {
+    const { host, views, createView } = setup();
+    await host.open(SINGLE);
+    const release = views[0]?.holdDestroy() as () => void;
+    const first = host.open(MULTI);
+    const second = host.open(SINGLE);
+    release();
+    await Promise.all([first, second]);
+    // Hanya open terakhir yang membuat tampilan baru.
+    expect(createView).toHaveBeenCalledTimes(2);
+    const third = host.open(MULTI);
+    host.close();
+    await third;
+    expect(host.status().state).toBe('idle');
+    expect(createView).toHaveBeenCalledTimes(2);
+  });
+
+  test('destroy yang menolak tidak menahan open berikutnya', async () => {
+    const { host, views } = setup();
+    await host.open(SINGLE);
+    const first = views[0];
+    if (first) first.view.destroy = () => Promise.reject(new Error('gagal'));
+    expect((await host.open(MULTI)).state).toBe('loading');
+  });
+});
+
+describe('halaman gagal (C2)', () => {
+  test('failed menyembunyikan tampilan; loading atau reload menampilkannya lagi', async () => {
+    const { host, views } = setup();
+    await host.open(SINGLE);
+    host.setBounds({ x: 0, y: 0, width: 800, height: 500 });
+    views[0]?.fire({ type: 'loaded' });
+    expect(host.status().visible).toBe(true);
+    views[0]?.fire({ type: 'failed' });
+    expect(host.status()).toMatchObject({ state: 'failed', visible: false });
+    expect(views[0]?.visible.at(-1)).toBe(false);
+    expect(host.reload().state).toBe('loading');
+    expect(host.status().visible).toBe(true);
+    views[0]?.fire({ type: 'failed' });
+    views[0]?.fire({ type: 'loading' });
+    expect(host.status().visible).toBe(true);
+  });
+
+  test('load yang ditolak juga menyembunyikan tampilan', async () => {
+    const { host, createView, views } = setup();
+    createView.mockImplementationOnce(() => {
+      const made = fakeView();
+      made.failLoad();
+      views.push(made);
+      return made.view;
+    });
+    await host.open(SINGLE);
+    host.setBounds({ x: 0, y: 0, width: 800, height: 500 });
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(host.status()).toMatchObject({ state: 'failed', visible: false });
+  });
+});
+
+describe('inject pada perangkat yang dilihat (S5)', () => {
+  test('refreshBlocked menyembunyikan selama diblokir dan menampilkan lagi sesudahnya', async () => {
+    const { host, views, flags, focusMain } = setup();
+    await host.open(SINGLE);
+    host.setBounds({ x: 0, y: 0, width: 800, height: 500 });
+    expect(host.status().visible).toBe(true);
+    flags.blocked = true;
+    focusMain.mockClear();
+    host.refreshBlocked();
+    expect(host.status().visible).toBe(false);
+    expect(views[0]?.visible.at(-1)).toBe(false);
+    expect(focusMain).toHaveBeenCalledOnce();
+    // Selama diblokir, keinginan renderer tak menampilkannya.
+    host.setVisible(true);
+    host.setBounds({ x: 0, y: 0, width: 800, height: 500 });
+    expect(host.status().visible).toBe(false);
+    flags.blocked = false;
+    host.refreshBlocked();
+    expect(host.status().visible).toBe(true);
+  });
+
+  test('refreshBlocked tanpa tampilan tidak melakukan apa pun', () => {
+    const { host, focusMain } = setup();
+    host.refreshBlocked();
+    expect(focusMain).not.toHaveBeenCalled();
+  });
+});
+
+describe('IP perangkat Multi berubah (S5)', () => {
+  test('IP berbeda menutup; IP sama atau perangkat hilang membiarkan terbuka', async () => {
+    const { host } = setup();
+    await host.open(MULTI);
+    host.checkIp(() => '192.168.88.5');
+    expect(host.status().state).toBe('loading');
+    host.checkIp(() => null);
+    expect(host.status().state).toBe('loading');
+    host.checkIp(() => '192.168.88.99');
+    expect(host.status().state).toBe('idle');
+  });
+
+  test('tampilan mode tunggal tak terpengaruh snapshot Multi', async () => {
+    const { host } = setup();
+    await host.open(SINGLE);
+    host.checkIp(() => '10.0.0.1');
+    expect(host.status().state).toBe('loading');
+  });
+});
+
+describe('target', () => {
+  test('mengembalikan sasaran yang dibuka dan null setelah ditutup', async () => {
+    const { host } = setup();
+    expect(host.target()).toBeNull();
+    await host.open(MULTI);
+    expect(host.target()).toEqual(MULTI);
+    host.close();
+    expect(host.target()).toBeNull();
+  });
 });

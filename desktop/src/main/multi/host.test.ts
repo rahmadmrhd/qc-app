@@ -737,3 +737,65 @@ describe('dispose', () => {
     expect(fake.pendingSleeps).toBe(0);
   });
 });
+
+describe('sasaran penampil web (webTarget, isDeviceInjecting, onStarted)', () => {
+  test('webTarget: null sebelum ada batch; sesudah mulai = IP snapshot dan Merk batch; MAC lain null', async () => {
+    const { host, fake } = setup();
+    fake.state.leases = LEASES;
+    expect(host.webTarget(MAC)).toBeNull();
+    await host.handle('multiStart', [startCfg()]);
+    await fake.advance(0);
+    expect(host.webTarget(MAC)).toEqual({ ip: '192.168.88.10', brandId: UBIQUITI_BRAND_ID });
+    expect(host.webTarget('AA:BB:CC:DD:EE:00')).toBeNull();
+    host.dispose();
+  });
+
+  test('webTarget memakai Merk hasil resolusi bundel, bukan kiriman renderer', async () => {
+    const { host, fake } = setup();
+    fake.state.leases = LEASES;
+    await host.handle('multiStart', [startCfg({ brandId: UBIQUITI_BRAND_ID })]);
+    await fake.advance(0);
+    expect(host.webTarget(MAC)?.brandId).toBe(UBIQUITI_BRAND_ID);
+    host.dispose();
+  });
+
+  test('batchBrandId dilepas saat batch berhenti: webTarget kembali null', async () => {
+    const { host, fake } = setup();
+    fake.state.leases = LEASES;
+    await host.handle('multiStart', [startCfg()]);
+    await fake.advance(0);
+    expect(host.webTarget(MAC)).not.toBeNull();
+    await host.handle('multiStop', []);
+    expect(host.webTarget(MAC)).toBeNull();
+    host.dispose();
+  });
+
+  test('isDeviceInjecting benar hanya untuk perangkat yang sedang inject', async () => {
+    const { host, fake } = setup();
+    fake.state.leases = LEASES;
+    fake.state.injectMode = 'manual';
+    await host.handle('multiStart', [startCfg()]);
+    await fake.advance(0);
+    expect(host.isDeviceInjecting(MAC)).toBe(false);
+    await host.handle('multiInjectDevice', [MAC]);
+    await fake.advance(1000);
+    expect(host.isDeviceInjecting(MAC)).toBe(true);
+    expect(host.isDeviceInjecting('AA:BB:CC:DD:EE:00')).toBe(false);
+    fake.finishInject('192.168.88.10', { ok: true, stage: 'completed', message: 'ok' });
+    await fake.advance(1000);
+    expect(host.isDeviceInjecting(MAC)).toBe(false);
+    host.dispose();
+  });
+
+  test('onStarted dipanggil setelah batch dimulai, tidak saat mulai ditolak', async () => {
+    const onStarted = vi.fn();
+    const a = setup({ onStarted });
+    a.setSingle(true);
+    await expect(a.host.handle('multiStart', [startCfg()])).rejects.toThrow();
+    expect(onStarted).not.toHaveBeenCalled();
+    a.setSingle(false);
+    await a.host.handle('multiStart', [startCfg()]);
+    expect(onStarted).toHaveBeenCalledOnce();
+    a.host.dispose();
+  });
+});

@@ -12,8 +12,9 @@ const code = source
 
 describe('electron-view.ts: isolasi', () => {
   test('partisi device-web tanpa persist:, sandbox dan isolasi konteks, tanpa Node', () => {
-    expect(code).toContain("const PARTITION = 'device-web'");
-    expect(code).toContain('session.fromPartition(PARTITION)');
+    expect(code).toContain("const PARTITION_PREFIX = 'device-web-'");
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: yang dicari adalah teks sumbernya
+    expect(code).toContain('session.fromPartition(`${PARTITION_PREFIX}${partitionCounter}`)');
     expect(code).not.toContain('persist:');
     expect(code).toContain('sandbox: true');
     expect(code).toContain('contextIsolation: true');
@@ -73,5 +74,59 @@ describe('electron-view.ts: penguncian', () => {
     expect(code).toContain("cb({ type: 'failed' })");
     expect(code).toContain("'render-process-gone'");
     expect(code).not.toMatch(/cb\(\{ type: 'failed', error/);
+  });
+});
+
+describe('electron-view.ts: sesi bersih per tampilan (S1-S4)', () => {
+  test('partisi baru tiap tampilan: penghitung naik sebelum fromPartition dan tak ada nama tetap', () => {
+    const bump = code.indexOf('partitionCounter += 1');
+    expect(bump).toBeGreaterThan(0);
+    expect(bump).toBeLessThan(code.indexOf('session.fromPartition('));
+    expect(code).not.toMatch(/fromPartition\('/);
+    expect(code.match(/fromPartition\(/g)).toHaveLength(1);
+  });
+
+  test('pendengar sesi dipasang sekali per sesi (di dalam fungsi pembuat) dan tak ada di sesi bawaan', () => {
+    expect(code.match(/ses\.on\('will-download'/g)).toHaveLength(1);
+    expect(code.match(/ses\.setCertificateVerifyProc\(/g)).toHaveLength(1);
+    expect(code.match(/ses\.webRequest\.onBeforeRequest\(/g)).toHaveLength(1);
+    expect(code).not.toContain('defaultSession');
+    // Semua pendengar sesi ada setelah fungsi pembuat dibuka (bukan di tingkat modul).
+    const fn = code.indexOf('export function createElectronDeviceView');
+    expect(code.indexOf("ses.on('will-download'")).toBeGreaterThan(fn);
+  });
+
+  test('proksi langsung ditunggu sebelum memuat: load menunggu ready lalu loadURL', () => {
+    expect(code).toContain("const ready = ses.setProxy({ mode: 'direct' })");
+    const load = code.slice(code.indexOf('load: async (url)'));
+    expect(load.indexOf('await ready')).toBeGreaterThan(0);
+    expect(load.indexOf('await ready')).toBeLessThan(load.indexOf('loadURL'));
+    expect(code).not.toMatch(/void ses\.setProxy/);
+  });
+
+  test('destroy menunggu clearStorageData, clearCache, clearAuthCache, dan closeAllConnections', () => {
+    const destroy = code.slice(code.indexOf('destroy: async'));
+    expect(destroy).toContain('await Promise.allSettled([');
+    for (const call of [
+      'ses.clearStorageData()',
+      'ses.clearCache()',
+      'ses.clearAuthCache()',
+      'ses.closeAllConnections()',
+    ]) {
+      expect(destroy).toContain(call);
+    }
+    expect(destroy).not.toMatch(/void ses\./);
+  });
+
+  test('WebRTC tanpa UDP di luar proksi', () => {
+    expect(code).toContain("setWebRTCIPHandlingPolicy('disable_non_proxied_udp')");
+  });
+
+  test('pintasan zoom dan F11 diteruskan lewat handleWindowShortcut ke jendela utama; Esc tak disentuh', () => {
+    expect(code).toContain("'before-input-event'");
+    expect(code).toContain('handleWindowShortcut(input, {');
+    expect(code).toContain('win.webContents.getZoomLevel()');
+    expect(code).toContain('win.setFullScreen(flag)');
+    expect(code).not.toMatch(/Escape/);
   });
 });

@@ -42,14 +42,23 @@ describe('requestAllowed', () => {
     },
   );
 
+  test.each([`ws://${HOST}/socket`, `wss://${HOST}:8443/ws`, 'about:srcdoc'])(
+    'WebSocket host sama dan srcdoc diizinkan: %s',
+    (url) => {
+      expect(requestAllowed(url, HOST)).toBe(true);
+    },
+  );
+
   test('host sama diizinkan, host lain ditolak', () => {
     expect(requestAllowed(`https://${HOST}/app.js`, HOST)).toBe(true);
     expect(requestAllowed(`http://${HOST}/img.png`, HOST)).toBe(true);
     expect(requestAllowed('https://8.8.8.8/', HOST)).toBe(false);
     expect(requestAllowed(`https://${HOST}.evil.com/x.js`, HOST)).toBe(false);
     expect(requestAllowed('wss://example.com/', HOST)).toBe(false);
+    expect(requestAllowed('ws://8.8.8.8/socket', HOST)).toBe(false);
+    expect(requestAllowed(`wss://${HOST}.evil.com/`, HOST)).toBe(false);
     expect(requestAllowed('file:///etc/passwd', HOST)).toBe(false);
-    expect(requestAllowed('about:srcdoc', HOST)).toBe(false);
+    expect(requestAllowed('about:config', HOST)).toBe(false);
     expect(requestAllowed('', HOST)).toBe(false);
   });
 });

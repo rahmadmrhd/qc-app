@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import {
   applyWindowShortcut,
+  handleWindowShortcut,
   nextZoomLevel,
   type ShortcutInput,
   type ShortcutTarget,
@@ -136,5 +137,41 @@ describe('applyWindowShortcut', () => {
     expect(state).toEqual({ zoom: 1, full: true });
     applyWindowShortcut('toggleFullscreen', t);
     expect(state).toEqual({ zoom: 1, full: false });
+  });
+});
+
+describe('handleWindowShortcut', () => {
+  function fake() {
+    const state = { zoom: 0, full: false };
+    const t: ShortcutTarget = {
+      getZoomLevel: () => state.zoom,
+      setZoomLevel: (level) => {
+        state.zoom = level;
+      },
+      isFullScreen: () => state.full,
+      setFullScreen: (flag) => {
+        state.full = flag;
+      },
+    };
+    return { state, t };
+  }
+
+  test('zoom dan F11 ditangani (true) dan diterapkan ke target', () => {
+    const { state, t } = fake();
+    expect(handleWindowShortcut(input('=', { control: true }), t)).toBe(true);
+    expect(state.zoom).toBe(0.5);
+    expect(handleWindowShortcut(input('-', { control: true }), t)).toBe(true);
+    expect(handleWindowShortcut(input('0', { control: true }), t)).toBe(true);
+    expect(state.zoom).toBe(0);
+    expect(handleWindowShortcut(input('F11'), t)).toBe(true);
+    expect(state.full).toBe(true);
+  });
+
+  test('Esc dan tombol lain tidak ditangani dan tak mengubah apa pun', () => {
+    const { state, t } = fake();
+    expect(handleWindowShortcut(input('Escape'), t)).toBe(false);
+    expect(handleWindowShortcut(input('a', { control: true }), t)).toBe(false);
+    expect(handleWindowShortcut(input('=', { type: 'keyUp', control: true }), t)).toBe(false);
+    expect(state).toEqual({ zoom: 0, full: false });
   });
 });
