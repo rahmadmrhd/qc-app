@@ -718,7 +718,7 @@ describe('kanal penampil web perangkat (jembatan v16)', () => {
     expect(ok({ kind: 'multi', mac: 'tidak-sah' })).toBe(false);
     expect(ok({ kind: 'single', brandId: '' })).toBe(false);
     expect(ok({ kind: 'single', brandId: 'a'.repeat(101) })).toBe(false);
-    expect(ok({ kind: 'single', brandId: 'x y' })).toBe(false);
+    expect(ok({ kind: 'single', brandId: 'x\u0000y' })).toBe(false);
     // Renderer tak pernah mengirim URL atau IP: bidang tambahan ditolak.
     expect(ok({ kind: 'single', brandId: 'b', url: 'https://evil/' })).toBe(false);
     expect(ok({ kind: 'single', brandId: 'b', ip: '8.8.8.8' })).toBe(false);
@@ -734,12 +734,19 @@ describe('kanal penampil web perangkat (jembatan v16)', () => {
     expect(parsed[0]).toEqual({ kind: 'multi', mac: 'AA:BB:CC:DD:EE:01' });
   });
 
-  test('setBounds hanya bilangan bulat 0..20000 dengan empat bidang persis', () => {
+  test('setBounds: x dan y bilangan bulat -20000..20000, lebar dan tinggi 0..20000, empat bidang persis', () => {
     const ok = (rect: unknown) => BRIDGE_ARGS.deviceWebSetBounds.safeParse([rect]).success;
     expect(ok({ x: 0, y: 0, width: 800, height: 600 })).toBe(true);
     expect(ok({ x: 20000, y: 20000, width: 20000, height: 20000 })).toBe(true);
     expect(ok({ x: 1.5, y: 0, width: 800, height: 600 })).toBe(false);
-    expect(ok({ x: -1, y: 0, width: 800, height: 600 })).toBe(false);
+    // Posisi negatif sah (badan penampil tergulir di atas tepi jendela); proses utama yang menjepit.
+    expect(ok({ x: -1, y: -250, width: 800, height: 600 })).toBe(true);
+    expect(ok({ x: -20000, y: -20000, width: 0, height: 0 })).toBe(true);
+    expect(ok({ x: -20001, y: 0, width: 800, height: 600 })).toBe(false);
+    expect(ok({ x: 0, y: 20001, width: 800, height: 600 })).toBe(false);
+    // Ukuran tak boleh negatif.
+    expect(ok({ x: 0, y: 0, width: -1, height: 600 })).toBe(false);
+    expect(ok({ x: 0, y: 0, width: 800, height: -5 })).toBe(false);
     expect(ok({ x: 0, y: 0, width: 20001, height: 600 })).toBe(false);
     expect(ok({ x: 0, y: 0, width: Number.NaN, height: 600 })).toBe(false);
     expect(ok({ x: 0, y: 0, width: Number.POSITIVE_INFINITY, height: 600 })).toBe(false);

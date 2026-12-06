@@ -503,13 +503,16 @@ export const DeviceWebTargetSchema = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('multi'), mac: MacArgSchema }),
 ]);
 
-const RectCoord = z.number().int().min(0).max(20000);
-/** Kotak penampil: bilangan bulat 0..20000 (piksel CSS). */
+const RectSize = z.number().int().min(0).max(20000);
+// Posisi boleh negatif: pada tata letak satu kolom badan penampil ikut tergulir dan dapat berada di atas tepi jendela.
+// Proses utama menjepitnya ke area konten.
+const RectPosition = z.number().int().min(-20000).max(20000);
+/** Kotak penampil dalam piksel CSS: x dan y bilangan bulat -20000..20000, lebar dan tinggi 0..20000. */
 export const DeviceWebRectSchema = z.strictObject({
-  x: RectCoord,
-  y: RectCoord,
-  width: RectCoord,
-  height: RectCoord,
+  x: RectPosition,
+  y: RectPosition,
+  width: RectSize,
+  height: RectSize,
 });
 
 /**
