@@ -62,7 +62,10 @@ function foundElsewhereMessage(routerIp: string, devices: MndpDevice[]): string 
 }
 
 /** Hasil probe yang gagal tanpa pencarian MNDP. */
-function failedProbe(outcome: Exclude<RouterProbeOutcome, 'unreachable'>): RouterVerdictResult {
+function failedProbe(
+  outcome: Exclude<RouterProbeOutcome, 'unreachable'>,
+  detail?: 'bad-address',
+): RouterVerdictResult {
   switch (outcome) {
     case 'auth-failed':
       return result(
@@ -77,6 +80,12 @@ function failedProbe(outcome: Exclude<RouterProbeOutcome, 'unreachable'>): Route
         'Jawaban router tak dikenal (mungkin RouterOS 6 atau perangkat lain)',
       );
     case 'unavailable':
+      if (detail === 'bad-address') {
+        return result(
+          'unavailable',
+          'Alamat router di bundel tidak sah. Hubungi admin untuk memperbaikinya.',
+        );
+      }
       return result('unavailable', 'Router tak dapat dibaca saat ini. Coba periksa lagi nanti.');
   }
 }
@@ -125,7 +134,7 @@ export function judgeRouter(input: JudgeRouterInput): RouterVerdictResult {
   if (probe === null) return result('checking', 'Memeriksa router…');
   if (!probe.ok) {
     if (probe.outcome === 'unreachable') return unreachable(input.routerIp, input.search);
-    return failedProbe(probe.outcome);
+    return failedProbe(probe.outcome, probe.detail);
   }
 
   const { facts } = probe;

@@ -17,6 +17,56 @@ function packet(overrides: Partial<MndpPacket>): MndpPacket {
   return { truncated: false, unknownTypes: [], ...overrides };
 }
 
+/** TLV mentah: tipe (uint16 BE), panjang (uint16 BE), isi. */
+function tlv(type: number, value: Uint8Array): Uint8Array {
+  const out = new Uint8Array(4 + value.length);
+  const view = new DataView(out.buffer);
+  view.setUint16(0, type);
+  view.setUint16(2, value.length);
+  out.set(value, 4);
+  return out;
+}
+const utf8 = (text: string): Uint8Array => new TextEncoder().encode(text);
+function packetOf(...parts: Uint8Array[]): Uint8Array {
+  const out = new Uint8Array(4 + parts.reduce((n, p) => n + p.length, 0));
+  let offset = 4;
+  for (const part of parts) {
+    out.set(part, offset);
+    offset += part.length;
+  }
+  return out;
+}
+
+// biome-ignore lint/suspicious/noControlCharactersInRegex: sengaja memeriksa karakter kontrol
+const UNSAFE = /[\u0000-\u001f\u007f-\u009f‎‏‪-‮⁦-⁩]/;
+
+describe('parseMndp: teks tak dipercaya', () => {
+  test('identity 65 KB berisi baris baru dan pengatur arah dipotong 100 karakter tanpa karakter kontrol', () => {
+    const evil = `A\nB\r‮⁦‏\u0007\u007F\u0085${'x'.repeat(65_000)}`;
+    const parsed = parseMndp(packetOf(tlv(5, utf8(evil))));
+    expect((parsed.identity ?? '').length).toBe(100);
+    expect(parsed.identity?.startsWith('AB')).toBe(true);
+    expect(UNSAFE.test(parsed.identity ?? '')).toBe(false);
+  });
+
+  test('semua bidang teks dipotong dan dibersihkan', () => {
+    const dirty = `${'y'.repeat(300)}‮abc`;
+    const parsed = parseMndp(
+      packetOf(
+        tlv(7, utf8(dirty)),
+        tlv(8, utf8(dirty)),
+        tlv(11, utf8(dirty)),
+        tlv(12, utf8(dirty)),
+        tlv(16, utf8(dirty)),
+      ),
+    );
+    for (const key of ['version', 'platform', 'softwareId', 'board', 'interfaceName'] as const) {
+      expect((parsed[key] ?? '').length).toBe(100);
+      expect(UNSAFE.test(parsed[key] ?? '')).toBe(false);
+    }
+  });
+});
+
 describe('parseMndp', () => {
   test('membaca paket nyata dari router uji', () => {
     const parsed = parseMndp(hex(FIXTURE));
@@ -51,6 +101,17 @@ describe('parseMndp', () => {
     expect(parsed.identity).toBe('AB');
     expect(parsed.version).toBeUndefined();
     expect(parsed.truncated).toBe(true);
+  });
+});
+
+describe('groupMndpDevices: paket tanpa identitas', () => {
+  test('paket tanpa softwareId, identity, dan board dibuang (tidak ada grup berkunci "|")', () => {
+    const devices = groupMndpDevices([
+      packet({ platform: 'MikroTik', ipv4: '10.0.0.1' }),
+      packet({ platform: 'MikroTik', ipv4: '10.0.0.2', softwareId: 'ID-1' }),
+    ]);
+    expect(devices).toHaveLength(1);
+    expect(devices[0]?.key).toBe('ID-1');
   });
 });
 

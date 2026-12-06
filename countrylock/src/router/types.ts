@@ -20,7 +20,12 @@ export interface RouterFacts {
 
 export type RouterProbe =
   | { ok: true; facts: RouterFacts }
-  | { ok: false; outcome: RouterProbeOutcome };
+  | {
+      ok: false;
+      outcome: RouterProbeOutcome;
+      /** `bad-address`: `router.ip` di bundel bukan IPv4 sah (tak ada permintaan jaringan yang dikirim). */
+      detail?: 'bad-address';
+    };
 
 export type MarkerState = 'none' | 'unreadable' | 'out-of-sync' | 'in-sync';
 
@@ -74,4 +79,6 @@ export interface RouterStatus {
   found: { identity: string; board: string; addresses: string[] }[];
   checkedAt: number | null;
   busy: boolean;
+  /** Pemeriksaan ditunda karena inject atau Multi berjalan; tombol "Periksa lagi" tak berlaku. */
+  paused: boolean;
 }

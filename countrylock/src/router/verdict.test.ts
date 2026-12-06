@@ -181,6 +181,16 @@ describe('probe gagal', () => {
     expect(v.message).toContain('mungkin RouterOS 6 atau perangkat lain');
   });
 
+  test('unavailable karena alamat router di bundel tak sah: pesan khusus yang bisa ditindaklanjuti', () => {
+    const v = judgeRouter(
+      input({ probe: { ok: false, outcome: 'unavailable', detail: 'bad-address' } }),
+    );
+    expect(v.kind).toBe('unavailable');
+    expect(v.message).toBe(
+      'Alamat router di bundel tidak sah. Hubungi admin untuk memperbaikinya.',
+    );
+  });
+
   test('unavailable', () => {
     expect(judgeRouter(input({ probe: failProbe('unavailable') })).kind).toBe('unavailable');
   });

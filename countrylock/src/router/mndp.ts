@@ -19,8 +19,16 @@ export interface MndpPacket {
 
 const decoder = new TextDecoder();
 
-/** Teks TLV tanpa karakter `\0` di ekor. */
-const text = (bytes: Uint8Array): string => decoder.decode(bytes).replace(/\0+$/, '');
+/** Batas panjang teks TLV; isi paket tak dipercaya (datang dari jaringan, bisa sampai 64 KB). */
+const TEXT_LIMIT = 100;
+
+/** Karakter kontrol (C0, DEL, C1) dan pengatur arah teks (bidi) yang tak boleh sampai ke tampilan. */
+// biome-ignore lint/suspicious/noControlCharactersInRegex: sengaja membuang karakter kontrol
+const UNSAFE_TEXT = /[\u0000-\u001f\u007f-\u009f‎‏‪-‮⁦-⁩]/g;
+
+/** Teks TLV: tanpa karakter kontrol/bidi (termasuk `\0` di ekor) dan dipotong 100 karakter. */
+const text = (bytes: Uint8Array): string =>
+  decoder.decode(bytes).replace(UNSAFE_TEXT, '').slice(0, TEXT_LIMIT);
 
 /** Tipe TLV yang dikenali tetapi sengaja tidak dipakai (tidak masuk `unknownTypes`). */
 const IGNORED_TYPE_UNPACK = 14;
@@ -95,6 +103,8 @@ export function groupMndpDevices(packets: MndpPacket[]): MndpDevice[] {
   const groups = new Map<string, { first: MndpPacket; addresses: Set<string> }>();
   for (const packet of packets) {
     if (packet.platform !== 'MikroTik' || packet.ipv4 === undefined) continue;
+    // Tanpa penanda apa pun (softwareId, identity, board) tak ada dasar menyatakan itu satu perangkat.
+    if (!packet.softwareId && !packet.identity && !packet.board) continue;
     const key = packet.softwareId
       ? packet.softwareId
       : `${packet.identity ?? ''}|${packet.board ?? ''}`;
