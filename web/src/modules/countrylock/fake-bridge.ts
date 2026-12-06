@@ -18,6 +18,7 @@ import type {
   NetworkApplyResponse,
   NetworkStatus,
   QcBridge,
+  RouterStatus,
 } from '@countrylock/bridge-contract';
 import { addPending, type PendingEntry } from '@countrylock/pending';
 
@@ -25,6 +26,7 @@ export type FakeOverrides = {
   version?: number;
   bundle?: Partial<QcBridge['bundle']>;
   network?: Partial<QcBridge['network']>;
+  router?: Partial<QcBridge['router']>;
   device?: Partial<QcBridge['device']>;
   inject?: Partial<QcBridge['inject']>;
   pending?: Partial<QcBridge['pending']>;
@@ -82,6 +84,12 @@ export interface FakeBridge extends QcBridge {
   readonly networkState: NetworkStatus;
   /** Menetapkan status jaringan lalu memberitahu semua pendengar `network.onChange`. */
   emitNetwork(patch: Partial<NetworkStatus>): void;
+  /** Berapa kali tiap metode `router.*` dipanggil. */
+  readonly routerCalls: { status: number; check: number };
+  /** Status router saat ini (tes dapat menggantinya lewat `emitRouter`). */
+  readonly routerState: RouterStatus;
+  /** Menetapkan status router lalu memberitahu semua pendengar `router.onChange`. */
+  emitRouter(patch: Partial<RouterStatus>): void;
   /** Hasil yang dikembalikan `network.apply` berikutnya (bawaan sukses); statusnya selalu status saat ini. */
   setNetworkApplyResult(result: NetworkApplyResponse['result']): void;
 }
@@ -103,6 +111,25 @@ export function createFakeNetworkStatus(patch: Partial<NetworkStatus> = {}): Net
     busy: false,
     expected: { computerIp: '192.168.1.20', prefixLength: 24 },
     planText: null,
+    ...patch,
+  };
+}
+
+/** Status router dasar: terhubung, RouterOS 7, penanda belum ada. */
+export function createFakeRouterStatus(patch: Partial<RouterStatus> = {}): RouterStatus {
+  return {
+    verdict: { kind: 'ok', message: 'Router terhubung' },
+    router: {
+      version: '7.22.2 (stable)',
+      board: 'RB850Gx2',
+      identity: 'Country Lock - 03',
+      marker: 'none',
+      deviceModeKnown: true,
+      flagged: false,
+    },
+    found: [],
+    checkedAt: 1,
+    busy: false,
     ...patch,
   };
 }
@@ -265,6 +292,9 @@ export function createFakeBridge(overrides: FakeOverrides = {}): FakeBridge {
     setAdapter: [],
   };
   let networkApplyResult: NetworkApplyResponse['result'] = { ok: true };
+  let routerState = createFakeRouterStatus();
+  const routerListeners = new Set<(s: RouterStatus) => void>();
+  const routerCalls: FakeBridge['routerCalls'] = { status: 0, check: 0 };
   const setMulti = (patch: Partial<MultiSnapshot>) => {
     const devices = patch.devices ?? multiState.devices;
     const { counts: _counts, ...rest } = multiState;
@@ -344,6 +374,23 @@ export function createFakeBridge(overrides: FakeOverrides = {}): FakeBridge {
         };
       },
       ...overrides.network,
+    },
+    router: {
+      status: async () => {
+        routerCalls.status += 1;
+        return routerState;
+      },
+      check: async () => {
+        routerCalls.check += 1;
+        return routerState;
+      },
+      onChange: (cb) => {
+        routerListeners.add(cb);
+        return () => {
+          routerListeners.delete(cb);
+        };
+      },
+      ...overrides.router,
     },
     device: {
       ping: async () => ({ ok: true, kind: 'success' as const }),
@@ -496,6 +543,14 @@ export function createFakeBridge(overrides: FakeOverrides = {}): FakeBridge {
     emitNetwork: (patch) => {
       networkState = { ...networkState, ...patch };
       for (const listener of [...networkListeners]) listener(networkState);
+    },
+    routerCalls,
+    get routerState() {
+      return routerState;
+    },
+    emitRouter: (patch) => {
+      routerState = { ...routerState, ...patch };
+      for (const listener of [...routerListeners]) listener(routerState);
     },
     setNetworkApplyResult: (result) => {
       networkApplyResult = result;

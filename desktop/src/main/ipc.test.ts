@@ -6,6 +6,7 @@ import {
   type BundleStatus,
   hasControlChars,
   type InjectProgressDto,
+  type RouterStatus,
 } from '@countrylock/bridge-contract';
 import type { NetworkStatus } from '@countrylock/network';
 import { secretForms } from '@countrylock/script-template';
@@ -100,6 +101,24 @@ function setup(overrides: Partial<IpcDeps> = {}, withBundle = true) {
     bypass: vi.fn(() => networkStatus),
     heldReason: vi.fn((): string | null => null),
   };
+  const routerStatus = {
+    verdict: { kind: 'ok' as const, message: 'Router terhubung' },
+    router: {
+      version: '7.22.2 (stable)',
+      board: 'RB850Gx2',
+      identity: 'Country Lock - 03',
+      marker: 'none' as const,
+      deviceModeKnown: true,
+      flagged: false,
+    },
+    found: [],
+    checkedAt: 1,
+    busy: false,
+  } satisfies RouterStatus;
+  const router = {
+    status: vi.fn(() => routerStatus),
+    check: vi.fn(async () => routerStatus),
+  };
   const progress: Array<{ id: string } & InjectProgressDto> = [];
   const bundleStatus: BundleStatus = {
     state: 'idle',
@@ -152,6 +171,7 @@ function setup(overrides: Partial<IpcDeps> = {}, withBundle = true) {
     },
     multi,
     network,
+    router,
     emitProgress: (e) => progress.push(e),
     ...overrides,
   };
@@ -171,6 +191,7 @@ function setup(overrides: Partial<IpcDeps> = {}, withBundle = true) {
     ipc,
     multi,
     network,
+    router,
     clStore,
     clBundles,
     bundleSync,
@@ -1043,6 +1064,36 @@ describe('registerIpc', () => {
       expect(ipc.isInjecting()).toBe(false);
       store.close();
     });
+  });
+});
+
+describe('kanal router (jembatan v15)', () => {
+  test('status dan check diteruskan ke layanan dan hanya mengembalikan RouterStatus tanpa sandi', async () => {
+    const { call, router, store } = setup();
+    const status = await call(BRIDGE_CHANNELS.routerStatus);
+    expect(router.status).toHaveBeenCalledOnce();
+    const checked = await call(BRIDGE_CHANNELS.routerCheck);
+    expect(router.check).toHaveBeenCalledOnce();
+    for (const result of [status, checked]) {
+      expect(Object.keys(result as object).sort()).toEqual([
+        'busy',
+        'checkedAt',
+        'found',
+        'router',
+        'verdict',
+      ]);
+      expect(JSON.stringify(result)).not.toMatch(/password|sandi|authorization/i);
+    }
+    store.close();
+  });
+
+  test('argumen berlebih ditolak sebelum menyentuh layanan', async () => {
+    const { call, router, store } = setup();
+    await expect(call(BRIDGE_CHANNELS.routerStatus, 'x')).rejects.toThrow();
+    await expect(call(BRIDGE_CHANNELS.routerCheck, { password: 'x' })).rejects.toThrow();
+    expect(router.status).not.toHaveBeenCalled();
+    expect(router.check).not.toHaveBeenCalled();
+    store.close();
   });
 });
 

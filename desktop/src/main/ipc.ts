@@ -20,6 +20,7 @@ import {
   type NetworkStatus,
   type PingResult,
   type RouterInfoResult,
+  type RouterStatus,
   type UpdateNowResult,
 } from '@countrylock/bridge-contract';
 import type { ConnectTarget, PingKind } from '@countrylock/inject-plan';
@@ -36,6 +37,7 @@ import { createInjectRunner } from './inject-runner';
 import { IpcError, parseArgs, sanitizeProgress } from './ipc-support';
 import { MULTI_CHANNEL_KEYS, type MultiHost } from './multi/host';
 import type { NetworkService } from './network/service';
+import type { RouterService } from './router/service';
 import type { HostKey, HostKeyOptions } from './ssh/host-key';
 import type { InjectOptions, InjectOutcome } from './ssh/inject-session';
 import type { DraftStore } from './store/draft-store';
@@ -74,6 +76,8 @@ export interface IpcDeps {
     NetworkService,
     'status' | 'check' | 'apply' | 'setAdapter' | 'bypass' | 'heldReason'
   >;
+  /** Layanan router jump, hanya-baca (jembatan v15). Hanya `RouterStatus` (tanpa sandi) yang sampai ke renderer. */
+  router: Pick<RouterService, 'status' | 'check'>;
   /** Login desktop (token hanya di proses utama; renderer hanya menerima `AuthStatus`). */
   auth: { status(): AuthStatus; start(): Promise<void>; logout(): void };
   /**
@@ -204,6 +208,17 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
   handle(BRIDGE_CHANNELS.networkBypass, async (_event, ...args): Promise<NetworkStatus> => {
     parseArgs(BRIDGE_ARGS.networkBypass, args);
     return deps.network.bypass();
+  });
+
+  // Router jump, hanya-baca (jembatan v15): tanpa argumen; sandi router tak pernah ada di `RouterStatus`.
+  handle(BRIDGE_CHANNELS.routerStatus, async (_event, ...args): Promise<RouterStatus> => {
+    parseArgs(BRIDGE_ARGS.routerStatus, args);
+    return deps.router.status();
+  });
+
+  handle(BRIDGE_CHANNELS.routerCheck, async (_event, ...args): Promise<RouterStatus> => {
+    parseArgs(BRIDGE_ARGS.routerCheck, args);
+    return deps.router.check();
   });
 
   handle(BRIDGE_CHANNELS.devicePing, async (_event, ...args): Promise<PingResult> => {

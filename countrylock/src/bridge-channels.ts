@@ -5,9 +5,10 @@
  * Versi kontrak jembatan; renderer menolak jembatan di bawah `MIN_BRIDGE_VERSION`. v13: kemajuan sinkron bundel memuat
  * ukuran dan berkas yang sedang diunduh. Field-nya opsional, jadi UI lama mengabaikannya dan UI baru di jembatan lama
  * jatuh ke hitungan berkas: `UI_MIN_BRIDGE_VERSION` tidak naik. v14: `network` (jaringan komputer, fase 3); di jembatan
- * lama kartu jaringan tidak tampil dan tidak ada gerbang, jadi `UI_MIN_BRIDGE_VERSION` juga tidak naik.
+ * lama kartu jaringan tidak tampil dan tidak ada gerbang, jadi `UI_MIN_BRIDGE_VERSION` juga tidak naik. v15: `router`
+ * (keadaan router jump, hanya-baca, fase 5a); di jembatan lama kartu Router tidak tampil, `UI_MIN_BRIDGE_VERSION` tidak naik.
  */
-export const BRIDGE_VERSION = 14;
+export const BRIDGE_VERSION = 15;
 export const MIN_BRIDGE_VERSION = 2;
 
 /** Kanal `ipcMain.handle` (permintaan-jawaban): `qc:<grup>:<aksi>`. */
@@ -39,6 +40,9 @@ export const BRIDGE_CHANNELS = {
   networkApply: 'qc:network:apply',
   networkSetAdapter: 'qc:network:setAdapter',
   networkBypass: 'qc:network:bypass',
+  // Router jump, hanya-baca (jembatan v15, `ROUTER_BRIDGE_VERSION`).
+  routerStatus: 'qc:router:status',
+  routerCheck: 'qc:router:check',
   // Mode Multi-Device (jembatan v9, `MULTI_BRIDGE_VERSION`).
   multiStart: 'qc:multi:start',
   multiStop: 'qc:multi:stop',
@@ -146,3 +150,10 @@ export const NETWORK_CHANGE_EVENT = 'qc:network:changed';
  * UI memeriksa versinya sebelum menampilkan kartu jaringan; `UI_MIN_BRIDGE_VERSION` TIDAK dinaikkan.
  */
 export const NETWORK_BRIDGE_VERSION = 14;
+/** Status router jump berubah (proses utama -> renderer); isinya hanya `RouterStatus`, tanpa sandi. Diperkenalkan di jembatan v15. */
+export const ROUTER_CHANGE_EVENT = 'qc:router:changed';
+/**
+ * Jembatan paling rendah yang punya `router` (pemeriksaan router jump hanya-baca). UI memeriksa versinya sebelum menampilkan
+ * kartu Router; `UI_MIN_BRIDGE_VERSION` TIDAK dinaikkan.
+ */
+export const ROUTER_BRIDGE_VERSION = 15;

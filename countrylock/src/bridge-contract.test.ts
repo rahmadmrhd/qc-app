@@ -31,6 +31,8 @@ import {
   PENDING_TARGET_BRIDGE_VERSION,
   PENDING_UPLOAD_BRIDGE_VERSION,
   PendingEntrySchema,
+  ROUTER_BRIDGE_VERSION,
+  ROUTER_CHANGE_EVENT,
   SerialArgSchema,
   stripTerminalControl,
   UI_UPDATE_READY_EVENT,
@@ -185,7 +187,8 @@ describe('PendingEntrySchema dan SerialArgSchema', () => {
 
 describe('konstanta jembatan', () => {
   test('versi, dan semua nama kanal berpola qc:<grup>:<aksi> serta unik', () => {
-    expect(BRIDGE_VERSION).toBe(14);
+    expect(BRIDGE_VERSION).toBe(15);
+    expect(ROUTER_BRIDGE_VERSION).toBe(15);
     expect(NETWORK_BRIDGE_VERSION).toBe(14);
     expect(UI_MIN_BRIDGE_VERSION).toBe(12);
     expect(BUNDLE_BRIDGE_VERSION).toBe(12);
@@ -210,6 +213,7 @@ describe('konstanta jembatan', () => {
       CATALOG_CHANGE_EVENT,
       MULTI_CHANGE_EVENT,
       NETWORK_CHANGE_EVENT,
+      ROUTER_CHANGE_EVENT,
     ]) {
       expect(channel).toMatch(/^qc:[a-z]+:[A-Za-z]+$/);
     }
@@ -661,5 +665,23 @@ describe('kanal network (jembatan v14)', () => {
     }
     expect(BRIDGE_ARGS.networkSetAdapter.safeParse([]).success).toBe(false);
     expect(BRIDGE_ARGS.networkSetAdapter.safeParse(['AA-BB-CC-00-00-01', 1]).success).toBe(false);
+  });
+});
+
+describe('kanal router (jembatan v15)', () => {
+  test('dua kanal qc:router:*, unik; peristiwa qc:router:changed; UI_MIN_BRIDGE_VERSION tetap 12', () => {
+    expect(BRIDGE_CHANNELS.routerStatus).toBe('qc:router:status');
+    expect(BRIDGE_CHANNELS.routerCheck).toBe('qc:router:check');
+    expect(ROUTER_CHANGE_EVENT).toBe('qc:router:changed');
+    expect(Object.keys(BRIDGE_CHANNELS).filter((k) => k.startsWith('router'))).toHaveLength(2);
+    expect(UI_MIN_BRIDGE_VERSION).toBe(12);
+  });
+
+  test('status dan check tanpa argumen; argumen berlebih ditolak', () => {
+    for (const key of ['routerStatus', 'routerCheck'] as const) {
+      expect(BRIDGE_ARGS[key].safeParse([]).success).toBe(true);
+      expect(BRIDGE_ARGS[key].safeParse(['x']).success).toBe(false);
+      expect(BRIDGE_ARGS[key].safeParse([{ password: 'x' }]).success).toBe(false);
+    }
   });
 });

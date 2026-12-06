@@ -21,6 +21,7 @@ import type { MultiSnapshot } from './multi/snapshot';
 import type { InjectedEvent } from './multi/types';
 import type { NetworkApplyRequest, NetworkApplyResponse, NetworkStatus } from './network/types';
 import type { AddResult, PendingEntry } from './pending';
+import type { RouterStatus } from './router/types';
 import type { Brand } from './script-template';
 
 export {
@@ -48,6 +49,8 @@ export {
   NOTIFICATIONS_CHANGE_EVENT,
   PENDING_TARGET_BRIDGE_VERSION,
   PENDING_UPLOAD_BRIDGE_VERSION,
+  ROUTER_BRIDGE_VERSION,
+  ROUTER_CHANGE_EVENT,
   UI_UPDATE_READY_EVENT,
 } from './bridge-channels';
 
@@ -68,6 +71,13 @@ export type {
   NetworkFix,
   NetworkStatus,
 } from './network/types';
+export type {
+  MarkerState,
+  MndpDevice,
+  RouterFacts,
+  RouterStatus,
+  RouterVerdictKind,
+} from './router/types';
 
 // --- Tipe kontrak -------------------------------------------------------------------------
 
@@ -217,6 +227,15 @@ export interface QcBridge {
     setAdapter(mac: string | null): Promise<NetworkStatus>;
     bypass(): Promise<NetworkStatus>;
     onChange(listener: (status: NetworkStatus) => void): () => void;
+  };
+  /**
+   * Jembatan v15 (`ROUTER_BRIDGE_VERSION`): keadaan router jump, hanya-baca. Status dimiliki proses utama; sandi router
+   * tidak pernah melewati jembatan (hanya `RouterStatus`).
+   */
+  router: {
+    status(): Promise<RouterStatus>;
+    check(): Promise<RouterStatus>;
+    onChange(listener: (status: RouterStatus) => void): () => void;
   };
   device: {
     ping(host: string): Promise<PingResult>;
@@ -490,6 +509,8 @@ export const BRIDGE_ARGS = {
   networkApply: z.tuple([NetworkApplyRequestSchema]),
   networkSetAdapter: z.tuple([z.union([z.null(), WindowsMacSchema])]),
   networkBypass: z.tuple([]),
+  routerStatus: z.tuple([]),
+  routerCheck: z.tuple([]),
   multiStart: z.tuple([MultiStartSchema]),
   multiStop: z.tuple([]),
   multiScan: z.tuple([]),

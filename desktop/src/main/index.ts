@@ -18,6 +18,7 @@ import {
   INJECT_PROGRESS_EVENT,
   MULTI_CHANGE_EVENT,
   NETWORK_CHANGE_EVENT,
+  ROUTER_CHANGE_EVENT,
   UI_UPDATE_READY_EVENT,
 } from '@countrylock/bridge-channels';
 import {
@@ -69,6 +70,9 @@ import { createNotificationStream } from './notify/notification-stream';
 import { createNotifier } from './notify/notifier';
 import { devProtocolRegistration } from './protocol-registration';
 import { parseQcUrl } from './qc-url';
+import { listenMndp } from './router/mndp-listener';
+import { probeRouter } from './router/rest-client';
+import { createRouterService, type RouterService } from './router/service';
 import { createSettingsStore } from './settings';
 import { collectSmokeReport } from './smoke';
 import { fetchHostKey } from './ssh/host-key';
@@ -535,6 +539,8 @@ function runApp(): void {
     // Layanan jaringan komputer (fase 3) dibuat setelah host Multi; sebelum itu pergantian bundel tak perlu diteruskan
     // karena layanan membaca bundel aktif dari `expected()` dan memeriksa saat `start()`.
     let network: NetworkService | null = null;
+    // Layanan router jump (fase 5a) dibuat sesudah layanan jaringan; pergantian bundel diteruskan juga ke sana.
+    let router: RouterService | null = null;
     let lastActiveBundle: number | null | undefined;
     const clSync = createBundleSync({
       serverUrl: () => settings.get().serverUrl,
@@ -548,6 +554,7 @@ function runApp(): void {
         if (status.activeNumber !== lastActiveBundle) {
           lastActiveBundle = status.activeNumber;
           network?.bundleChanged();
+          router?.bundleChanged();
         }
         if (mainWindow && !mainWindow.isDestroyed()) {
           mainWindow.webContents.send(BUNDLE_CHANGE_EVENT, status);
@@ -609,6 +616,49 @@ function runApp(): void {
       }
     });
 
+    // Router jump, hanya-baca (fase 5a): sandi router dibaca dari bundel aktif tiap pemeriksaan dan hanya masuk ke satu
+    // header `Authorization`; ke renderer hanya `RouterStatus` (tanpa sandi).
+    const routerService = createRouterService({
+      probe: probeRouter,
+      listen: listenMndp,
+      bundle: () => {
+        const loaded = clBundles.peek();
+        return loaded
+          ? {
+              routerIp: loaded.settings.router.ip,
+              username: loaded.settings.router.username,
+              password: loaded.settings.router.password,
+              routerHash: loaded.manifest.routerHash,
+            }
+          : null;
+      },
+      networkReady: () => {
+        const s = networkService.status();
+        return s.verdict.kind === 'ok' || s.bypassed;
+      },
+      injecting: () => multiHost.isInjecting() || (ipcHandle?.isSingleInjecting() ?? false),
+      windowVisible: () =>
+        mainWindow !== null &&
+        !mainWindow.isDestroyed() &&
+        mainWindow.isVisible() &&
+        !mainWindow.isMinimized(),
+      now: () => Date.now(),
+    });
+    router = routerService;
+    routerService.onChange((status) => {
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send(ROUTER_CHANGE_EVENT, status);
+      }
+    });
+    // Hanya perubahan verdict jaringan (atau pintasannya) yang membatalkan pemeriksaan router yang berjalan.
+    let lastNetworkKey = `${networkService.status().verdict.kind}:${networkService.status().bypassed}`;
+    networkService.onChange((status) => {
+      const key = `${status.verdict.kind}:${status.bypassed}`;
+      if (key === lastNetworkKey) return;
+      lastNetworkKey = key;
+      routerService.networkChanged();
+    });
+
     // Pengendali pembaruan (diisi `startAppUpdate`, sesudah registerIpc): kanal `app.update` memakainya; null = tak aktif
     // (tak terkemas, tanpa kunci rilis, `--smoke`).
     let appUpdater: AppUpdater | null = null;
@@ -618,6 +668,7 @@ function runApp(): void {
       bundleSync: clSync,
       multi: multiHost,
       network: networkService,
+      router: routerService,
       ping: pingOnce,
       readDeviceInfo,
       readRouterInfo,
@@ -784,6 +835,7 @@ function runApp(): void {
     });
     app.on('will-quit', () => {
       networkService.stop();
+      routerService.stop();
       stream.stop();
       tray.destroy();
       flow.dispose();
@@ -797,6 +849,7 @@ function runApp(): void {
     // Pemeriksaan jaringan komputer dimulai di urutan start-up, setelah semuanya terpasang (jembatan, jendela, bundel);
     // bukan di `emitAuth`, yang jalan tiap status login berubah.
     networkService.start();
+    routerService.start();
 
     // Pemulihan UI: muat berhasil mereset hitungan; dua kegagalan berturut-turut kembali ke bundel
     // sebelumnya lalu ke UI dasar (dan memuat ulang).

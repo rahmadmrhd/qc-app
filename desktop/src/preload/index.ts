@@ -12,6 +12,7 @@ import {
   MULTI_CHANGE_EVENT,
   NETWORK_CHANGE_EVENT,
   NOTIFICATIONS_CHANGE_EVENT,
+  ROUTER_CHANGE_EVENT,
   UI_UPDATE_READY_EVENT,
 } from '@countrylock/bridge-channels';
 import type { QcBridge } from '@countrylock/bridge-contract';
@@ -47,6 +48,18 @@ const bridge: QcBridge = {
       ipcRenderer.on(NETWORK_CHANGE_EVENT, listener);
       return () => {
         ipcRenderer.removeListener(NETWORK_CHANGE_EVENT, listener);
+      };
+    },
+  },
+  router: {
+    status: () => invoke(BRIDGE_CHANNELS.routerStatus),
+    check: () => invoke(BRIDGE_CHANNELS.routerCheck),
+    onChange: (cb) => {
+      // Hanya `RouterStatus` (tanpa sandi) yang diteruskan; objek `event` Electron tidak bocor ke renderer.
+      const listener = (_event: unknown, payload: Parameters<typeof cb>[0]): void => cb(payload);
+      ipcRenderer.on(ROUTER_CHANGE_EVENT, listener);
+      return () => {
+        ipcRenderer.removeListener(ROUTER_CHANGE_EVENT, listener);
       };
     },
   },
