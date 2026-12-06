@@ -488,3 +488,88 @@ describe('target', () => {
     expect(host.target()).toBeNull();
   });
 });
+
+describe('pergantian perangkat (N1)', () => {
+  test('kotak yang dikirim selama pembuangan tampilan lama diterapkan ke tampilan baru dan tampil', async () => {
+    const { host, views } = setup();
+    await host.open(SINGLE);
+    host.setBounds({ x: 100, y: 50, width: 800, height: 500 });
+    const release = views[0]?.holdDestroy() as () => void;
+    const opening = host.open(MULTI);
+    await Promise.resolve();
+    // Renderer mengirim kotak selagi tampilan lama dibuang dan yang baru belum ada.
+    host.setBounds({ x: 120, y: 60, width: 700, height: 400 });
+    host.setVisible(true);
+    release();
+    await opening;
+    expect(views).toHaveLength(2);
+    expect(views[1]?.bounds).toEqual([{ x: 120, y: 60, width: 700, height: 400 }]);
+    expect(views[1]?.visible.at(-1)).toBe(true);
+    expect(host.status().visible).toBe(true);
+  });
+
+  test('keinginan sembunyi selama pembuangan tetap berlaku untuk tampilan baru', async () => {
+    const { host, views } = setup();
+    await host.open(SINGLE);
+    const release = views[0]?.holdDestroy() as () => void;
+    const opening = host.open(MULTI);
+    await Promise.resolve();
+    host.setBounds({ x: 0, y: 0, width: 800, height: 500 });
+    host.setVisible(false);
+    release();
+    await opening;
+    expect(views[1]?.visible.at(-1)).toBe(false);
+    expect(host.status().visible).toBe(false);
+  });
+
+  test('kotak lama tak terbawa lewat close: open sesudah close menunggu kotak baru', async () => {
+    const { host, views } = setup();
+    await host.open(SINGLE);
+    host.setBounds({ x: 0, y: 0, width: 800, height: 500 });
+    host.close();
+    await host.open(MULTI);
+    expect(views[1]?.bounds).toEqual([]);
+    expect(host.status().visible).toBe(false);
+  });
+});
+
+describe('batas waktu pembuangan (N4)', () => {
+  test('destroy yang tak pernah selesai tidak menahan open selamanya', async () => {
+    vi.useFakeTimers();
+    try {
+      const { host, views, createView } = setup();
+      await host.open(SINGLE);
+      views[0]?.holdDestroy();
+      const opening = host.open(MULTI);
+      await vi.advanceTimersByTimeAsync(1999);
+      expect(createView).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(2);
+      await opening;
+      expect(createView).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test('destroy yang selesai cepat tidak menunggu batas waktu', async () => {
+    vi.useFakeTimers();
+    try {
+      const { host, createView } = setup();
+      await host.open(SINGLE);
+      await host.open(MULTI);
+      expect(createView).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe('open selagi inject mulai (P5)', () => {
+  test('diblokir (inject berjalan, juga fase awal) ditolak tanpa membuat tampilan', async () => {
+    const { host, createView, flags } = setup();
+    flags.blocked = true;
+    const status = await host.open(SINGLE);
+    expect(status).toMatchObject({ state: 'failed', error: DEVICE_WEB_ERRORS.refused });
+    expect(createView).not.toHaveBeenCalled();
+  });
+});

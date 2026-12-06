@@ -57,8 +57,11 @@ describe('index.ts: penampil web perangkat', () => {
 
   test('S5: snapshot Multi memeriksa perubahan IP dan inject (checkIp dan refreshBlocked)', () => {
     expect(source).toContain('deviceWeb?.checkIp((mac) => multiHost.webTarget(mac)?.ip ?? null)');
-    // refreshBlocked: perubahan Multi, progres inject tunggal, dan inject selesai.
-    expect(source.match(/deviceWeb\?\.refreshBlocked\(\)/g)).toHaveLength(3);
+    // refreshBlocked: perubahan Multi, progres inject tunggal, inject selesai, dan inject tunggal mulai (N3).
+    expect(source.match(/deviceWeb\?\.refreshBlocked\(\)/g)).toHaveLength(4);
+    expect(source).toMatch(
+      /onInjectStart: \(\) => \{ router\?\.injectionChanged\(\); deviceWeb\?\.refreshBlocked\(\); \}/,
+    );
   });
 
   test('jendela utama closed dan webContents destroyed menutup penampil (keluar)', () => {

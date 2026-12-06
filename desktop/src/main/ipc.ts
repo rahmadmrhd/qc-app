@@ -117,6 +117,11 @@ export interface IpcDeps {
    * proses utama memakainya untuk melepas pemuatan halaman yang ditunda selama inject.
    */
   onInjectIdle?(): void;
+  /**
+   * Dipanggil segera setelah inject tunggal ditandai berjalan (sebelum bundel/host key diproses dan sebelum progres
+   * pertama); proses utama memakainya untuk langsung menyembunyikan penampil perangkat itu.
+   */
+  onInjectStart?(): void;
   /** Task 14 memasang pemeriksaan asal pengirim (hanya `app://qc`); bila ada dan false, ditolak. */
   isTrustedSender?(event: IpcEventLike): boolean;
 }
@@ -440,6 +445,7 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
     }
     const controller = new AbortController();
     running.set(req.id, controller);
+    deps.onInjectStart?.();
     try {
       return await runner.run(
         {

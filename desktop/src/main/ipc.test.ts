@@ -677,6 +677,42 @@ describe('registerIpc', () => {
       store.close();
     });
 
+    test('onInjectStart dipanggil segera setelah inject ditandai berjalan, sebelum eksekutor dan progres pertama', async () => {
+      const atStart: Array<{ running: boolean; executed: number; progress: number }> = [];
+      let release: () => void = () => undefined;
+      let ipcLocal: { isSingleInjecting(): boolean } | undefined;
+      let state: { runInject: { mock: { calls: unknown[] } }; progress: unknown[] } | undefined;
+      const onInjectStart = vi.fn(() => {
+        // Saat ini tanda "sedang berjalan" sudah terpasang: penampil yang terbuka diblokir (open baru juga ditolak).
+        atStart.push({
+          running: ipcLocal?.isSingleInjecting() ?? false,
+          executed: state?.runInject.mock.calls.length ?? -1,
+          progress: state?.progress.length ?? -1,
+        });
+      });
+      const { call, store, ipc, progress, deps } = setup({
+        onInjectStart,
+        runInject: vi.fn(
+          () =>
+            new Promise<InjectOutcome>((resolveOutcome) => {
+              release = () => resolveOutcome({ ok: true, reason: 'completed' });
+            }),
+        ),
+      });
+      ipcLocal = ipc;
+      state = {
+        runInject: deps.runInject as unknown as { mock: { calls: unknown[] } },
+        progress,
+      };
+      const running = call(BRIDGE_CHANNELS.injectRun, injectReq());
+      await vi.waitFor(() => expect(onInjectStart).toHaveBeenCalledTimes(1));
+      expect(atStart).toEqual([{ running: true, executed: 0, progress: 0 }]);
+      await vi.waitFor(() => expect(deps.runInject).toHaveBeenCalled());
+      release();
+      await running;
+      store.close();
+    });
+
     test('onInjectIdle dipanggil saat inject terakhir selesai (sukses maupun gagal), tidak sebelumnya', async () => {
       let release: () => void = () => undefined;
       let started: () => void = () => undefined;

@@ -160,7 +160,14 @@ describe('handleWindowShortcut', () => {
     const { state, t } = fake();
     expect(handleWindowShortcut(input('=', { control: true }), t)).toBe(true);
     expect(state.zoom).toBe(0.5);
+    expect(handleWindowShortcut(input('+', { control: true }), t)).toBe(true);
+    expect(state.zoom).toBe(1);
     expect(handleWindowShortcut(input('-', { control: true }), t)).toBe(true);
+    expect(state.zoom).toBe(0.5);
+    expect(handleWindowShortcut(input('-', { control: true }), t)).toBe(true);
+    expect(state.zoom).toBe(0);
+    expect(handleWindowShortcut(input('=', { control: true }), t)).toBe(true);
+    expect(state.zoom).toBe(0.5);
     expect(handleWindowShortcut(input('0', { control: true }), t)).toBe(true);
     expect(state.zoom).toBe(0);
     expect(handleWindowShortcut(input('F11'), t)).toBe(true);

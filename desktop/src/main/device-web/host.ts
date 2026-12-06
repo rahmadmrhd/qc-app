@@ -63,6 +63,26 @@ export const DEVICE_WEB_ERRORS = {
   failed: 'Perangkat tidak menjawab',
 } as const;
 
+/** Batas menunggu pembuangan satu tampilan (storage/cache/koneksi); lewat ini open berikutnya tetap jalan. */
+export const TEARDOWN_TIMEOUT_MS = 2000;
+
+/** Menunggu `promise` paling lama `ms`; tak pernah menolak. */
+function settleWithin(promise: Promise<void>, ms: number): Promise<void> {
+  return new Promise<void>((resolve) => {
+    const timer = setTimeout(resolve, ms);
+    promise.then(
+      () => {
+        clearTimeout(timer);
+        resolve();
+      },
+      () => {
+        clearTimeout(timer);
+        resolve();
+      },
+    );
+  });
+}
+
 const IDLE: DeviceWebStatus = { state: 'idle', host: null, visible: false, error: null };
 
 export function createDeviceWebHost(deps: DeviceWebHostDeps): DeviceWebHost {
@@ -72,6 +92,12 @@ export function createDeviceWebHost(deps: DeviceWebHostDeps): DeviceWebHost {
   /** Keinginan renderer (bawaan tampil); tampilan baru benar-benar terlihat bila ada kotak yang layak. */
   let wantVisible = true;
   let usable: Rect | null = null;
+  /**
+   * Kotak mentah (piksel CSS) terakhir dari renderer, juga yang tiba selagi tampilan sedang diganti (tampilan lama sedang
+   * dibuang dan yang baru belum ada): diterapkan ke tampilan baru begitu dibuat, karena renderer menganggapnya terkirim.
+   * Dilepas saat ditutup sungguhan.
+   */
+  let lastRect: Rect | null = null;
   /** Inject berjalan pada perangkat yang dilihat: disembunyikan oleh proses utama, apa pun keinginan renderer. */
   let held = false;
   let shown = false;
@@ -116,20 +142,39 @@ export function createDeviceWebHost(deps: DeviceWebHostDeps): DeviceWebHost {
     if (old === null) return;
     old.setVisible(false);
     // `destroy` dipanggil seketika (sinkron); yang berantai hanya penantiannya.
-    const done = (async () => {
-      try {
-        await old.destroy();
-      } catch {
-        // Pembuangan yang gagal tak boleh menahan pembukaan berikutnya.
-      }
-    })();
+    // Dibatasi waktu: pembersihan yang tak pernah selesai tak boleh menahan setiap open berikutnya.
+    const done = settleWithin(
+      (async () => {
+        try {
+          await old.destroy();
+        } catch {
+          // Pembuangan yang gagal tak boleh menahan pembukaan berikutnya.
+        }
+      })(),
+      TEARDOWN_TIMEOUT_MS,
+    );
     teardown = Promise.all([teardown, done]).then(() => undefined);
     // Penutupan selalu mengembalikan fokus (tampilan asli mungkin memegangnya).
     deps.focusMain();
   }
 
+  /** Menerapkan kotak mentah ke tampilan yang ada: zoom, jepit, lalu terlihat atau tersembunyi. */
+  function applyRect(rect: Rect): void {
+    if (view === null) return;
+    const dip = clampRect(toDip(rect, deps.zoomFactor()), deps.contentSize());
+    if (dip === null || !isUsableRect(dip)) {
+      usable = null;
+      applyVisibility();
+      return;
+    }
+    usable = dip;
+    view.setBounds(dip);
+    applyVisibility();
+  }
+
   function close(): DeviceWebStatus {
     generation += 1;
+    lastRect = null;
     destroyView();
     publish({ state: 'idle', host: null, visible: false, error: null });
     return { ...status };
@@ -185,6 +230,8 @@ export function createDeviceWebHost(deps: DeviceWebHostDeps): DeviceWebHost {
       current = target;
       attach(created);
       publish({ state: 'loading', host: resolved.host, visible: false, error: null });
+      // Kotak yang tiba selama pergantian langsung diterapkan (tanpa menunggu renderer mengirim ulang).
+      if (lastRect !== null) applyRect(lastRect);
       // Tidak ditunggu: perangkat yang tak menjawab dapat memakan puluhan detik; status berjalan lewat peristiwa.
       created.load(resolved.url).catch(() => {
         if (view !== created) return;
@@ -205,16 +252,8 @@ export function createDeviceWebHost(deps: DeviceWebHostDeps): DeviceWebHost {
     close,
 
     setBounds(rect) {
-      if (view === null) return;
-      const dip = clampRect(toDip(rect, deps.zoomFactor()), deps.contentSize());
-      if (dip === null || !isUsableRect(dip)) {
-        usable = null;
-        applyVisibility();
-        return;
-      }
-      usable = dip;
-      view.setBounds(dip);
-      applyVisibility();
+      lastRect = rect;
+      applyRect(rect);
     },
 
     setVisible(visible) {

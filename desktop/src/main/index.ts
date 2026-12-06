@@ -771,6 +771,12 @@ function runApp(): void {
           await shell.openExternal(url);
         },
       },
+      // Inject tunggal baru ditandai berjalan (sebelum bundel/host key diproses dan sebelum progres pertama): penampil
+      // perangkat itu langsung disembunyikan.
+      onInjectStart: () => {
+        router?.injectionChanged();
+        deviceWeb?.refreshBlocked();
+      },
       onInjectIdle: () => {
         router?.injectionChanged();
         deviceWeb?.refreshBlocked();
