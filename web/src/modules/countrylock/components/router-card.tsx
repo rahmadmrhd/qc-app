@@ -42,9 +42,10 @@ export function RouterCard({ router }: { router: UseRouter }) {
   if (!router.supported || status === null || status.verdict.kind === 'no-bundle') return null;
 
   const { verdict } = status;
-  const color = COLOR_OF[verdict.kind] ?? 'warning';
-  const message =
-    verdict.message === '' || !(verdict.kind in COLOR_OF) ? UNKNOWN_MESSAGE : verdict.message;
+  // Jenis dari aplikasi/versi lain: hanya kunci milik sendiri yang dikenal (kunci prototipe seperti "toString" bukan jenis).
+  const known = Object.hasOwn(COLOR_OF, verdict.kind);
+  const color = known ? COLOR_OF[verdict.kind] : 'warning';
+  const message = verdict.message === '' || !known ? UNKNOWN_MESSAGE : verdict.message;
   const details = verdict.kind === 'ok' ? status.router : null;
 
   return (
@@ -111,15 +112,22 @@ export function RouterCard({ router }: { router: UseRouter }) {
           </div>
         ) : null}
 
+        {status.paused ? (
+          <p role="status" className="text-sm text-muted-foreground">
+            Pemeriksaan ditunda selama inject berjalan.
+          </p>
+        ) : null}
+
         <div className="flex flex-wrap items-center gap-2">
           <Button
             type="button"
             variant="outline"
             color="primary"
-            disabled={status.busy}
+            aria-label="Periksa lagi router"
+            disabled={status.busy || status.paused}
             onClick={() => void router.check()}
           >
-            {status.busy ? 'Memeriksa...' : 'Periksa lagi'}
+            {status.busy ? 'Memeriksa…' : 'Periksa lagi'}
           </Button>
         </div>
       </CardContent>

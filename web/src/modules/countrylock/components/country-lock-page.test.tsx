@@ -812,9 +812,10 @@ describe('Country Lock dikunci selama jaringan komputer belum sesuai', () => {
   test('kartu jaringan tampil di mode tunggal dan Multi', async () => {
     const bridge = createFakeBridge();
     render(<CountryLockPage bridge={bridge} />);
-    expect(await screen.findByText('Jaringan komputer')).toBeInTheDocument();
+    // Tombol kartu Jaringan bernama persis "Periksa lagi"; tombol kartu Router bernama "Periksa lagi router".
+    expect(await screen.findByRole('button', { name: 'Periksa lagi' })).toBeInTheDocument();
     await userEvent.click(await screen.findByRole('button', { name: 'Multi-Device' }));
-    expect(await screen.findByText('Jaringan komputer')).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Periksa lagi' })).toBeInTheDocument();
   });
 
   test('kartu Router tampil tepat di bawah kartu Jaringan; jembatan v14 tanpa kartu Router', async () => {
@@ -829,8 +830,9 @@ describe('Country Lock dikunci selama jaringan komputer belum sesuai', () => {
   test('jembatan v14: tanpa kartu Router dan tanpa memanggil router', async () => {
     const bridge = createFakeBridge({ version: 14 });
     render(<CountryLockPage bridge={bridge} />);
-    expect(await screen.findByText('Jaringan komputer')).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Periksa lagi' })).toBeInTheDocument();
     expect(screen.queryByText('Router jump')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Periksa lagi router' })).toBeNull();
     expect(bridge.routerCalls.status).toBe(0);
     expect(bridge.routerCalls.check).toBe(0);
   });

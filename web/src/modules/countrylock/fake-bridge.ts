@@ -130,6 +130,7 @@ export function createFakeRouterStatus(patch: Partial<RouterStatus> = {}): Route
     found: [],
     checkedAt: 1,
     busy: false,
+    paused: false,
     ...patch,
   };
 }

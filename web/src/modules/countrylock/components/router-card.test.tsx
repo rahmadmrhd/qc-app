@@ -50,7 +50,7 @@ describe('RouterCard: verdict', () => {
     test(`${kind}: pesan dari penilai tampil sebagai teks`, () => {
       render(<RouterCard router={router(statusOf(kind))} />);
       expect(screen.getByText(`Pesan ${kind}`)).toBeInTheDocument();
-      expect(screen.getByRole('button', { name: 'Periksa lagi' })).toBeEnabled();
+      expect(screen.getByRole('button', { name: 'Periksa lagi router' })).toBeEnabled();
       // kartu informasi: tanpa tombol yang mengubah router
       expect(screen.getAllByRole('button')).toHaveLength(1);
     });
@@ -122,6 +122,21 @@ describe('RouterCard: verdict', () => {
     expect(screen.getByText(/Tanpa nama · 10\.0\.0\.9, 10\.0\.1\.9/)).toBeInTheDocument();
   });
 
+  test('jenis verdict berupa nama properti prototipe dianggap tak dikenal', () => {
+    render(
+      <RouterCard
+        router={router(
+          statusOf('ok', { verdict: { kind: 'toString' as unknown as Kind, message: 'x' } }),
+        )}
+      />,
+    );
+    expect(
+      screen.getByText(
+        'Status router belum dikenali aplikasi. Tekan Periksa lagi, atau perbarui aplikasi.',
+      ),
+    ).toBeInTheDocument();
+  });
+
   test('jenis verdict tak dikenal menampilkan pesan umum', () => {
     render(
       <RouterCard
@@ -142,12 +157,25 @@ describe('RouterCard: tombol Periksa lagi', () => {
   test('memanggil check', async () => {
     const check = vi.fn(async () => undefined);
     render(<RouterCard router={router(statusOf('not-found'), { check })} />);
-    await userEvent.click(screen.getByRole('button', { name: 'Periksa lagi' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Periksa lagi router' }));
     expect(check).toHaveBeenCalledOnce();
   });
 
   test('dinonaktifkan saat busy', () => {
     render(<RouterCard router={router(statusOf('searching', { busy: true }))} />);
-    expect(screen.getByRole('button', { name: /Memeriksa/ })).toBeDisabled();
+    const button = screen.getByRole('button', { name: 'Periksa lagi router' });
+    expect(button).toBeDisabled();
+    expect(button).toHaveTextContent('Memeriksa…');
+  });
+
+  test('ditunda (inject berjalan): tombol nonaktif dan petunjuk tampil sebagai teks', () => {
+    render(<RouterCard router={router(statusOf('not-found', { paused: true }))} />);
+    expect(screen.getByRole('button', { name: 'Periksa lagi router' })).toBeDisabled();
+    expect(screen.getByText('Pemeriksaan ditunda selama inject berjalan.')).toBeInTheDocument();
+  });
+
+  test('tanpa paused: tak ada petunjuk ditunda', () => {
+    render(<RouterCard router={router(statusOf('not-found'))} />);
+    expect(screen.queryByText(/ditunda/)).toBeNull();
   });
 });
