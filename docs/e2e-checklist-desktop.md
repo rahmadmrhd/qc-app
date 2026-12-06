@@ -238,7 +238,7 @@ Prasyarat: bundel v1 sudah terbit lewat impor sekali pakai (spek `docs/superpowe
 | L2 | Matikan server, buka Country Lock lagi | Bundel lokal terakhir yang utuh dipakai; mode tunggal tetap bisa inject | |
 | L3 | Putuskan jaringan di tengah unduhan bundel | Bundel setengah jadi tidak aktif; bundel sebelumnya tetap dipakai | |
 | L4 | (Fase 5, belum dibangun) Sambungkan router jump baru atau ganti mode single/multi | Sinkron router berjalan dengan dialog progres; inject terbuka hanya setelah `routerHash` cocok | |
-| L5 | (Fase 3, belum dibangun) Terbitkan bundel dengan IP komputer yang berbeda dari bundel sebelumnya | Peringatan keras tampil sebelum terbit berisi daftar akibatnya; komputer menyelaraskan IP setelah sinkron | |
+| L5 | Terbitkan bundel dengan IP komputer yang berbeda dari bundel sebelumnya | Peringatan keras tampil sebelum terbit berisi daftar akibatnya; setelah sinkron kartu jaringan di halaman Country Lock menyatakan alamat baru belum ada di adapter dan inject ditahan sampai "Perbaiki jaringan" dijalankan (bagian M) | |
 | L6 | `GET /api/desktop/countrylock/manifest` tanpa token, lalu dengan token salah 20 kali | Tanpa token atau token salah: 404 problem+json yang sama; setelah 20 kegagalan dari satu IP: 429 | |
 | L7 | `GET /api/desktop/countrylock/files/<sha256>` dengan header `Range` | Respons 206 dengan `Content-Range`; isi sesuai rentang; `sha256` berkas utuh cocok | |
 | L8 | Admin mendaftarkan firmware baru, lalu memilihnya di Data Item sebelum bundel terbit; coba hapus firmware yang masih dipakai item hidup | Firmware muncul dari daftar draf; penghapusan firmware yang dipakai ditolak | |
@@ -269,6 +269,28 @@ Prasyarat: bundel v1 sudah terbit lewat impor sekali pakai (spek `docs/superpowe
 | L33 | (Ditambahkan 2026-12-05.) Pada satu perangkat, rename berkas router (mis. `system.cfg` menjadi nama baru di folder) lewat pratinjau Pindah/Ganti nama, lalu Terbitkan (centang "Sudah saya siapkan di router" setelah berkas di router disusun ulang), sinkronkan, dan inject Tipe yang skripnya merujuknya | Pratinjau menampilkan "lama → baru" dan skrip yang berubah beserta barisnya; setiap skrip yang merujuk jalur lama mendapat satu revisi baru; Terbitkan menampilkan berkas router yang berubah; inject memakai jalur baru dan berhasil; bila berkas di router belum disusun ulang, inject gagal dan tidak ada tanda sukses palsu | |
 | L34 | Terbitkan bundel dengan beberapa berkas router besar, sinkronkan di komputer tanpa folder `countrylock`, perhatikan dialog; ulangi dengan "Jalankan di background" lalu buka chip header; saat berkas besar diunduh, putuskan jaringan tanpa menutup aplikasi (cabut kabel) | Dialog menampilkan persen total menurut ukuran beserta jumlah berkas dan ukuran terunduh, serta paling banyak tiga baris berkas yang sedang diunduh, masing-masing berpersentase dan bergerak; rincian chip sama; setelah sekitar 10 detik tanpa data baris itu menulis "menunggu server…"; sesudah paling lama sekitar 60 detik sinkron gagal dengan pesan jaringan | |
 | L35 | Catat ukuran folder `Cache` di `<userData>`, sinkronkan bundel dari keadaan tanpa folder `countrylock`, catat lagi; lalu hapus `countrylock` dan sinkronkan ulang | Folder `Cache` tidak bertambah sebesar bundel; sinkron ulang benar-benar mengunduh dari server (lamanya sebanding dengan unduhan pertama, bukan beberapa detik) | |
+
+## M. Jaringan komputer (fase 3; spek `2026-12-06-country-lock-jaringan-fase-3-design.md`)
+
+Jangan menandai hasil sebelum diuji di komputer Windows nyata dengan adapter Ethernet sungguhan. Catat nama dan MAC adapter yang dipakai, dan alamat yang sudah ada di adapter itu sebelum uji (semuanya harus tetap ada sesudahnya). UAC memunculkan jendela izin administrator: itu yang diuji.
+
+| # | Langkah | Hasil yang diharapkan | Hasil |
+|---|---|---|---|
+| M1 | Buka halaman Country Lock dengan bundel aktif yang IP komputernya belum ada di adapter Ethernet | Kartu jaringan: "perlu diperbaiki"; Inject, Auto Inject, dan Mulai Multi nonaktif dengan alasan jaringan; tidak ada UAC yang muncul sendiri | |
+| M2 | Tekan "Perbaiki jaringan" | Dialog konfirmasi menyebut alamat dan "alamat lain tidak diubah"; setelah Jalankan, tepat satu UAC muncul | |
+| M3 | Setujui UAC | Kartu menjadi "sesuai"; `Get-NetIPAddress` menunjukkan alamat bundel dan SEMUA alamat lama masih ada; inject terbuka lagi | |
+| M4 | Ulangi M2 lalu tolak UAC | Kartu menyatakan dibatalkan, tidak ada perubahan di adapter, tombol "Perbaiki jaringan" masih ada | |
+| M5 | Ubah panjang awalan di bundel (mis. /24 ke /16), sinkron, lalu perbaiki | Awalan alamat bundel berubah di tempat; alamat itu tidak pernah hilang sementara (pantau dengan ping ke alamat itu dari komputer lain bila mungkin) | |
+| M6 | Cabut kabel Ethernet | Dalam sekitar satu menit kartu menyatakan kabel tidak tersambung; inject ditahan; tidak ada tombol "Perbaiki jaringan" (alamat dianggap benar) | |
+| M7 | Matikan adapter (Disable di Windows) | Kartu menyatakan adapter dimatikan atau tidak tersedia, bukan "kabel tercabut" | |
+| M8 | Komputer dengan dua adapter berkabel dan belum ada pilihan tersimpan | Kartu meminta memilih adapter; pilihan tersimpan (tutup dan buka aplikasi: tetap terpilih); mengganti nama adapter di Windows tidak memutus pilihan | |
+| M9 | Pasang alamat bundel yang sama pada adapter lain yang aktif (mis. Wi-Fi atau adapter kedua) | Kartu menyatakan bentrok dan menyebut nama adapter lain; tidak ada tombol perbaikan | |
+| M10 | Pakai alamat bundel yang sedang dipegang perangkat lain di jaringan | Sebelum UAC, ping menjawab: kartu menyatakan bentrok tanpa menambah alamat; bila ping tidak dijawab tetapi Windows mendeteksi duplikat setelah penambahan, alamat yang baru ditambah dibuang dan kartu menyatakan bentrok | |
+| M11 | Blokir PowerShell (kebijakan atau ubah PATH uji) lalu buka halaman | Kartu "tidak dapat diperiksa" dengan "Periksa lagi" dan "Lanjut tanpa pemeriksaan"; pintasan meminta konfirmasi, melepas penahan, dan hilang saat aplikasi ditutup; tidak muncul untuk keadaan lain | |
+| M12 | Selama Multi berjalan, cabut kabel | Inject baru ditahan dengan alasan jaringan, yang sedang berjalan selesai, Hentikan tetap berfungsi, dan penahan hilang setelah kabel kembali | |
+| M13 | Mulai Multi lalu periksa daftar lease | IP komputer bundel tidak muncul sebagai perangkat (excludeIp dari bundel); form Multi tidak punya isian IP dikecualikan | |
+| M14 | Jalankan M2 pada komputer dengan antivirus/EDR aktif | UAC dan skrip tidak diblokir atau ditandai (catat produk dan versinya); bila ditandai, catat sebagai risiko spek §7 | |
+| M15 | Jalankan M2 pada Windows 11 (build terbaru) dan Windows 10 | UAC muncul dan perintah berhasil di keduanya (panjang argumen skrip `-EncodedCommand` sekitar 3000 karakter lolos) | |
 
 ## Pengisian hasil
 
