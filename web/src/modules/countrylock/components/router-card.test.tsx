@@ -1,0 +1,153 @@
+import type { RouterStatus } from '@countrylock/bridge-contract';
+import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { describe, expect, test, vi } from 'vitest';
+import { createFakeRouterStatus } from '../fake-bridge';
+import type { UseRouter } from '../use-router';
+import { RouterCard } from './router-card';
+
+type Kind = RouterStatus['verdict']['kind'];
+
+const statusOf = (kind: Kind, patch: Partial<RouterStatus> = {}): RouterStatus =>
+  createFakeRouterStatus({
+    verdict: { kind, message: `Pesan ${kind}` },
+    router: null,
+    ...patch,
+  });
+
+function router(status: RouterStatus | null, patch: Partial<UseRouter> = {}): UseRouter {
+  return { supported: true, status, check: vi.fn(async () => undefined), ...patch };
+}
+
+describe('RouterCard: kapan tampil', () => {
+  test('tidak tampil bila jembatan tak mendukung, status belum ada, atau tak ada bundel', () => {
+    const { container, rerender } = render(
+      <RouterCard router={router(createFakeRouterStatus(), { supported: false })} />,
+    );
+    expect(container).toBeEmptyDOMElement();
+    rerender(<RouterCard router={router(null)} />);
+    expect(container).toBeEmptyDOMElement();
+    rerender(<RouterCard router={router(statusOf('no-bundle'))} />);
+    expect(container).toBeEmptyDOMElement();
+  });
+});
+
+describe('RouterCard: verdict', () => {
+  const kinds: Kind[] = [
+    'waiting-network',
+    'checking',
+    'searching',
+    'found-elsewhere',
+    'rest-off',
+    'not-found',
+    'auth-failed',
+    'not-v7',
+    'bad-response',
+    'device-restricted',
+    'unavailable',
+  ];
+  for (const kind of kinds) {
+    test(`${kind}: pesan dari penilai tampil sebagai teks`, () => {
+      render(<RouterCard router={router(statusOf(kind))} />);
+      expect(screen.getByText(`Pesan ${kind}`)).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Periksa lagi' })).toBeEnabled();
+      // kartu informasi: tanpa tombol yang mengubah router
+      expect(screen.getAllByRole('button')).toHaveLength(1);
+    });
+  }
+
+  test('ok: pesan, versi, board, identitas, dan penanda tampil', () => {
+    render(<RouterCard router={router(createFakeRouterStatus())} />);
+    expect(screen.getByText('Router terhubung')).toBeInTheDocument();
+    expect(screen.getByText('7.22.2 (stable)')).toBeInTheDocument();
+    expect(screen.getByText('RB850Gx2')).toBeInTheDocument();
+    expect(screen.getByText('Country Lock - 03')).toBeInTheDocument();
+    expect(screen.getByText('belum ada (router baru)')).toBeInTheDocument();
+  });
+
+  test('label penanda untuk empat keadaan', () => {
+    const labels = {
+      none: 'belum ada (router baru)',
+      unreadable: 'tidak terbaca',
+      'out-of-sync': 'tidak sama dengan bundel ini',
+      'in-sync': 'sama dengan bundel ini',
+    } as const;
+    for (const [marker, label] of Object.entries(labels)) {
+      const base = createFakeRouterStatus();
+      const { unmount } = render(
+        <RouterCard
+          router={router({
+            ...base,
+            router: {
+              ...(base.router as NonNullable<RouterStatus['router']>),
+              marker: marker as keyof typeof labels,
+            },
+          })}
+        />,
+      );
+      expect(screen.getByText(label)).toBeInTheDocument();
+      unmount();
+    }
+  });
+
+  test('flagged dan device-mode tak terbaca dilaporkan dengan teks', () => {
+    const base = createFakeRouterStatus();
+    const info = base.router as NonNullable<RouterStatus['router']>;
+    render(
+      <RouterCard
+        router={router({
+          ...base,
+          router: { ...info, flagged: true, deviceModeKnown: false },
+        })}
+      />,
+    );
+    expect(screen.getByText(/bertanda "flagged"/)).toBeInTheDocument();
+    expect(screen.getByText(/Device-mode router tidak terbaca/)).toBeInTheDocument();
+  });
+
+  test('found-elsewhere mendaftar perangkat dengan alamatnya', () => {
+    render(
+      <RouterCard
+        router={router(
+          statusOf('found-elsewhere', {
+            found: [
+              { identity: 'Router B', board: 'RB850Gx2', addresses: ['192.168.88.7'] },
+              { identity: '', board: '', addresses: ['10.0.0.9', '10.0.1.9'] },
+            ],
+          }),
+        )}
+      />,
+    );
+    expect(screen.getByText(/Router B · RB850Gx2 · 192\.168\.88\.7/)).toBeInTheDocument();
+    expect(screen.getByText(/Tanpa nama · 10\.0\.0\.9, 10\.0\.1\.9/)).toBeInTheDocument();
+  });
+
+  test('jenis verdict tak dikenal menampilkan pesan umum', () => {
+    render(
+      <RouterCard
+        router={router(
+          statusOf('ok', { verdict: { kind: 'baru-lagi' as unknown as Kind, message: 'x' } }),
+        )}
+      />,
+    );
+    expect(
+      screen.getByText(
+        'Status router belum dikenali aplikasi. Tekan Periksa lagi, atau perbarui aplikasi.',
+      ),
+    ).toBeInTheDocument();
+  });
+});
+
+describe('RouterCard: tombol Periksa lagi', () => {
+  test('memanggil check', async () => {
+    const check = vi.fn(async () => undefined);
+    render(<RouterCard router={router(statusOf('not-found'), { check })} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Periksa lagi' }));
+    expect(check).toHaveBeenCalledOnce();
+  });
+
+  test('dinonaktifkan saat busy', () => {
+    render(<RouterCard router={router(statusOf('searching', { busy: true }))} />);
+    expect(screen.getByRole('button', { name: /Memeriksa/ })).toBeDisabled();
+  });
+});

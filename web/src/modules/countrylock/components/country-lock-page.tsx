@@ -34,6 +34,7 @@ import { useInjectTarget } from '../use-inject-target';
 import { useMulti } from '../use-multi';
 import { useMultiBrand } from '../use-multi-brand';
 import { useNetwork } from '../use-network';
+import { useRouter } from '../use-router';
 import { BundleEmptyState } from './bundle-empty-state';
 import { BundleSyncDialog } from './bundle-sync-dialog';
 import { CatalogSyncButton } from './catalog-sync-button';
@@ -43,6 +44,7 @@ import { InjectProgressDialog } from './inject-progress-dialog';
 import { MultiPanel } from './multi-panel';
 import { NetworkCard } from './network-card';
 import { RecordDialog } from './record-dialog';
+import { RouterCard } from './router-card';
 import { UpdateAppButton } from './update-app-button';
 
 export { AUTO_INJECT_WARNING };
@@ -84,6 +86,8 @@ export function CountryLockPage({
   // tombol Mulai Multi memakai satu sumber (`held`).
   const network = useNetwork(bridge);
   const networkHold = network.status?.held ?? null;
+  // Router jump (jembatan v15, hanya-baca): kartu informasi, tidak menahan inject.
+  const router = useRouter(bridge);
   const {
     state,
     bundle,
@@ -250,6 +254,7 @@ export function CountryLockPage({
           ) : null}
 
           <NetworkCard network={network} />
+          <RouterCard router={router} />
 
           {activeMode === 'multi' ? (
             <MultiPanel

@@ -812,9 +812,27 @@ describe('Country Lock dikunci selama jaringan komputer belum sesuai', () => {
   test('kartu jaringan tampil di mode tunggal dan Multi', async () => {
     const bridge = createFakeBridge();
     render(<CountryLockPage bridge={bridge} />);
-    expect(await screen.findByRole('button', { name: 'Periksa lagi' })).toBeInTheDocument();
+    expect(await screen.findByText('Jaringan komputer')).toBeInTheDocument();
     await userEvent.click(await screen.findByRole('button', { name: 'Multi-Device' }));
-    expect(await screen.findByRole('button', { name: 'Periksa lagi' })).toBeInTheDocument();
+    expect(await screen.findByText('Jaringan komputer')).toBeInTheDocument();
+  });
+
+  test('kartu Router tampil tepat di bawah kartu Jaringan; jembatan v14 tanpa kartu Router', async () => {
+    const bridge = createFakeBridge();
+    render(<CountryLockPage bridge={bridge} />);
+    const network = await screen.findByText('Jaringan komputer');
+    const router = await screen.findByText('Router jump');
+    expect(network.compareDocumentPosition(router) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getByText('Router terhubung')).toBeInTheDocument();
+  });
+
+  test('jembatan v14: tanpa kartu Router dan tanpa memanggil router', async () => {
+    const bridge = createFakeBridge({ version: 14 });
+    render(<CountryLockPage bridge={bridge} />);
+    expect(await screen.findByText('Jaringan komputer')).toBeInTheDocument();
+    expect(screen.queryByText('Router jump')).toBeNull();
+    expect(bridge.routerCalls.status).toBe(0);
+    expect(bridge.routerCalls.check).toBe(0);
   });
 
   test('tanpa bundel jaringan: kartu tak tampil dan tak menahan', async () => {
@@ -824,6 +842,7 @@ describe('Country Lock dikunci selama jaringan komputer belum sesuai', () => {
       expected: null,
       verdict: { ...bridge.networkState.verdict, kind: 'no-bundle' },
     });
+    bridge.emitRouter({ verdict: { kind: 'no-bundle', message: 'Belum ada bundel aktif' } });
     await readyToInject(bridge);
     expect(screen.queryByRole('button', { name: 'Periksa lagi' })).toBeNull();
     await waitFor(() => expect(injectButton()).toBeEnabled());
