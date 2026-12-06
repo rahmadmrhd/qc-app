@@ -125,6 +125,13 @@ Spek induk: §9 butir 38-41 (keputusan di bawah), §7 butir 5 (dipecah 5a-5c), �
 ### Pilihan perancang hasil peninjauan pembangun (pemilik dapat mengubah)
 (a) Perangkat MNDP dikelompokkan menurut `softwareId`; `found-elsewhere` hanya mendaftar (§5.1). (b) Hanya perubahan masukan yang membatalkan pemeriksaan berjalan; pemicu lain diabaikan saat sibuk (§5.2). (c) Probing hanya saat verdict jaringan `ok` (atau `unavailable` dipintas). (d) Pemeriksaan otomatis dilewati saat inject/Multi berjalan dan saat jendela tersembunyi. (e) Kegagalan parsial setelah `resource` sukses tetap `ok` dengan data parsial; penanda tak terbaca = `unreadable`. (f) 401 dan 403 sama-sama `auth-failed`; pengalihan dan 200 non-JSON = `bad-response`; 404 = `not-v7`. (g) Sandi router kosong sah.
 
+42. **Sandi router lewat HTTP polos diterima untuk 5a.** Disetujui pemilik produk 2026-12-06 (alasan dan syarat tinjau ulang: spek induk §9 butir 42). Mengubah risiko di 5.5 dari "diterima perancang" menjadi keputusan pemilik; mengubah usulan tinjauan keamanan (HTTPS atau pengguna khusus-baca) menjadi tidak diambil.
+43. **Paket MNDP dengan alamat pengirim UDP berbeda dari IPv4 di dalam paket dibuang** (pendengar membandingkan `rinfo.address` dengan TLV `ipv4`). Disetujui pemilik produk 2026-12-06 (spek induk §9 butir 43).
+44. **Bunyi `found-elsewhere` netral** (spek induk §9 butir 44; contoh di 5.4 sudah diganti).
+45. **Tanpa jeda minimum antar pemeriksaan manual** (spek induk §9 butir 45).
+
+Perbaikan dari review akhir (2026-12-06), semuanya sesuai bagian 5: hasil pemeriksaan terikat ke bundel yang memulainya, pemeriksaan dapat dibatalkan lewat `AbortSignal`, pemicu perubahan masukan menghormati jendela tersembunyi dan inject/Multi (Multi berarti `isRunning()`), kegagalan membaca badan setelah 200 = `unavailable`, teks MNDP dipotong 100 karakter tanpa karakter kontrol, status `paused` menonaktifkan tombol selama inject/Multi, dan alamat router bundel yang tak sah punya pesan sendiri.
+
 ## 10. Diserahkan ke builder
 
 Nama berkas dan fungsi di dalam folder yang disebut; angka batas waktu dan ukuran di atas bila ada alasan teknis berbeda (catat di rencana); bentuk teks pesan selama menjaga makna dan nada "santai" UI; susunan fixture uji; cara tes UDP loopback menghindari bentrok port (port acak untuk `bind`, port 5678 hanya di perangkat nyata).
