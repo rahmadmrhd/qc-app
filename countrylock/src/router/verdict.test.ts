@@ -27,7 +27,7 @@ const okProbe = (over: Partial<RouterFacts> = {}): RouterProbe => ({
   facts: facts(over),
 });
 const failProbe = (
-  outcome: 'unreachable' | 'auth-failed' | 'not-v7' | 'bad-response' | 'unavailable',
+  outcome: 'unreachable' | 'auth-failed' | 'not-v7' | 'bad-response' | 'unavailable' | 'cancelled',
 ): RouterProbe => ({
   ok: false,
   outcome,
@@ -184,6 +184,12 @@ describe('probe gagal', () => {
     const v = judgeRouter(input({ probe: failProbe('bad-response') }));
     expect(v.kind).toBe('bad-response');
     expect(v.message).toContain('mungkin RouterOS 6 atau perangkat lain');
+  });
+
+  test('cancelled bukan keadaan router: dinilai checking, tak pernah not-found/unavailable', () => {
+    const v = judgeRouter(input({ probe: failProbe('cancelled'), search: null }));
+    expect(v.kind).toBe('checking');
+    expect(v.found).toEqual([]);
   });
 
   test('unavailable karena alamat router di bundel tak sah: pesan khusus yang bisa ditindaklanjuti', () => {

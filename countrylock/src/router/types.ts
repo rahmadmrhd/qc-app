@@ -6,7 +6,9 @@ export type RouterProbeOutcome =
   | 'auth-failed'
   | 'not-v7'
   | 'bad-response'
-  | 'unavailable';
+  | 'unavailable'
+  /** Dibatalkan pemanggil (pemeriksaan diganti/dihentikan): bukan keadaan router, tak pernah tampil di UI. */
+  | 'cancelled';
 
 /** Fakta yang dibaca dari router lewat REST. */
 export interface RouterFacts {

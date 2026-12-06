@@ -1,6 +1,6 @@
 // Tes pengurai dan pengelompok MNDP (murni).
 import { describe, expect, test } from 'bun:test';
-import { groupMndpDevices, type MndpPacket, parseMndp } from './mndp';
+import { groupMndpDevices, type MndpPacket, parseMndp, sanitizeMndpText } from './mndp';
 
 const FIXTURE =
   '000000070001000664d15440099500050011436f756e747279204c6f636b202d20303300070023372e32322e322028737461626c652920323032362d30342d32322030383a30333a3537000800084d696b726f54696b000a0004fd3e0100000b00094a3646472d58525939000c00085242383530477832000e00010000100010427269646765416c6c2f65746865723500110004c0a858020012000100';
@@ -37,20 +37,35 @@ function packetOf(...parts: Uint8Array[]): Uint8Array {
   return out;
 }
 
-// biome-ignore lint/suspicious/noControlCharactersInRegex: sengaja memeriksa karakter kontrol
-const UNSAFE = /[\u0000-\u001f\u007f-\u009f‎‏‪-‮⁦-⁩]/;
+/** Code point yang tak boleh lolos, ditulis sebagai angka. */
+const FORBIDDEN = [
+  ...Array.from({ length: 0x20 }, (_, i) => i),
+  ...Array.from({ length: 0x21 }, (_, i) => 0x7f + i),
+  0x061c,
+  ...Array.from({ length: 5 }, (_, i) => 0x200b + i),
+  ...Array.from({ length: 7 }, (_, i) => 0x2028 + i),
+  ...Array.from({ length: 4 }, (_, i) => 0x2066 + i),
+  0xfeff,
+];
+const hasForbidden = (value: string): boolean =>
+  [...value].some(
+    (char) =>
+      FORBIDDEN.includes(char.codePointAt(0) ?? 0) ||
+      ((char.codePointAt(0) ?? 0) >= 0xd800 && (char.codePointAt(0) ?? 0) <= 0xdfff),
+  );
+const cp = (...codePoints: number[]): string => String.fromCodePoint(...codePoints);
 
 describe('parseMndp: teks tak dipercaya', () => {
   test('identity 65 KB berisi baris baru dan pengatur arah dipotong 100 karakter tanpa karakter kontrol', () => {
-    const evil = `A\nB\r‮⁦‏\u0007\u007F\u0085${'x'.repeat(65_000)}`;
+    const evil = `A${cp(10)}B${cp(13)}${cp(0x202e, 0x2066, 0x200f, 7, 0x7f, 0x85)}${'x'.repeat(65_000)}`;
     const parsed = parseMndp(packetOf(tlv(5, utf8(evil))));
     expect((parsed.identity ?? '').length).toBe(100);
     expect(parsed.identity?.startsWith('AB')).toBe(true);
-    expect(UNSAFE.test(parsed.identity ?? '')).toBe(false);
+    expect(hasForbidden(parsed.identity ?? '')).toBe(false);
   });
 
   test('semua bidang teks dipotong dan dibersihkan', () => {
-    const dirty = `${'y'.repeat(300)}‮abc`;
+    const dirty = `${'y'.repeat(300)}${cp(0x202e)}abc`;
     const parsed = parseMndp(
       packetOf(
         tlv(7, utf8(dirty)),
@@ -62,8 +77,37 @@ describe('parseMndp: teks tak dipercaya', () => {
     );
     for (const key of ['version', 'platform', 'softwareId', 'board', 'interfaceName'] as const) {
       expect((parsed[key] ?? '').length).toBe(100);
-      expect(UNSAFE.test(parsed[key] ?? '')).toBe(false);
+      expect(hasForbidden(parsed[key] ?? '')).toBe(false);
     }
+  });
+
+  test('hanya 400 byte pertama bidang yang didekode: isi sesudahnya tak berpengaruh', () => {
+    const head = 'a'.repeat(400);
+    const parsed = parseMndp(packetOf(tlv(5, utf8(`${head}${cp(0x202e)}${'z'.repeat(60_000)}`))));
+    expect(parsed.identity).toBe('a'.repeat(100));
+  });
+});
+
+describe('sanitizeMndpText', () => {
+  test('membuang pemisah baris/paragraf, penanda arah Arab, lebar nol, dan BOM', () => {
+    const dirty = `a${cp(0x061c, 0x200b, 0x200c, 0x200d, 0x2028, 0x2029, 0xfeff)}b`;
+    expect(sanitizeMndpText(dirty)).toBe('ab');
+  });
+
+  test('surrogate tunggal dibuang tetapi pasangan sah tetap', () => {
+    const pair = cp(0x1f600);
+    const lone = String.fromCharCode(0xd83d);
+    expect(sanitizeMndpText(`x${lone}y${pair}z`)).toBe(`xy${pair}z`);
+  });
+
+  test('dipotong 100 CODE POINT, bukan unit UTF-16: pasangan surrogate tak terbelah', () => {
+    const emoji = cp(0x1f600);
+    const out = sanitizeMndpText(emoji.repeat(150));
+    expect([...out]).toHaveLength(100);
+    expect(out).toBe(emoji.repeat(100));
+    expect(out.length).toBe(200);
+    // tepat di batas: 99 huruf + emoji = 100 code point utuh
+    expect(sanitizeMndpText(`${'a'.repeat(99)}${emoji}${emoji}`)).toBe(`${'a'.repeat(99)}${emoji}`);
   });
 });
 

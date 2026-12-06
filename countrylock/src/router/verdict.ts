@@ -80,6 +80,9 @@ function failedProbe(
         'bad-response',
         'Jawaban router tak dikenal (mungkin RouterOS 6 atau perangkat lain)',
       );
+    case 'cancelled':
+      // Seharusnya dibuang pemanggil; kalau sampai ke sini, anggap pemeriksaan belum selesai (bukan keadaan router).
+      return result('checking', 'Memeriksa router…');
     case 'unavailable':
       if (detail === 'bad-address') {
         return result(

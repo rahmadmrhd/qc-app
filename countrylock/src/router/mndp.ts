@@ -19,16 +19,47 @@ export interface MndpPacket {
 
 const decoder = new TextDecoder();
 
-/** Batas panjang teks TLV; isi paket tak dipercaya (datang dari jaringan, bisa sampai 64 KB). */
+/** Batas panjang teks TLV (karakter/code point); isi paket tak dipercaya (datang dari jaringan, bisa sampai 64 KB). */
 const TEXT_LIMIT = 100;
 
-/** Karakter kontrol (C0, DEL, C1) dan pengatur arah teks (bidi) yang tak boleh sampai ke tampilan. */
-// biome-ignore lint/suspicious/noControlCharactersInRegex: sengaja membuang karakter kontrol
-const UNSAFE_TEXT = /[\u0000-\u001f\u007f-\u009f‎‏‪-‮⁦-⁩]/g;
+/** Byte yang dibaca per bidang teks (4 byte per code point UTF-8): sisanya tak pernah didekode atau dipindai. */
+const TEXT_BYTES_MAX = TEXT_LIMIT * 4;
 
-/** Teks TLV: tanpa karakter kontrol/bidi (termasuk `\0` di ekor) dan dipotong 100 karakter. */
+/**
+ * Code point yang tak boleh sampai ke tampilan: kontrol C0/DEL/C1, pengatur arah teks (bidi) dan penanda arah (U+061C,
+ * U+200E/200F, U+202A-202E, U+2066-2069), karakter lebar nol (U+200B-200D), pemisah baris/paragraf (U+2028/2029), BOM
+ * (U+FEFF), dan surrogate tunggal. Ditulis sebagai angka agar tak ada karakter tak terlihat di sumber.
+ */
+const UNSAFE_RANGES: ReadonlyArray<readonly [number, number]> = [
+  [0x0000, 0x001f],
+  [0x007f, 0x009f],
+  [0x061c, 0x061c],
+  [0x200b, 0x200f],
+  [0x2028, 0x202e],
+  [0x2066, 0x2069],
+  [0xd800, 0xdfff],
+  [0xfeff, 0xfeff],
+];
+
+const isUnsafe = (codePoint: number): boolean =>
+  UNSAFE_RANGES.some(([from, to]) => codePoint >= from && codePoint <= to);
+
+/** Membuang code point tak aman lalu memotong menjadi paling banyak 100 CODE POINT (pasangan surrogate tak pernah terbelah). */
+export function sanitizeMndpText(value: string): string {
+  let out = '';
+  let count = 0;
+  for (const char of value) {
+    if (isUnsafe(char.codePointAt(0) ?? 0)) continue;
+    out += char;
+    count += 1;
+    if (count >= TEXT_LIMIT) break;
+  }
+  return out;
+}
+
+/** Teks TLV: hanya awal bidang yang didekode (batas byte), lalu dibersihkan dan dipotong. */
 const text = (bytes: Uint8Array): string =>
-  decoder.decode(bytes).replace(UNSAFE_TEXT, '').slice(0, TEXT_LIMIT);
+  sanitizeMndpText(decoder.decode(bytes.subarray(0, TEXT_BYTES_MAX)));
 
 /** Tipe TLV yang dikenali tetapi sengaja tidak dipakai (tidak masuk `unknownTypes`). */
 const IGNORED_TYPE_UNPACK = 14;
