@@ -48,6 +48,15 @@ export interface InjectProgress {
   outcome: 'success' | 'failed' | 'cancelled' | null;
 }
 
+/** Hasil inject terakhir pada sesi ini (satu per inject; dipakai kartu "Hasil inject"). */
+export interface InjectLastResult {
+  outcome: 'success' | 'failed' | 'cancelled';
+  /** Waktu hasil diterima (`Date.now()`). */
+  at: number;
+  /** Pesan akhir, sudah disamarkan (`safeLine`). */
+  message: string;
+}
+
 export interface CredentialPrompt {
   username: string;
   password: string;
@@ -107,6 +116,8 @@ export interface UseCountryLock {
   log: string[];
   loading: boolean;
   progress: InjectProgress | null;
+  /** Hasil inject terakhir sejak halaman dibuka (null = belum ada inject). Tetap ada setelah dialog progres ditutup. */
+  lastResult: InjectLastResult | null;
   credentialPrompt: CredentialPrompt | null;
   /**
    * Alasan inject (dan Auto Inject) diblokir selain form belum lengkap: bundel sedang diunduh, atau draft belum termuat,
@@ -168,6 +179,7 @@ export function useCountryLock(
   const [tipe, setTipe] = useState<TipeSelection | null>(null);
   const [log, setLog] = useState<string[]>([]);
   const [progress, setProgress] = useState<InjectProgress | null>(null);
+  const [lastResult, setLastResult] = useState<InjectLastResult | null>(null);
   const [credentialPrompt, setCredentialPrompt] = useState<CredentialPrompt | null>(null);
 
   // Salinan sinkron untuk penjaga re-entry dan loop async (state React baru terlihat setelah render).
@@ -513,6 +525,8 @@ export function useCountryLock(
     }
     apply({ type: 'inject-done', outcome });
     if (outcome === 'success') setInfo(null); // dibaca ulang pada ping berikutnya
+    // Dicatat untuk semua hasil, juga kredensial ditolak (dialog progres ditutup, tetapi percobaannya tetap gagal).
+    setLastResult({ outcome, at: Date.now(), message });
 
     if (outcome === 'failed' && isCredentialFailure(result.message)) {
       // Kredensial ditolak: dialog progres ditutup dan pengguna diminta mengisi kredensial baru.
@@ -640,6 +654,7 @@ export function useCountryLock(
     log,
     loading,
     progress,
+    lastResult,
     credentialPrompt,
     injectBlocker,
     actions: {
