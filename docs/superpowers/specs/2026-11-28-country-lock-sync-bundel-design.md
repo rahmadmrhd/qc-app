@@ -340,6 +340,10 @@ Fase 2 (sinkron komputer) sudah dikodekan di desktop, mengikuti rencana `docs/su
 44. **Bunyi pesan `found-elsewhere` netral**: "Perangkat MikroTik terdengar di <alamat> (<identitas>), tetapi tidak ada yang beralamat <router.ip>.", tanpa mengklaim perangkat itu router kita. Disetujui pemilik produk 2026-12-06 untuk menyelesaikan pertentangan §5.1 dan contoh di rancangan 5a §5.4 (contoh lama "Router ditemukan di ..." diganti).
 45. **Tidak ada jeda minimum antar pemeriksaan manual di 5a.** Disetujui pemilik produk 2026-12-06. Pemeriksaan sudah satu per satu, otomatis dilewati saat jendela tersembunyi atau inject/Multi berjalan, dan renderer yang dikompromikan di luar model ancaman; tombol harus terasa responsif.
 
+46. **Penampil halaman admin perangkat tertanam kembali, dibangun sebagai `WebContentsView` terisolasi** (membalik spek Multi-Device butir 5 yang memilih peramban sistem). Disetujui pemilik produk 2026-12-07. Alasan pemilik: pengguna teknis ingin kontrol, pemantauan, dan proses dalam satu halaman tanpa berpindah jendela; aplikasi QC lama (CefSharp) punya penampil serupa. Rinci di `2026-12-07-country-lock-ruang-kerja-design.md`.
+47. **Penampil sebagai panel samping di halaman Country Lock yang sama** (bukan dialog atau jendela terpisah). Disetujui pemilik produk 2026-12-07.
+48. **Halaman Country Lock menjadi "ruang kerja" dua kolom pada layar lebar** (kontrol kiri, pemantauan kanan; satu kolom di bawah 1280 px). Disetujui pemilik produk 2026-12-07 untuk dirancang, berdasarkan kajian UI/UX atas aplikasi nyata (hanya ±50% lebar layar terpakai, hasil inject jauh dari form).
+
 ## 10. Diserahkan ke builder
 
 Nama modul dan izin server, bentuk tabel dan rute API, skema dokumen pengaturan dan keadaan router, bentuk dan lokasi penanda router, urutan penerapan yang tidak memutus akses, cara teknis mengganti IP dan memilih adapter, strategi unggah bertahap, batas cache, masa tenggang penyapu biner, bentuk indikator background, cara cadangan pra-penerapan, dan pemeriksaan konsistensi katalog biner terhadap Drive.

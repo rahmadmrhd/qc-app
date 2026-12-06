@@ -126,7 +126,7 @@ Spek induk §6.4 dan §9 (fase 3), `CLAUDE.md` (bagian desktop), `docs/e2e-check
 2. Tiap kredensial dicoba sekali per sesi IP; pemicu coba ulang = kredensial baru, IP berubah, muncul kembali, atau Retry manual (tidak ditawarkan pada perangkat berpesan masa berlaku habis, disetujui pemilik produk 2026-12-04). Entri yang kedaluwarsa tidak memicu percobaan ulang; hanya perangkat yang membutuhkannya untuk inject yang kembali memeriksa dari awal. Perangkat yang entri tujuannya habis masa berlaku sebelum sempat dibaca menunggu dengan pesannya sendiri sampai ada pemicu itu (2026-12-04).
 3. Tipe, Firmware, BU, dan Lokasi dikunci selama mode berjalan.
 4. Peristiwa `injected` bertahan di main sampai di-`ack` renderer.
-5. "Buka web" memakai peramban sistem, bukan panel tertanam seperti aplikasi lama (Electron tanpa `webview`).
+5. "Buka web" memakai peramban sistem, bukan panel tertanam seperti aplikasi lama (Electron tanpa `webview`). **[DIBALIK 2026-12-07 oleh pemilik produk: penampil halaman admin perangkat tertanam kembali sebagai panel samping, dibangun dengan `WebContentsView` terisolasi (bukan tag `webview`, yang tetap dimatikan). Alasan: pengguna teknis ingin semuanya dalam satu halaman. "Buka di peramban" tetap ada sebagai tombol tambahan. Lihat `2026-12-07-country-lock-ruang-kerja-design.md` dan spek bundel §9 butir 46-47.]**
 6. Jembatan v9 menyembunyikan mode Multi pada UI lama; `UI_MIN_BRIDGE_VERSION` tidak dinaikkan.
 7. Concurrent dan Exclude IP diingat per komputer di `localStorage`.
 8. Peristiwa `injected` disimpan di SQLite (`multi_injected`) sampai di-ack, bukan hanya di memori.
