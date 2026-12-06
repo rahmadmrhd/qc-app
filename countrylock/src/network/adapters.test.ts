@@ -1,0 +1,107 @@
+import { describe, expect, test } from 'bun:test';
+import { pickAdapter, sameSegment, wiredCandidates } from './adapters';
+import type { NetAdapter } from './types';
+
+const adapter = (over: Partial<NetAdapter> = {}): NetAdapter => ({
+  mac: 'AA-BB-CC-00-00-01',
+  name: 'Ethernet',
+  index: 10,
+  status: 'up',
+  hardware: true,
+  wired: true,
+  carriesDefaultRoute: false,
+  addresses: [],
+  ...over,
+});
+
+describe('sameSegment', () => {
+  test('/24 sama dan beda', () => {
+    expect(sameSegment('10.3.1.50', '10.3.1.1', 24)).toBe(true);
+    expect(sameSegment('10.3.1.50', '10.3.2.1', 24)).toBe(false);
+  });
+  test('/16, /32, /1', () => {
+    expect(sameSegment('10.3.1.50', '10.3.200.9', 16)).toBe(true);
+    expect(sameSegment('10.3.1.50', '10.4.1.50', 16)).toBe(false);
+    expect(sameSegment('10.3.1.50', '10.3.1.50', 32)).toBe(true);
+    expect(sameSegment('10.3.1.50', '10.3.1.51', 32)).toBe(false);
+    expect(sameSegment('10.3.1.50', '100.3.1.50', 1)).toBe(true);
+    expect(sameSegment('10.3.1.50', '200.3.1.50', 1)).toBe(false);
+  });
+  test('IP atau awalan tak sah = false', () => {
+    expect(sameSegment('10.3.1', '10.3.1.1', 24)).toBe(false);
+    expect(sameSegment('10.3.1.1', 'abc', 24)).toBe(false);
+    expect(sameSegment('10.3.1.1', '10.3.1.2', 0)).toBe(false);
+    expect(sameSegment('10.3.1.1', '10.3.1.2', 33)).toBe(false);
+    expect(sameSegment('10.3.1.1', '10.3.1.2', 24.5)).toBe(false);
+  });
+});
+
+describe('wiredCandidates', () => {
+  test('Wi-Fi dan adapter virtual tidak pernah kandidat', () => {
+    const list = wiredCandidates({
+      adapters: [
+        adapter({ mac: 'AA-BB-CC-00-00-01' }),
+        adapter({ mac: 'AA-BB-CC-00-00-02', wired: false }),
+        adapter({ mac: 'AA-BB-CC-00-00-03', hardware: false }),
+      ],
+    });
+    expect(list.map((a) => a.mac)).toEqual(['AA-BB-CC-00-00-01']);
+  });
+});
+
+describe('pickAdapter', () => {
+  test('satu kandidat bukan pembawa internet terpilih otomatis', () => {
+    const r = pickAdapter({ adapters: [adapter()] }, null);
+    expect(r.adapter?.mac).toBe('AA-BB-CC-00-00-01');
+    expect(r.needsChoice).toBe(false);
+    expect(r.choices).toEqual([
+      { mac: 'AA-BB-CC-00-00-01', name: 'Ethernet', carriesInternet: false },
+    ]);
+  });
+
+  test('MAC tersimpan menang bila ada (beda huruf dan pemisah tetap cocok)', () => {
+    const snap = {
+      adapters: [adapter(), adapter({ mac: 'AA-BB-CC-00-00-02', name: 'Ethernet 2' })],
+    };
+    const r = pickAdapter(snap, 'aa:bb:cc:00:00:02');
+    expect(r.adapter?.name).toBe('Ethernet 2');
+    expect(r.needsChoice).toBe(false);
+  });
+
+  test('MAC tersimpan hilang jatuh ke heuristik', () => {
+    const r = pickAdapter({ adapters: [adapter()] }, 'AA-BB-CC-99-99-99');
+    expect(r.adapter?.mac).toBe('AA-BB-CC-00-00-01');
+  });
+
+  test('dua kandidat tanpa pilihan = needsChoice', () => {
+    const snap = {
+      adapters: [adapter(), adapter({ mac: 'AA-BB-CC-00-00-02', name: 'Ethernet 2' })],
+    };
+    const r = pickAdapter(snap, null);
+    expect(r.adapter).toBeNull();
+    expect(r.needsChoice).toBe(true);
+    expect(r.choices).toHaveLength(2);
+  });
+
+  test('satu pembawa internet + satu bukan: yang bukan terpilih', () => {
+    const snap = {
+      adapters: [
+        adapter({ carriesDefaultRoute: true }),
+        adapter({ mac: 'AA-BB-CC-00-00-02', name: 'Ethernet 2' }),
+      ],
+    };
+    expect(pickAdapter(snap, null).adapter?.name).toBe('Ethernet 2');
+  });
+
+  test('hanya satu kandidat tetapi pembawa internet = needsChoice dengan carriesInternet', () => {
+    const r = pickAdapter({ adapters: [adapter({ carriesDefaultRoute: true })] }, null);
+    expect(r.adapter).toBeNull();
+    expect(r.needsChoice).toBe(true);
+    expect(r.choices[0]?.carriesInternet).toBe(true);
+  });
+
+  test('tanpa kandidat', () => {
+    const r = pickAdapter({ adapters: [adapter({ wired: false })] }, null);
+    expect(r).toEqual({ adapter: null, choices: [], needsChoice: false });
+  });
+});

@@ -1,0 +1,78 @@
+// Tipe jaringan komputer Country Lock (fase 3). Hanya tipe: dipakai proses utama desktop (pembaca PowerShell dan layanan
+// keadaan) dan renderer (lewat jembatan), jadi didefinisikan di sini, bukan di desktop.
+
+export type AddressState = 'tentative' | 'duplicate' | 'deprecated' | 'preferred' | 'other';
+export type AdapterStatus = 'up' | 'disconnected' | 'disabled' | 'not-present' | 'other';
+
+export interface NetAddress {
+  ip: string;
+  prefixLength: number;
+  state: AddressState;
+}
+
+export interface NetAdapter {
+  /** MAC bentuk Windows: `AA-BB-CC-DD-EE-FF` (huruf besar). */
+  mac: string;
+  name: string;
+  index: number;
+  status: AdapterStatus;
+  /** Adapter fisik (`HardwareInterface`). */
+  hardware: boolean;
+  /** Kabel Ethernet (`MediaType` 802.3). */
+  wired: boolean;
+  carriesDefaultRoute: boolean;
+  addresses: NetAddress[];
+}
+
+export interface NetworkSnapshot {
+  adapters: NetAdapter[];
+}
+
+/** Angka jaringan yang diharapkan, diturunkan dari bundel aktif. */
+export interface ExpectedNetwork {
+  computerIp: string;
+  prefixLength: number;
+  routerIp: string;
+}
+
+export type NetworkVerdictKind =
+  | 'no-bundle'
+  | 'checking'
+  | 'bundle-inconsistent'
+  | 'no-adapter'
+  | 'choose-adapter'
+  | 'cable'
+  | 'adapter-off'
+  | 'conflict'
+  | 'ok'
+  | 'needs-fix'
+  | 'unavailable';
+
+export interface AdapterChoice {
+  mac: string;
+  name: string;
+  carriesInternet: boolean;
+}
+
+export interface NetworkVerdict {
+  kind: NetworkVerdictKind;
+  adapterMac: string | null;
+  adapterName: string | null;
+  /** Tindakan perbaikan yang dapat dijalankan tombol; `null` = tidak ada tombol. */
+  fix: 'add' | 'fix-prefix' | null;
+  message: string;
+  choices: AdapterChoice[];
+}
+
+/** Status lengkap yang dimiliki proses utama dan dikirim ke renderer. */
+export interface NetworkStatus {
+  verdict: NetworkVerdict;
+  /** Alasan inject ditahan (sudah memperhitungkan pintasan), atau `null`. */
+  held: string | null;
+  bypassed: boolean;
+  checkedAt: number | null;
+  busy: boolean;
+  expected: { computerIp: string; prefixLength: number } | null;
+  /** Kalimat konfirmasi sebelum UAC; terisi bila `verdict.fix` tidak `null`. */
+  planText: string | null;
+}
