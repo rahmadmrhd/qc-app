@@ -1167,6 +1167,32 @@ describe('ci.yml dan aksi setup (workflow yang dapat dipanggil)', () => {
     expect(setup?.with?.filter).toBe('!@qc/desktop');
   });
 
+  test('job ldap: tes integrasi terhadap LDAP uji lewat aksi lokal, dipilih bersama tes server', () => {
+    const ldap = jobs.ldap as Job;
+    expect(ldap.needs).toBe('changes');
+    expect(ldap.if).toBe("needs.changes.outputs.server_tests == 'true'");
+    expect(ldap.env?.QC_TEST_LDAP_URL).toBe('ldaps://ldap-uji.test:1636');
+    expect(ldap.env?.QC_TEST_LDAP_STARTTLS_URL).toBe('ldap://ldap-uji.test:1389');
+    const uses = stepsOfJob('ldap').map((step) => step.uses);
+    expect(uses).toContain('./.github/actions/ldap');
+    expect(uses).toContain('./.github/actions/setup');
+    expect(
+      stepsOfJob('ldap').some(
+        (step) => step.run === 'bun test ./src/modules/ldap/client.integration.test.ts',
+      ),
+    ).toBe(true);
+    const action = read('.github/actions/ldap/action.yml');
+    expect(action).toMatch(/osixia\/openldap:1\.5\.0@sha256:[0-9a-f]{64}/);
+    expect(action).toContain('deploy/ldap-test/seed.ldif');
+    // `openssl dhparam -dsaparam` menulis format X9.42 yang ditolak slapd (GnuTLS) saat memasang TLS (status 80);
+    // pakai grup baku agar formatnya `DH PARAMETERS` dan langsung jadi.
+    expect(action).not.toContain('-dsaparam');
+    expect(action).toContain('group:ffdhe2048');
+    // port hanya di loopback runner
+    expect(action).toContain('127.0.0.1:1389:389');
+    expect(action).toContain('127.0.0.1:1636:636');
+  });
+
   test('job dipilih menurut keluaran changes: lint/scripts (code), web, desktop', () => {
     expect(jobs.lint?.if).toContain("needs.changes.outputs.code == 'true'");
     expect(jobs.scripts?.if).toContain("needs.changes.outputs.code == 'true'");

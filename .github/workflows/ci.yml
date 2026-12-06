@@ -185,6 +185,29 @@ jobs:
       - name: Tes server (shard)
         run: bun run --cwd server test
 
+  # Tes integrasi klien LDAP (TLS, StartTLS, memberOf, entryUUID) terhadap OpenLDAP uji. Di job shard server tes ini
+  # dilewati (env QC_TEST_LDAP_URL kosong).
+  ldap:
+    needs: changes
+    if: needs.changes.outputs.server_tests == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      QC_TEST_LDAP_URL: ldaps://ldap-uji.test:1636
+      QC_TEST_LDAP_STARTTLS_URL: ldap://ldap-uji.test:1389
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+      - uses: ./.github/actions/ldap
+      - uses: ./.github/actions/setup
+        with:
+          filter: '!@qc/desktop'
+      - name: Tes integrasi LDAP
+        working-directory: server
+        run: bun test ./src/modules/ldap/client.integration.test.ts
+
   # Tes web dibagi 4 job matrix lewat `vitest --shard=<i>/4` (vitest membagi berkas tes sendiri; ~7,6 menit sebelumnya dalam
   # satu job). Tiap job menginstal dependensi sendiri; tes web tak butuh basis data.
   web:

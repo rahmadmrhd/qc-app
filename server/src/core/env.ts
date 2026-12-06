@@ -1,5 +1,6 @@
 import type { Db } from '@server/core/db';
 import type { VerifyPorts } from '@server/modules/backup/verify';
+import type { LdapRuntime } from '@server/modules/ldap/config';
 import type { PushSender } from '@server/modules/notification/push';
 import type { ProofStore } from '@server/modules/serial/proof/store';
 import type { BridgeClient } from './bridge-client';
@@ -19,6 +20,10 @@ export interface Env extends GoogleSettings {
   SESSION_SECRET: string;
   OAUTH_CLIENT_ID: string;
   OAUTH_CLIENT_SECRET: string;
+  /** Login Google aktif (`AUTH_METHODS`); tak diisi = aktif. */
+  AUTH_GOOGLE?: boolean;
+  /** Login LDAP; kosong = tidak aktif. Direktori nyata dibuat `envFromConfig`, tes menyuntik tiruannya. */
+  LDAP?: LdapRuntime;
   /** Email super admin. */
   ADMIN_EMAIL: string;
   /**

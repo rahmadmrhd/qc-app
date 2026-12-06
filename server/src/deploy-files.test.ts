@@ -15,7 +15,10 @@ const dockerfile = read('Dockerfile');
 const dockerignore = read('.dockerignore');
 const composeText = read('deploy/compose.yml');
 const envExample = read('deploy/.env.example');
-const configSource = read('server/src/config.ts');
+// Variabel `LDAP_*` dan `AUTH_METHODS` dibaca di berkas konfigurasi modul LDAP (dipanggil `loadConfig`).
+const configSource = [read('server/src/config.ts'), read('server/src/modules/ldap/config.ts')].join(
+  '\n',
+);
 
 interface ComposeFile {
   networks: { default: { ipam: { config: Array<{ subnet: string }> } } };
