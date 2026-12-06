@@ -54,3 +54,35 @@ test('pesan dirender sebagai teks, bukan HTML', () => {
   );
   expect(screen.getByText('<b>tebal</b>')).toBeInTheDocument();
 });
+
+test('rincian memakai salinan di hasil, bukan info langsung', () => {
+  render(
+    <InjectResultCard
+      result={{
+        outcome: 'success',
+        at: AT,
+        message: 'Selesai.',
+        device: { model: 'RB-LAMA', serial: 'LAMA1', country: 'id', address: '10.0.0.5' },
+      }}
+      info={{ model: 'RB-BARU', serial: 'BARU2', country: 'us' }}
+      address="10.0.0.9"
+    />,
+  );
+  expect(screen.getByText('RB-LAMA')).toBeInTheDocument();
+  expect(screen.getByText('LAMA1')).toBeInTheDocument();
+  expect(screen.getByText('10.0.0.5')).toBeInTheDocument();
+  expect(screen.queryByText('RB-BARU')).toBeNull();
+  expect(screen.queryByText('10.0.0.9')).toBeNull();
+});
+
+test('hasil tanpa salinan: rincian jatuh ke info langsung', () => {
+  render(
+    <InjectResultCard
+      result={{ outcome: 'failed', at: AT, message: 'x' }}
+      info={{ model: 'RB-BARU', serial: 'BARU2', country: 'us' }}
+      address="10.0.0.9"
+    />,
+  );
+  expect(screen.getByText('RB-BARU')).toBeInTheDocument();
+  expect(screen.getByText('10.0.0.9')).toBeInTheDocument();
+});

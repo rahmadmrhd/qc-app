@@ -26,8 +26,8 @@ function Fact({ label, value }: { label: string; value: string }) {
 
 /**
  * Kartu "Hasil inject" (mode tunggal): hasil inject terakhir sejak halaman dibuka, yang tetap terlihat setelah dialog
- * progres ditutup. Status selalu berupa teks; warna dan ikon hanya penegas. `info` dan `address` = perangkat yang sedang
- * terbaca (bukan salinan saat inject), ditampilkan bila ada.
+ * progres ditutup. Status selalu berupa teks; warna dan ikon hanya penegas. Rincian perangkat diambil dari salinan di
+ * `result.device`; tanpa salinan jatuh ke `info` dan `address` (perangkat yang sedang terbaca).
  */
 export function InjectResultCard({
   result,
@@ -40,6 +40,8 @@ export function InjectResultCard({
   address?: string;
 }) {
   const status = result ? STATUS[result.outcome] : null;
+  // Salinan saat inject dimulai menang atas info langsung (yang dibersihkan hook setelah sukses).
+  const facts = result?.device ?? (info ? { ...info, address } : null);
   return (
     <Card className="w-full">
       <CardHeader>
@@ -67,12 +69,12 @@ export function InjectResultCard({
         ) : (
           <p className="text-sm text-muted-foreground">Belum ada inject pada sesi ini</p>
         )}
-        {info ? (
+        {facts ? (
           <dl className="grid grid-cols-2 gap-3 rounded-md border p-3">
-            <Fact label="Model" value={info.model} />
-            <Fact label="Serial" value={info.serial} />
-            <Fact label="Negara" value={info.country} />
-            <Fact label="Alamat" value={address} />
+            <Fact label="Model" value={facts.model} />
+            <Fact label="Serial" value={facts.serial} />
+            <Fact label="Negara" value={facts.country} />
+            <Fact label="Alamat" value={facts.address} />
           </dl>
         ) : null}
       </CardContent>

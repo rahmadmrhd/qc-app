@@ -55,6 +55,8 @@ export interface InjectLastResult {
   at: number;
   /** Pesan akhir, sudah disamarkan (`safeLine`). */
   message: string;
+  /** Salinan rincian perangkat saat inject dimulai (info yang terbaca dan alamat mode tunggal). */
+  device?: { model: string; serial: string; country: string; address: string };
 }
 
 export interface CredentialPrompt {
@@ -173,6 +175,8 @@ export function useCountryLock(
   const { bundle, status: bundleStatus, loading, sync: syncBundle } = useBundle(bridge);
   const [state, setState] = useState<SessionState>(INITIAL_SESSION);
   const [info, setInfo] = useState<DeviceInfo | null>(null);
+  const infoRef = useRef<DeviceInfo | null>(null);
+  infoRef.current = info;
   // Mesin sesi hanya mengenal driver; Merk terpilih disimpan di sini karena satu driver dapat dipakai beberapa Merk.
   const [brandId, setBrandId] = useState<string | null>(null);
   const brandIdRef = useRef<string | null>(null);
@@ -467,6 +471,12 @@ export function useCountryLock(
     const picked = tipeRef.current;
     const target = { ...targetRef.current };
     const credentials = credentialsRef.current;
+    const device = {
+      model: infoRef.current?.model ?? '',
+      serial,
+      country: infoRef.current?.country ?? '',
+      address: host,
+    };
     const id = newInjectId();
     injectIdRef.current = id;
     secretsRef.current = [credentials.password];
@@ -526,7 +536,7 @@ export function useCountryLock(
     apply({ type: 'inject-done', outcome });
     if (outcome === 'success') setInfo(null); // dibaca ulang pada ping berikutnya
     // Dicatat untuk semua hasil, juga kredensial ditolak (dialog progres ditutup, tetapi percobaannya tetap gagal).
-    setLastResult({ outcome, at: Date.now(), message });
+    setLastResult({ outcome, at: Date.now(), message, device });
 
     if (outcome === 'failed' && isCredentialFailure(result.message)) {
       // Kredensial ditolak: dialog progres ditutup dan pengguna diminta mengisi kredensial baru.

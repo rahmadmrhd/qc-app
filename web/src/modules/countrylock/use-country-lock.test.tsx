@@ -112,3 +112,25 @@ test('hasil inject berikutnya menggantikan yang lama', async () => {
   act(() => result.current.actions.inject());
   await waitFor(() => expect(result.current.lastResult?.outcome).toBe('success'));
 });
+
+test('lastResult menyimpan salinan info perangkat saat inject dimulai, tetap ada setelah info dibersihkan', async () => {
+  const { result } = await readyToInject({
+    device: {
+      readInfo: async () => ({
+        ok: true as const,
+        info: { model: 'RB-9', serial: 'ABC123', country: 'id' },
+      }),
+    },
+  });
+  await waitFor(() => expect(result.current.info?.model).toBe('RB-9'));
+  await injectOnce(result);
+  expect(result.current.lastResult?.device).toEqual({
+    model: 'RB-9',
+    serial: 'ABC123',
+    country: 'id',
+    address: '192.168.1.20',
+  });
+  // Hook membersihkan `info` setelah sukses; salinannya tetap.
+  await waitFor(() => expect(result.current.state.injecting).toBe(false));
+  expect(result.current.lastResult?.device?.model).toBe('RB-9');
+});
