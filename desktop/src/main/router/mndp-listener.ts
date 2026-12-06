@@ -25,6 +25,11 @@ export interface ListenMndpOptions {
 
 /** Router menyiarkan tiap 30 detik per interface; 200 paket per jendela lebih dari cukup, selebihnya dibuang. */
 const MAX_PACKETS = 200;
+/**
+ * Batas keras datagram yang diperiksa, kelipatan `maxPackets`: banjir datagram (paket 64 KB dari host mana pun di segmen)
+ * tak boleh menambah kerja pengurai tanpa batas selama jendela dengar. Setelah itu datagram dibuang tanpa dibaca.
+ */
+const RECEIVE_CEILING_FACTOR = 10;
 const DEFAULT_PORT = 5678;
 
 /**
@@ -36,6 +41,7 @@ export function listenMndp(options: ListenMndpOptions): Promise<MndpSearch> {
   const port = options.port ?? DEFAULT_PORT;
   const bind = options.bind ?? '0.0.0.0';
   const maxPackets = options.maxPackets ?? MAX_PACKETS;
+  const ceiling = maxPackets * RECEIVE_CEILING_FACTOR;
   const windowMs = Math.max(0, Number.isFinite(options.seconds) ? options.seconds * 1000 : 0);
 
   if (signal?.aborted) return Promise.resolve({ listening: true, devices: [] });
@@ -66,6 +72,10 @@ export function listenMndp(options: ListenMndpOptions): Promise<MndpSearch> {
     socket.on('error', finish);
     socket.on('message', (message, remote) => {
       received += 1;
+      if (received > ceiling || kept >= maxPackets) {
+        options.onMessage?.(received);
+        return;
+      }
       const packet = parseMndp(new Uint8Array(message));
       // Router asli mengirim dari alamat yang sama dengan IPv4 di TLV-nya; yang berbeda (disiarkan/dipalsukan pihak lain,
       // atau lewat NAT) dibuang dan tidak dihitung ke batas paket.

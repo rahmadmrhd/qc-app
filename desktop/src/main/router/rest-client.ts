@@ -83,8 +83,9 @@ async function getJson(
           : AbortSignal.any([AbortSignal.timeout(timeoutMs), signal]),
     });
   } catch {
-    // Galat jaringan atau batas waktu: dibedakan dari pengalihan lewat status, bukan lewat teks galat.
-    return fail('unreachable');
+    // Dibatalkan pemanggil = `cancelled` (bukan keadaan router; tak boleh memulai pencarian MNDP). Selain itu galat jaringan
+    // atau batas waktu: dibedakan dari pengalihan lewat status, bukan lewat teks galat.
+    return fail(signal?.aborted ? 'cancelled' : 'unreachable');
   }
   const status = response.status;
   // Node mengembalikan status 3xx asli pada `redirect: 'manual'`; `opaqueredirect` (status 0) dijaga untuk jaga-jaga.
@@ -105,7 +106,7 @@ async function getJson(
   } catch {
     // Header sudah diterima (router menjawab) tetapi badan gagal dibaca (menggantung, putus, batas waktu): router
     // terjangkau, jadi bukan `unreachable` (yang memulai pencarian MNDP dan dapat menyimpulkan `rest-off` keliru).
-    return fail('unavailable');
+    return fail(signal?.aborted ? 'cancelled' : 'unavailable');
   }
   if (text === null) return fail('bad-response');
   try {
@@ -167,7 +168,7 @@ export async function probeRouter(options: ProbeRouterOptions): Promise<RouterPr
       return { ok: false, outcome: 'unavailable', detail: 'bad-address' };
     }
     const signal = options.signal;
-    if (signal?.aborted) return { ok: false, outcome: 'unreachable' };
+    if (signal?.aborted) return { ok: false, outcome: 'cancelled' };
     const fetchImpl = options.fetchImpl ?? fetch;
     const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
     const base = `http://${host}:${port}`;
@@ -184,7 +185,7 @@ export async function probeRouter(options: ProbeRouterOptions): Promise<RouterPr
     }
 
     // Dibatalkan selagi `resource` berjalan: jangan kirim tiga permintaan lanjutan.
-    if (signal?.aborted) return { ok: false, outcome: 'unreachable' };
+    if (signal?.aborted) return { ok: false, outcome: 'cancelled' };
 
     // Kegagalan sendiri-sendiri setelah `resource` sukses bersifat parsial, bukan galat.
     const [identity, deviceMode, script] = await Promise.all([
@@ -192,6 +193,7 @@ export async function probeRouter(options: ProbeRouterOptions): Promise<RouterPr
       get(PATH_DEVICE_MODE),
       get(PATH_SCRIPT),
     ]);
+    if (signal?.aborted) return { ok: false, outcome: 'cancelled' };
     return {
       ok: true,
       facts: {

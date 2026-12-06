@@ -61,6 +61,7 @@ function setup(opts: { periodMs?: number; searchSeconds?: number } = {}) {
   let injecting = false;
   let visible = true;
   let clock = 1000;
+  let bundleReads = 0;
   const probeQueue: Array<() => Promise<RouterProbe>> = [];
   const listenQueue: Array<(signal: AbortSignal | undefined) => Promise<MndpSearch>> = [];
   const signals: Array<AbortSignal | undefined> = [];
@@ -78,7 +79,10 @@ function setup(opts: { periodMs?: number; searchSeconds?: number } = {}) {
   const service = createRouterService({
     probe,
     listen,
-    bundle: () => bundle,
+    bundle: () => {
+      bundleReads += 1;
+      return bundle;
+    },
     networkReady: () => ready,
     injecting: () => injecting,
     windowVisible: () => visible,
@@ -113,6 +117,7 @@ function setup(opts: { periodMs?: number; searchSeconds?: number } = {}) {
       clock += ms;
     },
     bundle: () => bundle,
+    bundleReads: () => bundleReads,
     /** Bundel saat ini (selalu ada di tes yang memanggilnya). */
     current: () => bundle as Bundle,
   };
@@ -426,10 +431,12 @@ describe('hasil milik bundel yang lain', () => {
     const done = t.service.check();
     await vi.advanceTimersByTimeAsync(0);
     t.setBundle({ ...t.current(), routerHash: 'c'.repeat(64) });
-    slow.resolve(OK);
+    // hasil lama (router A) tak boleh tampil; yang baru diperiksa ulang dengan bundel sekarang
+    t.probeQueue.push(async () => ({ ok: true, facts: facts({ identity: 'Router baru' }) }));
+    slow.resolve({ ok: true, facts: facts({ identity: 'Router lama' }) });
     await done;
-    expect(t.service.status().verdict.kind).toBe('checking');
-    expect(t.service.status().checkedAt).toBeNull();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(t.service.status().router?.identity).toBe('Router baru');
   });
 
   test('probe menerima signal; bundleChanged() membatalkannya', async () => {
@@ -447,6 +454,79 @@ describe('hasil milik bundel yang lain', () => {
     expect(options.signal.aborted).toBe(true);
     slow.resolve(OK);
     await vi.advanceTimersByTimeAsync(0);
+  });
+});
+
+describe('bundel berganti diam-diam (tanpa bundleChanged)', () => {
+  test('pemeriksaan yang berjalan dibatalkan (signal probe) dan pemeriksaan baru dijalankan', async () => {
+    const t = setup();
+    const slow = defer<RouterProbe>();
+    t.probeQueue.push(() => slow.promise);
+    void t.service.check();
+    await vi.advanceTimersByTimeAsync(0);
+    const first = (t.probe as unknown as ReturnType<typeof vi.fn>).mock.calls[0]?.[0] as {
+      signal: AbortSignal;
+    };
+    expect(first.signal.aborted).toBe(false);
+
+    t.setBundle({ ...t.current(), routerHash: 'd'.repeat(64), number: 9 });
+    // pembacaan status mendeteksinya
+    expect(t.service.status().verdict.kind).toBe('checking');
+    expect(first.signal.aborted).toBe(true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(t.probe).toHaveBeenCalledTimes(2);
+    const second = (t.probe as unknown as ReturnType<typeof vi.fn>).mock.calls[1]?.[0] as {
+      signal: AbortSignal;
+    };
+    expect(second.signal.aborted).toBe(false);
+    slow.resolve(OK);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(t.service.status().verdict.kind).toBe('ok');
+    expect(t.service.status().busy).toBe(false);
+  });
+
+  test('jendela tak terlihat: tak langsung memeriksa, tetapi dijadwalkan sebentar lagi (tak menunggu 60 detik)', async () => {
+    const t = setup({ periodMs: 60_000 });
+    const slow = defer<RouterProbe>();
+    t.probeQueue.push(() => slow.promise);
+    t.service.start();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(t.probe).toHaveBeenCalledTimes(1);
+    t.setVisible(false);
+    t.setBundle({ ...t.current(), routerHash: 'e'.repeat(64), number: 3 });
+    t.service.status();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(t.probe).toHaveBeenCalledTimes(1);
+    // jendela kembali terlihat: pemeriksaan jalan pada jadwal singkat, bukan menunggu periodMs
+    t.setVisible(true);
+    await vi.advanceTimersByTimeAsync(1500);
+    expect(t.probe).toHaveBeenCalledTimes(2);
+    t.service.stop();
+  });
+
+  test('pemeriksaan yang selesai sesudah bundel berganti diam-diam memeriksa ulang, tak diam di checking', async () => {
+    const t = setup();
+    const slow = defer<RouterProbe>();
+    t.probeQueue.push(() => slow.promise);
+    const done = t.service.check();
+    await vi.advanceTimersByTimeAsync(0);
+    // diganti diam-diam, tetapi tak ada yang membaca status sebelum probe selesai
+    t.setBundle({ ...t.current(), routerHash: 'f'.repeat(64), number: 4 });
+    slow.resolve(OK);
+    await done;
+    await vi.advanceTimersByTimeAsync(0);
+    expect(t.probe).toHaveBeenCalledTimes(2);
+    expect(t.service.status().verdict.kind).toBe('ok');
+  });
+});
+
+describe('probe dibatalkan', () => {
+  test('hasil cancelled tidak memulai pencarian MNDP dan tidak tampil', async () => {
+    const t = setup();
+    t.probeQueue.push(async () => ({ ok: false, outcome: 'cancelled' }));
+    const status = await t.service.check();
+    expect(t.listen).not.toHaveBeenCalled();
+    expect(status.verdict.kind).toBe('checking');
   });
 });
 
@@ -485,6 +565,21 @@ describe('pemicu masukan menghormati jendela dan inject', () => {
 });
 
 describe('paused', () => {
+  test('injectionChanged() tanpa perubahan nilai injecting() tak menghitung ulang status', async () => {
+    const t = setup();
+    await t.service.check();
+    t.service.status();
+    const reads = t.bundleReads();
+    const count = t.emitted.length;
+    for (let i = 0; i < 5; i += 1) t.service.injectionChanged();
+    expect(t.bundleReads()).toBe(reads);
+    expect(t.emitted).toHaveLength(count);
+    t.setInjecting(true);
+    t.service.injectionChanged();
+    expect(t.bundleReads()).toBeGreaterThan(reads);
+    expect(t.emitted.at(-1)?.paused).toBe(true);
+  });
+
   test('paused mengikuti injecting(); check() tak berlaku saat paused; injectionChanged() mengumumkan', async () => {
     const t = setup();
     expect(t.service.status().paused).toBe(false);

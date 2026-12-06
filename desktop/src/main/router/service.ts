@@ -56,6 +56,8 @@ export interface RouterService {
 
 const DEFAULT_PERIOD_MS = 60_000;
 const DEFAULT_SEARCH_SECONDS = 65;
+/** Jeda pemeriksaan ulang sesudah masukan berubah diam-diam saat belum boleh memeriksa (jendela tersembunyi, inject). */
+const RECHECK_DELAY_MS = 1000;
 
 type Bundle = NonNullable<ReturnType<RouterServiceDeps['bundle']>>;
 
@@ -90,6 +92,10 @@ export function createRouterService(deps: RouterServiceDeps): RouterService {
   let started = false;
   let stopped = false;
   let lastKey = '';
+  /** Kunci masukan pemeriksaan yang sedang berjalan; null bila tak ada. */
+  let activeRunKey: string | null = null;
+  /** Nilai `paused` yang terakhir dilaporkan `status()`; `injectionChanged()` hanya bereaksi bila nilainya berubah. */
+  let reportedPaused: boolean | null = null;
 
   function readBundle(): Bundle | null {
     try {
@@ -116,6 +122,7 @@ export function createRouterService(deps: RouterServiceDeps): RouterService {
   }
 
   function status(): RouterStatus {
+    reconcile();
     const bundle = readBundle();
     // Hasil milik masukan lain (bundel berganti tanpa pemberitahuan) dianggap belum ada: `checking`.
     const fresh = resultKey === null || resultKey === inputKey(bundle);
@@ -149,6 +156,8 @@ export function createRouterService(deps: RouterServiceDeps): RouterService {
         flagged: facts.deviceMode?.flagged === 'true',
       };
     }
+    const paused = flag(deps.injecting, true);
+    reportedPaused = paused;
     return {
       verdict: { kind: verdict.kind, message: verdict.message },
       router,
@@ -159,7 +168,7 @@ export function createRouterService(deps: RouterServiceDeps): RouterService {
       })),
       checkedAt,
       busy: inflight !== null,
-      paused: flag(deps.injecting, true),
+      paused,
     };
   }
 
@@ -184,10 +193,10 @@ export function createRouterService(deps: RouterServiceDeps): RouterService {
   }
 
   /** Jadwal berikutnya dihitung dari SEKARANG (sesudah pemeriksaan selesai), bukan interval tetap. */
-  function schedule(): void {
+  function schedule(delayMs: number = periodMs): void {
     clearTimer();
     if (!started || stopped) return;
-    timer = setTimeout(periodic, periodMs);
+    timer = setTimeout(periodic, delayMs);
     timer.unref?.();
   }
 
@@ -213,7 +222,36 @@ export function createRouterService(deps: RouterServiceDeps): RouterService {
     controller?.abort();
     controller = null;
     inflight = null;
+    activeRunKey = null;
     searching = false;
+  }
+
+  function resetResult(): void {
+    probe = null;
+    search = null;
+    resultKey = null;
+    pending = true;
+    checkedAt = null;
+  }
+
+  /** Masukan berubah tanpa `bundleChanged()`: tampilkan `checking`, lalu periksa bila boleh, selain itu jadwalkan sebentar lagi. */
+  function recheckAfterSilentChange(): void {
+    if (stopped) return;
+    emit();
+    if (autoEligible()) void runCheck();
+    else schedule(RECHECK_DELAY_MS);
+  }
+
+  /**
+   * Pemeriksaan yang berjalan milik bundel yang sudah tak berlaku (berganti tanpa pemberitahuan): batalkan (probe dan
+   * pencarian MNDP berhenti, kredensial lama tak terus mengalir) dan periksa ulang dengan bundel yang sekarang.
+   */
+  function reconcile(): void {
+    if (inflight === null || activeRunKey === null || stopped) return;
+    if (inputKey(readBundle()) === activeRunKey) return;
+    cancelRunning();
+    resetResult();
+    queueMicrotask(recheckAfterSilentChange);
   }
 
   function runCheck(): Promise<void> {
@@ -234,6 +272,7 @@ export function createRouterService(deps: RouterServiceDeps): RouterService {
       checkedAt = null;
     }
     resultKey = runKey;
+    activeRunKey = runKey;
     // Masukan berubah selama pemeriksaan (bundel tanpa pemberitahuan) = hasilnya bukan untuk bundel sekarang.
     const stale = (): boolean => mine !== token || inputKey(readBundle()) !== runKey;
 
@@ -253,6 +292,8 @@ export function createRouterService(deps: RouterServiceDeps): RouterService {
         result = { ok: false, outcome: 'unavailable' };
       }
       if (stale()) return;
+      // Dibatalkan pemanggil: bukan keadaan router, jadi tak memulai pencarian MNDP dan tak disimpan.
+      if (!result.ok && result.outcome === 'cancelled') return;
 
       let found: MndpSearch | null = null;
       if (!result.ok && result.outcome === 'unreachable') {
@@ -282,7 +323,15 @@ export function createRouterService(deps: RouterServiceDeps): RouterService {
         if (mine !== token) return;
         inflight = null;
         controller = null;
+        activeRunKey = null;
         searching = false;
+        // Masukan berubah selama pemeriksaan tanpa pemberitahuan: hasilnya dibuang; periksa ulang (tak menunggu tik 60 dtk).
+        if (inputKey(readBundle()) !== runKey) {
+          own.abort();
+          resetResult();
+          recheckAfterSilentChange();
+          return;
+        }
         emit();
         schedule();
       });
@@ -318,7 +367,11 @@ export function createRouterService(deps: RouterServiceDeps): RouterService {
     check,
     bundleChanged: inputChanged,
     networkChanged: inputChanged,
-    injectionChanged: emit,
+    injectionChanged() {
+      // Dipanggil di tiap emit snapshot Multi dan progres inject: hanya berarti bila nilai `injecting()` berubah.
+      if (flag(deps.injecting, true) === reportedPaused) return;
+      emit();
+    },
     onChange(cb) {
       listeners.add(cb);
       return () => {

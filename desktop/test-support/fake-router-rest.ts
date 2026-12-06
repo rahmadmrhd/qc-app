@@ -24,6 +24,8 @@ export interface FakeRouterData {
   resource?: unknown;
   identity?: unknown;
   deviceMode?: unknown;
+  /** Lama jawaban mode `slow` (ms); bawaan 5000. */
+  slowMs?: number;
   /** Isi jawaban `/rest/system/script` (RouterOS memberi larik; tes boleh mengisi bentuk lain). */
   scripts?: unknown;
 }
@@ -32,6 +34,10 @@ export interface FakeRouterRequest {
   method: string;
   path: string;
   authorization: string | undefined;
+  /** Koneksi/respons untuk permintaan ini sudah tertutup (selesai atau diputus klien). */
+  closed: boolean;
+  /** Waktu (`Date.now()`) penutupan; undefined selama belum tertutup. */
+  closedAt?: number;
 }
 
 export interface FakeRouterRest {
@@ -63,10 +69,16 @@ export function startFakeRouterRest(
 
   const server = createServer((req, res) => {
     const path = req.url ?? '';
-    requests.push({
+    const record: FakeRouterRequest = {
       method: req.method ?? '',
       path,
       authorization: req.headers.authorization,
+      closed: false,
+    };
+    requests.push(record);
+    res.on('close', () => {
+      record.closed = true;
+      record.closedAt = Date.now();
     });
     const mode = handler(path) ?? 'ok';
     const json = (status: number, body: unknown) => {
@@ -96,7 +108,7 @@ export function startFakeRouterRest(
         const timer = setTimeout(() => {
           timers.delete(timer);
           if (!res.destroyed) json(200, payloads[path] ?? {});
-        }, SLOW_MS);
+        }, data.slowMs ?? SLOW_MS);
         timers.add(timer);
         return;
       }

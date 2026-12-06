@@ -215,4 +215,31 @@ describe('listenMndp', () => {
     expect(result.devices.map((d) => d.key).sort()).toEqual(['ID-4', 'ID-5']);
     expect(result.devices.every((d) => d.addresses.join() === '127.0.0.1')).toBe(true);
   });
+
+  test('banjir datagram (termasuk 60 KB) tak menambah kerja melewati batas keras; paket sah sebelum batas tetap terbaca', async () => {
+    const port = await freePort();
+    const controller = new AbortController();
+    // batas 5 paket = batas keras 50 datagram
+    const { search, ready, received } = startListen({
+      seconds: 30,
+      signal: controller.signal,
+      port,
+      maxPackets: 5,
+    });
+    await ready;
+    const flood = Array.from({ length: 100 }, (_, i) => {
+      const forged = packetFor(1000 + i, [10, 9, 9, 9]);
+      return i % 10 === 0 ? Buffer.concat([forged, Buffer.alloc(60_000)]) : forged;
+    });
+    // #1 sah, 100 datagram palsu (IPv4 TLV bukan alamat pengirim), lalu #102 sah yang sudah melewati batas keras.
+    // Satu per satu dan menunggu diterima: paket 60 KB akan melimpahi buffer terima soket bila dikirim beruntun.
+    const all = [packetFor(1), ...flood, packetFor(2)];
+    for (const [index, datagram] of all.entries()) {
+      await sendTo(port, datagram);
+      await received(index + 1);
+    }
+    controller.abort();
+    const result = await search;
+    expect(result.devices.map((d) => d.key)).toEqual(['ID-1']);
+  });
 });

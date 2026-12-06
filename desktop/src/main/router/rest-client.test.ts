@@ -230,7 +230,7 @@ describe('probeRouter: pembatalan', () => {
     controller.abort();
     const result = await pending;
     expect(Date.now() - started).toBeLessThan(2000);
-    expect(result.ok).toBe(false);
+    expect(result).toEqual({ ok: false, outcome: 'cancelled' });
     expect(server.requests.map((r) => r.path)).toEqual([RESOURCE]);
     expectNoSecret(result);
   });
@@ -246,7 +246,7 @@ describe('probeRouter: pembatalan', () => {
       password: SENTINEL,
       signal: controller.signal,
     });
-    expect(result.ok).toBe(false);
+    expect(result).toEqual({ ok: false, outcome: 'cancelled' });
     expect(server.requests).toHaveLength(0);
   });
 
@@ -267,7 +267,7 @@ describe('probeRouter: pembatalan', () => {
       signal: controller.signal,
       fetchImpl,
     });
-    expect(result.ok).toBe(false);
+    expect(result).toEqual({ ok: false, outcome: 'cancelled' });
     expect(server.requests.map((r) => r.path)).toEqual([RESOURCE]);
   });
 });
