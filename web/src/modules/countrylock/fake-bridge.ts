@@ -14,6 +14,8 @@ import type {
   InjectResult,
   MultiDeviceDto,
   MultiSnapshot,
+  NetworkApplyResponse,
+  NetworkStatus,
   QcBridge,
 } from '@countrylock/bridge-contract';
 import { addPending, type PendingEntry } from '@countrylock/pending';
@@ -21,6 +23,7 @@ import { addPending, type PendingEntry } from '@countrylock/pending';
 export type FakeOverrides = {
   version?: number;
   bundle?: Partial<QcBridge['bundle']>;
+  network?: Partial<QcBridge['network']>;
   device?: Partial<QcBridge['device']>;
   inject?: Partial<QcBridge['inject']>;
   pending?: Partial<QcBridge['pending']>;
@@ -64,6 +67,41 @@ export interface FakeBridge extends QcBridge {
   setBundle(bundle: BundleDto | null): void;
   /** Menetapkan status sinkron lalu memberitahu semua pendengar `bundle.onChange`. */
   emitBundle(status: Partial<BundleStatus>): void;
+  /** Berapa kali tiap metode `network.*` dipanggil; `setAdapter` menyimpan argumennya menurut urutan. */
+  readonly networkCalls: {
+    status: number;
+    check: number;
+    apply: number;
+    bypass: number;
+    setAdapter: Array<string | null>;
+  };
+  /** Status jaringan saat ini (tes dapat menggantinya lewat `emitNetwork`). */
+  readonly networkState: NetworkStatus;
+  /** Menetapkan status jaringan lalu memberitahu semua pendengar `network.onChange`. */
+  emitNetwork(patch: Partial<NetworkStatus>): void;
+  /** Hasil yang dikembalikan `network.apply` berikutnya (bawaan sukses); statusnya selalu status saat ini. */
+  setNetworkApplyResult(result: NetworkApplyResponse['result']): void;
+}
+
+/** Status jaringan dasar: bundel ada, adapter Ethernet sesuai, tidak menahan inject. */
+export function createFakeNetworkStatus(patch: Partial<NetworkStatus> = {}): NetworkStatus {
+  return {
+    verdict: {
+      kind: 'ok',
+      adapterMac: 'AA-BB-CC-00-00-01',
+      adapterName: 'Ethernet',
+      fix: null,
+      message: 'Jaringan komputer sudah sesuai (192.168.1.20/24).',
+      choices: [],
+    },
+    held: null,
+    bypassed: false,
+    checkedAt: 1,
+    busy: false,
+    expected: { computerIp: '192.168.1.20', prefixLength: 24 },
+    planText: null,
+    ...patch,
+  };
 }
 
 export function createFakeMultiDevice(overrides: Partial<MultiDeviceDto> = {}): MultiDeviceDto {
@@ -213,6 +251,16 @@ export function createFakeBridge(overrides: FakeOverrides = {}): FakeBridge {
   const bundleListeners = new Set<(s: BundleStatus) => void>();
   const bundleCalls = { get: 0, sync: 0, status: 0 };
   const bundleSyncForced: boolean[] = [];
+  let networkState = createFakeNetworkStatus();
+  const networkListeners = new Set<(s: NetworkStatus) => void>();
+  const networkCalls: FakeBridge['networkCalls'] = {
+    status: 0,
+    check: 0,
+    apply: 0,
+    bypass: 0,
+    setAdapter: [],
+  };
+  let networkApplyResult: NetworkApplyResponse['result'] = { ok: true };
   const setMulti = (patch: Partial<MultiSnapshot>) => {
     const devices = patch.devices ?? multiState.devices;
     const { counts: _counts, ...rest } = multiState;
@@ -262,6 +310,35 @@ export function createFakeBridge(overrides: FakeOverrides = {}): FakeBridge {
         };
       },
       ...overrides.bundle,
+    },
+    network: {
+      status: async () => {
+        networkCalls.status += 1;
+        return networkState;
+      },
+      check: async () => {
+        networkCalls.check += 1;
+        return networkState;
+      },
+      apply: async () => {
+        networkCalls.apply += 1;
+        return { result: networkApplyResult, status: networkState };
+      },
+      setAdapter: async (mac) => {
+        networkCalls.setAdapter.push(mac);
+        return networkState;
+      },
+      bypass: async () => {
+        networkCalls.bypass += 1;
+        return networkState;
+      },
+      onChange: (cb) => {
+        networkListeners.add(cb);
+        return () => {
+          networkListeners.delete(cb);
+        };
+      },
+      ...overrides.network,
     },
     device: {
       ping: async () => ({ ok: true, kind: 'success' as const }),
@@ -406,6 +483,17 @@ export function createFakeBridge(overrides: FakeOverrides = {}): FakeBridge {
     emitBundle: (patch) => {
       bundleStatus = { ...bundleStatus, ...patch };
       for (const listener of [...bundleListeners]) listener(bundleStatus);
+    },
+    networkCalls,
+    get networkState() {
+      return networkState;
+    },
+    emitNetwork: (patch) => {
+      networkState = { ...networkState, ...patch };
+      for (const listener of [...networkListeners]) listener(networkState);
+    },
+    setNetworkApplyResult: (result) => {
+      networkApplyResult = result;
     },
   };
 }

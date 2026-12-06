@@ -7,6 +7,7 @@ import {
   hasControlChars,
   type InjectProgressDto,
 } from '@countrylock/bridge-contract';
+import type { NetworkStatus } from '@countrylock/network';
 import { secretForms } from '@countrylock/script-template';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { activateBundle, defaultSettings, makeBundle } from '../../test-support/make-bundle';
@@ -69,8 +70,36 @@ function setup(overrides: Partial<IpcDeps> = {}, withBundle = true) {
     isRunning: vi.fn(() => false),
     isInjecting: vi.fn(() => false),
     setBundleHold: vi.fn(),
+    setNetworkHold: vi.fn(),
     dispose: vi.fn(),
   } satisfies MultiHost;
+  const networkStatus = {
+    verdict: {
+      kind: 'ok' as const,
+      adapterMac: null,
+      adapterName: null,
+      fix: null,
+      message: 'ok',
+      choices: [],
+    },
+    held: null,
+    bypassed: false,
+    checkedAt: null,
+    busy: false,
+    expected: null,
+    planText: null,
+  } satisfies NetworkStatus;
+  const network = {
+    status: vi.fn(() => networkStatus),
+    check: vi.fn(async () => networkStatus),
+    apply: vi.fn(async () => ({
+      result: { ok: true as const },
+      status: networkStatus,
+    })),
+    setAdapter: vi.fn(async (_mac: string | null) => networkStatus),
+    bypass: vi.fn(() => networkStatus),
+    heldReason: vi.fn((): string | null => null),
+  };
   const progress: Array<{ id: string } & InjectProgressDto> = [];
   const bundleStatus: BundleStatus = {
     state: 'idle',
@@ -122,6 +151,7 @@ function setup(overrides: Partial<IpcDeps> = {}, withBundle = true) {
       openDownloads: vi.fn(async () => undefined),
     },
     multi,
+    network,
     emitProgress: (e) => progress.push(e),
     ...overrides,
   };
@@ -132,7 +162,19 @@ function setup(overrides: Partial<IpcDeps> = {}, withBundle = true) {
     if (!handler) throw new Error(`kanal tak terdaftar: ${channel}`);
     return Promise.resolve(handler({}, ...args));
   };
-  return { deps, handlers, call, progress, store, ipc, multi, clStore, clBundles, bundleSync };
+  return {
+    deps,
+    handlers,
+    call,
+    progress,
+    store,
+    ipc,
+    multi,
+    network,
+    clStore,
+    clBundles,
+    bundleSync,
+  };
 }
 
 const injectReq = (patch: Record<string, unknown> = {}) => ({
@@ -984,5 +1026,62 @@ describe('registerIpc', () => {
       expect(ipc.isInjecting()).toBe(false);
       store.close();
     });
+  });
+});
+
+describe('kanal network (jembatan v14)', () => {
+  test('status, check, bypass, dan setAdapter diteruskan ke layanan', async () => {
+    const { call, network, store } = setup();
+    await call(BRIDGE_CHANNELS.networkStatus);
+    expect(network.status).toHaveBeenCalledOnce();
+    await call(BRIDGE_CHANNELS.networkCheck);
+    expect(network.check).toHaveBeenCalledOnce();
+    await call(BRIDGE_CHANNELS.networkBypass);
+    expect(network.bypass).toHaveBeenCalledOnce();
+    await call(BRIDGE_CHANNELS.networkSetAdapter, 'AA-BB-CC-00-00-01');
+    expect(network.setAdapter).toHaveBeenLastCalledWith('AA-BB-CC-00-00-01');
+    await call(BRIDGE_CHANNELS.networkSetAdapter, null);
+    expect(network.setAdapter).toHaveBeenLastCalledWith(null);
+    store.close();
+  });
+
+  test('apply meneruskan ke layanan dan mengembalikan hasil + status', async () => {
+    const { call, network, store } = setup();
+    const res = (await call(BRIDGE_CHANNELS.networkApply)) as { result: { ok: boolean } };
+    expect(network.apply).toHaveBeenCalledOnce();
+    expect(res.result.ok).toBe(true);
+    store.close();
+  });
+
+  test('argumen tak valid ditolak sebelum menyentuh layanan', async () => {
+    const { call, network, store } = setup();
+    await expect(call(BRIDGE_CHANNELS.networkApply, { ip: '1.2.3.4' })).rejects.toThrow();
+    await expect(call(BRIDGE_CHANNELS.networkSetAdapter, 'zz')).rejects.toThrow();
+    await expect(call(BRIDGE_CHANNELS.networkSetAdapter)).rejects.toThrow();
+    await expect(call(BRIDGE_CHANNELS.networkStatus, 'x')).rejects.toThrow();
+    expect(network.apply).not.toHaveBeenCalled();
+    expect(network.setAdapter).not.toHaveBeenCalled();
+    expect(network.status).not.toHaveBeenCalled();
+    store.close();
+  });
+
+  test('injectRun ditolak (IpcError) bila jaringan menahan, dengan alasan itu; runInject tak dipanggil', async () => {
+    const { call, network, deps, store } = setup();
+    network.heldReason.mockReturnValue('Kabel Ethernet tidak tersambung');
+    await expect(call(BRIDGE_CHANNELS.injectRun, injectReq())).rejects.toThrow(
+      'Kabel Ethernet tidak tersambung',
+    );
+    await expect(call(BRIDGE_CHANNELS.injectRun, injectReq())).rejects.toBeInstanceOf(IpcError);
+    expect(deps.runInject).not.toHaveBeenCalled();
+    store.close();
+  });
+
+  test('injectRun jalan normal bila jaringan tidak menahan', async () => {
+    const { call, network, deps, store } = setup();
+    network.heldReason.mockReturnValue(null);
+    const result = (await call(BRIDGE_CHANNELS.injectRun, injectReq())) as { ok: boolean };
+    expect(result.ok).toBe(true);
+    expect(deps.runInject).toHaveBeenCalledOnce();
+    store.close();
   });
 });

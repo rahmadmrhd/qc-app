@@ -6,21 +6,21 @@ import {
   type ExpectedNetwork,
   judgeNetwork,
   macKey,
+  type NetworkApplyOutcome,
+  type NetworkApplyResponse,
   type NetworkSnapshot,
   type NetworkStatus,
   type NetworkVerdict,
   networkHoldOf,
 } from '@countrylock/network';
 import type { Settings } from '../settings';
-import type { ApplyResult, applyIp } from './apply';
-
-export type NetworkApplyOutcome = ApplyResult | { ok: false; reason: 'not-needed' | 'busy' };
+import type { applyIp } from './apply';
 
 export interface NetworkService {
   status(): NetworkStatus;
   /** Periksa ulang sekarang (dipanggil renderer: halaman dibuka, jendela fokus, "Periksa lagi"). */
   check(): Promise<NetworkStatus>;
-  apply(): Promise<{ result: NetworkApplyOutcome; status: NetworkStatus }>;
+  apply(): Promise<NetworkApplyResponse>;
   setAdapter(mac: string | null): Promise<NetworkStatus>;
   bypass(): NetworkStatus;
   heldReason(): string | null;
@@ -174,7 +174,7 @@ export function createNetworkService(deps: NetworkServiceDeps): NetworkService {
     void runCheck();
   }
 
-  async function apply(): Promise<{ result: NetworkApplyOutcome; status: NetworkStatus }> {
+  async function apply(): Promise<NetworkApplyResponse> {
     if (applying) return { result: { ok: false, reason: 'busy' }, status: status() };
     // Pembacaan yang sedang berjalan dimulai sebelum keputusan ini; tunggu supaya keputusan memakai data segar.
     if (inflight) await inflight.catch(() => undefined);

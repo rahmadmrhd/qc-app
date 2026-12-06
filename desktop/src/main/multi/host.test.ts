@@ -83,6 +83,7 @@ function setup(patch: Partial<MultiHostDeps> = {}) {
     emitChange: (s) => emitted.push(s),
     isSingleInjecting: () => singleInjecting,
     isParallelTipe: () => true,
+    excludeIp: () => '',
     openExternal,
     onIdle,
     ...patch,
@@ -175,6 +176,7 @@ describe('multiStart', () => {
       emitChange: () => undefined,
       isSingleInjecting: () => false,
       isParallelTipe: () => true,
+      excludeIp: () => '',
       openExternal: async () => undefined,
     });
     fake.state.leases = LEASES;
@@ -354,6 +356,7 @@ describe('isInjecting setelah stop', () => {
       emitChange: () => undefined,
       isSingleInjecting: () => false,
       isParallelTipe: () => true,
+      excludeIp: () => '',
       openExternal: async () => undefined,
     });
     fake.state.leases = LEASES;
@@ -509,6 +512,60 @@ describe('sesi batal yang belum tertutup menahan batch baru', () => {
     expect(onIdle).toHaveBeenCalled();
     expect(onStopped).not.toHaveBeenCalled();
     host.dispose();
+  });
+});
+
+describe('excludeIp dari bundel dan penahan jaringan', () => {
+  const NET = 'Kabel Ethernet tidak tersambung';
+  const COMPUTER = '10.3.1.50';
+  const leases = [
+    { ip: COMPUTER, mac: '58:D6:1F:0E:4E:01' },
+    { ip: '10.3.1.60', mac: '58:D6:1F:0E:4E:02' },
+  ];
+  const pending = (fake: ReturnType<typeof setup>['fake']) =>
+    fake.calls.inject.filter((call) => !call.settled);
+
+  test('start mengisi excludeIp dari IP komputer di bundel, apa pun yang dikirim renderer', async () => {
+    const { host, fake } = setup({ excludeIp: () => COMPUTER });
+    fake.state.leases = leases;
+    await host.handle('multiStart', [startCfg({ excludeIp: '10.3.1.60' })]);
+    await fake.advance(0);
+    const snap = (await host.handle('multiSnapshot', [])) as MultiSnapshot;
+    expect(snap.devices.map((d) => d.ip)).toEqual(['10.3.1.60']);
+    host.dispose();
+  });
+
+  test('tanpa bundel (excludeIp kosong) tidak ada yang dikecualikan; field renderer diabaikan', async () => {
+    const { host, fake } = setup({ excludeIp: () => '' });
+    fake.state.leases = leases;
+    await host.handle('multiStart', [startCfg({ excludeIp: '10.3.1.60' })]);
+    await fake.advance(0);
+    const snap = (await host.handle('multiSnapshot', [])) as MultiSnapshot;
+    expect(snap.devices).toHaveLength(2);
+    host.dispose();
+  });
+
+  test('setNetworkHold menahan inject baru dan dilepas tanpa renderer', async () => {
+    const { host, fake } = setup();
+    fake.state.leases = leases;
+    await host.handle('multiStart', [startCfg()]);
+    await fake.advance(0);
+    host.setNetworkHold(NET);
+    await host.handle('multiInjectAll', []);
+    await fake.advance(0);
+    expect(pending(fake)).toHaveLength(0);
+    expect(((await host.handle('multiSnapshot', [])) as MultiSnapshot).blockedReason).toBe(NET);
+    host.setNetworkHold(null);
+    await host.handle('multiInjectAll', []);
+    await fake.advance(0);
+    expect(pending(fake)).toHaveLength(2);
+    host.dispose();
+  });
+
+  test('setNetworkHold setelah dispose tidak berbuat apa-apa', () => {
+    const { host } = setup();
+    host.dispose();
+    expect(() => host.setNetworkHold(NET)).not.toThrow();
   });
 });
 

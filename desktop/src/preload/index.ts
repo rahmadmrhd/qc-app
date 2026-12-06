@@ -10,6 +10,7 @@ import {
   CATALOG_CHANGE_EVENT,
   INJECT_PROGRESS_EVENT,
   MULTI_CHANGE_EVENT,
+  NETWORK_CHANGE_EVENT,
   NOTIFICATIONS_CHANGE_EVENT,
   UI_UPDATE_READY_EVENT,
 } from '@countrylock/bridge-channels';
@@ -31,6 +32,21 @@ const bridge: QcBridge = {
       ipcRenderer.on(BUNDLE_CHANGE_EVENT, listener);
       return () => {
         ipcRenderer.removeListener(BUNDLE_CHANGE_EVENT, listener);
+      };
+    },
+  },
+  network: {
+    status: () => invoke(BRIDGE_CHANNELS.networkStatus),
+    check: () => invoke(BRIDGE_CHANNELS.networkCheck),
+    apply: () => invoke(BRIDGE_CHANNELS.networkApply),
+    setAdapter: (mac) => invoke(BRIDGE_CHANNELS.networkSetAdapter, mac),
+    bypass: () => invoke(BRIDGE_CHANNELS.networkBypass),
+    onChange: (cb) => {
+      // Hanya `NetworkStatus` yang diteruskan; objek `event` Electron tidak bocor ke renderer.
+      const listener = (_event: unknown, payload: Parameters<typeof cb>[0]): void => cb(payload);
+      ipcRenderer.on(NETWORK_CHANGE_EVENT, listener);
+      return () => {
+        ipcRenderer.removeListener(NETWORK_CHANGE_EVENT, listener);
       };
     },
   },

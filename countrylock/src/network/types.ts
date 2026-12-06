@@ -76,3 +76,23 @@ export interface NetworkStatus {
   /** Kalimat konfirmasi sebelum UAC; terisi bila `verdict.fix` tidak `null`. */
   planText: string | null;
 }
+
+/** Hasil `network.apply()`: hasil pelaksana ditambah dua alasan layanan (tak perlu diperbaiki, sedang sibuk). */
+export type NetworkApplyOutcome =
+  | { ok: true }
+  | {
+      ok: false;
+      reason:
+        | 'cancelled'
+        | 'invalid'
+        | 'adapter-changed'
+        | 'conflict'
+        | 'failed'
+        | 'not-needed'
+        | 'busy';
+    };
+
+export interface NetworkApplyResponse {
+  result: NetworkApplyOutcome;
+  status: NetworkStatus;
+}

@@ -95,6 +95,11 @@ export interface MultiEngine {
    */
   setHold(reason: string | null): void;
   /**
+   * Alasan inject ditahan karena jaringan komputer belum sesuai bundel (fase 3) atau `null`. Sumber ketiga pada penahan yang
+   * sama: unduhan bundel didahulukan, lalu jaringan, lalu draft; melepas satu tak melepas yang lain.
+   */
+  setNetworkHold(reason: string | null): void;
+  /**
    * Antre inject satu perangkat (`ready` atau `failed` = Retry). Pada perangkat `waiting` yang kredensialnya sudah habis,
    * aksi yang sama berarti "coba ulang kredensial dari awal" (pemicu Retry manual di spek). Ditolak saat diblokir,
    * antrean dihentikan operator, atau sesi inject sebelumnya ke perangkat itu belum tertutup.
@@ -309,6 +314,7 @@ export function createMultiEngine(ports: MultiPorts): MultiEngine {
   let autoInject = false;
   let blockedReason: string | null = null;
   let holdReason: string | null = null;
+  let networkReason: string | null = null;
   let notice = '';
   let queue: QueuedCredential[] = [];
   let nextEntryId = 1;
@@ -461,11 +467,12 @@ export function createMultiEngine(ports: MultiPorts): MultiEngine {
   }
 
   /**
-   * Alasan inject ditahan: unduhan bundel dari proses utama (didahulukan, karena juga menonaktifkan Mulai di UI) atau
-   * blokir draft dari renderer (penuh/rusak/belum termuat). Dua sumber, satu penahan.
+   * Alasan inject ditahan: unduhan bundel dari proses utama (didahulukan, karena juga menonaktifkan Mulai di UI), jaringan
+   * komputer belum sesuai (juga dari proses utama), atau blokir draft dari renderer (penuh/rusak/belum termuat). Tiga
+   * sumber, satu penahan.
    */
   function activeBlock(): string | null {
-    return holdReason ?? blockedReason;
+    return holdReason ?? networkReason ?? blockedReason;
   }
 
   function live(r: Run, d: DeviceRecord, signal?: AbortSignal): boolean {
@@ -1561,6 +1568,14 @@ export function createMultiEngine(ports: MultiPorts): MultiEngine {
       // Dipanggil pada tiap publish status sinkron; tanpa perubahan alasan tak boleh menyentuh antrean atau pesan.
       if (reason === holdReason) return;
       holdReason = reason;
+      applyBlock();
+      scheduleEmit();
+    },
+
+    setNetworkHold(reason) {
+      // Seperti setHold: layanan jaringan memanggilnya pada tiap perubahan status; tanpa perubahan alasan = diam.
+      if (reason === networkReason) return;
+      networkReason = reason;
       applyBlock();
       scheduleEmit();
     },

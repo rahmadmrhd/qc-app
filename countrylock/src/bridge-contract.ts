@@ -19,6 +19,7 @@ import type { MultiStartConfig } from './multi/engine';
 import { isIpv4, normalizeMac } from './multi/lease';
 import type { MultiSnapshot } from './multi/snapshot';
 import type { InjectedEvent } from './multi/types';
+import type { NetworkApplyResponse, NetworkStatus } from './network/types';
 import type { AddResult, PendingEntry } from './pending';
 import type { Brand } from './script-template';
 
@@ -41,6 +42,8 @@ export {
   MULTI_ACK_MAX,
   MULTI_BRIDGE_VERSION,
   MULTI_CHANGE_EVENT,
+  NETWORK_BRIDGE_VERSION,
+  NETWORK_CHANGE_EVENT,
   NOTIFICATIONS_BRIDGE_VERSION,
   NOTIFICATIONS_CHANGE_EVENT,
   PENDING_TARGET_BRIDGE_VERSION,
@@ -58,6 +61,7 @@ export type {
 } from './bundle-types';
 export type { MultiDeviceDto, MultiSnapshot } from './multi/snapshot';
 export type { InjectedEvent, MultiTarget } from './multi/types';
+export type { NetworkApplyOutcome, NetworkApplyResponse, NetworkStatus } from './network/types';
 
 // --- Tipe kontrak -------------------------------------------------------------------------
 
@@ -189,6 +193,19 @@ export interface QcBridge {
     sync(options?: { force?: boolean }): Promise<BundleStatus>;
     status(): Promise<BundleStatus>;
     onChange(listener: (status: BundleStatus) => void): () => void;
+  };
+  /**
+   * Jembatan v14 (`NETWORK_BRIDGE_VERSION`): jaringan komputer. Status dimiliki proses utama; `apply` hanya dipanggil
+   * dari tombol (satu UAC) dan tidak menerima argumen: yang ditambahkan selalu IP bundel di adapter terpilih. `bypass`
+   * hanya berlaku saat verdict `unavailable`.
+   */
+  network: {
+    status(): Promise<NetworkStatus>;
+    check(): Promise<NetworkStatus>;
+    apply(): Promise<NetworkApplyResponse>;
+    setAdapter(mac: string | null): Promise<NetworkStatus>;
+    bypass(): Promise<NetworkStatus>;
+    onChange(listener: (status: NetworkStatus) => void): () => void;
   };
   device: {
     ping(host: string): Promise<PingResult>;
@@ -386,6 +403,9 @@ export const MacArgSchema = z
     return mac;
   });
 
+/** MAC adapter bentuk Windows (`AA-BB-CC-DD-EE-FF`, huruf besar); disimpan apa adanya di pengaturan. */
+const WindowsMacSchema = z.string().regex(/^[0-9A-F]{2}(-[0-9A-F]{2}){5}$/);
+
 /** IPv4 ketat atau kosong (kosong = tak ada IP yang dikecualikan); nama host tidak diterima. */
 const ExcludeIpSchema = z
   .string()
@@ -396,7 +416,8 @@ export const MultiStartSchema = z.strictObject({
   firmwareCode: plain(100),
   brandId: plain(100).optional(),
   concurrency: ConcurrencySchema,
-  excludeIp: ExcludeIpSchema,
+  // Diterima dan diabaikan (UI lama masih mengirimnya); proses utama mengisinya dari IP komputer di bundel.
+  excludeIp: ExcludeIpSchema.optional(),
   autoInject: z.boolean(),
   target: z.strictObject({
     itemId: plain(100),
@@ -439,6 +460,11 @@ export const BRIDGE_ARGS = {
   bundleGet: z.tuple([]),
   bundleSync: z.tuple([z.strictObject({ force: z.boolean() })]),
   bundleStatus: z.tuple([]),
+  networkStatus: z.tuple([]),
+  networkCheck: z.tuple([]),
+  networkApply: z.tuple([]),
+  networkSetAdapter: z.tuple([z.union([z.null(), WindowsMacSchema])]),
+  networkBypass: z.tuple([]),
   multiStart: z.tuple([MultiStartSchema]),
   multiStop: z.tuple([]),
   multiScan: z.tuple([]),

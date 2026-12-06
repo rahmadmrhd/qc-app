@@ -4,9 +4,10 @@
 /**
  * Versi kontrak jembatan; renderer menolak jembatan di bawah `MIN_BRIDGE_VERSION`. v13: kemajuan sinkron bundel memuat
  * ukuran dan berkas yang sedang diunduh. Field-nya opsional, jadi UI lama mengabaikannya dan UI baru di jembatan lama
- * jatuh ke hitungan berkas: `UI_MIN_BRIDGE_VERSION` tidak naik.
+ * jatuh ke hitungan berkas: `UI_MIN_BRIDGE_VERSION` tidak naik. v14: `network` (jaringan komputer, fase 3); di jembatan
+ * lama kartu jaringan tidak tampil dan tidak ada gerbang, jadi `UI_MIN_BRIDGE_VERSION` juga tidak naik.
  */
-export const BRIDGE_VERSION = 13;
+export const BRIDGE_VERSION = 14;
 export const MIN_BRIDGE_VERSION = 2;
 
 /** Kanal `ipcMain.handle` (permintaan-jawaban): `qc:<grup>:<aksi>`. */
@@ -32,6 +33,12 @@ export const BRIDGE_CHANNELS = {
   bundleGet: 'qc:bundle:get',
   bundleSync: 'qc:bundle:sync',
   bundleStatus: 'qc:bundle:status',
+  // Jaringan komputer (jembatan v14, `NETWORK_BRIDGE_VERSION`): adapter Ethernet QC dan IP bundel.
+  networkStatus: 'qc:network:status',
+  networkCheck: 'qc:network:check',
+  networkApply: 'qc:network:apply',
+  networkSetAdapter: 'qc:network:setAdapter',
+  networkBypass: 'qc:network:bypass',
   // Mode Multi-Device (jembatan v9, `MULTI_BRIDGE_VERSION`).
   multiStart: 'qc:multi:start',
   multiStop: 'qc:multi:stop',
@@ -132,3 +139,10 @@ export const BUNDLE_CHANGE_EVENT = 'qc:bundle:changed';
  * (`UI_MIN_BRIDGE_VERSION`).
  */
 export const BUNDLE_BRIDGE_VERSION = 12;
+/** Status jaringan komputer berubah (proses utama -> renderer); isinya hanya `NetworkStatus`. Diperkenalkan di jembatan v14. */
+export const NETWORK_CHANGE_EVENT = 'qc:network:changed';
+/**
+ * Jembatan paling rendah yang punya `network` (pemeriksaan dan perbaikan IP bundel di adapter Ethernet, gerbang inject).
+ * UI memeriksa versinya sebelum menampilkan kartu jaringan; `UI_MIN_BRIDGE_VERSION` TIDAK dinaikkan.
+ */
+export const NETWORK_BRIDGE_VERSION = 14;
