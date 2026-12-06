@@ -344,6 +344,8 @@ Fase 2 (sinkron komputer) sudah dikodekan di desktop, mengikuti rencana `docs/su
 47. **Penampil sebagai panel samping di halaman Country Lock yang sama** (bukan dialog atau jendela terpisah). Disetujui pemilik produk 2026-12-07.
 48. **Halaman Country Lock menjadi "ruang kerja" dua kolom pada layar lebar** (kontrol kiri, pemantauan kanan; satu kolom di bawah 1280 px). Disetujui pemilik produk 2026-12-07 untuk dirancang, berdasarkan kajian UI/UX atas aplikasi nyata (hanya ±50% lebar layar terpakai, hasil inject jauh dari form).
 
+49. **Penampil web perangkat hanya membuka alamat IPv4 privat** (10/8, 172.16/12, 192.168/16, 169.254/16; IP publik ditolak). Disetujui pemilik produk 2026-12-07 atas usulan tinjauan keamanan akhir; alasan dan rincian di `2026-12-07-country-lock-ruang-kerja-design.md` butir 49.
+
 ## 10. Diserahkan ke builder
 
 Nama modul dan izin server, bentuk tabel dan rute API, skema dokumen pengaturan dan keadaan router, bentuk dan lokasi penanda router, urutan penerapan yang tidak memutus akses, cara teknis mengganti IP dan memilih adapter, strategi unggah bertahap, batas cache, masa tenggang penyapu biner, bentuk indikator background, cara cadangan pra-penerapan, dan pemeriksaan konsistensi katalog biner terhadap Drive.

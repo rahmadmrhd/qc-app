@@ -350,6 +350,7 @@ Jangan menandai hasil sebelum diuji di komputer Windows nyata dengan perangkat u
 | O15 | Tutup penampil atau dialog, lalu ketik dan pindai kode | Fokus papan ketik dan pemindai kembali ke halaman utama | |
 | O16 | F11 saat fokus di penampil | Jendela masuk dan keluar layar penuh; penampil mengikuti | |
 | O17 | Tekan Esc saat fokus di penampil | Esc sampai ke halaman perangkat (tidak ditelan aplikasi) dan tidak menutup apa pun di aplikasi | |
+| O18 | Isi alamat IP profil dengan IP publik (mis. 8.8.8.8) lalu tekan "Lihat perangkat" | Penampil tidak membuka halaman apa pun dan menampilkan "Perangkat tidak menjawab"/galat generik; "Buka di peramban" tetap dapat dipakai (keputusan 49) | |
 
 ## Pengisian hasil
 

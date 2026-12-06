@@ -2,13 +2,18 @@
 import { isIpv4 } from '../multi/lease';
 
 /**
- * IP yang boleh dibuka penampil: IPv4 sah, oktet pertama bukan 0, 127, atau >= 224 (loopback, multicast, dan
- * cadangan ditolak). Aturan sama dengan jalur inject di `network/apply.ts`.
+ * IP yang boleh dibuka penampil: IPv4 sah dan **privat** saja (keputusan pemilik 2026-12-07): 10.0.0.0/8, 172.16.0.0/12,
+ * 192.168.0.0/16, dan link-local 169.254.0.0/16. IP publik, loopback, multicast, dan cadangan ditolak, sehingga sertifikat
+ * tak valid tak pernah diterima untuk host di internet bila profil bundel keliru diisi.
  */
 export function isViewableDeviceIp(ip: string): boolean {
   if (!isIpv4(ip)) return false;
-  const first = Number(ip.split('.')[0]);
-  return first !== 0 && first !== 127 && first < 224;
+  const [a = -1, b = -1] = ip.split('.').map(Number);
+  if (a === 10) return true;
+  if (a === 172) return b >= 16 && b <= 31;
+  if (a === 192) return b === 168;
+  if (a === 169) return b === 254;
+  return false;
 }
 
 const DEFAULT_TEMPLATE: Record<'mikrotik' | 'ubiquiti', string> = {
