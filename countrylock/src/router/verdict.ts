@@ -48,17 +48,18 @@ function result(
   return { kind, message, marker: extra.marker ?? null, found: extra.found ?? [] };
 }
 
+/** `<alamat> (<identitas>)`; tanpa identitas hanya alamatnya. */
 function describeDevice(device: MndpDevice): string {
-  const name = device.identity !== '' ? `"${device.identity}" ` : '';
   const addresses = device.addresses.join(', ');
-  return `${name}di ${addresses}`.trim();
+  return device.identity !== '' ? `${addresses} (${device.identity})` : addresses;
 }
 
+/** Netral: hanya melaporkan apa yang terdengar; tidak pernah menyatakan salah satunya router kita. */
 function foundElsewhereMessage(routerIp: string, devices: MndpDevice[]): string {
   const listed = devices.slice(0, FOUND_LISTED_MAX).map(describeDevice).join('; ');
   const more = devices.length - FOUND_LISTED_MAX;
-  const suffix = more > 0 ? ` (+${more} lainnya)` : '';
-  return `Router ditemukan di ${listed}${suffix}, bukan di ${routerIp}`;
+  const suffix = more > 0 ? `; +${more} lainnya` : '';
+  return `Perangkat MikroTik terdengar di ${listed}${suffix}, tetapi tidak ada yang beralamat ${routerIp}.`;
 }
 
 /** Hasil probe yang gagal tanpa pencarian MNDP. */

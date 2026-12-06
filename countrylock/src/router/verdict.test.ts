@@ -146,9 +146,11 @@ describe('probe gagal', () => {
       }),
     );
     expect(v.kind).toBe('found-elsewhere');
-    expect(v.message).toContain('192.168.88.7');
-    expect(v.message).toContain(ROUTER_IP);
-    expect(v.message).not.toContain('lainnya');
+    expect(v.message).toBe(
+      `Perangkat MikroTik terdengar di 192.168.88.7 (Router B), tetapi tidak ada yang beralamat ${ROUTER_IP}.`,
+    );
+    // netral: tak pernah menyebut perangkat itu sebagai router kita
+    expect(v.message).not.toMatch(/Router ditemukan|bukan di/);
     expect(v.found).toHaveLength(1);
   });
 
@@ -160,6 +162,9 @@ describe('probe gagal', () => {
     expect(v.message).toContain('10.0.0.3');
     expect(v.message).not.toContain('10.0.0.4');
     expect(v.message).toContain('+1 lainnya');
+    expect(v.message).toBe(
+      `Perangkat MikroTik terdengar di 10.0.0.1 (R1); 10.0.0.2 (R2); 10.0.0.3 (R3); +1 lainnya, tetapi tidak ada yang beralamat ${ROUTER_IP}.`,
+    );
     expect(v.found).toHaveLength(4);
   });
 
