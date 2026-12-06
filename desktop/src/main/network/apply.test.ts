@@ -186,43 +186,97 @@ describe('skrip', () => {
     expect(off).toBeLessThan(create);
     // Tanpa nama adapter, gateway, DNS, atau rute; tanpa tanda kutip ganda.
     expect(script).not.toContain('"');
-    expect(script).not.toMatch(/Ethernet|Wi-Fi|DefaultGateway|DnsServer|NetRoute/i);
+    expect(script).not.toMatch(
+      /Ethernet|Wi-Fi|DefaultGateway|DnsServer|(New|Set|Remove)-NetRoute/i,
+    );
     // Mode lain tidak menyalakan jalur DHCP.
     expect(buildAdminScript(OK)).toContain('$d=$false');
     expect(buildAdminScript({ ...OK, mode: 'fix-prefix' })).toContain('$d=$false');
   });
 
-  test('mode dhcp-add: DHCP dinyalakan kembali di jalur gagal (catch) dan di jalur Duplicate, sebelum keluar', () => {
-    const script = buildAdminScript({ ...OK, mode: 'dhcp-add' });
+  const NL = String.fromCharCode(10);
+  const DHCP: ApplyArgs = { ...OK, mode: 'dhcp-add' };
+  const lineOf = (script: string, marker: string): string => {
+    const at = script.indexOf(marker);
+    return script.slice(at, script.indexOf(NL, at));
+  };
+
+  test('mode dhcp-add: rollback tunggal menyalakan DHCP kembali dan DIPERIKSA (kode 6 bila gagal), dipakai catch dan Duplicate', () => {
+    const script = buildAdminScript(DHCP);
     const enable = 'Set-NetIPInterface -InterfaceIndex $i -AddressFamily IPv4 -Dhcp Enabled';
-    // Penanda "DHCP sudah dimatikan" dipasang tepat sesudah Disabled dan dibaca catch.
-    expect(script).toContain('$off=$false');
-    expect(script.indexOf('$off=$false')).toBeLessThan(script.indexOf('try{\n'));
-    expect(script.indexOf('$off=$true')).toBeGreaterThan(script.indexOf('-Dhcp Disabled'));
+    const fn = lineOf(script, 'function Rollback');
+    // M1: sesudah Enabled, status dibaca ulang; bukan Enabled = keluar 6 (bukan ditelan diam-diam).
+    expect(fn).toContain(enable);
+    expect(fn.indexOf(enable)).toBeLessThan(fn.indexOf("-ne 'Enabled'"));
+    expect(fn).toContain(`exit ${EXIT.dhcpNotRestored}`);
+    expect(fn.indexOf(`exit ${EXIT.dhcpNotRestored}`)).toBeLessThan(fn.lastIndexOf('exit $c'));
+    // M2: alamat Manual yang dibuat skrip dihapus SEBELUM DHCP dinyalakan.
+    expect(fn.indexOf('if($new){Remove-NetIPAddress')).toBeGreaterThanOrEqual(0);
+    expect(fn.indexOf('Remove-NetIPAddress')).toBeLessThan(fn.indexOf(enable));
+    // M3: hanya bila skrip ini yang mematikannya.
+    expect(fn).toContain('if($off){');
+    // Satu blok catch terluar; tak ada try/catch bersarang.
+    expect(script.match(/\}catch\{/g)).toHaveLength(2); // satu di prelude modul, satu catch terluar
     const catchBlock = script.slice(script.lastIndexOf('}catch{'));
-    expect(catchBlock).toContain('$off');
-    expect(catchBlock).toContain(enable);
-    expect(catchBlock.indexOf(enable)).toBeLessThan(catchBlock.indexOf('exit 4'));
-    const duplicate = script.slice(script.indexOf("if($s -eq 'Duplicate')"));
-    const duplicateLine = duplicate.slice(0, duplicate.indexOf('\n'));
-    expect(duplicateLine).toContain(enable);
-    expect(duplicateLine.indexOf(enable)).toBeLessThan(duplicateLine.indexOf('exit 5'));
-    // Dalam mode lain DHCP tak pernah dimatikan oleh jalur eksekusi (guard $d).
-    expect(script).toMatch(/if\(\$d\)\{Set-NetIPInterface/);
+    expect(catchBlock).toBe(`}catch{Rollback ${EXIT.failed}}`);
+    // M4: jalur Duplicate memakai rollback yang sama dan keluar 5.
+    expect(lineOf(script, "if($s -eq 'Duplicate')")).toContain(`Rollback ${EXIT.conflict}`);
+    // Penanda dipasang di sebelum try.
+    expect(script.indexOf('$off=$false;$new=$false')).toBeLessThan(script.indexOf('try{' + NL));
   });
 
-  test('mode dhcp-add: alamat bundel yang sudah ada sesudah DHCP mati tidak dibuat ulang; awalan dibetulkan di tempat', () => {
-    const script = buildAdminScript({ ...OK, mode: 'dhcp-add' });
-    const branch = script.slice(
-      script.indexOf('if($d){'),
-      script.indexOf('elseif($f)') > 0 ? script.indexOf('elseif($f)') : undefined,
-    );
-    expect(branch).toContain('Get-NetIPAddress');
+  test('M3: $off hanya bila DHCP tadinya Enabled (dibaca SEBELUM dimatikan)', () => {
+    const script = buildAdminScript(DHCP);
+    const was = script.indexOf('$was=');
+    const disable = script.indexOf('-Dhcp Disabled');
+    const mark = script.indexOf('$off=$true');
+    expect(was).toBeGreaterThanOrEqual(0);
+    expect(was).toBeLessThan(disable);
+    expect(disable).toBeLessThan(mark);
+    expect(lineOf(script, "if($was -eq 'Enabled')")).toContain('$off=$true');
+  });
+
+  test('I1: adapter pembawa rute default ditolak di skrip (kode 3) SEBELUM DHCP dimatikan', () => {
+    const script = buildAdminScript(DHCP);
+    const route = script.indexOf("Get-NetRoute -InterfaceIndex $i -DestinationPrefix '0.0.0.0/0'");
+    const disable = script.indexOf('-Dhcp Disabled');
+    expect(route).toBeGreaterThan(script.indexOf('.MacAddress -ne $m'));
+    expect(route).toBeLessThan(disable);
+    const routeLine = lineOf(script, 'if($d){');
+    expect(routeLine).toContain('Count -gt 0){exit 3}');
+  });
+
+  test('I3: alamat bundel bukan Manual (dari lease) dihapus lalu dibuat Manual; verifikasi akhir Preferred DAN Manual', () => {
+    const script = buildAdminScript(DHCP);
+    const removeLine = lineOf(script, "if($o -and [string]$o.PrefixOrigin -ne 'Manual')");
+    expect(removeLine).toContain('Remove-NetIPAddress @a -Confirm:$false;$o=$null');
+    expect(script.indexOf("-ne 'Manual'")).toBeGreaterThan(script.indexOf('-Dhcp Disabled'));
+    // Sesudah dihapus ($o null) cabang berikutnya membuat alamat baru; awalan beda pada alamat Manual dibetulkan di tempat.
+    const branch = lineOf(script, 'if($o){if($o.PrefixLength -ne $n)');
     expect(branch).toContain('Set-NetIPAddress');
     expect(branch).toContain('New-NetIPAddress');
+    expect(branch).toContain('$new=$true');
+    // Verifikasi akhir: Preferred + PrefixOrigin Manual; selain itu throw -> catch -> rollback.
+    const ready = lineOf(script, "if($s -eq 'Preferred')");
+    expect(ready).toContain("PrefixOrigin -eq 'Manual'");
+    expect(ready).toContain('throw');
   });
 
-  test('perintah luar tetap lolos batas panjang untuk mode dhcp-add pada nilai maksimum', () => {
+  test('M5: dhcp-add yang belum Preferred setelah 12 putaran = gagal (throw -> rollback); mode lain tidak', () => {
+    const script = buildAdminScript(DHCP);
+    const after = script.slice(script.indexOf('Start-Sleep -Milliseconds 500}'));
+    expect(after).toContain('if($d){throw ');
+    expect(after.indexOf('if($d){throw ')).toBeLessThan(after.indexOf('exit 0'));
+    // Mode lain memakai skrip yang sama dengan $d=$false: lolos ke exit 0 seperti sebelumnya.
+    expect(buildAdminScript(OK)).toContain('$d=$false');
+  });
+
+  test('mode add idempoten tetap: alamat Manual yang ada dengan awalan sama = 0 tanpa menyentuh DHCP', () => {
+    const script = buildAdminScript(OK);
+    expect(script).toContain('else{if($o){if($o.PrefixLength -eq $n){exit 0}else{exit 4}}');
+  });
+
+  test('perintah luar mode dhcp-add pada nilai maksimum: panjang tetap di bawah batas', () => {
     const max: ApplyArgs = {
       ip: '223.255.255.254',
       prefixLength: 32,
@@ -231,10 +285,18 @@ describe('skrip', () => {
       mode: 'dhcp-add',
     };
     const outer = buildElevatedCommand(max);
-    expect(outer.length).toBeLessThan(5500);
+    // Batas keras ShellExecute 8191 untuk parameter; sisakan ruang.
+    expect(outer.length).toBeLessThan(7600);
     const encoded = /-EncodedCommand ([A-Za-z0-9+/=]+)'/.exec(outer)?.[1] ?? '';
-    expect(encoded.length).toBeLessThan(5000);
+    expect(encoded.length).toBeLessThan(7000);
     expect(Buffer.from(encoded, 'base64').toString('utf16le')).toBe(buildAdminScript(max));
+  });
+
+  test.each([
+    [EXIT.dhcpNotRestored, 'dhcp-not-restored'],
+    [EXIT.adapterChanged, 'adapter-changed'],
+  ])('kode keluar %i dipetakan ke %s oleh applyIp', async (code, reason) => {
+    expect(await applyIp(DHCP, exitWith(code))).toEqual({ ok: false, reason });
   });
 
   test('mode fix-prefix memakai Set-NetIPAddress di tempat', () => {

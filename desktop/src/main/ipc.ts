@@ -179,7 +179,7 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
     return deps.bundleSync.status();
   });
 
-  // Jaringan komputer (jembatan v14). `apply` tanpa argumen: yang ditambahkan selalu IP bundel di adapter terpilih.
+  // Jaringan komputer (jembatan v14). `apply` membawa `fix` yang dikonfirmasi operator dan ditolak (stale) bila tak sama dengan keadaan segar.
   handle(BRIDGE_CHANNELS.networkStatus, async (_event, ...args): Promise<NetworkStatus> => {
     parseArgs(BRIDGE_ARGS.networkStatus, args);
     return deps.network.status();
@@ -191,8 +191,8 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
   });
 
   handle(BRIDGE_CHANNELS.networkApply, async (_event, ...args): Promise<NetworkApplyResponse> => {
-    parseArgs(BRIDGE_ARGS.networkApply, args);
-    return deps.network.apply();
+    const [fix] = parseArgs(BRIDGE_ARGS.networkApply, args);
+    return deps.network.apply(fix);
   });
 
   handle(BRIDGE_CHANNELS.networkSetAdapter, async (_event, ...args): Promise<NetworkStatus> => {

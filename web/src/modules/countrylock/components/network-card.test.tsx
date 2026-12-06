@@ -85,6 +85,7 @@ describe('NetworkCard: perbaiki jaringan', () => {
     expect(net.apply).not.toHaveBeenCalled();
     await userEvent.click(screen.getByRole('button', { name: 'Jalankan' }));
     expect(net.apply).toHaveBeenCalledOnce();
+    expect(net.apply).toHaveBeenCalledWith('add');
   });
 
   test('Batal di dialog tidak memanggil apply', async () => {
@@ -122,6 +123,86 @@ describe('NetworkCard: perbaiki jaringan', () => {
   });
 });
 
+describe('NetworkCard: konfirmasi terikat ke tindakan (I2)', () => {
+  type Fix = 'add' | 'fix-prefix' | 'disable-dhcp';
+  const withFix = (fix: Fix | null, kind: NetworkStatus['verdict']['kind'] = 'needs-fix') =>
+    statusOf(kind, { planText: fix === null ? null : `Rencana ${fix}.` }, { fix });
+
+  test('fix dibekukan saat dialog dibuka: yang dikirim tetap yang dikonfirmasi walau status diperbarui dengan fix sama', async () => {
+    const apply = vi.fn(async () => undefined);
+    const { rerender } = render(<NetworkCard network={network(withFix('add'), { apply })} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Perbaiki jaringan' }));
+    await screen.findByRole('alertdialog');
+    rerender(<NetworkCard network={network({ ...withFix('add'), checkedAt: 99 }, { apply })} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Jalankan' }));
+    expect(apply).toHaveBeenCalledWith('add');
+  });
+
+  test('fix berubah saat dialog terbuka: dialog menutup sendiri, memberi tahu singkat, dan tidak menjalankan apa pun', async () => {
+    const apply = vi.fn(async () => undefined);
+    const { rerender } = render(<NetworkCard network={network(withFix('add'), { apply })} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Perbaiki jaringan' }));
+    await screen.findByRole('alertdialog');
+    rerender(<NetworkCard network={network(withFix('disable-dhcp', 'dhcp'), { apply })} />);
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+    expect(screen.getByText('Keadaan jaringan berubah, coba lagi.')).toBeInTheDocument();
+    expect(apply).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Matikan DHCP dan perbaiki' })).toBeInTheDocument();
+  });
+
+  test('fix hilang saat dialog terbuka: dialog menutup dan memberi tahu', async () => {
+    const apply = vi.fn(async () => undefined);
+    const { rerender } = render(<NetworkCard network={network(withFix('add'), { apply })} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Perbaiki jaringan' }));
+    await screen.findByRole('alertdialog');
+    rerender(<NetworkCard network={network(withFix(null, 'ok'), { apply })} />);
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+    expect(screen.getByText('Keadaan jaringan berubah, coba lagi.')).toBeInTheDocument();
+  });
+
+  test('hasil stale dari proses utama memakai pesan yang sama; dhcp-not-restored memberi langkah manual', () => {
+    const { rerender } = render(
+      <NetworkCard
+        network={network(withFix('add'), { applyResult: { ok: false, reason: 'stale' } })}
+      />,
+    );
+    expect(screen.getByText('Keadaan jaringan berubah, coba lagi.')).toBeInTheDocument();
+    rerender(
+      <NetworkCard
+        network={network(withFix(null, 'dhcp'), {
+          applyResult: { ok: false, reason: 'dhcp-not-restored' },
+        })}
+      />,
+    );
+    const note = screen.getByText(/DHCP/, { selector: 'p[role="status"]' });
+    expect(note).toHaveTextContent('nyalakan');
+    expect(note).toHaveTextContent('Windows');
+  });
+
+  test('M8: kind tak dikenal (UI lebih lama dari desktop) tetap tampil dengan warna dan teks aman', () => {
+    const base = statusOf('ok');
+    const unknown = {
+      ...base,
+      verdict: { ...base.verdict, kind: 'jenis-baru' as never, message: '' },
+    };
+    render(<NetworkCard network={network(unknown)} />);
+    const alert = screen.getByRole('alert');
+    expect(alert).toHaveAttribute('data-color', 'warning');
+    expect(alert).toHaveTextContent('belum dikenali');
+    expect(screen.getByRole('button', { name: 'Periksa lagi' })).toBeInTheDocument();
+  });
+
+  test('M8: kind tak dikenal dengan pesan dari desktop memakai pesan itu', () => {
+    const base = statusOf('ok');
+    const unknown = {
+      ...base,
+      verdict: { ...base.verdict, kind: 'jenis-baru' as never, message: 'Pesan dari desktop' },
+    };
+    render(<NetworkCard network={network(unknown)} />);
+    expect(screen.getByText('Pesan dari desktop')).toBeInTheDocument();
+  });
+});
+
 describe('NetworkCard: DHCP (keputusan 34)', () => {
   const PLAN =
     'Akan mematikan DHCP di adapter Ethernet: alamat otomatis dari DHCP hilang, serta gateway dan DNS otomatis tidak berlaku. Alamat 192.168.1.20/24 ditambahkan sebagai alamat statis; alamat lain tidak diubah. Windows akan meminta izin administrator.';
@@ -143,6 +224,7 @@ describe('NetworkCard: DHCP (keputusan 34)', () => {
       within(dialog).getByRole('button', { name: 'Matikan DHCP dan perbaiki' }),
     );
     expect(net.apply).toHaveBeenCalledOnce();
+    expect(net.apply).toHaveBeenCalledWith('disable-dhcp');
   });
 
   test('Batal tidak memanggil apply', async () => {

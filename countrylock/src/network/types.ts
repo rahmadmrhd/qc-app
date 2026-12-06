@@ -57,12 +57,15 @@ export interface AdapterChoice {
   carriesInternet: boolean;
 }
 
+/** Tindakan perbaikan yang dapat dikonfirmasi operator (satu tombol, satu UAC). */
+export type NetworkFix = 'add' | 'fix-prefix' | 'disable-dhcp';
+
 export interface NetworkVerdict {
   kind: NetworkVerdictKind;
   adapterMac: string | null;
   adapterName: string | null;
   /** Tindakan perbaikan yang dapat dijalankan tombol; `null` = tidak ada tombol. */
-  fix: 'add' | 'fix-prefix' | 'disable-dhcp' | null;
+  fix: NetworkFix | null;
   message: string;
   choices: AdapterChoice[];
 }
@@ -80,7 +83,10 @@ export interface NetworkStatus {
   planText: string | null;
 }
 
-/** Hasil `network.apply()`: hasil pelaksana ditambah dua alasan layanan (tak perlu diperbaiki, sedang sibuk). */
+/**
+ * Hasil `network.apply()`: hasil pelaksana ditambah alasan layanan: tak perlu diperbaiki (`not-needed`), sedang sibuk
+ * (`busy`), dan `stale` (yang dikonfirmasi operator tak sama dengan keadaan segar: tidak ada UAC, ulangi dari status baru).
+ */
 export type NetworkApplyOutcome =
   | { ok: true }
   | {
@@ -91,8 +97,10 @@ export type NetworkApplyOutcome =
         | 'adapter-changed'
         | 'conflict'
         | 'failed'
+        | 'dhcp-not-restored'
         | 'not-needed'
-        | 'busy';
+        | 'busy'
+        | 'stale';
     };
 
 export interface NetworkApplyResponse {

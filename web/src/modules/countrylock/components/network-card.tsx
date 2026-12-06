@@ -1,6 +1,6 @@
-import type { NetworkApplyOutcome, NetworkStatus } from '@countrylock/bridge-contract';
+import type { NetworkApplyOutcome, NetworkFix, NetworkStatus } from '@countrylock/bridge-contract';
 import { Network } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Select } from '@/components/select';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import {
@@ -34,6 +34,10 @@ const COLOR_OF: Record<NetworkStatus['verdict']['kind'], AlertColor> = {
   'bundle-inconsistent': 'destructive',
 };
 
+const STALE_MESSAGE = 'Keadaan jaringan berubah, coba lagi.';
+const UNKNOWN_MESSAGE =
+  'Status jaringan komputer ini belum dikenali aplikasi. Tekan Periksa lagi, atau perbarui aplikasi.';
+
 /** Pesan hasil perbaikan terakhir (selain sukses); sukses terlihat langsung dari verdict yang menjadi sesuai. */
 function applyResultMessage(result: NetworkApplyOutcome | null): string | null {
   if (result === null || result.ok) return null;
@@ -43,7 +47,10 @@ function applyResultMessage(result: NetworkApplyOutcome | null): string | null {
     case 'conflict':
       return 'Alamat itu ternyata dipakai perangkat lain, jadi tidak ditambahkan.';
     case 'adapter-changed':
-      return 'Adapter berubah saat diperbaiki. Periksa lagi, lalu coba sekali lagi.';
+    case 'stale':
+      return STALE_MESSAGE;
+    case 'dhcp-not-restored':
+      return 'DHCP belum bisa dinyalakan kembali otomatis. Buka pengaturan adapter di Windows, matikan lalu nyalakan DHCP, lalu tekan Periksa lagi.';
     case 'invalid':
     case 'failed':
       return 'Perbaikan belum berhasil. Periksa lagi, atau atur alamatnya sendiri di pengaturan jaringan Windows.';
@@ -60,9 +67,19 @@ const shortMac = (mac: string): string => `…${mac.slice(-8)}`;
  * dapat dijalankan.
  */
 export function NetworkCard({ network }: { network: UseNetwork }) {
-  const [confirmFix, setConfirmFix] = useState(false);
+  // Dialog konfirmasi membekukan fix dan teks rencananya saat dibuka: yang dikirim ke proses utama tepat yang dibaca operator.
+  const [confirm, setConfirm] = useState<{ fix: NetworkFix; plan: string } | null>(null);
+  const [changed, setChanged] = useState(false);
   const [confirmBypass, setConfirmBypass] = useState(false);
   const { status } = network;
+  const currentFix = status?.verdict.fix ?? null;
+  // Keadaan berubah selagi dialog terbuka (fix lain atau hilang): tutup dan beri tahu, jangan menjalankan apa pun.
+  useEffect(() => {
+    if (confirm !== null && currentFix !== confirm.fix) {
+      setConfirm(null);
+      setChanged(true);
+    }
+  }, [confirm, currentFix]);
   if (!network.supported || status === null || status.verdict.kind === 'no-bundle') return null;
 
   const { verdict } = status;
@@ -72,7 +89,16 @@ export function NetworkCard({ network }: { network: UseNetwork }) {
   const adapterLabel = verdict.adapterName
     ? `${verdict.adapterName}${verdict.adapterMac ? ` (${shortMac(verdict.adapterMac)})` : ''}`
     : null;
-  const resultMessage = canFix ? applyResultMessage(network.applyResult) : null;
+  const rawResult = applyResultMessage(network.applyResult);
+  const reason = network.applyResult?.ok === false ? network.applyResult.reason : null;
+  // Hasil gagal tetap terlihat walau tombol perbaikan sudah hilang bila isinya menyangkut keadaan atau DHCP.
+  const resultMessage = changed
+    ? STALE_MESSAGE
+    : canFix || reason === 'stale' || reason === 'dhcp-not-restored' || reason === 'adapter-changed'
+      ? rawResult
+      : null;
+  const color = COLOR_OF[verdict.kind] ?? 'warning';
+  const message = verdict.message === '' ? UNKNOWN_MESSAGE : verdict.message;
   const anyInternet = verdict.choices.some((choice) => choice.carriesInternet);
 
   return (
@@ -84,8 +110,8 @@ export function NetworkCard({ network }: { network: UseNetwork }) {
         </CardTitle>
       </CardHeader>
       <CardContent className="space-y-4">
-        <Alert color={COLOR_OF[verdict.kind]}>
-          <AlertDescription>{verdict.message}</AlertDescription>
+        <Alert color={color}>
+          <AlertDescription>{message}</AlertDescription>
         </Alert>
 
         {adapterLabel !== null || status.expected !== null ? (
@@ -146,7 +172,15 @@ export function NetworkCard({ network }: { network: UseNetwork }) {
 
         <div className="flex flex-wrap items-center gap-2">
           {canFix || status.busy ? (
-            <Button type="button" disabled={status.busy} onClick={() => setConfirmFix(true)}>
+            <Button
+              type="button"
+              disabled={status.busy}
+              onClick={() => {
+                if (verdict.fix === null) return;
+                setChanged(false);
+                setConfirm({ fix: verdict.fix, plan: status.planText ?? verdict.message });
+              }}
+            >
               {status.busy
                 ? 'Memperbaiki...'
                 : dhcpFix
@@ -176,18 +210,29 @@ export function NetworkCard({ network }: { network: UseNetwork }) {
         </div>
       </CardContent>
 
-      <AlertDialog open={confirmFix} onOpenChange={setConfirmFix}>
+      <AlertDialog
+        open={confirm !== null}
+        onOpenChange={(open) => {
+          if (!open) setConfirm(null);
+        }}
+      >
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>
-              {dhcpFix ? 'Matikan DHCP di adapter ini?' : 'Perbaiki jaringan komputer?'}
+              {confirm?.fix === 'disable-dhcp'
+                ? 'Matikan DHCP di adapter ini?'
+                : 'Perbaiki jaringan komputer?'}
             </AlertDialogTitle>
-            <AlertDialogDescription>{status.planText ?? verdict.message}</AlertDialogDescription>
+            <AlertDialogDescription>{confirm?.plan}</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Batal</AlertDialogCancel>
-            <AlertDialogAction onClick={() => void network.apply()}>
-              {dhcpFix ? 'Matikan DHCP dan perbaiki' : 'Jalankan'}
+            <AlertDialogAction
+              onClick={() => {
+                if (confirm !== null) void network.apply(confirm.fix);
+              }}
+            >
+              {confirm?.fix === 'disable-dhcp' ? 'Matikan DHCP dan perbaiki' : 'Jalankan'}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

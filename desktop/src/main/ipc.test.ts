@@ -1064,8 +1064,12 @@ describe('kanal network (jembatan v14)', () => {
 
   test('apply meneruskan ke layanan dan mengembalikan hasil + status', async () => {
     const { call, network, store } = setup();
-    const res = (await call(BRIDGE_CHANNELS.networkApply)) as { result: { ok: boolean } };
+    const res = (await call(BRIDGE_CHANNELS.networkApply, 'disable-dhcp')) as {
+      result: { ok: boolean };
+    };
     expect(network.apply).toHaveBeenCalledOnce();
+    // Yang diteruskan adalah fix yang dikonfirmasi operator, bukan hasil tebakan proses utama.
+    expect(network.apply).toHaveBeenLastCalledWith('disable-dhcp');
     expect(res.result.ok).toBe(true);
     store.close();
   });
@@ -1073,6 +1077,9 @@ describe('kanal network (jembatan v14)', () => {
   test('argumen tak valid ditolak sebelum menyentuh layanan', async () => {
     const { call, network, store } = setup();
     await expect(call(BRIDGE_CHANNELS.networkApply, { ip: '1.2.3.4' })).rejects.toThrow();
+    await expect(call(BRIDGE_CHANNELS.networkApply)).rejects.toThrow();
+    await expect(call(BRIDGE_CHANNELS.networkApply, 'dhcp-add')).rejects.toThrow();
+    await expect(call(BRIDGE_CHANNELS.networkApply, 'add', 'lebih')).rejects.toThrow();
     await expect(call(BRIDGE_CHANNELS.networkSetAdapter, 'zz')).rejects.toThrow();
     await expect(call(BRIDGE_CHANNELS.networkSetAdapter)).rejects.toThrow();
     await expect(call(BRIDGE_CHANNELS.networkStatus, 'x')).rejects.toThrow();

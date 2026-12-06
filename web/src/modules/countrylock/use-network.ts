@@ -3,7 +3,12 @@
 // mengembalikan status kosong dan tak memanggil apa pun (kartu tak tampil dan tak ada gerbang).
 
 import { NETWORK_BRIDGE_VERSION } from '@countrylock/bridge-channels';
-import type { NetworkApplyOutcome, NetworkStatus, QcBridge } from '@countrylock/bridge-contract';
+import type {
+  NetworkApplyOutcome,
+  NetworkFix,
+  NetworkStatus,
+  QcBridge,
+} from '@countrylock/bridge-contract';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 export function supportsNetwork(bridge: QcBridge | null): bridge is QcBridge {
@@ -21,8 +26,11 @@ export interface UseNetwork {
   /** Hasil perbaikan terakhir (`null` sebelum ada atau sesudah pemeriksaan ulang). */
   applyResult: NetworkApplyOutcome | null;
   check(): Promise<void>;
-  /** Menjalankan perbaikan (satu UAC); hanya dipanggil dari tombol yang sudah dikonfirmasi operator. */
-  apply(): Promise<void>;
+  /**
+   * Menjalankan perbaikan (satu UAC); hanya dipanggil dari tombol yang sudah dikonfirmasi operator, dengan `fix` yang
+   * dikonfirmasi itu (proses utama menolak bila keadaan sudah berubah).
+   */
+  apply(fix: NetworkFix): Promise<void>;
   setAdapter(mac: string | null): Promise<void>;
   /** "Lanjut tanpa pemeriksaan": hanya berlaku di proses utama saat verdict `unavailable`. */
   bypass(): void;
@@ -86,18 +94,21 @@ export function useNetwork(bridge: QcBridge): UseNetwork {
     }
   }, [bridge, supported, accept]);
 
-  const apply = useCallback(async () => {
-    if (!supported) return;
-    setApplyResult(null);
-    try {
-      const response = await bridge.network.apply();
-      if (!aliveRef.current) return;
-      setApplyResult(response.result);
-      accept(response.status);
-    } catch {
-      if (aliveRef.current) setApplyResult({ ok: false, reason: 'failed' });
-    }
-  }, [bridge, supported, accept]);
+  const apply = useCallback(
+    async (fix: NetworkFix) => {
+      if (!supported) return;
+      setApplyResult(null);
+      try {
+        const response = await bridge.network.apply(fix);
+        if (!aliveRef.current) return;
+        setApplyResult(response.result);
+        accept(response.status);
+      } catch {
+        if (aliveRef.current) setApplyResult({ ok: false, reason: 'failed' });
+      }
+    },
+    [bridge, supported, accept],
+  );
 
   const setAdapter = useCallback(
     async (mac: string | null) => {

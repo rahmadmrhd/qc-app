@@ -241,14 +241,14 @@ describe('apply', () => {
     const t = setup();
     t.queue(OK);
     await t.svc.check();
-    const r = await t.svc.apply();
+    const r = await t.svc.apply('add');
     expect(r.result).toEqual({ ok: false, reason: 'not-needed' });
     expect(t.applyIp).not.toHaveBeenCalled();
   });
 
   test('sebelum pembacaan pertama (checking) = not-needed', async () => {
     const t = setup();
-    expect((await t.svc.apply()).result).toEqual({ ok: false, reason: 'not-needed' });
+    expect((await t.svc.apply('add')).result).toEqual({ ok: false, reason: 'not-needed' });
   });
 
   test('ping dijawab = conflict tanpa memanggil applyIp', async () => {
@@ -256,7 +256,7 @@ describe('apply', () => {
     t.queue(NEEDS_ADD, NEEDS_ADD);
     await t.svc.check();
     t.ping.mockResolvedValueOnce(true);
-    const r = await t.svc.apply();
+    const r = await t.svc.apply('add');
     expect(t.ping).toHaveBeenCalledWith('10.3.1.50');
     expect(t.applyIp).not.toHaveBeenCalled();
     expect(r.result).toEqual({ ok: false, reason: 'conflict' });
@@ -270,7 +270,7 @@ describe('apply', () => {
     t.queue(NEEDS_ADD, NEEDS_ADD, NEEDS_ADD, NEEDS_ADD);
     await t.svc.check();
     t.ping.mockResolvedValueOnce(true);
-    await t.svc.apply();
+    await t.svc.apply('add');
     t.svc.start();
     await vi.advanceTimersByTimeAsync(1000);
     expect(t.svc.status().verdict.kind).toBe('conflict');
@@ -284,7 +284,7 @@ describe('apply', () => {
     const t = setup();
     t.queue(NEEDS_ADD, OK);
     await t.svc.check();
-    const r = await t.svc.apply();
+    const r = await t.svc.apply('add');
     expect(t.applyIp).toHaveBeenCalledTimes(1);
     expect(t.applyIp).toHaveBeenCalledWith({
       ip: '10.3.1.50',
@@ -303,7 +303,7 @@ describe('apply', () => {
     const t = setup();
     t.queue(snap(eth([addr('10.3.1.50', { prefixLength: 16 })])), OK);
     await t.svc.check();
-    const r = await t.svc.apply();
+    const r = await t.svc.apply('fix-prefix');
     expect(t.ping).not.toHaveBeenCalled();
     expect(t.applyIp).toHaveBeenCalledWith(expect.objectContaining({ mode: 'fix-prefix' }));
     expect(r.status.verdict.kind).toBe('ok');
@@ -316,7 +316,7 @@ describe('apply', () => {
       t.queue(NEEDS_ADD, NEEDS_ADD);
       await t.svc.check();
       t.applyIp.mockResolvedValueOnce({ ok: false, reason });
-      const r = await t.svc.apply();
+      const r = await t.svc.apply('add');
       expect(r.result).toEqual({ ok: false, reason });
       expect(t.readNetwork).toHaveBeenCalledTimes(2);
       expect(r.status.verdict.kind).toBe('needs-fix');
@@ -328,7 +328,7 @@ describe('apply', () => {
     t.queue(NEEDS_ADD, NEEDS_ADD);
     await t.svc.check();
     t.applyIp.mockRejectedValueOnce(new Error('boom'));
-    expect((await t.svc.apply()).result).toEqual({ ok: false, reason: 'failed' });
+    expect((await t.svc.apply('add')).result).toEqual({ ok: false, reason: 'failed' });
   });
 
   test('apply() saat busy = busy; status menandai busy selama apply', async () => {
@@ -337,10 +337,10 @@ describe('apply', () => {
     await t.svc.check();
     const gate = defer<ApplyResult>();
     t.applyIp.mockReturnValueOnce(gate.promise);
-    const first = t.svc.apply();
+    const first = t.svc.apply('add');
     await vi.advanceTimersByTimeAsync(0);
     expect(t.svc.status().busy).toBe(true);
-    const second = await t.svc.apply();
+    const second = await t.svc.apply('add');
     expect(second.result).toEqual({ ok: false, reason: 'busy' });
     expect(t.applyIp).toHaveBeenCalledTimes(1);
     gate.resolve({ ok: true });
@@ -354,7 +354,7 @@ describe('apply', () => {
     await t.svc.check();
     const gate = defer<ApplyResult>();
     t.applyIp.mockReturnValueOnce(gate.promise);
-    const applying = t.svc.apply();
+    const applying = t.svc.apply('add');
     await vi.advanceTimersByTimeAsync(0);
     await t.svc.check();
     expect(t.readNetwork).toHaveBeenCalledTimes(1);
@@ -371,7 +371,7 @@ describe('apply', () => {
     expect(t.svc.status().verdict.kind).toBe('needs-fix');
     const gate = defer<ApplyResult>();
     t.applyIp.mockReturnValueOnce(gate.promise);
-    const applying = t.svc.apply();
+    const applying = t.svc.apply('add');
     await vi.advanceTimersByTimeAsync(3000);
     expect(t.readNetwork).toHaveBeenCalledTimes(1);
     gate.resolve({ ok: true });
@@ -386,7 +386,7 @@ describe('apply', () => {
     await t.svc.check();
     const gate = defer<ApplyResult>();
     t.applyIp.mockReturnValueOnce(gate.promise);
-    const applying = t.svc.apply();
+    const applying = t.svc.apply('add');
     await vi.advanceTimersByTimeAsync(0);
     t.setExpected({ computerIp: '10.9.0.50', prefixLength: 24, routerIp: '10.9.0.1' });
     t.svc.bundleChanged();
@@ -403,7 +403,7 @@ describe('apply', () => {
     const gate = defer<NetworkSnapshot>();
     t.queue(() => gate.promise, OK);
     const checking = t.svc.check();
-    const applying = t.svc.apply();
+    const applying = t.svc.apply('add');
     gate.resolve(OK);
     await checking;
     const r = await applying;
@@ -544,6 +544,7 @@ describe('apply: DHCP (keputusan 34)', () => {
   const DHCP_SNAP = snap(eth([], { dhcp: true }));
   const DHCP_OWN = snap(eth([addr('10.3.1.50')], { dhcp: true }));
   const DHCP_INTERNET = snap(eth([], { dhcp: true, carriesDefaultRoute: true }));
+  const MAC = 'AA-BB-CC-00-00-01';
 
   test('verdict dhcp dengan tombol: planText memuat akibatnya dan izin administrator', async () => {
     const t = setup();
@@ -563,29 +564,92 @@ describe('apply: DHCP (keputusan 34)', () => {
     expect(text).toContain('administrator');
   });
 
-  test('apply memetakan disable-dhcp ke mode dhcp-add dan membaca ulang', async () => {
+  test('apply memetakan disable-dhcp ke mode dhcp-add; pembacaan SEGAR di awal, lalu dibaca ulang', async () => {
     const t = setup();
-    t.queue(DHCP_SNAP, OK);
+    t.queue(DHCP_SNAP, DHCP_SNAP, OK);
     await t.svc.check();
-    const r = await t.svc.apply();
+    const r = await t.svc.apply('disable-dhcp');
+    expect(t.readNetwork).toHaveBeenCalledTimes(3);
     expect(t.ping).toHaveBeenCalledWith('10.3.1.50');
     expect(t.applyIp).toHaveBeenCalledWith({
       ip: '10.3.1.50',
       prefixLength: 24,
       interfaceIndex: 12,
-      mac: 'AA-BB-CC-00-00-01',
+      mac: MAC,
       mode: 'dhcp-add',
     });
     expect(r.result).toEqual({ ok: true });
     expect(r.status.verdict.kind).toBe('ok');
   });
 
-  test('pra-ping bundel IP berlaku di mode dhcp-add: dijawab = conflict tanpa applyIp', async () => {
+  test('I1: pembacaan segar menunjukkan adapter kini pembawa internet = stale, tanpa UAC dan tanpa ping', async () => {
     const t = setup();
+    // Adapter sudah dipilih operator (MAC tersimpan), lalu pembacaan segar menunjukkan ia kini pembawa internet.
+    t.queue(DHCP_SNAP, DHCP_INTERNET);
+    await t.svc.setAdapter(MAC);
+    const r = await t.svc.apply('disable-dhcp');
+    expect(r.result).toEqual({ ok: false, reason: 'not-needed' });
+    expect(t.applyIp).not.toHaveBeenCalled();
+    expect(t.ping).not.toHaveBeenCalled();
+    // Status yang dikembalikan adalah yang SEGAR: tombol hilang.
+    expect(r.status.verdict.kind).toBe('dhcp');
+    expect(r.status.verdict.fix).toBeNull();
+  });
+
+  test('I1: pembacaan segar menunjukkan verdict lain (kabel dicabut) = ditolak tanpa menjalankan apa pun', async () => {
+    const t = setup();
+    t.queue(DHCP_SNAP, snap(eth([], { dhcp: true, status: 'disconnected' })));
+    await t.svc.check();
+    const r = await t.svc.apply('disable-dhcp');
+    expect(r.result.ok).toBe(false);
+    expect(t.applyIp).not.toHaveBeenCalled();
+    expect(r.status.verdict.kind).toBe('cable');
+  });
+
+  test('I1: pembacaan segar gagal = tidak dijalankan (tak dapat memastikan), stale', async () => {
+    const t = setup();
+    t.queue(DHCP_SNAP, new Error('powershell mati'));
+    await t.svc.check();
+    const r = await t.svc.apply('disable-dhcp');
+    expect(r.result).toEqual({ ok: false, reason: 'stale' });
+    expect(t.applyIp).not.toHaveBeenCalled();
+  });
+
+  test('I2: operator mengonfirmasi add tetapi keadaan kini dhcp = stale tanpa UAC', async () => {
+    const t = setup();
+    // Tombol lama (add) masih terbuka di UI, sementara adapter sudah terbaca ber-DHCP.
     t.queue(DHCP_SNAP, DHCP_SNAP);
     await t.svc.check();
+    const r = await t.svc.apply('add');
+    expect(r.result).toEqual({ ok: false, reason: 'stale' });
+    expect(t.applyIp).not.toHaveBeenCalled();
+    expect(r.status.verdict.fix).toBe('disable-dhcp');
+  });
+
+  test('I2: konfirmasi disable-dhcp tetapi verdict segar hanya add = stale', async () => {
+    const t = setup();
+    t.queue(DHCP_SNAP, NEEDS_ADD);
+    await t.svc.check();
+    const r = await t.svc.apply('disable-dhcp');
+    expect(r.result).toEqual({ ok: false, reason: 'stale' });
+    expect(t.applyIp).not.toHaveBeenCalled();
+  });
+
+  test('I2: mode lain membandingkan dengan verdict saat ini (add dikonfirmasi, fix-prefix kini berlaku = stale)', async () => {
+    const t = setup();
+    t.queue(snap(eth([addr('10.3.1.50', { prefixLength: 16 })])));
+    await t.svc.check();
+    const r = await t.svc.apply('add');
+    expect(r.result).toEqual({ ok: false, reason: 'stale' });
+    expect(t.applyIp).not.toHaveBeenCalled();
+  });
+
+  test('pra-ping bundel IP berlaku di mode dhcp-add: dijawab = conflict tanpa applyIp', async () => {
+    const t = setup();
+    t.queue(DHCP_SNAP, DHCP_SNAP, DHCP_SNAP);
+    await t.svc.check();
     t.ping.mockResolvedValueOnce(true);
-    const r = await t.svc.apply();
+    const r = await t.svc.apply('disable-dhcp');
     expect(t.applyIp).not.toHaveBeenCalled();
     expect(r.result).toEqual({ ok: false, reason: 'conflict' });
     expect(r.status.verdict.kind).toBe('conflict');
@@ -597,9 +661,9 @@ describe('apply: DHCP (keputusan 34)', () => {
 
   test('alamat bundel sudah ada di adapter itu (dari lease): tidak di-ping (komputer sendiri akan menjawab)', async () => {
     const t = setup();
-    t.queue(DHCP_OWN, OK);
+    t.queue(DHCP_OWN, DHCP_OWN, OK);
     await t.svc.check();
-    await t.svc.apply();
+    await t.svc.apply('disable-dhcp');
     expect(t.ping).not.toHaveBeenCalled();
     expect(t.applyIp).toHaveBeenCalledWith(expect.objectContaining({ mode: 'dhcp-add' }));
   });
@@ -607,13 +671,13 @@ describe('apply: DHCP (keputusan 34)', () => {
   test('adapter pembawa internet: fix null = not-needed, applyIp tak dipanggil, tanpa planText', async () => {
     const t = setup();
     // Satu-satunya adapter berkabel pembawa internet dipilih operator dulu (choose-adapter), lalu dinilai.
-    t.queue(DHCP_INTERNET, DHCP_INTERNET);
+    t.queue(DHCP_INTERNET, DHCP_INTERNET, DHCP_INTERNET);
     await t.svc.check();
-    const s = await t.svc.setAdapter('AA-BB-CC-00-00-01');
+    const s = await t.svc.setAdapter(MAC);
     expect(s.verdict.kind).toBe('dhcp');
     expect(s.verdict.fix).toBeNull();
     expect(s.planText).toBeNull();
-    const r = await t.svc.apply();
+    const r = await t.svc.apply('disable-dhcp');
     expect(r.result).toEqual({ ok: false, reason: 'not-needed' });
     expect(t.applyIp).not.toHaveBeenCalled();
     expect(t.ping).not.toHaveBeenCalled();
@@ -628,14 +692,23 @@ describe('apply: DHCP (keputusan 34)', () => {
     expect(s.held).not.toBeNull();
   });
 
-  test('gagal/dibatalkan: DHCP tetap dilaporkan sesuai pembacaan ulang', async () => {
+  test('dibatalkan: DHCP tetap dilaporkan sesuai pembacaan ulang', async () => {
     const t = setup();
-    t.queue(DHCP_SNAP, DHCP_SNAP);
+    t.queue(DHCP_SNAP, DHCP_SNAP, DHCP_SNAP);
     await t.svc.check();
     t.applyIp.mockResolvedValueOnce({ ok: false, reason: 'cancelled' });
-    const r = await t.svc.apply();
+    const r = await t.svc.apply('disable-dhcp');
     expect(r.result).toEqual({ ok: false, reason: 'cancelled' });
     expect(r.status.verdict.kind).toBe('dhcp');
+  });
+
+  test('M1: DHCP gagal dinyalakan kembali dilaporkan apa adanya (dhcp-not-restored)', async () => {
+    const t = setup();
+    t.queue(DHCP_SNAP, DHCP_SNAP, DHCP_SNAP);
+    await t.svc.check();
+    t.applyIp.mockResolvedValueOnce({ ok: false, reason: 'dhcp-not-restored' });
+    const r = await t.svc.apply('disable-dhcp');
+    expect(r.result).toEqual({ ok: false, reason: 'dhcp-not-restored' });
   });
 });
 
@@ -667,7 +740,7 @@ describe('pembacaan ulang gagal setelah apply', () => {
     const t = setup();
     t.queue(NEEDS_ADD, new Error('powershell mati'));
     await t.svc.check();
-    const r = await t.svc.apply();
+    const r = await t.svc.apply('add');
     expect(r.result).toEqual({ ok: true });
     expect(r.status.verdict.kind).toBe('needs-fix');
     expect(r.status.held).not.toBeNull();
@@ -680,7 +753,7 @@ describe('pembacaan ulang gagal setelah apply', () => {
     const t = setup();
     t.queue(NEEDS_ADD, OK);
     await t.svc.check();
-    const r = await t.svc.apply();
+    const r = await t.svc.apply('add');
     expect(r.status.verdict.kind).toBe('ok');
   });
 });

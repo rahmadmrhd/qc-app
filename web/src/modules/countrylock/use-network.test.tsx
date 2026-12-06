@@ -69,9 +69,11 @@ describe('useNetwork', () => {
     const { result } = renderHook(() => useNetwork(bridge));
     await waitFor(() => expect(result.current.status).not.toBeNull());
     await act(async () => {
-      await result.current.apply();
+      await result.current.apply('fix-prefix');
     });
     expect(bridge.networkCalls.apply).toBe(1);
+    // Fix yang dikonfirmasi ikut terkirim ke jembatan.
+    expect(bridge.networkCalls.applyFixes).toEqual(['fix-prefix']);
     expect(result.current.applyResult).toEqual({ ok: false, reason: 'cancelled' });
     // Pemeriksaan berikutnya menghapus hasil lama.
     await act(async () => {
@@ -104,7 +106,7 @@ describe('useNetwork', () => {
     const { result } = renderHook(() => useNetwork(bridge));
     await waitFor(() => expect(result.current.status).not.toBeNull());
     await act(async () => {
-      await result.current.apply();
+      await result.current.apply('add');
     });
     expect(result.current.applyResult).toEqual({ ok: false, reason: 'failed' });
   });

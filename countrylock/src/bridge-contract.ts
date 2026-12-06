@@ -19,7 +19,7 @@ import type { MultiStartConfig } from './multi/engine';
 import { isIpv4, normalizeMac } from './multi/lease';
 import type { MultiSnapshot } from './multi/snapshot';
 import type { InjectedEvent } from './multi/types';
-import type { NetworkApplyResponse, NetworkStatus } from './network/types';
+import type { NetworkApplyResponse, NetworkFix, NetworkStatus } from './network/types';
 import type { AddResult, PendingEntry } from './pending';
 import type { Brand } from './script-template';
 
@@ -61,7 +61,12 @@ export type {
 } from './bundle-types';
 export type { MultiDeviceDto, MultiSnapshot } from './multi/snapshot';
 export type { InjectedEvent, MultiTarget } from './multi/types';
-export type { NetworkApplyOutcome, NetworkApplyResponse, NetworkStatus } from './network/types';
+export type {
+  NetworkApplyOutcome,
+  NetworkApplyResponse,
+  NetworkFix,
+  NetworkStatus,
+} from './network/types';
 
 // --- Tipe kontrak -------------------------------------------------------------------------
 
@@ -197,13 +202,14 @@ export interface QcBridge {
   };
   /**
    * Jembatan v14 (`NETWORK_BRIDGE_VERSION`): jaringan komputer. Status dimiliki proses utama; `apply` hanya dipanggil
-   * dari tombol (satu UAC) dan tidak menerima argumen: yang ditambahkan selalu IP bundel di adapter terpilih. `bypass`
+   * dari tombol (satu UAC) dan membawa `fix` yang dikonfirmasi operator; yang ditambahkan selalu IP bundel di adapter terpilih. `bypass`
    * hanya berlaku saat verdict `unavailable`.
    */
   network: {
     status(): Promise<NetworkStatus>;
     check(): Promise<NetworkStatus>;
-    apply(): Promise<NetworkApplyResponse>;
+    /** `fix` = yang dikonfirmasi operator; proses utama menolak (`stale`, tanpa UAC) bila tak sama dengan keadaan segar. */
+    apply(fix: NetworkFix): Promise<NetworkApplyResponse>;
     setAdapter(mac: string | null): Promise<NetworkStatus>;
     bypass(): Promise<NetworkStatus>;
     onChange(listener: (status: NetworkStatus) => void): () => void;
@@ -404,6 +410,9 @@ export const MacArgSchema = z
     return mac;
   });
 
+/** Perbaikan jaringan yang dikonfirmasi operator (satu-satunya hal yang boleh dijalankan `network.apply`). */
+const NetworkFixSchema = z.enum(['add', 'fix-prefix', 'disable-dhcp']);
+
 /** MAC adapter bentuk Windows (`AA-BB-CC-DD-EE-FF`, huruf besar); disimpan apa adanya di pengaturan. */
 const WindowsMacSchema = z.string().regex(/^[0-9A-F]{2}(-[0-9A-F]{2}){5}$/);
 
@@ -463,7 +472,7 @@ export const BRIDGE_ARGS = {
   bundleStatus: z.tuple([]),
   networkStatus: z.tuple([]),
   networkCheck: z.tuple([]),
-  networkApply: z.tuple([]),
+  networkApply: z.tuple([NetworkFixSchema]),
   networkSetAdapter: z.tuple([z.union([z.null(), WindowsMacSchema])]),
   networkBypass: z.tuple([]),
   multiStart: z.tuple([MultiStartSchema]),

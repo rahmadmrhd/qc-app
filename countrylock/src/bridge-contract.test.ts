@@ -588,11 +588,22 @@ describe('kanal network (jembatan v14)', () => {
   });
 
   test('status, check, apply, dan bypass tanpa argumen; argumen berlebih ditolak', () => {
-    for (const key of ['networkStatus', 'networkCheck', 'networkApply', 'networkBypass'] as const) {
+    for (const key of ['networkStatus', 'networkCheck', 'networkBypass'] as const) {
       expect(BRIDGE_ARGS[key].safeParse([]).success).toBe(true);
       expect(BRIDGE_ARGS[key].safeParse(['x']).success).toBe(false);
       expect(BRIDGE_ARGS[key].safeParse([{ ip: '1.2.3.4' }]).success).toBe(false);
     }
+  });
+
+  test('networkApply membawa tepat satu fix yang dikonfirmasi operator (I2); tanpa argumen, fix tak dikenal, atau berlebih ditolak', () => {
+    const parse = (...args: unknown[]) => BRIDGE_ARGS.networkApply.safeParse(args).success;
+    for (const fix of ['add', 'fix-prefix', 'disable-dhcp']) expect(parse(fix)).toBe(true);
+    expect(parse()).toBe(false);
+    for (const bad of ['', 'dhcp-add', 'disable_dhcp', 'ADD', null, undefined, 1, {}, ['add']]) {
+      expect(parse(bad)).toBe(false);
+    }
+    expect(parse('add', 'add')).toBe(false);
+    expect(parse('add', { ip: '1.2.3.4' })).toBe(false);
   });
 
   test('networkSetAdapter menerima MAC bentuk Windows atau null dan menolak sisanya', () => {

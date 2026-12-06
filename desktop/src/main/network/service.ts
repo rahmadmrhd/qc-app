@@ -8,6 +8,7 @@ import {
   macKey,
   type NetworkApplyOutcome,
   type NetworkApplyResponse,
+  type NetworkFix,
   type NetworkSnapshot,
   type NetworkStatus,
   type NetworkVerdict,
@@ -20,7 +21,11 @@ export interface NetworkService {
   status(): NetworkStatus;
   /** Periksa ulang sekarang (dipanggil renderer: halaman dibuka, jendela fokus, "Periksa lagi"). */
   check(): Promise<NetworkStatus>;
-  apply(): Promise<NetworkApplyResponse>;
+  /**
+   * Menjalankan perbaikan yang DIKONFIRMASI operator: `confirmedFix` harus sama dengan `fix` di verdict saat ini (untuk
+   * DHCP: verdict dari pembacaan segar), kalau tidak = `stale` tanpa UAC.
+   */
+  apply(confirmedFix: NetworkFix): Promise<NetworkApplyResponse>;
   setAdapter(mac: string | null): Promise<NetworkStatus>;
   bypass(): NetworkStatus;
   heldReason(): string | null;
@@ -66,6 +71,8 @@ export function createNetworkService(deps: NetworkServiceDeps): NetworkService {
   /** Ping menjawab di alamat bundel: verdict `needs-fix`/`add` dinaikkan menjadi `conflict` sampai pemeriksaan manual. */
   let pingConflict = false;
   let inflight: Promise<void> | null = null;
+  /** Pembacaan terakhir berhasil (bukan gagal dan memakai snapshot lama). */
+  let lastReadOk = false;
   let timer: ReturnType<typeof setInterval> | null = null;
   /** `stop()` sudah dipanggil (aplikasi keluar): `start()` yang terlambat tidak boleh menyalakan timer lagi. */
   let stopped = false;
@@ -144,11 +151,13 @@ export function createNetworkService(deps: NetworkServiceDeps): NetworkService {
       try {
         const next = await deps.readNetwork();
         snapshot = next;
+        lastReadOk = true;
         readFailed = false;
         bypassed = false;
         checkedAt = deps.now();
       } catch {
         // Pembacaan sukses terakhir tetap dipakai; hanya bila belum pernah ada, hasilnya "tidak dapat diperiksa".
+        lastReadOk = false;
         if (snapshot === null) readFailed = true;
       } finally {
         pending = false;
@@ -188,11 +197,27 @@ export function createNetworkService(deps: NetworkServiceDeps): NetworkService {
     void runCheck();
   }
 
-  async function apply(): Promise<NetworkApplyResponse> {
+  async function apply(confirmedFix: NetworkFix): Promise<NetworkApplyResponse> {
     if (applying) return { result: { ok: false, reason: 'busy' }, status: status() };
     // Pembacaan yang sedang berjalan dimulai sebelum keputusan ini; tunggu supaya keputusan memakai data segar.
     if (inflight) await inflight.catch(() => undefined);
     if (applying) return { result: { ok: false, reason: 'busy' }, status: status() };
+
+    const reject = (reason: 'not-needed' | 'stale'): NetworkApplyResponse => {
+      applying = false;
+      emit();
+      return { result: { ok: false, reason }, status: status() };
+    };
+
+    applying = true;
+    // Mematikan DHCP tak boleh bergantung pada snapshot lama (I1): adapter bisa saja baru menjadi pembawa internet atau
+    // berubah. Pembacaan SEGAR dulu; gagal membaca = tak dapat memastikan, jadi tak dijalankan.
+    if (confirmedFix === 'disable-dhcp' || judged().fix === 'disable-dhcp') {
+      if (deps.expected()) {
+        await runCheck();
+        if (!lastReadOk) return reject('stale');
+      }
+    }
 
     const expected = deps.expected();
     const verdict = judged();
@@ -200,11 +225,10 @@ export function createNetworkService(deps: NetworkServiceDeps): NetworkService {
       snapshot && verdict.adapterMac
         ? snapshot.adapters.find((a) => macKey(a.mac) === macKey(verdict.adapterMac ?? ''))
         : undefined;
-    if (!expected || verdict.fix === null || !adapter) {
-      return { result: { ok: false, reason: 'not-needed' }, status: status() };
-    }
+    if (!expected || verdict.fix === null || !adapter) return reject('not-needed');
+    // Yang dikonfirmasi operator harus tepat yang akan dijalankan (I2).
+    if (verdict.fix !== confirmedFix) return reject('stale');
 
-    applying = true;
     emit();
     let result: NetworkApplyOutcome;
     let viaPing = false;
