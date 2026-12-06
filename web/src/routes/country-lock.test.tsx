@@ -191,3 +191,8 @@ test('/country-lock tanpa sesi tetap tanpa cangkang (tanpa sidebar), walau data 
   expect(document.querySelector('[data-sidebar="sidebar"]')).toBeNull();
   expect(screen.getByRole('link', { name: 'Masuk' })).toBeInTheDocument();
 });
+
+test('rute /country-lock selebar <main> (pageWidth full) untuk ruang kerja dua kolom', async () => {
+  const { Route } = await import('./country-lock');
+  expect(Route.options.staticData?.pageWidth).toBe('full');
+});

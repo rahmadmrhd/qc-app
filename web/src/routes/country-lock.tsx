@@ -19,7 +19,7 @@ import { ThemeToggle } from '@/modules/theme/theme-toggle';
 const ME_WAIT_MS = 5000;
 
 export const Route = createFileRoute('/country-lock')({
-  staticData: { pageWidth: 'default' },
+  staticData: { pageWidth: 'full' },
   beforeLoad: async ({ context }) => {
     if (!isAuthenticated()) return { withShell: false, canRecord: false };
     try {
@@ -56,10 +56,8 @@ function CountryLockRoute() {
   if (withShell) {
     return (
       <AppShell>
-        {/* AppShell memberi lebar penuh; batas lebar konten (`pageWidth: 'default'`) dipasang di sini. */}
-        <PageContent>
-          <div className="flex justify-center">{content}</div>
-        </PageContent>
+        {/* Ruang kerja dua kolom memakai seluruh lebar `<main>` (`pageWidth: 'full'` = tanpa batas lebar). */}
+        <PageContent>{content}</PageContent>
       </AppShell>
     );
   }
