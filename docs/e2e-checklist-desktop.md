@@ -327,6 +327,30 @@ Jangan menandai hasil sebelum diuji di komputer Windows nyata dengan router uji 
 | N11 | Buka Winbox (tab Neighbors terlihat) atau program lain yang memegang UDP 5678, dan buktikan dulu bahwa port itu benar-benar dipegang: `netstat -ano -p UDP \| findstr :5678` harus menampilkan baris. Lalu matikan `www` router agar REST tak terjangkau dan tekan "Periksa lagi"; selama kartu "Mencari router…", jalankan netstat lagi | Pendengar membuka port dengan `reuseAddr` sehingga dapat berbagi port di Windows: netstat memuat dua PID dan pencarian tetap menemukan router (`rest-off`); hanya bila program lain memegang port tanpa berbagi, bind gagal dan kartu menyatakan `not-found` dengan petunjuk "port UDP 5678 dipakai program lain atau diblokir Windows Firewall". Catatan 2026-12-07: pada mesin pemilik Winbox tidak memegang port ini (netstat kosong), jadi skenario konflik belum teruji | |
 | N12 | Pada router yang interface-nya punya alamat IPv4 kedua (secondary), dengarkan MNDP sampai selesai dengan REST tak terjangkau | Paket MNDP dapat datang dari alamat sumber UDP yang berbeda dari IPv4 di TLV; paket itu dibuang filter sumber (keputusan pemilik 2026-12-06, lihat spek 5a bagian 8) sehingga kartu dapat menyatakan `not-found`. Catat apa yang terlihat untuk pemilik (apakah router ditemukan atau tidak) | |
 
+## O. Ruang kerja dua kolom dan penampil web perangkat (fase 5a-lanjutan; spek `2026-12-07-country-lock-ruang-kerja-design.md`, induk `2026-11-28-country-lock-sync-bundel-design.md` §9 butir 46-48)
+
+Jangan menandai hasil sebelum diuji di komputer Windows nyata dengan perangkat uji (router Ubiquiti dan Mikrotik, atau Multi dengan beberapa perangkat). Catat versi aplikasi, alamat perangkat, dan templat "Alamat web" profil yang dipakai. Penampil memakai `WebContentsView` terisolasi: uji ini harus memastikan halaman perangkat tidak keluar dari host perangkat dan tidak menyentuh sesi aplikasi.
+
+| # | Langkah | Hasil yang diharapkan | Hasil |
+|---|---|---|---|
+| O1 | Buka Country Lock pada layar lebar (≥ 1280 px) | Dua kolom tampil; kolom kanan (penampil dan pemantauan) sticky di bawah bilah judul | |
+| O2 | Perkecil jendela di bawah 1280 px | Satu kolom, urutan sama seperti sebelumnya | |
+| O3 | Buka penampil untuk perangkat Ubiquiti (https, sertifikat swa-tanda-tangan) dan Mikrotik (http atau templat profil) | Halaman admin perangkat tampil di penampil; untuk Ubiquiti peringatan sertifikat tidak muncul karena hanya host itu yang diterima | |
+| O4 | Buka dialog, menu, atau daftar pilihan (combobox) di atas area penampil | Penampil menghilang saat lapisan terbuka dan tampil lagi setelah ditutup | |
+| O5 | Ubah ukuran jendela dan zoom Ctrl+/− | Penampil mengikuti posisi dan ukuran area tanpa meleset atau menimpa elemen lain | |
+| O6 | Buka dan tutup sidebar, lalu biarkan bilah judul bersembunyi saat menggulir | Penampil tidak menimpa sidebar atau bilah judul; tetap berada di kolom kanan | |
+| O7 | Ulangi O3 dan O5 pada layar DPI tinggi (150% atau 200%) | Ukuran dan posisi penampil sesuai, tidak ada blur atau pergeseran | |
+| O8 | Pilih perangkat yang sedang mati lalu buka penampil | Keterangan "Perangkat tidak menjawab" dengan tombol Coba lagi, bukan halaman galat Chromium | |
+| O9 | Mode Multi dengan beberapa perangkat: pindah baris "Lihat" berulang kali | Penampil berpindah ke perangkat yang dipilih; alamat di bilah atas ikut berganti | |
+| O10 | Mulai inject pada perangkat yang sedang dibuka | Penampil tersembunyi selama inject; tombol "Lihat" dinonaktifkan untuk perangkat itu | |
+| O11 | Muat ulang UI, ganti bundel, atau ganti mode saat penampil terbuka | Penampil menutup tanpa sisa; setelah itu bisa dibuka lagi | |
+| O12 | Dari halaman perangkat, coba buka sumber dari internet, tautan dengan `target=_blank`, dan unduhan | Permintaan ke host lain dibatalkan; jendela baru dan unduhan ditolak; tidak ada izin yang diberikan | |
+| O13 | Masuk ke halaman admin perangkat, tutup penampil, buka lagi | Cookie atau sesi perangkat tidak bertahan setelah ditutup (partisi tanpa `persist:`) | |
+| O14 | Pintasan zoom (Ctrl+/−) dan F11 saat fokus di penampil | Belum didukung (lihat O16); catat apa yang terjadi | |
+| O15 | Tutup penampil atau dialog, lalu ketik dan pindai kode | Fokus papan ketik dan pemindai kembali ke halaman utama | |
+| O16 | Pintasan zoom Ctrl+/− dan F11 saat fokus di penampil (spek 5.2 memintanya; belum diimplementasikan) | Belum didukung; catat apa yang terjadi (zoom mungkin tidak berubah, atau jendela tidak masuk layar penuh) | |
+| O17 | Tekan Esc saat fokus di penampil | Belum ada penerusan Esc dari penampil; catat apa yang terjadi di halaman perangkat dan di aplikasi | |
+
 ## Pengisian hasil
 
 - Penguji dan tanggal: 
