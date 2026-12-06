@@ -1,0 +1,192 @@
+// Klien REST router jump, hanya-baca (fase 5a). Hanya `GET` pada empat jalur tetap; tak ada jalur yang disusun dari data.
+// Sandi router hanya hidup di satu header `Authorization` per permintaan: tak pernah masuk hasil, log, atau pesan galat
+// (hasil hanya berupa data bertipe atau kode `outcome`). `probeRouter` TIDAK PERNAH melempar.
+// `fetch` global Node dengan `redirect: 'manual'`: pengalihan tak diikuti, jadi sandi tak diteruskan ke host lain.
+
+import { isIpv4 } from '@countrylock/multi/lease';
+import { MARKER_SCRIPT_NAME, type RouterFacts, type RouterProbe } from '@countrylock/router';
+
+export interface ProbeRouterOptions {
+  /** Alamat router jump; harus IPv4 sah, selain itu tanpa permintaan = `unavailable`. */
+  host: string;
+  username: string;
+  /** Boleh kosong (router baru ber-`admin` tanpa sandi). */
+  password: string;
+  /** Port HTTP; bawaan 80 (hanya diubah oleh tes). */
+  port?: number;
+  fetchImpl?: typeof fetch;
+  /** Batas waktu per permintaan; bawaan 4 detik. */
+  timeoutMs?: number;
+}
+
+const DEFAULT_TIMEOUT_MS = 4000;
+const BODY_LIMIT_BYTES = 256 * 1024;
+const TEXT_LIMIT = 100;
+
+const PATH_RESOURCE = '/rest/system/resource';
+const PATH_IDENTITY = '/rest/system/identity';
+const PATH_DEVICE_MODE = '/rest/system/device-mode';
+const PATH_SCRIPT = '/rest/system/script';
+
+type Outcome = Extract<RouterProbe, { ok: false }>['outcome'];
+
+type Fetched = { ok: true; json: unknown } | { ok: false; outcome: Outcome };
+
+const fail = (outcome: Outcome): Fetched => ({ ok: false, outcome });
+
+const clip = (value: string): string => value.slice(0, TEXT_LIMIT);
+
+/** Membaca badan bertahap; lebih dari batas = `null` (pembacaan dihentikan). */
+async function readLimited(response: Response): Promise<string | null> {
+  const body = response.body;
+  if (body === null) return '';
+  const reader = body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > BODY_LIMIT_BYTES) {
+      await reader.cancel().catch(() => undefined);
+      return null;
+    }
+    chunks.push(value);
+  }
+  return Buffer.concat(chunks).toString('utf8');
+}
+
+/** Satu `GET` ke jalur tetap; semua kegagalan menjadi `outcome`. */
+async function getJson(
+  fetchImpl: typeof fetch,
+  base: string,
+  path: string,
+  authorization: string,
+  timeoutMs: number,
+): Promise<Fetched> {
+  let response: Response;
+  try {
+    response = await fetchImpl(`${base}${path}`, {
+      method: 'GET',
+      headers: { authorization, accept: 'application/json' },
+      redirect: 'manual',
+      cache: 'no-store',
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+  } catch {
+    // Galat jaringan atau batas waktu: dibedakan dari pengalihan lewat status, bukan lewat teks galat.
+    return fail('unreachable');
+  }
+  const status = response.status;
+  // Node mengembalikan status 3xx asli pada `redirect: 'manual'`; `opaqueredirect` (status 0) dijaga untuk jaga-jaga.
+  if (response.type === 'opaqueredirect' || (status >= 300 && status < 400)) {
+    await response.body?.cancel().catch(() => undefined);
+    return fail('bad-response');
+  }
+  if (status !== 200) {
+    await response.body?.cancel().catch(() => undefined);
+    if (status === 401 || status === 403) return fail('auth-failed');
+    if (status === 404) return fail('not-v7');
+    if (status >= 500) return fail('unavailable');
+    return fail('bad-response');
+  }
+  let text: string | null;
+  try {
+    text = await readLimited(response);
+  } catch {
+    return fail('unreachable');
+  }
+  if (text === null) return fail('bad-response');
+  try {
+    return { ok: true, json: JSON.parse(text) as unknown };
+  } catch {
+    return fail('bad-response');
+  }
+}
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+/** Jawaban berbentuk objek, atau larik berisi satu objek (RouterOS memakai keduanya). */
+function firstObject(json: unknown): Record<string, unknown> | null {
+  if (isRecord(json)) return json;
+  if (Array.isArray(json) && isRecord(json[0])) return json[0];
+  return null;
+}
+
+function readIdentity(result: Fetched): string | null {
+  if (!result.ok) return null;
+  const record = firstObject(result.json);
+  const name = record?.name;
+  return typeof name === 'string' ? clip(name) : null;
+}
+
+function readDeviceMode(result: Fetched): Record<string, string> | null {
+  if (!result.ok) return null;
+  const record = firstObject(result.json);
+  if (record === null) return null;
+  const out: Record<string, string> = {};
+  for (const [key, value] of Object.entries(record)) {
+    if (typeof value === 'string') out[key] = clip(value);
+    else if (typeof value === 'boolean' || typeof value === 'number') out[key] = String(value);
+  }
+  return out;
+}
+
+function readMarker(result: Fetched): RouterFacts['marker'] {
+  if (!result.ok || !Array.isArray(result.json)) return { readable: false, source: null };
+  // Daftar dibaca utuh lalu disaring di sini (bukan `?name=`): bentuk jawaban tak dipercaya.
+  for (const entry of result.json) {
+    if (isRecord(entry) && entry.name === MARKER_SCRIPT_NAME) {
+      const source = entry.source;
+      return typeof source === 'string'
+        ? { readable: true, source }
+        : { readable: false, source: null };
+    }
+  }
+  return { readable: true, source: null };
+}
+
+/** Memeriksa router: keterjangkauan, kredensial, versi, lalu identitas, device-mode, dan penanda. Tidak pernah melempar. */
+export async function probeRouter(options: ProbeRouterOptions): Promise<RouterProbe> {
+  try {
+    const { host, username, password } = options;
+    const port = options.port ?? 80;
+    if (!isIpv4(host) || !Number.isInteger(port) || port < 1 || port > 65535) {
+      return { ok: false, outcome: 'unavailable' };
+    }
+    const fetchImpl = options.fetchImpl ?? fetch;
+    const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+    const base = `http://${host}:${port}`;
+    const authorization = `Basic ${Buffer.from(`${username}:${password}`, 'utf8').toString('base64')}`;
+    const get = (path: string) => getJson(fetchImpl, base, path, authorization, timeoutMs);
+
+    const resource = await get(PATH_RESOURCE);
+    if (!resource.ok) return resource;
+    const record = firstObject(resource.json);
+    const version = record?.version;
+    const board = record?.['board-name'];
+    if (typeof version !== 'string' || typeof board !== 'string') {
+      return { ok: false, outcome: 'bad-response' };
+    }
+
+    // Kegagalan sendiri-sendiri setelah `resource` sukses bersifat parsial, bukan galat.
+    const [identity, deviceMode, script] = await Promise.all([
+      get(PATH_IDENTITY),
+      get(PATH_DEVICE_MODE),
+      get(PATH_SCRIPT),
+    ]);
+    return {
+      ok: true,
+      facts: {
+        version: clip(version),
+        board: clip(board),
+        identity: readIdentity(identity),
+        deviceMode: readDeviceMode(deviceMode),
+        marker: readMarker(script),
+      },
+    };
+  } catch {
+    return { ok: false, outcome: 'unavailable' };
+  }
+}
