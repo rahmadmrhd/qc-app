@@ -81,9 +81,8 @@ function CountryLockRoute() {
           <ThemeToggle />
         </div>
       </header>
-      <main className="flex flex-1 items-start justify-center p-4">
-        <div className="w-full max-w-7xl">{content}</div>
-      </main>
+      {/* Ruang kerja dua kolom memakai seluruh lebar; `--main-pad` dipakai tinggi kolom kanan (di cangkang ia ditulis AppShell). */}
+      <main className="min-w-0 flex-1 p-4 [--main-pad:1rem]">{content}</main>
     </div>
   );
 }

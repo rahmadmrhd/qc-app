@@ -38,9 +38,9 @@ test('kolom kanan sticky hanya pada lebar dua kolom; kolom kiri tidak sticky', (
   const rightClasses = monitoring.className.split(/\s+/);
   expect(rightClasses).not.toContain('sticky');
   expect(rightClasses).toContain('@min-[80rem]/ws:sticky');
-  expect(monitoring.className).toContain('@min-[80rem]/ws:top-(--headroom-offset)');
+  expect(monitoring.className).toContain('@min-[80rem]/ws:top-[var(--headroom-offset,0px)]');
   expect(monitoring.className).toContain(
-    '@min-[80rem]/ws:h-[calc(100dvh-var(--headroom-offset)-2*var(--main-pad))]',
+    '@min-[80rem]/ws:h-[calc(100dvh-var(--headroom-offset,0px)-2*var(--main-pad,1rem))]',
   );
   expect(rightClasses).toContain('min-h-0');
   expect(controls.className).not.toContain('sticky');

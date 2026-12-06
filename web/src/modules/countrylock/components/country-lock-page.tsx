@@ -36,6 +36,7 @@ import { useMulti } from '../use-multi';
 import { useMultiBrand } from '../use-multi-brand';
 import { useNetwork } from '../use-network';
 import { useRouter } from '../use-router';
+import { useViewerFold } from '../use-viewer-fold';
 import { BundleEmptyState } from './bundle-empty-state';
 import { BundleSyncDialog } from './bundle-sync-dialog';
 import { CatalogSyncButton } from './catalog-sync-button';
@@ -51,6 +52,15 @@ import { UpdateAppButton } from './update-app-button';
 import { MonitoringList, WorkbenchLayout } from './workbench-layout';
 
 export { AUTO_INJECT_WARNING };
+
+function InfoItem({ label, value }: { label: string; value: string }) {
+  return (
+    <div>
+      <dt className="text-xs text-muted-foreground">{label}</dt>
+      <dd className="font-mono text-sm break-all">{value === '' ? '-' : value}</dd>
+    </div>
+  );
+}
 
 function StatusBadge({ label, up }: { label: string; up: boolean }) {
   return (
@@ -108,6 +118,7 @@ export function CountryLockPage({
   // Penampil web perangkat (jembatan v16): sasaran hanya merk atau MAC; URL dan IP ditentukan proses utama.
   const deviceWeb = useDeviceWeb(bridge);
   const [viewTarget, setViewTarget] = useState<DeviceWebTarget | null>(null);
+  const viewerFold = useViewerFold();
   const multiAvailable =
     multi.supported && bundle !== null && driversOf(bundle).includes('ubiquiti');
   const activeMode = multiAvailable ? mode : 'single';
@@ -164,12 +175,15 @@ export function CountryLockPage({
     if (brandId === null) return;
     const target: DeviceWebTarget = { kind: 'single', brandId };
     setViewTarget(target);
+    // Penampil yang dilipat dibuka dulu: tanpa badan yang terlihat tak ada tempat untuk tampilannya.
+    viewerFold.setOpen(true);
     void deviceWeb.open(target);
   }
 
   function viewMulti(mac: string) {
     const target: DeviceWebTarget = { kind: 'multi', mac };
     setViewTarget(target);
+    viewerFold.setOpen(true);
     void deviceWeb.open(target);
   }
 
@@ -200,6 +214,7 @@ export function CountryLockPage({
   const viewerPanel = deviceWeb.supported ? (
     <DeviceWebPanel
       device={deviceWeb}
+      fold={viewerFold}
       blocked={viewerBlocked}
       activeMac={activeMac}
       onOpenInBrowser={(mac) => void multi.actions.openWeb(mac)}
@@ -324,7 +339,16 @@ export function CountryLockPage({
           {router.supported ? null : <StatusBadge label="Router jump" up={state.routerPingable} />}
         </div>
 
-        {/* Model, serial, negara, dan alamat perangkat tampil di kartu Hasil inject (kolom pemantauan). */}
+        {/* Perangkat yang sedang terbaca: operator harus melihat serial yang akan di-inject. Salinan saat inject dimulai
+            ada di kartu Hasil inject. */}
+        <section aria-label="Perangkat terbaca">
+          <dl className="grid grid-cols-2 gap-3 rounded-md border p-3 sm:grid-cols-4">
+            <InfoItem label="Model" value={info?.model ?? ''} />
+            <InfoItem label="Serial" value={state.serial} />
+            <InfoItem label="Negara" value={info?.country ?? ''} />
+            <InfoItem label="Alamat" value={deviceIp} />
+          </dl>
+        </section>
 
         <div className="flex flex-wrap items-center gap-4">
           <div className="flex items-center gap-2">
@@ -548,8 +572,7 @@ export function CountryLockPage({
                   <MonitoringList>
                     <InjectResultCard
                       result={lastResult}
-                      info={info}
-                      address={deviceIp}
+                      info={null}
                       onView={deviceWeb.supported ? viewSingle : undefined}
                       viewDisabled={brandId === null || missingDeviceIp || state.injecting}
                     />

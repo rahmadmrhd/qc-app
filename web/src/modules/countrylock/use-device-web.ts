@@ -31,7 +31,8 @@ export interface UseDeviceWeb {
   open(target: DeviceWebTarget): Promise<void>;
   reload(): void;
   close(): void;
-  setBounds(rect: Rect): void;
+  /** `true` bila proses utama menerima kotak; `false` bila ditolak atau gagal (pemanggil mencoba lagi nanti). */
+  setBounds(rect: Rect): Promise<boolean>;
   setVisible(visible: boolean): void;
 }
 
@@ -107,8 +108,15 @@ export function useDeviceWeb(bridge: QcBridge): UseDeviceWeb {
   }, [bridge, supported, accept]);
 
   const setBounds = useCallback(
-    (rect: Rect) => {
-      if (supported) bridge.deviceWeb.setBounds(rect).catch(() => undefined);
+    async (rect: Rect): Promise<boolean> => {
+      if (!supported) return false;
+      try {
+        await bridge.deviceWeb.setBounds(rect);
+        return true;
+      } catch {
+        // Tak ditelan diam-diam: pemanggil tahu kotak belum diterima dan tidak menganggapnya terkirim.
+        return false;
+      }
     },
     [bridge, supported],
   );

@@ -96,3 +96,35 @@ describe('useDeviceWeb', () => {
     expect(result.current.status?.state).not.toBe('failed');
   });
 });
+
+describe('useDeviceWeb: setBounds mengembalikan hasil', () => {
+  test('true bila diterima, false bila proses utama gagal, false bila tak didukung', async () => {
+    const ok = createFakeBridge();
+    const hookOk = renderHook(() => useDeviceWeb(ok));
+    let accepted: boolean | undefined;
+    await act(async () => {
+      accepted = await hookOk.result.current.setBounds({ x: 1, y: 2, width: 400, height: 300 });
+    });
+    expect(accepted).toBe(true);
+
+    const bad = createFakeBridge({
+      deviceWeb: {
+        setBounds: async () => {
+          throw new Error('galat');
+        },
+      },
+    });
+    const hookBad = renderHook(() => useDeviceWeb(bad));
+    await act(async () => {
+      accepted = await hookBad.result.current.setBounds({ x: 1, y: 2, width: 400, height: 300 });
+    });
+    expect(accepted).toBe(false);
+
+    const old = createFakeBridge({ version: 15 });
+    const hookOld = renderHook(() => useDeviceWeb(old));
+    await act(async () => {
+      accepted = await hookOld.result.current.setBounds({ x: 1, y: 2, width: 400, height: 300 });
+    });
+    expect(accepted).toBe(false);
+  });
+});

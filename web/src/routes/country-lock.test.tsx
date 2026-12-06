@@ -196,3 +196,22 @@ test('rute /country-lock selebar <main> (pageWidth full) untuk ruang kerja dua k
   const { Route } = await import('./country-lock');
   expect(Route.options.staticData?.pageWidth).toBe('full');
 });
+
+test('/country-lock tanpa cangkang: ruang kerja dua kolom tanpa batas lebar 7xl dan dengan --main-pad', async () => {
+  (window as unknown as { qcBridge?: unknown }).qcBridge = createFakeBridge();
+  window.history.replaceState(null, '', '/country-lock');
+  render(
+    <ThemeProvider>
+      <RouterProvider router={createAppRouter(new QueryClient())} />
+    </ThemeProvider>,
+  );
+  await screen.findByRole('combobox', { name: 'Merk' }, { timeout: 8000 });
+  expect(document.querySelector('[data-sidebar="sidebar"]')).toBeNull();
+  const workbench = document.querySelector('[data-slot="workbench"]') as HTMLElement;
+  expect(workbench).not.toBeNull();
+  for (let node: HTMLElement | null = workbench; node; node = node.parentElement) {
+    expect(node.className).not.toMatch(/max-w-(7xl|4xl)/);
+  }
+  // Tinggi kolom kanan memakai --main-pad: cabang ini menuliskannya sendiri.
+  expect(document.querySelector('main')?.className).toContain('[--main-pad:1rem]');
+});

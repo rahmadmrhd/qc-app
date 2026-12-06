@@ -26,7 +26,7 @@ export function WorkbenchLayout({
         </div>
         <div
           data-slot="workbench-monitoring"
-          className="flex min-h-0 min-w-0 flex-col gap-4 @min-[80rem]/ws:sticky @min-[80rem]/ws:top-(--headroom-offset) @min-[80rem]/ws:h-[calc(100dvh-var(--headroom-offset)-2*var(--main-pad))] @min-[80rem]/ws:self-start"
+          className="flex min-h-0 min-w-0 flex-col gap-4 @min-[80rem]/ws:sticky @min-[80rem]/ws:top-[var(--headroom-offset,0px)] @min-[80rem]/ws:h-[calc(100dvh-var(--headroom-offset,0px)-2*var(--main-pad,1rem))] @min-[80rem]/ws:self-start"
         >
           {monitoring}
         </div>

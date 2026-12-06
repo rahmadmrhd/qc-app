@@ -4,22 +4,40 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { createFakeBridge, type FakeBridge } from '../fake-bridge';
 import { WORKBENCH_PREFS_KEY } from '../lib/workbench-prefs';
 import { useDeviceWeb } from '../use-device-web';
+import { useViewerFold } from '../use-viewer-fold';
 import { DeviceWebPanel } from './device-web-panel';
 
 let rect = { x: 100, y: 200, width: 800, height: 500 };
+/** Batas atas area terlihat (di bawah header dan bar yang menempel), dibaca dari penanda `viewer-band`. */
+let bandTop = 56;
+/** Berapa kali badan penampil diukur (penanda batas tak dihitung). */
+let bodyMeasures = 0;
 let spy: ReturnType<typeof vi.spyOn>;
 
 beforeEach(() => {
   localStorage.clear();
   rect = { x: 100, y: 200, width: 800, height: 500 };
-  spy = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(() => ({
-    ...rect,
-    top: rect.y,
-    left: rect.x,
-    right: 0,
-    bottom: 0,
-    toJSON() {},
-  }));
+  bandTop = 56;
+  bodyMeasures = 0;
+  spy = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (
+    this: HTMLElement,
+  ) {
+    if (this.dataset.slot === 'viewer-band') {
+      return {
+        x: 0,
+        y: bandTop,
+        top: bandTop,
+        left: 0,
+        right: 0,
+        bottom: bandTop,
+        width: 0,
+        height: 0,
+        toJSON() {},
+      };
+    }
+    bodyMeasures += 1;
+    return { ...rect, top: rect.y, left: rect.x, right: 0, bottom: 0, toJSON() {} };
+  });
 });
 
 afterEach(() => {
@@ -42,9 +60,11 @@ function Harness({
   onRetry?: () => void;
 }) {
   const device = useDeviceWeb(bridge);
+  const fold = useViewerFold();
   return (
     <DeviceWebPanel
       device={device}
+      fold={fold}
       blocked={blocked}
       activeMac={activeMac}
       onOpenInBrowser={onOpenInBrowser}
@@ -182,12 +202,13 @@ describe('kotak letak', () => {
     const bridge = createFakeBridge();
     const Opener = () => {
       const device = useDeviceWeb(bridge);
+      const fold = useViewerFold();
       return (
         <>
           <button type="button" onClick={() => void device.open({ kind: 'single', brandId: 'b' })}>
             buka
           </button>
-          <DeviceWebPanel device={device} blocked={false} />
+          <DeviceWebPanel device={device} fold={fold} blocked={false} />
         </>
       );
     };
@@ -216,7 +237,7 @@ describe('sembunyi dan tampil', () => {
     expect(screen.getByText('Penampil disembunyikan selama dialog terbuka')).toBeInTheDocument();
     // Tidak ada kotak yang dikirim selagi tersembunyi.
     const during = boundsCalls(bridge).length;
-    rect = { ...rect, x: 321 };
+    rect = { ...rect, x: 150 };
     await act(async () => {
       await sleep(80);
     });
@@ -232,7 +253,7 @@ describe('sembunyi dan tampil', () => {
     expect(lastBounds).toBeLessThan(lastShow);
     expect(boundsCalls(bridge).at(-1)).toEqual({
       name: 'setBounds',
-      rect: { x: 321, y: 200, width: 800, height: 500 },
+      rect: { x: 150, y: 200, width: 800, height: 500 },
     });
   });
 
@@ -262,7 +283,7 @@ describe('sembunyi dan tampil', () => {
       viewerOpen: false,
     });
     const before = boundsCalls(bridge).length;
-    rect = { ...rect, x: 777 };
+    rect = { ...rect, x: 120 };
     await act(async () => {
       await sleep(80);
     });
@@ -286,7 +307,7 @@ describe('sembunyi dan tampil', () => {
   });
 
   test('kotak kecil (< 320 x 200): disembunyikan dengan keterangan dan tanpa setBounds', async () => {
-    rect = { x: 10, y: 10, width: 300, height: 500 };
+    rect = { x: 10, y: 100, width: 300, height: 500 };
     const bridge = createFakeBridge();
     render(<Harness bridge={bridge} />);
     await openLoaded(bridge);
@@ -295,12 +316,12 @@ describe('sembunyi dan tampil', () => {
     );
     expect(await screen.findByText('Ruang terlalu kecil untuk penampil')).toBeInTheDocument();
     expect(boundsCalls(bridge)).toHaveLength(0);
-    rect = { x: 10, y: 10, width: 800, height: 150 };
+    rect = { x: 10, y: 100, width: 800, height: 150 };
     await act(async () => {
       await sleep(60);
     });
     expect(boundsCalls(bridge)).toHaveLength(0);
-    rect = { x: 10, y: 10, width: 800, height: 400 };
+    rect = { x: 10, y: 100, width: 800, height: 400 };
     await waitFor(() => expect(boundsCalls(bridge)).toHaveLength(1));
     await waitFor(() => expect(lastVisible(bridge)).toEqual({ name: 'setVisible', visible: true }));
   });
@@ -314,5 +335,182 @@ describe('tanpa kebocoran', () => {
     await waitFor(() => expect(boundsCalls(bridge)).toHaveLength(1));
     const sent = JSON.stringify(bridge.deviceWebCalls);
     expect(sent).not.toMatch(/https?:|192\.168/);
+  });
+});
+
+const lastVisibleFlag = (bridge: FakeBridge) => lastVisible(bridge)?.visible;
+
+describe('tata letak satu kolom: badan tergulir (C1)', () => {
+  test('badan di atas batas area terlihat (y negatif): disembunyikan, tanpa setBounds, keterangan gulir', async () => {
+    rect = { x: 100, y: -120, width: 800, height: 500 };
+    const bridge = createFakeBridge();
+    render(<Harness bridge={bridge} />);
+    await openLoaded(bridge);
+    expect(await screen.findByText('Gulir ke penampil agar terlihat')).toBeInTheDocument();
+    await waitFor(() => expect(lastVisibleFlag(bridge)).toBe(false));
+    expect(boundsCalls(bridge)).toHaveLength(0);
+  });
+
+  test('tertutup header/bar yang menempel (di bawah batas atas) atau melewati dasar jendela: disembunyikan', async () => {
+    rect = { x: 100, y: 40, width: 800, height: 500 };
+    const bridge = createFakeBridge();
+    render(<Harness bridge={bridge} />);
+    await openLoaded(bridge);
+    expect(await screen.findByText('Gulir ke penampil agar terlihat')).toBeInTheDocument();
+    // Bagian bawah melewati tinggi jendela (jsdom 768).
+    rect = { x: 100, y: 400, width: 800, height: 500 };
+    await act(async () => {
+      await sleep(60);
+    });
+    expect(screen.getByText('Gulir ke penampil agar terlihat')).toBeInTheDocument();
+    expect(boundsCalls(bridge)).toHaveLength(0);
+    expect(lastVisibleFlag(bridge)).toBe(false);
+  });
+
+  test('tergulir kembali sepenuhnya terlihat: kotak dikirim lalu ditampilkan lagi', async () => {
+    rect = { x: 100, y: -120, width: 800, height: 500 };
+    const bridge = createFakeBridge();
+    render(<Harness bridge={bridge} />);
+    await openLoaded(bridge);
+    await screen.findByText('Gulir ke penampil agar terlihat');
+    rect = { x: 100, y: 120, width: 800, height: 500 };
+    await waitFor(() => expect(boundsCalls(bridge)).toHaveLength(1));
+    await waitFor(() => expect(lastVisibleFlag(bridge)).toBe(true));
+    expect(screen.queryByText('Gulir ke penampil agar terlihat')).toBeNull();
+  });
+
+  test('batas atas mengikuti --headroom-offset: bar yang bersembunyi membuat badan terlihat penuh', async () => {
+    bandTop = 56 + 80;
+    rect = { x: 100, y: 100, width: 800, height: 500 };
+    const bridge = createFakeBridge();
+    render(<Harness bridge={bridge} />);
+    await openLoaded(bridge);
+    await screen.findByText('Gulir ke penampil agar terlihat');
+    bandTop = 56;
+    await waitFor(() => expect(boundsCalls(bridge)).toHaveLength(1));
+    await waitFor(() => expect(lastVisibleFlag(bridge)).toBe(true));
+  });
+});
+
+describe('kegagalan setBounds tidak ditelan (C1c)', () => {
+  test('kotak yang ditolak proses utama tidak dianggap terkirim dan dicoba lagi sesudah jeda', async () => {
+    let attempts = 0;
+    const bridge = createFakeBridge({
+      deviceWeb: {
+        setBounds: async () => {
+          attempts += 1;
+          if (attempts === 1) throw new Error('Terjadi galat pada proses utama');
+        },
+      },
+    });
+    render(<Harness bridge={bridge} />);
+    await openLoaded(bridge);
+    await waitFor(() => expect(attempts).toBe(1));
+    // Dicoba lagi (kotak yang sama) setelah jeda, bukan membeku.
+    await waitFor(() => expect(attempts).toBe(2), { timeout: 2500 });
+    await act(async () => {
+      await sleep(150);
+    });
+    // Sesudah diterima, kotak yang sama tak dikirim lagi.
+    expect(attempts).toBe(2);
+  });
+});
+
+describe('halaman gagal dimuat (C2)', () => {
+  test('failed: penampil disembunyikan agar keterangan HTML terlihat; loaded: tampil lagi', async () => {
+    const bridge = createFakeBridge();
+    render(<Harness bridge={bridge} />);
+    await openLoaded(bridge);
+    await waitFor(() => expect(lastVisibleFlag(bridge)).toBe(true));
+    await act(async () => {
+      bridge.emitDeviceWeb({
+        state: 'failed',
+        host: '192.168.88.5',
+        error: 'Perangkat tidak menjawab',
+      });
+    });
+    await waitFor(() => expect(lastVisibleFlag(bridge)).toBe(false));
+    expect(screen.getByText('Perangkat tidak menjawab')).toBeInTheDocument();
+    await act(async () => {
+      bridge.emitDeviceWeb({ state: 'loaded', error: null });
+    });
+    await waitFor(() => expect(lastVisibleFlag(bridge)).toBe(true));
+  });
+});
+
+describe('mengikuti status.visible dari proses utama (C8)', () => {
+  test('proses utama menyembunyikan (mis. DIP terlalu kecil): keterangan tampil walau cek CSS lolos', async () => {
+    const bridge = createFakeBridge();
+    render(<Harness bridge={bridge} />);
+    await act(async () => {
+      bridge.emitDeviceWeb({ state: 'loaded', host: '192.168.88.5', visible: false });
+    });
+    expect(
+      await screen.findByText(
+        'Penampil disembunyikan: ruang terlalu kecil atau inject sedang berjalan',
+      ),
+    ).toBeInTheDocument();
+    await act(async () => {
+      bridge.emitDeviceWeb({ visible: true });
+    });
+    await waitFor(() =>
+      expect(
+        screen.queryByText(
+          'Penampil disembunyikan: ruang terlalu kecil atau inject sedang berjalan',
+        ),
+      ).toBeNull(),
+    );
+  });
+});
+
+describe('perulangan pengukuran berhenti selama disembunyikan (C11)', () => {
+  test('lapisan terbuka: tak ada pengukuran; hilang: berlanjut', async () => {
+    const bridge = createFakeBridge();
+    render(<Harness bridge={bridge} />);
+    await openLoaded(bridge);
+    await waitFor(() => expect(boundsCalls(bridge)).toHaveLength(1));
+    const dialog = document.createElement('div');
+    dialog.setAttribute('role', 'dialog');
+    act(() => {
+      document.body.appendChild(dialog);
+    });
+    await waitFor(() => expect(lastVisibleFlag(bridge)).toBe(false));
+    await act(async () => {
+      await sleep(40);
+    });
+    const frozen = bodyMeasures;
+    await act(async () => {
+      await sleep(120);
+    });
+    expect(bodyMeasures).toBe(frozen);
+    act(() => {
+      dialog.remove();
+    });
+    await waitFor(() => expect(bodyMeasures).toBeGreaterThan(frozen + 1));
+  });
+
+  test('dilipat dan blocked: tak ada pengukuran', async () => {
+    const bridge = createFakeBridge();
+    const { rerender } = render(<Harness bridge={bridge} blocked />);
+    await openLoaded(bridge);
+    await act(async () => {
+      await sleep(40);
+    });
+    const blockedCount = bodyMeasures;
+    await act(async () => {
+      await sleep(120);
+    });
+    expect(bodyMeasures).toBe(blockedCount);
+    rerender(<Harness bridge={bridge} blocked={false} />);
+    await waitFor(() => expect(boundsCalls(bridge)).toHaveLength(1));
+    await userEvent.click(screen.getByRole('button', { name: 'Lipat penampil' }));
+    await act(async () => {
+      await sleep(40);
+    });
+    const foldedCount = bodyMeasures;
+    await act(async () => {
+      await sleep(120);
+    });
+    expect(bodyMeasures).toBe(foldedCount);
   });
 });

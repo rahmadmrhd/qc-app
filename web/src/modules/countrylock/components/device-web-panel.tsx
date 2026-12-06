@@ -2,13 +2,17 @@ import { ChevronDown, ChevronUp, ExternalLink, RefreshCw, X } from 'lucide-react
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
-import { loadWorkbenchPrefs, saveWorkbenchPrefs } from '../lib/workbench-prefs';
 import type { UseDeviceWeb } from '../use-device-web';
 import { useOverlayOpen } from '../use-overlay-open';
+import type { ViewerFold } from '../use-viewer-fold';
 
 /** Ukuran minimum penampil (sama dengan `VIEWER_MIN` di proses utama; di bawahnya disembunyikan). */
 const MIN_WIDTH = 320;
 const MIN_HEIGHT = 200;
+/** Toleransi pembulatan saat memeriksa apakah badan penampil seluruhnya ada di area terlihat. */
+const EDGE_TOLERANCE_PX = 1;
+/** Jeda sebelum mencoba mengirim kotak lagi setelah proses utama menolak atau gagal. */
+const RETRY_AFTER_MS = 500;
 
 interface RoundedRect {
   x: number;
@@ -16,6 +20,8 @@ interface RoundedRect {
   width: number;
   height: number;
 }
+
+type Geometry = 'ok' | 'small' | 'offscreen';
 
 function measure(element: HTMLElement): RoundedRect {
   const rect = element.getBoundingClientRect();
@@ -27,23 +33,40 @@ function measure(element: HTMLElement): RoundedRect {
   };
 }
 
-const isTooSmall = (rect: RoundedRect): boolean =>
-  rect.width < MIN_WIDTH || rect.height < MIN_HEIGHT;
+/**
+ * Letak badan terhadap area yang terlihat: terlalu kecil, di luar area (tergulir ke bawah header/bar yang menempel atau
+ * keluar jendela; pada satu kolom badan ikut tergulir bersama halaman), atau layak. Tampilan asli tidak ikut terpotong
+ * oleh header HTML, jadi penampil hanya boleh terlihat bila seluruh badannya ada di bawah `bandTop`.
+ */
+function geometryOf(rect: RoundedRect, bandTop: number): Geometry {
+  if (rect.width < MIN_WIDTH || rect.height < MIN_HEIGHT) return 'small';
+  const tolerance = EDGE_TOLERANCE_PX;
+  const outside =
+    rect.y < bandTop - tolerance ||
+    rect.y + rect.height > window.innerHeight + tolerance ||
+    rect.x < -tolerance ||
+    rect.x + rect.width > window.innerWidth + tolerance;
+  return outside ? 'offscreen' : 'ok';
+}
 
 /**
  * Panel "Penampil perangkat": bilah kendali dan badan kosong yang ukurannya dilaporkan ke proses utama, yang menaruh
  * tampilan halaman perangkat tepat di atasnya (tampilan asli di atas HTML). Halaman perangkat tidak melewati renderer
- * sama sekali; yang dikirim hanya kotak letak. Penampil disembunyikan selama ada dialog/menu di atas halaman, selama
- * inject berjalan pada perangkat itu (`blocked`), saat panel dilipat, dan saat kotaknya terlalu kecil.
+ * sama sekali; yang dikirim hanya kotak letak. Penampil disembunyikan selama ada dialog/menu/sidebar melayang di atas
+ * halaman, selama inject berjalan pada perangkat itu (`blocked`), saat panel dilipat, saat halaman gagal dimuat (agar
+ * keterangan di HTML terlihat), dan saat badannya terlalu kecil atau tidak seluruhnya terlihat.
  */
 export function DeviceWebPanel({
   device,
+  fold,
   blocked,
   activeMac = null,
   onOpenInBrowser,
   onRetry,
 }: {
   device: UseDeviceWeb;
+  /** Terbuka atau dilipat; dipegang halaman agar tombol "Lihat" dapat membuka lipatan. */
+  fold: ViewerFold;
   /** Inject sedang berjalan pada perangkat yang dilihat: penampil ditunda. */
   blocked: boolean;
   /** MAC perangkat Multi yang sedang dilihat (kosong bila mode tunggal). */
@@ -54,56 +77,68 @@ export function DeviceWebPanel({
   onRetry?: () => void;
 }) {
   const { status, setBounds, setVisible, reload, close } = device;
+  const { open, setOpen } = fold;
   const overlay = useOverlayOpen();
-  const [open, setOpen] = useState<boolean>(() => loadWorkbenchPrefs().viewerOpen);
-  const [tooSmall, setTooSmall] = useState(false);
+  const [geometry, setGeometry] = useState<Geometry>('ok');
   const bodyRef = useRef<HTMLDivElement | null>(null);
-  const lastSentRef = useRef<string | null>(null);
+  const probeRef = useRef<HTMLDivElement | null>(null);
+  const sentRef = useRef<string | null>(null);
+  const pendingRef = useRef<string | null>(null);
+  const retryAtRef = useRef(0);
   const hasView = status !== null && status.state !== 'idle';
+  const failed = status?.state === 'failed';
 
   const hiddenReason = blocked
     ? 'Penampil ditunda selama inject berjalan'
     : overlay
       ? 'Penampil disembunyikan selama dialog terbuka'
-      : tooSmall
+      : geometry === 'small'
         ? 'Ruang terlalu kecil untuk penampil'
-        : null;
-  const shouldShow = open && hiddenReason === null;
-  const shouldShowRef = useRef(shouldShow);
-  shouldShowRef.current = shouldShow;
-  const hasViewRef = useRef(hasView);
-  hasViewRef.current = hasView;
+        : geometry === 'offscreen'
+          ? 'Gulir ke penampil agar terlihat'
+          : null;
+  const shouldShow = open && hiddenReason === null && !failed;
+  // Kotak hanya dikirim saat tampilan memang boleh bergerak: tak ada gunanya (dan tak boleh) selama disembunyikan.
+  const canSend = device.supported && open && hasView && !failed && !blocked && !overlay;
+  const canSendRef = useRef(canSend);
+  canSendRef.current = canSend;
 
-  /** Mengukur badan; mengirim kotak hanya bila layak, tampilan boleh terlihat, dan berbeda dari yang terakhir dikirim. */
-  const sync = useCallback(
-    (force: boolean) => {
-      const element = bodyRef.current;
-      if (element === null) return;
-      const rect = measure(element);
-      const small = isTooSmall(rect);
-      setTooSmall((previous) => (previous === small ? previous : small));
-      // Tanpa tampilan di proses utama tak ada yang perlu diletakkan.
-      if (small || !shouldShowRef.current || !hasViewRef.current) return;
-      const key = `${rect.x},${rect.y},${rect.width},${rect.height}`;
-      if (!force && key === lastSentRef.current) return;
-      lastSentRef.current = key;
-      setBounds(rect);
-    },
-    [setBounds],
-  );
+  /** Mengukur badan, memperbarui keadaan geometri, dan mengirim kotak bila layak dan berubah. */
+  const sync = useCallback(() => {
+    const element = bodyRef.current;
+    if (element === null) return;
+    const rect = measure(element);
+    const bandTop = probeRef.current?.getBoundingClientRect().top ?? 0;
+    const next = geometryOf(rect, bandTop);
+    setGeometry((previous) => (previous === next ? previous : next));
+    if (next !== 'ok' || !canSendRef.current) return;
+    const key = `${rect.x},${rect.y},${rect.width},${rect.height}`;
+    if (key === sentRef.current || key === pendingRef.current) return;
+    if (Date.now() < retryAtRef.current) return;
+    pendingRef.current = key;
+    void setBounds(rect).then((accepted) => {
+      if (pendingRef.current === key) pendingRef.current = null;
+      // Hanya kotak yang diterima dianggap terkirim; yang gagal dicoba lagi sesudah jeda.
+      if (accepted) sentRef.current = key;
+      else retryAtRef.current = Date.now() + RETRY_AFTER_MS;
+    });
+  }, [setBounds]);
 
-  // Perulangan pengukuran: `ResizeObserver` tidak terpicu oleh pergeseran posisi (HeadroomBar, animasi sidebar), jadi
-  // tiap bingkai kotak dibandingkan dengan yang terakhir dikirim. Berhenti saat dilipat, tak ada tampilan, atau dilepas.
+  // Perulangan pengukuran: `ResizeObserver` tidak terpicu oleh pergeseran posisi (HeadroomBar, animasi sidebar, gulir
+  // halaman), jadi tiap bingkai kotak dibandingkan dengan yang terakhir dikirim. Berhenti selama penampil disembunyikan
+  // oleh dialog, inject, lipatan, atau halaman gagal (dan saat dilepas); lanjut begitu boleh terlihat lagi.
   // biome-ignore lint/correctness/useExhaustiveDependencies: `openSeq` hanya memulai ulang perulangan untuk tampilan baru.
   useEffect(() => {
-    if (!device.supported || !open || !hasView) return;
+    if (!canSend) return;
     let frame = 0;
     let stopped = false;
     // Tampilan baru (open) belum punya kotak letak: kotak yang sama dengan sebelumnya tetap harus dikirim.
-    lastSentRef.current = null;
+    sentRef.current = null;
+    pendingRef.current = null;
+    retryAtRef.current = 0;
     const tick = (): void => {
       if (stopped) return;
-      sync(false);
+      sync();
       frame = requestAnimationFrame(tick);
     };
     tick();
@@ -111,41 +146,46 @@ export function DeviceWebPanel({
       stopped = true;
       cancelAnimationFrame(frame);
     };
-  }, [device.supported, open, hasView, device.openSeq, sync]);
+  }, [canSend, device.openSeq, sync]);
 
-  // Terlihat atau tidak mengikuti keadaan di atas. Saat kembali terlihat, kotak terbaru dikirim dulu (paksa) supaya
-  // tampilan tak muncul di tempat lama.
+  // Terlihat atau tidak mengikuti keadaan di atas. Saat kembali terlihat, kotak terbaru dikirim dulu (bila berubah), baru
+  // ditampilkan: tak ada kilasan di tempat lama.
   useEffect(() => {
     if (!device.supported) return;
     if (shouldShow) {
-      // Kotak terbaru lebih dulu (bila berubah selagi tersembunyi), baru ditampilkan: tak ada kilasan di tempat lama.
-      sync(false);
+      sync();
       setVisible(true);
     } else {
       setVisible(false);
     }
   }, [device.supported, shouldShow, setVisible, sync]);
 
-  function toggle(): void {
-    const next = !open;
-    setOpen(next);
-    saveWorkbenchPrefs({ viewerOpen: next });
-  }
-
   let placeholder: string | null = null;
   if (status === null || status.state === 'idle') placeholder = 'Pilih perangkat untuk dilihat';
   else if (hiddenReason !== null) placeholder = hiddenReason;
+  else if (shouldShow && status.visible === false) {
+    // Proses utama menyembunyikannya sendiri (ukuran DIP terlalu kecil, atau inject berjalan): ikuti, bukan hanya cek CSS.
+    placeholder = 'Penampil disembunyikan: ruang terlalu kecil atau inject sedang berjalan';
+  }
 
   return (
     <section
       aria-label="Penampil perangkat"
       data-slot="device-web-panel"
       className={cn(
-        'flex shrink-0 flex-col rounded-lg border bg-card',
+        'relative flex shrink-0 flex-col rounded-lg border bg-card',
         open &&
-          'h-[26rem] @min-[80rem]/ws:h-auto @min-[80rem]/ws:basis-[55%] @min-[80rem]/ws:min-h-[22rem]',
+          'h-[26rem] @min-[80rem]/ws:h-auto @min-[80rem]/ws:min-h-[22rem] @min-[80rem]/ws:basis-[55%]',
       )}
     >
+      {/* Penanda batas atas area terlihat (di bawah header dan bar yang menempel): `--headroom-offset` diurai peramban. */}
+      <div
+        ref={probeRef}
+        data-slot="viewer-band"
+        aria-hidden="true"
+        className="pointer-events-none fixed left-0 size-0"
+        style={{ top: 'var(--headroom-offset, 0px)' }}
+      />
       <div className="flex flex-wrap items-center gap-2 border-b p-2">
         <h2 className="text-sm font-semibold">Penampil perangkat</h2>
         <span className="min-w-0 flex-1 truncate font-mono text-xs text-muted-foreground">
@@ -194,7 +234,7 @@ export function DeviceWebPanel({
           color="primary"
           aria-expanded={open}
           aria-label={open ? 'Lipat penampil' : 'Buka penampil'}
-          onClick={toggle}
+          onClick={() => setOpen(!open)}
         >
           {open ? <ChevronUp /> : <ChevronDown />}
         </Button>
@@ -202,7 +242,7 @@ export function DeviceWebPanel({
       {open ? (
         // Badan kosong: tampilan asli menutupinya. Tak ada isi dari halaman perangkat di DOM ini, hanya keterangan.
         <div ref={bodyRef} className="relative min-h-[200px] flex-1">
-          {status?.state === 'failed' && hiddenReason === null ? (
+          {failed && hiddenReason === null ? (
             <div
               role="alert"
               className="absolute inset-0 flex flex-col items-center justify-center gap-2 p-4 text-center"
@@ -213,7 +253,7 @@ export function DeviceWebPanel({
                 size="sm"
                 variant="outline"
                 color="primary"
-                onClick={status.host === null && onRetry ? onRetry : reload}
+                onClick={status?.host === null && onRetry ? onRetry : reload}
               >
                 Coba lagi
               </Button>

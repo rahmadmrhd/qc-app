@@ -86,4 +86,79 @@ describe('useOverlayOpen', () => {
     addLayer({ role: 'menu' });
     expect(result.current).toBe(true);
   });
+
+  test('tooltip (popper berisi role="tooltip") bukan lapisan', async () => {
+    const { result } = renderHook(() => useOverlayOpen());
+    const wrapper = addLayer({ 'data-radix-popper-content-wrapper': '' });
+    const tip = document.createElement('span');
+    tip.setAttribute('role', 'tooltip');
+    act(() => {
+      wrapper.appendChild(tip);
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(result.current).toBe(false);
+  });
+
+  test('penanda struktural Radix: saudara portal ber-data-aria-hidden atau inert pada body = lapisan', async () => {
+    const { result } = renderHook(() => useOverlayOpen());
+    const root = addLayer({});
+    act(() => {
+      root.setAttribute('data-aria-hidden', 'true');
+    });
+    await waitFor(() => expect(result.current).toBe(true));
+    act(() => {
+      root.removeAttribute('data-aria-hidden');
+    });
+    await waitFor(() => expect(result.current).toBe(false));
+    act(() => {
+      root.setAttribute('inert', '');
+    });
+    await waitFor(() => expect(result.current).toBe(true));
+  });
+
+  test('inert di dalam halaman (bukan anak langsung body, mis. bar headroom) bukan lapisan', async () => {
+    const { result } = renderHook(() => useOverlayOpen());
+    const root = addLayer({});
+    const inner = document.createElement('div');
+    act(() => {
+      root.appendChild(inner);
+      inner.setAttribute('inert', '');
+      inner.setAttribute('aria-hidden', 'true');
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(result.current).toBe(false);
+  });
+
+  test('sidebar terbuka: lapisan hanya di rentang overlay (768-959 px), mengikuti ukuran jendela', async () => {
+    window.innerWidth = 900;
+    const { result } = renderHook(() => useOverlayOpen());
+    addLayer({ 'data-slot': 'sidebar', 'data-state': 'expanded' });
+    await waitFor(() => expect(result.current).toBe(true));
+    act(() => {
+      window.innerWidth = 1200;
+      window.dispatchEvent(new Event('resize'));
+    });
+    await waitFor(() => expect(result.current).toBe(false));
+    act(() => {
+      window.innerWidth = 900;
+      window.dispatchEvent(new Event('resize'));
+    });
+    await waitFor(() => expect(result.current).toBe(true));
+    window.innerWidth = 1024;
+  });
+
+  test('sidebar tertutup bukan lapisan', async () => {
+    window.innerWidth = 900;
+    const { result } = renderHook(() => useOverlayOpen());
+    addLayer({ 'data-slot': 'sidebar', 'data-state': 'collapsed' });
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(result.current).toBe(false);
+    window.innerWidth = 1024;
+  });
 });

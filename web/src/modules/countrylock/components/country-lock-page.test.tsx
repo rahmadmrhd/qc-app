@@ -416,6 +416,44 @@ describe('ruang kerja dua kolom (mode tunggal)', () => {
     expect(within(monitoring).queryByRole('combobox', { name: 'Merk' })).toBeNull();
   });
 
+  test('Perangkat terbaca (Model, Serial, Negara, Alamat) tampil di kartu Perangkat kolom kontrol', async () => {
+    setup();
+    await selectBrandAndFirmware();
+    const controls = document.querySelector('[data-slot="workbench-controls"]') as HTMLElement;
+    const live = await within(controls).findByRole('region', { name: 'Perangkat terbaca' });
+    expect(await within(live).findByText('ABC123')).toBeInTheDocument();
+    expect(within(live).getByText('RB941')).toBeInTheDocument();
+    expect(within(live).getByText('192.168.1.20')).toBeInTheDocument();
+    // Kolom pemantauan tidak menampilkan rincian langsung yang sama sebelum ada inject.
+    const monitoring = document.querySelector('[data-slot="workbench-monitoring"]') as HTMLElement;
+    expect(within(monitoring).queryByText('ABC123')).toBeNull();
+  });
+
+  test('rincian langsung tetap terlihat setelah inject selesai; kartu Hasil inject menyimpan salinan saat mulai', async () => {
+    setup();
+    await selectBrandAndFirmware();
+    const controls = document.querySelector('[data-slot="workbench-controls"]') as HTMLElement;
+    const monitoring = document.querySelector('[data-slot="workbench-monitoring"]') as HTMLElement;
+    await waitFor(() => expect(injectButton()).toBeEnabled());
+    await userEvent.click(injectButton());
+    await screen.findByText('Selesai.');
+    await userEvent.click(
+      within(screen.getByRole('dialog')).getByRole('button', { name: 'Close' }),
+    );
+    // Salinan di kartu Hasil inject (diambil saat inject dimulai); draft di kolom yang sama memuat serial yang sama.
+    expect(await within(monitoring).findByText('Berhasil')).toBeInTheDocument();
+    const resultCard = within(monitoring)
+      .getByText('Hasil inject')
+      .closest('[data-slot="card"]') as HTMLElement;
+    expect(within(resultCard).getByText('ABC123')).toBeInTheDocument();
+    expect(within(resultCard).getByText('RB941')).toBeInTheDocument();
+    expect(within(resultCard).getByText('192.168.1.20')).toBeInTheDocument();
+    // Perangkat terbaca kembali di kartu Perangkat (pembacaan berikutnya), terpisah dari salinan tadi.
+    const live = within(controls).getByRole('region', { name: 'Perangkat terbaca' });
+    expect(await within(live).findByText('ABC123')).toBeInTheDocument();
+    expect(within(live).getByText('RB941')).toBeInTheDocument();
+  });
+
   test('peringatan sinkron bundel di atas kedua kolom, bukan di dalamnya', async () => {
     setup({
       bundle: {
@@ -452,6 +490,10 @@ describe('ruang kerja dua kolom (mode tunggal)', () => {
 describe('penampil web perangkat (jembatan v16, mode tunggal)', () => {
   const openCalls = (bridge: ReturnType<typeof createFakeBridge>) =>
     bridge.deviceWebCalls.filter((call) => call.name === 'open');
+  const pickMikrotik = async () => {
+    await screen.findByRole('combobox', { name: 'Merk' });
+    await pickSelect(screen, 'Merk', 'Mikrotik');
+  };
 
   test('panel di kolom pemantauan di atas daftar; tombol Lihat perangkat di kartu Perangkat dan Hasil inject', async () => {
     setup();
@@ -504,6 +546,28 @@ describe('penampil web perangkat (jembatan v16, mode tunggal)', () => {
     expect(screen.queryByRole('region', { name: 'Penampil perangkat' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Lihat perangkat' })).toBeNull();
     expect(bridge.deviceWebCalls).toEqual([]);
+  });
+
+  test('Lihat perangkat saat panel dilipat membuka lipatan lalu membuka perangkat', async () => {
+    localStorage.setItem('qc.countrylock.workbench', JSON.stringify({ viewerOpen: false }));
+    const { bridge } = setup();
+    await pickMikrotik();
+    expect(screen.getByRole('button', { name: 'Buka penampil' })).toHaveAttribute(
+      'aria-expanded',
+      'false',
+    );
+    const [button] = screen.getAllByRole('button', { name: 'Lihat perangkat' });
+    await waitFor(() => expect(button).toBeEnabled());
+    await userEvent.click(button as HTMLElement);
+    expect(await screen.findByRole('button', { name: 'Lipat penampil' })).toHaveAttribute(
+      'aria-expanded',
+      'true',
+    );
+    expect(openCalls(bridge)).toHaveLength(1);
+    expect(JSON.parse(localStorage.getItem('qc.countrylock.workbench') ?? 'null')).toEqual({
+      viewerOpen: true,
+    });
+    localStorage.clear();
   });
 
   test('halaman dilepas menutup penampil', async () => {
