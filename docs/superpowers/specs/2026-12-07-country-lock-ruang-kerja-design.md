@@ -94,7 +94,9 @@ Spek induk §9 butir 46-48 (keputusan di bawah). Spek Multi-Device butir 5 ditan
 - **[Spike] Z-order dan fokus**: `WebContentsView` di atas HTML tidak pernah teruji di build ini; deteksi lapisan (`useOverlayOpen`) bisa melewatkan lapisan yang tak berperan ARIA. Uji dengan semua jenis lapisan yang ada di halaman.
 - **[Spike] Bounds di DPI tinggi dan zoom** (zoom jendela lewat Ctrl+/-): pembulatan piksel CSS ke piksel perangkat.
 - **[Spike] Halaman admin sungguhan**: airOS memuat sumber dari host yang sama; perangkat yang memuat CDN akan tampil rusak (dibatalkan oleh pengunci).
-- Fokus papan ketik dan pintasan jendela (`before-input-event` hanya untuk isi utama): pintasan zoom/F11 tidak berlaku saat fokus di penampil.
+- Pintasan zoom (Ctrl+/-/0) dan F11 saat fokus di penampil diteruskan ke jendela utama lewat `before-input-event` pada isi penampil (`handleWindowShortcut`); Esc dan tombol lain sengaja tidak diteruskan dan sampai ke halaman perangkat.
+- **Egress yang tak dapat diblokir `webRequest`** (diterima): `preconnect` dan `dns-prefetch` membuka koneksi TCP/DNS ke host lain sebelum ada permintaan yang dapat dibatalkan `onBeforeRequest`, jadi halaman perangkat yang berniat jahat masih dapat memicu sambungan (tanpa isi) keluar. Dimitigasi sebagian: proksi `direct`, WebRTC `disable_non_proxied_udp`, dan sesi baru tanpa data tersimpan per tampilan; sisanya diterima karena perangkat berada di segmen jaringan lokal terisolasi.
+- Sesi penampil: partisi non-persisten BARU tiap tampilan (`device-web-<n>`); tampilan lama dibuang tuntas (penyimpanan, cache HTTP, cache autentikasi, koneksi) sebelum yang baru dibuat, supaya perangkat berbeda di IP yang sama tak berbagi cookie, cache, atau service worker. Partisi sendiri tak dapat dihapus dari proses (kebocoran memori kecil per tampilan, diterima).
 - Operator mengetik sandi di halaman tanpa verifikasi sertifikat (diterima, lihat 5.4).
 
 ## 9. Keputusan

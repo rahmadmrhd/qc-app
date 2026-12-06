@@ -334,22 +334,22 @@ Jangan menandai hasil sebelum diuji di komputer Windows nyata dengan perangkat u
 | # | Langkah | Hasil yang diharapkan | Hasil |
 |---|---|---|---|
 | O1 | Buka Country Lock pada layar lebar (≥ 1280 px) | Dua kolom tampil; kolom kanan (penampil dan pemantauan) sticky di bawah bilah judul | |
-| O2 | Perkecil jendela di bawah 1280 px | Satu kolom, urutan sama seperti sebelumnya | |
+| O2 | Perkecil jendela di bawah 1280 px lalu gulir halaman dengan penampil terbuka | Satu kolom, urutan sama seperti sebelumnya; saat badan penampil tergulir ke bawah header atau bilah judul yang menempel, atau keluar dari jendela, penampil disembunyikan dengan keterangan "Gulir ke penampil agar terlihat" (tak menimpa header, tak membeku) dan tampil lagi saat terlihat penuh | |
 | O3 | Buka penampil untuk perangkat Ubiquiti (https, sertifikat swa-tanda-tangan) dan Mikrotik (http atau templat profil) | Halaman admin perangkat tampil di penampil; untuk Ubiquiti peringatan sertifikat tidak muncul karena hanya host itu yang diterima | |
-| O4 | Buka dialog, menu, atau daftar pilihan (combobox) di atas area penampil | Penampil menghilang saat lapisan terbuka dan tampil lagi setelah ditutup | |
+| O4 | Buka dialog, konfirmasi, menu, atau daftar pilihan (combobox) di atas area penampil | Penampil menghilang saat lapisan terbuka dan tampil lagi setelah ditutup; tooltip (arahkan kursor ke tombol berikon) TIDAK menyembunyikannya dan tak merebut fokus | |
 | O5 | Ubah ukuran jendela dan zoom Ctrl+/− | Penampil mengikuti posisi dan ukuran area tanpa meleset atau menimpa elemen lain | |
-| O6 | Buka dan tutup sidebar, lalu biarkan bilah judul bersembunyi saat menggulir | Penampil tidak menimpa sidebar atau bilah judul; tetap berada di kolom kanan | |
+| O6 | Buka dan tutup sidebar (di jendela 768-959 px sidebar melayang di atas isi), lalu biarkan bilah judul bersembunyi saat menggulir | Penampil menghilang selama sidebar overlay terbuka dan tampil lagi setelah ditutup; tidak menimpa sidebar atau bilah judul; tetap berada di kolom kanan | |
 | O7 | Ulangi O3 dan O5 pada layar DPI tinggi (150% atau 200%) | Ukuran dan posisi penampil sesuai, tidak ada blur atau pergeseran | |
-| O8 | Pilih perangkat yang sedang mati lalu buka penampil | Keterangan "Perangkat tidak menjawab" dengan tombol Coba lagi, bukan halaman galat Chromium | |
+| O8 | Pilih perangkat yang sedang mati lalu buka penampil | Penampil disembunyikan dan keterangan "Perangkat tidak menjawab" dengan tombol Coba lagi terlihat dan dapat diklik (bukan halaman galat Chromium); Coba lagi menampilkan penampil lagi saat memuat | |
 | O9 | Mode Multi dengan beberapa perangkat: pindah baris "Lihat" berulang kali | Penampil berpindah ke perangkat yang dipilih; alamat di bilah atas ikut berganti | |
-| O10 | Mulai inject pada perangkat yang sedang dibuka | Penampil tersembunyi selama inject; tombol "Lihat" dinonaktifkan untuk perangkat itu | |
-| O11 | Muat ulang UI, ganti bundel, atau ganti mode saat penampil terbuka | Penampil menutup tanpa sisa; setelah itu bisa dibuka lagi | |
+| O10 | Mulai inject pada perangkat yang sedang dibuka (tunggal, atau baris Multi itu) | Penampil disembunyikan oleh proses utama selama inject (bukan hanya oleh halaman) dan tampil lagi setelah selesai; tombol "Lihat" dinonaktifkan untuk perangkat itu | |
+| O11 | Muat ulang UI, ganti bundel, atau ganti mode saat penampil terbuka; di Multi, ubah IP perangkat yang dilihat (perangkat restart dengan alamat baru) | Penampil menutup tanpa sisa; setelah itu bisa dibuka lagi. Perangkat yang sekadar hilang dari daftar Multi tidak menutupnya. Menghentikan Multi saat melihat perangkat mode tunggal tidak menutupnya | |
 | O12 | Dari halaman perangkat, coba buka sumber dari internet, tautan dengan `target=_blank`, dan unduhan | Permintaan ke host lain dibatalkan; jendela baru dan unduhan ditolak; tidak ada izin yang diberikan | |
-| O13 | Masuk ke halaman admin perangkat, tutup penampil, buka lagi | Cookie atau sesi perangkat tidak bertahan setelah ditutup (partisi tanpa `persist:`) | |
-| O14 | Pintasan zoom (Ctrl+/−) dan F11 saat fokus di penampil | Belum didukung (lihat O16); catat apa yang terjadi | |
+| O13 | Masuk ke halaman admin perangkat A, buka perangkat B di IP yang sama (atau buka A lagi) | Cookie, sesi, dan cache perangkat tidak bertahan (partisi baru tanpa `persist:` tiap tampilan); halaman tidak otomatis masuk | |
+| O14 | Pintasan zoom (Ctrl+= / Ctrl+− / Ctrl+0) saat fokus di penampil | Zoom jendela utama berubah seperti saat fokus di halaman utama, penampil mengikuti ukuran barunya | |
 | O15 | Tutup penampil atau dialog, lalu ketik dan pindai kode | Fokus papan ketik dan pemindai kembali ke halaman utama | |
-| O16 | Pintasan zoom Ctrl+/− dan F11 saat fokus di penampil (spek 5.2 memintanya; belum diimplementasikan) | Belum didukung; catat apa yang terjadi (zoom mungkin tidak berubah, atau jendela tidak masuk layar penuh) | |
-| O17 | Tekan Esc saat fokus di penampil | Belum ada penerusan Esc dari penampil; catat apa yang terjadi di halaman perangkat dan di aplikasi | |
+| O16 | F11 saat fokus di penampil | Jendela masuk dan keluar layar penuh; penampil mengikuti | |
+| O17 | Tekan Esc saat fokus di penampil | Esc sampai ke halaman perangkat (tidak ditelan aplikasi) dan tidak menutup apa pun di aplikasi | |
 
 ## Pengisian hasil
 
