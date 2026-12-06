@@ -325,6 +325,7 @@ Jangan menandai hasil sebelum diuji di komputer Windows nyata dengan router uji 
 | N9 | Sembunyikan jendela ke tray | Tidak ada pemeriksaan maupun soket MNDP yang dibuka selama jendela tersembunyi | |
 | N10 | Selama semua skenario di atas, periksa DevTools (Network), log proses utama, dan galat yang tampil | Sandi router tidak tampil di mana pun; log proses utama bersih dari sandi | |
 | N11 | Buka Winbox (atau program lain yang memegang UDP 5678), lalu cabut kabel/matikan `www` router agar REST tak terjangkau, dan tekan "Periksa lagi" | Kartu menyatakan `not-found` dengan petunjuk bahwa pendengar MNDP tak bisa dibuka (port UDP 5678 mungkin dipakai program lain atau diblokir Windows Firewall). Tutup Winbox lalu tekan "Periksa lagi": pencarian berjalan normal | |
+| N12 | Pada router yang interface-nya punya alamat IPv4 kedua (secondary), dengarkan MNDP sampai selesai dengan REST tak terjangkau | Paket MNDP dapat datang dari alamat sumber UDP yang berbeda dari IPv4 di TLV; paket itu dibuang filter sumber (keputusan pemilik 2026-12-06, lihat spek 5a bagian 8) sehingga kartu dapat menyatakan `not-found`. Catat apa yang terlihat untuk pemilik (apakah router ditemukan atau tidak) | |
 
 ## Pengisian hasil
 
