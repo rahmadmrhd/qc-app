@@ -9,9 +9,13 @@ export const DEFAULT_SERVER_URL = 'https://qc.rhd.my.id';
 export interface Settings {
   /** Alamat server QC (hanya origin, tanpa garis miring akhir). */
   serverUrl: string;
+  /** MAC adapter Ethernet QC yang dipilih operator (`AA-BB-CC-DD-EE-FF`), atau null bila belum dipilih. */
+  ethernetAdapterMac: string | null;
 }
 
-const DEFAULTS: Settings = { serverUrl: DEFAULT_SERVER_URL };
+const DEFAULTS: Settings = { serverUrl: DEFAULT_SERVER_URL, ethernetAdapterMac: null };
+
+const ADAPTER_MAC = /^[0-9A-F]{2}(-[0-9A-F]{2}){5}$/;
 
 const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1']);
 
@@ -44,6 +48,8 @@ function sanitize(value: unknown): Settings {
     // Bidang lama `packageDir` (folder paket lokal, dibuang saat Country Lock memakai bundel server) diabaikan.
     // Nilai tak sah = bawaan.
     result.serverUrl = normalizeServerUrl(record.serverUrl) ?? DEFAULT_SERVER_URL;
+    const mac = record.ethernetAdapterMac;
+    result.ethernetAdapterMac = typeof mac === 'string' && ADAPTER_MAC.test(mac) ? mac : null;
   }
   return result;
 }

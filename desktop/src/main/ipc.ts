@@ -16,6 +16,8 @@ import {
   type InjectProgressDto,
   type InjectRequest,
   type InjectResult,
+  type NetworkApplyResponse,
+  type NetworkStatus,
   type PingResult,
   type RouterInfoResult,
   type UpdateNowResult,
@@ -33,6 +35,7 @@ import type { BundleSync } from './bundle/bundle-sync';
 import { createInjectRunner } from './inject-runner';
 import { IpcError, parseArgs, sanitizeProgress } from './ipc-support';
 import { MULTI_CHANNEL_KEYS, type MultiHost } from './multi/host';
+import type { NetworkService } from './network/service';
 import type { HostKey, HostKeyOptions } from './ssh/host-key';
 import type { InjectOptions, InjectOutcome } from './ssh/inject-session';
 import type { DraftStore } from './store/draft-store';
@@ -63,6 +66,14 @@ export interface IpcDeps {
   draft: DraftStore;
   /** Host mode Multi-Device (jembatan v9); argumen kanal `multi*` sudah divalidasi di sini sebelum sampai ke host. */
   multi: MultiHost;
+  /**
+   * Layanan jaringan komputer (jembatan v14). `heldReason()` juga menjadi gerbang `injectRun`: keadaannya hidup di proses
+   * utama, jadi penegakannya di sini, bukan hanya di renderer.
+   */
+  network: Pick<
+    NetworkService,
+    'status' | 'check' | 'apply' | 'setAdapter' | 'bypass' | 'heldReason'
+  >;
   /** Login desktop (token hanya di proses utama; renderer hanya menerima `AuthStatus`). */
   auth: { status(): AuthStatus; start(): Promise<void>; logout(): void };
   /**
@@ -168,6 +179,33 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
     return deps.bundleSync.status();
   });
 
+  // Jaringan komputer (jembatan v14). `apply` membawa fix, adapter, dan alamat yang dikonfirmasi operator; ditolak (stale) bila salah satunya tak sama dengan
+  // keadaan segar.
+  handle(BRIDGE_CHANNELS.networkStatus, async (_event, ...args): Promise<NetworkStatus> => {
+    parseArgs(BRIDGE_ARGS.networkStatus, args);
+    return deps.network.status();
+  });
+
+  handle(BRIDGE_CHANNELS.networkCheck, async (_event, ...args): Promise<NetworkStatus> => {
+    parseArgs(BRIDGE_ARGS.networkCheck, args);
+    return deps.network.check();
+  });
+
+  handle(BRIDGE_CHANNELS.networkApply, async (_event, ...args): Promise<NetworkApplyResponse> => {
+    const [confirmed] = parseArgs(BRIDGE_ARGS.networkApply, args);
+    return deps.network.apply(confirmed);
+  });
+
+  handle(BRIDGE_CHANNELS.networkSetAdapter, async (_event, ...args): Promise<NetworkStatus> => {
+    const [mac] = parseArgs(BRIDGE_ARGS.networkSetAdapter, args);
+    return deps.network.setAdapter(mac);
+  });
+
+  handle(BRIDGE_CHANNELS.networkBypass, async (_event, ...args): Promise<NetworkStatus> => {
+    parseArgs(BRIDGE_ARGS.networkBypass, args);
+    return deps.network.bypass();
+  });
+
   handle(BRIDGE_CHANNELS.devicePing, async (_event, ...args): Promise<PingResult> => {
     const [host] = parseArgs(BRIDGE_ARGS.devicePing, args);
     return deps.ping(host, PING_TIMEOUT_MS);
@@ -189,6 +227,9 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
 
   handle(BRIDGE_CHANNELS.injectRun, async (_event, ...args) => {
     const [req] = parseArgs(BRIDGE_ARGS.injectRun, args);
+    // Gerbang tunggal jaringan komputer: alasan penahan (sudah memperhitungkan pintasan) sampai ke renderer apa adanya.
+    const networkHold = deps.network.heldReason();
+    if (networkHold !== null) throw new IpcError(networkHold);
     // Saling-kecualikan dengan Multi (L4.2): router yang sama tidak boleh dipakai dua mode sekaligus.
     if (deps.multi.isInjecting()) {
       // Multi yang sudah dihentikan tak bisa "dihentikan" lagi: yang tersisa sesi inject yang belum tertutup.
@@ -309,6 +350,11 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
   for (const key of MULTI_CHANNEL_KEYS) {
     handle(BRIDGE_CHANNELS[key], async (_event, ...args) => {
       const parsed = parseArgs(BRIDGE_ARGS[key], args);
+      // Memulai batch ditolak selama jaringan menahan (spek §5.5); Hentikan dan kanal lain tetap jalan.
+      if (key === 'multiStart') {
+        const networkHold = deps.network.heldReason();
+        if (networkHold !== null) throw new IpcError(networkHold);
+      }
       return deps.multi.handle(key, parsed as unknown[]);
     });
   }

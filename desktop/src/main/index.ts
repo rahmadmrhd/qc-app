@@ -17,6 +17,7 @@ import {
   CATALOG_CHANGE_EVENT,
   INJECT_PROGRESS_EVENT,
   MULTI_CHANGE_EVENT,
+  NETWORK_CHANGE_EVENT,
   UI_UPDATE_READY_EVENT,
 } from '@countrylock/bridge-channels';
 import {
@@ -55,6 +56,9 @@ import { type IpcHandle, registerIpc } from './ipc';
 import { forwardBundleHold } from './multi/bundle-hold-forward';
 import { createMultiHost } from './multi/host';
 import { createMultiPorts } from './multi/ports';
+import { applyIp } from './network/apply';
+import { readNetwork } from './network/read';
+import { createNetworkService, type NetworkService } from './network/service';
 import {
   createTrayController,
   notificationsSupported,
@@ -528,6 +532,10 @@ function runApp(): void {
     const holdMulti = forwardBundleHold({
       setBundleHold: (reason) => multiHost.setBundleHold(reason),
     });
+    // Layanan jaringan komputer (fase 3) dibuat setelah host Multi; sebelum itu pergantian bundel tak perlu diteruskan
+    // karena layanan membaca bundel aktif dari `expected()` dan memeriksa saat `start()`.
+    let network: NetworkService | null = null;
+    let lastActiveBundle: number | null | undefined;
     const clSync = createBundleSync({
       serverUrl: () => settings.get().serverUrl,
       token: CATALOG_TOKEN,
@@ -536,6 +544,11 @@ function runApp(): void {
       fetchImpl: net.fetch as typeof fetch,
       onStatus: (status) => {
         holdMulti(status);
+        // Bundel aktif berganti: IP komputer dan router yang diharapkan ikut berganti.
+        if (status.activeNumber !== lastActiveBundle) {
+          lastActiveBundle = status.activeNumber;
+          network?.bundleChanged();
+        }
         if (mainWindow && !mainWindow.isDestroyed()) {
           mainWindow.webContents.send(BUNDLE_CHANGE_EVENT, status);
         }
@@ -561,10 +574,39 @@ function runApp(): void {
       },
       isSingleInjecting: () => ipcHandle?.isSingleInjecting() ?? false,
       isParallelTipe: (itemId, batch) => isParallelTipe(catalogStore, itemId, batch),
+      excludeIp: () => clBundles.peek()?.settings.network.computerIp ?? '',
       openExternal: (url) => shell.openExternal(url),
       // Muat ulang halaman yang tertunda selama Multi sibuk dilepas saat Multi berhenti sibuk.
       onIdle: () => gate.notifyIdle(),
       onStopped: promoteIdleBundle,
+    });
+
+    // Jaringan komputer: angka yang diharapkan dari bundel aktif; keadaan penahannya diteruskan ke mesin Multi, dan gerbang
+    // `injectRun` membaca layanan yang sama (ipc.ts).
+    const networkService = createNetworkService({
+      readNetwork: () => readNetwork(),
+      applyIp,
+      ping: async (host) => (await pingOnce(host, 1000)).ok,
+      settings,
+      expected: () => {
+        const bundle = clBundles.peek()?.settings;
+        return bundle
+          ? {
+              computerIp: bundle.network.computerIp,
+              prefixLength: bundle.network.prefixLength,
+              routerIp: bundle.router.ip,
+            }
+          : null;
+      },
+      now: () => Date.now(),
+    });
+    network = networkService;
+    multiHost.setNetworkHold(networkService.heldReason());
+    networkService.onChange((status) => {
+      multiHost.setNetworkHold(status.held);
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send(NETWORK_CHANGE_EVENT, status);
+      }
     });
 
     // Pengendali pembaruan (diisi `startAppUpdate`, sesudah registerIpc): kanal `app.update` memakainya; null = tak aktif
@@ -575,6 +617,7 @@ function runApp(): void {
       bundles: clBundles,
       bundleSync: clSync,
       multi: multiHost,
+      network: networkService,
       ping: pingOnce,
       readDeviceInfo,
       readRouterInfo,
@@ -740,6 +783,7 @@ function runApp(): void {
       quitting = true;
     });
     app.on('will-quit', () => {
+      networkService.stop();
       stream.stop();
       tray.destroy();
       flow.dispose();
@@ -750,6 +794,9 @@ function runApp(): void {
       multiEvents.close();
     });
     syncBackground();
+    // Pemeriksaan jaringan komputer dimulai di urutan start-up, setelah semuanya terpasang (jembatan, jendela, bundel);
+    // bukan di `emitAuth`, yang jalan tiap status login berubah.
+    networkService.start();
 
     // Pemulihan UI: muat berhasil mereset hitungan; dua kegagalan berturut-turut kembali ke bundel
     // sebelumnya lalu ke UI dasar (dan memuat ulang).

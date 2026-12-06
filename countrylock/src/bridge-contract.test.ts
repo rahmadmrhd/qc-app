@@ -24,6 +24,8 @@ import {
   MIN_BRIDGE_VERSION,
   MULTI_BRIDGE_VERSION,
   MULTI_CHANGE_EVENT,
+  NETWORK_BRIDGE_VERSION,
+  NETWORK_CHANGE_EVENT,
   NOTIFICATIONS_BRIDGE_VERSION,
   NOTIFICATIONS_CHANGE_EVENT,
   PENDING_TARGET_BRIDGE_VERSION,
@@ -183,7 +185,9 @@ describe('PendingEntrySchema dan SerialArgSchema', () => {
 
 describe('konstanta jembatan', () => {
   test('versi, dan semua nama kanal berpola qc:<grup>:<aksi> serta unik', () => {
-    expect(BRIDGE_VERSION).toBe(13);
+    expect(BRIDGE_VERSION).toBe(14);
+    expect(NETWORK_BRIDGE_VERSION).toBe(14);
+    expect(UI_MIN_BRIDGE_VERSION).toBe(12);
     expect(BUNDLE_BRIDGE_VERSION).toBe(12);
     expect(AUTH_ERROR_BRIDGE_VERSION).toBe(11);
     expect(APP_BRIDGE_VERSION).toBe(10);
@@ -205,6 +209,7 @@ describe('konstanta jembatan', () => {
       NOTIFICATIONS_CHANGE_EVENT,
       CATALOG_CHANGE_EVENT,
       MULTI_CHANGE_EVENT,
+      NETWORK_CHANGE_EVENT,
     ]) {
       expect(channel).toMatch(/^qc:[a-z]+:[A-Za-z]+$/);
     }
@@ -360,6 +365,12 @@ describe('kanal multi (jembatan v9)', () => {
     expect(parse('')).toBe(false);
     expect(parse('x'.repeat(101))).toBe(false);
     expect(parse(5)).toBe(false);
+  });
+
+  test('multiStart: excludeIp opsional (diterima dan diabaikan; UI baru tidak mengirimnya)', () => {
+    const { excludeIp: _omit, ...without } = validCfg;
+    expect(BRIDGE_ARGS.multiStart.safeParse([without]).success).toBe(true);
+    expect(BRIDGE_ARGS.multiStart.safeParse([{ ...without, lain: 1 }]).success).toBe(false);
   });
 
   test('multiStart: contoh sah diterima (excludeIp boleh kosong)', () => {
@@ -555,5 +566,100 @@ describe('kanal bundle (jembatan v12)', () => {
       expect(keys).not.toContain(gone);
       expect(gone in BRIDGE_ARGS).toBe(false);
     }
+  });
+});
+
+describe('kanal network (jembatan v14)', () => {
+  const keys = [
+    'networkStatus',
+    'networkCheck',
+    'networkApply',
+    'networkSetAdapter',
+    'networkBypass',
+  ] as const;
+
+  test('lima kanal qc:network:*, unik, dengan skema argumen; peristiwa qc:network:changed', () => {
+    for (const key of keys) {
+      expect(BRIDGE_CHANNELS[key]).toMatch(/^qc:network:[A-Za-z]+$/);
+      expect(key in BRIDGE_ARGS).toBe(true);
+    }
+    expect(NETWORK_CHANGE_EVENT).toBe('qc:network:changed');
+    expect(Object.keys(BRIDGE_CHANNELS).filter((k) => k.startsWith('network'))).toHaveLength(5);
+  });
+
+  test('status, check, apply, dan bypass tanpa argumen; argumen berlebih ditolak', () => {
+    for (const key of ['networkStatus', 'networkCheck', 'networkBypass'] as const) {
+      expect(BRIDGE_ARGS[key].safeParse([]).success).toBe(true);
+      expect(BRIDGE_ARGS[key].safeParse(['x']).success).toBe(false);
+      expect(BRIDGE_ARGS[key].safeParse([{ ip: '1.2.3.4' }]).success).toBe(false);
+    }
+  });
+
+  test('networkApply membawa SATU objek ketat {fix, adapterMac, computerIp} yang dikonfirmasi operator (keputusan 36)', () => {
+    const ok = {
+      fix: 'disable-dhcp',
+      adapterMac: 'AA-BB-CC-00-00-01',
+      computerIp: '10.3.1.50',
+      prefixLength: 24,
+    };
+    const parse = (...args: unknown[]) => BRIDGE_ARGS.networkApply.safeParse(args).success;
+    expect(parse(ok)).toBe(true);
+    for (const fix of ['add', 'fix-prefix', 'disable-dhcp'])
+      expect(parse({ ...ok, fix })).toBe(true);
+    // Tanpa argumen, string polos (bentuk lama), atau argumen berlebih.
+    expect(parse()).toBe(false);
+    expect(parse('add')).toBe(false);
+    expect(parse(ok, ok)).toBe(false);
+    expect(parse(ok, 'x')).toBe(false);
+    // Objek tak lengkap atau berlebih.
+    for (const key of ['fix', 'adapterMac', 'computerIp', 'prefixLength']) {
+      const rest: Record<string, unknown> = { ...ok };
+      delete rest[key];
+      expect(parse(rest)).toBe(false);
+    }
+    expect(parse({ ...ok, lain: 1 })).toBe(false);
+    expect(parse({ ...ok, mode: 'dhcp-add' })).toBe(false);
+    // Nilai tak sah.
+    for (const fix of ['', 'dhcp-add', 'ADD', null, 1]) expect(parse({ ...ok, fix })).toBe(false);
+    for (const adapterMac of [
+      'aa-bb-cc-00-00-01',
+      'AA:BB:CC:00:00:01',
+      'zz',
+      '',
+      null,
+      "AA-BB-CC-00-00-0'",
+    ]) {
+      expect(parse({ ...ok, adapterMac })).toBe(false);
+    }
+    // Keputusan 37: prefixLength bilangan bulat 1-32.
+    for (const prefixLength of [1, 8, 16, 24, 32])
+      expect(parse({ ...ok, prefixLength })).toBe(true);
+    for (const prefixLength of [0, 33, -1, 24.5, '24', null, undefined, Number.NaN, {}]) {
+      expect(parse({ ...ok, prefixLength })).toBe(false);
+    }
+    for (const computerIp of ['10.3.1', '10.3.1.50; calc', 'host.local', '', '01.2.3.4', null]) {
+      expect(parse({ ...ok, computerIp })).toBe(false);
+    }
+  });
+
+  test('networkSetAdapter menerima MAC bentuk Windows atau null dan menolak sisanya', () => {
+    const parse = (v: unknown) => BRIDGE_ARGS.networkSetAdapter.safeParse([v]).success;
+    expect(parse('AA-BB-CC-00-00-01')).toBe(true);
+    expect(parse(null)).toBe(true);
+    for (const bad of [
+      'aa-bb-cc-00-00-01',
+      'AA:BB:CC:00:00:01',
+      'AA-BB-CC-00-00',
+      'ZZ-BB-CC-00-00-01',
+      '',
+      'AA-BB-CC-00-00-01; calc',
+      42,
+      undefined,
+      {},
+    ]) {
+      expect(parse(bad)).toBe(false);
+    }
+    expect(BRIDGE_ARGS.networkSetAdapter.safeParse([]).success).toBe(false);
+    expect(BRIDGE_ARGS.networkSetAdapter.safeParse(['AA-BB-CC-00-00-01', 1]).success).toBe(false);
   });
 });

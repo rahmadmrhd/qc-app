@@ -5,6 +5,7 @@ import { resetBundleSyncStore, startBundleSyncWatch } from '@/app/bundle-sync-st
 import { BundleSyncChip } from '@/app/shell/bundle-sync-chip';
 import { createFakeBridge, type FakeBridge } from '../fake-bridge';
 import { useBundle } from '../use-bundle';
+import { useNetwork } from '../use-network';
 import { BundleSyncDialog } from './bundle-sync-dialog';
 
 const DOWNLOAD = {
@@ -15,10 +16,11 @@ const DOWNLOAD = {
 
 function Harness({ bridge }: { bridge: FakeBridge }) {
   const { status } = useBundle(bridge);
+  const network = useNetwork(bridge);
   return (
     <>
       <BundleSyncChip />
-      <BundleSyncDialog status={status} />
+      <BundleSyncDialog status={status} network={network.status} />
     </>
   );
 }
@@ -72,6 +74,30 @@ describe('BundleSyncDialog', () => {
     expect(screen.queryByRole('progressbar')).toBeNull();
     await userEvent.click(screen.getByRole('button', { name: 'Tutup' }));
     await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+  });
+
+  test('hasil memuat satu baris jaringan hanya bila jaringan belum sesuai', async () => {
+    const NET = 'Alamat 10.3.1.50/24 belum ada di adapter Ethernet.';
+    bridge.emitNetwork({
+      held: NET,
+      verdict: { ...bridge.networkState.verdict, kind: 'needs-fix', message: NET },
+    });
+    render(<Harness bridge={bridge} />);
+    act(() => bridge.emitBundle(DOWNLOAD));
+    await screen.findByRole('alertdialog');
+    expect(screen.queryByText(/Jaringan komputer:/)).toBeNull();
+    act(() => bridge.emitBundle({ state: 'ok', phase: null, progress: null, activeNumber: 2 }));
+    const dialog = await screen.findByRole('alertdialog', { name: 'Sinkron selesai' });
+    expect(dialog).toHaveTextContent(`Jaringan komputer: ${NET}`);
+  });
+
+  test('jaringan sesuai: hasil tanpa baris jaringan', async () => {
+    render(<Harness bridge={bridge} />);
+    act(() => bridge.emitBundle(DOWNLOAD));
+    await screen.findByRole('alertdialog');
+    act(() => bridge.emitBundle({ state: 'ok', phase: null, progress: null, activeNumber: 2 }));
+    const dialog = await screen.findByRole('alertdialog', { name: 'Sinkron selesai' });
+    expect(dialog).not.toHaveTextContent('Jaringan komputer:');
   });
 
   test('hasil menyebut bundel yang menunggu inject selesai', async () => {

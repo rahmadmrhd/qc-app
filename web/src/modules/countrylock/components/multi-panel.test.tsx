@@ -305,11 +305,11 @@ describe('form Multi', () => {
   test('Mulai mengirim konfigurasi batch (Tipe, BU, Lokasi) lalu mengunci field dan tombol mode', async () => {
     const bridge = await openMulti();
     await startMulti(bridge);
+    expect(callsOf(bridge, 'start')[0]?.args[0]).not.toHaveProperty('excludeIp');
     expect(callsOf(bridge, 'start')[0]?.args[0]).toEqual({
       brandId: FAKE_UBIQUITI_BRAND_ID,
       firmwareCode: 'XW',
       concurrency: 4,
-      excludeIp: '',
       autoInject: false,
       target: {
         itemId: 'i-ubnt',
@@ -323,7 +323,7 @@ describe('form Multi', () => {
     for (const name of ['Tipe', 'Firmware', 'Business Unit', 'Lokasi']) {
       expect(screen.getByRole('combobox', { name })).toBeDisabled();
     }
-    expect(screen.getByRole('textbox', { name: 'Exclude IP' })).toBeDisabled();
+    expect(screen.queryByRole('textbox', { name: 'Exclude IP' })).toBeNull();
     const single = screen.getByRole('button', { name: 'Tunggal' });
     expect(single).toBeDisabled();
     expect(screen.getByText(/Hentikan Multi dulu/)).toBeInTheDocument();
@@ -347,24 +347,22 @@ describe('form Multi', () => {
     });
   });
 
-  test('Concurrent dan Exclude IP diingat di localStorage dan dipulihkan', async () => {
+  test('Concurrent diingat di localStorage dan dipulihkan; tanpa IP dikecualikan', async () => {
     await openMulti();
     const concurrent = screen.getByRole('spinbutton', { name: 'Concurrent' });
     await userEvent.clear(concurrent);
     await userEvent.type(concurrent, '12');
-    await userEvent.type(screen.getByRole('textbox', { name: 'Exclude IP' }), '192.168.88.1');
     expect(JSON.parse(localStorage.getItem('qc.countrylock.multi') ?? 'null')).toEqual({
       concurrency: 12,
-      excludeIp: '192.168.88.1',
     });
     // Render ulang (jendela dimuat ulang): nilai dipulihkan.
     cleanup();
     await openMulti();
     expect(screen.getByRole('spinbutton', { name: 'Concurrent' })).toHaveValue(12);
-    expect(screen.getByRole('textbox', { name: 'Exclude IP' })).toHaveValue('192.168.88.1');
+    expect(screen.queryByRole('textbox', { name: 'Exclude IP' })).toBeNull();
   });
 
-  test('Concurrent di luar 1 sampai 32 dan Exclude IP bukan IPv4 menahan Mulai', async () => {
+  test('Concurrent di luar 1 sampai 32 menahan Mulai', async () => {
     await openMulti();
     await fillForm();
     const start = screen.getByRole('button', { name: 'Mulai' });
@@ -377,9 +375,6 @@ describe('form Multi', () => {
     await userEvent.clear(concurrent);
     await userEvent.type(concurrent, '32');
     expect(start).toBeEnabled();
-    await userEvent.type(screen.getByRole('textbox', { name: 'Exclude IP' }), 'router');
-    expect(start).toBeDisabled();
-    expect(screen.getByText(/Exclude IP harus alamat IPv4 atau kosong/)).toBeInTheDocument();
   });
 
   test('Concurrent diubah saat berjalan langsung dikirim ke mesin', async () => {
@@ -510,6 +505,42 @@ describe('Multi dikunci selama bundel diunduh', () => {
     await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
     expect(screen.getByRole('button', { name: 'Mulai' })).toBeDisabled();
     expect(screen.getByText(`Inject ditahan: ${HOLD}`)).toBeInTheDocument();
+  });
+});
+
+describe('Multi dikunci selama jaringan komputer belum sesuai', () => {
+  const NET =
+    'Kabel Ethernet di adapter Ethernet tidak tersambung. Sambungkan kabel ke router lalu periksa lagi.';
+
+  test('Mulai nonaktif dengan alasan jaringan; aktif lagi setelah jaringan sesuai', async () => {
+    const bridge = await openMulti();
+    await fillForm();
+    expect(screen.getByRole('button', { name: 'Mulai' })).toBeEnabled();
+    act(() =>
+      bridge.emitNetwork({
+        held: NET,
+        verdict: { ...bridge.networkState.verdict, kind: 'cable', message: NET },
+      }),
+    );
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Mulai' })).toBeDisabled());
+    expect(screen.getByText(`Inject ditahan: ${NET}`)).toBeInTheDocument();
+    act(() => bridge.emitNetwork({ held: null }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Mulai' })).toBeEnabled());
+  });
+
+  test('batch berjalan: renderer tak mendorong alasan jaringan (mesin memantaunya sendiri)', async () => {
+    const bridge = await openMulti();
+    await startMulti(bridge);
+    act(() => bridge.emitNetwork({ held: NET }));
+    act(() => bridge.emitMulti({ blockedReason: NET }));
+    expect(await screen.findByText(`Inject ditahan: ${NET}`)).toBeInTheDocument();
+    expect(callsOf(bridge, 'setBlocked').some((call) => call.args[0] === NET)).toBe(false);
+    expect(screen.getByRole('button', { name: 'Hentikan' })).toBeEnabled();
+  });
+
+  test('field IP dikecualikan tidak ada lagi', async () => {
+    await openMulti();
+    expect(screen.queryByRole('textbox', { name: 'Exclude IP' })).toBeNull();
   });
 });
 

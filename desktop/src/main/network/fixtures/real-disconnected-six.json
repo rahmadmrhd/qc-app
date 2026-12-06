@@ -1,0 +1,41 @@
+{
+  "adapters": [
+    {
+      "name": "Wi-Fi",
+      "mac": "AA-BB-CC-00-00-02",
+      "index": 5,
+      "status": "Up",
+      "hardware": true,
+      "mediaType": "Native 802.11",
+      "carriesDefaultRoute": true,
+      "addresses": [{ "ip": "192.168.1.20", "prefixLength": 24, "state": 4 }]
+    },
+    {
+      "name": "Ethernet",
+      "mac": "AA-BB-CC-00-00-01",
+      "index": 12,
+      "status": "Disconnected",
+      "hardware": true,
+      "mediaType": "802.3",
+      "carriesDefaultRoute": false,
+      "addresses": [
+        { "ip": "192.168.88.10", "prefixLength": 24, "state": 3 },
+        { "ip": "192.168.1.5", "prefixLength": 24, "state": 3 },
+        { "ip": "10.0.0.5", "prefixLength": 8, "state": 3 },
+        { "ip": "172.16.0.5", "prefixLength": 16, "state": 3 },
+        { "ip": "10.3.1.50", "prefixLength": 24, "state": 3 },
+        { "ip": "10.9.9.9", "prefixLength": 24, "state": 3 }
+      ]
+    },
+    {
+      "name": "vEthernet (Default Switch)",
+      "mac": "AA-BB-CC-00-00-03",
+      "index": 20,
+      "status": "Up",
+      "hardware": false,
+      "mediaType": "802.3",
+      "carriesDefaultRoute": false,
+      "addresses": [{ "ip": "172.20.0.1", "prefixLength": 20, "state": 4 }]
+    }
+  ]
+}

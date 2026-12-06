@@ -52,6 +52,11 @@ export interface MultiHostDeps {
   isParallelTipe(itemId: string, batch: ParallelBatch): boolean;
   openExternal(url: string): Promise<void>;
   /**
+   * IP komputer operator menurut bundel aktif (`network.computerIp`), atau string kosong bila tak ada bundel. Lease dengan IP
+   * ini dikecualikan dari perangkat Multi; renderer tak lagi mengirim IP dikecualikan (diabaikan bila masih dikirim).
+   */
+  excludeIp(): string;
+  /**
    * Dipanggil saat Multi berhenti sibuk (tak ada perangkat `queued`/`injecting`), dan lagi saat sesi inject yang
    * tertinggal akhirnya tertutup; melepas pemuatan halaman tertunda.
    */
@@ -77,6 +82,11 @@ export interface MultiHost {
    * sama dengan `multiSetBlocked` milik renderer; dilepas oleh status sinkron, bukan oleh renderer.
    */
   setBundleHold(reason: string | null): void;
+  /**
+   * Alasan inject ditahan karena jaringan komputer belum sesuai bundel, atau `null`. Sumber ketiga pada penahan yang sama,
+   * dilepas oleh layanan jaringan (bukan renderer): alasan hilang sendiri begitu verdict `ok` atau tanpa bundel.
+   */
+  setNetworkHold(reason: string | null): void;
   dispose(): void;
 }
 
@@ -144,7 +154,8 @@ export function createMultiHost(deps: MultiHostDeps): MultiHost {
     firmwareCode: string;
     brandId?: string;
     concurrency: number;
-    excludeIp: string;
+    /** Diabaikan: diisi dari bundel (`deps.excludeIp`). */
+    excludeIp?: string;
     autoInject: boolean;
     target: Parameters<typeof engine.start>[0]['target'];
   }): Promise<void> {
@@ -168,6 +179,8 @@ export function createMultiHost(deps: MultiHostDeps): MultiHost {
     }
     engine.start({
       ...cfg,
+      // Bundel adalah sumber tunggal: yang dikirim renderer (UI lama) tak dipakai.
+      excludeIp: deps.excludeIp(),
       parallel,
       // Setiap inject memakai profil yang sama dengan kredensial dasar batch ini.
       brandId: profile.brandId,
@@ -242,6 +255,9 @@ export function createMultiHost(deps: MultiHostDeps): MultiHost {
     isInjecting: () => engine.isBusy() || busy(engine.snapshot()),
     setBundleHold(reason) {
       if (!disposed) engine.setHold(reason);
+    },
+    setNetworkHold(reason) {
+      if (!disposed) engine.setNetworkHold(reason);
     },
     dispose() {
       if (disposed) return;

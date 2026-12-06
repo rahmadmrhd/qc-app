@@ -747,3 +747,87 @@ describe('engine: penahan dengan dua sumber (draft dan unduhan bundel)', () => {
     await engine.stop();
   });
 });
+
+describe('engine: penahan jaringan komputer (sumber ketiga)', () => {
+  const NET = 'Kabel Ethernet tidak tersambung';
+  const HOLD = 'Bundel sedang diunduh';
+
+  test('menahan inject baru dan melepasnya saat null', async () => {
+    const { f, engine } = await withReady(2);
+    engine.setBlocked(null);
+    engine.setNetworkHold(NET);
+    expect(engine.snapshot().blockedReason).toBe(NET);
+    engine.injectAll();
+    await f.advance(0);
+    expect(pendingInjects(f)).toHaveLength(0);
+    expect(engine.snapshot().message).toContain(NET);
+    engine.setNetworkHold(null);
+    expect(engine.snapshot().blockedReason).toBeNull();
+    engine.injectAll();
+    await f.advance(0);
+    expect(pendingInjects(f)).toHaveLength(2);
+    await engine.stop();
+  });
+
+  test('alasan yang sama dua kali = diam: tidak menyentuh antrean atau pesan', async () => {
+    const { f, engine } = await withReady(2);
+    engine.stopQueue();
+    engine.injectDevice(MAC1);
+    engine.setNetworkHold(null);
+    expect(engine.snapshot().message).toBe('Antrian sedang dihentikan operator');
+    engine.setNetworkHold(NET);
+    const emitted = engine.snapshot().message;
+    engine.setNetworkHold(NET);
+    expect(engine.snapshot().message).toBe(emitted);
+    await f.advance(0);
+    await engine.stop();
+  });
+
+  test('prioritas: unduhan bundel > jaringan > draft', async () => {
+    const { engine } = await withReady(1);
+    engine.setBlocked('Draft penuh');
+    expect(engine.snapshot().blockedReason).toBe('Draft penuh');
+    engine.setNetworkHold(NET);
+    expect(engine.snapshot().blockedReason).toBe(NET);
+    engine.setHold(HOLD);
+    expect(engine.snapshot().blockedReason).toBe(HOLD);
+    engine.setHold(null);
+    expect(engine.snapshot().blockedReason).toBe(NET);
+    engine.setNetworkHold(null);
+    expect(engine.snapshot().blockedReason).toBe('Draft penuh');
+    await engine.stop();
+  });
+
+  test('inject yang berjalan selesai; antrean tertahan kembali ready dan lanjut setelah dilepas', async () => {
+    const { f, engine } = await withReady(3, { concurrency: 1, autoInject: false });
+    engine.injectAll();
+    await f.advance(0);
+    expect(engine.snapshot().counts).toMatchObject({ injecting: 1, queued: 2 });
+    engine.setNetworkHold(NET);
+    expect(statusOf(engine, MAC2)).toBe('ready');
+    expect(statusOf(engine, MAC1)).toBe('injecting');
+    f.finishInject(IP1);
+    await f.advance(0);
+    expect(statusOf(engine, MAC1)).toBe('success');
+    engine.setAutoInject(true);
+    await f.advance(0);
+    expect(pendingInjects(f)).toHaveLength(0);
+    engine.setNetworkHold(null);
+    await f.advance(0);
+    expect(pendingInjects(f)).toHaveLength(1);
+    await engine.stop();
+  });
+
+  test('alasan yang sudah ada sebelum batch dimulai tetap berlaku untuk batch itu', async () => {
+    const { f, engine } = setup();
+    f.state.leases = [{ ip: IP1, mac: MAC1 }];
+    engine.setNetworkHold(NET);
+    engine.start(cfg({ autoInject: true }));
+    await f.advance(0);
+    expect(statusOf(engine, MAC1)).toBe('ready');
+    engine.setNetworkHold(null);
+    await f.advance(0);
+    expect(statusOf(engine, MAC1)).toBe('injecting');
+    await engine.stop();
+  });
+});

@@ -40,7 +40,7 @@ beforeEach(() => {
 
 const flow = () =>
   createLoginFlow({
-    settings: (): Settings => ({ serverUrl: SERVER }),
+    settings: (): Pick<Settings, 'serverUrl'> => ({ serverUrl: SERVER }),
     tokens,
     openExternal: async (url) => {
       opened.push(url);
@@ -239,7 +239,7 @@ describe('login lewat loopback', () => {
     const closed: number[] = [];
     let port = 50000;
     const f = createLoginFlow({
-      settings: (): Settings => ({ serverUrl: SERVER }),
+      settings: (): Pick<Settings, 'serverUrl'> => ({ serverUrl: SERVER }),
       tokens,
       openExternal: async (url) => {
         opened.push(url);
