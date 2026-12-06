@@ -77,12 +77,13 @@ export function buildAdminScript(a: ApplyArgs): string {
   const get = 'Get-NetIPAddress @a -AddressFamily IPv4';
   const set = 'Set-NetIPAddress @a -PrefixLength $n|Out-Null';
   const create = 'New-NetIPAddress @a -PrefixLength $n|Out-Null';
-  const dhcpOf =
-    '[string](Get-NetIPInterface -InterfaceIndex $i -AddressFamily IPv4 -ErrorAction SilentlyContinue).Dhcp';
+  // Pembaca status DHCP tunggal (dipakai untuk $was dan verifikasi rollback).
+  const dhcpFn =
+    'function Dh{[string](Get-NetIPInterface -InterfaceIndex $i -AddressFamily IPv4 -ErrorAction $sc).Dhcp}';
   // Rollback tunggal untuk semua jalur gagal: hapus alamat yang dibuat skrip ini ($new), lalu nyalakan DHCP bila skrip ini
   // yang mematikannya ($off) dan PERIKSA hasilnya: gagal menyala = kode keluar 6, bukan diam-diam (M1). Dipanggil dari
   // blok catch tunggal dan dari jalur Duplicate (kode 5).
-  const rollback = `function Rollback($c){if($new){Remove-NetIPAddress @a -Confirm:$false -ErrorAction SilentlyContinue};if($off){Set-NetIPInterface -InterfaceIndex $i -AddressFamily IPv4 -Dhcp Enabled -ErrorAction SilentlyContinue;if(${dhcpOf} -ne 'Enabled'){exit ${EXIT.dhcpNotRestored}}};exit $c}`;
+  const rollback = `function Rollback($c){if($new){Remove-NetIPAddress @a -Confirm:$false -ErrorAction $sc};if($fixed){Set-NetIPAddress @a -PrefixLength $old -ErrorAction $sc};if($off){Set-NetIPInterface -InterfaceIndex $i -AddressFamily IPv4 -Dhcp Enabled -ErrorAction $sc;if((Dh) -ne 'Enabled'){exit ${EXIT.dhcpNotRestored}}};exit $c}`;
   return [
     "$ErrorActionPreference='Stop'",
     // Modul jaringan dikunci ke System32 sebelum cmdlet apa pun (skrip ini berhak admin).
@@ -90,22 +91,29 @@ export function buildAdminScript(a: ApplyArgs): string {
     `$i=${a.interfaceIndex};$ip='${a.ip}';$n=${a.prefixLength};$m='${a.mac}';$f=${fix};$d=${dhcp}`,
     "if($ip -notmatch '^\\d{1,3}(\\.\\d{1,3}){3}$' -or $n -lt 1 -or $n -gt 32 -or $m -notmatch '^([0-9A-F]{2}-){5}[0-9A-F]{2}$'){exit 2}",
     // $off = DHCP dimatikan oleh skrip ini; $new = alamat dibuat oleh skrip ini.
-    '$off=$false;$new=$false;$a=@{InterfaceIndex=$i;IPAddress=$ip}',
+    "$off=$false;$new=$false;$fixed=$false;$sc='SilentlyContinue';$a=@{InterfaceIndex=$i;IPAddress=$ip}",
+    dhcpFn,
     rollback,
     'try{',
     'if((Get-NetAdapter -InterfaceIndex $i).MacAddress -ne $m){exit 3}',
-    `$o=${get} -ErrorAction SilentlyContinue`,
+    `$o=${get} -ErrorAction $sc`,
     '$old=0;if($o){$old=$o.PrefixLength}',
     // Mode dhcp-add (keputusan 34): adapter pembawa rute default TIDAK BOLEH diubah (syarat diperiksa ulang di sini, bukan
-    // hanya dari snapshot); DHCP baru dianggap dimatikan skrip ini bila tadinya Enabled; alamat bundel yang bukan Manual
+    // hanya dari snapshot); DHCP harus tadinya Enabled (kalau tidak: keadaan tak cocok); alamat bundel yang bukan Manual
     // (mis. dari lease) dihapus lalu dibuat ulang sebagai alamat Manual; alamat lain di adapter tidak disentuh.
-    `if($d){if(@(Get-NetRoute -InterfaceIndex $i -DestinationPrefix '0.0.0.0/0' -ErrorAction SilentlyContinue).Count -gt 0){exit 3}`,
-    `$was=${dhcpOf}`,
+    // Rute default dibaca dengan galat TERTANGKAP: tak ada rute (galat ObjectNotFound) aman; galat CIM lain = keadaan tak
+    // dapat dipastikan, jadi berhenti (exit 3) sebelum menyentuh adapter. Hanya membaca rute, tak pernah mengubahnya.
+    "if($d){$r=@(Get-NetRoute -InterfaceIndex $i -DestinationPrefix '0.0.0.0/0' -ErrorAction $sc -ErrorVariable re)",
+    "if($r.Count -gt 0 -or @($re|Where-Object{[string]$_.CategoryInfo.Category -ne 'ObjectNotFound'}).Count -gt 0){exit 3}",
+    '$was=Dh',
+    // DHCP harus terbaca Enabled; kosong/lain = keadaan tak cocok dengan verdict (exit 3). Penanda $off dipasang SEBELUM
+    // mematikan supaya rollback tetap menyalakan DHCP walau perintahnya gagal separuh jalan.
+    "if($was -ne 'Enabled'){exit 3}",
+    '$off=$true',
     'Set-NetIPInterface -InterfaceIndex $i -AddressFamily IPv4 -Dhcp Disabled',
-    "if($was -eq 'Enabled'){$off=$true}",
-    `$o=${get} -ErrorAction SilentlyContinue`,
+    `$o=${get} -ErrorAction $sc`,
     "if($o -and [string]$o.PrefixOrigin -ne 'Manual'){Remove-NetIPAddress @a -Confirm:$false;$o=$null}",
-    `if($o){if($o.PrefixLength -ne $n){${set}}}else{${create};$new=$true}}`,
+    `if($o){if($o.PrefixLength -ne $n){$fixed=$true;${set}}}else{${create};$new=$true}}`,
     `elseif($f){if(-not $o){exit 3};${set}}`,
     // Mode add idempoten: alamat sudah ada dengan awalan sama = sudah beres (keluar 0); awalan lain tidak ditimpa di sini.
     `else{if($o){if($o.PrefixLength -eq $n){exit 0}else{exit 4}}else{${create};$new=$true}}`,

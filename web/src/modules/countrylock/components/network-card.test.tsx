@@ -150,14 +150,70 @@ describe('NetworkCard: konfirmasi terikat ke tindakan (I2)', () => {
     expect(screen.getByRole('button', { name: 'Matikan DHCP dan perbaiki' })).toBeInTheDocument();
   });
 
-  test('fix hilang saat dialog terbuka: dialog menutup dan memberi tahu', async () => {
+  test('fix hilang saat dialog terbuka: dialog menutup; tak ada yang bisa diulang, jadi tak ada pesan', async () => {
     const apply = vi.fn(async () => undefined);
     const { rerender } = render(<NetworkCard network={network(withFix('add'), { apply })} />);
     await userEvent.click(screen.getByRole('button', { name: 'Perbaiki jaringan' }));
     await screen.findByRole('alertdialog');
     rerender(<NetworkCard network={network(withFix(null, 'ok'), { apply })} />);
     await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+    expect(screen.queryByText('Keadaan jaringan berubah, coba lagi.')).toBeNull();
+    expect(apply).not.toHaveBeenCalled();
+  });
+
+  async function raiseChangedNotice(apply: UseNetwork['apply'], check: UseNetwork['check']) {
+    const view = render(<NetworkCard network={network(withFix('add'), { apply, check })} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Perbaiki jaringan' }));
+    await screen.findByRole('alertdialog');
+    view.rerender(
+      <NetworkCard network={network(withFix('disable-dhcp', 'dhcp'), { apply, check })} />,
+    );
+    await screen.findByText('Keadaan jaringan berubah, coba lagi.');
+    return view;
+  }
+
+  test('pesan "berubah" tidak menempel: hilang saat Periksa lagi ditekan', async () => {
+    const check = vi.fn(async () => undefined);
+    await raiseChangedNotice(
+      vi.fn(async () => undefined),
+      check,
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Periksa lagi' }));
+    expect(check).toHaveBeenCalledOnce();
+    expect(screen.queryByText('Keadaan jaringan berubah, coba lagi.')).toBeNull();
+  });
+
+  test('pesan "berubah" hilang saat fix berikutnya muncul atau fix menjadi null; bertahan selama fix yang sama', async () => {
+    const apply = vi.fn(async () => undefined);
+    const check = vi.fn(async () => undefined);
+    const view = await raiseChangedNotice(apply, check);
+    // Status diperbarui dengan fix yang sama: pesan tetap.
+    view.rerender(
+      <NetworkCard
+        network={network({ ...withFix('disable-dhcp', 'dhcp'), checkedAt: 7 }, { apply, check })}
+      />,
+    );
     expect(screen.getByText('Keadaan jaringan berubah, coba lagi.')).toBeInTheDocument();
+    // Fix baru yang valid: pesan hilang.
+    view.rerender(<NetworkCard network={network(withFix('add'), { apply, check })} />);
+    await waitFor(() =>
+      expect(screen.queryByText('Keadaan jaringan berubah, coba lagi.')).toBeNull(),
+    );
+    // Dan tak muncul lagi saat fix kembali ke yang lama.
+    view.rerender(
+      <NetworkCard network={network(withFix('disable-dhcp', 'dhcp'), { apply, check })} />,
+    );
+    expect(screen.queryByText('Keadaan jaringan berubah, coba lagi.')).toBeNull();
+  });
+
+  test('pesan "berubah" hilang saat fix menjadi null', async () => {
+    const apply = vi.fn(async () => undefined);
+    const check = vi.fn(async () => undefined);
+    const view = await raiseChangedNotice(apply, check);
+    view.rerender(<NetworkCard network={network(withFix(null, 'ok'), { apply, check })} />);
+    await waitFor(() =>
+      expect(screen.queryByText('Keadaan jaringan berubah, coba lagi.')).toBeNull(),
+    );
   });
 
   test('hasil stale dari proses utama memakai pesan yang sama; dhcp-not-restored memberi langkah manual', () => {

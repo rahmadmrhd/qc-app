@@ -69,7 +69,8 @@ const shortMac = (mac: string): string => `…${mac.slice(-8)}`;
 export function NetworkCard({ network }: { network: UseNetwork }) {
   // Dialog konfirmasi membekukan fix dan teks rencananya saat dibuka: yang dikirim ke proses utama tepat yang dibaca operator.
   const [confirm, setConfirm] = useState<{ fix: NetworkFix; plan: string } | null>(null);
-  const [changed, setChanged] = useState(false);
+  // Pesan "keadaan berubah" hanya berlaku selama `fix` yang ada = fix saat pesan itu muncul (menyimpan fix itu).
+  const [notice, setNotice] = useState<NetworkFix | null>(null);
   const [confirmBypass, setConfirmBypass] = useState(false);
   const { status } = network;
   const currentFix = status?.verdict.fix ?? null;
@@ -77,9 +78,14 @@ export function NetworkCard({ network }: { network: UseNetwork }) {
   useEffect(() => {
     if (confirm !== null && currentFix !== confirm.fix) {
       setConfirm(null);
-      setChanged(true);
+      // Tak ada fix lagi = tak ada yang bisa diulang, jadi tanpa pesan.
+      setNotice(currentFix);
     }
   }, [confirm, currentFix]);
+  // Fix berikutnya (lain, atau hilang) menghapus pesan lama: pesan tak boleh menempel.
+  useEffect(() => {
+    if (notice !== null && currentFix !== notice) setNotice(null);
+  }, [notice, currentFix]);
   if (!network.supported || status === null || status.verdict.kind === 'no-bundle') return null;
 
   const { verdict } = status;
@@ -92,9 +98,12 @@ export function NetworkCard({ network }: { network: UseNetwork }) {
   const rawResult = applyResultMessage(network.applyResult);
   const reason = network.applyResult?.ok === false ? network.applyResult.reason : null;
   // Hasil gagal tetap terlihat walau tombol perbaikan sudah hilang bila isinya menyangkut keadaan atau DHCP.
+  // `stale`/`adapter-changed` hanya relevan selama masih ada tombol yang bisa dicoba lagi; kegagalan memulihkan DHCP selalu
+  // terlihat karena operator harus bertindak sendiri.
+  const changed = notice !== null && currentFix === notice;
   const resultMessage = changed
     ? STALE_MESSAGE
-    : canFix || reason === 'stale' || reason === 'dhcp-not-restored' || reason === 'adapter-changed'
+    : canFix || reason === 'dhcp-not-restored'
       ? rawResult
       : null;
   const color = COLOR_OF[verdict.kind] ?? 'warning';
@@ -177,7 +186,7 @@ export function NetworkCard({ network }: { network: UseNetwork }) {
               disabled={status.busy}
               onClick={() => {
                 if (verdict.fix === null) return;
-                setChanged(false);
+                setNotice(null);
                 setConfirm({ fix: verdict.fix, plan: status.planText ?? verdict.message });
               }}
             >
@@ -193,7 +202,10 @@ export function NetworkCard({ network }: { network: UseNetwork }) {
             variant="outline"
             color="primary"
             disabled={status.busy}
-            onClick={() => void network.check()}
+            onClick={() => {
+              setNotice(null);
+              void network.check();
+            }}
           >
             Periksa lagi
           </Button>

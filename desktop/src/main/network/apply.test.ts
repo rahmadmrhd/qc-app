@@ -225,25 +225,56 @@ describe('skrip', () => {
     expect(script.indexOf('$off=$false;$new=$false')).toBeLessThan(script.indexOf('try{' + NL));
   });
 
-  test('M3: $off hanya bila DHCP tadinya Enabled (dibaca SEBELUM dimatikan)', () => {
+  test('M3 (dikencangkan): DHCP yang tak terbaca Enabled = keadaan tak cocok (exit 3) SEBELUM dimatikan; $off dipasang sebelum Set', () => {
     const script = buildAdminScript(DHCP);
     const was = script.indexOf('$was=');
-    const disable = script.indexOf('-Dhcp Disabled');
+    const guard = script.indexOf("if($was -ne 'Enabled'){exit 3}");
     const mark = script.indexOf('$off=$true');
+    const disable = script.indexOf('-Dhcp Disabled');
     expect(was).toBeGreaterThanOrEqual(0);
-    expect(was).toBeLessThan(disable);
-    expect(disable).toBeLessThan(mark);
-    expect(lineOf(script, "if($was -eq 'Enabled')")).toContain('$off=$true');
+    expect(was).toBeLessThan(guard);
+    // Penanda dipasang tepat sebelum perintah mematikan, supaya rollback tetap menyalakan walau Set gagal separuh jalan.
+    expect(guard).toBeLessThan(mark);
+    expect(mark).toBeLessThan(disable);
+    // Tidak ada lagi penanda bersyarat yang bisa salah (mis. $was kosong).
+    expect(script).not.toContain("if($was -eq 'Enabled')");
   });
 
-  test('I1: adapter pembawa rute default ditolak di skrip (kode 3) SEBELUM DHCP dimatikan', () => {
+  test('I1: adapter pembawa rute default ditolak di skrip (kode 3) SEBELUM DHCP dimatikan, dan galat CIM nyata tidak dianggap "tak ada rute"', () => {
     const script = buildAdminScript(DHCP);
     const route = script.indexOf("Get-NetRoute -InterfaceIndex $i -DestinationPrefix '0.0.0.0/0'");
     const disable = script.indexOf('-Dhcp Disabled');
     expect(route).toBeGreaterThan(script.indexOf('.MacAddress -ne $m'));
     expect(route).toBeLessThan(disable);
-    const routeLine = lineOf(script, 'if($d){');
-    expect(routeLine).toContain('Count -gt 0){exit 3}');
+    const routeLine = lineOf(script, '$r=@(Get-NetRoute');
+    expect(routeLine).toContain('-ErrorVariable re');
+    expect(routeLine).not.toContain('Out-Null');
+    // Rute ada ATAU ada galat selain ObjectNotFound (CIM gagal dibaca) = exit 3, bukan lanjut.
+    const decision = lineOf(script, 'if($r.Count -gt 0');
+    expect(decision).toContain('.CategoryInfo.Category -ne');
+    expect(decision).toContain("'ObjectNotFound'");
+    expect(decision).toContain('exit 3');
+    expect(script.indexOf(decision)).toBeLessThan(disable);
+    // N1: hanya MEMBACA rute.
+    expect(script).not.toMatch(/(New|Set|Remove)-NetRoute/);
+  });
+
+  test('rollback memulihkan awalan lama bila dhcp-add membetulkan alamat Manual yang sudah ada (bukan membuat baru)', () => {
+    const script = buildAdminScript(DHCP);
+    const fn = lineOf(script, 'function Rollback');
+    const restore = 'Set-NetIPAddress @a -PrefixLength $old';
+    expect(fn).toContain(`if($fixed){${restore}`);
+    // Urutan rollback: hapus alamat baru, pulihkan awalan, lalu nyalakan DHCP.
+    const remove = fn.indexOf('Remove-NetIPAddress');
+    const restoreAt = fn.indexOf(restore);
+    const enable = fn.indexOf('-Dhcp Enabled');
+    expect(remove).toBeGreaterThanOrEqual(0);
+    expect(remove).toBeLessThan(restoreAt);
+    expect(restoreAt).toBeLessThan(enable);
+    // Penanda dipasang tepat saat Set dijalankan di cabang dhcp, dan diinisialisasi sebelum try.
+    const branch = lineOf(script, 'if($o){if($o.PrefixLength -ne $n)');
+    expect(branch).toContain('$fixed=$true');
+    expect(script.indexOf('$fixed=$false')).toBeLessThan(script.indexOf('try{' + NL));
   });
 
   test('I3: alamat bundel bukan Manual (dari lease) dihapus lalu dibuat Manual; verifikasi akhir Preferred DAN Manual', () => {
@@ -285,7 +316,8 @@ describe('skrip', () => {
       mode: 'dhcp-add',
     };
     const outer = buildElevatedCommand(max);
-    // Batas keras ShellExecute 8191 untuk parameter; sisakan ruang.
+    // 8191 adalah batas cmd.exe; ShellExecute/ProcessStartInfo (CreateProcess) menerima ±32K. Panjang ±6,5K belum terbukti
+    // pada jalur RunAs nyata, jadi ambang ini penjaga regresi ukuran, bukan bukti batas.
     expect(outer.length).toBeLessThan(7600);
     const encoded = /-EncodedCommand ([A-Za-z0-9+/=]+)'/.exec(outer)?.[1] ?? '';
     expect(encoded.length).toBeLessThan(7000);

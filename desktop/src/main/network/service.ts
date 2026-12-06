@@ -6,6 +6,7 @@ import {
   type ExpectedNetwork,
   judgeNetwork,
   macKey,
+  type NetAdapter,
   type NetworkApplyOutcome,
   type NetworkApplyResponse,
   type NetworkFix,
@@ -197,39 +198,65 @@ export function createNetworkService(deps: NetworkServiceDeps): NetworkService {
     void runCheck();
   }
 
-  async function apply(confirmedFix: NetworkFix): Promise<NetworkApplyResponse> {
-    if (applying) return { result: { ok: false, reason: 'busy' }, status: status() };
-    // Pembacaan yang sedang berjalan dimulai sebelum keputusan ini; tunggu supaya keputusan memakai data segar.
-    if (inflight) await inflight.catch(() => undefined);
-    if (applying) return { result: { ok: false, reason: 'busy' }, status: status() };
-
-    const reject = (reason: 'not-needed' | 'stale'): NetworkApplyResponse => {
-      applying = false;
-      emit();
-      return { result: { ok: false, reason }, status: status() };
-    };
-
-    applying = true;
+  /** Keputusan sebelum menjalankan: pembacaan segar (khusus DHCP), lalu cocokkan verdict dengan yang dikonfirmasi. */
+  async function decide(
+    confirmedFix: NetworkFix,
+  ): Promise<
+    | { reject: 'not-needed' | 'stale' }
+    | { expected: ExpectedNetwork; verdict: NetworkVerdict; adapter: NetAdapter }
+  > {
     // Mematikan DHCP tak boleh bergantung pada snapshot lama (I1): adapter bisa saja baru menjadi pembawa internet atau
     // berubah. Pembacaan SEGAR dulu; gagal membaca = tak dapat memastikan, jadi tak dijalankan.
     if (confirmedFix === 'disable-dhcp' || judged().fix === 'disable-dhcp') {
       if (deps.expected()) {
         await runCheck();
-        if (!lastReadOk) return reject('stale');
+        if (!lastReadOk) return { reject: 'stale' };
       }
     }
-
     const expected = deps.expected();
     const verdict = judged();
     const adapter =
       snapshot && verdict.adapterMac
         ? snapshot.adapters.find((a) => macKey(a.mac) === macKey(verdict.adapterMac ?? ''))
         : undefined;
-    if (!expected || verdict.fix === null || !adapter) return reject('not-needed');
+    if (!expected || verdict.fix === null || !adapter) return { reject: 'not-needed' };
     // Yang dikonfirmasi operator harus tepat yang akan dijalankan (I2).
-    if (verdict.fix !== confirmedFix) return reject('stale');
+    if (verdict.fix !== confirmedFix) return { reject: 'stale' };
+    return { expected, verdict, adapter };
+  }
 
-    emit();
+  async function apply(confirmedFix: NetworkFix): Promise<NetworkApplyResponse> {
+    if (applying) return { result: { ok: false, reason: 'busy' }, status: status() };
+    // Pembacaan yang sedang berjalan dimulai sebelum keputusan ini; tunggu supaya keputusan memakai data segar.
+    if (inflight) await inflight.catch(() => undefined);
+    if (applying) return { result: { ok: false, reason: 'busy' }, status: status() };
+
+    // Apa pun yang terjadi di bagian keputusan (galat tak terduga di expected()/judgeNetwork/settings.get()), `applying` HARUS
+    // kembali false supaya layanan tidak "busy" selamanya.
+    const reject = (reason: 'not-needed' | 'stale' | 'failed'): NetworkApplyResponse => {
+      applying = false;
+      try {
+        emit();
+      } catch {
+        // Pendengar atau penghitungan status yang rusak tak boleh menahan hasil penolakan.
+      }
+      return { result: { ok: false, reason }, status: status() };
+    };
+
+    applying = true;
+    type Decision =
+      | { reject: 'not-needed' | 'stale' }
+      | { expected: ExpectedNetwork; verdict: NetworkVerdict; adapter: NetAdapter };
+    let decision: Decision;
+    try {
+      decision = await decide(confirmedFix);
+      if ('reject' in decision) return reject(decision.reject);
+      emit();
+    } catch {
+      return reject('failed');
+    }
+    const { expected, verdict, adapter } = decision;
+    if (verdict.fix === null) return reject('not-needed');
     let result: NetworkApplyOutcome;
     let viaPing = false;
     try {

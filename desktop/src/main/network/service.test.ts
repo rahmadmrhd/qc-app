@@ -57,6 +57,7 @@ function setup(opts: { expected?: ExpectedNetwork | null; periodMs?: number } = 
   let expected: ExpectedNetwork | null = opts.expected === undefined ? EXPECTED : opts.expected;
   let stored: Settings = { serverUrl: 'https://qc.rhd.my.id', ethernetAdapterMac: null };
   let clock = 1000;
+  let expectedThrows = 0;
   const reads: Array<() => Promise<NetworkSnapshot>> = [];
   const readNetwork = vi.fn(async () => {
     const next = reads.shift();
@@ -75,7 +76,13 @@ function setup(opts: { expected?: ExpectedNetwork | null; periodMs?: number } = 
         stored = { ...stored, ...patch };
       },
     },
-    expected: () => expected,
+    expected: () => {
+      if (expectedThrows > 0) {
+        expectedThrows -= 1;
+        throw new Error('expected() rusak');
+      }
+      return expected;
+    },
     now: () => clock++,
     periodMs: opts.periodMs ?? 60_000,
   });
@@ -100,6 +107,10 @@ function setup(opts: { expected?: ExpectedNetwork | null; periodMs?: number } = 
               : async () => item,
         );
       }
+    },
+    /** `expected()` melempar pada `n` panggilan berikutnya (galat tak terduga di tengah apply). */
+    failExpected(n: number) {
+      expectedThrows = n;
     },
     setExpected(next: ExpectedNetwork | null) {
       expected = next;
@@ -709,6 +720,35 @@ describe('apply: DHCP (keputusan 34)', () => {
     t.applyIp.mockResolvedValueOnce({ ok: false, reason: 'dhcp-not-restored' });
     const r = await t.svc.apply('disable-dhcp');
     expect(r.result).toEqual({ ok: false, reason: 'dhcp-not-restored' });
+  });
+});
+
+describe('apply: galat tak terduga tidak meninggalkan layanan busy', () => {
+  test('expected() melempar di awal apply (mode add): hasil failed, busy kembali false, apply berikutnya jalan', async () => {
+    const t = setup();
+    t.queue(NEEDS_ADD, OK);
+    await t.svc.check();
+    t.failExpected(1);
+    const r = await t.svc.apply('add');
+    expect(r.result).toEqual({ ok: false, reason: 'failed' });
+    expect(r.status.busy).toBe(false);
+    expect(t.svc.status().busy).toBe(false);
+    expect(t.applyIp).not.toHaveBeenCalled();
+    const next = await t.svc.apply('add');
+    expect(next.result).toEqual({ ok: true });
+  });
+
+  test('expected() melempar di jalur pembacaan segar DHCP: tidak ada UAC, tidak busy selamanya', async () => {
+    const t = setup();
+    t.queue(snap(eth([], { dhcp: true })), snap(eth([], { dhcp: true })), OK);
+    await t.svc.check();
+    t.failExpected(1);
+    const r = await t.svc.apply('disable-dhcp');
+    expect(r.result).toEqual({ ok: false, reason: 'failed' });
+    expect(r.status.busy).toBe(false);
+    expect(t.applyIp).not.toHaveBeenCalled();
+    const next = await t.svc.apply('disable-dhcp');
+    expect(next.result).toEqual({ ok: true });
   });
 });
 
