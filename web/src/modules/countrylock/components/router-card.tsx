@@ -1,9 +1,8 @@
 import type { MarkerState, RouterStatus } from '@countrylock/bridge-contract';
 import { Router } from 'lucide-react';
-import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import type { UseRouter } from '../use-router';
+import { StatusSection } from './status-section';
 
 type AlertColor = 'info' | 'success' | 'warning' | 'destructive';
 
@@ -47,20 +46,44 @@ export function RouterCard({ router }: { router: UseRouter }) {
   const color = known ? COLOR_OF[verdict.kind] : 'warning';
   const message = verdict.message === '' || !known ? UNKNOWN_MESSAGE : verdict.message;
   const details = verdict.kind === 'ok' ? status.router : null;
+  // Sehat tanpa catatan tambahan: satu garis ringkas. `busy` sengaja tak ikut menentukan, supaya pemeriksaan berkala tidak
+  // membuat tata letak melompat tiap menit.
+  const compact = details !== null && !details.flagged && details.deviceModeKnown && !status.paused;
+  const meta =
+    details === null
+      ? ''
+      : [
+          `RouterOS ${details.version}`,
+          details.board,
+          details.identity,
+          `Penanda sinkron: ${MARKER_LABEL[details.marker] ?? MARKER_LABEL.unreadable}`,
+        ]
+          .filter((part): part is string => part !== null && part !== '')
+          .join(' · ');
 
   return (
-    <Card className="w-full max-w-4xl">
-      <CardHeader>
-        <CardTitle className="flex items-center gap-2">
-          <Router className="size-4" aria-hidden="true" />
-          Router jump
-        </CardTitle>
-      </CardHeader>
-      <CardContent className="space-y-4">
-        <Alert color={color}>
-          <AlertDescription>{message}</AlertDescription>
-        </Alert>
-
+    <StatusSection
+      icon={<Router />}
+      title="Router jump"
+      tone={color}
+      compact={compact}
+      summary={message}
+      meta={meta}
+      action={
+        <Button
+          type="button"
+          size="sm"
+          variant="ghost"
+          color="primary"
+          aria-label={status.busy ? 'Memeriksa router…' : 'Periksa lagi router'}
+          disabled={status.busy || status.paused}
+          onClick={() => void router.check()}
+        >
+          {status.busy ? 'Memeriksa…' : 'Periksa lagi'}
+        </Button>
+      }
+    >
+      <div className="space-y-3">
         {details !== null ? (
           <>
             <dl className="flex flex-wrap gap-x-8 gap-y-2 text-sm">
@@ -130,7 +153,7 @@ export function RouterCard({ router }: { router: UseRouter }) {
             {status.busy ? 'Memeriksa…' : 'Periksa lagi'}
           </Button>
         </div>
-      </CardContent>
-    </Card>
+      </div>
+    </StatusSection>
   );
 }

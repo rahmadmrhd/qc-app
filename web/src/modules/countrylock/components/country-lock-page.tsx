@@ -38,13 +38,12 @@ import { useRouter } from '../use-router';
 import { BundleEmptyState } from './bundle-empty-state';
 import { BundleSyncDialog } from './bundle-sync-dialog';
 import { CatalogSyncButton } from './catalog-sync-button';
+import { ConnectionCard } from './connection-card';
 import { CredentialDialog } from './credential-dialog';
 import { DraftSummary } from './draft-summary';
 import { InjectProgressDialog } from './inject-progress-dialog';
 import { MultiPanel } from './multi-panel';
-import { NetworkCard } from './network-card';
 import { RecordDialog } from './record-dialog';
-import { RouterCard } from './router-card';
 import { UpdateAppButton } from './update-app-button';
 
 export { AUTO_INJECT_WARNING };
@@ -253,8 +252,7 @@ export function CountryLockPage({
             </Alert>
           ) : null}
 
-          <NetworkCard network={network} />
-          <RouterCard router={router} />
+          <ConnectionCard network={network} router={router} />
 
           {activeMode === 'multi' ? (
             <MultiPanel
@@ -272,7 +270,7 @@ export function CountryLockPage({
               startHeld={bundleBlockerOf(bundleStatus) !== null || networkHold !== null}
             />
           ) : (
-            <Card className="w-full max-w-4xl">
+            <Card className="w-full">
               <CardHeader>
                 <CardTitle>Perangkat</CardTitle>
               </CardHeader>
@@ -382,7 +380,11 @@ export function CountryLockPage({
 
                 <div className="flex flex-wrap gap-2">
                   <StatusBadge label="Perangkat" up={state.devicePingable} />
-                  <StatusBadge label="Router jump" up={state.routerPingable} />
+                  {/* Dengan jembatan v15, keadaan router ada di kartu Koneksi (REST); chip ping hanya untuk jembatan lama,
+                      supaya satu layar tidak memuat dua status router yang saling bertentangan. */}
+                  {router.supported ? null : (
+                    <StatusBadge label="Router jump" up={state.routerPingable} />
+                  )}
                 </div>
 
                 <dl className="grid grid-cols-2 gap-3 rounded-md border p-3 sm:grid-cols-4">

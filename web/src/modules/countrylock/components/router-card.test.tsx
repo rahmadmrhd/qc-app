@@ -59,10 +59,27 @@ describe('RouterCard: verdict', () => {
   test('ok: pesan, versi, board, identitas, dan penanda tampil', () => {
     render(<RouterCard router={router(createFakeRouterStatus())} />);
     expect(screen.getByText('Router terhubung')).toBeInTheDocument();
-    expect(screen.getByText('7.22.2 (stable)')).toBeInTheDocument();
-    expect(screen.getByText('RB850Gx2')).toBeInTheDocument();
-    expect(screen.getByText('Country Lock - 03')).toBeInTheDocument();
-    expect(screen.getByText('belum ada (router baru)')).toBeInTheDocument();
+    // Sehat = satu baris ringkas: rincian digabung dalam satu teks kecil di samping pesan.
+    const meta = screen.getByText(/RouterOS 7\.22\.2 \(stable\)/);
+    expect(meta).toHaveTextContent(
+      'RouterOS 7.22.2 (stable) · RB850Gx2 · Country Lock - 03 · Penanda sinkron: belum ada (router baru)',
+    );
+    // Ringkas: tidak ada kotak peringatan dan tombolnya tetap ada.
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Periksa lagi router' })).toBeInTheDocument();
+  });
+
+  test('perhatian (bukan sehat): pesan dalam kotak peringatan, bukan baris ringkas', () => {
+    render(
+      <RouterCard
+        router={router({
+          ...createFakeRouterStatus(),
+          verdict: { kind: 'auth-failed', message: 'Kredensial router ditolak.' },
+          router: null,
+        })}
+      />,
+    );
+    expect(screen.getByRole('alert')).toHaveTextContent('Kredensial router ditolak.');
   });
 
   test('label penanda untuk empat keadaan', () => {
@@ -85,7 +102,8 @@ describe('RouterCard: verdict', () => {
           })}
         />,
       );
-      expect(screen.getByText(label)).toBeInTheDocument();
+      const escaped = label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      expect(screen.getByText(new RegExp(`Penanda sinkron: ${escaped}$`))).toBeInTheDocument();
       unmount();
     }
   });

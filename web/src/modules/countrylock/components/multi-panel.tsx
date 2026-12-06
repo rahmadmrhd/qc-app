@@ -53,7 +53,7 @@ export function MultiPanel({
 
   return (
     <>
-      <Card className="w-full max-w-5xl">
+      <Card className="w-full">
         <CardHeader>
           <CardTitle>Multi-Device (Ubiquiti)</CardTitle>
         </CardHeader>
