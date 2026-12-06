@@ -1,0 +1,148 @@
+import { describe, expect, test } from 'vitest';
+import {
+  type ApplyArgs,
+  applyIp,
+  buildAdminScript,
+  buildElevatedCommand,
+  EXIT,
+  validateApplyArgs,
+} from './apply';
+import type { PowerShellRunner } from './powershell';
+
+const OK: ApplyArgs = {
+  ip: '10.3.1.50',
+  prefixLength: 24,
+  interfaceIndex: 12,
+  mac: 'AA-BB-CC-00-00-01',
+  mode: 'add',
+};
+
+const exitWith =
+  (code: number): PowerShellRunner =>
+  async () => {
+    throw Object.assign(new Error(`exit ${code}`), { code });
+  };
+
+describe('validateApplyArgs', () => {
+  test('argumen sah lolos', () => {
+    expect(validateApplyArgs(OK)).toBeNull();
+    expect(validateApplyArgs({ ...OK, mode: 'fix-prefix', prefixLength: 32 })).toBeNull();
+  });
+
+  test.each([
+    ['IP disusupi perintah', { ip: '1.2.3.4; calc' }],
+    ['IP kurang oktet', { ip: '1.2.3' }],
+    ['IP dengan spasi', { ip: '1.2.3.4 ' }],
+    ['IP loopback', { ip: '127.0.0.1' }],
+    ['IP multicast', { ip: '224.0.0.1' }],
+    ['IP nol', { ip: '0.0.0.0' }],
+    ['awalan 0', { prefixLength: 0 }],
+    ['awalan 33', { prefixLength: 33 }],
+    ['awalan pecahan', { prefixLength: 1.5 }],
+    ['awalan teks', { prefixLength: '24 ' as unknown as number }],
+    ['indeks negatif', { interfaceIndex: -1 }],
+    ['indeks nol', { interfaceIndex: 0 }],
+    ['indeks pecahan', { interfaceIndex: 2.5 }],
+    ['indeks teks', { interfaceIndex: '12; calc' as unknown as number }],
+    ['MAC tak sah', { mac: 'zz' }],
+    ['MAC huruf kecil', { mac: 'aa-bb-cc-00-00-01' }],
+    ['MAC berisi kutip', { mac: "AA-BB-CC-00-00-0'" }],
+    ['mode tak dikenal', { mode: 'delete' as unknown as 'add' }],
+  ])('menolak %s', (_label, over) => {
+    expect(validateApplyArgs({ ...OK, ...over })).not.toBeNull();
+  });
+});
+
+describe('applyIp', () => {
+  test('argumen tak sah: runner TIDAK dipanggil', async () => {
+    let calls = 0;
+    const run: PowerShellRunner = async () => {
+      calls += 1;
+      return '';
+    };
+    for (const bad of [
+      { ip: '1.2.3.4; calc' },
+      { prefixLength: 33 },
+      { interfaceIndex: -1 },
+      { mac: 'zz' },
+    ]) {
+      expect(await applyIp({ ...OK, ...bad }, run)).toEqual({ ok: false, reason: 'invalid' });
+    }
+    expect(calls).toBe(0);
+  });
+
+  test('sukses: runner dipanggil sekali dengan perintah ber-elevasi', async () => {
+    const seen: string[] = [];
+    const res = await applyIp(OK, async (script) => {
+      seen.push(script);
+      return '';
+    });
+    expect(res).toEqual({ ok: true });
+    expect(seen).toHaveLength(1);
+    expect(seen[0]).toBe(buildElevatedCommand(OK));
+  });
+
+  test.each([
+    [EXIT.invalid, 'invalid'],
+    [EXIT.adapterChanged, 'adapter-changed'],
+    [EXIT.failed, 'failed'],
+    [EXIT.conflict, 'conflict'],
+    [EXIT.cancelled, 'cancelled'],
+    [1, 'failed'],
+    [255, 'failed'],
+  ])('kode keluar %i -> %s', async (code, reason) => {
+    expect(await applyIp(OK, exitWith(code))).toEqual({ ok: false, reason });
+  });
+
+  test('runner melempar tanpa kode angka (ENOENT, timeout) = failed', async () => {
+    const enoent: PowerShellRunner = async () => {
+      throw Object.assign(new Error('spawn ENOENT'), { code: 'ENOENT' });
+    };
+    expect(await applyIp(OK, enoent)).toEqual({ ok: false, reason: 'failed' });
+    const timeout: PowerShellRunner = async () => {
+      throw Object.assign(new Error('timeout'), { killed: true, code: null });
+    };
+    expect(await applyIp(OK, timeout)).toEqual({ ok: false, reason: 'failed' });
+    const plain: PowerShellRunner = async () => {
+      throw new Error('apa saja');
+    };
+    expect(await applyIp(OK, plain)).toEqual({ ok: false, reason: 'failed' });
+  });
+});
+
+describe('skrip', () => {
+  test('skrip admin hanya memuat nilai tervalidasi, tanpa nama adapter dan tanpa tanda kutip ganda', () => {
+    const script = buildAdminScript(OK);
+    expect(script).toContain("$ip='10.3.1.50'");
+    expect(script).toContain('$n=24');
+    expect(script).toContain('$i=12');
+    expect(script).toContain("$m='AA-BB-CC-00-00-01'");
+    expect(script).toContain('New-NetIPAddress');
+    expect(script).not.toContain('"');
+    expect(script).not.toMatch(/Ethernet|Wi-Fi/);
+    // Tanpa gateway, DNS, atau rute (N1).
+    expect(script).not.toMatch(/DefaultGateway|DnsServer|New-NetRoute|Remove-NetRoute/i);
+  });
+
+  test('mode fix-prefix memakai Set-NetIPAddress di tempat', () => {
+    expect(buildAdminScript({ ...OK, mode: 'fix-prefix' })).toContain('$f=$true');
+    expect(buildAdminScript(OK)).toContain('$f=$false');
+  });
+
+  test('skrip admin menolak argumen tak sah', () => {
+    expect(() => buildAdminScript({ ...OK, ip: '1.2.3.4; calc' })).toThrow();
+  });
+
+  test('pembungkus: -Verb RunAs dan -EncodedCommand, bukan -File; sandi skrip dapat didekode', () => {
+    const outer = buildElevatedCommand(OK);
+    expect(outer).toContain('-Verb RunAs');
+    expect(outer).toContain('-EncodedCommand');
+    expect(outer).not.toMatch(/-File(?![A-Za-z])/);
+    expect(outer).not.toContain('"');
+    expect(outer).toContain(`exit ${EXIT.cancelled}`);
+    const encoded = /'-EncodedCommand','([A-Za-z0-9+/=]+)'/.exec(outer)?.[1] ?? '';
+    expect(Buffer.from(encoded, 'base64').toString('utf16le')).toBe(buildAdminScript(OK));
+    // Skrip admin tak pernah muncul polos di perintah luar.
+    expect(outer).not.toContain('New-NetIPAddress');
+  });
+});

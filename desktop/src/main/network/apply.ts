@@ -1,0 +1,123 @@
+// Menambahkan (atau membetulkan awalan) IP bundel di adapter Ethernet dengan SATU permintaan UAC. Keamanan:
+//  - argumen divalidasi di sini SEBELUM menyentuh proses OS, dan dirujuk lewat InterfaceIndex + MAC (nama adapter tak
+//    pernah masuk teks skrip);
+//  - skrip berhak admin dikirim sebagai `-EncodedCommand`: tidak ada berkas skrip dan tidak ada berkas keluaran yang
+//    dapat ditukar di antara penulisan dan eksekusi (rancangan anti-tujuan A2);
+//  - hasil = kode keluar proses ber-elevasi; keadaan sebenarnya dibaca ulang lewat `readNetwork` oleh pemanggil.
+
+import { isIpv4 } from '@countrylock/multi/lease';
+import { defaultRunner, encodeCommand, type PowerShellRunner } from './powershell';
+
+export interface ApplyArgs {
+  ip: string;
+  prefixLength: number;
+  interfaceIndex: number;
+  /** Bentuk Windows: `AA-BB-CC-DD-EE-FF` (huruf besar). */
+  mac: string;
+  mode: 'add' | 'fix-prefix';
+}
+
+export type ApplyResult =
+  | { ok: true }
+  | { ok: false; reason: 'cancelled' | 'invalid' | 'adapter-changed' | 'conflict' | 'failed' };
+
+/** Kode keluar skrip admin. 9 dikeluarkan pembungkus saat UAC ditolak. */
+export const EXIT = {
+  ok: 0,
+  invalid: 2,
+  adapterChanged: 3,
+  failed: 4,
+  conflict: 5,
+  cancelled: 9,
+} as const;
+
+const MAC_PATTERN = /^[0-9A-F]{2}(-[0-9A-F]{2}){5}$/;
+const APPLY_TIMEOUT_MS = 180_000;
+
+/** Pesan galat argumen, atau `null` bila sah. */
+export function validateApplyArgs(a: ApplyArgs): string | null {
+  if (typeof a !== 'object' || a === null) return 'Argumen tidak sah';
+  if (typeof a.ip !== 'string' || !isIpv4(a.ip)) return 'IP bukan alamat IPv4 yang sah';
+  const first = Number(a.ip.split('.')[0]);
+  if (first === 0 || first === 127 || first >= 224) return 'IP tidak boleh dipakai di adapter';
+  if (typeof a.prefixLength !== 'number' || !Number.isInteger(a.prefixLength))
+    return 'Awalan harus bilangan bulat';
+  if (a.prefixLength < 1 || a.prefixLength > 32) return 'Awalan harus 1 sampai 32';
+  if (typeof a.interfaceIndex !== 'number' || !Number.isInteger(a.interfaceIndex))
+    return 'Indeks adapter harus bilangan bulat';
+  if (a.interfaceIndex < 1 || a.interfaceIndex > 2_147_483_647) return 'Indeks adapter tidak sah';
+  if (typeof a.mac !== 'string' || !MAC_PATTERN.test(a.mac))
+    return 'MAC bukan bentuk AA-BB-CC-DD-EE-FF';
+  if (a.mode !== 'add' && a.mode !== 'fix-prefix') return 'Mode tidak dikenal';
+  return null;
+}
+
+/**
+ * Skrip admin: tanpa tanda kutip ganda, hanya nilai tervalidasi (dikirim `-EncodedCommand`, jadi baris baru aman). Kode keluar menurut `EXIT`. Sengaja ringkas:
+ * ia dikirim lewat baris perintah `ShellExecute`, yang punya batas panjang.
+ */
+export function buildAdminScript(a: ApplyArgs): string {
+  const problem = validateApplyArgs(a);
+  if (problem !== null) throw new Error(problem);
+  const fix = a.mode === 'fix-prefix' ? '$true' : '$false';
+  return [
+    "$ErrorActionPreference='Stop'",
+    `$i=${a.interfaceIndex};$ip='${a.ip}';$n=${a.prefixLength};$m='${a.mac}';$f=${fix}`,
+    "if($ip -notmatch '^\\d{1,3}(\\.\\d{1,3}){3}$' -or $n -lt 1 -or $n -gt 32 -or $m -notmatch '^([0-9A-F]{2}-){5}[0-9A-F]{2}$'){exit 2}",
+    'try{',
+    'if((Get-NetAdapter -InterfaceIndex $i).MacAddress -ne $m){exit 3}',
+    '$o=Get-NetIPAddress -InterfaceIndex $i -IPAddress $ip -AddressFamily IPv4 -ErrorAction SilentlyContinue',
+    '$old=0;if($o){$old=$o.PrefixLength}',
+    'if($f){if(-not $o){exit 3};Set-NetIPAddress -InterfaceIndex $i -IPAddress $ip -PrefixLength $n|Out-Null}',
+    'else{if($o){exit 4};New-NetIPAddress -InterfaceIndex $i -IPAddress $ip -PrefixLength $n|Out-Null}',
+    'for($t=0;$t -lt 12;$t++){',
+    '$s=[string](Get-NetIPAddress -InterfaceIndex $i -IPAddress $ip -AddressFamily IPv4).AddressState',
+    "if($s -eq 'Duplicate'){if($f){Set-NetIPAddress -InterfaceIndex $i -IPAddress $ip -PrefixLength $old|Out-Null}else{Remove-NetIPAddress -InterfaceIndex $i -IPAddress $ip -Confirm:$false};exit 5}",
+    "if($s -eq 'Preferred'){exit 0}",
+    'Start-Sleep -Milliseconds 500}',
+    'exit 0',
+    '}catch{exit 4}',
+  ].join('\n');
+}
+
+/**
+ * Perintah luar (tanpa hak admin) yang memunculkan satu UAC dan menjalankan skrip admin lewat `-EncodedCommand`.
+ * Penolakan UAC (`Start-Process` melempar) = kode keluar 9.
+ */
+export function buildElevatedCommand(a: ApplyArgs): string {
+  const encoded = encodeCommand(buildAdminScript(a));
+  return [
+    "$ErrorActionPreference='Stop'",
+    `try{$p=Start-Process -FilePath powershell.exe -Verb RunAs -Wait -PassThru -WindowStyle Hidden -ArgumentList @('-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-EncodedCommand','${encoded}')}catch{exit ${EXIT.cancelled}}`,
+    'exit $p.ExitCode',
+  ].join(';');
+}
+
+function reasonOf(code: number): Exclude<ApplyResult, { ok: true }>['reason'] {
+  switch (code) {
+    case EXIT.invalid:
+      return 'invalid';
+    case EXIT.adapterChanged:
+      return 'adapter-changed';
+    case EXIT.conflict:
+      return 'conflict';
+    case EXIT.cancelled:
+      return 'cancelled';
+    default:
+      return 'failed';
+  }
+}
+
+export async function applyIp(
+  a: ApplyArgs,
+  run: PowerShellRunner = defaultRunner,
+): Promise<ApplyResult> {
+  if (validateApplyArgs(a) !== null) return { ok: false, reason: 'invalid' };
+  try {
+    await run(buildElevatedCommand(a), { timeoutMs: APPLY_TIMEOUT_MS });
+    return { ok: true };
+  } catch (error) {
+    const code = (error as { code?: unknown } | null)?.code;
+    return { ok: false, reason: typeof code === 'number' ? reasonOf(code) : 'failed' };
+  }
+}

@@ -1,0 +1,135 @@
+import { readFileSync } from 'node:fs';
+import { describe, expect, test } from 'vitest';
+import { parseSnapshot, READ_SCRIPT, ReadError, readNetwork } from './read';
+
+const fixture = (name: string): string =>
+  readFileSync(new URL(`./fixtures/${name}.json`, import.meta.url), 'utf8');
+
+describe('parseSnapshot', () => {
+  test('komputer nyata tersanitasi: Ethernet Disconnected dengan enam alamat deprecated', () => {
+    const { adapters } = parseSnapshot(fixture('real-disconnected-six'));
+    expect(adapters).toHaveLength(3);
+    const eth = adapters.find((a) => a.name === 'Ethernet');
+    expect(eth).toMatchObject({
+      mac: 'AA-BB-CC-00-00-01',
+      index: 12,
+      status: 'disconnected',
+      hardware: true,
+      wired: true,
+      carriesDefaultRoute: false,
+    });
+    expect(eth?.addresses).toHaveLength(6);
+    expect(eth?.addresses.every((a) => a.state === 'deprecated')).toBe(true);
+    const wifi = adapters.find((a) => a.name === 'Wi-Fi');
+    expect(wifi).toMatchObject({ wired: false, carriesDefaultRoute: true, status: 'up' });
+    expect(wifi?.addresses[0]).toEqual({
+      ip: '192.168.1.20',
+      prefixLength: 24,
+      state: 'preferred',
+    });
+    // Adapter virtual bermedia 802.3 tetap bukan perangkat keras.
+    expect(adapters.find((a) => a.name.startsWith('vEthernet'))).toMatchObject({
+      hardware: false,
+      wired: true,
+    });
+  });
+
+  test('satu adapter dan satu alamat (ConvertTo-Json menghasilkan objek) tetap menjadi larik', () => {
+    const { adapters } = parseSnapshot(fixture('single-object'));
+    expect(adapters).toHaveLength(1);
+    expect(adapters[0]?.addresses).toEqual([
+      { ip: '10.3.1.50', prefixLength: 24, state: 'preferred' },
+    ]);
+  });
+
+  test('bentuk menyimpang: larik di puncak, objek adapter di puncak, BOM, peringatan sebelum JSON', () => {
+    const one = JSON.parse(fixture('single-object')).adapters;
+    expect(parseSnapshot(JSON.stringify([one])).adapters).toHaveLength(1);
+    expect(parseSnapshot(JSON.stringify(one)).adapters).toHaveLength(1);
+    expect(parseSnapshot(`\uFEFF${fixture('single-object')}`).adapters).toHaveLength(1);
+    expect(
+      parseSnapshot(`PERINGATAN: sesuatu\r\n${fixture('single-object').trim()}\r\n`).adapters,
+    ).toHaveLength(1);
+  });
+
+  test('adapter tanpa alamat (larik kosong dan null)', () => {
+    const { adapters } = parseSnapshot(fixture('no-addresses'));
+    expect(adapters).toHaveLength(2);
+    expect(adapters.every((a) => a.addresses.length === 0)).toBe(true);
+  });
+
+  test('status Disabled, Not Present, dan status lain', () => {
+    const { adapters } = parseSnapshot(fixture('disabled-not-present'));
+    expect(adapters.map((a) => a.status)).toEqual(['disabled', 'not-present', 'other']);
+  });
+
+  test('MAC bertanda titik dua atau huruf kecil dinormalisasi; MAC rusak dan alamat rusak dibuang', () => {
+    const { adapters } = parseSnapshot(
+      JSON.stringify({
+        adapters: [
+          {
+            name: 'A',
+            mac: 'aa:bb:cc:00:00:07',
+            index: 1,
+            status: 'Up',
+            hardware: true,
+            mediaType: '802.3',
+            addresses: [
+              { ip: '10.0.0.1', prefixLength: 24, state: 'Preferred' },
+              { ip: 'x', prefixLength: 24, state: 4 },
+              { ip: '10.0.0.2', prefixLength: 99, state: 4 },
+            ],
+          },
+          { name: 'B', mac: '', index: 2, status: 'Up' },
+          { name: 'C', mac: 'AA-BB-CC-00-00-08', index: 1.5, status: 'Up' },
+        ],
+      }),
+    );
+    expect(adapters).toHaveLength(1);
+    expect(adapters[0]?.mac).toBe('AA-BB-CC-00-00-07');
+    expect(adapters[0]?.addresses).toEqual([
+      { ip: '10.0.0.1', prefixLength: 24, state: 'preferred' },
+    ]);
+  });
+
+  test('stdout bukan JSON, kosong, atau bentuk tak dikenal = ReadError', () => {
+    expect(() => parseSnapshot('')).toThrow(ReadError);
+    expect(() => parseSnapshot('   \r\n')).toThrow(ReadError);
+    expect(() => parseSnapshot('bukan json')).toThrow(ReadError);
+    expect(() => parseSnapshot('42')).toThrow(ReadError);
+    expect(() => parseSnapshot('{"foo":1}')).toThrow(ReadError);
+    expect(() => parseSnapshot('null')).toThrow(ReadError);
+  });
+});
+
+describe('readNetwork', () => {
+  test('memakai skrip baca tetap dengan batas waktu', async () => {
+    const calls: { script: string; timeoutMs: number }[] = [];
+    const snap = await readNetwork(async (script, opts) => {
+      calls.push({ script, ...opts });
+      return fixture('single-object');
+    });
+    expect(snap.adapters).toHaveLength(1);
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.script).toBe(READ_SCRIPT);
+    expect(calls[0]?.timeoutMs).toBeGreaterThan(0);
+    expect(READ_SCRIPT).not.toContain('"');
+  });
+
+  test('runner melempar (ENOENT, timeout) = ReadError', async () => {
+    await expect(
+      readNetwork(async () => {
+        throw Object.assign(new Error('spawn powershell.exe ENOENT'), { code: 'ENOENT' });
+      }),
+    ).rejects.toBeInstanceOf(ReadError);
+    await expect(
+      readNetwork(async () => {
+        throw Object.assign(new Error('timed out'), { killed: true });
+      }),
+    ).rejects.toBeInstanceOf(ReadError);
+  });
+
+  test('keluaran sampah dari runner = ReadError', async () => {
+    await expect(readNetwork(async () => 'sampah')).rejects.toBeInstanceOf(ReadError);
+  });
+});
