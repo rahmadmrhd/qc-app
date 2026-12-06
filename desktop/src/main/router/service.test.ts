@@ -1,0 +1,511 @@
+import type { MndpDevice, MndpSearch, RouterFacts, RouterProbe } from '@countrylock/router';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import type { listenMndp } from './mndp-listener';
+import type { probeRouter } from './rest-client';
+import { createRouterService } from './service';
+
+const ROUTER_IP = '192.168.88.2';
+const HASH = 'a'.repeat(64);
+const SENTINEL = `pw-${Math.random().toString(36).slice(2)}${Math.random().toString(36).slice(2)}-RAHASIA`;
+
+interface Deferred<T> {
+  promise: Promise<T>;
+  resolve(value: T): void;
+  reject(error: unknown): void;
+}
+function defer<T>(): Deferred<T> {
+  let resolve!: (value: T) => void;
+  let reject!: (error: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
+const facts = (over: Partial<RouterFacts> = {}): RouterFacts => ({
+  version: '7.22.2 (stable)',
+  board: 'RB850Gx2',
+  identity: 'Country Lock - 03',
+  deviceMode: { fetch: 'true', flagged: 'false' },
+  marker: { readable: true, source: null },
+  ...over,
+});
+const OK: RouterProbe = { ok: true, facts: facts() };
+const UNREACHABLE: RouterProbe = { ok: false, outcome: 'unreachable' };
+
+const device = (identity: string, addresses: string[]): MndpDevice => ({
+  key: identity,
+  identity,
+  board: 'RB850Gx2',
+  version: '7.22.2',
+  addresses,
+});
+
+interface Bundle {
+  routerIp: string;
+  username: string;
+  password: string;
+  routerHash: string;
+}
+
+function setup(opts: { periodMs?: number; searchSeconds?: number } = {}) {
+  let bundle: Bundle | null = {
+    routerIp: ROUTER_IP,
+    username: 'admin',
+    password: SENTINEL,
+    routerHash: HASH,
+  };
+  let ready = true;
+  let injecting = false;
+  let visible = true;
+  let clock = 1000;
+  const probeQueue: Array<() => Promise<RouterProbe>> = [];
+  const listenQueue: Array<(signal: AbortSignal | undefined) => Promise<MndpSearch>> = [];
+  const signals: Array<AbortSignal | undefined> = [];
+
+  const probe = vi.fn(async () => {
+    const next = probeQueue.shift();
+    return next ? next() : OK;
+  }) as unknown as typeof probeRouter & ReturnType<typeof vi.fn>;
+  const listen = vi.fn(async (options: { signal?: AbortSignal }) => {
+    signals.push(options.signal);
+    const next = listenQueue.shift();
+    return next ? next(options.signal) : { listening: true, devices: [] };
+  }) as unknown as typeof listenMndp & ReturnType<typeof vi.fn>;
+
+  const service = createRouterService({
+    probe,
+    listen,
+    bundle: () => bundle,
+    networkReady: () => ready,
+    injecting: () => injecting,
+    windowVisible: () => visible,
+    now: () => clock,
+    periodMs: opts.periodMs ?? 60_000,
+    searchSeconds: opts.searchSeconds ?? 65,
+  });
+  const emitted: ReturnType<typeof service.status>[] = [];
+  service.onChange((s) => emitted.push(s));
+
+  return {
+    service,
+    probe,
+    listen,
+    probeQueue,
+    listenQueue,
+    signals,
+    emitted,
+    setBundle: (b: Bundle | null) => {
+      bundle = b;
+    },
+    setReady: (v: boolean) => {
+      ready = v;
+    },
+    setInjecting: (v: boolean) => {
+      injecting = v;
+    },
+    setVisible: (v: boolean) => {
+      visible = v;
+    },
+    advanceClock: (ms: number) => {
+      clock += ms;
+    },
+    bundle: () => bundle,
+  };
+}
+
+beforeEach(() => {
+  vi.useFakeTimers();
+});
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
+
+describe('verdict awal', () => {
+  test('bundel ada dan jaringan siap = checking', () => {
+    expect(setup().service.status().verdict.kind).toBe('checking');
+  });
+
+  test('jaringan belum siap = waiting-network', () => {
+    const t = setup();
+    t.setReady(false);
+    expect(t.service.status().verdict.kind).toBe('waiting-network');
+  });
+
+  test('tanpa bundel = no-bundle', () => {
+    const t = setup();
+    t.setBundle(null);
+    expect(t.service.status().verdict.kind).toBe('no-bundle');
+    expect(t.service.status().router).toBeNull();
+  });
+});
+
+describe('pemeriksaan', () => {
+  test('sukses = ok dengan fakta dan marker', async () => {
+    const t = setup();
+    const status = await t.service.check();
+    expect(status.verdict.kind).toBe('ok');
+    expect(status.router).toEqual({
+      version: '7.22.2 (stable)',
+      board: 'RB850Gx2',
+      identity: 'Country Lock - 03',
+      marker: 'none',
+      deviceModeKnown: true,
+      flagged: false,
+    });
+    expect(status.checkedAt).toBe(1000);
+    expect(status.busy).toBe(false);
+    expect(t.probe).toHaveBeenCalledWith({
+      host: ROUTER_IP,
+      username: 'admin',
+      password: SENTINEL,
+    });
+    expect(t.listen).not.toHaveBeenCalled();
+  });
+
+  test('flagged "true" dan device-mode tak terbaca dilaporkan', async () => {
+    const t = setup();
+    t.probeQueue.push(async () => ({
+      ok: true,
+      facts: facts({ deviceMode: { flagged: 'true' } }),
+    }));
+    const flagged = await t.service.check();
+    expect(flagged.router?.flagged).toBe(true);
+    t.probeQueue.push(async () => ({ ok: true, facts: facts({ deviceMode: null }) }));
+    const unknown = await t.service.check();
+    expect(unknown.router?.deviceModeKnown).toBe(false);
+  });
+
+  test('unreachable = searching (diumumkan), lalu found-elsewhere', async () => {
+    const t = setup();
+    const found = defer<MndpSearch>();
+    t.probeQueue.push(async () => UNREACHABLE);
+    t.listenQueue.push(() => found.promise);
+    const done = t.service.check();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(t.service.status().verdict.kind).toBe('searching');
+    expect(t.service.status().busy).toBe(true);
+    expect(t.emitted.map((s) => s.verdict.kind)).toContain('searching');
+    found.resolve({ listening: true, devices: [device('Router B', ['192.168.88.7'])] });
+    const status = await done;
+    expect(status.verdict.kind).toBe('found-elsewhere');
+    expect(status.found).toEqual([
+      { identity: 'Router B', board: 'RB850Gx2', addresses: ['192.168.88.7'] },
+    ]);
+    expect(status.busy).toBe(false);
+    expect(t.listen).toHaveBeenCalledWith({ seconds: 65, signal: expect.any(AbortSignal) });
+  });
+
+  test('unreachable + perangkat beralamat routerIp = rest-off; tanpa perangkat = not-found', async () => {
+    const t = setup();
+    t.probeQueue.push(async () => UNREACHABLE);
+    t.listenQueue.push(async () => ({
+      listening: true,
+      devices: [device('A', ['10.0.0.1', ROUTER_IP])],
+    }));
+    expect((await t.service.check()).verdict.kind).toBe('rest-off');
+    t.probeQueue.push(async () => UNREACHABLE);
+    expect((await t.service.check()).verdict.kind).toBe('not-found');
+  });
+
+  test('bind MNDP gagal (listening false) = not-found', async () => {
+    const t = setup();
+    t.probeQueue.push(async () => UNREACHABLE);
+    t.listenQueue.push(async () => ({ listening: false, devices: [] }));
+    expect((await t.service.check()).verdict.kind).toBe('not-found');
+  });
+
+  test('listen yang melempar = not-found, bukan crash', async () => {
+    const t = setup();
+    t.probeQueue.push(async () => UNREACHABLE);
+    t.listenQueue.push(async () => {
+      throw new Error('boom');
+    });
+    expect((await t.service.check()).verdict.kind).toBe('not-found');
+  });
+
+  test('hasil probe lain langsung dinilai tanpa mendengar MNDP', async () => {
+    const t = setup();
+    t.probeQueue.push(async () => ({ ok: false, outcome: 'auth-failed' }));
+    expect((await t.service.check()).verdict.kind).toBe('auth-failed');
+    expect(t.listen).not.toHaveBeenCalled();
+  });
+
+  test('check() saat sibuk tidak memanggil probe kedua', async () => {
+    const t = setup();
+    const slow = defer<RouterProbe>();
+    t.probeQueue.push(() => slow.promise);
+    const first = t.service.check();
+    await vi.advanceTimersByTimeAsync(0);
+    const second = await t.service.check();
+    expect(second.busy).toBe(true);
+    expect(t.probe).toHaveBeenCalledTimes(1);
+    slow.resolve(OK);
+    expect((await first).verdict.kind).toBe('ok');
+    expect(t.probe).toHaveBeenCalledTimes(1);
+  });
+
+  test('check() diabaikan selama inject berjalan', async () => {
+    const t = setup();
+    t.setInjecting(true);
+    await t.service.check();
+    expect(t.probe).not.toHaveBeenCalled();
+  });
+
+  test('routerIp kosong atau bukan IPv4 = unavailable tanpa memanggil probe', async () => {
+    const t = setup();
+    for (const routerIp of ['', 'abc', '999.1.1.1', 'localhost']) {
+      t.setBundle({ routerIp, username: 'admin', password: SENTINEL, routerHash: HASH });
+      const status = await t.service.check();
+      expect(status.verdict.kind).toBe('unavailable');
+    }
+    expect(t.probe).not.toHaveBeenCalled();
+    expect(t.listen).not.toHaveBeenCalled();
+  });
+
+  test('probe yang melempar = unavailable', async () => {
+    const t = setup();
+    t.probeQueue.push(async () => {
+      throw new Error('aneh');
+    });
+    expect((await t.service.check()).verdict.kind).toBe('unavailable');
+  });
+
+  test('emit hanya saat status (tanpa checkedAt) berubah; pendengar yang melempar tak mengganggu', async () => {
+    const t = setup();
+    t.service.onChange(() => {
+      throw new Error('pendengar rusak');
+    });
+    await t.service.check();
+    t.setReady(false);
+    t.service.networkChanged();
+    const count = t.emitted.length;
+    // masukan berubah lagi tetapi status sama (waiting-network): tak ada emit
+    t.service.networkChanged();
+    t.service.bundleChanged();
+    expect(t.emitted).toHaveLength(count);
+    expect(t.emitted.at(-1)?.verdict.kind).toBe('waiting-network');
+  });
+
+  test('pemeriksaan berulang dengan hasil sama tidak mengubah verdict yang diumumkan; checkedAt diperbarui', async () => {
+    const t = setup();
+    await t.service.check();
+    const count = t.emitted.length;
+    t.advanceClock(5000);
+    await t.service.check();
+    // hanya perubahan `busy` yang diumumkan (verdict dan isi lain tak berubah)
+    expect(t.emitted.slice(count).every((s) => s.verdict.kind === 'ok')).toBe(true);
+    expect(t.service.status().checkedAt).toBe(6000);
+  });
+
+  test('onChange mengembalikan fungsi berhenti', async () => {
+    const t = setup();
+    const cb = vi.fn();
+    const off = t.service.onChange(cb);
+    off();
+    await t.service.check();
+    expect(cb).not.toHaveBeenCalled();
+  });
+});
+
+describe('masukan berubah', () => {
+  test('bundleChanged() saat searching membatalkan pendengar, membuang hasil lama, lalu memeriksa ulang', async () => {
+    const t = setup();
+    const oldSearch = defer<MndpSearch>();
+    t.probeQueue.push(async () => UNREACHABLE);
+    t.listenQueue.push(() => oldSearch.promise);
+    void t.service.check();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(t.service.status().verdict.kind).toBe('searching');
+    const oldSignal = t.signals[0];
+    expect(oldSignal?.aborted).toBe(false);
+
+    // pemeriksaan baru: router di bundel baru langsung menjawab
+    t.probeQueue.push(async () => OK);
+    t.service.bundleChanged();
+    expect(oldSignal?.aborted).toBe(true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(t.service.status().verdict.kind).toBe('ok');
+
+    // hasil pencarian lama yang terlambat tidak menimpa
+    oldSearch.resolve({ listening: true, devices: [device('Lama', ['10.9.9.9'])] });
+    await vi.advanceTimersByTimeAsync(0);
+    const status = t.service.status();
+    expect(status.verdict.kind).toBe('ok');
+    expect(status.found).toEqual([]);
+    expect(status.busy).toBe(false);
+  });
+
+  test('hasil probe lama yang terlambat dibuang setelah bundel berganti', async () => {
+    const t = setup();
+    const slow = defer<RouterProbe>();
+    t.probeQueue.push(() => slow.promise);
+    void t.service.check();
+    await vi.advanceTimersByTimeAsync(0);
+    t.probeQueue.push(async () => ({ ok: false, outcome: 'auth-failed' }));
+    t.service.bundleChanged();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(t.service.status().verdict.kind).toBe('auth-failed');
+    slow.resolve(OK);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(t.service.status().verdict.kind).toBe('auth-failed');
+  });
+
+  test('bundleChanged() menjadi checking bila jaringan belum siap, tanpa memeriksa', async () => {
+    const t = setup();
+    await t.service.check();
+    t.setReady(false);
+    t.service.bundleChanged();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(t.service.status().verdict.kind).toBe('waiting-network');
+    expect(t.probe).toHaveBeenCalledTimes(1);
+  });
+
+  test('networkChanged() dari tidak siap menjadi siap memicu pemeriksaan', async () => {
+    const t = setup();
+    t.setReady(false);
+    t.service.networkChanged();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(t.probe).not.toHaveBeenCalled();
+    t.setReady(true);
+    t.service.networkChanged();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(t.probe).toHaveBeenCalledTimes(1);
+    expect(t.service.status().verdict.kind).toBe('ok');
+  });
+
+  test('bundel hilang lewat bundleChanged() = no-bundle dan tanpa probe', async () => {
+    const t = setup();
+    await t.service.check();
+    t.setBundle(null);
+    t.service.bundleChanged();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(t.service.status().verdict.kind).toBe('no-bundle');
+    expect(t.probe).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('berkala', () => {
+  test('start() memeriksa, lalu berulang periodMs sesudah pemeriksaan SELESAI', async () => {
+    const t = setup({ periodMs: 1000 });
+    const slow = defer<RouterProbe>();
+    t.probeQueue.push(() => slow.promise);
+    t.service.start();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(t.probe).toHaveBeenCalledTimes(1);
+    // pemeriksaan berjalan 5 detik: tak ada pemeriksaan kedua walau periodMs lewat berkali-kali
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(t.probe).toHaveBeenCalledTimes(1);
+    slow.resolve(OK);
+    await vi.advanceTimersByTimeAsync(0);
+    // jadwal dihitung sejak selesai: belum ada pemeriksaan kedua sebelum periodMs
+    await vi.advanceTimersByTimeAsync(900);
+    expect(t.probe).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(150);
+    expect(t.probe).toHaveBeenCalledTimes(2);
+    t.service.stop();
+  });
+
+  test('dilewati saat inject, jendela tak terlihat, atau jaringan tak siap; jalan lagi saat syarat pulih', async () => {
+    const t = setup({ periodMs: 1000 });
+    t.setInjecting(true);
+    t.service.start();
+    await vi.advanceTimersByTimeAsync(3500);
+    expect(t.probe).not.toHaveBeenCalled();
+    t.setInjecting(false);
+    t.setVisible(false);
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(t.probe).not.toHaveBeenCalled();
+    t.setVisible(true);
+    t.setReady(false);
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(t.probe).not.toHaveBeenCalled();
+    t.setReady(true);
+    await vi.advanceTimersByTimeAsync(1100);
+    expect(t.probe).toHaveBeenCalledTimes(1);
+    t.service.stop();
+  });
+
+  test('pemeriksaan berkala tak memotong pencarian MNDP yang berjalan', async () => {
+    const t = setup({ periodMs: 1000 });
+    const search = defer<MndpSearch>();
+    t.probeQueue.push(async () => UNREACHABLE);
+    t.listenQueue.push(() => search.promise);
+    t.service.start();
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(t.probe).toHaveBeenCalledTimes(1);
+    expect(t.signals[0]?.aborted).toBe(false);
+    search.resolve({ listening: true, devices: [] });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(t.service.status().verdict.kind).toBe('not-found');
+    t.service.stop();
+  });
+
+  test('stop() membatalkan yang berjalan dan menghentikan timer; start() sesudah stop() tak menyalakannya', async () => {
+    const t = setup({ periodMs: 1000 });
+    const search = defer<MndpSearch>();
+    t.probeQueue.push(async () => UNREACHABLE);
+    t.listenQueue.push(() => search.promise);
+    t.service.start();
+    await vi.advanceTimersByTimeAsync(0);
+    const signal = t.signals[0];
+    t.service.stop();
+    expect(signal?.aborted).toBe(true);
+    search.resolve({ listening: true, devices: [] });
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(t.probe).toHaveBeenCalledTimes(1);
+    t.service.start();
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(t.probe).toHaveBeenCalledTimes(1);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+});
+
+describe('sandi tidak bocor', () => {
+  test('sentinel tak ada di status, argumen log, maupun galat pada skenario gagal', async () => {
+    const logs: unknown[][] = [];
+    for (const method of ['log', 'info', 'warn', 'error', 'debug'] as const) {
+      vi.spyOn(console, method).mockImplementation((...args: unknown[]) => {
+        logs.push(args);
+      });
+    }
+    const t = setup();
+    const outputs: unknown[] = [];
+    const record = () => {
+      outputs.push(t.service.status());
+      outputs.push(...t.emitted);
+    };
+
+    // probe melempar galat yang memuat sandi
+    t.probeQueue.push(async () => {
+      throw new Error(`gagal dengan sandi ${SENTINEL}`);
+    });
+    outputs.push(await t.service.check());
+    record();
+
+    // router tak terjangkau, dengar MNDP yang melempar galat berisi sandi
+    t.probeQueue.push(async () => UNREACHABLE);
+    t.listenQueue.push(async () => {
+      throw new Error(`dengar gagal ${SENTINEL}`);
+    });
+    outputs.push(await t.service.check());
+    record();
+
+    // auth-failed, sukses, dan found-elsewhere
+    t.probeQueue.push(async () => ({ ok: false, outcome: 'auth-failed' }));
+    outputs.push(await t.service.check());
+    t.probeQueue.push(async () => OK);
+    outputs.push(await t.service.check());
+    t.probeQueue.push(async () => UNREACHABLE);
+    t.listenQueue.push(async () => ({ listening: true, devices: [device('B', ['10.1.1.1'])] }));
+    outputs.push(await t.service.check());
+    record();
+
+    expect(JSON.stringify(outputs)).not.toContain(SENTINEL);
+    expect(JSON.stringify(logs)).not.toContain(SENTINEL);
+    // sandi hanya sampai ke probe
+    expect(JSON.stringify(t.probe.mock.calls)).toContain(SENTINEL);
+  });
+});
