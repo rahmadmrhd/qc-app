@@ -308,6 +308,23 @@ Jangan menandai hasil sebelum diuji di komputer Windows nyata dengan adapter Eth
 | M30 | Ethernet dengan DHCP dan gateway BUKAN router jump (mis. kabel ke jaringan kantor yang membawa internet) | Dianggap pembawa internet: tanpa tombol mematikan DHCP, pesan menyuruh memilih adapter lain atau mengatur IP statis sendiri | |
 | M31 | Buka dialog perbaikan, lalu sebelum menyetujui cabut adapter itu dan pasang adapter lain (atau ganti IP komputer di bundel lalu sinkron) | Dialog menutup sendiri dengan "Keadaan jaringan berubah, coba lagi"; tidak ada UAC dan tidak ada perubahan pada adapter mana pun | |
 
+## N. Klien router jump (fase 5a; spek `2026-12-06-country-lock-router-fase-5a-design.md`)
+
+Jangan menandai hasil sebelum diuji di komputer Windows nyata dengan router uji RB850Gx2 yang sudah diberi bundel. Catat versi RouterOS, alamat router, dan apakah `www` menyala sebelum uji. Fase 5a hanya membaca: uji ini harus memastikan tidak ada yang ditulis ke router.
+
+| # | Langkah | Hasil yang diharapkan | Hasil |
+|---|---|---|---|
+| N1 | Buka halaman Country Lock dengan router uji yang terhubung dan bundel aktif | Kartu Router menampilkan versi, board, identitas, dan penanda "belum ada" (belum pernah disinkron) | |
+| N2 | Ubah sandi router di pengaturan menjadi salah, lalu "Periksa lagi" | Pesan "Kredensial router ditolak"; tidak ada sandi yang tampil | |
+| N3 | Cabut kabel Ethernet komputer, lalu "Periksa lagi" | Kartu menunggu jaringan ("Menunggu jaringan komputer") tanpa mencoba menghubungi router | |
+| N4 | Matikan layanan `www` di router, lalu tunggu sekitar 65 detik | Kartu menyatakan REST mati (`rest-off`) setelah sekitar 65 detik, bukan langsung | |
+| N5 | Pindahkan router ke IP lain (bukan `router.ip` bundel), lalu periksa | Kartu menyatakan router ditemukan di alamat lain dan menyebut alamatnya (`found-elsewhere`) | |
+| N6 | Matikan router, lalu periksa | Kartu menyatakan `not-found` dan menyebut kabel, daya, Windows Firewall, dan UDP 5678 | |
+| N7 | Jalankan build kemas. Periksa pertama kali pencarian MNDP | Dialog Windows Firewall muncul; setelah diizinkan (Private), MNDP tetap terdengar dan router ditemukan | |
+| N8 | Mulai inject tunggal, lalu buka halaman Country Lock | Kartu Router tidak memeriksa otomatis selama inject berjalan; inject tidak ditahan oleh kartu | |
+| N9 | Sembunyikan jendela ke tray | Tidak ada pemeriksaan maupun soket MNDP yang dibuka selama jendela tersembunyi | |
+| N10 | Selama semua skenario di atas, periksa DevTools (Network), log proses utama, dan galat yang tampil | Sandi router tidak tampil di mana pun; log proses utama bersih dari sandi | |
+
 ## Pengisian hasil
 
 - Penguji dan tanggal: 
