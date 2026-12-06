@@ -7,8 +7,10 @@
  * jatuh ke hitungan berkas: `UI_MIN_BRIDGE_VERSION` tidak naik. v14: `network` (jaringan komputer, fase 3); di jembatan
  * lama kartu jaringan tidak tampil dan tidak ada gerbang, jadi `UI_MIN_BRIDGE_VERSION` juga tidak naik. v15: `router`
  * (keadaan router jump, hanya-baca, fase 5a); di jembatan lama kartu Router tidak tampil, `UI_MIN_BRIDGE_VERSION` tidak naik.
+ * v16: `deviceWeb` (penampil web perangkat di ruang kerja); di jembatan lama panel penampil tidak tampil, `UI_MIN_BRIDGE_VERSION`
+ * tidak naik.
  */
-export const BRIDGE_VERSION = 15;
+export const BRIDGE_VERSION = 16;
 export const MIN_BRIDGE_VERSION = 2;
 
 /** Kanal `ipcMain.handle` (permintaan-jawaban): `qc:<grup>:<aksi>`. */
@@ -43,6 +45,13 @@ export const BRIDGE_CHANNELS = {
   // Router jump, hanya-baca (jembatan v15, `ROUTER_BRIDGE_VERSION`).
   routerStatus: 'qc:router:status',
   routerCheck: 'qc:router:check',
+  // Penampil web perangkat (jembatan v16, `DEVICE_WEB_BRIDGE_VERSION`). Argumen hanya sasaran (merk atau MAC), tak pernah URL.
+  deviceWebOpen: 'qc:deviceweb:open',
+  deviceWebReload: 'qc:deviceweb:reload',
+  deviceWebClose: 'qc:deviceweb:close',
+  deviceWebSetBounds: 'qc:deviceweb:setBounds',
+  deviceWebSetVisible: 'qc:deviceweb:setVisible',
+  deviceWebStatus: 'qc:deviceweb:status',
   // Mode Multi-Device (jembatan v9, `MULTI_BRIDGE_VERSION`).
   multiStart: 'qc:multi:start',
   multiStop: 'qc:multi:stop',
@@ -157,3 +166,10 @@ export const ROUTER_CHANGE_EVENT = 'qc:router:changed';
  * kartu Router; `UI_MIN_BRIDGE_VERSION` TIDAK dinaikkan.
  */
 export const ROUTER_BRIDGE_VERSION = 15;
+/** Status penampil web perangkat berubah (proses utama -> renderer); isinya hanya `DeviceWebStatus`. Diperkenalkan di jembatan v16. */
+export const DEVICE_WEB_CHANGE_EVENT = 'qc:deviceweb:changed';
+/**
+ * Jembatan paling rendah yang punya `deviceWeb` (penampil halaman web perangkat di dalam aplikasi). UI memeriksa versinya
+ * sebelum menampilkan panel; `UI_MIN_BRIDGE_VERSION` TIDAK dinaikkan.
+ */
+export const DEVICE_WEB_BRIDGE_VERSION = 16;

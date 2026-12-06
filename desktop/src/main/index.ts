@@ -15,6 +15,7 @@ import {
   BRIDGE_VERSION,
   BUNDLE_CHANGE_EVENT,
   CATALOG_CHANGE_EVENT,
+  DEVICE_WEB_CHANGE_EVENT,
   INJECT_PROGRESS_EVENT,
   MULTI_CHANGE_EVENT,
   NETWORK_CHANGE_EVENT,
@@ -52,6 +53,9 @@ import { CATALOG_TOKEN } from './catalog/catalog-token';
 import { isParallelTipe } from './catalog/parallel-tipe';
 import { readDeviceInfo, readRouterInfo } from './device/info';
 import { pingOnce } from './device/ping';
+import { createElectronDeviceView } from './device-web/electron-view';
+import { createDeviceWebHost, type DeviceWebHost } from './device-web/host';
+import { resolveDeviceTarget } from './device-web/target';
 import { createInjectRunner } from './inject-runner';
 import { type IpcHandle, registerIpc } from './ipc';
 import { forwardBundleHold } from './multi/bundle-hold-forward';
@@ -542,6 +546,8 @@ function runApp(): void {
     let network: NetworkService | null = null;
     // Layanan router jump (fase 5a) dibuat sesudah layanan jaringan; pergantian bundel diteruskan juga ke sana.
     let router: RouterService | null = null;
+    // Penampil web perangkat (ruang kerja): dibuat sesudah host Multi; pergantian bundel menutupnya.
+    let deviceWeb: DeviceWebHost | null = null;
     let lastActiveBundle: number | null | undefined;
     const clSync = createBundleSync({
       serverUrl: () => settings.get().serverUrl,
@@ -556,6 +562,7 @@ function runApp(): void {
           lastActiveBundle = status.activeNumber;
           network?.bundleChanged();
           router?.bundleChanged();
+          deviceWeb?.closeFor('bundle');
         }
         if (mainWindow && !mainWindow.isDestroyed()) {
           mainWindow.webContents.send(BUNDLE_CHANGE_EVENT, status);
@@ -588,7 +595,12 @@ function runApp(): void {
       openExternal: (url) => shell.openExternal(url),
       // Muat ulang halaman yang tertunda selama Multi sibuk dilepas saat Multi berhenti sibuk.
       onIdle: () => gate.notifyIdle(),
-      onStopped: promoteIdleBundle,
+      onStopped: () => {
+        promoteIdleBundle();
+        // Mode berganti: tampilan perangkat Multi (MAC dari batch itu) tak berlaku lagi.
+        deviceWeb?.closeFor('mode');
+      },
+      onStarted: () => deviceWeb?.closeFor('mode'),
     });
 
     // Jaringan komputer: angka yang diharapkan dari bundel aktif; keadaan penahannya diteruskan ke mesin Multi, dan gerbang
@@ -664,6 +676,39 @@ function runApp(): void {
       routerService.networkChanged();
     });
 
+    // Penampil halaman web perangkat di dalam jendela utama. URL SELALU dari sini (bundel aktif atau snapshot Multi) lewat
+    // `resolveDeviceTarget`; renderer hanya menyebut sasaran dan kotak letak. Tampilannya tanpa preload di partisi sendiri.
+    deviceWeb = createDeviceWebHost({
+      createView: (host) => {
+        if (!mainWindow || mainWindow.isDestroyed()) throw new Error('Jendela belum siap');
+        return createElectronDeviceView(mainWindow, host);
+      },
+      resolve: (target) =>
+        resolveDeviceTarget({
+          target,
+          profiles: clBundles.peek()?.settings.profiles ?? null,
+          multiDevice: (mac) => multiHost.webTarget(mac),
+        }),
+      zoomFactor: () => mainWindow?.webContents.getZoomFactor() ?? 1,
+      contentSize: () => {
+        const [width, height] = mainWindow?.getContentSize() ?? [0, 0];
+        return { width: width ?? 0, height: height ?? 0 };
+      },
+      focusMain: () => {
+        if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.focus();
+      },
+      emit: (status) => {
+        if (mainWindow && !mainWindow.isDestroyed()) {
+          mainWindow.webContents.send(DEVICE_WEB_CHANGE_EVENT, status);
+        }
+      },
+      // Tak dibuka selama inject tunggal berjalan, atau baris Multi itu sedang inject.
+      blocked: (target) =>
+        target.kind === 'single'
+          ? (ipcHandle?.isSingleInjecting() ?? false)
+          : multiHost.isDeviceInjecting(target.mac),
+    });
+
     // Pengendali pembaruan (diisi `startAppUpdate`, sesudah registerIpc): kanal `app.update` memakainya; null = tak aktif
     // (tak terkemas, tanpa kunci rilis, `--smoke`).
     let appUpdater: AppUpdater | null = null;
@@ -674,6 +719,7 @@ function runApp(): void {
       multi: multiHost,
       network: networkService,
       router: routerService,
+      deviceWeb,
       ping: pingOnce,
       readDeviceInfo,
       readRouterInfo,
@@ -735,6 +781,12 @@ function runApp(): void {
     mainWindow.on('closed', () => {
       mainWindow = null;
     });
+    // Penampil ikut ditutup saat halaman utama dinavigasi (muat ulang, ganti rute lewat muat penuh) atau prosesnya mati;
+    // navigasi di dalam dokumen (router klien) tidak menutupnya.
+    mainWindow.webContents.on('did-start-navigation', (details) => {
+      if (details.isMainFrame && !details.isSameDocument) deviceWeb?.closeFor('navigation');
+    });
+    mainWindow.webContents.on('render-process-gone', () => deviceWeb?.closeFor('crash'));
 
     // Notifikasi latar (Web Push tidak tersedia di Electron; keputusan pemilik 2026-11-16): selama masuk, aliran
     // SSE dari server menjadi notifikasi OS dan menutup jendela hanya menyembunyikannya ke tray.
@@ -841,6 +893,7 @@ function runApp(): void {
       quitting = true;
     });
     app.on('will-quit', () => {
+      deviceWeb?.closeFor('quit');
       networkService.stop();
       routerService.stop();
       stream.stop();

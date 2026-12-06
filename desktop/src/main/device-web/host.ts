@@ -125,7 +125,13 @@ export function createDeviceWebHost(deps: DeviceWebHostDeps): DeviceWebHost {
         publish({ state: 'failed', host: null, visible: false, error: DEVICE_WEB_ERRORS.refused });
         return { ...status };
       }
-      const created = deps.createView(resolved.host);
+      let created: DeviceWebView;
+      try {
+        created = deps.createView(resolved.host);
+      } catch {
+        publish({ state: 'failed', host: null, visible: false, error: DEVICE_WEB_ERRORS.refused });
+        return { ...status };
+      }
       view = created;
       attach(created);
       publish({ state: 'loading', host: resolved.host, visible: false, error: null });

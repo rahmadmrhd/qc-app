@@ -8,6 +8,8 @@ import type {
   BundleDto,
   BundleStatus,
   CatalogStatus,
+  DeviceWebStatus,
+  DeviceWebTarget,
   InjectedEvent,
   InjectProgressDto,
   InjectRequest,
@@ -18,6 +20,7 @@ import type {
   NetworkApplyResponse,
   NetworkStatus,
   QcBridge,
+  Rect,
   RouterStatus,
 } from '@countrylock/bridge-contract';
 import { addPending, type PendingEntry } from '@countrylock/pending';
@@ -27,6 +30,7 @@ export type FakeOverrides = {
   bundle?: Partial<QcBridge['bundle']>;
   network?: Partial<QcBridge['network']>;
   router?: Partial<QcBridge['router']>;
+  deviceWeb?: Partial<QcBridge['deviceWeb']>;
   device?: Partial<QcBridge['device']>;
   inject?: Partial<QcBridge['inject']>;
   pending?: Partial<QcBridge['pending']>;
@@ -90,8 +94,24 @@ export interface FakeBridge extends QcBridge {
   readonly routerState: RouterStatus;
   /** Menetapkan status router lalu memberitahu semua pendengar `router.onChange`. */
   emitRouter(patch: Partial<RouterStatus>): void;
+  /** Panggilan `deviceWeb.*` menurut urutan (`status` dan `onChange` tidak dicatat). `open` mencatat sasarannya apa adanya. */
+  readonly deviceWebCalls: Array<
+    | { name: 'open'; target: DeviceWebTarget }
+    | { name: 'reload' | 'close' }
+    | { name: 'setBounds'; rect: Rect }
+    | { name: 'setVisible'; visible: boolean }
+  >;
+  /** Status penampil saat ini (tes dapat menggantinya lewat `emitDeviceWeb`). */
+  readonly deviceWebState: DeviceWebStatus;
+  /** Menetapkan status penampil lalu memberitahu semua pendengar `deviceWeb.onChange`. */
+  emitDeviceWeb(patch: Partial<DeviceWebStatus>): void;
   /** Hasil yang dikembalikan `network.apply` berikutnya (bawaan sukses); statusnya selalu status saat ini. */
   setNetworkApplyResult(result: NetworkApplyResponse['result']): void;
+}
+
+/** Status penampil dasar: kosong (belum ada perangkat yang dibuka). */
+export function createFakeDeviceWebStatus(patch: Partial<DeviceWebStatus> = {}): DeviceWebStatus {
+  return { state: 'idle', host: null, visible: false, error: null, ...patch };
 }
 
 /** Status jaringan dasar: bundel ada, adapter Ethernet sesuai, tidak menahan inject. */
@@ -296,6 +316,13 @@ export function createFakeBridge(overrides: FakeOverrides = {}): FakeBridge {
   let routerState = createFakeRouterStatus();
   const routerListeners = new Set<(s: RouterStatus) => void>();
   const routerCalls: FakeBridge['routerCalls'] = { status: 0, check: 0 };
+  let deviceWebState = createFakeDeviceWebStatus();
+  const deviceWebListeners = new Set<(s: DeviceWebStatus) => void>();
+  const deviceWebCalls: FakeBridge['deviceWebCalls'] = [];
+  const setDeviceWeb = (patch: Partial<DeviceWebStatus>) => {
+    deviceWebState = { ...deviceWebState, ...patch };
+    for (const listener of [...deviceWebListeners]) listener(deviceWebState);
+  };
   const setMulti = (patch: Partial<MultiSnapshot>) => {
     const devices = patch.devices ?? multiState.devices;
     const { counts: _counts, ...rest } = multiState;
@@ -392,6 +419,37 @@ export function createFakeBridge(overrides: FakeOverrides = {}): FakeBridge {
         };
       },
       ...overrides.router,
+    },
+    deviceWeb: {
+      // Perilaku bawaan: open mulai memuat host contoh dan langsung selesai; tes menimpa lewat `overrides.deviceWeb`.
+      open: async (target) => {
+        deviceWebCalls.push({ name: 'open', target });
+        setDeviceWeb({ state: 'loaded', host: '192.168.88.5', error: null });
+        return deviceWebState;
+      },
+      reload: async () => {
+        deviceWebCalls.push({ name: 'reload' });
+        return deviceWebState;
+      },
+      close: async () => {
+        deviceWebCalls.push({ name: 'close' });
+        setDeviceWeb({ state: 'idle', host: null, visible: false, error: null });
+        return deviceWebState;
+      },
+      setBounds: async (rect) => {
+        deviceWebCalls.push({ name: 'setBounds', rect });
+      },
+      setVisible: async (visible) => {
+        deviceWebCalls.push({ name: 'setVisible', visible });
+      },
+      status: async () => deviceWebState,
+      onChange: (cb) => {
+        deviceWebListeners.add(cb);
+        return () => {
+          deviceWebListeners.delete(cb);
+        };
+      },
+      ...overrides.deviceWeb,
     },
     device: {
       ping: async () => ({ ok: true, kind: 'success' as const }),
@@ -545,6 +603,11 @@ export function createFakeBridge(overrides: FakeOverrides = {}): FakeBridge {
       networkState = { ...networkState, ...patch };
       for (const listener of [...networkListeners]) listener(networkState);
     },
+    deviceWebCalls,
+    get deviceWebState() {
+      return deviceWebState;
+    },
+    emitDeviceWeb: setDeviceWeb,
     routerCalls,
     get routerState() {
       return routerState;

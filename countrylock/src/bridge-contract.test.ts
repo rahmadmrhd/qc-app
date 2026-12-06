@@ -14,6 +14,8 @@ import {
   CATALOG_CHANGE_EVENT,
   CATALOG_FILES_PATH,
   DeviceRequestSchema,
+  DEVICE_WEB_BRIDGE_VERSION,
+  DEVICE_WEB_CHANGE_EVENT,
   DRAFT_BRIDGE_VERSION,
   DRAFT_MAX_BYTES,
   DRAFT_MAX_ROWS,
@@ -187,7 +189,8 @@ describe('PendingEntrySchema dan SerialArgSchema', () => {
 
 describe('konstanta jembatan', () => {
   test('versi, dan semua nama kanal berpola qc:<grup>:<aksi> serta unik', () => {
-    expect(BRIDGE_VERSION).toBe(15);
+    expect(BRIDGE_VERSION).toBe(16);
+    expect(DEVICE_WEB_BRIDGE_VERSION).toBe(16);
     expect(ROUTER_BRIDGE_VERSION).toBe(15);
     expect(NETWORK_BRIDGE_VERSION).toBe(14);
     expect(UI_MIN_BRIDGE_VERSION).toBe(12);
@@ -214,6 +217,7 @@ describe('konstanta jembatan', () => {
       MULTI_CHANGE_EVENT,
       NETWORK_CHANGE_EVENT,
       ROUTER_CHANGE_EVENT,
+      DEVICE_WEB_CHANGE_EVENT,
     ]) {
       expect(channel).toMatch(/^qc:[a-z]+:[A-Za-z]+$/);
     }
@@ -682,6 +686,75 @@ describe('kanal router (jembatan v15)', () => {
       expect(BRIDGE_ARGS[key].safeParse([]).success).toBe(true);
       expect(BRIDGE_ARGS[key].safeParse(['x']).success).toBe(false);
       expect(BRIDGE_ARGS[key].safeParse([{ password: 'x' }]).success).toBe(false);
+    }
+  });
+});
+
+describe('kanal penampil web perangkat (jembatan v16)', () => {
+  const CHANNELS = {
+    deviceWebOpen: 'qc:deviceweb:open',
+    deviceWebReload: 'qc:deviceweb:reload',
+    deviceWebClose: 'qc:deviceweb:close',
+    deviceWebSetBounds: 'qc:deviceweb:setBounds',
+    deviceWebSetVisible: 'qc:deviceweb:setVisible',
+    deviceWebStatus: 'qc:deviceweb:status',
+  } as const;
+
+  test('enam kanal qc:deviceweb:*, peristiwa qc:deviceweb:changed, UI_MIN_BRIDGE_VERSION tetap 12', () => {
+    for (const [key, name] of Object.entries(CHANNELS)) {
+      expect(BRIDGE_CHANNELS[key as keyof typeof CHANNELS]).toBe(name);
+    }
+    expect(Object.keys(BRIDGE_CHANNELS).filter((k) => k.startsWith('deviceWeb'))).toHaveLength(6);
+    expect(DEVICE_WEB_CHANGE_EVENT).toBe('qc:deviceweb:changed');
+    expect(UI_MIN_BRIDGE_VERSION).toBe(12);
+  });
+
+  test('open menerima merk tunggal atau MAC; target tanpa kind, kind tak dikenal, MAC buruk, brandId kosong ditolak', () => {
+    const ok = (target: unknown) => BRIDGE_ARGS.deviceWebOpen.safeParse([target]).success;
+    expect(ok({ kind: 'single', brandId: 'brand-1' })).toBe(true);
+    expect(ok({ kind: 'multi', mac: 'aa:bb:cc:dd:ee:01' })).toBe(true);
+    expect(ok({ brandId: 'brand-1' })).toBe(false);
+    expect(ok({ kind: 'url', url: 'https://x/' })).toBe(false);
+    expect(ok({ kind: 'multi', mac: 'tidak-sah' })).toBe(false);
+    expect(ok({ kind: 'single', brandId: '' })).toBe(false);
+    expect(ok({ kind: 'single', brandId: 'a'.repeat(101) })).toBe(false);
+    expect(ok({ kind: 'single', brandId: 'x y' })).toBe(false);
+    // Renderer tak pernah mengirim URL atau IP: bidang tambahan ditolak.
+    expect(ok({ kind: 'single', brandId: 'b', url: 'https://evil/' })).toBe(false);
+    expect(ok({ kind: 'single', brandId: 'b', ip: '8.8.8.8' })).toBe(false);
+    expect(ok({ kind: 'multi', mac: 'aa:bb:cc:dd:ee:01', ip: '8.8.8.8' })).toBe(false);
+    expect(BRIDGE_ARGS.deviceWebOpen.safeParse([]).success).toBe(false);
+    expect(
+      BRIDGE_ARGS.deviceWebOpen.safeParse([{ kind: 'single', brandId: 'b' }, 'x']).success,
+    ).toBe(false);
+  });
+
+  test('MAC multi dinormalkan huruf besar', () => {
+    const parsed = BRIDGE_ARGS.deviceWebOpen.parse([{ kind: 'multi', mac: 'aa-bb-cc-dd-ee-01' }]);
+    expect(parsed[0]).toEqual({ kind: 'multi', mac: 'AA:BB:CC:DD:EE:01' });
+  });
+
+  test('setBounds hanya bilangan bulat 0..20000 dengan empat bidang persis', () => {
+    const ok = (rect: unknown) => BRIDGE_ARGS.deviceWebSetBounds.safeParse([rect]).success;
+    expect(ok({ x: 0, y: 0, width: 800, height: 600 })).toBe(true);
+    expect(ok({ x: 20000, y: 20000, width: 20000, height: 20000 })).toBe(true);
+    expect(ok({ x: 1.5, y: 0, width: 800, height: 600 })).toBe(false);
+    expect(ok({ x: -1, y: 0, width: 800, height: 600 })).toBe(false);
+    expect(ok({ x: 0, y: 0, width: 20001, height: 600 })).toBe(false);
+    expect(ok({ x: 0, y: 0, width: Number.NaN, height: 600 })).toBe(false);
+    expect(ok({ x: 0, y: 0, width: Number.POSITIVE_INFINITY, height: 600 })).toBe(false);
+    expect(ok({ x: 0, y: 0, width: 800 })).toBe(false);
+    expect(ok({ x: 0, y: 0, width: 800, height: 600, extra: 1 })).toBe(false);
+    expect(ok({ x: '0', y: 0, width: 800, height: 600 })).toBe(false);
+  });
+
+  test('setVisible tuple boolean; reload, close, status tanpa argumen', () => {
+    expect(BRIDGE_ARGS.deviceWebSetVisible.safeParse([true]).success).toBe(true);
+    expect(BRIDGE_ARGS.deviceWebSetVisible.safeParse(['true']).success).toBe(false);
+    expect(BRIDGE_ARGS.deviceWebSetVisible.safeParse([]).success).toBe(false);
+    for (const key of ['deviceWebReload', 'deviceWebClose', 'deviceWebStatus'] as const) {
+      expect(BRIDGE_ARGS[key].safeParse([]).success).toBe(true);
+      expect(BRIDGE_ARGS[key].safeParse(['x']).success).toBe(false);
     }
   });
 });

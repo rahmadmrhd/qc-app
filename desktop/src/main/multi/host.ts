@@ -66,6 +66,8 @@ export interface MultiHostDeps {
    * itu akhirnya tertutup: bundel `ready` yang tertahan boleh dipakai.
    */
   onStopped?(): void;
+  /** Dipanggil setelah batch Multi dimulai (mode berganti ke Multi). */
+  onStarted?(): void;
 }
 
 export interface MultiHost {
@@ -77,6 +79,13 @@ export interface MultiHost {
    * belum tertutup.
    */
   isInjecting(): boolean;
+  /**
+   * Sasaran penampil web untuk satu perangkat: IP dari snapshot dan Merk batch yang berjalan, atau `null` bila MAC tak ada
+   * di snapshot atau belum ada batch. Dipakai penampil (device-web/target.ts) dan `openWeb`.
+   */
+  webTarget(mac: string): { ip: string; brandId: string } | null;
+  /** Perangkat Multi itu sedang di-inject (penampil tak dibuka padanya). */
+  isDeviceInjecting(mac: string): boolean;
   /**
    * Alasan inject ditahan oleh proses utama sendiri (bundel sedang diunduh) atau `null`. Sumber kedua pada penahan yang
    * sama dengan `multiSetBlocked` milik renderer; dilepas oleh status sinkron, bukan oleh renderer.
@@ -177,6 +186,7 @@ export function createMultiHost(deps: MultiHostDeps): MultiHost {
     if ((!parallel && engine.isBusy()) || engine.openSessions().serial > 0) {
       throw new IpcError(MSG_DRAINING);
     }
+    batchBrandId = profile.brandId;
     engine.start({
       ...cfg,
       // Bundel adalah sumber tunggal: yang dikirim renderer (UI lama) tak dipakai.
@@ -187,6 +197,16 @@ export function createMultiHost(deps: MultiHostDeps): MultiHost {
       target: { ...cfg.target },
       base: { username: profile.username, password: profile.password },
     });
+    deps.onStarted?.();
+  }
+
+  /** Merk batch Multi terakhir yang dimulai (profil hasil resolusi bundel, bukan kiriman renderer). */
+  let batchBrandId: string | null = null;
+
+  function webTarget(mac: string): { ip: string; brandId: string } | null {
+    const device = engine.snapshot().devices.find((d) => d.mac === mac);
+    if (!device || batchBrandId === null) return null;
+    return { ip: device.ip, brandId: batchBrandId };
   }
 
   async function openWeb(mac: string): Promise<void> {
@@ -253,6 +273,9 @@ export function createMultiHost(deps: MultiHostDeps): MultiHost {
     isRunning: () => engine.snapshot().running,
     // Termasuk sesi SSH inject yang dibatalkan tetapi belum tertutup (`engine.isBusy`).
     isInjecting: () => engine.isBusy() || busy(engine.snapshot()),
+    webTarget,
+    isDeviceInjecting: (mac) =>
+      engine.snapshot().devices.some((d) => d.mac === mac && d.status === 'injecting'),
     setBundleHold(reason) {
       if (!disposed) engine.setHold(reason);
     },

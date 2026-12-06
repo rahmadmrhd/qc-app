@@ -8,6 +8,7 @@ import {
   BRIDGE_VERSION,
   BUNDLE_CHANGE_EVENT,
   CATALOG_CHANGE_EVENT,
+  DEVICE_WEB_CHANGE_EVENT,
   INJECT_PROGRESS_EVENT,
   MULTI_CHANGE_EVENT,
   NETWORK_CHANGE_EVENT,
@@ -60,6 +61,22 @@ const bridge: QcBridge = {
       ipcRenderer.on(ROUTER_CHANGE_EVENT, listener);
       return () => {
         ipcRenderer.removeListener(ROUTER_CHANGE_EVENT, listener);
+      };
+    },
+  },
+  deviceWeb: {
+    open: (target) => invoke(BRIDGE_CHANNELS.deviceWebOpen, target),
+    reload: () => invoke(BRIDGE_CHANNELS.deviceWebReload),
+    close: () => invoke(BRIDGE_CHANNELS.deviceWebClose),
+    setBounds: (rect) => invoke(BRIDGE_CHANNELS.deviceWebSetBounds, rect),
+    setVisible: (visible) => invoke(BRIDGE_CHANNELS.deviceWebSetVisible, visible),
+    status: () => invoke(BRIDGE_CHANNELS.deviceWebStatus),
+    onChange: (cb) => {
+      // Hanya `DeviceWebStatus` yang diteruskan; objek `event` Electron tidak bocor ke renderer.
+      const listener = (_event: unknown, payload: Parameters<typeof cb>[0]): void => cb(payload);
+      ipcRenderer.on(DEVICE_WEB_CHANGE_EVENT, listener);
+      return () => {
+        ipcRenderer.removeListener(DEVICE_WEB_CHANGE_EVENT, listener);
       };
     },
   },

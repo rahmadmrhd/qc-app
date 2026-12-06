@@ -4,6 +4,8 @@ import { join } from 'node:path';
 import {
   BRIDGE_CHANNELS,
   type BundleStatus,
+  type DeviceWebStatus,
+  type DeviceWebTarget,
   hasControlChars,
   type InjectProgressDto,
   type RouterStatus,
@@ -70,6 +72,8 @@ function setup(overrides: Partial<IpcDeps> = {}, withBundle = true) {
     handle: vi.fn(async (): Promise<unknown> => undefined),
     isRunning: vi.fn(() => false),
     isInjecting: vi.fn(() => false),
+    webTarget: vi.fn((): { ip: string; brandId: string } | null => null),
+    isDeviceInjecting: vi.fn(() => false),
     setBundleHold: vi.fn(),
     setNetworkHold: vi.fn(),
     dispose: vi.fn(),
@@ -119,6 +123,20 @@ function setup(overrides: Partial<IpcDeps> = {}, withBundle = true) {
   const router = {
     status: vi.fn(() => routerStatus),
     check: vi.fn(async () => routerStatus),
+  };
+  const webStatus: DeviceWebStatus = {
+    state: 'loading',
+    host: '192.168.88.5',
+    visible: false,
+    error: null,
+  };
+  const deviceWeb = {
+    open: vi.fn(async (_target: DeviceWebTarget) => webStatus),
+    reload: vi.fn(() => webStatus),
+    close: vi.fn(() => webStatus),
+    setBounds: vi.fn(),
+    setVisible: vi.fn(),
+    status: vi.fn(() => webStatus),
   };
   const progress: Array<{ id: string } & InjectProgressDto> = [];
   const bundleStatus: BundleStatus = {
@@ -173,6 +191,7 @@ function setup(overrides: Partial<IpcDeps> = {}, withBundle = true) {
     multi,
     network,
     router,
+    deviceWeb,
     emitProgress: (e) => progress.push(e),
     ...overrides,
   };
@@ -193,6 +212,7 @@ function setup(overrides: Partial<IpcDeps> = {}, withBundle = true) {
     multi,
     network,
     router,
+    deviceWeb,
     clStore,
     clBundles,
     bundleSync,
@@ -1095,6 +1115,82 @@ describe('kanal router (jembatan v15)', () => {
     await expect(call(BRIDGE_CHANNELS.routerCheck, { password: 'x' })).rejects.toThrow();
     expect(router.status).not.toHaveBeenCalled();
     expect(router.check).not.toHaveBeenCalled();
+    store.close();
+  });
+});
+
+describe('kanal penampil web perangkat (jembatan v16)', () => {
+  test('open meneruskan sasaran tervalidasi (tanpa URL) dan mengembalikan hanya empat kunci status', async () => {
+    const { call, deviceWeb, store } = setup();
+    const result = await call(BRIDGE_CHANNELS.deviceWebOpen, { kind: 'single', brandId: 'b1' });
+    expect(deviceWeb.open).toHaveBeenCalledWith({ kind: 'single', brandId: 'b1' });
+    expect(Object.keys(result as object).sort()).toEqual(['error', 'host', 'state', 'visible']);
+    await call(BRIDGE_CHANNELS.deviceWebOpen, { kind: 'multi', mac: 'aa-bb-cc-dd-ee-01' });
+    expect(deviceWeb.open).toHaveBeenLastCalledWith({ kind: 'multi', mac: 'AA:BB:CC:DD:EE:01' });
+    store.close();
+  });
+
+  test('keluaran disaring ke empat kunci walau host mengembalikan field tambahan (URL, isi halaman)', async () => {
+    const { call, deviceWeb, store } = setup();
+    deviceWeb.status.mockReturnValueOnce({
+      state: 'loaded',
+      host: '192.168.88.5',
+      visible: true,
+      error: null,
+      url: 'https://admin:pw@192.168.88.5/',
+      html: '<b>x</b>',
+    } as unknown as DeviceWebStatus);
+    const result = (await call(BRIDGE_CHANNELS.deviceWebStatus)) as Record<string, unknown>;
+    expect(Object.keys(result).sort()).toEqual(['error', 'host', 'state', 'visible']);
+    expect(JSON.stringify(result)).not.toMatch(/admin|pw|html/);
+    store.close();
+  });
+
+  test('argumen tak sah ditolak sebelum menyentuh host: URL, IP, kind asing, MAC buruk, kotak pecahan', async () => {
+    const { call, deviceWeb, store } = setup();
+    const bad: Array<[string, unknown[]]> = [
+      [BRIDGE_CHANNELS.deviceWebOpen, ['https://evil.example.com/']],
+      [BRIDGE_CHANNELS.deviceWebOpen, [{ kind: 'single', brandId: 'b', url: 'https://x/' }]],
+      [BRIDGE_CHANNELS.deviceWebOpen, [{ kind: 'single', ip: '8.8.8.8' }]],
+      [BRIDGE_CHANNELS.deviceWebOpen, [{ kind: 'url', url: 'https://x/' }]],
+      [BRIDGE_CHANNELS.deviceWebOpen, [{ kind: 'multi', mac: 'bukan-mac' }]],
+      [BRIDGE_CHANNELS.deviceWebOpen, []],
+      [BRIDGE_CHANNELS.deviceWebReload, ['x']],
+      [BRIDGE_CHANNELS.deviceWebClose, ['x']],
+      [BRIDGE_CHANNELS.deviceWebStatus, ['x']],
+      [BRIDGE_CHANNELS.deviceWebSetBounds, [{ x: 1.5, y: 0, width: 400, height: 300 }]],
+      [BRIDGE_CHANNELS.deviceWebSetBounds, [{ x: 0, y: 0, width: 99999, height: 300 }]],
+      [BRIDGE_CHANNELS.deviceWebSetBounds, [{ x: 0, y: 0, width: 400 }]],
+      [BRIDGE_CHANNELS.deviceWebSetVisible, ['ya']],
+    ];
+    for (const [channel, args] of bad) {
+      await expect(call(channel, ...args)).rejects.toThrow();
+    }
+    for (const fn of Object.values(deviceWeb)) expect(fn).not.toHaveBeenCalled();
+    store.close();
+  });
+
+  test('reload, close, setBounds, setVisible, status diteruskan ke host', async () => {
+    const { call, deviceWeb, store } = setup();
+    await call(BRIDGE_CHANNELS.deviceWebReload);
+    await call(BRIDGE_CHANNELS.deviceWebClose);
+    await call(BRIDGE_CHANNELS.deviceWebSetBounds, { x: 10, y: 20, width: 800, height: 500 });
+    await call(BRIDGE_CHANNELS.deviceWebSetVisible, false);
+    await call(BRIDGE_CHANNELS.deviceWebStatus);
+    expect(deviceWeb.reload).toHaveBeenCalledOnce();
+    expect(deviceWeb.close).toHaveBeenCalledOnce();
+    expect(deviceWeb.setBounds).toHaveBeenCalledWith({ x: 10, y: 20, width: 800, height: 500 });
+    expect(deviceWeb.setVisible).toHaveBeenCalledWith(false);
+    expect(deviceWeb.status).toHaveBeenCalledOnce();
+    store.close();
+  });
+
+  test('pengirim tak dipercaya ditolak', async () => {
+    const { call, deviceWeb, store } = setup({ isTrustedSender: () => false });
+    await expect(
+      call(BRIDGE_CHANNELS.deviceWebOpen, { kind: 'single', brandId: 'b1' }),
+    ).rejects.toThrow('Pengirim tidak dipercaya');
+    expect(deviceWeb.open).not.toHaveBeenCalled();
     store.close();
   });
 });

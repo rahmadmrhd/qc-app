@@ -124,6 +124,21 @@ describe('open', () => {
     expect(views).toHaveLength(1);
   });
 
+  test('createView yang melempar ditolak dengan galat generik dan tanpa tampilan tersisa', async () => {
+    const { host, createView } = setup();
+    createView.mockImplementationOnce(() => {
+      throw new Error('Jendela belum siap C:\rahasia');
+    });
+    const status = await host.open(SINGLE);
+    expect(status).toEqual({
+      state: 'failed',
+      host: null,
+      visible: false,
+      error: DEVICE_WEB_ERRORS.refused,
+    });
+    expect(host.close().state).toBe('idle');
+  });
+
   test('load yang ditolak menjadi failed tanpa isi galat asli', async () => {
     const { host, createView, views } = setup();
     createView.mockImplementationOnce(() => {

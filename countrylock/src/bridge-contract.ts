@@ -13,6 +13,7 @@ import {
 } from './bridge-channels';
 import type { BundleDto, BundleStatus } from './bundle-types';
 import type { DeviceInfo } from './device-info';
+import type { DeviceWebStatus, DeviceWebTarget, Rect } from './device-web/types';
 import { isValidHost } from './host';
 import type { PingKind } from './inject-plan';
 import type { MultiStartConfig } from './multi/engine';
@@ -35,6 +36,8 @@ export {
   CATALOG_BRIDGE_VERSION,
   CATALOG_CHANGE_EVENT,
   CATALOG_FILES_PATH,
+  DEVICE_WEB_BRIDGE_VERSION,
+  DEVICE_WEB_CHANGE_EVENT,
   DRAFT_BRIDGE_VERSION,
   DRAFT_MAX_BYTES,
   DRAFT_MAX_ROWS,
@@ -53,6 +56,8 @@ export {
   ROUTER_CHANGE_EVENT,
   UI_UPDATE_READY_EVENT,
 } from './bridge-channels';
+
+export type { DeviceWebState, DeviceWebStatus, DeviceWebTarget, Rect } from './device-web/types';
 
 export type {
   BundleActiveDownload,
@@ -236,6 +241,21 @@ export interface QcBridge {
     status(): Promise<RouterStatus>;
     check(): Promise<RouterStatus>;
     onChange(listener: (status: RouterStatus) => void): () => void;
+  };
+  /**
+   * Jembatan v16 (`DEVICE_WEB_BRIDGE_VERSION`): penampil halaman web perangkat di dalam jendela. Renderer hanya menyebut
+   * sasaran (merk atau MAC) dan kotak letak; URL, IP, dan halamannya sendiri tidak pernah melewati jembatan. Status
+   * hanya `DeviceWebStatus` (tanpa isi halaman).
+   */
+  deviceWeb: {
+    open(target: DeviceWebTarget): Promise<DeviceWebStatus>;
+    reload(): Promise<DeviceWebStatus>;
+    close(): Promise<DeviceWebStatus>;
+    /** Kotak penampil dalam piksel CSS (bilangan bulat) relatif ke area konten jendela. */
+    setBounds(rect: Rect): Promise<void>;
+    setVisible(visible: boolean): Promise<void>;
+    status(): Promise<DeviceWebStatus>;
+    onChange(listener: (status: DeviceWebStatus) => void): () => void;
   };
   device: {
     ping(host: string): Promise<PingResult>;
@@ -479,6 +499,21 @@ export const MultiCredentialSchema = z.strictObject({
   password: plain(256, 1),
 });
 
+/** Sasaran penampil: merk tunggal atau MAC Multi. Objek ketat; renderer tak pernah mengirim URL atau IP. */
+export const DeviceWebTargetSchema = z.discriminatedUnion('kind', [
+  z.strictObject({ kind: z.literal('single'), brandId: plain(100) }),
+  z.strictObject({ kind: z.literal('multi'), mac: MacArgSchema }),
+]);
+
+const RectCoord = z.number().int().min(0).max(20000);
+/** Kotak penampil: bilangan bulat 0..20000 (piksel CSS). */
+export const DeviceWebRectSchema = z.strictObject({
+  x: RectCoord,
+  y: RectCoord,
+  width: RectCoord,
+  height: RectCoord,
+});
+
 /**
  * Skema argumen per kanal (tuple: argumen berlebih ditolak). Dipegang di sini agar proses utama
  * tak perlu mengimpor zod sendiri dan agar kontrak serta validasinya satu tempat.
@@ -511,6 +546,12 @@ export const BRIDGE_ARGS = {
   networkBypass: z.tuple([]),
   routerStatus: z.tuple([]),
   routerCheck: z.tuple([]),
+  deviceWebOpen: z.tuple([DeviceWebTargetSchema]),
+  deviceWebReload: z.tuple([]),
+  deviceWebClose: z.tuple([]),
+  deviceWebSetBounds: z.tuple([DeviceWebRectSchema]),
+  deviceWebSetVisible: z.tuple([z.boolean()]),
+  deviceWebStatus: z.tuple([]),
   multiStart: z.tuple([MultiStartSchema]),
   multiStop: z.tuple([]),
   multiScan: z.tuple([]),

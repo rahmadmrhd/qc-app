@@ -13,6 +13,7 @@ import {
   type CatalogSnapshot,
   type CatalogStatus,
   type DeviceInfoResult,
+  type DeviceWebStatus,
   type InjectProgressDto,
   type InjectRequest,
   type InjectResult,
@@ -33,6 +34,7 @@ import {
   toBundleDto,
 } from './bundle/bundle-session';
 import type { BundleSync } from './bundle/bundle-sync';
+import type { DeviceWebHost } from './device-web/host';
 import { createInjectRunner } from './inject-runner';
 import { IpcError, parseArgs, sanitizeProgress } from './ipc-support';
 import { MULTI_CHANNEL_KEYS, type MultiHost } from './multi/host';
@@ -78,6 +80,14 @@ export interface IpcDeps {
   >;
   /** Layanan router jump, hanya-baca (jembatan v15). Hanya `RouterStatus` (tanpa sandi) yang sampai ke renderer. */
   router: Pick<RouterService, 'status' | 'check'>;
+  /**
+   * Penampil web perangkat (jembatan v16). Renderer hanya mengirim sasaran dan kotak letak; URL ditentukan host dari bundel
+   * dan snapshot Multi, dan hanya `DeviceWebStatus` (tanpa URL penuh atau isi halaman) yang kembali ke renderer.
+   */
+  deviceWeb: Pick<
+    DeviceWebHost,
+    'open' | 'reload' | 'close' | 'setBounds' | 'setVisible' | 'status'
+  >;
   /** Login desktop (token hanya di proses utama; renderer hanya menerima `AuthStatus`). */
   auth: { status(): AuthStatus; start(): Promise<void>; logout(): void };
   /**
@@ -219,6 +229,45 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
   handle(BRIDGE_CHANNELS.routerCheck, async (_event, ...args): Promise<RouterStatus> => {
     parseArgs(BRIDGE_ARGS.routerCheck, args);
     return deps.router.check();
+  });
+
+  // Penampil web perangkat (jembatan v16). Status yang dikembalikan disaring ke empat kunci tetap: tak ada URL penuh,
+  // kredensial, atau isi halaman yang dapat ikut terkirim walau host kelak menambah field.
+  const webStatus = (status: DeviceWebStatus): DeviceWebStatus => ({
+    state: status.state,
+    host: status.host,
+    visible: status.visible,
+    error: status.error,
+  });
+
+  handle(BRIDGE_CHANNELS.deviceWebOpen, async (_event, ...args): Promise<DeviceWebStatus> => {
+    const [target] = parseArgs(BRIDGE_ARGS.deviceWebOpen, args);
+    return webStatus(await deps.deviceWeb.open(target));
+  });
+
+  handle(BRIDGE_CHANNELS.deviceWebReload, async (_event, ...args): Promise<DeviceWebStatus> => {
+    parseArgs(BRIDGE_ARGS.deviceWebReload, args);
+    return webStatus(deps.deviceWeb.reload());
+  });
+
+  handle(BRIDGE_CHANNELS.deviceWebClose, async (_event, ...args): Promise<DeviceWebStatus> => {
+    parseArgs(BRIDGE_ARGS.deviceWebClose, args);
+    return webStatus(deps.deviceWeb.close());
+  });
+
+  handle(BRIDGE_CHANNELS.deviceWebSetBounds, async (_event, ...args): Promise<void> => {
+    const [rect] = parseArgs(BRIDGE_ARGS.deviceWebSetBounds, args);
+    deps.deviceWeb.setBounds(rect);
+  });
+
+  handle(BRIDGE_CHANNELS.deviceWebSetVisible, async (_event, ...args): Promise<void> => {
+    const [visible] = parseArgs(BRIDGE_ARGS.deviceWebSetVisible, args);
+    deps.deviceWeb.setVisible(visible);
+  });
+
+  handle(BRIDGE_CHANNELS.deviceWebStatus, async (_event, ...args): Promise<DeviceWebStatus> => {
+    parseArgs(BRIDGE_ARGS.deviceWebStatus, args);
+    return webStatus(deps.deviceWeb.status());
   });
 
   handle(BRIDGE_CHANNELS.devicePing, async (_event, ...args): Promise<PingResult> => {
