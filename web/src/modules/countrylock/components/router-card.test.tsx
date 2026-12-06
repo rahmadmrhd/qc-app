@@ -163,9 +163,11 @@ describe('RouterCard: tombol Periksa lagi', () => {
 
   test('dinonaktifkan saat busy', () => {
     render(<RouterCard router={router(statusOf('searching', { busy: true }))} />);
-    const button = screen.getByRole('button', { name: 'Periksa lagi router' });
+    // nama aksesibel memuat teks yang tampak (label-in-name)
+    const button = screen.getByRole('button', { name: 'Memeriksa router…' });
     expect(button).toBeDisabled();
     expect(button).toHaveTextContent('Memeriksa…');
+    expect(screen.queryByRole('button', { name: 'Periksa lagi router' })).toBeNull();
   });
 
   test('ditunda (inject berjalan): tombol nonaktif dan petunjuk tampil sebagai teks', () => {

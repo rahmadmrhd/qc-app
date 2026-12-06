@@ -123,7 +123,7 @@ export function RouterCard({ router }: { router: UseRouter }) {
             type="button"
             variant="outline"
             color="primary"
-            aria-label="Periksa lagi router"
+            aria-label={status.busy ? 'Memeriksa router…' : 'Periksa lagi router'}
             disabled={status.busy || status.paused}
             onClick={() => void router.check()}
           >
