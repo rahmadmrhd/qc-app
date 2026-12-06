@@ -1,5 +1,5 @@
 import type { NetworkStatus } from '@countrylock/bridge-contract';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, test, vi } from 'vitest';
 import { pickSelect } from '@/test/link-field';
@@ -119,6 +119,69 @@ describe('NetworkCard: perbaiki jaringan', () => {
       />,
     );
     expect(screen.getByText(/belum berhasil/i)).toBeInTheDocument();
+  });
+});
+
+describe('NetworkCard: DHCP (keputusan 34)', () => {
+  const PLAN =
+    'Akan mematikan DHCP di adapter Ethernet: alamat otomatis dari DHCP hilang, serta gateway dan DNS otomatis tidak berlaku. Alamat 192.168.1.20/24 ditambahkan sebagai alamat statis; alamat lain tidak diubah. Windows akan meminta izin administrator.';
+  const dhcp = () => statusOf('dhcp', { planText: PLAN }, { fix: 'disable-dhcp' });
+
+  test('tombol "Matikan DHCP dan perbaiki" membuka dialog konfirmasi berisi planText; Jalankan memanggil apply', async () => {
+    const net = network(dhcp());
+    render(<NetworkCard network={net} />);
+    expect(screen.queryByRole('button', { name: 'Perbaiki jaringan' })).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Matikan DHCP dan perbaiki' }));
+    const dialog = await screen.findByRole('alertdialog');
+    // Dialog khusus: judul menyebut DHCP, beda dari dialog "Perbaiki jaringan" biasa.
+    expect(dialog).toHaveTextContent('Matikan DHCP');
+    expect(dialog).not.toHaveTextContent('Perbaiki jaringan komputer?');
+    expect(dialog).toHaveTextContent('alamat otomatis dari DHCP hilang');
+    expect(dialog).toHaveTextContent('Windows akan meminta izin administrator');
+    expect(net.apply).not.toHaveBeenCalled();
+    await userEvent.click(
+      within(dialog).getByRole('button', { name: 'Matikan DHCP dan perbaiki' }),
+    );
+    expect(net.apply).toHaveBeenCalledOnce();
+  });
+
+  test('Batal tidak memanggil apply', async () => {
+    const net = network(dhcp());
+    render(<NetworkCard network={net} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Matikan DHCP dan perbaiki' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Batal' }));
+    expect(net.apply).not.toHaveBeenCalled();
+  });
+
+  test('tanpa fix (adapter pembawa internet): hanya pesan dan Periksa lagi; tak ada tombol apa pun untuk DHCP', () => {
+    render(<NetworkCard network={network(statusOf('dhcp', {}, { fix: null }))} />);
+    expect(screen.getByText('Pesan dhcp')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /DHCP/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Perbaiki jaringan' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Periksa lagi' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Lanjut tanpa pemeriksaan' })).toBeNull();
+  });
+
+  test('tanpa fix dengan adapter lain tersedia: Select adapter tetap ada', async () => {
+    const choices = [
+      { mac: 'AA-BB-CC-00-00-01', name: 'Ethernet', carriesInternet: true },
+      { mac: 'AA-BB-CC-00-00-02', name: 'Ethernet 2', carriesInternet: false },
+    ];
+    const net = network(
+      statusOf(
+        'dhcp',
+        {},
+        { fix: null, adapterMac: 'AA-BB-CC-00-00-01', adapterName: 'Ethernet', choices },
+      ),
+    );
+    render(<NetworkCard network={net} />);
+    await pickSelect(screen, 'Adapter Ethernet', /Ethernet 2/);
+    expect(net.setAdapter).toHaveBeenCalledWith('AA-BB-CC-00-00-02');
+  });
+
+  test('sedang diperbaiki: tombol nonaktif', () => {
+    render(<NetworkCard network={network({ ...dhcp(), busy: true })} />);
+    expect(screen.getByRole('button', { name: /Memperbaiki/ })).toBeDisabled();
   });
 });
 

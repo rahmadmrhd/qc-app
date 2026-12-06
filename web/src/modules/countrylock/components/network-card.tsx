@@ -30,6 +30,7 @@ const COLOR_OF: Record<NetworkStatus['verdict']['kind'], AlertColor> = {
   'adapter-off': 'warning',
   unavailable: 'warning',
   conflict: 'destructive',
+  dhcp: 'warning',
   'bundle-inconsistent': 'destructive',
 };
 
@@ -66,6 +67,8 @@ export function NetworkCard({ network }: { network: UseNetwork }) {
 
   const { verdict } = status;
   const canFix = verdict.fix !== null;
+  // Mematikan DHCP punya tombol dan dialog sendiri (keputusan 34): akibatnya lebih besar daripada menambah alamat.
+  const dhcpFix = verdict.fix === 'disable-dhcp';
   const adapterLabel = verdict.adapterName
     ? `${verdict.adapterName}${verdict.adapterMac ? ` (${shortMac(verdict.adapterMac)})` : ''}`
     : null;
@@ -144,7 +147,11 @@ export function NetworkCard({ network }: { network: UseNetwork }) {
         <div className="flex flex-wrap items-center gap-2">
           {canFix || status.busy ? (
             <Button type="button" disabled={status.busy} onClick={() => setConfirmFix(true)}>
-              {status.busy ? 'Memperbaiki...' : 'Perbaiki jaringan'}
+              {status.busy
+                ? 'Memperbaiki...'
+                : dhcpFix
+                  ? 'Matikan DHCP dan perbaiki'
+                  : 'Perbaiki jaringan'}
             </Button>
           ) : null}
           <Button
@@ -172,12 +179,16 @@ export function NetworkCard({ network }: { network: UseNetwork }) {
       <AlertDialog open={confirmFix} onOpenChange={setConfirmFix}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Perbaiki jaringan komputer?</AlertDialogTitle>
+            <AlertDialogTitle>
+              {dhcpFix ? 'Matikan DHCP di adapter ini?' : 'Perbaiki jaringan komputer?'}
+            </AlertDialogTitle>
             <AlertDialogDescription>{status.planText ?? verdict.message}</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Batal</AlertDialogCancel>
-            <AlertDialogAction onClick={() => void network.apply()}>Jalankan</AlertDialogAction>
+            <AlertDialogAction onClick={() => void network.apply()}>
+              {dhcpFix ? 'Matikan DHCP dan perbaiki' : 'Jalankan'}
+            </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>

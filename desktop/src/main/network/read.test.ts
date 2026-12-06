@@ -52,6 +52,52 @@ describe('parseSnapshot', () => {
     ).toHaveLength(1);
   });
 
+  test('dhcp: true dari skrip, string Enabled, atau angka 1 = aktif; hilang atau tak terbaca = mati', () => {
+    const one = (extra: Record<string, unknown>) =>
+      parseSnapshot(
+        JSON.stringify({
+          adapters: [
+            {
+              name: 'E',
+              mac: 'AA-BB-CC-00-00-09',
+              index: 3,
+              status: 'Up',
+              hardware: true,
+              mediaType: '802.3',
+              ...extra,
+            },
+          ],
+        }),
+      ).adapters[0]?.dhcp;
+    expect(one({ dhcp: true })).toBe(true);
+    expect(one({ dhcp: 'Enabled' })).toBe(true);
+    expect(one({ dhcp: 1 })).toBe(true);
+    expect(one({ dhcp: false })).toBe(false);
+    expect(one({ dhcp: 'Disabled' })).toBe(false);
+    expect(one({})).toBe(false);
+    expect(one({ dhcp: null })).toBe(false);
+    expect(one({ dhcp: 'aneh' })).toBe(false);
+  });
+
+  test('fixture komputer ber-DHCP: adapter dengan dhcp true terbaca, yang lain mati', () => {
+    const { adapters } = parseSnapshot(fixture('dhcp-enabled'));
+    expect(adapters.find((a) => a.name === 'Ethernet')?.dhcp).toBe(true);
+    expect(adapters.find((a) => a.name === 'Wi-Fi')?.dhcp).toBe(true);
+    expect(adapters.find((a) => a.name.startsWith('vEthernet'))?.dhcp).toBe(false);
+    // Fixture lama tanpa bidang dhcp: semuanya mati.
+    expect(parseSnapshot(fixture('real-disconnected-six')).adapters.every((a) => !a.dhcp)).toBe(
+      true,
+    );
+  });
+
+  test('skrip baca membaca Get-NetIPInterface (hanya-baca) sesudah prelude modul', () => {
+    expect(READ_SCRIPT).toContain('Get-NetIPInterface -AddressFamily IPv4');
+    expect(READ_SCRIPT.indexOf('Get-NetIPInterface')).toBeGreaterThan(
+      READ_SCRIPT.lastIndexOf('Import-Module'),
+    );
+    expect(READ_SCRIPT).not.toMatch(/Set-Net|New-Net|Remove-Net/);
+  });
+
   test('adapter tanpa alamat (larik kosong dan null)', () => {
     const { adapters } = parseSnapshot(fixture('no-addresses'));
     expect(adapters).toHaveLength(2);

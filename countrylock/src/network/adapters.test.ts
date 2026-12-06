@@ -10,6 +10,7 @@ const adapter = (over: Partial<NetAdapter> = {}): NetAdapter => ({
   hardware: true,
   wired: true,
   carriesDefaultRoute: false,
+  dhcp: false,
   addresses: [],
   ...over,
 });

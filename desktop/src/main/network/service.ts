@@ -45,6 +45,14 @@ export interface NetworkServiceDeps {
 
 const DEFAULT_PERIOD_MS = 60_000;
 
+/** Perbaikan yang MENAMBAH alamat bundel: hanya ini yang diperiksa dengan ping dan dapat dinaikkan menjadi `conflict`. */
+function isAdditionFix(verdict: NetworkVerdict): boolean {
+  return (
+    (verdict.kind === 'needs-fix' && verdict.fix === 'add') ||
+    (verdict.kind === 'dhcp' && verdict.fix === 'disable-dhcp')
+  );
+}
+
 export function createNetworkService(deps: NetworkServiceDeps): NetworkService {
   const periodMs = deps.periodMs ?? DEFAULT_PERIOD_MS;
   const listeners = new Set<(status: NetworkStatus) => void>();
@@ -72,7 +80,7 @@ export function createNetworkService(deps: NetworkServiceDeps): NetworkService {
       pending,
       readFailed,
     });
-    if (pingConflict && expected && base.kind === 'needs-fix' && base.fix === 'add') {
+    if (pingConflict && expected && isAdditionFix(base)) {
       return {
         ...base,
         kind: 'conflict',
@@ -87,6 +95,10 @@ export function createNetworkService(deps: NetworkServiceDeps): NetworkService {
     if (verdict.fix === null || !expected) return null;
     const adapter = verdict.adapterName ?? 'Ethernet';
     const target = `${expected.computerIp}/${expected.prefixLength}`;
+    if (verdict.fix === 'disable-dhcp') {
+      // Konfirmasi dengan akibatnya (keputusan 34): operator menyetujui sebelum UAC.
+      return `Akan mematikan DHCP di adapter ${adapter}: alamat otomatis dari DHCP hilang, serta gateway dan DNS otomatis tidak berlaku. Alamat ${target} ditambahkan sebagai alamat statis; alamat lain tidak diubah. Windows akan meminta izin administrator.`;
+    }
     const what =
       verdict.fix === 'add'
         ? `Akan menambahkan ${target} ke adapter ${adapter}.`
@@ -151,7 +163,7 @@ export function createNetworkService(deps: NetworkServiceDeps): NetworkService {
           pending,
           readFailed,
         });
-        if (base.kind !== 'needs-fix' || base.fix !== 'add') pingConflict = false;
+        if (!isAdditionFix(base)) pingConflict = false;
       }
       emit();
     })();
@@ -197,9 +209,12 @@ export function createNetworkService(deps: NetworkServiceDeps): NetworkService {
     let result: NetworkApplyOutcome;
     let viaPing = false;
     try {
-      // Alamat yang sudah dijawab perangkat lain tak boleh ditambah. Pada `fix-prefix` alamatnya milik sendiri
-      // (ping akan dijawab komputer ini), jadi hanya mode `add` yang diperiksa.
-      if (verdict.fix === 'add' && (await safePing(expected.computerIp))) {
+      // Alamat yang sudah dijawab perangkat lain tak boleh ditambah. Pada `fix-prefix` alamatnya milik sendiri (ping akan
+      // dijawab komputer ini), jadi hanya mode yang MENAMBAH alamat yang diperiksa. `dhcp-add` dengan alamat bundel yang
+      // sudah ada di adapter itu (dari lease) juga dilewati, karena komputer sendiri yang akan menjawab.
+      const ownAddress = adapter.addresses.some((addr) => addr.ip === expected.computerIp);
+      const addsAddress = verdict.fix === 'add' || (verdict.fix === 'disable-dhcp' && !ownAddress);
+      if (addsAddress && (await safePing(expected.computerIp))) {
         pingConflict = true;
         viaPing = true;
         result = { ok: false, reason: 'conflict' };
@@ -209,7 +224,7 @@ export function createNetworkService(deps: NetworkServiceDeps): NetworkService {
           prefixLength: expected.prefixLength,
           interfaceIndex: adapter.index,
           mac: adapter.mac,
-          mode: verdict.fix,
+          mode: verdict.fix === 'disable-dhcp' ? 'dhcp-add' : verdict.fix,
         });
       }
     } catch {

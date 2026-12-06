@@ -49,6 +49,7 @@ describe('validateApplyArgs', () => {
     ['MAC huruf kecil', { mac: 'aa-bb-cc-00-00-01' }],
     ['MAC berisi kutip', { mac: "AA-BB-CC-00-00-0'" }],
     ['mode tak dikenal', { mode: 'delete' as unknown as 'add' }],
+    ['mode dhcp mirip', { mode: 'dhcp' as unknown as 'add' }],
   ])('menolak %s', (_label, over) => {
     expect(validateApplyArgs({ ...OK, ...over })).not.toBeNull();
   });
@@ -166,6 +167,74 @@ describe('skrip', () => {
     // Penambahan baru tetap lewat New-NetIPAddress (tanpa gateway); awalan lain tidak ditimpa diam-diam di mode add.
     expect(branch).toContain('New-NetIPAddress');
     expect(branch.slice(0, branch.indexOf('New-NetIPAddress'))).not.toContain('Set-NetIPAddress');
+  });
+
+  test('mode dhcp-add: validateApplyArgs menerima; Set-NetIPInterface Disabled sebelum New-NetIPAddress, prelude tetap di depan', () => {
+    const dhcp: ApplyArgs = { ...OK, mode: 'dhcp-add' };
+    expect(validateApplyArgs(dhcp)).toBeNull();
+    const script = buildAdminScript(dhcp);
+    expect(script).toContain('$d=$true');
+    expect(script).toContain('$f=$false');
+    const firstImport = script.indexOf('Import-Module');
+    const off = script.indexOf(
+      'Set-NetIPInterface -InterfaceIndex $i -AddressFamily IPv4 -Dhcp Disabled',
+    );
+    const create = script.indexOf('New-NetIPAddress');
+    expect(firstImport).toBeGreaterThanOrEqual(0);
+    expect(firstImport).toBeLessThan(off);
+    expect(off).toBeGreaterThan(script.indexOf('.MacAddress -ne $m'));
+    expect(off).toBeLessThan(create);
+    // Tanpa nama adapter, gateway, DNS, atau rute; tanpa tanda kutip ganda.
+    expect(script).not.toContain('"');
+    expect(script).not.toMatch(/Ethernet|Wi-Fi|DefaultGateway|DnsServer|NetRoute/i);
+    // Mode lain tidak menyalakan jalur DHCP.
+    expect(buildAdminScript(OK)).toContain('$d=$false');
+    expect(buildAdminScript({ ...OK, mode: 'fix-prefix' })).toContain('$d=$false');
+  });
+
+  test('mode dhcp-add: DHCP dinyalakan kembali di jalur gagal (catch) dan di jalur Duplicate, sebelum keluar', () => {
+    const script = buildAdminScript({ ...OK, mode: 'dhcp-add' });
+    const enable = 'Set-NetIPInterface -InterfaceIndex $i -AddressFamily IPv4 -Dhcp Enabled';
+    // Penanda "DHCP sudah dimatikan" dipasang tepat sesudah Disabled dan dibaca catch.
+    expect(script).toContain('$off=$false');
+    expect(script.indexOf('$off=$false')).toBeLessThan(script.indexOf('try{\n'));
+    expect(script.indexOf('$off=$true')).toBeGreaterThan(script.indexOf('-Dhcp Disabled'));
+    const catchBlock = script.slice(script.lastIndexOf('}catch{'));
+    expect(catchBlock).toContain('$off');
+    expect(catchBlock).toContain(enable);
+    expect(catchBlock.indexOf(enable)).toBeLessThan(catchBlock.indexOf('exit 4'));
+    const duplicate = script.slice(script.indexOf("if($s -eq 'Duplicate')"));
+    const duplicateLine = duplicate.slice(0, duplicate.indexOf('\n'));
+    expect(duplicateLine).toContain(enable);
+    expect(duplicateLine.indexOf(enable)).toBeLessThan(duplicateLine.indexOf('exit 5'));
+    // Dalam mode lain DHCP tak pernah dimatikan oleh jalur eksekusi (guard $d).
+    expect(script).toMatch(/if\(\$d\)\{Set-NetIPInterface/);
+  });
+
+  test('mode dhcp-add: alamat bundel yang sudah ada sesudah DHCP mati tidak dibuat ulang; awalan dibetulkan di tempat', () => {
+    const script = buildAdminScript({ ...OK, mode: 'dhcp-add' });
+    const branch = script.slice(
+      script.indexOf('if($d){'),
+      script.indexOf('elseif($f)') > 0 ? script.indexOf('elseif($f)') : undefined,
+    );
+    expect(branch).toContain('Get-NetIPAddress');
+    expect(branch).toContain('Set-NetIPAddress');
+    expect(branch).toContain('New-NetIPAddress');
+  });
+
+  test('perintah luar tetap lolos batas panjang untuk mode dhcp-add pada nilai maksimum', () => {
+    const max: ApplyArgs = {
+      ip: '223.255.255.254',
+      prefixLength: 32,
+      interfaceIndex: 2147483647,
+      mac: 'FF-FF-FF-FF-FF-FF',
+      mode: 'dhcp-add',
+    };
+    const outer = buildElevatedCommand(max);
+    expect(outer.length).toBeLessThan(5500);
+    const encoded = /-EncodedCommand ([A-Za-z0-9+/=]+)'/.exec(outer)?.[1] ?? '';
+    expect(encoded.length).toBeLessThan(5000);
+    expect(Buffer.from(encoded, 'base64').toString('utf16le')).toBe(buildAdminScript(max));
   });
 
   test('mode fix-prefix memakai Set-NetIPAddress di tempat', () => {

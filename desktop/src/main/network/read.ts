@@ -24,12 +24,14 @@ export const READ_SCRIPT = [
   '[Console]::OutputEncoding=[Text.Encoding]::UTF8',
   "$ErrorActionPreference='Stop'",
   MODULE_PRELUDE,
+  '$dh=@(Get-NetIPInterface -AddressFamily IPv4 -ErrorAction SilentlyContinue)',
   "$routes=@(Get-NetRoute -DestinationPrefix '0.0.0.0/0' -ErrorAction SilentlyContinue)",
   '$addrs=@(Get-NetIPAddress -AddressFamily IPv4 -ErrorAction SilentlyContinue)',
   '$list=@(foreach($a in @(Get-NetAdapter)){$i=[int]$a.InterfaceIndex;' +
     '[pscustomobject]@{name=[string]$a.Name;mac=[string]$a.MacAddress;index=$i;status=[string]$a.Status;' +
     'hardware=[bool]$a.HardwareInterface;mediaType=[string]$a.MediaType;' +
     'carriesDefaultRoute=[bool](@($routes|Where-Object{$_.InterfaceIndex -eq $i}).Count -gt 0);' +
+    "dhcp=[bool](@($dh|Where-Object{$_.InterfaceIndex -eq $i -and [string]$_.Dhcp -eq 'Enabled'}).Count -gt 0);" +
     'addresses=@($addrs|Where-Object{$_.InterfaceIndex -eq $i}|ForEach-Object{' +
     '[pscustomobject]@{ip=[string]$_.IPAddress;prefixLength=[int]$_.PrefixLength;state=[int]$_.AddressState}})}})',
   '[pscustomobject]@{adapters=$list}|ConvertTo-Json -Depth 6 -Compress',
@@ -106,6 +108,8 @@ function parseAdapter(raw: unknown): NetAdapter | null {
     hardware: raw.hardware === true,
     wired: raw.wired === true || mediaType === '802.3',
     carriesDefaultRoute: raw.carriesDefaultRoute === true,
+    // Status DHCP yang hilang atau tak terbaca dianggap mati (pilihan perancang (k)).
+    dhcp: raw.dhcp === true || raw.dhcp === 'Enabled' || raw.dhcp === 1,
     addresses: asArray(raw.addresses)
       .map(parseAddress)
       .filter((a): a is NetAddress => a !== null),

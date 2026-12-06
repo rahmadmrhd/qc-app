@@ -118,6 +118,22 @@ export function judgeNetwork(input: {
     );
   }
 
+  // IP statis adalah syarat memakai Country Lock (keputusan 34): DHCP menahan inject walau alamat bundel kebetulan ada.
+  // Adapter pembawa internet tidak pernah diubah (internet operator tidak boleh putus): hanya pesan.
+  if (adapter.dhcp) {
+    return adapter.carriesDefaultRoute
+      ? verdict(
+          'dhcp',
+          `Adapter ${name} memakai DHCP dan membawa internet, jadi tidak saya ubah. Pilih adapter lain, atau atur IP statisnya sendiri di Windows, lalu tekan Periksa lagi.`,
+          extra,
+        )
+      : verdict(
+          'dhcp',
+          `Adapter ${name} masih memakai alamat otomatis (DHCP), padahal Country Lock butuh IP statis. Tekan Matikan DHCP dan perbaiki untuk beralih ke IP statis.`,
+          { ...extra, fix: 'disable-dhcp' },
+        );
+  }
+
   if (!own) {
     return verdict(
       'needs-fix',

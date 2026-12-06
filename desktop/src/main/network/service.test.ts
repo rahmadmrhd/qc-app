@@ -31,6 +31,7 @@ const eth = (addresses: NetAddress[] = [], over: Partial<NetAdapter> = {}): NetA
   hardware: true,
   wired: true,
   carriesDefaultRoute: false,
+  dhcp: false,
   addresses,
   ...over,
 });
@@ -536,6 +537,105 @@ describe('planText', () => {
     expect(s.planText).toContain('Alamat lain tidak diubah');
     expect(s.planText).toContain('administrator');
     expect((await t.svc.check()).planText).toBeNull();
+  });
+});
+
+describe('apply: DHCP (keputusan 34)', () => {
+  const DHCP_SNAP = snap(eth([], { dhcp: true }));
+  const DHCP_OWN = snap(eth([addr('10.3.1.50')], { dhcp: true }));
+  const DHCP_INTERNET = snap(eth([], { dhcp: true, carriesDefaultRoute: true }));
+
+  test('verdict dhcp dengan tombol: planText memuat akibatnya dan izin administrator', async () => {
+    const t = setup();
+    t.queue(DHCP_SNAP);
+    const s = await t.svc.check();
+    expect(s.verdict.kind).toBe('dhcp');
+    expect(s.verdict.fix).toBe('disable-dhcp');
+    expect(s.held).not.toBeNull();
+    const text = s.planText ?? '';
+    expect(text).toContain('DHCP');
+    expect(text).toContain('10.3.1.50/24');
+    expect(text).toContain('Ethernet');
+    expect(text).toMatch(/gateway/i);
+    expect(text).toMatch(/DNS/);
+    expect(text).toContain('statis');
+    expect(text).toContain('alamat lain tidak diubah');
+    expect(text).toContain('administrator');
+  });
+
+  test('apply memetakan disable-dhcp ke mode dhcp-add dan membaca ulang', async () => {
+    const t = setup();
+    t.queue(DHCP_SNAP, OK);
+    await t.svc.check();
+    const r = await t.svc.apply();
+    expect(t.ping).toHaveBeenCalledWith('10.3.1.50');
+    expect(t.applyIp).toHaveBeenCalledWith({
+      ip: '10.3.1.50',
+      prefixLength: 24,
+      interfaceIndex: 12,
+      mac: 'AA-BB-CC-00-00-01',
+      mode: 'dhcp-add',
+    });
+    expect(r.result).toEqual({ ok: true });
+    expect(r.status.verdict.kind).toBe('ok');
+  });
+
+  test('pra-ping bundel IP berlaku di mode dhcp-add: dijawab = conflict tanpa applyIp', async () => {
+    const t = setup();
+    t.queue(DHCP_SNAP, DHCP_SNAP);
+    await t.svc.check();
+    t.ping.mockResolvedValueOnce(true);
+    const r = await t.svc.apply();
+    expect(t.applyIp).not.toHaveBeenCalled();
+    expect(r.result).toEqual({ ok: false, reason: 'conflict' });
+    expect(r.status.verdict.kind).toBe('conflict');
+    expect(r.status.verdict.fix).toBeNull();
+    // Pemeriksaan manual membersihkan override.
+    t.queue(DHCP_SNAP);
+    expect((await t.svc.check()).verdict.kind).toBe('dhcp');
+  });
+
+  test('alamat bundel sudah ada di adapter itu (dari lease): tidak di-ping (komputer sendiri akan menjawab)', async () => {
+    const t = setup();
+    t.queue(DHCP_OWN, OK);
+    await t.svc.check();
+    await t.svc.apply();
+    expect(t.ping).not.toHaveBeenCalled();
+    expect(t.applyIp).toHaveBeenCalledWith(expect.objectContaining({ mode: 'dhcp-add' }));
+  });
+
+  test('adapter pembawa internet: fix null = not-needed, applyIp tak dipanggil, tanpa planText', async () => {
+    const t = setup();
+    // Satu-satunya adapter berkabel pembawa internet dipilih operator dulu (choose-adapter), lalu dinilai.
+    t.queue(DHCP_INTERNET, DHCP_INTERNET);
+    await t.svc.check();
+    const s = await t.svc.setAdapter('AA-BB-CC-00-00-01');
+    expect(s.verdict.kind).toBe('dhcp');
+    expect(s.verdict.fix).toBeNull();
+    expect(s.planText).toBeNull();
+    const r = await t.svc.apply();
+    expect(r.result).toEqual({ ok: false, reason: 'not-needed' });
+    expect(t.applyIp).not.toHaveBeenCalled();
+    expect(t.ping).not.toHaveBeenCalled();
+  });
+
+  test('pintasan tidak melepas verdict dhcp', async () => {
+    const t = setup();
+    t.queue(DHCP_SNAP);
+    await t.svc.check();
+    const s = t.svc.bypass();
+    expect(s.bypassed).toBe(false);
+    expect(s.held).not.toBeNull();
+  });
+
+  test('gagal/dibatalkan: DHCP tetap dilaporkan sesuai pembacaan ulang', async () => {
+    const t = setup();
+    t.queue(DHCP_SNAP, DHCP_SNAP);
+    await t.svc.check();
+    t.applyIp.mockResolvedValueOnce({ ok: false, reason: 'cancelled' });
+    const r = await t.svc.apply();
+    expect(r.result).toEqual({ ok: false, reason: 'cancelled' });
+    expect(r.status.verdict.kind).toBe('dhcp');
   });
 });
 

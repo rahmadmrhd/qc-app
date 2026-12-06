@@ -14,7 +14,8 @@ export interface ApplyArgs {
   interfaceIndex: number;
   /** Bentuk Windows: `AA-BB-CC-DD-EE-FF` (huruf besar). */
   mac: string;
-  mode: 'add' | 'fix-prefix';
+  /** `dhcp-add`: matikan DHCP (atas persetujuan operator, keputusan 34) lalu tambah alamat statis; DHCP dinyalakan lagi bila gagal. */
+  mode: 'add' | 'fix-prefix' | 'dhcp-add';
 }
 
 export type ApplyResult =
@@ -48,7 +49,8 @@ export function validateApplyArgs(a: ApplyArgs): string | null {
   if (a.interfaceIndex < 1 || a.interfaceIndex > 2_147_483_647) return 'Indeks adapter tidak sah';
   if (typeof a.mac !== 'string' || !MAC_PATTERN.test(a.mac))
     return 'MAC bukan bentuk AA-BB-CC-DD-EE-FF';
-  if (a.mode !== 'add' && a.mode !== 'fix-prefix') return 'Mode tidak dikenal';
+  if (a.mode !== 'add' && a.mode !== 'fix-prefix' && a.mode !== 'dhcp-add')
+    return 'Mode tidak dikenal';
   return null;
 }
 
@@ -60,26 +62,37 @@ export function buildAdminScript(a: ApplyArgs): string {
   const problem = validateApplyArgs(a);
   if (problem !== null) throw new Error(problem);
   const fix = a.mode === 'fix-prefix' ? '$true' : '$false';
+  const dhcp = a.mode === 'dhcp-add' ? '$true' : '$false';
+  const enable = 'Set-NetIPInterface -InterfaceIndex $i -AddressFamily IPv4 -Dhcp Enabled';
+  // $a = argumen alamat bersama (splatting): memendekkan skrip yang dikirim lewat baris perintah.
+  const get = 'Get-NetIPAddress @a -AddressFamily IPv4';
+  const set = 'Set-NetIPAddress @a -PrefixLength $n|Out-Null';
+  const create = 'New-NetIPAddress @a -PrefixLength $n|Out-Null';
+  const remove = 'Remove-NetIPAddress @a -Confirm:$false';
   return [
     "$ErrorActionPreference='Stop'",
     // Modul jaringan dikunci ke System32 sebelum cmdlet apa pun (skrip ini berhak admin).
     MODULE_PRELUDE,
-    `$i=${a.interfaceIndex};$ip='${a.ip}';$n=${a.prefixLength};$m='${a.mac}';$f=${fix}`,
+    `$i=${a.interfaceIndex};$ip='${a.ip}';$n=${a.prefixLength};$m='${a.mac}';$f=${fix};$d=${dhcp}`,
     "if($ip -notmatch '^\\d{1,3}(\\.\\d{1,3}){3}$' -or $n -lt 1 -or $n -gt 32 -or $m -notmatch '^([0-9A-F]{2}-){5}[0-9A-F]{2}$'){exit 2}",
+    // $off = DHCP sudah dimatikan skrip ini: bila langkah apa pun sesudahnya gagal, DHCP dinyalakan lagi sebelum keluar.
+    '$off=$false;$a=@{InterfaceIndex=$i;IPAddress=$ip}',
     'try{',
     'if((Get-NetAdapter -InterfaceIndex $i).MacAddress -ne $m){exit 3}',
-    '$o=Get-NetIPAddress -InterfaceIndex $i -IPAddress $ip -AddressFamily IPv4 -ErrorAction SilentlyContinue',
+    `$o=${get} -ErrorAction SilentlyContinue`,
     '$old=0;if($o){$old=$o.PrefixLength}',
-    'if($f){if(-not $o){exit 3};Set-NetIPAddress -InterfaceIndex $i -IPAddress $ip -PrefixLength $n|Out-Null}',
+    // Mode dhcp-add: alamat bisa sudah ada (dari lease) atau hilang bersama DHCP; alamat lain di adapter tidak disentuh.
+    `if($d){Set-NetIPInterface -InterfaceIndex $i -AddressFamily IPv4 -Dhcp Disabled;$off=$true;$o=${get} -ErrorAction SilentlyContinue;if($o){if($o.PrefixLength -ne $n){${set}}}else{${create}}}`,
+    `elseif($f){if(-not $o){exit 3};${set}}`,
     // Mode add idempoten: alamat sudah ada dengan awalan sama = sudah beres (keluar 0); awalan lain tidak ditimpa di sini.
-    'else{if($o){if($o.PrefixLength -eq $n){exit 0}else{exit 4}}else{New-NetIPAddress -InterfaceIndex $i -IPAddress $ip -PrefixLength $n|Out-Null}}',
+    `else{if($o){if($o.PrefixLength -eq $n){exit 0}else{exit 4}}else{${create}}}`,
     'for($t=0;$t -lt 12;$t++){',
-    '$s=[string](Get-NetIPAddress -InterfaceIndex $i -IPAddress $ip -AddressFamily IPv4).AddressState',
-    "if($s -eq 'Duplicate'){if($f){Set-NetIPAddress -InterfaceIndex $i -IPAddress $ip -PrefixLength $old|Out-Null}else{Remove-NetIPAddress -InterfaceIndex $i -IPAddress $ip -Confirm:$false};exit 5}",
+    `$s=[string](${get}).AddressState`,
+    `if($s -eq 'Duplicate'){if($d){${remove};${enable} -ErrorAction SilentlyContinue}elseif($f){Set-NetIPAddress @a -PrefixLength $old|Out-Null}else{${remove}};exit 5}`,
     "if($s -eq 'Preferred'){exit 0}",
     'Start-Sleep -Milliseconds 500}',
     'exit 0',
-    '}catch{exit 4}',
+    `}catch{if($off){${enable} -ErrorAction SilentlyContinue};exit 4}`,
   ].join('\n');
 }
 

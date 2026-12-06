@@ -23,6 +23,7 @@ const eth = (over: Partial<NetAdapter> = {}): NetAdapter => ({
   hardware: true,
   wired: true,
   carriesDefaultRoute: false,
+  dhcp: false,
   addresses: [],
   ...over,
 });
@@ -35,6 +36,7 @@ const wifi = (over: Partial<NetAdapter> = {}): NetAdapter => ({
   hardware: true,
   wired: false,
   carriesDefaultRoute: true,
+  dhcp: true,
   addresses: [addr('192.168.1.20')],
   ...over,
 });
@@ -216,6 +218,85 @@ describe('judgeNetwork', () => {
       expect(judge([eth({ name: long, status })]).message.length).toBeLessThanOrEqual(200);
     }
     expect(judge([eth({ name: long })]).message.length).toBeLessThanOrEqual(200);
+  });
+});
+
+describe('judgeNetwork: DHCP (keputusan 34)', () => {
+  const bundleAddr = addr('10.3.1.50');
+
+  test('DHCP aktif pada adapter yang bukan pembawa internet = dhcp dengan fix disable-dhcp, menahan inject', () => {
+    const v = judge([eth({ dhcp: true })]);
+    expect(v.kind).toBe('dhcp');
+    expect(v.fix).toBe('disable-dhcp');
+    expect(v.adapterName).toBe('Ethernet');
+    expect(v.message).toContain('DHCP');
+    expect(v.message.length).toBeLessThanOrEqual(200);
+    expect(networkHoldOf(v, false)).toBe(v.message);
+    // Pintasan tidak melepasnya (khusus unavailable).
+    expect(networkHoldOf(v, true)).toBe(v.message);
+  });
+
+  test('DHCP aktif pada adapter pembawa internet = dhcp tanpa tombol (fix null), pesan menyebut internet tidak diputus', () => {
+    // Satu-satunya adapter berkabel yang membawa internet harus dipilih operator lebih dulu (choose-adapter).
+    const v = judge([eth({ dhcp: true, carriesDefaultRoute: true })], {
+      savedMac: 'AA-BB-CC-00-00-01',
+    });
+    expect(v.kind).toBe('dhcp');
+    expect(v.fix).toBeNull();
+    expect(v.message).toContain('internet');
+    expect(v.message).toContain('Periksa lagi');
+    expect(v.message.length).toBeLessThanOrEqual(200);
+    expect(networkHoldOf(v, false)).toBe(v.message);
+  });
+
+  test('DHCP aktif walau alamat bundel sudah ada (mis. dari lease) = bukan ok', () => {
+    const v = judge([eth({ dhcp: true, addresses: [bundleAddr] })]);
+    expect(v.kind).toBe('dhcp');
+    expect(v.fix).toBe('disable-dhcp');
+  });
+
+  test('ok hanya bila DHCP mati', () => {
+    expect(judge([eth({ dhcp: false, addresses: [bundleAddr] })]).kind).toBe('ok');
+    expect(judge([eth({ dhcp: true, addresses: [bundleAddr] })]).kind).not.toBe('ok');
+  });
+
+  test('urutan: kabel, adapter mati, dan konflik didahulukan atas dhcp', () => {
+    expect(judge([eth({ dhcp: true, status: 'disconnected' })]).kind).toBe('cable');
+    expect(judge([eth({ dhcp: true, status: 'disabled' })]).kind).toBe('adapter-off');
+    expect(
+      judge([eth({ dhcp: true, addresses: [addr('10.3.1.50', { state: 'duplicate' })] })]).kind,
+    ).toBe('conflict');
+    expect(judge([eth({ dhcp: true }), wifi({ name: 'USB', addresses: [bundleAddr] })]).kind).toBe(
+      'conflict',
+    );
+  });
+
+  test('dhcp didahulukan atas needs-fix (tambah alamat, awalan beda, menunggu Windows)', () => {
+    for (const addresses of [
+      [],
+      [addr('10.3.1.50', { prefixLength: 16 })],
+      [addr('10.3.1.50', { state: 'tentative' })],
+    ]) {
+      expect(judge([eth({ dhcp: true, addresses })]).kind).toBe('dhcp');
+    }
+  });
+
+  test('checking, bundle-inconsistent, dan unavailable tetap didahulukan atas dhcp', () => {
+    expect(judge([eth({ dhcp: true })], { pending: true }).kind).toBe('checking');
+    expect(judge([eth({ dhcp: true })], { readFailed: true }).kind).toBe('unavailable');
+    expect(
+      judge([eth({ dhcp: true })], { expected: { ...EXPECTED, routerIp: '10.9.9.1' } }).kind,
+    ).toBe('bundle-inconsistent');
+  });
+
+  test('nama adapter panjang tetap muat di batas pesan', () => {
+    const long = 'N'.repeat(300);
+    expect(judge([eth({ name: long, dhcp: true })]).message.length).toBeLessThanOrEqual(200);
+    expect(
+      judge([eth({ name: long, dhcp: true, carriesDefaultRoute: true })], {
+        savedMac: 'AA-BB-CC-00-00-01',
+      }).message.length,
+    ).toBeLessThanOrEqual(200);
   });
 });
 

@@ -21,6 +21,8 @@ export interface NetAdapter {
   /** Kabel Ethernet (`MediaType` 802.3). */
   wired: boolean;
   carriesDefaultRoute: boolean;
+  /** Adapter memakai DHCP untuk IPv4. Status yang tak terbaca dianggap `false` (pilihan perancang (k)). */
+  dhcp: boolean;
   addresses: NetAddress[];
 }
 
@@ -44,6 +46,7 @@ export type NetworkVerdictKind =
   | 'cable'
   | 'adapter-off'
   | 'conflict'
+  | 'dhcp'
   | 'ok'
   | 'needs-fix'
   | 'unavailable';
@@ -59,7 +62,7 @@ export interface NetworkVerdict {
   adapterMac: string | null;
   adapterName: string | null;
   /** Tindakan perbaikan yang dapat dijalankan tombol; `null` = tidak ada tombol. */
-  fix: 'add' | 'fix-prefix' | null;
+  fix: 'add' | 'fix-prefix' | 'disable-dhcp' | null;
   message: string;
   choices: AdapterChoice[];
 }
