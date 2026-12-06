@@ -5,7 +5,7 @@
 import { NETWORK_BRIDGE_VERSION } from '@countrylock/bridge-channels';
 import type {
   NetworkApplyOutcome,
-  NetworkFix,
+  NetworkApplyRequest,
   NetworkStatus,
   QcBridge,
 } from '@countrylock/bridge-contract';
@@ -27,10 +27,10 @@ export interface UseNetwork {
   applyResult: NetworkApplyOutcome | null;
   check(): Promise<void>;
   /**
-   * Menjalankan perbaikan (satu UAC); hanya dipanggil dari tombol yang sudah dikonfirmasi operator, dengan `fix` yang
-   * dikonfirmasi itu (proses utama menolak bila keadaan sudah berubah).
+   * Menjalankan perbaikan (satu UAC); hanya dipanggil dari tombol yang sudah dikonfirmasi operator, dengan fix, adapter,
+   * dan alamat yang dikonfirmasi itu (proses utama menolak bila keadaan sudah berubah).
    */
-  apply(fix: NetworkFix): Promise<void>;
+  apply(request: NetworkApplyRequest): Promise<void>;
   setAdapter(mac: string | null): Promise<void>;
   /** "Lanjut tanpa pemeriksaan": hanya berlaku di proses utama saat verdict `unavailable`. */
   bypass(): void;
@@ -95,11 +95,11 @@ export function useNetwork(bridge: QcBridge): UseNetwork {
   }, [bridge, supported, accept]);
 
   const apply = useCallback(
-    async (fix: NetworkFix) => {
+    async (request: NetworkApplyRequest) => {
       if (!supported) return;
       setApplyResult(null);
       try {
-        const response = await bridge.network.apply(fix);
+        const response = await bridge.network.apply(request);
         if (!aliveRef.current) return;
         setApplyResult(response.result);
         accept(response.status);

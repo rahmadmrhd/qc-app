@@ -38,7 +38,7 @@ const bridge: QcBridge = {
   network: {
     status: () => invoke(BRIDGE_CHANNELS.networkStatus),
     check: () => invoke(BRIDGE_CHANNELS.networkCheck),
-    apply: (fix) => invoke(BRIDGE_CHANNELS.networkApply, fix),
+    apply: (request) => invoke(BRIDGE_CHANNELS.networkApply, request),
     setAdapter: (mac) => invoke(BRIDGE_CHANNELS.networkSetAdapter, mac),
     bypass: () => invoke(BRIDGE_CHANNELS.networkBypass),
     onChange: (cb) => {

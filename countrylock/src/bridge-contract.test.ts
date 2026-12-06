@@ -595,15 +595,40 @@ describe('kanal network (jembatan v14)', () => {
     }
   });
 
-  test('networkApply membawa tepat satu fix yang dikonfirmasi operator (I2); tanpa argumen, fix tak dikenal, atau berlebih ditolak', () => {
+  test('networkApply membawa SATU objek ketat {fix, adapterMac, computerIp} yang dikonfirmasi operator (keputusan 36)', () => {
+    const ok = { fix: 'disable-dhcp', adapterMac: 'AA-BB-CC-00-00-01', computerIp: '10.3.1.50' };
     const parse = (...args: unknown[]) => BRIDGE_ARGS.networkApply.safeParse(args).success;
-    for (const fix of ['add', 'fix-prefix', 'disable-dhcp']) expect(parse(fix)).toBe(true);
+    expect(parse(ok)).toBe(true);
+    for (const fix of ['add', 'fix-prefix', 'disable-dhcp'])
+      expect(parse({ ...ok, fix })).toBe(true);
+    // Tanpa argumen, string polos (bentuk lama), atau argumen berlebih.
     expect(parse()).toBe(false);
-    for (const bad of ['', 'dhcp-add', 'disable_dhcp', 'ADD', null, undefined, 1, {}, ['add']]) {
-      expect(parse(bad)).toBe(false);
+    expect(parse('add')).toBe(false);
+    expect(parse(ok, ok)).toBe(false);
+    expect(parse(ok, 'x')).toBe(false);
+    // Objek tak lengkap atau berlebih.
+    for (const key of ['fix', 'adapterMac', 'computerIp']) {
+      const rest: Record<string, unknown> = { ...ok };
+      delete rest[key];
+      expect(parse(rest)).toBe(false);
     }
-    expect(parse('add', 'add')).toBe(false);
-    expect(parse('add', { ip: '1.2.3.4' })).toBe(false);
+    expect(parse({ ...ok, lain: 1 })).toBe(false);
+    expect(parse({ ...ok, mode: 'dhcp-add' })).toBe(false);
+    // Nilai tak sah.
+    for (const fix of ['', 'dhcp-add', 'ADD', null, 1]) expect(parse({ ...ok, fix })).toBe(false);
+    for (const adapterMac of [
+      'aa-bb-cc-00-00-01',
+      'AA:BB:CC:00:00:01',
+      'zz',
+      '',
+      null,
+      "AA-BB-CC-00-00-0'",
+    ]) {
+      expect(parse({ ...ok, adapterMac })).toBe(false);
+    }
+    for (const computerIp of ['10.3.1', '10.3.1.50; calc', 'host.local', '', '01.2.3.4', null]) {
+      expect(parse({ ...ok, computerIp })).toBe(false);
+    }
   });
 
   test('networkSetAdapter menerima MAC bentuk Windows atau null dan menolak sisanya', () => {

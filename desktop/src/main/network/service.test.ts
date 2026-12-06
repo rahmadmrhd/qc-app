@@ -2,6 +2,8 @@ import type {
   ExpectedNetwork,
   NetAdapter,
   NetAddress,
+  NetworkApplyRequest,
+  NetworkFix,
   NetworkSnapshot,
   NetworkStatus,
 } from '@countrylock/network';
@@ -34,6 +36,14 @@ const eth = (addresses: NetAddress[] = [], over: Partial<NetAdapter> = {}): NetA
   defaultGateways: [],
   dhcp: false,
   addresses,
+  ...over,
+});
+
+/** Konfirmasi operator (keputusan 36): fix + adapter + alamat yang dibaca di dialog. */
+const req = (fix: NetworkFix, over: Partial<NetworkApplyRequest> = {}): NetworkApplyRequest => ({
+  fix,
+  adapterMac: 'AA-BB-CC-00-00-01',
+  computerIp: '10.3.1.50',
   ...over,
 });
 
@@ -253,14 +263,14 @@ describe('apply', () => {
     const t = setup();
     t.queue(OK);
     await t.svc.check();
-    const r = await t.svc.apply('add');
+    const r = await t.svc.apply(req('add'));
     expect(r.result).toEqual({ ok: false, reason: 'not-needed' });
     expect(t.applyIp).not.toHaveBeenCalled();
   });
 
   test('sebelum pembacaan pertama (checking) = not-needed', async () => {
     const t = setup();
-    expect((await t.svc.apply('add')).result).toEqual({ ok: false, reason: 'not-needed' });
+    expect((await t.svc.apply(req('add'))).result).toEqual({ ok: false, reason: 'not-needed' });
   });
 
   test('ping dijawab = conflict tanpa memanggil applyIp', async () => {
@@ -268,7 +278,7 @@ describe('apply', () => {
     t.queue(NEEDS_ADD, NEEDS_ADD);
     await t.svc.check();
     t.ping.mockResolvedValueOnce(true);
-    const r = await t.svc.apply('add');
+    const r = await t.svc.apply(req('add'));
     expect(t.ping).toHaveBeenCalledWith('10.3.1.50');
     expect(t.applyIp).not.toHaveBeenCalled();
     expect(r.result).toEqual({ ok: false, reason: 'conflict' });
@@ -282,7 +292,7 @@ describe('apply', () => {
     t.queue(NEEDS_ADD, NEEDS_ADD, NEEDS_ADD, NEEDS_ADD);
     await t.svc.check();
     t.ping.mockResolvedValueOnce(true);
-    await t.svc.apply('add');
+    await t.svc.apply(req('add'));
     t.svc.start();
     await vi.advanceTimersByTimeAsync(1000);
     expect(t.svc.status().verdict.kind).toBe('conflict');
@@ -296,7 +306,7 @@ describe('apply', () => {
     const t = setup();
     t.queue(NEEDS_ADD, OK);
     await t.svc.check();
-    const r = await t.svc.apply('add');
+    const r = await t.svc.apply(req('add'));
     expect(t.applyIp).toHaveBeenCalledTimes(1);
     expect(t.applyIp).toHaveBeenCalledWith({
       ip: '10.3.1.50',
@@ -316,7 +326,7 @@ describe('apply', () => {
     const t = setup();
     t.queue(snap(eth([addr('10.3.1.50', { prefixLength: 16 })])), OK);
     await t.svc.check();
-    const r = await t.svc.apply('fix-prefix');
+    const r = await t.svc.apply(req('fix-prefix'));
     expect(t.ping).not.toHaveBeenCalled();
     expect(t.applyIp).toHaveBeenCalledWith(expect.objectContaining({ mode: 'fix-prefix' }));
     expect(r.status.verdict.kind).toBe('ok');
@@ -329,7 +339,7 @@ describe('apply', () => {
       t.queue(NEEDS_ADD, NEEDS_ADD);
       await t.svc.check();
       t.applyIp.mockResolvedValueOnce({ ok: false, reason });
-      const r = await t.svc.apply('add');
+      const r = await t.svc.apply(req('add'));
       expect(r.result).toEqual({ ok: false, reason });
       expect(t.readNetwork).toHaveBeenCalledTimes(2);
       expect(r.status.verdict.kind).toBe('needs-fix');
@@ -341,7 +351,7 @@ describe('apply', () => {
     t.queue(NEEDS_ADD, NEEDS_ADD);
     await t.svc.check();
     t.applyIp.mockRejectedValueOnce(new Error('boom'));
-    expect((await t.svc.apply('add')).result).toEqual({ ok: false, reason: 'failed' });
+    expect((await t.svc.apply(req('add'))).result).toEqual({ ok: false, reason: 'failed' });
   });
 
   test('apply() saat busy = busy; status menandai busy selama apply', async () => {
@@ -350,10 +360,10 @@ describe('apply', () => {
     await t.svc.check();
     const gate = defer<ApplyResult>();
     t.applyIp.mockReturnValueOnce(gate.promise);
-    const first = t.svc.apply('add');
+    const first = t.svc.apply(req('add'));
     await vi.advanceTimersByTimeAsync(0);
     expect(t.svc.status().busy).toBe(true);
-    const second = await t.svc.apply('add');
+    const second = await t.svc.apply(req('add'));
     expect(second.result).toEqual({ ok: false, reason: 'busy' });
     expect(t.applyIp).toHaveBeenCalledTimes(1);
     gate.resolve({ ok: true });
@@ -367,7 +377,7 @@ describe('apply', () => {
     await t.svc.check();
     const gate = defer<ApplyResult>();
     t.applyIp.mockReturnValueOnce(gate.promise);
-    const applying = t.svc.apply('add');
+    const applying = t.svc.apply(req('add'));
     await vi.advanceTimersByTimeAsync(0);
     await t.svc.check();
     expect(t.readNetwork).toHaveBeenCalledTimes(1);
@@ -384,7 +394,7 @@ describe('apply', () => {
     expect(t.svc.status().verdict.kind).toBe('needs-fix');
     const gate = defer<ApplyResult>();
     t.applyIp.mockReturnValueOnce(gate.promise);
-    const applying = t.svc.apply('add');
+    const applying = t.svc.apply(req('add'));
     await vi.advanceTimersByTimeAsync(3000);
     expect(t.readNetwork).toHaveBeenCalledTimes(1);
     gate.resolve({ ok: true });
@@ -399,7 +409,7 @@ describe('apply', () => {
     await t.svc.check();
     const gate = defer<ApplyResult>();
     t.applyIp.mockReturnValueOnce(gate.promise);
-    const applying = t.svc.apply('add');
+    const applying = t.svc.apply(req('add'));
     await vi.advanceTimersByTimeAsync(0);
     t.setExpected({ computerIp: '10.9.0.50', prefixLength: 24, routerIp: '10.9.0.1' });
     t.svc.bundleChanged();
@@ -416,7 +426,7 @@ describe('apply', () => {
     const gate = defer<NetworkSnapshot>();
     t.queue(() => gate.promise, OK);
     const checking = t.svc.check();
-    const applying = t.svc.apply('add');
+    const applying = t.svc.apply(req('add'));
     gate.resolve(OK);
     await checking;
     const r = await applying;
@@ -581,7 +591,7 @@ describe('apply: DHCP (keputusan 34)', () => {
     const t = setup();
     t.queue(DHCP_SNAP, DHCP_SNAP, OK);
     await t.svc.check();
-    const r = await t.svc.apply('disable-dhcp');
+    const r = await t.svc.apply(req('disable-dhcp'));
     expect(t.readNetwork).toHaveBeenCalledTimes(3);
     expect(t.ping).toHaveBeenCalledWith('10.3.1.50');
     expect(t.applyIp).toHaveBeenCalledWith({
@@ -601,7 +611,7 @@ describe('apply: DHCP (keputusan 34)', () => {
     // Adapter sudah dipilih operator (MAC tersimpan), lalu pembacaan segar menunjukkan ia kini pembawa internet.
     t.queue(DHCP_SNAP, DHCP_INTERNET);
     await t.svc.setAdapter(MAC);
-    const r = await t.svc.apply('disable-dhcp');
+    const r = await t.svc.apply(req('disable-dhcp'));
     expect(r.result).toEqual({ ok: false, reason: 'not-needed' });
     expect(t.applyIp).not.toHaveBeenCalled();
     expect(t.ping).not.toHaveBeenCalled();
@@ -614,7 +624,7 @@ describe('apply: DHCP (keputusan 34)', () => {
     const t = setup();
     t.queue(DHCP_SNAP, snap(eth([], { dhcp: true, status: 'disconnected' })));
     await t.svc.check();
-    const r = await t.svc.apply('disable-dhcp');
+    const r = await t.svc.apply(req('disable-dhcp'));
     expect(r.result.ok).toBe(false);
     expect(t.applyIp).not.toHaveBeenCalled();
     expect(r.status.verdict.kind).toBe('cable');
@@ -624,7 +634,7 @@ describe('apply: DHCP (keputusan 34)', () => {
     const t = setup();
     t.queue(DHCP_SNAP, new Error('powershell mati'));
     await t.svc.check();
-    const r = await t.svc.apply('disable-dhcp');
+    const r = await t.svc.apply(req('disable-dhcp'));
     expect(r.result).toEqual({ ok: false, reason: 'stale' });
     expect(t.applyIp).not.toHaveBeenCalled();
   });
@@ -634,7 +644,7 @@ describe('apply: DHCP (keputusan 34)', () => {
     // Tombol lama (add) masih terbuka di UI, sementara adapter sudah terbaca ber-DHCP.
     t.queue(DHCP_SNAP, DHCP_SNAP);
     await t.svc.check();
-    const r = await t.svc.apply('add');
+    const r = await t.svc.apply(req('add'));
     expect(r.result).toEqual({ ok: false, reason: 'stale' });
     expect(t.applyIp).not.toHaveBeenCalled();
     expect(r.status.verdict.fix).toBe('disable-dhcp');
@@ -644,7 +654,7 @@ describe('apply: DHCP (keputusan 34)', () => {
     const t = setup();
     t.queue(DHCP_SNAP, NEEDS_ADD);
     await t.svc.check();
-    const r = await t.svc.apply('disable-dhcp');
+    const r = await t.svc.apply(req('disable-dhcp'));
     expect(r.result).toEqual({ ok: false, reason: 'stale' });
     expect(t.applyIp).not.toHaveBeenCalled();
   });
@@ -653,7 +663,7 @@ describe('apply: DHCP (keputusan 34)', () => {
     const t = setup();
     t.queue(snap(eth([addr('10.3.1.50', { prefixLength: 16 })])));
     await t.svc.check();
-    const r = await t.svc.apply('add');
+    const r = await t.svc.apply(req('add'));
     expect(r.result).toEqual({ ok: false, reason: 'stale' });
     expect(t.applyIp).not.toHaveBeenCalled();
   });
@@ -663,7 +673,7 @@ describe('apply: DHCP (keputusan 34)', () => {
     t.queue(DHCP_SNAP, DHCP_SNAP, DHCP_SNAP);
     await t.svc.check();
     t.ping.mockResolvedValueOnce(true);
-    const r = await t.svc.apply('disable-dhcp');
+    const r = await t.svc.apply(req('disable-dhcp'));
     expect(t.applyIp).not.toHaveBeenCalled();
     expect(r.result).toEqual({ ok: false, reason: 'conflict' });
     expect(r.status.verdict.kind).toBe('conflict');
@@ -677,7 +687,7 @@ describe('apply: DHCP (keputusan 34)', () => {
     const t = setup();
     t.queue(DHCP_OWN, DHCP_OWN, OK);
     await t.svc.check();
-    await t.svc.apply('disable-dhcp');
+    await t.svc.apply(req('disable-dhcp'));
     expect(t.ping).not.toHaveBeenCalled();
     expect(t.applyIp).toHaveBeenCalledWith(expect.objectContaining({ mode: 'dhcp-add' }));
   });
@@ -691,7 +701,7 @@ describe('apply: DHCP (keputusan 34)', () => {
     expect(s.verdict.kind).toBe('dhcp');
     expect(s.verdict.fix).toBeNull();
     expect(s.planText).toBeNull();
-    const r = await t.svc.apply('disable-dhcp');
+    const r = await t.svc.apply(req('disable-dhcp'));
     expect(r.result).toEqual({ ok: false, reason: 'not-needed' });
     expect(t.applyIp).not.toHaveBeenCalled();
     expect(t.ping).not.toHaveBeenCalled();
@@ -711,7 +721,7 @@ describe('apply: DHCP (keputusan 34)', () => {
     t.queue(DHCP_SNAP, DHCP_SNAP, DHCP_SNAP);
     await t.svc.check();
     t.applyIp.mockResolvedValueOnce({ ok: false, reason: 'cancelled' });
-    const r = await t.svc.apply('disable-dhcp');
+    const r = await t.svc.apply(req('disable-dhcp'));
     expect(r.result).toEqual({ ok: false, reason: 'cancelled' });
     expect(r.status.verdict.kind).toBe('dhcp');
   });
@@ -721,8 +731,70 @@ describe('apply: DHCP (keputusan 34)', () => {
     t.queue(DHCP_SNAP, DHCP_SNAP, DHCP_SNAP);
     await t.svc.check();
     t.applyIp.mockResolvedValueOnce({ ok: false, reason: 'dhcp-not-restored' });
-    const r = await t.svc.apply('disable-dhcp');
+    const r = await t.svc.apply(req('disable-dhcp'));
     expect(r.result).toEqual({ ok: false, reason: 'dhcp-not-restored' });
+  });
+});
+
+describe('apply: konfirmasi terikat ke adapter dan alamat (keputusan 36)', () => {
+  const TWO = snap(eth([]), eth([], { mac: 'AA-BB-CC-00-00-02', name: 'Ethernet 2', index: 13 }));
+
+  test('adapter berbeda dari yang dikonfirmasi = stale tanpa UAC dan tanpa ping', async () => {
+    const t = setup();
+    t.queue(NEEDS_ADD);
+    await t.svc.check();
+    const r = await t.svc.apply(req('add', { adapterMac: 'AA-BB-CC-00-00-02' }));
+    expect(r.result).toEqual({ ok: false, reason: 'stale' });
+    expect(t.applyIp).not.toHaveBeenCalled();
+    expect(t.ping).not.toHaveBeenCalled();
+    expect(r.status.busy).toBe(false);
+  });
+
+  test('MAC huruf kecil atau bertitik dua dari klien tetap dianggap adapter yang sama', async () => {
+    const t = setup();
+    t.queue(NEEDS_ADD, OK);
+    await t.svc.check();
+    const r = await t.svc.apply(req('add', { adapterMac: 'aa:bb:cc:00:00:01' }));
+    expect(r.result).toEqual({ ok: true });
+  });
+
+  test('computerIp bundel berubah dari yang dikonfirmasi = stale tanpa UAC', async () => {
+    const t = setup();
+    t.queue(NEEDS_ADD);
+    await t.svc.check();
+    const r = await t.svc.apply(req('add', { computerIp: '10.9.0.50' }));
+    expect(r.result).toEqual({ ok: false, reason: 'stale' });
+    expect(t.applyIp).not.toHaveBeenCalled();
+  });
+
+  test('bundel berganti SESUDAH dikonfirmasi: expected() baru berbeda = stale', async () => {
+    const t = setup();
+    t.queue(NEEDS_ADD, NEEDS_ADD);
+    await t.svc.check();
+    t.setExpected({ computerIp: '10.9.0.50', prefixLength: 24, routerIp: '10.9.0.1' });
+    const r = await t.svc.apply(req('add'));
+    expect(r.result).toEqual({ ok: false, reason: 'stale' });
+    expect(t.applyIp).not.toHaveBeenCalled();
+  });
+
+  test('adapter terpilih berganti (setAdapter) sesudah dikonfirmasi = stale', async () => {
+    const t = setup();
+    t.queue(TWO, TWO);
+    await t.svc.check();
+    await t.svc.setAdapter('AA-BB-CC-00-00-02');
+    const r = await t.svc.apply(req('add', { adapterMac: 'AA-BB-CC-00-00-01' }));
+    expect(r.result).toEqual({ ok: false, reason: 'stale' });
+    expect(t.applyIp).not.toHaveBeenCalled();
+  });
+
+  test('DHCP: adapter berbeda dari yang dikonfirmasi = stale setelah pembacaan segar, tanpa UAC', async () => {
+    const t = setup();
+    t.queue(snap(eth([], { dhcp: true })), snap(eth([], { dhcp: true })));
+    await t.svc.check();
+    const r = await t.svc.apply(req('disable-dhcp', { adapterMac: 'AA-BB-CC-00-00-02' }));
+    expect(r.result).toEqual({ ok: false, reason: 'stale' });
+    expect(t.applyIp).not.toHaveBeenCalled();
+    expect(t.ping).not.toHaveBeenCalled();
   });
 });
 
@@ -732,12 +804,12 @@ describe('apply: galat tak terduga tidak meninggalkan layanan busy', () => {
     t.queue(NEEDS_ADD, OK);
     await t.svc.check();
     t.failExpected(1);
-    const r = await t.svc.apply('add');
+    const r = await t.svc.apply(req('add'));
     expect(r.result).toEqual({ ok: false, reason: 'failed' });
     expect(r.status.busy).toBe(false);
     expect(t.svc.status().busy).toBe(false);
     expect(t.applyIp).not.toHaveBeenCalled();
-    const next = await t.svc.apply('add');
+    const next = await t.svc.apply(req('add'));
     expect(next.result).toEqual({ ok: true });
   });
 
@@ -746,11 +818,11 @@ describe('apply: galat tak terduga tidak meninggalkan layanan busy', () => {
     t.queue(snap(eth([], { dhcp: true })), snap(eth([], { dhcp: true })), OK);
     await t.svc.check();
     t.failExpected(1);
-    const r = await t.svc.apply('disable-dhcp');
+    const r = await t.svc.apply(req('disable-dhcp'));
     expect(r.result).toEqual({ ok: false, reason: 'failed' });
     expect(r.status.busy).toBe(false);
     expect(t.applyIp).not.toHaveBeenCalled();
-    const next = await t.svc.apply('disable-dhcp');
+    const next = await t.svc.apply(req('disable-dhcp'));
     expect(next.result).toEqual({ ok: true });
   });
 });
@@ -783,7 +855,7 @@ describe('pembacaan ulang gagal setelah apply', () => {
     const t = setup();
     t.queue(NEEDS_ADD, new Error('powershell mati'));
     await t.svc.check();
-    const r = await t.svc.apply('add');
+    const r = await t.svc.apply(req('add'));
     expect(r.result).toEqual({ ok: true });
     expect(r.status.verdict.kind).toBe('needs-fix');
     expect(r.status.held).not.toBeNull();
@@ -796,7 +868,7 @@ describe('pembacaan ulang gagal setelah apply', () => {
     const t = setup();
     t.queue(NEEDS_ADD, OK);
     await t.svc.check();
-    const r = await t.svc.apply('add');
+    const r = await t.svc.apply(req('add'));
     expect(r.status.verdict.kind).toBe('ok');
   });
 });

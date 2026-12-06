@@ -8,8 +8,8 @@ import {
   macKey,
   type NetAdapter,
   type NetworkApplyOutcome,
+  type NetworkApplyRequest,
   type NetworkApplyResponse,
-  type NetworkFix,
   type NetworkSnapshot,
   type NetworkStatus,
   type NetworkVerdict,
@@ -23,10 +23,10 @@ export interface NetworkService {
   /** Periksa ulang sekarang (dipanggil renderer: halaman dibuka, jendela fokus, "Periksa lagi"). */
   check(): Promise<NetworkStatus>;
   /**
-   * Menjalankan perbaikan yang DIKONFIRMASI operator: `confirmedFix` harus sama dengan `fix` di verdict saat ini (untuk
-   * DHCP: verdict dari pembacaan segar), kalau tidak = `stale` tanpa UAC.
+   * Menjalankan perbaikan yang DIKONFIRMASI operator: fix, adapter, dan alamat bundel harus sama dengan keadaan saat ini
+   * (untuk DHCP: dari pembacaan segar), kalau tidak = `stale` tanpa UAC dan tanpa ping.
    */
-  apply(confirmedFix: NetworkFix): Promise<NetworkApplyResponse>;
+  apply(confirmed: NetworkApplyRequest): Promise<NetworkApplyResponse>;
   setAdapter(mac: string | null): Promise<NetworkStatus>;
   bypass(): NetworkStatus;
   heldReason(): string | null;
@@ -200,14 +200,14 @@ export function createNetworkService(deps: NetworkServiceDeps): NetworkService {
 
   /** Keputusan sebelum menjalankan: pembacaan segar (khusus DHCP), lalu cocokkan verdict dengan yang dikonfirmasi. */
   async function decide(
-    confirmedFix: NetworkFix,
+    confirmed: NetworkApplyRequest,
   ): Promise<
     | { reject: 'not-needed' | 'stale' }
     | { expected: ExpectedNetwork; verdict: NetworkVerdict; adapter: NetAdapter }
   > {
     // Mematikan DHCP tak boleh bergantung pada snapshot lama (I1): adapter bisa saja baru menjadi pembawa internet atau
     // berubah. Pembacaan SEGAR dulu; gagal membaca = tak dapat memastikan, jadi tak dijalankan.
-    if (confirmedFix === 'disable-dhcp' || judged().fix === 'disable-dhcp') {
+    if (confirmed.fix === 'disable-dhcp' || judged().fix === 'disable-dhcp') {
       if (deps.expected()) {
         await runCheck();
         if (!lastReadOk) return { reject: 'stale' };
@@ -221,11 +221,18 @@ export function createNetworkService(deps: NetworkServiceDeps): NetworkService {
         : undefined;
     if (!expected || verdict.fix === null || !adapter) return { reject: 'not-needed' };
     // Yang dikonfirmasi operator harus tepat yang akan dijalankan (I2).
-    if (verdict.fix !== confirmedFix) return { reject: 'stale' };
+    // Fix, adapter, DAN alamat bundel harus tepat yang dibaca operator (keputusan 36); satu saja berbeda = stale.
+    if (
+      verdict.fix !== confirmed.fix ||
+      macKey(verdict.adapterMac ?? '') !== macKey(confirmed.adapterMac) ||
+      expected.computerIp !== confirmed.computerIp
+    ) {
+      return { reject: 'stale' };
+    }
     return { expected, verdict, adapter };
   }
 
-  async function apply(confirmedFix: NetworkFix): Promise<NetworkApplyResponse> {
+  async function apply(confirmed: NetworkApplyRequest): Promise<NetworkApplyResponse> {
     if (applying) return { result: { ok: false, reason: 'busy' }, status: status() };
     // Pembacaan yang sedang berjalan dimulai sebelum keputusan ini; tunggu supaya keputusan memakai data segar.
     if (inflight) await inflight.catch(() => undefined);
@@ -249,7 +256,7 @@ export function createNetworkService(deps: NetworkServiceDeps): NetworkService {
       | { expected: ExpectedNetwork; verdict: NetworkVerdict; adapter: NetAdapter };
     let decision: Decision;
     try {
-      decision = await decide(confirmedFix);
+      decision = await decide(confirmed);
       if ('reject' in decision) return reject(decision.reject);
       emit();
     } catch {

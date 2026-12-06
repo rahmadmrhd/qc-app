@@ -26,6 +26,13 @@ function statusOf(
   });
 }
 
+/** Konfirmasi yang dikirim kartu (keputusan 36): fix + adapter + alamat dari status dasar fake. */
+const CONFIRM = (fix: 'add' | 'fix-prefix' | 'disable-dhcp') => ({
+  fix,
+  adapterMac: 'AA-BB-CC-00-00-01',
+  computerIp: '192.168.1.20',
+});
+
 function network(status: NetworkStatus | null, patch: Partial<UseNetwork> = {}): UseNetwork {
   return {
     supported: true,
@@ -85,7 +92,7 @@ describe('NetworkCard: perbaiki jaringan', () => {
     expect(net.apply).not.toHaveBeenCalled();
     await userEvent.click(screen.getByRole('button', { name: 'Jalankan' }));
     expect(net.apply).toHaveBeenCalledOnce();
-    expect(net.apply).toHaveBeenCalledWith('add');
+    expect(net.apply).toHaveBeenCalledWith(CONFIRM('add'));
   });
 
   test('Batal di dialog tidak memanggil apply', async () => {
@@ -135,7 +142,35 @@ describe('NetworkCard: konfirmasi terikat ke tindakan (I2)', () => {
     await screen.findByRole('alertdialog');
     rerender(<NetworkCard network={network({ ...withFix('add'), checkedAt: 99 }, { apply })} />);
     await userEvent.click(screen.getByRole('button', { name: 'Jalankan' }));
-    expect(apply).toHaveBeenCalledWith('add');
+    expect(apply).toHaveBeenCalledWith(CONFIRM('add'));
+  });
+
+  test('adapter berganti saat dialog terbuka (fix sama): dialog menutup, pesan tampil, tidak menjalankan apa pun', async () => {
+    const apply = vi.fn(async () => undefined);
+    const { rerender } = render(<NetworkCard network={network(withFix('add'), { apply })} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Perbaiki jaringan' }));
+    await screen.findByRole('alertdialog');
+    const other = statusOf(
+      'needs-fix',
+      { planText: 'Rencana add.' },
+      { fix: 'add', adapterMac: 'AA-BB-CC-00-00-02', adapterName: 'Ethernet 2' },
+    );
+    rerender(<NetworkCard network={network(other, { apply })} />);
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+    expect(screen.getByText('Keadaan jaringan berubah, coba lagi.')).toBeInTheDocument();
+    expect(apply).not.toHaveBeenCalled();
+  });
+
+  test('alamat bundel berganti saat dialog terbuka (fix dan adapter sama): dialog menutup dan pesan tampil', async () => {
+    const apply = vi.fn(async () => undefined);
+    const { rerender } = render(<NetworkCard network={network(withFix('add'), { apply })} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Perbaiki jaringan' }));
+    await screen.findByRole('alertdialog');
+    const moved = { ...withFix('add'), expected: { computerIp: '10.9.0.50', prefixLength: 24 } };
+    rerender(<NetworkCard network={network(moved, { apply })} />);
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+    expect(screen.getByText('Keadaan jaringan berubah, coba lagi.')).toBeInTheDocument();
+    expect(apply).not.toHaveBeenCalled();
   });
 
   test('fix berubah saat dialog terbuka: dialog menutup sendiri, memberi tahu singkat, dan tidak menjalankan apa pun', async () => {
@@ -280,7 +315,7 @@ describe('NetworkCard: DHCP (keputusan 34)', () => {
       within(dialog).getByRole('button', { name: 'Matikan DHCP dan perbaiki' }),
     );
     expect(net.apply).toHaveBeenCalledOnce();
-    expect(net.apply).toHaveBeenCalledWith('disable-dhcp');
+    expect(net.apply).toHaveBeenCalledWith(CONFIRM('disable-dhcp'));
   });
 
   test('Batal tidak memanggil apply', async () => {

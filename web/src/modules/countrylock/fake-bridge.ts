@@ -14,8 +14,8 @@ import type {
   InjectResult,
   MultiDeviceDto,
   MultiSnapshot,
+  NetworkApplyRequest,
   NetworkApplyResponse,
-  NetworkFix,
   NetworkStatus,
   QcBridge,
 } from '@countrylock/bridge-contract';
@@ -73,8 +73,8 @@ export interface FakeBridge extends QcBridge {
     status: number;
     check: number;
     apply: number;
-    /** `fix` yang dikirim tiap panggilan `network.apply`, menurut urutan. */
-    applyFixes: NetworkFix[];
+    /** Konfirmasi (fix, adapter, alamat) yang dikirim tiap panggilan `network.apply`, menurut urutan. */
+    applied: NetworkApplyRequest[];
     bypass: number;
     setAdapter: Array<string | null>;
   };
@@ -260,7 +260,7 @@ export function createFakeBridge(overrides: FakeOverrides = {}): FakeBridge {
     status: 0,
     check: 0,
     apply: 0,
-    applyFixes: [],
+    applied: [],
     bypass: 0,
     setAdapter: [],
   };
@@ -324,9 +324,9 @@ export function createFakeBridge(overrides: FakeOverrides = {}): FakeBridge {
         networkCalls.check += 1;
         return networkState;
       },
-      apply: async (fix) => {
+      apply: async (request) => {
         networkCalls.apply += 1;
-        networkCalls.applyFixes.push(fix);
+        networkCalls.applied.push(request);
         return { result: networkApplyResult, status: networkState };
       },
       setAdapter: async (mac) => {

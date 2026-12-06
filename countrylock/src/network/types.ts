@@ -63,6 +63,17 @@ export interface AdapterChoice {
 /** Tindakan perbaikan yang dapat dikonfirmasi operator (satu tombol, satu UAC). */
 export type NetworkFix = 'add' | 'fix-prefix' | 'disable-dhcp';
 
+/**
+ * Yang dikonfirmasi operator di dialog (keputusan 36): perbaikan, adapter, DAN alamat bundel yang dibaca saat dialog
+ * dibuka. Proses utama menolak (`stale`, tanpa UAC) bila salah satunya berbeda dari keadaan segar.
+ */
+export interface NetworkApplyRequest {
+  fix: NetworkFix;
+  /** MAC bentuk Windows (`AA-BB-CC-DD-EE-FF`, huruf besar) adapter yang dikonfirmasi. */
+  adapterMac: string;
+  computerIp: string;
+}
+
 export interface NetworkVerdict {
   kind: NetworkVerdictKind;
   adapterMac: string | null;

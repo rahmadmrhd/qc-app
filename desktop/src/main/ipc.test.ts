@@ -1064,12 +1064,17 @@ describe('kanal network (jembatan v14)', () => {
 
   test('apply meneruskan ke layanan dan mengembalikan hasil + status', async () => {
     const { call, network, store } = setup();
-    const res = (await call(BRIDGE_CHANNELS.networkApply, 'disable-dhcp')) as {
+    const confirmed = {
+      fix: 'disable-dhcp',
+      adapterMac: 'AA-BB-CC-00-00-01',
+      computerIp: '10.3.1.50',
+    };
+    const res = (await call(BRIDGE_CHANNELS.networkApply, confirmed)) as {
       result: { ok: boolean };
     };
     expect(network.apply).toHaveBeenCalledOnce();
-    // Yang diteruskan adalah fix yang dikonfirmasi operator, bukan hasil tebakan proses utama.
-    expect(network.apply).toHaveBeenLastCalledWith('disable-dhcp');
+    // Yang diteruskan adalah yang dikonfirmasi operator (fix, adapter, alamat), bukan hasil tebakan proses utama.
+    expect(network.apply).toHaveBeenLastCalledWith(confirmed);
     expect(res.result.ok).toBe(true);
     store.close();
   });
@@ -1078,8 +1083,21 @@ describe('kanal network (jembatan v14)', () => {
     const { call, network, store } = setup();
     await expect(call(BRIDGE_CHANNELS.networkApply, { ip: '1.2.3.4' })).rejects.toThrow();
     await expect(call(BRIDGE_CHANNELS.networkApply)).rejects.toThrow();
-    await expect(call(BRIDGE_CHANNELS.networkApply, 'dhcp-add')).rejects.toThrow();
-    await expect(call(BRIDGE_CHANNELS.networkApply, 'add', 'lebih')).rejects.toThrow();
+    await expect(call(BRIDGE_CHANNELS.networkApply, 'add')).rejects.toThrow();
+    await expect(
+      call(BRIDGE_CHANNELS.networkApply, { fix: 'add', adapterMac: 'zz', computerIp: '10.3.1.50' }),
+    ).rejects.toThrow();
+    await expect(
+      call(BRIDGE_CHANNELS.networkApply, { fix: 'add', adapterMac: 'AA-BB-CC-00-00-01' }),
+    ).rejects.toThrow();
+    await expect(
+      call(BRIDGE_CHANNELS.networkApply, {
+        fix: 'add',
+        adapterMac: 'AA-BB-CC-00-00-01',
+        computerIp: '10.3.1.50',
+        lain: 1,
+      }),
+    ).rejects.toThrow();
     await expect(call(BRIDGE_CHANNELS.networkSetAdapter, 'zz')).rejects.toThrow();
     await expect(call(BRIDGE_CHANNELS.networkSetAdapter)).rejects.toThrow();
     await expect(call(BRIDGE_CHANNELS.networkStatus, 'x')).rejects.toThrow();

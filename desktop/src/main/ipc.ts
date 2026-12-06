@@ -179,7 +179,8 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
     return deps.bundleSync.status();
   });
 
-  // Jaringan komputer (jembatan v14). `apply` membawa `fix` yang dikonfirmasi operator dan ditolak (stale) bila tak sama dengan keadaan segar.
+  // Jaringan komputer (jembatan v14). `apply` membawa fix, adapter, dan alamat yang dikonfirmasi operator; ditolak (stale) bila salah satunya tak sama dengan
+  // keadaan segar.
   handle(BRIDGE_CHANNELS.networkStatus, async (_event, ...args): Promise<NetworkStatus> => {
     parseArgs(BRIDGE_ARGS.networkStatus, args);
     return deps.network.status();
@@ -191,8 +192,8 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
   });
 
   handle(BRIDGE_CHANNELS.networkApply, async (_event, ...args): Promise<NetworkApplyResponse> => {
-    const [fix] = parseArgs(BRIDGE_ARGS.networkApply, args);
-    return deps.network.apply(fix);
+    const [confirmed] = parseArgs(BRIDGE_ARGS.networkApply, args);
+    return deps.network.apply(confirmed);
   });
 
   handle(BRIDGE_CHANNELS.networkSetAdapter, async (_event, ...args): Promise<NetworkStatus> => {

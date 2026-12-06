@@ -4,6 +4,14 @@ import { describe, expect, test } from 'vitest';
 import { createFakeBridge, createFakeNetworkStatus } from './fake-bridge';
 import { supportsNetwork, useNetwork } from './use-network';
 
+const confirm = (
+  fix: 'add' | 'fix-prefix' | 'disable-dhcp',
+): { fix: typeof fix; adapterMac: string; computerIp: string } => ({
+  fix,
+  adapterMac: 'AA-BB-CC-00-00-01',
+  computerIp: '192.168.1.20',
+});
+
 describe('supportsNetwork', () => {
   test('hanya untuk jembatan v14 ke atas yang punya network', () => {
     expect(supportsNetwork(null)).toBe(false);
@@ -69,11 +77,11 @@ describe('useNetwork', () => {
     const { result } = renderHook(() => useNetwork(bridge));
     await waitFor(() => expect(result.current.status).not.toBeNull());
     await act(async () => {
-      await result.current.apply('fix-prefix');
+      await result.current.apply(confirm('fix-prefix'));
     });
     expect(bridge.networkCalls.apply).toBe(1);
-    // Fix yang dikonfirmasi ikut terkirim ke jembatan.
-    expect(bridge.networkCalls.applyFixes).toEqual(['fix-prefix']);
+    // Yang dikonfirmasi (fix, adapter, alamat) ikut terkirim ke jembatan.
+    expect(bridge.networkCalls.applied).toEqual([confirm('fix-prefix')]);
     expect(result.current.applyResult).toEqual({ ok: false, reason: 'cancelled' });
     // Pemeriksaan berikutnya menghapus hasil lama.
     await act(async () => {
@@ -106,7 +114,7 @@ describe('useNetwork', () => {
     const { result } = renderHook(() => useNetwork(bridge));
     await waitFor(() => expect(result.current.status).not.toBeNull());
     await act(async () => {
-      await result.current.apply('add');
+      await result.current.apply(confirm('add'));
     });
     expect(result.current.applyResult).toEqual({ ok: false, reason: 'failed' });
   });
