@@ -1,0 +1,124 @@
+// Penampil web perangkat di desktop (jembatan v16, `DEVICE_WEB_BRIDGE_VERSION`). Status dimiliki proses utama; hook ini
+// menampilkannya dan meneruskan perintah. Renderer hanya menyebut sasaran (merk atau MAC) dan kotak letak: tak pernah URL
+// atau IP. Jembatan lama tak punya `deviceWeb`: hook mengembalikan `supported: false` dan tak memanggil apa pun.
+
+import { DEVICE_WEB_BRIDGE_VERSION } from '@countrylock/bridge-channels';
+import type {
+  DeviceWebStatus,
+  DeviceWebTarget,
+  QcBridge,
+  Rect,
+} from '@countrylock/bridge-contract';
+import { useCallback, useEffect, useRef, useState } from 'react';
+
+export function supportsDeviceWeb(bridge: QcBridge | null): bridge is QcBridge {
+  return (
+    bridge !== null &&
+    bridge.version >= DEVICE_WEB_BRIDGE_VERSION &&
+    typeof bridge.deviceWeb === 'object' &&
+    bridge.deviceWeb !== null
+  );
+}
+
+export interface UseDeviceWeb {
+  supported: boolean;
+  status: DeviceWebStatus | null;
+  /**
+   * Bertambah tiap `open` (tampilan baru di proses utama tak punya kotak letak): panel mengirim ulang kotaknya walau
+   * tak berubah dari yang terakhir dikirim.
+   */
+  openSeq: number;
+  open(target: DeviceWebTarget): Promise<void>;
+  reload(): void;
+  close(): void;
+  setBounds(rect: Rect): void;
+  setVisible(visible: boolean): void;
+}
+
+const OPEN_FAILED: DeviceWebStatus = {
+  state: 'failed',
+  host: null,
+  visible: false,
+  error: 'Perangkat tidak dapat dibuka',
+};
+
+/**
+ * Memuat status awal dan berlangganan perubahan (pengumuman proses utama lebih baru daripada `status()` awal). Penampil
+ * ditutup saat hook dilepas: pindah rute di dalam aplikasi bukan navigasi bingkai utama, jadi proses utama tak
+ * menutupnya sendiri.
+ */
+export function useDeviceWeb(bridge: QcBridge): UseDeviceWeb {
+  const supported = supportsDeviceWeb(bridge);
+  const [status, setStatus] = useState<DeviceWebStatus | null>(null);
+  const [openSeq, setOpenSeq] = useState(0);
+  const freshRef = useRef(0);
+  const aliveRef = useRef(true);
+
+  const accept = useCallback((next: DeviceWebStatus) => {
+    freshRef.current += 1;
+    if (aliveRef.current) setStatus(next);
+  }, []);
+
+  useEffect(() => {
+    aliveRef.current = true;
+    if (!supported) return;
+    freshRef.current = 0;
+    const stop = bridge.deviceWeb.onChange(accept);
+    bridge.deviceWeb
+      .status()
+      .then((next) => {
+        if (aliveRef.current && freshRef.current === 0) setStatus(next);
+      })
+      .catch(() => undefined);
+    return () => {
+      aliveRef.current = false;
+      stop();
+      bridge.deviceWeb.close().catch(() => undefined);
+    };
+  }, [bridge, supported, accept]);
+
+  const open = useCallback(
+    async (target: DeviceWebTarget) => {
+      if (!supported) return;
+      setOpenSeq((value) => value + 1);
+      try {
+        accept(await bridge.deviceWeb.open(target));
+      } catch {
+        accept(OPEN_FAILED);
+      }
+    },
+    [bridge, supported, accept],
+  );
+
+  const reload = useCallback(() => {
+    if (!supported) return;
+    bridge.deviceWeb
+      .reload()
+      .then(accept)
+      .catch(() => undefined);
+  }, [bridge, supported, accept]);
+
+  const close = useCallback(() => {
+    if (!supported) return;
+    bridge.deviceWeb
+      .close()
+      .then(accept)
+      .catch(() => undefined);
+  }, [bridge, supported, accept]);
+
+  const setBounds = useCallback(
+    (rect: Rect) => {
+      if (supported) bridge.deviceWeb.setBounds(rect).catch(() => undefined);
+    },
+    [bridge, supported],
+  );
+
+  const setVisible = useCallback(
+    (visible: boolean) => {
+      if (supported) bridge.deviceWeb.setVisible(visible).catch(() => undefined);
+    },
+    [bridge, supported],
+  );
+
+  return { supported, status, openSeq, open, reload, close, setBounds, setVisible };
+}

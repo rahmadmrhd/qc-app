@@ -1,6 +1,7 @@
 import type { DeviceInfo } from '@countrylock/device-info';
-import { Ban, CircleCheck, CircleX } from 'lucide-react';
+import { Ban, CircleCheck, CircleX, Eye } from 'lucide-react';
 import type { ReactNode } from 'react';
+import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { formatStamp } from '@/lib/format-stamp';
 import { cn } from '@/lib/utils';
@@ -33,19 +34,37 @@ export function InjectResultCard({
   result,
   info,
   address = '',
+  onView,
+  viewDisabled = false,
 }: {
   result: InjectLastResult | null;
   info: DeviceInfo | null;
   /** Alamat perangkat mode tunggal dari bundel (kosong = tak ditampilkan di rincian). */
   address?: string;
+  /** Membuka halaman web perangkat di penampil; tombol hanya ada bila diberikan. */
+  onView?: () => void;
+  viewDisabled?: boolean;
 }) {
   const status = result ? STATUS[result.outcome] : null;
   // Salinan saat inject dimulai menang atas info langsung (yang dibersihkan hook setelah sukses).
   const facts = result?.device ?? (info ? { ...info, address } : null);
   return (
     <Card className="w-full">
-      <CardHeader>
+      <CardHeader className="flex flex-row items-center justify-between gap-2">
         <CardTitle>Hasil inject</CardTitle>
+        {onView ? (
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            color="primary"
+            disabled={viewDisabled}
+            onClick={onView}
+          >
+            <Eye />
+            Lihat perangkat
+          </Button>
+        ) : null}
       </CardHeader>
       <CardContent className="space-y-3">
         {result && status ? (

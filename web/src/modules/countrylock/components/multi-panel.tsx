@@ -31,6 +31,7 @@ export function MultiPanel({
   merk,
   injectBlocker,
   startHeld,
+  onViewDevice,
   children,
 }: {
   bundle: BundleDto;
@@ -42,6 +43,8 @@ export function MultiPanel({
   injectBlocker: string | null;
   /** Memulai batch ikut dikunci (bundel sedang diunduh); alasannya ada di `injectBlocker`. */
   startHeld: boolean;
+  /** Membuka halaman web satu perangkat di penampil (jembatan v16); tanpa ini tombol "Lihat" tak tampil. */
+  onViewDevice?: (mac: string) => void;
   /**
    * Penyusun tata letak (ruang kerja dua kolom): menerima `controls` (form dan aksi massal) dan `monitoring` (daftar
    * perangkat) terpisah, lalu halaman menempatkannya. Tanpa ini keduanya dirender berurutan.
@@ -172,6 +175,7 @@ export function MultiPanel({
           onInject: actions.injectDevice,
           onCancel: actions.cancelDevice,
           onOpenWeb: actions.openWeb,
+          onView: onViewDevice,
         }}
       />
     </section>

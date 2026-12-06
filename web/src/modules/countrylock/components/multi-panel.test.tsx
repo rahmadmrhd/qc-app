@@ -644,9 +644,9 @@ describe('tabel perangkat', () => {
     expect(screen.queryByRole('button', { name: `Retry ${MAC2}` })).toBeNull();
   });
 
-  test('Buka web memakai MAC perangkat (IP divalidasi di proses utama)', async () => {
+  test('Buka di peramban memakai MAC perangkat (IP divalidasi di proses utama)', async () => {
     const bridge = await runningWithDevices();
-    await userEvent.click(await screen.findByRole('button', { name: `Buka web ${MAC1}` }));
+    await userEvent.click(await screen.findByRole('button', { name: `Buka di peramban ${MAC1}` }));
     expect(callsOf(bridge, 'openWeb').map((c) => c.args[0])).toEqual([MAC1]);
   });
 
@@ -1033,5 +1033,115 @@ describe('susunan MultiPanel (ruang kerja)', () => {
     expect(within(controls).getByText('Koneksi')).toBeInTheDocument();
     // Kartu Hasil inject hanya untuk mode tunggal.
     expect(within(monitoring).queryByText('Hasil inject')).toBeNull();
+  });
+});
+
+describe('penampil web perangkat (jembatan v16)', () => {
+  beforeEach(() => {
+    // jsdom tak punya tata letak: kotak badan penampil harus cukup besar agar tak dianggap terlalu kecil.
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(
+      () =>
+        ({
+          x: 50,
+          y: 60,
+          width: 800,
+          height: 500,
+          top: 60,
+          left: 50,
+          right: 850,
+          bottom: 560,
+          toJSON() {},
+        }) as DOMRect,
+    );
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  async function multiWithDevices() {
+    const bridge = await openMulti();
+    await startMulti(bridge);
+    act(() =>
+      bridge.emitMulti({
+        devices: [
+          device(MAC1, { status: 'ready', message: 'Siap inject' }),
+          device(MAC2, { status: 'injecting', message: 'Inject' }),
+          device(MAC3, { status: 'disconnected', message: 'Terputus' }),
+        ],
+      }),
+    );
+    return bridge;
+  }
+
+  test('tombol Lihat membuka penampil dengan sasaran MAC saja, tanpa URL atau IP', async () => {
+    const bridge = await multiWithDevices();
+    await userEvent.click(await screen.findByRole('button', { name: `Lihat ${MAC1}` }));
+    const opens = bridge.deviceWebCalls.filter((call) => call.name === 'open');
+    expect(opens).toEqual([{ name: 'open', target: { kind: 'multi', mac: MAC1 } }]);
+    expect(JSON.stringify(bridge.deviceWebCalls)).not.toMatch(/https?:|192\.168/);
+  });
+
+  test('Lihat nonaktif untuk baris yang sedang inject dan tak ada untuk perangkat terputus', async () => {
+    await multiWithDevices();
+    expect(await screen.findByRole('button', { name: `Lihat ${MAC2}` })).toBeDisabled();
+    expect(screen.getByRole('button', { name: `Lihat ${MAC1}` })).toBeEnabled();
+    expect(screen.queryByRole('button', { name: `Lihat ${MAC3}` })).toBeNull();
+  });
+
+  test('panel muncul di kolom pemantauan; Buka di peramban di bilahnya memakai MAC yang dilihat', async () => {
+    const bridge = await multiWithDevices();
+    const monitoring = document.querySelector('[data-slot="workbench-monitoring"]') as HTMLElement;
+    expect(
+      within(monitoring).getByRole('region', { name: 'Penampil perangkat' }),
+    ).toBeInTheDocument();
+    const panel = within(monitoring).getByRole('region', { name: 'Penampil perangkat' });
+    expect(within(panel).queryByRole('button', { name: /Buka di peramban/ })).toBeNull();
+    await userEvent.click(await screen.findByRole('button', { name: `Lihat ${MAC1}` }));
+    await userEvent.click(within(panel).getByRole('button', { name: /Buka di peramban/ }));
+    expect(callsOf(bridge, 'openWeb').at(-1)?.args).toEqual([MAC1]);
+  });
+
+  test('inject pada perangkat yang dilihat menunda penampil (setVisible(false))', async () => {
+    const bridge = await multiWithDevices();
+    await userEvent.click(await screen.findByRole('button', { name: `Lihat ${MAC1}` }));
+    await waitFor(() =>
+      expect(bridge.deviceWebCalls.filter((c) => c.name === 'setVisible').at(-1)).toEqual({
+        name: 'setVisible',
+        visible: true,
+      }),
+    );
+    act(() =>
+      bridge.emitMulti({
+        devices: [
+          device(MAC1, { status: 'injecting', message: 'Inject' }),
+          device(MAC2, { status: 'injecting', message: 'Inject' }),
+        ],
+      }),
+    );
+    await waitFor(() =>
+      expect(bridge.deviceWebCalls.filter((c) => c.name === 'setVisible').at(-1)).toEqual({
+        name: 'setVisible',
+        visible: false,
+      }),
+    );
+    expect(screen.getByText('Penampil ditunda selama inject berjalan')).toBeInTheDocument();
+  });
+
+  test('jembatan lama (v15): tanpa panel dan tanpa tombol Lihat; Buka di peramban tetap ada', async () => {
+    const bridge = bridgeWith({ version: 15 });
+    await openMulti(bridge);
+    await startMulti(bridge);
+    act(() => bridge.emitMulti({ devices: [device(MAC1, { status: 'ready', message: 'Siap' })] }));
+    await screen.findByRole('button', { name: `Buka di peramban ${MAC1}` });
+    expect(screen.queryByRole('region', { name: 'Penampil perangkat' })).toBeNull();
+    expect(screen.queryByRole('button', { name: `Lihat ${MAC1}` })).toBeNull();
+    expect(bridge.deviceWebCalls).toEqual([]);
+  });
+
+  test('pindah ke mode tunggal menutup penampil', async () => {
+    const bridge = await openMulti();
+    await userEvent.click(screen.getByRole('button', { name: 'Tunggal' }));
+    await waitFor(() => expect(bridge.deviceWebCalls).toContainEqual({ name: 'close' }));
   });
 });

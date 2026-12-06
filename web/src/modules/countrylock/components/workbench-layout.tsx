@@ -34,3 +34,18 @@ export function WorkbenchLayout({
     </div>
   );
 }
+
+/**
+ * Daftar pemantauan di kolom kanan: pada lebar dua kolom menggulir sendiri di bawah penampil (penampil tidak pernah di
+ * dalam area gulir); pada satu kolom mengalir biasa mengikuti halaman.
+ */
+export function MonitoringList({ children }: { children: ReactNode }) {
+  return (
+    <div
+      data-slot="monitoring-list"
+      className="flex min-w-0 flex-col gap-4 @min-[80rem]/ws:min-h-0 @min-[80rem]/ws:flex-1 @min-[80rem]/ws:overflow-y-auto"
+    >
+      {children}
+    </div>
+  );
+}

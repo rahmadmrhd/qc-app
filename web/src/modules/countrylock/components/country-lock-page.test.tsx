@@ -449,6 +449,71 @@ describe('ruang kerja dua kolom (mode tunggal)', () => {
   });
 });
 
+describe('penampil web perangkat (jembatan v16, mode tunggal)', () => {
+  const openCalls = (bridge: ReturnType<typeof createFakeBridge>) =>
+    bridge.deviceWebCalls.filter((call) => call.name === 'open');
+
+  test('panel di kolom pemantauan di atas daftar; tombol Lihat perangkat di kartu Perangkat dan Hasil inject', async () => {
+    setup();
+    await screen.findByRole('combobox', { name: 'Merk' });
+    const monitoring = document.querySelector('[data-slot="workbench-monitoring"]') as HTMLElement;
+    const panel = within(monitoring).getByRole('region', { name: 'Penampil perangkat' });
+    const list = monitoring.querySelector('[data-slot="monitoring-list"]') as HTMLElement;
+    expect(panel.compareDocumentPosition(list)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(within(list).getByText('Hasil inject')).toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: 'Lihat perangkat' })).toHaveLength(2);
+  });
+
+  test('Lihat perangkat membuka sasaran merk terpilih saja (tanpa URL atau IP) dan nonaktif tanpa Merk', async () => {
+    const { bridge } = setup();
+    await screen.findByRole('combobox', { name: 'Merk' });
+    for (const button of screen.getAllByRole('button', { name: 'Lihat perangkat' })) {
+      expect(button).toBeDisabled();
+    }
+    await pickSelect(screen, 'Merk', 'Mikrotik');
+    const buttons = screen.getAllByRole('button', { name: 'Lihat perangkat' });
+    await waitFor(() => expect(buttons[0]).toBeEnabled());
+    await userEvent.click(buttons[0] as HTMLElement);
+    expect(openCalls(bridge)).toEqual([
+      { name: 'open', target: { kind: 'single', brandId: FAKE_MIKROTIK_BRAND_ID } },
+    ]);
+    expect(JSON.stringify(bridge.deviceWebCalls)).not.toMatch(/https?:|192\.168/);
+    // Kartu Hasil inject membuka sasaran yang sama.
+    await userEvent.click(buttons[1] as HTMLElement);
+    expect(openCalls(bridge)).toHaveLength(2);
+  });
+
+  test('selama inject tunggal berjalan tombol Lihat nonaktif dan penampil tak dibuka', async () => {
+    const gate = deferred<InjectResult>();
+    const { bridge } = setup({ inject: { run: () => gate.promise } });
+    await selectBrandAndFirmware();
+    await waitFor(() => expect(injectButton()).toBeEnabled());
+    await userEvent.click(injectButton());
+    await screen.findByText('Menghubungkan...');
+    // Dialog progres terbuka (modal): isi halaman disembunyikan dari pohon aksesibilitas.
+    for (const button of screen.getAllByRole('button', { name: 'Lihat perangkat', hidden: true })) {
+      expect(button).toBeDisabled();
+    }
+    expect(openCalls(bridge)).toHaveLength(0);
+    gate.resolve({ ok: true, stage: 'completed', message: 'Selesai.' });
+  });
+
+  test('jembatan lama (v15): tanpa panel dan tanpa tombol Lihat perangkat', async () => {
+    const { bridge } = setup({ version: 15 });
+    await screen.findByRole('combobox', { name: 'Merk' });
+    expect(screen.queryByRole('region', { name: 'Penampil perangkat' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Lihat perangkat' })).toBeNull();
+    expect(bridge.deviceWebCalls).toEqual([]);
+  });
+
+  test('halaman dilepas menutup penampil', async () => {
+    const { bridge, unmount } = setup();
+    await screen.findByRole('combobox', { name: 'Merk' });
+    unmount();
+    expect(bridge.deviceWebCalls).toContainEqual({ name: 'close' });
+  });
+});
+
 describe('useCountryLock', () => {
   test('loop ping berhenti saat komponen di-unmount', async () => {
     vi.useFakeTimers();

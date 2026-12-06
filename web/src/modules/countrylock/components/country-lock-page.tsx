@@ -1,8 +1,8 @@
-import type { QcBridge } from '@countrylock/bridge-contract';
+import type { DeviceWebTarget, QcBridge } from '@countrylock/bridge-contract';
 import { bundleBlockerOf } from '@countrylock/bundle-hold';
 import { canInject } from '@countrylock/session-machine';
-import { ClipboardList, KeyRound, RefreshCw, TriangleAlert } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { ClipboardList, Eye, KeyRound, RefreshCw, TriangleAlert } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
 import { LinkField } from '@/components/link-field';
 import { HeadroomBar, HeadroomFrame } from '@/components/page/headroom-bar';
 import { Select } from '@/components/select';
@@ -29,6 +29,7 @@ import { driversOf, firmwaresOf, profileChoices } from '../lib/bundle-profile';
 import { tipeOptionsFor } from '../lib/type-firmware';
 import { useCatalog } from '../use-catalog';
 import { useCountryLock } from '../use-country-lock';
+import { useDeviceWeb } from '../use-device-web';
 import { useDraftRows } from '../use-draft-rows';
 import { useInjectTarget } from '../use-inject-target';
 import { useMulti } from '../use-multi';
@@ -40,13 +41,14 @@ import { BundleSyncDialog } from './bundle-sync-dialog';
 import { CatalogSyncButton } from './catalog-sync-button';
 import { ConnectionCard } from './connection-card';
 import { CredentialDialog } from './credential-dialog';
+import { DeviceWebPanel } from './device-web-panel';
 import { DraftSummary } from './draft-summary';
 import { InjectProgressDialog } from './inject-progress-dialog';
 import { InjectResultCard } from './inject-result-card';
 import { MultiPanel } from './multi-panel';
 import { RecordDialog } from './record-dialog';
 import { UpdateAppButton } from './update-app-button';
-import { WorkbenchLayout } from './workbench-layout';
+import { MonitoringList, WorkbenchLayout } from './workbench-layout';
 
 export { AUTO_INJECT_WARNING };
 
@@ -103,9 +105,21 @@ export function CountryLockPage({
   // dicatat selalu sampai ke draft, juga setelah batch dihentikan.
   const multi = useMulti(bridge, draft);
   const multiRunning = multi.snapshot?.running === true;
+  // Penampil web perangkat (jembatan v16): sasaran hanya merk atau MAC; URL dan IP ditentukan proses utama.
+  const deviceWeb = useDeviceWeb(bridge);
+  const [viewTarget, setViewTarget] = useState<DeviceWebTarget | null>(null);
   const multiAvailable =
     multi.supported && bundle !== null && driversOf(bundle).includes('ubiquiti');
   const activeMode = multiAvailable ? mode : 'single';
+  // Mode berganti: penampil perangkat mode lama ditutup (proses utama juga menutupnya saat Multi mulai/berhenti).
+  const previousMode = useRef(activeMode);
+  const { close: closeViewer } = deviceWeb;
+  useEffect(() => {
+    if (previousMode.current === activeMode) return;
+    previousMode.current = activeMode;
+    setViewTarget(null);
+    closeViewer();
+  }, [activeMode, closeViewer]);
   // Jendela dimuat ulang di tengah batch: kembali ke tampilan Multi.
   useEffect(() => {
     if (multiRunning) setMode('multi');
@@ -146,6 +160,19 @@ export function CountryLockPage({
     setMode(next);
   }
 
+  function viewSingle() {
+    if (brandId === null) return;
+    const target: DeviceWebTarget = { kind: 'single', brandId };
+    setViewTarget(target);
+    void deviceWeb.open(target);
+  }
+
+  function viewMulti(mac: string) {
+    const target: DeviceWebTarget = { kind: 'multi', mac };
+    setViewTarget(target);
+    void deviceWeb.open(target);
+  }
+
   if (loading) {
     return <p className="p-4 text-sm text-muted-foreground">Memuat bundel Country Lock...</p>;
   }
@@ -161,6 +188,24 @@ export function CountryLockPage({
   // Firmware dikunci hanya bila Tipe terpilih punya firmware yang ada di bundel (aplikasi lama).
   const firmwareLocked = tipe?.application.ok === true;
   const catalogReady = catalog.snapshot !== null;
+  const activeMac = viewTarget?.kind === 'multi' ? viewTarget.mac : null;
+  // Inject berjalan pada perangkat yang dilihat: tunggal = inject tunggal berjalan, Multi = baris itu sedang inject.
+  const viewerBlocked =
+    activeMode === 'single'
+      ? state.injecting
+      : activeMac !== null &&
+        multi.snapshot?.devices.some(
+          (device) => device.mac === activeMac && device.status === 'injecting',
+        ) === true;
+  const viewerPanel = deviceWeb.supported ? (
+    <DeviceWebPanel
+      device={deviceWeb}
+      blocked={viewerBlocked}
+      activeMac={activeMac}
+      onOpenInBrowser={(mac) => void multi.actions.openWeb(mac)}
+      onRetry={() => viewTarget && void deviceWeb.open(viewTarget)}
+    />
+  ) : null;
 
   const connectionCard = <ConnectionCard network={network} router={router} />;
 
@@ -311,6 +356,18 @@ export function CountryLockPage({
             <KeyRound />
             Kredensial
           </Button>
+          {deviceWeb.supported ? (
+            <Button
+              type="button"
+              variant="outline"
+              color="primary"
+              onClick={viewSingle}
+              disabled={brandId === null || missingDeviceIp || state.injecting}
+            >
+              <Eye />
+              Lihat perangkat
+            </Button>
+          ) : null}
         </div>
         {injectBlocker !== null && draft.status !== 'loading' ? (
           <p role="status" className="text-sm text-warning-text">
@@ -455,6 +512,7 @@ export function CountryLockPage({
                   : injectBlocker
               }
               startHeld={bundleBlockerOf(bundleStatus) !== null || networkHold !== null}
+              onViewDevice={deviceWeb.supported ? viewMulti : undefined}
             >
               {(parts) => (
                 <WorkbenchLayout
@@ -466,8 +524,11 @@ export function CountryLockPage({
                   }
                   monitoring={
                     <>
-                      {parts.monitoring}
-                      {draftSummary}
+                      {viewerPanel}
+                      <MonitoringList>
+                        {parts.monitoring}
+                        {draftSummary}
+                      </MonitoringList>
                     </>
                   }
                 />
@@ -483,9 +544,17 @@ export function CountryLockPage({
               }
               monitoring={
                 <>
-                  {/* Slot penampil web perangkat (Task B4) dipasang di sini, di atas daftar pemantauan. */}
-                  <InjectResultCard result={lastResult} info={info} address={deviceIp} />
-                  {draftSummary}
+                  {viewerPanel}
+                  <MonitoringList>
+                    <InjectResultCard
+                      result={lastResult}
+                      info={info}
+                      address={deviceIp}
+                      onView={deviceWeb.supported ? viewSingle : undefined}
+                      viewDisabled={brandId === null || missingDeviceIp || state.injecting}
+                    />
+                    {draftSummary}
+                  </MonitoringList>
                 </>
               }
             />
