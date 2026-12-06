@@ -1,0 +1,215 @@
+import type { NetworkStatus } from '@countrylock/bridge-contract';
+import { render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { describe, expect, test, vi } from 'vitest';
+import { pickSelect } from '@/test/link-field';
+import { createFakeNetworkStatus } from '../fake-bridge';
+import type { UseNetwork } from '../use-network';
+import { NetworkCard } from './network-card';
+
+function verdictOf(
+  kind: NetworkStatus['verdict']['kind'],
+  patch: Partial<NetworkStatus['verdict']> = {},
+): NetworkStatus['verdict'] {
+  return { ...createFakeNetworkStatus().verdict, kind, message: `Pesan ${kind}`, ...patch };
+}
+
+function statusOf(
+  kind: NetworkStatus['verdict']['kind'],
+  patch: Partial<NetworkStatus> = {},
+  verdict: Partial<NetworkStatus['verdict']> = {},
+): NetworkStatus {
+  return createFakeNetworkStatus({
+    verdict: verdictOf(kind, verdict),
+    held: kind === 'ok' || kind === 'no-bundle' ? null : `Pesan ${kind}`,
+    ...patch,
+  });
+}
+
+function network(status: NetworkStatus | null, patch: Partial<UseNetwork> = {}): UseNetwork {
+  return {
+    supported: true,
+    status,
+    applyResult: null,
+    check: vi.fn(async () => undefined),
+    apply: vi.fn(async () => undefined),
+    setAdapter: vi.fn(async () => undefined),
+    bypass: vi.fn(),
+    ...patch,
+  };
+}
+
+describe('NetworkCard: kapan tampil', () => {
+  test('tidak tampil bila jembatan tak mendukung, status belum ada, atau tak ada bundel', () => {
+    const { container, rerender } = render(
+      <NetworkCard network={network(statusOf('ok'), { supported: false })} />,
+    );
+    expect(container).toBeEmptyDOMElement();
+    rerender(<NetworkCard network={network(null)} />);
+    expect(container).toBeEmptyDOMElement();
+    rerender(<NetworkCard network={network(statusOf('no-bundle', { expected: null }))} />);
+    expect(container).toBeEmptyDOMElement();
+  });
+
+  test('ok: menampilkan pesan, adapter, IP bundel, dan Periksa lagi', async () => {
+    const net = network(statusOf('ok'));
+    render(<NetworkCard network={net} />);
+    expect(screen.getByText('Pesan ok')).toBeInTheDocument();
+    expect(screen.getByText(/Ethernet/)).toBeInTheDocument();
+    expect(screen.getByText(/192\.168\.1\.20\/24/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Perbaiki jaringan' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Lanjut tanpa pemeriksaan' })).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Periksa lagi' }));
+    expect(net.check).toHaveBeenCalledOnce();
+  });
+});
+
+describe('NetworkCard: perbaiki jaringan', () => {
+  const needsFix = () =>
+    statusOf(
+      'needs-fix',
+      {
+        planText:
+          'Akan menambahkan 192.168.1.20/24 ke adapter Ethernet. Alamat lain tidak diubah. Windows akan meminta izin administrator.',
+      },
+      { fix: 'add' },
+    );
+
+  test('needs-fix: tombol membuka dialog berisi rencana; Jalankan memanggil apply', async () => {
+    const net = network(needsFix());
+    render(<NetworkCard network={net} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Perbaiki jaringan' }));
+    const dialog = await screen.findByRole('alertdialog');
+    expect(dialog).toHaveTextContent('Akan menambahkan 192.168.1.20/24 ke adapter Ethernet.');
+    expect(dialog).toHaveTextContent('Windows akan meminta izin administrator');
+    expect(net.apply).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole('button', { name: 'Jalankan' }));
+    expect(net.apply).toHaveBeenCalledOnce();
+  });
+
+  test('Batal di dialog tidak memanggil apply', async () => {
+    const net = network(needsFix());
+    render(<NetworkCard network={net} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Perbaiki jaringan' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Batal' }));
+    expect(net.apply).not.toHaveBeenCalled();
+  });
+
+  test('needs-fix tanpa tombol (menunggu Windows): tidak ada Perbaiki jaringan', () => {
+    render(<NetworkCard network={network(statusOf('needs-fix', {}, { fix: null }))} />);
+    expect(screen.queryByRole('button', { name: 'Perbaiki jaringan' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Periksa lagi' })).toBeInTheDocument();
+  });
+
+  test('sedang diperbaiki: tombol nonaktif dan berlabel proses', () => {
+    render(<NetworkCard network={network({ ...needsFix(), busy: true })} />);
+    expect(screen.getByRole('button', { name: /Memperbaiki/ })).toBeDisabled();
+  });
+
+  test('hasil terakhir ditampilkan: dibatalkan dan gagal', () => {
+    const { rerender } = render(
+      <NetworkCard
+        network={network(needsFix(), { applyResult: { ok: false, reason: 'cancelled' } })}
+      />,
+    );
+    expect(screen.getByText(/dibatalkan/i)).toBeInTheDocument();
+    rerender(
+      <NetworkCard
+        network={network(needsFix(), { applyResult: { ok: false, reason: 'failed' } })}
+      />,
+    );
+    expect(screen.getByText(/belum berhasil/i)).toBeInTheDocument();
+  });
+});
+
+describe('NetworkCard: pilih adapter', () => {
+  const choices = [
+    { mac: 'AA-BB-CC-00-00-01', name: 'Ethernet', carriesInternet: false },
+    { mac: 'AA-BB-CC-00-00-02', name: 'Ethernet 2', carriesInternet: true },
+  ];
+
+  test('choose-adapter: Select adapter, adapter pembawa internet diberi peringatan, dan setAdapter dipanggil', async () => {
+    const net = network(
+      statusOf('choose-adapter', {}, { adapterMac: null, adapterName: null, choices }),
+    );
+    render(<NetworkCard network={net} />);
+    await pickSelect(screen, 'Adapter Ethernet', /Ethernet 2/);
+    expect(net.setAdapter).toHaveBeenCalledWith('AA-BB-CC-00-00-02');
+    expect(screen.getByText(/dipakai untuk internet/i)).toBeInTheDocument();
+  });
+
+  test('no-adapter: hanya pesan dan Periksa lagi, tanpa Select', () => {
+    render(<NetworkCard network={network(statusOf('no-adapter', {}, { choices: [] }))} />);
+    expect(screen.queryByRole('combobox', { name: 'Adapter Ethernet' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Periksa lagi' })).toBeInTheDocument();
+  });
+
+  test('satu adapter saja: tak ada Select', () => {
+    render(<NetworkCard network={network(statusOf('ok', {}, { choices: choices.slice(0, 1) }))} />);
+    expect(screen.queryByRole('combobox', { name: 'Adapter Ethernet' })).toBeNull();
+  });
+
+  test('adapter sudah terpilih tetapi ada dua: Select menampilkan pilihan sekarang dan boleh diganti', async () => {
+    const net = network(
+      statusOf('cable', {}, { adapterMac: 'AA-BB-CC-00-00-01', adapterName: 'Ethernet', choices }),
+    );
+    render(<NetworkCard network={net} />);
+    expect(screen.getByRole('combobox', { name: 'Adapter Ethernet' })).toHaveValue('Ethernet');
+    await pickSelect(screen, 'Adapter Ethernet', /Ethernet 2/);
+    expect(net.setAdapter).toHaveBeenCalledWith('AA-BB-CC-00-00-02');
+  });
+});
+
+describe('NetworkCard: pintasan', () => {
+  test('unavailable: Periksa lagi dan Lanjut tanpa pemeriksaan; konfirmasi lalu bypass', async () => {
+    const net = network(statusOf('unavailable'));
+    render(<NetworkCard network={net} />);
+    expect(screen.getByRole('button', { name: 'Periksa lagi' })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Lanjut tanpa pemeriksaan' }));
+    const dialog = await screen.findByRole('alertdialog');
+    expect(dialog).toHaveTextContent('tidak dapat diperiksa');
+    expect(net.bypass).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole('button', { name: 'Lanjut' }));
+    expect(net.bypass).toHaveBeenCalledOnce();
+  });
+
+  test('Batal di dialog pintasan tidak memanggil bypass', async () => {
+    const net = network(statusOf('unavailable'));
+    render(<NetworkCard network={net} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Lanjut tanpa pemeriksaan' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Batal' }));
+    expect(net.bypass).not.toHaveBeenCalled();
+  });
+
+  test('pintasan sudah aktif: kartu menyatakannya dan tombol pintasan hilang', () => {
+    render(
+      <NetworkCard network={network(statusOf('unavailable', { bypassed: true, held: null }))} />,
+    );
+    expect(screen.getByText(/pemeriksaan jaringan dilewati/i)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Lanjut tanpa pemeriksaan' })).toBeNull();
+  });
+
+  test.each([
+    'cable',
+    'adapter-off',
+    'conflict',
+    'bundle-inconsistent',
+    'needs-fix',
+    'checking',
+  ] as const)('verdict %s tidak menawarkan pintasan', async (kind) => {
+    render(<NetworkCard network={network(statusOf(kind, {}, { fix: null }))} />);
+    expect(screen.getByText(`Pesan ${kind}`)).toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: 'Lanjut tanpa pemeriksaan' })).toBeNull(),
+    );
+  });
+
+  test.each(['cable', 'adapter-off', 'conflict', 'bundle-inconsistent'] as const)(
+    '%s: hanya pesan dan Periksa lagi',
+    (kind) => {
+      render(<NetworkCard network={network(statusOf(kind))} />);
+      expect(screen.queryByRole('button', { name: 'Perbaiki jaringan' })).toBeNull();
+      expect(screen.getByRole('button', { name: 'Periksa lagi' })).toBeInTheDocument();
+    },
+  );
+});

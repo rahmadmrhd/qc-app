@@ -125,7 +125,7 @@ export function judgeNetwork(input: {
   if (own.prefixLength !== expected.prefixLength) {
     return verdict(
       'needs-fix',
-      `Panjang awalan alamat ${expected.computerIp} di adapter ${name} masih /${own.prefixLength}, seharusnya /${expected.prefixLength}. Tekan Perbaiki jaringan untuk membetulkannya.`,
+      `Ukuran jaringan alamat ${expected.computerIp} di adapter ${name} masih /${own.prefixLength}, seharusnya /${expected.prefixLength}. Tekan Perbaiki jaringan untuk membetulkannya.`,
       { ...extra, fix: 'fix-prefix' },
     );
   }

@@ -33,6 +33,7 @@ import { useDraftRows } from '../use-draft-rows';
 import { useInjectTarget } from '../use-inject-target';
 import { useMulti } from '../use-multi';
 import { useMultiBrand } from '../use-multi-brand';
+import { useNetwork } from '../use-network';
 import { BundleEmptyState } from './bundle-empty-state';
 import { BundleSyncDialog } from './bundle-sync-dialog';
 import { CatalogSyncButton } from './catalog-sync-button';
@@ -40,6 +41,7 @@ import { CredentialDialog } from './credential-dialog';
 import { DraftSummary } from './draft-summary';
 import { InjectProgressDialog } from './inject-progress-dialog';
 import { MultiPanel } from './multi-panel';
+import { NetworkCard } from './network-card';
 import { RecordDialog } from './record-dialog';
 import { UpdateAppButton } from './update-app-button';
 
@@ -78,6 +80,10 @@ export function CountryLockPage({
   signedIn?: boolean;
 }) {
   const draft = useDraftRows(bridge);
+  // Jaringan komputer hidup di proses utama (jembatan v14); status dibaca di sini agar gerbang inject, Auto Inject, dan
+  // tombol Mulai Multi memakai satu sumber (`held`).
+  const network = useNetwork(bridge);
+  const networkHold = network.status?.held ?? null;
   const {
     state,
     bundle,
@@ -92,7 +98,7 @@ export function CountryLockPage({
     credentialPrompt,
     injectBlocker,
     actions,
-  } = useCountryLock(bridge, draft);
+  } = useCountryLock(bridge, draft, network.status);
   const [confirmAuto, setConfirmAuto] = useState(false);
   const [recordOpen, setRecordOpen] = useState(false);
   const [mode, setMode] = useState<'single' | 'multi'>('single');
@@ -243,6 +249,8 @@ export function CountryLockPage({
             </Alert>
           ) : null}
 
+          <NetworkCard network={network} />
+
           {activeMode === 'multi' ? (
             <MultiPanel
               bundle={bundle}
@@ -250,11 +258,13 @@ export function CountryLockPage({
               multi={multi}
               merk={multiBrand}
               injectBlocker={
-                // Draft masih dimuat: alasan draft belum berarti, tetapi kunci unduhan tetap harus terlihat
-                // (Mulai ikut nonaktif karenanya).
-                draft.status === 'loading' ? bundleBlockerOf(bundleStatus) : injectBlocker
+                // Draft masih dimuat: alasan draft belum berarti, tetapi kunci unduhan dan jaringan tetap harus
+                // terlihat (Mulai ikut nonaktif karenanya).
+                draft.status === 'loading'
+                  ? (bundleBlockerOf(bundleStatus) ?? networkHold)
+                  : injectBlocker
               }
-              startHeld={bundleBlockerOf(bundleStatus) !== null}
+              startHeld={bundleBlockerOf(bundleStatus) !== null || networkHold !== null}
             />
           ) : (
             <Card className="w-full max-w-4xl">
@@ -452,7 +462,7 @@ export function CountryLockPage({
         </>
       )}
 
-      <BundleSyncDialog status={bundleStatus} />
+      <BundleSyncDialog status={bundleStatus} network={network.status} />
 
       <AlertDialog open={confirmAuto} onOpenChange={setConfirmAuto}>
         <AlertDialogContent>

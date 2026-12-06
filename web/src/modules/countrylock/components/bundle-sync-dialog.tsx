@@ -1,4 +1,4 @@
-import type { BundleStatus } from '@countrylock/bridge-contract';
+import type { BundleStatus, NetworkStatus } from '@countrylock/bridge-contract';
 import { useEffect, useState } from 'react';
 import { setBundleBackgrounded, useBundleSyncStatus } from '@/app/bundle-sync-store';
 import {
@@ -24,7 +24,14 @@ import { BundleActiveFiles, BundleProgressBar } from './bundle-progress';
  * sampai ditutup; sinkron di background tidak memunculkan hasil. Tahap "Memeriksa bundel" tidak membuka dialog
  * (biasanya hanya sekejap dan tanpa unduhan).
  */
-export function BundleSyncDialog({ status }: { status: BundleStatus | null }) {
+export function BundleSyncDialog({
+  status,
+  network = null,
+}: {
+  status: BundleStatus | null;
+  /** Status jaringan komputer; bila belum sesuai, satu baris pengingatnya ikut tampil di hasil sinkron. */
+  network?: NetworkStatus | null;
+}) {
   const { backgrounded } = useBundleSyncStatus();
   // Halaman dibuka lagi saat sinkron masih berjalan: dialog muncul lagi walau sebelumnya dijalankan di background.
   useEffect(() => {
@@ -44,6 +51,11 @@ export function BundleSyncDialog({ status }: { status: BundleStatus | null }) {
   const result = watching && status ? bundleSyncResult(status) : null;
   const open = (progressing && !backgrounded) || result !== null;
   const percent = status ? bundleProgressPercent(status) : null;
+  // Bundel baru bisa membawa IP komputer yang berbeda: ingatkan bila jaringan belum cocok (sedang diperiksa tidak dihitung).
+  const networkNote =
+    result && network !== null && network.held !== null && network.verdict.kind !== 'checking'
+      ? network.held
+      : null;
 
   return (
     <AlertDialog
@@ -67,6 +79,11 @@ export function BundleSyncDialog({ status }: { status: BundleStatus | null }) {
               ? result.description
               : `${status ? bundleProgressDetail(status) : ''}. Jangan tutup aplikasi sampai selesai.`}
           </AlertDialogDescription>
+          {networkNote !== null ? (
+            <p role="status" className="text-sm text-warning-text">
+              Jaringan komputer: {networkNote}
+            </p>
+          ) : null}
         </AlertDialogHeader>
         {result ? null : (
           <>

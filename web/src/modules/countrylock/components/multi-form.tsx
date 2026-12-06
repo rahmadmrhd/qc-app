@@ -20,7 +20,6 @@ import { Label } from '@/components/ui/label';
 import { AUTO_INJECT_WARNING } from '../lib/auto-inject';
 import { firmwaresOf } from '../lib/bundle-profile';
 import {
-  isValidExcludeIp,
   loadMultiPrefs,
   MULTI_CONCURRENCY_MAX,
   MULTI_CONCURRENCY_MIN,
@@ -35,8 +34,8 @@ import { MULTI_BRAND, type UseMultiBrand } from '../use-multi-brand';
 /**
  * Form konfigurasi batch Multi: Merk (yang bercara inject Ubiquiti; satu-satunya terpilih sendiri saat form pertama
  * dibuka, dan Merk yang hilang dari bundel dikosongkan, lihat `useMultiBrand`), Tipe, Firmware, Business Unit, dan
- * Lokasi dipilih sekali per batch (satu Tipe per batch, keputusan pemilik 2026-11-19) dan terkunci selama Multi berjalan; Concurrent boleh diubah kapan saja; Exclude IP hanya
- * berlaku saat mulai. Semua field wajib terisi sebelum Mulai (keputusan pemilik 2026-11-18).
+ * Lokasi dipilih sekali per batch (satu Tipe per batch, keputusan pemilik 2026-11-19) dan terkunci selama Multi berjalan; Concurrent boleh diubah kapan saja. IP komputer yang
+ * dikecualikan dari pemindaian diisi proses utama dari bundel. Semua field wajib terisi sebelum Mulai (keputusan pemilik 2026-11-18).
  */
 export function MultiForm({
   bundle,
@@ -49,7 +48,7 @@ export function MultiForm({
   catalog: DesktopCatalogDto | null;
   multi: UseMulti;
   merk: UseMultiBrand;
-  /** Bundel sedang diunduh: batch baru tak dapat dimulai (Hentikan tetap bisa). */
+  /** Bundel sedang diunduh atau jaringan komputer belum sesuai: batch baru tak dapat dimulai (Hentikan tetap bisa). */
   startHeld: boolean;
 }) {
   const running = multi.snapshot?.running === true;
@@ -59,7 +58,6 @@ export function MultiForm({
   const [manualFirmware, setManualFirmware] = useState('');
   const [prefs] = useState(loadMultiPrefs);
   const [concurrencyText, setConcurrencyText] = useState(String(prefs.concurrency));
-  const [excludeIp, setExcludeIp] = useState(prefs.excludeIp);
   const [localAuto, setLocalAuto] = useState(false);
   const [confirmAuto, setConfirmAuto] = useState(false);
 
@@ -87,7 +85,6 @@ export function MultiForm({
   const target = useInjectTarget(catalog, tipeId);
 
   const concurrency = parseConcurrency(concurrencyText);
-  const excludeIpValid = isValidExcludeIp(excludeIp);
   const autoInject = running ? multi.snapshot?.autoInject === true : localAuto;
 
   // Ingat nilai sah terakhir (nilai tak sah tidak menimpa ingatan).
@@ -95,11 +92,10 @@ export function MultiForm({
   useEffect(() => {
     const next = {
       concurrency: concurrency ?? lastPrefs.current.concurrency,
-      excludeIp: excludeIpValid ? excludeIp.trim() : lastPrefs.current.excludeIp,
     };
     lastPrefs.current = next;
     saveMultiPrefs(next);
-  }, [concurrency, excludeIp, excludeIpValid]);
+  }, [concurrency]);
 
   // Muat ulang jendela di tengah batch: tampilkan Concurrent yang sebenarnya dipakai mesin (sekali, agar ketikan tak ditimpa).
   const syncedRef = useRef(false);
@@ -122,7 +118,7 @@ export function MultiForm({
   const oneByOne = running
     ? multi.snapshot?.parallel === false
     : tipe !== null && tipe.parallelInject !== true;
-  const canStart = !startHeld && missing.length === 0 && concurrency !== null && excludeIpValid;
+  const canStart = !startHeld && missing.length === 0 && concurrency !== null;
 
   function start() {
     if (!canStart || concurrency === null || tipe === null || brandId === null) return;
@@ -132,7 +128,6 @@ export function MultiForm({
       brandId,
       firmwareCode,
       concurrency,
-      excludeIp: excludeIp.trim(),
       autoInject: localAuto,
       target: {
         itemId: tipe.id,
@@ -254,7 +249,7 @@ export function MultiForm({
         </p>
       ) : null}
 
-      <div className="grid items-start gap-4 sm:grid-cols-3">
+      <div className="grid items-start gap-4 sm:grid-cols-2">
         <div className="space-y-1.5">
           <Label htmlFor="multi-concurrency">Concurrent</Label>
           <Input
@@ -270,23 +265,6 @@ export function MultiForm({
           {concurrency === null ? (
             <p className="text-xs text-destructive-text">
               Concurrent harus {MULTI_CONCURRENCY_MIN} sampai {MULTI_CONCURRENCY_MAX}.
-            </p>
-          ) : null}
-        </div>
-        <div className="space-y-1.5">
-          <Label htmlFor="multi-exclude-ip">Exclude IP</Label>
-          <Input
-            id="multi-exclude-ip"
-            autoComplete="off"
-            placeholder="Kosong = tidak ada"
-            value={excludeIp}
-            aria-invalid={!excludeIpValid}
-            disabled={running}
-            onChange={(event) => setExcludeIp(event.target.value)}
-          />
-          {!excludeIpValid ? (
-            <p className="text-xs text-destructive-text">
-              Exclude IP harus alamat IPv4 atau kosong.
             </p>
           ) : null}
         </div>

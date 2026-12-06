@@ -43,7 +43,6 @@ const injected = (eventId: string, serial: string, mac = 'AA:BB:CC:DD:EE:01'): I
 const START_CFG = {
   firmwareCode: 'XW',
   concurrency: 4,
-  excludeIp: '',
   autoInject: false,
   target: injected('x', 'x').target,
 };

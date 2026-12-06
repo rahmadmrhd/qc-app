@@ -740,6 +740,96 @@ describe('Country Lock dikunci selama bundel diunduh', () => {
   });
 });
 
+describe('Country Lock dikunci selama jaringan komputer belum sesuai', () => {
+  const NET =
+    'Kabel Ethernet di adapter Ethernet tidak tersambung. Sambungkan kabel ke router lalu periksa lagi.';
+  const cable = (bridge: ReturnType<typeof createFakeBridge>) =>
+    bridge.emitNetwork({
+      held: NET,
+      verdict: { ...bridge.networkState.verdict, kind: 'cable', message: NET },
+    });
+  const releaseNetwork = (bridge: ReturnType<typeof createFakeBridge>) =>
+    bridge.emitNetwork({
+      held: null,
+      verdict: {
+        ...bridge.networkState.verdict,
+        kind: 'ok',
+        message: 'Jaringan komputer sudah sesuai.',
+      },
+    });
+
+  async function readyToInject(bridge: ReturnType<typeof createFakeBridge>) {
+    render(<CountryLockPage bridge={bridge} />);
+    await selectBrandAndFirmware();
+    expect(await screen.findByText('ABC123')).toBeInTheDocument();
+  }
+
+  test('Inject nonaktif dengan alasan jaringan; aktif lagi setelah jaringan sesuai', async () => {
+    const bridge = createFakeBridge();
+    cable(bridge);
+    await readyToInject(bridge);
+    expect(injectButton()).toBeDisabled();
+    expect(screen.getAllByText(NET).length).toBeGreaterThan(0);
+    act(() => releaseNetwork(bridge));
+    await waitFor(() => expect(injectButton()).toBeEnabled());
+  });
+
+  test('unduhan bundel didahulukan atas jaringan, dan jaringan atas draft', async () => {
+    const bridge = createFakeBridge();
+    cable(bridge);
+    await readyToInject(bridge);
+    act(() => bridge.emitBundle({ state: 'syncing', phase: 'download' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Jalankan di background' }));
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+    expect(screen.getByText(/Bundel Country Lock sedang diunduh/)).toBeInTheDocument();
+    act(() => bridge.emitBundle({ state: 'ok', phase: null }));
+    await waitFor(() => expect(screen.getAllByText(NET).length).toBeGreaterThan(0));
+  });
+
+  test('Auto Inject menunggu jaringan sesuai', async () => {
+    const bridge = createFakeBridge();
+    cable(bridge);
+    render(<CountryLockPage bridge={bridge} />);
+    await screen.findByRole('combobox', { name: 'Merk' });
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Auto Inject' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Lanjut' }));
+    await selectBrandAndFirmware();
+    expect(await screen.findByText('ABC123')).toBeInTheDocument();
+    expect(bridge.injectRequests).toHaveLength(0);
+    act(() => releaseNetwork(bridge));
+    await waitFor(() => expect(bridge.injectRequests).toHaveLength(1));
+  });
+
+  test('jembatan lama (v13): tanpa kartu dan tanpa gerbang', async () => {
+    const bridge = createFakeBridge({ version: 13 });
+    cable(bridge);
+    await readyToInject(bridge);
+    await waitFor(() => expect(injectButton()).toBeEnabled());
+    expect(screen.queryByRole('button', { name: 'Periksa lagi' })).toBeNull();
+    expect(bridge.networkCalls.status).toBe(0);
+  });
+
+  test('kartu jaringan tampil di mode tunggal dan Multi', async () => {
+    const bridge = createFakeBridge();
+    render(<CountryLockPage bridge={bridge} />);
+    expect(await screen.findByRole('button', { name: 'Periksa lagi' })).toBeInTheDocument();
+    await userEvent.click(await screen.findByRole('button', { name: 'Multi-Device' }));
+    expect(await screen.findByRole('button', { name: 'Periksa lagi' })).toBeInTheDocument();
+  });
+
+  test('tanpa bundel jaringan: kartu tak tampil dan tak menahan', async () => {
+    const bridge = createFakeBridge();
+    bridge.emitNetwork({
+      held: null,
+      expected: null,
+      verdict: { ...bridge.networkState.verdict, kind: 'no-bundle' },
+    });
+    await readyToInject(bridge);
+    expect(screen.queryByRole('button', { name: 'Periksa lagi' })).toBeNull();
+    await waitFor(() => expect(injectButton()).toBeEnabled());
+  });
+});
+
 describe('pilihan Merk mengikuti profil bundel', () => {
   const merk = () => screen.getByRole('combobox', { name: 'Merk' });
   const combo = (name: string) => screen.getByRole('combobox', { name });

@@ -9,6 +9,7 @@ import type {
   BundleStatus,
   InjectProgressDto,
   InjectResult,
+  NetworkStatus,
   QcBridge,
 } from '@countrylock/bridge-contract';
 import { bundleBlockerOf } from '@countrylock/bundle-hold';
@@ -135,11 +136,16 @@ export function draftBlockerOf(draft: DraftRows): string | null {
 
 /**
  * Penahan inject yang terlihat di renderer (mode tunggal dan panel Multi sebelum batch): unduhan bundel lebih dulu (ia juga
- * menonaktifkan Mulai Multi, jadi alasannya harus terlihat), lalu draft. Ke mesin Multi renderer hanya mendorong blokir
- * draft; alasan unduhan dipasang proses utama sendiri.
+ * menonaktifkan Mulai Multi, jadi alasannya harus terlihat), lalu jaringan komputer (`held` dari proses utama, sudah
+ * memperhitungkan pintasan), lalu draft. Ke mesin Multi renderer hanya mendorong blokir draft; alasan unduhan dan jaringan
+ * dipasang proses utama sendiri.
  */
-export function blockerOf(draft: DraftRows, bundleStatus: BundleStatus | null): string | null {
-  return bundleBlockerOf(bundleStatus) ?? draftBlockerOf(draft);
+export function blockerOf(
+  draft: DraftRows,
+  bundleStatus: BundleStatus | null,
+  networkStatus: NetworkStatus | null = null,
+): string | null {
+  return bundleBlockerOf(bundleStatus) ?? networkStatus?.held ?? draftBlockerOf(draft);
 }
 
 /** Id inject: hanya huruf, angka, `_` dan `-` (skema kontrak jembatan). */
@@ -148,7 +154,11 @@ function newInjectId(): string {
   return `inj-${Date.now().toString(36)}-${injectCounter}`;
 }
 
-export function useCountryLock(bridge: QcBridge, draft: DraftRows): UseCountryLock {
+export function useCountryLock(
+  bridge: QcBridge,
+  draft: DraftRows,
+  networkStatus: NetworkStatus | null = null,
+): UseCountryLock {
   const { bundle, status: bundleStatus, loading, sync: syncBundle } = useBundle(bridge);
   const [state, setState] = useState<SessionState>(INITIAL_SESSION);
   const [info, setInfo] = useState<DeviceInfo | null>(null);
@@ -169,7 +179,7 @@ export function useCountryLock(bridge: QcBridge, draft: DraftRows): UseCountryLo
   const targetRef = useRef<PendingTarget>({});
   const draftRef = useRef(draft);
   draftRef.current = draft;
-  const injectBlocker = blockerOf(draft, bundleStatus);
+  const injectBlocker = blockerOf(draft, bundleStatus, networkStatus);
   const injectBlockerRef = useRef<string | null>(injectBlocker);
   injectBlockerRef.current = injectBlocker;
   const formCompleteRef = useRef(true);

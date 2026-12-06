@@ -159,9 +159,10 @@ export interface CatalogSnapshot {
 /**
  * Konfigurasi mode Multi dari renderer: kredensial dasar TIDAK ikut (proses utama membacanya dari profil Merk di bundel
  * aktif: driver selalu ubiquiti, `brandId` memilih Merknya, tanpa itu profil pertama), jadi sandi tak pernah lewat renderer.
- * `parallel` juga tak ikut: proses utama mencari Tipe `target.itemId` di katalognya sendiri.
+ * `parallel` juga tak ikut: proses utama mencari Tipe `target.itemId` di katalognya sendiri. `excludeIp` juga tak ikut:
+ * proses utama mengisinya dari IP komputer di bundel (skema jembatan masih menerima dan mengabaikannya demi UI lama).
  */
-export type MultiStartDto = Omit<MultiStartConfig, 'base' | 'parallel'>;
+export type MultiStartDto = Omit<MultiStartConfig, 'base' | 'parallel' | 'excludeIp'>;
 
 export interface MultiCredentialDto {
   username: string;

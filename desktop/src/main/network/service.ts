@@ -88,7 +88,7 @@ export function createNetworkService(deps: NetworkServiceDeps): NetworkService {
     const what =
       verdict.fix === 'add'
         ? `Akan menambahkan ${target} ke adapter ${adapter}.`
-        : `Akan membetulkan panjang awalan ${expected.computerIp} di adapter ${adapter} menjadi /${expected.prefixLength}.`;
+        : `Akan membetulkan ukuran jaringan alamat ${expected.computerIp} di adapter ${adapter} menjadi /${expected.prefixLength}.`;
     return `${what} Alamat lain tidak diubah. Windows akan meminta izin administrator.`;
   }
 
