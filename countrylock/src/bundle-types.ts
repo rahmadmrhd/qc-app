@@ -21,11 +21,34 @@ export type BundleSyncError =
 /** Tahap sinkron yang sedang berjalan. */
 export type BundlePhase = 'manifest' | 'download' | 'verify' | 'activate';
 
+/** Satu berkas yang sedang diunduh. */
+export interface BundleActiveDownload {
+  /** Jalur berkas di bundel (jalur pertama bila beberapa jalur berisi sama). */
+  name: string;
+  /** Byte yang sudah ada di disk, termasuk sisa unduhan yang dilanjutkan. */
+  received: number;
+  size: number;
+  /** 10 detik tidak menerima data. */
+  stalled?: boolean;
+}
+
+/**
+ * Kemajuan unduhan: berkas selesai dari total yang perlu diunduh. Field ukuran opsional karena desktop berjembatan lama
+ * hanya mengirim hitungan berkas.
+ */
+export interface BundleProgress {
+  done: number;
+  total: number;
+  doneBytes?: number;
+  totalBytes?: number;
+  active?: BundleActiveDownload[];
+}
+
 export interface BundleStatus {
   state: 'disabled' | 'idle' | 'syncing' | 'ok' | 'error';
   phase: BundlePhase | null;
-  /** Kemajuan unduhan: berkas selesai dari total yang perlu diunduh; `null` di luar tahap unduh. */
-  progress: { done: number; total: number } | null;
+  /** Kemajuan unduhan; `null` di luar tahap unduh. */
+  progress: BundleProgress | null;
   /** Nomor bundel yang sedang dipakai (aktif); `null` bila belum ada. */
   activeNumber: number | null;
   /** Nomor bundel yang sudah terunduh dan menunggu dipakai; `null` bila tak ada. */
