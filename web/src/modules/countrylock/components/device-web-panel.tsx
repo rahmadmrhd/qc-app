@@ -2,6 +2,7 @@ import { ChevronDown, ChevronUp, ExternalLink, RefreshCw, X } from 'lucide-react
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
+import { readHeadroomBandTop } from '../lib/headroom-band';
 import type { UseDeviceWeb } from '../use-device-web';
 import { useOverlayOpen } from '../use-overlay-open';
 import type { ViewerFold } from '../use-viewer-fold';
@@ -21,7 +22,7 @@ interface RoundedRect {
   height: number;
 }
 
-type Geometry = 'ok' | 'small' | 'offscreen';
+type Geometry = 'ok' | 'small' | 'short' | 'offscreen';
 
 function measure(element: HTMLElement): RoundedRect {
   const rect = element.getBoundingClientRect();
@@ -34,13 +35,15 @@ function measure(element: HTMLElement): RoundedRect {
 }
 
 /**
- * Letak badan terhadap area yang terlihat: terlalu kecil, di luar area (tergulir ke bawah header/bar yang menempel atau
- * keluar jendela; pada satu kolom badan ikut tergulir bersama halaman), atau layak. Tampilan asli tidak ikut terpotong
- * oleh header HTML, jadi penampil hanya boleh terlihat bila seluruh badannya ada di bawah `bandTop`.
+ * Letak badan terhadap area yang terlihat: terlalu kecil, jendela terlalu pendek (badan lebih tinggi daripada area di
+ * bawah `bandTop`: menggulir tak akan membantu), di luar area (tergulir ke bawah header/bar yang menempel atau keluar
+ * jendela; pada satu kolom badan ikut tergulir bersama halaman), atau layak. Tampilan asli tidak ikut terpotong oleh
+ * header HTML, jadi penampil hanya boleh terlihat bila seluruh badannya ada di bawah `bandTop`.
  */
 function geometryOf(rect: RoundedRect, bandTop: number): Geometry {
   if (rect.width < MIN_WIDTH || rect.height < MIN_HEIGHT) return 'small';
   const tolerance = EDGE_TOLERANCE_PX;
+  if (rect.height > window.innerHeight - bandTop + tolerance) return 'short';
   const outside =
     rect.y < bandTop - tolerance ||
     rect.y + rect.height > window.innerHeight + tolerance ||
@@ -81,7 +84,7 @@ export function DeviceWebPanel({
   const overlay = useOverlayOpen();
   const [geometry, setGeometry] = useState<Geometry>('ok');
   const bodyRef = useRef<HTMLDivElement | null>(null);
-  const probeRef = useRef<HTMLDivElement | null>(null);
+  const [rectAccepted, setRectAccepted] = useState(false);
   const sentRef = useRef<string | null>(null);
   const pendingRef = useRef<string | null>(null);
   const retryAtRef = useRef(0);
@@ -94,9 +97,11 @@ export function DeviceWebPanel({
       ? 'Penampil disembunyikan selama dialog terbuka'
       : geometry === 'small'
         ? 'Ruang terlalu kecil untuk penampil'
-        : geometry === 'offscreen'
-          ? 'Gulir ke penampil agar terlihat'
-          : null;
+        : geometry === 'short'
+          ? 'Jendela terlalu pendek untuk penampil'
+          : geometry === 'offscreen'
+            ? 'Gulir ke penampil agar terlihat'
+            : null;
   const shouldShow = open && hiddenReason === null && !failed;
   // Kotak hanya dikirim saat tampilan memang boleh bergerak: tak ada gunanya (dan tak boleh) selama disembunyikan.
   const canSend = device.supported && open && hasView && !failed && !blocked && !overlay;
@@ -108,21 +113,33 @@ export function DeviceWebPanel({
     const element = bodyRef.current;
     if (element === null) return;
     const rect = measure(element);
-    const bandTop = probeRef.current?.getBoundingClientRect().top ?? 0;
-    const next = geometryOf(rect, bandTop);
+    const next = geometryOf(rect, readHeadroomBandTop(element));
     setGeometry((previous) => (previous === next ? previous : next));
     if (next !== 'ok' || !canSendRef.current) return;
-    const key = `${rect.x},${rect.y},${rect.width},${rect.height}`;
+    // Zoom jendela mengubah `devicePixelRatio` tanpa mengubah kotak CSS: ikut kunci agar perubahan zoom dikirim ulang.
+    const key = `${rect.x},${rect.y},${rect.width},${rect.height}@${window.devicePixelRatio}`;
     if (key === sentRef.current || key === pendingRef.current) return;
     if (Date.now() < retryAtRef.current) return;
     pendingRef.current = key;
     void setBounds(rect).then((accepted) => {
       if (pendingRef.current === key) pendingRef.current = null;
       // Hanya kotak yang diterima dianggap terkirim; yang gagal dicoba lagi sesudah jeda.
-      if (accepted) sentRef.current = key;
-      else retryAtRef.current = Date.now() + RETRY_AFTER_MS;
+      if (accepted) {
+        sentRef.current = key;
+        setRectAccepted(true);
+      } else retryAtRef.current = Date.now() + RETRY_AFTER_MS;
     });
   }, [setBounds]);
+
+  // Tampilan baru di proses utama (host atau pemuatan berganti) belum tentu menerima kotak yang dikirim lebih dulu (mis.
+  // selagi tampilan lama dibuang): kunci terkirim dibuang agar kotak dikirim ulang. Dideklarasikan SEBELUM perulangan.
+  const epoch = `${status?.host ?? ''}|${status?.state === 'loading' ? 'L' : ''}`;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `epoch` hanya pemicu pengiriman ulang kotak.
+  useEffect(() => {
+    sentRef.current = null;
+    pendingRef.current = null;
+    setRectAccepted(false);
+  }, [epoch]);
 
   // Perulangan pengukuran: `ResizeObserver` tidak terpicu oleh pergeseran posisi (HeadroomBar, animasi sidebar, gulir
   // halaman), jadi tiap bingkai kotak dibandingkan dengan yang terakhir dikirim. Berhenti selama penampil disembunyikan
@@ -136,6 +153,7 @@ export function DeviceWebPanel({
     sentRef.current = null;
     pendingRef.current = null;
     retryAtRef.current = 0;
+    setRectAccepted(false);
     const tick = (): void => {
       if (stopped) return;
       sync();
@@ -163,8 +181,9 @@ export function DeviceWebPanel({
   let placeholder: string | null = null;
   if (status === null || status.state === 'idle') placeholder = 'Pilih perangkat untuk dilihat';
   else if (hiddenReason !== null) placeholder = hiddenReason;
-  else if (shouldShow && status.visible === false) {
+  else if (shouldShow && rectAccepted && status.visible === false) {
     // Proses utama menyembunyikannya sendiri (ukuran DIP terlalu kecil, atau inject berjalan): ikuti, bukan hanya cek CSS.
+    // Hanya setelah kotak untuk tampilan ini diterima: selama pemuatan normal tak ada kilasan keterangan.
     placeholder = 'Penampil disembunyikan: ruang terlalu kecil atau inject sedang berjalan';
   }
 
@@ -178,14 +197,6 @@ export function DeviceWebPanel({
           'h-[26rem] @min-[80rem]/ws:h-auto @min-[80rem]/ws:min-h-[22rem] @min-[80rem]/ws:basis-[55%]',
       )}
     >
-      {/* Penanda batas atas area terlihat (di bawah header dan bar yang menempel): `--headroom-offset` diurai peramban. */}
-      <div
-        ref={probeRef}
-        data-slot="viewer-band"
-        aria-hidden="true"
-        className="pointer-events-none fixed left-0 size-0"
-        style={{ top: 'var(--headroom-offset, 0px)' }}
-      />
       <div className="flex flex-wrap items-center gap-2 border-b p-2">
         <h2 className="text-sm font-semibold">Penampil perangkat</h2>
         <span className="min-w-0 flex-1 truncate font-mono text-xs text-muted-foreground">
@@ -241,7 +252,7 @@ export function DeviceWebPanel({
       </div>
       {open ? (
         // Badan kosong: tampilan asli menutupinya. Tak ada isi dari halaman perangkat di DOM ini, hanya keterangan.
-        <div ref={bodyRef} className="relative min-h-[200px] flex-1">
+        <div ref={bodyRef} data-slot="device-web-body" className="relative min-h-[200px] flex-1">
           {failed && hiddenReason === null ? (
             <div
               role="alert"

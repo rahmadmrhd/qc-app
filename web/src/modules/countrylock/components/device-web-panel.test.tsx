@@ -8,33 +8,22 @@ import { useViewerFold } from '../use-viewer-fold';
 import { DeviceWebPanel } from './device-web-panel';
 
 let rect = { x: 100, y: 200, width: 800, height: 500 };
-/** Batas atas area terlihat (di bawah header dan bar yang menempel), dibaca dari penanda `viewer-band`. */
-let bandTop = 56;
-/** Berapa kali badan penampil diukur (penanda batas tak dihitung). */
+/** Batas atas area terlihat (header + bar yang menempel): `--headroom-offset` pada elemen akar, seperti di aplikasi. */
+function setBand(px: number): void {
+  document.documentElement.style.setProperty('--headroom-offset', `${px}px`);
+}
+/** Berapa kali badan penampil diukur. */
 let bodyMeasures = 0;
 let spy: ReturnType<typeof vi.spyOn>;
 
 beforeEach(() => {
   localStorage.clear();
   rect = { x: 100, y: 200, width: 800, height: 500 };
-  bandTop = 56;
+  setBand(56);
   bodyMeasures = 0;
   spy = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (
     this: HTMLElement,
   ) {
-    if (this.dataset.slot === 'viewer-band') {
-      return {
-        x: 0,
-        y: bandTop,
-        top: bandTop,
-        left: 0,
-        right: 0,
-        bottom: bandTop,
-        width: 0,
-        height: 0,
-        toJSON() {},
-      };
-    }
     bodyMeasures += 1;
     return { ...rect, top: rect.y, left: rect.x, right: 0, bottom: 0, toJSON() {} };
   });
@@ -44,6 +33,9 @@ afterEach(() => {
   spy.mockRestore();
   document.body.innerHTML = '';
   document.body.removeAttribute('data-scroll-locked');
+  document.documentElement.style.removeProperty('--headroom-offset');
+  window.innerHeight = 768;
+  Object.defineProperty(window, 'devicePixelRatio', { value: 1, configurable: true });
 });
 
 function Harness({
@@ -380,13 +372,13 @@ describe('tata letak satu kolom: badan tergulir (C1)', () => {
   });
 
   test('batas atas mengikuti --headroom-offset: bar yang bersembunyi membuat badan terlihat penuh', async () => {
-    bandTop = 56 + 80;
+    setBand(56 + 80);
     rect = { x: 100, y: 100, width: 800, height: 500 };
     const bridge = createFakeBridge();
     render(<Harness bridge={bridge} />);
     await openLoaded(bridge);
     await screen.findByText('Gulir ke penampil agar terlihat');
-    bandTop = 56;
+    setBand(56);
     await waitFor(() => expect(boundsCalls(bridge)).toHaveLength(1));
     await waitFor(() => expect(lastVisibleFlag(bridge)).toBe(true));
   });
@@ -512,5 +504,114 @@ describe('perulangan pengukuran berhenti selama disembunyikan (C11)', () => {
       await sleep(120);
     });
     expect(bodyMeasures).toBe(foldedCount);
+  });
+});
+
+describe('kunci kotak terkirim dibuang saat tampilan baru (N1)', () => {
+  test('host berganti atau pemuatan dimulai lagi: kotak yang sama dikirim ulang', async () => {
+    const bridge = createFakeBridge();
+    render(<Harness bridge={bridge} />);
+    await openLoaded(bridge);
+    await waitFor(() => expect(boundsCalls(bridge)).toHaveLength(1));
+    // Perangkat lain (tampilan baru di proses utama) pada kotak CSS yang sama.
+    await act(async () => {
+      bridge.emitDeviceWeb({ state: 'loading', host: '192.168.88.9' });
+    });
+    await waitFor(() => expect(boundsCalls(bridge).length).toBeGreaterThanOrEqual(2));
+    const afterSwitch = boundsCalls(bridge).length;
+    await act(async () => {
+      bridge.emitDeviceWeb({ state: 'loaded' });
+    });
+    await act(async () => {
+      await sleep(60);
+    });
+    // Pemuatan selesai (host sama) tidak mengirim kotak yang sama berulang terus.
+    const settled = boundsCalls(bridge).length;
+    await act(async () => {
+      await sleep(80);
+    });
+    expect(boundsCalls(bridge)).toHaveLength(settled);
+    expect(settled).toBeGreaterThanOrEqual(afterSwitch);
+  });
+});
+
+describe('keterangan proses utama menyembunyikan (N7)', () => {
+  const MAIN_HIDDEN = 'Penampil disembunyikan: ruang terlalu kecil atau inject sedang berjalan';
+
+  test('tak tampil selama kotak belum diterima; tampil sesudahnya bila status.visible tetap false', async () => {
+    let accept: () => void = () => undefined;
+    const bridge = createFakeBridge({
+      deviceWeb: {
+        setBounds: () =>
+          new Promise<void>((resolve) => {
+            accept = resolve;
+          }),
+      },
+    });
+    render(<Harness bridge={bridge} />);
+    await act(async () => {
+      bridge.emitDeviceWeb({ state: 'loading', host: '192.168.88.5', visible: false });
+    });
+    await act(async () => {
+      await sleep(60);
+    });
+    expect(screen.queryByText(MAIN_HIDDEN)).toBeNull();
+    await act(async () => {
+      accept();
+      await sleep(20);
+    });
+    expect(await screen.findByText(MAIN_HIDDEN)).toBeInTheDocument();
+  });
+});
+
+describe('zoom ikut kunci kotak (N8)', () => {
+  test('devicePixelRatio berubah (zoom jendela): kotak CSS yang sama dikirim ulang', async () => {
+    const bridge = createFakeBridge();
+    render(<Harness bridge={bridge} />);
+    await openLoaded(bridge);
+    await waitFor(() => expect(boundsCalls(bridge)).toHaveLength(1));
+    Object.defineProperty(window, 'devicePixelRatio', { value: 1.2, configurable: true });
+    await waitFor(() => expect(boundsCalls(bridge)).toHaveLength(2));
+    await act(async () => {
+      await sleep(80);
+    });
+    expect(boundsCalls(bridge)).toHaveLength(2);
+  });
+});
+
+describe('batas atas dari --headroom-offset, jendela pendek (N2, N10)', () => {
+  test('batas atas diurai dari calc(rem + px) pada elemen akar, tanpa elemen penanda', async () => {
+    document.documentElement.style.setProperty('--headroom-offset', 'calc(3.5rem + 200px)');
+    rect = { x: 100, y: 230, width: 800, height: 500 };
+    const bridge = createFakeBridge();
+    render(<Harness bridge={bridge} />);
+    await openLoaded(bridge);
+    // 3.5rem = 56px (huruf akar 16px) + 200px = 256 > 230: badan tertutup bar yang menempel.
+    expect(await screen.findByText('Gulir ke penampil agar terlihat')).toBeInTheDocument();
+    expect(document.querySelector('[data-slot="viewer-band"]')).toBeNull();
+    expect(boundsCalls(bridge)).toHaveLength(0);
+    document.documentElement.style.setProperty('--headroom-offset', '56px');
+    await waitFor(() => expect(boundsCalls(bridge)).toHaveLength(1));
+  });
+
+  test('jendela lebih pendek daripada badan + header: keterangan "terlalu pendek", bukan gulir', async () => {
+    window.innerHeight = 400;
+    rect = { x: 100, y: 100, width: 800, height: 500 };
+    const bridge = createFakeBridge();
+    render(<Harness bridge={bridge} />);
+    await openLoaded(bridge);
+    expect(await screen.findByText('Jendela terlalu pendek untuk penampil')).toBeInTheDocument();
+    expect(screen.queryByText('Gulir ke penampil agar terlihat')).toBeNull();
+    expect(boundsCalls(bridge)).toHaveLength(0);
+  });
+
+  test('cukup tinggi tetapi tergulir: keterangan gulir, bukan "terlalu pendek"', async () => {
+    window.innerHeight = 768;
+    rect = { x: 100, y: -300, width: 800, height: 500 };
+    const bridge = createFakeBridge();
+    render(<Harness bridge={bridge} />);
+    await openLoaded(bridge);
+    expect(await screen.findByText('Gulir ke penampil agar terlihat')).toBeInTheDocument();
+    expect(screen.queryByText('Jendela terlalu pendek untuk penampil')).toBeNull();
   });
 });

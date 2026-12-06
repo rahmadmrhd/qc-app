@@ -1039,20 +1039,23 @@ describe('susunan MultiPanel (ruang kerja)', () => {
 describe('penampil web perangkat (jembatan v16)', () => {
   beforeEach(() => {
     // jsdom tak punya tata letak: kotak badan penampil harus cukup besar agar tak dianggap terlalu kecil.
-    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(
-      () =>
-        ({
-          x: 50,
-          y: 60,
-          width: 800,
-          height: 500,
-          top: 60,
-          left: 50,
-          right: 850,
-          bottom: 560,
-          toJSON() {},
-        }) as DOMRect,
-    );
+    // Hanya badan penampil yang berukuran; elemen lain (mis. bar headroom) 0, agar batas atas area terlihat tetap kecil.
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (
+      this: HTMLElement,
+    ) {
+      const body = this.dataset.slot === 'device-web-body';
+      return {
+        x: body ? 50 : 0,
+        y: body ? 60 : 0,
+        width: body ? 800 : 0,
+        height: body ? 500 : 0,
+        top: body ? 60 : 0,
+        left: body ? 50 : 0,
+        right: body ? 850 : 0,
+        bottom: body ? 560 : 0,
+        toJSON() {},
+      } as DOMRect;
+    });
   });
 
   afterEach(() => {

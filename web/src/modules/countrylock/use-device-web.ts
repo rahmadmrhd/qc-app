@@ -52,6 +52,8 @@ export function useDeviceWeb(bridge: QcBridge): UseDeviceWeb {
   const supported = supportsDeviceWeb(bridge);
   const [status, setStatus] = useState<DeviceWebStatus | null>(null);
   const [openSeq, setOpenSeq] = useState(0);
+  /** Nomor permintaan open/close terbaru: balasan permintaan yang lebih lama dibuang. */
+  const requestRef = useRef(0);
   const freshRef = useRef(0);
   const aliveRef = useRef(true);
 
@@ -82,10 +84,13 @@ export function useDeviceWeb(bridge: QcBridge): UseDeviceWeb {
     async (target: DeviceWebTarget) => {
       if (!supported) return;
       setOpenSeq((value) => value + 1);
+      requestRef.current += 1;
+      const mine = requestRef.current;
       try {
-        accept(await bridge.deviceWeb.open(target));
+        const reply = await bridge.deviceWeb.open(target);
+        if (mine === requestRef.current) accept(reply);
       } catch {
-        accept(OPEN_FAILED);
+        if (mine === requestRef.current) accept(OPEN_FAILED);
       }
     },
     [bridge, supported, accept],
@@ -101,6 +106,8 @@ export function useDeviceWeb(bridge: QcBridge): UseDeviceWeb {
 
   const close = useCallback(() => {
     if (!supported) return;
+    // Menutup membatalkan balasan open yang masih tertunda (tak boleh menghidupkan status lama).
+    requestRef.current += 1;
     bridge.deviceWeb
       .close()
       .then(accept)

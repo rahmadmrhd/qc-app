@@ -1,5 +1,5 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
-import { afterEach, describe, expect, test } from 'vitest';
+import { afterEach, describe, expect, test, vi } from 'vitest';
 import { useOverlayOpen } from './use-overlay-open';
 
 afterEach(() => {
@@ -160,5 +160,56 @@ describe('useOverlayOpen', () => {
     });
     expect(result.current).toBe(false);
     window.innerWidth = 1024;
+  });
+});
+
+describe('useOverlayOpen: penggabungan mutasi per bingkai (N9)', () => {
+  test('rentetan mutasi dinilai sekali per bingkai, bukan sekali per mutasi', async () => {
+    const queued: FrameRequestCallback[] = [];
+    const raf = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => {
+      queued.push(callback);
+      return queued.length;
+    });
+    const cancel = vi.spyOn(window, 'cancelAnimationFrame').mockImplementation(() => undefined);
+    const query = vi.spyOn(document, 'querySelectorAll');
+    try {
+      const { result } = renderHook(() => useOverlayOpen());
+      const baseline = query.mock.calls.length;
+      act(() => {
+        for (let i = 0; i < 25; i += 1) {
+          const element = document.createElement('div');
+          element.setAttribute(i === 24 ? 'role' : 'data-x', i === 24 ? 'dialog' : String(i));
+          document.body.appendChild(element);
+        }
+      });
+      await act(async () => {
+        await Promise.resolve();
+      });
+      // Belum ada bingkai: tak ada penilaian tambahan, dan hanya satu bingkai diminta untuk 25 mutasi.
+      expect(raf).toHaveBeenCalledTimes(1);
+      expect(query.mock.calls.length).toBe(baseline);
+      expect(result.current).toBe(false);
+      await act(async () => {
+        for (const callback of queued.splice(0)) callback(0);
+      });
+      expect(query.mock.calls.length).toBe(baseline + 1);
+      expect(result.current).toBe(true);
+    } finally {
+      raf.mockRestore();
+      cancel.mockRestore();
+      query.mockRestore();
+    }
+  });
+
+  test('dilepas sebelum bingkai tiba: bingkai dibatalkan', async () => {
+    const cancel = vi.spyOn(window, 'cancelAnimationFrame');
+    const { unmount } = renderHook(() => useOverlayOpen());
+    addLayer({ role: 'menu' });
+    await act(async () => {
+      await Promise.resolve();
+    });
+    unmount();
+    expect(cancel).toHaveBeenCalled();
+    cancel.mockRestore();
   });
 });

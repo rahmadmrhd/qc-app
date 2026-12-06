@@ -1,3 +1,4 @@
+import type { DeviceWebStatus } from '@countrylock/bridge-contract';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { describe, expect, test } from 'vitest';
 import { createFakeBridge } from './fake-bridge';
@@ -126,5 +127,65 @@ describe('useDeviceWeb: setBounds mengembalikan hasil', () => {
       accepted = await hookOld.result.current.setBounds({ x: 1, y: 2, width: 400, height: 300 });
     });
     expect(accepted).toBe(false);
+  });
+});
+
+describe('useDeviceWeb: balasan open yang tertinggal (N6)', () => {
+  test('balasan open A yang datang terlambat tidak menimpa keadaan open B', async () => {
+    const replies: Array<(status: DeviceWebStatus) => void> = [];
+    const bridge = createFakeBridge({
+      deviceWeb: {
+        open: () =>
+          new Promise<DeviceWebStatus>((resolve) => {
+            replies.push(resolve);
+          }),
+      },
+    });
+    const { result } = renderHook(() => useDeviceWeb(bridge));
+    let first: Promise<void> = Promise.resolve();
+    let second: Promise<void> = Promise.resolve();
+    act(() => {
+      first = result.current.open({ kind: 'single', brandId: 'a' });
+      second = result.current.open({ kind: 'single', brandId: 'b' });
+    });
+    await act(async () => {
+      replies[1]?.({ state: 'loading', host: '192.168.88.2', visible: false, error: null });
+      await second;
+    });
+    expect(result.current.status?.host).toBe('192.168.88.2');
+    await act(async () => {
+      replies[0]?.({
+        state: 'failed',
+        host: null,
+        visible: false,
+        error: 'Perangkat tidak dapat dibuka',
+      });
+      await first;
+    });
+    expect(result.current.status).toMatchObject({ state: 'loading', host: '192.168.88.2' });
+  });
+
+  test('open yang ditolak terlambat juga tak menimpa; close membatalkan balasan open yang tertunda', async () => {
+    const rejects: Array<(error: Error) => void> = [];
+    const bridge = createFakeBridge({
+      deviceWeb: {
+        open: () =>
+          new Promise<DeviceWebStatus>((_resolve, reject) => {
+            rejects.push(reject);
+          }),
+      },
+    });
+    const { result } = renderHook(() => useDeviceWeb(bridge));
+    await waitFor(() => expect(result.current.status?.state).toBe('idle'));
+    let pending: Promise<void> = Promise.resolve();
+    act(() => {
+      pending = result.current.open({ kind: 'single', brandId: 'a' });
+    });
+    act(() => result.current.close());
+    await act(async () => {
+      rejects[0]?.(new Error('lambat'));
+      await pending;
+    });
+    expect(result.current.status?.state).not.toBe('failed');
   });
 });

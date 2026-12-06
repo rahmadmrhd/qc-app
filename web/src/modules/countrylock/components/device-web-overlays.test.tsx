@@ -37,20 +37,19 @@ let spy: ReturnType<typeof vi.spyOn>;
 
 beforeEach(() => {
   localStorage.clear();
+  document.documentElement.style.setProperty('--headroom-offset', '56px');
   spy = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (
     this: HTMLElement,
   ) {
-    const y = this.dataset.slot === 'viewer-band' ? 56 : 200;
-    const size = this.dataset.slot === 'viewer-band' ? 0 : 500;
     return {
       x: 100,
-      y,
-      top: y,
+      y: 200,
+      top: 200,
       left: 100,
       right: 0,
       bottom: 0,
-      width: size ? 800 : 0,
-      height: size,
+      width: 800,
+      height: 500,
       toJSON() {},
     };
   });
@@ -59,6 +58,7 @@ beforeEach(() => {
 afterEach(() => {
   spy.mockRestore();
   window.innerWidth = 1024;
+  document.documentElement.style.removeProperty('--headroom-offset');
 });
 
 function Stage({ bridge, children }: { bridge: FakeBridge; children?: React.ReactNode }) {

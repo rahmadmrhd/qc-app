@@ -55,7 +55,16 @@ export function useOverlayOpen(): boolean {
   useEffect(() => {
     const update = (): void => setOpen(isOverlayOpen());
     update();
-    const observer = new MutationObserver(update);
+    // Rentetan mutasi (satu render React dapat memicu puluhan) digabung: paling banyak satu penilaian per bingkai.
+    let frame = 0;
+    const schedule = (): void => {
+      if (frame !== 0) return;
+      frame = requestAnimationFrame(() => {
+        frame = 0;
+        update();
+      });
+    };
+    const observer = new MutationObserver(schedule);
     observer.observe(document.body, {
       subtree: true,
       childList: true,
@@ -72,10 +81,11 @@ export function useOverlayOpen(): boolean {
       ],
     });
     // Ukuran jendela menentukan rentang sidebar (overlay atau tersemat).
-    window.addEventListener('resize', update);
+    window.addEventListener('resize', schedule);
     return () => {
       observer.disconnect();
-      window.removeEventListener('resize', update);
+      window.removeEventListener('resize', schedule);
+      if (frame !== 0) cancelAnimationFrame(frame);
     };
   }, []);
 
