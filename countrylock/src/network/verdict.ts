@@ -64,9 +64,13 @@ export function judgeNetwork(input: {
     );
   }
   if (picked.adapter === null) {
+    // Satu-satunya adapter berkabel yang membawa internet: tetap harus dipilih operator (aplikasi hanya menambah alamat).
+    const only = picked.choices.length === 1;
     return verdict(
       'choose-adapter',
-      'Ada lebih dari satu adapter Ethernet. Pilih adapter yang tersambung ke router Country Lock.',
+      only
+        ? 'Satu-satunya adapter Ethernet berkabel ini juga membawa internet komputer. Pilih untuk memakainya sebagai adapter Country Lock; yang sudah ada tidak diubah.'
+        : 'Ada lebih dari satu adapter Ethernet. Pilih adapter yang tersambung ke router Country Lock.',
       { choices: picked.choices },
     );
   }
@@ -130,10 +134,19 @@ export function judgeNetwork(input: {
     );
   }
 
-  if (own.state !== 'preferred') {
+  if (own.state === 'tentative') {
     return verdict(
       'needs-fix',
       `Alamat ${expected.computerIp} di adapter ${name} masih menunggu Windows. Tunggu beberapa detik, pemeriksaan diulang otomatis.`,
+      extra,
+    );
+  }
+
+  if (own.state !== 'preferred') {
+    // Deprecated/other pada adapter yang Up: Windows belum menganggap alamatnya siap dan menunggu tak menolong.
+    return verdict(
+      'needs-fix',
+      `Windows belum menganggap alamat ${expected.computerIp} di adapter ${name} siap. Matikan lalu nyalakan lagi adapternya di Windows, lalu tekan Periksa lagi.`,
       extra,
     );
   }

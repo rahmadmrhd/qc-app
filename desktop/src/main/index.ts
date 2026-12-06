@@ -346,8 +346,6 @@ function runApp(): void {
         mainWindow.webContents.send(AUTH_CHANGE_EVENT, status);
       }
       syncBackground();
-      // Pemeriksaan jaringan komputer dimulai setelah semuanya terpasang (jembatan, jendela, bundel).
-      networkService.start();
     };
     // Login lewat peramban sistem (PKCE); hanya satu login berjalan.
     const flow = createLoginFlow({
@@ -796,6 +794,9 @@ function runApp(): void {
       multiEvents.close();
     });
     syncBackground();
+    // Pemeriksaan jaringan komputer dimulai di urutan start-up, setelah semuanya terpasang (jembatan, jendela, bundel);
+    // bukan di `emitAuth`, yang jalan tiap status login berubah.
+    networkService.start();
 
     // Pemulihan UI: muat berhasil mereset hitungan; dua kegagalan berturut-turut kembali ke bundel
     // sebelumnya lalu ke UI dasar (dan memuat ulang).

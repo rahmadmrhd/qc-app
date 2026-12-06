@@ -59,6 +59,8 @@ export function createNetworkService(deps: NetworkServiceDeps): NetworkService {
   let pingConflict = false;
   let inflight: Promise<void> | null = null;
   let timer: ReturnType<typeof setInterval> | null = null;
+  /** `stop()` sudah dipanggil (aplikasi keluar): `start()` yang terlambat tidak boleh menyalakan timer lagi. */
+  let stopped = false;
   let lastKey = '';
 
   function judged(): NetworkVerdict {
@@ -215,11 +217,9 @@ export function createNetworkService(deps: NetworkServiceDeps): NetworkService {
     }
 
     // Keadaan nyata dibaca ulang; bundel yang berganti selama apply ikut terhitung karena `expected()` dibaca lazim.
-    if (!viaPing) {
-      snapshot = null;
-      readFailed = false;
-      pending = true;
-    }
+    // Snapshot lama TETAP dipakai sampai pembacaan ulang berhasil: bila pembacaan ulang gagal, verdict tetap yang terakhir
+    // diketahui (mis. needs-fix) dan pintasan (khusus unavailable) tidak muncul untuk ketidakcocokan yang sudah dikenal.
+    if (!viaPing) pending = true;
     applying = false;
     if (deps.expected()) await runCheck();
     else {
@@ -280,12 +280,13 @@ export function createNetworkService(deps: NetworkServiceDeps): NetworkService {
     },
     bundleChanged,
     start() {
-      if (timer) return;
+      if (timer || stopped) return;
       timer = setInterval(periodic, periodMs);
       timer.unref?.();
       if (deps.expected()) void runCheck();
     },
     stop() {
+      stopped = true;
       if (timer) clearInterval(timer);
       timer = null;
     },

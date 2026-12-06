@@ -349,6 +349,11 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
   for (const key of MULTI_CHANNEL_KEYS) {
     handle(BRIDGE_CHANNELS[key], async (_event, ...args) => {
       const parsed = parseArgs(BRIDGE_ARGS[key], args);
+      // Memulai batch ditolak selama jaringan menahan (spek §5.5); Hentikan dan kanal lain tetap jalan.
+      if (key === 'multiStart') {
+        const networkHold = deps.network.heldReason();
+        if (networkHold !== null) throw new IpcError(networkHold);
+      }
       return deps.multi.handle(key, parsed as unknown[]);
     });
   }

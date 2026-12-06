@@ -104,7 +104,7 @@ export function NetworkCard({ network }: { network: UseNetwork }) {
           </dl>
         ) : null}
 
-        {verdict.choices.length > 1 ? (
+        {verdict.kind === 'choose-adapter' || verdict.choices.length > 1 ? (
           <div className="max-w-sm space-y-1.5">
             <Select
               id="network-adapter"

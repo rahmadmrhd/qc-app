@@ -116,6 +116,18 @@ describe('readNetwork', () => {
     expect(READ_SCRIPT).not.toContain('"');
   });
 
+  test('modul jaringan diimpor dari System32 SEBELUM cmdlet jaringan apa pun, dengan PSModulePath dikunci', () => {
+    const psModulePath = READ_SCRIPT.indexOf('$env:PSModulePath=');
+    const firstImport = READ_SCRIPT.indexOf('Import-Module');
+    const firstCmdlet = READ_SCRIPT.search(/(Get|Set|New|Remove)-Net/);
+    expect(psModulePath).toBeGreaterThanOrEqual(0);
+    expect(psModulePath).toBeLessThan(firstImport);
+    expect(firstImport).toBeLessThan(firstCmdlet);
+    expect(READ_SCRIPT).toContain('NetAdapter\\NetAdapter.psd1');
+    expect(READ_SCRIPT).toContain('NetTCPIP\\NetTCPIP.psd1');
+    expect(READ_SCRIPT).not.toContain('"');
+  });
+
   test('runner melempar (ENOENT, timeout) = ReadError', async () => {
     await expect(
       readNetwork(async () => {

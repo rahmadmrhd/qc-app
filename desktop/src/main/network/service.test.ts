@@ -538,3 +538,49 @@ describe('planText', () => {
     expect((await t.svc.check()).planText).toBeNull();
   });
 });
+
+describe('start/stop', () => {
+  test('start() sesudah stop() tidak menyalakan timer lagi', async () => {
+    const t = setup({ periodMs: 1000 });
+    t.queue(OK, OK, OK);
+    t.svc.start();
+    await vi.advanceTimersByTimeAsync(0);
+    t.svc.stop();
+    t.svc.start();
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(t.readNetwork).toHaveBeenCalledTimes(1);
+  });
+
+  test('start() dua kali hanya satu timer dan satu pembacaan awal', async () => {
+    const t = setup({ periodMs: 1000 });
+    t.queue(OK, OK, OK, OK);
+    t.svc.start();
+    t.svc.start();
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(t.readNetwork).toHaveBeenCalledTimes(3);
+    t.svc.stop();
+  });
+});
+
+describe('pembacaan ulang gagal setelah apply', () => {
+  test('verdict tetap yang terakhir diketahui (needs-fix); pintasan tidak muncul', async () => {
+    const t = setup();
+    t.queue(NEEDS_ADD, new Error('powershell mati'));
+    await t.svc.check();
+    const r = await t.svc.apply();
+    expect(r.result).toEqual({ ok: true });
+    expect(r.status.verdict.kind).toBe('needs-fix');
+    expect(r.status.held).not.toBeNull();
+    expect(r.status.bypassed).toBe(false);
+    // Pintasan hanya untuk unavailable; di sini tak berpengaruh.
+    expect(t.svc.bypass().held).not.toBeNull();
+  });
+
+  test('pembacaan ulang sukses menggantikan snapshot lama', async () => {
+    const t = setup();
+    t.queue(NEEDS_ADD, OK);
+    await t.svc.check();
+    const r = await t.svc.apply();
+    expect(r.status.verdict.kind).toBe('ok');
+  });
+});

@@ -6,7 +6,7 @@
 //  - hasil = kode keluar proses ber-elevasi; keadaan sebenarnya dibaca ulang lewat `readNetwork` oleh pemanggil.
 
 import { isIpv4 } from '@countrylock/multi/lease';
-import { defaultRunner, encodeCommand, type PowerShellRunner } from './powershell';
+import { defaultRunner, encodeCommand, MODULE_PRELUDE, type PowerShellRunner } from './powershell';
 
 export interface ApplyArgs {
   ip: string;
@@ -62,6 +62,8 @@ export function buildAdminScript(a: ApplyArgs): string {
   const fix = a.mode === 'fix-prefix' ? '$true' : '$false';
   return [
     "$ErrorActionPreference='Stop'",
+    // Modul jaringan dikunci ke System32 sebelum cmdlet apa pun (skrip ini berhak admin).
+    MODULE_PRELUDE,
     `$i=${a.interfaceIndex};$ip='${a.ip}';$n=${a.prefixLength};$m='${a.mac}';$f=${fix}`,
     "if($ip -notmatch '^\\d{1,3}(\\.\\d{1,3}){3}$' -or $n -lt 1 -or $n -gt 32 -or $m -notmatch '^([0-9A-F]{2}-){5}[0-9A-F]{2}$'){exit 2}",
     'try{',
@@ -82,13 +84,13 @@ export function buildAdminScript(a: ApplyArgs): string {
 
 /**
  * Perintah luar (tanpa hak admin) yang memunculkan satu UAC dan menjalankan skrip admin lewat `-EncodedCommand`.
- * Penolakan UAC (`Start-Process` melempar) = kode keluar 9.
+ * Penolakan UAC (galat Win32 1223 dari `Start-Process`) = kode keluar 9; kegagalan lain menjalankan = 4.
  */
 export function buildElevatedCommand(a: ApplyArgs): string {
   const encoded = encodeCommand(buildAdminScript(a));
   return [
     "$ErrorActionPreference='Stop'",
-    `try{$p=Start-Process -FilePath powershell.exe -Verb RunAs -Wait -PassThru -WindowStyle Hidden -ArgumentList @('-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-EncodedCommand','${encoded}')}catch{exit ${EXIT.cancelled}}`,
+    `try{$p=Start-Process -FilePath ($env:SystemRoot+'\\System32\\WindowsPowerShell\\v1.0\\powershell.exe') -Verb RunAs -Wait -PassThru -WindowStyle Hidden -ArgumentList @('-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-EncodedCommand','${encoded}') -ErrorAction Stop}catch{$x=$_.Exception;if($x.NativeErrorCode -eq 1223 -or $x.InnerException.NativeErrorCode -eq 1223 -or $x.Message -match 'canceled by the user|dibatalkan'){exit ${EXIT.cancelled}};exit ${EXIT.failed}}`,
     'exit $p.ExitCode',
   ].join(';');
 }

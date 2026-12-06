@@ -10,7 +10,7 @@ import type {
   NetAddress,
   NetworkSnapshot,
 } from '@countrylock/network';
-import { defaultRunner, type PowerShellRunner } from './powershell';
+import { defaultRunner, MODULE_PRELUDE, type PowerShellRunner } from './powershell';
 
 export class ReadError extends Error {
   constructor(message: string) {
@@ -23,6 +23,7 @@ export class ReadError extends Error {
 export const READ_SCRIPT = [
   '[Console]::OutputEncoding=[Text.Encoding]::UTF8',
   "$ErrorActionPreference='Stop'",
+  MODULE_PRELUDE,
   "$routes=@(Get-NetRoute -DestinationPrefix '0.0.0.0/0' -ErrorAction SilentlyContinue)",
   '$addrs=@(Get-NetIPAddress -AddressFamily IPv4 -ErrorAction SilentlyContinue)',
   '$list=@(foreach($a in @(Get-NetAdapter)){$i=[int]$a.InterfaceIndex;' +

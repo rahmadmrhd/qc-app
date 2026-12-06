@@ -953,6 +953,23 @@ describe('registerIpc', () => {
       store.close();
     });
 
+    test('multiStart ditolak di proses utama bila jaringan menahan, dengan alasan yang sama seperti injectRun', async () => {
+      const { call, multi, network, store } = setup();
+      network.heldReason.mockReturnValue('Kabel Ethernet tidak tersambung');
+      await expect(call(BRIDGE_CHANNELS.multiStart, validStart())).rejects.toThrow(
+        'Kabel Ethernet tidak tersambung',
+      );
+      await expect(call(BRIDGE_CHANNELS.multiStart, validStart())).rejects.toBeInstanceOf(IpcError);
+      expect(multi.handle).not.toHaveBeenCalled();
+      // Kanal Multi lain (Hentikan, Scan, ...) tidak ikut ditolak.
+      await call(BRIDGE_CHANNELS.multiStop);
+      expect(multi.handle).toHaveBeenLastCalledWith('multiStop', []);
+      network.heldReason.mockReturnValue(null);
+      await call(BRIDGE_CHANNELS.multiStart, validStart());
+      expect(multi.handle).toHaveBeenLastCalledWith('multiStart', [validStart()]);
+      store.close();
+    });
+
     test('hanya IpcError dari host yang diteruskan; galat lain menjadi pesan generik tanpa sandi', async () => {
       const { call, multi, store } = setup();
       multi.handle.mockRejectedValueOnce(new IpcError('Hentikan inject tunggal dulu'));

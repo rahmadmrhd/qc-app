@@ -138,6 +138,17 @@ describe('NetworkCard: pilih adapter', () => {
     expect(screen.getByText(/dipakai untuk internet/i)).toBeInTheDocument();
   });
 
+  test('choose-adapter dengan SATU pilihan pembawa internet: Select tetap tampil, peringatan, dan dapat dipilih', async () => {
+    const one = [{ mac: 'AA-BB-CC-00-00-01', name: 'Ethernet', carriesInternet: true }];
+    const net = network(
+      statusOf('choose-adapter', {}, { adapterMac: null, adapterName: null, choices: one }),
+    );
+    render(<NetworkCard network={net} />);
+    await pickSelect(screen, 'Adapter Ethernet', /Ethernet/);
+    expect(net.setAdapter).toHaveBeenCalledWith('AA-BB-CC-00-00-01');
+    expect(screen.getByText(/dipakai untuk internet/i)).toBeInTheDocument();
+  });
+
   test('no-adapter: hanya pesan dan Periksa lagi, tanpa Select', () => {
     render(<NetworkCard network={network(statusOf('no-adapter', {}, { choices: [] }))} />);
     expect(screen.queryByRole('combobox', { name: 'Adapter Ethernet' })).toBeNull();

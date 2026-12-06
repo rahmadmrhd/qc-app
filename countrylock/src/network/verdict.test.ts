@@ -84,6 +84,17 @@ describe('judgeNetwork', () => {
     expect(v.adapterMac).toBeNull();
   });
 
+  test('satu-satunya adapter berkabel membawa internet = choose-adapter dengan pesan yang benar untuk satu pilihan', () => {
+    const v = judge([eth({ carriesDefaultRoute: true }), wifi()]);
+    expect(v.kind).toBe('choose-adapter');
+    expect(v.choices).toHaveLength(1);
+    expect(v.choices[0]?.carriesInternet).toBe(true);
+    expect(v.message).not.toContain('lebih dari satu');
+    expect(v.message).toContain('internet');
+    expect(v.message.length).toBeLessThanOrEqual(200);
+    expect(networkHoldOf(v, false)).toBe(v.message);
+  });
+
   test('pilihan tersimpan menyelesaikan choose-adapter', () => {
     const v = judge(
       [
@@ -172,6 +183,18 @@ describe('judgeNetwork', () => {
     expect(v.kind).toBe('needs-fix');
     expect(v.fix).toBeNull();
     expect(v.message).toContain('Windows');
+  });
+
+  test('alamat bundel deprecated padahal adapter up = needs-fix tanpa tombol dan tanpa pesan "menunggu Windows"', () => {
+    for (const state of ['deprecated', 'other'] as const) {
+      const v = judge([eth({ addresses: [addr('10.3.1.50', { state })] })]);
+      expect(v.kind).toBe('needs-fix');
+      expect(v.fix).toBeNull();
+      expect(v.message).not.toContain('menunggu');
+      expect(v.message).toContain('nyalakan');
+      expect(v.message).toContain('Periksa lagi');
+      expect(v.message.length).toBeLessThanOrEqual(200);
+    }
   });
 
   test('pembacaan gagal = unavailable; snapshot kosong juga', () => {

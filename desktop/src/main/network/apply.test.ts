@@ -94,6 +94,16 @@ describe('applyIp', () => {
     expect(await applyIp(OK, exitWith(code))).toEqual({ ok: false, reason });
   });
 
+  test('UAC ditolak (1223) dibedakan dari kegagalan lain di pembungkus: batal = 9, selain itu 4', () => {
+    const outer = buildElevatedCommand(OK);
+    const catchBlock = outer.slice(outer.indexOf('catch{'), outer.indexOf('exit $p.ExitCode'));
+    expect(catchBlock).toContain('1223');
+    expect(catchBlock).toContain(`exit ${EXIT.cancelled}`);
+    expect(catchBlock).toContain(`exit ${EXIT.failed}`);
+    // Kegagalan lain tidak lagi dibaca sebagai pembatalan: exit 4 muncul sesudah syarat 9 dan di luar kondisinya.
+    expect(catchBlock.indexOf('exit 9')).toBeLessThan(catchBlock.lastIndexOf('exit 4'));
+  });
+
   test('runner melempar tanpa kode angka (ENOENT, timeout) = failed', async () => {
     const enoent: PowerShellRunner = async () => {
       throw Object.assign(new Error('spawn ENOENT'), { code: 'ENOENT' });
@@ -124,6 +134,28 @@ describe('skrip', () => {
     expect(script).not.toMatch(/DefaultGateway|DnsServer|New-NetRoute|Remove-NetRoute/i);
   });
 
+  test('modul jaringan diimpor dari System32 SEBELUM cmdlet jaringan apa pun, dengan PSModulePath dikunci', () => {
+    for (const script of [buildAdminScript(OK), buildAdminScript({ ...OK, mode: 'fix-prefix' })]) {
+      const psModulePath = script.indexOf('$env:PSModulePath=');
+      const firstImport = script.indexOf('Import-Module');
+      const firstCmdlet = script.search(/(Get|Set|New|Remove)-Net/);
+      expect(psModulePath).toBeGreaterThanOrEqual(0);
+      expect(psModulePath).toBeLessThan(firstImport);
+      expect(firstImport).toBeLessThan(firstCmdlet);
+      expect(script).toContain(
+        '\\System32\\WindowsPowerShell\\v1.0\\Modules\\NetAdapter\\NetAdapter.psd1',
+      );
+      expect(script).toContain(
+        '\\System32\\WindowsPowerShell\\v1.0\\Modules\\NetTCPIP\\NetTCPIP.psd1',
+      );
+      // PSModulePath hanya menunjuk folder modul sistem, bukan ditambah ke yang ada.
+      expect(script).not.toMatch(/PSModulePath=[^\n]*\$env:PSModulePath/);
+      // Gagal mengimpor = kode keluar 4 sebelum menyentuh adapter.
+      const importBlock = script.slice(firstImport, script.indexOf('\n', firstImport));
+      expect(importBlock).toContain('exit 4');
+    }
+  });
+
   test('mode fix-prefix memakai Set-NetIPAddress di tempat', () => {
     expect(buildAdminScript({ ...OK, mode: 'fix-prefix' })).toContain('$f=$true');
     expect(buildAdminScript(OK)).toContain('$f=$false');
@@ -140,6 +172,9 @@ describe('skrip', () => {
     expect(outer).not.toMatch(/-File(?![A-Za-z])/);
     expect(outer).not.toContain('"');
     expect(outer).toContain(`exit ${EXIT.cancelled}`);
+    // powershell.exe berhak admin dijalankan dari jalur absolut System32, bukan dicari lewat PATH.
+    expect(outer).toContain('\\System32\\WindowsPowerShell\\v1.0\\powershell.exe');
+    expect(outer).not.toMatch(/-FilePath powershell\.exe/);
     const encoded = /'-EncodedCommand','([A-Za-z0-9+/=]+)'/.exec(outer)?.[1] ?? '';
     expect(Buffer.from(encoded, 'base64').toString('utf16le')).toBe(buildAdminScript(OK));
     // Skrip admin tak pernah muncul polos di perintah luar.
