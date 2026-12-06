@@ -291,6 +291,10 @@ Jangan menandai hasil sebelum diuji di komputer Windows nyata dengan adapter Eth
 | M13 | Mulai Multi lalu periksa daftar lease | IP komputer bundel tidak muncul sebagai perangkat (excludeIp dari bundel); form Multi tidak punya isian IP dikecualikan | |
 | M14 | Jalankan M2 pada komputer dengan antivirus/EDR aktif | UAC dan skrip tidak diblokir atau ditandai (catat produk dan versinya); bila ditandai, catat sebagai risiko spek §7 | |
 | M15 | Jalankan M2 pada Windows 11 (build terbaru) dan Windows 10 | UAC muncul dan perintah berhasil di keduanya (panjang argumen skrip `-EncodedCommand` sekitar 3000 karakter lolos) | |
+| M16 | Taruh modul tiruan bernama `NetTCPIP` (isi hanya menulis berkas penanda di Dokumen) di `Documents\WindowsPowerShell\Modules`, lalu jalankan M2 | Penanda TIDAK terbuat dan alamat tetap tertambah dengan benar (skrip admin hanya memuat modul sistem); hapus modul tiruan sesudahnya | |
+| M17 | Jalankan M2 dengan UAC ditolak, lalu dengan UAC tersedia tetapi `Start-Process` dipaksa gagal (mis. kebijakan yang memblokir elevasi) | Penolakan UAC = "dibatalkan"; kegagalan lain = "gagal" dengan pesan berbeda; keduanya tanpa perubahan di adapter | |
+| M18 | Pasang adapter USB Ethernet kedua, atur pilihan adapter ke salah satunya, lalu cabut adapter yang dipilih | Kartu tidak buntu: jatuh ke adapter lain atau meminta memilih; tidak ada keadaan tanpa jalan keluar | |
+| M19 | PC yang internetnya lewat satu-satunya kabel Ethernet | Kartu meminta memilih adapter itu (dengan peringatan membawa internet), bisa dipilih, dan alamat bundel hanya ditambah tanpa memutus internet | |
 
 ## Pengisian hasil
 
