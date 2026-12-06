@@ -351,6 +351,8 @@ Jangan menandai hasil sebelum diuji di komputer Windows nyata dengan perangkat u
 | O16 | F11 saat fokus di penampil | Jendela masuk dan keluar layar penuh; penampil mengikuti | |
 | O17 | Tekan Esc saat fokus di penampil | Esc sampai ke halaman perangkat (tidak ditelan aplikasi) dan tidak menutup apa pun di aplikasi | |
 | O18 | Isi alamat IP profil dengan IP publik (mis. 8.8.8.8) lalu tekan "Lihat perangkat" | Penampil tidak membuka halaman apa pun dan menampilkan "Perangkat tidak menjawab"/galat generik; "Buka di peramban" tetap dapat dipakai (keputusan 49) | |
+| O18 | Di aplikasi Electron terkemas, bandingkan tiga keadaan batas area terlihat (dibaca dari `--headroom-offset`, bukan elemen penanda): (a) dua kolom (≥ 1280 px): penampil terlihat di kolom kanan di bawah header; (b) satu kolom (< 1280 px), gulir halaman sampai badan penampil masuk ke bawah header: penampil bersembunyi di bawah header lalu tampil lagi saat digulir kembali; (c) gulir ke bawah sampai bilah judul bersembunyi (headroom), lalu naik: penampil mengikuti batas yang berubah tanpa menimpa header | Tidak pernah menimpa header atau bilah judul; tidak membeku; jendela sangat pendek menampilkan "Jendela terlalu pendek untuk penampil" (bukan "Gulir ke penampil") | |
+| O19 | Buka dan tutup penampil sekitar 200 kali (ganti perangkat berulang, Task Manager > Details, proses `QC App.exe` dan prosesnya anak) | Memori tidak tumbuh mengganggu setelah ~200 pembukaan; bila ya, ganti ke kolam partisi kecil (partisi sesi Electron tak dapat dibebaskan dari proses) | |
 
 ## Pengisian hasil
 
