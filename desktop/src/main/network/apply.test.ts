@@ -15,6 +15,7 @@ const OK: ApplyArgs = {
   prefixLength: 24,
   interfaceIndex: 12,
   mac: 'AA-BB-CC-00-00-01',
+  routerIp: '10.3.1.1',
   mode: 'add',
 };
 
@@ -48,6 +49,11 @@ describe('validateApplyArgs', () => {
     ['MAC tak sah', { mac: 'zz' }],
     ['MAC huruf kecil', { mac: 'aa-bb-cc-00-00-01' }],
     ['MAC berisi kutip', { mac: "AA-BB-CC-00-00-0'" }],
+    ['router jump disusupi perintah', { routerIp: '10.3.1.1; calc' }],
+    ['router jump bukan IPv4', { routerIp: 'router.local' }],
+    ['router jump kosong', { routerIp: '' }],
+    ['router jump hilang', { routerIp: undefined as unknown as string }],
+    ['router jump berkutip', { routerIp: "10.3.1.1'" }],
     ['mode tak dikenal', { mode: 'delete' as unknown as 'add' }],
     ['mode dhcp mirip', { mode: 'dhcp' as unknown as 'add' }],
   ])('menolak %s', (_label, over) => {
@@ -56,6 +62,18 @@ describe('validateApplyArgs', () => {
 });
 
 describe('applyIp', () => {
+  test('routerIp tak sah: runner TIDAK dipanggil', async () => {
+    let calls = 0;
+    const run: PowerShellRunner = async () => {
+      calls += 1;
+      return '';
+    };
+    for (const routerIp of ['10.3.1.1; calc', 'x', '', "10.3.1.1'"]) {
+      expect(await applyIp({ ...OK, routerIp }, run)).toEqual({ ok: false, reason: 'invalid' });
+    }
+    expect(calls).toBe(0);
+  });
+
   test('argumen tak sah: runner TIDAK dipanggil', async () => {
     let calls = 0;
     const run: PowerShellRunner = async () => {
@@ -249,8 +267,11 @@ describe('skrip', () => {
     const routeLine = lineOf(script, '$r=@(Get-NetRoute');
     expect(routeLine).toContain('-ErrorVariable re');
     expect(routeLine).not.toContain('Out-Null');
-    // Rute ada ATAU ada galat selain ObjectNotFound (CIM gagal dibaca) = exit 3, bukan lanjut.
-    const decision = lineOf(script, 'if($r.Count -gt 0');
+    // Keputusan 35: hanya rute default yang NextHop-nya BUKAN router jump bundel ($rip) yang dihitung internet.
+    expect(script).toContain("$rip='10.3.1.1'");
+    const decision = lineOf(script, 'if(@($r|Where-Object');
+    expect(decision).toContain('$_.NextHop -ne $rip');
+    // Rute internet ada ATAU ada galat selain ObjectNotFound (CIM gagal dibaca) = exit 3, bukan lanjut.
     expect(decision).toContain('.CategoryInfo.Category -ne');
     expect(decision).toContain("'ObjectNotFound'");
     expect(decision).toContain('exit 3');
@@ -313,6 +334,7 @@ describe('skrip', () => {
       prefixLength: 32,
       interfaceIndex: 2147483647,
       mac: 'FF-FF-FF-FF-FF-FF',
+      routerIp: '223.255.255.253',
       mode: 'dhcp-add',
     };
     const outer = buildElevatedCommand(max);

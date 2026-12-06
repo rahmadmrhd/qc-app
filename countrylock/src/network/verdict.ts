@@ -1,7 +1,7 @@
 // Penilaian jaringan komputer terhadap bundel (fase 3). Murni: prioritas penilaian ada di rancangan §5.1 dan yang pertama
 // cocok menang.
 
-import { pickAdapter, sameSegment } from './adapters';
+import { carriesInternet, pickAdapter, sameSegment } from './adapters';
 import type {
   AdapterChoice,
   ExpectedNetwork,
@@ -56,7 +56,7 @@ export function judgeNetwork(input: {
     );
   }
 
-  const picked = pickAdapter(snapshot, savedMac);
+  const picked = pickAdapter(snapshot, savedMac, expected.routerIp);
   if (picked.adapter === null && !picked.needsChoice) {
     return verdict(
       'no-adapter',
@@ -121,7 +121,7 @@ export function judgeNetwork(input: {
   // IP statis adalah syarat memakai Country Lock (keputusan 34): DHCP menahan inject walau alamat bundel kebetulan ada.
   // Adapter pembawa internet tidak pernah diubah (internet operator tidak boleh putus): hanya pesan.
   if (adapter.dhcp) {
-    return adapter.carriesDefaultRoute
+    return carriesInternet(adapter, expected.routerIp)
       ? verdict(
           'dhcp',
           `Adapter ${name} memakai DHCP dan membawa internet, jadi tidak saya ubah. Pilih adapter lain, atau atur IP statisnya sendiri di Windows, lalu tekan Periksa lagi.`,

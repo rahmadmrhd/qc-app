@@ -20,7 +20,10 @@ export interface NetAdapter {
   hardware: boolean;
   /** Kabel Ethernet (`MediaType` 802.3). */
   wired: boolean;
+  /** Ada rute default (0.0.0.0/0) di adapter ini. */
   carriesDefaultRoute: boolean;
+  /** NextHop semua rute default adapter ini (kosong = tak ada, atau tak diketahui bila `carriesDefaultRoute`). */
+  defaultGateways: string[];
   /** Adapter memakai DHCP untuk IPv4. Status yang tak terbaca dianggap `false` (pilihan perancang (k)). */
   dhcp: boolean;
   addresses: NetAddress[];

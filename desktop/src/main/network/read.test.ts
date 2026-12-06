@@ -52,6 +52,49 @@ describe('parseSnapshot', () => {
     ).toHaveLength(1);
   });
 
+  test('defaultGateways: NextHop rute default per adapter; carriesDefaultRoute ikut menyala; hilang = kosong', () => {
+    const one = (extra: Record<string, unknown>) =>
+      parseSnapshot(
+        JSON.stringify({
+          adapters: [
+            {
+              name: 'E',
+              mac: 'AA-BB-CC-00-00-09',
+              index: 3,
+              status: 'Up',
+              hardware: true,
+              mediaType: '802.3',
+              ...extra,
+            },
+          ],
+        }),
+      ).adapters[0];
+    expect(one({ defaultGateways: ['10.3.1.1'] })).toMatchObject({
+      defaultGateways: ['10.3.1.1'],
+      carriesDefaultRoute: true,
+    });
+    expect(one({ defaultGateways: ['10.3.1.1', '192.168.1.1'] })?.defaultGateways).toEqual([
+      '10.3.1.1',
+      '192.168.1.1',
+    ]);
+    // Satu NextHop dari ConvertTo-Json bisa berupa string tunggal, bukan larik.
+    expect(one({ defaultGateways: '10.3.1.1' })?.defaultGateways).toEqual(['10.3.1.1']);
+    // Entri rusak dibuang; bidang hilang = kosong; carriesDefaultRoute lama tetap dibaca.
+    expect(one({ defaultGateways: ['x', null, '10.3.1.1'] })?.defaultGateways).toEqual([
+      '10.3.1.1',
+    ]);
+    expect(one({})).toMatchObject({ defaultGateways: [], carriesDefaultRoute: false });
+    expect(one({ carriesDefaultRoute: true })).toMatchObject({
+      defaultGateways: [],
+      carriesDefaultRoute: true,
+    });
+  });
+
+  test('skrip baca memuat NextHop rute default per adapter', () => {
+    expect(READ_SCRIPT).toContain('defaultGateways=@(');
+    expect(READ_SCRIPT).toContain('.NextHop');
+  });
+
   test('dhcp: true dari skrip, string Enabled, atau angka 1 = aktif; hilang atau tak terbaca = mati', () => {
     const one = (extra: Record<string, unknown>) =>
       parseSnapshot(
@@ -83,6 +126,8 @@ describe('parseSnapshot', () => {
     const { adapters } = parseSnapshot(fixture('dhcp-enabled'));
     expect(adapters.find((a) => a.name === 'Ethernet')?.dhcp).toBe(true);
     expect(adapters.find((a) => a.name === 'Wi-Fi')?.dhcp).toBe(true);
+    expect(adapters.find((a) => a.name === 'Wi-Fi')?.defaultGateways).toEqual(['192.168.1.1']);
+    expect(adapters.find((a) => a.name === 'Ethernet')?.defaultGateways).toEqual(['10.3.1.1']);
     expect(adapters.find((a) => a.name.startsWith('vEthernet'))?.dhcp).toBe(false);
     // Fixture lama tanpa bidang dhcp: semuanya mati.
     expect(parseSnapshot(fixture('real-disconnected-six')).adapters.every((a) => !a.dhcp)).toBe(

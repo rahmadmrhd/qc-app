@@ -26,10 +26,24 @@ export function wiredCandidates(snapshot: NetworkSnapshot): NetAdapter[] {
   return snapshot.adapters.filter((a) => a.hardware && a.wired);
 }
 
-const toChoice = (a: NetAdapter): AdapterChoice => ({
+/**
+ * Adapter membawa internet (keputusan 35) HANYA bila punya rute default yang NextHop-nya BUKAN router jump bundel: rute
+ * default ke router Country Lock (yang memberi DHCP dan gateway) bukan internet. Rute default tanpa gateway yang diketahui
+ * dianggap internet (konservatif), begitu pula bila router tak diketahui.
+ */
+export function carriesInternet(
+  adapter: Pick<NetAdapter, 'carriesDefaultRoute' | 'defaultGateways'>,
+  routerIp: string | null,
+): boolean {
+  if (!adapter.carriesDefaultRoute && adapter.defaultGateways.length === 0) return false;
+  if (adapter.defaultGateways.length === 0) return true;
+  return adapter.defaultGateways.some((gateway) => gateway !== routerIp);
+}
+
+const toChoice = (a: NetAdapter, routerIp: string | null): AdapterChoice => ({
   mac: a.mac,
   name: a.name,
-  carriesInternet: a.carriesDefaultRoute,
+  carriesInternet: carriesInternet(a, routerIp),
 });
 
 /**
@@ -39,9 +53,10 @@ const toChoice = (a: NetAdapter): AdapterChoice => ({
 export function pickAdapter(
   snapshot: NetworkSnapshot,
   savedMac: string | null,
+  routerIp: string | null = null,
 ): { adapter: NetAdapter | null; choices: AdapterChoice[]; needsChoice: boolean } {
   const candidates = wiredCandidates(snapshot);
-  const choices = candidates.map(toChoice);
+  const choices = candidates.map((a) => toChoice(a, routerIp));
   if (candidates.length === 0) return { adapter: null, choices, needsChoice: false };
 
   if (savedMac !== null) {
@@ -50,7 +65,7 @@ export function pickAdapter(
     if (saved) return { adapter: saved, choices, needsChoice: false };
   }
 
-  const offInternet = candidates.filter((a) => !a.carriesDefaultRoute);
+  const offInternet = candidates.filter((a) => !carriesInternet(a, routerIp));
   const [only] = offInternet;
   if (offInternet.length === 1 && only) return { adapter: only, choices, needsChoice: false };
   return { adapter: null, choices, needsChoice: true };

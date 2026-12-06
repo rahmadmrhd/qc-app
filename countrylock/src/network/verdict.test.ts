@@ -23,6 +23,7 @@ const eth = (over: Partial<NetAdapter> = {}): NetAdapter => ({
   hardware: true,
   wired: true,
   carriesDefaultRoute: false,
+  defaultGateways: [],
   dhcp: false,
   addresses: [],
   ...over,
@@ -36,6 +37,7 @@ const wifi = (over: Partial<NetAdapter> = {}): NetAdapter => ({
   hardware: true,
   wired: false,
   carriesDefaultRoute: true,
+  defaultGateways: ['192.168.1.1'],
   dhcp: true,
   addresses: [addr('192.168.1.20')],
   ...over,
@@ -258,6 +260,35 @@ describe('judgeNetwork: DHCP (keputusan 34)', () => {
   test('ok hanya bila DHCP mati', () => {
     expect(judge([eth({ dhcp: false, addresses: [bundleAddr] })]).kind).toBe('ok');
     expect(judge([eth({ dhcp: true, addresses: [bundleAddr] })]).kind).not.toBe('ok');
+  });
+
+  test('keputusan 35: gateway = router jump BUKAN internet, jadi dhcp tetap punya fix disable-dhcp', () => {
+    const v = judge([
+      eth({ dhcp: true, carriesDefaultRoute: true, defaultGateways: ['10.3.1.1'] }),
+    ]);
+    expect(v.kind).toBe('dhcp');
+    expect(v.fix).toBe('disable-dhcp');
+  });
+
+  test('keputusan 35: satu-satunya adapter berkabel ber-gateway router jump terpilih otomatis (bukan choose-adapter)', () => {
+    const v = judge([eth({ carriesDefaultRoute: true, defaultGateways: ['10.3.1.1'] }), wifi()]);
+    expect(v.kind).not.toBe('choose-adapter');
+    expect(v.adapterMac).toBe('AA-BB-CC-00-00-01');
+  });
+
+  test('keputusan 35: gateway lain atau campuran = internet, fix null', () => {
+    for (const defaultGateways of [['192.168.1.1'], ['10.3.1.1', '192.168.1.1']]) {
+      const v = judge([eth({ dhcp: true, carriesDefaultRoute: true, defaultGateways })], {
+        savedMac: 'AA-BB-CC-00-00-01',
+      });
+      expect(v.kind).toBe('dhcp');
+      expect(v.fix).toBeNull();
+    }
+  });
+
+  test('keputusan 35: tanpa rute default = bukan internet', () => {
+    const v = judge([eth({ dhcp: true, carriesDefaultRoute: false, defaultGateways: [] })]);
+    expect(v.fix).toBe('disable-dhcp');
   });
 
   test('urutan: kabel, adapter mati, dan konflik didahulukan atas dhcp', () => {

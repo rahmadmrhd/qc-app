@@ -31,6 +31,7 @@ const eth = (addresses: NetAddress[] = [], over: Partial<NetAdapter> = {}): NetA
   hardware: true,
   wired: true,
   carriesDefaultRoute: false,
+  defaultGateways: [],
   dhcp: false,
   addresses,
   ...over,
@@ -302,6 +303,7 @@ describe('apply', () => {
       prefixLength: 24,
       interfaceIndex: 12,
       mac: 'AA-BB-CC-00-00-01',
+      routerIp: '10.3.1.1',
       mode: 'add',
     });
     expect(r.result).toEqual({ ok: true });
@@ -587,6 +589,7 @@ describe('apply: DHCP (keputusan 34)', () => {
       prefixLength: 24,
       interfaceIndex: 12,
       mac: MAC,
+      routerIp: '10.3.1.1',
       mode: 'dhcp-add',
     });
     expect(r.result).toEqual({ ok: true });

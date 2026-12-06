@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { pickAdapter, sameSegment, wiredCandidates } from './adapters';
+import { carriesInternet, pickAdapter, sameSegment, wiredCandidates } from './adapters';
 import type { NetAdapter } from './types';
 
 const adapter = (over: Partial<NetAdapter> = {}): NetAdapter => ({
@@ -10,6 +10,7 @@ const adapter = (over: Partial<NetAdapter> = {}): NetAdapter => ({
   hardware: true,
   wired: true,
   carriesDefaultRoute: false,
+  defaultGateways: [],
   dhcp: false,
   addresses: [],
   ...over,
@@ -34,6 +35,54 @@ describe('sameSegment', () => {
     expect(sameSegment('10.3.1.1', '10.3.1.2', 0)).toBe(false);
     expect(sameSegment('10.3.1.1', '10.3.1.2', 33)).toBe(false);
     expect(sameSegment('10.3.1.1', '10.3.1.2', 24.5)).toBe(false);
+  });
+});
+
+describe('carriesInternet (keputusan 35)', () => {
+  const ROUTER = '10.3.1.1';
+  const withGw = (...gateways: string[]) =>
+    adapter({ carriesDefaultRoute: gateways.length > 0, defaultGateways: gateways });
+
+  test('rute default ke router jump bundel BUKAN internet', () => {
+    expect(carriesInternet(withGw(ROUTER), ROUTER)).toBe(false);
+  });
+  test('rute default ke gateway lain = internet', () => {
+    expect(carriesInternet(withGw('192.168.1.1'), ROUTER)).toBe(true);
+  });
+  test('dua rute default campuran (satu ke router, satu ke lain) = internet', () => {
+    expect(carriesInternet(withGw(ROUTER, '192.168.1.1'), ROUTER)).toBe(true);
+  });
+  test('tanpa rute default = bukan internet', () => {
+    expect(carriesInternet(withGw(), ROUTER)).toBe(false);
+  });
+  test('ada rute default tetapi gateway tak diketahui = internet (konservatif)', () => {
+    expect(
+      carriesInternet(adapter({ carriesDefaultRoute: true, defaultGateways: [] }), ROUTER),
+    ).toBe(true);
+  });
+  test('router tak diketahui (null): gateway apa pun dianggap internet', () => {
+    expect(carriesInternet(withGw(ROUTER), null)).toBe(true);
+  });
+});
+
+describe('pickAdapter dengan router jump (keputusan 35)', () => {
+  test('satu-satunya adapter berkabel yang gateway-nya router jump terpilih otomatis', () => {
+    const a = adapter({ carriesDefaultRoute: true, defaultGateways: ['10.3.1.1'] });
+    const r = pickAdapter({ adapters: [a] }, null, '10.3.1.1');
+    expect(r.adapter?.mac).toBe(a.mac);
+    expect(r.needsChoice).toBe(false);
+    expect(r.choices[0]?.carriesInternet).toBe(false);
+  });
+  test('gateway lain: tetap harus dipilih operator dan ditandai pembawa internet', () => {
+    const a = adapter({ carriesDefaultRoute: true, defaultGateways: ['192.168.1.1'] });
+    const r = pickAdapter({ adapters: [a] }, null, '10.3.1.1');
+    expect(r.adapter).toBeNull();
+    expect(r.needsChoice).toBe(true);
+    expect(r.choices[0]?.carriesInternet).toBe(true);
+  });
+  test('tanpa argumen router, perilaku lama (rute default = internet) tetap', () => {
+    const a = adapter({ carriesDefaultRoute: true, defaultGateways: ['10.3.1.1'] });
+    expect(pickAdapter({ adapters: [a] }, null).needsChoice).toBe(true);
   });
 });
 

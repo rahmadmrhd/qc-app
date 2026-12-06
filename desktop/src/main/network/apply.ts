@@ -14,6 +14,11 @@ export interface ApplyArgs {
   interfaceIndex: number;
   /** Bentuk Windows: `AA-BB-CC-DD-EE-FF` (huruf besar). */
   mac: string;
+  /**
+   * IP router jump bundel (keputusan 35): rute default yang NextHop-nya ini BUKAN internet. Dipakai pemeriksaan sebelum
+   * mematikan DHCP di skrip admin.
+   */
+  routerIp: string;
   /** `dhcp-add`: matikan DHCP (atas persetujuan operator, keputusan 34) lalu tambah alamat statis; DHCP dinyalakan lagi bila gagal. */
   mode: 'add' | 'fix-prefix' | 'dhcp-add';
 }
@@ -49,6 +54,8 @@ const APPLY_TIMEOUT_MS = 180_000;
 export function validateApplyArgs(a: ApplyArgs): string | null {
   if (typeof a !== 'object' || a === null) return 'Argumen tidak sah';
   if (typeof a.ip !== 'string' || !isIpv4(a.ip)) return 'IP bukan alamat IPv4 yang sah';
+  if (typeof a.routerIp !== 'string' || !isIpv4(a.routerIp))
+    return 'IP router bukan alamat IPv4 yang sah';
   const first = Number(a.ip.split('.')[0]);
   if (first === 0 || first === 127 || first >= 224) return 'IP tidak boleh dipakai di adapter';
   if (typeof a.prefixLength !== 'number' || !Number.isInteger(a.prefixLength))
@@ -88,8 +95,8 @@ export function buildAdminScript(a: ApplyArgs): string {
     "$ErrorActionPreference='Stop'",
     // Modul jaringan dikunci ke System32 sebelum cmdlet apa pun (skrip ini berhak admin).
     MODULE_PRELUDE,
-    `$i=${a.interfaceIndex};$ip='${a.ip}';$n=${a.prefixLength};$m='${a.mac}';$f=${fix};$d=${dhcp}`,
-    "if($ip -notmatch '^\\d{1,3}(\\.\\d{1,3}){3}$' -or $n -lt 1 -or $n -gt 32 -or $m -notmatch '^([0-9A-F]{2}-){5}[0-9A-F]{2}$'){exit 2}",
+    `$i=${a.interfaceIndex};$ip='${a.ip}';$n=${a.prefixLength};$m='${a.mac}';$rip='${a.routerIp}';$f=${fix};$d=${dhcp}`,
+    "if($ip -notmatch '^\\d{1,3}(\\.\\d{1,3}){3}$' -or $rip -notmatch '^\\d{1,3}(\\.\\d{1,3}){3}$' -or $n -lt 1 -or $n -gt 32 -or $m -notmatch '^([0-9A-F]{2}-){5}[0-9A-F]{2}$'){exit 2}",
     // $off = DHCP dimatikan oleh skrip ini; $new = alamat dibuat oleh skrip ini.
     "$off=$false;$new=$false;$fixed=$false;$sc='SilentlyContinue';$a=@{InterfaceIndex=$i;IPAddress=$ip}",
     dhcpFn,
@@ -104,7 +111,7 @@ export function buildAdminScript(a: ApplyArgs): string {
     // Rute default dibaca dengan galat TERTANGKAP: tak ada rute (galat ObjectNotFound) aman; galat CIM lain = keadaan tak
     // dapat dipastikan, jadi berhenti (exit 3) sebelum menyentuh adapter. Hanya membaca rute, tak pernah mengubahnya.
     "if($d){$r=@(Get-NetRoute -InterfaceIndex $i -DestinationPrefix '0.0.0.0/0' -ErrorAction $sc -ErrorVariable re)",
-    "if($r.Count -gt 0 -or @($re|Where-Object{[string]$_.CategoryInfo.Category -ne 'ObjectNotFound'}).Count -gt 0){exit 3}",
+    "if(@($r|Where-Object{$_.NextHop -ne $rip}).Count -gt 0 -or @($re|Where-Object{[string]$_.CategoryInfo.Category -ne 'ObjectNotFound'}).Count -gt 0){exit 3}",
     '$was=Dh',
     // DHCP harus terbaca Enabled; kosong/lain = keadaan tak cocok dengan verdict (exit 3). Penanda $off dipasang SEBELUM
     // mematikan supaya rollback tetap menyalakan DHCP walau perintahnya gagal separuh jalan.

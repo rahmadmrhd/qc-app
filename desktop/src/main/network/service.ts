@@ -272,6 +272,7 @@ export function createNetworkService(deps: NetworkServiceDeps): NetworkService {
       } else {
         result = await deps.applyIp({
           ip: expected.computerIp,
+          routerIp: expected.routerIp,
           prefixLength: expected.prefixLength,
           interfaceIndex: adapter.index,
           mac: adapter.mac,

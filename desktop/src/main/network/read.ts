@@ -31,6 +31,7 @@ export const READ_SCRIPT = [
     '[pscustomobject]@{name=[string]$a.Name;mac=[string]$a.MacAddress;index=$i;status=[string]$a.Status;' +
     'hardware=[bool]$a.HardwareInterface;mediaType=[string]$a.MediaType;' +
     'carriesDefaultRoute=[bool](@($routes|Where-Object{$_.InterfaceIndex -eq $i}).Count -gt 0);' +
+    'defaultGateways=@($routes|Where-Object{$_.InterfaceIndex -eq $i}|ForEach-Object{[string]$_.NextHop});' +
     "dhcp=[bool](@($dh|Where-Object{$_.InterfaceIndex -eq $i -and [string]$_.Dhcp -eq 'Enabled'}).Count -gt 0);" +
     'addresses=@($addrs|Where-Object{$_.InterfaceIndex -eq $i}|ForEach-Object{' +
     '[pscustomobject]@{ip=[string]$_.IPAddress;prefixLength=[int]$_.PrefixLength;state=[int]$_.AddressState}})}})',
@@ -100,6 +101,10 @@ function parseAdapter(raw: unknown): NetAdapter | null {
   if (mac === null || typeof index !== 'number' || !Number.isInteger(index) || index < 0)
     return null;
   const mediaType = typeof raw.mediaType === 'string' ? raw.mediaType.trim() : '';
+  // NextHop rute default (keputusan 35); satu nilai dari ConvertTo-Json bisa berupa string tunggal. Entri rusak dibuang.
+  const gateways = asArray(raw.defaultGateways).filter(
+    (value): value is string => typeof value === 'string' && isIpv4(value),
+  );
   return {
     mac,
     name: typeof raw.name === 'string' ? raw.name : '',
@@ -107,7 +112,8 @@ function parseAdapter(raw: unknown): NetAdapter | null {
     status: statusOf(raw.status),
     hardware: raw.hardware === true,
     wired: raw.wired === true || mediaType === '802.3',
-    carriesDefaultRoute: raw.carriesDefaultRoute === true,
+    carriesDefaultRoute: raw.carriesDefaultRoute === true || gateways.length > 0,
+    defaultGateways: gateways,
     // Status DHCP yang hilang atau tak terbaca dianggap mati (pilihan perancang (k)).
     dhcp: raw.dhcp === true || raw.dhcp === 'Enabled' || raw.dhcp === 1,
     addresses: asArray(raw.addresses)
