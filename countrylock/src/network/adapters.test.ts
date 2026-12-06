@@ -82,7 +82,14 @@ describe('pickAdapter dengan router jump (keputusan 35)', () => {
   });
   test('tanpa argumen router, perilaku lama (rute default = internet) tetap', () => {
     const a = adapter({ carriesDefaultRoute: true, defaultGateways: ['10.3.1.1'] });
-    expect(pickAdapter({ adapters: [a] }, null).needsChoice).toBe(true);
+    expect(pickAdapter({ adapters: [a] }, null, null).needsChoice).toBe(true);
+  });
+
+  test('routerIp WAJIB (tanpa nilai bawaan): memanggil tanpanya gagal di typecheck', () => {
+    // Pemanggil yang lupa mengisinya tidak boleh diam-diam kembali ke definisi lama (keputusan 35).
+    // @ts-expect-error routerIp wajib
+    const r = pickAdapter({ adapters: [] }, null);
+    expect(r.adapter).toBeNull();
   });
 });
 
@@ -101,7 +108,7 @@ describe('wiredCandidates', () => {
 
 describe('pickAdapter', () => {
   test('satu kandidat bukan pembawa internet terpilih otomatis', () => {
-    const r = pickAdapter({ adapters: [adapter()] }, null);
+    const r = pickAdapter({ adapters: [adapter()] }, null, null);
     expect(r.adapter?.mac).toBe('AA-BB-CC-00-00-01');
     expect(r.needsChoice).toBe(false);
     expect(r.choices).toEqual([
@@ -113,13 +120,13 @@ describe('pickAdapter', () => {
     const snap = {
       adapters: [adapter(), adapter({ mac: 'AA-BB-CC-00-00-02', name: 'Ethernet 2' })],
     };
-    const r = pickAdapter(snap, 'aa:bb:cc:00:00:02');
+    const r = pickAdapter(snap, 'aa:bb:cc:00:00:02', null);
     expect(r.adapter?.name).toBe('Ethernet 2');
     expect(r.needsChoice).toBe(false);
   });
 
   test('MAC tersimpan hilang jatuh ke heuristik', () => {
-    const r = pickAdapter({ adapters: [adapter()] }, 'AA-BB-CC-99-99-99');
+    const r = pickAdapter({ adapters: [adapter()] }, 'AA-BB-CC-99-99-99', null);
     expect(r.adapter?.mac).toBe('AA-BB-CC-00-00-01');
   });
 
@@ -127,7 +134,7 @@ describe('pickAdapter', () => {
     const snap = {
       adapters: [adapter(), adapter({ mac: 'AA-BB-CC-00-00-02', name: 'Ethernet 2' })],
     };
-    const r = pickAdapter(snap, null);
+    const r = pickAdapter(snap, null, null);
     expect(r.adapter).toBeNull();
     expect(r.needsChoice).toBe(true);
     expect(r.choices).toHaveLength(2);
@@ -140,18 +147,18 @@ describe('pickAdapter', () => {
         adapter({ mac: 'AA-BB-CC-00-00-02', name: 'Ethernet 2' }),
       ],
     };
-    expect(pickAdapter(snap, null).adapter?.name).toBe('Ethernet 2');
+    expect(pickAdapter(snap, null, null).adapter?.name).toBe('Ethernet 2');
   });
 
   test('hanya satu kandidat tetapi pembawa internet = needsChoice dengan carriesInternet', () => {
-    const r = pickAdapter({ adapters: [adapter({ carriesDefaultRoute: true })] }, null);
+    const r = pickAdapter({ adapters: [adapter({ carriesDefaultRoute: true })] }, null, null);
     expect(r.adapter).toBeNull();
     expect(r.needsChoice).toBe(true);
     expect(r.choices[0]?.carriesInternet).toBe(true);
   });
 
   test('tanpa kandidat', () => {
-    const r = pickAdapter({ adapters: [adapter({ wired: false })] }, null);
+    const r = pickAdapter({ adapters: [adapter({ wired: false })] }, null, null);
     expect(r).toEqual({ adapter: null, choices: [], needsChoice: false });
   });
 });

@@ -31,6 +31,12 @@ export function wiredCandidates(snapshot: NetworkSnapshot): NetAdapter[] {
  * default ke router Country Lock (yang memberi DHCP dan gateway) bukan internet. Rute default tanpa gateway yang diketahui
  * dianggap internet (konservatif), begitu pula bila router tak diketahui.
  */
+/**
+ * Penanda NextHop rute default yang TAK TERBACA di `NetAdapter.defaultGateways` (string kosong). Tak pernah sama dengan IP
+ * router jump, jadi `carriesInternet` menganggapnya internet: konservatif, sama dengan yang dilihat skrip admin.
+ */
+export const UNREADABLE_GATEWAY = '';
+
 export function carriesInternet(
   adapter: Pick<NetAdapter, 'carriesDefaultRoute' | 'defaultGateways'>,
   routerIp: string | null,
@@ -53,7 +59,7 @@ const toChoice = (a: NetAdapter, routerIp: string | null): AdapterChoice => ({
 export function pickAdapter(
   snapshot: NetworkSnapshot,
   savedMac: string | null,
-  routerIp: string | null = null,
+  routerIp: string | null,
 ): { adapter: NetAdapter | null; choices: AdapterChoice[]; needsChoice: boolean } {
   const candidates = wiredCandidates(snapshot);
   const choices = candidates.map((a) => toChoice(a, routerIp));

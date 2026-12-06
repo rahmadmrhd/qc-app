@@ -1,4 +1,10 @@
 import { readFileSync } from 'node:fs';
+import {
+  carriesInternet,
+  judgeNetwork,
+  type NetAdapter,
+  UNREADABLE_GATEWAY,
+} from '@countrylock/network';
 import { describe, expect, test } from 'vitest';
 import { parseSnapshot, READ_SCRIPT, ReadError, readNetwork } from './read';
 
@@ -80,7 +86,11 @@ describe('parseSnapshot', () => {
     // Satu NextHop dari ConvertTo-Json bisa berupa string tunggal, bukan larik.
     expect(one({ defaultGateways: '10.3.1.1' })?.defaultGateways).toEqual(['10.3.1.1']);
     // Entri rusak dibuang; bidang hilang = kosong; carriesDefaultRoute lama tetap dibaca.
+    // NextHop tak terbaca TIDAK dibuang diam-diam: ia menjadi penanda '' (tak pernah sama dengan router jump) agar adapter
+    // dianggap pembawa internet secara konservatif, sama dengan yang dilihat skrip admin.
     expect(one({ defaultGateways: ['x', null, '10.3.1.1'] })?.defaultGateways).toEqual([
+      UNREADABLE_GATEWAY,
+      UNREADABLE_GATEWAY,
       '10.3.1.1',
     ]);
     expect(one({})).toMatchObject({ defaultGateways: [], carriesDefaultRoute: false });
@@ -88,6 +98,55 @@ describe('parseSnapshot', () => {
       defaultGateways: [],
       carriesDefaultRoute: true,
     });
+  });
+
+  test('satu NextHop router jump + satu NextHop tak terbaca => carriesInternet true => verdict dhcp tanpa fix', () => {
+    const adapter = parseSnapshot(
+      JSON.stringify({
+        adapters: [
+          {
+            name: 'Ethernet',
+            mac: 'AA-BB-CC-00-00-09',
+            index: 3,
+            status: 'Up',
+            hardware: true,
+            mediaType: '802.3',
+            dhcp: true,
+            defaultGateways: ['10.3.1.1', 'bukan-ip'],
+          },
+        ],
+      }),
+    );
+    const [a] = adapter.adapters;
+    expect(a?.defaultGateways).toEqual(['10.3.1.1', UNREADABLE_GATEWAY]);
+    expect(carriesInternet(a as NetAdapter, '10.3.1.1')).toBe(true);
+    // Tanpa entri tak terbaca, router jump saja BUKAN internet (kontrol).
+    const clean = parseSnapshot(
+      JSON.stringify({
+        adapters: [
+          {
+            name: 'Ethernet',
+            mac: 'AA-BB-CC-00-00-09',
+            index: 3,
+            status: 'Up',
+            hardware: true,
+            mediaType: '802.3',
+            dhcp: true,
+            defaultGateways: ['10.3.1.1'],
+          },
+        ],
+      }),
+    );
+    expect(carriesInternet(clean.adapters[0] as NetAdapter, '10.3.1.1')).toBe(false);
+    const verdict = judgeNetwork({
+      snapshot: adapter,
+      expected: { computerIp: '10.3.1.50', prefixLength: 24, routerIp: '10.3.1.1' },
+      savedMac: 'AA-BB-CC-00-00-09',
+      pending: false,
+      readFailed: false,
+    });
+    expect(verdict.kind).toBe('dhcp');
+    expect(verdict.fix).toBeNull();
   });
 
   test('skrip baca memuat NextHop rute default per adapter', () => {

@@ -10,6 +10,7 @@ import type {
   NetAddress,
   NetworkSnapshot,
 } from '@countrylock/network';
+import { UNREADABLE_GATEWAY } from '@countrylock/network';
 import { defaultRunner, MODULE_PRELUDE, type PowerShellRunner } from './powershell';
 
 export class ReadError extends Error {
@@ -102,8 +103,10 @@ function parseAdapter(raw: unknown): NetAdapter | null {
     return null;
   const mediaType = typeof raw.mediaType === 'string' ? raw.mediaType.trim() : '';
   // NextHop rute default (keputusan 35); satu nilai dari ConvertTo-Json bisa berupa string tunggal. Entri rusak dibuang.
-  const gateways = asArray(raw.defaultGateways).filter(
-    (value): value is string => typeof value === 'string' && isIpv4(value),
+  // NextHop yang tak terbaca TIDAK dibuang: ia menjadi penanda `UNREADABLE_GATEWAY` agar adapter dianggap pembawa internet
+  // (konservatif), sama dengan yang dilihat skrip admin yang membandingkan setiap NextHop dengan router jump.
+  const gateways = asArray(raw.defaultGateways).map((value) =>
+    typeof value === 'string' && isIpv4(value) ? value : UNREADABLE_GATEWAY,
   );
   return {
     mac,

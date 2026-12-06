@@ -22,7 +22,10 @@ export interface NetAdapter {
   wired: boolean;
   /** Ada rute default (0.0.0.0/0) di adapter ini. */
   carriesDefaultRoute: boolean;
-  /** NextHop semua rute default adapter ini (kosong = tak ada, atau tak diketahui bila `carriesDefaultRoute`). */
+  /**
+   * NextHop semua rute default adapter ini (kosong = tak ada, atau tak diketahui bila `carriesDefaultRoute`). NextHop yang
+   * tak terbaca berupa string kosong (`UNREADABLE_GATEWAY`), bukan dibuang: dianggap bukan router jump.
+   */
   defaultGateways: string[];
   /** Adapter memakai DHCP untuk IPv4. Status yang tak terbaca dianggap `false` (pilihan perancang (k)). */
   dhcp: boolean;
