@@ -318,12 +318,13 @@ Jangan menandai hasil sebelum diuji di komputer Windows nyata dengan router uji 
 | N2 | Ubah sandi router di pengaturan menjadi salah, lalu "Periksa lagi" | Pesan "Kredensial router ditolak"; tidak ada sandi yang tampil | |
 | N3 | Cabut kabel Ethernet komputer, lalu "Periksa lagi" | Kartu menunggu jaringan ("Menunggu jaringan komputer") tanpa mencoba menghubungi router | |
 | N4 | Matikan layanan `www` di router, lalu tunggu sekitar 65 detik | Kartu menyatakan REST mati (`rest-off`) setelah sekitar 65 detik, bukan langsung | |
-| N5 | Pindahkan router ke IP lain (bukan `router.ip` bundel), lalu periksa | Kartu menyatakan router ditemukan di alamat lain dan menyebut alamatnya (`found-elsewhere`) | |
+| N5 | Pindahkan router ke IP lain (bukan `router.ip` bundel), lalu periksa | Kartu menyatakan "Perangkat MikroTik terdengar di <alamat> (<identitas>), tetapi tidak ada yang beralamat <router.ip>." (`found-elsewhere`), tanpa menyebutnya router kita | |
 | N6 | Matikan router, lalu periksa | Kartu menyatakan `not-found` dan menyebut kabel, daya, Windows Firewall, dan UDP 5678 | |
 | N7 | Jalankan build kemas. Periksa pertama kali pencarian MNDP | Dialog Windows Firewall muncul; setelah diizinkan (Private), MNDP tetap terdengar dan router ditemukan | |
-| N8 | Mulai inject tunggal, lalu buka halaman Country Lock | Kartu Router tidak memeriksa otomatis selama inject berjalan; inject tidak ditahan oleh kartu | |
+| N8 | Mulai inject tunggal, lalu buka halaman Country Lock | Kartu Router tidak memeriksa selama inject berjalan (tombol "Periksa lagi" nonaktif, tampil "Pemeriksaan ditunda selama inject berjalan."); inject tidak ditahan oleh kartu; sesudah inject selesai pemeriksaan jalan lagi | |
 | N9 | Sembunyikan jendela ke tray | Tidak ada pemeriksaan maupun soket MNDP yang dibuka selama jendela tersembunyi | |
 | N10 | Selama semua skenario di atas, periksa DevTools (Network), log proses utama, dan galat yang tampil | Sandi router tidak tampil di mana pun; log proses utama bersih dari sandi | |
+| N11 | Buka Winbox (atau program lain yang memegang UDP 5678), lalu cabut kabel/matikan `www` router agar REST tak terjangkau, dan tekan "Periksa lagi" | Kartu menyatakan `not-found` dengan petunjuk bahwa pendengar MNDP tak bisa dibuka (port UDP 5678 mungkin dipakai program lain atau diblokir Windows Firewall). Tutup Winbox lalu tekan "Periksa lagi": pencarian berjalan normal | |
 
 ## Pengisian hasil
 

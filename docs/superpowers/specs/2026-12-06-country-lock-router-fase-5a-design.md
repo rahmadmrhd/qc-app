@@ -84,7 +84,7 @@ Router jump                         [ Periksa lagi ]
 ● Terhubung · RouterOS 7.22.2 · RB850Gx2 · "Country Lock - 03"
 Penanda sinkron: belum ada (router baru)
 ```
-Keadaan lain memakai kalimat dari penilai: "Mencari router di jaringan…", "Router ditemukan di 192.168.88.7, bukan di 192.168.88.2", "Kredensial router ditolak. Lihat label pada perangkat", "RouterOS bukan v7", "Menunggu jaringan komputer".
+Keadaan lain memakai kalimat dari penilai: "Mencari router di jaringan…", "Perangkat MikroTik terdengar di 192.168.88.7 (Router B), tetapi tidak ada yang beralamat 192.168.88.2." (wording netral, disetujui pemilik 2026-12-06; menggantikan "Router ditemukan di ..., bukan di ..." yang menyiratkan perangkat itu router kita), "Kredensial router ditolak. Lihat label pada perangkat", "RouterOS bukan v7", "Menunggu jaringan komputer".
 
 ### 5.5 Keamanan
 
@@ -110,6 +110,9 @@ Spek induk: §9 butir 38-41 (keputusan di bawah), §7 butir 5 (dipecah 5a-5c), �
 - **[Spike] Windows Firewall dan MNDP di Electron yang dikemas.** Spike memakai `bun.exe`; aplikasi kemas bisa memicu dialog Windows Firewall pada bind pertama, dan profil jaringan Public memblokir UDP masuk diam-diam (hasil: `not-found` palsu). Pesan `not-found` menyebut firewall. Aturan firewall dari installer (NSIS) tidak dibangun di 5a.
 - **[Spike] `flagged` dan device-mode pada router lain** (hanya satu router uji, mode `advanced`). Nilai selain `advanced` belum pernah terlihat.
 - Sandi router terkirim polos ke pemegang `router.ip` (lihat 5.5); diterima untuk segmen terisolasi.
+- **Node `fetch` dan proksi lingkungan.** Pada Node 24, `fetch` menghormati `HTTP_PROXY`/`HTTPS_PROXY` bila `NODE_USE_ENV_PROXY` diset, sehingga kredensial Basic router terkirim ke proksi itu. Tidak dimitigasi di 5a; operator tidak boleh mengaktifkan `NODE_USE_ENV_PROXY` di komputer yang menjalankan aplikasi.
+- **Winbox (atau program lain) dapat memegang UDP 5678.** Bind pendengar MNDP gagal, hasilnya `not-found` dengan petunjuk "port UDP 5678 mungkin dipakai program lain"; operator menutup program itu lalu menekan "Periksa lagi".
+- **Filter sumber MNDP (keputusan pemilik 2026-12-06).** Paket yang alamat pengirim UDP-nya berbeda dari IPv4 di TLV-nya dibuang (router asli selalu cocok; terukur 192.168.88.2). Paket tanpa IPv4 juga dibuang.
 - Router berjalan RouterOS 7 tetapi `www` bukan di port 80 (diubah): terbaca sebagai `rest-off` atau `unavailable`; port tidak dapat diatur di 5a.
 
 ## 9. Keputusan (dicatat juga di spek induk §9 butir 38-41)
