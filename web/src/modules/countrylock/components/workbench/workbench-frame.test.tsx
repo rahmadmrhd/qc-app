@@ -1,0 +1,156 @@
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { beforeEach, expect, test, vi } from 'vitest';
+import { DEFAULT_LAYOUT, type LayoutPrefs } from '../../lib/layout-prefs';
+import type { WorkbenchLayout } from '../../use-workbench-layout';
+import { WorkbenchFrame, type WorkbenchFrameProps } from './workbench-frame';
+
+beforeEach(() => localStorage.clear());
+
+function layoutOf(patch: Partial<LayoutPrefs> = {}): WorkbenchLayout {
+  return {
+    prefs: { ...DEFAULT_LAYOUT, sizes: { ...DEFAULT_LAYOUT.sizes }, ...patch },
+    applyPreset: vi.fn(),
+    setFlag: vi.fn(),
+    setSizes: vi.fn(),
+    setBottomTab: vi.fn(),
+    reset: vi.fn(),
+  };
+}
+
+function frame(patch: Partial<WorkbenchFrameProps> = {}) {
+  const props: WorkbenchFrameProps = {
+    layout: layoutOf(),
+    panelOpenMobile: false,
+    onPanelOpenMobileChange: vi.fn(),
+    controls: <div>isi kontrol</div>,
+    editor: <div>isi editor</div>,
+    bottom: <div>isi bawah</div>,
+    status: <div>isi status</div>,
+    multi: false,
+    onDraggingChange: vi.fn(),
+    range: 'wide',
+    ...patch,
+  };
+  return { props, ...render(<WorkbenchFrame {...props} />) };
+}
+
+const slot = (name: string) => document.querySelector(`[data-slot="${name}"]`);
+
+test('rentang wide: panel kontrol, editor, panel bawah, dan status semuanya dirender', () => {
+  frame();
+  expect(slot('workbench')).toHaveAttribute('data-range', 'wide');
+  expect(within(slot('workbench-panel') as HTMLElement).getByText('isi kontrol')).toBeVisible();
+  expect(within(slot('workbench-editor') as HTMLElement).getByText('isi editor')).toBeVisible();
+  expect(within(slot('workbench-bottom') as HTMLElement).getByText('isi bawah')).toBeVisible();
+  expect(within(slot('workbench-status') as HTMLElement).getByText('isi status')).toBeVisible();
+});
+
+test('showPanel=false tidak merender panel kontrol', () => {
+  frame({ layout: layoutOf({ showPanel: false }) });
+  expect(slot('workbench-panel')).toBeNull();
+  expect(screen.queryByText('isi kontrol')).not.toBeInTheDocument();
+  expect(screen.getByText('isi editor')).toBeInTheDocument();
+});
+
+test('showBottom=false tanpa panel bawah dan tanpa pembatas horizontal', () => {
+  frame({ layout: layoutOf({ showBottom: false }) });
+  expect(slot('workbench-bottom')).toBeNull();
+  expect(screen.queryByText('isi bawah')).not.toBeInTheDocument();
+  const sashes = [...document.querySelectorAll('[data-slot="workbench-sash"]')];
+  expect(sashes.some((s) => s.getAttribute('aria-orientation') === 'horizontal')).toBe(false);
+});
+
+test('showStatus=false tanpa bilah status', () => {
+  frame({ layout: layoutOf({ showStatus: false }) });
+  expect(slot('workbench-status')).toBeNull();
+});
+
+test('pembatas punya role separator dan dapat difokus', () => {
+  frame();
+  const sashes = [...document.querySelectorAll<HTMLElement>('[data-slot="workbench-sash"]')];
+  expect(sashes).toHaveLength(2);
+  for (const sash of sashes) {
+    expect(sash).toHaveAttribute('role', 'separator');
+    expect(sash.tabIndex).toBeGreaterThanOrEqual(0);
+    expect(sash).toHaveAttribute('aria-label');
+  }
+  expect(screen.getByRole('separator', { name: 'Ubah lebar panel kontrol' })).toBeInTheDocument();
+  expect(screen.getByRole('separator', { name: 'Ubah tinggi panel bawah' })).toBeInTheDocument();
+});
+
+test('rentang mid: panel kontrol hanya melayang bila panelOpenMobile, dengan penutup latar', async () => {
+  const { rerender, props } = frame({ range: 'mid' });
+  expect(slot('workbench-panel')).toBeNull();
+  expect(slot('workbench-scrim')).toBeNull();
+  rerender(<WorkbenchFrame {...props} panelOpenMobile />);
+  const panel = slot('workbench-panel') as HTMLElement;
+  expect(panel).toHaveAttribute('data-floating');
+  expect(within(panel).getByText('isi kontrol')).toBeInTheDocument();
+  await userEvent.click(slot('workbench-scrim') as HTMLElement);
+  expect(props.onPanelOpenMobileChange).toHaveBeenCalledWith(false);
+});
+
+test('panel melayang tertutup dengan Escape', async () => {
+  const { props } = frame({ range: 'mid', panelOpenMobile: true });
+  await userEvent.keyboard('{Escape}');
+  expect(props.onPanelOpenMobileChange).toHaveBeenCalledWith(false);
+});
+
+test('rentang mid/small tidak merender panel kontrol sejajar walau showPanel menyala', () => {
+  frame({ range: 'small' });
+  expect(slot('workbench-panel')).toBeNull();
+  expect(screen.getByText('isi editor')).toBeInTheDocument();
+});
+
+test('rentang small + multi: bar tab Perangkat | Penampil bergantian, keduanya tetap terpasang', async () => {
+  frame({
+    range: 'small',
+    multi: true,
+    editorLeft: <div>tabel perangkat</div>,
+  });
+  const tablist = screen.getByRole('tablist', { name: 'Isi editor' });
+  const tabs = within(tablist).getAllByRole('tab');
+  expect(tabs.map((tab) => tab.textContent)).toEqual(['Perangkat', 'Penampil']);
+  expect(tabs[0]).toHaveAttribute('aria-selected', 'true');
+  expect(screen.getByText('tabel perangkat')).toBeVisible();
+  expect(screen.getByText('isi editor')).toBeInTheDocument();
+  expect(screen.getByText('isi editor').parentElement).toHaveClass('hidden');
+  await userEvent.click(tabs[1] as HTMLElement);
+  expect(tabs[1]).toHaveAttribute('aria-selected', 'true');
+  expect(screen.getByText('tabel perangkat').parentElement).toHaveClass('hidden');
+  expect(screen.getByText('isi editor').parentElement).not.toHaveClass('hidden');
+});
+
+test('rentang lebar (wide) dengan multi tidak membuat bar tab dan mengabaikan editorLeft', () => {
+  frame({ range: 'wide', multi: true, editorLeft: <div>tabel perangkat</div> });
+  expect(screen.queryByRole('tablist', { name: 'Isi editor' })).not.toBeInTheDocument();
+  expect(screen.queryByText('tabel perangkat')).not.toBeInTheDocument();
+});
+
+test('onDraggingChange(true) saat pembatas aktif diseret dan (false) saat dilepas', async () => {
+  const { props } = frame();
+  const sash = screen.getByRole('separator', { name: 'Ubah lebar panel kontrol' });
+  act(() => sash.setAttribute('data-separator', 'active'));
+  await vi.waitFor(() => expect(props.onDraggingChange).toHaveBeenCalledWith(true));
+  act(() => sash.setAttribute('data-separator', 'inactive'));
+  await vi.waitFor(() => expect(props.onDraggingChange).toHaveBeenLastCalledWith(false));
+  expect(props.onDraggingChange).toHaveBeenCalledTimes(2);
+});
+
+test('dilepas saat seret berlangsung melaporkan selesai (penampil tak tertinggal tersembunyi)', async () => {
+  const { props, unmount } = frame();
+  const sash = screen.getByRole('separator', { name: 'Ubah lebar panel kontrol' });
+  act(() => sash.setAttribute('data-separator', 'active'));
+  await vi.waitFor(() => expect(props.onDraggingChange).toHaveBeenCalledWith(true));
+  unmount();
+  expect(props.onDraggingChange).toHaveBeenLastCalledWith(false);
+});
+
+test('klik dua kali pembatas mengembalikan ukuran bawaan ke layout', () => {
+  const { props } = frame({ layout: layoutOf({ sizes: { panel: 420, bottom: 300, multi: 0.5 } }) });
+  fireEvent.doubleClick(screen.getByRole('separator', { name: 'Ubah lebar panel kontrol' }));
+  expect(props.layout.setSizes).toHaveBeenCalledWith({ panel: 300 });
+  fireEvent.doubleClick(screen.getByRole('separator', { name: 'Ubah tinggi panel bawah' }));
+  expect(props.layout.setSizes).toHaveBeenCalledWith({ bottom: 230 });
+});
