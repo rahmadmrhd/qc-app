@@ -11,7 +11,7 @@ import { Ban, Check, CircleCheck, CircleX, Loader2 } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { Button } from '@/components/ui/button';
 import { formatStamp } from '@/lib/format-stamp';
-import type { InjectLastResult } from '../../use-country-lock';
+import type { InjectLastResult, InjectProgress } from '../../use-country-lock';
 
 type RunningStage = Exclude<InjectProgressDto['stage'], 'completed' | 'failed' | 'cancelled'>;
 
@@ -102,13 +102,16 @@ const MULTI_COUNT_LABELS: readonly [keyof MultiCounts, string][] = [
 
 export function ResultPanel(p: {
   mode: 'single' | 'multi';
-  progress: InjectProgressDto | null;
+  progress: InjectProgress | null;
   last: InjectLastResult | null;
   counts?: MultiCounts;
   message?: string;
   onCancel: () => void;
 }) {
-  const running = p.progress !== null;
+  // `progress` TETAP terisi (bukan `null`) pada hasil akhir (lihat `use-country-lock.ts`: sukses ditahan sampai
+  // auto-close 1 dtk, gagal/dibatalkan tidak pernah auto-close) — stepper hanya untuk SELAMA berjalan
+  // (`progress.running`), bukan untuk sekadar `progress !== null`, kalau tidak hasil akhir tak pernah tampil.
+  const running = p.progress?.running ?? false;
   const status = p.last ? OUTCOME_STATUS[p.last.outcome] : null;
   const needsRecheck = p.last?.outcome === 'failed' && p.last.info !== undefined;
 

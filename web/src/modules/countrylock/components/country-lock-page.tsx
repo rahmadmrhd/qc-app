@@ -1,8 +1,17 @@
+// Halaman Country Lock: ruang kerja gaya editor (Task 9, menggantikan dua-kolom lama `WorkbenchLayout`). Dipasang
+// hanya bila jembatan desktop tersedia (route `web/src/routes/country-lock.tsx` menampilkan `OpenInDesktop` di
+// peramban). TANPA `HeadroomBar`: judul "Country Lock" ada di breadcrumb/header web (route/AppShell), bukan di sini.
+// Kontrol ruang kerja (saklar mode, menu Layout, palet perintah) dititipkan ke navbar lewat `HeaderSlot`.
+
 import type { DeviceWebTarget, QcBridge } from '@countrylock/bridge-contract';
 import { bundleBlockerOf } from '@countrylock/bundle-hold';
-import { ClipboardList, RefreshCw, TriangleAlert } from 'lucide-react';
+import { canInject } from '@countrylock/session-machine';
+import { normalizeSerial } from '@shared/serials';
+import { TriangleAlert } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import { HeadroomBar, HeadroomFrame } from '@/components/page/headroom-bar';
+import { toast } from 'sonner';
+import { HeaderSlot } from '@/app/shell/header-slot';
+import { useRowSelection } from '@/components/data-table';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import {
   AlertDialog,
@@ -15,10 +24,14 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
 import { Button } from '@/components/ui/button';
-import { isAuthenticated } from '@/modules/auth/session';
+import { Checkbox } from '@/components/ui/checkbox';
+import { Label } from '@/components/ui/label';
+import { getSession, isAuthenticated } from '@/modules/auth/session';
 import { AUTO_INJECT_WARNING } from '../lib/auto-inject';
 import { bundleErrorMessage } from '../lib/bundle-messages';
 import { driversOf, firmwaresOf, profileChoices } from '../lib/bundle-profile';
+import { describeDataItemSync } from '../lib/data-item-sync';
+import { type BottomTab, DEFAULT_LAYOUT, SIZE_LIMITS } from '../lib/layout-prefs';
 import { tipeOptionsFor } from '../lib/type-firmware';
 import { useCatalog } from '../use-catalog';
 import { useCountryLock } from '../use-country-lock';
@@ -30,24 +43,59 @@ import { useMultiBrand } from '../use-multi-brand';
 import { useNetwork } from '../use-network';
 import { useRouter } from '../use-router';
 import { useViewerFold } from '../use-viewer-fold';
+import { useWorkbenchHeight } from '../use-workbench-height';
+import { useWorkbenchLayout } from '../use-workbench-layout';
 import { BundleEmptyState } from './bundle-empty-state';
 import { BundleSyncDialog } from './bundle-sync-dialog';
-import { CatalogSyncButton } from './catalog-sync-button';
 import { ConnectionCard } from './connection-card';
 import { CredentialDialog } from './credential-dialog';
-import { DeviceWebPanel } from './device-web-panel';
-import { DraftSummary } from './draft-summary';
-import { InjectProgressDialog } from './inject-progress-dialog';
-import { InjectResultCard } from './inject-result-card';
+import { type DeviceWebForcedHidden, DeviceWebPanel } from './device-web-panel';
 import { MultiPanel } from './multi-panel';
 import { RecordDialog } from './record-dialog';
 import { UpdateAppButton } from './update-app-button';
+import { BottomPanel } from './workbench/bottom-panel';
+import { CommandPalette } from './workbench/command-palette';
+import { buildCommands, type WorkbenchCommand } from './workbench/commands';
+import { ControlPanel } from './workbench/control-panel';
+import { CredentialSection } from './workbench/credential-section';
+import { deviceDataFromMulti, deviceDataFromSingle } from './workbench/device-data';
+import { DeviceDataPanel } from './workbench/device-data-panel';
+import type { DraftRow } from './workbench/draft-table';
+import { DraftTable } from './workbench/draft-table';
+import { EditorArea } from './workbench/editor-area';
+import { EmptyWorkbench } from './workbench/empty-workbench';
+import { LogPanel } from './workbench/log-panel';
+import { mergeDeviceLogs } from './workbench/merge-logs';
+import { NavControls } from './workbench/nav-controls';
+import { ResultPanel } from './workbench/result-panel';
 import { SingleDeviceForm } from './workbench/single-device-form';
-import { MonitoringList, WorkbenchLayout } from './workbench-layout';
+import { StatusBar, type StatusTone } from './workbench/status-bar';
+import { useWorkbenchRange } from './workbench/use-workbench-range';
+import { useWorkbenchShortcuts } from './workbench/use-workbench-shortcuts';
+import { WorkbenchFrame } from './workbench/workbench-frame';
 
 export { AUTO_INJECT_WARNING };
 
-/** Halaman Country Lock mode tunggal; hanya dirender bila jembatan desktop tersedia. */
+const LOCKED_MESSAGE = 'Inject sedang berjalan. Hentikan dulu sebelum ganti mode.';
+
+/** Verdict jaringan/router -> warna bilah status; disederhanakan dari `COLOR_OF` (network-card.tsx) jadi satu peta
+ *  generik yang dipakai keduanya (Task 9): 'ok' = sukses, kind yang masih memeriksa = info, kegagalan tegas =
+ *  destructive, selain itu warning. Lihat catatan keputusan di laporan Task 9 ke koordinator. */
+function toneOfKind(kind: string): StatusTone {
+  if (kind === 'ok') return 'success';
+  if (
+    kind === 'checking' ||
+    kind === 'no-bundle' ||
+    kind === 'waiting-network' ||
+    kind === 'searching'
+  ) {
+    return 'info';
+  }
+  if (kind === 'conflict' || kind === 'auth-failed') return 'destructive';
+  return 'warning';
+}
+
+/** Halaman Country Lock mode tunggal/Multi; hanya dirender bila jembatan desktop tersedia. */
 export function CountryLockPage({
   bridge,
   canRecord = false,
@@ -56,18 +104,17 @@ export function CountryLockPage({
   bridge: QcBridge;
   /**
    * Boleh mencatat Serial Number di halaman ini: data pengguna termuat (di dalam AppShell) dan izin `serial: edit`.
-   * Tanpa itu draft hanya tampil sebagai ringkasan hanya-baca.
+   * Tanpa itu draft hanya tampil sebagai ringkasan hanya-baca (lihat `draftNote` di bawah: alasannya membedakan
+   * belum masuk dari sudah masuk tanpa izin).
    */
   canRecord?: boolean;
-  /** Sudah masuk; hanya menentukan alasan ringkasan draft. Bawaan membaca sesi aplikasi; parameter agar tes tak bergantung sesi global. */
+  /** Dipakai hanya untuk membedakan dua alasan `draftNote` saat `!canRecord`; route tak pernah mengirimnya. */
   signedIn?: boolean;
 }) {
+  const workbenchHeight = useWorkbenchHeight();
   const draft = useDraftRows(bridge);
-  // Jaringan komputer hidup di proses utama (jembatan v14); status dibaca di sini agar gerbang inject, Auto Inject, dan
-  // tombol Mulai Multi memakai satu sumber (`held`).
   const network = useNetwork(bridge);
   const networkHold = network.status?.held ?? null;
-  // Router jump (jembatan v15, hanya-baca): kartu informasi, tidak menahan inject.
   const router = useRouter(bridge);
   const {
     state,
@@ -82,37 +129,23 @@ export function CountryLockPage({
     progress,
     lastResult,
     credentialPrompt,
+    credentialQueue,
     injectBlocker,
     actions,
   } = useCountryLock(bridge, draft, network.status);
   const [confirmAuto, setConfirmAuto] = useState(false);
   const [recordOpen, setRecordOpen] = useState(false);
   const [mode, setMode] = useState<'single' | 'multi'>('single');
-  // Multi hidup di proses utama (jembatan v9); `useMulti` tetap terpasang di semua mode agar peristiwa inject yang belum
-  // dicatat selalu sampai ke draft, juga setelah batch dihentikan.
   const multi = useMulti(bridge, draft);
   const multiRunning = multi.snapshot?.running === true;
-  // Penampil web perangkat (jembatan v16): sasaran hanya merk atau MAC; URL dan IP ditentukan proses utama.
   const deviceWeb = useDeviceWeb(bridge);
   const [viewTarget, setViewTarget] = useState<DeviceWebTarget | null>(null);
+  const [selectedMac, setSelectedMac] = useState<string | null>(null);
   const viewerFold = useViewerFold();
   const multiAvailable =
     multi.supported && bundle !== null && driversOf(bundle).includes('ubiquiti');
   const activeMode = multiAvailable ? mode : 'single';
-  // Mode berganti: penampil perangkat mode lama ditutup (proses utama juga menutupnya saat Multi mulai/berhenti).
-  const previousMode = useRef(activeMode);
-  const { close: closeViewer } = deviceWeb;
-  useEffect(() => {
-    if (previousMode.current === activeMode) return;
-    previousMode.current = activeMode;
-    setViewTarget(null);
-    closeViewer();
-  }, [activeMode, closeViewer]);
-  // Jendela dimuat ulang di tengah batch: kembali ke tampilan Multi.
-  useEffect(() => {
-    if (multiRunning) setMode('multi');
-  }, [multiRunning]);
-  // Katalog offline dibaca sekali dan dipakai dropdown Tipe, BU, dan Lokasi di form.
+  const modeLocked = multiRunning || state.injecting;
   const catalog = useCatalog(bridge);
   const multiBrand = useMultiBrand(
     bundle,
@@ -120,11 +153,8 @@ export function CountryLockPage({
     activeMode === 'multi',
   );
   const target = useInjectTarget(catalog.snapshot?.catalog ?? null, tipe?.id ?? null);
-  // Tipe hanya ada bila katalog aktif di build ini; tanpa itu Merk dan Firmware dipilih manual seperti biasa.
   const showTipe = catalog.supported && catalog.status?.state !== 'disabled';
-  // BU/Lokasi ikut katalog offline.
   const showTarget = showTipe;
-  // Semua field yang berlaku wajib terisi sebelum inject, termasuk Auto Inject (keputusan pemilik 2026-11-18).
   const missing = [
     brandId === null ? 'Merk' : null,
     showTipe && tipe === null ? 'Tipe' : null,
@@ -135,34 +165,107 @@ export function CountryLockPage({
   const formComplete = missing.length === 0;
   const { setForm } = actions;
   const { pendingTarget } = target;
-  // BU/lokasi terpilih dicatat di baris draft saat inject sukses, dan kelengkapan form menjaga inject (lewat ref di hook).
+  // BU/lokasi terpilih dicatat di baris draft saat inject sukses, dan kelengkapan form menjaga inject (lewat ref di
+  // hook): efek samping, bukan nilai turunan murni, jadi `useEffect` (seperti halaman lama), bukan `useMemo`.
   useEffect(
     () => setForm({ target: pendingTarget, complete: formComplete }),
     [setForm, pendingTarget, formComplete],
   );
 
-  function chooseMode(next: 'single' | 'multi') {
-    // Auto Inject mode tunggal tak boleh tetap menyala di balik tampilan Multi.
+  // --- Susunan ruang kerja, kredensial, dan rentang ------------------------------------------
+  const layout = useWorkbenchLayout(isAuthenticated() ? getSession().email : null);
+  const [panelOpenMobile, setPanelOpenMobile] = useState(false);
+  const [credentialsOpen, setCredentialsOpen] = useState(true);
+  const [dragging, setDragging] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  // "Perbesar panel bawah": murni UI sementara, bukan bagian `LayoutPrefs` yang diingat (tidak disimpan).
+  const [bottomMaxed, setBottomMaxed] = useState(false);
+  const [savedBottomSize, setSavedBottomSize] = useState<number | null>(null);
+  const multiSelection = useRowSelection('multi-devices');
+  const rangeRef = useRef<HTMLDivElement>(null);
+  const range = useWorkbenchRange(rangeRef);
+  const wide = range === 'wide';
+  const small = range === 'small';
+
+  function handleModeChange(next: 'single' | 'multi') {
+    if (modeLocked) {
+      toast.warning(LOCKED_MESSAGE);
+      return;
+    }
     if (next === 'multi' && state.autoInject) actions.toggleAuto(false);
     if (next === 'single') multiBrand.close();
     setMode(next);
+    setSelectedMac(null);
+    setViewTarget(null);
+    deviceWeb.close();
   }
 
   function viewSingle() {
     if (brandId === null) return;
-    const target: DeviceWebTarget = { kind: 'single', brandId };
-    setViewTarget(target);
-    // Penampil yang dilipat dibuka dulu: tanpa badan yang terlihat tak ada tempat untuk tampilannya.
+    const t: DeviceWebTarget = { kind: 'single', brandId };
+    setViewTarget(t);
     viewerFold.setOpen(true);
-    void deviceWeb.open(target);
+    void deviceWeb.open(t);
   }
 
   function viewMulti(mac: string) {
-    const target: DeviceWebTarget = { kind: 'multi', mac };
-    setViewTarget(target);
+    const t: DeviceWebTarget = { kind: 'multi', mac };
+    setViewTarget(t);
     viewerFold.setOpen(true);
-    void deviceWeb.open(target);
+    void deviceWeb.open(t);
   }
+
+  function selectMultiRow(mac: string) {
+    setSelectedMac(mac);
+    viewMulti(mac);
+  }
+
+  /** Membuka bagian "Kredensial tambahan" terfokus (Task 13): dibuka lipatannya DAN panel kontrolnya sendiri
+   *  ditampilkan bila sedang tersembunyi — tombol "Isi kredensial…" di baris Multi yang kredensialnya habis harus
+   *  benar-benar membawa operator ke sana, bukan hanya membuka lipatan di balik panel yang tak terlihat.
+   *  Jembatan TANPA kolam kredensial (Task 15; `credentialQueue.supported === false`) tak punya bagian "Kredensial
+   *  tambahan" yang berguna (hanya catatan "perlu pembaruan aplikasi") — tombol "Kredensial" pada mode Tunggal harus
+   *  tetap membuka dialog kredensial LAMA (`actions.openCredentials`, lihat `use-country-lock.ts`), satu-satunya
+   *  jalan operator mengubah kredensial di jembatan lama (sebelumnya regresi: tombol itu hanya membuka bagian yang
+   *  tak berguna, operator tak dapat lagi mengisi kredensial sama sekali). */
+  function openCredentials() {
+    if (!credentialQueue.supported) {
+      actions.openCredentials();
+      return;
+    }
+    setCredentialsOpen(true);
+    if (wide) {
+      if (!layout.prefs.showPanel) layout.setFlag('showPanel', true);
+    } else {
+      setPanelOpenMobile(true);
+    }
+  }
+
+  function toggleBottomMax() {
+    if (bottomMaxed) {
+      layout.setSizes({ bottom: savedBottomSize ?? DEFAULT_LAYOUT.sizes.bottom });
+      setBottomMaxed(false);
+    } else {
+      setSavedBottomSize(layout.prefs.sizes.bottom);
+      layout.setSizes({ bottom: SIZE_LIMITS.bottom.max });
+      setBottomMaxed(true);
+    }
+  }
+
+  useWorkbenchShortcuts(
+    {
+      palette: () => setPaletteOpen(true),
+      bottom: () => layout.setFlag('showBottom', !layout.prefs.showBottom),
+      bottomMax: toggleBottomMax,
+      panel: () => layout.setFlag('showPanel', !layout.prefs.showPanel),
+      mode: () => handleModeChange(activeMode === 'single' ? 'multi' : 'single'),
+      inject: () => {
+        if (activeMode === 'single') actions.inject();
+        else multi.actions.injectAll();
+      },
+    },
+    !paletteOpen,
+  );
 
   if (loading) {
     return <p className="p-4 text-sm text-muted-foreground">Memuat bundel Country Lock...</p>;
@@ -172,13 +275,11 @@ export function CountryLockPage({
   const missingDeviceIp = profile !== null && deviceIp === '';
   const syncError = bundleStatus && bundle ? bundleErrorMessage(bundleStatus) : null;
   const catalogItems = catalog.snapshot?.catalog.items ?? [];
-  // Pilihan Merk = Merk yang punya profil di bundel; Tipe dan Firmware mengikuti Merk terpilih.
   const brandChoices = profileChoices(bundle, catalogItems);
   const tipeItems = tipeOptionsFor(catalogItems, profile);
   const firmwareChoices = profile ? firmwaresOf(bundle, profile.driver, profile.brandId) : [];
   const catalogReady = catalog.snapshot !== null;
   const activeMac = viewTarget?.kind === 'multi' ? viewTarget.mac : null;
-  // Inject berjalan pada perangkat yang dilihat: tunggal = inject tunggal berjalan, Multi = baris itu sedang inject.
   const viewerBlocked =
     activeMode === 'single'
       ? state.injecting
@@ -186,20 +287,48 @@ export function CountryLockPage({
         multi.snapshot?.devices.some(
           (device) => device.mac === activeMac && device.status === 'injecting',
         ) === true;
+  const panelOverlayOpen = !wide && panelOpenMobile;
+  const forcedHidden: DeviceWebForcedHidden | undefined = dragging
+    ? 'drag'
+    : panelOverlayOpen
+      ? 'panel-overlay'
+      : !layout.prefs.showWeb
+        ? 'web-off'
+        : undefined;
   const viewerPanel = deviceWeb.supported ? (
     <DeviceWebPanel
       device={deviceWeb}
       fold={viewerFold}
       blocked={viewerBlocked}
       activeMac={activeMac}
+      forcedHidden={forcedHidden}
       onOpenInBrowser={(mac) => void multi.actions.openWeb(mac)}
       onRetry={() => viewTarget && void deviceWeb.open(viewTarget)}
     />
   ) : null;
 
-  const connectionCard = <ConnectionCard network={network} router={router} />;
+  // Potongan markup Multi (fungsi biasa, bukan JSX: lihat komentar `multi-panel.tsx`); hanya dihitung bila mode Multi
+  // AKTIF dan bundel sudah ada (`MultiPanel` mewajibkan `BundleDto`, bukan `null`), jadi TypeScript yang menyempitkan
+  // tipenya — tanpa cast `as never`.
+  const multiParts =
+    activeMode === 'multi' && bundle !== null
+      ? MultiPanel({
+          bundle,
+          catalog: catalog.snapshot?.catalog ?? null,
+          multi,
+          merk: multiBrand,
+          injectBlocker:
+            draft.status === 'loading'
+              ? (bundleBlockerOf(bundleStatus) ?? networkHold)
+              : injectBlocker,
+          startHeld: bundleBlockerOf(bundleStatus) !== null || networkHold !== null,
+          selectedMac,
+          onSelectRow: selectMultiRow,
+          selection: multiSelection,
+          onOpenCredentials: openCredentials,
+        })
+      : null;
 
-  // Kartu pilihan perangkat mode tunggal (kolom kontrol); isinya diekstrak ke `SingleDeviceForm` (Task 5), perilaku sama.
   const deviceCard = (
     <SingleDeviceForm
       state={state}
@@ -228,190 +357,303 @@ export function CountryLockPage({
         if (brandId) actions.select(brandId, code);
       }}
       onToggleAutoInject={(checked) => {
-        // Konfirmasi hanya saat dinyalakan; mematikan tanpa konfirmasi.
         if (checked) setConfirmAuto(true);
         else actions.toggleAuto(false);
       }}
       onInject={actions.inject}
-      onOpenCredentials={actions.openCredentials}
+      onOpenCredentials={openCredentials}
       onViewSingle={viewSingle}
+      // Auto Inject + Inject pindah ke footer panel kontrol (selalu terlihat, sejajar dengan Inject All Multi):
+      // tanpa ini kartu dan footer akan menampilkan DUA tombol "Inject" sekaligus.
+      hideInjectRow
     />
   );
 
-  // Ringkasan draft (kolom pemantauan), sama di kedua mode.
-  const draftSummary =
-    draft.status === 'loading' ? (
-      <p className="text-sm text-muted-foreground">Memuat draft...</p>
-    ) : draft.status === 'error' ? null : (
-      <DraftSummary
-        rows={draft.rows}
-        note={
-          canRecord
-            ? 'Belum diunggah ke Daftar Serial Number. Hasil inject disimpan di komputer ini.'
-            : `${
-                signedIn
-                  ? 'Akun ini tidak punya izin mencatat Serial Number'
-                  : 'Masuk dulu untuk mencatat ke Daftar Serial Number'
-              }. Hasil inject disimpan di komputer ini.`
-        }
-        action={
-          canRecord ? (
-            <Button type="button" onClick={() => setRecordOpen(true)}>
-              <ClipboardList />
-              Catat Serial Number
-            </Button>
-          ) : null
-        }
-      />
+  // --- Panel kontrol --------------------------------------------------------------------------
+  const footer =
+    activeMode === 'single' ? (
+      <div className="flex flex-wrap items-center gap-4">
+        <div className="flex items-center gap-2">
+          <Checkbox
+            id="country-lock-auto"
+            checked={state.autoInject}
+            onCheckedChange={(checked) => {
+              if (checked === true) setConfirmAuto(true);
+              else actions.toggleAuto(false);
+            }}
+          />
+          <Label htmlFor="country-lock-auto">Auto Inject</Label>
+        </div>
+        <Button
+          type="button"
+          onClick={actions.inject}
+          disabled={!canInject(state) || !formComplete || injectBlocker !== null}
+        >
+          Inject
+        </Button>
+      </div>
+    ) : (
+      (multiParts?.footer ?? null)
     );
 
+  const controlPanel = bundle ? (
+    <ControlPanel
+      sections={{
+        connection: <ConnectionCard network={network} router={router} />,
+        target: activeMode === 'single' ? deviceCard : (multiParts?.target ?? null),
+        targetTitle: activeMode === 'single' ? 'Perangkat target' : 'Konfigurasi batch',
+        credentials: (
+          <CredentialSection
+            rows={credentialQueue.rows}
+            supported={credentialQueue.supported}
+            onAdd={(c) =>
+              void credentialQueue.add(c).catch((cause: unknown) => {
+                toast.error(cause instanceof Error ? cause.message : 'Gagal menambah kredensial.');
+              })
+            }
+            onUpdate={(id, c) =>
+              void credentialQueue.update(id, c).catch((cause: unknown) => {
+                toast.error(cause instanceof Error ? cause.message : 'Gagal menyimpan kredensial.');
+              })
+            }
+            onRemove={(id) =>
+              void credentialQueue.remove(id).catch((cause: unknown) => {
+                toast.error(cause instanceof Error ? cause.message : 'Gagal menghapus kredensial.');
+              })
+            }
+            open={credentialsOpen}
+            onToggle={() => setCredentialsOpen((o) => !o)}
+          />
+        ),
+      }}
+      footer={footer}
+      onHide={() => layout.setFlag('showPanel', false)}
+    />
+  ) : null;
+
+  // --- Editor (penampil/tabel) -----------------------------------------------------------------
+  const showPanelButton = wide ? !layout.prefs.showPanel : !panelOpenMobile;
+  const onShowPanel = () => (wide ? layout.setFlag('showPanel', true) : setPanelOpenMobile(true));
+
+  const editor = (
+    <EditorArea
+      multi={activeMode === 'multi' && !small}
+      showPanelButton={showPanelButton}
+      onShowPanel={onShowPanel}
+      showWeb={layout.prefs.showWeb}
+      onToggleWeb={() => layout.setFlag('showWeb', !layout.prefs.showWeb)}
+      selected={activeMode === 'multi' && !small ? multiParts?.selected : undefined}
+      deviceTable={activeMode === 'multi' && !small ? multiParts?.deviceTable : undefined}
+      web={viewerPanel}
+    />
+  );
+  const editorLeft = activeMode === 'multi' ? multiParts?.deviceTable : undefined;
+
+  // --- Panel bawah -------------------------------------------------------------------------------
+  const selectedMultiDevice =
+    activeMode === 'multi' && selectedMac !== null
+      ? (multi.snapshot?.devices.find((d) => d.mac === selectedMac) ?? null)
+      : null;
+  const resultNode =
+    activeMode === 'single' ? (
+      <ResultPanel mode="single" progress={progress} last={lastResult} onCancel={actions.cancel} />
+    ) : (
+      <ResultPanel
+        mode="multi"
+        progress={null}
+        last={null}
+        counts={multi.snapshot?.counts}
+        message={multi.snapshot?.message}
+        onCancel={() => multi.actions.cancelAll()}
+      />
+    );
+  const logLines =
+    activeMode === 'single'
+      ? log.map((text) => ({ time: '', source: deviceIp, text }))
+      : mergeDeviceLogs(multi.snapshot?.devices ?? []);
+  const draftRows: DraftRow[] = draft.rows.map((row) => ({
+    id: row.clientId,
+    serial: row.serial,
+    type: row.itemLabel,
+    bu: row.buLabel,
+    location: row.locationLabel,
+    source: row.source === 'countrylock' ? 'Country Lock' : 'Manual',
+    needsRecheck: draft.needsRecheck.has(normalizeSerial(row.serial)),
+  }));
+  // Alasan ditampilkan HANYA saat `!canRecord` (lihat `DraftTable`): membedakan belum masuk dari sudah masuk tanpa
+  // izin `serial: edit` (regresi yang ditemukan dan diperbaiki saat menulis ulang `country-lock-page.test.tsx`;
+  // `DraftSummary` lama di HEAD punya teks yang sama, lihat `git show HEAD:.../draft-summary.tsx`).
+  const draftNote = canRecord
+    ? 'Belum diunggah ke Daftar Serial Number. Hasil inject disimpan di komputer ini.'
+    : `${
+        signedIn
+          ? 'Akun ini tidak punya izin mencatat Serial Number'
+          : 'Masuk dulu untuk mencatat ke Daftar Serial Number'
+      }. Hasil inject disimpan di komputer ini.`;
+  const singleInDraft =
+    state.serial !== '' &&
+    draft.rows.some((row) => normalizeSerial(row.serial) === normalizeSerial(state.serial));
+  const dataRows =
+    activeMode === 'single'
+      ? deviceDataFromSingle(info, lastResult, deviceIp, singleInDraft)
+      : selectedMultiDevice
+        ? deviceDataFromMulti({
+            mac: selectedMultiDevice.mac,
+            ip: selectedMultiDevice.ip,
+            model: selectedMultiDevice.model,
+            serial: selectedMultiDevice.serial,
+            status: '',
+            credentialsExhausted: selectedMultiDevice.credentialsExhausted,
+          })
+        : [];
+
+  const bottomPanel = (
+    <BottomPanel
+      tab={layout.prefs.bottomTab}
+      onTab={(tab: BottomTab) => layout.setBottomTab(tab)}
+      counts={{ log: logLines.length, draft: draftRows.length }}
+      maximized={bottomMaxed}
+      onToggleMax={toggleBottomMax}
+      onClose={() => layout.setFlag('showBottom', false)}
+      result={resultNode}
+      log={<LogPanel lines={logLines} />}
+      draft={
+        <DraftTable
+          rows={draftRows}
+          canRecord={canRecord}
+          note={draftNote}
+          onRecord={() => setRecordOpen(true)}
+        />
+      }
+      data={<DeviceDataPanel rows={dataRows} />}
+    />
+  );
+
+  // --- Bilah status --------------------------------------------------------------------------
+  const dataItemSync = catalog.status ? describeDataItemSync(catalog.status) : null;
+  function statusItem(id: string) {
+    if (id === 'multi') {
+      layout.setBottomTab('data');
+      if (!layout.prefs.showBottom) layout.setFlag('showBottom', true);
+      return;
+    }
+    if (wide) {
+      if (!layout.prefs.showPanel) layout.setFlag('showPanel', true);
+    } else {
+      setPanelOpenMobile(true);
+    }
+  }
+  const statusBar = (
+    <StatusBar
+      network={{
+        tone: !network.supported
+          ? 'info'
+          : network.status
+            ? toneOfKind(network.status.verdict.kind)
+            : 'info',
+        label: !network.supported
+          ? 'Jaringan: tidak didukung'
+          : network.status?.verdict.message || 'Memeriksa jaringan…',
+      }}
+      router={{
+        tone: !router.supported
+          ? 'info'
+          : router.status
+            ? toneOfKind(router.status.verdict.kind)
+            : 'info',
+        label: !router.supported
+          ? 'Router: tidak didukung'
+          : router.status?.verdict.message || 'Memeriksa router…',
+      }}
+      modeLabel={activeMode === 'single' ? 'Tunggal' : 'Multi'}
+      layoutLabel={`Layout: ${layout.prefs.preset}`}
+      multiCounts={activeMode === 'multi' ? multi.snapshot?.counts : undefined}
+      dataItemLabel={dataItemSync?.text ?? 'Data Item: tidak didukung'}
+      bundleLabel={bundle ? `Bundel nomor ${bundle.number}` : undefined}
+      onSyncDataItem={() => void catalog.refresh()}
+      onItem={statusItem}
+    />
+  );
+
+  // --- Palet perintah ------------------------------------------------------------------------
+  const commands: WorkbenchCommand[] = buildCommands({
+    inject: () => (activeMode === 'single' ? actions.inject() : multi.actions.injectAll()),
+    injectAll: () => multi.actions.injectAll(),
+    setMode: handleModeChange,
+    togglePanel: () => layout.setFlag('showPanel', !layout.prefs.showPanel),
+    toggleBottom: () => layout.setFlag('showBottom', !layout.prefs.showBottom),
+    toggleWeb: () => layout.setFlag('showWeb', !layout.prefs.showWeb),
+    applyPreset: layout.applyPreset,
+    syncBundle: () => actions.syncBundle(),
+    syncCatalog: () => void catalog.refresh(),
+    recheckNetwork: () => void network.check(),
+    multiAvailable,
+  });
+
   return (
-    // Kerangka seragam (kit): lebar dan padding datang dari PageContainer (AppShell) atau pembungkus ringan rute.
-    <HeadroomFrame className="w-full gap-4">
-      <HeadroomBar className="pt-1 pb-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-            <h1 className="text-xl font-semibold">Country Lock</h1>
-            {bundle ? (
-              <span className="text-xs text-muted-foreground">Bundel nomor {bundle.number}</span>
+    <>
+      <HeaderSlot>
+        <NavControls
+          mode={activeMode}
+          onModeChange={handleModeChange}
+          modeLocked={modeLocked}
+          lockedMessage={LOCKED_MESSAGE}
+          layout={layout}
+          range={range}
+          onOpenPalette={() => setPaletteOpen(true)}
+          onSaveLayout={() => toast.success('Susunan ruang kerja tersimpan.')}
+          notify={(message) => toast.warning(message)}
+          multiAvailable={multiAvailable}
+        />
+      </HeaderSlot>
+
+      {syncError && bundle ? (
+        // `data-app-banner`: ikut dihitung `useWorkbenchHeight` (lihat `use-workbench-height.ts`) agar ruang kerja
+        // di bawahnya menyusut, bukan tertindih atau memaksa halaman menggulir.
+        <div data-app-banner className="px-2 pt-2">
+          <Alert color="warning" icon={false}>
+            <TriangleAlert />
+            <AlertTitle>Sinkron bundel belum berhasil</AlertTitle>
+            <AlertDescription>
+              {syncError} Bundel nomor {bundle.number} tetap dipakai.
+            </AlertDescription>
+            {bundleStatus?.error === 'APP_TOO_OLD' && bridge.app ? (
+              <div className="col-start-2 pt-2">
+                <UpdateAppButton bridge={bridge} size="sm" />
+              </div>
             ) : null}
-            {/* Tombol manual (memaksa sinkron); tanpa bundel tombolnya ada di keadaan kosong. */}
-            {bundle && bundleStatus?.state !== 'disabled' ? (
-              <Button
-                type="button"
-                size="sm"
-                variant="ghost"
-                color="primary"
-                className="self-center"
-                disabled={bundleStatus?.state === 'syncing'}
-                onClick={actions.syncBundle}
-              >
-                <RefreshCw
-                  className={bundleStatus?.state === 'syncing' ? 'animate-spin' : undefined}
-                />
-                {bundleStatus?.state === 'syncing' ? 'Menyinkronkan...' : 'Sinkronkan sekarang'}
-              </Button>
-            ) : null}
-          </div>
-          <div className="flex items-center gap-2">
-            {/* Sinkron data offline hanya relevan di halaman ini (keputusan pemilik 2026-11-18). */}
-            <CatalogSyncButton bridge={bridge} />
-            {bundle && multiAvailable ? (
-              <fieldset className="m-0 flex min-w-0 items-center gap-1 border-0 p-0">
-                <legend className="sr-only">Mode</legend>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant={activeMode === 'single' ? 'solid' : 'outline'}
-                  color="primary"
-                  aria-pressed={activeMode === 'single'}
-                  disabled={multiRunning}
-                  onClick={() => chooseMode('single')}
-                >
-                  Tunggal
-                </Button>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant={activeMode === 'multi' ? 'solid' : 'outline'}
-                  color="primary"
-                  aria-pressed={activeMode === 'multi'}
-                  disabled={state.injecting}
-                  onClick={() => chooseMode('multi')}
-                >
-                  Multi-Device
-                </Button>
-                {multiRunning ? (
-                  <span className="text-xs text-muted-foreground">Hentikan Multi dulu</span>
-                ) : null}
-              </fieldset>
-            ) : null}
-          </div>
+          </Alert>
         </div>
-      </HeadroomBar>
+      ) : null}
 
-      {!bundle ? (
-        <BundleEmptyState bridge={bridge} status={bundleStatus} onSync={actions.syncBundle} />
-      ) : (
-        <>
-          {syncError ? (
-            <Alert color="warning" icon={false}>
-              <TriangleAlert />
-              <AlertTitle>Sinkron bundel belum berhasil</AlertTitle>
-              <AlertDescription>
-                {syncError} Bundel nomor {bundle.number} tetap dipakai.
-              </AlertDescription>
-              {bundleStatus?.error === 'APP_TOO_OLD' && bridge.app ? (
-                <div className="col-start-2 pt-2">
-                  <UpdateAppButton bridge={bridge} size="sm" />
-                </div>
-              ) : null}
-            </Alert>
-          ) : null}
-
-          {/* Ruang kerja dua kolom: kontrol di kiri, pemantauan di kanan (satu kolom di layar sempit). */}
-          {activeMode === 'multi' ? (
-            <MultiPanel
-              bundle={bundle}
-              catalog={catalog.snapshot?.catalog ?? null}
-              multi={multi}
-              merk={multiBrand}
-              injectBlocker={
-                // Draft masih dimuat: alasan draft belum berarti, tetapi kunci unduhan dan jaringan tetap harus
-                // terlihat (Mulai ikut nonaktif karenanya).
-                draft.status === 'loading'
-                  ? (bundleBlockerOf(bundleStatus) ?? networkHold)
-                  : injectBlocker
-              }
-              startHeld={bundleBlockerOf(bundleStatus) !== null || networkHold !== null}
-              onViewDevice={deviceWeb.supported ? viewMulti : undefined}
-            >
-              {(parts) => (
-                <WorkbenchLayout
-                  controls={
-                    <>
-                      {connectionCard}
-                      {parts.controls}
-                    </>
-                  }
-                  monitoring={
-                    <>
-                      {viewerPanel}
-                      <MonitoringList>
-                        {parts.monitoring}
-                        {draftSummary}
-                      </MonitoringList>
-                    </>
-                  }
-                />
-              )}
-            </MultiPanel>
-          ) : (
-            <WorkbenchLayout
-              controls={
-                <>
-                  {connectionCard}
-                  {deviceCard}
-                </>
-              }
-              monitoring={
-                <>
-                  {viewerPanel}
-                  <MonitoringList>
-                    <InjectResultCard
-                      result={lastResult}
-                      info={null}
-                      onView={deviceWeb.supported ? viewSingle : undefined}
-                      viewDisabled={brandId === null || missingDeviceIp || state.injecting}
-                    />
-                    {draftSummary}
-                  </MonitoringList>
-                </>
-              }
-            />
-          )}
-        </>
-      )}
+      <div ref={rangeRef} className="h-full min-h-0 w-full" style={{ height: workbenchHeight }}>
+        {!bundle ? (
+          <div className="p-4">
+            <BundleEmptyState bridge={bridge} status={bundleStatus} onSync={actions.syncBundle} />
+          </div>
+        ) : (
+          <WorkbenchFrame
+            layout={layout}
+            panelOpenMobile={panelOpenMobile}
+            onPanelOpenMobileChange={setPanelOpenMobile}
+            controls={controlPanel}
+            editor={editor}
+            bottom={bottomPanel}
+            status={statusBar}
+            multi={activeMode === 'multi'}
+            showWeb={layout.prefs.showWeb}
+            editorEmpty={
+              <EmptyWorkbench
+                onShowWeb={() => layout.setFlag('showWeb', true)}
+                onShowBottom={() => layout.setFlag('showBottom', true)}
+              />
+            }
+            editorLeft={editorLeft}
+            onDraggingChange={setDragging}
+            range={range}
+          />
+        )}
+      </div>
 
       <BundleSyncDialog status={bundleStatus} network={network.status} />
 
@@ -441,12 +683,8 @@ export function CountryLockPage({
         onSubmit={actions.submitCredentials}
         onCancel={actions.dismissCredentials}
       />
-      <InjectProgressDialog
-        progress={progress}
-        log={log}
-        onCancel={actions.cancel}
-        onClose={actions.closeProgress}
-      />
-    </HeadroomFrame>
+
+      <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} commands={commands} />
+    </>
   );
 }

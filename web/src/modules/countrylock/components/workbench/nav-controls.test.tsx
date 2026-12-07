@@ -132,3 +132,14 @@ test('rentang small: label teks disembunyikan, nama tetap ada di aria-label', ()
   expect(screen.getByRole('button', { name: 'Layout: Standar' })).toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Palet perintah' })).toBeInTheDocument();
 });
+
+test('multiAvailable tak diisi (bawaan true): tombol "Multi" tetap tampil (Task 9)', () => {
+  setup();
+  expect(screen.getByRole('button', { name: 'Multi' })).toBeInTheDocument();
+});
+
+test('multiAvailable=false (jembatan tanpa mesin Multi): tombol "Multi" tidak dirender sama sekali', () => {
+  setup({ multiAvailable: false });
+  expect(screen.getByRole('button', { name: 'Tunggal' })).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Multi' })).not.toBeInTheDocument();
+});

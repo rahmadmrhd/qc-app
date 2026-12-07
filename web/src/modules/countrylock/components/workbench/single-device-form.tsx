@@ -71,6 +71,13 @@ export interface SingleDeviceFormProps {
   onInject(): void;
   onOpenCredentials(): void;
   onViewSingle(): void;
+  /**
+   * `true` menyembunyikan kotak centang Auto Inject dan tombol Inject dari kartu ini (Task 9: ruang kerja menaruhnya
+   * di footer panel kontrol, selalu terlihat, bersama tombol Inject All Multi — lihat `ControlPanelProps.footer`,
+   * `workbench/control-panel.tsx`); menghindari dua tombol "Inject" tampil sekaligus. Kredensial dan Lihat perangkat
+   * tetap di sini. Bawaan `false` (dipakai juga tes komponen terisolasi `single-device-form.test.tsx`, tak berubah).
+   */
+  hideInjectRow?: boolean;
 }
 
 export function SingleDeviceForm({
@@ -101,6 +108,7 @@ export function SingleDeviceForm({
   onInject,
   onOpenCredentials,
   onViewSingle,
+  hideInjectRow = false,
 }: SingleDeviceFormProps) {
   // Firmware dikunci hanya bila Tipe terpilih punya firmware yang ada di bundel (aplikasi lama).
   const firmwareLocked = tipe?.application.ok === true;
@@ -226,21 +234,25 @@ export function SingleDeviceForm({
       </section>
 
       <div className="flex flex-wrap items-center gap-4">
-        <div className="flex items-center gap-2">
-          <Checkbox
-            id="country-lock-auto"
-            checked={state.autoInject}
-            onCheckedChange={(checked) => onToggleAutoInject(checked === true)}
-          />
-          <Label htmlFor="country-lock-auto">Auto Inject</Label>
-        </div>
-        <Button
-          type="button"
-          onClick={onInject}
-          disabled={!canInject(state) || !formComplete || injectBlocker !== null}
-        >
-          Inject
-        </Button>
+        {!hideInjectRow ? (
+          <>
+            <div className="flex items-center gap-2">
+              <Checkbox
+                id="country-lock-auto"
+                checked={state.autoInject}
+                onCheckedChange={(checked) => onToggleAutoInject(checked === true)}
+              />
+              <Label htmlFor="country-lock-auto">Auto Inject</Label>
+            </div>
+            <Button
+              type="button"
+              onClick={onInject}
+              disabled={!canInject(state) || !formComplete || injectBlocker !== null}
+            >
+              Inject
+            </Button>
+          </>
+        ) : null}
         <Button
           type="button"
           variant="outline"

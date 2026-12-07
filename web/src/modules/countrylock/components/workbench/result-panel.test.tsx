@@ -7,7 +7,7 @@ test('tidak ada role="dialog" (bukan dialog modal lagi — menggantikan InjectPr
   render(
     <ResultPanel
       mode="single"
-      progress={{ stage: 'connecting', message: '' }}
+      progress={{ id: 'x', stage: 'connecting', message: '', running: true, outcome: null }}
       last={null}
       onCancel={vi.fn()}
     />,
@@ -19,11 +19,7 @@ test('stage verifying menampilkan tahap "Simpan ke SN · Verifikasi" sebagai tah
   render(
     <ResultPanel
       mode="single"
-      progress={{
-        stage: 'verifying',
-        message: '',
-        info: { model: 'M', serial: 'S', country: 'ID' },
-      }}
+      progress={{ id: 'x', stage: 'verifying', message: '', running: true, outcome: null }}
       last={null}
       onCancel={vi.fn()}
     />,
@@ -36,7 +32,7 @@ test('stage connecting menandai tahap "Simpan ke SN · Verifikasi" sebagai belum
   render(
     <ResultPanel
       mode="single"
-      progress={{ stage: 'connecting', message: '' }}
+      progress={{ id: 'x', stage: 'connecting', message: '', running: true, outcome: null }}
       last={null}
       onCancel={vi.fn()}
     />,
@@ -85,12 +81,42 @@ test('hasil failed TANPA last.info hanya menampilkan pesan gagal biasa', () => {
   expect(screen.queryByText(/perlu dicek ulang/i)).toBeNull();
 });
 
+test('hasil akhir (progress TETAP terisi tapi running=false, lihat use-country-lock.ts) menampilkan ringkasan last, BUKAN stepper (regresi Task 9)', () => {
+  // `progress` tidak selalu `null` begitu inject tuntas: sukses ditahan sampai auto-close 1 dtk, dan hasil
+  // gagal/dibatalkan TIDAK PERNAH di-auto-close (lihat `use-country-lock.ts`, `outcome !== 'failed'` guard).
+  // `running` harus dibaca dari `progress.running`, bukan dari `progress !== null`, kalau tidak Stepper macet
+  // menampilkan tahap pertama ("Terhubung") selamanya dan `last.message` tidak pernah muncul.
+  const last: InjectLastResult = {
+    outcome: 'failed',
+    at: Date.now(),
+    message: 'Perangkat tidak menjawab dalam batas waktu',
+  };
+  render(
+    <ResultPanel
+      mode="single"
+      progress={{
+        id: 'x',
+        stage: 'failed',
+        message: last.message,
+        running: false,
+        outcome: 'failed',
+      }}
+      last={last}
+      onCancel={vi.fn()}
+    />,
+  );
+  expect(screen.getByText('Perangkat tidak menjawab dalam batas waktu')).toBeInTheDocument();
+  expect(screen.getByText('Gagal')).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: /batalkan/i })).toBeNull();
+  expect(screen.queryByLabelText('Tahap inject')).toBeNull();
+});
+
 test('selama berjalan (progress terisi): tombol Batalkan memanggil onCancel', async () => {
   const onCancel = vi.fn();
   render(
     <ResultPanel
       mode="single"
-      progress={{ stage: 'running', message: '' }}
+      progress={{ id: 'x', stage: 'running', message: '', running: true, outcome: null }}
       last={null}
       onCancel={onCancel}
     />,

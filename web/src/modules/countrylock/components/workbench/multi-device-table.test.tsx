@@ -53,7 +53,7 @@ function Harness({
   onBulk?: {
     inject: (macs: string[]) => void;
     stop: (macs: string[]) => void;
-    remove: (macs: string[]) => void;
+    remove?: (macs: string[]) => void;
   };
   onFillCredential?: (mac: string) => void;
   rowActions?: (row: MultiRow) => RowAction[];
@@ -130,4 +130,14 @@ test('aksi massal Stop dan Hapus juga memanggil onBulk yang sesuai', async () =>
   await userEvent.click(screen.getByRole('checkbox', { name: 'Pilih semua' }));
   await userEvent.click(screen.getByRole('button', { name: /^Stop$/ }));
   await waitFor(() => expect(onBulk.stop).toHaveBeenCalled());
+});
+
+test('onBulk.remove TIDAK diisi (Task 9: mesin Multi tak punya aksi hapus manual) → tombol "Hapus" tidak dirender', async () => {
+  const onBulk = { inject: vi.fn(), stop: vi.fn() };
+  render(<Harness onBulk={onBulk} />);
+  await userEvent.click(screen.getByRole('checkbox', { name: 'Pilih semua' }));
+  expect(screen.queryByRole('button', { name: /^Hapus$/ })).not.toBeInTheDocument();
+  // Inject dan Stop tetap tampil dan berfungsi walau tanpa remove.
+  expect(screen.getByRole('button', { name: /^Inject$/ })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: /^Stop$/ })).toBeInTheDocument();
 });

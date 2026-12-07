@@ -27,7 +27,13 @@ export interface MultiRow {
 interface BulkActions {
   inject(macs: string[]): void;
   stop(macs: string[]): void;
-  remove(macs: string[]): void;
+  /**
+   * OPSIONAL (Task 9): mesin Multi (`countrylock/src/multi/engine.ts`, tidak boleh disentuh) tidak punya aksi
+   * "hapus perangkat" manual — baris hilang sendiri saat lease DHCP-nya berakhir (`res.removed`, otomatis). Pemanggil
+   * yang memang punya aksi hapus (mis. tabel serupa di luar Multi) boleh mengisinya; tanpa ini tombol "Hapus" di bar
+   * massal TIDAK dirender sama sekali, bukan ditampilkan nonaktif beralasan (ia memang tak berlaku di sini).
+   */
+  remove?(macs: string[]): void;
 }
 
 /** Tahap bulk sinkron: dibungkus jadi promise agar cocok dengan kontrak `useBulkAction.send`. */
@@ -61,9 +67,10 @@ export function MultiDeviceTable(p: {
     verb: 'dihentikan',
     subject: 'perangkat',
   });
+  const removeAction = p.onBulk.remove;
   const remove = useBulkAction<{ mac: string }>({
     selection: p.selection,
-    send: (ids) => runSync(ids, p.onBulk.remove),
+    send: (ids) => runSync(ids, removeAction ?? (() => undefined)),
     verb: 'dihapus',
     subject: 'perangkat',
   });
@@ -126,9 +133,11 @@ export function MultiDeviceTable(p: {
         <Button type="button" size="sm" variant="outline" color="secondary" onClick={stop.run}>
           Stop
         </Button>
-        <Button type="button" size="sm" variant="soft" color="destructive" onClick={remove.run}>
-          Hapus
-        </Button>
+        {removeAction ? (
+          <Button type="button" size="sm" variant="soft" color="destructive" onClick={remove.run}>
+            Hapus
+          </Button>
+        ) : null}
       </BulkBar>
       <div className="min-h-0 flex-1 overflow-auto">
         <DataTable

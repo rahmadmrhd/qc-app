@@ -101,6 +101,15 @@ async function pickLocation(name = 'QC-A - QC A') {
   await pickLink(screen, 'Lokasi', name);
 }
 
+/**
+ * Ringkasan draft kini isi tab "Draft Serial" panel bawah ruang kerja (Task 9, `BottomPanel`/`DraftTable`) dan
+ * `hidden` secara bawaan: harus dibuka dulu sebelum tabelnya dapat dicari lewat `getByRole`. Nama aksesibel tab
+ * memuat hitungan TANPA spasi (mis. "Draft Serial1"), jadi dicocokkan lewat awalan.
+ */
+async function openDraftTab() {
+  await userEvent.click(await screen.findByRole('tab', { name: /^Draft Serial/ }));
+}
+
 describe('Tipe katalog -> form inject', () => {
   test('dropdown Tipe hanya berisi Tipe milik merk terpilih (urut nama)', async () => {
     setup();
@@ -178,6 +187,7 @@ describe('Tipe katalog -> form inject', () => {
       clientId: expect.stringMatching(/^[A-Za-z0-9-]{8,100}$/),
     });
     // Kolom Tipe di ringkasan draft memuat nama itu (bukan "-").
+    await openDraftTab();
     const table = await screen.findByRole('table');
     expect(within(table).getByText('RB-750')).toBeInTheDocument();
   });
@@ -270,6 +280,7 @@ describe('BU dan Lokasi -> form inject', () => {
       locationId: 'loc-b',
       locationLabel: 'WH-B - Gudang B',
     });
+    await openDraftTab();
     const table = await screen.findByRole('table');
     expect(within(table).getByText('DEF - BU Bawaan')).toBeInTheDocument();
     expect(within(table).getByText('WH-B - Gudang B')).toBeInTheDocument();

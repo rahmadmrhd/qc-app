@@ -9,11 +9,13 @@ import type { CatalogItemDto, DesktopCatalogDto } from '@shared/desktop-catalog'
 import { act, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, test, vi } from 'vitest';
+import { HeaderSlotProvider, HeaderSlotTarget } from '@/app/shell/header-slot';
 import { linkOptionNames, pickLink, pickSelect } from '@/test/link-field';
 import {
   createFakeBridge,
   createFakeBundle,
   createFakeBundleStatus,
+  createFakeMultiDevice,
   FAKE_BRAND_PASSWORD,
   FAKE_MIKROTIK_BRAND_ID,
   type FakeOverrides,
@@ -24,6 +26,7 @@ import { CountryLockPage } from './country-lock-page';
 
 afterEach(() => {
   vi.useRealTimers();
+  localStorage.clear();
 });
 
 /** Hook inject dengan draft nyata (seperti dipasang halaman); `draft` ikut dikembalikan untuk diperiksa. */
@@ -32,9 +35,21 @@ function useLockWithDraft(bridge: QcBridge) {
   return { ...useCountryLock(bridge, draft), draft };
 }
 
+// NavControls (saklar mode, menu Layout, palet perintah) dititipkan ke navbar lewat `HeaderSlot` (portal): tanpa
+// `HeaderSlotTarget` yang terpasang, `HeaderSlot` tidak merender apa pun (lihat `app/shell/header-slot.tsx`). Setiap
+// render halaman di tes ini wajib lewat `renderPage`, bukan `render(<CountryLockPage .../>)` langsung.
+function renderPage(bridge: QcBridge) {
+  return render(
+    <HeaderSlotProvider>
+      <HeaderSlotTarget />
+      <CountryLockPage bridge={bridge} />
+    </HeaderSlotProvider>,
+  );
+}
+
 function setup(overrides: FakeOverrides = {}) {
   const bridge = createFakeBridge(overrides);
-  const view = render(<CountryLockPage bridge={bridge} />);
+  const view = renderPage(bridge);
   return { bridge, ...view };
 }
 
@@ -112,13 +127,94 @@ async function onlyAdminReads(request: DeviceRequest) {
     : { ok: false as const, error: 'UNAVAILABLE' as const, message: 'belum siap' };
 }
 
-/** Promise yang diselesaikan dari luar (menahan `inject.run` agar dialog progres dapat diperiksa). */
+/** Promise yang diselesaikan dari luar (menahan `inject.run` agar progresnya dapat diperiksa). */
 function deferred<T>() {
   let resolve!: (value: T) => void;
   const promise = new Promise<T>((r) => {
     resolve = r;
   });
   return { promise, resolve };
+}
+
+/**
+ * Membuka tab panel bawah tertentu (Hasil inject/Log/Draft Serial/Data perangkat). Nama aksesibel tab "Log" dan
+ * "Draft Serial" memuat badge jumlah TANPA spasi di dalamnya (mis. "Log0"), jadi dicocokkan lewat awalan, bukan
+ * persis.
+ */
+async function openBottomTab(name: string) {
+  await userEvent.click(screen.getByRole('tab', { name: new RegExp(`^${name}`) }));
+}
+
+/**
+ * Tombol berteks "Layout: <preset>" muncul DUA KALI di halaman: trigger dropdown `NavControls` (menu Layout
+ * sesungguhnya, `aria-haspopup="menu"`, lihat `nav-controls.tsx`) dan segmen pintasan `StatusBar` (hanya membuka
+ * panel kontrol lewat `statusItem`, BUKAN menu Layout, lihat `country-lock-page.tsx`). Helper ini memilih trigger
+ * dropdown yang sebenarnya, bukan segmen status.
+ */
+function layoutMenuTrigger() {
+  const buttons = screen.getAllByRole('button', { name: /^Layout:/ });
+  const trigger = buttons.find((button) => button.getAttribute('aria-haspopup') === 'menu');
+  if (!trigger) throw new Error('Tombol menu Layout (navbar) tidak ditemukan.');
+  return trigger;
+}
+
+/**
+ * jsdom tidak melakukan tata letak sungguhan: TANPA mock ini, `getBoundingClientRect()` mengembalikan
+ * `{top:0,left:0,width:0,height:0,...}` untuk SETIAP elemen. `react-resizable-panels` memasang pendengar
+ * `pointerdown` GLOBAL (fase capture, sekali untuk seluruh halaman) yang menghitung posisi pembatas (sash) dari
+ * `getBoundingClientRect()` TIAP elemen `[data-panel="true"]` (lihat `or()` di pustaka itu: `z.getBoundingClientRect()`
+ * per panel, bukan dari grup). Dengan semua panel berukuran nol di titik yang sama, posisi pembatas yang terhitung
+ * SELALU (0,0) — sama dengan titik tengah rect tombol APA PUN yang juga nol (titik yang dipakai `userEvent` untuk
+ * klik) — sehingga klik di tombol mana pun di ruang kerja (navbar, toolbar editor) salah dianggap mengenai
+ * pembatas dan mencuri fokus ke sash itu SEBELUM dropdown/`aria-pressed` sempat berubah (dibuktikan lewat
+ * investigasi Task 9: `document.activeElement` sesudah pointerdown berubah menjadi `[data-slot="workbench-sash"]`,
+ * dan `DropdownMenu` Layout tak pernah terbuka). Helper ini memberi TIAP elemen `[data-panel="true"]` kotak NYATA
+ * yang berbeda satu sama lain (indeks berurutan, `panelIndex`) agar posisi pembatas yang terhitung dari batas antar
+ * panel tak lagi (0,0) dan tak berimpit dengan tombol mana pun; elemen lain tetap memakai `getBoundingClientRect`
+ * ASLI (atau `extra` bila diisi, mis. `rangeRef` pada tes rentang).
+ */
+/**
+ * `react-resizable-panels` memasang pendengar `pointerdown` global (fase capture) yang, karena jsdom tak
+ * melakukan tata letak sungguhan (semua elemen berukuran nol di titik yang sama), SALAH mendeteksi klik di
+ * MANA PUN sebagai mengenai sebuah pembatas (sash) dan memanggil `.focus()` padanya — terbukti dari
+ * `document.activeElement` yang berubah menjadi `[data-slot="workbench-sash"]` setelah `pointerdown`, APA PUN
+ * ukuran palsu yang diberi ke elemen panel (sudah dicoba dan tak mengubah hasilnya). Akibatnya `DropdownMenu`
+ * (Layout) yang baru terbuka langsung dianggap "fokus pindah ke luar" oleh `DismissableLayer` Radix dan menutup
+ * diri sendiri SEBELUM tes sempat melihatnya terbuka. Klik biasa (`onClick` polos, mis. saklar mode Tunggal/Multi)
+ * tidak terganggu karena peristiwa `click` tetap diteruskan; hanya interaksi yang SENSITIF terhadap fokus (menu
+ * Radix) yang terdampak. Perbaikan ini mencegah SASH mengklaim fokus (sebuah no-op pada `.focus()`-nya saja,
+ * TIDAK pada elemen lain, jadi fokus menu Radix sendiri tetap berfungsi normal) tanpa menyentuh produksi: ini
+ * murni artefak jsdom + pustaka panel yang mengandalkan tata letak nyata, bukan bug di `CountryLockPage`.
+ */
+/**
+ * `react-resizable-panels` memasang pendengar `pointerdown` GLOBAL di `window`/`document` (fase CAPTURE, satu
+ * kali per halaman); karena jsdom tak melakukan tata letak sungguhan (semua elemen berukuran nol di titik yang
+ * sama), pendengar itu SALAH mendeteksi klik di mana pun sebagai mengenai sebuah pembatas (sash) — terbukti dari
+ * `document.activeElement` yang berubah menjadi `[data-slot="workbench-sash"]` setelah `pointerdown`, apa pun
+ * ukuran palsu yang diberi lewat mock `getBoundingClientRect` (sudah dicoba per elemen panel dan grup, tak
+ * mengubah hasil) — lalu memanggil `e.preventDefault()` pada `pointerdown` SEBELUM event mencapai trigger kita —
+ * Radix memeriksa `event.defaultPrevented` di handler pointerdown-nya sendiri dan membatalkan toggle "buka" bila
+ * sudah `true`, sehingga `DropdownMenu` (Layout) tak pernah terbuka SAMA SEKALI, apa pun mock geometri yang
+ * diberi (sudah dicoba, tak mengubah hasil: `blockSashFocus` saja juga tak cukup karena masalahnya bukan di
+ * fokus, melainkan `preventDefault`). Helper ini menolak PENDAFTARAN pendengar itu (dipasang SEBELUM komponen
+ * manapun mount, jadi registrasi singleton pustaka itu — yang hanya terjadi sekali per proses tes — tercegat):
+ * hanya `pointerdown` CAPTURE di `window`/`document` yang ditolak, pendengar lain (termasuk milik Radix sendiri)
+ * tetap terpasang normal. Murni artefak jsdom + pustaka panel; bukan bug produksi.
+ */
+function suppressGlobalPointerCapture() {
+  const original = EventTarget.prototype.addEventListener;
+  return vi.spyOn(EventTarget.prototype, 'addEventListener').mockImplementation(function (
+    this: EventTarget,
+    type: string,
+    listener: EventListenerOrEventListenerObject | null,
+    options?: boolean | AddEventListenerOptions,
+  ) {
+    const capture = typeof options === 'boolean' ? options : options?.capture === true;
+    if (type === 'pointerdown' && capture && (this === window || this === document)) {
+      return undefined;
+    }
+    return original.call(this, type, listener, options);
+  });
 }
 
 describe('CountryLockPage', () => {
@@ -151,15 +247,18 @@ describe('CountryLockPage', () => {
     expect(screen.getByRole('combobox', { name: 'Merk' })).toBeInTheDocument();
   });
 
-  test('tombol sinkron di baris judul memaksa sinkron; nonaktif selama menyinkronkan; hilang bila nonaktif', async () => {
-    const { bridge } = setup();
-    await screen.findByRole('combobox', { name: 'Merk' });
-    await userEvent.click(screen.getByRole('button', { name: 'Sinkronkan sekarang' }));
-    expect(bridge.bundleSyncForced).toEqual([false, true]);
-    act(() => bridge.emitBundle({ state: 'syncing', phase: 'manifest' }));
-    expect(screen.getByRole('button', { name: 'Menyinkronkan...' })).toBeDisabled();
-    act(() => bridge.emitBundle({ state: 'disabled', phase: null }));
-    expect(screen.queryByRole('button', { name: /Sinkronkan sekarang|Menyinkronkan/ })).toBeNull();
+  test('peringatan sinkron bundel tampil di atas ruang kerja, bukan di dalamnya (Task 9)', async () => {
+    setup({
+      bundle: {
+        status: async () => createFakeBundleStatus({ state: 'error', error: 'UNAVAILABLE' }),
+      },
+    });
+    const title = await screen.findByText('Sinkron bundel belum berhasil');
+    const workbench = document.querySelector('[data-slot="workbench"]') as HTMLElement;
+    expect(workbench.contains(title)).toBe(false);
+    expect(
+      title.compareDocumentPosition(workbench) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
   });
 
   test('bundel lama dipakai karena aplikasi terlalu lama: peringatan memuat Perbarui aplikasi', async () => {
@@ -182,8 +281,9 @@ describe('CountryLockPage', () => {
     expect(injectButton()).toBeDisabled();
 
     await pickSelect(screen, 'Merk', 'Mikrotik');
-    // Serial terbaca dari ping + info perangkat, tetapi firmware belum dipilih.
-    expect(await screen.findByText('ABC123')).toBeInTheDocument();
+    // Serial terbaca dari ping + info perangkat, tetapi firmware belum dipilih. "ABC123" juga tampil di tab
+    // "Data perangkat" (selalu terpasang, lihat `BottomPanel`): memeriksa semua kemunculan, bukan cuma satu.
+    expect((await screen.findAllByText('ABC123')).length).toBeGreaterThan(0);
     expect(injectButton()).toBeDisabled();
 
     await pickSelect(screen, 'Firmware', 'AC 6.x');
@@ -219,18 +319,22 @@ describe('CountryLockPage', () => {
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
   });
 
-  test('inject sukses: dialog progres menutup otomatis 1 dtk setelah sukses dan mencatat baris draft', async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
+  test('inject sukses: tab Hasil inject menampilkan ringkasan (BUKAN dialog modal, Task 9) dan mencatat baris draft', async () => {
     const { bridge } = setup();
     await selectBrandAndFirmware();
     await waitFor(() => expect(injectButton()).toBeEnabled());
 
     await userEvent.click(injectButton());
-    expect(await screen.findByText('Selesai.')).toBeInTheDocument();
-    const dialog = screen.getByRole('dialog');
-    // Progres dari jembatan tampil sebagai teks log.
-    expect(within(dialog).getByText('Skrip berjalan')).toBeInTheDocument();
-    expect(within(dialog).getByRole('button', { name: 'Close' })).toBeInTheDocument();
+    // Tak ada lagi `InjectProgressDialog` (dihapus Task 9): hasil tampil langsung di panel bawah, non-modal.
+    // Pesan bawaan jembatan palsu: "Inject selesai" (lihat `fake-bridge.ts`).
+    expect(await screen.findByText('Inject selesai')).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    await openBottomTab('Log');
+    // Baris log satu `<div>` berisi "[jam] host: pesan" sebagai SATU blok teks (bukan elemen terpisah per bagian),
+    // jadi dicocokkan lewat substring, bukan teks persis.
+    expect(
+      within(screen.getByRole('tabpanel', { name: 'Log' })).getByText(/Skrip berjalan/),
+    ).toBeInTheDocument();
 
     // Draft tercatat hanya setelah inject sukses (serial huruf besar, baris hasil inject Country Lock).
     await waitFor(() => expect(bridge.draftRows).toHaveLength(1));
@@ -245,20 +349,16 @@ describe('CountryLockPage', () => {
       target: { ip: '192.168.1.20' },
     });
 
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(800);
-    });
-    expect(screen.getByRole('dialog')).toBeInTheDocument();
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(400);
-    });
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-    // Ringkasan draft di halaman memuat serial yang baru dicatat.
+    // Tidak menutup sendiri (tanpa timer 1 dtk lagi, Task 9): ringkasan tetap tampil tanpa batas.
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(screen.getByText('Inject selesai')).toBeInTheDocument();
+    // Ringkasan draft di tab "Draft Serial" memuat serial yang baru dicatat.
+    await openBottomTab('Draft Serial');
     const draftTable = screen.getByRole('table');
     expect(within(draftTable).getByText('ABC123')).toBeInTheDocument();
   });
 
-  test('inject gagal: dialog tetap terbuka dengan pesan galat', async () => {
+  test('inject gagal: pesan galat tampil di tab Hasil inject (bukan dialog), dan tombol Inject aktif lagi', async () => {
     const failure: InjectResult = {
       ok: false,
       stage: 'failed',
@@ -269,21 +369,22 @@ describe('CountryLockPage', () => {
     await waitFor(() => expect(injectButton()).toBeEnabled());
 
     await userEvent.click(injectButton());
-    expect(await screen.findByText('Gagal.')).toBeInTheDocument();
-    const dialog = screen.getByRole('dialog');
-    expect(within(dialog).getByText(failure.message)).toBeInTheDocument();
+    expect(await screen.findByText(failure.message)).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    // Status badge "Gagal" (tanpa titik; label tetap `OUTCOME_STATUS`, lihat `result-panel.tsx`); dicocokkan di
+    // dalam tab "Hasil inject" saja karena tab "Data perangkat" (tersembunyi, tetap di DOM) juga dapat menampilkan
+    // baris status "Gagal" untuk perangkat yang sama.
+    const resultTab = screen.getByRole('tabpanel', { name: 'Hasil inject' });
+    expect(within(resultTab).getByText('Gagal')).toBeInTheDocument();
     expect(bridge.draftRows).toHaveLength(0);
 
-    // Tetap terbuka (tidak menutup sendiri) sampai pengguna menekan Close.
-    await new Promise((resolve) => setTimeout(resolve, 1300));
-    expect(screen.getByRole('dialog')).toBeInTheDocument();
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Close' }));
-    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-    // Tombol Inject aktif lagi (penjaga re-entry dilepas).
+    // Tetap tampil (tanpa auto-close); penjaga re-entry sudah dilepas sehingga Inject aktif lagi.
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(within(resultTab).getByText(failure.message)).toBeInTheDocument();
     await waitFor(() => expect(injectButton()).toBeEnabled());
   });
 
-  test('selama berjalan tombol Cancel merah memanggil cancel dengan id inject', async () => {
+  test('selama berjalan tombol "Batalkan inject" memanggil cancel dengan id inject', async () => {
     const gate = deferred<InjectResult>();
     const cancel = vi.fn(async () => {
       gate.resolve({ ok: false, stage: 'cancelled', message: 'Inject dibatalkan' });
@@ -293,12 +394,11 @@ describe('CountryLockPage', () => {
     await waitFor(() => expect(injectButton()).toBeEnabled());
 
     await userEvent.click(injectButton());
-    const dialog = await screen.findByRole('dialog');
-    expect(await within(dialog).findByText('Menghubungkan...')).toBeInTheDocument();
-    expect(within(dialog).queryByRole('button', { name: 'Close' })).not.toBeInTheDocument();
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    const cancelButton = await screen.findByRole('button', { name: 'Batalkan inject' });
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    await userEvent.click(cancelButton);
     expect(cancel).toHaveBeenCalledWith(bridge.injectRequests[0]?.id);
-    expect(await screen.findByText('Dibatalkan.')).toBeInTheDocument();
+    expect(await screen.findByText('Inject dibatalkan')).toBeInTheDocument();
   });
 
   test('Permission denied membuka dialog kredensial berisi kredensial bawaan merk (jembatan tanpa kolam kredensial, Task 15)', async () => {
@@ -327,14 +427,15 @@ describe('CountryLockPage', () => {
     await userEvent.type(within(dialog).getByLabelText('Password'), 'sandi-baru');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Gunakan' }));
 
-    expect(await screen.findByText('XYZ789')).toBeInTheDocument();
+    // "XYZ789" juga tampil di tab "Data perangkat" (selalu terpasang): memeriksa semua kemunculan.
+    await waitFor(() => expect(screen.getAllByText('XYZ789').length).toBeGreaterThan(0));
     expect(
       screen.queryByRole('alertdialog', { name: /kredensial perangkat/i }),
     ).not.toBeInTheDocument();
     expect(calls.at(-1)).toMatchObject({ username: 'admin', password: 'sandi-baru' });
   });
 
-  test('kata sandi tidak tampil di log dan dialog progres (jembatan tanpa kolam kredensial, Task 15)', async () => {
+  test('kata sandi tidak tampil di tab Log (jembatan tanpa kolam kredensial, Task 15)', async () => {
     const gate = deferred<InjectResult>();
     const bridgeRef: { current?: ReturnType<typeof createFakeBridge> } = {};
     const run = (req: InjectRequest) => {
@@ -349,21 +450,24 @@ describe('CountryLockPage', () => {
     // menyimulasikan pesan progres yang bocor membawanya mentah (pertahanan berlapis `secretsRef`).
     const bridge = createFakeBridge({ inject: { run }, credentials: { list: undefined } });
     bridgeRef.current = bridge;
-    render(<CountryLockPage bridge={bridge} />);
+    renderPage(bridge);
     await selectBrandAndFirmware();
     await waitFor(() => expect(injectButton()).toBeEnabled());
 
     await userEvent.click(injectButton());
-    const dialog = await screen.findByRole('dialog');
-    expect(await within(dialog).findByText(/login password=\*\*\* berhasil/)).toBeInTheDocument();
-    expect(dialog.textContent).not.toContain(FAKE_BRAND_PASSWORD);
+    await openBottomTab('Log');
+    const log = screen.getByRole('tabpanel', { name: 'Log' });
+    expect(await within(log).findByText(/login password=\*\*\* berhasil/)).toBeInTheDocument();
+    expect(log.textContent).not.toContain(FAKE_BRAND_PASSWORD);
 
     gate.resolve({
       ok: false,
       stage: 'failed',
       message: `Gagal dengan sandi ${FAKE_BRAND_PASSWORD}`,
     });
-    expect(await within(dialog).findByText('Gagal.')).toBeInTheDocument();
+    await openBottomTab('Hasil inject');
+    // Pesan akhir juga disamarkan (`safeLine`, sama seperti log).
+    expect(await screen.findByText('Gagal dengan sandi ***')).toBeInTheDocument();
     expect(document.body.textContent).not.toContain(FAKE_BRAND_PASSWORD);
   });
 
@@ -382,114 +486,204 @@ describe('CountryLockPage', () => {
       },
     });
     bridgeRef.current = bridge;
-    render(<CountryLockPage bridge={bridge} />);
+    renderPage(bridge);
     await selectBrandAndFirmware();
     await waitFor(() => expect(injectButton()).toBeEnabled());
     await userEvent.click(injectButton());
-    const dialog = await screen.findByRole('dialog');
-    expect(await within(dialog).findByText(/<img src=x/)).toBeInTheDocument();
-    expect(dialog.querySelector('img')).toBeNull();
+    await openBottomTab('Log');
+    const log = screen.getByRole('tabpanel', { name: 'Log' });
+    expect(await within(log).findByText(/<img src=x/)).toBeInTheDocument();
+    expect(document.querySelector('img')).toBeNull();
   });
 
-  test('tanpa hak mencatat: ringkasan draft hanya-baca dengan alasan, tanpa tombol unggah lama', async () => {
+  test('tanpa hak mencatat: tab Draft Serial tanpa tombol Catat Serial Number maupun unggah lama', async () => {
     setup();
-    expect(await screen.findByText(/Masuk dulu untuk mencatat/)).toBeInTheDocument();
+    await screen.findByRole('combobox', { name: 'Merk' });
+    await openBottomTab('Draft Serial');
+    expect(screen.queryByRole('button', { name: 'Catat Serial Number' })).toBeNull();
     expect(screen.queryByRole('button', { name: /unggah ke server/i })).toBeNull();
   });
 });
 
-describe('ruang kerja dua kolom (mode tunggal)', () => {
-  function columns() {
-    return {
-      controls: document.querySelector('[data-slot="workbench-controls"]') as HTMLElement,
-      monitoring: document.querySelector('[data-slot="workbench-monitoring"]') as HTMLElement,
-    };
-  }
-
-  test('kartu Perangkat dan Koneksi di kolom kontrol; Hasil inject dan draft di kolom pemantauan', async () => {
+describe('ruang kerja gaya editor (Task 9): struktur dasar', () => {
+  test('panel kontrol mode Tunggal: "Perangkat target" dan "Kredensial tambahan" sebagai daftar, bukan jumlah', async () => {
     setup();
     await screen.findByRole('combobox', { name: 'Merk' });
-    const { controls, monitoring } = columns();
-    expect(within(controls).getByRole('combobox', { name: 'Merk' })).toBeInTheDocument();
-    expect(within(controls).getByRole('button', { name: 'Inject' })).toBeInTheDocument();
-    expect(within(controls).getByText('Koneksi')).toBeInTheDocument();
-    expect(within(controls).queryByText('Hasil inject')).toBeNull();
-    expect(within(monitoring).getByText('Hasil inject')).toBeInTheDocument();
-    expect(within(monitoring).getByText('Belum ada inject pada sesi ini')).toBeInTheDocument();
-    expect(
-      within(monitoring).getByRole('region', { name: 'Draft Serial Number' }),
-    ).toBeInTheDocument();
-    expect(within(monitoring).queryByRole('combobox', { name: 'Merk' })).toBeNull();
+    expect(screen.getByText('Perangkat target')).toBeInTheDocument();
+    expect(screen.getByText('Kredensial tambahan')).toBeInTheDocument();
+    // Daftar kosong (bukan hanya angka "0"): pesan hampa menyebut "kredensial", bukan sekadar hitungan.
+    expect(screen.getByText('Belum ada kredensial tambahan.')).toBeInTheDocument();
   });
 
-  test('Perangkat terbaca (Model, Serial, Negara, Alamat) tampil di kartu Perangkat kolom kontrol', async () => {
-    setup();
-    await selectBrandAndFirmware();
-    const controls = document.querySelector('[data-slot="workbench-controls"]') as HTMLElement;
-    const live = await within(controls).findByRole('region', { name: 'Perangkat terbaca' });
-    expect(await within(live).findByText('ABC123')).toBeInTheDocument();
-    expect(within(live).getByText('RB941')).toBeInTheDocument();
-    expect(within(live).getByText('192.168.1.20')).toBeInTheDocument();
-    // Kolom pemantauan tidak menampilkan rincian langsung yang sama sebelum ada inject.
-    const monitoring = document.querySelector('[data-slot="workbench-monitoring"]') as HTMLElement;
-    expect(within(monitoring).queryByText('ABC123')).toBeNull();
+  test('menu Layout memuat 4 centang (termasuk "Panel web") dan tombol palet perintah ada di navbar', async () => {
+    const addSpy = suppressGlobalPointerCapture();
+    try {
+      setup();
+      await screen.findByRole('combobox', { name: 'Merk' });
+      await userEvent.click(layoutMenuTrigger());
+      for (const label of ['Panel kontrol', 'Panel bawah', 'Panel web', 'Bilah status']) {
+        expect(
+          screen.getByRole('menuitemcheckbox', { name: new RegExp(label) }),
+        ).toBeInTheDocument();
+      }
+      await userEvent.keyboard('{Escape}');
+      expect(screen.getByRole('button', { name: 'Palet perintah' })).toBeInTheDocument();
+    } finally {
+      addSpy.mockRestore();
+    }
   });
 
-  test('rincian langsung tetap terlihat setelah inject selesai; kartu Hasil inject menyimpan salinan saat mulai', async () => {
-    setup();
-    await selectBrandAndFirmware();
-    const controls = document.querySelector('[data-slot="workbench-controls"]') as HTMLElement;
-    const monitoring = document.querySelector('[data-slot="workbench-monitoring"]') as HTMLElement;
-    await waitFor(() => expect(injectButton()).toBeEnabled());
-    await userEvent.click(injectButton());
-    await screen.findByText('Selesai.');
-    await userEvent.click(
-      within(screen.getByRole('dialog')).getByRole('button', { name: 'Close' }),
+  test('tombol Sinkronkan sekarang tak lagi inline saat bundel ada: diganti perintah "Sinkron bundel" di palet (Task 9)', async () => {
+    const { bridge } = setup();
+    await screen.findByRole('combobox', { name: 'Merk' });
+    expect(screen.queryByRole('button', { name: 'Sinkronkan sekarang' })).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Palet perintah' }));
+    await userEvent.click(screen.getByText('Sinkron bundel'));
+    expect(bridge.bundleCalls.sync).toBeGreaterThan(0);
+  });
+
+  test('menonaktifkan "Panel web" menghilangkan region editor pada mode Tunggal; panel bawah mengisi sendirian', async () => {
+    const addSpy = suppressGlobalPointerCapture();
+    try {
+      setup();
+      await screen.findByRole('combobox', { name: 'Merk' });
+      expect(document.querySelector('[data-slot="workbench-editor"]')).not.toBeNull();
+      await userEvent.click(layoutMenuTrigger());
+      await userEvent.click(screen.getByRole('menuitemcheckbox', { name: /Panel web/ }));
+      await userEvent.keyboard('{Escape}');
+      await waitFor(() =>
+        expect(document.querySelector('[data-slot="workbench-editor"]')).toBeNull(),
+      );
+      expect(document.querySelector('[data-slot="workbench-bottom"]')).not.toBeNull();
+    } finally {
+      addSpy.mockRestore();
+    }
+  });
+
+  test('Panel web dan Panel bawah nonaktif sekaligus pada mode Tunggal: status kosong dengan dua tombol pulihkan', async () => {
+    const addSpy = suppressGlobalPointerCapture();
+    try {
+      setup();
+      await screen.findByRole('combobox', { name: 'Merk' });
+      await userEvent.click(layoutMenuTrigger());
+      await userEvent.click(screen.getByRole('menuitemcheckbox', { name: /Panel web/ }));
+      await userEvent.click(screen.getByRole('menuitemcheckbox', { name: /Panel bawah/ }));
+      await userEvent.keyboard('{Escape}');
+      expect(await screen.findByText('Semua panel tersembunyi.')).toBeInTheDocument();
+      const showWeb = screen.getByRole('button', { name: 'Tampilkan Panel web' });
+      const showBottom = screen.getByRole('button', { name: 'Tampilkan Panel bawah' });
+      expect(showWeb).toBeInTheDocument();
+      expect(showBottom).toBeInTheDocument();
+      await userEvent.click(showWeb);
+      await waitFor(() =>
+        expect(document.querySelector('[data-slot="workbench-editor"]')).not.toBeNull(),
+      );
+    } finally {
+      addSpy.mockRestore();
+    }
+  });
+
+  test('tombol mata di toolbar editor sama efeknya dengan centang "Panel web" di menu Layout (keduanya showWeb)', async () => {
+    const addSpy = suppressGlobalPointerCapture();
+    try {
+      setup();
+      await screen.findByRole('combobox', { name: 'Merk' });
+      const eye = screen.getByRole('button', { name: 'Sembunyikan panel web' });
+      expect(eye).toHaveAttribute('aria-pressed', 'true');
+
+      await userEvent.click(eye);
+      // Pada mode Tunggal, `showWeb=false` MELIPAT seluruh region editor (`showEditorRegion` di
+      // `workbench-frame.tsx`), bukan sekadar mengganti label tombolnya — tombol mata (di dalam toolbar editor)
+      // ikut hilang dari DOM bersama region itu.
+      await waitFor(() =>
+        expect(document.querySelector('[data-slot="workbench-editor"]')).toBeNull(),
+      );
+      await userEvent.click(layoutMenuTrigger());
+      expect(screen.getByRole('menuitemcheckbox', { name: /Panel web/ })).toHaveAttribute(
+        'aria-checked',
+        'false',
+      );
+      // Menyalakan lewat menu Layout mengembalikan region editor DAN tombol mata ke keadaan semula.
+      await userEvent.click(screen.getByRole('menuitemcheckbox', { name: /Panel web/ }));
+      await userEvent.keyboard('{Escape}');
+      await waitFor(() =>
+        expect(document.querySelector('[data-slot="workbench-editor"]')).not.toBeNull(),
+      );
+      expect(screen.getByRole('button', { name: 'Sembunyikan panel web' })).toHaveAttribute(
+        'aria-pressed',
+        'true',
+      );
+    } finally {
+      addSpy.mockRestore();
+    }
+  });
+
+  test('membuka overlay (menu Layout) menyembunyikan panel web perangkat (deviceWeb.setVisible(false))', async () => {
+    const addSpy = suppressGlobalPointerCapture();
+    // `DeviceWebPanel` hanya memanggil `setVisible(true)` bila badan penampil (`[data-slot="device-web-body"]`)
+    // dinilai `geometryOf(...) === 'ok'` (lihat `device-web-panel.tsx`); tanpa mock, jsdom memberi rect nol untuk
+    // SEMUA elemen, jadi dianggap `'small'` dan `setVisible` tak pernah dipanggil. Mock DISKRIMINATIF (hanya
+    // elemen itu, bukan `mockReturnValue` global seperti tes rentang `small`): memalsukan SEMUA elemen membuat
+    // `useWorkbenchRange` (yang juga membaca `getBoundingClientRect` pada ROOT ruang kerja) mengira lebar 800px
+    // berarti rentang `small`, menyembunyikan panel kontrol beserta combobox Merk yang dibutuhkan tes ini.
+    const original = HTMLElement.prototype.getBoundingClientRect;
+    const rect = vi
+      .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+      .mockImplementation(function (this: HTMLElement) {
+        if (this.getAttribute('data-slot') === 'device-web-body') {
+          return {
+            width: 800,
+            height: 600,
+            top: 0,
+            left: 0,
+            right: 800,
+            bottom: 600,
+            x: 0,
+            y: 0,
+            toJSON: () => ({}),
+          } as DOMRect;
+        }
+        return original.call(this);
+      });
+    try {
+      const { bridge } = setup();
+      // `pickSelect` memakai `getByRole` SINKRON (lihat `pickLink`, `web/src/test/link-field.ts`): harus menunggu
+      // bundel selesai dimuat dulu (placeholder "Memuat bundel Country Lock..." tanpa combobox apa pun).
+      await screen.findByRole('combobox', { name: 'Merk' });
+      await pickSelect(screen, 'Merk', 'Mikrotik');
+      const [viewButton] = screen.getAllByRole('button', { name: 'Lihat perangkat' });
+      await waitFor(() => expect(viewButton).toBeEnabled());
+      await userEvent.click(viewButton as HTMLElement);
+      // Perulangan pengukuran (`sync`/`setBounds`) ikut berjalan di `requestAnimationFrame` dan dapat menambah
+      // panggilan SETELAH `setVisible`, jadi dicek lewat panggilan `setVisible` TERAKHIR (bukan `.at(-1)` mentah).
+      const lastVisible = () =>
+        bridge.deviceWebCalls.filter((call) => call.name === 'setVisible').at(-1);
+      await waitFor(() => expect(lastVisible()).toEqual({ name: 'setVisible', visible: true }));
+
+      await userEvent.click(layoutMenuTrigger());
+      await waitFor(() => expect(lastVisible()).toEqual({ name: 'setVisible', visible: false }));
+    } finally {
+      rect.mockRestore();
+      addSpy.mockRestore();
+    }
+  });
+});
+
+describe('mode Multi (Task 9)', () => {
+  test('panel kontrol menampilkan "Konfigurasi batch"; tabel perangkat ber-checkbox pilihan', async () => {
+    const { bridge } = setup();
+    await screen.findByRole('combobox', { name: 'Merk' });
+    await userEvent.click(screen.getByRole('button', { name: 'Multi' }));
+    expect(await screen.findByText('Konfigurasi batch')).toBeInTheDocument();
+
+    act(() =>
+      bridge.emitMulti({
+        running: true,
+        devices: [createFakeMultiDevice({ mac: 'AA:BB:CC:DD:EE:01', status: 'ready' })],
+      }),
     );
-    // Salinan di kartu Hasil inject (diambil saat inject dimulai); draft di kolom yang sama memuat serial yang sama.
-    expect(await within(monitoring).findByText('Berhasil')).toBeInTheDocument();
-    const resultCard = within(monitoring)
-      .getByText('Hasil inject')
-      .closest('[data-slot="card"]') as HTMLElement;
-    expect(within(resultCard).getByText('ABC123')).toBeInTheDocument();
-    expect(within(resultCard).getByText('RB941')).toBeInTheDocument();
-    expect(within(resultCard).getByText('192.168.1.20')).toBeInTheDocument();
-    // Perangkat terbaca kembali di kartu Perangkat (pembacaan berikutnya), terpisah dari salinan tadi.
-    const live = within(controls).getByRole('region', { name: 'Perangkat terbaca' });
-    expect(await within(live).findByText('ABC123')).toBeInTheDocument();
-    expect(within(live).getByText('RB941')).toBeInTheDocument();
-  });
-
-  test('peringatan sinkron bundel di atas kedua kolom, bukan di dalamnya', async () => {
-    setup({
-      bundle: {
-        status: async () => createFakeBundleStatus({ state: 'error', error: 'UNAVAILABLE' }),
-      },
-    });
-    const title = await screen.findByText('Sinkron bundel belum berhasil');
-    const workbench = document.querySelector('[data-slot="workbench"]') as HTMLElement;
-    expect(workbench.contains(title)).toBe(false);
-    expect(
-      title.compareDocumentPosition(workbench) & Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
-  });
-
-  test('hasil inject terakhir tampil di kartu Hasil inject (gagal, lalu pesan galat)', async () => {
-    const failure: InjectResult = {
-      ok: false,
-      stage: 'failed',
-      message: 'Perangkat tidak menjawab dalam batas waktu',
-    };
-    setup({ inject: { run: async () => failure } });
-    await selectBrandAndFirmware();
-    await waitFor(() => expect(injectButton()).toBeEnabled());
-    await userEvent.click(injectButton());
-    await screen.findByText('Gagal.');
-    const monitoring = document.querySelector('[data-slot="workbench-monitoring"]') as HTMLElement;
-    expect(within(monitoring).getByText('Gagal')).toBeInTheDocument();
-    expect(within(monitoring).getByText(failure.message)).toBeInTheDocument();
-    // Info perangkat yang sedang terbaca tampil di kartu itu, lengkap dengan alamat dari bundel.
-    expect(within(monitoring).getByText('192.168.1.20')).toBeInTheDocument();
+    const table = await screen.findByRole('table', { name: 'Perangkat Multi' });
+    expect(within(table).getAllByRole('checkbox').length).toBeGreaterThan(0);
   });
 });
 
@@ -501,34 +695,18 @@ describe('penampil web perangkat (jembatan v16, mode tunggal)', () => {
     await pickSelect(screen, 'Merk', 'Mikrotik');
   };
 
-  test('panel di kolom pemantauan di atas daftar; tombol Lihat perangkat di kartu Perangkat dan Hasil inject', async () => {
-    setup();
-    await screen.findByRole('combobox', { name: 'Merk' });
-    const monitoring = document.querySelector('[data-slot="workbench-monitoring"]') as HTMLElement;
-    const panel = within(monitoring).getByRole('region', { name: 'Penampil perangkat' });
-    const list = monitoring.querySelector('[data-slot="monitoring-list"]') as HTMLElement;
-    expect(panel.compareDocumentPosition(list)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
-    expect(within(list).getByText('Hasil inject')).toBeInTheDocument();
-    expect(screen.getAllByRole('button', { name: 'Lihat perangkat' })).toHaveLength(2);
-  });
-
   test('Lihat perangkat membuka sasaran merk terpilih saja (tanpa URL atau IP) dan nonaktif tanpa Merk', async () => {
     const { bridge } = setup();
     await screen.findByRole('combobox', { name: 'Merk' });
-    for (const button of screen.getAllByRole('button', { name: 'Lihat perangkat' })) {
-      expect(button).toBeDisabled();
-    }
+    expect(screen.getByRole('button', { name: 'Lihat perangkat' })).toBeDisabled();
     await pickSelect(screen, 'Merk', 'Mikrotik');
-    const buttons = screen.getAllByRole('button', { name: 'Lihat perangkat' });
-    await waitFor(() => expect(buttons[0]).toBeEnabled());
-    await userEvent.click(buttons[0] as HTMLElement);
+    const button = screen.getByRole('button', { name: 'Lihat perangkat' });
+    await waitFor(() => expect(button).toBeEnabled());
+    await userEvent.click(button);
     expect(openCalls(bridge)).toEqual([
       { name: 'open', target: { kind: 'single', brandId: FAKE_MIKROTIK_BRAND_ID } },
     ]);
     expect(JSON.stringify(bridge.deviceWebCalls)).not.toMatch(/https?:|192\.168/);
-    // Kartu Hasil inject membuka sasaran yang sama.
-    await userEvent.click(buttons[1] as HTMLElement);
-    expect(openCalls(bridge)).toHaveLength(2);
   });
 
   test('selama inject tunggal berjalan tombol Lihat nonaktif dan penampil tak dibuka', async () => {
@@ -537,11 +715,10 @@ describe('penampil web perangkat (jembatan v16, mode tunggal)', () => {
     await selectBrandAndFirmware();
     await waitFor(() => expect(injectButton()).toBeEnabled());
     await userEvent.click(injectButton());
-    await screen.findByText('Menghubungkan...');
-    // Dialog progres terbuka (modal): isi halaman disembunyikan dari pohon aksesibilitas.
-    for (const button of screen.getAllByRole('button', { name: 'Lihat perangkat', hidden: true })) {
-      expect(button).toBeDisabled();
-    }
+    // Tanpa dialog modal lagi (Task 9): tombol tetap ada di DOM (bukan tersembunyi di balik overlay).
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Lihat perangkat' })).toBeDisabled(),
+    );
     expect(openCalls(bridge)).toHaveLength(0);
     gate.resolve({ ok: true, stage: 'completed', message: 'Selesai.' });
   });
@@ -573,7 +750,6 @@ describe('penampil web perangkat (jembatan v16, mode tunggal)', () => {
     expect(JSON.parse(localStorage.getItem('qc.countrylock.workbench') ?? 'null')).toEqual({
       viewerOpen: true,
     });
-    localStorage.clear();
   });
 
   test('halaman dilepas menutup penampil', async () => {
@@ -581,6 +757,148 @@ describe('penampil web perangkat (jembatan v16, mode tunggal)', () => {
     await screen.findByRole('combobox', { name: 'Merk' });
     unmount();
     expect(bridge.deviceWebCalls).toContainEqual({ name: 'close' });
+  });
+});
+
+describe('inject Tunggal: penjaga mode dan progres (Task 9)', () => {
+  test('mengganti mode saat inject Tunggal berjalan ditolak (mode tak berubah)', async () => {
+    const gate = deferred<InjectResult>();
+    setup({ inject: { run: () => gate.promise } });
+    await selectBrandAndFirmware();
+    await waitFor(() => expect(injectButton()).toBeEnabled());
+    await userEvent.click(injectButton());
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Batalkan inject' })).toBeInTheDocument(),
+    );
+
+    await userEvent.click(screen.getByRole('button', { name: 'Multi' }));
+    // Mode TETAP Tunggal: panel kontrol Multi ("Konfigurasi batch") tidak muncul.
+    expect(screen.queryByText('Konfigurasi batch')).toBeNull();
+    expect(screen.getByText('Perangkat target')).toBeInTheDocument();
+
+    gate.resolve({ ok: true, stage: 'completed', message: 'Selesai.' });
+  });
+
+  test('progres inject tampil di tab Hasil inject termasuk tahap "verifying", tanpa dialog modal', async () => {
+    const gate = deferred<InjectResult>();
+    const bridgeRef: { current?: ReturnType<typeof createFakeBridge> } = {};
+    const run = (req: InjectRequest) => {
+      bridgeRef.current?.emitProgress({ stage: 'connecting', message: 'Menghubungkan...' }, req.id);
+      return gate.promise;
+    };
+    const bridge = createFakeBridge({ inject: { run } });
+    bridgeRef.current = bridge;
+    renderPage(bridge);
+    await selectBrandAndFirmware();
+    await waitFor(() => expect(injectButton()).toBeEnabled());
+    await userEvent.click(injectButton());
+
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(await screen.findByText('Terhubung')).toBeInTheDocument();
+
+    act(() =>
+      bridge.emitProgress(
+        {
+          stage: 'verifying',
+          message: 'Menyimpan ke Serial Number...',
+          info: { model: 'RB941', serial: 'ABC123', country: 'indonesia' },
+        },
+        bridge.injectRequests[0]?.id,
+      ),
+    );
+    expect(await screen.findByText('Simpan ke SN · Verifikasi')).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+
+    gate.resolve({ ok: true, stage: 'completed', message: 'Selesai.' });
+  });
+});
+
+describe('SN lebih awal saat verifying (butir 64, Task 9)', () => {
+  test('baris draft muncul SEBELUM hasil akhir diterima; gagal sesudahnya menandai "Perlu dicek ulang" tanpa menghapusnya', async () => {
+    const gate = deferred<InjectResult>();
+    const bridgeRef: { current?: ReturnType<typeof createFakeBridge> } = {};
+    const run = (req: InjectRequest) => {
+      bridgeRef.current?.emitProgress(
+        {
+          stage: 'verifying',
+          message: 'Menyimpan ke Serial Number...',
+          info: { model: 'RB941', serial: 'ABC123', country: 'indonesia' },
+        },
+        req.id,
+      );
+      return gate.promise;
+    };
+    const bridge = createFakeBridge({ inject: { run } });
+    bridgeRef.current = bridge;
+    renderPage(bridge);
+    await selectBrandAndFirmware();
+    await waitFor(() => expect(injectButton()).toBeEnabled());
+    await userEvent.click(injectButton());
+
+    // Baris draft tercatat SEGERA setelah "verifying", SEBELUM hasil akhir inject diselesaikan.
+    await waitFor(() => expect(bridge.draftRows).toHaveLength(1));
+    expect(bridge.draftRows[0]).toMatchObject({ serial: 'ABC123', source: 'countrylock' });
+
+    gate.resolve({ ok: false, stage: 'failed', message: 'Perangkat terputus setelah verifikasi' });
+
+    // Gagal di akhir TIDAK menghapus baris; ia hanya ditandai perlu dicek ulang.
+    await screen.findByText('Perangkat terputus setelah verifikasi');
+    expect(bridge.draftRows).toHaveLength(1);
+    expect(screen.getByText('Serial sudah tercatat, perlu dicek ulang.')).toBeInTheDocument();
+    await openBottomTab('Draft Serial');
+    const draftTable = screen.getByRole('table');
+    expect(within(draftTable).getByText('Perlu dicek ulang')).toBeInTheDocument();
+  });
+});
+
+describe('kredensial tambahan (Task 9, Task 15)', () => {
+  test('menambah kredensial menampilkannya sebagai baris daftar (bukan sekadar angka)', async () => {
+    setup();
+    await screen.findByRole('combobox', { name: 'Merk' });
+    await userEvent.click(screen.getByRole('button', { name: 'Tambah' }));
+    await userEvent.type(screen.getByLabelText('Username'), 'operator2');
+    await userEvent.type(screen.getByLabelText('Password'), 'sandi2');
+    await userEvent.click(screen.getByRole('button', { name: 'Simpan' }));
+    expect(await screen.findByText('operator2 / sandi2')).toBeInTheDocument();
+  });
+
+  test('jembatan tanpa kanal credentials.list: catatan "perlu pembaruan aplikasi" tampil, bukan daftar', async () => {
+    setup({ credentials: { list: undefined } });
+    await screen.findByRole('combobox', { name: 'Merk' });
+    expect(
+      screen.getByText('Aplikasi perlu diperbarui untuk memakai kolam kredensial ini.'),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Tambah' })).toBeNull();
+  });
+});
+
+describe('jendela kecil (rentang small, Task 9)', () => {
+  test('rentang small + Multi: bar tab "Perangkat | Penampil" bergantian menggantikan tampilan sejajar', async () => {
+    const rect = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({
+      width: 800,
+      height: 600,
+      top: 0,
+      left: 0,
+      right: 0,
+      bottom: 0,
+      x: 0,
+      y: 0,
+      toJSON: () => ({}),
+    } as DOMRect);
+    try {
+      setup();
+      // BUKAN combobox "Merk" (di dalam panel kontrol, yang hilang dari DOM pada rentang `small` kecuali dibuka
+      // lewat "Tampilkan panel kontrol"): mock rect 800px di SEMUA elemen membuat `useWorkbenchRange` (yang juga
+      // mengukur root ruang kerja, bukan hanya badan penampil) menilai lebar itu sebagai rentang `small` SEJAK
+      // mount, sehingga panel tak pernah dirender. Tombol Mode (`ModeSwitch`) ada di navbar lewat `HeaderSlot`,
+      // tak tergantung rentang, dan baru dirender setelah bundel selesai dimuat — penanda yang aman dipakai di sini.
+      await screen.findByRole('button', { name: 'Multi' });
+      await userEvent.click(screen.getByRole('button', { name: 'Multi' }));
+      expect(await screen.findByRole('tab', { name: 'Perangkat' })).toBeInTheDocument();
+      expect(screen.getByRole('tab', { name: 'Penampil' })).toBeInTheDocument();
+    } finally {
+      rect.mockRestore();
+    }
   });
 });
 
@@ -916,23 +1234,24 @@ describe('Country Lock dikunci selama bundel diunduh', () => {
   test('halaman dibuka lagi saat unduhan berjalan: tetap terkunci', async () => {
     const bridge = createFakeBridge();
     bridge.emitBundle({ state: 'syncing', phase: 'download' });
-    render(<CountryLockPage bridge={bridge} />);
+    renderPage(bridge);
     await userEvent.click(await screen.findByRole('button', { name: 'Jalankan di background' }));
     await selectBrandAndFirmware();
-    expect(await screen.findByText('ABC123')).toBeInTheDocument();
+    // "ABC123" juga tampil di tab "Data perangkat" (selalu terpasang): memeriksa semua kemunculan.
+    await waitFor(() => expect(screen.getAllByText('ABC123').length).toBeGreaterThan(0));
     expect(injectButton()).toBeDisabled();
     expect(screen.getByText(HOLD)).toBeInTheDocument();
   });
 
   test('Auto Inject menunggu unduhan selesai', async () => {
     const bridge = createFakeBridge();
-    render(<CountryLockPage bridge={bridge} />);
+    renderPage(bridge);
     await screen.findByRole('combobox', { name: 'Merk' });
     await startDownload(bridge);
     await userEvent.click(screen.getByRole('checkbox', { name: 'Auto Inject' }));
     await userEvent.click(await screen.findByRole('button', { name: 'Lanjut' }));
     await selectBrandAndFirmware();
-    expect(await screen.findByText('ABC123')).toBeInTheDocument();
+    await waitFor(() => expect(screen.getAllByText('ABC123').length).toBeGreaterThan(0));
     expect(bridge.injectRequests).toHaveLength(0);
     act(() => bridge.emitBundle({ state: 'ok', phase: null }));
     await waitFor(() => expect(bridge.injectRequests).toHaveLength(1));
@@ -958,9 +1277,11 @@ describe('Country Lock dikunci selama jaringan komputer belum sesuai', () => {
     });
 
   async function readyToInject(bridge: ReturnType<typeof createFakeBridge>) {
-    render(<CountryLockPage bridge={bridge} />);
+    renderPage(bridge);
     await selectBrandAndFirmware();
-    expect(await screen.findByText('ABC123')).toBeInTheDocument();
+    // "ABC123" juga tampil di tab "Data perangkat" (selalu terpasang, lihat `BottomPanel`): memeriksa semua
+    // kemunculan, bukan cuma satu.
+    expect((await screen.findAllByText('ABC123')).length).toBeGreaterThan(0);
   }
 
   test('Inject nonaktif dengan alasan jaringan; aktif lagi setelah jaringan sesuai', async () => {
@@ -988,12 +1309,12 @@ describe('Country Lock dikunci selama jaringan komputer belum sesuai', () => {
   test('Auto Inject menunggu jaringan sesuai', async () => {
     const bridge = createFakeBridge();
     cable(bridge);
-    render(<CountryLockPage bridge={bridge} />);
+    renderPage(bridge);
     await screen.findByRole('combobox', { name: 'Merk' });
     await userEvent.click(screen.getByRole('checkbox', { name: 'Auto Inject' }));
     await userEvent.click(await screen.findByRole('button', { name: 'Lanjut' }));
     await selectBrandAndFirmware();
-    expect(await screen.findByText('ABC123')).toBeInTheDocument();
+    expect((await screen.findAllByText('ABC123')).length).toBeGreaterThan(0);
     expect(bridge.injectRequests).toHaveLength(0);
     act(() => releaseNetwork(bridge));
     await waitFor(() => expect(bridge.injectRequests).toHaveLength(1));
@@ -1010,25 +1331,27 @@ describe('Country Lock dikunci selama jaringan komputer belum sesuai', () => {
 
   test('kartu jaringan tampil di mode tunggal dan Multi', async () => {
     const bridge = createFakeBridge();
-    render(<CountryLockPage bridge={bridge} />);
+    renderPage(bridge);
     // Tombol kartu Jaringan bernama persis "Periksa lagi"; tombol kartu Router bernama "Periksa lagi router".
     expect(await screen.findByRole('button', { name: 'Periksa lagi' })).toBeInTheDocument();
-    await userEvent.click(await screen.findByRole('button', { name: 'Multi-Device' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Multi' }));
     expect(await screen.findByRole('button', { name: 'Periksa lagi' })).toBeInTheDocument();
   });
 
   test('kartu Router tampil tepat di bawah kartu Jaringan; jembatan v14 tanpa kartu Router', async () => {
     const bridge = createFakeBridge();
-    render(<CountryLockPage bridge={bridge} />);
+    renderPage(bridge);
     const network = await screen.findByText('Jaringan komputer');
     const router = await screen.findByText('Router jump');
     expect(network.compareDocumentPosition(router) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(screen.getByText('Router terhubung')).toBeInTheDocument();
+    // "Router terhubung" juga tampil sebagai label singkat di bilah status (Task 9): dipilih lewat elemen <p>
+    // kartu Koneksi secara spesifik agar tidak bentrok dengan segmen bilah status.
+    expect(screen.getByText('Router terhubung', { selector: 'p' })).toBeInTheDocument();
   });
 
   test('jembatan v14: tanpa kartu Router dan tanpa memanggil router', async () => {
     const bridge = createFakeBridge({ version: 14 });
-    render(<CountryLockPage bridge={bridge} />);
+    renderPage(bridge);
     expect(await screen.findByRole('button', { name: 'Periksa lagi' })).toBeInTheDocument();
     expect(screen.queryByText('Router jump')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Periksa lagi router' })).toBeNull();
@@ -1069,36 +1392,56 @@ describe('pilihan Merk mengikuti profil bundel', () => {
   });
 
   test('ganti Merk berdriver sama mengosongkan Tipe dan Firmware, mengganti kredensial bawaan, dan membuang info perangkat lama', async () => {
+    // `onlyAdminReads` membaca username yang DIKIRIM renderer, jadi dipakai untuk membuktikan kredensial bawaan
+    // berganti ikut Merk; dibungkus agar permintaannya sendiri terekam.
+    const calls: DeviceRequest[] = [];
+    const readInfo: QcBridge['device']['readInfo'] = async (request) => {
+      calls.push(request);
+      return onlyAdminReads(request);
+    };
     setup({
       bundle: { get: async () => twoMikrotik() },
       catalog: namedCatalog,
-      device: { readInfo: onlyAdminReads },
-      // onlyAdminReads membaca username yang dikirim renderer; jembatan tanpa kolam kredensial (Task 15) tetap
-      // mengirimkannya seperti perilaku lama.
+      device: { readInfo },
+      // jembatan tanpa kolam kredensial (Task 15) tetap mengirim kredensial bawaan seperti perilaku lama.
       credentials: { list: undefined },
     });
     await screen.findByRole('combobox', { name: 'Merk' });
     await pick('Merk', 'Router A');
     await pick('Tipe', 'RB-1');
     expect(combo('Firmware')).toHaveValue('AC 6.x');
-    expect(await screen.findByText('LAMA1')).toBeInTheDocument();
+    // "LAMA1" juga tampil di tab "Data perangkat" (selalu terpasang): memeriksa semua kemunculan.
+    expect((await screen.findAllByText('LAMA1')).length).toBeGreaterThan(0);
+    expect(calls.at(-1)).toMatchObject({ username: 'admin' });
 
     await pick('Merk', 'Router B');
     expect(merk()).toHaveValue('Router B');
     expect(combo('Tipe')).toHaveValue('');
     expect(combo('Firmware')).toHaveValue('');
-    expect(screen.queryByText('LAMA1')).toBeNull();
+    expect(screen.queryAllByText('LAMA1')).toHaveLength(0);
     expect(await linkOptionNames(screen, 'Tipe')).toEqual(['RB-2']);
     await userEvent.keyboard('{Escape}');
+
+    // Kredensial BAWAAN Merk baru dibuktikan lewat username yang benar-benar dikirim ke `readInfo` saat Tipe
+    // Router B dipilih (username bawaan Router B = "op2").
+    await pick('Tipe', 'RB-2');
+    await waitFor(() => expect(calls.at(-1)).toMatchObject({ username: 'op2' }));
+
+    // Jembatan TANPA kolam kredensial (Task 15, `credentials: { list: undefined }` di atas) tetap membuka dialog
+    // `CredentialDialog` LAMA lewat tombol "Kredensial" (regresi ditemukan lewat advisor saat menulis ulang berkas
+    // ini, Task 9: `openCredentials()` di `country-lock-page.tsx` sempat kehilangan cabang cadangan ini, lihat
+    // komentarnya di sana). Dialog terisi kredensial bawaan Router B ("op2"), bukan lagi "admin".
     await userEvent.click(screen.getByRole('button', { name: 'Kredensial' }));
-    const dialog = await screen.findByRole('alertdialog', { name: /kredensial perangkat/i });
+    // `FormDialog` (dipakai `CredentialDialog`) dibangun di atas `AlertDialog` Radix (`form-dialog.tsx`), bukan
+    // `Dialog`: perannya `alertdialog`, bukan `dialog`.
+    const dialog = await screen.findByRole('alertdialog', { name: 'Kredensial perangkat' });
     expect(within(dialog).getByDisplayValue('op2')).toBeInTheDocument();
   });
 
   test('Merk terpilih hilang dari bundel baru: Merk, Tipe, Firmware kosong dan Inject nonaktif', async () => {
     const bridge = createFakeBridge({ catalog: namedCatalog });
     bridge.setBundle(twoMikrotik());
-    render(<CountryLockPage bridge={bridge} />);
+    renderPage(bridge);
     await screen.findByRole('combobox', { name: 'Merk' });
     await pick('Merk', 'Router B');
     await pick('Tipe', 'RB-2');

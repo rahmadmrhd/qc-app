@@ -32,6 +32,13 @@ export interface NavControlsProps {
   /** "Simpan susunan saat ini…": susunan sudah tersimpan tiap berubah, jadi halaman cukup memberi konfirmasi. */
   onSaveLayout(): void;
   notify(message: string): void;
+  /**
+   * Mode Multi tersedia di jembatan ini (Task 9: `bridge.version >= MULTI_BRIDGE_VERSION`, sama dengan
+   * `useMulti().supported`). Bawaan `true` supaya pemanggil lama/tes yang tidak mengisinya tidak berubah perilaku.
+   * `false` menyembunyikan tombol "Multi" dari saklar mode sama sekali (bukan menampilkannya nonaktif) — jembatan
+   * lama memang tak punya mesin Multi untuk dijalankan.
+   */
+  multiAvailable?: boolean;
 }
 
 const PRESET_NAMES: readonly NamedPreset[] = ['Standar', 'Fokus penampil', 'Ringkas'];
@@ -53,13 +60,17 @@ function ModeSwitch({
   lockedMessage,
   notify,
   compact,
+  multiAvailable,
 }: Pick<NavControlsProps, 'mode' | 'onModeChange' | 'modeLocked' | 'lockedMessage' | 'notify'> & {
   compact: boolean;
+  multiAvailable: boolean;
 }) {
-  const options = [
-    { id: 'single', label: 'Tunggal', icon: <Cpu aria-hidden /> },
-    { id: 'multi', label: 'Multi', icon: <Layers aria-hidden /> },
-  ] as const;
+  const options = (
+    [
+      { id: 'single', label: 'Tunggal', icon: <Cpu aria-hidden /> },
+      { id: 'multi', label: 'Multi', icon: <Layers aria-hidden /> },
+    ] as const
+  ).filter((option) => multiAvailable || option.id !== 'multi');
   return (
     <fieldset
       aria-label="Mode inject"
@@ -182,6 +193,7 @@ export function NavControls(p: NavControlsProps) {
         lockedMessage={p.lockedMessage}
         notify={p.notify}
         compact={compact}
+        multiAvailable={p.multiAvailable ?? true}
       />
       <LayoutMenu layout={p.layout} compact={compact} onSaveLayout={p.onSaveLayout} />
       <Tip label="Palet perintah (Ctrl+Shift+P)">
