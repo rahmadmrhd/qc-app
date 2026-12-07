@@ -1,5 +1,7 @@
 # Country Lock desktop: ruang kerja satu halaman dan penampil web perangkat
 
+> **Pembaruan 2026-12-07 (hari yang sama):** §5.1 (tata letak dua kolom), §5.3 (panel penampil di kolom kanan, mode lipat), dan butir 48 **digantikan** oleh `2026-12-07-country-lock-workbench-design.md` (butir 50-59). Bagian penampil `WebContentsView` (§5.2, §5.4, §8) dan butir 46, 47, 49 tetap berlaku.
+
 Tanggal: 2026-12-07. Turunan dari `2026-11-06-qc-desktop-country-lock-design.md` (butir penampil web admin perangkat, pengganti CefSharp lama), `2026-11-19-desktop-multi-device-design.md` (butir 5, dibalik oleh dokumen ini), dan permintaan pemilik 2026-12-07. Dua potongan berurutan: **A** tata letak "ruang kerja" dua kolom (web saja), **B** penampil web perangkat tertanam (desktop + jembatan + web).
 
 ## 1. Maksud

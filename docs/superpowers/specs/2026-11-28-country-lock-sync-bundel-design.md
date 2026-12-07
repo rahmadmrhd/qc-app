@@ -342,9 +342,22 @@ Fase 2 (sinkron komputer) sudah dikodekan di desktop, mengikuti rencana `docs/su
 
 46. **Penampil halaman admin perangkat tertanam kembali, dibangun sebagai `WebContentsView` terisolasi** (membalik spek Multi-Device butir 5 yang memilih peramban sistem). Disetujui pemilik produk 2026-12-07. Alasan pemilik: pengguna teknis ingin kontrol, pemantauan, dan proses dalam satu halaman tanpa berpindah jendela; aplikasi QC lama (CefSharp) punya penampil serupa. Rinci di `2026-12-07-country-lock-ruang-kerja-design.md`.
 47. **Penampil sebagai panel samping di halaman Country Lock yang sama** (bukan dialog atau jendela terpisah). Disetujui pemilik produk 2026-12-07.
-48. **Halaman Country Lock menjadi "ruang kerja" dua kolom pada layar lebar** (kontrol kiri, pemantauan kanan; satu kolom di bawah 1280 px). Disetujui pemilik produk 2026-12-07 untuk dirancang, berdasarkan kajian UI/UX atas aplikasi nyata (hanya ±50% lebar layar terpakai, hasil inject jauh dari form).
+48. **Halaman Country Lock menjadi "ruang kerja" dua kolom pada layar lebar** (kontrol kiri, pemantauan kanan; satu kolom di bawah 1280 px). Disetujui pemilik produk 2026-12-07 untuk dirancang, berdasarkan kajian UI/UX atas aplikasi nyata (hanya ±50% lebar layar terpakai, hasil inject jauh dari form). **DIGANTIKAN butir 50 (2026-12-07, hari yang sama): tata letak dua kolom dinilai belum cocok oleh pemilik.**
 
 49. **Penampil web perangkat hanya membuka alamat IPv4 privat** (10/8, 172.16/12, 192.168/16, 169.254/16; IP publik ditolak). Disetujui pemilik produk 2026-12-07 atas usulan tinjauan keamanan akhir; alasan dan rincian di `2026-12-07-country-lock-ruang-kerja-design.md` butir 49.
+
+Ruang kerja gaya editor (rancangan `2026-12-07-country-lock-workbench-design.md`; rencana `docs/superpowers/plans/2026-12-07-country-lock-workbench.md`; mockup disetujui pemilik 2026-12-07):
+
+50. **Ruang kerja gaya editor menggantikan tata letak dua kolom (butir 48)**: daerah tetap (panel kontrol, editor, panel bawah, bilah status) dengan ukuran dapat diubah, panel dapat disembunyikan, preset, dan susunan tersimpan per akun; bukan seret-lepas penuh. Disetujui pemilik produk 2026-12-07 (opsi A, "kesederhanaan"). Alasan: ingin beberapa panel dalam satu halaman, mudah diakses tanpa banyak aksi, dengan kontrol atas layout.
+51. **Navbar dan sidebar aplikasi web dipakai apa adanya; ruang kerja menumpang di navbar lewat slot; tanpa bilah ikon aktivitas dan tanpa padding antara ruang kerja dan `<main>`.** Disetujui pemilik produk 2026-12-07. Alasan: tidak boleh ada navbar atau sidebar ganda; tombol ikon tanpa nama membingungkan.
+52. **Mode Tunggal/Multi diganti lewat tombol ganda khusus di navbar, terpisah dari menu Layout.** Disetujui pemilik produk 2026-12-07.
+53. **Antrean kredensial tambahan berlaku juga untuk mode Tunggal (satu antrean bersama dengan Multi).** Disetujui pemilik produk 2026-12-07. Memperluas L4.6 spek Multi-Device; butuh jembatan v17.
+54. **Penampil tidak menampilkan peringatan sertifikat**; pengguna langsung masuk ke halaman perangkat. Disetujui pemilik produk 2026-12-07. Penerimaan sertifikat tak valid tetap hanya untuk IP privat yang sedang dilihat (butir 49).
+55. **Tiap perangkat (Tunggal dan Multi) dilihat lewat tiga isi: Halaman web, Riwayat inject, Data perangkat.** Disetujui pemilik produk 2026-12-07.
+56. **Layar kecil tiga rentang (≥1100, 900-1099, <900); jendela desktop minimal 800×560.** Disetujui pemilik produk 2026-12-07; ambang dan ukuran minimal usulan perancang.
+57. **Susunan layout diingat per akun di komputer itu**, dengan preset Standar, Fokus penampil, Ringkas. Disetujui pemilik produk 2026-12-07.
+58. **Tombol "Tampilkan panel kontrol" di ujung kiri deretan tab editor** (searah dengan panelnya). Koreksi pemilik 2026-12-07.
+59. **Pintasan ruang kerja** (`Ctrl+Shift+P`, `Ctrl+J`, `Ctrl+Shift+J`, `Ctrl+Alt+B`, `Ctrl+Alt+V`, `Ctrl+Alt+M`, `Ctrl+Enter`; `Ctrl+B` tetap milik sidebar aplikasi). Usulan perancang, tampil di mockup yang disetujui pemilik.
 
 ## 10. Diserahkan ke builder
 
