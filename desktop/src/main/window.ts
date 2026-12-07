@@ -17,10 +17,15 @@ export interface WindowOptions {
   blockReload?: () => boolean;
 }
 
+/** Ukuran minimal jendela utama; di bawah ini tata letak ruang kerja Country Lock tidak muat. */
+export const WINDOW_MIN = { width: 800, height: 560 } as const;
+
 export function createMainWindow(opts: WindowOptions): BrowserWindow {
   const win = new BrowserWindow({
     width: 1280,
     height: 800,
+    minWidth: WINDOW_MIN.width,
+    minHeight: WINDOW_MIN.height,
     show: opts.show ?? true,
     webPreferences: {
       preload: opts.preloadPath,
