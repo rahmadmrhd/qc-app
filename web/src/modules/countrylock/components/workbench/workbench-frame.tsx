@@ -25,6 +25,15 @@ export interface WorkbenchFrameProps {
   status: ReactNode;
   multi: boolean;
   /**
+   * Panel web (penampil/tabel) di kolom tengah. Pada Tunggal, `false` melipat region editor sepenuhnya (bukan
+   * disembunyikan lewat kelas) dan panel bawah mengisi penuh; bila panel bawah juga `false`, `editorEmpty`
+   * dirender. Pada Multi, bendera ini diteruskan ke `editor` oleh halaman sendiri (lewat prop drilling) — kerangka
+   * tidak menyembunyikan apa pun di Multi (dilipat di dalam editor sendiri, lihat Task 6).
+   */
+  showWeb: boolean;
+  /** Dirender menggantikan editor+panel bawah pada Tunggal saat `showWeb` dan `showBottom` sama-sama `false`. */
+  editorEmpty?: ReactNode;
+  /**
    * Hanya dipakai pada rentang `small` + `multi`: isi tab "Perangkat" (tabel perangkat) di samping `editor`
    * ("Penampil"). Pada rentang lain halaman memasang tabel di dalam `editor` sendiri dan tidak mengirim ini.
    */
@@ -180,32 +189,54 @@ export function WorkbenchFrame(p: WorkbenchFrameProps) {
       p.editor
     );
 
-  const center = (
-    <ResizablePanelGroup orientation="vertical" onLayoutChanged={saveBottom}>
-      <ResizablePanel id="wb-editor" minSize={0}>
-        <div data-slot="workbench-editor" className="h-full min-h-0 min-w-0 overflow-hidden">
-          {editorArea}
-        </div>
-      </ResizablePanel>
-      {prefs.showBottom ? (
-        <>
-          <Sash label="Ubah tinggi panel bawah" orientation="horizontal" onReset={resetBottom} />
-          <ResizablePanel
-            id="wb-bottom"
-            panelRef={bottomRef}
-            defaultSize={Math.min(prefs.sizes.bottom, bottomMax)}
-            minSize={SIZE_LIMITS.bottom.min}
-            maxSize={bottomMax}
-            groupResizeBehavior="preserve-pixel-size"
-          >
-            <div data-slot="workbench-bottom" className="h-full min-h-0 min-w-0 overflow-hidden">
-              {p.bottom}
-            </div>
-          </ResizablePanel>
-        </>
-      ) : null}
-    </ResizablePanelGroup>
-  );
+  // Pada Tunggal, `showWeb=false` melipat region editor sepenuhnya (bukan sekadar menyembunyikannya lewat kelas).
+  // Pada Multi, region editor selalu ada di kerangka ini (dilipat di dalam editor sendiri, Task 6).
+  const showEditorRegion = p.multi || p.showWeb;
+  const bothHidden = !showEditorRegion && !prefs.showBottom;
+
+  let center: ReactNode;
+  if (bothHidden) {
+    center = p.editorEmpty;
+  } else if (!showEditorRegion) {
+    // Editor terlipat, panel bawah tersisa sendirian: tanpa pembatas, mengisi 100% secara alami (satu-satunya
+    // region dalam grup, bukan ukuran tetap yang disembunyikan di baliknya).
+    center = (
+      <ResizablePanelGroup orientation="vertical">
+        <ResizablePanel id="wb-bottom" minSize={0}>
+          <div data-slot="workbench-bottom" className="h-full min-h-0 min-w-0 overflow-hidden">
+            {p.bottom}
+          </div>
+        </ResizablePanel>
+      </ResizablePanelGroup>
+    );
+  } else {
+    center = (
+      <ResizablePanelGroup orientation="vertical" onLayoutChanged={saveBottom}>
+        <ResizablePanel id="wb-editor" minSize={0}>
+          <div data-slot="workbench-editor" className="h-full min-h-0 min-w-0 overflow-hidden">
+            {editorArea}
+          </div>
+        </ResizablePanel>
+        {prefs.showBottom ? (
+          <>
+            <Sash label="Ubah tinggi panel bawah" orientation="horizontal" onReset={resetBottom} />
+            <ResizablePanel
+              id="wb-bottom"
+              panelRef={bottomRef}
+              defaultSize={Math.min(prefs.sizes.bottom, bottomMax)}
+              minSize={SIZE_LIMITS.bottom.min}
+              maxSize={bottomMax}
+              groupResizeBehavior="preserve-pixel-size"
+            >
+              <div data-slot="workbench-bottom" className="h-full min-h-0 min-w-0 overflow-hidden">
+                {p.bottom}
+              </div>
+            </ResizablePanel>
+          </>
+        ) : null}
+      </ResizablePanelGroup>
+    );
+  }
 
   return (
     <div

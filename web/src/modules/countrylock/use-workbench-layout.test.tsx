@@ -30,6 +30,16 @@ test('mengubah bendera atau ukuran dari preset menamai susunan Kustom', () => {
   expect(result.current.prefs.sizes.panel).toBe(400);
 });
 
+test('setFlag showWeb menulis localStorage dan tidak ditimpa saat preset diterapkan ulang', () => {
+  const { result } = renderHook(() => useWorkbenchLayout('a@x.com'));
+  act(() => result.current.setFlag('showWeb', false));
+  expect(result.current.prefs.showWeb).toBe(false);
+  expect(result.current.prefs.preset).toBe('Kustom');
+  expect(loadLayout('a@x.com').showWeb).toBe(false);
+  act(() => result.current.applyPreset('Ringkas'));
+  expect(result.current.prefs.showWeb).toBe(false);
+});
+
 test('setBottomTab menyimpan tab tanpa mengubah nama preset', () => {
   const { result } = renderHook(() => useWorkbenchLayout('a@x.com'));
   act(() => result.current.setBottomTab('log'));

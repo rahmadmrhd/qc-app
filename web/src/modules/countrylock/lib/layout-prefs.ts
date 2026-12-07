@@ -11,6 +11,8 @@ export interface LayoutPrefs {
   showPanel: boolean;
   showBottom: boolean;
   showStatus: boolean;
+  /** Panel web (penampil/tabel Multi) di kolom tengah; Tunggal saja yang bisa melipatnya (§5.3 (g)). */
+  showWeb: boolean;
   /** `panel` dan `bottom` dalam piksel; `multi` = rasio lebar tabel perangkat terhadap editor (Multi). */
   sizes: { panel: number; bottom: number; multi: number };
   bottomTab: BottomTab;
@@ -28,6 +30,7 @@ export const DEFAULT_LAYOUT: LayoutPrefs = {
   showPanel: true,
   showBottom: true,
   showStatus: true,
+  showWeb: true,
   sizes: { panel: 300, bottom: 230, multi: 0.58 },
   bottomTab: 'hasil',
 };
@@ -100,6 +103,7 @@ export function parseLayoutPrefs(raw: unknown): LayoutPrefs {
     showPanel: boolOr(raw.showPanel, DEFAULT_LAYOUT.showPanel),
     showBottom: boolOr(raw.showBottom, DEFAULT_LAYOUT.showBottom),
     showStatus: boolOr(raw.showStatus, DEFAULT_LAYOUT.showStatus),
+    showWeb: boolOr(raw.showWeb, DEFAULT_LAYOUT.showWeb),
     sizes: {
       panel: inRangeOr(sizes.panel, SIZE_LIMITS.panel, DEFAULT_LAYOUT.sizes.panel),
       bottom: inRangeOr(sizes.bottom, SIZE_LIMITS.bottom, DEFAULT_LAYOUT.sizes.bottom),
