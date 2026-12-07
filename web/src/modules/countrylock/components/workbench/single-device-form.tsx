@@ -12,7 +12,6 @@ import { LinkField } from '@/components/link-field';
 import { Select } from '@/components/select';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Label } from '@/components/ui/label';
 import type { BundleFirmware, ProfileChoice } from '../../lib/bundle-profile';
@@ -105,182 +104,179 @@ export function SingleDeviceForm({
 }: SingleDeviceFormProps) {
   // Firmware dikunci hanya bila Tipe terpilih punya firmware yang ada di bundel (aplikasi lama).
   const firmwareLocked = tipe?.application.ok === true;
+  // TANPA chrome Card sendiri (Task 9): satu-satunya pemanggil adalah `ControlPanel.sections.target`, yang sudah
+  // memberi judul bagian lewat `ControlSection`; kartu ganda "Perangkat" dua kali dihindari di sini (bukan di sana).
   return (
-    <Card className="w-full">
-      <CardHeader>
-        <CardTitle>Perangkat</CardTitle>
-      </CardHeader>
-      <CardContent className="space-y-4">
-        <div className={showTipe ? 'grid gap-4 sm:grid-cols-3' : 'grid gap-4 sm:grid-cols-2'}>
+    <div className="space-y-4">
+      <div className={showTipe ? 'grid gap-4 sm:grid-cols-3' : 'grid gap-4 sm:grid-cols-2'}>
+        <LinkField
+          id="country-lock-brand"
+          required
+          label="Merk"
+          placeholder={brandChoices.length === 0 ? 'Belum ada profil Merk' : 'Pilih merk'}
+          value={brandId}
+          options={brandChoices.map((choice) => ({
+            id: choice.brandId,
+            label: choice.name,
+          }))}
+          // Mengosongkan field tidak membuang pilihan: Merk hanya diganti, tak dilepas.
+          onChange={(id) => {
+            if (id !== null && id !== brandId) onSelectBrand(id);
+          }}
+          localFilter
+          disabled={state.injecting || brandChoices.length === 0}
+        />
+        {showTipe ? (
           <LinkField
-            id="country-lock-brand"
+            id="country-lock-tipe"
             required
-            label="Merk"
-            placeholder={brandChoices.length === 0 ? 'Belum ada profil Merk' : 'Pilih merk'}
-            value={brandId}
-            options={brandChoices.map((choice) => ({
-              id: choice.brandId,
-              label: choice.name,
-            }))}
-            // Mengosongkan field tidak membuang pilihan: Merk hanya diganti, tak dilepas.
-            onChange={(id) => {
-              if (id !== null && id !== brandId) onSelectBrand(id);
-            }}
+            label="Tipe"
+            placeholder={
+              !profile
+                ? 'Pilih merk dulu'
+                : tipeItems.length === 0
+                  ? 'Belum ada Tipe di katalog'
+                  : 'Pilih tipe'
+            }
+            value={tipe?.id ?? null}
+            options={tipeItems.map((item) => ({ id: item.id, label: item.model }))}
+            onChange={(id) => onSelectTipe(tipeItems.find((item) => item.id === id) ?? null)}
             localFilter
-            disabled={state.injecting || brandChoices.length === 0}
+            disabled={!profile || state.injecting || tipeItems.length === 0}
           />
-          {showTipe ? (
-            <LinkField
-              id="country-lock-tipe"
-              required
-              label="Tipe"
-              placeholder={
-                !profile
-                  ? 'Pilih merk dulu'
-                  : tipeItems.length === 0
-                    ? 'Belum ada Tipe di katalog'
-                    : 'Pilih tipe'
-              }
-              value={tipe?.id ?? null}
-              options={tipeItems.map((item) => ({ id: item.id, label: item.model }))}
-              onChange={(id) => onSelectTipe(tipeItems.find((item) => item.id === id) ?? null)}
-              localFilter
-              disabled={!profile || state.injecting || tipeItems.length === 0}
-            />
-          ) : null}
-          <Select
-            id="country-lock-firmware"
+        ) : null}
+        <Select
+          id="country-lock-firmware"
+          required
+          label="Firmware"
+          placeholder={profile ? 'Pilih firmware' : 'Pilih merk dulu'}
+          value={state.firmwareCode ?? ''}
+          options={firmwareChoices.map((firmware) => ({
+            value: firmware.code,
+            label: firmware.label || firmware.code,
+          }))}
+          onValueChange={onSelectFirmware}
+          disabled={!profile || state.injecting || firmwareLocked}
+        />
+      </div>
+      {showTarget ? (
+        <div className="grid gap-4 sm:grid-cols-2">
+          <LinkField
+            id="country-lock-bu"
             required
-            label="Firmware"
-            placeholder={profile ? 'Pilih firmware' : 'Pilih merk dulu'}
-            value={state.firmwareCode ?? ''}
-            options={firmwareChoices.map((firmware) => ({
-              value: firmware.code,
-              label: firmware.label || firmware.code,
-            }))}
-            onValueChange={onSelectFirmware}
-            disabled={!profile || state.injecting || firmwareLocked}
+            label="Business Unit"
+            placeholder={
+              !catalogReady
+                ? 'Belum tersinkron'
+                : target.buOptions.length === 0
+                  ? 'Tidak ada BU'
+                  : 'Pilih BU'
+            }
+            options={target.buOptions}
+            value={target.buId === '' ? null : target.buId}
+            onChange={target.setBu}
+            localFilter
+            disabled={state.injecting || target.buOptions.length === 0}
+          />
+          <LinkField
+            id="country-lock-location"
+            required
+            label="Lokasi"
+            placeholder={
+              !catalogReady
+                ? 'Belum tersinkron'
+                : target.locationOptions.length === 0
+                  ? 'Tidak ada lokasi'
+                  : 'Pilih lokasi'
+            }
+            options={target.locationOptions}
+            value={target.locationId === '' ? null : target.locationId}
+            onChange={target.setLocation}
+            localFilter
+            disabled={state.injecting || target.locationOptions.length === 0}
           />
         </div>
-        {showTarget ? (
-          <div className="grid gap-4 sm:grid-cols-2">
-            <LinkField
-              id="country-lock-bu"
-              required
-              label="Business Unit"
-              placeholder={
-                !catalogReady
-                  ? 'Belum tersinkron'
-                  : target.buOptions.length === 0
-                    ? 'Tidak ada BU'
-                    : 'Pilih BU'
-              }
-              options={target.buOptions}
-              value={target.buId === '' ? null : target.buId}
-              onChange={target.setBu}
-              localFilter
-              disabled={state.injecting || target.buOptions.length === 0}
-            />
-            <LinkField
-              id="country-lock-location"
-              required
-              label="Lokasi"
-              placeholder={
-                !catalogReady
-                  ? 'Belum tersinkron'
-                  : target.locationOptions.length === 0
-                    ? 'Tidak ada lokasi'
-                    : 'Pilih lokasi'
-              }
-              options={target.locationOptions}
-              value={target.locationId === '' ? null : target.locationId}
-              onChange={target.setLocation}
-              localFilter
-              disabled={state.injecting || target.locationOptions.length === 0}
-            />
-          </div>
-        ) : null}
-        {tipe && !tipe.application.ok ? (
-          <p className="text-sm text-warning-text">{tipe.application.message}</p>
-        ) : null}
+      ) : null}
+      {tipe && !tipe.application.ok ? (
+        <p className="text-sm text-warning-text">{tipe.application.message}</p>
+      ) : null}
 
-        {missingDeviceIp ? (
-          <p className="text-sm text-destructive-text">
-            IP perangkat mode tunggal belum diatur di bundel untuk merk ini.
-          </p>
-        ) : null}
+      {missingDeviceIp ? (
+        <p className="text-sm text-destructive-text">
+          IP perangkat mode tunggal belum diatur di bundel untuk merk ini.
+        </p>
+      ) : null}
 
-        <div className="flex flex-wrap gap-2">
-          <StatusBadge label="Perangkat" up={state.devicePingable} />
-          {/* Dengan jembatan v15, keadaan router ada di kartu Koneksi (REST); chip ping hanya untuk jembatan lama,
+      <div className="flex flex-wrap gap-2">
+        <StatusBadge label="Perangkat" up={state.devicePingable} />
+        {/* Dengan jembatan v15, keadaan router ada di kartu Koneksi (REST); chip ping hanya untuk jembatan lama,
                       supaya satu layar tidak memuat dua status router yang saling bertentangan. */}
-          {routerSupported ? null : <StatusBadge label="Router jump" up={state.routerPingable} />}
-        </div>
+        {routerSupported ? null : <StatusBadge label="Router jump" up={state.routerPingable} />}
+      </div>
 
-        {/* Perangkat yang sedang terbaca: operator harus melihat serial yang akan di-inject. Salinan saat inject dimulai
+      {/* Perangkat yang sedang terbaca: operator harus melihat serial yang akan di-inject. Salinan saat inject dimulai
             ada di kartu Hasil inject. */}
-        <section aria-label="Perangkat terbaca">
-          <dl className="grid grid-cols-2 gap-3 rounded-md border p-3 sm:grid-cols-4">
-            <InfoItem label="Model" value={info?.model ?? ''} />
-            <InfoItem label="Serial" value={state.serial} />
-            <InfoItem label="Negara" value={info?.country ?? ''} />
-            <InfoItem label="Alamat" value={deviceIp} />
-          </dl>
-        </section>
+      <section aria-label="Perangkat terbaca">
+        <dl className="grid grid-cols-2 gap-3 rounded-md border p-3 sm:grid-cols-4">
+          <InfoItem label="Model" value={info?.model ?? ''} />
+          <InfoItem label="Serial" value={state.serial} />
+          <InfoItem label="Negara" value={info?.country ?? ''} />
+          <InfoItem label="Alamat" value={deviceIp} />
+        </dl>
+      </section>
 
-        <div className="flex flex-wrap items-center gap-4">
-          <div className="flex items-center gap-2">
-            <Checkbox
-              id="country-lock-auto"
-              checked={state.autoInject}
-              onCheckedChange={(checked) => onToggleAutoInject(checked === true)}
-            />
-            <Label htmlFor="country-lock-auto">Auto Inject</Label>
-          </div>
-          <Button
-            type="button"
-            onClick={onInject}
-            disabled={!canInject(state) || !formComplete || injectBlocker !== null}
-          >
-            Inject
-          </Button>
+      <div className="flex flex-wrap items-center gap-4">
+        <div className="flex items-center gap-2">
+          <Checkbox
+            id="country-lock-auto"
+            checked={state.autoInject}
+            onCheckedChange={(checked) => onToggleAutoInject(checked === true)}
+          />
+          <Label htmlFor="country-lock-auto">Auto Inject</Label>
+        </div>
+        <Button
+          type="button"
+          onClick={onInject}
+          disabled={!canInject(state) || !formComplete || injectBlocker !== null}
+        >
+          Inject
+        </Button>
+        <Button
+          type="button"
+          variant="outline"
+          color="primary"
+          onClick={onOpenCredentials}
+          disabled={!profile}
+        >
+          <KeyRound />
+          Kredensial
+        </Button>
+        {deviceWebSupported ? (
           <Button
             type="button"
             variant="outline"
             color="primary"
-            onClick={onOpenCredentials}
-            disabled={!profile}
+            onClick={onViewSingle}
+            disabled={brandId === null || missingDeviceIp || state.injecting}
           >
-            <KeyRound />
-            Kredensial
+            <Eye />
+            Lihat perangkat
           </Button>
-          {deviceWebSupported ? (
-            <Button
-              type="button"
-              variant="outline"
-              color="primary"
-              onClick={onViewSingle}
-              disabled={brandId === null || missingDeviceIp || state.injecting}
-            >
-              <Eye />
-              Lihat perangkat
-            </Button>
-          ) : null}
-        </div>
-        {injectBlocker !== null && draftNotLoading ? (
-          <p role="status" className="text-sm text-warning-text">
-            {injectBlocker}
-          </p>
         ) : null}
-        {!formComplete ? (
-          <p className="text-sm text-muted-foreground">
-            Wajib diisi sebelum inject: {missing.join(', ')}.
-            {showTipe && !catalogReady
-              ? ' Katalog belum tersinkron: tekan tombol sinkron di kanan atas halaman ini.'
-              : ''}
-          </p>
-        ) : null}
-      </CardContent>
-    </Card>
+      </div>
+      {injectBlocker !== null && draftNotLoading ? (
+        <p role="status" className="text-sm text-warning-text">
+          {injectBlocker}
+        </p>
+      ) : null}
+      {!formComplete ? (
+        <p className="text-sm text-muted-foreground">
+          Wajib diisi sebelum inject: {missing.join(', ')}.
+          {showTipe && !catalogReady
+            ? ' Katalog belum tersinkron: tekan tombol sinkron di kanan atas halaman ini.'
+            : ''}
+        </p>
+      ) : null}
+    </div>
   );
 }

@@ -3,7 +3,7 @@
 // diparse defensif per bidang (bidang tak sah jatuh ke bawaan, tidak melempar).
 
 export type PresetName = 'Standar' | 'Fokus penampil' | 'Ringkas' | 'Kustom';
-export type BottomTab = 'hasil' | 'log' | 'draft';
+export type BottomTab = 'hasil' | 'log' | 'draft' | 'data';
 
 export interface LayoutPrefs {
   v: 1;
@@ -63,7 +63,7 @@ export const PRESETS: Record<NamedPreset, PresetDef> = {
 };
 
 const PRESET_NAMES: readonly PresetName[] = ['Standar', 'Fokus penampil', 'Ringkas', 'Kustom'];
-const BOTTOM_TABS: readonly BottomTab[] = ['hasil', 'log', 'draft'];
+const BOTTOM_TABS: readonly BottomTab[] = ['hasil', 'log', 'draft', 'data'];
 
 export const LAYOUT_KEY_PREFIX = 'qc.countrylock.layout:';
 

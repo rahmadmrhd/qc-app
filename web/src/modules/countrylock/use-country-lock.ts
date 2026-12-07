@@ -32,7 +32,7 @@ import { appendLog, safeErrorMessage, safeLine } from './lib/safe-text';
 import { resolveTypeApplication, type TypeApplication, tipeOptionsFor } from './lib/type-firmware';
 import { useBundle } from './use-bundle';
 import { type UseCredentials, useCredentials } from './use-credentials';
-import type { DraftRows } from './use-draft-rows';
+import type { AddInjectedResult, DraftRows } from './use-draft-rows';
 import type { PendingTarget } from './use-inject-target';
 
 /** Jeda sebelum dialog progres menutup sendiri setelah inject sukses/dibatalkan (legacy: 1 detik). */
@@ -58,6 +58,12 @@ export interface InjectLastResult {
   message: string;
   /** Salinan rincian perangkat saat inject dimulai (info yang terbaca dan alamat mode tunggal). */
   device?: { model: string; serial: string; country: string; address: string };
+  /**
+   * Model/serial/negara dari baca-ulang verifikasi (tahap `verifying`, Task 16/butir 64); sama dengan `info` pada
+   * `InjectResult`. Terisi begitu baca-ulang berhasil, TERMASUK saat hasil akhirnya tetap `failed`/`cancelled`
+   * (SN sudah sempat dicatat lebih awal ke draft — lihat `ResultPanel`/`DraftTable` "Perlu dicek ulang").
+   */
+  info?: InjectResult['info'];
 }
 
 export interface CredentialPrompt {
@@ -188,6 +194,17 @@ function newInjectId(): string {
   return `inj-${Date.now().toString(36)}-${injectCounter}`;
 }
 
+/**
+ * Baca `.current` lewat pemanggilan fungsi, bukan akses langsung: TypeScript menyempitkan `ref.current` seolah
+ * variabel lokal dan TIDAK melupakan penyempitan itu melewati `await`, walau nilainya diubah closure LAIN (listener
+ * `onProgress`) di antara keduanya. Akibatnya `ref.current` yang dibaca setelah `await` bisa dianggap statis masih
+ * sama dengan nilai SEBELUM `await` (mis. `null` dari reset di awal `runInject`), padahal nilainya sudah berubah saat
+ * runtime. Pemanggilan fungsi memutus pelacakan alur itu sehingga tipe baliknya kembali ke tipe deklarasi ref.
+ */
+function currentOf<T>(ref: { current: T }): T {
+  return ref.current;
+}
+
 export function useCountryLock(
   bridge: QcBridge,
   draft: DraftRows,
@@ -232,6 +249,16 @@ export function useCountryLock(
   const deniedRef = useRef(false);
   const injectIdRef = useRef<string | null>(null);
   const secretsRef = useRef<string[]>([]);
+  /**
+   * SN-lebih-awal (butir 64): begitu tahap `verifying` membawa `info` (SN terbaca), baris draft dicatat SEKARANG,
+   * bukan menunggu hasil akhir. `id` menjaga agar event `verifying` kedua untuk inject yang sama tidak menambah
+   * baris dua kali; `promise` ditunggu di akhir `runInject` sebelum menyimpulkan `added/duplicate/full/unsaved`.
+   */
+  const verifyingAddRef = useRef<{
+    id: string;
+    info: NonNullable<InjectProgressDto['info']>;
+    promise: Promise<AddInjectedResult>;
+  } | null>(null);
   const closeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const mountedRef = useRef(true);
   /** Serial yang sudah berhasil di-inject pada sesi ini (jaring pengaman bila pencatatan ke draft gagal). */
@@ -278,6 +305,27 @@ export function useCountryLock(
           setProgress((current) =>
             current && current.id === event.id && current.running ? { ...current, stage } : current,
           );
+        }
+        // SN-lebih-awal (butir 64): SEKALI per inject (`id`), begitu baca-ulang verifikasi berhasil, catat ke
+        // draft SEKARANG — tidak menunggu hasil akhir. `runInject` menunggu promise ini sebelum menyimpulkan
+        // berhasil/gagal catat, dan menandai "perlu dicek ulang" bila hasil akhirnya ternyata tidak sukses.
+        if (event.stage === 'verifying' && event.info && verifyingAddRef.current?.id !== event.id) {
+          const info = event.info;
+          const picked = tipeRef.current;
+          const target = targetRef.current;
+          verifyingAddRef.current = {
+            id: event.id,
+            info,
+            promise: draftRef.current.addInjected({
+              serial: info.serial,
+              itemId: picked?.id ?? '',
+              itemLabel: picked?.name ?? '',
+              buId: target.buId ?? '',
+              buLabel: target.buLabel ?? '',
+              locationId: target.locationId ?? '',
+              locationLabel: target.locationLabel ?? '',
+            }),
+          };
         }
       }),
     [bridge],
@@ -565,6 +613,8 @@ export function useCountryLock(
     };
     const id = newInjectId();
     injectIdRef.current = id;
+    // Inject baru: baris draft lebih-awal (bila ada) milik percobaan SEBELUMNYA, bukan ini.
+    verifyingAddRef.current = null;
     secretsRef.current = credentialQueue.supported
       ? // Kandidat sesungguhnya yang dipakai PROSES UTAMA (bawaan profil lalu antrean, berurutan) tidak diketahui
         // renderer: samarkan SEMUA kandidat yang mungkin terpakai, bukan hanya satu.
@@ -598,39 +648,86 @@ export function useCountryLock(
     const outcome = result.ok ? 'success' : result.stage === 'cancelled' ? 'cancelled' : 'failed';
     const message = safeLine(result.message, secretsRef.current);
 
+    // SN-lebih-awal (butir 64): bila tahap `verifying` sudah mencatat baris draft untuk inject INI (`id` yang
+    // sama), tunggu penyimpanannya di sini — hasil akhir (termasuk needsRecheck di bawah) tidak boleh mendahului.
+    const pendingVerifyingAdd = currentOf(verifyingAddRef);
+    const verifyingAdd =
+      pendingVerifyingAdd !== null && pendingVerifyingAdd.id === id ? pendingVerifyingAdd : null;
+    let added: AddInjectedResult | null = null;
+    if (verifyingAdd) {
+      try {
+        added = await verifyingAdd.promise;
+      } catch {
+        added = null;
+      }
+    }
+
     if (outcome === 'success') {
       // Dicatat HANYA setelah sukses; `injecting` tetap menyala sampai pencatatan selesai agar
       // pembacaan serial berikutnya (perangkat yang sama) sudah melihat draft terbaru.
       injectedSerialsRef.current.add(normalizeSerial(serial));
-      try {
-        const added = await draftRef.current.addInjected({
-          serial,
-          itemId: picked?.id ?? '',
-          itemLabel: picked?.name ?? '',
-          buId: target.buId ?? '',
-          buLabel: target.buLabel ?? '',
-          locationId: target.locationId ?? '',
-          locationLabel: target.locationLabel ?? '',
-        });
-        if (added === 'duplicate') {
-          setLog((previous) => appendLog(previous, 'Serial sudah ada di draft.'));
-        } else if (added === 'full') {
+      if (verifyingAdd) {
+        // Sudah dicatat lebih awal (tahap verifying): jangan mencatat ulang (addInjected sendiri aman dipanggil
+        // dua kali karena menolak duplikat, tetapi memanggilnya di sini hanya akan menambah log "sudah ada" yang
+        // membingungkan, seolah ada masalah).
+        if (added === 'full') {
           setLog((previous) =>
             appendLog(previous, 'Peringatan: draft penuh, serial tidak dicatat.'),
           );
-        } else if (added === 'unsaved') {
+        } else if (added === 'unsaved' || added === null) {
           setLog((previous) =>
             appendLog(previous, 'Peringatan: serial belum tersimpan ke draft (penyimpanan gagal).'),
           );
         }
-      } catch {
-        setLog((previous) => appendLog(previous, 'Peringatan: serial gagal dicatat ke draft.'));
+      } else {
+        // Jalur lama (jembatan tanpa tahap `verifying`+`info`, mis. fake bridge di tes): catat sekarang seperti semula.
+        try {
+          const result2 = await draftRef.current.addInjected({
+            serial,
+            itemId: picked?.id ?? '',
+            itemLabel: picked?.name ?? '',
+            buId: target.buId ?? '',
+            buLabel: target.buLabel ?? '',
+            locationId: target.locationId ?? '',
+            locationLabel: target.locationLabel ?? '',
+          });
+          if (result2 === 'duplicate') {
+            setLog((previous) => appendLog(previous, 'Serial sudah ada di draft.'));
+          } else if (result2 === 'full') {
+            setLog((previous) =>
+              appendLog(previous, 'Peringatan: draft penuh, serial tidak dicatat.'),
+            );
+          } else if (result2 === 'unsaved') {
+            setLog((previous) =>
+              appendLog(
+                previous,
+                'Peringatan: serial belum tersimpan ke draft (penyimpanan gagal).',
+              ),
+            );
+          }
+        } catch {
+          setLog((previous) => appendLog(previous, 'Peringatan: serial gagal dicatat ke draft.'));
+        }
       }
+    } else if (verifyingAdd) {
+      // Hasil akhir TIDAK sukses walau SN sudah sempat terbaca dan tercatat (Review Focus 8, butir 64): baris
+      // draft TIDAK dihapus, hanya ditandai perlu dicek ulang. Diperlakukan sama untuk `failed` maupun
+      // `cancelled` (keduanya berarti transaksi ini tak benar-benar tuntas walau SN sudah diketahui) —
+      // keputusan implementer, lihat laporan Task 9.
+      draftRef.current.markNeedsRecheck(verifyingAdd.info.serial);
     }
     apply({ type: 'inject-done', outcome });
     if (outcome === 'success') setInfo(null); // dibaca ulang pada ping berikutnya
     // Dicatat untuk semua hasil, juga kredensial ditolak (dialog progres ditutup, tetapi percobaannya tetap gagal).
-    setLastResult({ outcome, at: Date.now(), message, device });
+    // `info`: hasil baca-ulang verifikasi (butir 64), dari `result` (jembatan baru) atau dari tahap `verifying`
+    // yang sudah terlihat (jaring pengaman bila `result.info` entah mengapa tak ikut pada hasil akhir).
+    setLastResult({
+      outcome,
+      at: Date.now(),
+      message,
+      device,
+      info: result.info ?? verifyingAdd?.info,
+    });
 
     if (outcome === 'failed' && isCredentialFailure(result.message)) {
       // Kredensial ditolak: dialog progres ditutup.

@@ -1,6 +1,7 @@
 import { render, screen } from '@testing-library/react';
 import { expect, test, vi } from 'vitest';
-import { ResultPanel, type ResultPanelLast } from './result-panel';
+import type { InjectLastResult } from '../../use-country-lock';
+import { ResultPanel } from './result-panel';
 
 test('tidak ada role="dialog" (bukan dialog modal lagi — menggantikan InjectProgressDialog)', () => {
   render(
@@ -47,7 +48,7 @@ test('stage connecting menandai tahap "Simpan ke SN · Verifikasi" sebagai belum
 });
 
 test('hasil sukses menampilkan Model/Serial/Negara/Alamat dari last.device', () => {
-  const last: ResultPanelLast = {
+  const last: InjectLastResult = {
     outcome: 'success',
     at: Date.now(),
     message: 'Inject selesai.',
@@ -62,7 +63,7 @@ test('hasil sukses menampilkan Model/Serial/Negara/Alamat dari last.device', () 
 });
 
 test('hasil failed dengan last.info TERISI menampilkan pesan DAN keterangan "perlu dicek ulang"', () => {
-  const last: ResultPanelLast = {
+  const last: InjectLastResult = {
     outcome: 'failed',
     at: Date.now(),
     message: 'Koneksi putus saat verifikasi.',
@@ -74,7 +75,7 @@ test('hasil failed dengan last.info TERISI menampilkan pesan DAN keterangan "per
 });
 
 test('hasil failed TANPA last.info hanya menampilkan pesan gagal biasa', () => {
-  const last: ResultPanelLast = {
+  const last: InjectLastResult = {
     outcome: 'failed',
     at: Date.now(),
     message: 'Kredensial ditolak.',

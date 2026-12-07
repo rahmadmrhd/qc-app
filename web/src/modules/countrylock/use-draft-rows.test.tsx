@@ -296,4 +296,43 @@ describe('useDraftRows', () => {
       expect(bridge.pendingList).toHaveLength(1);
     });
   });
+
+  describe('markNeedsRecheck (Task 9, SN-lebih-awal)', () => {
+    test('menandai serial (dinormalisasi) tanpa mengubah atau menghapus baris draft', async () => {
+      const { result } = await ready();
+      await act(async () => {
+        await result.current.addInjected(input('aa:bb:cc:dd:ee:ff'));
+      });
+      act(() => {
+        result.current.markNeedsRecheck('AA:BB:CC:DD:EE:FF');
+      });
+      expect(result.current.needsRecheck.has('AABBCCDDEEFF')).toBe(true);
+      // Baris drafnya tidak terhapus atau berubah.
+      expect(result.current.rows).toHaveLength(1);
+      expect(result.current.rows[0]).toMatchObject({ serial: 'AABBCCDDEEFF' });
+    });
+
+    test('menandai serial yang sama dua kali tidak melempar dan tidak mengganti referensi set tanpa alasan', async () => {
+      const { result } = await ready();
+      act(() => {
+        result.current.markNeedsRecheck('ab12');
+      });
+      const first = result.current.needsRecheck;
+      act(() => {
+        result.current.markNeedsRecheck('AB12');
+      });
+      expect(result.current.needsRecheck).toBe(first);
+    });
+
+    test('tidak disimpan ke bridge.draft.save: hanya di memori', async () => {
+      const { bridge, result } = await ready();
+      await act(async () => {
+        await result.current.addInjected(input('ab12'));
+      });
+      act(() => {
+        result.current.markNeedsRecheck('ab12');
+      });
+      expect(bridge.draftRows[0]).not.toHaveProperty('needsRecheck');
+    });
+  });
 });

@@ -195,3 +195,94 @@ describe('Task 13: antrean kredensial untuk mode Tunggal', () => {
     await waitFor(() => expect(hook.result.current.state.serial).toBe('ABC123'));
   });
 });
+
+describe('Task 9: SN-lebih-awal (butir 64)', () => {
+  function useLockWithDraft(bridge: QcBridge) {
+    const draft = useDraftRows(bridge);
+    const lock = useCountryLock(bridge, draft);
+    return { lock, draft };
+  }
+
+  async function readyWithDraft(overrides: FakeOverrides) {
+    const bridge = createFakeBridge(overrides);
+    const hook = renderHook(() => useLockWithDraft(bridge));
+    await waitFor(() => expect(hook.result.current.lock.bundle).not.toBeNull());
+    act(() => hook.result.current.lock.actions.select(FAKE_MIKROTIK_BRAND_ID, 'AC'));
+    await waitFor(() => expect(hook.result.current.lock.state.serial).toBe('ABC123'));
+    return { bridge, ...hook };
+  }
+
+  /** Perangkat berbeda dari yang terbaca sebelum inject (`ABC123`): membuktikan baris draft datang dari `info`
+   * tahap `verifying`, bukan dari pembacaan info sebelumnya. */
+  const VERIFIED_INFO = { model: 'RB941', serial: 'XYZ999', country: 'indonesia' };
+
+  test('tahap verifying ber-info mencatat baris draft SEBELUM hasil akhir diterima', async () => {
+    let injectId = '';
+    const { bridge, result } = await readyWithDraft({
+      inject: {
+        run: async (req) => {
+          injectId = req.id;
+          bridge.emitProgress(
+            { stage: 'verifying', message: 'Memverifikasi...', info: VERIFIED_INFO },
+            req.id,
+          );
+          // Baris draft diproses async (addInjected): tunggu sebelum "hasil akhir" dianggap masuk.
+          await waitFor(() => expect(result.current.draft.rows).toHaveLength(1));
+          return { ok: true, stage: 'completed', message: 'Inject selesai', info: VERIFIED_INFO };
+        },
+      },
+    });
+    act(() => result.current.lock.actions.inject());
+    await waitFor(() => expect(injectId).not.toBe(''));
+    await waitFor(() => expect(result.current.lock.lastResult?.outcome).toBe('success'));
+    // Satu baris saja (tidak digandakan oleh jalur sukses lama).
+    expect(result.current.draft.rows).toHaveLength(1);
+    expect(result.current.draft.rows[0]).toMatchObject({ serial: 'XYZ999' });
+    expect(result.current.lock.lastResult?.info).toEqual(VERIFIED_INFO);
+    expect(result.current.draft.needsRecheck.size).toBe(0);
+  });
+
+  test('gagal setelah verifying ber-info: baris draft TIDAK hilang, ditandai perlu dicek ulang', async () => {
+    const { bridge, result } = await readyWithDraft({
+      inject: {
+        // Progres `verifying` dikirim DI DALAM `run` (seperti proses utama sungguhan: mengirim progres lalu hasil
+        // akhir secara berurutan), bukan dari `act()` terpisah di luar: `waitFor` di tes boleh memakai lebih dari
+        // satu giliran event loop, sehingga progres yang dikirim "belakangan" dari luar dapat kalah cepat
+        // dibanding hasil akhir yang sudah dijadwalkan lewat `setTimeout`. Mengirimnya di sini menghilangkan
+        // perlombaan itu, sekaligus tetap menguji jalur `emitProgress` tanpa `id` eksplisit (id permintaan
+        // terakhir / `lastInjectId`).
+        run: async (req) => {
+          bridge.emitProgress(
+            { stage: 'verifying', message: 'Memverifikasi...', info: VERIFIED_INFO },
+            req.id,
+          );
+          // Baris draft diproses async (addInjected): tunggu sebelum "hasil akhir" dianggap masuk.
+          await waitFor(() => expect(result.current.draft.rows).toHaveLength(1));
+          return {
+            ok: false,
+            stage: 'failed',
+            message: 'Perangkat tidak menjawab setelah skrip berjalan',
+            info: VERIFIED_INFO,
+          };
+        },
+      },
+    });
+    act(() => result.current.lock.actions.inject());
+    await waitFor(() => expect(result.current.draft.rows).toHaveLength(1));
+    await waitFor(() => expect(result.current.lock.lastResult?.outcome).toBe('failed'));
+    // Baris TIDAK dihapus.
+    expect(result.current.draft.rows).toHaveLength(1);
+    expect(result.current.draft.rows[0]).toMatchObject({ serial: 'XYZ999' });
+    expect(result.current.draft.needsRecheck.has('XYZ999')).toBe(true);
+    expect(result.current.lock.lastResult?.info).toEqual(VERIFIED_INFO);
+  });
+
+  test('verifying tanpa info sama sekali: tidak ada baris yang dicatat (fallback sukses lama tetap mencatat)', async () => {
+    const { result } = await readyWithDraft({});
+    act(() => result.current.lock.actions.inject());
+    await waitFor(() => expect(result.current.lock.lastResult?.outcome).toBe('success'));
+    // Fake bridge bawaan tidak pernah mengirim tahap `verifying`: jalur lama (sukses biasa) tetap mencatat baris.
+    expect(result.current.draft.rows).toHaveLength(1);
+    expect(result.current.draft.needsRecheck.size).toBe(0);
+  });
+});

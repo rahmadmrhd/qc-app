@@ -7,8 +7,10 @@ import type { ReactNode } from 'react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import type { BottomTab } from '../../lib/layout-prefs';
 
-export type BottomPanelTab = 'hasil' | 'log' | 'draft' | 'data';
+/** Sama dengan `BottomTab` (`lib/layout-prefs.ts`, susunan yang diingat per akun): satu sumber bentuk, bukan duplikat. */
+export type BottomPanelTab = BottomTab;
 
 const TABS: readonly { id: BottomPanelTab; label: string }[] = [
   { id: 'hasil', label: 'Hasil inject' },

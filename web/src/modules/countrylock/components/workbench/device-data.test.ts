@@ -1,10 +1,6 @@
 import { expect, test } from 'vitest';
-import {
-  type DeviceDataLast,
-  deviceDataFromMulti,
-  deviceDataFromSingle,
-  deviceDataRows,
-} from './device-data';
+import type { InjectLastResult } from '../../use-country-lock';
+import { deviceDataFromMulti, deviceDataFromSingle, deviceDataRows } from './device-data';
 
 function rowValue(rows: ReturnType<typeof deviceDataRows>, label: string): string {
   return rows.find((row) => row.label === label)?.value ?? '(tidak ada)';
@@ -106,7 +102,7 @@ test('deviceDataFromSingle: info ping terbaca tanpa hasil inject → status "Ter
 });
 
 test('deviceDataFromSingle: hasil baca-ulang verifikasi (last.info) menang atas info ping terakhir', () => {
-  const last: DeviceDataLast = {
+  const last: InjectLastResult = {
     outcome: 'success',
     at: Date.now(),
     message: '',
@@ -122,7 +118,7 @@ test('deviceDataFromSingle: hasil baca-ulang verifikasi (last.info) menang atas 
 });
 
 test('deviceDataFromSingle: hasil gagal tanpa info tetap menampilkan salinan device dan status "Gagal"', () => {
-  const last: DeviceDataLast = {
+  const last: InjectLastResult = {
     outcome: 'failed',
     at: Date.now(),
     message: 'Kredensial ditolak',

@@ -4,7 +4,7 @@
 // bila hasil akhirnya tetap `failed` dengan `info` baca-ulang terisi, itu bukan "gagal" polos — baris draft itu masih
 // ada, hanya ditandai perlu dicek ulang (Review Focus 8), jadi di sini ditampilkan sebagai keterangan tambahan.
 
-import type { InjectProgressDto, InjectResult } from '@countrylock/bridge-contract';
+import type { InjectProgressDto } from '@countrylock/bridge-contract';
 import type { MultiCounts } from '@countrylock/multi/snapshot';
 import { cn } from 'cn';
 import { Ban, Check, CircleCheck, CircleX, Loader2 } from 'lucide-react';
@@ -12,13 +12,6 @@ import type { ReactNode } from 'react';
 import { Button } from '@/components/ui/button';
 import { formatStamp } from '@/lib/format-stamp';
 import type { InjectLastResult } from '../../use-country-lock';
-
-/**
- * `InjectLastResult` (`use-country-lock.ts`) belum membawa hasil baca-ulang verifikasi (`info`) — Task 9 menambahnya
- * tanpa mengubah bidang lain. Diperluas lokal lewat intersection agar panel ini dites sekarang tanpa menyentuh hook
- * itu (di luar Files Task 7).
- */
-export type ResultPanelLast = InjectLastResult & { info?: InjectResult['info'] };
 
 type RunningStage = Exclude<InjectProgressDto['stage'], 'completed' | 'failed' | 'cancelled'>;
 
@@ -110,7 +103,7 @@ const MULTI_COUNT_LABELS: readonly [keyof MultiCounts, string][] = [
 export function ResultPanel(p: {
   mode: 'single' | 'multi';
   progress: InjectProgressDto | null;
-  last: ResultPanelLast | null;
+  last: InjectLastResult | null;
   counts?: MultiCounts;
   message?: string;
   onCancel: () => void;

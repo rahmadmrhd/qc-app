@@ -1,13 +1,9 @@
 // Baris data perangkat untuk tab "Data perangkat" panel bawah (butir 60): penyusun murni, tanpa JSX. Bidang kosong
 // atau tak tersedia SELALU tampil "—" (Review Focus 5), tidak pernah "undefined" atau string kosong.
-//
-// `deviceDataFromMulti` menerima bentuk baris tabel Multi (`DeviceMultiRow`) yang sengaja didefinisikan lokal di sini
-// dengan field yang SAMA dengan `MultiRow` milik Task 6 (`workbench/multi-device-table.tsx`, dikerjakan paralel dan
-// belum ada di worktree ini). Task 9 (integrasi) WAJIB mengganti impor ini dengan `MultiRow` yang asli.
 
-import type { InjectResult } from '@countrylock/bridge-contract';
 import type { DeviceInfo } from '@countrylock/device-info';
 import type { InjectLastResult } from '../../use-country-lock';
+import type { MultiRow } from './multi-device-table';
 
 const EMPTY = '—';
 
@@ -48,19 +44,10 @@ export function deviceDataRows(input: DeviceDataInput): DeviceDataRow[] {
 }
 
 /**
- * Lihat catatan di atas berkas: bentuk ini SENGAJA sama dengan `MultiRow` (Task 6). Negara, firmware, aktivitas
- * terakhir, dan status "di draft" tidak tersedia dari baris tabel Multi, jadi selalu "—"/"Tidak".
+ * Negara, firmware, aktivitas terakhir, dan status "di draft" tidak tersedia dari baris tabel Multi (`MultiRow`,
+ * Task 6), jadi selalu "—"/"Tidak".
  */
-export interface DeviceMultiRow {
-  mac: string;
-  ip: string;
-  model: string;
-  serial: string;
-  status: string;
-  credentialsExhausted: boolean;
-}
-
-export function deviceDataFromMulti(d: DeviceMultiRow): DeviceDataRow[] {
+export function deviceDataFromMulti(d: MultiRow): DeviceDataRow[] {
   return deviceDataRows({
     address: d.ip,
     model: d.model,
@@ -71,13 +58,6 @@ export function deviceDataFromMulti(d: DeviceMultiRow): DeviceDataRow[] {
   });
 }
 
-/**
- * `InjectLastResult` (`use-country-lock.ts`) belum membawa hasil baca-ulang verifikasi (`info`); Task 9 menambahnya
- * tanpa mengubah bidang lain. Diperluas lokal lewat intersection agar baris Data perangkat mode Tunggal sudah dapat
- * dibangun sekarang tanpa menyentuh hook itu (di luar Files Task 7).
- */
-export type DeviceDataLast = InjectLastResult & { info?: InjectResult['info'] };
-
 const SINGLE_STATUS: Record<InjectLastResult['outcome'], string> = {
   success: 'Berhasil',
   failed: 'Gagal',
@@ -86,7 +66,7 @@ const SINGLE_STATUS: Record<InjectLastResult['outcome'], string> = {
 
 export function deviceDataFromSingle(
   info: DeviceInfo | null,
-  last: DeviceDataLast | null,
+  last: InjectLastResult | null,
   address: string,
   inDraft: boolean,
 ): DeviceDataRow[] {
