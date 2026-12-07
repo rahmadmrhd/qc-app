@@ -308,7 +308,7 @@ export interface QcBridge {
     status(): Promise<CredentialStatusDto>;
     onChange(cb: (s: CredentialStatusDto) => void): () => void;
     list(): Promise<CredentialListDto[]>;
-    update(entry: { id: number; username: string; password: string }): Promise<boolean>;
+    update(id: number, cred: { username: string; password: string }): Promise<boolean>;
     remove(id: number): Promise<boolean>;
   };
   inject: {

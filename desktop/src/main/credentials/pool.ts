@@ -26,6 +26,13 @@ export interface CredentialPoolDeps {
   now(): number;
   /** Dipanggil bila jumlah entri berlaku berubah; hanya jumlah, tanpa sandi. */
   onChange?(status: { count: number }): void;
+  /**
+   * Ada perangkat APA PUN yang memegang kredensial antrean saat ini (batch Multi berjalan — perangkat Menunggu/Ping/
+   * FetchingInfo sudah memegang `credentialId`-nya walau belum diantrekan/inject — ATAU inject Tunggal berjalan).
+   * Dipakai "held" oleh `update`/`remove` (Task 15): tanpa ini SEMUA entri diperlakukan tak dipegang (kosong), cocok
+   * untuk tes yang tak peduli penjagaan ini. Bawaan: `() => false`.
+   */
+  busy?(): boolean;
 }
 
 export interface CredentialPool {
@@ -37,6 +44,18 @@ export interface CredentialPool {
   candidates(base: { username: string; password: string } | null): CredentialAttempt[];
   /** Menyegarkan masa berlaku entri antrean yang baru dipakai berhasil (ID 0 diabaikan). */
   touch(id: number): void;
+  /**
+   * Entri antrean yang masih berlaku (TTL sudah disaring, sama dengan `count()`) untuk `credentials.list` (Task 15).
+   * Sandi ASLI apa adanya (keputusan pemilik produk 2026-12-07) — TIDAK seperti `onChange`/`count` yang hanya jumlah.
+   */
+  list(): CredentialAttempt[];
+  /**
+   * Mengganti username/password entri ber-`id` (Task 15). `false` bila `id` tak ada, sedang dipegang (`deps.busy()`),
+   * atau `c` kosong. Sandi ASLI dari renderer apa adanya.
+   */
+  update(id: number, c: { username: string; password: string }): boolean;
+  /** Membuang entri ber-`id` (Task 15). `false` bila `id` tak ada atau sedang dipegang (`deps.busy()`). */
+  remove(id: number): boolean;
 }
 
 export function createCredentialPool(deps: CredentialPoolDeps): CredentialPool {
@@ -95,6 +114,13 @@ export function createCredentialPool(deps: CredentialPoolDeps): CredentialPool {
     },
   };
 
+  // Semua id antrean saat ini "held" bila `deps.busy()`: tanpa akses per-perangkat ke id yang sedang dicoba (mesin
+  // Multi, `countrylock/src/multi/engine.ts`, sengaja tidak disentuh — N2), ini lebih kasar daripada per-id tetapi
+  // aman ke arah yang benar (menolak ubah/hapus, bukan mengizinkannya) selagi percobaan mana pun bisa memakai
+  // kredensial mana pun di antrean.
+  const heldIds = (): ReadonlySet<number> =>
+    deps.busy?.() ? new Set(inner.entries().map((e) => e.id)) : new Set();
+
   return {
     store,
     count: () => inner.count({ now: deps.now() }),
@@ -104,5 +130,9 @@ export function createCredentialPool(deps: CredentialPoolDeps): CredentialPool {
       if (id <= 0) return;
       store.touch(id, deps.now());
     },
+    // `candidateCredentials(null, ...)` sudah menyaring TTL dan mengembalikan bentuk {id,username,password} persis.
+    list: () => candidateCredentials(null, inner, deps.now()),
+    update: (id, c) => store.update(id, c, deps.now(), heldIds()),
+    remove: (id) => store.remove(id, heldIds()),
   };
 }

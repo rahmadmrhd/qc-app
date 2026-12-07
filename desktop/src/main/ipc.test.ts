@@ -74,6 +74,7 @@ function setup(overrides: Partial<IpcDeps> = {}, withBundle = true) {
     handle: vi.fn(async (): Promise<unknown> => undefined),
     isRunning: vi.fn(() => false),
     isInjecting: vi.fn(() => false),
+    isActive: vi.fn(() => false),
     webTarget: vi.fn((): { ip: string; brandId: string } | null => null),
     isDeviceInjecting: vi.fn(() => false),
     setBundleHold: vi.fn(),
@@ -81,20 +82,18 @@ function setup(overrides: Partial<IpcDeps> = {}, withBundle = true) {
     addCredential: vi.fn(),
     dispose: vi.fn(),
   } satisfies MultiHost;
-  // Kolam kredensial nyata dengan jam terkendali; `add` menulis langsung ke kolam (di aplikasi lewat engine Multi).
+  // Kolam kredensial NYATA dengan jam terkendali, `busy` SAMA dengan `index.ts` nyata (Task 15, judgment call: tanpa
+  // akses per-perangkat ke id kredensial yang sedang dicoba mesin Multi, engine.ts tak disentuh — N2 — "held" dihitung
+  // `multi.isActive()`, cakupan lebih luas dari `isInjecting()`, ATAU inject Tunggal berjalan). `add` menulis langsung
+  // ke kolam (di aplikasi lewat engine Multi); `list`/`update`/`remove` memanggil `pool.list/update/remove` ASLI
+  // (bukan tiruan di fixture), jadi tes ini menguji logika `createCredentialPool` yang sesungguhnya.
   const clock = { now: 1_700_000_000_000 };
   const credentialChanges: Array<{ count: number }> = [];
   const pool = createCredentialPool({
     now: () => clock.now,
     onChange: (status) => credentialChanges.push(status),
+    busy: () => multi.isActive() || (ipcRef?.isSingleInjecting() ?? false),
   });
-  // Judgment call Task 15 (sama dengan `index.ts` nyata): tanpa akses per-perangkat ke id kredensial yang sedang
-  // dicoba mesin Multi (engine.ts tak disentuh, N2), SEMUA entri antrean diperlakukan "held" selama ADA inject
-  // berjalan (Tunggal atau Multi). Tes mengendalikannya lewat `multi.isInjecting`/`ipcRef.isSingleInjecting`.
-  const heldCredentialIds = (): ReadonlySet<number> => {
-    const busy = multi.isInjecting() || (ipcRef?.isSingleInjecting() ?? false);
-    return busy ? new Set(pool.store.entries().map((e) => e.id)) : new Set();
-  };
   const credentials = {
     add: vi.fn((cred: { username: string; password: string }) => {
       pool.store.add(cred, clock.now);
@@ -102,13 +101,11 @@ function setup(overrides: Partial<IpcDeps> = {}, withBundle = true) {
     count: () => pool.count(),
     candidates: (base: { username: string; password: string } | null) => pool.candidates(base),
     touch: (id: number) => pool.touch(id),
-    list: vi.fn(async () =>
-      pool.store.entries().map((e) => ({ id: e.id, username: e.username, password: e.password })),
+    list: vi.fn(async () => pool.list()),
+    update: vi.fn(async (id: number, cred: { username: string; password: string }) =>
+      pool.update(id, cred),
     ),
-    update: vi.fn(async (entry: { id: number; username: string; password: string }) =>
-      pool.store.update(entry.id, entry, clock.now, heldCredentialIds()),
-    ),
-    remove: vi.fn(async (id: number) => pool.store.remove(id, heldCredentialIds())),
+    remove: vi.fn(async (id: number) => pool.remove(id)),
   };
   const networkStatus = {
     verdict: {
@@ -609,16 +606,17 @@ describe('registerIpc', () => {
       expect(
         await call(BRIDGE_CHANNELS.credentialUpdate, { id: 99, username: 'x', password: 'y' }),
       ).toBe(false);
-      // Dipegang: ada inject berjalan (Tunggal atau Multi). Dipalsukan langsung lewat `multi.isInjecting` agar tes
-      // tak perlu benar-benar menjalankan inject (judgment call Task 15: tanpa id per-perangkat, N2).
-      multi.isInjecting.mockReturnValue(true);
+      // Dipegang: batch Multi aktif (perangkat apa pun, bukan hanya `injecting`/`queued`) atau inject Tunggal berjalan.
+      // Dipalsukan langsung lewat `multi.isActive` agar tes tak perlu benar-benar menjalankan inject (judgment call
+      // Task 15: tanpa id per-perangkat, N2).
+      multi.isActive.mockReturnValue(true);
       expect(
         await call(BRIDGE_CHANNELS.credentialUpdate, { id: 1, username: 'x', password: 'y' }),
       ).toBe(false);
       expect(await call(BRIDGE_CHANNELS.credentialList)).toEqual([
         { id: 1, username: 'admin2', password: 'Baru1' },
       ]);
-      multi.isInjecting.mockReturnValue(false);
+      multi.isActive.mockReturnValue(false);
       await expect(
         call(BRIDGE_CHANNELS.credentialUpdate, { id: 1, username: 'u'.repeat(129), password: 'y' }),
       ).rejects.toThrow(/Argumen tidak valid/);
@@ -631,9 +629,9 @@ describe('registerIpc', () => {
       credentialChanges.length = 0;
       expect(await call(BRIDGE_CHANNELS.credentialRemove, 99)).toBe(false);
       expect(credentialChanges).toEqual([]);
-      multi.isInjecting.mockReturnValue(true);
+      multi.isActive.mockReturnValue(true);
       expect(await call(BRIDGE_CHANNELS.credentialRemove, 1)).toBe(false);
-      multi.isInjecting.mockReturnValue(false);
+      multi.isActive.mockReturnValue(false);
       expect(await call(BRIDGE_CHANNELS.credentialRemove, 1)).toBe(true);
       expect(credentialChanges).toEqual([{ count: 0 }]);
       expect(await call(BRIDGE_CHANNELS.credentialList)).toEqual([]);

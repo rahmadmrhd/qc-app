@@ -90,7 +90,7 @@ const bridge: QcBridge = {
     add: (cred) => invoke(BRIDGE_CHANNELS.credentialAdd, cred),
     status: () => invoke(BRIDGE_CHANNELS.credentialStatus),
     list: () => invoke(BRIDGE_CHANNELS.credentialList),
-    update: (entry) => invoke(BRIDGE_CHANNELS.credentialUpdate, entry),
+    update: (id, cred) => invoke(BRIDGE_CHANNELS.credentialUpdate, { id, ...cred }),
     remove: (id) => invoke(BRIDGE_CHANNELS.credentialRemove, id),
     onChange: (cb) => {
       // Hanya `CredentialStatusDto` (jumlah, tanpa sandi) yang diteruskan; objek `event` Electron tidak bocor ke renderer.

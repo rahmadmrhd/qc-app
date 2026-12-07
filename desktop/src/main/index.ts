@@ -578,6 +578,9 @@ function runApp(): void {
     });
     // Kolam kredensial tambahan: SATU untuk mesin Multi dan jalur Tunggal (jembatan v17). `onChange` ke renderer hanya
     // jumlah; `credentials.list`/`update` (Task 15) memuat sandi ASLI apa adanya (keputusan pemilik produk 2026-12-07).
+    // `busy`: "held" (Task 15) dihitung `multiHost.isActive()` (lihat dok interface itu, cakupan lebih luas dari
+    // `isInjecting()`) ATAU inject Tunggal berjalan; `multiHost`/`ipcHandle` dirujuk lewat closure (dideklarasikan
+    // di bawah, tapi hanya dipanggil setelah semuanya siap, sama seperti pola `ipcHandle` yang sudah ada).
     const credentialPool = createCredentialPool({
       now: () => Date.now(),
       onChange: (status) => {
@@ -585,6 +588,7 @@ function runApp(): void {
           mainWindow.webContents.send(CREDENTIALS_CHANGE_EVENT, status);
         }
       },
+      busy: () => multiHost.isActive() || (ipcHandle?.isSingleInjecting() ?? false),
     });
     const multiHost = createMultiHost({
       ports: createMultiPorts({
@@ -619,18 +623,6 @@ function runApp(): void {
       },
       onStarted: () => deviceWeb?.closeFor('mode'),
     });
-
-    /**
-     * Entri antrean yang ditolak `credentials.update`/`.remove` (Task 15). Tanpa akses per-perangkat ke id kredensial
-     * yang sedang dicoba mesin Multi (mesin Multi, `countrylock/src/multi/engine.ts`, sengaja tidak disentuh — N2):
-     * selama ADA inject berjalan (Tunggal ATAU Multi), SEMUA entri antrean diperlakukan "held". Ini lebih kasar
-     * daripada per-id, tetapi aman ke arah yang benar (menolak ubah/hapus, bukan mengizinkannya) selagi percobaan
-     * mana pun bisa memakai kredensial mana pun di antrean. Judgment call Task 15 (lihat laporan akhir).
-     */
-    const heldCredentialIds = (): ReadonlySet<number> => {
-      const busy = (ipcHandle?.isSingleInjecting() ?? false) || multiHost.isInjecting();
-      return busy ? new Set(credentialPool.store.entries().map((e) => e.id)) : new Set();
-    };
 
     // Jaringan komputer: angka yang diharapkan dari bundel aktif; keadaan penahannya diteruskan ke mesin Multi, dan gerbang
     // `injectRun` membaca layanan yang sama (ipc.ts).
@@ -751,13 +743,9 @@ function runApp(): void {
         count: () => credentialPool.count(),
         candidates: (base) => credentialPool.candidates(base),
         touch: (id) => credentialPool.touch(id),
-        list: async () =>
-          credentialPool.store
-            .entries()
-            .map((e) => ({ id: e.id, username: e.username, password: e.password })),
-        update: async (entry) =>
-          credentialPool.store.update(entry.id, entry, Date.now(), heldCredentialIds()),
-        remove: async (id) => credentialPool.store.remove(id, heldCredentialIds()),
+        list: async () => credentialPool.list(),
+        update: async (id, cred) => credentialPool.update(id, cred),
+        remove: async (id) => credentialPool.remove(id),
       },
       network: networkService,
       router: routerService,

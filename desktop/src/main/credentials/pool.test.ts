@@ -9,8 +9,13 @@ const BASE = { username: 'ubnt', password: 'ubnt' };
 function setup() {
   const clock = { now: 1_700_000_000_000 };
   const changes: Array<{ count: number }> = [];
-  const pool = createCredentialPool({ now: () => clock.now, onChange: (s) => changes.push(s) });
-  return { clock, changes, pool };
+  const busy = { value: false };
+  const pool = createCredentialPool({
+    now: () => clock.now,
+    onChange: (s) => changes.push(s),
+    busy: () => busy.value,
+  });
+  return { clock, changes, busy, pool };
 }
 
 describe('createCredentialPool', () => {
@@ -71,6 +76,35 @@ describe('createCredentialPool', () => {
     expect(pool.store.update(99, { username: 'b', password: 'y' }, clock.now)).toBe(false);
     expect(pool.store.remove(99)).toBe(false);
     expect(changes).toEqual([]);
+  });
+
+  test('pool.list: {id, username, password} apa adanya, TTL disaring sama seperti count (Task 15)', () => {
+    const { clock, pool } = setup();
+    pool.store.add({ username: 'a', password: 'X1' }, clock.now); // id 1
+    clock.now += 31 * MIN;
+    pool.store.add({ username: 'b', password: 'X2' }, clock.now); // id 2 (segar)
+    // id 1 sudah lewat TTL sejak terakhir dipakai: tak ikut list, sama seperti count/candidates.
+    expect(pool.list()).toEqual([{ id: 2, username: 'b', password: 'X2' }]);
+    expect(pool.count()).toBe(1);
+  });
+
+  test('pool.update/pool.remove nyata: ditolak selama deps.busy() true (judgment call Task 15, pakai yang diinjeksikan via deps, bukan logika di index.ts/ipc.test.ts)', () => {
+    const { clock, changes, busy, pool } = setup();
+    pool.store.add({ username: 'a', password: 'Lama1' }, clock.now); // id 1
+    changes.length = 0;
+    busy.value = true;
+    expect(pool.update(1, { username: 'x', password: 'y' })).toBe(false);
+    expect(pool.remove(1)).toBe(false);
+    expect(pool.list()).toEqual([{ id: 1, username: 'a', password: 'Lama1' }]);
+    expect(changes).toEqual([]);
+    busy.value = false;
+    expect(pool.update(1, { username: 'a2', password: 'Baru1' })).toBe(true);
+    expect(pool.list()).toEqual([{ id: 1, username: 'a2', password: 'Baru1' }]);
+    expect(changes).toEqual([{ count: 1 }]); // jumlah tak berubah tapi tetap terpancar.
+    expect(pool.remove(1)).toBe(true);
+    expect(pool.list()).toEqual([]);
+    expect(pool.remove(99)).toBe(false);
+    expect(pool.update(99, { username: 'x', password: 'y' })).toBe(false);
   });
 
   test('dipakai bersama engine Multi: tambah lewat engine terlihat di kolam dan jumlahnya terpancar; tambah lewat kolam terlihat di engine', async () => {

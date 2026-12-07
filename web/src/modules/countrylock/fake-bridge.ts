@@ -606,14 +606,10 @@ export function createFakeBridge(overrides: FakeOverrides = {}): FakeBridge {
       },
       status: async () => ({ count: credentialCount }),
       list: async () => credentialEntries.map((e) => ({ ...e })),
-      update: async (entry) => {
-        const at = credentialEntries.findIndex((e) => e.id === entry.id);
+      update: async (id, cred) => {
+        const at = credentialEntries.findIndex((e) => e.id === id);
         if (at < 0) return false;
-        credentialEntries[at] = {
-          id: entry.id,
-          username: entry.username,
-          password: entry.password,
-        };
+        credentialEntries[at] = { id, username: cred.username, password: cred.password };
         // Jumlah tak berubah, tetapi pendengar tetap diberitahu (sama seperti proses utama nyata, Task 15).
         setCredentialCount(credentialCount);
         return true;

@@ -87,7 +87,7 @@ export interface IpcDeps {
     candidates(base: { username: string; password: string } | null): CredentialAttempt[];
     touch(id: number): void;
     list(): Promise<CredentialListDto[]>;
-    update(entry: { id: number; username: string; password: string }): Promise<boolean>;
+    update(id: number, cred: { username: string; password: string }): Promise<boolean>;
     remove(id: number): Promise<boolean>;
   };
   /**
@@ -329,7 +329,10 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
 
   handle(BRIDGE_CHANNELS.credentialUpdate, async (_event, ...args): Promise<boolean> => {
     const [entry] = parseArgs(BRIDGE_ARGS.credentialUpdate, args);
-    return deps.credentials.update(entry);
+    return deps.credentials.update(entry.id, {
+      username: entry.username,
+      password: entry.password,
+    });
   });
 
   handle(BRIDGE_CHANNELS.credentialRemove, async (_event, ...args): Promise<boolean> => {
