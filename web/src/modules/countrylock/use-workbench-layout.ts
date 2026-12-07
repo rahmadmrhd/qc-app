@@ -16,7 +16,7 @@ import {
 export interface WorkbenchLayout {
   prefs: LayoutPrefs;
   applyPreset(name: NamedPreset): void;
-  setFlag(key: 'showPanel' | 'showBottom' | 'showStatus', value: boolean): void;
+  setFlag(key: 'showPanel' | 'showBottom' | 'showStatus' | 'showWeb', value: boolean): void;
   setSizes(patch: Partial<LayoutPrefs['sizes']>): void;
   setBottomTab(tab: BottomTab): void;
   reset(): void;
@@ -50,7 +50,7 @@ export function useWorkbenchLayout(email: string | null): WorkbenchLayout {
     [commit],
   );
   const setFlag = useCallback(
-    (key: 'showPanel' | 'showBottom' | 'showStatus', value: boolean) => {
+    (key: 'showPanel' | 'showBottom' | 'showStatus' | 'showWeb', value: boolean) => {
       const prefs = latest.current.prefs;
       if (prefs[key] === value) return;
       commit({ ...prefs, [key]: value, preset: 'Kustom' });

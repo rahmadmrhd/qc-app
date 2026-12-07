@@ -67,7 +67,16 @@ test('tombol Layout menampilkan nama preset dan menu memuat preset, kotak centan
   expect(screen.getByRole('menuitemradio', { name: 'Ringkas' })).toBeInTheDocument();
   expect(screen.getByRole('menuitemcheckbox', { name: /Panel kontrol/ })).toBeInTheDocument();
   expect(screen.getByRole('menuitemcheckbox', { name: /Panel bawah/ })).toBeInTheDocument();
+  expect(screen.getByRole('menuitemcheckbox', { name: /Panel web/ })).toBeInTheDocument();
   expect(screen.getByRole('menuitemcheckbox', { name: /Bilah status/ })).toBeInTheDocument();
+  // Urutan: Panel kontrol, Panel bawah, Panel web, Bilah status.
+  const checkboxes = screen.getAllByRole('menuitemcheckbox');
+  expect(checkboxes.map((item) => item.textContent)).toEqual([
+    'Panel kontrolCtrl+Alt+B',
+    'Panel bawahCtrl+J',
+    'Panel web',
+    'Bilah status',
+  ]);
   expect(screen.getByRole('menuitem', { name: 'Simpan susunan saat ini…' })).toBeInTheDocument();
   expect(screen.getByRole('menuitem', { name: 'Atur ulang ke bawaan' })).toBeInTheDocument();
   // Menu Layout tidak pernah memuat butir pengganti mode.
@@ -88,6 +97,13 @@ test('mencentang/melepas bagian memanggil setFlag', async () => {
   await userEvent.click(screen.getByRole('button', { name: 'Layout: Standar' }));
   await userEvent.click(screen.getByRole('menuitemcheckbox', { name: /Panel bawah/ }));
   expect(props.layout.setFlag).toHaveBeenCalledWith('showBottom', false);
+});
+
+test('mencentang/melepas Panel web memanggil setFlag', async () => {
+  const props = setup();
+  await userEvent.click(screen.getByRole('button', { name: 'Layout: Standar' }));
+  await userEvent.click(screen.getByRole('menuitemcheckbox', { name: /Panel web/ }));
+  expect(props.layout.setFlag).toHaveBeenCalledWith('showWeb', false);
 });
 
 test('simpan susunan dan atur ulang', async () => {

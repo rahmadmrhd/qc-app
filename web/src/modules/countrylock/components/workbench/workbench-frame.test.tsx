@@ -28,6 +28,7 @@ function frame(patch: Partial<WorkbenchFrameProps> = {}) {
     bottom: <div>isi bawah</div>,
     status: <div>isi status</div>,
     multi: false,
+    showWeb: true,
     onDraggingChange: vi.fn(),
     range: 'wide',
     ...patch,
@@ -145,6 +146,44 @@ test('dilepas saat seret berlangsung melaporkan selesai (penampil tak tertinggal
   await vi.waitFor(() => expect(props.onDraggingChange).toHaveBeenCalledWith(true));
   unmount();
   expect(props.onDraggingChange).toHaveBeenLastCalledWith(false);
+});
+
+test('showWeb=false pada Tunggal: region editor hilang dari DOM dan panel bawah mengisi penuh', () => {
+  frame({ showWeb: false });
+  expect(slot('workbench-editor')).toBeNull();
+  expect(screen.queryByText('isi editor')).not.toBeInTheDocument();
+  const bottom = slot('workbench-bottom') as HTMLElement;
+  expect(bottom).not.toBeNull();
+  expect(within(bottom).getByText('isi bawah')).toBeInTheDocument();
+  // Tanpa yang lain untuk diseret: tidak ada pembatas horizontal tersisa.
+  const sashes = [...document.querySelectorAll('[data-slot="workbench-sash"]')];
+  expect(sashes.some((s) => s.getAttribute('aria-orientation') === 'horizontal')).toBe(false);
+  // Panel bawah adalah satu-satunya region dalam grupnya (mengisi 100%, bukan sekadar disembunyikan via kelas
+  // sementara ukuran sisa tetap sama seperti sebelumnya).
+  const center = slot('workbench-center') as HTMLElement;
+  const panelDivs = center.querySelectorAll('[data-panel]');
+  expect(panelDivs).toHaveLength(1);
+  expect(panelDivs[0]).toContainElement(bottom);
+  expect((panelDivs[0] as HTMLElement).style.flexGrow).not.toBe('0');
+});
+
+test('showWeb=false dan showBottom=false sekaligus pada Tunggal: merender editorEmpty', () => {
+  frame({
+    showWeb: false,
+    layout: layoutOf({ showBottom: false }),
+    editorEmpty: <div>Semua panel tersembunyi</div>,
+  });
+  expect(slot('workbench-editor')).toBeNull();
+  expect(slot('workbench-bottom')).toBeNull();
+  expect(screen.queryByText('isi editor')).not.toBeInTheDocument();
+  expect(screen.queryByText('isi bawah')).not.toBeInTheDocument();
+  expect(screen.getByText('Semua panel tersembunyi')).toBeInTheDocument();
+});
+
+test('showWeb=false pada Multi tidak menyembunyikan region editor (dilipat di dalam editor sendiri)', () => {
+  frame({ showWeb: false, multi: true });
+  expect(slot('workbench-editor')).not.toBeNull();
+  expect(screen.getByText('isi editor')).toBeInTheDocument();
 });
 
 test('klik dua kali pembatas mengembalikan ukuran bawaan ke layout', () => {

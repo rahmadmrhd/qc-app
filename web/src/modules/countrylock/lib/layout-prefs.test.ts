@@ -47,9 +47,17 @@ test('bidang rusak jatuh ke bawaan sendiri-sendiri; bidang sah dipertahankan', (
     showPanel: false,
     showBottom: true,
     showStatus: false,
+    showWeb: true,
     sizes: { panel: 350, bottom: 230, multi: 0.5 },
     bottomTab: 'log',
   });
+});
+
+test('showWeb bawaan true; bidang rusak atau tak ada jatuh ke bawaan itu', () => {
+  expect(DEFAULT_LAYOUT.showWeb).toBe(true);
+  expect(parseLayoutPrefs({ v: 1, showWeb: 'x' }).showWeb).toBe(true);
+  expect(parseLayoutPrefs({ v: 1 }).showWeb).toBe(true);
+  expect(parseLayoutPrefs({ v: 1, showWeb: false }).showWeb).toBe(false);
 });
 
 test('preset Fokus penampil: tanpa panel kontrol dan panel bawah 110; melipat sidebar aplikasi', () => {

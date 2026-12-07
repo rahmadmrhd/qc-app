@@ -146,6 +146,7 @@ function LayoutMenu({
           [
             ['showPanel', 'Panel kontrol', 'Ctrl+Alt+B'],
             ['showBottom', 'Panel bawah', 'Ctrl+J'],
+            ['showWeb', 'Panel web', null],
             ['showStatus', 'Bilah status', null],
           ] as const
         ).map(([key, text, hint]) => (
