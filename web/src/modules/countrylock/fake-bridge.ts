@@ -71,6 +71,12 @@ export interface FakeBridge extends QcBridge {
   readonly credentialAdds: Array<{ username: string; password: string }>;
   /** Menetapkan jumlah antrean kredensial lalu memberitahu semua pendengar `credentials.onChange`. */
   emitCredentials(count: number): void;
+  /**
+   * Entri antrean kredensial yang dibaca `credentials.list` (Task 15, jembatan v17; sandi ASLI apa adanya seperti
+   * proses utama nyata). Tes dapat menaruh entri langsung lewat `setCredentialEntries` tanpa lewat `credentials.add`.
+   */
+  readonly credentialEntries: Array<{ id: number; username: string; password: string }>;
+  setCredentialEntries(entries: Array<{ id: number; username: string; password: string }>): void;
   /** Berapa kali `bundle.get` dan `bundle.sync` dipanggil (tes memeriksa pemicu sinkron dan muat ulang). */
   readonly bundleCalls: { get: number; sync: number; status: number };
   /** Nilai `force` tiap panggilan `bundle.sync` menurut urutan (tombol manual = true, halaman dibuka = false). */
@@ -304,6 +310,10 @@ export function createFakeBridge(overrides: FakeOverrides = {}): FakeBridge {
   let multiState = createFakeMultiSnapshot();
   const credentialAdds: Array<{ username: string; password: string }> = [];
   let credentialCount = 0;
+  // Entri antrean untuk `credentials.list/update/remove` (Task 15): sandi disimpan ASLI apa adanya, sama seperti
+  // proses utama nyata (keputusan pemilik produk 2026-12-07).
+  const credentialEntries: Array<{ id: number; username: string; password: string }> = [];
+  let nextCredentialEntryId = 1;
   const credentialListeners = new Set<(s: { count: number }) => void>();
   const setCredentialCount = (count: number) => {
     credentialCount = count;
@@ -591,9 +601,30 @@ export function createFakeBridge(overrides: FakeOverrides = {}): FakeBridge {
     credentials: {
       add: async (cred) => {
         credentialAdds.push({ ...cred });
+        credentialEntries.push({ id: nextCredentialEntryId++, ...cred });
         setCredentialCount(credentialCount + 1);
       },
       status: async () => ({ count: credentialCount }),
+      list: async () => credentialEntries.map((e) => ({ ...e })),
+      update: async (entry) => {
+        const at = credentialEntries.findIndex((e) => e.id === entry.id);
+        if (at < 0) return false;
+        credentialEntries[at] = {
+          id: entry.id,
+          username: entry.username,
+          password: entry.password,
+        };
+        // Jumlah tak berubah, tetapi pendengar tetap diberitahu (sama seperti proses utama nyata, Task 15).
+        setCredentialCount(credentialCount);
+        return true;
+      },
+      remove: async (id) => {
+        const at = credentialEntries.findIndex((e) => e.id === id);
+        if (at < 0) return false;
+        credentialEntries.splice(at, 1);
+        setCredentialCount(credentialCount - 1);
+        return true;
+      },
       onChange: (cb) => {
         credentialListeners.add(cb);
         return () => {
@@ -604,6 +635,15 @@ export function createFakeBridge(overrides: FakeOverrides = {}): FakeBridge {
     },
     credentialAdds,
     emitCredentials: setCredentialCount,
+    get credentialEntries() {
+      return credentialEntries.map((e) => ({ ...e }));
+    },
+    setCredentialEntries(entries) {
+      credentialEntries.length = 0;
+      credentialEntries.push(...entries.map((e) => ({ ...e })));
+      nextCredentialEntryId = Math.max(0, ...entries.map((e) => e.id)) + 1;
+      setCredentialCount(entries.length);
+    },
     emitProgress: (progress, id) => emit({ id: id ?? lastInjectId, ...progress }),
     pendingList,
     draftRows,

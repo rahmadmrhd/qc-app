@@ -1,6 +1,9 @@
 // Kolam kredensial tambahan bersama di proses utama (spek ruang kerja 2026-12-07 §5.10, jembatan v17). SATU kolam dipakai
 // mesin Multi (lewat `credentialStore`) dan jalur Tunggal (`device.readInfo`/`inject.run` tanpa kredensial dari renderer).
-// Sandi hanya hidup di sini: ke renderer hanya jumlah entri (`onChange`/`count`), tak pernah isi, ID, atau sandi.
+// `onChange`/`count` ke renderer hanya jumlah. `credentialList`/`credentialUpdate` (Task 15, `ipc.ts`) MEMUAT sandi ASLI
+// apa adanya ke/dari renderer (keputusan pemilik produk 2026-12-07, membalik rancangan awal "sandi tak pernah keluar
+// dari proses utama" — kolam ini bukan rahasia akun, operator boleh melihat dan menyunting sandi router/perangkat
+// yang tersimpan); hanya `candidateCredentials`/jalur percobaan inject yang tetap tak pernah mengirim sandi ke renderer.
 //
 // Penyapuan entri kedaluwarsa (30 menit sejak terakhir dipakai) dikerjakan mesin Multi (loop pembersihannya hidup selama
 // kolam berisi, juga saat batch tak berjalan). Jalur Tunggal tidak pernah memakai entri yang sudah lewat masa (`candidates`
@@ -40,9 +43,12 @@ export function createCredentialPool(deps: CredentialPoolDeps): CredentialPool {
   const inner = createCredentialStore(deps.now);
   let lastCount = 0;
 
-  const notify = (): void => {
+  // `force`: panggil `onChange` walau `count` yang dihitung tak berubah (Task 15: `update` tak menambah/mengurangi
+  // entri, dan `remove` atas entri yang SUDAH kedaluwarsa juga tak mengubah hitungan — renderer tetap perlu tahu
+  // daftarnya berubah agar `credentials.list()` dimuat ulang).
+  const notify = (force = false): void => {
     const count = inner.count({ now: deps.now() });
-    if (count === lastCount) return;
+    if (!force && count === lastCount) return;
     lastCount = count;
     deps.onChange?.({ count });
   };
@@ -76,6 +82,16 @@ export function createCredentialPool(deps: CredentialPoolDeps): CredentialPool {
     clear() {
       inner.clear();
       notify();
+    },
+    remove(id, held) {
+      const removed = inner.remove(id, held);
+      if (removed) notify(true);
+      return removed;
+    },
+    update(id, c, now, held) {
+      const updated = inner.update(id, c, now, held);
+      if (updated) notify(true);
+      return updated;
     },
   };
 

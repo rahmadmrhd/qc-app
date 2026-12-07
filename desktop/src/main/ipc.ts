@@ -12,6 +12,7 @@ import {
   type BundleStatus,
   type CatalogSnapshot,
   type CatalogStatus,
+  type CredentialListDto,
   type CredentialStatusDto,
   type DeviceInfoResult,
   type DeviceWebStatus,
@@ -75,14 +76,19 @@ export interface IpcDeps {
   multi: MultiHost;
   /**
    * Kolam kredensial tambahan bersama Multi (jembatan v17). `add` meneruskan ke engine Multi (sehingga perangkat yang
-   * menolak dicoba ulang dan jumlahnya terpancar); `candidates`/`touch` dipakai jalur Tunggal tanpa kredensial dari renderer.
-   * Sandi tak pernah keluar dari sini: renderer hanya menerima `count`.
+   * menolak dicoba ulang dan jumlahnya terpancar); `candidates`/`touch` dipakai jalur Tunggal tanpa kredensial dari
+   * renderer. `list`/`update`/`remove` (Task 15) MEMUAT sandi ASLI apa adanya ke/dari renderer (keputusan pemilik
+   * produk 2026-12-07: kolam ini bukan rahasia akun, operator boleh melihat dan menyunting sandi router/perangkat
+   * tersimpan) — `ipc.ts` hanya meneruskan, keputusan "held" (dipegang, ditolak ubah/hapus) ada di sisi deps nyata.
    */
   credentials: {
     add(cred: { username: string; password: string }): void;
     count(): number;
     candidates(base: { username: string; password: string } | null): CredentialAttempt[];
     touch(id: number): void;
+    list(): Promise<CredentialListDto[]>;
+    update(entry: { id: number; username: string; password: string }): Promise<boolean>;
+    remove(id: number): Promise<boolean>;
   };
   /**
    * Layanan jaringan komputer (jembatan v14). `heldReason()` juga menjadi gerbang `injectRun`: keadaannya hidup di proses
@@ -300,7 +306,9 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
     return deps.ping(host, PING_TIMEOUT_MS);
   });
 
-  // Antrean kredensial tambahan (jembatan v17). Sandi hanya masuk; yang keluar hanya jumlah (tanpa ID atau isi).
+  // Antrean kredensial tambahan (jembatan v17). `credentialAdd`: sandi hanya masuk; `credentialStatus`: yang keluar
+  // hanya jumlah. `list`/`update`/`remove` (Task 15) memuat sandi ASLI ke/dari renderer apa adanya (keputusan pemilik
+  // produk 2026-12-07) — handler di sini hanya pass-through; "held" (dipegang, ditolak) diputuskan `deps.credentials`.
   handle(BRIDGE_CHANNELS.credentialAdd, async (_event, ...args): Promise<void> => {
     const [cred] = parseArgs(BRIDGE_ARGS.credentialAdd, args);
     deps.credentials.add(cred);
@@ -313,6 +321,21 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
       return { count: deps.credentials.count() };
     },
   );
+
+  handle(BRIDGE_CHANNELS.credentialList, async (_event, ...args): Promise<CredentialListDto[]> => {
+    parseArgs(BRIDGE_ARGS.credentialList, args);
+    return deps.credentials.list();
+  });
+
+  handle(BRIDGE_CHANNELS.credentialUpdate, async (_event, ...args): Promise<boolean> => {
+    const [entry] = parseArgs(BRIDGE_ARGS.credentialUpdate, args);
+    return deps.credentials.update(entry);
+  });
+
+  handle(BRIDGE_CHANNELS.credentialRemove, async (_event, ...args): Promise<boolean> => {
+    const [id] = parseArgs(BRIDGE_ARGS.credentialRemove, args);
+    return deps.credentials.remove(id);
+  });
 
   /** Kredensial bawaan profil Merk di bundel aktif (tanpa promosi bundel), atau `null` bila tak ada bundel/profil. */
   function baseCredential(

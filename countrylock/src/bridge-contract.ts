@@ -213,6 +213,18 @@ export interface CredentialStatusDto {
 }
 
 /**
+ * Satu entri antrean kredensial untuk daftar/kelola (Task 15, jembatan v17). Memuat `password` ASLI apa adanya
+ * (keputusan pemilik produk 2026-12-07, membalik rancangan awal "sandi tak pernah keluar dari proses utama"): kolam
+ * ini hanya menyimpan kredensial router/perangkat Country Lock untuk operator tepercaya, bukan rahasia akun; dialog
+ * "Ubah" di renderer memakai nilai ini untuk mengisi form, bukan memulainya kosong.
+ */
+export interface CredentialListDto {
+  id: number;
+  username: string;
+  password: string;
+}
+
+/**
  * Hasil "Perbarui sekarang" dari layar penahan. `message` selalu pesan terkontrol berbahasa Indonesia: isi galat mentah
  * tak pernah sampai ke renderer.
  */
@@ -286,13 +298,18 @@ export interface QcBridge {
   };
   /**
    * Jembatan v17 (`CREDENTIALS_BRIDGE_VERSION`): antrean kredensial tambahan yang dipakai bersama mode Tunggal dan Multi di
-   * proses utama. Sandi hanya masuk (`add`); `status`/`onChange` hanya jumlah. Pada jembatan < v17 field ini tidak ada
-   * (pemakai memeriksa `version`/`CREDENTIALS_BRIDGE_VERSION`).
+   * proses utama. `status`/`onChange` hanya jumlah. `list`/`update` (Task 15) memuat dan menerima sandi ASLI apa adanya
+   * (keputusan pemilik produk 2026-12-07: kolam ini bukan rahasia akun, operator boleh melihat dan menyunting sandi
+   * router/perangkat yang tersimpan — membalik rancangan awal "sandi tak pernah keluar dari proses utama"). Pada
+   * jembatan < v17 field ini tidak ada (pemakai memeriksa `version`/`CREDENTIALS_BRIDGE_VERSION`).
    */
   credentials: {
     add(cred: MultiCredentialDto): Promise<void>;
     status(): Promise<CredentialStatusDto>;
     onChange(cb: (s: CredentialStatusDto) => void): () => void;
+    list(): Promise<CredentialListDto[]>;
+    update(entry: { id: number; username: string; password: string }): Promise<boolean>;
+    remove(id: number): Promise<boolean>;
   };
   inject: {
     run(req: InjectRequest): Promise<InjectResult>;
@@ -551,6 +568,16 @@ export const MultiCredentialSchema = z.strictObject({
 /** Kredensial untuk antrean bersama (jembatan v17): skema yang sama dengan `multi.addCredential`. */
 export const CredentialAddSchema = MultiCredentialSchema;
 
+/** ID entri antrean kredensial tambahan (Task 15); id 0 = bawaan profil Merk, bukan entri antrean, jadi minimal 1. */
+export const CredentialIdSchema = z.number().int().min(1);
+
+/** Ubah entri antrean kredensial (Task 15): batas sama dengan `MultiCredentialSchema`. */
+export const CredentialUpdateSchema = z.strictObject({
+  id: CredentialIdSchema,
+  username: UsernameSchema,
+  password: plain(256, 1),
+});
+
 /** Sasaran penampil: merk tunggal atau MAC Multi. Objek ketat; renderer tak pernah mengirim URL atau IP. */
 export const DeviceWebTargetSchema = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('single'), brandId: plain(100) }),
@@ -609,6 +636,9 @@ export const BRIDGE_ARGS = {
   deviceWebStatus: z.tuple([]),
   credentialAdd: z.tuple([CredentialAddSchema]),
   credentialStatus: z.tuple([]),
+  credentialList: z.tuple([]),
+  credentialUpdate: z.tuple([CredentialUpdateSchema]),
+  credentialRemove: z.tuple([CredentialIdSchema]),
   multiStart: z.tuple([MultiStartSchema]),
   multiStop: z.tuple([]),
   multiScan: z.tuple([]),

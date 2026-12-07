@@ -52,6 +52,27 @@ describe('createCredentialPool', () => {
     expect(changes.at(-1)).toEqual({ count: 0 });
   });
 
+  test('store.update memancarkan onChange walau jumlah tak berubah (Task 15); store.remove memancarkan saat berhasil', () => {
+    const { clock, changes, pool } = setup();
+    pool.store.add({ username: 'a', password: 'x' }, clock.now); // id 1
+    changes.length = 0;
+    // Ubah tidak menambah/mengurangi entri: count tetap 1, tapi onChange TETAP terpancar (renderer perlu memuat
+    // ulang daftar). Bug lama: notify() hanya terpancar bila count berubah, jadi update senyap.
+    expect(pool.store.update(1, { username: 'a2', password: 'y2' }, clock.now)).toBe(true);
+    expect(changes).toEqual([{ count: 1 }]);
+    expect(pool.store.entries()).toEqual([
+      { id: 1, username: 'a2', password: 'y2', usedAt: clock.now },
+    ]);
+    changes.length = 0;
+    expect(pool.store.remove(1)).toBe(true);
+    expect(changes).toEqual([{ count: 0 }]);
+    changes.length = 0;
+    // id tak ada atau dipegang: false, tanpa onChange.
+    expect(pool.store.update(99, { username: 'b', password: 'y' }, clock.now)).toBe(false);
+    expect(pool.store.remove(99)).toBe(false);
+    expect(changes).toEqual([]);
+  });
+
   test('dipakai bersama engine Multi: tambah lewat engine terlihat di kolam dan jumlahnya terpancar; tambah lewat kolam terlihat di engine', async () => {
     const { changes, pool } = setup();
     const fake = createFakePorts();

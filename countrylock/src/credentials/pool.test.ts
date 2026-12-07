@@ -1,5 +1,12 @@
 import { describe, expect, test } from 'bun:test';
-import { CREDENTIAL_TTL_MS, candidateCredentials, createCredentialStore } from './pool';
+import {
+  CREDENTIAL_TTL_MS,
+  candidateCredentials,
+  createCredentialStore,
+  type QueuedCredential,
+  removeCredential,
+  updateCredential,
+} from './pool';
 
 const MIN = 60_000;
 
@@ -68,6 +75,81 @@ describe('createCredentialStore', () => {
     s.add({ username: 'b', password: 'y' }, 0);
     s.retain(new Set([2]));
     expect(s.entries().map((e) => e.id)).toEqual([2]);
+  });
+});
+
+describe('removeCredential (Task 15)', () => {
+  test('membuang entri ber-id; tidak menggeser id entri lain', () => {
+    const s = createCredentialStore();
+    s.add({ username: 'a', password: 'x' }, 0); // 1
+    s.add({ username: 'b', password: 'y' }, 0); // 2
+    s.add({ username: 'c', password: 'z' }, 0); // 3
+    const next = removeCredential(s.entries(), 2, new Set());
+    expect(next.map((e) => e.id)).toEqual([1, 3]);
+  });
+
+  test('array SAMA (referensi) bila id tak ada', () => {
+    const s = createCredentialStore();
+    s.add({ username: 'a', password: 'x' }, 0);
+    const queue = s.entries() as QueuedCredential[];
+    expect(removeCredential(queue, 99, new Set())).toBe(queue);
+  });
+
+  test('array SAMA (referensi) bila id dipegang', () => {
+    const s = createCredentialStore();
+    s.add({ username: 'a', password: 'x' }, 0); // 1
+    const queue = s.entries() as QueuedCredential[];
+    expect(removeCredential(queue, 1, new Set([1]))).toBe(queue);
+  });
+});
+
+describe('updateCredential (Task 15)', () => {
+  test('mengganti username/password entri ber-id dan menyegarkan usedAt', () => {
+    const s = createCredentialStore();
+    s.add({ username: 'a', password: 'x' }, 0); // 1
+    const next = updateCredential(
+      s.entries(),
+      1,
+      { username: 'a2', password: 'y2' },
+      5 * 60_000,
+      new Set(),
+    );
+    expect(next).toEqual([{ id: 1, username: 'a2', password: 'y2', usedAt: 5 * 60_000 }]);
+  });
+
+  test('array SAMA (referensi) bila id tak ada, dipegang, atau kredensial kosong', () => {
+    const s = createCredentialStore();
+    s.add({ username: 'a', password: 'x' }, 0); // 1
+    const queue = s.entries() as QueuedCredential[];
+    expect(updateCredential(queue, 99, { username: 'b', password: 'y' }, 0, new Set())).toBe(queue);
+    expect(updateCredential(queue, 1, { username: 'b', password: 'y' }, 0, new Set([1]))).toBe(
+      queue,
+    );
+    expect(updateCredential(queue, 1, { username: '', password: 'y' }, 0, new Set())).toBe(queue);
+    expect(updateCredential(queue, 1, { username: 'b', password: '' }, 0, new Set())).toBe(queue);
+  });
+});
+
+describe('CredentialStore.remove/update (Task 15)', () => {
+  test('remove meneruskan ke removeCredential: true bila dihapus, false bila tak ada atau dipegang', () => {
+    const s = createCredentialStore();
+    s.add({ username: 'a', password: 'x' }, 0); // 1
+    s.add({ username: 'b', password: 'y' }, 0); // 2
+    expect(s.remove(99)).toBe(false);
+    expect(s.remove(2, new Set([2]))).toBe(false);
+    expect(s.entries().map((e) => e.id)).toEqual([1, 2]);
+    expect(s.remove(2)).toBe(true);
+    expect(s.entries().map((e) => e.id)).toEqual([1]);
+  });
+
+  test('update meneruskan ke updateCredential: true bila diubah, false bila tak ada, dipegang, atau kosong', () => {
+    const s = createCredentialStore();
+    s.add({ username: 'a', password: 'x' }, 0); // 1
+    expect(s.update(99, { username: 'b', password: 'y' }, 0)).toBe(false);
+    expect(s.update(1, { username: 'b', password: 'y' }, 0, new Set([1]))).toBe(false);
+    expect(s.update(1, { username: '', password: 'y' }, 0)).toBe(false);
+    expect(s.update(1, { username: 'a2', password: 'z2' }, 10)).toBe(true);
+    expect(s.entries()).toEqual([{ id: 1, username: 'a2', password: 'z2', usedAt: 10 }]);
   });
 });
 

@@ -14,6 +14,8 @@ import type { InjectProgress, ProgressStage } from '../use-country-lock';
 const STAGE_TITLES: Record<ProgressStage, string> = {
   connecting: 'Menghubungkan...',
   running: 'Menjalankan...',
+  // Tahap verifikasi (Task 16, butir 64, mode tunggal saja). Komponen ini dihapus di Task 9 (digantikan ruang kerja).
+  verifying: 'Memverifikasi...',
   completed: 'Selesai.',
   failed: 'Gagal.',
   cancelled: 'Dibatalkan.',

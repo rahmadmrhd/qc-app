@@ -771,14 +771,38 @@ describe('kanal penampil web perangkat (jembatan v16)', () => {
 });
 
 describe('kanal credentials (jembatan v17)', () => {
-  test('dua kanal qc:credentials:*, peristiwa qc:credentials:changed, versi 17, UI_MIN_BRIDGE_VERSION tetap 12', () => {
+  test('lima kanal qc:credentials:* (Task 15 menambah list/update/remove), peristiwa qc:credentials:changed, versi 17, UI_MIN_BRIDGE_VERSION tetap 12', () => {
     expect(BRIDGE_VERSION).toBe(17);
     expect(CREDENTIALS_BRIDGE_VERSION).toBe(17);
     expect(BRIDGE_CHANNELS.credentialAdd).toBe('qc:credentials:add');
     expect(BRIDGE_CHANNELS.credentialStatus).toBe('qc:credentials:status');
-    expect(Object.keys(BRIDGE_CHANNELS).filter((k) => k.startsWith('credential'))).toHaveLength(2);
+    expect(BRIDGE_CHANNELS.credentialList).toBe('qc:credentials:list');
+    expect(BRIDGE_CHANNELS.credentialUpdate).toBe('qc:credentials:update');
+    expect(BRIDGE_CHANNELS.credentialRemove).toBe('qc:credentials:remove');
+    expect(Object.keys(BRIDGE_CHANNELS).filter((k) => k.startsWith('credential'))).toHaveLength(5);
     expect(CREDENTIALS_CHANGE_EVENT).toBe('qc:credentials:changed');
     expect(UI_MIN_BRIDGE_VERSION).toBe(12);
+  });
+
+  test('credentialList, credentialRemove tanpa/dengan id; credentialUpdate (Task 15)', () => {
+    expect(BRIDGE_ARGS.credentialList.safeParse([]).success).toBe(true);
+    expect(BRIDGE_ARGS.credentialList.safeParse(['x']).success).toBe(false);
+    expect(BRIDGE_ARGS.credentialRemove.safeParse([1]).success).toBe(true);
+    expect(BRIDGE_ARGS.credentialRemove.safeParse([0]).success).toBe(false);
+    expect(BRIDGE_ARGS.credentialRemove.safeParse([-1]).success).toBe(false);
+    expect(BRIDGE_ARGS.credentialRemove.safeParse([1.5]).success).toBe(false);
+    expect(BRIDGE_ARGS.credentialRemove.safeParse([]).success).toBe(false);
+    // Batas sama dengan credentialAdd/MultiCredentialSchema: username <=128 tanpa karakter kontrol, password <=256.
+    const okUpdate = (entry: unknown) => BRIDGE_ARGS.credentialUpdate.safeParse([entry]).success;
+    expect(okUpdate({ id: 1, username: 'admin', password: 'Rahasia' })).toBe(true);
+    expect(okUpdate({ id: 0, username: 'admin', password: 'x' })).toBe(false);
+    expect(okUpdate({ id: 1, username: '', password: 'x' })).toBe(false);
+    expect(okUpdate({ id: 1, username: 'admin', password: '' })).toBe(false);
+    expect(okUpdate({ id: 1, username: 'u'.repeat(129), password: 'x' })).toBe(false);
+    expect(okUpdate({ id: 1, username: 'admin', password: 'p'.repeat(257) })).toBe(false);
+    expect(okUpdate({ id: 1, username: 'admin', password: 'a\nb' })).toBe(false);
+    expect(okUpdate({ id: 1, username: 'admin', password: 'x', extra: 1 })).toBe(false);
+    expect(okUpdate({ username: 'admin', password: 'x' })).toBe(false);
   });
 
   test('credentialAdd: skema yang sama dengan multi.addCredential (keduanya wajib terisi, 128/256, tanpa karakter kontrol)', () => {

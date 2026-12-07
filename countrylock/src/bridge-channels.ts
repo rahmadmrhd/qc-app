@@ -53,9 +53,13 @@ export const BRIDGE_CHANNELS = {
   deviceWebSetBounds: 'qc:deviceweb:setBounds',
   deviceWebSetVisible: 'qc:deviceweb:setVisible',
   deviceWebStatus: 'qc:deviceweb:status',
-  // Antrean kredensial tambahan bersama (jembatan v17, `CREDENTIALS_BRIDGE_VERSION`). Sandi hanya masuk; yang keluar hanya jumlah.
+  // Antrean kredensial tambahan bersama (jembatan v17, `CREDENTIALS_BRIDGE_VERSION`). Sandi hanya masuk; yang keluar
+  // dari `credentialStatus` hanya jumlah, dan dari `credentialList` hanya `{id, username}` (TAK PERNAH password).
   credentialAdd: 'qc:credentials:add',
   credentialStatus: 'qc:credentials:status',
+  credentialList: 'qc:credentials:list',
+  credentialUpdate: 'qc:credentials:update',
+  credentialRemove: 'qc:credentials:remove',
   // Mode Multi-Device (jembatan v9, `MULTI_BRIDGE_VERSION`).
   multiStart: 'qc:multi:start',
   multiStop: 'qc:multi:stop',

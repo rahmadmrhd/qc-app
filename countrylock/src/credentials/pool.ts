@@ -90,6 +90,44 @@ export function pruneCredentials(
   return changed ? kept : (queue as QueuedCredential[]);
 }
 
+/**
+ * Membuang entri ber-`id` (Task 15, kelola kredensial dari UI). Mengembalikan antrean yang SAMA (referensi) bila `id`
+ * tak ada atau sedang `held` (dipegang mesin Multi/jalur Tunggal): pemanggil tidak boleh mengganti kredensial yang
+ * sedang dipakai perangkat.
+ */
+export function removeCredential(
+  queue: readonly QueuedCredential[],
+  id: number,
+  held: ReadonlySet<number>,
+): QueuedCredential[] {
+  if (held.has(id) || !queue.some((c) => c.id === id)) return queue as QueuedCredential[];
+  return queue.filter((c) => c.id !== id);
+}
+
+/**
+ * Mengganti username/password entri ber-`id` dan menyegarkan `usedAt` (Task 15). Antrean yang SAMA (referensi)
+ * dikembalikan bila `id` tak ada, sedang `held`, atau `cred` kosong (username/password kosong).
+ */
+export function updateCredential(
+  queue: readonly QueuedCredential[],
+  id: number,
+  cred: Credential,
+  now: number,
+  held: ReadonlySet<number>,
+): QueuedCredential[] {
+  if (
+    held.has(id) ||
+    cred.username.trim() === '' ||
+    cred.password === '' ||
+    !queue.some((c) => c.id === id)
+  ) {
+    return queue as QueuedCredential[];
+  }
+  return queue.map((c) =>
+    c.id === id ? { ...c, username: cred.username, password: cred.password, usedAt: now } : c,
+  );
+}
+
 /** Pemegang antrean yang dapat dibagi (mesin Multi dan jalur Tunggal). Bukan murni: menyimpan antrean dan penghitung ID. */
 export interface CredentialStore {
   /**
@@ -107,6 +145,13 @@ export interface CredentialStore {
   prune(heldIds: ReadonlySet<number>, now: number): boolean;
   /** Hanya entri ber-ID di `keep` yang dipertahankan (akhir umur mesin). */
   retain(keep: ReadonlySet<number>): void;
+  /** Membuang entri ber-`id` (Task 15). `false` bila `id` tak ada atau sedang `held` (bawaan: tak ada yang dipegang). */
+  remove(id: number, held?: ReadonlySet<number>): boolean;
+  /**
+   * Mengganti username/password entri ber-`id` dan menyegarkan `usedAt` (Task 15). `false` bila `id` tak ada, sedang
+   * `held`, atau `c` kosong (bawaan `held`: tak ada yang dipegang).
+   */
+  update(id: number, c: Credential, now: number, held?: ReadonlySet<number>): boolean;
   /**
    * Jumlah entri yang masih berlaku: tidak kedaluwarsa pada `now` (bawaan jam kolam), atau dipegang (`held`). Tidak
    * mengubah isi kolam.
@@ -150,6 +195,18 @@ export function createCredentialStore(clock: () => number = Date.now): Credentia
     },
     retain(keep) {
       queue = queue.filter((c) => keep.has(c.id));
+    },
+    remove(id, held = new Set()) {
+      const next = removeCredential(queue, id, held);
+      if (next === queue) return false;
+      queue = next;
+      return true;
+    },
+    update(id, c, now, held = new Set()) {
+      const next = updateCredential(queue, id, c, now, held);
+      if (next === queue) return false;
+      queue = next;
+      return true;
     },
     count(opts) {
       return pruneCredentials(queue, opts?.held ?? new Set(), opts?.now ?? clock()).length;

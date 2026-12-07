@@ -88,6 +88,13 @@ function setup(overrides: Partial<IpcDeps> = {}, withBundle = true) {
     now: () => clock.now,
     onChange: (status) => credentialChanges.push(status),
   });
+  // Judgment call Task 15 (sama dengan `index.ts` nyata): tanpa akses per-perangkat ke id kredensial yang sedang
+  // dicoba mesin Multi (engine.ts tak disentuh, N2), SEMUA entri antrean diperlakukan "held" selama ADA inject
+  // berjalan (Tunggal atau Multi). Tes mengendalikannya lewat `multi.isInjecting`/`ipcRef.isSingleInjecting`.
+  const heldCredentialIds = (): ReadonlySet<number> => {
+    const busy = multi.isInjecting() || (ipcRef?.isSingleInjecting() ?? false);
+    return busy ? new Set(pool.store.entries().map((e) => e.id)) : new Set();
+  };
   const credentials = {
     add: vi.fn((cred: { username: string; password: string }) => {
       pool.store.add(cred, clock.now);
@@ -95,6 +102,13 @@ function setup(overrides: Partial<IpcDeps> = {}, withBundle = true) {
     count: () => pool.count(),
     candidates: (base: { username: string; password: string } | null) => pool.candidates(base),
     touch: (id: number) => pool.touch(id),
+    list: vi.fn(async () =>
+      pool.store.entries().map((e) => ({ id: e.id, username: e.username, password: e.password })),
+    ),
+    update: vi.fn(async (entry: { id: number; username: string; password: string }) =>
+      pool.store.update(entry.id, entry, clock.now, heldCredentialIds()),
+    ),
+    remove: vi.fn(async (id: number) => pool.store.remove(id, heldCredentialIds())),
   };
   const networkStatus = {
     verdict: {
@@ -557,6 +571,75 @@ describe('registerIpc', () => {
         /Argumen tidak valid/,
       );
       expect(deps.credentials.add).not.toHaveBeenCalled();
+      store.close();
+    });
+
+    test('credentialList: {id, username, password} apa adanya (keputusan pemilik produk 2026-12-07, A4 dibatalkan)', async () => {
+      const { call, store } = setup();
+      expect(await call(BRIDGE_CHANNELS.credentialList)).toEqual([]);
+      await call(BRIDGE_CHANNELS.credentialAdd, { username: 'admin', password: 'SandiAsli1' });
+      await call(BRIDGE_CHANNELS.credentialAdd, { username: 'tech', password: 'SandiAsli2' });
+      expect(await call(BRIDGE_CHANNELS.credentialList)).toEqual([
+        { id: 1, username: 'admin', password: 'SandiAsli1' },
+        { id: 2, username: 'tech', password: 'SandiAsli2' },
+      ]);
+      await expect(call(BRIDGE_CHANNELS.credentialList, 'lebih')).rejects.toThrow(
+        /Argumen tidak valid/,
+      );
+      store.close();
+    });
+
+    test('credentialUpdate mengganti username/password entri; menolak bila dipegang (inject berjalan) atau id tak ada', async () => {
+      const { call, multi, credentialChanges, store } = setup();
+      await call(BRIDGE_CHANNELS.credentialAdd, { username: 'admin', password: 'Lama1' });
+      credentialChanges.length = 0;
+      expect(
+        await call(BRIDGE_CHANNELS.credentialUpdate, {
+          id: 1,
+          username: 'admin2',
+          password: 'Baru1',
+        }),
+      ).toBe(true);
+      expect(await call(BRIDGE_CHANNELS.credentialList)).toEqual([
+        { id: 1, username: 'admin2', password: 'Baru1' },
+      ]);
+      // Jumlah tak berubah, tetapi pendengar tetap diberitahu (sama seperti `add`/`remove`): renderer memuat ulang daftar.
+      expect(credentialChanges).toEqual([{ count: 1 }]);
+      // id tak ada.
+      expect(
+        await call(BRIDGE_CHANNELS.credentialUpdate, { id: 99, username: 'x', password: 'y' }),
+      ).toBe(false);
+      // Dipegang: ada inject berjalan (Tunggal atau Multi). Dipalsukan langsung lewat `multi.isInjecting` agar tes
+      // tak perlu benar-benar menjalankan inject (judgment call Task 15: tanpa id per-perangkat, N2).
+      multi.isInjecting.mockReturnValue(true);
+      expect(
+        await call(BRIDGE_CHANNELS.credentialUpdate, { id: 1, username: 'x', password: 'y' }),
+      ).toBe(false);
+      expect(await call(BRIDGE_CHANNELS.credentialList)).toEqual([
+        { id: 1, username: 'admin2', password: 'Baru1' },
+      ]);
+      multi.isInjecting.mockReturnValue(false);
+      await expect(
+        call(BRIDGE_CHANNELS.credentialUpdate, { id: 1, username: 'u'.repeat(129), password: 'y' }),
+      ).rejects.toThrow(/Argumen tidak valid/);
+      store.close();
+    });
+
+    test('credentialRemove membuang entri yang ada; false bila tak ada atau dipegang; event qc:credentials:changed terpancar', async () => {
+      const { call, multi, credentialChanges, store } = setup();
+      await call(BRIDGE_CHANNELS.credentialAdd, { username: 'admin', password: 'X1' });
+      credentialChanges.length = 0;
+      expect(await call(BRIDGE_CHANNELS.credentialRemove, 99)).toBe(false);
+      expect(credentialChanges).toEqual([]);
+      multi.isInjecting.mockReturnValue(true);
+      expect(await call(BRIDGE_CHANNELS.credentialRemove, 1)).toBe(false);
+      multi.isInjecting.mockReturnValue(false);
+      expect(await call(BRIDGE_CHANNELS.credentialRemove, 1)).toBe(true);
+      expect(credentialChanges).toEqual([{ count: 0 }]);
+      expect(await call(BRIDGE_CHANNELS.credentialList)).toEqual([]);
+      await expect(call(BRIDGE_CHANNELS.credentialRemove, 0)).rejects.toThrow(
+        /Argumen tidak valid/,
+      );
       store.close();
     });
 
