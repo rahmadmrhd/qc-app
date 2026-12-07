@@ -31,6 +31,7 @@ import { firmwaresOf, profileOf } from './lib/bundle-profile';
 import { appendLog, safeErrorMessage, safeLine } from './lib/safe-text';
 import { resolveTypeApplication, type TypeApplication, tipeOptionsFor } from './lib/type-firmware';
 import { useBundle } from './use-bundle';
+import { type UseCredentials, useCredentials } from './use-credentials';
 import type { DraftRows } from './use-draft-rows';
 import type { PendingTarget } from './use-inject-target';
 
@@ -64,6 +65,14 @@ export interface CredentialPrompt {
   password: string;
   reason: string;
 }
+
+/**
+ * Pesan saat kolam kredensial tambahan (Task 13/15) kehabisan kandidat untuk perangkat mode Tunggal. Dialog
+ * kredensial LAMA (`CredentialDialog`) tidak dibuka lagi pada jembatan yang punya kolam ini (`credentialQueue.supported`);
+ * membuka bagian "Kredensial tambahan" yang terfokus adalah tugas halaman (Task 9), bukan hook ini.
+ */
+export const CREDENTIALS_EXHAUSTED_MESSAGE =
+  'Kredensial ditolak. Tambah kredensial tambahan di panel kontrol.';
 
 /**
  * Tipe katalog yang dipilih di form inject (spek desktop §6.6, alur aplikasi lama: Merk -> Tipe -> Firmware). `name`
@@ -122,6 +131,18 @@ export interface UseCountryLock {
   lastResult: InjectLastResult | null;
   credentialPrompt: CredentialPrompt | null;
   /**
+   * Antrean kredensial tambahan (Task 13): SATU `useCredentials(bridge)` dipanggil di sini, diteruskan apa adanya
+   * (Task 5/9 memakainya untuk `CredentialSection` tanpa memanggil `useCredentials` lagi).
+   */
+  credentialQueue: UseCredentials;
+  /**
+   * `credentialQueue.supported` DAN kandidat (bawaan profil + antrean) habis dicoba untuk perangkat mode Tunggal saat
+   * ini (`PERMISSION_DENIED` pada `readInfo` atau `inject.run`). Direset saat perangkat/Merk berganti, pembacaan
+   * berikutnya sukses, atau kredensial ditambah/diubah (memicu percobaan ulang `readInfo`). Pesannya
+   * `CREDENTIALS_EXHAUSTED_MESSAGE`; dialog kredensial LAMA tidak dibuka untuk kasus ini.
+   */
+  credentialsExhausted: boolean;
+  /**
    * Alasan inject (dan Auto Inject) diblokir selain form belum lengkap: bundel sedang diunduh, atau draft belum termuat,
    * gagal dimuat (berkas rusak: draft tidak boleh ditimpa), atau penuh. `null` = tidak diblokir.
    */
@@ -173,6 +194,9 @@ export function useCountryLock(
   networkStatus: NetworkStatus | null = null,
 ): UseCountryLock {
   const { bundle, status: bundleStatus, loading, sync: syncBundle } = useBundle(bridge);
+  // Antrean kredensial tambahan (Task 13): SATU instance di sini, diteruskan apa adanya di `return` (Task 5/9 tidak
+  // memanggil `useCredentials` sendiri, lihat dok `UseCountryLock.credentialQueue`).
+  const credentialQueue = useCredentials(bridge);
   const [state, setState] = useState<SessionState>(INITIAL_SESSION);
   const [info, setInfo] = useState<DeviceInfo | null>(null);
   const infoRef = useRef<DeviceInfo | null>(null);
@@ -185,6 +209,7 @@ export function useCountryLock(
   const [progress, setProgress] = useState<InjectProgress | null>(null);
   const [lastResult, setLastResult] = useState<InjectLastResult | null>(null);
   const [credentialPrompt, setCredentialPrompt] = useState<CredentialPrompt | null>(null);
+  const [credentialsExhausted, setCredentialsExhausted] = useState(false);
 
   // Salinan sinkron untuk penjaga re-entry dan loop async (state React baru terlihat setelah render).
   const stateRef = useRef<SessionState>(INITIAL_SESSION);
@@ -213,6 +238,10 @@ export function useCountryLock(
   const injectedSerialsRef = useRef<Set<string>>(new Set());
   /** Auto inject hanya sekali per serial; dilepas saat serial kosong atau Auto Inject diganti. */
   const lastAutoSerialRef = useRef<string | null>(null);
+  /** Satu pembacaan `readInfo` dalam-jalan pada satu waktu (penjaga antara loop ping dan percobaan ulang kredensial). */
+  const readingInfoRef = useRef(false);
+  /** Salinan `readInfo` loop ping terbaru; dipanggil ulang effect percobaan ulang kredensial di luar loop. */
+  const readInfoRef = useRef<() => void>(() => undefined);
 
   const apply = useCallback((event: SessionEvent) => {
     // Antarmuka bridge sudah ditangani bundel/server (bukan lagi syarat sesi): jumlahnya tak dihitung di renderer.
@@ -273,6 +302,7 @@ export function useCountryLock(
       credentialsRef.current = { username: next?.username ?? '', password: next?.password ?? '' };
       deniedRef.current = false;
       setCredentialPrompt(null);
+      setCredentialsExhausted(false);
       setInfo(null);
       apply({ type: 'ping-device', ok: false, serial: '' });
     },
@@ -353,29 +383,68 @@ export function useCountryLock(
     apply({ type: 'ping-device', ok: false, serial: '' });
     setInfo(null);
     deniedRef.current = false;
+    setCredentialsExhausted(false);
 
     const readInfo = async () => {
       const current = stateRef.current;
-      if (current.injecting || current.serial !== '' || deniedRef.current) return;
-      const { username, password } = credentialsRef.current;
-      if (username === '') {
-        requestCredentials('Username perangkat belum diisi.');
+      if (
+        current.injecting ||
+        current.serial !== '' ||
+        deniedRef.current ||
+        readingInfoRef.current
+      ) {
         return;
       }
-      let result: Awaited<ReturnType<QcBridge['device']['readInfo']>>;
+      readingInfoRef.current = true;
       try {
-        result = await bridge.device.readInfo({ brand, host, username, password });
-      } catch {
-        return; // dicoba lagi pada ping berikutnya
+        if (credentialQueue.supported) {
+          // Kredensial (bawaan profil + antrean) dicoba berurutan oleh PROSES UTAMA (Task 12/13); renderer tak
+          // pernah mengetik atau mengirimnya untuk perangkat ini.
+          let result: Awaited<ReturnType<QcBridge['device']['readInfo']>>;
+          try {
+            result = await bridge.device.readInfo({ brand, host });
+          } catch {
+            return; // dicoba lagi pada ping berikutnya
+          }
+          if (!alive) return;
+          if (result.ok) {
+            setCredentialsExhausted(false);
+            setInfo(result.info);
+            apply({ type: 'ping-device', ok: true, serial: result.info.serial });
+          } else if (result.error === 'PERMISSION_DENIED') {
+            // Semua kandidat sudah dicoba habis: berhenti sampai kredensial ditambah/diubah (effect percobaan
+            // ulang di bawah) atau perangkat/Merk berganti. Dialog kredensial LAMA tidak dibuka di sini.
+            deniedRef.current = true;
+            setCredentialsExhausted(true);
+          }
+          // UNAVAILABLE (SSH belum siap): dicoba lagi pada ping berikutnya.
+          return;
+        }
+        const { username, password } = credentialsRef.current;
+        if (username === '') {
+          requestCredentials('Username perangkat belum diisi.');
+          return;
+        }
+        let result: Awaited<ReturnType<QcBridge['device']['readInfo']>>;
+        try {
+          result = await bridge.device.readInfo({ brand, host, username, password });
+        } catch {
+          return; // dicoba lagi pada ping berikutnya
+        }
+        if (!alive) return;
+        if (result.ok) {
+          setInfo(result.info);
+          apply({ type: 'ping-device', ok: true, serial: result.info.serial });
+        } else if (result.error === 'PERMISSION_DENIED') {
+          requestCredentials('Perangkat menolak username atau password.');
+        }
+        // UNAVAILABLE (SSH belum siap): dicoba lagi pada ping berikutnya.
+      } finally {
+        readingInfoRef.current = false;
       }
-      if (!alive) return;
-      if (result.ok) {
-        setInfo(result.info);
-        apply({ type: 'ping-device', ok: true, serial: result.info.serial });
-      } else if (result.error === 'PERMISSION_DENIED') {
-        requestCredentials('Perangkat menolak username atau password.');
-      }
-      // UNAVAILABLE (SSH belum siap): dicoba lagi pada ping berikutnya.
+    };
+    readInfoRef.current = () => {
+      void readInfo();
     };
 
     void (async () => {
@@ -400,6 +469,7 @@ export function useCountryLock(
           apply({ type: 'ping-device', ok: false, serial: '' });
           setInfo(null);
           deniedRef.current = false;
+          setCredentialsExhausted(false);
         }
         await sleep(nextPingDelayMs(kind));
       }
@@ -409,7 +479,23 @@ export function useCountryLock(
       alive = false;
       if (timer) clearTimeout(timer);
     };
-  }, [bridge, brand, brandId, deviceHost, apply, requestCredentials]);
+  }, [bridge, brand, brandId, deviceHost, apply, requestCredentials, credentialQueue.supported]);
+
+  // --- Percobaan ulang readInfo setelah kredensial ditambah/diubah (Task 13) --------------
+  // `credentialQueue.rows` berganti identitas setiap `onChange` (juga saat isinya kebetulan sama): dipakai hanya
+  // sebagai SINYAL "kolam berubah", bukan dibandingkan isinya. Hanya berefek bila `readInfo` sedang berhenti
+  // karena kredensial ditolak (`deniedRef.current`); mengubah kolam saat TIDAK ditolak tidak memicu pembacaan tambahan.
+  const credentialRows = credentialQueue.rows;
+  const previousCredentialRowsRef = useRef(credentialRows);
+  useEffect(() => {
+    if (!credentialQueue.supported) return;
+    if (credentialRows === previousCredentialRowsRef.current) return;
+    previousCredentialRowsRef.current = credentialRows;
+    if (!deniedRef.current) return;
+    deniedRef.current = false;
+    setCredentialsExhausted(false);
+    readInfoRef.current();
+  }, [credentialRows, credentialQueue.supported]);
 
   // --- Loop ping router jump --------------------------------------------------------------
   useEffect(() => {
@@ -479,7 +565,13 @@ export function useCountryLock(
     };
     const id = newInjectId();
     injectIdRef.current = id;
-    secretsRef.current = [credentials.password];
+    secretsRef.current = credentialQueue.supported
+      ? // Kandidat sesungguhnya yang dipakai PROSES UTAMA (bawaan profil lalu antrean, berurutan) tidak diketahui
+        // renderer: samarkan SEMUA kandidat yang mungkin terpakai, bukan hanya satu.
+        [config.password, ...credentialQueue.rows.map((row) => row.password)].filter(
+          (secret) => secret !== '',
+        )
+      : [credentials.password];
     if (closeTimerRef.current) clearTimeout(closeTimerRef.current);
     setLog([]);
     setProgress({ id, stage: 'connecting', message: '', running: true, outcome: null });
@@ -491,7 +583,9 @@ export function useCountryLock(
         brand: brandName,
         brandId: config.brandId,
         firmwareCode: start.firmwareCode,
-        target: { ip: host, username: credentials.username, password: credentials.password },
+        target: credentialQueue.supported
+          ? { ip: host }
+          : { ip: host, username: credentials.username, password: credentials.password },
       });
     } catch (error) {
       result = {
@@ -539,9 +633,16 @@ export function useCountryLock(
     setLastResult({ outcome, at: Date.now(), message, device });
 
     if (outcome === 'failed' && isCredentialFailure(result.message)) {
-      // Kredensial ditolak: dialog progres ditutup dan pengguna diminta mengisi kredensial baru.
+      // Kredensial ditolak: dialog progres ditutup.
       setProgress(null);
-      requestCredentials('Perangkat menolak username atau password.');
+      if (credentialQueue.supported) {
+        // Kandidat sudah dicoba habis oleh proses utama (lihat `readInfo`): berhenti sampai kredensial
+        // ditambah/diubah, bukan dialog kredensial lama.
+        deniedRef.current = true;
+        setCredentialsExhausted(true);
+      } else {
+        requestCredentials('Perangkat menolak username atau password.');
+      }
       return;
     }
 
@@ -557,7 +658,7 @@ export function useCountryLock(
         setProgress((current) => (current?.id === id ? null : current));
       }, AUTO_CLOSE_MS);
     }
-  }, [bridge, apply, requestCredentials]);
+  }, [bridge, apply, requestCredentials, credentialQueue.supported, credentialQueue.rows]);
 
   // --- Auto inject ------------------------------------------------------------------------
   useEffect(() => {
@@ -666,6 +767,8 @@ export function useCountryLock(
     progress,
     lastResult,
     credentialPrompt,
+    credentialQueue,
+    credentialsExhausted,
     injectBlocker,
     actions: {
       select,

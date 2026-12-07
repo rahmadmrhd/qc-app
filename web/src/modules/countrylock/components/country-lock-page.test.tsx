@@ -240,7 +240,9 @@ describe('CountryLockPage', () => {
       // Merk profil (bukan hanya driver) ikut dikirim agar proses utama memilih profil yang sama.
       brandId: FAKE_MIKROTIK_BRAND_ID,
       firmwareCode: 'AC',
-      target: { ip: '192.168.1.20', username: 'admin', password: FAKE_BRAND_PASSWORD },
+      // Jembatan bawaan sudah punya kolam kredensial (Task 15): `target` TANPA username/password, proses utama
+      // mencoba kandidat sendiri (Task 13).
+      target: { ip: '192.168.1.20' },
     });
 
     await act(async () => {
@@ -299,7 +301,7 @@ describe('CountryLockPage', () => {
     expect(await screen.findByText('Dibatalkan.')).toBeInTheDocument();
   });
 
-  test('Permission denied membuka dialog kredensial berisi kredensial bawaan merk', async () => {
+  test('Permission denied membuka dialog kredensial berisi kredensial bawaan merk (jembatan tanpa kolam kredensial, Task 15)', async () => {
     const calls: DeviceRequest[] = [];
     const readInfo: QcBridge['device']['readInfo'] = async (req) => {
       calls.push(req);
@@ -307,7 +309,9 @@ describe('CountryLockPage', () => {
         ? { ok: true, info: { model: 'RB941', serial: 'XYZ789', country: 'indonesia' } }
         : { ok: false, error: 'PERMISSION_DENIED' };
     };
-    setup({ device: { readInfo } });
+    // Dialog kredensial LAMA hanya dibuka bila jembatan belum punya kolam kredensial (`credentials.list`, Task 15):
+    // jembatan bawaan sudah "supported", jadi PERMISSION_DENIED di sana menjadi `credentialsExhausted`, bukan dialog.
+    setup({ device: { readInfo }, credentials: { list: undefined } });
     await screen.findByRole('combobox', { name: 'Merk' });
     await pickSelect(screen, 'Merk', 'Mikrotik');
 
@@ -330,7 +334,7 @@ describe('CountryLockPage', () => {
     expect(calls.at(-1)).toMatchObject({ username: 'admin', password: 'sandi-baru' });
   });
 
-  test('kata sandi tidak tampil di log dan dialog progres', async () => {
+  test('kata sandi tidak tampil di log dan dialog progres (jembatan tanpa kolam kredensial, Task 15)', async () => {
     const gate = deferred<InjectResult>();
     const bridgeRef: { current?: ReturnType<typeof createFakeBridge> } = {};
     const run = (req: InjectRequest) => {
@@ -341,7 +345,9 @@ describe('CountryLockPage', () => {
       );
       return gate.promise;
     };
-    const bridge = createFakeBridge({ inject: { run } });
+    // Jembatan tanpa kolam kredensial (Task 15): `target` masih membawa sandi dari renderer, skenario ini
+    // menyimulasikan pesan progres yang bocor membawanya mentah (pertahanan berlapis `secretsRef`).
+    const bridge = createFakeBridge({ inject: { run }, credentials: { list: undefined } });
     bridgeRef.current = bridge;
     render(<CountryLockPage bridge={bridge} />);
     await selectBrandAndFirmware();
@@ -616,7 +622,7 @@ describe('useCountryLock', () => {
     expect(reads).toBe(readsAtUnmount);
   });
 
-  test('inject mengirim brandId Merk terpilih dan memakai kredensial profil Merk itu', async () => {
+  test('inject mengirim brandId Merk terpilih dan memakai kredensial profil Merk itu (jembatan tanpa kolam kredensial, Task 15)', async () => {
     const base = createFakeBundle();
     const second = {
       ...(base.settings.profiles[0] as ClProfile),
@@ -632,7 +638,11 @@ describe('useCountryLock', () => {
         { brandId: 'brand-mikrotik-2', code: 'AC', label: 'AC 6.x', scriptPath: 'M2/ac.txt' },
       ],
     };
-    const bridge = createFakeBridge({ bundle: { get: async () => bundle } });
+    // Jembatan tanpa kolam kredensial (Task 15): renderer tetap mengirim kredensial profil Merk apa adanya.
+    const bridge = createFakeBridge({
+      bundle: { get: async () => bundle },
+      credentials: { list: undefined },
+    });
     const { result } = renderHook(() => useLockWithDraft(bridge));
     await waitFor(() => expect(result.current.bundle).not.toBeNull());
     act(() => result.current.actions.select('brand-mikrotik-2', null));
@@ -699,6 +709,9 @@ describe('useCountryLock', () => {
     const bridge = createFakeBridge({
       bundle: { get: async () => twoMikrotik() },
       device: { readInfo: onlyAdminReads },
+      // onlyAdminReads membaca username yang dikirim renderer; jembatan tanpa kolam kredensial (Task 15) tetap
+      // mengirimkannya seperti perilaku lama.
+      credentials: { list: undefined },
     });
     const { result } = renderHook(() => useLockWithDraft(bridge));
     await waitFor(() => expect(result.current.bundle).not.toBeNull());
@@ -1060,6 +1073,9 @@ describe('pilihan Merk mengikuti profil bundel', () => {
       bundle: { get: async () => twoMikrotik() },
       catalog: namedCatalog,
       device: { readInfo: onlyAdminReads },
+      // onlyAdminReads membaca username yang dikirim renderer; jembatan tanpa kolam kredensial (Task 15) tetap
+      // mengirimkannya seperti perilaku lama.
+      credentials: { list: undefined },
     });
     await screen.findByRole('combobox', { name: 'Merk' });
     await pick('Merk', 'Router A');

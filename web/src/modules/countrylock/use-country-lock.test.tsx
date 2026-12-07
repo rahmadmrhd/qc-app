@@ -1,6 +1,6 @@
-import type { InjectResult, QcBridge } from '@countrylock/bridge-contract';
+import type { DeviceRequest, InjectResult, QcBridge } from '@countrylock/bridge-contract';
 import { act, renderHook, waitFor } from '@testing-library/react';
-import { expect, test } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import {
   createFakeBridge,
   FAKE_BRAND_PASSWORD,
@@ -133,4 +133,65 @@ test('lastResult menyimpan salinan info perangkat saat inject dimulai, tetap ada
   // Hook membersihkan `info` setelah sukses; salinannya tetap.
   await waitFor(() => expect(result.current.state.injecting).toBe(false));
   expect(result.current.lastResult?.device?.model).toBe('RB-9');
+});
+
+describe('Task 13: antrean kredensial untuk mode Tunggal', () => {
+  test('readInfo dipanggil tanpa username/password saat bridge punya kolam kredensial (credentialQueue.supported)', async () => {
+    const requests: DeviceRequest[] = [];
+    await readyToInject({
+      device: {
+        readInfo: async (req) => {
+          requests.push(req);
+          return {
+            ok: true as const,
+            info: { model: 'RB941', serial: 'ABC123', country: 'indonesia' },
+          };
+        },
+      },
+    });
+    expect(requests.length).toBeGreaterThan(0);
+    for (const req of requests) {
+      expect(req).not.toHaveProperty('username');
+      expect(req).not.toHaveProperty('password');
+    }
+  });
+
+  test('PERMISSION_DENIED dengan kolam kredensial menandai credentialsExhausted tanpa membuka dialog kredensial lama', async () => {
+    const bridge = createFakeBridge({
+      device: {
+        readInfo: async () => ({ ok: false as const, error: 'PERMISSION_DENIED' as const }),
+      },
+    });
+    const hook = renderHook(() => useLock(bridge));
+    await waitFor(() => expect(hook.result.current.bundle).not.toBeNull());
+    act(() => hook.result.current.actions.select(FAKE_MIKROTIK_BRAND_ID, 'AC'));
+    await waitFor(() => expect(hook.result.current.credentialsExhausted).toBe(true));
+    expect(hook.result.current.credentialPrompt).toBeNull();
+    expect(hook.result.current.state.serial).toBe('');
+  });
+
+  test('menambah kredensial setelah habis memicu percobaan ulang readInfo yang berhasil', async () => {
+    let shouldFail = true;
+    const bridge = createFakeBridge({
+      device: {
+        readInfo: async () =>
+          shouldFail
+            ? { ok: false as const, error: 'PERMISSION_DENIED' as const }
+            : {
+                ok: true as const,
+                info: { model: 'RB941', serial: 'ABC123', country: 'indonesia' },
+              },
+      },
+    });
+    const hook = renderHook(() => useLock(bridge));
+    await waitFor(() => expect(hook.result.current.bundle).not.toBeNull());
+    act(() => hook.result.current.actions.select(FAKE_MIKROTIK_BRAND_ID, 'AC'));
+    await waitFor(() => expect(hook.result.current.credentialsExhausted).toBe(true));
+    shouldFail = false;
+    await act(async () => {
+      await hook.result.current.credentialQueue.add({ username: 'op', password: 'Sandi1' });
+    });
+    await waitFor(() => expect(hook.result.current.credentialsExhausted).toBe(false));
+    await waitFor(() => expect(hook.result.current.state.serial).toBe('ABC123'));
+  });
 });
