@@ -162,14 +162,19 @@ export function createCredentialStore(clock: () => number = Date.now): Credentia
 
 /**
  * Urutan kandidat untuk satu percobaan: bawaan profil Merk lebih dulu (id 0; dilewati bila `null`), lalu entri kolam urut
- * penambahan. Hanya memetakan; menyapu entri kedaluwarsa tugas `prune`.
+ * penambahan. Tidak menghapus apa pun (menyapu entri kedaluwarsa tugas `prune`). Bila `now` diberikan, entri yang sudah
+ * lewat masa (30 menit sejak terakhir dipakai) tak ikut dicoba; waktu pakai di masa depan diperlakukan sebagai `now`.
  */
 export function candidateCredentials(
   base: Credential | null,
   store: CredentialStore,
+  now?: number,
 ): Array<{ id: number; username: string; password: string }> {
   const out: Array<{ id: number; username: string; password: string }> = [];
   if (base) out.push({ id: 0, username: base.username, password: base.password });
-  for (const e of store.entries()) out.push({ id: e.id, username: e.username, password: e.password });
+  for (const e of store.entries()) {
+    if (now !== undefined && e.usedAt <= now && now - e.usedAt >= CREDENTIAL_TTL_MS) continue;
+    out.push({ id: e.id, username: e.username, password: e.password });
+  }
   return out;
 }

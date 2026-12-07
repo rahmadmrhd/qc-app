@@ -8,6 +8,7 @@ import {
   BRIDGE_VERSION,
   BUNDLE_CHANGE_EVENT,
   CATALOG_CHANGE_EVENT,
+  CREDENTIALS_CHANGE_EVENT,
   DEVICE_WEB_CHANGE_EVENT,
   INJECT_PROGRESS_EVENT,
   MULTI_CHANGE_EVENT,
@@ -84,6 +85,18 @@ const bridge: QcBridge = {
     ping: (host) => invoke(BRIDGE_CHANNELS.devicePing, host),
     readInfo: (req) => invoke(BRIDGE_CHANNELS.deviceReadInfo, req),
     readRouterInfo: (req) => invoke(BRIDGE_CHANNELS.deviceReadRouterInfo, req),
+  },
+  credentials: {
+    add: (cred) => invoke(BRIDGE_CHANNELS.credentialAdd, cred),
+    status: () => invoke(BRIDGE_CHANNELS.credentialStatus),
+    onChange: (cb) => {
+      // Hanya `CredentialStatusDto` (jumlah, tanpa sandi) yang diteruskan; objek `event` Electron tidak bocor ke renderer.
+      const listener = (_event: unknown, payload: Parameters<typeof cb>[0]): void => cb(payload);
+      ipcRenderer.on(CREDENTIALS_CHANGE_EVENT, listener);
+      return () => {
+        ipcRenderer.removeListener(CREDENTIALS_CHANGE_EVENT, listener);
+      };
+    },
   },
   inject: {
     run: (req) => invoke(BRIDGE_CHANNELS.injectRun, req),

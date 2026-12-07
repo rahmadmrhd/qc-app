@@ -5,6 +5,7 @@
 // lokal (bundel server, keputusan pemilik 2026-11-28) dan kembali di Fase 5.
 
 import { randomUUID } from 'node:crypto';
+import type { CredentialStore } from '@countrylock/credentials/pool';
 import type { MultiPorts } from '@countrylock/multi/engine';
 import { LEASE_COMMAND, parseDhcpLeases } from '@countrylock/multi/lease';
 import { abortError } from '@countrylock/multi/scheduler';
@@ -29,6 +30,8 @@ export interface MultiPortsDeps {
   readDeviceInfo?: typeof realReadDeviceInfo;
   /** Detail galat internal (bisa memuat jalur lokal) hanya untuk log proses utama; tak pernah ke renderer. */
   logError?: (scope: string, error: unknown) => void;
+  /** Kolam kredensial tambahan bersama jalur Tunggal (jembatan v17); tak diisi = engine memegang kolamnya sendiri. */
+  credentialStore?: CredentialStore;
 }
 
 function sleep(ms: number, signal: AbortSignal): Promise<void> {
@@ -56,6 +59,7 @@ export function createMultiPorts(deps: MultiPortsDeps): MultiPorts {
     sleep,
     newId: () => randomUUID(),
     ...(deps.logError ? { logError: deps.logError } : {}),
+    ...(deps.credentialStore ? { credentialStore: deps.credentialStore } : {}),
 
     async readLeases() {
       try {

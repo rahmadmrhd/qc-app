@@ -96,6 +96,11 @@ export interface MultiHost {
    * dilepas oleh layanan jaringan (bukan renderer): alasan hilang sendiri begitu verdict `ok` atau tanpa bundel.
    */
   setNetworkHold(reason: string | null): void;
+  /**
+   * Menambah kredensial ke kolam bersama lewat engine (juga saat batch tak berjalan): perangkat Multi yang kredensialnya
+   * habis dicoba sekali lagi, dan jumlah antrean ikut terpancar. Dipakai kanal `multiAddCredential` dan `credentialAdd`.
+   */
+  addCredential(cred: { username: string; password: string }): void;
   dispose(): void;
 }
 
@@ -284,6 +289,9 @@ export function createMultiHost(deps: MultiHostDeps): MultiHost {
     },
     setNetworkHold(reason) {
       if (!disposed) engine.setNetworkHold(reason);
+    },
+    addCredential(cred) {
+      if (!disposed) engine.addCredential(cred);
     },
     dispose() {
       if (disposed) return;

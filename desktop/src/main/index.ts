@@ -15,6 +15,7 @@ import {
   BRIDGE_VERSION,
   BUNDLE_CHANGE_EVENT,
   CATALOG_CHANGE_EVENT,
+  CREDENTIALS_CHANGE_EVENT,
   DEVICE_WEB_CHANGE_EVENT,
   INJECT_PROGRESS_EVENT,
   MULTI_CHANGE_EVENT,
@@ -51,6 +52,7 @@ import { createCatalogStore } from './catalog/catalog-store';
 import { createCatalogSync } from './catalog/catalog-sync';
 import { CATALOG_TOKEN } from './catalog/catalog-token';
 import { isParallelTipe } from './catalog/parallel-tipe';
+import { createCredentialPool } from './credentials/pool';
 import { readDeviceInfo, readRouterInfo } from './device/info';
 import { pingOnce } from './device/ping';
 import { createElectronDeviceView } from './device-web/electron-view';
@@ -574,12 +576,22 @@ function runApp(): void {
       fetchHostKey,
       runInject: runInjectDetailed,
     });
+    // Kolam kredensial tambahan: SATU untuk mesin Multi dan jalur Tunggal (jembatan v17). Ke renderer hanya jumlahnya.
+    const credentialPool = createCredentialPool({
+      now: () => Date.now(),
+      onChange: (status) => {
+        if (mainWindow && !mainWindow.isDestroyed()) {
+          mainWindow.webContents.send(CREDENTIALS_CHANGE_EVENT, status);
+        }
+      },
+    });
     const multiHost = createMultiHost({
       ports: createMultiPorts({
         ensureBundle: () => clBundles.ensure(),
         runner: multiRunner,
         events: multiEvents,
         logError: (scope, error) => console.error(`[${scope}]`, error),
+        credentialStore: credentialPool.store,
       }),
       ensureBundle: () => clBundles.ensure(),
       emitChange: (snapshot) => {
@@ -721,6 +733,12 @@ function runApp(): void {
       bundles: clBundles,
       bundleSync: clSync,
       multi: multiHost,
+      credentials: {
+        add: (cred) => multiHost.addCredential(cred),
+        count: () => credentialPool.count(),
+        candidates: (base) => credentialPool.candidates(base),
+        touch: (id) => credentialPool.touch(id),
+      },
       network: networkService,
       router: routerService,
       deviceWeb,

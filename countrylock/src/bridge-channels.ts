@@ -8,9 +8,10 @@
  * lama kartu jaringan tidak tampil dan tidak ada gerbang, jadi `UI_MIN_BRIDGE_VERSION` juga tidak naik. v15: `router`
  * (keadaan router jump, hanya-baca, fase 5a); di jembatan lama kartu Router tidak tampil, `UI_MIN_BRIDGE_VERSION` tidak naik.
  * v16: `deviceWeb` (penampil web perangkat di ruang kerja); di jembatan lama panel penampil tidak tampil, `UI_MIN_BRIDGE_VERSION`
- * tidak naik.
+ * tidak naik. v17: `credentials` (antrean kredensial tambahan bersama mode Tunggal dan Multi; `device.readInfo` dan `inject.run`
+ * boleh tanpa kredensial); di jembatan lama UI memakai alur kredensial lama, `UI_MIN_BRIDGE_VERSION` tidak naik.
  */
-export const BRIDGE_VERSION = 16;
+export const BRIDGE_VERSION = 17;
 export const MIN_BRIDGE_VERSION = 2;
 
 /** Kanal `ipcMain.handle` (permintaan-jawaban): `qc:<grup>:<aksi>`. */
@@ -52,6 +53,9 @@ export const BRIDGE_CHANNELS = {
   deviceWebSetBounds: 'qc:deviceweb:setBounds',
   deviceWebSetVisible: 'qc:deviceweb:setVisible',
   deviceWebStatus: 'qc:deviceweb:status',
+  // Antrean kredensial tambahan bersama (jembatan v17, `CREDENTIALS_BRIDGE_VERSION`). Sandi hanya masuk; yang keluar hanya jumlah.
+  credentialAdd: 'qc:credentials:add',
+  credentialStatus: 'qc:credentials:status',
   // Mode Multi-Device (jembatan v9, `MULTI_BRIDGE_VERSION`).
   multiStart: 'qc:multi:start',
   multiStop: 'qc:multi:stop',
@@ -173,3 +177,11 @@ export const DEVICE_WEB_CHANGE_EVENT = 'qc:deviceweb:changed';
  * sebelum menampilkan panel; `UI_MIN_BRIDGE_VERSION` TIDAK dinaikkan.
  */
 export const DEVICE_WEB_BRIDGE_VERSION = 16;
+/** Antrean kredensial berubah (proses utama -> renderer); isinya hanya `CredentialStatusDto` (jumlah, tanpa sandi). Jembatan v17. */
+export const CREDENTIALS_CHANGE_EVENT = 'qc:credentials:changed';
+/**
+ * Jembatan paling rendah yang punya `credentials` (antrean kredensial tambahan di proses utama, dibagi mode Tunggal dan
+ * Multi) dan menerima `device.readInfo`/`inject.run` tanpa kredensial. UI memeriksa versinya; `UI_MIN_BRIDGE_VERSION` TIDAK
+ * dinaikkan.
+ */
+export const CREDENTIALS_BRIDGE_VERSION = 17;

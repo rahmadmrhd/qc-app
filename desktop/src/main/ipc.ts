@@ -12,6 +12,7 @@ import {
   type BundleStatus,
   type CatalogSnapshot,
   type CatalogStatus,
+  type CredentialStatusDto,
   type DeviceInfoResult,
   type DeviceWebStatus,
   type InjectProgressDto,
@@ -24,6 +25,7 @@ import {
   type RouterStatus,
   type UpdateNowResult,
 } from '@countrylock/bridge-contract';
+import { isCredentialFailure } from '@countrylock/credential-failure';
 import type { ConnectTarget, PingKind } from '@countrylock/inject-plan';
 import type { AddResult, PendingEntry } from '@countrylock/pending';
 import type { Brand } from '@countrylock/script-template';
@@ -34,8 +36,9 @@ import {
   toBundleDto,
 } from './bundle/bundle-session';
 import type { BundleSync } from './bundle/bundle-sync';
+import type { CredentialAttempt } from './credentials/pool';
 import type { DeviceWebHost } from './device-web/host';
-import { createInjectRunner } from './inject-runner';
+import { createInjectRunner, findProfile, REASON_MESSAGES } from './inject-runner';
 import { IpcError, parseArgs, sanitizeProgress } from './ipc-support';
 import { MULTI_CHANNEL_KEYS, type MultiHost } from './multi/host';
 import type { NetworkService } from './network/service';
@@ -70,6 +73,17 @@ export interface IpcDeps {
   draft: DraftStore;
   /** Host mode Multi-Device (jembatan v9); argumen kanal `multi*` sudah divalidasi di sini sebelum sampai ke host. */
   multi: MultiHost;
+  /**
+   * Kolam kredensial tambahan bersama Multi (jembatan v17). `add` meneruskan ke engine Multi (sehingga perangkat yang
+   * menolak dicoba ulang dan jumlahnya terpancar); `candidates`/`touch` dipakai jalur Tunggal tanpa kredensial dari renderer.
+   * Sandi tak pernah keluar dari sini: renderer hanya menerima `count`.
+   */
+  credentials: {
+    add(cred: { username: string; password: string }): void;
+    count(): number;
+    candidates(base: { username: string; password: string } | null): CredentialAttempt[];
+    touch(id: number): void;
+  };
   /**
    * Layanan jaringan komputer (jembatan v14). `heldReason()` juga menjadi gerbang `injectRun`: keadaannya hidup di proses
    * utama, jadi penegakannya di sini, bukan hanya di renderer.
@@ -280,13 +294,59 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
     return deps.ping(host, PING_TIMEOUT_MS);
   });
 
+  // Antrean kredensial tambahan (jembatan v17). Sandi hanya masuk; yang keluar hanya jumlah (tanpa ID atau isi).
+  handle(BRIDGE_CHANNELS.credentialAdd, async (_event, ...args): Promise<void> => {
+    const [cred] = parseArgs(BRIDGE_ARGS.credentialAdd, args);
+    deps.credentials.add(cred);
+  });
+
+  handle(
+    BRIDGE_CHANNELS.credentialStatus,
+    async (_event, ...args): Promise<CredentialStatusDto> => {
+      parseArgs(BRIDGE_ARGS.credentialStatus, args);
+      return { count: deps.credentials.count() };
+    },
+  );
+
+  /** Kredensial bawaan profil Merk di bundel aktif (tanpa promosi bundel), atau `null` bila tak ada bundel/profil. */
+  function baseCredential(
+    brand: Brand,
+    brandId?: string,
+  ): { username: string; password: string } | null {
+    const bundle = deps.bundles.peek();
+    if (!bundle) return null;
+    try {
+      const profile = findProfile(bundle, brand, brandId);
+      return { username: profile.username, password: profile.password };
+    } catch {
+      return null;
+    }
+  }
+
   handle(BRIDGE_CHANNELS.deviceReadInfo, async (_event, ...args) => {
     const [req] = parseArgs(BRIDGE_ARGS.deviceReadInfo, args);
-    return deps.readDeviceInfo(req.brand, {
-      host: req.host,
-      username: req.username,
-      password: req.password,
-    });
+    // Kredensial dari renderer (jembatan lama): perilaku lama persis, satu percobaan.
+    if (req.username !== undefined && req.password !== undefined) {
+      return deps.readDeviceInfo(req.brand, {
+        host: req.host,
+        username: req.username,
+        password: req.password,
+      });
+    }
+    // Tanpa kredensial: bawaan profil Merk lalu antrean; ditolak (`PERMISSION_DENIED`) = coba berikutnya, hasil lain berhenti.
+    for (const attempt of deps.credentials.candidates(baseCredential(req.brand))) {
+      const result = await deps.readDeviceInfo(req.brand, {
+        host: req.host,
+        username: attempt.username,
+        password: attempt.password,
+      });
+      if (result.ok || result.error !== 'PERMISSION_DENIED') {
+        deps.credentials.touch(attempt.id);
+        return result;
+      }
+    }
+    // Semua ditolak, atau tak ada kandidat sama sekali: galat kredensial seperti sebelumnya.
+    return { ok: false, error: 'PERMISSION_DENIED' } satisfies DeviceInfoResult;
   });
 
   handle(BRIDGE_CHANNELS.deviceReadRouterInfo, async (_event, ...args) => {
@@ -440,24 +500,49 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
       return {
         ok: false,
         stage: 'failed',
-        message: sanitizeProgress('Inject dengan id ini sedang berjalan', [req.target.password]),
+        message: sanitizeProgress(
+          'Inject dengan id ini sedang berjalan',
+          req.target.password === undefined ? [] : [req.target.password],
+        ),
       };
     }
     const controller = new AbortController();
     running.set(req.id, controller);
     deps.onInjectStart?.();
     try {
-      return await runner.run(
-        {
-          id: req.id,
-          mode: 'single',
-          brand: req.brand,
-          ...(req.brandId === undefined ? {} : { brandId: req.brandId }),
-          firmwareCode: req.firmwareCode,
-          target: req.target,
-        },
-        controller.signal,
-      );
+      const { ip, username, password } = req.target;
+      const run = (cred: { username: string; password: string }): Promise<InjectResult> =>
+        runner.run(
+          {
+            id: req.id,
+            mode: 'single',
+            brand: req.brand,
+            ...(req.brandId === undefined ? {} : { brandId: req.brandId }),
+            firmwareCode: req.firmwareCode,
+            target: { ip, username: cred.username, password: cred.password },
+          },
+          controller.signal,
+        );
+      // Kredensial dari renderer (jembatan lama): perilaku lama persis, satu percobaan.
+      if (username !== undefined && password !== undefined)
+        return await run({ username, password });
+
+      // Tanpa kredensial: bawaan profil Merk lalu antrean. Penolakan kredensial (perangkat menolak login, belum ada skrip
+      // yang berjalan) = coba berikutnya; hasil lain, sukses maupun gagal, berhenti. Pesan tiap percobaan sudah disamarkan
+      // oleh runner terhadap sandi percobaan itu, dan tak pernah memuat sandi kandidat lain.
+      let last: InjectResult | null = null;
+      for (const attempt of deps.credentials.candidates(baseCredential(req.brand, req.brandId))) {
+        if (controller.signal.aborted) {
+          return { ok: false, stage: 'cancelled', message: REASON_MESSAGES.cancelled };
+        }
+        const result = await run(attempt);
+        last = result;
+        if (result.ok || !isCredentialFailure(result.message)) {
+          deps.credentials.touch(attempt.id);
+          return result;
+        }
+      }
+      return last ?? { ok: false, stage: 'failed', message: REASON_MESSAGES.auth };
     } finally {
       running.delete(req.id);
       if (running.size === 0) deps.onInjectIdle?.();

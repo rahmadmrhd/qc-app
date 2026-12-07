@@ -40,6 +40,7 @@ export type FakeOverrides = {
   catalog?: Partial<QcBridge['catalog']>;
   notifications?: Partial<QcBridge['notifications']>;
   multi?: Partial<QcBridge['multi']>;
+  credentials?: Partial<QcBridge['credentials']>;
   app?: Partial<QcBridge['app']>;
 };
 
@@ -66,6 +67,10 @@ export interface FakeBridge extends QcBridge {
   readonly multiState: MultiSnapshot;
   /** Menetapkan snapshot Multi lalu memberitahu semua pendengar `multi.onChange`. */
   emitMulti(patch: Partial<MultiSnapshot>): void;
+  /** Kredensial yang dikirim lewat `credentials.add` menurut urutan (jembatan v17); `add` menaikkan jumlah antrean. */
+  readonly credentialAdds: Array<{ username: string; password: string }>;
+  /** Menetapkan jumlah antrean kredensial lalu memberitahu semua pendengar `credentials.onChange`. */
+  emitCredentials(count: number): void;
   /** Berapa kali `bundle.get` dan `bundle.sync` dipanggil (tes memeriksa pemicu sinkron dan muat ulang). */
   readonly bundleCalls: { get: number; sync: number; status: number };
   /** Nilai `force` tiap panggilan `bundle.sync` menurut urutan (tombol manual = true, halaman dibuka = false). */
@@ -297,6 +302,13 @@ export function createFakeBridge(overrides: FakeOverrides = {}): FakeBridge {
   const multiEvents: InjectedEvent[] = [];
   const multiListeners = new Set<(s: MultiSnapshot) => void>();
   let multiState = createFakeMultiSnapshot();
+  const credentialAdds: Array<{ username: string; password: string }> = [];
+  let credentialCount = 0;
+  const credentialListeners = new Set<(s: { count: number }) => void>();
+  const setCredentialCount = (count: number) => {
+    credentialCount = count;
+    for (const listener of [...credentialListeners]) listener({ count });
+  };
   let currentBundle: BundleDto | null = createFakeBundle();
   let bundleStatus = createFakeBundleStatus();
   const bundleListeners = new Set<(s: BundleStatus) => void>();
@@ -576,6 +588,22 @@ export function createFakeBridge(overrides: FakeOverrides = {}): FakeBridge {
       },
       ...overrides.multi,
     },
+    credentials: {
+      add: async (cred) => {
+        credentialAdds.push({ ...cred });
+        setCredentialCount(credentialCount + 1);
+      },
+      status: async () => ({ count: credentialCount }),
+      onChange: (cb) => {
+        credentialListeners.add(cb);
+        return () => {
+          credentialListeners.delete(cb);
+        };
+      },
+      ...overrides.credentials,
+    },
+    credentialAdds,
+    emitCredentials: setCredentialCount,
     emitProgress: (progress, id) => emit({ id: id ?? lastInjectId, ...progress }),
     pendingList,
     draftRows,

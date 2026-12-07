@@ -13,6 +13,8 @@ import {
   CATALOG_BRIDGE_VERSION,
   CATALOG_CHANGE_EVENT,
   CATALOG_FILES_PATH,
+  CREDENTIALS_BRIDGE_VERSION,
+  CREDENTIALS_CHANGE_EVENT,
   DEVICE_WEB_BRIDGE_VERSION,
   DEVICE_WEB_CHANGE_EVENT,
   DeviceRequestSchema,
@@ -189,7 +191,7 @@ describe('PendingEntrySchema dan SerialArgSchema', () => {
 
 describe('konstanta jembatan', () => {
   test('versi, dan semua nama kanal berpola qc:<grup>:<aksi> serta unik', () => {
-    expect(BRIDGE_VERSION).toBe(16);
+    expect(BRIDGE_VERSION).toBe(17);
     expect(DEVICE_WEB_BRIDGE_VERSION).toBe(16);
     expect(ROUTER_BRIDGE_VERSION).toBe(15);
     expect(NETWORK_BRIDGE_VERSION).toBe(14);
@@ -763,5 +765,84 @@ describe('kanal penampil web perangkat (jembatan v16)', () => {
       expect(BRIDGE_ARGS[key].safeParse([]).success).toBe(true);
       expect(BRIDGE_ARGS[key].safeParse(['x']).success).toBe(false);
     }
+  });
+});
+
+describe('kanal credentials (jembatan v17)', () => {
+  test('dua kanal qc:credentials:*, peristiwa qc:credentials:changed, versi 17, UI_MIN_BRIDGE_VERSION tetap 12', () => {
+    expect(BRIDGE_VERSION).toBe(17);
+    expect(CREDENTIALS_BRIDGE_VERSION).toBe(17);
+    expect(BRIDGE_CHANNELS.credentialAdd).toBe('qc:credentials:add');
+    expect(BRIDGE_CHANNELS.credentialStatus).toBe('qc:credentials:status');
+    expect(Object.keys(BRIDGE_CHANNELS).filter((k) => k.startsWith('credential'))).toHaveLength(2);
+    expect(CREDENTIALS_CHANGE_EVENT).toBe('qc:credentials:changed');
+    expect(UI_MIN_BRIDGE_VERSION).toBe(12);
+  });
+
+  test('credentialAdd: skema yang sama dengan multi.addCredential (keduanya wajib terisi, 128/256, tanpa karakter kontrol)', () => {
+    const ok = (cred: unknown) => BRIDGE_ARGS.credentialAdd.safeParse([cred]).success;
+    expect(ok({ username: 'admin', password: 'Rahasia' })).toBe(true);
+    expect(ok({ username: 'admin', password: '' })).toBe(false);
+    expect(ok({ username: '', password: 'x' })).toBe(false);
+    expect(ok({ username: 'u'.repeat(129), password: 'x' })).toBe(false);
+    expect(ok({ username: 'admin', password: 'p'.repeat(257) })).toBe(false);
+    expect(ok({ username: 'admin', password: 'a\nb' })).toBe(false);
+    expect(ok({ username: 'admin', password: 'x', extra: 1 })).toBe(false);
+    expect(BRIDGE_ARGS.credentialAdd.safeParse([]).success).toBe(false);
+  });
+
+  test('credentialStatus tanpa argumen', () => {
+    expect(BRIDGE_ARGS.credentialStatus.safeParse([]).success).toBe(true);
+    expect(BRIDGE_ARGS.credentialStatus.safeParse(['x']).success).toBe(false);
+  });
+
+  test('device.readInfo dan inject.run boleh tanpa kredensial, tetapi tak boleh setengah dan batas lama tetap berlaku', () => {
+    const device = { brand: 'ubiquiti', host: '10.0.0.2' };
+    expect(DeviceRequestSchema.safeParse(device).success).toBe(true);
+    expect(
+      DeviceRequestSchema.safeParse({ ...device, username: 'ubnt', password: 'ubnt' }).success,
+    ).toBe(true);
+    expect(DeviceRequestSchema.safeParse({ ...device, username: 'ubnt' }).success).toBe(false);
+    expect(DeviceRequestSchema.safeParse({ ...device, password: 'ubnt' }).success).toBe(false);
+    expect(
+      DeviceRequestSchema.safeParse({ ...device, username: 'u'.repeat(129), password: 'x' })
+        .success,
+    ).toBe(false);
+    expect(
+      DeviceRequestSchema.safeParse({ ...device, username: 'ubnt', password: 'a\nb' }).success,
+    ).toBe(false);
+    const inject = {
+      id: 'run-1',
+      brand: 'ubiquiti',
+      firmwareCode: 'AC',
+      target: { ip: '10.0.0.2' },
+    };
+    expect(InjectRequestSchema.safeParse(inject).success).toBe(true);
+    expect(
+      InjectRequestSchema.safeParse({ ...inject, target: { ip: '10.0.0.2', password: 'x' } })
+        .success,
+    ).toBe(false);
+    expect(
+      InjectRequestSchema.safeParse({
+        ...inject,
+        target: { ip: '10.0.0.2', username: 'u'.repeat(129), password: 'x' },
+      }).success,
+    ).toBe(false);
+    // Sandi kosong sah bila dikirim bersama username (Mikrotik bawaan).
+    expect(
+      InjectRequestSchema.safeParse({
+        ...inject,
+        target: { ip: '10.0.0.2', username: 'admin', password: '' },
+      }).success,
+    ).toBe(true);
+  });
+
+  test('readRouterInfo tetap mewajibkan kredensial router', () => {
+    const device = { brand: 'mikrotik', host: '192.168.88.1' };
+    expect(BRIDGE_ARGS.deviceReadRouterInfo.safeParse([device]).success).toBe(false);
+    expect(
+      BRIDGE_ARGS.deviceReadRouterInfo.safeParse([{ ...device, username: 'admin', password: '' }])
+        .success,
+    ).toBe(true);
   });
 });

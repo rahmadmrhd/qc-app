@@ -1,9 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import {
-  candidateCredentials,
-  CREDENTIAL_TTL_MS,
-  createCredentialStore,
-} from './pool';
+import { CREDENTIAL_TTL_MS, candidateCredentials, createCredentialStore } from './pool';
 
 const MIN = 60_000;
 
@@ -87,5 +83,15 @@ describe('candidateCredentials', () => {
     ]);
     expect(candidateCredentials(null, s).map((c) => c.id)).toEqual([1, 2]);
     expect(candidateCredentials(null, createCredentialStore())).toEqual([]);
+  });
+
+  test('dengan now: entri yang sudah lewat 30 menit tak ikut dicoba (tanpa menghapusnya); waktu masa depan dianggap segar', () => {
+    const s = createCredentialStore();
+    s.add({ username: 'a', password: 'x' }, 0); // 1
+    s.add({ username: 'b', password: 'y' }, 10 * MIN); // 2
+    s.add({ username: 'c', password: 'z' }, 90 * MIN); // 3 (masa depan)
+    expect(candidateCredentials(null, s, 30 * MIN).map((c) => c.id)).toEqual([2, 3]);
+    expect(candidateCredentials(null, s, 40 * MIN).map((c) => c.id)).toEqual([3]);
+    expect(s.entries()).toHaveLength(3);
   });
 });
