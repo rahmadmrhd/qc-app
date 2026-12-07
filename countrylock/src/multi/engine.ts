@@ -436,7 +436,10 @@ export function createMultiEngine(ports: MultiPorts): MultiEngine {
   /** Menyamarkan sandi yang dikenal (pertahanan ganda; port sudah menyamarkan). */
   function mask(text: string): string {
     let out = text;
-    const secrets = [...(baseCred ? [baseCred.password] : []), ...store.entries().map((c) => c.password)];
+    const secrets = [
+      ...(baseCred ? [baseCred.password] : []),
+      ...store.entries().map((c) => c.password),
+    ];
     for (const secret of secrets) {
       if (secret.length >= MIN_MASK_LENGTH) out = out.split(secret).join('***');
     }
