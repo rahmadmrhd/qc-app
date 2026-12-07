@@ -58,7 +58,7 @@ describe('CatalogSyncButton', () => {
 
   test('menampilkan waktu sinkron terakhir; menekan tombol memanggil refresh', async () => {
     const { refresh } = setup();
-    const button = await screen.findByRole('button', { name: 'Sinkronkan katalog' });
+    const button = await screen.findByRole('button', { name: 'Sinkronkan Data Item' });
     expect(button).toHaveTextContent(/Sinkron terakhir: .*2026/);
     await userEvent.click(button);
     expect(refresh).toHaveBeenCalledOnce();
@@ -66,37 +66,37 @@ describe('CatalogSyncButton', () => {
 
   test('status syncing: teks berubah dan tombol nonaktif; selesai: kembali aktif', async () => {
     const { notify } = setup();
-    await screen.findByRole('button', { name: 'Sinkronkan katalog' });
+    await screen.findByRole('button', { name: 'Sinkronkan Data Item' });
     act(() => notify({ ...OK, state: 'syncing' }));
-    const busy = await screen.findByRole('button', { name: 'Sinkronkan katalog' });
+    const busy = await screen.findByRole('button', { name: 'Sinkronkan Data Item' });
     expect(busy).toHaveTextContent('Menyinkronkan...');
     expect(busy).toBeDisabled();
     act(() => notify(OK));
     await waitFor(() =>
-      expect(screen.getByRole('button', { name: 'Sinkronkan katalog' })).toBeEnabled(),
+      expect(screen.getByRole('button', { name: 'Sinkronkan Data Item' })).toBeEnabled(),
     );
   });
 
   test('belum pernah sinkron: teks "Belum pernah sinkron"', async () => {
     setup({ state: 'error', itemCount: 0, syncedAt: null, error: 'UNAVAILABLE' });
-    expect(await screen.findByRole('button', { name: 'Sinkronkan katalog' })).toHaveTextContent(
+    expect(await screen.findByRole('button', { name: 'Sinkronkan Data Item' })).toHaveTextContent(
       'Belum pernah sinkron',
     );
   });
 
   test('galat sinkron: penjelasan sesuai jenisnya ada di title; data tersimpan tetap dipakai', async () => {
     const { notify } = setup();
-    await screen.findByRole('button', { name: 'Sinkronkan katalog' });
+    await screen.findByRole('button', { name: 'Sinkronkan Data Item' });
     act(() => notify({ ...OK, state: 'error', error: 'UNAVAILABLE' }));
     await waitFor(() =>
-      expect(screen.getByRole('button', { name: 'Sinkronkan katalog' })).toHaveAttribute(
+      expect(screen.getByRole('button', { name: 'Sinkronkan Data Item' })).toHaveAttribute(
         'title',
         expect.stringContaining('Tidak dapat terhubung ke server'),
       ),
     );
     act(() => notify({ ...OK, state: 'error', error: 'REJECTED' }));
     await waitFor(() =>
-      expect(screen.getByRole('button', { name: 'Sinkronkan katalog' })).toHaveAttribute(
+      expect(screen.getByRole('button', { name: 'Sinkronkan Data Item' })).toHaveAttribute(
         'title',
         expect.stringContaining('Server menolak sinkron'),
       ),

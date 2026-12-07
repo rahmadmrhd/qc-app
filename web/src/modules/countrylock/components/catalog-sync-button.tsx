@@ -26,7 +26,7 @@ function describe(status: NonNullable<UseCatalogStatus['status']>): {
       text: last,
       hint:
         status.error === 'REJECTED'
-          ? 'Server menolak sinkron (token tidak cocok atau katalog dinonaktifkan di server). Data tersimpan terakhir tetap dipakai.'
+          ? 'Server menolak sinkron (token tidak cocok atau Data Item dinonaktifkan di server). Data tersimpan terakhir tetap dipakai.'
           : 'Tidak dapat terhubung ke server. Data tersimpan terakhir tetap dipakai.',
       warn: true,
     };
@@ -51,7 +51,7 @@ function SyncControl({ bridge }: { bridge: QcBridge }) {
       size="sm"
       onClick={refresh}
       disabled={refreshing}
-      aria-label="Sinkronkan katalog"
+      aria-label="Sinkronkan Data Item"
       title={hint}
       className={warn ? 'text-warning-text' : 'text-muted-foreground'}
     >
@@ -62,9 +62,9 @@ function SyncControl({ bridge }: { bridge: QcBridge }) {
 }
 
 /**
- * Tombol sinkron data offline (Tipe, BU, Lokasi) beserta waktu sinkron terakhir, di baris judul halaman Country Lock (tidak di navbar; keputusan pemilik
- * 2026-11-18). Hanya
- * tampil di desktop berjembatan v5+ yang katalognya aktif; di peramban tidak merender apa pun.
+ * Tombol sinkron data offline (Tipe, BU, Lokasi — berlabel "Data Item", butir 61) beserta waktu sinkron terakhir, di
+ * baris judul halaman Country Lock (tidak di navbar; keputusan pemilik 2026-11-18). Hanya
+ * tampil di desktop berjembatan v5+ yang Data Item-nya aktif; di peramban tidak merender apa pun.
  */
 export function CatalogSyncButton({ bridge = getBridge() }: { bridge?: QcBridge | null }) {
   return bridge ? <SyncControl bridge={bridge} /> : null;
