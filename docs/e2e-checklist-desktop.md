@@ -354,6 +354,25 @@ Jangan menandai hasil sebelum diuji di komputer Windows nyata dengan perangkat u
 | O18 | Di aplikasi Electron terkemas, bandingkan tiga keadaan batas area terlihat (dibaca dari `--headroom-offset`, bukan elemen penanda): (a) dua kolom (≥ 1280 px): penampil terlihat di kolom kanan di bawah header; (b) satu kolom (< 1280 px), gulir halaman sampai badan penampil masuk ke bawah header: penampil bersembunyi di bawah header lalu tampil lagi saat digulir kembali; (c) gulir ke bawah sampai bilah judul bersembunyi (headroom), lalu naik: penampil mengikuti batas yang berubah tanpa menimpa header | Tidak pernah menimpa header atau bilah judul; tidak membeku; jendela sangat pendek menampilkan "Jendela terlalu pendek untuk penampil" (bukan "Gulir ke penampil") | |
 | O19 | Buka dan tutup penampil sekitar 200 kali (ganti perangkat berulang, Task Manager > Details, proses `QC App.exe` dan prosesnya anak) | Memori tidak tumbuh mengganggu setelah ~200 pembukaan; bila ya, ganti ke kolam partisi kecil (partisi sesi Electron tak dapat dibebaskan dari proses) | |
 
+## P. Ruang kerja gaya editor, susunan per akun, dan penampil (fase 5a-lanjutan; spek `2026-12-07-country-lock-ruang-kerja-design.md`, rencana `2026-12-07-country-lock-workbench.md`)
+
+Jangan menandai hasil sebelum diuji di komputer Windows nyata dengan perangkat uji (router Ubiquiti dan Mikrotik, atau Multi dengan beberapa perangkat). Catat versi aplikasi, alamat perangkat, dan dua akun yang dipakai untuk uji susunan per akun.
+
+| # | Langkah | Hasil yang diharapkan | Hasil |
+|---|---|---|---|
+| P1 | Seret pembatas antar-panel melintasi penampil web yang terbuka | Pembatas bergerak tanpa memutus penampil; penampil tetap di tempatnya dan tidak menimpa elemen lain | |
+| P2 | Simpan susunan panel (preset), lalu ganti akun dua kali bergantian | Setiap akun memulihkan susunannya sendiri, termasuk keadaan panel web (`showWeb`); susunan akun lain tidak berubah | |
+| P3 | Sembunyikan panel web dari tata letak, lalu tampilkan lagi, di halaman perangkat yang sama | Panel muncul lagi TANPA memuat ulang halaman perangkat (sesi dan keadaan halaman tetap). Ini uji kritis (Review Focus 7) | |
+| P4 | Jendela 800×560 dan 1024 px | Tata letak tetap utuh; tidak ada elemen terpotong atau tumpang tindih; tabel dan panel bawah dapat digulir | |
+| P5 | Mode Multi dengan beberapa perangkat: tabel `DataTable`, lalu tab Data perangkat di panel bawah | Tab Data perangkat satu dan sama untuk semua perangkat (bukan sub-tab per perangkat); data berganti mengikuti baris yang dipilih | |
+| P6 | Mode Tunggal: tambah, ubah, dan hapus kredensial tambahan; kredensial bawaan Merk salah, antrean berisi yang benar | Daftar kredensial tampil sebagai daftar username; perubahan tersimpan; inject mencoba antrean dan berhasil dengan kredensial yang benar | |
+| P7 | Inject Tunggal yang berhasil, lalu perangkat berhenti menjawab setelah skrip | Tahap `verifying` tampil; bila SN sudah tercatat, status "Perlu dicek ulang" muncul dan SN tidak hilang dari draft | |
+| P8 | Pintasan zoom dan Ctrl+B saat fokus di penampil maupun di halaman utama | Ctrl+B dipakai sidebar; pintasan zoom mengikuti aturan bagian O (diteruskan ke jendela utama; penampil mengikuti ukuran barunya) | |
+| P9 | Status bar | Label "Data Item" tampil dan mengikuti pilihan yang sedang aktif | |
+| P10 | Buka penampil pada perangkat dengan halaman yang memuat teks sertifikat | Penampil tidak menampilkan teks sertifikat (hanya halaman perangkat dan keterangan galat yang sudah ada) | |
+| P11 | Sidebar aplikasi dalam mode rel dan melayang, serta tema terang | Tata letak, kontras, dan tombol tetap terbaca; penampil tidak menimpa sidebar | |
+| P12 | DPI tinggi (150% atau 200%) | Ukuran panel dan tabel sesuai; tidak ada blur atau teks terpotong | |
+
 ## Pengisian hasil
 
 - Penguji dan tanggal: 

@@ -106,6 +106,7 @@ Saat inject sukses, engine membuat peristiwa `injected` `{eventId, mac, serial, 
 - Tombol: Mulai/Hentikan mode, Scan, Siapkan bridge router, Inject All, Stop Antrean, Cancel All. Lencana ringkasan yang bisa diklik untuk menyaring (Menunggu, Antri, Inject, Selesai, Gagal) dan teks "N perangkat (M aktif)" (L4.5).
 - Tabel perangkat (kartu pada layar sempit): titik ping, MAC, IP, Model, Serial, Negara, sumber kredensial, status berwarna, aksi per baris (Inject/Retry atau Cancel), baris log yang dapat dilipat, tombol "Buka web" yang memanggil peramban sistem untuk `https://<ip>` (hanya IP dari snapshot, divalidasi di main).
 - Panel antrean kredensial: tombol `+` menambah kredensial manual tanpa duplikat (L4.6); menambah memicu percobaan ulang perangkat `waiting` yang menunggu kredensial. Panel hanya menampilkan jumlah entri yang masih berlaku (belum lewat masa atau sedang dipegang) dan menyebut bahwa entri kedaluwarsa 30 menit sejak terakhir dipakai (2026-12-04).
+- Catatan L4.6 (berlaku juga mode Tunggal dan tampil sebagai daftar username, 2026-12-07, butir 53/63): antrean kredensial tambahan tidak hanya untuk mode Multi. Mode Tunggal memakainya juga, dan daftarnya tampil sebagai daftar username.
 - Konfigurasi Multi terakhir (Concurrent, Exclude IP) diingat di `localStorage` `qc.countrylock.multi` (aplikasi lama tidak menyimpan Exclude IP, legacy §10).
 - Hook `useMulti(bridge, draft)` menggantikan polling: berlangganan `onChange`, memetakan snapshot ke state, dan menjadi satu-satunya yang memanggil `addInjected` untuk Multi.
 
