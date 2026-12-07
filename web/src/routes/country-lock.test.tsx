@@ -192,12 +192,28 @@ test('/country-lock tanpa sesi tetap tanpa cangkang (tanpa sidebar), walau data 
   expect(screen.getByRole('link', { name: 'Masuk' })).toBeInTheDocument();
 });
 
-test('rute /country-lock selebar <main> (pageWidth full) untuk ruang kerja dua kolom', async () => {
+test('rute /country-lock selebar <main> (pageWidth full) dan tanpa padding (bleed) untuk ruang kerja', async () => {
   const { Route } = await import('./country-lock');
   expect(Route.options.staticData?.pageWidth).toBe('full');
+  expect(Route.options.staticData?.bleed).toBe(true);
 });
 
-test('/country-lock tanpa cangkang: ruang kerja dua kolom tanpa batas lebar 7xl dan dengan --main-pad', async () => {
+test('/country-lock tanpa cangkang: header ringan memuat titik sisip slot header dan <main> tanpa padding', async () => {
+  (window as unknown as { qcBridge?: unknown }).qcBridge = createFakeBridge();
+  window.history.replaceState(null, '', '/country-lock');
+  render(
+    <ThemeProvider>
+      <RouterProvider router={createAppRouter(new QueryClient())} />
+    </ThemeProvider>,
+  );
+  await screen.findByRole('combobox', { name: 'Merk' }, { timeout: 8000 });
+  expect(screen.getByRole('banner').querySelector('[data-slot="header-slot"]')).not.toBeNull();
+  const main = document.querySelector('main') as HTMLElement;
+  expect(main.className).not.toContain('p-4');
+  expect(main).toHaveClass('p-0');
+});
+
+test('/country-lock tanpa cangkang: ruang kerja tanpa batas lebar 7xl dan dengan --main-pad 0', async () => {
   (window as unknown as { qcBridge?: unknown }).qcBridge = createFakeBridge();
   window.history.replaceState(null, '', '/country-lock');
   render(
@@ -212,6 +228,6 @@ test('/country-lock tanpa cangkang: ruang kerja dua kolom tanpa batas lebar 7xl 
   for (let node: HTMLElement | null = workbench; node; node = node.parentElement) {
     expect(node.className).not.toMatch(/max-w-(7xl|4xl)/);
   }
-  // Tinggi kolom kanan memakai --main-pad: cabang ini menuliskannya sendiri.
-  expect(document.querySelector('main')?.className).toContain('[--main-pad:1rem]');
+  // Tanpa padding: --main-pad 0 (cabang ini menuliskannya sendiri, sama seperti AppShell untuk rute bleed).
+  expect(document.querySelector('main')?.className).toContain('[--main-pad:0px]');
 });

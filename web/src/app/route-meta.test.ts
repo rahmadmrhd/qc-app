@@ -1,6 +1,6 @@
 import { QueryClient } from '@tanstack/react-query';
 import { expect, test } from 'vitest';
-import { buildCrumbs, type CrumbSpec, pageWidthOf } from './route-meta';
+import { bleedOf, buildCrumbs, type CrumbSpec, pageWidthOf } from './route-meta';
 
 const queryClient = new QueryClient();
 const trail = {
@@ -101,4 +101,10 @@ test('pageWidthOf mengambil match terdalam yang menyatakan lebar; bawaan default
     pageWidthOf([{ staticData: { pageWidth: 'narrow' } }, { staticData: { pageWidth: 'full' } }]),
   ).toBe('full');
   expect(pageWidthOf([])).toBe('default');
+});
+
+test('bleedOf mengambil match terdalam yang menyatakan bleed; bawaan false', () => {
+  expect(bleedOf([])).toBe(false);
+  expect(bleedOf([{ staticData: { bleed: true } }, { staticData: {} }])).toBe(true);
+  expect(bleedOf([{ staticData: { bleed: true } }, { staticData: { bleed: false } }])).toBe(false);
 });

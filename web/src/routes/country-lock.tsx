@@ -1,6 +1,7 @@
 import { createFileRoute, Link } from '@tanstack/react-router';
 import { AppShell } from '@/app/shell/app-shell';
 import { BundleSyncChip } from '@/app/shell/bundle-sync-chip';
+import { HeaderSlotProvider, HeaderSlotTarget } from '@/app/shell/header-slot';
 import { UiUpdateBanner } from '@/app/shell/ui-update-banner';
 import { PageContent } from '@/components/page/page-container';
 import { ApiError } from '@/lib/api/api-error';
@@ -19,7 +20,8 @@ import { ThemeToggle } from '@/modules/theme/theme-toggle';
 const ME_WAIT_MS = 5000;
 
 export const Route = createFileRoute('/country-lock')({
-  staticData: { pageWidth: 'full' },
+  // `bleed`: ruang kerja memenuhi sisa layar tanpa padding di `<main>`.
+  staticData: { pageWidth: 'full', bleed: true },
   beforeLoad: async ({ context }) => {
     if (!isAuthenticated()) return { withShell: false, canRecord: false };
     try {
@@ -47,42 +49,51 @@ function CountryLockRoute() {
   const { withShell, canRecord } = Route.useRouteContext();
   // Di aplikasi desktop (jembatan ada) tampil halaman Country Lock; di peramban hanya ajakan membuka desktop.
   const bridge = getBridge();
+  // `<main>` tanpa padding (bleed): ajakan di peramban memberi jarak sendiri.
   const content = bridge ? (
     <CountryLockPage bridge={bridge} canRecord={canRecord} />
   ) : (
-    <OpenInDesktop />
+    <div className="p-4">
+      <OpenInDesktop />
+    </div>
   );
 
   if (withShell) {
     return (
       <AppShell>
-        {/* Ruang kerja dua kolom memakai seluruh lebar `<main>` (`pageWidth: 'full'` = tanpa batas lebar). */}
+        {/* Ruang kerja memakai seluruh lebar dan tinggi `<main>` (`pageWidth: 'full'` = tanpa batas lebar). */}
         <PageContent>{content}</PageContent>
       </AppShell>
     );
   }
   return (
-    <div className="flex min-h-svh flex-col bg-background">
-      <UiUpdateBanner />
-      <header className="sticky top-0 z-30 flex h-14 items-center justify-between gap-2 border-b bg-background px-4">
-        <span className="font-semibold">Country Lock</span>
-        <div className="flex items-center gap-2">
-          {/* Sudah login tetapi tanpa cangkang (data pengguna belum termuat): kembali ke aplikasi; belum login: masuk. */}
-          {isAuthenticated() ? (
-            <Link to="/" className="text-sm text-muted-foreground hover:text-foreground">
-              Kembali ke aplikasi
-            </Link>
-          ) : (
-            <Link to="/login" className="text-sm text-muted-foreground hover:text-foreground">
-              Masuk
-            </Link>
-          )}
-          <BundleSyncChip />
-          <ThemeToggle />
-        </div>
-      </header>
-      {/* Ruang kerja dua kolom memakai seluruh lebar; `--main-pad` dipakai tinggi kolom kanan (di cangkang ia ditulis AppShell). */}
-      <main className="min-w-0 flex-1 p-4 [--main-pad:1rem]">{content}</main>
-    </div>
+    <HeaderSlotProvider>
+      <div className="flex min-h-svh flex-col bg-background">
+        <UiUpdateBanner />
+        <header className="sticky top-0 z-30 flex h-14 items-center gap-2 border-b bg-background px-4">
+          <span className="font-semibold">Country Lock</span>
+          {/* Titik sisip kontrol ruang kerja (mode, layout, palet), sama seperti di header cangkang. */}
+          <div className="flex min-w-0 flex-1 items-center gap-1">
+            <HeaderSlotTarget />
+          </div>
+          <div className="flex items-center gap-2">
+            {/* Sudah login tetapi tanpa cangkang (data pengguna belum termuat): kembali ke aplikasi; belum login: masuk. */}
+            {isAuthenticated() ? (
+              <Link to="/" className="text-sm text-muted-foreground hover:text-foreground">
+                Kembali ke aplikasi
+              </Link>
+            ) : (
+              <Link to="/login" className="text-sm text-muted-foreground hover:text-foreground">
+                Masuk
+              </Link>
+            )}
+            <BundleSyncChip />
+            <ThemeToggle />
+          </div>
+        </header>
+        {/* Ruang kerja memakai seluruh lebar dan sisa tinggi, tanpa padding (`--main-pad` 0 seperti di cangkang). */}
+        <main className="min-w-0 flex-1 p-0 [--main-pad:0px]">{content}</main>
+      </div>
+    </HeaderSlotProvider>
   );
 }

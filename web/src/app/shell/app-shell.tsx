@@ -23,10 +23,11 @@ import { PushOnboarding } from '@/modules/push/components/push-onboarding';
 import { ThemeToggle } from '@/modules/theme/theme-toggle';
 import { usePrefetchOnIdle } from '../prefetch';
 import { ApiDeprecatedBanner } from '../pwa/api-deprecated-banner';
-import { locationAwareOf, pageWidthOf } from '../route-meta';
+import { bleedOf, locationAwareOf, pageWidthOf } from '../route-meta';
 import { AppBreadcrumb } from './app-breadcrumb';
 import { AppSidebar } from './app-sidebar';
 import { BundleSyncChip } from './bundle-sync-chip';
+import { HeaderSlotProviderIfMissing, HeaderSlotTarget } from './header-slot';
 import { OutboxChip } from './outbox-chip';
 import { ServerStatusBanner } from './server-status-banner';
 import { readSidebarState, writeSidebarState } from './sidebar-state';
@@ -56,6 +57,7 @@ export function AppShell({ children }: { children?: ReactNode } = {}) {
   const matches = useMatches();
   const pageWidth = pageWidthOf(matches);
   const locationAware = locationAwareOf(matches);
+  const bleed = bleedOf(matches);
   // Terkendali (bukan defaultOpen): terbuka/terlipat diingat di localStorage lewat `qc.sidebar`.
   // Rentang overlay (768-959 px): sidebar melayang di atas isi, jadi mulai tertutup dan membuka/menutupnya tak
   // mengubah pilihan tersimpan (yang berlaku untuk layar lebar).
@@ -87,49 +89,61 @@ export function AppShell({ children }: { children?: ReactNode } = {}) {
     <TooltipProvider>
       <ItemCreateHost>
         <ActiveLocationsProvider>
-          <SidebarProvider open={sidebarOpen} onOpenChange={onSidebarOpenChange}>
-            {/* Di dalam SidebarProvider agar mesin tur dapat membuka sidebar ponsel; overlay-nya dimuat malas. */}
-            <TourProvider renderTip={renderTourTip}>
-              <AppSidebar />
-              <EdgeSwipeOpener />
-              <LocationReconfirm />
-              {/* `overflow-x-clip` (bukan hidden: header sticky tetap bekerja) = jaring pengaman agar isi lebar tak melebarkan halaman (R14). */}
-              <SidebarInset className="min-w-0 overflow-x-clip">
-                <UiUpdateBanner />
-                <ApiDeprecatedBanner />
-                <header className="sticky top-0 z-30 flex h-14 items-center gap-2 border-b bg-background/95 px-4 backdrop-blur">
-                  <SidebarTrigger data-tour="sidebar-trigger" />
-                  {/* Ponsel: judul tingkat terakhir di sebelah ☰ (tanpa tombol kembali: back = tombol sistem). */}
-                  {phone ? (
-                    <div className="flex min-w-0 flex-1 flex-col justify-center">
-                      <AppBreadcrumb />
-                      {/* Baris kedua hanya di halaman berlokasi (butir 42c). */}
-                      {locationAware ? <LocationLine /> : null}
+          <HeaderSlotProviderIfMissing>
+            <SidebarProvider open={sidebarOpen} onOpenChange={onSidebarOpenChange}>
+              {/* Di dalam SidebarProvider agar mesin tur dapat membuka sidebar ponsel; overlay-nya dimuat malas. */}
+              <TourProvider renderTip={renderTourTip}>
+                <AppSidebar />
+                <EdgeSwipeOpener />
+                <LocationReconfirm />
+                {/* `overflow-x-clip` (bukan hidden: header sticky tetap bekerja) = jaring pengaman agar isi lebar tak melebarkan halaman (R14). */}
+                <SidebarInset className="min-w-0 overflow-x-clip">
+                  <UiUpdateBanner />
+                  <ApiDeprecatedBanner />
+                  <header className="sticky top-0 z-30 flex h-14 items-center gap-2 border-b bg-background/95 px-4 backdrop-blur">
+                    <SidebarTrigger data-tour="sidebar-trigger" />
+                    {/* Ponsel: judul tingkat terakhir di sebelah ☰ (tanpa tombol kembali: back = tombol sistem). */}
+                    {phone ? (
+                      <div className="flex min-w-0 flex-1 flex-col justify-center">
+                        <AppBreadcrumb />
+                        {/* Baris kedua hanya di halaman berlokasi (butir 42c). */}
+                        {locationAware ? <LocationLine /> : null}
+                      </div>
+                    ) : (
+                      <>
+                        <AppBreadcrumb />
+                        {/* Titik sisip kontrol halaman (mis. mode/layout/palet Country Lock); kosong bila tak dipakai. */}
+                        <HeaderSlotTarget />
+                      </>
+                    )}
+                    <div className="ml-auto flex shrink-0 items-center gap-1">
+                      {/* Ponsel (butir 42): lokasi, antrean, dan tema pindah ke baris kedua/lembar avatar. */}
+                      {phone ? null : <LocationPicker />}
+                      {phone ? null : <OutboxChip />}
+                      {/* Sinkron bundel Country Lock di background (desktop): tampil juga di ponsel, hanya ikon + persen. */}
+                      <BundleSyncChip />
+                      <NotificationBell />
+                      {phone ? null : <ThemeToggle />}
+                      <UserMenu />
                     </div>
-                  ) : (
-                    <AppBreadcrumb />
-                  )}
-                  <div className="ml-auto flex shrink-0 items-center gap-1">
-                    {/* Ponsel (butir 42): lokasi, antrean, dan tema pindah ke baris kedua/lembar avatar. */}
-                    {phone ? null : <LocationPicker />}
-                    {phone ? null : <OutboxChip />}
-                    {/* Sinkron bundel Country Lock di background (desktop): tampil juga di ponsel, hanya ikon + persen. */}
-                    <BundleSyncChip />
-                    <NotificationBell />
-                    {phone ? null : <ThemeToggle />}
-                    <UserMenu />
-                  </div>
-                </header>
-                <ServerStatusBanner />
-                <PushOnboarding />
-                <GuideGreeting />
-                <GuideBanner />
-                <main className="flex-1 p-[var(--main-pad)] pb-[calc(var(--main-pad)+var(--action-bar-h,0px)+var(--list-room,0px))] [--main-pad:1rem] md:[--main-pad:1.5rem]">
-                  <PageContainer width={pageWidth}>{children ?? <Outlet />}</PageContainer>
-                </main>
-              </SidebarInset>
-            </TourProvider>
-          </SidebarProvider>
+                  </header>
+                  <ServerStatusBanner />
+                  <PushOnboarding />
+                  <GuideGreeting />
+                  <GuideBanner />
+                  <main
+                    className={
+                      bleed
+                        ? 'flex-1 p-0 [--main-pad:0px]'
+                        : 'flex-1 p-[var(--main-pad)] pb-[calc(var(--main-pad)+var(--action-bar-h,0px)+var(--list-room,0px))] [--main-pad:1rem] md:[--main-pad:1.5rem]'
+                    }
+                  >
+                    <PageContainer width={pageWidth}>{children ?? <Outlet />}</PageContainer>
+                  </main>
+                </SidebarInset>
+              </TourProvider>
+            </SidebarProvider>
+          </HeaderSlotProviderIfMissing>
         </ActiveLocationsProvider>
       </ItemCreateHost>
     </TooltipProvider>
