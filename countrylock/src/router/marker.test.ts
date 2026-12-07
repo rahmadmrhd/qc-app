@@ -1,10 +1,11 @@
 // Tes penanda qc-state (murni).
 import { describe, expect, test } from 'bun:test';
 import { markerState, parseMarker } from './marker';
+import type { RouterMarker } from './types';
 
 const HASH = 'a'.repeat(64);
 const OTHER = 'b'.repeat(64);
-const valid = {
+const valid: RouterMarker = {
   v: 1,
   bundle: 3,
   routerHash: HASH,
