@@ -1,8 +1,14 @@
-// Runner inject bersama (diekstrak dari `runInjectRequest` di `ipc.ts`, perilaku mode tunggal TIDAK berubah): memuat bundel
-// aktif dari server, memeriksa apakah skripnya dapat dikirim, mengambil host key router bila skrip memakai {sshKey},
-// merencanakan skrip (`planInject`), menjalankan eksekutor SSH, dan memetakan hasilnya ke pesan aman. Dipakai mode
-// tunggal (lewat IPC, dengan `emitProgress`) dan mode Multi (lewat port engine, dengan `onProgress`). Semua teks progres
-// dan pesan hasil dibersihkan DI SINI (tanpa kontrol terminal, sandi disamarkan) sebelum keluar ke pemanggil mana pun.
+// Runner inject bersama (diekstrak dari `runInjectRequest` di `ipc.ts`): memuat bundel aktif dari server, memeriksa
+// apakah skripnya dapat dikirim, mengambil host key router bila skrip memakai {sshKey}, merencanakan skrip
+// (`planInject`), menjalankan eksekutor SSH, dan memetakan hasilnya ke pesan aman. Dipakai mode tunggal (lewat IPC,
+// dengan `emitProgress`) dan mode Multi (lewat port engine, dengan `onProgress`). Semua teks progres dan pesan hasil
+// dibersihkan DI SINI (tanpa kontrol terminal, sandi disamarkan) sebelum keluar ke pemanggil mana pun.
+//
+// Tahap `verifying` (butir 64, Task 16): SATU baca-ulang info perangkat setelah skrip SSH sukses, HANYA mode `single`
+// DAN hanya bila `deps.readDeviceInfo` disuntik. `index.ts` menyuntiknya ke runner mode tunggal (via `ipc.ts`) tetapi
+// TIDAK ke `multiRunner` mode Multi — jadi mesin Multi (`countrylock/src/multi/engine.ts`) tetap TIDAK TERSENTUH (N2)
+// tanpa perlu cabang `if (mode==='multi')` di tempat lain; dep yang hilang membuat perilaku sama persis dengan sebelum
+// Task 16 (regresi dijaga `inject-runner.test.ts`: suite lama tak diubah, hanya menambah tes baru yang menyuntik dep ini).
 
 import type { InjectProgressDto, InjectResult } from '@countrylock/bridge-contract';
 import { PlanError, planInject } from '@countrylock/inject-plan';
@@ -55,6 +61,12 @@ export function findProfile(bundle: LoadedBundle, driver: Brand, brandId?: strin
   return profile;
 }
 
+/** Hasil baca-ulang info perangkat (tahap `verifying`, butir 64): bentuknya sama dengan `device/info.ts`. */
+export interface VerifyDeviceInfoResult {
+  ok: boolean;
+  info?: { model: string; serial: string; country: string };
+}
+
 export interface InjectRunnerDeps {
   /** Bundel aktif (tak berubah selama satu inject: pergantian hanya saat tak sibuk); melempar `BundleError`. */
   ensureBundle(): LoadedBundle;
@@ -62,7 +74,21 @@ export interface InjectRunnerDeps {
   runInject(opts: InjectOptions): Promise<InjectOutcome>;
   /** Progres bertahap ke renderer (hanya mode tunggal; Multi memakai `onProgress` per panggilan). */
   emitProgress?(event: { id: string } & InjectProgressDto): void;
+  /**
+   * Baca-ulang info perangkat setelah skrip SSH sukses (tahap `verifying`, butir 64; mode `single` SAJA — Multi tidak
+   * disentuh, N2). Opsional: dep ini tidak pernah diteruskan ke runner mode Multi (`index.ts`), jadi hilangnya dep ini
+   * membuat perilaku tetap seperti sebelum Task 16 (tanpa tahap verifikasi). Menyambung LANGSUNG ke perangkat (alamat
+   * dan kredensial percobaan ini), bukan lewat router jump, walau profilnya `connectVia: 'Server'` untuk skrip.
+   */
+  readDeviceInfo?(
+    brand: Brand,
+    conn: { host: string; username: string; password: string },
+  ): Promise<VerifyDeviceInfoResult>;
 }
+
+/** Pesan tahap `verifying`; dipakai juga tes agar tak berbeda ketikan. BUKAN galat kredensial (`isCredentialFailure`). */
+export const VERIFYING_MESSAGE = 'Memverifikasi perangkat…';
+export const VERIFY_FAILED_MESSAGE = 'Perangkat tidak menjawab setelah skrip berjalan';
 
 export interface InjectRunInput {
   id: string;
@@ -157,12 +183,37 @@ export function createInjectRunner(deps: InjectRunnerDeps): InjectRunner {
             onProgress?.(message);
           },
         });
-        const stage = outcome.ok
-          ? 'completed'
-          : outcome.reason === 'cancelled'
-            ? 'cancelled'
-            : 'failed';
-        return { ok: outcome.ok, stage, message: outcomeMessage(outcome) };
+        if (!outcome.ok) {
+          const stage = outcome.reason === 'cancelled' ? 'cancelled' : 'failed';
+          return { ok: false, stage, message: outcomeMessage(outcome) };
+        }
+
+        const message = outcomeMessage(outcome);
+        // Tahap `verifying` (butir 64): SATU baca-ulang perangkat setelah skrip sukses, mode tunggal saja (deps tanpa
+        // ini untuk Multi — N2). Dibandingkan langsung ke perangkat (bukan lewat router jump) dengan kredensial
+        // percobaan ini, sama seperti `deviceReadInfo` IPC mode tunggal.
+        if (req.mode !== 'single' || !deps.readDeviceInfo) {
+          return { ok: true, stage: 'completed', message };
+        }
+        const verifyingMessage = sanitizeProgress(VERIFYING_MESSAGE, known);
+        deps.emitProgress?.({ id: req.id, stage: 'verifying', message: verifyingMessage });
+        onProgress?.(verifyingMessage);
+        const verify = await deps.readDeviceInfo(req.brand, {
+          host: req.target.ip,
+          username: req.target.username,
+          password: req.target.password,
+        });
+        if (verify.ok && verify.info && verify.info.model !== '' && verify.info.serial !== '') {
+          const info = verify.info;
+          deps.emitProgress?.({ id: req.id, stage: 'verifying', message: verifyingMessage, info });
+          onProgress?.(verifyingMessage);
+          return { ok: true, stage: 'completed', message, info };
+        }
+        // Baca-ulang gagal atau tak pernah mengisi model/serial: SN tidak pernah diketahui DI SINI (runner tidak tahu
+        // info pra-inject yang dipegang UI; pemanggil mode tunggal yang memutuskan "perlu dicek ulang" dari info
+        // pra-injectnya sendiri). TANPA `info` pada hasil ini, sesuai aturan "info terisi hanya bila SN benar-benar
+        // terbaca" (lihat rencana Task 16/Task 9).
+        return failed(VERIFY_FAILED_MESSAGE);
       } catch (error) {
         // Dibatalkan saat mengambil host key router: sama dengan pembatalan saat inject berjalan.
         if (signal.aborted && error instanceof HostKeyError) {

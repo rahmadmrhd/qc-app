@@ -1102,7 +1102,18 @@ describe('registerIpc', () => {
           target: { ip: '192.168.1.20', username: 'ubnt', password: 'Pa$$w"rd?' },
         }),
       );
-      expect(result).toEqual({ ok: true, stage: 'completed', message: 'Inject selesai' });
+      // Tahap `verifying` (butir 64): sukses skrip diikuti SATU baca-ulang info; mocknya di `setup()` selalu sukses.
+      expect(result).toEqual({
+        ok: true,
+        stage: 'completed',
+        message: 'Inject selesai',
+        info: { model: 'm', serial: 's', country: 'c' },
+      });
+      expect(deps.readDeviceInfo).toHaveBeenCalledWith('ubiquiti', {
+        host: '192.168.1.20',
+        username: 'ubnt',
+        password: 'Pa$$w"rd?',
+      });
       expect(deps.fetchHostKey).toHaveBeenCalledWith({
         host: '192.168.88.2',
         username: 'admin',
@@ -1115,8 +1126,9 @@ describe('registerIpc', () => {
       // plan.secrets (semua bentuk) + sandi mentah target dan server diteruskan ke eksekutor
       for (const form of secretForms('Pa$$w"rd?')) expect(captured?.secrets).toContain(form);
       expect(captured?.secrets).toContain(SERVER_PASSWORD);
-      // Progres ke renderer: tanpa ANSI/kontrol dan tanpa sandi (mentah maupun terescape)
-      expect(progress).toHaveLength(3);
+      // Progres ke renderer: sending/running/completed dari eksekutor, lalu DUA event `verifying` (tanpa lalu dengan
+      // info) dari tahap verifikasi (butir 64). Tanpa ANSI/kontrol dan tanpa sandi (mentah maupun terescape).
+      expect(progress).toHaveLength(5);
       for (const event of progress) {
         expect(event.id).toBe('run-1');
         expect(hasControlChars(event.message)).toBe(false);
@@ -1124,6 +1136,14 @@ describe('registerIpc', () => {
         expect(event.message).not.toContain('Srv#Pw!9');
       }
       expect(progress[1]?.message).toBe('**** dan ****');
+      expect(progress[3]).toMatchObject({ stage: 'verifying' });
+      expect(progress[3]?.info).toBeUndefined();
+      expect(progress[4]).toEqual({
+        id: 'run-1',
+        stage: 'verifying',
+        message: 'Memverifikasi perangkat…',
+        info: { model: 'm', serial: 's', country: 'c' },
+      });
       store.close();
     });
 

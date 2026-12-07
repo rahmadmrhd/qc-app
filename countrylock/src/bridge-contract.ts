@@ -125,11 +125,15 @@ export interface InjectResult {
   ok: boolean;
   stage: 'completed' | 'failed' | 'cancelled';
   message: string;
+  /** Model/serial/negara dari baca-ulang verifikasi (tahap `verifying`, mode tunggal saja); kosong bila tak pernah terbaca. */
+  info?: { model: string; serial: string; country: string };
 }
 
 export interface InjectProgressDto {
-  stage: 'connecting' | 'sending' | 'running' | 'completed' | 'failed' | 'cancelled';
+  stage: 'connecting' | 'sending' | 'running' | 'verifying' | 'completed' | 'failed' | 'cancelled';
   message: string;
+  /** Terisi mulai tahap `verifying` begitu baca-ulang berhasil (mode tunggal saja; butir 64). */
+  info?: { model: string; serial: string; country: string };
 }
 
 export type DeviceInfoResult =

@@ -192,6 +192,12 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
     fetchHostKey: deps.fetchHostKey,
     runInject: deps.runInject,
     emitProgress: deps.emitProgress,
+    // Tahap `verifying` (butir 64): HANYA jalur mode tunggal (lewat `ipc.ts`). `multiRunner` di `index.ts` tidak
+    // menerima dep ini, jadi mesin Multi tak tersentuh (N2).
+    readDeviceInfo: async (brand, conn) => {
+      const result = await deps.readDeviceInfo(brand, conn);
+      return result.ok ? { ok: true, info: result.info } : { ok: false };
+    },
   });
 
   // Bundel Country Lock dari server. `bundleGet` tak pernah melempar: tak ada bundel = `null` (halaman menawarkan sinkron).

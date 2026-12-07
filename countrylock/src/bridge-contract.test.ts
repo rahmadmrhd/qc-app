@@ -24,7 +24,9 @@ import {
   HostSchema,
   INJECT_PROGRESS_EVENT,
   InjectIdSchema,
+  type InjectProgressDto,
   InjectRequestSchema,
+  type InjectResult,
   MIN_BRIDGE_VERSION,
   MULTI_BRIDGE_VERSION,
   MULTI_CHANGE_EVENT,
@@ -835,6 +837,35 @@ describe('kanal credentials (jembatan v17)', () => {
         target: { ip: '10.0.0.2', username: 'admin', password: '' },
       }).success,
     ).toBe(true);
+  });
+});
+
+describe('tahap verifikasi (InjectProgressDto/InjectResult, butir 64, mode tunggal saja)', () => {
+  test('stage menerima "verifying"; info opsional model/serial/country terisi mulai tahap itu', () => {
+    const tanpaInfo: InjectProgressDto = {
+      stage: 'verifying',
+      message: 'Memverifikasi perangkat…',
+    };
+    expect(tanpaInfo.info).toBeUndefined();
+    const denganInfo: InjectProgressDto = {
+      stage: 'verifying',
+      message: 'Memverifikasi perangkat…',
+      info: { model: 'ERX', serial: 'SN123', country: 'ID' },
+    };
+    expect(denganInfo.info?.serial).toBe('SN123');
+    const hasil: InjectResult = {
+      ok: true,
+      stage: 'completed',
+      message: 'Inject selesai',
+      info: denganInfo.info,
+    };
+    expect(hasil.info?.model).toBe('ERX');
+    const gagal: InjectResult = {
+      ok: false,
+      stage: 'failed',
+      message: 'Perangkat tidak menjawab setelah skrip berjalan',
+    };
+    expect(gagal.info).toBeUndefined();
   });
 
   test('readRouterInfo tetap mewajibkan kredensial router', () => {
