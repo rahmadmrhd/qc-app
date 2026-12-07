@@ -24,6 +24,21 @@ interface RoundedRect {
 
 type Geometry = 'ok' | 'small' | 'short' | 'offscreen';
 
+/**
+ * Alasan luar yang memaksa penampil tersembunyi, di luar aturan yang sudah dihitung sendiri (overlay/blocked/geometri):
+ * `drag` = pembatas panel sedang diseret, `panel-overlay` = panel kontrol melayang terbuka (rentang non-`wide`),
+ * `web-off` = operator menyembunyikan Panel web (`showWeb === false`, menu Layout/palet/tombol mata editor). Semuanya
+ * disalurkan lewat `setVisible(false)`, BUKAN `close()`: halaman perangkat tetap hidup dan tidak dimuat ulang saat
+ * ditampilkan lagi (Review Focus 6/7).
+ */
+export type DeviceWebForcedHidden = 'drag' | 'panel-overlay' | 'web-off';
+
+const FORCED_HIDDEN_REASON: Record<DeviceWebForcedHidden, string> = {
+  drag: 'Penampil disembunyikan selagi ukuran panel diubah',
+  'panel-overlay': 'Penampil disembunyikan selama panel melayang terbuka',
+  'web-off': 'Panel web disembunyikan',
+};
+
 function measure(element: HTMLElement): RoundedRect {
   const rect = element.getBoundingClientRect();
   return {
@@ -64,6 +79,7 @@ export function DeviceWebPanel({
   fold,
   blocked,
   activeMac = null,
+  forcedHidden,
   onOpenInBrowser,
   onRetry,
 }: {
@@ -74,6 +90,8 @@ export function DeviceWebPanel({
   blocked: boolean;
   /** MAC perangkat Multi yang sedang dilihat (kosong bila mode tunggal). */
   activeMac?: string | null;
+  /** Alasan luar yang memaksa penampil tersembunyi (lihat `DeviceWebForcedHidden`); `undefined` = tak dipaksa. */
+  forcedHidden?: DeviceWebForcedHidden;
   /** Membuka perangkat di peramban sistem (jalur lama `multi.openWeb`); hanya ditawarkan bila ada MAC aktif. */
   onOpenInBrowser?: (mac: string) => void;
   /** "Coba lagi" saat pembukaan ditolak (belum ada tampilan untuk dimuat ulang); bawaan memuat ulang tampilan yang ada. */
@@ -95,16 +113,25 @@ export function DeviceWebPanel({
     ? 'Penampil ditunda selama inject berjalan'
     : overlay
       ? 'Penampil disembunyikan selama dialog terbuka'
-      : geometry === 'small'
-        ? 'Ruang terlalu kecil untuk penampil'
-        : geometry === 'short'
-          ? 'Jendela terlalu pendek untuk penampil'
-          : geometry === 'offscreen'
-            ? 'Gulir ke penampil agar terlihat'
-            : null;
+      : forcedHidden !== undefined
+        ? FORCED_HIDDEN_REASON[forcedHidden]
+        : geometry === 'small'
+          ? 'Ruang terlalu kecil untuk penampil'
+          : geometry === 'short'
+            ? 'Jendela terlalu pendek untuk penampil'
+            : geometry === 'offscreen'
+              ? 'Gulir ke penampil agar terlihat'
+              : null;
   const shouldShow = open && hiddenReason === null && !failed;
   // Kotak hanya dikirim saat tampilan memang boleh bergerak: tak ada gunanya (dan tak boleh) selama disembunyikan.
-  const canSend = device.supported && open && hasView && !failed && !blocked && !overlay;
+  const canSend =
+    device.supported &&
+    open &&
+    hasView &&
+    !failed &&
+    !blocked &&
+    !overlay &&
+    forcedHidden === undefined;
   const canSendRef = useRef(canSend);
   canSendRef.current = canSend;
 

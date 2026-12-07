@@ -42,12 +42,14 @@ function Harness({
   bridge,
   blocked = false,
   activeMac = null,
+  forcedHidden,
   onOpenInBrowser,
   onRetry,
 }: {
   bridge: FakeBridge;
   blocked?: boolean;
   activeMac?: string | null;
+  forcedHidden?: 'drag' | 'panel-overlay' | 'web-off';
   onOpenInBrowser?: (mac: string) => void;
   onRetry?: () => void;
 }) {
@@ -59,6 +61,7 @@ function Harness({
       fold={fold}
       blocked={blocked}
       activeMac={activeMac}
+      forcedHidden={forcedHidden}
       onOpenInBrowser={onOpenInBrowser}
       onRetry={onRetry}
     />
@@ -613,5 +616,61 @@ describe('batas atas dari --headroom-offset, jendela pendek (N2, N10)', () => {
     await openLoaded(bridge);
     expect(await screen.findByText('Gulir ke penampil agar terlihat')).toBeInTheDocument();
     expect(screen.queryByText('Jendela terlalu pendek untuk penampil')).toBeNull();
+  });
+});
+
+describe('forcedHidden: Panel web disembunyikan dari luar (Task 6)', () => {
+  test('web-off menyembunyikan tampilan lewat setVisible(false), bukan close', async () => {
+    const bridge = createFakeBridge();
+    const { rerender } = render(<Harness bridge={bridge} />);
+    await openLoaded(bridge);
+    await waitFor(() => expect(lastVisible(bridge)).toEqual({ name: 'setVisible', visible: true }));
+    rerender(<Harness bridge={bridge} forcedHidden="web-off" />);
+    await waitFor(() =>
+      expect(lastVisible(bridge)).toEqual({ name: 'setVisible', visible: false }),
+    );
+    expect(screen.getByText('Panel web disembunyikan')).toBeInTheDocument();
+    expect(bridge.deviceWebCalls.some((c) => c.name === 'close')).toBe(false);
+    // Tanpa kotak baru selagi dipaksa sembunyi.
+    const before = boundsCalls(bridge).length;
+    rect = { ...rect, x: 170 };
+    await act(async () => {
+      await sleep(80);
+    });
+    expect(boundsCalls(bridge)).toHaveLength(before);
+  });
+
+  test('kembali dari web-off memanggil setVisible(true) TANPA reload', async () => {
+    const bridge = createFakeBridge();
+    const { rerender } = render(<Harness bridge={bridge} forcedHidden="web-off" />);
+    await openLoaded(bridge);
+    await waitFor(() =>
+      expect(lastVisible(bridge)).toEqual({ name: 'setVisible', visible: false }),
+    );
+    rerender(<Harness bridge={bridge} />);
+    await waitFor(() => expect(lastVisible(bridge)).toEqual({ name: 'setVisible', visible: true }));
+    expect(bridge.deviceWebCalls.some((c) => c.name === 'reload')).toBe(false);
+  });
+
+  test('drag dan panel-overlay juga menyembunyikan dengan keterangannya sendiri', async () => {
+    const bridge = createFakeBridge();
+    const { rerender } = render(<Harness bridge={bridge} forcedHidden="drag" />);
+    await openLoaded(bridge);
+    expect(
+      await screen.findByText('Penampil disembunyikan selagi ukuran panel diubah'),
+    ).toBeInTheDocument();
+    rerender(<Harness bridge={bridge} forcedHidden="panel-overlay" />);
+    expect(
+      await screen.findByText('Penampil disembunyikan selama panel melayang terbuka'),
+    ).toBeInTheDocument();
+  });
+});
+
+describe('tanpa teks sertifikat di UI penampil', () => {
+  test('bilah alamat dan keterangan tidak pernah menyebut sertifikat/TLS', async () => {
+    const bridge = createFakeBridge();
+    render(<Harness bridge={bridge} forcedHidden="web-off" />);
+    await openLoaded(bridge);
+    expect(document.body.textContent).not.toMatch(/sertifikat|certificate|\bTLS\b/i);
   });
 });
