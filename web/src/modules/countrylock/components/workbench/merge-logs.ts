@@ -1,0 +1,41 @@
+// Menggabung log perangkat Multi menjadi satu daftar terurut waktu untuk tab "Log" panel bawah. Baris log yang
+// ditulis engine Multi selalu diawali `[HH:MM:SS]` (`countrylock/src/multi/engine.ts`, fungsi `clockText`); baris
+// tanpa awalan itu (seharusnya tak pernah terjadi, tapi fungsi ini TIDAK PERNAH melempar) mewarisi jam dari baris
+// sebelumnya pada perangkat yang sama.
+
+import type { MultiDeviceDto } from '@countrylock/multi/snapshot';
+
+export interface LogLine {
+  time: string;
+  /** Alamat perangkat (`ip`) asal baris. */
+  source: string;
+  text: string;
+}
+
+const TIME_PREFIX = /^\[(\d{2}:\d{2}:\d{2})\]\s?(.*)$/;
+
+/** `limit` memotong hasil ke N baris TERBARU (ekor), bukan N baris pertama. */
+export function mergeDeviceLogs(
+  devices: readonly Pick<MultiDeviceDto, 'ip' | 'log'>[],
+  limit?: number,
+): LogLine[] {
+  const lines: LogLine[] = [];
+  for (const device of devices) {
+    let lastTime = '00:00:00';
+    for (const raw of device.log) {
+      const match = TIME_PREFIX.exec(raw);
+      if (match) {
+        lastTime = match[1] ?? lastTime;
+        lines.push({ time: lastTime, source: device.ip, text: match[2] ?? '' });
+      } else {
+        lines.push({ time: lastTime, source: device.ip, text: raw });
+      }
+    }
+  }
+  // Stabil: baris berwaktu sama tetap urut sesuai kemunculan (per perangkat lalu antar perangkat).
+  lines.sort((a, b) => (a.time < b.time ? -1 : a.time > b.time ? 1 : 0));
+  if (limit !== undefined && limit >= 0 && lines.length > limit) {
+    return lines.slice(lines.length - limit);
+  }
+  return lines;
+}
