@@ -133,9 +133,9 @@ test('kunci lama qc.countrylock.workbench ({viewerOpen:false}) diabaikan dan tid
 
 test('withSizes menjepit ukuran, menamai Kustom, dan mengabaikan beda di bawah ambang', () => {
   const resized = withSizes(DEFAULT_LAYOUT, { panel: 9999, bottom: 10 });
-  expect(resized?.sizes).toEqual({ panel: 480, bottom: 90, multi: 0.42 });
+  expect(resized?.sizes).toEqual({ panel: 480, bottom: 90, multi: 0.58 });
   expect(resized?.preset).toBe('Kustom');
-  expect(withSizes(DEFAULT_LAYOUT, { panel: 300.4, multi: 0.421 })).toBeNull();
+  expect(withSizes(DEFAULT_LAYOUT, { panel: 300.4, multi: 0.581 })).toBeNull();
   expect(withSizes(DEFAULT_LAYOUT, {})).toBeNull();
 });
 
