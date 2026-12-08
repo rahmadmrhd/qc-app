@@ -578,9 +578,10 @@ function runApp(): void {
     });
     // Kolam kredensial tambahan: SATU untuk mesin Multi dan jalur Tunggal (jembatan v17). `onChange` ke renderer hanya
     // jumlah; `credentials.list`/`update` (Task 15) memuat sandi ASLI apa adanya (keputusan pemilik produk 2026-12-07).
-    // `busy`: "held" (Task 15) dihitung `multiHost.isActive()` (lihat dok interface itu, cakupan lebih luas dari
-    // `isInjecting()`) ATAU inject Tunggal berjalan; `multiHost`/`ipcHandle` dirujuk lewat closure (dideklarasikan
-    // di bawah, tapi hanya dipanggil setelah semuanya siap, sama seperti pola `ipcHandle` yang sudah ada).
+    // "Held" (Task 15) kini PER-ID (butir 71, lihat `credentials/pool.ts`): tanpa `busy` di sini — kolam menangkap
+    // sendiri id yang dipegang mesin Multi dari panggilan `store.count`/`store.prune`-nya, dan `ipc.ts` menandai id
+    // yang dicoba jalur Tunggal lewat `holdSingleAttempt`/`releaseSingleAttempt` (diteruskan ke `registerIpc` di
+    // bawah).
     const credentialPool = createCredentialPool({
       now: () => Date.now(),
       onChange: (status) => {
@@ -588,7 +589,6 @@ function runApp(): void {
           mainWindow.webContents.send(CREDENTIALS_CHANGE_EVENT, status);
         }
       },
-      busy: () => multiHost.isActive() || (ipcHandle?.isSingleInjecting() ?? false),
     });
     const multiHost = createMultiHost({
       ports: createMultiPorts({
@@ -746,6 +746,8 @@ function runApp(): void {
         list: async () => credentialPool.list(),
         update: async (id, cred) => credentialPool.update(id, cred),
         remove: async (id) => credentialPool.remove(id),
+        holdSingleAttempt: (id) => credentialPool.holdSingleAttempt(id),
+        releaseSingleAttempt: () => credentialPool.releaseSingleAttempt(),
       },
       network: networkService,
       router: routerService,

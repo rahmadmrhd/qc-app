@@ -53,8 +53,11 @@ export const BRIDGE_CHANNELS = {
   deviceWebSetBounds: 'qc:deviceweb:setBounds',
   deviceWebSetVisible: 'qc:deviceweb:setVisible',
   deviceWebStatus: 'qc:deviceweb:status',
-  // Antrean kredensial tambahan bersama (jembatan v17, `CREDENTIALS_BRIDGE_VERSION`). Sandi hanya masuk; yang keluar
-  // dari `credentialStatus` hanya jumlah, dan dari `credentialList` hanya `{id, username}` (TAK PERNAH password).
+  // Antrean kredensial tambahan bersama (jembatan v17, `CREDENTIALS_BRIDGE_VERSION`). `credentialStatus` hanya
+  // jumlah; `credentialList` mengembalikan `{id, username, password}` LENGKAP (keputusan pemilik produk
+  // 2026-12-07, butir 63: membalik rancangan awal "sandi tak pernah keluar dari proses utama" — lihat
+  // `docs/superpowers/specs/2026-12-07-country-lock-workbench-design.md` §5.10) agar panel kontrol dapat
+  // menampilkan dan menyunting sandi tersimpan apa adanya, bukan disamarkan.
   credentialAdd: 'qc:credentials:add',
   credentialStatus: 'qc:credentials:status',
   credentialList: 'qc:credentials:list',

@@ -8,7 +8,7 @@ import { bundleBlockerOf } from '@countrylock/bundle-hold';
 import { canInject } from '@countrylock/session-machine';
 import { normalizeSerial } from '@shared/serials';
 import { TriangleAlert } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { HeaderSlot } from '@/app/shell/header-slot';
 import { useRowSelection } from '@/components/data-table';
@@ -26,12 +26,19 @@ import {
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Label } from '@/components/ui/label';
+import { useSidebar } from '@/components/ui/sidebar';
 import { getSession, isAuthenticated } from '@/modules/auth/session';
 import { AUTO_INJECT_WARNING } from '../lib/auto-inject';
 import { bundleErrorMessage } from '../lib/bundle-messages';
 import { driversOf, firmwaresOf, profileChoices } from '../lib/bundle-profile';
 import { describeDataItemSync } from '../lib/data-item-sync';
-import { type BottomTab, DEFAULT_LAYOUT, SIZE_LIMITS } from '../lib/layout-prefs';
+import {
+  type BottomTab,
+  DEFAULT_LAYOUT,
+  type NamedPreset,
+  PRESETS,
+  SIZE_LIMITS,
+} from '../lib/layout-prefs';
 import { tipeOptionsFor } from '../lib/type-firmware';
 import { useCatalog } from '../use-catalog';
 import { useCountryLock } from '../use-country-lock';
@@ -50,7 +57,7 @@ import { BundleSyncDialog } from './bundle-sync-dialog';
 import { ConnectionCard } from './connection-card';
 import { CredentialDialog } from './credential-dialog';
 import { type DeviceWebForcedHidden, DeviceWebPanel } from './device-web-panel';
-import { MultiPanel } from './multi-panel';
+import { MultiPanel, multiRowOf } from './multi-panel';
 import { RecordDialog } from './record-dialog';
 import { UpdateAppButton } from './update-app-button';
 import { BottomPanel } from './workbench/bottom-panel';
@@ -93,6 +100,17 @@ function toneOfKind(kind: string): StatusTone {
   }
   if (kind === 'conflict' || kind === 'auth-failed') return 'destructive';
   return 'warning';
+}
+
+/** `useSidebar` melempar di luar `SidebarProvider` (tes halaman ini dirender tanpanya); pola sama dengan
+ *  `useOptionalSidebar` di `modules/guide/components/tour/tour-overlay.tsx`. */
+function useOptionalSidebar(): ReturnType<typeof useSidebar> | null {
+  try {
+    // biome-ignore lint/correctness/useHookAtTopLevel: useSidebar memanggil useContext tanpa syarat sebelum melempar; urutan hook tetap
+    return useSidebar();
+  } catch {
+    return null;
+  }
 }
 
 /** Halaman Country Lock mode tunggal/Multi; hanya dirender bila jembatan desktop tersedia. */
@@ -174,6 +192,19 @@ export function CountryLockPage({
 
   // --- Susunan ruang kerja, kredensial, dan rentang ------------------------------------------
   const layout = useWorkbenchLayout(isAuthenticated() ? getSession().email : null);
+  // Fix item 7 (putaran perbaikan review): `PRESETS[name].collapseAppSidebar` (Task 9 langkah 3) belum pernah
+  // diterapkan di mana pun — `layout.applyPreset` murni data, tak tahu apa pun soal sidebar aplikasi. Dibungkus di
+  // sini (satu-satunya titik yang menerapkan preset: menu Layout lewat `NavControls`, palet perintah lewat
+  // `commands`, dan pintasan `Ctrl+Alt+V` "Fokus penampil" yang baru, fix item 6) agar ketiganya otomatis melipat
+  // sidebar aplikasi ke rel saat preset itu menandainya, tanpa melacak tiap titik panggilan sendiri-sendiri.
+  const appSidebar = useOptionalSidebar();
+  const applyPreset = useCallback(
+    (name: NamedPreset) => {
+      layout.applyPreset(name);
+      if (PRESETS[name].collapseAppSidebar) appSidebar?.setOpen(false);
+    },
+    [layout, appSidebar],
+  );
   const [panelOpenMobile, setPanelOpenMobile] = useState(false);
   const [credentialsOpen, setCredentialsOpen] = useState(true);
   const [dragging, setDragging] = useState(false);
@@ -258,6 +289,10 @@ export function CountryLockPage({
       bottom: () => layout.setFlag('showBottom', !layout.prefs.showBottom),
       bottomMax: toggleBottomMax,
       panel: () => layout.setFlag('showPanel', !layout.prefs.showPanel),
+      // Fix item 6 (putaran perbaikan review): `Ctrl+Alt+V` sudah dikenali `shortcutAction` (-> 'focusViewer') tapi
+      // tanpa handler terdaftar di sini, jadi pintasan itu mati. Diisi dengan preset "Fokus penampil" (lewat
+      // `applyPreset` yang juga melipat sidebar aplikasi, fix item 7) — sama dengan menu Layout dan palet perintah.
+      focusViewer: () => applyPreset('Fokus penampil'),
       mode: () => handleModeChange(activeMode === 'single' ? 'multi' : 'single'),
       inject: () => {
         if (activeMode === 'single') actions.inject();
@@ -432,16 +467,18 @@ export function CountryLockPage({
   ) : null;
 
   // --- Editor (penampil/tabel) -----------------------------------------------------------------
+  // `showPanelButton`/`onShowPanel`/`onToggleWeb`: fix item 5 (putaran perbaikan review) — toolbar pindah ke
+  // `WorkbenchFrame` sendiri (baris permanen, butir 68), jadi dikirim ke sana, BUKAN lagi ke `EditorArea`.
   const showPanelButton = wide ? !layout.prefs.showPanel : !panelOpenMobile;
   const onShowPanel = () => (wide ? layout.setFlag('showPanel', true) : setPanelOpenMobile(true));
+  const onToggleWeb = () => layout.setFlag('showWeb', !layout.prefs.showWeb);
 
   const editor = (
     <EditorArea
       multi={activeMode === 'multi' && !small}
-      showPanelButton={showPanelButton}
-      onShowPanel={onShowPanel}
       showWeb={layout.prefs.showWeb}
-      onToggleWeb={() => layout.setFlag('showWeb', !layout.prefs.showWeb)}
+      multiRatio={layout.prefs.sizes.multi}
+      onMultiRatioChange={(ratio) => layout.setSizes({ multi: ratio })}
       selected={activeMode === 'multi' && !small ? multiParts?.selected : undefined}
       deviceTable={activeMode === 'multi' && !small ? multiParts?.deviceTable : undefined}
       web={viewerPanel}
@@ -467,10 +504,14 @@ export function CountryLockPage({
         onCancel={() => multi.actions.cancelAll()}
       />
     );
+  // Fix item 8 (putaran perbaikan review): spek §5.6 ("Log: ... Multi = log baris Multi yang sedang dipilih di
+  // tabel, BUKAN LAGI gabungan semua perangkat") — sebelumnya `mergeDeviceLogs(multi.snapshot?.devices ?? [])`
+  // menggabung SEMUA perangkat tanpa memandang baris yang dipilih. Diperbaiki ke log baris terpilih saja (atau
+  // kosong bila belum ada baris terpilih); `mergeDeviceLogs` tetap dipakai sebagai pengurai `[HH:MM:SS]` -> `LogLine`.
   const logLines =
     activeMode === 'single'
       ? log.map((text) => ({ time: '', source: deviceIp, text }))
-      : mergeDeviceLogs(multi.snapshot?.devices ?? []);
+      : mergeDeviceLogs(selectedMultiDevice ? [selectedMultiDevice] : []);
   const draftRows: DraftRow[] = draft.rows.map((row) => ({
     id: row.clientId,
     serial: row.serial,
@@ -493,6 +534,14 @@ export function CountryLockPage({
   const singleInDraft =
     state.serial !== '' &&
     draft.rows.some((row) => normalizeSerial(row.serial) === normalizeSerial(state.serial));
+  // Fix item 9 (putaran perbaikan review, investigasi Review Focus 5): `status` sebelumnya SELALU `''`, dan
+  // `country`/`credentialSource` tak pernah dikirim sama sekali — PADAHAL `MultiDeviceDto` (snapshot engine)
+  // SUDAH memuat ketiganya (`status`, `country`, `credentialSource`; lihat `countrylock/src/multi/snapshot.ts`).
+  // Bukan data yang hilang dari mesin, hanya tak diteruskan di titik ini. Diperbaiki: `status` memakai label yang
+  // SAMA dengan tabel (`multiRowOf`, termasuk catatan "belum tercatat di draft" dsb.), `country` dan
+  // `credentialSource` diteruskan langsung. Firmware dan "Aktivitas terakhir" TETAP "—": `MultiDeviceDto` memang
+  // tidak punya bidang firmware atau stempel waktu aktivitas sama sekali (bukan kelalaian pengkabelan, data itu
+  // tidak ada di snapshot engine Multi) — dilaporkan sebagai temuan, bukan diperbaiki di sini (N2: mesin tak disentuh).
   const dataRows =
     activeMode === 'single'
       ? deviceDataFromSingle(info, lastResult, deviceIp, singleInDraft)
@@ -502,8 +551,10 @@ export function CountryLockPage({
             ip: selectedMultiDevice.ip,
             model: selectedMultiDevice.model,
             serial: selectedMultiDevice.serial,
-            status: '',
+            status: multiRowOf(selectedMultiDevice, multi.unrecorded).status,
             credentialsExhausted: selectedMultiDevice.credentialsExhausted,
+            country: selectedMultiDevice.country,
+            credentialSource: selectedMultiDevice.credentialSource,
           })
         : [];
 
@@ -583,7 +634,9 @@ export function CountryLockPage({
     togglePanel: () => layout.setFlag('showPanel', !layout.prefs.showPanel),
     toggleBottom: () => layout.setFlag('showBottom', !layout.prefs.showBottom),
     toggleWeb: () => layout.setFlag('showWeb', !layout.prefs.showWeb),
-    applyPreset: layout.applyPreset,
+    // Fix item 7: lewat wrapper `applyPreset` (bukan `layout.applyPreset` mentah) agar preset "Fokus penampil" dari
+    // palet perintah juga melipat sidebar aplikasi.
+    applyPreset,
     syncBundle: () => actions.syncBundle(),
     syncCatalog: () => void catalog.refresh(),
     recheckNetwork: () => void network.check(),
@@ -598,7 +651,10 @@ export function CountryLockPage({
           onModeChange={handleModeChange}
           modeLocked={modeLocked}
           lockedMessage={LOCKED_MESSAGE}
-          layout={layout}
+          // Fix item 7: `NavControls` memanggil `layout.applyPreset(...)` sendiri (menu Layout); menimpa dengan
+          // wrapper di sini agar "Fokus penampil" dari menu itu juga melipat sidebar aplikasi, tanpa mengubah
+          // `NavControls` sendiri.
+          layout={{ ...layout, applyPreset }}
           range={range}
           onOpenPalette={() => setPaletteOpen(true)}
           onSaveLayout={() => toast.success('Susunan ruang kerja tersimpan.')}
@@ -651,6 +707,9 @@ export function CountryLockPage({
             editorLeft={editorLeft}
             onDraggingChange={setDragging}
             range={range}
+            showPanelButton={showPanelButton}
+            onShowPanel={onShowPanel}
+            onToggleWeb={onToggleWeb}
           />
         )}
       </div>

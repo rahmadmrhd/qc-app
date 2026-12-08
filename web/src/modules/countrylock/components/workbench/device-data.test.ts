@@ -79,6 +79,36 @@ test('deviceDataFromMulti: credentialsExhausted=true menandai sumber kredensial 
   expect(rowValue(rows, 'Sumber kredensial')).toBe('Ditolak');
 });
 
+// Fix item 9 (putaran perbaikan review): `country`/`credentialSource` ADA di `MultiDeviceDto` snapshot engine
+// Multi, hanya tak diteruskan sebelumnya — pemanggil sekarang meneruskannya bila tersedia.
+test('deviceDataFromMulti: country dan credentialSource diteruskan bila diberikan (fix item 9)', () => {
+  const rows = deviceDataFromMulti({
+    mac: 'AA:BB',
+    ip: '192.168.1.50',
+    model: 'M',
+    serial: 'S',
+    status: 'Siap',
+    credentialsExhausted: false,
+    country: 'ID',
+    credentialSource: 'Antrian #1',
+  });
+  expect(rowValue(rows, 'Negara')).toBe('ID');
+  expect(rowValue(rows, 'Sumber kredensial')).toBe('Antrian #1');
+});
+
+test('deviceDataFromMulti: credentialsExhausted=true menang atas credentialSource diberikan (tetap "Ditolak")', () => {
+  const rows = deviceDataFromMulti({
+    mac: 'AA:BB',
+    ip: '192.168.1.50',
+    model: 'M',
+    serial: 'S',
+    status: 'Gagal',
+    credentialsExhausted: true,
+    credentialSource: 'Antrian #1',
+  });
+  expect(rowValue(rows, 'Sumber kredensial')).toBe('Ditolak');
+});
+
 test('deviceDataFromSingle: belum pernah terbaca (info null, last null) → semua "—"', () => {
   const rows = deviceDataFromSingle(null, null, '', false);
   expect(rowValue(rows, 'Model')).toBe('—');

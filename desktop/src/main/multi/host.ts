@@ -80,14 +80,6 @@ export interface MultiHost {
    */
   isInjecting(): boolean;
   /**
-   * Batch Multi berjalan (perangkat APA PUN, termasuk yang baru `Menunggu`/memeriksa ping/membaca info sebelum
-   * diantrekan) ATAU sesi yang dibatalkan masih ditutup. Lebih luas dari `isInjecting()` (yang hanya menghitung
-   * `injecting`/`queued`): dipakai "held" kolam kredensial (Task 15) karena perangkat yang belum diantrekan sudah
-   * memegang `credentialId`-nya (`DeviceRecord.credentialId`, tak diekspos ke snapshot) — mengubah/menghapus entri
-   * itu akan diam-diam memindahkan perangkat ke sandi lain, melanggar aturan "ID tetap" kolam.
-   */
-  isActive(): boolean;
-  /**
    * Sasaran penampil web untuk satu perangkat: IP dari snapshot dan Merk batch yang berjalan, atau `null` bila MAC tak ada
    * di snapshot atau belum ada batch. Dipakai penampil (device-web/target.ts) dan `openWeb`.
    */
@@ -289,9 +281,6 @@ export function createMultiHost(deps: MultiHostDeps): MultiHost {
     isRunning: () => engine.snapshot().running,
     // Termasuk sesi SSH inject yang dibatalkan tetapi belum tertutup (`engine.isBusy`).
     isInjecting: () => engine.isBusy() || busy(engine.snapshot()),
-    // "held" kredensial (Task 15): batch berjalan (perangkat apa pun, termasuk Menunggu/Ping/FetchingInfo) ATAU
-    // draining. `isInjecting()` saja tidak cukup (lihat dok interface).
-    isActive: () => engine.snapshot().running || engine.isBusy() || busy(engine.snapshot()),
     webTarget,
     isDeviceInjecting: (mac) =>
       engine.snapshot().devices.some((d) => d.mac === mac && d.status === 'injecting'),

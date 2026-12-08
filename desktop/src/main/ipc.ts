@@ -79,7 +79,10 @@ export interface IpcDeps {
    * menolak dicoba ulang dan jumlahnya terpancar); `candidates`/`touch` dipakai jalur Tunggal tanpa kredensial dari
    * renderer. `list`/`update`/`remove` (Task 15) MEMUAT sandi ASLI apa adanya ke/dari renderer (keputusan pemilik
    * produk 2026-12-07: kolam ini bukan rahasia akun, operator boleh melihat dan menyunting sandi router/perangkat
-   * tersimpan) — `ipc.ts` hanya meneruskan, keputusan "held" (dipegang, ditolak ubah/hapus) ada di sisi deps nyata.
+   * tersimpan) — `ipc.ts` hanya meneruskan, keputusan "held" (dipegang, ditolak ubah/hapus) PER-ID (butir 71) ada
+   * di sisi deps nyata (`desktop/src/main/credentials/pool.ts`). `holdSingleAttempt`/`releaseSingleAttempt`
+   * (butir 71) ditandai di sekeliling SETIAP percobaan kredensial jalur Tunggal (satu per waktu, berurutan) di
+   * `runInjectRequest` di bawah.
    */
   credentials: {
     add(cred: { username: string; password: string }): void;
@@ -89,6 +92,8 @@ export interface IpcDeps {
     list(): Promise<CredentialListDto[]>;
     update(id: number, cred: { username: string; password: string }): Promise<boolean>;
     remove(id: number): Promise<boolean>;
+    holdSingleAttempt(id: number): void;
+    releaseSingleAttempt(): void;
   };
   /**
    * Layanan jaringan komputer (jembatan v14). `heldReason()` juga menjadi gerbang `injectRun`: keadaannya hidup di proses
@@ -552,6 +557,9 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
             ...(req.brandId === undefined ? {} : { brandId: req.brandId }),
             firmwareCode: req.firmwareCode,
             target: { ip, username: cred.username, password: cred.password },
+            // Butir 70: bacaan SEBELUM skrip dijalankan (dikirim renderer, `req.knownInfo`), dipakai tahap
+            // `verifying` langsung tanpa menunggu bacaan baru pasca-skrip.
+            ...(req.knownInfo === undefined ? {} : { knownInfo: req.knownInfo }),
           },
           controller.signal,
         );
@@ -567,7 +575,16 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
         if (controller.signal.aborted) {
           return { ok: false, stage: 'cancelled', message: REASON_MESSAGES.cancelled };
         }
-        const result = await run(attempt);
+        // Butir 71: HANYA entri yang sedang dicoba saat ini ditolak ubah/hapus di kolam — bukan seluruh
+        // antrean selama Tunggal berjalan. Satu percobaan per waktu (berurutan), jadi `finally` di sini
+        // selalu melepasnya sebelum percobaan berikutnya ditandai.
+        deps.credentials.holdSingleAttempt(attempt.id);
+        let result: InjectResult;
+        try {
+          result = await run(attempt);
+        } finally {
+          deps.credentials.releaseSingleAttempt();
+        }
         last = result;
         if (result.ok || !isCredentialFailure(result.message)) {
           deps.credentials.touch(attempt.id);

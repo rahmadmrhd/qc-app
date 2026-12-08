@@ -652,6 +652,19 @@ describe('forcedHidden: Panel web disembunyikan dari luar (Task 6)', () => {
     expect(bridge.deviceWebCalls.some((c) => c.name === 'reload')).toBe(false);
   });
 
+  // Fix item 3 (putaran perbaikan review): `WorkbenchFrame` dapat MELEPAS region `wb-editor` seluruhnya (Tunggal,
+  // eye button toolbar -> `showWeb=false`) dalam satu commit, jadi `DeviceWebPanel` UNMOUNT langsung tanpa pernah
+  // merender ulang dengan `forcedHidden='web-off'` baru (lihat tes lain di atas yang hanya `rerender`, bukan
+  // unmount). Tanpa efek unmount khusus, `setVisible(false)` tak pernah terpanggil lewat jalur itu.
+  test('dilepas (unmount) selagi tampil: setVisible(false) terpanggil terakhir, apa pun sebabnya (fix item 3)', async () => {
+    const bridge = createFakeBridge();
+    const { unmount } = render(<Harness bridge={bridge} />);
+    await openLoaded(bridge);
+    await waitFor(() => expect(lastVisible(bridge)).toEqual({ name: 'setVisible', visible: true }));
+    unmount();
+    expect(lastVisible(bridge)).toEqual({ name: 'setVisible', visible: false });
+  });
+
   test('drag dan panel-overlay juga menyembunyikan dengan keterangannya sendiri', async () => {
     const bridge = createFakeBridge();
     const { rerender } = render(<Harness bridge={bridge} forcedHidden="drag" />);

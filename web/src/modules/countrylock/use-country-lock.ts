@@ -636,6 +636,10 @@ export function useCountryLock(
         target: credentialQueue.supported
           ? { ip: host }
           : { ip: host, username: credentials.username, password: credentials.password },
+        // Butir 70: bacaan SEBELUM skrip dijalankan (sudah terbaca/ditampilkan sebelum tombol Inject ditekan) —
+        // proses utama memakainya LANGSUNG untuk tahap `verifying`, tanpa menunggu bacaan baru pasca-skrip (skrip
+        // inject rutin diakhiri reboot perangkat sehingga bacaan baru nyaris selalu time-out).
+        knownInfo: { model: device.model, serial: device.serial, country: device.country },
       });
     } catch (error) {
       result = {

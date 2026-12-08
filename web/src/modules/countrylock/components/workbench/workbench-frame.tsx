@@ -4,15 +4,71 @@
 // Isi daerah disuplai halaman; kerangka tidak tahu apa pun soal inject, penampil, atau jembatan.
 
 import { cn } from 'cn';
+import { Eye, EyeOff, PanelLeftOpen } from 'lucide-react';
 import { type ReactNode, type RefObject, useEffect, useRef, useState } from 'react';
 import type { LayoutChangedMeta, PanelImperativeHandle } from 'react-resizable-panels';
+import { Button } from '@/components/ui/button';
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from '@/components/ui/resizable';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { DEFAULT_LAYOUT, SIZE_LIMITS } from '../../lib/layout-prefs';
 import type { useWorkbenchLayout } from '../../use-workbench-layout';
 import { useWorkbenchRange, type WorkbenchRange } from './use-workbench-range';
 
 /** Tinggi maksimal panel bawah pada rentang `small` (px). */
 const BOTTOM_SMALL_MAX = 150;
+
+/** Tombol ikon bertooltip, nama aksesibel mengikuti `showWeb`. */
+function ToggleWebButton({ showWeb, onToggleWeb }: { showWeb: boolean; onToggleWeb: () => void }) {
+  const label = showWeb ? 'Sembunyikan panel web' : 'Tampilkan panel web';
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <Button
+          type="button"
+          size="icon-sm"
+          variant={showWeb ? 'soft' : 'ghost'}
+          color="secondary"
+          aria-pressed={showWeb}
+          aria-label={label}
+          onClick={onToggleWeb}
+        >
+          {showWeb ? <Eye aria-hidden /> : <EyeOff aria-hidden />}
+        </Button>
+      </TooltipTrigger>
+      <TooltipContent>{label}</TooltipContent>
+    </Tooltip>
+  );
+}
+
+/**
+ * Toolbar tipis PERMANEN kolom tengah (butir 68, fix item 5 putaran perbaikan review): dirender di luar region
+ * editor yang dapat dilipat seluruhnya (Tunggal, `showWeb=false`), jadi "Tampilkan panel kontrol" dan tombol mata
+ * selalu dapat diklik untuk mengembalikan panel yang terlipat, apa pun kombinasi `showWeb`/`showBottom` saat ini.
+ */
+function CenterToolbar(p: {
+  showPanelButton: boolean;
+  onShowPanel(): void;
+  showWeb: boolean;
+  onToggleWeb(): void;
+}) {
+  return (
+    <div
+      role="toolbar"
+      aria-label="Editor"
+      data-slot="workbench-editor-toolbar"
+      className="flex shrink-0 items-center gap-2 border-b bg-muted/40 px-2 py-1"
+    >
+      {p.showPanelButton ? (
+        <Button type="button" size="sm" variant="outline" color="secondary" onClick={p.onShowPanel}>
+          <PanelLeftOpen aria-hidden />
+          Tampilkan panel kontrol
+        </Button>
+      ) : null}
+      <span className="flex-1" />
+      <ToggleWebButton showWeb={p.showWeb} onToggleWeb={p.onToggleWeb} />
+    </div>
+  );
+}
 
 export interface WorkbenchFrameProps {
   layout: ReturnType<typeof useWorkbenchLayout>;
@@ -34,14 +90,24 @@ export interface WorkbenchFrameProps {
   /** Dirender menggantikan editor+panel bawah pada Tunggal saat `showWeb` dan `showBottom` sama-sama `false`. */
   editorEmpty?: ReactNode;
   /**
-   * Hanya dipakai pada rentang `small` + `multi`: isi tab "Perangkat" (tabel perangkat) di samping `editor`
-   * ("Penampil"). Pada rentang lain halaman memasang tabel di dalam `editor` sendiri dan tidak mengirim ini.
+   * Hanya dipakai pada rentang `small` + `multi` DAN `showWeb=true`: isi tab "Perangkat" (tabel perangkat) di
+   * samping `editor` ("Penampil"). Bila `showWeb=false`, tab "Penampil" tak dirender sama sekali (fix item 4,
+   * spek §5.8) dan `editorLeft` mengisi 100% sendirian, tanpa tablist. Pada rentang lain halaman memasang tabel
+   * di dalam `editor` sendiri dan tidak mengirim ini.
    */
   editorLeft?: ReactNode;
   /** `true` selama pembatas diseret; halaman memakainya untuk menyembunyikan penampil (tampilan asli menelan tetikus). */
   onDraggingChange(dragging: boolean): void;
   /** Menimpa rentang hasil ukur (tes dan halaman yang sudah mengukurnya). */
   range?: WorkbenchRange;
+  /**
+   * Toolbar permanen kolom tengah (fix item 5, butir 68): "Tampilkan panel kontrol" muncul bila panel kontrol
+   * sedang tersembunyi/terlipat (rentang wide ATAU melayang tertutup — halaman yang menghitungnya).
+   */
+  showPanelButton: boolean;
+  onShowPanel(): void;
+  /** Jalur toggle `showWeb` dari toolbar (selain menu Layout dan palet perintah). */
+  onToggleWeb(): void;
 }
 
 /**
@@ -148,43 +214,51 @@ export function WorkbenchFrame(p: WorkbenchFrameProps) {
     layout.setSizes({ bottom: DEFAULT_LAYOUT.sizes.bottom });
   };
 
-  // Rentang small + Multi: tabel perangkat dan penampil bergantian sebagai tab; keduanya tetap terpasang.
+  // Rentang small + Multi: tabel perangkat dan penampil bergantian sebagai tab; keduanya tetap terpasang. Fix item 4
+  // (spek §5.8): bila panel web disembunyikan (`showWeb=false`), tab "Penampil" tak dirender sama sekali — tanpa
+  // tablist, `editorLeft` (tabel) mengisi 100% sendirian, sama dengan Multi di rentang lebih luas.
   const editorArea =
     small && p.multi && p.editorLeft !== undefined ? (
-      <div className="flex h-full min-h-0 flex-col">
-        <div
-          role="tablist"
-          aria-label="Isi editor"
-          className="flex shrink-0 border-b bg-muted/40 text-sm"
-        >
-          {(
-            [
-              ['perangkat', 'Perangkat'],
-              ['penampil', 'Penampil'],
-            ] as const
-          ).map(([id, label]) => (
-            <button
-              key={id}
-              type="button"
-              role="tab"
-              aria-selected={smallTab === id}
-              onClick={() => setSmallTab(id)}
-              className={cn(
-                'border-b-2 px-3 py-1.5',
-                smallTab === id
-                  ? 'border-primary font-medium text-foreground'
-                  : 'border-transparent text-muted-foreground hover:text-foreground',
-              )}
-            >
-              {label}
-            </button>
-          ))}
+      p.showWeb ? (
+        <div className="flex h-full min-h-0 flex-col">
+          <div
+            role="tablist"
+            aria-label="Isi editor"
+            className="flex shrink-0 border-b bg-muted/40 text-sm"
+          >
+            {(
+              [
+                ['perangkat', 'Perangkat'],
+                ['penampil', 'Penampil'],
+              ] as const
+            ).map(([id, label]) => (
+              <button
+                key={id}
+                type="button"
+                role="tab"
+                aria-selected={smallTab === id}
+                onClick={() => setSmallTab(id)}
+                className={cn(
+                  'border-b-2 px-3 py-1.5',
+                  smallTab === id
+                    ? 'border-primary font-medium text-foreground'
+                    : 'border-transparent text-muted-foreground hover:text-foreground',
+                )}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          <div className={cn('min-h-0 flex-1 overflow-auto', smallTab !== 'perangkat' && 'hidden')}>
+            {p.editorLeft}
+          </div>
+          <div className={cn('min-h-0 flex-1', smallTab !== 'penampil' && 'hidden')}>
+            {p.editor}
+          </div>
         </div>
-        <div className={cn('min-h-0 flex-1 overflow-auto', smallTab !== 'perangkat' && 'hidden')}>
-          {p.editorLeft}
-        </div>
-        <div className={cn('min-h-0 flex-1', smallTab !== 'penampil' && 'hidden')}>{p.editor}</div>
-      </div>
+      ) : (
+        <div className="h-full min-h-0 flex-1 overflow-auto">{p.editorLeft}</div>
+      )
     ) : (
       p.editor
     );
@@ -270,8 +344,19 @@ export function WorkbenchFrame(p: WorkbenchFrameProps) {
             </>
           ) : null}
           <ResizablePanel id="wb-center" minSize={0}>
-            <div data-slot="workbench-center" className="relative h-full min-h-0 min-w-0">
-              {center}
+            <div
+              data-slot="workbench-center"
+              className="relative flex h-full min-h-0 min-w-0 flex-col"
+            >
+              {/* Baris permanen (fix item 5, butir 68): DI LUAR `center` (yang dapat melipat seluruhnya saat
+                  Tunggal + `showWeb=false`), jadi tombolnya selalu ada untuk mengembalikan panel yang terlipat. */}
+              <CenterToolbar
+                showPanelButton={p.showPanelButton}
+                onShowPanel={p.onShowPanel}
+                showWeb={p.showWeb}
+                onToggleWeb={p.onToggleWeb}
+              />
+              <div className="relative min-h-0 flex-1">{center}</div>
             </div>
           </ResizablePanel>
         </ResizablePanelGroup>

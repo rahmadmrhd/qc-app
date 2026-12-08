@@ -31,6 +31,11 @@ function frame(patch: Partial<WorkbenchFrameProps> = {}) {
     showWeb: true,
     onDraggingChange: vi.fn(),
     range: 'wide',
+    // Fix item 5 (putaran perbaikan review): toolbar permanen kini milik `WorkbenchFrame` sendiri, bukan lagi
+    // `EditorArea` (lihat `editor-area.tsx`).
+    showPanelButton: false,
+    onShowPanel: vi.fn(),
+    onToggleWeb: vi.fn(),
     ...patch,
   };
   return { props, ...render(<WorkbenchFrame {...props} />) };
@@ -192,4 +197,86 @@ test('klik dua kali pembatas mengembalikan ukuran bawaan ke layout', () => {
   expect(props.layout.setSizes).toHaveBeenCalledWith({ panel: 300 });
   fireEvent.doubleClick(screen.getByRole('separator', { name: 'Ubah tinggi panel bawah' }));
   expect(props.layout.setSizes).toHaveBeenCalledWith({ bottom: 230 });
+});
+
+// Fix item 5 (putaran perbaikan review, butir 68): toolbar permanen kolom tengah kini milik `WorkbenchFrame`
+// sendiri (bukan `EditorArea`), DI LUAR region editor yang dapat terlipat seluruhnya, sehingga tombol "Tampilkan
+// panel kontrol" dan tombol mata selalu ada untuk mengembalikan panel yang terlipat.
+test('toolbar permanen SELALU dirender, termasuk saat showWeb DAN showBottom sama-sama false (editorEmpty tampil)', () => {
+  frame({
+    showWeb: false,
+    layout: layoutOf({ showBottom: false }),
+    editorEmpty: <div>Semua panel tersembunyi</div>,
+    showPanelButton: true,
+  });
+  expect(screen.getByText('Semua panel tersembunyi')).toBeInTheDocument();
+  const toolbar = screen.getByRole('toolbar', { name: 'Editor' });
+  expect(
+    within(toolbar).getByRole('button', { name: 'Tampilkan panel kontrol' }),
+  ).toBeInTheDocument();
+  expect(within(toolbar).getByRole('button', { name: /panel web/i })).toBeInTheDocument();
+});
+
+test('toolbar permanen tetap ada saat showWeb=false pada Tunggal (region editor terlipat, hanya panel bawah tersisa)', () => {
+  frame({ showWeb: false });
+  expect(slot('workbench-editor')).toBeNull();
+  expect(screen.getByRole('toolbar', { name: 'Editor' })).toBeInTheDocument();
+});
+
+test('klik tombol mata toolbar memanggil onToggleWeb', async () => {
+  const { props } = frame();
+  await userEvent.click(screen.getByRole('button', { name: 'Sembunyikan panel web' }));
+  expect(props.onToggleWeb).toHaveBeenCalledOnce();
+});
+
+test('showPanelButton=true merender "Tampilkan panel kontrol"; klik memanggil onShowPanel', async () => {
+  const { props } = frame({ showPanelButton: true });
+  const button = screen.getByRole('button', { name: 'Tampilkan panel kontrol' });
+  expect(button).toBeInTheDocument();
+  await userEvent.click(button);
+  expect(props.onShowPanel).toHaveBeenCalledOnce();
+});
+
+test('showPanelButton=false tidak merender "Tampilkan panel kontrol"', () => {
+  frame({ showPanelButton: false });
+  expect(screen.queryByText('Tampilkan panel kontrol')).not.toBeInTheDocument();
+});
+
+test('showWeb=true: tombol mata aria-pressed="true" dan judul "Sembunyikan panel web"', () => {
+  frame({ showWeb: true });
+  const button = screen.getByRole('button', { name: 'Sembunyikan panel web' });
+  expect(button).toHaveAttribute('aria-pressed', 'true');
+});
+
+test('showWeb=false: tombol mata aria-pressed="false" dan judul "Tampilkan panel web"', () => {
+  frame({ showWeb: false });
+  const button = screen.getByRole('button', { name: 'Tampilkan panel web' });
+  expect(button).toHaveAttribute('aria-pressed', 'false');
+});
+
+// Fix item 4 (spek §5.8): rentang small + Multi + showWeb=false — tanpa tablist, tanpa tab "Penampil" sama sekali,
+// `editorLeft` (tabel) mengisi sendirian.
+test('rentang small + multi + showWeb=false: tanpa tablist dan tanpa tab "Penampil", editorLeft mengisi sendirian', () => {
+  frame({
+    range: 'small',
+    multi: true,
+    showWeb: false,
+    editorLeft: <div>tabel perangkat</div>,
+  });
+  expect(screen.queryByRole('tablist', { name: 'Isi editor' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('tab', { name: 'Penampil' })).not.toBeInTheDocument();
+  expect(screen.getByText('tabel perangkat')).toBeInTheDocument();
+  // Region editor tetap ada (Multi tidak melipat seluruhnya di WorkbenchFrame, lihat tes lain di atas).
+  expect(slot('workbench-editor')).not.toBeNull();
+});
+
+test('rentang small + multi + showWeb=true (bawaan): tablist Perangkat|Penampil tetap ada seperti sebelumnya', () => {
+  frame({
+    range: 'small',
+    multi: true,
+    showWeb: true,
+    editorLeft: <div>tabel perangkat</div>,
+  });
+  expect(screen.getByRole('tablist', { name: 'Isi editor' })).toBeInTheDocument();
+  expect(screen.getByRole('tab', { name: 'Penampil' })).toBeInTheDocument();
 });

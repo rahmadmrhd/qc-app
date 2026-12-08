@@ -8,6 +8,20 @@
 // Penyapuan entri kedaluwarsa (30 menit sejak terakhir dipakai) dikerjakan mesin Multi (loop pembersihannya hidup selama
 // kolam berisi, juga saat batch tak berjalan). Jalur Tunggal tidak pernah memakai entri yang sudah lewat masa (`candidates`
 // menyaringnya) dan tidak menghapus apa pun, jadi tak ada pembuangan di bawah kaki mesin Multi (pegangan perangkatnya).
+//
+// "Held" PER-ID (butir 71, klarifikasi 2026-12-08; MENGGANTIKAN judgment call kasar Task 15 di atas): HANYA entri
+// kredensial yang SEDANG DIPEGANG perangkat yang sedang diproses saat itu ditolak ubah/hapus; entri lain di kolam
+// (termasuk saat ADA batch Multi berjalan) tetap bisa diubah/dihapus kapan pun. Dua sumber "held", TANPA menyentuh
+// `countrylock/src/multi/engine.ts` (N2 tetap berlaku):
+// 1. Mesin Multi: `engine.ts` SUDAH mengirim himpunan id yang benar-benar dipegangnya sendiri (`heldIds()` internal)
+//    ke `store.count({held})` (tiap `snapshot()`, sering selama batch berjalan) dan `store.prune(held)` (tiap
+//    `CREDENTIAL_SWEEP_MS` = 60 dtk, BAHKAN saat tak ada batch — lihat paragraf di atas). `store` di sini
+//    MENANGKAP `held` dari kedua panggilan itu (`lastMultiHeld`) alih-alih menghitungnya sendiri: tanpa perlu
+//    akses baru ke `engine.ts`, hanya basi paling lama ~60 dtk setelah batch berhenti (dapat diterima; jauh lebih
+//    akurat daripada "SEMUA id selama ADA batch Multi apa pun").
+// 2. Jalur Tunggal: `ipc.ts` memanggil `holdSingleAttempt(id)`/`releaseSingleAttempt()` di sekeliling SETIAP
+//    percobaan kredensial (satu per waktu, berurutan — bukan paralel), jadi tepat satu id (atau tak ada) yang
+//    dipegang pada satu waktu.
 
 import {
   type CredentialStore,
@@ -26,13 +40,6 @@ export interface CredentialPoolDeps {
   now(): number;
   /** Dipanggil bila jumlah entri berlaku berubah; hanya jumlah, tanpa sandi. */
   onChange?(status: { count: number }): void;
-  /**
-   * Ada perangkat APA PUN yang memegang kredensial antrean saat ini (batch Multi berjalan — perangkat Menunggu/Ping/
-   * FetchingInfo sudah memegang `credentialId`-nya walau belum diantrekan/inject — ATAU inject Tunggal berjalan).
-   * Dipakai "held" oleh `update`/`remove` (Task 15): tanpa ini SEMUA entri diperlakukan tak dipegang (kosong), cocok
-   * untuk tes yang tak peduli penjagaan ini. Bawaan: `() => false`.
-   */
-  busy?(): boolean;
 }
 
 export interface CredentialPool {
@@ -50,17 +57,29 @@ export interface CredentialPool {
    */
   list(): CredentialAttempt[];
   /**
-   * Mengganti username/password entri ber-`id` (Task 15). `false` bila `id` tak ada, sedang dipegang (`deps.busy()`),
-   * atau `c` kosong. Sandi ASLI dari renderer apa adanya.
+   * Mengganti username/password entri ber-`id` (Task 15). `false` bila `id` tak ada, sedang dipegang PER-ID (butir
+   * 71: oleh mesin Multi atau percobaan Tunggal yang berjalan), atau `c` kosong. Sandi ASLI dari renderer apa adanya.
    */
   update(id: number, c: { username: string; password: string }): boolean;
-  /** Membuang entri ber-`id` (Task 15). `false` bila `id` tak ada atau sedang dipegang (`deps.busy()`). */
+  /** Membuang entri ber-`id` (Task 15). `false` bila `id` tak ada atau sedang dipegang PER-ID (butir 71). */
   remove(id: number): boolean;
+  /**
+   * Jalur Tunggal (butir 71): tandai `id` sedang dicoba — ditolak ubah/hapus sampai `releaseSingleAttempt()`.
+   * Panggilan berikutnya menggantikan `id` yang ditandai sebelumnya (satu percobaan per waktu, berurutan).
+   */
+  holdSingleAttempt(id: number): void;
+  /** Lepas penandaan `holdSingleAttempt` (dipanggil `finally` tiap percobaan, bukan di akhir seluruh permintaan). */
+  releaseSingleAttempt(): void;
 }
 
 export function createCredentialPool(deps: CredentialPoolDeps): CredentialPool {
   const inner = createCredentialStore(deps.now);
   let lastCount = 0;
+  // Himpunan id TERAKHIR yang dikirim mesin Multi sendiri ke `store.count`/`store.prune` (lihat komentar atas
+  // berkas ini, butir 71) — ditangkap, bukan dihitung ulang, agar `engine.ts` tak tersentuh (N2).
+  let lastMultiHeld: ReadonlySet<number> = new Set();
+  // Id yang sedang dicoba jalur Tunggal (butir 71); `null` = tak ada percobaan berjalan.
+  let singleAttemptId: number | null = null;
 
   // `force`: panggil `onChange` walau `count` yang dihitung tak berubah (Task 15: `update` tak menambah/mengurangi
   // entri, dan `remove` atas entri yang SUDAH kedaluwarsa juga tak mengubah hitungan — renderer tetap perlu tahu
@@ -89,6 +108,7 @@ export function createCredentialPool(deps: CredentialPoolDeps): CredentialPool {
       notify();
     },
     prune(held, now) {
+      lastMultiHeld = held;
       const changed = inner.prune(held, now);
       if (changed) notify();
       return changed;
@@ -97,7 +117,10 @@ export function createCredentialPool(deps: CredentialPoolDeps): CredentialPool {
       inner.retain(keep);
       notify();
     },
-    count: (opts) => inner.count(opts),
+    count: (opts) => {
+      if (opts?.held) lastMultiHeld = opts.held;
+      return inner.count(opts);
+    },
     clear() {
       inner.clear();
       notify();
@@ -114,12 +137,12 @@ export function createCredentialPool(deps: CredentialPoolDeps): CredentialPool {
     },
   };
 
-  // Semua id antrean saat ini "held" bila `deps.busy()`: tanpa akses per-perangkat ke id yang sedang dicoba (mesin
-  // Multi, `countrylock/src/multi/engine.ts`, sengaja tidak disentuh — N2), ini lebih kasar daripada per-id tetapi
-  // aman ke arah yang benar (menolak ubah/hapus, bukan mengizinkannya) selagi percobaan mana pun bisa memakai
-  // kredensial mana pun di antrean.
-  const heldIds = (): ReadonlySet<number> =>
-    deps.busy?.() ? new Set(inner.entries().map((e) => e.id)) : new Set();
+  // Himpunan held PER-ID (butir 71): mesin Multi (ditangkap di atas) ditambah percobaan Tunggal yang berjalan
+  // (bila ada). Entri lain di kolam tetap bebas diubah/dihapus, termasuk saat ADA batch Multi berjalan.
+  const heldIds = (): ReadonlySet<number> => {
+    if (singleAttemptId === null) return lastMultiHeld;
+    return new Set([...lastMultiHeld, singleAttemptId]);
+  };
 
   return {
     store,
@@ -134,5 +157,11 @@ export function createCredentialPool(deps: CredentialPoolDeps): CredentialPool {
     list: () => candidateCredentials(null, inner, deps.now()),
     update: (id, c) => store.update(id, c, deps.now(), heldIds()),
     remove: (id) => store.remove(id, heldIds()),
+    holdSingleAttempt(id) {
+      singleAttemptId = id;
+    },
+    releaseSingleAttempt() {
+      singleAttemptId = null;
+    },
   };
 }

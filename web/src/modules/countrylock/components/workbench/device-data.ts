@@ -44,17 +44,23 @@ export function deviceDataRows(input: DeviceDataInput): DeviceDataRow[] {
 }
 
 /**
- * Negara, firmware, aktivitas terakhir, dan status "di draft" tidak tersedia dari baris tabel Multi (`MultiRow`,
- * Task 6), jadi selalu "—"/"Tidak".
+ * `country` dan `credentialSource` opsional (fix item 9, putaran perbaikan review): keduanya ADA di
+ * `MultiDeviceDto` (snapshot engine Multi), jadi pemanggil (`country-lock-page.tsx`) meneruskannya langsung
+ * saat tersedia; masukan `MultiRow` biasa (tabel, Task 6) tidak memilikinya dan tetap "—" seperti sebelumnya.
+ * Firmware, aktivitas terakhir, dan "di draft" GENUINELY tidak tersedia dari sisi Multi (tak ada bidangnya sama
+ * sekali di `MultiDeviceDto`), jadi tetap selalu "—"/"Tidak".
  */
-export function deviceDataFromMulti(d: MultiRow): DeviceDataRow[] {
+export function deviceDataFromMulti(
+  d: MultiRow & { country?: string; credentialSource?: string },
+): DeviceDataRow[] {
   return deviceDataRows({
     address: d.ip,
     model: d.model,
     serial: d.serial,
+    country: d.country,
     status: d.status,
     inDraft: false,
-    credentialSource: d.credentialsExhausted ? 'Ditolak' : undefined,
+    credentialSource: d.credentialsExhausted ? 'Ditolak' : d.credentialSource,
   });
 }
 

@@ -205,6 +205,15 @@ export function DeviceWebPanel({
     }
   }, [device.supported, shouldShow, setVisible, sync]);
 
+  // Fix item 3: `WorkbenchFrame` dapat MELEPAS region `wb-editor` seluruhnya (Tunggal, `showWeb=false`) dalam SATU
+  // commit yang sama dengan perubahan prop ini — React langsung membongkar komponen tanpa menjalankan efek di atas
+  // dengan nilai `shouldShow` baru (tak ada render ulang untuk dilewati sebelum unmount), jadi `setVisible(false)`
+  // di atas tak pernah terpanggil lewat jalur itu. Efek KHUSUS unmount ini menjamin proses utama selalu diberi tahu
+  // begitu panel ini lepas dari pohon, APA PUN sebabnya (tombol mata toolbar, dialog, atau jalur lain manapun).
+  useEffect(() => {
+    return () => setVisible(false);
+  }, [setVisible]);
+
   let placeholder: string | null = null;
   if (status === null || status.state === 'idle') placeholder = 'Pilih perangkat untuk dilihat';
   else if (hiddenReason !== null) placeholder = hiddenReason;

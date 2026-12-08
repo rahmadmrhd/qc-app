@@ -10,6 +10,7 @@ import { act, render, renderHook, screen, waitFor, within } from '@testing-libra
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { HeaderSlotProvider, HeaderSlotTarget } from '@/app/shell/header-slot';
+import { SidebarProvider } from '@/components/ui/sidebar';
 import { linkOptionNames, pickLink, pickSelect } from '@/test/link-field';
 import {
   createFakeBridge,
@@ -667,6 +668,109 @@ describe('ruang kerja gaya editor (Task 9): struktur dasar', () => {
       addSpy.mockRestore();
     }
   });
+
+  // Fix item 3 (putaran perbaikan review): sebelumnya TANPA efek unmount khusus di `DeviceWebPanel`, klik tombol
+  // mata toolbar men-UNMOUNT seluruh region editor (`showEditorRegion` -> false pada Tunggal) dalam satu commit,
+  // jadi `setVisible(false)` tak pernah terpanggil lewat jalur itu (hanya "by accident" lewat dialog/overlay lain
+  // yang sudah memanggilnya). Tes ini membuktikan jalur KLIK TOMBOL MATA sendiri memanggil `setVisible(false)`.
+  test('klik tombol mata toolbar: panggilan setVisible TERAKHIR adalah false (fix item 3)', async () => {
+    const addSpy = suppressGlobalPointerCapture();
+    const original = HTMLElement.prototype.getBoundingClientRect;
+    const rect = vi
+      .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+      .mockImplementation(function (this: HTMLElement) {
+        if (this.getAttribute('data-slot') === 'device-web-body') {
+          return {
+            width: 800,
+            height: 600,
+            top: 0,
+            left: 0,
+            right: 800,
+            bottom: 600,
+            x: 0,
+            y: 0,
+            toJSON: () => ({}),
+          } as DOMRect;
+        }
+        return original.call(this);
+      });
+    try {
+      const { bridge } = setup();
+      await screen.findByRole('combobox', { name: 'Merk' });
+      await pickSelect(screen, 'Merk', 'Mikrotik');
+      const [viewButton] = screen.getAllByRole('button', { name: 'Lihat perangkat' });
+      await waitFor(() => expect(viewButton).toBeEnabled());
+      await userEvent.click(viewButton as HTMLElement);
+      const lastVisible = () =>
+        bridge.deviceWebCalls.filter((call) => call.name === 'setVisible').at(-1);
+      await waitFor(() => expect(lastVisible()).toEqual({ name: 'setVisible', visible: true }));
+
+      const eye = screen.getByRole('button', { name: 'Sembunyikan panel web' });
+      await userEvent.click(eye);
+      await waitFor(() => expect(lastVisible()).toEqual({ name: 'setVisible', visible: false }));
+    } finally {
+      rect.mockRestore();
+      addSpy.mockRestore();
+    }
+  });
+
+  // Fix item 6 (putaran perbaikan review): `shortcutAction` sudah mengenali `Ctrl+Alt+V` sebagai 'focusViewer'
+  // (lihat `use-workbench-shortcuts.test.ts`), tapi sebelumnya TANPA handler terdaftar di halaman ini, jadi
+  // pintasannya mati. Tes ini membuktikan jalur ujung-ke-ujung: menekan kombinasi tombol benar-benar menerapkan
+  // preset "Fokus penampil" (ditandai di sini lewat "Panel kontrol" yang menjadi tidak tercentang).
+  test('Ctrl+Alt+V menerapkan preset "Fokus penampil": Panel kontrol disembunyikan (fix item 6)', async () => {
+    const addSpy = suppressGlobalPointerCapture();
+    try {
+      setup();
+      await screen.findByRole('combobox', { name: 'Merk' });
+      await userEvent.click(layoutMenuTrigger());
+      expect(screen.getByRole('menuitemcheckbox', { name: /Panel kontrol/ })).toHaveAttribute(
+        'aria-checked',
+        'true',
+      );
+      await userEvent.keyboard('{Escape}');
+
+      await act(async () => {
+        window.dispatchEvent(
+          new KeyboardEvent('keydown', { key: 'v', ctrlKey: true, altKey: true, bubbles: true }),
+        );
+      });
+
+      await userEvent.click(layoutMenuTrigger());
+      expect(screen.getByRole('menuitemcheckbox', { name: /Panel kontrol/ })).toHaveAttribute(
+        'aria-checked',
+        'false',
+      );
+    } finally {
+      addSpy.mockRestore();
+    }
+  });
+
+  // Fix item 7 (putaran perbaikan review): `PRESETS['Fokus penampil'].collapseAppSidebar` (Task 9 langkah 3)
+  // sebelumnya tak pernah diterapkan di mana pun. Tes ini membungkus halaman dengan `SidebarProvider` SUNGGUHAN
+  // (bukan tanpa provider seperti tes lain di berkas ini) untuk membuktikan menerapkan preset itu lewat menu
+  // Layout benar-benar memanggil `setOpen(false)` pada sidebar aplikasi, bukan hanya mengubah susunan ruang kerja.
+  test('menerapkan preset "Fokus penampil" (menu Layout) melipat sidebar aplikasi (fix item 7)', async () => {
+    const addSpy = suppressGlobalPointerCapture();
+    try {
+      const bridge = createFakeBridge();
+      const onOpenChange = vi.fn();
+      render(
+        <SidebarProvider onOpenChange={onOpenChange}>
+          <HeaderSlotProvider>
+            <HeaderSlotTarget />
+            <CountryLockPage bridge={bridge} />
+          </HeaderSlotProvider>
+        </SidebarProvider>,
+      );
+      await screen.findByRole('combobox', { name: 'Merk' });
+      await userEvent.click(layoutMenuTrigger());
+      await userEvent.click(screen.getByRole('menuitemradio', { name: 'Fokus penampil' }));
+      expect(onOpenChange).toHaveBeenCalledWith(false);
+    } finally {
+      addSpy.mockRestore();
+    }
+  });
 });
 
 describe('mode Multi (Task 9)', () => {
@@ -684,6 +788,71 @@ describe('mode Multi (Task 9)', () => {
     );
     const table = await screen.findByRole('table', { name: 'Perangkat Multi' });
     expect(within(table).getAllByRole('checkbox').length).toBeGreaterThan(0);
+  });
+
+  // Fix item 8 dan item 9 (putaran perbaikan review): tab "Log" sebelumnya menggabung SEMUA perangkat
+  // (`mergeDeviceLogs(multi.snapshot?.devices ?? [])`, melanggar spek §5.6 "log baris Multi yang sedang
+  // dipilih, bukan lagi gabungan semua perangkat"), dan tab "Data perangkat" selalu menampilkan `status: ''`
+  // serta TANPA Negara/sumber kredensial walau datanya ADA di `MultiDeviceDto` (item 9). Tes ini membuktikan
+  // kedua tab mengikuti baris yang DIPILIH saja, dan berganti isi saat baris lain dipilih.
+  test('tab Log dan Data perangkat mengikuti baris Multi yang dipilih, bukan gabungan semua perangkat (fix item 8, 9)', async () => {
+    const { bridge } = setup();
+    await screen.findByRole('combobox', { name: 'Merk' });
+    await userEvent.click(screen.getByRole('button', { name: 'Multi' }));
+    await screen.findByText('Konfigurasi batch');
+
+    act(() =>
+      bridge.emitMulti({
+        running: true,
+        devices: [
+          createFakeMultiDevice({
+            mac: 'AA:BB:CC:DD:EE:01',
+            ip: '192.168.88.11',
+            status: 'ready',
+            country: 'indonesia',
+            credentialSource: 'Default',
+            log: ['[10:00:00] Perangkat 1 baris log'],
+          }),
+          createFakeMultiDevice({
+            mac: 'AA:BB:CC:DD:EE:02',
+            ip: '192.168.88.12',
+            status: 'failed',
+            country: 'malaysia',
+            credentialSource: 'Antrian #1',
+            log: ['[10:00:05] Perangkat 2 baris log'],
+          }),
+        ],
+      }),
+    );
+
+    const row1 = screen.getByText('192.168.88.11').closest('tr');
+    expect(row1).not.toBeNull();
+    await userEvent.click(row1 as HTMLElement);
+
+    await openBottomTab('Log');
+    const logPanel = screen.getByRole('log', { name: 'Log perangkat' });
+    expect(within(logPanel).getByText(/Perangkat 1 baris log/)).toBeInTheDocument();
+    expect(within(logPanel).queryByText(/Perangkat 2 baris log/)).not.toBeInTheDocument();
+
+    await openBottomTab('Data perangkat');
+    const dataPanel = screen.getByRole('tabpanel', { name: 'Data perangkat' });
+    expect(within(dataPanel).getByText('indonesia')).toBeInTheDocument();
+    expect(within(dataPanel).getByText('Default')).toBeInTheDocument();
+    // Status: sebelumnya SELALU "—" (dari `status: ''`); kini label yang sama dengan tabel ("Siap").
+    expect(within(dataPanel).getByText('Siap')).toBeInTheDocument();
+
+    const row2 = screen.getByText('192.168.88.12').closest('tr');
+    expect(row2).not.toBeNull();
+    await userEvent.click(row2 as HTMLElement);
+
+    await waitFor(() => expect(within(dataPanel).getByText('malaysia')).toBeInTheDocument());
+    expect(within(dataPanel).getByText('Antrian #1')).toBeInTheDocument();
+    expect(within(dataPanel).getByText('Gagal')).toBeInTheDocument();
+
+    await openBottomTab('Log');
+    const logPanelAfter = screen.getByRole('log', { name: 'Log perangkat' });
+    expect(within(logPanelAfter).getByText(/Perangkat 2 baris log/)).toBeInTheDocument();
+    expect(within(logPanelAfter).queryByText(/Perangkat 1 baris log/)).not.toBeInTheDocument();
   });
 });
 

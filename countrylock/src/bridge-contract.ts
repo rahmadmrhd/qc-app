@@ -119,20 +119,34 @@ export interface InjectRequest {
   firmwareCode: string;
   /** `username`/`password` opsional (jembatan v17): bersama-sama atau tidak sama sekali, lihat `DeviceRequest`. */
   target: { ip: string; username?: string; password?: string };
+  /**
+   * Model/serial/negara perangkat SUDAH DIKETAHUI dari bacaan SEBELUM skrip dijalankan (renderer: `info` yang
+   * sudah dibaca/ditampilkan sebelum tombol Inject ditekan; butir 70, klarifikasi butir 64). Tahap `verifying`
+   * (mode tunggal saja) memakai ini LANGSUNG, tanpa menunggu bacaan baru pasca-skrip — skrip inject rutin diakhiri
+   * reboot perangkat, sehingga bacaan baru nyaris selalu time-out. Field kosong ('') diperlakukan sama dengan
+   * tak ada (tak pernah terbaca).
+   */
+  knownInfo?: { model: string; serial: string; country: string };
 }
 
 export interface InjectResult {
   ok: boolean;
   stage: 'completed' | 'failed' | 'cancelled';
   message: string;
-  /** Model/serial/negara dari baca-ulang verifikasi (tahap `verifying`, mode tunggal saja); kosong bila tak pernah terbaca. */
+  /**
+   * Model/serial/negara perangkat (tahap `verifying`, mode tunggal saja): berasal dari `knownInfo` pra-skrip
+   * (butir 70) begitu tahap itu dimulai, atau dari bacaan verifikasi pasca-skrip bila itu juga berhasil. Dapat
+   * terisi WALAU `ok: false` (verifikasi pasca-skrip gagal/time-out, mis. perangkat reboot) — SN tetap diketahui
+   * dari `knownInfo`, hanya ditandai "perlu dicek ulang" oleh pemanggil, bukan dibuang. Kosong bila tak pernah
+   * diketahui sama sekali (tanpa `knownInfo` dan bacaan baru pun gagal).
+   */
   info?: { model: string; serial: string; country: string };
 }
 
 export interface InjectProgressDto {
   stage: 'connecting' | 'sending' | 'running' | 'verifying' | 'completed' | 'failed' | 'cancelled';
   message: string;
-  /** Terisi mulai tahap `verifying` begitu baca-ulang berhasil (mode tunggal saja; butir 64). */
+  /** Terisi mulai tahap `verifying`, dari `knownInfo` pra-skrip (butir 70; mode tunggal saja), TANPA menunggu bacaan baru. */
   info?: { model: string; serial: string; country: string };
 }
 
@@ -455,6 +469,15 @@ export const DeviceRequestSchema = z
   })
   .refine(credentialsTogether, CREDENTIALS_TOGETHER_MESSAGE);
 
+/** Field info perangkat (`model`/`serial`/`country`): boleh kosong (belum pernah terbaca). */
+const InfoFieldSchema = plain(128, 0);
+
+export const KnownDeviceInfoSchema = z.strictObject({
+  model: InfoFieldSchema,
+  serial: InfoFieldSchema,
+  country: InfoFieldSchema,
+});
+
 export const InjectRequestSchema = z.strictObject({
   id: InjectIdSchema,
   brand: BrandSchema,
@@ -467,6 +490,8 @@ export const InjectRequestSchema = z.strictObject({
       password: PasswordSchema.optional(),
     })
     .refine(credentialsTogether, CREDENTIALS_TOGETHER_MESSAGE),
+  // `knownInfo` (butir 70): data perangkat SUDAH DIKETAHUI dari bacaan sebelum skrip — lihat `InjectRequest`.
+  knownInfo: KnownDeviceInfoSchema.optional(),
 });
 
 const IsoTimestamp = z.iso.datetime({ offset: true });

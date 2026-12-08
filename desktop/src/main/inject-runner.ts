@@ -4,11 +4,22 @@
 // dengan `emitProgress`) dan mode Multi (lewat port engine, dengan `onProgress`). Semua teks progres dan pesan hasil
 // dibersihkan DI SINI (tanpa kontrol terminal, sandi disamarkan) sebelum keluar ke pemanggil mana pun.
 //
-// Tahap `verifying` (butir 64, Task 16): SATU baca-ulang info perangkat setelah skrip SSH sukses, HANYA mode `single`
-// DAN hanya bila `deps.readDeviceInfo` disuntik. `index.ts` menyuntiknya ke runner mode tunggal (via `ipc.ts`) tetapi
-// TIDAK ke `multiRunner` mode Multi — jadi mesin Multi (`countrylock/src/multi/engine.ts`) tetap TIDAK TERSENTUH (N2)
-// tanpa perlu cabang `if (mode==='multi')` di tempat lain; dep yang hilang membuat perilaku sama persis dengan sebelum
+// Tahap `verifying` (butir 64, Task 16; KLARIFIKASI butir 70, 2026-12-08): HANYA mode `single` DAN hanya bila
+// `deps.readDeviceInfo` disuntik. `index.ts` menyuntiknya ke runner mode tunggal (via `ipc.ts`) tetapi TIDAK ke
+// `multiRunner` mode Multi — jadi mesin Multi (`countrylock/src/multi/engine.ts`) tetap TIDAK TERSENTUH (N2) tanpa
+// perlu cabang `if (mode==='multi')` di tempat lain; dep yang hilang membuat perilaku sama persis dengan sebelum
 // Task 16 (regresi dijaga `inject-runner.test.ts`: suite lama tak diubah, hanya menambah tes baru yang menyuntik dep ini).
+//
+// Butir 70: `info` tahap `verifying` diisi dari `req.knownInfo` (bacaan SEBELUM skrip dijalankan, dikirim pemanggil
+// — renderer mode tunggal) SEGERA begitu tahap itu dimulai, BUKAN dari menunggu `deps.readDeviceInfo` yang baru.
+// Skrip inject rutin diakhiri reboot perangkat (`shared/countrylock-inject-lines.ts` `rebootTarget`), sehingga
+// bacaan BARU pasca-skrip nyaris selalu time-out; mengandalkannya untuk mengisi `info` membuat SN nyaris tak pernah
+// tercatat. Bacaan baru pasca-skrip (`deps.readDeviceInfo`, bila ada) kini HANYA verifikasi tambahan: bila sukses
+// dan memuat model/serial, dipakai menggantikan `info` hasil akhir; bila gagal/time-out (mis. reboot), `info` TETAP
+// berisi `knownInfo` pada hasil akhir — hasilnya `ok: false`/`stage: 'failed'` DENGAN `info` (bukan tanpa), sehingga
+// pemanggil (hook mode tunggal) tetap dapat mencatat baris draft dan menandainya "perlu dicek ulang", bukan
+// membuangnya. Tanpa `knownInfo` SAMA SEKALI (mis. perangkat belum pernah terbaca): perilaku sama seperti
+// sebelumnya — gagal verifikasi = hasil TANPA `info` (SN benar-benar tak diketahui).
 
 import type { InjectProgressDto, InjectResult } from '@countrylock/bridge-contract';
 import { PlanError, planInject } from '@countrylock/inject-plan';
@@ -99,6 +110,15 @@ export interface InjectRunInput {
   brandId?: string;
   firmwareCode: string;
   target: { ip: string; username: string; password: string };
+  /** Lihat `InjectRequest.knownInfo` (butir 70): bacaan SEBELUM skrip dijalankan, dipakai tahap `verifying`. */
+  knownInfo?: { model: string; serial: string; country: string };
+}
+
+/** `info` dianggap benar-benar diketahui hanya bila model DAN serial terisi (negara boleh kosong, lihat `parseMikrotikCountry`). */
+function hasKnownInfo(
+  info: { model: string; serial: string; country: string } | undefined,
+): info is { model: string; serial: string; country: string } {
+  return info !== undefined && info.model !== '' && info.serial !== '';
 }
 
 export interface InjectRunner {
@@ -118,10 +138,16 @@ export function createInjectRunner(deps: InjectRunnerDeps): InjectRunner {
     async run(req, signal, onProgress) {
       // Sandi yang diketahui sejauh ini; diperluas setelah bundel dimuat. Semua pesan hasil disamarkan.
       let known: string[] = [req.target.password];
-      const failed = (message: string): InjectResult => ({
+      // `info` opsional (butir 70): tahap `verifying` yang gagal verifikasi tambahan tetap dapat membawa `info`
+      // dari bacaan pra-skrip (`knownInfo`), bukan selalu kosong.
+      const failed = (
+        message: string,
+        info?: { model: string; serial: string; country: string },
+      ): InjectResult => ({
         ok: false,
         stage: 'failed',
         message: sanitizeProgress(message, known),
+        ...(info ? { info } : {}),
       });
 
       try {
@@ -189,31 +215,38 @@ export function createInjectRunner(deps: InjectRunnerDeps): InjectRunner {
         }
 
         const message = outcomeMessage(outcome);
-        // Tahap `verifying` (butir 64): SATU baca-ulang perangkat setelah skrip sukses, mode tunggal saja (deps tanpa
-        // ini untuk Multi — N2). Dibandingkan langsung ke perangkat (bukan lewat router jump) dengan kredensial
-        // percobaan ini, sama seperti `deviceReadInfo` IPC mode tunggal.
+        // Tahap `verifying` (butir 64, 70): mode tunggal saja (deps tanpa ini untuk Multi — N2).
         if (req.mode !== 'single' || !deps.readDeviceInfo) {
           return { ok: true, stage: 'completed', message };
         }
         const verifyingMessage = sanitizeProgress(VERIFYING_MESSAGE, known);
-        deps.emitProgress?.({ id: req.id, stage: 'verifying', message: verifyingMessage });
+        const knownInfo = hasKnownInfo(req.knownInfo) ? req.knownInfo : undefined;
+        // Butir 70: emit SEGERA dengan info yang SUDAH DIKETAHUI (bacaan pra-skrip, dikirim pemanggil) — TIDAK
+        // menunggu bacaan baru di bawah, karena skrip inject rutin diakhiri reboot perangkat sehingga bacaan baru
+        // pasca-skrip nyaris selalu time-out (lihat komentar atas berkas ini).
+        deps.emitProgress?.({
+          id: req.id,
+          stage: 'verifying',
+          message: verifyingMessage,
+          info: knownInfo,
+        });
         onProgress?.(verifyingMessage);
+        // Bacaan baru pasca-skrip: HANYA verifikasi tambahan sejak butir 70. Dibandingkan langsung ke perangkat
+        // (bukan lewat router jump) dengan kredensial percobaan ini, sama seperti `deviceReadInfo` IPC mode tunggal.
         const verify = await deps.readDeviceInfo(req.brand, {
           host: req.target.ip,
           username: req.target.username,
           password: req.target.password,
         });
-        if (verify.ok && verify.info && verify.info.model !== '' && verify.info.serial !== '') {
-          const info = verify.info;
-          deps.emitProgress?.({ id: req.id, stage: 'verifying', message: verifyingMessage, info });
-          onProgress?.(verifyingMessage);
-          return { ok: true, stage: 'completed', message, info };
+        if (verify.ok && hasKnownInfo(verify.info)) {
+          return { ok: true, stage: 'completed', message, info: verify.info };
         }
-        // Baca-ulang gagal atau tak pernah mengisi model/serial: SN tidak pernah diketahui DI SINI (runner tidak tahu
-        // info pra-inject yang dipegang UI; pemanggil mode tunggal yang memutuskan "perlu dicek ulang" dari info
-        // pra-injectnya sendiri). TANPA `info` pada hasil ini, sesuai aturan "info terisi hanya bila SN benar-benar
-        // terbaca" (lihat rencana Task 16/Task 9).
-        return failed(VERIFY_FAILED_MESSAGE);
+        // Verifikasi tambahan gagal/time-out (mis. perangkat reboot sesaat setelah skrip, lazim): SN TETAP
+        // diketahui dari bacaan pra-skrip bila ada — hasil `failed` TETAP MEMBAWA `info` (bukan tanpa), sehingga
+        // pemanggil mode tunggal tetap mencatat baris draft dan menandainya "perlu dicek ulang", bukan membuangnya
+        // (butir 70; Review Focus 8). Tanpa `knownInfo` sama sekali (perangkat belum pernah terbaca): SN
+        // benar-benar tak diketahui, hasil TETAP tanpa `info`, sama seperti sebelum butir 70.
+        return failed(VERIFY_FAILED_MESSAGE, knownInfo);
       } catch (error) {
         // Dibatalkan saat mengambil host key router: sama dengan pembatalan saat inject berjalan.
         if (signal.aborted && error instanceof HostKeyError) {

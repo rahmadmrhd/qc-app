@@ -503,16 +503,20 @@ describe('createInjectRunner', () => {
   });
 });
 
-// Tahap `verifying` (Task 16, butir 64): SATU baca-ulang info perangkat setelah skrip SSH sukses, HANYA mode `single`
-// dan HANYA bila `deps.readDeviceInfo` disuntik (defaultnya TIDAK, lihat `setup()` di atas — jadi semua tes di atas
-// tetap berperilaku sama seperti sebelum Task 16, tanpa perlu diubah).
+// Tahap `verifying` (Task 16, butir 64; KLARIFIKASI butir 70): mode `single` saja dan HANYA bila
+// `deps.readDeviceInfo` disuntik (defaultnya TIDAK, lihat `setup()` di atas — jadi semua tes di atas tetap
+// berperilaku sama seperti sebelum Task 16, tanpa perlu diubah). Butir 70: `info` tahap `verifying` diisi dari
+// `req.knownInfo` (bacaan pra-skrip, dikirim pemanggil) SEGERA, bukan menunggu `readDeviceInfo` yang baru — skrip
+// inject rutin diakhiri reboot perangkat sehingga bacaan baru nyaris selalu time-out.
 describe('createInjectRunner: tahap verifying (Task 16, mode tunggal saja)', () => {
-  test('sukses lalu readDeviceInfo sukses: urutan progres verifying (tanpa lalu dengan info), hasil akhir memuat info', async () => {
+  const KNOWN_INFO = { model: 'EdgeRouter', serial: 'SN123', country: 'ID' };
+
+  test('tanpa knownInfo, readDeviceInfo sukses: SATU progres verifying (tanpa info), hasil akhir memuat info dari bacaan baru', async () => {
     installBundle();
     const emitted: Array<{ id: string } & InjectProgressDto> = [];
     const readDeviceInfo = vi.fn(async () => ({
       ok: true as const,
-      info: { model: 'EdgeRouter', serial: 'SN123', country: 'ID' },
+      info: KNOWN_INFO,
     }));
     const { runner } = setup({
       emitProgress: (e) => emitted.push(e),
@@ -528,16 +532,11 @@ describe('createInjectRunner: tahap verifying (Task 16, mode tunggal saja)', () 
       ok: true,
       stage: 'completed',
       message: 'Inject selesai',
-      info: { model: 'EdgeRouter', serial: 'SN123', country: 'ID' },
+      info: KNOWN_INFO,
     });
-    expect(emitted.map((e) => e.stage)).toEqual(['sending', 'running', 'verifying', 'verifying']);
+    // HANYA satu emit verifying (butir 70): tanpa `knownInfo` di permintaan, emit pertama tanpa `info`.
+    expect(emitted.map((e) => e.stage)).toEqual(['sending', 'running', 'verifying']);
     expect(emitted[2]).toEqual({ id: 'run-1', stage: 'verifying', message: VERIFYING_MESSAGE });
-    expect(emitted[3]).toEqual({
-      id: 'run-1',
-      stage: 'verifying',
-      message: VERIFYING_MESSAGE,
-      info: { model: 'EdgeRouter', serial: 'SN123', country: 'ID' },
-    });
     // Baca-ulang menyambung LANGSUNG ke perangkat (target permintaan), bukan lewat router jump.
     expect(readDeviceInfo).toHaveBeenCalledWith('ubiquiti', {
       host: '192.168.1.20',
@@ -546,7 +545,63 @@ describe('createInjectRunner: tahap verifying (Task 16, mode tunggal saja)', () 
     });
   });
 
-  test('sukses lalu readDeviceInfo gagal (ok:false): hasil akhir failed TANPA info (SN tak pernah tercatat)', async () => {
+  test('butir 70: knownInfo pra-skrip diemit SEGERA pada tahap verifying, SEBELUM readDeviceInfo baru dipanggil', async () => {
+    installBundle();
+    const emitted: Array<{ id: string } & InjectProgressDto> = [];
+    const order: string[] = [];
+    const readDeviceInfo = vi.fn(async () => {
+      order.push('readDeviceInfo');
+      return { ok: true as const, info: { model: 'Lain', serial: 'SN-BARU', country: 'ID' } };
+    });
+    const { runner } = setup({
+      emitProgress: (e) => {
+        if (e.stage === 'verifying') order.push('verifying-emit');
+        emitted.push(e);
+      },
+      readDeviceInfo,
+    });
+    const result = await runner.run(input({ knownInfo: KNOWN_INFO }), new AbortController().signal);
+    // Emit verifying terjadi SEBELUM panggilan readDeviceInfo (tak menunggu bacaan baru untuk mengisi info).
+    expect(order).toEqual(['verifying-emit', 'readDeviceInfo']);
+    expect(emitted.at(-1)).toEqual({
+      id: 'run-1',
+      stage: 'verifying',
+      message: VERIFYING_MESSAGE,
+      info: KNOWN_INFO,
+    });
+    // Bacaan baru tetap dipakai sebagai verifikasi tambahan: berhasil = menggantikan info hasil akhir.
+    expect(result.info).toEqual({ model: 'Lain', serial: 'SN-BARU', country: 'ID' });
+  });
+
+  // Perangkat yang di-inject rutin reboot sesaat setelah skrip sukses (lihat `rebootTarget` di
+  // `shared/countrylock-inject-lines.ts`), sehingga `readDeviceInfo` SUNGGUHAN (`DeviceInfoResult` di
+  // `bridge-contract.ts`) mengembalikan `{ ok: false, error: 'UNAVAILABLE' }` (time-out), bukan melempar —
+  // `ok:false` di sini mensimulasikan tepat skenario itu.
+  test('butir 70 (CRITICAL): readDeviceInfo ok:false (UNAVAILABLE/time-out, simulasi reboot) — info tetap terisi dari knownInfo, hasil akhir failed DENGAN info (bukan tanpa)', async () => {
+    installBundle();
+    const readDeviceInfo = vi.fn(async () => ({ ok: false as const }));
+    const { runner } = setup({ readDeviceInfo });
+    const result = await runner.run(input({ knownInfo: KNOWN_INFO }), new AbortController().signal);
+    expect(result).toEqual({
+      ok: false,
+      stage: 'failed',
+      message: VERIFY_FAILED_MESSAGE,
+      info: KNOWN_INFO,
+    });
+  });
+
+  test('butir 70: knownInfo dengan model/serial kosong diperlakukan sama dengan tak ada (hasil tanpa info bila bacaan baru juga gagal)', async () => {
+    installBundle();
+    const readDeviceInfo = vi.fn(async () => ({ ok: false as const }));
+    const { runner } = setup({ readDeviceInfo });
+    const result = await runner.run(
+      input({ knownInfo: { model: '', serial: '', country: '' } }),
+      new AbortController().signal,
+    );
+    expect(result).toEqual({ ok: false, stage: 'failed', message: VERIFY_FAILED_MESSAGE });
+  });
+
+  test('sukses lalu readDeviceInfo gagal (ok:false), TANPA knownInfo: hasil akhir failed TANPA info (SN tak pernah diketahui)', async () => {
     installBundle();
     const readDeviceInfo = vi.fn(async () => ({ ok: false as const }));
     const { runner } = setup({ readDeviceInfo });
@@ -554,15 +609,20 @@ describe('createInjectRunner: tahap verifying (Task 16, mode tunggal saja)', () 
     expect(result).toEqual({ ok: false, stage: 'failed', message: VERIFY_FAILED_MESSAGE });
   });
 
-  test('readDeviceInfo sukses tapi model/serial kosong: tetap dianggap gagal verifikasi (hasil tanpa info)', async () => {
+  test('readDeviceInfo sukses tapi model/serial kosong, dengan knownInfo: hasil akhir tetap info dari knownInfo (verifikasi tambahan gagal)', async () => {
     installBundle();
     const readDeviceInfo = vi.fn(async () => ({
       ok: true as const,
       info: { model: '', serial: '', country: '' },
     }));
     const { runner } = setup({ readDeviceInfo });
-    const result = await runner.run(input(), new AbortController().signal);
-    expect(result).toEqual({ ok: false, stage: 'failed', message: VERIFY_FAILED_MESSAGE });
+    const result = await runner.run(input({ knownInfo: KNOWN_INFO }), new AbortController().signal);
+    expect(result).toEqual({
+      ok: false,
+      stage: 'failed',
+      message: VERIFY_FAILED_MESSAGE,
+      info: KNOWN_INFO,
+    });
   });
 
   test('skrip gagal sebelum baca-ulang: readDeviceInfo tak dipanggil, hasil sama seperti sebelum Task 16 (regresi)', async () => {

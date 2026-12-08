@@ -74,7 +74,6 @@ function setup(overrides: Partial<IpcDeps> = {}, withBundle = true) {
     handle: vi.fn(async (): Promise<unknown> => undefined),
     isRunning: vi.fn(() => false),
     isInjecting: vi.fn(() => false),
-    isActive: vi.fn(() => false),
     webTarget: vi.fn((): { ip: string; brandId: string } | null => null),
     isDeviceInjecting: vi.fn(() => false),
     setBundleHold: vi.fn(),
@@ -82,17 +81,17 @@ function setup(overrides: Partial<IpcDeps> = {}, withBundle = true) {
     addCredential: vi.fn(),
     dispose: vi.fn(),
   } satisfies MultiHost;
-  // Kolam kredensial NYATA dengan jam terkendali, `busy` SAMA dengan `index.ts` nyata (Task 15, judgment call: tanpa
-  // akses per-perangkat ke id kredensial yang sedang dicoba mesin Multi, engine.ts tak disentuh — N2 — "held" dihitung
-  // `multi.isActive()`, cakupan lebih luas dari `isInjecting()`, ATAU inject Tunggal berjalan). `add` menulis langsung
-  // ke kolam (di aplikasi lewat engine Multi); `list`/`update`/`remove` memanggil `pool.list/update/remove` ASLI
-  // (bukan tiruan di fixture), jadi tes ini menguji logika `createCredentialPool` yang sesungguhnya.
+  // Kolam kredensial NYATA dengan jam terkendali, sama dengan `index.ts` nyata (butir 71: "held" kini PER-ID, bukan
+  // lagi `busy()` kasar — kolam menangkap sendiri id yang dipegang mesin Multi dari `store.count`/`store.prune`,
+  // dan `credentials.holdSingleAttempt`/`releaseSingleAttempt` di bawah menandai id yang dicoba jalur Tunggal,
+  // ditandai `registerIpc` di `runInjectRequest`). `add` menulis langsung ke kolam (di aplikasi lewat engine Multi);
+  // `list`/`update`/`remove` memanggil `pool.list/update/remove` ASLI (bukan tiruan di fixture), jadi tes ini
+  // menguji logika `createCredentialPool` yang sesungguhnya.
   const clock = { now: 1_700_000_000_000 };
   const credentialChanges: Array<{ count: number }> = [];
   const pool = createCredentialPool({
     now: () => clock.now,
     onChange: (status) => credentialChanges.push(status),
-    busy: () => multi.isActive() || (ipcRef?.isSingleInjecting() ?? false),
   });
   const credentials = {
     add: vi.fn((cred: { username: string; password: string }) => {
@@ -106,6 +105,8 @@ function setup(overrides: Partial<IpcDeps> = {}, withBundle = true) {
       pool.update(id, cred),
     ),
     remove: vi.fn(async (id: number) => pool.remove(id)),
+    holdSingleAttempt: (id: number) => pool.holdSingleAttempt(id),
+    releaseSingleAttempt: () => pool.releaseSingleAttempt(),
   };
   const networkStatus = {
     verdict: {
@@ -586,9 +587,10 @@ describe('registerIpc', () => {
       store.close();
     });
 
-    test('credentialUpdate mengganti username/password entri; menolak bila dipegang (inject berjalan) atau id tak ada', async () => {
-      const { call, multi, credentialChanges, store } = setup();
-      await call(BRIDGE_CHANNELS.credentialAdd, { username: 'admin', password: 'Lama1' });
+    test('credentialUpdate mengganti username/password entri; menolak bila dipegang PER-ID (butir 71) atau id tak ada', async () => {
+      const { call, pool, credentialChanges, store } = setup();
+      await call(BRIDGE_CHANNELS.credentialAdd, { username: 'admin', password: 'Lama1' }); // id 1
+      await call(BRIDGE_CHANNELS.credentialAdd, { username: 'tech', password: 'Lama2' }); // id 2
       credentialChanges.length = 0;
       expect(
         await call(BRIDGE_CHANNELS.credentialUpdate, {
@@ -599,41 +601,49 @@ describe('registerIpc', () => {
       ).toBe(true);
       expect(await call(BRIDGE_CHANNELS.credentialList)).toEqual([
         { id: 1, username: 'admin2', password: 'Baru1' },
+        { id: 2, username: 'tech', password: 'Lama2' },
       ]);
       // Jumlah tak berubah, tetapi pendengar tetap diberitahu (sama seperti `add`/`remove`): renderer memuat ulang daftar.
-      expect(credentialChanges).toEqual([{ count: 1 }]);
+      expect(credentialChanges).toEqual([{ count: 2 }]);
       // id tak ada.
       expect(
         await call(BRIDGE_CHANNELS.credentialUpdate, { id: 99, username: 'x', password: 'y' }),
       ).toBe(false);
-      // Dipegang: batch Multi aktif (perangkat apa pun, bukan hanya `injecting`/`queued`) atau inject Tunggal berjalan.
-      // Dipalsukan langsung lewat `multi.isActive` agar tes tak perlu benar-benar menjalankan inject (judgment call
-      // Task 15: tanpa id per-perangkat, N2).
-      multi.isActive.mockReturnValue(true);
+      // Dipegang PER-ID (butir 71): HANYA id yang sedang dicoba jalur Tunggal (`holdSingleAttempt`, dipanggil
+      // `runInjectRequest` di sekeliling percobaan — disimulasikan langsung di sini) ditolak; id LAIN di kolam
+      // tetap bebas, berbeda dari `multi.isActive()`/`busy()` kasar yang lama (menolak SEMUA id).
+      pool.holdSingleAttempt(1);
       expect(
         await call(BRIDGE_CHANNELS.credentialUpdate, { id: 1, username: 'x', password: 'y' }),
       ).toBe(false);
+      expect(
+        await call(BRIDGE_CHANNELS.credentialUpdate, { id: 2, username: 'tech2', password: 'z' }),
+      ).toBe(true);
       expect(await call(BRIDGE_CHANNELS.credentialList)).toEqual([
         { id: 1, username: 'admin2', password: 'Baru1' },
+        { id: 2, username: 'tech2', password: 'z' },
       ]);
-      multi.isActive.mockReturnValue(false);
+      pool.releaseSingleAttempt();
       await expect(
         call(BRIDGE_CHANNELS.credentialUpdate, { id: 1, username: 'u'.repeat(129), password: 'y' }),
       ).rejects.toThrow(/Argumen tidak valid/);
       store.close();
     });
 
-    test('credentialRemove membuang entri yang ada; false bila tak ada atau dipegang; event qc:credentials:changed terpancar', async () => {
-      const { call, multi, credentialChanges, store } = setup();
-      await call(BRIDGE_CHANNELS.credentialAdd, { username: 'admin', password: 'X1' });
+    test('credentialRemove membuang entri yang ada; false bila tak ada atau dipegang PER-ID (butir 71); event qc:credentials:changed terpancar', async () => {
+      const { call, pool, credentialChanges, store } = setup();
+      await call(BRIDGE_CHANNELS.credentialAdd, { username: 'admin', password: 'X1' }); // id 1
+      await call(BRIDGE_CHANNELS.credentialAdd, { username: 'tech', password: 'X2' }); // id 2
       credentialChanges.length = 0;
       expect(await call(BRIDGE_CHANNELS.credentialRemove, 99)).toBe(false);
       expect(credentialChanges).toEqual([]);
-      multi.isActive.mockReturnValue(true);
+      pool.holdSingleAttempt(1);
       expect(await call(BRIDGE_CHANNELS.credentialRemove, 1)).toBe(false);
-      multi.isActive.mockReturnValue(false);
+      // id 2 bukan yang ditandai: tetap bisa dihapus walau SATU percobaan Tunggal sedang berjalan.
+      expect(await call(BRIDGE_CHANNELS.credentialRemove, 2)).toBe(true);
+      pool.releaseSingleAttempt();
       expect(await call(BRIDGE_CHANNELS.credentialRemove, 1)).toBe(true);
-      expect(credentialChanges).toEqual([{ count: 0 }]);
+      expect(credentialChanges).toEqual([{ count: 1 }, { count: 0 }]);
       expect(await call(BRIDGE_CHANNELS.credentialList)).toEqual([]);
       await expect(call(BRIDGE_CHANNELS.credentialRemove, 0)).rejects.toThrow(
         /Argumen tidak valid/,
@@ -1207,9 +1217,11 @@ describe('registerIpc', () => {
       // plan.secrets (semua bentuk) + sandi mentah target dan server diteruskan ke eksekutor
       for (const form of secretForms('Pa$$w"rd?')) expect(captured?.secrets).toContain(form);
       expect(captured?.secrets).toContain(SERVER_PASSWORD);
-      // Progres ke renderer: sending/running/completed dari eksekutor, lalu DUA event `verifying` (tanpa lalu dengan
-      // info) dari tahap verifikasi (butir 64). Tanpa ANSI/kontrol dan tanpa sandi (mentah maupun terescape).
-      expect(progress).toHaveLength(5);
+      // Progres ke renderer: sending/running/completed dari eksekutor, lalu SATU event `verifying` (butir 70:
+      // tanpa `knownInfo` di permintaan ini, jadi tanpa `info` — bacaan baru pasca-skrip hanya mengisi `info`
+      // pada HASIL AKHIR, tidak pernah lagi diemit sebagai progres kedua). Tanpa ANSI/kontrol dan tanpa sandi
+      // (mentah maupun terescape).
+      expect(progress).toHaveLength(4);
       for (const event of progress) {
         expect(event.id).toBe('run-1');
         expect(hasControlChars(event.message)).toBe(false);
@@ -1217,13 +1229,32 @@ describe('registerIpc', () => {
         expect(event.message).not.toContain('Srv#Pw!9');
       }
       expect(progress[1]?.message).toBe('**** dan ****');
-      expect(progress[3]).toMatchObject({ stage: 'verifying' });
-      expect(progress[3]?.info).toBeUndefined();
-      expect(progress[4]).toEqual({
+      expect(progress[3]).toEqual({
         id: 'run-1',
         stage: 'verifying',
         message: 'Memverifikasi perangkat…',
-        info: { model: 'm', serial: 's', country: 'c' },
+      });
+      store.close();
+    });
+
+    test('butir 70: knownInfo pra-skrip dari renderer diteruskan apa adanya ke tahap verifying, terlihat SEGERA pada progres (sebelum readDeviceInfo baru)', async () => {
+      const runInject = vi.fn(
+        async (): Promise<InjectOutcome> => ({ ok: true, reason: 'completed' }),
+      );
+      const { call, progress, store } = setup({ runInject });
+      const result = await call(
+        BRIDGE_CHANNELS.injectRun,
+        injectReq({ knownInfo: { model: 'RB941', serial: 'LAMA1', country: 'indonesia' } }),
+      );
+      // `setup()` bawaan: `readDeviceInfo` sukses dengan info lain ('m'/'s'/'c') — hasil akhir memakai bacaan
+      // baru itu (verifikasi tambahan), BUKAN `knownInfo` yang diemit lebih awal.
+      expect(result).toMatchObject({ ok: true, info: { model: 'm', serial: 's', country: 'c' } });
+      const verifying = progress.find((event) => event.stage === 'verifying');
+      expect(verifying).toEqual({
+        id: 'run-1',
+        stage: 'verifying',
+        message: 'Memverifikasi perangkat…',
+        info: { model: 'RB941', serial: 'LAMA1', country: 'indonesia' },
       });
       store.close();
     });
