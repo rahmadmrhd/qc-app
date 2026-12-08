@@ -31,7 +31,7 @@ export const DEFAULT_LAYOUT: LayoutPrefs = {
   showBottom: true,
   showStatus: true,
   showWeb: true,
-  sizes: { panel: 300, bottom: 230, multi: 0.58 },
+  sizes: { panel: 300, bottom: 230, multi: 0.42 },
   bottomTab: 'hasil',
 };
 
