@@ -45,8 +45,8 @@ const importProfile = (brandId: string, driver: 'mikrotik' | 'ubiquiti') => ({
   password: 'p'.repeat(60),
   web: `http://${'w'.repeat(100)}/{ip}`,
   modes: { single: importMode('192.168.1.20'), multi: importMode('') },
-  // Belum ada batas ukuran untuk field NAT (validasi NAT milik langkah Task 2 yang menyusul); default kosong di
-  // sini bukan klaim "ini muatan terbesar yang mungkin setelah NAT ikut divalidasi", sekadar memenuhi tipe.
+  // Field NAT (dstAddress/outInterface/toAddresses) belum punya batas panjang khusus (`shared/countrylock-bundle.ts`);
+  // default kosong di sini bukan klaim "ini muatan terbesar yang mungkin", sekadar memenuhi tipe.
   nat: { srcNat: null, dstNat: null },
 });
 
