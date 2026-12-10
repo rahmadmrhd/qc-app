@@ -148,6 +148,8 @@ Konfigurasi router dinyatakan sebagai dokumen deklaratif yang disunting di admin
 ### 5.7 Router jump: keadaan runtime, mode, dan interface (fase 6)
 **Prinsip: router adalah satu-satunya sumber kebenaran untuk apa yang sedang tersambung.** Komputer hanya menyimpan *niat* dan *pengamatan terakhir*, tidak pernah menjadikannya kebenaran. Indeks rotasi tidak disimpan di komputer.
 
+**Catatan (2026-12-10, disetujui pemilik produk):** potongan "rotasi interface Mode Tunggal" (bullet "Interface" di bawah) dikerjakan MENDAHULUI fase 5b, karena router uji sudah punya grup bridge (`BridgeAll`, `UBNTSingle`) dan DHCP (`MikrotikOnly`) terkonfigurasi manual. Rinci di `2026-12-10-country-lock-router-fase-6-design.md`. Konsekuensi: potongan ini TIDAK menulis penanda `qc-state` (routerHash akan mengklaim sinkron padahal belum; menunggu fase 5b yang benar-benar menyinkronkan konfigurasi). Ganti Mode Tunggal↔Multi (baris tabel Mikrotik/Ubiquiti/Multi di bawah) TIDAK ikut potongan ini.
+
 - **Yang menjadi keadaan runtime**: keanggotaan port di bridge dan server DHCP yang aktif (`All` atau `MikrotikOnly`). Mode dibaca dari keadaan itu: single = tepat satu port aktif selain port komputer; Multi = semua port yang dipilih ada di bridge. Profil per mode dan merk [Perancang, dari `config.QC` contoh pemilik]:
 
 | Mode | Port aktif masuk ke | Server DHCP aktif | Alamat perangkat | `connectVia` |
