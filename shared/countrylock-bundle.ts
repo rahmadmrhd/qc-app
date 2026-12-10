@@ -312,13 +312,19 @@ export interface ClIpAddressDesired {
   bridge: string;
 }
 
-/** DHCP Server; `poolLabel` hanya label tampilan — isi pool dihitung server lewat `computeIpPool` (G3), bukan input. */
+/**
+ * DHCP Server; `poolLabel` hanya label tampilan — isi pool TIDAK disimpan di sini, melainkan dihitung lewat
+ * `dhcpServerPoolRanges` (G3): untuk `'all'` dari `computeIpPool`, untuk `'mikrotik-only'` pool terkunci ke satu
+ * alamat tetap (BUKAN hasil hitungan — spek induk §5.6: "mengunci Mikrotik ke 192.168.88.1 (terkunci)").
+ */
 export interface ClDhcpServerDesired {
   name: string;
   bridge: string;
   poolLabel: 'all' | 'mikrotik-only';
   /** Format RouterOS apa adanya, mis. "1m", "5s". */
   leaseTime: string;
+  /** Alamat IPv4 terkunci; wajib diisi (dan harus IPv4 sah) bila `poolLabel === 'mikrotik-only'`, tidak berlaku (harus kosong) untuk `'all'`. */
+  lockedAddress?: string;
 }
 
 /** DHCP Network; subnet (dengan prefix) dan gateway. */
@@ -417,8 +423,8 @@ function intToIpv4(value: number): string {
   return [24, 16, 8, 0].map((shift) => Math.floor(value / 2 ** shift) % 256).join('.');
 }
 
-/** Alamat/prefix CIDR (`A.B.C.D/N`, N 0-32) -> host pertama/terakhir dalam subnet; `null` bila bentuknya tak sah. */
-function parseCidr(subnet: string): { first: number; last: number } | null {
+/** Alamat + panjang prefix dari CIDR (`A.B.C.D/N`, N 0-32); `null` bila bentuknya tak sah. */
+function parseAddressPrefix(subnet: string): { value: number; prefix: number } | null {
   const slash = subnet.indexOf('/');
   if (slash < 0) return null;
   const address = subnet.slice(0, slash);
@@ -426,7 +432,14 @@ function parseCidr(subnet: string): { first: number; last: number } | null {
   if (!isIpv4(address) || !/^\d{1,2}$/.test(prefixText)) return null;
   const prefix = Number(prefixText);
   if (prefix < 0 || prefix > 32) return null;
-  const value = ipv4ToInt(address);
+  return { value: ipv4ToInt(address), prefix };
+}
+
+/** Alamat/prefix CIDR -> host pertama/terakhir dalam subnet; `null` bila bentuknya tak sah. */
+function parseCidr(subnet: string): { first: number; last: number } | null {
+  const parsed = parseAddressPrefix(subnet);
+  if (parsed === null) return null;
+  const { value, prefix } = parsed;
   // /32: satu alamat saja, tanpa network/broadcast terpisah (formula umum di bawah akan terbalik untuk kasus ini).
   if (prefix === 32) return { first: value, last: value };
   const blockSize = 2 ** (32 - prefix);
@@ -436,6 +449,23 @@ function parseCidr(subnet: string): { first: number; last: number } | null {
 
 function formatIpRange(first: number, last: number): string {
   return first === last ? intToIpv4(first) : `${intToIpv4(first)}-${intToIpv4(last)}`;
+}
+
+/** Alamat/prefix CIDR -> string network kanonik (`A.B.C.0/N`-style, prefix dipertahankan); `null` bila tak sah. */
+function networkAddressOf(subnet: string): string | null {
+  const parsed = parseAddressPrefix(subnet);
+  if (parsed === null) return null;
+  const { value, prefix } = parsed;
+  if (prefix === 32) return `${intToIpv4(value)}/32`;
+  const blockSize = 2 ** (32 - prefix);
+  const network = Math.floor(value / blockSize) * blockSize;
+  return `${intToIpv4(network)}/${prefix}`;
+}
+
+/** Bagian alamat sebelum `/` (tanpa prefix); nilai tanpa `/` dikembalikan apa adanya. */
+function bareAddress(cidr: string): string {
+  const slash = cidr.indexOf('/');
+  return slash < 0 ? cidr : cidr.slice(0, slash);
 }
 
 /**
@@ -595,6 +625,24 @@ function parseDhcpServerDesired(item: Json, where: string): ClDhcpServerDesired 
   if (poolLabel !== 'all' && poolLabel !== 'mikrotik-only') {
     throw new SettingsError(`${where}.poolLabel harus all atau mikrotik-only`);
   }
+  const lockedAddressValue = item.lockedAddress;
+  if (poolLabel === 'mikrotik-only') {
+    if (typeof lockedAddressValue !== 'string' || !isIpv4(lockedAddressValue)) {
+      throw new SettingsError(
+        `${where}.lockedAddress wajib alamat IPv4 yang sah bila poolLabel mikrotik-only`,
+      );
+    }
+    return {
+      name: nonEmptyText(item, 'name', where),
+      bridge: nonEmptyText(item, 'bridge', where),
+      poolLabel,
+      leaseTime: nonEmptyText(item, 'leaseTime', where),
+      lockedAddress: lockedAddressValue,
+    };
+  }
+  if (lockedAddressValue !== undefined) {
+    throw new SettingsError(`${where}.lockedAddress tidak berlaku untuk poolLabel all`);
+  }
   return {
     name: nonEmptyText(item, 'name', where),
     bridge: nonEmptyText(item, 'bridge', where),
@@ -626,6 +674,40 @@ function parseRouterDesired(root: Json, where: string): ClRouterDesired {
     dhcpServers: parseOptionalList(value, 'dhcpServers', here, parseDhcpServerDesired),
     dhcpNetworks: parseOptionalList(value, 'dhcpNetworks', here, parseDhcpNetworkDesired),
   };
+}
+
+/**
+ * Rentang pool satu DHCP Server, dipakai pratinjau IP Pool read-only (Task 4). `poolLabel === 'mikrotik-only'`: pool
+ * terkunci ke `${lockedAddress}/32` apa adanya (BUKAN hasil hitungan — spek induk §5.6, "mengunci Mikrotik ke
+ * 192.168.88.1 (terkunci)"); `null` bila `lockedAddress` tak ada atau tak sah. `poolLabel === 'all'`: cari `address`
+ * di `routerDesired.addresses` yang `bridge`-nya = `server.bridge`, turunkan subnetnya (network dari prefix alamat
+ * itu), cocokkan ke `routerDesired.dhcpNetworks` berdasar `network` yang SAMA persis (dibandingkan setelah
+ * dinormalisasi ke bentuk network kanonik di kedua sisi); bila ketemu, panggil `computeIpPool` atas subnet itu
+ * dengan `exclude` = semua `routerDesired.addresses[].address` (tanpa prefix) + `computerIp`. `null` bila tak ada
+ * address atau dhcpNetwork yang cocok.
+ */
+export function dhcpServerPoolRanges(
+  settings: Pick<ClSettings, 'routerDesired' | 'network'>,
+  server: ClDhcpServerDesired,
+): string | null {
+  if (server.poolLabel === 'mikrotik-only') {
+    const locked = server.lockedAddress;
+    return locked !== undefined && isIpv4(locked) ? `${locked}/32` : null;
+  }
+  const { routerDesired, network } = settings;
+  const address = routerDesired.addresses.find((item) => item.bridge === server.bridge);
+  if (address === undefined) return null;
+  const subnet = networkAddressOf(address.address);
+  if (subnet === null) return null;
+  const dhcpNetwork = routerDesired.dhcpNetworks.find(
+    (item) => networkAddressOf(item.network) === subnet,
+  );
+  if (dhcpNetwork === undefined) return null;
+  const exclude = [
+    ...routerDesired.addresses.map((item) => bareAddress(item.address)),
+    network.computerIp,
+  ];
+  return computeIpPool(subnet, exclude);
 }
 
 /** `srcNat` opsional di dalam `nat`: `null` bila key tak ada atau `null`; bila ada, semua field wajib. */

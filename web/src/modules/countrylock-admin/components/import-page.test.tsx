@@ -112,8 +112,8 @@ describe('ImportPage', () => {
     expect(sent.scripts).toHaveLength(17);
     expect(sent.settings.router.ip).toBe('192.168.88.2');
     expect(sent.settings.network).toEqual({ computerIp: '192.168.88.9', prefixLength: 24 });
-    // Skema 2: satu profil per driver berkunci id Merk yang dipilih; firmware dan skrip membawa id Merk yang sama.
-    expect(sent.settings.schema).toBe(2);
+    // Skema 3: satu profil per driver berkunci id Merk yang dipilih; firmware dan skrip membawa id Merk yang sama.
+    expect(sent.settings.schema).toBe(3);
     expect(sent.settings.profiles.map((profile) => [profile.brandId, profile.driver])).toEqual([
       ['b-mikrotik', 'mikrotik'],
       ['b-ubiquiti', 'ubiquiti'],

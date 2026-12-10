@@ -61,7 +61,7 @@ describe('parseLegacyConfig dengan config.QC contoh', () => {
     expect(scripts.find((script) => script.path === 'UBIQUITI/XM.txt')?.brandId).toBe(IDS.ubiquiti);
   });
 
-  test('pengaturan hasil pemetaan lolos validasi settings.json skema 2 dengan satu profil per driver', () => {
+  test('pengaturan hasil pemetaan lolos validasi settings.json skema 3 dengan satu profil per driver', () => {
     const settings = result.request?.settings;
     expect(settings).toBeDefined();
     const withNet = withNetwork(result.request as NonNullable<typeof result.request>, {
@@ -74,7 +74,7 @@ describe('parseLegacyConfig dengan config.QC contoh', () => {
       username: 'admin',
       interfaceBridge: 'BridgeAll',
     });
-    expect(settings?.schema).toBe(2);
+    expect(settings?.schema).toBe(3);
     expect(settings?.profiles.map((profile) => [profile.brandId, profile.driver])).toEqual([
       [IDS.mikrotik, 'mikrotik'],
       [IDS.ubiquiti, 'ubiquiti'],

@@ -250,8 +250,9 @@ export function createFakeBundle(overrides: Partial<BundleDto> = {}): BundleDto 
     computerHash: 'a'.repeat(64),
     routerHash: 'b'.repeat(64),
     settings: {
-      schema: 2,
+      schema: 3,
       router: { ip: '192.168.88.1', username: 'admin', password: '', interfaceBridge: 'bridge1' },
+      routerDesired: { bridges: [], addresses: [], dhcpServers: [], dhcpNetworks: [] },
       network: { computerIp: '192.168.88.10', prefixLength: 24 },
       profiles: [
         {
@@ -264,6 +265,7 @@ export function createFakeBundle(overrides: Partial<BundleDto> = {}): BundleDto 
             single: { ...mode, interfaceBridge: 'bridge1' },
             multi: { ...mode, ip: '', interfaceBridge: 'bridge1' },
           },
+          nat: { srcNat: null, dstNat: null },
         },
         {
           brandId: FAKE_UBIQUITI_BRAND_ID,
@@ -275,6 +277,7 @@ export function createFakeBundle(overrides: Partial<BundleDto> = {}): BundleDto 
             single: { ...mode, connectVia: 'Target', interfaceBridge: 'bridge1' },
             multi: { ...mode, ip: '', connectVia: 'Target', interfaceBridge: 'bridge1' },
           },
+          nat: { srcNat: null, dstNat: null },
         },
       ],
     },

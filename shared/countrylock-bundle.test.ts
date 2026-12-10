@@ -18,6 +18,7 @@ import {
   computeIpPool,
   countryLockBrandOf,
   DISCARD_NAMES,
+  dhcpServerPoolRanges,
   driverOf,
   driversOfScript,
   exceedsFolderLimit,
@@ -517,6 +518,99 @@ describe('skema 3: routerDesired dan nat', () => {
     expect(parseSettingsFile(JSON.stringify(bad)).ok).toBe(false);
   });
 
+  // Ruling 2 (progress.md, Task 1): pool "MIKROTIK ONLY" adalah alamat TUNGGAL terkunci, bukan hasil hitungan ->
+  // lockedAddress wajib IPv4 sah bila poolLabel mikrotik-only, dan tidak berlaku untuk poolLabel all.
+  test('poolLabel mikrotik-only tanpa lockedAddress -> galat', () => {
+    const bad = {
+      ...VALID_SETTINGS,
+      schema: 3,
+      routerDesired: {
+        ...FULL_ROUTER_DESIRED,
+        dhcpServers: [
+          { name: 'dhcp2', bridge: 'BridgeAll', poolLabel: 'mikrotik-only', leaseTime: '5s' },
+        ],
+      },
+    };
+    const result = parseSettingsFile(JSON.stringify(bad));
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.error).toContain('lockedAddress');
+  });
+
+  test('poolLabel mikrotik-only dengan lockedAddress bukan IPv4 -> galat', () => {
+    const bad = {
+      ...VALID_SETTINGS,
+      schema: 3,
+      routerDesired: {
+        ...FULL_ROUTER_DESIRED,
+        dhcpServers: [
+          {
+            name: 'dhcp2',
+            bridge: 'BridgeAll',
+            poolLabel: 'mikrotik-only',
+            leaseTime: '5s',
+            lockedAddress: 'bukan-ip',
+          },
+        ],
+      },
+    };
+    expect(parseSettingsFile(JSON.stringify(bad)).ok).toBe(false);
+  });
+
+  test('poolLabel mikrotik-only dengan lockedAddress IPv4 sah -> lolos dan terbaca apa adanya', () => {
+    const ok = {
+      ...VALID_SETTINGS,
+      schema: 3,
+      routerDesired: {
+        ...FULL_ROUTER_DESIRED,
+        dhcpServers: [
+          {
+            name: 'dhcp2',
+            bridge: 'BridgeAll',
+            poolLabel: 'mikrotik-only',
+            leaseTime: '5s',
+            lockedAddress: '192.168.88.1',
+          },
+        ],
+      },
+    };
+    const result = parseSettingsFile(JSON.stringify(ok));
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.settings.routerDesired.dhcpServers).toEqual([
+      {
+        name: 'dhcp2',
+        bridge: 'BridgeAll',
+        poolLabel: 'mikrotik-only',
+        leaseTime: '5s',
+        lockedAddress: '192.168.88.1',
+      },
+    ]);
+  });
+
+  test('poolLabel all dengan lockedAddress terisi -> galat (field tak berlaku untuk all)', () => {
+    const bad = {
+      ...VALID_SETTINGS,
+      schema: 3,
+      routerDesired: {
+        ...FULL_ROUTER_DESIRED,
+        dhcpServers: [
+          {
+            name: 'dhcp1',
+            bridge: 'BridgeAll',
+            poolLabel: 'all',
+            leaseTime: '1m',
+            lockedAddress: '192.168.88.1',
+          },
+        ],
+      },
+    };
+    const result = parseSettingsFile(JSON.stringify(bad));
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.error).toContain('lockedAddress');
+  });
+
   test('routerDesired bukan objek -> galat', () => {
     expect(
       parseSettingsFile(JSON.stringify({ ...VALID_SETTINGS, schema: 3, routerDesired: 'x' })).ok,
@@ -538,6 +632,108 @@ describe('skema 3: routerDesired dan nat', () => {
       ok: false,
       error: 'Pengaturan masih berskema lama; simpan ulang lewat halaman Pengaturan',
     });
+  });
+});
+
+// Keadaan desired yang cocok dengan router nyata di qc-sebelum-uji-20261204.rsc: dua alamat di BridgeAll (.2 dan
+// alias NAT .50), satu dhcp-server ALL (dhcp1) dan satu dhcp-server MIKROTIK ONLY (dhcp2, terkunci ke .1, disabled
+// di .rsc tapi itu bukan bagian dari keadaan diinginkan yang disimpan di sini).
+const REAL_DHCP1 = {
+  name: 'dhcp1',
+  bridge: 'BridgeAll',
+  poolLabel: 'all' as const,
+  leaseTime: '1m',
+};
+const REAL_DHCP2 = {
+  name: 'dhcp2',
+  bridge: 'BridgeAll',
+  poolLabel: 'mikrotik-only' as const,
+  leaseTime: '5s',
+  lockedAddress: '192.168.88.1',
+};
+const REAL_ROUTER_DESIRED = {
+  bridges: [{ name: 'BridgeAll' }, { name: 'UBNTSingle' }],
+  addresses: [
+    { address: '192.168.88.2/24', bridge: 'BridgeAll' },
+    { address: '192.168.1.1/24', bridge: 'UBNTSingle' },
+    { address: '192.168.88.50/24', bridge: 'BridgeAll' },
+  ],
+  dhcpServers: [REAL_DHCP1, REAL_DHCP2],
+  dhcpNetworks: [{ network: '192.168.88.0/24', gateway: '192.168.88.2' }],
+};
+
+describe('dhcpServerPoolRanges', () => {
+  const dhcp1 = REAL_DHCP1;
+  const dhcp2 = REAL_DHCP2;
+
+  // Paritas dengan pool ALL nyata (qc-sebelum-uji-20261204.rsc baris 18-19). computerIp dipilih DI LUAR subnet
+  // 192.168.88.0/24 -- bukan nilai nyata dari .rsc (computerIp adalah bagian model kita sendiri, tak ada di dump
+  // router), dipilih begitu supaya hasilnya cocok persis dengan `ranges=` literal di .rsc tanpa pengecualian ekstra.
+  test('all: paritas dengan pool ALL nyata (computerIp di luar subnet)', () => {
+    const settings = {
+      routerDesired: REAL_ROUTER_DESIRED,
+      network: { computerIp: '10.0.0.5', prefixLength: 24 },
+    };
+    expect(dhcpServerPoolRanges(settings, dhcp1)).toBe(
+      '192.168.88.1,192.168.88.3-192.168.88.49,192.168.88.51-192.168.88.254',
+    );
+  });
+
+  test('all: computerIp di dalam subnet ikut dikecualikan', () => {
+    const settings = {
+      routerDesired: REAL_ROUTER_DESIRED,
+      network: { computerIp: '192.168.88.10', prefixLength: 24 },
+    };
+    expect(dhcpServerPoolRanges(settings, dhcp1)).toBe(
+      '192.168.88.1,192.168.88.3-192.168.88.9,192.168.88.11-192.168.88.49,192.168.88.51-192.168.88.254',
+    );
+  });
+
+  // Pool MIKROTIK ONLY (qc-sebelum-uji-20261204.rsc baris 17, ranges=192.168.88.1): terkunci apa adanya, TIDAK
+  // lewat computeIpPool (ruling 2) -- dibuktikan dengan computerIp/addresses yang tak memengaruhi hasil sama sekali.
+  test('mikrotik-only: lockedAddress/32 apa adanya, tak lewat computeIpPool', () => {
+    const settings = {
+      routerDesired: REAL_ROUTER_DESIRED,
+      network: { computerIp: '192.168.88.1', prefixLength: 24 },
+    };
+    expect(dhcpServerPoolRanges(settings, dhcp2)).toBe('192.168.88.1/32');
+  });
+
+  test('mikrotik-only tanpa lockedAddress (bentuk tak sah yang lolos tipe) -> null', () => {
+    const settings = {
+      routerDesired: REAL_ROUTER_DESIRED,
+      network: { computerIp: '10.0.0.5', prefixLength: 24 },
+    };
+    const broken = { ...dhcp2, lockedAddress: undefined };
+    expect(dhcpServerPoolRanges(settings, broken)).toBeNull();
+  });
+
+  test('all: bridge server tak punya address yang cocok -> null', () => {
+    const settings = {
+      routerDesired: REAL_ROUTER_DESIRED,
+      network: { computerIp: '10.0.0.5', prefixLength: 24 },
+    };
+    const noMatch = { ...dhcp1, bridge: 'TakAda' };
+    expect(dhcpServerPoolRanges(settings, noMatch)).toBeNull();
+  });
+
+  test('all: address cocok tapi tak ada dhcpNetwork dengan subnet yang sama -> null', () => {
+    const routerDesired = { ...REAL_ROUTER_DESIRED, dhcpNetworks: [] };
+    const settings = { routerDesired, network: { computerIp: '10.0.0.5', prefixLength: 24 } };
+    expect(dhcpServerPoolRanges(settings, dhcp1)).toBeNull();
+  });
+
+  test('all: dhcpNetworks.network dinormalisasi ke network kanonik sebelum dibandingkan', () => {
+    // network tersimpan sebagai alamat host (bukan network address) dengan prefix sama -- tetap cocok setelah
+    // kedua sisi dinormalisasi ke bentuk network kanonik.
+    const routerDesired = {
+      ...REAL_ROUTER_DESIRED,
+      dhcpNetworks: [{ network: '192.168.88.77/24', gateway: '192.168.88.2' }],
+    };
+    const settings = { routerDesired, network: { computerIp: '10.0.0.5', prefixLength: 24 } };
+    expect(dhcpServerPoolRanges(settings, dhcp1)).toBe(
+      '192.168.88.1,192.168.88.3-192.168.88.49,192.168.88.51-192.168.88.254',
+    );
   });
 });
 

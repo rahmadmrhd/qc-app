@@ -21,14 +21,16 @@ const MODE = {
   connectVia: 'Server',
   interfaceBridge: 'BridgeAll',
 } as const;
+const NO_NAT = { srcNat: null, dstNat: null } as const;
 const SETTINGS: ClSettings = {
-  schema: 2,
+  schema: 3,
   router: {
     ip: '192.168.88.2',
     username: 'admin',
     password: 'rahasia-polos',
     interfaceBridge: 'BridgeAll',
   },
+  routerDesired: { bridges: [], addresses: [], dhcpServers: [], dhcpNetworks: [] },
   network: { computerIp: '192.168.88.3', prefixLength: 24 },
   profiles: [
     {
@@ -38,6 +40,7 @@ const SETTINGS: ClSettings = {
       password: '',
       web: 'http://{ip}/',
       modes: { single: { ...MODE, ip: '192.168.88.1' }, multi: MODE },
+      nat: NO_NAT,
     },
     {
       brandId: 'b-ubiquiti',
@@ -46,6 +49,7 @@ const SETTINGS: ClSettings = {
       password: 'ubnt',
       web: 'https://{ip}/',
       modes: { single: { ...MODE, ip: '192.168.88.50', connectVia: 'Target' }, multi: MODE },
+      nat: NO_NAT,
     },
   ],
 };
@@ -135,7 +139,7 @@ describe('SettingsForm', () => {
     if (parsed.ok) {
       expect(parsed.settings.router.ip).toBe('192.168.88.9');
       expect(parsed.settings.router.password).toBe('rahasia-polos');
-      expect(parsed.settings.schema).toBe(2);
+      expect(parsed.settings.schema).toBe(3);
       expect(parsed.settings.profiles[1]?.modes.single.ip).toBe('192.168.88.50');
     }
     expect(sent?.text.endsWith('\n')).toBe(true);
@@ -236,7 +240,7 @@ describe('SettingsForm', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Simpan' }));
     await waitFor(() => expect(saveCall()).toBeDefined());
     const parsed = parseSettingsFile(saveCall()?.text ?? '');
-    expect(parsed.ok && parsed.settings.schema).toBe(2);
+    expect(parsed.ok && parsed.settings.schema).toBe(3);
     expect(parsed.ok && parsed.settings.profiles).toEqual([]);
     expect(saveCall()).toMatchObject({ baseSeq: 2 });
   });

@@ -47,13 +47,14 @@ export function defaultSettings(): ClSettings {
     interfaceBridge: 'BridgeAll',
   });
   return {
-    schema: 2,
+    schema: 3,
     router: {
       ip: '192.168.88.2',
       username: 'admin',
       password: 'router-secret',
       interfaceBridge: 'BridgeAll',
     },
+    routerDesired: { bridges: [], addresses: [], dhcpServers: [], dhcpNetworks: [] },
     network: { computerIp: '192.168.88.10', prefixLength: 24 },
     profiles: [
       {
@@ -63,6 +64,7 @@ export function defaultSettings(): ClSettings {
         password: '',
         web: 'http://{ip}/webfig/',
         modes: { single: mode('192.168.88.1', 'Server'), multi: mode('', 'Server') },
+        nat: { srcNat: null, dstNat: null },
       },
       {
         brandId: UBIQUITI_BRAND_ID,
@@ -74,6 +76,7 @@ export function defaultSettings(): ClSettings {
           single: mode('192.168.1.20', 'Target', '192.168.1.1'),
           multi: mode('', 'Target', '192.168.1.1'),
         },
+        nat: { srcNat: null, dstNat: null },
       },
     ],
   };

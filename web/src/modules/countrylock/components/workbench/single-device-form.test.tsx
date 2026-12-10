@@ -25,6 +25,7 @@ const PROFILE: ClProfile = {
   password: 'rahasia',
   web: '',
   modes: { single: { ...EMPTY_MODE, ip: '192.168.1.20' }, multi: EMPTY_MODE },
+  nat: { srcNat: null, dstNat: null },
 };
 
 function tipeItem(patch: Partial<CatalogItemDto> = {}): CatalogItemDto {
