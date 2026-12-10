@@ -13,6 +13,7 @@ import {
 } from './bridge-channels';
 import type { BundleDto, BundleStatus } from './bundle-types';
 import type { DeviceInfo } from './device-info';
+import type { DeviceWebStatus, DeviceWebTarget, Rect } from './device-web/types';
 import { isValidHost } from './host';
 import type { PingKind } from './inject-plan';
 import type { MultiStartConfig } from './multi/engine';
@@ -21,6 +22,7 @@ import type { MultiSnapshot } from './multi/snapshot';
 import type { InjectedEvent } from './multi/types';
 import type { NetworkApplyRequest, NetworkApplyResponse, NetworkStatus } from './network/types';
 import type { AddResult, PendingEntry } from './pending';
+import type { RouterStatus } from './router/types';
 import type { Brand } from './script-template';
 
 export {
@@ -34,6 +36,10 @@ export {
   CATALOG_BRIDGE_VERSION,
   CATALOG_CHANGE_EVENT,
   CATALOG_FILES_PATH,
+  CREDENTIALS_BRIDGE_VERSION,
+  CREDENTIALS_CHANGE_EVENT,
+  DEVICE_WEB_BRIDGE_VERSION,
+  DEVICE_WEB_CHANGE_EVENT,
   DRAFT_BRIDGE_VERSION,
   DRAFT_MAX_BYTES,
   DRAFT_MAX_ROWS,
@@ -48,9 +54,10 @@ export {
   NOTIFICATIONS_CHANGE_EVENT,
   PENDING_TARGET_BRIDGE_VERSION,
   PENDING_UPLOAD_BRIDGE_VERSION,
+  ROUTER_BRIDGE_VERSION,
+  ROUTER_CHANGE_EVENT,
   UI_UPDATE_READY_EVENT,
 } from './bridge-channels';
-
 export type {
   BundleActiveDownload,
   BundleDto,
@@ -59,6 +66,7 @@ export type {
   BundleStatus,
   BundleSyncError,
 } from './bundle-types';
+export type { DeviceWebState, DeviceWebStatus, DeviceWebTarget, Rect } from './device-web/types';
 export type { MultiDeviceDto, MultiSnapshot } from './multi/snapshot';
 export type { InjectedEvent, MultiTarget } from './multi/types';
 export type {
@@ -68,6 +76,13 @@ export type {
   NetworkFix,
   NetworkStatus,
 } from './network/types';
+export type {
+  MarkerState,
+  MndpDevice,
+  RouterFacts,
+  RouterStatus,
+  RouterVerdictKind,
+} from './router/types';
 
 // --- Tipe kontrak -------------------------------------------------------------------------
 
@@ -77,6 +92,18 @@ export interface PingResult {
 }
 
 export interface DeviceRequest {
+  brand: Brand;
+  host: string;
+  /**
+   * Kredensial opsional (jembatan v17): bersama-sama atau tidak sama sekali. Tanpa keduanya proses utama mencoba kredensial
+   * bawaan profil Merk lalu antrean kredensial tambahan (`credentials`).
+   */
+  username?: string;
+  password?: string;
+}
+
+/** `readRouterInfo`: kredensial router tetap wajib (tak memakai antrean). */
+export interface RouterDeviceRequest {
   brand: Brand;
   host: string;
   username: string;
@@ -90,18 +117,37 @@ export interface InjectRequest {
   /** Identitas Merk (Data Item) di bundel; memilih profil bila ada lebih dari satu berdriver sama. Tanpa ini: profil pertama. */
   brandId?: string;
   firmwareCode: string;
-  target: { ip: string; username: string; password: string };
+  /** `username`/`password` opsional (jembatan v17): bersama-sama atau tidak sama sekali, lihat `DeviceRequest`. */
+  target: { ip: string; username?: string; password?: string };
+  /**
+   * Model/serial/negara perangkat SUDAH DIKETAHUI dari bacaan SEBELUM skrip dijalankan (renderer: `info` yang
+   * sudah dibaca/ditampilkan sebelum tombol Inject ditekan; butir 70, klarifikasi butir 64). Tahap `verifying`
+   * (mode tunggal saja) memakai ini LANGSUNG, tanpa menunggu bacaan baru pasca-skrip — skrip inject rutin diakhiri
+   * reboot perangkat, sehingga bacaan baru nyaris selalu time-out. Field kosong ('') diperlakukan sama dengan
+   * tak ada (tak pernah terbaca).
+   */
+  knownInfo?: { model: string; serial: string; country: string };
 }
 
 export interface InjectResult {
   ok: boolean;
   stage: 'completed' | 'failed' | 'cancelled';
   message: string;
+  /**
+   * Model/serial/negara perangkat (tahap `verifying`, mode tunggal saja): berasal dari `knownInfo` pra-skrip
+   * (butir 70) begitu tahap itu dimulai, atau dari bacaan verifikasi pasca-skrip bila itu juga berhasil. Dapat
+   * terisi WALAU `ok: false` (verifikasi pasca-skrip gagal/time-out, mis. perangkat reboot) — SN tetap diketahui
+   * dari `knownInfo`, hanya ditandai "perlu dicek ulang" oleh pemanggil, bukan dibuang. Kosong bila tak pernah
+   * diketahui sama sekali (tanpa `knownInfo` dan bacaan baru pun gagal).
+   */
+  info?: { model: string; serial: string; country: string };
 }
 
 export interface InjectProgressDto {
-  stage: 'connecting' | 'sending' | 'running' | 'completed' | 'failed' | 'cancelled';
+  stage: 'connecting' | 'sending' | 'running' | 'verifying' | 'completed' | 'failed' | 'cancelled';
   message: string;
+  /** Terisi mulai tahap `verifying`, dari `knownInfo` pra-skrip (butir 70; mode tunggal saja), TANPA menunggu bacaan baru. */
+  info?: { model: string; serial: string; country: string };
 }
 
 export type DeviceInfoResult =
@@ -175,6 +221,23 @@ export interface MultiCredentialDto {
   password: string;
 }
 
+/** Antrean kredensial tambahan (jembatan v17): hanya jumlah entri yang masih berlaku; sandi tak pernah keluar dari proses utama. */
+export interface CredentialStatusDto {
+  count: number;
+}
+
+/**
+ * Satu entri antrean kredensial untuk daftar/kelola (Task 15, jembatan v17). Memuat `password` ASLI apa adanya
+ * (keputusan pemilik produk 2026-12-07, membalik rancangan awal "sandi tak pernah keluar dari proses utama"): kolam
+ * ini hanya menyimpan kredensial router/perangkat Country Lock untuk operator tepercaya, bukan rahasia akun; dialog
+ * "Ubah" di renderer memakai nilai ini untuk mengisi form, bukan memulainya kosong.
+ */
+export interface CredentialListDto {
+  id: number;
+  username: string;
+  password: string;
+}
+
 /**
  * Hasil "Perbarui sekarang" dari layar penahan. `message` selalu pesan terkontrol berbahasa Indonesia: isi galat mentah
  * tak pernah sampai ke renderer.
@@ -218,10 +281,49 @@ export interface QcBridge {
     bypass(): Promise<NetworkStatus>;
     onChange(listener: (status: NetworkStatus) => void): () => void;
   };
+  /**
+   * Jembatan v15 (`ROUTER_BRIDGE_VERSION`): keadaan router jump, hanya-baca. Status dimiliki proses utama; sandi router
+   * tidak pernah melewati jembatan (hanya `RouterStatus`).
+   */
+  router: {
+    status(): Promise<RouterStatus>;
+    check(): Promise<RouterStatus>;
+    onChange(listener: (status: RouterStatus) => void): () => void;
+  };
+  /**
+   * Jembatan v16 (`DEVICE_WEB_BRIDGE_VERSION`): penampil halaman web perangkat di dalam jendela. Renderer hanya menyebut
+   * sasaran (merk atau MAC) dan kotak letak; URL, IP, dan halamannya sendiri tidak pernah melewati jembatan. Status
+   * hanya `DeviceWebStatus` (tanpa isi halaman).
+   */
+  deviceWeb: {
+    open(target: DeviceWebTarget): Promise<DeviceWebStatus>;
+    reload(): Promise<DeviceWebStatus>;
+    close(): Promise<DeviceWebStatus>;
+    /** Kotak penampil dalam piksel CSS (bilangan bulat) relatif ke area konten jendela. */
+    setBounds(rect: Rect): Promise<void>;
+    setVisible(visible: boolean): Promise<void>;
+    status(): Promise<DeviceWebStatus>;
+    onChange(listener: (status: DeviceWebStatus) => void): () => void;
+  };
   device: {
     ping(host: string): Promise<PingResult>;
     readInfo(req: DeviceRequest): Promise<DeviceInfoResult>;
-    readRouterInfo(req: DeviceRequest): Promise<RouterInfoResult>;
+    readRouterInfo(req: RouterDeviceRequest): Promise<RouterInfoResult>;
+  };
+  /**
+   * Jembatan v17 (`CREDENTIALS_BRIDGE_VERSION`): antrean kredensial tambahan yang dipakai bersama mode Tunggal dan Multi di
+   * proses utama. `status`/`onChange` hanya jumlah. `list`/`update` (Task 15) memuat dan menerima sandi ASLI apa adanya
+   * (keputusan pemilik produk 2026-12-07: kolam ini bukan rahasia akun, operator boleh melihat dan menyunting sandi
+   * router/perangkat yang tersimpan — membalik rancangan awal "sandi tak pernah keluar dari proses utama"). Pada
+   * jembatan < v17 field ini tidak ada (pemakai memeriksa `version`/`CREDENTIALS_BRIDGE_VERSION`).
+   */
+  credentials: {
+    add(cred: MultiCredentialDto): Promise<void>;
+    status(): Promise<CredentialStatusDto>;
+    onChange(cb: (s: CredentialStatusDto) => void): () => void;
+    list(): Promise<CredentialListDto[]>;
+    update(id: number, cred: { username: string; password: string }): Promise<boolean>;
+    remove(id: number): Promise<boolean>;
   };
   inject: {
     run(req: InjectRequest): Promise<InjectResult>;
@@ -345,11 +447,35 @@ const UsernameSchema = plain(128);
 // Kata sandi boleh kosong (Mikrotik `admin` bawaan tanpa sandi), tetapi dibatasi panjangnya.
 const PasswordSchema = plain(256, 0);
 
-export const DeviceRequestSchema = z.strictObject({
+/** `readRouterInfo`: kredensial router wajib (tak memakai antrean kredensial tambahan). */
+export const RouterDeviceRequestSchema = z.strictObject({
   brand: BrandSchema,
   host: HostSchema,
   username: UsernameSchema,
   password: PasswordSchema,
+});
+
+/** Username dan password dikirim bersamaan atau tidak sama sekali (jembatan v17). */
+const credentialsTogether = (value: { username?: string; password?: string }): boolean =>
+  (value.username === undefined) === (value.password === undefined);
+const CREDENTIALS_TOGETHER_MESSAGE = 'Username dan password harus dikirim bersamaan';
+
+export const DeviceRequestSchema = z
+  .strictObject({
+    brand: BrandSchema,
+    host: HostSchema,
+    username: UsernameSchema.optional(),
+    password: PasswordSchema.optional(),
+  })
+  .refine(credentialsTogether, CREDENTIALS_TOGETHER_MESSAGE);
+
+/** Field info perangkat (`model`/`serial`/`country`): boleh kosong (belum pernah terbaca). */
+const InfoFieldSchema = plain(128, 0);
+
+export const KnownDeviceInfoSchema = z.strictObject({
+  model: InfoFieldSchema,
+  serial: InfoFieldSchema,
+  country: InfoFieldSchema,
 });
 
 export const InjectRequestSchema = z.strictObject({
@@ -357,11 +483,15 @@ export const InjectRequestSchema = z.strictObject({
   brand: BrandSchema,
   brandId: plain(100).optional(),
   firmwareCode: plain(100),
-  target: z.strictObject({
-    ip: HostSchema,
-    username: UsernameSchema,
-    password: PasswordSchema,
-  }),
+  target: z
+    .strictObject({
+      ip: HostSchema,
+      username: UsernameSchema.optional(),
+      password: PasswordSchema.optional(),
+    })
+    .refine(credentialsTogether, CREDENTIALS_TOGETHER_MESSAGE),
+  // `knownInfo` (butir 70): data perangkat SUDAH DIKETAHUI dari bacaan sebelum skrip — lihat `InjectRequest`.
+  knownInfo: KnownDeviceInfoSchema.optional(),
 });
 
 const IsoTimestamp = z.iso.datetime({ offset: true });
@@ -460,6 +590,37 @@ export const MultiCredentialSchema = z.strictObject({
   password: plain(256, 1),
 });
 
+/** Kredensial untuk antrean bersama (jembatan v17): skema yang sama dengan `multi.addCredential`. */
+export const CredentialAddSchema = MultiCredentialSchema;
+
+/** ID entri antrean kredensial tambahan (Task 15); id 0 = bawaan profil Merk, bukan entri antrean, jadi minimal 1. */
+export const CredentialIdSchema = z.number().int().min(1);
+
+/** Ubah entri antrean kredensial (Task 15): batas sama dengan `MultiCredentialSchema`. */
+export const CredentialUpdateSchema = z.strictObject({
+  id: CredentialIdSchema,
+  username: UsernameSchema,
+  password: plain(256, 1),
+});
+
+/** Sasaran penampil: merk tunggal atau MAC Multi. Objek ketat; renderer tak pernah mengirim URL atau IP. */
+export const DeviceWebTargetSchema = z.discriminatedUnion('kind', [
+  z.strictObject({ kind: z.literal('single'), brandId: plain(100) }),
+  z.strictObject({ kind: z.literal('multi'), mac: MacArgSchema }),
+]);
+
+const RectSize = z.number().int().min(0).max(20000);
+// Posisi boleh negatif: pada tata letak satu kolom badan penampil ikut tergulir dan dapat berada di atas tepi jendela.
+// Proses utama menjepitnya ke area konten.
+const RectPosition = z.number().int().min(-20000).max(20000);
+/** Kotak penampil dalam piksel CSS: x dan y bilangan bulat -20000..20000, lebar dan tinggi 0..20000. */
+export const DeviceWebRectSchema = z.strictObject({
+  x: RectPosition,
+  y: RectPosition,
+  width: RectSize,
+  height: RectSize,
+});
+
 /**
  * Skema argumen per kanal (tuple: argumen berlebih ditolak). Dipegang di sini agar proses utama
  * tak perlu mengimpor zod sendiri dan agar kontrak serta validasinya satu tempat.
@@ -467,7 +628,7 @@ export const MultiCredentialSchema = z.strictObject({
 export const BRIDGE_ARGS = {
   devicePing: z.tuple([HostSchema]),
   deviceReadInfo: z.tuple([DeviceRequestSchema]),
-  deviceReadRouterInfo: z.tuple([DeviceRequestSchema]),
+  deviceReadRouterInfo: z.tuple([RouterDeviceRequestSchema]),
   injectRun: z.tuple([InjectRequestSchema]),
   injectCancel: z.tuple([InjectIdSchema]),
   pendingList: z.tuple([]),
@@ -490,6 +651,19 @@ export const BRIDGE_ARGS = {
   networkApply: z.tuple([NetworkApplyRequestSchema]),
   networkSetAdapter: z.tuple([z.union([z.null(), WindowsMacSchema])]),
   networkBypass: z.tuple([]),
+  routerStatus: z.tuple([]),
+  routerCheck: z.tuple([]),
+  deviceWebOpen: z.tuple([DeviceWebTargetSchema]),
+  deviceWebReload: z.tuple([]),
+  deviceWebClose: z.tuple([]),
+  deviceWebSetBounds: z.tuple([DeviceWebRectSchema]),
+  deviceWebSetVisible: z.tuple([z.boolean()]),
+  deviceWebStatus: z.tuple([]),
+  credentialAdd: z.tuple([CredentialAddSchema]),
+  credentialStatus: z.tuple([]),
+  credentialList: z.tuple([]),
+  credentialUpdate: z.tuple([CredentialUpdateSchema]),
+  credentialRemove: z.tuple([CredentialIdSchema]),
   multiStart: z.tuple([MultiStartSchema]),
   multiStop: z.tuple([]),
   multiScan: z.tuple([]),

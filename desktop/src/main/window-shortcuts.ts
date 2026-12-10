@@ -71,3 +71,15 @@ export function applyWindowShortcut(action: WindowShortcutAction, target: Shortc
   }
   target.setZoomLevel(nextZoomLevel(target.getZoomLevel(), action));
 }
+
+/**
+ * Menangani input papan ketik sebagai pintasan jendela bila dikenali; `true` = ditangani (pemanggil menelan inputnya).
+ * Dipakai tampilan penampil perangkat agar zoom dan F11 tetap bekerja saat fokus di sana; Esc dan tombol lain tidak
+ * dikenali, jadi sampai ke halaman perangkat apa adanya.
+ */
+export function handleWindowShortcut(input: ShortcutInput, target: ShortcutTarget): boolean {
+  const action = windowShortcutAction(input);
+  if (action === null) return false;
+  applyWindowShortcut(action, target);
+  return true;
+}

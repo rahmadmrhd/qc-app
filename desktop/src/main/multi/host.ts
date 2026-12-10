@@ -66,6 +66,8 @@ export interface MultiHostDeps {
    * itu akhirnya tertutup: bundel `ready` yang tertahan boleh dipakai.
    */
   onStopped?(): void;
+  /** Dipanggil setelah batch Multi dimulai (mode berganti ke Multi). */
+  onStarted?(): void;
 }
 
 export interface MultiHost {
@@ -78,6 +80,13 @@ export interface MultiHost {
    */
   isInjecting(): boolean;
   /**
+   * Sasaran penampil web untuk satu perangkat: IP dari snapshot dan Merk batch yang berjalan, atau `null` bila MAC tak ada
+   * di snapshot atau belum ada batch. Dipakai penampil (device-web/target.ts) dan `openWeb`.
+   */
+  webTarget(mac: string): { ip: string; brandId: string } | null;
+  /** Perangkat Multi itu sedang di-inject (penampil tak dibuka padanya). */
+  isDeviceInjecting(mac: string): boolean;
+  /**
    * Alasan inject ditahan oleh proses utama sendiri (bundel sedang diunduh) atau `null`. Sumber kedua pada penahan yang
    * sama dengan `multiSetBlocked` milik renderer; dilepas oleh status sinkron, bukan oleh renderer.
    */
@@ -87,6 +96,11 @@ export interface MultiHost {
    * dilepas oleh layanan jaringan (bukan renderer): alasan hilang sendiri begitu verdict `ok` atau tanpa bundel.
    */
   setNetworkHold(reason: string | null): void;
+  /**
+   * Menambah kredensial ke kolam bersama lewat engine (juga saat batch tak berjalan): perangkat Multi yang kredensialnya
+   * habis dicoba sekali lagi, dan jumlah antrean ikut terpancar. Dipakai kanal `multiAddCredential` dan `credentialAdd`.
+   */
+  addCredential(cred: { username: string; password: string }): void;
   dispose(): void;
 }
 
@@ -107,6 +121,8 @@ export function createMultiHost(deps: MultiHostDeps): MultiHost {
   };
   const engine = createMultiEngine(ports);
   let disposed = false;
+  /** Merk batch Multi yang berjalan (profil hasil resolusi bundel, bukan kiriman renderer); null bila tak ada batch. */
+  let batchBrandId: string | null = null;
 
   const busy = (s: MultiSnapshot): boolean => s.counts.injecting > 0 || s.counts.queued > 0;
   let wasBusy = false;
@@ -121,7 +137,10 @@ export function createMultiHost(deps: MultiHostDeps): MultiHost {
   const unsubscribeIdle = engine.onIdle(() => {
     if (disposed) return;
     deps.onIdle?.();
-    if (!engine.snapshot().running) deps.onStopped?.();
+    if (!engine.snapshot().running) {
+      batchBrandId = null;
+      deps.onStopped?.();
+    }
   });
 
   /** Profil ubiquiti + firmware terpilih dari bundel aktif; galat bundel/profil menjadi `IpcError` berpesan buatan sendiri. */
@@ -177,6 +196,7 @@ export function createMultiHost(deps: MultiHostDeps): MultiHost {
     if ((!parallel && engine.isBusy()) || engine.openSessions().serial > 0) {
       throw new IpcError(MSG_DRAINING);
     }
+    batchBrandId = profile.brandId;
     engine.start({
       ...cfg,
       // Bundel adalah sumber tunggal: yang dikirim renderer (UI lama) tak dipakai.
@@ -187,6 +207,13 @@ export function createMultiHost(deps: MultiHostDeps): MultiHost {
       target: { ...cfg.target },
       base: { username: profile.username, password: profile.password },
     });
+    deps.onStarted?.();
+  }
+
+  function webTarget(mac: string): { ip: string; brandId: string } | null {
+    const device = engine.snapshot().devices.find((d) => d.mac === mac);
+    if (!device || batchBrandId === null) return null;
+    return { ip: device.ip, brandId: batchBrandId };
   }
 
   async function openWeb(mac: string): Promise<void> {
@@ -204,6 +231,7 @@ export function createMultiHost(deps: MultiHostDeps): MultiHost {
           return start(args[0] as Parameters<typeof start>[0]);
         case 'multiStop':
           await engine.stop();
+          batchBrandId = null;
           deps.onStopped?.();
           return undefined;
         case 'multiScan':
@@ -253,11 +281,17 @@ export function createMultiHost(deps: MultiHostDeps): MultiHost {
     isRunning: () => engine.snapshot().running,
     // Termasuk sesi SSH inject yang dibatalkan tetapi belum tertutup (`engine.isBusy`).
     isInjecting: () => engine.isBusy() || busy(engine.snapshot()),
+    webTarget,
+    isDeviceInjecting: (mac) =>
+      engine.snapshot().devices.some((d) => d.mac === mac && d.status === 'injecting'),
     setBundleHold(reason) {
       if (!disposed) engine.setHold(reason);
     },
     setNetworkHold(reason) {
       if (!disposed) engine.setNetworkHold(reason);
+    },
+    addCredential(cred) {
+      if (!disposed) engine.addCredential(cred);
     },
     dispose() {
       if (disposed) return;

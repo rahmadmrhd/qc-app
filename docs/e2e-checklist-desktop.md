@@ -290,7 +290,7 @@ Jangan menandai hasil sebelum diuji di komputer Windows nyata dengan adapter Eth
 | M12 | Selama Multi berjalan, cabut kabel | Inject baru ditahan dengan alasan jaringan, yang sedang berjalan selesai, Hentikan tetap berfungsi, dan penahan hilang setelah kabel kembali | |
 | M13 | Mulai Multi lalu periksa daftar lease | IP komputer bundel tidak muncul sebagai perangkat (excludeIp dari bundel); form Multi tidak punya isian IP dikecualikan | |
 | M14 | Jalankan M2 pada komputer dengan antivirus/EDR aktif | UAC dan skrip tidak diblokir atau ditandai (catat produk dan versinya); bila ditandai, catat sebagai risiko spek §7 | |
-| M15 | Jalankan M2 pada Windows 11 (build terbaru) dan Windows 10 | UAC muncul dan perintah berhasil di keduanya (panjang argumen skrip `-EncodedCommand` sekitar 7100 karakter lolos pada nilai terpanjang; ini ujian paling penting untuk jalur RunAs: bila ditolak, skrip harus dipangkas sebelum rilis) | |
+| M15 | Jalankan M2 pada Windows 11 (build terbaru) dan Windows 10 | UAC muncul dan perintah berhasil di keduanya (panjang argumen skrip `-EncodedCommand` sekitar 7100 karakter lolos pada nilai terpanjang; ini ujian paling penting untuk jalur RunAs: bila ditolak, skrip harus dipangkas sebelum rilis. Sudah terukur 2026-12-06 di Windows 11 TANPA elevasi: `ProcessStartInfo` dengan `UseShellExecute` menerima argumen sampai ±30.000 karakter dan baru menolak di ±33.000 ("The filename or extension is too long", batas 32.767), jadi ±7100 punya ruang 4x; yang belum terukur hanya jalur `runas`) | |
 | M16 | Taruh modul tiruan bernama `NetTCPIP` (isi hanya menulis berkas penanda di Dokumen) di `Documents\WindowsPowerShell\Modules`, lalu jalankan M2 | Penanda TIDAK terbuat dan alamat tetap tertambah dengan benar (skrip admin hanya memuat modul sistem); hapus modul tiruan sesudahnya | |
 | M17 | Jalankan M2 dengan UAC ditolak, lalu dengan UAC tersedia tetapi peluncuran proses ber-elevasi dipaksa gagal (mis. kebijakan yang memblokir elevasi); ulangi penolakan pada Windows berbahasa non-Inggris | Penolakan UAC = "dibatalkan"; kegagalan lain = "gagal" dengan pesan berbeda; keduanya tanpa perubahan di adapter | |
 | M18 | Pasang adapter USB Ethernet kedua, atur pilihan adapter ke salah satunya, lalu cabut adapter yang dipilih | Kartu tidak buntu: jatuh ke adapter lain atau meminta memilih; tidak ada keadaan tanpa jalan keluar | |
@@ -307,6 +307,73 @@ Jangan menandai hasil sebelum diuji di komputer Windows nyata dengan adapter Eth
 | M29 | Ethernet ke router Country Lock yang memberi DHCP lengkap dengan gateway (gateway = IP router jump bundel), internet lewat Wi-Fi | Adapter TIDAK dianggap pembawa internet: dipilih otomatis bila satu-satunya, verdict "adapter memakai DHCP" dengan tombol "Matikan DHCP dan perbaiki"; internet lewat Wi-Fi tidak terganggu | |
 | M30 | Ethernet dengan DHCP dan gateway BUKAN router jump (mis. kabel ke jaringan kantor yang membawa internet) | Dianggap pembawa internet: tanpa tombol mematikan DHCP, pesan menyuruh memilih adapter lain atau mengatur IP statis sendiri | |
 | M31 | Buka dialog perbaikan, lalu sebelum menyetujui cabut adapter itu dan pasang adapter lain (atau ganti IP komputer di bundel lalu sinkron) | Dialog menutup sendiri dengan "Keadaan jaringan berubah, coba lagi"; tidak ada UAC dan tidak ada perubahan pada adapter mana pun | |
+
+## N. Klien router jump (fase 5a; spek `2026-12-06-country-lock-router-fase-5a-design.md`)
+
+Jangan menandai hasil sebelum diuji di komputer Windows nyata dengan router uji RB850Gx2 yang sudah diberi bundel. Catat versi RouterOS, alamat router, dan apakah `www` menyala sebelum uji. Fase 5a hanya membaca: uji ini harus memastikan tidak ada yang ditulis ke router.
+
+**Diuji 2026-12-10 oleh pemilik produk, router uji RB850Gx2 (`192.168.88.50`/`192.168.88.1` sesuai profil mode), mode Tunggal dan Multi.** Seluruh 12 skenario dikonfirmasi lolos.
+
+| # | Langkah | Hasil yang diharapkan | Hasil |
+|---|---|---|---|
+| N1 | Buka halaman Country Lock dengan router uji yang terhubung dan bundel aktif | Kartu Router menampilkan versi, board, identitas, dan penanda "belum ada" (belum pernah disinkron) | Lolos |
+| N2 | Ubah sandi router di pengaturan menjadi salah, lalu "Periksa lagi" | Pesan "Kredensial router ditolak"; tidak ada sandi yang tampil | Lolos |
+| N3 | Cabut kabel Ethernet komputer, lalu "Periksa lagi" | Kartu menunggu jaringan ("Menunggu jaringan komputer") tanpa mencoba menghubungi router | Lolos |
+| N4 | Matikan layanan `www` di router, lalu tunggu sekitar 65 detik | Kartu menyatakan REST mati (`rest-off`) setelah sekitar 65 detik, bukan langsung | Lolos |
+| N5 | Pindahkan router ke IP lain (bukan `router.ip` bundel), lalu periksa | Kartu menyatakan "Perangkat MikroTik terdengar di <alamat> (<identitas>), tetapi tidak ada yang beralamat <router.ip>." (`found-elsewhere`), tanpa menyebutnya router kita | Lolos |
+| N6 | Pada kabel langsung, router yang dimatikan menurunkan tautan Ethernet komputer, sehingga yang tampil kartu Jaringan "kabel tidak tersambung" dan kartu Router menunggu (sama dengan N3; ini perilaku yang benar). Untuk menguji `not-found`: biarkan kabel tersambung, di router jalankan `/ip neighbor discovery-settings set discover-interface-list=none` (catat nilai semula dengan `print` dulu) dan matikan `www`, lalu periksa. Kembalikan nilai semula sesudahnya | Kartu menyatakan `not-found` dan menyebut kabel, daya, Windows Firewall, dan UDP 5678 | Lolos |
+| N7 | Jalankan build kemas. Periksa pertama kali pencarian MNDP | Dialog Windows Firewall muncul; setelah diizinkan (Private), MNDP tetap terdengar dan router ditemukan | Lolos |
+| N8 | Mulai inject tunggal, lalu buka halaman Country Lock | Kartu Router tidak memeriksa selama inject berjalan (tombol "Periksa lagi" nonaktif, tampil "Pemeriksaan ditunda selama inject berjalan."); inject tidak ditahan oleh kartu; sesudah inject selesai pemeriksaan jalan lagi | Lolos |
+| N9 | Sembunyikan jendela ke tray | Tidak ada pemeriksaan maupun soket MNDP yang dibuka selama jendela tersembunyi | Lolos |
+| N10 | Selama semua skenario di atas, periksa DevTools (Network), log proses utama, dan galat yang tampil | Sandi router tidak tampil di mana pun; log proses utama bersih dari sandi | Lolos |
+| N11 | Buka Winbox (tab Neighbors terlihat) atau program lain yang memegang UDP 5678, dan buktikan dulu bahwa port itu benar-benar dipegang: `netstat -ano -p UDP \| findstr :5678` harus menampilkan baris. Lalu matikan `www` router agar REST tak terjangkau dan tekan "Periksa lagi"; selama kartu "Mencari router…", jalankan netstat lagi | Pendengar membuka port dengan `reuseAddr` sehingga dapat berbagi port di Windows: netstat memuat dua PID dan pencarian tetap menemukan router (`rest-off`); hanya bila program lain memegang port tanpa berbagi, bind gagal dan kartu menyatakan `not-found` dengan petunjuk "port UDP 5678 dipakai program lain atau diblokir Windows Firewall". Catatan 2026-12-07: pada mesin pemilik Winbox tidak memegang port ini (netstat kosong), jadi skenario konflik belum teruji | Lolos |
+| N12 | Pada router yang interface-nya punya alamat IPv4 kedua (secondary), dengarkan MNDP sampai selesai dengan REST tak terjangkau | Paket MNDP dapat datang dari alamat sumber UDP yang berbeda dari IPv4 di TLV; paket itu dibuang filter sumber (keputusan pemilik 2026-12-06, lihat spek 5a bagian 8) sehingga kartu dapat menyatakan `not-found`. Catat apa yang terlihat untuk pemilik (apakah router ditemukan atau tidak) | Lolos |
+
+## O. Ruang kerja dua kolom dan penampil web perangkat (fase 5a-lanjutan; spek `2026-12-07-country-lock-ruang-kerja-design.md`, induk `2026-11-28-country-lock-sync-bundel-design.md` §9 butir 46-48)
+
+Jangan menandai hasil sebelum diuji di komputer Windows nyata dengan perangkat uji (router Ubiquiti dan Mikrotik, atau Multi dengan beberapa perangkat). Catat versi aplikasi, alamat perangkat, dan templat "Alamat web" profil yang dipakai. Penampil memakai `WebContentsView` terisolasi: uji ini harus memastikan halaman perangkat tidak keluar dari host perangkat dan tidak menyentuh sesi aplikasi.
+
+| # | Langkah | Hasil yang diharapkan | Hasil |
+|---|---|---|---|
+| O1 | Buka Country Lock pada layar lebar (≥ 1280 px) | Dua kolom tampil; kolom kanan (penampil dan pemantauan) sticky di bawah bilah judul | |
+| O2 | Perkecil jendela di bawah 1280 px lalu gulir halaman dengan penampil terbuka | Satu kolom, urutan sama seperti sebelumnya; saat badan penampil tergulir ke bawah header atau bilah judul yang menempel, atau keluar dari jendela, penampil disembunyikan dengan keterangan "Gulir ke penampil agar terlihat" (tak menimpa header, tak membeku) dan tampil lagi saat terlihat penuh | |
+| O3 | Buka penampil untuk perangkat Ubiquiti (https, sertifikat swa-tanda-tangan) dan Mikrotik (http atau templat profil) | Halaman admin perangkat tampil di penampil; untuk Ubiquiti peringatan sertifikat tidak muncul karena hanya host itu yang diterima | |
+| O4 | Buka dialog, konfirmasi, menu, atau daftar pilihan (combobox) di atas area penampil | Penampil menghilang saat lapisan terbuka dan tampil lagi setelah ditutup; tooltip (arahkan kursor ke tombol berikon) TIDAK menyembunyikannya dan tak merebut fokus | |
+| O5 | Ubah ukuran jendela dan zoom Ctrl+/− | Penampil mengikuti posisi dan ukuran area tanpa meleset atau menimpa elemen lain | |
+| O6 | Buka dan tutup sidebar (di jendela 768-959 px sidebar melayang di atas isi), lalu biarkan bilah judul bersembunyi saat menggulir | Penampil menghilang selama sidebar overlay terbuka dan tampil lagi setelah ditutup; tidak menimpa sidebar atau bilah judul; tetap berada di kolom kanan | |
+| O7 | Ulangi O3 dan O5 pada layar DPI tinggi (150% atau 200%) | Ukuran dan posisi penampil sesuai, tidak ada blur atau pergeseran | |
+| O8 | Pilih perangkat yang sedang mati lalu buka penampil | Penampil disembunyikan dan keterangan "Perangkat tidak menjawab" dengan tombol Coba lagi terlihat dan dapat diklik (bukan halaman galat Chromium); Coba lagi menampilkan penampil lagi saat memuat | |
+| O9 | Mode Multi dengan beberapa perangkat: pindah baris "Lihat" berulang kali | Penampil berpindah ke perangkat yang dipilih; alamat di bilah atas ikut berganti | |
+| O10 | Mulai inject pada perangkat yang sedang dibuka (tunggal, atau baris Multi itu) | Penampil disembunyikan oleh proses utama selama inject (bukan hanya oleh halaman) dan tampil lagi setelah selesai; tombol "Lihat" dinonaktifkan untuk perangkat itu | |
+| O11 | Muat ulang UI, ganti bundel, atau ganti mode saat penampil terbuka; di Multi, ubah IP perangkat yang dilihat (perangkat restart dengan alamat baru) | Penampil menutup tanpa sisa; setelah itu bisa dibuka lagi. Perangkat yang sekadar hilang dari daftar Multi tidak menutupnya. Menghentikan Multi saat melihat perangkat mode tunggal tidak menutupnya | |
+| O12 | Dari halaman perangkat, coba buka sumber dari internet, tautan dengan `target=_blank`, dan unduhan | Permintaan ke host lain dibatalkan; jendela baru dan unduhan ditolak; tidak ada izin yang diberikan | |
+| O13 | Masuk ke halaman admin perangkat A, buka perangkat B di IP yang sama (atau buka A lagi) | Cookie, sesi, dan cache perangkat tidak bertahan (partisi baru tanpa `persist:` tiap tampilan); halaman tidak otomatis masuk | |
+| O14 | Pintasan zoom (Ctrl+= / Ctrl+− / Ctrl+0) saat fokus di penampil | Zoom jendela utama berubah seperti saat fokus di halaman utama, penampil mengikuti ukuran barunya | |
+| O15 | Tutup penampil atau dialog, lalu ketik dan pindai kode | Fokus papan ketik dan pemindai kembali ke halaman utama | |
+| O16 | F11 saat fokus di penampil | Jendela masuk dan keluar layar penuh; penampil mengikuti | |
+| O17 | Tekan Esc saat fokus di penampil | Esc sampai ke halaman perangkat (tidak ditelan aplikasi) dan tidak menutup apa pun di aplikasi | |
+| O18 | Isi alamat IP profil dengan IP publik (mis. 8.8.8.8) lalu tekan "Lihat perangkat" | Penampil tidak membuka halaman apa pun dan menampilkan "Perangkat tidak menjawab"/galat generik; "Buka di peramban" tetap dapat dipakai (keputusan 49) | |
+| O18 | Di aplikasi Electron terkemas, bandingkan tiga keadaan batas area terlihat (dibaca dari `--headroom-offset`, bukan elemen penanda): (a) dua kolom (≥ 1280 px): penampil terlihat di kolom kanan di bawah header; (b) satu kolom (< 1280 px), gulir halaman sampai badan penampil masuk ke bawah header: penampil bersembunyi di bawah header lalu tampil lagi saat digulir kembali; (c) gulir ke bawah sampai bilah judul bersembunyi (headroom), lalu naik: penampil mengikuti batas yang berubah tanpa menimpa header | Tidak pernah menimpa header atau bilah judul; tidak membeku; jendela sangat pendek menampilkan "Jendela terlalu pendek untuk penampil" (bukan "Gulir ke penampil") | |
+| O19 | Buka dan tutup penampil sekitar 200 kali (ganti perangkat berulang, Task Manager > Details, proses `QC App.exe` dan prosesnya anak) | Memori tidak tumbuh mengganggu setelah ~200 pembukaan; bila ya, ganti ke kolam partisi kecil (partisi sesi Electron tak dapat dibebaskan dari proses) | |
+
+## P. Ruang kerja gaya editor, susunan per akun, dan penampil (fase 5a-lanjutan; spek `2026-12-07-country-lock-ruang-kerja-design.md`, rencana `2026-12-07-country-lock-workbench.md`)
+
+Jangan menandai hasil sebelum diuji di komputer Windows nyata dengan perangkat uji (router Ubiquiti dan Mikrotik, atau Multi dengan beberapa perangkat). Catat versi aplikasi, alamat perangkat, dan dua akun yang dipakai untuk uji susunan per akun.
+
+| # | Langkah | Hasil yang diharapkan | Hasil |
+|---|---|---|---|
+| P1 | Seret pembatas antar-panel melintasi penampil web yang terbuka | Pembatas bergerak tanpa memutus penampil; penampil tetap di tempatnya dan tidak menimpa elemen lain | |
+| P2 | Simpan susunan panel (preset), lalu ganti akun dua kali bergantian | Setiap akun memulihkan susunannya sendiri, termasuk keadaan panel web (`showWeb`); susunan akun lain tidak berubah | |
+| P3 | Sembunyikan panel web dari tata letak, lalu tampilkan lagi, di halaman perangkat yang sama | Panel muncul lagi TANPA memuat ulang halaman perangkat (sesi dan keadaan halaman tetap). Ini uji kritis (Review Focus 7) | |
+| P4 | Jendela 800×560 dan 1024 px | Tata letak tetap utuh; tidak ada elemen terpotong atau tumpang tindih; tabel dan panel bawah dapat digulir | |
+| P5 | Mode Multi dengan beberapa perangkat: tabel `DataTable`, lalu tab Data perangkat di panel bawah | Tab Data perangkat satu dan sama untuk semua perangkat (bukan sub-tab per perangkat); data berganti mengikuti baris yang dipilih | |
+| P6 | Mode Tunggal: tambah, ubah, dan hapus kredensial tambahan; kredensial bawaan Merk salah, antrean berisi yang benar | Daftar kredensial tampil sebagai daftar username; perubahan tersimpan; inject mencoba antrean dan berhasil dengan kredensial yang benar | |
+| P7 | Inject Tunggal yang berhasil, lalu perangkat berhenti menjawab setelah skrip | Tahap `verifying` tampil; bila SN sudah tercatat, status "Perlu dicek ulang" muncul dan SN tidak hilang dari draft | |
+| P8 | Pintasan zoom dan Ctrl+B saat fokus di penampil maupun di halaman utama | Ctrl+B dipakai sidebar; pintasan zoom mengikuti aturan bagian O (diteruskan ke jendela utama; penampil mengikuti ukuran barunya) | |
+| P9 | Status bar | Label "Data Item" tampil dan mengikuti pilihan yang sedang aktif | |
+| P10 | Buka penampil pada perangkat dengan halaman yang memuat teks sertifikat | Penampil tidak menampilkan teks sertifikat (hanya halaman perangkat dan keterangan galat yang sudah ada) | |
+| P11 | Sidebar aplikasi dalam mode rel dan melayang, serta tema terang | Tata letak, kontras, dan tombol tetap terbaca; penampil tidak menimpa sidebar | |
+| P12 | DPI tinggi (150% atau 200%) | Ukuran panel dan tabel sesuai; tidak ada blur atau teks terpotong | |
 
 ## Pengisian hasil
 

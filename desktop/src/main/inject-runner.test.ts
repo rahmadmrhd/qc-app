@@ -2,7 +2,7 @@ import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { hasControlChars } from '@countrylock/bridge-contract';
+import { hasControlChars, type InjectProgressDto } from '@countrylock/bridge-contract';
 import { isCredentialFailure } from '@countrylock/credential-failure';
 import { secretForms } from '@countrylock/script-template';
 import type { ClSettings } from '@shared/countrylock-bundle';
@@ -24,6 +24,8 @@ import {
   findProfile,
   type InjectRunnerDeps,
   REASON_MESSAGES,
+  VERIFY_FAILED_MESSAGE,
+  VERIFYING_MESSAGE,
 } from './inject-runner';
 import { HostKeyError } from './ssh/host-key';
 import type { InjectOptions, InjectOutcome } from './ssh/inject-session';
@@ -498,6 +500,198 @@ describe('createInjectRunner', () => {
       new AbortController().signal,
     );
     expect(unknownId.ok).toBe(false);
+  });
+});
+
+// Tahap `verifying` (Task 16, butir 64; KLARIFIKASI butir 70): mode `single` saja dan HANYA bila
+// `deps.readDeviceInfo` disuntik (defaultnya TIDAK, lihat `setup()` di atas — jadi semua tes di atas tetap
+// berperilaku sama seperti sebelum Task 16, tanpa perlu diubah). Butir 70: `info` tahap `verifying` diisi dari
+// `req.knownInfo` (bacaan pra-skrip, dikirim pemanggil) SEGERA, bukan menunggu `readDeviceInfo` yang baru — skrip
+// inject rutin diakhiri reboot perangkat sehingga bacaan baru nyaris selalu time-out.
+describe('createInjectRunner: tahap verifying (Task 16, mode tunggal saja)', () => {
+  const KNOWN_INFO = { model: 'EdgeRouter', serial: 'SN123', country: 'ID' };
+
+  test('tanpa knownInfo, readDeviceInfo sukses: SATU progres verifying (tanpa info), hasil akhir memuat info dari bacaan baru', async () => {
+    installBundle();
+    const emitted: Array<{ id: string } & InjectProgressDto> = [];
+    const readDeviceInfo = vi.fn(async () => ({
+      ok: true as const,
+      info: KNOWN_INFO,
+    }));
+    const { runner } = setup({
+      emitProgress: (e) => emitted.push(e),
+      runInject: vi.fn(async (opts: InjectOptions): Promise<InjectOutcome> => {
+        opts.onProgress({ stage: 'sending', message: 'kirim skrip' });
+        opts.onProgress({ stage: 'running', message: 'menjalankan' });
+        return { ok: true, reason: 'completed' };
+      }),
+      readDeviceInfo,
+    });
+    const result = await runner.run(input(), new AbortController().signal);
+    expect(result).toEqual({
+      ok: true,
+      stage: 'completed',
+      message: 'Inject selesai',
+      info: KNOWN_INFO,
+    });
+    // HANYA satu emit verifying (butir 70): tanpa `knownInfo` di permintaan, emit pertama tanpa `info`.
+    expect(emitted.map((e) => e.stage)).toEqual(['sending', 'running', 'verifying']);
+    expect(emitted[2]).toEqual({ id: 'run-1', stage: 'verifying', message: VERIFYING_MESSAGE });
+    // Baca-ulang menyambung LANGSUNG ke perangkat (target permintaan), bukan lewat router jump.
+    expect(readDeviceInfo).toHaveBeenCalledWith('ubiquiti', {
+      host: '192.168.1.20',
+      username: 'ubnt',
+      password: DEVICE_PASSWORD,
+    });
+  });
+
+  test('butir 70: knownInfo pra-skrip diemit SEGERA pada tahap verifying, SEBELUM readDeviceInfo baru dipanggil', async () => {
+    installBundle();
+    const emitted: Array<{ id: string } & InjectProgressDto> = [];
+    const order: string[] = [];
+    const readDeviceInfo = vi.fn(async () => {
+      order.push('readDeviceInfo');
+      return { ok: true as const, info: { model: 'Lain', serial: 'SN-BARU', country: 'ID' } };
+    });
+    const { runner } = setup({
+      emitProgress: (e) => {
+        if (e.stage === 'verifying') order.push('verifying-emit');
+        emitted.push(e);
+      },
+      readDeviceInfo,
+    });
+    const result = await runner.run(input({ knownInfo: KNOWN_INFO }), new AbortController().signal);
+    // Emit verifying terjadi SEBELUM panggilan readDeviceInfo (tak menunggu bacaan baru untuk mengisi info).
+    expect(order).toEqual(['verifying-emit', 'readDeviceInfo']);
+    expect(emitted.at(-1)).toEqual({
+      id: 'run-1',
+      stage: 'verifying',
+      message: VERIFYING_MESSAGE,
+      info: KNOWN_INFO,
+    });
+    // Bacaan baru tetap dipakai sebagai verifikasi tambahan: berhasil = menggantikan info hasil akhir.
+    expect(result.info).toEqual({ model: 'Lain', serial: 'SN-BARU', country: 'ID' });
+  });
+
+  // Perangkat yang di-inject rutin reboot sesaat setelah skrip sukses (lihat `rebootTarget` di
+  // `shared/countrylock-inject-lines.ts`), sehingga `readDeviceInfo` SUNGGUHAN (`DeviceInfoResult` di
+  // `bridge-contract.ts`) mengembalikan `{ ok: false, error: 'UNAVAILABLE' }` (time-out), bukan melempar —
+  // `ok:false` di sini mensimulasikan tepat skenario itu.
+  test('butir 70 (CRITICAL): readDeviceInfo ok:false (UNAVAILABLE/time-out, simulasi reboot) — info tetap terisi dari knownInfo, hasil akhir failed DENGAN info (bukan tanpa)', async () => {
+    installBundle();
+    const readDeviceInfo = vi.fn(async () => ({ ok: false as const }));
+    const { runner } = setup({ readDeviceInfo });
+    const result = await runner.run(input({ knownInfo: KNOWN_INFO }), new AbortController().signal);
+    expect(result).toEqual({
+      ok: false,
+      stage: 'failed',
+      message: VERIFY_FAILED_MESSAGE,
+      info: KNOWN_INFO,
+    });
+  });
+
+  test('butir 70: knownInfo dengan model/serial kosong diperlakukan sama dengan tak ada (hasil tanpa info bila bacaan baru juga gagal)', async () => {
+    installBundle();
+    const readDeviceInfo = vi.fn(async () => ({ ok: false as const }));
+    const { runner } = setup({ readDeviceInfo });
+    const result = await runner.run(
+      input({ knownInfo: { model: '', serial: '', country: '' } }),
+      new AbortController().signal,
+    );
+    expect(result).toEqual({ ok: false, stage: 'failed', message: VERIFY_FAILED_MESSAGE });
+  });
+
+  test('sukses lalu readDeviceInfo gagal (ok:false), TANPA knownInfo: hasil akhir failed TANPA info (SN tak pernah diketahui)', async () => {
+    installBundle();
+    const readDeviceInfo = vi.fn(async () => ({ ok: false as const }));
+    const { runner } = setup({ readDeviceInfo });
+    const result = await runner.run(input(), new AbortController().signal);
+    expect(result).toEqual({ ok: false, stage: 'failed', message: VERIFY_FAILED_MESSAGE });
+  });
+
+  test('readDeviceInfo sukses tapi model/serial kosong, dengan knownInfo: hasil akhir tetap info dari knownInfo (verifikasi tambahan gagal)', async () => {
+    installBundle();
+    const readDeviceInfo = vi.fn(async () => ({
+      ok: true as const,
+      info: { model: '', serial: '', country: '' },
+    }));
+    const { runner } = setup({ readDeviceInfo });
+    const result = await runner.run(input({ knownInfo: KNOWN_INFO }), new AbortController().signal);
+    expect(result).toEqual({
+      ok: false,
+      stage: 'failed',
+      message: VERIFY_FAILED_MESSAGE,
+      info: KNOWN_INFO,
+    });
+  });
+
+  test('skrip gagal sebelum baca-ulang: readDeviceInfo tak dipanggil, hasil sama seperti sebelum Task 16 (regresi)', async () => {
+    installBundle();
+    const readDeviceInfo = vi.fn(async () => ({
+      ok: true as const,
+      info: { model: 'm', serial: 's', country: 'c' },
+    }));
+    const { runner } = setup({
+      readDeviceInfo,
+      runInject: vi.fn(async (): Promise<InjectOutcome> => ({ ok: false, reason: 'auth' })),
+    });
+    const result = await runner.run(input(), new AbortController().signal);
+    expect(result).toEqual({ ok: false, stage: 'failed', message: REASON_MESSAGES.auth });
+    expect(readDeviceInfo).not.toHaveBeenCalled();
+  });
+
+  test("mode 'multi' tidak pernah memverifikasi walau readDeviceInfo disuntik (pembatas di sisi deps, N2 tetap aman)", async () => {
+    installBundle();
+    const readDeviceInfo = vi.fn(async () => ({
+      ok: true as const,
+      info: { model: 'm', serial: 's', country: 'c' },
+    }));
+    const { runner } = setup({ readDeviceInfo });
+    const result = await runner.run(input({ mode: 'multi' }), new AbortController().signal);
+    expect(result).toEqual({ ok: true, stage: 'completed', message: 'Inject selesai' });
+    expect(readDeviceInfo).not.toHaveBeenCalled();
+  });
+
+  test('VERIFY_FAILED_MESSAGE bukan galat kredensial (tak memicu retry kredensial ganda di ipc.ts)', () => {
+    expect(isCredentialFailure(VERIFY_FAILED_MESSAGE)).toBe(false);
+  });
+
+  test('profil connectVia Server: baca-ulang verifikasi tetap menyambung LANGSUNG ke perangkat, bukan lewat router', async () => {
+    const base = defaultSettings();
+    installBundle({
+      settings: {
+        ...settingsWithRouterPassword(),
+        profiles: base.profiles.map((profile) => ({
+          ...profile,
+          modes: {
+            single: { ...profile.modes.single, connectVia: 'Server' as const },
+            multi: profile.modes.multi,
+          },
+        })),
+      },
+    });
+    let captured: InjectOptions | undefined;
+    const readDeviceInfo = vi.fn(async () => ({
+      ok: true as const,
+      info: { model: 'm', serial: 's', country: 'c' },
+    }));
+    const { runner } = setup({
+      readDeviceInfo,
+      runInject: vi.fn(async (opts: InjectOptions): Promise<InjectOutcome> => {
+        captured = opts;
+        return { ok: true, reason: 'completed' };
+      }),
+    });
+    const result = await runner.run(input({ mode: 'single' }), new AbortController().signal);
+    expect(result.ok).toBe(true);
+    // Skrip sungguhan berjalan lewat router (connectVia Server)...
+    expect(captured?.host).toBe('192.168.88.2');
+    // ...tetapi baca-ulang verifikasi tetap ke IP/kredensial PERANGKAT di permintaan, bukan router.
+    expect(readDeviceInfo).toHaveBeenCalledWith('ubiquiti', {
+      host: '192.168.1.20',
+      username: 'ubnt',
+      password: DEVICE_PASSWORD,
+    });
   });
 });
 

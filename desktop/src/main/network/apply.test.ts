@@ -338,8 +338,9 @@ describe('skrip', () => {
       mode: 'dhcp-add',
     };
     const outer = buildElevatedCommand(max);
-    // 8191 adalah batas cmd.exe; ShellExecute/ProcessStartInfo (CreateProcess) menerima ±32K. Panjang ±6,5K belum terbukti
-    // pada jalur RunAs nyata, jadi ambang ini penjaga regresi ukuran, bukan bukti batas.
+    // 8191 adalah batas cmd.exe; ShellExecute/ProcessStartInfo (CreateProcess) menerima ±32K: terukur 2026-12-06 di
+    // Windows 11 tanpa elevasi, argumen 30.000 karakter lolos dan 33.000 ditolak. Jalur RunAs (dengan UAC) belum terukur
+    // (checklist M15), jadi ambang ini penjaga regresi ukuran, bukan bukti batas.
     expect(outer.length).toBeLessThan(7600);
     const encoded = /-EncodedCommand ([A-Za-z0-9+/=]+)'/.exec(outer)?.[1] ?? '';
     expect(encoded.length).toBeLessThan(7000);

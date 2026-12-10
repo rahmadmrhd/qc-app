@@ -1,0 +1,81 @@
+// Keadaan router jump di desktop (hanya-baca), lewat jembatan v15 (`ROUTER_BRIDGE_VERSION`). Status dimiliki proses utama;
+// hook ini hanya menampilkannya dan meneruskan tombol "Periksa lagi". Jembatan lama tidak punya `router`: hook
+// mengembalikan status kosong dan tak memanggil apa pun (kartu tak tampil). Sandi router tak pernah sampai ke sini.
+
+import { ROUTER_BRIDGE_VERSION } from '@countrylock/bridge-channels';
+import type { QcBridge, RouterStatus } from '@countrylock/bridge-contract';
+import { useCallback, useEffect, useRef, useState } from 'react';
+
+export function supportsRouter(bridge: QcBridge | null): bridge is QcBridge {
+  return (
+    bridge !== null &&
+    bridge.version >= ROUTER_BRIDGE_VERSION &&
+    typeof bridge.router === 'object' &&
+    bridge.router !== null
+  );
+}
+
+export interface UseRouter {
+  supported: boolean;
+  status: RouterStatus | null;
+  check(): Promise<void>;
+}
+
+/**
+ * Memuat status, berlangganan perubahan, dan memeriksa ulang saat halaman dibuka dan saat jendela fokus. Pengumuman dari
+ * proses utama lebih baru daripada `status()` awal (penghitung `fresh`), jadi yang awal tidak boleh menimpanya.
+ */
+export function useRouter(bridge: QcBridge): UseRouter {
+  const supported = supportsRouter(bridge);
+  const [status, setStatus] = useState<RouterStatus | null>(null);
+  const freshRef = useRef(0);
+  const aliveRef = useRef(true);
+
+  const accept = useCallback((next: RouterStatus) => {
+    freshRef.current += 1;
+    if (aliveRef.current) setStatus(next);
+  }, []);
+
+  useEffect(() => {
+    aliveRef.current = true;
+    if (!supported) return;
+    freshRef.current = 0;
+    const stop = bridge.router.onChange(accept);
+    bridge.router
+      .status()
+      .then((next) => {
+        if (aliveRef.current && freshRef.current === 0) setStatus(next);
+      })
+      .catch(() => undefined);
+
+    const checkNow = (): void => {
+      const before = freshRef.current;
+      bridge.router
+        .check()
+        .then((next) => {
+          if (aliveRef.current && freshRef.current === before) accept(next);
+        })
+        .catch(() => undefined);
+    };
+    checkNow();
+    window.addEventListener('focus', checkNow);
+    return () => {
+      aliveRef.current = false;
+      window.removeEventListener('focus', checkNow);
+      stop();
+    };
+  }, [bridge, supported, accept]);
+
+  const check = useCallback(async () => {
+    if (!supported) return;
+    const before = freshRef.current;
+    try {
+      const next = await bridge.router.check();
+      if (aliveRef.current && freshRef.current === before) accept(next);
+    } catch {
+      // Proses utama tak terjangkau: status terakhir tetap tampil.
+    }
+  }, [bridge, supported, accept]);
+
+  return { supported, status, check };
+}

@@ -4,9 +4,13 @@ import { join } from 'node:path';
 import {
   BRIDGE_CHANNELS,
   type BundleStatus,
+  type DeviceWebStatus,
+  type DeviceWebTarget,
   hasControlChars,
   type InjectProgressDto,
+  type RouterStatus,
 } from '@countrylock/bridge-contract';
+import { isCredentialFailure } from '@countrylock/credential-failure';
 import type { NetworkStatus } from '@countrylock/network';
 import { secretForms } from '@countrylock/script-template';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
@@ -14,6 +18,7 @@ import { activateBundle, defaultSettings, makeBundle } from '../../test-support/
 import { removeTempDirSync } from '../../test-support/safe-rm';
 import { BUNDLE_ERROR_MESSAGES, createBundleSession } from './bundle/bundle-session';
 import { createBundleStore } from './bundle/bundle-store';
+import { createCredentialPool } from './credentials/pool';
 import { type IpcDeps, type IpcEventLike, registerIpc } from './ipc';
 import { IpcError } from './ipc-support';
 import type { MultiHost } from './multi/host';
@@ -69,10 +74,40 @@ function setup(overrides: Partial<IpcDeps> = {}, withBundle = true) {
     handle: vi.fn(async (): Promise<unknown> => undefined),
     isRunning: vi.fn(() => false),
     isInjecting: vi.fn(() => false),
+    webTarget: vi.fn((): { ip: string; brandId: string } | null => null),
+    isDeviceInjecting: vi.fn(() => false),
     setBundleHold: vi.fn(),
     setNetworkHold: vi.fn(),
+    addCredential: vi.fn(),
     dispose: vi.fn(),
   } satisfies MultiHost;
+  // Kolam kredensial NYATA dengan jam terkendali, sama dengan `index.ts` nyata (butir 71: "held" kini PER-ID, bukan
+  // lagi `busy()` kasar — kolam menangkap sendiri id yang dipegang mesin Multi dari `store.count`/`store.prune`,
+  // dan `credentials.holdSingleAttempt`/`releaseSingleAttempt` di bawah menandai id yang dicoba jalur Tunggal,
+  // ditandai `registerIpc` di `runInjectRequest`). `add` menulis langsung ke kolam (di aplikasi lewat engine Multi);
+  // `list`/`update`/`remove` memanggil `pool.list/update/remove` ASLI (bukan tiruan di fixture), jadi tes ini
+  // menguji logika `createCredentialPool` yang sesungguhnya.
+  const clock = { now: 1_700_000_000_000 };
+  const credentialChanges: Array<{ count: number }> = [];
+  const pool = createCredentialPool({
+    now: () => clock.now,
+    onChange: (status) => credentialChanges.push(status),
+  });
+  const credentials = {
+    add: vi.fn((cred: { username: string; password: string }) => {
+      pool.store.add(cred, clock.now);
+    }),
+    count: () => pool.count(),
+    candidates: (base: { username: string; password: string } | null) => pool.candidates(base),
+    touch: (id: number) => pool.touch(id),
+    list: vi.fn(async () => pool.list()),
+    update: vi.fn(async (id: number, cred: { username: string; password: string }) =>
+      pool.update(id, cred),
+    ),
+    remove: vi.fn(async (id: number) => pool.remove(id)),
+    holdSingleAttempt: (id: number) => pool.holdSingleAttempt(id),
+    releaseSingleAttempt: () => pool.releaseSingleAttempt(),
+  };
   const networkStatus = {
     verdict: {
       kind: 'ok' as const,
@@ -99,6 +134,39 @@ function setup(overrides: Partial<IpcDeps> = {}, withBundle = true) {
     setAdapter: vi.fn(async (_mac: string | null) => networkStatus),
     bypass: vi.fn(() => networkStatus),
     heldReason: vi.fn((): string | null => null),
+  };
+  const routerStatus = {
+    verdict: { kind: 'ok' as const, message: 'Router terhubung' },
+    router: {
+      version: '7.22.2 (stable)',
+      board: 'RB850Gx2',
+      identity: 'Country Lock - 03',
+      marker: 'none' as const,
+      deviceModeKnown: true,
+      flagged: false,
+    },
+    found: [],
+    checkedAt: 1,
+    busy: false,
+    paused: false,
+  } satisfies RouterStatus;
+  const router = {
+    status: vi.fn(() => routerStatus),
+    check: vi.fn(async () => routerStatus),
+  };
+  const webStatus: DeviceWebStatus = {
+    state: 'loading',
+    host: '192.168.88.5',
+    visible: false,
+    error: null,
+  };
+  const deviceWeb = {
+    open: vi.fn(async (_target: DeviceWebTarget) => webStatus),
+    reload: vi.fn(() => webStatus),
+    close: vi.fn(() => webStatus),
+    setBounds: vi.fn(),
+    setVisible: vi.fn(),
+    status: vi.fn(() => webStatus),
   };
   const progress: Array<{ id: string } & InjectProgressDto> = [];
   const bundleStatus: BundleStatus = {
@@ -151,7 +219,10 @@ function setup(overrides: Partial<IpcDeps> = {}, withBundle = true) {
       openDownloads: vi.fn(async () => undefined),
     },
     multi,
+    credentials,
     network,
+    router,
+    deviceWeb,
     emitProgress: (e) => progress.push(e),
     ...overrides,
   };
@@ -170,7 +241,12 @@ function setup(overrides: Partial<IpcDeps> = {}, withBundle = true) {
     store,
     ipc,
     multi,
+    pool,
+    clock,
+    credentialChanges,
     network,
+    router,
+    deviceWeb,
     clStore,
     clBundles,
     bundleSync,
@@ -450,6 +526,339 @@ describe('registerIpc', () => {
     });
   });
 
+  describe('kredensial bersama (jembatan v17)', () => {
+    const ubnt = { brand: 'ubiquiti', host: '10.0.0.5' };
+    type InfoCall = { host: string; username: string; password: string };
+    /** `readDeviceInfo` yang hanya menerima sandi tertentu; selain itu `PERMISSION_DENIED`. */
+    const readAcceptingOnly = (good: string) =>
+      vi.fn(async (_brand: unknown, conn: InfoCall) =>
+        conn.password === good
+          ? { ok: true as const, info: { model: 'm', serial: 's', country: 'c' } }
+          : { ok: false as const, error: 'PERMISSION_DENIED' as const },
+      );
+
+    test('credentialAdd menambah ke kolam dan memancarkan jumlah saja (tanpa sandi); credentialStatus hanya count', async () => {
+      const { call, credentialChanges, store } = setup();
+      expect(await call(BRIDGE_CHANNELS.credentialStatus)).toEqual({ count: 0 });
+      await call(BRIDGE_CHANNELS.credentialAdd, { username: 'admin', password: 'SandiRahasia1' });
+      expect(await call(BRIDGE_CHANNELS.credentialStatus)).toEqual({ count: 1 });
+      expect(credentialChanges).toEqual([{ count: 1 }]);
+      expect(JSON.stringify(credentialChanges)).not.toContain('SandiRahasia1');
+      expect(JSON.stringify(await call(BRIDGE_CHANNELS.credentialStatus))).not.toContain(
+        'SandiRahasia1',
+      );
+      store.close();
+    });
+
+    test('credentialAdd menolak argumen tak valid sebelum menyentuh kolam', async () => {
+      const { deps, call, store } = setup();
+      for (const bad of [
+        { username: 'admin', password: '' },
+        { username: '', password: 'x' },
+        { username: 'admin', password: 'p'.repeat(257) },
+        { username: 'u'.repeat(129), password: 'x' },
+        { username: 'admin', password: 'a\nb' },
+        { username: 'admin', password: 'x', extra: 1 },
+      ]) {
+        await expect(call(BRIDGE_CHANNELS.credentialAdd, bad)).rejects.toThrow(
+          /Argumen tidak valid/,
+        );
+      }
+      await expect(call(BRIDGE_CHANNELS.credentialAdd)).rejects.toThrow(/Argumen tidak valid/);
+      await expect(call(BRIDGE_CHANNELS.credentialStatus, 'lebih')).rejects.toThrow(
+        /Argumen tidak valid/,
+      );
+      expect(deps.credentials.add).not.toHaveBeenCalled();
+      store.close();
+    });
+
+    test('credentialList: {id, username, password} apa adanya (keputusan pemilik produk 2026-12-07, A4 dibatalkan)', async () => {
+      const { call, store } = setup();
+      expect(await call(BRIDGE_CHANNELS.credentialList)).toEqual([]);
+      await call(BRIDGE_CHANNELS.credentialAdd, { username: 'admin', password: 'SandiAsli1' });
+      await call(BRIDGE_CHANNELS.credentialAdd, { username: 'tech', password: 'SandiAsli2' });
+      expect(await call(BRIDGE_CHANNELS.credentialList)).toEqual([
+        { id: 1, username: 'admin', password: 'SandiAsli1' },
+        { id: 2, username: 'tech', password: 'SandiAsli2' },
+      ]);
+      await expect(call(BRIDGE_CHANNELS.credentialList, 'lebih')).rejects.toThrow(
+        /Argumen tidak valid/,
+      );
+      store.close();
+    });
+
+    test('credentialUpdate mengganti username/password entri; menolak bila dipegang PER-ID (butir 71) atau id tak ada', async () => {
+      const { call, pool, credentialChanges, store } = setup();
+      await call(BRIDGE_CHANNELS.credentialAdd, { username: 'admin', password: 'Lama1' }); // id 1
+      await call(BRIDGE_CHANNELS.credentialAdd, { username: 'tech', password: 'Lama2' }); // id 2
+      credentialChanges.length = 0;
+      expect(
+        await call(BRIDGE_CHANNELS.credentialUpdate, {
+          id: 1,
+          username: 'admin2',
+          password: 'Baru1',
+        }),
+      ).toBe(true);
+      expect(await call(BRIDGE_CHANNELS.credentialList)).toEqual([
+        { id: 1, username: 'admin2', password: 'Baru1' },
+        { id: 2, username: 'tech', password: 'Lama2' },
+      ]);
+      // Jumlah tak berubah, tetapi pendengar tetap diberitahu (sama seperti `add`/`remove`): renderer memuat ulang daftar.
+      expect(credentialChanges).toEqual([{ count: 2 }]);
+      // id tak ada.
+      expect(
+        await call(BRIDGE_CHANNELS.credentialUpdate, { id: 99, username: 'x', password: 'y' }),
+      ).toBe(false);
+      // Dipegang PER-ID (butir 71): HANYA id yang sedang dicoba jalur Tunggal (`holdSingleAttempt`, dipanggil
+      // `runInjectRequest` di sekeliling percobaan — disimulasikan langsung di sini) ditolak; id LAIN di kolam
+      // tetap bebas, berbeda dari `multi.isActive()`/`busy()` kasar yang lama (menolak SEMUA id).
+      pool.holdSingleAttempt(1);
+      expect(
+        await call(BRIDGE_CHANNELS.credentialUpdate, { id: 1, username: 'x', password: 'y' }),
+      ).toBe(false);
+      expect(
+        await call(BRIDGE_CHANNELS.credentialUpdate, { id: 2, username: 'tech2', password: 'z' }),
+      ).toBe(true);
+      expect(await call(BRIDGE_CHANNELS.credentialList)).toEqual([
+        { id: 1, username: 'admin2', password: 'Baru1' },
+        { id: 2, username: 'tech2', password: 'z' },
+      ]);
+      pool.releaseSingleAttempt();
+      await expect(
+        call(BRIDGE_CHANNELS.credentialUpdate, { id: 1, username: 'u'.repeat(129), password: 'y' }),
+      ).rejects.toThrow(/Argumen tidak valid/);
+      store.close();
+    });
+
+    test('credentialRemove membuang entri yang ada; false bila tak ada atau dipegang PER-ID (butir 71); event qc:credentials:changed terpancar', async () => {
+      const { call, pool, credentialChanges, store } = setup();
+      await call(BRIDGE_CHANNELS.credentialAdd, { username: 'admin', password: 'X1' }); // id 1
+      await call(BRIDGE_CHANNELS.credentialAdd, { username: 'tech', password: 'X2' }); // id 2
+      credentialChanges.length = 0;
+      expect(await call(BRIDGE_CHANNELS.credentialRemove, 99)).toBe(false);
+      expect(credentialChanges).toEqual([]);
+      pool.holdSingleAttempt(1);
+      expect(await call(BRIDGE_CHANNELS.credentialRemove, 1)).toBe(false);
+      // id 2 bukan yang ditandai: tetap bisa dihapus walau SATU percobaan Tunggal sedang berjalan.
+      expect(await call(BRIDGE_CHANNELS.credentialRemove, 2)).toBe(true);
+      pool.releaseSingleAttempt();
+      expect(await call(BRIDGE_CHANNELS.credentialRemove, 1)).toBe(true);
+      expect(credentialChanges).toEqual([{ count: 1 }, { count: 0 }]);
+      expect(await call(BRIDGE_CHANNELS.credentialList)).toEqual([]);
+      await expect(call(BRIDGE_CHANNELS.credentialRemove, 0)).rejects.toThrow(
+        /Argumen tidak valid/,
+      );
+      store.close();
+    });
+
+    test('readInfo tanpa kredensial: bawaan salah + antrean benar = sukses di kandidat kedua, antrean disegarkan', async () => {
+      const readDeviceInfo = readAcceptingOnly('Benar123');
+      const { call, pool, clock, store } = setup({ readDeviceInfo });
+      await call(BRIDGE_CHANNELS.credentialAdd, { username: 'admin', password: 'Benar123' });
+      const addedAt = pool.store.entries()[0]?.usedAt;
+      clock.now += 10 * 60_000;
+      const result = await call(BRIDGE_CHANNELS.deviceReadInfo, ubnt);
+      expect(result).toMatchObject({ ok: true });
+      // Bawaan profil Ubiquiti (ubnt/ubnt) dulu, lalu entri antrean.
+      expect(readDeviceInfo.mock.calls.map(([, conn]) => conn.username)).toEqual(['ubnt', 'admin']);
+      expect(readDeviceInfo.mock.calls[0]?.[1]).toEqual({
+        host: '10.0.0.5',
+        username: 'ubnt',
+        password: 'ubnt',
+      });
+      expect(pool.store.entries()[0]?.usedAt).toBe(clock.now);
+      expect(pool.store.entries()[0]?.usedAt).not.toBe(addedAt);
+      store.close();
+    });
+
+    test('bawaan benar: berhenti di kandidat pertama dan antrean tak disentuh', async () => {
+      const readDeviceInfo = readAcceptingOnly('ubnt');
+      const { call, pool, clock, store } = setup({ readDeviceInfo });
+      await call(BRIDGE_CHANNELS.credentialAdd, { username: 'admin', password: 'Lain123' });
+      const addedAt = pool.store.entries()[0]?.usedAt;
+      clock.now += 60_000;
+      expect(await call(BRIDGE_CHANNELS.deviceReadInfo, ubnt)).toMatchObject({ ok: true });
+      expect(readDeviceInfo).toHaveBeenCalledTimes(1);
+      expect(pool.store.entries()[0]?.usedAt).toBe(addedAt);
+      store.close();
+    });
+
+    test('semua kandidat ditolak, atau kolam kosong dan bawaan salah: galat kredensial tanpa membocorkan sandi', async () => {
+      const readDeviceInfo = readAcceptingOnly('tidak-ada-yang-cocok');
+      const { call, store } = setup({ readDeviceInfo });
+      expect(await call(BRIDGE_CHANNELS.deviceReadInfo, ubnt)).toEqual({
+        ok: false,
+        error: 'PERMISSION_DENIED',
+      });
+      expect(readDeviceInfo).toHaveBeenCalledTimes(1);
+      await call(BRIDGE_CHANNELS.credentialAdd, { username: 'admin', password: 'RahasiaX999' });
+      const result = await call(BRIDGE_CHANNELS.deviceReadInfo, ubnt);
+      expect(result).toEqual({ ok: false, error: 'PERMISSION_DENIED' });
+      expect(JSON.stringify(result)).not.toContain('RahasiaX999');
+      expect(readDeviceInfo).toHaveBeenCalledTimes(3);
+      store.close();
+    });
+
+    test('tanpa bundel: hanya kolam yang dicoba; kolam kosong = galat kredensial tanpa memanggil perangkat', async () => {
+      const readDeviceInfo = readAcceptingOnly('Benar123');
+      const { call, store } = setup({ readDeviceInfo }, false);
+      expect(await call(BRIDGE_CHANNELS.deviceReadInfo, ubnt)).toEqual({
+        ok: false,
+        error: 'PERMISSION_DENIED',
+      });
+      expect(readDeviceInfo).not.toHaveBeenCalled();
+      await call(BRIDGE_CHANNELS.credentialAdd, { username: 'admin', password: 'Benar123' });
+      expect(await call(BRIDGE_CHANNELS.deviceReadInfo, ubnt)).toMatchObject({ ok: true });
+      expect(readDeviceInfo).toHaveBeenCalledTimes(1);
+      store.close();
+    });
+
+    test('galat selain PERMISSION_DENIED (UNAVAILABLE) menghentikan percobaan', async () => {
+      const readDeviceInfo = vi.fn(async () => ({
+        ok: false as const,
+        error: 'UNAVAILABLE' as const,
+      }));
+      const { call, store } = setup({ readDeviceInfo });
+      await call(BRIDGE_CHANNELS.credentialAdd, { username: 'admin', password: 'Benar123' });
+      expect(await call(BRIDGE_CHANNELS.deviceReadInfo, ubnt)).toEqual({
+        ok: false,
+        error: 'UNAVAILABLE',
+      });
+      expect(readDeviceInfo).toHaveBeenCalledTimes(1);
+      store.close();
+    });
+
+    test('entri antrean kedaluwarsa (30 menit sejak dipakai) tidak dicoba', async () => {
+      const readDeviceInfo = readAcceptingOnly('Benar123');
+      const { call, clock, store } = setup({ readDeviceInfo });
+      await call(BRIDGE_CHANNELS.credentialAdd, { username: 'admin', password: 'Benar123' });
+      clock.now += 30 * 60_000;
+      expect(await call(BRIDGE_CHANNELS.deviceReadInfo, ubnt)).toEqual({
+        ok: false,
+        error: 'PERMISSION_DENIED',
+      });
+      expect(readDeviceInfo).toHaveBeenCalledTimes(1);
+      expect(readDeviceInfo.mock.calls[0]?.[1].password).toBe('ubnt');
+      expect(await call(BRIDGE_CHANNELS.credentialStatus)).toEqual({ count: 0 });
+      store.close();
+    });
+
+    test('kredensial dari renderer (jembatan lama): satu percobaan persis, kolam diabaikan', async () => {
+      const readDeviceInfo = readAcceptingOnly('Benar123');
+      const { call, store } = setup({ readDeviceInfo });
+      await call(BRIDGE_CHANNELS.credentialAdd, { username: 'admin', password: 'Benar123' });
+      const result = await call(BRIDGE_CHANNELS.deviceReadInfo, {
+        ...ubnt,
+        username: 'ubnt',
+        password: 'salah',
+      });
+      expect(result).toEqual({ ok: false, error: 'PERMISSION_DENIED' });
+      expect(readDeviceInfo).toHaveBeenCalledTimes(1);
+      expect(readDeviceInfo.mock.calls[0]?.[1].password).toBe('salah');
+      store.close();
+    });
+
+    test('readInfo menolak username tanpa password (dan sebaliknya)', async () => {
+      const { deps, call, store } = setup();
+      await expect(
+        call(BRIDGE_CHANNELS.deviceReadInfo, { ...ubnt, username: 'ubnt' }),
+      ).rejects.toThrow(/Argumen tidak valid/);
+      await expect(
+        call(BRIDGE_CHANNELS.deviceReadInfo, { ...ubnt, password: 'ubnt' }),
+      ).rejects.toThrow(/Argumen tidak valid/);
+      expect(deps.readDeviceInfo).not.toHaveBeenCalled();
+      store.close();
+    });
+
+    const ubntInject = (patch: Record<string, unknown> = {}) => ({
+      id: 'run-ubnt',
+      brand: 'ubiquiti',
+      firmwareCode: 'WA',
+      target: { ip: '10.0.0.5' },
+      ...patch,
+    });
+    /** `runInject` yang menolak login kecuali sandi tertentu; progres memuat sandi percobaan (harus disamarkan). */
+    const injectAcceptingOnly = (good: string) =>
+      vi.fn(async (opts: InjectOptions): Promise<InjectOutcome> => {
+        opts.onProgress?.({ stage: 'connecting', message: `login dengan ${opts.password}` });
+        return opts.password === good
+          ? { ok: true, reason: 'completed' }
+          : { ok: false, reason: 'auth' };
+      });
+
+    test('injectRun tanpa kredensial: bawaan ditolak lalu antrean berhasil; sandi kandidat tak muncul di progres atau hasil', async () => {
+      const runInject = injectAcceptingOnly('Benar12345');
+      const { call, progress, pool, clock, store } = setup({ runInject });
+      await call(BRIDGE_CHANNELS.credentialAdd, { username: 'admin', password: 'Benar12345' });
+      clock.now += 60_000;
+      const result = await call(BRIDGE_CHANNELS.injectRun, ubntInject());
+      expect(result).toMatchObject({ ok: true, stage: 'completed' });
+      expect(runInject).toHaveBeenCalledTimes(2);
+      expect(runInject.mock.calls.map(([opts]) => opts.password)).toEqual(['ubnt', 'Benar12345']);
+      expect(pool.store.entries()[0]?.usedAt).toBe(clock.now);
+      const text = JSON.stringify([result, progress]);
+      expect(text).not.toContain('Benar12345');
+      store.close();
+    });
+
+    test('injectRun: semua kandidat ditolak = pesan galat kredensial; kolam kosong dan bawaan salah juga', async () => {
+      const runInject = injectAcceptingOnly('tidak-ada-yang-cocok');
+      const { call, store } = setup({ runInject });
+      const empty = (await call(BRIDGE_CHANNELS.injectRun, ubntInject())) as {
+        ok: boolean;
+        message: string;
+      };
+      expect(empty.ok).toBe(false);
+      expect(isCredentialFailure(empty.message)).toBe(true);
+      expect(runInject).toHaveBeenCalledTimes(1);
+      await call(BRIDGE_CHANNELS.credentialAdd, { username: 'admin', password: 'RahasiaX999' });
+      const all = (await call(BRIDGE_CHANNELS.injectRun, ubntInject({ id: 'run-2' }))) as {
+        ok: boolean;
+        message: string;
+      };
+      expect(all.ok).toBe(false);
+      expect(isCredentialFailure(all.message)).toBe(true);
+      expect(JSON.stringify(all)).not.toContain('RahasiaX999');
+      expect(runInject).toHaveBeenCalledTimes(3);
+      store.close();
+    });
+
+    test('injectRun: kegagalan selain kredensial menghentikan percobaan; kredensial dari renderer = satu percobaan persis', async () => {
+      const runInject = vi.fn(
+        async (): Promise<InjectOutcome> => ({ ok: false, reason: 'timeout' }),
+      );
+      const { call, store } = setup({ runInject });
+      await call(BRIDGE_CHANNELS.credentialAdd, { username: 'admin', password: 'Benar12345' });
+      expect(await call(BRIDGE_CHANNELS.injectRun, ubntInject())).toMatchObject({ ok: false });
+      expect(runInject).toHaveBeenCalledTimes(1);
+
+      const authFails = injectAcceptingOnly('tidak-ada-yang-cocok');
+      const second = setup({ runInject: authFails });
+      await second.call(BRIDGE_CHANNELS.credentialAdd, {
+        username: 'admin',
+        password: 'Benar12345',
+      });
+      const explicit = (await second.call(
+        BRIDGE_CHANNELS.injectRun,
+        ubntInject({ target: { ip: '10.0.0.5', username: 'ubnt', password: 'salah-kirim' } }),
+      )) as { ok: boolean; message: string };
+      expect(explicit.ok).toBe(false);
+      expect(authFails).toHaveBeenCalledTimes(1);
+      expect(authFails.mock.calls[0]?.[0].password).toBe('salah-kirim');
+      second.store.close();
+      store.close();
+    });
+
+    test('injectRun menolak username tanpa password pada target', async () => {
+      const { deps, call, store } = setup();
+      await expect(
+        call(BRIDGE_CHANNELS.injectRun, ubntInject({ target: { ip: '10.0.0.5', username: 'x' } })),
+      ).rejects.toThrow(/Argumen tidak valid/);
+      expect(deps.runInject).not.toHaveBeenCalled();
+      store.close();
+    });
+  });
+
   describe('auth', () => {
     test('status, login, dan logout meneruskan ke layanan login; status tanpa token', async () => {
       const { deps, call, store } = setup();
@@ -635,6 +1044,42 @@ describe('registerIpc', () => {
       store.close();
     });
 
+    test('onInjectStart dipanggil segera setelah inject ditandai berjalan, sebelum eksekutor dan progres pertama', async () => {
+      const atStart: Array<{ running: boolean; executed: number; progress: number }> = [];
+      let release: () => void = () => undefined;
+      let ipcLocal: { isSingleInjecting(): boolean } | undefined;
+      let state: { runInject: { mock: { calls: unknown[] } }; progress: unknown[] } | undefined;
+      const onInjectStart = vi.fn(() => {
+        // Saat ini tanda "sedang berjalan" sudah terpasang: penampil yang terbuka diblokir (open baru juga ditolak).
+        atStart.push({
+          running: ipcLocal?.isSingleInjecting() ?? false,
+          executed: state?.runInject.mock.calls.length ?? -1,
+          progress: state?.progress.length ?? -1,
+        });
+      });
+      const { call, store, ipc, progress, deps } = setup({
+        onInjectStart,
+        runInject: vi.fn(
+          () =>
+            new Promise<InjectOutcome>((resolveOutcome) => {
+              release = () => resolveOutcome({ ok: true, reason: 'completed' });
+            }),
+        ),
+      });
+      ipcLocal = ipc;
+      state = {
+        runInject: deps.runInject as unknown as { mock: { calls: unknown[] } },
+        progress,
+      };
+      const running = call(BRIDGE_CHANNELS.injectRun, injectReq());
+      await vi.waitFor(() => expect(onInjectStart).toHaveBeenCalledTimes(1));
+      expect(atStart).toEqual([{ running: true, executed: 0, progress: 0 }]);
+      await vi.waitFor(() => expect(deps.runInject).toHaveBeenCalled());
+      release();
+      await running;
+      store.close();
+    });
+
     test('onInjectIdle dipanggil saat inject terakhir selesai (sukses maupun gagal), tidak sebelumnya', async () => {
       let release: () => void = () => undefined;
       let started: () => void = () => undefined;
@@ -748,7 +1193,18 @@ describe('registerIpc', () => {
           target: { ip: '192.168.1.20', username: 'ubnt', password: 'Pa$$w"rd?' },
         }),
       );
-      expect(result).toEqual({ ok: true, stage: 'completed', message: 'Inject selesai' });
+      // Tahap `verifying` (butir 64): sukses skrip diikuti SATU baca-ulang info; mocknya di `setup()` selalu sukses.
+      expect(result).toEqual({
+        ok: true,
+        stage: 'completed',
+        message: 'Inject selesai',
+        info: { model: 'm', serial: 's', country: 'c' },
+      });
+      expect(deps.readDeviceInfo).toHaveBeenCalledWith('ubiquiti', {
+        host: '192.168.1.20',
+        username: 'ubnt',
+        password: 'Pa$$w"rd?',
+      });
       expect(deps.fetchHostKey).toHaveBeenCalledWith({
         host: '192.168.88.2',
         username: 'admin',
@@ -761,8 +1217,11 @@ describe('registerIpc', () => {
       // plan.secrets (semua bentuk) + sandi mentah target dan server diteruskan ke eksekutor
       for (const form of secretForms('Pa$$w"rd?')) expect(captured?.secrets).toContain(form);
       expect(captured?.secrets).toContain(SERVER_PASSWORD);
-      // Progres ke renderer: tanpa ANSI/kontrol dan tanpa sandi (mentah maupun terescape)
-      expect(progress).toHaveLength(3);
+      // Progres ke renderer: sending/running/completed dari eksekutor, lalu SATU event `verifying` (butir 70:
+      // tanpa `knownInfo` di permintaan ini, jadi tanpa `info` — bacaan baru pasca-skrip hanya mengisi `info`
+      // pada HASIL AKHIR, tidak pernah lagi diemit sebagai progres kedua). Tanpa ANSI/kontrol dan tanpa sandi
+      // (mentah maupun terescape).
+      expect(progress).toHaveLength(4);
       for (const event of progress) {
         expect(event.id).toBe('run-1');
         expect(hasControlChars(event.message)).toBe(false);
@@ -770,6 +1229,33 @@ describe('registerIpc', () => {
         expect(event.message).not.toContain('Srv#Pw!9');
       }
       expect(progress[1]?.message).toBe('**** dan ****');
+      expect(progress[3]).toEqual({
+        id: 'run-1',
+        stage: 'verifying',
+        message: 'Memverifikasi perangkat…',
+      });
+      store.close();
+    });
+
+    test('butir 70: knownInfo pra-skrip dari renderer diteruskan apa adanya ke tahap verifying, terlihat SEGERA pada progres (sebelum readDeviceInfo baru)', async () => {
+      const runInject = vi.fn(
+        async (): Promise<InjectOutcome> => ({ ok: true, reason: 'completed' }),
+      );
+      const { call, progress, store } = setup({ runInject });
+      const result = await call(
+        BRIDGE_CHANNELS.injectRun,
+        injectReq({ knownInfo: { model: 'RB941', serial: 'LAMA1', country: 'indonesia' } }),
+      );
+      // `setup()` bawaan: `readDeviceInfo` sukses dengan info lain ('m'/'s'/'c') — hasil akhir memakai bacaan
+      // baru itu (verifikasi tambahan), BUKAN `knownInfo` yang diemit lebih awal.
+      expect(result).toMatchObject({ ok: true, info: { model: 'm', serial: 's', country: 'c' } });
+      const verifying = progress.find((event) => event.stage === 'verifying');
+      expect(verifying).toEqual({
+        id: 'run-1',
+        stage: 'verifying',
+        message: 'Memverifikasi perangkat…',
+        info: { model: 'RB941', serial: 'LAMA1', country: 'indonesia' },
+      });
       store.close();
     });
 
@@ -1043,6 +1529,113 @@ describe('registerIpc', () => {
       expect(ipc.isInjecting()).toBe(false);
       store.close();
     });
+  });
+});
+
+describe('kanal router (jembatan v15)', () => {
+  test('status dan check diteruskan ke layanan dan hanya mengembalikan RouterStatus tanpa sandi', async () => {
+    const { call, router, store } = setup();
+    const status = await call(BRIDGE_CHANNELS.routerStatus);
+    expect(router.status).toHaveBeenCalledOnce();
+    const checked = await call(BRIDGE_CHANNELS.routerCheck);
+    expect(router.check).toHaveBeenCalledOnce();
+    for (const result of [status, checked]) {
+      expect(Object.keys(result as object).sort()).toEqual([
+        'busy',
+        'checkedAt',
+        'found',
+        'paused',
+        'router',
+        'verdict',
+      ]);
+      expect(JSON.stringify(result)).not.toMatch(/password|sandi|authorization/i);
+    }
+    store.close();
+  });
+
+  test('argumen berlebih ditolak sebelum menyentuh layanan', async () => {
+    const { call, router, store } = setup();
+    await expect(call(BRIDGE_CHANNELS.routerStatus, 'x')).rejects.toThrow();
+    await expect(call(BRIDGE_CHANNELS.routerCheck, { password: 'x' })).rejects.toThrow();
+    expect(router.status).not.toHaveBeenCalled();
+    expect(router.check).not.toHaveBeenCalled();
+    store.close();
+  });
+});
+
+describe('kanal penampil web perangkat (jembatan v16)', () => {
+  test('open meneruskan sasaran tervalidasi (tanpa URL) dan mengembalikan hanya empat kunci status', async () => {
+    const { call, deviceWeb, store } = setup();
+    const result = await call(BRIDGE_CHANNELS.deviceWebOpen, { kind: 'single', brandId: 'b1' });
+    expect(deviceWeb.open).toHaveBeenCalledWith({ kind: 'single', brandId: 'b1' });
+    expect(Object.keys(result as object).sort()).toEqual(['error', 'host', 'state', 'visible']);
+    await call(BRIDGE_CHANNELS.deviceWebOpen, { kind: 'multi', mac: 'aa-bb-cc-dd-ee-01' });
+    expect(deviceWeb.open).toHaveBeenLastCalledWith({ kind: 'multi', mac: 'AA:BB:CC:DD:EE:01' });
+    store.close();
+  });
+
+  test('keluaran disaring ke empat kunci walau host mengembalikan field tambahan (URL, isi halaman)', async () => {
+    const { call, deviceWeb, store } = setup();
+    deviceWeb.status.mockReturnValueOnce({
+      state: 'loaded',
+      host: '192.168.88.5',
+      visible: true,
+      error: null,
+      url: 'https://admin:pw@192.168.88.5/',
+      html: '<b>x</b>',
+    } as unknown as DeviceWebStatus);
+    const result = (await call(BRIDGE_CHANNELS.deviceWebStatus)) as Record<string, unknown>;
+    expect(Object.keys(result).sort()).toEqual(['error', 'host', 'state', 'visible']);
+    expect(JSON.stringify(result)).not.toMatch(/admin|pw|html/);
+    store.close();
+  });
+
+  test('argumen tak sah ditolak sebelum menyentuh host: URL, IP, kind asing, MAC buruk, kotak pecahan', async () => {
+    const { call, deviceWeb, store } = setup();
+    const bad: Array<[string, unknown[]]> = [
+      [BRIDGE_CHANNELS.deviceWebOpen, ['https://evil.example.com/']],
+      [BRIDGE_CHANNELS.deviceWebOpen, [{ kind: 'single', brandId: 'b', url: 'https://x/' }]],
+      [BRIDGE_CHANNELS.deviceWebOpen, [{ kind: 'single', ip: '8.8.8.8' }]],
+      [BRIDGE_CHANNELS.deviceWebOpen, [{ kind: 'url', url: 'https://x/' }]],
+      [BRIDGE_CHANNELS.deviceWebOpen, [{ kind: 'multi', mac: 'bukan-mac' }]],
+      [BRIDGE_CHANNELS.deviceWebOpen, []],
+      [BRIDGE_CHANNELS.deviceWebReload, ['x']],
+      [BRIDGE_CHANNELS.deviceWebClose, ['x']],
+      [BRIDGE_CHANNELS.deviceWebStatus, ['x']],
+      [BRIDGE_CHANNELS.deviceWebSetBounds, [{ x: 1.5, y: 0, width: 400, height: 300 }]],
+      [BRIDGE_CHANNELS.deviceWebSetBounds, [{ x: 0, y: 0, width: 99999, height: 300 }]],
+      [BRIDGE_CHANNELS.deviceWebSetBounds, [{ x: 0, y: 0, width: 400 }]],
+      [BRIDGE_CHANNELS.deviceWebSetVisible, ['ya']],
+    ];
+    for (const [channel, args] of bad) {
+      await expect(call(channel, ...args)).rejects.toThrow();
+    }
+    for (const fn of Object.values(deviceWeb)) expect(fn).not.toHaveBeenCalled();
+    store.close();
+  });
+
+  test('reload, close, setBounds, setVisible, status diteruskan ke host', async () => {
+    const { call, deviceWeb, store } = setup();
+    await call(BRIDGE_CHANNELS.deviceWebReload);
+    await call(BRIDGE_CHANNELS.deviceWebClose);
+    await call(BRIDGE_CHANNELS.deviceWebSetBounds, { x: 10, y: 20, width: 800, height: 500 });
+    await call(BRIDGE_CHANNELS.deviceWebSetVisible, false);
+    await call(BRIDGE_CHANNELS.deviceWebStatus);
+    expect(deviceWeb.reload).toHaveBeenCalledOnce();
+    expect(deviceWeb.close).toHaveBeenCalledOnce();
+    expect(deviceWeb.setBounds).toHaveBeenCalledWith({ x: 10, y: 20, width: 800, height: 500 });
+    expect(deviceWeb.setVisible).toHaveBeenCalledWith(false);
+    expect(deviceWeb.status).toHaveBeenCalledOnce();
+    store.close();
+  });
+
+  test('pengirim tak dipercaya ditolak', async () => {
+    const { call, deviceWeb, store } = setup({ isTrustedSender: () => false });
+    await expect(
+      call(BRIDGE_CHANNELS.deviceWebOpen, { kind: 'single', brandId: 'b1' }),
+    ).rejects.toThrow('Pengirim tidak dipercaya');
+    expect(deviceWeb.open).not.toHaveBeenCalled();
+    store.close();
   });
 });
 

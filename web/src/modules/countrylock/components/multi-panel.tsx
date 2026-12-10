@@ -1,28 +1,142 @@
-import type { BundleDto } from '@countrylock/bridge-contract';
+// Potongan mode Multi-Device untuk ruang kerja gaya editor (Task 9): `MultiForm` apa adanya untuk
+// `ControlPanel.sections.target` (judul "Konfigurasi batch" dipasang pemanggil), tombol batch (Scan/Inject All/Stop
+// Antrean/Cancel All) + pesan status untuk footer panel kontrol yang selalu terlihat, dan tabel perangkat
+// (`workbench/multi-device-table.tsx`, kit `DataTable`) untuk `EditorArea.deviceTable`/`editorLeft`.
+//
+// Kredensial tambahan TIDAK lagi lewat `MultiCredentialPanel`/`multi.actions.addCredential`: proses utama berbagi
+// SATU kolam kredensial untuk Multi dan Tunggal (Task 12, `credentialStore` yang sama disuntik ke `createMultiPorts`
+// di `desktop/src/main/index.ts`, lihat komentar "Kolam kredensial tambahan: SATU untuk mesin Multi dan jalur
+// Tunggal"), jadi pemanggil (halaman) memakai `CredentialSection`/`credentialQueue` yang SAMA dengan mode Tunggal;
+// "Isi kredensial…" inline di tabel hanya membuka bagian itu lewat `onOpenCredentials`.
+//
+// Bulk Inject/Stop (§5.10, pola `rowAction` aplikasi lama) HANYA mengirim MAC yang statusnya memang menerima aksi
+// itu (`inject`/`retry` untuk Inject, `cancel` untuk Stop): tanpa penyaringan ini, "pilih semua -> Inject" akan
+// memanggil `injectDevice` ulang untuk perangkat yang sudah `success`, yang TIDAK dijaga mesin Multi untuk aksi
+// manual per-perangkat (lihat CLAUDE.md, catatan `alreadyRegistered`). Perangkat yang tak lolos saringan dilewati
+// diam-diam; jumlah pada toast `useBulkAction` mengikuti jumlah yang DIPILIH, bukan yang benar-benar diproses (sudah
+// begitu pada kit `DataTable`, tidak diubah di sini).
+
+import type { BundleDto, MultiDeviceDto } from '@countrylock/bridge-contract';
+import type { DeviceStatus } from '@countrylock/multi/types';
 import type { DesktopCatalogDto } from '@shared/desktop-catalog';
 import { Radar } from 'lucide-react';
-import { useState } from 'react';
+import type { ReactNode } from 'react';
+import type { RowAction, RowSelection } from '@/components/data-table';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { cn } from '@/lib/utils';
-import type { UseMulti } from '../use-multi';
+import type { MultiActions, UseMulti } from '../use-multi';
 import type { UseMultiBrand } from '../use-multi-brand';
-import { MultiCredentialPanel } from './multi-credential-panel';
-import { type DeviceFilter, filterDevices, MultiDeviceTable } from './multi-device-table';
 import { MultiForm } from './multi-form';
+import { MultiDeviceTable, type MultiRow } from './workbench/multi-device-table';
 
-const BADGES: { filter: DeviceFilter; label: string; tone: string }[] = [
-  { filter: 'waiting', label: 'Menunggu', tone: 'border-border' },
-  { filter: 'queued', label: 'Antri', tone: 'border-warning-text/35' },
-  { filter: 'injecting', label: 'Inject', tone: 'border-info-text/35' },
-  { filter: 'success', label: 'Selesai', tone: 'border-success-text/35' },
-  { filter: 'failed', label: 'Gagal', tone: 'border-destructive-text/35' },
-];
+const STATUS_LABEL: Record<DeviceStatus, string> = {
+  waiting: 'Menunggu',
+  pinging: 'Ping',
+  fetching_info: 'Baca info',
+  ready: 'Siap',
+  queued: 'Antri',
+  injecting: 'Inject',
+  success: 'Selesai',
+  failed: 'Gagal',
+  disconnected: 'Terputus',
+};
 
 /**
- * Panel mode Multi-Device: form batch, tombol aksi massal, kredensial tambahan, lencana ringkasan, dan tabel perangkat.
- * Semua keadaan mesin berasal dari snapshot proses utama (`multi.snapshot`); panel ini hanya menampilkan dan mengirim perintah.
+ * Aksi inject pada satu baris: Inject (siap), Retry (gagal, atau menunggu dengan kredensial habis = coba kredensial
+ * dari awal), Cancel (antri/sedang inject). Perangkat selesai tidak punya aksi inject. Dipakai JUGA untuk menyaring
+ * bulk Inject/Stop (lihat komentar berkas) — satu definisi, bukan dua.
+ */
+export function rowAction(device: MultiDeviceDto): 'inject' | 'retry' | 'cancel' | null {
+  switch (device.status) {
+    case 'ready':
+      return 'inject';
+    case 'failed':
+      return 'retry';
+    case 'waiting':
+      return device.credentialsExhausted ? 'retry' : null;
+    case 'queued':
+    case 'injecting':
+      return 'cancel';
+    default:
+      return null;
+  }
+}
+
+/** Catatan sesi (aplikasi lama): "belum tercatat di draft" (sinyal kehilangan data, diutamakan), lalu "sudah
+ *  di-inject sesi ini" atau "serial sudah ada di draft". `null` bila tak ada yang berlaku. */
+function statusNote(device: MultiDeviceDto, unrecorded: ReadonlySet<string>): string | null {
+  if (unrecorded.has(device.mac)) return 'belum tercatat di draft';
+  if (device.injectedThisSession) return 'sudah di-inject sesi ini';
+  if (device.alreadyRegistered) return 'serial sudah ada di draft';
+  return null;
+}
+
+/** `MultiDeviceDto` (mesin) → `MultiRow` (tabel kit `DataTable`, Task 6): status sebagai SATU baris teks karena
+ *  `MultiRow.status` hanya string, bukan lagi badge + catatan terpisah seperti aplikasi lama. */
+export function multiRowOf(device: MultiDeviceDto, unrecorded: ReadonlySet<string>): MultiRow {
+  const note = statusNote(device, unrecorded);
+  const label = STATUS_LABEL[device.status];
+  return {
+    mac: device.mac,
+    ip: device.ip,
+    model: device.model,
+    serial: device.serial,
+    status: note ? `${label} · ${note}` : label,
+    credentialsExhausted: device.credentialsExhausted,
+  };
+}
+
+function rowActionsOf(device: MultiDeviceDto | undefined, actions: MultiActions): RowAction[] {
+  if (!device) return [];
+  const act = rowAction(device);
+  const entries: RowAction[] = [];
+  if (act === 'inject' || act === 'retry') {
+    entries.push({
+      id: 'inject',
+      action: 'resume',
+      label: `${act === 'retry' ? 'Retry' : 'Inject'} ${device.mac}`,
+      shortLabel: act === 'retry' ? 'Retry' : 'Inject',
+      onSelect: () => actions.injectDevice(device.mac),
+    });
+  }
+  if (act === 'cancel') {
+    entries.push({
+      id: 'cancel',
+      action: 'cancel',
+      label: `Cancel ${device.mac}`,
+      onSelect: () => actions.cancelDevice(device.mac),
+    });
+  }
+  if (device.status !== 'disconnected') {
+    entries.push({
+      id: 'open-web',
+      action: 'view',
+      label: `Buka di peramban ${device.mac}`,
+      shortLabel: 'Buka di peramban',
+      onSelect: () => actions.openWeb(device.mac),
+    });
+  }
+  return entries;
+}
+
+/** Potongan siap-tempel yang dihasilkan `MultiPanel` untuk disusun pemanggil (`ControlPanel.sections.target`,
+ *  footer panel kontrol, dan `EditorArea.deviceTable`/`editorLeft`); lihat komentar berkas. */
+export interface MultiPanelParts {
+  /** Isi `ControlPanel.sections.target` (`MultiForm` apa adanya; judul "Konfigurasi batch" milik pemanggil). */
+  target: ReactNode;
+  /** Isi footer panel kontrol: Scan/Inject All/Stop Antrean/Cancel All + pesan status, selalu terlihat. */
+  footer: ReactNode;
+  /** Tabel perangkat (`EditorArea.deviceTable`, dan `editorLeft` pada rentang `small`). */
+  deviceTable: ReactNode;
+  /** Ringkasan baris terpilih (`EditorArea.selected`); `undefined` bila belum ada yang dipilih. */
+  selected: ReactNode | undefined;
+}
+
+/**
+ * Fungsi murni berbasis React (TANPA hook di dalamnya — tidak dipanggil lewat JSX `<MultiPanel/>`, melainkan sebagai
+ * fungsi biasa `MultiPanel({...})` yang hasilnya disusun pemanggil, karena potongannya menuju tiga bagian ruang
+ * kerja yang terpisah secara layout (Task 5 panel kontrol, Task 6 editor). Semua keadaan mesin berasal dari
+ * `multi.snapshot`; berkas ini hanya menyusun markup dan mengirim perintah.
  */
 export function MultiPanel({
   bundle,
@@ -31,6 +145,10 @@ export function MultiPanel({
   merk,
   injectBlocker,
   startHeld,
+  selectedMac,
+  onSelectRow,
+  selection,
+  onOpenCredentials,
 }: {
   bundle: BundleDto;
   catalog: DesktopCatalogDto | null;
@@ -41,133 +159,116 @@ export function MultiPanel({
   injectBlocker: string | null;
   /** Memulai batch ikut dikunci (bundel sedang diunduh); alasannya ada di `injectBlocker`. */
   startHeld: boolean;
-}) {
+  /** MAC baris yang sedang ditampilkan di penampil; `null` = belum ada yang dipilih. */
+  selectedMac: string | null;
+  onSelectRow(mac: string): void;
+  selection: RowSelection;
+  /** Membuka bagian "Kredensial tambahan" di panel kontrol (tombol inline "Isi kredensial…" pada baris ditolak). */
+  onOpenCredentials(): void;
+}): MultiPanelParts {
   const { snapshot, actions } = multi;
   const running = snapshot?.running === true;
-  const [filter, setFilter] = useState<DeviceFilter | null>(null);
-
   const devices = snapshot?.devices ?? [];
-  const counts = snapshot?.counts;
-  const shown = filterDevices(devices, filter);
+  const byMac = new Map(devices.map((device) => [device.mac, device] as const));
   const heldReason = running ? (snapshot?.blockedReason ?? null) : injectBlocker;
 
-  return (
-    <>
-      <Card className="w-full max-w-5xl">
-        <CardHeader>
-          <CardTitle>Multi-Device (Ubiquiti)</CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          <MultiForm
-            bundle={bundle}
-            catalog={catalog}
-            multi={multi}
-            merk={merk}
-            startHeld={startHeld}
-          />
-
-          <div className="flex flex-wrap gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              color="primary"
-              disabled={!running}
-              onClick={actions.scan}
-            >
-              <Radar />
-              Scan
-            </Button>
-            <Button type="button" disabled={!running} onClick={actions.injectAll}>
-              Inject All
-            </Button>
-            <Button
-              type="button"
-              variant="outline"
-              color="primary"
-              disabled={!running}
-              onClick={actions.stopQueue}
-            >
-              Stop Antrean
-            </Button>
-            <Button
-              type="button"
-              variant="soft"
-              color="destructive"
-              disabled={!running}
-              onClick={actions.cancelAll}
-            >
-              Cancel All
-            </Button>
-          </div>
-
-          {snapshot?.message ? (
-            <p role="status" className="text-sm">
-              {snapshot.message}
-            </p>
-          ) : null}
-          {heldReason !== null ? (
-            <p role="status" className="text-sm text-warning-text">
-              Inject ditahan: {heldReason}
-            </p>
-          ) : null}
-          {running && snapshot?.queueStopped ? (
-            <p role="status" className="text-sm text-warning-text">
-              Antrean sedang berhenti: tekan Inject All atau nyalakan Auto Inject untuk melanjutkan.
-              Perangkat yang dibatalkan hanya diulang lewat Retry atau Inject All.
-            </p>
-          ) : null}
-          {multi.error ? (
-            <Alert color="destructive" icon={false}>
-              <AlertDescription>{multi.error}</AlertDescription>
-            </Alert>
-          ) : null}
-
-          <MultiCredentialPanel
-            count={snapshot?.credentialCount ?? 0}
-            onAdd={actions.addCredential}
-          />
-        </CardContent>
-      </Card>
-
-      <section
-        aria-label="Daftar perangkat Multi"
-        className="space-y-3 rounded-lg border bg-card p-4"
-      >
-        <div className="flex flex-wrap items-center gap-2">
-          <h2 className="text-sm font-semibold">Perangkat Multi</h2>
-          <span className="text-sm text-muted-foreground">
-            {devices.length} perangkat ({counts?.active ?? 0} aktif)
-          </span>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          {BADGES.map(({ filter: key, label, tone }) => {
-            const active = filter === key;
-            return (
-              <Button
-                key={key}
-                type="button"
-                size="sm"
-                variant={active ? 'solid' : 'outline'}
-                color="primary"
-                aria-pressed={active}
-                className={cn(!active && tone)}
-                onClick={() => setFilter(active ? null : key)}
-              >
-                {label} {counts?.[key] ?? 0}
-              </Button>
-            );
-          })}
-        </div>
-        <MultiDeviceTable
-          devices={shown}
-          unrecorded={multi.unrecorded}
-          actions={{
-            onInject: actions.injectDevice,
-            onCancel: actions.cancelDevice,
-            onOpenWeb: actions.openWeb,
-          }}
-        />
-      </section>
-    </>
+  const target = (
+    <MultiForm bundle={bundle} catalog={catalog} multi={multi} merk={merk} startHeld={startHeld} />
   );
+
+  const footer = (
+    <div className="space-y-2">
+      <div className="flex flex-wrap gap-2">
+        <Button
+          type="button"
+          variant="outline"
+          color="primary"
+          disabled={!running}
+          onClick={actions.scan}
+        >
+          <Radar />
+          Scan
+        </Button>
+        <Button type="button" disabled={!running} onClick={actions.injectAll}>
+          Inject All
+        </Button>
+        <Button
+          type="button"
+          variant="outline"
+          color="primary"
+          disabled={!running}
+          onClick={actions.stopQueue}
+        >
+          Stop Antrean
+        </Button>
+        <Button
+          type="button"
+          variant="soft"
+          color="destructive"
+          disabled={!running}
+          onClick={actions.cancelAll}
+        >
+          Cancel All
+        </Button>
+      </div>
+      {snapshot?.message ? (
+        <p role="status" className="text-sm">
+          {snapshot.message}
+        </p>
+      ) : null}
+      {heldReason !== null ? (
+        <p role="status" className="text-sm text-warning-text">
+          Inject ditahan: {heldReason}
+        </p>
+      ) : null}
+      {running && snapshot?.queueStopped ? (
+        <p role="status" className="text-sm text-warning-text">
+          Antrean sedang berhenti: tekan Inject All atau nyalakan Auto Inject untuk melanjutkan.
+          Perangkat yang dibatalkan hanya diulang lewat Retry atau Inject All.
+        </p>
+      ) : null}
+      {multi.error ? (
+        <Alert color="destructive" icon={false}>
+          <AlertDescription>{multi.error}</AlertDescription>
+        </Alert>
+      ) : null}
+    </div>
+  );
+
+  const rows: MultiRow[] = devices.map((device) => multiRowOf(device, multi.unrecorded));
+  const deviceTable = (
+    <MultiDeviceTable
+      rows={rows}
+      selectedMac={selectedMac}
+      onSelectRow={onSelectRow}
+      selection={selection}
+      onBulk={{
+        // Hanya MAC yang statusnya menerima aksi itu (lihat komentar berkas); mesin tidak menjaga ini sendiri untuk
+        // aksi manual per-perangkat. Tanpa `remove`: mesin Multi tidak punya aksi hapus manual (lease DHCP berakhir
+        // = baris hilang otomatis), jadi tombol "Hapus" di bar massal TIDAK ditawarkan (Task 6, `remove` opsional).
+        inject: (macs) => {
+          for (const mac of macs) {
+            const device = byMac.get(mac);
+            const act = device ? rowAction(device) : null;
+            if (act === 'inject' || act === 'retry') actions.injectDevice(mac);
+          }
+        },
+        stop: (macs) => {
+          for (const mac of macs) {
+            const device = byMac.get(mac);
+            if (device && rowAction(device) === 'cancel') actions.cancelDevice(mac);
+          }
+        },
+      }}
+      rowActions={(row) => rowActionsOf(byMac.get(row.mac), actions)}
+      onFillCredential={onOpenCredentials}
+    />
+  );
+
+  const selectedDevice = selectedMac !== null ? byMac.get(selectedMac) : undefined;
+  const selected = selectedDevice
+    ? `${selectedDevice.mac} · ${selectedDevice.ip === '' ? '—' : selectedDevice.ip} · ${STATUS_LABEL[selectedDevice.status]}`
+    : undefined;
+
+  return { target, footer, deviceTable, selected };
 }

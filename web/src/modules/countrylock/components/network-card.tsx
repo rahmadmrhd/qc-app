@@ -6,7 +6,6 @@ import type {
 import { Network } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Select } from '@/components/select';
-import { Alert, AlertDescription } from '@/components/ui/alert';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -18,8 +17,8 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import type { UseNetwork } from '../use-network';
+import { StatusSection } from './status-section';
 
 type AlertColor = 'info' | 'success' | 'warning' | 'destructive';
 
@@ -135,20 +134,14 @@ export function NetworkCard({ network }: { network: UseNetwork }) {
   const color = COLOR_OF[verdict.kind] ?? 'warning';
   const message = verdict.message === '' ? UNKNOWN_MESSAGE : verdict.message;
   const anyInternet = verdict.choices.some((choice) => choice.carriesInternet);
+  const checkAgain = (): void => {
+    setNotice(null);
+    void network.check();
+  };
 
   return (
-    <Card className="w-full max-w-4xl">
-      <CardHeader>
-        <CardTitle className="flex items-center gap-2">
-          <Network className="size-4" aria-hidden="true" />
-          Jaringan komputer
-        </CardTitle>
-      </CardHeader>
-      <CardContent className="space-y-4">
-        <Alert color={color}>
-          <AlertDescription>{message}</AlertDescription>
-        </Alert>
-
+    <>
+      <StatusSection icon={<Network />} title="Jaringan komputer" tone={color} summary={message}>
         {adapterLabel !== null || status.expected !== null ? (
           <dl className="flex flex-wrap gap-x-8 gap-y-2 text-sm">
             {adapterLabel !== null ? (
@@ -242,10 +235,7 @@ export function NetworkCard({ network }: { network: UseNetwork }) {
             variant="outline"
             color="primary"
             disabled={status.busy}
-            onClick={() => {
-              setNotice(null);
-              void network.check();
-            }}
+            onClick={checkAgain}
           >
             Periksa lagi
           </Button>
@@ -260,7 +250,7 @@ export function NetworkCard({ network }: { network: UseNetwork }) {
             </Button>
           ) : null}
         </div>
-      </CardContent>
+      </StatusSection>
 
       <AlertDialog
         open={confirm !== null}
@@ -305,6 +295,6 @@ export function NetworkCard({ network }: { network: UseNetwork }) {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-    </Card>
+    </>
   );
 }

@@ -153,20 +153,23 @@ export function MultiForm({
 
   return (
     <div className="space-y-4">
-      <div className="grid gap-4 sm:grid-cols-3">
-        <LinkField
-          id="multi-brand"
-          required
-          label="Merk"
-          placeholder={brandChoices.length === 0 ? 'Belum ada profil Merk' : 'Pilih merk'}
-          value={brandId}
-          options={brandChoices.map((choice) => ({ id: choice.brandId, label: choice.name }))}
-          onChange={(id) => {
-            if (id !== null) merk.pick(id);
-          }}
-          localFilter
-          disabled={running || brandChoices.length === 0}
-        />
+      {/* Merk sendiri dulu, baru Tipe+Firmware berpasangan (sama dengan `single-device-form.tsx`): panel kontrol
+          selebar 300-480px, jadi breakpoint `sm:` (berbasis lebar VIEWPORT, bukan lebar panel) selalu aktif dan
+          memaksa 3 kolom berdesakan di sini — diperbaiki 2026-12-10 (laporan uji perangkat nyata). */}
+      <LinkField
+        id="multi-brand"
+        required
+        label="Merk"
+        placeholder={brandChoices.length === 0 ? 'Belum ada profil Merk' : 'Pilih merk'}
+        value={brandId}
+        options={brandChoices.map((choice) => ({ id: choice.brandId, label: choice.name }))}
+        onChange={(id) => {
+          if (id !== null) merk.pick(id);
+        }}
+        localFilter
+        disabled={running || brandChoices.length === 0}
+      />
+      <div className="grid grid-cols-2 gap-4">
         <LinkField
           id="multi-tipe"
           required
@@ -203,7 +206,7 @@ export function MultiForm({
           disabled={running || brandId === null || firmwareLocked}
         />
       </div>
-      <div className="grid gap-4 sm:grid-cols-2">
+      <div className="grid grid-cols-2 gap-4">
         <LinkField
           id="multi-bu"
           required

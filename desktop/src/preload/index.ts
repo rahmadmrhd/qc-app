@@ -8,10 +8,13 @@ import {
   BRIDGE_VERSION,
   BUNDLE_CHANGE_EVENT,
   CATALOG_CHANGE_EVENT,
+  CREDENTIALS_CHANGE_EVENT,
+  DEVICE_WEB_CHANGE_EVENT,
   INJECT_PROGRESS_EVENT,
   MULTI_CHANGE_EVENT,
   NETWORK_CHANGE_EVENT,
   NOTIFICATIONS_CHANGE_EVENT,
+  ROUTER_CHANGE_EVENT,
   UI_UPDATE_READY_EVENT,
 } from '@countrylock/bridge-channels';
 import type { QcBridge } from '@countrylock/bridge-contract';
@@ -50,10 +53,53 @@ const bridge: QcBridge = {
       };
     },
   },
+  router: {
+    status: () => invoke(BRIDGE_CHANNELS.routerStatus),
+    check: () => invoke(BRIDGE_CHANNELS.routerCheck),
+    onChange: (cb) => {
+      // Hanya `RouterStatus` (tanpa sandi) yang diteruskan; objek `event` Electron tidak bocor ke renderer.
+      const listener = (_event: unknown, payload: Parameters<typeof cb>[0]): void => cb(payload);
+      ipcRenderer.on(ROUTER_CHANGE_EVENT, listener);
+      return () => {
+        ipcRenderer.removeListener(ROUTER_CHANGE_EVENT, listener);
+      };
+    },
+  },
+  deviceWeb: {
+    open: (target) => invoke(BRIDGE_CHANNELS.deviceWebOpen, target),
+    reload: () => invoke(BRIDGE_CHANNELS.deviceWebReload),
+    close: () => invoke(BRIDGE_CHANNELS.deviceWebClose),
+    setBounds: (rect) => invoke(BRIDGE_CHANNELS.deviceWebSetBounds, rect),
+    setVisible: (visible) => invoke(BRIDGE_CHANNELS.deviceWebSetVisible, visible),
+    status: () => invoke(BRIDGE_CHANNELS.deviceWebStatus),
+    onChange: (cb) => {
+      // Hanya `DeviceWebStatus` yang diteruskan; objek `event` Electron tidak bocor ke renderer.
+      const listener = (_event: unknown, payload: Parameters<typeof cb>[0]): void => cb(payload);
+      ipcRenderer.on(DEVICE_WEB_CHANGE_EVENT, listener);
+      return () => {
+        ipcRenderer.removeListener(DEVICE_WEB_CHANGE_EVENT, listener);
+      };
+    },
+  },
   device: {
     ping: (host) => invoke(BRIDGE_CHANNELS.devicePing, host),
     readInfo: (req) => invoke(BRIDGE_CHANNELS.deviceReadInfo, req),
     readRouterInfo: (req) => invoke(BRIDGE_CHANNELS.deviceReadRouterInfo, req),
+  },
+  credentials: {
+    add: (cred) => invoke(BRIDGE_CHANNELS.credentialAdd, cred),
+    status: () => invoke(BRIDGE_CHANNELS.credentialStatus),
+    list: () => invoke(BRIDGE_CHANNELS.credentialList),
+    update: (id, cred) => invoke(BRIDGE_CHANNELS.credentialUpdate, { id, ...cred }),
+    remove: (id) => invoke(BRIDGE_CHANNELS.credentialRemove, id),
+    onChange: (cb) => {
+      // Hanya `CredentialStatusDto` (jumlah, tanpa sandi) yang diteruskan; objek `event` Electron tidak bocor ke renderer.
+      const listener = (_event: unknown, payload: Parameters<typeof cb>[0]): void => cb(payload);
+      ipcRenderer.on(CREDENTIALS_CHANGE_EVENT, listener);
+      return () => {
+        ipcRenderer.removeListener(CREDENTIALS_CHANGE_EVENT, listener);
+      };
+    },
   },
   inject: {
     run: (req) => invoke(BRIDGE_CHANNELS.injectRun, req),

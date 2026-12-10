@@ -5,9 +5,13 @@
  * Versi kontrak jembatan; renderer menolak jembatan di bawah `MIN_BRIDGE_VERSION`. v13: kemajuan sinkron bundel memuat
  * ukuran dan berkas yang sedang diunduh. Field-nya opsional, jadi UI lama mengabaikannya dan UI baru di jembatan lama
  * jatuh ke hitungan berkas: `UI_MIN_BRIDGE_VERSION` tidak naik. v14: `network` (jaringan komputer, fase 3); di jembatan
- * lama kartu jaringan tidak tampil dan tidak ada gerbang, jadi `UI_MIN_BRIDGE_VERSION` juga tidak naik.
+ * lama kartu jaringan tidak tampil dan tidak ada gerbang, jadi `UI_MIN_BRIDGE_VERSION` juga tidak naik. v15: `router`
+ * (keadaan router jump, hanya-baca, fase 5a); di jembatan lama kartu Router tidak tampil, `UI_MIN_BRIDGE_VERSION` tidak naik.
+ * v16: `deviceWeb` (penampil web perangkat di ruang kerja); di jembatan lama panel penampil tidak tampil, `UI_MIN_BRIDGE_VERSION`
+ * tidak naik. v17: `credentials` (antrean kredensial tambahan bersama mode Tunggal dan Multi; `device.readInfo` dan `inject.run`
+ * boleh tanpa kredensial); di jembatan lama UI memakai alur kredensial lama, `UI_MIN_BRIDGE_VERSION` tidak naik.
  */
-export const BRIDGE_VERSION = 14;
+export const BRIDGE_VERSION = 17;
 export const MIN_BRIDGE_VERSION = 2;
 
 /** Kanal `ipcMain.handle` (permintaan-jawaban): `qc:<grup>:<aksi>`. */
@@ -39,6 +43,26 @@ export const BRIDGE_CHANNELS = {
   networkApply: 'qc:network:apply',
   networkSetAdapter: 'qc:network:setAdapter',
   networkBypass: 'qc:network:bypass',
+  // Router jump, hanya-baca (jembatan v15, `ROUTER_BRIDGE_VERSION`).
+  routerStatus: 'qc:router:status',
+  routerCheck: 'qc:router:check',
+  // Penampil web perangkat (jembatan v16, `DEVICE_WEB_BRIDGE_VERSION`). Argumen hanya sasaran (merk atau MAC), tak pernah URL.
+  deviceWebOpen: 'qc:deviceweb:open',
+  deviceWebReload: 'qc:deviceweb:reload',
+  deviceWebClose: 'qc:deviceweb:close',
+  deviceWebSetBounds: 'qc:deviceweb:setBounds',
+  deviceWebSetVisible: 'qc:deviceweb:setVisible',
+  deviceWebStatus: 'qc:deviceweb:status',
+  // Antrean kredensial tambahan bersama (jembatan v17, `CREDENTIALS_BRIDGE_VERSION`). `credentialStatus` hanya
+  // jumlah; `credentialList` mengembalikan `{id, username, password}` LENGKAP (keputusan pemilik produk
+  // 2026-12-07, butir 63: membalik rancangan awal "sandi tak pernah keluar dari proses utama" — lihat
+  // `docs/superpowers/specs/2026-12-07-country-lock-workbench-design.md` §5.10) agar panel kontrol dapat
+  // menampilkan dan menyunting sandi tersimpan apa adanya, bukan disamarkan.
+  credentialAdd: 'qc:credentials:add',
+  credentialStatus: 'qc:credentials:status',
+  credentialList: 'qc:credentials:list',
+  credentialUpdate: 'qc:credentials:update',
+  credentialRemove: 'qc:credentials:remove',
   // Mode Multi-Device (jembatan v9, `MULTI_BRIDGE_VERSION`).
   multiStart: 'qc:multi:start',
   multiStop: 'qc:multi:stop',
@@ -146,3 +170,25 @@ export const NETWORK_CHANGE_EVENT = 'qc:network:changed';
  * UI memeriksa versinya sebelum menampilkan kartu jaringan; `UI_MIN_BRIDGE_VERSION` TIDAK dinaikkan.
  */
 export const NETWORK_BRIDGE_VERSION = 14;
+/** Status router jump berubah (proses utama -> renderer); isinya hanya `RouterStatus`, tanpa sandi. Diperkenalkan di jembatan v15. */
+export const ROUTER_CHANGE_EVENT = 'qc:router:changed';
+/**
+ * Jembatan paling rendah yang punya `router` (pemeriksaan router jump hanya-baca). UI memeriksa versinya sebelum menampilkan
+ * kartu Router; `UI_MIN_BRIDGE_VERSION` TIDAK dinaikkan.
+ */
+export const ROUTER_BRIDGE_VERSION = 15;
+/** Status penampil web perangkat berubah (proses utama -> renderer); isinya hanya `DeviceWebStatus`. Diperkenalkan di jembatan v16. */
+export const DEVICE_WEB_CHANGE_EVENT = 'qc:deviceweb:changed';
+/**
+ * Jembatan paling rendah yang punya `deviceWeb` (penampil halaman web perangkat di dalam aplikasi). UI memeriksa versinya
+ * sebelum menampilkan panel; `UI_MIN_BRIDGE_VERSION` TIDAK dinaikkan.
+ */
+export const DEVICE_WEB_BRIDGE_VERSION = 16;
+/** Antrean kredensial berubah (proses utama -> renderer); isinya hanya `CredentialStatusDto` (jumlah, tanpa sandi). Jembatan v17. */
+export const CREDENTIALS_CHANGE_EVENT = 'qc:credentials:changed';
+/**
+ * Jembatan paling rendah yang punya `credentials` (antrean kredensial tambahan di proses utama, dibagi mode Tunggal dan
+ * Multi) dan menerima `device.readInfo`/`inject.run` tanpa kredensial. UI memeriksa versinya; `UI_MIN_BRIDGE_VERSION` TIDAK
+ * dinaikkan.
+ */
+export const CREDENTIALS_BRIDGE_VERSION = 17;

@@ -8,6 +8,8 @@ import type {
   BundleDto,
   BundleStatus,
   CatalogStatus,
+  DeviceWebStatus,
+  DeviceWebTarget,
   InjectedEvent,
   InjectProgressDto,
   InjectRequest,
@@ -18,6 +20,8 @@ import type {
   NetworkApplyResponse,
   NetworkStatus,
   QcBridge,
+  Rect,
+  RouterStatus,
 } from '@countrylock/bridge-contract';
 import { addPending, type PendingEntry } from '@countrylock/pending';
 
@@ -25,6 +29,8 @@ export type FakeOverrides = {
   version?: number;
   bundle?: Partial<QcBridge['bundle']>;
   network?: Partial<QcBridge['network']>;
+  router?: Partial<QcBridge['router']>;
+  deviceWeb?: Partial<QcBridge['deviceWeb']>;
   device?: Partial<QcBridge['device']>;
   inject?: Partial<QcBridge['inject']>;
   pending?: Partial<QcBridge['pending']>;
@@ -34,6 +40,7 @@ export type FakeOverrides = {
   catalog?: Partial<QcBridge['catalog']>;
   notifications?: Partial<QcBridge['notifications']>;
   multi?: Partial<QcBridge['multi']>;
+  credentials?: Partial<QcBridge['credentials']>;
   app?: Partial<QcBridge['app']>;
 };
 
@@ -60,6 +67,16 @@ export interface FakeBridge extends QcBridge {
   readonly multiState: MultiSnapshot;
   /** Menetapkan snapshot Multi lalu memberitahu semua pendengar `multi.onChange`. */
   emitMulti(patch: Partial<MultiSnapshot>): void;
+  /** Kredensial yang dikirim lewat `credentials.add` menurut urutan (jembatan v17); `add` menaikkan jumlah antrean. */
+  readonly credentialAdds: Array<{ username: string; password: string }>;
+  /** Menetapkan jumlah antrean kredensial lalu memberitahu semua pendengar `credentials.onChange`. */
+  emitCredentials(count: number): void;
+  /**
+   * Entri antrean kredensial yang dibaca `credentials.list` (Task 15, jembatan v17; sandi ASLI apa adanya seperti
+   * proses utama nyata). Tes dapat menaruh entri langsung lewat `setCredentialEntries` tanpa lewat `credentials.add`.
+   */
+  readonly credentialEntries: Array<{ id: number; username: string; password: string }>;
+  setCredentialEntries(entries: Array<{ id: number; username: string; password: string }>): void;
   /** Berapa kali `bundle.get` dan `bundle.sync` dipanggil (tes memeriksa pemicu sinkron dan muat ulang). */
   readonly bundleCalls: { get: number; sync: number; status: number };
   /** Nilai `force` tiap panggilan `bundle.sync` menurut urutan (tombol manual = true, halaman dibuka = false). */
@@ -82,8 +99,30 @@ export interface FakeBridge extends QcBridge {
   readonly networkState: NetworkStatus;
   /** Menetapkan status jaringan lalu memberitahu semua pendengar `network.onChange`. */
   emitNetwork(patch: Partial<NetworkStatus>): void;
+  /** Berapa kali tiap metode `router.*` dipanggil. */
+  readonly routerCalls: { status: number; check: number };
+  /** Status router saat ini (tes dapat menggantinya lewat `emitRouter`). */
+  readonly routerState: RouterStatus;
+  /** Menetapkan status router lalu memberitahu semua pendengar `router.onChange`. */
+  emitRouter(patch: Partial<RouterStatus>): void;
+  /** Panggilan `deviceWeb.*` menurut urutan (`status` dan `onChange` tidak dicatat). `open` mencatat sasarannya apa adanya. */
+  readonly deviceWebCalls: Array<
+    | { name: 'open'; target: DeviceWebTarget }
+    | { name: 'reload' | 'close' }
+    | { name: 'setBounds'; rect: Rect }
+    | { name: 'setVisible'; visible: boolean }
+  >;
+  /** Status penampil saat ini (tes dapat menggantinya lewat `emitDeviceWeb`). */
+  readonly deviceWebState: DeviceWebStatus;
+  /** Menetapkan status penampil lalu memberitahu semua pendengar `deviceWeb.onChange`. */
+  emitDeviceWeb(patch: Partial<DeviceWebStatus>): void;
   /** Hasil yang dikembalikan `network.apply` berikutnya (bawaan sukses); statusnya selalu status saat ini. */
   setNetworkApplyResult(result: NetworkApplyResponse['result']): void;
+}
+
+/** Status penampil dasar: kosong (belum ada perangkat yang dibuka). */
+export function createFakeDeviceWebStatus(patch: Partial<DeviceWebStatus> = {}): DeviceWebStatus {
+  return { state: 'idle', host: null, visible: false, error: null, ...patch };
 }
 
 /** Status jaringan dasar: bundel ada, adapter Ethernet sesuai, tidak menahan inject. */
@@ -103,6 +142,26 @@ export function createFakeNetworkStatus(patch: Partial<NetworkStatus> = {}): Net
     busy: false,
     expected: { computerIp: '192.168.1.20', prefixLength: 24 },
     planText: null,
+    ...patch,
+  };
+}
+
+/** Status router dasar: terhubung, RouterOS 7, penanda belum ada. */
+export function createFakeRouterStatus(patch: Partial<RouterStatus> = {}): RouterStatus {
+  return {
+    verdict: { kind: 'ok', message: 'Router terhubung' },
+    router: {
+      version: '7.22.2 (stable)',
+      board: 'RB850Gx2',
+      identity: 'Country Lock - 03',
+      marker: 'none',
+      deviceModeKnown: true,
+      flagged: false,
+    },
+    found: [],
+    checkedAt: 1,
+    busy: false,
+    paused: false,
     ...patch,
   };
 }
@@ -249,6 +308,17 @@ export function createFakeBridge(overrides: FakeOverrides = {}): FakeBridge {
   const multiEvents: InjectedEvent[] = [];
   const multiListeners = new Set<(s: MultiSnapshot) => void>();
   let multiState = createFakeMultiSnapshot();
+  const credentialAdds: Array<{ username: string; password: string }> = [];
+  let credentialCount = 0;
+  // Entri antrean untuk `credentials.list/update/remove` (Task 15): sandi disimpan ASLI apa adanya, sama seperti
+  // proses utama nyata (keputusan pemilik produk 2026-12-07).
+  const credentialEntries: Array<{ id: number; username: string; password: string }> = [];
+  let nextCredentialEntryId = 1;
+  const credentialListeners = new Set<(s: { count: number }) => void>();
+  const setCredentialCount = (count: number) => {
+    credentialCount = count;
+    for (const listener of [...credentialListeners]) listener({ count });
+  };
   let currentBundle: BundleDto | null = createFakeBundle();
   let bundleStatus = createFakeBundleStatus();
   const bundleListeners = new Set<(s: BundleStatus) => void>();
@@ -265,6 +335,16 @@ export function createFakeBridge(overrides: FakeOverrides = {}): FakeBridge {
     setAdapter: [],
   };
   let networkApplyResult: NetworkApplyResponse['result'] = { ok: true };
+  let routerState = createFakeRouterStatus();
+  const routerListeners = new Set<(s: RouterStatus) => void>();
+  const routerCalls: FakeBridge['routerCalls'] = { status: 0, check: 0 };
+  let deviceWebState = createFakeDeviceWebStatus();
+  const deviceWebListeners = new Set<(s: DeviceWebStatus) => void>();
+  const deviceWebCalls: FakeBridge['deviceWebCalls'] = [];
+  const setDeviceWeb = (patch: Partial<DeviceWebStatus>) => {
+    deviceWebState = { ...deviceWebState, ...patch };
+    for (const listener of [...deviceWebListeners]) listener(deviceWebState);
+  };
   const setMulti = (patch: Partial<MultiSnapshot>) => {
     const devices = patch.devices ?? multiState.devices;
     const { counts: _counts, ...rest } = multiState;
@@ -344,6 +424,54 @@ export function createFakeBridge(overrides: FakeOverrides = {}): FakeBridge {
         };
       },
       ...overrides.network,
+    },
+    router: {
+      status: async () => {
+        routerCalls.status += 1;
+        return routerState;
+      },
+      check: async () => {
+        routerCalls.check += 1;
+        return routerState;
+      },
+      onChange: (cb) => {
+        routerListeners.add(cb);
+        return () => {
+          routerListeners.delete(cb);
+        };
+      },
+      ...overrides.router,
+    },
+    deviceWeb: {
+      // Perilaku bawaan: open mulai memuat host contoh dan langsung selesai; tes menimpa lewat `overrides.deviceWeb`.
+      open: async (target) => {
+        deviceWebCalls.push({ name: 'open', target });
+        setDeviceWeb({ state: 'loaded', host: '192.168.88.5', error: null });
+        return deviceWebState;
+      },
+      reload: async () => {
+        deviceWebCalls.push({ name: 'reload' });
+        return deviceWebState;
+      },
+      close: async () => {
+        deviceWebCalls.push({ name: 'close' });
+        setDeviceWeb({ state: 'idle', host: null, visible: false, error: null });
+        return deviceWebState;
+      },
+      setBounds: async (rect) => {
+        deviceWebCalls.push({ name: 'setBounds', rect });
+      },
+      setVisible: async (visible) => {
+        deviceWebCalls.push({ name: 'setVisible', visible });
+      },
+      status: async () => deviceWebState,
+      onChange: (cb) => {
+        deviceWebListeners.add(cb);
+        return () => {
+          deviceWebListeners.delete(cb);
+        };
+      },
+      ...overrides.deviceWeb,
     },
     device: {
       ping: async () => ({ ok: true, kind: 'success' as const }),
@@ -470,6 +598,48 @@ export function createFakeBridge(overrides: FakeOverrides = {}): FakeBridge {
       },
       ...overrides.multi,
     },
+    credentials: {
+      add: async (cred) => {
+        credentialAdds.push({ ...cred });
+        credentialEntries.push({ id: nextCredentialEntryId++, ...cred });
+        setCredentialCount(credentialCount + 1);
+      },
+      status: async () => ({ count: credentialCount }),
+      list: async () => credentialEntries.map((e) => ({ ...e })),
+      update: async (id, cred) => {
+        const at = credentialEntries.findIndex((e) => e.id === id);
+        if (at < 0) return false;
+        credentialEntries[at] = { id, username: cred.username, password: cred.password };
+        // Jumlah tak berubah, tetapi pendengar tetap diberitahu (sama seperti proses utama nyata, Task 15).
+        setCredentialCount(credentialCount);
+        return true;
+      },
+      remove: async (id) => {
+        const at = credentialEntries.findIndex((e) => e.id === id);
+        if (at < 0) return false;
+        credentialEntries.splice(at, 1);
+        setCredentialCount(credentialCount - 1);
+        return true;
+      },
+      onChange: (cb) => {
+        credentialListeners.add(cb);
+        return () => {
+          credentialListeners.delete(cb);
+        };
+      },
+      ...overrides.credentials,
+    },
+    credentialAdds,
+    emitCredentials: setCredentialCount,
+    get credentialEntries() {
+      return credentialEntries.map((e) => ({ ...e }));
+    },
+    setCredentialEntries(entries) {
+      credentialEntries.length = 0;
+      credentialEntries.push(...entries.map((e) => ({ ...e })));
+      nextCredentialEntryId = Math.max(0, ...entries.map((e) => e.id)) + 1;
+      setCredentialCount(entries.length);
+    },
     emitProgress: (progress, id) => emit({ id: id ?? lastInjectId, ...progress }),
     pendingList,
     draftRows,
@@ -496,6 +666,19 @@ export function createFakeBridge(overrides: FakeOverrides = {}): FakeBridge {
     emitNetwork: (patch) => {
       networkState = { ...networkState, ...patch };
       for (const listener of [...networkListeners]) listener(networkState);
+    },
+    deviceWebCalls,
+    get deviceWebState() {
+      return deviceWebState;
+    },
+    emitDeviceWeb: setDeviceWeb,
+    routerCalls,
+    get routerState() {
+      return routerState;
+    },
+    emitRouter: (patch) => {
+      routerState = { ...routerState, ...patch };
+      for (const listener of [...routerListeners]) listener(routerState);
     },
     setNetworkApplyResult: (result) => {
       networkApplyResult = result;

@@ -20,14 +20,12 @@
 // - Sandi hanya ada di `base`/antrean engine; tidak pernah masuk snapshot, log, atau pesan (disamarkan sebagai pertahanan ganda).
 
 import {
-  addCredential as addToQueue,
   CREDENTIAL_SWEEP_MS,
+  type CredentialStore,
+  createCredentialStore,
   credentialById,
   nextCredentialId,
-  pruneCredentials,
-  type QueuedCredential,
-  touchCredentials,
-} from './credentials';
+} from '../credentials';
 import { normalizeMac } from './lease';
 import { type DeviceRecord, MSG_WAITING, reconcileLeases } from './registry';
 import { abortError, clampConcurrency, createScheduler, isAbortError } from './scheduler';
@@ -55,6 +53,11 @@ export interface MultiPorts {
   ): Promise<{ ok: boolean; stage: 'completed' | 'failed' | 'cancelled'; message: string }>;
   events: { add(e: InjectedEvent): void; list(): InjectedEvent[]; ack(ids: string[]): void };
   newId(): string;
+  /**
+   * Kolam kredensial tambahan yang dibagi dengan jalur lain (mode Tunggal di proses utama). Tak diisi = engine membuat
+   * kolamnya sendiri. Engine hanya memakai `add`, `entries`, `touchMany`, `prune`, `retain`, dan `count`.
+   */
+  credentialStore?: CredentialStore;
   /** Detail galat internal (bisa memuat jalur lokal): hanya untuk log proses utama, TIDAK pernah masuk snapshot. */
   logError?(scope: string, error: unknown): void;
 }
@@ -316,8 +319,7 @@ export function createMultiEngine(ports: MultiPorts): MultiEngine {
   let holdReason: string | null = null;
   let networkReason: string | null = null;
   let notice = '';
-  let queue: QueuedCredential[] = [];
-  let nextEntryId = 1;
+  const store: CredentialStore = ports.credentialStore ?? createCredentialStore(() => ports.now());
   /** Jumlah `readInfo` yang sedang berjalan per ID kredensial: entri itu tak dibuang di tengah pemakaian. */
   const reading = new Map<number, number>();
   let sweepLoopOn = false;
@@ -377,7 +379,7 @@ export function createMultiEngine(ports: MultiPorts): MultiEngine {
       devices: devices.map(toDeviceDto),
       counts: countDevices(devices),
       // Hanya yang masih berlaku, juga di sela dua pembersihan.
-      credentialCount: pruneCredentials(queue, heldIds(), ports.now()).length,
+      credentialCount: store.count({ held: heldIds(), now: ports.now() }),
       message: run?.scanError ?? notice,
       injectedSeq,
     };
@@ -434,7 +436,10 @@ export function createMultiEngine(ports: MultiPorts): MultiEngine {
   /** Menyamarkan sandi yang dikenal (pertahanan ganda; port sudah menyamarkan). */
   function mask(text: string): string {
     let out = text;
-    const secrets = [...(baseCred ? [baseCred.password] : []), ...queue.map((c) => c.password)];
+    const secrets = [
+      ...(baseCred ? [baseCred.password] : []),
+      ...store.entries().map((c) => c.password),
+    ];
     for (const secret of secrets) {
       if (secret.length >= MIN_MASK_LENGTH) out = out.split(secret).join('***');
     }
@@ -529,7 +534,7 @@ export function createMultiEngine(ports: MultiPorts): MultiEngine {
   // --- Antrean kredensial tambahan -------------------------------------------------------------
 
   function touch(ids: ReadonlySet<number>): void {
-    queue = touchCredentials(queue, ids, ports.now());
+    store.touchMany(ids, ports.now());
   }
 
   /** Bukti perangkatnya masih ada (pindai lease, atau ping/pembacaan yang menyambung) belum lebih tua dari masa tenggang. */
@@ -576,7 +581,7 @@ export function createMultiEngine(ports: MultiPorts): MultiEngine {
   function advanceCredential(d: DeviceRecord): boolean {
     // Entri yang sudah lewat masa tetapi belum tersapu tak boleh dipilih.
     sweepCredentials();
-    const next = nextCredentialId(d.credentialId, queue);
+    const next = nextCredentialId(d.credentialId, store.entries());
     if (next === null) return false;
     d.credentialId = next;
     d.credentialHeld = false;
@@ -593,23 +598,20 @@ export function createMultiEngine(ports: MultiPorts): MultiEngine {
   /** Sesudah `dispose()` hanya sandi yang masih dipakai sesi terbuka yang disimpan (untuk menyamarkan keluarannya). */
   function dropUnusedCredentials(): void {
     const open = new Set([...openSessions].map((session) => session.credentialId));
-    queue = queue.filter((c) => open.has(c.id));
+    store.retain(open);
   }
 
   function sweepCredentials(): void {
-    const kept = pruneCredentials(queue, heldIds(), ports.now());
-    if (kept === queue) return;
-    queue = kept;
-    scheduleEmit();
+    if (store.prune(heldIds(), ports.now())) scheduleEmit();
   }
 
   /** Satu loop pembersihan selama antrean berisi, juga saat batch tak berjalan. */
   function ensureSweepLoop(): void {
-    if (sweepLoopOn || queue.length === 0) return;
+    if (sweepLoopOn || store.entries().length === 0) return;
     sweepLoopOn = true;
     void (async () => {
       try {
-        while (queue.length > 0) {
+        while (store.entries().length > 0) {
           await ports.sleep(CREDENTIAL_SWEEP_MS, sweepCtl.signal);
           sweepCredentials();
         }
@@ -846,7 +848,7 @@ export function createMultiEngine(ports: MultiPorts): MultiEngine {
     ip: string,
     signal: AbortSignal,
   ): Promise<void> {
-    const cred = credentialById(d.credentialId, r.cfg.base, queue);
+    const cred = credentialById(d.credentialId, r.cfg.base, store.entries());
     if (!cred) return;
     const res = await safeReadInfo(d, ip, cred, signal);
     if (!live(r, d, signal) || d.ip !== ip || d.status !== 'success' || !res.ok) return;
@@ -880,7 +882,7 @@ export function createMultiEngine(ports: MultiPorts): MultiEngine {
     for (;;) {
       // Dicek di titik pakai: loop perangkat bisa bangun (sesudah PC tidur) sebelum pembersihan berkala.
       sweepCredentials();
-      const cred = credentialById(d.credentialId, r.cfg.base, queue);
+      const cred = credentialById(d.credentialId, r.cfg.base, store.entries());
       if (!cred) {
         // Entri yang ditunjuk sudah dibuang: lanjut ke ID berikutnya, dan ingat bahwa perangkat tak menolaknya.
         d.credentialLost = true;
@@ -1140,7 +1142,7 @@ export function createMultiEngine(ports: MultiPorts): MultiEngine {
         return;
       }
 
-      const cred = credentialById(d.credentialId, r.cfg.base, queue);
+      const cred = credentialById(d.credentialId, r.cfg.base, store.entries());
       if (!cred) {
         // Pengaman: entri yang dipegang tak pernah dibuang. Bila toh hilang, jangan memakai kredensial lain (juga bukan
         // bawaan): periksa ulang dari awal.
@@ -1524,14 +1526,12 @@ export function createMultiEngine(ports: MultiPorts): MultiEngine {
       if (disposed) return;
       // Pasangan yang sudah lewat masa tetapi belum tersapu ditambahkan sebagai entri baru.
       sweepCredentials();
-      const next = addToQueue(queue, c, nextEntryId, ports.now());
-      if (next === queue) return;
-      const isNew = next.length > queue.length;
-      queue = next;
+      const before = new Set(store.entries().map((e) => e.id));
+      const id = store.add(c, ports.now());
+      if (id === 0) return;
       ensureSweepLoop();
       // Pasangan yang sudah ada hanya diperpanjang: tak ada yang perlu dicoba ulang.
-      if (!isNew) return;
-      nextEntryId += 1;
+      if (before.has(id)) return;
       // Perangkat yang kredensialnya habis dicoba SATU kali lagi, hanya dengan kredensial baru (bukan yang terakhir gagal).
       if (run) {
         for (const d of run.devices.values()) {

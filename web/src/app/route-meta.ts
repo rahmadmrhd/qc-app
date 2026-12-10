@@ -27,6 +27,8 @@ declare module '@tanstack/react-router' {
     pageWidth?: PageWidth;
     /** Halaman bergantung pada lokasi aktif: header ponsel menampilkan baris lokasi (butir 42c). */
     locationAware?: boolean;
+    /** Halaman tanpa padding di `<main>` (mis. ruang kerja Country Lock yang memenuhi sisa layar). */
+    bleed?: boolean;
   }
 }
 
@@ -99,6 +101,15 @@ export function pageWidthOf(
     if (width) return width;
   }
   return 'default';
+}
+
+/** Rute terdalam yang menyatakan `bleed` menang; bawaan `false`. */
+export function bleedOf(matches: readonly { staticData?: { bleed?: boolean } }[]): boolean {
+  for (let i = matches.length - 1; i >= 0; i--) {
+    const flag = matches[i]?.staticData?.bleed;
+    if (flag !== undefined) return flag;
+  }
+  return false;
 }
 
 /** Rute terdalam yang menyatakan `locationAware` menang; bawaan `false`. */

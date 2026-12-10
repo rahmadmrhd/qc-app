@@ -13,6 +13,10 @@ import {
   CATALOG_BRIDGE_VERSION,
   CATALOG_CHANGE_EVENT,
   CATALOG_FILES_PATH,
+  CREDENTIALS_BRIDGE_VERSION,
+  CREDENTIALS_CHANGE_EVENT,
+  DEVICE_WEB_BRIDGE_VERSION,
+  DEVICE_WEB_CHANGE_EVENT,
   DeviceRequestSchema,
   DRAFT_BRIDGE_VERSION,
   DRAFT_MAX_BYTES,
@@ -20,7 +24,9 @@ import {
   HostSchema,
   INJECT_PROGRESS_EVENT,
   InjectIdSchema,
+  type InjectProgressDto,
   InjectRequestSchema,
+  type InjectResult,
   MIN_BRIDGE_VERSION,
   MULTI_BRIDGE_VERSION,
   MULTI_CHANGE_EVENT,
@@ -31,6 +37,8 @@ import {
   PENDING_TARGET_BRIDGE_VERSION,
   PENDING_UPLOAD_BRIDGE_VERSION,
   PendingEntrySchema,
+  ROUTER_BRIDGE_VERSION,
+  ROUTER_CHANGE_EVENT,
   SerialArgSchema,
   stripTerminalControl,
   UI_UPDATE_READY_EVENT,
@@ -185,7 +193,9 @@ describe('PendingEntrySchema dan SerialArgSchema', () => {
 
 describe('konstanta jembatan', () => {
   test('versi, dan semua nama kanal berpola qc:<grup>:<aksi> serta unik', () => {
-    expect(BRIDGE_VERSION).toBe(14);
+    expect(BRIDGE_VERSION).toBe(17);
+    expect(DEVICE_WEB_BRIDGE_VERSION).toBe(16);
+    expect(ROUTER_BRIDGE_VERSION).toBe(15);
     expect(NETWORK_BRIDGE_VERSION).toBe(14);
     expect(UI_MIN_BRIDGE_VERSION).toBe(12);
     expect(BUNDLE_BRIDGE_VERSION).toBe(12);
@@ -210,6 +220,8 @@ describe('konstanta jembatan', () => {
       CATALOG_CHANGE_EVENT,
       MULTI_CHANGE_EVENT,
       NETWORK_CHANGE_EVENT,
+      ROUTER_CHANGE_EVENT,
+      DEVICE_WEB_CHANGE_EVENT,
     ]) {
       expect(channel).toMatch(/^qc:[a-z]+:[A-Za-z]+$/);
     }
@@ -661,5 +673,231 @@ describe('kanal network (jembatan v14)', () => {
     }
     expect(BRIDGE_ARGS.networkSetAdapter.safeParse([]).success).toBe(false);
     expect(BRIDGE_ARGS.networkSetAdapter.safeParse(['AA-BB-CC-00-00-01', 1]).success).toBe(false);
+  });
+});
+
+describe('kanal router (jembatan v15)', () => {
+  test('dua kanal qc:router:*, unik; peristiwa qc:router:changed; UI_MIN_BRIDGE_VERSION tetap 12', () => {
+    expect(BRIDGE_CHANNELS.routerStatus).toBe('qc:router:status');
+    expect(BRIDGE_CHANNELS.routerCheck).toBe('qc:router:check');
+    expect(ROUTER_CHANGE_EVENT).toBe('qc:router:changed');
+    expect(Object.keys(BRIDGE_CHANNELS).filter((k) => k.startsWith('router'))).toHaveLength(2);
+    expect(UI_MIN_BRIDGE_VERSION).toBe(12);
+  });
+
+  test('status dan check tanpa argumen; argumen berlebih ditolak', () => {
+    for (const key of ['routerStatus', 'routerCheck'] as const) {
+      expect(BRIDGE_ARGS[key].safeParse([]).success).toBe(true);
+      expect(BRIDGE_ARGS[key].safeParse(['x']).success).toBe(false);
+      expect(BRIDGE_ARGS[key].safeParse([{ password: 'x' }]).success).toBe(false);
+    }
+  });
+});
+
+describe('kanal penampil web perangkat (jembatan v16)', () => {
+  const CHANNELS = {
+    deviceWebOpen: 'qc:deviceweb:open',
+    deviceWebReload: 'qc:deviceweb:reload',
+    deviceWebClose: 'qc:deviceweb:close',
+    deviceWebSetBounds: 'qc:deviceweb:setBounds',
+    deviceWebSetVisible: 'qc:deviceweb:setVisible',
+    deviceWebStatus: 'qc:deviceweb:status',
+  } as const;
+
+  test('enam kanal qc:deviceweb:*, peristiwa qc:deviceweb:changed, UI_MIN_BRIDGE_VERSION tetap 12', () => {
+    for (const [key, name] of Object.entries(CHANNELS)) {
+      expect(BRIDGE_CHANNELS[key as keyof typeof CHANNELS]).toBe(name);
+    }
+    expect(Object.keys(BRIDGE_CHANNELS).filter((k) => k.startsWith('deviceWeb'))).toHaveLength(6);
+    expect(DEVICE_WEB_CHANGE_EVENT).toBe('qc:deviceweb:changed');
+    expect(UI_MIN_BRIDGE_VERSION).toBe(12);
+  });
+
+  test('open menerima merk tunggal atau MAC; target tanpa kind, kind tak dikenal, MAC buruk, brandId kosong ditolak', () => {
+    const ok = (target: unknown) => BRIDGE_ARGS.deviceWebOpen.safeParse([target]).success;
+    expect(ok({ kind: 'single', brandId: 'brand-1' })).toBe(true);
+    expect(ok({ kind: 'multi', mac: 'aa:bb:cc:dd:ee:01' })).toBe(true);
+    expect(ok({ brandId: 'brand-1' })).toBe(false);
+    expect(ok({ kind: 'url', url: 'https://x/' })).toBe(false);
+    expect(ok({ kind: 'multi', mac: 'tidak-sah' })).toBe(false);
+    expect(ok({ kind: 'single', brandId: '' })).toBe(false);
+    expect(ok({ kind: 'single', brandId: 'a'.repeat(101) })).toBe(false);
+    expect(ok({ kind: 'single', brandId: 'x\u0000y' })).toBe(false);
+    // Renderer tak pernah mengirim URL atau IP: bidang tambahan ditolak.
+    expect(ok({ kind: 'single', brandId: 'b', url: 'https://evil/' })).toBe(false);
+    expect(ok({ kind: 'single', brandId: 'b', ip: '8.8.8.8' })).toBe(false);
+    expect(ok({ kind: 'multi', mac: 'aa:bb:cc:dd:ee:01', ip: '8.8.8.8' })).toBe(false);
+    expect(BRIDGE_ARGS.deviceWebOpen.safeParse([]).success).toBe(false);
+    expect(
+      BRIDGE_ARGS.deviceWebOpen.safeParse([{ kind: 'single', brandId: 'b' }, 'x']).success,
+    ).toBe(false);
+  });
+
+  test('MAC multi dinormalkan huruf besar', () => {
+    const parsed = BRIDGE_ARGS.deviceWebOpen.parse([{ kind: 'multi', mac: 'aa-bb-cc-dd-ee-01' }]);
+    expect(parsed[0]).toEqual({ kind: 'multi', mac: 'AA:BB:CC:DD:EE:01' });
+  });
+
+  test('setBounds: x dan y bilangan bulat -20000..20000, lebar dan tinggi 0..20000, empat bidang persis', () => {
+    const ok = (rect: unknown) => BRIDGE_ARGS.deviceWebSetBounds.safeParse([rect]).success;
+    expect(ok({ x: 0, y: 0, width: 800, height: 600 })).toBe(true);
+    expect(ok({ x: 20000, y: 20000, width: 20000, height: 20000 })).toBe(true);
+    expect(ok({ x: 1.5, y: 0, width: 800, height: 600 })).toBe(false);
+    // Posisi negatif sah (badan penampil tergulir di atas tepi jendela); proses utama yang menjepit.
+    expect(ok({ x: -1, y: -250, width: 800, height: 600 })).toBe(true);
+    expect(ok({ x: -20000, y: -20000, width: 0, height: 0 })).toBe(true);
+    expect(ok({ x: -20001, y: 0, width: 800, height: 600 })).toBe(false);
+    expect(ok({ x: 0, y: 20001, width: 800, height: 600 })).toBe(false);
+    // Ukuran tak boleh negatif.
+    expect(ok({ x: 0, y: 0, width: -1, height: 600 })).toBe(false);
+    expect(ok({ x: 0, y: 0, width: 800, height: -5 })).toBe(false);
+    expect(ok({ x: 0, y: 0, width: 20001, height: 600 })).toBe(false);
+    expect(ok({ x: 0, y: 0, width: Number.NaN, height: 600 })).toBe(false);
+    expect(ok({ x: 0, y: 0, width: Number.POSITIVE_INFINITY, height: 600 })).toBe(false);
+    expect(ok({ x: 0, y: 0, width: 800 })).toBe(false);
+    expect(ok({ x: 0, y: 0, width: 800, height: 600, extra: 1 })).toBe(false);
+    expect(ok({ x: '0', y: 0, width: 800, height: 600 })).toBe(false);
+  });
+
+  test('setVisible tuple boolean; reload, close, status tanpa argumen', () => {
+    expect(BRIDGE_ARGS.deviceWebSetVisible.safeParse([true]).success).toBe(true);
+    expect(BRIDGE_ARGS.deviceWebSetVisible.safeParse(['true']).success).toBe(false);
+    expect(BRIDGE_ARGS.deviceWebSetVisible.safeParse([]).success).toBe(false);
+    for (const key of ['deviceWebReload', 'deviceWebClose', 'deviceWebStatus'] as const) {
+      expect(BRIDGE_ARGS[key].safeParse([]).success).toBe(true);
+      expect(BRIDGE_ARGS[key].safeParse(['x']).success).toBe(false);
+    }
+  });
+});
+
+describe('kanal credentials (jembatan v17)', () => {
+  test('lima kanal qc:credentials:* (Task 15 menambah list/update/remove), peristiwa qc:credentials:changed, versi 17, UI_MIN_BRIDGE_VERSION tetap 12', () => {
+    expect(BRIDGE_VERSION).toBe(17);
+    expect(CREDENTIALS_BRIDGE_VERSION).toBe(17);
+    expect(BRIDGE_CHANNELS.credentialAdd).toBe('qc:credentials:add');
+    expect(BRIDGE_CHANNELS.credentialStatus).toBe('qc:credentials:status');
+    expect(BRIDGE_CHANNELS.credentialList).toBe('qc:credentials:list');
+    expect(BRIDGE_CHANNELS.credentialUpdate).toBe('qc:credentials:update');
+    expect(BRIDGE_CHANNELS.credentialRemove).toBe('qc:credentials:remove');
+    expect(Object.keys(BRIDGE_CHANNELS).filter((k) => k.startsWith('credential'))).toHaveLength(5);
+    expect(CREDENTIALS_CHANGE_EVENT).toBe('qc:credentials:changed');
+    expect(UI_MIN_BRIDGE_VERSION).toBe(12);
+  });
+
+  test('credentialList, credentialRemove tanpa/dengan id; credentialUpdate (Task 15)', () => {
+    expect(BRIDGE_ARGS.credentialList.safeParse([]).success).toBe(true);
+    expect(BRIDGE_ARGS.credentialList.safeParse(['x']).success).toBe(false);
+    expect(BRIDGE_ARGS.credentialRemove.safeParse([1]).success).toBe(true);
+    expect(BRIDGE_ARGS.credentialRemove.safeParse([0]).success).toBe(false);
+    expect(BRIDGE_ARGS.credentialRemove.safeParse([-1]).success).toBe(false);
+    expect(BRIDGE_ARGS.credentialRemove.safeParse([1.5]).success).toBe(false);
+    expect(BRIDGE_ARGS.credentialRemove.safeParse([]).success).toBe(false);
+    // Batas sama dengan credentialAdd/MultiCredentialSchema: username <=128 tanpa karakter kontrol, password <=256.
+    const okUpdate = (entry: unknown) => BRIDGE_ARGS.credentialUpdate.safeParse([entry]).success;
+    expect(okUpdate({ id: 1, username: 'admin', password: 'Rahasia' })).toBe(true);
+    expect(okUpdate({ id: 0, username: 'admin', password: 'x' })).toBe(false);
+    expect(okUpdate({ id: 1, username: '', password: 'x' })).toBe(false);
+    expect(okUpdate({ id: 1, username: 'admin', password: '' })).toBe(false);
+    expect(okUpdate({ id: 1, username: 'u'.repeat(129), password: 'x' })).toBe(false);
+    expect(okUpdate({ id: 1, username: 'admin', password: 'p'.repeat(257) })).toBe(false);
+    expect(okUpdate({ id: 1, username: 'admin', password: 'a\nb' })).toBe(false);
+    expect(okUpdate({ id: 1, username: 'admin', password: 'x', extra: 1 })).toBe(false);
+    expect(okUpdate({ username: 'admin', password: 'x' })).toBe(false);
+  });
+
+  test('credentialAdd: skema yang sama dengan multi.addCredential (keduanya wajib terisi, 128/256, tanpa karakter kontrol)', () => {
+    const ok = (cred: unknown) => BRIDGE_ARGS.credentialAdd.safeParse([cred]).success;
+    expect(ok({ username: 'admin', password: 'Rahasia' })).toBe(true);
+    expect(ok({ username: 'admin', password: '' })).toBe(false);
+    expect(ok({ username: '', password: 'x' })).toBe(false);
+    expect(ok({ username: 'u'.repeat(129), password: 'x' })).toBe(false);
+    expect(ok({ username: 'admin', password: 'p'.repeat(257) })).toBe(false);
+    expect(ok({ username: 'admin', password: 'a\nb' })).toBe(false);
+    expect(ok({ username: 'admin', password: 'x', extra: 1 })).toBe(false);
+    expect(BRIDGE_ARGS.credentialAdd.safeParse([]).success).toBe(false);
+  });
+
+  test('credentialStatus tanpa argumen', () => {
+    expect(BRIDGE_ARGS.credentialStatus.safeParse([]).success).toBe(true);
+    expect(BRIDGE_ARGS.credentialStatus.safeParse(['x']).success).toBe(false);
+  });
+
+  test('device.readInfo dan inject.run boleh tanpa kredensial, tetapi tak boleh setengah dan batas lama tetap berlaku', () => {
+    const device = { brand: 'ubiquiti', host: '10.0.0.2' };
+    expect(DeviceRequestSchema.safeParse(device).success).toBe(true);
+    expect(
+      DeviceRequestSchema.safeParse({ ...device, username: 'ubnt', password: 'ubnt' }).success,
+    ).toBe(true);
+    expect(DeviceRequestSchema.safeParse({ ...device, username: 'ubnt' }).success).toBe(false);
+    expect(DeviceRequestSchema.safeParse({ ...device, password: 'ubnt' }).success).toBe(false);
+    expect(
+      DeviceRequestSchema.safeParse({ ...device, username: 'u'.repeat(129), password: 'x' })
+        .success,
+    ).toBe(false);
+    expect(
+      DeviceRequestSchema.safeParse({ ...device, username: 'ubnt', password: 'a\nb' }).success,
+    ).toBe(false);
+    const inject = {
+      id: 'run-1',
+      brand: 'ubiquiti',
+      firmwareCode: 'AC',
+      target: { ip: '10.0.0.2' },
+    };
+    expect(InjectRequestSchema.safeParse(inject).success).toBe(true);
+    expect(
+      InjectRequestSchema.safeParse({ ...inject, target: { ip: '10.0.0.2', password: 'x' } })
+        .success,
+    ).toBe(false);
+    expect(
+      InjectRequestSchema.safeParse({
+        ...inject,
+        target: { ip: '10.0.0.2', username: 'u'.repeat(129), password: 'x' },
+      }).success,
+    ).toBe(false);
+    // Sandi kosong sah bila dikirim bersama username (Mikrotik bawaan).
+    expect(
+      InjectRequestSchema.safeParse({
+        ...inject,
+        target: { ip: '10.0.0.2', username: 'admin', password: '' },
+      }).success,
+    ).toBe(true);
+  });
+});
+
+describe('tahap verifikasi (InjectProgressDto/InjectResult, butir 64, mode tunggal saja)', () => {
+  test('stage menerima "verifying"; info opsional model/serial/country terisi mulai tahap itu', () => {
+    const tanpaInfo: InjectProgressDto = {
+      stage: 'verifying',
+      message: 'Memverifikasi perangkat…',
+    };
+    expect(tanpaInfo.info).toBeUndefined();
+    const denganInfo: InjectProgressDto = {
+      stage: 'verifying',
+      message: 'Memverifikasi perangkat…',
+      info: { model: 'ERX', serial: 'SN123', country: 'ID' },
+    };
+    expect(denganInfo.info?.serial).toBe('SN123');
+    const hasil: InjectResult = {
+      ok: true,
+      stage: 'completed',
+      message: 'Inject selesai',
+      info: denganInfo.info,
+    };
+    expect(hasil.info?.model).toBe('ERX');
+    const gagal: InjectResult = {
+      ok: false,
+      stage: 'failed',
+      message: 'Perangkat tidak menjawab setelah skrip berjalan',
+    };
+    expect(gagal.info).toBeUndefined();
+  });
+
+  test('readRouterInfo tetap mewajibkan kredensial router', () => {
+    const device = { brand: 'mikrotik', host: '192.168.88.1' };
+    expect(BRIDGE_ARGS.deviceReadRouterInfo.safeParse([device]).success).toBe(false);
+    expect(
+      BRIDGE_ARGS.deviceReadRouterInfo.safeParse([{ ...device, username: 'admin', password: '' }])
+        .success,
+    ).toBe(true);
   });
 });
