@@ -145,7 +145,22 @@ ${JSON.stringify(sortFirmwares(firmwares))}`,
     const parsed = parseSettingsFile(settingsText);
     if (parsed.ok) {
       const { ip, username, password, interfaceBridge } = parsed.settings.router;
-      credentials = await sha256Hex(JSON.stringify({ ip, username, password, interfaceBridge }));
+      // Skema 3 (spek 2026-12-10 langkah 1): routerDesired dan nat per profil ikut hash router, supaya
+      // perubahan keadaan router yang diinginkan terdeteksi sebagai "butuh sinkron ulang". Urut brandId
+      // (seperti `sortFirmwares`) agar menyusun ulang urutan profil tanpa mengubah isi tak mengubah hash.
+      const natEntries = parsed.settings.profiles
+        .map((profile) => ({ brandId: profile.brandId, nat: profile.nat }))
+        .sort((a, b) => compareText(a.brandId, b.brandId));
+      credentials = await sha256Hex(
+        JSON.stringify({
+          ip,
+          username,
+          password,
+          interfaceBridge,
+          routerDesired: parsed.settings.routerDesired,
+          nat: natEntries,
+        }),
+      );
     }
   }
   const routerFiles = files.filter((file) => file.role === 'router');
