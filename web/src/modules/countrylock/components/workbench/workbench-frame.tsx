@@ -4,7 +4,7 @@
 // Isi daerah disuplai halaman; kerangka tidak tahu apa pun soal inject, penampil, atau jembatan.
 
 import { cn } from 'cn';
-import { Eye, EyeOff, PanelLeftOpen } from 'lucide-react';
+import { Globe, PanelLeftOpen } from 'lucide-react';
 import { type ReactNode, type RefObject, useEffect, useRef, useState } from 'react';
 import type { LayoutChangedMeta, PanelImperativeHandle } from 'react-resizable-panels';
 import { Button } from '@/components/ui/button';
@@ -17,7 +17,8 @@ import { useWorkbenchRange, type WorkbenchRange } from './use-workbench-range';
 /** Tinggi maksimal panel bawah pada rentang `small` (px). */
 const BOTTOM_SMALL_MAX = 150;
 
-/** Tombol ikon bertooltip, nama aksesibel mengikuti `showWeb`. */
+/** Tombol ikon bertooltip, nama aksesibel mengikuti `showWeb`. Satu ikon "web" tetap (bukan ganti mata/mata-coret):
+ *  keadaan tampil/sembunyi dibedakan lewat `variant`/`aria-pressed`, bukan bentuk ikon (butir revisi 2026-12-10). */
 function ToggleWebButton({ showWeb, onToggleWeb }: { showWeb: boolean; onToggleWeb: () => void }) {
   const label = showWeb ? 'Sembunyikan panel web' : 'Tampilkan panel web';
   return (
@@ -32,7 +33,7 @@ function ToggleWebButton({ showWeb, onToggleWeb }: { showWeb: boolean; onToggleW
           aria-label={label}
           onClick={onToggleWeb}
         >
-          {showWeb ? <Eye aria-hidden /> : <EyeOff aria-hidden />}
+          <Globe aria-hidden />
         </Button>
       </TooltipTrigger>
       <TooltipContent>{label}</TooltipContent>

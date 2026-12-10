@@ -56,20 +56,20 @@ describe('RouterCard: verdict', () => {
     });
   }
 
-  test('ok: pesan, versi, board, identitas, dan penanda tampil', () => {
+  // Sejak 2026-12-10 (laporan uji perangkat nyata): kartu Router hanya dipakai di dalam Popover bilah status
+  // berlebar tetap; mode "ringkas" satu baris (judul + rincian digabung + tombol sejajar) tak pernah cukup lebar
+  // di sana dan membuat teks bertumpuk, jadi dibuang — SELALU bentuk lengkap (kotak pesan + `<dl>` rincian terpisah).
+  test('ok: pesan dalam kotak status, versi/board/identitas/penanda tampil terpisah', () => {
     render(<RouterCard router={router(createFakeRouterStatus())} />);
-    expect(screen.getByText('Router terhubung')).toBeInTheDocument();
-    // Sehat = satu baris ringkas: rincian digabung dalam satu teks kecil di samping pesan.
-    const meta = screen.getByText(/RouterOS 7\.22\.2 \(stable\)/);
-    expect(meta).toHaveTextContent(
-      'RouterOS 7.22.2 (stable) · RB850Gx2 · Country Lock - 03 · Penanda sinkron: belum ada (router baru)',
-    );
-    // Ringkas: tidak ada kotak peringatan dan tombolnya tetap ada.
-    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.getByRole('alert')).toHaveTextContent('Router terhubung');
+    expect(screen.getByText('7.22.2 (stable)')).toBeInTheDocument();
+    expect(screen.getByText('RB850Gx2')).toBeInTheDocument();
+    expect(screen.getByText('Country Lock - 03')).toBeInTheDocument();
+    expect(screen.getByText('belum ada (router baru)')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Periksa lagi router' })).toBeInTheDocument();
   });
 
-  test('perhatian (bukan sehat): pesan dalam kotak peringatan, bukan baris ringkas', () => {
+  test('perhatian (bukan sehat): pesan dalam kotak peringatan', () => {
     render(
       <RouterCard
         router={router({
@@ -102,8 +102,7 @@ describe('RouterCard: verdict', () => {
           })}
         />,
       );
-      const escaped = label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-      expect(screen.getByText(new RegExp(`Penanda sinkron: ${escaped}$`))).toBeInTheDocument();
+      expect(screen.getByText(label)).toBeInTheDocument();
       unmount();
     }
   });

@@ -54,11 +54,12 @@ import { useWorkbenchHeight } from '../use-workbench-height';
 import { useWorkbenchLayout } from '../use-workbench-layout';
 import { BundleEmptyState } from './bundle-empty-state';
 import { BundleSyncDialog } from './bundle-sync-dialog';
-import { ConnectionCard } from './connection-card';
 import { CredentialDialog } from './credential-dialog';
 import { type DeviceWebForcedHidden, DeviceWebPanel } from './device-web-panel';
 import { MultiPanel, multiRowOf } from './multi-panel';
+import { NetworkCard } from './network-card';
 import { RecordDialog } from './record-dialog';
+import { RouterCard } from './router-card';
 import { UpdateAppButton } from './update-app-button';
 import { BottomPanel } from './workbench/bottom-panel';
 import { CommandPalette } from './workbench/command-palette';
@@ -434,7 +435,6 @@ export function CountryLockPage({
   const controlPanel = bundle ? (
     <ControlPanel
       sections={{
-        connection: <ConnectionCard network={network} router={router} />,
         target: activeMode === 'single' ? deviceCard : (multiParts?.target ?? null),
         targetTitle: activeMode === 'single' ? 'Perangkat target' : 'Konfigurasi batch',
         credentials: (
@@ -594,6 +594,32 @@ export function CountryLockPage({
       setPanelOpenMobile(true);
     }
   }
+  // Label pendek (titik warna membawa penekanan, bukan teks): pesan verdict PENUH pindah ke `detail` (Popover),
+  // sesuai mockup final (lihat catatan revisi 2026-12-10 di `status-bar.tsx`). Saat sehat, tampilkan info ringkas
+  // (IP komputer / nama router) seperti mockup ("Jaringan 192.168.88.3/24", "Router Country Lock - 03").
+  const networkExpected =
+    network.status?.verdict.kind === 'ok' ? network.status.expected : null;
+  const networkLabel = networkExpected
+    ? `Jaringan ${networkExpected.computerIp}/${networkExpected.prefixLength}`
+    : 'Jaringan';
+  const routerIdentity =
+    router.status?.verdict.kind === 'ok' && router.status.router
+      ? router.status.router.identity
+      : null;
+  // Label pendek bar status bawaan ("Router", bukan "Router jump" — itu judul kartu RouterCard di dalam Popover,
+  // berbeda teks agar tak bertabrakan saat dicari di test/pembaca layar).
+  const routerLabel = routerIdentity ? `Router ${routerIdentity}` : 'Router';
+  // Rincian (Popover) hanya ditawarkan bila benar-benar ada sesuatu untuk ditunjukkan: sama dengan aturan
+  // `networkVisible`/`routerVisible` lama di `connection-card.tsx` (dihapus setelah pindah ke bilah status) —
+  // "tidak didukung" ATAU belum ada bundel aktif (`verdict.kind === 'no-bundle'`) = tanpa Popover.
+  const networkDetail =
+    network.supported && network.status && network.status.verdict.kind !== 'no-bundle' ? (
+      <NetworkCard network={network} />
+    ) : undefined;
+  const routerDetail =
+    router.supported && router.status && router.status.verdict.kind !== 'no-bundle' ? (
+      <RouterCard router={router} />
+    ) : undefined;
   const statusBar = (
     <StatusBar
       network={{
@@ -602,9 +628,8 @@ export function CountryLockPage({
           : network.status
             ? toneOfKind(network.status.verdict.kind)
             : 'info',
-        label: !network.supported
-          ? 'Jaringan: tidak didukung'
-          : network.status?.verdict.message || 'Memeriksa jaringan…',
+        label: networkLabel,
+        detail: networkDetail,
       }}
       router={{
         tone: !router.supported
@@ -612,9 +637,8 @@ export function CountryLockPage({
           : router.status
             ? toneOfKind(router.status.verdict.kind)
             : 'info',
-        label: !router.supported
-          ? 'Router: tidak didukung'
-          : router.status?.verdict.message || 'Memeriksa router…',
+        label: routerLabel,
+        detail: routerDetail,
       }}
       modeLabel={activeMode === 'single' ? 'Tunggal' : 'Multi'}
       layoutLabel={`Layout: ${layout.prefs.preset}`}

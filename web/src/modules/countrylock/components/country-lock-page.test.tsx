@@ -1498,32 +1498,42 @@ describe('Country Lock dikunci selama jaringan komputer belum sesuai', () => {
     expect(bridge.networkCalls.status).toBe(0);
   });
 
-  test('kartu jaringan tampil di mode tunggal dan Multi', async () => {
+  // Sejak 2026-12-10: kartu Jaringan/Router pindah dari panel sidebar ke Popover bilah status (Task 9 revisi,
+  // sesuai mockup "REVISI 2": "Panel Koneksi dihapus; status ada di bilah status"). Isinya (NetworkCard/RouterCard)
+  // tidak lagi selalu ada di DOM — baru terpasang setelah segmen bilah status yang berlabel pendek diklik.
+  test('kartu jaringan tampil di mode tunggal dan Multi (lewat Popover bilah status)', async () => {
     const bridge = createFakeBridge();
     renderPage(bridge);
-    // Tombol kartu Jaringan bernama persis "Periksa lagi"; tombol kartu Router bernama "Periksa lagi router".
+    // Segmen bilah status Jaringan berlabel pendek ("Jaringan" atau "Jaringan <ip>/<prefix>"); tombol kartu Jaringan
+    // (di dalam Popover) bernama persis "Periksa lagi"; tombol kartu Router bernama "Periksa lagi router".
+    await userEvent.click(await screen.findByRole('button', { name: /^Jaringan/ }));
     expect(await screen.findByRole('button', { name: 'Periksa lagi' })).toBeInTheDocument();
+    await userEvent.keyboard('{Escape}');
     await userEvent.click(await screen.findByRole('button', { name: 'Multi' }));
+    await userEvent.click(await screen.findByRole('button', { name: /^Jaringan/ }));
     expect(await screen.findByRole('button', { name: 'Periksa lagi' })).toBeInTheDocument();
   });
 
-  test('kartu Router tampil tepat di bawah kartu Jaringan; jembatan v14 tanpa kartu Router', async () => {
+  test('segmen Router di bilah status tampil tepat di sebelah segmen Jaringan; jembatan v14 tanpa segmen Router', async () => {
     const bridge = createFakeBridge();
     renderPage(bridge);
-    const network = await screen.findByText('Jaringan komputer');
-    const router = await screen.findByText('Router jump');
+    const network = await screen.findByRole('button', { name: /^Jaringan/ });
+    const router = await screen.findByRole('button', { name: /^Router/ });
     expect(network.compareDocumentPosition(router) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    // "Router terhubung" juga tampil sebagai label singkat di bilah status (Task 9): dipilih lewat elemen <p>
-    // kartu Koneksi secara spesifik agar tidak bentrok dengan segmen bilah status.
-    expect(screen.getByText('Router terhubung', { selector: 'p' })).toBeInTheDocument();
+    await userEvent.click(router);
+    expect(await screen.findByText('Router jump')).toBeInTheDocument();
+    // "Router terhubung" tampil di kotak status (Alert) kartu Router di dalam Popover; label segmen bilah status
+    // sendiri berteks berbeda ("Router" atau "Router <identitas>"), jadi tak perlu selektor khusus lagi.
+    expect(screen.getByText('Router terhubung')).toBeInTheDocument();
   });
 
-  test('jembatan v14: tanpa kartu Router dan tanpa memanggil router', async () => {
+  test('jembatan v14: tanpa segmen Router dan tanpa memanggil router', async () => {
     const bridge = createFakeBridge({ version: 14 });
     renderPage(bridge);
+    await userEvent.click(await screen.findByRole('button', { name: /^Jaringan/ }));
     expect(await screen.findByRole('button', { name: 'Periksa lagi' })).toBeInTheDocument();
     expect(screen.queryByText('Router jump')).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Periksa lagi router' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Router/ })).toBeNull();
     expect(bridge.routerCalls.status).toBe(0);
     expect(bridge.routerCalls.check).toBe(0);
   });

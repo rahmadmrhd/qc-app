@@ -38,7 +38,7 @@ export type DeviceWebCloseReason = 'navigation' | 'crash' | 'mode' | 'bundle' | 
 export interface DeviceWebHost {
   open(target: DeviceWebTarget): Promise<DeviceWebStatus>;
   reload(): DeviceWebStatus;
-  close(): DeviceWebStatus;
+  close(reason?: DeviceWebCloseReason): DeviceWebStatus;
   setBounds(rect: Rect): void;
   setVisible(visible: boolean): void;
   status(): DeviceWebStatus;
@@ -132,7 +132,7 @@ export function createDeviceWebHost(deps: DeviceWebHostDeps): DeviceWebHost {
     if (wasShown && !show) deps.focusMain();
   }
 
-  function destroyView(): void {
+  function destroyView(reason?: DeviceWebCloseReason): void {
     const old = view;
     view = null;
     current = null;
@@ -154,8 +154,11 @@ export function createDeviceWebHost(deps: DeviceWebHostDeps): DeviceWebHost {
       TEARDOWN_TIMEOUT_MS,
     );
     teardown = Promise.all([teardown, done]).then(() => undefined);
-    // Penutupan selalu mengembalikan fokus (tampilan asli mungkin memegangnya).
-    deps.focusMain();
+    // Penutupan selalu mengembalikan fokus (tampilan asli mungkin memegangnya) — KECUALI saat `reason === 'quit'`:
+    // dipanggil dari `mainWindow.webContents.on('destroyed', ...)`, jadi jendela utama itu SENDIRI sudah hancur dan
+    // `focusMain()` (`mainWindow.webContents.focus()`) melempar "Object has been destroyed" (bug nyata yang dilaporkan
+    // pemilik produk saat menutup window, 2026-12-10).
+    if (reason !== 'quit') deps.focusMain();
   }
 
   /** Menerapkan kotak mentah ke tampilan yang ada: zoom, jepit, lalu terlihat atau tersembunyi. */
@@ -172,10 +175,10 @@ export function createDeviceWebHost(deps: DeviceWebHostDeps): DeviceWebHost {
     applyVisibility();
   }
 
-  function close(): DeviceWebStatus {
+  function close(reason?: DeviceWebCloseReason): DeviceWebStatus {
     generation += 1;
     lastRect = null;
-    destroyView();
+    destroyView(reason);
     publish({ state: 'idle', host: null, visible: false, error: null });
     return { ...status };
   }
@@ -265,9 +268,9 @@ export function createDeviceWebHost(deps: DeviceWebHostDeps): DeviceWebHost {
       return { ...status };
     },
 
-    closeFor() {
+    closeFor(reason) {
       if (view === null) return;
-      close();
+      close(reason);
     },
 
     target() {

@@ -37,17 +37,29 @@ test('klik area Data Item memanggil onSyncDataItem', async () => {
   expect(props.onSyncDataItem).toHaveBeenCalledTimes(1);
 });
 
-test('klik segmen network/router/mode/layout memanggil onItem dengan id-nya', async () => {
+test('klik segmen mode/layout memanggil onItem dengan id-nya', async () => {
   const props = propsOf();
   render(<StatusBar {...props} />);
-  await userEvent.click(screen.getByText('Jaringan OK'));
-  expect(props.onItem).toHaveBeenCalledWith('network');
-  await userEvent.click(screen.getByText('Router OK'));
-  expect(props.onItem).toHaveBeenCalledWith('router');
   await userEvent.click(screen.getByText('Mode: Tunggal'));
   expect(props.onItem).toHaveBeenCalledWith('mode');
   await userEvent.click(screen.getByText('Layout: Standar'));
   expect(props.onItem).toHaveBeenCalledWith('layout');
+});
+
+test('segmen network/router tanpa `detail` hanya label pendek, tak dapat diklik (bukan tombol)', () => {
+  render(<StatusBar {...propsOf()} />);
+  expect(screen.queryByRole('button', { name: /Jaringan OK/ })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: /Router OK/ })).not.toBeInTheDocument();
+});
+
+test('segmen network/router dengan `detail` membuka Popover berisi rincian saat diklik', async () => {
+  const props = propsOf({
+    network: { tone: 'warning', label: 'Jaringan', detail: <p>Rincian jaringan di sini</p> },
+  });
+  render(<StatusBar {...props} />);
+  expect(screen.queryByText('Rincian jaringan di sini')).not.toBeInTheDocument();
+  await userEvent.click(screen.getByRole('button', { name: /Jaringan/ }));
+  expect(await screen.findByText('Rincian jaringan di sini')).toBeInTheDocument();
 });
 
 test('multiCounts opsional: tampil hanya bila diisi', () => {

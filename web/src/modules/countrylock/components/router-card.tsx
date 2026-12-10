@@ -46,43 +46,9 @@ export function RouterCard({ router }: { router: UseRouter }) {
   const color = known ? COLOR_OF[verdict.kind] : 'warning';
   const message = verdict.message === '' || !known ? UNKNOWN_MESSAGE : verdict.message;
   const details = verdict.kind === 'ok' ? status.router : null;
-  // Sehat tanpa catatan tambahan: satu garis ringkas. `busy` sengaja tak ikut menentukan, supaya pemeriksaan berkala tidak
-  // membuat tata letak melompat tiap menit.
-  const compact = details !== null && !details.flagged && details.deviceModeKnown && !status.paused;
-  const meta =
-    details === null
-      ? ''
-      : [
-          `RouterOS ${details.version}`,
-          details.board,
-          details.identity,
-          `Penanda sinkron: ${MARKER_LABEL[details.marker] ?? MARKER_LABEL.unreadable}`,
-        ]
-          .filter((part): part is string => part !== null && part !== '')
-          .join(' · ');
 
   return (
-    <StatusSection
-      icon={<Router />}
-      title="Router jump"
-      tone={color}
-      compact={compact}
-      summary={message}
-      meta={meta}
-      action={
-        <Button
-          type="button"
-          size="sm"
-          variant="ghost"
-          color="primary"
-          aria-label={status.busy ? 'Memeriksa router…' : 'Periksa lagi router'}
-          disabled={status.busy || status.paused}
-          onClick={() => void router.check()}
-        >
-          {status.busy ? 'Memeriksa…' : 'Periksa lagi'}
-        </Button>
-      }
-    >
+    <StatusSection icon={<Router />} title="Router jump" tone={color} summary={message}>
       <div className="space-y-3">
         {details !== null ? (
           <>

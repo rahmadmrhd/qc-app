@@ -227,11 +227,7 @@ export function DeviceWebPanel({
     <section
       aria-label="Penampil perangkat"
       data-slot="device-web-panel"
-      className={cn(
-        'relative flex shrink-0 flex-col rounded-lg border bg-card',
-        open &&
-          'h-[26rem] @min-[80rem]/ws:h-auto @min-[80rem]/ws:min-h-[22rem] @min-[80rem]/ws:basis-[55%]',
-      )}
+      className={cn('relative flex h-full min-h-0 w-full flex-col', open && 'min-h-[13rem]')}
     >
       <div className="flex flex-wrap items-center gap-2 border-b p-2">
         <h2 className="text-sm font-semibold">Penampil perangkat</h2>

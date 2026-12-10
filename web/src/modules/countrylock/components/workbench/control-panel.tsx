@@ -1,7 +1,12 @@
 // Panel kontrol ruang kerja Country Lock (Task 5, spek §5.4): bagian berlabel yang dapat dilipat (`ControlSection`,
-// dipakai juga `CredentialSection`), kartu Koneksi tetap (tanpa lipatan), dan footer (Inject/Inject All + Auto Inject)
-// SELALU terlihat di dasar panel, di luar area gulir. Pelipatan panel itu sendiri (`showWeb`-nya setara untuk Panel
-// kontrol, dikelola Task 14/9 di tempat lain) bukan tanggung jawab komponen ini: `onHide` hanya memberi tahu pemanggil.
+// dipakai juga `CredentialSection`), dan footer (Inject/Inject All + Auto Inject) SELALU terlihat di dasar panel, di
+// luar area gulir. Pelipatan panel itu sendiri (`showWeb`-nya setara untuk Panel kontrol, dikelola Task 14/9 di
+// tempat lain) bukan tanggung jawab komponen ini: `onHide` hanya memberi tahu pemanggil.
+// Revisi 2026-12-10 (disetujui pemilik produk): kartu "Koneksi" (Jaringan komputer/Router jump) DIHAPUS dari panel
+// ini — statusnya kini di bilah status (lihat `status-bar.tsx`, `country-lock-page.tsx`), sesuai mockup final
+// (Prototipe2, catatan "REVISI 2": "Panel Koneksi dihapus; status ada di bilah status"). `ControlSection` juga
+// tidak lagi dibungkus kotak bulat (`rounded-lg border`): rata seperti mockup, hanya garis pembatas di atas tiap
+// bagian (`.sec{border-top:1px solid var(--ln)}`).
 
 import { cn } from 'cn';
 import { ChevronDown, PanelLeftClose } from 'lucide-react';
@@ -33,23 +38,27 @@ export function ControlSection({
 }: ControlSectionProps) {
   const panelId = `${id}-panel`;
   return (
-    <Collapsible open={open} onOpenChange={() => onToggle()} className="rounded-lg border">
-      <div className="flex items-center justify-between gap-2 px-3 py-2">
+    <Collapsible open={open} onOpenChange={() => onToggle()} className="border-t pt-3 first:border-t-0 first:pt-0">
+      <div className="flex items-center justify-between gap-2">
         <CollapsibleTrigger
           id={id}
           aria-controls={panelId}
-          className="flex min-w-0 flex-1 items-center gap-2 text-left text-sm font-medium"
+          className="flex min-w-0 flex-1 items-center gap-2 text-left"
         >
           <ChevronDown
             aria-hidden
             className={cn('size-4 shrink-0 transition-transform', !open && '-rotate-90')}
           />
-          <span className="truncate">{title}</span>
+          {/* Uppercase/tracking hanya pada judul (mockup `.sec>.st`), bukan `badge` di sampingnya: badge berupa
+              angka ("3 antrean") tak perlu—dan tak enak dibaca—dalam huruf besar semua. */}
+          <span className="min-w-0 truncate text-xs font-semibold tracking-wide text-muted-foreground uppercase">
+            {title}
+          </span>
           {badge}
         </CollapsibleTrigger>
         {action}
       </div>
-      <CollapsibleContent id={panelId} className="border-t px-3 py-3">
+      <CollapsibleContent id={panelId} className="pt-3">
         {children}
       </CollapsibleContent>
     </Collapsible>
@@ -58,7 +67,6 @@ export function ControlSection({
 
 export interface ControlPanelProps {
   sections: {
-    connection: ReactNode;
     /** Perangkat target (Tunggal) atau Konfigurasi batch (Multi); dibungkus `ControlSection` di sini lewat `targetTitle`. */
     target: ReactNode;
     targetTitle: string;
@@ -71,8 +79,8 @@ export interface ControlPanelProps {
   onHide(): void;
 }
 
-/** Panel kontrol: Koneksi (tetap), Perangkat target/Konfigurasi batch (dapat dilipat), Kredensial tambahan (dapat
- *  dilipat, bagian sendiri), lalu footer yang selalu terlihat. */
+/** Panel kontrol: Perangkat target/Konfigurasi batch (dapat dilipat), Kredensial tambahan (dapat dilipat, bagian
+ *  sendiri), lalu footer yang selalu terlihat. */
 export function ControlPanel({ sections, footer, onHide }: ControlPanelProps) {
   const [targetOpen, setTargetOpen] = useState(true);
   return (
@@ -96,7 +104,6 @@ export function ControlPanel({ sections, footer, onHide }: ControlPanelProps) {
         </Tooltip>
       </div>
       <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-3">
-        {sections.connection}
         <ControlSection
           id="control-panel-target"
           title={sections.targetTitle}

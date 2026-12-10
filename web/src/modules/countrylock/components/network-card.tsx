@@ -134,48 +134,14 @@ export function NetworkCard({ network }: { network: UseNetwork }) {
   const color = COLOR_OF[verdict.kind] ?? 'warning';
   const message = verdict.message === '' ? UNKNOWN_MESSAGE : verdict.message;
   const anyInternet = verdict.choices.some((choice) => choice.carriesInternet);
-
-  // Sehat dan tak ada yang perlu dipilih atau dibaca: cukup satu garis ringkas (tidak memenuhi layar dengan kartu besar).
-  const compact =
-    verdict.kind === 'ok' &&
-    resultMessage === null &&
-    !status.bypassed &&
-    verdict.choices.length <= 1;
   const checkAgain = (): void => {
     setNotice(null);
     void network.check();
   };
-  const meta = [
-    adapterLabel !== null ? `Adapter ${adapterLabel}` : null,
-    status.expected !== null
-      ? `IP komputer ${status.expected.computerIp}/${status.expected.prefixLength}`
-      : null,
-  ]
-    .filter((part): part is string => part !== null)
-    .join(' · ');
 
   return (
     <>
-      <StatusSection
-        icon={<Network />}
-        title="Jaringan komputer"
-        tone={color}
-        compact={compact}
-        summary={message}
-        meta={meta}
-        action={
-          <Button
-            type="button"
-            size="sm"
-            variant="ghost"
-            color="primary"
-            disabled={status.busy}
-            onClick={checkAgain}
-          >
-            Periksa lagi
-          </Button>
-        }
-      >
+      <StatusSection icon={<Network />} title="Jaringan komputer" tone={color} summary={message}>
         {adapterLabel !== null || status.expected !== null ? (
           <dl className="flex flex-wrap gap-x-8 gap-y-2 text-sm">
             {adapterLabel !== null ? (

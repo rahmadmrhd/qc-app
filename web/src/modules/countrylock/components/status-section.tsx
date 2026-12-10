@@ -15,32 +15,20 @@ interface StatusSectionProps {
   icon: ReactNode;
   title: string;
   tone: Tone;
-  /** Satu garis ringkas (keadaan sehat). Tanpa `compact` = bagian lengkap dengan kotak pesan dan `children`. */
-  compact: boolean;
   /** Pesan status; selalu berupa teks, warna hanya penegas. */
   summary: string;
-  /** Rincian kecil di samping pesan saat ringkas (mis. adapter dan alamat). */
-  meta?: string;
-  /** Tombol di kanan baris ringkas. */
-  action?: ReactNode;
-  /** Isi tambahan saat tidak ringkas: rincian, pilihan, dan tombol. */
+  /** Isi tambahan: rincian, pilihan, dan tombol (termasuk "Periksa lagi"). */
   children?: ReactNode;
 }
 
 /**
- * Satu baris status dalam kartu "Koneksi" (jaringan komputer dan router jump). Saat sehat hanya satu garis supaya halaman
- * tidak penuh kartu besar; saat butuh perhatian melebar menampilkan pesan dan tindakan.
+ * Satu bagian status (jaringan komputer atau router jump) di dalam Popover bilah status (Task 9 revisi, 2026-12-10).
+ * SELALU bentuk lengkap (judul + kotak pesan + rincian): dulu ada mode "ringkas" satu baris untuk keadaan sehat, tapi
+ * kotak status ini kini HANYA dipakai di dalam Popover berlebar tetap (384px) — baris ringkas (judul + pesan + tombol
+ * sejajar) tak pernah cukup lebar di sana dan membuat teks bertumpuk (laporan uji perangkat nyata); dibuang, bukan
+ * dipertahankan sebagai cabang mati.
  */
-export function StatusSection({
-  icon,
-  title,
-  tone,
-  compact,
-  summary,
-  meta,
-  action,
-  children,
-}: StatusSectionProps) {
+export function StatusSection({ icon, title, tone, summary, children }: StatusSectionProps) {
   const heading = (
     <span className="flex items-center gap-2 text-sm font-medium">
       <span aria-hidden="true" className={cn('shrink-0 [&_svg]:size-4', ICON_TONE[tone])}>
@@ -49,22 +37,6 @@ export function StatusSection({
       {title}
     </span>
   );
-
-  if (compact) {
-    return (
-      <section
-        aria-label={title}
-        className="flex flex-wrap items-center gap-x-4 gap-y-1 py-3 first:pt-0 last:pb-0"
-      >
-        <div className="w-44 shrink-0">{heading}</div>
-        <div className="min-w-0 flex-1">
-          <p className="text-sm">{summary}</p>
-          {meta ? <p className="text-xs text-muted-foreground">{meta}</p> : null}
-        </div>
-        {action}
-      </section>
-    );
-  }
 
   return (
     <section aria-label={title} className="space-y-3 py-3 first:pt-0 last:pb-0">

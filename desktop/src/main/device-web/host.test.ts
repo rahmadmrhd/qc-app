@@ -339,8 +339,8 @@ describe('setVisible dan fokus', () => {
 });
 
 describe('closeFor', () => {
-  test.each(['navigation', 'crash', 'mode', 'bundle', 'quit'] as const)(
-    'alasan %s menghancurkan tampilan, idempoten',
+  test.each(['navigation', 'crash', 'mode', 'bundle'] as const)(
+    'alasan %s menghancurkan tampilan, idempoten, dan mengembalikan fokus',
     async (reason) => {
       const { host, views, focusMain } = setup();
       await host.open(SINGLE);
@@ -354,6 +354,19 @@ describe('closeFor', () => {
       expect(focusMain.mock.calls.length).toBe(focusCalls);
     },
   );
+
+  // Alasan 'quit' dipanggil dari `mainWindow.webContents.on('destroyed', ...)`: jendela utama itu sendiri SUDAH
+  // hancur saat ini berjalan, jadi `focusMain()` (`mainWindow.webContents.focus()`) melempar "Object has been
+  // destroyed" bila tetap dipanggil (bug nyata, laporan pemilik produk 2026-12-10). Hanya alasan ini yang
+  // mengecualikan panggilan fokus; tampilan tetap dihancurkan seperti biasa.
+  test("alasan 'quit' menghancurkan tampilan TANPA memanggil focusMain", async () => {
+    const { host, views, focusMain } = setup();
+    await host.open(SINGLE);
+    host.closeFor('quit');
+    expect(views[0]?.calls.filter((call) => call === 'destroy')).toHaveLength(1);
+    expect(host.status().state).toBe('idle');
+    expect(focusMain).not.toHaveBeenCalled();
+  });
 });
 
 describe('sesi tak dipakai bersama (S1)', () => {

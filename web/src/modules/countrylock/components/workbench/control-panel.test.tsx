@@ -66,7 +66,6 @@ describe('ControlPanel', () => {
     return render(
       <ControlPanel
         sections={{
-          connection: <div data-testid="connection">Koneksi</div>,
           target: <div data-testid="target">Field target</div>,
           targetTitle: 'Perangkat target',
           credentials: <div data-testid="credentials">Kredensial</div>,
@@ -90,9 +89,8 @@ describe('ControlPanel', () => {
     expect(onHide).toHaveBeenCalledTimes(1);
   });
 
-  test('merender ketiga bagian (Koneksi, target berjudul targetTitle, Kredensial)', () => {
+  test('merender kedua bagian (target berjudul targetTitle, Kredensial)', () => {
     renderPanel();
-    expect(screen.getByTestId('connection')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Perangkat target' })).toBeInTheDocument();
     expect(screen.getByTestId('target')).toBeInTheDocument();
     expect(screen.getByTestId('credentials')).toBeInTheDocument();

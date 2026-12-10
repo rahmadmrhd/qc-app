@@ -116,24 +116,27 @@ export function SingleDeviceForm({
   // memberi judul bagian lewat `ControlSection`; kartu ganda "Perangkat" dua kali dihindari di sini (bukan di sana).
   return (
     <div className="space-y-4">
-      <div className={showTipe ? 'grid gap-4 sm:grid-cols-3' : 'grid gap-4 sm:grid-cols-2'}>
-        <LinkField
-          id="country-lock-brand"
-          required
-          label="Merk"
-          placeholder={brandChoices.length === 0 ? 'Belum ada profil Merk' : 'Pilih merk'}
-          value={brandId}
-          options={brandChoices.map((choice) => ({
-            id: choice.brandId,
-            label: choice.name,
-          }))}
-          // Mengosongkan field tidak membuang pilihan: Merk hanya diganti, tak dilepas.
-          onChange={(id) => {
-            if (id !== null && id !== brandId) onSelectBrand(id);
-          }}
-          localFilter
-          disabled={state.injecting || brandChoices.length === 0}
-        />
+      {/* Merk sendiri dulu, baru Tipe+Firmware berpasangan (sesuai mockup, "row2"): panel kontrol selebar 300-480px,
+          jadi breakpoint `sm:` (berbasis lebar VIEWPORT, bukan lebar panel) selalu aktif dan memaksa 3 kolom
+          berdesakan di sini — diperbaiki 2026-12-10 (laporan uji perangkat nyata). */}
+      <LinkField
+        id="country-lock-brand"
+        required
+        label="Merk"
+        placeholder={brandChoices.length === 0 ? 'Belum ada profil Merk' : 'Pilih merk'}
+        value={brandId}
+        options={brandChoices.map((choice) => ({
+          id: choice.brandId,
+          label: choice.name,
+        }))}
+        // Mengosongkan field tidak membuang pilihan: Merk hanya diganti, tak dilepas.
+        onChange={(id) => {
+          if (id !== null && id !== brandId) onSelectBrand(id);
+        }}
+        localFilter
+        disabled={state.injecting || brandChoices.length === 0}
+      />
+      <div className={showTipe ? 'grid grid-cols-2 gap-4' : ''}>
         {showTipe ? (
           <LinkField
             id="country-lock-tipe"
@@ -168,7 +171,7 @@ export function SingleDeviceForm({
         />
       </div>
       {showTarget ? (
-        <div className="grid gap-4 sm:grid-cols-2">
+        <div className="grid grid-cols-2 gap-4">
           <LinkField
             id="country-lock-bu"
             required
@@ -217,15 +220,16 @@ export function SingleDeviceForm({
 
       <div className="flex flex-wrap gap-2">
         <StatusBadge label="Perangkat" up={state.devicePingable} />
-        {/* Dengan jembatan v15, keadaan router ada di kartu Koneksi (REST); chip ping hanya untuk jembatan lama,
-                      supaya satu layar tidak memuat dua status router yang saling bertentangan. */}
+        {/* Dengan jembatan v15, keadaan router ada di bilah status (REST); chip ping hanya untuk jembatan lama,
+            supaya satu layar tidak memuat dua status router yang saling bertentangan. */}
         {routerSupported ? null : <StatusBadge label="Router jump" up={state.routerPingable} />}
       </div>
 
       {/* Perangkat yang sedang terbaca: operator harus melihat serial yang akan di-inject. Salinan saat inject dimulai
-            ada di kartu Hasil inject. */}
+          ada di kartu Hasil inject. Rata tanpa kotak bulat (sesuai mockup, lihat catatan item 7 revisi 2026-12-10);
+          2 kolom tetap (bukan `sm:grid-cols-4` berbasis viewport) karena panel kontrol selalu sempit (300-480px). */}
       <section aria-label="Perangkat terbaca">
-        <dl className="grid grid-cols-2 gap-3 rounded-md border p-3 sm:grid-cols-4">
+        <dl className="grid grid-cols-2 gap-3 border-t pt-3">
           <InfoItem label="Model" value={info?.model ?? ''} />
           <InfoItem label="Serial" value={state.serial} />
           <InfoItem label="Negara" value={info?.country ?? ''} />
