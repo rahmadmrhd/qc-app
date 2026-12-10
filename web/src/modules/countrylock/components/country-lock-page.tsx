@@ -161,6 +161,17 @@ export function CountryLockPage({
   const [viewTarget, setViewTarget] = useState<DeviceWebTarget | null>(null);
   const [selectedMac, setSelectedMac] = useState<string | null>(null);
   const viewerFold = useViewerFold();
+  // Ping perangkat pulih (merah -> hijau): panel web dan Data perangkat masih menampilkan punya perangkat
+  // LAMA (bisa jadi fisiknya sudah berganti, mis. kabel dicabut-pasang atau serial dicatat ulang). Data
+  // perangkat (`info`) sudah dibaca ulang tiap tik ping sukses oleh `useCountryLock`; panel web TIDAK —
+  // ia tetap menampilkan halaman yang sama sampai diminta ulang secara eksplisit.
+  const wasDevicePingable = useRef(state.devicePingable);
+  useEffect(() => {
+    const was = wasDevicePingable.current;
+    wasDevicePingable.current = state.devicePingable;
+    if (was || !state.devicePingable) return;
+    if (viewTarget?.kind === 'single') deviceWeb.reload();
+  }, [state.devicePingable, viewTarget, deviceWeb.reload]);
   const multiAvailable =
     multi.supported && bundle !== null && driversOf(bundle).includes('ubiquiti');
   const activeMode = multiAvailable ? mode : 'single';
