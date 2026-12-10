@@ -16,6 +16,17 @@ const POOL_LABEL_OPTIONS: SelectOption[] = [
   { value: 'mikrotik-only', label: 'Khusus Mikrotik' },
 ];
 
+/**
+ * Pilihan bridge untuk SATU baris (IP Address/DHCP Server): bila nilai bridge baris itu tidak ada lagi di daftar
+ * Bridge saat ini (dihapus atau diganti nama), tambahkan nilai lama itu sebagai opsi dengan label yang jelas
+ * membedakannya, agar `Select` tetap menampilkan nama lama (bukan string kosong) dan admin sadar rujukannya yatim.
+ * Baris lain yang bridge-nya masih ada tidak terpengaruh.
+ */
+function withOrphanBridge(options: SelectOption[], current: string): SelectOption[] {
+  if (!current || options.some((option) => option.value === current)) return options;
+  return [...options, { value: current, label: `${current} (tidak ada di daftar bridge)` }];
+}
+
 export interface RouterDesiredFieldsProps {
   value: ClRouterDesired;
   network: ClSettings['network'];
@@ -142,7 +153,7 @@ function IpAddressListField({
             <Select
               id={`cl-rd-address-bridge-${index}`}
               label={`Bridge alamat ${index + 1}`}
-              options={bridgeOptions}
+              options={withOrphanBridge(bridgeOptions, row.bridge)}
               value={row.bridge}
               onValueChange={(bridge) => update(index, { bridge })}
             />
@@ -228,7 +239,7 @@ function DhcpServerListField({
               <Select
                 id={`cl-rd-dhcp-bridge-${index}`}
                 label={`Bridge DHCP Server ${index + 1}`}
-                options={bridgeOptions}
+                options={withOrphanBridge(bridgeOptions, row.bridge)}
                 value={row.bridge}
                 onValueChange={(bridge) => update(index, { bridge })}
               />
@@ -309,7 +320,7 @@ function DhcpNetworkListField({
               id={`cl-rd-network-gateway-${index}`}
               label={`Gateway ${index + 1}`}
               value={row.gateway}
-              placeholder="192.168.88.1"
+              placeholder="192.168.88.2"
               onChange={(gateway) => update(index, { gateway })}
             />
           </div>

@@ -430,6 +430,25 @@ describe('SettingsForm', () => {
       }
     });
 
+    test('bridge yatim (dihapus/diganti nama) tetap tampil dengan penanda, bukan kosong', async () => {
+      // Simulasikan data lama: alamat IP merujuk bridge yang sudah tidak ada di daftar Bridge saat ini.
+      const withOrphan = {
+        ...SETTINGS,
+        routerDesired: {
+          bridges: [{ name: 'BridgeBaru' }],
+          addresses: [{ address: '192.168.88.2/24', bridge: 'BridgeLama' }],
+          dhcpServers: [{ name: 'dhcp1', bridge: 'BridgeLama', poolLabel: 'all', leaseTime: '1m' }],
+          dhcpNetworks: [],
+        },
+      };
+      detail = { ...detail, text: JSON.stringify(withOrphan) };
+      await form();
+      const addressBridge = (await screen.findByLabelText('Bridge alamat 1')) as HTMLInputElement;
+      expect(addressBridge.value).toBe('BridgeLama (tidak ada di daftar bridge)');
+      const dhcpBridge = (await screen.findByLabelText('Bridge DHCP Server 1')) as HTMLInputElement;
+      expect(dhcpBridge.value).toBe('BridgeLama (tidak ada di daftar bridge)');
+    });
+
     test('menghapus baris bridge membuangnya dari daftar', async () => {
       await form();
       await userEvent.click(await screen.findByRole('button', { name: 'Tambah bridge' }));
