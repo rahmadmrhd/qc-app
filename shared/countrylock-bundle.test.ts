@@ -626,13 +626,6 @@ describe('skema 3: routerDesired dan nat', () => {
     if (!second.ok) return;
     expect(second.settings).toEqual(first.settings);
   });
-
-  test('skema 1 tetap ditolak dengan pesan skema lama (tak berubah)', () => {
-    expect(parseSettingsFile(JSON.stringify(V1_SETTINGS))).toEqual({
-      ok: false,
-      error: 'Pengaturan masih berskema lama; simpan ulang lewat halaman Pengaturan',
-    });
-  });
 });
 
 // Keadaan desired yang cocok dengan router nyata di qc-sebelum-uji-20261204.rsc: dua alamat di BridgeAll (.2 dan

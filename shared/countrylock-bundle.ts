@@ -625,30 +625,22 @@ function parseDhcpServerDesired(item: Json, where: string): ClDhcpServerDesired 
   if (poolLabel !== 'all' && poolLabel !== 'mikrotik-only') {
     throw new SettingsError(`${where}.poolLabel harus all atau mikrotik-only`);
   }
+  const name = nonEmptyText(item, 'name', where);
+  const bridge = nonEmptyText(item, 'bridge', where);
+  const leaseTime = nonEmptyText(item, 'leaseTime', where);
   const lockedAddressValue = item.lockedAddress;
   if (poolLabel === 'mikrotik-only') {
     if (typeof lockedAddressValue !== 'string' || !isIpv4(lockedAddressValue)) {
       throw new SettingsError(
-        `${where}.lockedAddress wajib alamat IPv4 yang sah bila poolLabel mikrotik-only`,
+        `${where}.lockedAddress wajib berupa alamat IPv4 yang sah bila poolLabel mikrotik-only`,
       );
     }
-    return {
-      name: nonEmptyText(item, 'name', where),
-      bridge: nonEmptyText(item, 'bridge', where),
-      poolLabel,
-      leaseTime: nonEmptyText(item, 'leaseTime', where),
-      lockedAddress: lockedAddressValue,
-    };
+    return { name, bridge, poolLabel, leaseTime, lockedAddress: lockedAddressValue };
   }
   if (lockedAddressValue !== undefined) {
     throw new SettingsError(`${where}.lockedAddress tidak berlaku untuk poolLabel all`);
   }
-  return {
-    name: nonEmptyText(item, 'name', where),
-    bridge: nonEmptyText(item, 'bridge', where),
-    poolLabel,
-    leaseTime: nonEmptyText(item, 'leaseTime', where),
-  };
+  return { name, bridge, poolLabel, leaseTime };
 }
 
 function parseDhcpNetworkDesired(item: Json, where: string): ClDhcpNetworkDesired {
