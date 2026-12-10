@@ -320,10 +320,7 @@ describe('SettingsForm', () => {
       await userEvent.click(await screen.findByRole('button', { name: 'Tambah bridge' }));
       await userEvent.type(await screen.findByLabelText('Nama bridge 1'), 'BridgeAll');
       await userEvent.click(screen.getByRole('button', { name: 'Tambah alamat IP' }));
-      await userEvent.type(
-        await screen.findByLabelText('Alamat 1'),
-        '192.168.88.2/24',
-      );
+      await userEvent.type(await screen.findByLabelText('Alamat 1'), '192.168.88.2/24');
       await pickSelect(screen, 'Bridge alamat 1', 'BridgeAll');
       await userEvent.click(screen.getByRole('button', { name: 'Simpan' }));
       await waitFor(() => expect(saveCall()).toBeDefined());
@@ -387,10 +384,7 @@ describe('SettingsForm', () => {
       expect(screen.getByText('IP Pool: —')).toBeInTheDocument();
       await pickSelect(screen, 'Label pool DHCP Server 1', 'Khusus Mikrotik');
       expect(screen.queryByText(/IP Pool:/)).toBeNull();
-      await userEvent.type(
-        await screen.findByLabelText('Alamat IP terkunci 1'),
-        '192.168.88.1',
-      );
+      await userEvent.type(await screen.findByLabelText('Alamat IP terkunci 1'), '192.168.88.1');
       await userEvent.click(screen.getByRole('button', { name: 'Simpan' }));
       await waitFor(() => expect(saveCall()).toBeDefined());
       const parsed = parseSettingsFile(saveCall()?.text ?? '');
@@ -417,10 +411,7 @@ describe('SettingsForm', () => {
       await pickSelect(screen, 'Bridge DHCP Server 1', 'BridgeAll');
       await userEvent.type(screen.getByLabelText('Lease time DHCP Server 1'), '1m');
       await pickSelect(screen, 'Label pool DHCP Server 1', 'Khusus Mikrotik');
-      await userEvent.type(
-        await screen.findByLabelText('Alamat IP terkunci 1'),
-        '192.168.88.1',
-      );
+      await userEvent.type(await screen.findByLabelText('Alamat IP terkunci 1'), '192.168.88.1');
       // Beralih kembali ke "Semua": lockedAddress dibuang dan pratinjau IP Pool muncul lagi.
       await pickSelect(screen, 'Label pool DHCP Server 1', 'Semua');
       expect(screen.queryByLabelText('Alamat IP terkunci 1')).toBeNull();

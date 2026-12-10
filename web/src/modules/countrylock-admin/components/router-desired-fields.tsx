@@ -36,7 +36,10 @@ export function RouterDesiredFields({ value, network, onChange }: RouterDesiredF
 
   return (
     <div className="space-y-6">
-      <BridgeListField value={value.bridges} onChange={(bridges) => onChange({ ...value, bridges })} />
+      <BridgeListField
+        value={value.bridges}
+        onChange={(bridges) => onChange({ ...value, bridges })}
+      />
       <IpAddressListField
         value={value.addresses}
         bridgeOptions={bridgeOptions}
@@ -187,7 +190,8 @@ function DhcpServerListField({
   const setPoolLabel = (index: number, poolLabel: ClDhcpServerDesired['poolLabel']) =>
     update(index, {
       poolLabel,
-      lockedAddress: poolLabel === 'mikrotik-only' ? (value[index]?.lockedAddress ?? '') : undefined,
+      lockedAddress:
+        poolLabel === 'mikrotik-only' ? (value[index]?.lockedAddress ?? '') : undefined,
     });
   return (
     <FormSection title="DHCP Server" columns={1}>
@@ -195,7 +199,8 @@ function DhcpServerListField({
         <p className="text-sm text-muted-foreground">Belum ada DHCP Server.</p>
       ) : null}
       {value.map((row, index) => {
-        const pool = row.poolLabel === 'all' ? dhcpServerPoolRanges({ routerDesired, network }, row) : null;
+        const pool =
+          row.poolLabel === 'all' ? dhcpServerPoolRanges({ routerDesired, network }, row) : null;
         return (
           // biome-ignore lint/suspicious/noArrayIndexKey: baris DHCP Server tidak punya id stabil
           <div key={index} className="space-y-2 rounded-lg border p-3">
@@ -232,7 +237,9 @@ function DhcpServerListField({
                 label={`Label pool DHCP Server ${index + 1}`}
                 options={POOL_LABEL_OPTIONS}
                 value={row.poolLabel}
-                onValueChange={(next) => setPoolLabel(index, next as ClDhcpServerDesired['poolLabel'])}
+                onValueChange={(next) =>
+                  setPoolLabel(index, next as ClDhcpServerDesired['poolLabel'])
+                }
               />
               <TextField
                 id={`cl-rd-dhcp-lease-${index}`}
