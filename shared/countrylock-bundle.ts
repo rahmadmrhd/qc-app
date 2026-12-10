@@ -1199,7 +1199,12 @@ export function bundleMembership(
  * (spek §5.2 f; hanya peringatan, tidak menghalangi terbit). Kode error Fase 1b: `FILE_FOLDER_CLASH` (satu jalur adalah
  * folder bagi jalur lain), `PROFILE_DUPLICATE` (id Merk kembar di settings.json), `FIRMWARE_PROFILE_MISSING` (firmware
  * ber-Merk tanpa profil), dan `PROFILE_BRAND_UNKNOWN` (profil menunjuk id Merk yang tak ada; hanya bila `brands`, peta id
- * Merk ke nama, diberikan; nama itu juga dipakai pada pesan firmware).
+ * Merk ke nama, diberikan; nama itu juga dipakai pada pesan firmware). Kode error langkah 1 Task 2 (keadaan router
+ * diinginkan, skema 3): `ROUTER_DESIRED_DISCARDED_NAME` (`routerDesired.bridges`/`dhcpServers` memakai nama di
+ * `DISCARD_NAMES`), `ROUTER_IP_NOT_IN_ADDRESSES` (`router.ip` tak cocok satu pun `routerDesired.addresses`),
+ * `ROUTER_DESIRED_BRIDGE_UNKNOWN` (`addresses[].bridge`/`dhcpServers[].bridge` merujuk nama yang tak ada di
+ * `routerDesired.bridges`), dan `NAT_DST_ADDRESS_DUPLICATE` (`nat.srcNat.dstAddress`/`nat.dstNat.dstAddress` dipakai
+ * lebih dari satu profil; dua alamat sama di SATU profil bukan duplikat).
  */
 export function validateDraft(
   files: ClDraftFile[],
@@ -1318,6 +1323,85 @@ export function validateDraft(
           });
         }
       }
+
+      // Nama bridge/pool yang sudah diputuskan dibuang dari router nyata tak boleh dipakai lagi di draf baru
+      // (`DISCARD_NAMES`, langkah 1 §3).
+      const discardedNames = [
+        ...parsed.settings.routerDesired.bridges.map((item) => item.name),
+        ...parsed.settings.routerDesired.dhcpServers.map((item) => item.name),
+      ].filter((name) => DISCARD_NAMES.includes(name));
+      for (const name of discardedNames) {
+        issues.push({
+          severity: 'error',
+          code: 'ROUTER_DESIRED_DISCARDED_NAME',
+          path: settings.path,
+          message: `Nama "${name}" sudah diputuskan dibuang dan tidak boleh dipakai lagi`,
+        });
+      }
+
+      // `router.ip` harus cocok (tanpa prefix) dengan salah satu `routerDesired.addresses`, kalau tidak router jump
+      // tak akan terjangkau pada alamat itu; paling sering terjadi saat `addresses` masih kosong (baru naik dari
+      // skema 2 dan belum diisi).
+      const routerBareIp = bareAddress(parsed.settings.router.ip);
+      const hasMatchingAddress = parsed.settings.routerDesired.addresses.some(
+        (item) => bareAddress(item.address) === routerBareIp,
+      );
+      if (!hasMatchingAddress) {
+        issues.push({
+          severity: 'error',
+          code: 'ROUTER_IP_NOT_IN_ADDRESSES',
+          path: settings.path,
+          message: `Alamat router ${parsed.settings.router.ip} tidak ada di routerDesired.addresses; router jump tidak akan terjangkau pada alamat itu`,
+        });
+      }
+
+      // `addresses[].bridge`/`dhcpServers[].bridge` wajib merujuk nama yang ada di `routerDesired.bridges`: relasi
+      // di dalam satu dokumen ini sama-sama berupa `string`, jadi salah ketik tak tertangkap tipe.
+      const desiredBridgeNames = new Set(
+        parsed.settings.routerDesired.bridges.map((item) => item.name),
+      );
+      for (const item of parsed.settings.routerDesired.addresses) {
+        if (desiredBridgeNames.has(item.bridge)) continue;
+        issues.push({
+          severity: 'error',
+          code: 'ROUTER_DESIRED_BRIDGE_UNKNOWN',
+          path: settings.path,
+          message: `Alamat ${item.address} merujuk bridge "${item.bridge}" yang tidak ada di routerDesired.bridges`,
+        });
+      }
+      for (const item of parsed.settings.routerDesired.dhcpServers) {
+        if (desiredBridgeNames.has(item.bridge)) continue;
+        issues.push({
+          severity: 'error',
+          code: 'ROUTER_DESIRED_BRIDGE_UNKNOWN',
+          path: settings.path,
+          message: `DHCP Server "${item.name}" merujuk bridge "${item.bridge}" yang tidak ada di routerDesired.bridges`,
+        });
+      }
+
+      // `dstNat.dstAddress`/`srcNat.dstAddress` tak boleh dipakai lebih dari satu profil: akan jadi konflik nyata di
+      // router saat diterapkan. Dua alamat sama di SATU profil (src dan dst sama) bukan duplikat.
+      const natDstOwners = new Map<string, string[]>();
+      for (const profile of parsed.settings.profiles) {
+        const dstAddressesInProfile = new Set<string>();
+        if (profile.nat.srcNat !== null) dstAddressesInProfile.add(profile.nat.srcNat.dstAddress);
+        if (profile.nat.dstNat !== null) dstAddressesInProfile.add(profile.nat.dstNat.dstAddress);
+        for (const dstAddress of dstAddressesInProfile) {
+          const owners = natDstOwners.get(dstAddress) ?? [];
+          if (owners.length > 0) {
+            const names = [...owners, profile.brandId].map(brandName).join(', ');
+            issues.push({
+              severity: 'error',
+              code: 'NAT_DST_ADDRESS_DUPLICATE',
+              path: settings.path,
+              message: `Alamat NAT ${dstAddress} dipakai lebih dari satu profil (${names})`,
+            });
+          }
+          owners.push(profile.brandId);
+          natDstOwners.set(dstAddress, owners);
+        }
+      }
+
       if (previous !== undefined) {
         issues.push(...addressChanges(settings.path, previous, parsed.settings));
       }

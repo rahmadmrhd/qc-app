@@ -122,7 +122,18 @@ const V1_SETTINGS = {
 const HASH_A = 'a'.repeat(64);
 const HASH_B = 'b'.repeat(64);
 
-function settingsFile(text: string = JSON.stringify(VALID_SETTINGS)): ClDraftFile {
+// `routerDesired` konsisten dengan `VALID_SETTINGS.router` (alamat .1 pada "bridge1"), dipakai bawaan `settingsFile()`
+// agar draf dasar yang dipakai banyak tes `validateDraft` tidak ikut memicu pemeriksaan router Task 2
+// (ROUTER_IP_NOT_IN_ADDRESSES dkk.) tanpa tiap tes harus menyusun `routerDesired` sendiri.
+const DRAFT_ROUTER_DESIRED = {
+  bridges: [{ name: 'bridge1' }],
+  addresses: [{ address: '192.168.88.1/24', bridge: 'bridge1' }],
+  dhcpServers: [],
+  dhcpNetworks: [],
+};
+const DRAFT_SETTINGS = { ...VALID_SETTINGS, schema: 3, routerDesired: DRAFT_ROUTER_DESIRED };
+
+function settingsFile(text: string = JSON.stringify(DRAFT_SETTINGS)): ClDraftFile {
   return { path: SETTINGS_PATH, role: 'settings', sha256: HASH_A, size: text.length, text };
 }
 
@@ -1014,9 +1025,17 @@ describe('validateDraft', () => {
     expect(codes(validateDraft(healthy(), [FIRMWARE], previous))).toEqual([]);
 
     const changed = {
-      ...VALID_SETTINGS,
-      router: { ...VALID_SETTINGS.router, ip: '10.9.9.1', interfaceBridge: 'bridge2' },
-      network: { ...VALID_SETTINGS.network, computerIp: '10.9.9.10' },
+      ...DRAFT_SETTINGS,
+      router: { ...DRAFT_SETTINGS.router, ip: '10.9.9.1', interfaceBridge: 'bridge2' },
+      network: { ...DRAFT_SETTINGS.network, computerIp: '10.9.9.10' },
+      // routerDesired consistennya sendiri (bridge2 berisi .1), supaya satu-satunya temuan yang muncul tetap
+      // ADDRESS_CHANGED (peringatan), bukan ROUTER_IP_NOT_IN_ADDRESSES/ROUTER_DESIRED_BRIDGE_UNKNOWN (error).
+      routerDesired: {
+        bridges: [{ name: 'bridge2' }],
+        addresses: [{ address: '10.9.9.1/24', bridge: 'bridge2' }],
+        dhcpServers: [],
+        dhcpNetworks: [],
+      },
     };
     const files = healthy();
     files[0] = settingsFile(JSON.stringify(changed));
@@ -1145,6 +1164,129 @@ describe('validateDraft', () => {
     expect(issue?.message).toBe(
       'Pengaturan masih berskema lama; simpan ulang lewat halaman Pengaturan',
     );
+  });
+
+  // Langkah 1, Task 2: cek silang routerDesired (nama dibuang, cek silang alamat router, relasi bridge, NAT ganda).
+  test('routerDesired.bridges/dhcpServers memuat nama yang sudah dibuang -> ROUTER_DESIRED_DISCARDED_NAME', () => {
+    const settings = {
+      ...DRAFT_SETTINGS,
+      routerDesired: {
+        ...DRAFT_ROUTER_DESIRED,
+        bridges: [...DRAFT_ROUTER_DESIRED.bridges, { name: 'BridgeMikrotik' }],
+        dhcpServers: [{ name: 'pool1', bridge: 'bridge1', poolLabel: 'all', leaseTime: '1m' }],
+      },
+    };
+    const files = healthy();
+    files[0] = settingsFile(JSON.stringify(settings));
+    const found = validateDraft(files, [FIRMWARE]).filter(
+      (i) => i.code === 'ROUTER_DESIRED_DISCARDED_NAME',
+    );
+    expect(found).toHaveLength(2);
+    expect(found.every((i) => i.severity === 'error')).toBe(true);
+    expect(found.every((i) => i.path === SETTINGS_PATH)).toBe(true);
+    const messages = found.map((i) => i.message).join(' ');
+    expect(messages).toContain('BridgeMikrotik');
+    expect(messages).toContain('pool1');
+    expect(messages).toContain('sudah diputuskan dibuang');
+  });
+
+  test('router.ip tidak ada di routerDesired.addresses -> ROUTER_IP_NOT_IN_ADDRESSES', () => {
+    // Kasus paling sering: addresses masih kosong (draf baru naik dari skema 2, belum diisi).
+    const files = healthy();
+    files[0] = settingsFile(JSON.stringify(VALID_SETTINGS));
+    const emptyAddresses = validateDraft(files, [FIRMWARE]).filter(
+      (i) => i.code === 'ROUTER_IP_NOT_IN_ADDRESSES',
+    );
+    expect(emptyAddresses).toHaveLength(1);
+    expect(emptyAddresses[0]?.severity).toBe('error');
+    expect(emptyAddresses[0]?.path).toBe(SETTINGS_PATH);
+
+    // addresses terisi tapi tak satu pun cocok dengan router.ip.
+    const mismatched = {
+      ...DRAFT_SETTINGS,
+      routerDesired: {
+        ...DRAFT_ROUTER_DESIRED,
+        addresses: [{ address: '10.0.0.9/24', bridge: 'bridge1' }],
+      },
+    };
+    files[0] = settingsFile(JSON.stringify(mismatched));
+    expect(
+      codes(validateDraft(files, [FIRMWARE])).filter((c) => c === 'ROUTER_IP_NOT_IN_ADDRESSES'),
+    ).toHaveLength(1);
+
+    // Cocok (tanpa prefix) -> tanpa temuan.
+    const matched = {
+      ...DRAFT_SETTINGS,
+      router: { ...DRAFT_SETTINGS.router, ip: '192.168.88.2' },
+      routerDesired: {
+        ...DRAFT_ROUTER_DESIRED,
+        addresses: [{ address: '192.168.88.2/24', bridge: 'bridge1' }],
+      },
+    };
+    files[0] = settingsFile(JSON.stringify(matched));
+    expect(codes(validateDraft(files, [FIRMWARE]))).not.toContain('ROUTER_IP_NOT_IN_ADDRESSES');
+  });
+
+  test('dua profil berbagi dstAddress NAT -> NAT_DST_ADDRESS_DUPLICATE pada profil kedua', () => {
+    const settings = structuredClone(DRAFT_SETTINGS) as Record<string, unknown>;
+    const profiles = settings.profiles as Record<string, unknown>[];
+    profiles[0] = {
+      ...profiles[0],
+      nat: { srcNat: null, dstNat: { dstAddress: '192.168.88.50', toAddresses: '10.0.0.5' } },
+    };
+    profiles[1] = {
+      ...profiles[1],
+      nat: { srcNat: null, dstNat: { dstAddress: '192.168.88.50', toAddresses: '10.0.0.6' } },
+    };
+    const files = healthy();
+    files[0] = settingsFile(JSON.stringify(settings));
+    const found = validateDraft(files, [FIRMWARE]).filter(
+      (i) => i.code === 'NAT_DST_ADDRESS_DUPLICATE',
+    );
+    expect(found).toHaveLength(1);
+    expect(found[0]?.severity).toBe('error');
+    expect(found[0]?.path).toBe(SETTINGS_PATH);
+    expect(found[0]?.message).toContain('192.168.88.50');
+    expect(found[0]?.message).toContain(UBIQUITI_ID);
+  });
+
+  test('srcNat.dstAddress dan dstNat.dstAddress sama pada profil yang SAMA tidak dianggap duplikat', () => {
+    const settings = structuredClone(DRAFT_SETTINGS) as Record<string, unknown>;
+    const profiles = settings.profiles as Record<string, unknown>[];
+    profiles[0] = {
+      ...profiles[0],
+      nat: {
+        srcNat: { dstAddress: '192.168.88.50', outInterface: 'bridge1', toAddresses: '10.0.0.5' },
+        dstNat: { dstAddress: '192.168.88.50', toAddresses: '10.0.0.5' },
+      },
+    };
+    const files = healthy();
+    files[0] = settingsFile(JSON.stringify(settings));
+    expect(codes(validateDraft(files, [FIRMWARE]))).not.toContain('NAT_DST_ADDRESS_DUPLICATE');
+  });
+
+  test('addresses[].bridge atau dhcpServers[].bridge merujuk bridge yang tak ada -> ROUTER_DESIRED_BRIDGE_UNKNOWN', () => {
+    const settings = {
+      ...DRAFT_SETTINGS,
+      router: { ...DRAFT_SETTINGS.router, ip: '192.168.88.1' },
+      routerDesired: {
+        bridges: [{ name: 'BridgeAll' }],
+        addresses: [{ address: '192.168.88.1/24', bridge: 'BridgeTypo' }],
+        dhcpServers: [{ name: 'dhcp1', bridge: 'BridgeLain', poolLabel: 'all', leaseTime: '1m' }],
+        dhcpNetworks: [],
+      },
+    };
+    const files = healthy();
+    files[0] = settingsFile(JSON.stringify(settings));
+    const found = validateDraft(files, [FIRMWARE]).filter(
+      (i) => i.code === 'ROUTER_DESIRED_BRIDGE_UNKNOWN',
+    );
+    expect(found).toHaveLength(2);
+    expect(found.every((i) => i.severity === 'error')).toBe(true);
+    expect(found.every((i) => i.path === SETTINGS_PATH)).toBe(true);
+    const messages = found.map((i) => i.message).join(' ');
+    expect(messages).toContain('BridgeTypo');
+    expect(messages).toContain('BridgeLain');
   });
 });
 
