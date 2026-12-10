@@ -22,7 +22,7 @@ import { useIsDesktop } from '@/hooks/use-is-desktop';
 import { describeError } from '@/lib/api/describe-error';
 import { cn } from '@/lib/utils';
 import { newUuid } from '@/lib/uuid';
-import { useMaybeMe } from '@/modules/auth/use-me';
+import { useMe } from '@/modules/auth/use-me';
 import { useOptionalActiveLocations } from '@/modules/location/active-locations-context';
 import {
   addSerials,
@@ -226,14 +226,10 @@ function RecordPageInner({
   hideTitle,
   frame,
 }: RecordPageProps) {
-  // Tanpa sesi (dialog Country Lock sebelum login, keputusan pemilik 2026-12-10): `me` kosong, bukan error —
-  // `ownerKey`/`meName` jatuh ke nilai bawaan. Draf lokal (mode `draft` terkendali) tak memakai `ownerKey` sama
-  // sekali (lihat di bawah), jadi ini cuma mempengaruhi label nama pelaku pada foto bukti/dialog.
-  const me = useMaybeMe();
+  const me = useMe();
   const queryClient = useQueryClient();
   const saveBatch = useSaveSerialBatch();
-  const ownerKey = me?.email ?? '';
-  const meName = me?.name ?? 'Operator';
+  const ownerKey = me.email;
   // Pengguna dapat meninggalkan halaman saat simpan berjalan: hasil simpan tidak boleh membajak navigasi.
   const mountedRef = useRef(true);
   useEffect(() => {
@@ -561,7 +557,7 @@ function RecordPageInner({
                 itemLabel: item.itemLabel,
                 buLabel: item.buLabel,
                 locationLabel: location.label,
-                actorName: meName,
+                actorName: me.name,
                 actorTeam: 'QC',
               },
             },
@@ -578,7 +574,7 @@ function RecordPageInner({
       item.buLabel,
       location.label,
       testDate,
-      meName,
+      me.name,
       isKnownSerial,
       confirmStrict,
       draftCapacity,
@@ -1332,7 +1328,7 @@ function RecordPageInner({
             onCommitSerial={commitSerial}
             onOpenDetail={openDetail}
             onRemove={removeOne}
-            actorName={meName}
+            actorName={me.name}
             uploadEntries={proofUploads.entries}
             onUploadFiles={uploadFiles}
             onRetryUpload={retryUpload}
@@ -1446,7 +1442,7 @@ function RecordPageInner({
           // Dibuka sebelum pencarian serial selesai lalu barisnya menjadi Cek ulang: dialog dipasang ulang dari baris baru.
           key={`${detailRow.clientId}|${detailRow.existing?.id ?? ''}`}
           row={detailRow}
-          actorName={meName}
+          actorName={me.name}
           proof={proofSession}
           commitSerial={(serial) => commitSerial(detailRow.clientId, serial)}
           onClose={() => setDetailId(null)}
