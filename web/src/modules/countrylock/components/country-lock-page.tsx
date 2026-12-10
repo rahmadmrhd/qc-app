@@ -608,8 +608,7 @@ export function CountryLockPage({
   // Label pendek (titik warna membawa penekanan, bukan teks): pesan verdict PENUH pindah ke `detail` (Popover),
   // sesuai mockup final (lihat catatan revisi 2026-12-10 di `status-bar.tsx`). Saat sehat, tampilkan info ringkas
   // (IP komputer / nama router) seperti mockup ("Jaringan 192.168.88.3/24", "Router Country Lock - 03").
-  const networkExpected =
-    network.status?.verdict.kind === 'ok' ? network.status.expected : null;
+  const networkExpected = network.status?.verdict.kind === 'ok' ? network.status.expected : null;
   const networkLabel = networkExpected
     ? `Jaringan ${networkExpected.computerIp}/${networkExpected.prefixLength}`
     : 'Jaringan';

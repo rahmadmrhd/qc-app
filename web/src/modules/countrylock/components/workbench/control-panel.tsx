@@ -38,7 +38,11 @@ export function ControlSection({
 }: ControlSectionProps) {
   const panelId = `${id}-panel`;
   return (
-    <Collapsible open={open} onOpenChange={() => onToggle()} className="border-t pt-3 first:border-t-0 first:pt-0">
+    <Collapsible
+      open={open}
+      onOpenChange={() => onToggle()}
+      className="border-t pt-3 first:border-t-0 first:pt-0"
+    >
       <div className="flex items-center justify-between gap-2">
         <CollapsibleTrigger
           id={id}

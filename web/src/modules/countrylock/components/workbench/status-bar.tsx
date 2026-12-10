@@ -11,11 +11,7 @@
 
 import type { MultiCounts } from '@countrylock/multi/snapshot';
 import type { ReactNode } from 'react';
-import {
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-} from '@/components/ui/popover';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { cn } from '@/lib/utils';
 
 export type StatusTone = 'info' | 'success' | 'warning' | 'destructive';
@@ -57,7 +53,10 @@ const TONE_DOT_CLASS: Record<StatusTone, string> = {
 
 function Dot({ tone }: { tone: StatusTone }) {
   return (
-    <span aria-hidden="true" className={cn('size-1.5 shrink-0 rounded-full', TONE_DOT_CLASS[tone])} />
+    <span
+      aria-hidden="true"
+      className={cn('size-1.5 shrink-0 rounded-full', TONE_DOT_CLASS[tone])}
+    />
   );
 }
 
