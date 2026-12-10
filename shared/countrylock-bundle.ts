@@ -678,13 +678,14 @@ function parseRouterDesired(root: Json, where: string): ClRouterDesired {
 
 /**
  * Rentang pool satu DHCP Server, dipakai pratinjau IP Pool read-only (Task 4). `poolLabel === 'mikrotik-only'`: pool
- * terkunci ke `${lockedAddress}/32` apa adanya (BUKAN hasil hitungan — spek induk §5.6, "mengunci Mikrotik ke
- * 192.168.88.1 (terkunci)"); `null` bila `lockedAddress` tak ada atau tak sah. `poolLabel === 'all'`: cari `address`
- * di `routerDesired.addresses` yang `bridge`-nya = `server.bridge`, turunkan subnetnya (network dari prefix alamat
- * itu), cocokkan ke `routerDesired.dhcpNetworks` berdasar `network` yang SAMA persis (dibandingkan setelah
- * dinormalisasi ke bentuk network kanonik di kedua sisi); bila ketemu, panggil `computeIpPool` atas subnet itu
- * dengan `exclude` = semua `routerDesired.addresses[].address` (tanpa prefix) + `computerIp`. `null` bila tak ada
- * address atau dhcpNetwork yang cocok.
+ * terkunci ke `lockedAddress` APA ADANYA, alamat TELANJANG tanpa notasi CIDR (BUKAN hasil hitungan — spek induk
+ * §5.6, "mengunci Mikrotik ke 192.168.88.1 (terkunci)"; RouterOS `ranges=` tidak pernah memakai `/N`, selalu satu
+ * alamat atau rentang bergaris-hubung, sama seperti pool `ALL`); `null` bila `lockedAddress` tak ada atau tak sah.
+ * `poolLabel === 'all'`: cari `address` di `routerDesired.addresses` yang `bridge`-nya = `server.bridge`, turunkan
+ * subnetnya (network dari prefix alamat itu), cocokkan ke `routerDesired.dhcpNetworks` berdasar `network` yang SAMA
+ * persis (dibandingkan setelah dinormalisasi ke bentuk network kanonik di kedua sisi); bila ketemu, panggil
+ * `computeIpPool` atas subnet itu dengan `exclude` = semua `routerDesired.addresses[].address` (tanpa prefix) +
+ * `computerIp`. `null` bila tak ada address atau dhcpNetwork yang cocok.
  */
 export function dhcpServerPoolRanges(
   settings: Pick<ClSettings, 'routerDesired' | 'network'>,
@@ -692,7 +693,7 @@ export function dhcpServerPoolRanges(
 ): string | null {
   if (server.poolLabel === 'mikrotik-only') {
     const locked = server.lockedAddress;
-    return locked !== undefined && isIpv4(locked) ? `${locked}/32` : null;
+    return locked !== undefined && isIpv4(locked) ? locked : null;
   }
   const { routerDesired, network } = settings;
   const address = routerDesired.addresses.find((item) => item.bridge === server.bridge);

@@ -689,14 +689,15 @@ describe('dhcpServerPoolRanges', () => {
     );
   });
 
-  // Pool MIKROTIK ONLY (qc-sebelum-uji-20261204.rsc baris 17, ranges=192.168.88.1): terkunci apa adanya, TIDAK
-  // lewat computeIpPool (ruling 2) -- dibuktikan dengan computerIp/addresses yang tak memengaruhi hasil sama sekali.
-  test('mikrotik-only: lockedAddress/32 apa adanya, tak lewat computeIpPool', () => {
+  // Pool MIKROTIK ONLY (qc-sebelum-uji-20261204.rsc baris 17, ranges=192.168.88.1): terkunci apa adanya, ALAMAT
+  // TELANJANG tanpa notasi CIDR (RouterOS ranges= tidak pernah memakai /N, sama seperti pool ALL), TIDAK lewat
+  // computeIpPool (ruling 2) -- dibuktikan dengan computerIp/addresses yang tak memengaruhi hasil sama sekali.
+  test('mikrotik-only: lockedAddress apa adanya (bare, tanpa /32), tak lewat computeIpPool', () => {
     const settings = {
       routerDesired: REAL_ROUTER_DESIRED,
       network: { computerIp: '192.168.88.1', prefixLength: 24 },
     };
-    expect(dhcpServerPoolRanges(settings, dhcp2)).toBe('192.168.88.1/32');
+    expect(dhcpServerPoolRanges(settings, dhcp2)).toBe('192.168.88.1');
   });
 
   test('mikrotik-only tanpa lockedAddress (bentuk tak sah yang lolos tipe) -> null', () => {

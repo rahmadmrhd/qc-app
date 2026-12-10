@@ -3,13 +3,14 @@ import type { Env } from '@server/core/env';
 import { newId } from '@server/core/id';
 import { sha256Hex } from '@server/modules/countrylock/hash';
 import { insertFileStmt, insertRevisionStmt } from '@server/modules/countrylock/repo';
+import type { ClMode, ClSettings } from '@shared/countrylock-bundle';
 
 interface RouterOptions {
   routerPassword?: string;
   routerIp?: string;
 }
 
-const mode = (ip: string) => ({
+const mode = (ip: string): ClMode => ({
   ip,
   ipServer: '10.0.0.1',
   connectVia: 'Target',
@@ -35,14 +36,19 @@ export interface TestProfile {
   driver?: 'mikrotik' | 'ubiquiti';
 }
 
-/** Objek `settings.json` skema 2; driver bawaan: `mikrotik`. */
+/**
+ * Objek `settings.json` skema 2; driver bawaan: `mikrotik`. Tipe kembalian SAMA dengan `ClSettings` kecuali
+ * `schema` (di sini `2`, dipertahankan apa adanya untuk menguji jalur baca mundur skema 2 -> 3), supaya typecheck
+ * -- bukan baru ketahuan saat tes integrasi jalan -- menangkap bila field baru (`routerDesired`/`nat`) belum diisi.
+ */
 export function settingsV2(
   profiles: readonly TestProfile[],
   options: RouterOptions = {},
-): Record<string, unknown> {
+): Omit<ClSettings, 'schema'> & { schema: 2 } {
   return {
     schema: 2,
     ...routerNetwork(options),
+    routerDesired: { bridges: [], addresses: [], dhcpServers: [], dhcpNetworks: [] },
     profiles: profiles.map((profile) => ({
       brandId: profile.brandId,
       driver: profile.driver ?? 'mikrotik',
@@ -50,6 +56,7 @@ export function settingsV2(
       password: '',
       web: 'http://{ip}',
       modes: modes(),
+      nat: { srcNat: null, dstNat: null },
     })),
   };
 }
