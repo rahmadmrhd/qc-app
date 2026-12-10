@@ -712,8 +712,9 @@ const EXAMPLES: { [M in ApiId]: ApiInput<M> } = {
   'clBundles.reactivate': { number: '1', note: 'kembali' },
   'clImport.run': {
     settings: {
-      schema: 2,
+      schema: 3,
       router: { ip: '10.0.0.1', username: 'admin', password: 'x', interfaceBridge: 'bridge1' },
+      routerDesired: { bridges: [], addresses: [], dhcpServers: [], dhcpNetworks: [] },
       network: { computerIp: '10.0.0.5', prefixLength: 24 },
       profiles: [
         {
@@ -736,6 +737,7 @@ const EXAMPLES: { [M in ApiId]: ApiInput<M> } = {
               interfaceBridge: 'bridge1',
             },
           },
+          nat: { srcNat: null, dstNat: null },
         },
       ],
     },

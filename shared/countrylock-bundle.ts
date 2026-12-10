@@ -294,10 +294,63 @@ export function countryLockBrandOf(name: string): ClDriver | null {
   return key === 'mikrotik' || key === 'ubiquiti' ? key : null;
 }
 
-// --- Dokumen pengaturan (skema 2) -------------------------------------------------------------------------------
+// --- Dokumen pengaturan (skema 2 atau 3, parser selalu mengeluarkan skema 3) ------------------------------------
 // Menggantikan `config.QC` (spek §5.2). Tidak ada `folder`, `version`, `manualCredentialInput`, `sshKeys`, `interfaceList`,
 // atau `interfaceComp`; daftar firmware ada di tabel firmware server, bukan di dokumen ini. Profil runtime mode dan
-// keadaan router menyusul di fase berikutnya lewat kenaikan `schema` dan `minApp`.
+// keadaan router (`routerDesired`, `ClProfile.nat`, skema 3 — spek `2026-12-10-country-lock-router-desired-state-design.md`
+// langkah 1) menyusul lewat kenaikan `schema` dan `minApp`.
+
+/** Nama bridge di router jump (APA ADANYA, mis. "BridgeAll", "UBNTSingle"). */
+export interface ClBridgeDesired {
+  name: string;
+}
+
+/** Alamat IP (dengan prefix, mis. "192.168.88.2/24") yang harus ada pada satu bridge. */
+export interface ClIpAddressDesired {
+  address: string;
+  /** Nama bridge; TIDAK divalidasi harus ada di `ClRouterDesired.bridges` di sini (urusan `validateDraft`). */
+  bridge: string;
+}
+
+/** DHCP Server; `poolLabel` hanya label tampilan — isi pool dihitung server lewat `computeIpPool` (G3), bukan input. */
+export interface ClDhcpServerDesired {
+  name: string;
+  bridge: string;
+  poolLabel: 'all' | 'mikrotik-only';
+  /** Format RouterOS apa adanya, mis. "1m", "5s". */
+  leaseTime: string;
+}
+
+/** DHCP Network; subnet (dengan prefix) dan gateway. */
+export interface ClDhcpNetworkDesired {
+  network: string;
+  gateway: string;
+}
+
+/** Keadaan router jump yang diinginkan (bridge, IP Address, DHCP Server/Network); IP Pool TIDAK disimpan di sini (G3). */
+export interface ClRouterDesired {
+  bridges: ClBridgeDesired[];
+  addresses: ClIpAddressDesired[];
+  dhcpServers: ClDhcpServerDesired[];
+  dhcpNetworks: ClDhcpNetworkDesired[];
+}
+
+/** NAT src/dst per profil Merk; `null` = tidak ada NAT jenis itu (mis. Mikrotik biasanya tanpa NAT). */
+export interface ClNat {
+  srcNat: { dstAddress: string; outInterface: string; toAddresses: string } | null;
+  dstNat: { dstAddress: string; toAddresses: string } | null;
+}
+
+/**
+ * Nama bridge/pool yang sudah diputuskan DIBUANG dari router nyata (spek §3): tidak boleh dipakai lagi di
+ * `routerDesired.bridges[].name` atau `dhcpServers[].name` pada draf baru (ditegakkan `validateDraft`, bukan di sini).
+ */
+export const DISCARD_NAMES: readonly string[] = [
+  'BridgeMikrotik',
+  'BridgeNet',
+  'pool1',
+  'dhcp_pool3',
+];
 
 export interface ClMode {
   /** IP perangkat target; hanya bermakna di mode single (kosong di multi). */
@@ -319,12 +372,16 @@ export interface ClProfile {
   /** Templat tautan web perangkat (memuat `{ip}`). */
   web: string;
   modes: { single: ClMode; multi: ClMode };
+  /** NAT src/dst untuk Merk ini (skema 3). */
+  nat: ClNat;
 }
 
 export interface ClSettings {
-  schema: 2;
+  schema: 3;
   /** Router jump: alamat, kredensial, dan nama bridge. */
   router: { ip: string; username: string; password: string; interfaceBridge: string };
+  /** Keadaan router jump yang diinginkan (skema 3): bridge, IP Address, DHCP Server/Network. */
+  routerDesired: ClRouterDesired;
   /** Jaringan komputer yang diharapkan. */
   network: { computerIp: string; prefixLength: number };
   profiles: ClProfile[];
@@ -346,6 +403,67 @@ function isIpv4(value: string): boolean {
   return parts.every((part) => /^\d{1,3}$/.test(part) && Number(part) <= 255);
 }
 
+/** IPv4 -> bilangan 0..2^32-1; pemanggil memvalidasi `isIpv4` dulu. Pakai aritmetika biasa, bukan bitwise (aman di 32 bit). */
+function ipv4ToInt(value: string): number {
+  return value.split('.').reduce((acc, part) => acc * 256 + Number(part), 0);
+}
+
+/** `ipv4ToInt`, tapi `null` bila bukan IPv4 yang sah (dipakai untuk menyaring `exclude` yang sampah). */
+function tryIpv4ToInt(value: string): number | null {
+  return isIpv4(value) ? ipv4ToInt(value) : null;
+}
+
+function intToIpv4(value: number): string {
+  return [24, 16, 8, 0].map((shift) => Math.floor(value / 2 ** shift) % 256).join('.');
+}
+
+/** Alamat/prefix CIDR (`A.B.C.D/N`, N 0-32) -> host pertama/terakhir dalam subnet; `null` bila bentuknya tak sah. */
+function parseCidr(subnet: string): { first: number; last: number } | null {
+  const slash = subnet.indexOf('/');
+  if (slash < 0) return null;
+  const address = subnet.slice(0, slash);
+  const prefixText = subnet.slice(slash + 1);
+  if (!isIpv4(address) || !/^\d{1,2}$/.test(prefixText)) return null;
+  const prefix = Number(prefixText);
+  if (prefix < 0 || prefix > 32) return null;
+  const value = ipv4ToInt(address);
+  // /32: satu alamat saja, tanpa network/broadcast terpisah (formula umum di bawah akan terbalik untuk kasus ini).
+  if (prefix === 32) return { first: value, last: value };
+  const blockSize = 2 ** (32 - prefix);
+  const network = Math.floor(value / blockSize) * blockSize;
+  return { first: network + 1, last: network + blockSize - 2 };
+}
+
+function formatIpRange(first: number, last: number): string {
+  return first === last ? intToIpv4(first) : `${intToIpv4(first)}-${intToIpv4(last)}`;
+}
+
+/**
+ * Rentang RouterOS (`ranges=`) untuk subnet CIDR dikurangi alamat yang dikecualikan (di luar subnet diabaikan).
+ * Subnet/alamat tak sah -> `''` (dipakai form admin saat mengetik; tidak melempar). Tanpa pengecualian yang jatuh di
+ * subnet -> satu rentang penuh `host-pertama-host-terakhir`. Semua host terkecualikan -> `''`.
+ */
+export function computeIpPool(subnet: string, exclude: string[]): string {
+  const parsed = parseCidr(subnet);
+  if (parsed === null) return '';
+  const { first, last } = parsed;
+  if (first > last) return '';
+  const excluded = new Set<number>();
+  for (const address of exclude) {
+    const value = tryIpv4ToInt(address);
+    if (value !== null && value >= first && value <= last) excluded.add(value);
+  }
+  const sorted = [...excluded].sort((a, b) => a - b);
+  const ranges: string[] = [];
+  let start = first;
+  for (const value of sorted) {
+    if (start <= value - 1) ranges.push(formatIpRange(start, value - 1));
+    start = value + 1;
+  }
+  if (start <= last) ranges.push(formatIpRange(start, last));
+  return ranges.join(',');
+}
+
 class SettingsError extends Error {}
 
 function text(node: Json, key: string, where: string): string {
@@ -365,6 +483,15 @@ function bridge(node: Json, where: string): string {
   const value = text(node, 'interfaceBridge', where);
   if (value.trim() === '' || hasControlChars(value)) {
     throw new SettingsError(`${where}.interfaceBridge wajib diisi`);
+  }
+  return value;
+}
+
+/** Teks wajib non-kosong tanpa karakter kontrol (pola sama dengan `bridge()`, untuk field `routerDesired`/`nat`). */
+function nonEmptyText(node: Json, key: string, where: string): string {
+  const value = text(node, key, where);
+  if (value.trim() === '' || hasControlChars(value)) {
+    throw new SettingsError(`${where}.${key} wajib diisi`);
   }
   return value;
 }
@@ -427,6 +554,112 @@ function parseRouterNetwork(root: Json): {
   };
 }
 
+function emptyRouterDesired(): ClRouterDesired {
+  return { bridges: [], addresses: [], dhcpServers: [], dhcpNetworks: [] };
+}
+
+function defaultNat(): ClNat {
+  return { srcNat: null, dstNat: null };
+}
+
+/** Daftar opsional `node[key]`; bawaan `[]` bila key tak ada. Tiap item diurai lewat `parseItem`. */
+function parseOptionalList<T>(
+  node: Json,
+  key: string,
+  where: string,
+  parseItem: (item: Json, itemWhere: string) => T,
+): T[] {
+  const value = node[key];
+  if (value === undefined) return [];
+  if (!Array.isArray(value)) throw new SettingsError(`${where}.${key} harus berupa daftar`);
+  return value.map((item, index) => {
+    const itemWhere = `${where}.${key}[${index}]`;
+    if (!isObject(item)) throw new SettingsError(`${itemWhere} harus berupa objek`);
+    return parseItem(item, itemWhere);
+  });
+}
+
+function parseBridgeDesired(item: Json, where: string): ClBridgeDesired {
+  return { name: nonEmptyText(item, 'name', where) };
+}
+
+function parseIpAddressDesired(item: Json, where: string): ClIpAddressDesired {
+  return {
+    address: nonEmptyText(item, 'address', where),
+    bridge: nonEmptyText(item, 'bridge', where),
+  };
+}
+
+function parseDhcpServerDesired(item: Json, where: string): ClDhcpServerDesired {
+  const poolLabel = item.poolLabel;
+  if (poolLabel !== 'all' && poolLabel !== 'mikrotik-only') {
+    throw new SettingsError(`${where}.poolLabel harus all atau mikrotik-only`);
+  }
+  return {
+    name: nonEmptyText(item, 'name', where),
+    bridge: nonEmptyText(item, 'bridge', where),
+    poolLabel,
+    leaseTime: nonEmptyText(item, 'leaseTime', where),
+  };
+}
+
+function parseDhcpNetworkDesired(item: Json, where: string): ClDhcpNetworkDesired {
+  return {
+    network: nonEmptyText(item, 'network', where),
+    gateway: nonEmptyText(item, 'gateway', where),
+  };
+}
+
+/**
+ * `routerDesired` dari akar dokumen; bawaan semua larik kosong bila key `routerDesired` tak ada di `root` (skema 2
+ * lama otomatis terbaca sebagai default kosong, tanpa fungsi upgrade terpisah). Hanya parsing bentuk: `bridge` pada
+ * address/dhcpServer TIDAK diperiksa harus ada di `bridges[]` di sini (urusan `validateDraft`).
+ */
+function parseRouterDesired(root: Json, where: string): ClRouterDesired {
+  const value = root.routerDesired;
+  if (value === undefined) return emptyRouterDesired();
+  const here = where === '' ? 'routerDesired' : `${where}.routerDesired`;
+  if (!isObject(value)) throw new SettingsError(`${here} harus berupa objek`);
+  return {
+    bridges: parseOptionalList(value, 'bridges', here, parseBridgeDesired),
+    addresses: parseOptionalList(value, 'addresses', here, parseIpAddressDesired),
+    dhcpServers: parseOptionalList(value, 'dhcpServers', here, parseDhcpServerDesired),
+    dhcpNetworks: parseOptionalList(value, 'dhcpNetworks', here, parseDhcpNetworkDesired),
+  };
+}
+
+/** `srcNat` opsional di dalam `nat`: `null` bila key tak ada atau `null`; bila ada, semua field wajib. */
+function parseSrcNat(node: Json, where: string): ClNat['srcNat'] {
+  const value = node.srcNat;
+  if (value === undefined || value === null) return null;
+  if (!isObject(value)) throw new SettingsError(`${where}.srcNat harus berupa objek atau null`);
+  return {
+    dstAddress: nonEmptyText(value, 'dstAddress', `${where}.srcNat`),
+    outInterface: nonEmptyText(value, 'outInterface', `${where}.srcNat`),
+    toAddresses: nonEmptyText(value, 'toAddresses', `${where}.srcNat`),
+  };
+}
+
+/** `dstNat` opsional di dalam `nat`: `null` bila key tak ada atau `null`; bila ada, semua field wajib. */
+function parseDstNat(node: Json, where: string): ClNat['dstNat'] {
+  const value = node.dstNat;
+  if (value === undefined || value === null) return null;
+  if (!isObject(value)) throw new SettingsError(`${where}.dstNat harus berupa objek atau null`);
+  return {
+    dstAddress: nonEmptyText(value, 'dstAddress', `${where}.dstNat`),
+    toAddresses: nonEmptyText(value, 'toAddresses', `${where}.dstNat`),
+  };
+}
+
+/** `nat` profil (berisi `srcNat`/`dstNat`); bawaan `{srcNat:null,dstNat:null}` bila key `nat` tak ada atau `null`. */
+function parseNat(node: Json, where: string): ClNat {
+  const natValue = node.nat;
+  if (natValue === undefined || natValue === null) return defaultNat();
+  if (!isObject(natValue)) throw new SettingsError(`${where}.nat harus berupa objek`);
+  const here = `${where}.nat`;
+  return { srcNat: parseSrcNat(natValue, here), dstNat: parseDstNat(natValue, here) };
+}
+
 function parseProfile(node: Json, where: string): ClProfile {
   const brandId = text(node, 'brandId', where);
   if (brandId === '') throw new SettingsError(`${where}.brandId wajib diisi`);
@@ -444,6 +677,7 @@ function parseProfile(node: Json, where: string): ClProfile {
     password: text(node, 'password', where),
     web: parseWeb(node, where),
     modes: { single: parseMode(node, 'single', where), multi: parseMode(node, 'multi', where) },
+    nat: parseNat(node, where),
   };
 }
 
@@ -459,8 +693,10 @@ function parseJsonObject(source: string): { ok: true; root: Json } | { ok: false
 }
 
 /**
- * Pengurai skema 2 tanpa menolak `brandId` kembar (dipakai `validateDraft` agar kembar menjadi `PROFILE_DUPLICATE`, bukan
- * `SETTINGS_INVALID`); `parseSettingsFile` menolaknya.
+ * Pengurai skema 2 ATAU 3 tanpa menolak `brandId` kembar (dipakai `validateDraft` agar kembar menjadi
+ * `PROFILE_DUPLICATE`, bukan `SETTINGS_INVALID`); `parseSettingsFile` menolaknya. Skema 2 lama (tanpa `routerDesired`
+ * di root atau `nat` per profil) terbaca dengan default kosong lewat `parseRouterDesired`/`parseNat` (tanpa fungsi
+ * upgrade terpisah, berbeda dari skema 1 -> 2 yang butuh data Merk eksternal). Hasil SELALU `schema: 3`.
  */
 function parseSettingsLenient(
   source: string,
@@ -470,8 +706,9 @@ function parseSettingsLenient(
   const root = parsed.root;
   try {
     if (root.schema === 1) throw new SettingsError(SETTINGS_V1_MESSAGE);
-    if (root.schema !== 2) throw new SettingsError('schema harus 2');
+    if (root.schema !== 2 && root.schema !== 3) throw new SettingsError('schema harus 2 atau 3');
     const { router, network } = parseRouterNetwork(root);
+    const routerDesired = parseRouterDesired(root, '');
     const list = root.profiles;
     if (!Array.isArray(list)) throw new SettingsError('profiles harus berupa daftar');
     const profiles = list.map((item, index) => {
@@ -479,7 +716,7 @@ function parseSettingsLenient(
       if (!isObject(item)) throw new SettingsError(`${where} harus berupa objek`);
       return parseProfile(item, where);
     });
-    return { ok: true, settings: { schema: 2, router, network, profiles } };
+    return { ok: true, settings: { schema: 3, router, routerDesired, network, profiles } };
   } catch (error) {
     if (error instanceof SettingsError) return { ok: false, error: error.message };
     throw error;
@@ -498,7 +735,7 @@ function duplicateBrandIds(profiles: ClProfile[]): string[] {
   return duplicates;
 }
 
-/** Mengurai dan memvalidasi isi `settings.json` (hanya skema 2). Kunci tak dikenal diabaikan. */
+/** Mengurai dan memvalidasi isi `settings.json` (skema 2 atau 3; hasil selalu skema 3). Kunci tak dikenal diabaikan. */
 export function parseSettingsFile(
   source: string,
 ): { ok: true; settings: ClSettings } | { ok: false; error: string } {
@@ -537,12 +774,14 @@ function parseLegacyBrand(root: Json, driver: ClDriver): Omit<ClProfile, 'brandI
     password: text(node, 'password', where),
     web: parseWeb(node, where),
     modes: { single: parseMode(node, 'single', where), multi: parseMode(node, 'multi', where) },
+    nat: defaultNat(),
   };
 }
 
 /**
- * Mengubah `settings.json` skema 1 menjadi skema 2: satu profil untuk tiap driver yang punya id Merk di
- * `brandIdByDriver` (driver tanpa id dilewati); `label` dibuang, nilai lain disalin.
+ * Mengubah `settings.json` skema 1 menjadi skema 3: satu profil untuk tiap driver yang punya id Merk di
+ * `brandIdByDriver` (driver tanpa id dilewati); `label` dibuang, nilai lain disalin. Skema 1 tak punya `routerDesired`
+ * atau `nat`, jadi keduanya default kosong (sama seperti skema 2 lama lewat `parseSettingsLenient`).
  */
 export function upgradeSettingsV1(
   source: string,
@@ -567,7 +806,10 @@ export function upgradeSettingsV1(
     if (duplicateBrandIds(profiles).length > 0) {
       throw new SettingsError('Dua driver tidak boleh memakai Merk yang sama');
     }
-    return { ok: true, settings: { schema: 2, router, network, profiles } };
+    return {
+      ok: true,
+      settings: { schema: 3, router, routerDesired: emptyRouterDesired(), network, profiles },
+    };
   } catch (error) {
     if (error instanceof SettingsError) return { ok: false, error: error.message };
     throw error;
