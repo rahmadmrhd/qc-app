@@ -40,15 +40,29 @@ export interface TestProfile {
  * Objek `settings.json` skema 2; driver bawaan: `mikrotik`. Tipe kembalian SAMA dengan `ClSettings` kecuali
  * `schema` (di sini `2`, dipertahankan apa adanya untuk menguji jalur baca mundur skema 2 -> 3), supaya typecheck
  * -- bukan baru ketahuan saat tes integrasi jalan -- menangkap bila field baru (`routerDesired`/`nat`) belum diisi.
+ *
+ * `routerDesired` SELF-CONSISTENT terhadap pemeriksaan `validateDraft` (langkah 1 Task 2, `shared/countrylock-bundle.ts`):
+ * satu bridge ("bridge1", sama dengan `router.interfaceBridge`, BUKAN salah satu `DISCARD_NAMES`) dan satu address
+ * yang alamatnya SAMA dengan `router.ip` (mengikuti `options.routerIp` bila diisi) di bridge itu -- supaya
+ * `ROUTER_IP_NOT_IN_ADDRESSES`, `ROUTER_DESIRED_BRIDGE_UNKNOWN`, dan `ROUTER_DESIRED_DISCARDED_NAME` tidak ikut
+ * terpicu pada tes yang memakai fixture ini. Tanpa `dhcpServers`/`dhcpNetworks` (fixture ini belum memakainya) dan
+ * tanpa `nat` terisi di lebih dari satu profil (semua `null`), jadi `NAT_DST_ADDRESS_DUPLICATE` juga tak berlaku.
  */
 export function settingsV2(
   profiles: readonly TestProfile[],
   options: RouterOptions = {},
 ): Omit<ClSettings, 'schema'> & { schema: 2 } {
+  const { router, network } = routerNetwork(options);
   return {
     schema: 2,
-    ...routerNetwork(options),
-    routerDesired: { bridges: [], addresses: [], dhcpServers: [], dhcpNetworks: [] },
+    router,
+    network,
+    routerDesired: {
+      bridges: [{ name: 'bridge1' }],
+      addresses: [{ address: `${router.ip}/24`, bridge: 'bridge1' }],
+      dhcpServers: [],
+      dhcpNetworks: [],
+    },
     profiles: profiles.map((profile) => ({
       brandId: profile.brandId,
       driver: profile.driver ?? 'mikrotik',
