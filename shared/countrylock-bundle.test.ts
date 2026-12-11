@@ -15,7 +15,10 @@ import {
   type ClDraftFile,
   type ClFirmwareRef,
   canonicalHashInput,
+  computeIpPool,
   countryLockBrandOf,
+  DISCARD_NAMES,
+  dhcpServerPoolRanges,
   driverOf,
   driversOfScript,
   exceedsFolderLimit,
@@ -119,7 +122,18 @@ const V1_SETTINGS = {
 const HASH_A = 'a'.repeat(64);
 const HASH_B = 'b'.repeat(64);
 
-function settingsFile(text: string = JSON.stringify(VALID_SETTINGS)): ClDraftFile {
+// `routerDesired` konsisten dengan `VALID_SETTINGS.router` (alamat .1 pada "bridge1"), dipakai bawaan `settingsFile()`
+// agar draf dasar yang dipakai banyak tes `validateDraft` tidak ikut memicu pemeriksaan router Task 2
+// (ROUTER_IP_NOT_IN_ADDRESSES dkk.) tanpa tiap tes harus menyusun `routerDesired` sendiri.
+const DRAFT_ROUTER_DESIRED = {
+  bridges: [{ name: 'bridge1' }],
+  addresses: [{ address: '192.168.88.1/24', bridge: 'bridge1' }],
+  dhcpServers: [],
+  dhcpNetworks: [],
+};
+const DRAFT_SETTINGS = { ...VALID_SETTINGS, schema: 3, routerDesired: DRAFT_ROUTER_DESIRED };
+
+function settingsFile(text: string = JSON.stringify(DRAFT_SETTINGS)): ClDraftFile {
   return { path: SETTINGS_PATH, role: 'settings', sha256: HASH_A, size: text.length, text };
 }
 
@@ -272,12 +286,82 @@ describe('countryLockBrandOf', () => {
   });
 });
 
+describe('computeIpPool', () => {
+  // Paritas dengan pool `ALL` nyata di `qc-sebelum-uji-20261204.rsc` baris 18-19:
+  // `add name=ALL ranges=192.168.88.1,192.168.88.3-192.168.88.49,192.168.88.51-192.168.88.254` —
+  // subnet 192.168.88.0/24 dikecualikan .2 (alamat router di BridgeAll) dan .50 (alias NAT di BridgeAll).
+  test('paritas dengan pool ALL nyata (dua pengecualian menengah)', () => {
+    expect(computeIpPool('192.168.88.0/24', ['192.168.88.2', '192.168.88.50'])).toBe(
+      '192.168.88.1,192.168.88.3-192.168.88.49,192.168.88.51-192.168.88.254',
+    );
+  });
+
+  // Urutan dan duplikat pada `exclude` tidak memengaruhi hasil.
+  test('exclude tak terurut dan berduplikat menghasilkan rentang yang sama', () => {
+    expect(
+      computeIpPool('192.168.88.0/24', [
+        '192.168.88.50',
+        '192.168.88.2',
+        '192.168.88.50',
+        '192.168.88.2',
+      ]),
+    ).toBe('192.168.88.1,192.168.88.3-192.168.88.49,192.168.88.51-192.168.88.254');
+  });
+
+  // Prefix /32 = satu alamat saja (network == broadcast == alamat itu sendiri, tanpa rentang host terpisah).
+  // Bukan "paritas MIKROTIK ONLY": pool nyata `"MIKROTIK ONLY"` (ranges=192.168.88.1) adalah pool TERKUNCI ke satu
+  // alamat ("mengunci Mikrotik ke 192.168.88.1", spek induk §5.6), bukan hasil subnet-dikurangi-alamat seperti ALL;
+  // ini murni kasus tepi penguraian CIDR /32 yang KEBETULAN menghasilkan nilai yang sama.
+  test('/32 menghasilkan satu alamat tanpa tanda hubung', () => {
+    expect(computeIpPool('192.168.88.1/32', [])).toBe('192.168.88.1');
+    expect(computeIpPool('192.168.88.1/32', ['192.168.88.99'])).toBe('192.168.88.1');
+  });
+
+  test('tanpa pengecualian yang jatuh di subnet -> rentang penuh', () => {
+    expect(computeIpPool('192.168.1.0/24', [])).toBe('192.168.1.1-192.168.1.254');
+  });
+
+  test('pengecualian di luar subnet diabaikan', () => {
+    expect(computeIpPool('192.168.1.0/24', ['10.0.0.5', '192.168.88.2'])).toBe(
+      '192.168.1.1-192.168.1.254',
+    );
+  });
+
+  test('pengecualian di tepi subnet (host pertama/terakhir)', () => {
+    expect(computeIpPool('192.168.1.0/24', ['192.168.1.1', '192.168.1.254'])).toBe(
+      '192.168.1.2-192.168.1.253',
+    );
+  });
+
+  test('semua host terkecualikan -> string kosong', () => {
+    const all = Array.from({ length: 254 }, (_, i) => `192.168.1.${i + 1}`);
+    expect(computeIpPool('192.168.1.0/24', all)).toBe('');
+  });
+
+  test('subnet atau alamat exclude tak sah tidak melempar', () => {
+    expect(computeIpPool('bukan-subnet', [])).toBe('');
+    expect(computeIpPool('192.168.1.0/33', [])).toBe('');
+    expect(computeIpPool('192.168.1.0', [])).toBe('');
+    expect(computeIpPool('192.168.1.0/24', ['bukan-ip'])).toBe('192.168.1.1-192.168.1.254');
+  });
+
+  test('alamat/prefix bukan network address (mis. host/24) tetap dihitung dari subnetnya', () => {
+    expect(computeIpPool('192.168.88.2/24', ['192.168.88.2', '192.168.88.50'])).toBe(
+      '192.168.88.1,192.168.88.3-192.168.88.49,192.168.88.51-192.168.88.254',
+    );
+  });
+
+  test('DISCARD_NAMES memuat nama persis dari .rsc yang sudah diputuskan dibuang', () => {
+    expect(DISCARD_NAMES).toEqual(['BridgeMikrotik', 'BridgeNet', 'pool1', 'dhcp_pool3']);
+  });
+});
+
 describe('parseSettingsFile', () => {
   test('menerima contoh sah (skema 2)', () => {
     const result = parseSettingsFile(JSON.stringify(VALID_SETTINGS));
     expect(result.ok).toBe(true);
     if (result.ok) {
-      expect(result.settings.schema).toBe(2);
+      expect(result.settings.schema).toBe(3);
       expect(result.settings.router.ip).toBe('192.168.88.1');
       expect(result.settings.network.prefixLength).toBe(24);
       expect(result.settings.profiles).toHaveLength(2);
@@ -299,10 +383,10 @@ describe('parseSettingsFile', () => {
     });
   });
 
-  test('menolak JSON rusak dan schema selain 2', () => {
+  test('menolak JSON rusak dan schema tak dikenal', () => {
     expect(parseSettingsFile('{bukan json').ok).toBe(false);
     expect(parseSettingsFile('[]').ok).toBe(false);
-    expect(parseSettingsFile(JSON.stringify({ ...VALID_SETTINGS, schema: 3 })).ok).toBe(false);
+    expect(parseSettingsFile(JSON.stringify({ ...VALID_SETTINGS, schema: 4 })).ok).toBe(false);
     expect(parseSettingsFile(JSON.stringify({ router: VALID_SETTINGS.router })).ok).toBe(false);
   });
 
@@ -341,6 +425,323 @@ describe('parseSettingsFile', () => {
   });
 });
 
+const FULL_ROUTER_DESIRED = {
+  bridges: [{ name: 'BridgeAll' }, { name: 'UBNTSingle' }],
+  addresses: [
+    { address: '192.168.88.2/24', bridge: 'BridgeAll' },
+    { address: '192.168.1.1/24', bridge: 'UBNTSingle' },
+  ],
+  dhcpServers: [{ name: 'dhcp1', bridge: 'BridgeAll', poolLabel: 'all' as const, leaseTime: '1m' }],
+  dhcpNetworks: [{ network: '192.168.88.0/24', gateway: '192.168.88.2' }],
+};
+
+const FULL_NAT = {
+  srcNat: { dstAddress: '192.168.1.20', outInterface: 'UBNTSingle', toAddresses: '192.168.1.1' },
+  dstNat: { dstAddress: '192.168.88.50', toAddresses: '192.168.1.20' },
+};
+
+const EMPTY_ROUTER_DESIRED = { bridges: [], addresses: [], dhcpServers: [], dhcpNetworks: [] };
+const EMPTY_NAT = { srcNat: null, dstNat: null };
+
+describe('skema 3: routerDesired dan nat', () => {
+  test('skema 2 lama tanpa routerDesired/nat -> default kosong, hasil schema 3', () => {
+    const result = parseSettingsFile(JSON.stringify(VALID_SETTINGS));
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.settings.schema).toBe(3);
+    expect(result.settings.routerDesired).toEqual(EMPTY_ROUTER_DESIRED);
+    for (const profile of result.settings.profiles) {
+      expect(profile.nat).toEqual(EMPTY_NAT);
+    }
+  });
+
+  test('skema 3 lengkap terbaca utuh apa adanya', () => {
+    const full = {
+      schema: 3,
+      router: VALID_SETTINGS.router,
+      routerDesired: FULL_ROUTER_DESIRED,
+      network: VALID_SETTINGS.network,
+      profiles: [
+        {
+          brandId: MIKROTIK_ID,
+          driver: 'mikrotik',
+          username: 'admin',
+          password: '',
+          web: 'http://{ip}/',
+          modes: { single: MODE_SINGLE, multi: MODE_MULTI },
+          nat: EMPTY_NAT,
+        },
+        {
+          brandId: UBIQUITI_ID,
+          driver: 'ubiquiti',
+          username: 'ubnt',
+          password: 'ubnt',
+          web: 'https://{ip}/',
+          modes: UBIQUITI_MODES,
+          nat: FULL_NAT,
+        },
+      ],
+    };
+    const result = parseSettingsFile(JSON.stringify(full));
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.settings.schema).toBe(3);
+    expect(result.settings.routerDesired).toEqual(FULL_ROUTER_DESIRED);
+    expect(result.settings.profiles[0]?.nat).toEqual(EMPTY_NAT);
+    expect(result.settings.profiles[1]?.nat).toEqual(FULL_NAT);
+  });
+
+  test('nat.srcNat ada tapi field kosong -> galat jelas', () => {
+    const copy = structuredClone(VALID_SETTINGS) as Record<string, unknown>;
+    copy.schema = 3;
+    (copy.profiles as Record<string, unknown>[])[0] = {
+      ...(copy.profiles as Record<string, unknown>[])[0],
+      nat: {
+        srcNat: { dstAddress: '', outInterface: 'UBNTSingle', toAddresses: '192.168.1.1' },
+        dstNat: null,
+      },
+    };
+    const result = parseSettingsFile(JSON.stringify(copy));
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.error).toContain('srcNat.dstAddress');
+  });
+
+  test('nat.srcNat bukan objek dan bukan null -> galat', () => {
+    const copy = structuredClone(VALID_SETTINGS) as Record<string, unknown>;
+    copy.schema = 3;
+    (copy.profiles as Record<string, unknown>[])[0] = {
+      ...(copy.profiles as Record<string, unknown>[])[0],
+      nat: { srcNat: 'bukan objek', dstNat: null },
+    };
+    expect(parseSettingsFile(JSON.stringify(copy)).ok).toBe(false);
+  });
+
+  test('poolLabel di luar enum -> galat', () => {
+    const bad = {
+      ...VALID_SETTINGS,
+      schema: 3,
+      routerDesired: {
+        ...FULL_ROUTER_DESIRED,
+        dhcpServers: [{ name: 'dhcp1', bridge: 'BridgeAll', poolLabel: 'lain', leaseTime: '1m' }],
+      },
+    };
+    expect(parseSettingsFile(JSON.stringify(bad)).ok).toBe(false);
+  });
+
+  // Ruling 2 (progress.md, Task 1): pool "MIKROTIK ONLY" adalah alamat TUNGGAL terkunci, bukan hasil hitungan ->
+  // lockedAddress wajib IPv4 sah bila poolLabel mikrotik-only, dan tidak berlaku untuk poolLabel all.
+  test('poolLabel mikrotik-only tanpa lockedAddress -> galat', () => {
+    const bad = {
+      ...VALID_SETTINGS,
+      schema: 3,
+      routerDesired: {
+        ...FULL_ROUTER_DESIRED,
+        dhcpServers: [
+          { name: 'dhcp2', bridge: 'BridgeAll', poolLabel: 'mikrotik-only', leaseTime: '5s' },
+        ],
+      },
+    };
+    const result = parseSettingsFile(JSON.stringify(bad));
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.error).toContain('lockedAddress');
+  });
+
+  test('poolLabel mikrotik-only dengan lockedAddress bukan IPv4 -> galat', () => {
+    const bad = {
+      ...VALID_SETTINGS,
+      schema: 3,
+      routerDesired: {
+        ...FULL_ROUTER_DESIRED,
+        dhcpServers: [
+          {
+            name: 'dhcp2',
+            bridge: 'BridgeAll',
+            poolLabel: 'mikrotik-only',
+            leaseTime: '5s',
+            lockedAddress: 'bukan-ip',
+          },
+        ],
+      },
+    };
+    expect(parseSettingsFile(JSON.stringify(bad)).ok).toBe(false);
+  });
+
+  test('poolLabel mikrotik-only dengan lockedAddress IPv4 sah -> lolos dan terbaca apa adanya', () => {
+    const ok = {
+      ...VALID_SETTINGS,
+      schema: 3,
+      routerDesired: {
+        ...FULL_ROUTER_DESIRED,
+        dhcpServers: [
+          {
+            name: 'dhcp2',
+            bridge: 'BridgeAll',
+            poolLabel: 'mikrotik-only',
+            leaseTime: '5s',
+            lockedAddress: '192.168.88.1',
+          },
+        ],
+      },
+    };
+    const result = parseSettingsFile(JSON.stringify(ok));
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.settings.routerDesired.dhcpServers).toEqual([
+      {
+        name: 'dhcp2',
+        bridge: 'BridgeAll',
+        poolLabel: 'mikrotik-only',
+        leaseTime: '5s',
+        lockedAddress: '192.168.88.1',
+      },
+    ]);
+  });
+
+  test('poolLabel all dengan lockedAddress terisi -> galat (field tak berlaku untuk all)', () => {
+    const bad = {
+      ...VALID_SETTINGS,
+      schema: 3,
+      routerDesired: {
+        ...FULL_ROUTER_DESIRED,
+        dhcpServers: [
+          {
+            name: 'dhcp1',
+            bridge: 'BridgeAll',
+            poolLabel: 'all',
+            leaseTime: '1m',
+            lockedAddress: '192.168.88.1',
+          },
+        ],
+      },
+    };
+    const result = parseSettingsFile(JSON.stringify(bad));
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.error).toContain('lockedAddress');
+  });
+
+  test('routerDesired bukan objek -> galat', () => {
+    expect(
+      parseSettingsFile(JSON.stringify({ ...VALID_SETTINGS, schema: 3, routerDesired: 'x' })).ok,
+    ).toBe(false);
+  });
+
+  test('bulat-pulang: hasil parse dapat diurai ulang menjadi identik', () => {
+    const first = parseSettingsFile(JSON.stringify(VALID_SETTINGS));
+    expect(first.ok).toBe(true);
+    if (!first.ok) return;
+    const second = parseSettingsFile(JSON.stringify(first.settings));
+    expect(second.ok).toBe(true);
+    if (!second.ok) return;
+    expect(second.settings).toEqual(first.settings);
+  });
+});
+
+// Keadaan desired yang cocok dengan router nyata di qc-sebelum-uji-20261204.rsc: dua alamat di BridgeAll (.2 dan
+// alias NAT .50), satu dhcp-server ALL (dhcp1) dan satu dhcp-server MIKROTIK ONLY (dhcp2, terkunci ke .1, disabled
+// di .rsc tapi itu bukan bagian dari keadaan diinginkan yang disimpan di sini).
+const REAL_DHCP1 = {
+  name: 'dhcp1',
+  bridge: 'BridgeAll',
+  poolLabel: 'all' as const,
+  leaseTime: '1m',
+};
+const REAL_DHCP2 = {
+  name: 'dhcp2',
+  bridge: 'BridgeAll',
+  poolLabel: 'mikrotik-only' as const,
+  leaseTime: '5s',
+  lockedAddress: '192.168.88.1',
+};
+const REAL_ROUTER_DESIRED = {
+  bridges: [{ name: 'BridgeAll' }, { name: 'UBNTSingle' }],
+  addresses: [
+    { address: '192.168.88.2/24', bridge: 'BridgeAll' },
+    { address: '192.168.1.1/24', bridge: 'UBNTSingle' },
+    { address: '192.168.88.50/24', bridge: 'BridgeAll' },
+  ],
+  dhcpServers: [REAL_DHCP1, REAL_DHCP2],
+  dhcpNetworks: [{ network: '192.168.88.0/24', gateway: '192.168.88.2' }],
+};
+
+describe('dhcpServerPoolRanges', () => {
+  const dhcp1 = REAL_DHCP1;
+  const dhcp2 = REAL_DHCP2;
+
+  // Paritas dengan pool ALL nyata (qc-sebelum-uji-20261204.rsc baris 18-19). computerIp dipilih DI LUAR subnet
+  // 192.168.88.0/24 -- bukan nilai nyata dari .rsc (computerIp adalah bagian model kita sendiri, tak ada di dump
+  // router), dipilih begitu supaya hasilnya cocok persis dengan `ranges=` literal di .rsc tanpa pengecualian ekstra.
+  test('all: paritas dengan pool ALL nyata (computerIp di luar subnet)', () => {
+    const settings = {
+      routerDesired: REAL_ROUTER_DESIRED,
+      network: { computerIp: '10.0.0.5', prefixLength: 24 },
+    };
+    expect(dhcpServerPoolRanges(settings, dhcp1)).toBe(
+      '192.168.88.1,192.168.88.3-192.168.88.49,192.168.88.51-192.168.88.254',
+    );
+  });
+
+  test('all: computerIp di dalam subnet ikut dikecualikan', () => {
+    const settings = {
+      routerDesired: REAL_ROUTER_DESIRED,
+      network: { computerIp: '192.168.88.10', prefixLength: 24 },
+    };
+    expect(dhcpServerPoolRanges(settings, dhcp1)).toBe(
+      '192.168.88.1,192.168.88.3-192.168.88.9,192.168.88.11-192.168.88.49,192.168.88.51-192.168.88.254',
+    );
+  });
+
+  // Pool MIKROTIK ONLY (qc-sebelum-uji-20261204.rsc baris 17, ranges=192.168.88.1): terkunci apa adanya, ALAMAT
+  // TELANJANG tanpa notasi CIDR (RouterOS ranges= tidak pernah memakai /N, sama seperti pool ALL), TIDAK lewat
+  // computeIpPool (ruling 2) -- dibuktikan dengan computerIp/addresses yang tak memengaruhi hasil sama sekali.
+  test('mikrotik-only: lockedAddress apa adanya (bare, tanpa /32), tak lewat computeIpPool', () => {
+    const settings = {
+      routerDesired: REAL_ROUTER_DESIRED,
+      network: { computerIp: '192.168.88.1', prefixLength: 24 },
+    };
+    expect(dhcpServerPoolRanges(settings, dhcp2)).toBe('192.168.88.1');
+  });
+
+  test('mikrotik-only tanpa lockedAddress (bentuk tak sah yang lolos tipe) -> null', () => {
+    const settings = {
+      routerDesired: REAL_ROUTER_DESIRED,
+      network: { computerIp: '10.0.0.5', prefixLength: 24 },
+    };
+    const broken = { ...dhcp2, lockedAddress: undefined };
+    expect(dhcpServerPoolRanges(settings, broken)).toBeNull();
+  });
+
+  test('all: bridge server tak punya address yang cocok -> null', () => {
+    const settings = {
+      routerDesired: REAL_ROUTER_DESIRED,
+      network: { computerIp: '10.0.0.5', prefixLength: 24 },
+    };
+    const noMatch = { ...dhcp1, bridge: 'TakAda' };
+    expect(dhcpServerPoolRanges(settings, noMatch)).toBeNull();
+  });
+
+  test('all: address cocok tapi tak ada dhcpNetwork dengan subnet yang sama -> null', () => {
+    const routerDesired = { ...REAL_ROUTER_DESIRED, dhcpNetworks: [] };
+    const settings = { routerDesired, network: { computerIp: '10.0.0.5', prefixLength: 24 } };
+    expect(dhcpServerPoolRanges(settings, dhcp1)).toBeNull();
+  });
+
+  test('all: dhcpNetworks.network dinormalisasi ke network kanonik sebelum dibandingkan', () => {
+    // network tersimpan sebagai alamat host (bukan network address) dengan prefix sama -- tetap cocok setelah
+    // kedua sisi dinormalisasi ke bentuk network kanonik.
+    const routerDesired = {
+      ...REAL_ROUTER_DESIRED,
+      dhcpNetworks: [{ network: '192.168.88.77/24', gateway: '192.168.88.2' }],
+    };
+    const settings = { routerDesired, network: { computerIp: '10.0.0.5', prefixLength: 24 } };
+    expect(dhcpServerPoolRanges(settings, dhcp1)).toBe(
+      '192.168.88.1,192.168.88.3-192.168.88.49,192.168.88.51-192.168.88.254',
+    );
+  });
+});
+
 describe('readRouterNetwork', () => {
   test('membaca skema 1 dan 2', () => {
     const expected = { router: VALID_SETTINGS.router, network: VALID_SETTINGS.network };
@@ -366,10 +767,21 @@ describe('upgradeSettingsV1', () => {
     });
     expect(result.ok).toBe(true);
     if (!result.ok) return;
-    expect(result.settings.schema).toBe(2);
+    expect(result.settings.schema).toBe(3);
     expect(result.settings.router).toEqual(VALID_SETTINGS.router);
+    expect(result.settings.routerDesired).toEqual({
+      bridges: [],
+      addresses: [],
+      dhcpServers: [],
+      dhcpNetworks: [],
+    });
     expect(result.settings.network).toEqual(VALID_SETTINGS.network);
-    expect(result.settings.profiles).toEqual(VALID_SETTINGS.profiles as never);
+    expect(result.settings.profiles).toEqual(
+      VALID_SETTINGS.profiles.map((profile) => ({
+        ...profile,
+        nat: { srcNat: null, dstNat: null },
+      })) as never,
+    );
     for (const profile of result.settings.profiles) {
       expect('label' in profile).toBe(false);
     }
@@ -613,9 +1025,17 @@ describe('validateDraft', () => {
     expect(codes(validateDraft(healthy(), [FIRMWARE], previous))).toEqual([]);
 
     const changed = {
-      ...VALID_SETTINGS,
-      router: { ...VALID_SETTINGS.router, ip: '10.9.9.1', interfaceBridge: 'bridge2' },
-      network: { ...VALID_SETTINGS.network, computerIp: '10.9.9.10' },
+      ...DRAFT_SETTINGS,
+      router: { ...DRAFT_SETTINGS.router, ip: '10.9.9.1', interfaceBridge: 'bridge2' },
+      network: { ...DRAFT_SETTINGS.network, computerIp: '10.9.9.10' },
+      // routerDesired consistennya sendiri (bridge2 berisi .1), supaya satu-satunya temuan yang muncul tetap
+      // ADDRESS_CHANGED (peringatan), bukan ROUTER_IP_NOT_IN_ADDRESSES/ROUTER_DESIRED_BRIDGE_UNKNOWN (error).
+      routerDesired: {
+        bridges: [{ name: 'bridge2' }],
+        addresses: [{ address: '10.9.9.1/24', bridge: 'bridge2' }],
+        dhcpServers: [],
+        dhcpNetworks: [],
+      },
     };
     const files = healthy();
     files[0] = settingsFile(JSON.stringify(changed));
@@ -744,6 +1164,145 @@ describe('validateDraft', () => {
     expect(issue?.message).toBe(
       'Pengaturan masih berskema lama; simpan ulang lewat halaman Pengaturan',
     );
+  });
+
+  // Langkah 1, Task 2: cek silang routerDesired (nama dibuang, cek silang alamat router, relasi bridge, NAT ganda).
+  test('routerDesired.bridges memuat nama yang sudah dibuang -> ROUTER_DESIRED_DISCARDED_NAME', () => {
+    const settings = {
+      ...DRAFT_SETTINGS,
+      routerDesired: {
+        ...DRAFT_ROUTER_DESIRED,
+        bridges: [...DRAFT_ROUTER_DESIRED.bridges, { name: 'BridgeMikrotik' }],
+      },
+    };
+    const files = healthy();
+    files[0] = settingsFile(JSON.stringify(settings));
+    const found = validateDraft(files, [FIRMWARE]).filter(
+      (i) => i.code === 'ROUTER_DESIRED_DISCARDED_NAME',
+    );
+    expect(found).toHaveLength(1);
+    expect(found.every((i) => i.severity === 'error')).toBe(true);
+    expect(found.every((i) => i.path === SETTINGS_PATH)).toBe(true);
+    const messages = found.map((i) => i.message).join(' ');
+    expect(messages).toContain('BridgeMikrotik');
+    expect(messages).toContain('sudah diputuskan dibuang');
+  });
+
+  // DHCP Server TIDAK pernah dicek ke DISCARD_NAMES: spek induk §5.6 tidak membuang DHCP Server apa pun, jadi nama
+  // DHCP Server yang (kebetulan) sama dengan nama pool/bridge yang dibuang tetap boleh dipakai.
+  test('routerDesired.dhcpServers bernama sama dengan pool yang dibuang -> TIDAK ditolak', () => {
+    const settings = {
+      ...DRAFT_SETTINGS,
+      routerDesired: {
+        ...DRAFT_ROUTER_DESIRED,
+        dhcpServers: [{ name: 'pool1', bridge: 'bridge1', poolLabel: 'all', leaseTime: '1m' }],
+      },
+    };
+    const files = healthy();
+    files[0] = settingsFile(JSON.stringify(settings));
+    const found = validateDraft(files, [FIRMWARE]).filter(
+      (i) => i.code === 'ROUTER_DESIRED_DISCARDED_NAME',
+    );
+    expect(found).toHaveLength(0);
+  });
+
+  test('router.ip tidak ada di routerDesired.addresses -> ROUTER_IP_NOT_IN_ADDRESSES', () => {
+    // Kasus paling sering: addresses masih kosong (draf baru naik dari skema 2, belum diisi).
+    const files = healthy();
+    files[0] = settingsFile(JSON.stringify(VALID_SETTINGS));
+    const emptyAddresses = validateDraft(files, [FIRMWARE]).filter(
+      (i) => i.code === 'ROUTER_IP_NOT_IN_ADDRESSES',
+    );
+    expect(emptyAddresses).toHaveLength(1);
+    expect(emptyAddresses[0]?.severity).toBe('error');
+    expect(emptyAddresses[0]?.path).toBe(SETTINGS_PATH);
+
+    // addresses terisi tapi tak satu pun cocok dengan router.ip.
+    const mismatched = {
+      ...DRAFT_SETTINGS,
+      routerDesired: {
+        ...DRAFT_ROUTER_DESIRED,
+        addresses: [{ address: '10.0.0.9/24', bridge: 'bridge1' }],
+      },
+    };
+    files[0] = settingsFile(JSON.stringify(mismatched));
+    expect(
+      codes(validateDraft(files, [FIRMWARE])).filter((c) => c === 'ROUTER_IP_NOT_IN_ADDRESSES'),
+    ).toHaveLength(1);
+
+    // Cocok (tanpa prefix) -> tanpa temuan.
+    const matched = {
+      ...DRAFT_SETTINGS,
+      router: { ...DRAFT_SETTINGS.router, ip: '192.168.88.2' },
+      routerDesired: {
+        ...DRAFT_ROUTER_DESIRED,
+        addresses: [{ address: '192.168.88.2/24', bridge: 'bridge1' }],
+      },
+    };
+    files[0] = settingsFile(JSON.stringify(matched));
+    expect(codes(validateDraft(files, [FIRMWARE]))).not.toContain('ROUTER_IP_NOT_IN_ADDRESSES');
+  });
+
+  test('dua profil berbagi dstAddress NAT -> NAT_DST_ADDRESS_DUPLICATE pada profil kedua', () => {
+    const settings = structuredClone(DRAFT_SETTINGS) as Record<string, unknown>;
+    const profiles = settings.profiles as Record<string, unknown>[];
+    profiles[0] = {
+      ...profiles[0],
+      nat: { srcNat: null, dstNat: { dstAddress: '192.168.88.50', toAddresses: '10.0.0.5' } },
+    };
+    profiles[1] = {
+      ...profiles[1],
+      nat: { srcNat: null, dstNat: { dstAddress: '192.168.88.50', toAddresses: '10.0.0.6' } },
+    };
+    const files = healthy();
+    files[0] = settingsFile(JSON.stringify(settings));
+    const found = validateDraft(files, [FIRMWARE]).filter(
+      (i) => i.code === 'NAT_DST_ADDRESS_DUPLICATE',
+    );
+    expect(found).toHaveLength(1);
+    expect(found[0]?.severity).toBe('error');
+    expect(found[0]?.path).toBe(SETTINGS_PATH);
+    expect(found[0]?.message).toContain('192.168.88.50');
+    expect(found[0]?.message).toContain(UBIQUITI_ID);
+  });
+
+  test('srcNat.dstAddress dan dstNat.dstAddress sama pada profil yang SAMA tidak dianggap duplikat', () => {
+    const settings = structuredClone(DRAFT_SETTINGS) as Record<string, unknown>;
+    const profiles = settings.profiles as Record<string, unknown>[];
+    profiles[0] = {
+      ...profiles[0],
+      nat: {
+        srcNat: { dstAddress: '192.168.88.50', outInterface: 'bridge1', toAddresses: '10.0.0.5' },
+        dstNat: { dstAddress: '192.168.88.50', toAddresses: '10.0.0.5' },
+      },
+    };
+    const files = healthy();
+    files[0] = settingsFile(JSON.stringify(settings));
+    expect(codes(validateDraft(files, [FIRMWARE]))).not.toContain('NAT_DST_ADDRESS_DUPLICATE');
+  });
+
+  test('addresses[].bridge atau dhcpServers[].bridge merujuk bridge yang tak ada -> ROUTER_DESIRED_BRIDGE_UNKNOWN', () => {
+    const settings = {
+      ...DRAFT_SETTINGS,
+      router: { ...DRAFT_SETTINGS.router, ip: '192.168.88.1' },
+      routerDesired: {
+        bridges: [{ name: 'BridgeAll' }],
+        addresses: [{ address: '192.168.88.1/24', bridge: 'BridgeTypo' }],
+        dhcpServers: [{ name: 'dhcp1', bridge: 'BridgeLain', poolLabel: 'all', leaseTime: '1m' }],
+        dhcpNetworks: [],
+      },
+    };
+    const files = healthy();
+    files[0] = settingsFile(JSON.stringify(settings));
+    const found = validateDraft(files, [FIRMWARE]).filter(
+      (i) => i.code === 'ROUTER_DESIRED_BRIDGE_UNKNOWN',
+    );
+    expect(found).toHaveLength(2);
+    expect(found.every((i) => i.severity === 'error')).toBe(true);
+    expect(found.every((i) => i.path === SETTINGS_PATH)).toBe(true);
+    const messages = found.map((i) => i.message).join(' ');
+    expect(messages).toContain('BridgeTypo');
+    expect(messages).toContain('BridgeLain');
   });
 });
 

@@ -1,10 +1,15 @@
 import type { ClFileDetailDto, ClFileDto } from '@shared/contract';
-import { type ClSettings, parseSettingsFile } from '@shared/countrylock-bundle';
+import {
+  type ClSettings,
+  dhcpServerPoolRanges,
+  parseSettingsFile,
+} from '@shared/countrylock-bundle';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 import { ApiError } from '@/lib/api/api-error';
 import { installIntersectionObserver } from '@/test/intersection-observer';
+import { pickSelect } from '@/test/link-field';
 import { renderInRouter } from '@/test/render-in-router';
 
 const apiMock = vi.hoisted(() => vi.fn());
@@ -21,14 +26,16 @@ const MODE = {
   connectVia: 'Server',
   interfaceBridge: 'BridgeAll',
 } as const;
+const NO_NAT = { srcNat: null, dstNat: null } as const;
 const SETTINGS: ClSettings = {
-  schema: 2,
+  schema: 3,
   router: {
     ip: '192.168.88.2',
     username: 'admin',
     password: 'rahasia-polos',
     interfaceBridge: 'BridgeAll',
   },
+  routerDesired: { bridges: [], addresses: [], dhcpServers: [], dhcpNetworks: [] },
   network: { computerIp: '192.168.88.3', prefixLength: 24 },
   profiles: [
     {
@@ -38,6 +45,7 @@ const SETTINGS: ClSettings = {
       password: '',
       web: 'http://{ip}/',
       modes: { single: { ...MODE, ip: '192.168.88.1' }, multi: MODE },
+      nat: NO_NAT,
     },
     {
       brandId: 'b-ubiquiti',
@@ -46,6 +54,7 @@ const SETTINGS: ClSettings = {
       password: 'ubnt',
       web: 'https://{ip}/',
       modes: { single: { ...MODE, ip: '192.168.88.50', connectVia: 'Target' }, multi: MODE },
+      nat: NO_NAT,
     },
   ],
 };
@@ -135,7 +144,7 @@ describe('SettingsForm', () => {
     if (parsed.ok) {
       expect(parsed.settings.router.ip).toBe('192.168.88.9');
       expect(parsed.settings.router.password).toBe('rahasia-polos');
-      expect(parsed.settings.schema).toBe(2);
+      expect(parsed.settings.schema).toBe(3);
       expect(parsed.settings.profiles[1]?.modes.single.ip).toBe('192.168.88.50');
     }
     expect(sent?.text.endsWith('\n')).toBe(true);
@@ -236,7 +245,7 @@ describe('SettingsForm', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Simpan' }));
     await waitFor(() => expect(saveCall()).toBeDefined());
     const parsed = parseSettingsFile(saveCall()?.text ?? '');
-    expect(parsed.ok && parsed.settings.schema).toBe(2);
+    expect(parsed.ok && parsed.settings.schema).toBe(3);
     expect(parsed.ok && parsed.settings.profiles).toEqual([]);
     expect(saveCall()).toMatchObject({ baseSeq: 2 });
   });
@@ -278,5 +287,174 @@ describe('SettingsForm', () => {
     await form();
     expect(await screen.findByText(/settings\.json di server tidak dapat dibaca/)).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Simpan' })).toBeNull();
+  });
+
+  describe('Konfigurasi Router', () => {
+    test('menambah bridge dari settings.json skema 2 lama, lalu Simpan menulis routerDesired dan schema 3', async () => {
+      // settings.json skema 2 lama: tanpa `routerDesired` di root dan tanpa `nat` per profil; `readServerSettings`
+      // membacanya langsung sebagai `kind: 'ok'` (bukan 'legacy') dengan default kosong lewat `parseRouterDesired`.
+      const schema2 = {
+        schema: 2,
+        router: SETTINGS.router,
+        network: SETTINGS.network,
+        profiles: SETTINGS.profiles.map(({ nat, ...rest }) => rest),
+      };
+      detail = { ...detail, text: JSON.stringify(schema2) };
+      await form();
+      expect(screen.queryByText(/Pengaturan masih skema lama/)).toBeNull();
+      await userEvent.click(await screen.findByRole('button', { name: 'Tambah bridge' }));
+      const bridgeName = (await screen.findByLabelText('Nama bridge 1')) as HTMLInputElement;
+      await userEvent.type(bridgeName, 'BridgeBaru');
+      await userEvent.click(screen.getByRole('button', { name: 'Simpan' }));
+      await waitFor(() => expect(saveCall()).toBeDefined());
+      const parsed = parseSettingsFile(saveCall()?.text ?? '');
+      expect(parsed.ok).toBe(true);
+      if (parsed.ok) {
+        expect(parsed.settings.schema).toBe(3);
+        expect(parsed.settings.routerDesired.bridges).toEqual([{ name: 'BridgeBaru' }]);
+      }
+    });
+
+    test('menambah alamat IP: pilihan bridge berasal dari daftar bridge di form state', async () => {
+      await form();
+      await userEvent.click(await screen.findByRole('button', { name: 'Tambah bridge' }));
+      await userEvent.type(await screen.findByLabelText('Nama bridge 1'), 'BridgeAll');
+      await userEvent.click(screen.getByRole('button', { name: 'Tambah alamat IP' }));
+      await userEvent.type(await screen.findByLabelText('Alamat 1'), '192.168.88.2/24');
+      await pickSelect(screen, 'Bridge alamat 1', 'BridgeAll');
+      await userEvent.click(screen.getByRole('button', { name: 'Simpan' }));
+      await waitFor(() => expect(saveCall()).toBeDefined());
+      const parsed = parseSettingsFile(saveCall()?.text ?? '');
+      expect(parsed.ok).toBe(true);
+      if (parsed.ok) {
+        expect(parsed.settings.routerDesired.addresses).toEqual([
+          { address: '192.168.88.2/24', bridge: 'BridgeAll' },
+        ]);
+      }
+    });
+
+    test('DHCP Server poolLabel "all": IP Pool dihitung read-only dari alamat dan DHCP Network yang cocok', async () => {
+      await form();
+      await userEvent.click(await screen.findByRole('button', { name: 'Tambah bridge' }));
+      await userEvent.type(await screen.findByLabelText('Nama bridge 1'), 'BridgeAll');
+      await userEvent.click(screen.getByRole('button', { name: 'Tambah alamat IP' }));
+      await userEvent.type(await screen.findByLabelText('Alamat 1'), '192.168.88.2/24');
+      await pickSelect(screen, 'Bridge alamat 1', 'BridgeAll');
+      await userEvent.click(screen.getByRole('button', { name: 'Tambah DHCP Server' }));
+      await userEvent.type(await screen.findByLabelText('Nama DHCP Server 1'), 'dhcp1');
+      await pickSelect(screen, 'Bridge DHCP Server 1', 'BridgeAll');
+      await userEvent.type(screen.getByLabelText('Lease time DHCP Server 1'), '1m');
+      // Tanpa DHCP Network yang cocok: pratinjau menampilkan "—".
+      expect(screen.getByText('IP Pool: —')).toBeInTheDocument();
+      await userEvent.click(screen.getByRole('button', { name: 'Tambah DHCP Network' }));
+      await userEvent.type(await screen.findByLabelText('Subnet 1'), '192.168.88.0/24');
+      await userEvent.type(screen.getByLabelText('Gateway 1'), '192.168.88.1');
+      const expected = dhcpServerPoolRanges(
+        {
+          routerDesired: {
+            bridges: [{ name: 'BridgeAll' }],
+            addresses: [{ address: '192.168.88.2/24', bridge: 'BridgeAll' }],
+            dhcpServers: [],
+            dhcpNetworks: [{ network: '192.168.88.0/24', gateway: '192.168.88.1' }],
+          },
+          network: SETTINGS.network,
+        },
+        { name: 'dhcp1', bridge: 'BridgeAll', poolLabel: 'all', leaseTime: '1m' },
+      );
+      expect(screen.getByText(`IP Pool: ${expected}`)).toBeInTheDocument();
+      await userEvent.click(screen.getByRole('button', { name: 'Simpan' }));
+      await waitFor(() => expect(saveCall()).toBeDefined());
+      const parsed = parseSettingsFile(saveCall()?.text ?? '');
+      expect(parsed.ok).toBe(true);
+      if (parsed.ok) {
+        expect(parsed.settings.routerDesired.dhcpServers).toEqual([
+          { name: 'dhcp1', bridge: 'BridgeAll', poolLabel: 'all', leaseTime: '1m' },
+        ]);
+      }
+    });
+
+    test('DHCP Server poolLabel "mikrotik-only": field Alamat IP terkunci menggantikan pratinjau IP Pool', async () => {
+      await form();
+      await userEvent.click(await screen.findByRole('button', { name: 'Tambah bridge' }));
+      await userEvent.type(await screen.findByLabelText('Nama bridge 1'), 'BridgeAll');
+      await userEvent.click(screen.getByRole('button', { name: 'Tambah DHCP Server' }));
+      await userEvent.type(await screen.findByLabelText('Nama DHCP Server 1'), 'dhcp1');
+      await pickSelect(screen, 'Bridge DHCP Server 1', 'BridgeAll');
+      await userEvent.type(screen.getByLabelText('Lease time DHCP Server 1'), '1m');
+      expect(screen.getByText('IP Pool: —')).toBeInTheDocument();
+      await pickSelect(screen, 'Label pool DHCP Server 1', 'Khusus Mikrotik');
+      expect(screen.queryByText(/IP Pool:/)).toBeNull();
+      await userEvent.type(await screen.findByLabelText('Alamat IP terkunci 1'), '192.168.88.1');
+      await userEvent.click(screen.getByRole('button', { name: 'Simpan' }));
+      await waitFor(() => expect(saveCall()).toBeDefined());
+      const parsed = parseSettingsFile(saveCall()?.text ?? '');
+      expect(parsed.ok).toBe(true);
+      if (parsed.ok) {
+        expect(parsed.settings.routerDesired.dhcpServers).toEqual([
+          {
+            name: 'dhcp1',
+            bridge: 'BridgeAll',
+            poolLabel: 'mikrotik-only',
+            leaseTime: '1m',
+            lockedAddress: '192.168.88.1',
+          },
+        ]);
+      }
+    });
+
+    test('beralih poolLabel dari "mikrotik-only" ke "all" membuang lockedAddress dan menampilkan pratinjau IP Pool lagi', async () => {
+      await form();
+      await userEvent.click(await screen.findByRole('button', { name: 'Tambah bridge' }));
+      await userEvent.type(await screen.findByLabelText('Nama bridge 1'), 'BridgeAll');
+      await userEvent.click(screen.getByRole('button', { name: 'Tambah DHCP Server' }));
+      await userEvent.type(await screen.findByLabelText('Nama DHCP Server 1'), 'dhcp1');
+      await pickSelect(screen, 'Bridge DHCP Server 1', 'BridgeAll');
+      await userEvent.type(screen.getByLabelText('Lease time DHCP Server 1'), '1m');
+      await pickSelect(screen, 'Label pool DHCP Server 1', 'Khusus Mikrotik');
+      await userEvent.type(await screen.findByLabelText('Alamat IP terkunci 1'), '192.168.88.1');
+      // Beralih kembali ke "Semua": lockedAddress dibuang dan pratinjau IP Pool muncul lagi.
+      await pickSelect(screen, 'Label pool DHCP Server 1', 'Semua');
+      expect(screen.queryByLabelText('Alamat IP terkunci 1')).toBeNull();
+      expect(screen.getByText('IP Pool: —')).toBeInTheDocument();
+      await userEvent.click(screen.getByRole('button', { name: 'Simpan' }));
+      await waitFor(() => expect(saveCall()).toBeDefined());
+      const parsed = parseSettingsFile(saveCall()?.text ?? '');
+      expect(parsed.ok).toBe(true);
+      if (parsed.ok) {
+        expect(parsed.settings.routerDesired.dhcpServers[0]).toEqual({
+          name: 'dhcp1',
+          bridge: 'BridgeAll',
+          poolLabel: 'all',
+          leaseTime: '1m',
+        });
+      }
+    });
+
+    test('bridge yatim (dihapus/diganti nama) tetap tampil dengan penanda, bukan kosong', async () => {
+      // Simulasikan data lama: alamat IP merujuk bridge yang sudah tidak ada di daftar Bridge saat ini.
+      const withOrphan = {
+        ...SETTINGS,
+        routerDesired: {
+          bridges: [{ name: 'BridgeBaru' }],
+          addresses: [{ address: '192.168.88.2/24', bridge: 'BridgeLama' }],
+          dhcpServers: [{ name: 'dhcp1', bridge: 'BridgeLama', poolLabel: 'all', leaseTime: '1m' }],
+          dhcpNetworks: [],
+        },
+      };
+      detail = { ...detail, text: JSON.stringify(withOrphan) };
+      await form();
+      const addressBridge = (await screen.findByLabelText('Bridge alamat 1')) as HTMLInputElement;
+      expect(addressBridge.value).toBe('BridgeLama (tidak ada di daftar bridge)');
+      const dhcpBridge = (await screen.findByLabelText('Bridge DHCP Server 1')) as HTMLInputElement;
+      expect(dhcpBridge.value).toBe('BridgeLama (tidak ada di daftar bridge)');
+    });
+
+    test('menghapus baris bridge membuangnya dari daftar', async () => {
+      await form();
+      await userEvent.click(await screen.findByRole('button', { name: 'Tambah bridge' }));
+      await userEvent.type(await screen.findByLabelText('Nama bridge 1'), 'Sementara');
+      await userEvent.click(screen.getByRole('button', { name: 'Hapus bridge 1' }));
+      expect(screen.queryByLabelText('Nama bridge 1')).toBeNull();
+    });
   });
 });

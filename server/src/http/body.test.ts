@@ -45,6 +45,9 @@ const importProfile = (brandId: string, driver: 'mikrotik' | 'ubiquiti') => ({
   password: 'p'.repeat(60),
   web: `http://${'w'.repeat(100)}/{ip}`,
   modes: { single: importMode('192.168.1.20'), multi: importMode('') },
+  // Field NAT (dstAddress/outInterface/toAddresses) belum punya batas panjang khusus (`shared/countrylock-bundle.ts`);
+  // default kosong di sini bukan klaim "ini muatan terbesar yang mungkin", sekadar memenuhi tipe.
+  nat: { srcNat: null, dstNat: null },
 });
 
 const longList = <T>(count: number, make: (index: number) => T): T[] =>
@@ -152,13 +155,14 @@ const WORST: Inputs = {
   // JSON per karakter). Muatan lebih besar ditolak VALIDATION oleh validator, bukan 413, sehingga klien memecah impor.
   'clImport.run': {
     settings: {
-      schema: 2,
+      schema: 3,
       router: {
         ip: '10.0.0.1',
         username: 'admin',
         password: 'p'.repeat(200),
         interfaceBridge: 'b',
       },
+      routerDesired: { bridges: [], addresses: [], dhcpServers: [], dhcpNetworks: [] },
       network: { computerIp: '10.0.0.5', prefixLength: 24 },
       profiles: [
         importProfile('a'.repeat(100), 'mikrotik'),

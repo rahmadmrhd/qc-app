@@ -78,7 +78,7 @@ describe('createBundleSession', () => {
     const bundle = session().ensure();
     expect(bundle.number).toBe(1);
     expect(bundle.manifest).toEqual(manifest);
-    expect(bundle.settings.schema).toBe(2);
+    expect(bundle.settings.schema).toBe(3);
     expect(bundle.settings.profiles.map((p) => p.driver)).toEqual(['mikrotik', 'ubiquiti']);
     expect(bundle.firmwares).toEqual(manifest.firmwares);
     expect(bundle.scripts.get(MIKROTIK_SCRIPT_PATH)).toBe(text);

@@ -81,9 +81,19 @@ export function createElectronDeviceView(win: BrowserWindow, host: string): Devi
       await ready;
       await contents.loadURL(url);
     },
-    reload: () => contents.reload(),
-    setBounds: (rect) => view.setBounds(rect),
-    setVisible: (visible) => view.setVisible(visible),
+    // Dijaga `contents.isDestroyed()`: jendela utama dapat hancur (menutup aplikasi) sebelum `destroyView` (host.ts)
+    // selesai memanggil urutan setVisible->destroy-nya; memanggil method native pada tampilan yang sudah hancur
+    // melempar "Object has been destroyed" (bug nyata dilaporkan pemilik produk 2026-12-10, muncul lagi karena
+    // penjaga semula hanya menutupi `focusMain`, bukan panggilan ke `view` sendiri).
+    reload: () => {
+      if (!contents.isDestroyed()) contents.reload();
+    },
+    setBounds: (rect) => {
+      if (!contents.isDestroyed()) view.setBounds(rect);
+    },
+    setVisible: (visible) => {
+      if (!contents.isDestroyed()) view.setVisible(visible);
+    },
     destroy: async () => {
       try {
         win.contentView.removeChildView(view);

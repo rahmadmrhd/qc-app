@@ -1,6 +1,7 @@
 import {
   type ClDriver,
   type ClMode,
+  type ClNat,
   type ClProfile,
   countryLockBrandOf,
   SETTINGS_PATH,
@@ -14,6 +15,8 @@ import { PageContent } from '@/components/page/page-container';
 import { Select } from '@/components/select';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
+import { Label } from '@/components/ui/label';
 import { useStackNavigation } from '@/hooks/use-stack-navigation';
 import { describeError } from '@/lib/api/describe-error';
 import { isStaleSaveError } from '@/modules/sticker/lib/stale';
@@ -176,6 +179,35 @@ function ProfileForm({
     setDraft((current) => ({
       ...current,
       modes: { ...current.modes, [key]: { ...current.modes[key], ...change } },
+    }));
+  const natEnabled = draft.nat.srcNat !== null || draft.nat.dstNat !== null;
+  const toggleNat = (enabled: boolean) =>
+    patch({
+      nat: enabled
+        ? {
+            srcNat: draft.nat.srcNat ?? { dstAddress: '', outInterface: '', toAddresses: '' },
+            dstNat: draft.nat.dstNat ?? { dstAddress: '', toAddresses: '' },
+          }
+        : { srcNat: null, dstNat: null },
+    });
+  const patchSrcNat = (change: Partial<NonNullable<ClNat['srcNat']>>) =>
+    setDraft((current) => ({
+      ...current,
+      nat: {
+        ...current.nat,
+        srcNat: {
+          ...(current.nat.srcNat ?? { dstAddress: '', outInterface: '', toAddresses: '' }),
+          ...change,
+        },
+      },
+    }));
+  const patchDstNat = (change: Partial<NonNullable<ClNat['dstNat']>>) =>
+    setDraft((current) => ({
+      ...current,
+      nat: {
+        ...current.nat,
+        dstNat: { ...(current.nat.dstNat ?? { dstAddress: '', toAddresses: '' }), ...change },
+      },
     }));
 
   const submit = () => {
@@ -350,6 +382,56 @@ function ProfileForm({
           </FormSection>
           {modeFields('single')}
           {modeFields('multi')}
+          <FormSection title="NAT" columns={1}>
+            <div className="flex items-center gap-2">
+              <Checkbox
+                id="cl-profile-nat-enabled"
+                checked={natEnabled}
+                onCheckedChange={(next) => toggleNat(next === true)}
+              />
+              <Label htmlFor="cl-profile-nat-enabled" className="font-normal">
+                Profil ini perlu NAT
+              </Label>
+            </div>
+            {natEnabled ? (
+              <div className="space-y-6">
+                <FormSection title="Src-NAT">
+                  <TextField
+                    id="cl-profile-nat-src-dst"
+                    label="Dst Address (src-nat)"
+                    value={draft.nat.srcNat?.dstAddress ?? ''}
+                    onChange={(dstAddress) => patchSrcNat({ dstAddress })}
+                  />
+                  <TextField
+                    id="cl-profile-nat-src-out"
+                    label="Out Interface (src-nat)"
+                    value={draft.nat.srcNat?.outInterface ?? ''}
+                    onChange={(outInterface) => patchSrcNat({ outInterface })}
+                  />
+                  <TextField
+                    id="cl-profile-nat-src-to"
+                    label="To Addresses (src-nat)"
+                    value={draft.nat.srcNat?.toAddresses ?? ''}
+                    onChange={(toAddresses) => patchSrcNat({ toAddresses })}
+                  />
+                </FormSection>
+                <FormSection title="Dst-NAT">
+                  <TextField
+                    id="cl-profile-nat-dst-dst"
+                    label="Dst Address (dst-nat)"
+                    value={draft.nat.dstNat?.dstAddress ?? ''}
+                    onChange={(dstAddress) => patchDstNat({ dstAddress })}
+                  />
+                  <TextField
+                    id="cl-profile-nat-dst-to"
+                    label="To Addresses (dst-nat)"
+                    value={draft.nat.dstNat?.toAddresses ?? ''}
+                    onChange={(toAddresses) => patchDstNat({ toAddresses })}
+                  />
+                </FormSection>
+              </div>
+            ) : null}
+          </FormSection>
         </form>
       </FormPage>
       <StaleSettingsDialog open={stale} onOpenChange={setStale} onReload={() => void onReload()} />

@@ -146,6 +146,9 @@ function defaultBrand(brand: ClDriver, config: CountryLockConfig): ProfileBody {
     connectVia: 'Target' as const,
     interfaceBridge: bridge,
   };
+  // config.QC lama tak memuat data NAT; skema 3 mewajibkan field itu, jadi default kosong (belum ada NAT yang
+  // dikenal dari sumber impor ini, bukan keputusan desain).
+  const nat: ProfileBody['nat'] = { srcNat: null, dstNat: null };
   return brand === 'mikrotik'
     ? {
         driver: 'mikrotik',
@@ -153,6 +156,7 @@ function defaultBrand(brand: ClDriver, config: CountryLockConfig): ProfileBody {
         password: '',
         web: 'http://{ip}/',
         modes: { single: mode, multi: mode },
+        nat,
       }
     : {
         driver: 'ubiquiti',
@@ -160,6 +164,7 @@ function defaultBrand(brand: ClDriver, config: CountryLockConfig): ProfileBody {
         password: 'ubnt',
         web: 'https://{ip}/',
         modes: { single: mode, multi: mode },
+        nat,
       };
 }
 
@@ -183,6 +188,9 @@ function mapBrand(driver: ClDriver, brand: BrandConfig): ProfileBody {
         interfaceBridge: brand.multi.interfaceBridge,
       },
     },
+    // config.QC lama tak memuat data NAT; skema 3 mewajibkan field itu, jadi default kosong (bukan keputusan
+    // desain, sekadar "belum ada NAT yang dikenal dari sumber impor ini").
+    nat: { srcNat: null, dstNat: null },
   };
 }
 
@@ -395,13 +403,16 @@ export function parseLegacyConfig(
 
   const routerIp = config.server.ip;
   const settings: LegacyImportRequest['settings'] = {
-    schema: 2,
+    schema: 3,
     router: {
       ip: routerIp,
       username: config.server.username,
       password: config.server.password,
       interfaceBridge: config.server.interfaceBridge || FALLBACK_BRIDGE,
     },
+    // config.QC lama tak memuat bridge/alamat/DHCP router; skema 3 mewajibkan field itu, jadi default kosong
+    // (bukan keputusan desain, sekadar "belum ada data yang dikenal dari sumber impor ini").
+    routerDesired: { bridges: [], addresses: [], dhcpServers: [], dhcpNetworks: [] },
     // Selalu dua profil (satu per driver); driver yang tak ada di config.QC memakai nilai bawaan.
     profiles: DRIVERS.map((driver) => ({
       brandId: brandIds[driver],

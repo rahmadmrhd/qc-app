@@ -147,6 +147,53 @@ describe('ProfileFormPage', () => {
     ]);
   });
 
+  test('profil baru tanpa NAT dicentang: nat tetap null untuk srcNat dan dstNat', async () => {
+    server.state.text = JSON.stringify({ ...profileSettings(), profiles: [] });
+    const { router } = await openAdd();
+    await pickLink(screen, 'Merk', 'Mikrotik');
+    await waitFor(() => expect(field('Username').value).toBe('admin'));
+    expect(screen.getByRole('checkbox', { name: 'Profil ini perlu NAT' })).not.toBeChecked();
+    expect(screen.queryByLabelText('Dst Address (src-nat)')).toBeNull();
+    await save();
+    await waitFor(() =>
+      expect(router.state.location.pathname).toBe('/countrylock/profiles/b-mikrotik'),
+    );
+    expect(server.savedSettings().profiles[0]?.nat).toEqual({ srcNat: null, dstNat: null });
+  });
+
+  test('mencentang "Profil ini perlu NAT" dan mengisi field src/dst-nat menambah nat ke payload', async () => {
+    await openEdit('b-ruijie');
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Profil ini perlu NAT' }));
+    await userEvent.type(field('Dst Address (src-nat)'), '192.168.88.10');
+    await userEvent.type(field('Out Interface (src-nat)'), 'bridge1');
+    await userEvent.type(field('To Addresses (src-nat)'), '192.168.1.10');
+    await userEvent.type(field('Dst Address (dst-nat)'), '192.168.88.11');
+    await userEvent.type(field('To Addresses (dst-nat)'), '192.168.1.11');
+    await save();
+    await waitFor(() => expect(server.state.saves).toHaveLength(1));
+    expect(server.savedSettings().profiles[1]?.nat).toEqual({
+      srcNat: { dstAddress: '192.168.88.10', outInterface: 'bridge1', toAddresses: '192.168.1.10' },
+      dstNat: { dstAddress: '192.168.88.11', toAddresses: '192.168.1.11' },
+    });
+  });
+
+  test('menghapus centang NAT setelah mengisi field mengirim null kembali untuk srcNat dan dstNat', async () => {
+    await openEdit('b-ruijie');
+    const checkbox = screen.getByRole('checkbox', { name: 'Profil ini perlu NAT' });
+    await userEvent.click(checkbox);
+    await userEvent.type(field('Dst Address (src-nat)'), '192.168.88.10');
+    await userEvent.type(field('Dst Address (dst-nat)'), '192.168.88.11');
+    await userEvent.click(checkbox);
+    expect(screen.queryByLabelText('Dst Address (src-nat)')).toBeNull();
+    expect(screen.queryByLabelText('Dst Address (dst-nat)')).toBeNull();
+    // Mengubah field lain agar form tetap "dirty" (centang saja kembali ke keadaan semula = sama dengan initial).
+    await retype('Username', 'punyaku');
+    await save();
+    await waitFor(() => expect(server.state.saves).toHaveLength(1));
+    expect(server.savedSettings().profiles[1]?.nat).toEqual({ srcNat: null, dstNat: null });
+    expect(server.savedSettings().profiles[1]?.username).toBe('punyaku');
+  });
+
   test('admin lain menyimpan lebih dulu: simpan ditolak, isian tetap, dan tidak ada simpan ulang otomatis', async () => {
     const { queryClient } = await openEdit('b-ruijie');
     await retype('Username', 'punyaku');

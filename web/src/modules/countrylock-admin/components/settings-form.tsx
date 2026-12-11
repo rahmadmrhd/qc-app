@@ -15,6 +15,7 @@ import { missingBrandIds, saveRefusalText, settingsText } from '../lib/profiles'
 import { readServerSettings } from '../lib/server-settings';
 import { useBrandNames } from '../lib/use-brand-names';
 import { fileQueryOptions, filesQueryOptions, useSaveFile } from '../queries';
+import { RouterDesiredFields } from './router-desired-fields';
 import { StaleSettingsDialog } from './stale-settings-dialog';
 import { TextField } from './text-field';
 
@@ -238,6 +239,13 @@ export function SettingsForm({ onCancel, onDone }: SettingsFormProps) {
           value={values.prefix}
           placeholder="24"
           onChange={(value) => setValues({ ...values, prefix: value })}
+        />
+      </FormSection>
+      <FormSection title="Konfigurasi Router" columns={1}>
+        <RouterDesiredFields
+          value={settings.routerDesired}
+          network={settings.network}
+          onChange={(routerDesired) => patch((draft) => ({ ...draft, routerDesired }))}
         />
       </FormSection>
     </div>

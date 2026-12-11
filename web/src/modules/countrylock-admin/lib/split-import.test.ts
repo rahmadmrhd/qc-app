@@ -2,7 +2,7 @@ import type { ImportClInput, ImportClResult } from '@shared/contract';
 import { describe, expect, test } from 'vitest';
 import { mergeImportResults, splitImport } from './split-import';
 
-const SETTINGS = { schema: 2 } as ImportClInput['settings'];
+const SETTINGS = { schema: 3 } as ImportClInput['settings'];
 
 function script(index: number, size = 10): ImportClInput['scripts'][number] {
   return { path: `M/s${index}.txt`, text: 'x'.repeat(size), brandId: 'b-mikrotik' };

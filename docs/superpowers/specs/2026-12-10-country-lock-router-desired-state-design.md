@@ -11,7 +11,7 @@ Server menjadi sumber tunggal untuk konfigurasi router jump (spek induk §1), te
 **Tujuan**
 - G1. `ClSettings` bertambah bagian baru `routerDesired` (nama bisa diubah builder) memuat SEMUA bagian §5.6 yang BELUM ada di `router`/`ClProfile` saat ini: daftar bridge yang harus ada, IP Address per bridge, IP Pool (dihitung otomatis), DHCP Server dan Network per mode, NAT per profil, serta nilai tetap (DNS, connection tracking, IP/IPv6 settings, waktu/NTP).
 - G2. Field yang SUDAH ada (`router.interfaceBridge`, `ClMode.interfaceBridge`, `ClMode.ip`, `ClMode.ipServer`, `ClMode.connectVia`) TIDAK diduplikasi; `routerDesired` hanya menambah yang belum ada.
-- G3. IP Pool dihitung OTOMATIS dari subnet dikurangi semua alamat router dan IP komputer bundel (§5.6; builder TIDAK membuat field pool manual).
+- G3. IP Pool dihitung OTOMATIS dari subnet dikurangi semua alamat router dan IP komputer bundel (§5.6; builder TIDAK membuat field pool manual). **Koreksi 2026-12-11 (ditemukan saat implementasi Task 1, rencana `2026-12-10-country-lock-router-desired-state-langkah1.md`):** G3 ini HANYA berlaku untuk pool `poolLabel: 'all'`. Pool `poolLabel: 'mikrotik-only'` BUKAN hasil hitungan sama sekali — ia mengunci ke SATU alamat tetap (`ClDhcpServerDesired.lockedAddress`, field tambahan di luar sketsa §5.1 semula), sesuai spek induk §5.7 baris 157 ("terkunci"). Rumus "subnet dikurangi pengecualian" tidak berlaku untuknya.
 - G4. Admin form (satu bagian per form, pola halaman "Berkas"/"Firmware" Country Lock yang sudah ada) untuk menyunting `routerDesired`, dengan riwayat revisi gaya git yang sama dengan draf/bundel (`bundle-service.ts`).
 - G5. Validasi menolak bagian yang dikenal "dibuang" (§3) muncul lagi di draf baru, dengan pesan jelas kenapa.
 
@@ -32,7 +32,7 @@ Pemetaan baris `.rsc` nyata ke bagian §5.6 (nama objek APA ADANYA, builder TIDA
 |---|---|---|
 | Bridge | `BridgeAll`, `BridgeMikrotik`, `BridgeNet`, `UBNTSingle` (`port-cost-mode=short` semua) | `BridgeMikrotik`/`BridgeNet` = DIBUANG (§5.6 pemilik). `BridgeAll`/`UBNTSingle` = dipertahankan |
 | IP Address | `192.168.88.2/24`@`BridgeAll` (alamat router), `192.168.1.1/24`@`UBNTSingle`, `192.168.88.50/24`@`BridgeAll` (alias NAT) | Tiga alamat, bukan satu per bridge — `BridgeAll` punya DUA alamat |
-| IP Pool | `ALL` (`.1,.3-.49,.51-.254`, mengecualikan `.50`), `"MIKROTIK ONLY"` (`.1`), `pool1` (DIBUANG, `.3-.254`), `dhcp_pool3` (DIBUANG, `.99`) | `ALL` dan `"MIKROTIK ONLY"` dihitung otomatis (G3); builder memverifikasi rumus pengecualian cocok dengan kedua pool nyata ini |
+| IP Pool | `ALL` (`.1,.3-.49,.51-.254`, mengecualikan `.50`), `"MIKROTIK ONLY"` (`.1`), `pool1` (DIBUANG, `.3-.254`), `dhcp_pool3` (DIBUANG, `.99`) | `ALL` dihitung otomatis (G3); `"MIKROTIK ONLY"` adalah alamat TUNGGAL terkunci, BUKAN hasil hitungan — koreksi 2026-12-11, lihat catatan di bawah G3 |
 | DHCP Server dan Network | `dhcp1` (pool `ALL`, if `BridgeAll`, lease 1m), `dhcp2` (pool `"MIKROTIK ONLY"`, if `BridgeAll`, lease 5s, **saat ini `disabled=yes`** — runtime, bukan desired state per N2); network `192.168.88.0/24` gateway `192.168.88.2` | Nama objek (`dhcp1`/`dhcp2`) dan `disabled` ada di baris nyata tetapi `disabled` TIDAK masuk skema (N2) |
 | NAT | src-nat (`dst-address=192.168.1.20` out `UBNTSingle` to `192.168.1.1`), dst-nat (`dst-address=192.168.88.50` to `192.168.1.20`) | Keduanya untuk jalur Ubiquiti single; builder meninjau apakah NAT ini router-wide atau per-profil Ubiquiti (§5, K1) |
 | DNS, Connection Tracking, IP/IPv6 settings, Waktu/NTP | `set servers=1.1.1.1,1.0.0.1`; `set enabled=yes udp-timeout=10s`; `set max-neighbor-entries=8192` (IP dan IPv6), `disable-ipv6=yes`; `set time-zone-name=Asia/Jakarta`; `set mode=broadcast` (NTP) | "Pengaturan tetap" (§5.6) — lihat §5, K2 soal apakah ini field admin atau konstanta kode |
@@ -111,7 +111,7 @@ Bagian baru di halaman Pengaturan Country Lock yang sudah ada (bukan halaman ter
 
 ## 6. Pengujian
 
-- Murni: `computeIpPool` (paritas dengan `ALL`/`"MIKROTIK ONLY"` nyata, kasus tanpa pengecualian, kasus subnet penuh habis), `validateDraft` perluasan (menolak nama "dibuang", menerima `BridgeAll`/`UBNTSingle`), `parseSettings` skema 3 (baca skema 2 lama dengan `routerDesired` kosong/default, baca skema 3 penuh, tolak bentuk tak dikenal).
+- Murni: `computeIpPool` (paritas dengan `ALL` nyata; `"MIKROTIK ONLY"` BUKAN kasus `computeIpPool` — ditangani `dhcpServerPoolRanges`/`lockedAddress`, lihat koreksi G3 di atas), `validateDraft` perluasan (menolak nama "dibuang", menerima `BridgeAll`/`UBNTSingle`), `parseSettings` skema 3 (baca skema 2 lama dengan `routerDesired` kosong/default, baca skema 3 penuh, tolak bentuk tak dikenal).
 - Server: `bundle-service.test.ts` perluasan (draf dengan `routerDesired`+`nat` tersimpan dan terbaca lewat siklus draft→publish→activate yang sudah ada, hash berubah saat bagian baru berubah).
 - Web: form bagian baru (render, validasi, `LinkField` bridge, IP Pool read-only).
 
@@ -126,6 +126,8 @@ K1. **NAT per profil (Merk), bukan router-wide.** Disetujui pemilik produk 2026-
 K2. **DNS/Connection Tracking/IP settings/NTP sebagai konstanta kode, bukan field admin, untuk langkah 1 ini.** Pilihan perancang 2026-12-10 (pemilik dapat mengubah) — §5.6 sendiri menyebutnya "pengaturan tetap"; ditinjau ulang bila pemilik ingin menyunting nilai ini per router kelak.
 
 K3. **Objek di `.rsc` yang tak disebut §5.6** (VLAN, routing BGP/OSPF/BFD, SNMP, OVPN, hotspot, IPsec, SMB) **diabaikan sepenuhnya oleh sinkron** — tidak dibaca, tidak ditulis, tidak dilaporkan sebagai "dibuang". Pilihan perancang 2026-12-10 (pemilik dapat mengubah): ini bawaan pabrik/di luar lingkup Country Lock, dan melaporkannya sebagai "perubahan" di langkah 3 nanti hanya akan membingungkan operator.
+
+K4. **Tidak menaikkan `minApp`/`minClient` (`shared/api-versions.ts`) untuk kenaikan skema 2 → 3, dan tidak perlu catatan khusus pembatas rollback di `docs/ci-cd.md` untuk paket kerja ini.** Disetujui pemilik produk 2026-12-11 (review akhir rencana `2026-12-10-country-lock-router-desired-state-langkah1.md`). Alasan: di production belum ada data terkait bundel Country Lock sama sekali, jadi risiko downgrade image server ke versi sebelum paket ini (yang akan menolak `settings.json` skema 3) tidak nyata — tidak ada admin yang sudah menyimpan draf skema 3 yang bisa "hilang" saat rollback. Keputusan ini khusus untuk kondisi belum-ada-data production saat ini; bila kelak admin sudah menyimpan draf skema 3 di production sebelum rilis desktop baru terbit, pertimbangan ini perlu ditinjau ulang.
 
 ## 9. Diserahkan ke builder
 

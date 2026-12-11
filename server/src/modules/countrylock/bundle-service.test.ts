@@ -5,6 +5,7 @@ import { seedClFile } from '@server-test/countrylock-files';
 import {
   seedRawSettingsFile,
   settingsV1Json,
+  settingsV2,
   settingsV2Json,
 } from '@server-test/countrylock-settings';
 import { brandIdOf, seedBrand } from '@server-test/item-fixtures';
@@ -247,6 +248,125 @@ describe('publishClBundle', () => {
     expect(rejected.reason.code).toBe('CONFLICT');
     const numbers = (await listClBundles(env)).map((bundle) => bundle.number);
     expect(numbers).toEqual([2, 1]);
+  });
+});
+
+// computerHash TIDAK diperiksa di describe ini: settings.json sendiri adalah berkas area "komputer" (role
+// 'settings', `areaOfRole`), jadi sha256-nya ikut computerHash setiap kali ISI APA PUN di dalamnya berubah --
+// termasuk routerDesired/nat, bukan hanya field yang benar-benar dipakai komputer. Ini perilaku lama (sejak
+// commit 032002eb, jauh sebelum langkah 1 ini), bukan sesuatu yang dites di sini.
+describe('routerHash ikut routerDesired dan nat (spek 2026-12-10 langkah 1)', () => {
+  const PROFILES = [
+    { brandId: brandIdOf('Mikrotik'), driver: 'mikrotik' as const },
+    { brandId: brandIdOf('Ubiquiti'), driver: 'ubiquiti' as const },
+  ];
+
+  async function setupFiles(settings: unknown): Promise<void> {
+    await putText('settings.json', 'settings', JSON.stringify(settings));
+    await putText(
+      'mikrotik/AC.rsc',
+      'script',
+      ':put {ipTarget}\n/file print file=/temp/os/boot.cfg',
+    );
+    await putText('os/boot.cfg', 'router', 'config');
+    await putFirmware();
+  }
+
+  test('ubah routerDesired.bridges saja (field lain tetap): routerHash berubah', async () => {
+    const base = settingsV2(PROFILES);
+    await setupFiles(base);
+    const before = await clDraft(env);
+
+    const changed = {
+      ...base,
+      routerDesired: {
+        ...base.routerDesired,
+        bridges: [...base.routerDesired.bridges, { name: 'bridge2' }],
+      },
+    };
+    await putText('settings.json', 'settings', JSON.stringify(changed));
+    const after = await clDraft(env);
+
+    expect(after.routerHash).not.toBe(before.routerHash);
+  });
+
+  test('ubah nat salah satu profil saja: routerHash berubah', async () => {
+    const base = settingsV2(PROFILES);
+    await setupFiles(base);
+    const before = await clDraft(env);
+
+    const changed = {
+      ...base,
+      profiles: base.profiles.map((profile, index) =>
+        index === 0
+          ? {
+              ...profile,
+              nat: {
+                srcNat: {
+                  dstAddress: '192.168.88.1',
+                  outInterface: 'bridge1',
+                  toAddresses: '10.0.0.5',
+                },
+                dstNat: null,
+              },
+            }
+          : profile,
+      ),
+    };
+    await putText('settings.json', 'settings', JSON.stringify(changed));
+    const after = await clDraft(env);
+
+    expect(after.routerHash).not.toBe(before.routerHash);
+  });
+
+  test('urutan profil dibalik tanpa mengubah isinya: routerHash tetap sama (pengurutan brandId)', async () => {
+    const withDistinctNat = settingsV2(PROFILES).profiles.map((profile, index) => ({
+      ...profile,
+      nat:
+        index === 0
+          ? {
+              srcNat: {
+                dstAddress: '192.168.88.1',
+                outInterface: 'bridge1',
+                toAddresses: '10.0.0.5',
+              },
+              dstNat: null,
+            }
+          : { srcNat: null, dstNat: { dstAddress: '192.168.88.50', toAddresses: '10.0.0.6' } },
+    }));
+    const base = { ...settingsV2(PROFILES), profiles: withDistinctNat };
+    await setupFiles(base);
+    const before = await clDraft(env);
+
+    const reversed = { ...base, profiles: [...base.profiles].reverse() };
+    await putText('settings.json', 'settings', JSON.stringify(reversed));
+    const after = await clDraft(env);
+
+    expect(after.routerHash).toBe(before.routerHash);
+  });
+
+  // Spek induk §5.6 baris 83: "mengganti IP komputer mengubah hash" -- `network.computerIp` memengaruhi rentang
+  // pool `poolLabel: 'all'` lewat pengecualian di `dhcpServerPoolRanges` tanpa pernah muncul di `routerDesired`
+  // mentah itu sendiri, jadi routerHash wajib mencakup rentang pool TERSELESAIKAN, bukan cuma routerDesired mentah.
+  test('ubah HANYA network.computerIp (routerDesired mentah tetap): routerHash berubah lewat rentang pool terselesaikan', async () => {
+    const base = {
+      ...settingsV2(PROFILES),
+      routerDesired: {
+        ...settingsV2(PROFILES).routerDesired,
+        dhcpServers: [
+          { name: 'dhcp1', bridge: 'bridge1', poolLabel: 'all' as const, leaseTime: '1m' },
+        ],
+        dhcpNetworks: [{ network: '10.0.0.0/24', gateway: '10.0.0.1' }],
+      },
+    };
+    await setupFiles(base);
+    const before = await clDraft(env);
+
+    const changed = { ...base, network: { ...base.network, computerIp: '10.0.0.9' } };
+    await putText('settings.json', 'settings', JSON.stringify(changed));
+    const after = await clDraft(env);
+
+    expect(after.routerHash).not.toBe(before.routerHash);
   });
 });
 

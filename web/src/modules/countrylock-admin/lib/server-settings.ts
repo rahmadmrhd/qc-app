@@ -21,7 +21,15 @@ export function readServerSettings(text: string): ServerSettings {
     // Skema lama: router dan jaringan dipakai ulang, profil Merk dimulai kosong; tak ditulis sampai admin menekan Simpan.
     const network = readRouterNetwork(text);
     if (network !== null) {
-      return { kind: 'legacy', settings: { schema: 2, ...network, profiles: [] } };
+      return {
+        kind: 'legacy',
+        settings: {
+          schema: 3,
+          ...network,
+          routerDesired: { bridges: [], addresses: [], dhcpServers: [], dhcpNetworks: [] },
+          profiles: [],
+        },
+      };
     }
   }
   return { kind: 'bad', reason: parsed.error };
