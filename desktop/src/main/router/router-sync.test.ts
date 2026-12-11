@@ -15,7 +15,7 @@ afterEach(async () => {
 
 test('inventaris + probe sukses -> diff terhitung, marker dari hasil probe', async () => {
   const server = await startFakeRouterRest(() => undefined, {
-    bridges: [{ name: 'bridge1' }],
+    bridges: [{ '.id': '*1', name: 'bridge1' }],
     scripts: [
       {
         name: 'qc-state',
@@ -55,8 +55,19 @@ test('inventaris + probe sukses -> diff terhitung, marker dari hasil probe', asy
         key: 'bridge1',
         desired: { name: 'bridge1' },
         actual: { name: 'bridge1' },
+        actualId: '*1',
       },
     ]);
+    // Langkah 3 (K6/K7): `inventory` yang sudah dihitung `readRouterInventory` kini ikut dikembalikan, bukan
+    // dibuang -- dibutuhkan task berikutnya (pengawatan bridge) bersama `diff`.
+    expect(result.inventory).toEqual({
+      bridges: [{ id: '*1', name: 'bridge1', disabled: false }],
+      addresses: [],
+      pools: [],
+      dhcpServers: [],
+      dhcpNetworks: [],
+      nat: [],
+    });
   }
 });
 

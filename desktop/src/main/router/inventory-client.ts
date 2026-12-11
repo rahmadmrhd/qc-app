@@ -31,9 +31,11 @@ function asRecords(json: unknown): Record<string, unknown>[] {
 function mapBridges(json: unknown): RouterInventory['bridges'] {
   const out: RouterInventory['bridges'] = [];
   for (const entry of asRecords(json)) {
+    const id = str(entry['.id']);
     const name = str(entry.name);
-    if (name === null) continue;
-    out.push({ name });
+    if (id === null || name === null) continue;
+    const disabled = str(entry.disabled) === 'true';
+    out.push({ id, name, disabled });
   }
   return out;
 }
@@ -41,10 +43,13 @@ function mapBridges(json: unknown): RouterInventory['bridges'] {
 function mapAddresses(json: unknown): RouterInventory['addresses'] {
   const out: RouterInventory['addresses'] = [];
   for (const entry of asRecords(json)) {
+    const id = str(entry['.id']);
     const address = str(entry.address);
     const bridge = str(entry.interface);
-    if (address === null || bridge === null) continue;
-    out.push({ address, bridge });
+    if (id === null || address === null || bridge === null) continue;
+    const disabled = str(entry.disabled) === 'true';
+    const dynamic = str(entry.dynamic) === 'true';
+    out.push({ id, address, bridge, disabled, dynamic });
   }
   return out;
 }
@@ -52,10 +57,11 @@ function mapAddresses(json: unknown): RouterInventory['addresses'] {
 function mapPools(json: unknown): RouterInventory['pools'] {
   const out: RouterInventory['pools'] = [];
   for (const entry of asRecords(json)) {
+    const id = str(entry['.id']);
     const name = str(entry.name);
     const ranges = str(entry.ranges);
-    if (name === null || ranges === null) continue;
-    out.push({ name, ranges });
+    if (id === null || name === null || ranges === null) continue;
+    out.push({ id, name, ranges });
   }
   return out;
 }
@@ -63,12 +69,14 @@ function mapPools(json: unknown): RouterInventory['pools'] {
 function mapDhcpServers(json: unknown): RouterInventory['dhcpServers'] {
   const out: RouterInventory['dhcpServers'] = [];
   for (const entry of asRecords(json)) {
+    const id = str(entry['.id']);
     const name = str(entry.name);
     const bridge = str(entry.interface);
     const pool = str(entry['address-pool']);
     const leaseTime = str(entry['lease-time']);
-    if (name === null || bridge === null || pool === null || leaseTime === null) continue;
-    out.push({ name, bridge, pool, leaseTime });
+    if (id === null || name === null || bridge === null || pool === null || leaseTime === null)
+      continue;
+    out.push({ id, name, bridge, pool, leaseTime });
   }
   return out;
 }
@@ -76,10 +84,11 @@ function mapDhcpServers(json: unknown): RouterInventory['dhcpServers'] {
 function mapDhcpNetworks(json: unknown): RouterInventory['dhcpNetworks'] {
   const out: RouterInventory['dhcpNetworks'] = [];
   for (const entry of asRecords(json)) {
+    const id = str(entry['.id']);
     const network = str(entry.address);
     const gateway = str(entry.gateway);
-    if (network === null || gateway === null) continue;
-    out.push({ network, gateway });
+    if (id === null || network === null || gateway === null) continue;
+    out.push({ id, network, gateway });
   }
   return out;
 }
@@ -106,13 +115,15 @@ function mapNat(json: unknown): RouterInventory['nat'] {
   for (const entry of asRecords(json)) {
     const chain = entry.chain;
     if (chain !== 'srcnat' && chain !== 'dstnat') continue;
+    const id = str(entry['.id']);
     const dstAddress = str(entry['dst-address']);
     const toAddresses = str(entry['to-addresses']);
-    if (dstAddress === null || toAddresses === null) continue;
+    if (id === null || dstAddress === null || toAddresses === null) continue;
     const disabled = str(entry.disabled) === 'true';
     if (chain === 'srcnat') {
       const outInterface = str(entry['out-interface']);
       out.push({
+        id,
         kind: 'src-nat',
         dstAddress,
         toAddresses,
@@ -121,7 +132,7 @@ function mapNat(json: unknown): RouterInventory['nat'] {
       });
       continue;
     }
-    out.push({ kind: 'dst-nat', dstAddress, toAddresses, disabled });
+    out.push({ id, kind: 'dst-nat', dstAddress, toAddresses, disabled });
   }
   return out;
 }
