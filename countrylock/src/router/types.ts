@@ -84,3 +84,22 @@ export interface RouterStatus {
   /** Pemeriksaan ditunda karena inject atau Multi berjalan; tombol "Periksa lagi" tak berlaku. */
   paused: boolean;
 }
+
+/**
+ * Keadaan NYATA router jump hasil baca REST (langkah 2, baca-selisih): bridge, IP Address, IP Pool, DHCP
+ * Server/Network, dan NAT (hanya `srcnat`/`dstnat`, lihat `diffRouter`). Tipe murni (tanpa I/O); pembacanya
+ * `readRouterInventory` ada di `desktop/src/main/router/inventory-client.ts`.
+ */
+export interface RouterInventory {
+  bridges: { name: string }[];
+  addresses: { address: string; bridge: string }[];
+  pools: { name: string; ranges: string }[];
+  dhcpServers: { name: string; bridge: string; pool: string; leaseTime: string }[];
+  dhcpNetworks: { network: string; gateway: string }[];
+  nat: {
+    kind: 'src-nat' | 'dst-nat';
+    dstAddress: string;
+    outInterface?: string;
+    toAddresses: string;
+  }[];
+}
