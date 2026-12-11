@@ -57,7 +57,13 @@ export interface RouterDiff {
 /**
  * Bandingkan dua larik keyed sederhana (bridges/addresses/dhcpNetworks): `missing` (desired saja), `extra-discard`
  * (actual saja, `key` ada di `discardNames`), `extra-unknown` (actual saja, nama lain), `matches`/`differs` (ada di
- * kedua sisi, dibedakan `JSON.stringify` nilai).
+ * kedua sisi, dibedakan `JSON.stringify` nilai). Pemanggil WAJIB meneruskan `value` sebagai proyeksi EKSPLISIT
+ * (objek baru dengan urutan field tetap), bukan objek `ClXxxDesired`/`RouterInventory` asli diteruskan apa adanya
+ * -- `JSON.stringify` membandingkan string hasil serialisasi, jadi urutan field harus dijamin oleh pemanggil, tidak
+ * boleh kebetulan sama dari tipe sumbernya.
+ *
+ * Duplikat key TIDAK dijaga di sini -- mengandalkan keunikan dari `validateDraft` (desired) dan router nyata
+ * (actual); duplikat akan diam-diam menimpa (yang terakhir menang).
  */
 function diffPlain<T>(
   desiredItems: { key: string; value: T }[],
@@ -125,7 +131,12 @@ function actualDhcpServerFields(
   };
 }
 
-/** `matches`/`differs` DHCP Server: HANYA `bridge`, `leaseTime`, dan `poolRanges` dibandingkan. */
+/**
+ * `matches`/`differs` DHCP Server: HANYA `bridge`, `leaseTime`, dan `poolRanges` dibandingkan.
+ *
+ * Duplikat key (nama DHCP Server) TIDAK dijaga di sini -- mengandalkan keunikan dari `validateDraft` (desired) dan
+ * router nyata (actual); duplikat akan diam-diam menimpa (yang terakhir menang).
+ */
 function diffDhcpServers(
   desired: { routerDesired: ClRouterDesired; network: ClSettings['network'] },
   actual: RouterInventory,
@@ -180,6 +191,10 @@ type NatDiffValue = {
  * kedua sisi `outInterface` selalu `undefined` (field itu tak ada di `ClNat['dstNat']` maupun diisi
  * `RouterInventory.nat[].outInterface` oleh `readRouterInventory`), jadi perbandingannya otomatis
  * `undefined === undefined` tanpa kode khusus.
+ *
+ * Duplikat key (`${kind}@${dstAddress}`) TIDAK dijaga di sini -- mengandalkan keunikan dari `validateDraft`
+ * (desired, `NAT_DST_ADDRESS_DUPLICATE` antar profil) dan router nyata (actual); duplikat akan diam-diam menimpa
+ * (yang terakhir menang).
  */
 function diffNat(
   desiredNat: ClProfile['nat'][],
@@ -262,24 +277,33 @@ export function diffRouter(
   actual: RouterInventory,
 ): RouterDiff {
   const bridges = diffPlain(
-    desired.routerDesired.bridges.map((bridge) => ({ key: bridge.name, value: bridge })),
-    actual.bridges.map((bridge) => ({ key: bridge.name, value: bridge })),
+    desired.routerDesired.bridges.map((bridge) => ({
+      key: bridge.name,
+      value: { name: bridge.name },
+    })),
+    actual.bridges.map((bridge) => ({ key: bridge.name, value: { name: bridge.name } })),
     DISCARD_NAMES,
   );
   const addresses = diffPlain(
     desired.routerDesired.addresses.map((address) => ({
       key: `${address.address}@${address.bridge}`,
-      value: address,
+      value: { address: address.address, bridge: address.bridge },
     })),
     actual.addresses.map((address) => ({
       key: `${address.address}@${address.bridge}`,
-      value: address,
+      value: { address: address.address, bridge: address.bridge },
     })),
     [],
   );
   const dhcpNetworks = diffPlain(
-    desired.routerDesired.dhcpNetworks.map((network) => ({ key: network.network, value: network })),
-    actual.dhcpNetworks.map((network) => ({ key: network.network, value: network })),
+    desired.routerDesired.dhcpNetworks.map((network) => ({
+      key: network.network,
+      value: { network: network.network, gateway: network.gateway },
+    })),
+    actual.dhcpNetworks.map((network) => ({
+      key: network.network,
+      value: { network: network.network, gateway: network.gateway },
+    })),
     [],
   );
   const dhcpServers = diffDhcpServers(
