@@ -1,0 +1,352 @@
+// Rencana penerapan router jump (langkah 3, terapkan): ubah `RouterDiff` (langkah 2) + `RouterInventory` mentah
+// jadi daftar `ApplyStep[]` berurutan yang nanti dieksekusi `applyPlan`/`applyStep` (langkah eksekusi, proses
+// utama desktop). Murni, tanpa I/O -- tak pernah memanggil REST sendiri.
+
+import type { DhcpServerDiffFields, DiffItem, DiffItemKind, RouterDiff } from './reconcile';
+import type { RouterInventory } from './types';
+
+export type ApplyOp = 'add' | 'update' | 'remove';
+/** `'pool'` HANYA dipakai untuk `op: 'remove'` pada pool yatim (K8) -- `add`/`update` pool SELALU lewat
+ *  `ApplyStep.pool` di dalam langkah `dhcpServer` (K4), tak pernah jadi langkah tersendiri. */
+export type ApplyObjectType = 'bridge' | 'address' | 'dhcpServer' | 'dhcpNetwork' | 'nat' | 'pool';
+
+export interface ApplyStep {
+  op: ApplyOp;
+  type: ApplyObjectType;
+  /** Sama dengan `DiffItem.key` langkah 2. */
+  key: string;
+  /** `.id` RouterOS aktual (K7) -- ada untuk `update`/`remove`, tak ada untuk `add` (objek baru, router
+   *  menentukan `.id`-nya sendiri saat PUT). */
+  actualId?: string;
+  /** Field RouterOS apa adanya untuk PUT/PATCH; kosong untuk `remove`. */
+  payload: Record<string, string>;
+  /**
+   * Snapshot field RouterOS dari `DiffItem.actual` persis saat diff dihitung -- nilai yang sudah ditinjau
+   * operator di dialog -- dipakai pengecekan sebelum-tulis langkah eksekusi (K7: `GET` ulang via `actualId`,
+   * bandingkan dengan ini; beda = "berubah sejak ditinjau", berhenti tanpa menulis). `undefined` untuk
+   * `op: 'add'` (tak ada `actual` sebelumnya untuk dibandingkan).
+   */
+  expectedActual?: Record<string, string>;
+  /**
+   * HANYA untuk `type: 'dhcpServer'` dan `op` 'add'/'update' (K4): pool yang harus ADA dengan rentang ini
+   * SEBELUM `payload` (yang `address-pool`-nya menunjuk ke nama yang SAMA) ditulis. `remove` tak pernah
+   * membawa ini -- pool yatimnya ditangani terpisah lewat `orphanPools`/`type: 'pool'`.
+   */
+  pool?: { name: string; ranges: string };
+}
+
+export interface BuildApplyPlanResult {
+  steps: ApplyStep[];
+  /** Langkah yang SENGAJA dikeluarkan dari `steps` karena menyentuh alamat/bridge yang sedang dipakai koneksi
+   *  REST aplikasi sendiri (K5c) -- operator tetap melihatnya, tapi tak dieksekusi otomatis. */
+  blockedBySelfConnection: Array<{ type: ApplyObjectType; key: string }>;
+}
+
+/** Pemetaan `DiffItemKind` -> `ApplyOp` (K5): `extra-discard` dan `extra-unknown` KEDUANYA jadi `remove`, tanpa
+ *  dibedakan; `matches` tak masuk rencana sama sekali (`null`). */
+function opFor(kind: DiffItemKind): ApplyOp | null {
+  switch (kind) {
+    case 'missing':
+      return 'add';
+    case 'differs':
+      return 'update';
+    case 'extra-discard':
+    case 'extra-unknown':
+      return 'remove';
+    case 'matches':
+      return null;
+  }
+}
+
+/** Selisih dangkal dua representasi field RouterOS: hanya key `desired` yang nilainya beda dari `actual` (PATCH
+ *  parsial, bukan objek penuh). */
+function diffFields(
+  desired: Record<string, string>,
+  actual: Record<string, string>,
+): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [key, value] of Object.entries(desired)) {
+    if (actual[key] !== value) out[key] = value;
+  }
+  return out;
+}
+
+function bridgeFields(value: { name: string }): Record<string, string> {
+  return { name: value.name };
+}
+
+function addressFields(value: { address: string; bridge: string }): Record<string, string> {
+  return { address: value.address, interface: value.bridge };
+}
+
+function dhcpNetworkFields(value: { network: string; gateway: string }): Record<string, string> {
+  return { address: value.network, gateway: value.gateway };
+}
+
+function poolFields(value: { name: string; ranges: string }): Record<string, string> {
+  return { name: value.name, ranges: value.ranges };
+}
+
+/** `NatDiffValue` tidak diekspor `reconcile.ts` -- tipenya diambil lewat indexed-access dari `RouterDiff` sendiri
+ *  (struktural, tak perlu nama tipe aslinya). */
+type NatValue = NonNullable<RouterDiff['nat'][number]['desired']>;
+
+function natFields(value: NatValue): Record<string, string> {
+  const out: Record<string, string> = {
+    chain: value.kind,
+    'dst-address': value.dstAddress,
+    'to-addresses': value.toAddresses,
+    // K6: sisi desired SELALU `false` ("harus aktif"); sisi actual boolean nyata hasil baca RouterOS. Reaktivasi
+    // NAT disabled (K6) keluar OTOMATIS dari `diffFields` di pemanggil karena string 'no' vs 'yes' di sini beda,
+    // tanpa kode khusus. CATATAN (ditandai review, belum diverifikasi): RouterOS REST sebenarnya mengembalikan
+    // `disabled` sebagai string literal "true"/"false" (lihat `inventory-client.ts` `mapNat`/`mapBridges`), BUKAN
+    // "yes"/"no" -- pemetaan 'yes'/'no' di sini sesuai spesifikasi tugas ini apa adanya; langkah eksekusi (K7,
+    // pengecekan sebelum-tulis) WAJIB menormalkan "true"/"false" <-> "yes"/"no" saat membandingkan hasil `GET`
+    // ulang dengan `expectedActual`, kalau tidak setiap NAT akan selalu terbaca "berubah sejak ditinjau".
+    disabled: value.disabled === true ? 'yes' : 'no',
+  };
+  if (value.outInterface !== undefined) out['out-interface'] = value.outInterface;
+  return out;
+}
+
+/** Bangun satu `ApplyStep` dari `DiffItem` "datar" (bridge/address/dhcpNetwork/nat/pool): tanpa sub-operasi pool.
+ *  Penjaga dynamic/self-connection sudah dilakukan PEMANGGIL sebelum item ini dikirim ke sini. */
+function buildFlatStep<T>(
+  item: DiffItem<T>,
+  op: ApplyOp,
+  type: ApplyObjectType,
+  fieldsFn: (value: T) => Record<string, string>,
+): ApplyStep {
+  if (op === 'add') {
+    // biome-ignore lint/style/noNonNullAssertion: kind 'missing' selalu membawa `desired` non-null (kontrak DiffItem).
+    return { op, type, key: item.key, payload: fieldsFn(item.desired!) };
+  }
+  // biome-ignore lint/style/noNonNullAssertion: kind differs/extra-* selalu membawa `actual` non-null (kontrak DiffItem).
+  const actualVal = item.actual!;
+  const expectedActual = fieldsFn(actualVal);
+  if (op === 'remove') {
+    return { op, type, key: item.key, actualId: item.actualId, payload: {}, expectedActual };
+  }
+  // op === 'update'
+  // biome-ignore lint/style/noNonNullAssertion: kind 'differs' selalu membawa `desired` non-null (kontrak DiffItem).
+  const desiredVal = item.desired!;
+  return {
+    op,
+    type,
+    key: item.key,
+    actualId: item.actualId,
+    payload: diffFields(fieldsFn(desiredVal), expectedActual),
+    expectedActual,
+  };
+}
+
+/** Nama RouterOS aman: huruf, angka, strip; karakter lain diganti strip. */
+function sanitizeForRouterOs(name: string): string {
+  return name.replace(/[^a-zA-Z0-9-]/g, '-');
+}
+
+/**
+ * Nama pool untuk sub-operasi `ApplyStep.pool` (K4): reuse `actualValue.poolName` bila sudah ada dan teresolusi
+ * (DHCP Server sudah ada di router DAN poolnya sudah dikenali `diffDhcpServers`/`actualDhcpServerFields`),
+ * sintesis nama baru RouterOS-safe bila belum (DHCP Server belum ada SAMA SEKALI, `actualValue === null`, atau
+ * poolnya tak teresolusi, `poolName === null`, mis. nilai mentah "static-only" atau pool yang sudah dihapus).
+ * Hindari tabrakan dengan nama pool yang SUDAH ADA di `actual.pools` (menambah akhiran `-2`, `-3`, ... bila perlu).
+ */
+function resolvePoolName(
+  actualValue: DhcpServerDiffFields | null,
+  key: string,
+  actual: RouterInventory,
+): string {
+  if (actualValue !== null && actualValue.poolName !== null) return actualValue.poolName;
+  const base = `cl-${sanitizeForRouterOs(key)}-pool`;
+  const existing = new Set(actual.pools.map((pool) => pool.name));
+  if (!existing.has(base)) return base;
+  let suffix = 2;
+  while (existing.has(`${base}-${suffix}`)) suffix++;
+  return `${base}-${suffix}`;
+}
+
+function dhcpServerFields(value: DhcpServerDiffFields, poolName: string): Record<string, string> {
+  return {
+    name: value.name,
+    interface: value.bridge,
+    'lease-time': value.leaseTime,
+    'address-pool': poolName,
+  };
+}
+
+/**
+ * Nilai MENTAH field `address-pool` DHCP Server di router (langsung dari `RouterInventory.dhcpServers[].pool`,
+ * BUKAN `DhcpServerDiffFields.poolName` yang sudah null bila pool itu tak teresolusi ke objek `/ip/pool` mana
+ * pun -- mis. nilai "static-only" atau nama pool yang sudah dihapus). Dipakai `expectedActual` SUPAYA
+ * pengecekan sebelum-tulis (K7) membandingkan dengan apa yang SUNGGUH ada di router, bukan dengan nama pool yang
+ * baru akan disintesis (`resolvePoolName`) -- memakai nama sintesis di `expectedActual` akan membuat
+ * pengecekan itu SELALU gagal "berubah sejak ditinjau" tepat saat pool memang perlu diganti.
+ */
+function rawDhcpServerPool(item: DiffItem<DhcpServerDiffFields>, actual: RouterInventory): string {
+  const raw = actual.dhcpServers.find((server) => server.id === item.actualId)?.pool;
+  if (raw !== undefined) return raw;
+  return item.actual?.poolName ?? '';
+}
+
+/** Langkah `dhcpServer`: beda dari `buildFlatStep` karena membawa sub-operasi `pool` (K4) pada `add`/`update`,
+ *  dan `expectedActual`-nya memakai nilai `address-pool` MENTAH (lihat `rawDhcpServerPool`), bukan nama pool
+ *  yang disintesis untuk ditulis. */
+function buildDhcpServerStep(
+  item: DiffItem<DhcpServerDiffFields>,
+  op: ApplyOp,
+  actual: RouterInventory,
+): ApplyStep {
+  if (op === 'remove') {
+    // biome-ignore lint/style/noNonNullAssertion: kind extra-* selalu membawa `actual` non-null (kontrak DiffItem).
+    const actualVal = item.actual!;
+    const expectedActual = dhcpServerFields(actualVal, rawDhcpServerPool(item, actual));
+    return {
+      op,
+      type: 'dhcpServer',
+      key: item.key,
+      actualId: item.actualId,
+      payload: {},
+      expectedActual,
+    };
+  }
+  const poolName = resolvePoolName(item.actual, item.key, actual);
+  // biome-ignore lint/style/noNonNullAssertion: kind missing/differs selalu membawa `desired` non-null (kontrak DiffItem).
+  const desiredVal = item.desired!;
+  const pool = { name: poolName, ranges: desiredVal.poolRanges ?? '' };
+  if (op === 'add') {
+    return {
+      op,
+      type: 'dhcpServer',
+      key: item.key,
+      payload: dhcpServerFields(desiredVal, poolName),
+      pool,
+    };
+  }
+  // op === 'update'
+  // biome-ignore lint/style/noNonNullAssertion: kind 'differs' selalu membawa `actual` non-null (kontrak DiffItem).
+  const actualVal = item.actual!;
+  const expectedActual = dhcpServerFields(actualVal, rawDhcpServerPool(item, actual));
+  return {
+    op,
+    type: 'dhcpServer',
+    key: item.key,
+    actualId: item.actualId,
+    payload: diffFields(dhcpServerFields(desiredVal, poolName), expectedActual),
+    expectedActual,
+    pool,
+  };
+}
+
+/** Bagian host (tanpa `/<cidr>`) dari alamat IP RouterOS, mis. "10.0.0.5/24" -> "10.0.0.5". */
+function addressHost(address: string): string {
+  const slash = address.indexOf('/');
+  return slash === -1 ? address : address.slice(0, slash);
+}
+
+/** Urutan TETAP: tambah/ubah mengikuti ketergantungan RouterOS, hapus kebalikannya, pool yatim (K8) paling
+ *  akhir karena tak ada objek lain yang bergantung padanya (G2). */
+export function buildApplyPlan(
+  diff: RouterDiff,
+  actual: RouterInventory,
+  connectedHost: string,
+): BuildApplyPlanResult {
+  const blockedBySelfConnection: Array<{ type: ApplyObjectType; key: string }> = [];
+
+  // K5a: entri `dynamic: true` TIDAK PERNAH masuk langkah `remove` -- hanya relevan untuk address (bridge/pool/
+  // dhcpServer/dhcpNetwork/nat tak punya field ini di `RouterInventory`).
+  const addressDynamicById = new Map(
+    actual.addresses.map((address) => [address.id, address.dynamic]),
+  );
+
+  // K5c: bridge yang menampung alamat koneksi aplikasi sendiri (host-nya, tanpa CIDR, = `connectedHost`) WAJIB
+  // diblokir juga -- dihitung dari SELURUH `actual.addresses` MENTAH (bukan hanya yang akan dihapus/diubah,
+  // dan bukan hanya yang lolos penjaga dynamic di atas): kasus BridgeNet (K5a) justru alamat koneksinya sendiri
+  // DINAMIS -- alamat itu sendiri diam-diam dilewati (tak masuk blocked), tapi bridge-nya tetap harus diblokir,
+  // kalau tidak urutan hapus (nat->...->bridge, di bawah) akan menghapus bridge yang masih dipakai koneksi.
+  const blockedConnectionBridges = new Set(
+    actual.addresses
+      .filter((address) => addressHost(address.address) === connectedHost)
+      .map((address) => address.bridge),
+  );
+
+  const addressSteps: ApplyStep[] = [];
+  for (const item of diff.addresses) {
+    const op = opFor(item.kind);
+    if (op === null) continue;
+    if (
+      op === 'remove' &&
+      item.actualId !== undefined &&
+      addressDynamicById.get(item.actualId) === true
+    ) {
+      continue;
+    }
+    if (op === 'remove' || op === 'update') {
+      // biome-ignore lint/style/noNonNullAssertion: kind differs/extra-* selalu membawa `actual` non-null.
+      const actualVal = item.actual!;
+      if (addressHost(actualVal.address) === connectedHost) {
+        blockedBySelfConnection.push({ type: 'address', key: item.key });
+        continue;
+      }
+    }
+    addressSteps.push(buildFlatStep(item, op, 'address', addressFields));
+  }
+
+  const bridgeSteps: ApplyStep[] = [];
+  for (const item of diff.bridges) {
+    const op = opFor(item.kind);
+    if (op === null) continue;
+    if ((op === 'remove' || op === 'update') && blockedConnectionBridges.has(item.key)) {
+      blockedBySelfConnection.push({ type: 'bridge', key: item.key });
+      continue;
+    }
+    bridgeSteps.push(buildFlatStep(item, op, 'bridge', bridgeFields));
+  }
+
+  const dhcpServerSteps: ApplyStep[] = [];
+  for (const item of diff.dhcpServers) {
+    const op = opFor(item.kind);
+    if (op === null) continue;
+    dhcpServerSteps.push(buildDhcpServerStep(item, op, actual));
+  }
+
+  const dhcpNetworkSteps: ApplyStep[] = [];
+  for (const item of diff.dhcpNetworks) {
+    const op = opFor(item.kind);
+    if (op === null) continue;
+    dhcpNetworkSteps.push(buildFlatStep(item, op, 'dhcpNetwork', dhcpNetworkFields));
+  }
+
+  const natSteps: ApplyStep[] = [];
+  for (const item of diff.nat) {
+    const op = opFor(item.kind);
+    if (op === null) continue;
+    natSteps.push(buildFlatStep(item, op, 'nat', natFields));
+  }
+
+  const poolSteps: ApplyStep[] = [];
+  for (const item of diff.orphanPools) {
+    const op = opFor(item.kind);
+    if (op === null) continue;
+    poolSteps.push(buildFlatStep(item, op, 'pool', poolFields));
+  }
+
+  // G2: tambah/ubah -- bridge -> address -> dhcpServer -> dhcpNetwork -> nat. Hapus -- urutan KEBALIKANNYA
+  // (nat -> dhcpNetwork -> dhcpServer -> address -> bridge), pool yatim (K8) paling akhir (tak ada yang
+  // bergantung padanya). Di dalam satu grup jenis+op, urutan larik `RouterDiff` asal dipertahankan (filter
+  // `Array.prototype.filter`-gaya `for` di bawah stabil, tidak menyortir ulang).
+  const steps: ApplyStep[] = [];
+  for (const group of [bridgeSteps, addressSteps, dhcpServerSteps, dhcpNetworkSteps, natSteps]) {
+    for (const step of group) {
+      if (step.op === 'add' || step.op === 'update') steps.push(step);
+    }
+  }
+  for (const group of [natSteps, dhcpNetworkSteps, dhcpServerSteps, addressSteps, bridgeSteps]) {
+    for (const step of group) {
+      if (step.op === 'remove') steps.push(step);
+    }
+  }
+  for (const step of poolSteps) steps.push(step);
+
+  return { steps, blockedBySelfConnection };
+}

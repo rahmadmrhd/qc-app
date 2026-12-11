@@ -1,0 +1,747 @@
+// Tes murni `buildApplyPlan` (langkah 3, terapkan): pemetaan kind->op (K5), penjaga entri dynamic (K5a) dan
+// koneksi sendiri (K5c), reaktivasi NAT disabled (K6), sub-operasi pool pada langkah dhcpServer (K4), dan urutan
+// tetap tambah/hapus (G2).
+
+import { describe, expect, test } from 'bun:test';
+import { buildApplyPlan } from './apply-plan';
+import type { DhcpServerDiffFields, RouterDiff } from './reconcile';
+import type { RouterInventory } from './types';
+
+const EMPTY_DIFF: RouterDiff = {
+  bridges: [],
+  addresses: [],
+  dhcpServers: [],
+  dhcpNetworks: [],
+  nat: [],
+  orphanPools: [],
+  clean: true,
+};
+
+const EMPTY_ACTUAL: RouterInventory = {
+  bridges: [],
+  addresses: [],
+  pools: [],
+  dhcpServers: [],
+  dhcpNetworks: [],
+  nat: [],
+};
+
+const CONNECTED_HOST = '192.168.88.1';
+
+describe('buildApplyPlan: pemetaan kind->op dasar (K5)', () => {
+  test('missing/differs/extra-discard/extra-unknown -> add/update/remove seragam; matches tak pernah masuk', () => {
+    const diff: RouterDiff = {
+      ...EMPTY_DIFF,
+      bridges: [
+        { kind: 'missing', key: 'bridgeMissing', desired: { name: 'bridgeMissing' }, actual: null },
+        {
+          kind: 'extra-unknown',
+          key: 'bridgeExtra',
+          desired: null,
+          actual: { name: 'bridgeExtra' },
+          actualId: 'id-bridge-extra',
+        },
+        {
+          kind: 'extra-discard',
+          key: 'bridgeDiscard',
+          desired: null,
+          actual: { name: 'bridgeDiscard' },
+          actualId: 'id-bridge-discard',
+        },
+        {
+          kind: 'matches',
+          key: 'bridgeMatch',
+          desired: { name: 'bridgeMatch' },
+          actual: { name: 'bridgeMatch' },
+          actualId: 'id-bridge-match',
+        },
+      ],
+      dhcpNetworks: [
+        {
+          kind: 'differs',
+          key: '10.0.0.0/24',
+          desired: { network: '10.0.0.0/24', gateway: '10.0.0.1' },
+          actual: { network: '10.0.0.0/24', gateway: '10.0.0.254' },
+          actualId: 'id-network',
+        },
+      ],
+      orphanPools: [
+        {
+          kind: 'extra-unknown',
+          key: 'pool1',
+          desired: null,
+          actual: { name: 'pool1', ranges: '10.0.0.10-10.0.0.20' },
+          actualId: 'id-pool1',
+        },
+      ],
+    };
+    const result = buildApplyPlan(diff, EMPTY_ACTUAL, CONNECTED_HOST);
+    const ops = result.steps.map((step) => `${step.type}:${step.op}:${step.key}`);
+    expect(ops).toContain('bridge:add:bridgeMissing');
+    expect(ops).toContain('bridge:remove:bridgeExtra');
+    expect(ops).toContain('bridge:remove:bridgeDiscard');
+    expect(ops.some((entry) => entry.includes('bridgeMatch'))).toBe(false);
+    expect(ops).toContain('dhcpNetwork:update:10.0.0.0/24');
+    expect(ops).toContain('pool:remove:pool1');
+    expect(result.steps).toHaveLength(5);
+    expect(result.blockedBySelfConnection).toEqual([]);
+  });
+
+  test('add step: payload mapping penuh ke nama field RouterOS (address -> interface)', () => {
+    const diff: RouterDiff = {
+      ...EMPTY_DIFF,
+      addresses: [
+        {
+          kind: 'missing',
+          key: '10.0.0.5/24@BridgeAll',
+          desired: { address: '10.0.0.5/24', bridge: 'BridgeAll' },
+          actual: null,
+        },
+      ],
+    };
+    const result = buildApplyPlan(diff, EMPTY_ACTUAL, CONNECTED_HOST);
+    expect(result.steps).toEqual([
+      {
+        op: 'add',
+        type: 'address',
+        key: '10.0.0.5/24@BridgeAll',
+        payload: { address: '10.0.0.5/24', interface: 'BridgeAll' },
+      },
+    ]);
+  });
+
+  test('update step: payload hanya field yang beda (mapped), expectedActual mapping penuh', () => {
+    const diff: RouterDiff = {
+      ...EMPTY_DIFF,
+      dhcpNetworks: [
+        {
+          kind: 'differs',
+          key: '10.0.0.0/24',
+          desired: { network: '10.0.0.0/24', gateway: '10.0.0.1' },
+          actual: { network: '10.0.0.0/24', gateway: '10.0.0.254' },
+          actualId: 'id-network',
+        },
+      ],
+    };
+    const result = buildApplyPlan(diff, EMPTY_ACTUAL, CONNECTED_HOST);
+    expect(result.steps).toEqual([
+      {
+        op: 'update',
+        type: 'dhcpNetwork',
+        key: '10.0.0.0/24',
+        actualId: 'id-network',
+        payload: { gateway: '10.0.0.1' },
+        expectedActual: { address: '10.0.0.0/24', gateway: '10.0.0.254' },
+      },
+    ]);
+  });
+
+  test('remove step: payload kosong, expectedActual mapping penuh (nat ber-out-interface)', () => {
+    const diff: RouterDiff = {
+      ...EMPTY_DIFF,
+      nat: [
+        {
+          kind: 'extra-unknown',
+          key: 'src-nat@192.168.1.20',
+          desired: null,
+          actual: {
+            kind: 'src-nat',
+            dstAddress: '192.168.1.20',
+            outInterface: 'BridgeAll',
+            toAddresses: '192.168.1.20',
+            disabled: false,
+          },
+          actualId: 'id-nat-extra',
+        },
+      ],
+    };
+    const result = buildApplyPlan(diff, EMPTY_ACTUAL, CONNECTED_HOST);
+    expect(result.steps).toEqual([
+      {
+        op: 'remove',
+        type: 'nat',
+        key: 'src-nat@192.168.1.20',
+        actualId: 'id-nat-extra',
+        payload: {},
+        expectedActual: {
+          chain: 'src-nat',
+          'dst-address': '192.168.1.20',
+          'out-interface': 'BridgeAll',
+          'to-addresses': '192.168.1.20',
+          disabled: 'no',
+        },
+      },
+    ]);
+  });
+});
+
+describe('buildApplyPlan: entri dynamic tak pernah di-remove (K5a)', () => {
+  test('address dynamic:true tak pernah menjadi langkah remove, walau kind-nya extra-discard', () => {
+    const diff: RouterDiff = {
+      ...EMPTY_DIFF,
+      addresses: [
+        {
+          kind: 'extra-discard',
+          key: '192.168.88.2/24@BridgeMikrotik',
+          desired: null,
+          actual: { address: '192.168.88.2/24', bridge: 'BridgeMikrotik' },
+          actualId: 'id-addr-dynamic',
+        },
+      ],
+    };
+    const actual: RouterInventory = {
+      ...EMPTY_ACTUAL,
+      addresses: [
+        {
+          id: 'id-addr-dynamic',
+          address: '192.168.88.2/24',
+          bridge: 'BridgeMikrotik',
+          disabled: false,
+          dynamic: true,
+        },
+      ],
+    };
+    const result = buildApplyPlan(diff, actual, CONNECTED_HOST);
+    expect(result.steps).toEqual([]);
+    expect(result.blockedBySelfConnection).toEqual([]);
+  });
+
+  test('address dynamic:false (serupa) tetap masuk rencana remove', () => {
+    const diff: RouterDiff = {
+      ...EMPTY_DIFF,
+      addresses: [
+        {
+          kind: 'extra-discard',
+          key: '192.168.88.3/24@BridgeMikrotik',
+          desired: null,
+          actual: { address: '192.168.88.3/24', bridge: 'BridgeMikrotik' },
+          actualId: 'id-addr-static',
+        },
+      ],
+    };
+    const actual: RouterInventory = {
+      ...EMPTY_ACTUAL,
+      addresses: [
+        {
+          id: 'id-addr-static',
+          address: '192.168.88.3/24',
+          bridge: 'BridgeMikrotik',
+          disabled: false,
+          dynamic: false,
+        },
+      ],
+    };
+    const result = buildApplyPlan(diff, actual, CONNECTED_HOST);
+    expect(result.steps).toHaveLength(1);
+    expect(result.steps[0]?.op).toBe('remove');
+  });
+});
+
+describe('buildApplyPlan: penjaga koneksi sendiri (K5c)', () => {
+  test('remove address yang host-nya = connectedHost dikeluarkan dan dilaporkan blocked', () => {
+    const diff: RouterDiff = {
+      ...EMPTY_DIFF,
+      addresses: [
+        {
+          kind: 'extra-unknown',
+          key: `${CONNECTED_HOST}/24@BridgeAll`,
+          desired: null,
+          actual: { address: `${CONNECTED_HOST}/24`, bridge: 'BridgeAll' },
+          actualId: 'id-addr-self',
+        },
+      ],
+    };
+    const actual: RouterInventory = {
+      ...EMPTY_ACTUAL,
+      addresses: [
+        {
+          id: 'id-addr-self',
+          address: `${CONNECTED_HOST}/24`,
+          bridge: 'BridgeAll',
+          disabled: false,
+          dynamic: false,
+        },
+      ],
+    };
+    const result = buildApplyPlan(diff, actual, CONNECTED_HOST);
+    expect(result.steps).toEqual([]);
+    expect(result.blockedBySelfConnection).toEqual([
+      { type: 'address', key: `${CONNECTED_HOST}/24@BridgeAll` },
+    ]);
+  });
+
+  test('bridge yang menampung alamat terblokir juga diblokir, walau bridge itu sendiri bukan connectedHost', () => {
+    const diff: RouterDiff = {
+      ...EMPTY_DIFF,
+      addresses: [
+        {
+          kind: 'extra-unknown',
+          key: `${CONNECTED_HOST}/24@BridgeAll`,
+          desired: null,
+          actual: { address: `${CONNECTED_HOST}/24`, bridge: 'BridgeAll' },
+          actualId: 'id-addr-self',
+        },
+      ],
+      bridges: [
+        {
+          kind: 'extra-unknown',
+          key: 'BridgeAll',
+          desired: null,
+          actual: { name: 'BridgeAll' },
+          actualId: 'id-bridge-all',
+        },
+      ],
+    };
+    const actual: RouterInventory = {
+      ...EMPTY_ACTUAL,
+      addresses: [
+        {
+          id: 'id-addr-self',
+          address: `${CONNECTED_HOST}/24`,
+          bridge: 'BridgeAll',
+          disabled: false,
+          dynamic: false,
+        },
+      ],
+      bridges: [{ id: 'id-bridge-all', name: 'BridgeAll', disabled: false }],
+    };
+    const result = buildApplyPlan(diff, actual, CONNECTED_HOST);
+    expect(result.steps).toEqual([]);
+    expect(result.blockedBySelfConnection).toEqual([
+      { type: 'address', key: `${CONNECTED_HOST}/24@BridgeAll` },
+      { type: 'bridge', key: 'BridgeAll' },
+    ]);
+  });
+
+  test('bridge yang menampung alamat connectedHost dinamis juga diblokir, walau alamatnya sendiri tak masuk daftar blocked', () => {
+    // Kasus BridgeNet (K5a): alamat dinamis milik DHCP client bridge yang dibuang TETAP kebetulan alamat koneksi
+    // aplikasi -- alamatnya sendiri diam-diam dilewati (dynamic, tak masuk steps/blocked apa pun), tapi bridge-nya
+    // WAJIB tetap diblokir supaya bridge itu tak terhapus di tengah koneksi aktif.
+    const diff: RouterDiff = {
+      ...EMPTY_DIFF,
+      addresses: [
+        {
+          kind: 'extra-unknown',
+          key: `${CONNECTED_HOST}/24@BridgeNet`,
+          desired: null,
+          actual: { address: `${CONNECTED_HOST}/24`, bridge: 'BridgeNet' },
+          actualId: 'id-addr-dynamic-self',
+        },
+      ],
+      bridges: [
+        {
+          kind: 'extra-discard',
+          key: 'BridgeNet',
+          desired: null,
+          actual: { name: 'BridgeNet' },
+          actualId: 'id-bridge-net',
+        },
+      ],
+    };
+    const actual: RouterInventory = {
+      ...EMPTY_ACTUAL,
+      addresses: [
+        {
+          id: 'id-addr-dynamic-self',
+          address: `${CONNECTED_HOST}/24`,
+          bridge: 'BridgeNet',
+          disabled: false,
+          dynamic: true,
+        },
+      ],
+      bridges: [{ id: 'id-bridge-net', name: 'BridgeNet', disabled: false }],
+    };
+    const result = buildApplyPlan(diff, actual, CONNECTED_HOST);
+    expect(result.steps).toEqual([]);
+    expect(result.blockedBySelfConnection).toEqual([{ type: 'bridge', key: 'BridgeNet' }]);
+  });
+
+  test('bridge yang tak menampung alamat terblokir tetap diproses normal', () => {
+    const diff: RouterDiff = {
+      ...EMPTY_DIFF,
+      bridges: [
+        {
+          kind: 'extra-unknown',
+          key: 'BridgeLain',
+          desired: null,
+          actual: { name: 'BridgeLain' },
+          actualId: 'id-bridge-lain',
+        },
+      ],
+    };
+    const result = buildApplyPlan(diff, EMPTY_ACTUAL, CONNECTED_HOST);
+    expect(result.steps).toEqual([
+      {
+        op: 'remove',
+        type: 'bridge',
+        key: 'BridgeLain',
+        actualId: 'id-bridge-lain',
+        payload: {},
+        expectedActual: { name: 'BridgeLain' },
+      },
+    ]);
+    expect(result.blockedBySelfConnection).toEqual([]);
+  });
+});
+
+describe('buildApplyPlan: reaktivasi NAT disabled (K6)', () => {
+  test('differs NAT dengan actual.disabled true -> satu update step, disabled:no + field lain yang beda', () => {
+    const diff: RouterDiff = {
+      ...EMPTY_DIFF,
+      nat: [
+        {
+          kind: 'differs',
+          key: 'src-nat@192.168.1.20',
+          desired: {
+            kind: 'src-nat',
+            dstAddress: '192.168.1.20',
+            outInterface: 'BridgeAll',
+            toAddresses: '192.168.1.20',
+            disabled: false,
+          },
+          actual: {
+            kind: 'src-nat',
+            dstAddress: '192.168.1.20',
+            outInterface: 'BridgeAll',
+            toAddresses: '192.168.1.99',
+            disabled: true,
+          },
+          actualId: 'id-nat-1',
+        },
+      ],
+    };
+    const result = buildApplyPlan(diff, EMPTY_ACTUAL, CONNECTED_HOST);
+    expect(result.steps).toEqual([
+      {
+        op: 'update',
+        type: 'nat',
+        key: 'src-nat@192.168.1.20',
+        actualId: 'id-nat-1',
+        payload: { disabled: 'no', 'to-addresses': '192.168.1.20' },
+        expectedActual: {
+          chain: 'src-nat',
+          'dst-address': '192.168.1.20',
+          'out-interface': 'BridgeAll',
+          'to-addresses': '192.168.1.99',
+          disabled: 'yes',
+        },
+      },
+    ]);
+  });
+
+  test('matches NAT aktif normal tak masuk rencana sama sekali', () => {
+    const diff: RouterDiff = {
+      ...EMPTY_DIFF,
+      nat: [
+        {
+          kind: 'matches',
+          key: 'dst-nat@192.168.1.20',
+          desired: {
+            kind: 'dst-nat',
+            dstAddress: '192.168.1.20',
+            toAddresses: '192.168.1.20',
+            disabled: false,
+          },
+          actual: {
+            kind: 'dst-nat',
+            dstAddress: '192.168.1.20',
+            toAddresses: '192.168.1.20',
+            disabled: false,
+          },
+          actualId: 'id-nat-2',
+        },
+      ],
+    };
+    const result = buildApplyPlan(diff, EMPTY_ACTUAL, CONNECTED_HOST);
+    expect(result.steps).toEqual([]);
+  });
+});
+
+describe('buildApplyPlan: sub-operasi pool pada langkah dhcpServer (K4)', () => {
+  test('update dhcpServer dengan pool mentah teresolusi -> step.pool.name sama dengan actual.poolName, address-pool tak berubah tak masuk payload', () => {
+    const desired: DhcpServerDiffFields = {
+      name: 'DhcpAll',
+      bridge: 'BridgeAll',
+      leaseTime: '1d',
+      poolLabel: 'Semua',
+      poolRanges: '10.0.0.10-10.0.0.200',
+      poolName: null,
+    };
+    const actualField: DhcpServerDiffFields = {
+      name: 'DhcpAll',
+      bridge: 'BridgeAll',
+      leaseTime: '12h',
+      poolLabel: '',
+      poolRanges: '10.0.0.10-10.0.0.100',
+      poolName: 'cl-dhcpall-pool',
+    };
+    const diff: RouterDiff = {
+      ...EMPTY_DIFF,
+      dhcpServers: [
+        { kind: 'differs', key: 'DhcpAll', desired, actual: actualField, actualId: 'id-dhcp-1' },
+      ],
+    };
+    const actual: RouterInventory = {
+      ...EMPTY_ACTUAL,
+      pools: [{ id: 'id-pool-1', name: 'cl-dhcpall-pool', ranges: '10.0.0.10-10.0.0.100' }],
+      dhcpServers: [
+        {
+          id: 'id-dhcp-1',
+          name: 'DhcpAll',
+          bridge: 'BridgeAll',
+          pool: 'cl-dhcpall-pool',
+          leaseTime: '12h',
+        },
+      ],
+    };
+    const result = buildApplyPlan(diff, actual, CONNECTED_HOST);
+    expect(result.steps).toHaveLength(1);
+    const step = result.steps[0];
+    expect(step?.pool).toEqual({ name: 'cl-dhcpall-pool', ranges: '10.0.0.10-10.0.0.200' });
+    expect(step?.payload).toEqual({ 'lease-time': '1d' });
+    expect(step?.expectedActual).toEqual({
+      name: 'DhcpAll',
+      interface: 'BridgeAll',
+      'lease-time': '12h',
+      'address-pool': 'cl-dhcpall-pool',
+    });
+  });
+
+  test('update dhcpServer dengan pool mentah tak teresolusi ("static-only") -> address-pool disintesis baru di payload, nilai mentah tetap di expectedActual', () => {
+    const desired: DhcpServerDiffFields = {
+      name: 'DhcpAll',
+      bridge: 'BridgeAll',
+      leaseTime: '1d',
+      poolLabel: 'Semua',
+      poolRanges: '10.0.0.10-10.0.0.200',
+      poolName: null,
+    };
+    const actualField: DhcpServerDiffFields = {
+      name: 'DhcpAll',
+      bridge: 'BridgeAll',
+      leaseTime: '1d',
+      poolLabel: '',
+      poolRanges: null,
+      poolName: null,
+    };
+    const diff: RouterDiff = {
+      ...EMPTY_DIFF,
+      dhcpServers: [
+        {
+          kind: 'differs',
+          key: 'DhcpAll',
+          desired,
+          actual: actualField,
+          actualId: 'id-dhcp-static',
+        },
+      ],
+    };
+    const actual: RouterInventory = {
+      ...EMPTY_ACTUAL,
+      dhcpServers: [
+        {
+          id: 'id-dhcp-static',
+          name: 'DhcpAll',
+          bridge: 'BridgeAll',
+          pool: 'static-only',
+          leaseTime: '1d',
+        },
+      ],
+    };
+    const result = buildApplyPlan(diff, actual, CONNECTED_HOST);
+    const step = result.steps[0];
+    expect(step?.pool?.name).toBe('cl-DhcpAll-pool');
+    expect(step?.payload['address-pool']).toBe('cl-DhcpAll-pool');
+    expect(step?.expectedActual?.['address-pool']).toBe('static-only');
+  });
+
+  test('add dhcpServer (missing, actual null) menyintesis nama pool RouterOS-safe', () => {
+    const desired: DhcpServerDiffFields = {
+      name: 'Dhcp New!',
+      bridge: 'BridgeAll',
+      leaseTime: '1d',
+      poolLabel: 'Semua',
+      poolRanges: '10.0.0.10-10.0.0.200',
+      poolName: null,
+    };
+    const diff: RouterDiff = {
+      ...EMPTY_DIFF,
+      dhcpServers: [{ kind: 'missing', key: 'Dhcp New!', desired, actual: null }],
+    };
+    const result = buildApplyPlan(diff, EMPTY_ACTUAL, CONNECTED_HOST);
+    expect(result.steps).toHaveLength(1);
+    const step = result.steps[0];
+    expect(step?.pool).toEqual({ name: 'cl-Dhcp-New--pool', ranges: '10.0.0.10-10.0.0.200' });
+    expect(step?.payload).toEqual({
+      name: 'Dhcp New!',
+      interface: 'BridgeAll',
+      'lease-time': '1d',
+      'address-pool': 'cl-Dhcp-New--pool',
+    });
+    expect(step?.actualId).toBeUndefined();
+    expect(step?.expectedActual).toBeUndefined();
+  });
+
+  test('tabrakan nama pool sintesis -> tambah akhiran -2', () => {
+    const desired: DhcpServerDiffFields = {
+      name: 'DhcpAll',
+      bridge: 'BridgeAll',
+      leaseTime: '1d',
+      poolLabel: 'Semua',
+      poolRanges: '10.0.0.10-10.0.0.200',
+      poolName: null,
+    };
+    const diff: RouterDiff = {
+      ...EMPTY_DIFF,
+      dhcpServers: [{ kind: 'missing', key: 'DhcpAll', desired, actual: null }],
+    };
+    const actual: RouterInventory = {
+      ...EMPTY_ACTUAL,
+      pools: [{ id: 'id-existing', name: 'cl-DhcpAll-pool', ranges: '1.1.1.1-1.1.1.2' }],
+    };
+    const result = buildApplyPlan(diff, actual, CONNECTED_HOST);
+    expect(result.steps[0]?.pool?.name).toBe('cl-DhcpAll-pool-2');
+  });
+
+  test('remove dhcpServer tak pernah membawa sub-operasi pool', () => {
+    const actualField: DhcpServerDiffFields = {
+      name: 'DhcpExtra',
+      bridge: 'BridgeExtra',
+      leaseTime: '1d',
+      poolLabel: '',
+      poolRanges: null,
+      poolName: 'pool-extra',
+    };
+    const diff: RouterDiff = {
+      ...EMPTY_DIFF,
+      dhcpServers: [
+        {
+          kind: 'extra-unknown',
+          key: 'DhcpExtra',
+          desired: null,
+          actual: actualField,
+          actualId: 'id-dhcp-extra',
+        },
+      ],
+    };
+    const result = buildApplyPlan(diff, EMPTY_ACTUAL, CONNECTED_HOST);
+    expect(result.steps[0]?.pool).toBeUndefined();
+    expect(result.steps[0]?.payload).toEqual({});
+  });
+});
+
+describe('buildApplyPlan: urutan tetap tambah/ubah vs hapus (G2)', () => {
+  test('add/update: bridge->address->dhcpServer->dhcpNetwork->nat; remove: kebalikannya, pool paling akhir', () => {
+    const dhcpServerActual: DhcpServerDiffFields = {
+      name: 'Dhcp1',
+      bridge: 'Bridge1',
+      leaseTime: '1d',
+      poolLabel: '',
+      poolRanges: null,
+      poolName: null,
+    };
+    const diff: RouterDiff = {
+      bridges: [
+        { kind: 'missing', key: 'bridgeAdd', desired: { name: 'bridgeAdd' }, actual: null },
+        {
+          kind: 'extra-unknown',
+          key: 'bridgeRemove',
+          desired: null,
+          actual: { name: 'bridgeRemove' },
+          actualId: 'id-bridge-remove',
+        },
+      ],
+      addresses: [
+        {
+          kind: 'missing',
+          key: '10.0.0.1/24@bridgeAdd',
+          desired: { address: '10.0.0.1/24', bridge: 'bridgeAdd' },
+          actual: null,
+        },
+        {
+          kind: 'extra-unknown',
+          key: '10.0.0.2/24@bridgeRemove',
+          desired: null,
+          actual: { address: '10.0.0.2/24', bridge: 'bridgeRemove' },
+          actualId: 'id-addr-remove',
+        },
+      ],
+      dhcpServers: [
+        { kind: 'missing', key: 'Dhcp1', desired: dhcpServerActual, actual: null },
+        {
+          kind: 'extra-unknown',
+          key: 'Dhcp2',
+          desired: null,
+          actual: dhcpServerActual,
+          actualId: 'id-dhcp-remove',
+        },
+      ],
+      dhcpNetworks: [
+        {
+          kind: 'missing',
+          key: '10.0.1.0/24',
+          desired: { network: '10.0.1.0/24', gateway: '10.0.1.1' },
+          actual: null,
+        },
+        {
+          kind: 'extra-unknown',
+          key: '10.0.2.0/24',
+          desired: null,
+          actual: { network: '10.0.2.0/24', gateway: '10.0.2.1' },
+          actualId: 'id-network-remove',
+        },
+      ],
+      nat: [
+        {
+          kind: 'missing',
+          key: 'src-nat@1.1.1.1',
+          desired: {
+            kind: 'src-nat',
+            dstAddress: '1.1.1.1',
+            outInterface: 'bridgeAdd',
+            toAddresses: '1.1.1.1',
+            disabled: false,
+          },
+          actual: null,
+        },
+        {
+          kind: 'extra-unknown',
+          key: 'dst-nat@2.2.2.2',
+          desired: null,
+          actual: {
+            kind: 'dst-nat',
+            dstAddress: '2.2.2.2',
+            toAddresses: '2.2.2.2',
+            disabled: false,
+          },
+          actualId: 'id-nat-remove',
+        },
+      ],
+      orphanPools: [
+        {
+          kind: 'extra-unknown',
+          key: 'poolOrphan',
+          desired: null,
+          actual: { name: 'poolOrphan', ranges: '10.0.0.10-10.0.0.20' },
+          actualId: 'id-pool-orphan',
+        },
+      ],
+      clean: false,
+    };
+    const result = buildApplyPlan(diff, EMPTY_ACTUAL, CONNECTED_HOST);
+    const ops = result.steps.map((step) => `${step.op}:${step.type}:${step.key}`);
+    expect(ops).toEqual([
+      'add:bridge:bridgeAdd',
+      'add:address:10.0.0.1/24@bridgeAdd',
+      'add:dhcpServer:Dhcp1',
+      'add:dhcpNetwork:10.0.1.0/24',
+      'add:nat:src-nat@1.1.1.1',
+      'remove:nat:dst-nat@2.2.2.2',
+      'remove:dhcpNetwork:10.0.2.0/24',
+      'remove:dhcpServer:Dhcp2',
+      'remove:address:10.0.0.2/24@bridgeRemove',
+      'remove:bridge:bridgeRemove',
+      'remove:pool:poolOrphan',
+    ]);
+  });
+});
