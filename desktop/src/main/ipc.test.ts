@@ -1831,6 +1831,56 @@ describe('kanal routerSync (jembatan v18, terapkan selisih router jump)', () => 
     expect(deps.routerSync.readAndDiff).not.toHaveBeenCalled();
     store.close();
   });
+
+  test('readDiff dan backupAndApply ditolak selama Multi sedang jalan (menulis router bersamaan inject berisiko)', async () => {
+    const readAndDiff = vi.fn(async (_options: unknown) => ({
+      ok: true as const,
+      diff: diffFixture(),
+      inventory: inventoryFixture(),
+    }));
+    const routerSync = fakeRouterSync({ readAndDiff });
+    const { call, store, multi } = setup({ routerSync });
+    multi.isInjecting.mockReturnValue(true);
+    await expect(call(BRIDGE_CHANNELS.routerSyncReadDiff)).rejects.toThrow();
+    expect(readAndDiff).not.toHaveBeenCalled();
+    await expect(call(BRIDGE_CHANNELS.routerSyncBackupAndApply, [])).rejects.toThrow();
+    expect(routerSync.writeBackup).not.toHaveBeenCalled();
+    multi.isInjecting.mockReturnValue(false);
+    store.close();
+  });
+
+  test('readDiff dan backupAndApply ditolak selama inject tunggal sedang jalan', async () => {
+    let started: () => void = () => undefined;
+    const startedPromise = new Promise<void>((r) => {
+      started = r;
+    });
+    let release: () => void = () => undefined;
+    const readAndDiff = vi.fn(async (_options: unknown) => ({
+      ok: true as const,
+      diff: diffFixture(),
+      inventory: inventoryFixture(),
+    }));
+    const routerSync = fakeRouterSync({ readAndDiff });
+    const { call, store } = setup({
+      routerSync,
+      runInject: vi.fn(
+        () =>
+          new Promise<InjectOutcome>((resolveOutcome) => {
+            started();
+            release = () => resolveOutcome({ ok: true, reason: 'completed' });
+          }),
+      ),
+    });
+    const running = call(BRIDGE_CHANNELS.injectRun, injectReq());
+    await startedPromise;
+    await expect(call(BRIDGE_CHANNELS.routerSyncReadDiff)).rejects.toThrow();
+    expect(readAndDiff).not.toHaveBeenCalled();
+    await expect(call(BRIDGE_CHANNELS.routerSyncBackupAndApply, [])).rejects.toThrow();
+    expect(routerSync.writeBackup).not.toHaveBeenCalled();
+    release();
+    await running;
+    store.close();
+  });
 });
 
 describe('kanal penampil web perangkat (jembatan v16)', () => {
