@@ -1167,12 +1167,34 @@ describe('validateDraft', () => {
   });
 
   // Langkah 1, Task 2: cek silang routerDesired (nama dibuang, cek silang alamat router, relasi bridge, NAT ganda).
-  test('routerDesired.bridges/dhcpServers memuat nama yang sudah dibuang -> ROUTER_DESIRED_DISCARDED_NAME', () => {
+  test('routerDesired.bridges memuat nama yang sudah dibuang -> ROUTER_DESIRED_DISCARDED_NAME', () => {
     const settings = {
       ...DRAFT_SETTINGS,
       routerDesired: {
         ...DRAFT_ROUTER_DESIRED,
         bridges: [...DRAFT_ROUTER_DESIRED.bridges, { name: 'BridgeMikrotik' }],
+      },
+    };
+    const files = healthy();
+    files[0] = settingsFile(JSON.stringify(settings));
+    const found = validateDraft(files, [FIRMWARE]).filter(
+      (i) => i.code === 'ROUTER_DESIRED_DISCARDED_NAME',
+    );
+    expect(found).toHaveLength(1);
+    expect(found.every((i) => i.severity === 'error')).toBe(true);
+    expect(found.every((i) => i.path === SETTINGS_PATH)).toBe(true);
+    const messages = found.map((i) => i.message).join(' ');
+    expect(messages).toContain('BridgeMikrotik');
+    expect(messages).toContain('sudah diputuskan dibuang');
+  });
+
+  // DHCP Server TIDAK pernah dicek ke DISCARD_NAMES: spek induk §5.6 tidak membuang DHCP Server apa pun, jadi nama
+  // DHCP Server yang (kebetulan) sama dengan nama pool/bridge yang dibuang tetap boleh dipakai.
+  test('routerDesired.dhcpServers bernama sama dengan pool yang dibuang -> TIDAK ditolak', () => {
+    const settings = {
+      ...DRAFT_SETTINGS,
+      routerDesired: {
+        ...DRAFT_ROUTER_DESIRED,
         dhcpServers: [{ name: 'pool1', bridge: 'bridge1', poolLabel: 'all', leaseTime: '1m' }],
       },
     };
@@ -1181,13 +1203,7 @@ describe('validateDraft', () => {
     const found = validateDraft(files, [FIRMWARE]).filter(
       (i) => i.code === 'ROUTER_DESIRED_DISCARDED_NAME',
     );
-    expect(found).toHaveLength(2);
-    expect(found.every((i) => i.severity === 'error')).toBe(true);
-    expect(found.every((i) => i.path === SETTINGS_PATH)).toBe(true);
-    const messages = found.map((i) => i.message).join(' ');
-    expect(messages).toContain('BridgeMikrotik');
-    expect(messages).toContain('pool1');
-    expect(messages).toContain('sudah diputuskan dibuang');
+    expect(found).toHaveLength(0);
   });
 
   test('router.ip tidak ada di routerDesired.addresses -> ROUTER_IP_NOT_IN_ADDRESSES', () => {

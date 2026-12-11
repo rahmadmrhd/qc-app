@@ -1200,8 +1200,9 @@ export function bundleMembership(
  * folder bagi jalur lain), `PROFILE_DUPLICATE` (id Merk kembar di settings.json), `FIRMWARE_PROFILE_MISSING` (firmware
  * ber-Merk tanpa profil), dan `PROFILE_BRAND_UNKNOWN` (profil menunjuk id Merk yang tak ada; hanya bila `brands`, peta id
  * Merk ke nama, diberikan; nama itu juga dipakai pada pesan firmware). Kode error langkah 1 Task 2 (keadaan router
- * diinginkan, skema 3): `ROUTER_DESIRED_DISCARDED_NAME` (`routerDesired.bridges`/`dhcpServers` memakai nama di
- * `DISCARD_NAMES`), `ROUTER_IP_NOT_IN_ADDRESSES` (`router.ip` tak cocok satu pun `routerDesired.addresses`),
+ * diinginkan, skema 3): `ROUTER_DESIRED_DISCARDED_NAME` (`routerDesired.bridges` memakai nama di `DISCARD_NAMES`;
+ * HANYA bridge -- tak ada DHCP Server yang masuk daftar dibuang, lihat komentar di pemanggilnya),
+ * `ROUTER_IP_NOT_IN_ADDRESSES` (`router.ip` tak cocok satu pun `routerDesired.addresses`),
  * `ROUTER_DESIRED_BRIDGE_UNKNOWN` (`addresses[].bridge`/`dhcpServers[].bridge` merujuk nama yang tak ada di
  * `routerDesired.bridges`), dan `NAT_DST_ADDRESS_DUPLICATE` (`nat.srcNat.dstAddress`/`nat.dstNat.dstAddress` dipakai
  * lebih dari satu profil; dua alamat sama di SATU profil bukan duplikat).
@@ -1324,12 +1325,16 @@ export function validateDraft(
         }
       }
 
-      // Nama bridge/pool yang sudah diputuskan dibuang dari router nyata tak boleh dipakai lagi di draf baru
-      // (`DISCARD_NAMES`, langkah 1 §3).
-      const discardedNames = [
-        ...parsed.settings.routerDesired.bridges.map((item) => item.name),
-        ...parsed.settings.routerDesired.dhcpServers.map((item) => item.name),
-      ].filter((name) => DISCARD_NAMES.includes(name));
+      // Nama bridge yang sudah diputuskan dibuang dari router nyata tak boleh dipakai lagi di draf baru
+      // (`DISCARD_NAMES`, langkah 1 §3). HANYA bridge: spek induk §5.6 cuma membuang 2 bridge (`BridgeMikrotik`,
+      // `BridgeNet`) dan 2 pool (`pool1`, `dhcp_pool3`) -- tidak ada satu pun DHCP Server yang dibuang, jadi
+      // mencocokkan nama DHCP Server ke daftar ini tak pernah bisa menyala untuk kasus nyata; dihapus 2026-12-11
+      // (ditemukan saat brainstorming langkah 2/3, lihat K4 `2026-12-10-country-lock-router-terapkan-design.md`).
+      // Nama pool TIDAK dicek di sini karena `routerDesired` tak menyimpan nama objek pool sama sekali (G3) --
+      // pengecekan `pool1`/`dhcp_pool3` berlaku di sisi BACA router (langkah 2), bukan di validasi draf ini.
+      const discardedNames = parsed.settings.routerDesired.bridges
+        .map((item) => item.name)
+        .filter((name) => DISCARD_NAMES.includes(name));
       for (const name of discardedNames) {
         issues.push({
           severity: 'error',

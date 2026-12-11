@@ -72,10 +72,30 @@ export interface DiffItem<T> {
   actual: T | null;
 }
 
+/**
+ * `poolLabel`: label kosmetik desired-only, TIDAK dibandingkan (tampilan "Semua"/"Khusus Mikrotik" di dialog
+ * langkah 3). `poolRanges`: nilai yang DIBANDINGKAN -- desired lewat `dhcpServerPoolRanges` (langkah 1), actual
+ * lewat join `dhcpServers[].pool` (nama objek pool hasil baca) -> `pools[].ranges`; `null` bila tak terhitung/tak
+ * ditemukan. `poolName`: nama objek `/ip pool` di router -- HANYA terisi di sisi `actual` (hasil baca
+ * `dhcpServers[].pool`); `null` di sisi `desired` karena `routerDesired` tak menyimpan nama pool sama sekali (G3
+ * langkah 1). Langkah 3 memakai `actual.poolName` untuk PATCH pool yang SUDAH ADA tanpa mengganti namanya, dan
+ * menyintesis nama baru hanya saat `desired` ada tapi `actual` tidak (`missing`) -- lihat K4
+ * `2026-12-10-country-lock-router-terapkan-design.md`, ditambahkan 2026-12-11 setelah ditemukan bahwa tanpa field
+ * ini `buildApplyPlan` (langkah 3) tak punya cara menuliskan perubahan rentang pool ke router sama sekali.
+ */
+export interface DhcpServerDiffFields {
+  name: string;
+  bridge: string;
+  leaseTime: string;
+  poolLabel: string;
+  poolRanges: string | null;
+  poolName: string | null;
+}
+
 export interface RouterDiff {
   bridges: DiffItem<{ name: string }>[];
   addresses: DiffItem<{ address: string; bridge: string }>[];
-  dhcpServers: DiffItem<{ name: string; bridge: string; poolLabel: string; leaseTime: string }>[];
+  dhcpServers: DiffItem<DhcpServerDiffFields>[];
   dhcpNetworks: DiffItem<{ network: string; gateway: string }>[];
   nat: DiffItem<{ kind: string; dstAddress: string; toAddresses: string }>[];
   /** true bila SEMUA daftar di atas kosong-selisih (hanya `matches`) — jalan pintas UI langkah 3. */
@@ -89,7 +109,7 @@ export function diffRouter(
 ```
 
 - Nama "dibuang" (§3 langkah 1: `pool1`, `dhcp_pool3`, route `192.168.11.0/24`, `BridgeMikrotik`, `BridgeNet`) adalah daftar tetap yang SAMA dengan yang dipakai `validateDraft` di langkah 1 (`shared/countrylock-bundle.ts`) — diekspor dari sana, dipakai lagi di sini, satu sumber (bukan disalin ke `countrylock/src/router/`).
-- IP Pool TIDAK masuk `RouterDiff` sebagai kategori tersendiri (berbeda dari tabel §3 langkah 1 yang mendaftar pool sebagai objek): karena pool dihitung OTOMATIS (G3 langkah 1), diff pool dilakukan dengan MEMBANDINGKAN rentang terhitung terhadap `pools` hasil baca, dilaporkan sebagai bagian `dhcpServers` (tiap DHCP Server merujuk SATU pool; selisih pool muncul sebagai `differs` pada DHCP Server yang memakainya) — **[Pilihan perancang, bisa diubah]**: alternatif adalah bagian `pools` terpisah; disatukan ke `dhcpServers` di sini karena pool yang TIDAK dipakai DHCP Server mana pun tidak relevan bagi Country Lock (§3 langkah 1 hanya menyebut 2 pool yang keduanya dipakai `dhcp1`/`dhcp2`).
+- IP Pool TIDAK masuk `RouterDiff` sebagai kategori tersendiri (berbeda dari tabel §3 langkah 1 yang mendaftar pool sebagai objek): karena pool dihitung OTOMATIS (G3 langkah 1), diff pool dilakukan dengan MEMBANDINGKAN rentang terhitung terhadap `pools` hasil baca, dilaporkan sebagai bagian `dhcpServers` (tiap DHCP Server merujuk SATU pool; selisih pool muncul sebagai `differs` pada DHCP Server yang memakainya) — **[Pilihan perancang, bisa diubah]**: alternatif adalah bagian `pools` terpisah; disatukan ke `dhcpServers` di sini karena pool yang TIDAK dipakai DHCP Server mana pun tidak relevan bagi Country Lock (§3 langkah 1 hanya menyebut 2 pool yang keduanya dipakai `dhcp1`/`dhcp2`). **Catatan 2026-12-11 (ditemukan saat brainstorming langkah 3, lihat §8 K4):** melipat pool ke dalam diff DHCP Server tidak berarti nama objek pool boleh dibuang dari `DiffItem` — `diffRouter` WAJIB membawa nama pool asli (hasil join `dhcpServers[].pool` -> `pools[]`) ke `actual.poolName` (lihat `DhcpServerDiffFields` di atas), karena langkah 3 butuh nama itu untuk menuliskan perubahan rentang tanpa membuat objek pool baru yang menduplikasi/menyisakan yatim objek lama di router produksi.
 - Cek silang `router.ip` (sudah ada, langkah 1) terhadap `routerDesired.addresses`: tepat SATU entri harus memuat alamat itu (tanpa prefix), selain itu diff menolak jalan dengan galat konfigurasi (bukan `DiffItem` — ini kesalahan draf/bundel, bukan drift router) — **[Builder]**: tambahkan validasi ini ke `validateDraft` langkah 1 juga, supaya galat ketahuan saat admin menyimpan draf, bukan baru saat operator membuka dialog sinkron.
 
 ### 5.3 Pemanggilan dari desktop (`desktop/src/main/router/`)
@@ -113,6 +133,8 @@ K1. **Pembacaan inventaris manual, bukan ikut siklus 60 detik.** Disetujui pemil
 K2. **Objek "extra-unknown" dilaporkan, tak pernah dihapus otomatis.** Disetujui pemilik produk — keamanan konfigurasi router yang mungkin dipakai untuk hal lain di luar Country Lock (A1).
 
 K3. **IP Pool didiff lewat DHCP Server pemakainya, bukan bagian terpisah.** Pilihan perancang 2026-12-10 (dapat diubah) — kedua pool nyata di `.rsc` sama-sama dipakai DHCP Server; memisahkannya menambah satu bagian `RouterDiff` tanpa kasus yang jelas butuh ditampilkan sendiri.
+
+K4. **`DiffItem` DHCP Server membawa nama pool asli (`poolName`, actual-only) dan nilai rentang yang dibandingkan (`poolRanges`, kedua sisi), bukan cuma `poolLabel` kosmetik.** Disetujui pemilik produk 2026-12-11 (ditemukan sebelum ada kode langkah 2/3 ditulis, saat brainstorming poin pemetaan nama pool RouterOS pasca-review langkah 1). Alasan: K3 (pool dilipat ke diff DHCP Server) + `ApplyObjectType` langkah 3 yang tak punya varian `'pool'` bersama-sama berarti rencana terapkan BISA menyetujui perubahan rentang pool tapi TIDAK PUNYA cara menuliskannya ke router — karena payload DHCP Server tak membawa isi rentang pool, dan tanpa nama pool asli, langkah 3 hanya bisa membuat objek pool BARU (bukan memperbarui yang sudah ada), menyisakan objek pool lama di router produksi sebagai yatim tiap kali diterapkan. Lihat K4 `2026-12-10-country-lock-router-terapkan-design.md` untuk sisi penerapannya.
 
 ## 9. Diserahkan ke builder
 

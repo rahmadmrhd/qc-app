@@ -10,7 +10,7 @@ Tanggal: 2026-12-10. Langkah 3 dari 4 (lihat `2026-12-10-country-lock-router-des
 
 **Tujuan**
 - G1. Dialog di workbench desktop (bukan admin web — lihat §3) yang menampilkan `RouterDiff`: item `missing`/`differs` (akan ditambah/diubah), `extra-discard` (akan dihapus), dan `extra-unknown` (INFORMASI SAJA, tak bisa dicentang, tak pernah disentuh — sesuai K2 langkah 2).
-- G2. Fungsi murni `buildApplyPlan(diff): ApplyStep[]` yang mengurutkan aksi sesuai ketergantungan RouterOS: TAMBAH/UBAH urut bridge → IP Address → IP Pool → DHCP Server → DHCP Network → NAT; HAPUS urut KEBALIKANNYA (NAT → DHCP Network → DHCP Server → IP Pool → IP Address → bridge) supaya objek yang masih dirujuk tak dihapus lebih dulu.
+- G2. Fungsi murni `buildApplyPlan(diff): ApplyStep[]` yang mengurutkan aksi sesuai ketergantungan RouterOS: TAMBAH/UBAH urut bridge → IP Address → IP Pool → DHCP Server → DHCP Network → NAT; HAPUS urut KEBALIKANNYA (NAT → DHCP Network → DHCP Server → IP Pool → IP Address → bridge) supaya objek yang masih dirujuk tak dihapus lebih dulu. **"IP Pool" di urutan ini BUKAN `ApplyObjectType` tersendiri** (lihat K4, §8) — pool ikut SATU `ApplyStep` jenis `dhcpServer` sebagai sub-operasi yang dieksekusi SEBELUM PATCH DHCP Server-nya sendiri (persis urutan ketergantungan RouterOS: pool harus ada dulu sebelum `address-pool=` boleh menunjuknya), bukan `ApplyStep` terpisah.
 - G3. Eksekusi satu-per-satu: tiap `ApplyStep` dieksekusi lewat REST, lalu diverifikasi dengan pembacaan ulang OBJEK ITU SAJA (ringan, bukan baca ulang seluruh inventaris). Gagal (REST galat ATAU verifikasi tak cocok) = BERHENTI SEKETIKA, tak lanjut ke langkah berikutnya.
 - G4. Cadangan lokal: sebelum langkah pertama dieksekusi, inventaris AKTUAL (hasil baca langkah 2) disimpan sebagai berkas JSON bertanggal di `userData` (bukan di router, bukan di server) — referensi manual bila operator perlu memulihkan sendiri lewat WinBox/terminal.
 - G5. Diterapkan ULANG setiap kali: tanpa file jurnal transaksi terpisah untuk pulih dari crash — Diff dari langkah 2 SENDIRI adalah sumber kebenaran tentang apa yang masih tersisa (router adalah sumber kebenaran, sesuai §5.7 spek induk); menutup aplikasi di tengah penerapan = buka dialog lagi nanti, diff terhitung ulang, lanjutkan dari situ (setiap `ApplyStep` idempoten: memeriksa keadaan aktual SEBELUM menulis, jadi mengulang langkah yang sudah berhasil tak merusak apa pun).
@@ -52,6 +52,15 @@ export interface ApplyStep {
   type: ApplyObjectType;
   key: string; // sama dengan `DiffItem.key` langkah 2
   payload: Record<string, string>; // field RouterOS APA ADANYA untuk PUT/PATCH; kosong untuk `remove`
+  /**
+   * HANYA untuk `type: 'dhcpServer'` dan `op` ADA/UBAH (K4, §8): pool yang harus dipastikan ADA dengan rentang ini
+   * SEBELUM `payload` (yang `address-pool`-nya sudah menunjuk ke `pool.name` yang SAMA) ditulis. `pool.name`
+   * dihitung MURNI oleh `buildApplyPlan` sendiri -- reuse `diffItem.actual.poolName` bila ada (langkah 2,
+   * `DhcpServerDiffFields`; pool yang SUDAH ADA di router, PATCH rentangnya saja, nama tak berubah), atau sintesis
+   * nama baru dengan konvensi tetap bila `actual.poolName` null (DHCP Server belum ada di router sama sekali) --
+   * konvensi persis **[Builder]**, lihat §9.
+   */
+  pool?: { name: string; ranges: string };
 }
 
 /** Urutan TETAP: tambah/ubah mengikuti ketergantungan, hapus kebalikannya (G2). */
@@ -60,6 +69,7 @@ export function buildApplyPlan(diff: RouterDiff): ApplyStep[];
 
 - Hanya item `missing` (→ `add`), `differs` (→ `update`), dan `extra-discard` (→ `remove`) masuk rencana; `matches` dan `extra-unknown` TIDAK PERNAH masuk (N2, G2).
 - NAT per profil (langkah 1, `ClProfile.nat`) DIGABUNG dari SEMUA profil (bukan hanya Merk yang modenya sedang aktif) — NAT bersifat struktural/selalu ada di router nyata (lihat `.rsc` asli: NAT Ubiquiti ada walau mode Mikrotik sedang aktif), hanya relevan secara fungsional saat lalu lintas lewat bridge-nya. Ini menegaskan ulang pilihan K1 langkah 1.
+- `remove` pada `type: 'dhcpServer'` (`extra-discard`) TIDAK menyentuh `pool` — pool yang ditinggalkan oleh DHCP Server yang dihapus muncul sebagai `extra-unknown` pada pembacaan BERIKUTNYA (G5: diff dihitung ulang, bukan dihapus otomatis, konsisten N2/A1) dan ditinggalkan untuk operator bersihkan manual bila memang tak dipakai lagi.
 
 ### 5.2 Eksekusi (`desktop/src/main/router/apply-client.ts`, baru)
 
@@ -76,6 +86,7 @@ export async function applyPlan(
 ```
 
 - `applyStep`: REST `PUT`/`PATCH .id`/`DELETE .id` sesuai `op` (jalur sama dengan langkah 2, `inventory-client.ts`'s jalur dasar), lalu `GET` objek itu SAJA untuk verifikasi (bukan baca ulang seluruh inventaris — ringan, G3). **[Builder]**: pemetaan `op`→metode HTTP dan bentuk badan PUT/PATCH persis per jenis objek perlu diverifikasi terhadap dokumentasi REST RouterOS 7.22 resmi (tidak diverifikasi di sini — langkah 2 juga baru GET, belum pernah menulis; risiko terbesar paket kerja ini ada di sini).
+- Saat `step.pool` terisi (K4, §8): `applyStep` menulis pool LEBIH DULU (`PUT`/`PATCH .id /ip/pool` memakai `step.pool.name`+`step.pool.ranges`, dibaca-ulang untuk verifikasi seperti objek lain), BARU KEMUDIAN menulis `payload` DHCP Server-nya sendiri — kedua tulisan ini DIANGGAP SATU `ApplyStep` untuk tujuan `onProgress`/`completed`/`failedAt` (G3, A2): pool gagal ditulis = seluruh langkah gagal di titik itu, DHCP Server-nya tidak ikut ditulis.
 - `applyPlan`: berjalan berurutan (BUKAN paralel — urutan ketergantungan G2 wajib dihormati), berhenti pada kegagalan pertama (G3), memanggil `onProgress` setelah TIAP langkah (sukses maupun sebelum berhenti) supaya UI selalu tahu posisi pasti (A2).
 - Tanpa retry otomatis di sini: kegagalan jaringan sesaat SAMA dengan kegagalan lain — operator melihat pesan jelas dan bisa menekan "Coba lagi" dari dialog (yang akan menghitung ulang diff dulu, G5, bukan melanjutkan dari rencana lama yang mungkin sudah usang).
 
@@ -96,8 +107,8 @@ Kanal jembatan **[Builder: nomor versi berikutnya setelah `BRIDGE_VERSION` terki
 
 ## 6. Pengujian
 
-- Murni (`apply-plan.test.ts`): urutan tambah vs hapus terbalik dengan benar; `matches`/`extra-unknown` tak pernah masuk rencana; NAT dari profil tak aktif tetap masuk.
-- `apply-client.test.ts`: `fetchImpl` palsu — langkah 2 gagal dari 3 → `completed` berisi 1, `failedAt` = langkah ke-2, `remaining` berisi langkah ke-3 (tak dieksekusi).
+- Murni (`apply-plan.test.ts`): urutan tambah vs hapus terbalik dengan benar; `matches`/`extra-unknown` tak pernah masuk rencana; NAT dari profil tak aktif tetap masuk; (K4) `differs` dengan `actual.poolName` terisi -> `step.pool.name` SAMA dengan `actual.poolName` (bukan nama baru); `missing` (`actual` null) -> `step.pool.name` memakai konvensi sintesis; `remove` pada `dhcpServer` tak pernah membawa `pool`.
+- `apply-client.test.ts`: `fetchImpl` palsu — langkah 2 gagal dari 3 → `completed` berisi 1, `failedAt` = langkah ke-2, `remaining` berisi langkah ke-3 (tak dieksekusi); (K4) langkah `dhcpServer` ber-`pool`: urutan panggilan REST pool DULU baru DHCP Server; pool gagal ditulis -> DHCP Server-nya TIDAK ikut ditulis dan seluruh langkah dilaporkan gagal di titik itu.
 - `router-backup.test.ts`: berkas tertulis sebelum `applyPlan` dipanggil (urutan, bukan isi — pola `removeTempDir`/folder sementara via `safe-rm.ts` untuk tes yang memeriksa sistem berkas, CLAUDE.md bagian "Tes (server, scripts, desktop...) menghapus folder sementara HANYA lewat `removeTempDir`").
 
 ## 7. Dampak pada dokumen lain
@@ -112,6 +123,8 @@ K2. **NAT semua profil selalu digabung ke rencana, tidak bergantung mode yang se
 
 K3. **Update (`differs`) lewat PATCH field spesifik, bukan hapus-lalu-buat-ulang.** Pilihan perancang 2026-12-10 (dapat diubah) — menghindari jendela kosong pada objek yang mungkin sedang dipakai (DHCP Server khususnya).
 
+K4. **IP Pool BUKAN `ApplyObjectType` tersendiri; ditulis sebagai sub-operasi `ApplyStep.pool` di dalam langkah `dhcpServer`, memakai nama pool asli (`DhcpServerDiffFields.poolName`, langkah 2) saat `update`, dan nama sintesis hanya saat `add`.** Disetujui pemilik produk 2026-12-11 (ditemukan saat brainstorming poin pemetaan nama pool RouterOS pasca-review langkah 1, SEBELUM ada kode langkah 2/3). Alasan: dokumen ini sebelumnya menyebut "IP Pool" di urutan G2 tapi `ApplyObjectType` tak punya variannya, sementara langkah 2 (K3) melipat selisih pool ke diff DHCP Server tanpa membawa nama pool asli — gabungan dua hal ini berarti rencana terapkan BISA menyetujui perubahan rentang pool tapi TAK PUNYA cara menuliskannya: payload DHCP Server tak membawa isi rentang, dan tanpa nama asli, satu-satunya pilihan adalah membuat pool BARU setiap kali, menyisakan objek pool lama di router produksi sebagai yatim. Alternatif yang ditolak: menjadikan `'pool'` `ApplyObjectType` terpisah dengan `DiffItem` sendiri — ditolak karena membuka kembali K3 langkah 2 (pool sebagai kategori diri sendiri) yang sudah disetujui dan tak menambah manfaat (operator tetap melihat perubahan pool sebagai bagian baris DHCP Server di dialog tinjau, bukan baris terpisah).
+
 ## 9. Diserahkan ke builder
 
-Verifikasi bentuk persis REST RouterOS 7.22 untuk PUT/PATCH/DELETE tiap jenis objek (§5.2 — INI RISIKO TERBESAR paket kerja, uji dulu di router uji, JANGAN di router produksi); nomor versi jembatan berikutnya; apakah memicu `/system backup save` biner sebagai cadangan tambahan best-effort (§5.3, opsional); salinan persis kanal `routerSync` ke `bridge-contract.ts`/`bridge-channels.ts`/preload/`fake-bridge.ts` (pola yang sama dengan kanal lain, CLAUDE.md bagian "Kanal jembatan baru").
+Verifikasi bentuk persis REST RouterOS 7.22 untuk PUT/PATCH/DELETE tiap jenis objek (§5.2 — INI RISIKO TERBESAR paket kerja, uji dulu di router uji, JANGAN di router produksi); nomor versi jembatan berikutnya; apakah memicu `/system backup save` biner sebagai cadangan tambahan best-effort (§5.3, opsional); salinan persis kanal `routerSync` ke `bridge-contract.ts`/`bridge-channels.ts`/preload/`fake-bridge.ts` (pola yang sama dengan kanal lain, CLAUDE.md bagian "Kanal jembatan baru"); konvensi nama pool yang disintesis saat `add` (K4, §5.1) — mis. `<nama DHCP Server>-pool`, apa pun yang konsisten dan tak bertabrakan dengan nama pool lain di router.
