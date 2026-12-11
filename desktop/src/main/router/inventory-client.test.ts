@@ -61,6 +61,38 @@ test('satu dari 6 jalur gagal (dhcp-server 500) -> seluruh hasil ok:false', asyn
   expect(result.ok).toBe(false);
 });
 
+test('dst-nat dengan out-interface terisi di respons -> outInterface TIDAK dibawa sama sekali (chain-conditioned, bukan field-presence)', async () => {
+  const server = await startFakeRouterRest(() => undefined, {
+    nat: [
+      {
+        chain: 'dstnat',
+        'dst-address': '192.168.88.50',
+        'to-addresses': '192.168.1.20',
+        'out-interface': 'bridge1',
+      },
+    ],
+  });
+  servers.push(server);
+  const result = await readRouterInventory({
+    host: '127.0.0.1',
+    port: server.port,
+    username: 'admin',
+    password: 'x',
+    timeoutMs: 2000,
+  });
+  expect(result.ok).toBe(true);
+  if (!result.ok) return;
+  const entry = result.inventory.nat[0];
+  expect(entry).toEqual({
+    kind: 'dst-nat',
+    dstAddress: '192.168.88.50',
+    toAddresses: '192.168.1.20',
+  });
+  // `toEqual` menganggap key absen setara `undefined`: pastikan key-nya memang TIDAK ADA, bukan ada dengan nilai
+  // `undefined` (beda arti untuk destructuring/spread di `diffRouter`, Task 1, K6).
+  expect(Object.hasOwn(entry ?? {}, 'outInterface')).toBe(false);
+});
+
 test('address-pool static-only dibaca apa adanya (bukan nama pool)', async () => {
   const server = await startFakeRouterRest(() => undefined, {
     dhcpServers: [

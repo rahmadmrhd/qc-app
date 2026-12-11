@@ -84,7 +84,14 @@ function mapDhcpNetworks(json: unknown): RouterInventory['dhcpNetworks'] {
   return out;
 }
 
-/** Hanya `chain` `srcnat`/`dstnat` masuk; chain lain (firewall rule tak berhubungan) DIBUANG SELURUHNYA. */
+/**
+ * Hanya `chain` `srcnat`/`dstnat` masuk; chain lain (firewall rule tak berhubungan) DIBUANG SELURUHNYA.
+ * `outInterface` dikondisikan ke `chain`, BUKAN sekadar keberadaan field `out-interface` pada respons: field itu
+ * hanya bermakna untuk `src-nat` (tabel Global Constraints). Untuk `dst-nat` field itu TIDAK PERNAH dibaca sama
+ * sekali -- RouterOS lazim mengembalikan `out-interface` (bahkan string kosong) pada entri `dstnat` juga, dan
+ * `diffRouter` (Task 1, K6) MENGANDALKAN `outInterface` dst-nat selalu `undefined` di kedua sisi; membacanya di
+ * sini untuk dst-nat akan membuat SEMUA dst-nat terlapor `differs` secara sistematis di produksi.
+ */
 function mapNat(json: unknown): RouterInventory['nat'] {
   const out: RouterInventory['nat'] = [];
   for (const entry of asRecords(json)) {
@@ -93,13 +100,17 @@ function mapNat(json: unknown): RouterInventory['nat'] {
     const dstAddress = str(entry['dst-address']);
     const toAddresses = str(entry['to-addresses']);
     if (dstAddress === null || toAddresses === null) continue;
-    const outInterface = str(entry['out-interface']);
-    out.push({
-      kind: chain === 'srcnat' ? 'src-nat' : 'dst-nat',
-      dstAddress,
-      toAddresses,
-      ...(outInterface === null ? {} : { outInterface }),
-    });
+    if (chain === 'srcnat') {
+      const outInterface = str(entry['out-interface']);
+      out.push({
+        kind: 'src-nat',
+        dstAddress,
+        toAddresses,
+        ...(outInterface === null ? {} : { outInterface }),
+      });
+      continue;
+    }
+    out.push({ kind: 'dst-nat', dstAddress, toAddresses });
   }
   return out;
 }
