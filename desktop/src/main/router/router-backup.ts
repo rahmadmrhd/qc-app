@@ -5,7 +5,7 @@
 // manual dan menata ulang lewat WinBox/terminal bila diperlukan. Lihat spek
 // `docs/superpowers/specs/2026-12-10-country-lock-router-terapkan-design.md` §5.3.
 
-import { mkdir, rename, writeFile } from 'node:fs/promises';
+import { mkdir, rename, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { RouterDiff, RouterInventory } from '@countrylock/router';
 
@@ -73,7 +73,15 @@ export async function writeRouterBackup(input: RouterBackupInput): Promise<{ pat
     operator: input.operator,
     at: input.at,
   };
-  await writeFile(temp, `${JSON.stringify(body, null, 2)}\n`, 'utf8');
-  await rename(temp, path);
+  try {
+    await writeFile(temp, `${JSON.stringify(body, null, 2)}\n`, 'utf8');
+    await rename(temp, path);
+  } catch (error) {
+    // Bersihkan berkas sementara (bila sempat tertulis) supaya galat tengah jalan tak meninggalkan `.tmp` yatim di
+    // folder cadangan selamanya; lempar ulang galat ASLI (bukan galat `unlink`) agar pemanggil tetap tahu kenapa
+    // penulisan gagal.
+    await unlink(temp).catch(() => undefined); // ENOENT (belum sempat tertulis) atau galat unlink lain = diabaikan
+    throw error;
+  }
   return { path };
 }
