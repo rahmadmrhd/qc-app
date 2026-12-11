@@ -1832,7 +1832,24 @@ describe('kanal routerSync (jembatan v18, terapkan selisih router jump)', () => 
     store.close();
   });
 
-  test('readDiff dan backupAndApply ditolak selama Multi sedang jalan (menulis router bersamaan inject berisiko)', async () => {
+  // Payload `multiStart` minimal yang valid (sama bentuk dengan `validStart()` di describe('multi') -- didup-
+  // likasi di sini karena beda scope, bukan dibagi).
+  const validMultiStart = () => ({
+    firmwareCode: 'WA',
+    concurrency: 4,
+    excludeIp: '',
+    autoInject: false,
+    target: {
+      itemId: 'item-1',
+      itemLabel: 'NS Loco',
+      buId: 'bu-1',
+      buLabel: 'Retail',
+      locationId: 'loc-1',
+      locationLabel: 'Gudang',
+    },
+  });
+
+  test('readDiff dan backupAndApply ditolak selama Multi sedang jalan, walau sudah ada cache & rencana valid (menulis router bersamaan inject berisiko)', async () => {
     const readAndDiff = vi.fn(async (_options: unknown) => ({
       ok: true as const,
       diff: diffFixture(),
@@ -1840,16 +1857,21 @@ describe('kanal routerSync (jembatan v18, terapkan selisih router jump)', () => 
     }));
     const routerSync = fakeRouterSync({ readAndDiff });
     const { call, store, multi } = setup({ routerSync });
+    // Cache diisi SAAT IDLE (sah): penolakan di bawah harus terbukti berasal dari pemeriksaan sibuk, bukan dari
+    // "tak ada cache" atau "rencana tak cocok" -- dua tes sebelumnya tidak membedakan ini (keduanya memanggil
+    // `backupAndApply` tanpa `readDiff` sukses lebih dulu, jadi penjaga cache kosong sudah cukup menolaknya).
+    await call(BRIDGE_CHANNELS.routerSyncReadDiff);
+    const steps = buildApplyPlan(diffFixture(), inventoryFixture(), '192.168.88.2').steps;
     multi.isInjecting.mockReturnValue(true);
     await expect(call(BRIDGE_CHANNELS.routerSyncReadDiff)).rejects.toThrow();
-    expect(readAndDiff).not.toHaveBeenCalled();
-    await expect(call(BRIDGE_CHANNELS.routerSyncBackupAndApply, [])).rejects.toThrow();
+    expect(readAndDiff).toHaveBeenCalledOnce(); // hanya dari panggilan idle di atas, bukan dari yang ditolak ini.
+    await expect(call(BRIDGE_CHANNELS.routerSyncBackupAndApply, steps)).rejects.toThrow();
     expect(routerSync.writeBackup).not.toHaveBeenCalled();
     multi.isInjecting.mockReturnValue(false);
     store.close();
   });
 
-  test('readDiff dan backupAndApply ditolak selama inject tunggal sedang jalan', async () => {
+  test('readDiff dan backupAndApply ditolak selama inject tunggal sedang jalan, walau sudah ada cache & rencana valid', async () => {
     let started: () => void = () => undefined;
     const startedPromise = new Promise<void>((r) => {
       started = r;
@@ -1871,14 +1893,112 @@ describe('kanal routerSync (jembatan v18, terapkan selisih router jump)', () => 
           }),
       ),
     });
+    await call(BRIDGE_CHANNELS.routerSyncReadDiff);
+    const steps = buildApplyPlan(diffFixture(), inventoryFixture(), '192.168.88.2').steps;
     const running = call(BRIDGE_CHANNELS.injectRun, injectReq());
     await startedPromise;
     await expect(call(BRIDGE_CHANNELS.routerSyncReadDiff)).rejects.toThrow();
-    expect(readAndDiff).not.toHaveBeenCalled();
-    await expect(call(BRIDGE_CHANNELS.routerSyncBackupAndApply, [])).rejects.toThrow();
+    expect(readAndDiff).toHaveBeenCalledOnce();
+    await expect(call(BRIDGE_CHANNELS.routerSyncBackupAndApply, steps)).rejects.toThrow();
     expect(routerSync.writeBackup).not.toHaveBeenCalled();
     release();
     await running;
+    store.close();
+  });
+
+  test('readDiff dan backupAndApply ditolak saat Multi RUNNING tetapi idle di antara perangkat (isInjecting palsu, isRunning benar)', async () => {
+    const readAndDiff = vi.fn(async (_options: unknown) => ({
+      ok: true as const,
+      diff: diffFixture(),
+      inventory: inventoryFixture(),
+    }));
+    const routerSync = fakeRouterSync({ readAndDiff });
+    const { call, store, multi } = setup({ routerSync });
+    await call(BRIDGE_CHANNELS.routerSyncReadDiff);
+    const steps = buildApplyPlan(diffFixture(), inventoryFixture(), '192.168.88.2').steps;
+    // Sesi Multi RUNNING tetapi SAAT ITU TIDAK meng-inject (menunggu lease perangkat berikutnya): `isInjecting()`
+    // tetap `false`, hanya `isRunning()` yang benar. Auto-inject berbasis lease dapat memicu kapan saja selama
+    // jendela ini, jadi routerSync tetap harus tertutup (ini sebabnya `routerSyncBusy` TIDAK memakai `isInjectBusy`
+    // mentah, lihat komentarnya di `ipc.ts`).
+    expect(multi.isInjecting()).toBe(false);
+    multi.isRunning.mockReturnValue(true);
+    await expect(call(BRIDGE_CHANNELS.routerSyncReadDiff)).rejects.toThrow();
+    expect(readAndDiff).toHaveBeenCalledOnce();
+    await expect(call(BRIDGE_CHANNELS.routerSyncBackupAndApply, steps)).rejects.toThrow();
+    expect(routerSync.writeBackup).not.toHaveBeenCalled();
+    multi.isRunning.mockReturnValue(false);
+    store.close();
+  });
+
+  test('injectRun, multiStart, dan readDiff ditolak selama backupAndApply masih menulis router (arah balik, G3/K12)', async () => {
+    let applyStarted: () => void = () => undefined;
+    const applyStartedPromise = new Promise<void>((r) => {
+      applyStarted = r;
+    });
+    let releaseApply: () => void = () => undefined;
+    const readAndDiff = vi.fn(async (_options: unknown) => ({
+      ok: true as const,
+      diff: diffFixture(),
+      inventory: inventoryFixture(),
+    }));
+    const applyPlan = vi.fn(
+      () =>
+        new Promise<{ completed: ApplyStep[]; failedAt: null; remaining: ApplyStep[] }>(
+          (resolveApply) => {
+            applyStarted();
+            releaseApply = () => resolveApply({ completed: [], failedAt: null, remaining: [] });
+          },
+        ),
+    );
+    const routerSync = fakeRouterSync({ readAndDiff, applyPlan });
+    const runInject = vi.fn(
+      async (): Promise<InjectOutcome> => ({ ok: true, reason: 'completed' }),
+    );
+    const { call, store, multi } = setup({ routerSync, runInject });
+    await call(BRIDGE_CHANNELS.routerSyncReadDiff);
+    const steps = buildApplyPlan(diffFixture(), inventoryFixture(), '192.168.88.2').steps;
+    const applying = call(BRIDGE_CHANNELS.routerSyncBackupAndApply, steps);
+    await applyStartedPromise;
+    // Masih di tengah `applyPlan` (belum di-resolve): inject baru lewat SEMUA jalurnya ditolak, dan `injectRun`
+    // tak pernah menyentuh runner inject sungguhan.
+    await expect(call(BRIDGE_CHANNELS.injectRun, injectReq())).resolves.toMatchObject({
+      ok: false,
+      stage: 'failed',
+    });
+    expect(runInject).not.toHaveBeenCalled();
+    await expect(call(BRIDGE_CHANNELS.multiStart, validMultiStart())).rejects.toThrow();
+    expect(multi.handle).not.toHaveBeenCalled();
+    await expect(call(BRIDGE_CHANNELS.routerSyncReadDiff)).rejects.toThrow();
+    expect(readAndDiff).toHaveBeenCalledOnce(); // hanya pembacaan idle di awal tes.
+    releaseApply();
+    await applying;
+    // Setelah apply selesai, inject baru berjalan normal lagi (runner benar-benar dipanggil, bukan ditolak).
+    await expect(call(BRIDGE_CHANNELS.injectRun, injectReq())).resolves.toMatchObject({ ok: true });
+    expect(runInject).toHaveBeenCalledOnce();
+    store.close();
+  });
+
+  test('routerApplyInFlight dibuang lewat finally walau applyPlan melempar, sehingga inject berikutnya tidak ikut tertahan', async () => {
+    const readAndDiff = vi.fn(async (_options: unknown) => ({
+      ok: true as const,
+      diff: diffFixture(),
+      inventory: inventoryFixture(),
+    }));
+    const applyPlan = vi.fn(async () => {
+      throw new Error('REST router gagal');
+    });
+    const routerSync = fakeRouterSync({ readAndDiff, applyPlan });
+    const runInject = vi.fn(
+      async (): Promise<InjectOutcome> => ({ ok: true, reason: 'completed' }),
+    );
+    const { call, store } = setup({ routerSync, runInject });
+    await call(BRIDGE_CHANNELS.routerSyncReadDiff);
+    const steps = buildApplyPlan(diffFixture(), inventoryFixture(), '192.168.88.2').steps;
+    await expect(call(BRIDGE_CHANNELS.routerSyncBackupAndApply, steps)).rejects.toThrow();
+    // `finally` di `backupAndApply` sudah membuang `routerApplyInFlight`: inject berikutnya TIDAK ditolak dengan
+    // alasan "Tunggu penerapan..." dan benar-benar mencapai runner.
+    await expect(call(BRIDGE_CHANNELS.injectRun, injectReq())).resolves.toMatchObject({ ok: true });
+    expect(runInject).toHaveBeenCalledOnce();
     store.close();
   });
 });

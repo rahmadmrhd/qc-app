@@ -226,6 +226,25 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
    */
   const isInjectBusy = (): boolean => running.size > 0 || deps.multi.isInjecting();
 
+  /**
+   * Penerapan router jump (langkah 3) sedang menulis ke router (antara lulus pemeriksaan sibuk di
+   * `routerSyncBackupAndApply` dan selesainya `writeBackup`+`applyPlan`, dibuang lewat `finally` apa pun
+   * hasilnya) -- K12. Dibaca `injectRun` dan `multiStart` agar inject baru tak mulai PERSIS saat router yang
+   * sama masih ditulis (arah sebaliknya dari `isInjectBusy`/`routerSyncBusy` di bawah).
+   */
+  let routerApplyInFlight = false;
+
+  /**
+   * Dipakai KHUSUS `routerSync*` (bukan `isInjectBusy` di atas, yang dipertahankan definisinya persis karena
+   * `IpcHandle.isInjecting()` dan beberapa titik di `index.ts` bergantung padanya): selain inject yang SEDANG
+   * berjalan, sesi Multi yang RUNNING tetapi sesaat idle di antara perangkat (`isInjecting()` bisa `false` saat
+   * itu) tetap dapat memicu auto-inject berbasis lease kapan saja -- K12. `routerApplyInFlight` membuat
+   * `readDiff` ikut tertutup selama `backupAndApply` lain masih menulis (mis. diff yang dihitung di tengah apply
+   * menggambarkan router yang separuh berubah).
+   */
+  const routerSyncBusy = (): boolean =>
+    isInjectBusy() || deps.multi.isRunning() || routerApplyInFlight;
+
   const handle = (
     channel: string,
     listener: (event: IpcEventLike, ...args: unknown[]) => unknown,
@@ -359,10 +378,11 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
       | { ok: false; outcome: RouterProbeOutcome }
     > => {
       parseArgs(BRIDGE_ARGS.routerSyncReadDiff, args);
-      // Menulis/membaca konfigurasi router bersamaan dengan inject (tunggal atau Multi) yang memakai jaringan
-      // router yang sama berisiko: lease DHCP atau koneksi dapat berubah di tengah sesi inject. Diperiksa SEBELUM
-      // apa pun lain disentuh (lihat `isInjectBusy` di atas).
-      if (isInjectBusy()) {
+      // Menulis/membaca konfigurasi router bersamaan dengan inject (tunggal atau Multi, termasuk sesi Multi yang
+      // RUNNING tetapi idle di antara perangkat) atau sesi apply lain yang masih berjalan berisiko: lease DHCP
+      // atau koneksi dapat berubah di tengah sesi inject, dan diff yang dihitung di tengah apply menggambarkan
+      // router yang separuh berubah. Diperiksa SEBELUM apa pun lain disentuh (lihat `routerSyncBusy` di atas).
+      if (routerSyncBusy()) {
         throw new IpcError('Tunggu sampai inject selesai sebelum membaca selisih router jump');
       }
       // Dibuang DI SINI, bukan hanya pada cabang gagal di bawah: bila `readAndDiff` melempar (bukan mengembalikan
@@ -407,57 +427,67 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
 
   handle(BRIDGE_CHANNELS.routerSyncBackupAndApply, async (_event, ...args) => {
     const [steps] = parseArgs(BRIDGE_ARGS.routerSyncBackupAndApply, args);
-    // Sama seperti `routerSyncReadDiff`: menulis konfigurasi router sementara inject (tunggal atau Multi) memakai
-    // jaringan router yang sama berisiko, dan K1 (tanpa rollback otomatis) membuat kegagalan apply di tengah
-    // jalan memperparah itu selama inject masih berjalan.
-    if (isInjectBusy()) {
+    // Sama seperti `routerSyncReadDiff`: menulis konfigurasi router sementara inject (tunggal atau Multi, termasuk
+    // Multi yang RUNNING tetapi idle di antara perangkat) atau apply lain memakai jaringan router yang sama
+    // berisiko, dan K1 (tanpa rollback otomatis) membuat kegagalan apply di tengah jalan memperparah itu.
+    if (routerSyncBusy()) {
       throw new IpcError('Tunggu sampai inject selesai sebelum menerapkan perubahan router jump');
     }
-    const cached = lastRouterSync;
-    lastRouterSync = null;
-    if (cached === null) {
-      throw new IpcError('Hitung ulang selisih router dulu sebelum menerapkan');
+    // Disetel SINKRON tepat setelah pemeriksaan di atas (tanpa `await` di antaranya) dan SELALU dibuang lewat
+    // `finally`, apa pun hasilnya termasuk melempar -- K12, arah BALIK dari `routerSyncBusy`: tanpa ini, inject
+    // baru (`injectRun`, `multiStart`) dapat mulai PERSIS saat `writeBackup`/`applyPlan` di bawah masih menulis
+    // ke router yang sama (G3: `applyPlan` butuh waktu nyata atas beberapa langkah REST terhadap router hidup).
+    routerApplyInFlight = true;
+    try {
+      const cached = lastRouterSync;
+      lastRouterSync = null;
+      if (cached === null) {
+        throw new IpcError('Hitung ulang selisih router dulu sebelum menerapkan');
+      }
+      const current = deps.bundles.peek();
+      if (!current || current.number !== cached.bundleNumber) {
+        throw new IpcError('Bundel Country Lock sudah berganti. Hitung ulang selisih router dulu.');
+      }
+      // Renderer tidak tepercaya dan langkah ini menulis ke router nyata: `steps` yang dikirim HARUS tepat SAMA
+      // (urutan dan isinya, bukan sekadar anggota) dengan hasil `buildApplyPlan` atas diff/aktual cache ini
+      // (murni, deterministik untuk masukan yang sama) -- bukan rencana bebas karangan renderer, sebagian daftar
+      // yang ditinjau (spek: SATU tombol Terapkan atas SELURUH rencana, tanpa pilih sebagian), atau urutan yang
+      // diubah (G2 -- urutan menjaga dependensi RouterOS). Mencegah juga langkah yang sengaja diblokir K5c
+      // (self-connection) dari sampai ke `applyPlan` lewat jalur ini. Kedua sisi dilewatkan skema yang sama
+      // sebelum dibandingkan agar perbandingan `JSON.stringify` tidak diam-diam gagal hanya karena urutan
+      // properti literal objek `ApplyStep` berbeda. CATATAN: ini TIDAK mengkanonikkan urutan field DI DALAM
+      // `payload`/`expectedActual` sendiri (keduanya `Record<string, string>` lewat `z.record()` -- zod tak
+      // mengurutkan ulang isi record, hanya field `ApplyStepSchema` di tingkat atas). Aman HARI INI hanya karena
+      // kedua sisi datang dari SATU panggilan `buildApplyPlan` murni yang deterministik atas `diff`/`actual` yang
+      // SAMA -- jika itu berubah, kegagalan yang terjadi adalah MENOLAK rencana yang sah (gagal tertutup), bukan
+      // menerima rencana palsu.
+      const expectedSteps = RouterSyncPlanSchema.parse(
+        buildApplyPlan(cached.diff, cached.inventory, cached.host).steps,
+      );
+      if (JSON.stringify(steps) !== JSON.stringify(expectedSteps)) {
+        throw new IpcError('Rencana penerapan tidak cocok dengan selisih yang ditinjau');
+      }
+      const { path } = await deps.routerSync.writeBackup({
+        userDataDir: deps.routerSync.userDataDir,
+        routerIdentity: cached.routerHash,
+        actual: cached.inventory,
+        diff: cached.diff,
+        operator: deps.auth.status().email ?? '',
+        at: new Date().toISOString(),
+      });
+      const result = await deps.routerSync.applyPlan(
+        // Kredensial dari CACHE `readDiff` ini (bukan dibaca ulang dari `deps.bundles.peek()` saat ini), konsisten
+        // dengan `host`/`routerHash` yang sudah dicache: penjaga nomor bundel di atas sudah membuat ini aman untuk
+        // disamakan dengan membaca ulang (nomor bundel = id versi tak berubah), tetapi mencache ketiganya bersama
+        // lebih runut untuk audit (cadangan dan penerapan selalu memakai kredensial dari tinjauan yang SAMA).
+        { host: cached.host, username: cached.username, password: cached.password },
+        steps,
+        (done, remaining) => deps.routerSync.emitProgress(done, remaining),
+      );
+      return { ...result, backupPath: path };
+    } finally {
+      routerApplyInFlight = false;
     }
-    const current = deps.bundles.peek();
-    if (!current || current.number !== cached.bundleNumber) {
-      throw new IpcError('Bundel Country Lock sudah berganti. Hitung ulang selisih router dulu.');
-    }
-    // Renderer tidak tepercaya dan langkah ini menulis ke router nyata: `steps` yang dikirim HARUS tepat SAMA
-    // (urutan dan isinya, bukan sekadar anggota) dengan hasil `buildApplyPlan` atas diff/aktual cache ini (murni,
-    // deterministik untuk masukan yang sama) -- bukan rencana bebas karangan renderer, sebagian daftar yang
-    // ditinjau (spek: SATU tombol Terapkan atas SELURUH rencana, tanpa pilih sebagian), atau urutan yang diubah
-    // (G2 -- urutan menjaga dependensi RouterOS). Mencegah juga langkah yang sengaja diblokir K5c (self-connection)
-    // dari sampai ke `applyPlan` lewat jalur ini. Kedua sisi dilewatkan skema yang sama sebelum dibandingkan agar
-    // perbandingan `JSON.stringify` tidak diam-diam gagal hanya karena urutan properti literal objek `ApplyStep`
-    // berbeda. CATATAN: ini TIDAK mengkanonikkan urutan field DI DALAM `payload`/`expectedActual` sendiri
-    // (keduanya `Record<string, string>` lewat `z.record()` -- zod tak mengurutkan ulang isi record, hanya field
-    // `ApplyStepSchema` di tingkat atas). Aman HARI INI hanya karena kedua sisi datang dari SATU panggilan
-    // `buildApplyPlan` murni yang deterministik atas `diff`/`actual` yang SAMA -- jika itu berubah, kegagalan
-    // yang terjadi adalah MENOLAK rencana yang sah (gagal tertutup), bukan menerima rencana palsu.
-    const expectedSteps = RouterSyncPlanSchema.parse(
-      buildApplyPlan(cached.diff, cached.inventory, cached.host).steps,
-    );
-    if (JSON.stringify(steps) !== JSON.stringify(expectedSteps)) {
-      throw new IpcError('Rencana penerapan tidak cocok dengan selisih yang ditinjau');
-    }
-    const { path } = await deps.routerSync.writeBackup({
-      userDataDir: deps.routerSync.userDataDir,
-      routerIdentity: cached.routerHash,
-      actual: cached.inventory,
-      diff: cached.diff,
-      operator: deps.auth.status().email ?? '',
-      at: new Date().toISOString(),
-    });
-    const result = await deps.routerSync.applyPlan(
-      // Kredensial dari CACHE `readDiff` ini (bukan dibaca ulang dari `deps.bundles.peek()` saat ini), konsisten
-      // dengan `host`/`routerHash` yang sudah dicache: penjaga nomor bundel di atas sudah membuat ini aman untuk
-      // disamakan dengan membaca ulang (nomor bundel = id versi tak berubah), tetapi mencache ketiganya bersama
-      // lebih runut untuk audit (cadangan dan penerapan selalu memakai kredensial dari tinjauan yang SAMA).
-      { host: cached.host, username: cached.username, password: cached.password },
-      steps,
-      (done, remaining) => deps.routerSync.emitProgress(done, remaining),
-    );
-    return { ...result, backupPath: path };
   });
 
   // Penampil web perangkat (jembatan v16). Status yang dikembalikan disaring ke empat kunci tetap: tak ada URL penuh,
@@ -597,6 +627,15 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
         : 'Sesi inject Multi masih ditutup. Tunggu sebentar lalu coba lagi.';
       return { ok: false, stage: 'failed', message } satisfies InjectResult;
     }
+    // K12, arah BALIK dari `routerSyncBusy`: penerapan router jump (langkah 3) sedang menulis ke router yang
+    // sama -- inject baru ditahan sampai `routerSyncBackupAndApply` selesai (lihat `routerApplyInFlight` di atas).
+    if (routerApplyInFlight) {
+      return {
+        ok: false,
+        stage: 'failed',
+        message: 'Tunggu penerapan perubahan router jump selesai dulu',
+      } satisfies InjectResult;
+    }
     // Bundel dipastikan (dan yang `ready` dipromosikan) SEBELUM inject ditandai berjalan: selama berjalan promosi
     // ditahan (satu inject = satu bundel), jadi bundel siap yang tak terbaca harus menghentikan inject di sini, bukan
     // membuat runner diam-diam memakai bundel lama. Galat lain diabaikan di sini; runner melaporkannya.
@@ -713,6 +752,13 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
       if (key === 'multiStart') {
         const networkHold = deps.network.heldReason();
         if (networkHold !== null) throw new IpcError(networkHold);
+        // K12, arah BALIK dari `routerSyncBusy`: sesi Multi baru tak boleh mulai selagi penerapan router jump
+        // (langkah 3) sedang menulis ke router yang sama. Auto-inject berbasis lease Multi sendiri hanya memicu
+        // DI DALAM sesi yang sudah berjalan, jadi menahan di sini sudah menutup jalur itu juga tanpa menyentuh
+        // `multi/engine.ts`/logika lease: tak ada sesi berjalan = tak ada yang memicu auto-inject.
+        if (routerApplyInFlight) {
+          throw new IpcError('Tunggu penerapan perubahan router jump selesai dulu');
+        }
       }
       return deps.multi.handle(key, parsed as unknown[]);
     });
