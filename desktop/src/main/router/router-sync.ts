@@ -6,16 +6,16 @@
 // berlaku otomatis karena pemeriksaan `!inventory.ok` dilakukan lebih dulu, SETELAH `Promise.all` menanti keduanya
 // selesai -- probe yang juga gagal tak pernah diperiksa lebih lanjut.
 
-import type { ClProfile, ClRouterDesired, ClSettings } from '@shared/countrylock-bundle';
 import {
   diffRouter,
-  markerState,
   type MarkerState,
+  markerState,
   type RouterDiff,
   type RouterProbeOutcome,
 } from '@countrylock/router';
+import type { ClProfile, ClRouterDesired, ClSettings } from '@shared/countrylock-bundle';
 import { readRouterInventory } from './inventory-client';
-import { probeRouter, type ProbeRouterOptions } from './rest-client';
+import { type ProbeRouterOptions, probeRouter } from './rest-client';
 
 export interface RouterSyncOptions extends ProbeRouterOptions {
   routerHash: string;
@@ -33,7 +33,10 @@ export async function readAndDiff(
 ): Promise<
   { ok: true; diff: RouterDiff; marker: MarkerState } | { ok: false; outcome: RouterProbeOutcome }
 > {
-  const [inventory, probe] = await Promise.all([readRouterInventory(options), probeRouter(options)]);
+  const [inventory, probe] = await Promise.all([
+    readRouterInventory(options),
+    probeRouter(options),
+  ]);
   if (!inventory.ok) return { ok: false, outcome: inventory.outcome };
   if (!probe.ok) return { ok: false, outcome: probe.outcome };
   const marker = markerState(probe.facts.marker, options.routerHash);
