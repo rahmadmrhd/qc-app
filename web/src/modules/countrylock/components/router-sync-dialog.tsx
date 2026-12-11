@@ -1,0 +1,562 @@
+// Dialog "Terapkan konfigurasi router" (langkah 3, terapkan selisih router jump): tiga fase Tinjau/Berjalan/Selesai
+// (pola `bulk-export-dialog.tsx`, spek §5.4). Tinjau membaca selisih lewat `bridge.routerSync.readDiff()`, lalu
+// membangun rencana SENDIRI lewat `buildApplyPlan` (murni, dari `@countrylock/router`) memakai `connectedHost: ''`
+// (string kosong tak pernah cocok dengan alamat router nyata, jadi hasilnya SELALU rencana penuh tanpa yang
+// diblokir) -- langkah yang sungguh diblokir (dihitung proses utama dengan host NYATA, yang renderer tak pernah
+// tahu) dikurangkan dari rencana lokal itu memakai `blockedBySelfConnection` yang dikembalikan `readDiff`. Dengan
+// resep ini, langkah yang dikirim ke `backupAndApply` identik -- isi dan urutan -- dengan rencana resmi yang
+// dihitung ulang proses utama sebelum menulis; sandi router tidak pernah melewati komponen ini.
+//
+// Sandi router tidak pernah terlihat di sini (spek §5.4): `routerSync` hanya membawa diff/rencana/progres.
+
+import { ROUTER_SYNC_BRIDGE_VERSION } from '@countrylock/bridge-channels';
+import type { QcBridge, RouterProbeOutcome } from '@countrylock/bridge-contract';
+import type {
+  ApplyObjectType,
+  ApplyStep,
+  DiffItemKind,
+  RouterDiff,
+  RouterInventory,
+} from '@countrylock/router';
+import { buildApplyPlan } from '@countrylock/router';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { BusyLabel } from '@/components/spinner';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
+
+export function supportsRouterSync(bridge: QcBridge | null): bridge is QcBridge {
+  return (
+    bridge !== null &&
+    bridge.version >= ROUTER_SYNC_BRIDGE_VERSION &&
+    typeof bridge.routerSync === 'object' &&
+    bridge.routerSync !== null
+  );
+}
+
+const TYPE_LABEL: Record<ApplyObjectType, string> = {
+  bridge: 'Bridge',
+  address: 'Address',
+  dhcpServer: 'DHCP Server',
+  dhcpNetwork: 'DHCP Network',
+  nat: 'NAT',
+  pool: 'Pool',
+};
+
+/** Pesan per hasil probe gagal; mengikuti gaya `router/verdict.ts` (bukan nilai baru, hanya disalin untuk konteks dialog ini). */
+const PROBE_MESSAGE: Record<RouterProbeOutcome, string> = {
+  unreachable: 'Router tidak terjangkau.',
+  'auth-failed': 'Kredensial router ditolak atau tak punya izin. Lihat label pada perangkat.',
+  'not-v7': 'RouterOS bukan v7.',
+  'bad-response': 'Jawaban router tak dikenal (mungkin RouterOS 6 atau perangkat lain).',
+  unavailable: 'Router tak dapat dibaca saat ini. Coba periksa lagi nanti.',
+  cancelled: 'Pemeriksaan dibatalkan. Coba lagi.',
+};
+
+function stepGroupKey(step: ApplyStep): string {
+  return `${step.type}:${step.key}`;
+}
+
+/** Larik diff yang sesuai `type` langkah (hanya `key`/`kind` yang dipakai di sini). */
+function diffArrayFor(
+  diff: RouterDiff,
+  type: ApplyObjectType,
+): { key: string; kind: DiffItemKind }[] {
+  switch (type) {
+    case 'bridge':
+      return diff.bridges;
+    case 'address':
+      return diff.addresses;
+    case 'dhcpServer':
+      return diff.dhcpServers;
+    case 'dhcpNetwork':
+      return diff.dhcpNetworks;
+    case 'nat':
+      return diff.nat;
+    case 'pool':
+      return diff.orphanPools;
+  }
+}
+
+/** Baris "Akan dihapus" yang berasal dari objek yang BENAR-BENAR tak dikenal (`extra-unknown`), bukan nama yang
+ *  sudah diputuskan dibuang (`extra-discard`) -- layak diperiksa lebih saksama (lihat spek §4a). */
+function isUnknownRemoval(diff: RouterDiff, step: ApplyStep): boolean {
+  if (step.op !== 'remove') return false;
+  return diffArrayFor(diff, step.type).some(
+    (item) => item.key === step.key && item.kind === 'extra-unknown',
+  );
+}
+
+/** Baris "Akan diubah" yang mengaktifkan kembali objek disabled (K6) -- hanya bermakna untuk bridge/address/NAT. */
+function isReactivation(step: ApplyStep): boolean {
+  return step.op === 'update' && step.payload.disabled === 'false';
+}
+
+interface DisplayPlan {
+  /** Langkah yang BENAR-BENAR dikirim ke `backupAndApply` bila disetujui -- identik isi dan urutan dengan rencana
+   *  resmi (proses utama, host nyata), lihat dokumentasi berkas ini. */
+  actionable: ApplyStep[];
+  /** Sama seperti `actionable`, tapi untuk baris yang diblokir (tampil terpisah, tak pernah dikirim). */
+  blocked: ApplyStep[];
+  /** Entri address `extra-*` yang actual-nya dinamis (K5a) -- tak pernah masuk rencana `remove` manapun,
+   *  ditampilkan di luar tiga kelompok aksi sebagai info-saja. */
+  dynamic: Array<{ type: 'address'; key: string }>;
+}
+
+/** Membangun pratinjau rencana dari hasil `readDiff` -- resep lengkap ada di komentar atas berkas ini. */
+function buildDisplayPlan(
+  diff: RouterDiff,
+  actual: RouterInventory,
+  blockedBySelfConnection: Array<{ type: ApplyObjectType; key: string }>,
+): DisplayPlan {
+  const local = buildApplyPlan(diff, actual, '');
+  const blockedKeys = new Set(blockedBySelfConnection.map((b) => `${b.type}:${b.key}`));
+  const actionable = local.steps.filter((step) => !blockedKeys.has(stepGroupKey(step)));
+  const blocked = local.steps.filter((step) => blockedKeys.has(stepGroupKey(step)));
+
+  const dynamicAddressIds = new Set(
+    actual.addresses.filter((address) => address.dynamic).map((address) => address.id),
+  );
+  const dynamic: Array<{ type: 'address'; key: string }> = [];
+  for (const item of diff.addresses) {
+    if (item.kind !== 'extra-discard' && item.kind !== 'extra-unknown') continue;
+    if (item.actualId === undefined || !dynamicAddressIds.has(item.actualId)) continue;
+    dynamic.push({ type: 'address', key: item.key });
+  }
+
+  return { actionable, blocked, dynamic };
+}
+
+type LoadState =
+  | { kind: 'loading' }
+  | { kind: 'error'; outcome: RouterProbeOutcome | 'exception'; message: string }
+  | { kind: 'loaded'; diff: RouterDiff; actual: RouterInventory; plan: DisplayPlan };
+
+type RunResult = {
+  completed: ApplyStep[];
+  failedAt: ApplyStep | null;
+  remaining: ApplyStep[];
+  backupPath: string;
+};
+
+type Phase =
+  | { kind: 'tinjau' }
+  | { kind: 'berjalan'; steps: ApplyStep[]; done: ApplyStep[]; remaining: ApplyStep[] }
+  | { kind: 'selesai'; result: RunResult | null; error: string | null };
+
+function StepRow({ step, note }: { step: ApplyStep; note?: string }) {
+  return (
+    <li className="flex flex-wrap items-center gap-2 px-3 py-2">
+      <span className="font-medium break-words">
+        {TYPE_LABEL[step.type]}: {step.key}
+      </span>
+      {note ? <span className="text-xs text-muted-foreground">{note}</span> : null}
+    </li>
+  );
+}
+
+function StepList({
+  steps,
+  label,
+  renderNote,
+  className,
+}: {
+  steps: ApplyStep[];
+  label: string;
+  renderNote?: (step: ApplyStep) => string | undefined;
+  className?: string;
+}) {
+  if (steps.length === 0) return null;
+  return (
+    <ul aria-label={label} className={className ?? 'divide-y rounded-md border text-sm'}>
+      {steps.map((step, index) => (
+        // biome-ignore lint/suspicious/noArrayIndexKey: kunci NAT boleh kembar (lihat reconcile.ts); index menjaga keunikan.
+        <StepRow key={`${stepGroupKey(step)}:${index}`} step={step} note={renderNote?.(step)} />
+      ))}
+    </ul>
+  );
+}
+
+/**
+ * Dialog tiga fase untuk menerapkan selisih router jump. `bridge` dibutuhkan langsung (bukan `UseRouter`) karena
+ * dialog ini memanggil `bridge.routerSync.*`, kanal terpisah dari `bridge.router.*` (status hanya-baca) yang
+ * dipakai `RouterCard`/`useRouter`.
+ */
+export function RouterSyncDialog({
+  open,
+  onOpenChange,
+  bridge,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  bridge: QcBridge;
+}) {
+  const supported = supportsRouterSync(bridge);
+  const [load, setLoad] = useState<LoadState>({ kind: 'loading' });
+  const [phase, setPhase] = useState<Phase>({ kind: 'tinjau' });
+  const requestRef = useRef(0);
+
+  const fetchDiff = useCallback(() => {
+    if (!supported) return;
+    const id = ++requestRef.current;
+    setLoad({ kind: 'loading' });
+    bridge.routerSync
+      .readDiff()
+      .then((res) => {
+        if (requestRef.current !== id) return;
+        if (res.ok) {
+          setLoad({
+            kind: 'loaded',
+            diff: res.diff,
+            actual: res.actual,
+            plan: buildDisplayPlan(res.diff, res.actual, res.blockedBySelfConnection),
+          });
+        } else {
+          setLoad({ kind: 'error', outcome: res.outcome, message: PROBE_MESSAGE[res.outcome] });
+        }
+      })
+      .catch(() => {
+        if (requestRef.current !== id) return;
+        setLoad({
+          kind: 'error',
+          outcome: 'exception',
+          message: 'Gagal membaca selisih router. Coba lagi.',
+        });
+      });
+  }, [bridge, supported]);
+
+  // Tiap dialog dibuka: mulai dari Tinjau dan baca selisih lagi (keadaan router bisa sudah berubah sejak terakhir
+  // dibuka). Menutup dialog membatalkan permintaan yang masih berjalan (penghitung `requestRef`).
+  useEffect(() => {
+    if (!open) {
+      requestRef.current++;
+      return;
+    }
+    setPhase({ kind: 'tinjau' });
+    fetchDiff();
+  }, [open, fetchDiff]);
+
+  // `phase.steps` hanya ada saat `phase.kind === 'berjalan'`, jadi diambil di luar effect agar array dependency
+  // tetap valid secara tipe pada SEMUA cabang `Phase` (TypeScript menolak `phase.steps` langsung di larik dependency
+  // karena `phase` di situ belum ter-narrow). `berjalanSteps` SECARA NILAI persis `phase.steps` yang dipakai effect
+  // di bawah -- biome tak dapat melihat kesetaraan itu, jadi lint `useExhaustiveDependencies`-nya ditekan di bawah.
+  const berjalanSteps = phase.kind === 'berjalan' ? phase.steps : null;
+
+  // Fase Berjalan: berlangganan progres SEBELUM memanggil `backupAndApply` supaya tak ada progres awal terlewat.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `berjalanSteps` di larik dependency MEWAKILI `phase.steps` (lihat komentar di atas).
+  useEffect(() => {
+    if (phase.kind !== 'berjalan') return;
+    if (!supported) return;
+    let alive = true;
+    const steps = phase.steps;
+    const stop = bridge.routerSync.onProgress((done, remaining) => {
+      if (!alive) return;
+      setPhase({ kind: 'berjalan', steps, done, remaining });
+    });
+    bridge.routerSync
+      .backupAndApply(steps)
+      .then((result) => {
+        if (!alive) return;
+        setPhase({ kind: 'selesai', result, error: null });
+      })
+      .catch((error: unknown) => {
+        if (!alive) return;
+        const message = error instanceof Error ? error.message : 'Penerapan gagal.';
+        setPhase({ kind: 'selesai', result: null, error: message });
+      });
+    return () => {
+      alive = false;
+      stop();
+    };
+  }, [phase.kind, berjalanSteps, bridge, supported]);
+
+  const plan = load.kind === 'loaded' ? load.plan : null;
+  const diff = load.kind === 'loaded' ? load.diff : null;
+  const canApply = plan !== null && plan.actionable.length > 0;
+
+  function requestClose(next: boolean) {
+    if (next) return;
+    if (phase.kind === 'berjalan') return;
+    onOpenChange(false);
+  }
+
+  function begin() {
+    if (phase.kind !== 'tinjau' || plan === null || !canApply) return;
+    setPhase({ kind: 'berjalan', steps: plan.actionable, done: [], remaining: plan.actionable });
+  }
+
+  function finish() {
+    // Menyegarkan diff langkah 2 di latar (spek §5.4): dipicu, tak ditunggu -- dialog menutup seketika.
+    if (supported) bridge.routerSync.readDiff().catch(() => undefined);
+    onOpenChange(false);
+  }
+
+  const addSteps = useMemo(
+    () => plan?.actionable.filter((step) => step.op === 'add') ?? [],
+    [plan],
+  );
+  const updateSteps = useMemo(
+    () => plan?.actionable.filter((step) => step.op === 'update') ?? [],
+    [plan],
+  );
+  const removeSteps = useMemo(
+    () => plan?.actionable.filter((step) => step.op === 'remove') ?? [],
+    [plan],
+  );
+
+  if (!supported) {
+    return (
+      <Dialog open={open} onOpenChange={onOpenChange}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Terapkan konfigurasi router</DialogTitle>
+            <DialogDescription>
+              Perbarui aplikasi desktop untuk menerapkan konfigurasi router dari sini.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button onClick={() => onOpenChange(false)}>Tutup</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    );
+  }
+
+  return (
+    <Dialog open={open} onOpenChange={requestClose}>
+      <DialogContent
+        size="full-on-phone"
+        className="sm:max-w-xl"
+        showCloseButton={phase.kind !== 'berjalan'}
+      >
+        {phase.kind === 'tinjau' ? (
+          <>
+            <DialogHeader>
+              <DialogTitle>Terapkan konfigurasi router?</DialogTitle>
+              <DialogDescription>
+                Tinjau seluruh perubahan sebelum menerapkan -- langkah ini menulis langsung ke
+                router jump.
+              </DialogDescription>
+            </DialogHeader>
+
+            {load.kind === 'loading' ? (
+              <p role="status" className="text-sm text-muted-foreground">
+                <BusyLabel>Memuat selisih konfigurasi…</BusyLabel>
+              </p>
+            ) : null}
+
+            {load.kind === 'error' ? (
+              <p role="alert" className="text-sm text-destructive-text">
+                {load.message}
+              </p>
+            ) : null}
+
+            {load.kind === 'loaded' && diff && plan ? (
+              <div className="space-y-3">
+                {plan.actionable.length === 0 && plan.blocked.length === 0 ? (
+                  <p role="status" className="text-sm text-muted-foreground">
+                    Konfigurasi router sudah sesuai -- tidak ada yang perlu diterapkan.
+                  </p>
+                ) : null}
+
+                {addSteps.length > 0 ? (
+                  <section aria-label="Akan ditambah" className="space-y-1">
+                    <h3 className="text-sm font-medium">Akan ditambah ({addSteps.length})</h3>
+                    <StepList steps={addSteps} label="Akan ditambah" />
+                  </section>
+                ) : null}
+
+                {updateSteps.length > 0 ? (
+                  <section aria-label="Akan diubah" className="space-y-1">
+                    <h3 className="text-sm font-medium">Akan diubah ({updateSteps.length})</h3>
+                    <StepList
+                      steps={updateSteps}
+                      label="Akan diubah"
+                      renderNote={(step) =>
+                        isReactivation(step) ? 'Diaktifkan kembali' : undefined
+                      }
+                    />
+                  </section>
+                ) : null}
+
+                {removeSteps.length > 0 ? (
+                  // Menonjol jelas (spek §4a): kelompok ini kini bisa memuat objek yang tak dikenal sama sekali,
+                  // bukan hanya nama yang sudah diputuskan dibuang -- warna destructive membedakannya dari dua
+                  // kelompok di atas, bukan sekadar daftar netral lain.
+                  <section aria-label="Akan dihapus" className="space-y-1">
+                    <h3 className="text-sm font-semibold text-destructive-text">
+                      Akan dihapus ({removeSteps.length})
+                    </h3>
+                    <ul
+                      aria-label="Akan dihapus"
+                      className="divide-y divide-destructive-text/20 rounded-md border border-destructive-text/35 bg-destructive-text/10 text-sm"
+                    >
+                      {removeSteps.map((step, index) => (
+                        <li
+                          // biome-ignore lint/suspicious/noArrayIndexKey: kunci NAT boleh kembar; index menjaga keunikan.
+                          key={`${stepGroupKey(step)}:${index}`}
+                          className="flex flex-wrap items-center gap-2 px-3 py-2"
+                        >
+                          <span className="font-medium break-words">
+                            {TYPE_LABEL[step.type]}: {step.key}
+                          </span>
+                          {isUnknownRemoval(diff, step) ? (
+                            <Badge color="destructive" variant="soft">
+                              Tidak dikenal
+                            </Badge>
+                          ) : null}
+                        </li>
+                      ))}
+                    </ul>
+                  </section>
+                ) : null}
+
+                {plan.dynamic.length > 0 ? (
+                  <section aria-label="Dikelola otomatis router" className="space-y-1">
+                    <h3 className="text-sm font-medium">
+                      Dikelola otomatis router, tak disentuh ({plan.dynamic.length})
+                    </h3>
+                    <ul
+                      aria-label="Dikelola otomatis router"
+                      className="divide-y rounded-md border text-sm"
+                    >
+                      {plan.dynamic.map((entry, index) => (
+                        // biome-ignore lint/suspicious/noArrayIndexKey: dapat ada entri berkunci sama; index menjaga keunikan.
+                        <li key={`${entry.type}:${entry.key}:${index}`} className="px-3 py-2">
+                          {TYPE_LABEL[entry.type]}: {entry.key}
+                        </li>
+                      ))}
+                    </ul>
+                  </section>
+                ) : null}
+
+                {plan.blocked.length > 0 ? (
+                  <section aria-label="Tidak diterapkan otomatis" className="space-y-1">
+                    <h3 className="text-sm font-medium">
+                      Tidak diterapkan otomatis ({plan.blocked.length})
+                    </h3>
+                    <p className="text-xs text-muted-foreground">
+                      Langkah ini menyentuh alamat atau bridge yang sedang dipakai koneksi aplikasi
+                      ke router, jadi dilewati otomatis. Tata ulang manual lewat WinBox/terminal
+                      bila perlu.
+                    </p>
+                    <StepList steps={plan.blocked} label="Tidak diterapkan otomatis" />
+                  </section>
+                ) : null}
+              </div>
+            ) : null}
+
+            <DialogFooter>
+              <Button variant="outline" color="primary" onClick={() => requestClose(false)}>
+                Batal
+              </Button>
+              {load.kind === 'error' ? (
+                <Button onClick={fetchDiff}>Coba lagi</Button>
+              ) : (
+                <Button disabled={!canApply} onClick={begin}>
+                  {`Terapkan (${plan?.actionable.length ?? 0} langkah)`}
+                </Button>
+              )}
+            </DialogFooter>
+          </>
+        ) : phase.kind === 'berjalan' ? (
+          <>
+            <DialogHeader>
+              <DialogTitle>Menerapkan ke router</DialogTitle>
+              <DialogDescription>
+                Jangan tutup aplikasi sampai selesai. Dialog tidak dapat ditutup selama berjalan.
+              </DialogDescription>
+            </DialogHeader>
+            <p role="status" className="text-sm font-medium">
+              <BusyLabel>
+                Menerapkan {Math.min(phase.done.length + 1, phase.steps.length)} dari{' '}
+                {phase.steps.length}
+              </BusyLabel>
+            </p>
+            <ul
+              aria-label="Status penerapan per langkah"
+              className="divide-y rounded-md border text-sm"
+            >
+              {phase.steps.map((step, index) => {
+                const status =
+                  index < phase.done.length
+                    ? 'Selesai'
+                    : index === phase.done.length && phase.remaining.length > 0
+                      ? 'Berjalan'
+                      : 'Menunggu';
+                return (
+                  <li
+                    // biome-ignore lint/suspicious/noArrayIndexKey: kunci NAT boleh kembar; index menjaga keunikan.
+                    key={`${stepGroupKey(step)}:${index}`}
+                    className="flex items-center justify-between gap-2 px-3 py-2"
+                  >
+                    <span className="break-words">
+                      {TYPE_LABEL[step.type]}: {step.key}
+                    </span>
+                    <span
+                      className={
+                        status === 'Selesai'
+                          ? 'text-success-text'
+                          : status === 'Berjalan'
+                            ? 'text-muted-foreground'
+                            : 'text-muted-foreground'
+                      }
+                    >
+                      {status === 'Berjalan' ? <BusyLabel>{status}</BusyLabel> : status}
+                    </span>
+                  </li>
+                );
+              })}
+            </ul>
+          </>
+        ) : (
+          <>
+            <DialogHeader>
+              <DialogTitle>Penerapan selesai</DialogTitle>
+              <DialogDescription>Ringkasan hasil penerapan ke router.</DialogDescription>
+            </DialogHeader>
+            {phase.error !== null ? (
+              <p role="alert" className="text-sm text-destructive-text">
+                {phase.error}
+              </p>
+            ) : (
+              <>
+                <ul aria-label="Hasil penerapan" className="space-y-1 text-sm">
+                  <li>
+                    <strong>{phase.result?.completed.length ?? 0}</strong> diterapkan
+                  </li>
+                  {phase.result?.failedAt ? (
+                    <li className="text-destructive-text">
+                      1 gagal: {TYPE_LABEL[phase.result.failedAt.type]}: {phase.result.failedAt.key}
+                    </li>
+                  ) : null}
+                  {(phase.result?.remaining.length ?? 0) > 0 ? (
+                    <li className="text-muted-foreground">
+                      {phase.result?.remaining.length} belum dikerjakan
+                    </li>
+                  ) : null}
+                </ul>
+                {phase.result ? (
+                  <p className="text-xs text-muted-foreground">
+                    Cadangan tersimpan di{' '}
+                    <code className="break-all">{phase.result.backupPath}</code>
+                  </p>
+                ) : null}
+              </>
+            )}
+            <DialogFooter>
+              <Button onClick={finish}>Tutup</Button>
+            </DialogFooter>
+          </>
+        )}
+      </DialogContent>
+    </Dialog>
+  );
+}

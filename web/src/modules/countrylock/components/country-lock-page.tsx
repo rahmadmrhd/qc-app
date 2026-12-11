@@ -60,6 +60,7 @@ import { MultiPanel, multiRowOf } from './multi-panel';
 import { NetworkCard } from './network-card';
 import { RecordDialog } from './record-dialog';
 import { RouterCard } from './router-card';
+import { RouterSyncDialog, supportsRouterSync } from './router-sync-dialog';
 import { UpdateAppButton } from './update-app-button';
 import { BottomPanel } from './workbench/bottom-panel';
 import { CommandPalette } from './workbench/command-palette';
@@ -154,6 +155,10 @@ export function CountryLockPage({
   } = useCountryLock(bridge, draft, network.status);
   const [confirmAuto, setConfirmAuto] = useState(false);
   const [recordOpen, setRecordOpen] = useState(false);
+  // Langkah 3 (terapkan selisih router jump): dimiliki di sini, BUKAN di dalam `RouterCard` -- kartu itu hanya
+  // dirender di dalam Popover bilah status, dan membuka dialog sebagai anaknya berisiko ikut tertutup saat Popover
+  // menutup diri sendiri (lihat komentar `RouterCard.onApply`). `RouterSyncDialog` dirender sebagai saudara di bawah.
+  const [syncOpen, setSyncOpen] = useState(false);
   const [mode, setMode] = useState<'single' | 'multi'>('single');
   const multi = useMulti(bridge, draft);
   const multiRunning = multi.snapshot?.running === true;
@@ -628,7 +633,10 @@ export function CountryLockPage({
     ) : undefined;
   const routerDetail =
     router.supported && router.status && router.status.verdict.kind !== 'no-bundle' ? (
-      <RouterCard router={router} />
+      <RouterCard
+        router={router}
+        onApply={supportsRouterSync(bridge) ? () => setSyncOpen(true) : undefined}
+      />
     ) : undefined;
   const statusBar = (
     <StatusBar
@@ -749,6 +757,8 @@ export function CountryLockPage({
       </div>
 
       <BundleSyncDialog status={bundleStatus} network={network.status} />
+
+      <RouterSyncDialog open={syncOpen} onOpenChange={setSyncOpen} bridge={bridge} />
 
       <AlertDialog open={confirmAuto} onOpenChange={setConfirmAuto}>
         <AlertDialogContent>

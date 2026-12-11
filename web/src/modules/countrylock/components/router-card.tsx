@@ -35,8 +35,18 @@ const MARKER_LABEL: Record<MarkerState, string> = {
 /**
  * Kartu keadaan router jump (hanya-baca): menampilkan hasil pemeriksaan, tanpa mengubah apa pun di router. Tidak tampil bila
  * jembatan lama, status belum ada, atau belum ada bundel. Pesan datang dari penilai di proses utama; warna hanya penegas.
+ *
+ * `onApply` (langkah 3, terapkan selisih router jump): tombol "Terapkan konfigurasi…" HANYA tampil bila prop ini
+ * ADA (pemanggil menentukan dukungan jembatan `routerSync`, lihat `supportsRouterSync`), verdict `ok` (router
+ * terhubung, RouterOS v7, tak dibatasi), dan TIDAK `paused` (K12: `routerSync*` dan inject saling mengecualikan,
+ * jadi menampilkan tombol yang pasti ditolak proses utama saat inject berjalan hanya membingungkan). Dialog yang
+ * dibuka tombol ini SENGAJA TIDAK dirender di sini: `RouterCard` hanya tampil di dalam Popover bilah status
+ * (`status-bar.tsx`), dan Radix Popover menutup dirinya sendiri begitu fokus pindah ke overlay lain (Dialog) --
+ * bila dialog itu ikut jadi anak Popover, ia (dan keadaan Berjalan/Selesai di dalamnya) akan ikut lenyap saat
+ * Popover menutup, padahal proses utama tetap menulis ke router di baliknya. Pemanggil memiliki `open`/`onOpenChange`
+ * dan merender `RouterSyncDialog` sebagai SAUDARA (bukan anak) Popover.
  */
-export function RouterCard({ router }: { router: UseRouter }) {
+export function RouterCard({ router, onApply }: { router: UseRouter; onApply?: () => void }) {
   const { status } = router;
   if (!router.supported || status === null || status.verdict.kind === 'no-bundle') return null;
 
@@ -118,6 +128,11 @@ export function RouterCard({ router }: { router: UseRouter }) {
           >
             {status.busy ? 'Memeriksa…' : 'Periksa lagi'}
           </Button>
+          {onApply && verdict.kind === 'ok' && !status.paused ? (
+            <Button type="button" onClick={onApply}>
+              Terapkan konfigurasi…
+            </Button>
+          ) : null}
         </div>
       </div>
     </StatusSection>
