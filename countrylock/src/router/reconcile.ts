@@ -19,6 +19,13 @@ export interface DiffItem<T> {
   key: string;
   desired: T | null;
   actual: T | null;
+  /**
+   * `.id` RouterOS dari entri `actual` yang dirujuk `DiffItem` ini (langkah 3, K6/K7, 2026-12-11) -- DI LUAR `T`:
+   * `T` tetap proyeksi nilai yang dibandingkan/dilaporkan saja, tidak pernah membawa `id`. `undefined` untuk
+   * `kind: 'missing'` (tak ada entri `actual` sama sekali); terisi untuk `matches`/`differs`/`extra-discard`/
+   * `extra-unknown`.
+   */
+  actualId?: string;
 }
 
 /**
@@ -39,8 +46,10 @@ export interface DhcpServerDiffFields {
 
 /**
  * `outInterface` hanya bermakna untuk `kind: 'src-nat'` (K6: WAJIB dibandingkan, lihat `diffNat`). `disabled`
- * (K7, 2026-12-11): `null` SELALU di sisi `desired` (`ClNat` tak punya konsep disabled -- rule NAT desired
- * selalu "harus aktif"); boolean nyata di sisi `actual` (hasil baca RouterOS, lihat `diffNat`).
+ * (K7, 2026-12-11; nilai diperbaiki langkah 3 K6): sisi `desired` SELALU `false` (`ClNat` tak punya konsep
+ * disabled -- rule NAT desired selalu "harus aktif"; TIDAK PERNAH `null` -- lihat jebakan `null !== false` di
+ * `diffNat`); boolean nyata di sisi `actual` (hasil baca RouterOS, lihat `diffNat`). Tipe field ini tetap
+ * `boolean | null` (bentuk `NatDiffValue` TIDAK diubah langkah 3) walau `null` kini tak pernah diproduksi.
  */
 type NatDiffValue = {
   kind: string;
@@ -76,32 +85,43 @@ export interface RouterDiff {
  *
  * Duplikat key TIDAK dijaga di sini -- mengandalkan keunikan dari `validateDraft` (desired) dan router nyata
  * (actual); duplikat akan diam-diam menimpa (yang terakhir menang).
+ *
+ * `id` (langkah 3, K6/K7, 2026-12-11): tiap `actualItems[]` membawa `.id` RouterOS TERPISAH dari `value` (yang
+ * tetap proyeksi eksplisit TANPA `id`, lihat dokumentasi `DiffItem`), dipakai HANYA untuk mengisi
+ * `DiffItem.actualId` -- tidak pernah ikut nilai `value` yang dibandingkan/dilaporkan.
  */
 function diffPlain<T>(
   desiredItems: { key: string; value: T }[],
-  actualItems: { key: string; value: T }[],
+  actualItems: { key: string; value: T; id: string }[],
   discardNames: readonly string[],
 ): DiffItem<T>[] {
-  const actualByKey = new Map(actualItems.map((item) => [item.key, item.value]));
+  const actualByKey = new Map(actualItems.map((item) => [item.key, item]));
   const seen = new Set<string>();
   const result: DiffItem<T>[] = [];
   for (const { key, value } of desiredItems) {
     seen.add(key);
-    const actualValue = actualByKey.get(key);
-    if (actualValue === undefined) {
+    const actualItem = actualByKey.get(key);
+    if (actualItem === undefined) {
       result.push({ kind: 'missing', key, desired: value, actual: null });
       continue;
     }
-    const same = JSON.stringify(value) === JSON.stringify(actualValue);
-    result.push({ kind: same ? 'matches' : 'differs', key, desired: value, actual: actualValue });
+    const same = JSON.stringify(value) === JSON.stringify(actualItem.value);
+    result.push({
+      kind: same ? 'matches' : 'differs',
+      key,
+      desired: value,
+      actual: actualItem.value,
+      actualId: actualItem.id,
+    });
   }
-  for (const { key, value } of actualItems) {
+  for (const { key, value, id } of actualItems) {
     if (seen.has(key)) continue;
     result.push({
       kind: discardNames.includes(key) ? 'extra-discard' : 'extra-unknown',
       key,
       desired: null,
       actual: value,
+      actualId: id,
     });
   }
   return result;
@@ -160,26 +180,33 @@ function diffDhcpServers(
   const actualItems = actual.dhcpServers.map((server) => ({
     key: server.name,
     value: actualDhcpServerFields(actual.pools, server),
+    id: server.id,
   }));
-  const actualByKey = new Map(actualItems.map((item) => [item.key, item.value]));
+  const actualByKey = new Map(actualItems.map((item) => [item.key, item]));
   const seen = new Set<string>();
   const result: DiffItem<DhcpServerDiffFields>[] = [];
   for (const { key, value } of desiredItems) {
     seen.add(key);
-    const actualValue = actualByKey.get(key);
-    if (actualValue === undefined) {
+    const actualItem = actualByKey.get(key);
+    if (actualItem === undefined) {
       result.push({ kind: 'missing', key, desired: value, actual: null });
       continue;
     }
     const same =
-      value.bridge === actualValue.bridge &&
-      value.leaseTime === actualValue.leaseTime &&
-      value.poolRanges === actualValue.poolRanges;
-    result.push({ kind: same ? 'matches' : 'differs', key, desired: value, actual: actualValue });
+      value.bridge === actualItem.value.bridge &&
+      value.leaseTime === actualItem.value.leaseTime &&
+      value.poolRanges === actualItem.value.poolRanges;
+    result.push({
+      kind: same ? 'matches' : 'differs',
+      key,
+      desired: value,
+      actual: actualItem.value,
+      actualId: actualItem.id,
+    });
   }
-  for (const { key, value } of actualItems) {
+  for (const { key, value, id } of actualItems) {
     if (seen.has(key)) continue;
-    result.push({ kind: 'extra-unknown', key, desired: null, actual: value });
+    result.push({ kind: 'extra-unknown', key, desired: null, actual: value, actualId: id });
   }
   return result;
 }
@@ -188,15 +215,15 @@ function diffDhcpServers(
  * `nat`: tiap profil desired menyumbang entri `src-nat` (bila `srcNat !== null`, MEMBAWA `outInterface`) dan
  * `dst-nat` (bila `dstNat !== null`, TANPA `outInterface` -- `ClNat['dstNat']` tidak punya field itu sama sekali),
  * `key` = `` `${kind}@${dstAddress}` `` (WAJIB pakai `kind`: satu profil boleh punya srcNat DAN dstNat dengan
- * `dstAddress` sama). `actual.nat[]` dipakai apa adanya (sudah tersaring ke src-nat/dst-nat saja oleh
- * `readRouterInventory`, Task 2 -- `diffRouter` tidak menyaring ulang). Perbandingan `matches`/`differs` atas
- * `kind`/`dstAddress`/`toAddresses` DAN `outInterface` (K6, 2026-12-11, disetujui pemilik produk): `outInterface`
- * WAJIB dibandingkan untuk `src-nat` -- bridge keluar trafik NAT yang salah adalah salah konfigurasi router yang
- * NYATA, bukan kosmetik, dan tanpa ini `src-nat` dengan `outInterface` SALAH terlapor `matches`. Untuk `dst-nat`
- * kedua sisi `outInterface` selalu `undefined` (field itu tak ada di `ClNat['dstNat']` maupun diisi
- * `RouterInventory.nat[].outInterface` oleh `readRouterInventory`), jadi perbandingannya otomatis
- * `undefined === undefined` tanpa kode khusus. `disabled` TIDAK ikut perbandingan `matches`/`differs` (hanya
- * dipakai pada tahap pencocokan di bawah, lihat K7).
+ * `dstAddress` sama). `actual.nat[]` diproyeksikan lewat `projectNatActual` (membuang `.id`, lihat dokumentasi
+ * `DiffItem` -- `id` dibawa TERPISAH sebagai `actualId`) sebelum dibandingkan atau dilaporkan sebagai `actual`.
+ * Perbandingan `matches`/`differs` atas `kind`/`dstAddress`/`toAddresses`/`outInterface` DAN `disabled` (K6,
+ * 2026-12-11, disetujui pemilik produk; `disabled` ditambah ke perbandingan langkah 3, lihat (1b) di bawah):
+ * `outInterface` WAJIB dibandingkan untuk `src-nat` -- bridge keluar trafik NAT yang salah adalah salah
+ * konfigurasi router yang NYATA, bukan kosmetik, dan tanpa ini `src-nat` dengan `outInterface` SALAH terlapor
+ * `matches`. Untuk `dst-nat` kedua sisi `outInterface` selalu `undefined` (field itu tak ada di
+ * `ClNat['dstNat']` maupun diisi `RouterInventory.nat[].outInterface` oleh `readRouterInventory`), jadi
+ * perbandingannya otomatis `undefined === undefined` tanpa kode khusus.
  *
  * BERBEDA dari `diffPlain`/`diffDhcpServers`: kunci (`${kind}@${dstAddress}`) TIDAK dijamin unik di router nyata
  * (K7, 2026-12-11, review akhir whole-branch) -- RouterOS tidak melarang dua rule NAT berkunci sama, berbeda dari
@@ -206,16 +233,36 @@ function diffDhcpServers(
  *
  * (1) Pencocokan (desired -> actual): untuk tiap kunci desired, kandidat "mewakili" kunci itu adalah entri actual
  *     PERTAMA (urutan array ASLI `actualNat`, bukan urutan `Map`) yang berkunci sama DAN `disabled === false`.
- *     Tanpa kandidat seperti itu (tak ada entri berkunci sama sama sekali, ATAU semua entri berkunci sama
- *     disabled) -> `missing`, sama seperti sebelumnya. Kandidat yang ditemukan selalu `disabled === false` (oleh
- *     konstruksi), dibandingkan ke desired seperti biasa untuk `matches`/`differs`.
+ *     Tanpa kandidat seperti itu, LANGKAH 3 (K6, 2026-12-11) menambah TAHAP KEDUA: kandidat actual PERTAMA
+ *     berkunci sama dengan `disabled === true` (bila ada) -- bukan diabaikan seperti sebelumnya. Kandidat yang
+ *     dipilih di tahap mana pun (enabled ATAU disabled) ikut DIKONSUMSI (`consumed`), jadi tak pernah muncul lagi
+ *     di tahap (2) sebagai `extra-unknown`/`extra-discard` terpisah. Tanpa kandidat sama sekali (tak ada entri
+ *     berkunci sama sama sekali) -> `missing`, sama seperti sebelumnya.
+ * (1b) Perbandingan kandidat terpilih ke desired (`same`, lihat di bawah) kini MENYERTAKAN `disabled`. Karena
+ *      `desired.disabled` SELALU `false` (lihat jebakan `null !== false` di dokumentasi `NatDiffValue` --
+ *      memproduksi `null` di sini akan membuat SETIAP kandidat enabled normal ikut `differs`, bukan cuma
+ *      kandidat disabled), kandidat disabled (actual `disabled: true`) otomatis `differs` dari perbandingan ini
+ *      tanpa cabang khusus, sedangkan kandidat enabled yang sama di semua field lain tetap `matches` seperti
+ *      sebelumnya.
  * (2) Pelaporan sisa (actual yang TAK terpilih): SETIAP entri actual yang bukan kandidat terpilih pada tahap (1)
- *     -- duplikat aktif kedua-dst DAN entri disabled apa pun, termasuk yang berkunci sama dengan satu entri
- *     desired -- dilaporkan `extra-unknown` sendiri-sendiri (NAT tak punya daftar nama discard, jadi tak pernah
- *     `extra-discard`). Dengan ini rule disabled yang kuncinya bentrok dengan desired TETAP terlihat (menandai
- *     "ada rule disabled yang mestinya bentrok bila diaktifkan"), bukan hilang diam-diam; dan duplikat aktif
- *     tak lagi saling menimpa.
+ *     -- duplikat aktif kedua-dst DAN entri disabled lain yang tak terpilih -- dilaporkan `extra-unknown`
+ *     sendiri-sendiri (NAT tak punya daftar nama discard, jadi tak pernah `extra-discard`). Dengan ini rule
+ *     disabled yang kuncinya bentrok dengan desired tapi BUKAN kandidat terpilih (mis. duplikat disabled
+ *     kedua-dst untuk kunci yang sudah punya kandidat lain) TETAP terlihat, bukan hilang diam-diam; dan duplikat
+ *     aktif tak lagi saling menimpa.
  */
+function projectNatActual(candidate: RouterInventory['nat'][number]): NatDiffValue {
+  const base: NatDiffValue = {
+    kind: candidate.kind,
+    dstAddress: candidate.dstAddress,
+    toAddresses: candidate.toAddresses,
+    disabled: candidate.disabled,
+  };
+  return candidate.outInterface === undefined
+    ? base
+    : { ...base, outInterface: candidate.outInterface };
+}
+
 function diffNat(
   desiredNat: ClProfile['nat'][],
   actualNat: RouterInventory['nat'],
@@ -230,7 +277,7 @@ function diffNat(
           dstAddress: profile.srcNat.dstAddress,
           outInterface: profile.srcNat.outInterface,
           toAddresses: profile.srcNat.toAddresses,
-          disabled: null,
+          disabled: false,
         },
       });
     }
@@ -241,7 +288,7 @@ function diffNat(
           kind: 'dst-nat',
           dstAddress: profile.dstNat.dstAddress,
           toAddresses: profile.dstNat.toAddresses,
-          disabled: null,
+          disabled: false,
         },
       });
     }
@@ -252,6 +299,7 @@ function diffNat(
   const result: DiffItem<NatDiffValue>[] = [];
   for (const { key, value } of desiredItems) {
     let matchedIndex = -1;
+    // Tahap 1: kandidat ENABLED pertama (urutan array asli) berkunci sama, belum dikonsumsi.
     for (let i = 0; i < actualNat.length; i++) {
       if (consumed.has(i)) continue;
       const candidate = actualNat[i];
@@ -261,19 +309,39 @@ function diffNat(
         break;
       }
     }
+    // Tahap 2 (K6, langkah 3): tanpa kandidat enabled -- kandidat DISABLED pertama berkunci sama (bila ada).
+    if (matchedIndex === -1) {
+      for (let i = 0; i < actualNat.length; i++) {
+        if (consumed.has(i)) continue;
+        const candidate = actualNat[i];
+        if (candidate === undefined) continue;
+        if (`${candidate.kind}@${candidate.dstAddress}` === key && candidate.disabled === true) {
+          matchedIndex = i;
+          break;
+        }
+      }
+    }
     if (matchedIndex === -1) {
       result.push({ kind: 'missing', key, desired: value, actual: null });
       continue;
     }
     consumed.add(matchedIndex);
     // biome-ignore lint/style/noNonNullAssertion: matchedIndex datang dari loop di atas yang sudah memeriksa `actualNat[i]`.
-    const actualItem = actualNat[matchedIndex]!;
+    const candidate = actualNat[matchedIndex]!;
+    const actualValue = projectNatActual(candidate);
     const same =
-      actualItem.kind === value.kind &&
-      actualItem.dstAddress === value.dstAddress &&
-      actualItem.toAddresses === value.toAddresses &&
-      actualItem.outInterface === value.outInterface;
-    result.push({ kind: same ? 'matches' : 'differs', key, desired: value, actual: actualItem });
+      actualValue.kind === value.kind &&
+      actualValue.dstAddress === value.dstAddress &&
+      actualValue.toAddresses === value.toAddresses &&
+      actualValue.outInterface === value.outInterface &&
+      actualValue.disabled === value.disabled;
+    result.push({
+      kind: same ? 'matches' : 'differs',
+      key,
+      desired: value,
+      actual: actualValue,
+      actualId: candidate.id,
+    });
   }
   for (let i = 0; i < actualNat.length; i++) {
     if (consumed.has(i)) continue;
@@ -283,7 +351,8 @@ function diffNat(
       kind: 'extra-unknown',
       key: `${item.kind}@${item.dstAddress}`,
       desired: null,
-      actual: item,
+      actual: projectNatActual(item),
+      actualId: item.id,
     });
   }
   return result;
@@ -292,7 +361,8 @@ function diffNat(
 /**
  * Pool di `actual.pools` yang NAMANYA tidak muncul di `actual.dhcpServers[].pool` MANA PUN (K5). `desired` selalu
  * `null`; `kind` selalu `extra-discard` (nama di `DISCARD_NAMES`) atau `extra-unknown` (nama lain) -- tak pernah
- * `missing`/`matches`/`differs`.
+ * `missing`/`matches`/`differs`. `actual` diproyeksikan ke `{name, ranges}` (TANPA `id`, lihat dokumentasi
+ * `DiffItem`); `id` dibawa terpisah sebagai `actualId` (langkah 3, K6/K7, 2026-12-11).
  */
 function diffOrphanPools(actual: RouterInventory): DiffItem<{ name: string; ranges: string }>[] {
   const referenced = new Set(actual.dhcpServers.map((server) => server.pool));
@@ -304,7 +374,8 @@ function diffOrphanPools(actual: RouterInventory): DiffItem<{ name: string; rang
         : ('extra-unknown' as const),
       key: pool.name,
       desired: null,
-      actual: pool,
+      actual: { name: pool.name, ranges: pool.ranges },
+      actualId: pool.id,
     }));
 }
 
@@ -321,7 +392,11 @@ export function diffRouter(
       key: bridge.name,
       value: { name: bridge.name },
     })),
-    actual.bridges.map((bridge) => ({ key: bridge.name, value: { name: bridge.name } })),
+    actual.bridges.map((bridge) => ({
+      key: bridge.name,
+      value: { name: bridge.name },
+      id: bridge.id,
+    })),
     DISCARD_NAMES,
   );
   const addresses = diffPlain(
@@ -332,6 +407,7 @@ export function diffRouter(
     actual.addresses.map((address) => ({
       key: `${address.address}@${address.bridge}`,
       value: { address: address.address, bridge: address.bridge },
+      id: address.id,
     })),
     [],
   );
@@ -343,6 +419,7 @@ export function diffRouter(
     actual.dhcpNetworks.map((network) => ({
       key: network.network,
       value: { network: network.network, gateway: network.gateway },
+      id: network.id,
     })),
     [],
   );

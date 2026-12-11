@@ -1,4 +1,5 @@
-// Tes murni `diffRouter` (langkah 2, baca-selisih): tabel kasus per kategori `DiffItemKind`, per jenis objek.
+// Tes murni `diffRouter` (langkah 2, baca-selisih; langkah 3 menambah `actualId`/perbaikan pencocokan NAT
+// disabled -- K6/K7): tabel kasus per kategori `DiffItemKind`, per jenis objek.
 
 import { describe, expect, test } from 'bun:test';
 import { diffRouter } from './reconcile';
@@ -36,7 +37,7 @@ describe('diffRouter: bridges', () => {
   test('extra-discard (actual saja, nama di DISCARD_NAMES)', () => {
     const diff = diffRouter(EMPTY_DESIRED, {
       ...EMPTY_ACTUAL,
-      bridges: [{ name: 'BridgeMikrotik' }],
+      bridges: [{ name: 'BridgeMikrotik', id: 'id-bridge-mikrotik', disabled: false }],
     });
     expect(diff.bridges).toEqual([
       {
@@ -44,14 +45,24 @@ describe('diffRouter: bridges', () => {
         key: 'BridgeMikrotik',
         desired: null,
         actual: { name: 'BridgeMikrotik' },
+        actualId: 'id-bridge-mikrotik',
       },
     ]);
   });
 
   test('extra-unknown (actual saja, nama BUKAN di DISCARD_NAMES)', () => {
-    const diff = diffRouter(EMPTY_DESIRED, { ...EMPTY_ACTUAL, bridges: [{ name: 'VLAN-lain' }] });
+    const diff = diffRouter(EMPTY_DESIRED, {
+      ...EMPTY_ACTUAL,
+      bridges: [{ name: 'VLAN-lain', id: 'id-vlan-lain', disabled: false }],
+    });
     expect(diff.bridges).toEqual([
-      { kind: 'extra-unknown', key: 'VLAN-lain', desired: null, actual: { name: 'VLAN-lain' } },
+      {
+        kind: 'extra-unknown',
+        key: 'VLAN-lain',
+        desired: null,
+        actual: { name: 'VLAN-lain' },
+        actualId: 'id-vlan-lain',
+      },
     ]);
   });
 
@@ -60,16 +71,38 @@ describe('diffRouter: bridges', () => {
       ...EMPTY_DESIRED,
       routerDesired: { ...EMPTY_DESIRED.routerDesired, bridges: [{ name: 'bridge1' }] },
     };
-    const diff = diffRouter(desired, { ...EMPTY_ACTUAL, bridges: [{ name: 'bridge1' }] });
+    const diff = diffRouter(desired, {
+      ...EMPTY_ACTUAL,
+      bridges: [{ name: 'bridge1', id: 'id-bridge1', disabled: false }],
+    });
     expect(diff.bridges).toEqual([
       {
         kind: 'matches',
         key: 'bridge1',
         desired: { name: 'bridge1' },
         actual: { name: 'bridge1' },
+        actualId: 'id-bridge1',
       },
     ]);
     expect(diff.clean).toBe(true);
+  });
+
+  // Langkah 3: `.id` RouterOS tidak ikut nilai yang dibandingkan (`T` tetap `{name}`) -- hanya dibawa lewat
+  // `DiffItem.actualId`, DI LUAR `desired`/`actual`. Kasus ini membuktikan `.id` sembarang (bahkan berbeda dari
+  // nilai lain mana pun) tidak pernah membuat klasifikasi 'matches'/'differs' berubah.
+  test('actualId does not affect matches/differs classification', () => {
+    const desired = {
+      ...EMPTY_DESIRED,
+      routerDesired: { ...EMPTY_DESIRED.routerDesired, bridges: [{ name: 'bridge1' }] },
+    };
+    const diff = diffRouter(desired, {
+      ...EMPTY_ACTUAL,
+      bridges: [{ name: 'bridge1', id: 'id-changed', disabled: false }],
+    });
+    expect(diff.bridges[0]?.kind).toBe('matches');
+    expect(diff.bridges[0]?.actual).toEqual({ name: 'bridge1' });
+    expect(diff.bridges[0]?.actual).not.toHaveProperty('id');
+    expect(diff.bridges[0]?.actualId).toBe('id-changed');
   });
 });
 
@@ -99,7 +132,15 @@ describe('diffRouter: addresses', () => {
   test('extra-unknown (actual saja; addresses tidak memakai daftar dibuang)', () => {
     const diff = diffRouter(EMPTY_DESIRED, {
       ...EMPTY_ACTUAL,
-      addresses: [{ address: '192.168.88.2/24', bridge: 'BridgeMikrotik' }],
+      addresses: [
+        {
+          address: '192.168.88.2/24',
+          bridge: 'BridgeMikrotik',
+          id: 'id-addr-mikrotik',
+          disabled: false,
+          dynamic: false,
+        },
+      ],
     });
     expect(diff.addresses).toEqual([
       {
@@ -107,6 +148,7 @@ describe('diffRouter: addresses', () => {
         key: '192.168.88.2/24@BridgeMikrotik',
         desired: null,
         actual: { address: '192.168.88.2/24', bridge: 'BridgeMikrotik' },
+        actualId: 'id-addr-mikrotik',
       },
     ]);
   });
@@ -121,7 +163,15 @@ describe('diffRouter: addresses', () => {
     };
     const diff = diffRouter(desired, {
       ...EMPTY_ACTUAL,
-      addresses: [{ address: '10.0.0.1/24', bridge: 'bridge1' }],
+      addresses: [
+        {
+          address: '10.0.0.1/24',
+          bridge: 'bridge1',
+          id: 'id-addr1',
+          disabled: false,
+          dynamic: false,
+        },
+      ],
     });
     expect(diff.addresses).toEqual([
       {
@@ -129,6 +179,7 @@ describe('diffRouter: addresses', () => {
         key: '10.0.0.1/24@bridge1',
         desired: { address: '10.0.0.1/24', bridge: 'bridge1' },
         actual: { address: '10.0.0.1/24', bridge: 'bridge1' },
+        actualId: 'id-addr1',
       },
     ]);
   });
@@ -157,7 +208,7 @@ describe('diffRouter: dhcpNetworks', () => {
   test('extra-unknown (actual saja; dhcpNetworks tidak memakai daftar dibuang)', () => {
     const diff = diffRouter(EMPTY_DESIRED, {
       ...EMPTY_ACTUAL,
-      dhcpNetworks: [{ network: '192.168.11.0/24', gateway: '192.168.11.1' }],
+      dhcpNetworks: [{ network: '192.168.11.0/24', gateway: '192.168.11.1', id: 'id-net-lain' }],
     });
     expect(diff.dhcpNetworks).toEqual([
       {
@@ -165,6 +216,7 @@ describe('diffRouter: dhcpNetworks', () => {
         key: '192.168.11.0/24',
         desired: null,
         actual: { network: '192.168.11.0/24', gateway: '192.168.11.1' },
+        actualId: 'id-net-lain',
       },
     ]);
   });
@@ -179,7 +231,7 @@ describe('diffRouter: dhcpNetworks', () => {
     };
     const diff = diffRouter(desired, {
       ...EMPTY_ACTUAL,
-      dhcpNetworks: [{ network: '10.0.0.0/24', gateway: '10.0.0.1' }],
+      dhcpNetworks: [{ network: '10.0.0.0/24', gateway: '10.0.0.1', id: 'id-net1' }],
     });
     expect(diff.dhcpNetworks).toEqual([
       {
@@ -187,6 +239,7 @@ describe('diffRouter: dhcpNetworks', () => {
         key: '10.0.0.0/24',
         desired: { network: '10.0.0.0/24', gateway: '10.0.0.1' },
         actual: { network: '10.0.0.0/24', gateway: '10.0.0.1' },
+        actualId: 'id-net1',
       },
     ]);
   });
@@ -201,7 +254,7 @@ describe('diffRouter: dhcpNetworks', () => {
     };
     const diff = diffRouter(desired, {
       ...EMPTY_ACTUAL,
-      dhcpNetworks: [{ network: '10.0.0.0/24', gateway: '10.0.0.254' }],
+      dhcpNetworks: [{ network: '10.0.0.0/24', gateway: '10.0.0.254', id: 'id-net2' }],
     });
     expect(diff.dhcpNetworks).toEqual([
       {
@@ -209,6 +262,7 @@ describe('diffRouter: dhcpNetworks', () => {
         key: '10.0.0.0/24',
         desired: { network: '10.0.0.0/24', gateway: '10.0.0.1' },
         actual: { network: '10.0.0.0/24', gateway: '10.0.0.254' },
+        actualId: 'id-net2',
       },
     ]);
     expect(diff.clean).toBe(false);
@@ -231,19 +285,28 @@ describe('diffRouter: dhcpServers', () => {
     };
     const actual: RouterInventory = {
       ...EMPTY_ACTUAL,
-      pools: [{ name: 'pool-lama', ranges: '10.0.0.2-10.0.0.254' }], // beda dari hitungan desired (pengecualian computerIp)
-      dhcpServers: [{ name: 'dhcp1', bridge: 'bridge1', pool: 'pool-lama', leaseTime: '1m' }],
+      pools: [{ name: 'pool-lama', ranges: '10.0.0.2-10.0.0.254', id: 'id-pool-lama' }], // beda dari hitungan desired (pengecualian computerIp)
+      dhcpServers: [
+        { name: 'dhcp1', bridge: 'bridge1', pool: 'pool-lama', leaseTime: '1m', id: 'id-dhcp1' },
+      ],
     };
     const diff = diffRouter(desired, actual);
     expect(diff.dhcpServers[0]?.kind).toBe('differs');
     expect(diff.dhcpServers[0]?.actual?.poolName).toBe('pool-lama'); // nama asli TERBAWA, bukan dibuang
+    expect(diff.dhcpServers[0]?.actualId).toBe('id-dhcp1');
   });
 
   test('pool actual "static-only" -> poolName null (tak ketemu di pools[])', () => {
     const actual: RouterInventory = {
       ...EMPTY_ACTUAL,
       dhcpServers: [
-        { name: 'dhcp-mikrotik-only', bridge: 'bridge1', pool: 'static-only', leaseTime: '1m' },
+        {
+          name: 'dhcp-mikrotik-only',
+          bridge: 'bridge1',
+          pool: 'static-only',
+          leaseTime: '1m',
+          id: 'id-dhcp-mikrotik-only',
+        },
       ],
     };
     const diff = diffRouter(EMPTY_DESIRED, actual);
@@ -267,8 +330,10 @@ describe('diffRouter: dhcpServers', () => {
     };
     const actual: RouterInventory = {
       ...EMPTY_ACTUAL,
-      pools: [{ name: 'pool-nyata', ranges: '10.0.0.2-10.0.0.254' }],
-      dhcpServers: [{ name: 'dhcp1', bridge: 'bridge1', pool: 'pool-nyata', leaseTime: '1m' }],
+      pools: [{ name: 'pool-nyata', ranges: '10.0.0.2-10.0.0.254', id: 'id-pool-nyata-1' }],
+      dhcpServers: [
+        { name: 'dhcp1', bridge: 'bridge1', pool: 'pool-nyata', leaseTime: '1m', id: 'id-dhcp1b' },
+      ],
     };
     const diff = diffRouter(desired, actual);
     expect(diff.dhcpServers[0]?.desired?.poolRanges).toBeNull();
@@ -296,8 +361,16 @@ describe('diffRouter: dhcpServers', () => {
     };
     const actual: RouterInventory = {
       ...EMPTY_ACTUAL,
-      pools: [{ name: 'mikrotik-pool', ranges: '192.168.88.1' }],
-      dhcpServers: [{ name: 'dhcp2', bridge: 'bridge1', pool: 'mikrotik-pool', leaseTime: '5s' }],
+      pools: [{ name: 'mikrotik-pool', ranges: '192.168.88.1', id: 'id-mikrotik-pool' }],
+      dhcpServers: [
+        {
+          name: 'dhcp2',
+          bridge: 'bridge1',
+          pool: 'mikrotik-pool',
+          leaseTime: '5s',
+          id: 'id-dhcp2',
+        },
+      ],
     };
     const diff = diffRouter(desired, actual);
     expect(diff.dhcpServers[0]?.desired?.poolRanges).toBe('192.168.88.1');
@@ -335,10 +408,19 @@ describe('diffRouter: dhcpServers', () => {
   test('extra-unknown (actual saja; DISCARD_NAMES hanya memuat nama bridge/pool, tak pernah dhcpServers)', () => {
     const actual: RouterInventory = {
       ...EMPTY_ACTUAL,
-      dhcpServers: [{ name: 'dhcp-lain', bridge: 'bridge1', pool: 'static-only', leaseTime: '1m' }],
+      dhcpServers: [
+        {
+          name: 'dhcp-lain',
+          bridge: 'bridge1',
+          pool: 'static-only',
+          leaseTime: '1m',
+          id: 'id-dhcp-lain',
+        },
+      ],
     };
     const diff = diffRouter(EMPTY_DESIRED, actual);
     expect(diff.dhcpServers[0]?.kind).toBe('extra-unknown');
+    expect(diff.dhcpServers[0]?.actualId).toBe('id-dhcp-lain');
   });
 
   test('matches: poolLabel kosmetik dan poolName actual-only TIDAK ikut dibandingkan', () => {
@@ -357,8 +439,10 @@ describe('diffRouter: dhcpServers', () => {
     const expectedRanges = '10.0.0.2-10.0.0.254';
     const actual: RouterInventory = {
       ...EMPTY_ACTUAL,
-      pools: [{ name: 'pool-nyata', ranges: expectedRanges }],
-      dhcpServers: [{ name: 'dhcp1', bridge: 'bridge1', pool: 'pool-nyata', leaseTime: '1m' }],
+      pools: [{ name: 'pool-nyata', ranges: expectedRanges, id: 'id-pool-nyata-2' }],
+      dhcpServers: [
+        { name: 'dhcp1', bridge: 'bridge1', pool: 'pool-nyata', leaseTime: '1m', id: 'id-dhcp1c' },
+      ],
     };
     const diff = diffRouter(desired, actual);
     expect(diff.dhcpServers[0]?.kind).toBe('matches');
@@ -396,6 +480,7 @@ describe('diffRouter: nat', () => {
           dstAddress: '192.168.88.50',
           toAddresses: '192.168.1.20',
           disabled: false,
+          id: 'id-nat-apa-adanya',
         },
       ],
     });
@@ -410,6 +495,7 @@ describe('diffRouter: nat', () => {
           toAddresses: '192.168.1.20',
           disabled: false,
         },
+        actualId: 'id-nat-apa-adanya',
       },
     ]);
   });
@@ -430,6 +516,7 @@ describe('diffRouter: nat', () => {
       outInterface: 'bridge1',
       toAddresses: '10.0.0.5',
       disabled: false,
+      id: 'id-nat-match',
     };
     const diff = diffRouter(desired, { ...EMPTY_ACTUAL, nat: [actualSrcNat] });
     const item = diff.nat[0];
@@ -441,9 +528,16 @@ describe('diffRouter: nat', () => {
       dstAddress: '192.168.88.50',
       outInterface: 'bridge1',
       toAddresses: '10.0.0.5',
-      disabled: null,
+      // Langkah 3 (K6): desired.disabled SELALU `false` (bukan `null`) -- jebakan `null !== false`, lihat
+      // dokumentasi `NatDiffValue`.
+      disabled: false,
     });
-    expect(item?.actual).toEqual(actualSrcNat);
+    // `actual` adalah proyeksi NatDiffValue TANPA `.id` (lihat dokumentasi `DiffItem`); `.id` dibawa terpisah
+    // lewat `actualId`.
+    const { id, ...actualSrcNatValue } = actualSrcNat;
+    expect(item?.actual).toEqual(actualSrcNatValue);
+    expect(item?.actual).not.toHaveProperty('id');
+    expect(item?.actualId).toBe(id);
   });
 
   // K6 (2026-12-11, ditemukan implementer saat menulis kode, dibawa ke pemilik produk sebelum task review):
@@ -468,6 +562,7 @@ describe('diffRouter: nat', () => {
           outInterface: 'bridge2',
           toAddresses: '10.0.0.5',
           disabled: false,
+          id: 'id-nat-outif',
         },
       ],
     };
@@ -488,6 +583,7 @@ describe('diffRouter: nat', () => {
           dstAddress: '192.168.88.50',
           toAddresses: '192.168.1.20',
           disabled: false,
+          id: 'id-nat-dst',
         },
       ],
     };
@@ -517,6 +613,7 @@ describe('diffRouter: nat', () => {
       outInterface: 'bridge1',
       toAddresses: '10.0.0.5',
       disabled: false,
+      id: 'id-nat-first',
     };
     const second: RouterInventory['nat'][number] = {
       kind: 'src-nat',
@@ -524,13 +621,18 @@ describe('diffRouter: nat', () => {
       outInterface: 'bridge1',
       toAddresses: '10.0.0.6',
       disabled: false,
+      id: 'id-nat-second',
     };
     const diff = diffRouter(desired, { ...EMPTY_ACTUAL, nat: [first, second] });
     expect(diff.nat).toHaveLength(2);
     const matched = diff.nat.find((d) => d.kind === 'matches');
     const extra = diff.nat.find((d) => d.kind === 'extra-unknown');
-    expect(matched?.actual).toEqual(first);
-    expect(extra?.actual).toEqual(second);
+    const { id: firstId, ...firstValue } = first;
+    const { id: secondId, ...secondValue } = second;
+    expect(matched?.actual).toEqual(firstValue);
+    expect(matched?.actualId).toBe(firstId);
+    expect(extra?.actual).toEqual(secondValue);
+    expect(extra?.actualId).toBe(secondId);
     expect(diff.clean).toBe(false);
   });
 
@@ -546,6 +648,7 @@ describe('diffRouter: nat', () => {
           outInterface: 'bridge1',
           toAddresses: '10.0.0.5',
           disabled: false,
+          id: 'id-nat-dup1',
         },
         {
           kind: 'src-nat',
@@ -553,6 +656,7 @@ describe('diffRouter: nat', () => {
           outInterface: 'bridge1',
           toAddresses: '10.0.0.6',
           disabled: false,
+          id: 'id-nat-dup2',
         },
         {
           kind: 'src-nat',
@@ -560,6 +664,7 @@ describe('diffRouter: nat', () => {
           outInterface: 'bridge1',
           toAddresses: '10.0.0.7',
           disabled: false,
+          id: 'id-nat-dup3',
         },
       ],
     };
@@ -567,6 +672,7 @@ describe('diffRouter: nat', () => {
     expect(diff.nat).toHaveLength(3);
     expect(diff.nat.every((d) => d.kind === 'extra-unknown')).toBe(true);
     expect(new Set(diff.nat.map((d) => d.actual?.toAddresses)).size).toBe(3);
+    expect(new Set(diff.nat.map((d) => d.actualId)).size).toBe(3);
   });
 
   // K7(b) (2026-12-11): rule DISABLED tak pernah dibaca/dibandingkan sebelumnya, jadi rule yang dimatikan bisa
@@ -589,6 +695,7 @@ describe('diffRouter: nat', () => {
       outInterface: 'bridge1',
       toAddresses: '10.0.0.5',
       disabled: true,
+      id: 'id-nat-disabled-first',
     };
     const activeSecond: RouterInventory['nat'][number] = {
       kind: 'src-nat',
@@ -596,19 +703,23 @@ describe('diffRouter: nat', () => {
       outInterface: 'bridge1',
       toAddresses: '10.0.0.5',
       disabled: false,
+      id: 'id-nat-active-second',
     };
     const diff = diffRouter(desired, { ...EMPTY_ACTUAL, nat: [disabledFirst, activeSecond] });
     expect(diff.nat).toHaveLength(2);
     const matched = diff.nat.find((d) => d.kind === 'matches');
     const extra = diff.nat.find((d) => d.kind === 'extra-unknown');
     expect(matched?.actual?.disabled).toBe(false);
+    expect(matched?.actualId).toBe('id-nat-active-second');
     expect(extra?.actual?.disabled).toBe(true);
+    expect(extra?.actualId).toBe('id-nat-disabled-first');
   });
 
-  // K7(b): HANYA rule disabled untuk kunci desired itu (tanpa rule aktif sama sekali) -> desired tetap `missing`
-  // (rule disabled TIDAK dianggap mewakili desired), dan rule disabled itu tetap terlapor `extra-unknown` sendiri
-  // (bukan hilang dari diff).
-  test('K7(b): hanya rule disabled untuk kunci desired -> missing, rule disabled tetap extra-unknown', () => {
+  // K6 (langkah 3, 2026-12-11): PERILAKU BERUBAH dari K7(b) sebelum langkah 3 -- rule disabled kini DIPILIH
+  // sebagai kandidat pencocokan (tahap 2), bukan diabaikan sepenuhnya. Kunci desired dengan HANYA rule disabled
+  // kini menjadi SATU DiffItem `differs` (actual.disabled: true, index dikonsumsi), bukan dua item terpisah
+  // ('missing' + 'extra-unknown') seperti perilaku K7(b) semula.
+  test('K6: hanya rule disabled untuk kunci desired -> dipilih sebagai kandidat, kind differs', () => {
     const desired = {
       ...EMPTY_DESIRED,
       nat: [
@@ -624,14 +735,107 @@ describe('diffRouter: nat', () => {
       outInterface: 'bridge1',
       toAddresses: '10.0.0.5',
       disabled: true,
+      id: 'id-nat-only-disabled',
     };
     const diff = diffRouter(desired, { ...EMPTY_ACTUAL, nat: [onlyDisabled] });
-    expect(diff.nat).toHaveLength(2);
-    expect(diff.nat.find((d) => d.desired !== null)?.kind).toBe('missing');
-    const extra = diff.nat.find((d) => d.actual !== null);
-    expect(extra?.kind).toBe('extra-unknown');
-    expect(extra?.actual?.disabled).toBe(true);
+    expect(diff.nat).toHaveLength(1);
+    const item = diff.nat[0];
+    expect(item?.kind).toBe('differs');
+    expect(item?.desired).not.toBeNull();
+    expect(item?.actual).not.toBeNull();
+    expect(item?.actual?.disabled).toBe(true);
+    expect(item?.actualId).toBe('id-nat-only-disabled');
     expect(diff.clean).toBe(false);
+  });
+
+  // Step 6 (brief langkah 3): kasus regresi NAT eksplisit untuk K6, nama persis seperti diminta task brief.
+  test('NAT key with only a disabled candidate yields differs, not missing', () => {
+    const desired = {
+      ...EMPTY_DESIRED,
+      nat: [
+        {
+          srcNat: {
+            dstAddress: '192.168.88.70',
+            outInterface: 'bridge1',
+            toAddresses: '10.0.0.20',
+          },
+          dstNat: null,
+        },
+      ],
+    };
+    const disabledOnly: RouterInventory['nat'][number] = {
+      kind: 'src-nat',
+      dstAddress: '192.168.88.70',
+      outInterface: 'bridge1',
+      toAddresses: '10.0.0.20',
+      disabled: true,
+      id: 'id-nat-step6-disabled',
+    };
+    const diff = diffRouter(desired, { ...EMPTY_ACTUAL, nat: [disabledOnly] });
+    expect(diff.nat).toHaveLength(1);
+    const item = diff.nat[0];
+    expect(item?.kind).toBe('differs');
+    expect(item?.actual?.disabled).toBe(true);
+    expect(item?.actualId).toBe('id-nat-step6-disabled');
+    // Entri ini TIDAK boleh juga muncul sebagai extra-unknown/extra-discard terpisah untuk kunci yang sama.
+    expect(diff.nat.filter((d) => d.key === item?.key)).toHaveLength(1);
+  });
+
+  test('NAT key with an enabled match stays matches (regression)', () => {
+    const desired = {
+      ...EMPTY_DESIRED,
+      nat: [
+        {
+          srcNat: {
+            dstAddress: '192.168.88.71',
+            outInterface: 'bridge1',
+            toAddresses: '10.0.0.21',
+          },
+          dstNat: null,
+        },
+      ],
+    };
+    const enabled: RouterInventory['nat'][number] = {
+      kind: 'src-nat',
+      dstAddress: '192.168.88.71',
+      outInterface: 'bridge1',
+      toAddresses: '10.0.0.21',
+      disabled: false,
+      id: 'id-nat-step6-enabled',
+    };
+    const diff = diffRouter(desired, { ...EMPTY_ACTUAL, nat: [enabled] });
+    expect(diff.nat).toHaveLength(1);
+    expect(diff.nat[0]?.kind).toBe('matches');
+    expect(diff.nat[0]?.actual?.disabled).toBe(false);
+  });
+
+  test('desired NAT disabled is always false, never null, in comparisons', () => {
+    const desired = {
+      ...EMPTY_DESIRED,
+      nat: [
+        {
+          srcNat: {
+            dstAddress: '192.168.88.72',
+            outInterface: 'bridge1',
+            toAddresses: '10.0.0.22',
+          },
+          dstNat: null,
+        },
+      ],
+    };
+    const enabled: RouterInventory['nat'][number] = {
+      kind: 'src-nat',
+      dstAddress: '192.168.88.72',
+      outInterface: 'bridge1',
+      toAddresses: '10.0.0.22',
+      disabled: false,
+      id: 'id-nat-step6-null-trap',
+    };
+    const diff = diffRouter(desired, { ...EMPTY_ACTUAL, nat: [enabled] });
+    // Jebakan null !== false: bila desired.disabled diproduksi sebagai `null`, perbandingan `disabled` di
+    // `diffNat` akan membuat kandidat enabled ini ikut `differs` secara keliru (null !== false).
+    expect(diff.nat[0]?.desired?.disabled).toBe(false);
+    expect(diff.nat[0]?.kind).toBe('matches');
   });
 
   // Perilaku lama yang TIDAK BOLEH berubah: kunci desired tanpa entri actual sama sekali tetap `missing`, dan
@@ -655,6 +859,7 @@ describe('diffRouter: nat', () => {
           outInterface: 'bridge1',
           toAddresses: '10.0.0.10',
           disabled: false,
+          id: 'id-nat-unrelated',
         },
       ],
     };
@@ -678,8 +883,16 @@ describe('diffRouter: orphanPools', () => {
     };
     const actual: RouterInventory = {
       ...EMPTY_ACTUAL,
-      pools: [{ name: 'pool-dipakai', ranges: '10.0.0.2-10.0.0.254' }],
-      dhcpServers: [{ name: 'dhcp1', bridge: 'bridge1', pool: 'pool-dipakai', leaseTime: '1m' }],
+      pools: [{ name: 'pool-dipakai', ranges: '10.0.0.2-10.0.0.254', id: 'id-pool-dipakai' }],
+      dhcpServers: [
+        {
+          name: 'dhcp1',
+          bridge: 'bridge1',
+          pool: 'pool-dipakai',
+          leaseTime: '1m',
+          id: 'id-dhcp-pakai',
+        },
+      ],
     };
     const diff = diffRouter(desired, actual);
     expect(diff.orphanPools).toEqual([]);
@@ -688,7 +901,7 @@ describe('diffRouter: orphanPools', () => {
   test('pool1 (DISCARD_NAMES) tak dirujuk dhcpServers mana pun -> extra-discard', () => {
     const diff = diffRouter(EMPTY_DESIRED, {
       ...EMPTY_ACTUAL,
-      pools: [{ name: 'pool1', ranges: '192.168.88.3-192.168.88.254' }],
+      pools: [{ name: 'pool1', ranges: '192.168.88.3-192.168.88.254', id: 'id-pool1' }],
     });
     expect(diff.orphanPools).toEqual([
       {
@@ -696,15 +909,17 @@ describe('diffRouter: orphanPools', () => {
         key: 'pool1',
         desired: null,
         actual: { name: 'pool1', ranges: '192.168.88.3-192.168.88.254' },
+        actualId: 'id-pool1',
       },
     ]);
+    expect(diff.orphanPools[0]?.actual).not.toHaveProperty('id');
     expect(diff.clean).toBe(false);
   });
 
   test('pool tak dirujuk dan BUKAN di DISCARD_NAMES -> extra-unknown', () => {
     const diff = diffRouter(EMPTY_DESIRED, {
       ...EMPTY_ACTUAL,
-      pools: [{ name: 'pool-asing', ranges: '10.0.0.2-10.0.0.254' }],
+      pools: [{ name: 'pool-asing', ranges: '10.0.0.2-10.0.0.254', id: 'id-pool-asing' }],
     });
     expect(diff.orphanPools).toEqual([
       {
@@ -712,6 +927,7 @@ describe('diffRouter: orphanPools', () => {
         key: 'pool-asing',
         desired: null,
         actual: { name: 'pool-asing', ranges: '10.0.0.2-10.0.0.254' },
+        actualId: 'id-pool-asing',
       },
     ]);
   });
@@ -723,8 +939,8 @@ describe('diffRouter: orphanPools', () => {
     };
     const actual: RouterInventory = {
       ...EMPTY_ACTUAL,
-      bridges: [{ name: 'bridge1' }],
-      pools: [{ name: 'pool1', ranges: '192.168.88.3-192.168.88.254' }],
+      bridges: [{ name: 'bridge1', id: 'id-bridge1-clean', disabled: false }],
+      pools: [{ name: 'pool1', ranges: '192.168.88.3-192.168.88.254', id: 'id-pool1-clean' }],
     };
     const diff = diffRouter(desired, actual);
     expect(diff.bridges).toEqual([
@@ -733,6 +949,7 @@ describe('diffRouter: orphanPools', () => {
         key: 'bridge1',
         desired: { name: 'bridge1' },
         actual: { name: 'bridge1' },
+        actualId: 'id-bridge1-clean',
       },
     ]);
     expect(diff.orphanPools).toHaveLength(1);
