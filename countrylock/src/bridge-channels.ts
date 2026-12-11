@@ -9,9 +9,12 @@
  * (keadaan router jump, hanya-baca, fase 5a); di jembatan lama kartu Router tidak tampil, `UI_MIN_BRIDGE_VERSION` tidak naik.
  * v16: `deviceWeb` (penampil web perangkat di ruang kerja); di jembatan lama panel penampil tidak tampil, `UI_MIN_BRIDGE_VERSION`
  * tidak naik. v17: `credentials` (antrean kredensial tambahan bersama mode Tunggal dan Multi; `device.readInfo` dan `inject.run`
- * boleh tanpa kredensial); di jembatan lama UI memakai alur kredensial lama, `UI_MIN_BRIDGE_VERSION` tidak naik.
+ * boleh tanpa kredensial); di jembatan lama UI memakai alur kredensial lama, `UI_MIN_BRIDGE_VERSION` tidak naik. v18:
+ * `routerSync` (terapkan selisih router jump, langkah 3): `readDiff` membaca ulang router dan menghitung selisih,
+ * `backupAndApply` mencadangkan keadaan aktual lalu menjalankan rencana yang sudah ditinjau operator; di jembatan
+ * lama UI tak menawarkan dialog Terapkan, `UI_MIN_BRIDGE_VERSION` tidak naik.
  */
-export const BRIDGE_VERSION = 17;
+export const BRIDGE_VERSION = 18;
 export const MIN_BRIDGE_VERSION = 2;
 
 /** Kanal `ipcMain.handle` (permintaan-jawaban): `qc:<grup>:<aksi>`. */
@@ -46,6 +49,10 @@ export const BRIDGE_CHANNELS = {
   // Router jump, hanya-baca (jembatan v15, `ROUTER_BRIDGE_VERSION`).
   routerStatus: 'qc:router:status',
   routerCheck: 'qc:router:check',
+  // Terapkan selisih router jump, langkah 3 (jembatan v18, `ROUTER_SYNC_BRIDGE_VERSION`). Grup kanal "routersync"
+  // (huruf kecil) sengaja beda dari grup "router" di atas -- fitur terpisah, hanya berbagi awalan nama properti.
+  routerSyncReadDiff: 'qc:routersync:readDiff',
+  routerSyncBackupAndApply: 'qc:routersync:backupAndApply',
   // Penampil web perangkat (jembatan v16, `DEVICE_WEB_BRIDGE_VERSION`). Argumen hanya sasaran (merk atau MAC), tak pernah URL.
   deviceWebOpen: 'qc:deviceweb:open',
   deviceWebReload: 'qc:deviceweb:reload',
@@ -192,3 +199,14 @@ export const CREDENTIALS_CHANGE_EVENT = 'qc:credentials:changed';
  * dinaikkan.
  */
 export const CREDENTIALS_BRIDGE_VERSION = 17;
+/**
+ * Progres eksekusi rencana penerapan router jump berubah (proses utama -> renderer); isinya langkah yang sudah
+ * selesai dan yang tersisa (`ApplyStep[]` masing-masing, tanpa sandi). Diperkenalkan di jembatan v18.
+ */
+export const ROUTER_SYNC_PROGRESS_EVENT = 'qc:routersync:progress';
+/**
+ * Jembatan paling rendah yang punya `routerSync` (terapkan selisih router jump, langkah 3: `readDiff`,
+ * `backupAndApply`, `onProgress`). UI memeriksa versinya sebelum menampilkan dialog Terapkan; `UI_MIN_BRIDGE_VERSION`
+ * TIDAK dinaikkan.
+ */
+export const ROUTER_SYNC_BRIDGE_VERSION = 18;

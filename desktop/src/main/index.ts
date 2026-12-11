@@ -21,6 +21,7 @@ import {
   MULTI_CHANGE_EVENT,
   NETWORK_CHANGE_EVENT,
   ROUTER_CHANGE_EVENT,
+  ROUTER_SYNC_PROGRESS_EVENT,
   UI_UPDATE_READY_EVENT,
 } from '@countrylock/bridge-channels';
 import {
@@ -76,9 +77,12 @@ import { createNotificationStream } from './notify/notification-stream';
 import { createNotifier } from './notify/notifier';
 import { devProtocolRegistration } from './protocol-registration';
 import { parseQcUrl } from './qc-url';
+import { applyPlan } from './router/apply-client';
 import { listenMndp } from './router/mndp-listener';
 import { networkInputKey } from './router/network-key';
 import { probeRouter } from './router/rest-client';
+import { writeRouterBackup } from './router/router-backup';
+import { readAndDiff } from './router/router-sync';
 import { createRouterService, type RouterService } from './router/service';
 import { createSettingsStore } from './settings';
 import { collectSmokeReport } from './smoke';
@@ -752,6 +756,19 @@ function runApp(): void {
       network: networkService,
       router: routerService,
       deviceWeb,
+      // Terapkan selisih router jump, langkah 3 (jembatan v18): I/O nyata (REST, cadangan berkas) disuntik sama
+      // seperti `fetchHostKey`/`runInject` di bawah; `ipc.ts` sendiri sengaja bebas Electron.
+      routerSync: {
+        readAndDiff,
+        applyPlan,
+        writeBackup: writeRouterBackup,
+        userDataDir: userData,
+        emitProgress: (done, remaining) => {
+          if (mainWindow && !mainWindow.isDestroyed()) {
+            mainWindow.webContents.send(ROUTER_SYNC_PROGRESS_EVENT, { done, remaining });
+          }
+        },
+      },
       ping: pingOnce,
       readDeviceInfo,
       readRouterInfo,

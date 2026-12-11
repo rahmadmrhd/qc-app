@@ -39,6 +39,8 @@ import {
   PendingEntrySchema,
   ROUTER_BRIDGE_VERSION,
   ROUTER_CHANGE_EVENT,
+  ROUTER_SYNC_BRIDGE_VERSION,
+  ROUTER_SYNC_PROGRESS_EVENT,
   SerialArgSchema,
   stripTerminalControl,
   UI_UPDATE_READY_EVENT,
@@ -193,7 +195,8 @@ describe('PendingEntrySchema dan SerialArgSchema', () => {
 
 describe('konstanta jembatan', () => {
   test('versi, dan semua nama kanal berpola qc:<grup>:<aksi> serta unik', () => {
-    expect(BRIDGE_VERSION).toBe(17);
+    expect(BRIDGE_VERSION).toBe(18);
+    expect(ROUTER_SYNC_BRIDGE_VERSION).toBe(18);
     expect(DEVICE_WEB_BRIDGE_VERSION).toBe(16);
     expect(ROUTER_BRIDGE_VERSION).toBe(15);
     expect(NETWORK_BRIDGE_VERSION).toBe(14);
@@ -221,6 +224,7 @@ describe('konstanta jembatan', () => {
       MULTI_CHANGE_EVENT,
       NETWORK_CHANGE_EVENT,
       ROUTER_CHANGE_EVENT,
+      ROUTER_SYNC_PROGRESS_EVENT,
       DEVICE_WEB_CHANGE_EVENT,
     ]) {
       expect(channel).toMatch(/^qc:[a-z]+:[A-Za-z]+$/);
@@ -681,7 +685,13 @@ describe('kanal router (jembatan v15)', () => {
     expect(BRIDGE_CHANNELS.routerStatus).toBe('qc:router:status');
     expect(BRIDGE_CHANNELS.routerCheck).toBe('qc:router:check');
     expect(ROUTER_CHANGE_EVENT).toBe('qc:router:changed');
-    expect(Object.keys(BRIDGE_CHANNELS).filter((k) => k.startsWith('router'))).toHaveLength(2);
+    // `routerSync*` (jembatan v18, lihat describe block tersendiri) sengaja dikecualikan: prefiksnya "router" juga,
+    // tetapi kanalnya beda grup ("routersync", bukan "router").
+    expect(
+      Object.keys(BRIDGE_CHANNELS).filter(
+        (k) => k.startsWith('router') && !k.startsWith('routerSync'),
+      ),
+    ).toHaveLength(2);
     expect(UI_MIN_BRIDGE_VERSION).toBe(12);
   });
 
@@ -772,7 +782,7 @@ describe('kanal penampil web perangkat (jembatan v16)', () => {
 
 describe('kanal credentials (jembatan v17)', () => {
   test('lima kanal qc:credentials:* (Task 15 menambah list/update/remove), peristiwa qc:credentials:changed, versi 17, UI_MIN_BRIDGE_VERSION tetap 12', () => {
-    expect(BRIDGE_VERSION).toBe(17);
+    expect(BRIDGE_VERSION).toBe(18);
     expect(CREDENTIALS_BRIDGE_VERSION).toBe(17);
     expect(BRIDGE_CHANNELS.credentialAdd).toBe('qc:credentials:add');
     expect(BRIDGE_CHANNELS.credentialStatus).toBe('qc:credentials:status');
@@ -899,5 +909,88 @@ describe('tahap verifikasi (InjectProgressDto/InjectResult, butir 64, mode tungg
       BRIDGE_ARGS.deviceReadRouterInfo.safeParse([{ ...device, username: 'admin', password: '' }])
         .success,
     ).toBe(true);
+  });
+});
+
+describe('routerSync (jembatan v18, langkah 3 terapkan)', () => {
+  const validStep = {
+    op: 'add',
+    type: 'bridge',
+    key: 'BridgeAll',
+    payload: { name: 'BridgeAll', disabled: 'false' },
+  };
+
+  test('routerSyncReadDiff tanpa argumen; argumen berlebih ditolak', () => {
+    expect(BRIDGE_ARGS.routerSyncReadDiff.safeParse([]).success).toBe(true);
+    expect(BRIDGE_ARGS.routerSyncReadDiff.safeParse(['x']).success).toBe(false);
+  });
+
+  test('routerSyncBackupAndApply: larik kosong dan ApplyStep sah (termasuk sub-operasi pool) diterima', () => {
+    const parse = (steps: unknown) => BRIDGE_ARGS.routerSyncBackupAndApply.safeParse([steps]);
+    expect(parse([]).success).toBe(true);
+    expect(parse([validStep]).success).toBe(true);
+    expect(
+      parse([
+        {
+          op: 'update',
+          type: 'dhcpServer',
+          key: 'wifi',
+          actualId: '*3C',
+          payload: { 'lease-time': '1d', 'address-pool': 'cl-wifi-pool' },
+          expectedActual: { 'lease-time': '12h', 'address-pool': 'cl-wifi-pool' },
+          pool: {
+            name: 'cl-wifi-pool',
+            ranges: '10.0.0.10-10.0.0.100',
+            expectedActual: { ranges: '10.0.0.10-10.0.0.90' },
+          },
+        },
+        {
+          op: 'remove',
+          type: 'pool',
+          key: 'pool-yatim',
+          actualId: '*18',
+          payload: {},
+          expectedActual: { name: 'pool-yatim', ranges: '10.0.0.1-10.0.0.9' },
+        },
+      ]).success,
+    ).toBe(true);
+    // `ranges` kosong (belum terhitung) tetap bentuk sah secara skema -- `writePool` yang menolaknya saat eksekusi.
+    expect(parse([{ ...validStep, pool: { name: 'cl-x-pool', ranges: '' } }]).success).toBe(true);
+  });
+
+  test('routerSyncBackupAndApply: field tak dikenal, op/type tak dikenal, actualId tak sah, karakter kontrol, argumen berlebih ditolak', () => {
+    const parse = (patch: Record<string, unknown>) =>
+      BRIDGE_ARGS.routerSyncBackupAndApply.safeParse([[{ ...validStep, ...patch }]]).success;
+    expect(parse({})).toBe(true);
+    expect(parse({ op: 'delete' })).toBe(false);
+    expect(parse({ type: 'vlan' })).toBe(false);
+    expect(parse({ key: '' })).toBe(false);
+    expect(parse({ actualId: 'tidak-opak' })).toBe(false);
+    expect(parse({ actualId: '*1' })).toBe(true);
+    expect(parse({ extra: 1 })).toBe(false);
+    expect(parse({ payload: { nama: 'a\nb' } })).toBe(false);
+    expect(parse({ payload: { nama: 1 } })).toBe(false);
+    expect(parse({ pool: { name: 'p', ranges: '1-2', extra: 1 } })).toBe(false);
+    expect(BRIDGE_ARGS.routerSyncBackupAndApply.safeParse([[validStep], 'x']).success).toBe(false);
+    expect(BRIDGE_ARGS.routerSyncBackupAndApply.safeParse([]).success).toBe(false);
+  });
+
+  test('routerSyncBackupAndApply: jumlah field payload dan jumlah langkah dibatasi', () => {
+    const manyFields: Record<string, string> = {};
+    for (let i = 0; i < 21; i++) manyFields[`f${i}`] = 'x';
+    expect(
+      BRIDGE_ARGS.routerSyncBackupAndApply.safeParse([[{ ...validStep, payload: manyFields }]])
+        .success,
+    ).toBe(false);
+    const manySteps = Array.from({ length: 501 }, (_, i) => ({ ...validStep, key: `b${i}` }));
+    expect(BRIDGE_ARGS.routerSyncBackupAndApply.safeParse([manySteps]).success).toBe(false);
+  });
+
+  test('qc:routersync:* unik, pola kanal benar; peristiwa progres; UI_MIN_BRIDGE_VERSION tetap 12', () => {
+    expect(BRIDGE_CHANNELS.routerSyncReadDiff).toBe('qc:routersync:readDiff');
+    expect(BRIDGE_CHANNELS.routerSyncBackupAndApply).toBe('qc:routersync:backupAndApply');
+    expect(ROUTER_SYNC_PROGRESS_EVENT).toBe('qc:routersync:progress');
+    expect(ROUTER_SYNC_BRIDGE_VERSION).toBe(18);
+    expect(UI_MIN_BRIDGE_VERSION).toBe(12);
   });
 });

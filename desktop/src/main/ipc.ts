@@ -5,6 +5,8 @@
 // Mode inject: `InjectRequest` selalu mode tunggal; mode Multi (jembatan v9) lewat kanal `multi*` ke `multi/host.ts`.
 
 import {
+  type ApplyObjectType,
+  type ApplyStep,
   type AuthStatus,
   BRIDGE_ARGS,
   BRIDGE_CHANNELS,
@@ -22,13 +24,21 @@ import {
   type NetworkApplyResponse,
   type NetworkStatus,
   type PingResult,
+  type RouterDiff,
   type RouterInfoResult,
+  type RouterInventory,
+  type RouterProbeOutcome,
   type RouterStatus,
+  RouterSyncPlanSchema,
   type UpdateNowResult,
 } from '@countrylock/bridge-contract';
 import { isCredentialFailure } from '@countrylock/credential-failure';
 import type { ConnectTarget, PingKind } from '@countrylock/inject-plan';
 import type { AddResult, PendingEntry } from '@countrylock/pending';
+// `buildApplyPlan` (Task 3): murni, tanpa I/O -- dipanggil di sini HANYA untuk menghitung `blockedBySelfConnection`
+// (`routerSyncReadDiff`) dan untuk menolak langkah yang tak cocok dengan rencana yang SEHARUSNYA (`routerSyncBackupAndApply`,
+// lihat komentar di sana); eksekusi REST nyatanya tetap `deps.routerSync.applyPlan` (Task 4, disuntik seperti I/O lain).
+import { buildApplyPlan } from '@countrylock/router';
 import type { Brand } from '@countrylock/script-template';
 import {
   BUNDLE_ERROR_MESSAGES,
@@ -43,6 +53,9 @@ import { createInjectRunner, findProfile, REASON_MESSAGES } from './inject-runne
 import { IpcError, parseArgs, sanitizeProgress } from './ipc-support';
 import { MULTI_CHANNEL_KEYS, type MultiHost } from './multi/host';
 import type { NetworkService } from './network/service';
+import type { ProbeRouterOptions } from './router/rest-client';
+import type { RouterBackupInput } from './router/router-backup';
+import type { RouterSyncOptions } from './router/router-sync';
 import type { RouterService } from './router/service';
 import type { HostKey, HostKeyOptions } from './ssh/host-key';
 import type { InjectOptions, InjectOutcome } from './ssh/inject-session';
@@ -105,6 +118,30 @@ export interface IpcDeps {
   >;
   /** Layanan router jump, hanya-baca (jembatan v15). Hanya `RouterStatus` (tanpa sandi) yang sampai ke renderer. */
   router: Pick<RouterService, 'status' | 'check'>;
+  /**
+   * Terapkan selisih router jump, langkah 3 (jembatan v18). `readAndDiff` (Task 2), `applyPlan` (Task 4), dan
+   * `writeBackup` (Task 5) disuntik di sini SEPERTI `fetchHostKey`/`runInject` di atas (REST router dan berkas lokal
+   * nyata, agar tes dapat memalsukannya tanpa router/filesystem sungguhan) -- bukan diimpor dan dipanggil langsung,
+   * walau modul sumbernya sendiri bebas Electron. `userDataDir` (`app.getPath('userData')`) dan `emitProgress`
+   * (`webContents.send(ROUTER_SYNC_PROGRESS_EVENT, ...)`) mengikuti pola `emitProgress` inject tunggal di bawah --
+   * hanya `index.ts` yang menyentuh Electron untuk keduanya.
+   */
+  routerSync: {
+    readAndDiff(
+      options: RouterSyncOptions,
+    ): Promise<
+      | { ok: true; diff: RouterDiff; inventory: RouterInventory }
+      | { ok: false; outcome: RouterProbeOutcome }
+    >;
+    applyPlan(
+      options: ProbeRouterOptions,
+      plan: ApplyStep[],
+      onProgress: (done: ApplyStep[], remaining: ApplyStep[]) => void,
+    ): Promise<{ completed: ApplyStep[]; failedAt: ApplyStep | null; remaining: ApplyStep[] }>;
+    writeBackup(input: RouterBackupInput): Promise<{ path: string }>;
+    userDataDir: string;
+    emitProgress(done: ApplyStep[], remaining: ApplyStep[]): void;
+  };
   /**
    * Penampil web perangkat (jembatan v16). Renderer hanya mengirim sasaran dan kotak letak; URL ditentukan host dari bundel
    * dan snapshot Multi, dan hanya `DeviceWebStatus` (tanpa URL penuh atau isi halaman) yang kembali ke renderer.
@@ -265,6 +302,129 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
   handle(BRIDGE_CHANNELS.routerCheck, async (_event, ...args): Promise<RouterStatus> => {
     parseArgs(BRIDGE_ARGS.routerCheck, args);
     return deps.router.check();
+  });
+
+  // Terapkan selisih router jump, langkah 3 (jembatan v18). Cache hasil `readDiff` TERAKHIR di closure
+  // `registerIpc` ini (bukan di `deps`, tak gigih, tak dibagi antar jendela): `backupAndApply` mengonsumsinya SEKALI
+  // (dibuang begitu dipakai, G5 -- klik dobel atau panggilan tanpa `readDiff` sebelumnya di sesi dialog ini
+  // menemukan cache kosong dan ditolak) dan menolak bila bundel aktif sudah berganti sejak itu (nomor bundel beda =
+  // diff/kredensial lama tak lagi berlaku untuk router yang sama).
+  let lastRouterSync: {
+    diff: RouterDiff;
+    inventory: RouterInventory;
+    host: string;
+    routerHash: string;
+    bundleNumber: number;
+  } | null = null;
+
+  /** Opsi REST router dari bundel aktif (sama dengan yang dipakai `readAndDiff`), atau `null` bila tak ada bundel. */
+  function routerSyncOptions(): (RouterSyncOptions & { bundleNumber: number }) | null {
+    const loaded = deps.bundles.peek();
+    if (!loaded) return null;
+    return {
+      host: loaded.settings.router.ip,
+      username: loaded.settings.router.username,
+      password: loaded.settings.router.password,
+      routerHash: loaded.manifest.routerHash,
+      routerDesired: loaded.settings.routerDesired,
+      nat: loaded.settings.profiles.map((profile) => profile.nat),
+      network: loaded.settings.network,
+      bundleNumber: loaded.number,
+    };
+  }
+
+  handle(
+    BRIDGE_CHANNELS.routerSyncReadDiff,
+    async (
+      _event,
+      ...args
+    ): Promise<
+      | {
+          ok: true;
+          diff: RouterDiff;
+          actual: RouterInventory;
+          blockedBySelfConnection: Array<{ type: ApplyObjectType; key: string }>;
+        }
+      | { ok: false; outcome: RouterProbeOutcome }
+    > => {
+      parseArgs(BRIDGE_ARGS.routerSyncReadDiff, args);
+      // Dibuang DI SINI, bukan hanya pada cabang gagal di bawah: bila `readAndDiff` melempar (bukan mengembalikan
+      // `ok:false`), `handle()` menerjemahkannya jadi galat generik tetapi upaya ini BUKAN `readDiff` sukses --
+      // cache dari pembacaan SEBELUMNYA tidak boleh tetap dianggap berlaku untuk `backupAndApply` berikutnya.
+      lastRouterSync = null;
+      const options = routerSyncOptions();
+      if (options === null) {
+        return { ok: false, outcome: 'unavailable' as const };
+      }
+      const result = await deps.routerSync.readAndDiff(options);
+      if (!result.ok) {
+        return { ok: false, outcome: result.outcome };
+      }
+      lastRouterSync = {
+        diff: result.diff,
+        inventory: result.inventory,
+        host: options.host,
+        routerHash: options.routerHash,
+        bundleNumber: options.bundleNumber,
+      };
+      // Hanya untuk `blockedBySelfConnection` (K5c) -- rencana lengkapnya (`steps`) dihitung renderer sendiri lewat
+      // `buildApplyPlan` (murni) untuk pratinjau, memakai `diff`/`actual` yang sama persis dengan di bawah ini.
+      const { blockedBySelfConnection } = buildApplyPlan(
+        result.diff,
+        result.inventory,
+        options.host,
+      );
+      return {
+        ok: true,
+        diff: result.diff,
+        actual: result.inventory,
+        blockedBySelfConnection,
+      };
+    },
+  );
+
+  handle(BRIDGE_CHANNELS.routerSyncBackupAndApply, async (_event, ...args) => {
+    const [steps] = parseArgs(BRIDGE_ARGS.routerSyncBackupAndApply, args);
+    const cached = lastRouterSync;
+    lastRouterSync = null;
+    if (cached === null) {
+      throw new IpcError('Hitung ulang selisih router dulu sebelum menerapkan');
+    }
+    const current = deps.bundles.peek();
+    if (!current || current.number !== cached.bundleNumber) {
+      throw new IpcError('Bundel Country Lock sudah berganti. Hitung ulang selisih router dulu.');
+    }
+    // Renderer tidak tepercaya dan langkah ini menulis ke router nyata: `steps` yang dikirim HARUS tepat SAMA
+    // (urutan dan isinya, bukan sekadar anggota) dengan hasil `buildApplyPlan` atas diff/aktual cache ini (murni,
+    // deterministik untuk masukan yang sama) -- bukan rencana bebas karangan renderer, sebagian daftar yang
+    // ditinjau (spek: SATU tombol Terapkan atas SELURUH rencana, tanpa pilih sebagian), atau urutan yang diubah
+    // (G2 -- urutan menjaga dependensi RouterOS). Mencegah juga langkah yang sengaja diblokir K5c (self-connection)
+    // dari sampai ke `applyPlan` lewat jalur ini. Kedua sisi dilewatkan skema yang sama sebelum dibandingkan agar
+    // perbandingan `JSON.stringify` tidak diam-diam gagal hanya karena urutan properti literal objek berbeda.
+    const expectedSteps = RouterSyncPlanSchema.parse(
+      buildApplyPlan(cached.diff, cached.inventory, cached.host).steps,
+    );
+    if (JSON.stringify(steps) !== JSON.stringify(expectedSteps)) {
+      throw new IpcError('Rencana penerapan tidak cocok dengan selisih yang ditinjau');
+    }
+    const { path } = await deps.routerSync.writeBackup({
+      userDataDir: deps.routerSync.userDataDir,
+      routerIdentity: cached.routerHash,
+      actual: cached.inventory,
+      diff: cached.diff,
+      operator: deps.auth.status().email ?? '',
+      at: new Date().toISOString(),
+    });
+    const result = await deps.routerSync.applyPlan(
+      {
+        host: cached.host,
+        username: current.settings.router.username,
+        password: current.settings.router.password,
+      },
+      steps,
+      (done, remaining) => deps.routerSync.emitProgress(done, remaining),
+    );
+    return { ...result, backupPath: path };
   });
 
   // Penampil web perangkat (jembatan v16). Status yang dikembalikan disaring ke empat kunci tetap: tak ada URL penuh,

@@ -2,16 +2,20 @@ import { mkdirSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
+  type ApplyStep,
   BRIDGE_CHANNELS,
   type BundleStatus,
   type DeviceWebStatus,
   type DeviceWebTarget,
   hasControlChars,
   type InjectProgressDto,
+  type RouterDiff,
+  type RouterInventory,
   type RouterStatus,
 } from '@countrylock/bridge-contract';
 import { isCredentialFailure } from '@countrylock/credential-failure';
 import type { NetworkStatus } from '@countrylock/network';
+import { buildApplyPlan } from '@countrylock/router';
 import { secretForms } from '@countrylock/script-template';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { activateBundle, defaultSettings, makeBundle } from '../../test-support/make-bundle';
@@ -222,6 +226,16 @@ function setup(overrides: Partial<IpcDeps> = {}, withBundle = true) {
     credentials,
     network,
     router,
+    // Terapkan selisih router jump, langkah 3 (jembatan v18): bawaan "tak ada bundel/router terjangkau" (aman,
+    // tak pernah dipanggil tanpa `readDiff` sukses lebih dulu); tes yang membutuhkan hasil nyata menimpa lewat
+    // `overrides.routerSync`.
+    routerSync: {
+      readAndDiff: vi.fn(async () => ({ ok: false as const, outcome: 'unavailable' as const })),
+      applyPlan: vi.fn(async () => ({ completed: [], failedAt: null, remaining: [] })),
+      writeBackup: vi.fn(async () => ({ path: join(tmp, 'router-backup.json') })),
+      userDataDir: tmp,
+      emitProgress: vi.fn(),
+    },
     deviceWeb,
     emitProgress: (e) => progress.push(e),
     ...overrides,
@@ -1559,6 +1573,262 @@ describe('kanal router (jembatan v15)', () => {
     await expect(call(BRIDGE_CHANNELS.routerCheck, { password: 'x' })).rejects.toThrow();
     expect(router.status).not.toHaveBeenCalled();
     expect(router.check).not.toHaveBeenCalled();
+    store.close();
+  });
+});
+
+describe('kanal routerSync (jembatan v18, terapkan selisih router jump)', () => {
+  // Satu bridge "missing" -- cukup untuk `buildApplyPlan` menghasilkan tepat satu langkah `add`, tanpa menyentuh
+  // sub-operasi pool/NAT yang lebih rumit (sudah diuji tersendiri di `countrylock/src/router/apply-plan.test.ts`).
+  const diffFixture = (): RouterDiff => ({
+    bridges: [
+      {
+        kind: 'missing',
+        key: 'BridgeAll',
+        desired: { name: 'BridgeAll', disabled: false },
+        actual: null,
+      },
+    ],
+    addresses: [],
+    dhcpServers: [],
+    dhcpNetworks: [],
+    nat: [],
+    orphanPools: [],
+    clean: false,
+  });
+  const inventoryFixture = (): RouterInventory => ({
+    bridges: [],
+    addresses: [],
+    pools: [],
+    dhcpServers: [],
+    dhcpNetworks: [],
+    nat: [],
+  });
+
+  // `overrides.routerSync` di `setup()` MENGGANTI seluruh objek (gabungan dangkal di tingkat `IpcDeps`), bukan
+  // menggabungkan field; pabrik ini selalu memberi kelima field agar bawaan yang tak disentuh tes (`userDataDir`,
+  // `emitProgress`, dst.) tak hilang menjadi `undefined`.
+  const fakeRouterSync = (patch: Partial<IpcDeps['routerSync']> = {}): IpcDeps['routerSync'] => ({
+    readAndDiff: vi.fn(async (_options: unknown) => ({
+      ok: false as const,
+      outcome: 'unavailable' as const,
+    })),
+    applyPlan: vi.fn(async () => ({ completed: [], failedAt: null, remaining: [] })),
+    writeBackup: vi.fn(async (_input: unknown) => ({ path: 'router-backups/fake/at.json' })),
+    userDataDir: 'router-backups-root',
+    emitProgress: vi.fn(),
+    ...patch,
+  });
+
+  test('readDiff tanpa bundel: unavailable, tanpa memanggil readAndDiff', async () => {
+    const routerSync = fakeRouterSync();
+    const { call, store } = setup({ routerSync }, false);
+    const result = await call(BRIDGE_CHANNELS.routerSyncReadDiff);
+    expect(result).toEqual({ ok: false, outcome: 'unavailable' });
+    expect(routerSync.readAndDiff).not.toHaveBeenCalled();
+    store.close();
+  });
+
+  test('readDiff: diteruskan ke deps.routerSync.readAndDiff dengan opsi dari bundel aktif; blockedBySelfConnection dihitung', async () => {
+    const routerSync = fakeRouterSync({
+      readAndDiff: vi.fn(async (_options: unknown) => ({
+        ok: true as const,
+        diff: diffFixture(),
+        inventory: inventoryFixture(),
+      })),
+    });
+    const { call, store } = setup({ routerSync });
+    const result = await call(BRIDGE_CHANNELS.routerSyncReadDiff);
+    expect(routerSync.readAndDiff).toHaveBeenCalledOnce();
+    const options = vi.mocked(routerSync.readAndDiff).mock.calls[0]?.[0];
+    expect(options).toMatchObject({
+      host: '192.168.88.2',
+      username: 'admin',
+      password: SERVER_PASSWORD,
+    });
+    expect(result).toMatchObject({
+      ok: true,
+      diff: diffFixture(),
+      actual: inventoryFixture(),
+      blockedBySelfConnection: [],
+    });
+    store.close();
+  });
+
+  test('backupAndApply tanpa readDiff sebelumnya ditolak', async () => {
+    const { call, store, deps } = setup();
+    await expect(call(BRIDGE_CHANNELS.routerSyncBackupAndApply, [])).rejects.toThrow();
+    expect(deps.routerSync.writeBackup).not.toHaveBeenCalled();
+    store.close();
+  });
+
+  test('backupAndApply: mencadangkan lalu menerapkan rencana yang cocok dengan readDiff terakhir, meneruskan progres', async () => {
+    const applyPlan = vi.fn(
+      async (
+        _options: unknown,
+        plan: ApplyStep[],
+        onProgress: (done: ApplyStep[], remaining: ApplyStep[]) => void,
+      ) => {
+        // `plan` punya tepat satu langkah (lihat `diffFixture`); `.slice` menghindari `ApplyStep | undefined`
+        // dari `noUncheckedIndexedAccess` tanpa pernyataan non-null.
+        onProgress(plan.slice(0, 1), []);
+        return { completed: plan, failedAt: null, remaining: [] };
+      },
+    );
+    const routerSync = fakeRouterSync({
+      readAndDiff: vi.fn(async (_options: unknown) => ({
+        ok: true as const,
+        diff: diffFixture(),
+        inventory: inventoryFixture(),
+      })),
+      applyPlan,
+      writeBackup: vi.fn(async (_input: unknown) => ({ path: 'router-backups/x/at.json' })),
+    });
+    const { call, store } = setup({ routerSync });
+    await call(BRIDGE_CHANNELS.routerSyncReadDiff);
+    const steps = buildApplyPlan(diffFixture(), inventoryFixture(), '192.168.88.2').steps;
+    const result = await call(BRIDGE_CHANNELS.routerSyncBackupAndApply, steps);
+    expect(routerSync.writeBackup).toHaveBeenCalledOnce();
+    const backupInput = vi.mocked(routerSync.writeBackup).mock.calls[0]?.[0];
+    expect(backupInput).toMatchObject({ actual: inventoryFixture(), diff: diffFixture() });
+    expect(applyPlan).toHaveBeenCalledOnce();
+    const [applyOptions, appliedPlan] = applyPlan.mock.calls[0] ?? [];
+    expect(applyOptions).toMatchObject({
+      host: '192.168.88.2',
+      username: 'admin',
+      password: SERVER_PASSWORD,
+    });
+    expect(appliedPlan).toEqual(steps);
+    expect(result).toEqual({
+      completed: steps,
+      failedAt: null,
+      remaining: [],
+      backupPath: 'router-backups/x/at.json',
+    });
+    expect(routerSync.emitProgress).toHaveBeenCalledWith([steps[0]], []);
+    store.close();
+  });
+
+  test('backupAndApply menerima langkah `update` (membawa `actualId`+`expectedActual`, urutan field objek literal berbeda dari langkah `add` biasa)', async () => {
+    // Beda dari `diffFixture()` (satu bridge "missing" -> langkah `add` tanpa `actualId`/`expectedActual`): di
+    // sini bridge sudah ADA tapi `disabled` berbeda ("differs") -> `buildApplyPlan` menghasilkan langkah `update`
+    // yang membawa field tambahan itu. Membuktikan perbandingan rencana (G5/K5c) tidak bergantung diam-diam pada
+    // urutan properti objek literal `ApplyStep` -- lihat komentar di `ipc.ts` tentang menyamakan lewat
+    // `RouterSyncPlanSchema.parse` sebelum `JSON.stringify`.
+    const updateDiff = (): RouterDiff => ({
+      bridges: [
+        {
+          kind: 'differs',
+          key: 'BridgeAll',
+          desired: { name: 'BridgeAll', disabled: false },
+          actual: { name: 'BridgeAll', disabled: true },
+          actualId: '*1',
+        },
+      ],
+      addresses: [],
+      dhcpServers: [],
+      dhcpNetworks: [],
+      nat: [],
+      orphanPools: [],
+      clean: false,
+    });
+    const updateInventory = (): RouterInventory => ({
+      bridges: [{ id: '*1', name: 'BridgeAll', disabled: true }],
+      addresses: [],
+      pools: [],
+      dhcpServers: [],
+      dhcpNetworks: [],
+      nat: [],
+    });
+    const writeBackup = vi.fn(async (_input: unknown) => ({ path: 'router-backups/x/at.json' }));
+    const applyPlan = vi.fn(async (_options: unknown, plan: ApplyStep[]) => ({
+      completed: plan,
+      failedAt: null,
+      remaining: [],
+    }));
+    const routerSync = fakeRouterSync({
+      readAndDiff: vi.fn(async (_options: unknown) => ({
+        ok: true as const,
+        diff: updateDiff(),
+        inventory: updateInventory(),
+      })),
+      applyPlan,
+      writeBackup,
+    });
+    const { call, store } = setup({ routerSync });
+    await call(BRIDGE_CHANNELS.routerSyncReadDiff);
+    const steps = buildApplyPlan(updateDiff(), updateInventory(), '192.168.88.2').steps;
+    expect(steps).toEqual([expect.objectContaining({ op: 'update', actualId: '*1' })]);
+    const result = await call(BRIDGE_CHANNELS.routerSyncBackupAndApply, steps);
+    expect(result).toMatchObject({ completed: steps, failedAt: null, remaining: [] });
+    expect(applyPlan).toHaveBeenCalledOnce();
+    store.close();
+  });
+
+  test('backupAndApply menolak rencana yang tak cocok dengan selisih yang ditinjau (K5c/keutuhan rencana)', async () => {
+    const routerSync = fakeRouterSync({
+      readAndDiff: vi.fn(async (_options: unknown) => ({
+        ok: true as const,
+        diff: diffFixture(),
+        inventory: inventoryFixture(),
+      })),
+    });
+    const { call, store } = setup({ routerSync });
+    await call(BRIDGE_CHANNELS.routerSyncReadDiff);
+    const karangan = [
+      {
+        op: 'add',
+        type: 'bridge',
+        key: 'TidakAda',
+        payload: { name: 'TidakAda', disabled: 'false' },
+      },
+    ];
+    await expect(call(BRIDGE_CHANNELS.routerSyncBackupAndApply, karangan)).rejects.toThrow();
+    expect(routerSync.writeBackup).not.toHaveBeenCalled();
+    store.close();
+  });
+
+  test('backupAndApply ditolak bila bundel aktif sudah berganti sejak readDiff', async () => {
+    const routerSync = fakeRouterSync({
+      readAndDiff: vi.fn(async (_options: unknown) => ({
+        ok: true as const,
+        diff: diffFixture(),
+        inventory: inventoryFixture(),
+      })),
+    });
+    const { call, store, clStore } = setup({ routerSync });
+    await call(BRIDGE_CHANNELS.routerSyncReadDiff);
+    makeBundle(clStore, { number: 2 });
+    activateBundle(clStore, 2);
+    const steps = buildApplyPlan(diffFixture(), inventoryFixture(), '192.168.88.2').steps;
+    await expect(call(BRIDGE_CHANNELS.routerSyncBackupAndApply, steps)).rejects.toThrow();
+    expect(routerSync.writeBackup).not.toHaveBeenCalled();
+    store.close();
+  });
+
+  test('cache readDiff dibuang begitu dipakai (backupAndApply kedua berturut-turut ditolak)', async () => {
+    const routerSync = fakeRouterSync({
+      readAndDiff: vi.fn(async (_options: unknown) => ({
+        ok: true as const,
+        diff: diffFixture(),
+        inventory: inventoryFixture(),
+      })),
+    });
+    const { call, store } = setup({ routerSync });
+    await call(BRIDGE_CHANNELS.routerSyncReadDiff);
+    const steps = buildApplyPlan(diffFixture(), inventoryFixture(), '192.168.88.2').steps;
+    await call(BRIDGE_CHANNELS.routerSyncBackupAndApply, steps);
+    await expect(call(BRIDGE_CHANNELS.routerSyncBackupAndApply, steps)).rejects.toThrow();
+    store.close();
+  });
+
+  test('argumen berlebih/salah bentuk ditolak sebelum menyentuh layanan', async () => {
+    const { call, deps, store } = setup();
+    await expect(call(BRIDGE_CHANNELS.routerSyncReadDiff, 'x')).rejects.toThrow();
+    await expect(
+      call(BRIDGE_CHANNELS.routerSyncBackupAndApply, [{ op: 'delete' }]),
+    ).rejects.toThrow();
+    expect(deps.routerSync.readAndDiff).not.toHaveBeenCalled();
     store.close();
   });
 });

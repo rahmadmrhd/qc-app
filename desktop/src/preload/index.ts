@@ -15,6 +15,7 @@ import {
   NETWORK_CHANGE_EVENT,
   NOTIFICATIONS_CHANGE_EVENT,
   ROUTER_CHANGE_EVENT,
+  ROUTER_SYNC_PROGRESS_EVENT,
   UI_UPDATE_READY_EVENT,
 } from '@countrylock/bridge-channels';
 import type { QcBridge } from '@countrylock/bridge-contract';
@@ -62,6 +63,22 @@ const bridge: QcBridge = {
       ipcRenderer.on(ROUTER_CHANGE_EVENT, listener);
       return () => {
         ipcRenderer.removeListener(ROUTER_CHANGE_EVENT, listener);
+      };
+    },
+  },
+  routerSync: {
+    readDiff: () => invoke(BRIDGE_CHANNELS.routerSyncReadDiff),
+    backupAndApply: (steps) => invoke(BRIDGE_CHANNELS.routerSyncBackupAndApply, steps),
+    onProgress: (cb) => {
+      // Satu muatan `{ done, remaining }` lewat IPC, dibongkar jadi dua argumen di sini; objek `event` Electron
+      // tidak bocor ke renderer.
+      const listener = (
+        _event: unknown,
+        payload: { done: Parameters<typeof cb>[0]; remaining: Parameters<typeof cb>[1] },
+      ): void => cb(payload.done, payload.remaining);
+      ipcRenderer.on(ROUTER_SYNC_PROGRESS_EVENT, listener);
+      return () => {
+        ipcRenderer.removeListener(ROUTER_SYNC_PROGRESS_EVENT, listener);
       };
     },
   },

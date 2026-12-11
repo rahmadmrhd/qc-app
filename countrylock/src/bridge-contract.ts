@@ -22,7 +22,9 @@ import type { MultiSnapshot } from './multi/snapshot';
 import type { InjectedEvent } from './multi/types';
 import type { NetworkApplyRequest, NetworkApplyResponse, NetworkStatus } from './network/types';
 import type { AddResult, PendingEntry } from './pending';
-import type { RouterStatus } from './router/types';
+import type { ApplyObjectType, ApplyStep } from './router/apply-plan';
+import type { RouterDiff } from './router/reconcile';
+import type { RouterInventory, RouterProbeOutcome, RouterStatus } from './router/types';
 import type { Brand } from './script-template';
 
 export {
@@ -56,6 +58,8 @@ export {
   PENDING_UPLOAD_BRIDGE_VERSION,
   ROUTER_BRIDGE_VERSION,
   ROUTER_CHANGE_EVENT,
+  ROUTER_SYNC_BRIDGE_VERSION,
+  ROUTER_SYNC_PROGRESS_EVENT,
   UI_UPDATE_READY_EVENT,
 } from './bridge-channels';
 export type {
@@ -76,10 +80,15 @@ export type {
   NetworkFix,
   NetworkStatus,
 } from './network/types';
+/** Terapkan selisih router jump, langkah 3 (jembatan v18): hasil `buildApplyPlan` (`@countrylock/router`, murni). */
+export type { ApplyObjectType, ApplyStep } from './router/apply-plan';
+export type { RouterDiff } from './router/reconcile';
 export type {
   MarkerState,
   MndpDevice,
   RouterFacts,
+  RouterInventory,
+  RouterProbeOutcome,
   RouterStatus,
   RouterVerdictKind,
 } from './router/types';
@@ -289,6 +298,34 @@ export interface QcBridge {
     status(): Promise<RouterStatus>;
     check(): Promise<RouterStatus>;
     onChange(listener: (status: RouterStatus) => void): () => void;
+  };
+  /**
+   * Jembatan v18 (`ROUTER_SYNC_BRIDGE_VERSION`): terapkan selisih router jump, langkah 3. `readDiff` membaca ulang
+   * router dan menghitung selisih TANPA menyusun rencana -- renderer memanggil `buildApplyPlan` (murni, dari
+   * `@countrylock/router`) sendiri atas `diff`/`actual` yang dikembalikan, untuk pratinjau sebelum operator
+   * menyetujui. `backupAndApply` mencadangkan keadaan aktual + selisih dari `readDiff` TERAKHIR (bukan dari
+   * `steps`) ke berkas lokal, lalu menjalankan `steps` satu per satu lewat REST, berhenti pada kegagalan pertama;
+   * ditolak bila belum ada `readDiff` sebelumnya di sesi dialog ini. Sandi router tidak pernah melewati jembatan
+   * ini (proses utama membacanya dari bundel aktif, sama seperti `router.status`/`router.check`).
+   */
+  routerSync: {
+    readDiff(): Promise<
+      | {
+          ok: true;
+          diff: RouterDiff;
+          actual: RouterInventory;
+          blockedBySelfConnection: Array<{ type: ApplyObjectType; key: string }>;
+        }
+      | { ok: false; outcome: RouterProbeOutcome }
+    >;
+    backupAndApply(steps: ApplyStep[]): Promise<{
+      completed: ApplyStep[];
+      failedAt: ApplyStep | null;
+      remaining: ApplyStep[];
+      /** Jalur lokal berkas cadangan JSON (Task 5) yang ditulis SEBELUM `steps` dijalankan. */
+      backupPath: string;
+    }>;
+    onProgress(listener: (done: ApplyStep[], remaining: ApplyStep[]) => void): () => void;
   };
   /**
    * Jembatan v16 (`DEVICE_WEB_BRIDGE_VERSION`): penampil halaman web perangkat di dalam jendela. Renderer hanya menyebut
@@ -621,6 +658,70 @@ export const DeviceWebRectSchema = z.strictObject({
   height: RectSize,
 });
 
+// --- Skema terapkan selisih router jump, langkah 3 (jembatan v18) -------------------------
+
+/** Maks. field RouterOS per `payload`/`expectedActual` dalam satu `ApplyStep` (lihat `apply-plan.ts`: paling banyak
+ *  sekitar lima field apa adanya per jenis objek; batas ini jauh di atasnya, hanya menjaga agar renderer tak mengirim
+ *  objek sembarang berukuran besar). */
+const ROUTER_OS_FIELDS_MAX = 20;
+/** Maks. `ApplyStep` per rencana penerapan (router jump yang ditangani fitur ini hanya 6 jenis objek, biasanya puluhan
+ *  entri; batas ini jauh di atas kebutuhan nyata). */
+const ROUTER_SYNC_PLAN_MAX = 500;
+
+/** Field RouterOS apa adanya (nama field -> nilai mentah) untuk `ApplyStep.payload`/`expectedActual`/`pool.ranges`
+ *  sub-struktur: dibatasi panjang dan jumlah entrinya, tanpa karakter kontrol pada nama maupun nilai. Nilai boleh
+ *  kosong (mis. `ranges` yang belum terhitung, lihat `buildApplyPlan`). */
+const RouterOsFieldsSchema = z
+  .record(plain(64), plain(512, 0))
+  .refine((obj) => Object.keys(obj).length <= ROUTER_OS_FIELDS_MAX, 'Terlalu banyak field');
+
+/**
+ * `.id` RouterOS opak (format `*<heksadesimal>`, sama dengan `ID_PATTERN` di `apply-client.ts` -- tidak diimpor dari
+ * sana karena modul itu proses utama/Electron-free TAPI milik `desktop/`, sedangkan skema ini di `countrylock/`
+ * dipakai juga oleh renderer/preload; duplikasi pola kecil ini sengaja, bukan kebetulan menyimpang). Id yang tak
+ * cocok tetap aman walau lolos di sini: `applyStep` proses utama menolaknya sendiri sebelum menulis apa pun
+ * (gagal tertutup, K7) -- skema ini hanya penyaring awal di tepi renderer.
+ */
+const ApplyActualIdSchema = z
+  .string()
+  .min(1)
+  .max(32)
+  .regex(/^\*[0-9A-Za-z]+$/, 'Id RouterOS tidak valid');
+
+const ApplyPoolSchema = z.strictObject({
+  name: plain(100),
+  ranges: plain(512, 0),
+  expectedActual: z.strictObject({ ranges: plain(512, 0) }).optional(),
+});
+
+export const ApplyOpSchema = z.enum(['add', 'update', 'remove']);
+export const ApplyObjectTypeSchema = z.enum([
+  'bridge',
+  'address',
+  'dhcpServer',
+  'dhcpNetwork',
+  'nat',
+  'pool',
+]);
+
+/**
+ * `ApplyStep` (`@countrylock/router`, Task 3): renderer membangunnya sendiri lewat `buildApplyPlan` (murni) atas
+ * `diff`/`actual` hasil `routerSync.readDiff`, menampilkannya untuk ditinjau operator, lalu mengirim persis `steps`
+ * yang disetujui ke `routerSync.backupAndApply` -- tetap divalidasi di sini karena renderer tidak tepercaya dan
+ * langkah ini menulis ke router jump nyata.
+ */
+export const ApplyStepSchema = z.strictObject({
+  op: ApplyOpSchema,
+  type: ApplyObjectTypeSchema,
+  key: plain(256),
+  actualId: ApplyActualIdSchema.optional(),
+  payload: RouterOsFieldsSchema,
+  expectedActual: RouterOsFieldsSchema.optional(),
+  pool: ApplyPoolSchema.optional(),
+});
+
+export const RouterSyncPlanSchema = z.array(ApplyStepSchema).max(ROUTER_SYNC_PLAN_MAX);
+
 /**
  * Skema argumen per kanal (tuple: argumen berlebih ditolak). Dipegang di sini agar proses utama
  * tak perlu mengimpor zod sendiri dan agar kontrak serta validasinya satu tempat.
@@ -653,6 +754,8 @@ export const BRIDGE_ARGS = {
   networkBypass: z.tuple([]),
   routerStatus: z.tuple([]),
   routerCheck: z.tuple([]),
+  routerSyncReadDiff: z.tuple([]),
+  routerSyncBackupAndApply: z.tuple([RouterSyncPlanSchema]),
   deviceWebOpen: z.tuple([DeviceWebTargetSchema]),
   deviceWebReload: z.tuple([]),
   deviceWebClose: z.tuple([]),
