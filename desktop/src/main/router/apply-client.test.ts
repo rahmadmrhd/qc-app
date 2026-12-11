@@ -7,14 +7,16 @@ import { buildApplyPlan, diffRouter } from '@countrylock/router';
 import { afterEach, describe, expect, test } from 'vitest';
 import { type FakeRouterRest, startFakeRouterRest } from '../../../test-support/fake-router-rest';
 import { applyPlan, applyStep } from './apply-client';
-import { PATH_NAT, readRouterInventory } from './inventory-client';
+import {
+  PATH_ADDRESSES,
+  PATH_BRIDGES,
+  PATH_DHCP_SERVERS,
+  PATH_NAT,
+  PATH_POOLS,
+  readRouterInventory,
+} from './inventory-client';
 
 const HOST = '127.0.0.1';
-
-const PATH_BRIDGES = '/rest/interface/bridge';
-const PATH_ADDRESSES = '/rest/ip/address';
-const PATH_POOLS = '/rest/ip/pool';
-const PATH_DHCP_SERVERS = '/rest/ip/dhcp-server';
 
 let servers: FakeRouterRest[] = [];
 
@@ -101,9 +103,9 @@ describe('applyStep: dispatch dasar PUT/PATCH/DELETE', () => {
   });
 });
 
-// Perbaikan putaran review Task 4 (temuan Important: `verifyEcho` dihapus): sukses tulis kini status 2xx APA PUN,
-// BUKAN status eksak (`201` untuk `PUT`, dst.) -- router boleh menjawab status 2xx mana pun untuk tulis yang
-// SUNGGUH berhasil (bentuk REST RouterOS §5.2a belum diverifikasi di router nyata). `fetchImpl` di sini menukar
+// Sukses tulis = status 2xx APA PUN, BUKAN status eksak (`201` untuk `PUT`, dst.) -- router boleh menjawab status
+// 2xx mana pun untuk tulis yang SUNGGUH berhasil (bentuk REST RouterOS §5.2a belum diverifikasi di router nyata).
+// `fetchImpl` di sini menukar
 // `201` nyata server palsu jadi `200` SEBELUM `applyStep` melihatnya, membuktikan jalur itu tak menolaknya.
 describe('applyStep: sukses tulis = status 2xx APA PUN, bukan status eksak', () => {
   test('PUT yang (lewat fetchImpl) dijawab 200, bukan 201 -- tetap ok:true', async () => {
@@ -127,10 +129,10 @@ describe('applyStep: sukses tulis = status 2xx APA PUN, bukan status eksak', () 
   });
 });
 
-// Perbaikan putaran review (lanjutan): pemanggil `applyStep` sekarang mendapat `detail` RouterOS (§5.2a: badan
-// galat `{"error":<kode>,"message":<pesan>,"detail":<alasan>}`) lewat `StepOutcome.routerDetail` -- FIELD
-// TERPISAH dari `reason` (yang tetap kode internal tetap: `changed-since-review`/`pool-in-use`/dst., bukan teks
-// bebas RouterOS) -- operator yang menulis ke router nyata butuh tahu MENGAPA tulisnya ditolak.
+// Pemanggil `applyStep` mendapat `detail` RouterOS (§5.2a: badan galat `{"error":<kode>,"message":<pesan>,
+// "detail":<alasan>}`) lewat `StepOutcome.routerDetail` -- FIELD TERPISAH dari `reason` (yang tetap kode internal
+// tetap: `changed-since-review`/`pool-in-use`/dst., bukan teks bebas RouterOS) -- operator yang menulis ke router
+// nyata butuh tahu MENGAPA tulisnya ditolak.
 describe('applyStep: detail galat 4xx ikut terbawa ke routerDetail', () => {
   test('PUT yang dijawab 400 ber-detail -> routerDetail = detail (bukan message), reason TETAP kode tulis', async () => {
     const server = await start((path) => (path === PATH_BRIDGES ? 'bad-request' : undefined));
@@ -350,8 +352,8 @@ describe('applyStep: sub-operasi pool (K4)', () => {
     };
     const result = await applyStep(optsFor(server), step);
     expect(result).toEqual({ ok: true });
-    // Perbaikan putaran review (lanjutan): TANPA `PATCH /rest/ip/dhcp-server/*4` di akhir -- `payload`-nya kosong,
-    // jadi tulisan ke koleksinya sendiri DILEWATI sepenuhnya; tulisan SUNGGUHAN sudah terjadi lewat pool.
+    // TANPA `PATCH /rest/ip/dhcp-server/*4` di akhir -- `payload`-nya kosong, jadi tulisan ke koleksinya sendiri
+    // DILEWATI sepenuhnya; tulisan SUNGGUHAN sudah terjadi lewat pool.
     expect(methods(server)).toEqual([
       'GET /rest/ip/dhcp-server/*4',
       'GET /rest/ip/pool',
@@ -395,6 +397,98 @@ describe('applyStep: sub-operasi pool (K4)', () => {
       'GET /rest/ip/pool',
       'PUT /rest/ip/pool',
       'PUT /rest/ip/dhcp-server', // guard hanya untuk op:'update'; add SELALU dikirim.
+    ]);
+  });
+
+  test('dhcpServer op:update ber-pool DIPAKAI ULANG: pool.expectedActual.ranges tak cocok dengan ranges nyata -> gagal "changed-since-review", TANPA PATCH/PUT ke pool maupun ke dhcpServer (K11)', async () => {
+    const server = await start(undefined, {
+      pools: [{ '.id': '*9', name: 'cl-dhcp1-pool', ranges: '10.0.0.99-10.0.0.100' }],
+      dhcpServers: [
+        {
+          '.id': '*4',
+          name: 'dhcp1',
+          interface: 'bridge1',
+          'lease-time': '1m',
+          'address-pool': 'cl-dhcp1-pool',
+        },
+      ],
+    });
+    const step: ApplyStep = {
+      op: 'update',
+      type: 'dhcpServer',
+      key: 'dhcp1',
+      actualId: '*4',
+      payload: { 'lease-time': '2m' },
+      expectedActual: {
+        name: 'dhcp1',
+        interface: 'bridge1',
+        'lease-time': '1m',
+        'address-pool': 'cl-dhcp1-pool',
+      },
+      pool: {
+        name: 'cl-dhcp1-pool',
+        ranges: '10.0.0.30-10.0.0.40',
+        // Snapshot diff-time -- BERBEDA dari `ranges` nyata ('10.0.0.99-10.0.0.100') yang diseed di atas, seolah
+        // pool berubah di router SETELAH diff dihitung tapi SEBELUM terapkan berjalan.
+        expectedActual: { ranges: '10.0.0.10-10.0.0.20' },
+      },
+    };
+    const result = await applyStep(optsFor(server), step);
+    expect(result).toEqual({
+      ok: false,
+      outcome: 'bad-response',
+      atStep: step,
+      reason: 'changed-since-review',
+    });
+    // K7 pada dhcpServer sendiri lolos (expectedActual cocok), K11 pada pool-nya yang menggagalkan -- TANPA
+    // PATCH/PUT ke koleksi pool ATAU dhcpServer sama sekali.
+    expect(methods(server)).toEqual(['GET /rest/ip/dhcp-server/*4', 'GET /rest/ip/pool']);
+    expect(server.records(PATH_POOLS)).toEqual([
+      { '.id': '*9', name: 'cl-dhcp1-pool', ranges: '10.0.0.99-10.0.0.100' },
+    ]);
+    expect(server.records(PATH_DHCP_SERVERS)[0]?.['lease-time']).toBe('1m');
+  });
+
+  test('dhcpServer op:update ber-pool DIPAKAI ULANG: pool.expectedActual.ranges COCOK -> K11 lolos, lanjut PATCH pool seperti biasa', async () => {
+    const server = await start(undefined, {
+      pools: [{ '.id': '*9', name: 'cl-dhcp1-pool', ranges: '10.0.0.10-10.0.0.20' }],
+      dhcpServers: [
+        {
+          '.id': '*4',
+          name: 'dhcp1',
+          interface: 'bridge1',
+          'lease-time': '1m',
+          'address-pool': 'cl-dhcp1-pool',
+        },
+      ],
+    });
+    const step: ApplyStep = {
+      op: 'update',
+      type: 'dhcpServer',
+      key: 'dhcp1',
+      actualId: '*4',
+      payload: {},
+      expectedActual: {
+        name: 'dhcp1',
+        interface: 'bridge1',
+        'lease-time': '1m',
+        'address-pool': 'cl-dhcp1-pool',
+      },
+      pool: {
+        name: 'cl-dhcp1-pool',
+        ranges: '10.0.0.30-10.0.0.40',
+        expectedActual: { ranges: '10.0.0.10-10.0.0.20' }, // cocok dengan ranges nyata di atas
+      },
+    };
+    const result = await applyStep(optsFor(server), step);
+    expect(result).toEqual({ ok: true });
+    expect(methods(server)).toEqual([
+      'GET /rest/ip/dhcp-server/*4',
+      'GET /rest/ip/pool',
+      'PATCH /rest/ip/pool/*9',
+    ]);
+    expect(server.records(PATH_POOLS)).toEqual([
+      { '.id': '*9', name: 'cl-dhcp1-pool', ranges: '10.0.0.30-10.0.0.40' },
     ]);
   });
 });
@@ -505,15 +599,15 @@ describe('applyPlan: eksekusi berurutan dan progres', () => {
   });
 });
 
-// Temuan Task 4 (DIAMKAN, bukan diperbaiki di sini -- lihat laporan): `natFields` (apply-plan.ts, Task 3, SUDAH
-// MERGE) menulis `chain: value.kind` ('src-nat'/'dst-nat', dengan strip) ke badan PUT/PATCH, tetapi RouterOS NYATA
-// memakai `chain: 'srcnat'/'dstnat'` (TANPA strip, dikonfirmasi `mapNat` di `inventory-client.ts`: `chain !==
-// 'srcnat' && chain !== 'dstnat'`). Akibatnya pengecekan-sebelum-tulis (K7) untuk NAT update/remove akan SELALU
-// gagal "changed-since-review" (expectedActual.chain tak pernah cocok dengan hasil GET yang chain-nya 'srcnat'),
-// dan `add` akan menulis `chain: 'src-nat'` yang salah ke router sungguhan. Tes ini membuktikan perilaku `applyStep`
-// yang BENAR terhadap data seperti itu (gagal tertutup, bukan menulis data yang salah secara diam-diam) -- bukan
-// bukti bahwa `natFields` sendiri benar.
-describe('applyStep: NAT -- bukti perilaku apa adanya (lihat catatan di atas)', () => {
+// `natFields` (apply-plan.ts, Task 3) DULU menulis `chain: value.kind` ('src-nat'/'dst-nat', dengan strip) ke
+// badan PUT/PATCH, padahal RouterOS NYATA memakai `chain: 'srcnat'/'dstnat'` (TANPA strip, dikonfirmasi `mapNat`
+// di `inventory-client.ts`: `chain !== 'srcnat' && chain !== 'dstnat'`) -- bug itu sudah diperbaiki `70b192c7`
+// (lihat `natChain` di `apply-plan.ts`), jadi `buildApplyPlan` TAK LAGI menghasilkan `expectedActual.chain` yang
+// hyphenated seperti ini. Tes di bawah tetap berguna sebagai dokumentasi perilaku `applyStep` SENDIRI terhadap
+// data semacam itu (`expectedActual.chain` apa pun isinya, cocok atau tidak dengan apa yang sungguh dibaca dari
+// router) -- gagal tertutup dengan "changed-since-review", tanpa pernah menulis data yang mungkin salah secara
+// diam-diam. Bukan lagi bukti bahwa `natFields` butuh perbaikan (sudah); kini murni jaminan K7 bekerja apa adanya.
+describe('applyStep: NAT -- K7 gagal tertutup apa adanya terhadap expectedActual apa pun', () => {
   test('update NAT: expectedActual.chain "src-nat" tak pernah cocok dengan chain RouterOS nyata "srcnat" -> gagal tertutup, tanpa PATCH', async () => {
     const server = await start(undefined, {
       nat: [
@@ -587,12 +681,15 @@ describe('applyStep: data router tak dipercaya -- tak pernah ditempel mentah ke 
   });
 });
 
-// Perbaikan putaran review Task 4 (temuan Minor #5): `fake-router-rest.ts` menolak `PUT`/`PATCH` tanpa
-// `content-type: application/json` dengan `415` -- `apply-client.ts` sendiri SELALU mengirim header itu dengan
-// benar (lihat `sendRouterRequest`), jadi jalur ini tak pernah tersentuh lewat `applyStep`; tes ini memukul server
-// palsu LANGSUNG lewat `fetch` biasa untuk membuktikan perilakunya nyata, bukan cuma diasumsikan.
-describe('fake-router-rest: 415 pada PUT/PATCH tanpa content-type application/json', () => {
-  test('PUT /rest/interface/bridge tanpa content-type -> 415', async () => {
+// `fake-router-rest.ts` menolak `PUT`/`PATCH` yang `content-type`-nya BUKAN `application/json` dengan `415` --
+// `apply-client.ts` sendiri SELALU mengirim header itu dengan benar (lihat `sendRouterRequest`), jadi jalur ini
+// tak pernah tersentuh lewat `applyStep`; tes ini memukul server palsu LANGSUNG lewat `fetch` biasa untuk
+// membuktikan perilakunya nyata, bukan cuma diasumsikan. `fetch` dengan `body` string SELALU melekatkan
+// `content-type` bawaannya sendiri (`text/plain;charset=UTF-8`) bila tak diberi `headers` eksplisit -- jadi tes
+// ini sesungguhnya membuktikan jalur "`content-type` BUKAN JSON", bukan "tanpa `content-type` sama sekali"
+// (mengirim badan betul-betul tanpa header itu sama sekali tak mungkin lewat `fetch`).
+describe('fake-router-rest: 415 pada PUT/PATCH ber-content-type BUKAN application/json', () => {
+  test('PUT /rest/interface/bridge dengan content-type bawaan fetch (bukan application/json) -> 415', async () => {
     const server = await start();
     const response = await fetch(`http://${HOST}:${server.port}${PATH_BRIDGES}`, {
       method: 'PUT',
@@ -603,16 +700,16 @@ describe('fake-router-rest: 415 pada PUT/PATCH tanpa content-type application/js
   });
 });
 
-// Perbaikan putaran review Task 4: tes regresi lintas-task (K7 blocking finding -- Task 3's `natFields` dulu salah,
-// sudah diperbaiki `70b192c7`). Memanggil FUNGSI NYATA dari SETIAP task (1: `ClRouterDesired`/`ClNat` bentuk
-// fixture; 2: `readRouterInventory`; 3: `diffRouter`/`buildApplyPlan`; 4: `applyPlan` milik berkas ini sendiri)
-// berurutan lewat server HTTP palsu yang SAMA, dua kali (sebelum dan sesudah menerapkan): membuktikan lapisan
-// baca/tulis/selisih kodebase ini SALING SEPAKAT satu sama lain untuk tiga jenis field yang pernah salah
-// (bridge disabled, NAT chain/action, dhcpServer+pool) -- TIDAK membuktikan apa pun tentang RouterOS NYATA
+// Tes regresi lintas-task: Task 3's `natFields` dulu salah (chain hyphenated, `action` hilang), sudah diperbaiki
+// `70b192c7`. Memanggil FUNGSI NYATA dari SETIAP task (1: `ClRouterDesired`/`ClNat` bentuk fixture; 2:
+// `readRouterInventory`; 3: `diffRouter`/`buildApplyPlan`; 4: `applyPlan` milik berkas ini sendiri) berurutan
+// lewat server HTTP palsu yang SAMA, dua kali (sebelum dan sesudah menerapkan): membuktikan lapisan baca/tulis/
+// selisih kodebase ini SALING SEPAKAT satu sama lain untuk empat jenis field yang pernah salah (bridge disabled,
+// NAT chain/action pada update MAUPUN add, dhcpServer+pool) -- TIDAK membuktikan apa pun tentang RouterOS NYATA
 // (server palsu ini masih sekadar tiruan HTTP atas bentuk REST yang didokumentasikan, §5.2a; itu tetap menunggu
 // uji router sungguhan seperti sudah dicatat spek).
 describe('round-trip lintas-task: baca -> selisih -> terapkan -> baca ulang -> selisih bersih', () => {
-  test('bridge disabled diaktifkan kembali, NAT to-addresses diperbaiki, dhcpServer+pool baru ditambah -> diff bersih', async () => {
+  test('bridge disabled diaktifkan kembali, NAT to-addresses diperbaiki (update) + NAT baru (add), dhcpServer+pool baru ditambah -> diff bersih', async () => {
     const server = await start(undefined, {
       bridges: [{ '.id': '*1', name: 'br1', disabled: 'true' }],
       addresses: [],
@@ -644,7 +741,14 @@ describe('round-trip lintas-task: baca -> selisih -> terapkan -> baca ulang -> s
         ],
         dhcpNetworks: [],
       },
-      nat: [{ srcNat: null, dstNat: { dstAddress: '192.168.1.50', toAddresses: '10.0.0.9' } }],
+      nat: [
+        // Ber-ID di router -- `update` (K7 berlaku).
+        { srcNat: null, dstNat: { dstAddress: '192.168.1.50', toAddresses: '10.0.0.9' } },
+        // TAK ADA di router sama sekali -- `add` (K7 TIDAK berlaku untuk add; bug chain/action Task 3 yang
+        // diperbaiki `70b192c7` punya DUA sisi, add dan update, dan sebelum baris ini hanya sisi update yang
+        // teruji di sini).
+        { srcNat: null, dstNat: { dstAddress: '192.168.1.60', toAddresses: '10.0.0.20' } },
+      ],
       network: { computerIp: '10.0.0.1', prefixLength: 24 },
     };
 
@@ -653,17 +757,18 @@ describe('round-trip lintas-task: baca -> selisih -> terapkan -> baca ulang -> s
     expect(before.ok).toBe(true);
     if (!before.ok) return;
 
-    // 2) Selisih (Task 3, fungsi nyata) -- tiga perbedaan: bridge disabled, NAT to-addresses, dhcpServer hilang.
+    // 2) Selisih (Task 3, fungsi nyata) -- empat perbedaan: bridge disabled, NAT to-addresses (update), NAT
+    // baru (add), dhcpServer hilang.
     const diffBefore = diffRouter(desired, before.inventory);
     expect(diffBefore.clean).toBe(false);
     expect(diffBefore.bridges.map((i) => i.kind)).toEqual(['differs']);
-    expect(diffBefore.nat.map((i) => i.kind)).toEqual(['differs']);
+    expect(diffBefore.nat.map((i) => i.kind).sort()).toEqual(['differs', 'missing']);
     expect(diffBefore.dhcpServers.map((i) => i.kind)).toEqual(['missing']);
 
     // 3) Rencana (Task 3, fungsi nyata).
     const plan = buildApplyPlan(diffBefore, before.inventory, '203.0.113.1');
     expect(plan.blockedBySelfConnection).toEqual([]);
-    expect(plan.steps).toHaveLength(3);
+    expect(plan.steps).toHaveLength(4);
 
     // 4) Terapkan (Task 4, fungsi berkas ini SENDIRI) atas SERVER PALSU YANG SAMA.
     const applyResult = await applyPlan(optsFor(server), plan.steps, () => undefined);
@@ -683,16 +788,30 @@ describe('round-trip lintas-task: baca -> selisih -> terapkan -> baca ulang -> s
 
     // `diffAfter.nat` "matches" membuktikan `chain` secara TAK LANGSUNG saja (nilai salah membuat `mapNat`
     // melewatkan rule itu sama sekali, bukan membandingkannya) dan TIDAK membuktikan `action` sama sekali
-    // (`mapNat` tak pernah membacanya, jadi tak pernah ikut diff). Periksa badan NAT yang SUNGGUH tersimpan di
-    // server palsu secara langsung -- buktikan `chain`/`action` (bug Task 3 yang sudah diperbaiki `70b192c7`)
-    // sungguh terkirim dengan benar lewat PATCH, bukan cuma lolos karena diff tak melihatnya.
-    const natRecords = server.records(PATH_NAT);
-    expect(natRecords).toHaveLength(1);
-    expect(natRecords[0]).toMatchObject({
+    // (`mapNat` tak pernah membacanya, jadi tak pernah ikut diff). Untuk kasus UPDATE, badan jawaban PATCH tak
+    // cukup dites lewat `server.records`: seed-nya sudah `chain: 'dstnat'` sejak awal, jadi record pasca-tulis
+    // akan terlihat benar bahkan bila PATCH-nya sama sekali TAK MENGIRIM `chain` (nilai lama bertahan lewat
+    // merge). Periksa BADAN PERMINTAAN PATCH yang SUNGGUH terkirim secara langsung -- itu satu-satunya cara
+    // membuktikan `chain`/`action` benar-benar ada di payload, bukan cuma lolos karena nilai lama kebetulan sama.
+    const natPatch = server.requests.find(
+      (r) => r.method === 'PATCH' && r.path === `${PATH_NAT}/*6`,
+    );
+    expect(natPatch?.body).toEqual({
+      'to-addresses': '10.0.0.9',
       chain: 'dstnat',
       action: 'dst-nat',
-      'dst-address': '192.168.1.50',
-      'to-addresses': '10.0.0.9',
+    });
+
+    // Untuk kasus ADD, record pasca-tulis TIDAK punya risiko yang sama (tak ada seed lama untuk "bertahan" lewat
+    // merge -- record ini lahir dari PUT ini sendiri), jadi memeriksa hasil tersimpan sudah cukup membuktikan
+    // sisi `add` dari bug yang sama (K7 tak berlaku untuk add, jadi tanpa tes ini sisi add sama sekali tak
+    // tersentuh pengecekan apa pun).
+    const addedNat = server.records(PATH_NAT).find((r) => r['dst-address'] === '192.168.1.60');
+    expect(addedNat).toMatchObject({
+      chain: 'dstnat',
+      action: 'dst-nat',
+      'dst-address': '192.168.1.60',
+      'to-addresses': '10.0.0.20',
     });
   });
 });

@@ -26,9 +26,9 @@ export type FakeMode =
   | 'stall-body'
   /** Header 200 terkirim, lalu soket diputus. */
   | 'reset-body'
-  /** `400` dengan bentuk badan galat RouterOS LENGKAP (§5.2a: `error`/`message`/`detail`) -- dipakai menguji
-   *  bahwa `detail` ikut terbawa ke pemanggil (perbaikan putaran review Task 4). Mode lain (`not-found` dkk.)
-   *  SENGAJA tak diubah: bentuk badannya sudah ditentukan task brief dan dipakai tes lain. */
+  /** `400` dengan bentuk badan galat RouterOS LENGKAP (§5.2a: `error`/`message`/`detail`) -- dipakai menguji bahwa
+   *  `detail` ikut terbawa ke pemanggil. Mode lain (`not-found` dkk.) SENGAJA tak diubah: bentuk badannya sudah
+   *  ditentukan task brief dan dipakai tes lain. */
   | 'bad-request';
 
 export interface FakeRouterData {
@@ -40,7 +40,7 @@ export interface FakeRouterData {
   /** Isi jawaban `/rest/system/script` (RouterOS memberi larik; tes boleh mengisi bentuk lain). */
   scripts?: unknown;
   /** Isi awal koleksi `/rest/interface/bridge` (bawaan `[]`); larik -> dikloning, bukan larik -> diteruskan apa
-   *  adanya (lihat `cloneSeed`; perbaikan putaran review Task 4, Minor #1). */
+   *  adanya (lihat `cloneSeed`). */
   bridges?: unknown;
   /** Isi awal koleksi `/rest/ip/address` (bawaan `[]`); larik -> dikloning, bukan larik -> diteruskan apa adanya. */
   addresses?: unknown;
@@ -105,11 +105,10 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
 /**
- * Perbaikan putaran review Task 4: SEBELUM perubahan ini, seed BUKAN larik (mis. objek) untuk salah satu dari enam
- * jalur koleksi akan dipaksa jadi `[]` -- perubahan perilaku nyata dari kode SEBELUM langkah ini (`data.bridges ??
- * []`), yang meneruskan APA ADANYA seed bukan-larik (hanya `null`/`undefined` yang didefaultkan ke `[]`). Di sini
- * aturan yang SAMA diikuti: larik -> `structuredClone` (isolasi dari fixture tes yang dipakai ulang antar tes);
- * bukan larik (dan bukan nullish) -> diteruskan APA ADANYA, sama seperti sebelumnya; `null`/`undefined` -> `[]`.
+ * Mengikuti aturan yang sudah berlaku pada jalur statis (`data.resource ?? DEFAULT_RESOURCE` dkk., di bawah):
+ * larik -> `structuredClone` (isolasi dari fixture tes yang dipakai ulang antar tes); bukan larik (dan bukan
+ * nullish) -> diteruskan APA ADANYA, agar seed objek-bukan-larik untuk salah satu dari enam jalur koleksi tak
+ * diam-diam berubah jadi `[]`; `null`/`undefined` -> `[]`.
  */
 function cloneSeed(seed: unknown): unknown {
   const value = seed ?? [];
@@ -339,10 +338,9 @@ export function startFakeRouterRest(
       case 'slow': {
         const timer = setTimeout(() => {
           timers.delete(timer);
-          // Perbaikan putaran review Task 4: SEJAK langkah ini, enam jalur koleksi hidup di `collections`, bukan
-          // `payloads` lagi -- tanpa `collections[path]` di sini, mode lambat pada salah satu jalur koleksi diam-diam
-          // kembali ke `{}` (regresi "purely additive" yang sama dengan temuan Minor #1). `collections[path]` dicek
-          // LEBIH DULU supaya enam jalur koleksi tetap menjawab isi koleksinya yang sesungguhnya, bukan `{}`.
+          // Enam jalur koleksi hidup di `collections`, bukan `payloads` -- `collections[path]` dicek LEBIH DULU
+          // supaya mode lambat pada salah satu jalur koleksi tetap menjawab isi koleksinya yang sesungguhnya,
+          // bukan diam-diam jatuh ke `{}` (hanya jalur STATIS, yang memang hidup di `payloads`, memakai itu).
           if (!res.destroyed) json(200, collections[path] ?? payloads[path] ?? {});
         }, data.slowMs ?? SLOW_MS);
         timers.add(timer);

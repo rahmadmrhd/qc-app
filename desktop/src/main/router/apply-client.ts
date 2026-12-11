@@ -38,8 +38,8 @@ import {
   sendRouterRequest,
 } from './rest-client';
 
-/** Jalur koleksi REST per `ApplyObjectType` -- SATU sumber dengan `inventory-client.ts` (langkah 2), bukan salinan
- *  literal (perbaikan putaran review Task 4: jalur ini sekarang diekspor dari sana, bukan diduplikasi di sini). */
+/** Jalur koleksi REST per `ApplyObjectType` -- SATU sumber dengan `inventory-client.ts` (langkah 2): jalur ini
+ *  diekspor dari sana dan diimpor di sini, bukan diduplikasi, supaya kedua berkas tak pernah menyimpang diam-diam. */
 const COLLECTION_PATH: Record<ApplyObjectType, string> = {
   bridge: PATH_BRIDGES,
   address: PATH_ADDRESSES,
@@ -53,35 +53,34 @@ const COLLECTION_PATH: Record<ApplyObjectType, string> = {
  *  ditempel ke URL mana pun -- `actualId` adalah data router yang tak dipercaya bentuknya. */
 const ID_PATTERN = /^\*[0-9A-Fa-f]+$/;
 
-export type ApplyStepResult =
-  | { ok: true }
-  | {
-      ok: false;
-      outcome: Outcome;
-      atStep: ApplyStep;
-      /** Kode INTERNAL tetap (lihat daftar di `preWriteCheck`/`checkPoolNotReferenced`/`writePool`) -- BUKAN teks
-       *  bebas RouterOS, yang ada di `routerDetail` (field terpisah, perbaikan putaran review lanjutan): sesuatu
-       *  yang nanti menerjemahkan `reason` ke teks UI Indonesia harus BISA membedakan kode tetap dari teks mentah
-       *  router (Inggris, tak tepercaya, tak boleh "diterjemahkan").
-       */
-      reason?: string;
-      /** Pesan galat MENTAH dari badan jawaban router 4xx/5xx (`errorDetail`, §5.2a `detail`/`message`) -- hanya
-       *  pada kegagalan TULIS lewat `expectWriteSuccess`; kosong untuk kegagalan K7/K8/`writePool` lain (itu
-       *  punya `reason` kode tetapnya sendiri, bukan teks router). TAK PERNAH dicampur ke `reason`. */
-      routerDetail?: string;
-    };
+/**
+ * Bentuk gagal bersama tanpa `atStep` -- dipakai `StepOutcome` (hasil internal), `ApplyStepResult` (lewat
+ * `& { atStep: ApplyStep }`), dan kegagalan `findPoolByName` (yang bukan bagian union `StepOutcome` karena punya
+ * cabang sukses berbeda, `record`).
+ */
+type Failure = {
+  ok: false;
+  outcome: Outcome;
+  /** Kode INTERNAL tetap (`changed-since-review`/`pool-in-use`/`pool-check-failed`/`pool-ranges-missing`/
+   *  `pool-id-invalid`) -- BUKAN teks bebas RouterOS, yang ada di `routerDetail` (field terpisah): sesuatu yang
+   *  nanti menerjemahkan `reason` ke teks UI Indonesia harus BISA membedakan kode tetap dari teks mentah router
+   *  (Inggris, tak tepercaya, tak boleh "diterjemahkan"). */
+  reason?: string;
+  /** Pesan galat MENTAH dari badan jawaban router 4xx/5xx yang TAK TERDUGA (`errorDetail`, §5.2a `detail`/
+   *  `message`) -- hanya terisi saat kegagalan BERASAL dari status HTTP yang router sungguh kembalikan
+   *  (`failUnexpectedStatus`); kosong untuk kegagalan yang asalnya logika di sini sendiri (`actualId` tak sah,
+   *  pool belum ada, dst. -- itu punya `reason` kode tetapnya, bukan teks router). TAK PERNAH dicampur ke `reason`. */
+  routerDetail?: string;
+};
+
+export type ApplyStepResult = { ok: true } | (Failure & { atStep: ApplyStep });
 
 /** Hasil langkah internal TANPA `atStep` -- `applyStep` yang membungkusnya persis sebelum dikembalikan ke pemanggil. */
-type StepOutcome =
-  | { ok: true }
-  | { ok: false; outcome: Outcome; reason?: string; routerDetail?: string };
+type StepOutcome = { ok: true } | Failure;
 
 const ok = (): StepOutcome => ({ ok: true });
-function fail(outcome: Outcome, reason?: string, routerDetail?: string): StepOutcome {
-  const result: { ok: false; outcome: Outcome; reason?: string; routerDetail?: string } = {
-    ok: false,
-    outcome,
-  };
+function fail(outcome: Outcome, reason?: string, routerDetail?: string): Failure {
+  const result: Failure = { ok: false, outcome };
   if (reason !== undefined) result.reason = reason;
   if (routerDetail !== undefined) result.routerDetail = routerDetail;
   return result;
@@ -128,9 +127,10 @@ function fieldValue(record: Record<string, unknown>, key: string): string | null
  * `record` (hasil `GET`) mengandung SEMUA field `expected`, dengan nilai sama? Dipakai HANYA oleh
  * pengecekan-sebelum-tulis (K7, `preWriteCheck`: `record` = hasil `GET` ulang lewat `actualId`) -- TIDAK dipakai
  * pencarian pool menurut nama (`findPoolByName` membandingkan `entry.name` langsung) atau `writePool` (bandingkan
- * `ranges` lewat `fieldValue` langsung), dan TIDAK dipakai untuk memverifikasi hasil `PUT`/`PATCH` (verifikasi
- * pasca-tulis `verifyEcho` sudah dihapus putaran review Task 4, lihat `expectWriteSuccess`). Hanya key di
- * `expected` yang diperiksa (field lain pada `record`, mis. `.id`/`dynamic`, diabaikan apa adanya). `disabled`
+ * `ranges` lewat `fieldValue` langsung), dan TIDAK dipakai untuk memverifikasi hasil `PUT`/`PATCH` (sukses tulis
+ * dinilai murni dari status HTTP, lihat `expectWriteSuccess` -- bukan isi badan: badan jawaban router pada sukses
+ * tulis tak dijamin sama persis dengan yang dikirim). Hanya key di `expected` yang diperiksa (field lain pada
+ * `record`, mis. `.id`/`dynamic`, diabaikan apa adanya). `disabled`
  * yang TAK ADA di `record` dianggap `'false'` (konvensi RouterOS: field disabled sering absen saat nilainya
  * `false`, sama seperti pembaca `mapBridges`/`mapAddresses`/`mapNat` di `inventory-client.ts`); field LAIN yang
  * tak ada di `record` dianggap TAK COCOK (gagal tertutup -- lebih aman menolak tulis daripada menebak ekuivalensi
@@ -150,11 +150,10 @@ function fieldsMatch(record: Record<string, unknown>, expected: Record<string, s
 
 /**
  * Validasi host/port + rakit `base`/`authorization` -- logika yang SAMA (sengaja, bukan diimpor) dengan bagian
- * awal `probeRouter` (`rest-client.ts`) dan `readRouterInventory` (`inventory-client.ts`). Ditinjau ulang putaran
- * review Task 4: logika itu TIDAK diekstrak jadi fungsi bersama di `rest-client.ts` karena di sana ia hanya hidup
- * inline di dalam `probeRouter` (bukan fungsi tersendiri yang sudah diekspor) -- mengekstraknya berarti mengubah
- * bentuk `probeRouter` yang sudah di-review/merger langkah 2, demi duplikasi 6 baris yang berisiko kecil. Dibiarkan
- * apa adanya; bukan diabaikan tanpa pertimbangan.
+ * awal `probeRouter` (`rest-client.ts`) dan `readRouterInventory` (`inventory-client.ts`). TIDAK diekstrak jadi
+ * fungsi bersama di `rest-client.ts` karena di sana ia hanya hidup inline di dalam `probeRouter` (bukan fungsi
+ * tersendiri yang sudah diekspor) -- mengekstraknya berarti mengubah bentuk `probeRouter` yang sudah
+ * di-review/merger langkah 2, demi duplikasi 6 baris yang berisiko kecil.
  */
 function resolveCtx(
   options: ProbeRouterOptions,
@@ -198,11 +197,12 @@ function send(
 
 /**
  * Pesan galat dari badan jawaban 4xx/5xx RouterOS -- §5.2a: `{"error":<kode>,"message":<pesan>,"detail":<alasan>}`.
- * `detail` diutamakan (alasan paling spesifik tentang MENGAPA router menolak tulis, mis. "field tak dikenal"/"nilai
- * ditolak router"); jatuh ke `message` bila `detail` tak ada (sebagian galat, mis. `401`/`500` generik, tak punya
- * `detail` sama sekali). `null` bila badan tak terbaca sebagai objek atau tak satu pun field berupa string --
- * TAK PERNAH melempar pada badan bukan-JSON/bukan-objek. Hanya memberi operator alasan kegagalan yang lebih jelas
- * lewat `StepOutcome.reason`; tak pernah memengaruhi `outcome`/keputusan berhenti-atau-lanjut `applyPlan`.
+ * `detail` diutamakan (alasan paling spesifik tentang MENGAPA router menolak permintaan, mis. "field tak
+ * dikenal"/"nilai ditolak router"); jatuh ke `message` bila `detail` tak ada atau kosong (sebagian galat, mis.
+ * `401`/`500` generik, tak punya `detail` sama sekali). `null` bila badan tak terbaca sebagai objek atau tak satu
+ * pun field berupa string tak kosong -- TAK PERNAH melempar pada badan bukan-JSON/bukan-objek. Dipakai
+ * `failUnexpectedStatus` untuk mengisi `Failure.routerDetail`; tak pernah memengaruhi `outcome`/keputusan
+ * berhenti-atau-lanjut `applyPlan`.
  */
 function errorDetail(json: unknown): string | null {
   const record = asRecord(json);
@@ -214,26 +214,34 @@ function errorDetail(json: unknown): string | null {
 }
 
 /**
- * Status permintaan TULIS (`PUT`/`PATCH`/`DELETE`) ada di rentang 2xx APA PUN? Keputusan putaran review fix:
- * sukses tulis = status 2xx mana pun, BUKAN status eksak tertentu (`201` untuk `PUT`, `200` untuk `PATCH`, `204`
- * untuk `DELETE`) -- bentuk REST RouterOS §5.2a BELUM diverifikasi di router nyata, dan router mungkin menjawab
- * `200` pada `PUT`/`DELETE` yang sebenarnya SUKSES; mencocokkan status eksak akan melaporkan tulis yang SUNGGUH
- * berhasil sebagai gagal dan menghentikan `applyPlan` secara keliru (kelas kesalahan yang SAMA dengan `verifyEcho`
- * yang dihapus putaran ini, hanya pada status bukan isi badan). HANYA untuk permintaan TULIS -- `GET`
- * (pengecekan-sebelum-tulis, pencarian pool menurut nama, pengecekan pool yatim) tetap mencocokkan `200` EKSAK
- * (lihat `preWriteCheck`/`findPoolByName`/`checkPoolNotReferenced`): itu bukan "sukses tulis", badannya sendiri
- * yang diandalkan, bukan sekadar statusnya. Status non-2xx memberi `routerDetail` = `errorDetail` badan jawaban
- * (putaran review lanjutan: operator menulis ke infrastruktur nyata butuh tahu MENGAPA, bukan cuma status mentah
- * -- `routerDetail` TERPISAH dari `reason`, yang tetap kode internal tetap, bukan teks RouterOS).
+ * Bungkus status HTTP TAK TERDUGA (bukan hasil yang punya kode `reason` khususnya sendiri, mis. `404` pada
+ * pengecekan-sebelum-tulis) jadi `Failure`, membawa `errorDetail` badan jawaban ke `routerDetail` bila ada --
+ * dipakai SETIAP kali kode di sini menerima status yang bukan `2xx` atau `404` dari router dan tak punya
+ * penjelasan lebih spesifik dari dirinya sendiri: jalur tulis (`expectWriteSuccess`) MAUPUN jalur baca
+ * (`preWriteCheck`, `checkPoolNotReferenced`, `findPoolByName`) yang GET-nya sendiri dijawab status tak terduga.
+ * Operator yang menulis ke infrastruktur nyata butuh tahu MENGAPA, bukan cuma status mentah.
+ */
+function failUnexpectedStatus(status: number, json: unknown): Failure {
+  const detail = errorDetail(json);
+  return detail === null
+    ? fail(outcomeForStatus(status))
+    : fail(outcomeForStatus(status), undefined, detail);
+}
+
+/**
+ * Status permintaan TULIS (`PUT`/`PATCH`/`DELETE`) ada di rentang 2xx APA PUN? Sukses tulis = status 2xx mana
+ * pun, BUKAN status eksak tertentu (`201` untuk `PUT`, `200` untuk `PATCH`, `204` untuk `DELETE`) -- bentuk REST
+ * RouterOS §5.2a BELUM diverifikasi di router nyata, dan router mungkin menjawab `200` pada `PUT`/`DELETE` yang
+ * sebenarnya SUKSES; mencocokkan status eksak akan melaporkan tulis yang SUNGGUH berhasil sebagai gagal dan
+ * menghentikan `applyPlan` secara keliru. HANYA untuk permintaan TULIS -- `GET` (pengecekan-sebelum-tulis,
+ * pencarian pool menurut nama, pengecekan pool yatim) tetap mencocokkan `200` EKSAK (lihat
+ * `preWriteCheck`/`findPoolByName`/`checkPoolNotReferenced`): itu bukan "sukses tulis", badannya sendiri yang
+ * diandalkan, bukan sekadar statusnya.
  */
 function expectWriteSuccess(result: RouterRequestResult): StepOutcome {
   if (!result.ok) return result;
-  if (result.status < 200 || result.status >= 300) {
-    const detail = errorDetail(result.json);
-    return detail === null
-      ? fail(outcomeForStatus(result.status))
-      : fail(outcomeForStatus(result.status), undefined, detail);
-  }
+  if (result.status < 200 || result.status >= 300)
+    return failUnexpectedStatus(result.status, result.json);
   return ok();
 }
 
@@ -255,7 +263,7 @@ async function preWriteCheck(
   const result = await send(ctx, `${collectionPath}/${id}`, 'GET');
   if (!result.ok) return result;
   if (result.status === 404) return fail('bad-response', 'changed-since-review');
-  if (result.status !== 200) return fail(outcomeForStatus(result.status));
+  if (result.status !== 200) return failUnexpectedStatus(result.status, result.json);
   const record = asRecord(result.json);
   const expected = step.expectedActual;
   if (record === null || expected === undefined || !fieldsMatch(record, expected)) {
@@ -273,7 +281,7 @@ async function preWriteCheck(
 async function checkPoolNotReferenced(ctx: Ctx, poolName: string): Promise<StepOutcome> {
   const result = await send(ctx, PATH_DHCP_SERVERS, 'GET');
   if (!result.ok) return result;
-  if (result.status !== 200) return fail(outcomeForStatus(result.status));
+  if (result.status !== 200) return failUnexpectedStatus(result.status, result.json);
   if (!Array.isArray(result.json)) return fail('bad-response', 'pool-check-failed');
   const referenced = result.json.some(
     (entry) => isRecord(entry) && entry['address-pool'] === poolName,
@@ -286,11 +294,11 @@ async function checkPoolNotReferenced(ctx: Ctx, poolName: string): Promise<StepO
 async function findPoolByName(
   ctx: Ctx,
   name: string,
-): Promise<{ ok: true; record: Record<string, unknown> | null } | { ok: false; outcome: Outcome }> {
+): Promise<{ ok: true; record: Record<string, unknown> | null } | Failure> {
   const result = await send(ctx, PATH_POOLS, 'GET');
   if (!result.ok) return result;
-  if (result.status !== 200) return { ok: false, outcome: outcomeForStatus(result.status) };
-  if (!Array.isArray(result.json)) return { ok: false, outcome: 'bad-response' };
+  if (result.status !== 200) return failUnexpectedStatus(result.status, result.json);
+  if (!Array.isArray(result.json)) return fail('bad-response');
   for (const entry of result.json) {
     if (isRecord(entry) && entry.name === name) return { ok: true, record: entry };
   }
@@ -302,11 +310,24 @@ async function findPoolByName(
  * `.id`-nya (dilewati sama sekali bila `ranges` sudah sama, tanpa PATCH kosong); TAK ADA -> `PUT` baru. `ranges`
  * kosong (`?? ''` di `buildApplyPlan` saat `poolRanges` tak terhitung) adalah KEGAGALAN, bukan dikirim sebagai pool
  * tanpa rentang.
+ *
+ * K11 (pengecekan-sebelum-tulis K7 diperluas ke sub-operasi pool): saat `pool.expectedActual` terisi -- pool ini
+ * DIPAKAI ULANG, bukan disintesis baru -- bandingkan `ranges` pool AKTUAL (hasil `findPoolByName` di atas, GET
+ * yang SAMA, tanpa GET tambahan) dengan `expectedActual.ranges` SEBELUM `PATCH`: pool hilang atau rentangnya
+ * sudah beda dari snapshot diff-time = berhenti "changed-since-review", persis pola K7 untuk objek utama. Pool
+ * BARU (`expectedActual` tak ada) tak punya keadaan lama untuk dibandingkan -- `PUT` langsung tanpa pengecekan,
+ * sama seperti `op:'add'` pada objek lain (K7 hanya untuk `update`/`remove`).
  */
 async function writePool(ctx: Ctx, pool: NonNullable<ApplyStep['pool']>): Promise<StepOutcome> {
   if (pool.ranges === '') return fail('bad-response', 'pool-ranges-missing');
   const lookup = await findPoolByName(ctx, pool.name);
   if (!lookup.ok) return lookup;
+  if (pool.expectedActual !== undefined) {
+    if (lookup.record === null) return fail('bad-response', 'changed-since-review');
+    if (fieldValue(lookup.record, 'ranges') !== pool.expectedActual.ranges) {
+      return fail('bad-response', 'changed-since-review');
+    }
+  }
   const payload = { name: pool.name, ranges: pool.ranges };
   if (lookup.record !== null) {
     const id = asString(lookup.record['.id']);
@@ -349,16 +370,19 @@ export async function applyStep(
       if (!poolResult.ok) return { ...poolResult, atStep: step };
     }
 
-    // Perbaikan putaran review (lanjutan): dhcpServer `op:'update'` yang field MILIKNYA SENDIRI (name/interface/
-    // lease-time/address-pool) semua sudah sama -- hanya `ranges` pool yang beda, DAN sub-operasi pool di atas
-    // sudah menanganinya -- membuat `step.payload` kosong `{}` (`diffFields` di `apply-plan.ts`). Mengirim PATCH
-    // berbadan kosong ke koleksinya sendiri tak mengubah apa pun (tulisan SUNGGUHAN sudah terjadi lewat pool di
-    // atas) dan bentuk REST RouterOS untuk PATCH kosong belum terverifikasi (§5.2a) -- bisa jadi malah ditolak
-    // router nyata. Lewati PATCH itu sepenuhnya. `op:'add'`-nya SELALU payload lengkap (`dhcpServerFields` penuh,
-    // tak pernah lewat `diffFields`), jadi guard ini sengaja tak menyentuh `add`.
+    // dhcpServer `op:'update'` yang field MILIKNYA SENDIRI (name/interface/lease-time/address-pool) semua sudah
+    // sama -- hanya `ranges` pool yang beda, DAN sub-operasi pool di atas MENANGANINYA (`step.pool !== undefined`)
+    // -- membuat `step.payload` kosong `{}` (`diffFields` di `apply-plan.ts`). Mengirim PATCH berbadan kosong ke
+    // koleksinya sendiri tak mengubah apa pun (tulisan SUNGGUHAN sudah terjadi lewat pool di atas) dan bentuk REST
+    // RouterOS untuk PATCH kosong belum terverifikasi (§5.2a) -- bisa jadi malah ditolak router nyata. Lewati
+    // PATCH itu sepenuhnya. Syarat `step.pool !== undefined` di sini (bukan hanya payload kosong) menjamin alasan
+    // di atas SUNGGUH berlaku: tanpa sub-operasi pool yang sudah berjalan, payload kosong tak punya penjelasan
+    // "tulisan sudah terjadi di tempat lain" sama sekali. `op:'add'`-nya SELALU payload lengkap (`dhcpServerFields`
+    // penuh, tak pernah lewat `diffFields`), jadi guard ini sengaja tak menyentuh `add`.
     if (
       step.type === 'dhcpServer' &&
       step.op === 'update' &&
+      step.pool !== undefined &&
       Object.keys(step.payload).length === 0
     ) {
       return { ok: true };
@@ -371,12 +395,18 @@ export async function applyStep(
     }
     if (step.op === 'update') {
       const id = step.actualId;
+      // Tak terbukti mustahil secara statis oleh TypeScript (narrowing tak menembus panggilan `preWriteCheck` di
+      // atas), tapi SECARA PERILAKU tak tercapai: `preWriteCheck` di atas sudah menolak `actualId` hilang/tak sah
+      // sebelum titik ini (lihat baris itu) untuk SETIAP `op:'update'`/`'remove'`. Dipertahankan sengaja sebagai
+      // jaring gagal-tertutup kedua -- biaya satu baris vs risiko membangun URL `.../undefined` dan mengirim
+      // PATCH/DELETE nyata ke jalur itu bila invarian ini pernah lepas (refactor, urutan berubah, dst.); feature
+      // ini menulis ke router sungguhan, jadi gagal tertutup lebih diutamakan daripada menghapus "kode mati".
       if (id === undefined) return { ok: false, outcome: 'bad-response', atStep: step };
       const result = await send(ctx, `${collectionPath}/${id}`, 'PATCH', step.payload);
       const outcome = expectWriteSuccess(result);
       return outcome.ok ? { ok: true } : { ...outcome, atStep: step };
     }
-    // step.op === 'remove'
+    // step.op === 'remove' -- sama dengan penjelasan guard `id === undefined` pada 'update' di atas.
     const id = step.actualId;
     if (id === undefined) return { ok: false, outcome: 'bad-response', atStep: step };
     const result = await send(ctx, `${collectionPath}/${id}`, 'DELETE');

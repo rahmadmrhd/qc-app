@@ -8,8 +8,8 @@ import { isIpv4 } from '@countrylock/multi/lease';
 import type { RouterInventory } from '@countrylock/router';
 import { fetchRouterJson, type Outcome, type ProbeRouterOptions } from './rest-client';
 
-// Diekspor (langkah 3, terapkan): `apply-client.ts` memakai jalur koleksi yang SAMA untuk tulis -- satu sumber,
-// bukan salinan literal (perbaikan putaran review Task 4).
+// Diekspor: `apply-client.ts` (langkah 3, terapkan) memakai jalur koleksi yang SAMA untuk tulis -- satu sumber,
+// bukan salinan literal, supaya kedua berkas tak pernah menyimpang diam-diam.
 export const PATH_BRIDGES = '/rest/interface/bridge';
 export const PATH_ADDRESSES = '/rest/ip/address';
 export const PATH_POOLS = '/rest/ip/pool';
