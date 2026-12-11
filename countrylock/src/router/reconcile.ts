@@ -42,7 +42,8 @@ export interface RouterDiff {
   addresses: DiffItem<{ address: string; bridge: string }>[];
   dhcpServers: DiffItem<DhcpServerDiffFields>[];
   dhcpNetworks: DiffItem<{ network: string; gateway: string }>[];
-  nat: DiffItem<{ kind: string; dstAddress: string; toAddresses: string }>[];
+  /** `outInterface` hanya bermakna untuk `kind: 'src-nat'` (K6: WAJIB dibandingkan, lihat `diffNat`). */
+  nat: DiffItem<{ kind: string; dstAddress: string; outInterface?: string; toAddresses: string }>[];
   /**
    * Pool di `actual.pools` yang TIDAK dirujuk `dhcpServers[].pool` mana pun. Satu-satunya bagian `RouterDiff`
    * dengan `desired` SELALU `null` (tak ada "pool yang diinginkan" independen dari DHCP Server yang memakainya)
@@ -160,14 +161,25 @@ function diffDhcpServers(
   return result;
 }
 
-type NatDiffValue = { kind: string; dstAddress: string; toAddresses: string };
+type NatDiffValue = {
+  kind: string;
+  dstAddress: string;
+  outInterface?: string;
+  toAddresses: string;
+};
 
 /**
- * `nat`: tiap profil desired menyumbang entri `src-nat` (bila `srcNat !== null`) dan `dst-nat` (bila
- * `dstNat !== null`), `key` = `` `${kind}@${dstAddress}` `` (WAJIB pakai `kind`: satu profil boleh punya srcNat DAN
- * dstNat dengan `dstAddress` sama). `actual.nat[]` dipakai apa adanya (sudah tersaring ke src-nat/dst-nat saja oleh
- * `readRouterInventory`, Task 2 -- `diffRouter` tidak menyaring ulang). Perbandingan `matches`/`differs` HANYA atas
- * `kind`/`dstAddress`/`toAddresses` (tipe `T` sengaja tanpa `outInterface`, hanya ada di sisi actual src-nat).
+ * `nat`: tiap profil desired menyumbang entri `src-nat` (bila `srcNat !== null`, MEMBAWA `outInterface`) dan
+ * `dst-nat` (bila `dstNat !== null`, TANPA `outInterface` -- `ClNat['dstNat']` tidak punya field itu sama sekali),
+ * `key` = `` `${kind}@${dstAddress}` `` (WAJIB pakai `kind`: satu profil boleh punya srcNat DAN dstNat dengan
+ * `dstAddress` sama). `actual.nat[]` dipakai apa adanya (sudah tersaring ke src-nat/dst-nat saja oleh
+ * `readRouterInventory`, Task 2 -- `diffRouter` tidak menyaring ulang). Perbandingan `matches`/`differs` atas
+ * `kind`/`dstAddress`/`toAddresses` DAN `outInterface` (K6, 2026-12-11, disetujui pemilik produk): `outInterface`
+ * WAJIB dibandingkan untuk `src-nat` -- bridge keluar trafik NAT yang salah adalah salah konfigurasi router yang
+ * NYATA, bukan kosmetik, dan tanpa ini `src-nat` dengan `outInterface` SALAH terlapor `matches`. Untuk `dst-nat`
+ * kedua sisi `outInterface` selalu `undefined` (field itu tak ada di `ClNat['dstNat']` maupun diisi
+ * `RouterInventory.nat[].outInterface` oleh `readRouterInventory`), jadi perbandingannya otomatis
+ * `undefined === undefined` tanpa kode khusus.
  */
 function diffNat(
   desiredNat: ClProfile['nat'][],
@@ -181,6 +193,7 @@ function diffNat(
         value: {
           kind: 'src-nat',
           dstAddress: profile.srcNat.dstAddress,
+          outInterface: profile.srcNat.outInterface,
           toAddresses: profile.srcNat.toAddresses,
         },
       });
@@ -209,7 +222,8 @@ function diffNat(
     const same =
       actualItem.kind === value.kind &&
       actualItem.dstAddress === value.dstAddress &&
-      actualItem.toAddresses === value.toAddresses;
+      actualItem.toAddresses === value.toAddresses &&
+      actualItem.outInterface === value.outInterface;
     result.push({ kind: same ? 'matches' : 'differs', key, desired: value, actual: actualItem });
   }
   for (const item of actualNat) {

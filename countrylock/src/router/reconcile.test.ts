@@ -420,16 +420,59 @@ describe('diffRouter: nat', () => {
     };
     const diff = diffRouter(desired, { ...EMPTY_ACTUAL, nat: [actualSrcNat] });
     const item = diff.nat[0];
-    // outInterface (actual-only) TIDAK ikut dibandingkan -- matches walau desired tak membawanya sama sekali,
-    // dan nilai actual tetap APA ADANYA (dengan outInterface) di hasil diff, bukan dipangkas.
+    // outInterface SAMA di kedua sisi (K6: outInterface WAJIB ikut dibandingkan untuk src-nat) -> tetap matches.
     expect(item?.kind).toBe('matches');
     expect(item?.key).toBe('src-nat@192.168.88.50');
     expect(item?.desired).toEqual({
       kind: 'src-nat',
       dstAddress: '192.168.88.50',
+      outInterface: 'bridge1',
       toAddresses: '10.0.0.5',
     });
     expect(item?.actual).toEqual(actualSrcNat);
+  });
+
+  // K6 (2026-12-11, ditemukan implementer saat menulis kode, dibawa ke pemilik produk sebelum task review):
+  // outInterface WAJIB ikut dibandingkan untuk src-nat -- salah bridge keluar adalah salah konfigurasi nyata,
+  // bukan kosmetik. Tanpa ini, src-nat dengan outInterface SALAH akan terlapor 'matches'.
+  test('src-nat beda outInterface -> differs (outInterface IKUT dibandingkan)', () => {
+    const desired = {
+      ...EMPTY_DESIRED,
+      nat: [
+        {
+          srcNat: { dstAddress: '192.168.88.50', outInterface: 'bridge1', toAddresses: '10.0.0.5' },
+          dstNat: null,
+        },
+      ],
+    };
+    const actual: RouterInventory = {
+      ...EMPTY_ACTUAL,
+      nat: [
+        {
+          kind: 'src-nat',
+          dstAddress: '192.168.88.50',
+          outInterface: 'bridge2',
+          toAddresses: '10.0.0.5',
+        },
+      ],
+    };
+    const diff = diffRouter(desired, actual);
+    expect(diff.nat[0]?.kind).toBe('differs');
+  });
+
+  test('dst-nat: outInterface tak ada di kedua sisi -> undefined === undefined, tanpa kode khusus', () => {
+    const desired = {
+      ...EMPTY_DESIRED,
+      nat: [{ srcNat: null, dstNat: { dstAddress: '192.168.88.50', toAddresses: '192.168.1.20' } }],
+    };
+    const actual: RouterInventory = {
+      ...EMPTY_ACTUAL,
+      nat: [{ kind: 'dst-nat', dstAddress: '192.168.88.50', toAddresses: '192.168.1.20' }],
+    };
+    const diff = diffRouter(desired, actual);
+    expect(diff.nat[0]?.kind).toBe('matches');
+    expect(diff.nat[0]?.desired?.outInterface).toBeUndefined();
+    expect(diff.nat[0]?.actual?.outInterface).toBeUndefined();
   });
 });
 
