@@ -103,10 +103,12 @@ export interface RouterDiff {
 }
 
 export function diffRouter(
-  desired: { routerDesired: ClRouterDesired; nat: ClProfile['nat'][] },
+  desired: { routerDesired: ClRouterDesired; nat: ClProfile['nat'][]; network: ClSettings['network'] },
   actual: RouterInventory,
 ): RouterDiff;
 ```
+
+**Catatan 2026-12-11 (ditemukan saat brainstorming langkah 3, bersamaan dengan K4):** `desired.network` DITAMBAHKAN ke signature di atas, tidak ada di draf awal dokumen ini. `dhcpServerPoolRanges` (langkah 1) butuh `Pick<ClSettings, 'routerDesired' | 'network'>` -- TANPA `network.computerIp`, `diffRouter` tak dapat menghitung `desired.poolRanges` sama sekali untuk pool `poolLabel: 'all'` (lihat spek induk §5.6 baris 83, "mengganti IP komputer mengubah hash" -- nilai turunan ini juga wajib dihitung ulang di SISI DESIRED diff, bukan cuma di `routerHash` langkah 1).
 
 - Nama "dibuang" (§3 langkah 1: `pool1`, `dhcp_pool3`, route `192.168.11.0/24`, `BridgeMikrotik`, `BridgeNet`) adalah daftar tetap yang SAMA dengan yang dipakai `validateDraft` di langkah 1 (`shared/countrylock-bundle.ts`) — diekspor dari sana, dipakai lagi di sini, satu sumber (bukan disalin ke `countrylock/src/router/`).
 - IP Pool TIDAK masuk `RouterDiff` sebagai kategori tersendiri (berbeda dari tabel §3 langkah 1 yang mendaftar pool sebagai objek): karena pool dihitung OTOMATIS (G3 langkah 1), diff pool dilakukan dengan MEMBANDINGKAN rentang terhitung terhadap `pools` hasil baca, dilaporkan sebagai bagian `dhcpServers` (tiap DHCP Server merujuk SATU pool; selisih pool muncul sebagai `differs` pada DHCP Server yang memakainya) — **[Pilihan perancang, bisa diubah]**: alternatif adalah bagian `pools` terpisah; disatukan ke `dhcpServers` di sini karena pool yang TIDAK dipakai DHCP Server mana pun tidak relevan bagi Country Lock (§3 langkah 1 hanya menyebut 2 pool yang keduanya dipakai `dhcp1`/`dhcp2`). **Catatan 2026-12-11 (ditemukan saat brainstorming langkah 3, lihat §8 K4):** melipat pool ke dalam diff DHCP Server tidak berarti nama objek pool boleh dibuang dari `DiffItem` — `diffRouter` WAJIB membawa nama pool asli (hasil join `dhcpServers[].pool` -> `pools[]`) ke `actual.poolName` (lihat `DhcpServerDiffFields` di atas), karena langkah 3 butuh nama itu untuk menuliskan perubahan rentang tanpa membuat objek pool baru yang menduplikasi/menyisakan yatim objek lama di router produksi.
