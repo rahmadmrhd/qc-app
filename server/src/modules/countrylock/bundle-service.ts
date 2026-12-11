@@ -22,6 +22,7 @@ import {
   type ClManifest,
   type ClPreviousBundle,
   canonicalHashInput,
+  dhcpServerPoolRanges,
   driversOfScript,
   hiddenCharLine,
   hiddenCharMessage,
@@ -151,6 +152,17 @@ ${JSON.stringify(sortFirmwares(firmwares))}`,
       const natEntries = parsed.settings.profiles
         .map((profile) => ({ brandId: profile.brandId, nat: profile.nat }))
         .sort((a, b) => compareText(a.brandId, b.brandId));
+      // Spek induk §5.6 (baris 83): routerHash harus mencakup nilai TURUNAN yang sudah diselesaikan (rentang pool
+      // DHCP), "jadi mengganti IP komputer mengubah hash" -- `routerDesired` MENTAH saja tidak cukup, karena
+      // `network.computerIp` memengaruhi rentang pool `poolLabel: 'all'` lewat pengecualian di `dhcpServerPoolRanges`
+      // tanpa pernah muncul di `routerDesired` itu sendiri. Tanpa baris ini, mengubah HANYA IP komputer meninggalkan
+      // routerHash tak berubah walau pool yang seharusnya diterapkan ke router sungguhan sudah berbeda.
+      const resolvedPools = parsed.settings.routerDesired.dhcpServers
+        .map((server) => ({
+          name: server.name,
+          ranges: dhcpServerPoolRanges(parsed.settings, server),
+        }))
+        .sort((a, b) => compareText(a.name, b.name));
       credentials = await sha256Hex(
         JSON.stringify({
           ip,
@@ -159,6 +171,7 @@ ${JSON.stringify(sortFirmwares(firmwares))}`,
           interfaceBridge,
           routerDesired: parsed.settings.routerDesired,
           nat: natEntries,
+          pools: resolvedPools,
         }),
       );
     }

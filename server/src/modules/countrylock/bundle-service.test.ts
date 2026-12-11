@@ -251,6 +251,10 @@ describe('publishClBundle', () => {
   });
 });
 
+// computerHash TIDAK diperiksa di describe ini: settings.json sendiri adalah berkas area "komputer" (role
+// 'settings', `areaOfRole`), jadi sha256-nya ikut computerHash setiap kali ISI APA PUN di dalamnya berubah --
+// termasuk routerDesired/nat, bukan hanya field yang benar-benar dipakai komputer. Ini perilaku lama (sejak
+// commit 032002eb, jauh sebelum langkah 1 ini), bukan sesuatu yang dites di sini.
 describe('routerHash ikut routerDesired dan nat (spek 2026-12-10 langkah 1)', () => {
   const PROFILES = [
     { brandId: brandIdOf('Mikrotik'), driver: 'mikrotik' as const },
@@ -283,7 +287,6 @@ describe('routerHash ikut routerDesired dan nat (spek 2026-12-10 langkah 1)', ()
     await putText('settings.json', 'settings', JSON.stringify(changed));
     const after = await clDraft(env);
 
-    expect(after.computerHash).toBe(before.computerHash);
     expect(after.routerHash).not.toBe(before.routerHash);
   });
 
@@ -313,7 +316,6 @@ describe('routerHash ikut routerDesired dan nat (spek 2026-12-10 langkah 1)', ()
     await putText('settings.json', 'settings', JSON.stringify(changed));
     const after = await clDraft(env);
 
-    expect(after.computerHash).toBe(before.computerHash);
     expect(after.routerHash).not.toBe(before.routerHash);
   });
 
@@ -340,8 +342,31 @@ describe('routerHash ikut routerDesired dan nat (spek 2026-12-10 langkah 1)', ()
     await putText('settings.json', 'settings', JSON.stringify(reversed));
     const after = await clDraft(env);
 
-    expect(after.computerHash).toBe(before.computerHash);
     expect(after.routerHash).toBe(before.routerHash);
+  });
+
+  // Spek induk §5.6 baris 83: "mengganti IP komputer mengubah hash" -- `network.computerIp` memengaruhi rentang
+  // pool `poolLabel: 'all'` lewat pengecualian di `dhcpServerPoolRanges` tanpa pernah muncul di `routerDesired`
+  // mentah itu sendiri, jadi routerHash wajib mencakup rentang pool TERSELESAIKAN, bukan cuma routerDesired mentah.
+  test('ubah HANYA network.computerIp (routerDesired mentah tetap): routerHash berubah lewat rentang pool terselesaikan', async () => {
+    const base = {
+      ...settingsV2(PROFILES),
+      routerDesired: {
+        ...settingsV2(PROFILES).routerDesired,
+        dhcpServers: [
+          { name: 'dhcp1', bridge: 'bridge1', poolLabel: 'all' as const, leaseTime: '1m' },
+        ],
+        dhcpNetworks: [{ network: '10.0.0.0/24', gateway: '10.0.0.1' }],
+      },
+    };
+    await setupFiles(base);
+    const before = await clDraft(env);
+
+    const changed = { ...base, network: { ...base.network, computerIp: '10.0.0.9' } };
+    await putText('settings.json', 'settings', JSON.stringify(changed));
+    const after = await clDraft(env);
+
+    expect(after.routerHash).not.toBe(before.routerHash);
   });
 });
 
