@@ -276,7 +276,12 @@ describe('applyStep: sub-operasi pool (K4)', () => {
     };
     const result = await applyStep(optsFor(server), step);
     expect(result.ok).toBe(false);
-    if (!result.ok) expect(result.atStep).toBe(step);
+    if (!result.ok) {
+      expect(result.atStep).toBe(step);
+      // GET /rest/ip/pool (findPoolByName) dijawab 500 ber-message (tanpa detail) -- routerDetail lewat
+      // failUnexpectedStatus, bukan hanya pada jalur TULIS: jalur BACA yang tak terduga statusnya pun ikut.
+      expect(result.routerDetail).toBe('Internal Server Error');
+    }
     // Permintaan ke koleksi DHCP Server TIDAK PERNAH terjadi.
     expect(server.requests.some((r) => r.path.startsWith(PATH_DHCP_SERVERS))).toBe(false);
     expect(server.records(PATH_DHCP_SERVERS)).toEqual([]);

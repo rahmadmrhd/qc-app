@@ -245,6 +245,18 @@ function expectWriteSuccess(result: RouterRequestResult): StepOutcome {
   return ok();
 }
 
+/** `send` + `expectWriteSuccess` -- SETIAP permintaan TULIS (`PUT`/`PATCH`/`DELETE`) di sini melalui dua langkah
+ *  yang SAMA; satu titik supaya kelima pemanggil (`applyStep` add/update/remove, `writePool` PATCH/PUT) tak
+ *  mengulang pasangan ini sendiri-sendiri. */
+function sendWrite(
+  ctx: Ctx,
+  path: string,
+  method: RouterWriteMethod,
+  body?: Record<string, string>,
+): Promise<StepOutcome> {
+  return send(ctx, path, method, body).then(expectWriteSuccess);
+}
+
 /**
  * Pengecekan sebelum menulis (G3/K7): SEBELUM `op:'update'`/`'remove'`. `GET` objek lewat `actualId`, bandingkan
  * dengan `step.expectedActual`. `404`, hasil tak cocok, `actualId` hilang/tak sah, atau `expectedActual` hilang
@@ -333,11 +345,16 @@ async function writePool(ctx: Ctx, pool: NonNullable<ApplyStep['pool']>): Promis
     const id = asString(lookup.record['.id']);
     if (id === null || !ID_PATTERN.test(id)) return fail('bad-response', 'pool-id-invalid');
     if (fieldValue(lookup.record, 'ranges') === pool.ranges) return ok();
-    const result = await send(ctx, `${PATH_POOLS}/${id}`, 'PATCH', payload);
-    return expectWriteSuccess(result);
+    return sendWrite(ctx, `${PATH_POOLS}/${id}`, 'PATCH', payload);
   }
-  const result = await send(ctx, PATH_POOLS, 'PUT', payload);
-  return expectWriteSuccess(result);
+  return sendWrite(ctx, PATH_POOLS, 'PUT', payload);
+}
+
+/** Bungkus `StepOutcome` (hasil internal, tanpa `atStep`) jadi `ApplyStepResult` (hasil publik `applyStep`) --
+ *  satu titik untuk pola `outcome.ok ? { ok: true } : { ...outcome, atStep: step }` yang berulang di ketiga
+ *  cabang `op:'add'`/`'update'`/`'remove'` di bawah. */
+function toStepResult(outcome: StepOutcome, step: ApplyStep): ApplyStepResult {
+  return outcome.ok ? { ok: true } : { ...outcome, atStep: step };
 }
 
 /** Jalankan SATU `ApplyStep` lewat REST. Tak pernah melempar. */
@@ -389,9 +406,7 @@ export async function applyStep(
     }
 
     if (step.op === 'add') {
-      const result = await send(ctx, collectionPath, 'PUT', step.payload);
-      const outcome = expectWriteSuccess(result);
-      return outcome.ok ? { ok: true } : { ...outcome, atStep: step };
+      return toStepResult(await sendWrite(ctx, collectionPath, 'PUT', step.payload), step);
     }
     if (step.op === 'update') {
       const id = step.actualId;
@@ -402,16 +417,15 @@ export async function applyStep(
       // PATCH/DELETE nyata ke jalur itu bila invarian ini pernah lepas (refactor, urutan berubah, dst.); feature
       // ini menulis ke router sungguhan, jadi gagal tertutup lebih diutamakan daripada menghapus "kode mati".
       if (id === undefined) return { ok: false, outcome: 'bad-response', atStep: step };
-      const result = await send(ctx, `${collectionPath}/${id}`, 'PATCH', step.payload);
-      const outcome = expectWriteSuccess(result);
-      return outcome.ok ? { ok: true } : { ...outcome, atStep: step };
+      return toStepResult(
+        await sendWrite(ctx, `${collectionPath}/${id}`, 'PATCH', step.payload),
+        step,
+      );
     }
     // step.op === 'remove' -- sama dengan penjelasan guard `id === undefined` pada 'update' di atas.
     const id = step.actualId;
     if (id === undefined) return { ok: false, outcome: 'bad-response', atStep: step };
-    const result = await send(ctx, `${collectionPath}/${id}`, 'DELETE');
-    const outcome = expectWriteSuccess(result);
-    return outcome.ok ? { ok: true } : { ...outcome, atStep: step };
+    return toStepResult(await sendWrite(ctx, `${collectionPath}/${id}`, 'DELETE'), step);
   } catch {
     return { ok: false, outcome: 'unavailable', atStep: step };
   }
