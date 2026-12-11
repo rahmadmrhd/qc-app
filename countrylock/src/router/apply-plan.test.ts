@@ -780,6 +780,56 @@ describe('buildApplyPlan: sub-operasi pool pada langkah dhcpServer (K4)', () => 
     expect(result.steps[0]?.pool?.name).toBe('cl-DhcpAll-pool-2');
   });
 
+  // Temuan review (Minor): tes di atas hanya membuktikan SATU tabrakan (-2). Tes ini membuktikan `while` di
+  // `resolvePoolName` sungguh mengulang melewati tabrakan pertama, bukan cuma menangani tepat satu tabrakan --
+  // `cl-DhcpAll-pool` DAN `cl-DhcpAll-pool-2` sudah ada, jadi hasilnya WAJIB `-3`.
+  test('tabrakan nama pool sintesis dua level -> tambah akhiran -3', () => {
+    const desired: DhcpServerDiffFields = {
+      name: 'DhcpAll',
+      bridge: 'BridgeAll',
+      leaseTime: '1d',
+      poolLabel: 'Semua',
+      poolRanges: '10.0.0.10-10.0.0.200',
+      poolName: null,
+    };
+    const diff: RouterDiff = {
+      ...EMPTY_DIFF,
+      dhcpServers: [{ kind: 'missing', key: 'DhcpAll', desired, actual: null }],
+    };
+    const actual: RouterInventory = {
+      ...EMPTY_ACTUAL,
+      pools: [
+        { id: 'id-existing-1', name: 'cl-DhcpAll-pool', ranges: '1.1.1.1-1.1.1.2' },
+        { id: 'id-existing-2', name: 'cl-DhcpAll-pool-2', ranges: '1.1.1.3-1.1.1.4' },
+      ],
+    };
+    const result = buildApplyPlan(diff, actual, CONNECTED_HOST);
+    expect(result.steps[0]?.pool?.name).toBe('cl-DhcpAll-pool-3');
+  });
+
+  // Temuan review (Minor): `desiredVal.poolRanges` BOLEH `null` (pool desired tak teresolusi di sisi upstream,
+  // sudah dites di `reconcile.test.ts` pada level diff) -- tes ini membuktikan `buildApplyPlan` sendiri tak
+  // ikut jatuh/menghasilkan payload rusak saat menerima `null` itu: fallback `?? ''` membuat `step.pool.ranges`
+  // string kosong, bukan melempar atau menulis literal `"null"` ke payload.
+  test('desired.poolRanges null -> step.pool.ranges fallback ke string kosong, tanpa melempar', () => {
+    const desired: DhcpServerDiffFields = {
+      name: 'DhcpAll',
+      bridge: 'BridgeAll',
+      leaseTime: '1d',
+      poolLabel: 'Semua',
+      poolRanges: null,
+      poolName: null,
+    };
+    const diff: RouterDiff = {
+      ...EMPTY_DIFF,
+      dhcpServers: [{ kind: 'missing', key: 'DhcpAll', desired, actual: null }],
+    };
+    expect(() => buildApplyPlan(diff, EMPTY_ACTUAL, CONNECTED_HOST)).not.toThrow();
+    const result = buildApplyPlan(diff, EMPTY_ACTUAL, CONNECTED_HOST);
+    expect(result.steps).toHaveLength(1);
+    expect(result.steps[0]?.pool).toEqual({ name: 'cl-DhcpAll-pool', ranges: '' });
+  });
+
   test('remove dhcpServer tak pernah membawa sub-operasi pool', () => {
     const actualField: DhcpServerDiffFields = {
       name: 'DhcpExtra',
