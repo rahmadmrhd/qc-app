@@ -127,6 +127,8 @@ K2. **DNS/Connection Tracking/IP settings/NTP sebagai konstanta kode, bukan fiel
 
 K3. **Objek di `.rsc` yang tak disebut §5.6** (VLAN, routing BGP/OSPF/BFD, SNMP, OVPN, hotspot, IPsec, SMB) **diabaikan sepenuhnya oleh sinkron** — tidak dibaca, tidak ditulis, tidak dilaporkan sebagai "dibuang". Pilihan perancang 2026-12-10 (pemilik dapat mengubah): ini bawaan pabrik/di luar lingkup Country Lock, dan melaporkannya sebagai "perubahan" di langkah 3 nanti hanya akan membingungkan operator.
 
+K4. **Tidak menaikkan `minApp`/`minClient` (`shared/api-versions.ts`) untuk kenaikan skema 2 → 3, dan tidak perlu catatan khusus pembatas rollback di `docs/ci-cd.md` untuk paket kerja ini.** Disetujui pemilik produk 2026-12-11 (review akhir rencana `2026-12-10-country-lock-router-desired-state-langkah1.md`). Alasan: di production belum ada data terkait bundel Country Lock sama sekali, jadi risiko downgrade image server ke versi sebelum paket ini (yang akan menolak `settings.json` skema 3) tidak nyata — tidak ada admin yang sudah menyimpan draf skema 3 yang bisa "hilang" saat rollback. Keputusan ini khusus untuk kondisi belum-ada-data production saat ini; bila kelak admin sudah menyimpan draf skema 3 di production sebelum rilis desktop baru terbit, pertimbangan ini perlu ditinjau ulang.
+
 ## 9. Diserahkan ke builder
 
 Nama persis field/fungsi; pola migrasi skema 2 → 3 di `parseSettings` (ikuti `settings-upgrade.ts` yang sudah ada); tempat form NAT di halaman Profil; teks label dan bantuan form (nada "santai"); verifikasi `computeIpPool` terhadap SEMUA baris `.rsc` nyata (bukan cuma dua pool yang dicek di dokumen ini).
