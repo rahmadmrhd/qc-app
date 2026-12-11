@@ -25,7 +25,11 @@ export type FakeMode =
   /** Header 200 terkirim, badan menggantung (tak pernah selesai). */
   | 'stall-body'
   /** Header 200 terkirim, lalu soket diputus. */
-  | 'reset-body';
+  | 'reset-body'
+  /** `400` dengan bentuk badan galat RouterOS LENGKAP (§5.2a: `error`/`message`/`detail`) -- dipakai menguji
+   *  bahwa `detail` ikut terbawa ke pemanggil (perbaikan putaran review Task 4). Mode lain (`not-found` dkk.)
+   *  SENGAJA tak diubah: bentuk badannya sudah ditentukan task brief dan dipakai tes lain. */
+  | 'bad-request';
 
 export interface FakeRouterData {
   resource?: unknown;
@@ -35,17 +39,19 @@ export interface FakeRouterData {
   slowMs?: number;
   /** Isi jawaban `/rest/system/script` (RouterOS memberi larik; tes boleh mengisi bentuk lain). */
   scripts?: unknown;
-  /** Isi awal koleksi `/rest/interface/bridge` (bawaan `[]`); bukan larik -> diabaikan jadi `[]`. */
+  /** Isi awal koleksi `/rest/interface/bridge` (bawaan `[]`); larik -> dikloning, bukan larik -> diteruskan apa
+   *  adanya (lihat `cloneSeed`; perbaikan putaran review Task 4, Minor #1). */
   bridges?: unknown;
-  /** Isi awal koleksi `/rest/ip/address` (bawaan `[]`); bukan larik -> diabaikan jadi `[]`. */
+  /** Isi awal koleksi `/rest/ip/address` (bawaan `[]`); larik -> dikloning, bukan larik -> diteruskan apa adanya. */
   addresses?: unknown;
-  /** Isi awal koleksi `/rest/ip/pool` (bawaan `[]`); bukan larik -> diabaikan jadi `[]`. */
+  /** Isi awal koleksi `/rest/ip/pool` (bawaan `[]`); larik -> dikloning, bukan larik -> diteruskan apa adanya. */
   pools?: unknown;
-  /** Isi awal koleksi `/rest/ip/dhcp-server` (bawaan `[]`); bukan larik -> diabaikan jadi `[]`. */
+  /** Isi awal koleksi `/rest/ip/dhcp-server` (bawaan `[]`); larik -> dikloning, bukan larik -> diteruskan apa adanya. */
   dhcpServers?: unknown;
-  /** Isi awal koleksi `/rest/ip/dhcp-server/network` (bawaan `[]`); bukan larik -> diabaikan jadi `[]`. */
+  /** Isi awal koleksi `/rest/ip/dhcp-server/network` (bawaan `[]`); larik -> dikloning, bukan larik -> diteruskan
+   *  apa adanya. */
   dhcpNetworks?: unknown;
-  /** Isi awal koleksi `/rest/ip/firewall/nat` (bawaan `[]`); bukan larik -> diabaikan jadi `[]`. */
+  /** Isi awal koleksi `/rest/ip/firewall/nat` (bawaan `[]`); larik -> dikloning, bukan larik -> diteruskan apa adanya. */
   nat?: unknown;
 }
 
@@ -310,6 +316,9 @@ export function startFakeRouterRest(
         return;
       case 'not-found':
         json(404, { error: 404, message: 'Not Found' });
+        return;
+      case 'bad-request':
+        json(400, { error: 400, message: 'Bad Request', detail: 'nilai field tidak valid' });
         return;
       case 'error':
         json(500, { error: 500, message: 'Internal Server Error' });

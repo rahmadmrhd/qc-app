@@ -127,6 +127,44 @@ describe('applyStep: sukses tulis = status 2xx APA PUN, bukan status eksak', () 
   });
 });
 
+// Perbaikan putaran review (lanjutan): pemanggil `applyStep` sekarang mendapat `detail` RouterOS (§5.2a: badan
+// galat `{"error":<kode>,"message":<pesan>,"detail":<alasan>}`) lewat `StepOutcome.routerDetail` -- FIELD
+// TERPISAH dari `reason` (yang tetap kode internal tetap: `changed-since-review`/`pool-in-use`/dst., bukan teks
+// bebas RouterOS) -- operator yang menulis ke router nyata butuh tahu MENGAPA tulisnya ditolak.
+describe('applyStep: detail galat 4xx ikut terbawa ke routerDetail', () => {
+  test('PUT yang dijawab 400 ber-detail -> routerDetail = detail (bukan message), reason TETAP kode tulis', async () => {
+    const server = await start((path) => (path === PATH_BRIDGES ? 'bad-request' : undefined));
+    const step: ApplyStep = {
+      op: 'add',
+      type: 'bridge',
+      key: 'br1',
+      payload: { name: 'br1', disabled: 'false' },
+    };
+    const result = await applyStep(optsFor(server), step);
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.routerDetail).toBe('nilai field tidak valid');
+      expect(result.reason).toBeUndefined();
+    }
+  });
+
+  test('galat generik TANPA detail (hanya message) -> routerDetail = message', async () => {
+    const server = await start((path) => (path === PATH_BRIDGES ? 'forbidden' : undefined));
+    const step: ApplyStep = {
+      op: 'add',
+      type: 'bridge',
+      key: 'br1',
+      payload: { name: 'br1', disabled: 'false' },
+    };
+    const result = await applyStep(optsFor(server), step);
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.outcome).toBe('auth-failed');
+      expect(result.routerDetail).toBe('Forbidden');
+    }
+  });
+});
+
 describe('applyStep: pengecekan sebelum menulis (K7)', () => {
   test('update: GET .id sebelum PATCH -- 404 (objek sudah hilang) berhenti tanpa PATCH', async () => {
     const server = await start(undefined, { addresses: [] });
@@ -281,7 +319,7 @@ describe('applyStep: sub-operasi pool (K4)', () => {
     ]);
   });
 
-  test('dhcpServer op:update ber-pool YANG SUDAH ADA tapi rentangnya beda -> pool di-PATCH lewat .id-nya', async () => {
+  test('dhcpServer op:update ber-pool YANG SUDAH ADA tapi rentangnya beda, field dhcpServer SENDIRI sama -- pool di-PATCH lewat .id-nya, PATCH dhcpServer kosong DILEWATI', async () => {
     const server = await start(undefined, {
       pools: [{ '.id': '*9', name: 'cl-dhcp1-pool', ranges: '10.0.0.10-10.0.0.20' }],
       dhcpServers: [
@@ -299,6 +337,8 @@ describe('applyStep: sub-operasi pool (K4)', () => {
       type: 'dhcpServer',
       key: 'dhcp1',
       actualId: '*4',
+      // `payload` KOSONG -- hanya `ranges` pool yang beda (lihat `pool` di bawah), field dhcpServer MILIKNYA
+      // SENDIRI (name/interface/lease-time/address-pool) semuanya sudah sama dengan `expectedActual`.
       payload: {},
       expectedActual: {
         name: 'dhcp1',
@@ -310,14 +350,51 @@ describe('applyStep: sub-operasi pool (K4)', () => {
     };
     const result = await applyStep(optsFor(server), step);
     expect(result).toEqual({ ok: true });
+    // Perbaikan putaran review (lanjutan): TANPA `PATCH /rest/ip/dhcp-server/*4` di akhir -- `payload`-nya kosong,
+    // jadi tulisan ke koleksinya sendiri DILEWATI sepenuhnya; tulisan SUNGGUHAN sudah terjadi lewat pool.
     expect(methods(server)).toEqual([
       'GET /rest/ip/dhcp-server/*4',
       'GET /rest/ip/pool',
       'PATCH /rest/ip/pool/*9',
-      'PATCH /rest/ip/dhcp-server/*4',
     ]);
+    expect(
+      server.requests.some((r) => r.path.startsWith(PATH_DHCP_SERVERS) && r.method !== 'GET'),
+    ).toBe(false);
     expect(server.records(PATH_POOLS)).toEqual([
       { '.id': '*9', name: 'cl-dhcp1-pool', ranges: '10.0.0.30-10.0.0.40' },
+    ]);
+    // dhcpServer sendiri TAK TERSENTUH (field-nya memang sudah sama sebelum apply).
+    expect(server.records(PATH_DHCP_SERVERS)).toEqual([
+      {
+        '.id': '*4',
+        name: 'dhcp1',
+        interface: 'bridge1',
+        'lease-time': '1m',
+        'address-pool': 'cl-dhcp1-pool',
+      },
+    ]);
+  });
+
+  test('dhcpServer op:add ber-pool: payload SELALU lengkap, guard PATCH-kosong tak berlaku', async () => {
+    const server = await start();
+    const step: ApplyStep = {
+      op: 'add',
+      type: 'dhcpServer',
+      key: 'dhcp2',
+      payload: {
+        name: 'dhcp2',
+        interface: 'bridge2',
+        'lease-time': '1m',
+        'address-pool': 'cl-dhcp2-pool',
+      },
+      pool: { name: 'cl-dhcp2-pool', ranges: '10.0.1.10-10.0.1.20' },
+    };
+    const result = await applyStep(optsFor(server), step);
+    expect(result).toEqual({ ok: true });
+    expect(methods(server)).toEqual([
+      'GET /rest/ip/pool',
+      'PUT /rest/ip/pool',
+      'PUT /rest/ip/dhcp-server', // guard hanya untuk op:'update'; add SELALU dikirim.
     ]);
   });
 });
