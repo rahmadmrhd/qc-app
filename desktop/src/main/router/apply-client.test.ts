@@ -439,3 +439,45 @@ describe('applyStep: NAT -- bukti perilaku apa adanya (lihat catatan di atas)', 
     expect(server.requests.some((r) => r.method === 'PATCH')).toBe(false);
   });
 });
+
+describe('applyStep: data router tak dipercaya -- tak pernah ditempel mentah ke URL', () => {
+  test('actualId yang bukan `*<heksadesimal>` ditolak SEBELUM permintaan apa pun dikirim', async () => {
+    const bad = ['1', '*1/x', '%2A1', '', '*'];
+    for (const actualId of bad) {
+      const server = await start();
+      const step: ApplyStep = {
+        op: 'update',
+        type: 'bridge',
+        key: 'br1',
+        actualId,
+        payload: { disabled: 'true' },
+        expectedActual: { name: 'br1', disabled: 'false' },
+      };
+      const result = await applyStep(optsFor(server), step);
+      expect(result.ok).toBe(false);
+      if (!result.ok) expect(result.reason).toBe('changed-since-review');
+      // TAK ADA permintaan sama sekali -- `actualId` tak sah tak pernah ditempel ke jalur mana pun.
+      expect(server.requests).toHaveLength(0);
+    }
+  });
+
+  test('pool.ranges kosong (belum terhitung) ditolak SEBELUM permintaan apa pun dikirim', async () => {
+    const server = await start();
+    const step: ApplyStep = {
+      op: 'add',
+      type: 'dhcpServer',
+      key: 'dhcp1',
+      payload: {
+        name: 'dhcp1',
+        interface: 'bridge1',
+        'lease-time': '1m',
+        'address-pool': 'cl-dhcp1-pool',
+      },
+      pool: { name: 'cl-dhcp1-pool', ranges: '' },
+    };
+    const result = await applyStep(optsFor(server), step);
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.reason).toBe('pool-ranges-missing');
+    expect(server.requests).toHaveLength(0);
+  });
+});
