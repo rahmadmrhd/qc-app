@@ -674,7 +674,13 @@ describe('buildApplyPlan: sub-operasi pool pada langkah dhcpServer (K4)', () => 
     const result = buildApplyPlan(diff, actual, CONNECTED_HOST);
     expect(result.steps).toHaveLength(1);
     const step = result.steps[0];
-    expect(step?.pool).toEqual({ name: 'cl-dhcpall-pool', ranges: '10.0.0.10-10.0.0.200' });
+    // K11: pool DIPAKAI ULANG (`actualField.poolName` bukan null, pool itu nyata ada di `actual.pools`) ->
+    // `expectedActual.ranges` WAJIB diisi dari rentang AKTUAL pool itu saat ini (bukan `desired.poolRanges`).
+    expect(step?.pool).toEqual({
+      name: 'cl-dhcpall-pool',
+      ranges: '10.0.0.10-10.0.0.200',
+      expectedActual: { ranges: '10.0.0.10-10.0.0.100' },
+    });
     expect(step?.payload).toEqual({ 'lease-time': '1d' });
     expect(step?.expectedActual).toEqual({
       name: 'DhcpAll',
@@ -828,6 +834,75 @@ describe('buildApplyPlan: sub-operasi pool pada langkah dhcpServer (K4)', () => 
     const result = buildApplyPlan(diff, EMPTY_ACTUAL, CONNECTED_HOST);
     expect(result.steps).toHaveLength(1);
     expect(result.steps[0]?.pool).toEqual({ name: 'cl-DhcpAll-pool', ranges: '' });
+  });
+
+  // K11: pengecekan-sebelum-tulis (K7) diperluas ke sub-operasi pool -- `step.pool.expectedActual` HANYA
+  // terisi saat pool DIPAKAI ULANG (ada pool aktual dengan nama yang sama saat diff dihitung), supaya langkah
+  // eksekusi bisa mendeteksi pool yang berubah di router ANTARA diff dihitung dan diterapkan, sama seperti
+  // semua jenis objek lain.
+  test('K11: dhcpServer memakai ulang pool yang ada -> step.pool.expectedActual terisi ranges aktual pool itu', () => {
+    const desired: DhcpServerDiffFields = {
+      name: 'DhcpAll',
+      bridge: 'BridgeAll',
+      leaseTime: '1d',
+      poolLabel: 'Semua',
+      poolRanges: '10.0.0.10-10.0.0.200',
+      poolName: null,
+    };
+    const actualField: DhcpServerDiffFields = {
+      name: 'DhcpAll',
+      bridge: 'BridgeAll',
+      leaseTime: '1d',
+      poolLabel: '',
+      poolRanges: '10.0.0.10-10.0.0.50',
+      poolName: 'cl-dhcpall-pool',
+    };
+    const diff: RouterDiff = {
+      ...EMPTY_DIFF,
+      dhcpServers: [
+        { kind: 'differs', key: 'DhcpAll', desired, actual: actualField, actualId: 'id-dhcp-1' },
+      ],
+    };
+    const actual: RouterInventory = {
+      ...EMPTY_ACTUAL,
+      pools: [{ id: 'id-pool-1', name: 'cl-dhcpall-pool', ranges: '10.0.0.10-10.0.0.50' }],
+      dhcpServers: [
+        {
+          id: 'id-dhcp-1',
+          name: 'DhcpAll',
+          bridge: 'BridgeAll',
+          pool: 'cl-dhcpall-pool',
+          leaseTime: '1d',
+        },
+      ],
+    };
+    const result = buildApplyPlan(diff, actual, CONNECTED_HOST);
+    expect(result.steps[0]?.pool).toEqual({
+      name: 'cl-dhcpall-pool',
+      ranges: '10.0.0.10-10.0.0.200',
+      expectedActual: { ranges: '10.0.0.10-10.0.0.50' },
+    });
+  });
+
+  test('K11: dhcpServer menyintesis pool baru -> step.pool.expectedActual tetap undefined (tak ada keadaan lama)', () => {
+    const desired: DhcpServerDiffFields = {
+      name: 'DhcpNew',
+      bridge: 'BridgeAll',
+      leaseTime: '1d',
+      poolLabel: 'Semua',
+      poolRanges: '10.0.0.10-10.0.0.200',
+      poolName: null,
+    };
+    const diff: RouterDiff = {
+      ...EMPTY_DIFF,
+      dhcpServers: [{ kind: 'missing', key: 'DhcpNew', desired, actual: null }],
+    };
+    const result = buildApplyPlan(diff, EMPTY_ACTUAL, CONNECTED_HOST);
+    expect(result.steps[0]?.pool).toEqual({
+      name: 'cl-DhcpNew-pool',
+      ranges: '10.0.0.10-10.0.0.200',
+    });
+    expect(result.steps[0]?.pool?.expectedActual).toBeUndefined();
   });
 
   test('remove dhcpServer tak pernah membawa sub-operasi pool', () => {

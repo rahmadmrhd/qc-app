@@ -31,8 +31,13 @@ export interface ApplyStep {
    * HANYA untuk `type: 'dhcpServer'` dan `op` 'add'/'update' (K4): pool yang harus ADA dengan rentang ini
    * SEBELUM `payload` (yang `address-pool`-nya menunjuk ke nama yang SAMA) ditulis. `remove` tak pernah
    * membawa ini -- pool yatimnya ditangani terpisah lewat `orphanPools`/`type: 'pool'`.
+   *
+   * K11: `expectedActual` (pengecekan sebelum-tulis K7, diperluas ke sub-operasi pool) HANYA diisi bila pool
+   * ini DIPAKAI ULANG (ada pool aktual dengan nama yang sama saat diff dihitung) -- pool yang baru DISINTESIS
+   * (nama belum ada di router sama sekali) tak punya keadaan lama untuk dibandingkan, persis seperti
+   * `op: 'add'` pada objek lain yang tak membawa `ApplyStep.expectedActual`.
    */
-  pool?: { name: string; ranges: string };
+  pool?: { name: string; ranges: string; expectedActual?: { ranges: string } };
 }
 
 export interface BuildApplyPlanResult {
@@ -227,6 +232,20 @@ function rawDhcpServerPool(item: DiffItem<DhcpServerDiffFields>, actual: RouterI
   return item.actual?.poolName ?? '';
 }
 
+/**
+ * K11: `ranges` pool AKTUAL saat diff dihitung, dicari di `actual.pools` persis di tempat yang sama dengan
+ * `resolvePoolName`'s collision-avoidance -- `undefined` bila pool ini BARU disintesis (`actualValue` null
+ * atau `poolName`-nya null, tak ada objek lama untuk dibandingkan) ATAU bila nama pool itu, anehnya, sudah tak
+ * ada lagi di `actual.pools` (data tak konsisten; diperlakukan sama seperti "tak ada keadaan lama").
+ */
+function actualPoolRanges(
+  actualValue: DhcpServerDiffFields | null,
+  actual: RouterInventory,
+): string | undefined {
+  if (actualValue === null || actualValue.poolName === null) return undefined;
+  return actual.pools.find((pool) => pool.name === actualValue.poolName)?.ranges;
+}
+
 /** Langkah `dhcpServer`: beda dari `buildFlatStep` karena membawa sub-operasi `pool` (K4) pada `add`/`update`,
  *  dan `expectedActual`-nya memakai nilai `address-pool` MENTAH (lihat `rawDhcpServerPool`), bukan nama pool
  *  yang disintesis untuk ditulis. */
@@ -251,7 +270,15 @@ function buildDhcpServerStep(
   const poolName = resolvePoolName(item.actual, item.key, actual);
   // biome-ignore lint/style/noNonNullAssertion: kind missing/differs selalu membawa `desired` non-null (kontrak DiffItem).
   const desiredVal = item.desired!;
-  const pool = { name: poolName, ranges: desiredVal.poolRanges ?? '' };
+  const poolRangesActual = actualPoolRanges(item.actual, actual);
+  const pool =
+    poolRangesActual !== undefined
+      ? {
+          name: poolName,
+          ranges: desiredVal.poolRanges ?? '',
+          expectedActual: { ranges: poolRangesActual },
+        }
+      : { name: poolName, ranges: desiredVal.poolRanges ?? '' };
   if (op === 'add') {
     return {
       op,
