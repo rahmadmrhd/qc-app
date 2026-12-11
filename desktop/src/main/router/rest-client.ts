@@ -33,7 +33,7 @@ const PATH_IDENTITY = '/rest/system/identity';
 const PATH_DEVICE_MODE = '/rest/system/device-mode';
 const PATH_SCRIPT = '/rest/system/script';
 
-type Outcome = Extract<RouterProbe, { ok: false }>['outcome'];
+export type Outcome = Extract<RouterProbe, { ok: false }>['outcome'];
 
 type Fetched = { ok: true; json: unknown } | { ok: false; outcome: Outcome };
 
@@ -62,7 +62,7 @@ async function readLimited(response: Response): Promise<string | null> {
 }
 
 /** Satu `GET` ke jalur tetap; semua kegagalan menjadi `outcome`. */
-async function getJson(
+export async function fetchRouterJson(
   fetchImpl: typeof fetch,
   base: string,
   path: string,
@@ -173,7 +173,8 @@ export async function probeRouter(options: ProbeRouterOptions): Promise<RouterPr
     const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
     const base = `http://${host}:${port}`;
     const authorization = `Basic ${Buffer.from(`${username}:${password}`, 'utf8').toString('base64')}`;
-    const get = (path: string) => getJson(fetchImpl, base, path, authorization, timeoutMs, signal);
+    const get = (path: string) =>
+      fetchRouterJson(fetchImpl, base, path, authorization, timeoutMs, signal);
 
     const resource = await get(PATH_RESOURCE);
     if (!resource.ok) return resource;

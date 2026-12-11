@@ -28,6 +28,18 @@ export interface FakeRouterData {
   slowMs?: number;
   /** Isi jawaban `/rest/system/script` (RouterOS memberi larik; tes boleh mengisi bentuk lain). */
   scripts?: unknown;
+  /** Isi jawaban `/rest/interface/bridge` (bawaan `[]`). */
+  bridges?: unknown;
+  /** Isi jawaban `/rest/ip/address` (bawaan `[]`). */
+  addresses?: unknown;
+  /** Isi jawaban `/rest/ip/pool` (bawaan `[]`). */
+  pools?: unknown;
+  /** Isi jawaban `/rest/ip/dhcp-server` (bawaan `[]`). */
+  dhcpServers?: unknown;
+  /** Isi jawaban `/rest/ip/dhcp-server/network` (bawaan `[]`). */
+  dhcpNetworks?: unknown;
+  /** Isi jawaban `/rest/ip/firewall/nat` (bawaan `[]`). */
+  nat?: unknown;
 }
 
 export interface FakeRouterRequest {
@@ -65,6 +77,12 @@ export function startFakeRouterRest(
     '/rest/system/identity': data.identity ?? DEFAULT_IDENTITY,
     '/rest/system/device-mode': data.deviceMode ?? DEFAULT_DEVICE_MODE,
     '/rest/system/script': data.scripts ?? [],
+    '/rest/interface/bridge': data.bridges ?? [],
+    '/rest/ip/address': data.addresses ?? [],
+    '/rest/ip/pool': data.pools ?? [],
+    '/rest/ip/dhcp-server': data.dhcpServers ?? [],
+    '/rest/ip/dhcp-server/network': data.dhcpNetworks ?? [],
+    '/rest/ip/firewall/nat': data.nat ?? [],
   };
 
   const server = createServer((req, res) => {
