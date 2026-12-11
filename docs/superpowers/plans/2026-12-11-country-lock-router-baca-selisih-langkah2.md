@@ -27,13 +27,16 @@
 - **Jebakan RouterOS, WAJIB ditangani (Review Focus):** `address-pool` pada `/ip/dhcp-server` bernilai literal `"static-only"` bila DHCP Server itu TIDAK memakai pool dinamis sama sekali (bukan nama pool asli). `dhcpServers[].pool` tetap diisi apa adanya (string `"static-only"` termasuk), tapi `diffRouter` (Task 1) TIDAK BOLEH mencoba mencocokkannya ke daftar `pools[]` secara khusus (tak akan ketemu, `poolName` jadi `null` secara alami lewat join yang gagal — tidak perlu penanganan khusus selama join-nya memang `find` biasa yang mengembalikan `undefined`/`null` saat tak ketemu).
 - **NAT yang bukan `srcnat`/`dstnat`** (chain lain, mis. firewall rule tak berhubungan Country Lock di router produksi nyata) DIKECUALIKAN SELURUHNYA dari `RouterInventory.nat[]` — tidak dibaca sebagai objek, tidak pernah muncul sebagai `extra-unknown`. Alasan: `chain` lain bukan domain NAT Country Lock sama sekali (hanya src-nat Ubiquiti dan dst-nat yang relevan, spek induk §5.6), dan melaporkan firewall rule tak berhubungan sebagai "asing" hanya membingungkan operator (beda dengan bridge/pool/dhcpServer/dhcpNetwork yang semuanya SATU namespace milik Country Lock).
 - `DISCARD_NAMES` dan `dhcpServerPoolRanges` diimpor dari `../../shared/countrylock-bundle` (relatif, pola yang sama dengan `countrylock/src/bundle-types.ts`/`inject-plan.ts`) — SATU sumber, tidak disalin ke `countrylock/src/router/`.
-- `DiffItem.key` per jenis objek (menjawab §9 "format `key` gabungan" spek): bridges = `name`; addresses = `` `${address}@${bridge}` `` (format persis dari contoh spek, mis. `"192.168.88.2/24@BridgeAll"`); dhcpServers = `name`; dhcpNetworks = `network`; nat = `` `${kind}@${dstAddress}` `` (WAJIB pakai `kind`, bukan `dstAddress` saja — satu profil boleh punya srcNat DAN dstNat dengan `dstAddress` sama, `NAT_DST_ADDRESS_DUPLICATE` langkah 1 hanya menolak itu ANTAR profil, bukan dalam satu profil).
+- `DiffItem.key` per jenis objek (menjawab §9 "format `key` gabungan" spek): bridges = `name`; addresses = `` `${address}@${bridge}` `` (format persis dari contoh spek, mis. `"192.168.88.2/24@BridgeAll"`); dhcpServers = `name`; dhcpNetworks = `network`; nat = `` `${kind}@${dstAddress}` `` (WAJIB pakai `kind`, bukan `dstAddress` saja — satu profil boleh punya srcNat DAN dstNat dengan `dstAddress` sama, `NAT_DST_ADDRESS_DUPLICATE` langkah 1 hanya menolak itu ANTAR profil, bukan dalam satu profil); orphanPools = `name`.
+- **`RouterDiff.orphanPools` (K5 spek, ditambahkan 2026-12-11 setelah temuan pre-dispatch: `pool1`/`dhcp_pool3` adalah pool YATIM MURNI, tak dirujuk DHCP Server apa pun, jadi tanpa bagian ini `clean` bisa `true` padahal keduanya masih ada di router)**: pool di `actual.pools` yang NAMANYA tidak muncul di `actual.dhcpServers[].pool` MANA PUN. `desired` SELALU `null` (tak ada konsep "pool yang diinginkan" independen dari DHCP Server pemakainya, konsisten K3). `kind` HANYA `extra-discard` (nama ada di `DISCARD_NAMES`) atau `extra-unknown` (nama lain) — TIDAK PERNAH `missing`/`matches`/`differs` (tak ada sisi desired untuk dibandingkan). `clean` ikut memeriksa `orphanPools` (6 larik, bukan 5): larik ini TIDAK PERNAH "semua matches" bila berisi SATU PUN entri (konstruksinya sendiri hanya menghasilkan extra-discard/extra-unknown), jadi ADA pool yatim = `clean: false`, selalu.
 - Cek silang `router.ip` terhadap `routerDesired.addresses` (disebut "[Builder]" di §5.2/§9 spek) SUDAH ADA sejak langkah 1 Task 2 (`ROUTER_IP_NOT_IN_ADDRESSES`, `shared/countrylock-bundle.ts`) — JANGAN menambahkannya lagi di langkah ini, item itu sudah tertutup.
 - `readAndDiff` (Task 3) menerima SATU objek flat (pola sama dengan `ProbeRouterOptions`, bukan dua parameter terpisah): bila `readRouterInventory` DAN `probeRouter` keduanya gagal, surfacing `outcome` dari `readRouterInventory` (tie-break; inventaris adalah kebutuhan utama operasi ini).
 
 ## Review Focus
 
 - **`dhcpServerPoolRanges` mengembalikan `null` di sisi desired** (bridge/dhcpNetwork yang cocok belum ada, atau draf belum lengkap) SEDANGKAN sisi actual punya rentang pool nyata — `differs` tetap harus terdeteksi (null vs string bukan `matches`), bukan dianggap "tak terbandingkan" dan diam-diam dilewati. Task 1.
+- **DHCP Server `poolLabel: 'mikrotik-only'` (bukan `'all'`)** — `dhcpServerPoolRanges` mengambil cabang `lockedAddress` (alamat IPv4 terkunci TUNGGAL, bukan hasil `computeIpPool`); `DhcpServerDiffFields.poolRanges` sisi desired HARUS tetap terhitung benar untuk cabang ini (tanpa `ClDhcpServerDesired.lockedAddress` yang hilang dari `server` yang diteruskan ke `dhcpServerPoolRanges`, bukan sekadar field yang disebutkan di prosa task). Task 1.
+- **Pool yatim (`orphanPools`, K5) yang DISCARD DAN yang bukan** — pool tak dirujuk DHCP Server apa pun bernama `pool1`/`dhcp_pool3` (di `DISCARD_NAMES`) harus `extra-discard`, pool tak dirujuk bernama lain harus `extra-unknown`; `clean` harus `false` selama `orphanPools` tak kosong meski 5 bagian lain `matches`. Task 1.
 - **Profil dengan srcNat DAN dstNat berbagi `dstAddress` yang sama** (kasus sah sejak langkah 1, `NAT_DST_ADDRESS_DUPLICATE` tak menolaknya) — `diffRouter` harus menghasilkan DUA `DiffItem` NAT terpisah (key `src-nat@<alamat>` dan `dst-nat@<alamat>`), tidak boleh collide/menimpa satu sama lain. Task 1.
 - **`address-pool` bernilai `"static-only"`** pada DHCP Server MIKROTIK ONLY yang sungguhan (lihat jebakan RouterOS di atas) — `poolName` di sisi actual harus `null` (tak ketemu di `pools[]`), BUKAN string `"static-only"` yang nyasar jadi nama pool palsu. Task 1 (perilaku `diffRouter`) dan Task 2 (pastikan `inventory-client.ts` membaca nilainya apa adanya, tak mencoba "membersihkannya").
 - **Satu dari 6 permintaan REST gagal** (mis. router sibuk menjawab `/ip/firewall/nat` lambat): `readRouterInventory` WAJIB mengembalikan `ok:false` SELURUHNYA (G1 spek: "satu gagal = seluruh hasil ok:false"), tanpa diff parsial. Task 2.
@@ -185,13 +188,30 @@ test('dhcpServers: desired poolRanges null (bridge tak punya address) vs actual 
   expect(diff.dhcpServers[0]?.desired?.poolRanges).toBeNull();
   expect(diff.dhcpServers[0]?.kind).toBe('differs');
 });
+
+// Review Focus: poolLabel 'mikrotik-only' mengambil cabang BERBEDA dhcpServerPoolRanges (lockedAddress,
+// BUKAN computeIpPool) -- tanpa meneruskan `lockedAddress` apa adanya ke dhcpServerPoolRanges, cabang ini
+// akan selalu null walau lockedAddress terisi sah.
+test('dhcpServers: poolLabel mikrotik-only -> poolRanges desired = lockedAddress apa adanya', () => {
+  const desired = {
+    ...EMPTY_DESIRED,
+    routerDesired: {
+      ...EMPTY_DESIRED.routerDesired,
+      dhcpServers: [{ name: 'dhcp2', bridge: 'bridge1', poolLabel: 'mikrotik-only' as const, leaseTime: '5s', lockedAddress: '192.168.88.1' }],
+    },
+  };
+  const actual = { ...EMPTY_ACTUAL, pools: [{ name: 'mikrotik-pool', ranges: '192.168.88.1' }], dhcpServers: [{ name: 'dhcp2', bridge: 'bridge1', pool: 'mikrotik-pool', leaseTime: '5s' }] };
+  const diff = diffRouter(desired, actual);
+  expect(diff.dhcpServers[0]?.desired?.poolRanges).toBe('192.168.88.1');
+  expect(diff.dhcpServers[0]?.kind).toBe('matches');
+});
 ```
 
 - [ ] **Step 7: Jalankan tes Step 6, pastikan gagal, lalu implementasikan `dhcpServers`**
 
 Run: `bun run --cwd countrylock test -- reconcile` (Expected: FAIL)
 
-Bangun `DhcpServerDiffFields` untuk SISI DESIRED: `{name, bridge, leaseTime, poolLabel, poolRanges: dhcpServerPoolRanges({routerDesired: desired.routerDesired, network: desired.network}, server), poolName: null}`. Untuk SISI ACTUAL: `{name, bridge, leaseTime, poolLabel: '' (kosong, actual tak punya label kosmetik), poolRanges: actual.pools.find(p => p.name === server.pool)?.ranges ?? null, poolName: actual.pools.some(p => p.name === server.pool) ? server.pool : null}` (JOIN BENAR: `poolName` HANYA diisi bila nama itu SUNGGUH ketemu di `pools[]` -- `"static-only"` atau nama pool yang sudah dihapus tak akan ketemu, otomatis jadi `null` tanpa penanganan khusus). Perbandingan `matches`/`differs`: HANYA `bridge`, `leaseTime`, dan `poolRanges` yang dibandingkan (BUKAN `poolLabel` -- kosmetik, BUKAN `poolName` -- actual-only, tak ada lawannya di desired).
+Bangun `DhcpServerDiffFields` untuk SISI DESIRED: `{name, bridge, leaseTime, poolLabel, poolRanges: dhcpServerPoolRanges({routerDesired: desired.routerDesired, network: desired.network}, server), poolName: null}` -- `server` diteruskan APA ADANYA (objek `ClDhcpServerDesired` utuh TERMASUK `lockedAddress`-nya bila ada), bukan destrukturisasi sebagian, karena `dhcpServerPoolRanges` membaca `server.lockedAddress` sendiri untuk cabang `poolLabel: 'mikrotik-only'`. Untuk SISI ACTUAL: `{name, bridge, leaseTime, poolLabel: '' (kosong, actual tak punya label kosmetik), poolRanges: actual.pools.find(p => p.name === server.pool)?.ranges ?? null, poolName: actual.pools.some(p => p.name === server.pool) ? server.pool : null}` (JOIN BENAR: `poolName` HANYA diisi bila nama itu SUNGGUH ketemu di `pools[]` -- `"static-only"` atau nama pool yang sudah dihapus tak akan ketemu, otomatis jadi `null` tanpa penanganan khusus). Perbandingan `matches`/`differs`: HANYA `bridge`, `leaseTime`, dan `poolRanges` yang dibandingkan (BUKAN `poolLabel` -- kosmetik, BUKAN `poolName` -- actual-only, tak ada lawannya di desired).
 
 - [ ] **Step 8: Jalankan tes Step 6, pastikan lolos**
 
@@ -231,23 +251,59 @@ test('actual.nat berisi entri src-nat/dst-nat apa adanya -> diperlakukan langsun
 Run: `bun run --cwd countrylock test -- reconcile`
 Expected: PASS
 
-- [ ] **Step 11: Rakit `clean` dan `RouterDiff` lengkap, jalankan SEMUA tes `reconcile.test.ts`**
+- [ ] **Step 11: Tulis tes `orphanPools` (K5 spek, Review Focus): pool dirujuk DHCP Server TIDAK masuk; pool tak dirujuk DAN di `DISCARD_NAMES` -> `extra-discard`; pool tak dirujuk DAN nama lain -> `extra-unknown`; `clean` tetap `false` walau 5 bagian lain `matches`**
 
-`clean = SEMUA DiffItem di SEMUA 5 larik berkind 'matches'` (larik kosong dihitung "semua matches" -- vacuous true, konsisten "tak ada apa pun untuk diperhatikan").
+```ts
+test('orphanPools: pool dirujuk dhcpServers TIDAK masuk orphanPools', () => {
+  const desired = {
+    ...EMPTY_DESIRED,
+    routerDesired: { ...EMPTY_DESIRED.routerDesired, dhcpServers: [{ name: 'dhcp1', bridge: 'bridge1', poolLabel: 'all' as const, leaseTime: '1m' }] },
+  };
+  const actual = { ...EMPTY_ACTUAL, pools: [{ name: 'pool-dipakai', ranges: '10.0.0.2-10.0.0.254' }], dhcpServers: [{ name: 'dhcp1', bridge: 'bridge1', pool: 'pool-dipakai', leaseTime: '1m' }] };
+  const diff = diffRouter(desired, actual);
+  expect(diff.orphanPools).toEqual([]);
+});
+
+test('orphanPools: pool1 (DISCARD_NAMES) tak dirujuk dhcpServers mana pun -> extra-discard', () => {
+  const diff = diffRouter(EMPTY_DESIRED, { ...EMPTY_ACTUAL, pools: [{ name: 'pool1', ranges: '192.168.88.3-192.168.88.254' }] });
+  expect(diff.orphanPools).toEqual([{ kind: 'extra-discard', key: 'pool1', desired: null, actual: { name: 'pool1', ranges: '192.168.88.3-192.168.88.254' } }]);
+  expect(diff.clean).toBe(false);
+});
+
+test('orphanPools: pool tak dirujuk dan BUKAN di DISCARD_NAMES -> extra-unknown', () => {
+  const diff = diffRouter(EMPTY_DESIRED, { ...EMPTY_ACTUAL, pools: [{ name: 'pool-asing', ranges: '10.0.0.2-10.0.0.254' }] });
+  expect(diff.orphanPools).toEqual([{ kind: 'extra-unknown', key: 'pool-asing', desired: null, actual: { name: 'pool-asing', ranges: '10.0.0.2-10.0.0.254' } }]);
+});
+```
+
+- [ ] **Step 12: Jalankan tes Step 11, pastikan gagal, lalu implementasikan `orphanPools`**
+
+Run: `bun run --cwd countrylock test -- reconcile` (Expected: FAIL, `orphanPools` belum ada di hasil)
+
+Setelah `dhcpServers` dihitung (Step 7), kumpulkan himpunan nama pool yang DIRUJUK (`new Set(actual.dhcpServers.map(s => s.pool))`); filter `actual.pools` yang NAMANYA TIDAK ada di himpunan itu; map tiap sisa ke `DiffItem<{name, ranges}>` dengan `desired: null`, `kind: DISCARD_NAMES.includes(pool.name) ? 'extra-discard' : 'extra-unknown'`, `key: pool.name`.
+
+- [ ] **Step 13: Jalankan tes Step 11, pastikan lolos**
+
+Run: `bun run --cwd countrylock test -- reconcile`
+Expected: PASS
+
+- [ ] **Step 14: Rakit `clean` dan `RouterDiff` lengkap, jalankan SEMUA tes `reconcile.test.ts`**
+
+`clean = SEMUA DiffItem di SEMUA 6 larik (bridges, addresses, dhcpServers, dhcpNetworks, nat, orphanPools) berkind 'matches'` (larik kosong dihitung "semua matches" -- vacuous true; `orphanPools` TAK PERNAH berisi `'matches'` secara konstruksi -- lihat Step 12 -- jadi SATU PUN entri di sana membuat `clean: false`, konsisten tes Step 11).
 
 Run: `bun run --cwd countrylock test -- reconcile`
 Expected: PASS semuanya
 
-- [ ] **Step 12: Ekspor simbol baru dari `countrylock/src/router/index.ts`**
+- [ ] **Step 15: Ekspor simbol baru dari `countrylock/src/router/index.ts`**
 
 Tambah: `export type { DiffItem, DiffItemKind, DhcpServerDiffFields, RouterDiff } from './reconcile'; export { diffRouter } from './reconcile';` dan pastikan `export type * from './types'` (sudah ada) otomatis membawa `RouterInventory`.
 
-- [ ] **Step 13: `bun run --cwd countrylock typecheck && bun run --cwd countrylock test`**
+- [ ] **Step 16: `bun run --cwd countrylock typecheck && bun run --cwd countrylock test`**
 
 Run: `bun run --cwd countrylock typecheck && bun run --cwd countrylock test`
 Expected: PASS semuanya (532+ tes lama tetap hijau)
 
-- [ ] **Step 14: Commit**
+- [ ] **Step 17: Commit**
 
 ```bash
 git add countrylock/src/router/types.ts countrylock/src/router/reconcile.ts countrylock/src/router/reconcile.test.ts countrylock/src/router/index.ts
