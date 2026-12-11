@@ -779,6 +779,8 @@ describe('diffRouter: nat', () => {
     expect(extra?.actualId).toBe('id-nat-disabled-first');
   });
 
+  // (previously named "K7(b): hanya rule disabled untuk kunci desired -> missing, rule disabled tetap
+  // extra-unknown" -- renamed/rewritten for the K6 behavior change below)
   // K6 (langkah 3, 2026-12-11): PERILAKU BERUBAH dari K7(b) sebelum langkah 3 -- rule disabled kini DIPILIH
   // sebagai kandidat pencocokan (tahap 2), bukan diabaikan sepenuhnya. Kunci desired dengan HANYA rule disabled
   // kini menjadi SATU DiffItem `differs` (actual.disabled: true, index dikonsumsi), bukan dua item terpisah

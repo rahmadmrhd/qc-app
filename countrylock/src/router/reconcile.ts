@@ -266,6 +266,30 @@ function projectNatActual(candidate: RouterInventory['nat'][number]): NatDiffVal
     : { ...base, outInterface: candidate.outInterface };
 }
 
+/**
+ * Indeks entri `actualNat` PERTAMA (urutan array asli) yang belum `consumed`, berkunci `` `${kind}@${dstAddress}`
+ * `` sama dengan `key`, DAN `disabled` sama dengan parameter `disabled` -- atau `-1` bila tak ada. Dipakai
+ * `diffNat` dua kali per kunci desired (K6, langkah 3): sekali dengan `disabled: false` (tahap 1, kandidat
+ * enabled), dan bila itu tak ketemu, sekali lagi dengan `disabled: true` (tahap 2, kandidat disabled fallback).
+ * TIDAK menandai apa pun sebagai `consumed` sendiri -- pemanggil yang melakukannya setelah memilih kandidat.
+ */
+function findCandidateIndex(
+  actualNat: RouterInventory['nat'],
+  consumed: Set<number>,
+  key: string,
+  disabled: boolean,
+): number {
+  for (let i = 0; i < actualNat.length; i++) {
+    if (consumed.has(i)) continue;
+    const candidate = actualNat[i];
+    if (candidate === undefined) continue;
+    if (`${candidate.kind}@${candidate.dstAddress}` === key && candidate.disabled === disabled) {
+      return i;
+    }
+  }
+  return -1;
+}
+
 function diffNat(
   desiredNat: ClProfile['nat'][],
   actualNat: RouterInventory['nat'],
@@ -301,28 +325,11 @@ function diffNat(
   const consumed = new Set<number>();
   const result: DiffItem<NatDiffValue>[] = [];
   for (const { key, value } of desiredItems) {
-    let matchedIndex = -1;
     // Tahap 1: kandidat ENABLED pertama (urutan array asli) berkunci sama, belum dikonsumsi.
-    for (let i = 0; i < actualNat.length; i++) {
-      if (consumed.has(i)) continue;
-      const candidate = actualNat[i];
-      if (candidate === undefined) continue;
-      if (`${candidate.kind}@${candidate.dstAddress}` === key && candidate.disabled === false) {
-        matchedIndex = i;
-        break;
-      }
-    }
+    let matchedIndex = findCandidateIndex(actualNat, consumed, key, false);
     // Tahap 2 (K6, langkah 3): tanpa kandidat enabled -- kandidat DISABLED pertama berkunci sama (bila ada).
     if (matchedIndex === -1) {
-      for (let i = 0; i < actualNat.length; i++) {
-        if (consumed.has(i)) continue;
-        const candidate = actualNat[i];
-        if (candidate === undefined) continue;
-        if (`${candidate.kind}@${candidate.dstAddress}` === key && candidate.disabled === true) {
-          matchedIndex = i;
-          break;
-        }
-      }
+      matchedIndex = findCandidateIndex(actualNat, consumed, key, true);
     }
     if (matchedIndex === -1) {
       result.push({ kind: 'missing', key, desired: value, actual: null });
