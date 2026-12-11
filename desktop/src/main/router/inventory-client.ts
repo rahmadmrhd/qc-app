@@ -8,12 +8,14 @@ import { isIpv4 } from '@countrylock/multi/lease';
 import type { RouterInventory } from '@countrylock/router';
 import { fetchRouterJson, type Outcome, type ProbeRouterOptions } from './rest-client';
 
-const PATH_BRIDGES = '/rest/interface/bridge';
-const PATH_ADDRESSES = '/rest/ip/address';
-const PATH_POOLS = '/rest/ip/pool';
-const PATH_DHCP_SERVERS = '/rest/ip/dhcp-server';
-const PATH_DHCP_NETWORKS = '/rest/ip/dhcp-server/network';
-const PATH_NAT = '/rest/ip/firewall/nat';
+// Diekspor (langkah 3, terapkan): `apply-client.ts` memakai jalur koleksi yang SAMA untuk tulis -- satu sumber,
+// bukan salinan literal (perbaikan putaran review Task 4).
+export const PATH_BRIDGES = '/rest/interface/bridge';
+export const PATH_ADDRESSES = '/rest/ip/address';
+export const PATH_POOLS = '/rest/ip/pool';
+export const PATH_DHCP_SERVERS = '/rest/ip/dhcp-server';
+export const PATH_DHCP_NETWORKS = '/rest/ip/dhcp-server/network';
+export const PATH_NAT = '/rest/ip/firewall/nat';
 
 const DEFAULT_TIMEOUT_MS = 4000;
 

@@ -98,9 +98,16 @@ const COLLECTION_PATHS = [
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
-function cloneRecords(seed: unknown): Record<string, unknown>[] {
-  if (!Array.isArray(seed)) return [];
-  return structuredClone(seed) as Record<string, unknown>[];
+/**
+ * Perbaikan putaran review Task 4: SEBELUM perubahan ini, seed BUKAN larik (mis. objek) untuk salah satu dari enam
+ * jalur koleksi akan dipaksa jadi `[]` -- perubahan perilaku nyata dari kode SEBELUM langkah ini (`data.bridges ??
+ * []`), yang meneruskan APA ADANYA seed bukan-larik (hanya `null`/`undefined` yang didefaultkan ke `[]`). Di sini
+ * aturan yang SAMA diikuti: larik -> `structuredClone` (isolasi dari fixture tes yang dipakai ulang antar tes);
+ * bukan larik (dan bukan nullish) -> diteruskan APA ADANYA, sama seperti sebelumnya; `null`/`undefined` -> `[]`.
+ */
+function cloneSeed(seed: unknown): unknown {
+  const value = seed ?? [];
+  return Array.isArray(value) ? structuredClone(value) : value;
 }
 
 interface CollectionMatch {
@@ -146,15 +153,16 @@ export function startFakeRouterRest(
     '/rest/system/script': data.scripts ?? [],
   };
 
-  // Koleksi mutable (langkah 3): dikloning dari seed supaya fixture tes yang dipakai ulang antar tes tak pernah
-  // termutasi oleh tulisan server ini.
-  const collections: Record<string, Record<string, unknown>[]> = {
-    '/rest/interface/bridge': cloneRecords(data.bridges),
-    '/rest/ip/address': cloneRecords(data.addresses),
-    '/rest/ip/pool': cloneRecords(data.pools),
-    '/rest/ip/dhcp-server': cloneRecords(data.dhcpServers),
-    '/rest/ip/dhcp-server/network': cloneRecords(data.dhcpNetworks),
-    '/rest/ip/firewall/nat': cloneRecords(data.nat),
+  // Koleksi (langkah 3): larik DIKLONING supaya fixture tes yang dipakai ulang antar tes tak pernah termutasi
+  // oleh tulisan server ini; seed BUKAN larik diteruskan apa adanya (lihat `cloneSeed`) -- nilainya `unknown`,
+  // bukan `Record<string, unknown>[]`, karena bisa jadi bukan larik sama sekali.
+  const collections: Record<string, unknown> = {
+    '/rest/interface/bridge': cloneSeed(data.bridges),
+    '/rest/ip/address': cloneSeed(data.addresses),
+    '/rest/ip/pool': cloneSeed(data.pools),
+    '/rest/ip/dhcp-server': cloneSeed(data.dhcpServers),
+    '/rest/ip/dhcp-server/network': cloneSeed(data.dhcpNetworks),
+    '/rest/ip/firewall/nat': cloneSeed(data.nat),
   };
 
   // Penghitung `.id` BARU, dibagi SEMUA koleksi dalam satu instance server (format `*<n>`, lihat task brief).
@@ -167,19 +175,28 @@ export function startFakeRouterRest(
     json: (status: number, body: unknown) => void,
     res: ServerResponse,
   ): void {
-    const list = collections[match.collectionPath];
-    if (list === undefined) {
+    const stored = collections[match.collectionPath];
+    if (stored === undefined) {
       json(404, { error: 404, message: 'Not Found' });
       return;
     }
+    // `GET` koleksi mengembalikan `stored` APA ADANYA tanpa syarat (larik atau bukan -- byte-for-byte perilaku
+    // lama bila belum ada tulisan apa pun). Tulis dan permintaan ber-`.id` BUTUH larik untuk dicari/diubah; seed
+    // bukan larik (kasus langka, tak dipakai tes mana pun hari ini) membuat keduanya gagal `404` dengan aman,
+    // bukan melempar.
+    const list = Array.isArray(stored) ? (stored as Record<string, unknown>[]) : null;
     const hasJsonBody = () => record.contentType?.toLowerCase().includes('application/json');
 
     if (match.id === null) {
       if (method === 'GET') {
-        json(200, list);
+        json(200, stored);
         return;
       }
       if (method === 'PUT') {
+        if (list === null) {
+          json(404, { error: 404, message: 'Not Found' });
+          return;
+        }
         if (!hasJsonBody()) {
           json(415, { error: 415, message: 'Unsupported Media Type' });
           return;
@@ -199,7 +216,11 @@ export function startFakeRouterRest(
       return;
     }
 
-    // Permintaan ber-`.id`.
+    // Permintaan ber-`.id`: butuh larik untuk dicari.
+    if (list === null) {
+      json(404, { error: 404, message: 'Not Found' });
+      return;
+    }
     const index = list.findIndex((entry) => entry['.id'] === match.id);
     if (method === 'GET') {
       if (index === -1) {
@@ -356,7 +377,10 @@ export function startFakeRouterRest(
             server.close(() => done());
             server.closeAllConnections();
           }),
-        records: (path: string) => (collections[path] ?? []).slice(),
+        records: (path: string) => {
+          const stored = collections[path];
+          return Array.isArray(stored) ? (stored as Record<string, unknown>[]).slice() : [];
+        },
       });
     });
   });

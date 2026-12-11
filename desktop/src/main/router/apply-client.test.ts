@@ -3,9 +3,11 @@
 // badan) benar-benar teruji, bukan sekadar diasumsikan benar oleh level yang sama yang menulisnya.
 
 import type { ApplyStep } from '@countrylock/router';
+import { buildApplyPlan, diffRouter } from '@countrylock/router';
 import { afterEach, describe, expect, test } from 'vitest';
 import { type FakeRouterRest, startFakeRouterRest } from '../../../test-support/fake-router-rest';
 import { applyPlan, applyStep } from './apply-client';
+import { readRouterInventory } from './inventory-client';
 
 const HOST = '127.0.0.1';
 
@@ -479,5 +481,101 @@ describe('applyStep: data router tak dipercaya -- tak pernah ditempel mentah ke 
     expect(result.ok).toBe(false);
     if (!result.ok) expect(result.reason).toBe('pool-ranges-missing');
     expect(server.requests).toHaveLength(0);
+  });
+});
+
+// Perbaikan putaran review Task 4 (temuan Minor #5): `fake-router-rest.ts` menolak `PUT`/`PATCH` tanpa
+// `content-type: application/json` dengan `415` -- `apply-client.ts` sendiri SELALU mengirim header itu dengan
+// benar (lihat `sendRouterRequest`), jadi jalur ini tak pernah tersentuh lewat `applyStep`; tes ini memukul server
+// palsu LANGSUNG lewat `fetch` biasa untuk membuktikan perilakunya nyata, bukan cuma diasumsikan.
+describe('fake-router-rest: 415 pada PUT/PATCH tanpa content-type application/json', () => {
+  test('PUT /rest/interface/bridge tanpa content-type -> 415', async () => {
+    const server = await start();
+    const response = await fetch(`http://${HOST}:${server.port}${PATH_BRIDGES}`, {
+      method: 'PUT',
+      body: JSON.stringify({ name: 'br1' }),
+    });
+    expect(response.status).toBe(415);
+    await response.body?.cancel();
+  });
+});
+
+// Perbaikan putaran review Task 4: tes regresi lintas-task (K7 blocking finding -- Task 3's `natFields` dulu salah,
+// sudah diperbaiki `70b192c7`). Memanggil FUNGSI NYATA dari SETIAP task (1: `ClRouterDesired`/`ClNat` bentuk
+// fixture; 2: `readRouterInventory`; 3: `diffRouter`/`buildApplyPlan`; 4: `applyPlan` milik berkas ini sendiri)
+// berurutan lewat server HTTP palsu yang SAMA, dua kali (sebelum dan sesudah menerapkan): membuktikan lapisan
+// baca/tulis/selisih kodebase ini SALING SEPAKAT satu sama lain untuk tiga jenis field yang pernah salah
+// (bridge disabled, NAT chain/action, dhcpServer+pool) -- TIDAK membuktikan apa pun tentang RouterOS NYATA
+// (server palsu ini masih sekadar tiruan HTTP atas bentuk REST yang didokumentasikan, §5.2a; itu tetap menunggu
+// uji router sungguhan seperti sudah dicatat spek).
+describe('round-trip lintas-task: baca -> selisih -> terapkan -> baca ulang -> selisih bersih', () => {
+  test('bridge disabled diaktifkan kembali, NAT to-addresses diperbaiki, dhcpServer+pool baru ditambah -> diff bersih', async () => {
+    const server = await start(undefined, {
+      bridges: [{ '.id': '*1', name: 'br1', disabled: 'true' }],
+      addresses: [],
+      pools: [],
+      dhcpServers: [],
+      dhcpNetworks: [],
+      nat: [
+        {
+          '.id': '*6',
+          chain: 'dstnat',
+          'dst-address': '192.168.1.50',
+          'to-addresses': '10.0.0.99',
+        },
+      ],
+    });
+
+    const desired = {
+      routerDesired: {
+        bridges: [{ name: 'br1' }],
+        addresses: [],
+        dhcpServers: [
+          {
+            name: 'dhcp1',
+            bridge: 'br1',
+            poolLabel: 'mikrotik-only' as const,
+            leaseTime: '1m',
+            lockedAddress: '10.0.0.5',
+          },
+        ],
+        dhcpNetworks: [],
+      },
+      nat: [{ srcNat: null, dstNat: { dstAddress: '192.168.1.50', toAddresses: '10.0.0.9' } }],
+      network: { computerIp: '10.0.0.1', prefixLength: 24 },
+    };
+
+    // 1) Baca (Task 2, fungsi nyata).
+    const before = await readRouterInventory(optsFor(server));
+    expect(before.ok).toBe(true);
+    if (!before.ok) return;
+
+    // 2) Selisih (Task 3, fungsi nyata) -- tiga perbedaan: bridge disabled, NAT to-addresses, dhcpServer hilang.
+    const diffBefore = diffRouter(desired, before.inventory);
+    expect(diffBefore.clean).toBe(false);
+    expect(diffBefore.bridges.map((i) => i.kind)).toEqual(['differs']);
+    expect(diffBefore.nat.map((i) => i.kind)).toEqual(['differs']);
+    expect(diffBefore.dhcpServers.map((i) => i.kind)).toEqual(['missing']);
+
+    // 3) Rencana (Task 3, fungsi nyata).
+    const plan = buildApplyPlan(diffBefore, before.inventory, '203.0.113.1');
+    expect(plan.blockedBySelfConnection).toEqual([]);
+    expect(plan.steps).toHaveLength(3);
+
+    // 4) Terapkan (Task 4, fungsi berkas ini SENDIRI) atas SERVER PALSU YANG SAMA.
+    const applyResult = await applyPlan(optsFor(server), plan.steps, () => undefined);
+    expect(applyResult.failedAt).toBeNull();
+    expect(applyResult.completed).toEqual(plan.steps);
+
+    // 5) Baca ULANG (Task 2) lalu selisih ULANG (Task 3) atas keadaan PASCA-TULIS -- bersih untuk SEMUA jenis.
+    const after = await readRouterInventory(optsFor(server));
+    expect(after.ok).toBe(true);
+    if (!after.ok) return;
+    const diffAfter = diffRouter(desired, after.inventory);
+    expect(diffAfter.bridges.every((i) => i.kind === 'matches')).toBe(true);
+    expect(diffAfter.nat.every((i) => i.kind === 'matches')).toBe(true);
+    expect(diffAfter.dhcpServers.every((i) => i.kind === 'matches')).toBe(true);
+    expect(diffAfter.orphanPools).toEqual([]);
+    expect(diffAfter.clean).toBe(true);
   });
 });

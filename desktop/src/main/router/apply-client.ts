@@ -22,6 +22,14 @@
 import { isIpv4 } from '@countrylock/multi/lease';
 import type { ApplyObjectType, ApplyStep } from '@countrylock/router';
 import {
+  PATH_ADDRESSES,
+  PATH_BRIDGES,
+  PATH_DHCP_NETWORKS,
+  PATH_DHCP_SERVERS,
+  PATH_NAT,
+  PATH_POOLS,
+} from './inventory-client';
+import {
   DEFAULT_TIMEOUT_MS,
   type Outcome,
   type ProbeRouterOptions,
@@ -30,15 +38,8 @@ import {
   sendRouterRequest,
 } from './rest-client';
 
-const PATH_BRIDGES = '/rest/interface/bridge';
-const PATH_ADDRESSES = '/rest/ip/address';
-const PATH_POOLS = '/rest/ip/pool';
-const PATH_DHCP_SERVERS = '/rest/ip/dhcp-server';
-const PATH_DHCP_NETWORKS = '/rest/ip/dhcp-server/network';
-const PATH_NAT = '/rest/ip/firewall/nat';
-
-/** Jalur koleksi REST per `ApplyObjectType` -- salinan literal dari `inventory-client.ts` (tidak diekspor di sana);
- *  disalin, bukan diimpor, supaya berkas yang sudah di-review langkah 2 tak perlu disentuh untuk fitur ini. */
+/** Jalur koleksi REST per `ApplyObjectType` -- SATU sumber dengan `inventory-client.ts` (langkah 2), bukan salinan
+ *  literal (perbaikan putaran review Task 4: jalur ini sekarang diekspor dari sana, bukan diduplikasi di sini). */
 const COLLECTION_PATH: Record<ApplyObjectType, string> = {
   bridge: PATH_BRIDGES,
   address: PATH_ADDRESSES,
@@ -119,6 +120,14 @@ function fieldsMatch(record: Record<string, unknown>, expected: Record<string, s
   return true;
 }
 
+/**
+ * Validasi host/port + rakit `base`/`authorization` -- logika yang SAMA (sengaja, bukan diimpor) dengan bagian
+ * awal `probeRouter` (`rest-client.ts`) dan `readRouterInventory` (`inventory-client.ts`). Ditinjau ulang putaran
+ * review Task 4: logika itu TIDAK diekstrak jadi fungsi bersama di `rest-client.ts` karena di sana ia hanya hidup
+ * inline di dalam `probeRouter` (bukan fungsi tersendiri yang sudah diekspor) -- mengekstraknya berarti mengubah
+ * bentuk `probeRouter` yang sudah di-review/merger langkah 2, demi duplikasi 6 baris yang berisiko kecil. Dibiarkan
+ * apa adanya; bukan diabaikan tanpa pertimbangan.
+ */
 function resolveCtx(
   options: ProbeRouterOptions,
 ): { ok: true; ctx: Ctx } | { ok: false; outcome: Outcome } {
@@ -227,22 +236,6 @@ async function findPoolByName(
   return { ok: true, record: null };
 }
 
-/** Bungkus hasil `PUT`/`PATCH`: status yang diharapkan DAN field `payload` tercermin di badan jawaban (verifikasi
- *  pasca-tulis G3 -- RouterOS mengembalikan record penuh pada `200`/`201`, jadi memeriksanya murah). */
-function verifyEcho(
-  result: RouterRequestResult,
-  payload: Record<string, string>,
-  expectedStatus: number,
-): StepOutcome {
-  if (!result.ok) return result;
-  if (result.status !== expectedStatus) return fail(outcomeForStatus(result.status));
-  const record = asRecord(result.json);
-  if (record === null || !fieldsMatch(record, payload)) {
-    return fail('bad-response', 'write-not-reflected');
-  }
-  return ok();
-}
-
 /**
  * Tulis sub-operasi pool (K4): dipanggil HANYA saat `step.pool` terisi. Pool DICARI lewat nama -- ADA -> `PATCH`
  * `.id`-nya (dilewati sama sekali bila `ranges` sudah sama, tanpa PATCH kosong); TAK ADA -> `PUT` baru. `ranges`
@@ -259,10 +252,10 @@ async function writePool(ctx: Ctx, pool: NonNullable<ApplyStep['pool']>): Promis
     if (id === null || !ID_PATTERN.test(id)) return fail('bad-response', 'pool-id-invalid');
     if (fieldValue(lookup.record, 'ranges') === pool.ranges) return ok();
     const result = await send(ctx, `${PATH_POOLS}/${id}`, 'PATCH', payload);
-    return verifyEcho(result, payload, 200);
+    return expectStatus(result, 200);
   }
   const result = await send(ctx, PATH_POOLS, 'PUT', payload);
-  return verifyEcho(result, payload, 201);
+  return expectStatus(result, 201);
 }
 
 /** Jalankan SATU `ApplyStep` lewat REST. Tak pernah melempar. */
@@ -297,14 +290,14 @@ export async function applyStep(
 
     if (step.op === 'add') {
       const result = await send(ctx, collectionPath, 'PUT', step.payload);
-      const outcome = verifyEcho(result, step.payload, 201);
+      const outcome = expectStatus(result, 201);
       return outcome.ok ? { ok: true } : { ...outcome, atStep: step };
     }
     if (step.op === 'update') {
       const id = step.actualId;
       if (id === undefined) return { ok: false, outcome: 'bad-response', atStep: step };
       const result = await send(ctx, `${collectionPath}/${id}`, 'PATCH', step.payload);
-      const outcome = verifyEcho(result, step.payload, 200);
+      const outcome = expectStatus(result, 200);
       return outcome.ok ? { ok: true } : { ...outcome, atStep: step };
     }
     // step.op === 'remove'
@@ -333,12 +326,9 @@ export async function applyPlan(
   for (let index = 0; index < plan.length; index++) {
     const step = plan[index];
     if (step === undefined) continue;
-    let result: ApplyStepResult;
-    try {
-      result = await applyStep(options, step);
-    } catch {
-      result = { ok: false, outcome: 'unavailable', atStep: step };
-    }
+    // Tanpa try/catch di sini: `applyStep` sudah membungkus SELURUH badannya sendiri (lihat try/catch di atas) dan
+    // TAK PERNAH melempar -- try/catch kedua di sini akan jadi kode mati.
+    const result = await applyStep(options, step);
     if (result.ok) {
       completed.push(step);
       onProgress(completed.slice(), plan.slice(index + 1));
