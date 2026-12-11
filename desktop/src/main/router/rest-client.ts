@@ -1,4 +1,8 @@
-// Klien REST router jump, hanya-baca (fase 5a). Hanya `GET` pada empat jalur tetap; tak ada jalur yang disusun dari data.
+// Klien REST router jump. `probeRouter` (fase 5a) hanya `GET` pada empat jalur tetap; tak ada jalur yang disusun dari
+// data. `sendRouterRequest` (langkah 3, terapkan) adalah helper TULIS baru yang mewarisi batas waktu dan ukuran
+// badan yang sama (`DEFAULT_TIMEOUT_MS`/`BODY_LIMIT_BYTES` via `readLimited`) -- dipakai `apply-client.ts` untuk
+// `GET`-by-id, `PUT`, `PATCH`, dan `DELETE`. Jalur ber-`.id` SELALU disusun PEMANGGIL dari `ApplyStep.actualId`;
+// `sendRouterRequest` sendiri TIDAK memvalidasi bentuk `.id` -- itu tanggung jawab pemanggil (lihat `apply-client.ts`).
 // Sandi router hanya hidup di satu header `Authorization` per permintaan: tak pernah masuk hasil, log, atau pesan galat
 // (hasil hanya berupa data bertipe atau kode `outcome`). `probeRouter` TIDAK PERNAH melempar.
 // `fetch` global Node dengan `redirect: 'manual'`: pengalihan tak diikuti, jadi sandi tak diteruskan ke host lain.
@@ -24,7 +28,7 @@ export interface ProbeRouterOptions {
   signal?: AbortSignal;
 }
 
-const DEFAULT_TIMEOUT_MS = 4000;
+export const DEFAULT_TIMEOUT_MS = 4000;
 const BODY_LIMIT_BYTES = 256 * 1024;
 const TEXT_LIMIT = 100;
 
@@ -113,6 +117,74 @@ export async function fetchRouterJson(
     return { ok: true, json: JSON.parse(text) as unknown };
   } catch {
     return fail('bad-response');
+  }
+}
+
+export type RouterWriteMethod = 'GET' | 'PUT' | 'PATCH' | 'DELETE';
+
+export type RouterRequestResult =
+  | { ok: true; status: number; json: unknown }
+  | { ok: false; outcome: Outcome };
+
+/**
+ * Satu permintaan REST ber-METODE ke jalur yang sudah disusun PEMANGGIL (langkah 3, terapkan); tak pernah melempar.
+ * BEDA dengan `fetchRouterJson`: status HTTP apa pun yang badannya terbaca (termasuk 4xx/5xx, dan badan kosong pada
+ * `204`) dikembalikan sebagai `ok:true` -- pemanggil (`apply-client.ts`) yang menafsirkan kode status sesuai
+ * konteksnya (mis. `404` pada pengecekan-sebelum-tulis berarti "objek sudah hilang", beda makna dari `404` pada
+ * `fetchRouterJson` yang berarti "bukan RouterOS v7"). Hanya kegagalan di level transport (jaringan, batas waktu,
+ * pembatalan, pengalihan, atau badan yang gagal dibaca/rusak) yang jadi `ok:false`.
+ */
+export async function sendRouterRequest(
+  fetchImpl: typeof fetch,
+  base: string,
+  path: string,
+  method: RouterWriteMethod,
+  authorization: string,
+  timeoutMs: number,
+  signal: AbortSignal | undefined,
+  body?: Record<string, string>,
+): Promise<RouterRequestResult> {
+  let response: Response;
+  const headers: Record<string, string> =
+    body === undefined
+      ? { authorization, accept: 'application/json' }
+      : { authorization, accept: 'application/json', 'content-type': 'application/json' };
+  try {
+    response = await fetchImpl(`${base}${path}`, {
+      method,
+      headers,
+      redirect: 'manual',
+      cache: 'no-store',
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      signal:
+        signal === undefined
+          ? AbortSignal.timeout(timeoutMs)
+          : AbortSignal.any([AbortSignal.timeout(timeoutMs), signal]),
+    });
+  } catch {
+    return { ok: false, outcome: signal?.aborted ? 'cancelled' : 'unreachable' };
+  }
+  const status = response.status;
+  if (response.type === 'opaqueredirect' || (status >= 300 && status < 400)) {
+    await response.body?.cancel().catch(() => undefined);
+    return { ok: false, outcome: 'bad-response' };
+  }
+  if (status === 204) {
+    await response.body?.cancel().catch(() => undefined);
+    return { ok: true, status, json: null };
+  }
+  let text: string | null;
+  try {
+    text = await readLimited(response);
+  } catch {
+    return { ok: false, outcome: signal?.aborted ? 'cancelled' : 'unavailable' };
+  }
+  if (text === null) return { ok: false, outcome: 'bad-response' };
+  if (text === '') return { ok: true, status, json: null };
+  try {
+    return { ok: true, status, json: JSON.parse(text) as unknown };
+  } catch {
+    return { ok: false, outcome: 'bad-response' };
   }
 }
 

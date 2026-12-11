@@ -1,0 +1,441 @@
+// Tes `applyStep`/`applyPlan` (langkah 3, terapkan) atas server HTTP palsu NYATA (`fake-router-rest.ts`, diperluas
+// langkah ini) -- bukan `fetchImpl` yang sepenuhnya palsu, supaya urutan dan bentuk permintaan REST (metode, jalur,
+// badan) benar-benar teruji, bukan sekadar diasumsikan benar oleh level yang sama yang menulisnya.
+
+import type { ApplyStep } from '@countrylock/router';
+import { afterEach, describe, expect, test } from 'vitest';
+import { type FakeRouterRest, startFakeRouterRest } from '../../../test-support/fake-router-rest';
+import { applyPlan, applyStep } from './apply-client';
+
+const HOST = '127.0.0.1';
+
+const PATH_BRIDGES = '/rest/interface/bridge';
+const PATH_ADDRESSES = '/rest/ip/address';
+const PATH_POOLS = '/rest/ip/pool';
+const PATH_DHCP_SERVERS = '/rest/ip/dhcp-server';
+
+let servers: FakeRouterRest[] = [];
+
+afterEach(async () => {
+  await Promise.all(servers.map((s) => s.close()));
+  servers = [];
+});
+
+async function start(
+  handler: (
+    path: string,
+  ) => import('../../../test-support/fake-router-rest').FakeMode | undefined = () => undefined,
+  data: import('../../../test-support/fake-router-rest').FakeRouterData = {},
+): Promise<FakeRouterRest> {
+  const server = await startFakeRouterRest(handler, data);
+  servers.push(server);
+  return server;
+}
+
+function methods(server: FakeRouterRest): string[] {
+  return server.requests.map((r) => `${r.method} ${r.path}`);
+}
+
+function optsFor(server: { port: number }) {
+  return { host: HOST, port: server.port, username: 'admin', password: 'x', timeoutMs: 2000 };
+}
+
+describe('applyStep: dispatch dasar PUT/PATCH/DELETE', () => {
+  test('op:add -> PUT koleksi tanpa id; op:update -> PATCH .id; op:remove -> DELETE .id', async () => {
+    const addServer = await start();
+    const addStep: ApplyStep = {
+      op: 'add',
+      type: 'bridge',
+      key: 'br1',
+      payload: { name: 'br1', disabled: 'false' },
+    };
+    const addResult = await applyStep(optsFor(addServer), addStep);
+    expect(addResult).toEqual({ ok: true });
+    expect(methods(addServer)).toEqual(['PUT /rest/interface/bridge']);
+    expect(addServer.records(PATH_BRIDGES)).toEqual([
+      { '.id': '*1', name: 'br1', disabled: 'false' },
+    ]);
+
+    const updateServer = await start(undefined, {
+      bridges: [{ '.id': '*10', name: 'br2', disabled: 'false' }],
+    });
+    const updateStep: ApplyStep = {
+      op: 'update',
+      type: 'bridge',
+      key: 'br2',
+      actualId: '*10',
+      payload: { disabled: 'true' },
+      expectedActual: { name: 'br2', disabled: 'false' },
+    };
+    const updateResult = await applyStep(optsFor(updateServer), updateStep);
+    expect(updateResult).toEqual({ ok: true });
+    // Pengecekan sebelum menulis (K7): GET lebih dulu, lalu PATCH ke jalur ber-`.id` yang SAMA.
+    expect(methods(updateServer)).toEqual([
+      'GET /rest/interface/bridge/*10',
+      'PATCH /rest/interface/bridge/*10',
+    ]);
+    expect(updateServer.records(PATH_BRIDGES)).toEqual([
+      { '.id': '*10', name: 'br2', disabled: 'true' },
+    ]);
+
+    const removeServer = await start(undefined, {
+      bridges: [{ '.id': '*20', name: 'br3', disabled: 'false' }],
+    });
+    const removeStep: ApplyStep = {
+      op: 'remove',
+      type: 'bridge',
+      key: 'br3',
+      actualId: '*20',
+      payload: {},
+      expectedActual: { name: 'br3', disabled: 'false' },
+    };
+    const removeResult = await applyStep(optsFor(removeServer), removeStep);
+    expect(removeResult).toEqual({ ok: true });
+    expect(methods(removeServer)).toEqual([
+      'GET /rest/interface/bridge/*20',
+      'DELETE /rest/interface/bridge/*20',
+    ]);
+    expect(removeServer.records(PATH_BRIDGES)).toEqual([]);
+  });
+});
+
+describe('applyStep: pengecekan sebelum menulis (K7)', () => {
+  test('update: GET .id sebelum PATCH -- 404 (objek sudah hilang) berhenti tanpa PATCH', async () => {
+    const server = await start(undefined, { addresses: [] });
+    const step: ApplyStep = {
+      op: 'update',
+      type: 'address',
+      key: '192.168.1.5/24@br1',
+      actualId: '*5',
+      payload: { disabled: 'true' },
+      expectedActual: { address: '192.168.1.5/24', interface: 'br1', disabled: 'false' },
+    };
+    const result = await applyStep(optsFor(server), step);
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.atStep).toBe(step);
+      expect(result.reason).toBe('changed-since-review');
+    }
+    expect(methods(server)).toEqual(['GET /rest/ip/address/*5']);
+  });
+
+  test('remove: GET .id sebelum DELETE -- hasil beda dari expectedActual berhenti tanpa DELETE', async () => {
+    const server = await start(undefined, {
+      addresses: [{ '.id': '*5', address: '192.168.1.5/24', interface: 'br1', disabled: 'true' }],
+    });
+    const step: ApplyStep = {
+      op: 'remove',
+      type: 'address',
+      key: '192.168.1.5/24@br1',
+      actualId: '*5',
+      payload: {},
+      // expectedActual (ditinjau operator) bilang disabled:false, tapi router SEKARANG bilang disabled:true.
+      expectedActual: { address: '192.168.1.5/24', interface: 'br1', disabled: 'false' },
+    };
+    const result = await applyStep(optsFor(server), step);
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.reason).toBe('changed-since-review');
+    expect(methods(server)).toEqual(['GET /rest/ip/address/*5']);
+    // Record tak tersentuh.
+    expect(server.records(PATH_ADDRESSES)).toEqual([
+      { '.id': '*5', address: '192.168.1.5/24', interface: 'br1', disabled: 'true' },
+    ]);
+  });
+
+  test('add: TIDAK PERNAH melakukan pengecekan sebelum menulis -- hanya satu PUT, tanpa GET', async () => {
+    const server = await start();
+    const step: ApplyStep = {
+      op: 'add',
+      type: 'address',
+      key: '192.168.1.6/24@br1',
+      payload: { address: '192.168.1.6/24', interface: 'br1', disabled: 'false' },
+    };
+    const result = await applyStep(optsFor(server), step);
+    expect(result).toEqual({ ok: true });
+    expect(methods(server)).toEqual(['PUT /rest/ip/address']);
+  });
+});
+
+describe('applyStep: sub-operasi pool (K4)', () => {
+  test('dhcpServer op:add ber-pool: pool DULU (dicari lalu PUT baru), baru dhcpServer; urutan permintaan benar', async () => {
+    const server = await start();
+    const step: ApplyStep = {
+      op: 'add',
+      type: 'dhcpServer',
+      key: 'dhcp1',
+      payload: {
+        name: 'dhcp1',
+        interface: 'bridge1',
+        'lease-time': '1m',
+        'address-pool': 'cl-dhcp1-pool',
+      },
+      pool: { name: 'cl-dhcp1-pool', ranges: '10.0.0.10-10.0.0.20' },
+    };
+    const result = await applyStep(optsFor(server), step);
+    expect(result).toEqual({ ok: true });
+    expect(methods(server)).toEqual([
+      'GET /rest/ip/pool', // cari pool menurut nama -- tak ada
+      'PUT /rest/ip/pool', // buat baru
+      'PUT /rest/ip/dhcp-server', // BARU KEMUDIAN payload DHCP Server
+    ]);
+    expect(server.records(PATH_POOLS)).toEqual([
+      { '.id': '*1', name: 'cl-dhcp1-pool', ranges: '10.0.0.10-10.0.0.20' },
+    ]);
+    expect(server.records(PATH_DHCP_SERVERS)).toEqual([
+      {
+        '.id': '*2',
+        name: 'dhcp1',
+        interface: 'bridge1',
+        'lease-time': '1m',
+        'address-pool': 'cl-dhcp1-pool',
+      },
+    ]);
+  });
+
+  test('dhcpServer step ber-pool: pool gagal ditulis -> payload dhcpServer TIDAK PERNAH dikirim, langkah gagal', async () => {
+    const server = await start((path) => (path === PATH_POOLS ? 'error' : undefined));
+    const step: ApplyStep = {
+      op: 'add',
+      type: 'dhcpServer',
+      key: 'dhcp1',
+      payload: {
+        name: 'dhcp1',
+        interface: 'bridge1',
+        'lease-time': '1m',
+        'address-pool': 'cl-dhcp1-pool',
+      },
+      pool: { name: 'cl-dhcp1-pool', ranges: '10.0.0.10-10.0.0.20' },
+    };
+    const result = await applyStep(optsFor(server), step);
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.atStep).toBe(step);
+    // Permintaan ke koleksi DHCP Server TIDAK PERNAH terjadi.
+    expect(server.requests.some((r) => r.path.startsWith(PATH_DHCP_SERVERS))).toBe(false);
+    expect(server.records(PATH_DHCP_SERVERS)).toEqual([]);
+  });
+
+  test('dhcpServer op:update ber-pool YANG SUDAH ADA dan rentangnya sama -> pool dilewati (tanpa PATCH), tetap menulis dhcpServer', async () => {
+    const server = await start(undefined, {
+      pools: [{ '.id': '*9', name: 'cl-dhcp1-pool', ranges: '10.0.0.10-10.0.0.20' }],
+      dhcpServers: [
+        {
+          '.id': '*4',
+          name: 'dhcp1',
+          interface: 'bridge1',
+          'lease-time': '1m',
+          'address-pool': 'cl-dhcp1-pool',
+        },
+      ],
+    });
+    const step: ApplyStep = {
+      op: 'update',
+      type: 'dhcpServer',
+      key: 'dhcp1',
+      actualId: '*4',
+      payload: { 'lease-time': '2m' },
+      expectedActual: {
+        name: 'dhcp1',
+        interface: 'bridge1',
+        'lease-time': '1m',
+        'address-pool': 'cl-dhcp1-pool',
+      },
+      pool: { name: 'cl-dhcp1-pool', ranges: '10.0.0.10-10.0.0.20' },
+    };
+    const result = await applyStep(optsFor(server), step);
+    expect(result).toEqual({ ok: true });
+    expect(methods(server)).toEqual([
+      'GET /rest/ip/dhcp-server/*4', // K7 pre-write check pada objek dhcpServer utama
+      'GET /rest/ip/pool', // cari pool -- ADA, rentang sudah sama
+      'PATCH /rest/ip/dhcp-server/*4', // langsung payload dhcpServer, TANPA PATCH/PUT pool
+    ]);
+    expect(server.records(PATH_POOLS)).toEqual([
+      { '.id': '*9', name: 'cl-dhcp1-pool', ranges: '10.0.0.10-10.0.0.20' },
+    ]);
+  });
+
+  test('dhcpServer op:update ber-pool YANG SUDAH ADA tapi rentangnya beda -> pool di-PATCH lewat .id-nya', async () => {
+    const server = await start(undefined, {
+      pools: [{ '.id': '*9', name: 'cl-dhcp1-pool', ranges: '10.0.0.10-10.0.0.20' }],
+      dhcpServers: [
+        {
+          '.id': '*4',
+          name: 'dhcp1',
+          interface: 'bridge1',
+          'lease-time': '1m',
+          'address-pool': 'cl-dhcp1-pool',
+        },
+      ],
+    });
+    const step: ApplyStep = {
+      op: 'update',
+      type: 'dhcpServer',
+      key: 'dhcp1',
+      actualId: '*4',
+      payload: {},
+      expectedActual: {
+        name: 'dhcp1',
+        interface: 'bridge1',
+        'lease-time': '1m',
+        'address-pool': 'cl-dhcp1-pool',
+      },
+      pool: { name: 'cl-dhcp1-pool', ranges: '10.0.0.30-10.0.0.40' },
+    };
+    const result = await applyStep(optsFor(server), step);
+    expect(result).toEqual({ ok: true });
+    expect(methods(server)).toEqual([
+      'GET /rest/ip/dhcp-server/*4',
+      'GET /rest/ip/pool',
+      'PATCH /rest/ip/pool/*9',
+      'PATCH /rest/ip/dhcp-server/*4',
+    ]);
+    expect(server.records(PATH_POOLS)).toEqual([
+      { '.id': '*9', name: 'cl-dhcp1-pool', ranges: '10.0.0.30-10.0.0.40' },
+    ]);
+  });
+});
+
+describe('applyStep: pengecekan pool yatim (K8)', () => {
+  test('remove type:pool: ADA entri dhcp-server yang masih merujuk pool -> batalkan, TANPA DELETE', async () => {
+    const server = await start(undefined, {
+      pools: [{ '.id': '*9', name: 'cl-old-pool', ranges: '10.0.0.1-10.0.0.9' }],
+      dhcpServers: [
+        {
+          '.id': '*4',
+          name: 'dhcp1',
+          interface: 'bridge1',
+          'lease-time': '1m',
+          'address-pool': 'cl-old-pool',
+        },
+      ],
+    });
+    const step: ApplyStep = {
+      op: 'remove',
+      type: 'pool',
+      key: 'cl-old-pool',
+      actualId: '*9',
+      payload: {},
+      expectedActual: { name: 'cl-old-pool', ranges: '10.0.0.1-10.0.0.9' },
+    };
+    const result = await applyStep(optsFor(server), step);
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.reason).toBe('pool-in-use');
+    expect(server.requests.some((r) => r.method === 'DELETE')).toBe(false);
+    expect(server.records(PATH_POOLS)).toEqual([
+      { '.id': '*9', name: 'cl-old-pool', ranges: '10.0.0.1-10.0.0.9' },
+    ]);
+  });
+
+  test('remove type:pool: TAK ADA entri dhcp-server yang merujuk pool -> lanjut DELETE', async () => {
+    const server = await start(undefined, {
+      pools: [{ '.id': '*9', name: 'cl-old-pool', ranges: '10.0.0.1-10.0.0.9' }],
+      dhcpServers: [],
+    });
+    const step: ApplyStep = {
+      op: 'remove',
+      type: 'pool',
+      key: 'cl-old-pool',
+      actualId: '*9',
+      payload: {},
+      expectedActual: { name: 'cl-old-pool', ranges: '10.0.0.1-10.0.0.9' },
+    };
+    const result = await applyStep(optsFor(server), step);
+    expect(result).toEqual({ ok: true });
+    expect(methods(server)).toEqual([
+      'GET /rest/ip/pool/*9', // K7
+      'GET /rest/ip/dhcp-server', // K8
+      'DELETE /rest/ip/pool/*9',
+    ]);
+    expect(server.records(PATH_POOLS)).toEqual([]);
+  });
+});
+
+describe('applyPlan: eksekusi berurutan dan progres', () => {
+  test('berhenti pada kegagalan pertama; completed/failedAt/remaining dan onProgress sesuai posisi', async () => {
+    let putCount = 0;
+    const server = await start((path) => {
+      if (path !== PATH_BRIDGES) return undefined;
+      putCount++;
+      return putCount === 2 ? 'error' : undefined;
+    });
+    const plan: ApplyStep[] = [
+      { op: 'add', type: 'bridge', key: 'br1', payload: { name: 'br1', disabled: 'false' } },
+      { op: 'add', type: 'bridge', key: 'br2', payload: { name: 'br2', disabled: 'false' } },
+      { op: 'add', type: 'bridge', key: 'br3', payload: { name: 'br3', disabled: 'false' } },
+    ];
+    const progressCalls: Array<{ done: ApplyStep[]; remaining: ApplyStep[] }> = [];
+    const result = await applyPlan(optsFor(server), plan, (done, remaining) => {
+      progressCalls.push({ done, remaining });
+    });
+    expect(result.completed).toEqual([plan[0]]);
+    expect(result.failedAt).toBe(plan[1]);
+    expect(result.remaining).toEqual([plan[2]]);
+    // Berurutan, BUKAN paralel: langkah 3 (br3) tak pernah dicoba -- hanya 2 PUT dikirim.
+    expect(methods(server)).toEqual(['PUT /rest/interface/bridge', 'PUT /rest/interface/bridge']);
+
+    expect(progressCalls).toHaveLength(2);
+    expect(progressCalls[0]).toEqual({ done: [plan[0]], remaining: [plan[1], plan[2]] });
+    // Panggilan `onProgress` TERAKHIR sama persis dengan `completed`/`remaining` hasil akhir.
+    expect(progressCalls[1]).toEqual({ done: result.completed, remaining: result.remaining });
+  });
+
+  test('plan kosong -> selesai tanpa permintaan apa pun dan tanpa panggilan onProgress', async () => {
+    const server = await start();
+    let calls = 0;
+    const result = await applyPlan(optsFor(server), [], () => {
+      calls++;
+    });
+    expect(result).toEqual({ completed: [], failedAt: null, remaining: [] });
+    expect(calls).toBe(0);
+    expect(server.requests).toHaveLength(0);
+  });
+
+  test('plan yang seluruhnya sukses -> completed berisi semua langkah, failedAt null, remaining kosong', async () => {
+    const server = await start();
+    const plan: ApplyStep[] = [
+      { op: 'add', type: 'bridge', key: 'br1', payload: { name: 'br1', disabled: 'false' } },
+      { op: 'add', type: 'bridge', key: 'br2', payload: { name: 'br2', disabled: 'false' } },
+    ];
+    const result = await applyPlan(optsFor(server), plan, () => undefined);
+    expect(result).toEqual({ completed: plan, failedAt: null, remaining: [] });
+  });
+});
+
+// Temuan Task 4 (DIAMKAN, bukan diperbaiki di sini -- lihat laporan): `natFields` (apply-plan.ts, Task 3, SUDAH
+// MERGE) menulis `chain: value.kind` ('src-nat'/'dst-nat', dengan strip) ke badan PUT/PATCH, tetapi RouterOS NYATA
+// memakai `chain: 'srcnat'/'dstnat'` (TANPA strip, dikonfirmasi `mapNat` di `inventory-client.ts`: `chain !==
+// 'srcnat' && chain !== 'dstnat'`). Akibatnya pengecekan-sebelum-tulis (K7) untuk NAT update/remove akan SELALU
+// gagal "changed-since-review" (expectedActual.chain tak pernah cocok dengan hasil GET yang chain-nya 'srcnat'),
+// dan `add` akan menulis `chain: 'src-nat'` yang salah ke router sungguhan. Tes ini membuktikan perilaku `applyStep`
+// yang BENAR terhadap data seperti itu (gagal tertutup, bukan menulis data yang salah secara diam-diam) -- bukan
+// bukti bahwa `natFields` sendiri benar.
+describe('applyStep: NAT -- bukti perilaku apa adanya (lihat catatan di atas)', () => {
+  test('update NAT: expectedActual.chain "src-nat" tak pernah cocok dengan chain RouterOS nyata "srcnat" -> gagal tertutup, tanpa PATCH', async () => {
+    const server = await start(undefined, {
+      nat: [
+        {
+          '.id': '*6',
+          chain: 'srcnat',
+          'dst-address': '192.168.1.0/24',
+          'to-addresses': '1.2.3.4',
+        },
+      ],
+    });
+    const step: ApplyStep = {
+      op: 'update',
+      type: 'nat',
+      key: 'src-nat@192.168.1.0/24',
+      actualId: '*6',
+      payload: { disabled: 'true' },
+      expectedActual: {
+        chain: 'src-nat',
+        'dst-address': '192.168.1.0/24',
+        'to-addresses': '1.2.3.4',
+        disabled: 'false',
+      },
+    };
+    const result = await applyStep(optsFor(server), step);
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.reason).toBe('changed-since-review');
+    expect(server.requests.some((r) => r.method === 'PATCH')).toBe(false);
+  });
+});
