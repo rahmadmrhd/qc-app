@@ -102,9 +102,18 @@ function poolFields(value: { name: string; ranges: string }): Record<string, str
  *  (struktural, tak perlu nama tipe aslinya). */
 type NatValue = NonNullable<RouterDiff['nat'][number]['desired']>;
 
+/** RouterOS literal `chain` ('srcnat'/'dstnat', TANPA strip -- dikonfirmasi `inventory-client.ts` `mapNat`:
+ *  `if (chain !== 'srcnat' && chain !== 'dstnat') continue;`), BUKAN `NatDiffValue.kind` ('src-nat'/'dst-nat',
+ *  label internal berstrip) apa adanya -- menulis `kind` mentah ke `chain` mengirim nama chain yang RouterOS
+ *  tak kenal. `action` (verb RouterOS, BUKAN field `chain`) justru hyphenated SAMA PERSIS dengan `kind`, jadi
+ *  `kind` dipakai langsung untuk `action` tanpa terjemahan -- lihat `buildNatStep`. */
+function natChain(kind: NatValue['kind']): string {
+  return kind === 'src-nat' ? 'srcnat' : 'dstnat';
+}
+
 function natFields(value: NatValue): Record<string, string> {
   const out: Record<string, string> = {
-    chain: value.kind,
+    chain: natChain(value.kind),
     'dst-address': value.dstAddress,
     'to-addresses': value.toAddresses,
     // K6: sisi desired SELALU `false` ("harus aktif"); sisi actual boolean nyata hasil baca RouterOS. Reaktivasi
@@ -117,6 +126,25 @@ function natFields(value: NatValue): Record<string, string> {
   };
   if (value.outInterface !== undefined) out['out-interface'] = value.outInterface;
   return out;
+}
+
+/**
+ * Langkah `nat`: beda dari `buildFlatStep` murni karena `payload` `add`/`update` WAJIB membawa `action` (verb
+ * RouterOS yang membuat rule benar-benar berbuat sesuatu; `mapNat` tak pernah membaca/membandingkannya, jadi
+ * `diffFields` field-demi-field tak dapat menyimpulkannya dari `actual` -- field itu tak ada di sisi actual sama
+ * sekali) DAN `chain`-nya WAJIB selalu ditegaskan ulang (bukan hanya saat `diffFields` menganggapnya beda),
+ * supaya rule tetap benar walau router nyatanya menyimpang di luar yang terlihat `RouterInventory`. Keduanya
+ * TIDAK ikut `expectedActual` (pengecekan sebelum-tulis, K7, HANYA membandingkan field yang SUNGGUH dibaca
+ * `mapNat`; `chain` di `expectedActual` tetap nilai mentah `natFields` apa adanya, TANPA `action`).
+ */
+function buildNatStep(item: DiffItem<NatValue>, op: ApplyOp): ApplyStep {
+  const step = buildFlatStep(item, op, 'nat', natFields);
+  if (op === 'add' || op === 'update') {
+    // biome-ignore lint/style/noNonNullAssertion: kind 'missing'/'differs' selalu membawa `desired` non-null.
+    const kind = item.desired!.kind;
+    step.payload = { ...step.payload, chain: natChain(kind), action: kind };
+  }
+  return step;
 }
 
 /** Bangun satu `ApplyStep` dari `DiffItem` "datar" (bridge/address/dhcpNetwork/nat/pool): tanpa sub-operasi pool.
@@ -331,7 +359,7 @@ export function buildApplyPlan(
   for (const item of diff.nat) {
     const op = opFor(item.kind);
     if (op === null) continue;
-    natSteps.push(buildFlatStep(item, op, 'nat', natFields));
+    natSteps.push(buildNatStep(item, op));
   }
 
   const poolSteps: ApplyStep[] = [];

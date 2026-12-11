@@ -169,7 +169,7 @@ describe('buildApplyPlan: pemetaan kind->op dasar (K5)', () => {
         actualId: 'id-nat-extra',
         payload: {},
         expectedActual: {
-          chain: 'src-nat',
+          chain: 'srcnat',
           'dst-address': '192.168.1.20',
           'out-interface': 'BridgeAll',
           'to-addresses': '192.168.1.20',
@@ -478,9 +478,14 @@ describe('buildApplyPlan: reaktivasi NAT disabled (K6)', () => {
         type: 'nat',
         key: 'src-nat@192.168.1.20',
         actualId: 'id-nat-1',
-        payload: { disabled: 'false', 'to-addresses': '192.168.1.20' },
+        payload: {
+          disabled: 'false',
+          'to-addresses': '192.168.1.20',
+          chain: 'srcnat',
+          action: 'src-nat',
+        },
         expectedActual: {
-          chain: 'src-nat',
+          chain: 'srcnat',
           'dst-address': '192.168.1.20',
           'out-interface': 'BridgeAll',
           'to-addresses': '192.168.1.99',
@@ -515,6 +520,117 @@ describe('buildApplyPlan: reaktivasi NAT disabled (K6)', () => {
     };
     const result = buildApplyPlan(diff, EMPTY_ACTUAL, CONNECTED_HOST);
     expect(result.steps).toEqual([]);
+  });
+});
+
+// Perbaikan putaran ini: `chain` RouterOS literal TANPA strip ('srcnat'/'dstnat'), BUKAN `kind` apa adanya
+// ('src-nat'/'dst-nat'); `action` (hyphenated, SAMA dengan `kind`) WAJIB ikut payload `add`/`update` (`mapNat`
+// tak pernah membacanya, jadi tak ada di `expectedActual` sama sekali).
+describe('buildApplyPlan: field chain/action NAT di payload REST', () => {
+  test('add src-nat -> chain "srcnat" (bukan "src-nat"), action "src-nat"', () => {
+    const diff: RouterDiff = {
+      ...EMPTY_DIFF,
+      nat: [
+        {
+          kind: 'missing',
+          key: 'src-nat@192.168.1.30',
+          desired: {
+            kind: 'src-nat',
+            dstAddress: '192.168.1.30',
+            outInterface: 'BridgeAll',
+            toAddresses: '192.168.1.30',
+            disabled: false,
+          },
+          actual: null,
+        },
+      ],
+    };
+    const result = buildApplyPlan(diff, EMPTY_ACTUAL, CONNECTED_HOST);
+    expect(result.steps).toEqual([
+      {
+        op: 'add',
+        type: 'nat',
+        key: 'src-nat@192.168.1.30',
+        payload: {
+          chain: 'srcnat',
+          action: 'src-nat',
+          'dst-address': '192.168.1.30',
+          'out-interface': 'BridgeAll',
+          'to-addresses': '192.168.1.30',
+          disabled: 'false',
+        },
+      },
+    ]);
+  });
+
+  test('add dst-nat -> chain "dstnat" (bukan "dst-nat"), action "dst-nat", tanpa out-interface', () => {
+    const diff: RouterDiff = {
+      ...EMPTY_DIFF,
+      nat: [
+        {
+          kind: 'missing',
+          key: 'dst-nat@192.168.1.31',
+          desired: {
+            kind: 'dst-nat',
+            dstAddress: '192.168.1.31',
+            toAddresses: '192.168.1.31',
+            disabled: false,
+          },
+          actual: null,
+        },
+      ],
+    };
+    const result = buildApplyPlan(diff, EMPTY_ACTUAL, CONNECTED_HOST);
+    expect(result.steps).toEqual([
+      {
+        op: 'add',
+        type: 'nat',
+        key: 'dst-nat@192.168.1.31',
+        payload: {
+          chain: 'dstnat',
+          action: 'dst-nat',
+          'dst-address': '192.168.1.31',
+          'to-addresses': '192.168.1.31',
+          disabled: 'false',
+        },
+      },
+    ]);
+  });
+
+  test('remove nat -> payload tetap kosong (tanpa chain/action), expectedActual pakai chain literal "dstnat"', () => {
+    const diff: RouterDiff = {
+      ...EMPTY_DIFF,
+      nat: [
+        {
+          kind: 'extra-unknown',
+          key: 'dst-nat@192.168.1.32',
+          desired: null,
+          actual: {
+            kind: 'dst-nat',
+            dstAddress: '192.168.1.32',
+            toAddresses: '192.168.1.32',
+            disabled: false,
+          },
+          actualId: 'id-nat-remove-chain',
+        },
+      ],
+    };
+    const result = buildApplyPlan(diff, EMPTY_ACTUAL, CONNECTED_HOST);
+    expect(result.steps).toEqual([
+      {
+        op: 'remove',
+        type: 'nat',
+        key: 'dst-nat@192.168.1.32',
+        actualId: 'id-nat-remove-chain',
+        payload: {},
+        expectedActual: {
+          chain: 'dstnat',
+          'dst-address': '192.168.1.32',
+          'to-addresses': '192.168.1.32',
+          disabled: 'false',
+        },
+      },
+    ]);
   });
 });
 
