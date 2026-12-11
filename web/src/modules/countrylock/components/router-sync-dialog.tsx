@@ -284,6 +284,13 @@ export function RouterSyncDialog({
   function requestClose(next: boolean) {
     if (next) return;
     if (phase.kind === 'berjalan') return;
+    // Fase Selesai: Escape/klik luar/tombol X harus menyegarkan diff di latar persis seperti tombol "Tutup"
+    // (review putaran 2026-12-12, temuan Minor) -- spek §5.4 hanya menyebut tombolnya, tapi maksudnya adalah
+    // "segarkan sebelum dialog menutup dari fase Selesai", tanpa alasan jalan menutup lain dikecualikan.
+    if (phase.kind === 'selesai') {
+      finish();
+      return;
+    }
     onOpenChange(false);
   }
 
@@ -293,7 +300,8 @@ export function RouterSyncDialog({
   }
 
   function finish() {
-    // Menyegarkan diff langkah 2 di latar (spek §5.4): dipicu, tak ditunggu -- dialog menutup seketika.
+    // Menyegarkan diff langkah 2 di latar (spek §5.4): dipicu, tak ditunggu -- dialog menutup seketika. Dipanggil
+    // dari tombol "Tutup" MAUPUN dari `requestClose` (Escape/klik luar/X) selama fase Selesai -- lihat komentar di atas.
     if (supported) bridge.routerSync.readDiff().catch(() => undefined);
     onOpenChange(false);
   }

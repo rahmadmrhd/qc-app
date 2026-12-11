@@ -372,6 +372,39 @@ describe('RouterSyncDialog: Selesai', () => {
     expect(onOpenChange).toHaveBeenCalledWith(false);
   });
 
+  test('Escape pada fase Selesai menyegarkan diff di latar juga, bukan hanya tombol Tutup', async () => {
+    const failedAt = REAL_PLAN.steps[2];
+    const remaining = REAL_PLAN.steps.slice(3);
+    const readDiff = vi.fn().mockResolvedValue(okDiffResult());
+    const onOpenChange = vi.fn();
+    render(
+      <RouterSyncDialog
+        open
+        onOpenChange={onOpenChange}
+        bridge={createFakeBridge({
+          routerSync: {
+            readDiff,
+            backupAndApply: vi.fn().mockResolvedValue(
+              finishedResult({
+                completed: REAL_PLAN.steps.slice(0, 2),
+                failedAt: failedAt ?? null,
+                remaining,
+                backupPath: 'router-backups/fake/apply.json',
+              }),
+            ),
+          },
+        })}
+      />,
+    );
+    await userEvent.click(await screen.findByRole('button', { name: /Terapkan/ }));
+    await screen.findByText(/Penerapan selesai/);
+
+    expect(readDiff).toHaveBeenCalledTimes(1);
+    await userEvent.keyboard('{Escape}');
+    await waitFor(() => expect(readDiff).toHaveBeenCalledTimes(2));
+    expect(onOpenChange).toHaveBeenCalledWith(false);
+  });
+
   test('backupAndApply menolak (ditolak proses utama): fase selesai dengan pesan galat, tetap dapat ditutup', async () => {
     const onOpenChange = vi.fn();
     render(
