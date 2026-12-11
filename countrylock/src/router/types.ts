@@ -101,5 +101,7 @@ export interface RouterInventory {
     dstAddress: string;
     outInterface?: string;
     toAddresses: string;
+    /** Status `disabled` RouterOS (K7, 2026-12-11): dibaca dan WAJIB dibandingkan untuk NAT (lihat `diffNat`). */
+    disabled: boolean;
   }[];
 }

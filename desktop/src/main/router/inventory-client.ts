@@ -91,6 +91,15 @@ function mapDhcpNetworks(json: unknown): RouterInventory['dhcpNetworks'] {
  * sekali -- RouterOS lazim mengembalikan `out-interface` (bahkan string kosong) pada entri `dstnat` juga, dan
  * `diffRouter` (Task 1, K6) MENGANDALKAN `outInterface` dst-nat selalu `undefined` di kedua sisi; membacanya di
  * sini untuk dst-nat akan membuat SEMUA dst-nat terlapor `differs` secara sistematis di produksi.
+ *
+ * Entri tanpa `dst-address`/`to-addresses` DISENGAJA dilewati (bukan kekurangan): rule semacam itu (mis.
+ * `action=masquerade`, yang tak punya `to-addresses`) sama sekali bukan jenis rule NAT yang dimodelkan Country
+ * Lock -- `ClNat` hanya mewakili src-nat/dst-nat satu-ke-satu dengan `dstAddress`+`toAddresses` eksplisit.
+ *
+ * `disabled` (K7, 2026-12-11): dibaca dari field `disabled` RouterOS sebagai string literal `"true"`/`"false"`
+ * apa adanya (pola sama dengan `facts.deviceMode?.flagged === 'true'` di `service.ts`); field absen atau bukan
+ * string (tiap entri dibaca lepas, longgar seperti field lain di berkas ini) -> `false`. WAJIB dibandingkan oleh
+ * `diffNat` (K7) -- berbeda dari `disabled` DHCP Server yang sengaja diabaikan (N2).
  */
 function mapNat(json: unknown): RouterInventory['nat'] {
   const out: RouterInventory['nat'] = [];
@@ -100,6 +109,7 @@ function mapNat(json: unknown): RouterInventory['nat'] {
     const dstAddress = str(entry['dst-address']);
     const toAddresses = str(entry['to-addresses']);
     if (dstAddress === null || toAddresses === null) continue;
+    const disabled = str(entry.disabled) === 'true';
     if (chain === 'srcnat') {
       const outInterface = str(entry['out-interface']);
       out.push({
@@ -107,10 +117,11 @@ function mapNat(json: unknown): RouterInventory['nat'] {
         dstAddress,
         toAddresses,
         ...(outInterface === null ? {} : { outInterface }),
+        disabled,
       });
       continue;
     }
-    out.push({ kind: 'dst-nat', dstAddress, toAddresses });
+    out.push({ kind: 'dst-nat', dstAddress, toAddresses, disabled });
   }
   return out;
 }

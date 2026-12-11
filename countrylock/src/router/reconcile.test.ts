@@ -390,14 +390,26 @@ describe('diffRouter: nat', () => {
   test('actual.nat berisi entri src-nat/dst-nat apa adanya -> diperlakukan langsung, tanpa penyaringan ganda', () => {
     const diff = diffRouter(EMPTY_DESIRED, {
       ...EMPTY_ACTUAL,
-      nat: [{ kind: 'dst-nat', dstAddress: '192.168.88.50', toAddresses: '192.168.1.20' }],
+      nat: [
+        {
+          kind: 'dst-nat',
+          dstAddress: '192.168.88.50',
+          toAddresses: '192.168.1.20',
+          disabled: false,
+        },
+      ],
     });
     expect(diff.nat).toEqual([
       {
         kind: 'extra-unknown',
         key: 'dst-nat@192.168.88.50',
         desired: null,
-        actual: { kind: 'dst-nat', dstAddress: '192.168.88.50', toAddresses: '192.168.1.20' },
+        actual: {
+          kind: 'dst-nat',
+          dstAddress: '192.168.88.50',
+          toAddresses: '192.168.1.20',
+          disabled: false,
+        },
       },
     ]);
   });
@@ -417,6 +429,7 @@ describe('diffRouter: nat', () => {
       dstAddress: '192.168.88.50',
       outInterface: 'bridge1',
       toAddresses: '10.0.0.5',
+      disabled: false,
     };
     const diff = diffRouter(desired, { ...EMPTY_ACTUAL, nat: [actualSrcNat] });
     const item = diff.nat[0];
@@ -428,6 +441,7 @@ describe('diffRouter: nat', () => {
       dstAddress: '192.168.88.50',
       outInterface: 'bridge1',
       toAddresses: '10.0.0.5',
+      disabled: null,
     });
     expect(item?.actual).toEqual(actualSrcNat);
   });
@@ -453,6 +467,7 @@ describe('diffRouter: nat', () => {
           dstAddress: '192.168.88.50',
           outInterface: 'bridge2',
           toAddresses: '10.0.0.5',
+          disabled: false,
         },
       ],
     };
@@ -467,12 +482,186 @@ describe('diffRouter: nat', () => {
     };
     const actual: RouterInventory = {
       ...EMPTY_ACTUAL,
-      nat: [{ kind: 'dst-nat', dstAddress: '192.168.88.50', toAddresses: '192.168.1.20' }],
+      nat: [
+        {
+          kind: 'dst-nat',
+          dstAddress: '192.168.88.50',
+          toAddresses: '192.168.1.20',
+          disabled: false,
+        },
+      ],
     };
     const diff = diffRouter(desired, actual);
     expect(diff.nat[0]?.kind).toBe('matches');
     expect(diff.nat[0]?.desired?.outInterface).toBeUndefined();
     expect(diff.nat[0]?.actual?.outInterface).toBeUndefined();
+  });
+
+  // K7(a) (2026-12-11, review akhir whole-branch): dua rule src-nat BERKUNCI SAMA, keduanya aktif. Kode lama
+  // (Map berkunci) hanya membandingkan entri TERAKHIR dan membuang duplikat lainnya tanpa jejak sama sekali
+  // (hasilnya cuma 1 DiffItem). Setelah perbaikan: entri PERTAMA (urutan array asli) jadi kandidat pencocokan,
+  // entri kedua tetap terlapor sebagai `extra-unknown` sendiri -- tak ada yang hilang.
+  test('K7(a): dua rule src-nat duplikat (kunci sama, keduanya aktif) -> satu matches + satu extra-unknown', () => {
+    const desired = {
+      ...EMPTY_DESIRED,
+      nat: [
+        {
+          srcNat: { dstAddress: '192.168.88.50', outInterface: 'bridge1', toAddresses: '10.0.0.5' },
+          dstNat: null,
+        },
+      ],
+    };
+    const first: RouterInventory['nat'][number] = {
+      kind: 'src-nat',
+      dstAddress: '192.168.88.50',
+      outInterface: 'bridge1',
+      toAddresses: '10.0.0.5',
+      disabled: false,
+    };
+    const second: RouterInventory['nat'][number] = {
+      kind: 'src-nat',
+      dstAddress: '192.168.88.50',
+      outInterface: 'bridge1',
+      toAddresses: '10.0.0.6',
+      disabled: false,
+    };
+    const diff = diffRouter(desired, { ...EMPTY_ACTUAL, nat: [first, second] });
+    expect(diff.nat).toHaveLength(2);
+    const matched = diff.nat.find((d) => d.kind === 'matches');
+    const extra = diff.nat.find((d) => d.kind === 'extra-unknown');
+    expect(matched?.actual).toEqual(first);
+    expect(extra?.actual).toEqual(second);
+    expect(diff.clean).toBe(false);
+  });
+
+  // K7(a): TIGA rule duplikat tanpa desired sama sekali -> tiap entri actual TETAP dilaporkan sendiri-sendiri
+  // (tiga `extra-unknown` terpisah), bukan dilebur jadi satu lewat Map berkunci.
+  test('K7(a): tiga rule duplikat tanpa desired -> tiga extra-unknown terpisah, bukan satu', () => {
+    const actual: RouterInventory = {
+      ...EMPTY_ACTUAL,
+      nat: [
+        {
+          kind: 'src-nat',
+          dstAddress: '192.168.88.50',
+          outInterface: 'bridge1',
+          toAddresses: '10.0.0.5',
+          disabled: false,
+        },
+        {
+          kind: 'src-nat',
+          dstAddress: '192.168.88.50',
+          outInterface: 'bridge1',
+          toAddresses: '10.0.0.6',
+          disabled: false,
+        },
+        {
+          kind: 'src-nat',
+          dstAddress: '192.168.88.50',
+          outInterface: 'bridge1',
+          toAddresses: '10.0.0.7',
+          disabled: false,
+        },
+      ],
+    };
+    const diff = diffRouter(EMPTY_DESIRED, actual);
+    expect(diff.nat).toHaveLength(3);
+    expect(diff.nat.every((d) => d.kind === 'extra-unknown')).toBe(true);
+    expect(new Set(diff.nat.map((d) => d.actual?.toAddresses)).size).toBe(3);
+  });
+
+  // K7(b) (2026-12-11): rule DISABLED tak pernah dibaca/dibandingkan sebelumnya, jadi rule yang dimatikan bisa
+  // terlapor seolah aktif ("matches") padahal tak berpengaruh ke trafik. Kasus ini membuktikan pemilihan kandidat
+  // adalah "entri PERTAMA yang disabled===false", bukan sekadar "entri pertama": entri disabled datang lebih
+  // dulu di array, entri aktif datang kedua -- yang aktif harus tetap dicocokkan, yang disabled tetap terlapor.
+  test('K7(b): entri disabled lebih dulu di array, entri aktif kedua -> yang aktif dicocokkan', () => {
+    const desired = {
+      ...EMPTY_DESIRED,
+      nat: [
+        {
+          srcNat: { dstAddress: '192.168.88.50', outInterface: 'bridge1', toAddresses: '10.0.0.5' },
+          dstNat: null,
+        },
+      ],
+    };
+    const disabledFirst: RouterInventory['nat'][number] = {
+      kind: 'src-nat',
+      dstAddress: '192.168.88.50',
+      outInterface: 'bridge1',
+      toAddresses: '10.0.0.5',
+      disabled: true,
+    };
+    const activeSecond: RouterInventory['nat'][number] = {
+      kind: 'src-nat',
+      dstAddress: '192.168.88.50',
+      outInterface: 'bridge1',
+      toAddresses: '10.0.0.5',
+      disabled: false,
+    };
+    const diff = diffRouter(desired, { ...EMPTY_ACTUAL, nat: [disabledFirst, activeSecond] });
+    expect(diff.nat).toHaveLength(2);
+    const matched = diff.nat.find((d) => d.kind === 'matches');
+    const extra = diff.nat.find((d) => d.kind === 'extra-unknown');
+    expect(matched?.actual?.disabled).toBe(false);
+    expect(extra?.actual?.disabled).toBe(true);
+  });
+
+  // K7(b): HANYA rule disabled untuk kunci desired itu (tanpa rule aktif sama sekali) -> desired tetap `missing`
+  // (rule disabled TIDAK dianggap mewakili desired), dan rule disabled itu tetap terlapor `extra-unknown` sendiri
+  // (bukan hilang dari diff).
+  test('K7(b): hanya rule disabled untuk kunci desired -> missing, rule disabled tetap extra-unknown', () => {
+    const desired = {
+      ...EMPTY_DESIRED,
+      nat: [
+        {
+          srcNat: { dstAddress: '192.168.88.50', outInterface: 'bridge1', toAddresses: '10.0.0.5' },
+          dstNat: null,
+        },
+      ],
+    };
+    const onlyDisabled: RouterInventory['nat'][number] = {
+      kind: 'src-nat',
+      dstAddress: '192.168.88.50',
+      outInterface: 'bridge1',
+      toAddresses: '10.0.0.5',
+      disabled: true,
+    };
+    const diff = diffRouter(desired, { ...EMPTY_ACTUAL, nat: [onlyDisabled] });
+    expect(diff.nat).toHaveLength(2);
+    expect(diff.nat.find((d) => d.desired !== null)?.kind).toBe('missing');
+    const extra = diff.nat.find((d) => d.actual !== null);
+    expect(extra?.kind).toBe('extra-unknown');
+    expect(extra?.actual?.disabled).toBe(true);
+    expect(diff.clean).toBe(false);
+  });
+
+  // Perilaku lama yang TIDAK BOLEH berubah: kunci desired tanpa entri actual sama sekali tetap `missing`, dan
+  // entri actual yang kuncinya tak dirujuk desired mana pun tetap `extra-unknown` biasa.
+  test('tanpa duplikat/disabled: desired tanpa actual tetap missing, actual tanpa desired tetap extra-unknown', () => {
+    const desired = {
+      ...EMPTY_DESIRED,
+      nat: [
+        {
+          srcNat: { dstAddress: '192.168.88.60', outInterface: 'bridge1', toAddresses: '10.0.0.9' },
+          dstNat: null,
+        },
+      ],
+    };
+    const actual: RouterInventory = {
+      ...EMPTY_ACTUAL,
+      nat: [
+        {
+          kind: 'src-nat',
+          dstAddress: '192.168.88.61',
+          outInterface: 'bridge1',
+          toAddresses: '10.0.0.10',
+          disabled: false,
+        },
+      ],
+    };
+    const diff = diffRouter(desired, actual);
+    expect(diff.nat).toHaveLength(2);
+    expect(diff.nat.find((d) => d.desired !== null)?.kind).toBe('missing');
+    expect(diff.nat.find((d) => d.actual !== null)?.kind).toBe('extra-unknown');
   });
 });
 
