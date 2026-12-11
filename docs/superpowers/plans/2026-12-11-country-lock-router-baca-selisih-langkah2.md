@@ -37,6 +37,7 @@
 - **`dhcpServerPoolRanges` mengembalikan `null` di sisi desired** (bridge/dhcpNetwork yang cocok belum ada, atau draf belum lengkap) SEDANGKAN sisi actual punya rentang pool nyata — `differs` tetap harus terdeteksi (null vs string bukan `matches`), bukan dianggap "tak terbandingkan" dan diam-diam dilewati. Task 1.
 - **DHCP Server `poolLabel: 'mikrotik-only'` (bukan `'all'`)** — `dhcpServerPoolRanges` mengambil cabang `lockedAddress` (alamat IPv4 terkunci TUNGGAL, bukan hasil `computeIpPool`); `DhcpServerDiffFields.poolRanges` sisi desired HARUS tetap terhitung benar untuk cabang ini (tanpa `ClDhcpServerDesired.lockedAddress` yang hilang dari `server` yang diteruskan ke `dhcpServerPoolRanges`, bukan sekadar field yang disebutkan di prosa task). Task 1.
 - **Pool yatim (`orphanPools`, K5) yang DISCARD DAN yang bukan** — pool tak dirujuk DHCP Server apa pun bernama `pool1`/`dhcp_pool3` (di `DISCARD_NAMES`) harus `extra-discard`, pool tak dirujuk bernama lain harus `extra-unknown`; `clean` harus `false` selama `orphanPools` tak kosong meski 5 bagian lain `matches`. Task 1.
+- **NAT src-nat dengan `outInterface` beda (K6)** — salah bridge keluar trafik NAT adalah salah konfigurasi nyata; harus `differs`, bukan `matches` yang mengabaikan field itu. Task 1.
 - **Profil dengan srcNat DAN dstNat berbagi `dstAddress` yang sama** (kasus sah sejak langkah 1, `NAT_DST_ADDRESS_DUPLICATE` tak menolaknya) — `diffRouter` harus menghasilkan DUA `DiffItem` NAT terpisah (key `src-nat@<alamat>` dan `dst-nat@<alamat>`), tidak boleh collide/menimpa satu sama lain. Task 1.
 - **`address-pool` bernilai `"static-only"`** pada DHCP Server MIKROTIK ONLY yang sungguhan (lihat jebakan RouterOS di atas) — `poolName` di sisi actual harus `null` (tak ketemu di `pools[]`), BUKAN string `"static-only"` yang nyasar jadi nama pool palsu. Task 1 (perilaku `diffRouter`) dan Task 2 (pastikan `inventory-client.ts` membaca nilainya apa adanya, tak mencoba "membersihkannya").
 - **Satu dari 6 permintaan REST gagal** (mis. router sibuk menjawab `/ip/firewall/nat` lambat): `readRouterInventory` WAJIB mengembalikan `ok:false` SELURUHNYA (G1 spek: "satu gagal = seluruh hasil ok:false"), tanpa diff parsial. Task 2.
@@ -233,9 +234,22 @@ test('nat: satu profil srcNat+dstNat berbagi dstAddress -> dua DiffItem terpisah
   expect(diff.nat).toHaveLength(2);
   expect(diff.nat.map((d) => d.key).sort()).toEqual(['dst-nat@192.168.88.50', 'src-nat@192.168.88.50']);
 });
+
+// K6 (2026-12-11, ditemukan implementer saat menulis kode, dibawa ke pemilik produk sebelum task review):
+// outInterface WAJIB ikut dibandingkan untuk src-nat -- salah bridge keluar adalah salah konfigurasi nyata,
+// bukan kosmetik. Tanpa ini, src-nat dengan outInterface SALAH akan terlapor 'matches'.
+test('nat: src-nat beda outInterface -> differs (outInterface IKUT dibandingkan)', () => {
+  const desired = {
+    ...EMPTY_DESIRED,
+    nat: [{ srcNat: { dstAddress: '192.168.88.50', outInterface: 'bridge1', toAddresses: '10.0.0.5' }, dstNat: null }],
+  };
+  const actual = { ...EMPTY_ACTUAL, nat: [{ kind: 'src-nat' as const, dstAddress: '192.168.88.50', outInterface: 'bridge2', toAddresses: '10.0.0.5' }] };
+  const diff = diffRouter(desired, actual);
+  expect(diff.nat[0]?.kind).toBe('differs');
+});
 ```
 
-Bangun daftar desired NAT dengan `flatMap` atas `nat: ClProfile['nat'][]`: tiap profil menyumbang ENTRI `src-nat` (bila `srcNat !== null`) dan ENTRI `dst-nat` (bila `dstNat !== null`), key `` `${kind}@${dstAddress}` ``. Sisi actual dari `RouterInventory.nat[]` langsung (key sama).
+Bangun daftar desired NAT dengan `flatMap` atas `nat: ClProfile['nat'][]`: tiap profil menyumbang ENTRI `src-nat` (bila `srcNat !== null`, MEMBAWA `outInterface`) dan ENTRI `dst-nat` (bila `dstNat !== null`, TANPA `outInterface` -- `dstNat` tidak punya field itu sama sekali), key `` `${kind}@${dstAddress}` ``. Sisi actual dari `RouterInventory.nat[]` langsung (key sama, `outInterface` sudah ada di tipe `RouterInventory.nat[].outInterface?`). Perbandingan `matches`/`differs`: `kind`, `dstAddress`, `toAddresses`, DAN `outInterface` (K6) -- untuk dst-nat, kedua sisi `outInterface` selalu `undefined`, jadi perbandingan otomatis `undefined === undefined` tanpa kode khusus.
 
 - [ ] **Step 10: Jalankan tes, pastikan lolos, lalu tes bahwa `diffRouter` TIDAK menyaring ulang chain NAT (bukti negatif: penyaringan itu tugas Task 2, bukan di sini)**
 
