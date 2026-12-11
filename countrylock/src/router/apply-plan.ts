@@ -71,12 +71,23 @@ function diffFields(
   return out;
 }
 
-function bridgeFields(value: { name: string }): Record<string, string> {
-  return { name: value.name };
+/** K6: `disabled` ikut dibandingkan sama seperti NAT -- bridge/address yang disabled tapi kalau tidak cocok
+ *  dengan desired kini `differs` (lewat `reconcile.ts`'s `diffPlain`, bukan khusus di sini), dan `diffFields` di
+ *  `buildFlatStep` otomatis menuliskan `disabled: 'false'` saat beda, tanpa kode khusus. */
+function bridgeFields(value: { name: string; disabled: boolean }): Record<string, string> {
+  return { name: value.name, disabled: value.disabled ? 'true' : 'false' };
 }
 
-function addressFields(value: { address: string; bridge: string }): Record<string, string> {
-  return { address: value.address, interface: value.bridge };
+function addressFields(value: {
+  address: string;
+  bridge: string;
+  disabled: boolean;
+}): Record<string, string> {
+  return {
+    address: value.address,
+    interface: value.bridge,
+    disabled: value.disabled ? 'true' : 'false',
+  };
 }
 
 function dhcpNetworkFields(value: { network: string; gateway: string }): Record<string, string> {
@@ -97,13 +108,12 @@ function natFields(value: NatValue): Record<string, string> {
     'dst-address': value.dstAddress,
     'to-addresses': value.toAddresses,
     // K6: sisi desired SELALU `false` ("harus aktif"); sisi actual boolean nyata hasil baca RouterOS. Reaktivasi
-    // NAT disabled (K6) keluar OTOMATIS dari `diffFields` di pemanggil karena string 'no' vs 'yes' di sini beda,
-    // tanpa kode khusus. CATATAN (ditandai review, belum diverifikasi): RouterOS REST sebenarnya mengembalikan
-    // `disabled` sebagai string literal "true"/"false" (lihat `inventory-client.ts` `mapNat`/`mapBridges`), BUKAN
-    // "yes"/"no" -- pemetaan 'yes'/'no' di sini sesuai spesifikasi tugas ini apa adanya; langkah eksekusi (K7,
-    // pengecekan sebelum-tulis) WAJIB menormalkan "true"/"false" <-> "yes"/"no" saat membandingkan hasil `GET`
-    // ulang dengan `expectedActual`, kalau tidak setiap NAT akan selalu terbaca "berubah sejak ditinjau".
-    disabled: value.disabled === true ? 'yes' : 'no',
+    // NAT disabled (K6) keluar OTOMATIS dari `diffFields` di pemanggil karena string 'false' vs 'true' di sini
+    // beda, tanpa kode khusus. RouterOS REST merepresentasikan boolean sebagai string literal "true"/"false"
+    // (dikonfirmasi `inventory-client.ts` `mapNat`/`mapBridges`/`mapAddresses`: `str(entry.disabled) ===
+    // 'true'`) -- BUKAN "yes"/"no" (itu konvensi API biner lama RouterOS, bukan REST); pemetaan di sini
+    // konsisten dengan jalur baca yang sudah ada.
+    disabled: value.disabled === true ? 'true' : 'false',
   };
   if (value.outInterface !== undefined) out['out-interface'] = value.outInterface;
   return out;

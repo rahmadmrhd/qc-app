@@ -60,8 +60,11 @@ type NatDiffValue = {
 };
 
 export interface RouterDiff {
-  bridges: DiffItem<{ name: string }>[];
-  addresses: DiffItem<{ address: string; bridge: string }>[];
+  /** `disabled` ikut dibandingkan sejak langkah 3 (K6, 2026-12-11): bridge yang disabled tapi sama di field lain
+   *  kini `differs` (bukan `matches`), supaya langkah terapkan dapat mengaktifkannya kembali -- sama seperti NAT. */
+  bridges: DiffItem<{ name: string; disabled: boolean }>[];
+  /** `disabled` ikut dibandingkan sejak langkah 3 (K6, 2026-12-11), sama seperti bridges di atas. */
+  addresses: DiffItem<{ address: string; bridge: string; disabled: boolean }>[];
   dhcpServers: DiffItem<DhcpServerDiffFields>[];
   dhcpNetworks: DiffItem<{ network: string; gateway: string }>[];
   nat: DiffItem<NatDiffValue>[];
@@ -388,25 +391,28 @@ export function diffRouter(
   actual: RouterInventory,
 ): RouterDiff {
   const bridges = diffPlain(
+    // K6: sisi desired SELALU `disabled: false` ("harus aktif") -- bridge desired tak punya konsep nonaktif,
+    // sama seperti NAT (lihat dokumentasi `NatDiffValue`).
     desired.routerDesired.bridges.map((bridge) => ({
       key: bridge.name,
-      value: { name: bridge.name },
+      value: { name: bridge.name, disabled: false },
     })),
     actual.bridges.map((bridge) => ({
       key: bridge.name,
-      value: { name: bridge.name },
+      value: { name: bridge.name, disabled: bridge.disabled },
       id: bridge.id,
     })),
     DISCARD_NAMES,
   );
   const addresses = diffPlain(
+    // K6: sisi desired SELALU `disabled: false`, sama seperti bridges di atas.
     desired.routerDesired.addresses.map((address) => ({
       key: `${address.address}@${address.bridge}`,
-      value: { address: address.address, bridge: address.bridge },
+      value: { address: address.address, bridge: address.bridge, disabled: false },
     })),
     actual.addresses.map((address) => ({
       key: `${address.address}@${address.bridge}`,
-      value: { address: address.address, bridge: address.bridge },
+      value: { address: address.address, bridge: address.bridge, disabled: address.disabled },
       id: address.id,
     })),
     [],

@@ -29,7 +29,12 @@ describe('diffRouter: bridges', () => {
       EMPTY_ACTUAL,
     );
     expect(diff.bridges).toEqual([
-      { kind: 'missing', key: 'bridge1', desired: { name: 'bridge1' }, actual: null },
+      {
+        kind: 'missing',
+        key: 'bridge1',
+        desired: { name: 'bridge1', disabled: false },
+        actual: null,
+      },
     ]);
     expect(diff.clean).toBe(false);
   });
@@ -44,7 +49,7 @@ describe('diffRouter: bridges', () => {
         kind: 'extra-discard',
         key: 'BridgeMikrotik',
         desired: null,
-        actual: { name: 'BridgeMikrotik' },
+        actual: { name: 'BridgeMikrotik', disabled: false },
         actualId: 'id-bridge-mikrotik',
       },
     ]);
@@ -60,7 +65,7 @@ describe('diffRouter: bridges', () => {
         kind: 'extra-unknown',
         key: 'VLAN-lain',
         desired: null,
-        actual: { name: 'VLAN-lain' },
+        actual: { name: 'VLAN-lain', disabled: false },
         actualId: 'id-vlan-lain',
       },
     ]);
@@ -79,17 +84,41 @@ describe('diffRouter: bridges', () => {
       {
         kind: 'matches',
         key: 'bridge1',
-        desired: { name: 'bridge1' },
-        actual: { name: 'bridge1' },
+        desired: { name: 'bridge1', disabled: false },
+        actual: { name: 'bridge1', disabled: false },
         actualId: 'id-bridge1',
       },
     ]);
     expect(diff.clean).toBe(true);
   });
 
-  // Langkah 3: `.id` RouterOS tidak ikut nilai yang dibandingkan (`T` tetap `{name}`) -- hanya dibawa lewat
-  // `DiffItem.actualId`, DI LUAR `desired`/`actual`. Kasus ini membuktikan `.id` sembarang (bahkan berbeda dari
-  // nilai lain mana pun) tidak pernah membuat klasifikasi 'matches'/'differs' berubah.
+  // K6 (langkah 3, 2026-12-11): bridge yang DISABLED di router tapi sama di field lain kini `differs` (bukan
+  // `matches`) -- `disabled` ikut dibandingkan sejak langkah 3, sama seperti NAT, supaya langkah terapkan dapat
+  // mengaktifkannya kembali lewat PATCH.
+  test('K6: disabled di router tapi field lain sama -> differs, bukan matches', () => {
+    const desired = {
+      ...EMPTY_DESIRED,
+      routerDesired: { ...EMPTY_DESIRED.routerDesired, bridges: [{ name: 'bridge1' }] },
+    };
+    const diff = diffRouter(desired, {
+      ...EMPTY_ACTUAL,
+      bridges: [{ name: 'bridge1', id: 'id-bridge1-disabled', disabled: true }],
+    });
+    expect(diff.bridges).toEqual([
+      {
+        kind: 'differs',
+        key: 'bridge1',
+        desired: { name: 'bridge1', disabled: false },
+        actual: { name: 'bridge1', disabled: true },
+        actualId: 'id-bridge1-disabled',
+      },
+    ]);
+    expect(diff.clean).toBe(false);
+  });
+
+  // Langkah 3: `.id` RouterOS tidak ikut nilai yang dibandingkan (`T` tetap `{name, disabled}`) -- hanya dibawa
+  // lewat `DiffItem.actualId`, DI LUAR `desired`/`actual`. Kasus ini membuktikan `.id` sembarang (bahkan berbeda
+  // dari nilai lain mana pun) tidak pernah membuat klasifikasi 'matches'/'differs' berubah.
   test('actualId does not affect matches/differs classification', () => {
     const desired = {
       ...EMPTY_DESIRED,
@@ -100,15 +129,17 @@ describe('diffRouter: bridges', () => {
       bridges: [{ name: 'bridge1', id: 'id-changed', disabled: false }],
     });
     expect(diff.bridges[0]?.kind).toBe('matches');
-    expect(diff.bridges[0]?.actual).toEqual({ name: 'bridge1' });
+    expect(diff.bridges[0]?.actual).toEqual({ name: 'bridge1', disabled: false });
     expect(diff.bridges[0]?.actual).not.toHaveProperty('id');
     expect(diff.bridges[0]?.actualId).toBe('id-changed');
   });
 });
 
 describe('diffRouter: addresses', () => {
-  // `key` = `${address}@${bridge}` keyed langsung oleh gabungan nilai: dua entri dengan key sama otomatis
-  // identik isinya, jadi `differs` secara alami TIDAK PERNAH terjadi untuk `addresses` -- tidak dites di sini.
+  // `key` = `${address}@${bridge}` keyed langsung oleh gabungan `address`+`bridge`: dua entri dengan key sama
+  // otomatis identik pada kedua field itu, jadi `differs` tak pernah terjadi lewat `address`/`bridge` sendiri.
+  // Sejak langkah 3 (K6) `disabled` ikut dibandingkan DI LUAR key, jadi `differs` tetap mungkin lewat `disabled`
+  // saja -- lihat tes K6 di bawah.
 
   test('missing (desired saja)', () => {
     const desired = {
@@ -123,7 +154,7 @@ describe('diffRouter: addresses', () => {
       {
         kind: 'missing',
         key: '10.0.0.1/24@bridge1',
-        desired: { address: '10.0.0.1/24', bridge: 'bridge1' },
+        desired: { address: '10.0.0.1/24', bridge: 'bridge1', disabled: false },
         actual: null,
       },
     ]);
@@ -147,7 +178,7 @@ describe('diffRouter: addresses', () => {
         kind: 'extra-unknown',
         key: '192.168.88.2/24@BridgeMikrotik',
         desired: null,
-        actual: { address: '192.168.88.2/24', bridge: 'BridgeMikrotik' },
+        actual: { address: '192.168.88.2/24', bridge: 'BridgeMikrotik', disabled: false },
         actualId: 'id-addr-mikrotik',
       },
     ]);
@@ -177,9 +208,42 @@ describe('diffRouter: addresses', () => {
       {
         kind: 'matches',
         key: '10.0.0.1/24@bridge1',
-        desired: { address: '10.0.0.1/24', bridge: 'bridge1' },
-        actual: { address: '10.0.0.1/24', bridge: 'bridge1' },
+        desired: { address: '10.0.0.1/24', bridge: 'bridge1', disabled: false },
+        actual: { address: '10.0.0.1/24', bridge: 'bridge1', disabled: false },
         actualId: 'id-addr1',
+      },
+    ]);
+  });
+
+  // K6 (langkah 3, 2026-12-11): sama seperti bridges -- address yang disabled di router tapi field lain sama
+  // kini `differs`, bukan `matches`.
+  test('K6: disabled di router tapi field lain sama -> differs, bukan matches', () => {
+    const desired = {
+      ...EMPTY_DESIRED,
+      routerDesired: {
+        ...EMPTY_DESIRED.routerDesired,
+        addresses: [{ address: '10.0.0.1/24', bridge: 'bridge1' }],
+      },
+    };
+    const diff = diffRouter(desired, {
+      ...EMPTY_ACTUAL,
+      addresses: [
+        {
+          address: '10.0.0.1/24',
+          bridge: 'bridge1',
+          id: 'id-addr-disabled',
+          disabled: true,
+          dynamic: false,
+        },
+      ],
+    });
+    expect(diff.addresses).toEqual([
+      {
+        kind: 'differs',
+        key: '10.0.0.1/24@bridge1',
+        desired: { address: '10.0.0.1/24', bridge: 'bridge1', disabled: false },
+        actual: { address: '10.0.0.1/24', bridge: 'bridge1', disabled: true },
+        actualId: 'id-addr-disabled',
       },
     ]);
   });
@@ -947,8 +1011,8 @@ describe('diffRouter: orphanPools', () => {
       {
         kind: 'matches',
         key: 'bridge1',
-        desired: { name: 'bridge1' },
-        actual: { name: 'bridge1' },
+        desired: { name: 'bridge1', disabled: false },
+        actual: { name: 'bridge1', disabled: false },
         actualId: 'id-bridge1-clean',
       },
     ]);

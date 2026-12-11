@@ -33,26 +33,31 @@ describe('buildApplyPlan: pemetaan kind->op dasar (K5)', () => {
     const diff: RouterDiff = {
       ...EMPTY_DIFF,
       bridges: [
-        { kind: 'missing', key: 'bridgeMissing', desired: { name: 'bridgeMissing' }, actual: null },
+        {
+          kind: 'missing',
+          key: 'bridgeMissing',
+          desired: { name: 'bridgeMissing', disabled: false },
+          actual: null,
+        },
         {
           kind: 'extra-unknown',
           key: 'bridgeExtra',
           desired: null,
-          actual: { name: 'bridgeExtra' },
+          actual: { name: 'bridgeExtra', disabled: false },
           actualId: 'id-bridge-extra',
         },
         {
           kind: 'extra-discard',
           key: 'bridgeDiscard',
           desired: null,
-          actual: { name: 'bridgeDiscard' },
+          actual: { name: 'bridgeDiscard', disabled: false },
           actualId: 'id-bridge-discard',
         },
         {
           kind: 'matches',
           key: 'bridgeMatch',
-          desired: { name: 'bridgeMatch' },
-          actual: { name: 'bridgeMatch' },
+          desired: { name: 'bridgeMatch', disabled: false },
+          actual: { name: 'bridgeMatch', disabled: false },
           actualId: 'id-bridge-match',
         },
       ],
@@ -87,14 +92,14 @@ describe('buildApplyPlan: pemetaan kind->op dasar (K5)', () => {
     expect(result.blockedBySelfConnection).toEqual([]);
   });
 
-  test('add step: payload mapping penuh ke nama field RouterOS (address -> interface)', () => {
+  test('add step: payload mapping penuh ke nama field RouterOS (address -> interface, disabled -> string)', () => {
     const diff: RouterDiff = {
       ...EMPTY_DIFF,
       addresses: [
         {
           kind: 'missing',
           key: '10.0.0.5/24@BridgeAll',
-          desired: { address: '10.0.0.5/24', bridge: 'BridgeAll' },
+          desired: { address: '10.0.0.5/24', bridge: 'BridgeAll', disabled: false },
           actual: null,
         },
       ],
@@ -105,7 +110,7 @@ describe('buildApplyPlan: pemetaan kind->op dasar (K5)', () => {
         op: 'add',
         type: 'address',
         key: '10.0.0.5/24@BridgeAll',
-        payload: { address: '10.0.0.5/24', interface: 'BridgeAll' },
+        payload: { address: '10.0.0.5/24', interface: 'BridgeAll', disabled: 'false' },
       },
     ]);
   });
@@ -168,7 +173,7 @@ describe('buildApplyPlan: pemetaan kind->op dasar (K5)', () => {
           'dst-address': '192.168.1.20',
           'out-interface': 'BridgeAll',
           'to-addresses': '192.168.1.20',
-          disabled: 'no',
+          disabled: 'false',
         },
       },
     ]);
@@ -184,7 +189,7 @@ describe('buildApplyPlan: entri dynamic tak pernah di-remove (K5a)', () => {
           kind: 'extra-discard',
           key: '192.168.88.2/24@BridgeMikrotik',
           desired: null,
-          actual: { address: '192.168.88.2/24', bridge: 'BridgeMikrotik' },
+          actual: { address: '192.168.88.2/24', bridge: 'BridgeMikrotik', disabled: false },
           actualId: 'id-addr-dynamic',
         },
       ],
@@ -214,7 +219,7 @@ describe('buildApplyPlan: entri dynamic tak pernah di-remove (K5a)', () => {
           kind: 'extra-discard',
           key: '192.168.88.3/24@BridgeMikrotik',
           desired: null,
-          actual: { address: '192.168.88.3/24', bridge: 'BridgeMikrotik' },
+          actual: { address: '192.168.88.3/24', bridge: 'BridgeMikrotik', disabled: false },
           actualId: 'id-addr-static',
         },
       ],
@@ -246,7 +251,7 @@ describe('buildApplyPlan: penjaga koneksi sendiri (K5c)', () => {
           kind: 'extra-unknown',
           key: `${CONNECTED_HOST}/24@BridgeAll`,
           desired: null,
-          actual: { address: `${CONNECTED_HOST}/24`, bridge: 'BridgeAll' },
+          actual: { address: `${CONNECTED_HOST}/24`, bridge: 'BridgeAll', disabled: false },
           actualId: 'id-addr-self',
         },
       ],
@@ -278,7 +283,7 @@ describe('buildApplyPlan: penjaga koneksi sendiri (K5c)', () => {
           kind: 'extra-unknown',
           key: `${CONNECTED_HOST}/24@BridgeAll`,
           desired: null,
-          actual: { address: `${CONNECTED_HOST}/24`, bridge: 'BridgeAll' },
+          actual: { address: `${CONNECTED_HOST}/24`, bridge: 'BridgeAll', disabled: false },
           actualId: 'id-addr-self',
         },
       ],
@@ -287,7 +292,7 @@ describe('buildApplyPlan: penjaga koneksi sendiri (K5c)', () => {
           kind: 'extra-unknown',
           key: 'BridgeAll',
           desired: null,
-          actual: { name: 'BridgeAll' },
+          actual: { name: 'BridgeAll', disabled: false },
           actualId: 'id-bridge-all',
         },
       ],
@@ -324,7 +329,7 @@ describe('buildApplyPlan: penjaga koneksi sendiri (K5c)', () => {
           kind: 'extra-unknown',
           key: `${CONNECTED_HOST}/24@BridgeNet`,
           desired: null,
-          actual: { address: `${CONNECTED_HOST}/24`, bridge: 'BridgeNet' },
+          actual: { address: `${CONNECTED_HOST}/24`, bridge: 'BridgeNet', disabled: false },
           actualId: 'id-addr-dynamic-self',
         },
       ],
@@ -333,7 +338,7 @@ describe('buildApplyPlan: penjaga koneksi sendiri (K5c)', () => {
           kind: 'extra-discard',
           key: 'BridgeNet',
           desired: null,
-          actual: { name: 'BridgeNet' },
+          actual: { name: 'BridgeNet', disabled: false },
           actualId: 'id-bridge-net',
         },
       ],
@@ -364,7 +369,7 @@ describe('buildApplyPlan: penjaga koneksi sendiri (K5c)', () => {
           kind: 'extra-unknown',
           key: 'BridgeLain',
           desired: null,
-          actual: { name: 'BridgeLain' },
+          actual: { name: 'BridgeLain', disabled: false },
           actualId: 'id-bridge-lain',
         },
       ],
@@ -377,15 +382,71 @@ describe('buildApplyPlan: penjaga koneksi sendiri (K5c)', () => {
         key: 'BridgeLain',
         actualId: 'id-bridge-lain',
         payload: {},
-        expectedActual: { name: 'BridgeLain' },
+        expectedActual: { name: 'BridgeLain', disabled: 'false' },
       },
     ]);
     expect(result.blockedBySelfConnection).toEqual([]);
   });
+
+  // K6 (perbaikan putaran ini): sejak `disabled` ikut dibandingkan `reconcile.ts`, bridge disabled-tapi-cocok
+  // menjadi `differs`, dan di sini harus menghasilkan satu update step yang MENGAKTIFKAN (payload hanya
+  // `disabled: 'false'`, karena field lain sama) -- bukan hapus+tambah.
+  test('bridge differs karena disabled saja -> update step dengan disabled: "false" (reaktivasi, K6)', () => {
+    const diff: RouterDiff = {
+      ...EMPTY_DIFF,
+      bridges: [
+        {
+          kind: 'differs',
+          key: 'bridge1',
+          desired: { name: 'bridge1', disabled: false },
+          actual: { name: 'bridge1', disabled: true },
+          actualId: 'id-bridge1-disabled',
+        },
+      ],
+    };
+    const result = buildApplyPlan(diff, EMPTY_ACTUAL, CONNECTED_HOST);
+    expect(result.steps).toEqual([
+      {
+        op: 'update',
+        type: 'bridge',
+        key: 'bridge1',
+        actualId: 'id-bridge1-disabled',
+        payload: { disabled: 'false' },
+        expectedActual: { name: 'bridge1', disabled: 'true' },
+      },
+    ]);
+  });
+
+  // Sama seperti bridge, untuk address.
+  test('address differs karena disabled saja -> update step dengan disabled: "false" (reaktivasi, K6)', () => {
+    const diff: RouterDiff = {
+      ...EMPTY_DIFF,
+      addresses: [
+        {
+          kind: 'differs',
+          key: '10.0.0.1/24@bridge1',
+          desired: { address: '10.0.0.1/24', bridge: 'bridge1', disabled: false },
+          actual: { address: '10.0.0.1/24', bridge: 'bridge1', disabled: true },
+          actualId: 'id-addr1-disabled',
+        },
+      ],
+    };
+    const result = buildApplyPlan(diff, EMPTY_ACTUAL, CONNECTED_HOST);
+    expect(result.steps).toEqual([
+      {
+        op: 'update',
+        type: 'address',
+        key: '10.0.0.1/24@bridge1',
+        actualId: 'id-addr1-disabled',
+        payload: { disabled: 'false' },
+        expectedActual: { address: '10.0.0.1/24', interface: 'bridge1', disabled: 'true' },
+      },
+    ]);
+  });
 });
 
 describe('buildApplyPlan: reaktivasi NAT disabled (K6)', () => {
-  test('differs NAT dengan actual.disabled true -> satu update step, disabled:no + field lain yang beda', () => {
+  test('differs NAT dengan actual.disabled true -> satu update step, disabled:false + field lain yang beda', () => {
     const diff: RouterDiff = {
       ...EMPTY_DIFF,
       nat: [
@@ -417,13 +478,13 @@ describe('buildApplyPlan: reaktivasi NAT disabled (K6)', () => {
         type: 'nat',
         key: 'src-nat@192.168.1.20',
         actualId: 'id-nat-1',
-        payload: { disabled: 'no', 'to-addresses': '192.168.1.20' },
+        payload: { disabled: 'false', 'to-addresses': '192.168.1.20' },
         expectedActual: {
           chain: 'src-nat',
           'dst-address': '192.168.1.20',
           'out-interface': 'BridgeAll',
           'to-addresses': '192.168.1.99',
-          disabled: 'yes',
+          disabled: 'true',
         },
       },
     ]);
@@ -642,12 +703,17 @@ describe('buildApplyPlan: urutan tetap tambah/ubah vs hapus (G2)', () => {
     };
     const diff: RouterDiff = {
       bridges: [
-        { kind: 'missing', key: 'bridgeAdd', desired: { name: 'bridgeAdd' }, actual: null },
+        {
+          kind: 'missing',
+          key: 'bridgeAdd',
+          desired: { name: 'bridgeAdd', disabled: false },
+          actual: null,
+        },
         {
           kind: 'extra-unknown',
           key: 'bridgeRemove',
           desired: null,
-          actual: { name: 'bridgeRemove' },
+          actual: { name: 'bridgeRemove', disabled: false },
           actualId: 'id-bridge-remove',
         },
       ],
@@ -655,14 +721,14 @@ describe('buildApplyPlan: urutan tetap tambah/ubah vs hapus (G2)', () => {
         {
           kind: 'missing',
           key: '10.0.0.1/24@bridgeAdd',
-          desired: { address: '10.0.0.1/24', bridge: 'bridgeAdd' },
+          desired: { address: '10.0.0.1/24', bridge: 'bridgeAdd', disabled: false },
           actual: null,
         },
         {
           kind: 'extra-unknown',
           key: '10.0.0.2/24@bridgeRemove',
           desired: null,
-          actual: { address: '10.0.0.2/24', bridge: 'bridgeRemove' },
+          actual: { address: '10.0.0.2/24', bridge: 'bridgeRemove', disabled: false },
           actualId: 'id-addr-remove',
         },
       ],

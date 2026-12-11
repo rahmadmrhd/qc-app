@@ -53,8 +53,8 @@ test('inventaris + probe sukses -> diff terhitung, marker dari hasil probe', asy
       {
         kind: 'matches',
         key: 'bridge1',
-        desired: { name: 'bridge1' },
-        actual: { name: 'bridge1' },
+        desired: { name: 'bridge1', disabled: false },
+        actual: { name: 'bridge1', disabled: false },
         actualId: '*1',
       },
     ]);
