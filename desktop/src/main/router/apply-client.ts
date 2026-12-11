@@ -102,14 +102,16 @@ function fieldValue(record: Record<string, unknown>, key: string): string | null
 }
 
 /**
- * `record` (hasil `GET`) mengandung SEMUA field `expected`, dengan nilai sama? Dipakai pengecekan-sebelum-tulis
- * (K7: `record` = hasil `GET` ulang lewat `actualId`) dan pencarian pool menurut nama (`record` = entri `/ip/pool`
- * yang ditemukan) -- TIDAK dipakai untuk memverifikasi hasil `PUT`/`PATCH` (verifikasi pasca-tulis `verifyEcho`
- * sudah dihapus putaran review Task 4, lihat `expectWriteSuccess`). Hanya key di `expected` yang diperiksa (field
- * lain pada `record`, mis. `.id`/`dynamic`, diabaikan apa adanya). `disabled` yang TAK ADA di `record` dianggap
- * `'false'` (konvensi RouterOS: field disabled sering absen saat nilainya `false`, sama seperti pembaca
- * `mapBridges`/`mapAddresses`/`mapNat` di `inventory-client.ts`); field LAIN yang tak ada di `record` dianggap TAK
- * COCOK (gagal tertutup -- lebih aman menolak tulis daripada menebak ekuivalensi kosong).
+ * `record` (hasil `GET`) mengandung SEMUA field `expected`, dengan nilai sama? Dipakai HANYA oleh
+ * pengecekan-sebelum-tulis (K7, `preWriteCheck`: `record` = hasil `GET` ulang lewat `actualId`) -- TIDAK dipakai
+ * pencarian pool menurut nama (`findPoolByName` membandingkan `entry.name` langsung) atau `writePool` (bandingkan
+ * `ranges` lewat `fieldValue` langsung), dan TIDAK dipakai untuk memverifikasi hasil `PUT`/`PATCH` (verifikasi
+ * pasca-tulis `verifyEcho` sudah dihapus putaran review Task 4, lihat `expectWriteSuccess`). Hanya key di
+ * `expected` yang diperiksa (field lain pada `record`, mis. `.id`/`dynamic`, diabaikan apa adanya). `disabled`
+ * yang TAK ADA di `record` dianggap `'false'` (konvensi RouterOS: field disabled sering absen saat nilainya
+ * `false`, sama seperti pembaca `mapBridges`/`mapAddresses`/`mapNat` di `inventory-client.ts`); field LAIN yang
+ * tak ada di `record` dianggap TAK COCOK (gagal tertutup -- lebih aman menolak tulis daripada menebak ekuivalensi
+ * kosong).
  */
 function fieldsMatch(record: Record<string, unknown>, expected: Record<string, string>): boolean {
   for (const [key, expectedValue] of Object.entries(expected)) {
