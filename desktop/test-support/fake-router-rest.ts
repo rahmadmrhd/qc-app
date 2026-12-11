@@ -330,7 +330,11 @@ export function startFakeRouterRest(
       case 'slow': {
         const timer = setTimeout(() => {
           timers.delete(timer);
-          if (!res.destroyed) json(200, payloads[path] ?? {});
+          // Perbaikan putaran review Task 4: SEJAK langkah ini, enam jalur koleksi hidup di `collections`, bukan
+          // `payloads` lagi -- tanpa `collections[path]` di sini, mode lambat pada salah satu jalur koleksi diam-diam
+          // kembali ke `{}` (regresi "purely additive" yang sama dengan temuan Minor #1). `collections[path]` dicek
+          // LEBIH DULU supaya enam jalur koleksi tetap menjawab isi koleksinya yang sesungguhnya, bukan `{}`.
+          if (!res.destroyed) json(200, collections[path] ?? payloads[path] ?? {});
         }, data.slowMs ?? SLOW_MS);
         timers.add(timer);
         return;

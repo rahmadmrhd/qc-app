@@ -7,7 +7,7 @@ import { buildApplyPlan, diffRouter } from '@countrylock/router';
 import { afterEach, describe, expect, test } from 'vitest';
 import { type FakeRouterRest, startFakeRouterRest } from '../../../test-support/fake-router-rest';
 import { applyPlan, applyStep } from './apply-client';
-import { readRouterInventory } from './inventory-client';
+import { PATH_NAT, readRouterInventory } from './inventory-client';
 
 const HOST = '127.0.0.1';
 
@@ -98,6 +98,32 @@ describe('applyStep: dispatch dasar PUT/PATCH/DELETE', () => {
       'DELETE /rest/interface/bridge/*20',
     ]);
     expect(removeServer.records(PATH_BRIDGES)).toEqual([]);
+  });
+});
+
+// Perbaikan putaran review Task 4 (temuan Important: `verifyEcho` dihapus): sukses tulis kini status 2xx APA PUN,
+// BUKAN status eksak (`201` untuk `PUT`, dst.) -- router boleh menjawab status 2xx mana pun untuk tulis yang
+// SUNGGUH berhasil (bentuk REST RouterOS §5.2a belum diverifikasi di router nyata). `fetchImpl` di sini menukar
+// `201` nyata server palsu jadi `200` SEBELUM `applyStep` melihatnya, membuktikan jalur itu tak menolaknya.
+describe('applyStep: sukses tulis = status 2xx APA PUN, bukan status eksak', () => {
+  test('PUT yang (lewat fetchImpl) dijawab 200, bukan 201 -- tetap ok:true', async () => {
+    const server = await start();
+    const relaxed: typeof fetch = async (input, init) => {
+      const response = await fetch(input, init);
+      if (init?.method === 'PUT' && response.status === 201) {
+        return new Response(await response.text(), { status: 200, headers: response.headers });
+      }
+      return response;
+    };
+    const step: ApplyStep = {
+      op: 'add',
+      type: 'bridge',
+      key: 'br1',
+      payload: { name: 'br1', disabled: 'false' },
+    };
+    const result = await applyStep({ ...optsFor(server), fetchImpl: relaxed }, step);
+    expect(result).toEqual({ ok: true });
+    expect(server.records(PATH_BRIDGES)).toHaveLength(1);
   });
 });
 
@@ -577,5 +603,19 @@ describe('round-trip lintas-task: baca -> selisih -> terapkan -> baca ulang -> s
     expect(diffAfter.dhcpServers.every((i) => i.kind === 'matches')).toBe(true);
     expect(diffAfter.orphanPools).toEqual([]);
     expect(diffAfter.clean).toBe(true);
+
+    // `diffAfter.nat` "matches" membuktikan `chain` secara TAK LANGSUNG saja (nilai salah membuat `mapNat`
+    // melewatkan rule itu sama sekali, bukan membandingkannya) dan TIDAK membuktikan `action` sama sekali
+    // (`mapNat` tak pernah membacanya, jadi tak pernah ikut diff). Periksa badan NAT yang SUNGGUH tersimpan di
+    // server palsu secara langsung -- buktikan `chain`/`action` (bug Task 3 yang sudah diperbaiki `70b192c7`)
+    // sungguh terkirim dengan benar lewat PATCH, bukan cuma lolos karena diff tak melihatnya.
+    const natRecords = server.records(PATH_NAT);
+    expect(natRecords).toHaveLength(1);
+    expect(natRecords[0]).toMatchObject({
+      chain: 'dstnat',
+      action: 'dst-nat',
+      'dst-address': '192.168.1.50',
+      'to-addresses': '10.0.0.9',
+    });
   });
 });

@@ -102,11 +102,14 @@ function fieldValue(record: Record<string, unknown>, key: string): string | null
 }
 
 /**
- * `record` (hasil `GET`/echo tulis RouterOS) mengandung SEMUA field `expected`, dengan nilai sama? Hanya key di
- * `expected` yang diperiksa (field lain pada `record`, mis. `.id`/`dynamic`, diabaikan apa adanya). `disabled` yang
- * TAK ADA di `record` dianggap `'false'` (konvensi RouterOS: field disabled sering absen saat nilainya `false`,
- * sama seperti pembaca `mapBridges`/`mapAddresses`/`mapNat` di `inventory-client.ts`); field LAIN yang tak ada di
- * `record` dianggap TAK COCOK (gagal tertutup -- lebih aman menolak tulis daripada menebak ekuivalensi kosong).
+ * `record` (hasil `GET`) mengandung SEMUA field `expected`, dengan nilai sama? Dipakai pengecekan-sebelum-tulis
+ * (K7: `record` = hasil `GET` ulang lewat `actualId`) dan pencarian pool menurut nama (`record` = entri `/ip/pool`
+ * yang ditemukan) -- TIDAK dipakai untuk memverifikasi hasil `PUT`/`PATCH` (verifikasi pasca-tulis `verifyEcho`
+ * sudah dihapus putaran review Task 4, lihat `expectWriteSuccess`). Hanya key di `expected` yang diperiksa (field
+ * lain pada `record`, mis. `.id`/`dynamic`, diabaikan apa adanya). `disabled` yang TAK ADA di `record` dianggap
+ * `'false'` (konvensi RouterOS: field disabled sering absen saat nilainya `false`, sama seperti pembaca
+ * `mapBridges`/`mapAddresses`/`mapNat` di `inventory-client.ts`); field LAIN yang tak ada di `record` dianggap TAK
+ * COCOK (gagal tertutup -- lebih aman menolak tulis daripada menebak ekuivalensi kosong).
  */
 function fieldsMatch(record: Record<string, unknown>, expected: Record<string, string>): boolean {
   for (const [key, expectedValue] of Object.entries(expected)) {
@@ -168,11 +171,20 @@ function send(
   );
 }
 
-/** Bungkus hasil `send` mentah jadi `StepOutcome`, menolak status tak terduga lewat `outcomeForStatus`. Dipakai
- *  jalur yang HANYA peduli status (bukan isi badan): pengecekan-sebelum-tulis dan pengecekan pool yatim. */
-function expectStatus(result: RouterRequestResult, expected: number): StepOutcome {
+/**
+ * Status permintaan TULIS (`PUT`/`PATCH`/`DELETE`) ada di rentang 2xx APA PUN? Keputusan putaran review fix:
+ * sukses tulis = status 2xx mana pun, BUKAN status eksak tertentu (`201` untuk `PUT`, `200` untuk `PATCH`, `204`
+ * untuk `DELETE`) -- bentuk REST RouterOS §5.2a BELUM diverifikasi di router nyata, dan router mungkin menjawab
+ * `200` pada `PUT`/`DELETE` yang sebenarnya SUKSES; mencocokkan status eksak akan melaporkan tulis yang SUNGGUH
+ * berhasil sebagai gagal dan menghentikan `applyPlan` secara keliru (kelas kesalahan yang SAMA dengan `verifyEcho`
+ * yang dihapus putaran ini, hanya pada status bukan isi badan). HANYA untuk permintaan TULIS -- `GET`
+ * (pengecekan-sebelum-tulis, pencarian pool menurut nama, pengecekan pool yatim) tetap mencocokkan `200` EKSAK
+ * (lihat `preWriteCheck`/`findPoolByName`/`checkPoolNotReferenced`): itu bukan "sukses tulis", badannya sendiri
+ * yang diandalkan, bukan sekadar statusnya.
+ */
+function expectWriteSuccess(result: RouterRequestResult): StepOutcome {
   if (!result.ok) return result;
-  if (result.status !== expected) return fail(outcomeForStatus(result.status));
+  if (result.status < 200 || result.status >= 300) return fail(outcomeForStatus(result.status));
   return ok();
 }
 
@@ -252,10 +264,10 @@ async function writePool(ctx: Ctx, pool: NonNullable<ApplyStep['pool']>): Promis
     if (id === null || !ID_PATTERN.test(id)) return fail('bad-response', 'pool-id-invalid');
     if (fieldValue(lookup.record, 'ranges') === pool.ranges) return ok();
     const result = await send(ctx, `${PATH_POOLS}/${id}`, 'PATCH', payload);
-    return expectStatus(result, 200);
+    return expectWriteSuccess(result);
   }
   const result = await send(ctx, PATH_POOLS, 'PUT', payload);
-  return expectStatus(result, 201);
+  return expectWriteSuccess(result);
 }
 
 /** Jalankan SATU `ApplyStep` lewat REST. Tak pernah melempar. */
@@ -290,21 +302,21 @@ export async function applyStep(
 
     if (step.op === 'add') {
       const result = await send(ctx, collectionPath, 'PUT', step.payload);
-      const outcome = expectStatus(result, 201);
+      const outcome = expectWriteSuccess(result);
       return outcome.ok ? { ok: true } : { ...outcome, atStep: step };
     }
     if (step.op === 'update') {
       const id = step.actualId;
       if (id === undefined) return { ok: false, outcome: 'bad-response', atStep: step };
       const result = await send(ctx, `${collectionPath}/${id}`, 'PATCH', step.payload);
-      const outcome = expectStatus(result, 200);
+      const outcome = expectWriteSuccess(result);
       return outcome.ok ? { ok: true } : { ...outcome, atStep: step };
     }
     // step.op === 'remove'
     const id = step.actualId;
     if (id === undefined) return { ok: false, outcome: 'bad-response', atStep: step };
     const result = await send(ctx, `${collectionPath}/${id}`, 'DELETE');
-    const outcome = expectStatus(result, 204);
+    const outcome = expectWriteSuccess(result);
     return outcome.ok ? { ok: true } : { ...outcome, atStep: step };
   } catch {
     return { ok: false, outcome: 'unavailable', atStep: step };
