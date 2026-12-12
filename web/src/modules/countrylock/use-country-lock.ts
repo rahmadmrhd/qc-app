@@ -11,11 +11,12 @@ import type {
   InjectResult,
   NetworkStatus,
   QcBridge,
+  RouterStatus,
 } from '@countrylock/bridge-contract';
 import { bundleBlockerOf } from '@countrylock/bundle-hold';
 import { isCredentialFailure } from '@countrylock/credential-failure';
 import type { DeviceInfo } from '@countrylock/device-info';
-import { nextPingDelayMs, type PingKind } from '@countrylock/inject-plan';
+import { blocksInjectForSync, nextPingDelayMs, type PingKind } from '@countrylock/inject-plan';
 import {
   canInject,
   INITIAL_SESSION,
@@ -174,18 +175,46 @@ export function draftBlockerOf(draft: DraftRows): string | null {
   return null;
 }
 
+/** Pesan blokir G4 (gerbang inject, langkah 4, spek §5.3): SATU teks tetap, dipakai `routerSyncBlockerOf` di bawah. */
+export const ROUTER_SYNC_BLOCK = 'Router belum sinkron dengan konfigurasi terbaru';
+
+/**
+ * Alasan router jump memblokir inject (G4, langkah 4): `null` bila router belum diketahui sama sekali
+ * (`routerStatus` atau `routerStatus.router` masih `null` -- mis. belum ada bundel, atau probe terakhir gagal
+ * `auth-failed`/jaringan, BUKAN keadaan "sinkron"/"tidak sinkron" yang relevan di sini) atau sudah terbukti
+ * `'in-sync'`; selain itu (`'out-of-sync'`/`'none'`/`'unreadable'`, lewat `blocksInjectForSync`) -> `ROUTER_SYNC_BLOCK`.
+ * SATU fungsi ini (bukan dua perhitungan di tempat berbeda) dipakai mode Tunggal (lewat `blockerOf` di bawah)
+ * DAN mode Multi (`country-lock-page.tsx`, diteruskan ke `useMulti`'s `extraBlocker`) -- brief Task 4 Step 13
+ * memperingatkan eksplisit: jangan ada DUA sumber kebenaran untuk pesan G4 yang sama, supaya kedua mode SELALU
+ * menampilkan pesan yang identik, bukan sekadar teks yang kebetulan sama dari dua tempat terpisah.
+ */
+export function routerSyncBlockerOf(routerStatus: RouterStatus | null): string | null {
+  return routerStatus?.router && blocksInjectForSync(routerStatus.router.marker)
+    ? ROUTER_SYNC_BLOCK
+    : null;
+}
+
 /**
  * Penahan inject yang terlihat di renderer (mode tunggal dan panel Multi sebelum batch): unduhan bundel lebih dulu (ia juga
  * menonaktifkan Mulai Multi, jadi alasannya harus terlihat), lalu jaringan komputer (`held` dari proses utama, sudah
- * memperhitungkan pintasan), lalu draft. Ke mesin Multi renderer hanya mendorong blokir draft; alasan unduhan dan jaringan
- * dipasang proses utama sendiri.
+ * memperhitungkan pintasan), lalu router jump belum sinkron (G4, langkah 4 -- infrastruktur seperti jaringan, jadi
+ * diletakkan SETELAH jaringan dan SEBELUM draft; urutan relatif router/jaringan tak berpengaruh fungsional, cuma
+ * menjaga pengelompokan logis "kesiapan infrastruktur" lalu "integritas data lokal"), lalu draft. Ke mesin Multi
+ * renderer hanya mendorong blokir draft + blokir router (lewat `extraBlocker`, lihat `routerSyncBlockerOf`); alasan
+ * unduhan dan jaringan dipasang proses utama sendiri.
  */
 export function blockerOf(
   draft: DraftRows,
   bundleStatus: BundleStatus | null,
   networkStatus: NetworkStatus | null = null,
+  routerStatus: RouterStatus | null = null,
 ): string | null {
-  return bundleBlockerOf(bundleStatus) ?? networkStatus?.held ?? draftBlockerOf(draft);
+  return (
+    bundleBlockerOf(bundleStatus) ??
+    networkStatus?.held ??
+    routerSyncBlockerOf(routerStatus) ??
+    draftBlockerOf(draft)
+  );
 }
 
 /** Id inject: hanya huruf, angka, `_` dan `-` (skema kontrak jembatan). */
@@ -209,6 +238,7 @@ export function useCountryLock(
   bridge: QcBridge,
   draft: DraftRows,
   networkStatus: NetworkStatus | null = null,
+  routerStatus: RouterStatus | null = null,
 ): UseCountryLock {
   const { bundle, status: bundleStatus, loading, sync: syncBundle } = useBundle(bridge);
   // Antrean kredensial tambahan (Task 13): SATU instance di sini, diteruskan apa adanya di `return` (Task 5/9 tidak
@@ -237,7 +267,7 @@ export function useCountryLock(
   const targetRef = useRef<PendingTarget>({});
   const draftRef = useRef(draft);
   draftRef.current = draft;
-  const injectBlocker = blockerOf(draft, bundleStatus, networkStatus);
+  const injectBlocker = blockerOf(draft, bundleStatus, networkStatus, routerStatus);
   const injectBlockerRef = useRef<string | null>(injectBlocker);
   injectBlockerRef.current = injectBlocker;
   const formCompleteRef = useRef(true);

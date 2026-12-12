@@ -41,7 +41,7 @@ import {
 } from '../lib/layout-prefs';
 import { tipeOptionsFor } from '../lib/type-firmware';
 import { useCatalog } from '../use-catalog';
-import { useCountryLock } from '../use-country-lock';
+import { ROUTER_SYNC_BLOCK, routerSyncBlockerOf, useCountryLock } from '../use-country-lock';
 import { useDeviceWeb } from '../use-device-web';
 import { useDraftRows } from '../use-draft-rows';
 import { useInjectTarget } from '../use-inject-target';
@@ -152,7 +152,7 @@ export function CountryLockPage({
     credentialQueue,
     injectBlocker,
     actions,
-  } = useCountryLock(bridge, draft, network.status);
+  } = useCountryLock(bridge, draft, network.status, router.status);
   const [confirmAuto, setConfirmAuto] = useState(false);
   const [recordOpen, setRecordOpen] = useState(false);
   // Langkah 3 (terapkan selisih router jump): dimiliki di sini, BUKAN di dalam `RouterCard` -- kartu itu hanya
@@ -160,7 +160,12 @@ export function CountryLockPage({
   // menutup diri sendiri (lihat komentar `RouterCard.onApply`). `RouterSyncDialog` dirender sebagai saudara di bawah.
   const [syncOpen, setSyncOpen] = useState(false);
   const [mode, setMode] = useState<'single' | 'multi'>('single');
-  const multi = useMulti(bridge, draft);
+  // `routerSyncBlockerOf` adalah SATU-SATUNYA fungsi yang menghitung pesan G4 (langkah 4): dipakai juga di dalam
+  // `useCountryLock`/`blockerOf` (mode Tunggal). Dihitung LAGI di sini untuk mode Multi (bukan dibaca dari
+  // `injectBlocker` hasil `useCountryLock`, yang bisa jadi pesan LAIN seperti unduhan bundel atau jaringan)
+  // supaya kedua mode menampilkan pesan G4 yang identik dari sumber yang sama, bukan dua perhitungan terpisah
+  // yang kebetulan menghasilkan teks sama (brief Task 4 Step 13).
+  const multi = useMulti(bridge, draft, routerSyncBlockerOf(router.status));
   const multiRunning = multi.snapshot?.running === true;
   const deviceWeb = useDeviceWeb(bridge);
   const [viewTarget, setViewTarget] = useState<DeviceWebTarget | null>(null);
@@ -443,6 +448,11 @@ export function CountryLockPage({
         >
           Inject
         </Button>
+        {injectBlocker === ROUTER_SYNC_BLOCK ? (
+          <Button type="button" variant="outline" color="primary" onClick={() => setSyncOpen(true)}>
+            Buka sinkron router
+          </Button>
+        ) : null}
       </div>
     ) : (
       (multiParts?.footer ?? null)

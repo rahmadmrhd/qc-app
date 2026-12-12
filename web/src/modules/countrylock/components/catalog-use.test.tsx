@@ -78,8 +78,15 @@ function setupBridge(catalog: DesktopCatalogDto, version?: number) {
   });
 }
 
+// Gerbang inject G4 (Task 4, langkah 4): `createFakeRouterStatus()` BAWAAN punya `marker: 'none'` (disengaja
+// oleh `router-card.test.tsx`), yang kini MEMBLOKIR Inject lewat G4. Tes di berkas ini tidak menguji perilaku
+// router sama sekali, jadi marker yang masih bawaan dinaikkan ke `'in-sync'` sebelum merender (pola yang sama
+// dengan `country-lock-page.test.tsx`).
 function setup(catalog: DesktopCatalogDto = CATALOG, version?: number) {
   const bridge = setupBridge(catalog, version);
+  if (bridge.routerState.router !== null && bridge.routerState.router.marker === 'none') {
+    bridge.emitRouter({ router: { ...bridge.routerState.router, marker: 'in-sync' } });
+  }
   render(<CountryLockPage bridge={bridge} />);
   return bridge;
 }

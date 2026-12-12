@@ -39,7 +39,18 @@ function useLockWithDraft(bridge: QcBridge) {
 // NavControls (saklar mode, menu Layout, palet perintah) dititipkan ke navbar lewat `HeaderSlot` (portal): tanpa
 // `HeaderSlotTarget` yang terpasang, `HeaderSlot` tidak merender apa pun (lihat `app/shell/header-slot.tsx`). Setiap
 // render halaman di tes ini wajib lewat `renderPage`, bukan `render(<CountryLockPage .../>)` langsung.
-function renderPage(bridge: QcBridge) {
+//
+// Gerbang inject G4 (Task 4, langkah 4): `createFakeRouterStatus()` BAWAAN punya `marker: 'none'` (router baru,
+// belum pernah ditandai -- disengaja oleh tes `router-card.test.tsx` yang menguji label itu), yang kini MEMBLOKIR
+// Inject lewat G4. Mayoritas tes di berkas ini mendahului fitur G4 dan tidak menguji perilaku router sama sekali,
+// jadi di sini (bukan di `fake-bridge.ts`, yang dipakai bersama) marker `'none'` yang MASIH bawaan (belum diubah
+// pemanggil lewat `bridge.emitRouter` SEBELUM `renderPage`, mis. `verdict: 'no-bundle'` di baris 1548) dinaikkan
+// jadi `'in-sync'`: router sudah dianggap sinkron, tidak memblokir apa pun. Tes yang MEMANG menguji G4 (describe
+// baru di bawah) memanggil `bridge.emitRouter` SENDIRI SETELAH `renderPage` untuk mengubahnya ke `'out-of-sync'`.
+function renderPage(bridge: ReturnType<typeof createFakeBridge>) {
+  if (bridge.routerState.router !== null && bridge.routerState.router.marker === 'none') {
+    bridge.emitRouter({ router: { ...bridge.routerState.router, marker: 'in-sync' } });
+  }
   return render(
     <HeaderSlotProvider>
       <HeaderSlotTarget />
@@ -770,6 +781,59 @@ describe('ruang kerja gaya editor (Task 9): struktur dasar', () => {
     } finally {
       addSpy.mockRestore();
     }
+  });
+});
+
+describe('gerbang inject router (G4, langkah 4, Task 4)', () => {
+  test('router out-of-sync: tombol Inject (Tunggal) dinonaktifkan dengan teks blokir G4, dan "Buka sinkron router" membuka RouterSyncDialog', async () => {
+    const { bridge } = setup();
+    await selectBrandAndFirmware();
+    await waitFor(() => expect(injectButton()).toBeEnabled());
+
+    act(() => {
+      const current = bridge.routerState.router;
+      if (current) bridge.emitRouter({ router: { ...current, marker: 'out-of-sync' } });
+    });
+
+    await waitFor(() => expect(injectButton()).toBeDisabled());
+    expect(screen.getByText('Router belum sinkron dengan konfigurasi terbaru')).toBeInTheDocument();
+
+    const openSync = screen.getByRole('button', { name: 'Buka sinkron router' });
+    await userEvent.click(openSync);
+    expect(await screen.findByText(/Terapkan konfigurasi router/)).toBeInTheDocument();
+  });
+
+  test('router in-sync: tombol "Buka sinkron router" tidak tampil, Inject tidak diblokir karenanya', async () => {
+    const { bridge } = setup();
+    await selectBrandAndFirmware();
+    await waitFor(() => expect(injectButton()).toBeEnabled());
+
+    act(() => {
+      const current = bridge.routerState.router;
+      if (current) bridge.emitRouter({ router: { ...current, marker: 'in-sync' } });
+    });
+
+    expect(injectButton()).toBeEnabled();
+    expect(screen.queryByRole('button', { name: 'Buka sinkron router' })).toBeNull();
+  });
+
+  test('mode Multi, router out-of-sync, draft kosong (tanpa blokir draft): bar status Multi menampilkan pesan G4 yang SAMA dengan mode Tunggal', async () => {
+    const { bridge } = setup();
+    await screen.findByRole('combobox', { name: 'Merk' });
+
+    act(() => {
+      const current = bridge.routerState.router;
+      if (current) bridge.emitRouter({ router: { ...current, marker: 'out-of-sync' } });
+    });
+
+    await userEvent.click(screen.getByRole('button', { name: 'Multi' }));
+    await screen.findByText('Konfigurasi batch');
+
+    await waitFor(() =>
+      expect(screen.getByText(/Inject ditahan:/)).toHaveTextContent(
+        'Inject ditahan: Router belum sinkron dengan konfigurasi terbaru',
+      ),
+    );
   });
 });
 
