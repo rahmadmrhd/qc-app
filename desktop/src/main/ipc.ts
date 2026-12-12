@@ -269,8 +269,24 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
    * pola persis K12 (judul juga "DUA ARAH", gap satu-arah yang sama, ditutup builder tanpa konfirmasi pemilik
    * karena perluasan langsung dari aturan yang sudah ada, bukan kebijakan baru).
    */
+  /**
+   * Celah check-then-act pada K14 arah kedua, ditutup di putaran perbaikan kecil re-review fix wave 2026-12-12
+   * (lihat "Catatan realisasi arah kedua" K14 di spek): `NetworkService.apply()` (`network/service.ts`) menunggu
+   * `inflight` SEBELUM menyetel `applying = true`, sehingga ada jendela waktu setelah `networkApply` di bawah lolos
+   * pemeriksaan `routerApplyInFlight`-nya sendiri tetapi SEBELUM `deps.network.status().busy` sungguhan jadi `true`
+   * -- selama jendela itu `routerSyncBackupAndApply` dapat lolos `routerSyncBusy()` dan menulis ke router yang
+   * sedang akan diputus adaptornya. Disetel SINKRON (tanpa `await` di antaranya) tepat setelah pemeriksaan
+   * `routerApplyInFlight` lolos di `networkApply`, dibersihkan di `finally` seputar `deps.network.apply()` -- pola
+   * SAMA dengan `routerApplyInFlight` (K12) di atas.
+   */
+  let networkApplyPending = false;
+
   const routerSyncBusy = (): boolean =>
-    isInjectBusy() || deps.multi.isRunning() || routerApplyInFlight || deps.network.status().busy;
+    isInjectBusy() ||
+    deps.multi.isRunning() ||
+    routerApplyInFlight ||
+    networkApplyPending ||
+    deps.network.status().busy;
 
   /**
    * Teks penolakan `routerSyncBusy()` yang MEMBEDAKAN sebab (perbaikan final putaran whole-branch, review akhir):
@@ -279,11 +295,12 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
    * teks itu jadi MENYESATKAN saat sebab sesungguhnya adalah penggantian adapter jaringan (prompt UAC Windows) --
    * operator diberi tahu "tunggu inject" padahal tak ada inject yang berjalan. SAMA menyesatkannya saat sebabnya
    * `routerApplyInFlight` (panggilan `routerSyncBackupAndApply` LAIN masih menulis router): itu juga bukan
-   * inject. Diperiksa berurutan (network lebih dulu, lalu apply lain) karena keduanya sebab yang DAPAT dibedakan
-   * dari pemicunya sendiri; sisanya (inject/Multi) tetap berbagi teks lama seperti sebelumnya.
+   * inject. `networkApplyPending` berbagi teks yang SAMA dengan `deps.network.status().busy` (keduanya sebab
+   * "penggantian adapter jaringan", hanya beda jendela waktu -- lihat komentar di deklarasinya) sehingga diperiksa
+   * BERSAMA; `routerApplyInFlight` diperiksa sesudahnya; sisanya (inject/Multi) tetap berbagi teks lama.
    */
   const routerSyncBusyMessage = (action: string): string => {
-    if (deps.network.status().busy) {
+    if (deps.network.status().busy || networkApplyPending) {
       return `Tunggu sampai penggantian adapter jaringan selesai sebelum ${action}`;
     }
     if (routerApplyInFlight) {
@@ -363,7 +380,18 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
     if (routerApplyInFlight) {
       return { result: { ok: false, reason: 'router-applying' }, status: deps.network.status() };
     }
-    return deps.network.apply(confirmed);
+    // Disetel SINKRON tepat setelah pemeriksaan di atas (tanpa `await` di antaranya) dan SELALU dibuang lewat
+    // `finally` -- celah check-then-act (re-review fix wave 2026-12-12, lihat `networkApplyPending` di atas):
+    // `deps.network.apply()` sendiri menunggu `inflight` SEBELUM menyetel `applying = true`, sehingga
+    // `deps.network.status().busy` masih `false` selama jendela itu meski apply ini sudah "berjalan" dari sudut
+    // pandang IPC. Tanpa flag ini, `routerSyncBackupAndApply` dapat lolos `routerSyncBusy()` dan menulis ke router
+    // tepat saat jendela itu, lalu adaptornya diputus oleh apply ini begitu `applying` sungguhan tersetel.
+    networkApplyPending = true;
+    try {
+      return await deps.network.apply(confirmed);
+    } finally {
+      networkApplyPending = false;
+    }
   });
 
   handle(BRIDGE_CHANNELS.networkSetAdapter, async (_event, ...args): Promise<NetworkStatus> => {

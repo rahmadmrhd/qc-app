@@ -2227,6 +2227,85 @@ describe('kanal routerSync (jembatan v18, terapkan selisih router jump)', () => 
     store.close();
   });
 
+  // Celah check-then-act pada K14 arah kedua, ditemukan saat re-review fix wave 2026-12-12: `NetworkService.apply()`
+  // sungguhan (`network/service.ts`) menunggu `inflight` SEBELUM menyetel `applying = true`, jadi `network.status().busy`
+  // TETAP `false` selama jendela itu meski `networkApply` sudah dipanggil dan belum selesai. `routerSyncBusy()` harus
+  // tetap menolak selama jendela itu (flag `networkApplyPending`), bukan hanya setelah `applying` sungguhan tersetel --
+  // tes ini meniru jendela itu dengan `network.apply` yang promise-nya BELUM diselesaikan sementara `network.status()`
+  // terus melapor `busy: false` sepanjang tes (membedakannya dari tes "K14, arah kedua" di atas yang menggeser `busy`
+  // langsung ke `true`).
+  test('readDiff dan backupAndApply ditolak selama networkApply masih tertunda, SEBELUM network.status().busy jadi true (celah check-then-act)', async () => {
+    const readAndDiff = vi.fn(async () => ({
+      ok: true as const,
+      diff: diffFixture(),
+      inventory: inventoryFixture(),
+    }));
+    const applyPlan = vi.fn(async () => ({ completed: [], failedAt: null, remaining: [] }));
+    const routerSync = fakeRouterSync({ readAndDiff, applyPlan });
+    const networkStatus: NetworkStatus = {
+      verdict: {
+        kind: 'ok',
+        adapterMac: null,
+        adapterName: null,
+        fix: null,
+        message: 'ok',
+        choices: [],
+      },
+      held: null,
+      bypassed: false,
+      checkedAt: null,
+      busy: false, // TETAP `false` sepanjang tes -- mensimulasikan jendela `inflight` SEBELUM `applying` disetel.
+      expected: null,
+      planText: null,
+    };
+    let resolveNetworkApply: (value: { result: { ok: true }; status: NetworkStatus }) => void =
+      () => undefined;
+    const networkApplyPromise = new Promise<{ result: { ok: true }; status: NetworkStatus }>(
+      (resolve) => {
+        resolveNetworkApply = resolve;
+      },
+    );
+    const network = {
+      status: vi.fn(() => networkStatus),
+      check: vi.fn(async () => networkStatus),
+      apply: vi.fn(() => networkApplyPromise),
+      setAdapter: vi.fn(async () => networkStatus),
+      bypass: vi.fn(() => networkStatus),
+      heldReason: vi.fn((): string | null => null),
+    };
+    const { call, store } = setup({ routerSync, network });
+    await expect(call(BRIDGE_CHANNELS.routerSyncReadDiff)).resolves.toBeDefined();
+    expect(readAndDiff).toHaveBeenCalledOnce();
+    const steps = buildApplyPlan(diffFixture(), inventoryFixture(), '192.168.88.2').steps;
+
+    // `networkApply` dipanggil tapi BELUM selesai -- jendela `inflight` yang masih diisi: `network.status().busy`
+    // tetap `false` (bukan baru jadi `true` setelah jendela itu, seperti tes "K14, arah kedua").
+    const networkApplyCall = call(BRIDGE_CHANNELS.networkApply, {
+      fix: 'disable-dhcp',
+      adapterMac: 'AA-BB-CC-00-00-01',
+      computerIp: '10.3.1.50',
+      prefixLength: 24,
+    });
+    expect(network.status().busy).toBe(false);
+
+    await expect(call(BRIDGE_CHANNELS.routerSyncReadDiff)).rejects.toThrow(
+      /penggantian adapter jaringan/i,
+    );
+    expect(readAndDiff).toHaveBeenCalledOnce(); // masih SATU kali: panggilan saat tertunda tak menambahnya.
+    await expect(call(BRIDGE_CHANNELS.routerSyncBackupAndApply, steps)).rejects.toThrow(
+      /penggantian adapter jaringan/i,
+    );
+    expect(applyPlan).not.toHaveBeenCalled();
+
+    resolveNetworkApply({ result: { ok: true }, status: networkStatus });
+    await networkApplyCall;
+
+    // Jendela tertutup: readDiff berjalan normal lagi (penolakan memang TERIKAT pada jendela tertunda, bukan permanen).
+    await expect(call(BRIDGE_CHANNELS.routerSyncReadDiff)).resolves.toBeDefined();
+    expect(readAndDiff).toHaveBeenCalledTimes(2);
+    store.close();
+  });
+
   // Review akhir putaran whole-branch: saat sebab sibuknya adalah `routerApplyInFlight` (panggilan
   // `routerSyncBackupAndApply` LAIN yang masih berjalan), pesannya menyebut PENERAPAN ROUTER LAIN -- bukan
   // "inject" (yang menyesatkan, karena tak ada inject yang berjalan di sini) dan bukan teks "penggantian adapter
