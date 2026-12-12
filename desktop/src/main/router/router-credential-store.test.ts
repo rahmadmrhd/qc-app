@@ -53,9 +53,14 @@ describe('createRouterCredentialStore: dengan crypto (persist ke disk)', () => {
   });
 
   test('berkas rusak/tak dapat didekripsi -> dianggap kosong, tidak melempar', () => {
-    // Buat dulu folder+berkasnya lewat satu `set()` sah (pola sama dengan `token-store.test.ts`), baru dirusak --
-    // `writeFileSync` langsung ke jalur yang folder induknya belum ada akan gagal ENOENT.
-    createRouterCredentialStore(filePath, fakeCrypto()).set('x', { password: 'y', at: 'z' });
+    // Simpan dulu '10.0.0.1' sungguhan lewat satu `set()` sah (sekaligus membuat folder+berkasnya, pola sama
+    // dengan `token-store.test.ts`), baru dirusak -- `writeFileSync` langsung ke jalur yang folder induknya
+    // belum ada akan gagal ENOENT. Memeriksa `get('10.0.0.1')` (bukan identitas yang memang tak pernah
+    // tersimpan) membuktikan berkas rusak itu BENAR dianggap kosong, bukan sekadar "tidak melempar".
+    createRouterCredentialStore(filePath, fakeCrypto()).set('10.0.0.1', {
+      password: 'sebelum-rusak',
+      at: 't0',
+    });
 
     writeFileSync(filePath, 'bukan json yang sah');
     const store = createRouterCredentialStore(filePath, fakeCrypto());
@@ -73,6 +78,27 @@ describe('createRouterCredentialStore: dengan crypto (persist ke disk)', () => {
     };
     writeFileSync(filePath, JSON.stringify({ v: 1, data: 'AAAA' }));
     expect(createRouterCredentialStore(filePath, badDecrypt).get('10.0.0.1')).toBeNull();
+  });
+
+  test('satu entri tak sah membuat SELURUH peta dianggap kosong (bukan hanya entri itu)', () => {
+    // "Gagal apa pun -> peta kosong" (brief Step 7) berlaku untuk seluruh peta, bukan per entri: entri '10.0.0.2'
+    // yang sah pun ikut hilang bila ada entri LAIN yang tak sah dalam peta yang sama. Lihat Ruling (b) di laporan.
+    const mixedDecrypt: RouterCredentialCrypto = {
+      encrypt: fakeCrypto().encrypt,
+      decrypt: () =>
+        JSON.stringify({
+          '10.0.0.1': { password: 1, at: 't1' }, // tak sah: password bukan string
+          '10.0.0.2': { password: 'b', at: 't2' }, // sah dengan sendirinya
+        }),
+    };
+    createRouterCredentialStore(filePath, fakeCrypto()).set('10.0.0.1', {
+      password: 'sebelum-rusak',
+      at: 't0',
+    });
+    writeFileSync(filePath, JSON.stringify({ v: 1, data: 'AAAA' }));
+    const store = createRouterCredentialStore(filePath, mixedDecrypt);
+    expect(store.get('10.0.0.1')).toBeNull();
+    expect(store.get('10.0.0.2')).toBeNull();
   });
 
   test('beberapa identitas tersimpan berdampingan tanpa saling menimpa', () => {

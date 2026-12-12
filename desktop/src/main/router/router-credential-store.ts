@@ -36,7 +36,7 @@ function isCredentialEntry(value: unknown): value is RouterCredentialEntry {
 }
 
 /** Membaca peta identitas->kredensial dari JSON yang sudah didekripsi. Gagal apa pun (bentuk bukan objek,
- *  larik, atau salah satu entrinya tak sah) -> peta kosong, bukan error atau peta sebagian.
+ *  array, atau salah satu entrinya tak sah) -> peta kosong, bukan error atau peta sebagian.
  *  Dibangun dengan spread + computed property (`{ ...map, [identity]: ... }`), BUKAN `map[identity] = ...`:
  *  `identity` adalah string dari router (tak dipercaya bentuknya), dan assignment bracket ke objek biasa
  *  dengan identity persis `"__proto__"` bisa mengganti prototipe objeknya sungguhan lewat setter warisan
