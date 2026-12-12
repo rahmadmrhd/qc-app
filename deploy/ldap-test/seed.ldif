@@ -1,0 +1,54 @@
+# HANYA untuk CI dan pengembangan lokal. Repo ini publik, jadi password di bawah bukan rahasia:
+# JANGAN memuat berkas ini ke LDAP staging atau server mana pun yang dapat dijangkau orang lain (lihat README.md).
+
+dn: ou=orang,dc=ldap-uji,dc=test
+objectClass: organizationalUnit
+ou: orang
+
+dn: ou=grup,dc=ldap-uji,dc=test
+objectClass: organizationalUnit
+ou: grup
+
+dn: uid=qc.aktif,ou=orang,dc=ldap-uji,dc=test
+objectClass: inetOrgPerson
+uid: qc.aktif
+cn: QC Aktif
+sn: Aktif
+displayName: QC Aktif
+mail: qc.aktif@ldap-uji.test
+userPassword: uji-qc-aktif
+
+dn: uid=gudang.aktif,ou=orang,dc=ldap-uji,dc=test
+objectClass: inetOrgPerson
+uid: gudang.aktif
+cn: Gudang Aktif
+sn: Aktif
+displayName: Gudang Aktif
+mail: gudang.aktif@ldap-uji.test
+userPassword: uji-gudang-aktif
+
+dn: uid=tanpagrup,ou=orang,dc=ldap-uji,dc=test
+objectClass: inetOrgPerson
+uid: tanpagrup
+cn: Tanpa Grup
+sn: Grup
+displayName: Tanpa Grup
+mail: tanpagrup@ldap-uji.test
+userPassword: uji-tanpa-grup
+
+# Overlay memberOf pada image ini mengikuti groupOfUniqueNames/uniqueMember.
+dn: cn=QC-Inspector,ou=grup,dc=ldap-uji,dc=test
+objectClass: groupOfUniqueNames
+cn: QC-Inspector
+uniqueMember: uid=qc.aktif,ou=orang,dc=ldap-uji,dc=test
+
+dn: cn=Warehouse,ou=grup,dc=ldap-uji,dc=test
+objectClass: groupOfUniqueNames
+cn: Warehouse
+uniqueMember: uid=gudang.aktif,ou=orang,dc=ldap-uji,dc=test
+
+# Nama grup berkoma dan berhuruf non-ASCII ("Gudang, Timur Ünit").
+dn:: Y249R3VkYW5nXCwgVGltdXIgw5xuaXQsb3U9Z3J1cCxkYz1sZGFwLXVqaSxkYz10ZXN0
+objectClass: groupOfUniqueNames
+cn:: R3VkYW5nLCBUaW11ciDDnG5pdA==
+uniqueMember: uid=gudang.aktif,ou=orang,dc=ldap-uji,dc=test

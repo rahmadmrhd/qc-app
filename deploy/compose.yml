@@ -83,8 +83,30 @@ services:
       APP_ORIGIN: ${APP_ORIGIN:?APP_ORIGIN wajib diisi (https://...)}
       TRUSTED_PROXY: ${TRUSTED_PROXY:?TRUSTED_PROXY wajib diisi (daftar CIDR, termasuk QC_SUBNET)}
       SESSION_SECRET: ${SESSION_SECRET:?SESSION_SECRET wajib diisi}
-      OAUTH_CLIENT_ID: ${OAUTH_CLIENT_ID:?OAUTH_CLIENT_ID wajib diisi}
-      OAUTH_CLIENT_SECRET: ${OAUTH_CLIENT_SECRET:?OAUTH_CLIENT_SECRET wajib diisi}
+      # Metode login: kosong = google. OAUTH_* wajib hanya bila google aktif (diperiksa server saat start).
+      AUTH_METHODS: ${AUTH_METHODS:-}
+      OAUTH_CLIENT_ID: ${OAUTH_CLIENT_ID:-}
+      OAUTH_CLIENT_SECRET: ${OAUTH_CLIENT_SECRET:-}
+      # Login akun kantor (LDAP); dipakai hanya bila AUTH_METHODS memuat ldap. Rincian: docs/setup-ldap.md.
+      LDAP_TYPE: ${LDAP_TYPE:-}
+      LDAP_URL: ${LDAP_URL:-}
+      LDAP_STARTTLS: ${LDAP_STARTTLS:-}
+      LDAP_ALLOW_PLAINTEXT: ${LDAP_ALLOW_PLAINTEXT:-}
+      LDAP_CA_FILE: ${LDAP_CA_FILE:-}
+      LDAP_BIND_DN: ${LDAP_BIND_DN:-}
+      LDAP_BIND_PASSWORD: ${LDAP_BIND_PASSWORD:-}
+      LDAP_BASE_DN: ${LDAP_BASE_DN:-}
+      LDAP_USER_FILTER: ${LDAP_USER_FILTER:-}
+      LDAP_ID_ATTRIBUTE: ${LDAP_ID_ATTRIBUTE:-}
+      LDAP_EMAIL_ATTRIBUTE: ${LDAP_EMAIL_ATTRIBUTE:-}
+      LDAP_NAME_ATTRIBUTE: ${LDAP_NAME_ATTRIBUTE:-}
+      LDAP_GROUP_ATTRIBUTE: ${LDAP_GROUP_ATTRIBUTE:-}
+      LDAP_EMAIL_DOMAINS: ${LDAP_EMAIL_DOMAINS:-}
+      LDAP_LIMIT_EMAIL_IP: ${LDAP_LIMIT_EMAIL_IP:-}
+      LDAP_LIMIT_IP: ${LDAP_LIMIT_IP:-}
+      LDAP_LIMIT_EMAIL: ${LDAP_LIMIT_EMAIL:-}
+      LDAP_SWEEP_HOLD_COUNT: ${LDAP_SWEEP_HOLD_COUNT:-}
+      LDAP_SWEEP_HOLD_PERCENT: ${LDAP_SWEEP_HOLD_PERCENT:-}
       ADMIN_EMAIL: ${ADMIN_EMAIL:?ADMIN_EMAIL wajib diisi}
       # Klien Google langsung (service account, T30a): kunci = BERKAS rahasia (volumes di bawah), bukan variabel.
       # Folder fungsi (item/QR/cadangan) opsional: kosong = dibuat di bawah folder induk dan dicatat di tabel settings.

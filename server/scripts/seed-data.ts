@@ -33,6 +33,8 @@ const HOUR = 60 * MIN;
  * data yatim yang menunjuk ke baris yang sudah dihapus); `seed.test.ts` membandingkannya dengan skema.
  */
 export const RESET_TABLES = [
+  'ldap_links',
+  'ldap_group_rules',
   'cl_bundle_files',
   'cl_bundles',
   'cl_upload_chunks',
