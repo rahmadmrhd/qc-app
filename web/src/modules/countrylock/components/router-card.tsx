@@ -33,17 +33,25 @@ const MARKER_LABEL: Record<MarkerState, string> = {
 };
 
 /**
- * Pesan rotasi kredensial otomatis (langkah 4) -- hanya DUA keadaan genting yang butuh pesan (G5, konsisten
- * dengan urgensi berbeda `RotationOutcome` di `countrylock/src/router/types.ts`): `'rotation-failed'` bisa
- * dicoba lagi otomatis pada pemeriksaan berikutnya, sedangkan `'unverified'` adalah keadaan genting yang butuh
- * pengecekan manual (router mungkin kini tak dapat diautentikasi dengan sandi lama MAUPUN baru).
- * `'rotated'`/`'unchanged'`/`undefined` adalah keadaan normal, tanpa pesan. `'unknown-credentials'` JUGA tanpa
- * pesan di sini (keputusan pemilik belum diminta; lihat catatan laporan Task 3 -- celah yang disengaja, bukan
- * kelalaian).
+ * Pesan rotasi kredensial otomatis (langkah 4) -- TIGA keadaan genting butuh pesan (G5: kegagalan rotasi,
+ * termasuk kasus genting §5.2 langkah 5, HARUS tampil di kartu, bukan disembunyikan diam-diam), konsisten
+ * dengan urgensi berbeda `RotationOutcome` di `countrylock/src/router/types.ts`:
+ * - `'rotation-failed'`: sandi cache masih terbukti bekerja, REST sekadar gagal menulis -- dicoba lagi
+ *   otomatis pada pemeriksaan berikutnya, urgensi PALING rendah dari tiga pesan ini.
+ * - `'unverified'`: kasus genting -- REST melapor sukses menulis TAPI verifikasi gagal, jadi sandi lama
+ *   sendiri belum tentu masih berlaku. Butuh pengecekan manual.
+ * - `'unknown-credentials'`: kasus PALING berbahaya -- sandi aktif DAN sandi cache SAMA-SAMA ditolak router,
+ *   jadi aplikasi sama sekali tak tahu sandi mana yang benar dan rotasi TIDAK mencoba menebak sandi lain apa
+ *   pun. Beda dari dua pesan lain: ini bukan "akan dicoba lagi" (tak ada sandi baru untuk dicoba) maupun
+ *   "perlu verifikasi" (tak ada yang perlu diverifikasi, REST belum pernah dipanggil) -- murni butuh sandi
+ *   yang benar dimasukkan manual.
+ * `'rotated'`/`'unchanged'`/`undefined` adalah keadaan normal, tanpa pesan.
  */
 const ROTATION_MESSAGE: Partial<Record<RotationOutcome, string>> = {
   'rotation-failed': 'Rotasi sandi gagal, akan dicoba lagi.',
   unverified: 'Rotasi sandi perlu pengecekan manual.',
+  'unknown-credentials':
+    'Rotasi sandi tidak dapat dicoba, kredensial tidak dikenali sama sekali -- masukkan sandi yang benar secara manual.',
 };
 
 /**

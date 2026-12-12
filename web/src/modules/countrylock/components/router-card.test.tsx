@@ -218,8 +218,24 @@ describe('RouterCard: rotasi kredensial (langkah 4)', () => {
     expect(screen.getByText('Rotasi sandi perlu pengecekan manual.')).toBeInTheDocument();
   });
 
-  test('rotated, unchanged, unknown-credentials, dan tak ada rotasi sama sekali: tanpa pesan rotasi', () => {
-    const noMessage = ['rotated', 'unchanged', 'unknown-credentials', undefined] as const;
+  // G5 (Global Constraint, spek §5.2): kegagalan rotasi HARUS tampil di kartu, tak boleh disembunyikan diam-
+  // diam. 'unknown-credentials' adalah kasus PALING berbahaya (sandi aktif DAN sandi cache SAMA-SAMA ditolak
+  // router) -- temuan review Task 3 putaran perbaikan: sebelumnya TANPA pesan sama sekali, melanggar G5.
+  test('unknown-credentials: pesan "tidak dikenali sama sekali" tampil (G5 -- kasus paling berbahaya)', () => {
+    render(
+      <RouterCard
+        router={router(statusOf('auth-failed', { router: null, rotation: 'unknown-credentials' }))}
+      />,
+    );
+    expect(
+      screen.getByText(
+        'Rotasi sandi tidak dapat dicoba, kredensial tidak dikenali sama sekali -- masukkan sandi yang benar secara manual.',
+      ),
+    ).toBeInTheDocument();
+  });
+
+  test('rotated, unchanged, dan tak ada rotasi sama sekali: tanpa pesan rotasi', () => {
+    const noMessage = ['rotated', 'unchanged', undefined] as const;
     for (const rotation of noMessage) {
       const { unmount } = render(<RouterCard router={router(statusOf('ok', { rotation }))} />);
       expect(screen.queryByText(/[Rr]otasi sandi/)).toBeNull();
