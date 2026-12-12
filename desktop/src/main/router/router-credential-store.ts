@@ -37,19 +37,22 @@ function isCredentialEntry(value: unknown): value is RouterCredentialEntry {
 
 /** Membaca peta identitas->kredensial dari JSON yang sudah didekripsi. Gagal apa pun (bentuk bukan objek,
  *  array, atau salah satu entrinya tak sah) -> peta kosong, bukan error atau peta sebagian.
- *  Dibangun dengan spread + computed property (`{ ...map, [identity]: ... }`), BUKAN `map[identity] = ...`:
- *  `identity` adalah string dari router (tak dipercaya bentuknya), dan assignment bracket ke objek biasa
- *  dengan identity persis `"__proto__"` bisa mengganti prototipe objeknya sungguhan lewat setter warisan
- *  `Object.prototype.__proto__`. Properti computed di dalam literal objek tidak pernah memicu itu -- selalu
- *  membuat properti data biasa, apa pun namanya. */
+ *  Dibangun dengan `Object.fromEntries` (Minor #7, perbaikan final putaran whole-branch: menggantikan spread
+ *  berulang `map = { ...map, ... }` di dalam loop, yang menyalin SELURUH peta tiap iterasi -- O(n^2) untuk n
+ *  entri), BUKAN `map[identity] = ...`: `identity` adalah string dari router (tak dipercaya bentuknya), dan
+ *  assignment bracket ke objek biasa dengan identity persis `"__proto__"` bisa mengganti prototipe objeknya
+ *  sungguhan lewat setter warisan `Object.prototype.__proto__`. `Object.fromEntries` (seperti properti computed
+ *  di dalam literal objek) memakai `CreateDataPropertyOrThrow` secara internal -- selalu membuat properti data
+ *  biasa lewat SATU penyalinan di akhir, tanpa pernah memicu setter warisan, apa pun nama key-nya (Minor #6:
+ *  lihat tes `__proto__` di `router-credential-store.test.ts`). */
 function parseCredentialMap(value: unknown): CredentialMap {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return {};
-  let map: CredentialMap = {};
+  const entries: Array<[string, RouterCredentialEntry]> = [];
   for (const [identity, entry] of Object.entries(value)) {
     if (!isCredentialEntry(entry)) return {};
-    map = { ...map, [identity]: { password: entry.password, at: entry.at } };
+    entries.push([identity, { password: entry.password, at: entry.at }]);
   }
-  return map;
+  return Object.fromEntries(entries);
 }
 
 export function createRouterCredentialStore(

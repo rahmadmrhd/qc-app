@@ -200,38 +200,47 @@ describe('RouterCard: tombol Periksa lagi', () => {
 });
 
 describe('RouterCard: rotasi kredensial (langkah 4)', () => {
-  test('rotation-failed: pesan "akan dicoba lagi" tampil', () => {
+  test('rotation-failed: pesan "akan dicoba lagi" tampil, warna warning (bukan destructive)', () => {
     render(
       <RouterCard
         router={router(statusOf('auth-failed', { router: null, rotation: 'rotation-failed' }))}
       />,
     );
-    expect(screen.getByText('Rotasi sandi gagal, akan dicoba lagi.')).toBeInTheDocument();
+    const message = screen.getByText('Rotasi sandi gagal, akan dicoba lagi.');
+    expect(message).toBeInTheDocument();
+    // Minor #9 (perbaikan final putaran whole-branch, review akhir): urgensi PALING rendah dari tiga pesan
+    // rotasi (dicoba lagi otomatis) -- TETAP warning, beda dari dua keadaan yang butuh tindakan manual di bawah.
+    expect(message).toHaveClass('text-warning-text');
+    expect(message).not.toHaveClass('text-destructive-text');
   });
 
-  test('unverified: pesan "perlu pengecekan manual" tampil', () => {
+  test('unverified: pesan "perlu pengecekan manual" tampil, warna destructive (Minor #9)', () => {
     render(
       <RouterCard
         router={router(statusOf('auth-failed', { router: null, rotation: 'unverified' }))}
       />,
     );
-    expect(screen.getByText('Rotasi sandi perlu pengecekan manual.')).toBeInTheDocument();
+    const message = screen.getByText('Rotasi sandi perlu pengecekan manual.');
+    expect(message).toBeInTheDocument();
+    // Minor #9: SEBELUMNYA `text-warning-text`, menyamakan tampilan dengan 'rotation-failed' yang urgensinya
+    // jauh lebih rendah (hanya dicoba lagi otomatis) -- kasus genting ini butuh pengecekan manual.
+    expect(message).toHaveClass('text-destructive-text');
   });
 
   // G5 (Global Constraint, spek §5.2): kegagalan rotasi HARUS tampil di kartu, tak boleh disembunyikan diam-
   // diam. 'unknown-credentials' adalah kasus PALING berbahaya (sandi aktif DAN sandi cache SAMA-SAMA ditolak
   // router) -- temuan review Task 3 putaran perbaikan: sebelumnya TANPA pesan sama sekali, melanggar G5.
-  test('unknown-credentials: pesan "tidak dikenali sama sekali" tampil (G5 -- kasus paling berbahaya)', () => {
+  test('unknown-credentials: pesan "tidak dikenali sama sekali" tampil (G5 -- kasus paling berbahaya), warna destructive (Minor #9)', () => {
     render(
       <RouterCard
         router={router(statusOf('auth-failed', { router: null, rotation: 'unknown-credentials' }))}
       />,
     );
-    expect(
-      screen.getByText(
-        'Rotasi sandi tidak dapat dicoba, kredensial tidak dikenali sama sekali -- masukkan sandi yang benar secara manual.',
-      ),
-    ).toBeInTheDocument();
+    const message = screen.getByText(
+      'Rotasi sandi tidak dapat dicoba, kredensial tidak dikenali sama sekali -- masukkan sandi yang benar secara manual.',
+    );
+    expect(message).toBeInTheDocument();
+    expect(message).toHaveClass('text-destructive-text');
   });
 
   test('rotated, unchanged, dan tak ada rotasi sama sekali: tanpa pesan rotasi', () => {

@@ -60,7 +60,10 @@ import type { NetworkService } from './network/service';
 import { resolveActiveMode } from './router/apply-client';
 import type { Outcome, ProbeRouterOptions } from './router/rest-client';
 import type { RouterBackupInput } from './router/router-backup';
-import type { RouterSyncOptions } from './router/router-sync';
+// `routerSyncOptionsFromBundle` (perbaikan final putaran whole-branch, C1): fungsi murni TUNGGAL yang menyusun
+// opsi REST router dari bundel aktif -- dipakai di sini (jalur manual) DAN oleh `RouterServiceDeps.routerSyncOptionsOf`
+// (`index.ts`, jalur silent-write) agar keduanya tak pernah menyimpang diam-diam. Lihat dokumentasinya di `router-sync.ts`.
+import { type RouterSyncOptions, routerSyncOptionsFromBundle } from './router/router-sync';
 import type { RouterService } from './router/service';
 import type { HostKey, HostKeyOptions } from './ssh/host-key';
 import type { InjectOptions, InjectOutcome } from './ssh/inject-session';
@@ -437,7 +440,11 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
 
   handle(BRIDGE_CHANNELS.routerCheck, async (_event, ...args): Promise<RouterStatus> => {
     parseArgs(BRIDGE_ARGS.routerCheck, args);
-    return deps.router.check();
+    // Backoff (perbaikan final putaran whole-branch, review akhir): "Periksa lagi" manual ADALAH niat operator
+    // EKSPLISIT -- lewati jendela backoff rotasi/silent-write SEKALI untuk siklus pemeriksaan ini (lihat dokumentasi
+    // `check()`/`runCheck()` di `service.ts`); kanal jembatan sendiri TIDAK berubah (tetap tanpa argumen dari
+    // renderer), jadi TANPA kenaikan `BRIDGE_VERSION`.
+    return deps.router.check({ bypassBackoff: true });
   });
 
   // Terapkan selisih router jump, langkah 3 (jembatan v18). Cache hasil `readDiff` TERAKHIR di closure
@@ -459,16 +466,8 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
   function routerSyncOptions(): (RouterSyncOptions & { bundleNumber: number }) | null {
     const loaded = deps.bundles.peek();
     if (!loaded) return null;
-    return {
-      host: loaded.settings.router.ip,
-      username: loaded.settings.router.username,
-      password: loaded.settings.router.password,
-      routerHash: loaded.manifest.routerHash,
-      routerDesired: loaded.settings.routerDesired,
-      nat: loaded.settings.profiles.map((profile) => profile.nat),
-      network: loaded.settings.network,
-      bundleNumber: loaded.number,
-    };
+    const { profiles: _profiles, ...options } = routerSyncOptionsFromBundle(loaded);
+    return { ...options, bundleNumber: loaded.number };
   }
 
   handle(
@@ -629,9 +628,13 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
             );
           }
         } catch (error) {
+          // Minor #1/#2 (perbaikan final putaran whole-branch, review akhir): `console.error` tetap konvensi
+          // berkas ini (tanpa logger terpusat di proses utama -- lihat `index.ts`, pola yang sama); pesan galat
+          // MENTAH dipotong ke panjang wajar sebelum dicatat (sama pola dengan `index.ts`/`app-updater.ts`), bukan
+          // dicatat utuh tak terbatas panjangnya.
           console.error(
             '[routerSync] gagal menulis penanda qc-state setelah penerapan sukses:',
-            error,
+            String(error).slice(0, 200),
           );
         }
       }

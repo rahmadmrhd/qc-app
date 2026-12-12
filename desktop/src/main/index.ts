@@ -84,7 +84,7 @@ import { networkInputKey } from './router/network-key';
 import { probeRouter } from './router/rest-client';
 import { writeRouterBackup } from './router/router-backup';
 import { createRouterCredentialStore } from './router/router-credential-store';
-import { readAndDiff } from './router/router-sync';
+import { readAndDiff, routerSyncOptionsFromBundle } from './router/router-sync';
 import { createRouterService, type RouterService } from './router/service';
 import { createSettingsStore } from './settings';
 import { collectSmokeReport } from './smoke';
@@ -723,6 +723,21 @@ function runApp(): void {
       now: () => Date.now(),
       credentialStore: routerCredentials,
       rotateCredential: attemptCredentialRotation,
+      // C1 (perbaikan final putaran whole-branch, review akhir): penulisan penanda `qc-state` DIAM-DIAM saat
+      // konfigurasi SUDAH cocok tapi penanda basi/hilang -- I/O nyata yang SAMA dengan jalur manual
+      // `routerSyncBackupAndApply` (`ipc.ts`), disuntik sama seperti `probe`/`listen`/`rotateCredential` di atas.
+      readAndDiff,
+      writeMarker,
+      readBridgePortBridges,
+      routerSyncOptionsOf: (bundle) => {
+        const loaded = clBundles.peek();
+        if (!loaded || loaded.number !== bundle.number) return null;
+        return routerSyncOptionsFromBundle(loaded);
+      },
+      // Sama persis `injecting` di atas (`ipcHandle` belum ada saat opsi ini dibangun, hanya saat FUNGSI ini
+      // DIPANGGIL belakangan -- pola yang sama): `isRouterApplying()` khusus dialog "Terapkan..." manual
+      // (`routerSyncBackupAndApply`) sedang menulis, BUKAN `isInjecting()` (lihat dokumentasinya di `ipc.ts`).
+      routerBusy: () => ipcHandle?.isRouterApplying() ?? false,
     });
     router = routerService;
     routerService.onChange((status) => {

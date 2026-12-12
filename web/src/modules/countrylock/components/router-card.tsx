@@ -54,6 +54,17 @@ const ROTATION_MESSAGE: Partial<Record<RotationOutcome, string>> = {
     'Rotasi sandi tidak dapat dicoba, kredensial tidak dikenali sama sekali -- masukkan sandi yang benar secara manual.',
 };
 
+/** Warna teks per `ROTATION_MESSAGE` (Minor #9, perbaikan final putaran whole-branch, review akhir) --
+ *  SEBELUMNYA ketiganya `text-warning-text`, menyamakan tampilan "akan dicoba lagi otomatis" (`rotation-failed`,
+ *  urgensi rendah) dengan dua keadaan yang BUTUH tindakan manual (`unverified`/`unknown-credentials`, lihat
+ *  dokumentasi `ROTATION_MESSAGE` di atas). Kini keduanya `text-destructive-text`; `rotation-failed` tetap
+ *  `text-warning-text`. */
+const ROTATION_COLOR: Partial<Record<RotationOutcome, string>> = {
+  'rotation-failed': 'text-warning-text',
+  unverified: 'text-destructive-text',
+  'unknown-credentials': 'text-destructive-text',
+};
+
 /**
  * Kartu keadaan router jump (hanya-baca): menampilkan hasil pemeriksaan, tanpa mengubah apa pun di router. Tidak tampil bila
  * jembatan lama, status belum ada, atau belum ada bundel. Pesan datang dari penilai di proses utama; warna hanya penegas.
@@ -140,7 +151,10 @@ export function RouterCard({ router, onApply }: { router: UseRouter; onApply?: (
         ) : null}
 
         {status.rotation !== undefined && ROTATION_MESSAGE[status.rotation] !== undefined ? (
-          <p role="status" className="text-sm text-warning-text">
+          <p
+            role="status"
+            className={`text-sm ${ROTATION_COLOR[status.rotation] ?? 'text-warning-text'}`}
+          >
             {ROTATION_MESSAGE[status.rotation]}
           </p>
         ) : null}

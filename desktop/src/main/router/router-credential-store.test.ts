@@ -147,4 +147,44 @@ describe('createRouterCredentialStore: dengan crypto (persist ke disk)', () => {
     if (copy) copy.password = 'diubah';
     expect(store.get('10.0.0.1')?.password).toBe('rahasia');
   });
+
+  // Minor #6 (perbaikan final putaran whole-branch, review akhir): identitas persis `"__proto__"` -- dari
+  // router (tak dipercaya bentuknya) -- tak boleh memicu setter warisan `Object.prototype.__proto__` di mana
+  // pun: baik lewat `set()` langsung, maupun lewat `parseCredentialMap` saat membaca peta dari disk (sekarang
+  // `Object.fromEntries`, Minor #7). Dibuktikan DUA arah: entri `__proto__` terbaca sebagai entri biasa
+  // (bukan properti warisan), DAN `Object.prototype` sendiri tak tersentuh (identitas lain tetap "tak ada").
+  test('identitas "__proto__" lewat set(): tersimpan sebagai entri biasa, tanpa polusi Object.prototype', () => {
+    const store = createRouterCredentialStore(filePath, null);
+    store.set('__proto__', { password: 'rahasia', at: 't0' });
+    expect(store.get('__proto__')).toEqual({ password: 'rahasia', at: 't0' });
+    // Identitas lain yang belum pernah di-`set()` tetap "tak ada" -- tak diam-diam mewarisi entri __proto__.
+    expect(store.get('router-lain')).toBeNull();
+    expect(({} as Record<string, unknown>).password).toBeUndefined();
+  });
+
+  test('identitas "__proto__" dari peta persisten (disk): terbaca sebagai entri biasa, tanpa polusi prototype', () => {
+    const protoDecrypt: RouterCredentialCrypto = {
+      encrypt: fakeCrypto().encrypt,
+      // PENTING: teks JSON literal ditulis LANGSUNG sebagai string, BUKAN
+      // `JSON.stringify({ __proto__: {...} })` -- sintaks objek literal `{ __proto__: X }` (tanpa tanda kurung
+      // siku) adalah kasus KHUSUS tata bahasa JS yang menyetel PROTOTIPE objek itu sendiri, bukan membuat
+      // properti sendiri bernama "__proto__"; `JSON.stringify` atasnya akan menghasilkan `"{}"` (properti warisan
+      // tak pernah ikut serial), sehingga tes ini tak sungguh menguji apa pun bila ditulis begitu. Teks JSON
+      // mentah di bawah lolos jalur `JSON.parse` (yang MEMBUAT properti sendiri lewat `CreateDataPropertyOrThrow`,
+      // kebal dari jebakan sintaks literal itu) -- ini yang sungguh mensimulasikan muatan JSON tak tepercaya
+      // dengan key persis "__proto__" dari disk.
+      decrypt: () => '{"__proto__":{"password":"dari-disk","at":"t1"}}',
+    };
+    // `.set()` sah lebih dulu untuk membuat folder+berkasnya (pola sama dengan tes "satu entri tak sah..." di
+    // atas), baru ditimpa dengan muatan yang diuji.
+    createRouterCredentialStore(filePath, fakeCrypto()).set('10.0.0.1', {
+      password: 'sebelum',
+      at: 't0',
+    });
+    writeFileSync(filePath, JSON.stringify({ v: 1, data: 'AAAA' }));
+    const store = createRouterCredentialStore(filePath, protoDecrypt);
+    expect(store.get('__proto__')).toEqual({ password: 'dari-disk', at: 't1' });
+    expect(store.get('router-lain')).toBeNull();
+    expect(({} as Record<string, unknown>).password).toBeUndefined();
+  });
 });

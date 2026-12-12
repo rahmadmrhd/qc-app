@@ -4,6 +4,7 @@
 // diabaikan saat sibuk, kalau tidak siklus 60 detik memotong jendela MNDP 65 detik. Sandi dibaca dari bundel tiap
 // pemeriksaan, hanya diteruskan ke `probe`, dan tidak disimpan, dicatat, atau dimasukkan ke status.
 
+import { blocksInjectForSync } from '@countrylock/inject-plan';
 import { isIpv4 } from '@countrylock/multi/lease';
 import {
   judgeRouter,
@@ -14,10 +15,13 @@ import {
   type RouterProbe,
   type RouterStatus,
 } from '@countrylock/router';
+import type { ClProfile } from '@shared/countrylock-bundle';
+import { type readBridgePortBridges, resolveActiveMode, type writeMarker } from './apply-client';
 import type { attemptCredentialRotation } from './credential-rotation';
 import type { listenMndp } from './mndp-listener';
 import type { probeRouter } from './rest-client';
 import type { RouterCredentialStore } from './router-credential-store';
+import type { RouterSyncOptions, readAndDiff } from './router-sync';
 
 export interface RouterServiceDeps {
   probe: typeof probeRouter;
@@ -30,6 +34,32 @@ export interface RouterServiceDeps {
    * langsung) persis pola `probe`/`listen`, agar tes dapat memalsukannya.
    */
   rotateCredential: typeof attemptCredentialRotation;
+  /**
+   * C1 (perbaikan final putaran whole-branch, review akhir): penulisan penanda `qc-state` DIAM-DIAM saat probe
+   * reguler sukses TAPI penanda menggerbang inject (`blocksInjectForSync`) -- biasanya karena rotasi kredensial
+   * baru saja sukses (penanda belum pernah ditulis untuk bundel ini) atau karena konfigurasi memang sudah cocok
+   * sejak awal tanpa penanda pernah ditulis. Dipakai HANYA untuk menilai apakah penulisan itu aman (diff bersih);
+   * desktop TIDAK menerapkan selisih konfigurasi secara otomatis di jalur ini -- apply tetap manual lewat dialog
+   * "Terapkan..." (`ipc.ts`). Lihat dokumentasi lengkap di `runCheck`.
+   */
+  readAndDiff: typeof readAndDiff;
+  /** Tulis penanda `qc-state` (langkah 4, G1) -- dipakai HANYA oleh perbaikan silent-write C1 di atas. */
+  writeMarker: typeof writeMarker;
+  /** Baca bridge berisi port aktif, untuk `resolveActiveMode` (§5.1) -- dipakai silent-write C1 di atas. */
+  readBridgePortBridges: typeof readBridgePortBridges;
+  /**
+   * Opsi REST router + profil (`RouterSyncOptions` + `profiles`, lihat `router-sync.ts`
+   * `routerSyncOptionsFromBundle`) untuk `bundle` yang SAMA yang sedang diperiksa -- `null` bila bundel aktif
+   * SUDAH berganti sebelum fungsi ini dipanggil (jangan menulis penanda untuk bundel yang bukan lagi aktif).
+   * Dipakai silent-write C1 di atas.
+   */
+  routerSyncOptionsOf: (bundle: Bundle) => (RouterSyncOptions & { profiles: ClProfile[] }) | null;
+  /**
+   * true selama dialog "Terapkan..." manual (`routerSyncBackupAndApply`, `ipc.ts`) SEDANG menulis ke router --
+   * BUKAN `injecting` di bawah (lihat dokumentasi `IpcHandle.isRouterApplying()` di `ipc.ts`). Silent-write C1 di
+   * atas tidak boleh berebut menulis router yang sama dengan apply manual yang sedang berjalan.
+   */
+  routerBusy: () => boolean;
   /** null = tak ada bundel aktif. `number` (nomor bundel) ikut dalam kunci masukan bila tersedia. */
   bundle: () => {
     routerIp: string;
@@ -52,8 +82,13 @@ export interface RouterServiceDeps {
 
 export interface RouterService {
   status(): RouterStatus;
-  /** Pemicu manual/halaman: diabaikan bila sibuk atau selama inject berjalan. */
-  check(): Promise<RouterStatus>;
+  /**
+   * Pemicu manual/halaman: diabaikan bila sibuk atau selama inject berjalan. `bypassBackoff: true` (dipakai
+   * HANYA oleh "Periksa lagi" manual, `ipc.ts`) melewati jendela backoff rotasi/silent-write SEKALI untuk
+   * siklus pemeriksaan ini -- niat operator EKSPLISIT; hasilnya TETAP dicatat ke timestamp backoff seperti
+   * biasa untuk siklus berikutnya (lihat dokumentasi lengkap di `runCheck`).
+   */
+  check(opts?: { bypassBackoff?: boolean }): Promise<RouterStatus>;
   /** Bundel aktif berganti: membatalkan yang berjalan, lalu memeriksa ulang bila jaringan siap. */
   bundleChanged(): void;
   /** Verdict jaringan berubah: membatalkan yang berjalan, lalu memeriksa bila jaringan siap. */
@@ -69,6 +104,18 @@ const DEFAULT_PERIOD_MS = 60_000;
 const DEFAULT_SEARCH_SECONDS = 65;
 /** Jeda pemeriksaan ulang sesudah masukan berubah diam-diam saat belum boleh memeriksa (jendela tersembunyi, inject). */
 const RECHECK_DELAY_MS = 1000;
+/**
+ * Backoff (C1, perbaikan final putaran whole-branch, review akhir): jendela MINIMUM antara dua percobaan rotasi
+ * kredensial (`deps.rotateCredential`) ATAU dua percobaan penulisan penanda diam-diam (lihat dokumentasi di
+ * `runCheck`), per `routerIp`, TERPISAH untuk kedua hal itu (dua Map). SENGAJA TIDAK berlaku untuk probe reguler
+ * 60 detik itu sendiri (`deps.probe` di `runCheck` selalu berjalan tiap siklus, tanpa backoff) -- hanya langkah
+ * TAMBAHAN (percobaan login ganda rotasi, atau percobaan tulis REST silent-write) yang dibatasi, karena keduanya
+ * mengirim permintaan REST EKSTRA ke router yang (pada kasus rotasi) berarti percobaan login tambahan. Direset
+ * SEKETIKA saat bundel/jaringan berganti (`inputChanged`) atau (hanya backoff ROTASI) saat probe reguler sukses
+ * dengan sandi bundel aktif (lihat `runCheck`); dilewati SEKALI oleh `check({ bypassBackoff: true })` (dipakai
+ * "Periksa lagi" manual).
+ */
+const BACKOFF_MS = 5 * 60_000;
 
 type Bundle = NonNullable<ReturnType<RouterServiceDeps['bundle']>>;
 
@@ -114,6 +161,20 @@ export function createRouterService(deps: RouterServiceDeps): RouterService {
   let activeRunKey: string | null = null;
   /** Nilai `paused` yang terakhir dilaporkan `status()`; `injectionChanged()` hanya bereaksi bila nilainya berubah. */
   let reportedPaused: boolean | null = null;
+  /** Backoff (C1): kapan TERAKHIR percobaan rotasi/silent-write dicatat, per `routerIp`. Lihat dokumentasi
+   *  `BACKOFF_MS` di atas. */
+  const lastRotationAttemptAt = new Map<string, number>();
+  const lastSilentMarkerAttemptAt = new Map<string, number>();
+
+  function backoffAllows(map: Map<string, number>, routerIp: string, bypass: boolean): boolean {
+    if (bypass) return true;
+    const last = map.get(routerIp);
+    return last === undefined || deps.now() - last >= BACKOFF_MS;
+  }
+
+  function noteAttempt(map: Map<string, number>, routerIp: string): void {
+    map.set(routerIp, deps.now());
+  }
 
   function readBundle(): Bundle | null {
     try {
@@ -278,7 +339,7 @@ export function createRouterService(deps: RouterServiceDeps): RouterService {
     queueMicrotask(recheckAfterSilentChange);
   }
 
-  function runCheck(): Promise<void> {
+  function runCheck(bypassBackoff = false): Promise<void> {
     if (inflight) return inflight;
     const bundle = readBundle();
     if (bundle === null || !networkReady() || stopped) return Promise.resolve();
@@ -325,7 +386,11 @@ export function createRouterService(deps: RouterServiceDeps): RouterService {
       // pernah melempar (lihat `credential-rotation.ts`), tapi dibungkus try/catch lagi di sini: kegagalan rotasi
       // TAK PERNAH boleh menjatuhkan pemeriksaan router itu sendiri.
       let rotationAttempted = false;
-      if (!result.ok && result.outcome === 'auth-failed') {
+      if (
+        !result.ok &&
+        result.outcome === 'auth-failed' &&
+        backoffAllows(lastRotationAttemptAt, bundle.routerIp, bypassBackoff)
+      ) {
         rotationAttempted = true;
         let rotation: RotationOutcome | null = null;
         try {
@@ -336,6 +401,10 @@ export function createRouterService(deps: RouterServiceDeps): RouterService {
               activePassword: bundle.password,
               routerIdentity: bundle.routerIp,
               signal: own.signal,
+              // Minor #11 (perbaikan final putaran whole-branch, review akhir): `result` SUDAH `auth-failed` untuk
+              // SANDI dan HOST yang SAMA -- hindari re-probe redundan langkah 1 (lihat dokumentasi
+              // `knownFailedProbe` di `credential-rotation.ts`).
+              knownFailedProbe: result,
             },
             deps.credentialStore,
             deps.probe,
@@ -343,8 +412,26 @@ export function createRouterService(deps: RouterServiceDeps): RouterService {
         } catch {
           rotation = null;
         }
+        // Backoff: catat percobaan REGARDLESS hasilnya (REST login SUDAH terkirim ke router) -- SEBELUM
+        // pengecekan `stale()`, supaya siklus yang jadi basi di tengah jalan pun tetap menghitung sebagai
+        // percobaan untuk tujuan backoff (permintaan REST-nya tetap terkirim ke router).
+        noteAttempt(lastRotationAttemptAt, bundle.routerIp);
         if (stale()) return;
-        lastRotation = rotation;
+        // Sticky 'unverified' (C1, perbaikan final putaran whole-branch, review akhir): sekali status jatuh ke
+        // 'unverified' (langkah genting: REST melapor sukses TAPI verifikasi gagal -- keadaan paling tak pasti,
+        // mungkin router kini tak dapat diautentikasi dengan sandi lama MAUPUN baru), percobaan rotasi
+        // BERIKUTNYA yang hasilnya 'unknown-credentials'/'rotation-failed' TIDAK BOLEH menimpanya dengan pesan
+        // yang kesannya "lebih ringan" -- operator harus tetap melihat peringatan paling genting sampai
+        // SUNGGUH terselesaikan ('rotated'/'unchanged') atau probe reguler sendiri sukses lagi (`result.ok` di
+        // bawah, yang membersihkan `lastRotation` sama sekali).
+        if (
+          lastRotation === 'unverified' &&
+          (rotation === 'unknown-credentials' || rotation === 'rotation-failed')
+        ) {
+          // Dibiarkan: `lastRotation` tetap 'unverified'.
+        } else {
+          lastRotation = rotation;
+        }
         if (rotation === 'unchanged' || rotation === 'rotated') {
           // Sandi bundel aktif kini TERBUKTI bekerja (diverifikasi `attemptCredentialRotation` sendiri lewat
           // probe REST SEKETIKA) -- probe ulang SEKALI supaya status tak terus menunjukkan `auth-failed` yang
@@ -387,6 +474,118 @@ export function createRouterService(deps: RouterServiceDeps): RouterService {
         } catch {
           // Dibiarkan: kegagalan menulis cache tak boleh menjatuhkan pemeriksaan router ini.
         }
+
+        // Backoff rotasi (C1, perbaikan final putaran whole-branch, review akhir): sandi bundel SAAT INI
+        // terbukti bekerja -- tak ada lagi yang perlu di-backoff untuk ROTASI (beda dengan backoff silent-write
+        // di bawah, yang punya alasan terpisah: diff belum bersih atau tulis REST gagal, tak terbukti selesai
+        // hanya karena kredensial benar).
+        lastRotationAttemptAt.delete(bundle.routerIp);
+
+        // C1 (perbaikan final putaran whole-branch, review akhir): penanda `qc-state` BISA basi/hilang/tak
+        // terbaca walau konfigurasi (`RouterDiff`) SUDAH cocok -- entah karena rotasi kredensial baru saja
+        // sukses (penanda belum pernah ditulis untuk bundel ini) atau karena router memang belum pernah
+        // ditandai sama sekali. Tanpa langkah ini, gerbang inject (`blocksInjectForSync`, `inject-plan.ts`)
+        // terkunci PERMANEN: dialog "Terapkan..." menampilkan selisih KOSONG (tombol Terapkan nonaktif), jadi
+        // operator tak pernah punya jalan menulis penanda lewat jalur manual. Keputusan pemilik 2026-12-13:
+        // tulis ulang penanda di sini OTOMATIS dan DIAM-DIAM (tanpa dialog, tanpa cadangan) -- ini hanya
+        // menyamakan METADATA KONFIGURASI dengan kenyataan yang SUDAH diverifikasi lewat `RouterDiff.clean`,
+        // bukan mengubah konfigurasi fungsional apa pun di router.
+        //
+        // CELAH YANG BELUM DITUTUP (didokumentasikan, BUKAN dikerjakan dalam putaran ini): `RouterDiff.clean`
+        // hanya memverifikasi KONFIGURASI (bridge/address/pool/dhcp/nat) -- TIDAK memverifikasi isi berkas
+        // `/temp` router sungguh SAMA dengan bundel (aplikasi belum punya mekanisme verifikasi berkas lewat
+        // REST/SFTP). Celah ini SUDAH ADA sebelum perbaikan ini: jalur manual
+        // (`routerSyncBackupAndApply`/`ipc.ts`) juga tak pernah membandingkan berkas, hanya menulis penanda
+        // SETELAH SFTP melapor sukses tanpa verifikasi ulang byte-demi-byte. Lihat laporan putaran ini untuk
+        // rincian.
+        const marker = markerState(result.facts.marker, bundle.routerHash);
+        if (
+          blocksInjectForSync(marker) &&
+          backoffAllows(lastSilentMarkerAttemptAt, bundle.routerIp, bypassBackoff)
+        ) {
+          try {
+            const options = deps.routerSyncOptionsOf(bundle);
+            if (options !== null) {
+              const synced = await deps.readAndDiff({ ...options, signal: own.signal });
+              if (!synced.ok || !synced.diff.clean) {
+                noteAttempt(lastSilentMarkerAttemptAt, bundle.routerIp);
+              } else {
+                // Bundel aktif BISA berganti (atau layanan berhenti) selama `readAndDiff` di atas berjalan
+                // (promise tertunda) -- periksa ULANG bundel SEKARANG (bukan `bundle` yang closure lama) dan
+                // `mine === token` SEBELUM menulis apa pun. Tak cocok = TAK dianggap gagal (anggap belum
+                // dicoba): tanpa backoff tambahan, siklus berikutnya (dengan bundel/keadaan yang baru) mencoba
+                // lagi dari awal.
+                const fresh = readBundle();
+                const sameBundle =
+                  fresh !== null &&
+                  fresh.routerIp === bundle.routerIp &&
+                  fresh.username === bundle.username &&
+                  fresh.password === bundle.password &&
+                  fresh.routerHash === bundle.routerHash &&
+                  (fresh.number ?? null) === (bundle.number ?? null);
+                if (sameBundle && mine === token && !flag(deps.routerBusy, true)) {
+                  const creds = {
+                    host: bundle.routerIp,
+                    username: bundle.username,
+                    password: bundle.password,
+                    signal: own.signal,
+                  };
+                  // Mode (§5.1): bridge PERTAMA (urutan jawaban router) yang cocok profil mana pun menang --
+                  // sama persis pola `routerSyncBackupAndApply` (`ipc.ts`).
+                  let mode = '';
+                  const bridgePorts = await deps.readBridgePortBridges(creds);
+                  if (bridgePorts.ok) {
+                    for (const bridgeName of bridgePorts.bridges) {
+                      mode = resolveActiveMode(options.profiles, bridgeName);
+                      if (mode !== '') break;
+                    }
+                  }
+                  const writeResult = await deps.writeMarker(
+                    creds,
+                    { bundle: bundle.number ?? 0, routerHash: bundle.routerHash, mode },
+                    () => new Date(deps.now()).toISOString(),
+                  );
+                  if (!writeResult.ok) {
+                    noteAttempt(lastSilentMarkerAttemptAt, bundle.routerIp);
+                  } else {
+                    lastSilentMarkerAttemptAt.delete(bundle.routerIp);
+                    // Reflect SEGERA (siklus INI, tanpa menunggu siklus berikutnya): `status()` membaca `probe`
+                    // lewat `markerState`, jadi penanda baru otomatis terlihat TANPA override/bookkeeping
+                    // tambahan di `status()`, dan siklus BERIKUTNYA menimpanya lagi dengan probe nyata seperti
+                    // biasa (tanpa risiko basi menutupi regresi sungguhan di masa depan). PENTING: `result`
+                    // adalah objek yang DIKEMBALIKAN `deps.probe` -- BUKAN milik fungsi ini untuk diubah
+                    // (mutasi in-place pada field bersarangnya pernah membocorkan nilai antar pemeriksaan lewat
+                    // objek fallback bersama di tes sebelum diperbaiki, lihat laporan putaran ini). Bangun
+                    // OBJEK BARU (bukan `result.facts.marker = ...`) sebelum menimpa `result`.
+                    result = {
+                      ok: true,
+                      facts: {
+                        ...result.facts,
+                        marker: {
+                          readable: true,
+                          source: JSON.stringify({
+                            v: 1 as const,
+                            bundle: bundle.number ?? 0,
+                            routerHash: bundle.routerHash,
+                            mode,
+                            at: new Date(deps.now()).toISOString(),
+                          }),
+                        },
+                      },
+                    };
+                  }
+                }
+              }
+            }
+          } catch (error) {
+            console.error(
+              '[router] gagal menulis penanda qc-state diam-diam:',
+              String(error).slice(0, 200),
+            );
+            noteAttempt(lastSilentMarkerAttemptAt, bundle.routerIp);
+          }
+        }
+
         // Sandi bundel SAAT INI terbukti bekerja TANPA rotasi di siklus INI -- peringatan rotasi (bila ada)
         // pasti milik SIKLUS SEBELUMNYA (mis. 'rotation-failed'/'unverified' yang tak kunjung pulih sendiri)
         // dan sudah basi, konsisten dengan `router`/`verdict` yang juga mencerminkan keadaan TERKINI. BUKAN
@@ -451,16 +650,26 @@ export function createRouterService(deps: RouterServiceDeps): RouterService {
     pending = true;
     checkedAt = null;
     lastRotation = null;
+    // Backoff (C1, perbaikan final putaran whole-branch, review akhir): bundel/jaringan berganti = asumsi lama
+    // tak lagi berlaku -- reset jendela backoff untuk router yang SEKARANG aktif (bila ada), supaya operator
+    // yang baru mengganti bundel/jaringan mendapat percobaan segera, bukan menunggu jendela lama yang terhitung
+    // untuk situasi yang sudah tak berlaku. `readBundle()` di sini membaca bundel BARU (fungsi ini dipanggil
+    // SETELAH pertukaran bundel/jaringan sungguhan terjadi, lihat `bundleChanged`/`networkChanged`).
+    const current = readBundle();
+    if (current !== null) {
+      lastRotationAttemptAt.delete(current.routerIp);
+      lastSilentMarkerAttemptAt.delete(current.routerIp);
+    }
     emit();
     // Hanya bila jendela terlihat dan tak ada inject/Multi: selebihnya `checking` menunggu pemeriksaan renderer (fokus).
     if (autoEligible()) void runCheck();
     else schedule();
   }
 
-  async function check(): Promise<RouterStatus> {
+  async function check(opts?: { bypassBackoff?: boolean }): Promise<RouterStatus> {
     if (inflight) return status();
     if (flag(deps.injecting, true)) return status();
-    await runCheck();
+    await runCheck(opts?.bypassBackoff ?? false);
     return status();
   }
 

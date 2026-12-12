@@ -193,6 +193,44 @@ export async function sendRouterRequest(
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
+/** `.id` RouterOS opak (§5.2a): berawalan `*`, lalu heksadesimal (mis. `*1`, `*3C`, `*18`). SATU definisi
+ *  (Minor #8, perbaikan final putaran whole-branch, review akhir -- sebelumnya disalin persis di
+ *  `apply-client.ts` dan `credential-rotation.ts`) dipakai sebelum `.id` ditempel ke URL mana pun, karena `.id`
+ *  adalah data router yang tak dipercaya bentuknya. */
+export const ROUTER_ID_PATTERN = /^\*[0-9A-Fa-f]+$/;
+
+/** `.id` dari `record` bila ADA dan berbentuk sah (`ROUTER_ID_PATTERN`), selain itu `null` -- dipakai setelah
+ *  `record` ditemukan (lewat `findObjectId` di bawah, atau pencarian lain yang sudah punya record-nya sendiri,
+ *  mis. `writePool`/`writeMarker` di `apply-client.ts`). */
+export function validObjectId(record: Record<string, unknown>): string | null {
+  const id = record['.id'];
+  return typeof id === 'string' && ROUTER_ID_PATTERN.test(id) ? id : null;
+}
+
+/**
+ * Cari entri PERTAMA di `list` (bentuk jawaban RouterOS, `unknown` -- tak dipercaya) dengan `entry[field] ===
+ * value`, lalu kembalikan `.id`-nya (`validObjectId`). `null` bila `list` bukan array, tak ada entri yang
+ * cocok, atau `.id` entri yang cocok tak sah -- gagal TERTUTUP di semua kasus itu, pola sama dengan
+ * `findPoolByName`/`writeMarker` (`apply-client.ts`): bentuk jawaban tak terduga tidak dianggap "tak ditemukan"
+ * yang aman.
+ */
+export function findObjectId(list: unknown, field: string, value: string): string | null {
+  if (!Array.isArray(list)) return null;
+  for (const entry of list) {
+    if (isRecord(entry) && entry[field] === value) return validObjectId(entry);
+  }
+  return null;
+}
+
+/** Status permintaan TULIS (`PUT`/`PATCH`/`DELETE`) ada di rentang 2xx APA PUN -- bentuk REST RouterOS §5.2a
+ *  belum diverifikasi di router nyata, dan router mungkin menjawab status yang tak eksak sama dengan konvensi
+ *  lama; mencocokkan status eksak akan melaporkan tulis yang SUNGGUH berhasil sebagai gagal. SATU definisi
+ *  (Minor #8) dipakai `apply-client.ts` (`expectWriteSuccess`) dan `credential-rotation.ts`
+ *  (`writeNewPassword`). */
+export function expectWriteOk(result: RouterRequestResult): boolean {
+  return result.ok && result.status >= 200 && result.status < 300;
+}
+
 /** Jawaban berbentuk objek, atau larik berisi satu objek (RouterOS memakai keduanya). */
 function firstObject(json: unknown): Record<string, unknown> | null {
   if (isRecord(json)) return json;

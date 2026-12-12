@@ -14,7 +14,7 @@
 //
 // Pengecekan pool yatim (K8): sebelum `DELETE` pada `type:'pool'`+`op:'remove'`, `applyStep` membaca ULANG seluruh
 // koleksi `/ip/dhcp-server` (ringan, satu koleksi) dan memastikan tak ada entri yang `address-pool`-nya menyebut
-// `step.key` -- ADA (atau badan GET tak terbaca sebagai larik) = batalkan HANYA langkah ini, jangan `DELETE`.
+// `step.key` -- ADA (atau badan GET tak terbaca sebagai array) = batalkan HANYA langkah ini, jangan `DELETE`.
 //
 // Sandi router hanya hidup di header `Authorization` per permintaan, sama seperti `rest-client.ts`/`inventory-client.ts`;
 // `applyStep`/`applyPlan` TIDAK PERNAH melempar.
@@ -39,12 +39,15 @@ import {
 } from './inventory-client';
 import {
   DEFAULT_TIMEOUT_MS,
+  expectWriteOk,
   type Outcome,
   PATH_SCRIPT,
   type ProbeRouterOptions,
+  ROUTER_ID_PATTERN,
   type RouterRequestResult,
   type RouterWriteMethod,
   sendRouterRequest,
+  validObjectId,
 } from './rest-client';
 
 /** Jalur koleksi REST per `ApplyObjectType` -- SATU sumber dengan `inventory-client.ts` (langkah 2): jalur ini
@@ -57,10 +60,6 @@ const COLLECTION_PATH: Record<ApplyObjectType, string> = {
   dhcpNetwork: PATH_DHCP_NETWORKS,
   nat: PATH_NAT,
 };
-
-/** `.id` RouterOS opak: berawalan `*`, lalu heksadesimal (§5.2a: mis. `*1`, `*3C`, `*18`). Divalidasi SEBELUM
- *  ditempel ke URL mana pun -- `actualId` adalah data router yang tak dipercaya bentuknya. */
-const ID_PATTERN = /^\*[0-9A-Fa-f]+$/;
 
 /**
  * Bentuk gagal bersama tanpa `atStep` -- dipakai `StepOutcome` (hasil internal), `ApplyStepResult` (lewat
@@ -249,8 +248,10 @@ function failUnexpectedStatus(status: number, json: unknown): Failure {
  */
 function expectWriteSuccess(result: RouterRequestResult): StepOutcome {
   if (!result.ok) return result;
-  if (result.status < 200 || result.status >= 300)
-    return failUnexpectedStatus(result.status, result.json);
+  // Minor #8 (perbaikan final putaran whole-branch, review akhir): `expectWriteOk` (`rest-client.ts`) -- SATU
+  // definisi "status 2xx" dipakai di sini dan di `credential-rotation.ts` (`writeNewPassword`); konstruksi
+  // `Failure` detail (`failUnexpectedStatus`) tetap di sini, khusus untuk jalur `applyPlan`.
+  if (!expectWriteOk(result)) return failUnexpectedStatus(result.status, result.json);
   return ok();
 }
 
@@ -278,7 +279,7 @@ async function preWriteCheck(
   step: ApplyStep,
 ): Promise<StepOutcome> {
   const id = step.actualId;
-  if (id === undefined || !ID_PATTERN.test(id)) {
+  if (id === undefined || !ROUTER_ID_PATTERN.test(id)) {
     return fail('bad-response', 'changed-since-review');
   }
   const result = await send(ctx, `${collectionPath}/${id}`, 'GET');
@@ -297,7 +298,7 @@ async function preWriteCheck(
  * Pengecekan pool yatim (K8): SEBELUM `DELETE` pada `type:'pool'`+`op:'remove'`. `GET /ip/dhcp-server` ULANG (di
  * luar validasi longgar `RouterInventory` -- mitigasi risiko Minor #4 langkah 2: DHCP Server dengan field hilang
  * tetap dicek di sini) dan pastikan TAK ADA entri yang `address-pool`-nya menyebut `poolName`. ADA, atau badan GET
- * tak terbaca sebagai larik (tak dapat memverifikasi dengan aman) = batalkan (gagal tertutup), jangan `DELETE`.
+ * tak terbaca sebagai array (tak dapat memverifikasi dengan aman) = batalkan (gagal tertutup), jangan `DELETE`.
  */
 async function checkPoolNotReferenced(ctx: Ctx, poolName: string): Promise<StepOutcome> {
   const result = await send(ctx, PATH_DHCP_SERVERS, 'GET');
@@ -356,8 +357,10 @@ async function writePool(ctx: Ctx, pool: NonNullable<ApplyStep['pool']>): Promis
     if (fieldValue(lookup.record, 'ranges') !== pool.expectedActual.ranges) {
       return fail('bad-response', 'changed-since-review');
     }
-    const id = asString(lookup.record['.id']);
-    if (id === null || !ID_PATTERN.test(id)) return fail('bad-response', 'pool-id-invalid');
+    // Minor #8 (perbaikan final putaran whole-branch, review akhir): `validObjectId` (`rest-client.ts`) --
+    // SATU definisi `.id` dipakai di sini dan di `writeMarker`/`credential-rotation.ts`, bukan tiga salinan.
+    const id = validObjectId(lookup.record);
+    if (id === null) return fail('bad-response', 'pool-id-invalid');
     if (fieldValue(lookup.record, 'ranges') === pool.ranges) return ok();
     return sendWrite(ctx, `${PATH_POOLS}/${id}`, 'PATCH', payload);
   }
@@ -493,7 +496,7 @@ export async function applyPlan(
 
 /**
  * Mode (`'single'`/`'multi'`) dari bridge yang SEDANG memegang port AKTIF di router (§5.1): profil PERTAMA (urutan
- * larik `profiles`) yang `modes.single.interfaceBridge` ATAU `modes.multi.interfaceBridge`-nya cocok dengan
+ * array `profiles`) yang `modes.single.interfaceBridge` ATAU `modes.multi.interfaceBridge`-nya cocok dengan
  * `activeBridge` menang -- dalam satu profil, `single` diperiksa lebih dulu. Murni, tanpa I/O: `activeBridge`
  * sudah dibaca pemanggil (`ipc.ts`, lewat `readBridgePortBridges` di bawah).
  *
@@ -531,7 +534,11 @@ export async function readBridgePortBridges(
     if (result.status !== 200) {
       return { ok: false, outcome: failUnexpectedStatus(result.status, result.json).outcome };
     }
-    if (!Array.isArray(result.json)) return { ok: true, bridges: [] };
+    // Minor #3 (perbaikan final putaran whole-branch, review akhir): gagal TERTUTUP seperti `findPoolByName`
+    // dan `writeMarker` di berkas ini -- badan GET yang bukan array bukan "tanpa port aktif", bentuk jawaban
+    // router tak dipercaya di sini juga. Fail-open sebelumnya ("ok:true, bridges:[]") membuat mode-detection
+    // diam-diam menyimpulkan "mode belum dapat ditentukan" dari jawaban yang sebenarnya tak terbaca.
+    if (!Array.isArray(result.json)) return { ok: false, outcome: 'bad-response' };
     const bridges: string[] = [];
     for (const entry of result.json) {
       if (!isRecord(entry)) continue;
@@ -550,7 +557,7 @@ export async function readBridgePortBridges(
  * sukses TOTAL. Pola PERSIS `findPoolByName`/`writePool`: `GET` daftar skrip PENUH (bentuk jawaban tak dipercaya,
  * sama seperti `readMarker` di `rest-client.ts` -- bukan `?name=`), cari entri PERTAMA bernama `MARKER_SCRIPT_NAME`
  * (SAMA PERSIS dengan pilihan `readMarker`, supaya pembaca dan penulis selalu sepakat objek mana). Tak ada entri
- * itu -> `PUT` baru (`{name, source}`). Ada -> `.id`-nya divalidasi `ID_PATTERN` (sama seperti `writePool`) lalu
+ * itu -> `PUT` baru (`{name, source}`). Ada -> `.id`-nya divalidasi `validObjectId` (sama seperti `writePool`) lalu
  * `PATCH` (`{source}` saja, nama tak pernah diubah).
  *
  * `marker.mode` boleh `''` ("belum ditentukan", lihat `resolveActiveMode`) -- `parseMarker` (`@countrylock/router`)
@@ -581,7 +588,7 @@ export async function writeMarker(
     if (list.status !== 200) {
       return { ok: false, outcome: failUnexpectedStatus(list.status, list.json).outcome };
     }
-    // Gagal TERTUTUP (sama dengan `findPoolByName`): badan GET yang bukan larik bukan "daftar skrip kosong" --
+    // Gagal TERTUTUP (sama dengan `findPoolByName`): badan GET yang bukan array bukan "daftar skrip kosong" --
     // tak dapat dipastikan qc-state ADA atau TIDAK, jadi jangan menebak lalu PUT baru (yang dapat melahirkan
     // entri qc-state DUPLIKAT bila ternyata sudah ada). Bentuk jawaban router tak dipercaya di sini juga.
     if (!Array.isArray(list.json)) return { ok: false, outcome: 'bad-response' };
@@ -599,8 +606,8 @@ export async function writeMarker(
       return write.ok ? { ok: true } : { ok: false, outcome: write.outcome };
     }
 
-    const id = asString(found['.id']);
-    if (id === null || !ID_PATTERN.test(id)) return { ok: false, outcome: 'bad-response' };
+    const id = validObjectId(found);
+    if (id === null) return { ok: false, outcome: 'bad-response' };
     const write = await sendWrite(ctx, `${PATH_SCRIPT}/${id}`, 'PATCH', { source });
     return write.ok ? { ok: true } : { ok: false, outcome: write.outcome };
   } catch {

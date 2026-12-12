@@ -2,15 +2,42 @@ import type {
   MndpDevice,
   MndpSearch,
   RotationOutcome,
+  RouterDiff,
   RouterFacts,
+  RouterInventory,
   RouterProbe,
 } from '@countrylock/router';
+import type { ClProfile } from '@shared/countrylock-bundle';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import type { readBridgePortBridges, writeMarker } from './apply-client';
 import { attemptCredentialRotation } from './credential-rotation';
 import type { listenMndp } from './mndp-listener';
 import type { probeRouter } from './rest-client';
 import type { RouterCredentialEntry, RouterCredentialStore } from './router-credential-store';
+import type { RouterSyncOptions, readAndDiff } from './router-sync';
 import { createRouterService } from './service';
+
+/** Selisih router (langkah 2) MINIMAL untuk tes C1 (perbaikan final putaran whole-branch, review akhir) --
+ *  hanya `clean` yang dibaca kode di bawah; isi array sub-koleksi tak berpengaruh, jadi dibiarkan kosong. */
+function diffFixture(clean: boolean): RouterDiff {
+  return {
+    bridges: [],
+    addresses: [],
+    dhcpServers: [],
+    dhcpNetworks: [],
+    nat: [],
+    orphanPools: [],
+    clean,
+  };
+}
+const INVENTORY_FIXTURE: RouterInventory = {
+  bridges: [],
+  addresses: [],
+  pools: [],
+  dhcpServers: [],
+  dhcpNetworks: [],
+  nat: [],
+};
 
 const ROUTER_IP = '192.168.88.2';
 const HASH = 'a'.repeat(64);
@@ -112,6 +139,65 @@ function setup(opts: { periodMs?: number; searchSeconds?: number } = {}) {
     },
   ) as unknown as typeof attemptCredentialRotation & ReturnType<typeof vi.fn>;
 
+  // C1 (perbaikan final putaran whole-branch, review akhir): silent-write penanda `qc-state`. Bawaan
+  // `routerSyncOptionsResult = null` membuatnya berhenti SEKETIKA tanpa pernah memanggil
+  // `readAndDiff`/`readBridgePortBridges`/`writeMarker` -- SEMUA tes lama di berkas ini (yang tak menguji C1
+  // secara khusus) tetap berjalan TANPA tersentuh fitur ini sama sekali. Tes C1 mengaktifkannya lewat
+  // `enableSilentWrite()`/`setRouterSyncOptions(...)` di bawah.
+  const OPTIONS_FIXTURE: RouterSyncOptions & { profiles: ClProfile[] } = {
+    host: ROUTER_IP,
+    username: 'admin',
+    password: SENTINEL,
+    routerHash: HASH,
+    routerDesired: { bridges: [], addresses: [], dhcpServers: [], dhcpNetworks: [] },
+    nat: [],
+    network: { computerIp: '192.168.88.10', prefixLength: 24 },
+    profiles: [],
+  };
+  let routerSyncOptionsResult: (RouterSyncOptions & { profiles: ClProfile[] }) | null = null;
+  const routerSyncOptionsOfCalls: unknown[] = [];
+  const routerSyncOptionsOf = vi.fn((b: unknown) => {
+    routerSyncOptionsOfCalls.push(b);
+    return routerSyncOptionsResult;
+  }) as unknown as (bundle: Bundle) => (RouterSyncOptions & { profiles: ClProfile[] }) | null;
+
+  let routerBusyValue = false;
+
+  const readAndDiffQueue: Array<
+    () => Awaited<ReturnType<typeof readAndDiff>> | ReturnType<typeof readAndDiff>
+  > = [];
+  const readAndDiffCalls: unknown[] = [];
+  const readAndDiffFake = vi.fn(async (options: unknown) => {
+    readAndDiffCalls.push(options);
+    const next = readAndDiffQueue.shift();
+    // Bawaan: diff TIDAK bersih -- tes C1 yang mengaktifkan `routerSyncOptionsOf` tapi belum mengisi antrean
+    // ini mendapat hasil "tak bersih" (aman, tak pernah menulis), bukan diam-diam dianggap bersih.
+    return next
+      ? next()
+      : {
+          ok: true as const,
+          diff: diffFixture(false),
+          marker: 'out-of-sync' as const,
+          inventory: INVENTORY_FIXTURE,
+        };
+  }) as unknown as typeof readAndDiff & ReturnType<typeof vi.fn>;
+
+  const bridgePortsQueue: Array<
+    () => { ok: true; bridges: string[] } | { ok: false; outcome: string }
+  > = [];
+  const readBridgePortBridgesFake = vi.fn(async () => {
+    const next = bridgePortsQueue.shift();
+    return next ? next() : { ok: true as const, bridges: [] };
+  }) as unknown as typeof readBridgePortBridges & ReturnType<typeof vi.fn>;
+
+  const writeMarkerCalls: unknown[][] = [];
+  const writeMarkerQueue: Array<() => { ok: true } | { ok: false; outcome: string }> = [];
+  const writeMarkerFake = vi.fn(async (...args: unknown[]) => {
+    writeMarkerCalls.push(args);
+    const next = writeMarkerQueue.shift();
+    return next ? next() : { ok: true as const };
+  }) as unknown as typeof writeMarker & ReturnType<typeof vi.fn>;
+
   const service = createRouterService({
     probe,
     listen,
@@ -127,6 +213,11 @@ function setup(opts: { periodMs?: number; searchSeconds?: number } = {}) {
     searchSeconds: opts.searchSeconds ?? 65,
     credentialStore,
     rotateCredential,
+    readAndDiff: readAndDiffFake,
+    writeMarker: writeMarkerFake,
+    readBridgePortBridges: readBridgePortBridgesFake,
+    routerSyncOptionsOf,
+    routerBusy: () => routerBusyValue,
   });
   const emitted: ReturnType<typeof service.status>[] = [];
   service.onChange((s) => emitted.push(s));
@@ -163,6 +254,30 @@ function setup(opts: { periodMs?: number; searchSeconds?: number } = {}) {
     bundleReads: () => bundleReads,
     /** Bundel saat ini (selalu ada di tes yang memanggilnya). */
     current: () => bundle as Bundle,
+    // C1 (perbaikan final putaran whole-branch, review akhir).
+    /** Aktifkan jalur silent-write C1 untuk tes ini: `routerSyncOptionsOf` mengembalikan `OPTIONS_FIXTURE`
+     *  (bukan `null`) sehingga kode mencoba `readAndDiff` (bawaan: "tak bersih", lihat di atas). */
+    enableSilentWrite: () => {
+      routerSyncOptionsResult = OPTIONS_FIXTURE;
+    },
+    setRouterSyncOptions: (v: (RouterSyncOptions & { profiles: ClProfile[] }) | null) => {
+      routerSyncOptionsResult = v;
+    },
+    routerSyncOptionsOf,
+    routerSyncOptionsOfCalls,
+    readAndDiffFake,
+    readAndDiffQueue,
+    readAndDiffCalls,
+    readBridgePortBridgesFake,
+    bridgePortsQueue,
+    writeMarkerFake,
+    writeMarkerQueue,
+    writeMarkerCalls,
+    setRouterBusy: (v: boolean) => {
+      routerBusyValue = v;
+    },
+    diffFixture,
+    optionsFixture: OPTIONS_FIXTURE,
   };
 }
 
@@ -796,14 +911,23 @@ describe('rotasi kredensial (langkah 4)', () => {
   });
 
   test('"unverified" dan "unknown-credentials" juga dilaporkan di status().rotation', async () => {
-    const t = setup();
-    t.probeQueue.push(async () => AUTH_FAILED);
-    t.rotateQueue.push(async () => 'unverified');
-    expect((await t.service.check()).rotation).toBe('unverified');
+    // Perbaikan final putaran whole-branch (review akhir): DUA `setup()` TERPISAH (bukan satu `t` dipakai
+    // berurutan seperti semula) -- sejak backoff rotasi (C1) DAN aturan sticky 'unverified' ditambahkan,
+    // memanggil `check()` KEDUA pada `t` yang SAMA segera sesudah yang pertama tak lagi membuktikan "kedua
+    // nilai ini dilaporkan dengan benar": backoff akan melewati percobaan rotasi kedua (lihat tes backoff
+    // tersendiri), dan BAHKAN bila backoff dilewati, aturan sticky akan MEMPERTAHANKAN 'unverified' alih-alih
+    // menimpanya dengan 'unknown-credentials' (lihat describe "Sticky 'unverified'" di bawah -- itu PERILAKU
+    // YANG DIINGINKAN, bukan regresi). Tes ini hanya perlu membuktikan kedua nilai ENUM itu MASING-MASING
+    // sampai ke `status().rotation` dengan benar, jadi dua skenario independen sudah cukup dan lebih jelas.
+    const unverified = setup();
+    unverified.probeQueue.push(async () => AUTH_FAILED);
+    unverified.rotateQueue.push(async () => 'unverified');
+    expect((await unverified.service.check()).rotation).toBe('unverified');
 
-    t.probeQueue.push(async () => AUTH_FAILED);
-    t.rotateQueue.push(async () => 'unknown-credentials');
-    expect((await t.service.check()).rotation).toBe('unknown-credentials');
+    const unknown = setup();
+    unknown.probeQueue.push(async () => AUTH_FAILED);
+    unknown.rotateQueue.push(async () => 'unknown-credentials');
+    expect((await unknown.service.check()).rotation).toBe('unknown-credentials');
   });
 
   test('rotasi "unchanged" memicu probe ULANG dengan sandi bundel aktif -- status akhir TIDAK lagi auth-failed basi', async () => {
@@ -948,6 +1072,23 @@ describe('rotasi kredensial (langkah 4)', () => {
       // sini saja supaya tes ini dapat mengamati/mengontrol permintaan tulis REST, tanpa mengubah wiring asli.
       rotateCredential: (options, store, p) =>
         attemptCredentialRotation({ ...options, fetchImpl }, store, p),
+      // C1 (perbaikan final putaran whole-branch, review akhir): tes ini TIDAK menguji silent-write --
+      // `routerSyncOptionsOf: () => null` membuatnya berhenti seketika tanpa pernah memanggil ketiga dep di
+      // bawah (stub saja, tak pernah dipanggil).
+      readAndDiff: vi.fn(async () => ({
+        ok: false as const,
+        outcome: 'unavailable' as const,
+      })) as unknown as typeof readAndDiff,
+      writeMarker: vi.fn(async () => ({
+        ok: false as const,
+        outcome: 'unavailable' as const,
+      })) as unknown as typeof writeMarker,
+      readBridgePortBridges: vi.fn(async () => ({
+        ok: false as const,
+        outcome: 'unavailable' as const,
+      })) as unknown as typeof readBridgePortBridges,
+      routerSyncOptionsOf: () => null,
+      routerBusy: () => false,
     });
 
     // Operasi normal: bundel P1, router sungguhan P1 -- probe sukses.
@@ -998,5 +1139,352 @@ describe('rotasi kredensial (langkah 4)', () => {
     await t.service.check(); // sandi SAMA lagi -- `RouterCredentialStore.set` menulis ulang SELURUH berkas
     // terenkripsi tiap panggilan (Task 2), jadi harus dihindari bila tak ada yang benar-benar berubah.
     expect(setSpy).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('C1 (perbaikan final putaran whole-branch, review akhir): tulis penanda qc-state diam-diam', () => {
+  test('tak diaktifkan (routerSyncOptionsOf bawaan null): probe sukses dengan marker "none" TIDAK memicu apa pun', async () => {
+    // Bawaan `setup()`, TANPA `enableSilentWrite()`: ini membuktikan SEMUA tes LAIN di berkas ini (yang tak
+    // menguji C1) tak tersentuh fitur ini sama sekali -- penanda default `facts()` (`source: null`) terbaca
+    // 'none' (lihat tes 'sukses = ok dengan fakta dan marker' di atas), yang MENGGERBANG inject, tapi di sini
+    // TIDAK memicu `readAndDiff`/`writeMarker` karena `routerSyncOptionsOf` mengembalikan `null`.
+    const t = setup();
+    const status = await t.service.check();
+    expect(status.router?.marker).toBe('none');
+    expect(t.readAndDiffFake).not.toHaveBeenCalled();
+    expect(t.writeMarkerFake).not.toHaveBeenCalled();
+    expect(t.readBridgePortBridgesFake).not.toHaveBeenCalled();
+  });
+
+  test('diaktifkan tapi diff TAK bersih (bawaan antrean readAndDiff): penanda TIDAK ditulis, marker tetap "none"', async () => {
+    const t = setup();
+    t.enableSilentWrite();
+    const status = await t.service.check();
+    expect(t.readAndDiffFake).toHaveBeenCalledOnce();
+    expect(t.writeMarkerFake).not.toHaveBeenCalled();
+    expect(status.router?.marker).toBe('none');
+  });
+
+  test('readAndDiff gagal (ok:false): penanda TIDAK ditulis, marker tetap "none"', async () => {
+    const t = setup();
+    t.enableSilentWrite();
+    t.readAndDiffQueue.push(() => ({ ok: false, outcome: 'unavailable' }));
+    const status = await t.service.check();
+    expect(t.writeMarkerFake).not.toHaveBeenCalled();
+    expect(status.router?.marker).toBe('none');
+  });
+
+  test('diff BERSIH: penanda ditulis, dan marker tercermin SEKETIKA (siklus yang SAMA) sebagai "in-sync"', async () => {
+    const t = setup();
+    t.enableSilentWrite();
+    t.readAndDiffQueue.push(() => ({
+      ok: true,
+      diff: diffFixture(true),
+      marker: 'none',
+      inventory: INVENTORY_FIXTURE,
+    }));
+    const status = await t.service.check();
+    expect(t.writeMarkerFake).toHaveBeenCalledOnce();
+    expect(status.router?.marker).toBe('in-sync');
+    // `status()` dipanggil LAGI (tanpa siklus baru) harus TETAP menunjukkan 'in-sync' -- bukan flicker balik.
+    expect(t.service.status().router?.marker).toBe('in-sync');
+  });
+
+  test('diff bersih tapi mode-detection (readBridgePortBridges) gagal: penulisan TETAP dicoba dengan mode kosong', async () => {
+    const t = setup();
+    t.enableSilentWrite();
+    t.readAndDiffQueue.push(() => ({
+      ok: true,
+      diff: diffFixture(true),
+      marker: 'none',
+      inventory: INVENTORY_FIXTURE,
+    }));
+    t.bridgePortsQueue.push(() => ({ ok: false, outcome: 'unavailable' }));
+    const status = await t.service.check();
+    expect(t.writeMarkerFake).toHaveBeenCalledOnce();
+    const [, marker] = t.writeMarkerFake.mock.calls[0] ?? [];
+    expect((marker as { mode: string } | undefined)?.mode).toBe('');
+    expect(status.router?.marker).toBe('in-sync');
+  });
+
+  test('diff bersih tapi writeMarker gagal: marker TETAP "none" (tidak dipaksa in-sync)', async () => {
+    const t = setup();
+    t.enableSilentWrite();
+    t.readAndDiffQueue.push(() => ({
+      ok: true,
+      diff: diffFixture(true),
+      marker: 'none',
+      inventory: INVENTORY_FIXTURE,
+    }));
+    t.writeMarkerQueue.push(() => ({ ok: false, outcome: 'unavailable' }));
+    const status = await t.service.check();
+    expect(status.router?.marker).toBe('none');
+  });
+
+  test('writeMarker yang melempar galat TIDAK menjatuhkan pemeriksaan -- verdict tetap "ok", marker "none"', async () => {
+    const t = setup();
+    t.enableSilentWrite();
+    t.readAndDiffQueue.push(() => ({
+      ok: true,
+      diff: diffFixture(true),
+      marker: 'none',
+      inventory: INVENTORY_FIXTURE,
+    }));
+    t.writeMarkerFake.mockImplementationOnce(async () => {
+      throw new Error('galat tak terduga');
+    });
+    const status = await t.service.check();
+    expect(status.verdict.kind).toBe('ok');
+    expect(status.router?.marker).toBe('none');
+  });
+
+  test('marker SUDAH "in-sync" (tak menggerbang inject): tidak memicu readAndDiff sama sekali', async () => {
+    const t = setup();
+    t.enableSilentWrite();
+    t.probeQueue.push(async () => ({
+      ok: true,
+      facts: facts({
+        marker: {
+          readable: true,
+          source: JSON.stringify({
+            v: 1,
+            bundle: 1,
+            routerHash: HASH,
+            mode: 'single',
+            at: '2026-12-01T00:00:00.000Z',
+          }),
+        },
+      }),
+    }));
+    const status = await t.service.check();
+    expect(status.router?.marker).toBe('in-sync');
+    expect(t.readAndDiffFake).not.toHaveBeenCalled();
+  });
+
+  test('bundel berganti SELAGI readAndDiff berjalan: TIDAK menulis (anggap belum dicoba, tanpa backoff tambahan)', async () => {
+    const t = setup();
+    t.enableSilentWrite();
+    // `windowVisible=false` SEMENTARA: mencegah `recheckAfterSilentChange()` (mekanisme LAMA, sebelum C1 --
+    // lihat `runCheck`, cabang "bundel berganti diam-diam") memicu `runCheck()` OTOMATIS begitu siklus di
+    // bawah selesai (`autoEligible()` jadi false). Tanpa ini, pemeriksaan-ulang otomatis itu akan memakai
+    // `readAndDiffQueue` BAWAAN (tak bersih) SEBELUM baris "siklus BERIKUTNYA" di bawah sempat mengisinya,
+    // mencatat backoff untuk `routerIp` yang sama dan menggagalkan tes ini secara TAK TERKAIT dengan yang
+    // SEDANG diuji (mid-flight bundle change tak menambah backoff) -- lihat laporan putaran ini.
+    t.setVisible(false);
+    const slowDiff = defer<Awaited<ReturnType<typeof t.readAndDiffFake>>>();
+    t.readAndDiffQueue.push(() => slowDiff.promise);
+    const done = t.service.check();
+    await vi.advanceTimersByTimeAsync(0);
+    t.setBundle({ ...t.current(), routerHash: 'b'.repeat(64), number: 9 });
+    slowDiff.resolve({
+      ok: true,
+      diff: diffFixture(true),
+      marker: 'none',
+      inventory: INVENTORY_FIXTURE,
+    });
+    await done.catch(() => undefined);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(t.writeMarkerFake).not.toHaveBeenCalled();
+
+    // Siklus BERIKUTNYA (bundel baru) tetap mencoba lagi -- TANPA backoff tambahan dari percobaan yang
+    // dibatalkan di atas. Jendela terlihat lagi (seperti aslinya) + panggilan EKSPLISIT dari renderer.
+    t.setVisible(true);
+    t.readAndDiffQueue.push(() => ({
+      ok: true,
+      diff: diffFixture(true),
+      marker: 'none',
+      inventory: INVENTORY_FIXTURE,
+    }));
+    const second = await t.service.check();
+    expect(t.writeMarkerFake).toHaveBeenCalledOnce();
+    expect(second.router?.marker).toBe('in-sync');
+  });
+
+  test('routerBusy() true (dialog "Terapkan..." manual sedang menulis): TIDAK menulis penanda', async () => {
+    const t = setup();
+    t.enableSilentWrite();
+    t.setRouterBusy(true);
+    t.readAndDiffQueue.push(() => ({
+      ok: true,
+      diff: diffFixture(true),
+      marker: 'none',
+      inventory: INVENTORY_FIXTURE,
+    }));
+    const status = await t.service.check();
+    expect(t.writeMarkerFake).not.toHaveBeenCalled();
+    expect(status.router?.marker).toBe('none');
+  });
+});
+
+describe('Backoff (perbaikan final putaran whole-branch, review akhir): rotasi dan silent-write', () => {
+  test('rotasi: percobaan KEDUA dalam jendela 5 menit TIDAK memanggil rotateCredential lagi, tapi probe tetap jalan tiap siklus', async () => {
+    const t = setup();
+    t.probeQueue.push(async () => AUTH_FAILED);
+    t.rotateQueue.push(async () => 'rotation-failed');
+    await t.service.check();
+    expect(t.rotateCredential).toHaveBeenCalledOnce();
+
+    t.advanceClock(60_000); // 1 menit -- masih di dalam jendela 5 menit
+    t.probeQueue.push(async () => AUTH_FAILED);
+    const second = await t.service.check();
+    expect(t.probe).toHaveBeenCalledTimes(2); // probe reguler TETAP jalan setiap siklus
+    expect(t.rotateCredential).toHaveBeenCalledOnce(); // TANPA percobaan rotasi kedua
+    // Peringatan rotasi SEBELUMNYA tetap tampil (bukan direset diam-diam oleh percobaan yang dilewati).
+    expect(second.rotation).toBe('rotation-failed');
+
+    t.advanceClock(4 * 60_000 + 1); // total > 5 menit sejak percobaan pertama
+    t.probeQueue.push(async () => AUTH_FAILED);
+    t.rotateQueue.push(async () => 'rotation-failed');
+    await t.service.check();
+    expect(t.rotateCredential).toHaveBeenCalledTimes(2); // jendela lewat -- percobaan ketiga diizinkan
+  });
+
+  test('rotasi: backoff direset SEKETIKA saat probe reguler sukses lagi dengan sandi bundel aktif', async () => {
+    const t = setup();
+    t.probeQueue.push(async () => AUTH_FAILED);
+    t.rotateQueue.push(async () => 'rotation-failed');
+    await t.service.check();
+    expect(t.rotateCredential).toHaveBeenCalledOnce();
+
+    // Probe sukses lagi (TANPA rotasi, kredensial kini benar) -- backoff rotasi harus direset.
+    t.probeQueue.push(async () => OK);
+    await t.service.check();
+
+    t.advanceClock(1000); // JAUH di bawah jendela 5 menit
+    t.probeQueue.push(async () => AUTH_FAILED);
+    t.rotateQueue.push(async () => 'rotation-failed');
+    await t.service.check();
+    expect(t.rotateCredential).toHaveBeenCalledTimes(2); // backoff TAK berlaku lagi -- direset oleh probe sukses
+  });
+
+  test('rotasi: backoff direset SEKETIKA saat bundleChanged()', async () => {
+    const t = setup();
+    t.probeQueue.push(async () => AUTH_FAILED);
+    t.rotateQueue.push(async () => 'rotation-failed');
+    await t.service.check();
+    expect(t.rotateCredential).toHaveBeenCalledOnce();
+
+    t.setBundle({ ...t.current(), password: 'sandi-baru' });
+    t.service.bundleChanged();
+    await vi.advanceTimersByTimeAsync(0);
+    t.advanceClock(1000); // JAUH di bawah jendela 5 menit
+    t.probeQueue.push(async () => AUTH_FAILED);
+    t.rotateQueue.push(async () => 'rotation-failed');
+    await t.service.check();
+    expect(t.rotateCredential).toHaveBeenCalledTimes(2); // backoff direset oleh bundleChanged()
+  });
+
+  test('check({bypassBackoff:true}) melewati backoff rotasi SEKALI, lalu backoff normal berlaku lagi', async () => {
+    const t = setup();
+    t.probeQueue.push(async () => AUTH_FAILED);
+    t.rotateQueue.push(async () => 'rotation-failed');
+    await t.service.check();
+    expect(t.rotateCredential).toHaveBeenCalledOnce();
+
+    t.advanceClock(1000); // JAUH di bawah jendela 5 menit
+    t.probeQueue.push(async () => AUTH_FAILED);
+    t.rotateQueue.push(async () => 'rotation-failed');
+    await t.service.check({ bypassBackoff: true }); // niat operator EKSPLISIT ("Periksa lagi")
+    expect(t.rotateCredential).toHaveBeenCalledTimes(2);
+
+    // Percobaan bypass TETAP dicatat ke timestamp backoff: siklus BERIKUTNYA (tanpa bypass) kembali ditahan.
+    t.advanceClock(1000);
+    t.probeQueue.push(async () => AUTH_FAILED);
+    await t.service.check();
+    expect(t.rotateCredential).toHaveBeenCalledTimes(2); // TETAP 2 -- backoff normal berlaku lagi
+  });
+
+  test('silent-write: percobaan KEDUA dalam jendela 5 menit TIDAK memanggil readAndDiff lagi', async () => {
+    const t = setup();
+    t.enableSilentWrite();
+    await t.service.check(); // bawaan: diff tak bersih
+    expect(t.readAndDiffFake).toHaveBeenCalledOnce();
+
+    t.advanceClock(60_000);
+    const second = await t.service.check();
+    expect(t.readAndDiffFake).toHaveBeenCalledOnce(); // TANPA percobaan kedua
+    expect(second.router?.marker).toBe('none');
+
+    t.advanceClock(4 * 60_000 + 1);
+    await t.service.check();
+    expect(t.readAndDiffFake).toHaveBeenCalledTimes(2); // jendela lewat
+  });
+
+  test('silent-write: backoff direset SEKETIKA setelah penulisan BERHASIL', async () => {
+    const t = setup();
+    t.enableSilentWrite();
+    t.readAndDiffQueue.push(() => ({
+      ok: true,
+      diff: diffFixture(true),
+      marker: 'none',
+      inventory: INVENTORY_FIXTURE,
+    }));
+    const first = await t.service.check();
+    expect(first.router?.marker).toBe('in-sync');
+    expect(t.readAndDiffFake).toHaveBeenCalledOnce();
+
+    // Siklus berikutnya: probe ulang mengembalikan marker 'none' lagi (router sungguhan belum benar-benar
+    // berubah dalam tes ini, hanya untuk membuktikan backoff TAK menahan percobaan baru).
+    t.advanceClock(1000); // JAUH di bawah jendela 5 menit
+    t.readAndDiffQueue.push(() => ({
+      ok: true,
+      diff: diffFixture(true),
+      marker: 'none',
+      inventory: INVENTORY_FIXTURE,
+    }));
+    await t.service.check();
+    expect(t.readAndDiffFake).toHaveBeenCalledTimes(2); // TANPA tertahan backoff -- direset oleh sukses sebelumnya
+  });
+});
+
+describe('Sticky "unverified" (perbaikan final putaran whole-branch, review akhir)', () => {
+  test('setelah "unverified", percobaan rotasi BERIKUTNYA yang hasilnya "unknown-credentials" TIDAK menimpanya', async () => {
+    const t = setup();
+    t.probeQueue.push(async () => AUTH_FAILED);
+    t.rotateQueue.push(async () => 'unverified');
+    const first = await t.service.check();
+    expect(first.rotation).toBe('unverified');
+
+    // Lewati backoff rotasi (operator klik "Periksa lagi") supaya percobaan KEDUA sungguh terjadi di tes ini.
+    t.probeQueue.push(async () => AUTH_FAILED);
+    t.rotateQueue.push(async () => 'unknown-credentials');
+    const second = await t.service.check({ bypassBackoff: true });
+    expect(second.rotation).toBe('unverified'); // TETAP 'unverified', bukan ditimpa 'unknown-credentials'
+  });
+
+  test('setelah "unverified", percobaan rotasi BERIKUTNYA yang hasilnya "rotation-failed" TIDAK menimpanya', async () => {
+    const t = setup();
+    t.probeQueue.push(async () => AUTH_FAILED);
+    t.rotateQueue.push(async () => 'unverified');
+    await t.service.check();
+
+    t.probeQueue.push(async () => AUTH_FAILED);
+    t.rotateQueue.push(async () => 'rotation-failed');
+    const second = await t.service.check({ bypassBackoff: true });
+    expect(second.rotation).toBe('unverified');
+  });
+
+  test('"unverified" TETAP dapat diselesaikan oleh "rotated"/"unchanged" (bukan terkunci permanen)', async () => {
+    const t = setup();
+    t.probeQueue.push(async () => AUTH_FAILED);
+    t.rotateQueue.push(async () => 'unverified');
+    await t.service.check();
+
+    t.probeQueue.push(async () => AUTH_FAILED);
+    t.rotateQueue.push(async () => 'rotated');
+    t.probeQueue.push(async () => OK); // probe ulang setelah rotasi 'rotated'
+    const second = await t.service.check({ bypassBackoff: true });
+    expect(second.rotation).toBe('rotated');
+  });
+
+  test('"unverified" TETAP dibersihkan begitu probe reguler sukses lagi (sama seperti outcome rotasi lain)', async () => {
+    const t = setup();
+    t.probeQueue.push(async () => AUTH_FAILED);
+    t.rotateQueue.push(async () => 'unverified');
+    await t.service.check();
+
+    t.probeQueue.push(async () => OK);
+    const second = await t.service.check();
+    expect(second.rotation).toBeUndefined();
   });
 });

@@ -833,9 +833,12 @@ describe('gerbang inject router (G4, langkah 4, Task 4)', () => {
     // bukan hanya kebetulan tampil lewat jalur tampilan `MultiPanel` saat belum berjalan (`heldReason = running
     // ? snapshot.blockedReason : injectBlocker` -- yang terakhir itu nilai MODE TUNGGAL dari `useCountryLock`,
     // BUKAN bukti wiring `useMulti`). Pola sama dengan `use-multi.test.tsx`.
-    const setBlockedCalls = bridge.multiCalls.filter((call) => call.name === 'setBlocked');
+    // Minor #10 (perbaikan final putaran whole-branch, review akhir): filter `bridge.multiCalls` DI DALAM
+    // predikat `waitFor` (bukan snapshot dibekukan SEBELUM `waitFor`, seperti `callsOf()` di `use-multi.test.tsx`)
+    // -- snapshot beku tak pernah melihat panggilan `setBlocked` yang baru masuk setelah dibekukan, sehingga
+    // `waitFor` dapat gagal palsu bila `setBlocked` belum terpanggil tepat pada saat `.filter()` di atas dibaca.
     await waitFor(() =>
-      expect(setBlockedCalls.at(-1)?.args[0]).toBe(
+      expect(bridge.multiCalls.filter((call) => call.name === 'setBlocked').at(-1)?.args[0]).toBe(
         'Router belum sinkron dengan konfigurasi terbaru',
       ),
     );

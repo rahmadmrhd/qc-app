@@ -381,3 +381,66 @@ describe('attemptCredentialRotation: celah di luar contoh brief (Ruling, lihat l
     expect(outcome).toBe('rotation-failed');
   });
 });
+
+describe('attemptCredentialRotation: knownFailedProbe (Minor #11, perbaikan final putaran whole-branch, review akhir)', () => {
+  test('knownFailedProbe disediakan: langkah 1 TIDAK memanggil probe() sendiri, langsung ke langkah 2/3', async () => {
+    const store = createRouterCredentialStore(filePath, null);
+    store.set('10.0.0.1', { password: 'sandi-lama', at: 't0' });
+    const router = fakeRouter({ current: 'sandi-lama' }); // 'sandi-baru' akan auth-failed bila sungguh diprobe
+    const outcome = await attemptCredentialRotation(
+      {
+        host: '10.0.0.1',
+        username: 'admin',
+        activePassword: 'sandi-baru',
+        routerIdentity: '10.0.0.1',
+        fetchImpl: router.fetchImpl,
+        knownFailedProbe: { ok: false, outcome: 'auth-failed' },
+      },
+      store,
+      router.probe,
+    );
+    expect(outcome).toBe('rotated');
+    // HANYA dua probe (langkah 3 cache, langkah 5 verifikasi) -- TANPA probe sandi aktif langkah 1: pemanggil
+    // sudah menyediakan hasilnya (probe reguler `service.ts` yang baru saja gagal dengan sandi yang sama).
+    expect(router.probeCalls).toEqual(['sandi-lama', 'sandi-baru']);
+  });
+
+  test('knownFailedProbe.ok === true (semestinya tak pernah terjadi dari pemanggil, tapi ditangani): "unchanged", tanpa satu probe pun', async () => {
+    const store = createRouterCredentialStore(filePath, null);
+    const router = fakeRouter({ current: 'sandi-baru' });
+    const outcome = await attemptCredentialRotation(
+      {
+        host: '10.0.0.1',
+        username: 'admin',
+        activePassword: 'sandi-baru',
+        routerIdentity: '10.0.0.1',
+        fetchImpl: router.fetchImpl,
+        knownFailedProbe: { ok: true, facts: FACTS },
+      },
+      store,
+      router.probe,
+    );
+    expect(outcome).toBe('unchanged');
+    expect(router.probeCalls).toEqual([]); // tak ada probe dipanggil sama sekali
+    expect(store.get('10.0.0.1')).toEqual({ password: 'sandi-baru', at: expect.any(String) });
+  });
+
+  test('TANPA knownFailedProbe (perilaku lama): langkah 1 tetap memanggil probe() sendiri', async () => {
+    const store = createRouterCredentialStore(filePath, null);
+    store.set('10.0.0.1', { password: 'sandi-lama', at: 't0' });
+    const router = fakeRouter({ current: 'sandi-lama' });
+    const outcome = await attemptCredentialRotation(
+      {
+        host: '10.0.0.1',
+        username: 'admin',
+        activePassword: 'sandi-baru',
+        routerIdentity: '10.0.0.1',
+        fetchImpl: router.fetchImpl,
+      },
+      store,
+      router.probe,
+    );
+    expect(outcome).toBe('rotated');
+    expect(router.probeCalls).toEqual(['sandi-baru', 'sandi-lama', 'sandi-baru']);
+  });
+});

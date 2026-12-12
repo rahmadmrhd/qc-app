@@ -1559,6 +1559,9 @@ describe('kanal router (jembatan v15)', () => {
     expect(router.status).toHaveBeenCalledOnce();
     const checked = await call(BRIDGE_CHANNELS.routerCheck);
     expect(router.check).toHaveBeenCalledOnce();
+    // Backoff (perbaikan final putaran whole-branch, review akhir): "Periksa lagi" manual melewati jendela
+    // backoff rotasi/silent-write SEKALI -- lihat dokumentasi `check()`/`runCheck()` di `service.ts`.
+    expect(router.check).toHaveBeenCalledWith({ bypassBackoff: true });
     for (const result of [status, checked]) {
       expect(Object.keys(result as object).sort()).toEqual([
         'busy',
@@ -1906,7 +1909,7 @@ describe('kanal routerSync (jembatan v18, terapkan selisih router jump)', () => 
         readBridgePortBridges,
         writeMarker,
       });
-      const { call, store } = setup({ routerSync });
+      const { call, store, clBundles } = setup({ routerSync });
       await call(BRIDGE_CHANNELS.routerSyncReadDiff);
       const steps = buildApplyPlan(diffFixture(), inventoryFixture(), '192.168.88.2').steps;
       const result = await call(BRIDGE_CHANNELS.routerSyncBackupAndApply, steps);
@@ -1929,7 +1932,10 @@ describe('kanal routerSync (jembatan v18, terapkan selisih router jump)', () => 
       });
       expect(marker).toMatchObject({ bundle: 1, mode: 'single' });
       const markerRecord = marker as Record<string, unknown> | undefined;
-      expect(typeof markerRecord?.routerHash).toBe('string');
+      // Minor #4 (perbaikan final putaran whole-branch, review akhir): bandingkan NILAI, bukan hanya tipe --
+      // sebelumnya `expect(typeof routerHash).toBe('string')` lolos walau nilainya sembarang string, tak
+      // benar-benar membuktikan `routerHash` penanda SAMA dengan hash bundel yang sedang aktif.
+      expect(markerRecord?.routerHash).toBe(clBundles.peek()?.manifest.routerHash);
       const nowFunction = nowFn as (() => string) | undefined;
       expect(typeof nowFunction).toBe('function');
       expect(typeof nowFunction?.()).toBe('string');

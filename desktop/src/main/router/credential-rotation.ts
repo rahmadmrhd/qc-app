@@ -9,12 +9,18 @@
 // dulu terbukti bekerja); cache kosong atau cache pun gagal = berhenti TOTAL (`unknown-credentials`), tanpa
 // percobaan lain, karena percobaan lebih lanjut persis risiko penguncian diri (lockout) yang coba dihindari.
 //
-// (langkah 1) probe sandi bundel AKTIF -- verifikasi independen, TAK mempercayai begitu saja klaim pemanggil
-//   (`service.ts`) bahwa sandi ini sedang gagal: keadaan bisa berubah di antara dua panggilan (mis. operator lain
-//   sudah memperbaikinya lewat WinBox). Sukses -> cache disamakan (bila beda), `'unchanged'` (tak ada yang perlu
-//   dirotasi: router SUDAH memakai sandi yang diinginkan). Gagal BUKAN `auth-failed` (jaringan/transport/bentuk
-//   tak terduga/dibatalkan) -> `'rotation-failed'` (BUKAN `'unknown-credentials'`: tak ada dasar menyimpulkan
-//   sandi mana pun benar atau salah, jadi jangan melaporkan seolah masalahnya kredensial).
+// (langkah 1) probe sandi bundel AKTIF -- ATAU pakai `knownFailedProbe` yang SUDAH ADA dari pemanggil (Minor #11,
+//   perbaikan final putaran whole-branch, review akhir) TANPA mencoba sendiri dari nol: `service.ts` memanggil
+//   fungsi ini TEPAT setelah probe reguler SENDIRI gagal `auth-failed` dengan sandi AKTIF yang SAMA (lihat wiring
+//   di sana) -- mem-probe ulang di sini hanya mengulang permintaan REST yang IDENTIK dan baru saja gagal, bukan
+//   "verifikasi independen" yang berarti (keadaan TETAP bisa berubah di antara dua panggilan, mis. operator lain
+//   memperbaikinya lewat WinBox tepat di jendela itu -- tapi itu risiko yang SUDAH ada juga di antara langkah 1
+//   dan langkah 3/5 di bawah, bukan sesuatu yang baru). TANPA `knownFailedProbe` (tes lama, atau pemanggil lain
+//   yang tak punya probe siap pakai) -- probe sendiri dari nol seperti semula. Sukses -> cache disamakan (bila
+//   beda), `'unchanged'` (tak ada yang perlu dirotasi: router SUDAH memakai sandi yang diinginkan). Gagal BUKAN
+//   `auth-failed` (jaringan/transport/bentuk tak terduga/dibatalkan) -> `'rotation-failed'` (BUKAN
+//   `'unknown-credentials'`: tak ada dasar menyimpulkan sandi mana pun benar atau salah, jadi jangan melaporkan
+//   seolah masalahnya kredensial).
 // (langkah 2) `auth-failed` DAN cache kosong untuk `routerIdentity` ini -> `'unknown-credentials'`, TANPA
 //   mencoba sandi lain sama sekali (lihat tes `probe` dipanggil TEPAT SEKALI).
 // (langkah 3) cache ADA -> probe dengan sandi CACHE. Gagal `auth-failed` (sandi AKTIF *dan* CACHE sama-sama
@@ -38,25 +44,31 @@
 // Tak pernah melempar: kegagalan tak terduga di mana pun (probe/fetch melempar, bentuk jawaban tak terduga)
 // ditangkap dan diperlakukan sebagai `'rotation-failed'` -- galat yang lolos ke `service.ts` akan menjatuhkan
 // seluruh pemeriksaan router, bukan hanya rotasi.
+//
+// Minor #12 (perbaikan final putaran whole-branch, review akhir; dokumentasi saja, TANPA perubahan perilaku):
+// mekanisme ini hanya melacak PERGANTIAN SANDI (`RouterCredentialStore` menyimpan `{password, at}` per
+// `routerIdentity`), BUKAN pergantian USERNAME. Bila operator mengganti username di router (bukan lewat
+// aplikasi ini, mis. lewat WinBox), `username` di sini TETAP berasal dari bundel aktif (username yang
+// DIINGINKAN, sama dengan `activePassword`) -- bukan dari cache. Jadi: langkah 1 memakai username BARU + sandi
+// BARU (gagal `auth-failed` bila router belum/tak mengenalnya), langkah 3 mencoba username BARU + sandi CACHE
+// (password lama dengan username BARU -- kombinasi yang TAK PERNAH sungguh valid di router kecuali kebetulan),
+// sehingga kemungkinan besar jatuh ke `'unknown-credentials'` tanpa penjelasan khusus "username berubah". Ini
+// BUKAN bug: fungsi ini sengaja hanya punya DUA kandidat (aktif, cache) sesuai desain anti-lockout -- menebak
+// kombinasi username LAIN akan melanggar batasan itu. Operator yang mengganti username router harus memasukkan
+// username baru itu ke bundel (pengaturan Country Lock), bukan mengandalkan rotasi otomatis menebaknya.
 
-import type { RotationOutcome } from '@countrylock/router';
+import type { RotationOutcome, RouterProbe } from '@countrylock/router';
 import type { probeRouter } from './rest-client';
-import { DEFAULT_TIMEOUT_MS, sendRouterRequest } from './rest-client';
+import { DEFAULT_TIMEOUT_MS, expectWriteOk, findObjectId, sendRouterRequest } from './rest-client';
 import type { RouterCredentialStore } from './router-credential-store';
 
-/** `.id` RouterOS opak (lihat `apply-client.ts` `ID_PATTERN`, TAK diimpor -- lihat Ruling cakupan Task 3 di
- *  laporan) -- divalidasi sebelum ditempel ke URL `PATCH`. */
-const ID_PATTERN = /^\*[0-9A-Fa-f]+$/;
 const PATH_USER = '/rest/user';
 
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value);
-
 /**
- * Cari `.id` baris `/rest/user` bernama `username` (pola sama dengan `findPoolByName`, `apply-client.ts`, TAK
- * diimpor). `null` bila: transport gagal, status bukan 200, badan GET bukan array (gagal TERTUTUP: bentuk
- * jawaban router tak dipercaya, sama seperti `writeMarker`/`findPoolByName`), atau `username` tak
- * ditemukan/`.id`-nya tak berbentuk sah.
+ * Cari `.id` baris `/rest/user` bernama `username` lewat `findObjectId` (Minor #8, perbaikan final putaran
+ * whole-branch, review akhir -- SATU definisi pencarian+validasi `.id` dipakai di sini dan di `apply-client.ts`,
+ * bukan dua salinan). `null` bila: transport gagal, status bukan 200, badan GET bukan array, atau `username`
+ * tak ditemukan/`.id`-nya tak berbentuk sah -- `findObjectId` sendiri gagal TERTUTUP di semua kasus itu.
  */
 async function findUserId(
   fetchImpl: typeof fetch,
@@ -74,18 +86,13 @@ async function findUserId(
     DEFAULT_TIMEOUT_MS,
     signal,
   );
-  if (!result.ok || result.status !== 200 || !Array.isArray(result.json)) return null;
-  for (const entry of result.json) {
-    if (isRecord(entry) && entry.name === username) {
-      const id = entry['.id'];
-      return typeof id === 'string' && ID_PATTERN.test(id) ? id : null;
-    }
-  }
-  return null;
+  if (!result.ok || result.status !== 200) return null;
+  return findObjectId(result.json, 'name', username);
 }
 
-/** `PATCH /rest/user/<id>` dengan sandi baru. Sukses tulis = status 2xx APA PUN (pola sama dengan
- *  `expectWriteSuccess`, `apply-client.ts`: bentuk REST RouterOS §5.2a belum diverifikasi di router nyata). */
+/** `PATCH /rest/user/<id>` dengan sandi baru. Sukses tulis = status 2xx APA PUN lewat `expectWriteOk` (Minor
+ *  #8 -- SATU definisi dipakai di sini dan di `apply-client.ts` `expectWriteSuccess`: bentuk REST RouterOS
+ *  §5.2a belum diverifikasi di router nyata). */
 async function writeNewPassword(
   fetchImpl: typeof fetch,
   base: string,
@@ -104,7 +111,7 @@ async function writeNewPassword(
     signal,
     { password: newPassword },
   );
-  return result.ok && result.status >= 200 && result.status < 300;
+  return expectWriteOk(result);
 }
 
 function basicAuth(username: string, password: string): string {
@@ -134,6 +141,17 @@ export interface AttemptCredentialRotationOptions {
    * menyasar port BERBEDA bila kelak ada pemanggil yang memakai port non-bawaan -- lihat Ruling di laporan.
    */
   port?: number;
+  /**
+   * Hasil probe GAGAL (`auth-failed`) milik sandi bundel AKTIF yang SUDAH ADA dari pemanggil (Minor #11,
+   * perbaikan final putaran whole-branch, review akhir) -- biasanya probe reguler `service.ts` yang baru saja
+   * gagal `auth-failed` TEPAT sebelum memanggil fungsi ini. Disediakan = langkah 1 TAK memanggil `probe()`
+   * sendiri dari nol (lihat dokumentasi langkah 1 di atas); langsung dianggap `auth-failed` dan lanjut ke
+   * langkah 2. TIDAK disediakan (tes lama, atau pemanggil lain yang tak punya probe siap pakai) = perilaku
+   * lama, probe sendiri dari nol. Pemanggil bertanggung jawab memastikan nilai ini BENAR milik
+   * `host`/`username`/`activePassword` yang SAMA dengan argumen lain di objek opsi ini -- fungsi ini TIDAK
+   * memvalidasi itu (lihat `service.ts` untuk satu-satunya pemanggil yang memakainya).
+   */
+  knownFailedProbe?: RouterProbe;
 }
 
 export async function attemptCredentialRotation(
@@ -141,21 +159,24 @@ export async function attemptCredentialRotation(
   store: RouterCredentialStore,
   probe: typeof probeRouter,
 ): Promise<RotationOutcome> {
-  const { host, username, activePassword, routerIdentity, signal } = options;
+  const { host, username, activePassword, routerIdentity, signal, knownFailedProbe } = options;
   const fetchImpl = options.fetchImpl ?? fetch;
   const port = options.port ?? 80;
   const now = (): string => new Date().toISOString();
 
   try {
-    // Langkah 1: probe sandi bundel AKTIF.
-    const activeProbe = await probe({
-      host,
-      username,
-      password: activePassword,
-      fetchImpl,
-      signal,
-      port,
-    });
+    // Langkah 1: probe sandi bundel AKTIF -- atau pakai `knownFailedProbe` TANPA mencoba sendiri (lihat
+    // dokumentasi di atas dan di deklarasi `knownFailedProbe`).
+    const activeProbe =
+      knownFailedProbe ??
+      (await probe({
+        host,
+        username,
+        password: activePassword,
+        fetchImpl,
+        signal,
+        port,
+      }));
     if (activeProbe.ok) {
       const cached = store.get(routerIdentity);
       if (cached === null || cached.password !== activePassword) {

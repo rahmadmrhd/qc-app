@@ -986,7 +986,7 @@ describe('resolveActiveMode', () => {
       profileWith({ single: 'clbr-b', multi: 'clbr-shared' }),
     ];
     // "clbr-shared" cocok dengan modes.single profil PERTAMA (menang) MAUPUN modes.multi profil KEDUA -- profil
-    // pertama yang diperiksa (urutan larik) menang, tanpa logika istimewa untuk tabrakan ini.
+    // pertama yang diperiksa (urutan array) menang, tanpa logika istimewa untuk tabrakan ini.
     expect(resolveActiveMode(profiles, 'clbr-shared')).toBe('single');
   });
 });
@@ -1005,11 +1005,27 @@ describe('readBridgePortBridges', () => {
     expect(methods(server)).toEqual([`GET ${PATH_BRIDGE_PORTS}`]);
   });
 
-  test('tak ada port sama sekali -> larik kosong, bukan kegagalan', async () => {
+  test('tak ada port sama sekali -> array kosong, bukan kegagalan', async () => {
     const server = await start();
     const result = await readBridgePortBridges(optsFor(server));
     expect(result).toEqual({ ok: true, bridges: [] });
   });
+
+  // Minor #3 (perbaikan final putaran whole-branch, review akhir): gagal TERTUTUP sama seperti `writeMarker`
+  // (`findPoolByName`) pada bentuk badan GET yang bukan array sama sekali -- sebelumnya fail-open (`ok:true,
+  // bridges:[]`), diam-diam disalahartikan "tanpa port aktif" padahal bentuk jawaban router tak terbaca.
+  test.each([
+    ['objek', { oops: 'bukan array' }],
+    ['string', 'bukan array'],
+    ['angka', 7],
+  ] as const)(
+    'GET port 200 tapi badan BUKAN array (%s) -> ok:false, outcome "bad-response"',
+    async (_label, bridgePorts) => {
+      const server = await start(undefined, { bridgePorts });
+      const result = await readBridgePortBridges(optsFor(server));
+      expect(result).toEqual({ ok: false, outcome: 'bad-response' });
+    },
+  );
 
   test('GET gagal (router tak terjangkau) -> ok:false, outcome "unreachable"', async () => {
     const closed = await startFakeRouterRest();
@@ -1139,18 +1155,18 @@ describe('writeMarker', () => {
   });
 
   // Perbaikan review (gagal-TERBUKA -> gagal-TERTUTUP, sama persis dengan `findPoolByName`): GET /rest/system/script
-  // dijawab status 200 TAPI badannya BUKAN larik -- sebelumnya diperlakukan diam-diam sebagai "daftar skrip
+  // dijawab status 200 TAPI badannya BUKAN array -- sebelumnya diperlakukan diam-diam sebagai "daftar skrip
   // kosong" (qc-state dianggap belum ada) lalu PUT baru dikirim, padahal qc-state MUNGKIN sudah ada (bentuk
   // jawaban tak terduga, bukan bukti ia kosong) -- risikonya entri qc-state DUPLIKAT di router. Sekarang harus
-  // gagal TANPA PUT/PATCH apa pun, bentuk badan apa pun selain larik.
+  // gagal TANPA PUT/PATCH apa pun, bentuk badan apa pun selain array.
   // `null` TIDAK disertakan: `cloneSeed` (`fake-router-rest.ts`) memakai `seed ?? []`, jadi seed `null` berarti
-  // "tanpa fixture" (default `[]`, larik kosong beneran) -- bukan cara menguji badan `null` sungguhan.
+  // "tanpa fixture" (default `[]`, array kosong beneran) -- bukan cara menguji badan `null` sungguhan.
   test.each([
-    ['objek', { oops: 'bukan larik' }],
-    ['string', 'bukan larik'],
+    ['objek', { oops: 'bukan array' }],
+    ['string', 'bukan array'],
     ['angka', 7],
   ] as const)(
-    'GET daftar skrip 200 tapi badan BUKAN larik (%s) -> ok:false, TANPA PUT/PATCH apa pun',
+    'GET daftar skrip 200 tapi badan BUKAN array (%s) -> ok:false, TANPA PUT/PATCH apa pun',
     async (_label, scripts) => {
       const server = await start(undefined, { scripts });
       const result = await writeMarker(
