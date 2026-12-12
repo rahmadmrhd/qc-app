@@ -2506,6 +2506,7 @@ describe('kanal routerSync (jembatan v18, terapkan selisih router jump)', () => 
       '[routerSync] sinyal idle router gagal:',
       expect.stringContaining('callback idle rusak'),
     );
+    error.mockRestore();
     store.close();
   });
 
@@ -2550,6 +2551,7 @@ describe('kanal routerSync (jembatan v18, terapkan selisih router jump)', () => 
     );
     okSetup.store.close();
     failSetup.store.close();
+    error.mockRestore();
   });
 
   // Item #4 (K14): `network.apply` (ganti adapter jaringan komputer) ditolak DI AWAL, SEBELUM menyentuh
