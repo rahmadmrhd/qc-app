@@ -127,6 +127,13 @@ export interface AttemptCredentialRotationOptions {
    * bundel berganti. Field TAMBAHAN di luar yang disebut brief Task 3 (opsional, aditif): lihat Ruling di laporan.
    */
   signal?: AbortSignal;
+  /**
+   * Port HTTP; bawaan 80 (hanya diubah tes -- SAMA pola dengan `ProbeRouterOptions.port`, `rest-client.ts`, dan
+   * `resolveCtx`, `apply-client.ts`). Field TAMBAHAN di luar brief Task 3: tanpa ini, `probe()` (yang menerima
+   * port dari pemanggil) dan GET/PATCH `/rest/user` di sini (yang SEBELUMNYA memakai 80 literal) bisa diam-diam
+   * menyasar port BERBEDA bila kelak ada pemanggil yang memakai port non-bawaan -- lihat Ruling di laporan.
+   */
+  port?: number;
 }
 
 export async function attemptCredentialRotation(
@@ -136,6 +143,7 @@ export async function attemptCredentialRotation(
 ): Promise<RotationOutcome> {
   const { host, username, activePassword, routerIdentity, signal } = options;
   const fetchImpl = options.fetchImpl ?? fetch;
+  const port = options.port ?? 80;
   const now = (): string => new Date().toISOString();
 
   try {
@@ -146,6 +154,7 @@ export async function attemptCredentialRotation(
       password: activePassword,
       fetchImpl,
       signal,
+      port,
     });
     if (activeProbe.ok) {
       const cached = store.get(routerIdentity);
@@ -172,13 +181,15 @@ export async function attemptCredentialRotation(
       password: cached.password,
       fetchImpl,
       signal,
+      port,
     });
     if (!cachedProbe.ok) {
       return cachedProbe.outcome === 'auth-failed' ? 'unknown-credentials' : 'rotation-failed';
     }
 
-    // Langkah 4: tulis sandi BARU, autentikasi memakai sandi CACHE yang baru terbukti.
-    const base = `http://${host}:80`;
+    // Langkah 4: tulis sandi BARU, autentikasi memakai sandi CACHE yang baru terbukti. Port SAMA dengan yang
+    // baru dipakai `probe()` di atas (bukan 80 literal): keduanya harus menyasar host:port yang SAMA PERSIS.
+    const base = `http://${host}:${port}`;
     const authorization = basicAuth(username, cached.password);
     const id = await findUserId(fetchImpl, base, authorization, username, signal);
     if (id === null) return 'rotation-failed';
@@ -194,7 +205,14 @@ export async function attemptCredentialRotation(
 
     // Langkah 5 (genting): verifikasi SEKETIKA dengan sandi BARU -- REST melapor sukses TAK cukup dipercaya
     // begitu saja (§9).
-    const verify = await probe({ host, username, password: activePassword, fetchImpl, signal });
+    const verify = await probe({
+      host,
+      username,
+      password: activePassword,
+      fetchImpl,
+      signal,
+      port,
+    });
     if (!verify.ok) return 'unverified';
 
     // Langkah 6: sukses penuh.

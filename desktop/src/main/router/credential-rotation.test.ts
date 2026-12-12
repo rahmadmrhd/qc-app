@@ -159,6 +159,7 @@ describe('attemptCredentialRotation: langkah 2 (auth-failed, cache kosong)', () 
     );
     expect(outcome).toBe('unknown-credentials');
     expect(router.probe).toHaveBeenCalledTimes(1); // hanya probe sandi bundel aktif, TIDAK mencoba sandi lain
+    expect(store.get('10.0.0.1')).toBeNull(); // cache tetap kosong, tak ditulis apa pun
   });
 });
 
@@ -223,6 +224,15 @@ describe('attemptCredentialRotation: langkah 5 (genting, verifikasi) dan langkah
     // Tulisan SUNGGUH mengubah sandi router (`current` berpindah ke 'sandi-baru' begitu PATCH diterima) --
     // BUKAN "kedua sandi ok dari awal": probe PERTAMA (sebelum tulisan) tetap harus auth-failed untuk 'sandi-baru'.
     const router = fakeRouter({ current: 'sandi-lama', write: 'succeeds-changes' });
+    // Bukti LANGSUNG urutan (bukan hanya keadaan akhir + urutan panggilan, yang TAK membedakan "cache ditulis
+    // lalu diverifikasi" dari "diverifikasi lalu cache ditulis"): catat isi cache TEPAT SEBELUM tiap panggilan
+    // `probe` dijalankan. Panggilan ke-3 (verifikasi langkah 5) harus melihat cache LAMA -- bila cache sudah
+    // ditulis SEBELUM verifikasi (urutan terbalik, bug keamanan inti), snapshot ke-3 akan 'sandi-baru'.
+    const cacheAtProbeCall: Array<ReturnType<typeof store.get>> = [];
+    const probe = vi.fn(async (opts: Parameters<typeof router.probe>[0]) => {
+      cacheAtProbeCall.push(store.get('10.0.0.1'));
+      return router.probe(opts);
+    }) as unknown as typeof router.probe;
     const outcome = await attemptCredentialRotation(
       {
         host: '10.0.0.1',
@@ -232,7 +242,7 @@ describe('attemptCredentialRotation: langkah 5 (genting, verifikasi) dan langkah
         fetchImpl: router.fetchImpl,
       },
       store,
-      router.probe,
+      probe,
     );
     expect(outcome).toBe('rotated');
     expect(store.get('10.0.0.1')).toEqual({ password: 'sandi-baru', at: expect.any(String) });
@@ -245,6 +255,12 @@ describe('attemptCredentialRotation: langkah 5 (genting, verifikasi) dan langkah
       'PATCH /rest/user/*1 auth=sandi-lama',
     ]);
     expect(router.currentPassword()).toBe('sandi-baru');
+    // Bukti urutan LANGSUNG: pada panggilan verifikasi (ke-3), cache MASIH sandi lama -- belum ditimpa.
+    expect(cacheAtProbeCall).toEqual([
+      { password: 'sandi-lama', at: 't0' }, // panggilan 1 (bundel aktif, sebelum apa pun berubah)
+      { password: 'sandi-lama', at: 't0' }, // panggilan 2 (cache, sebelum tulis REST)
+      { password: 'sandi-lama', at: 't0' }, // panggilan 3 (verifikasi) -- CACHE BELUM DITULIS di sini
+    ]);
   });
 });
 
@@ -269,6 +285,7 @@ describe('attemptCredentialRotation: celah di luar contoh brief (Ruling, lihat l
     expect(outcome).toBe('rotation-failed');
     expect(router.probeCalls).toEqual(['sandi-baru']); // tak mencoba sandi cache sama sekali
     expect(router.requests).toEqual([]); // tak pernah sampai ke REST /user/set
+    expect(store.get('10.0.0.1')).toEqual({ password: 'sandi-lama', at: 't0' }); // cache TIDAK disentuh
   });
 
   test('langkah 3: sandi cache JUGA auth-failed (bukan hanya kosong) -> "unknown-credentials", tak ada percobaan tulis', async () => {
@@ -291,6 +308,8 @@ describe('attemptCredentialRotation: celah di luar contoh brief (Ruling, lihat l
     expect(outcome).toBe('unknown-credentials');
     expect(router.probeCalls).toEqual(['sandi-baru', 'sandi-lama-sudah-usang']);
     expect(router.requests).toEqual([]); // tak pernah mencoba menulis dengan kredensial yang tak terbukti
+    // cache TIDAK ditimpa dengan sandi ketiga yang sebetulnya benar -- tak pernah dicoba sama sekali
+    expect(store.get('10.0.0.1')).toEqual({ password: 'sandi-lama-sudah-usang', at: 't0' });
   });
 
   test('langkah 3: sandi cache gagal BUKAN auth-failed -> "rotation-failed" (bukan "unknown-credentials")', async () => {
@@ -318,6 +337,30 @@ describe('attemptCredentialRotation: celah di luar contoh brief (Ruling, lihat l
     );
     expect(outcome).toBe('rotation-failed');
     expect(probeCalls).toEqual(['sandi-baru', 'sandi-lama']);
+    expect(store.get('10.0.0.1')).toEqual({ password: 'sandi-lama', at: 't0' }); // cache TIDAK disentuh
+  });
+
+  test('langkah 4: username tak ditemukan di /rest/user -> "rotation-failed", tak ada PATCH, cache TIDAK berubah', async () => {
+    const store = createRouterCredentialStore(filePath, null);
+    store.set('10.0.0.1', { password: 'sandi-lama', at: 't0' });
+    // Sandi cache BENAR (probe langkah 3 sukses), tapi `GET /rest/user` tak memuat baris `username` -- mis.
+    // akun admin sudah dihapus/diganti nama di router secara manual.
+    const router = fakeRouter({ current: 'sandi-lama', userFound: false });
+    const outcome = await attemptCredentialRotation(
+      {
+        host: '10.0.0.1',
+        username: 'admin',
+        activePassword: 'sandi-baru',
+        routerIdentity: '10.0.0.1',
+        fetchImpl: router.fetchImpl,
+      },
+      store,
+      router.probe,
+    );
+    expect(outcome).toBe('rotation-failed');
+    expect(router.probeCalls).toEqual(['sandi-baru', 'sandi-lama']); // tak sampai probe verifikasi
+    expect(router.requests).toEqual(['GET /rest/user auth=sandi-lama']); // GET saja, TANPA PATCH
+    expect(store.get('10.0.0.1')).toEqual({ password: 'sandi-lama', at: 't0' }); // cache TIDAK disentuh
   });
 
   test('tak pernah melempar: probe yang melempar galat -> "rotation-failed"', async () => {

@@ -856,9 +856,16 @@ describe('rotasi kredensial (langkah 4)', () => {
     await t.service.check();
     expect(t.service.status().rotation).toBe('rotation-failed');
 
+    // `injecting: true` membuat `autoEligible()` FALSE: `bundleChanged()` (= `inputChanged()`) menjadwalkan
+    // (`schedule()`), BUKAN langsung memulai `runCheck()`. Ini SENGAJA -- bila `runCheck()` langsung berjalan,
+    // cabang ganti-kunci di DALAMNYA (`if (resultKey !== runKey) { ...; lastRotation = null; }`) akan ikut
+    // mereset `lastRotation` lagi, menyembunyikan (false green) seandainya reset di `inputChanged()` sendiri
+    // dihapus -- `status()` harus benar SEGERA setelah `bundleChanged()`, SEBELUM pemeriksaan apa pun berjalan.
+    t.setInjecting(true);
     t.setBundle({ ...t.current(), routerHash: 'b'.repeat(64) });
     t.service.bundleChanged();
     expect(t.service.status().rotation).toBeUndefined();
+    expect(t.probe).toHaveBeenCalledTimes(1); // hanya pemeriksaan pertama di atas -- belum ada yang baru berjalan
   });
 
   test('hasil rotasi milik bundel LAMA (berganti selagi rotasi berjalan) dibuang, tak jadi lastRotation bundel baru', async () => {
