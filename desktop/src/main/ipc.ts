@@ -214,11 +214,18 @@ export interface IpcDeps {
    */
   onInjectStart?(): void;
   /**
-   * Dipanggil TEPAT SEKALI setiap `routerSyncBackupAndApply` selesai (sukses, gagal, atau melempar) -- SETELAH
-   * `routerApplyInFlight` dibersihkan (`finally`), pola sama dengan `onInjectIdle` di atas. Perbaikan final putaran
-   * whole-branch: tanpa ini, `qc://` deep-link atau handoff yang tiba SELAMA apply berjalan (ditahan gerbang K13 di
-   * `reload-gate`) tak pernah dilepas lagi setelah apply selesai, karena `onInjectIdle` hanya menyala saat inject
-   * (bukan apply) berhenti -- proses utama memasang body yang SAMA dengan `onInjectIdle` di sini.
+   * Dipanggil TEPAT SEKALI setiap kali klaim `acquireRouterWrite()` dilepas lewat `releaseRouterWrite()` --
+   * SATU titik dipakai KEDUA jalur yang mengklaim `routerApplyInFlight` (manual `routerSyncBackupAndApply` di
+   * bawah, DAN silent-write C1 di `router/service.ts` lewat `RouterServiceDeps.releaseRouterWrite` yang membungkus
+   * method yang SAMA, lihat `IpcHandle.releaseRouterWrite` dan definisi `releaseRouterWrite()` di closure
+   * `registerIpc`). Penting #1 (re-review putaran 2, diperbaiki putaran 3): SEBELUMNYA hanya `finally` handler
+   * manual yang memanggil ini SETELAH `releaseRouterWrite()`, sehingga jalur silent (yang melepas flag lewat
+   * `releaseRouterWrite()` yang sama tapi tak lewat handler itu) melepas flag TANPA memicu sinyal idle --
+   * navigasi yang tiba selama jendela sempit itu tertahan sampai ada apply manual lain. Kini dipanggil DI DALAM
+   * `releaseRouterWrite()` sendiri sehingga kedua jalur otomatis memicunya. Tanpa ini, `qc://` deep-link atau
+   * handoff yang tiba SELAMA apply berjalan (ditahan gerbang K13 di `reload-gate`) tak pernah dilepas lagi setelah
+   * apply selesai, karena `onInjectIdle` hanya menyala saat inject (bukan apply) berhenti -- proses utama memasang
+   * body yang SAMA dengan `onInjectIdle` di sini.
    */
   onRouterApplyIdle?(): void;
   /** Task 14 memasang pemeriksaan asal pengirim (hanya `app://qc`); bila ada dan false, ditolak. */
@@ -307,8 +314,27 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
     return true;
   }
 
+  /**
+   * Penting #1 (re-review putaran 2, perbaikan putaran 3): memanggil `deps.onRouterApplyIdle?.()` DI SINI (satu
+   * tempat, dipakai KEDUA jalur lewat `acquireRouterWrite()`/`releaseRouterWrite()` yang sama) -- bukan di tiap
+   * pemanggil -- supaya jalur silent-write C1 (`router/service.ts`, lewat `RouterServiceDeps` yang membungkus
+   * method INI di `index.ts`) juga melepas gate idle lain (`reload-gate` deep-link/handoff, promosi bundel,
+   * auto-updater) persis seperti jalur manual `routerSyncBackupAndApply` di bawah. SEBELUMNYA hanya `finally`
+   * handler manual yang memanggil `deps.onRouterApplyIdle?.()` setelah `releaseRouterWrite()`, sehingga klaim/
+   * lepas dari jalur silent (yang TIDAK lewat handler itu) melepas flag TANPA memicu sinyal idle -- navigasi yang
+   * tiba selama jendela sempit itu tertahan sampai ada apply manual lain. Pemanggil manual (`finally` di bawah)
+   * TIDAK lagi memanggilnya sendiri agar tidak terpicu DUA KALI untuk jalur itu.
+   *
+   * Minor #4 (re-review putaran 2, catatan, putaran perbaikan 3): fungsi ini melepas flag TANPA token
+   * kepemilikan (`= false` tanpa syarat) -- aman SEKARANG karena hanya dua pemanggil (manual, silent-write C1)
+   * yang masing-masing melepas klaimnya SENDIRI, tapi rapuh bila nanti ada pemanggil KETIGA (pemanggil B dapat
+   * melepas klaim yang sedang dipegang pemanggil A). Asumsi: hanya dipanggil oleh pemegang klaim aktif; tanpa
+   * sistem token/lock-ownership (sengaja TIDAK dibangun -- over-engineering untuk dua pemanggil yang ada
+   * sekarang, YAGNI) -- tinjau ulang bila pemanggil ketiga ditambahkan.
+   */
   function releaseRouterWrite(): void {
     routerApplyInFlight = false;
+    deps.onRouterApplyIdle?.();
   }
 
   /**
@@ -357,13 +383,20 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
    * inject. `networkApplyPending` berbagi teks yang SAMA dengan `deps.network.status().busy` (keduanya sebab
    * "penggantian adapter jaringan", hanya beda jendela waktu -- lihat komentar di deklarasinya) sehingga diperiksa
    * BERSAMA; `routerApplyInFlight` diperiksa sesudahnya; sisanya (inject/Multi) tetap berbagi teks lama.
+   *
+   * Minor #3 (re-review putaran 2, putaran perbaikan 3): teks cabang `routerApplyInFlight` diubah menjadi NETRAL
+   * ("perangkat sedang menyinkronkan...", bukan "penerapan konfigurasi router LAIN sedang berjalan") karena sejak
+   * Penting #1 flag ini dibagi jalur manual DAN silent-write C1 (`router/service.ts`) -- menyebutnya "penerapan"
+   * menyiratkan operator (atau sesi LAIN) sedang menekan "Terapkan..." secara sadar, padahal bisa juga penulisan
+   * penanda diam-diam di latar yang operator tak pernah memulai. Teks ini benar untuk KEDUA kasus, tanpa perlu
+   * membedakan sumbernya (di luar scope putaran ini -- lihat dokumentasi `onRouterApplyIdle` di atas).
    */
   const routerSyncBusyMessage = (action: string): string => {
     if (deps.network.status().busy || networkApplyPending) {
       return `Tunggu sampai penggantian adapter jaringan selesai sebelum ${action}`;
     }
     if (routerApplyInFlight) {
-      return `Tunggu sampai penerapan konfigurasi router lain selesai sebelum ${action}`;
+      return `Tunggu sampai perangkat selesai menyinkronkan konfigurasi router sebelum ${action}`;
     }
     return `Tunggu sampai inject selesai sebelum ${action}`;
   };
@@ -682,8 +715,10 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
       }
       return { ...result, backupPath: path };
     } finally {
+      // Penting #1 (putaran 3): `deps.onRouterApplyIdle?.()` kini dipanggil DI DALAM `releaseRouterWrite()`
+      // sendiri (satu tempat dipakai kedua jalur) -- TIDAK dipanggil terpisah di sini lagi, supaya jalur manual
+      // ini tidak memicunya DUA KALI.
       releaseRouterWrite();
-      deps.onRouterApplyIdle?.();
     }
   });
 
@@ -826,11 +861,14 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
     }
     // K12, arah BALIK dari `routerSyncBusy`: penerapan router jump (langkah 3) sedang menulis ke router yang
     // sama -- inject baru ditahan sampai `routerSyncBackupAndApply` selesai (lihat `routerApplyInFlight` di atas).
+    // Minor #3 (putaran 3): teks NETRAL -- sejak Penting #1, flag ini juga dipicu silent-write C1 di latar,
+    // bukan hanya `routerSyncBackupAndApply` manual, jadi "penerapan perubahan router jump" (yang menyiratkan
+    // operator menekan "Terapkan...") tak selalu akurat.
     if (routerApplyInFlight) {
       return {
         ok: false,
         stage: 'failed',
-        message: 'Tunggu penerapan perubahan router jump selesai dulu',
+        message: 'Tunggu perangkat selesai menyinkronkan konfigurasi router jump dulu',
       } satisfies InjectResult;
     }
     // Bundel dipastikan (dan yang `ready` dipromosikan) SEBELUM inject ditandai berjalan: selama berjalan promosi
@@ -953,8 +991,9 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
         // (langkah 3) sedang menulis ke router yang sama. Auto-inject berbasis lease Multi sendiri hanya memicu
         // DI DALAM sesi yang sudah berjalan, jadi menahan di sini sudah menutup jalur itu juga tanpa menyentuh
         // `multi/engine.ts`/logika lease: tak ada sesi berjalan = tak ada yang memicu auto-inject.
+        // Minor #3 (putaran 3): teks NETRAL -- sama alasannya dengan pesan tolak inject tunggal di atas.
         if (routerApplyInFlight) {
-          throw new IpcError('Tunggu penerapan perubahan router jump selesai dulu');
+          throw new IpcError('Tunggu perangkat selesai menyinkronkan konfigurasi router jump dulu');
         }
       }
       return deps.multi.handle(key, parsed as unknown[]);

@@ -2472,6 +2472,23 @@ describe('kanal routerSync (jembatan v18, terapkan selisih router jump)', () => 
     store2.close();
   });
 
+  // Penting #1 (re-review putaran 2, perbaikan putaran 3): jalur silent-write C1 (`router/service.ts`) klaim/lepas
+  // `routerApplyInFlight` lewat `ipc.acquireRouterWrite()`/`ipc.releaseRouterWrite()` LANGSUNG -- TANPA pernah
+  // melalui handler `routerSyncBackupAndApply` di atas. SEBELUM perbaikan ini, `onRouterApplyIdle` HANYA dipanggil
+  // dari `finally` handler itu, jadi jalur silent melepas flag TANPA memicu sinyal idle sama sekali (0 kali).
+  // Dibuktikan dengan memanggil `acquireRouterWrite`/`releaseRouterWrite` langsung (simulasi jalur silent, tanpa
+  // menyentuh handler manual sama sekali) dan memastikan `onRouterApplyIdle` terpicu TEPAT SEKALI.
+  test('acquireRouterWrite/releaseRouterWrite langsung (jalur silent) memicu onRouterApplyIdle tepat sekali', () => {
+    const onRouterApplyIdle = vi.fn();
+    const { ipc, store } = setup({ onRouterApplyIdle });
+    expect(onRouterApplyIdle).not.toHaveBeenCalled();
+    expect(ipc.acquireRouterWrite()).toBe(true);
+    expect(onRouterApplyIdle).not.toHaveBeenCalled(); // klaim saja: belum idle.
+    ipc.releaseRouterWrite();
+    expect(onRouterApplyIdle).toHaveBeenCalledOnce();
+    store.close();
+  });
+
   // Item #4 (K14): `network.apply` (ganti adapter jaringan komputer) ditolak DI AWAL, SEBELUM menyentuh
   // `NetworkService.apply()` sama sekali, selama `backupAndApply` sedang menulis ke router -- ganti adapter di
   // tengah itu dapat memutus koneksi REST yang sedang dipakai apply.
@@ -2675,7 +2692,11 @@ describe('kanal routerSync (jembatan v18, terapkan selisih router jump)', () => 
   // `routerSyncBackupAndApply` LAIN yang masih berjalan), pesannya menyebut PENERAPAN ROUTER LAIN -- bukan
   // "inject" (yang menyesatkan, karena tak ada inject yang berjalan di sini) dan bukan teks "penggantian adapter
   // jaringan" (sebab itu juga tidak sedang terjadi).
-  test('pesan "sibuk" menyebut penerapan router LAIN (bukan inject, bukan jaringan) saat sebabnya routerApplyInFlight', async () => {
+  // Minor #3 (re-review putaran 2, putaran perbaikan 3): teksnya kini NETRAL ("perangkat sedang
+  // menyinkronkan...", bukan "penerapan konfigurasi router LAIN sedang berjalan") karena `routerApplyInFlight`
+  // sejak Penting #1 juga dipicu silent-write C1 yang tak dimulai operator -- cocokkan ke "menyinkronkan
+  // konfigurasi router" (TANPA kata "inject"/"jaringan"), bukan ke kata "penerapan".
+  test('pesan "sibuk" menyebut sinkronisasi konfigurasi router (bukan inject, bukan jaringan) saat sebabnya routerApplyInFlight', async () => {
     let applyStarted: () => void = () => undefined;
     const applyStartedPromise = new Promise<void>((r) => {
       applyStarted = r;
@@ -2702,7 +2723,7 @@ describe('kanal routerSync (jembatan v18, terapkan selisih router jump)', () => 
     const applying = call(BRIDGE_CHANNELS.routerSyncBackupAndApply, steps);
     await applyStartedPromise;
     await expect(call(BRIDGE_CHANNELS.routerSyncReadDiff)).rejects.toThrow(
-      /penerapan konfigurasi router lain/i,
+      /menyinkronkan konfigurasi router/i,
     );
     releaseApply();
     await applying;
@@ -2717,7 +2738,7 @@ describe('kanal routerSync (jembatan v18, terapkan selisih router jump)', () => 
     multi.isRunning.mockReturnValue(true);
     await expect(call(BRIDGE_CHANNELS.routerSyncReadDiff)).rejects.toThrow(/inject/i);
     await expect(call(BRIDGE_CHANNELS.routerSyncReadDiff)).rejects.not.toThrow(
-      /penggantian adapter jaringan|penerapan konfigurasi router lain/i,
+      /penggantian adapter jaringan|menyinkronkan konfigurasi router/i,
     );
     store.close();
   });

@@ -172,33 +172,52 @@ export function createRouterService(deps: RouterServiceDeps): RouterService {
   const lastRotationAttemptAt = new Map<string, number>();
   const lastSilentMarkerAttemptAt = new Map<string, number>();
   /**
-   * S-1/I-2 (re-review putaran 2, lapis KEDUA defense-in-depth): `routerIp` yang SUDAH memakai jatah bypass-nya
-   * di jendela backoff saat ini, per map (rotasi dan silent-write TERPISAH, konsisten dengan dua Map di atas).
-   * Independen dari lapis renderer/IPC (`ipc.ts`) -- harus tetap efektif walau renderer mana pun mengklaim
-   * `bypassBackoff: true` berulang-ulang (renderer tak tepercaya). Direset BERSAMAAN dengan reset backoff biasa
-   * untuk `routerIp` itu: bundel/jaringan berganti (`inputChanged`), atau -- HANYA map rotasi -- probe reguler
-   * sukses (lihat titik reset `lastRotationAttemptAt`/`lastSilentMarkerAttemptAt` di bawah untuk pasangannya).
+   * S-1/I-2 (re-review putaran 2, lapis KEDUA defense-in-depth), diperbaiki Penting #2 (re-review putaran 2,
+   * putaran perbaikan 3): `routerIp` -> KAPAN TERAKHIR jatah bypass-nya dipakai, per map (rotasi dan silent-write
+   * TERPISAH, konsisten dengan dua Map di atas) -- BUKAN `Set<string>` lagi. Dengan `Set`, sekali dipakai, jatah
+   * bypass TAK PERNAH kedaluwarsa menurut WAKTU (hanya hilang bila `inputChanged`/probe sukses mereset map-nya),
+   * sehingga tombol "Periksa lagi" berhenti berfungsi SELAMANYA sampai bundel/jaringan berganti -- padahal brief
+   * putaran 2 minta "1 kali per JENDELA backoff" (BACKOFF_MS, berulang secara wajar), bukan "1 kali selamanya".
+   * `Map<string, number>` membuat jatah bypass bisa dipakai LAGI begitu `BACKOFF_MS` lewat sejak pemakaian
+   * TERAKHIRnya, TANPA bundel/jaringan perlu berganti -- jendela backoff bypass berjalan independen dan paralel
+   * dengan jendela backoff normal (`lastRotationAttemptAt`/`lastSilentMarkerAttemptAt`). Direset (dihapus
+   * ENTRInya) BERSAMAAN dengan reset backoff biasa untuk `routerIp` itu: bundel/jaringan berganti
+   * (`inputChanged`), atau -- HANYA map rotasi -- probe reguler sukses, DAN (Penting #2, gap yang hilang di
+   * putaran 2) -- HANYA map silent-write -- silent-write SUKSES menulis penanda (lihat titik reset
+   * `lastRotationAttemptAt`/`lastSilentMarkerAttemptAt` di bawah untuk pasangannya masing-masing).
    */
-  const rotationBypassUsed = new Set<string>();
-  const silentBypassUsed = new Set<string>();
+  const rotationBypassUsed = new Map<string, number>();
+  const silentBypassUsed = new Map<string, number>();
 
   /**
-   * `bypassUsed` (lapis KEDUA di atas): bila `bypass` true TAPI jatahnya SUDAH dipakai di jendela ini, permintaan
-   * KEDUA dst. DIABAIKAN DIAM-DIAM -- diperlakukan PERSIS seolah `bypass` tak pernah diminta (jatuh ke
-   * pemeriksaan timestamp normal di bawah), BUKAN ditolak dengan galat ke renderer.
+   * Hasil `backoffAllows`: `allowed` = percobaan boleh berjalan (lewat timestamp NORMAL yang sudah lewat jendela,
+   * ATAU lewat jatah bypass); `usedBypass` = `true` HANYA bila alasannya bypass (timestamp normal BELUM lewat
+   * jendela, TAPI jatah bypass -- yang BELUM pernah dipakai, atau jendelanya sendiri sudah lewat -- mengizinkan).
+   * Minor #1 (re-review putaran 2, putaran perbaikan 3): fungsi ini SEKARANG BACA-SAJA (tidak menandai/mencatat
+   * apa pun) -- SEBELUMNYA ia menandai jatah bypass TERPAKAI SEKETIKA saat dipanggil, SEBELUM memastikan
+   * percobaan itu benar-benar akan berjalan (gagal lebih dulu karena timestamp normal sudah mengizinkan sehingga
+   * bypass tak diperlukan, `routerSyncOptionsOf` mengembalikan `null`, `acquireRouterWrite()` gagal karena
+   * kontensi, atau hasilnya basi/`stale()`) -- jatah bypass terbuang padahal TAK ADA percobaan sungguhan yang
+   * terjadi. Pemanggil kini WAJIB mencatat bypass yang BENAR-BENAR dipakai (`usedBypass`) di TITIK YANG SAMA
+   * dengan `noteAttempt` (lihat M-1 putaran 2: hanya bila hasil masih relevan/tidak basi), bukan lebih awal.
    */
   function backoffAllows(
     map: Map<string, number>,
-    bypassUsed: Set<string>,
+    bypassUsed: Map<string, number>,
     routerIp: string,
     bypass: boolean,
-  ): boolean {
-    if (bypass && !bypassUsed.has(routerIp)) {
-      bypassUsed.add(routerIp);
-      return true;
-    }
+  ): { allowed: boolean; usedBypass: boolean } {
     const last = map.get(routerIp);
-    return last === undefined || deps.now() - last >= BACKOFF_MS;
+    if (last === undefined || deps.now() - last >= BACKOFF_MS) {
+      // Timestamp normal SUDAH mengizinkan -- bypass tidak dibutuhkan sama sekali untuk percobaan ini, jadi
+      // TIDAK dihitung sebagai pemakaian bypass walau `bypass` true (Minor #1: jatah tak boleh terbuang untuk
+      // percobaan yang toh akan berjalan tanpa bypass).
+      return { allowed: true, usedBypass: false };
+    }
+    if (!bypass) return { allowed: false, usedBypass: false };
+    const lastBypass = bypassUsed.get(routerIp);
+    const bypassAllows = lastBypass === undefined || deps.now() - lastBypass >= BACKOFF_MS;
+    return { allowed: bypassAllows, usedBypass: bypassAllows };
   }
 
   function noteAttempt(map: Map<string, number>, routerIp: string): void {
@@ -415,11 +434,17 @@ export function createRouterService(deps: RouterServiceDeps): RouterService {
       // pernah melempar (lihat `credential-rotation.ts`), tapi dibungkus try/catch lagi di sini: kegagalan rotasi
       // TAK PERNAH boleh menjatuhkan pemeriksaan router itu sendiri.
       let rotationAttempted = false;
-      if (
-        !result.ok &&
-        result.outcome === 'auth-failed' &&
-        backoffAllows(lastRotationAttemptAt, rotationBypassUsed, bundle.routerIp, bypassBackoff)
-      ) {
+      // Penting #2 (putaran 3): `backoffAllows` kini mengembalikan OBJEK (`{ allowed, usedBypass }`), bukan
+      // `boolean` -- SIMPAN hasilnya dan periksa `.allowed` secara eksplisit di kondisi `if` di bawah. Objek
+      // SELALU truthy, jadi memakai nilai kembaliannya langsung di kondisi `if` (tanpa `.allowed`) akan selalu
+      // lolos tanpa peduli isinya -- bug diam yang HARUS dihindari di titik panggil manapun fungsi ini.
+      const rotationGate = backoffAllows(
+        lastRotationAttemptAt,
+        rotationBypassUsed,
+        bundle.routerIp,
+        bypassBackoff,
+      );
+      if (!result.ok && result.outcome === 'auth-failed' && rotationGate.allowed) {
         rotationAttempted = true;
         // S-2 (re-review putaran 2): bangun OBJEK BARU dari pembacaan properti `result.outcome`/`result.detail`
         // satu-satu -- BUKAN meneruskan `result` itu sendiri. Narrowing TypeScript atas `result.outcome ===
@@ -464,6 +489,10 @@ export function createRouterService(deps: RouterServiceDeps): RouterService {
         // `cancelRunning()`) dan `inputKey(readBundle()) !== runKey` (bundel berganti tanpa pemberitahuan).
         if (stale()) return;
         noteAttempt(lastRotationAttemptAt, bundle.routerIp);
+        // Minor #1 (putaran 3): bypass HANYA dicatat SEKARANG, di titik yang SAMA dengan `noteAttempt` normal di
+        // atas (bukan lebih awal, di dalam `backoffAllows`) -- dan HANYA bila `rotationGate.usedBypass` benar2
+        // true (bypass-lah yang mengizinkan percobaan ini, bukan timestamp normal yang toh sudah mengizinkan).
+        if (rotationGate.usedBypass) noteAttempt(rotationBypassUsed, bundle.routerIp);
         // Sticky 'unverified' (C1, perbaikan final putaran whole-branch, review akhir): sekali status jatuh ke
         // 'unverified' (langkah genting: REST melapor sukses TAPI verifikasi gagal -- keadaan paling tak pasti,
         // mungkin router kini tak dapat diautentikasi dengan sandi lama MAUPUN baru), percobaan rotasi
@@ -549,18 +578,31 @@ export function createRouterService(deps: RouterServiceDeps): RouterService {
         // SETELAH SFTP melapor sukses tanpa verifikasi ulang byte-demi-byte. Lihat laporan putaran ini untuk
         // rincian.
         const marker = markerState(result.facts.marker, bundle.routerHash);
-        if (
-          blocksInjectForSync(marker) &&
-          backoffAllows(lastSilentMarkerAttemptAt, silentBypassUsed, bundle.routerIp, bypassBackoff)
-        ) {
+        // Penting #2 (putaran 3): simpan hasil `backoffAllows` (objek, lihat dokumentasi `rotationGate` di atas
+        // -- prinsip SAMA di sini, SELALU periksa `.allowed` secara eksplisit, JANGAN memakai objeknya langsung
+        // di kondisi `if`).
+        const silentGate = backoffAllows(
+          lastSilentMarkerAttemptAt,
+          silentBypassUsed,
+          bundle.routerIp,
+          bypassBackoff,
+        );
+        // Minor #1 (putaran 3): catat percobaan (DAN bypass bila dipakai) di SATU titik dipakai KEEMPAT tempat
+        // "anggap gagal" di bawah (diff kotor, GET bridge gagal, writeMarker gagal, catch) -- tetap hanya bila
+        // `!stale()` (M-1 putaran 2), DAN hanya menandai `silentBypassUsed` bila `silentGate.usedBypass` benar2
+        // true (bypass-lah yang mengizinkan percobaan ini, bukan timestamp normal yang toh sudah mengizinkan).
+        const noteSilentAttempt = (): void => {
+          if (stale()) return;
+          noteAttempt(lastSilentMarkerAttemptAt, bundle.routerIp);
+          if (silentGate.usedBypass) noteAttempt(silentBypassUsed, bundle.routerIp);
+        };
+        if (blocksInjectForSync(marker) && silentGate.allowed) {
           try {
             const options = deps.routerSyncOptionsOf(bundle);
             if (options !== null) {
               const synced = await deps.readAndDiff({ ...options, signal: own.signal });
               if (!synced.ok || !synced.diff.clean) {
-                // M-1 (re-review putaran 2): catat percobaan HANYA bila hasil ini masih relevan (bukan basi --
-                // lihat dokumentasi lengkap di cabang rotasi, prinsip SAMA di sini).
-                if (!stale()) noteAttempt(lastSilentMarkerAttemptAt, bundle.routerIp);
+                noteSilentAttempt();
               } else {
                 // Bundel aktif BISA berganti (atau layanan berhenti) selama `readAndDiff` di atas berjalan
                 // (promise tertunda) -- periksa ULANG bundel SEKARANG (bukan `bundle` yang closure lama) dan
@@ -600,8 +642,17 @@ export function createRouterService(deps: RouterServiceDeps): RouterService {
                       // dikoreksi lagi (penanda sudah dianggap sinkron, silent-write tak terpicu lagi).
                       // Jalur MANUAL (`ipc.ts`) TIDAK diubah -- operator di sana menunggu dan dapat mencoba
                       // lagi secara sadar, beda dari jalur silent yang tak terlihat operator.
-                      if (!stale()) noteAttempt(lastSilentMarkerAttemptAt, bundle.routerIp);
+                      noteSilentAttempt();
                     } else {
+                      // Minor #5 (tambahan controller, putaran 3; pola M-1): bundel BISA berganti PERSIS di
+                      // jendela sempit antara `readBridgePortBridges` sukses (await di atas) dan `writeMarker`
+                      // di bawah -- periksa ULANG `stale()` TEPAT SEBELUM `writeMarker`, bukan hanya sebelum
+                      // `readBridgePortBridges`. SEBELUMNYA (putaran 1/2) tanpa pemeriksaan ini: bundel berganti
+                      // di jendela ini bisa menulis penanda dengan data bundel LAMA (dampak kecil -- siklus
+                      // probe berikutnya akan mengoreksinya -- tapi dicegah di sini sepenuhnya, bukan
+                      // dibiarkan). Dianggap belum dicoba (TANPA mencatat backoff), sama prinsipnya dengan
+                      // kontensi `acquireRouterWrite()` di atas.
+                      if (stale()) return;
                       // Mode (§5.1): bridge PERTAMA (urutan jawaban router) yang cocok profil mana pun
                       // menang -- sama persis pola `routerSyncBackupAndApply` (`ipc.ts`).
                       let mode = '';
@@ -615,9 +666,15 @@ export function createRouterService(deps: RouterServiceDeps): RouterService {
                         () => new Date(deps.now()).toISOString(),
                       );
                       if (!writeResult.ok) {
-                        if (!stale()) noteAttempt(lastSilentMarkerAttemptAt, bundle.routerIp);
+                        noteSilentAttempt();
                       } else {
                         lastSilentMarkerAttemptAt.delete(bundle.routerIp);
+                        // Penting #2 (putaran 3, gap yang hilang di putaran 2): silent-write SUKSES menulis
+                        // penanda WAJIB JUGA membersihkan entri bypass map silent-write -- putaran 2 sudah
+                        // menghapus TIMESTAMP percobaan (baris di atas) tapi lupa menghapus entri
+                        // `silentBypassUsed` yang berpasangan; keduanya harus direset BERSAMAAN sesuai niat
+                        // aslinya (lihat dokumentasi `rotationBypassUsed`/`silentBypassUsed` di atas).
+                        silentBypassUsed.delete(bundle.routerIp);
                         // Reflect SEGERA (siklus INI, tanpa menunggu siklus berikutnya): `status()` membaca
                         // `probe` lewat `markerState`, jadi penanda baru otomatis terlihat TANPA
                         // override/bookkeeping tambahan di `status()`, dan siklus BERIKUTNYA menimpanya lagi
@@ -657,7 +714,7 @@ export function createRouterService(deps: RouterServiceDeps): RouterService {
               String(error).slice(0, 200),
             );
             // M-1 (re-review putaran 2): sama prinsipnya -- hanya catat bila masih relevan.
-            if (!stale()) noteAttempt(lastSilentMarkerAttemptAt, bundle.routerIp);
+            noteSilentAttempt();
           }
         }
 

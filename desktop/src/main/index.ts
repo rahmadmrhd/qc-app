@@ -1149,11 +1149,15 @@ function runApp(): void {
         // keputusan): GUARD -- tanpa ini auto-updater dapat memicu restart aplikasi SENDIRI (tanpa operator
         // memilih) di tengah `backupAndApply` menulis ke router nyata. `busyMessage` membedakan tekstual sebab
         // apply dari sebab inject biasa supaya operator tak salah paham.
+        // Minor #3 (re-review putaran 2, putaran perbaikan 3): teks cabang `isRouterApplying()` diubah menjadi
+        // NETRAL -- sejak Penting #1, flag ini dibagi jalur manual DAN silent-write C1 (`router/service.ts`), jadi
+        // "penerapan konfigurasi router sedang berjalan" (menyiratkan operator menekan "Terapkan..." secara
+        // sadar) tak selalu akurat; "menyinkronkan" benar untuk KEDUA kasus tanpa perlu membedakan sumbernya.
         isBusy: () =>
           (ipcHandle?.isInjecting() ?? false) || (ipcHandle?.isRouterApplying() ?? false),
         busyMessage: () =>
           ipcHandle?.isRouterApplying()
-            ? 'Penerapan konfigurasi router sedang berjalan, tunggu selesai dulu'
+            ? 'Perangkat sedang menyinkronkan konfigurasi router, tunggu selesai dulu'
             : 'Inject sedang berjalan, tunggu selesai dulu',
         log: (message) => console.log(`[pembaruan] ${message}`),
       })

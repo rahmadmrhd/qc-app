@@ -1638,28 +1638,47 @@ describe('S-1/I-2 (re-review putaran 2): lapis kedua bypass, defense-in-depth', 
   // berpindah jendela (lihat perbaikan lapis PERTAMA di `ipc.ts`). Lapis KEDUA ini (di `service.ts`, independen
   // dari renderer mana pun) membatasi bypass paling banyak SEKALI per jendela backoff per `routerIp`, PER MAP --
   // walau renderer (tak tepercaya) mengklaim `bypassBackoff: true` BERULANG-ULANG berurutan.
+  // Putaran 3 (Minor #1): kedua tes di bawah DIUBAH agar bypass PERTAMA benar-benar DIBUTUHKAN -- percobaan
+  // normal (tanpa bypass) dulu untuk mengisi timestamp backoff NORMAL. SEBELUMNYA (putaran 2) tes ini mulai
+  // LANGSUNG dari `check({bypassBackoff:true})` sebagai percobaan PERTAMA layanan (timestamp normal masih
+  // kosong) -- dengan perbaikan Minor #1 ("jatah bypass TAK dikonsumsi bila timestamp normal sudah mengizinkan
+  // percobaan itu, bypass sebenarnya tak diperlukan"), bypass yang tak dibutuhkan pada percobaan pertama itu
+  // TIDAK LAGI menandai jatah bypass terpakai, sehingga tes lama (yang mengandalkan penandaan SEKETIKA di
+  // `backoffAllows` ala putaran 2) akan gagal dengan logika baru. Premisnya diperbaiki, bukan perilakunya
+  // dilemahkan: properti defense-in-depth ("bypass KEDUA dalam jendela yang sama tak menembus backoff") tetap
+  // dibuktikan, hanya dengan bypass PERTAMA yang sungguh bermakna.
   test('rotasi: bypass KEDUA (check({bypassBackoff:true}) dua kali berurutan) dalam jendela yang sama TIDAK melewati backoff', async () => {
     const t = setup();
     t.probeQueue.push(async () => AUTH_FAILED);
     t.rotateQueue.push(async () => 'rotation-failed');
-    await t.service.check({ bypassBackoff: true }); // bypass PERTAMA
+    await t.service.check(); // percobaan NORMAL (tanpa bypass) -- mengisi timestamp backoff
     expect(t.rotateCredential).toHaveBeenCalledOnce();
+
+    t.advanceClock(1000); // JAUH di bawah jendela 5 menit -- backoff normal MASIH menahan
+    t.probeQueue.push(async () => AUTH_FAILED);
+    t.rotateQueue.push(async () => 'rotation-failed');
+    await t.service.check({ bypassBackoff: true }); // bypass PERTAMA -- benar2 dibutuhkan, jatah terpakai
+    expect(t.rotateCredential).toHaveBeenCalledTimes(2);
 
     t.advanceClock(1000); // JAUH di bawah jendela 5 menit
     t.probeQueue.push(async () => AUTH_FAILED);
     await t.service.check({ bypassBackoff: true }); // bypass KEDUA dalam jendela yang SAMA -- diabaikan diam-diam
-    expect(t.rotateCredential).toHaveBeenCalledOnce(); // TETAP 1
+    expect(t.rotateCredential).toHaveBeenCalledTimes(2); // TETAP 2
   });
 
   test('silent-write: bypass KEDUA dalam jendela yang sama TIDAK melewati backoff', async () => {
     const t = setup();
     t.enableSilentWrite();
-    await t.service.check({ bypassBackoff: true }); // bypass PERTAMA
+    await t.service.check(); // percobaan NORMAL (tanpa bypass, diff tak bersih bawaan) -- mengisi timestamp backoff
     expect(t.readAndDiffFake).toHaveBeenCalledOnce();
+
+    t.advanceClock(1000); // JAUH di bawah jendela 5 menit -- backoff normal MASIH menahan
+    await t.service.check({ bypassBackoff: true }); // bypass PERTAMA -- benar2 dibutuhkan, jatah terpakai
+    expect(t.readAndDiffFake).toHaveBeenCalledTimes(2);
 
     t.advanceClock(1000); // JAUH di bawah jendela 5 menit
     await t.service.check({ bypassBackoff: true }); // bypass KEDUA dalam jendela yang SAMA -- diabaikan diam-diam
-    expect(t.readAndDiffFake).toHaveBeenCalledOnce(); // TETAP 1
+    expect(t.readAndDiffFake).toHaveBeenCalledTimes(2); // TETAP 2
   });
 
   test('panggilan TANPA niat manual (simulasi mount/focus/I1) tak pernah meneruskan bypass, bahkan berkali-kali berurutan', async () => {
@@ -1676,6 +1695,131 @@ describe('S-1/I-2 (re-review putaran 2): lapis kedua bypass, defense-in-depth', 
       await t.service.check({ bypassBackoff: false });
     }
     expect(t.rotateCredential).toHaveBeenCalledOnce(); // TETAP 1
+  });
+});
+
+describe('Penting #2/Minor #1 (re-review putaran 2, putaran perbaikan 3): bypass kedaluwarsa per JENDELA (bukan 1x selamanya), dan jatah tak terkonsumsi tanpa percobaan sungguhan', () => {
+  // Penting #2: SEBELUMNYA (putaran 2) `rotationBypassUsed`/`silentBypassUsed` adalah `Set<string>` yang TAK
+  // PERNAH kedaluwarsa menurut waktu -- sekali dipakai, tombol "Periksa lagi" berhenti berfungsi SAMPAI
+  // bundel/jaringan berganti. Sekarang `Map<string, number>`: jatah bypass boleh dipakai LAGI begitu
+  // `BACKOFF_MS` lewat SEJAK PEMAKAIAN TERAKHIRnya -- jendela bypass berjalan independen dari jendela normal.
+  test('rotasi: bypass dipakai, lalu jam dimajukan melewati jendela 5 menit TANPA bundel/jaringan berganti -- bypass BERIKUTNYA diizinkan lagi', async () => {
+    const t = setup();
+    t.probeQueue.push(async () => AUTH_FAILED);
+    t.rotateQueue.push(async () => 'rotation-failed');
+    await t.service.check(); // percobaan NORMAL dulu -- mengisi timestamp backoff normal
+    expect(t.rotateCredential).toHaveBeenCalledOnce();
+
+    t.advanceClock(1000); // JAUH di bawah jendela 5 menit -- backoff normal MASIH menahan
+    t.probeQueue.push(async () => AUTH_FAILED);
+    t.rotateQueue.push(async () => 'rotation-failed');
+    await t.service.check({ bypassBackoff: true }); // bypass PERTAMA -- benar2 dibutuhkan, jatah tercatat SEKARANG
+    expect(t.rotateCredential).toHaveBeenCalledTimes(2);
+
+    // Jam dimajukan melewati jendela 5 menit SEJAK BYPASS dipakai (bukan sejak bundel/jaringan berganti --
+    // TIDAK ADA `bundleChanged()`/`networkChanged()` di tes ini) -- percobaan NORMAL (tanpa bypass) berikutnya
+    // menyegarkan timestamp backoff NORMAL saja, TANPA menyentuh jatah bypass sama sekali (bypass tak
+    // dibutuhkan untuk percobaan ini -- Minor #1).
+    t.advanceClock(5 * 60_000);
+    t.probeQueue.push(async () => AUTH_FAILED);
+    t.rotateQueue.push(async () => 'rotation-failed');
+    await t.service.check(); // normal: jendelanya sendiri sudah lewat -- diizinkan TANPA bypass
+    expect(t.rotateCredential).toHaveBeenCalledTimes(3);
+
+    // SEKARANG timestamp NORMAL BARU (segar, 1 detik lalu), TAPI jatah bypass (lebih lama, dari langkah di
+    // atas) sudah melewati JENDELANYA SENDIRI -- bypass BERIKUTNYA, SESAAT setelahnya, harus DIIZINKAN LAGI.
+    // Dengan `Set` putaran 2 (tak pernah kedaluwarsa), ini akan TETAP diblokir -- bug yang diperbaiki di sini.
+    t.advanceClock(1000); // JAUH di bawah jendela 5 menit NORMAL yang baru
+    t.probeQueue.push(async () => AUTH_FAILED);
+    t.rotateQueue.push(async () => 'rotation-failed');
+    await t.service.check({ bypassBackoff: true });
+    expect(t.rotateCredential).toHaveBeenCalledTimes(4); // bypass diizinkan LAGI
+  });
+
+  // Penting #2 (gap yang hilang di putaran 2): silent-write yang SUKSES menulis penanda WAJIB JUGA membersihkan
+  // entri bypass map silent-write (bukan hanya timestamp percobaan `lastSilentMarkerAttemptAt`) -- putaran 2
+  // hanya menghapus yang pertama, lupa yang berpasangan.
+  test('silent-write: bypass dipakai, lalu silent-write SUKSES menulis penanda -- bypass BERIKUTNYA (sebelum 5 menit) tetap diizinkan', async () => {
+    const t = setup();
+    t.enableSilentWrite();
+    await t.service.check(); // percobaan NORMAL (diff tak bersih bawaan) -- mengisi timestamp backoff normal
+    expect(t.readAndDiffFake).toHaveBeenCalledOnce();
+
+    t.advanceClock(1000); // JAUH di bawah jendela 5 menit -- backoff normal MASIH menahan
+    t.readAndDiffQueue.push(() => ({
+      ok: true,
+      diff: diffFixture(true),
+      marker: 'none',
+      inventory: INVENTORY_FIXTURE,
+    }));
+    const applied = await t.service.check({ bypassBackoff: true }); // bypass PERTAMA -- diff bersih, penanda sukses
+    expect(t.readAndDiffFake).toHaveBeenCalledTimes(2);
+    expect(t.writeMarkerFake).toHaveBeenCalledOnce();
+    expect(applied.router?.marker).toBe('in-sync');
+
+    // Penanda baru menulis lagi -- probe ulang SIKLUS INI mengembalikan marker 'none' lagi (router sungguhan
+    // belum sungguh berubah di tes ini), jadi backoff normal tercatat ulang SEGERA (tanpa bypass, karena diff
+    // kini tak bersih lagi) -- pola sama dengan tes "backoff direset SEKETIKA setelah penulisan BERHASIL".
+    t.advanceClock(1000);
+    const second = await t.service.check(); // tanpa bypass -- mengisi ULANG timestamp backoff normal
+    expect(t.readAndDiffFake).toHaveBeenCalledTimes(3);
+    expect(second.router?.marker).toBe('none');
+
+    // Bypass BERIKUTNYA, SESAAT setelahnya (JAUH di bawah jendela 5 menit sejak bypass PERTAMA MAUPUN sejak
+    // percobaan normal di atas) harus TETAP diizinkan: sukses di atas sudah membersihkan jatah bypassnya
+    // sekaligus timestamp percobaannya, bukan hanya salah satunya.
+    t.advanceClock(1000);
+    t.readAndDiffQueue.push(() => ({
+      ok: true,
+      diff: diffFixture(true),
+      marker: 'none',
+      inventory: INVENTORY_FIXTURE,
+    }));
+    await t.service.check({ bypassBackoff: true });
+    expect(t.readAndDiffFake).toHaveBeenCalledTimes(4); // bypass diizinkan LAGI
+  });
+
+  // Minor #1: `backoffAllows` tidak boleh mengonsumsi jatah bypass SEBELUM memastikan percobaan BENAR-BENAR
+  // akan berjalan -- termasuk saat `acquireRouterWrite()` gagal karena kontensi (dipegang jalur lain, mis.
+  // dialog "Terapkan..." manual sedang menulis). Tanpa percobaan sungguhan, jatah bypass TAK boleh terbuang.
+  test('silent-write: check({bypassBackoff:true}) yang gagal karena acquireRouterWrite() dipegang jalur lain (kontensi) TIDAK mengonsumsi jatah bypass', async () => {
+    const t = setup();
+    t.enableSilentWrite();
+    await t.service.check(); // percobaan NORMAL (diff tak bersih bawaan) -- mengisi timestamp backoff normal
+    expect(t.readAndDiffFake).toHaveBeenCalledOnce();
+    expect(t.writeMarkerFake).not.toHaveBeenCalled();
+
+    // Jalur LAIN (apply manual) memegang kunci SELAMA percobaan bypass ini -- diff bersih, tapi
+    // `acquireRouterWrite()` gagal, jadi `writeMarker` TIDAK pernah terpanggil DAN (M-1) tak dicatat sebagai
+    // percobaan gagal untuk backoff NORMAL (sudah dibuktikan tes I-1 lain di berkas ini) -- di sini dibuktikan
+    // jatah BYPASS pun TIDAK ikut terkonsumsi.
+    t.setRouterWriteHeld(true);
+    t.advanceClock(1000); // JAUH di bawah jendela 5 menit -- backoff normal MASIH menahan, bypass DIPERLUKAN
+    t.readAndDiffQueue.push(() => ({
+      ok: true,
+      diff: diffFixture(true),
+      marker: 'none',
+      inventory: INVENTORY_FIXTURE,
+    }));
+    const contended = await t.service.check({ bypassBackoff: true });
+    expect(t.readAndDiffFake).toHaveBeenCalledTimes(2); // readAndDiff tetap jalan (sebelum acquireRouterWrite)
+    expect(t.writeMarkerFake).not.toHaveBeenCalled(); // tapi TIDAK sampai menulis
+    expect(contended.router?.marker).toBe('none'); // penanda TETAP seperti sebelumnya
+
+    // Lock dilepas, SESAAT kemudian (MASIH dalam jendela 5 menit yang SAMA sejak percobaan bypass yang
+    // terkontensi di atas) -- percobaan bypass BERIKUTNYA harus TETAP tersedia (jatah belum terpakai sama
+    // sekali oleh percobaan yang terkontensi tadi).
+    t.setRouterWriteHeld(false);
+    t.advanceClock(1000);
+    t.readAndDiffQueue.push(() => ({
+      ok: true,
+      diff: diffFixture(true),
+      marker: 'none',
+      inventory: INVENTORY_FIXTURE,
+    }));
+    const second = await t.service.check({ bypassBackoff: true });
+    expect(t.writeMarkerFake).toHaveBeenCalledOnce(); // bypass KEDUA diizinkan -- jatah pertama tak terbuang
+    expect(second.router?.marker).toBe('in-sync');
   });
 });
 
@@ -1755,6 +1899,50 @@ describe('M-1 (re-review putaran 2): noteAttempt HANYA bila hasil masih relevan 
     const second = await t.service.check();
     expect(t.writeMarkerFake).toHaveBeenCalledOnce();
     expect(second.router?.marker).toBe('in-sync');
+  });
+});
+
+describe('Minor #5 (tambahan controller, putaran perbaikan 3): stale()/token diperiksa ULANG tepat sebelum writeMarker', () => {
+  // Beda dari tes M-1 di atas (yang menunda `readAndDiff`): tes INI menunda `readBridgePortBridges` --
+  // jendela sempit SETELAHNYA (antara `readBridgePortBridges` sukses dan `writeMarker`) sebelumnya TIDAK
+  // diperiksa ulang sama sekali (hanya diperiksa SEBELUM `readBridgePortBridges`, lewat `sameBundle`/
+  // `mine === token` yang dihitung SEBELUM await itu). Bundel berganti PERSIS di jendela ini bisa menulis
+  // penanda dengan data bundel LAMA (dampak kecil menurut reviewer -- siklus probe berikutnya mengoreksi --
+  // tapi dicegah di sini sepenuhnya, bukan dibiarkan terjadi).
+  test('silent-write: bundel berganti PERSIS di antara readBridgePortBridges sukses dan writeMarker -- writeMarker TIDAK terpanggil', async () => {
+    const t = setup();
+    t.enableSilentWrite();
+    t.setVisible(false); // cegah pemeriksaan otomatis (bundleChanged()) ikut menghabiskan satu siklus (pola M-1)
+    t.readAndDiffQueue.push(() => ({
+      ok: true,
+      diff: diffFixture(true),
+      marker: 'none',
+      inventory: INVENTORY_FIXTURE,
+    }));
+    // `bridgePortsQueue` dideklarasikan sinkron (`() => {...}`, bukan `Promise<...>`) -- fake-nya SENDIRI
+    // `async`, jadi promise yang dikembalikan di sini tetap benar2 ditunggu (`await`) di runtime; `as unknown
+    // as` hanya meredam TS, pola sama dengan cast fake lain di berkas ini (mis. `readAndDiffFake`).
+    const slowBridgePorts = defer<{ ok: true; bridges: string[] }>();
+    t.bridgePortsQueue.push(
+      () => slowBridgePorts.promise as unknown as { ok: true; bridges: string[] },
+    );
+    const done = t.service.check();
+    await vi.advanceTimersByTimeAsync(0); // biarkan sampai menunggu `readBridgePortBridges`
+
+    // Bundel berganti SEKARANG, SELAGI `readBridgePortBridges` masih tertunda (jendela sempit sebelum
+    // `writeMarker` dipanggil) -- `routerHash` BUKAN `password` (pola sama dengan tes M-1 di atas, supaya
+    // `inputKey()`/`stale()` benar-benar berubah; routerIp TETAP SAMA).
+    t.setBundle({ ...t.current(), routerHash: 'b'.repeat(64), number: 9 });
+    t.service.bundleChanged();
+
+    // `readBridgePortBridges` yang TERTUNDA baru selesai SEKARANG (SETELAH bundel berganti) -- TANPA
+    // perbaikan Minor #5, kode akan lanjut menghitung `mode` dan memanggil `writeMarker` dengan data bundel
+    // LAMA (`creds`/`bundle.number`/`bundle.routerHash` dari closure) walau bundel sudah berganti.
+    slowBridgePorts.resolve({ ok: true, bridges: [] });
+    await done.catch(() => undefined);
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(t.writeMarkerFake).not.toHaveBeenCalled();
   });
 });
 

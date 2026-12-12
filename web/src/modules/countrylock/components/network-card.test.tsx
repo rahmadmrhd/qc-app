@@ -133,13 +133,15 @@ describe('NetworkCard: perbaiki jaringan', () => {
   // Perbaikan final item #4 (K14): `network.apply` ditolak dengan reason BARU `'router-applying'` selama
   // penerapan konfigurasi router (`routerSync.backupAndApply`) sedang menulis router -- pesan ini KHUSUS,
   // berbeda dari "dibatalkan"/"belum berhasil" di atas, supaya operator tahu KENAPA (bukan sekadar gagal).
-  test('hasil terakhir "router-applying" (K14): pesan menyebut penerapan router sedang berjalan', () => {
+  // Minor #3 (putaran 3): teks diubah menjadi NETRAL ("menyinkronkan", bukan "penerapan ... sedang berjalan")
+  // karena flag ini sejak Penting #1 juga dipicu jalur silent-write yang tak dimulai operator.
+  test('hasil terakhir "router-applying" (K14): pesan menyebut perangkat sedang menyinkronkan konfigurasi router', () => {
     render(
       <NetworkCard
         network={network(needsFix(), { applyResult: { ok: false, reason: 'router-applying' } })}
       />,
     );
-    expect(screen.getByText(/[Pp]enerapan konfigurasi router sedang berjalan/)).toBeInTheDocument();
+    expect(screen.getByText(/menyinkronkan konfigurasi router/i)).toBeInTheDocument();
   });
 });
 
