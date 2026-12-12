@@ -274,6 +274,37 @@ describe('updateNow (layar penahan, tanpa dialog)', () => {
     const result = await h.api.updateNow();
     expect(result.status).toBe('busy');
     expect(h.updater.checkForUpdates).not.toHaveBeenCalled();
+    // Bawaan (tanpa `busyMessage` disuntik): teks lama "Inject sedang berjalan...".
+    expect(result.message).toBe('Inject sedang berjalan, tunggu selesai dulu');
+  });
+
+  // Perbaikan final item #3 (K13): `busyMessage` BARU (dep opsional) memungkinkan `index.ts` membedakan pesan
+  // sibuk-karena-inject dari sibuk-karena-penerapan-router -- sebelumnya SATU teks tetap untuk semua sebab.
+  it('busyMessage disuntik: pesan "busy" memakai teks itu, BERBEDA dari teks bawaan inject', async () => {
+    const updater = {
+      autoDownload: true,
+      autoInstallOnAppQuit: false,
+      disableDifferentialDownload: false,
+      checkForUpdates: vi.fn(async () => available('1.1.0')),
+      downloadUpdate: vi.fn(async () => []),
+      quitAndInstall: vi.fn(),
+    } as Harness['updater'];
+    const api = createAppUpdater({
+      updater,
+      dialog: { showMessageBox: vi.fn(async () => ({ response: 1 })) },
+      isBusy: () => true,
+      busyMessage: () => 'Penerapan konfigurasi router sedang berjalan, tunggu selesai dulu',
+      log: () => undefined,
+      setTimer: () => 0,
+      clearTimer: () => undefined,
+    });
+    const result = await api.updateNow();
+    expect(result.status).toBe('busy');
+    expect(result.message).toBe(
+      'Penerapan konfigurasi router sedang berjalan, tunggu selesai dulu',
+    );
+    expect(result.message).not.toBe('Inject sedang berjalan, tunggu selesai dulu');
+    expect(updater.checkForUpdates).not.toHaveBeenCalled();
   });
 
   it('checkForUpdates melempar: failed dan pesan tak memuat isi galat mentah', async () => {

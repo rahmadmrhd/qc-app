@@ -20,7 +20,12 @@
 // `applyStep`/`applyPlan` TIDAK PERNAH melempar.
 
 import { isIpv4 } from '@countrylock/multi/lease';
-import type { ApplyObjectType, ApplyStep } from '@countrylock/router';
+import type {
+  ApplyFailureReason,
+  ApplyObjectType,
+  ApplyPlanResult,
+  ApplyStep,
+} from '@countrylock/router';
 import {
   PATH_ADDRESSES,
   PATH_BRIDGES,
@@ -61,11 +66,11 @@ const ID_PATTERN = /^\*[0-9A-Fa-f]+$/;
 type Failure = {
   ok: false;
   outcome: Outcome;
-  /** Kode INTERNAL tetap (`changed-since-review`/`pool-in-use`/`pool-check-failed`/`pool-ranges-missing`/
-   *  `pool-id-invalid`) -- BUKAN teks bebas RouterOS, yang ada di `routerDetail` (field terpisah): sesuatu yang
-   *  nanti menerjemahkan `reason` ke teks UI Indonesia harus BISA membedakan kode tetap dari teks mentah router
-   *  (Inggris, tak tepercaya, tak boleh "diterjemahkan"). */
-  reason?: string;
+  /** Kode INTERNAL tetap (`ApplyFailureReason`, `@countrylock/router`: `changed-since-review`/`pool-in-use`/
+   *  `pool-check-failed`/`pool-ranges-missing`/`pool-id-invalid`) -- BUKAN teks bebas RouterOS, yang ada di
+   *  `routerDetail` (field terpisah): sesuatu yang nanti menerjemahkan `reason` ke teks UI Indonesia harus BISA
+   *  membedakan kode tetap dari teks mentah router (Inggris, tak tepercaya, tak boleh "diterjemahkan"). */
+  reason?: ApplyFailureReason;
   /** Pesan galat MENTAH dari badan jawaban router 4xx/5xx yang TAK TERDUGA (`errorDetail`, §5.2a `detail`/
    *  `message`) -- hanya terisi saat kegagalan BERASAL dari status HTTP yang router sungguh kembalikan
    *  (`failUnexpectedStatus`); kosong untuk kegagalan yang asalnya logika di sini sendiri (`actualId` tak sah,
@@ -79,7 +84,7 @@ export type ApplyStepResult = { ok: true } | (Failure & { atStep: ApplyStep });
 type StepOutcome = { ok: true } | Failure;
 
 const ok = (): StepOutcome => ({ ok: true });
-function fail(outcome: Outcome, reason?: string, routerDetail?: string): Failure {
+function fail(outcome: Outcome, reason?: ApplyFailureReason, routerDetail?: string): Failure {
   const result: Failure = { ok: false, outcome };
   if (reason !== undefined) result.reason = reason;
   if (routerDetail !== undefined) result.routerDetail = routerDetail;
@@ -318,35 +323,43 @@ async function findPoolByName(
 }
 
 /**
- * Tulis sub-operasi pool (K4): dipanggil HANYA saat `step.pool` terisi. Pool DICARI lewat nama -- ADA -> `PATCH`
- * `.id`-nya (dilewati sama sekali bila `ranges` sudah sama, tanpa PATCH kosong); TAK ADA -> `PUT` baru. `ranges`
- * kosong (`?? ''` di `buildApplyPlan` saat `poolRanges` tak terhitung) adalah KEGAGALAN, bukan dikirim sebagai pool
- * tanpa rentang.
+ * Tulis sub-operasi pool (K4): dipanggil HANYA saat `step.pool` terisi. `ranges` kosong (`?? ''` di
+ * `buildApplyPlan` saat `poolRanges` tak terhitung) adalah KEGAGALAN, bukan dikirim sebagai pool tanpa rentang.
  *
  * K11 (pengecekan-sebelum-tulis K7 diperluas ke sub-operasi pool): saat `pool.expectedActual` terisi -- pool ini
- * DIPAKAI ULANG, bukan disintesis baru -- bandingkan `ranges` pool AKTUAL (hasil `findPoolByName` di atas, GET
+ * DIPAKAI ULANG, bukan disintesis baru -- bandingkan `ranges` pool AKTUAL (hasil `findPoolByName` di bawah, GET
  * yang SAMA, tanpa GET tambahan) dengan `expectedActual.ranges` SEBELUM `PATCH`: pool hilang atau rentangnya
- * sudah beda dari snapshot diff-time = berhenti "changed-since-review", persis pola K7 untuk objek utama. Pool
- * BARU (`expectedActual` tak ada) tak punya keadaan lama untuk dibandingkan -- `PUT` langsung tanpa pengecekan,
- * sama seperti `op:'add'` pada objek lain (K7 hanya untuk `update`/`remove`).
+ * sudah beda dari snapshot diff-time = berhenti "changed-since-review", persis pola K7 untuk objek utama; lolos
+ * = `PATCH` `.id`-nya (dilewati sama sekali bila `ranges` sudah sama, tanpa PATCH kosong).
+ *
+ * K-final #2a (drift pada pool BARU yang lahir jadi ada, menutup celah yang K11 belum tutup sepenuhnya): pool
+ * BARU disintesis (`pool.expectedActual` TAK ADA) seharusnya TAK ADA di router sama sekali -- bila
+ * `findPoolByName` kini MENEMUKAN pool dengan nama itu (lahir di antara diff dihitung dan apply ini dijalankan,
+ * mis. operator lain memakai WinBox bersamaan, atau tabrakan nama pool K15 yang entah bagaimana lolos), itu
+ * drift yang sama persis dengan yang K11 tutup untuk pool yang DIPAKAI ULANG -- gagal "changed-since-review"
+ * TANPA mencoba PATCH sama sekali (bukan diam-diam menganggapnya milik rencana ini lalu PATCH, seperti perilaku
+ * lama). Hanya PUT langsung (tanpa pengecekan apa pun) bila pool itu BENAR-BENAR tidak ada -- sama seperti
+ * `op:'add'` pada objek lain (K7 hanya untuk `update`/`remove`).
  */
 async function writePool(ctx: Ctx, pool: NonNullable<ApplyStep['pool']>): Promise<StepOutcome> {
   if (pool.ranges === '') return fail('bad-response', 'pool-ranges-missing');
   const lookup = await findPoolByName(ctx, pool.name);
   if (!lookup.ok) return lookup;
+  const payload = { name: pool.name, ranges: pool.ranges };
   if (pool.expectedActual !== undefined) {
+    // Pool DIPAKAI ULANG (K11): keadaan lama WAJIB masih sama dengan yang ditinjau operator.
     if (lookup.record === null) return fail('bad-response', 'changed-since-review');
     if (fieldValue(lookup.record, 'ranges') !== pool.expectedActual.ranges) {
       return fail('bad-response', 'changed-since-review');
     }
-  }
-  const payload = { name: pool.name, ranges: pool.ranges };
-  if (lookup.record !== null) {
     const id = asString(lookup.record['.id']);
     if (id === null || !ID_PATTERN.test(id)) return fail('bad-response', 'pool-id-invalid');
     if (fieldValue(lookup.record, 'ranges') === pool.ranges) return ok();
     return sendWrite(ctx, `${PATH_POOLS}/${id}`, 'PATCH', payload);
   }
+  // Pool BARU disintesis: TANPA keadaan lama untuk dibandingkan -- TAPI bila nama itu kini SUDAH ADA di router,
+  // itu drift (K-final #2a di atas): gagal tertutup, tanpa mencoba PATCH.
+  if (lookup.record !== null) return fail('bad-response', 'changed-since-review');
   return sendWrite(ctx, PATH_POOLS, 'PUT', payload);
 }
 
@@ -436,12 +449,18 @@ export async function applyStep(
  * (G3): langkah yang gagal TAK masuk `completed` maupun `remaining`, hanya `failedAt`. `onProgress` dipanggil
  * setelah TIAP langkah (sukses maupun yang gagal) dengan argumen yang SAMA dengan `completed`/`remaining` hasil
  * akhir pada panggilan terakhir itu.
+ *
+ * Perbaikan final (alasan kegagalan hilang antara Task 4 dan Task 6/7): `failedAt` kini didampingi `failure`
+ * (`ApplyFailure`, `@countrylock/router`) yang membawa `outcome`/`reason`/`routerDetail` dari `applyStep` --
+ * sebelumnya info itu DIBUANG di sini sebelum sampai ke jembatan/dialog, sehingga operator hanya melihat "1
+ * gagal: <tipe>: <key>" tanpa tahu APAKAH itu drift (hitung ulang diff), kegagalan auth, penolakan router
+ * (dengan detail), atau pool yang masih dipakai. `failure` TAK ADA (`undefined`) bila `failedAt === null`.
  */
 export async function applyPlan(
   options: ProbeRouterOptions,
   plan: ApplyStep[],
   onProgress: (done: ApplyStep[], remaining: ApplyStep[]) => void,
-): Promise<{ completed: ApplyStep[]; failedAt: ApplyStep | null; remaining: ApplyStep[] }> {
+): Promise<ApplyPlanResult> {
   const completed: ApplyStep[] = [];
   for (let index = 0; index < plan.length; index++) {
     const step = plan[index];
@@ -456,7 +475,10 @@ export async function applyPlan(
     }
     const remaining = plan.slice(index + 1);
     onProgress(completed.slice(), remaining);
-    return { completed, failedAt: step, remaining };
+    const failure: ApplyPlanResult['failure'] = { outcome: result.outcome };
+    if (result.reason !== undefined) failure.reason = result.reason;
+    if (result.routerDetail !== undefined) failure.routerDetail = result.routerDetail;
+    return { completed, failedAt: step, remaining, failure };
   }
   return { completed, failedAt: null, remaining: [] };
 }

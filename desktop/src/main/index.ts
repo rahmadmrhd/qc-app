@@ -418,6 +418,10 @@ function runApp(): void {
       serverUrl: () => settings.get().serverUrl,
       publicKeyPem: UI_PUBLIC_KEY_PEM,
       bridgeVersion: BRIDGE_VERSION,
+      // Audit K13 (perbaikan final putaran whole-branch): SENGAJA TANPA `isRouterApplying()` di sini -- `isBusy`
+      // hanya menahan `check()` (unduh bundel ke `versions/`, tanpa menyentuh bundel AKTIF) dan `applyReady()`
+      // (hanya menukar POINTER untuk pemuatan BERIKUTNYA). Penukaran yang sungguh menyela render sekarang (muat
+      // ulang nyata) lewat `reload-gate`/`ui.reload` di bawah, yang KEDUANYA sudah dijaga `isRouterApplying()`.
       isBusy: () => ipcHandle?.isInjecting() ?? false,
       fetchImpl: net.fetch as typeof fetch,
     });
@@ -483,7 +487,12 @@ function runApp(): void {
     }
 
     reloadGate = createReloadGate({
-      isInjecting: () => ipcHandle?.isInjecting() ?? false,
+      // Audit K13 (perbaikan final putaran whole-branch): GUARD -- `load()` memanggil `mainWindow.loadURL`, yang
+      // MENGGANTI halaman (menutup/membuang dialog "Terapkan konfigurasi router" bila sedang terbuka). Dipakai
+      // F5/Ctrl+R (`shouldBlockReloadKey`), deep-link `qc://`, `openCountryLock()` dari handoff, dan pemulihan
+      // cangkang basi -- SEMUANYA menyela render sekarang, bukan status tampilan saja.
+      isInjecting: () =>
+        (ipcHandle?.isInjecting() ?? false) || (ipcHandle?.isRouterApplying() ?? false),
       load: (url) => {
         if (mainWindow && !mainWindow.isDestroyed()) void mainWindow.loadURL(url);
       },
@@ -520,6 +529,10 @@ function runApp(): void {
         focusWindow();
         void dialog.showMessageBox({ type: 'warning', title: 'QC App', message, buttons: ['OK'] });
       },
+      // Audit K13 (perbaikan final putaran whole-branch): SENGAJA TANPA `isRouterApplying()` di sini -- menukar
+      // token login tak menyentuh REST router sama sekali (apply memakai kredensial yang sudah DICACHE di
+      // `lastRouterSync`, `ipc.ts`, bukan dibaca ulang dari bundel/sesi saat apply berjalan). Satu-satunya
+      // langkah lanjutan yang menyela render (`openCountryLock()` -> `gate.load()`) sudah dijaga `reload-gate`.
       isBusy: () => ipcHandle?.isInjecting() ?? false,
       onChange: (status) => emitAuth(status),
       openCountryLock: () => gate.load(`${APP_ORIGIN}/country-lock`),
@@ -531,7 +544,15 @@ function runApp(): void {
     const clStore = createBundleStore(join(userData, 'countrylock'));
     const clBundles = createBundleSession({
       store: clStore,
-      isBusy: () => (ipcHandle?.isInjecting() ?? false) || multiHost.isRunning(),
+      // Audit K13 (perbaikan final putaran whole-branch): GUARD -- "promosi bundel Country Lock" disebut
+      // eksplisit di keputusan K13 (spek §8) sebagai titik yang harus ikut tertahan: promosi menukar bundel
+      // `active` (host/username/password/routerDesired/NAT/network) yang `routerSyncOptions()` baca BERIKUTNYA,
+      // sehingga apply yang sedang berjalan dan percobaan apply/baca-diff SELANJUTNYA tak boleh menyilang bundel
+      // yang berbeda tanpa sepengetahuan operator.
+      isBusy: () =>
+        (ipcHandle?.isInjecting() ?? false) ||
+        multiHost.isRunning() ||
+        (ipcHandle?.isRouterApplying() ?? false),
       // Promosi, pemulihan, dan temuan rusak diteruskan ke renderer lewat status sinkron.
       onChange: (change) => clSync.sessionChanged(change),
     });
@@ -795,8 +816,10 @@ function runApp(): void {
       },
       ui: {
         reload: async () => {
-          // Tidak berbuat apa-apa saat inject berjalan: memuat ulang akan memutus tampilan sesi.
-          if (ipcHandle?.isInjecting()) return;
+          // Tidak berbuat apa-apa saat inject ATAU apply router (K13, perbaikan final putaran whole-branch, nama
+          // eksplisit "ui.reload" pada keputusan): memuat ulang akan memutus tampilan sesi (dan membuang dialog
+          // "Terapkan konfigurasi router" bila sedang terbuka) persis seperti saat inject berjalan.
+          if (ipcHandle?.isInjecting() || ipcHandle?.isRouterApplying()) return;
           bundles.applyReady();
           mainWindow?.webContents.reloadIgnoringCache();
         },
@@ -825,6 +848,17 @@ function runApp(): void {
       onInjectIdle: () => {
         router?.injectionChanged();
         deviceWeb?.refreshBlocked();
+        promoteIdleBundle();
+        gate.notifyIdle();
+      },
+      // Perbaikan final putaran whole-branch: `routerSyncBackupAndApply` selesai (sukses/gagal/melempar) juga
+      // melepas hal-hal yang DIGERBANGI `isRouterApplying()` di tempat lain pada berkas ini -- deep-link
+      // `qc://`/handoff yang tiba SELAMA apply berjalan ditahan `reload-gate` (K13) dan HANYA `gate.notifyIdle()`
+      // yang melepasnya, dan promosi bundel yang ditahan `createBundleSession.isBusy` dilepas `promoteIdleBundle()`.
+      // SENGAJA TANPA panggilan `router?.injectionChanged` ATAU penampil-web-perangkat (beda dari `onInjectIdle`
+      // di atas): keduanya hanya bereaksi pada status inject/Multi (spek 5.2), yang TIDAK ikut `isRouterApplying`
+      // -- memanggilnya di sini murni tak berbuat apa-apa.
+      onRouterApplyIdle: () => {
         promoteIdleBundle();
         gate.notifyIdle();
       },
@@ -1071,7 +1105,16 @@ function runApp(): void {
         arch: process.arch === 'arm64' ? 'arm64' : 'x64',
         fetchImpl: net.fetch as typeof fetch,
         dialog: { showMessageBox: (options) => dialog.showMessageBox(options) },
-        isBusy: () => ipcHandle?.isInjecting() ?? false,
+        // Audit K13 (perbaikan final putaran whole-branch, nama eksplisit "restart auto-updater" pada
+        // keputusan): GUARD -- tanpa ini auto-updater dapat memicu restart aplikasi SENDIRI (tanpa operator
+        // memilih) di tengah `backupAndApply` menulis ke router nyata. `busyMessage` membedakan tekstual sebab
+        // apply dari sebab inject biasa supaya operator tak salah paham.
+        isBusy: () =>
+          (ipcHandle?.isInjecting() ?? false) || (ipcHandle?.isRouterApplying() ?? false),
+        busyMessage: () =>
+          ipcHandle?.isRouterApplying()
+            ? 'Penerapan konfigurasi router sedang berjalan, tunggu selesai dulu'
+            : 'Inject sedang berjalan, tunggu selesai dulu',
         log: (message) => console.log(`[pembaruan] ${message}`),
       })
         .then((controller) => {

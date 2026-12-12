@@ -312,13 +312,21 @@ describe('applyStep: sub-operasi pool (K4)', () => {
         'lease-time': '1m',
         'address-pool': 'cl-dhcp1-pool',
       },
-      pool: { name: 'cl-dhcp1-pool', ranges: '10.0.0.10-10.0.0.20' },
+      // `pool.expectedActual` WAJIB diisi di sini sejak perbaikan final #2a (K-final, whole-branch): pool ini
+      // DIPAKAI ULANG (sudah ada di fixture router), bukan disintesis baru -- tanpa `expectedActual`, `writePool`
+      // kini menganggap SETIAP pool yang ditemukan tapi tak dibawa `expectedActual` sebagai drift (pool baru yang
+      // ternyata sudah ada) dan menolak "changed-since-review" TANPA PATCH, bahkan saat rentangnya sudah sama.
+      pool: {
+        name: 'cl-dhcp1-pool',
+        ranges: '10.0.0.10-10.0.0.20',
+        expectedActual: { ranges: '10.0.0.10-10.0.0.20' },
+      },
     };
     const result = await applyStep(optsFor(server), step);
     expect(result).toEqual({ ok: true });
     expect(methods(server)).toEqual([
       'GET /rest/ip/dhcp-server/*4', // K7 pre-write check pada objek dhcpServer utama
-      'GET /rest/ip/pool', // cari pool -- ADA, rentang sudah sama
+      'GET /rest/ip/pool', // cari pool -- ADA, rentang sudah sama dengan expectedActual DAN desired
       'PATCH /rest/ip/dhcp-server/*4', // langsung payload dhcpServer, TANPA PATCH/PUT pool
     ]);
     expect(server.records(PATH_POOLS)).toEqual([
@@ -353,7 +361,13 @@ describe('applyStep: sub-operasi pool (K4)', () => {
         'lease-time': '1m',
         'address-pool': 'cl-dhcp1-pool',
       },
-      pool: { name: 'cl-dhcp1-pool', ranges: '10.0.0.30-10.0.0.40' },
+      // `pool.expectedActual` WAJIB diisi (lihat komentar pada tes sebelumnya) -- pool ini DIPAKAI ULANG, rentang
+      // AKTUALnya (sebelum diubah) = '10.0.0.10-10.0.0.20', sama dengan fixture di atas.
+      pool: {
+        name: 'cl-dhcp1-pool',
+        ranges: '10.0.0.30-10.0.0.40',
+        expectedActual: { ranges: '10.0.0.10-10.0.0.20' },
+      },
     };
     const result = await applyStep(optsFor(server), step);
     expect(result).toEqual({ ok: true });
@@ -496,6 +510,43 @@ describe('applyStep: sub-operasi pool (K4)', () => {
       { '.id': '*9', name: 'cl-dhcp1-pool', ranges: '10.0.0.30-10.0.0.40' },
     ]);
   });
+
+  test('dhcpServer op:add ber-pool BARU (expectedActual TAK ADA): pool itu TERNYATA sudah ada di router (drift sejak diff dihitung) -> gagal "changed-since-review" TANPA PATCH/PUT ke pool maupun ke dhcpServer (perbaikan final #2a, K-final: menutup celah yang K11 belum tutup sepenuhnya untuk pool BARU)', async () => {
+    const server = await start(undefined, {
+      // Pool ini lahir ANTARA diff dihitung dan apply ini dijalankan (mis. operator lain memakai WinBox
+      // bersamaan, atau operator ini sendiri mengulang "Coba lagi" setelah percobaan sebelumnya SETENGAH
+      // berhasil) -- `step.pool` di bawah TAK membawa `expectedActual` karena saat diff dihitung pool ini
+      // seharusnya TAK ADA sama sekali (disintesis baru untuk dhcpServer yang juga belum ada).
+      pools: [{ '.id': '*9', name: 'cl-dhcp1-pool', ranges: '10.0.0.50-10.0.0.60' }],
+    });
+    const step: ApplyStep = {
+      op: 'add',
+      type: 'dhcpServer',
+      key: 'dhcp1',
+      payload: {
+        name: 'dhcp1',
+        interface: 'bridge1',
+        'lease-time': '1m',
+        'address-pool': 'cl-dhcp1-pool',
+      },
+      pool: { name: 'cl-dhcp1-pool', ranges: '10.0.0.10-10.0.0.20' },
+    };
+    const result = await applyStep(optsFor(server), step);
+    expect(result).toEqual({
+      ok: false,
+      outcome: 'bad-response',
+      atStep: step,
+      reason: 'changed-since-review',
+    });
+    // HANYA GET ke `/ip/pool` (pencarian nama) -- TANPA PUT/PATCH ke pool ATAU ke dhcpServer sama sekali, sama
+    // persis dengan pola K11 untuk pool yang DIPAKAI ULANG (perilaku LAMA di sini: diam-diam PATCH pool yang
+    // "kebetulan" ditemukan, seolah itu memang pool yang disintesis rencana ini).
+    expect(methods(server)).toEqual(['GET /rest/ip/pool']);
+    expect(server.records(PATH_POOLS)).toEqual([
+      { '.id': '*9', name: 'cl-dhcp1-pool', ranges: '10.0.0.50-10.0.0.60' },
+    ]);
+    expect(server.records(PATH_DHCP_SERVERS)).toEqual([]);
+  });
 });
 
 describe('applyStep: pengecekan pool yatim (K8)', () => {
@@ -573,6 +624,14 @@ describe('applyPlan: eksekusi berurutan dan progres', () => {
     expect(result.completed).toEqual([plan[0]]);
     expect(result.failedAt).toBe(plan[1]);
     expect(result.remaining).toEqual([plan[2]]);
+    // Perbaikan final #1 (K-final): `failure` membawa `outcome`/`routerDetail` dari kegagalan NYATA (status 500
+    // tak terduga -> `outcomeForStatus` 'unavailable', badan `{message:'Internal Server Error'}` -> `routerDetail`
+    // dari `errorDetail`), bukan DIBUANG begitu saja seperti sebelumnya -- operator kini tahu KENAPA, bukan cuma
+    // "1 gagal". Tanpa `reason` (bukan kegagalan dari pengecekan `applyStep` sendiri).
+    expect(result.failure).toEqual({
+      outcome: 'unavailable',
+      routerDetail: 'Internal Server Error',
+    });
     // Berurutan, BUKAN paralel: langkah 3 (br3) tak pernah dicoba -- hanya 2 PUT dikirim.
     expect(methods(server)).toEqual(['PUT /rest/interface/bridge', 'PUT /rest/interface/bridge']);
 
@@ -601,6 +660,41 @@ describe('applyPlan: eksekusi berurutan dan progres', () => {
     ];
     const result = await applyPlan(optsFor(server), plan, () => undefined);
     expect(result).toEqual({ completed: plan, failedAt: null, remaining: [] });
+    // `failure` TAK ADA sama sekali (bukan `undefined` eksplisit) saat seluruh rencana sukses.
+    expect('failure' in result).toBe(false);
+  });
+
+  // Perbaikan final #1 (K-final): dua penyebab kegagalan yang BERBEDA (satu `reason` kode tetap dari
+  // pengecekan `applyStep` sendiri K7, satu status tak terduga dari router) harus SAMA-SAMA sampai ke
+  // `result.failure` dengan bentuk yang DAPAT DIBEDAKAN -- sebelumnya KEDUANYA dibuang sama rata di sini,
+  // sehingga dialog tak dapat menampilkan teks berbeda untuk sebab yang berbeda (lihat tes dialog web untuk
+  // pembuktian "sampai ke render Selesai dengan teks berbeda").
+  test('failure.reason "changed-since-review" (K7) ikut sampai ke hasil applyPlan, berbeda bentuk dari kegagalan status tak terduga', async () => {
+    const server = await start(undefined, {
+      bridges: [{ '.id': '*1', name: 'bridge1', disabled: false }],
+    });
+    const plan: ApplyStep[] = [
+      {
+        op: 'update',
+        type: 'bridge',
+        key: 'bridge1',
+        actualId: '*1',
+        payload: { disabled: 'true' },
+        // `expectedActual` SENGAJA tak cocok dengan keadaan nyata di atas -- K7 menolak "changed-since-review"
+        // SEBELUM mencoba PATCH sama sekali.
+        expectedActual: { name: 'bridge1', disabled: 'true' },
+      },
+    ];
+    const result = await applyPlan(optsFor(server), plan, () => undefined);
+    expect(result.failedAt).toBe(plan[0]);
+    expect(result.failure).toEqual({ outcome: 'bad-response', reason: 'changed-since-review' });
+    // Beda bentuk persis dari tes "status 500" di atas (`{outcome:'unavailable', routerDetail: '...'}`): salah
+    // satu bawa `reason` tanpa `routerDetail`, yang lain bawa `routerDetail` tanpa `reason` -- tak pernah tercampur.
+    expect(result.failure).not.toEqual({
+      outcome: 'unavailable',
+      routerDetail: 'Internal Server Error',
+    });
+    expect(methods(server)).toEqual(['GET /rest/interface/bridge/*1']);
   });
 });
 
