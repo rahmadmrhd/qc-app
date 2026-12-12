@@ -817,7 +817,7 @@ describe('gerbang inject router (G4, langkah 4, Task 4)', () => {
     expect(screen.queryByRole('button', { name: 'Buka sinkron router' })).toBeNull();
   });
 
-  test('mode Multi, router out-of-sync, draft kosong (tanpa blokir draft): bar status Multi menampilkan pesan G4 yang SAMA dengan mode Tunggal', async () => {
+  test('mode Multi, router out-of-sync, draft kosong (tanpa blokir draft): pesan G4 didorong lewat setBlocked (mesin Multi, bukan hanya tampilan non-berjalan) DAN tampil di bar status, sama dengan mode Tunggal', async () => {
     const { bridge } = setup();
     await screen.findByRole('combobox', { name: 'Merk' });
 
@@ -829,6 +829,19 @@ describe('gerbang inject router (G4, langkah 4, Task 4)', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Multi' }));
     await screen.findByText('Konfigurasi batch');
 
+    // Bukti UTAMA: pesan G4 sungguh didorong ke mesin Multi lewat `setBlocked` (`useMulti`'s `extraBlocker`),
+    // bukan hanya kebetulan tampil lewat jalur tampilan `MultiPanel` saat belum berjalan (`heldReason = running
+    // ? snapshot.blockedReason : injectBlocker` -- yang terakhir itu nilai MODE TUNGGAL dari `useCountryLock`,
+    // BUKAN bukti wiring `useMulti`). Pola sama dengan `use-multi.test.tsx`.
+    const setBlockedCalls = bridge.multiCalls.filter((call) => call.name === 'setBlocked');
+    await waitFor(() =>
+      expect(setBlockedCalls.at(-1)?.args[0]).toBe(
+        'Router belum sinkron dengan konfigurasi terbaru',
+      ),
+    );
+
+    // Bukti SEKUNDER: pesan yang sama tampil di bar status Multi (tampilan pengguna), identik tekstual dengan
+    // mode Tunggal (G4 dari `routerSyncBlockerOf` yang SAMA).
     await waitFor(() =>
       expect(screen.getByText(/Inject ditahan:/)).toHaveTextContent(
         'Inject ditahan: Router belum sinkron dengan konfigurasi terbaru',
@@ -1609,7 +1622,13 @@ describe('Country Lock dikunci selama jaringan komputer belum sesuai', () => {
       expected: null,
       verdict: { ...bridge.networkState.verdict, kind: 'no-bundle' },
     });
-    bridge.emitRouter({ verdict: { kind: 'no-bundle', message: 'Belum ada bundel aktif' } });
+    // `router: null` mencocokkan invarian produksi (`service.ts`: verdict `no-bundle` SELALU berpasangan dengan
+    // `router: null`, lihat `service.test.ts` 'tanpa bundel = no-bundle') -- bukan cuma mengandalkan `marker`
+    // bawaan fixture `'none'` yang dinaikkan `renderPage` jadi `'in-sync'` (gerbang G4, Task 4, langkah 4).
+    bridge.emitRouter({
+      verdict: { kind: 'no-bundle', message: 'Belum ada bundel aktif' },
+      router: null,
+    });
     await readyToInject(bridge);
     expect(screen.queryByRole('button', { name: 'Periksa lagi' })).toBeNull();
     await waitFor(() => expect(injectButton()).toBeEnabled());
