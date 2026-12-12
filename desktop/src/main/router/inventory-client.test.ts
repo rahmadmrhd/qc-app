@@ -52,7 +52,9 @@ test('membaca 6 jenis objek dan memetakannya ke RouterInventory', async () => {
       { id: '*2', address: '192.168.88.2/24', bridge: 'bridge1', disabled: false, dynamic: false },
     ],
     pools: [{ id: '*3', name: 'pool-all', ranges: '192.168.88.10-192.168.88.254' }],
-    dhcpServers: [{ id: '*4', name: 'dhcp1', bridge: 'bridge1', pool: 'pool-all', leaseTime: '1m' }],
+    dhcpServers: [
+      { id: '*4', name: 'dhcp1', bridge: 'bridge1', pool: 'pool-all', leaseTime: '1m' },
+    ],
     dhcpNetworks: [{ id: '*5', network: '192.168.88.0/24', gateway: '192.168.88.2' }],
     // chain 'forward' DIBUANG (bukan srcnat/dstnat): hanya 1 entri, bukan 2. `disabled` absen di fixture -> false.
     nat: [
