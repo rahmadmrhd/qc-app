@@ -22,7 +22,8 @@ import type { MultiSnapshot } from './multi/snapshot';
 import type { InjectedEvent } from './multi/types';
 import type { NetworkApplyRequest, NetworkApplyResponse, NetworkStatus } from './network/types';
 import type { AddResult, PendingEntry } from './pending';
-import type { ApplyObjectType, ApplyStep } from './router/apply-plan';
+import type { ApplyObjectType, ApplyPlanResult, ApplyStep } from './router/apply-plan';
+import { POOL_NAME_MAX } from './router/apply-plan';
 import type { RouterDiff } from './router/reconcile';
 import type { RouterInventory, RouterProbeOutcome, RouterStatus } from './router/types';
 import type { Brand } from './script-template';
@@ -80,8 +81,16 @@ export type {
   NetworkFix,
   NetworkStatus,
 } from './network/types';
-/** Terapkan selisih router jump, langkah 3 (jembatan v18): hasil `buildApplyPlan` (`@countrylock/router`, murni). */
-export type { ApplyObjectType, ApplyStep } from './router/apply-plan';
+/** Terapkan selisih router jump, langkah 3 (jembatan v18): hasil `buildApplyPlan` (`@countrylock/router`, murni).
+ *  `ApplyFailure`/`ApplyFailureReason`/`ApplyPlanResult` (perbaikan final: alasan kegagalan `applyPlan` ikut
+ *  sampai ke dialog, bukan dibuang di `IpcDeps.routerSync.applyPlan`). */
+export type {
+  ApplyFailure,
+  ApplyFailureReason,
+  ApplyObjectType,
+  ApplyPlanResult,
+  ApplyStep,
+} from './router/apply-plan';
 export type { RouterDiff } from './router/reconcile';
 export type {
   MarkerState,
@@ -306,7 +315,10 @@ export interface QcBridge {
    * menyetujui. `backupAndApply` mencadangkan keadaan aktual + selisih dari `readDiff` TERAKHIR (bukan dari
    * `steps`) ke berkas lokal, lalu menjalankan `steps` satu per satu lewat REST, berhenti pada kegagalan pertama;
    * ditolak bila belum ada `readDiff` sebelumnya di sesi dialog ini. Sandi router tidak pernah melewati jembatan
-   * ini (proses utama membacanya dari bundel aktif, sama seperti `router.status`/`router.check`).
+   * ini (proses utama membacanya dari bundel aktif, sama seperti `router.status`/`router.check`). AMANDEMEN v18
+   * (perbaikan final, tanpa menaikkan versi jembatan -- v18 belum pernah rilis): `failedAt` kini didampingi
+   * `failure?` (`ApplyPlanResult`) yang membawa alasan gagalnya langkah itu (`outcome`/`reason`/`routerDetail`),
+   * supaya dialog Selesai dapat membedakan "berubah sejak ditinjau", penolakan router, dan kegagalan jaringan.
    */
   routerSync: {
     readDiff(): Promise<
@@ -318,13 +330,12 @@ export interface QcBridge {
         }
       | { ok: false; outcome: RouterProbeOutcome }
     >;
-    backupAndApply(steps: ApplyStep[]): Promise<{
-      completed: ApplyStep[];
-      failedAt: ApplyStep | null;
-      remaining: ApplyStep[];
-      /** Jalur lokal berkas cadangan JSON (Task 5) yang ditulis SEBELUM `steps` dijalankan. */
-      backupPath: string;
-    }>;
+    backupAndApply(steps: ApplyStep[]): Promise<
+      ApplyPlanResult & {
+        /** Jalur lokal berkas cadangan JSON (Task 5) yang ditulis SEBELUM `steps` dijalankan. */
+        backupPath: string;
+      }
+    >;
     onProgress(listener: (done: ApplyStep[], remaining: ApplyStep[]) => void): () => void;
   };
   /**
@@ -689,7 +700,9 @@ const ApplyActualIdSchema = z
   .regex(/^\*[0-9A-Za-z]+$/, 'Id RouterOS tidak valid');
 
 const ApplyPoolSchema = z.strictObject({
-  name: plain(100),
+  // `POOL_NAME_MAX` (`./router/apply-plan`) adalah SATU-SATUNYA sumber batas ini -- `resolvePoolName` (K15)
+  // memangkas nama sintesisnya sendiri ke angka yang sama, jadi kedua sisi tak diam-diam menyimpang.
+  name: plain(POOL_NAME_MAX),
   ranges: plain(512, 0),
   expectedActual: z.strictObject({ ranges: plain(512, 0) }).optional(),
 });

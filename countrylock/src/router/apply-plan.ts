@@ -3,7 +3,12 @@
 // utama desktop). Murni, tanpa I/O -- tak pernah memanggil REST sendiri.
 
 import type { DhcpServerDiffFields, DiffItem, DiffItemKind, RouterDiff } from './reconcile';
-import type { RouterInventory } from './types';
+import type { RouterInventory, RouterProbeOutcome } from './types';
+
+/** Panjang maksimum nama pool RouterOS (sama dengan `ApplyPoolSchema.name` di `bridge-contract.ts`, `plain(100)`
+ *  -- diekspor di sini, satu-satunya sumber, supaya kedua sisi tak diam-diam menyimpang; `bridge-contract.ts`
+ *  mengimpornya dari sini, bukan mengetik ulang angkanya). */
+export const POOL_NAME_MAX = 100;
 
 export type ApplyOp = 'add' | 'update' | 'remove';
 /** `'pool'` HANYA dipakai untuk `op: 'remove'` pada pool yatim (K8) -- `add`/`update` pool SELALU lewat
@@ -45,6 +50,44 @@ export interface BuildApplyPlanResult {
   /** Langkah yang SENGAJA dikeluarkan dari `steps` karena menyentuh alamat/bridge yang sedang dipakai koneksi
    *  REST aplikasi sendiri (K5c) -- operator tetap melihatnya, tapi tak dieksekusi otomatis. */
   blockedBySelfConnection: Array<{ type: ApplyObjectType; key: string }>;
+}
+
+/**
+ * Kode kegagalan INTERNAL tetap dari `applyStep` (`desktop/src/main/router/apply-client.ts`) -- hanya terisi
+ * bila kegagalan berasal dari pengecekan `applyStep` SENDIRI (K7/K8/K11, dan K-final #2a untuk pool baru yang
+ * ternyata sudah ada), SEBELUM mencoba PATCH/PUT/DELETE apa pun -- BUKAN teks bebas dari badan jawaban router
+ * (itu `ApplyFailure.routerDetail`, field terpisah; tak pernah dicampur ke sini). Dipisah dari `routerDetail`
+ * supaya pemetaan ke teks UI (Indonesia) dapat membedakan kode tetap yang AMAN diterjemahkan dari teks mentah
+ * router yang TAK TEPERCAYA dan tak boleh "diterjemahkan" begitu saja.
+ */
+export type ApplyFailureReason =
+  | 'changed-since-review'
+  | 'pool-in-use'
+  | 'pool-check-failed'
+  | 'pool-ranges-missing'
+  | 'pool-id-invalid';
+
+/**
+ * Info kegagalan satu `ApplyStep` (perbaikan final: alasan kegagalan hilang antara Task 4 dan Task 6/7) --
+ * `outcome` SELALU terisi (kelas galat tingkat tinggi, sama dengan `RouterProbeOutcome`); `reason` HANYA terisi
+ * untuk kegagalan dari logika `applyStep` sendiri (lihat `ApplyFailureReason`); `routerDetail` HANYA terisi
+ * untuk status HTTP tak terduga yang router SUNGGUH kembalikan (`failUnexpectedStatus` di `apply-client.ts`) --
+ * teks mentah TAK TEPERCAYA, wajib dibersihkan (karakter kontrol/pengatur arah dibuang, panjang dibatasi)
+ * sebelum dirender di UI mana pun.
+ */
+export interface ApplyFailure {
+  outcome: RouterProbeOutcome;
+  reason?: ApplyFailureReason;
+  routerDetail?: string;
+}
+
+/** Hasil `applyPlan` (`apply-client.ts`, langkah eksekusi): `failure` membawa rincian kegagalan `failedAt`
+ *  (lihat `ApplyFailure`) -- `undefined` bila `failedAt === null` (seluruh rencana sukses). */
+export interface ApplyPlanResult {
+  completed: ApplyStep[];
+  failedAt: ApplyStep | null;
+  remaining: ApplyStep[];
+  failure?: ApplyFailure;
 }
 
 /** Pemetaan `DiffItemKind` -> `ApplyOp` (K5): `extra-discard` dan `extra-unknown` KEDUANYA jadi `remove`, tanpa
@@ -193,20 +236,48 @@ function sanitizeForRouterOs(name: string): string {
  * (DHCP Server sudah ada di router DAN poolnya sudah dikenali `diffDhcpServers`/`actualDhcpServerFields`),
  * sintesis nama baru RouterOS-safe bila belum (DHCP Server belum ada SAMA SEKALI, `actualValue === null`, atau
  * poolnya tak teresolusi, `poolName === null`, mis. nilai mentah "static-only" atau pool yang sudah dihapus).
- * Hindari tabrakan dengan nama pool yang SUDAH ADA di `actual.pools` (menambah akhiran `-2`, `-3`, ... bila perlu).
+ *
+ * Hindari tabrakan dengan nama pool yang SUDAH ADA di `actual.pools` MAUPUN yang sudah DIPILIH langkah
+ * SEBELUMNYA dalam pemanggilan `buildApplyPlan` yang SAMA (K15): `reservedNames` adalah himpunan LOKAL milik
+ * satu pemanggilan `buildApplyPlan` (dibuat kosong di sana, diisi tiap kali fungsi ini dipanggil -- BUKAN state
+ * global/antar-panggilan), supaya dua `ApplyStep` yang nama sintesisnya bertabrakan setelah sanitasi (mis. dua
+ * jenis DHCP Server `a.b` dan `a_b`, keduanya jadi `cl-a-b-pool`) tidak diam-diam saling timpa rentang pool.
+ * Tabrakan menambah akhiran `-2`, `-3`, ... pada BAGIAN DASAR nama, DIPANGKAS SEBELUM akhiran ditambah supaya
+ * nama akhir tetap di bawah `POOL_NAME_MAX` karakter (batas skema `ApplyPoolSchema.name`, `bridge-contract.ts`)
+ * -- bukan menambah akhiran ke nama yang sudah di batas, yang hanya memindahkan kegagalan ke penolakan skema
+ * yang lebih tak jelas bagi operator.
  */
 function resolvePoolName(
   actualValue: DhcpServerDiffFields | null,
   key: string,
   actual: RouterInventory,
+  reservedNames: Set<string>,
 ): string {
-  if (actualValue !== null && actualValue.poolName !== null) return actualValue.poolName;
+  if (actualValue !== null && actualValue.poolName !== null) {
+    // Pool DIPAKAI ULANG: namanya bukan hasil keputusan di sini, tapi tetap ditandai reserved -- langkah
+    // SINTESIS lain dalam rencana yang sama tak boleh kebetulan menyintesis nama yang sama (gagal tertutup).
+    reservedNames.add(actualValue.poolName);
+    return actualValue.poolName;
+  }
   const base = `cl-${sanitizeForRouterOs(key)}-pool`;
-  const existing = new Set(actual.pools.map((pool) => pool.name));
-  if (!existing.has(base)) return base;
+  const taken = (name: string): boolean =>
+    reservedNames.has(name) || actual.pools.some((pool) => pool.name === name);
+  const clampedBase = base.length <= POOL_NAME_MAX ? base : base.slice(0, POOL_NAME_MAX);
+  if (!taken(clampedBase)) {
+    reservedNames.add(clampedBase);
+    return clampedBase;
+  }
   let suffix = 2;
-  while (existing.has(`${base}-${suffix}`)) suffix++;
-  return `${base}-${suffix}`;
+  for (;;) {
+    const suffixText = `-${suffix}`;
+    const trimmedBase = base.slice(0, Math.max(0, POOL_NAME_MAX - suffixText.length));
+    const candidate = `${trimmedBase}${suffixText}`;
+    if (!taken(candidate)) {
+      reservedNames.add(candidate);
+      return candidate;
+    }
+    suffix++;
+  }
 }
 
 function dhcpServerFields(value: DhcpServerDiffFields, poolName: string): Record<string, string> {
@@ -253,6 +324,7 @@ function buildDhcpServerStep(
   item: DiffItem<DhcpServerDiffFields>,
   op: ApplyOp,
   actual: RouterInventory,
+  reservedPoolNames: Set<string>,
 ): ApplyStep {
   if (op === 'remove') {
     // biome-ignore lint/style/noNonNullAssertion: kind extra-* selalu membawa `actual` non-null (kontrak DiffItem).
@@ -267,7 +339,7 @@ function buildDhcpServerStep(
       expectedActual,
     };
   }
-  const poolName = resolvePoolName(item.actual, item.key, actual);
+  const poolName = resolvePoolName(item.actual, item.key, actual, reservedPoolNames);
   // biome-ignore lint/style/noNonNullAssertion: kind missing/differs selalu membawa `desired` non-null (kontrak DiffItem).
   const desiredVal = item.desired!;
   const poolRangesActual = actualPoolRanges(item.actual, actual);
@@ -368,11 +440,15 @@ export function buildApplyPlan(
     bridgeSteps.push(buildFlatStep(item, op, 'bridge', bridgeFields));
   }
 
+  // K15: himpunan LOKAL milik SATU pemanggilan `buildApplyPlan` -- lihat dokumentasi `resolvePoolName`. Dibuat
+  // kosong di sini (bukan di luar/sebelum fungsi ini), jadi tiap pemanggilan `buildApplyPlan` mulai bersih,
+  // tanpa bocoran antar pemanggilan (mis. operator menghitung ulang diff setelah apply sebagian gagal, G5).
+  const reservedPoolNames = new Set<string>();
   const dhcpServerSteps: ApplyStep[] = [];
   for (const item of diff.dhcpServers) {
     const op = opFor(item.kind);
     if (op === null) continue;
-    dhcpServerSteps.push(buildDhcpServerStep(item, op, actual));
+    dhcpServerSteps.push(buildDhcpServerStep(item, op, actual, reservedPoolNames));
   }
 
   const dhcpNetworkSteps: ApplyStep[] = [];

@@ -1,9 +1,21 @@
 // Klien router hanya-baca (fase 5a): logika murni, tanpa I/O.
-export type { ApplyObjectType, ApplyOp, ApplyStep, BuildApplyPlanResult } from './apply-plan';
-export { buildApplyPlan } from './apply-plan';
+export type {
+  ApplyFailure,
+  ApplyFailureReason,
+  ApplyObjectType,
+  ApplyOp,
+  ApplyPlanResult,
+  ApplyStep,
+  BuildApplyPlanResult,
+} from './apply-plan';
+export { buildApplyPlan, POOL_NAME_MAX } from './apply-plan';
 export { MARKER_SCRIPT_NAME, markerState, parseMarker } from './marker';
 export type { MndpPacket } from './mndp';
-export { groupMndpDevices, parseMndp } from './mndp';
+// `sanitizeMndpText` bukan khusus MNDP secara fungsi (hanya namanya warisan dari modul asalnya): satu-satunya
+// pembersih teks-tak-tepercaya murni di `countrylock/` (buang kontrol/bidi/zero-width, potong 100 code point) --
+// dipakai ulang di sini oleh dialog "Terapkan konfigurasi router" untuk `ApplyFailure.routerDetail` (teks mentah
+// dari badan jawaban router), bukan ditulis ulang sebagai fungsi baru.
+export { groupMndpDevices, parseMndp, sanitizeMndpText } from './mndp';
 export type { DhcpServerDiffFields, DiffItem, DiffItemKind, RouterDiff } from './reconcile';
 export { diffRouter } from './reconcile';
 export type * from './types';

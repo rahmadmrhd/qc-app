@@ -103,8 +103,12 @@ export interface NetworkStatus {
 }
 
 /**
- * Hasil `network.apply()`: hasil pelaksana ditambah alasan layanan: tak perlu diperbaiki (`not-needed`), sedang sibuk
- * (`busy`), dan `stale` (yang dikonfirmasi operator tak sama dengan keadaan segar: tidak ada UAC, ulangi dari status baru).
+ * Hasil `network.apply()`: hasil pelaksana ditambah alasan layanan: tak perlu diperbaiki (`not-needed`), sedang
+ * sibuk (`busy`, panggilan ulang `NetworkService.apply()` SENDIRI selagi berjalan -- lihat `NetworkStatus.busy`),
+ * dan `stale` (yang dikonfirmasi operator tak sama dengan keadaan segar: tidak ada UAC, ulangi dari status baru).
+ * `router-applying` (K14, perbaikan final putaran whole-branch, TERPISAH dari `busy` di atas): ditolak `ipc.ts`
+ * SEBELUM memanggil `NetworkService.apply()` sama sekali, karena `routerSync*` (langkah 3) sedang menulis ke
+ * router -- ganti adapter di tengah itu dapat memutus koneksi REST aplikasi ke router.
  */
 export type NetworkApplyOutcome =
   | { ok: true }
@@ -119,7 +123,8 @@ export type NetworkApplyOutcome =
         | 'dhcp-not-restored'
         | 'not-needed'
         | 'busy'
-        | 'stale';
+        | 'stale'
+        | 'router-applying';
     };
 
 export interface NetworkApplyResponse {
