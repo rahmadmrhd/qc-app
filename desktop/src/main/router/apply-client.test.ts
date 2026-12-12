@@ -1138,6 +1138,32 @@ describe('writeMarker', () => {
     expect(methods(server)).toEqual([`GET ${PATH_SCRIPT}`]);
   });
 
+  // Perbaikan review (gagal-TERBUKA -> gagal-TERTUTUP, sama persis dengan `findPoolByName`): GET /rest/system/script
+  // dijawab status 200 TAPI badannya BUKAN larik -- sebelumnya diperlakukan diam-diam sebagai "daftar skrip
+  // kosong" (qc-state dianggap belum ada) lalu PUT baru dikirim, padahal qc-state MUNGKIN sudah ada (bentuk
+  // jawaban tak terduga, bukan bukti ia kosong) -- risikonya entri qc-state DUPLIKAT di router. Sekarang harus
+  // gagal TANPA PUT/PATCH apa pun, bentuk badan apa pun selain larik.
+  // `null` TIDAK disertakan: `cloneSeed` (`fake-router-rest.ts`) memakai `seed ?? []`, jadi seed `null` berarti
+  // "tanpa fixture" (default `[]`, larik kosong beneran) -- bukan cara menguji badan `null` sungguhan.
+  test.each([
+    ['objek', { oops: 'bukan larik' }],
+    ['string', 'bukan larik'],
+    ['angka', 7],
+  ] as const)(
+    'GET daftar skrip 200 tapi badan BUKAN larik (%s) -> ok:false, TANPA PUT/PATCH apa pun',
+    async (_label, scripts) => {
+      const server = await start(undefined, { scripts });
+      const result = await writeMarker(
+        optsFor(server),
+        { bundle: 1, routerHash: 'c3'.repeat(32), mode: 'single' },
+        () => '2026-12-12T03:45:00.000Z',
+      );
+      expect(result).toEqual({ ok: false, outcome: 'bad-response' });
+      // HANYA GET -- tak pernah menebak "kosong" lalu PUT, dan tak ada entri yang lahir.
+      expect(methods(server)).toEqual([`GET ${PATH_SCRIPT}`]);
+    },
+  );
+
   test('PUT (qc-state belum ada) gagal -> ok:false, outcome diteruskan', async () => {
     let calls = 0;
     const server = await start((path) => {

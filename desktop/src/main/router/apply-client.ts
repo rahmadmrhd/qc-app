@@ -581,14 +581,16 @@ export async function writeMarker(
     if (list.status !== 200) {
       return { ok: false, outcome: failUnexpectedStatus(list.status, list.json).outcome };
     }
+    // Gagal TERTUTUP (sama dengan `findPoolByName`): badan GET yang bukan larik bukan "daftar skrip kosong" --
+    // tak dapat dipastikan qc-state ADA atau TIDAK, jadi jangan menebak lalu PUT baru (yang dapat melahirkan
+    // entri qc-state DUPLIKAT bila ternyata sudah ada). Bentuk jawaban router tak dipercaya di sini juga.
+    if (!Array.isArray(list.json)) return { ok: false, outcome: 'bad-response' };
 
     let found: Record<string, unknown> | null = null;
-    if (Array.isArray(list.json)) {
-      for (const entry of list.json) {
-        if (isRecord(entry) && entry.name === MARKER_SCRIPT_NAME) {
-          found = entry;
-          break;
-        }
+    for (const entry of list.json) {
+      if (isRecord(entry) && entry.name === MARKER_SCRIPT_NAME) {
+        found = entry;
+        break;
       }
     }
 
