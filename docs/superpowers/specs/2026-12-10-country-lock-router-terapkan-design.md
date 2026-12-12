@@ -100,15 +100,42 @@ export function buildApplyPlan(diff: RouterDiff, actual: RouterInventory): Apply
 ### 5.2 Eksekusi (`desktop/src/main/router/apply-client.ts`, baru)
 
 ```ts
+// `ApplyFailureReason`/`ApplyFailure`/`ApplyPlanResult` (`@countrylock/router`, `apply-plan.ts`, murni):
+// perbaikan final putaran review whole-branch (alasan kegagalan hilang antara Task 4 dan Task 6/7, DIPERBAIKI
+// tanpa menaikkan jembatan v18 -- v18 belum pernah rilis). `reason` HANYA terisi untuk kegagalan dari
+// pengecekan `applyStep` sendiri (K7/K8/K11/K-final #2a); `routerDetail` HANYA untuk status HTTP tak terduga
+// yang router SUNGGUH kembalikan (`failUnexpectedStatus`) -- teks mentah TAK TEPERCAYA, dibersihkan sebelum
+// dirender (dialog memakai `sanitizeMndpText`, pola pembersih yang sudah ada, bukan fungsi baru).
+export type ApplyFailureReason =
+  | 'changed-since-review'
+  | 'pool-in-use'
+  | 'pool-check-failed'
+  | 'pool-ranges-missing'
+  | 'pool-id-invalid';
+
+export interface ApplyFailure {
+  outcome: RouterProbeOutcome;
+  reason?: ApplyFailureReason;
+  routerDetail?: string;
+}
+
+export interface ApplyPlanResult {
+  completed: ApplyStep[];
+  failedAt: ApplyStep | null;
+  remaining: ApplyStep[];
+  /** Rincian kegagalan `failedAt` -- `undefined` bila `failedAt === null`. */
+  failure?: ApplyFailure;
+}
+
 export async function applyStep(options: ProbeRouterOptions, step: ApplyStep): Promise<
-  { ok: true } | { ok: false; outcome: Outcome; atStep: ApplyStep }
+  { ok: true } | ({ ok: false } & ApplyFailure & { atStep: ApplyStep })
 >;
 
 export async function applyPlan(
   options: ProbeRouterOptions,
   plan: ApplyStep[],
   onProgress: (done: ApplyStep[], remaining: ApplyStep[]) => void,
-): Promise<{ completed: ApplyStep[]; failedAt: ApplyStep | null; remaining: ApplyStep[] }>;
+): Promise<ApplyPlanResult>;
 ```
 
 - `applyStep`: `op: 'add'` → `PUT /rest/<jalur-koleksi>` (badan = `payload`, TANPA `actualId`). `op: 'update'` → `PATCH /rest/<jalur-koleksi>/<actualId>` (badan = `payload`, hanya field yang beda). `op: 'remove'` → `DELETE /rest/<jalur-koleksi>/<actualId>`. Bentuk ini diverifikasi terhadap dokumentasi resmi MikroTik 2026-12-11 (§5.2a) tapi BELUM diverifikasi di router nyata — risiko terbesar paket kerja ini, uji di router UJI dulu.
@@ -178,6 +205,7 @@ K12. **`routerSyncBackupAndApply`/`routerSyncReadDiff` dan inject (tunggal/Multi
 K13. **`routerApplyInFlight` (K12) JUGA diperiksa oleh gerbang "sibuk" lain yang sudah ada di `index.ts` (restart auto-updater, muat ulang UI/`ui.reload`, promosi bundel Country Lock), tidak hanya oleh `injectRun`/`multiStart`/`routerSyncReadDiff`.** Disetujui pemilik produk 2026-12-12 (konfirmasi via AskUserQuestion, memilih opsi rekomendasi builder "Perluas penjagaan"), ditemukan saat review akhir branch langkah 3: tanpa ini, auto-updater dapat memicu restart aplikasi SENDIRI (tanpa operator memilih) di tengah `backupAndApply` menulis ke router nyata, berbeda dari risiko yang sudah diterima §G5 ("operator menutup aplikasi di tengah apply dapat dipulihkan") karena §G5 membahas penutupan yang DIPILIH operator, bukan yang dipicu otomatis aplikasi sendiri tanpa sepengetahuannya. Realisasi: predikat baru `isRouterApplying` (TERPISAH dari `isInjectBusy()`, yang TIDAK diubah) dibaca di SETIAP titik `index.ts` yang memeriksa `IpcHandle.isInjecting()` untuk keputusan "aman menyela sekarang" (restart auto-updater, `ui.reload`, promosi bundel) — tiap titik diaudit satu per satu (bukan `||` membabi buta ke semua pemakai `isInjecting()`, karena sebagian pemakai [mis. UI status murni tampilan] tak punya konsekuensi menyela yang sama). Pesan "sibuk" untuk sebab apply (beda dari sebab inject) memakai teks tersendiri agar operator tak bingung dikira ada inject berjalan.
 
 K14. **`routerSync` dan ganti adapter jaringan komputer (`network.apply`, subsistem Multi, TAK TERKAIT K12/K13) saling mengecualikan.** Disetujui pemilik produk 2026-12-12 (konfirmasi via AskUserQuestion, memilih "Perbaiki saling-kecuali jaringan sekarang" alih-alih menunda), ditemukan saat review akhir branch langkah 3: tanpa ini, mengganti adapter jaringan SELAMA `backupAndApply` berjalan dapat memutus koneksi REST aplikasi ke router di tengah rencana (kegagalan tak terduga, bukan kegagalan langkah yang jelas sebabnya). Realisasi: `isRouterApplying` (K13) JUGA diperiksa pada titik mulai `network.apply` di `index.ts`, menolak dengan pesan jelas selama apply berjalan (pola sama dengan gerbang K12/K13 lain: tolak di awal, jangan menyela di tengah).
+    **Catatan realisasi arah kedua (perbaikan final putaran whole-branch, 2026-12-12).** Judul keputusan ini sendiri memakai kata "SALING" (mutual, dua arah) — tapi realisasi yang disetujui di atas HANYA menutup satu arah (apply jaringan ditolak selama router-apply berjalan). Arah sebaliknya (router-apply BARU ditolak selama `network.apply` sedang berjalan, yang dapat menahan prompt UAC Windows lama) belum tertutup. Ini PERSIS pola yang sama dengan K12 (judul "DUA ARAH", putaran pertama hanya menutup satu arah, dibuka kembali builder TANPA konfirmasi pemilik karena "perluasan LANGSUNG dari aturan yang sudah ada... bukan kebijakan baru") — builder menutup arah kedua dengan alasan dan presedan yang sama: `routerSyncBusy()` (`ipc.ts`) kini JUGA memeriksa `deps.network.status().busy` (self-reentrancy `NetworkService.apply()` yang sudah ada, bukan state baru), dengan pesan "sibuk" tersendiri (beda dari sebab inject MAUPUN sebab router-apply) supaya operator tak salah paham sebabnya.
 
 K15. **Dua `ApplyStep` dalam SATU rencana yang nama pool sintesisnya (K4) bertabrakan setelah sanitasi (mis. tipe DHCP Server `a.b` dan `a_b`, keduanya jadi `cl-a-b-pool`) tidak boleh diam-diam saling timpa rentang pool.** Disetujui pemilik produk 2026-12-12 (konfirmasi via AskUserQuestion, memilih "Perbaiki pool berbagi sekarang"), ditemukan saat review akhir branch langkah 3: `resolvePoolName` (K4) hanya menghindari nama yang SUDAH ada di `actual.pools` (router), tidak menghindari nama yang sudah DIPILIH langkah lain dalam rencana YANG SAMA; akibatnya langkah kedua menimpa rentang pool langkah pertama secara diam-diam tanpa galat, dan kedua DHCP Server berakhir menunjuk satu pool yang sama. Realisasi: `resolvePoolName` melacak nama yang sudah dipakai langkah-langkah SEBELUMNYA dalam pemanggilan `buildApplyPlan` yang sama (bukan hanya `actual.pools`), menambah sufiks pembeda bila bertabrakan, dan sufiks itu dipangkas agar nama akhir tetap di bawah batas 100 karakter skema (`RouterSyncPlanSchema`) — bukan menambah sufiks ke nama yang sudah di batas, yang hanya memindahkan kegagalan ke penolakan skema yang lebih tak jelas.
 
