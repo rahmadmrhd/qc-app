@@ -1928,6 +1928,12 @@ describe('Minor #5 (tambahan controller, putaran perbaikan 3): stale()/token dip
     );
     const done = t.service.check();
     await vi.advanceTimersByTimeAsync(0); // biarkan sampai menunggu `readBridgePortBridges`
+    // M-2 (re-review putaran 3, putaran perbaikan 4): buktikan run SUDAH melewati `sameBundle`/`mine === token`
+    // dan klaim (penjaga LAMA) dan kini menunggu `readBridgePortBridges` -- supaya yang menangkap pergantian di
+    // bawah memang pemeriksaan Minor #5, bukan penjaga lama sebelum await itu.
+    expect(t.acquireRouterWrite).toHaveBeenCalledOnce();
+    expect(t.readBridgePortBridgesFake).toHaveBeenCalledOnce();
+    expect(t.writeMarkerFake).not.toHaveBeenCalled();
 
     // Bundel berganti SEKARANG, SELAGI `readBridgePortBridges` masih tertunda (jendela sempit sebelum
     // `writeMarker` dipanggil) -- `routerHash` BUKAN `password` (pola sama dengan tes M-1 di atas, supaya
@@ -1943,6 +1949,123 @@ describe('Minor #5 (tambahan controller, putaran perbaikan 3): stale()/token dip
     await vi.advanceTimersByTimeAsync(0);
 
     expect(t.writeMarkerFake).not.toHaveBeenCalled();
+    expect(t.releaseRouterWrite).toHaveBeenCalledOnce(); // klaim tetap dilepas walau keluar lewat `return`
+  });
+
+  // M-2 (re-review putaran 3, putaran perbaikan 4): varian TANPA `bundleChanged()` -- token TIDAK naik dan
+  // `own.signal` TIDAK dibatalkan, jadi `fetch` sungguhan tak akan reject; satu-satunya yang membedakan adalah
+  // `inputKey(readBundle()) !== runKey` di `stale()`. Ini jendela yang paling relevan bagi Minor #5. `status()`
+  // SENGAJA tak dipanggil di jendela ini (`reconcile()` akan membatalkan lewat token dan mengaburkan penjaga
+  // mana yang menangkap).
+  test('silent-write: bundel berganti DIAM-DIAM (tanpa bundleChanged) di antara readBridgePortBridges dan writeMarker -- writeMarker TIDAK terpanggil', async () => {
+    const t = setup();
+    t.enableSilentWrite();
+    t.setVisible(false);
+    t.readAndDiffQueue.push(() => ({
+      ok: true,
+      diff: diffFixture(true),
+      marker: 'none',
+      inventory: INVENTORY_FIXTURE,
+    }));
+    const slowBridgePorts = defer<{ ok: true; bridges: string[] }>();
+    t.bridgePortsQueue.push(
+      () => slowBridgePorts.promise as unknown as { ok: true; bridges: string[] },
+    );
+    const done = t.service.check();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(t.acquireRouterWrite).toHaveBeenCalledOnce();
+    expect(t.readBridgePortBridgesFake).toHaveBeenCalledOnce();
+    expect(t.writeMarkerFake).not.toHaveBeenCalled();
+
+    t.setBundle({ ...t.current(), routerHash: 'b'.repeat(64), number: 9 }); // TANPA bundleChanged()
+    slowBridgePorts.resolve({ ok: true, bridges: [] });
+    await done.catch(() => undefined);
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(t.writeMarkerFake).not.toHaveBeenCalled();
+    expect(t.releaseRouterWrite).toHaveBeenCalledOnce();
+  });
+});
+
+describe('I-1 (re-review putaran 3, putaran perbaikan 4): reentrancy sinkron lewat releaseRouterWrite()', () => {
+  // Rantai NYATA di produksi: `releaseRouterWrite()` (`ipc.ts`) memanggil `onRouterApplyIdle` SINKRON ->
+  // `promoteIdleBundle()` -> `clBundles.refresh()` mempromosikan bundel `ready` yang tertahan selama klaim
+  // dipegang -> `onStatus` -> `router.bundleChanged()`. Fake `releaseRouterWrite` di bawah memainkan seluruh
+  // rantai itu: melepas klaim, menukar bundel, lalu memanggil `bundleChanged()` -- SEMUANYA di dalam
+  // `finally` run silent-write yang belum selesai.
+  const OLD_PROBE: RouterProbe = { ok: true, facts: facts({ identity: 'ROUTER-BUNDEL-LAMA' }) };
+  const NEW_HASH = 'b'.repeat(64);
+
+  function reentrantSetup(visible: boolean) {
+    const t = setup();
+    t.enableSilentWrite();
+    t.setVisible(visible);
+    t.probeQueue.push(async () => OLD_PROBE);
+    t.readAndDiffQueue.push(() => ({
+      ok: true,
+      diff: diffFixture(true),
+      marker: 'none',
+      inventory: INVENTORY_FIXTURE,
+    }));
+    let swapAt = -1;
+    t.releaseRouterWrite.mockImplementationOnce(() => {
+      t.setRouterWriteHeld(false);
+      t.setBundle({ ...t.current(), routerHash: NEW_HASH, number: 9 });
+      swapAt = t.emitted.length;
+      t.service.bundleChanged();
+    });
+    const emittedAfterSwap = () => (swapAt < 0 ? [] : t.emitted.slice(swapAt));
+    return { t, emittedAfterSwap };
+  }
+
+  test('jendela terlihat (run baru dimulai): status SETELAH reentrancy tak pernah memuat probe bundel lama', async () => {
+    const { t, emittedAfterSwap } = reentrantSetup(true);
+    // Run BARU (dimulai reentrant oleh `bundleChanged()`) menunggu probe-nya sendiri.
+    const newProbe = defer<RouterProbe>();
+    t.probeQueue.push(() => newProbe.promise);
+
+    const returned = await t.service.check();
+
+    // Silent-write sendiri SUKSES dan klaim dilepas tepat sekali (reentrancy terjadi di pelepasan itu).
+    expect(t.writeMarkerFake).toHaveBeenCalledOnce();
+    expect(t.releaseRouterWrite).toHaveBeenCalledOnce();
+    expect(t.probe).toHaveBeenCalledTimes(2); // run lama + run baru yang dimulai reentrant
+    for (const s of [returned, t.service.status()]) {
+      expect(s.verdict.kind).toBe('checking');
+      expect(s.router).toBeNull();
+      expect(s.checkedAt).toBeNull();
+    }
+    expect(emittedAfterSwap().length).toBeGreaterThan(0);
+    for (const s of emittedAfterSwap()) {
+      expect(s.router?.identity).not.toBe('ROUTER-BUNDEL-LAMA');
+    }
+
+    // Run baru selesai: status kini milik bundel BARU.
+    newProbe.resolve({ ok: true, facts: facts({ identity: 'ROUTER-BUNDEL-BARU' }) });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(t.service.status().router?.identity).toBe('ROUTER-BUNDEL-BARU');
+    for (const s of emittedAfterSwap()) {
+      expect(s.router?.identity).not.toBe('ROUTER-BUNDEL-LAMA');
+    }
+  });
+
+  test('jendela tersembunyi (tak ada run baru): probe bundel lama TIDAK menetap di status bundel baru', async () => {
+    const { t, emittedAfterSwap } = reentrantSetup(false);
+
+    const returned = await t.service.check();
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(t.writeMarkerFake).toHaveBeenCalledOnce();
+    expect(t.releaseRouterWrite).toHaveBeenCalledOnce();
+    expect(t.probe).toHaveBeenCalledOnce(); // `inputChanged` tak memulai run baru (jendela tersembunyi)
+    for (const s of [returned, t.service.status()]) {
+      expect(s.verdict.kind).toBe('checking');
+      expect(s.router).toBeNull();
+      expect(s.checkedAt).toBeNull();
+    }
+    for (const s of emittedAfterSwap()) {
+      expect(s.router?.identity).not.toBe('ROUTER-BUNDEL-LAMA');
+    }
   });
 });
 

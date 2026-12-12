@@ -334,7 +334,17 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
    */
   function releaseRouterWrite(): void {
     routerApplyInFlight = false;
-    deps.onRouterApplyIdle?.();
+    // M-1 (re-review putaran 3, putaran perbaikan 4): galat callback idle DIISOLASI -- dicatat, tak dilempar ulang.
+    // Tanpa ini galatnya jatuh ke `catch` jalur silent (`router/service.ts`) dan tercatat sebagai percobaan gagal
+    // padahal penanda SUDAH tertulis, atau (jalur manual) menutupi nilai kembali/galat asli
+    // `routerSyncBackupAndApply`. Flag sudah dilepas di atas, jadi kunci tak macet apa pun isi callback.
+    // Callback tetap dipanggil SINKRON (sengaja tak ditunda): reentrancy ke `router/service.ts` dijaga di sisi
+    // layanan (gerbang `stale()` terakhir, I-1 putaran 4).
+    try {
+      deps.onRouterApplyIdle?.();
+    } catch (error) {
+      console.error('[routerSync] sinyal idle router gagal:', String(error).slice(0, 200));
+    }
   }
 
   /**

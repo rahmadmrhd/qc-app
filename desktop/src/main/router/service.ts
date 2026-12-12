@@ -200,6 +200,11 @@ export function createRouterService(deps: RouterServiceDeps): RouterService {
    * kontensi, atau hasilnya basi/`stale()`) -- jatah bypass terbuang padahal TAK ADA percobaan sungguhan yang
    * terjadi. Pemanggil kini WAJIB mencatat bypass yang BENAR-BENAR dipakai (`usedBypass`) di TITIK YANG SAMA
    * dengan `noteAttempt` (lihat M-1 putaran 2: hanya bila hasil masih relevan/tidak basi), bukan lebih awal.
+   *
+   * M-3 (re-review putaran 3, dokumentasi): laju MAKSIMAL per `routerIp` per jenis (rotasi, silent-write) =
+   * 2 percobaan per jendela `BACKOFF_MS` (5 menit): 1 lewat timestamp normal + 1 lewat jatah bypass ("Periksa
+   * lagi" manual). Percobaan bypass ikut memperbarui timestamp normal (pemanggil memanggil `noteAttempt` untuk
+   * keduanya), jadi tak ada percobaan ketiga sebelum salah satu jendela lewat. SESUAI MAKSUD, bukan celah.
    */
   function backoffAllows(
     map: Map<string, number>,
@@ -717,6 +722,23 @@ export function createRouterService(deps: RouterServiceDeps): RouterService {
             noteSilentAttempt();
           }
         }
+
+        // I-1 (re-review putaran 3, putaran perbaikan 4): gerbang basi TERAKHIR sebelum state bersama ditulis
+        // (`lastRotation` di bawah, lalu `probe`/`search`/`pending`/`checkedAt` di akhir fungsi). Setelah blok
+        // silent-write di atas TAK ADA lagi `await` maupun pemanggilan keluar sampai akhir fungsi, jadi satu
+        // pemeriksaan di sini menjaga SEMUA penulisan itu. Dua jalan yang menembusnya tanpa pemeriksaan ini:
+        // (1) reentrancy SINKRON: `deps.releaseRouterWrite()` di `finally` atas memicu `onRouterApplyIdle`
+        //     (`ipc.ts`) -> `promoteIdleBundle()` -> `clBundles.refresh()` -> `clSync.sessionChanged` ->
+        //     `onStatus` -> `router.bundleChanged()` = `inputChanged()` BERFUNGSI INI, semuanya SEBELUM
+        //     `releaseRouterWrite()` kembali (token naik, `resultKey` direset/diisi run baru);
+        // (2) `bundleChanged()` asinkron yang tiba SELAGI `await deps.writeMarker(...)` di atas tertunda.
+        // Tanpa ini run lama menulis probe bundel LAMA ke state yang kini milik bundel baru: bila jendela
+        // tersembunyi (`inputChanged` tak memulai run baru, `resultKey` = null = dianggap `fresh` oleh `status()`)
+        // hasil basi itu bahkan BERTAHAN sampai pemeriksaan terjadwal berikutnya. Basi = keluar tanpa menulis;
+        // run baru (atau jadwal berikutnya) yang menulis. Sengaja TIDAK menunda sinyal idle (`queueMicrotask`)
+        // di `ipc.ts`: itu tak menutup jalan (2) dan mengubah kontrak sinkron `releaseRouterWrite()` (lihat
+        // laporan putaran 4).
+        if (stale()) return;
 
         // Sandi bundel SAAT INI terbukti bekerja TANPA rotasi di siklus INI -- peringatan rotasi (bila ada)
         // pasti milik SIKLUS SEBELUMNYA (mis. 'rotation-failed'/'unverified' yang tak kunjung pulih sendiri)

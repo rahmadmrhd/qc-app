@@ -2489,6 +2489,69 @@ describe('kanal routerSync (jembatan v18, terapkan selisih router jump)', () => 
     store.close();
   });
 
+  // M-1 (re-review putaran 3, putaran perbaikan 4): galat dari `onRouterApplyIdle` diisolasi di dalam
+  // `releaseRouterWrite()` -- dicatat, tidak dilempar ulang ke pemanggil (jalur silent maupun manual).
+  test('onRouterApplyIdle yang melempar: releaseRouterWrite langsung (jalur silent) tidak melempar dan kunci tetap terlepas', () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const onRouterApplyIdle = vi.fn(() => {
+      throw new Error('callback idle rusak');
+    });
+    const { ipc, store } = setup({ onRouterApplyIdle });
+    expect(ipc.acquireRouterWrite()).toBe(true);
+    expect(() => ipc.releaseRouterWrite()).not.toThrow();
+    expect(onRouterApplyIdle).toHaveBeenCalledOnce();
+    expect(ipc.isRouterApplying()).toBe(false);
+    expect(ipc.acquireRouterWrite()).toBe(true); // tidak macet
+    expect(error).toHaveBeenCalledWith(
+      '[routerSync] sinyal idle router gagal:',
+      expect.stringContaining('callback idle rusak'),
+    );
+    store.close();
+  });
+
+  test('onRouterApplyIdle yang melempar: backupAndApply manual tetap mengembalikan hasilnya, dan galat aslinya tetap galat aslinya', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const readAndDiff = vi.fn(async () => ({
+      ok: true as const,
+      diff: diffFixture(),
+      inventory: inventoryFixture(),
+    }));
+    const onRouterApplyIdle = vi.fn(() => {
+      throw new Error('callback idle rusak');
+    });
+    const steps = buildApplyPlan(diffFixture(), inventoryFixture(), '192.168.88.2').steps;
+
+    const okPlan = vi.fn(async () => ({ completed: [], failedAt: null, remaining: [] }));
+    const okSetup = setup({
+      routerSync: fakeRouterSync({ readAndDiff, applyPlan: okPlan }),
+      onRouterApplyIdle,
+    });
+    await okSetup.call(BRIDGE_CHANNELS.routerSyncReadDiff);
+    const result = await okSetup.call(BRIDGE_CHANNELS.routerSyncBackupAndApply, steps);
+    expect(result).toMatchObject({ failedAt: null });
+    expect(okSetup.ipc.isRouterApplying()).toBe(false);
+
+    // Galat ASLI yang dapat dibedakan: `IpcError` (diteruskan apa adanya ke renderer) dari dalam blok `try`
+    // handler -- tanpa `readDiff` lebih dulu. Galat biasa disamarkan menjadi pesan umum sehingga tak dapat
+    // membedakan galat asli dari galat callback; `IpcError` dapat. Sebelum M-1, galat callback di `finally`
+    // MENGGANTIKAN galat ini (dan tersamar menjadi "Terjadi galat pada proses utama").
+    const failSetup = setup({
+      routerSync: fakeRouterSync({ readAndDiff, applyPlan: okPlan }),
+      onRouterApplyIdle,
+    });
+    await expect(failSetup.call(BRIDGE_CHANNELS.routerSyncBackupAndApply, steps)).rejects.toThrow(
+      'Hitung ulang selisih router dulu sebelum menerapkan',
+    );
+    expect(failSetup.ipc.isRouterApplying()).toBe(false);
+    expect(onRouterApplyIdle).toHaveBeenCalledTimes(2);
+    expect(error).toHaveBeenCalledWith(
+      '[routerSync] sinyal idle router gagal:',
+      expect.stringContaining('callback idle rusak'),
+    );
+    okSetup.store.close();
+    failSetup.store.close();
+  });
+
   // Item #4 (K14): `network.apply` (ganti adapter jaringan komputer) ditolak DI AWAL, SEBELUM menyentuh
   // `NetworkService.apply()` sama sekali, selama `backupAndApply` sedang menulis ke router -- ganti adapter di
   // tengah itu dapat memutus koneksi REST yang sedang dipakai apply.
