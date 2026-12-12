@@ -4,7 +4,7 @@
 // lalu kurangi `blockedBySelfConnection`" yang dipakai komponen.
 
 import { ROUTER_SYNC_BRIDGE_VERSION } from '@countrylock/bridge-channels';
-import type { ApplyStep, RouterDiff, RouterInventory } from '@countrylock/router';
+import type { ApplyFailure, ApplyStep, RouterDiff, RouterInventory } from '@countrylock/router';
 import { buildApplyPlan } from '@countrylock/router';
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -116,6 +116,8 @@ function finishedResult(patch: {
   failedAt: ApplyStep | null;
   remaining: ApplyStep[];
   backupPath: string;
+  /** Perbaikan final #1 (K-final): rincian kegagalan opsional, lihat `failureDetailMessage` di komponen. */
+  failure?: ApplyFailure;
 }) {
   return patch;
 }
@@ -249,8 +251,54 @@ describe('RouterSyncDialog: Tinjau', () => {
         })}
       />,
     );
-    expect(await screen.findByText(/sudah sesuai/)).toBeInTheDocument();
+    // Perbaikan final #5a: pesan menyebut KEENAM jenis objek yang dilacak (bridge, address, dhcpServer,
+    // dhcpNetwork, pool, nat) -- bukan klaim umum "seluruh router", yang bisa punya pengaturan lain di luar
+    // cakupan fitur ini (DNS, NTP, routing, dst.).
+    const message = await screen.findByText(/sudah sesuai/);
+    expect(message).toHaveTextContent(/Bridge.*Address.*DHCP Server.*DHCP Network.*NAT.*Pool/);
     expect(screen.getByRole('button', { name: /Terapkan/ })).toBeDisabled();
+  });
+
+  // Perbaikan final #5c: SEBELUMNYA `fetchDiff`'s `.catch` MEMBUANG `error` sama sekali dan selalu menampilkan
+  // teks generik -- operator tak pernah tahu KENAPA pembacaan diff gagal (mis. gerbang K12/K13 yang melempar
+  // pesan jelas dari proses utama). Di sini `readDiff()` SENDIRI menolak (bukan `resolve({ok:false,...})`).
+  test('readDiff MENOLAK (bukan {ok:false}): pesan galat ASLI tampil, bukan teks generik', async () => {
+    const readDiff = vi.fn().mockRejectedValueOnce(new Error('Tunggu sampai inject selesai dulu'));
+    render(
+      <RouterSyncDialog
+        open
+        onOpenChange={vi.fn()}
+        bridge={createFakeBridge({ routerSync: { readDiff } })}
+      />,
+    );
+    expect(await screen.findByText('Tunggu sampai inject selesai dulu')).toBeInTheDocument();
+    expect(screen.queryByText(/Gagal membaca selisih router\. Coba lagi\./)).toBeNull();
+  });
+
+  // Perbaikan final #6: galat IPC Electron NYATA datang berawalan "Error invoking remote method '...': Error:
+  // <pesan>" (pola sama dengan `use-draft-rows.ts`/`use-multi.ts`) -- awalan itu harus DIBUANG, bukan ditampilkan
+  // mentah ke operator.
+  test('readDiff menolak dengan awalan Electron "Error invoking remote method": awalan dibuang, hanya pesan asli tampil', async () => {
+    const readDiff = vi
+      .fn()
+      .mockRejectedValueOnce(
+        new Error(
+          "Error invoking remote method 'qc:router-sync:read-diff': Error: Bundel Country Lock sudah berganti. Hitung ulang selisih router dulu.",
+        ),
+      );
+    render(
+      <RouterSyncDialog
+        open
+        onOpenChange={vi.fn()}
+        bridge={createFakeBridge({ routerSync: { readDiff } })}
+      />,
+    );
+    expect(
+      await screen.findByText(
+        'Bundel Country Lock sudah berganti. Hitung ulang selisih router dulu.',
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/Error invoking remote method/)).toBeNull();
   });
 
   test('readDiff gagal: pesan galat tampil dan Coba lagi memanggil ulang; tanpa Terapkan', async () => {
@@ -405,6 +453,203 @@ describe('RouterSyncDialog: Selesai', () => {
     expect(onOpenChange).toHaveBeenCalledWith(false);
   });
 
+  // Perbaikan final #1 (K-final): dua `reason` yang BERBEDA harus menghasilkan TEKS BERBEDA di fase Selesai --
+  // sebelumnya `applyPlan` membuang `reason`/`routerDetail` sama sekali, jadi SEMUA kegagalan tampil sebagai
+  // "1 gagal" generik tanpa rincian, tak dapat dibedakan satu sama lain.
+  test('failure.reason "changed-since-review" tampil dengan teks SAMA PERSIS dengan G3 (spek §8)', async () => {
+    const failedAt = REAL_PLAN.steps[2];
+    const remaining = REAL_PLAN.steps.slice(3);
+    render(
+      <RouterSyncDialog
+        open
+        onOpenChange={vi.fn()}
+        bridge={createFakeBridge({
+          routerSync: {
+            ...okDiff(),
+            backupAndApply: vi.fn().mockResolvedValue(
+              finishedResult({
+                completed: REAL_PLAN.steps.slice(0, 2),
+                failedAt: failedAt ?? null,
+                remaining,
+                backupPath: 'router-backups/fake/apply.json',
+                failure: { outcome: 'bad-response', reason: 'changed-since-review' },
+              }),
+            ),
+          },
+        })}
+      />,
+    );
+    await userEvent.click(await screen.findByRole('button', { name: /Terapkan/ }));
+    await screen.findByText(/Penerapan selesai/);
+    // Teks G3 persis (spek §8), sentence case: "Berubah sejak ditinjau, hitung ulang diff."
+    expect(screen.getByText(/^Berubah sejak ditinjau, hitung ulang diff\.$/)).toBeInTheDocument();
+  });
+
+  test('failure.reason "pool-in-use" tampil dengan teks yang BERBEDA dari "changed-since-review"', async () => {
+    const failedAt = REAL_PLAN.steps[2];
+    const remaining = REAL_PLAN.steps.slice(3);
+    render(
+      <RouterSyncDialog
+        open
+        onOpenChange={vi.fn()}
+        bridge={createFakeBridge({
+          routerSync: {
+            ...okDiff(),
+            backupAndApply: vi.fn().mockResolvedValue(
+              finishedResult({
+                completed: REAL_PLAN.steps.slice(0, 2),
+                failedAt: failedAt ?? null,
+                remaining,
+                backupPath: 'router-backups/fake/apply.json',
+                failure: { outcome: 'bad-response', reason: 'pool-in-use' },
+              }),
+            ),
+          },
+        })}
+      />,
+    );
+    await userEvent.click(await screen.findByRole('button', { name: /Terapkan/ }));
+    await screen.findByText(/Penerapan selesai/);
+    expect(screen.getByText(/masih dipakai DHCP Server lain/)).toBeInTheDocument();
+    // BUKAN teks "changed-since-review" -- dua reason yang berbeda tak boleh tercampur jadi satu pesan generik.
+    expect(screen.queryByText(/Berubah sejak ditinjau/)).toBeNull();
+  });
+
+  test('kegagalan TANPA reason (status router tak terduga) menampilkan routerDetail dan catatan "mungkin sudah diterapkan" untuk outcome ambigu', async () => {
+    const failedAt = REAL_PLAN.steps[2];
+    const remaining = REAL_PLAN.steps.slice(3);
+    render(
+      <RouterSyncDialog
+        open
+        onOpenChange={vi.fn()}
+        bridge={createFakeBridge({
+          routerSync: {
+            ...okDiff(),
+            backupAndApply: vi.fn().mockResolvedValue(
+              finishedResult({
+                completed: REAL_PLAN.steps.slice(0, 2),
+                failedAt: failedAt ?? null,
+                remaining,
+                backupPath: 'router-backups/fake/apply.json',
+                failure: { outcome: 'unavailable', routerDetail: 'Internal Server Error' },
+              }),
+            ),
+          },
+        })}
+      />,
+    );
+    await userEvent.click(await screen.findByRole('button', { name: /Terapkan/ }));
+    await screen.findByText(/Penerapan selesai/);
+    expect(screen.getByText(/Router menjawab: "Internal Server Error"/)).toBeInTheDocument();
+    expect(screen.getByText(/mungkin sudah diterapkan|tidak selalu berarti/)).toBeInTheDocument();
+  });
+
+  // Perbaikan final #1: `routerDetail` adalah teks MENTAH TAK TEPERCAYA dari router -- harus dibersihkan
+  // `sanitizeMndpText` (karakter kontrol/pengatur arah dibuang, dipotong 100 code point) sebelum ditampilkan,
+  // sama seperti teks router tak tepercaya lain di aplikasi ini (MNDP).
+  test('routerDetail berisi karakter pengatur arah (U+202E) dan lebih dari 100 karakter: DIBUANG dan DIPOTONG sebelum tampil', async () => {
+    const failedAt = REAL_PLAN.steps[2];
+    const remaining = REAL_PLAN.steps.slice(3);
+    const dirtyDetail = `‮awal-${'x'.repeat(150)}-akhir`;
+    render(
+      <RouterSyncDialog
+        open
+        onOpenChange={vi.fn()}
+        bridge={createFakeBridge({
+          routerSync: {
+            ...okDiff(),
+            backupAndApply: vi.fn().mockResolvedValue(
+              finishedResult({
+                completed: REAL_PLAN.steps.slice(0, 2),
+                failedAt: failedAt ?? null,
+                remaining,
+                backupPath: 'router-backups/fake/apply.json',
+                failure: { outcome: 'unavailable', routerDetail: dirtyDetail },
+              }),
+            ),
+          },
+        })}
+      />,
+    );
+    await userEvent.click(await screen.findByRole('button', { name: /Terapkan/ }));
+    await screen.findByText(/Penerapan selesai/);
+    // Paragraf gabungan memuat teks `PROBE_MESSAGE` + routerDetail terkutip + catatan "mungkin sudah diterapkan"
+    // (lihat `failureDetailMessage`), jadi panjang SELURUH paragraf bukan ukuran yang tepat -- ambil HANYA isi
+    // kutipan `Router menjawab: "..."` yang sungguh berasal dari `sanitizeMndpText(routerDetail)`.
+    const shown = screen.getByText(/Router menjawab:/).textContent ?? '';
+    const quoted = /Router menjawab: "([^"]*)"/.exec(shown)?.[1] ?? '';
+    // Karakter pengatur arah DIBUANG (tak muncul sama sekali) dan teks DIPOTONG ke `TEXT_LIMIT` (100 code point,
+    // `countrylock/src/router/mndp.ts`) -- `toBeLessThan(dirtyDetail.length)` saja lolos hanya dengan membuang
+    // SATU karakter (U+202E) tanpa memotong apa pun, jadi dites langsung ke batasnya: ekor "-akhir" (jauh di
+    // luar 100 code point pertama) wajib ikut terpotong, bukan hanya karakter pengatur arahnya.
+    expect(shown).not.toContain('‮');
+    expect(quoted.length).toBeLessThanOrEqual(100);
+    expect(quoted).toContain('awal-');
+    expect(quoted).not.toContain('-akhir');
+  });
+
+  // Perbaikan final #5b: "Coba lagi" HANYA tampil saat fase Selesai menunjukkan kegagalan, dan menghitung ULANG
+  // diff (G5) -- bukan melanjutkan rencana lama yang mungkin sudah basi.
+  test('"Coba lagi" tampil hanya saat ada kegagalan, menghitung ulang diff dan kembali ke Tinjau', async () => {
+    const failedAt = REAL_PLAN.steps[2];
+    const remaining = REAL_PLAN.steps.slice(3);
+    const readDiff = vi.fn().mockResolvedValue(okDiffResult());
+    render(
+      <RouterSyncDialog
+        open
+        onOpenChange={vi.fn()}
+        bridge={createFakeBridge({
+          routerSync: {
+            readDiff,
+            backupAndApply: vi.fn().mockResolvedValue(
+              finishedResult({
+                completed: REAL_PLAN.steps.slice(0, 2),
+                failedAt: failedAt ?? null,
+                remaining,
+                backupPath: 'router-backups/fake/apply.json',
+                failure: { outcome: 'bad-response', reason: 'changed-since-review' },
+              }),
+            ),
+          },
+        })}
+      />,
+    );
+    await userEvent.click(await screen.findByRole('button', { name: /Terapkan/ }));
+    await screen.findByText(/Penerapan selesai/);
+    expect(readDiff).toHaveBeenCalledTimes(1);
+
+    const retryButton = screen.getByRole('button', { name: 'Coba lagi' });
+    await userEvent.click(retryButton);
+    // Kembali ke fase Tinjau (bukan menutup dialog) dengan diff BARU, bukan melanjutkan rencana lama (G5).
+    await waitFor(() => expect(readDiff).toHaveBeenCalledTimes(2));
+    expect(await screen.findByRole('button', { name: /^Terapkan/ })).toBeInTheDocument();
+  });
+
+  test('"Coba lagi" TIDAK tampil saat seluruh rencana sukses (tanpa kegagalan)', async () => {
+    render(
+      <RouterSyncDialog
+        open
+        onOpenChange={vi.fn()}
+        bridge={createFakeBridge({
+          routerSync: {
+            ...okDiff(),
+            backupAndApply: vi.fn().mockResolvedValue(
+              finishedResult({
+                completed: REAL_PLAN.steps,
+                failedAt: null,
+                remaining: [],
+                backupPath: 'x.json',
+              }),
+            ),
+          },
+        })}
+      />,
+    );
+    await userEvent.click(await screen.findByRole('button', { name: /Terapkan/ }));
+    await screen.findByText(/Penerapan selesai/);
+    expect(screen.queryByRole('button', { name: 'Coba lagi' })).toBeNull();
+  });
+
   test('backupAndApply menolak (ditolak proses utama): fase selesai dengan pesan galat, tetap dapat ditutup', async () => {
     const onOpenChange = vi.fn();
     render(
@@ -423,6 +668,35 @@ describe('RouterSyncDialog: Selesai', () => {
     expect(await screen.findByText(/inject sedang berjalan/)).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Tutup' }));
     expect(onOpenChange).toHaveBeenCalledWith(false);
+  });
+
+  // Perbaikan final #6: awalan Electron juga dibuang pada catch `backupAndApply` (pola sama dengan `fetchDiff`).
+  test('backupAndApply menolak dengan awalan Electron: awalan dibuang, hanya pesan asli tampil', async () => {
+    render(
+      <RouterSyncDialog
+        open
+        onOpenChange={vi.fn()}
+        bridge={createFakeBridge({
+          routerSync: {
+            ...okDiff(),
+            backupAndApply: vi
+              .fn()
+              .mockRejectedValue(
+                new Error(
+                  "Error invoking remote method 'qc:router-sync:backup-and-apply': Error: Tunggu sampai inject selesai sebelum menerapkan perubahan router jump",
+                ),
+              ),
+          },
+        })}
+      />,
+    );
+    await userEvent.click(await screen.findByRole('button', { name: /Terapkan/ }));
+    expect(
+      await screen.findByText(
+        'Tunggu sampai inject selesai sebelum menerapkan perubahan router jump',
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/Error invoking remote method/)).toBeNull();
   });
 });
 

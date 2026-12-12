@@ -481,6 +481,9 @@ export function createFakeBridge(overrides: FakeOverrides = {}): FakeBridge {
       backupAndApply: async () => ({
         completed: [],
         failedAt: null,
+        // `failure` (perbaikan final: alasan kegagalan `applyPlan` sampai ke dialog) sengaja TAK ADA di sini --
+        // `failedAt` sudah `null` (seluruh rencana sukses), jadi tak ada kegagalan untuk dijelaskan. Tes yang
+        // mensimulasikan kegagalan menimpa lewat `overrides.routerSync` dan WAJIB mengisi `failure` sendiri.
         remaining: [],
         backupPath: 'router-backups/fake-router/fake.json',
       }),

@@ -57,6 +57,10 @@ function applyResultMessage(result: NetworkApplyOutcome | null): string | null {
     case 'invalid':
     case 'failed':
       return 'Perbaikan belum berhasil. Periksa lagi, atau atur alamatnya sendiri di pengaturan jaringan Windows.';
+    case 'router-applying':
+      // K14 (perbaikan final putaran whole-branch): `routerSync*` (langkah 3) sedang menulis ke router --
+      // ganti adapter ditahan dulu agar koneksi REST yang sedang dipakai apply tidak terputus di tengah jalan.
+      return 'Penerapan konfigurasi router sedang berjalan. Tunggu sampai selesai, lalu coba lagi.';
     default:
       return null;
   }

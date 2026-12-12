@@ -12,13 +12,15 @@
 import { ROUTER_SYNC_BRIDGE_VERSION } from '@countrylock/bridge-channels';
 import type { QcBridge, RouterProbeOutcome } from '@countrylock/bridge-contract';
 import type {
+  ApplyFailure,
+  ApplyFailureReason,
   ApplyObjectType,
   ApplyStep,
   DiffItemKind,
   RouterDiff,
   RouterInventory,
 } from '@countrylock/router';
-import { buildApplyPlan } from '@countrylock/router';
+import { buildApplyPlan, sanitizeMndpText } from '@countrylock/router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { BusyLabel } from '@/components/spinner';
 import { Badge } from '@/components/ui/badge';
@@ -50,6 +52,12 @@ const TYPE_LABEL: Record<ApplyObjectType, string> = {
   pool: 'Pool',
 };
 
+/** Nama keenam jenis objek yang dilacak, dipakai di teks "Konfigurasi router sudah sesuai" (perbaikan final
+ *  #5a) -- dihitung dari `TYPE_LABEL` (bukan ditulis ulang) supaya tak diam-diam menyimpang bila jenis objek
+ *  baru ditambah, dan supaya klaimnya SENGAJA terbatas ke enam jenis yang dilacak aplikasi ini, bukan "seluruh
+ *  router" (router bisa punya pengaturan lain, DNS/NTP/routing, yang di luar cakupan fitur ini). */
+const ALL_TYPES_LABEL = Object.values(TYPE_LABEL).join(', ');
+
 /** Pesan per hasil probe gagal; mengikuti gaya `router/verdict.ts` (bukan nilai baru, hanya disalin untuk konteks dialog ini). */
 const PROBE_MESSAGE: Record<RouterProbeOutcome, string> = {
   unreachable: 'Router tidak terjangkau.',
@@ -59,6 +67,62 @@ const PROBE_MESSAGE: Record<RouterProbeOutcome, string> = {
   unavailable: 'Router tak dapat dibaca saat ini. Coba periksa lagi nanti.',
   cancelled: 'Pemeriksaan dibatalkan. Coba lagi.',
 };
+
+/** Teks per `ApplyFailureReason` (perbaikan final #1) -- `changed-since-review` memakai TEKS SAMA PERSIS dengan
+ *  G3 (spek §8, hanya disesuaikan ke sentence case): "berubah sejak ditinjau, hitung ulang diff". */
+const REASON_LABEL: Record<ApplyFailureReason, string> = {
+  'changed-since-review': 'Berubah sejak ditinjau, hitung ulang diff.',
+  'pool-in-use': 'Pool ini ternyata masih dipakai DHCP Server lain di router, jadi tidak dihapus.',
+  'pool-check-failed': 'Tidak dapat memastikan pool ini aman dihapus (jawaban router tak terbaca).',
+  'pool-ranges-missing': 'Rentang pool tidak terhitung.',
+  'pool-id-invalid': 'ID pool dari router tidak valid.',
+};
+
+/** Outcome yang AMBIGU soal keadaan router SUNGGUH (perbaikan final #5d): kegagalan JARINGAN (timeout, badan
+ *  jawaban tak terbaca/kepanjangan, atau status tak terduga) tak selalu berarti tulisan itu gagal DI ROUTER --
+ *  router bisa saja SUNGGUH menerapkannya sebelum jawabannya gagal sampai ke aplikasi. `auth-failed` SENGAJA
+ *  dikeluarkan (401/403 = router menolak permintaan secara eksplisit, tak ambigu: pasti belum diterapkan). */
+const AMBIGUOUS_WRITE_OUTCOMES = new Set<RouterProbeOutcome>([
+  'unreachable',
+  'unavailable',
+  'bad-response',
+  'cancelled',
+]);
+
+const WRITE_MAYBE_APPLIED_NOTE =
+  'Kegagalan jaringan tidak selalu berarti tulisan ini gagal di router -- periksa ulang keadaan router atau hitung ulang diff sebelum mencoba lagi.';
+
+/**
+ * Teks rincian kegagalan satu langkah (perbaikan final #1): `reason` (kode tetap dari `applyStep` sendiri) ->
+ * `REASON_LABEL`, selain itu teks `PROBE_MESSAGE[outcome]` + `routerDetail` (teks mentah TAK TEPERCAYA dari
+ * badan jawaban router -- dibersihkan `sanitizeMndpText`, pola pembersih teks-tak-tepercaya yang sudah ada di
+ * `@countrylock/router`, bukan fungsi baru; kosong setelah dibersihkan = dianggap tak ada) + catatan "mungkin
+ * sudah diterapkan" bila `outcome`-nya ambigu. `failure === undefined` (bentuk lama/tes lama tanpa field ini,
+ * atau jalur yang belum sempat menyertakannya) -> teks umum tanpa rincian.
+ */
+function failureDetailMessage(failure: ApplyFailure | undefined): string {
+  if (failure === undefined) return 'Penerapan gagal di langkah ini.';
+  if (failure.reason !== undefined) return REASON_LABEL[failure.reason];
+  const parts = [PROBE_MESSAGE[failure.outcome]];
+  const detail = failure.routerDetail !== undefined ? sanitizeMndpText(failure.routerDetail) : '';
+  if (detail !== '') parts.push(`Router menjawab: "${detail}"`);
+  if (AMBIGUOUS_WRITE_OUTCOMES.has(failure.outcome)) parts.push(WRITE_MAYBE_APPLIED_NOTE);
+  return parts.join(' ');
+}
+
+/** Pesan galat dari proses utama: awalan "Error invoking remote method ...: Error: " milik Electron dibuang --
+ *  pola yang sama dengan `use-draft-rows.ts`/`use-multi.ts` (perbaikan final #5c/#6, dipakai `fetchDiff` DAN
+ *  catch `backupAndApply` di bawah, bukan hanya `fetchDiff`, karena keduanya bisa melempar galat yang sama dari
+ *  gerbang K12/K13/K14 di `ipc.ts`). Tanpa helper BERSAMA lintas berkas (dikonfirmasi `use-draft-rows.ts` dan
+ *  `use-multi.ts` masing-masing punya salinan SENDIRI, bukan satu fungsi dibagi) -- fallback teksnya khusus
+ *  dialog ini, konsisten dengan konvensi itu. */
+function errorText(cause: unknown, fallback: string): string {
+  const message = cause instanceof Error ? cause.message : '';
+  const marker = ': Error: ';
+  const at = message.lastIndexOf(marker);
+  const text = at >= 0 ? message.slice(at + marker.length) : message;
+  return text === '' ? fallback : text;
+}
 
 function stepGroupKey(step: ApplyStep): string {
   return `${step.type}:${step.key}`;
@@ -143,6 +207,9 @@ type RunResult = {
   completed: ApplyStep[];
   failedAt: ApplyStep | null;
   remaining: ApplyStep[];
+  /** Rincian kegagalan `failedAt` (perbaikan final #1) -- `undefined` pada bentuk lama/tes lama atau bila
+   *  `failedAt === null` (tak ada kegagalan untuk dijelaskan); lihat `failureDetailMessage`. */
+  failure?: ApplyFailure;
   backupPath: string;
 };
 
@@ -222,13 +289,15 @@ export function RouterSyncDialog({
           setLoad({ kind: 'error', outcome: res.outcome, message: PROBE_MESSAGE[res.outcome] });
         }
       })
-      .catch(() => {
+      .catch((error: unknown) => {
         if (requestRef.current !== id) return;
-        setLoad({
-          kind: 'error',
-          outcome: 'exception',
-          message: 'Gagal membaca selisih router. Coba lagi.',
-        });
+        // Perbaikan final #5c: SEBELUMNYA teks galat yang sungguh dilempar proses utama (mis. "Tunggu sampai
+        // inject selesai..." dari gerbang K12/K13/K14, atau "Bundel Country Lock sudah berganti...") dibuang di
+        // sini dan diganti teks generik -- operator tak pernah tahu KENAPA pembacaan diff gagal. `errorText`
+        // (di atas) membuang awalan Electron SEBELUM ditampilkan, bukan menampilkan "Error invoking remote
+        // method '...': Error: ..." mentah.
+        const message = errorText(error, 'Gagal membaca selisih router. Coba lagi.');
+        setLoad({ kind: 'error', outcome: 'exception', message });
       });
   }, [bridge, supported]);
 
@@ -268,7 +337,8 @@ export function RouterSyncDialog({
       })
       .catch((error: unknown) => {
         if (!alive) return;
-        const message = error instanceof Error ? error.message : 'Penerapan gagal.';
+        // Perbaikan final #6 (sama dengan `fetchDiff` di atas): awalan Electron dibuang sebelum ditampilkan.
+        const message = errorText(error, 'Penerapan gagal.');
         setPhase({ kind: 'selesai', result: null, error: message });
       });
     return () => {
@@ -304,6 +374,15 @@ export function RouterSyncDialog({
     // dari tombol "Tutup" MAUPUN dari `requestClose` (Escape/klik luar/X) selama fase Selesai -- lihat komentar di atas.
     if (supported) bridge.routerSync.readDiff().catch(() => undefined);
     onOpenChange(false);
+  }
+
+  // Perbaikan final #5b ("Coba lagi" di fase Selesai): BEDA dari `finish()` -- dialog TETAP TERBUKA, kembali ke
+  // Tinjau dengan diff yang DIHITUNG ULANG (G5), bukan melanjutkan `steps` lama yang mungkin sudah basi (langkah
+  // yang gagal/belum dikerjakan bisa saja sudah berubah lagi di router sejak percobaan sebelumnya). `fetchDiff`
+  // sendiri yang mengatur `load` kembali ke `loading` lalu `loaded`/`error`.
+  function retryAfterFailure() {
+    setPhase({ kind: 'tinjau' });
+    fetchDiff();
   }
 
   const addSteps = useMemo(
@@ -370,7 +449,10 @@ export function RouterSyncDialog({
               <div className="space-y-3">
                 {plan.actionable.length === 0 && plan.blocked.length === 0 ? (
                   <p role="status" className="text-sm text-muted-foreground">
-                    Konfigurasi router sudah sesuai -- tidak ada yang perlu diterapkan.
+                    {/* Perbaikan final #5a: sebut keenam jenis objek yang DILACAK, bukan klaim "seluruh router"
+                        -- router bisa punya pengaturan lain yang di luar cakupan fitur ini. */}
+                    Konfigurasi {ALL_TYPES_LABEL} di router sudah sesuai dengan server -- tidak ada
+                    yang perlu diterapkan.
                   </p>
                 ) : null}
 
@@ -541,8 +623,15 @@ export function RouterSyncDialog({
                     <strong>{phase.result?.completed.length ?? 0}</strong> diterapkan
                   </li>
                   {phase.result?.failedAt ? (
-                    <li className="text-destructive-text">
-                      1 gagal: {TYPE_LABEL[phase.result.failedAt.type]}: {phase.result.failedAt.key}
+                    <li className="space-y-0.5 text-destructive-text">
+                      <p>
+                        1 gagal: {TYPE_LABEL[phase.result.failedAt.type]}:{' '}
+                        {phase.result.failedAt.key}
+                      </p>
+                      {/* Perbaikan final #1: rincian kegagalan (alasan tetap/`routerDetail` dibersihkan/catatan
+                          "mungkin sudah diterapkan") -- SEBELUMNYA info ini dibuang di `applyPlan`, operator
+                          hanya melihat "1 gagal" tanpa tahu kenapa, drift atau penolakan router apa. */}
+                      <p className="text-xs">{failureDetailMessage(phase.result.failure)}</p>
                     </li>
                   ) : null}
                   {(phase.result?.remaining.length ?? 0) > 0 ? (
@@ -560,6 +649,13 @@ export function RouterSyncDialog({
               </>
             )}
             <DialogFooter>
+              {/* Perbaikan final #5b: "Coba lagi" HANYA saat fase Selesai menunjukkan kegagalan (gagal total,
+                  `phase.error`, ATAU sebagian, `failedAt`) -- tak tampil saat seluruh rencana sukses. */}
+              {phase.error !== null || phase.result?.failedAt ? (
+                <Button variant="outline" color="primary" onClick={retryAfterFailure}>
+                  Coba lagi
+                </Button>
+              ) : null}
               <Button onClick={finish}>Tutup</Button>
             </DialogFooter>
           </>
