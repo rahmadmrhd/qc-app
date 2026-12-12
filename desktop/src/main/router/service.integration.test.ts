@@ -49,6 +49,10 @@ describe('layanan router + klien REST nyata', () => {
       injecting: () => false,
       windowVisible: () => true,
       now: () => Date.now(),
+      // Tes ini tak pernah mencapai `auth-failed` (server palsu tak memeriksa sandi sama sekali): stub trivial,
+      // tak pernah benar-benar dipanggil.
+      credentialStore: { get: () => null, set: () => undefined },
+      rotateCredential: async () => 'rotation-failed',
     });
 
     const first = service.check();

@@ -68,6 +68,29 @@ export type RouterVerdictKind =
   | 'unavailable'
   | 'ok';
 
+/**
+ * Hasil upaya rotasi kredensial otomatis (langkah 4, urutan anti-lockout 6 langkah, `desktop/src/main/router/
+ * credential-rotation.ts`): dipicu saat probe gagal `auth-failed` menggunakan sandi bundel aktif.
+ * - `unchanged`: sandi bundel aktif TERNYATA sudah bekerja saat dicoba ulang (tak ada yang perlu dirotasi).
+ * - `unknown-credentials`: sandi bundel aktif gagal DAN tak ada (atau tak ada yang bekerja) sandi lama tersimpan
+ *   untuk dicoba -- tak ada percobaan lain, berhenti di sini (anti-lockout: tak menebak-nebak sandi).
+ * - `rotation-failed`: sandi lama tersimpan TERBUKTI bekerja, tapi upaya menulis sandi baru ke router (REST
+ *   `/user/set`) gagal -- bisa dicoba lagi pada siklus pemeriksaan berikutnya; cache TIDAK diubah.
+ * - `unverified`: REST melapor sukses menulis sandi baru, tapi verifikasi SEKETIKA dengan sandi baru itu GAGAL --
+ *   keadaan genting (router mungkin kini tak dapat diautentikasi dengan sandi lama MAUPUN baru), butuh
+ *   pengecekan manual; cache TIDAK diubah (beda nilai dari `rotation-failed`, walau sama-sama tak mengubah cache).
+ * - `rotated`: REST melapor sukses DAN verifikasi dengan sandi baru BERHASIL -- cache diperbarui ke sandi baru.
+ *
+ * Didefinisikan di sini (bukan di `desktop/`) karena `RouterStatus.rotation` di bawah juga memakainya, dan
+ * `countrylock/` tak dapat mengimpor dari `desktop/` (lihat aturan alias `@countrylock/*` di CLAUDE.md).
+ */
+export type RotationOutcome =
+  | 'rotated'
+  | 'unchanged'
+  | 'unknown-credentials'
+  | 'rotation-failed'
+  | 'unverified';
+
 export interface RouterStatus {
   verdict: { kind: RouterVerdictKind; message: string };
   router: {
@@ -83,6 +106,13 @@ export interface RouterStatus {
   busy: boolean;
   /** Pemeriksaan ditunda karena inject atau Multi berjalan; tombol "Periksa lagi" tak berlaku. */
   paused: boolean;
+  /**
+   * Hasil rotasi kredensial otomatis TERAKHIR untuk pemeriksaan ini (langkah 4); `undefined` = belum pernah
+   * dicoba untuk pemeriksaan ini, atau tak relevan (hasil milik masukan/bundel lain). Di LUAR `router` (yang
+   * `null` saat probe gagal `auth-failed`, persis keadaan yang memicu rotasi) supaya pesan rotasi tetap dapat
+   * ditampilkan walau `router` sendiri `null`.
+   */
+  rotation?: RotationOutcome;
 }
 
 /**

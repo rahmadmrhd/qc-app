@@ -1,7 +1,15 @@
-import type { MndpDevice, MndpSearch, RouterFacts, RouterProbe } from '@countrylock/router';
+import type {
+  MndpDevice,
+  MndpSearch,
+  RotationOutcome,
+  RouterFacts,
+  RouterProbe,
+} from '@countrylock/router';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import type { attemptCredentialRotation } from './credential-rotation';
 import type { listenMndp } from './mndp-listener';
 import type { probeRouter } from './rest-client';
+import type { RouterCredentialEntry, RouterCredentialStore } from './router-credential-store';
 import { createRouterService } from './service';
 
 const ROUTER_IP = '192.168.88.2';
@@ -33,6 +41,7 @@ const facts = (over: Partial<RouterFacts> = {}): RouterFacts => ({
 });
 const OK: RouterProbe = { ok: true, facts: facts() };
 const UNREACHABLE: RouterProbe = { ok: false, outcome: 'unreachable' };
+const AUTH_FAILED: RouterProbe = { ok: false, outcome: 'auth-failed' };
 
 const device = (identity: string, addresses: string[]): MndpDevice => ({
   key: identity,
@@ -64,6 +73,7 @@ function setup(opts: { periodMs?: number; searchSeconds?: number } = {}) {
   let bundleReads = 0;
   const probeQueue: Array<() => Promise<RouterProbe>> = [];
   const listenQueue: Array<(signal: AbortSignal | undefined) => Promise<MndpSearch>> = [];
+  const rotateQueue: Array<() => Promise<RotationOutcome>> = [];
   const signals: Array<AbortSignal | undefined> = [];
 
   const probe = vi.fn(async () => {
@@ -75,6 +85,32 @@ function setup(opts: { periodMs?: number; searchSeconds?: number } = {}) {
     const next = listenQueue.shift();
     return next ? next(options.signal) : { listening: true, devices: [] };
   }) as unknown as typeof listenMndp & ReturnType<typeof vi.fn>;
+  // Peta identitas->kredensial TRIVIAL (bukan `createRouterCredentialStore` Task 2 sungguhan -- tes `service.ts`
+  // hanya butuh sesuatu yang MEMATUHI `RouterCredentialStore`, tak perlu disk/enkripsi): dibagi dengan
+  // `rotateCredential` di bawah hanya lewat prop ini, persis pola suntik `deps.credentialStore` sungguhan.
+  const credentials = new Map<string, RouterCredentialEntry>();
+  const credentialStore: RouterCredentialStore = {
+    get: (identity) => credentials.get(identity) ?? null,
+    set: (identity, value) => credentials.set(identity, value),
+  };
+  const rotateCalls: Array<{
+    host: string;
+    username: string;
+    activePassword: string;
+    routerIdentity: string;
+  }> = [];
+  const rotateCredential = vi.fn(
+    async (options: Parameters<typeof attemptCredentialRotation>[0]) => {
+      rotateCalls.push({
+        host: options.host,
+        username: options.username,
+        activePassword: options.activePassword,
+        routerIdentity: options.routerIdentity,
+      });
+      const next = rotateQueue.shift();
+      return next ? next() : 'unknown-credentials';
+    },
+  ) as unknown as typeof attemptCredentialRotation & ReturnType<typeof vi.fn>;
 
   const service = createRouterService({
     probe,
@@ -89,6 +125,8 @@ function setup(opts: { periodMs?: number; searchSeconds?: number } = {}) {
     now: () => clock,
     periodMs: opts.periodMs ?? 60_000,
     searchSeconds: opts.searchSeconds ?? 65,
+    credentialStore,
+    rotateCredential,
   });
   const emitted: ReturnType<typeof service.status>[] = [];
   service.onChange((s) => emitted.push(s));
@@ -101,6 +139,11 @@ function setup(opts: { periodMs?: number; searchSeconds?: number } = {}) {
     listenQueue,
     signals,
     emitted,
+    credentialStore,
+    credentials,
+    rotateCredential,
+    rotateQueue,
+    rotateCalls,
     setBundle: (b: Bundle | null) => {
       bundle = b;
     },
@@ -717,5 +760,125 @@ describe('sandi tidak bocor', () => {
     expect(JSON.stringify(logs)).not.toContain(SENTINEL);
     // sandi hanya sampai ke probe
     expect(JSON.stringify(t.probe.mock.calls)).toContain(SENTINEL);
+  });
+});
+
+describe('rotasi kredensial (langkah 4)', () => {
+  test('auth-failed memicu rotateCredential dengan routerIdentity = bundle.routerIp (BUKAN routerHash)', async () => {
+    const t = setup();
+    t.probeQueue.push(async () => AUTH_FAILED);
+    t.rotateQueue.push(async () => 'unknown-credentials');
+    await t.service.check();
+    expect(t.rotateCalls).toEqual([
+      {
+        host: ROUTER_IP,
+        username: 'admin',
+        activePassword: SENTINEL,
+        routerIdentity: ROUTER_IP, // BUKAN `HASH`
+      },
+    ]);
+  });
+
+  test('probe sukses (bukan auth-failed) TIDAK memicu rotateCredential sama sekali', async () => {
+    const t = setup();
+    await t.service.check();
+    expect(t.rotateCredential).not.toHaveBeenCalled();
+    expect(t.service.status().rotation).toBeUndefined();
+  });
+
+  test('status().rotation mencerminkan hasil rotasi TERAKHIR untuk pemeriksaan ini', async () => {
+    const t = setup();
+    t.probeQueue.push(async () => AUTH_FAILED);
+    t.rotateQueue.push(async () => 'rotation-failed');
+    const status = await t.service.check();
+    expect(status.rotation).toBe('rotation-failed');
+    expect(t.service.status().rotation).toBe('rotation-failed');
+  });
+
+  test('"unverified" dan "unknown-credentials" juga dilaporkan di status().rotation', async () => {
+    const t = setup();
+    t.probeQueue.push(async () => AUTH_FAILED);
+    t.rotateQueue.push(async () => 'unverified');
+    expect((await t.service.check()).rotation).toBe('unverified');
+
+    t.probeQueue.push(async () => AUTH_FAILED);
+    t.rotateQueue.push(async () => 'unknown-credentials');
+    expect((await t.service.check()).rotation).toBe('unknown-credentials');
+  });
+
+  test('rotasi "unchanged" memicu probe ULANG dengan sandi bundel aktif -- status akhir TIDAK lagi auth-failed basi', async () => {
+    const t = setup();
+    t.probeQueue.push(async () => AUTH_FAILED); // probe reguler pertama: gagal
+    t.rotateQueue.push(async () => 'unchanged'); // rotasi: ternyata sudah cocok
+    t.probeQueue.push(async () => OK); // probe ULANG setelah rotasi: sukses
+    const status = await t.service.check();
+    expect(status.rotation).toBe('unchanged');
+    // TANPA probe ulang, verdict akan tetap 'auth-failed' (hasil probe REGULER pertama); dengan probe ulang,
+    // status mencerminkan keadaan TERKINI (sudah bekerja), bukan yang basi.
+    expect(status.verdict.kind).toBe('ok');
+    expect(status.router).not.toBeNull();
+    expect(t.probe).toHaveBeenCalledTimes(2); // probe reguler + probe ulang setelah rotasi
+  });
+
+  test('rotasi "rotated" JUGA memicu probe ulang', async () => {
+    const t = setup();
+    t.probeQueue.push(async () => AUTH_FAILED);
+    t.rotateQueue.push(async () => 'rotated');
+    t.probeQueue.push(async () => OK);
+    const status = await t.service.check();
+    expect(status.rotation).toBe('rotated');
+    expect(status.verdict.kind).toBe('ok');
+  });
+
+  test('rotasi "rotation-failed"/"unverified"/"unknown-credentials" TIDAK memicu probe ulang -- verdict tetap auth-failed', async () => {
+    const t = setup();
+    t.probeQueue.push(async () => AUTH_FAILED);
+    t.rotateQueue.push(async () => 'rotation-failed');
+    const status = await t.service.check();
+    expect(status.verdict.kind).toBe('auth-failed');
+    expect(t.probe).toHaveBeenCalledTimes(1); // HANYA probe reguler, tanpa probe ulang
+  });
+
+  test('re-probe setelah rotasi yang gagal TETAP melaporkan rotation (bukan ikut gagal diam-diam)', async () => {
+    const t = setup();
+    t.probeQueue.push(async () => AUTH_FAILED);
+    t.rotateQueue.push(async () => 'unchanged');
+    t.probeQueue.push(async () => AUTH_FAILED); // probe ulang GAGAL lagi (jaringan berubah lagi di antaranya)
+    const status = await t.service.check();
+    expect(status.rotation).toBe('unchanged'); // hasil rotasi tetap dilaporkan apa adanya
+    expect(status.verdict.kind).toBe('auth-failed'); // tapi verdict ikut hasil probe ulang yang gagal, bukan dipaksa 'ok'
+  });
+
+  test('bundleChanged() mereset rotation ke undefined SEBELUM pemeriksaan baru selesai', async () => {
+    const t = setup();
+    t.probeQueue.push(async () => AUTH_FAILED);
+    t.rotateQueue.push(async () => 'rotation-failed');
+    await t.service.check();
+    expect(t.service.status().rotation).toBe('rotation-failed');
+
+    t.setBundle({ ...t.current(), routerHash: 'b'.repeat(64) });
+    t.service.bundleChanged();
+    expect(t.service.status().rotation).toBeUndefined();
+  });
+
+  test('hasil rotasi milik bundel LAMA (berganti selagi rotasi berjalan) dibuang, tak jadi lastRotation bundel baru', async () => {
+    const t = setup();
+    t.probeQueue.push(async () => AUTH_FAILED);
+    const rotationDone = defer<RotationOutcome>();
+    t.rotateQueue.push(() => rotationDone.promise);
+    const checkPromise = t.service.check();
+    // Biarkan `runCheck` sampai ke `await deps.rotateCredential(...)` (masih menunggu `rotationDone`).
+    await vi.advanceTimersByTimeAsync(0);
+
+    // Bundel berganti SELAGI rotasi masih berjalan.
+    t.setBundle({ ...t.current(), routerIp: '192.168.88.3', routerHash: 'c'.repeat(64) });
+    t.service.bundleChanged();
+    expect(t.service.status().rotation).toBeUndefined();
+
+    // Rotasi bundel LAMA akhirnya selesai -- hasilnya milik masukan yang sudah tak berlaku, harus dibuang.
+    rotationDone.resolve('rotated');
+    await checkPromise.catch(() => undefined);
+    await vi.advanceTimersByTimeAsync(2000); // beri waktu pemeriksaan ulang (bundel baru) berjalan
+    expect(t.service.status().rotation).not.toBe('rotated');
   });
 });

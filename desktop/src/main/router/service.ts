@@ -10,15 +10,26 @@ import {
   type MarkerState,
   type MndpSearch,
   markerState,
+  type RotationOutcome,
   type RouterProbe,
   type RouterStatus,
 } from '@countrylock/router';
+import type { attemptCredentialRotation } from './credential-rotation';
 import type { listenMndp } from './mndp-listener';
 import type { probeRouter } from './rest-client';
+import type { RouterCredentialStore } from './router-credential-store';
 
 export interface RouterServiceDeps {
   probe: typeof probeRouter;
   listen: typeof listenMndp;
+  /** Penyimpanan lokal sandi router (Task 2); dibagi dengan `rotateCredential`. */
+  credentialStore: RouterCredentialStore;
+  /**
+   * Rotasi kredensial otomatis (langkah 4, urutan anti-lockout): dipanggil `runCheck` SETELAH `probe` gagal
+   * `auth-failed` menggunakan sandi bundel aktif (lihat titik panggilan di `runCheck`). Disuntik (bukan dipanggil
+   * langsung) persis pola `probe`/`listen`, agar tes dapat memalsukannya.
+   */
+  rotateCredential: typeof attemptCredentialRotation;
   /** null = tak ada bundel aktif. `number` (nomor bundel) ikut dalam kunci masukan bila tersedia. */
   bundle: () => {
     routerIp: string;
@@ -83,6 +94,11 @@ export function createRouterService(deps: RouterServiceDeps): RouterService {
   let search: MndpSearch | null = null;
   /** Kunci masukan pemilik `probe`/`search`/`pending`; null = belum ada. */
   let resultKey: string | null = null;
+  /** Hasil rotasi kredensial TERAKHIR (langkah 4) untuk `resultKey` saat ini; `null` = belum pernah dicoba untuk
+   *  masukan ini. Direset bersamaan dengan `probe`/`search` DI MANA PUN keduanya direset (`resetResult`,
+   *  `inputChanged`, cabang ganti-kunci di `runCheck`) -- hasil milik bundel lama tak boleh terus tampil untuk
+   *  bundel baru. */
+  let lastRotation: RotationOutcome | null = null;
   let checkedAt: number | null = null;
   let inflight: Promise<void> | null = null;
   let controller: AbortController | null = null;
@@ -158,7 +174,7 @@ export function createRouterService(deps: RouterServiceDeps): RouterService {
     }
     const paused = flag(deps.injecting, true);
     reportedPaused = paused;
-    return {
+    const result: RouterStatus = {
       verdict: { kind: verdict.kind, message: verdict.message },
       router,
       found: verdict.found.map((d) => ({
@@ -170,6 +186,11 @@ export function createRouterService(deps: RouterServiceDeps): RouterService {
       busy: inflight !== null,
       paused,
     };
+    // Hasil milik masukan lain (bundel berganti tanpa pemberitahuan) dianggap belum ada, sama seperti
+    // `probe`/`search` di atas (lihat `fresh`); `rotation` di LUAR `router` (yang `null` saat `auth-failed`,
+    // persis keadaan yang memicu rotasi) supaya pesan rotasi tetap tampil walau `router` sendiri `null`.
+    if (fresh && lastRotation !== null) result.rotation = lastRotation;
+    return result;
   }
 
   function emit(): void {
@@ -232,6 +253,7 @@ export function createRouterService(deps: RouterServiceDeps): RouterService {
     resultKey = null;
     pending = true;
     checkedAt = null;
+    lastRotation = null;
   }
 
   /** Masukan berubah tanpa `bundleChanged()`: tampilkan `checking`, lalu periksa bila boleh, selain itu jadwalkan sebentar lagi. */
@@ -270,6 +292,7 @@ export function createRouterService(deps: RouterServiceDeps): RouterService {
       search = null;
       pending = true;
       checkedAt = null;
+      lastRotation = null;
     }
     resultKey = runKey;
     activeRunKey = runKey;
@@ -294,6 +317,50 @@ export function createRouterService(deps: RouterServiceDeps): RouterService {
       if (stale()) return;
       // Dibatalkan pemanggil: bukan keadaan router, jadi tak memulai pencarian MNDP dan tak disimpan.
       if (!result.ok && result.outcome === 'cancelled') return;
+
+      // Langkah 4 (rotasi kredensial, urutan anti-lockout): probe GAGAL karena sandi bundel aktif ditolak router
+      // -- coba pulihkan otomatis SEBELUM menyimpan `result` sebagai hasil akhir. `rotateCredential` sendiri tak
+      // pernah melempar (lihat `credential-rotation.ts`), tapi dibungkus try/catch lagi di sini: kegagalan rotasi
+      // TAK PERNAH boleh menjatuhkan pemeriksaan router itu sendiri.
+      if (!result.ok && result.outcome === 'auth-failed') {
+        let rotation: RotationOutcome | null = null;
+        try {
+          rotation = await deps.rotateCredential(
+            {
+              host: bundle.routerIp,
+              username: bundle.username,
+              activePassword: bundle.password,
+              routerIdentity: bundle.routerIp,
+              signal: own.signal,
+            },
+            deps.credentialStore,
+            deps.probe,
+          );
+        } catch {
+          rotation = null;
+        }
+        if (stale()) return;
+        lastRotation = rotation;
+        if (rotation === 'unchanged' || rotation === 'rotated') {
+          // Sandi bundel aktif kini TERBUKTI bekerja (diverifikasi `attemptCredentialRotation` sendiri lewat
+          // probe REST SEKETIKA) -- probe ulang SEKALI supaya status tak terus menunjukkan `auth-failed` yang
+          // sudah basi sampai siklus pemeriksaan berikutnya (hingga 60 detik). Re-probe gagal (jaringan
+          // berubah lagi di antaranya) = biarkan `result` (auth-failed lama) apa adanya; siklus berikutnya
+          // yang memperbaikinya.
+          try {
+            const reProbe = await deps.probe({
+              host: bundle.routerIp,
+              username: bundle.username,
+              password: bundle.password,
+              signal: own.signal,
+            });
+            if (!stale()) result = reProbe;
+          } catch {
+            // Dibiarkan: `result` tetap yang lama.
+          }
+          if (stale()) return;
+        }
+      }
 
       let found: MndpSearch | null = null;
       if (!result.ok && result.outcome === 'unreachable') {
@@ -349,6 +416,7 @@ export function createRouterService(deps: RouterServiceDeps): RouterService {
     resultKey = null;
     pending = true;
     checkedAt = null;
+    lastRotation = null;
     emit();
     // Hanya bila jendela terlihat dan tak ada inject/Multi: selebihnya `checking` menunggu pemeriksaan renderer (fokus).
     if (autoEligible()) void runCheck();

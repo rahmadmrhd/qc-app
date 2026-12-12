@@ -78,10 +78,12 @@ import { createNotifier } from './notify/notifier';
 import { devProtocolRegistration } from './protocol-registration';
 import { parseQcUrl } from './qc-url';
 import { applyPlan, readBridgePortBridges, writeMarker } from './router/apply-client';
+import { attemptCredentialRotation } from './router/credential-rotation';
 import { listenMndp } from './router/mndp-listener';
 import { networkInputKey } from './router/network-key';
 import { probeRouter } from './router/rest-client';
 import { writeRouterBackup } from './router/router-backup';
+import { createRouterCredentialStore } from './router/router-credential-store';
 import { readAndDiff } from './router/router-sync';
 import { createRouterService, type RouterService } from './router/service';
 import { createSettingsStore } from './settings';
@@ -349,6 +351,19 @@ function runApp(): void {
     // Token Bearer: terenkripsi safeStorage bila tersedia; bila tidak, hanya di memori.
     const tokens = createTokenStore(
       join(userData, 'auth.json'),
+      safeStorage.isEncryptionAvailable()
+        ? {
+            encrypt: (plain) => safeStorage.encryptString(plain),
+            decrypt: (data) => safeStorage.decryptString(data),
+          }
+        : null,
+    );
+    // Sandi router jump (langkah 4, rotasi kredensial): pola PERSIS token Bearer di atas -- terenkripsi
+    // `safeStorage` bila tersedia, hanya di memori bila tidak. SATU instance untuk seluruh umur proses (disuntik
+    // ke `createRouterService` di bawah dan tak pernah dibuat ulang): dua instance pada berkas yang sama akan
+    // saling menimpa tanpa pernah melihat perubahan satu sama lain (lihat Task 2, `router-credential-store.ts`).
+    const routerCredentials = createRouterCredentialStore(
+      join(userData, 'router-credentials.json'),
       safeStorage.isEncryptionAvailable()
         ? {
             encrypt: (plain) => safeStorage.encryptString(plain),
@@ -706,6 +721,8 @@ function runApp(): void {
         mainWindow.isVisible() &&
         !mainWindow.isMinimized(),
       now: () => Date.now(),
+      credentialStore: routerCredentials,
+      rotateCredential: attemptCredentialRotation,
     });
     router = routerService;
     routerService.onChange((status) => {

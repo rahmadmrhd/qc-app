@@ -1,4 +1,4 @@
-import type { MarkerState, RouterStatus } from '@countrylock/bridge-contract';
+import type { MarkerState, RotationOutcome, RouterStatus } from '@countrylock/bridge-contract';
 import { Router } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import type { UseRouter } from '../use-router';
@@ -30,6 +30,20 @@ const MARKER_LABEL: Record<MarkerState, string> = {
   unreadable: 'tidak terbaca',
   'out-of-sync': 'tidak sama dengan bundel ini',
   'in-sync': 'sama dengan bundel ini',
+};
+
+/**
+ * Pesan rotasi kredensial otomatis (langkah 4) -- hanya DUA keadaan genting yang butuh pesan (G5, konsisten
+ * dengan urgensi berbeda `RotationOutcome` di `countrylock/src/router/types.ts`): `'rotation-failed'` bisa
+ * dicoba lagi otomatis pada pemeriksaan berikutnya, sedangkan `'unverified'` adalah keadaan genting yang butuh
+ * pengecekan manual (router mungkin kini tak dapat diautentikasi dengan sandi lama MAUPUN baru).
+ * `'rotated'`/`'unchanged'`/`undefined` adalah keadaan normal, tanpa pesan. `'unknown-credentials'` JUGA tanpa
+ * pesan di sini (keputusan pemilik belum diminta; lihat catatan laporan Task 3 -- celah yang disengaja, bukan
+ * kelalaian).
+ */
+const ROTATION_MESSAGE: Partial<Record<RotationOutcome, string>> = {
+  'rotation-failed': 'Rotasi sandi gagal, akan dicoba lagi.',
+  unverified: 'Rotasi sandi perlu pengecekan manual.',
 };
 
 /**
@@ -114,6 +128,12 @@ export function RouterCard({ router, onApply }: { router: UseRouter; onApply?: (
         {status.paused ? (
           <p role="status" className="text-sm text-muted-foreground">
             Pemeriksaan ditunda selama inject berjalan.
+          </p>
+        ) : null}
+
+        {status.rotation !== undefined && ROTATION_MESSAGE[status.rotation] !== undefined ? (
+          <p role="status" className="text-sm text-warning-text">
+            {ROTATION_MESSAGE[status.rotation]}
           </p>
         ) : null}
 

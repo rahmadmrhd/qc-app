@@ -95,6 +95,7 @@ export type { RouterDiff } from './router/reconcile';
 export type {
   MarkerState,
   MndpDevice,
+  RotationOutcome,
   RouterFacts,
   RouterInventory,
   RouterProbeOutcome,

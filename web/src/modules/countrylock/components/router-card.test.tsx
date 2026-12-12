@@ -199,6 +199,35 @@ describe('RouterCard: tombol Periksa lagi', () => {
   });
 });
 
+describe('RouterCard: rotasi kredensial (langkah 4)', () => {
+  test('rotation-failed: pesan "akan dicoba lagi" tampil', () => {
+    render(
+      <RouterCard
+        router={router(statusOf('auth-failed', { router: null, rotation: 'rotation-failed' }))}
+      />,
+    );
+    expect(screen.getByText('Rotasi sandi gagal, akan dicoba lagi.')).toBeInTheDocument();
+  });
+
+  test('unverified: pesan "perlu pengecekan manual" tampil', () => {
+    render(
+      <RouterCard
+        router={router(statusOf('auth-failed', { router: null, rotation: 'unverified' }))}
+      />,
+    );
+    expect(screen.getByText('Rotasi sandi perlu pengecekan manual.')).toBeInTheDocument();
+  });
+
+  test('rotated, unchanged, unknown-credentials, dan tak ada rotasi sama sekali: tanpa pesan rotasi', () => {
+    const noMessage = ['rotated', 'unchanged', 'unknown-credentials', undefined] as const;
+    for (const rotation of noMessage) {
+      const { unmount } = render(<RouterCard router={router(statusOf('ok', { rotation }))} />);
+      expect(screen.queryByText(/[Rr]otasi sandi/)).toBeNull();
+      unmount();
+    }
+  });
+});
+
 describe('RouterCard: tombol Terapkan konfigurasi (langkah 3)', () => {
   test('tampil hanya bila onApply ada, verdict ok, dan tidak paused; memanggil onApply', async () => {
     const onApply = vi.fn();
