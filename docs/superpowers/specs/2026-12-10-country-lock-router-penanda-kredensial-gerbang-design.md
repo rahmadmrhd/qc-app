@@ -103,7 +103,7 @@ export function blocksInjectForSync(marker: MarkerState): boolean {
 
 - Murni: `blocksInjectForSync` (tabel kasus 4 `MarkerState`), penghitungan `mode` dari keanggotaan bridge-port (kasus tak ada yang cocok → `''`).
 - `credential-rotation.test.ts`: tabel kasus 6 langkah §5.2 — SETIAP langkah gagal diuji TERPISAH, termasuk kasus genting langkah 5 (REST sukses, verifikasi gagal → cache TAK berubah, bukan "gagal" biasa).
-- `router-credential-store.test.ts`: pola sama `token-store.test.ts` yang sudah ada (tanpa `safeStorage` = fitur nonaktif, bukan galat).
+- `router-credential-store.test.ts`: pola sama `token-store.test.ts` yang sudah ada (tanpa `safeStorage` = HANYA MEMORI, bukan fitur nonaktif dan bukan galat -- lihat perbaikan kata di §5.2, 2026-12-13).
 
 ## 7. Dampak pada dokumen lain
 
