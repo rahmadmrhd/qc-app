@@ -62,7 +62,8 @@ describe('layanan router + klien REST nyata', () => {
       writeMarker: async () => ({ ok: false, outcome: 'unavailable' }),
       readBridgePortBridges: async () => ({ ok: false, outcome: 'unavailable' }),
       routerSyncOptionsOf: () => null,
-      routerBusy: () => false,
+      acquireRouterWrite: () => true,
+      releaseRouterWrite: () => undefined,
     });
 
     const first = service.check();

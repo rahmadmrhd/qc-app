@@ -156,7 +156,10 @@ function setup(overrides: Partial<IpcDeps> = {}, withBundle = true) {
   } satisfies RouterStatus;
   const router = {
     status: vi.fn(() => routerStatus),
-    check: vi.fn(async () => routerStatus),
+    // S-1/I-2 (re-review putaran 2): tipe parameter EKSPLISIT (bukan disimpulkan dari `async () => ...` tanpa
+    // argumen) -- supaya `router.check.mock.calls[n][0]` dapat diperiksa (lihat tes di bawah yang mencocokkan
+    // `{ bypassBackoff: ... }` yang diteruskan `ipc.ts`).
+    check: vi.fn(async (_opts?: { bypassBackoff: boolean }) => routerStatus),
   };
   const webStatus: DeviceWebStatus = {
     state: 'loading',
@@ -1553,15 +1556,17 @@ describe('registerIpc', () => {
 });
 
 describe('kanal router (jembatan v15)', () => {
-  test('status dan check diteruskan ke layanan dan hanya mengembalikan RouterStatus tanpa sandi', async () => {
+  test('status dan check (tanpa niat manual) diteruskan ke layanan dan hanya mengembalikan RouterStatus tanpa sandi', async () => {
     const { call, router, store } = setup();
     const status = await call(BRIDGE_CHANNELS.routerStatus);
     expect(router.status).toHaveBeenCalledOnce();
     const checked = await call(BRIDGE_CHANNELS.routerCheck);
     expect(router.check).toHaveBeenCalledOnce();
-    // Backoff (perbaikan final putaran whole-branch, review akhir): "Periksa lagi" manual melewati jendela
-    // backoff rotasi/silent-write SEKALI -- lihat dokumentasi `check()`/`runCheck()` di `service.ts`.
-    expect(router.check).toHaveBeenCalledWith({ bypassBackoff: true });
+    // S-1/I-2 (re-review putaran 2, MEMBALIK perilaku putaran 1): SEBELUMNYA setiap panggilan kanal ini
+    // meneruskan `bypassBackoff: true` tanpa syarat -- kanal ini JUGA dipicu pemasangan halaman dan fokus
+    // jendela (`use-router.ts`), bukan hanya tombol "Periksa lagi", sehingga backoff 5 menit efektif tak
+    // pernah berlaku. Kini: argumen hilang/`undefined` (seperti di sini) = TANPA niat manual = TANPA bypass.
+    expect(router.check).toHaveBeenCalledWith({ bypassBackoff: false });
     for (const result of [status, checked]) {
       expect(Object.keys(result as object).sort()).toEqual([
         'busy',
@@ -1576,12 +1581,71 @@ describe('kanal router (jembatan v15)', () => {
     store.close();
   });
 
-  test('argumen berlebih ditolak sebelum menyentuh layanan', async () => {
+  test('S-1/I-2 (re-review putaran 2): check({manual:true}) -- SATU-SATUNYA jalur yang meneruskan bypassBackoff', async () => {
+    const { call, router, store } = setup();
+    await call(BRIDGE_CHANNELS.routerCheck, { manual: true });
+    expect(router.check).toHaveBeenCalledWith({ bypassBackoff: true });
+    store.close();
+  });
+
+  test('S-1/I-2 (re-review putaran 2): manual: false, hilang, atau undefined semuanya TANPA bypass', async () => {
+    const { call, router, store } = setup();
+    await call(BRIDGE_CHANNELS.routerCheck, { manual: false });
+    await call(BRIDGE_CHANNELS.routerCheck, undefined);
+    await call(BRIDGE_CHANNELS.routerCheck);
+    for (const invocation of router.check.mock.calls) {
+      expect(invocation[0]).toEqual({ bypassBackoff: false });
+    }
+    store.close();
+  });
+
+  test('argumen berlebih atau salah bentuk ditolak sebelum menyentuh layanan', async () => {
     const { call, router, store } = setup();
     await expect(call(BRIDGE_CHANNELS.routerStatus, 'x')).rejects.toThrow();
     await expect(call(BRIDGE_CHANNELS.routerCheck, { password: 'x' })).rejects.toThrow();
+    await expect(call(BRIDGE_CHANNELS.routerCheck, { manual: true, extra: 1 })).rejects.toThrow();
+    await expect(call(BRIDGE_CHANNELS.routerCheck, { manual: 'ya' })).rejects.toThrow();
+    await expect(call(BRIDGE_CHANNELS.routerCheck, { manual: true }, 'x')).rejects.toThrow();
     expect(router.status).not.toHaveBeenCalled();
     expect(router.check).not.toHaveBeenCalled();
+    store.close();
+  });
+});
+
+describe('I-1 (re-review putaran 2): acquireRouterWrite()/releaseRouterWrite() -- mutual exclusion dua arah', () => {
+  test('klaim kedua gagal selagi dipegang; lepas membuatnya tersedia lagi', () => {
+    const { ipc, store } = setup();
+    expect(ipc.acquireRouterWrite()).toBe(true);
+    expect(ipc.isRouterApplying()).toBe(true);
+    expect(ipc.acquireRouterWrite()).toBe(false); // sudah dipegang
+    expect(ipc.isRouterApplying()).toBe(true); // TETAP true -- klaim kedua yang gagal tidak mengubah apa pun
+    ipc.releaseRouterWrite();
+    expect(ipc.isRouterApplying()).toBe(false);
+    expect(ipc.acquireRouterWrite()).toBe(true); // tersedia lagi
+    ipc.releaseRouterWrite();
+    store.close();
+  });
+
+  test('klaim dari LUAR (simulasi silent-write C1 di router/service.ts) membuat isRouterApplying() true dan menolak jalur manual sampai dilepas', async () => {
+    const { call, ipc, store } = setup();
+    // `IpcHandle.acquireRouterWrite()`/`releaseRouterWrite()` dipanggil DI SINI langsung, memainkan peran
+    // `RouterServiceDeps.acquireRouterWrite`/`releaseRouterWrite` nyata (disuntik `index.ts`, membungkus
+    // method YANG SAMA ini) -- membuktikan `routerSyncBusy()`/`isRouterApplying()` di `ipc.ts` benar-benar
+    // melihat klaim jalur LAIN terpegang, bukan hanya klaim dari dalam `registerIpc` sendiri.
+    expect(ipc.acquireRouterWrite()).toBe(true);
+    expect(ipc.isRouterApplying()).toBe(true);
+    await expect(call(BRIDGE_CHANNELS.routerSyncReadDiff)).rejects.toThrow();
+    await expect(call(BRIDGE_CHANNELS.routerSyncBackupAndApply, [])).rejects.toThrow();
+
+    ipc.releaseRouterWrite();
+    expect(ipc.isRouterApplying()).toBe(false);
+    // Tak lagi ditolak karena SIBUK (ditolak sebelumnya murni karena `routerApplyInFlight`, lihat dua baris di
+    // atas): setelah dilepas, `routerSyncReadDiff` berjalan sampai ke `deps.routerSync.readAndDiff` (bawaan
+    // tes ini `ok:false` -- respons NORMAL, bukan galat ditolak karena sibuk).
+    await expect(call(BRIDGE_CHANNELS.routerSyncReadDiff)).resolves.toEqual({
+      ok: false,
+      outcome: 'unavailable',
+    });
     store.close();
   });
 });

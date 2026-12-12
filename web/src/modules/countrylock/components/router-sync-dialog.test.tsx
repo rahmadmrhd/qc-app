@@ -443,6 +443,11 @@ describe('RouterSyncDialog: Selesai', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Tutup' }));
     await waitFor(() => expect(bridge.routerCalls.check).toBe(1));
     expect(onOpenChange).toHaveBeenCalledWith(false);
+    // S-1/I-2 (re-review putaran 2): I1 TIDAK boleh menyertakan niat manual -- SEBELUMNYA (bug yang
+    // diperbaiki putaran ini) kanal `routerCheck` melewati backoff untuk SETIAP panggilan termasuk ini, jadi
+    // apply manual yang gagal berulang (mis. kredensial masih salah di tengah jalan) memicu rotasi tambahan
+    // tiap kali dialog ditutup.
+    expect(bridge.routerCheckManual).toEqual([false]);
   });
 
   test('I1: penerapan SEBAGIAN gagal (ada failedAt) TIDAK memicu router.check()', async () => {

@@ -4,7 +4,10 @@ import { join } from 'node:path';
 import type { RouterFacts, RouterProbe, RouterProbeOutcome } from '@countrylock/router';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { removeTempDirSync } from '../../../test-support/safe-rm';
-import { attemptCredentialRotation } from './credential-rotation';
+import {
+  type AttemptCredentialRotationOptions,
+  attemptCredentialRotation,
+} from './credential-rotation';
 import type { probeRouter } from './rest-client';
 import { createRouterCredentialStore } from './router-credential-store';
 
@@ -415,7 +418,13 @@ describe('attemptCredentialRotation: knownFailedProbe (Minor #11, perbaikan fina
         activePassword: 'sandi-baru',
         routerIdentity: '10.0.0.1',
         fetchImpl: router.fetchImpl,
-        knownFailedProbe: { ok: true, facts: FACTS },
+        // S-2 (re-review putaran 2): tipe `knownFailedProbe` kini dipersempit ke bentuk gagal-autentikasi saja
+        // (lihat dokumentasinya di `credential-rotation.ts`) -- `as unknown as ...` di sini SENGAJA memaksa
+        // lewat tipe, mensimulasikan pemanggil yang BYPASS TypeScript (mis. lewat `as any`), untuk membuktikan
+        // perlindungan RUNTIME (bukan hanya compile-time) tetap seperti semula bila itu terjadi.
+        knownFailedProbe: { ok: true, facts: FACTS } as unknown as NonNullable<
+          AttemptCredentialRotationOptions['knownFailedProbe']
+        >,
       },
       store,
       router.probe,

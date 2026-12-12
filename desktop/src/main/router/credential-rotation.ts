@@ -57,7 +57,7 @@
 // kombinasi username LAIN akan melanggar batasan itu. Operator yang mengganti username router harus memasukkan
 // username baru itu ke bundel (pengaturan Country Lock), bukan mengandalkan rotasi otomatis menebaknya.
 
-import type { RotationOutcome, RouterProbe } from '@countrylock/router';
+import type { RotationOutcome } from '@countrylock/router';
 import type { probeRouter } from './rest-client';
 import { DEFAULT_TIMEOUT_MS, expectWriteOk, findObjectId, sendRouterRequest } from './rest-client';
 import type { RouterCredentialStore } from './router-credential-store';
@@ -150,8 +150,16 @@ export interface AttemptCredentialRotationOptions {
    * lama, probe sendiri dari nol. Pemanggil bertanggung jawab memastikan nilai ini BENAR milik
    * `host`/`username`/`activePassword` yang SAMA dengan argumen lain di objek opsi ini -- fungsi ini TIDAK
    * memvalidasi itu (lihat `service.ts` untuk satu-satunya pemanggil yang memakainya).
+   *
+   * S-2 (re-review putaran 2, defense-in-depth): tipe DIPERSEMPIT ke bentuk GAGAL-autentikasi saja -- BUKAN
+   * `RouterProbe` penuh (yang juga mengizinkan `ok: true`). SEBELUMNYA tipe longgar ini mengizinkan pemanggil
+   * MASA DEPAN (bukan `service.ts` sekarang, yang sudah benar) memberi probe SUKSES di sini; bila itu terjadi,
+   * langkah 1 di bawah (`activeProbe.ok`) langsung MENULIS `activePassword` ke cache TANPA verifikasi apa pun --
+   * melanggar invarian inti anti-lockout ("cache tak pernah ditimpa sebelum sandi terbukti bekerja"). Pembatasan
+   * INI murni compile-time (TypeScript menandai titik panggil yang salah); perilaku RUNTIME bila seseorang
+   * memaksa lewat `as` tidak diubah (lihat tes yang mengunci perilaku itu di `credential-rotation.test.ts`).
    */
-  knownFailedProbe?: RouterProbe;
+  knownFailedProbe?: { ok: false; outcome: 'auth-failed'; detail?: 'bad-address' };
 }
 
 export async function attemptCredentialRotation(

@@ -258,6 +258,17 @@ export interface IpcHandle {
    * semua pemakai `isInjecting()` (sebagian, mis. status tampilan murni, tak punya konsekuensi yang sama).
    */
   isRouterApplying(): boolean;
+  /**
+   * I-1 (re-review putaran 2): klaim `routerApplyInFlight` -- SATU-SATUNYA penjaga mutual exclusion untuk
+   * SEMUA operasi tulis router (manual, `routerSyncBackupAndApply` di bawah, DAN silent-write C1 di
+   * `router/service.ts`, lewat `RouterServiceDeps.acquireRouterWrite`/`releaseRouterWrite` yang disuntik
+   * `index.ts` membungkus method INI, bukan salinan state terpisah). `true` = berhasil mengklaim (flag
+   * disetel ke `true` SAAT INI, sebelum fungsi kembali -- tiada window di mana flag belum ter-set tapi
+   * pemanggil sudah lanjut menulis); `false` = sudah dipegang jalur lain, batalkan, JANGAN menulis.
+   */
+  acquireRouterWrite(): boolean;
+  /** Lepas klaim `acquireRouterWrite()` -- WAJIB dipanggil di `finally`, apa pun hasilnya (sukses/gagal/melempar). */
+  releaseRouterWrite(): void;
 }
 
 export function registerIpc(deps: IpcDeps): IpcHandle {
@@ -279,6 +290,26 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
    * sama masih ditulis (arah sebaliknya dari `isInjectBusy`/`routerSyncBusy` di bawah).
    */
   let routerApplyInFlight = false;
+
+  /**
+   * I-1 (re-review putaran 2): bungkus `routerApplyInFlight = true`/`= false` menjadi fungsi yang dapat dipakai
+   * dari LUAR `registerIpc` (lewat `IpcHandle.acquireRouterWrite`/`releaseRouterWrite`, diekspor di bawah) --
+   * SATU-SATUNYA penjaga mutual exclusion untuk SEMUA operasi tulis router, manual (handler
+   * `routerSyncBackupAndApply` di bawah, yang kini memanggil INI alih-alih menyetel `routerApplyInFlight`
+   * langsung) DAN silent-write C1 (`router/service.ts`, lewat `RouterServiceDeps` yang disuntik `index.ts`).
+   * Semantik SAMA PERSIS dengan penyetelan langsung yang ada sebelumnya: cek-lalu-set dalam SATU pemanggilan
+   * sinkron (tiada `await` di antaranya), jadi tiada window di mana flag belum ter-set tapi pemanggil sudah
+   * lanjut menulis.
+   */
+  function acquireRouterWrite(): boolean {
+    if (routerApplyInFlight) return false;
+    routerApplyInFlight = true;
+    return true;
+  }
+
+  function releaseRouterWrite(): void {
+    routerApplyInFlight = false;
+  }
 
   /**
    * Dipakai KHUSUS `routerSync*` (bukan `isInjectBusy` di atas, yang dipertahankan definisinya persis karena
@@ -439,12 +470,16 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
   });
 
   handle(BRIDGE_CHANNELS.routerCheck, async (_event, ...args): Promise<RouterStatus> => {
-    parseArgs(BRIDGE_ARGS.routerCheck, args);
-    // Backoff (perbaikan final putaran whole-branch, review akhir): "Periksa lagi" manual ADALAH niat operator
-    // EKSPLISIT -- lewati jendela backoff rotasi/silent-write SEKALI untuk siklus pemeriksaan ini (lihat dokumentasi
-    // `check()`/`runCheck()` di `service.ts`); kanal jembatan sendiri TIDAK berubah (tetap tanpa argumen dari
-    // renderer), jadi TANPA kenaikan `BRIDGE_VERSION`.
-    return deps.router.check({ bypassBackoff: true });
+    const [opts] = parseArgs(BRIDGE_ARGS.routerCheck, args);
+    // S-1/I-2 (re-review putaran 2): SEBELUMNYA setiap panggilan kanal ini melewati backoff, tapi kanal ini
+    // JUGA dipicu pemasangan halaman dan fokus jendela (`use-router.ts`) serta I1 (`router-sync-dialog.tsx`
+    // setelah apply manual sukses) -- bukan hanya tombol "Periksa lagi" -- sehingga backoff 5 menit efektif
+    // tak pernah berlaku selama operator sekadar berpindah jendela. Bypass kini HANYA diteruskan bila
+    // renderer secara EKSPLISIT menyatakan niat manual (`opts?.manual === true`, lihat dokumentasi
+    // `QcBridge.router.check` di `bridge-contract.ts`); argumen hilang/`undefined`/`false` = TANPA bypass,
+    // backoff berlaku normal. Lapis KEDUA (defense-in-depth, independen dari renderer mana pun) ada di
+    // `service.ts` (`backoffAllows`, paling banyak 1 bypass per jendela per `routerIp`).
+    return deps.router.check({ bypassBackoff: opts?.manual === true });
   });
 
   // Terapkan selisih router jump, langkah 3 (jembatan v18). Cache hasil `readDiff` TERAKHIR di closure
@@ -540,11 +575,18 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
     if (routerSyncBusy()) {
       throw new IpcError(routerSyncBusyMessage('menerapkan perubahan router jump'));
     }
-    // Disetel SINKRON tepat setelah pemeriksaan di atas (tanpa `await` di antaranya) dan SELALU dibuang lewat
+    // Diklaim SINKRON tepat setelah pemeriksaan di atas (tanpa `await` di antaranya) dan SELALU dilepas lewat
     // `finally`, apa pun hasilnya termasuk melempar -- K12, arah BALIK dari `routerSyncBusy`: tanpa ini, inject
     // baru (`injectRun`, `multiStart`) dapat mulai PERSIS saat `writeBackup`/`applyPlan` di bawah masih menulis
     // ke router yang sama (G3: `applyPlan` butuh waktu nyata atas beberapa langkah REST terhadap router hidup).
-    routerApplyInFlight = true;
+    // I-1 (re-review putaran 2): lewat `acquireRouterWrite()` (bukan menyetel `routerApplyInFlight` langsung)
+    // -- fungsi yang SAMA dipakai silent-write C1 (`router/service.ts`), jadi keduanya benar-benar berebut SATU
+    // flag. `routerSyncBusy()` di atas sudah memeriksa `routerApplyInFlight`, jadi klaim ini semestinya TAK
+    // PERNAH gagal di sini (tiada `await` di antara kedua pemeriksaan pada proses tunggal sinkron) -- tapi
+    // gagal tertutup (tolak, jangan lanjut menulis tanpa klaim) bila suatu hari itu berubah.
+    if (!acquireRouterWrite()) {
+      throw new IpcError(routerSyncBusyMessage('menerapkan perubahan router jump'));
+    }
     try {
       const cached = lastRouterSync;
       lastRouterSync = null;
@@ -640,7 +682,7 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
       }
       return { ...result, backupPath: path };
     } finally {
-      routerApplyInFlight = false;
+      releaseRouterWrite();
       deps.onRouterApplyIdle?.();
     }
   });
@@ -925,6 +967,8 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
     isSingleInjecting: () => running.size > 0,
     isMultiBusy: () => deps.multi.isInjecting(),
     isRouterApplying: () => routerApplyInFlight,
+    acquireRouterWrite,
+    releaseRouterWrite,
   };
 
   async function runInjectRequest(req: InjectRequest): Promise<InjectResult> {

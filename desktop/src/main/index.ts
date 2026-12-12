@@ -734,10 +734,14 @@ function runApp(): void {
         if (!loaded || loaded.number !== bundle.number) return null;
         return routerSyncOptionsFromBundle(loaded);
       },
-      // Sama persis `injecting` di atas (`ipcHandle` belum ada saat opsi ini dibangun, hanya saat FUNGSI ini
-      // DIPANGGIL belakangan -- pola yang sama): `isRouterApplying()` khusus dialog "Terapkan..." manual
-      // (`routerSyncBackupAndApply`) sedang menulis, BUKAN `isInjecting()` (lihat dokumentasinya di `ipc.ts`).
-      routerBusy: () => ipcHandle?.isRouterApplying() ?? false,
+      // I-1 (re-review putaran 2, menggantikan `routerBusy` baca-saja): klaim/lepas `routerApplyInFlight` SAMA
+      // yang dipakai dialog "Terapkan..." manual (`routerSyncBackupAndApply`, `ipc.ts`) -- bukan `isInjecting()`
+      // (lihat dokumentasinya di `ipc.ts`). Sama persis `injecting` di atas, `ipcHandle` belum ada saat opsi ini
+      // dibangun, hanya saat FUNGSI ini DIPANGGIL belakangan (pola yang sama): tanpa `ipcHandle` (semestinya tak
+      // terjadi -- `registerIpc` dipanggil lebih dulu, lihat urutan di bawah), gagal tertutup (`false` = tak
+      // mengklaim, batalkan; `release` tak melakukan apa pun).
+      acquireRouterWrite: () => ipcHandle?.acquireRouterWrite() ?? false,
+      releaseRouterWrite: () => ipcHandle?.releaseRouterWrite(),
     });
     router = routerService;
     routerService.onChange((status) => {

@@ -306,7 +306,16 @@ export interface QcBridge {
    */
   router: {
     status(): Promise<RouterStatus>;
-    check(): Promise<RouterStatus>;
+    /**
+     * S-1/I-2 (re-review putaran 2, 2026-12-13): `manual: true` menyatakan niat operator EKSPLISIT (tombol
+     * "Periksa lagi", `router-card.tsx` lewat `UseRouter.check()`) -- SATU-SATUNYA jalur yang boleh melewati
+     * jendela backoff rotasi/silent-write (`ipc.ts` meneruskan `bypassBackoff` ke layanan HANYA bila ini
+     * `true`). Pemanggilan dari pemasangan halaman dan fokus jendela (`use-router.ts`, internal, TIDAK lewat
+     * `UseRouter.check()`) dan dari I1 (`router-sync-dialog.tsx` setelah apply manual sukses) TIDAK menyertakan
+     * ini (argumen hilang/`undefined` = sama dengan `false`). Argumen opsional, aditif, dan kompatibel mundur
+     * (bawaan falsy) -- TANPA menaikkan `BRIDGE_VERSION`.
+     */
+    check(opts?: { manual?: boolean }): Promise<RouterStatus>;
     onChange(listener: (status: RouterStatus) => void): () => void;
   };
   /**
@@ -767,7 +776,9 @@ export const BRIDGE_ARGS = {
   networkSetAdapter: z.tuple([z.union([z.null(), WindowsMacSchema])]),
   networkBypass: z.tuple([]),
   routerStatus: z.tuple([]),
-  routerCheck: z.tuple([]),
+  // S-1/I-2 (re-review putaran 2): `manual` opsional dan aditif -- argumen hilang/`undefined` berarti TANPA
+  // niat manual (lihat dokumentasi `QcBridge.router.check` di atas). Objek ketat: tak ada field lain diterima.
+  routerCheck: z.tuple([z.strictObject({ manual: z.boolean() }).optional()]),
   routerSyncReadDiff: z.tuple([]),
   routerSyncBackupAndApply: z.tuple([RouterSyncPlanSchema]),
   deviceWebOpen: z.tuple([DeviceWebTargetSchema]),
