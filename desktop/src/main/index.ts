@@ -77,7 +77,7 @@ import { createNotificationStream } from './notify/notification-stream';
 import { createNotifier } from './notify/notifier';
 import { devProtocolRegistration } from './protocol-registration';
 import { parseQcUrl } from './qc-url';
-import { applyPlan } from './router/apply-client';
+import { applyPlan, readBridgePortBridges, writeMarker } from './router/apply-client';
 import { listenMndp } from './router/mndp-listener';
 import { networkInputKey } from './router/network-key';
 import { probeRouter } from './router/rest-client';
@@ -783,6 +783,10 @@ function runApp(): void {
         readAndDiff,
         applyPlan,
         writeBackup: writeRouterBackup,
+        // Langkah 4 (G1): mode-detection (`readBridgePortBridges`) dan penulisan penanda `qc-state`
+        // (`writeMarker`) -- I/O REST nyata, disuntik sama seperti `applyPlan`/`writeRouterBackup` di atas.
+        readBridgePortBridges,
+        writeMarker,
         userDataDir: userData,
         emitProgress: (done, remaining) => {
           if (mainWindow && !mainWindow.isDestroyed()) {

@@ -35,7 +35,9 @@ const TEXT_LIMIT = 100;
 const PATH_RESOURCE = '/rest/system/resource';
 const PATH_IDENTITY = '/rest/system/identity';
 const PATH_DEVICE_MODE = '/rest/system/device-mode';
-const PATH_SCRIPT = '/rest/system/script';
+// Diekspor (langkah 4): `apply-client.ts` memakai jalur yang SAMA untuk menulis penanda `qc-state` (`writeMarker`)
+// -- satu sumber, bukan salinan literal, pola yang sama dengan `PATH_BRIDGES` dkk. di `inventory-client.ts`.
+export const PATH_SCRIPT = '/rest/system/script';
 
 export type Outcome = Extract<RouterProbe, { ok: false }>['outcome'];
 

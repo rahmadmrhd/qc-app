@@ -1,20 +1,40 @@
 // Tes `applyStep`/`applyPlan` (langkah 3, terapkan) atas server HTTP palsu NYATA (`fake-router-rest.ts`, diperluas
 // langkah ini) -- bukan `fetchImpl` yang sepenuhnya palsu, supaya urutan dan bentuk permintaan REST (metode, jalur,
 // badan) benar-benar teruji, bukan sekadar diasumsikan benar oleh level yang sama yang menulisnya.
+//
+// Langkah 4 (penanda penuh, 2026-12-12): tes `resolveActiveMode`/`readBridgePortBridges`/`writeMarker` MENGIKUTI
+// pola yang SAMA (server palsu nyata, bukan `fetchImpl` palsu terpisah) -- `fake-router-rest.ts` diperluas lagi
+// (bukan diduplikasi) agar `/rest/system/script` dan `/rest/interface/bridge/port` ikut mendukung tulis/jadi
+// koleksi, lihat komentar di sana.
 
 import type { ApplyStep } from '@countrylock/router';
-import { buildApplyPlan, diffRouter } from '@countrylock/router';
+import {
+  buildApplyPlan,
+  diffRouter,
+  MARKER_SCRIPT_NAME,
+  markerState,
+  parseMarker,
+} from '@countrylock/router';
+import type { ClProfile } from '@shared/countrylock-bundle';
 import { afterEach, describe, expect, test } from 'vitest';
 import { type FakeRouterRest, startFakeRouterRest } from '../../../test-support/fake-router-rest';
-import { applyPlan, applyStep } from './apply-client';
+import {
+  applyPlan,
+  applyStep,
+  readBridgePortBridges,
+  resolveActiveMode,
+  writeMarker,
+} from './apply-client';
 import {
   PATH_ADDRESSES,
+  PATH_BRIDGE_PORTS,
   PATH_BRIDGES,
   PATH_DHCP_SERVERS,
   PATH_NAT,
   PATH_POOLS,
   readRouterInventory,
 } from './inventory-client';
+import { PATH_SCRIPT } from './rest-client';
 
 const HOST = '127.0.0.1';
 
@@ -912,5 +932,301 @@ describe('round-trip lintas-task: baca -> selisih -> terapkan -> baca ulang -> s
       'dst-address': '192.168.1.60',
       'to-addresses': '10.0.0.20',
     });
+  });
+});
+
+// Langkah 4 (penanda penuh): `resolveActiveMode`, `readBridgePortBridges`, dan `writeMarker` di bawah ini TIDAK
+// dipanggil `applyStep`/`applyPlan` di atas -- dipanggil `ipc.ts` SENDIRI tepat setelah `applyPlan` sukses TOTAL
+// (lihat komentar Task 1 brief dan `apply-client.ts`).
+
+/** Profil `ClProfile` minimal untuk tes `resolveActiveMode`: hanya `modes.single`/`modes.multi.interfaceBridge`
+ *  yang relevan, field lain diisi nilai valid apa adanya (bentuk lengkap: `shared/countrylock-bundle.ts`). */
+function profileWith({ single, multi }: { single: string; multi: string }): ClProfile {
+  const mode = (interfaceBridge: string) => ({
+    ip: '',
+    ipServer: '',
+    connectVia: 'Server' as const,
+    interfaceBridge,
+  });
+  return {
+    brandId: 'brand-test',
+    driver: 'mikrotik',
+    username: 'admin',
+    password: '',
+    web: 'http://{ip}/',
+    modes: { single: mode(single), multi: mode(multi) },
+    nat: { srcNat: null, dstNat: null },
+  };
+}
+
+describe('resolveActiveMode', () => {
+  test('tak ada profil yang cocok dengan bridge aktif -> string kosong', () => {
+    const profiles = [profileWith({ single: 'clbr-a', multi: 'clbr-a-multi' })];
+    expect(resolveActiveMode(profiles, 'bridge-lain')).toBe('');
+  });
+
+  test('bridge aktif cocok dengan modes.single salah satu profil -> "single"', () => {
+    const profiles = [profileWith({ single: 'clbr-a', multi: 'clbr-a-multi' })];
+    expect(resolveActiveMode(profiles, 'clbr-a')).toBe('single');
+  });
+
+  test('bridge aktif cocok dengan modes.multi salah satu profil -> "multi"', () => {
+    const profiles = [profileWith({ single: 'clbr-a', multi: 'clbr-a-multi' })];
+    expect(resolveActiveMode(profiles, 'clbr-a-multi')).toBe('multi');
+  });
+
+  test('tak ada port bridge aktif sama sekali (null) -> string kosong', () => {
+    const profiles = [profileWith({ single: 'clbr-a', multi: 'clbr-a-multi' })];
+    expect(resolveActiveMode(profiles, null)).toBe('');
+  });
+
+  test('profil PERTAMA yang cocok menang bila nama bridge bertabrakan antar profil', () => {
+    const profiles = [
+      profileWith({ single: 'clbr-shared', multi: 'clbr-a-multi' }),
+      profileWith({ single: 'clbr-b', multi: 'clbr-shared' }),
+    ];
+    // "clbr-shared" cocok dengan modes.single profil PERTAMA (menang) MAUPUN modes.multi profil KEDUA -- profil
+    // pertama yang diperiksa (urutan larik) menang, tanpa logika istimewa untuk tabrakan ini.
+    expect(resolveActiveMode(profiles, 'clbr-shared')).toBe('single');
+  });
+});
+
+describe('readBridgePortBridges', () => {
+  test('mengembalikan bridge dari port yang TIDAK disabled, urut jawaban router, tanpa duplikat', async () => {
+    const server = await start(undefined, {
+      bridgePorts: [
+        { '.id': '*1', interface: 'ether1', bridge: 'clbr-a', disabled: 'false' },
+        { '.id': '*2', interface: 'ether2', bridge: 'clbr-b', disabled: 'true' },
+        { '.id': '*3', interface: 'ether3', bridge: 'clbr-a', disabled: 'false' },
+      ],
+    });
+    const result = await readBridgePortBridges(optsFor(server));
+    expect(result).toEqual({ ok: true, bridges: ['clbr-a'] });
+    expect(methods(server)).toEqual([`GET ${PATH_BRIDGE_PORTS}`]);
+  });
+
+  test('tak ada port sama sekali -> larik kosong, bukan kegagalan', async () => {
+    const server = await start();
+    const result = await readBridgePortBridges(optsFor(server));
+    expect(result).toEqual({ ok: true, bridges: [] });
+  });
+
+  test('GET gagal (router tak terjangkau) -> ok:false, outcome "unreachable"', async () => {
+    const closed = await startFakeRouterRest();
+    const { port } = closed;
+    await closed.close();
+    const result = await readBridgePortBridges({
+      host: HOST,
+      port,
+      username: 'admin',
+      password: 'x',
+      timeoutMs: 500,
+    });
+    expect(result).toEqual({ ok: false, outcome: 'unreachable' });
+  });
+
+  test('GET dijawab status tak terduga (403) -> ok:false, outcome "auth-failed"', async () => {
+    const server = await start((path) => (path === PATH_BRIDGE_PORTS ? 'forbidden' : undefined));
+    const result = await readBridgePortBridges(optsFor(server));
+    expect(result).toEqual({ ok: false, outcome: 'auth-failed' });
+  });
+});
+
+describe('writeMarker', () => {
+  test('qc-state belum ada: PUT baru dengan name+source berisi JSON marker', async () => {
+    const server = await start();
+    const result = await writeMarker(
+      optsFor(server),
+      { bundle: 7, routerHash: 'a'.repeat(64), mode: 'single' },
+      () => '2026-12-12T00:00:00.000Z',
+    );
+    expect(result).toEqual({ ok: true });
+    expect(methods(server)).toEqual([`GET ${PATH_SCRIPT}`, `PUT ${PATH_SCRIPT}`]);
+    expect(server.records(PATH_SCRIPT)).toEqual([
+      {
+        '.id': '*1',
+        name: MARKER_SCRIPT_NAME,
+        source: JSON.stringify({
+          v: 1,
+          bundle: 7,
+          routerHash: 'a'.repeat(64),
+          mode: 'single',
+          at: '2026-12-12T00:00:00.000Z',
+        }),
+      },
+    ]);
+  });
+
+  test('qc-state sudah ada: PATCH .id dengan source baru, nama tak diubah', async () => {
+    const server = await start(undefined, {
+      scripts: [{ '.id': '*5', name: MARKER_SCRIPT_NAME, source: 'lama' }],
+    });
+    const result = await writeMarker(
+      optsFor(server),
+      { bundle: 9, routerHash: 'b'.repeat(64), mode: 'multi' },
+      () => '2026-12-12T01:00:00.000Z',
+    );
+    expect(result).toEqual({ ok: true });
+    expect(methods(server)).toEqual([`GET ${PATH_SCRIPT}`, `PATCH ${PATH_SCRIPT}/*5`]);
+    expect(server.records(PATH_SCRIPT)).toEqual([
+      {
+        '.id': '*5',
+        name: MARKER_SCRIPT_NAME,
+        source: JSON.stringify({
+          v: 1,
+          bundle: 9,
+          routerHash: 'b'.repeat(64),
+          mode: 'multi',
+          at: '2026-12-12T01:00:00.000Z',
+        }),
+      },
+    ]);
+  });
+
+  test('entri qc-state PERTAMA yang cocok dipakai (sama dengan pilihan readMarker), entri lain tak tersentuh', async () => {
+    const server = await start(undefined, {
+      scripts: [
+        { '.id': '*3', name: 'lain', source: 'x' },
+        { '.id': '*5', name: MARKER_SCRIPT_NAME, source: 'lama' },
+        { '.id': '*8', name: MARKER_SCRIPT_NAME, source: 'juga-lama' },
+      ],
+    });
+    const result = await writeMarker(
+      optsFor(server),
+      { bundle: 1, routerHash: 'c'.repeat(64), mode: '' },
+      () => '2026-12-12T02:00:00.000Z',
+    );
+    expect(result).toEqual({ ok: true });
+    expect(methods(server)).toEqual([`GET ${PATH_SCRIPT}`, `PATCH ${PATH_SCRIPT}/*5`]);
+    expect(server.records(PATH_SCRIPT)).toEqual([
+      { '.id': '*3', name: 'lain', source: 'x' },
+      {
+        '.id': '*5',
+        name: MARKER_SCRIPT_NAME,
+        source: JSON.stringify({
+          v: 1,
+          bundle: 1,
+          routerHash: 'c'.repeat(64),
+          mode: '',
+          at: '2026-12-12T02:00:00.000Z',
+        }),
+      },
+      { '.id': '*8', name: MARKER_SCRIPT_NAME, source: 'juga-lama' },
+    ]);
+  });
+
+  test('GET daftar skrip gagal (router tak terjangkau) -> ok:false, outcome "unreachable"', async () => {
+    const closed = await startFakeRouterRest();
+    const { port } = closed;
+    await closed.close();
+    const result = await writeMarker(
+      { host: HOST, port, username: 'admin', password: 'x', timeoutMs: 500 },
+      { bundle: 1, routerHash: 'd'.repeat(64), mode: 'single' },
+      () => '2026-12-12T03:00:00.000Z',
+    );
+    expect(result).toEqual({ ok: false, outcome: 'unreachable' });
+  });
+
+  test('GET daftar skrip dijawab status tak terduga -> ok:false, outcome diteruskan', async () => {
+    const server = await start((path) => (path === PATH_SCRIPT ? 'forbidden' : undefined));
+    const result = await writeMarker(
+      optsFor(server),
+      { bundle: 1, routerHash: 'e'.repeat(64), mode: 'single' },
+      () => '2026-12-12T03:30:00.000Z',
+    );
+    expect(result).toEqual({ ok: false, outcome: 'auth-failed' });
+    expect(methods(server)).toEqual([`GET ${PATH_SCRIPT}`]);
+  });
+
+  test('PUT (qc-state belum ada) gagal -> ok:false, outcome diteruskan', async () => {
+    let calls = 0;
+    const server = await start((path) => {
+      if (path !== PATH_SCRIPT) return undefined;
+      calls++;
+      return calls === 1 ? undefined : 'error'; // GET (ke-1) ok, PUT (ke-2) gagal
+    });
+    const result = await writeMarker(
+      optsFor(server),
+      { bundle: 1, routerHash: 'f'.repeat(64), mode: '' },
+      () => '2026-12-12T04:00:00.000Z',
+    );
+    expect(result).toEqual({ ok: false, outcome: 'unavailable' });
+    expect(methods(server)).toEqual([`GET ${PATH_SCRIPT}`, `PUT ${PATH_SCRIPT}`]);
+    // Tak ada entri baru yang lahir -- PUT yang gagal tak pernah menulis.
+    expect(server.records(PATH_SCRIPT)).toEqual([]);
+  });
+
+  test('PATCH (qc-state sudah ada) gagal -> ok:false, outcome diteruskan, entri lama tak tersentuh', async () => {
+    let calls = 0;
+    const server = await start(
+      (path) => {
+        if (path !== `${PATH_SCRIPT}/*5`) return undefined;
+        calls++;
+        return 'error';
+      },
+      { scripts: [{ '.id': '*5', name: MARKER_SCRIPT_NAME, source: 'lama' }] },
+    );
+    const result = await writeMarker(
+      optsFor(server),
+      { bundle: 1, routerHash: 'a1'.repeat(32), mode: '' },
+      () => '2026-12-12T05:00:00.000Z',
+    );
+    expect(result).toEqual({ ok: false, outcome: 'unavailable' });
+    expect(calls).toBe(1);
+    expect(server.records(PATH_SCRIPT)).toEqual([
+      { '.id': '*5', name: MARKER_SCRIPT_NAME, source: 'lama' },
+    ]);
+  });
+
+  test('`.id` entri qc-state yang ditemukan bukan `*<heksadesimal>` -> ok:false, TANPA PATCH/PUT apa pun', async () => {
+    const server = await start(undefined, {
+      scripts: [{ '.id': 'bukan-id-sah', name: MARKER_SCRIPT_NAME, source: 'lama' }],
+    });
+    const result = await writeMarker(
+      optsFor(server),
+      { bundle: 1, routerHash: 'b2'.repeat(32), mode: '' },
+      () => '2026-12-12T06:00:00.000Z',
+    );
+    expect(result).toEqual({ ok: false, outcome: 'bad-response' });
+    expect(methods(server)).toEqual([`GET ${PATH_SCRIPT}`]);
+  });
+});
+
+describe('writeMarker: round-trip dengan markerState/parseMarker (penulis dan pembaca -- readMarker -- harus sepakat)', () => {
+  test.each(['single', 'multi', ''] as const)(
+    'mode=%j tetap terbaca utuh dan markerState -> "in-sync" setelah ditulis',
+    async (mode) => {
+      const server = await start();
+      const routerHash = '7'.repeat(64);
+      const result = await writeMarker(
+        optsFor(server),
+        { bundle: 3, routerHash, mode },
+        () => '2026-12-12T07:00:00.000Z',
+      );
+      expect(result).toEqual({ ok: true });
+      const stored = server.records(PATH_SCRIPT)[0];
+      const source = stored?.source;
+      expect(typeof source).toBe('string');
+      // `markerState` (`@countrylock/router`, dipakai `probeRouter`/`readMarker` sesungguhnya) harus membaca
+      // penanda yang BARU DITULIS ini sebagai "in-sync" terhadap `routerHash` bundel yang sama -- membuktikan
+      // `writeMarker` dan pembaca penanda nyata SELALU sepakat, termasuk untuk `mode: ''` ("belum ditentukan").
+      const state = markerState({ readable: true, source: source as string }, routerHash);
+      expect(state).toBe('in-sync');
+      const parsed = parseMarker(source as string);
+      expect(parsed).toEqual({ v: 1, bundle: 3, routerHash, mode, at: '2026-12-12T07:00:00.000Z' });
+    },
+  );
+
+  test('routerHash BEDA dari bundel aktif -> markerState "out-of-sync" (bukan in-sync keliru)', async () => {
+    const server = await start();
+    const result = await writeMarker(
+      optsFor(server),
+      { bundle: 3, routerHash: '7'.repeat(64), mode: 'single' },
+      () => '2026-12-12T08:00:00.000Z',
+    );
+    expect(result).toEqual({ ok: true });
+    const source = server.records(PATH_SCRIPT)[0]?.source as string;
+    const state = markerState({ readable: true, source }, '8'.repeat(64));
+    expect(state).toBe('out-of-sync');
   });
 });

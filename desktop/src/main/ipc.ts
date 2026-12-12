@@ -54,7 +54,11 @@ import { createInjectRunner, findProfile, REASON_MESSAGES } from './inject-runne
 import { IpcError, parseArgs, sanitizeProgress } from './ipc-support';
 import { MULTI_CHANNEL_KEYS, type MultiHost } from './multi/host';
 import type { NetworkService } from './network/service';
-import type { ProbeRouterOptions } from './router/rest-client';
+// `resolveActiveMode` (langkah 4, G1): murni, dipakai SEBELUM `deps.routerSync.writeMarker` untuk menentukan
+// field `mode` dari bridge aktif yang dibaca `deps.routerSync.readBridgePortBridges` -- bukan I/O, jadi diimpor
+// langsung (beda dari `applyPlan`/`writeBackup` yang disuntik lewat `routerSync` karena menyentuh router/disk nyata).
+import { resolveActiveMode } from './router/apply-client';
+import type { Outcome, ProbeRouterOptions } from './router/rest-client';
 import type { RouterBackupInput } from './router/router-backup';
 import type { RouterSyncOptions } from './router/router-sync';
 import type { RouterService } from './router/service';
@@ -140,6 +144,27 @@ export interface IpcDeps {
       onProgress: (done: ApplyStep[], remaining: ApplyStep[]) => void,
     ): Promise<ApplyPlanResult>;
     writeBackup(input: RouterBackupInput): Promise<{ path: string }>;
+    /**
+     * Langkah 4 (G1), mode-detection: satu `GET /interface/bridge/port` ringan untuk tahu bridge mana yang
+     * sedang memegang port AKTIF -- dipakai menentukan `mode` penanda SEBELUM `writeMarker` dipanggil. Kegagalan
+     * (transport atau status tak terduga) TIDAK menggagalkan penulisan penanda: pemanggil (handler
+     * `routerSyncBackupAndApply`) memperlakukannya sebagai "mode belum dapat ditentukan" (`mode: ''`), bukan
+     * kegagalan -- penanda struktural (G1) tak boleh gagal hanya karena mode belum dapat ditentukan.
+     */
+    readBridgePortBridges(
+      options: ProbeRouterOptions,
+    ): Promise<{ ok: true; bridges: string[] } | { ok: false; outcome: Outcome }>;
+    /**
+     * Penanda `qc-state` (langkah 4, G1): dipanggil TEPAT setelah `applyPlan` di handler `routerSyncBackupAndApply`
+     * sukses TOTAL (`failedAt: null` DAN tanpa langkah yang diblokir self-connection -- N1). Kegagalan `writeMarker`
+     * TAK PERNAH menggagalkan respons apply itu sendiri ke renderer: apply sendiri sudah sukses, penanda hanyalah
+     * pencatatan tambahan di router -- ditangkap dan dicatat saja (lihat handler), tak pernah `throw`.
+     */
+    writeMarker(
+      options: ProbeRouterOptions,
+      marker: { bundle: number; routerHash: string; mode: string },
+      now: () => string,
+    ): Promise<{ ok: true } | { ok: false; outcome: Outcome }>;
     userDataDir: string;
     emitProgress(done: ApplyStep[], remaining: ApplyStep[]): void;
   };
@@ -544,9 +569,10 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
       // kedua sisi datang dari SATU panggilan `buildApplyPlan` murni yang deterministik atas `diff`/`actual` yang
       // SAMA -- jika itu berubah, kegagalan yang terjadi adalah MENOLAK rencana yang sah (gagal tertutup), bukan
       // menerima rencana palsu.
-      const expectedSteps = RouterSyncPlanSchema.parse(
-        buildApplyPlan(cached.diff, cached.inventory, cached.host).steps,
-      );
+      // `expectedPlan` DISIMPAN UTUH (bukan hanya `.steps`): `blockedBySelfConnection`-nya dipakai lagi di bawah
+      // untuk menjaga kejujuran penanda (G1) -- lihat komentar di titik pemanggilan `writeMarker`.
+      const expectedPlan = buildApplyPlan(cached.diff, cached.inventory, cached.host);
+      const expectedSteps = RouterSyncPlanSchema.parse(expectedPlan.steps);
       if (JSON.stringify(steps) !== JSON.stringify(expectedSteps)) {
         throw new IpcError('Rencana penerapan tidak cocok dengan selisih yang ditinjau');
       }
@@ -567,6 +593,48 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
         steps,
         (done, remaining) => deps.routerSync.emitProgress(done, remaining),
       );
+      // Penanda `qc-state` (langkah 4, G1/N1): HANYA saat penerapan sukses TOTAL -- `failedAt === null` (BUKAN
+      // `remaining.length === 0`: langkah TERAKHIR yang gagal juga punya `remaining: []` dengan `failedAt` terisi,
+      // lihat `applyPlan`) DAN tanpa langkah yang sengaja diblokir self-connection (K5c) yang berarti router belum
+      // benar-benar sepenuhnya sinkron dengan `routerDesired` walau seluruh `steps` yang DIKIRIM sukses. Separuh
+      // jadi atau ada yang diblokir = penanda TETAP seperti sebelumnya (tak disentuh sama sekali).
+      if (result.failedAt === null && expectedPlan.blockedBySelfConnection.length === 0) {
+        // Kegagalan APA PUN di sini (mode-detection maupun writeMarker sendiri, baik `ok:false` maupun melempar)
+        // TIDAK PERNAH mengubah respons `routerSyncBackupAndApply` ke renderer -- apply itu sendiri SUDAH sukses;
+        // penanda hanyalah pencatatan tambahan di router. Dicatat lewat `console.error` saja, tanpa `cached.password`
+        // atau objek opsi REST apa pun (hanya kode `outcome`/pesan galat yang aman untuk log).
+        try {
+          const bridgePorts = await deps.routerSync.readBridgePortBridges({
+            host: cached.host,
+            username: cached.username,
+            password: cached.password,
+          });
+          // Bridge PERTAMA (urut jawaban router) yang cocok dengan profil mana pun menang -- biasanya hanya satu
+          // bridge Country Lock yang punya port aktif pada satu waktu; `resolveActiveMode` sendiri murni (§5.1).
+          let mode = '';
+          if (bridgePorts.ok) {
+            for (const bridge of bridgePorts.bridges) {
+              mode = resolveActiveMode(current.settings.profiles, bridge);
+              if (mode !== '') break;
+            }
+          }
+          const markerResult = await deps.routerSync.writeMarker(
+            { host: cached.host, username: cached.username, password: cached.password },
+            { bundle: cached.bundleNumber, routerHash: cached.routerHash, mode },
+            () => new Date().toISOString(),
+          );
+          if (!markerResult.ok) {
+            console.error(
+              `[routerSync] gagal menulis penanda qc-state setelah penerapan sukses: ${markerResult.outcome}`,
+            );
+          }
+        } catch (error) {
+          console.error(
+            '[routerSync] gagal menulis penanda qc-state setelah penerapan sukses:',
+            error,
+          );
+        }
+      }
       return { ...result, backupPath: path };
     } finally {
       routerApplyInFlight = false;
