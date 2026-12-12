@@ -11,6 +11,7 @@ import {
   type MarkerState,
   markerState,
   type RouterDiff,
+  type RouterInventory,
   type RouterProbeOutcome,
 } from '@countrylock/router';
 import type { ClProfile, ClRouterDesired, ClSettings } from '@shared/countrylock-bundle';
@@ -31,7 +32,8 @@ export interface RouterSyncOptions extends ProbeRouterOptions {
 export async function readAndDiff(
   options: RouterSyncOptions,
 ): Promise<
-  { ok: true; diff: RouterDiff; marker: MarkerState } | { ok: false; outcome: RouterProbeOutcome }
+  | { ok: true; diff: RouterDiff; marker: MarkerState; inventory: RouterInventory }
+  | { ok: false; outcome: RouterProbeOutcome }
 > {
   const [inventory, probe] = await Promise.all([
     readRouterInventory(options),
@@ -44,5 +46,5 @@ export async function readAndDiff(
     { routerDesired: options.routerDesired, nat: options.nat, network: options.network },
     inventory.inventory,
   );
-  return { ok: true, diff, marker };
+  return { ok: true, diff, marker, inventory: inventory.inventory };
 }

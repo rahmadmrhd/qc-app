@@ -21,6 +21,8 @@ import type {
   NetworkStatus,
   QcBridge,
   Rect,
+  RouterDiff,
+  RouterInventory,
   RouterStatus,
 } from '@countrylock/bridge-contract';
 import { addPending, type PendingEntry } from '@countrylock/pending';
@@ -30,6 +32,7 @@ export type FakeOverrides = {
   bundle?: Partial<QcBridge['bundle']>;
   network?: Partial<QcBridge['network']>;
   router?: Partial<QcBridge['router']>;
+  routerSync?: Partial<QcBridge['routerSync']>;
   deviceWeb?: Partial<QcBridge['deviceWeb']>;
   device?: Partial<QcBridge['device']>;
   inject?: Partial<QcBridge['inject']>;
@@ -165,6 +168,27 @@ export function createFakeRouterStatus(patch: Partial<RouterStatus> = {}): Route
     ...patch,
   };
 }
+
+/** Selisih router jump kosong ("sudah cocok"): cukup untuk dialog Terapkan merender tanpa router nyata. */
+export const FAKE_ROUTER_DIFF: RouterDiff = {
+  bridges: [],
+  addresses: [],
+  dhcpServers: [],
+  dhcpNetworks: [],
+  nat: [],
+  orphanPools: [],
+  clean: true,
+};
+
+/** Inventaris router jump kosong, berpasangan dengan `FAKE_ROUTER_DIFF`. */
+export const FAKE_ROUTER_INVENTORY: RouterInventory = {
+  bridges: [],
+  addresses: [],
+  pools: [],
+  dhcpServers: [],
+  dhcpNetworks: [],
+  nat: [],
+};
 
 export function createFakeMultiDevice(overrides: Partial<MultiDeviceDto> = {}): MultiDeviceDto {
   return {
@@ -444,6 +468,27 @@ export function createFakeBridge(overrides: FakeOverrides = {}): FakeBridge {
         };
       },
       ...overrides.router,
+    },
+    // Bawaan: selisih kosong (sudah cocok) dan rencana yang selesai tanpa langkah -- cukup bagi dialog Terapkan
+    // untuk merender di pratinjau web tanpa router nyata; tes menimpa lewat `overrides.routerSync`.
+    routerSync: {
+      readDiff: async () => ({
+        ok: true as const,
+        diff: FAKE_ROUTER_DIFF,
+        actual: FAKE_ROUTER_INVENTORY,
+        blockedBySelfConnection: [],
+      }),
+      backupAndApply: async () => ({
+        completed: [],
+        failedAt: null,
+        // `failure` (perbaikan final: alasan kegagalan `applyPlan` sampai ke dialog) sengaja TAK ADA di sini --
+        // `failedAt` sudah `null` (seluruh rencana sukses), jadi tak ada kegagalan untuk dijelaskan. Tes yang
+        // mensimulasikan kegagalan menimpa lewat `overrides.routerSync` dan WAJIB mengisi `failure` sendiri.
+        remaining: [],
+        backupPath: 'router-backups/fake-router/fake.json',
+      }),
+      onProgress: () => () => undefined,
+      ...overrides.routerSync,
     },
     deviceWeb: {
       // Perilaku bawaan: open mulai memuat host contoh dan langsung selesai; tes menimpa lewat `overrides.deviceWeb`.

@@ -2,16 +2,20 @@ import { mkdirSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
+  type ApplyStep,
   BRIDGE_CHANNELS,
   type BundleStatus,
   type DeviceWebStatus,
   type DeviceWebTarget,
   hasControlChars,
   type InjectProgressDto,
+  type RouterDiff,
+  type RouterInventory,
   type RouterStatus,
 } from '@countrylock/bridge-contract';
 import { isCredentialFailure } from '@countrylock/credential-failure';
 import type { NetworkStatus } from '@countrylock/network';
+import { buildApplyPlan } from '@countrylock/router';
 import { secretForms } from '@countrylock/script-template';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { activateBundle, defaultSettings, makeBundle } from '../../test-support/make-bundle';
@@ -222,6 +226,16 @@ function setup(overrides: Partial<IpcDeps> = {}, withBundle = true) {
     credentials,
     network,
     router,
+    // Terapkan selisih router jump, langkah 3 (jembatan v18): bawaan "tak ada bundel/router terjangkau" (aman,
+    // tak pernah dipanggil tanpa `readDiff` sukses lebih dulu); tes yang membutuhkan hasil nyata menimpa lewat
+    // `overrides.routerSync`.
+    routerSync: {
+      readAndDiff: vi.fn(async () => ({ ok: false as const, outcome: 'unavailable' as const })),
+      applyPlan: vi.fn(async () => ({ completed: [], failedAt: null, remaining: [] })),
+      writeBackup: vi.fn(async () => ({ path: join(tmp, 'router-backup.json') })),
+      userDataDir: tmp,
+      emitProgress: vi.fn(),
+    },
     deviceWeb,
     emitProgress: (e) => progress.push(e),
     ...overrides,
@@ -1559,6 +1573,787 @@ describe('kanal router (jembatan v15)', () => {
     await expect(call(BRIDGE_CHANNELS.routerCheck, { password: 'x' })).rejects.toThrow();
     expect(router.status).not.toHaveBeenCalled();
     expect(router.check).not.toHaveBeenCalled();
+    store.close();
+  });
+});
+
+describe('kanal routerSync (jembatan v18, terapkan selisih router jump)', () => {
+  // Satu bridge "missing" -- cukup untuk `buildApplyPlan` menghasilkan tepat satu langkah `add`, tanpa menyentuh
+  // sub-operasi pool/NAT yang lebih rumit (sudah diuji tersendiri di `countrylock/src/router/apply-plan.test.ts`).
+  const diffFixture = (): RouterDiff => ({
+    bridges: [
+      {
+        kind: 'missing',
+        key: 'BridgeAll',
+        desired: { name: 'BridgeAll', disabled: false },
+        actual: null,
+      },
+    ],
+    addresses: [],
+    dhcpServers: [],
+    dhcpNetworks: [],
+    nat: [],
+    orphanPools: [],
+    clean: false,
+  });
+  const inventoryFixture = (): RouterInventory => ({
+    bridges: [],
+    addresses: [],
+    pools: [],
+    dhcpServers: [],
+    dhcpNetworks: [],
+    nat: [],
+  });
+
+  // `overrides.routerSync` di `setup()` MENGGANTI seluruh objek (gabungan dangkal di tingkat `IpcDeps`), bukan
+  // menggabungkan field; pabrik ini selalu memberi kelima field agar bawaan yang tak disentuh tes (`userDataDir`,
+  // `emitProgress`, dst.) tak hilang menjadi `undefined`.
+  const fakeRouterSync = (patch: Partial<IpcDeps['routerSync']> = {}): IpcDeps['routerSync'] => ({
+    readAndDiff: vi.fn(async (_options: unknown) => ({
+      ok: false as const,
+      outcome: 'unavailable' as const,
+    })),
+    applyPlan: vi.fn(async () => ({ completed: [], failedAt: null, remaining: [] })),
+    writeBackup: vi.fn(async (_input: unknown) => ({ path: 'router-backups/fake/at.json' })),
+    userDataDir: 'router-backups-root',
+    emitProgress: vi.fn(),
+    ...patch,
+  });
+
+  test('readDiff tanpa bundel: unavailable, tanpa memanggil readAndDiff', async () => {
+    const routerSync = fakeRouterSync();
+    const { call, store } = setup({ routerSync }, false);
+    const result = await call(BRIDGE_CHANNELS.routerSyncReadDiff);
+    expect(result).toEqual({ ok: false, outcome: 'unavailable' });
+    expect(routerSync.readAndDiff).not.toHaveBeenCalled();
+    store.close();
+  });
+
+  test('readDiff: diteruskan ke deps.routerSync.readAndDiff dengan opsi dari bundel aktif; blockedBySelfConnection dihitung', async () => {
+    const routerSync = fakeRouterSync({
+      readAndDiff: vi.fn(async (_options: unknown) => ({
+        ok: true as const,
+        diff: diffFixture(),
+        inventory: inventoryFixture(),
+      })),
+    });
+    const { call, store } = setup({ routerSync });
+    const result = await call(BRIDGE_CHANNELS.routerSyncReadDiff);
+    expect(routerSync.readAndDiff).toHaveBeenCalledOnce();
+    const options = vi.mocked(routerSync.readAndDiff).mock.calls[0]?.[0];
+    expect(options).toMatchObject({
+      host: '192.168.88.2',
+      username: 'admin',
+      password: SERVER_PASSWORD,
+    });
+    expect(result).toMatchObject({
+      ok: true,
+      diff: diffFixture(),
+      actual: inventoryFixture(),
+      blockedBySelfConnection: [],
+    });
+    store.close();
+  });
+
+  test('backupAndApply tanpa readDiff sebelumnya ditolak', async () => {
+    const { call, store, deps } = setup();
+    await expect(call(BRIDGE_CHANNELS.routerSyncBackupAndApply, [])).rejects.toThrow();
+    expect(deps.routerSync.writeBackup).not.toHaveBeenCalled();
+    store.close();
+  });
+
+  test('backupAndApply: mencadangkan lalu menerapkan rencana yang cocok dengan readDiff terakhir, meneruskan progres', async () => {
+    const applyPlan = vi.fn(
+      async (
+        _options: unknown,
+        plan: ApplyStep[],
+        onProgress: (done: ApplyStep[], remaining: ApplyStep[]) => void,
+      ) => {
+        // `plan` punya tepat satu langkah (lihat `diffFixture`); `.slice` menghindari `ApplyStep | undefined`
+        // dari `noUncheckedIndexedAccess` tanpa pernyataan non-null.
+        onProgress(plan.slice(0, 1), []);
+        return { completed: plan, failedAt: null, remaining: [] };
+      },
+    );
+    const routerSync = fakeRouterSync({
+      readAndDiff: vi.fn(async (_options: unknown) => ({
+        ok: true as const,
+        diff: diffFixture(),
+        inventory: inventoryFixture(),
+      })),
+      applyPlan,
+      writeBackup: vi.fn(async (_input: unknown) => ({ path: 'router-backups/x/at.json' })),
+    });
+    const { call, store } = setup({ routerSync });
+    await call(BRIDGE_CHANNELS.routerSyncReadDiff);
+    const steps = buildApplyPlan(diffFixture(), inventoryFixture(), '192.168.88.2').steps;
+    const result = await call(BRIDGE_CHANNELS.routerSyncBackupAndApply, steps);
+    expect(routerSync.writeBackup).toHaveBeenCalledOnce();
+    const backupInput = vi.mocked(routerSync.writeBackup).mock.calls[0]?.[0];
+    expect(backupInput).toMatchObject({ actual: inventoryFixture(), diff: diffFixture() });
+    expect(applyPlan).toHaveBeenCalledOnce();
+    const [applyOptions, appliedPlan] = applyPlan.mock.calls[0] ?? [];
+    expect(applyOptions).toMatchObject({
+      host: '192.168.88.2',
+      username: 'admin',
+      password: SERVER_PASSWORD,
+    });
+    expect(appliedPlan).toEqual(steps);
+    expect(result).toEqual({
+      completed: steps,
+      failedAt: null,
+      remaining: [],
+      backupPath: 'router-backups/x/at.json',
+    });
+    expect(routerSync.emitProgress).toHaveBeenCalledWith([steps[0]], []);
+    store.close();
+  });
+
+  test('backupAndApply menerima langkah `update` (membawa `actualId`+`expectedActual`, urutan field objek literal berbeda dari langkah `add` biasa)', async () => {
+    // Beda dari `diffFixture()` (satu bridge "missing" -> langkah `add` tanpa `actualId`/`expectedActual`): di
+    // sini bridge sudah ADA tapi `disabled` berbeda ("differs") -> `buildApplyPlan` menghasilkan langkah `update`
+    // yang membawa field tambahan itu. Membuktikan perbandingan rencana (G5/K5c) tidak bergantung diam-diam pada
+    // urutan properti objek literal `ApplyStep` -- lihat komentar di `ipc.ts` tentang menyamakan lewat
+    // `RouterSyncPlanSchema.parse` sebelum `JSON.stringify`.
+    const updateDiff = (): RouterDiff => ({
+      bridges: [
+        {
+          kind: 'differs',
+          key: 'BridgeAll',
+          desired: { name: 'BridgeAll', disabled: false },
+          actual: { name: 'BridgeAll', disabled: true },
+          actualId: '*1',
+        },
+      ],
+      addresses: [],
+      dhcpServers: [],
+      dhcpNetworks: [],
+      nat: [],
+      orphanPools: [],
+      clean: false,
+    });
+    const updateInventory = (): RouterInventory => ({
+      bridges: [{ id: '*1', name: 'BridgeAll', disabled: true }],
+      addresses: [],
+      pools: [],
+      dhcpServers: [],
+      dhcpNetworks: [],
+      nat: [],
+    });
+    const writeBackup = vi.fn(async (_input: unknown) => ({ path: 'router-backups/x/at.json' }));
+    const applyPlan = vi.fn(async (_options: unknown, plan: ApplyStep[]) => ({
+      completed: plan,
+      failedAt: null,
+      remaining: [],
+    }));
+    const routerSync = fakeRouterSync({
+      readAndDiff: vi.fn(async (_options: unknown) => ({
+        ok: true as const,
+        diff: updateDiff(),
+        inventory: updateInventory(),
+      })),
+      applyPlan,
+      writeBackup,
+    });
+    const { call, store } = setup({ routerSync });
+    await call(BRIDGE_CHANNELS.routerSyncReadDiff);
+    const steps = buildApplyPlan(updateDiff(), updateInventory(), '192.168.88.2').steps;
+    expect(steps).toEqual([expect.objectContaining({ op: 'update', actualId: '*1' })]);
+    const result = await call(BRIDGE_CHANNELS.routerSyncBackupAndApply, steps);
+    expect(result).toMatchObject({ completed: steps, failedAt: null, remaining: [] });
+    expect(applyPlan).toHaveBeenCalledOnce();
+    store.close();
+  });
+
+  test('backupAndApply menolak rencana yang tak cocok dengan selisih yang ditinjau (K5c/keutuhan rencana)', async () => {
+    const routerSync = fakeRouterSync({
+      readAndDiff: vi.fn(async (_options: unknown) => ({
+        ok: true as const,
+        diff: diffFixture(),
+        inventory: inventoryFixture(),
+      })),
+    });
+    const { call, store } = setup({ routerSync });
+    await call(BRIDGE_CHANNELS.routerSyncReadDiff);
+    const karangan = [
+      {
+        op: 'add',
+        type: 'bridge',
+        key: 'TidakAda',
+        payload: { name: 'TidakAda', disabled: 'false' },
+      },
+    ];
+    await expect(call(BRIDGE_CHANNELS.routerSyncBackupAndApply, karangan)).rejects.toThrow();
+    expect(routerSync.writeBackup).not.toHaveBeenCalled();
+    store.close();
+  });
+
+  test('backupAndApply ditolak bila bundel aktif sudah berganti sejak readDiff', async () => {
+    const routerSync = fakeRouterSync({
+      readAndDiff: vi.fn(async (_options: unknown) => ({
+        ok: true as const,
+        diff: diffFixture(),
+        inventory: inventoryFixture(),
+      })),
+    });
+    const { call, store, clStore } = setup({ routerSync });
+    await call(BRIDGE_CHANNELS.routerSyncReadDiff);
+    makeBundle(clStore, { number: 2 });
+    activateBundle(clStore, 2);
+    const steps = buildApplyPlan(diffFixture(), inventoryFixture(), '192.168.88.2').steps;
+    await expect(call(BRIDGE_CHANNELS.routerSyncBackupAndApply, steps)).rejects.toThrow();
+    expect(routerSync.writeBackup).not.toHaveBeenCalled();
+    store.close();
+  });
+
+  test('cache readDiff dibuang begitu dipakai (backupAndApply kedua berturut-turut ditolak)', async () => {
+    const routerSync = fakeRouterSync({
+      readAndDiff: vi.fn(async (_options: unknown) => ({
+        ok: true as const,
+        diff: diffFixture(),
+        inventory: inventoryFixture(),
+      })),
+    });
+    const { call, store } = setup({ routerSync });
+    await call(BRIDGE_CHANNELS.routerSyncReadDiff);
+    const steps = buildApplyPlan(diffFixture(), inventoryFixture(), '192.168.88.2').steps;
+    await call(BRIDGE_CHANNELS.routerSyncBackupAndApply, steps);
+    await expect(call(BRIDGE_CHANNELS.routerSyncBackupAndApply, steps)).rejects.toThrow();
+    store.close();
+  });
+
+  test('argumen berlebih/salah bentuk ditolak sebelum menyentuh layanan', async () => {
+    const { call, deps, store } = setup();
+    await expect(call(BRIDGE_CHANNELS.routerSyncReadDiff, 'x')).rejects.toThrow();
+    await expect(
+      call(BRIDGE_CHANNELS.routerSyncBackupAndApply, [{ op: 'delete' }]),
+    ).rejects.toThrow();
+    expect(deps.routerSync.readAndDiff).not.toHaveBeenCalled();
+    store.close();
+  });
+
+  // Payload `multiStart` minimal yang valid (sama bentuk dengan `validStart()` di describe('multi') -- didup-
+  // likasi di sini karena beda scope, bukan dibagi).
+  const validMultiStart = () => ({
+    firmwareCode: 'WA',
+    concurrency: 4,
+    excludeIp: '',
+    autoInject: false,
+    target: {
+      itemId: 'item-1',
+      itemLabel: 'NS Loco',
+      buId: 'bu-1',
+      buLabel: 'Retail',
+      locationId: 'loc-1',
+      locationLabel: 'Gudang',
+    },
+  });
+
+  test('readDiff dan backupAndApply ditolak selama Multi sedang jalan, walau sudah ada cache & rencana valid (menulis router bersamaan inject berisiko)', async () => {
+    const readAndDiff = vi.fn(async (_options: unknown) => ({
+      ok: true as const,
+      diff: diffFixture(),
+      inventory: inventoryFixture(),
+    }));
+    const routerSync = fakeRouterSync({ readAndDiff });
+    const { call, store, multi } = setup({ routerSync });
+    // Cache diisi SAAT IDLE (sah): penolakan di bawah harus terbukti berasal dari pemeriksaan sibuk, bukan dari
+    // "tak ada cache" atau "rencana tak cocok" -- dua tes sebelumnya tidak membedakan ini (keduanya memanggil
+    // `backupAndApply` tanpa `readDiff` sukses lebih dulu, jadi penjaga cache kosong sudah cukup menolaknya).
+    await call(BRIDGE_CHANNELS.routerSyncReadDiff);
+    const steps = buildApplyPlan(diffFixture(), inventoryFixture(), '192.168.88.2').steps;
+    multi.isInjecting.mockReturnValue(true);
+    await expect(call(BRIDGE_CHANNELS.routerSyncReadDiff)).rejects.toThrow();
+    expect(readAndDiff).toHaveBeenCalledOnce(); // hanya dari panggilan idle di atas, bukan dari yang ditolak ini.
+    await expect(call(BRIDGE_CHANNELS.routerSyncBackupAndApply, steps)).rejects.toThrow();
+    expect(routerSync.writeBackup).not.toHaveBeenCalled();
+    multi.isInjecting.mockReturnValue(false);
+    store.close();
+  });
+
+  test('readDiff dan backupAndApply ditolak selama inject tunggal sedang jalan, walau sudah ada cache & rencana valid', async () => {
+    let started: () => void = () => undefined;
+    const startedPromise = new Promise<void>((r) => {
+      started = r;
+    });
+    let release: () => void = () => undefined;
+    const readAndDiff = vi.fn(async (_options: unknown) => ({
+      ok: true as const,
+      diff: diffFixture(),
+      inventory: inventoryFixture(),
+    }));
+    const routerSync = fakeRouterSync({ readAndDiff });
+    const { call, store } = setup({
+      routerSync,
+      runInject: vi.fn(
+        () =>
+          new Promise<InjectOutcome>((resolveOutcome) => {
+            started();
+            release = () => resolveOutcome({ ok: true, reason: 'completed' });
+          }),
+      ),
+    });
+    await call(BRIDGE_CHANNELS.routerSyncReadDiff);
+    const steps = buildApplyPlan(diffFixture(), inventoryFixture(), '192.168.88.2').steps;
+    const running = call(BRIDGE_CHANNELS.injectRun, injectReq());
+    await startedPromise;
+    await expect(call(BRIDGE_CHANNELS.routerSyncReadDiff)).rejects.toThrow();
+    expect(readAndDiff).toHaveBeenCalledOnce();
+    await expect(call(BRIDGE_CHANNELS.routerSyncBackupAndApply, steps)).rejects.toThrow();
+    expect(routerSync.writeBackup).not.toHaveBeenCalled();
+    release();
+    await running;
+    store.close();
+  });
+
+  test('readDiff dan backupAndApply ditolak saat Multi RUNNING tetapi idle di antara perangkat (isInjecting palsu, isRunning benar)', async () => {
+    const readAndDiff = vi.fn(async (_options: unknown) => ({
+      ok: true as const,
+      diff: diffFixture(),
+      inventory: inventoryFixture(),
+    }));
+    const routerSync = fakeRouterSync({ readAndDiff });
+    const { call, store, multi } = setup({ routerSync });
+    await call(BRIDGE_CHANNELS.routerSyncReadDiff);
+    const steps = buildApplyPlan(diffFixture(), inventoryFixture(), '192.168.88.2').steps;
+    // Sesi Multi RUNNING tetapi SAAT ITU TIDAK meng-inject (menunggu lease perangkat berikutnya): `isInjecting()`
+    // tetap `false`, hanya `isRunning()` yang benar. Auto-inject berbasis lease dapat memicu kapan saja selama
+    // jendela ini, jadi routerSync tetap harus tertutup (ini sebabnya `routerSyncBusy` TIDAK memakai `isInjectBusy`
+    // mentah, lihat komentarnya di `ipc.ts`).
+    expect(multi.isInjecting()).toBe(false);
+    multi.isRunning.mockReturnValue(true);
+    await expect(call(BRIDGE_CHANNELS.routerSyncReadDiff)).rejects.toThrow();
+    expect(readAndDiff).toHaveBeenCalledOnce();
+    await expect(call(BRIDGE_CHANNELS.routerSyncBackupAndApply, steps)).rejects.toThrow();
+    expect(routerSync.writeBackup).not.toHaveBeenCalled();
+    multi.isRunning.mockReturnValue(false);
+    store.close();
+  });
+
+  test('injectRun, multiStart, dan readDiff ditolak selama backupAndApply masih menulis router (arah balik, G3/K12)', async () => {
+    let applyStarted: () => void = () => undefined;
+    const applyStartedPromise = new Promise<void>((r) => {
+      applyStarted = r;
+    });
+    let releaseApply: () => void = () => undefined;
+    const readAndDiff = vi.fn(async (_options: unknown) => ({
+      ok: true as const,
+      diff: diffFixture(),
+      inventory: inventoryFixture(),
+    }));
+    const applyPlan = vi.fn(
+      () =>
+        new Promise<{ completed: ApplyStep[]; failedAt: null; remaining: ApplyStep[] }>(
+          (resolveApply) => {
+            applyStarted();
+            releaseApply = () => resolveApply({ completed: [], failedAt: null, remaining: [] });
+          },
+        ),
+    );
+    const routerSync = fakeRouterSync({ readAndDiff, applyPlan });
+    const runInject = vi.fn(
+      async (): Promise<InjectOutcome> => ({ ok: true, reason: 'completed' }),
+    );
+    const { call, store, multi } = setup({ routerSync, runInject });
+    await call(BRIDGE_CHANNELS.routerSyncReadDiff);
+    const steps = buildApplyPlan(diffFixture(), inventoryFixture(), '192.168.88.2').steps;
+    const applying = call(BRIDGE_CHANNELS.routerSyncBackupAndApply, steps);
+    await applyStartedPromise;
+    // Masih di tengah `applyPlan` (belum di-resolve): inject baru lewat SEMUA jalurnya ditolak, dan `injectRun`
+    // tak pernah menyentuh runner inject sungguhan.
+    await expect(call(BRIDGE_CHANNELS.injectRun, injectReq())).resolves.toMatchObject({
+      ok: false,
+      stage: 'failed',
+    });
+    expect(runInject).not.toHaveBeenCalled();
+    await expect(call(BRIDGE_CHANNELS.multiStart, validMultiStart())).rejects.toThrow();
+    expect(multi.handle).not.toHaveBeenCalled();
+    await expect(call(BRIDGE_CHANNELS.routerSyncReadDiff)).rejects.toThrow();
+    expect(readAndDiff).toHaveBeenCalledOnce(); // hanya pembacaan idle di awal tes.
+    releaseApply();
+    await applying;
+    // Setelah apply selesai, inject baru berjalan normal lagi (runner benar-benar dipanggil, bukan ditolak).
+    await expect(call(BRIDGE_CHANNELS.injectRun, injectReq())).resolves.toMatchObject({ ok: true });
+    expect(runInject).toHaveBeenCalledOnce();
+    store.close();
+  });
+
+  test('routerApplyInFlight dibuang lewat finally walau applyPlan melempar, sehingga inject berikutnya tidak ikut tertahan', async () => {
+    const readAndDiff = vi.fn(async (_options: unknown) => ({
+      ok: true as const,
+      diff: diffFixture(),
+      inventory: inventoryFixture(),
+    }));
+    const applyPlan = vi.fn(async () => {
+      throw new Error('REST router gagal');
+    });
+    const routerSync = fakeRouterSync({ readAndDiff, applyPlan });
+    const runInject = vi.fn(
+      async (): Promise<InjectOutcome> => ({ ok: true, reason: 'completed' }),
+    );
+    const { call, store } = setup({ routerSync, runInject });
+    await call(BRIDGE_CHANNELS.routerSyncReadDiff);
+    const steps = buildApplyPlan(diffFixture(), inventoryFixture(), '192.168.88.2').steps;
+    await expect(call(BRIDGE_CHANNELS.routerSyncBackupAndApply, steps)).rejects.toThrow();
+    // `finally` di `backupAndApply` sudah membuang `routerApplyInFlight`: inject berikutnya TIDAK ditolak dengan
+    // alasan "Tunggu penerapan..." dan benar-benar mencapai runner.
+    await expect(call(BRIDGE_CHANNELS.injectRun, injectReq())).resolves.toMatchObject({ ok: true });
+    expect(runInject).toHaveBeenCalledOnce();
+    store.close();
+  });
+
+  // Perbaikan final putaran whole-branch, item #1 (K-final): `applyPlan`'s `failure` harus sampai ke HASIL kanal
+  // `routerSyncBackupAndApply` (bukan hanya ke tipe `ApplyPlanResult` di `apply-client.ts` -- mesti dibuktikan
+  // melewati handler `ipc.ts` yang membungkusnya ke `{ ...result, backupPath }`, tempat field opsional semacam
+  // ini bisa diam-diam hilang bila handler membangun objek field demi field alih-alih menyebar `result`).
+  test('failure dari applyPlan ikut sampai ke hasil kanal routerSyncBackupAndApply (bukan dibuang handler)', async () => {
+    const readAndDiff = vi.fn(async () => ({
+      ok: true as const,
+      diff: diffFixture(),
+      inventory: inventoryFixture(),
+    }));
+    const applyPlan = vi.fn(async () => ({
+      completed: [],
+      failedAt: buildApplyPlan(diffFixture(), inventoryFixture(), '192.168.88.2').steps[0] ?? null,
+      remaining: [],
+      failure: { outcome: 'bad-response' as const, reason: 'changed-since-review' as const },
+    }));
+    const routerSync = fakeRouterSync({ readAndDiff, applyPlan });
+    const { call, store } = setup({ routerSync });
+    await call(BRIDGE_CHANNELS.routerSyncReadDiff);
+    const steps = buildApplyPlan(diffFixture(), inventoryFixture(), '192.168.88.2').steps;
+    const result = (await call(BRIDGE_CHANNELS.routerSyncBackupAndApply, steps)) as {
+      failure?: { outcome: string; reason?: string };
+      backupPath: string;
+    };
+    expect(result.failure).toEqual({ outcome: 'bad-response', reason: 'changed-since-review' });
+    // `backupPath` ikut terbungkus bersamanya -- memastikan handler SUNGGUH menyebar `result`, bukan hanya
+    // field yang ditunggu tes ini kebetulan ada.
+    expect(result.backupPath).toBe('router-backups/fake/at.json');
+    store.close();
+  });
+
+  // Perbaikan final putaran whole-branch, item #3 (K13): `IpcHandle.isRouterApplying()` BARU, TERPISAH dari
+  // `isInjecting()` yang TIDAK diubah -- dibaca titik "sibuk" lain di `index.ts` (restart auto-updater,
+  // `ui.reload`, promosi bundel) yang diaudit satu per satu, bukan lewat tes ini (tes `index.ts` ada di luar
+  // berkas ini); di sini cukup dibuktikan predikatnya SENDIRI benar: true hanya selama `backupAndApply` berjalan.
+  test('isRouterApplying() true HANYA selama backupAndApply menulis router, false sebelum dan sesudah', async () => {
+    let applyStarted: () => void = () => undefined;
+    const applyStartedPromise = new Promise<void>((r) => {
+      applyStarted = r;
+    });
+    let releaseApply: () => void = () => undefined;
+    const readAndDiff = vi.fn(async () => ({
+      ok: true as const,
+      diff: diffFixture(),
+      inventory: inventoryFixture(),
+    }));
+    const applyPlan = vi.fn(
+      () =>
+        new Promise<{ completed: ApplyStep[]; failedAt: null; remaining: ApplyStep[] }>(
+          (resolveApply) => {
+            applyStarted();
+            releaseApply = () => resolveApply({ completed: [], failedAt: null, remaining: [] });
+          },
+        ),
+    );
+    const routerSync = fakeRouterSync({ readAndDiff, applyPlan });
+    const { call, store, ipc } = setup({ routerSync });
+    expect(ipc.isRouterApplying()).toBe(false);
+    await call(BRIDGE_CHANNELS.routerSyncReadDiff);
+    expect(ipc.isRouterApplying()).toBe(false); // readDiff saja: BUKAN apply.
+    const steps = buildApplyPlan(diffFixture(), inventoryFixture(), '192.168.88.2').steps;
+    const applying = call(BRIDGE_CHANNELS.routerSyncBackupAndApply, steps);
+    await applyStartedPromise;
+    expect(ipc.isRouterApplying()).toBe(true);
+    releaseApply();
+    await applying;
+    expect(ipc.isRouterApplying()).toBe(false);
+    store.close();
+  });
+
+  // Item #3 (K13), lanjutan dari "routerApplyInFlight dibuang lewat finally..." di atas: `onRouterApplyIdle`
+  // (dep BARU, perbaikan final) dipanggil TEPAT SEKALI setelah `backupAndApply` selesai, sukses MAUPUN gagal --
+  // sama seperti `onInjectIdle` untuk inject. Tanpa ini, `qc://`/handoff yang tiba selama apply berjalan (ditahan
+  // `reload-gate`) tak pernah dilepas lagi setelah apply selesai.
+  test('onRouterApplyIdle dipanggil tepat sekali setelah backupAndApply selesai, sukses maupun gagal', async () => {
+    const readAndDiff = vi.fn(async () => ({
+      ok: true as const,
+      diff: diffFixture(),
+      inventory: inventoryFixture(),
+    }));
+    const okPlan = vi.fn(async () => ({ completed: [], failedAt: null, remaining: [] }));
+    const onRouterApplyIdle = vi.fn();
+    const routerSync = fakeRouterSync({ readAndDiff, applyPlan: okPlan });
+    const { call, store } = setup({ routerSync, onRouterApplyIdle });
+    await call(BRIDGE_CHANNELS.routerSyncReadDiff);
+    const steps = buildApplyPlan(diffFixture(), inventoryFixture(), '192.168.88.2').steps;
+    await call(BRIDGE_CHANNELS.routerSyncBackupAndApply, steps);
+    expect(onRouterApplyIdle).toHaveBeenCalledOnce();
+
+    // Gagal (melempar) juga melapor idle -- pola sama dengan `onInjectIdle`.
+    const failingPlan = vi.fn(async () => {
+      throw new Error('REST router gagal');
+    });
+    const routerSync2 = fakeRouterSync({ readAndDiff, applyPlan: failingPlan });
+    const { call: call2, store: store2 } = setup({
+      routerSync: routerSync2,
+      onRouterApplyIdle,
+    });
+    await call2(BRIDGE_CHANNELS.routerSyncReadDiff);
+    await expect(call2(BRIDGE_CHANNELS.routerSyncBackupAndApply, steps)).rejects.toThrow();
+    expect(onRouterApplyIdle).toHaveBeenCalledTimes(2);
+    store.close();
+    store2.close();
+  });
+
+  // Item #4 (K14): `network.apply` (ganti adapter jaringan komputer) ditolak DI AWAL, SEBELUM menyentuh
+  // `NetworkService.apply()` sama sekali, selama `backupAndApply` sedang menulis ke router -- ganti adapter di
+  // tengah itu dapat memutus koneksi REST yang sedang dipakai apply.
+  test('networkApply ditolak dengan reason "router-applying" SELAMA backupAndApply menulis router, TANPA memanggil NetworkService.apply (K14)', async () => {
+    let applyStarted: () => void = () => undefined;
+    const applyStartedPromise = new Promise<void>((r) => {
+      applyStarted = r;
+    });
+    let releaseApply: () => void = () => undefined;
+    const readAndDiff = vi.fn(async () => ({
+      ok: true as const,
+      diff: diffFixture(),
+      inventory: inventoryFixture(),
+    }));
+    const applyPlan = vi.fn(
+      () =>
+        new Promise<{ completed: ApplyStep[]; failedAt: null; remaining: ApplyStep[] }>(
+          (resolveApply) => {
+            applyStarted();
+            releaseApply = () => resolveApply({ completed: [], failedAt: null, remaining: [] });
+          },
+        ),
+    );
+    const routerSync = fakeRouterSync({ readAndDiff, applyPlan });
+    const { call, store, network } = setup({ routerSync });
+    await call(BRIDGE_CHANNELS.routerSyncReadDiff);
+    const steps = buildApplyPlan(diffFixture(), inventoryFixture(), '192.168.88.2').steps;
+    const applying = call(BRIDGE_CHANNELS.routerSyncBackupAndApply, steps);
+    await applyStartedPromise;
+    const confirmed = {
+      fix: 'disable-dhcp',
+      adapterMac: 'AA-BB-CC-00-00-01',
+      computerIp: '10.3.1.50',
+      prefixLength: 24,
+    };
+    const res = (await call(BRIDGE_CHANNELS.networkApply, confirmed)) as {
+      result: { ok: boolean; reason?: string };
+    };
+    expect(res.result).toEqual({ ok: false, reason: 'router-applying' });
+    expect(network.apply).not.toHaveBeenCalled();
+    releaseApply();
+    await applying;
+    // Setelah apply selesai, `network.apply` sungguhan dipanggil lagi seperti biasa.
+    await call(BRIDGE_CHANNELS.networkApply, confirmed);
+    expect(network.apply).toHaveBeenCalledOnce();
+    store.close();
+  });
+
+  // Item #4 (K14), arah kedua ("Catatan realisasi arah kedua" di spek §8): `routerSyncBusy()` JUGA menutup
+  // selama `NetworkService.status().busy` (ganti adapter jaringan, mis. prompt UAC Windows, sedang berjalan) --
+  // bukan hanya satu arah (network.apply ditolak selama apply router). Pola sama dengan K12 yang dibuka kembali
+  // untuk menutup gap satu-arahnya sendiri.
+  test('readDiff dan backupAndApply ditolak SELAMA network.status().busy true, bukan selalu (K14, arah kedua)', async () => {
+    const readAndDiff = vi.fn(async () => ({
+      ok: true as const,
+      diff: diffFixture(),
+      inventory: inventoryFixture(),
+    }));
+    const applyPlan = vi.fn(async () => ({ completed: [], failedAt: null, remaining: [] }));
+    const routerSync = fakeRouterSync({ readAndDiff, applyPlan });
+    // `busy` LOKAL yang dapat digeser DI TENGAH tes (default fixture `network` di `setup()` punya tipe literal
+    // `busy: false` yang tak dapat ditimpa `mockReturnValue({ busy: true, ... })` tanpa fight tipe -- lebih
+    // sederhana membangun `network.status` SENDIRI dengan anotasi tipe `NetworkStatus` eksplisit di sini).
+    let busy = false;
+    const networkStatusOf = (): NetworkStatus => ({
+      verdict: {
+        kind: 'ok',
+        adapterMac: null,
+        adapterName: null,
+        fix: null,
+        message: 'ok',
+        choices: [],
+      },
+      held: null,
+      bypassed: false,
+      checkedAt: null,
+      busy,
+      expected: null,
+      planText: null,
+    });
+    const { call, store } = setup({
+      routerSync,
+      network: {
+        status: vi.fn(networkStatusOf),
+        check: vi.fn(async () => networkStatusOf()),
+        apply: vi.fn(async () => ({ result: { ok: true as const }, status: networkStatusOf() })),
+        setAdapter: vi.fn(async () => networkStatusOf()),
+        bypass: vi.fn(() => networkStatusOf()),
+        heldReason: vi.fn((): string | null => null),
+      },
+    });
+    // SEBELUM network sibuk: readDiff berjalan normal (membuktikan tes ini TIDAK vakum -- bukan "selalu ditolak").
+    await expect(call(BRIDGE_CHANNELS.routerSyncReadDiff)).resolves.toBeDefined();
+    expect(readAndDiff).toHaveBeenCalledOnce();
+    const steps = buildApplyPlan(diffFixture(), inventoryFixture(), '192.168.88.2').steps;
+
+    // `network.status()` kini `busy`: mensimulasikan ganti adapter jaringan (prompt UAC) mulai berjalan.
+    busy = true;
+
+    // Pesan menyebut PENGGANTIAN ADAPTER JARINGAN, bukan teks lama "Tunggu sampai inject selesai..." -- sebab
+    // sesungguhnya BUKAN inject (review akhir: teks lama di sini akan menyesatkan operator).
+    await expect(call(BRIDGE_CHANNELS.routerSyncReadDiff)).rejects.toThrow(
+      /penggantian adapter jaringan/i,
+    );
+    // Ditolak SEBELUM menyentuh layanan `routerSync` sungguhan sama sekali -- bukan gagal karena sebab lain.
+    expect(readAndDiff).toHaveBeenCalledOnce(); // masih SATU kali: panggilan kedua (saat busy) tak menambahnya.
+
+    await expect(call(BRIDGE_CHANNELS.routerSyncBackupAndApply, steps)).rejects.toThrow(
+      /penggantian adapter jaringan/i,
+    );
+    expect(applyPlan).not.toHaveBeenCalled();
+
+    // Busy reda lagi: readDiff berjalan normal sekali lagi (membuktikan penolakan memang TERIKAT pada `busy`,
+    // bukan permanen setelah pernah ditolak).
+    busy = false;
+    await expect(call(BRIDGE_CHANNELS.routerSyncReadDiff)).resolves.toBeDefined();
+    expect(readAndDiff).toHaveBeenCalledTimes(2);
+    store.close();
+  });
+
+  // Celah check-then-act pada K14 arah kedua, ditemukan saat re-review fix wave 2026-12-12: `NetworkService.apply()`
+  // sungguhan (`network/service.ts`) menunggu `inflight` SEBELUM menyetel `applying = true`, jadi `network.status().busy`
+  // TETAP `false` selama jendela itu meski `networkApply` sudah dipanggil dan belum selesai. `routerSyncBusy()` harus
+  // tetap menolak selama jendela itu (flag `networkApplyPending`), bukan hanya setelah `applying` sungguhan tersetel --
+  // tes ini meniru jendela itu dengan `network.apply` yang promise-nya BELUM diselesaikan sementara `network.status()`
+  // terus melapor `busy: false` sepanjang tes (membedakannya dari tes "K14, arah kedua" di atas yang menggeser `busy`
+  // langsung ke `true`).
+  test('readDiff dan backupAndApply ditolak selama networkApply masih tertunda, SEBELUM network.status().busy jadi true (celah check-then-act)', async () => {
+    const readAndDiff = vi.fn(async () => ({
+      ok: true as const,
+      diff: diffFixture(),
+      inventory: inventoryFixture(),
+    }));
+    const applyPlan = vi.fn(async () => ({ completed: [], failedAt: null, remaining: [] }));
+    const routerSync = fakeRouterSync({ readAndDiff, applyPlan });
+    const networkStatus: NetworkStatus = {
+      verdict: {
+        kind: 'ok',
+        adapterMac: null,
+        adapterName: null,
+        fix: null,
+        message: 'ok',
+        choices: [],
+      },
+      held: null,
+      bypassed: false,
+      checkedAt: null,
+      busy: false, // TETAP `false` sepanjang tes -- mensimulasikan jendela `inflight` SEBELUM `applying` disetel.
+      expected: null,
+      planText: null,
+    };
+    let resolveNetworkApply: (value: { result: { ok: true }; status: NetworkStatus }) => void =
+      () => undefined;
+    const networkApplyPromise = new Promise<{ result: { ok: true }; status: NetworkStatus }>(
+      (resolve) => {
+        resolveNetworkApply = resolve;
+      },
+    );
+    const network = {
+      status: vi.fn(() => networkStatus),
+      check: vi.fn(async () => networkStatus),
+      apply: vi.fn(() => networkApplyPromise),
+      setAdapter: vi.fn(async () => networkStatus),
+      bypass: vi.fn(() => networkStatus),
+      heldReason: vi.fn((): string | null => null),
+    };
+    const { call, store } = setup({ routerSync, network });
+    await expect(call(BRIDGE_CHANNELS.routerSyncReadDiff)).resolves.toBeDefined();
+    expect(readAndDiff).toHaveBeenCalledOnce();
+    const steps = buildApplyPlan(diffFixture(), inventoryFixture(), '192.168.88.2').steps;
+
+    // `networkApply` dipanggil tapi BELUM selesai -- jendela `inflight` yang masih diisi: `network.status().busy`
+    // tetap `false` (bukan baru jadi `true` setelah jendela itu, seperti tes "K14, arah kedua").
+    const networkApplyCall = call(BRIDGE_CHANNELS.networkApply, {
+      fix: 'disable-dhcp',
+      adapterMac: 'AA-BB-CC-00-00-01',
+      computerIp: '10.3.1.50',
+      prefixLength: 24,
+    });
+    expect(network.status().busy).toBe(false);
+
+    await expect(call(BRIDGE_CHANNELS.routerSyncReadDiff)).rejects.toThrow(
+      /penggantian adapter jaringan/i,
+    );
+    expect(readAndDiff).toHaveBeenCalledOnce(); // masih SATU kali: panggilan saat tertunda tak menambahnya.
+    await expect(call(BRIDGE_CHANNELS.routerSyncBackupAndApply, steps)).rejects.toThrow(
+      /penggantian adapter jaringan/i,
+    );
+    expect(applyPlan).not.toHaveBeenCalled();
+
+    resolveNetworkApply({ result: { ok: true }, status: networkStatus });
+    await networkApplyCall;
+
+    // Jendela tertutup: readDiff berjalan normal lagi (penolakan memang TERIKAT pada jendela tertunda, bukan permanen).
+    await expect(call(BRIDGE_CHANNELS.routerSyncReadDiff)).resolves.toBeDefined();
+    expect(readAndDiff).toHaveBeenCalledTimes(2);
+    store.close();
+  });
+
+  // Review akhir putaran whole-branch: saat sebab sibuknya adalah `routerApplyInFlight` (panggilan
+  // `routerSyncBackupAndApply` LAIN yang masih berjalan), pesannya menyebut PENERAPAN ROUTER LAIN -- bukan
+  // "inject" (yang menyesatkan, karena tak ada inject yang berjalan di sini) dan bukan teks "penggantian adapter
+  // jaringan" (sebab itu juga tidak sedang terjadi).
+  test('pesan "sibuk" menyebut penerapan router LAIN (bukan inject, bukan jaringan) saat sebabnya routerApplyInFlight', async () => {
+    let applyStarted: () => void = () => undefined;
+    const applyStartedPromise = new Promise<void>((r) => {
+      applyStarted = r;
+    });
+    let releaseApply: () => void = () => undefined;
+    const readAndDiff = vi.fn(async () => ({
+      ok: true as const,
+      diff: diffFixture(),
+      inventory: inventoryFixture(),
+    }));
+    const applyPlan = vi.fn(
+      () =>
+        new Promise<{ completed: ApplyStep[]; failedAt: null; remaining: ApplyStep[] }>(
+          (resolveApply) => {
+            applyStarted();
+            releaseApply = () => resolveApply({ completed: [], failedAt: null, remaining: [] });
+          },
+        ),
+    );
+    const routerSync = fakeRouterSync({ readAndDiff, applyPlan });
+    const { call, store } = setup({ routerSync });
+    await call(BRIDGE_CHANNELS.routerSyncReadDiff);
+    const steps = buildApplyPlan(diffFixture(), inventoryFixture(), '192.168.88.2').steps;
+    const applying = call(BRIDGE_CHANNELS.routerSyncBackupAndApply, steps);
+    await applyStartedPromise;
+    await expect(call(BRIDGE_CHANNELS.routerSyncReadDiff)).rejects.toThrow(
+      /penerapan konfigurasi router lain/i,
+    );
+    releaseApply();
+    await applying;
+    store.close();
+  });
+
+  // Sebab inject SUNGGUHAN (Multi RUNNING, bukan `routerApplyInFlight` ATAU network.status().busy): pesan tetap
+  // teks LAMA "Tunggu sampai inject selesai..." -- membuktikan `routerSyncBusyMessage` memang JATUH KE teks itu
+  // untuk sebab lama, bukan selalu memakai salah satu dari dua teks BARU.
+  test('pesan "sibuk" tetap menyebut inject saat sebabnya Multi sungguh berjalan (multi.isRunning true)', async () => {
+    const { call, store, multi } = setup();
+    multi.isRunning.mockReturnValue(true);
+    await expect(call(BRIDGE_CHANNELS.routerSyncReadDiff)).rejects.toThrow(/inject/i);
+    await expect(call(BRIDGE_CHANNELS.routerSyncReadDiff)).rejects.not.toThrow(
+      /penggantian adapter jaringan|penerapan konfigurasi router lain/i,
+    );
     store.close();
   });
 });

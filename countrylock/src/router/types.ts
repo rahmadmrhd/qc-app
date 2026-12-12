@@ -89,14 +89,27 @@ export interface RouterStatus {
  * Keadaan NYATA router jump hasil baca REST (langkah 2, baca-selisih): bridge, IP Address, IP Pool, DHCP
  * Server/Network, dan NAT (hanya `srcnat`/`dstnat`, lihat `diffRouter`). Tipe murni (tanpa I/O); pembacanya
  * `readRouterInventory` ada di `desktop/src/main/router/inventory-client.ts`.
+ *
+ * `id` (langkah 3, K6/K7, 2026-12-11): `.id` RouterOS tiap entri, dibawa HANYA untuk mengisi
+ * `DiffItem.actualId` (`reconcile.ts`) -- TIDAK ikut nilai yang dibandingkan (`diffPlain`/`diffDhcpServers`/
+ * `diffNat`/`diffOrphanPools` memproyeksikan nilai TANPA `id` sebelum membandingkan atau melaporkannya sebagai
+ * `actual`). `disabled` hanya ada pada bridge, address, dan NAT (RouterOS tidak mendukungnya di menu pool atau
+ * DHCP Network). `dynamic` hanya ada pada address (dipakai langkah berikutnya untuk mengabaikan entri dinamis).
  */
 export interface RouterInventory {
-  bridges: { name: string }[];
-  addresses: { address: string; bridge: string }[];
-  pools: { name: string; ranges: string }[];
-  dhcpServers: { name: string; bridge: string; pool: string; leaseTime: string }[];
-  dhcpNetworks: { network: string; gateway: string }[];
+  bridges: { id: string; name: string; disabled: boolean }[];
+  addresses: {
+    id: string;
+    address: string;
+    bridge: string;
+    disabled: boolean;
+    dynamic: boolean;
+  }[];
+  pools: { id: string; name: string; ranges: string }[];
+  dhcpServers: { id: string; name: string; bridge: string; pool: string; leaseTime: string }[];
+  dhcpNetworks: { id: string; network: string; gateway: string }[];
   nat: {
+    id: string;
     kind: 'src-nat' | 'dst-nat';
     dstAddress: string;
     outInterface?: string;

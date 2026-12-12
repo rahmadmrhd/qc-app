@@ -198,3 +198,28 @@ describe('RouterCard: tombol Periksa lagi', () => {
     expect(screen.queryByText(/ditunda/)).toBeNull();
   });
 });
+
+describe('RouterCard: tombol Terapkan konfigurasi (langkah 3)', () => {
+  test('tampil hanya bila onApply ada, verdict ok, dan tidak paused; memanggil onApply', async () => {
+    const onApply = vi.fn();
+    render(<RouterCard router={router(statusOf('ok'))} onApply={onApply} />);
+    const button = screen.getByRole('button', { name: 'Terapkan konfigurasi…' });
+    await userEvent.click(button);
+    expect(onApply).toHaveBeenCalledOnce();
+  });
+
+  test('tanpa onApply: tombol tidak tampil walau verdict ok', () => {
+    render(<RouterCard router={router(statusOf('ok'))} />);
+    expect(screen.queryByRole('button', { name: 'Terapkan konfigurasi…' })).toBeNull();
+  });
+
+  test('verdict bukan ok: tombol tidak tampil walau onApply ada', () => {
+    render(<RouterCard router={router(statusOf('not-found'))} onApply={vi.fn()} />);
+    expect(screen.queryByRole('button', { name: 'Terapkan konfigurasi…' })).toBeNull();
+  });
+
+  test('paused: tombol tidak tampil walau verdict ok dan onApply ada', () => {
+    render(<RouterCard router={router(statusOf('ok', { paused: true }))} onApply={vi.fn()} />);
+    expect(screen.queryByRole('button', { name: 'Terapkan konfigurasi…' })).toBeNull();
+  });
+});
