@@ -94,8 +94,10 @@ export function createRouterService(deps: RouterServiceDeps): RouterService {
   let search: MndpSearch | null = null;
   /** Kunci masukan pemilik `probe`/`search`/`pending`; null = belum ada. */
   let resultKey: string | null = null;
-  /** Hasil rotasi kredensial TERAKHIR (langkah 4) untuk `resultKey` saat ini; `null` = belum pernah dicoba untuk
-   *  masukan ini. Direset bersamaan dengan `probe`/`search` DI MANA PUN keduanya direset (`resetResult`,
+  /** Hasil rotasi kredensial TERAKHIR (langkah 4) untuk bundel (`resultKey`) saat ini; `null` = belum pernah
+   *  dicoba, atau SUDAH BERAKHIR: probe reguler untuk bundel ini kini sukses lagi (lihat `runCheck`, cabang
+   *  `result.ok` -- begitu sandi bundel aktif terbukti bekerja, peringatan rotasi siklus sebelumnya sudah basi
+   *  dan dihapus). Direset bersamaan dengan `probe`/`search` DI MANA PUN keduanya direset (`resetResult`,
    *  `inputChanged`, cabang ganti-kunci di `runCheck`) -- hasil milik bundel lama tak boleh terus tampil untuk
    *  bundel baru. */
   let lastRotation: RotationOutcome | null = null;
@@ -322,7 +324,9 @@ export function createRouterService(deps: RouterServiceDeps): RouterService {
       // -- coba pulihkan otomatis SEBELUM menyimpan `result` sebagai hasil akhir. `rotateCredential` sendiri tak
       // pernah melempar (lihat `credential-rotation.ts`), tapi dibungkus try/catch lagi di sini: kegagalan rotasi
       // TAK PERNAH boleh menjatuhkan pemeriksaan router itu sendiri.
+      let rotationAttempted = false;
       if (!result.ok && result.outcome === 'auth-failed') {
+        rotationAttempted = true;
         let rotation: RotationOutcome | null = null;
         try {
           rotation = await deps.rotateCredential(
@@ -360,6 +364,36 @@ export function createRouterService(deps: RouterServiceDeps): RouterService {
           }
           if (stale()) return;
         }
+      }
+
+      // Isi cache kredensial (Task 2) dari probe yang SEDANG sukses -- bukan hanya di dalam rotasi sendiri.
+      // Tanpa ini, cache tak akan pernah terisi selama operasi normal (probe reguler tak pernah memanggil
+      // `rotateCredential`), sehingga pertama kali bundel berganti sandi (dan router sungguhan belum tahu
+      // sandi baru itu), langkah 2 `attemptCredentialRotation` akan selalu menemukan cache KOSONG dan berhenti
+      // di `'unknown-credentials'` -- padahal sandi yang baru terbukti bekerja (yang sekarang berganti) adalah
+      // TEPAT sandi yang semestinya tersedia untuk dicoba. Ditemukan lewat `advisor` setelah draf pertama,
+      // dibuktikan dulu lewat tes sebelum diperbaiki (lihat laporan Task 3). Hanya menulis bila BEDA dari yang
+      // tersimpan (bukan tiap 60 detik -- `RouterCredentialStore.set` menulis ulang seluruh berkas terenkripsi).
+      // Dibungkus try/catch: galat disk tak boleh menjatuhkan pemeriksaan router ini.
+      if (result.ok) {
+        try {
+          const cached = deps.credentialStore.get(bundle.routerIp);
+          if (cached === null || cached.password !== bundle.password) {
+            deps.credentialStore.set(bundle.routerIp, {
+              password: bundle.password,
+              at: new Date(deps.now()).toISOString(),
+            });
+          }
+        } catch {
+          // Dibiarkan: kegagalan menulis cache tak boleh menjatuhkan pemeriksaan router ini.
+        }
+        // Sandi bundel SAAT INI terbukti bekerja TANPA rotasi di siklus INI -- peringatan rotasi (bila ada)
+        // pasti milik SIKLUS SEBELUMNYA (mis. 'rotation-failed'/'unverified' yang tak kunjung pulih sendiri)
+        // dan sudah basi, konsisten dengan `router`/`verdict` yang juga mencerminkan keadaan TERKINI. BUKAN
+        // ditulis null begitu saja di sini bila rotasi BARU SAJA berjalan di siklus ini (`rotationAttempted`):
+        // itu akan langsung menimpa `lastRotation = rotation` yang baru ditulis beberapa baris di atas,
+        // membuat `'unchanged'`/`'rotated'` tak pernah teramati sama sekali oleh `status()`.
+        if (!rotationAttempted) lastRotation = null;
       }
 
       let found: MndpSearch | null = null;

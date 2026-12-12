@@ -107,10 +107,11 @@ export interface RouterStatus {
   /** Pemeriksaan ditunda karena inject atau Multi berjalan; tombol "Periksa lagi" tak berlaku. */
   paused: boolean;
   /**
-   * Hasil rotasi kredensial otomatis TERAKHIR untuk pemeriksaan ini (langkah 4); `undefined` = belum pernah
-   * dicoba untuk pemeriksaan ini, atau tak relevan (hasil milik masukan/bundel lain). Di LUAR `router` (yang
-   * `null` saat probe gagal `auth-failed`, persis keadaan yang memicu rotasi) supaya pesan rotasi tetap dapat
-   * ditampilkan walau `router` sendiri `null`.
+   * Hasil rotasi kredensial otomatis TERAKHIR untuk bundel yang SEDANG aktif (langkah 4); `undefined` = belum
+   * pernah dicoba untuk bundel ini, SUDAH BERAKHIR (probe reguler dengan sandi bundel aktif kini sukses lagi --
+   * peringatan basi dihapus begitu router terbukti bisa diautentikasi lagi), atau tak relevan (hasil milik
+   * bundel lain, mis. baru berganti). Di LUAR `router` (yang `null` saat probe gagal `auth-failed`, persis
+   * keadaan yang memicu rotasi) supaya pesan rotasi tetap dapat ditampilkan walau `router` sendiri `null`.
    */
   rotation?: RotationOutcome;
 }

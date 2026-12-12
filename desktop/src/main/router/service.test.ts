@@ -6,7 +6,7 @@ import type {
   RouterProbe,
 } from '@countrylock/router';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import type { attemptCredentialRotation } from './credential-rotation';
+import { attemptCredentialRotation } from './credential-rotation';
 import type { listenMndp } from './mndp-listener';
 import type { probeRouter } from './rest-client';
 import type { RouterCredentialEntry, RouterCredentialStore } from './router-credential-store';
@@ -887,5 +887,116 @@ describe('rotasi kredensial (langkah 4)', () => {
     await checkPromise.catch(() => undefined);
     await vi.advanceTimersByTimeAsync(2000); // beri waktu pemeriksaan ulang (bundel baru) berjalan
     expect(t.service.status().rotation).not.toBe('rotated');
+  });
+
+  test('BUG (ditemukan advisor, diperbaiki): cache diisi dari probe reguler sukses, sehingga rotasi dapat pulih saat bundel PERTAMA KALI ganti sandi', async () => {
+    // Pakai attemptCredentialRotation NYATA (bukan fake rotateCredential setup()) + store Map nyata + fake
+    // router BERSTATUS (seperti `fakeRouter` di credential-rotation.test.ts) supaya skenario ujung-ke-ujung
+    // genuinely teruji: tanpa perbaikan ini, cache TIDAK PERNAH terisi selama operasi normal (probe reguler
+    // yang sukses tak pernah memanggil `rotateCredential` sama sekali, dan `rotateCredential` sendiri hanya
+    // menulis cache DI DALAM dirinya) -- sehingga pertama kali bundel berganti sandi (kebijakan rotasi
+    // terpusat, router sungguhan belum diberi tahu), langkah 2 `attemptCredentialRotation` SELALU menemukan
+    // cache kosong dan berhenti di `'unknown-credentials'`, padahal sandi yang baru saja terbukti bekerja
+    // (P1) semestinya tersedia untuk dicoba. Dibuktikan GAGAL dulu sebelum diperbaiki (lihat laporan Task 3).
+    const credentials = new Map<string, RouterCredentialEntry>();
+    const credentialStore: RouterCredentialStore = {
+      get: (id) => credentials.get(id) ?? null,
+      set: (id, v) => credentials.set(id, v),
+    };
+    let bundle: Bundle = {
+      routerIp: ROUTER_IP,
+      username: 'admin',
+      password: 'sandi-P1',
+      routerHash: HASH,
+    };
+    let routerCurrentPassword = 'sandi-P1'; // sandi SUNGGUHAN router (fake), bukan yang DIINGINKAN bundel
+    const probe = vi.fn(
+      async (opts: { password: string }): Promise<RouterProbe> =>
+        opts.password === routerCurrentPassword ? OK : AUTH_FAILED,
+    ) as unknown as typeof probeRouter;
+    const fetchImpl = (async (input: unknown, init: RequestInit = {}) => {
+      const url = typeof input === 'string' ? input : String(input);
+      const method = init.method ?? 'GET';
+      if (method === 'GET' && url.endsWith('/rest/user')) {
+        return new Response(JSON.stringify([{ '.id': '*1', name: 'admin' }]), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        });
+      }
+      if (method === 'PATCH' && url.endsWith('/rest/user/*1')) {
+        const bodyText = typeof init.body === 'string' ? init.body : '';
+        const parsed: unknown = bodyText === '' ? {} : JSON.parse(bodyText);
+        const password =
+          typeof parsed === 'object' && parsed !== null
+            ? (parsed as Record<string, unknown>).password
+            : undefined;
+        if (typeof password === 'string') routerCurrentPassword = password; // tulisan SUNGGUH berlaku
+        return new Response(null, { status: 200 });
+      }
+      return new Response(null, { status: 404 });
+    }) as unknown as typeof fetch;
+    const service = createRouterService({
+      probe,
+      listen: vi.fn(async () => ({ listening: true, devices: [] })) as unknown as typeof listenMndp,
+      bundle: () => bundle,
+      networkReady: () => true,
+      injecting: () => false,
+      windowVisible: () => true,
+      now: () => Date.now(),
+      credentialStore,
+      // `service.ts` tak mengirim `fetchImpl` ke `rotateCredential` (bawaan `fetch` global) -- disuntikkan di
+      // sini saja supaya tes ini dapat mengamati/mengontrol permintaan tulis REST, tanpa mengubah wiring asli.
+      rotateCredential: (options, store, p) =>
+        attemptCredentialRotation({ ...options, fetchImpl }, store, p),
+    });
+
+    // Operasi normal: bundel P1, router sungguhan P1 -- probe sukses.
+    await service.check();
+    expect(service.status().verdict.kind).toBe('ok');
+    expect(credentials.get(ROUTER_IP)).toEqual({ password: 'sandi-P1', at: expect.any(String) }); // cache TERISI
+
+    // Bundel berganti ke P2 (kebijakan rotasi terpusat); router SUNGGUHAN belum tahu -- masih P1.
+    bundle = { ...bundle, password: 'sandi-P2' };
+    service.bundleChanged(); // memicu runCheck() sendiri (fire-and-forget) -- JANGAN panggil check() lagi di
+    // atasnya: check() melihat inflight sudah terisi dan langsung mengembalikan status() TANPA menunggu run
+    // baru itu selesai (pola yang sama dipakai tes lain di describe 'masukan berubah').
+    await vi.advanceTimersByTimeAsync(0);
+
+    // Rotasi SUNGGUH pulih: probe P2 gagal, cache (P1) berhasil, REST /user/set menulis P2 (autentikasi
+    // memakai P1), verifikasi ulang dengan P2 sukses (karena fake router SUNGGUH berganti) -> 'rotated'; probe
+    // ulang pasca-rotasi juga sukses, jadi verdict TAK lagi menunjukkan auth-failed basi.
+    const status = service.status();
+    expect(status.rotation).toBe('rotated');
+    expect(status.verdict.kind).toBe('ok');
+    expect(routerCurrentPassword).toBe('sandi-P2');
+    expect(credentials.get(ROUTER_IP)).toEqual({ password: 'sandi-P2', at: expect.any(String) });
+  });
+
+  test('rotation dibersihkan ke undefined begitu probe reguler sukses lagi (bukan hanya saat bundel berganti)', async () => {
+    const t = setup();
+    t.probeQueue.push(async () => AUTH_FAILED);
+    t.rotateQueue.push(async () => 'rotation-failed');
+    const first = await t.service.check();
+    expect(first.rotation).toBe('rotation-failed');
+
+    // SAMA bundel (tak ada bundleChanged()); siklus berikutnya probe sukses (mis. operator memperbaiki manual
+    // tanpa lewat aplikasi). Tanpa perbaikan ini, kartu akan terus menunjukkan "Rotasi sandi gagal" berdampingan
+    // dengan "Router terhubung" sampai bundel berganti -- padahal peringatan itu sudah tak berlaku lagi.
+    t.probeQueue.push(async () => OK);
+    const second = await t.service.check();
+    expect(second.verdict.kind).toBe('ok');
+    expect(second.rotation).toBeUndefined();
+  });
+
+  test('probe reguler sukses mengisi cache bila beda, TAPI tak menulis ulang berkas tiap siklus bila sandi sama', async () => {
+    const t = setup();
+    const setSpy = vi.spyOn(t.credentialStore, 'set');
+    await t.service.check(); // probe sukses dengan SENTINEL (bawaan `setup()`)
+    expect(t.credentials.get(ROUTER_IP)).toEqual({ password: SENTINEL, at: expect.any(String) });
+    expect(setSpy).toHaveBeenCalledTimes(1);
+
+    await t.service.check(); // sandi SAMA lagi -- `RouterCredentialStore.set` menulis ulang SELURUH berkas
+    // terenkripsi tiap panggilan (Task 2), jadi harus dihindari bila tak ada yang benar-benar berubah.
+    expect(setSpy).toHaveBeenCalledTimes(1);
   });
 });
