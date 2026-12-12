@@ -515,7 +515,13 @@ describe('RouterSyncDialog: Selesai', () => {
     expect(screen.queryByText(/Berubah sejak ditinjau/)).toBeNull();
   });
 
-  test('kegagalan TANPA reason (status router tak terduga) menampilkan routerDetail dan catatan "mungkin sudah diterapkan" untuk outcome ambigu', async () => {
+  // Perbaikan re-review fix wave 2026-12-12: router yang SUNGGUH menjawab dengan `routerDetail` (status tak
+  // terduga dari `failUnexpectedStatus`) sudah EKSPLISIT menolak -- bukan kegagalan ambigu (tulisan ini TIDAK
+  // "mungkin sudah diterapkan") dan bukan kegagalan tanpa penjelasan yang perlu dugaan generik `PROBE_MESSAGE`.
+  // Tes ini sebelumnya menegaskan perilaku yang SALAH (menuntut catatan ambigu MUNCUL bersama `routerDetail`
+  // untuk outcome `unavailable`, yang kontradiktif karena router sudah bilang sendiri apa yang terjadi) --
+  // dikoreksi untuk menegaskan catatan itu TIDAK tampil saat `routerDetail` ada.
+  test('kegagalan TANPA reason, DENGAN routerDetail, outcome "unavailable" (5xx): tampilkan HANYA jawaban router, TANPA catatan ambigu', async () => {
     const failedAt = REAL_PLAN.steps[2];
     const remaining = REAL_PLAN.steps.slice(3);
     render(
@@ -541,7 +547,43 @@ describe('RouterSyncDialog: Selesai', () => {
     await userEvent.click(await screen.findByRole('button', { name: /Terapkan/ }));
     await screen.findByText(/Penerapan selesai/);
     expect(screen.getByText(/Router menjawab: "Internal Server Error"/)).toBeInTheDocument();
-    expect(screen.getByText(/mungkin sudah diterapkan|tidak selalu berarti/)).toBeInTheDocument();
+    // TIDAK ada catatan ambigu "mungkin sudah diterapkan"/"tidak selalu berarti": router sudah menjawab EKSPLISIT.
+    expect(screen.queryByText(/mungkin sudah diterapkan|tidak selalu berarti/)).toBeNull();
+  });
+
+  // Arah kedua dari perbaikan yang sama: outcome "bad-response" (4xx) + `routerDetail` juga tak boleh menampilkan
+  // teks dugaan `PROBE_MESSAGE["bad-response"]` ("mungkin RouterOS 6 atau perangkat lain") MAUPUN catatan ambigu --
+  // router sudah menjawab dengan teks penolakan spesifiknya sendiri, jadi menebak sebab lain di atasnya menyesatkan.
+  test('kegagalan TANPA reason, DENGAN routerDetail, outcome "bad-response" (4xx): tampilkan HANYA jawaban router, TANPA dugaan RouterOS 6 dan TANPA catatan ambigu', async () => {
+    const failedAt = REAL_PLAN.steps[2];
+    const remaining = REAL_PLAN.steps.slice(3);
+    render(
+      <RouterSyncDialog
+        open
+        onOpenChange={vi.fn()}
+        bridge={createFakeBridge({
+          routerSync: {
+            ...okDiff(),
+            backupAndApply: vi.fn().mockResolvedValue(
+              finishedResult({
+                completed: REAL_PLAN.steps.slice(0, 2),
+                failedAt: failedAt ?? null,
+                remaining,
+                backupPath: 'router-backups/fake/apply.json',
+                failure: { outcome: 'bad-response', routerDetail: 'no such item' },
+              }),
+            ),
+          },
+        })}
+      />,
+    );
+    await userEvent.click(await screen.findByRole('button', { name: /Terapkan/ }));
+    await screen.findByText(/Penerapan selesai/);
+    expect(screen.getByText(/Router menjawab: "no such item"/)).toBeInTheDocument();
+    // TIDAK ada teks dugaan "mungkin RouterOS 6 atau perangkat lain" (PROBE_MESSAGE["bad-response"]).
+    expect(screen.queryByText(/RouterOS 6/)).toBeNull();
+    // TIDAK ada catatan ambigu "mungkin sudah diterapkan"/"tidak selalu berarti".
+    expect(screen.queryByText(/mungkin sudah diterapkan|tidak selalu berarti/)).toBeNull();
   });
 
   // Perbaikan final #1: `routerDetail` adalah teks MENTAH TAK TEPERCAYA dari router -- harus dibersihkan

@@ -93,19 +93,29 @@ const WRITE_MAYBE_APPLIED_NOTE =
   'Kegagalan jaringan tidak selalu berarti tulisan ini gagal di router -- periksa ulang keadaan router atau hitung ulang diff sebelum mencoba lagi.';
 
 /**
- * Teks rincian kegagalan satu langkah (perbaikan final #1): `reason` (kode tetap dari `applyStep` sendiri) ->
- * `REASON_LABEL`, selain itu teks `PROBE_MESSAGE[outcome]` + `routerDetail` (teks mentah TAK TEPERCAYA dari
- * badan jawaban router -- dibersihkan `sanitizeMndpText`, pola pembersih teks-tak-tepercaya yang sudah ada di
- * `@countrylock/router`, bukan fungsi baru; kosong setelah dibersihkan = dianggap tak ada) + catatan "mungkin
- * sudah diterapkan" bila `outcome`-nya ambigu. `failure === undefined` (bentuk lama/tes lama tanpa field ini,
- * atau jalur yang belum sempat menyertakannya) -> teks umum tanpa rincian.
+ * Teks rincian kegagalan satu langkah (perbaikan final #1; disesuaikan re-review fix wave 2026-12-12 -- lihat
+ * bawah): `reason` (kode tetap dari `applyStep` sendiri) -> `REASON_LABEL`, selain itu bila ada `routerDetail`
+ * (teks mentah TAK TEPERCAYA dari badan jawaban router -- dibersihkan `sanitizeMndpText`, pola pembersih
+ * teks-tak-tepercaya yang sudah ada di `@countrylock/router`, bukan fungsi baru) teks itu SENDIRIAN jadi
+ * penjelasan utama, selain itu teks `PROBE_MESSAGE[outcome]` + catatan "mungkin sudah diterapkan" bila
+ * `outcome`-nya ambigu. `failure === undefined` (bentuk lama/tes lama tanpa field ini, atau jalur yang belum
+ * sempat menyertakannya) -> teks umum tanpa rincian.
+ *
+ * Perbaikan re-review fix wave 2026-12-12: SEBELUMNYA `routerDetail` (bila ada) selalu ditambahkan DI ATAS
+ * `PROBE_MESSAGE[outcome]` dan catatan ambigu, padahal `routerDetail` HANYA terisi saat router SUNGGUH menjawab
+ * dengan status tak terduga (`failUnexpectedStatus`, `apply-client.ts`) -- router menjawab secara EKSPLISIT, jadi
+ * ini bukan kegagalan ambigu (bukan "mungkin sudah diterapkan") dan bukan kegagalan tanpa penjelasan yang perlu
+ * dugaan generik `PROBE_MESSAGE` (mis. teks spekulatif "mungkin RouterOS 6 atau perangkat lain" untuk
+ * `bad-response`): menggabungkan ketiganya kontradiktif, karena menyarankan sebab yang router SENDIRI sudah
+ * membantahnya. `AMBIGUOUS_WRITE_OUTCOMES`/`WRITE_MAYBE_APPLIED_NOTE` tetap dipakai PERSIS seperti semula untuk
+ * kegagalan TANPA `routerDetail` (2xx tak terbaca, badan kepanjangan, atau timeout -- perbaikan final #5d).
  */
 function failureDetailMessage(failure: ApplyFailure | undefined): string {
   if (failure === undefined) return 'Penerapan gagal di langkah ini.';
   if (failure.reason !== undefined) return REASON_LABEL[failure.reason];
-  const parts = [PROBE_MESSAGE[failure.outcome]];
   const detail = failure.routerDetail !== undefined ? sanitizeMndpText(failure.routerDetail) : '';
-  if (detail !== '') parts.push(`Router menjawab: "${detail}"`);
+  if (detail !== '') return `Router menjawab: "${detail}"`;
+  const parts = [PROBE_MESSAGE[failure.outcome]];
   if (AMBIGUOUS_WRITE_OUTCOMES.has(failure.outcome)) parts.push(WRITE_MAYBE_APPLIED_NOTE);
   return parts.join(' ');
 }
