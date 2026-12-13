@@ -710,7 +710,9 @@ function RecordPageInner({
       if (taken(next.serial) || taken(next.serial2)) return 'Serial sudah ada di tabel';
       patchRow(clientId, (row) => {
         const { existing: _old, ...rest } = clearOutcome(row);
-        return { ...rest, serial: next.serial, serial2: next.serial2 };
+        // SN 1 baris hasil inject Country Lock terkunci (perangkat sudah ter-inject): hanya SN 2 yang boleh berubah.
+        const serial = row.source === 'countrylock' ? row.serial : next.serial;
+        return { ...rest, serial, serial2: next.serial2 };
       });
       return null;
     },

@@ -3,7 +3,9 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { buildInjectedRow } from '@/modules/countrylock/lib/injected-row';
 import { expectLinkValue, pickLink } from '@/test/link-field';
+import { saveDraft } from '../lib/draft-store';
 
 const apiMock = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/api', () => ({ api: apiMock }));
@@ -167,4 +169,50 @@ test('nomor yang sudah dipakai di slot lain ditolak sebagai duplikat', async () 
   await scan('b1');
   expect(await screen.findByText(/duplikat dilewati/)).toBeInTheDocument();
   expect(screen.queryByLabelText('SN 1 baris 2')).toBeNull();
+});
+
+function seedCountryLockPair(serial: string) {
+  const row = buildInjectedRow(
+    {
+      serial,
+      itemId: 'i4',
+      itemLabel: 'Router Pair',
+      buId: 'b1',
+      buLabel: 'BU1',
+      locationId: 'l1',
+      locationLabel: 'Jakarta',
+      serialCount: 2,
+    },
+    { clientId: 'cl-row-1', now: new Date('2026-12-14T03:00:00.000Z') },
+  );
+  saveDraft('a@gmail.com', [row]);
+}
+
+test('baris pair hasil Country Lock: scan hanya mengisi SN 2; SN 1 tetap terkunci dan tak tertimpa', async () => {
+  seedCountryLockPair('cl1');
+  renderPage();
+  await pickDefaults('Router Pair');
+  // SN 1 terkunci: tampil sebagai teks (bukan kolom isian), SN 2 kosong dan dapat diisi.
+  expect(await screen.findByText('CL1')).toBeInTheDocument();
+  expect(screen.queryByLabelText('SN 1 baris 1')).toBeNull();
+  expect(screen.getByLabelText('SN 2 baris 1')).toHaveValue('');
+  await scan('z9');
+  await waitFor(() => expect(screen.getByLabelText('SN 2 baris 1')).toHaveValue('Z9'));
+  expect(screen.getByText('CL1')).toBeInTheDocument();
+  // Scan berikutnya membuka baris baru (SN 1), bukan menimpa baris Country Lock.
+  await scan('y8');
+  await waitFor(() => expect(screen.getByLabelText('SN 1 baris 2')).toHaveValue('Y8'));
+  expect(screen.getByText('CL1')).toBeInTheDocument();
+});
+
+test('baris pair hasil Country Lock: per kolom fase 1 tak mengisi SN 1 baris itu', async () => {
+  seedCountryLockPair('cl2');
+  localStorage.setItem('qc.serial.pairmode:a@gmail.com', 'columns');
+  renderPage();
+  await pickDefaults('Router Pair');
+  await screen.findByText('CL2');
+  await scan('q1');
+  await waitFor(() => expect(screen.getByLabelText('SN 1 baris 2')).toHaveValue('Q1'));
+  expect(screen.getByText('CL2')).toBeInTheDocument();
+  expect(screen.getByLabelText('SN 2 baris 1')).toHaveValue('');
 });

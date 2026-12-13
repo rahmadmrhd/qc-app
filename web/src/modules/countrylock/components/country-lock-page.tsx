@@ -165,7 +165,19 @@ export function CountryLockPage({
   // `injectBlocker` hasil `useCountryLock`, yang bisa jadi pesan LAIN seperti unduhan bundel atau jaringan)
   // supaya kedua mode menampilkan pesan G4 yang identik dari sumber yang sama, bukan dua perhitungan terpisah
   // yang kebetulan menghasilkan teks sama (brief Task 4 Step 13).
-  const multi = useMulti(bridge, draft, routerSyncBlockerOf(router.status));
+  const catalog = useCatalog(bridge);
+  const catalogItemsRef = useRef(catalog.snapshot?.catalog.items);
+  catalogItemsRef.current = catalog.snapshot?.catalog.items;
+  const multi = useMulti(
+    bridge,
+    draft,
+    routerSyncBlockerOf(router.status),
+    useCallback(
+      (itemId: string) =>
+        catalogItemsRef.current?.find((item) => item.id === itemId)?.serialCount === 2 ? 2 : 1,
+      [],
+    ),
+  );
   const multiRunning = multi.snapshot?.running === true;
   const deviceWeb = useDeviceWeb(bridge);
   const [viewTarget, setViewTarget] = useState<DeviceWebTarget | null>(null);
@@ -186,7 +198,6 @@ export function CountryLockPage({
     multi.supported && bundle !== null && driversOf(bundle).includes('ubiquiti');
   const activeMode = multiAvailable ? mode : 'single';
   const modeLocked = multiRunning || state.injecting;
-  const catalog = useCatalog(bridge);
   const multiBrand = useMultiBrand(
     bundle,
     catalog.snapshot?.catalog ?? null,
