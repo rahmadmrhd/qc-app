@@ -1282,6 +1282,11 @@ function RecordPageInner({
           cameraCapacity={draftCapacity}
           disabled={gated}
           strict={strict}
+          cameraPair={
+            item.serialCount === 2
+              ? { mode: pair.mode, onModeChange: pair.setMode, itemLabel: item.itemLabel }
+              : undefined
+          }
           autoFocus
         />
         {gated ? (

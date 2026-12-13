@@ -48,6 +48,8 @@ export interface SerialScanInputProps {
    * yang belum ada di draft) membuka dialog langsung di langkah konfirmasi; tempelan banyak serial ditolak.
    */
   strict?: StrictScan | undefined;
+  /** Item pair (tidak wajib foto): dialog kamera memuat dua field serial per baris dan Simpan menghitung unit. */
+  cameraPair?: CameraScanButtonProps['pair'];
 }
 
 export function SerialScanInput({
@@ -62,6 +64,7 @@ export function SerialScanInput({
   cameraCapacity,
   onCameraSaved,
   strict,
+  cameraPair,
 }: SerialScanInputProps) {
   const [value, setValue] = useState('');
   const { feedback, announce } = useScanFeedback();
@@ -124,6 +127,7 @@ export function SerialScanInput({
           onSaved={onCameraSaved}
           draftCapacity={cameraCapacity}
           strict={strict}
+          pair={cameraPair}
           disabled={disabled}
         />
       </div>

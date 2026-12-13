@@ -120,7 +120,7 @@ function Slot({ slot, name, value, other, readOnly, disabled, active, onCommit }
       {readOnly ? (
         <span
           className={cn(
-            'block h-8 w-32 truncate px-2 font-mono text-sm leading-8',
+            'block h-8 w-full min-w-20 max-w-32 truncate px-2 font-mono text-sm leading-8',
             value === '' && 'text-muted-foreground',
           )}
           title={value === '' ? 'menunggu scan' : value}
@@ -133,7 +133,7 @@ function Slot({ slot, name, value, other, readOnly, disabled, active, onCommit }
           aria-invalid={error ? true : undefined}
           placeholder={slot === 2 ? 'menunggu scan' : ''}
           className={cn(
-            'h-8 w-32 font-mono',
+            'h-8 w-full min-w-20 max-w-32 font-mono',
             value === '' && 'border-dashed border-warning-text/60 bg-warning/10',
             active && 'ring-2 ring-primary/40',
           )}
