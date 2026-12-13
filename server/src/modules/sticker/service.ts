@@ -123,7 +123,8 @@ function toStickerTypeDto(type: StickerTypeRecord): StickerTypeDto {
     defaultMinQty: type.defaultMinQty,
     appliesToAllItems: type.appliesToAllItems,
     stickerCount: type.liveStickerCount,
-    ...(type.itemFilter ? { itemFilter: type.itemFilter } : {}),
+    // Jenis sistem (aturan group) tak memakai batasan tipe: sisa data lama tak ditampilkan.
+    ...(type.itemFilter && type.systemKind === '' ? { itemFilter: type.itemFilter } : {}),
     updatedAt: type.updatedAt,
     ...(type.deletedAt === ''
       ? {}
@@ -152,7 +153,9 @@ async function withRestrictedCounts(
   user: UserContext | undefined,
 ): Promise<StickerTypeDto[]> {
   const filters = new Map<string, ItemFilter>();
-  for (const record of records) if (record.itemFilter) filters.set(record.id, record.itemFilter);
+  for (const record of records) {
+    if (record.itemFilter && record.systemKind === '') filters.set(record.id, record.itemFilter);
+  }
   const counts = await restrictedItemCounts(env, filters, user);
   return dtos.map((dto) => {
     const count = counts.get(dto.id);

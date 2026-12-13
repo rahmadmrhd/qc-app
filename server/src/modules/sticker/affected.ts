@@ -18,6 +18,9 @@ import {
 /** Batas baris yang dikirim ke pratinjau "Tipe terdampak". */
 export const AFFECTED_LIST_MAX = 100;
 
+/** Kuota minimal baris "dikecualikan" di daftar, agar efek pola exclude tetap terlihat saat yang lolos sangat banyak. */
+export const AFFECTED_EXCLUDED_RESERVE = 20;
+
 /** Batas pengaman jumlah item yang dibaca untuk satu pratinjau (katalog nyata jauh di bawahnya). */
 const AFFECTED_ITEMS_READ_MAX = 50_000;
 
@@ -89,13 +92,22 @@ export async function stickerTypeAffectedItems(
       }
     }
   }
-  const rows = [...matched, ...excluded];
+  // Kuota: baris dikecualikan mendapat minimal `AFFECTED_EXCLUDED_RESERVE` (atau sisa ruang bila yang lolos sedikit);
+  // sisanya untuk yang lolos. Total tetap maks. `AFFECTED_LIST_MAX`.
+  const excludedShown = Math.min(
+    excluded.length,
+    Math.max(AFFECTED_EXCLUDED_RESERVE, AFFECTED_LIST_MAX - matched.length),
+  );
+  const rows = [
+    ...matched.slice(0, AFFECTED_LIST_MAX - excludedShown),
+    ...excluded.slice(0, excludedShown),
+  ];
   return {
     total: items.length,
     matched: matchedCount,
     excluded: excludedCount,
-    items: rows.slice(0, AFFECTED_LIST_MAX),
-    truncated: matchedCount + excludedCount > AFFECTED_LIST_MAX,
+    items: rows,
+    truncated: matchedCount + excludedCount > rows.length,
   };
 }
 

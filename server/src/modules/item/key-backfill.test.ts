@@ -104,4 +104,55 @@ describe('backfillItemKeys', () => {
     expect((await keysOf('a')).key).toBe('ubiquiti u6');
     expect((await keysOf('b')).key).toBe('ubiquiti u7+');
   });
+
+  test('penjaga key gagal (item berubah saat dihitung): seluruh batch batal, item dilewati, item_alias_keys tak ditulis', async () => {
+    await seedItem(env, {
+      id: 'i-race',
+      brand: 'Ubiquiti',
+      model: 'U6+',
+      aliases: ['Flex 2.5G'],
+      key: 'ubiquiti u6',
+    });
+    await env.DB.prepare('DELETE FROM item_alias_keys WHERE item_id = ?').bind('i-race').run();
+    await env.DB.prepare('INSERT INTO item_alias_keys (`key`, item_id) VALUES (?, ?)')
+      .bind('alias-lama', 'i-race')
+      .run();
+    // Penulis lain mengubah kunci item SETELAH backfill membacanya dan SEBELUM batch-nya berjalan.
+    const racing = {
+      ...env,
+      DB: new Proxy(env.DB, {
+        get(target, prop) {
+          if (prop === 'batch') {
+            return async (stmts: Parameters<typeof target.batch>[0]) => {
+              await target
+                .prepare('UPDATE items SET `key` = ? WHERE id = ?')
+                .bind('ubiquiti diubah orang lain', 'i-race')
+                .run();
+              return target.batch(stmts);
+            };
+          }
+          const value = Reflect.get(target, prop, target);
+          return typeof value === 'function' ? value.bind(target) : value;
+        },
+      }),
+    } as unknown as typeof env;
+    expect(await backfillItemKeys(racing)).toEqual({ updated: 0, skipped: 1 });
+    const after = await keysOf('i-race');
+    expect(after.key).toBe('ubiquiti diubah orang lain');
+    expect(after.aliasTable).toEqual(['alias-lama']);
+  });
+
+  test('mengisi brands.model_compact (merk berplus mempertahankan plus) dan idempoten', async () => {
+    await seedBrand(env, 'Net+');
+    await env.DB.prepare("UPDATE brands SET model_compact = ''").run();
+    await backfillItemKeys(env);
+    const rows = await env.DB.prepare('SELECT name, model_compact FROM brands ORDER BY name').all<{
+      name: string;
+      model_compact: string;
+    }>();
+    expect(rows.results.map((row) => [row.name, row.model_compact])).toEqual([
+      ['Net+', 'net+'],
+      ['Ubiquiti', 'ubiquiti'],
+    ]);
+  });
 });

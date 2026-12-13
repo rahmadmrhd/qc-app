@@ -4,6 +4,7 @@ import {
   type ItemFilter,
   type ItemFilterCond,
   isEmptyItemFilter,
+  normalizePattern,
   patternIssue,
 } from '@shared/item-match';
 
@@ -21,10 +22,10 @@ export function describeCond(cond: ItemFilterCond): string {
   return `${ITEM_FILTER_FIELD_LABEL[cond.field]}: ${cond.pattern}`;
 }
 
-/** Salinan filter yang siap dikirim: pola dirapikan (tanpa spasi tepi). */
+/** Salinan filter yang siap dikirim: pola dirapikan (tanpa spasi tepi, `*` berurutan digabung). */
 export function trimmedFilter(filter: ItemFilter): ItemFilter {
   const trim = (list: readonly ItemFilterCond[]) =>
-    list.map((cond) => ({ field: cond.field, pattern: cond.pattern.trim() }));
+    list.map((cond) => ({ field: cond.field, pattern: normalizePattern(cond.pattern) }));
   return { include: trim(filter.include), exclude: trim(filter.exclude) };
 }
 

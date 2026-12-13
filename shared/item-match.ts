@@ -1,11 +1,11 @@
-import { itemKey, normalizeKey, normalizeModelKey } from './items';
+import { normalizeKey, normalizeModelKey } from './items';
 
 /**
  * Aturan stiker per tipe (keputusan pemilik 2026-12-13, spek 2026-12-13-tipe-serupa-serial-pair-aturan-stiker §Bagian 2):
  * jenis stiker dapat dibatasi ke tipe item tertentu lewat daftar kondisi include/exclude berpola wildcard.
  *
  * Murni (tanpa API runtime/DOM). Satu registri medan (`ITEM_FILTER_FIELDS`) dan satu definisi pencocokan
- * (`evaluateItemFilter`), dicerminkan di SQL lewat `itemFilterLike` (tes kesepakatan `item/instruction-list.test.ts`).
+ * (`evaluateItemFilter`), dicerminkan di SQL lewat `itemFilterLike` (tes kesepakatan `sticker/item-filter.test.ts`).
  */
 
 /** Medan item yang dapat dicocokkan; menambah medan baru = satu entri di sini dan di `fieldValues`. */
@@ -58,6 +58,15 @@ function compact(field: ItemFilterField, text: string): string {
   return key.replaceAll(' ', '');
 }
 
+/**
+ * Nama merk dalam bentuk rapat menurut aturan kunci TIPE (`+` dan titik antar angka dipertahankan). Dipakai bagian merk
+ * pada medan `brandModel` agar pola `Net+ X1` (dirapatkan dengan aturan yang sama) cocok untuk merk bernama `Net+`;
+ * disimpan di `brands.model_compact` untuk cermin SQL. Medan `brand` tetap memakai kunci merk biasa (`normalizeKey`).
+ */
+export function brandModelCompact(brandName: string): string {
+  return compact('brandModel', brandName);
+}
+
 /** Nilai rapat sebuah medan pada item (alias: satu nilai per nama lain). */
 export function itemFieldValues(item: MatchItem, field: ItemFilterField): string[] {
   switch (field) {
@@ -66,7 +75,7 @@ export function itemFieldValues(item: MatchItem, field: ItemFilterField): string
     case 'brand':
       return [compact('brand', item.brand)];
     case 'brandModel':
-      return [itemKey(item.brand, item.model).replaceAll(' ', '')];
+      return [brandModelCompact(item.brand) + compact('model', item.model)];
     case 'alias':
       return item.aliases.map((alias) => compact('alias', alias));
     case 'firmware':
@@ -74,9 +83,19 @@ export function itemFieldValues(item: MatchItem, field: ItemFilterField): string
   }
 }
 
+/**
+ * Bentuk baku sebuah pola: spasi pinggir dibuang dan `*` berurutan digabung jadi satu (hasil cocok tak berubah, tetapi
+ * pola `LIKE` tidak menumpuk `%`).
+ */
+export function normalizePattern(pattern: string): string {
+  return pattern.trim().replace(/\*{2,}/g, '*');
+}
+
 /** Potongan rapat sebuah pola (dipisah `*`); satu potongan = tanpa wildcard (cocok persis). */
 export function patternParts(field: ItemFilterField, pattern: string): string[] {
-  return pattern.split('*').map((part) => compact(field, part));
+  return normalizePattern(pattern)
+    .split('*')
+    .map((part) => compact(field, part));
 }
 
 const LETTER_OR_DIGIT = /[\p{L}\p{N}]/u;
@@ -163,7 +182,7 @@ export function itemFilterLike(field: ItemFilterField, pattern: string): string 
 export function stringifyItemFilter(filter: ItemFilter | null | undefined): string {
   if (isEmptyItemFilter(filter) || !filter) return '';
   const clean = (list: readonly ItemFilterCond[]) =>
-    list.map((cond) => ({ field: cond.field, pattern: cond.pattern.trim() }));
+    list.map((cond) => ({ field: cond.field, pattern: normalizePattern(cond.pattern) }));
   return JSON.stringify({ include: clean(filter.include), exclude: clean(filter.exclude) });
 }
 
@@ -189,7 +208,7 @@ function readList(value: unknown, label: string): ItemFilterCond[] | string {
     const trimmed = pattern.trim();
     const issue = patternIssue(field, trimmed);
     if (issue !== null) return `${issue} (kondisi ${label})`;
-    result.push({ field, pattern: trimmed });
+    result.push({ field, pattern: normalizePattern(trimmed) });
   }
   return result;
 }
@@ -229,7 +248,7 @@ export function parseItemFilter(text: string | null | undefined): ItemFilter | n
       const { field, pattern } = entry as Record<string, unknown>;
       if (!isField(field) || typeof pattern !== 'string') continue;
       if (patternIssue(field, pattern.trim()) !== null) continue;
-      kept.push({ field, pattern: pattern.trim() });
+      kept.push({ field, pattern: normalizePattern(pattern) });
     }
     return kept;
   };

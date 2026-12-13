@@ -585,7 +585,10 @@ export interface StickerTypeDto {
    * menurut aturan jenis. Hanya bermakna pada aturan `bu` dan `none`.
    */
   itemFilter?: ItemFilter;
-  /** Jumlah item hidup yang lolos `itemFilter` (hanya bila jenis dibatasi; seluruh katalog, bukan menurut hak pembaca). */
+  /**
+   * Jumlah item hidup yang lolos `itemFilter`, dihitung atas item di BU yang boleh dibaca pemanggil (maks. 50.000 item
+   * dibaca); hanya diisi bila jenis dibatasi dan hanya oleh `stickerTypes.list`/`get`/`save`.
+   */
   restrictedItemCount?: number;
   updatedAt: string;
   /** Ada hanya pada jenis terhapus (soft delete); jejak penghapusan. */

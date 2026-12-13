@@ -1,6 +1,6 @@
 import type { Env } from '@server/core/env';
 import { aliasKeyList, aliasKeysOf } from '@server/modules/item/repo';
-import { compactItemField } from '@shared/item-match';
+import { brandModelCompact, compactItemField } from '@shared/item-match';
 import { itemKey, normalizeKey } from '@shared/items';
 
 const SEED_TIME = '2026-01-01T00:00:00.000Z';
@@ -23,9 +23,18 @@ export async function seedBrand(
 ): Promise<string> {
   const id = overrides.id ?? brandIdOf(name);
   await env.DB.prepare(
-    'INSERT INTO brands (id, name, `key`, status, created_at, updated_at, updated_by) VALUES (?, ?, ?, ?, ?, ?, ?)',
+    'INSERT INTO brands (id, name, `key`, model_compact, status, created_at, updated_at, updated_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
   )
-    .bind(id, name, normalizeKey(name), overrides.status ?? 'active', SEED_TIME, SEED_TIME, 'seed')
+    .bind(
+      id,
+      name,
+      normalizeKey(name),
+      brandModelCompact(name),
+      overrides.status ?? 'active',
+      SEED_TIME,
+      SEED_TIME,
+      'seed',
+    )
     .run();
   return id;
 }

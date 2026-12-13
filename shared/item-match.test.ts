@@ -7,6 +7,7 @@ import {
   itemMatchesCond,
   itemPassesFilter,
   type MatchItem,
+  normalizePattern,
   parseItemFilter,
   patternIssue,
   readItemFilter,
@@ -169,5 +170,48 @@ describe('simpan dan baca', () => {
     const many = Array.from({ length: 21 }, () => ({ field: 'model', pattern: 'a' }));
     expect(readItemFilter({ include: many }).ok).toBe(false);
     expect(readItemFilter({ exclude: many.slice(0, 20) }).ok).toBe(true);
+  });
+});
+
+describe('merk dengan plus atau titik antar angka (medan Merk + Tipe)', () => {
+  test('pola Merk + Tipe cocok untuk merk bernama Net+ dan merk berangka berdesimal', () => {
+    const net = item({ brand: 'Net+', model: 'X1' });
+    expect(itemMatchesCond(net, cond('brandModel', 'Net+ X1'))).toBe(true);
+    expect(itemMatchesCond(net, cond('brandModel', 'Net+ *'))).toBe(true);
+    expect(itemMatchesCond(net, cond('brandModel', 'Net X1'))).toBe(false);
+    expect(itemMatchesCond(net, cond('brand', 'Net+'))).toBe(true);
+    const dotted = item({ brand: 'Wi 2.4 Pro', model: 'Z9' });
+    expect(itemMatchesCond(dotted, cond('brandModel', 'Wi 2.4 Pro Z9'))).toBe(true);
+    expect(itemMatchesCond(dotted, cond('brandModel', 'Wi 24 Pro Z9'))).toBe(false);
+  });
+
+  test('merk biasa dan tipe berplus tetap benar', () => {
+    const poe = item({ brand: 'Ubiquiti', model: 'U-POE+' });
+    expect(itemMatchesCond(poe, cond('brandModel', 'Ubiquiti U-POE+'))).toBe(true);
+    expect(itemMatchesCond(poe, cond('brandModel', 'Ubiquiti U-POE'))).toBe(false);
+    expect(itemFieldValues(poe, 'brandModel')).toEqual(['ubiquitiupoe+']);
+  });
+});
+
+describe('tanda * berurutan digabung', () => {
+  test('pola dibakukan dan hasil cocok tidak berubah', () => {
+    expect(normalizePattern('  U**POE***  ')).toBe('U*POE*');
+    expect(itemFilterLike('model', 'u**poe***')).toBe(itemFilterLike('model', 'u*poe*'));
+    expect(itemFilterLike('model', 'u***poe')).toBe('u%poe');
+    const poe = item({ model: 'U-POE+' });
+    expect(itemMatchesCond(poe, cond('model', 'U***POE*'))).toBe(true);
+    expect(itemMatchesCond(poe, cond('model', 'U**X**'))).toBe(false);
+  });
+
+  test('bentuk tersimpan dan hasil baca memakai pola yang sudah digabung', () => {
+    const read = readItemFilter({ include: [{ field: 'model', pattern: 'a**b***' }] });
+    expect(read.ok && read.filter.include[0]?.pattern).toBe('a*b*');
+    expect(
+      stringifyItemFilter({ include: [{ field: 'model', pattern: 'a***b' }], exclude: [] }),
+    ).toBe('{"include":[{"field":"model","pattern":"a*b"}],"exclude":[]}');
+    expect(
+      parseItemFilter('{"include":[{"field":"model","pattern":"a**b"}],"exclude":[]}')?.include[0]
+        ?.pattern,
+    ).toBe('a*b');
   });
 });

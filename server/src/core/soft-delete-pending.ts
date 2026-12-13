@@ -550,7 +550,7 @@ export const SOFT_DELETE_EXEMPT: Record<string, string> = {
     'Baris notifikasi dibaca menurut penerima; keberadaan task/serial HIDUP dan hak diperiksa lewat `scopeClause` (lonceng, hitungan) atau `canReadNotification` (push, aliran SSE) saat dibaca/dikirim.',
   'server/src/modules/item/key-backfill.ts#items@1#351f57d1':
     'Backfill kunci item sengaja ikut membaca item terhapus agar kunci mereka konsisten dengan indeks unik',
-  'server/src/modules/item/key-backfill.ts#brands@1#351f57d1':
+  'server/src/modules/item/key-backfill.ts#brands@2#351f57d1':
     'Nama merk hanya dibaca untuk menyusun kunci item (termasuk item terhapus), bukan untuk menampilkan atau memilih merk',
   'server/src/modules/sticker/affected.ts#brands@1#8a317757':
     'Nama merk hanya dilekatkan pada item hidup untuk pratinjau pencocokan pola; merk terhapus tetap menamai itemnya',
@@ -558,4 +558,8 @@ export const SOFT_DELETE_EXEMPT: Record<string, string> = {
     'Data pencocokan aturan tipe dibaca menurut id yang diberikan pemanggil; tampilan instruksi item terhapus tetap diterjemahkan',
   'server/src/modules/sticker/match-items.ts#brands@1#98e328b8':
     'Nama merk hanya dilekatkan pada item yang sudah dipilih pemanggil; merk terhapus tetap menamai itemnya untuk pencocokan',
+  'server/src/modules/item/key-backfill.ts#brands@1#42f9cdf6':
+    'Pengisi bentuk rapat nama merk: semua merk (juga terhapus) harus ikut dihitung ulang agar item terhapus yang dipulihkan konsisten',
+  'server/src/modules/item/key-backfill.ts#items@2#6370cfef':
+    'Penjaga CAS satu baris item menurut id (juga terhapus, sama dengan pembacaan backfill); bukan pembaca daftar',
 };

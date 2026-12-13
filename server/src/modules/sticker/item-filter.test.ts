@@ -11,6 +11,7 @@ import type {
   StickerTypeDto,
 } from '@shared/contract';
 import type { ItemFilter } from '@shared/item-match';
+import { ensureSystemStickerTypes } from './system-types';
 
 // Aturan stiker per tipe (keputusan pemilik 2026-12-13): `sticker_types.item_filter` membatasi jenis `bu`/`none` ke tipe
 // tertentu. Tes ini menjaga KESEPAKATAN tiga jalur: JS (`items.get` memakai `stickersForType`), cermin SQL (filter
@@ -217,5 +218,112 @@ describe('stickerTypes.save dan affectedItems', () => {
     });
     expect(hidden.status).toBe(200);
     expect(await hidden.json()).toMatchObject({ total: 0, matched: 0, excluded: 0, items: [] });
+  });
+});
+
+describe('medan Merk + Tipe untuk merk berplus atau berdesimal (JS dan SQL sepakat)', () => {
+  test('pola Merk + Tipe cocok untuk merk Net+ dan merk berangka berdesimal', async () => {
+    await seedBrand(env, 'Net+');
+    await seedBrand(env, 'Wi 2.4 Pro');
+    await createItem('Net+', 'X1');
+    await createItem('Wi 2.4 Pro', 'Z9');
+    const check = async (pattern: string, expected: string[]) => {
+      await setFilter('t-f', { include: [{ field: 'brandModel', pattern }], exclude: [] });
+      expect([pattern, (await listed('stickerId=s-f')).sort()]).toEqual([
+        pattern,
+        expected.map(idOf).sort(),
+      ]);
+      for (const model of ['X1', 'Z9', 'Z-1']) {
+        const has = (await resolvedOf(model)).includes('s-f');
+        expect([pattern, model, has]).toEqual([pattern, model, expected.includes(model)]);
+      }
+    };
+    await check('Net+ X1', ['X1']);
+    await check('Net+ *', ['X1']);
+    await check('Net X1', []);
+    await check('Wi 2.4 Pro Z9', ['Z9']);
+    await check('Wi 24 Pro Z9', []);
+    await check('Sony Z-1', ['Z-1']);
+  });
+});
+
+/** Menyisipkan `count` item merk Bulk bertipe `<awalan><n>` sekaligus (satu pernyataan, bukan per item). */
+async function seedBulkItems(prefix: string, count: number, offset: number): Promise<void> {
+  const brandId = brandIdOf('Bulk');
+  await env.DB.prepare(
+    `INSERT INTO items (id, brand_id, model, \`key\`, is_country_lock, aliases, alias_keys, stickers, accessories, attachments, detail_md, status, created_at, updated_at, updated_by, model_compact)
+     SELECT CONCAT('bulk-', ?, seq), ?, CONCAT(?, seq), CONCAT('bulk ', LOWER(?), seq), 'false', '[]', '', '[]', '[]', '[]', '', 'active', 't', 't', 's', CONCAT(LOWER(?), seq)
+     FROM seq_${offset + 1}_to_${offset + count}`,
+  )
+    .bind(prefix, brandId, prefix, prefix, prefix)
+    .run();
+  await env.DB.prepare(
+    "INSERT INTO item_business_units (item_id, bu_id) SELECT id, 'bu-a' FROM items WHERE id LIKE CONCAT('bulk-', ?, '%')",
+  )
+    .bind(prefix)
+    .run();
+}
+
+describe('pratinjau menyisihkan kuota untuk baris dikecualikan', () => {
+  test('110 lolos dan 30 dikecualikan: daftar 80 lolos + 20 dikecualikan, jumlah tetap utuh', async () => {
+    await seedBrand(env, 'Bulk');
+    await seedBulkItems('M', 110, 0);
+    await seedBulkItems('X', 30, 0);
+    const response = await rest.post('/sticker-types/affected-items', {
+      body: {
+        filter: {
+          include: [{ field: 'brand', pattern: 'Bulk' }],
+          exclude: [{ field: 'model', pattern: 'X*' }],
+        },
+      },
+    });
+    const body = (await response.json()) as StickerTypeAffectedDto;
+    expect(body).toMatchObject({ matched: 110, excluded: 30, truncated: true });
+    expect(body.items).toHaveLength(100);
+    expect(body.items.filter((item) => item.excludedBy !== undefined)).toHaveLength(20);
+  });
+
+  test('yang lolos sedikit: ruang sisa dipakai baris dikecualikan, tanpa terpotong', async () => {
+    await seedBrand(env, 'Bulk');
+    await seedBulkItems('X', 30, 0);
+    const response = await rest.post('/sticker-types/affected-items', {
+      body: {
+        filter: {
+          include: [{ field: 'model', pattern: 'X*' }],
+          exclude: [{ field: 'model', pattern: 'X1*' }],
+        },
+      },
+    });
+    const body = (await response.json()) as StickerTypeAffectedDto;
+    expect(body).toMatchObject({ matched: 19, excluded: 11, truncated: false });
+    expect(body.items).toHaveLength(30);
+  });
+});
+
+describe('jenis sistem tidak membawa batasan tipe', () => {
+  test('jenis buatan pengguna yang diadopsi menjadi jenis sistem membuang item_filter; DTO tak mengirimnya', async () => {
+    await seedStickerType(env, { id: 't-pl', name: 'Postel', rule: 'bu' });
+    await setFilter('t-pl', { include: [{ field: 'brand', pattern: 'Ubiquiti' }], exclude: [] });
+    await ensureSystemStickerTypes(env);
+    const row = await env.DB.prepare(
+      'SELECT item_filter, system_kind, rule FROM sticker_types WHERE id = ?',
+    )
+      .bind('t-pl')
+      .first<{ item_filter: string; system_kind: string; rule: string }>();
+    expect(row).toEqual({ item_filter: '', system_kind: 'postel', rule: 'group' });
+  });
+
+  test('sisa item_filter pada jenis sistem tak dikirim DTO dan tak dihitung', async () => {
+    await ensureSystemStickerTypes(env);
+    await env.DB.prepare(
+      "UPDATE sticker_types SET item_filter = ? WHERE system_kind = 'manual_book'",
+    )
+      .bind(JSON.stringify({ include: [{ field: 'brand', pattern: 'Ubiquiti' }], exclude: [] }))
+      .run();
+    const types = (await (await rest.get('/sticker-types')).json()) as StickerTypeDto[];
+    const system = types.find((type) => type.systemKind === 'manual_book');
+    expect(system).toBeDefined();
+    expect(system?.itemFilter).toBeUndefined();
+    expect(system?.restrictedItemCount).toBeUndefined();
   });
 });

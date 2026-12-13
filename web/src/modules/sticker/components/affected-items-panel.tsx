@@ -1,4 +1,4 @@
-import type { ItemFilter } from '@shared/item-match';
+import { type ItemFilter, isEmptyItemFilter } from '@shared/item-match';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { describeError } from '@/lib/api/describe-error';
@@ -37,6 +37,14 @@ export function AffectedItemsPanel({ filter, enabled = true }: AffectedItemsPane
   });
   if (!enabled) return null;
   if (ready === null) {
+    // Ada baris tetapi belum sah (mis. pola masih kosong): jangan menyebut "tanpa batasan".
+    if (!isEmptyItemFilter(filter)) {
+      return (
+        <p className="text-sm text-muted-foreground" data-testid="affected-incomplete">
+          Lengkapi pola untuk melihat tipe terdampak.
+        </p>
+      );
+    }
     return (
       <p className="text-sm text-muted-foreground" data-testid="affected-empty">
         Tanpa batasan tipe: berlaku bagi semua tipe item menurut aturan jenis.

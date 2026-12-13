@@ -7,8 +7,8 @@ import {
 
 /**
  * Cermin SQL dari `evaluateItemFilter` (`shared/item-match.ts`, satu-satunya definisi pencocokan): kolom rapat
- * (`items.model_compact`, `items.firmware_compact`) dan kunci merk/nama lain yang spasinya dibuang dibandingkan dengan
- * pola `LIKE` hasil `itemFilterLike`. Tes kesepakatan: `item/instruction-list.test.ts` dan `sticker/item-filter.test.ts`.
+ * (`items.model_compact`, `items.firmware_compact`, `brands.model_compact`) dan kunci merk/nama lain yang spasinya dibuang dibandingkan dengan
+ * pola `LIKE` hasil `itemFilterLike`. Tes kesepakatan: `sticker/item-filter.test.ts`.
  *
  * Semua nilai di-bind (`?`); alias tabel item (`i` bawaan) harus sudah ada di kueri pemanggil.
  */
@@ -31,7 +31,7 @@ function condSql(cond: ItemFilterCond, alias: string): SqlPart {
       };
     case 'brandModel':
       return {
-        sql: `EXISTS (SELECT 1 FROM brands fb WHERE fb.id = ${alias}.brand_id AND CONCAT(REPLACE(fb.\`key\`, ' ', ''), ${alias}.model_compact) LIKE ?)`,
+        sql: `EXISTS (SELECT 1 FROM brands fb WHERE fb.id = ${alias}.brand_id AND CONCAT(fb.model_compact, ${alias}.model_compact) LIKE ?)`,
         binds: [like],
       };
     case 'alias':
