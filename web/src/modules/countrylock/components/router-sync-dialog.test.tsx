@@ -15,6 +15,11 @@ import { RouterSyncDialog } from './router-sync-dialog';
 const CONNECTED_HOST = '192.168.88.1';
 const CONNECTED_KEY = `${CONNECTED_HOST}/24@BridgeAll`;
 
+/** Escape penuh karakter spesial regex (sama dengan `escapeRegExp` di `server/src/modules/backup/verify.ts`). */
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
 const ACTUAL: RouterInventory = {
   bridges: [
     { id: '*b1', name: 'BridgeMikrotik', disabled: false },
@@ -164,13 +169,9 @@ describe('RouterSyncDialog: Tinjau', () => {
     expect(within(removed).queryByText(/192\.168\.70\.9/)).toBeNull();
 
     const blocked = within(dialog).getByRole('list', { name: /diterapkan otomatis/ });
-    expect(
-      within(blocked).getByText(new RegExp(CONNECTED_KEY.replace(/[.$]/g, '\\$&'))),
-    ).toBeInTheDocument();
+    expect(within(blocked).getByText(new RegExp(escapeRegExp(CONNECTED_KEY)))).toBeInTheDocument();
     // Baris yang diblokir tidak boleh ikut dobel tampil sebagai "Akan diubah".
-    expect(
-      within(updated).queryByText(new RegExp(CONNECTED_HOST.replace(/\./g, '\\.'))),
-    ).toBeNull();
+    expect(within(updated).queryByText(new RegExp(escapeRegExp(CONNECTED_HOST)))).toBeNull();
   });
 
   test('Terapkan mengirim persis langkah actionable rencana resmi (host nyata) ke backupAndApply', async () => {

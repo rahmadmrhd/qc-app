@@ -22,6 +22,9 @@ import {
 
 type Obj = Record<string, unknown>;
 
+/** Nama properti yang tidak pernah ditulis dari badan PATCH (lihat `UNSAFE_BODY_KEYS` di `shared/api.ts`). */
+const UNSAFE_PATCH_KEYS: ReadonlySet<string> = new Set(['__proto__', 'constructor', 'prototype']);
+
 export interface FakeRouterOptions {
   user?: string;
   password?: string;
@@ -346,7 +349,12 @@ export function startFakeRouter(options: FakeRouterOptions = {}): Promise<FakeRo
       if (!list || !row) return notFound(res);
       if (method === 'GET') return send(res, 200, row);
       if (method === 'PATCH') {
-        for (const [k, v] of Object.entries(body ?? {})) row[k] = asString(v);
+        // Lewati nama properti prototipe: `row[k] = v` dengan k dari badan JSON memanggil setter `__proto__`
+        // bawaan bila tak dijaga (sama dengan `UNSAFE_BODY_KEYS` di `shared/api.ts`).
+        for (const [k, v] of Object.entries(body ?? {})) {
+          if (UNSAFE_PATCH_KEYS.has(k)) continue;
+          row[k] = asString(v);
+        }
         return send(res, 200, row);
       }
       if (method === 'DELETE') {

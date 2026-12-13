@@ -375,9 +375,10 @@ describe('server/migrations: kebijakan penamaan yang ditegakkan CI', () => {
 });
 
 describe('PARITAS pola nama migrasi di semua tempat yang memeriksanya', () => {
-  // Bentuk ERE bash dari pola JS: \d -> [0-9], (?: -> (.
+  // Bentuk ERE bash dari pola JS: \d -> [0-9], (?: -> (. `\.` (dot ter-escape) sudah sama di JS dan ERE bash,
+  // jadi tanpa transformasi tambahan.
   const toBash = (source: string) => source.replace(/\\d/g, '[0-9]').replace(/\(\?:/g, '(');
-  const EXPECTED_BASH = toBash(MIGRATION_NAME_PATTERN.source).replace(/\\\./g, '\\.');
+  const EXPECTED_BASH = toBash(MIGRATION_NAME_PATTERN.source);
 
   /** Semua pola `=~ ^...\.sql$` di sebuah berkas (pagar nama migrasi di skrip bash). */
   const bashPatterns = (relative: string) =>

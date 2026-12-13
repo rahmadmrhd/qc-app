@@ -11,6 +11,12 @@ export const SCRIPT_VERSION = '1.0.0';
 
 export type Verdict = 'terbukti' | 'gagal' | 'tak terukur';
 
+/** Escape isi sel tabel Markdown: backslash lebih dulu (agar `\|` asal tak lolos sebagai pipa tak ter-escape),
+ * lalu pipa, lalu baris baru jadi spasi. */
+function escapeMdCell(text: string): string {
+  return text.replace(/\\/g, '\\\\').replace(/\|/g, '\\|').replace(/\n/g, ' ');
+}
+
 export interface Finding {
   id: string;
   verdict: Verdict;
@@ -222,11 +228,8 @@ export class Report {
     for (const def of FINDING_DEFS) {
       const found = this.findings.get(def.id);
       const verdict = found?.verdict ?? 'tak terukur';
-      const detail = (found?.detail ?? `tahap ${def.stages} tidak dijalankan`).replace(
-        /\|/g,
-        '\\|',
-      );
-      lines.push(`| ${def.title} | ${verdict} | ${detail.replace(/\n/g, ' ')} |`);
+      const detail = escapeMdCell(found?.detail ?? `tahap ${def.stages} tidak dijalankan`);
+      lines.push(`| ${def.title} | ${verdict} | ${detail} |`);
     }
     if (this.notes.length > 0) {
       lines.push('');
@@ -243,7 +246,7 @@ export class Report {
       lines.push('| Langkah | OK | HTTP | ms | Catatan |');
       lines.push('|---|---|---|---|---|');
       for (const s of steps) {
-        const note = (s.note ?? '').replace(/\|/g, '\\|').replace(/\n/g, ' ');
+        const note = escapeMdCell(s.note ?? '');
         lines.push(
           `| ${s.name} | ${s.ok ? 'ya' : 'TIDAK'} | ${s.status ?? ''} | ${s.ms} | ${note} |`,
         );

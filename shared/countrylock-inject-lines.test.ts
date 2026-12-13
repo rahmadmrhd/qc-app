@@ -375,9 +375,7 @@ describe('prepareInjectScript: kurung, grup, dan baris bersambung (spek §5.2 pe
     ]) {
       expect(found(text, 'ubiquiti')).toEqual([{ line: 1, code: 'UB_OPEN_BLOCK' }]);
     }
-    expect(found('['.repeat(100_000).replace('[', '/['), 'mikrotik')).toEqual([
-      { line: 1, code: 'MT_BRACES' },
-    ]);
+    expect(found(`/${'['.repeat(100_000)}`, 'mikrotik')).toEqual([{ line: 1, code: 'MT_BRACES' }]);
     expect(performance.now() - started).toBeLessThan(5000);
   });
 });
