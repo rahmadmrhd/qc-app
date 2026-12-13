@@ -131,6 +131,9 @@ describe('itemFilterLike (cermin SQL)', () => {
     expect(itemFilterLike('model', 'u7*max')).toBe('u7%max');
     expect(itemFilterLike('model', 'U-POE+')).toBe('upoe+');
     expect(itemFilterLike('model', '50%_off')).toBe('50off');
+    expect(itemFilterLike('model', 'u7* *max')).toBe('u7%max');
+    expect(itemFilterLike('model', '* *poe* *')).toBe('%poe%');
+    expect(itemFilterLike('model', 'a*-*b')).toBe('a%b');
   });
 });
 

@@ -142,6 +142,34 @@ describe('backfillItemKeys', () => {
     expect(after.aliasTable).toEqual(['alias-lama']);
   });
 
+  test('pengisi merk gagal: dicatat, backfill item tetap berjalan', async () => {
+    await seedItem(env, {
+      id: 'i-lanjut',
+      brand: 'Ubiquiti',
+      model: 'U-POE+',
+      key: 'ubiquiti u poe',
+    });
+    const failing = {
+      ...env,
+      DB: new Proxy(env.DB, {
+        get(target, prop) {
+          if (prop === 'prepare') {
+            return (sql: string) => {
+              if (sql.startsWith('SELECT id, name, model_compact FROM brands')) {
+                throw new Error('merk gagal dibaca');
+              }
+              return target.prepare(sql);
+            };
+          }
+          const value = Reflect.get(target, prop, target);
+          return typeof value === 'function' ? value.bind(target) : value;
+        },
+      }),
+    } as unknown as typeof env;
+    expect(await backfillItemKeys(failing)).toEqual({ updated: 1, skipped: 0 });
+    expect((await keysOf('i-lanjut')).key).toBe('ubiquiti u poe+');
+  });
+
   test('mengisi brands.model_compact (merk berplus mempertahankan plus) dan idempoten', async () => {
     await seedBrand(env, 'Net+');
     await env.DB.prepare("UPDATE brands SET model_compact = ''").run();

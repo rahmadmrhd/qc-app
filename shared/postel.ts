@@ -211,7 +211,7 @@ export function filterPostels<T extends PostelListable>(
     (postel) =>
       matchesCondition(postel.condition) &&
       (term === '' ||
-        normalizeKey(postel.name).includes(term) ||
+        normalizeModelKey(postel.name).includes(modelTerm) ||
         postel.numbers.some((number) => normalizeKey(number).includes(term)) ||
         postel.models.some((model) => normalizeModelKey(model).includes(modelTerm))),
   );

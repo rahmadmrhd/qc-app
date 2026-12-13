@@ -60,7 +60,12 @@ async function backfillBrandCompacts(env: Env): Promise<void> {
  * yang lama, jadi tak ada bentrokan baru; bentrokan tak terduga hanya melewati item itu dan dicatat.
  */
 export async function backfillItemKeys(env: Env): Promise<ItemKeyBackfillResult> {
-  await backfillBrandCompacts(env);
+  try {
+    await backfillBrandCompacts(env);
+  } catch (error) {
+    // Kegagalan pengisi merk tak boleh menunda backfill item (keduanya idempoten, diulang saat start berikutnya).
+    console.warn('Bentuk rapat nama merk tidak diisi ulang:', error);
+  }
   // Semua item (juga terhapus) dibaca sengaja: kunci item terhapus harus ikut mengikuti aturan baru.
   const rows = await env.DB.prepare(
     'SELECT i.id, i.model, i.`key`, i.aliases, i.alias_keys, i.firmware, i.model_compact, i.firmware_compact, i.deleted_at, b.name AS brand_name FROM items i LEFT JOIN brands b ON b.id = i.brand_id',

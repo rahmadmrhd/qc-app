@@ -216,8 +216,8 @@ describe('filterPostels dan comparePostels', () => {
   });
   test('pencarian model membedakan tipe berplus', () => {
     const plus = [
-      { ...base, id: 'p', name: 'x', models: ['U-POE+'], condition: 'valid' as const },
-      { ...base, id: 'q', name: 'y', models: ['U-POE'], condition: 'valid' as const },
+      { ...base, id: 'p', name: 'U-POE+', models: ['U-POE+'], condition: 'valid' as const },
+      { ...base, id: 'q', name: 'U-POE', models: ['U-POE'], condition: 'valid' as const },
     ];
     expect(ids(filterPostels(plus, { query: 'u-poe+', condition: 'all' }))).toEqual(['p']);
     expect(ids(filterPostels(plus, { query: 'u-poe', condition: 'all' }))).toEqual(['p', 'q']);

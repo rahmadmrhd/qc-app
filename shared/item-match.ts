@@ -173,7 +173,10 @@ export function itemPassesFilter(item: MatchItem, filter: ItemFilter | null | un
  * `\`, `%`, dan `_` di-escape (escape bawaan `\`). Dibandingkan dengan kolom rapat (huruf kecil, tanpa spasi).
  */
 export function itemFilterLike(field: ItemFilterField, pattern: string): string {
-  return patternParts(field, pattern)
+  const parts = patternParts(field, pattern);
+  // Potongan kosong di tengah (`a* *b`) hanya menghasilkan `%%`; yang di tepi tetap (awalan/akhiran `*`).
+  return parts
+    .filter((part, index) => part !== '' || index === 0 || index === parts.length - 1)
     .map((part) => part.replace(/[\\%_]/g, (ch) => `\\${ch}`))
     .join('%');
 }
