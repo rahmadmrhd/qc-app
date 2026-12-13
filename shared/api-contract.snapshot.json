@@ -1906,6 +1906,12 @@
     "status": 201
   },
   {
+    "id": "stickerTypes.affectedItems",
+    "verb": "POST",
+    "path": "/sticker-types/affected-items",
+    "status": 200
+  },
+  {
     "id": "stickerTypes.get",
     "verb": "GET",
     "path": "/sticker-types/{id}",

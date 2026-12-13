@@ -254,7 +254,7 @@ export const SOFT_DELETE_EXEMPT: Record<string, string> = {
     'Penampil rujukan: nama/status stiker tampil walau terhapus (penempatan lama di item, versi Manual Book, stiker serial); pemanggil menilai `deleted_at` atau memakai id yang sudah dikenal (soft delete T1, rujukan tersimpan tetap sah).',
   'server/src/modules/sticker/instruction-service.ts#stickers@2#93bb44dd':
     'Penampil rujukan: nama/status stiker tampil walau terhapus (penempatan lama di item, versi Manual Book, stiker serial); pemanggil menilai `deleted_at` atau memakai id yang sudah dikenal (soft delete T1, rujukan tersimpan tetap sah).',
-  'server/src/modules/sticker/instruction-service.ts#sticker_types@1#58d5cdd5':
+  'server/src/modules/sticker/instruction-service.ts#sticker_types@1#b9adcdd1':
     'Penampil rujukan: nama/status stiker tampil walau terhapus (penempatan lama di item, versi Manual Book, stiker serial); pemanggil menilai `deleted_at` atau memakai id yang sudah dikenal (soft delete T1, rujukan tersimpan tetap sah).',
   'server/src/modules/sticker/manual-book.ts#stickers@1#a90f3bf0':
     'Baca menurut id oleh pemanggil yang menilai `deletedAt` sendiri (hapus, pulihkan, status, simpan, detail).',
@@ -548,8 +548,14 @@ export const SOFT_DELETE_EXEMPT: Record<string, string> = {
     'Menandai/membaca satu notifikasi menurut id dan penerima: tanpa data task atau serial yang perlu disaring; lonceng menyaringnya lewat `scopeClause`.',
   'server/src/modules/notification/repo.ts#notifications@4#c088baf7':
     'Baris notifikasi dibaca menurut penerima; keberadaan task/serial HIDUP dan hak diperiksa lewat `scopeClause` (lonceng, hitungan) atau `canReadNotification` (push, aliran SSE) saat dibaca/dikirim.',
-  'server/src/modules/item/key-backfill.ts#items@1#28d1ad75':
+  'server/src/modules/item/key-backfill.ts#items@1#351f57d1':
     'Backfill kunci item sengaja ikut membaca item terhapus agar kunci mereka konsisten dengan indeks unik',
-  'server/src/modules/item/key-backfill.ts#brands@1#28d1ad75':
+  'server/src/modules/item/key-backfill.ts#brands@1#351f57d1':
     'Nama merk hanya dibaca untuk menyusun kunci item (termasuk item terhapus), bukan untuk menampilkan atau memilih merk',
+  'server/src/modules/sticker/affected.ts#brands@1#8a317757':
+    'Nama merk hanya dilekatkan pada item hidup untuk pratinjau pencocokan pola; merk terhapus tetap menamai itemnya',
+  'server/src/modules/sticker/match-items.ts#items@1#98e328b8':
+    'Data pencocokan aturan tipe dibaca menurut id yang diberikan pemanggil; tampilan instruksi item terhapus tetap diterjemahkan',
+  'server/src/modules/sticker/match-items.ts#brands@1#98e328b8':
+    'Nama merk hanya dilekatkan pada item yang sudah dipilih pemanggil; merk terhapus tetap menamai itemnya untuk pencocokan',
 };

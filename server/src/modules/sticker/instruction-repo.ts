@@ -1,6 +1,8 @@
 import type { Db, DbStatement, Preparer } from '@server/core/db';
 import { liveWhere } from '@server/core/soft-delete';
 import type { ItemStickerMarkDto, ItemStickerPhotoInput, PhotoRotation } from '@shared/contract';
+import { isEmptyItemFilter, parseItemFilter } from '@shared/item-match';
+import { type RestrictedType, typeItemFilterSql } from './item-filter-sql';
 
 /** Foto instruksi tersimpan: urutan (`position`), label BU (`buIds` & `buId` pertama), rotasi, dan penanda berurutan. */
 export interface StoredPhoto {
@@ -199,6 +201,24 @@ export async function hasInstructionsOf(db: Db, itemIds: readonly string[]): Pro
   return new Set(rows.results.map((row) => row.item_id));
 }
 
+/**
+ * Jenis (hidup, bukan `group`) yang dibatasi tipe item (aturan stiker per tipe, 2026-12-13): dasar cermin SQL filter
+ * stiker pada daftar item. Tanpa jenis berbatas = daftar kosong dan SQL filter tak berubah.
+ */
+export async function loadRestrictedTypes(db: Preparer): Promise<RestrictedType[]> {
+  const rows = await db
+    .prepare(
+      `SELECT id, item_filter FROM sticker_types WHERE ${liveWhere()} AND rule <> 'group' AND item_filter <> ''`,
+    )
+    .all<{ id: string; item_filter: string }>();
+  const restricted: RestrictedType[] = [];
+  for (const row of rows.results) {
+    const filter = parseItemFilter(row.item_filter);
+    if (filter && !isEmptyItemFilter(filter)) restricted.push({ id: row.id.trim(), filter });
+  }
+  return restricted;
+}
+
 /** Filter instruksi stiker pada daftar item (`items.list`). */
 export interface InstructionFilter {
   instruction?: 'none';
@@ -232,7 +252,10 @@ export interface InstructionFilter {
  *   `item/instruction-list.test.ts` ("sasaran terhapus").
  * - `stickerMode: 'missing'` (bawaan `has`) = kebalikan "memakai"; BU terlihat tetap dijaga pemanggil.
  */
-export function instructionFilterSql(filter: InstructionFilter): {
+export function instructionFilterSql(
+  filter: InstructionFilter,
+  restricted: readonly RestrictedType[] = [],
+): {
   clauses: string[];
   binds: unknown[];
 } {
@@ -244,11 +267,13 @@ export function instructionFilterSql(filter: InstructionFilter): {
     );
   }
   const negate = filter.stickerMode === 'missing' ? 'NOT ' : '';
+  // Aturan stiker per tipe: jenis berbatas hanya menghasilkan stiker bagi item yang memenuhi filternya (cermin `stickersForType`).
+  const restrictedSql = typeItemFilterSql(restricted, 't.id', 'i');
   if (filter.stickerId !== undefined) {
     clauses.push(
-      `${negate}EXISTS (SELECT 1 FROM item_sticker_marks m WHERE m.item_id = i.id AND ${liveMarkSql('m')} AND (m.sticker_id = ? OR (m.type_id <> '' AND EXISTS (SELECT 1 FROM stickers s JOIN sticker_types t ON t.id = s.type_id WHERE s.id = ? AND s.type_id = m.type_id AND s.status = 'active' AND s.deleted_at = '' AND t.deleted_at = '' AND (t.rule = 'none' OR (t.rule = 'group' AND ((t.system_kind = 'manual_book' AND s.id = (SELECT mv.sticker_id FROM manual_book_versions mv JOIN qr_designs dd ON dd.id = mv.design_id AND ${liveWhere('dd')} WHERE mv.design_id = i.manual_book_design_id ORDER BY mv.version DESC LIMIT 1)) OR (t.system_kind = 'postel' AND s.id = (SELECT pp.sticker_id FROM postels pp WHERE pp.id = i.postel_id AND ${liveWhere('pp')})))) OR (t.rule NOT IN ('none', 'group') AND EXISTS (SELECT 1 FROM sticker_business_units sb JOIN item_business_units ib ON ib.bu_id = sb.bu_id WHERE sb.sticker_id = s.id AND ib.item_id = i.id)))))))`,
+      `${negate}EXISTS (SELECT 1 FROM item_sticker_marks m WHERE m.item_id = i.id AND ${liveMarkSql('m')} AND (m.sticker_id = ? OR (m.type_id <> '' AND EXISTS (SELECT 1 FROM stickers s JOIN sticker_types t ON t.id = s.type_id WHERE s.id = ? AND s.type_id = m.type_id AND s.status = 'active' AND s.deleted_at = '' AND t.deleted_at = '' AND ${restrictedSql.sql} AND (t.rule = 'none' OR (t.rule = 'group' AND ((t.system_kind = 'manual_book' AND s.id = (SELECT mv.sticker_id FROM manual_book_versions mv JOIN qr_designs dd ON dd.id = mv.design_id AND ${liveWhere('dd')} WHERE mv.design_id = i.manual_book_design_id ORDER BY mv.version DESC LIMIT 1)) OR (t.system_kind = 'postel' AND s.id = (SELECT pp.sticker_id FROM postels pp WHERE pp.id = i.postel_id AND ${liveWhere('pp')})))) OR (t.rule NOT IN ('none', 'group') AND EXISTS (SELECT 1 FROM sticker_business_units sb JOIN item_business_units ib ON ib.bu_id = sb.bu_id WHERE sb.sticker_id = s.id AND ib.item_id = i.id)))))))`,
     );
-    binds.push(filter.stickerId, filter.stickerId);
+    binds.push(filter.stickerId, filter.stickerId, ...restrictedSql.binds);
   } else if (filter.typeIds !== undefined || filter.typeId !== undefined) {
     const typeIds = filter.typeIds ?? [filter.typeId as string];
     const marks = typeIds.map(() => '?').join(', ');

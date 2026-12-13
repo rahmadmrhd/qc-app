@@ -63,6 +63,13 @@ export interface StickerTypesPageProps {
   onRetry?: () => void;
 }
 
+/** Keterangan batasan tipe sebuah jenis ("Dibatasi ke N tipe"). */
+function restrictedLabel(type: Pick<StickerTypeDto, 'restrictedItemCount'>): string {
+  return type.restrictedItemCount === undefined
+    ? 'Dibatasi ke tipe tertentu'
+    : `Dibatasi ke ${type.restrictedItemCount} tipe`;
+}
+
 /** Pemakaian jenis (stiker HIDUP, dari `stickerCount`) untuk dialog konfirmasi hapus; kosong bila tak dipakai. */
 function usageText(types: readonly Pick<StickerTypeDto, 'stickerCount'>[]): string | undefined {
   const total = types.reduce((sum, type) => sum + type.stickerCount, 0);
@@ -220,7 +227,14 @@ export function StickerTypesPage({
     {
       id: 'rule',
       header: 'Aturan',
-      cell: (type) => STICKER_RULE_LABEL[type.rule],
+      cell: (type) => (
+        <>
+          {STICKER_RULE_LABEL[type.rule]}
+          {type.itemFilter ? (
+            <span className="block text-xs text-muted-foreground">{restrictedLabel(type)}</span>
+          ) : null}
+        </>
+      ),
     },
     {
       id: 'stickers',

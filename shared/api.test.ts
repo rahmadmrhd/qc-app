@@ -137,6 +137,9 @@ const EXAMPLES: { [M in ApiId]: ApiInput<M> } = {
   'stickerTypes.removeBatch': { ids: ['st1', 'st2'] },
   'stickerTypes.restore': { id: 'st1' },
   'stickerTypes.restoreBatch': { ids: ['st1', 'st2'] },
+  'stickerTypes.affectedItems': {
+    filter: { include: [{ field: 'model', pattern: 'U-POE*' }], exclude: [] },
+  },
   'stickers.list': { status: 'deleted' },
   'stickers.get': { id: 's1' },
   'stickers.save': {

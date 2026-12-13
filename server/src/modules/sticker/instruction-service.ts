@@ -7,6 +7,7 @@ import type {
   ItemStickerPhotoDto,
   ResolvedStickerDto,
 } from '@shared/contract';
+import { isEmptyItemFilter, type MatchItem, parseItemFilter } from '@shared/item-match';
 import {
   type MatchSticker,
   type StickerRule,
@@ -14,6 +15,7 @@ import {
   stickersForType,
 } from '@shared/stickers';
 import type { StoredPhoto } from './instruction-repo';
+import { loadMatchItems } from './match-items';
 import { latestManualBookStickerIds } from './repo';
 
 interface GuideRow {
@@ -38,6 +40,7 @@ interface TypeRow {
   name: string;
   rule: string;
   system_kind: string;
+  item_filter: string;
   deleted_at: string;
 }
 
@@ -110,6 +113,8 @@ export interface InstructionContext {
   latestByDesign: ReadonlyMap<string, string>;
   /** Stiker milik catatan Postel tiap item, hanya bila ada penanda ke jenis group Postel. */
   postelOf: ReadonlyMap<string, string>;
+  /** Data pencocokan aturan tipe tiap item; hanya dimuat bila ada jenis berbatas tipe pada penanda. */
+  matchItems: ReadonlyMap<string, MatchItem>;
 }
 
 export async function loadInstructionContext(
@@ -173,7 +178,7 @@ export async function loadInstructionContext(
     slots.types = reads.length;
     reads.push(
       env.DB.prepare(
-        `SELECT id, name, rule, system_kind, deleted_at FROM sticker_types WHERE id IN (${placeholders(typeIds.size)})`,
+        `SELECT id, name, rule, system_kind, item_filter, deleted_at FROM sticker_types WHERE id IN (${placeholders(typeIds.size)})`,
       ).bind(...typeIds),
     );
   }
@@ -213,6 +218,14 @@ export async function loadInstructionContext(
     postelOf = await postelStickerIdsOf(env.DB, itemIds);
   }
 
+  // Aturan stiker per tipe: data item hanya dimuat bila ada jenis berbatas (bukan `group`) pada penanda.
+  const hasRestrictedType = [...types.values()].some(
+    (type) => type.rule.trim() !== 'group' && !isEmptyItemFilter(parseItemFilter(type.item_filter)),
+  );
+  const matchItems = hasRestrictedType
+    ? await loadMatchItems(env.DB, itemIds)
+    : new Map<string, MatchItem>();
+
   const busRows = rowsOf<BuRow>(slots.bus);
   return {
     guides: new Map(rowsOf<GuideRow>(slots.guides).map((row) => [row.id, row])),
@@ -225,6 +238,7 @@ export async function loadInstructionContext(
     designOf,
     latestByDesign,
     postelOf,
+    matchItems,
   };
 }
 
@@ -295,10 +309,15 @@ export function resolveInstructionViews(
         buIds: [...(buIdsOfSticker.get(row.id) ?? [])],
       }));
       const matched = stickersForType(
-        { id: type.id, rule: toMatchRule(type.rule) },
+        {
+          id: type.id,
+          rule: toMatchRule(type.rule),
+          itemFilter: parseItemFilter(type.item_filter),
+        },
         candidates,
         itemBuIds,
         groupStickerIdsOf(type),
+        context.matchItems.get(itemId),
       );
       const resolved = matched.flatMap((match) => {
         const row = stickers.get(match.id);

@@ -33,6 +33,7 @@ import {
   hasInstructionsOf,
   instructionFilterSql,
   loadItemInstructions,
+  loadRestrictedTypes,
   replaceItemInstructionStmts,
   type StoredPhoto,
 } from '@server/modules/sticker/instruction-repo';
@@ -60,6 +61,7 @@ import type {
   SaveItemInput,
   SetItemStatusInput,
 } from '@shared/contract';
+import { compactItemField } from '@shared/item-match';
 import { extractFileRefs, hashText, itemKey, normalizeModelKey } from '@shared/items';
 import { hasLevel } from '@shared/permissions';
 import { wibDateIso } from '@shared/postel';
@@ -324,7 +326,10 @@ export async function listItemPage(
     where.push('i.status = ?');
     binds.push(input.status);
   }
-  const instructionFilter = instructionFilterSql(input);
+  const instructionFilter = instructionFilterSql(
+    input,
+    input.stickerId === undefined ? [] : await loadRestrictedTypes(env.DB),
+  );
   where.push(...instructionFilter.clauses);
   binds.push(...instructionFilter.binds);
   // Filter jamak menang atas yang tunggal; keduanya hanya MENYEMPITKAN (irisan dengan BU terlihat di atas tetap berlaku).
@@ -483,6 +488,12 @@ export async function getItemDto(
     ...(await automaticStickersOf(
       env,
       view.businessUnits.map((bu) => bu.id),
+      {
+        brand: view.brand,
+        model: view.model,
+        aliases: view.aliases,
+        firmware: view.firmware,
+      },
     )),
     ...(await groupStickersOf(env, view.id)),
   ];
@@ -1413,10 +1424,9 @@ export async function planItemRestore(
       versionGuardStmt(env.DB, 'items', item.id, item.updatedAt, 'deleted'),
       ...(firmwareLive ? [firmwareKeyGuardStmt(env.DB, item.brandId, item.firmware)] : []),
       restoreStmt(env.DB, 'items', item.id),
-      env.DB.prepare("UPDATE items SET status = 'inactive', firmware = ? WHERE id = ?").bind(
-        firmware,
-        item.id,
-      ),
+      env.DB.prepare(
+        "UPDATE items SET status = 'inactive', firmware = ?, firmware_compact = ? WHERE id = ?",
+      ).bind(firmware, compactItemField('firmware', firmware), item.id),
       stampStmt(env.DB, 'items', item.id, now, actor.email),
       ...insertAliasKeyStmts(env.DB, item.id, aliasKeys),
       adjustItemCountStmt(env.DB, item.brandId, 1),

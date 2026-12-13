@@ -1,0 +1,1 @@
+feat(stiker): jenis stiker (aturan Berdasarkan BU atau Tanpa aturan) dapat dibatasi ke tipe tertentu lewat pola Tipe, Merk, Merk + Tipe, Nama lain, atau Firmware, lengkap dengan pratinjau tipe terdampak

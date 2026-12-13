@@ -23,8 +23,10 @@ import type {
   SaveStickerTypeInput,
   SetStickerStatusInput,
   SetStickerTypeStatusInput,
+  StickerTypeAffectedInput,
   StockHistoryInput,
 } from '@shared/contract';
+import { type ItemFilter, readItemFilter } from '@shared/item-match';
 import type { StockCount } from '@shared/stickers';
 import { isStockClientId, piecesOfCount, STICKER_LIMITS, STICKER_RULES } from '@shared/stickers';
 import { parseStockCursor } from './stock-repo';
@@ -56,6 +58,13 @@ export function validateSaveStickerType(raw: unknown): SaveStickerTypeInput {
   if (rawAll !== undefined && rawAll !== null && typeof rawAll !== 'boolean') {
     reader.fail('appliesToAllItems', 'Penanda berlaku untuk semua item tidak valid');
   }
+  const rawFilter = reader.raw('itemFilter');
+  let itemFilter: ItemFilter | undefined;
+  if (rawFilter !== undefined && rawFilter !== null) {
+    const read = readItemFilter(rawFilter);
+    if (read.ok) itemFilter = read.filter;
+    else reader.fail('itemFilter', read.message);
+  }
   reader.done();
   const appliesToAllItems = typeof rawAll === 'boolean' ? rawAll : undefined;
   const base = {
@@ -63,8 +72,18 @@ export function validateSaveStickerType(raw: unknown): SaveStickerTypeInput {
     rule,
     ...(defaultMinQty === undefined ? {} : { defaultMinQty }),
     ...(appliesToAllItems === undefined ? {} : { appliesToAllItems }),
+    ...(itemFilter === undefined ? {} : { itemFilter }),
   };
   return id ? { id, expectedUpdatedAt, ...base } : base;
+}
+
+export function validateStickerTypeAffected(raw: unknown): StickerTypeAffectedInput {
+  const reader = readObject(raw);
+  const read = readItemFilter(reader.raw('filter'));
+  if (!read.ok) reader.fail('filter', read.message);
+  reader.done();
+  if (!read.ok) throw new Error('unreachable');
+  return { filter: read.filter };
 }
 
 /** Batas wajar jumlah BU per stiker (menjaga ukuran kueri; sama dengan BU bawaan merk). */

@@ -75,11 +75,26 @@ describe('backfillItemKeys', () => {
     expect((await keysOf('i-ok')).key).toBe('ubiquiti u7 pro');
   });
 
+  test('mengisi kolom rapat pencocok aturan stiker (model dan firmware) yang masih kosong, lalu idempoten', async () => {
+    await seedItem(env, { id: 'c', brand: 'Ubiquiti', model: 'AF-5XHD' });
+    await env.DB.prepare(
+      "UPDATE items SET model_compact = '', firmware = 'V1.2', firmware_compact = '' WHERE id = 'c'",
+    ).run();
+    expect(await backfillItemKeys(env)).toEqual({ updated: 1, skipped: 0 });
+    const row = await env.DB.prepare(
+      'SELECT model_compact, firmware_compact FROM items WHERE id = ?',
+    )
+      .bind('c')
+      .first<{ model_compact: string; firmware_compact: string }>();
+    expect(row).toEqual({ model_compact: 'af5xhd', firmware_compact: 'v1.2' });
+    expect(await backfillItemKeys(env)).toEqual({ updated: 0, skipped: 0 });
+  });
+
   test('bentrokan tak terduga melewati item itu, sisanya tetap diproses', async () => {
     await seedItem(env, { id: 'a', brand: 'Ubiquiti', model: 'U6+', key: 'ubiquiti u6' });
     // Pemegang kunci tujuan item "a" yang tak semestinya ada (data rusak): memicu duplikat pada UPDATE.
     await env.DB.prepare(
-      "INSERT INTO items (id, brand_id, model, `key`, is_country_lock, aliases, alias_keys, stickers, accessories, attachments, detail_md, status, created_at, updated_at, updated_by) VALUES ('blok', ?, 'U6+', 'ubiquiti u6+', 'false', '[]', '', '[]', '[]', '[]', '', 'active', 't', 't', 's')",
+      "INSERT INTO items (id, brand_id, model, `key`, is_country_lock, aliases, alias_keys, stickers, accessories, attachments, detail_md, status, created_at, updated_at, updated_by, model_compact) VALUES ('blok', ?, 'U6+', 'ubiquiti u6+', 'false', '[]', '', '[]', '[]', '[]', '', 'active', 't', 't', 's', 'u6+')",
     )
       .bind(brandIdOf('Ubiquiti'))
       .run();

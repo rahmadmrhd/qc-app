@@ -43,6 +43,7 @@ import type {
 import type { GuideProgressDto } from './guides';
 import type { HandoverStatus } from './handover';
 import type { ItemDetection } from './item-detect';
+import type { ItemFilter } from './item-match';
 import type { NotificationDto } from './notifications';
 import type { PartialPermissionMap, PermissionMap } from './permissions';
 import type { PostelCondition, PostelRole } from './postel';
@@ -579,6 +580,13 @@ export interface StickerTypeDto {
   appliesToAllItems?: boolean;
   /** Jumlah stiker HIDUP (aktif, nonaktif, dan digantikan; tanpa yang terhapus) pada jenis ini. */
   stickerCount: number;
+  /**
+   * Batasan tipe item (include/exclude berpola, keputusan pemilik 2026-12-13); tak ada = berlaku bagi semua item
+   * menurut aturan jenis. Hanya bermakna pada aturan `bu` dan `none`.
+   */
+  itemFilter?: ItemFilter;
+  /** Jumlah item hidup yang lolos `itemFilter` (hanya bila jenis dibatasi; seluruh katalog, bukan menurut hak pembaca). */
+  restrictedItemCount?: number;
   updatedAt: string;
   /** Ada hanya pada jenis terhapus (soft delete); jejak penghapusan. */
   deleted?: SoftDeleteInfo;
@@ -608,6 +616,38 @@ export interface SaveStickerTypeInput {
   defaultMinQty?: number;
   /** Hanya berarti pada aturan `bu`; tak dikirim = tak diubah. */
   appliesToAllItems?: boolean;
+  /**
+   * Batasan tipe item (aditif, keputusan pemilik 2026-12-13). Tak dikirim = tak diubah; filter kosong (tanpa kondisi)
+   * = batasan dicabut. Ditolak untuk jenis sistem (`group`).
+   */
+  itemFilter?: ItemFilter;
+}
+
+export interface StickerTypeAffectedInput {
+  /** Filter yang BELUM disimpan (pratinjau); kosong = semua item lolos. */
+  filter: ItemFilter;
+}
+
+/** Satu item pada pratinjau "Tipe terdampak". */
+export interface StickerTypeAffectedItemDto {
+  id: string;
+  brand: string;
+  model: string;
+  /** Ada bila item dikecualikan oleh pola exclude ini (`<medan>: <pola>` sudah dirangkai server). */
+  excludedBy?: string;
+}
+
+export interface StickerTypeAffectedDto {
+  /** Item hidup yang boleh dibaca pemanggil. */
+  total: number;
+  /** Yang lolos filter. */
+  matched: number;
+  /** Yang memenuhi include tetapi dikecualikan oleh exclude. */
+  excluded: number;
+  /** Maks. 100 baris: yang lolos dulu, lalu yang dikecualikan; urut merk + tipe. */
+  items: StickerTypeAffectedItemDto[];
+  /** Benar bila `items` terpotong 100 baris. */
+  truncated: boolean;
 }
 
 export interface SetStickerTypeStatusInput {
@@ -2380,6 +2420,8 @@ export interface ApiContract {
   'stickerTypes.removeBatch': { input: IdBatchInput; output: RemoveBatchResult };
   'stickerTypes.restoreBatch': { input: IdBatchInput; output: BatchResult<StickerTypeDto> };
   'stickerTypes.restore': { input: GetStickerTypeInput; output: StickerTypeDto };
+  /** Pratinjau item yang terdampak sebuah filter tipe (belum disimpan); hanya item yang boleh dibaca pemanggil. */
+  'stickerTypes.affectedItems': { input: StickerTypeAffectedInput; output: StickerTypeAffectedDto };
   'stickerSettings.get': { input: null; output: StickerSettingsDto };
   'stickerSettings.save': { input: SaveStickerSettingsInput; output: StickerSettingsDto };
   'stickers.list': { input: ListStickersInput | null; output: StickerDto[] };

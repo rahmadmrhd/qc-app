@@ -56,6 +56,7 @@ export async function ensurePostelType(env: Env, actor: ActorRef): Promise<Stick
           systemKind: 'postel',
           defaultMinQty: 0,
           appliesToAllItems: false,
+          itemFilter: null,
           stickerCount: 0,
           liveStickerCount: 0,
           createdAt: now,

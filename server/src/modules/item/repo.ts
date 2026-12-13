@@ -13,6 +13,7 @@ import type {
   ItemPostelDto,
   ItemStatus,
 } from '@shared/contract';
+import { compactItemField } from '@shared/item-match';
 import { normalizeModelKey } from '@shared/items';
 import { daysUntil, postelCondition, postelName } from '@shared/postel';
 
@@ -590,11 +591,13 @@ export function insertItemStmts(db: Db, item: ItemRecord): DbStatement[] {
     item.createdAt,
     item.updatedAt,
     item.updatedBy,
+    compactItemField('model', item.model),
+    compactItemField('firmware', item.firmware),
   ];
   statements.push(
     db
       .prepare(
-        `INSERT INTO items (id, brand_id, model, \`key\`, is_country_lock, firmware, parallel_inject, proof_required, proof_min, box_size, aliases, alias_keys, accessories, attachments, detail_md, status, created_at, updated_at, updated_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO items (id, brand_id, model, \`key\`, is_country_lock, firmware, parallel_inject, proof_required, proof_min, box_size, aliases, alias_keys, accessories, attachments, detail_md, status, created_at, updated_at, updated_by, model_compact, firmware_compact) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .bind(...binds),
   );
@@ -619,7 +622,7 @@ export function updateItemStmts(
   statements.push(
     db
       .prepare(
-        `UPDATE items SET brand_id = ?, model = ?, \`key\` = ?, is_country_lock = ?, firmware = ?, parallel_inject = ?, proof_required = ?, proof_min = ?, box_size = ?, aliases = ?, alias_keys = ?, accessories = ?, attachments = ?, detail_md = ?, status = ?, ${CAS_UPDATED_AT_SET}, updated_by = ? WHERE id = ?`,
+        `UPDATE items SET brand_id = ?, model = ?, \`key\` = ?, is_country_lock = ?, firmware = ?, parallel_inject = ?, proof_required = ?, proof_min = ?, box_size = ?, aliases = ?, alias_keys = ?, accessories = ?, attachments = ?, detail_md = ?, status = ?, ${CAS_UPDATED_AT_SET}, updated_by = ?, model_compact = ?, firmware_compact = ? WHERE id = ?`,
       )
       .bind(
         item.brandId,
@@ -640,6 +643,8 @@ export function updateItemStmts(
         previous.updatedAt,
         item.updatedAt,
         item.updatedBy,
+        compactItemField('model', item.model),
+        compactItemField('firmware', item.firmware),
         item.id,
       ),
   );

@@ -6,6 +6,7 @@ import {
   insertAliasKeyStmts,
   parseStrings,
 } from '@server/modules/item/repo';
+import { compactItemField } from '@shared/item-match';
 import { itemKey } from '@shared/items';
 
 interface KeyRow {
@@ -14,6 +15,9 @@ interface KeyRow {
   key: string;
   aliases: string;
   alias_keys: string;
+  firmware: string;
+  model_compact: string;
+  firmware_compact: string;
   deleted_at: string;
   brand_name: string | null;
 }
@@ -28,7 +32,7 @@ export interface ItemKeyBackfillResult {
 /**
  * Pengisi idempoten kunci item setelah aturan kunci tipe berubah (keputusan pemilik 2026-12-13: `+` dan titik di antara
  * dua angka kini bermakna, `shared/items.ts` `normalizeModelKey`). Dijalankan tiap start server, tanpa migrasi SQL:
- * `items.key`, `items.alias_keys`, dan (untuk item hidup) baris `item_alias_keys` dihitung ulang dari merk, tipe, dan
+ * `items.key`, `items.alias_keys`, kolom rapat pencocok aturan stiker (`model_compact`, `firmware_compact`), dan (untuk item hidup) baris `item_alias_keys` dihitung ulang dari merk, tipe, dan
  * nama lain; hanya item yang nilainya BERUBAH yang ditulis, jadi putaran kedua tak menulis apa pun.
  *
  * Item terhapus ikut dihitung ulang (kunci uniknya `items_key_live` memuat `deleted_at`), tetapi `item_alias_keys`
@@ -39,7 +43,7 @@ export interface ItemKeyBackfillResult {
 export async function backfillItemKeys(env: Env): Promise<ItemKeyBackfillResult> {
   // Semua item (juga terhapus) dibaca sengaja: kunci item terhapus harus ikut mengikuti aturan baru.
   const rows = await env.DB.prepare(
-    'SELECT i.id, i.model, i.`key`, i.aliases, i.alias_keys, i.deleted_at, b.name AS brand_name FROM items i LEFT JOIN brands b ON b.id = i.brand_id',
+    'SELECT i.id, i.model, i.`key`, i.aliases, i.alias_keys, i.firmware, i.model_compact, i.firmware_compact, i.deleted_at, b.name AS brand_name FROM items i LEFT JOIN brands b ON b.id = i.brand_id',
   ).all<KeyRow>();
   const result: ItemKeyBackfillResult = { updated: 0, skipped: 0 };
   for (const row of rows.results) {
@@ -47,14 +51,20 @@ export async function backfillItemKeys(env: Env): Promise<ItemKeyBackfillResult>
     const aliases = parseStrings(row.aliases);
     const nextKey = itemKey(row.brand_name, row.model);
     const nextAliasKeys = aliasKeysOf(aliases);
-    if (nextKey === row.key && nextAliasKeys === row.alias_keys) continue;
+    const nextModelCompact = compactItemField('model', row.model);
+    const nextFirmwareCompact = compactItemField('firmware', row.firmware);
+    if (
+      nextKey === row.key &&
+      nextAliasKeys === row.alias_keys &&
+      nextModelCompact === row.model_compact &&
+      nextFirmwareCompact === row.firmware_compact
+    ) {
+      continue;
+    }
     const stmts = [
-      env.DB.prepare('UPDATE items SET `key` = ?, alias_keys = ? WHERE id = ? AND `key` = ?').bind(
-        nextKey,
-        nextAliasKeys,
-        row.id,
-        row.key,
-      ),
+      env.DB.prepare(
+        'UPDATE items SET `key` = ?, alias_keys = ?, model_compact = ?, firmware_compact = ? WHERE id = ? AND `key` = ?',
+      ).bind(nextKey, nextAliasKeys, nextModelCompact, nextFirmwareCompact, row.id, row.key),
     ];
     if (row.deleted_at === '') {
       stmts.push(
