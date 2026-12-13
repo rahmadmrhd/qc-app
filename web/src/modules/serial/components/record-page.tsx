@@ -27,6 +27,7 @@ import { newUuid } from '@/lib/uuid';
 import { useMe } from '@/modules/auth/use-me';
 import { useOptionalActiveLocations } from '@/modules/location/active-locations-context';
 import {
+  addSerials,
   addSerialsPair,
   allNumbers,
   applyBulk,
@@ -594,13 +595,12 @@ function RecordPageInner({
   /** Menambah satu baris item wajib foto beserta fotonya; bila tak muat (batas draft/duplikat), foto dibuang. */
   function addStrictRow(result: StrictScanResult) {
     // clientId baris = kunci pemilik unggahan dialog: unggahan yang masih berjalan lanjut ke baris ini.
-    const { rows: next, report } = addSerialsPair(
+    // Item berpasangan wajib foto: dialog hanya memindai satu serial, jadi selalu menjadi baris BARU (SN 1) dan fotonya
+    // menempel di baris itu; SN 2 diisi di draft (Simpan ditahan sampai terisi). Tidak mengisi slot baris lain.
+    const { rows: next, report } = addSerials(
       rowsRef.current,
       result.serial,
       defaults(),
-      item.serialCount ?? 1,
-      pair.mode,
-      pair.columnPhase,
       () => result.clientId,
       nowIso,
     );
@@ -611,7 +611,11 @@ function RecordPageInner({
       announceAdd(describeAdd(report));
       return;
     }
-    next[next.length - 1] = { ...added, proofPhotos: result.photos };
+    next[next.length - 1] = {
+      ...added,
+      ...(item.serialCount === 2 ? { serialCount: 2 as const } : {}),
+      proofPhotos: result.photos,
+    };
     setAllRows(next);
     announceAdd(describeAdd(report));
     setSummary(null);
