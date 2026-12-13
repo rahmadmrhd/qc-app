@@ -75,9 +75,17 @@ export async function findSerialByClientId(
 export async function isReplayOfRow(
   db: Preparer,
   existing: { id: string; buId: string; serial: string },
-  row: { buId: string; serial: string },
+  row: { buId: string; serial: string; serial2?: string | undefined },
 ): Promise<boolean> {
   if (existing.serial !== row.serial) return false;
+  // Nomor ke-2 kiriman harus sama dengan yang tersimpan: pengenal sama dengan SN 2 berbeda bukan kiriman ulang.
+  if (row.serial2 !== undefined) {
+    const second = await db
+      .prepare('SELECT serial FROM serial_numbers WHERE serial_id = ? AND slot = 2')
+      .bind(existing.id)
+      .first<{ serial: string }>();
+    if ((second?.serial ?? '') !== row.serial2) return false;
+  }
   if (existing.buId === row.buId) return true;
   const history = await db
     .prepare('SELECT 1 AS ok FROM serial_business_units WHERE serial_id = ? AND bu_id = ? LIMIT 1')

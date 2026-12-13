@@ -131,6 +131,19 @@ describe('saveBatch: unit berpasangan', () => {
     expect(await countSerials()).toBe(1);
   });
 
+  test('clientId sama dengan serial2 berbeda bukan kiriman ulang: baris tidak valid, nomor tak berubah', async () => {
+    const one = row({ serial2: 'PA2' });
+    const [first] = resultsOf(await save([one]));
+    const [other] = resultsOf(await save([{ ...one, serial2: 'PA3' }]));
+    expect(other.result).toBe('invalid');
+    expect(other.message).toBe('Baris tidak valid');
+    expect(await numbersOf(first.id)).toEqual([
+      { slot: 1, serial: 'PA1' },
+      { slot: 2, serial: 'PA2' },
+    ]);
+    expect(await countSerials()).toBe(1);
+  });
+
   test('dua penyimpanan serentak berbagi satu nomor: tepat satu berhasil, tanpa unit setengah jadi', async () => {
     const [a, b] = await Promise.all([
       save([row({ serial: 'SH1', serial2: 'SH2' })]),
@@ -232,6 +245,25 @@ describe('update: nomor ke-2', () => {
     );
     expect(out.ok).toBe(false);
     expect(await numbersOf('sn-u')).toHaveLength(2);
+  });
+
+  test('menukar SN 1 dan SN 2 pada unit yang sama berhasil tanpa bentrok indeks', async () => {
+    await seedSerial(env, { id: 'sn-u', serial: 'PU1', serial2: 'PU2', itemId: 'i-a1' });
+    const out = await call(
+      'serials.update',
+      editBody('sn-u', await stampOf('sn-u'), { serial: 'PU2', serial2: 'PU1' }),
+    );
+    expect(out.ok).toBe(true);
+    expect(out.data.serial).toBe('PU2');
+    expect(out.data.serial2).toBe('PU1');
+    expect(await numbersOf('sn-u')).toEqual([
+      { slot: 1, serial: 'PU2' },
+      { slot: 2, serial: 'PU1' },
+    ]);
+    const parent = await env.DB.prepare("SELECT serial FROM serials WHERE id = 'sn-u'").first<{
+      serial: string;
+    }>();
+    expect(parent?.serial).toBe('PU2');
   });
 
   test('mengganti nomor ke-2 dengan nomor unit lain = CONFLICT', async () => {

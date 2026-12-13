@@ -1015,6 +1015,48 @@ export async function loadWritableRow(
   return row;
 }
 
+/** Pernyataan penulisan `serial_numbers` untuk perubahan nomor satu unit (lihat `updateOnce`). */
+function numberStatements(
+  env: Env,
+  serialId: string,
+  change: {
+    serial: string | undefined;
+    currentSerial: string;
+    serial2: string | undefined;
+    currentSerial2: string;
+  },
+): DbStatement[] {
+  const slotUpdate = (slot: 1 | 2, value: string): DbStatement =>
+    env.DB.prepare('UPDATE serial_numbers SET serial = ? WHERE serial_id = ? AND slot = ?').bind(
+      value,
+      serialId,
+      slot,
+    );
+  const swap =
+    change.serial !== undefined &&
+    change.serial2 !== undefined &&
+    change.currentSerial2 !== '' &&
+    change.serial === change.currentSerial2 &&
+    change.serial2 === change.currentSerial;
+  if (swap) {
+    return [
+      slotUpdate(1, `~swap~${serialId}`),
+      slotUpdate(2, change.serial2 as string),
+      slotUpdate(1, change.serial as string),
+    ];
+  }
+  return [
+    ...(change.serial !== undefined ? [slotUpdate(1, change.serial)] : []),
+    ...(change.serial2 !== undefined
+      ? [
+          change.currentSerial2 === ''
+            ? insertSerialNumberStmt(env.DB, serialId, 2, change.serial2)
+            : slotUpdate(2, change.serial2),
+        ]
+      : []),
+  ];
+}
+
 interface UpdateTarget {
   id: string;
   expectedUpdatedAt: string;
@@ -1148,23 +1190,14 @@ async function updateOnce(
         actorEmail: user.email,
         set,
       }),
-      // Slot 1 (`serial_numbers`) mencerminkan `serials.serial`.
-      ...(set.serial !== undefined
-        ? [
-            env.DB.prepare(
-              'UPDATE serial_numbers SET serial = ? WHERE serial_id = ? AND slot = 1',
-            ).bind(set.serial, row.id.trim()),
-          ]
-        : []),
-      ...(nextSerial2 !== undefined
-        ? [
-            currentSerial2 === ''
-              ? insertSerialNumberStmt(env.DB, row.id.trim(), 2, nextSerial2)
-              : env.DB.prepare(
-                  'UPDATE serial_numbers SET serial = ? WHERE serial_id = ? AND slot = 2',
-                ).bind(nextSerial2, row.id.trim()),
-          ]
-        : []),
+      // Slot 1 (`serial_numbers`) mencerminkan `serials.serial`; nomor ke-2 ditulis di slot 2. Menukar kedua nomor lewat
+      // satu nomor sementara (unik per unit) agar indeks unik tidak menolak langkah di tengah.
+      ...numberStatements(env, row.id.trim(), {
+        serial: set.serial === undefined ? undefined : String(set.serial),
+        currentSerial: row.serial,
+        serial2: nextSerial2,
+        currentSerial2,
+      }),
       insertNextEventStmt(env.DB, {
         id: newId(),
         serialId: row.id.trim(),
