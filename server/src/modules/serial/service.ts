@@ -1,5 +1,5 @@
 import { batchGuarded, isGuardFailure } from '@server/core/cas';
-import { DbError, type DbStatement } from '@server/core/db';
+import { DbError, type DbStatement, type Preparer } from '@server/core/db';
 import type { Env } from '@server/core/env';
 import { nowIso, nowOf } from '@server/core/env';
 import { appError, isAppError, staleError } from '@server/core/errors';
@@ -54,6 +54,7 @@ import {
   type SerialCustody,
   type SerialEventType,
   type SerialStatus,
+  serialsOf,
   splitSerialInput,
 } from '@shared/serials';
 import {
@@ -77,6 +78,7 @@ import {
   activeLocationName,
   findSerialByClientId,
   insertNextEventStmt,
+  insertSerialNumberStmt,
   isReplayOfRow,
   itemLabelOf,
   listSerialRows,
@@ -96,6 +98,7 @@ import {
 import {
   parseEditable,
   parseSerialRow,
+  SAME_SERIAL_MESSAGE,
   SERIAL_ITEM_OPTIONS_DEFAULT_LIMIT,
   SERIAL_LIST_DEFAULT_LIMIT,
 } from './validate';
@@ -354,6 +357,19 @@ function idempotent(row: SerialRowInput, id: string): SerialRowResult {
 
 type Applicable = Awaited<ReturnType<typeof applicableStickersOf>>;
 
+/** Pesan unit berpasangan yang nomor ke-2-nya belum diisi (klien lama atau draf Country Lock yang belum lengkap). */
+export const PAIR_REQUIRED_MESSAGE = 'Item ini berpasangan: isi serial ke-2';
+export const PAIR_NOT_ALLOWED_MESSAGE = 'Item ini tidak berpasangan: serial ke-2 tidak dipakai';
+
+/** `items.serial_count` (1 bila item tak ditemukan). */
+export async function serialCountOfItem(db: Preparer, itemId: string): Promise<1 | 2> {
+  const found = await db
+    .prepare(`SELECT serial_count FROM items WHERE ${liveWhere()} AND id = ?`)
+    .bind(itemId)
+    .first<{ serial_count: number | string }>();
+  return Number(found?.serial_count ?? 1) === 2 ? 2 : 1;
+}
+
 /**
  * Memo kueri rujukan untuk SATU permintaan `saveBatch`: item aktif per (item, BU), lokasi aktif per id, dan stiker
  * yang berlaku per (item, BU) dihitung sekali walau banyak baris memakainya (tanpa memo: ±8 kueri per baris lewat
@@ -363,6 +379,7 @@ export class SerialLookupMemo {
   private readonly items = new Map<string, Promise<boolean>>();
   private readonly proofMins = new Map<string, Promise<number>>();
   private readonly locations = new Map<string, Promise<string | null>>();
+  private readonly serialCounts = new Map<string, Promise<1 | 2>>();
   private readonly stickers = new Map<string, Promise<Map<string, Applicable[number]>>>();
 
   constructor(private readonly env: Env) {}
@@ -396,6 +413,16 @@ export class SerialLookupMemo {
             : 0,
         );
       this.proofMins.set(itemId, found);
+    }
+    return found;
+  }
+
+  /** Jumlah nomor serial per unit item itu (1 atau 2); dibaca sekali per item per permintaan. */
+  serialCountOf(itemId: string): Promise<1 | 2> {
+    let found = this.serialCounts.get(itemId);
+    if (!found) {
+      found = serialCountOfItem(this.env.DB, itemId);
+      this.serialCounts.set(itemId, found);
     }
     return found;
   }
@@ -461,6 +488,10 @@ export async function createSerialOnce(
     const deletedRef = await deletedReferenceOf(env, user, row, 'item-bu');
     return failRow(row, deletedRef === null ? ITEM_MESSAGE : deletedMessage(deletedRef, rowNumber));
   }
+  // Unit berpasangan: item pair wajib membawa nomor ke-2; item bernomor satu menolaknya (klien lama = ditolak jelas).
+  const serialCount = await memo.serialCountOf(row.itemId);
+  if (serialCount === 2 && row.serial2 === undefined) return failRow(row, PAIR_REQUIRED_MESSAGE);
+  if (serialCount === 1 && row.serial2 !== undefined) return failRow(row, PAIR_NOT_ALLOWED_MESSAGE);
   // Item wajib foto bukti: jumlah foto kurang dari minimum = baris `invalid` (mencakup draft lama dan impor `.qcsn`).
   // Pesan sengaja tidak diawali kalimat penolakan foto web (`isProofRejection`), supaya foto baris tak dikosongkan.
   const proofMin = await memo.proofMinOf(row.itemId);
@@ -498,7 +529,7 @@ export async function createSerialOnce(
       serialId,
       eventId,
       snapshot: {
-        serial: row.serial,
+        serial: serialsOf(row).join(' / '),
         ...(await loadStampItemInfo(env.DB, row.itemId, row.buId)),
         locationName,
         actorName: user.name,
@@ -523,6 +554,7 @@ export async function createSerialOnce(
       clientId: row.clientId,
       buId: row.buId,
       serial: row.serial,
+      ...(row.serial2 === undefined ? {} : { serial2: row.serial2 }),
       itemId: row.itemId,
       testDate: row.testDate,
       locationId: row.locationId,
@@ -996,6 +1028,30 @@ async function updateOnce(
   const changes: SerialChangeDto[] = [];
   const currentItemLabel = `${row.brand_name ?? ''} ${(row.model ?? '').trim()}`.trim();
 
+  const currentSerial2 = row.serial2;
+  // Nomor ke-2: mengisi/mengganti boleh, kembali ke satu nomor tidak (keputusan spek Bagian 3).
+  let nextSerial2: string | undefined;
+  if (fields.serial2 !== undefined) {
+    if (fields.serial2 === '') {
+      if (currentSerial2 !== '') {
+        throw validationError('serial2', 'Unit berpasangan tidak bisa kembali ke satu serial');
+      }
+    } else if (fields.serial2 !== currentSerial2) {
+      nextSerial2 = fields.serial2;
+    }
+  }
+  const finalItemId = fields.itemId ?? row.item_id.trim();
+  const finalSerial = fields.serial ?? row.serial;
+  const finalSerial2 = nextSerial2 ?? currentSerial2;
+  if (finalSerial2 !== '') {
+    if (finalSerial2 === finalSerial) throw validationError('serial2', SAME_SERIAL_MESSAGE);
+    if ((await serialCountOfItem(env.DB, finalItemId)) !== 2) {
+      throw validationError(
+        fields.itemId !== undefined && nextSerial2 === undefined ? 'itemId' : 'serial2',
+        'Unit ini punya dua serial; item harus berpasangan',
+      );
+    }
+  }
   if (fields.serial !== undefined && fields.serial !== row.serial) {
     // Serial Number unik se-sistem: bentrok dengan catatan di BU mana pun. Indeks unik (`serials_serial`) tetap penjaga
     // akhir; pemeriksaan ini menjaga juga selama indeks belum terpasang (ada serial ganda lama yang belum disatukan).
@@ -1009,6 +1065,22 @@ async function updateOnce(
     }
     set.serial = fields.serial;
     changes.push({ field: 'serial', from: row.serial, to: fields.serial });
+  }
+  if (nextSerial2 !== undefined) {
+    const takenBy = await env.DB.prepare(
+      "SELECT 1 AS present FROM serial_numbers WHERE serial = ? AND deleted_at = '' AND serial_id <> ?",
+    )
+      .bind(nextSerial2, row.id.trim())
+      .first<{ present: number }>();
+    if (takenBy) {
+      const message = `Serial ${nextSerial2} sudah dipakai unit lain`;
+      throw appError('CONFLICT', message, { serial2: message });
+    }
+    changes.push({
+      field: 'serial2',
+      from: currentSerial2 === '' ? null : currentSerial2,
+      to: nextSerial2,
+    });
   }
   if (fields.itemId !== undefined && fields.itemId !== row.item_id.trim()) {
     if (!(await activeItemWritableForBu(env.DB, fields.itemId, buId, user))) {
@@ -1069,6 +1141,15 @@ async function updateOnce(
             env.DB.prepare(
               'UPDATE serial_numbers SET serial = ? WHERE serial_id = ? AND slot = 1',
             ).bind(set.serial, row.id.trim()),
+          ]
+        : []),
+      ...(nextSerial2 !== undefined
+        ? [
+            currentSerial2 === ''
+              ? insertSerialNumberStmt(env.DB, row.id.trim(), 2, nextSerial2)
+              : env.DB.prepare(
+                  'UPDATE serial_numbers SET serial = ? WHERE serial_id = ? AND slot = 2',
+                ).bind(nextSerial2, row.id.trim()),
           ]
         : []),
       insertNextEventStmt(env.DB, {

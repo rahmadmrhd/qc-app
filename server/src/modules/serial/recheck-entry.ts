@@ -21,6 +21,7 @@ import {
   SERIAL_STATUSES,
   type SerialStatus,
   serialProblem,
+  serialsOf,
 } from '@shared/serials';
 import { canWriteBu, readableBuIds, writableBuIds } from './access';
 import { stickerRaise } from './act';
@@ -49,6 +50,7 @@ import { LOCATION_MESSAGE, nextStamp, type SerialLookupMemo } from './service';
 export const ACTIVE_CASE_MESSAGE =
   'Serial ini sedang ada laporan aktif; selesaikan lewat halaman laporannya.';
 export const BROKEN_MESSAGE = 'Unit ini sudah dinyatakan rusak.';
+export const PAIR_SPLIT_MESSAGE = 'Dua nomor ini milik unit berbeda';
 const BU_MESSAGE = 'BU ini tidak bisa dipilih untuk Serial Number yang sudah ada';
 const GENERIC_ITEM_MESSAGE = 'Item tidak ditemukan atau tidak bisa dipakai';
 const FAILED_MESSAGE = 'Serial Number gagal disimpan. Coba lagi';
@@ -136,7 +138,7 @@ export async function planRecheckFromRow(
       serialId,
       eventId,
       snapshot: {
-        serial: existing.serial,
+        serial: serialsOf({ serial: existing.serial, serial2: existing.serial2 }).join(' / '),
         ...(await loadStampItemInfo(env.DB, existingItemId, row.buId)),
         locationName,
         actorName: user.name,
@@ -263,6 +265,27 @@ export async function recheckExistingSerial(
 ): Promise<SerialRowResult | null> {
   for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
     const existing = await loadSerialRowByNumber(env.DB, row.serial);
+    // Nomor ke-2 baris: milik unit lain dari nomor pertama = galat jelas; nomor pertama baru tetapi nomor ke-2 sudah
+    // dipakai unit hidup = duplikat (bukan cek ulang lewat nomor ke-2; keputusan implementer, lihat laporan).
+    if (row.serial2 !== undefined) {
+      const other = await loadSerialRowByNumber(env.DB, row.serial2);
+      if (existing && other && existing.id.trim() !== other.id.trim()) {
+        return {
+          clientId: row.clientId,
+          result: 'invalid',
+          message: PAIR_SPLIT_MESSAGE,
+          serial: row.serial,
+        };
+      }
+      if (!existing && other) {
+        return {
+          clientId: row.clientId,
+          result: 'duplicate',
+          message: `Serial ${row.serial2} sudah dipakai unit lain`,
+          serial: row.serial,
+        };
+      }
+    }
     if (!existing) return null;
     // Kirim ulang baris yang sama: kejadian dengan pengenal ini sudah ada (tanpa efek baru); pengenal milik serial lain =
     // baris tidak valid (bukan idempoten).
