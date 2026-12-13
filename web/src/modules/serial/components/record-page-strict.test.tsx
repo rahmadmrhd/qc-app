@@ -34,6 +34,15 @@ const ITEMS = [
     proofRequired: true,
     proofMin: 2,
   },
+  {
+    id: 'i5',
+    label: 'Router Pair Foto',
+    serialCount: 2,
+    buIds: ['b1'],
+    buOptions: [{ id: 'b1', code: 'BU1' }],
+    proofRequired: true,
+    proofMin: 2,
+  },
 ];
 
 let uploads = 0;
@@ -294,3 +303,67 @@ async function clickSaveRow(namePattern: RegExp) {
     );
   }
 }
+
+test('item pair wajib foto: dua serial (satu sel tab) membuka dialog; Simpan menambah SATU baris lengkap dengan foto per pasangan', async () => {
+  renderPage();
+  await pickLink(screen, 'Item', 'Router Pair Foto');
+  await expectLinkValue(screen, 'Lokasi', 'Jakarta (JKT)');
+  await waitFor(() => expect(scanField()).toBeEnabled());
+  await userEvent.click(scanField());
+  await userEvent.paste('p1	p2');
+  await userEvent.keyboard('{Enter}');
+  const dialog = await screen.findByRole('alertdialog');
+  expect(dialog).toHaveTextContent('Wajib foto minimal 2 per pasangan serial');
+  expect(screen.getByRole('textbox', { name: 'SN 1' })).toHaveValue('P1');
+  expect(screen.getByRole('textbox', { name: 'SN 2' })).toHaveValue('P2');
+  await addPhotos(2);
+  await userEvent.click(screen.getByRole('button', { name: 'Simpan' }));
+  await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
+  // Baris lengkap (SN 1 dan SN 2), bukan baris SN 1 saja.
+  expect(await screen.findByLabelText('SN 1 baris 1')).toHaveValue('P1');
+  expect(screen.getByLabelText('SN 2 baris 1')).toHaveValue('P2');
+  expect(screen.queryByText('Pasangan belum lengkap.')).not.toBeInTheDocument();
+  await clickSaveRow(/^Simpan 1 serial/);
+  await waitFor(() => expect(saved).toHaveLength(1));
+  expect(saved[0]?.rows).toHaveLength(1);
+  expect(saved[0]?.rows[0]).toMatchObject({
+    serial: 'P1',
+    serial2: 'P2',
+    proofPhotoIds: ['p1', 'p2'],
+  });
+});
+
+test('item pair wajib foto: satu serial saja membuka dialog dengan SN 2 kosong yang wajib diisi', async () => {
+  renderPage();
+  await pickLink(screen, 'Item', 'Router Pair Foto');
+  await expectLinkValue(screen, 'Lokasi', 'Jakarta (JKT)');
+  await waitFor(() => expect(scanField()).toBeEnabled());
+  await typeSerial('solo1');
+  await screen.findByRole('alertdialog');
+  expect(screen.getByRole('textbox', { name: 'SN 1' })).toHaveValue('SOLO1');
+  expect(screen.getByRole('textbox', { name: 'SN 2' })).toHaveValue('');
+  await addPhotos(2);
+  expect(screen.getByRole('button', { name: 'Simpan' })).toBeDisabled();
+  await userEvent.type(screen.getByRole('textbox', { name: 'SN 2' }), 'solo2');
+  expect(screen.getByRole('button', { name: 'Simpan' })).toBeEnabled();
+});
+
+test('item pair wajib foto: nomor yang sudah ada di draft menolak sebelum dialog dibuka', async () => {
+  renderPage();
+  await pickLink(screen, 'Item', 'Router Pair Foto');
+  await expectLinkValue(screen, 'Lokasi', 'Jakarta (JKT)');
+  await waitFor(() => expect(scanField()).toBeEnabled());
+  await userEvent.click(scanField());
+  await userEvent.paste('d1	d2');
+  await userEvent.keyboard('{Enter}');
+  await screen.findByRole('alertdialog');
+  await addPhotos(2);
+  await userEvent.click(screen.getByRole('button', { name: 'Simpan' }));
+  await screen.findByLabelText('SN 1 baris 1');
+  // SN 2 pasangan baru sama dengan SN 2 yang sudah dipakai.
+  await userEvent.click(scanField());
+  await userEvent.paste('e1	d2');
+  await userEvent.keyboard('{Enter}');
+  expect(await screen.findByText('Sudah ada')).toBeInTheDocument();
+  expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+});

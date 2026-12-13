@@ -57,6 +57,11 @@ export interface StrictInfo {
   proofMin: number;
   /** Data pratinjau cap tanpa serial (serial diambil dari field yang sedang diedit). */
   stamp: Omit<StampPreviewInput, 'serial'>;
+  /**
+   * 2 = item pair: langkah 1 memindai PASANGAN serial (SN 1 lalu SN 2; kamera menyala sampai keduanya terisi) dan
+   * langkah 2 memuat dua field; minimum foto berlaku per pasangan, dan cap pratinjau memuat kedua serial.
+   */
+  serialCount?: 2;
 }
 
 export interface StrictScanResult {
@@ -65,8 +70,10 @@ export interface StrictScanResult {
    * unggahan yang masih berjalan lanjut di bawah baris itu.
    */
   clientId: string;
-  /** Serial ternormalisasi. */
+  /** Serial ternormalisasi (SN 1 pada item pair). */
   serial: string;
+  /** SN 2 ternormalisasi; hanya pada item pair (selalu terisi, berbeda dari `serial`). */
+  serial2?: string;
   /** Hanya foto yang SUDAH selesai; yang masih berjalan menyusul ke baris lewat antrean halaman. */
   photos: ProofPhotoRef[];
 }
@@ -76,6 +83,8 @@ export interface StrictScanDialogProps {
   onOpenChange: (open: boolean) => void;
   /** Ada = mulai di langkah konfirmasi (serial sudah diketik/ditempel/dipindai fisik); tidak ada = mulai di langkah scan. */
   initialSerial?: string | undefined;
+  /** Item pair: SN 2 yang sudah diketik/ditempel bersama `initialSerial` (kosong = diisi di langkah konfirmasi). */
+  initialSerial2?: string | undefined;
   info: StrictInfo;
   /** Kunci pemilik unggahan sesi dialog ini (dibuat halaman tiap dibuka; kelak `clientId` baris). */
   ownerId: string;
@@ -141,6 +150,7 @@ export function StrictScanDialog({ open, onOpenChange, ...rest }: StrictScanDial
 
 function StrictBody({
   initialSerial,
+  initialSerial2,
   info,
   ownerId,
   proof,
@@ -158,6 +168,8 @@ function StrictBody({
   const { unlock } = useScanFeedback();
   const [step, setStep] = useState<1 | 2>(initialSerial === undefined ? 1 : 2);
   const [serialText, setSerialText] = useState(initialSerial ?? '');
+  const [serialText2, setSerialText2] = useState(initialSerial2 ?? '');
+  const isPair = info.serialCount === 2;
   const [photos, setPhotos] = useState<ProofPhotoRef[]>([]);
   const [photoDialog, setPhotoDialog] = useState<{
     open: boolean;
@@ -191,14 +203,32 @@ function StrictBody({
           : isKnown(normalized)
             ? 'Sudah ada di draft.'
             : null;
+  // Item pair: SN 2 wajib terisi, sah, berbeda dari SN 1, dan belum dipakai.
+  const normalized2 = normalizeSerial(serialText2);
+  const problem2 = serialProblem(normalized2);
+  const serialError2 = !isPair
+    ? null
+    : problem2 === 'empty'
+      ? 'Isi SN 2 dulu.'
+      : problem2 === 'too_long'
+        ? `SN 2 terlalu panjang (maks. ${SERIAL_LIMITS.serialMax} karakter).`
+        : problem2 === 'control_chars'
+          ? 'SN 2 memuat karakter yang tidak boleh dipakai.'
+          : normalized2 === normalized
+            ? 'SN 2 tidak boleh sama dengan SN 1.'
+            : isKnown(normalized2)
+              ? 'SN 2 sudah ada di draft.'
+              : null;
   const missingPhotos = Math.max(0, info.proofMin - photos.length - running);
-  const canSave = serialError === null && missingPhotos === 0;
+  const canSave = serialError === null && serialError2 === null && missingPhotos === 0;
   const hint =
     serialError !== null
       ? serialError
-      : missingPhotos > 0
-        ? `Butuh ${missingPhotos} foto lagi`
-        : 'Siap disimpan';
+      : serialError2 !== null
+        ? serialError2
+        : missingPhotos > 0
+          ? `Butuh ${missingPhotos} foto lagi`
+          : 'Siap disimpan';
 
   function setPhotoList(next: ProofPhotoRef[]) {
     photosRef.current = next;
@@ -255,6 +285,7 @@ function StrictBody({
   function rescan() {
     discardAllPhotos();
     setSerialText('');
+    setSerialText2('');
     setConfirm(null);
     setStep(1);
   }
@@ -267,7 +298,12 @@ function StrictBody({
   function save() {
     if (!canSave) return;
     committedRef.current = true;
-    onConfirm({ clientId: ownerId, serial: normalized, photos: photosRef.current });
+    onConfirm({
+      clientId: ownerId,
+      serial: normalized,
+      ...(isPair ? { serial2: normalized2 } : {}),
+      photos: photosRef.current,
+    });
     onClose();
   }
 
@@ -278,18 +314,23 @@ function StrictBody({
 
   const items = useMemo(() => proofAttachmentItems(photos, 'serial ini'), [photos]);
 
+  // Item pair: cap memuat kedua serial ("SN: A / B"); SN 2 yang belum terisi tidak ikut.
+  const stampSerial = isPair
+    ? [normalized, normalized2].filter((value) => value !== '').join(' / ')
+    : normalized;
   const stamp = useMemo<StampPreviewInput>(
-    () => ({ ...info.stamp, serial: normalized }),
-    [info.stamp, normalized],
+    () => ({ ...info.stamp, serial: stampSerial }),
+    [info.stamp, stampSerial],
   );
 
-  const onScanned = useCallback((serial: string) => {
+  const onScanned = useCallback((serial: string, serial2?: string) => {
     // Draft penuh: tolak sebelum pengguna sempat memotret (foto yang dibuang setelahnya = usaha sia-sia).
     if (capacityRef.current && capacityRef.current() <= 0) {
       setFull(true);
       return;
     }
     setSerialText(serial);
+    setSerialText2(serial2 ?? '');
     setStep(2);
   }, []);
 
@@ -320,8 +361,11 @@ function StrictBody({
           : 'Periksa informasi item dan serial, tambahkan foto bukti, lalu Simpan.'}
       </AlertDialogDescription>
 
+      {isPair ? <PairSteps step={step} /> : null}
+
       {step === 1 ? (
         <ScanStep
+          pair={isPair}
           isKnownRef={isKnownRef}
           onScanned={onScanned}
           onCancel={onClose}
@@ -350,11 +394,12 @@ function StrictBody({
                 </dl>
                 <p className="pt-1 font-medium text-warning-text">
                   Wajib foto minimal {info.proofMin}
+                  {isPair ? ' per pasangan serial' : ''}
                 </p>
               </section>
               <div className="space-y-1.5">
                 <Label htmlFor="strict-serial" required>
-                  Serial Number
+                  {isPair ? 'SN 1' : 'Serial Number'}
                 </Label>
                 <Input
                   id="strict-serial"
@@ -378,6 +423,37 @@ function StrictBody({
                   </p>
                 ) : null}
               </div>
+              {isPair ? (
+                <div className="space-y-1.5">
+                  <Label htmlFor="strict-serial2" required>
+                    SN 2
+                  </Label>
+                  <Input
+                    id="strict-serial2"
+                    aria-required="true"
+                    value={serialText2}
+                    placeholder="menunggu scan"
+                    autoComplete="off"
+                    autoCapitalize="characters"
+                    spellCheck={false}
+                    className="font-mono"
+                    aria-invalid={serialError2 !== null ? true : undefined}
+                    aria-describedby={serialError2 !== null ? 'strict-serial2-error' : undefined}
+                    onChange={(event) =>
+                      setSerialText2(event.target.value.replace(/[\r\n]+/g, ' '))
+                    }
+                  />
+                  {serialError2 !== null ? (
+                    <p
+                      id="strict-serial2-error"
+                      role="alert"
+                      className="text-xs text-destructive-text"
+                    >
+                      {serialError2}
+                    </p>
+                  ) : null}
+                </div>
+              ) : null}
             </div>
             <FileDropZone
               accept={proofSource.mimeTypes}
@@ -505,16 +581,44 @@ function StrictBody({
   );
 }
 
-/** Langkah 1: kamera layar penuh tanpa tabel; bacaan sah pertama (belum ada di draft) membawa ke langkah konfirmasi. */
+/** Penanda dua langkah item pair: "Pasangan serial" lalu "Foto bukti". */
+function PairSteps({ step }: { step: 1 | 2 }) {
+  const item = (current: 1 | 2, label: string) => (
+    <li
+      aria-current={step === current ? 'step' : undefined}
+      className={step === current ? 'font-medium text-foreground' : 'text-muted-foreground'}
+    >
+      {current}. {label}
+    </li>
+  );
+  return (
+    <ol
+      data-testid="strict-steps"
+      aria-label="Langkah"
+      className="flex shrink-0 items-center gap-3 border-b px-4 py-2 text-xs"
+    >
+      {item(1, 'Pasangan serial')}
+      {item(2, 'Foto bukti')}
+    </ol>
+  );
+}
+
+/**
+ * Langkah 1: kamera layar penuh tanpa tabel. Item biasa: bacaan sah pertama (belum ada di draft) membawa ke langkah
+ * konfirmasi. Item pair: kamera tetap menyala sampai SN 1 dan SN 2 terisi (serial yang sama, atau yang sudah dipakai
+ * di draft, ditolak); baru lalu pindah ke langkah konfirmasi.
+ */
 function ScanStep({
+  pair,
   isKnownRef,
   onScanned,
   onCancel,
   createEngine,
   now,
 }: {
+  pair: boolean;
   isKnownRef: RefObject<IsKnown>;
-  onScanned: (serial: string) => void;
+  onScanned: (serial: string, serial2?: string) => void;
   onCancel: () => void;
   createEngine?: (() => Promise<BarcodeEngine>) | undefined;
   now?: (() => number) | undefined;
@@ -524,6 +628,9 @@ function ScanStep({
   const [deviceId, setDeviceId] = useState('');
   const [last, setLast] = useState('');
   const [note, setNote] = useState<string | null>(null);
+  // Item pair: SN 1 yang sudah terbaca (kamera menunggu SN 2).
+  const [first, setFirst] = useState<string | null>(null);
+  const firstRef = useRef<string | null>(null);
   // Sesudah serial diterima, bacaan berikutnya (sebelum render ulang) diabaikan.
   const doneRef = useRef(false);
   const onScannedRef = useRef(onScanned);
@@ -550,6 +657,26 @@ function ScanStep({
         announce('duplicate');
         return;
       }
+      if (pair) {
+        const firstSerial = firstRef.current;
+        if (firstSerial === null) {
+          firstRef.current = pick.serial;
+          setFirst(pick.serial);
+          setNote(null);
+          announce('added');
+          return;
+        }
+        if (pick.serial === firstSerial) {
+          setNote('sama dengan SN 1');
+          announce('duplicate');
+          return;
+        }
+        doneRef.current = true;
+        setNote(null);
+        announce('added');
+        onScannedRef.current(firstSerial, pick.serial);
+        return;
+      }
       doneRef.current = true;
       setNote(null);
       announce('added');
@@ -561,6 +688,12 @@ function ScanStep({
   useEffect(() => {
     doneRef.current = false;
   }, []);
+
+  function restartPair() {
+    firstRef.current = null;
+    setFirst(null);
+    setNote(null);
+  }
 
   const resultFeedback: ScanFeedback | null = feedback;
   return (
@@ -579,6 +712,49 @@ function ScanStep({
             fill
           />
         </div>
+        {pair ? (
+          <section
+            aria-label="Pasangan serial"
+            className="grid shrink-0 gap-2 border-t bg-popover p-3 md:w-72 md:border-t-0 md:border-l landscape:w-72 landscape:border-t-0 landscape:border-l"
+          >
+            <p aria-live="polite" className="text-sm">
+              {first === null
+                ? 'Scan SN 1 untuk pasangan ini. Satu serial per kali.'
+                : 'Scan SN 2 untuk pasangan ini. Satu serial per kali.'}
+            </p>
+            <div className="grid grid-cols-2 gap-2 text-sm">
+              <div>
+                <p className="text-[10px] text-muted-foreground">SN 1</p>
+                <p
+                  data-testid="pair-slot-1"
+                  className={`h-8 truncate rounded-md border px-2 font-mono leading-8 ${first === null ? 'border-primary/60 ring-2 ring-primary/40' : ''}`}
+                >
+                  {first ?? ''}
+                </p>
+              </div>
+              <div>
+                <p className="text-[10px] text-muted-foreground">SN 2</p>
+                <p
+                  data-testid="pair-slot-2"
+                  className={`h-8 truncate rounded-md border border-dashed px-2 leading-8 text-muted-foreground ${first !== null ? 'ring-2 ring-primary/40' : ''}`}
+                >
+                  menunggu scan
+                </p>
+              </div>
+            </div>
+            {first !== null ? (
+              <Button
+                type="button"
+                variant="outline"
+                color="primary"
+                size="sm"
+                onClick={restartPair}
+              >
+                Ulangi dari SN 1
+              </Button>
+            ) : null}
+          </section>
+        ) : null}
       </div>
       <AlertDialogFooter className="bottom-0 mx-0 mb-0 shrink-0 flex-row rounded-none p-0">
         <div className="grid w-full grid-cols-1 p-4">

@@ -563,6 +563,7 @@ function RecordPageInner({
               locationLabel: location.label,
               testDate,
               proofMin: item.proofMin,
+              ...(item.serialCount === 2 ? { serialCount: 2 as const } : {}),
               stamp: {
                 itemLabel: item.itemLabel,
                 buLabel: item.buLabel,
@@ -580,6 +581,7 @@ function RecordPageInner({
         : undefined,
     [
       item.proofMin,
+      item.serialCount,
       item.itemLabel,
       item.buLabel,
       location.label,
@@ -595,15 +597,21 @@ function RecordPageInner({
   /** Menambah satu baris item wajib foto beserta fotonya; bila tak muat (batas draft/duplikat), foto dibuang. */
   function addStrictRow(result: StrictScanResult) {
     // clientId baris = kunci pemilik unggahan dialog: unggahan yang masih berjalan lanjut ke baris ini.
-    // Item berpasangan wajib foto: dialog hanya memindai satu serial, jadi selalu menjadi baris BARU (SN 1) dan fotonya
-    // menempel di baris itu; SN 2 diisi di draft (Simpan ditahan sampai terisi). Tidak mengisi slot baris lain.
-    const { rows: next, report } = addSerials(
-      rowsRef.current,
-      result.serial,
-      defaults(),
-      () => result.clientId,
-      nowIso,
-    );
+    // Item berpasangan wajib foto: dialog sudah memindai kedua serial (SN 1 + SN 2) dan foto per pasangan, jadi hasilnya
+    // selalu satu baris BARU yang lengkap (jalur dua sel `addSerialsPair`, bukan mengisi slot baris lain).
+    const { rows: next, report } =
+      item.serialCount === 2 && result.serial2 !== undefined
+        ? addSerialsPair(
+            rowsRef.current,
+            `${result.serial}\t${result.serial2}`,
+            defaults(),
+            2,
+            pair.mode,
+            pair.columnPhase,
+            () => result.clientId,
+            nowIso,
+          )
+        : addSerials(rowsRef.current, result.serial, defaults(), () => result.clientId, nowIso);
     const added = report.added === 1 ? next[next.length - 1] : undefined;
     if (!added) {
       proofUploads.cancelOwner(result.clientId);

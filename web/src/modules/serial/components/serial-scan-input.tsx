@@ -1,3 +1,4 @@
+import { splitSerialPairInput } from '@shared/serials';
 import { lazy, Suspense, useRef, useState } from 'react';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
@@ -70,6 +71,7 @@ export function SerialScanInput({
   const { feedback, announce } = useScanFeedback();
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const [strictSerial, setStrictSerial] = useState<string | null>(null);
+  const [strictSerial2, setStrictSerial2] = useState('');
   const [strictOwner, setStrictOwner] = useState('');
   const [strictNote, setStrictNote] = useState<string | null>(null);
 
@@ -83,14 +85,31 @@ export function SerialScanInput({
   }
 
   function submitStrict(text: string, context: StrictScan) {
-    const pick = pickSingleSerial(text);
+    // Item pair: satu unit per kali; baris dua sel (SN 1 dan SN 2) membuka dialog dengan kedua serial terisi, satu
+    // sel hanya SN 1 (SN 2 diisi di langkah konfirmasi).
+    const pair = context.info.serialCount === 2;
+    let serial2 = '';
+    let pick: { serial: string } | { serial: null; reason: 'many' | 'invalid' };
+    if (pair) {
+      const units = splitSerialPairInput(text, 2).units;
+      const unit = units[0];
+      pick =
+        units.length > 1
+          ? { serial: null, reason: 'many' }
+          : unit === undefined
+            ? { serial: null, reason: 'invalid' }
+            : { serial: unit.serial };
+      serial2 = unit?.serial2 ?? '';
+    } else {
+      pick = pickSingleSerial(text);
+    }
     if (pick.serial === null) {
       setStrictNote(pick.reason === 'many' ? STRICT_MANY_NOTE : null);
       announce('rejected');
       inputRef.current?.focus();
       return;
     }
-    if (context.isKnown(pick.serial)) {
+    if (context.isKnown(pick.serial) || (serial2 !== '' && context.isKnown(serial2))) {
       setStrictNote(null);
       announce('duplicate');
       inputRef.current?.focus();
@@ -105,6 +124,7 @@ export function SerialScanInput({
     }
     setStrictNote(null);
     setStrictOwner(context.newOwnerId());
+    setStrictSerial2(serial2);
     setStrictSerial(pick.serial);
   }
 
@@ -193,6 +213,7 @@ export function SerialScanInput({
               }
             }}
             initialSerial={strictSerial}
+            initialSerial2={strictSerial2}
             info={strict.info}
             ownerId={strictOwner}
             proof={strict.proof}
