@@ -22,8 +22,14 @@ import {
 
 type Obj = Record<string, unknown>;
 
-/** Nama properti yang tidak pernah ditulis dari badan PATCH (lihat `UNSAFE_BODY_KEYS` di `shared/api.ts`). */
-const UNSAFE_PATCH_KEYS: ReadonlySet<string> = new Set(['__proto__', 'constructor', 'prototype']);
+/**
+ * Tulis properti milik `obj` sendiri, apa pun namanya (termasuk `__proto__`/`constructor`/`prototype`), tanpa
+ * pernah memanggil setter prototipe bawaan: `obj[k] = v` biasa memanggil setter itu bila `k` kebetulan nama
+ * properti warisan, sedangkan `defineProperty` selalu memakai `[[DefineOwnProperty]]`.
+ */
+function setOwn(obj: Obj, key: string, value: unknown): void {
+  Object.defineProperty(obj, key, { value, writable: true, enumerable: true, configurable: true });
+}
 
 export interface FakeRouterOptions {
   user?: string;
@@ -349,12 +355,7 @@ export function startFakeRouter(options: FakeRouterOptions = {}): Promise<FakeRo
       if (!list || !row) return notFound(res);
       if (method === 'GET') return send(res, 200, row);
       if (method === 'PATCH') {
-        // Lewati nama properti prototipe: `row[k] = v` dengan k dari badan JSON memanggil setter `__proto__`
-        // bawaan bila tak dijaga (sama dengan `UNSAFE_BODY_KEYS` di `shared/api.ts`).
-        for (const [k, v] of Object.entries(body ?? {})) {
-          if (UNSAFE_PATCH_KEYS.has(k)) continue;
-          row[k] = asString(v);
-        }
+        for (const [k, v] of Object.entries(body ?? {})) setOwn(row, k, asString(v));
         return send(res, 200, row);
       }
       if (method === 'DELETE') {
