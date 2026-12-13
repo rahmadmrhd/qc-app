@@ -1,4 +1,5 @@
 import type { WarehouseSerialDto, WarehouseSubmitRow } from '@shared/contract';
+import { serialsOf } from '@shared/serials';
 import { newUuid } from '@/lib/uuid';
 import { trimSnapshot, type WarehouseDraft, type WarehouseDraftRow } from './draft-store';
 import { rowTestDate } from './warnings';
@@ -13,12 +14,15 @@ export function makeExistingRow(snapshot: WarehouseSerialDto): WarehouseDraftRow
     kind: 'existing',
     id: snapshot.id,
     serial: snapshot.serial,
+    ...(snapshot.serial2 ? { serial2: snapshot.serial2 } : {}),
     snapshot: trimSnapshot(snapshot),
   };
 }
 
 export interface NewRowDefaults {
   serial: string;
+  /** Nomor ke-2 unit berpasangan (kosong = belum ada). */
+  serial2?: string;
   itemId: string;
   buId: string;
   locationId: string;
@@ -27,16 +31,33 @@ export interface NewRowDefaults {
 
 /** Baris baru: `clientId` dibuat SEKALI di sini dan dipakai ulang selamanya (kunci idempoten server). */
 export function makeNewRow(defaults: NewRowDefaults): WarehouseDraftRow {
-  return { kind: 'new', clientId: newUuid(), ...defaults };
+  const { serial2, ...rest } = defaults;
+  return { kind: 'new', clientId: newUuid(), ...rest, ...(serial2 ? { serial2 } : {}) };
 }
 
-/** Tambah baris di AKHIR (urutan scan = urutan `seq` dan clipboard); serial yang sudah ada diabaikan. */
+/** Semua nomor (ke-1 dan ke-2) yang dipegang baris draf: satu baris = satu unit. */
+export const rowNumbers = (row: Pick<WarehouseDraftRow, 'serial' | 'serial2'>): string[] =>
+  serialsOf(row);
+
+/** Tambah baris di AKHIR (urutan scan = urutan `seq` dan clipboard); unit yang nomornya sudah ada diabaikan. */
 export function addRow(
   rows: readonly WarehouseDraftRow[],
   row: WarehouseDraftRow,
 ): readonly WarehouseDraftRow[] {
-  if (rows.some((existing) => existing.serial === row.serial)) return rows;
+  const wanted = rowNumbers(row);
+  if (rows.some((existing) => rowNumbers(existing).some((number) => wanted.includes(number)))) {
+    return rows;
+  }
   return [...rows, row];
+}
+
+/** Baris BARU dari item pair yang belum punya nomor ke-2 (menahan Simpan sampai dilengkapi atau dikeluarkan). */
+export function incompletePairRows(
+  rows: readonly WarehouseDraftRow[],
+  pairItem: boolean,
+): WarehouseDraftRow[] {
+  if (!pairItem) return [];
+  return rows.filter((row) => row.kind === 'new' && !row.serial2);
 }
 
 export function removeRows(
@@ -102,6 +123,7 @@ export function toSubmitRows(rows: readonly WarehouseDraftRow[]): WarehouseSubmi
           kind: 'new',
           clientId: row.clientId,
           serial: row.serial,
+          ...(row.serial2 ? { serial2: row.serial2 } : {}),
           locationId: row.locationId,
           testDate: row.testDate,
         },

@@ -15,11 +15,20 @@ const PREFIX = 'qc.serialwh.draft:';
 export const SNAPSHOT_DISPATCHES_KEPT = 3;
 
 export type WarehouseDraftRow =
-  | { kind: 'existing'; id: string; serial: string; snapshot: WarehouseSerialDto }
+  | {
+      kind: 'existing';
+      id: string;
+      serial: string;
+      /** Nomor ke-2 unit berpasangan (dari snapshot server). */
+      serial2?: string;
+      snapshot: WarehouseSerialDto;
+    }
   | {
       kind: 'new';
       clientId: string;
       serial: string;
+      /** Nomor ke-2 unit berpasangan; kosong pada item pair = baris belum lengkap (menahan Simpan). */
+      serial2?: string;
       locationId: string;
       testDate: string;
       itemId: string;
@@ -78,13 +87,19 @@ function validSnapshot(value: unknown): value is WarehouseSerialDto {
 function validRow(value: unknown): value is WarehouseDraftRow {
   if (!isObject(value)) return false;
   if (value.kind === 'existing') {
-    return isString(value.id) && isString(value.serial) && validSnapshot(value.snapshot);
+    return (
+      isString(value.id) &&
+      isString(value.serial) &&
+      (value.serial2 === undefined || isString(value.serial2)) &&
+      validSnapshot(value.snapshot)
+    );
   }
   if (value.kind === 'new') {
     return (
       isString(value.clientId) &&
       value.clientId !== '' &&
       isString(value.serial) &&
+      (value.serial2 === undefined || isString(value.serial2)) &&
       isString(value.locationId) &&
       isString(value.testDate) &&
       isString(value.itemId) &&

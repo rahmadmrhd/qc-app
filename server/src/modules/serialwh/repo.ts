@@ -108,16 +108,18 @@ export const loadDispatchRow = (db: Preparer, id: string): Promise<DispatchRow |
     .bind(id)
     .first<DispatchRow>();
 
-/** SN pengeluaran urut `seq` (untuk clipboard). */
+/** Unit pengeluaran urut `seq` (untuk clipboard): satu baris = satu unit, `serial2` kosong bila bernomor satu. */
 export async function loadDispatchSerialNumbers(
   db: Preparer,
   dispatchId: string,
-): Promise<string[]> {
+): Promise<{ serial: string; serial2: string }[]> {
   const rows = await db
-    .prepare('SELECT serial FROM warehouse_dispatch_serials WHERE dispatch_id = ? ORDER BY seq')
+    .prepare(
+      'SELECT serial, serial2 FROM warehouse_dispatch_serials WHERE dispatch_id = ? ORDER BY seq',
+    )
     .bind(dispatchId)
-    .all<{ serial: string }>();
-  return rows.results.map((row) => row.serial);
+    .all<{ serial: string; serial2: string }>();
+  return rows.results.map((row) => ({ serial: row.serial, serial2: row.serial2 }));
 }
 
 export function insertDispatchSerialStmt(
@@ -127,21 +129,41 @@ export function insertDispatchSerialStmt(
     orderId: string;
     serialId: string;
     serial: string;
+    /** Nomor ke-2 unit berpasangan; `''` bila bernomor satu. */
+    serial2?: string;
     seq: number;
     createdNew: boolean;
   },
 ): DbStatement {
   return db
     .prepare(
-      'INSERT INTO warehouse_dispatch_serials (dispatch_id, order_id, serial_id, serial, seq, created_new) VALUES (?, ?, ?, ?, ?, ?)',
+      'INSERT INTO warehouse_dispatch_serials (dispatch_id, order_id, serial_id, serial, serial2, seq, created_new) VALUES (?, ?, ?, ?, ?, ?, ?)',
     )
-    .bind(row.dispatchId, row.orderId, row.serialId, row.serial, row.seq, row.createdNew ? 1 : 0);
+    .bind(
+      row.dispatchId,
+      row.orderId,
+      row.serialId,
+      row.serial,
+      row.serial2 ?? '',
+      row.seq,
+      row.createdNew ? 1 : 0,
+    );
 }
+
+/** Subkueri nomor ke-2 unit berpasangan (`''` bila bernomor satu) untuk serial ber-`alias`. */
+export const serial2Sql = (alias: string): string =>
+  `COALESCE((SELECT n2.serial FROM serial_numbers n2 WHERE n2.serial_id = ${alias}.id AND n2.slot = 2 AND n2.deleted_at = ${alias}.deleted_at), '')`;
+
+/** Syarat: unit `alias` punya salah satu nomor yang cocok `condition` (mis. `sn.serial IN (...)`), nomor hidup saja. */
+export const unitHasNumberSql = (alias: string, condition: string): string =>
+  `${alias}.id IN (SELECT sn.serial_id FROM serial_numbers sn WHERE ${condition} AND sn.deleted_at = '')`;
 
 /** Baris serial minimal untuk daftar putih `WarehouseSerialDto` (tanpa catatan, pelaku, kejadian, foto). */
 export interface WhSerialRow {
   id: string;
   serial: string;
+  /** Nomor ke-2 unit berpasangan; `''` bila bernomor satu. */
+  serial2: string;
   item_id: string;
   brand_name: string | null;
   model: string | null;
@@ -158,7 +180,7 @@ export interface WhSerialRow {
   created_at: string;
 }
 
-export const WH_SERIAL_COLUMNS = `s.id, s.serial, s.item_id, b.name AS brand_name, i.model, s.bu_id, bu.code AS bu_code, bu.name AS bu_name, s.location_id, l.name AS location_name, s.test_date, s.status, s.custody, s.wh_created, ${needsProofSql('s')} AS needs_proof, s.created_at`;
+export const WH_SERIAL_COLUMNS = `s.id, s.serial, ${serial2Sql('s')} AS serial2, s.item_id, b.name AS brand_name, i.model, s.bu_id, bu.code AS bu_code, bu.name AS bu_name, s.location_id, l.name AS location_name, s.test_date, s.status, s.custody, s.wh_created, ${needsProofSql('s')} AS needs_proof, s.created_at`;
 
 /** Serial HIDUP (terhapus = tidak ada) beserta nama item/BU/lokasi (penampil rujukan: nama tetap tampil walau terhapus). */
 export function selectWhSerials(db: Preparer, where: string, binds: readonly unknown[], tail = '') {
@@ -316,6 +338,7 @@ export function toWarehouseSerial(
   return {
     id: row.id.trim(),
     serial: row.serial,
+    ...(row.serial2 !== '' ? { serial2: row.serial2 } : {}),
     itemId: row.item_id.trim(),
     itemLabel: `${row.brand_name ?? ''} ${(row.model ?? '').trim()}`.trim(),
     buId: row.bu_id.trim(),

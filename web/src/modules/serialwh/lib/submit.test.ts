@@ -175,3 +175,17 @@ test('freezeSubmission meneruskan boxStart/boxSize mode ready ke header, mode or
   expect(order.header).not.toHaveProperty('boxStart');
   expect(order.header).not.toHaveProperty('boxSize');
 });
+
+test('serial pair: galat bidang rows.N menunjuk baris lewat nomor urutnya, bukan teks nomor', async () => {
+  const list = rows(3);
+  const outcome = await runSubmission({
+    submission: freezeSubmission(list, fields),
+    rows: list,
+    send: async () => {
+      throw new ApiError('VALIDATION', 'Item ini berpasangan: isi serial ke-2', '-', {
+        'rows.2': 'Item ini berpasangan: isi serial ke-2',
+      });
+    },
+  });
+  expect(outcome).toMatchObject({ status: 'failed', serial: 'SN2' });
+});

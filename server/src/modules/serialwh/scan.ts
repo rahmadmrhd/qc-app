@@ -18,6 +18,7 @@ import {
   selectWhSerials,
   serialsInOrder,
   toWarehouseSerial,
+  unitHasNumberSql,
   type WhSerialRow,
 } from './repo';
 
@@ -82,7 +83,8 @@ export async function warehouseLookup(
   const parts: string[] = [];
   const binds: unknown[] = [];
   if (serials.length > 0) {
-    parts.push(`s.serial IN (${placeholders(serials.length)})`);
+    // Nomor ke-1 maupun ke-2 menemukan unitnya (serial pair).
+    parts.push(unitHasNumberSql('s', `sn.serial IN (${placeholders(serials.length)})`));
     binds.push(...serials);
   }
   if (ids.length > 0) {
@@ -128,7 +130,7 @@ export async function warehouseSerials(
   }
   const query = normalizeSerial(input.query ?? '');
   if (query !== '') {
-    where.push("s.serial LIKE ? ESCAPE '!'");
+    where.push(unitHasNumberSql('s', "sn.serial LIKE ? ESCAPE '!'"));
     binds.push(`${escapeLike(query)}%`);
   }
   // Hanya BU yang terbaca pemanggil yang boleh dijadikan penyaring (selain itu diabaikan: tanpa oracle lintas BU).

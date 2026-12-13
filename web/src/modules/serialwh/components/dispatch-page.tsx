@@ -5,8 +5,13 @@ import type {
   WarehouseSkippedRowDto,
   WarehouseSubmitOutput,
 } from '@shared/contract';
-import { clipboardText } from '@shared/serial-warehouse';
-import { normalizeSerial, splitSerialInput } from '@shared/serials';
+import { clipboardRows } from '@shared/serial-warehouse';
+import {
+  normalizeSerial,
+  serialsOf,
+  splitSerialInput,
+  splitSerialPairInput,
+} from '@shared/serials';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
@@ -38,12 +43,14 @@ import { beginWarehouseSubmit } from '../lib/active-submission';
 import { copyLines } from '../lib/clipboard';
 import {
   addRow,
+  incompletePairRows,
   type MissingField,
   makeExistingRow,
   makeNewRow,
   missingMessage,
   removeRows,
   rowKey,
+  rowNumbers,
 } from '../lib/draft';
 import {
   clearWarehouseDraft,
@@ -323,6 +330,8 @@ export function DispatchPage({ handoverId, onCancel }: DispatchPageProps) {
   }, []);
 
   const selectedCount = rows.length;
+  // Item pair: baris baru tanpa serial ke-2 menahan Simpan (unit tidak boleh tersimpan setengah).
+  const incompleteCount = incompletePairRows(rows, item?.serialCount === 2).length;
   const newCount = rows.filter((row) => row.kind === 'new').length;
 
   // --- Scan (antrean berurutan: pemindai fisik lebih cepat dari lookup) ---
@@ -334,23 +343,33 @@ export function DispatchPage({ handoverId, onCancel }: DispatchPageProps) {
       const ring = (tone: ScanLine['tone']) => {
         if (!silent) announce(tone);
       };
-      const split = splitSerialInput(text);
-      const wanted = split.serials;
-      if (wanted.length === 0) {
+      // Item pair (`serialCount` 2): satu baris = satu unit. Baris dua sel (Excel) = unit lengkap; satu nomor mengisi
+      // slot kosong berikutnya (SN 1 lalu SN 2, mode berpasangan). Item bukan pair: perilaku lama, satu nomor satu baris.
+      const pairScan = knownItems.current.get(live.current.itemId)?.serialCount === 2;
+      const pairSplit = pairScan ? splitSerialPairInput(text, 2) : null;
+      const entries: { serial: string; serial2?: string; explicit: boolean }[] = pairSplit
+        ? pairSplit.units
+        : splitSerialInput(text).serials.map((serial) => ({ serial, explicit: false }));
+      if (entries.length === 0) {
         ring('rejected');
         setLine({ tone: 'rejected', text: 'Serial Number tidak sah' });
         return;
       }
       // Duplikat sesi dicek SEBELUM jaringan: dua scan cepat satu SN tidak menjadi dua draf baru.
-      const present = new Set(live.current.rows.map((row) => row.serial));
-      const fresh = wanted.filter((serial) => !present.has(serial));
+      const present = new Set(live.current.rows.flatMap(rowNumbers));
+      const fresh = [
+        ...new Set(entries.flatMap((entry) => serialsOf(entry)).filter((n) => !present.has(n))),
+      ];
       const found = new Map<string, WarehouseSerialDto>();
       try {
         for (let start = 0; start < fresh.length; start += LOOKUP_CHUNK) {
           const output = await lookupWarehouseSerials({
             serials: fresh.slice(start, start + LOOKUP_CHUNK),
           });
-          for (const dto of output.found) found.set(normalizeSerial(dto.serial), dto);
+          // Nomor ke-1 maupun ke-2 menemukan unitnya.
+          for (const dto of output.found) {
+            for (const number of serialsOf(dto)) found.set(normalizeSerial(number), dto);
+          }
         }
       } catch {
         ring('rejected');
@@ -362,21 +381,51 @@ export function DispatchPage({ handoverId, onCancel }: DispatchPageProps) {
       let curItemId = live.current.itemId;
       const baseRows = live.current.rows;
       const acc: WarehouseDraftRow[] = [...baseRows];
-      const bySerial = new Map<string, WarehouseDraftRow>(acc.map((row) => [row.serial, row]));
+      const bySerial = new Map<string, WarehouseDraftRow>(
+        acc.flatMap((row) =>
+          rowNumbers(row).map((number): [string, WarehouseDraftRow] => [number, row]),
+        ),
+      );
+      let changed = false;
       const tracker = createReferenceTracker(acc.map(rowTestDate));
       const touched: string[] = [];
       const missingNow = new Set<MissingField>();
       const addAcc = (row: WarehouseDraftRow) => {
         acc.push(row);
-        bySerial.set(row.serial, row);
+        changed = true;
+        for (const number of rowNumbers(row)) bySerial.set(number, row);
         tracker.add(rowTestDate(row));
         touched.push(rowKey(row));
       };
-      const stats = { added: 0, fresh: 0, skipped: 0, duplicate: 0 };
+      const stats = { added: 0, fresh: 0, skipped: 0, duplicate: 0, filled: 0 };
       let last: { text: string; tone: ScanLine['tone'] } | null = null;
       let dialog: TypeDialogState | null = null;
-      for (const serial of wanted) {
-        const dto = found.get(serial) ?? null;
+      for (const entry of entries) {
+        const { serial } = entry;
+        const byFirst = found.get(serial) ?? null;
+        const bySecond = entry.serial2 ? (found.get(entry.serial2) ?? null) : null;
+        const dto = byFirst ?? bySecond;
+        // Dua nomor satu baris harus milik satu unit yang sama (atau keduanya belum ada).
+        if (
+          entry.serial2 &&
+          ((byFirst && bySecond && byFirst.id !== bySecond.id) ||
+            (dto && !serialsOf(dto).includes(serial)) ||
+            (dto && !serialsOf(dto).includes(entry.serial2)))
+        ) {
+          stats.skipped += 1;
+          last = { text: `${serial} dan ${entry.serial2} bukan satu unit`, tone: 'rejected' };
+          continue;
+        }
+        // Nomor mana pun yang sudah ada di pilihan (unit yang sama) = duplikat sesi.
+        const inDraft = [...serialsOf(entry), ...(dto ? serialsOf(dto) : [])]
+          .map((number) => bySerial.get(number))
+          .find((row) => row !== undefined);
+        if (inDraft) {
+          touched.push(rowKey(inDraft));
+          stats.duplicate += 1;
+          last = { text: `${serial} sudah ada di pilihan`, tone: 'duplicate' };
+          continue;
+        }
         const outcome = classifyScan(
           {
             itemId: curItemId,
@@ -387,7 +436,7 @@ export function DispatchPage({ handoverId, onCancel }: DispatchPageProps) {
             referenceTestDate: tracker.best(),
           },
           dto,
-          serial,
+          dto ? dto.serial : serial,
         );
         const message = scanMessage(outcome, dto, serial);
         switch (outcome.kind) {
@@ -412,10 +461,26 @@ export function DispatchPage({ handoverId, onCancel }: DispatchPageProps) {
             break;
           }
           case 'new_draft': {
+            // Pairwise: nomor tunggal yang belum dikenal mengisi SN 2 baris baru pertama yang belum lengkap.
+            if (!entry.explicit && knownItems.current.get(curItemId)?.serialCount === 2) {
+              const index = acc.findIndex((row) => row.kind === 'new' && !row.serial2);
+              const target = acc[index];
+              if (target?.kind === 'new') {
+                const completed = { ...target, serial2: serial };
+                acc[index] = completed;
+                changed = true;
+                for (const number of rowNumbers(completed)) bySerial.set(number, completed);
+                touched.push(rowKey(completed));
+                stats.filled += 1;
+                last = { text: `${serial} jadi serial ke-2 untuk ${target.serial}`, tone: 'added' };
+                break;
+              }
+            }
             const filtersNow = live.current.filters;
             addAcc(
               makeNewRow({
                 serial,
+                ...(entry.serial2 ? { serial2: entry.serial2 } : {}),
                 itemId: curItemId,
                 buId: filtersNow.buId,
                 locationId: filtersNow.locationId,
@@ -464,18 +529,21 @@ export function DispatchPage({ handoverId, onCancel }: DispatchPageProps) {
         }
       }
       if (curItemId !== live.current.itemId) commitItem(curItemId);
-      if (acc.length !== baseRows.length) commitRows(acc);
+      if (changed) commitRows(acc);
       if (touched.length > 0) highlightKeys(touched);
       setMissing([...missingNow]);
-      const total = wanted.length;
+      const total = entries.length;
+      const rejectedLines = pairSplit?.rejected.length ?? 0;
       const summary =
         total === 1 && last
           ? last
           : {
               tone: (stats.skipped > 0 ? 'rejected' : 'added') as ScanLine['tone'],
               text: `${stats.added + stats.fresh} dipilih${stats.fresh > 0 ? ` (${stats.fresh} baru)` : ''}${
-                stats.duplicate > 0 ? `, ${stats.duplicate} sudah ada` : ''
-              }${stats.skipped > 0 ? `, ${stats.skipped} ditahan` : ''}`,
+                stats.filled > 0 ? `, ${stats.filled} dilengkapi` : ''
+              }${stats.duplicate > 0 ? `, ${stats.duplicate} sudah ada` : ''}${
+                stats.skipped > 0 ? `, ${stats.skipped} ditahan` : ''
+              }${rejectedLines > 0 ? `, ${rejectedLines} baris tidak sah` : ''}`,
             };
       setLine(summary);
       ring(summary.tone);
@@ -494,7 +562,7 @@ export function DispatchPage({ handoverId, onCancel }: DispatchPageProps) {
     [processScans, unlock],
   );
   const isKnown = useCallback(
-    (serial: string) => live.current.rows.some((row) => row.serial === serial),
+    (serial: string) => live.current.rows.some((row) => rowNumbers(row).includes(serial)),
     [],
   );
 
@@ -568,10 +636,18 @@ export function DispatchPage({ handoverId, onCancel }: DispatchPageProps) {
             const allSkipped = mergeSkipped(live.current.skipped, output.skippedTotal ?? []);
             const skippedSerials = new Set(allSkipped.map((entry) => entry.serial));
             // Clipboard hanya berisi SN yang BERHASIL masuk.
-            const okSerials =
-              output.serials ??
-              rowsAtStart.map((row) => row.serial).filter((serial) => !skippedSerials.has(serial));
-            const text = clipboardText(okSerials);
+            const okSerials: { serial: string; serial2?: string }[] = output.serials
+              ? output.serials.map((serial, index) => ({
+                  serial,
+                  serial2: output.serials2?.[index] ?? '',
+                }))
+              : rowsAtStart
+                  .filter((row) => !skippedSerials.has(row.serial))
+                  .map((row) => ({
+                    serial: row.serial,
+                    ...(row.serial2 ? { serial2: row.serial2 } : {}),
+                  }));
+            const text = clipboardRows(okSerials);
             resolveText(text);
             const ok = await copied;
             live.current.submission = undefined;
@@ -750,7 +826,7 @@ export function DispatchPage({ handoverId, onCancel }: DispatchPageProps) {
         title="Catat Serial WH"
         onCancel={onCancel}
         submitLabel={`Simpan (${selectedCount})`}
-        submitDisabled={selectedCount === 0 || frozen}
+        submitDisabled={selectedCount === 0 || frozen || incompleteCount > 0}
         {...(phone && selectedCount > 0
           ? {
               selectionBar: (
@@ -770,7 +846,7 @@ export function DispatchPage({ handoverId, onCancel }: DispatchPageProps) {
           className="space-y-4"
           onSubmit={(event) => {
             event.preventDefault();
-            if (selectedCount > 0 && !frozen) setConfirmOpen(true);
+            if (selectedCount > 0 && !frozen && incompleteCount === 0) setConfirmOpen(true);
           }}
         >
           <DispatchHeader
@@ -827,6 +903,15 @@ export function DispatchPage({ handoverId, onCancel }: DispatchPageProps) {
                     Batalkan kiriman
                   </Button>
                 </span>
+              </AlertDescription>
+            </Alert>
+          ) : null}
+
+          {incompleteCount > 0 && !frozen ? (
+            <Alert color="warning">
+              <AlertDescription>
+                {incompleteCount} unit belum punya serial ke-2. Scan nomor ke-2 atau keluarkan
+                barisnya sebelum menyimpan.
               </AlertDescription>
             </Alert>
           ) : null}

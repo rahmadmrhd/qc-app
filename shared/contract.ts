@@ -1578,6 +1578,8 @@ export interface WarehouseItemOptionDto {
   proofMin: number;
   /** Pcs per kardus dari master Item (0 = belum diisi). */
   boxSize: number;
+  /** Nomor per unit (`items.serial_count`): 2 = item berpasangan; tiada = 1. */
+  serialCount?: 1 | 2;
 }
 export interface ListWarehouseItemOptionsInput {
   query?: string;
@@ -1612,6 +1614,8 @@ export interface WarehouseDispatchRefDto {
 export interface WarehouseSerialDto {
   id: string;
   serial: string;
+  /** Nomor ke-2 unit berpasangan; tiada pada unit bernomor satu. */
+  serial2?: string;
   itemId: string;
   itemLabel: string;
   buId: string;
@@ -1718,9 +1722,20 @@ export interface WarehouseSubmitHeader {
   /** Checklist stiker dari dialog konfirmasi; tiada = perilaku bawaan (stiker bawaan untuk serial baru saja). */
   stickers?: SerialStickerPick[];
 }
+/**
+ * Satu baris = satu UNIT. `serial2` (opsional) = nomor ke-2 unit berpasangan: wajib pada unit BARU dari item pair
+ * (`items.serial_count` 2), ditolak bila item bernomor satu; pada unit yang sudah ada diabaikan (nomor dari server).
+ */
 export type WarehouseSubmitRow =
-  | { kind: 'existing'; serialId: string; serial: string }
-  | { kind: 'new'; clientId: string; serial: string; locationId: string; testDate: string };
+  | { kind: 'existing'; serialId: string; serial: string; serial2?: string }
+  | {
+      kind: 'new';
+      clientId: string;
+      serial: string;
+      serial2?: string;
+      locationId: string;
+      testDate: string;
+    };
 export interface ReadyStockSerialDto {
   id: string;
   serial: string;
@@ -1791,6 +1806,8 @@ export interface WarehouseSubmitOutput {
   skipped: WarehouseSkippedRowDto[];
   /** Hanya bila `status` = `done`: SN yang BERHASIL masuk, urut `seq`, untuk clipboard. */
   serials?: string[];
+  /** Sejajar dengan `serials` (nomor ke-2 tiap unit, `''` bila bernomor satu); hanya bila ada unit berpasangan. */
+  serials2?: string[];
   /** Hanya bila `status` = `done`: gabungan baris dilewati dari semua potongan pengeluaran. */
   skippedTotal?: WarehouseSkippedRowDto[];
 }
@@ -1969,6 +1986,8 @@ export interface WarehouseDispatchSerialDto {
   seq: number;
   serialId: string;
   serial: string;
+  /** Nomor ke-2 unit berpasangan; tiada pada unit bernomor satu. */
+  serial2?: string;
   createdNew: boolean;
   deleted: boolean;
 }

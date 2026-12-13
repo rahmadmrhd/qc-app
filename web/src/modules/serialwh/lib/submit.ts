@@ -91,6 +91,19 @@ export function serialFromMessage(
 }
 
 /**
+ * SN baris yang ditolak: galat bidang `rows.<n>` menunjuk baris potongan lewat nomor urutnya (bukan pencocokan teks
+ * nomor, yang meleset pada unit berpasangan); selain itu cari nomor yang tertulis di pesan.
+ */
+function serialOfFailure(error: ApiError, rows: readonly WarehouseSubmitRow[]): string | null {
+  for (const field of Object.keys(error.fields ?? {})) {
+    const match = /^rows\.(\d+)$/.exec(field);
+    const row = match ? rows[Number(match[1])] : undefined;
+    if (row) return row.serial;
+  }
+  return serialFromMessage(error.message, rows);
+}
+
+/**
  * Mengirim potongan `sentChunks..chunkCount-1` berurutan, satu per waktu. Kiriman ulang potongan yang sama aman
  * (idempoten per `clientId` + nomor potongan), jadi percobaan ulang dimulai dari `sentChunks`.
  */
@@ -121,7 +134,7 @@ export async function runSubmission(options: RunSubmissionOptions): Promise<Subm
         chunkIndex: index,
         error,
         message: error.message,
-        serial: serialFromMessage(error.message, input.rows),
+        serial: serialOfFailure(error, input.rows),
       };
     }
     sent = index + 1;
