@@ -517,3 +517,24 @@ test('P6: dialog Ubah baris layar penuh di ponsel; lebar desktop tetap', async (
   );
   expect(dialog.className).toContain('sm:max-w-lg');
 });
+
+test('unit berpasangan: field Serial ke-2 tampil dan diterapkan; kedua nomor sama ditolak', async () => {
+  const commit = vi.fn(() => null);
+  const { onApply } = renderDialog(
+    makeRow('AAA111', { serialCount: 2, serial2: '' } as Partial<StagingRow>),
+    commit,
+  );
+  const { dialog, apply } = await ready();
+  const second = within(dialog).getByLabelText('Serial ke-2');
+  await userEvent.type(second, 'aaa111');
+  await userEvent.click(apply);
+  expect(
+    await within(dialog).findByText('Kedua serial dalam satu unit tidak boleh sama'),
+  ).toBeInTheDocument();
+  expect(onApply).not.toHaveBeenCalled();
+  await userEvent.clear(second);
+  await userEvent.type(second, 'bbb222');
+  await userEvent.click(apply);
+  expect(commit).toHaveBeenCalledWith('AAA111', 'BBB222');
+  expect(onApply).toHaveBeenCalledWith(expect.objectContaining({ serial2: 'BBB222' }));
+});

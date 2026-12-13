@@ -85,6 +85,7 @@ function BulkEditBody({
       patch.itemId = item.itemId;
       patch.itemLabel = item.itemLabel;
       patch.proofMin = item.proofMin;
+      patch.serialCount = item.serialCount ?? 1;
     }
     if (item.buId !== '') {
       patch.buId = item.buId;

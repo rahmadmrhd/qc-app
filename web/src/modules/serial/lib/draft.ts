@@ -165,7 +165,7 @@ export type BulkPatch = Partial<
 >;
 
 /** Semua nomor (slot 1 dan 2, ternormalisasi) yang sudah ada di tabel. */
-function allNumbers(rows: readonly StagingRow[]): Set<string> {
+export function allNumbers(rows: readonly StagingRow[]): Set<string> {
   const numbers = new Set<string>();
   for (const row of rows) {
     for (const number of serialsOf(row)) numbers.add(normalizeSerial(number));
@@ -223,6 +223,31 @@ export function addSerials(
     added++;
   }
   return { rows: next, report: { added, duplicates, rejected: split.rejected, truncated } };
+}
+
+/**
+ * Baris dan slot yang diisi scan tunggal berikutnya pada item pair `itemId` menurut mode (sama dengan yang dipakai
+ * `addSerialsPair`); `null` = tak ada slot kosong yang berlaku (baris baru ditambahkan, atau fase kolom berganti).
+ * Hanya baris pair biasa (bukan Cek ulang) dengan item yang sama yang menjadi sasaran.
+ */
+export function pairSlotTarget(
+  rows: readonly StagingRow[],
+  itemId: string,
+  mode: SerialPairMode,
+  columnPhase: 1 | 2,
+): { index: number; slot: 1 | 2 } | null {
+  const targets = rows
+    .map((row, index) => ({ row, index }))
+    .filter(
+      ({ row }) => row.serialCount === 2 && row.existing === undefined && row.itemId === itemId,
+    );
+  const slot = nextPairSlot(
+    targets.map(({ row }) => ({ serial: row.serial, serial2: row.serial2 ?? '' })),
+    mode,
+    columnPhase,
+  );
+  const target = slot === null ? undefined : targets[slot.row];
+  return slot === null || !target ? null : { index: target.index, slot: slot.slot };
 }
 
 const TWO_COLUMNS_WARNING =
@@ -322,29 +347,20 @@ export function addSerialsPair(
       continue;
     }
     // Satu sel: isi slot kosong berikutnya. Hanya baris pair biasa (bukan Cek ulang) yang menjadi sasaran.
-    const targets = next
-      .map((row, index) => ({ row, index }))
-      .filter(({ row }) => row.serialCount === 2 && row.existing === undefined);
-    const slot = nextPairSlot(
-      targets.map(({ row }) => ({ serial: row.serial, serial2: row.serial2 ?? '' })),
-      mode,
-      columnPhase,
-    );
-    if (slot === null && mode === 'columns' && columnPhase === 2) {
+    const target = pairSlotTarget(next, defaults.itemId, mode, columnPhase);
+    if (target === null && mode === 'columns' && columnPhase === 2) {
       rejected.push(`${unit.serial} (${NO_SLOT_MESSAGE})`);
       continue;
     }
-    if (slot !== null) {
-      const target = targets[slot.row];
-      if (target) {
-        known.add(unit.serial);
-        next[target.index] = {
-          ...target.row,
-          ...(slot.slot === 1 ? { serial: unit.serial } : { serial2: unit.serial }),
-        };
-        added++;
-        continue;
-      }
+    if (target !== null) {
+      const current = next[target.index] as StagingRow;
+      known.add(unit.serial);
+      next[target.index] = {
+        ...current,
+        ...(target.slot === 1 ? { serial: unit.serial } : { serial2: unit.serial }),
+      };
+      added++;
+      continue;
     }
     if (next.length >= SERIAL_LIMITS.tableRows) {
       truncated = true;
@@ -390,6 +406,7 @@ export function applyBulk(
     itemId: _item,
     itemLabel: _label,
     proofMin: _proof,
+    serialCount: _count,
     sample: _sample,
     ...recheckPatch
   } = patch;

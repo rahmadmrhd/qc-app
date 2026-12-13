@@ -12,9 +12,11 @@ import type { UploadEntry } from '@/components/file-dialog/use-background-upload
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
-import { existingBuProblem, existingProblem, type StagingRow } from '../lib/draft';
+import { existingBuProblem, existingProblem, isIncomplete, type StagingRow } from '../lib/draft';
+import { serialLabel } from '../lib/labels';
 import { noteSummary } from '../lib/note-summary';
 import type { StampPreviewInput } from '../lib/stamp-preview';
+import { PairSerialField, type PairSerialValue } from './pair-serial-field';
 import { type ProofFieldUploads, ProofPhotoField } from './proof-photo-field';
 
 export interface StagingTableProps {
@@ -27,6 +29,10 @@ export interface StagingTableProps {
   onEdit: (clientId: string, patch: Partial<StagingRow>) => void;
   /** Serial baru (bentuk ternormalisasi); mengembalikan pesan galat bila ditolak (mis. ganda di tabel). */
   onCommitSerial: (clientId: string, serial: string) => string | null;
+  /** Dua nomor sebuah unit berpasangan (ternormalisasi); pesan galat bila ditolak (mis. ganda di tabel). */
+  onCommitPair?: (clientId: string, next: PairSerialValue) => string | null;
+  /** Slot yang berikutnya diisi scan: baris dan nomor slot (hanya untuk menyorot field). */
+  activeSlot?: { clientId: string; slot: 1 | 2 } | null;
   onOpenDetail: (clientId: string) => void;
   onRemove: (clientId: string) => void;
   /** Penyimpanan berjalan: seluruh sel dikunci agar suntingan tidak hilang saat baris dihapus oleh hasil `created`. */
@@ -61,6 +67,10 @@ export function rowStatus(row: StagingRow): { tone: 'error' | 'warn' | 'ok'; tex
     return { tone: 'error', text: row.message || 'Gagal disimpan' };
   }
   if (row.itemId === '') return { tone: 'warn', text: 'Item belum dipilih' };
+  if (isIncomplete(row)) return { tone: 'warn', text: 'SN ke-2 belum diisi' };
+  if ((row.serial2 ?? '') !== '' && row.serialCount !== 2) {
+    return { tone: 'error', text: 'Item ini bernomor satu: kosongkan SN 2 atau ganti item' };
+  }
   const buProblem = existingBuProblem(row);
   if (buProblem !== null) return { tone: 'error', text: buProblem };
   if (row.buId === '') return { tone: 'warn', text: 'Business Unit belum dipilih' };
@@ -229,6 +239,8 @@ const RowView = memo(function RowView({
   checkboxProps,
   onEdit,
   onCommitSerial,
+  onCommitPair,
+  activeSlot,
   onOpenDetail,
   onRemove,
   disabled,
@@ -255,19 +267,20 @@ const RowView = memo(function RowView({
     [uploads, clientId, onUploadFiles, onRetryUpload, onCancelUpload],
   );
   // Data cap dari kolom baris (primitif, jadi baris `memo` lain tak ikut dirender ulang).
+  const stampSerial = serialLabel(row);
   const stamp = useMemo<StampPreviewInput | undefined>(
     () =>
       actorName === ''
         ? undefined
         : {
-            serial: row.serial,
+            serial: stampSerial,
             itemLabel: row.itemLabel,
             buLabel: row.buLabel,
             locationLabel: row.locationLabel,
             actorName,
             actorTeam: 'QC',
           },
-    [row.serial, row.itemLabel, row.buLabel, row.locationLabel, actorName],
+    [stampSerial, row.itemLabel, row.buLabel, row.locationLabel, actorName],
   );
   return (
     <tr
@@ -323,13 +336,24 @@ const RowView = memo(function RowView({
       </td>
       <td className="px-2 py-1.5 text-xs text-muted-foreground tabular-nums">{index + 1}</td>
       <td className="px-2 py-1">
-        <SerialCell
-          clientId={row.clientId}
-          serial={row.serial}
-          onCommitSerial={onCommitSerial}
-          disabled={disabled}
-          locked={row.source === 'countrylock'}
-        />
+        {row.serialCount === 2 && row.existing === undefined && onCommitPair ? (
+          <PairSerialField
+            serial={row.serial}
+            serial2={row.serial2 ?? ''}
+            label={`baris ${index + 1}`}
+            disabled={disabled}
+            {...(activeSlot ? { activeSlot: activeSlot.slot } : {})}
+            onChange={(next) => onCommitPair(row.clientId, next)}
+          />
+        ) : (
+          <SerialCell
+            clientId={row.clientId}
+            serial={row.serial}
+            onCommitSerial={onCommitSerial}
+            disabled={disabled}
+            locked={row.source === 'countrylock'}
+          />
+        )}
       </td>
       <td className="max-w-44 px-2 py-1.5 text-sm">
         <span className="block truncate" title={row.itemLabel}>
@@ -399,6 +423,8 @@ export function StagingTable({
   onSelectMany,
   onEdit,
   onCommitSerial,
+  onCommitPair,
+  activeSlot,
   onOpenDetail,
   onRemove,
   disabled = false,
@@ -480,6 +506,8 @@ export function StagingTable({
               checkboxProps={checkboxProps}
               onEdit={onEdit}
               onCommitSerial={onCommitSerial}
+              {...(onCommitPair ? { onCommitPair } : {})}
+              activeSlot={activeSlot?.clientId === row.clientId ? activeSlot : null}
               onOpenDetail={onOpenDetail}
               onRemove={onRemove}
               disabled={disabled}

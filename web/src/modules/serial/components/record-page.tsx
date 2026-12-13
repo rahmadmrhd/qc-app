@@ -4,6 +4,7 @@ import {
   proofMinimumOf,
   SERIAL_LIMITS,
   SERIAL_PROOF_LIMITS,
+  serialsOf,
 } from '@shared/serials';
 import { useQueryClient } from '@tanstack/react-query';
 import { Camera } from 'lucide-react';
@@ -13,6 +14,7 @@ import type { OwnerUploads } from '@/components/file-dialog/use-background-uploa
 import { FormPage } from '@/components/page/form-page';
 import { SelectModeProvider, useSelectMode } from '@/components/page/select-mode';
 import { StickyActionBar } from '@/components/page/sticky-action-bar';
+import { Select } from '@/components/select';
 import { BusyLabel } from '@/components/spinner';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -25,7 +27,8 @@ import { newUuid } from '@/lib/uuid';
 import { useMe } from '@/modules/auth/use-me';
 import { useOptionalActiveLocations } from '@/modules/location/active-locations-context';
 import {
-  addSerials,
+  addSerialsPair,
+  allNumbers,
   applyBulk,
   applyLookupCounted,
   applyResults,
@@ -33,9 +36,11 @@ import {
   type Defaults,
   type DraftControl,
   fromQcsnRows,
+  incompleteCount,
   isExistingBlocked,
   lookupKeyOf,
   missingDefaults,
+  pairSlotTarget,
   proofIdsOf,
   removeRows,
   rowsToLookup,
@@ -47,6 +52,7 @@ import { clearDraft, loadDraft, resumeDraftWrites, saveDraft } from '../lib/draf
 import { isReferenceError, type VerifyDeps, verifyImported } from '../lib/import-verify';
 import { hasProofPhotos } from '../lib/leave-guard';
 import { lockedLocationOf, todayWib, toLocationOptions } from '../lib/locations';
+import { usePairMode } from '../lib/pair-mode';
 import { applyProofMins, fetchProofMins, uniqueItemIds } from '../lib/proof-refresh';
 import type { QcsnImport } from '../lib/qcsn';
 import { findRescanWarnings, type RescanWarning } from '../lib/rescan';
@@ -173,7 +179,9 @@ const DEFAULT_FIELD_ID: Record<string, string> = {
 };
 
 /** Pesan ringkas untuk satu penambahan (tempel, ketik, atau pindai). */
-function describeAdd(report: ReturnType<typeof addSerials>['report']): {
+function describeAdd(
+  report: Omit<ReturnType<typeof addSerialsPair>['report'], 'warnings'> & { warnings?: string[] },
+): {
   feedback: ScanFeedback;
   notice: Notice;
   /** Murni sukses (ada yang ditambahkan, tanpa duplikat, ditolak, atau batas): cukup toast singkat, bukan kotak inline. */
@@ -186,8 +194,10 @@ function describeAdd(report: ReturnType<typeof addSerials>['report']): {
     parts.push(`${report.rejected.length} ditolak (${report.rejected.slice(0, 3).join(', ')})`);
   }
   if (report.truncated) parts.push(`batas ${SERIAL_LIMITS.tableRows} baris draft tercapai`);
+  const warnings = report.warnings ?? [];
+  parts.push(...warnings);
   // Tambahan sebagian (ada yang ditolak atau terpotong) tidak berbunyi nada sukses.
-  const partial = report.rejected.length > 0 || report.truncated;
+  const partial = report.rejected.length > 0 || report.truncated || warnings.length > 0;
   const feedback: ScanFeedback = partial
     ? 'rejected'
     : report.added > 0
@@ -325,15 +335,15 @@ function RecordPageInner({
           if (!present.has(key)) lookedUpRef.current.delete(key);
         }
         const pendingRows = all
-          ? rowsRef.current.filter((row) => normalizeSerial(row.serial) !== '')
+          ? rowsRef.current.filter((row) => serialsOf(row).length > 0)
           : rowsToLookup(rowsRef.current, lookedUpRef.current);
-        const pending = [...new Set(pendingRows.map((row) => normalizeSerial(row.serial)))];
+        const pending = [...new Set(pendingRows.flatMap((row) => serialsOf(row)))];
         for (let at = 0; at < pending.length; at += SERIAL_LIMITS.batchRows) {
           const chunk = new Set(pending.slice(at, at + SERIAL_LIMITS.batchRows));
           try {
             const data = await queryClient.fetchQuery(serialLookupManyQueryOptions([...chunk]));
             for (const row of pendingRows) {
-              if (chunk.has(normalizeSerial(row.serial))) {
+              if (serialsOf(row).some((number) => chunk.has(number))) {
                 lookedUpRef.current.add(lookupKeyOf(row));
               }
             }
@@ -392,6 +402,7 @@ function RecordPageInner({
   }, [findItemLookups, setAllRows]);
 
   const [item, setItem] = useState<ItemBuValue>(EMPTY_ITEM_BU);
+  const pair = usePairMode(ownerKey);
   const [pickedLocation, setLocation] = useState({ id: '', label: '' });
   // Lokasi Default terkunci (terisi otomatis, tak dapat diubah di sini) bila lokasi aktif di header tepat satu atau hanya
   // ada satu pilihan lokasi (spek Catat wajib foto, butir N.2); mengganti lokasi = mengganti pilihan di header.
@@ -486,6 +497,7 @@ function RecordPageInner({
     buId: item.buId,
     buLabel: item.buLabel,
     proofMin: item.proofMin,
+    ...(item.serialCount === 2 ? { serialCount: 2 as const } : {}),
     testDate,
     locationId: location.id,
     locationLabel: location.label,
@@ -502,10 +514,7 @@ function RecordPageInner({
   });
 
   // Serial yang sudah ada di draft (bentuk ternormalisasi): pemindai kamera tidak menambahkannya ke tabel hasilnya.
-  const knownSerials = useMemo(
-    () => new Set(rows.map((row) => normalizeSerial(row.serial))),
-    [rows],
-  );
+  const knownSerials = useMemo(() => allNumbers(rows), [rows]);
   const isKnownSerial = useCallback((serial: string) => knownSerials.has(serial), [knownSerials]);
 
   // Sisa baris draft yang masih boleh ditambah (dibaca tiap bacaan kamera): tabel hasil scan menolak yang melebihinya.
@@ -585,10 +594,13 @@ function RecordPageInner({
   /** Menambah satu baris item wajib foto beserta fotonya; bila tak muat (batas draft/duplikat), foto dibuang. */
   function addStrictRow(result: StrictScanResult) {
     // clientId baris = kunci pemilik unggahan dialog: unggahan yang masih berjalan lanjut ke baris ini.
-    const { rows: next, report } = addSerials(
+    const { rows: next, report } = addSerialsPair(
       rowsRef.current,
       result.serial,
       defaults(),
+      item.serialCount ?? 1,
+      pair.mode,
+      pair.columnPhase,
       () => result.clientId,
       nowIso,
     );
@@ -607,10 +619,13 @@ function RecordPageInner({
   addStrictRowRef.current = addStrictRow;
 
   function addText(text: string): ScanFeedback {
-    const { rows: next, report } = addSerials(
+    const { rows: next, report } = addSerialsPair(
       rowsRef.current,
       text,
       defaults(),
+      item.serialCount ?? 1,
+      pair.mode,
+      pair.columnPhase,
       newClientId,
       nowIso,
     );
@@ -653,15 +668,37 @@ function RecordPageInner({
     [patchRow],
   );
   const commitSerial = useCallback(
-    (clientId: string, serial: string): string | null => {
-      if (rowsRef.current.some((row) => row.clientId !== clientId && row.serial === serial)) {
+    (clientId: string, serial: string, serial2?: string): string | null => {
+      const taken = (number: string) =>
+        rowsRef.current.some((row) => row.clientId !== clientId && serialsOf(row).includes(number));
+      if (taken(serial) || (serial2 !== undefined && serial2 !== '' && taken(serial2))) {
         return 'Serial sudah ada di tabel';
       }
       // Serial diganti: penanda Cek ulang milik serial lama dibuang; serial baru ditanyakan ulang ke server.
       patchRow(clientId, (row) => {
         const { existing: _old, ...rest } = clearOutcome(row);
         // Bukan lagi Cek ulang: stiker kembali ke bawaan (semua yang berlaku), seperti baris biasa.
-        return { ...rest, serial, ...(row.existing ? { stickers: null } : {}) };
+        return {
+          ...rest,
+          serial,
+          ...(serial2 !== undefined ? { serial2 } : {}),
+          ...(row.existing ? { stickers: null } : {}),
+        };
+      });
+      return null;
+    },
+    [patchRow],
+  );
+  // Dua nomor unit berpasangan diubah di tabel: slot yang tak berubah tak diperiksa terhadap dirinya sendiri.
+  const commitPair = useCallback(
+    (clientId: string, next: { serial: string; serial2: string }): string | null => {
+      const taken = (number: string) =>
+        number !== '' &&
+        rowsRef.current.some((row) => row.clientId !== clientId && serialsOf(row).includes(number));
+      if (taken(next.serial) || taken(next.serial2)) return 'Serial sudah ada di tabel';
+      patchRow(clientId, (row) => {
+        const { existing: _old, ...rest } = clearOutcome(row);
+        return { ...rest, serial: next.serial, serial2: next.serial2 };
       });
       return null;
     },
@@ -706,6 +743,10 @@ function RecordPageInner({
       return {
         ...rest,
         serial: result.serial,
+        ...(result.serial2 !== undefined ? { serial2: result.serial2 } : {}),
+        ...(result.item.itemId !== row.itemId && row.existing === undefined
+          ? { serialCount: result.item.serialCount === 2 ? (2 as const) : (1 as const) }
+          : {}),
         itemId: result.item.itemId,
         itemLabel: result.item.itemLabel,
         buId: result.item.buId,
@@ -975,7 +1016,8 @@ function RecordPageInner({
         row.locationId === '' ||
         !isIsoDate(row.testDate) ||
         (row.proofMin ?? 0) > row.proofPhotos.length ||
-        isExistingBlocked(row),
+        isExistingBlocked(row) ||
+        (row.existing === undefined && row.serialCount === 2 && (row.serial2 ?? '') === ''),
     );
     if (blocked.length > 0) {
       setNotice({
@@ -1123,6 +1165,14 @@ function RecordPageInner({
     `Simpan ${rows.length} serial`
   );
   const blockedCount = rows.filter((row) => rowStatus(row).tone !== 'ok').length;
+  // Unit berpasangan yang SN ke-2-nya belum diisi menahan Simpan (server menolak unit tak lengkap).
+  const incompletePairs = incompleteCount(rows);
+  // Slot yang berikutnya diisi scan (hanya item pair terpilih): disorot di tabel dan ditulis di petunjuk.
+  const pairTarget =
+    item.serialCount === 2 ? pairSlotTarget(rows, item.itemId, pair.mode, pair.columnPhase) : null;
+  const activeSlot = pairTarget
+    ? { clientId: rows[pairTarget.index]?.clientId ?? '', slot: pairTarget.slot }
+    : null;
 
   const uploadsNote = uploadsBlocked ? (
     <p role="status" className="text-xs text-muted-foreground">
@@ -1235,6 +1285,42 @@ function RecordPageInner({
             Isi Default dulu: {missing.join(', ')}.
           </p>
         ) : null}
+        {item.serialCount === 2 ? (
+          <div className="mt-2 flex flex-wrap items-end gap-3" data-slot="pair-mode">
+            <div className="w-56">
+              <Select
+                id="pair-mode"
+                label="Cara scan serial pair"
+                value={pair.mode}
+                options={[
+                  { value: 'pairwise', label: 'Berpasangan (SN 1, SN 2, ...)' },
+                  { value: 'columns', label: 'Per kolom (semua SN 1, lalu SN 2)' },
+                ]}
+                onValueChange={(next) => pair.setMode(next === 'columns' ? 'columns' : 'pairwise')}
+              />
+            </div>
+            {pair.mode === 'columns' ? (
+              <Button
+                type="button"
+                variant="outline"
+                color="primary"
+                size="sm"
+                disabled={pair.columnPhase === 2}
+                onClick={pair.startColumn2}
+              >
+                {pair.columnPhase === 2 ? 'Mengisi kolom SN 2' : 'Mulai kolom SN 2'}
+              </Button>
+            ) : null}
+            <p role="status" className="pb-2 text-xs text-muted-foreground">
+              {pairTarget
+                ? `Berikutnya: baris ${pairTarget.index + 1}, SN ${pairTarget.slot}`
+                : pair.mode === 'columns' && pair.columnPhase === 2
+                  ? 'Semua SN 2 sudah terisi'
+                  : 'Berikutnya: baris baru, SN 1'}
+              {incompletePairs > 0 ? ` · ${incompletePairs} unit belum lengkap` : ''}
+            </p>
+          </div>
+        ) : null}
       </div>
 
       {saveProgress ? (
@@ -1326,6 +1412,8 @@ function RecordPageInner({
             onSelectMany={selectMany}
             onEdit={edit}
             onCommitSerial={commitSerial}
+            onCommitPair={commitPair}
+            activeSlot={activeSlot}
             onOpenDetail={openDetail}
             onRemove={removeOne}
             actorName={me.name}
@@ -1371,7 +1459,9 @@ function RecordPageInner({
         <div className="flex flex-wrap items-center gap-3" data-tour="serial-save">
           <Button
             type="button"
-            disabled={saving || importing || rows.length === 0 || uploadsBlocked}
+            disabled={
+              saving || importing || rows.length === 0 || uploadsBlocked || incompletePairs > 0
+            }
             onClick={() => void handleSave()}
           >
             {saveLabel}
@@ -1410,7 +1500,13 @@ function RecordPageInner({
                 <Button
                   type="button"
                   className="flex-1"
-                  disabled={saving || importing || rows.length === 0 || uploadsBlocked}
+                  disabled={
+                    saving ||
+                    importing ||
+                    rows.length === 0 ||
+                    uploadsBlocked ||
+                    incompletePairs > 0
+                  }
                   onClick={() => void handleSave()}
                 >
                   {saveLabel}
@@ -1444,7 +1540,7 @@ function RecordPageInner({
           row={detailRow}
           actorName={me.name}
           proof={proofSession}
-          commitSerial={(serial) => commitSerial(detailRow.clientId, serial)}
+          commitSerial={(serial, serial2) => commitSerial(detailRow.clientId, serial, serial2)}
           onClose={() => setDetailId(null)}
           onApply={applyDetail}
         />
@@ -1508,7 +1604,7 @@ function RecordPageInner({
       submitting={saving}
       submitLabel={hasFailed ? 'Coba lagi' : `Simpan ${rows.length} serial`}
       busyText="Menyimpan…"
-      submitDisabled={importing || rows.length === 0 || uploadsBlocked}
+      submitDisabled={importing || rows.length === 0 || uploadsBlocked || incompletePairs > 0}
       saveTour="serial-save"
       extra={desktop ? undefined : mobileExtra}
       hideMobileBar={selectedCount > 0 || selectMode !== null}

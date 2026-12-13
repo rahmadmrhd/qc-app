@@ -142,3 +142,20 @@ test('lookup lewat nomor ke-2 menandai baris sebagai Cek ulang unit itu', () => 
   expect(out[0]?.existing?.id).toBe('u1');
   expect(incompleteCount(out, 2)).toBe(0);
 });
+
+test('scan tunggal hanya mengisi slot baris dengan item yang sama', () => {
+  const other = addSerialsPair(
+    [],
+    'X1',
+    { ...defaults, itemId: 'i-lain', itemLabel: 'Pair Lain' },
+    2,
+    'pairwise',
+    1,
+    counter(),
+    now,
+  ).rows;
+  const out = addSerialsPair(other, 'Y1', defaults, 2, 'pairwise', 1, counter(), now);
+  expect(out.rows).toHaveLength(2);
+  expect(out.rows[0]?.serial2).toBeUndefined();
+  expect(out.rows[1]?.itemId).toBe('i1');
+});
