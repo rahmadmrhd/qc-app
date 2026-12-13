@@ -6,7 +6,17 @@ import {
   type FakeRouterRest,
   startFakeRouterRest,
 } from '../../../test-support/fake-router-rest';
-import { probeRouter } from './rest-client';
+import {
+  addBridgePort,
+  clearArp,
+  listBridgeHosts,
+  listBridgePorts,
+  listInterfaces,
+  PATH_ARP,
+  PATH_BRIDGE_PORTS,
+  probeRouter,
+  removeBridgePort,
+} from './rest-client';
 
 const HOST = '127.0.0.1';
 /** Sandi acak panjang: tak boleh muncul di hasil apa pun. */
@@ -345,5 +355,155 @@ describe('probeRouter: fetchImpl dan keamanan', () => {
     expect(response.status).toBe(302);
     expect(response.type).not.toBe('opaqueredirect');
     await response.body?.cancel();
+  });
+});
+
+// --- Fase 6 (rotasi interface Mode Tunggal): klien REST TULIS untuk interface dan bridge-port ---
+
+function opts(server: { port: number }, extra: { password?: string } = {}) {
+  return {
+    host: HOST,
+    port: server.port,
+    username: 'admin',
+    password: extra.password ?? '',
+  };
+}
+
+describe('listInterfaces', () => {
+  test('mengembalikan daftar dari /rest/interface, bridge selalu null (RouterOS tak tahu keanggotaan bridge di koleksi ini)', async () => {
+    const server = await start(
+      {},
+      { interfaces: [{ name: 'ether5', running: true, 'mac-address': '00:11:22:33:44:55', type: 'ether' }] },
+    );
+    const result = await listInterfaces(opts(server));
+    expect(result).toEqual({
+      ok: true,
+      interfaces: [{ name: 'ether5', running: true, mac: '00:11:22:33:44:55', type: 'ether', bridge: null }],
+    });
+  });
+
+  test('badan bukan array -> bad-response', async () => {
+    const server = await start({ '/rest/interface': 'html' });
+    const result = await listInterfaces(opts(server));
+    expect(result).toEqual({ ok: false, outcome: 'bad-response' });
+  });
+});
+
+describe('listBridgePorts', () => {
+  test('mengembalikan daftar dari /rest/interface/bridge/port', async () => {
+    const server = await start({}, { bridgePorts: [{ '.id': '*1', bridge: 'BridgeAll', interface: 'ether2' }] });
+    const result = await listBridgePorts(opts(server));
+    expect(result).toEqual({ ok: true, ports: [{ id: '*1', bridge: 'BridgeAll', interface: 'ether2' }] });
+  });
+
+  test('entri dengan .id tak sah dilewati (gagal tertutup per-entri)', async () => {
+    const server = await start(
+      {},
+      {
+        bridgePorts: [
+          { '.id': 'tidak-sah', bridge: 'BridgeAll', interface: 'ether2' },
+          { '.id': '*2', bridge: 'BridgeAll', interface: 'ether3' },
+        ],
+      },
+    );
+    const result = await listBridgePorts(opts(server));
+    expect(result).toEqual({ ok: true, ports: [{ id: '*2', bridge: 'BridgeAll', interface: 'ether3' }] });
+  });
+});
+
+describe('addBridgePort', () => {
+  test('PUT ke /rest/interface/bridge/port', async () => {
+    const server = await start();
+    const result = await addBridgePort(opts(server), { bridge: 'BridgeAll', interface: 'ether3' });
+    expect(result).toEqual({ ok: true });
+    expect(server.requests.at(-1)).toMatchObject({
+      method: 'PUT',
+      path: PATH_BRIDGE_PORTS,
+      body: { bridge: 'BridgeAll', interface: 'ether3' },
+    });
+  });
+
+  test('menolak nama interface tak aman tanpa mengirim permintaan', async () => {
+    const server = await start();
+    const result = await addBridgePort(opts(server), { bridge: 'BridgeAll', interface: 'ether3; DROP' });
+    expect(result).toEqual({ ok: false, outcome: 'bad-response' });
+    expect(server.requests).toEqual([]);
+  });
+
+  test('menolak nama bridge tak aman tanpa mengirim permintaan', async () => {
+    const server = await start();
+    const result = await addBridgePort(opts(server), { bridge: 'Bridge All; DROP', interface: 'ether3' });
+    expect(result).toEqual({ ok: false, outcome: 'bad-response' });
+    expect(server.requests).toEqual([]);
+  });
+});
+
+describe('removeBridgePort', () => {
+  test('DELETE ke /rest/interface/bridge/port/<id>', async () => {
+    const server = await start({}, { bridgePorts: [{ '.id': '*1', bridge: 'BridgeAll', interface: 'ether2' }] });
+    const result = await removeBridgePort(opts(server), '*1');
+    expect(result).toEqual({ ok: true });
+    expect(server.requests.at(-1)).toMatchObject({ method: 'DELETE', path: `${PATH_BRIDGE_PORTS}/*1` });
+  });
+
+  test('menolak id tak sah tanpa mengirim permintaan', async () => {
+    const server = await start();
+    const result = await removeBridgePort(opts(server), 'not-an-id');
+    expect(result).toEqual({ ok: false, outcome: 'bad-response' });
+    expect(server.requests).toEqual([]);
+  });
+});
+
+describe('clearArp', () => {
+  test('tanpa entri = sukses tanpa DELETE', async () => {
+    const server = await start({}, { arp: [] });
+    const result = await clearArp(opts(server));
+    expect(result).toEqual({ ok: true });
+    expect(server.requests.filter((r) => r.method === 'DELETE')).toEqual([]);
+  });
+
+  test('menghapus setiap entri lewat .id', async () => {
+    const server = await start({}, { arp: [{ '.id': '*7' }, { '.id': '*8' }] });
+    const result = await clearArp(opts(server));
+    expect(result).toEqual({ ok: true });
+    const deletes = server.requests.filter((r) => r.method === 'DELETE').map((r) => r.path);
+    expect(deletes).toEqual([`${PATH_ARP}/*7`, `${PATH_ARP}/*8`]);
+  });
+
+  test('berhenti pada kegagalan DELETE pertama', async () => {
+    const server = await start(
+      { [`${PATH_ARP}/*7`]: 'error' },
+      { arp: [{ '.id': '*7' }, { '.id': '*8' }] },
+    );
+    const result = await clearArp(opts(server));
+    expect(result.ok).toBe(false);
+    const deletes = server.requests.filter((r) => r.method === 'DELETE').map((r) => r.path);
+    expect(deletes).toEqual([`${PATH_ARP}/*7`]); // *8 tak pernah dicoba
+  });
+
+  test('badan GET bukan array -> bad-response', async () => {
+    const server = await start({ [PATH_ARP]: 'html' });
+    const result = await clearArp(opts(server));
+    expect(result).toEqual({ ok: false, outcome: 'bad-response' });
+  });
+});
+
+describe('listBridgeHosts', () => {
+  test('mengembalikan daftar dari /rest/interface/bridge/host', async () => {
+    const server = await start(
+      {},
+      { bridgeHosts: [{ bridge: 'BridgeAll', 'mac-address': 'AA:BB:CC:DD:EE:FF', 'on-interface': 'ether5' }] },
+    );
+    const result = await listBridgeHosts(opts(server));
+    expect(result).toEqual({
+      ok: true,
+      hosts: [{ bridge: 'BridgeAll', mac: 'AA:BB:CC:DD:EE:FF', interface: 'ether5' }],
+    });
+  });
+
+  test('badan bukan array -> bad-response', async () => {
+    const server = await start({ '/rest/interface/bridge/host': 'html' });
+    const result = await listBridgeHosts(opts(server));
+    expect(result).toEqual({ ok: false, outcome: 'bad-response' });
   });
 });
