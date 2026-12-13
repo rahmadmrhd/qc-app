@@ -342,6 +342,7 @@ const RowView = memo(function RowView({
             serial2={row.serial2 ?? ''}
             label={`baris ${index + 1}`}
             disabled={disabled}
+            lockedFirst={row.source === 'countrylock'}
             {...(activeSlot ? { activeSlot: activeSlot.slot } : {})}
             onChange={(next) => onCommitPair(row.clientId, next)}
           />

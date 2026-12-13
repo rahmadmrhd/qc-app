@@ -89,6 +89,7 @@ describe('katalog desktop: isi', () => {
     // Firmware dibawa apa adanya (validasi kode ada di jalur simpan item, bukan di penyusun katalog).
     await env.DB.prepare("UPDATE items SET firmware = 'af5xhd' WHERE id = 'i1'").run();
     await env.DB.prepare("UPDATE items SET parallel_inject = 1 WHERE id = 'i1'").run();
+    await env.DB.prepare("UPDATE items SET serial_count = 2 WHERE id = 'i2'").run();
 
     await seedGuideImage(env, { id: 'g1', name: 'Depan' });
     await seedStickerType(env, { id: 't-bu', name: 'Warranty', rule: 'bu' });
@@ -140,6 +141,9 @@ describe('katalog desktop: isi', () => {
     // Boleh inject paralel melekat pada Tipe (item tanpa nilai = false, bukan tak ada).
     expect(i1?.parallelInject).toBe(true);
     expect(catalog.items[1]?.parallelInject).toBe(false);
+    // Jumlah nomor per unit: item bernomor satu = 1 (bawaan), tipe berpasangan = 2.
+    expect(i1?.serialCount).toBe(1);
+    expect(catalog.items[1]?.serialCount).toBe(2);
     expect(catalog.items[1]?.brandId).toBe(brandIdOf('Acme'));
     expect(i1?.businessUnits.map((unit) => unit.code)).toEqual(['DEF']);
     // Aturan jenis -> stiker: bu = hanya BU item; none = semua aktif; nonaktif tak berlaku. Urut nama stiker.

@@ -52,6 +52,7 @@ interface ItemRow {
   aliases: string;
   firmware: string;
   parallel_inject: number | string;
+  serial_count: number | string;
 }
 
 interface StickerRow {
@@ -148,7 +149,7 @@ export async function buildDesktopCatalog(env: Env): Promise<DesktopCatalogDto> 
   const itemRows = (
     await db
       .prepare(
-        `SELECT i.id, i.brand_id, b.name AS brand, i.model, i.aliases, i.firmware, i.parallel_inject FROM items i JOIN brands b ON b.id = i.brand_id WHERE ${liveWhere('i')} AND i.is_country_lock = 'true' AND i.status = 'active' AND EXISTS (SELECT 1 FROM item_business_units ibu WHERE ibu.item_id = i.id) ORDER BY b.name, i.model, i.id`,
+        `SELECT i.id, i.brand_id, b.name AS brand, i.model, i.aliases, i.firmware, i.parallel_inject, i.serial_count FROM items i JOIN brands b ON b.id = i.brand_id WHERE ${liveWhere('i')} AND i.is_country_lock = 'true' AND i.status = 'active' AND EXISTS (SELECT 1 FROM item_business_units ibu WHERE ibu.item_id = i.id) ORDER BY b.name, i.model, i.id`,
       )
       .all<ItemRow>()
   ).results;
@@ -245,6 +246,7 @@ export async function buildDesktopCatalog(env: Env): Promise<DesktopCatalogDto> 
       aliases: parseStrings(row.aliases),
       firmware: row.firmware.trim(),
       parallelInject: Number(row.parallel_inject) === 1,
+      serialCount: Number(row.serial_count) === 2 ? 2 : 1,
       businessUnits,
       stickerIds: applicableTo(id, buIds, {
         brand: row.brand,

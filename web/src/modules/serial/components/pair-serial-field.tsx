@@ -18,6 +18,8 @@ export interface PairSerialFieldProps {
   onChange(next: PairSerialValue): string | null | undefined;
   readOnly?: boolean;
   disabled?: boolean;
+  /** SN 1 tak dapat diubah (serial dari perangkat Country Lock); SN 2 tetap bisa diisi. */
+  lockedFirst?: boolean;
   /** Slot yang berikutnya diisi scan (disorot). */
   activeSlot?: 1 | 2;
   /** Nama dasar aksesibel (mis. nomor baris); kosong = memakai nomor serial. */
@@ -38,6 +40,7 @@ export function PairSerialField({
   onChange,
   readOnly = false,
   disabled = false,
+  lockedFirst = false,
   activeSlot,
   label,
   className,
@@ -49,7 +52,7 @@ export function PairSerialField({
         slot={1}
         name={name}
         value={serial}
-        readOnly={readOnly}
+        readOnly={readOnly || lockedFirst}
         disabled={disabled}
         active={activeSlot === 1}
         onCommit={(value) => onChange({ serial: value, serial2 })}

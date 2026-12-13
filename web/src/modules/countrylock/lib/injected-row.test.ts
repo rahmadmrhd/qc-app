@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'vitest';
+import { incompleteCount } from '@/modules/serial/lib/draft';
 import { todayWib } from '@/modules/serial/lib/locations';
 import { buildInjectedRow, type InjectedRowInput } from './injected-row';
 
@@ -70,6 +71,21 @@ describe('buildInjectedRow', () => {
     expect(row.clientId).toBe('multi-evt-0001');
     expect(row.capturedAt).toBe('2026-11-18T20:30:00.000Z');
     expect(row.testDate).toBe('2026-11-19');
+  });
+
+  test('item berpasangan (serialCount 2): baris tanpa serial2, dihitung belum lengkap', () => {
+    const row = buildInjectedRow({ ...input, serialCount: 2 }, ctx);
+    expect(row.serialCount).toBe(2);
+    expect(row.serial).toBe('AB12');
+    expect(row).not.toHaveProperty('serial2');
+    expect(row).not.toHaveProperty('unresolved');
+    expect(incompleteCount([row], 1)).toBe(1);
+  });
+
+  test('item bernomor satu: tanpa serialCount, tidak dihitung belum lengkap', () => {
+    const row = buildInjectedRow(input, ctx);
+    expect(row).not.toHaveProperty('serialCount');
+    expect(incompleteCount([row], 1)).toBe(0);
   });
 
   test('injectedAt tak sah diabaikan (memakai waktu konteks)', () => {

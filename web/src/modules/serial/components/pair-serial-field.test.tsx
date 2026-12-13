@@ -34,3 +34,13 @@ test('galat dari pemanggil (ganda di tabel) ditampilkan dan nilai lama kembali',
   expect(screen.getByRole('alert').textContent).toBe('Serial sudah ada di tabel');
   expect(input.value).toBe('');
 });
+
+test('SN 1 terkunci (lockedFirst, serial dari perangkat) sementara SN 2 tetap bisa diisi', async () => {
+  const onChange = vi.fn(() => null);
+  render(<PairSerialField serial="A1" serial2="" lockedFirst onChange={onChange} />);
+  expect(screen.queryByLabelText('SN 1 A1')).toBeNull();
+  expect(screen.getByText('A1')).toBeTruthy();
+  await userEvent.type(screen.getByLabelText('SN 2 A1'), 'b1');
+  await userEvent.tab();
+  expect(onChange).toHaveBeenCalledWith({ serial: 'A1', serial2: 'B1' });
+});
