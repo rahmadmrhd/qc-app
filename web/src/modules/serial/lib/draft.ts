@@ -2,10 +2,14 @@ import { formatBuLabel } from '@shared/business-units';
 import type { SerialExistingDto, SerialRowInput, SerialRowResult } from '@shared/contract';
 import type { QcsnRow } from '@shared/serial-file';
 import {
+  nextPairSlot,
   normalizeSerial,
   SERIAL_LIMITS,
+  type SerialPairMode,
   type SerialStatus,
+  serialsOf,
   splitSerialInput,
+  splitSerialPairInput,
 } from '@shared/serials';
 import type { ProofPhotoRef } from './proof-source';
 
@@ -53,6 +57,10 @@ export interface StagingExisting {
 export interface StagingRow {
   clientId: string;
   serial: string;
+  /** Nomor ke-2 unit berpasangan (item `serialCount` 2); kosong/tidak ada = belum diisi atau item bernomor satu. */
+  serial2?: string;
+  /** Jumlah nomor per unit item baris ini (2 = berpasangan); draf lama tanpa nilai = 1 (server tetap menegakkan). */
+  serialCount?: 1 | 2;
   itemId: string;
   itemLabel: string;
   buId: string;
@@ -113,6 +121,8 @@ export interface Defaults {
   stickers?: StagingSticker[] | null;
   /** Minimum foto bukti item bawaan (0/tidak ada = tidak wajib); disalin ke tiap baris. */
   proofMin?: number;
+  /** Jumlah nomor per unit item bawaan (1 atau 2); tidak ada = 1. */
+  serialCount?: 1 | 2;
 }
 
 /** Label field Default yang masih kosong (menurut urutan form); kosong = Default siap dipakai untuk scan. */
@@ -150,8 +160,18 @@ export type BulkPatch = Partial<
     | 'sample'
     | 'note'
     | 'proofMin'
+    | 'serialCount'
   >
 >;
+
+/** Semua nomor (slot 1 dan 2, ternormalisasi) yang sudah ada di tabel. */
+function allNumbers(rows: readonly StagingRow[]): Set<string> {
+  const numbers = new Set<string>();
+  for (const row of rows) {
+    for (const number of serialsOf(row)) numbers.add(normalizeSerial(number));
+  }
+  return numbers;
+}
 
 /**
  * Menambah baris dari teks (satu serial per baris; tempelan atau isi QR yang memuat banyak serial dipecah pada baris
@@ -166,7 +186,7 @@ export function addSerials(
   nowIso: () => string,
 ): { rows: StagingRow[]; report: AddReport } {
   const split = splitSerialInput(text);
-  const existing = new Set(rows.map((row) => normalizeSerial(row.serial)));
+  const existing = allNumbers(rows);
   const next = [...rows];
   let duplicates = split.duplicates;
   let truncated = split.truncated;
@@ -203,6 +223,156 @@ export function addSerials(
     added++;
   }
   return { rows: next, report: { added, duplicates, rejected: split.rejected, truncated } };
+}
+
+const TWO_COLUMNS_WARNING =
+  'Baris dua kolom diperlakukan sebagai dua serial terpisah karena item ini tidak berpasangan.';
+const NO_SLOT_MESSAGE = 'Semua baris sudah terisi nomor ke-2';
+
+/** Baris baru dari satu unit hasil pemecahan, dengan bawaan rombongan. */
+function newRow(
+  defaults: Defaults,
+  unit: { serial: string; serial2?: string },
+  newId: () => string,
+  nowIso: () => string,
+  serialCount: 1 | 2,
+): StagingRow {
+  return {
+    clientId: newId(),
+    serial: unit.serial,
+    ...(unit.serial2 === undefined ? {} : { serial2: unit.serial2 }),
+    ...(serialCount === 2 ? { serialCount: 2 as const } : {}),
+    itemId: defaults.itemId,
+    itemLabel: defaults.itemLabel,
+    buId: defaults.buId,
+    buLabel: defaults.buLabel,
+    testDate: defaults.testDate,
+    locationId: defaults.locationId,
+    locationLabel: defaults.locationLabel,
+    sample: defaults.sample,
+    note: defaults.note,
+    capturedAt: nowIso(),
+    source: 'manual',
+    stickers: defaults.stickers ? defaults.stickers.map((sticker) => ({ ...sticker })) : null,
+    ...(defaults.proofMin ? { proofMin: defaults.proofMin } : {}),
+    proofPhotos: [],
+    selected: false,
+  };
+}
+
+/**
+ * Seperti `addSerials` tetapi sadar unit berpasangan. Item bukan pair (`serialCount` 1) memakai jalur lama (baris dua
+ * sel = dua serial terpisah + peringatan). Item pair: baris dua sel = satu unit lengkap; baris satu sel mengisi slot
+ * kosong berikutnya menurut mode (`nextPairSlot`: berpasangan = SN 1 lalu SN 2 per baris, per kolom = semua SN 1 dulu
+ * lalu SN 2 setelah fase 2 dimulai). Duplikat dicek terhadap SEMUA nomor di tabel; baris dua sel yang salah satu
+ * nomornya sudah ada ditolak utuh.
+ */
+export function addSerialsPair(
+  rows: readonly StagingRow[],
+  text: string,
+  defaults: Defaults,
+  serialCount: 1 | 2,
+  mode: SerialPairMode,
+  columnPhase: 1 | 2,
+  newId: () => string,
+  nowIso: () => string,
+): { rows: StagingRow[]; report: AddReport & { warnings: string[] } } {
+  if (serialCount === 1) {
+    // Tab bukan pemisah `splitSerialInput`: pecahkan dulu per sel supaya baris dua sel menjadi dua serial terpisah.
+    const split = splitSerialPairInput(text, 1);
+    const out = addSerials(
+      rows,
+      split.units.map((unit) => unit.serial).join('\n'),
+      defaults,
+      newId,
+      nowIso,
+    );
+    return {
+      rows: out.rows,
+      report: {
+        ...out.report,
+        duplicates: out.report.duplicates + split.duplicates,
+        rejected: [...split.rejected.map((entry) => entry.line), ...out.report.rejected],
+        truncated: out.report.truncated || split.truncated,
+        warnings: split.warnings.map(() => TWO_COLUMNS_WARNING),
+      },
+    };
+  }
+  const split = splitSerialPairInput(text, 2);
+  const known = allNumbers(rows);
+  const next = [...rows];
+  let duplicates = split.duplicates;
+  let truncated = split.truncated;
+  let added = 0;
+  const rejected = split.rejected.map((entry) => entry.line);
+  for (const unit of split.units) {
+    const numbers = serialsOf(unit);
+    if (numbers.some((number) => known.has(number))) {
+      duplicates++;
+      continue;
+    }
+    if (unit.explicit) {
+      if (next.length >= SERIAL_LIMITS.tableRows) {
+        truncated = true;
+        continue;
+      }
+      for (const number of numbers) known.add(number);
+      next.push(newRow(defaults, unit, newId, nowIso, 2));
+      added++;
+      continue;
+    }
+    // Satu sel: isi slot kosong berikutnya. Hanya baris pair biasa (bukan Cek ulang) yang menjadi sasaran.
+    const targets = next
+      .map((row, index) => ({ row, index }))
+      .filter(({ row }) => row.serialCount === 2 && row.existing === undefined);
+    const slot = nextPairSlot(
+      targets.map(({ row }) => ({ serial: row.serial, serial2: row.serial2 ?? '' })),
+      mode,
+      columnPhase,
+    );
+    if (slot === null && mode === 'columns' && columnPhase === 2) {
+      rejected.push(`${unit.serial} (${NO_SLOT_MESSAGE})`);
+      continue;
+    }
+    if (slot !== null) {
+      const target = targets[slot.row];
+      if (target) {
+        known.add(unit.serial);
+        next[target.index] = {
+          ...target.row,
+          ...(slot.slot === 1 ? { serial: unit.serial } : { serial2: unit.serial }),
+        };
+        added++;
+        continue;
+      }
+    }
+    if (next.length >= SERIAL_LIMITS.tableRows) {
+      truncated = true;
+      continue;
+    }
+    known.add(unit.serial);
+    next.push(newRow(defaults, { serial: unit.serial }, newId, nowIso, 2));
+    added++;
+  }
+  return {
+    rows: next,
+    report: { added, duplicates, rejected, truncated, warnings: [] },
+  };
+}
+
+/**
+ * Banyak baris pair yang nomor ke-2-nya belum diisi (Simpan tertahan). `serialCount` = bawaan bila baris tak membawa
+ * nilainya sendiri; baris Cek ulang tidak dihitung (unit sudah tercatat lengkap).
+ */
+export function incompleteCount(rows: readonly StagingRow[], serialCount: 1 | 2 = 1): number {
+  return rows.filter((row) => isIncomplete(row, serialCount)).length;
+}
+
+/** Baris pair yang belum punya nomor ke-2 (bukan Cek ulang). */
+export function isIncomplete(row: StagingRow, serialCount: 1 | 2 = 1): boolean {
+  if (row.existing !== undefined) return false;
+  const count = row.serialCount ?? serialCount;
+  return count === 2 && (row.serial2 ?? '') === '';
 }
 
 /**
@@ -355,13 +525,17 @@ export function applyLookupCounted(
   queried: ReadonlySet<string>,
   found: readonly SerialExistingDto[],
 ): { rows: StagingRow[]; changed: number } {
-  const byKey = new Map(found.map((dto) => [normalizeSerial(dto.serial), toExisting(dto)]));
+  const byKey = new Map<string, StagingExisting>();
+  for (const dto of found) {
+    const existing = toExisting(dto);
+    for (const number of dto.serials ?? [dto.serial]) byKey.set(normalizeSerial(number), existing);
+  }
   let changed = 0;
   let touched = false;
   const next = rows.map((row) => {
-    const key = normalizeSerial(row.serial);
-    if (!queried.has(key)) return row;
-    const existing = byKey.get(key);
+    const keys = serialsOf(row).map(normalizeSerial);
+    if (!keys.some((key) => queried.has(key))) return row;
+    const existing = keys.map((key) => byKey.get(key)).find((entry) => entry !== undefined);
     if (!existing) {
       if (!row.existing) return row;
       changed++;
@@ -400,12 +574,12 @@ export function applyLookup(
 
 /** Kunci "baris + serialnya": baris baru (id baru) atau serial yang diganti = pasangan baru yang perlu ditanyakan. */
 export function lookupKeyOf(row: StagingRow): string {
-  return `${row.clientId}\u0000${normalizeSerial(row.serial)}`;
+  return `${row.clientId}\u0000${serialsOf(row).map(normalizeSerial).join('\u0001')}`;
 }
 
 /** Baris yang pasangan (id, serial)-nya belum ada di `done` (belum ditanyakan ke `serials.lookupMany`). */
 export function rowsToLookup(rows: readonly StagingRow[], done: ReadonlySet<string>): StagingRow[] {
-  return rows.filter((row) => normalizeSerial(row.serial) !== '' && !done.has(lookupKeyOf(row)));
+  return rows.filter((row) => serialsOf(row).length > 0 && !done.has(lookupKeyOf(row)));
 }
 
 export function removeRows(rows: readonly StagingRow[], ids: ReadonlySet<string>): StagingRow[] {
@@ -460,6 +634,7 @@ export function toRowInput(row: StagingRow): SerialRowInput {
   return {
     clientId: row.clientId,
     serial: row.serial,
+    ...(row.serial2 !== undefined && row.serial2 !== '' ? { serial2: row.serial2 } : {}),
     itemId: row.itemId,
     buId: row.buId,
     testDate: row.testDate,
@@ -488,14 +663,17 @@ export function fromQcsnRows(
   rows: readonly StagingRow[],
   imported: readonly QcsnRow[],
 ): { rows: StagingRow[]; added: number; skipped: number; truncated: boolean } {
-  const existing = new Set(rows.map((row) => normalizeSerial(row.serial)));
+  const existing = allNumbers(rows);
   const existingIds = new Set(rows.map((row) => row.clientId));
   const next = [...rows];
   let added = 0;
   let skipped = 0;
   let truncated = false;
   for (const entry of imported) {
-    if (existing.has(entry.serial) || existingIds.has(entry.clientId)) {
+    if (
+      serialsOf(entry).some((number) => existing.has(number)) ||
+      existingIds.has(entry.clientId)
+    ) {
       skipped++;
       continue;
     }
@@ -504,10 +682,11 @@ export function fromQcsnRows(
       skipped++;
       continue;
     }
-    existing.add(entry.serial);
+    for (const number of serialsOf(entry)) existing.add(number);
     next.push({
       clientId: entry.clientId,
       serial: entry.serial,
+      ...(entry.serial2 === undefined ? {} : { serial2: entry.serial2, serialCount: 2 as const }),
       itemId: entry.itemId,
       itemLabel: entry.itemLabel,
       buId: entry.buId,

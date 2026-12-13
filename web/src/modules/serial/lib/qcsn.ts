@@ -14,6 +14,7 @@ function toQcsnRow(row: StagingRow): QcsnRow {
   return {
     clientId: row.clientId,
     serial: row.serial,
+    ...(row.serial2 !== undefined && row.serial2 !== '' ? { serial2: row.serial2 } : {}),
     testDate: row.testDate,
     itemId: row.itemId,
     itemLabel: row.itemLabel,
