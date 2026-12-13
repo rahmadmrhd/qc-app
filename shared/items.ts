@@ -38,7 +38,8 @@ export function normalizeKey(text: string): string {
 /**
  * Kunci TIPE item (keputusan pemilik 2026-12-13): seperti `normalizeKey` tetapi mempertahankan `+` di mana pun
  * (`U6+`, `RB5009UG+S+IN`, `U-POE++`) dan `.` hanya bila berada di antara dua angka (`2.5G`); `-` dan spasi tetap
- * hanya pemisah. `normalizeKey` TIDAK berubah (dipakai merk, customer, Postel, dst.).
+ * hanya pemisah; spasi sebelum `+` dirapatkan (`U-POE +` = `U-POE+`, keputusan 2026-12-14).
+ * `normalizeKey` TIDAK berubah (dipakai merk, customer, Postel, dst.).
  */
 export function normalizeModelKey(text: string): string {
   return normalizeWith(text, true);
@@ -48,6 +49,8 @@ function normalizeWith(text: string, model: boolean): string {
   const lower = text.toLowerCase();
   let result = '';
   let pendingSpace = false;
+  // Mode tipe: spasi SEBELUM `+` dibuang (`u poe +` = `u poe+`, `u poe + +` = `u poe++`). Spasi sesudah `+` tetap
+  // pemisah (`u poe+ 5 pcs` pada baris catatan).
   for (let i = 0; i < lower.length; i++) {
     const code = lower.charCodeAt(i);
     let chunk: string;
@@ -70,7 +73,7 @@ function normalizeWith(text: string, model: boolean): string {
       keep = isKeyChar(chunk);
     }
     if (keep) {
-      if (pendingSpace && result !== '') result += ' ';
+      if (pendingSpace && result !== '' && !(model && chunk === '+')) result += ' ';
       result += chunk;
       pendingSpace = false;
     } else {

@@ -11,17 +11,17 @@ Tiap bagian satu cabang dan satu PR (fragmen changelog server + desktop, karena 
 - Satu unit boleh punya dua nomor serial setara dalam satu catatan, untuk tipe yang ditandai.
 - Jenis stiker dapat dibatasi ke tipe tertentu lewat pola wildcard include/exclude, dengan info tipe yang terdampak.
 - Bukan tujuan: peran berbeda untuk dua serial (setara, urutan tidak bermakna); memeriksa kecocokan pasangan dari pola nomor (pemilik: tidak ada pola); lebih dari dua serial per unit.
-- Anti-tujuan: kunci merk, customer, Postel, atau atau nama lain di tabel lain ikut berubah; satu unit pair tercatat dua kali di stok stiker.
+- Anti-tujuan: kunci merk, customer, nomor sertifikat Postel, atau kunci lain di tabel lain ikut berubah (nama turunan Postel memakai kunci tipe, lihat keputusan 2026-12-14); satu unit pair tercatat dua kali di stok stiker.
 
 ## Bagian 1 — Kunci tipe dan deteksi item
 
 Temuan katalog (Ubiquiti, MikroTik, VSOL): `+` bermakna pada kode tipe (`RB5009UG+S+IN`, `C53UiG+5HPaxD2HPaxD`, `U6+`); titik di antara dua angka bermakna (`USW-Flex-2.5G-8-PoE`); `-` dan spasi hanya pemisah.
 
-- Fungsi baru `normalizeModelKey` di `shared/items.ts`: seperti `normalizeKey` (huruf kecil, selain huruf/angka/tanda gabung menjadi satu spasi) tetapi mempertahankan `+` di mana pun ia berada (`U6+`, `RB5009UG+S+IN`, `U-POE++`) dan `.` hanya bila berada di antara dua angka (`2.5G`); `.` lain tetap pemisah. `normalizeKey` TIDAK berubah (dipakai merk, customer, Postel, dan lain-lain).
+- Fungsi baru `normalizeModelKey` di `shared/items.ts`: seperti `normalizeKey` (huruf kecil, selain huruf/angka/tanda gabung menjadi satu spasi) tetapi mempertahankan `+` di mana pun ia berada (`U6+`, `RB5009UG+S+IN`, `U-POE++`) dan `.` hanya bila berada di antara dua angka (`2.5G`); `.` lain tetap pemisah. Spasi SEBELUM `+` dirapatkan (keputusan 2026-12-14): `U-POE +` dan `U-POE+` berkunci sama, juga `U-POE + +` dan `U-POE++`; spasi sesudah `+` tetap pemisah. `normalizeKey` TIDAK berubah (dipakai merk, customer, nomor sertifikat Postel, dan lain-lain).
 - `itemKey(brand, model)` memakai `normalizeModelKey` untuk bagian tipe; kunci nama lain item (`item_alias_keys`) dan pencarian/saran tipe juga. `compactKey` di `item-detect.ts` memakainya.
 - Data lama: `items.key` dan `item_alias_keys.key` yang berubah dihitung ulang saat server start (pola `backfill...` yang sudah ada, idempoten, tanpa migrasi SQL; kunci baru lebih halus sehingga tak ada bentrokan baru). Kolom `items.model_compact` (kunci rapat tipe) ditambahkan di bagian 2, diisi pada backfill yang sama.
 - Deteksi per baris (`detectItemsInNote`, `classifyNoteLines`): hanya SATU item per baris. Baris dinormalisasi dan dirapatkan; semua Item dicocokkan (merk+tipe; tipe saja hanya bila tipenya unik di katalog, seperti sekarang); pemenang = kecocokan terpanjang; seri antar Item berbeda: posisi paling kiri, lalu merk+tipe mengalahkan tipe saja, lalu nama. Penanda `ambiguous` tetap seperti sekarang (hanya bila kunci cocok identik dipakai lebih dari satu Item). `lines` per Item = jumlah baris yang dimenangkannya. `classifyNoteLines`: sebuah baris hanya milik pemenangnya, jadi untuk Item lain baris itu `other`, bukan `matched`. Batas minimal panjang rapat (4) tetap.
-- Matriks uji (`shared/item-detect.test.ts`, `shared/items.test.ts`): `U7-Pro-Max` dengan {U7-Pro, U7-Pro-Max} → hanya Max; `U7 Pro` → U7-Pro; `u7pro max 2 unit` → Max; `U-POE++ 5 pcs`, `U-POE+`, `U-POE` dengan {U-POE, U-POE+, U-POE++} → masing-masing tepat satu; `Ubiquiti U7-Pro-Max` dengan dua merk bertipe sama → merk yang disebut menang; tanpa merk → tidak terdeteksi (tipe tidak unik, perilaku sekarang); `U7-Pro` dan `U7-Pro-Max` di dua baris → keduanya; `C53UiG+5HPaxD2HPaxD-US` vs tanpa `-US`; `2.5G` vs `25G`; baris kosong/terlalu pendek; tes simpan item `U-POE` lalu `U-POE+` tidak lagi `CONFLICT`.
+- Matriks uji (`shared/item-detect.test.ts`, `shared/items.test.ts`): `U7-Pro-Max` dengan {U7-Pro, U7-Pro-Max} → hanya Max; `U7 Pro` → U7-Pro; `u7pro max 2 unit` → Max; `U-POE++ 5 pcs`, `U-POE+`, `U-POE` dengan {U-POE, U-POE+, U-POE++} → masing-masing tepat satu; `Ubiquiti U7-Pro-Max` dengan dua merk bertipe sama → merk yang disebut menang; tanpa merk → tidak terdeteksi (tipe tidak unik, perilaku sekarang); `U7-Pro` dan `U7-Pro-Max` di dua baris → keduanya; `C53UiG+5HPaxD2HPaxD-US` vs tanpa `-US`; `2.5G` vs `25G`; baris kosong/terlalu pendek; tes simpan item `U-POE` lalu `U-POE+` tidak lagi `CONFLICT`, sedangkan `U-POE +` setelah `U-POE+` = `CONFLICT` (kunci sama); `U7-Pro+U6-Lite` (tanpa spasi) tidak terdeteksi, dan `U7-Pro + U6-Lite` hanya mengenali U6-Lite (plus berspasi dirapatkan ke tipe sebelumnya).
 
 ## Bagian 2 — Aturan stiker per tipe (include/exclude)
 
@@ -61,6 +61,16 @@ Dikerjakan setelah P1 dipakai. Scan nomor mana pun di Catat Serial WH menemukan 
 - Info "tipe terdampak" = item hidup yang terbaca pemanggil dan lolos filter; BU stiker tidak dihitung (jenis tidak punya BU, stikernya yang punya). Penanda jenis yang sudah ada pada item yang kini dikecualikan menjadi tanpa stiker (`resolved` kosong); jenis tetap ditawarkan sebagai sasaran penanda baru (hasilnya kosong).
 - Jenis `none` tidak menjadi stiker otomatis (`automaticStickersOf` tetap hanya jenis `bu` bertanda `applies_to_all_items`); filter berlaku di jalur yang sudah memakai jenis itu.
 - Kolom rapat untuk alias, merk, dan nama lain di SQL boleh berupa kolom tambahan expand-only atau `REPLACE(key,' ','')`; pilihan bagi pembangun menurut hasil ukur kinerja `items.list`.
+
+## Keputusan pemilik 2026-12-14 (hasil review Bagian 1-2)
+
+Disetujui pemilik produk pada 14 Des 2026 setelah review independen atas Bagian 1 dan 2:
+
+- **Nama turunan Postel memakai kunci tipe** (menggantikan "Postel tetap `normalizeKey`"): `postelName`, `distinctModels` (server dan web), dan pencarian model pada daftar Postel memakai `normalizeModelKey`, sehingga `U-POE`, `U-POE+`, `U-POE++` dalam satu catatan tidak lagi digabung menjadi satu nama. Nomor sertifikat dan kunci Postel lain tetap `normalizeKey`. Alasan: Bagian 1 membuat ketiga tipe itu boleh ada bersama sehingga nama Postel harus membedakannya. Akibat: nama stiker Postel lama (`Postel - ...`) dapat berubah saat catatan disimpan ulang (dicatat di `docs/ci-cd.md`).
+- **Spasi sebelum `+` dirapatkan** pada `normalizeModelKey` (`U-POE +` = `U-POE+`; `+ +` berturutan ikut). Spasi SESUDAH `+` sengaja tetap pemisah (penyimpangan dari permintaan awal): merapatkannya merusak baris catatan nyata seperti `U-POE+ 5 pcs`; konsekuensinya `RB5009UG + S + IN` berkunci beda dari `RB5009UG+S+IN` (tetap sama pada bentuk rapat untuk filter). Alasan: salah ketik spasi sebelum `+` tidak boleh menghasilkan dua item yang dianggap identik oleh deteksi dan filter. Backfill kunci saat start memperbarui kunci lama (tanpa migrasi SQL).
+- **`+` selalu bagian tipe pada catatan** (Q1): `A+B` tidak terdeteksi, dan karena spasi sebelum `+` dirapatkan, `A + B` hanya mengenali B. Dua tipe dalam satu catatan harus ditulis di baris terpisah. Tidak ada perubahan kode deteksi di luar normalisasi kunci.
+- **Penanda ke STIKER tertentu tidak terkena batasan tipe** (pilihan sadar pengguna); hanya penanda berjenis (dan stiker otomatis) yang disaring. Tidak ada perubahan kode.
+- **Satu Item per baris** (Q4) diterima beserta dampaknya: baris yang menyebut dua Item hanya milik pemenangnya, sehingga prioritas kandidat task di Catat Serial WH untuk Item yang kalah tidak memuat baris itu dan konfirmasi "daftar permintaan sudah sesuai?" dapat muncul.
 
 ## Risiko dan catatan
 

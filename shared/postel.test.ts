@@ -151,6 +151,13 @@ describe('postelName', () => {
     expect(postelName(['  ', ''])).toBe('');
     expect(postelName(['m5-400', 'M5-400'])).toBe('m5-400');
   });
+  test('tipe yang hanya beda plus tidak digabung (kunci tipe)', () => {
+    const name = postelName(['U-POE', 'U-POE+', 'U-POE++']);
+    expect(name).toContain('U-POE');
+    expect(name).toContain('POE+');
+    expect(name).toContain('POE++');
+    expect(postelName(['U-POE+', 'U-POE +'])).toBe('U-POE+');
+  });
   test('dipotong paling panjang 80 karakter berakhiran elipsis', () => {
     const models = Array.from({ length: 30 }, (_, i) => `AB${String(i).padStart(2, '0')}-XYZ`);
     const name = postelName(models);
@@ -206,6 +213,14 @@ describe('filterPostels dan comparePostels', () => {
     expect(ids(filterPostels(postels, { query: 'u6', condition: 'all' }))).toEqual(['b']);
     expect(ids(filterPostels(postels, { query: 'ap-pro', condition: 'all' }))).toEqual(['c']);
     expect(ids(filterPostels(postels, { query: 'tidak-ada', condition: 'all' }))).toEqual([]);
+  });
+  test('pencarian model membedakan tipe berplus', () => {
+    const plus = [
+      { ...base, id: 'p', name: 'x', models: ['U-POE+'], condition: 'valid' as const },
+      { ...base, id: 'q', name: 'y', models: ['U-POE'], condition: 'valid' as const },
+    ];
+    expect(ids(filterPostels(plus, { query: 'u-poe+', condition: 'all' }))).toEqual(['p']);
+    expect(ids(filterPostels(plus, { query: 'u-poe', condition: 'all' }))).toEqual(['p', 'q']);
   });
   test('filter kondisi: soon hanya segera habis, expired hanya kedaluwarsa', () => {
     expect(ids(filterPostels(postels, { query: '', condition: 'soon' }))).toEqual(['b']);

@@ -108,6 +108,16 @@ describe('normalizeModelKey', () => {
     expect(normalizeModelKey('---')).toBe('');
   });
 
+  test('spasi sebelum plus dirapatkan; spasi sesudah plus tetap pemisah', () => {
+    expect(normalizeModelKey('U-POE +')).toBe('u poe+');
+    expect(normalizeModelKey('U-POE +')).toBe(normalizeModelKey('U-POE+'));
+    expect(normalizeModelKey('U-POE + +')).toBe('u poe++');
+    expect(normalizeModelKey('U-POE  +  +')).toBe(normalizeModelKey('U-POE++'));
+    expect(normalizeModelKey('U-POE+ 5 pcs')).toBe('u poe+ 5 pcs');
+    expect(normalizeModelKey('+ a')).toBe('+ a');
+    expect(itemKey('Ubiquiti', 'U-POE +')).toBe(itemKey('Ubiquiti', 'U-POE+'));
+  });
+
   test('normalizeKey tidak berubah: plus dan titik tetap pemisah', () => {
     expect(normalizeKey('U-POE+')).toBe('u poe');
     expect(normalizeKey('2.5G')).toBe('2 5g');

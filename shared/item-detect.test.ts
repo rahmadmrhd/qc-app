@@ -142,6 +142,22 @@ describe('tipe serupa: satu Item per baris', () => {
     expect(ids('Ubiquiti U-POE+ x2', catalog)).toEqual(['b']);
   });
 
+  test('spasi sebelum plus: U-POE + sama dengan U-POE+, bukan dua Item berbeda', () => {
+    const catalog = [ubnt('a', 'U-POE'), ubnt('b', 'U-POE+'), ubnt('c', 'U-POE++')];
+    expect(ids('U-POE + 5 pcs', catalog)).toEqual(['b']);
+    expect(ids('U-POE + + 5 pcs', catalog)).toEqual(['c']);
+    const detected = detectItemsInNote('U-POE + 5 pcs', catalog);
+    expect(detected.map((d) => [d.itemId, d.ambiguous])).toEqual([['b', false]]);
+  });
+
+  test('plus selalu bagian tipe: A+B tak terdeteksi, A + B hanya mengenali tipe yang plus-nya tidak menempel', () => {
+    const catalog = [ubnt('a', 'U7-Pro'), ubnt('b', 'U6-Lite')];
+    expect(ids('U7-Pro+U6-Lite', catalog)).toEqual([]);
+    // `+` berspasi dirapatkan ke tipe sebelumnya (`u7 pro+`), jadi U7-Pro tak lagi berbatas; U6-Lite tetap terbaca.
+    expect(ids('U7-Pro + U6-Lite', catalog)).toEqual(['b']);
+    expect(ids('U7-Pro\nU6-Lite', catalog).sort()).toEqual(['a', 'b']);
+  });
+
   test('merk yang disebut menang bila dua merk bertipe sama; tanpa merk tak terdeteksi', () => {
     const a = ubnt('a', 'U7-Pro');
     const b = ubnt('b', 'U7-Pro', 'Clone');
