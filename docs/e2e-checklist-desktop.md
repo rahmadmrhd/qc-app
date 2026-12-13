@@ -375,6 +375,19 @@ Jangan menandai hasil sebelum diuji di komputer Windows nyata dengan perangkat u
 | P11 | Sidebar aplikasi dalam mode rel dan melayang, serta tema terang | Tata letak, kontras, dan tombol tetap terbaca; penampil tidak menimpa sidebar | |
 | P12 | DPI tinggi (150% atau 200%) | Ukuran panel dan tabel sesuai; tidak ada blur atau teks terpotong | |
 
+## Q. Rotasi interface Mode Tunggal (fase 6, potongan; spek `2026-12-10-country-lock-router-fase-6-design.md`, rencana `2026-12-13-country-lock-router-rotasi-interface-tunggal.md`)
+
+Jangan menandai hasil sebelum diuji di router nyata (gerbang spek §6 sebelum fitur ini dianggap selesai). Catat merk/model router, firmware RouterOS/AirOS, dan jumlah kandidat interface yang dipakai.
+
+| # | Langkah | Hasil yang diharapkan | Hasil |
+|---|---|---|---|
+| Q1 | Rotasi interface berulang kali (◀/▶/dropdown) di router nyata sambil memonitor akses jaringan ke perangkat target secara terus-menerus (ping kontinu atau sejenis) | Urutan tambah-dulu-hapus-belakangan benar-benar tidak memutus akses sesaat pun -- tanpa paket hilang akibat rotasi, bukan hanya "cepat" | |
+| Q2 | Ambil respons `/rest/interface/bridge/host` dari router nyata saat komputer tersambung, dan catat bentuk JSON persisnya (field `local`, `external`, `on-interface`, `mac-address`) | Bentuk jawaban sesuai asumsi deteksi port komputer G3 (spike §5.11); catat di spek fase-6 §5.11/[Builder] bila berbeda dari yang diasumsikan | |
+| Q3 | Setelah rotasi ke interface baru, periksa tabel ARP router | `clearArp` berhasil menghapus entri ARP lama lewat REST (pola sama dengan task 2), tanpa entri tersisa yang membuat perangkat lama masih terlihat "online" di interface sebelumnya | |
+| Q4 | Inject tunggal sukses di perangkat Ubiquiti NYATA, Mode Tunggal, dengan >= 2 kandidat interface | Rotasi otomatis (G6) berjalan ke kandidat berikutnya; baris Interface menampilkan port baru sebagai aktif; perangkat berikutnya dapat diinject tanpa colok-cabut kabel | |
+| Q5 | Router baru yang belum pernah dilihat aplikasi | Checklist kandidat menyajikan semua interface ethernet selain port komputer, dan pilihan tersimpan terkunci ke identitas router (MAC/serial) itu, bukan ke komputer | |
+| Q6 | Mulai inject (tunggal atau Multi), lalu selama inject berjalan coba memutar interface lewat ◀/▶/dropdown | Permintaan rotasi DITOLAK `busy` (lihat `canWriteRouter()`) -- bukan diam-diam menunggu antre, dan bukan menulis router di tengah transaksi inject | |
+
 ## Pengisian hasil
 
 - Penguji dan tanggal: 
