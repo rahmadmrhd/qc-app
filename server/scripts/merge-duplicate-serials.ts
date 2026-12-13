@@ -280,7 +280,12 @@ async function foldLoser(tx: DbTx, winner: DupRow, loser: DupRow, now: string): 
 }
 
 export type MergeOutcome =
-  | { kind: 'merged'; plan: Extract<GroupPlan, { kind: 'merge' }> }
+  | {
+      kind: 'merged';
+      plan: Extract<GroupPlan, { kind: 'merge' }>;
+      /** Per id catatan yang kalah: nasib nomor ke-2 (dipindah ke pemenang atau dibuang). */
+      serial2Notes: Map<string, string>;
+    }
   | { kind: 'manual'; plan: Extract<GroupPlan, { kind: 'manual' }> }
   | { kind: 'gone' };
 
@@ -299,16 +304,45 @@ export function mergeSerial(db: Db, serial: string, now: string): Promise<MergeO
     if (plan.kind === 'manual') return { kind: 'manual', plan };
     await foldEvents(tx, plan, now);
     for (const loser of plan.losers) await foldLoser(tx, plan.winner, loser, now);
+    const serial2Notes = new Map<string, string>();
     for (const loser of plan.losers) {
-      // Nomor catatan yang kalah (`serial_numbers`) ikut dibuang: sisa barisnya menahan indeks unik nomor selamanya.
+      // Nomor ke-2 catatan yang kalah dipindah ke pemenang bila pemenang belum punya (nomor itu unik se-sistem, jadi
+      // tak ada bentrok); selain itu dibuang dan dicatat di laporan agar operator dapat menanganinya.
+      const second = await tx
+        .prepare('SELECT serial FROM serial_numbers WHERE serial_id = ? AND slot = 2')
+        .bind(loser.id)
+        .first<{ serial: string }>();
+      if (second) {
+        const winnerHas = await tx
+          .prepare('SELECT 1 AS present FROM serial_numbers WHERE serial_id = ? AND slot = 2')
+          .bind(plan.winner.id)
+          .first<{ present: number }>();
+        if (winnerHas) {
+          serial2Notes.set(
+            loser.id,
+            `nomor ke-2 ${second.serial} dibuang (pemenang sudah punya nomor ke-2)`,
+          );
+        } else {
+          await tx
+            .prepare('UPDATE serial_numbers SET serial_id = ? WHERE serial_id = ? AND slot = 2')
+            .bind(plan.winner.id, loser.id)
+            .run();
+          serial2Notes.set(loser.id, `nomor ke-2 ${second.serial} dipindah ke pemenang`);
+        }
+      }
+      // Sisa nomor catatan yang kalah (`serial_numbers`) ikut dibuang: barisnya menahan indeks unik nomor selamanya.
       await tx.prepare('DELETE FROM serial_numbers WHERE serial_id = ?').bind(loser.id).run();
       await tx.prepare('DELETE FROM serials WHERE id = ?').bind(loser.id).run();
     }
-    return { kind: 'merged', plan };
+    return { kind: 'merged', plan, serial2Notes };
   });
 }
 
-export function reportCsv(plans: GroupPlan[], applied: boolean): string {
+export function reportCsv(
+  plans: GroupPlan[],
+  applied: boolean,
+  notes: Map<string, string> = new Map(),
+): string {
   const header = [
     'serial',
     'id_pemenang',
@@ -334,7 +368,9 @@ export function reportCsv(plans: GroupPlan[], applied: boolean): string {
         plan.reason,
         loser.id,
         loser.buCode,
-        applied ? 'digabung' : 'rencana',
+        applied
+          ? [`digabung`, notes.get(loser.id)].filter((part) => part !== undefined).join('; ')
+          : 'rencana',
       ]);
     }
   }
@@ -396,11 +432,18 @@ async function main(): Promise<void> {
     }
     const now = new Date().toISOString();
     const outcomes: GroupPlan[] = [];
+    const notes = new Map<string, string>();
     for (const plan of plans) {
       const outcome = await mergeSerial(db, plan.serial, now);
       if (outcome.kind === 'merged' || outcome.kind === 'manual') outcomes.push(outcome.plan);
+      if (outcome.kind === 'merged') {
+        for (const [id, note] of outcome.serial2Notes) notes.set(id, note);
+      }
     }
-    await Bun.write(resolve(dir, 'penyatuan-serial.csv'), reportCsv(outcomes, true));
+    await Bun.write(resolve(dir, 'penyatuan-serial.csv'), reportCsv(outcomes, true, notes));
+    for (const note of notes.values()) {
+      if (note.includes('dibuang')) console.log(`Perhatian: ${note}`);
+    }
     console.log(`Selesai: ${outcomes.filter((p) => p.kind === 'merge').length} serial disatukan.`);
     console.log(`Laporan CSV: ${dir}`);
     if (manual.length > 0) {
