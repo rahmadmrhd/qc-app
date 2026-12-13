@@ -3,8 +3,8 @@
 // string dibatasi panjangnya, host harus sah, dan karakter kontrol ditolak.
 
 import { z } from 'zod';
-import { BRAND_ID_MAX } from '../../shared/countrylock-bundle';
 import type { AuthErrorCode as SharedAuthErrorCode } from '../../shared/contract';
+import { BRAND_ID_MAX } from '../../shared/countrylock-bundle';
 import type { DesktopCatalogDto } from '../../shared/desktop-catalog';
 import {
   type BRIDGE_CHANNELS,
@@ -105,7 +105,10 @@ export type {
   MarkerState,
   MndpDevice,
   RotationOutcome,
+  RotationResult,
+  RotationStatus,
   RouterFacts,
+  RouterInterface,
   RouterInventory,
   RouterProbeOutcome,
   RouterStatus,

@@ -245,6 +245,23 @@ function setup(overrides: Partial<IpcDeps> = {}, withBundle = true) {
       userDataDir: tmp,
       emitProgress: vi.fn(),
     },
+    // Rotasi interface Mode Tunggal (jembatan v19, fase 6 potongan): bawaan aman "tak ada router/bundel aktif"
+    // (tanpa pernah menyentuh `rotationService`) -- tes yang menguji resolusi nyata menimpa lewat
+    // `overrides.currentRouterOptions`/`currentBundleOptions`/`rotationService`.
+    rotationService: {
+      interfaces: vi.fn(async () => []),
+      switchTo: vi.fn(async () => ({ ok: false as const, outcome: 'unreachable' as const })),
+      status: vi.fn(async () => ({
+        activePort: null,
+        switching: false,
+        drift: 'none' as const,
+        journal: null,
+      })),
+      candidates: vi.fn(async () => ({ computerPort: null, selected: [] })),
+      setCandidates: vi.fn(),
+    },
+    currentRouterOptions: vi.fn(async () => null),
+    currentBundleOptions: vi.fn(async () => null),
     deviceWeb,
     emitProgress: (e) => progress.push(e),
     ...overrides,
@@ -1650,6 +1667,41 @@ describe('I-1 (re-review putaran 2): acquireRouterWrite()/releaseRouterWrite() -
   });
 });
 
+describe('canWriteRouter() (jembatan v19, gerbang sibuk gabungan rotasi interface)', () => {
+  test('menolak saat inject berjalan, tanpa mengklaim mutex tulis router', () => {
+    const { multi, ipc, store } = setup();
+    multi.isInjecting.mockReturnValue(true);
+    expect(ipc.canWriteRouter()).toBe(false);
+    // TIDAK terklaim oleh canWriteRouter -- ditolak SEBELUM mencoba klaim, jadi acquireRouterWrite berikutnya
+    // (simulasi jalur lain) masih berhasil.
+    expect(ipc.acquireRouterWrite()).toBe(true);
+    store.close();
+  });
+
+  test('menolak saat mutex tulis router sudah dipegang jalur lain', () => {
+    const { ipc, store } = setup();
+    ipc.acquireRouterWrite(); // simulasikan routerSync manual sedang berjalan
+    expect(ipc.canWriteRouter()).toBe(false);
+    store.close();
+  });
+
+  test('menerima saat semua kosong, lalu mengklaim (acquireRouterWrite berikutnya gagal)', () => {
+    const { ipc, store } = setup();
+    expect(ipc.canWriteRouter()).toBe(true);
+    expect(ipc.acquireRouterWrite()).toBe(false); // sudah terklaim oleh canWriteRouter di atas
+    store.close();
+  });
+
+  test('penolakan TIDAK memicu onRouterApplyIdle (beda dari klaim-lalu-lepas)', () => {
+    const onRouterApplyIdle = vi.fn();
+    const { multi, ipc, store } = setup({ onRouterApplyIdle });
+    multi.isInjecting.mockReturnValue(true);
+    ipc.canWriteRouter();
+    expect(onRouterApplyIdle).not.toHaveBeenCalled();
+    store.close();
+  });
+});
+
 describe('kanal routerSync (jembatan v18, terapkan selisih router jump)', () => {
   // Satu bridge "missing" -- cukup untuk `buildApplyPlan` menghasilkan tepat satu langkah `add`, tanpa menyentuh
   // sub-operasi pool/NAT yang lebih rumit (sudah diuji tersendiri di `countrylock/src/router/apply-plan.test.ts`).
@@ -2805,6 +2857,157 @@ describe('kanal routerSync (jembatan v18, terapkan selisih router jump)', () => 
     await expect(call(BRIDGE_CHANNELS.routerSyncReadDiff)).rejects.not.toThrow(
       /penggantian adapter jaringan|menyinkronkan konfigurasi router/i,
     );
+    store.close();
+  });
+});
+
+describe('kanal routerRotation (jembatan v19, rotasi interface Mode Tunggal)', () => {
+  test('routerRotationSwitchTo: meresolusi options/routerKey/bridgeName dari bundel + brandId, meneruskan hasil switchTo', async () => {
+    const switchTo = vi.fn(async () => ({ ok: true as const, active: 'ether3' }));
+    const currentBundleOptions = vi.fn(async () => ({
+      options: { host: '192.168.88.1', username: 'admin', password: 'rahasia' },
+      // routerKey = identitas (keputusan pemilik 2026-12-13, Catatan Implementer butir 3), BUKAN IP.
+      routerKey: 'MikroTik::RB760iGS',
+      bridgeName: 'BridgeAll',
+    }));
+    const { call, store } = setup({
+      rotationService: {
+        interfaces: vi.fn(async () => []),
+        switchTo,
+        status: vi.fn(),
+        candidates: vi.fn(),
+        setCandidates: vi.fn(),
+      },
+      currentBundleOptions,
+    });
+    const result = await call(BRIDGE_CHANNELS.routerRotationSwitchTo, 'merk-1', 'ether3');
+    expect(result).toEqual({ ok: true, active: 'ether3' });
+    expect(currentBundleOptions).toHaveBeenCalledWith('merk-1');
+    expect(switchTo).toHaveBeenCalledWith(
+      { host: '192.168.88.1', username: 'admin', password: 'rahasia' },
+      'MikroTik::RB760iGS',
+      'BridgeAll',
+      'ether3',
+    );
+    store.close();
+  });
+
+  test('routerRotationSwitchTo: brandId tak dikenal atau tanpa bundel aktif -> unreachable tanpa memanggil switchTo', async () => {
+    const switchTo = vi.fn();
+    const { call, store } = setup({
+      rotationService: {
+        interfaces: vi.fn(async () => []),
+        switchTo,
+        status: vi.fn(),
+        candidates: vi.fn(),
+        setCandidates: vi.fn(),
+      },
+      currentBundleOptions: vi.fn(async () => null),
+    });
+    const result = await call(BRIDGE_CHANNELS.routerRotationSwitchTo, 'merk-tak-dikenal', 'ether3');
+    expect(result).toEqual({ ok: false, outcome: 'unreachable' });
+    expect(switchTo).not.toHaveBeenCalled();
+    store.close();
+  });
+
+  test('routerRotationStatus: tanpa bundel/brandId aktif -> null (BUKAN status drift palsu)', async () => {
+    const status = vi.fn();
+    const { call, store } = setup({
+      rotationService: {
+        interfaces: vi.fn(async () => []),
+        switchTo: vi.fn(),
+        status,
+        candidates: vi.fn(),
+        setCandidates: vi.fn(),
+      },
+      currentBundleOptions: vi.fn(async () => null),
+    });
+    const result = await call(BRIDGE_CHANNELS.routerRotationStatus, 'merk-1');
+    expect(result).toBeNull();
+    expect(status).not.toHaveBeenCalled();
+    store.close();
+  });
+
+  test('routerRotationInterfaces: TANPA brandId, meresolusi lewat currentRouterOptions', async () => {
+    const interfaces = vi.fn(async () => [
+      { name: 'ether1', running: true, mac: '00:11:22:33:44:55', type: 'ether', bridge: null },
+    ]);
+    const currentRouterOptions = vi.fn(async () => ({
+      host: '192.168.88.1',
+      username: 'admin',
+      password: 'rahasia',
+    }));
+    const { call, store } = setup({
+      rotationService: {
+        interfaces,
+        switchTo: vi.fn(),
+        status: vi.fn(),
+        candidates: vi.fn(),
+        setCandidates: vi.fn(),
+      },
+      currentRouterOptions,
+    });
+    const result = await call(BRIDGE_CHANNELS.routerRotationInterfaces);
+    expect(result).toEqual([
+      { name: 'ether1', running: true, mac: '00:11:22:33:44:55', type: 'ether', bridge: null },
+    ]);
+    expect(interfaces).toHaveBeenCalledWith({
+      host: '192.168.88.1',
+      username: 'admin',
+      password: 'rahasia',
+    });
+    store.close();
+  });
+
+  test('routerRotationInterfaces: tanpa router aktif -> daftar kosong', async () => {
+    const { call, store } = setup({ currentRouterOptions: vi.fn(async () => null) });
+    const result = await call(BRIDGE_CHANNELS.routerRotationInterfaces);
+    expect(result).toEqual([]);
+    store.close();
+  });
+
+  test('routerRotationSetCandidates: meneruskan routerKey/bridgeName/selected ke layanan', async () => {
+    const setCandidates = vi.fn();
+    const { call, store } = setup({
+      rotationService: {
+        interfaces: vi.fn(async () => []),
+        switchTo: vi.fn(),
+        status: vi.fn(),
+        candidates: vi.fn(),
+        setCandidates,
+      },
+      currentBundleOptions: vi.fn(async () => ({
+        options: { host: '192.168.88.1', username: 'admin', password: 'x' },
+        routerKey: 'MikroTik::RB760iGS',
+        bridgeName: 'BridgeAll',
+      })),
+    });
+    await call(BRIDGE_CHANNELS.routerRotationSetCandidates, 'merk-1', ['ether2', 'ether3']);
+    expect(setCandidates).toHaveBeenCalledWith('MikroTik::RB760iGS', 'BridgeAll', [
+      'ether2',
+      'ether3',
+    ]);
+    store.close();
+  });
+
+  test('argumen tak valid ditolak sebelum menyentuh layanan (brandId kosong, target tak sah)', async () => {
+    const switchTo = vi.fn();
+    const { call, store } = setup({
+      rotationService: {
+        interfaces: vi.fn(async () => []),
+        switchTo,
+        status: vi.fn(),
+        candidates: vi.fn(),
+        setCandidates: vi.fn(),
+      },
+    });
+    await expect(call(BRIDGE_CHANNELS.routerRotationSwitchTo, '', 'ether3')).rejects.toThrow(
+      /Argumen tidak valid/,
+    );
+    await expect(
+      call(BRIDGE_CHANNELS.routerRotationSwitchTo, 'merk-1', 'ether3; DROP'),
+    ).rejects.toThrow(/Argumen tidak valid/);
+    expect(switchTo).not.toHaveBeenCalled();
     store.close();
   });
 });
