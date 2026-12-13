@@ -70,6 +70,31 @@ describe('backfillSerialNumbers', () => {
   });
 });
 
+describe('backfillSerialNumbers: menyelaraskan sisa image lama', () => {
+  test('slot 1 mengikuti serials.serial dan status terhapus; slot 2 mengikuti terhapusnya induk; idempoten', async () => {
+    await seedSerial(env, { id: 'p1', serial: 'AAA', serial2: 'BBB' });
+    await seedSerial(env, { id: 'p2', serial: 'CCC', serial2: 'DDD' });
+    // Image lama mengubah serial dan menghapus unit tanpa menyentuh serial_numbers.
+    await env.DB.prepare("UPDATE serials SET serial = 'AAA2' WHERE id = 'p1'").run();
+    await env.DB.prepare(
+      "UPDATE serials SET deleted_at = '2026-11-13T00:00:00.000Z', deleted_by = 'x@gmail.com' WHERE id = 'p2'",
+    ).run();
+    expect(await loadSerialRowByNumber(env.DB, 'AAA2')).toBeNull();
+    expect(await backfillSerialNumbers(env.DB)).toBe(3);
+    expect(await numbersOf('p1')).toEqual([
+      { slot: 1, serial: 'AAA2', deleted_at: '' },
+      { slot: 2, serial: 'BBB', deleted_at: '' },
+    ]);
+    expect(await numbersOf('p2')).toEqual([
+      { slot: 1, serial: 'CCC', deleted_at: '2026-11-13T00:00:00.000Z' },
+      { slot: 2, serial: 'DDD', deleted_at: '2026-11-13T00:00:00.000Z' },
+    ]);
+    expect((await loadSerialRowByNumber(env.DB, 'AAA2'))?.id.trim()).toBe('p1');
+    expect(await loadSerialRowByNumber(env.DB, 'DDD')).toBeNull();
+    expect(await backfillSerialNumbers(env.DB)).toBe(0);
+  });
+});
+
 describe('ensureSerialNumbersIndex', () => {
   test('idempoten: indeks sudah ada = exists', async () => {
     expect(await hasIndex()).toBe(true);

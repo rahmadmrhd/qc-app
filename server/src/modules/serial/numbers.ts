@@ -10,17 +10,41 @@ import { type Db, DbError } from '@server/core/db';
 export const SERIAL_NUMBERS_INDEX = 'serial_numbers_live';
 
 /**
- * Pengisi idempoten: slot 1 untuk setiap catatan serial (hidup maupun terhapus) yang belum punya baris slot 1. Tidak
- * menyentuh `serials` sama sekali (jadi `updated_at` tak berubah). Dijalankan tiap start agar catatan yang ditulis image
- * lama (rollback) pulih saat maju lagi. Mengembalikan jumlah baris yang ditambah.
+ * Pengisi dan penyelaras idempoten, dijalankan tiap start agar catatan yang ditulis image lama (rollback) pulih saat
+ * maju lagi. (1) Slot 1 untuk setiap catatan serial (hidup maupun terhapus) yang belum punya baris slot 1. (2) Slot 1
+ * yang tertinggal mengikuti `serials.serial` dan status terhapus induknya (image lama mengubah serial atau menghapus
+ * unit tanpa menyentuh tabel ini). (3) Slot 2 mengikuti status terhapus induknya (slot 2 tak pernah dihapus sendiri).
+ * Tidak menyentuh `serials` sama sekali (jadi `updated_at` tak berubah). Penyelarasan memakai `UPDATE IGNORE`: baris
+ * yang akan bentrok dengan indeks unik dilewati (peringatan log), tak pernah menggagalkan start. Mengembalikan jumlah
+ * baris yang ditambah atau diselaraskan.
  */
 export async function backfillSerialNumbers(db: Db): Promise<number> {
-  const result = await db
+  const inserted = await db
     .prepare(
       'INSERT IGNORE INTO serial_numbers (serial_id, slot, serial, deleted_at, deleted_by) SELECT s.id, 1, s.serial, s.deleted_at, s.deleted_by FROM serials s WHERE NOT EXISTS (SELECT 1 FROM serial_numbers n WHERE n.serial_id = s.id AND n.slot = 1)',
     )
     .run();
-  return result.meta.changes;
+  const slotOne = await db
+    .prepare(
+      'UPDATE IGNORE serial_numbers n JOIN serials s ON s.id = n.serial_id SET n.serial = s.serial, n.deleted_at = s.deleted_at, n.deleted_by = s.deleted_by WHERE n.slot = 1 AND (n.serial <> s.serial OR n.deleted_at <> s.deleted_at OR n.deleted_by <> s.deleted_by)',
+    )
+    .run();
+  const slotTwo = await db
+    .prepare(
+      'UPDATE IGNORE serial_numbers n JOIN serials s ON s.id = n.serial_id SET n.deleted_at = s.deleted_at, n.deleted_by = s.deleted_by WHERE n.slot = 2 AND (n.deleted_at <> s.deleted_at OR n.deleted_by <> s.deleted_by)',
+    )
+    .run();
+  const drift = await db
+    .prepare(
+      'SELECT COUNT(*) AS n FROM serial_numbers n JOIN serials s ON s.id = n.serial_id WHERE n.deleted_at <> s.deleted_at OR (n.slot = 1 AND n.serial <> s.serial)',
+    )
+    .first<{ n: number | string }>();
+  if (Number(drift?.n ?? 0) > 0) {
+    console.warn(
+      `Ada ${Number(drift?.n)} nomor Serial Number yang belum selaras dengan catatan induknya (bentrok dengan nomor lain).`,
+    );
+  }
+  return inserted.meta.changes + slotOne.meta.changes + slotTwo.meta.changes;
 }
 
 async function hasNumbersIndex(db: Db): Promise<boolean> {
