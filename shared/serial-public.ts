@@ -32,6 +32,8 @@ export interface SerialPublicReportDto {
   caseId: string;
   unit: {
     serial: string;
+    /** Nomor ke-2 unit berpasangan; tidak ada bila unit bernomor satu. */
+    serial2?: string;
     itemLabel: string;
     buCode: string;
     buName: string;

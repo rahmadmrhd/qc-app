@@ -244,6 +244,151 @@ export function splitSerialInput(
   return { serials, duplicates, rejected, truncated };
 }
 
+/** Serial pair: satu unit maksimal memuat dua nomor serial setara (slot 1 dan 2). */
+export const SERIAL_PER_UNIT_MAX = 2;
+
+/** Cara scan mengisi slot: `pairwise` = A1, B1, A2, B2; `columns` = semua SN 1 lalu semua SN 2. */
+export type SerialPairMode = 'pairwise' | 'columns';
+
+/** Satu unit hasil pemecahan tempelan; `explicit` = berasal dari baris dua sel (unit lengkap sekali masuk). */
+export interface PairUnit {
+  serial: string;
+  serial2?: string;
+  explicit: boolean;
+}
+
+export type PairRejectReason = 'too_many_cells' | 'same_serial' | 'invalid';
+
+export interface PairSplitResult {
+  units: PairUnit[];
+  duplicates: number;
+  rejected: { line: string; reason: PairRejectReason }[];
+  warnings: 'two_columns_not_pair'[];
+  truncated: boolean;
+}
+
+function pairCell(raw: string): string {
+  const trimmed = raw.trim();
+  if (trimmed.length >= 2 && trimmed.startsWith('"') && trimmed.endsWith('"')) {
+    return normalizeSerial(trimmed.slice(1, -1));
+  }
+  return normalizeSerial(trimmed);
+}
+
+/**
+ * Memecah teks tempelan (mis. dari Excel: sel dipisah TAB, baris dipisah baris baru) menjadi unit. Baris dua sel =
+ * satu unit lengkap pada item pair (`serialCount` 2); baris satu sel = satu unit tidak eksplisit (slot diisi menurut
+ * mode scan). Baris bermasalah (lebih dari dua sel, dua sel sama, sel kosong di tengah, nomor tak sah) ditolak UTUH.
+ * Untuk item bukan pair, baris dua sel menjadi dua unit terpisah dengan peringatan. Duplikat terhadap nomor yang sudah
+ * lolos di tempelan yang sama membuang seluruh baris. `splitSerialInput` tidak berubah.
+ */
+export function splitSerialPairInput(
+  text: string,
+  serialCount: 1 | 2,
+  max: number = SERIAL_LIMITS.inputLines,
+): PairSplitResult {
+  const units: PairUnit[] = [];
+  const seen = new Set<string>();
+  const rejected: PairSplitResult['rejected'] = [];
+  const warnings: PairSplitResult['warnings'] = [];
+  let duplicates = 0;
+  let truncated = false;
+  for (const line of text.split(/\r\n|\r|\n/)) {
+    if (line.trim() === '') continue;
+    const cells = line.split('\t').map(pairCell);
+    while (cells.length > 0 && cells[cells.length - 1] === '') cells.pop();
+    if (cells.length === 0) continue;
+    const reject = (reason: PairRejectReason) => rejected.push({ line: line.trim(), reason });
+    if (cells.some((cell) => serialProblem(cell) !== null)) {
+      reject('invalid');
+      continue;
+    }
+    if (cells.length > SERIAL_PER_UNIT_MAX) {
+      reject('too_many_cells');
+      continue;
+    }
+    const [first, second] = cells as [string, string | undefined];
+    if (second === undefined) {
+      if (seen.has(first)) {
+        duplicates++;
+        continue;
+      }
+      if (units.length >= max) {
+        truncated = true;
+        continue;
+      }
+      seen.add(first);
+      units.push({ serial: first, explicit: false });
+      continue;
+    }
+    if (serialCount === 1) {
+      if (!warnings.includes('two_columns_not_pair')) warnings.push('two_columns_not_pair');
+      for (const cell of [first, second]) {
+        if (seen.has(cell)) {
+          duplicates++;
+          continue;
+        }
+        if (units.length >= max) {
+          truncated = true;
+          continue;
+        }
+        seen.add(cell);
+        units.push({ serial: cell, explicit: false });
+      }
+      continue;
+    }
+    if (first === second) {
+      reject('same_serial');
+      continue;
+    }
+    if (seen.has(first) || seen.has(second)) {
+      duplicates++;
+      continue;
+    }
+    if (units.length >= max) {
+      truncated = true;
+      continue;
+    }
+    seen.add(first);
+    seen.add(second);
+    units.push({ serial: first, serial2: second, explicit: true });
+  }
+  return { units, duplicates, rejected, warnings, truncated };
+}
+
+/** Nomor tak kosong sebuah unit, urut slot. */
+export function serialsOf(unit: { serial: string; serial2?: string | null }): string[] {
+  const out: string[] = [];
+  if (unit.serial !== '') out.push(unit.serial);
+  if (unit.serial2 !== undefined && unit.serial2 !== null && unit.serial2 !== '') {
+    out.push(unit.serial2);
+  }
+  return out;
+}
+
+/**
+ * Slot kosong berikutnya untuk scan item pair menurut mode. `null` = tak ada slot kosong yang berlaku (semua baris
+ * lengkap, atau pada `columns` fase 1 semua SN 1 terisi): pemanggil menambah baris baru atau berganti fase.
+ */
+export function nextPairSlot(
+  rows: readonly { serial: string; serial2?: string }[],
+  mode: SerialPairMode,
+  columnPhase: 1 | 2,
+): { row: number; slot: 1 | 2 } | null {
+  for (let row = 0; row < rows.length; row++) {
+    const item = rows[row] as { serial: string; serial2?: string };
+    if (mode === 'pairwise') {
+      if (item.serial === '') return { row, slot: 1 };
+      if (item.serial2 === undefined || item.serial2 === '') return { row, slot: 2 };
+    } else if (columnPhase === 1) {
+      if (item.serial === '') return { row, slot: 1 };
+    } else if (item.serial2 === undefined || item.serial2 === '') {
+      return { row, slot: 2 };
+    }
+  }
+  return null;
+}
+
 /** `YYYY-MM-DD` yang merupakan tanggal kalender sah. */
 export function isIsoDate(value: string): boolean {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);

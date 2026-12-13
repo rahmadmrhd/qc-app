@@ -986,6 +986,8 @@ export interface ItemDto extends ItemSummaryDto {
   proofMin: number;
   /** Pcs per kardus untuk Stok Ready Gudang; 0 = belum diisi. */
   boxSize: number;
+  /** Jumlah nomor serial per unit: 1 (bawaan) atau 2 (tipe berpasangan). Tidak ada = 1. */
+  serialCount?: 1 | 2;
   createdAt: string;
   updatedBy: string;
 }
@@ -1015,6 +1017,8 @@ export interface SaveItemInput {
   proofMin?: number;
   /** Pcs per kardus (0 sampai `WAREHOUSE_BOX_LIMITS.sizeMax`); tidak dikirim = tak diubah, item baru = 0. */
   boxSize?: number;
+  /** Serial per unit: 1 atau 2 (tipe berpasangan); tidak dikirim = tak diubah, item baru = 1. */
+  serialCount?: 1 | 2;
   aliases: string[];
   /** Instruksi stiker; PUT utuh (daftar kosong = tanpa instruksi). */
   stickerPhotos: ItemStickerPhotoInput[];
@@ -2938,6 +2942,8 @@ export interface SerialSummaryDto {
   /** Nama BU; bersama `buCode` membentuk label `<kode> - <nama>` (`formatBuLabel`). */
   buName?: string;
   serial: string;
+  /** Nomor serial ke-2 unit berpasangan; kosong/tidak ada bila unit hanya bernomor satu. */
+  serial2?: string;
   itemId: string;
   itemLabel: string;
   testDate: string;
@@ -3008,6 +3014,8 @@ export interface SerialRowInput {
   locationId: string;
   sample: boolean;
   note: string;
+  /** Nomor serial ke-2: wajib pada item berpasangan (`serialCount` 2) untuk catatan BARU, ditolak pada item bernomor satu. */
+  serial2?: string;
   /** Asal catatan; disimpan di `data` kejadian `recorded`. Bawaan `manual`. */
   source?: 'manual' | 'countrylock';
   /**
@@ -3095,6 +3103,8 @@ export interface SerialListOutput {
 /** Bidang catatan serial yang boleh diubah (BU, status, dan stiker tidak). */
 export interface SerialEditable {
   serial: string;
+  /** Mengisi/mengganti nomor ke-2; unit berpasangan tak boleh kembali bernomor satu. */
+  serial2?: string;
   itemId: string;
   testDate: string;
   sample: boolean;
@@ -3257,6 +3267,8 @@ export interface SerialLookupMatchDto {
   buName?: string;
   itemLabel: string;
   serial: string;
+  /** Nomor serial ke-2 unit berpasangan (kosong/tidak ada = unit bernomor satu). */
+  serial2?: string;
   status: SerialStatus;
   custody: SerialCustody;
   locationName: string;
@@ -3284,6 +3296,8 @@ export interface SerialLookupManyInput {
 export interface SerialExistingDto {
   /** Serial ternormalisasi (kunci pencocokan di draft). */
   serial: string;
+  /** Semua nomor unit (urut slot); setiap nomor menjadi kunci pencocokan di draft. Tidak ada = `[serial]`. */
+  serials?: string[];
   id: string;
   itemId: string;
   itemLabel: string;
@@ -3322,6 +3336,8 @@ export interface SerialBuHistoryDto {
 /** Lapor Rusak untuk Serial Number yang belum tercatat: serial dibuat langsung berstatus Dilaporkan. */
 export interface SerialReportNewInput {
   serial: string;
+  /** Wajib bila Item berpasangan (`serialCount` 2). */
+  serial2?: string;
   itemId: string;
   buId: string;
   locationId: string;
@@ -3347,6 +3363,8 @@ export interface SerialCaseRowDto {
   number: string;
   serialId: string;
   serial: string;
+  /** Nomor serial ke-2 unit berpasangan (kosong/tidak ada = unit bernomor satu). */
+  serial2?: string;
   buId: string;
   buCode: string;
   /** Nama BU; bersama `buCode` membentuk label `<kode> - <nama>` (`formatBuLabel`). */
@@ -3399,6 +3417,8 @@ export interface SerialItemOptionDto {
   proofRequired: boolean;
   /** Jumlah foto bukti minimum (1 sampai 5). */
   proofMin: number;
+  /** Serial per unit (1 atau 2); tidak ada = 1. */
+  serialCount?: 1 | 2;
 }
 export interface ListSerialItemOptionsInput {
   query?: string;
