@@ -28,6 +28,7 @@ import {
   backfillSerialBusinessUnits,
   ensureSerialUniqueIndex,
 } from '@server/modules/serial/bu-history';
+import { backfillSerialNumbers, ensureSerialNumbersIndex } from '@server/modules/serial/numbers';
 import { createProofStore } from '@server/modules/serial/proof/store';
 import { ensureSystemStickerTypes } from '@server/modules/sticker/system-types';
 
@@ -183,6 +184,13 @@ export function createServer(config: Config, options: ServerOptions = {}): QcSer
           await ensureSerialUniqueIndex(env);
         } catch (error) {
           console.error('Persiapan riwayat BU serial gagal:', error);
+        }
+        // Serial pair: slot 1 `serial_numbers` semua catatan dilengkapi, lalu indeks unik nomor dibuat bila tak ada ganda.
+        try {
+          await backfillSerialNumbers(env.DB);
+          await ensureSerialNumbersIndex(env.DB);
+        } catch (error) {
+          console.error('Persiapan nomor serial (serial pair) gagal:', error);
         }
       }
       startBackground();

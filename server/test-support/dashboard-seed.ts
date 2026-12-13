@@ -94,6 +94,16 @@ export async function seedSerial(env: Db, row: SeedSerialRow): Promise<void> {
     )
     .run();
   await env.DB.prepare(
+    'INSERT INTO serial_numbers (serial_id, slot, serial, deleted_at, deleted_by) VALUES (?, 1, ?, ?, ?)',
+  )
+    .bind(
+      row.id,
+      row.serial ?? `SN-${row.id}`,
+      row.deletedAt ?? '',
+      row.deletedAt ? 'seed@gmail.com' : '',
+    )
+    .run();
+  await env.DB.prepare(
     "INSERT INTO serial_business_units (serial_id, bu_id, first_at, left_at) VALUES (?, ?, ?, '')",
   )
     .bind(row.id, buId, createdAt)

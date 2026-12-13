@@ -737,6 +737,31 @@ describe('serials.restore (pulihkan)', () => {
     });
   });
 
+  test('serial pair: hapus membawa kedua nomor; pulihkan ditolak bila SALAH SATU nomor dipakai unit hidup lain', async () => {
+    await seedSerial(env, { id: 'sn1', serial: 'AAA', serial2: 'BBB' });
+    expect((await remove('sn1')).ok).toBe(true);
+    const numbers = () =>
+      env.DB.prepare(
+        'SELECT slot, deleted_at FROM serial_numbers WHERE serial_id = ? ORDER BY slot',
+      )
+        .bind('sn1')
+        .all<{ slot: number; deleted_at: string }>()
+        .then((r) => r.results.map((n) => n.deleted_at));
+    expect(await numbers()).toEqual([NOW, NOW]);
+    env.clock.advance(1000);
+    // Nomor ke-2 unit lama kini dipakai unit hidup lain (slot 1 di sana).
+    await seedSerial(env, { id: 'sn2', serial: 'BBB', clientId: 'client-lain' });
+    const out = await restore('sn1');
+    expect(out.error?.code).toBe('CONFLICT');
+    expect(JSON.stringify(out.error)).toContain('Serial Number ini sudah dicatat ulang');
+    expect(await numbers()).toEqual([NOW, NOW]);
+    expect((await stateOf('sn1')).deleted_at).toBe(NOW);
+    // Setelah unit pengganti dihapus, pemulihan berhasil dan kedua nomor hidup lagi.
+    expect((await remove('sn2')).ok).toBe(true);
+    expect((await restore('sn1')).ok).toBe(true);
+    expect(await numbers()).toEqual(['', '']);
+  });
+
   test('batch pulihkan: yang sudah hidup sukses tanpa audit; hak manage atas SEMUA BU riwayat diperlukan', async () => {
     await seedSerial(env, { id: 'sn-a', serial: 'SN-A', buId: 'bu-a', itemId: 'i-a1' });
     await seedSerial(env, { id: 'sn-b', serial: 'SN-B', buId: 'bu-b', itemId: 'i-b' });

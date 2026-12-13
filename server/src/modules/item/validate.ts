@@ -451,6 +451,19 @@ function readOptionalBoxSize(
   return value;
 }
 
+/** `serialCount` opsional (nomor serial per unit): tak dikirim = undefined (tak diubah); bila ada harus 1 atau 2. */
+function readOptionalSerialCount(
+  value: unknown,
+  reader: { fail(key: string, message: string): void },
+): 1 | 2 | undefined {
+  if (value === undefined) return undefined;
+  if (value !== 1 && value !== 2) {
+    reader.fail('serialCount', 'Serial per unit harus 1 atau 2');
+    return undefined;
+  }
+  return value;
+}
+
 export function validateSaveItem(raw: unknown): SaveItemInput {
   const reader = readObject(raw);
   const id = reader.optionalId('id');
@@ -467,6 +480,7 @@ export function validateSaveItem(raw: unknown): SaveItemInput {
   const proofRequired = readOptionalProofRequired(reader.raw('proofRequired'), reader);
   const proofMin = readOptionalProofMin(reader.raw('proofMin'), reader);
   const boxSize = readOptionalBoxSize(reader.raw('boxSize'), reader);
+  const serialCount = readOptionalSerialCount(reader.raw('serialCount'), reader);
   const lists = firstErrorReader(reader);
   const aliases = readItemAliases(reader.raw('aliases'), lists);
   const stickerPhotos = readStickerPhotos(reader.raw('stickerPhotos'), lists);
@@ -487,6 +501,7 @@ export function validateSaveItem(raw: unknown): SaveItemInput {
     ...(proofRequired !== undefined ? { proofRequired } : {}),
     ...(proofMin !== undefined ? { proofMin } : {}),
     ...(boxSize !== undefined ? { boxSize } : {}),
+    ...(serialCount !== undefined ? { serialCount } : {}),
     aliases,
     stickerPhotos,
     accessories,

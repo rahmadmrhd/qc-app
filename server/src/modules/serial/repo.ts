@@ -10,6 +10,8 @@ export interface NewSerial {
   clientId: string;
   buId: string;
   serial: string;
+  /** Nomor ke-2 unit berpasangan (`serial_numbers` slot 2); tidak ada = unit bernomor satu. */
+  serial2?: string;
   itemId: string;
   testDate: string;
   sample: boolean;
@@ -150,6 +152,22 @@ export function insertSerialStmt(db: Preparer, serial: NewSerial): DbStatement {
     );
 }
 
+/**
+ * Penyisipan catatan serial beserta SEMUA nomornya (`serials` + baris `serial_numbers` slot 1 dan 2) untuk satu
+ * `batch()`: unit tak pernah tersimpan setengah jadi. Nomor yang bentrok dengan catatan hidup lain menggagalkan batch
+ * lewat indeks unik (`DbError` duplikat, dipetakan `SERIAL_CONFLICTS`).
+ */
+export function insertSerialStmts(db: Preparer, serial: NewSerial): DbStatement[] {
+  const stmts = [
+    insertSerialStmt(db, serial),
+    insertSerialNumberStmt(db, serial.id, 1, serial.serial),
+  ];
+  if (serial.serial2 !== undefined && serial.serial2 !== '') {
+    stmts.push(insertSerialNumberStmt(db, serial.id, 2, serial.serial2));
+  }
+  return stmts;
+}
+
 export function insertSerialStickerStmt(
   db: Preparer,
   serialId: string,
@@ -190,6 +208,8 @@ export interface SerialRow {
   bu_code: string;
   bu_name: string;
   serial: string;
+  /** Nomor ke-2 unit berpasangan; `''` bila unit bernomor satu (slot 2 di `serial_numbers`). */
+  serial2: string;
   item_id: string;
   brand_name: string | null;
   model: string | null;
@@ -227,7 +247,7 @@ export interface SerialRow {
   deleted_by: string;
 }
 
-const SERIAL_COLUMNS = `s.id, s.client_id, s.bu_id, bu.code AS bu_code, bu.name AS bu_name, s.serial, s.item_id, b.name AS brand_name, i.model, s.test_date, s.sample, s.note, s.location_id, l.name AS location_name, s.recorded_location_id, s.status, s.custody, s.open_case_id, s.transit_from_location_id, s.transit_to_location_id, s.transit_on, lf.name AS transit_from_name, lt.name AS transit_to_name, c.number AS open_case_number, EXISTS(SELECT 1 FROM serial_proof_photos pp WHERE pp.serial_id = s.id) AS has_proof, (SELECT COUNT(*) FROM serial_proof_photos pf WHERE pf.serial_id = s.id AND pf.state = 'failed') AS proof_problem, s.wh_created, s.created_at, s.created_by, s.updated_at, s.updated_by, s.deleted_at, s.deleted_by`;
+const SERIAL_COLUMNS = `s.id, s.client_id, s.bu_id, bu.code AS bu_code, bu.name AS bu_name, s.serial, COALESCE((SELECT n2.serial FROM serial_numbers n2 WHERE n2.serial_id = s.id AND n2.slot = 2 AND n2.deleted_at = s.deleted_at), '') AS serial2, s.item_id, b.name AS brand_name, i.model, s.test_date, s.sample, s.note, s.location_id, l.name AS location_name, s.recorded_location_id, s.status, s.custody, s.open_case_id, s.transit_from_location_id, s.transit_to_location_id, s.transit_on, lf.name AS transit_from_name, lt.name AS transit_to_name, c.number AS open_case_number, EXISTS(SELECT 1 FROM serial_proof_photos pp WHERE pp.serial_id = s.id) AS has_proof, (SELECT COUNT(*) FROM serial_proof_photos pf WHERE pf.serial_id = s.id AND pf.state = 'failed') AS proof_problem, s.wh_created, s.created_at, s.created_by, s.updated_at, s.updated_by, s.deleted_at, s.deleted_by`;
 
 /** Kolom khusus daftar: penanda Keluar Gudang (subkueri berat) tidak ikut pembacaan tunggal/aksi. */
 const SERIAL_LIST_COLUMNS = `${SERIAL_COLUMNS}, ${whRecordedSql('s')} AS wh_recorded, ${needsProofSql('s')} AS needs_proof`;
@@ -281,17 +301,33 @@ export async function loadBuHistory(db: Preparer, serialId: string): Promise<Ser
 export const SERIAL_PICK_ORDER_SQL =
   "(s.open_case_id <> '') DESC, (s.status = 'broken') DESC, s.test_date DESC, s.id DESC";
 
-/** Catatan serial HIDUP menurut nomor serial ternormalisasi (unik se-sistem), atau `null` bila belum ada. */
-export async function loadSerialRowBySerial(
+/**
+ * Catatan serial HIDUP menurut nomor serial ternormalisasi di SLOT MANA PUN (nomor unik se-sistem lewat
+ * `serial_numbers`), atau `null` bila belum ada. Satu-satunya fungsi pencarian nomor (menggantikan
+ * `loadSerialRowBySerial`): semua lookup mencocokkan nomor ke-1 maupun ke-2.
+ */
+export async function loadSerialRowByNumber(
   db: Preparer,
   serial: string,
 ): Promise<SerialRow | null> {
   return db
     .prepare(
-      `SELECT ${SERIAL_COLUMNS} ${SERIAL_FROM} WHERE ${liveWhere('s')} AND s.serial = ? ORDER BY ${SERIAL_PICK_ORDER_SQL} LIMIT 1`,
+      `SELECT ${SERIAL_COLUMNS} ${SERIAL_FROM} WHERE ${liveWhere('s')} AND s.id IN (SELECT sn.serial_id FROM serial_numbers sn WHERE sn.serial = ? AND sn.deleted_at = '') ORDER BY ${SERIAL_PICK_ORDER_SQL} LIMIT 1`,
     )
     .bind(serial)
     .first<SerialRow>();
+}
+
+/** Satu baris `serial_numbers` (slot 1 atau 2) untuk `batch()` yang sama dengan penyisipan/perubahan catatan serial. */
+export function insertSerialNumberStmt(
+  db: Preparer,
+  serialId: string,
+  slot: 1 | 2,
+  serial: string,
+): DbStatement {
+  return db
+    .prepare('INSERT INTO serial_numbers (serial_id, slot, serial) VALUES (?, ?, ?)')
+    .bind(serialId, slot, serial);
 }
 
 export interface SerialStickerRow {

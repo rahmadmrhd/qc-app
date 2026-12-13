@@ -131,6 +131,7 @@ export function EditSerialDialog({ serial, onClose }: EditSerialDialogProps) {
       const next: FieldErrors = {};
       const show: Record<keyof SerialEditable, string> = {
         serial: fresh.serial,
+        serial2: fresh.serial2 ?? '',
         itemId: fresh.itemLabel,
         testDate: fresh.testDate,
         sample: fresh.sample ? 'Sample' : 'Bukan sample',

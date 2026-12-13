@@ -30,7 +30,7 @@ import {
   insertNextEventStmt,
   itemLabelOf,
   loadSerialRow,
-  loadSerialRowBySerial,
+  loadSerialRowByNumber,
   SERIAL_PICK_ORDER_SQL,
   type SerialColumn,
   type SerialRow,
@@ -262,7 +262,7 @@ export async function recheckExistingSerial(
   memo: SerialLookupMemo,
 ): Promise<SerialRowResult | null> {
   for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
-    const existing = await loadSerialRowBySerial(env.DB, row.serial);
+    const existing = await loadSerialRowByNumber(env.DB, row.serial);
     if (!existing) return null;
     // Kirim ulang baris yang sama: kejadian dengan pengenal ini sudah ada (tanpa efek baru); pengenal milik serial lain =
     // baris tidak valid (bukan idempoten).

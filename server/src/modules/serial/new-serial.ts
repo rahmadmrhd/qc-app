@@ -1,7 +1,7 @@
 import type { DbStatement, Preparer } from '@server/core/db';
 import type { Env } from '@server/core/env';
 import { statementsFor } from '@server/core/events';
-import { insertEventStmt, insertSerialStickerStmt, insertSerialStmt } from './repo';
+import { insertEventStmt, insertSerialStickerStmt, insertSerialStmts } from './repo';
 
 export interface NewSerialInput {
   serialId: string;
@@ -10,6 +10,8 @@ export interface NewSerialInput {
   clientId: string;
   buId: string;
   serial: string;
+  /** Nomor ke-2 unit berpasangan; tidak ada = unit bernomor satu. */
+  serial2?: string;
   itemId: string;
   testDate: string;
   locationId: string;
@@ -40,11 +42,12 @@ export async function newSerialStatements(
 ): Promise<DbStatement[]> {
   const picks = input.stickerPicks.map((pick) => ({ stickerId: pick.stickerId, qty: pick.qty }));
   return [
-    insertSerialStmt(db, {
+    ...insertSerialStmts(db, {
       id: input.serialId,
       clientId: input.clientId,
       buId: input.buId,
       serial: input.serial,
+      ...(input.serial2 !== undefined ? { serial2: input.serial2 } : {}),
       itemId: input.itemId,
       testDate: input.testDate,
       sample: input.sample,

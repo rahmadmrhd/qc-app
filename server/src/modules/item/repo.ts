@@ -28,6 +28,8 @@ export interface ItemRecord {
   proofRequired: boolean;
   proofMin: number;
   boxSize: number;
+  /** Jumlah nomor serial per unit: 1 (bawaan) atau 2 (tipe berpasangan). */
+  serialCount: 1 | 2;
   aliases: string[];
   accessories: ItemAccessoryDto[];
   attachments: string[];
@@ -52,6 +54,7 @@ export interface ItemRow {
   proof_required: number | string;
   proof_min: number | string;
   box_size: number | string;
+  serial_count: number | string;
   aliases: string;
   accessories: string;
   attachments: string;
@@ -76,6 +79,7 @@ const ITEM_COLUMN_LIST = [
   'proof_required',
   'proof_min',
   'box_size',
+  'serial_count',
   'aliases',
   'accessories',
   'attachments',
@@ -139,6 +143,7 @@ export function toItem(row: ItemRow): ItemRecord {
     proofRequired: Number(row.proof_required) === 1,
     proofMin: Number(row.proof_min),
     boxSize: Number(row.box_size),
+    serialCount: Number(row.serial_count) === 2 ? 2 : 1,
     aliases: parseStrings(row.aliases),
     accessories: parseAccessories(row.accessories),
     attachments: parseStrings(row.attachments),
@@ -568,6 +573,27 @@ export function brandKeyGuardStmt(
     .bind(expectedKey, brandId);
 }
 
+const PAIRED_UNIT_EXISTS_SQL =
+  "EXISTS (SELECT 1 FROM serials s JOIN serial_numbers n ON n.serial_id = s.id AND n.slot = 2 AND n.deleted_at = '' WHERE s.item_id = ? AND s.deleted_at = '')";
+
+/** Apakah item ini masih punya unit serial HIDUP bernomor dua (syarat menolak turun dari 2 serial ke 1). */
+export async function hasPairedSerialUnits(db: Db, itemId: string): Promise<boolean> {
+  const row = await db
+    .prepare(`SELECT ${PAIRED_UNIT_EXISTS_SQL} AS present`)
+    .bind(itemId)
+    .first<{ present: number | string }>();
+  return Number(row?.present ?? 0) === 1;
+}
+
+/** Penjaga dalam batch: unit bernomor dua yang masuk setelah pemeriksaan membatalkan seluruh penyimpanan (CAS gagal). */
+export function pairedUnitsGuardStmt(db: Db, itemId: string): DbStatement {
+  return db
+    .prepare(
+      `SELECT CASE WHEN ${PAIRED_UNIT_EXISTS_SQL} THEN ${CAS_FAIL_SQL} ELSE 1 END AS guard_ok`,
+    )
+    .bind(itemId);
+}
+
 /** Penyisipan item (+ `item_alias_keys` dan `brands.item_count`). */
 export function insertItemStmts(db: Db, item: ItemRecord): DbStatement[] {
   const statements: DbStatement[] = [];
@@ -582,6 +608,7 @@ export function insertItemStmts(db: Db, item: ItemRecord): DbStatement[] {
     item.proofRequired ? 1 : 0,
     item.proofMin,
     item.boxSize,
+    item.serialCount,
     JSON.stringify(item.aliases),
     aliasKeysOf(item.aliases),
     JSON.stringify(item.accessories),
@@ -597,7 +624,7 @@ export function insertItemStmts(db: Db, item: ItemRecord): DbStatement[] {
   statements.push(
     db
       .prepare(
-        `INSERT INTO items (id, brand_id, model, \`key\`, is_country_lock, firmware, parallel_inject, proof_required, proof_min, box_size, aliases, alias_keys, accessories, attachments, detail_md, status, created_at, updated_at, updated_by, model_compact, firmware_compact) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO items (id, brand_id, model, \`key\`, is_country_lock, firmware, parallel_inject, proof_required, proof_min, box_size, serial_count, aliases, alias_keys, accessories, attachments, detail_md, status, created_at, updated_at, updated_by, model_compact, firmware_compact) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .bind(...binds),
   );
@@ -622,7 +649,7 @@ export function updateItemStmts(
   statements.push(
     db
       .prepare(
-        `UPDATE items SET brand_id = ?, model = ?, \`key\` = ?, is_country_lock = ?, firmware = ?, parallel_inject = ?, proof_required = ?, proof_min = ?, box_size = ?, aliases = ?, alias_keys = ?, accessories = ?, attachments = ?, detail_md = ?, status = ?, ${CAS_UPDATED_AT_SET}, updated_by = ?, model_compact = ?, firmware_compact = ? WHERE id = ?`,
+        `UPDATE items SET brand_id = ?, model = ?, \`key\` = ?, is_country_lock = ?, firmware = ?, parallel_inject = ?, proof_required = ?, proof_min = ?, box_size = ?, serial_count = ?, aliases = ?, alias_keys = ?, accessories = ?, attachments = ?, detail_md = ?, status = ?, ${CAS_UPDATED_AT_SET}, updated_by = ?, model_compact = ?, firmware_compact = ? WHERE id = ?`,
       )
       .bind(
         item.brandId,
@@ -634,6 +661,7 @@ export function updateItemStmts(
         item.proofRequired ? 1 : 0,
         item.proofMin,
         item.boxSize,
+        item.serialCount,
         JSON.stringify(item.aliases),
         aliasKeysOf(item.aliases),
         JSON.stringify(item.accessories),

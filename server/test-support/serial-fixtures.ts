@@ -150,6 +150,8 @@ export async function seedSerialWorld(env: Env): Promise<void> {
 export interface SeedSerial {
   id: string;
   serial: string;
+  /** Nomor ke-2 unit berpasangan (`serial_numbers` slot 2). */
+  serial2?: string;
   buId?: string;
   itemId?: string;
   testDate?: string;
@@ -207,6 +209,16 @@ export async function seedSerial(env: Env, serial: SeedSerial): Promise<void> {
       serial.createdBy ?? 'seed@gmail.com',
     )
     .run();
+  // Nomor unit seperti yang ditulis aplikasi (`serial_numbers`: slot 1 cermin `serials.serial`, slot 2 bila berpasangan).
+  await env.DB.prepare('DELETE FROM serial_numbers WHERE serial_id = ?').bind(serial.id).run();
+  await env.DB.prepare('INSERT INTO serial_numbers (serial_id, slot, serial) VALUES (?, 1, ?)')
+    .bind(serial.id, serial.serial)
+    .run();
+  if (serial.serial2 !== undefined && serial.serial2 !== '') {
+    await env.DB.prepare('INSERT INTO serial_numbers (serial_id, slot, serial) VALUES (?, 2, ?)')
+      .bind(serial.id, serial.serial2)
+      .run();
+  }
   // Baris riwayat BU "saat ini" seperti yang ditulis aplikasi (`serial_business_units`); sisa baris serial dengan id yang
   // sama dari seed sebelumnya (tes yang mengosongkan `serials` lalu menyemai ulang) dibuang dulu.
   await env.DB.prepare('DELETE FROM serial_business_units WHERE serial_id = ?')

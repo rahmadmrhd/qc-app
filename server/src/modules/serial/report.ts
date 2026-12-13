@@ -28,8 +28,8 @@ import {
   activeItemWritableForBu,
   activeLocationName,
   insertEventStmt,
-  insertSerialStmt,
-  loadSerialRowBySerial,
+  insertSerialStmts,
+  loadSerialRowByNumber,
 } from './repo';
 import {
   ITEM_MESSAGE,
@@ -58,7 +58,7 @@ export async function lookupSerials(
   if (buIds.length === 0 || serialProblem(serial) !== null) return { matches: [], elsewhere: null };
   // Serial Number unik se-sistem: cari global lalu nilai hak tulis pada BU SAAT INI. Di luar hak tulis, hanya kode BU
   // saat ini yang terungkap (`elsewhere`), tanpa data lain.
-  const found = await loadSerialRowBySerial(env.DB, serial);
+  const found = await loadSerialRowByNumber(env.DB, serial);
   if (!found) return { matches: [], elsewhere: null };
   if (!buIds.includes(found.bu_id.trim())) {
     return { matches: [], elsewhere: { buCode: found.bu_code.trim() } };
@@ -143,7 +143,7 @@ export async function reportNewSerial(
     const statements: DbStatement[] = [
       // Penghitung nomor LP paling depan: rebutan muncul sebagai kegagalan penjaganya dan diulang.
       ...reservation.statements,
-      insertSerialStmt(env.DB, {
+      ...insertSerialStmts(env.DB, {
         id: serialId,
         clientId: `lapor-${serialId}`,
         buId: input.buId,
@@ -214,6 +214,7 @@ export async function reportNewSerial(
       throw mapDuplicateError(error, {
         serials_bu_serial: { message: DUPLICATE_MESSAGE, field: 'serial' },
         serials_serial: { message: DUPLICATE_MESSAGE, field: 'serial' },
+        serial_numbers: { message: DUPLICATE_MESSAGE, field: 'serial' },
         serials_client_id: { message: DUPLICATE_MESSAGE, field: 'serial' },
       });
     }

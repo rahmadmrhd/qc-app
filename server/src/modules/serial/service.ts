@@ -279,6 +279,8 @@ export const SERIAL_CONFLICTS = {
   // dan `serials_bu_serial` lama dibuang `ensureSerialUniqueIndex` saat start; entri keduanya dipertahankan selama data lama
   // dengan serial ganda lintas BU masih memakai `serials_bu_serial` sebagai penjaga.
   serials_serial: { message: DUPLICATE_MESSAGE, field: 'serial' },
+  // Serial pair: keunikan nomor di slot mana pun lewat `serial_numbers_live` (nama dasar `serial_numbers`).
+  serial_numbers: { message: DUPLICATE_MESSAGE, field: 'serial' },
   // Kunci idempoten kejadian (cek ulang dari Catat).
   serial_events_client_id: { message: DUPLICATE_MESSAGE, field: 'clientId' },
   serials_client_id: { message: DUPLICATE_MESSAGE, field: 'clientId' },
@@ -642,6 +644,7 @@ export function toSummary(row: SerialRow): SerialSummaryDto {
     buCode: row.bu_code.trim(),
     buName: row.bu_name.trim(),
     serial: row.serial,
+    ...(row.serial2 !== '' ? { serial2: row.serial2 } : {}),
     itemId: row.item_id.trim(),
     itemLabel: `${row.brand_name ?? ''} ${(row.model ?? '').trim()}`.trim(),
     testDate: row.test_date,
@@ -997,7 +1000,7 @@ async function updateOnce(
     // Serial Number unik se-sistem: bentrok dengan catatan di BU mana pun. Indeks unik (`serials_serial`) tetap penjaga
     // akhir; pemeriksaan ini menjaga juga selama indeks belum terpasang (ada serial ganda lama yang belum disatukan).
     const taken = await env.DB.prepare(
-      `SELECT 1 AS present FROM serials WHERE ${liveWhere()} AND serial = ? AND id <> ?`,
+      "SELECT 1 AS present FROM serial_numbers WHERE serial = ? AND deleted_at = '' AND serial_id <> ?",
     )
       .bind(fields.serial, row.id.trim())
       .first<{ present: number }>();
@@ -1060,6 +1063,14 @@ async function updateOnce(
         actorEmail: user.email,
         set,
       }),
+      // Slot 1 (`serial_numbers`) mencerminkan `serials.serial`.
+      ...(set.serial !== undefined
+        ? [
+            env.DB.prepare(
+              'UPDATE serial_numbers SET serial = ? WHERE serial_id = ? AND slot = 1',
+            ).bind(set.serial, row.id.trim()),
+          ]
+        : []),
       insertNextEventStmt(env.DB, {
         id: newId(),
         serialId: row.id.trim(),

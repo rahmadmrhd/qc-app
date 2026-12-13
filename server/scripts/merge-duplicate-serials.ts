@@ -27,7 +27,8 @@
 // pelaku, pesan, data) tidak pernah diubah.
 //
 // Setelah selesai tanpa sisa serial ganda, mulai ulang server (atau jalankan `ensureSerialUniqueIndex`) agar indeks unik
-// `serials_serial_live` dibuat (dan indeks lama `serials_serial`/`serials_bu_serial` dibuang). Laporan CSV berisi Serial Number: JANGAN di-commit.
+// `serials_serial_live` dibuat (dan indeks lama `serials_serial`/`serials_bu_serial` dibuang), begitu pula indeks unik
+// nomor serial pair `serial_numbers_live` (`ensureSerialNumbersIndex`). Laporan CSV berisi Serial Number: JANGAN di-commit.
 import { mkdir } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { createDb, type Db, type DbTx } from '@server/core/db';
@@ -299,6 +300,8 @@ export function mergeSerial(db: Db, serial: string, now: string): Promise<MergeO
     await foldEvents(tx, plan, now);
     for (const loser of plan.losers) await foldLoser(tx, plan.winner, loser, now);
     for (const loser of plan.losers) {
+      // Nomor catatan yang kalah (`serial_numbers`) ikut dibuang: sisa barisnya menahan indeks unik nomor selamanya.
+      await tx.prepare('DELETE FROM serial_numbers WHERE serial_id = ?').bind(loser.id).run();
       await tx.prepare('DELETE FROM serials WHERE id = ?').bind(loser.id).run();
     }
     return { kind: 'merged', plan };

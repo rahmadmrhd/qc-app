@@ -85,6 +85,7 @@ import {
   findItemWithBrandAny,
   HAS_MANUAL_BOOK_SQL,
   HAS_POSTEL_SQL,
+  hasPairedSerialUnits,
   type ItemRow,
   type ItemWithBrand,
   insertAliasKeyStmts,
@@ -95,6 +96,7 @@ import {
   itemIdsWithPostel,
   loadItemManualBooks,
   loadItemPostels,
+  pairedUnitsGuardStmt,
   parseStrings,
   replaceItemBusinessUnitsStmts,
   toItem,
@@ -170,6 +172,7 @@ export function toItemDto(
     proofRequired: item.proofRequired,
     proofMin: item.proofMin,
     boxSize: item.boxSize,
+    serialCount: item.serialCount,
     createdAt: item.createdAt,
     updatedBy: item.updatedBy,
   };
@@ -190,6 +193,7 @@ export function itemSnapshot(item: ItemView, detailHash?: string): Record<string
     proofRequired: item.proofRequired,
     proofMin: item.proofMin,
     boxSize: item.boxSize,
+    serialCount: item.serialCount,
     status: item.status,
     aliases: [...item.aliases],
     // Skalar teks (bukan objek) agar terbaca di UI Log Audit.
@@ -703,6 +707,7 @@ type ComparableItem = {
   proofRequired: boolean;
   proofMin: number;
   boxSize: number;
+  serialCount: 1 | 2;
   attachments: readonly string[];
   detail: string;
   accessories: readonly ItemAccessoryDto[];
@@ -723,6 +728,7 @@ export function itemContentEquals(a: ComparableItem, b: ComparableItem): boolean
     a.proofRequired !== b.proofRequired ||
     a.proofMin !== b.proofMin ||
     a.boxSize !== b.boxSize ||
+    a.serialCount !== b.serialCount ||
     a.status !== b.status ||
     a.detail !== b.detail ||
     a.attachments.length !== b.attachments.length ||
@@ -1054,6 +1060,7 @@ export async function planItemWrite(
     proofRequired: proof.proofRequired,
     proofMin: proof.proofMin,
     boxSize: input.boxSize ?? existing?.boxSize ?? 0,
+    serialCount: input.serialCount ?? existing?.serialCount ?? 1,
     aliases: [...input.aliases],
     accessories: input.accessories.map((accessory) => ({ ...accessory })),
     attachments: [...input.attachments],
@@ -1102,6 +1109,14 @@ export async function planItemWrite(
     const merged: ItemRecord = { ...existing, ...fields, status };
     const onlyStatus =
       existing.status !== status && itemContentEquals({ ...existing, status }, merged);
+    // Turun dari 2 serial ke 1 ditolak selama masih ada unit hidup bernomor dua (pemeriksaan + penjaga dalam batch).
+    const serialCountDowngrade = existing.serialCount === 2 && fields.serialCount === 1;
+    if (serialCountDowngrade && (await hasPairedSerialUnits(env.DB, id))) {
+      const message =
+        'Masih ada Serial Number berpasangan untuk tipe ini; tidak bisa diubah ke 1 serial';
+      throw appError('CONFLICT', message, { serialCount: message });
+    }
+    if (serialCountDowngrade) statements.push(pairedUnitsGuardStmt(env.DB, id));
     const before = await viewOf(env, existing);
     // Hash Markdown O(panjang): dihitung sekali bila teksnya tidak berubah.
     const beforeSnapshot = itemSnapshot(before);
