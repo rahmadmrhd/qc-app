@@ -375,6 +375,16 @@ Jangan menandai hasil sebelum diuji di komputer Windows nyata dengan perangkat u
 | P11 | Sidebar aplikasi dalam mode rel dan melayang, serta tema terang | Tata letak, kontras, dan tombol tetap terbaca; penampil tidak menimpa sidebar | |
 | P12 | DPI tinggi (150% atau 200%) | Ukuran panel dan tabel sesuai; tidak ada blur atau teks terpotong | |
 
+## Q. Serial pair pada Country Lock (2026-12-13; spek `2026-12-13-tipe-serupa-serial-pair-aturan-stiker-design.md` bagian 3)
+
+Uji dengan perangkat dari Tipe yang "Serial per unit" = 2 di katalog, dan satu Tipe biasa sebagai pembanding.
+
+| # | Langkah | Hasil yang diharapkan | Hasil |
+|---|---|---|---|
+| Q1 | Inject perangkat dari Tipe pair (tunggal, lalu Multi) | Baris draf lahir dengan SN 1 terkunci dan SN 2 kosong; baris bertanda belum lengkap; Simpan ditahan sampai SN 2 diisi | |
+| Q2 | Isi SN 2 di tabel draf, lalu Simpan ke Catat Serial Number | Unit tersimpan dua nomor; SN 1 tetap dari perangkat; tidak ada baris ganda | |
+| Q3 | Inject perangkat dari Tipe biasa | Baris lengkap tanpa kolom SN 2 yang wajib; Simpan tidak tertahan | |
+
 ## Pengisian hasil
 
 - Penguji dan tanggal: 
