@@ -45,6 +45,16 @@ describe('planSwitch', () => {
     expect(steps).toEqual([]);
   });
 
+  test('target SAMA DENGAN port komputer -> rencana KOSONG TOTAL, bukan menghapus semua port perangkat (C-1, review akhir: port komputer ada di filtered sehingga alreadyActive=true, lalu loop remove menghapus SEMUA entri non-komputer-non-target; karena target===computerPort, itu berarti SEMUA perangkat terhapus dan router tinggal port komputer saja -- pelanggaran A1)', () => {
+    const current = [
+      { id: '*1', bridge: 'BridgeAll', interface: 'ether2' },
+      { id: '*2', bridge: 'BridgeAll', interface: 'ether3' },
+      { id: '*3', bridge: 'BridgeAll', interface: 'ether5' }, // port komputer
+    ];
+    const steps = planSwitch('ether5', current, 'ether5', 'BridgeAll');
+    expect(steps).toEqual([]);
+  });
+
   test('target sudah aktif TAPI ada entri duplikat lain di bridge yang sama (drift) -> tetap remove duplikatnya, tanpa add', () => {
     const current = [
       { id: '*1', bridge: 'BridgeAll', interface: 'ether3' }, // target SUDAH aktif

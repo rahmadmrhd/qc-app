@@ -70,7 +70,12 @@ describe('openRotationStore: journal', () => {
 
   test('journal.set lalu get: mengembalikan nilai sama', () => {
     const store = openRotationStore(file);
-    const entry = { from: 'ether2', to: 'ether3', bridge: 'BridgeAll', startedAt: '2026-12-13T00:00:00.000Z' };
+    const entry = {
+      from: 'ether2',
+      to: 'ether3',
+      bridge: 'BridgeAll',
+      startedAt: '2026-12-13T00:00:00.000Z',
+    };
     store.journal.set('192.168.88.1', entry);
     expect(store.journal.get('192.168.88.1')).toEqual(entry);
     store.close();
@@ -90,7 +95,12 @@ describe('openRotationStore: journal', () => {
   });
 
   test('journal bertahan lewat buka-tutup ulang berkas yang sama (simulasi restart aplikasi)', () => {
-    const entry = { from: 'ether2', to: 'ether3', bridge: 'BridgeAll', startedAt: '2026-12-13T00:00:00.000Z' };
+    const entry = {
+      from: 'ether2',
+      to: 'ether3',
+      bridge: 'BridgeAll',
+      startedAt: '2026-12-13T00:00:00.000Z',
+    };
     const first = openRotationStore(file);
     first.journal.set('192.168.88.1', entry);
     first.close();

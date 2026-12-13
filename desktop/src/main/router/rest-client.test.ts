@@ -373,12 +373,18 @@ describe('listInterfaces', () => {
   test('mengembalikan daftar dari /rest/interface, bridge selalu null (RouterOS tak tahu keanggotaan bridge di koleksi ini)', async () => {
     const server = await start(
       {},
-      { interfaces: [{ name: 'ether5', running: true, 'mac-address': '00:11:22:33:44:55', type: 'ether' }] },
+      {
+        interfaces: [
+          { name: 'ether5', running: true, 'mac-address': '00:11:22:33:44:55', type: 'ether' },
+        ],
+      },
     );
     const result = await listInterfaces(opts(server));
     expect(result).toEqual({
       ok: true,
-      interfaces: [{ name: 'ether5', running: true, mac: '00:11:22:33:44:55', type: 'ether', bridge: null }],
+      interfaces: [
+        { name: 'ether5', running: true, mac: '00:11:22:33:44:55', type: 'ether', bridge: null },
+      ],
     });
   });
 
@@ -387,13 +393,39 @@ describe('listInterfaces', () => {
     const result = await listInterfaces(opts(server));
     expect(result).toEqual({ ok: false, outcome: 'bad-response' });
   });
+
+  test('hanya type "ether" yang disaring masuk -- interface bridge/VLAN/wireless TIDAK ikut ditawarkan sebagai kandidat (I-1, review akhir: spek G1 "daftar interface ethernet", bukan semua interface)', async () => {
+    const server = await start(
+      {},
+      {
+        interfaces: [
+          { name: 'ether5', running: true, 'mac-address': '00:11:22:33:44:55', type: 'ether' },
+          { name: 'BridgeAll', running: true, 'mac-address': '00:00:00:00:00:01', type: 'bridge' },
+          { name: 'vlan1', running: true, 'mac-address': '00:00:00:00:00:02', type: 'vlan' },
+        ],
+      },
+    );
+    const result = await listInterfaces(opts(server));
+    expect(result).toEqual({
+      ok: true,
+      interfaces: [
+        { name: 'ether5', running: true, mac: '00:11:22:33:44:55', type: 'ether', bridge: null },
+      ],
+    });
+  });
 });
 
 describe('listBridgePorts', () => {
   test('mengembalikan daftar dari /rest/interface/bridge/port', async () => {
-    const server = await start({}, { bridgePorts: [{ '.id': '*1', bridge: 'BridgeAll', interface: 'ether2' }] });
+    const server = await start(
+      {},
+      { bridgePorts: [{ '.id': '*1', bridge: 'BridgeAll', interface: 'ether2' }] },
+    );
     const result = await listBridgePorts(opts(server));
-    expect(result).toEqual({ ok: true, ports: [{ id: '*1', bridge: 'BridgeAll', interface: 'ether2' }] });
+    expect(result).toEqual({
+      ok: true,
+      ports: [{ id: '*1', bridge: 'BridgeAll', interface: 'ether2' }],
+    });
   });
 
   test('entri dengan .id tak sah dilewati (gagal tertutup per-entri)', async () => {
@@ -407,7 +439,10 @@ describe('listBridgePorts', () => {
       },
     );
     const result = await listBridgePorts(opts(server));
-    expect(result).toEqual({ ok: true, ports: [{ id: '*2', bridge: 'BridgeAll', interface: 'ether3' }] });
+    expect(result).toEqual({
+      ok: true,
+      ports: [{ id: '*2', bridge: 'BridgeAll', interface: 'ether3' }],
+    });
   });
 });
 
@@ -425,14 +460,20 @@ describe('addBridgePort', () => {
 
   test('menolak nama interface tak aman tanpa mengirim permintaan', async () => {
     const server = await start();
-    const result = await addBridgePort(opts(server), { bridge: 'BridgeAll', interface: 'ether3; DROP' });
+    const result = await addBridgePort(opts(server), {
+      bridge: 'BridgeAll',
+      interface: 'ether3; DROP',
+    });
     expect(result).toEqual({ ok: false, outcome: 'bad-response' });
     expect(server.requests).toEqual([]);
   });
 
   test('menolak nama bridge tak aman tanpa mengirim permintaan', async () => {
     const server = await start();
-    const result = await addBridgePort(opts(server), { bridge: 'Bridge All; DROP', interface: 'ether3' });
+    const result = await addBridgePort(opts(server), {
+      bridge: 'Bridge All; DROP',
+      interface: 'ether3',
+    });
     expect(result).toEqual({ ok: false, outcome: 'bad-response' });
     expect(server.requests).toEqual([]);
   });
@@ -440,10 +481,16 @@ describe('addBridgePort', () => {
 
 describe('removeBridgePort', () => {
   test('DELETE ke /rest/interface/bridge/port/<id>', async () => {
-    const server = await start({}, { bridgePorts: [{ '.id': '*1', bridge: 'BridgeAll', interface: 'ether2' }] });
+    const server = await start(
+      {},
+      { bridgePorts: [{ '.id': '*1', bridge: 'BridgeAll', interface: 'ether2' }] },
+    );
     const result = await removeBridgePort(opts(server), '*1');
     expect(result).toEqual({ ok: true });
-    expect(server.requests.at(-1)).toMatchObject({ method: 'DELETE', path: `${PATH_BRIDGE_PORTS}/*1` });
+    expect(server.requests.at(-1)).toMatchObject({
+      method: 'DELETE',
+      path: `${PATH_BRIDGE_PORTS}/*1`,
+    });
   });
 
   test('menolak id tak sah tanpa mengirim permintaan', async () => {
@@ -492,7 +539,11 @@ describe('listBridgeHosts', () => {
   test('mengembalikan daftar dari /rest/interface/bridge/host', async () => {
     const server = await start(
       {},
-      { bridgeHosts: [{ bridge: 'BridgeAll', 'mac-address': 'AA:BB:CC:DD:EE:FF', 'on-interface': 'ether5' }] },
+      {
+        bridgeHosts: [
+          { bridge: 'BridgeAll', 'mac-address': 'AA:BB:CC:DD:EE:FF', 'on-interface': 'ether5' },
+        ],
+      },
     );
     const result = await listBridgeHosts(opts(server));
     expect(result).toEqual({
@@ -505,5 +556,46 @@ describe('listBridgeHosts', () => {
     const server = await start({ '/rest/interface/bridge/host': 'html' });
     const result = await listBridgeHosts(opts(server));
     expect(result).toEqual({ ok: false, outcome: 'bad-response' });
+  });
+});
+
+// Sentinel sandi untuk metode TULIS baru (I-8, review akhir; spek §6 "Sentinel sandi: sama dengan fase 5a,
+// diperluas ke metode tulis baru" -- sudah ada untuk probeRouter, belum ada untuk keenam fungsi task 2 ini).
+// Sandi hanya boleh muncul di header Authorization terkirim, TAK PERNAH di hasil yang dikembalikan ke pemanggil
+// (yang pada akhirnya mengalir ke renderer lewat jembatan).
+describe('sentinel sandi: metode tulis baru tak pernah membocorkan password ke hasil', () => {
+  test('listInterfaces', async () => {
+    const server = await start({ '/rest/interface': 'error' });
+    expectNoSecret(await listInterfaces(opts(server, { password: SENTINEL })));
+  });
+
+  test('listBridgePorts', async () => {
+    const server = await start({ [PATH_BRIDGE_PORTS]: 'error' });
+    expectNoSecret(await listBridgePorts(opts(server, { password: SENTINEL })));
+  });
+
+  test('addBridgePort', async () => {
+    const server = await start({ [PATH_BRIDGE_PORTS]: 'error' });
+    expectNoSecret(
+      await addBridgePort(opts(server, { password: SENTINEL }), {
+        bridge: 'BridgeAll',
+        interface: 'ether3',
+      }),
+    );
+  });
+
+  test('removeBridgePort', async () => {
+    const server = await start({ [`${PATH_BRIDGE_PORTS}/*1`]: 'error' });
+    expectNoSecret(await removeBridgePort(opts(server, { password: SENTINEL }), '*1'));
+  });
+
+  test('clearArp', async () => {
+    const server = await start({ [PATH_ARP]: 'error' });
+    expectNoSecret(await clearArp(opts(server, { password: SENTINEL })));
+  });
+
+  test('listBridgeHosts', async () => {
+    const server = await start({ '/rest/interface/bridge/host': 'error' });
+    expectNoSecret(await listBridgeHosts(opts(server, { password: SENTINEL })));
   });
 });

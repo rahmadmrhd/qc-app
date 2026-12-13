@@ -14,7 +14,10 @@ import { DatabaseSync } from 'node:sqlite';
 import type { RotationJournal } from '@countrylock/router';
 
 export interface RotationStore {
-  candidates: { get(routerKey: string): string[] | null; set(routerKey: string, candidates: string[]): void };
+  candidates: {
+    get(routerKey: string): string[] | null;
+    set(routerKey: string, candidates: string[]): void;
+  };
   journal: {
     get(routerKey: string): RotationJournal | null;
     set(routerKey: string, journal: RotationJournal): void;
@@ -73,7 +76,9 @@ export function openRotationStore(file: string): RotationStore {
   }
 
   let closed = false;
-  const selectCandidates = db.prepare('SELECT json FROM router_interface_candidates WHERE router_key = ?');
+  const selectCandidates = db.prepare(
+    'SELECT json FROM router_interface_candidates WHERE router_key = ?',
+  );
   const upsertCandidates = db.prepare(
     `INSERT INTO router_interface_candidates (router_key, json, updated_at) VALUES (?, ?, ?)
      ON CONFLICT(router_key) DO UPDATE SET json = excluded.json, updated_at = excluded.updated_at`,

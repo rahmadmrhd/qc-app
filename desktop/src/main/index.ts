@@ -1146,6 +1146,7 @@ function runApp(): void {
       pending.close();
       draft.close();
       multiEvents.close();
+      rotationStore.close(); // Minor, review akhir: lupa ditutup saat shutdown (pola sama dengan tiga di atas)
     });
     syncBackground();
     // Pemeriksaan jaringan komputer dimulai di urutan start-up, setelah semuanya terpasang (jembatan, jendela, bundel);

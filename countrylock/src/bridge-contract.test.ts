@@ -692,7 +692,8 @@ describe('kanal router (jembatan v15)', () => {
     // bukan "router").
     expect(
       Object.keys(BRIDGE_CHANNELS).filter(
-        (k) => k.startsWith('router') && !k.startsWith('routerSync') && !k.startsWith('routerRotation'),
+        (k) =>
+          k.startsWith('router') && !k.startsWith('routerSync') && !k.startsWith('routerRotation'),
       ),
     ).toHaveLength(2);
     expect(UI_MIN_BRIDGE_VERSION).toBe(12);
@@ -1004,7 +1005,10 @@ describe('BRIDGE_ARGS.routerRotation* (fase 6 potongan)', () => {
   });
 
   test('routerRotationSwitchTo menerima nama interface sah dan brandId sah', () => {
-    expect(BRIDGE_ARGS.routerRotationSwitchTo.parse(['brand-1', 'ether3'])).toEqual(['brand-1', 'ether3']);
+    expect(BRIDGE_ARGS.routerRotationSwitchTo.parse(['brand-1', 'ether3'])).toEqual([
+      'brand-1',
+      'ether3',
+    ]);
   });
 
   test('routerRotationSwitchTo menolak brandId lebih dari BRAND_ID_MAX karakter', () => {

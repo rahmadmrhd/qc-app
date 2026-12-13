@@ -358,7 +358,9 @@ interface WriteCtx {
   signal: AbortSignal | undefined;
 }
 
-function resolveWriteCtx(options: ProbeRouterOptions): { ok: true; ctx: WriteCtx } | { ok: false; outcome: Outcome } {
+function resolveWriteCtx(
+  options: ProbeRouterOptions,
+): { ok: true; ctx: WriteCtx } | { ok: false; outcome: Outcome } {
   const { host, username, password } = options;
   const port = options.port ?? 80;
   if (!isIpv4(host) || !Number.isInteger(port) || port < 1 || port > 65535) {
@@ -384,7 +386,16 @@ function writeSend(
   method: RouterWriteMethod,
   body?: Record<string, string>,
 ): Promise<RouterRequestResult> {
-  return sendRouterRequest(ctx.fetchImpl, ctx.base, path, method, ctx.authorization, ctx.timeoutMs, ctx.signal, body);
+  return sendRouterRequest(
+    ctx.fetchImpl,
+    ctx.base,
+    path,
+    method,
+    ctx.authorization,
+    ctx.timeoutMs,
+    ctx.signal,
+    body,
+  );
 }
 
 /** Satu entri `GET PATH_INTERFACES`, RouterOS -> `RouterInterface`. `bridge` SELALU `null` di sini (koleksi
@@ -418,7 +429,11 @@ export async function listInterfaces(
     for (const entry of result.json) {
       if (isRecord(entry)) {
         const mapped = toRouterInterface(entry);
-        if (mapped !== null) interfaces.push(mapped);
+        // I-1 (review akhir): `/rest/interface` mengembalikan SEMUA jenis interface (bridge, vlan, wlan, dst),
+        // bukan hanya port ethernet fisik. Spek G1 minta "daftar interface ethernet" -- tanpa saringan ini,
+        // dialog kandidat (web) menawarkan bridge/VLAN sebagai kandidat rotasi, dan memilihnya akan gagal di
+        // `addBridgePort` (atau, untuk VLAN, mungkin DITERIMA RouterOS dan menyentuh VLAN yang tak berhubungan).
+        if (mapped !== null && mapped.type === 'ether') interfaces.push(mapped);
       }
     }
     return { ok: true, interfaces };
@@ -526,7 +541,10 @@ export async function clearArp(
  *  gagal tertutup, sama dengan `listInterfaces`. Tak pernah melempar. */
 export async function listBridgeHosts(
   options: ProbeRouterOptions,
-): Promise<{ ok: true; hosts: Array<{ bridge: string; mac: string; interface: string }> } | { ok: false; outcome: Outcome }> {
+): Promise<
+  | { ok: true; hosts: Array<{ bridge: string; mac: string; interface: string }> }
+  | { ok: false; outcome: Outcome }
+> {
   try {
     const resolved = resolveWriteCtx(options);
     if (!resolved.ok) return resolved;

@@ -40,8 +40,18 @@ export function RotationCandidatesDialog({
   onClose,
 }: RotationCandidatesDialogProps) {
   const offered = interfaces.filter((item) => item.name !== computerPort);
+  // I-1 (review akhir): usulan awal untuk router BARU (savedCandidates === null) tidak boleh mencentang
+  // interface yang `usedByOtherBridge` -- checkbox-nya memang `disabled` di bawah, tapi operator tak bisa
+  // melepasnya sendiri, dan `onSave` (di bawah) memfilter dari `selected` apa adanya, jadi tanpa ini interface
+  // milik bridge lain ikut tersimpan sebagai kandidat lewat usulan awal yang keliru.
   const [selected, setSelected] = useState<Set<string>>(
-    () => new Set(savedCandidates ?? offered.map((item) => item.name)),
+    () =>
+      new Set(
+        savedCandidates ??
+          offered
+            .filter((item) => item.bridge === null || item.bridge === bridgeName)
+            .map((item) => item.name),
+      ),
   );
 
   return (

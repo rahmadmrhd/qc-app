@@ -96,6 +96,28 @@ describe('RotationCandidatesDialog', () => {
     expect(screen.getByLabelText('ether2')).not.toBeDisabled();
   });
 
+  test('router baru (savedCandidates=null): interface milik bridge LAIN TIDAK tercentang sebagai usulan awal dan TIDAK ikut tersimpan (I-1, review akhir: checkbox-nya disabled jadi operator tak bisa melepasnya sendiri, tapi usulan awal yang keliru mencentangnya ikut masuk onSave begitu saja)', async () => {
+    const onSave = vi.fn();
+    const user = userEvent.setup();
+    render(
+      <RotationCandidatesDialog
+        interfaces={[
+          iface({ name: 'ether2', bridge: 'BridgeAll' }),
+          iface({ name: 'ether1', bridge: 'UBNTSingle' }), // dipakai bridge lain
+        ]}
+        computerPort="ether5"
+        bridgeName="BridgeAll"
+        savedCandidates={null}
+        onSave={onSave}
+        onClose={vi.fn()}
+      />,
+    );
+    expect(screen.getByLabelText('ether1')).not.toBeChecked();
+    expect(screen.getByLabelText('ether2')).toBeChecked();
+    await user.click(screen.getByRole('button', { name: /simpan/i }));
+    expect(onSave).toHaveBeenCalledWith(['ether2']);
+  });
+
   test('Simpan memanggil onSave dengan interface yang tercentang', async () => {
     const onSave = vi.fn();
     const user = userEvent.setup();

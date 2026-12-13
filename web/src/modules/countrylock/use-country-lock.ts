@@ -797,10 +797,13 @@ export function useCountryLock(
         if (rotationTarget !== undefined) {
           const rotationResult = await rotation.switchTo(rotationTarget);
           if (!rotationResult.ok) {
+            // Minor (review akhir): "interface tetap di posisi semula" bisa SALAH untuk outcome `verify-failed`
+            // (port mungkin sudah berpindah, hanya verifikasi yang gagal) dan `busy` (bukan soal posisi port
+            // sama sekali) -- pesan netral, arahkan periksa status alih-alih mengklaim keadaan port secara pasti.
             setLog((previous) =>
               appendLog(
                 previous,
-                'Rotasi otomatis gagal, interface tetap di posisi semula — pindah manual lewat tombol panah bila perlu.',
+                'Rotasi otomatis gagal — periksa interface aktif, pindah manual lewat tombol panah bila perlu.',
               ),
             );
           }

@@ -17,6 +17,12 @@ export function planSwitch(
   computerPort: string,
   bridgeName: string,
 ): RotationStep[] {
+  // C-1 (review akhir): target === port komputer dulu TIDAK ditolak -- port komputer selalu "sudah aktif" di
+  // bridge-nya sendiri, jadi loop remove di bawah menghapus SEMUA entri perangkat non-target, meninggalkan
+  // router hanya dengan port komputer. Pelanggaran A1 (router tak boleh pernah tanpa satu pun port perangkat).
+  if (target === computerPort) {
+    return [];
+  }
   const filtered = current.filter((entry) => entry.bridge === bridgeName);
   const alreadyActive = filtered.some((entry) => entry.interface === target);
 
