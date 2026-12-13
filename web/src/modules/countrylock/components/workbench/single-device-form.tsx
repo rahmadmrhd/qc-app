@@ -283,6 +283,7 @@ export function SingleDeviceForm({
             <Button
               type="button"
               variant="outline"
+              color="primary"
               size="icon"
               aria-label="Interface sebelumnya"
               disabled={routerRotation.switching || routerRotation.candidates.length === 0}
@@ -302,6 +303,7 @@ export function SingleDeviceForm({
                 <Button
                   type="button"
                   variant="ghost"
+                  color="primary"
                   disabled={routerRotation.switching || routerRotation.candidates.length === 0}
                   className="min-w-24 font-mono"
                 >
@@ -320,6 +322,7 @@ export function SingleDeviceForm({
             <Button
               type="button"
               variant="outline"
+              color="primary"
               size="icon"
               aria-label="Interface berikutnya"
               disabled={routerRotation.switching || routerRotation.candidates.length === 0}
@@ -338,6 +341,7 @@ export function SingleDeviceForm({
               <Button
                 type="button"
                 variant="ghost"
+                color="primary"
                 size="icon"
                 aria-label="Kelola kandidat interface"
                 disabled={routerRotation.switching}

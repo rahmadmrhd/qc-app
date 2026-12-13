@@ -88,7 +88,7 @@ export function RotationCandidatesDialog({
           })}
         </div>
         <DialogFooter>
-          <Button type="button" variant="outline" onClick={onClose}>
+          <Button type="button" variant="outline" color="primary" onClick={onClose}>
             Batal
           </Button>
           <Button
