@@ -51,6 +51,7 @@ export function detectDrift(
   const filtered = entries.filter((entry) => entry.bridge === bridgeName);
   const nonComputer = filtered.filter((entry) => entry.interface !== computerPort);
   if (nonComputer.length > 1) return 'half';
-  if (nonComputer.length === 0) return 'diverged';
-  return intendedPort === null || nonComputer[0].interface === intendedPort ? 'none' : 'diverged';
+  const only = nonComputer[0];
+  if (only === undefined) return 'diverged';
+  return intendedPort === null || only.interface === intendedPort ? 'none' : 'diverged';
 }
