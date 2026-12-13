@@ -123,9 +123,14 @@ function importsOf(source: string): ImportRef[] {
   return found;
 }
 
+/** Escape penuh karakter spesial regex (sama dengan `escapeRegExp` di `server/src/modules/backup/verify.ts`). */
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
 /** Benar bila `name` dirender sebagai tag JSX di `source` (`<Nama`, juga `<ns.Nama`). */
 function rendersJsx(source: string, name: string): boolean {
-  return new RegExp(`<${name.replace(/\$/g, '\\$')}\\b`).test(source);
+  return new RegExp(`<${escapeRegExp(name)}\\b`).test(source);
 }
 
 /**
