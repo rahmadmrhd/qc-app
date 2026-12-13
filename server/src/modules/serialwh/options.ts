@@ -11,7 +11,7 @@ import type {
   WarehouseOrderOptionDto,
   WarehouseOrderOptionsPageDto,
 } from '@shared/contract';
-import { normalizeKey } from '@shared/items';
+import { normalizeModelKey } from '@shared/items';
 import { orderKey, WAREHOUSE_LIMITS } from '@shared/serial-warehouse';
 import { whBuIds, whLiveBuIds } from './access';
 import { readableHandoverLocationIds } from './handover-shared';
@@ -51,7 +51,7 @@ export async function warehouseItemOptions(
     where.push(`i.id IN (${placeholders(ids.length)})`);
     binds.push(...ids);
   } else {
-    const query = normalizeKey(input.query ?? '');
+    const query = normalizeModelKey(input.query ?? '');
     if (query !== '') {
       where.push('(LOCATE(?, i.`key`) > 0 OR LOCATE(?, i.alias_keys) > 0)');
       binds.push(query, query);

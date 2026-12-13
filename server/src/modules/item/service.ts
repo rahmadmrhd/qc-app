@@ -60,7 +60,7 @@ import type {
   SaveItemInput,
   SetItemStatusInput,
 } from '@shared/contract';
-import { extractFileRefs, hashText, itemKey, normalizeKey } from '@shared/items';
+import { extractFileRefs, hashText, itemKey, normalizeModelKey } from '@shared/items';
 import { hasLevel } from '@shared/permissions';
 import { wibDateIso } from '@shared/postel';
 import {
@@ -344,7 +344,7 @@ export async function listItemPage(
   if (input.manualBook === 'missing') where.push(`NOT ${HAS_MANUAL_BOOK_SQL}`);
   if (input.postel === 'has') where.push(HAS_POSTEL_SQL);
   if (input.postel === 'missing') where.push(`NOT ${HAS_POSTEL_SQL}`);
-  const query = normalizeKey(input.query ?? '');
+  const query = normalizeModelKey(input.query ?? '');
   if (query !== '') {
     where.push('(LOCATE(?, i.`key`) > 0 OR LOCATE(?, i.alias_keys) > 0)');
     binds.push(query, query);
@@ -510,9 +510,9 @@ const OWNER_SELECT =
 const ALIAS_OWNER_SELECT =
   "SELECT 'a' AS src, a.`key` AS hit, i.id, i.model, b.name AS brand FROM item_alias_keys a JOIN items i ON i.id = a.item_id LEFT JOIN brands b ON b.id = i.brand_id";
 
-/** Kunci yang harus bebas: merk+tipe lalu tiap nama lain (urutan input; `normalizeKey` sekali per nama lain). */
+/** Kunci yang harus bebas: merk+tipe lalu tiap nama lain (urutan input; `normalizeModelKey` sekali per nama lain). */
 function nameKeysOf(input: SaveItemInput, key: string): { key: string; aliasKeys: string[] } {
-  return { key, aliasKeys: input.aliases.map((alias) => normalizeKey(alias)) };
+  return { key, aliasKeys: input.aliases.map((alias) => normalizeModelKey(alias)) };
 }
 
 /**

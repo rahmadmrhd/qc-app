@@ -548,4 +548,8 @@ export const SOFT_DELETE_EXEMPT: Record<string, string> = {
     'Menandai/membaca satu notifikasi menurut id dan penerima: tanpa data task atau serial yang perlu disaring; lonceng menyaringnya lewat `scopeClause`.',
   'server/src/modules/notification/repo.ts#notifications@4#c088baf7':
     'Baris notifikasi dibaca menurut penerima; keberadaan task/serial HIDUP dan hak diperiksa lewat `scopeClause` (lonceng, hitungan) atau `canReadNotification` (push, aliran SSE) saat dibaca/dikirim.',
+  'server/src/modules/item/key-backfill.ts#items@1#28d1ad75':
+    'Backfill kunci item sengaja ikut membaca item terhapus agar kunci mereka konsisten dengan indeks unik',
+  'server/src/modules/item/key-backfill.ts#brands@1#28d1ad75':
+    'Nama merk hanya dibaca untuk menyusun kunci item (termasuk item terhapus), bukan untuk menampilkan atau memilih merk',
 };

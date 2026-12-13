@@ -1,6 +1,6 @@
 import type { ItemDto, SaveItemInput } from '@shared/contract';
 import { MARKDOWN_MAX_LENGTH } from '@shared/files';
-import { ITEM_LIMITS, normalizeKey } from '@shared/items';
+import { ITEM_LIMITS, normalizeKey, normalizeModelKey } from '@shared/items';
 import { WAREHOUSE_BOX_LIMITS } from '@shared/serial-warehouse';
 import { SERIAL_PROOF_LIMITS } from '@shared/serials';
 import { INSTRUCTION_LIMITS } from '@shared/stickers';
@@ -30,7 +30,7 @@ export function parseAliasLines(text: string): string[] {
   const result: string[] = [];
   for (const line of text.split('\n')) {
     const alias = line.trim();
-    const key = normalizeKey(alias);
+    const key = normalizeModelKey(alias);
     if (alias === '' || seen.has(key)) continue;
     seen.add(key);
     result.push(alias);

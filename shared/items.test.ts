@@ -7,6 +7,7 @@ import {
   isKeyChar,
   itemKey,
   normalizeKey,
+  normalizeModelKey,
   normalizeNewlines,
 } from './items';
 
@@ -79,7 +80,47 @@ describe('normalizeKey', () => {
   });
 });
 
+describe('normalizeModelKey', () => {
+  test('plus dipertahankan di mana pun, tipe berbeda hanya karena plus tidak sama kunci', () => {
+    expect(normalizeModelKey('U-POE')).toBe('u poe');
+    expect(normalizeModelKey('U-POE+')).toBe('u poe+');
+    expect(normalizeModelKey('U-POE++')).toBe('u poe++');
+    expect(new Set(['U-POE', 'U-POE+', 'U-POE++'].map(normalizeModelKey)).size).toBe(3);
+    expect(normalizeModelKey('U6+')).toBe('u6+');
+    expect(normalizeModelKey('RB5009UG+S+IN')).toBe('rb5009ug+s+in');
+    expect(normalizeModelKey('C53UiG+5HPaxD2HPaxD-US')).toBe('c53uig+5hpaxd2hpaxd us');
+  });
+
+  test('titik hanya bermakna di antara dua angka', () => {
+    expect(normalizeModelKey('USW-Flex-2.5G-8-PoE')).toBe('usw flex 2.5g 8 poe');
+    expect(normalizeModelKey('2.5G')).not.toBe(normalizeModelKey('25G'));
+    expect(normalizeModelKey('v1.2.3')).toBe('v1.2.3');
+    expect(normalizeModelKey('AX.300')).toBe('ax 300');
+    expect(normalizeModelKey('a.1')).toBe('a 1');
+    expect(normalizeModelKey('1.a')).toBe('1 a');
+    expect(normalizeModelKey('.5')).toBe('5');
+  });
+
+  test('tanda hubung dan spasi hanya pemisah, tepi dirapikan, huruf kecil', () => {
+    expect(normalizeModelKey('  U7-Pro ')).toBe('u7 pro');
+    expect(normalizeModelKey('U7 Pro')).toBe(normalizeModelKey('u7-pro'));
+    expect(normalizeModelKey('')).toBe('');
+    expect(normalizeModelKey('---')).toBe('');
+  });
+
+  test('normalizeKey tidak berubah: plus dan titik tetap pemisah', () => {
+    expect(normalizeKey('U-POE+')).toBe('u poe');
+    expect(normalizeKey('2.5G')).toBe('2 5g');
+  });
+});
+
 describe('itemKey', () => {
+  test('bagian tipe memakai kunci tipe (plus bermakna), merk tetap normalizeKey', () => {
+    expect(itemKey('Ubiquiti', 'U-POE+')).toBe('ubiquiti u poe+');
+    expect(itemKey('Ubiquiti', 'U-POE+')).not.toBe(itemKey('Ubiquiti', 'U-POE'));
+    expect(itemKey('Ubi+quiti', 'U6+')).toBe('ubi quiti u6+');
+  });
+
   test('menggabungkan merk dan tipe', () => {
     expect(itemKey('Ubiquiti', 'ES-24 250W')).toBe('ubiquiti es 24 250w');
     expect(itemKey('UBIQUITI', 'es-24 250w')).toBe('ubiquiti es 24 250w');

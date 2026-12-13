@@ -14,7 +14,7 @@ import {
 } from '@shared/contract';
 import { FIRMWARE_CODE_MAX } from '@shared/countrylock-bundle';
 import { MARKDOWN_MAX_LENGTH } from '@shared/files';
-import { ITEM_LIMITS, normalizeKey, normalizeNewlines } from '@shared/items';
+import { ITEM_LIMITS, normalizeKey, normalizeModelKey, normalizeNewlines } from '@shared/items';
 import { WAREHOUSE_BOX_LIMITS } from '@shared/serial-warehouse';
 import { SERIAL_PROOF_LIMITS } from '@shared/serials';
 import { INSTRUCTION_LIMITS, type StickerMarkTarget } from '@shared/stickers';
@@ -47,11 +47,11 @@ function readItemAliases(value: unknown, reader: ObjectReader): string[] {
       reader.fail('aliases', `Maksimal ${ITEM_LIMITS.alias} karakter per nama lain`);
       continue;
     }
-    const key = normalizeKey(alias);
-    if (key === '') {
+    if (normalizeKey(alias) === '') {
       reader.fail('aliases', 'Nama lain harus memuat huruf atau angka');
       continue;
     }
+    const key = normalizeModelKey(alias);
     if (seen.has(key)) continue;
     seen.add(key);
     result.push(alias);

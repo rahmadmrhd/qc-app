@@ -42,7 +42,7 @@ import type {
   UpdateSerialBatchRowResult,
   UpdateSerialInput,
 } from '@shared/contract';
-import { normalizeKey } from '@shared/items';
+import { normalizeModelKey } from '@shared/items';
 import { wibDateIso } from '@shared/postel';
 import {
   normalizeSerial,
@@ -140,7 +140,7 @@ export async function queryItemOptions(
     where.push(`i.id IN (${placeholders(ids.length)})`);
     binds.push(...ids);
   } else {
-    const query = normalizeKey(input.query ?? '');
+    const query = normalizeModelKey(input.query ?? '');
     if (query !== '') {
       where.push('(LOCATE(?, i.`key`) > 0 OR LOCATE(?, i.alias_keys) > 0)');
       binds.push(query, query);

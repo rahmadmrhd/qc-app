@@ -13,7 +13,7 @@ import type {
   ItemPostelDto,
   ItemStatus,
 } from '@shared/contract';
-import { normalizeKey } from '@shared/items';
+import { normalizeModelKey } from '@shared/items';
 import { daysUntil, postelCondition, postelName } from '@shared/postel';
 
 export interface ItemRecord {
@@ -529,7 +529,7 @@ export function aliasKeysOf(aliases: readonly string[]): string {
 
 /** Kunci nama lain sebagai larik (urutan terjaga, tanpa duplikat); dasar `aliasKeysOf` dan tabel `item_alias_keys`. */
 export function aliasKeyList(aliases: readonly string[]): string[] {
-  return [...new Set(aliases.map((alias) => normalizeKey(alias)).filter((k) => k !== ''))];
+  return [...new Set(aliases.map((alias) => normalizeModelKey(alias)).filter((k) => k !== ''))];
 }
 
 /** Baris `item_alias_keys` baru: keunikan kunci nama lain dijaga PRIMARY KEY. */
