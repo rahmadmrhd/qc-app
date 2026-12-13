@@ -17,7 +17,7 @@ import {
   effectiveBuIds,
   effectiveCaseStatus,
 } from '../lib/case-filter';
-import { CUSTODY_LABEL, daysSpan, formatDay, STATUS_LABEL } from '../lib/labels';
+import { CUSTODY_LABEL, daysSpan, formatDay, STATUS_LABEL, serialLabel } from '../lib/labels';
 import { serialCaseListQueryOptions } from '../queries';
 import { SerialStatusBadge } from './serial-status-badge';
 
@@ -82,7 +82,7 @@ export function CaseListPage({ search, onSearchChange, onReport }: CaseListPageP
     {
       id: 'serial',
       header: 'Serial Number',
-      cell: (entry) => <span className="font-mono">{entry.serial}</span>,
+      cell: (entry) => <span className="font-mono">{serialLabel(entry)}</span>,
     },
     { id: 'item', header: 'Item', cell: (entry) => entry.itemLabel },
     {

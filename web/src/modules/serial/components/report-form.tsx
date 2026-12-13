@@ -1,14 +1,16 @@
 import { formatBuLabel } from '@shared/business-units';
 import type { SerialLookupMatchDto } from '@shared/contract';
 import { extractFileRefs } from '@shared/items';
-import { SERIAL_LIMITS } from '@shared/serials';
+import { normalizeSerial, SERIAL_LIMITS } from '@shared/serials';
 import { useQueryClient } from '@tanstack/react-query';
 import { type KeyboardEvent, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
 import { ApiError } from '@/lib/api/api-error';
 import { describeError } from '@/lib/api/describe-error';
 import { serialKeys } from '../keys';
-import { STATUS_LABEL } from '../lib/labels';
+import { STATUS_LABEL, serialLabel } from '../lib/labels';
 import { todayWib, toLocationOptions } from '../lib/locations';
 import { useSerialLocations } from '../lib/use-serial-locations';
 import { useActSerial, useReportNewSerial } from '../queries';
@@ -154,7 +156,7 @@ export function UnitSummary({ match }: { match: SerialLookupMatchDto }) {
     <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
       <div>
         <dt className="text-xs text-muted-foreground">Serial Number</dt>
-        <dd className="font-mono text-sm">{match.serial}</dd>
+        <dd className="font-mono text-sm">{serialLabel(match)}</dd>
       </div>
       <div>
         <dt className="text-xs text-muted-foreground">Item</dt>
@@ -191,6 +193,7 @@ export function NewReportForm({ serial, onDone, onStateChange }: NewReportFormPr
   const [item, setItem] = useState<ItemBuValue>(EMPTY_ITEM_BU);
   const [location, setLocation] = useState({ id: '', label: '' });
   const [message, setMessage] = useState('');
+  const [serial2, setSerial2] = useState('');
   const [messageBusy, setMessageBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [fields, setFields] = useState<Record<string, string>>({});
@@ -208,10 +211,13 @@ export function NewReportForm({ serial, onDone, onStateChange }: NewReportFormPr
     }
   }, [locations]);
 
+  // Item berpasangan: nomor ke-2 wajib (server menolak unit tak lengkap atau nomor yang sudah dipakai unit lain).
+  const pair = item.serialCount === 2;
   const ready =
     item.itemId !== '' &&
     item.buId !== '' &&
     location.id !== '' &&
+    (!pair || normalizeSerial(serial2) !== '') &&
     message.trim() !== '' &&
     !tooManyImages;
   useReportFormState(onStateChange, report.isPending, !messageBusy && ready);
@@ -222,6 +228,7 @@ export function NewReportForm({ serial, onDone, onStateChange }: NewReportFormPr
     try {
       const saved = await report.mutateAsync({
         serial,
+        ...(pair ? { serial2: normalizeSerial(serial2) } : {}),
         itemId: item.itemId,
         buId: item.buId,
         locationId: location.id,
@@ -231,7 +238,7 @@ export function NewReportForm({ serial, onDone, onStateChange }: NewReportFormPr
       toast.success(`Serial Number ${saved.serial} dilaporkan rusak`);
       onDone(saved.id);
     } catch (caught) {
-      const shown = ['itemId', 'buId', 'locationId', 'message'];
+      const shown = ['itemId', 'buId', 'locationId', 'message', 'serial2'];
       setFields(caught instanceof ApiError && caught.fields ? caught.fields : {});
       setError(generalMessage(caught, shown));
       // Serial ternyata sudah terdaftar (dicatat orang lain sejak dicari): pencarian diulang.
@@ -273,6 +280,28 @@ export function NewReportForm({ serial, onDone, onStateChange }: NewReportFormPr
             buError={fields.buId}
             disabled={report.isPending}
           />
+          {pair ? (
+            <div className="space-y-1.5">
+              <Label htmlFor="report-serial2" required>
+                Serial ke-2
+              </Label>
+              <Input
+                id="report-serial2"
+                aria-required="true"
+                className="font-mono"
+                value={serial2}
+                disabled={report.isPending}
+                aria-invalid={fields.serial2 ? true : undefined}
+                maxLength={SERIAL_LIMITS.serialMax * 4}
+                onChange={(event) => setSerial2(event.target.value)}
+              />
+              {fields.serial2 ? (
+                <p role="alert" className="text-xs text-destructive-text">
+                  {fields.serial2}
+                </p>
+              ) : null}
+            </div>
+          ) : null}
           <div className="space-y-1.5">
             <SerialLocationField
               id="report-location"
