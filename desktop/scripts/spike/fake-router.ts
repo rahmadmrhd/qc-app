@@ -91,6 +91,16 @@ const WRITABLE = new Set([
   'file',
 ]);
 
+/** Nama field yang diterima PUT (buat) dan PATCH (ubah) per koleksi; RouterOS menolak field tak dikenal. */
+const ALLOWED_FIELDS: Record<string, readonly string[]> = {
+  'interface/bridge': ['name', 'comment', 'protocol-mode', 'disabled'],
+  'ip/address': ['address', 'interface', 'comment', 'disabled'],
+  'ip/pool': ['name', 'ranges', 'comment'],
+  'ip/firewall/nat': ['chain', 'action', 'out-interface', 'disabled', 'comment'],
+  'system/script': ['name', 'source', 'comment'],
+  file: ['name', 'contents', 'type'],
+};
+
 function seedCollections(hostMacs: string[]): Map<string, Obj[]> {
   const m = new Map<string, Obj[]>();
   m.set('system/package', [{ '.id': '*1', name: 'routeros', version: '7.22.2' }]);
@@ -236,16 +246,8 @@ export function startFakeRouter(options: FakeRouterOptions = {}): Promise<FakeRo
   const asString = (v: unknown): unknown => (typeof v === 'boolean' ? String(v) : v);
 
   function create(path: string, body: Obj, res: ServerResponse): void {
-    const allowed: Record<string, string[]> = {
-      'interface/bridge': ['name', 'comment', 'protocol-mode', 'disabled'],
-      'ip/address': ['address', 'interface', 'comment', 'disabled'],
-      'ip/pool': ['name', 'ranges', 'comment'],
-      'ip/firewall/nat': ['chain', 'action', 'out-interface', 'disabled', 'comment'],
-      'system/script': ['name', 'source', 'comment'],
-      file: ['name', 'contents', 'type'],
-    };
     for (const key of Object.keys(body)) {
-      if (!allowed[path]?.includes(key)) return bad(res, `unknown parameter ${key}`);
+      if (!ALLOWED_FIELDS[path]?.includes(key)) return bad(res, `unknown parameter ${key}`);
     }
     if (path === 'file') {
       const name = typeof body.name === 'string' ? body.name : '';
@@ -355,6 +357,9 @@ export function startFakeRouter(options: FakeRouterOptions = {}): Promise<FakeRo
       if (!list || !row) return notFound(res);
       if (method === 'GET') return send(res, 200, row);
       if (method === 'PATCH') {
+        for (const key of Object.keys(body ?? {})) {
+          if (!ALLOWED_FIELDS[path]?.includes(key)) return bad(res, `unknown parameter ${key}`);
+        }
         for (const [k, v] of Object.entries(body ?? {})) setOwn(row, k, asString(v));
         return send(res, 200, row);
       }
