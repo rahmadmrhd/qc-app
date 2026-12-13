@@ -115,6 +115,9 @@ function readExisting(value: unknown): StagingExisting | undefined {
     hasOpenCase,
     recheckBuIds: [...recheckBuIds],
     proofMin,
+    ...(Array.isArray(value.serials) && value.serials.every((entry) => typeof entry === 'string')
+      ? { serials: [...(value.serials as string[])] }
+      : {}),
   };
 }
 

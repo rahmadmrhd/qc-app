@@ -51,6 +51,8 @@ export const ACTIVE_CASE_MESSAGE =
   'Serial ini sedang ada laporan aktif; selesaikan lewat halaman laporannya.';
 export const BROKEN_MESSAGE = 'Unit ini sudah dinyatakan rusak.';
 export const PAIR_SPLIT_MESSAGE = 'Dua nomor ini milik unit berbeda';
+/** Dua baris satu permintaan menunjuk unit yang sama (mis. nomor 1 dan nomor 2 di baris terpisah). */
+export const SAME_UNIT_MESSAGE = 'Unit ini sudah ada di baris lain';
 const BU_MESSAGE = 'BU ini tidak bisa dipilih untuk Serial Number yang sudah ada';
 const GENERIC_ITEM_MESSAGE = 'Item tidak ditemukan atau tidak bisa dipakai';
 const FAILED_MESSAGE = 'Serial Number gagal disimpan. Coba lagi';
@@ -311,6 +313,15 @@ export async function recheckExistingSerial(
         serial: row.serial,
       };
     }
+    // Satu unit hanya boleh ditulis satu baris per permintaan: baris kedua akan menggandakan kejadian dan potongan stok.
+    if (memo.unitWritten(existing.id.trim())) {
+      return {
+        clientId: row.clientId,
+        result: 'duplicate',
+        message: SAME_UNIT_MESSAGE,
+        serial: row.serial,
+      };
+    }
     const plan = await planRecheckFromRow(env, user, existing, row, memo);
     if (!plan.ok) {
       return {
@@ -322,6 +333,7 @@ export async function recheckExistingSerial(
     }
     try {
       await env.DB.batch(plan.statements);
+      memo.markUnitWritten(plan.serialId);
       return rechecked(row, plan.serialId);
     } catch (error) {
       // Penjaga CAS gagal (serial atau klaim foto berubah), BU target direbut (PRIMARY), kejadian dengan pengenal ini

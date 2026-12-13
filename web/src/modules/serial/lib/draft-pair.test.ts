@@ -1,10 +1,16 @@
+import type { SerialExistingDto } from '@shared/contract';
 import { expect, test } from 'vitest';
 import {
   addSerialsPair,
+  allNumbers,
   applyLookup,
+  applyLookupCounted,
   type Defaults,
   fromQcsnRows,
   incompleteCount,
+  removeRows,
+  SAME_UNIT_MESSAGE,
+  SPLIT_UNITS_MESSAGE,
   type StagingRow,
   toRowInput,
 } from './draft';
@@ -158,4 +164,83 @@ test('scan tunggal hanya mengisi slot baris dengan item yang sama', () => {
   expect(out.rows).toHaveLength(2);
   expect(out.rows[0]?.serial2).toBeUndefined();
   expect(out.rows[1]?.itemId).toBe('i1');
+});
+
+// Unit lama yang sudah tercatat (A1/B1): nomor pasangan yang dipindai belakangan tidak boleh membuat baris Cek ulang kedua.
+function unitDto(over: Partial<SerialExistingDto> = {}): SerialExistingDto {
+  return {
+    serial: 'A1',
+    serials: ['A1', 'B1'],
+    id: 'u1',
+    itemId: 'i1',
+    itemLabel: 'Pair Bridge',
+    buId: 'b1',
+    buCode: 'B1',
+    status: 'good',
+    hasOpenCase: false,
+    proofRequired: false,
+    proofMin: 0,
+    recheckBuIds: ['b1'],
+    ...over,
+  };
+}
+
+test('berpasangan: lookup selesai di antara dua scan, nomor pasangan terhitung duplikat', () => {
+  const first = add([], 'A1', 'pairwise').rows;
+  const looked = applyLookup(first, new Set(['A1']), [unitDto()]);
+  expect(looked[0]?.existing?.id).toBe('u1');
+  expect(allNumbers(looked).has('B1')).toBe(true);
+  const second = add(looked, 'B1', 'pairwise');
+  expect(second.report.duplicates).toBe(1);
+  expect(second.report.added).toBe(0);
+  expect(second.rows).toHaveLength(1);
+});
+
+test('per kolom: lookup selesai di antara dua scan, nomor pasangan terhitung duplikat', () => {
+  const first = add([], 'A1', 'columns', 1).rows;
+  const looked = applyLookup(first, new Set(['A1']), [unitDto()]);
+  const second = add(looked, 'B1', 'columns', 1);
+  expect(second.report.duplicates).toBe(1);
+  expect(second.rows).toHaveLength(1);
+  const phase2 = add(looked, 'B1', 'columns', 2);
+  expect(phase2.report.duplicates).toBe(1);
+  expect(phase2.rows).toHaveLength(1);
+});
+
+test('dua baris untuk satu unit (lookup datang sesudah kedua scan): baris kedua ditandai duplikat, tanda dicabut saat saudaranya dibuang', () => {
+  const ids = counter();
+  let rows = addSerialsPair([], 'A1', defaults, 2, 'columns', 1, ids, now).rows;
+  rows = addSerialsPair(rows, 'B1', defaults, 2, 'columns', 1, ids, now).rows;
+  expect(rows).toHaveLength(2);
+  const out = applyLookupCounted(rows, new Set(['A1', 'B1']), [unitDto()]);
+  expect(out.rows[0]?.result).toBeUndefined();
+  expect(out.rows[1]).toMatchObject({ result: 'duplicate', message: SAME_UNIT_MESSAGE });
+  const withoutFirst = removeRows(out.rows, new Set([out.rows[0]?.clientId ?? '']));
+  expect(withoutFirst).toHaveLength(1);
+  expect(withoutFirst[0]?.result).toBeUndefined();
+  expect(withoutFirst[0]?.message).toBeUndefined();
+});
+
+test('pasangan lintas unit: SN 1 milik unit A dan SN 2 milik unit B = baris gagal, bukan Cek ulang', () => {
+  const rows = add([], 'A1	C1', 'pairwise').rows;
+  const out = applyLookupCounted(rows, new Set(['A1', 'C1']), [
+    unitDto({ serials: ['A1', 'A2'] }),
+    unitDto({ id: 'u2', serial: 'C1', serials: ['C1', 'C2'] }),
+  ]);
+  expect(out.rows[0]).toMatchObject({ result: 'error', message: SPLIT_UNITS_MESSAGE });
+  expect(out.rows[0]?.existing).toBeUndefined();
+});
+
+test('SN 1 baru dan SN 2 milik unit lain = ditandai sudah dipakai, bukan Cek ulang', () => {
+  const rows = add([], 'NEW1	B1', 'pairwise').rows;
+  const out = applyLookupCounted(rows, new Set(['NEW1', 'B1']), [unitDto()]);
+  expect(out.rows[0]).toMatchObject({ result: 'duplicate' });
+  expect(out.rows[0]?.message).toContain('B1');
+  expect(out.rows[0]?.existing).toBeUndefined();
+});
+
+test('nomor di potongan lain belum ditanyakan: pertentangan tidak dinilai (server tetap menilai)', () => {
+  const rows = add([], 'NEW1	B1', 'pairwise').rows;
+  const out = applyLookupCounted(rows, new Set(['B1']), [unitDto()]);
+  expect(out.rows[0]?.result).toBeUndefined();
 });

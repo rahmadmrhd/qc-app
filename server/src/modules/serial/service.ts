@@ -381,8 +381,20 @@ export class SerialLookupMemo {
   private readonly locations = new Map<string, Promise<string | null>>();
   private readonly serialCounts = new Map<string, Promise<1 | 2>>();
   private readonly stickers = new Map<string, Promise<Map<string, Applicable[number]>>>();
+  /** Unit yang sudah ditulis baris lain dalam permintaan ini (dibuat atau dicek ulang); satu unit satu kejadian. */
+  private readonly writtenUnits = new Set<string>();
 
   constructor(private readonly env: Env) {}
+
+  /** Apakah baris sebelumnya dalam permintaan ini sudah menulis unit itu. */
+  unitWritten(serialId: string): boolean {
+    return this.writtenUnits.has(serialId);
+  }
+
+  /** Mencatat bahwa unit itu sudah ditulis oleh sebuah baris permintaan ini. */
+  markUnitWritten(serialId: string): void {
+    this.writtenUnits.add(serialId);
+  }
 
   /** Syarat item bagi serial di BU itu (`activeItemWritableForBu`); user sama selama satu permintaan. */
   activeItemWritableForBu(itemId: string, buId: string, user: UserContext): Promise<boolean> {
@@ -574,6 +586,7 @@ export async function createSerialOnce(
   ];
   try {
     await env.DB.batch(await buildStatements());
+    memo.markUnitWritten(serialId);
     return {
       clientId: row.clientId,
       result: 'created',

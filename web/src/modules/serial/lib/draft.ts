@@ -52,6 +52,11 @@ export interface StagingExisting {
   unitLocationId?: string | undefined;
   lastEventAt?: string | undefined;
   lastActorName?: string | undefined;
+  /**
+   * Semua nomor unit itu (ternormalisasi), bila unit berpasangan. Dipakai agar nomor pasangan yang dipindai belakangan
+   * terhitung duplikat (bukan baris Cek ulang kedua untuk unit yang sama). Metadata: tak membuat Simpan dibatalkan.
+   */
+  serials?: string[] | undefined;
 }
 
 export interface StagingRow {
@@ -169,6 +174,8 @@ export function allNumbers(rows: readonly StagingRow[]): Set<string> {
   const numbers = new Set<string>();
   for (const row of rows) {
     for (const number of serialsOf(row)) numbers.add(normalizeSerial(number));
+    // Baris Cek ulang memegang unit yang punya nomor lain (pasangan): nomor itu juga sudah "ada" di tabel.
+    for (const number of row.existing?.serials ?? []) numbers.add(normalizeSerial(number));
   }
   return numbers;
 }
@@ -449,6 +456,9 @@ export function toExisting(dto: SerialExistingDto): StagingExisting {
     ...(dto.unitLocationId === undefined ? {} : { unitLocationId: dto.unitLocationId }),
     ...(dto.lastEventAt === undefined ? {} : { lastEventAt: dto.lastEventAt }),
     ...(dto.lastActorName === undefined ? {} : { lastActorName: dto.lastActorName }),
+    ...(dto.serials !== undefined && dto.serials.length > 1
+      ? { serials: dto.serials.map(normalizeSerial) }
+      : {}),
   };
 }
 
@@ -531,11 +541,69 @@ function becomeRecheck(row: StagingRow, existing: StagingExisting): StagingRow {
   };
 }
 
+/** Pesan baris yang nomor-nomornya milik dua unit berbeda (sama dengan penolakan server). */
+export const SPLIT_UNITS_MESSAGE = 'Dua nomor ini milik unit berbeda';
+/** Pesan baris Cek ulang kedua untuk unit yang sudah ada di baris lain tabel. */
+export const SAME_UNIT_MESSAGE = 'Unit ini sudah ada di baris lain; hapus salah satu';
+const OWNED_BY_OTHER_SUFFIX = ' sudah dipakai unit lain';
+
+/**
+ * Pasangan nomor satu baris yang tidak mungkin diterima server: nomor-nomornya milik unit berbeda, atau nomor pertama
+ * baru tetapi nomor ke-2 sudah dipakai unit lain. `null` = tidak ada masalah yang terlihat dari hasil pencarian.
+ */
+function lookupConflict(
+  keys: readonly string[],
+  found: readonly (StagingExisting | undefined)[],
+): { result: 'error' | 'duplicate'; message: string } | null {
+  const ids = new Set(found.flatMap((entry) => (entry ? [entry.id] : [])));
+  if (ids.size > 1) return { result: 'error', message: SPLIT_UNITS_MESSAGE };
+  if (keys.length === 2 && found[0] === undefined && found[1] !== undefined) {
+    return { result: 'duplicate', message: `Serial ${keys[1]}${OWNED_BY_OTHER_SUFFIX}` };
+  }
+  return null;
+}
+
+function isConflictFlag(row: StagingRow): boolean {
+  return (
+    (row.result === 'error' || row.result === 'duplicate') &&
+    (row.message === SPLIT_UNITS_MESSAGE || row.message?.endsWith(OWNED_BY_OTHER_SUFFIX) === true)
+  );
+}
+
+/**
+ * Dua baris Cek ulang untuk unit yang sama (mis. nomor ke-2 dipindai sesudah nomor pertama sudah menjadi Cek ulang)
+ * menulis dua kejadian dan memotong stok dua kali: baris kedua dan seterusnya ditandai duplikat; tanda dicabut bila
+ * saudaranya sudah tidak ada. Mengembalikan larik yang SAMA bila tidak ada yang berubah.
+ */
+export function markSameUnit(rows: readonly StagingRow[]): StagingRow[] {
+  const seen = new Set<string>();
+  let changed = false;
+  const next = rows.map((row) => {
+    const flagged = row.message === SAME_UNIT_MESSAGE;
+    const id = row.existing?.id;
+    if (id !== undefined && seen.has(id)) {
+      if (flagged && row.result === 'duplicate') return row;
+      changed = true;
+      return { ...row, result: 'duplicate' as const, message: SAME_UNIT_MESSAGE };
+    }
+    if (id !== undefined) seen.add(id);
+    if (flagged) {
+      changed = true;
+      const { result: _result, message: _message, ...rest } = row;
+      return rest;
+    }
+    return row;
+  });
+  return changed ? next : (rows as StagingRow[]);
+}
+
 /**
  * Menerapkan hasil `serials.lookupMany` atas serial yang ditanyakan (`queried`, bentuk ternormalisasi): serial yang
  * sudah ada menjadikan barisnya Cek ulang atau menyegarkan datanya; serial yang tak ada lagi membuang penanda
- * `existing`. `changed` = banyak baris yang berubah SECARA STRUKTURAL; baris yang hanya metadata peringatannya berubah
- * disegarkan tanpa dihitung. Mengembalikan larik yang SAMA bila tak ada yang berubah sama sekali.
+ * `existing`. Baris yang nomor-nomornya bertentangan (milik unit berbeda, atau hanya nomor ke-2 yang sudah dipakai)
+ * ditandai gagal dan tidak menjadi Cek ulang; dua baris untuk unit yang sama ditandai duplikat. `changed` = banyak
+ * baris yang berubah SECARA STRUKTURAL; baris yang hanya metadata peringatannya berubah disegarkan tanpa dihitung.
+ * Mengembalikan larik yang SAMA bila tak ada yang berubah sama sekali.
  */
 export function applyLookupCounted(
   rows: readonly StagingRow[],
@@ -552,32 +620,66 @@ export function applyLookupCounted(
   const next = rows.map((row) => {
     const keys = serialsOf(row).map(normalizeSerial);
     if (!keys.some((key) => queried.has(key))) return row;
-    const existing = keys.map((key) => byKey.get(key)).find((entry) => entry !== undefined);
-    if (!existing) {
-      if (!row.existing) return row;
-      changed++;
-      touched = true;
-      const { existing: _gone, ...rest } = row;
-      // Bukan lagi Cek ulang: stiker kembali ke bawaan (semua yang berlaku), seperti baris biasa.
-      return { ...rest, stickers: null };
-    }
-    if (row.existing && sameExisting(row.existing, existing)) {
-      // Struktur sama: segarkan metadata peringatan saja (tanpa menghitung sebagai perubahan).
-      if (
-        row.existing.unitLocationId === existing.unitLocationId &&
-        row.existing.lastEventAt === existing.lastEventAt &&
-        row.existing.lastActorName === existing.lastActorName
-      ) {
+    const hits = keys.map((key) => byKey.get(key));
+    const existing = hits.find((entry) => entry !== undefined);
+    // Hanya dinilai bila semua nomor baris ikut ditanyakan (nomor di potongan lain belum bisa dibandingkan).
+    const conflict = keys.every((key) => queried.has(key)) ? lookupConflict(keys, hits) : null;
+    if (conflict) {
+      if (!row.existing && row.result === conflict.result && row.message === conflict.message) {
         return row;
       }
       touched = true;
-      return { ...row, existing };
+      changed++;
+      const { existing: _gone, ...rest } = row;
+      return {
+        ...rest,
+        ...(row.existing ? { stickers: null } : {}),
+        result: conflict.result,
+        message: conflict.message,
+      };
+    }
+    // Tanda pertentangan lama tak berlaku lagi (mis. unit lain sudah dihapus): dicabut.
+    const base = isConflictFlag(row) ? clearOutcomeOf(row) : row;
+    if (base !== row) touched = true;
+    if (!existing) {
+      if (!base.existing) return base;
+      changed++;
+      touched = true;
+      const { existing: _gone, ...rest } = base;
+      // Bukan lagi Cek ulang: stiker kembali ke bawaan (semua yang berlaku), seperti baris biasa.
+      return { ...rest, stickers: null };
+    }
+    if (base.existing && sameExisting(base.existing, existing)) {
+      // Struktur sama: segarkan metadata peringatan saja (tanpa menghitung sebagai perubahan).
+      if (
+        base.existing.unitLocationId === existing.unitLocationId &&
+        base.existing.lastEventAt === existing.lastEventAt &&
+        base.existing.lastActorName === existing.lastActorName &&
+        sameNumbers(base.existing.serials, existing.serials)
+      ) {
+        return base;
+      }
+      touched = true;
+      return { ...base, existing };
     }
     changed++;
     touched = true;
-    return becomeRecheck(row, existing);
+    return becomeRecheck(base, existing);
   });
-  return { rows: touched ? next : (rows as StagingRow[]), changed };
+  const marked = markSameUnit(next);
+  const final = touched || marked !== next ? marked : (rows as StagingRow[]);
+  return { rows: final, changed };
+}
+
+function clearOutcomeOf(row: StagingRow): StagingRow {
+  const { result: _result, message: _message, ...rest } = row;
+  return rest;
+}
+
+function sameNumbers(a: readonly string[] | undefined, b: readonly string[] | undefined): boolean {
+  const left = a ?? [];
+  const right = b ?? [];
+  return left.length === right.length && left.every((entry, index) => entry === right[index]);
 }
 
 /** Seperti `applyLookupCounted`, hanya mengembalikan barisnya. */
@@ -600,7 +702,8 @@ export function rowsToLookup(rows: readonly StagingRow[], done: ReadonlySet<stri
 }
 
 export function removeRows(rows: readonly StagingRow[], ids: ReadonlySet<string>): StagingRow[] {
-  return rows.filter((row) => !ids.has(row.clientId));
+  // Saudara yang tadinya ditandai "unit sama" tak lagi bermasalah bila baris pemiliknya dibuang.
+  return markSameUnit(rows.filter((row) => !ids.has(row.clientId)));
 }
 
 /**

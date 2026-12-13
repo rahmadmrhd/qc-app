@@ -156,6 +156,41 @@ describe('cek ulang lewat nomor mana pun', () => {
   });
 });
 
+describe('dua baris untuk satu unit dalam satu simpan', () => {
+  const recheckEvents = async (serialId: string): Promise<number> =>
+    Number(
+      (
+        await env.DB.prepare(
+          "SELECT COUNT(*) AS n FROM serial_events WHERE serial_id = ? AND type = 'recheck'",
+        )
+          .bind(serialId)
+          .first<{ n: number | string }>()
+      )?.n ?? 0,
+    );
+
+  test('nomor 1 dan nomor 2 unit lama di dua baris: baris kedua duplicate, satu kejadian, stok terpotong sekali', async () => {
+    await seedSerial(env, { id: 'sn-x', serial: 'PX1', serial2: 'PX2', itemId: 'i-a1' });
+    const picks = { stickers: [{ stickerId: 's1', qty: 1 }] };
+    const [first, second] = resultsOf(
+      await save([row({ serial: 'PX1', ...picks }), row({ serial: 'PX2', ...picks })]),
+    );
+    expect(first.result).toBe('rechecked');
+    expect(second.result).toBe('duplicate');
+    expect(second.message).toContain('baris lain');
+    expect(await recheckEvents('sn-x')).toBe(1);
+    expect(await stockOf('s1')).toBe(9);
+  });
+
+  test('unit baru dan baris berikutnya yang memakai nomor pasangannya: tidak ada kejadian cek ulang tambahan', async () => {
+    const [created, again] = resultsOf(
+      await save([row({ serial: 'NW1', serial2: 'NW2' }), row({ serial: 'NW2', stickers: [] })]),
+    );
+    expect(created.result).toBe('created');
+    expect(again.result).toBe('duplicate');
+    expect(await recheckEvents(created.id)).toBe(0);
+  });
+});
+
 describe('update: nomor ke-2', () => {
   async function stampOf(id: string): Promise<string> {
     const found = await env.DB.prepare('SELECT updated_at FROM serials WHERE id = ?')
