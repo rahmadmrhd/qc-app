@@ -70,11 +70,13 @@ export interface RotationService {
 }
 
 /** Kunci GABUNGAN store (Catatan task 4 butir 4) -- string opak, bukan kontrak `RotationStore`. Separator
- *  `\u001f` (unit separator), BUKAN `:` (Minor, review akhir): `routerKey` berbentuk `identity::board` yang
- *  sudah memuat `:`, jadi `:` sebagai pemisah bisa membuat DUA pasangan (routerKey, bridgeName) berbeda
- *  menghasilkan string gabungan sama persis (mis. `'A:B'`+`'C'` vs `'A'`+`'B:C'`), saling menimpa kandidat/
- *  jurnal satu sama lain. `\u001f` tak mungkin muncul di identity RouterOS atau nama bridge biasa; pola yang
- *  sama dipakai kursor gabungan `key`+`id` di server (lihat CLAUDE.md "kursor daftar item"). */
+ *  `\u001f` (unit separator), BUKAN `:` (Minor, review akhir): `routerKey` adalah `sn:<serial>` (keputusan
+ *  pemilik 2026-12-14, `desktop/src/main/index.ts` `resolveRouterKey`) atau cadangan `ib:<identity>::<board>`
+ *  untuk router tanpa serial -- cadangan itu MASIH memuat `:`, jadi `:` sebagai pemisah bisa membuat DUA
+ *  pasangan (routerKey, bridgeName) berbeda menghasilkan string gabungan sama persis (mis. `'ib:a:b'`+`'c'` vs
+ *  `'ib:a'`+`'b:c'`), saling menimpa kandidat/jurnal satu sama lain. `\u001f` tak mungkin muncul di identity
+ *  RouterOS, serial number, atau nama bridge biasa; pola yang sama dipakai kursor gabungan `key`+`id` di server
+ *  (lihat CLAUDE.md "kursor daftar item"). */
 function storeKey(routerKey: string, bridgeName: string): string {
   return `${routerKey}\u001f${bridgeName}`;
 }

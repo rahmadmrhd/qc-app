@@ -41,6 +41,7 @@ const TEXT_LIMIT = 100;
 const PATH_RESOURCE = '/rest/system/resource';
 const PATH_IDENTITY = '/rest/system/identity';
 const PATH_DEVICE_MODE = '/rest/system/device-mode';
+const PATH_ROUTERBOARD = '/rest/system/routerboard';
 // Diekspor (langkah 4): `apply-client.ts` memakai jalur yang SAMA untuk menulis penanda `qc-state` (`writeMarker`)
 // -- satu sumber, bukan salinan literal, pola yang sama dengan `PATH_BRIDGES` dkk. di `inventory-client.ts`.
 export const PATH_SCRIPT = '/rest/system/script';
@@ -266,6 +267,16 @@ function readIdentity(result: Fetched): string | null {
   return typeof name === 'string' ? clip(name) : null;
 }
 
+/** `serial-number` RouterOS -- CHR/non-RouterBoard melaporkan string kosong (bukan tak ada field), jadi kosong
+ *  diperlakukan sama dengan tak ada: `null`, bukan `''` (keputusan pemilik 2026-12-14). */
+function readSerialNumber(result: Fetched): string | null {
+  if (!result.ok) return null;
+  const record = firstObject(result.json);
+  const serial = record?.['serial-number'];
+  if (typeof serial !== 'string' || serial.length === 0) return null;
+  return clip(serial);
+}
+
 function readDeviceMode(result: Fetched): Record<string, string> | null {
   if (!result.ok) return null;
   const record = firstObject(result.json);
@@ -322,10 +333,11 @@ export async function probeRouter(options: ProbeRouterOptions): Promise<RouterPr
     if (signal?.aborted) return { ok: false, outcome: 'cancelled' };
 
     // Kegagalan sendiri-sendiri setelah `resource` sukses bersifat parsial, bukan galat.
-    const [identity, deviceMode, script] = await Promise.all([
+    const [identity, deviceMode, script, routerboard] = await Promise.all([
       get(PATH_IDENTITY),
       get(PATH_DEVICE_MODE),
       get(PATH_SCRIPT),
+      get(PATH_ROUTERBOARD),
     ]);
     if (signal?.aborted) return { ok: false, outcome: 'cancelled' };
     return {
@@ -334,6 +346,7 @@ export async function probeRouter(options: ProbeRouterOptions): Promise<RouterPr
         version: clip(version),
         board: clip(board),
         identity: readIdentity(identity),
+        serialNumber: readSerialNumber(routerboard),
         deviceMode: readDeviceMode(deviceMode),
         marker: readMarker(script),
       },

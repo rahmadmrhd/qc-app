@@ -52,6 +52,12 @@ export interface FakeRouterData {
   resource?: unknown;
   identity?: unknown;
   deviceMode?: unknown;
+  /** Isi awal jalur statis `/rest/system/routerboard` (keputusan pemilik 2026-12-14: `routerKey` memakai serial
+   *  number routerboard, bukan `identity::board`, karena unik per unit fisik sedangkan `identity` bisa diganti
+   *  admin dan `board` cuma nama model -- dua router baru-dari-pabrik model sama bisa berbagi keduanya). CHR/non-
+   *  RouterBoard mengembalikan `serial-number: ''` (bawaan di sini TETAP serial terisi; set `{ 'serial-number':
+   *  '' }` untuk menguji kasus CHR). */
+  routerboard?: unknown;
   /** Lama jawaban mode `slow` (ms); bawaan 5000. */
   slowMs?: number;
   /** Isi awal koleksi `/rest/system/script` (RouterOS memberi larik; tes boleh mengisi bentuk lain -- larik ->
@@ -120,6 +126,11 @@ const SLOW_MS = 5000;
 const DEFAULT_RESOURCE = { version: '7.22.2 (stable)', 'board-name': 'RB850Gx2', uptime: '1d' };
 const DEFAULT_IDENTITY = { name: 'Country Lock - 03' };
 const DEFAULT_DEVICE_MODE = { mode: 'enterprise', fetch: 'true', flagged: 'false' };
+const DEFAULT_ROUTERBOARD = {
+  routerboard: true,
+  model: 'RB850Gx2',
+  'serial-number': 'AB1234567890',
+};
 
 /** Sebelas jalur koleksi, DIURUTKAN dari yang paling spesifik -- `/rest/ip/dhcp-server/network` WAJIB diperiksa
  *  SEBELUM `/rest/ip/dhcp-server`, dan `/rest/interface/bridge/port`/`/rest/interface/bridge/host` (langkah
@@ -195,6 +206,7 @@ export function startFakeRouterRest(
     '/rest/system/resource': data.resource ?? DEFAULT_RESOURCE,
     '/rest/system/identity': data.identity ?? DEFAULT_IDENTITY,
     '/rest/system/device-mode': data.deviceMode ?? DEFAULT_DEVICE_MODE,
+    '/rest/system/routerboard': data.routerboard ?? DEFAULT_ROUTERBOARD,
   };
 
   // Koleksi (langkah 3, diperluas langkah 4 dengan bridge/port dan script): larik DIKLONING supaya fixture tes

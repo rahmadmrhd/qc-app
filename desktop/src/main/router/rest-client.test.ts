@@ -69,7 +69,7 @@ function expectNoSecret(result: unknown, password = SENTINEL): void {
 }
 
 describe('probeRouter: sukses', () => {
-  test('membaca fakta penuh dengan empat GET dan header Basic yang benar', async () => {
+  test('membaca fakta penuh dengan lima GET dan header Basic yang benar', async () => {
     const server = await start({}, { scripts: [{ name: 'lain', source: 'x' }] });
     const result = await probe(server, { password: 'rahasia' });
     expect(result).toEqual({
@@ -78,6 +78,7 @@ describe('probeRouter: sukses', () => {
         version: '7.22.2 (stable)',
         board: 'RB850Gx2',
         identity: 'Country Lock - 03',
+        serialNumber: 'AB1234567890',
         deviceMode: { mode: 'enterprise', fetch: 'true', flagged: 'false' },
         marker: { readable: true, source: null },
       },
@@ -86,6 +87,7 @@ describe('probeRouter: sukses', () => {
       'GET /rest/system/device-mode',
       'GET /rest/system/identity',
       'GET /rest/system/resource',
+      'GET /rest/system/routerboard',
       'GET /rest/system/script',
     ]);
     // `resource` dulu, baru tiga lainnya
@@ -144,6 +146,18 @@ describe('probeRouter: sukses', () => {
   test('resource berbentuk larik satu objek juga diterima', async () => {
     const server = await start({}, { resource: [{ version: '7.22.2', 'board-name': 'X' }] });
     expect((await probe(server)).ok).toBe(true);
+  });
+
+  test('CHR/non-RouterBoard (serial-number kosong) -> serialNumber null, bukan string kosong', async () => {
+    const server = await start({}, { routerboard: { routerboard: false, 'serial-number': '' } });
+    const result = await probe(server);
+    expect(result.ok && result.facts.serialNumber).toBeNull();
+  });
+
+  test('serial-number dipotong 100 karakter, sama seperti identity/board/version', async () => {
+    const server = await start({}, { routerboard: { 'serial-number': 'S'.repeat(200) } });
+    const result = await probe(server);
+    expect(result.ok && result.facts.serialNumber).toHaveLength(100);
   });
 });
 

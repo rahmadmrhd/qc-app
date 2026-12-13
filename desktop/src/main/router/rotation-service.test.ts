@@ -129,9 +129,9 @@ describe('createRotationService: switchTo', () => {
     const store = openRotationStore(tmpFile());
     const d = deps(fakeRest, store);
     const service = createRotationService(d);
-    const result = await service.switchTo(HOST_OPTS, 'MikroTik::RB750Gr3', 'BridgeAll', 'ether3');
+    const result = await service.switchTo(HOST_OPTS, 'sn:AB1234567890', 'BridgeAll', 'ether3');
     expect(result).toEqual({ ok: true, active: 'ether3' });
-    expect(store.journal.get('MikroTik::RB750Gr3\u001fBridgeAll')).toBeNull();
+    expect(store.journal.get('sn:AB1234567890\u001fBridgeAll')).toBeNull();
     expect(d.release).toHaveBeenCalledTimes(1);
     store.close();
   });
@@ -146,9 +146,9 @@ describe('createRotationService: switchTo', () => {
     const store = openRotationStore(tmpFile());
     const d = deps(fakeRest, store);
     const service = createRotationService(d);
-    const result = await service.switchTo(HOST_OPTS, 'MikroTik::RB750Gr3', 'BridgeAll', 'ether3');
+    const result = await service.switchTo(HOST_OPTS, 'sn:AB1234567890', 'BridgeAll', 'ether3');
     expect(result).toEqual({ ok: true, active: 'ether3' });
-    expect(store.journal.get('MikroTik::RB750Gr3\u001fBridgeAll')).toBeNull();
+    expect(store.journal.get('sn:AB1234567890\u001fBridgeAll')).toBeNull();
     expect(fakeRest.addCount()).toBe(0);
     expect(fakeRest.removeCount()).toBe(0);
     expect(d.release).toHaveBeenCalledTimes(1);
@@ -166,9 +166,9 @@ describe('createRotationService: switchTo', () => {
     const store = openRotationStore(tmpFile());
     const d = deps(fakeRest, store); // computerPort mock = 'ether5'
     const service = createRotationService(d);
-    const result = await service.switchTo(HOST_OPTS, 'MikroTik::RB750Gr3', 'BridgeAll', 'ether5');
+    const result = await service.switchTo(HOST_OPTS, 'sn:AB1234567890', 'BridgeAll', 'ether5');
     expect(result).toEqual({ ok: false, outcome: 'verify-failed' });
-    expect(store.journal.get('MikroTik::RB750Gr3\u001fBridgeAll')).toBeNull();
+    expect(store.journal.get('sn:AB1234567890\u001fBridgeAll')).toBeNull();
     expect(fakeRest.addCount()).toBe(0);
     expect(fakeRest.removeCount()).toBe(0);
     expect(d.release).toHaveBeenCalledTimes(1);
@@ -180,7 +180,7 @@ describe('createRotationService: switchTo', () => {
     const store = openRotationStore(tmpFile());
     const d = deps(fakeRest, store, { tryAcquire: () => false });
     const service = createRotationService(d);
-    const result = await service.switchTo(HOST_OPTS, 'MikroTik::RB750Gr3', 'BridgeAll', 'ether3');
+    const result = await service.switchTo(HOST_OPTS, 'sn:AB1234567890', 'BridgeAll', 'ether3');
     expect(result).toEqual({ ok: false, outcome: 'busy' });
     expect(fakeRest.requestCount()).toBe(0);
     expect(d.release).not.toHaveBeenCalled();
@@ -202,8 +202,8 @@ describe('createRotationService: switchTo', () => {
       },
     });
     const service = createRotationService(d);
-    const first = service.switchTo(HOST_OPTS, 'MikroTik::RB750Gr3', 'BridgeAll', 'ether3');
-    const second = await service.switchTo(HOST_OPTS, 'MikroTik::RB750Gr3', 'BridgeAll', 'ether4');
+    const first = service.switchTo(HOST_OPTS, 'sn:AB1234567890', 'BridgeAll', 'ether3');
+    const second = await service.switchTo(HOST_OPTS, 'sn:AB1234567890', 'BridgeAll', 'ether4');
     expect(second).toEqual({ ok: false, outcome: 'busy' });
     fakeRest.release();
     await first;
@@ -221,9 +221,9 @@ describe('createRotationService: switchTo', () => {
     const store = openRotationStore(tmpFile());
     const d = deps(fakeRest, store);
     const service = createRotationService(d);
-    const result = await service.switchTo(HOST_OPTS, 'MikroTik::RB750Gr3', 'BridgeAll', 'ether3');
+    const result = await service.switchTo(HOST_OPTS, 'sn:AB1234567890', 'BridgeAll', 'ether3');
     expect(result.ok).toBe(false);
-    expect(store.journal.get('MikroTik::RB750Gr3\u001fBridgeAll')).toEqual({
+    expect(store.journal.get('sn:AB1234567890\u001fBridgeAll')).toEqual({
       from: 'ether2',
       to: 'ether3',
       bridge: 'BridgeAll',
@@ -243,9 +243,9 @@ describe('createRotationService: switchTo', () => {
     const store = openRotationStore(tmpFile());
     const d = deps(fakeRest, store);
     const service = createRotationService(d);
-    const result = await service.switchTo(HOST_OPTS, 'MikroTik::RB750Gr3', 'BridgeAll', 'ether3');
+    const result = await service.switchTo(HOST_OPTS, 'sn:AB1234567890', 'BridgeAll', 'ether3');
     expect(result).toEqual({ ok: true, active: 'ether3' });
-    expect(store.journal.get('MikroTik::RB750Gr3\u001fBridgeAll')).toBeNull();
+    expect(store.journal.get('sn:AB1234567890\u001fBridgeAll')).toBeNull();
     store.close();
   });
 });
@@ -261,14 +261,14 @@ describe('createRotationService: status', () => {
     const store = openRotationStore(tmpFile());
     const d = deps(fakeRest, store);
     const service = createRotationService(d);
-    const pending = service.switchTo(HOST_OPTS, 'MikroTik::RB750Gr3', 'BridgeAll', 'ether3');
+    const pending = service.switchTo(HOST_OPTS, 'sn:AB1234567890', 'BridgeAll', 'ether3');
     await vi.waitFor(async () => {
-      const mid = await service.status(HOST_OPTS, 'MikroTik::RB750Gr3', 'BridgeAll');
+      const mid = await service.status(HOST_OPTS, 'sn:AB1234567890', 'BridgeAll');
       expect(mid.switching).toBe(true);
     });
     fakeRest.release();
     await pending;
-    const after = await service.status(HOST_OPTS, 'MikroTik::RB750Gr3', 'BridgeAll');
+    const after = await service.status(HOST_OPTS, 'sn:AB1234567890', 'BridgeAll');
     expect(after.switching).toBe(false);
     store.close();
   });
@@ -283,9 +283,9 @@ describe('createRotationService: status', () => {
     const store = openRotationStore(tmpFile());
     const d = deps(fakeRest, store);
     const service = createRotationService(d);
-    const pending = service.switchTo(HOST_OPTS, 'MikroTik::RB750Gr3', 'BridgeAll', 'ether3');
+    const pending = service.switchTo(HOST_OPTS, 'sn:AB1234567890', 'BridgeAll', 'ether3');
     await vi.waitFor(async () => {
-      const mid = await service.status(HOST_OPTS, 'MikroTik::RB750Gr3', 'BridgeAll');
+      const mid = await service.status(HOST_OPTS, 'sn:AB1234567890', 'BridgeAll');
       expect(mid.switching).toBe(true);
     });
     const other = await service.status(HOST_OPTS, '192.168.88.2', 'BridgeAll');
@@ -297,7 +297,7 @@ describe('createRotationService: status', () => {
 
   test('jurnal basi tersisa dari transaksi gagal sebelumnya dilaporkan sebagai drift', async () => {
     const store = openRotationStore(tmpFile());
-    store.journal.set('MikroTik::RB750Gr3\u001fBridgeAll', {
+    store.journal.set('sn:AB1234567890\u001fBridgeAll', {
       from: 'ether2',
       to: 'ether3',
       bridge: 'BridgeAll',
@@ -311,7 +311,7 @@ describe('createRotationService: status', () => {
     });
     const d = deps(fakeRest, store);
     const service = createRotationService(d);
-    const status = await service.status(HOST_OPTS, 'MikroTik::RB750Gr3', 'BridgeAll');
+    const status = await service.status(HOST_OPTS, 'sn:AB1234567890', 'BridgeAll');
     expect(status.journal).not.toBeNull();
     expect(status.drift).toBe('diverged');
     store.close();
@@ -319,7 +319,7 @@ describe('createRotationService: status', () => {
 
   test('jurnal yang router-nya sudah sampai di tujuan dibersihkan, bukan dilaporkan drift', async () => {
     const store = openRotationStore(tmpFile());
-    store.journal.set('MikroTik::RB750Gr3\u001fBridgeAll', {
+    store.journal.set('sn:AB1234567890\u001fBridgeAll', {
       from: 'ether2',
       to: 'ether3',
       bridge: 'BridgeAll',
@@ -333,10 +333,10 @@ describe('createRotationService: status', () => {
     });
     const d = deps(fakeRest, store);
     const service = createRotationService(d);
-    const status = await service.status(HOST_OPTS, 'MikroTik::RB750Gr3', 'BridgeAll');
+    const status = await service.status(HOST_OPTS, 'sn:AB1234567890', 'BridgeAll');
     expect(status.drift).toBe('none');
     expect(status.journal).toBeNull();
-    expect(store.journal.get('MikroTik::RB750Gr3\u001fBridgeAll')).toBeNull();
+    expect(store.journal.get('sn:AB1234567890\u001fBridgeAll')).toBeNull();
     store.close();
   });
 
@@ -350,7 +350,7 @@ describe('createRotationService: status', () => {
     });
     const d = deps(fakeRest, store, { computerPort: async () => null });
     const service = createRotationService(d);
-    const status = await service.status(HOST_OPTS, 'MikroTik::RB750Gr3', 'BridgeAll');
+    const status = await service.status(HOST_OPTS, 'sn:AB1234567890', 'BridgeAll');
     expect(status.drift).toBe('none');
     expect(status.activePort).toBeNull();
     store.close();
@@ -358,7 +358,7 @@ describe('createRotationService: status', () => {
 
   test('listBridgePorts gagal (router tak terjangkau) -> drift none (status tidak diketahui), BUKAN diverged palsu, jurnal tetap apa adanya (I-5, review akhir)', async () => {
     const store = openRotationStore(tmpFile());
-    store.journal.set('MikroTik::RB750Gr3\u001fBridgeAll', {
+    store.journal.set('sn:AB1234567890\u001fBridgeAll', {
       from: 'ether2',
       to: 'ether3',
       bridge: 'BridgeAll',
@@ -367,7 +367,7 @@ describe('createRotationService: status', () => {
     const fakeRest = createFakeRotationRest({ ports: [], failListBridgePorts: true });
     const d = deps(fakeRest, store);
     const service = createRotationService(d);
-    const status = await service.status(HOST_OPTS, 'MikroTik::RB750Gr3', 'BridgeAll');
+    const status = await service.status(HOST_OPTS, 'sn:AB1234567890', 'BridgeAll');
     expect(status.drift).toBe('none');
     expect(status.activePort).toBeNull();
     expect(status.journal).not.toBeNull(); // jurnal TIDAK dibuang begitu saja saat gagal baca
@@ -387,12 +387,12 @@ describe('createRotationService: status', () => {
     const service = createRotationService(d);
     const switchResult = await service.switchTo(
       HOST_OPTS,
-      'MikroTik::RB750Gr3',
+      'sn:AB1234567890',
       'BridgeAll',
       'ether3',
     );
     expect(switchResult.ok).toBe(false); // add('ether3') sukses, remove('ether2') gagal -> dua port aktif
-    const status = await service.status(HOST_OPTS, 'MikroTik::RB750Gr3', 'BridgeAll');
+    const status = await service.status(HOST_OPTS, 'sn:AB1234567890', 'BridgeAll');
     expect(status.drift).toBe('half');
     expect(status.journal).not.toBeNull();
     store.close();
@@ -400,15 +400,15 @@ describe('createRotationService: status', () => {
 });
 
 describe('createRotationService: candidates', () => {
-  test('dua pasangan (routerKey, bridgeName) BERBEDA yang jika digabung dengan separator ":" menghasilkan string sama PERSIS, tetap TIDAK saling menimpa kandidat (Minor, review akhir: collision storeKey -- routerKey bisa memuat ":" karena berbentuk identity::board)', async () => {
+  test('dua pasangan (routerKey, bridgeName) BERBEDA yang jika digabung dengan separator ":" menghasilkan string sama PERSIS, tetap TIDAK saling menimpa kandidat (Minor, review akhir: collision storeKey -- routerKey cadangan "ib:<identity>::<board>" masih memuat ":" untuk router tanpa serial number)', async () => {
     const store = openRotationStore(tmpFile());
     const service = createRotationService(
       deps(createFakeRotationRest(), store, { computerPort: async () => null }),
     );
-    // 'A:B' + ':' + 'C' === 'A' + ':' + 'B:C' === 'A:B:C' jika separator cuma ':' -- dua pasangan beda, kunci sama.
-    service.setCandidates('A:B', 'C', ['ether2']);
-    const other = await service.candidates(HOST_OPTS, 'A', 'B:C');
-    expect(other.selected).toEqual([]); // TIDAK bocor dari pasangan ('A:B', 'C')
+    // 'ib:a:b' + ':' + 'c' === 'ib:a' + ':' + 'b:c' === 'ib:a:b:c' jika separator cuma ':' -- dua pasangan beda, kunci sama.
+    service.setCandidates('ib:a:b', 'c', ['ether2']);
+    const other = await service.candidates(HOST_OPTS, 'ib:a', 'b:c');
+    expect(other.selected).toEqual([]); // TIDAK bocor dari pasangan ('ib:a:b', 'c')
     store.close();
   });
 
@@ -417,8 +417,8 @@ describe('createRotationService: candidates', () => {
     const service = createRotationService(
       deps(createFakeRotationRest(), store, { computerPort: async () => 'ether5' }),
     );
-    service.setCandidates('MikroTik::RB750Gr3', 'BridgeAll', ['ether2', 'ether3', 'ether5']);
-    const result = await service.candidates(HOST_OPTS, 'MikroTik::RB750Gr3', 'BridgeAll');
+    service.setCandidates('sn:AB1234567890', 'BridgeAll', ['ether2', 'ether3', 'ether5']);
+    const result = await service.candidates(HOST_OPTS, 'sn:AB1234567890', 'BridgeAll');
     expect(result.selected).toEqual(['ether2', 'ether3']);
     store.close();
   });

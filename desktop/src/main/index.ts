@@ -821,10 +821,17 @@ function runApp(): void {
       },
     });
 
-    // `resolveRouterKey` (keputusan pemilik 2026-12-13, Catatan Implementer butir 3): routerKey = identitas
-    // router (`identity::board` dari `probeRouter`), BUKAN alamat IP -- cache di memori proses per
-    // `options.host` supaya panggilan berulang dalam satu sesi tak memicu `probeRouter` berulang. Cache dibuang
-    // (bukan diperbarui) bila probe gagal; `null` dikembalikan, JANGAN memakai cache basi.
+    // `resolveRouterKey` (keputusan pemilik 2026-12-14, mengoreksi "Catatan Implementer butir 3" 2026-12-13):
+    // routerKey = SERIAL NUMBER routerboard (`sn:<serial>`), BUKAN `identity::board` -- unik per UNIT FISIK,
+    // sedangkan `identity` bisa diganti admin kapan saja dan `board` cuma nama model, sehingga dua router
+    // baru-dari-pabrik model sama (identity default "MikroTik") bisa berbagi KEDUANYA dan tabrakan. Ini sejalan
+    // dengan spek asli (`2026-12-10-country-lock-router-fase-6-design.md` §4/§5.7, G2: "identitas router
+    // (MAC/serial)") yang sudah menyebut serial sebagai opsi utama sejak awal; implementasi 2026-12-13 sempat
+    // menyimpang ke `identity::board` sebagai skema utama, diperbaiki di sini. Fallback `ib:<identity>::<board>`
+    // HANYA untuk router yang tak melaporkan serial (CHR/non-RouterBoard) -- prefiks `sn:`/`ib:` memisahkan dua
+    // namespace kunci secara eksplisit (tak pernah ambigu satu sama lain). BUKAN alamat IP -- cache di memori
+    // proses per `options.host` supaya panggilan berulang dalam satu sesi tak memicu `probeRouter` berulang.
+    // Cache dibuang (bukan diperbarui) bila probe gagal; `null` dikembalikan, JANGAN memakai cache basi.
     const routerKeyCache = new Map<string, string>();
     const resolveRouterKey = async (options: ProbeRouterOptions): Promise<string | null> => {
       const probe = await probeRouter(options);
@@ -832,7 +839,9 @@ function runApp(): void {
         routerKeyCache.delete(options.host);
         return null;
       }
-      const key = `${probe.facts.identity ?? ''}::${probe.facts.board}`;
+      const key = probe.facts.serialNumber
+        ? `sn:${probe.facts.serialNumber}`
+        : `ib:${probe.facts.identity ?? ''}::${probe.facts.board}`;
       routerKeyCache.set(options.host, key);
       return key;
     };

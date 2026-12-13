@@ -15,6 +15,10 @@ export interface RouterFacts {
   version: string;
   board: string;
   identity: string | null;
+  /** Serial number routerboard (keputusan pemilik 2026-12-14): `null` bila router tak melaporkannya (CHR/non-
+   *  RouterBoard, `serial-number` kosong) -- dasar `routerKey` di `desktop/src/main/index.ts`, unik per unit
+   *  fisik, berbeda dari `identity`/`board` yang bisa sama pada dua unit model sama belum di-rename. */
+  serialNumber: string | null;
   deviceMode: Record<string, string> | null;
   /** `readable === false` = daftar skrip gagal dibaca; `readable` dengan `source === null` = objek qc-state tak ada. */
   marker: { readable: boolean; source: string | null };
