@@ -383,14 +383,33 @@ export async function lookupSerialsMany(
   if (serials.length === 0) return { found: [] };
   const marks = serials.map(() => '?').join(', ');
   const rows = await env.DB.prepare(
-    `SELECT s.id, s.serial, s.item_id, s.bu_id, s.location_id, bu.code AS bu_code, bu.name AS bu_name, s.status, s.open_case_id, b.name AS brand_name, i.model, i.proof_required, i.proof_min FROM serials s JOIN business_units bu ON bu.id = s.bu_id LEFT JOIN items i ON i.id = s.item_id LEFT JOIN brands b ON b.id = i.brand_id WHERE ${liveWhere('s')} AND s.serial IN (${marks}) ORDER BY ${SERIAL_PICK_ORDER_SQL}`,
+    `SELECT s.id, s.serial, s.item_id, s.bu_id, s.location_id, bu.code AS bu_code, bu.name AS bu_name, s.status, s.open_case_id, b.name AS brand_name, i.model, i.proof_required, i.proof_min FROM serials s JOIN business_units bu ON bu.id = s.bu_id LEFT JOIN items i ON i.id = s.item_id LEFT JOIN brands b ON b.id = i.brand_id WHERE ${liveWhere('s')} AND s.id IN (SELECT sn.serial_id FROM serial_numbers sn WHERE sn.serial IN (${marks}) AND sn.deleted_at = '') ORDER BY ${SERIAL_PICK_ORDER_SQL}`,
   )
     .bind(...serials)
     .all<ExistingRow>();
-  // Selama serial ganda lama belum disatukan: satu entri per serial, catatan yang sama dengan pilihan jalur tulis.
+  // Semua nomor tiap unit (urut slot): satu unit dipetakan dari nomor MANA PUN yang dikirim, jadi nomor ke-2 pun ketemu.
+  const unitIds = rows.results.map((entry) => entry.id.trim());
+  const numbersOfUnit = new Map<string, string[]>();
+  if (unitIds.length > 0) {
+    const numbers = await env.DB.prepare(
+      `SELECT serial_id, serial FROM serial_numbers WHERE serial_id IN (${unitIds.map(() => '?').join(', ')}) AND deleted_at = '' ORDER BY serial_id, slot`,
+    )
+      .bind(...unitIds)
+      .all<{ serial_id: string; serial: string }>();
+    for (const entry of numbers.results) {
+      const list = numbersOfUnit.get(entry.serial_id.trim()) ?? [];
+      list.push(entry.serial);
+      numbersOfUnit.set(entry.serial_id.trim(), list);
+    }
+  }
+  // Selama serial ganda lama belum disatukan: satu unit per nomor yang dikirim, catatan yang sama dengan pilihan jalur tulis.
   const picked = new Map<string, ExistingRow>();
-  for (const entry of rows.results) if (!picked.has(entry.serial)) picked.set(entry.serial, entry);
-  const chosen = [...picked.values()];
+  for (const entry of rows.results) {
+    for (const number of numbersOfUnit.get(entry.id.trim()) ?? [entry.serial]) {
+      if (serials.includes(number) && !picked.has(number)) picked.set(number, entry);
+    }
+  }
+  const chosen = [...new Set(picked.values())];
   if (chosen.length === 0) return { found: [] };
   const ids = chosen.map((entry) => entry.id.trim());
   const history = await env.DB.prepare(
@@ -457,8 +476,10 @@ export async function lookupSerialsMany(
     const unitLocationLabel = reveal ? locationNames.get(unitLocationId) : undefined;
     const status = entry.status.trim();
     const required = Number(entry.proof_required ?? 0) === 1;
+    const numbers = numbersOfUnit.get(id) ?? [entry.serial];
     return {
       serial: entry.serial,
+      ...(numbers.length > 1 ? { serials: numbers } : {}),
       id,
       itemId: entry.item_id.trim(),
       itemLabel: `${entry.brand_name ?? ''} ${(entry.model ?? '').trim()}`.trim(),

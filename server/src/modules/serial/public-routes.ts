@@ -181,6 +181,7 @@ publicSerialApp.get('/serial-reports/:token', async (c) => {
       caseId: found.id.trim(),
       unit: {
         serial: unit.serial,
+        ...(unit.serial2 === undefined ? {} : { serial2: unit.serial2 }),
         itemLabel: unit.itemLabel,
         buCode: unit.buCode,
         buName: bu?.name ?? '',

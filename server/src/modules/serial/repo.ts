@@ -487,12 +487,18 @@ export async function listSerialRows(db: Preparer, filter: SerialListFilter): Pr
   }
   if (filter.prefixes !== undefined && filter.prefixes.length > 0) {
     // `LIKE 'awalan%'` (bukan `LEFT() = ?`) agar indeks `serials_serial_live (serial, deleted_at)` (unik se-sistem; kolom depannya `serial`, jadi pencarian awalan tetap memakainya) dapat dipakai; metakarakter di-escape.
-    common.push(`(${filter.prefixes.map(() => "s.serial LIKE ? ESCAPE '!'").join(' OR ')})`);
+    // Cocok ke nomor MANA PUN unit (slot 1 atau 2) lewat `serial_numbers`; id serial sendiri membatasi hasil, jadi baris
+    // `serial_numbers` terhapus milik serial lain tak dapat bocor.
+    common.push(
+      `s.id IN (SELECT sn.serial_id FROM serial_numbers sn WHERE ${filter.prefixes.map(() => "sn.serial LIKE ? ESCAPE '!'").join(' OR ')})`,
+    );
     for (const prefix of filter.prefixes) commonBinds.push(`${escapeLike(prefix)}%`);
   }
   if (filter.serials !== undefined) {
     if (filter.serials.length === 0) return [];
-    common.push(`s.serial IN (${placeholders(filter.serials.length)})`);
+    common.push(
+      `s.id IN (SELECT sn.serial_id FROM serial_numbers sn WHERE sn.serial IN (${placeholders(filter.serials.length)}))`,
+    );
     commonBinds.push(...filter.serials);
   }
   if (filter.deleted !== undefined) {

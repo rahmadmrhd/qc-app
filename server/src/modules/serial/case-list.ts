@@ -47,6 +47,7 @@ interface CaseListRow {
   created_at: string;
   created_by: string;
   serial: string;
+  serial2: string;
   status: string;
   custody: string;
   bu_code: string;
@@ -86,7 +87,7 @@ export function caseSummary(message: string): string {
  * tak pernah berbeda bentuk.
  */
 function caseRowsSql(tail: string): string {
-  return `SELECT c.id, c.number, c.serial_id, c.bu_id, c.opened_on, c.closed_on, c.outcome, c.created_at, c.created_by, s.serial, s.status, s.custody, bu.code AS bu_code, bu.name AS bu_name, b.name AS brand_name, i.model, (SELECT e.occurred_on FROM serial_events e WHERE e.serial_id = c.serial_id AND e.changes_json LIKE '%"field":"status"%' ORDER BY e.seq DESC LIMIT 1) AS status_changed_on, (SELECT e.message FROM serial_events e WHERE e.serial_id = c.serial_id AND e.case_id = c.id AND e.type = 'report_failure' ORDER BY e.seq LIMIT 1) AS report_message, l.name AS location_name, ${LAST_ACTIVITY_SQL} AS last_activity FROM serial_cases c JOIN serials s ON s.id = c.serial_id LEFT JOIN locations l ON l.id = s.location_id JOIN business_units bu ON bu.id = c.bu_id LEFT JOIN items i ON i.id = s.item_id LEFT JOIN brands b ON b.id = i.brand_id WHERE ${liveWhere('s')} AND ${tail}`;
+  return `SELECT c.id, c.number, c.serial_id, c.bu_id, c.opened_on, c.closed_on, c.outcome, c.created_at, c.created_by, s.serial, COALESCE((SELECT n2.serial FROM serial_numbers n2 WHERE n2.serial_id = s.id AND n2.slot = 2 AND n2.deleted_at = s.deleted_at), '') AS serial2, s.status, s.custody, bu.code AS bu_code, bu.name AS bu_name, b.name AS brand_name, i.model, (SELECT e.occurred_on FROM serial_events e WHERE e.serial_id = c.serial_id AND e.changes_json LIKE '%"field":"status"%' ORDER BY e.seq DESC LIMIT 1) AS status_changed_on, (SELECT e.message FROM serial_events e WHERE e.serial_id = c.serial_id AND e.case_id = c.id AND e.type = 'report_failure' ORDER BY e.seq LIMIT 1) AS report_message, l.name AS location_name, ${LAST_ACTIVITY_SQL} AS last_activity FROM serial_cases c JOIN serials s ON s.id = c.serial_id LEFT JOIN locations l ON l.id = s.location_id JOIN business_units bu ON bu.id = c.bu_id LEFT JOIN items i ON i.id = s.item_id LEFT JOIN brands b ON b.id = i.brand_id WHERE ${liveWhere('s')} AND ${tail}`;
 }
 
 function toCaseRowDto(row: CaseListRow, today: string): SerialCaseRowDto {
@@ -100,6 +101,7 @@ function toCaseRowDto(row: CaseListRow, today: string): SerialCaseRowDto {
     number: row.number,
     serialId: row.serial_id.trim(),
     serial: row.serial,
+    ...(row.serial2 === '' ? {} : { serial2: row.serial2 }),
     buId: row.bu_id.trim(),
     buCode: row.bu_code.trim(),
     buName: row.bu_name.trim(),
@@ -138,7 +140,10 @@ export async function listSerialCases(
   }
   const query = normalizeSerial(input.query ?? '');
   if (query !== '') {
-    where.push("(c.number LIKE ? ESCAPE '!' OR s.serial LIKE ? ESCAPE '!')");
+    // Awalan nomor MANA PUN unit (nomor ke-1 atau ke-2), bukan hanya `s.serial`.
+    where.push(
+      "(c.number LIKE ? ESCAPE '!' OR s.id IN (SELECT sn.serial_id FROM serial_numbers sn WHERE sn.serial LIKE ? ESCAPE '!'))",
+    );
     binds.push(`${escapeLike(query)}%`, `${escapeLike(query)}%`);
   }
   if (input.cursor !== undefined) {
