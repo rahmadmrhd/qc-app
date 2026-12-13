@@ -1,5 +1,6 @@
 // Menjalankan perintah satu-kali (exec-channel) lewat ssh2 dengan satu batas waktu total.
-// Dipakai untuk membaca serial/info perangkat (spek §6.2); skrip inject memakai shell interaktif.
+// Dipakai untuk membaca serial/info perangkat (spek §6.2); skrip inject punya pengirim sendiri
+// (`inject-session.ts`: satu `exec` per baris dengan penilaian hasil).
 
 import { isPermissionDenied } from '@countrylock/device-info';
 import type { ConnectTarget } from '@countrylock/inject-plan';

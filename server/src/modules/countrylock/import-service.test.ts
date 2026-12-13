@@ -1,5 +1,8 @@
 import { beforeEach, describe, expect, test } from 'bun:test';
 import { seedRole, seedUser } from '@server-test/access-fixtures';
+import { seedClFile } from '@server-test/countrylock-files';
+import { settingsV2 } from '@server-test/countrylock-settings';
+import { brandIdOf, seedBrand } from '@server-test/item-fixtures';
 import { restCall } from '@server-test/rest-call';
 import { createTestEnv, type TestEnv } from '@server-test/test-env';
 import {
@@ -7,7 +10,7 @@ import {
   CL_IMPORT_MAX_JSON_BYTES,
   CL_TEXT_MAX_BYTES,
 } from '@shared/countrylock-bundle';
-import { listClFiles, saveClFile } from './files-service';
+import { getClFile, listClFiles, saveClFile } from './files-service';
 import { listClFirmwares, saveClFirmware, validateSaveClFirmware } from './firmware-service';
 import { importCountryLock, validateImportCl } from './import-service';
 import { validateSaveClFile } from './validate';
@@ -27,31 +30,19 @@ async function errorOf(promise: Promise<unknown>): Promise<Failure> {
 }
 
 function settings(): Record<string, unknown> {
-  const mode = (ip: string) => ({
-    ip,
-    ipServer: '10.0.0.1',
-    connectVia: 'Target',
-    interfaceBridge: 'bridge1',
-  });
-  const brand = (label: string) => ({
-    label,
-    username: 'admin',
-    password: '',
-    web: 'http://{ip}',
-    modes: { single: mode('192.168.1.20'), multi: mode('') },
-  });
-  return {
-    schema: 1,
-    router: { ip: '10.0.0.1', username: 'admin', password: 'rahasia', interfaceBridge: 'bridge1' },
-    network: { computerIp: '10.0.0.5', prefixLength: 24 },
-    brands: { mikrotik: brand('Mikrotik'), ubiquiti: brand('Ubiquiti') },
-  };
+  return settingsV2([
+    { brandId: brandIdOf('Mikrotik'), driver: 'mikrotik' },
+    { brandId: brandIdOf('Ubiquiti'), driver: 'ubiquiti' },
+  ]);
 }
 
+const MIKROTIK = brandIdOf('Mikrotik');
+const UBIQUITI = brandIdOf('Ubiquiti');
+
 const SCRIPTS = [
-  { path: 'mikrotik/AC.rsc', text: ':put {ipTarget}', brand: 'mikrotik' },
-  { path: 'mikrotik/AD.rsc', text: ':put dua', brand: 'mikrotik' },
-  { path: 'ubiquiti/XM.sh', text: 'echo tiga', brand: 'ubiquiti' },
+  { path: 'mikrotik/AC.rsc', text: ':put {ipTarget}', brandId: MIKROTIK },
+  { path: 'mikrotik/AD.rsc', text: ':put dua', brandId: MIKROTIK },
+  { path: 'ubiquiti/XM.sh', text: 'echo tiga', brandId: UBIQUITI },
 ];
 
 function payload(overrides: Record<string, unknown> = {}) {
@@ -59,28 +50,27 @@ function payload(overrides: Record<string, unknown> = {}) {
     settings: settings(),
     scripts: SCRIPTS,
     firmwares: [
-      { brand: 'mikrotik', code: 'AC', label: 'AC', scriptPath: 'mikrotik/AC.rsc' },
-      { brand: 'mikrotik', code: 'AD', label: 'AD', scriptPath: 'mikrotik/AD.rsc' },
-      { brand: 'ubiquiti', code: 'XM', label: 'XM', scriptPath: 'ubiquiti/XM.sh' },
+      { brandId: MIKROTIK, code: 'AC', label: 'AC', scriptPath: 'mikrotik/AC.rsc' },
+      { brandId: MIKROTIK, code: 'AD', label: 'AD', scriptPath: 'mikrotik/AD.rsc' },
+      { brandId: UBIQUITI, code: 'XM', label: 'XM', scriptPath: 'ubiquiti/XM.sh' },
     ],
     ...overrides,
   });
 }
 
 async function seedFirmwares(): Promise<void> {
-  for (const [brand, code] of [
-    ['mikrotik', 'AC'],
-    ['mikrotik', 'AD'],
-    ['ubiquiti', 'XM'],
+  for (const [brandId, code] of [
+    [MIKROTIK, 'AC'],
+    [MIKROTIK, 'AD'],
+    [UBIQUITI, 'XM'],
   ] as const) {
     await saveClFirmware(
       env,
       validateSaveClFirmware({
-        brand,
+        brandId,
         code,
         label: code,
         scriptPath: null,
-        parallel: false,
         sort: 10,
       }),
       ACTOR,
@@ -98,6 +88,8 @@ async function auditActions(): Promise<string[]> {
 beforeEach(async () => {
   env = await createTestEnv();
   env.clock.set(Date.parse('2026-11-28T00:00:00.000Z'));
+  await seedBrand(env, 'Mikrotik');
+  await seedBrand(env, 'Ubiquiti');
   await seedFirmwares();
 });
 
@@ -151,9 +143,9 @@ describe('importCountryLock', () => {
       env,
       payload({
         firmwares: [
-          { brand: 'mikrotik', code: 'ZZ', label: 'ZZ', scriptPath: 'mikrotik/AC.rsc' },
-          { brand: 'mikrotik', code: 'AC', label: 'AC', scriptPath: 'mikrotik/tidak-ada.rsc' },
-          { brand: 'mikrotik', code: 'AD', label: 'AD', scriptPath: null },
+          { brandId: MIKROTIK, code: 'ZZ', label: 'ZZ', scriptPath: 'mikrotik/AC.rsc' },
+          { brandId: MIKROTIK, code: 'AC', label: 'AC', scriptPath: 'mikrotik/tidak-ada.rsc' },
+          { brandId: MIKROTIK, code: 'AD', label: 'AD', scriptPath: null },
         ],
       }),
       ACTOR,
@@ -174,7 +166,7 @@ describe('importCountryLock', () => {
     const differs = await importCountryLock(
       env,
       payload({
-        firmwares: [{ brand: 'mikrotik', code: 'AC', label: 'AC', scriptPath: 'mikrotik/AD.rsc' }],
+        firmwares: [{ brandId: MIKROTIK, code: 'AC', label: 'AC', scriptPath: 'mikrotik/AD.rsc' }],
       }),
       ACTOR,
     );
@@ -188,7 +180,7 @@ describe('importCountryLock', () => {
     const result = await importCountryLock(
       env,
       payload({
-        firmwares: [{ brand: 'mikrotik', code: 'AC', label: 'AC', scriptPath: 'MIKROTIK/ac.RSC' }],
+        firmwares: [{ brandId: MIKROTIK, code: 'AC', label: 'AC', scriptPath: 'MIKROTIK/ac.RSC' }],
       }),
       ACTOR,
     );
@@ -199,7 +191,7 @@ describe('importCountryLock', () => {
     const again = await importCountryLock(
       env,
       payload({
-        firmwares: [{ brand: 'mikrotik', code: 'AC', label: 'AC', scriptPath: 'mikrotik/ac.rsc' }],
+        firmwares: [{ brandId: MIKROTIK, code: 'AC', label: 'AC', scriptPath: 'mikrotik/ac.rsc' }],
       }),
       ACTOR,
     );
@@ -212,9 +204,9 @@ describe('importCountryLock', () => {
       env,
       payload({
         firmwares: [
-          { brand: 'mikrotik', code: 'AC', label: 'AC', scriptPath: 'mikrotik/AC.rsc' },
-          { brand: 'mikrotik', code: 'AC', label: 'AC', scriptPath: 'mikrotik/AC.rsc' },
-          { brand: 'mikrotik', code: 'AC', label: 'AC', scriptPath: 'mikrotik/AD.rsc' },
+          { brandId: MIKROTIK, code: 'AC', label: 'AC', scriptPath: 'mikrotik/AC.rsc' },
+          { brandId: MIKROTIK, code: 'AC', label: 'AC', scriptPath: 'mikrotik/AC.rsc' },
+          { brandId: MIKROTIK, code: 'AC', label: 'AC', scriptPath: 'mikrotik/AD.rsc' },
         ],
       }),
       ACTOR,
@@ -227,8 +219,8 @@ describe('importCountryLock', () => {
 
   test('kode atau label firmware dengan karakter kontrol atau bidi = VALIDATION', () => {
     for (const bad of [
-      { brand: 'mikrotik', code: 'A\nC', label: 'AC', scriptPath: null },
-      { brand: 'mikrotik', code: 'AC', label: 'A\u202EC', scriptPath: null },
+      { brandId: MIKROTIK, code: 'A\nC', label: 'AC', scriptPath: null },
+      { brandId: MIKROTIK, code: 'AC', label: 'A\u202EC', scriptPath: null },
     ]) {
       expect(() => payload({ firmwares: [bad] })).toThrow();
     }
@@ -239,8 +231,8 @@ describe('importCountryLock', () => {
       Promise.resolve().then(() =>
         payload({
           scripts: [
-            { path: 'mikrotik/AC.rsc', text: 'a', brand: 'mikrotik' },
-            { path: '../../etc/passwd', text: 'b', brand: 'mikrotik' },
+            { path: 'mikrotik/AC.rsc', text: 'a', brandId: MIKROTIK },
+            { path: '../../etc/passwd', text: 'b', brandId: MIKROTIK },
           ],
         }),
       ),
@@ -273,7 +265,7 @@ describe('importCountryLock', () => {
     const many = Array.from({ length: CL_FILES_MAX }, (_, index) => ({
       path: `mikrotik/s${index}.rsc`,
       text: 'x',
-      brand: 'mikrotik',
+      brandId: MIKROTIK,
     }));
     expect(() => payload({ scripts: many, firmwares: [] })).toThrow();
     const bigText = '"'.repeat(CL_TEXT_MAX_BYTES);
@@ -282,7 +274,7 @@ describe('importCountryLock', () => {
         scripts: Array.from({ length: 5 }, (_, index) => ({
           path: `mikrotik/b${index}.rsc`,
           text: bigText,
-          brand: 'mikrotik',
+          brandId: MIKROTIK,
         })),
         firmwares: [],
       }),
@@ -292,7 +284,7 @@ describe('importCountryLock', () => {
       scripts: Array.from({ length: 4 }, (_, index) => ({
         path: `mikrotik/b${index}.rsc`,
         text: '"'.repeat(100_000),
-        brand: 'mikrotik',
+        brandId: MIKROTIK,
       })),
       firmwares: [],
     });
@@ -330,19 +322,88 @@ describe('importCountryLock', () => {
   test('settings tak sah / jalur settings.json sebagai skrip / jalur kembar = VALIDATION', () => {
     expect(() => payload({ settings: { schema: 2 } })).toThrow();
     expect(() =>
-      payload({ scripts: [{ path: 'settings.json', text: 'x', brand: 'mikrotik' }] }),
+      payload({ scripts: [{ path: 'settings.json', text: 'x', brandId: MIKROTIK }] }),
     ).toThrow();
     expect(() =>
       payload({
         scripts: [
-          { path: 'mikrotik/A.rsc', text: 'x', brand: 'mikrotik' },
-          { path: 'MIKROTIK/a.rsc', text: 'y', brand: 'mikrotik' },
+          { path: 'mikrotik/A.rsc', text: 'x', brandId: MIKROTIK },
+          { path: 'MIKROTIK/a.rsc', text: 'y', brandId: MIKROTIK },
         ],
       }),
     ).toThrow();
     expect(() =>
-      payload({ scripts: [{ path: 'mikrotik/A.rsc', text: 'x\u0001', brand: 'mikrotik' }] }),
+      payload({ scripts: [{ path: 'mikrotik/A.rsc', text: 'x\u0001', brandId: MIKROTIK }] }),
     ).toThrow();
+  });
+});
+
+describe('Merk pada impor skema 2', () => {
+  test('Merk tak ada atau terhapus pada profil, skrip, atau firmware = VALIDATION tanpa menulis apa pun', async () => {
+    const unknown = payload({
+      scripts: [{ path: 'mikrotik/AC.rsc', text: 'a', brandId: 'merk-gaib' }],
+      firmwares: [],
+    });
+    const error = await errorOf(importCountryLock(env, unknown, ACTOR));
+    expect(error.code).toBe('VALIDATION');
+    expect(await listClFiles(env)).toEqual([]);
+
+    const unknownFirmware = payload({
+      firmwares: [{ brandId: 'merk-gaib', code: 'AC', label: 'AC', scriptPath: null }],
+    });
+    expect((await errorOf(importCountryLock(env, unknownFirmware, ACTOR))).code).toBe('VALIDATION');
+
+    await env.DB.prepare("UPDATE brands SET deleted_at = '2026-11-28T00:00:00.000Z' WHERE id = ?")
+      .bind(UBIQUITI)
+      .run();
+    // Profil di settings menunjuk Merk yang kini terhapus.
+    expect((await errorOf(importCountryLock(env, payload(), ACTOR))).code).toBe('VALIDATION');
+    expect(await listClFiles(env)).toEqual([]);
+  });
+
+  test('IMPORT_BRAND_MISMATCH memakai id Merk: skrip dari Merk lain tidak dikaitkan', async () => {
+    const result = await importCountryLock(
+      env,
+      payload({
+        firmwares: [{ brandId: UBIQUITI, code: 'XM', label: 'XM', scriptPath: 'mikrotik/AC.rsc' }],
+      }),
+      ACTOR,
+    );
+    expect(result.firmwaresLinked).toBe(0);
+    expect(result.issues.map((issue) => issue.code)).toEqual(['IMPORT_BRAND_MISMATCH']);
+    expect(result.issues[0]?.message).toContain('Mikrotik');
+  });
+
+  test('bentuk masukan: brandId wajib teks tak kosong; kunci `brand` lama ditolak; settings skema 1 ditolak', () => {
+    expect(() =>
+      payload({ scripts: [{ path: 'mikrotik/AC.rsc', text: 'a', brand: 'mikrotik' }] }),
+    ).toThrow();
+    expect(() =>
+      payload({ firmwares: [{ brand: 'mikrotik', code: 'AC', label: 'AC', scriptPath: null }] }),
+    ).toThrow();
+    expect(() =>
+      payload({ scripts: [{ path: 'mikrotik/AC.rsc', text: 'a', brandId: '' }] }),
+    ).toThrow();
+    expect(() => payload({ settings: { ...settings(), schema: 1 } })).toThrow();
+  });
+});
+
+describe('aturan nama berkas baru pada impor (spek 2026-12-04 §5)', () => {
+  const BAD = { path: 'mikrotik/a b.rsc', text: ':put lama', brandId: MIKROTIK };
+
+  test('berkas baru bernama "a b.rsc" ditolak VALIDATION dan tak ada yang tersimpan', async () => {
+    const failure = await errorOf(
+      importCountryLock(env, payload({ scripts: [...SCRIPTS, BAD], firmwares: [] }), ACTOR),
+    );
+    expect(failure.code).toBe('VALIDATION');
+    expect(failure.message).toContain('mikrotik/a b.rsc');
+    expect(await listClFiles(env)).toEqual([]);
+  });
+
+  test('impor ulang atas berkas lama bernama melanggar tetap dilewati', async () => {
+    await seedClFile(env, { path: BAD.path, role: 'script', text: BAD.text });
+    const result = await importCountryLock(env, payload({ scripts: [BAD], firmwares: [] }), ACTOR);
+    expect(result).toMatchObject({ filesCreated: 1, filesSkipped: 1, issues: [] });
   });
 });
 
@@ -363,5 +424,52 @@ describe('rute REST clImport.run', () => {
       error?: { code: string };
     };
     expect(denied.error?.code).toBe('FORBIDDEN');
+  });
+});
+
+describe('berkas yang ditolak pada impor (spek 2026-12-04 §7.8, penjaga server)', () => {
+  test.each([
+    [{ path: 'mikrotik/logo.png', text: ':put a', brandId: MIKROTIK }, 'berkas gambar .png'],
+    [{ path: 'mikrotik/isi.rsc', text: '%PDF-1.7\n', brandId: MIKROTIK }, 'isinya PDF'],
+  ])('berkas baru ditolak VALIDATION dan tak ada yang tersimpan', async (script, reason) => {
+    const failure = await errorOf(
+      importCountryLock(env, payload({ scripts: [script], firmwares: [] }), ACTOR),
+    );
+    expect(failure.code).toBe('VALIDATION');
+    expect(failure.message).toBe(`${script.path}: Berkas ditolak: ${reason}`);
+    expect(await listClFiles(env)).toEqual([]);
+  });
+});
+
+describe('impor skrip berkarakter tersembunyi (spek 2026-12-04 §7.10)', () => {
+  test('ditolak dengan nama berkas dan barisnya, tanpa menulis apa pun', async () => {
+    const failure = await errorOf(
+      importCountryLock(
+        env,
+        payload({
+          scripts: [{ path: 'mikrotik/AC.rsc', text: 'a\nb\u007F', brandId: MIKROTIK }],
+          firmwares: [],
+        }),
+        ACTOR,
+      ),
+    );
+    expect(failure).toMatchObject({
+      code: 'VALIDATION',
+      message: 'mikrotik/AC.rsc: Baris 2 memuat karakter tersembunyi',
+    });
+    expect(await listClFiles(env)).toEqual([]);
+  });
+});
+
+describe('impor skrip ber-BOM (spek 2026-12-04 §7.10)', () => {
+  const withBom = () =>
+    payload({ scripts: [{ path: 'mikrotik/AC.rsc', text: '\uFEFF:put 1', brandId: MIKROTIK }] });
+
+  test('disimpan tanpa BOM dan impor ulang tidak melaporkan perbedaan', async () => {
+    await importCountryLock(env, withBom(), ACTOR);
+    const file = (await listClFiles(env)).find((item) => item.path === 'mikrotik/AC.rsc');
+    expect((await getClFile(env, { id: file?.id ?? '' })).text).toBe(':put 1');
+    const again = await importCountryLock(env, withBom(), ACTOR);
+    expect(again.issues.map((issue) => issue.code)).not.toContain('IMPORT_CONTENT_DIFFERS');
   });
 });

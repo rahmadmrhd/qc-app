@@ -57,7 +57,14 @@ beforeEach(() => {
         ...found,
         files: [{ path: 'settings.json', role: 'settings', sha256: 'e'.repeat(64), size: 900 }],
         firmwares: [
-          { brand: 'mikrotik', code: 'AC', label: 'AC', scriptPath: 'M/ac.txt', parallel: false },
+          {
+            brandId: 'b-mikrotik',
+            brandName: 'Mikrotik',
+            code: 'AC',
+            label: 'AC',
+            scriptPath: 'M/ac.txt',
+          },
+          { brandId: 'b-hilang', brandName: '', code: 'ZZ', label: 'ZZ', scriptPath: null },
         ],
       } as ClBundleDetailDto;
     }
@@ -132,5 +139,61 @@ describe('BundleView', () => {
     await view(1);
     expect(await screen.findByText('settings.json')).toBeTruthy();
     expect(screen.getByText('M/ac.txt')).toBeTruthy();
+    // Nama Merk saat ini (bukan driver tetap); Merk yang sudah terhapus ditandai, tanpa kolom paralel.
+    expect(screen.getByText('Mikrotik AC')).toBeTruthy();
+    expect(screen.getByText('Merk dihapus ZZ')).toBeTruthy();
+    expect(screen.queryByText('Paralel')).toBeNull();
+  });
+});
+
+describe('BundleView: berkas router saat aktifkan ulang', () => {
+  test('Aktifkan ulang membandingkan bundel yang dipilih dengan bundel terakhir', async () => {
+    const routerFiles: Record<string, { fileId: string; path: string; sha256: string }[]> = {
+      '1': [{ fileId: 'f1', path: 'a.npk', sha256: 'x' }],
+      '2': [
+        { fileId: 'f1', path: 'MIKROTIK/a.npk', sha256: 'x' },
+        { fileId: 'f2', path: 'baru.cfg', sha256: 'n' },
+      ],
+    };
+    const base = apiMock.getMockImplementation() as (
+      id: string,
+      input: { number?: string },
+    ) => Promise<unknown>;
+    apiMock.mockImplementation(async (id: string, input: { number?: string }) => {
+      if (id !== 'clBundles.get') return base(id, input);
+      const found = list.find((item) => String(item.number) === input.number);
+      return {
+        ...found,
+        files: (routerFiles[input.number ?? ''] ?? []).map((file) => ({
+          ...file,
+          role: 'router',
+          size: 1,
+        })),
+        firmwares: [],
+      } as unknown as ClBundleDetailDto;
+    });
+    await renderInRouter(<BundleView number={1} onBack={vi.fn()} />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Jadikan versi aktif' }));
+    const dialog = await screen.findByRole('alertdialog');
+    expect(
+      await within(dialog).findByText('Pindah/ganti nama: /temp/MIKROTIK/a.npk → /temp/a.npk'),
+    ).toBeTruthy();
+    expect(within(dialog).getByText('Dihapus: /temp/baru.cfg')).toBeTruthy();
+    const confirm = within(dialog).getByRole('button', {
+      name: 'Jadikan versi aktif',
+    }) as HTMLButtonElement;
+    await userEvent.type(within(dialog).getByLabelText(/Catatan/), 'Kembali');
+    expect(confirm.disabled).toBe(true);
+    await userEvent.click(
+      within(dialog).getByRole('checkbox', { name: 'Sudah saya siapkan di router' }),
+    );
+    await waitFor(() => expect(confirm.disabled).toBe(false));
+    await userEvent.click(confirm);
+    await waitFor(() =>
+      expect(apiMock).toHaveBeenCalledWith('clBundles.reactivate', {
+        number: '1',
+        note: 'Kembali',
+      }),
+    );
   });
 });

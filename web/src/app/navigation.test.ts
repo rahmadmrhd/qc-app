@@ -192,6 +192,7 @@ test('NAV_GROUPS berbentuk pohon: Default QR ada, induk tidak ikut diratakan', (
     'Data Master',
     'Stiker & Dokumen',
     'Laporan',
+    'Country Lock',
     'Pengaturan',
   ]);
   expect(NAV_GROUPS.flatMap((group) => group.items.filter(isNavParent)).map((p) => p.id)).toEqual([
@@ -538,26 +539,40 @@ test('Pengguna dan Role di induk Akses; Status Push dan Log Audit di Sistem (acc
   expect(pengaturan('none')).toBeUndefined();
 });
 
-test('admin bundel Country Lock di Sistem: butuh countrylock edit (view hanya memakai aplikasi desktop)', () => {
-  expect(itemTo('/countrylock/files')).toMatchObject({
-    label: 'Berkas Country Lock',
-    permission: { module: 'countrylock', level: 'edit' },
+const countryLockGroup = (level: 'none' | 'view' | 'edit', label: string) =>
+  visibleNavGroups(NAV_GROUPS, stickerMe({ countrylock: level })).find(
+    (group) => group.label === label,
+  );
+
+test('countrylock view: butir Country Lock ada di section Operasional; section Country Lock tidak tampil', () => {
+  expect(countryLockGroup('none', 'Operasional')).toBeUndefined();
+  expect(countryLockGroup('view', 'Operasional')?.items.map((item) => item.label)).toEqual([
+    'Country Lock',
+  ]);
+  expect(countryLockGroup('view', 'Country Lock')).toBeUndefined();
+  expect(NAV_GROUPS.find((group) => group.label === 'Operasional')?.items.at(-1)?.label).toBe(
+    'Country Lock',
+  );
+  expect(itemTo('/country-lock')).toMatchObject({
+    permission: { module: 'countrylock', level: 'view' },
+    hideOnPhone: true,
+    opensDesktopApp: true,
   });
-  const sistem = (level: 'view' | 'edit') =>
-    visibleNavGroups(NAV_GROUPS, stickerMe({ countrylock: level }))
-      .find((group) => group.label === 'Pengaturan')
-      ?.items.filter(isNavParent)
-      .find((parent) => parent.label === 'Sistem')
-      ?.children.map((child) => child.label);
-  expect(sistem('view')).toBeUndefined();
-  expect(sistem('edit')).toEqual([
-    'Berkas Country Lock',
-    'Pengaturan Router',
+});
+
+test('countrylock edit: section Country Lock hanya berisi halaman admin', () => {
+  expect(countryLockGroup('none', 'Country Lock')).toBeUndefined();
+  expect(countryLockGroup('edit', 'Country Lock')?.items.map((item) => item.label)).toEqual([
+    'Profil',
+    'Berkas',
+    'Pengaturan',
     'Firmware',
     'Bundel',
     'Impor',
   ]);
   for (const to of [
+    '/countrylock/profiles',
+    '/countrylock/files',
     '/countrylock/settings',
     '/countrylock/firmware',
     '/countrylock/bundles',

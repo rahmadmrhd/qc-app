@@ -1,14 +1,24 @@
 // Konstanta jembatan renderer <-> proses utama yang juga dibutuhkan preload. Dipisah dari
 // `bridge-contract.ts` (yang memuat zod) agar bundel preload tetap kecil.
 
-/** Versi kontrak jembatan; renderer menolak jembatan di bawah `MIN_BRIDGE_VERSION`. */
-export const BRIDGE_VERSION = 11;
+/**
+ * Versi kontrak jembatan; renderer menolak jembatan di bawah `MIN_BRIDGE_VERSION`. v13: kemajuan sinkron bundel memuat
+ * ukuran dan berkas yang sedang diunduh. Field-nya opsional, jadi UI lama mengabaikannya dan UI baru di jembatan lama
+ * jatuh ke hitungan berkas: `UI_MIN_BRIDGE_VERSION` tidak naik. v14: `network` (jaringan komputer, fase 3); di jembatan
+ * lama kartu jaringan tidak tampil dan tidak ada gerbang, jadi `UI_MIN_BRIDGE_VERSION` juga tidak naik. v15: `router`
+ * (keadaan router jump, hanya-baca, fase 5a); di jembatan lama kartu Router tidak tampil, `UI_MIN_BRIDGE_VERSION` tidak naik.
+ * v16: `deviceWeb` (penampil web perangkat di ruang kerja); di jembatan lama panel penampil tidak tampil, `UI_MIN_BRIDGE_VERSION`
+ * tidak naik. v17: `credentials` (antrean kredensial tambahan bersama mode Tunggal dan Multi; `device.readInfo` dan `inject.run`
+ * boleh tanpa kredensial); di jembatan lama UI memakai alur kredensial lama, `UI_MIN_BRIDGE_VERSION` tidak naik. v18:
+ * `routerSync` (terapkan selisih router jump, langkah 3): `readDiff` membaca ulang router dan menghitung selisih,
+ * `backupAndApply` mencadangkan keadaan aktual lalu menjalankan rencana yang sudah ditinjau operator; di jembatan
+ * lama UI tak menawarkan dialog Terapkan, `UI_MIN_BRIDGE_VERSION` tidak naik.
+ */
+export const BRIDGE_VERSION = 18;
 export const MIN_BRIDGE_VERSION = 2;
 
 /** Kanal `ipcMain.handle` (permintaan-jawaban): `qc:<grup>:<aksi>`. */
 export const BRIDGE_CHANNELS = {
-  packageLoad: 'qc:package:load',
-  packageChooseDir: 'qc:package:chooseDir',
   devicePing: 'qc:device:ping',
   deviceReadInfo: 'qc:device:readInfo',
   deviceReadRouterInfo: 'qc:device:readRouterInfo',
@@ -26,6 +36,40 @@ export const BRIDGE_CHANNELS = {
   catalogGet: 'qc:catalog:get',
   catalogRefresh: 'qc:catalog:refresh',
   catalogStatus: 'qc:catalog:status',
+  // Bundel Country Lock dari server (jembatan v12, `BUNDLE_BRIDGE_VERSION`).
+  bundleGet: 'qc:bundle:get',
+  bundleSync: 'qc:bundle:sync',
+  bundleStatus: 'qc:bundle:status',
+  // Jaringan komputer (jembatan v14, `NETWORK_BRIDGE_VERSION`): adapter Ethernet QC dan IP bundel.
+  networkStatus: 'qc:network:status',
+  networkCheck: 'qc:network:check',
+  networkApply: 'qc:network:apply',
+  networkSetAdapter: 'qc:network:setAdapter',
+  networkBypass: 'qc:network:bypass',
+  // Router jump, hanya-baca (jembatan v15, `ROUTER_BRIDGE_VERSION`).
+  routerStatus: 'qc:router:status',
+  routerCheck: 'qc:router:check',
+  // Terapkan selisih router jump, langkah 3 (jembatan v18, `ROUTER_SYNC_BRIDGE_VERSION`). Grup kanal "routersync"
+  // (huruf kecil) sengaja beda dari grup "router" di atas -- fitur terpisah, hanya berbagi awalan nama properti.
+  routerSyncReadDiff: 'qc:routersync:readDiff',
+  routerSyncBackupAndApply: 'qc:routersync:backupAndApply',
+  // Penampil web perangkat (jembatan v16, `DEVICE_WEB_BRIDGE_VERSION`). Argumen hanya sasaran (merk atau MAC), tak pernah URL.
+  deviceWebOpen: 'qc:deviceweb:open',
+  deviceWebReload: 'qc:deviceweb:reload',
+  deviceWebClose: 'qc:deviceweb:close',
+  deviceWebSetBounds: 'qc:deviceweb:setBounds',
+  deviceWebSetVisible: 'qc:deviceweb:setVisible',
+  deviceWebStatus: 'qc:deviceweb:status',
+  // Antrean kredensial tambahan bersama (jembatan v17, `CREDENTIALS_BRIDGE_VERSION`). `credentialStatus` hanya
+  // jumlah; `credentialList` mengembalikan `{id, username, password}` LENGKAP (keputusan pemilik produk
+  // 2026-12-07, butir 63: membalik rancangan awal "sandi tak pernah keluar dari proses utama" — lihat
+  // `docs/superpowers/specs/2026-12-07-country-lock-workbench-design.md` §5.10) agar panel kontrol dapat
+  // menampilkan dan menyunting sandi tersimpan apa adanya, bukan disamarkan.
+  credentialAdd: 'qc:credentials:add',
+  credentialStatus: 'qc:credentials:status',
+  credentialList: 'qc:credentials:list',
+  credentialUpdate: 'qc:credentials:update',
+  credentialRemove: 'qc:credentials:remove',
   // Mode Multi-Device (jembatan v9, `MULTI_BRIDGE_VERSION`).
   multiStart: 'qc:multi:start',
   multiStop: 'qc:multi:stop',
@@ -40,7 +84,6 @@ export const BRIDGE_CHANNELS = {
   multiAddCredential: 'qc:multi:addCredential',
   multiSetBlocked: 'qc:multi:setBlocked',
   multiSetRegistered: 'qc:multi:setRegistered',
-  multiPrepareBridge: 'qc:multi:prepareBridge',
   multiSnapshot: 'qc:multi:snapshot',
   multiPendingEvents: 'qc:multi:pendingEvents',
   multiAckInjected: 'qc:multi:ackInjected',
@@ -116,3 +159,54 @@ export const DRAFT_BRIDGE_VERSION = 8;
 /** Batas baris snapshot draft (sama dengan `SERIAL_LIMITS.tableRows`; dijaga tes web) dan ukuran JSON-nya. */
 export const DRAFT_MAX_ROWS = 1000;
 export const DRAFT_MAX_BYTES = 8 * 1024 * 1024;
+/**
+ * Status sinkron bundel Country Lock berubah (proses utama -> renderer); isinya hanya `BundleStatus`, tanpa token.
+ * Diperkenalkan di jembatan v12.
+ */
+export const BUNDLE_CHANGE_EVENT = 'qc:bundle:changed';
+/**
+ * Jembatan paling rendah yang punya `bundle` (bundel Country Lock dari server: pengaturan, firmware, dan skrip). Jembatan
+ * ini juga MENGHAPUS `package.*` dan `multi.prepareBridge`, jadi UI yang dibangun dari repo ini mensyaratkannya
+ * (`UI_MIN_BRIDGE_VERSION`).
+ */
+export const BUNDLE_BRIDGE_VERSION = 12;
+/** Status jaringan komputer berubah (proses utama -> renderer); isinya hanya `NetworkStatus`. Diperkenalkan di jembatan v14. */
+export const NETWORK_CHANGE_EVENT = 'qc:network:changed';
+/**
+ * Jembatan paling rendah yang punya `network` (pemeriksaan dan perbaikan IP bundel di adapter Ethernet, gerbang inject).
+ * UI memeriksa versinya sebelum menampilkan kartu jaringan; `UI_MIN_BRIDGE_VERSION` TIDAK dinaikkan.
+ */
+export const NETWORK_BRIDGE_VERSION = 14;
+/** Status router jump berubah (proses utama -> renderer); isinya hanya `RouterStatus`, tanpa sandi. Diperkenalkan di jembatan v15. */
+export const ROUTER_CHANGE_EVENT = 'qc:router:changed';
+/**
+ * Jembatan paling rendah yang punya `router` (pemeriksaan router jump hanya-baca). UI memeriksa versinya sebelum menampilkan
+ * kartu Router; `UI_MIN_BRIDGE_VERSION` TIDAK dinaikkan.
+ */
+export const ROUTER_BRIDGE_VERSION = 15;
+/** Status penampil web perangkat berubah (proses utama -> renderer); isinya hanya `DeviceWebStatus`. Diperkenalkan di jembatan v16. */
+export const DEVICE_WEB_CHANGE_EVENT = 'qc:deviceweb:changed';
+/**
+ * Jembatan paling rendah yang punya `deviceWeb` (penampil halaman web perangkat di dalam aplikasi). UI memeriksa versinya
+ * sebelum menampilkan panel; `UI_MIN_BRIDGE_VERSION` TIDAK dinaikkan.
+ */
+export const DEVICE_WEB_BRIDGE_VERSION = 16;
+/** Antrean kredensial berubah (proses utama -> renderer); isinya hanya `CredentialStatusDto` (jumlah, tanpa sandi). Jembatan v17. */
+export const CREDENTIALS_CHANGE_EVENT = 'qc:credentials:changed';
+/**
+ * Jembatan paling rendah yang punya `credentials` (antrean kredensial tambahan di proses utama, dibagi mode Tunggal dan
+ * Multi) dan menerima `device.readInfo`/`inject.run` tanpa kredensial. UI memeriksa versinya; `UI_MIN_BRIDGE_VERSION` TIDAK
+ * dinaikkan.
+ */
+export const CREDENTIALS_BRIDGE_VERSION = 17;
+/**
+ * Progres eksekusi rencana penerapan router jump berubah (proses utama -> renderer); isinya langkah yang sudah
+ * selesai dan yang tersisa (`ApplyStep[]` masing-masing, tanpa sandi). Diperkenalkan di jembatan v18.
+ */
+export const ROUTER_SYNC_PROGRESS_EVENT = 'qc:routersync:progress';
+/**
+ * Jembatan paling rendah yang punya `routerSync` (terapkan selisih router jump, langkah 3: `readDiff`,
+ * `backupAndApply`, `onProgress`). UI memeriksa versinya sebelum menampilkan dialog Terapkan; `UI_MIN_BRIDGE_VERSION`
+ * TIDAK dinaikkan.
+ */
+export const ROUTER_SYNC_BRIDGE_VERSION = 18;

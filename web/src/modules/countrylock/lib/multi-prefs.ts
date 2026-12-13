@@ -1,7 +1,6 @@
-// Konfigurasi Multi terakhir (Concurrent dan Exclude IP) diingat per komputer (spek Multi-Device §5; aplikasi lama tidak
-// menyimpan Exclude IP). Penyimpanan bisa tidak tersedia atau berisi data rusak: semuanya dibungkus try/catch.
-
-import { isIpv4 } from '@countrylock/multi/lease';
+// Konfigurasi Multi terakhir (Concurrent) diingat per komputer (spek Multi-Device §5). IP yang dikecualikan tidak lagi
+// diingat atau diisi operator: ia berasal dari IP komputer di bundel (fase 3). Penyimpanan bisa tidak tersedia atau berisi
+// data rusak: semuanya dibungkus try/catch.
 
 export const MULTI_PREFS_KEY = 'qc.countrylock.multi';
 export const MULTI_CONCURRENCY_DEFAULT = 4;
@@ -10,7 +9,6 @@ export const MULTI_CONCURRENCY_MAX = 32;
 
 export interface MultiPrefs {
   concurrency: number;
-  excludeIp: string;
 }
 
 /** Bilangan bulat 1 sampai 32 dari isian teks, atau `null` bila tak sah. */
@@ -20,23 +18,15 @@ export function parseConcurrency(text: string): number | null {
   return n >= MULTI_CONCURRENCY_MIN && n <= MULTI_CONCURRENCY_MAX ? n : null;
 }
 
-/** Kosong (tak ada IP dikecualikan) atau IPv4 ketat. */
-export function isValidExcludeIp(text: string): boolean {
-  const value = text.trim();
-  return value === '' || isIpv4(value);
-}
-
 export function loadMultiPrefs(): MultiPrefs {
-  const prefs: MultiPrefs = { concurrency: MULTI_CONCURRENCY_DEFAULT, excludeIp: '' };
+  const prefs: MultiPrefs = { concurrency: MULTI_CONCURRENCY_DEFAULT };
   try {
     const parsed: unknown = JSON.parse(localStorage.getItem(MULTI_PREFS_KEY) ?? 'null');
     if (typeof parsed === 'object' && parsed !== null) {
-      const { concurrency, excludeIp } = parsed as Record<string, unknown>;
+      // Simpanan lama dapat memuat `excludeIp`: dibaca tanpa galat dan dibuang saat disimpan ulang.
+      const { concurrency } = parsed as Record<string, unknown>;
       if (typeof concurrency === 'number' && parseConcurrency(String(concurrency)) !== null) {
         prefs.concurrency = concurrency;
-      }
-      if (typeof excludeIp === 'string' && isValidExcludeIp(excludeIp)) {
-        prefs.excludeIp = excludeIp.trim();
       }
     }
   } catch {

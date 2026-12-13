@@ -5,6 +5,7 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { restoreBoardCache, startBoardPersistence } from '@/app/board-persist';
 import { loadMeForBoot, readAuthError, resolveInitialSession } from '@/app/boot';
+import { startBundleSyncWatch } from '@/app/bundle-sync-store';
 import { startOutboxSync } from '@/app/outbox-sync';
 import { insertParentChain } from '@/app/parent-chain';
 import { startInstallCapture } from '@/app/pwa/install';
@@ -42,6 +43,8 @@ function startServiceWorker(router?: Parameters<typeof attachNavigationTrigger>[
 async function start() {
   // Desktop: tampung pengumuman "UI baru siap" sejak awal (tak berbuat apa pun di peramban).
   startUiUpdateWatch();
+  // Desktop: status sinkron bundel Country Lock untuk indikator header (hanya bila jembatan punya `bundle`).
+  startBundleSyncWatch();
   // beforeinstallprompt dapat tiba sebelum React dirender; tangkap sejak awal (FR-P5).
   startInstallCapture();
 

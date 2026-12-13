@@ -216,6 +216,7 @@ Galat lain: pesan mengandung "Permission denied"/"username" menjadi `"Permission
 ### 3.6 Pelajaran perangkat nyata (komentar kode `SIS.cs:23-40` + kiro)
 
 1. **`CreateCommand()` (exec-channel) GAGAL mempertahankan state antar baris** pada Mikrotik (device-mode memblokir `:import`) maupun Ubiquiti (BusyBox/dropbear: file yang dibuat baris sebelumnya tak terlihat baris berikutnya). Diuji pada perangkat nyata; karena itu dipakai `ShellStream` seperti `plink -m` dahulu. `design.md` kiro (CreateCommand + `OutputStream`) sudah usang.
+   *Catatan koreksi (2026-12-05, disetujui pemilik produk):* pada Ubiquiti XW.v6.2.0 berkas yang dibuat `exec` sebelumnya **terlihat** pada `exec` berikutnya; yang hilang hanya keadaan shell (mis. variabel `export`). Pada Mikrotik keadaan antar `exec` juga tidak terbawa. Rujuk spek 2026-12-05 §3.2 dan §3.1.
 2. Pty mengecho: karena itu satu baris per kiriman + sentinel dua kali, bukan blok sekaligus.
 3. Kiro design memperingatkan RouterOS SSH tidak mendukung pseudo-tty/multiline via exec; direkomendasikan `ssh-exec`. Task 5 kiro (`[VALIDASI HARDWARE]` Mikrotik) tidak dicentang di `tasks.md` (belum ada catatan hasil). Komentar `SIS.cs` mengklaim diuji pada Mikrotik; lihat ketidakpastian 9.
 4. Koneksi putus saat reboot/fwupdate = sukses (3.5).

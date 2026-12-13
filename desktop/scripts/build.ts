@@ -36,8 +36,18 @@ function resolveReleaseKeyOrExit(): ReturnType<typeof resolveReleasePublicKey> {
   }
 }
 const releaseKey = resolveReleaseKeyOrExit();
-// Token katalog Tipe offline dari env `CATALOG_TOKEN` (bukan di source); kosong/tak sah = katalog dinonaktifkan.
-const catalogToken = resolveCatalogToken(process.env);
+// Token katalog Tipe offline dan sinkron bundel Country Lock dari env `CATALOG_TOKEN` (bukan di source); kosong/tak sah =
+// dinonaktifkan pada build biasa. `--require-catalog-token` (skrip `dist`, build rilis) menggagalkan build bila kosong atau
+// tak sah: tanpa token installer tak dapat mengunduh bundel Country Lock.
+function resolveCatalogTokenOrExit(): ReturnType<typeof resolveCatalogToken> {
+  try {
+    return resolveCatalogToken(process.env, process.argv.includes('--require-catalog-token'));
+  } catch (error) {
+    console.error(`build desktop gagal: ${error instanceof Error ? error.message : error}`);
+    process.exit(1);
+  }
+}
+const catalogToken = resolveCatalogTokenOrExit();
 if (!spikeOnly) {
   console.log(
     uiKey.fingerprint
@@ -48,9 +58,9 @@ if (!spikeOnly) {
 if (!spikeOnly) {
   console.log(
     catalogToken.token
-      ? 'token katalog Tipe offline ditanam'
+      ? 'token katalog Tipe offline dan bundel Country Lock ditanam'
       : (catalogToken.problem ??
-          'CATALOG_TOKEN kosong: katalog Tipe offline dinonaktifkan (Tipe dipilih manual)'),
+          'CATALOG_TOKEN kosong: katalog Tipe offline dan sinkron bundel Country Lock dinonaktifkan'),
   );
 }
 if (!spikeOnly) {

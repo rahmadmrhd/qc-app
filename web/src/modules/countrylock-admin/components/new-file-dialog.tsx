@@ -19,12 +19,14 @@ const ROLE_OPTIONS: { value: ClFileRole; label: string }[] = [
 export interface NewFileDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  /** Awalan folder untuk nama berkas ('' = akar); diisi di kolom nama saat dialog dibuka. */
+  folder?: string;
   /** Berkas teks kosong sudah dibuat (revisi 1); pemanggil membukanya di editor. */
   onCreated: (file: ClFileDetailDto) => void;
 }
 
 /** Dialog berkas teks baru: nama jalur dan peran (Skrip atau berkas router teks); isinya disunting sesudahnya. */
-export function NewFileDialog({ open, onOpenChange, onCreated }: NewFileDialogProps) {
+export function NewFileDialog({ open, onOpenChange, folder = '', onCreated }: NewFileDialogProps) {
   const save = useSaveFile();
   const [path, setPath] = useState('');
   const [role, setRole] = useState<ClFileRole>('script');
@@ -32,11 +34,11 @@ export function NewFileDialog({ open, onOpenChange, onCreated }: NewFileDialogPr
 
   useEffect(() => {
     if (open) {
-      setPath('');
+      setPath(folder === '' ? '' : `${folder.replace(/\/+$/, '')}/`);
       setRole('script');
       setError(null);
     }
-  }, [open]);
+  }, [open, folder]);
 
   const submit = (event: FormEvent) => {
     event.preventDefault();

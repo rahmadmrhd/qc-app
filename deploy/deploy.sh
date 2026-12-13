@@ -365,10 +365,10 @@ schema_guard() { # Pagar downgrade skema (keputusan pemilik 2026-11-17): dipangg
     log 'pagar downgrade skema: tidak ada migrasi yang dilewati'
     return 0
   fi
-  # D tak kosong = downgrade melewati migrasi. Nama dari basis data tak tepercaya: harus NNNN_nama.sql sebelum dipakai di perintah docker.
+  # D tak kosong = downgrade melewati migrasi. Nama dari basis data tak tepercaya: harus NNNN_nama.sql (lama) atau YYYYMMDDHHMMSS_nama.sql (baru, 14 digit) sebelum dipakai di perintah docker.
   while IFS= read -r name; do
     [ -n "$name" ] || continue
-    [[ $name =~ ^[0-9]{4}_[a-z0-9_]+\.sql$ ]] || schema_guard_reject 'nama migrasi di basis data tidak sah; pagar downgrade skema menolak'
+    [[ $name =~ ^([0-9]{4}|[0-9]{14})_[a-z0-9_]+\.sql$ ]] || schema_guard_reject 'nama migrasi di basis data tidak sah; pagar downgrade skema menolak'
     count=$((count + 1))
   done <<<"$missing"
   [ -n "$PREV_TAG" ] || schema_guard_reject 'tidak ada tag sebelumnya untuk membaca migrasi yang akan dilewati; pagar downgrade skema menolak'

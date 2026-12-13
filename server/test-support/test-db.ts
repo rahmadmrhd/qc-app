@@ -1,5 +1,6 @@
-// Skema tes MariaDB: templat `qc_test_template` (diperbarui bila hash migrasi berubah), klon per proses/berkas tes
-// `qc_test_<epoch detik>_<hex>`, pengosongan per tes, pembersihan skema yatim. Butuh `bun run db:tunnel`.
+// Skema tes MariaDB: templat `qc_test_template` (diperbarui bila hash migrasi berubah), satu klon `qc_test_<epoch detik>_<hex>`
+// per PROSES tes (dipakai semua berkas di proses itu), pengosongan per tes, pembersihan skema yatim. Butuh MariaDB tes yang
+// terjangkau: lokal (`bun run qc db:up`, atau MariaDB sendiri + `bun run qc db:provision`), atau `bun run db:tunnel` (pemilik).
 import { createDb, type Db } from '@server/core/db';
 import type { Env } from '@server/core/env';
 import { applyMigrations, hashMigrations, loadMigrations } from '@server/core/migrate';

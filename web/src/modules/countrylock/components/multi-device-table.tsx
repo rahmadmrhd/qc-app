@@ -1,6 +1,6 @@
 import type { MultiDeviceDto } from '@countrylock/bridge-contract';
 import type { DeviceStatus } from '@countrylock/multi/types';
-import { ExternalLink } from 'lucide-react';
+import { ExternalLink, Eye } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { useIsDesktop } from '@/hooks/use-is-desktop';
 import { cn } from '@/lib/utils';
@@ -74,6 +74,8 @@ export interface DeviceActions {
   onInject(mac: string): void;
   onCancel(mac: string): void;
   onOpenWeb(mac: string): void;
+  /** Membuka halaman web perangkat di penampil (jembatan v16); tombol "Lihat" hanya ada bila diberikan. */
+  onView?(mac: string): void;
 }
 
 function StatusPill({ device }: { device: MultiDeviceDto }) {
@@ -161,17 +163,32 @@ function RowButtons({ device, actions }: { device: MultiDeviceDto; actions: Devi
           Cancel
         </Button>
       ) : null}
+      {device.status !== 'disconnected' && actions.onView ? (
+        <Button
+          type="button"
+          size="sm"
+          variant="ghost"
+          color="primary"
+          aria-label={`Lihat ${device.mac}`}
+          // Perangkat sedang di-inject: halamannya berubah di tengah proses, jadi tak dibuka.
+          disabled={device.status === 'injecting'}
+          onClick={() => actions.onView?.(device.mac)}
+        >
+          <Eye />
+          Lihat
+        </Button>
+      ) : null}
       {device.status !== 'disconnected' ? (
         <Button
           type="button"
           size="sm"
           variant="ghost"
           color="primary"
-          aria-label={`Buka web ${device.mac}`}
+          aria-label={`Buka di peramban ${device.mac}`}
           onClick={() => actions.onOpenWeb(device.mac)}
         >
           <ExternalLink />
-          Buka web
+          Buka di peramban
         </Button>
       ) : null}
     </div>

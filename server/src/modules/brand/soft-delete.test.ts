@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, test } from 'bun:test';
 import { loadUserContext, type UserContext } from '@server/modules/access/context';
+import { saveClFile } from '@server/modules/countrylock/files-service';
+import { validateSaveClFile } from '@server/modules/countrylock/validate';
 import { getItemDto, listItemPage, saveItem } from '@server/modules/item/service';
 import { seedBusinessUnit, seedRole, seedUser } from '@server-test/access-fixtures';
 import { captureAppErrorAsync } from '@server-test/errors';
@@ -132,6 +134,64 @@ describe('brands.remove dan removeBatch', () => {
       listBrandDtos(env, { status: 'deleted' }, await ctxOf('lihat@gmail.com')),
     );
     expect(forbidden.code).toBe('FORBIDDEN');
+  });
+
+  test('merk yang dipakai Country Lock (firmware hidup atau profil di settings.json) ditolak CONFLICT generik', async () => {
+    const lgId = await seedBrand(env, 'Lg', { status: 'inactive' });
+    const sonyId = await seedBrand(env, 'Sony', { status: 'inactive' });
+    const message = 'Merk masih dipakai Country Lock (firmware atau profil)';
+
+    // Firmware hidup.
+    await env.DB.prepare(
+      "INSERT INTO cl_firmwares (id, brand, code, label, script_path, sort, removed_at, created_at, updated_at) VALUES ('fw1', ?, 'X1', 'X1', NULL, 10, '', '', '')",
+    )
+      .bind(lgId)
+      .run();
+    const byFirmware = await captureAppErrorAsync(() => removeBrand(env, { id: lgId }, admin));
+    expect(byFirmware.code).toBe('CONFLICT');
+    expect(byFirmware.message).toBe(message);
+    // Firmware yang sudah dihapus tak menahan lagi.
+    await env.DB.prepare("UPDATE cl_firmwares SET removed_at = '2026-11-20T00:00:00.000Z'").run();
+    expect(await removeBrand(env, { id: lgId }, admin)).toEqual({ id: lgId });
+
+    // Profil di draf settings.json terbaru.
+    const mode = (ip: string) => ({
+      ip,
+      ipServer: '10.0.0.1',
+      connectVia: 'Target',
+      interfaceBridge: 'bridge1',
+    });
+    const settings = {
+      schema: 2,
+      router: { ip: '10.0.0.1', username: 'admin', password: '', interfaceBridge: 'bridge1' },
+      network: { computerIp: '10.0.0.5', prefixLength: 24 },
+      profiles: [
+        {
+          brandId: sonyId,
+          driver: 'mikrotik',
+          username: 'admin',
+          password: '',
+          web: 'http://{ip}/',
+          modes: { single: mode('10.0.0.2'), multi: mode('') },
+        },
+      ],
+    };
+    await saveClFile(
+      env,
+      validateSaveClFile({
+        path: 'settings.json',
+        role: 'settings',
+        text: JSON.stringify(settings),
+      }),
+      { email: 'admin@gmail.com' },
+    );
+    const byProfile = await captureAppErrorAsync(() => removeBrand(env, { id: sonyId }, admin));
+    expect(byProfile.code).toBe('CONFLICT');
+    expect(byProfile.message).toBe(message);
+    expect(byProfile.message).not.toContain('Sony');
+    const batch = await captureAppErrorAsync(() => removeBrandBatch(env, { ids: [sonyId] }, admin));
+    expect(batch.message).toBe(message);
+    expect((await brandRow(sonyId))?.deleted_at).toBe('');
   });
 
   test('hapus ulang = sukses tanpa audit baru dan deleted_at asli utuh (T2)', async () => {

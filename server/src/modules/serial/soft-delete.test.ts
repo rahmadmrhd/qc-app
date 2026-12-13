@@ -525,6 +525,118 @@ describe('konkurensi hapus vs tulis (deterministik, tanpa Promise.all)', () => {
   });
 });
 
+/** Menyisipkan `action` TEPAT sesudah `batch()` pertama yang memuat `marker` komit: celah antara komit dan baca jawaban. */
+function afterBatchWith(marker: string, action: () => Promise<unknown>): void {
+  const original = env.DB.batch.bind(env.DB);
+  env.DB.batch = (async (statements: unknown[]) => {
+    const hit = statements.some((s) => (s as { sql?: string }).sql?.includes(marker));
+    if (!hit) return original(statements as never);
+    env.DB.batch = original as typeof env.DB.batch;
+    const result = await original(statements as never);
+    await action();
+    return result;
+  }) as typeof env.DB.batch;
+}
+
+describe('serial dihapus sesudah tulisan tersimpan, sebelum jawaban dibuat (deterministik)', () => {
+  type Stamp = { updated_at: string; updated_by: string };
+  const stampOf = async (id: string): Promise<Stamp> =>
+    (await rows('SELECT updated_at, updated_by FROM serials WHERE id = ?', id))[0] as Stamp;
+
+  /** Menghapus serial `id()` tepat sesudah tulisan komit; `written` = cap tulisan pelaku sebelum penghapusan. */
+  function removeAfterWrite(id: () => Promise<string>, remover = MGR_ALL) {
+    const seen: { written?: Stamp; removed?: CallOut } = {};
+    afterBatchWith('INSERT INTO serial_events', async () => {
+      const target = await id();
+      seen.written = await stampOf(target);
+      seen.removed = await remove(target, remover);
+    });
+    return seen;
+  }
+
+  /** Sukses dengan keadaan saat disimpan: tanpa tanda hapus, cap = tulisan pelaku (bukan penghapus). */
+  function expectWrittenReply(
+    reply: CallOut,
+    seen: { written?: Stamp; removed?: CallOut },
+    actor: string,
+  ): void {
+    expect(seen.removed?.ok).toBe(true);
+    expect(reply.error).toBeUndefined();
+    expect(reply.data).not.toHaveProperty('deleted');
+    expect(reply.data?.updatedBy).toBe(actor);
+    expect(reply.data?.updatedAt).toBe(seen.written?.updated_at);
+  }
+
+  const note = (email: string, id: string, expectedUpdatedAt: string) =>
+    call(email, 'serials.act', {
+      id,
+      expectedUpdatedAt,
+      action: 'note',
+      occurredOn: '2026-11-12',
+      message: 'catatan sesudah komit',
+    });
+
+  test('serials.act: dijawab sukses tanpa tanda hapus; kejadiannya tersimpan', async () => {
+    await seedSerial(env, { id: 'sn-after', serial: 'AFTER-1' });
+    const at = (await stampOf('sn-after')).updated_at;
+    const seen = removeAfterWrite(async () => 'sn-after');
+    const reply = await note(WRITER, 'sn-after', at);
+    expectWrittenReply(reply, seen, WRITER);
+    expect(
+      await rows(
+        "SELECT id FROM serial_events WHERE serial_id = ? AND message = 'catatan sesudah komit'",
+        'sn-after',
+      ),
+    ).toHaveLength(1);
+    // Pembacaan berikutnya tetap menganggap serial itu tak ada bagi pelaku.
+    expect((await call(WRITER, 'serials.get', { id: 'sn-after' })).error?.code).toBe('NOT_FOUND');
+  });
+
+  test('serials.update: dijawab sukses tanpa tanda hapus; perubahannya tersimpan', async () => {
+    await seedSerial(env, { id: 'sn-upd', serial: 'AFTER-2' });
+    const before = (await call(WRITER, 'serials.get', { id: 'sn-upd' })).data?.serial;
+    const seen = removeAfterWrite(async () => 'sn-upd');
+    const reply = await call(WRITER, 'serials.update', {
+      id: 'sn-upd',
+      expectedUpdatedAt: before.updatedAt,
+      serial: before.serial,
+      itemId: before.itemId,
+      testDate: before.testDate,
+      sample: before.sample,
+      note: 'diubah sesaat sebelum dihapus',
+      locationId: before.locationId,
+    });
+    expectWrittenReply(reply, seen, WRITER);
+    expect(reply.data?.note).toBe('diubah sesaat sebelum dihapus');
+  });
+
+  test('serials.reportNew: dijawab sukses tanpa tanda hapus; serial dan laporannya tersimpan', async () => {
+    const seen = removeAfterWrite(async () =>
+      String((await rows("SELECT id FROM serials WHERE serial = 'AFTER-3'"))[0]?.id),
+    );
+    const reply = await call(WRITER, 'serials.reportNew', {
+      serial: 'AFTER-3',
+      itemId: 'i-a1',
+      buId: 'bu-a',
+      locationId: 'loc-sby',
+      message: 'Layar mati',
+      occurredOn: '2026-11-12',
+    });
+    expectWrittenReply(reply, seen, WRITER);
+    expect(reply.data?.status).toBe('reported');
+  });
+
+  test('pemegang hak Pulihkan tetap menerima tanda hapus beserta penghapusnya', async () => {
+    await seedSerial(env, { id: 'sn-mgr', serial: 'AFTER-4' });
+    const at = (await stampOf('sn-mgr')).updated_at;
+    const seen = removeAfterWrite(async () => 'sn-mgr', MGR_AB);
+    const reply = await note(MGR_ALL, 'sn-mgr', at);
+    expect(seen.removed?.ok).toBe(true);
+    expect(reply.data?.deleted?.deletedBy).toBe(MGR_AB);
+    expect(reply.data?.updatedBy).toBe(MGR_AB);
+  });
+});
+
 describe('konkurensi hapus vs tulis (Promise.all; asersi pada invarian, bukan urutan)', () => {
   test('hapus serentak dengan aksi catatan: hapus selalu sukses, aksi sukses (sebelum hapus) atau ditolak; tak ada kejadian menyusul penghapusan', async () => {
     for (let round = 0; round < 4; round += 1) {

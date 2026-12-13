@@ -30,6 +30,21 @@ function fixtureFiles(folders: readonly string[] = ['MIKROTIK', 'UBIQUITI']): Fi
 const configFile = (text = readFileSync(join(FIXTURE, 'config.QC'), 'utf-8')) =>
   new File([text], 'config.QC');
 
+const BRAND_ROWS = [
+  { id: 'b-mikrotik', name: 'Mikrotik Indonesia', status: 'active' },
+  { id: 'b-ubiquiti', name: 'Ubiquiti Networks', status: 'active' },
+];
+function brandOptionsReply(input: Record<string, unknown>) {
+  const ids = input.ids as string[] | undefined;
+  const query = String(input.query ?? '').toLowerCase();
+  return {
+    items: BRAND_ROWS.filter((row) =>
+      ids ? ids.includes(row.id) : row.name.toLowerCase().includes(query),
+    ),
+    next: null,
+  };
+}
+
 const RESULT: ImportClResult = {
   filesCreated: 18,
   filesSkipped: 0,
@@ -37,13 +52,24 @@ const RESULT: ImportClResult = {
   issues: [],
 };
 const onBack = vi.fn();
+/** Jalur berkas yang sudah ada di draf server. */
+let existing: string[];
+/** Jumlah folder komputer yang sudah tersimpan di server. */
+let storedFolders: number;
+const folderList = () =>
+  Array.from({ length: storedFolders }, (_, index) => ({ area: 'computer', path: `f${index}` }));
 
 beforeEach(() => {
+  existing = [];
+  storedFolders = 0;
   installIntersectionObserver();
   onBack.mockReset();
   apiMock.mockReset();
-  apiMock.mockImplementation(async (id: string) => {
+  apiMock.mockImplementation(async (id: string, input: Record<string, unknown>) => {
     if (id === 'clImport.run') return RESULT;
+    if (id === 'clFiles.list') return existing.map((path) => ({ id: path, path, removed: false }));
+    if (id === 'clFolders.list') return folderList();
+    if (id === 'clBrands.options') return brandOptionsReply(input);
     throw new Error(`api tak terduga: ${id}`);
   });
 });
@@ -57,6 +83,16 @@ const fillNetwork = async (computerIp = '192.168.88.9', prefix = '24') => {
   await userEvent.clear(screen.getByLabelText(/Panjang prefix/));
   await userEvent.type(screen.getByLabelText(/Panjang prefix/), prefix);
 };
+const pickBrands = async () => {
+  await userEvent.click(screen.getByRole('combobox', { name: 'Merk untuk Mikrotik' }));
+  await userEvent.click(await screen.findByRole('option', { name: 'Mikrotik Indonesia' }));
+  await userEvent.click(screen.getByRole('combobox', { name: 'Merk untuk Ubiquiti' }));
+  await userEvent.click(await screen.findByRole('option', { name: 'Ubiquiti Networks' }));
+};
+const fillAll = async () => {
+  await pickBrands();
+  await fillNetwork();
+};
 const importButton = () => screen.getByRole('button', { name: 'Impor' }) as HTMLButtonElement;
 const importCalls = () => apiMock.mock.calls.filter((call) => call[0] === 'clImport.run');
 
@@ -68,7 +104,7 @@ describe('ImportPage', () => {
     await userEvent.upload(scripts as HTMLInputElement, fixtureFiles());
     expect(await screen.findByText(/17 firmware/)).toBeTruthy();
     expect(screen.getByText(/17 skrip/)).toBeTruthy();
-    await fillNetwork();
+    await fillAll();
     await userEvent.click(screen.getByRole('button', { name: 'Impor' }));
     await waitFor(() => expect(importCalls()).toHaveLength(1));
     const sent = importCalls()[0]?.[1] as ImportClInput;
@@ -76,9 +112,37 @@ describe('ImportPage', () => {
     expect(sent.scripts).toHaveLength(17);
     expect(sent.settings.router.ip).toBe('192.168.88.2');
     expect(sent.settings.network).toEqual({ computerIp: '192.168.88.9', prefixLength: 24 });
+    // Skema 3: satu profil per driver berkunci id Merk yang dipilih; firmware dan skrip membawa id Merk yang sama.
+    expect(sent.settings.schema).toBe(3);
+    expect(sent.settings.profiles.map((profile) => [profile.brandId, profile.driver])).toEqual([
+      ['b-mikrotik', 'mikrotik'],
+      ['b-ubiquiti', 'ubiquiti'],
+    ]);
+    expect(sent.firmwares.filter((fw) => fw.brandId === 'b-mikrotik')).toHaveLength(8);
+    expect(sent.firmwares.filter((fw) => fw.brandId === 'b-ubiquiti')).toHaveLength(9);
+    expect(sent.scripts.every((script) => script.brandId.startsWith('b-'))).toBe(true);
     // Laporan hasil.
     expect(await screen.findByText(/18 berkas dibuat/)).toBeTruthy();
     expect(screen.getByText(/17 firmware dikaitkan/)).toBeTruthy();
+  });
+
+  test('Impor nonaktif sampai kedua Merk dipilih; Merk yang sama tidak ditawarkan di field lain', async () => {
+    await page();
+    const [config, scripts] = await pickers();
+    await userEvent.upload(config as HTMLInputElement, configFile());
+    await userEvent.upload(scripts as HTMLInputElement, fixtureFiles());
+    expect(await screen.findByText(/17 firmware/)).toBeTruthy();
+    await fillNetwork();
+    expect(importButton().disabled).toBe(true);
+    await userEvent.click(screen.getByRole('combobox', { name: 'Merk untuk Mikrotik' }));
+    await userEvent.click(await screen.findByRole('option', { name: 'Mikrotik Indonesia' }));
+    expect(importButton().disabled).toBe(true);
+    await userEvent.click(screen.getByRole('combobox', { name: 'Merk untuk Ubiquiti' }));
+    const offered = (await screen.findAllByRole('option')).map((option) => option.textContent);
+    expect(offered).toEqual(['Ubiquiti Networks']);
+    await userEvent.click(screen.getByRole('option', { name: 'Ubiquiti Networks' }));
+    expect(importButton().disabled).toBe(false);
+    expect(importCalls()).toHaveLength(0);
   });
 
   test('Impor nonaktif sampai IP komputer dan prefix diisi sah; tak ada tebakan bawaan', async () => {
@@ -87,6 +151,7 @@ describe('ImportPage', () => {
     await userEvent.upload(config as HTMLInputElement, configFile());
     await userEvent.upload(scripts as HTMLInputElement, fixtureFiles());
     expect(await screen.findByText(/17 firmware/)).toBeTruthy();
+    await pickBrands();
     expect((screen.getByLabelText(/IP komputer/) as HTMLInputElement).value).toBe('');
     expect((screen.getByLabelText(/Panjang prefix/) as HTMLInputElement).value).toBe('');
     expect(importButton().disabled).toBe(true);
@@ -113,7 +178,7 @@ describe('ImportPage', () => {
     const withoutAc = fixtureFiles().filter((file) => file.name !== 'mikrotik-ac.txt');
     await userEvent.upload(scripts as HTMLInputElement, withoutAc);
     expect(await screen.findByText(/mikrotik-ac\.txt/)).toBeTruthy();
-    await fillNetwork();
+    await fillAll();
     expect(importButton().disabled).toBe(false);
   });
 
@@ -145,10 +210,12 @@ describe('ImportPage', () => {
       server: { ip: '192.168.88.2', interfaceBridge: 'BridgeAll' },
       mikrotik: { folder: 'MIKROTIK', firmware },
     });
-    apiMock.mockImplementation(async (id: string) => {
+    apiMock.mockImplementation(async (id: string, input: Record<string, unknown>) => {
       if (id === 'clImport.run') {
         return { filesCreated: 60, filesSkipped: 0, firmwaresLinked: 0, issues: [] };
       }
+      if (id === 'clBrands.options') return brandOptionsReply(input);
+      if (id === 'clFiles.list' || id === 'clFolders.list') return [];
       throw new Error(`api tak terduga: ${id}`);
     });
     await page();
@@ -156,7 +223,7 @@ describe('ImportPage', () => {
     await userEvent.upload(configInput as HTMLInputElement, configFile(config));
     await userEvent.upload(scriptsInput as HTMLInputElement, scripts);
     await screen.findByRole('button', { name: 'Impor' });
-    await fillNetwork();
+    await fillAll();
     await userEvent.click(importButton());
     await waitFor(() => expect(importCalls()).toHaveLength(2));
     const [first, second] = importCalls().map((call) => call[1] as ImportClInput);
@@ -170,7 +237,7 @@ describe('ImportPage', () => {
   });
 
   test('temuan dari server ditampilkan di laporan', async () => {
-    apiMock.mockImplementation(async (id: string) => {
+    apiMock.mockImplementation(async (id: string, input: Record<string, unknown>) => {
       if (id === 'clImport.run') {
         return {
           ...RESULT,
@@ -184,6 +251,8 @@ describe('ImportPage', () => {
           ],
         };
       }
+      if (id === 'clBrands.options') return brandOptionsReply(input);
+      if (id === 'clFiles.list' || id === 'clFolders.list') return [];
       throw new Error(`api tak terduga: ${id}`);
     });
     await page();
@@ -191,7 +260,7 @@ describe('ImportPage', () => {
     await userEvent.upload(config as HTMLInputElement, configFile());
     await userEvent.upload(scripts as HTMLInputElement, fixtureFiles());
     await screen.findByRole('button', { name: 'Impor' });
-    await fillNetwork();
+    await fillAll();
     await userEvent.click(importButton());
     expect(await screen.findByText('Berkas sudah ada dengan isi berbeda; dilewati')).toBeTruthy();
   });
@@ -208,7 +277,7 @@ describe('ImportPage: beberapa folder dan batas ukuran', () => {
     expect(await screen.findByText(/17 firmware, 17 skrip siap diimpor/)).toBeTruthy();
     expect(screen.getByText('Pilihan 1')).toBeTruthy();
     expect(screen.getByText('Pilihan 2')).toBeTruthy();
-    await fillNetwork();
+    await fillAll();
     await userEvent.click(screen.getByRole('button', { name: 'Impor' }));
     await waitFor(() => expect(importCalls()).toHaveLength(1));
     const sent = importCalls()[0]?.[1] as ImportClInput | undefined;
@@ -258,5 +327,85 @@ describe('ImportPage: beberapa folder dan batas ukuran', () => {
     await userEvent.upload(config as HTMLInputElement, big);
     expect(await screen.findByText(/config\.QC.*melebihi batas/)).toBeTruthy();
     expect(textSpy).not.toHaveBeenCalled();
+  });
+});
+
+describe('ImportPage: nama berkas disesuaikan', () => {
+  const small = (...names: string[]) =>
+    configFile(
+      JSON.stringify({
+        server: { ip: '10.0.0.2', interfaceBridge: 'br' },
+        mikrotik: {
+          folder: 'MIKROTIK',
+          firmware: Object.fromEntries(names.map((file, i) => [`F${i}`, { label: file, file }])),
+        },
+      }),
+    );
+  const read = async (names: string[], scripts = names.map((name) => new File(['# x'], name))) => {
+    await page();
+    const [config, picker] = await pickers();
+    await userEvent.upload(config as HTMLInputElement, small(...names));
+    await userEvent.upload(picker as HTMLInputElement, scripts);
+    expect(await screen.findByText(new RegExp(`${names.length} firmware`))).toBeTruthy();
+  };
+
+  test('daftar lama → baru tampil dan impor tetap dapat jalan', async () => {
+    await read(['a b.rsc']);
+    expect(await screen.findByText('MIKROTIK/a b.rsc → MIKROTIK/a-b.rsc')).toBeTruthy();
+    await fillAll();
+    expect(importButton().disabled).toBe(false);
+  });
+
+  test('tabrakan nama: alasannya tampil dan tombol Impor nonaktif', async () => {
+    await read(['a-b.rsc', 'a b.rsc']);
+    expect(await screen.findByText(/Impor ditahan/)).toBeTruthy();
+    expect(screen.getByText(/"MIKROTIK\/a-b\.rsc" dan "MIKROTIK\/a b\.rsc"/)).toBeTruthy();
+    await fillAll();
+    expect(importButton().disabled).toBe(true);
+  });
+
+  test('folder yang akan melewati batas menahan impor', async () => {
+    storedFolders = 20;
+    await read(['a.rsc']);
+    expect(await screen.findByText(/Paling banyak 20 folder: impor ini menambah 1/)).toBeTruthy();
+    await fillAll();
+    expect(importButton().disabled).toBe(true);
+  });
+
+  test('berkas bernama persis sama di draf tidak disesuaikan', async () => {
+    existing = ['MIKROTIK/a b.rsc'];
+    await read(['a b.rsc']);
+    await fillAll();
+    await waitFor(() => expect(importButton().disabled).toBe(false));
+    expect(screen.queryByText(/→/)).toBeNull();
+    await userEvent.click(importButton());
+    await waitFor(() => expect(importCalls()).toHaveLength(1));
+    const sent = importCalls()[0]?.[1] as ImportClInput;
+    expect(sent.scripts.map((script) => script.path)).toEqual(['MIKROTIK/a b.rsc']);
+  });
+
+  test('berkas gambar yang diberi nama skrip dikenali dari isinya dan tidak dikirim', async () => {
+    const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    await read(['logo.rsc'], [new File([png], 'logo.rsc')]);
+    expect(
+      await screen.findByText('Berkas MIKROTIK/logo.rsc ditolak (isinya gambar); tidak diimpor'),
+    ).toBeTruthy();
+    expect(screen.getByText(/0 skrip/)).toBeTruthy();
+  });
+
+  test('daftar berkas draf gagal dimuat: impor ditahan dan bisa dicoba lagi', async () => {
+    let fail = true;
+    const base = apiMock.getMockImplementation() as (...args: unknown[]) => Promise<unknown>;
+    apiMock.mockImplementation(async (id: string, input: unknown) => {
+      if (id === 'clFiles.list' && fail) throw new Error('putus');
+      return base(id, input);
+    });
+    await read(['a.rsc']);
+    await fillAll();
+    expect(await screen.findByText(/Daftar berkas draf tidak dapat dimuat/)).toBeTruthy();
+    expect(importButton().disabled).toBe(true);
+    fail = false;
+    await userEvent.click(screen.getByRole('button', { name: 'Coba lagi' }));
+    await waitFor(() => expect(importButton().disabled).toBe(false));
   });
 });

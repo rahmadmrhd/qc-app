@@ -1,5 +1,6 @@
 import type { RouteTable } from '@server/core/router';
 import { expectNull } from '@server/core/validate';
+import { listClBrandOptions, validateListClBrandOptions } from './brand-options';
 import {
   clBundleDetail,
   clDraft,
@@ -28,7 +29,18 @@ import {
   validateRemoveClFirmware,
   validateSaveClFirmware,
 } from './firmware-service';
+import { createClFolder, listClFolders, validateCreateClFolder } from './folders-service';
 import { importCountryLock, validateImportCl } from './import-service';
+import {
+  applyClBatch,
+  applyClOperation,
+  previewClBatch,
+  previewClOperation,
+  validateApplyClBatch,
+  validateApplyClOperation,
+  validateClBatch,
+  validateClOperation,
+} from './operations-service';
 import {
   finishClUpload,
   putClUploadChunk,
@@ -45,6 +57,12 @@ import {
 } from './validate';
 
 type CountryLockMethod =
+  | 'clOps.preview'
+  | 'clOps.apply'
+  | 'clOps.previewBatch'
+  | 'clOps.applyBatch'
+  | 'clFolders.list'
+  | 'clFolders.create'
   | 'clFiles.list'
   | 'clFiles.get'
   | 'clFiles.save'
@@ -54,6 +72,7 @@ type CountryLockMethod =
   | 'clFiles.revert'
   | 'clFirmwares.list'
   | 'clFirmwares.options'
+  | 'clBrands.options'
   | 'clFirmwares.save'
   | 'clFirmwares.remove'
   | 'clUploads.start'
@@ -72,6 +91,36 @@ type CountryLockMethod =
  */
 export function countryLockRoutes(): Pick<RouteTable, CountryLockMethod> {
   return {
+    'clOps.preview': {
+      permission: { module: 'countrylock', level: 'edit' },
+      validate: validateClOperation,
+      handler: (input, ctx) => previewClOperation(ctx.env, input),
+    },
+    'clOps.apply': {
+      permission: { module: 'countrylock', level: 'edit' },
+      validate: validateApplyClOperation,
+      handler: (input, ctx) => applyClOperation(ctx.env, input, ctx.user),
+    },
+    'clOps.previewBatch': {
+      permission: { module: 'countrylock', level: 'edit' },
+      validate: validateClBatch,
+      handler: (input, ctx) => previewClBatch(ctx.env, input),
+    },
+    'clOps.applyBatch': {
+      permission: { module: 'countrylock', level: 'edit' },
+      validate: validateApplyClBatch,
+      handler: (input, ctx) => applyClBatch(ctx.env, input, ctx.user),
+    },
+    'clFolders.list': {
+      permission: { module: 'countrylock', level: 'edit' },
+      validate: expectNull,
+      handler: (_input, ctx) => listClFolders(ctx.env),
+    },
+    'clFolders.create': {
+      permission: { module: 'countrylock', level: 'edit' },
+      validate: validateCreateClFolder,
+      handler: (input, ctx) => createClFolder(ctx.env, input, ctx.user),
+    },
     'clFiles.list': {
       permission: { module: 'countrylock', level: 'edit' },
       validate: expectNull,
@@ -116,6 +165,11 @@ export function countryLockRoutes(): Pick<RouteTable, CountryLockMethod> {
     'clFirmwares.options': {
       validate: validateListFirmwareOptions,
       handler: (input, ctx) => listFirmwareOptions(ctx.env, input),
+    },
+    'clBrands.options': {
+      permission: { module: 'countrylock', level: 'edit' },
+      validate: validateListClBrandOptions,
+      handler: (input, ctx) => listClBrandOptions(ctx.env, input),
     },
     'clFirmwares.save': {
       permission: { module: 'countrylock', level: 'edit' },

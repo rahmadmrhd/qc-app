@@ -1,11 +1,12 @@
 // Runner tes server: membagi berkas tes ke N proses `bun test` paralel (bawaan 3, `QC_TEST_SHARDS`), tiap proses
-// memakai skema MariaDB sementara per berkas (harness test-support/global-setup.ts), lalu menggabungkan hasil dan
-// kode keluar. Tes lewat tunnel SSH ke MariaDB di VPS sehingga latensi round trip mendominasi; paralel memangkas
-// waktu dinding tanpa mengubah isolasi (tidak ada skema yang dipakai dua proses).
+// memakai SATU skema MariaDB sementara untuk semua berkasnya (harness test-support/global-setup.ts), lalu menggabungkan
+// hasil dan kode keluar. Waktu tes didominasi round trip ke MariaDB (terutama lewat terowongan SSH pemilik); paralel
+// memangkas waktu dinding tanpa mengubah isolasi antarproses (tidak ada skema yang dipakai dua proses).
 //
 // Pemakaian: `bun run test` (semua berkas, terpecah) atau `bun run test <berkas|folder> [opsi bun test]`
 // (hanya berkas itu, satu proses). Opsi seperti `-t "<nama>"` atau `--bail` diteruskan ke setiap `bun test`.
-// Gagal cepat dengan petunjuk `bun run db:tunnel` bila MariaDB tidak terjangkau.
+// Gagal cepat dengan petunjuk DB lokal (`bun run qc db:up` / `db:provision`) atau `bun run db:tunnel` (khusus pemilik) bila
+// MariaDB tidak terjangkau.
 //
 // Mode shard untuk CI: `QC_TEST_SHARD=<i>/<n>` menjalankan hanya kelompok ke-i dari n (pembagian di partition.ts) dalam satu
 // proses; dipakai matrix 8 job di .github/workflows/ci.yml (tiap job = runner dan MariaDB sendiri). Tak boleh bersama target.
@@ -85,15 +86,16 @@ async function assertDatabaseReachable(): Promise<void> {
     process.exit(1);
   }
   const port = Number(url.port || 3306);
+  const hostname = url.hostname.replace(/^\[|\]$/g, ''); // literal IPv6 bertanda kurung
   try {
     const socket = await Promise.race([
-      Bun.connect({ hostname: url.hostname, port, socket: { data() {}, error() {} } }),
+      Bun.connect({ hostname, port, socket: { data() {}, error() {} } }),
       new Promise<never>((_, reject) => setTimeout(() => reject(new Error('timeout')), 3000)),
     ]);
     socket.end();
   } catch {
     console.error(
-      `MariaDB tes tidak terjangkau di ${url.hostname}:${port}. Jalankan \`bun run db:tunnel\` di terminal lain, lalu ulangi.`,
+      `MariaDB tes tidak terjangkau di ${url.hostname}:${port}. Nyalakan DB lokal (\`bun run qc db:up\` untuk Docker, atau layanan MariaDB sendiri lalu \`bun run qc db:provision\`), atau (khusus pemilik) jalankan \`bun run db:tunnel\` di terminal lain, lalu ulangi.`,
     );
     process.exit(1);
   }
@@ -103,7 +105,7 @@ async function assertDatabaseReachable(): Promise<void> {
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);
     console.error(
-      `MariaDB tes di ${url.hostname}:${port} menerima koneksi tetapi tidak menjawab SELECT 1 dalam ${DB_PING_TIMEOUT_MS / 1000} dtk (${reason}). Mulai ulang \`bun run db:tunnel\`, lalu ulangi.`,
+      `MariaDB tes di ${url.hostname}:${port} menerima koneksi tetapi tidak menjawab SELECT 1 dalam ${DB_PING_TIMEOUT_MS / 1000} dtk (${reason}). Periksa kata sandi di server/.env.test dan status DB (\`bun run qc doctor\`); pada terowongan SSH mulai ulang \`bun run db:tunnel\`, lalu ulangi.`,
     );
     process.exit(1);
   }

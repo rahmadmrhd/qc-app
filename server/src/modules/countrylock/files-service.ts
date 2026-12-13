@@ -1,10 +1,12 @@
 import { writeAudit } from '@server/core/audit';
-import { batchGuarded } from '@server/core/cas';
+import { batchGuarded, isGuardFailure, isRetryableWriteError } from '@server/core/cas';
 import type { ActorRef } from '@server/core/context';
+import { DbError } from '@server/core/db';
 import type { Env } from '@server/core/env';
 import { nowIso } from '@server/core/env';
 import { appError, staleError } from '@server/core/errors';
 import { newId } from '@server/core/id';
+import { mapDuplicateError } from '@server/modules/access/repo';
 import type {
   ClFileDetailDto,
   ClFileDto,
@@ -15,15 +17,34 @@ import type {
   RevertClFileInput,
   SaveClFileInput,
 } from '@shared/contract';
-import { CL_FILES_MAX, parseSettingsFile } from '@shared/countrylock-bundle';
+import {
+  areaOfRole,
+  CL_FILES_MAX,
+  hiddenCharLine,
+  hiddenCharMessage,
+  parentFolders,
+  parseSettingsFile,
+  pathKey,
+  stripBom,
+} from '@shared/countrylock-bundle';
 import { clFileSnapshot } from './audit';
+import { clearFirmwareScripts } from './firmware-service';
+import {
+  assertNoFolderAt,
+  casedPath,
+  PATH_CLASH_MESSAGE,
+  requireFolderStmts,
+  withFolderRoom,
+} from './folders-service';
 import { sha256Hex } from './hash';
 import {
   advanceHeadStmt,
+  brandLiveGuardStmts,
   CL_CONFLICTS,
   type ClFileHead,
   type ClRevisionRecord,
   countLiveFiles,
+  folderFileGuardStmts,
   getFileById,
   getFileByPath,
   getFileHead,
@@ -31,15 +52,20 @@ import {
   insertFileStmt,
   insertRevisionStmt,
   listFileHeads,
+  listFiles,
   listRevisions,
+  liveBrandNames,
+  pathClashGuardStmts,
   removeFileStmt,
 } from './repo';
+import { assertAcceptedContent, assertNewFileName } from './text-content';
 import { loadRouterUsage } from './usage';
 import { settingsRoleProblem } from './validate';
 
 const STALE_MESSAGE = 'Berkas sudah diubah orang lain. Muat ulang lalu coba lagi.';
 const NOT_FOUND_MESSAGE = 'Berkas tidak ditemukan';
 const HISTORY_LIMIT = 200;
+const PROFILE_BRAND_MESSAGE = 'Merk pada profil tidak ditemukan';
 
 export function toFileDto(head: ClFileHead, usedBy?: Map<string, string[]>): ClFileDto {
   const { file, revision } = head;
@@ -93,13 +119,39 @@ async function requireLive(env: Env, id: string): Promise<ClFileHead> {
   return head;
 }
 
-function checkTextRules(path: string, role: string, text: string): void {
+/** Memeriksa aturan teks; mengembalikan id Merk yang disebut profil (kosong untuk berkas selain settings.json). */
+/** Isi yang disimpan: skrip area Komputer tanpa BOM awal, berkas lain apa adanya. */
+const storedText = (role: string, text: string): string =>
+  role === 'script' ? stripBom(text) : text;
+
+/** Skrip dan teks router tak boleh memuat karakter tersembunyi; `settings.json` belum dicakup (spek §7.10). */
+function assertNoHiddenChars(text: string): void {
+  const line = hiddenCharLine(text);
+  if (line === null) return;
+  const message = hiddenCharMessage(line);
+  throw appError('VALIDATION', message, { text: message });
+}
+
+async function checkTextRules(
+  env: Env,
+  path: string,
+  role: string,
+  text: string,
+): Promise<string[]> {
   const roleProblem = settingsRoleProblem(path, role);
   if (roleProblem !== null) throw appError('VALIDATION', roleProblem, { role: roleProblem });
   if (role === 'settings') {
     const parsed = parseSettingsFile(text);
     if (!parsed.ok) throw appError('VALIDATION', parsed.error, { text: parsed.error });
+    // Tiap profil harus menunjuk Merk hidup (pesan generik: tak membocorkan Merk mana yang tak ada).
+    const brandIds = parsed.settings.profiles.map((profile) => profile.brandId);
+    const live = await liveBrandNames(env.DB, brandIds);
+    if (brandIds.some((brandId) => !live.has(brandId))) {
+      throw appError('VALIDATION', PROFILE_BRAND_MESSAGE, { text: PROFILE_BRAND_MESSAGE });
+    }
+    return brandIds;
   }
+  return [];
 }
 
 export async function listClFiles(env: Env): Promise<ClFileDto[]> {
@@ -148,21 +200,49 @@ export async function assertRoomForNewFile(env: Env, field: string): Promise<voi
   }
 }
 
+/**
+ * Menolak jalur berkas BARU yang bentrok berkas-lawan-folder dengan berkas hidup lain (`os` saat `os/boot.cfg` ada, atau
+ * `os/boot.cfg/x`) atau sejalur dengan folder tersimpan, tak peka huruf besar/kecil: draf seperti itu tak dapat menjadi
+ * folder di komputer atau router. Berkas yang jalurnya sama persis (selain huruf besar/kecil) bukan bentrok di sini:
+ * pemanggil menanganinya sebagai berkas yang ada.
+ */
+export async function assertNoPathClash(env: Env, path: string, field: string): Promise<void> {
+  const key = pathKey(path);
+  for (const file of await listFiles(env.DB)) {
+    const other = pathKey(file.path);
+    if (other === key) continue;
+    if (other.startsWith(`${key}/`) || key.startsWith(`${other}/`)) {
+      throw appError('VALIDATION', PATH_CLASH_MESSAGE, { [field]: PATH_CLASH_MESSAGE });
+    }
+  }
+  await assertNoFolderAt(env, path, field);
+}
+
 export async function saveClFile(
   env: Env,
   input: SaveClFileInput,
   actor: ActorRef,
 ): Promise<ClFileDetailDto> {
-  checkTextRules(input.path, input.role, input.text);
-  const sha256 = await sha256Hex(input.text);
-  const size = new TextEncoder().encode(input.text).length;
+  const profileBrands = await checkTextRules(env, input.path, input.role, input.text);
+  // Hanya penyimpanan isi baru: "Kembalikan revisi" tidak memeriksa (spek 2026-12-04 §7.8 dan §7.10).
+  if (input.role !== 'settings') assertNoHiddenChars(input.text);
+  const text = storedText(input.role, input.text);
+  const sha256 = await sha256Hex(text);
+  const bytes = new TextEncoder().encode(text);
+  const size = bytes.length;
   const message = input.message ?? '';
   const existing = await getFileByPath(env.DB, input.path);
 
   if (existing === null) {
     if (input.baseSeq !== undefined)
       throw staleError('Berkas sudah dihapus. Muat ulang daftar berkas.');
+    assertNewFileName(input.path, 'path');
+    assertAcceptedContent(bytes, 'path');
     await assertRoomForNewFile(env, 'path');
+    const area = areaOfRole(input.role);
+    const path = await casedPath(env, area, input.path);
+    await assertNoPathClash(env, path, 'path');
+    const folders = parentFolders(path);
     const now = nowIso(env);
     const id = newId();
     const revision: ClRevisionRecord = {
@@ -171,14 +251,14 @@ export async function saveClFile(
       seq: 1,
       sha256,
       size,
-      textBody: input.text,
+      textBody: text,
       message,
       author: actor.email,
       createdAt: now,
     };
     const file = {
       id,
-      path: input.path,
+      path,
       role: input.role,
       kind: 'text' as const,
       headRev: 1,
@@ -186,23 +266,29 @@ export async function saveClFile(
       createdAt: now,
       updatedAt: now,
     };
-    await batchGuarded(
-      env.DB,
-      [
-        insertFileStmt(env.DB, file),
-        insertRevisionStmt(env.DB, revision),
-        writeAudit(env.DB, {
-          ts: now,
-          actor: actor.email,
-          action: 'countrylock.file_save',
-          target: input.path,
-          targetId: id,
-          before: null,
-          after: clFileSnapshot(file, revision),
-        }),
-      ],
-      CL_CONFLICTS,
-      STALE_MESSAGE,
+    await withFolderRoom(env, area, folders, 'path', () =>
+      batchGuarded(
+        env.DB,
+        [
+          ...brandLiveGuardStmts(env.DB, profileBrands),
+          ...pathClashGuardStmts(env.DB, [path]),
+          ...requireFolderStmts(env.DB, area, folders, now),
+          insertFileStmt(env.DB, file),
+          insertRevisionStmt(env.DB, revision),
+          ...folderFileGuardStmts(env.DB, [...folders, path]),
+          writeAudit(env.DB, {
+            ts: now,
+            actor: actor.email,
+            action: 'countrylock.file_save',
+            target: path,
+            targetId: id,
+            before: null,
+            after: clFileSnapshot(file, revision),
+          }),
+        ],
+        CL_CONFLICTS,
+        STALE_MESSAGE,
+      ),
     );
     return loadDetail(env, id);
   }
@@ -230,6 +316,7 @@ export async function saveClFile(
   const head = await getRevision(env.DB, existing.id, existing.headRev);
   if (head === null) throw staleError(STALE_MESSAGE);
   if (head.sha256 === sha256) return loadDetail(env, existing.id);
+  assertAcceptedContent(bytes, 'path');
 
   const now = nowIso(env);
   const revision: ClRevisionRecord = {
@@ -238,7 +325,7 @@ export async function saveClFile(
     seq: existing.headRev + 1,
     sha256,
     size,
-    textBody: input.text,
+    textBody: text,
     message,
     author: actor.email,
     createdAt: now,
@@ -246,7 +333,8 @@ export async function saveClFile(
   await batchGuarded(
     env.DB,
     [
-      advanceHeadStmt(env.DB, existing.id, existing.headRev, revision.seq, now),
+      ...brandLiveGuardStmts(env.DB, profileBrands),
+      advanceHeadStmt(env.DB, existing.id, existing.headRev, revision.seq, now, existing.path),
       insertRevisionStmt(env.DB, revision),
       writeAudit(env.DB, {
         ts: now,
@@ -264,31 +352,44 @@ export async function saveClFile(
   return loadDetail(env, existing.id);
 }
 
-/** Menandai berkas dihapus (revisinya tetap); path-nya dapat dipakai berkas baru. */
+/**
+ * Menandai berkas dihapus (revisinya tetap); path-nya dapat dipakai berkas baru. Skrip firmware yang menunjuk skrip itu
+ * dikosongkan dalam transaksi yang sama (spek 2026-12-04 §7.5). Urutan kunci: baris berkas, lalu firmware (searah dengan
+ * penyimpanan firmware dan penerapan operasi), sehingga penautan serentak menunggu dan melihat skripnya sudah tak ada.
+ */
 export async function removeClFile(
   env: Env,
   input: GetClFileInput,
   actor: ActorRef,
 ): Promise<null> {
-  const head = await requireLive(env, input.id);
+  await requireLive(env, input.id);
   const now = nowIso(env);
-  await batchGuarded(
-    env.DB,
-    [
-      removeFileStmt(env.DB, head.file.id, now),
-      writeAudit(env.DB, {
+  try {
+    await env.DB.transaction(async (tx) => {
+      // Kepala dibaca SESUDAH barisnya terkunci (pembacaan biasa pertama transaksi ini): berkas bisa disimpan atau
+      // diganti nama sesudah pembacaan awal, dan audit harus memuat yang benar-benar dihapus.
+      await tx.prepare('SELECT id FROM cl_files WHERE id = ? FOR UPDATE').bind(input.id).first();
+      // Baris berkas tak pernah dibuang, jadi kepalanya pasti ada; yang sudah terhapus ditolak penjaga di bawah.
+      const { file, revision } = (await getFileHead(tx, input.id)) as ClFileHead;
+      await removeFileStmt(tx, file.id, now).run();
+      if (file.role === 'script') await clearFirmwareScripts(tx, file.path, actor, now);
+      await writeAudit(tx, {
         ts: now,
         actor: actor.email,
         action: 'countrylock.file_remove',
-        target: head.file.path,
-        targetId: head.file.id,
-        before: clFileSnapshot(head.file, head.revision),
+        target: file.path,
+        targetId: file.id,
+        before: clFileSnapshot(file, revision),
         after: null,
-      }),
-    ],
-    CL_CONFLICTS,
-    'Berkas sudah dihapus',
-  );
+      }).run();
+    });
+  } catch (error) {
+    if (isGuardFailure(error)) throw staleError('Berkas sudah dihapus');
+    // Deadlock yang lolos dari ulang sekali: ada penulis lain.
+    if (isRetryableWriteError(error)) throw staleError(STALE_MESSAGE);
+    if (error instanceof DbError) throw mapDuplicateError(error, CL_CONFLICTS);
+    throw error;
+  }
   return null;
 }
 
@@ -315,17 +416,20 @@ export async function revertClFile(
   if (source.textBody === null) {
     throw appError('VALIDATION', 'Revisi ini tidak memuat isi teks');
   }
-  checkTextRules(file.path, file.role, source.textBody);
-  if (source.sha256 === current.revision.sha256) return loadDetail(env, file.id);
+  const revertBrands = await checkTextRules(env, file.path, file.role, source.textBody);
+  // Revisi lama ber-BOM tidak mengembalikan BOM-nya.
+  const body = storedText(file.role, source.textBody);
+  const sha256 = body === source.textBody ? source.sha256 : await sha256Hex(body);
+  if (sha256 === current.revision.sha256) return loadDetail(env, file.id);
 
   const now = nowIso(env);
   const revision: ClRevisionRecord = {
     id: newId(),
     fileId: file.id,
     seq: file.headRev + 1,
-    sha256: source.sha256,
-    size: source.size,
-    textBody: source.textBody,
+    sha256,
+    size: new TextEncoder().encode(body).length,
+    textBody: body,
     message: input.message ?? `Kembalikan ke revisi ${input.seq}`,
     author: actor.email,
     createdAt: now,
@@ -333,7 +437,8 @@ export async function revertClFile(
   await batchGuarded(
     env.DB,
     [
-      advanceHeadStmt(env.DB, file.id, file.headRev, revision.seq, now),
+      ...brandLiveGuardStmts(env.DB, revertBrands),
+      advanceHeadStmt(env.DB, file.id, file.headRev, revision.seq, now, file.path),
       insertRevisionStmt(env.DB, revision),
       writeAudit(env.DB, {
         ts: now,

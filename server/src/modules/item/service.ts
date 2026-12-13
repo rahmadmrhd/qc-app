@@ -60,7 +60,6 @@ import type {
   SaveItemInput,
   SetItemStatusInput,
 } from '@shared/contract';
-import { countryLockBrandOf } from '@shared/countrylock-bundle';
 import { extractFileRefs, hashText, itemKey, normalizeKey } from '@shared/items';
 import { hasLevel } from '@shared/permissions';
 import { wibDateIso } from '@shared/postel';
@@ -165,6 +164,7 @@ export function toItemDto(
     attachments: [...item.attachments],
     detail: item.detail,
     firmware: item.firmware,
+    parallelInject: item.parallelInject,
     proofRequired: item.proofRequired,
     proofMin: item.proofMin,
     boxSize: item.boxSize,
@@ -184,6 +184,7 @@ export function itemSnapshot(item: ItemView, detailHash?: string): Record<string
     model: item.model,
     isCountryLock: item.isCountryLock,
     firmware: item.firmware,
+    parallelInject: item.parallelInject,
     proofRequired: item.proofRequired,
     proofMin: item.proofMin,
     boxSize: item.boxSize,
@@ -628,15 +629,16 @@ async function assertItemFilesUsable(
 }
 
 /**
- * Kode firmware yang akan disimpan (spek desktop §6.6): hanya untuk item Country lock dan hanya firmware HIDUP milik merk
- * itu di daftar dinamis `cl_firmwares` (Bundel Country Lock; kepastian saat komit dijaga `firmwareKeyGuardStmt`).
+ * Kode firmware yang akan disimpan (spek desktop §6.6): hanya untuk item Country lock dan hanya firmware HIDUP milik Merk
+ * itu (id Merk) di daftar dinamis `cl_firmwares`, siapa pun nama Merknya (Bundel Country Lock Fase 1b; kepastian saat
+ * komit dijaga `firmwareKeyGuardStmt`).
  * Dikirim eksplisit tetapi tak berlaku = VALIDATION; tidak dikirim (klien lama) = pertahankan nilai tersimpan bila
  * masih berlaku bagi merk, selain itu dikosongkan.
  */
 async function resolveItemFirmware(
   env: Env,
   input: SaveItemInput,
-  brandName: string,
+  brandId: string,
   existing: ItemRecord | undefined,
 ): Promise<string> {
   if (!input.isCountryLock) {
@@ -646,9 +648,7 @@ async function resolveItemFirmware(
     }
     return '';
   }
-  const clBrand = countryLockBrandOf(brandName);
-  const isLive = async (code: string): Promise<boolean> =>
-    clBrand !== null && (await firmwareExists(env.DB, clBrand, code));
+  const isLive = (code: string): Promise<boolean> => firmwareExists(env.DB, brandId, code);
   if (input.firmware !== undefined) {
     if (input.firmware !== '' && !(await isLive(input.firmware))) {
       const message = 'Firmware tidak dikenal untuk merk ini';
@@ -658,6 +658,15 @@ async function resolveItemFirmware(
   }
   const kept = existing?.firmware ?? '';
   return kept !== '' && (await isLive(kept)) ? kept : '';
+}
+
+/**
+ * Bendera boleh inject paralel yang akan disimpan: hanya bermakna untuk item Country lock (selalu false bila bukan).
+ * Tidak dikirim (klien lama) = pertahankan nilai tersimpan (item baru: false).
+ */
+function resolveParallelInject(input: SaveItemInput, existing: ItemRecord | undefined): boolean {
+  if (!input.isCountryLock) return false;
+  return input.parallelInject ?? existing?.parallelInject ?? false;
 }
 
 /**
@@ -679,6 +688,7 @@ type ComparableItem = {
   model: string;
   isCountryLock: boolean;
   firmware: string;
+  parallelInject: boolean;
   proofRequired: boolean;
   proofMin: number;
   boxSize: number;
@@ -698,6 +708,7 @@ export function itemContentEquals(a: ComparableItem, b: ComparableItem): boolean
     a.model !== b.model ||
     a.isCountryLock !== b.isCountryLock ||
     a.firmware !== b.firmware ||
+    a.parallelInject !== b.parallelInject ||
     a.proofRequired !== b.proofRequired ||
     a.proofMin !== b.proofMin ||
     a.boxSize !== b.boxSize ||
@@ -1003,7 +1014,8 @@ export async function planItemWrite(
     throw appError('VALIDATION', message, { brandId: message });
   }
   const key = itemKey(brand.name, input.model);
-  const firmware = await resolveItemFirmware(env, input, brand.name, existing);
+  const firmware = await resolveItemFirmware(env, input, brand.id, existing);
+  const parallelInject = resolveParallelInject(input, existing);
   const proof = resolveItemProof(input, existing);
   const id = existing?.id ?? options.id ?? newId();
   const owners = await loadNameOwners(env, input, key, id, existing);
@@ -1027,6 +1039,7 @@ export async function planItemWrite(
     key,
     isCountryLock: input.isCountryLock,
     firmware,
+    parallelInject,
     proofRequired: proof.proofRequired,
     proofMin: proof.proofMin,
     boxSize: input.boxSize ?? existing?.boxSize ?? 0,
@@ -1067,12 +1080,11 @@ export async function planItemWrite(
   // Firmware yang BARU disetel harus masih hidup saat komit (penghapusan firmware yang menyela membatalkan batch).
   // Firmware yang tak berubah TETAP di merk yang sama tidak dijaga (item ini sendiri mencegah penghapusannya); kode yang
   // sama tetapi merk BERPINDAH adalah rujukan baru ke firmware merk baru, jadi tetap dijaga (review akhir M7).
-  const firmwareBrand = countryLockBrandOf(brand.name);
   const firmwareChanged =
     firmware !== (existing?.firmware ?? '') ||
     (existing !== undefined && existing.brandId !== brand.id);
-  if (firmware !== '' && firmwareChanged && firmwareBrand !== null) {
-    statements.push(firmwareKeyGuardStmt(env.DB, firmwareBrand, firmware));
+  if (firmware !== '' && firmwareChanged) {
+    statements.push(firmwareKeyGuardStmt(env.DB, brand.id, firmware));
   }
 
   if (existing) {
@@ -1380,12 +1392,10 @@ export async function planItemRestore(
   const hit = await nameCheckStatement(env, [item.key, ...aliasKeys], item.id).first();
   if (hit) throw appError('CONFLICT', RESTORE_COLLISION_MESSAGE);
   const now = nowIso(env);
-  const firmwareBrand = countryLockBrandOf(loaded.found.brandName);
   const firmwareLive =
     item.firmware !== '' &&
     item.isCountryLock &&
-    firmwareBrand !== null &&
-    (await firmwareExists(env.DB, firmwareBrand, item.firmware));
+    (await firmwareExists(env.DB, item.brandId, item.firmware));
   const firmware = firmwareLive ? item.firmware : '';
   const restored: ItemRecord = {
     ...item,
@@ -1401,9 +1411,7 @@ export async function planItemRestore(
     stmts: [
       brandKeyGuardStmt(env.DB, item.brandId, brandKey),
       versionGuardStmt(env.DB, 'items', item.id, item.updatedAt, 'deleted'),
-      ...(firmwareLive && firmwareBrand !== null
-        ? [firmwareKeyGuardStmt(env.DB, firmwareBrand, item.firmware)]
-        : []),
+      ...(firmwareLive ? [firmwareKeyGuardStmt(env.DB, item.brandId, item.firmware)] : []),
       restoreStmt(env.DB, 'items', item.id),
       env.DB.prepare("UPDATE items SET status = 'inactive', firmware = ? WHERE id = ?").bind(
         firmware,

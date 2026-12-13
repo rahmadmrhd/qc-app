@@ -9,6 +9,7 @@ import { type Env, nowIso, nowOf } from '@server/core/env';
 import { appError } from '@server/core/errors';
 import { newId } from '@server/core/id';
 import type { UserContext } from '@server/modules/access/context';
+import { stripTrailingSlashes } from '@server/modules/auth/oauth';
 import type { DashboardFilterInput } from '@shared/dashboard';
 import { widgetMeta } from '@shared/dashboard';
 import type { ReportScope } from '@shared/dashboard-report';
@@ -39,7 +40,7 @@ import { assertShareInput } from './share-validate';
 
 /** URL tautan: disusun server dari `APP_ORIGIN` (tidak pernah dari header permintaan). */
 export function shareUrl(env: Env, token: string): string {
-  const origin = env.APP_ORIGIN?.trim().replace(/\/+$/, '') ?? '';
+  const origin = stripTrailingSlashes(env.APP_ORIGIN?.trim() ?? '');
   if (origin === '') throw appError('UNAVAILABLE', 'APP_ORIGIN belum dikonfigurasi di server');
   return `${origin}/dashboard-publik/${token}`;
 }

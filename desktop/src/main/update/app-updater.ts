@@ -40,8 +40,17 @@ export interface MessageBoxOptions {
 export interface AppUpdaterDeps {
   updater: AppUpdaterLike;
   dialog: { showMessageBox(options: MessageBoxOptions): Promise<{ response: number }> };
-  /** Inject Country Lock berjalan? Selama true tak ada cek, restart, atau pemasangan. */
+  /** Inject Country Lock ATAU apply router jump (K13, perbaikan final putaran whole-branch) berjalan? Selama
+   *  true tak ada cek, restart, atau pemasangan. */
   isBusy: () => boolean;
+  /**
+   * Pesan "sibuk" untuk `updateNow()` (perbaikan final putaran whole-branch, K13) -- dipanggil HANYA saat
+   * `isBusy()` true, supaya teksnya dapat membedakan sebab apply router dari sebab inject (operator tak boleh
+   * mengira keduanya sama; restart auto-updater di tengah apply ke router nyata beda konsekuensi dari di tengah
+   * inject biasa). Opsional, demi kompatibilitas mundur pemanggil/tes lama: tanpa field ini, teks bawaan "Inject
+   * sedang berjalan, tunggu selesai dulu" tetap dipakai.
+   */
+  busyMessage?: () => string;
   log: (message: string) => void;
   setTimer: (fn: () => void, ms: number) => unknown;
   clearTimer: (handle: unknown) => void;
@@ -83,6 +92,8 @@ function notesOf(raw: unknown): string {
 
 export function createAppUpdater(deps: AppUpdaterDeps): AppUpdater {
   const { updater, dialog, isBusy, log, setTimer, clearTimer } = deps;
+  const busyMessage = (): string =>
+    deps.busyMessage?.() ?? 'Inject sedang berjalan, tunggu selesai dulu';
   let running = false;
   let nextCheck: unknown = null;
   let retry: unknown = null;
@@ -159,7 +170,7 @@ export function createAppUpdater(deps: AppUpdaterDeps): AppUpdater {
   async function updateNow(): Promise<UpdateNowResult> {
     if (running) return { status: 'busy', message: 'Pembaruan sedang berjalan' };
     if (isBusy()) {
-      return { status: 'busy', message: 'Inject sedang berjalan, tunggu selesai dulu' };
+      return { status: 'busy', message: busyMessage() };
     }
     running = true;
     try {
@@ -170,9 +181,9 @@ export function createAppUpdater(deps: AppUpdaterDeps): AppUpdater {
       await updater.downloadUpdate();
       downloaded.add(result.updateInfo.version);
       updater.autoInstallOnAppQuit = true;
-      // Inject bisa mulai selama unduhan berjalan: jangan menutup aplikasinya, pasang saat keluar saja.
+      // Inject/apply bisa mulai selama unduhan berjalan: jangan menutup aplikasinya, pasang saat keluar saja.
       if (isBusy()) {
-        return { status: 'busy', message: 'Inject sedang berjalan, tunggu selesai dulu' };
+        return { status: 'busy', message: busyMessage() };
       }
       updater.quitAndInstall(true, true);
       return { status: 'restarting', message: 'Memasang pembaruan, aplikasi akan mulai ulang...' };

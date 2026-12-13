@@ -2,15 +2,56 @@
 
 Contoh: modul `item` (Data Item). Modul sudah terdaftar di `MODULES` (`shared/permissions.ts`); untuk modul yang benar-benar baru, tambahkan key dan label di sana terlebih dahulu.
 
+## Mulai dari generator (disarankan)
+
+CLI `bun run qc` membuat kerangka lintas lapis dan menyisipkan pendaftaran yang biasa terlupa. Lihat rencananya dulu dengan `--dry-run`:
+
+```powershell
+bun run qc make:module gadget --permission qrcode --soft-delete --dry-run
+bun run qc help make:module
+```
+
+| Perintah | Membuat |
+|---|---|
+| `make:module <nama> --permission <kunci>` | modul baru: kontrak di `shared/`, server beserta tes, migrasi, halaman web (daftar, View, form), dan pendaftarannya |
+| `make:route <modul> <aksi> --verb POST` | satu rute REST di modul yang sudah ada (kontrak, tabel rute, handler stub, tes, query web) |
+| `make:page <modul> <halaman> --kind list\|view\|form` | satu halaman web di modul yang sudah ada |
+| `make:component <modul> <nama>` | komponen React kecil beserta tesnya |
+| `make:migration <nama> [--contract]` | berkas migrasi SQL berstempel waktu |
+| `make:changelog <server\|desktop\|both> -m "..."` | fragmen changelog |
+
+Batas yang perlu diketahui:
+
+- `--permission` harus kunci izin yang sudah ada. Generator tidak membuat izin baru; langkah manualnya dicetak.
+- Izin berlokasi butuh `--no-web` (halaman web belum dibangkitkan) dan tidak mendukung `--soft-delete`.
+- Izin ber-BU menghasilkan kerangka berbentuk global: filter BU **wajib** ditambahkan sendiri (bagian "Modul ber-BU").
+- `make:route` belum mendukung modul berlokasi, id tiga bagian (`access.users.list`), dan parameter jalur selain `{id}`. Di Git Bash tulis `--path` tanpa garis miring awal.
+- Nama jamak bawaan mengikuti aturan bahasa Inggris; untuk nama Indonesia isi `--plural`.
+- Nama jamak menjadi nama tabel: kata cadangan MariaDB (`lines`, `order`) dan tabel yang sudah dibuat migrasi atau terdaftar di daftar seed ditolak, juga dengan `--no-migration`.
+
+Sesudah membangkitkan:
+
+```powershell
+bun run qc sync          # potret kontrak API dan web/src/routeTree.gen.ts
+bun run qc check:fast    # typecheck, Biome, penjaga arsitektur; tanpa DB
+bun run --cwd server test src/modules/gadget   # butuh MariaDB tes
+bun run qc make:changelog both -m "feat(gadget): modul gadget"
+```
+
+Yang tetap dikerjakan manual: kunci izin baru, relasi dan filter BU, union `Pick<RouteTable, ...>` pada `routes.ts` modul lama, tes lokasi, serta di web hapus/pulihkan, `ActivityLog`, filter jamak, aksi massal, panduan interaktif, dan ikon menu. Daftar lengkap dan cara mengubah templat: [`scripts/cli/gen/README.md`](../scripts/cli/gen/README.md). Rincian CLI: [dev/cli.md](dev/cli.md).
+
+Bagian selanjutnya menjelaskan tiap lapis secara manual; pakai untuk memahami hasil generator dan mengerjakan sisanya.
+
 ## 1. Kontrak — `shared/contract.ts` dan `shared/api.ts`
 Tambahkan DTO, input, dan entri `ApiContract` (`shared/contract.ts`), mis. `'item.list': { input: null; output: ItemDto[] }`, lalu entri `API_ROUTES` di `shared/api.ts` (verba HTTP, jalur `/api/v1/...`, field query, `ifMatch`/`etag` untuk rute berversi, `create` untuk 201+`Location`). Satu tabel itu dipakai klien, server, dan OpenAPI; `shared/api.test.ts` gagal bila id kontrak dan tabel tidak sejalan.
 
 ## 2. Backend — `server/src/modules/item/`
-- `repo.ts` — kueri MariaDB lewat adaptor `Db` (`prepare(sql).bind(...)`, `batch`, `transaction`); migrasi skema di `server/migrations/NNNN_nama.sql`.
+- `repo.ts` — kueri MariaDB lewat adaptor `Db` (`prepare(sql).bind(...)`, `batch`, `transaction`).
+- Migrasi skema = berkas baru `server/migrations/YYYYMMDDHHMMSS_nama.sql` (waktu UTC; buat dengan `bun run qc make:migration <nama>`). Berkas lama berformat `NNNN_nama.sql` tidak diganti namanya. Aturan expand lalu contract: [dev/database-and-migrations.md](dev/database-and-migrations.md). Tabel baru juga dimasukkan ke `RESET_TABLES` di `server/scripts/seed-data.ts` (dijaga `server/scripts/seed.test.ts`).
 - `validate.ts` — `validateXxx(raw)` yang mengembalikan input bertipe atau melempar `VALIDATION`.
 - `service.ts` — logika bisnis; penulisan berbasis baca-lalu-tulis dijaga CAS di dalam `batch()` atau `SELECT ... FOR UPDATE` (lihat "Aturan server" di `CLAUDE.md`); catat audit bila perlu. Versi usang dilempar lewat `staleError(message)` agar menjadi 412 pada rute berETag.
-- `routes.ts` — tabel `RouteTable` per modul dengan `permission: { module: 'item', level: 'view' | 'edit' | 'manage' }`; daftarkan di `server/src/routes.ts` (`getRoutes()`).
-- Test di samping berkas (`*.test.ts`, `rest.test.ts`) memakai MariaDB sungguhan lewat `createTestEnv`, `restClient`, dan `restCall` (`server/test-support`).
+- `routes.ts` — tabel `RouteTable` per modul dengan `permission: { module: 'item', level: 'view' | 'edit' | 'manage' }`; daftarkan tabel modul di `realRoutes()` pada `server/src/routes.ts`. Tidak ada daftar id yang ditulis tangan: rute yang belum terdaftar menggagalkan typecheck (`RouteTable`) dan `server/src/routes.test.ts`.
+- Test di samping berkas (`*.test.ts`, `rest.test.ts`) memakai MariaDB sungguhan lewat `createTestEnv`, `restClient`, dan `restCall` (`server/test-support`). Rute baru juga butuh contoh di `EXAMPLES` (`shared/api.test.ts`), dan rute JSON bermuatan perlu entri di `WORST` (`server/src/http/body.test.ts`).
 
 ## 3. Frontend — `web/src/modules/item/`
 - `queries.ts` — `queryOptions` + mutation (invalidate key modul).
@@ -18,14 +59,15 @@ Tambahkan DTO, input, dan entri `ApiContract` (`shared/contract.ts`), mis. `'ite
 - `components/` — form & tabel. Pakai kit CRUD (`web/src/components/page/`, `data-table/`, `grid/`, `kanban/`; aturan lengkap di CLAUDE.md, bagian "Kit CRUD"): daftar `ListPage` + `FilterBar`, View `ViewPage`, form `FormPage` (halaman) atau `FormDialogShell` (dialog), tabel `DataTable`, aksi massal lewat `runChunkedBatch`. Jangan membuat kerangka halaman sendiri.
 - Route di `web/src/routes/_app/item/*.tsx` dengan `beforeLoad: ({ context }) => requirePermission(context.queryClient, 'item', 'view')`.
 - Tambahkan menu di `NAV_GROUPS` (`web/src/app/navigation.ts`) dan link di `MODULE_LINKS` (`web/src/app/module-links.ts`).
-- Data contoh untuk dev ada di seed (`server/scripts/seed-dev.ts`, `bun run db:seed`); klien memanggil rute lewat `api(id, input)` (`web/src/lib/api`).
+- Data contoh untuk dev ada di `server/scripts/seed-data.ts` (`bun run db:seed`); klien memanggil rute lewat `api(id, input)` (`web/src/lib/api`).
+- Beberapa penjaga meminta keputusan eksplisit: tabel `ROUTE_KINDS` untuk setiap rute daun baru (`web/src/app/route-meta-coverage.test.ts`), daftar View di `web/src/modules/activity/activity-wiring.test.ts`, dan `web/src/modules/guide/catalog/module-coverage.test.ts` untuk modul tanpa panduan. Berkas filter banyak pilihan yang baru didaftarkan sendiri di `web/src/lib/filter-limits.test.ts` (tes itu hanya memeriksa berkas terdaftar). Cara membaca dan memperbaiki galatnya: [dev/guards.md](dev/guards.md).
 
 ## 4. Selesai bila
-`bun run check` hijau, `bun run build` lolos verify-dist, dan alur utama dicoba di `bun run dev` (terang dan gelap) serta di deployment.
+`bun run check` hijau, `bun run build` lolos verify-dist, alur utama dicoba di `bun run dev` (terang dan gelap) serta di deployment, dan fragmen changelog sudah ditulis ([dev/workflow.md](dev/workflow.md)).
 
 ## Modul berlokasi (izin per lokasi)
 
-Modul `handover`, `qc`, `stock`, dan `stickerstock` bersifat berlokasi (`LOCATION_MODULES` di `shared/assignments.ts`). `access` global dan hanya dari penugasan "Semua lokasi"; `qrcode`, `sticker`, dan `countrylock` global bersama (levelnya tertinggi dari **semua** penugasan berlaku, `SHARED_MODULES`); `item` (juga `serial` dan `serialservice`) ber-BU, bukan berlokasi (lihat bagian "Modul ber-BU"). Untuk modul berlokasi:
+Modul `handover`, `qc`, `stock`, dan `stickerstock` bersifat berlokasi (`LOCATION_MODULES` di `shared/assignments.ts`). `access` global dan hanya dari penugasan "Semua lokasi"; `qrcode`, `sticker`, `countrylock`, dan `dashboard` global bersama (levelnya tertinggi dari **semua** penugasan berlaku, `SHARED_MODULES`); `item`, `serial`, `serialservice`, dan `serialwh` ber-BU, bukan berlokasi (lihat bagian "Modul ber-BU"). Untuk modul berlokasi:
 
 1. **Rute server** wajib menandai `scope: 'location'`:
 
@@ -85,7 +127,7 @@ Field form yang merujuk record model lain (merk, BU, jenis, role, lokasi pada pe
 
 ## Modul ber-BU (izin per Business Unit)
 
-Modul ber-BU diizinkan per Business Unit, bukan per lokasi. Daftarnya `BU_MODULES` di `shared/business-units.ts`; saat ini `item`, `serial`, dan `serialservice` (Serial Number 5a). Izinnya dihitung dari penugasan BU user (`users.bu_assignments`, `null` = Semua BU), bukan dari penugasan lokasi. Spek: `docs/superpowers/specs/2026-11-08-business-unit-design.md`.
+Modul ber-BU diizinkan per Business Unit, bukan per lokasi. Daftarnya `BU_MODULES` di `shared/business-units.ts`; saat ini `item`, `serial`, `serialservice` (Serial Number), dan `serialwh` (Keluar Gudang). Izinnya dihitung dari penugasan BU user (`users.bu_assignments`, `null` = Semua BU), bukan dari penugasan lokasi. Spek: `docs/superpowers/specs/2026-11-08-business-unit-design.md`.
 
 Yang sudah otomatis ikut setelah modul masuk `BU_MODULES`:
 - `resolveBuAccess` menghitung level per BU (`UserContext.businessUnits`; `MeDto.businessUnits` untuk klien).
@@ -121,7 +163,7 @@ Contoh: halaman laporan rusak Serial Number (`/laporan/<token>`, 2026-11-14). Ke
 Model baru yang punya Hapus/Pulihkan (spek `docs/superpowers/specs/2026-11-20-soft-delete-design.md`) wajib:
 1. Masuk `SOFT_DELETE_TABLES` (`server/src/core/soft-delete.ts`).
 2. Migrasi baru (expand-only, idempoten): kolom `deleted_at VARCHAR(30) NOT NULL DEFAULT ''` dan `deleted_by VARCHAR(254) NOT NULL DEFAULT ''`, serta indeks unik `<nama>_live` yang memuat `deleted_at` di samping indeks lama. Contoh: `server/migrations/0027_soft_delete.sql`. Jangan menyunting migrasi yang sudah diterapkan.
-3. Setiap `FROM`/`JOIN` ke tabel itu di repo memakai `liveWhere(alias)`. Tes penjaga `server/src/core/soft-delete-guard.test.ts` gagal bila ada yang tak disaring dan tak terdaftar di `SOFT_DELETE_PENDING`/`SOFT_DELETE_EXEMPT` (`soft-delete-pending.ts`).
+3. Setiap `FROM`/`JOIN` ke tabel itu di repo memakai `liveWhere(alias)`. Tes penjaga `server/src/core/soft-delete-guard.test.ts` gagal bila ada yang tak disaring dan tak terdaftar di `SOFT_DELETE_PENDING`/`SOFT_DELETE_EXEMPT` (`soft-delete-pending.ts`). `bun run qc guard:soft-delete` memeriksa tanpa DB, `--explain <berkas:baris>` menjelaskan satu temuan, dan `--prune`/`--update`/`--add` merawat daftarnya (`bun run qc help guard:soft-delete`).
 4. Pemetaan galat duplikat memakai `mapDuplicateError` (yang sudah sadar `_live`), dan pembanding `DbError.key` memakai `baseIndexName` (`server/src/core/index-names.ts`).
 5. Hapus dan pulihkan lewat `softDeleteStmt`/`restoreStmt` (anak ikut induk: `softDeleteWithChildren`/`restoreWithChildren`), bukan `DELETE`.
 6. Status, Hapus, dan Pulihkan (tunggal dan batch) memakai pola perencana `server/src/core/record-batch.ts` (contoh lengkap: `server/src/modules/item/service.ts` dan `brand/service.ts`):

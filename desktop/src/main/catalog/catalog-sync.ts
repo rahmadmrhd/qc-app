@@ -11,7 +11,7 @@ import type { CatalogStore } from './catalog-store';
 
 export interface CatalogSyncDeps {
   store: CatalogStore;
-  settings: () => Settings;
+  settings: () => Pick<Settings, 'serverUrl'>;
   /** Token bersama; `null` = build tanpa token (katalog dinonaktifkan). */
   token: string | null;
   fetchImpl?: typeof fetch;

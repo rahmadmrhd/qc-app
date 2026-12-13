@@ -1,12 +1,16 @@
 import { beforeEach, describe, expect, test } from 'bun:test';
 import { app } from '@server/app';
 import { nowOf } from '@server/core/env';
+import { seedClBinaryFile, seedClFile } from '@server-test/countrylock-files';
+import { settingsV2Json } from '@server-test/countrylock-settings';
+import { brandIdOf, seedBrand } from '@server-test/item-fixtures';
 import { createTestEnv, type TestEnv } from '@server-test/test-env';
 import { publishClBundle, validatePublishClBundle } from './bundle-service';
 import { saveClFile } from './files-service';
 import { saveClFirmware, validateSaveClFirmware } from './firmware-service';
 import { sha256Hex } from './hash';
 import { DOWNLOAD_RATE_LIMIT, DOWNLOAD_RATE_WINDOW_MS } from './public-routes';
+import { upgradeClTextFiles } from './text-upgrade';
 import {
   finishClUpload,
   putClUploadChunk,
@@ -20,7 +24,7 @@ import { validateSaveClFile } from './validate';
 const TOKEN = 't'.repeat(40);
 const BASE = 'https://qc.test/api/desktop/countrylock';
 const ACTOR = { email: 'admin@gmail.com' };
-const SCRIPT = ':put {ipTarget}\n/file print file=/temp/boot.cfg';
+const SCRIPT = ':put {ipTarget}\n/file print file=/temp/os/boot.cfg';
 const BINARY = Uint8Array.from({ length: 10 }, (_, index) => index * 7 + 3);
 
 let env: TestEnv;
@@ -30,25 +34,7 @@ const get = (path: string, headers: Record<string, string> = {}, e: object = env
 const auth = { authorization: `Bearer ${TOKEN}` };
 
 function settingsJson(): string {
-  const mode = (ip: string) => ({
-    ip,
-    ipServer: '10.0.0.1',
-    connectVia: 'Target',
-    interfaceBridge: 'bridge1',
-  });
-  const brand = (label: string) => ({
-    label,
-    username: 'admin',
-    password: '',
-    web: 'http://{ip}',
-    modes: { single: mode('192.168.1.20'), multi: mode('') },
-  });
-  return JSON.stringify({
-    schema: 1,
-    router: { ip: '10.0.0.1', username: 'admin', password: 'x', interfaceBridge: 'bridge1' },
-    network: { computerIp: '10.0.0.5', prefixLength: 24 },
-    brands: { mikrotik: brand('Mikrotik'), ubiquiti: brand('Ubiquiti') },
-  });
+  return settingsV2Json([{ brandId: brandIdOf('Mikrotik'), driver: 'mikrotik' }]);
 }
 
 async function readBytes(response: Response): Promise<Uint8Array> {
@@ -94,11 +80,10 @@ async function publishBundle(): Promise<{ scriptSha: string; binarySha: string }
   await saveClFirmware(
     env,
     validateSaveClFirmware({
-      brand: 'mikrotik',
+      brandId: brandIdOf('Mikrotik'),
       code: 'AC',
       label: 'AC',
       scriptPath: 'mikrotik/AC.rsc',
-      parallel: false,
       sort: 10,
     }),
     ACTOR,
@@ -107,10 +92,25 @@ async function publishBundle(): Promise<{ scriptSha: string; binarySha: string }
   return { scriptSha: await sha256Hex(SCRIPT), binarySha };
 }
 
+/** Skrip firmware ikut merujuk `path`, sehingga berkas itu masuk bundel (spek 2026-12-05 §5.8). */
+async function referAlso(path: string): Promise<void> {
+  await saveClFile(
+    env,
+    validateSaveClFile({
+      path: 'mikrotik/AC.rsc',
+      role: 'script',
+      text: `${SCRIPT}\n/file print file=/temp/${path}`,
+      baseSeq: 1,
+    }),
+    ACTOR,
+  );
+}
+
 beforeEach(async () => {
   env = await createTestEnv();
   env.clock.set(Date.parse('2026-11-28T00:00:00.000Z'));
   env.DESKTOP_CATALOG_TOKEN = TOKEN;
+  await seedBrand(env, 'Mikrotik');
 });
 
 describe('manifest publik', () => {
@@ -125,12 +125,17 @@ describe('manifest publik', () => {
     expect(res.headers.get('cache-control')).toBe('no-store');
     expect(res.headers.get('content-type')).toContain('application/json');
     const manifest = (await res.json()) as {
+      schema: number;
       number: number;
       computerHash: string;
       routerHash: string;
       files: { path: string; sha256: string; size: number }[];
-      firmwares: { code: string }[];
+      firmwares: { brandId: string; code: string; label: string; scriptPath: string | null }[];
     };
+    expect(manifest.schema).toBe(2);
+    expect(manifest.firmwares).toEqual([
+      { brandId: brandIdOf('Mikrotik'), code: 'AC', label: 'AC', scriptPath: 'mikrotik/AC.rsc' },
+    ]);
     expect(manifest.number).toBe(1);
     expect(manifest.computerHash).toMatch(/^[0-9a-f]{64}$/);
     expect(manifest.files.map((file) => file.path)).toEqual([
@@ -223,13 +228,13 @@ describe('batas laju permintaan sah (600 per 10 menit per IP)', () => {
 });
 
 describe('berkas menurut sha256', () => {
-  test('berkas teks dan biner terunduh persis, dengan header cache immutable dan Accept-Ranges', async () => {
+  test('berkas teks dan biner terunduh persis, tanpa boleh disimpan cache, dengan Accept-Ranges', async () => {
     const { scriptSha, binarySha } = await publishBundle();
     const text = await get(`/files/${scriptSha}`, auth);
     expect(text.status).toBe(200);
     expect(text.headers.get('content-type')).toBe('application/octet-stream');
     expect(text.headers.get('accept-ranges')).toBe('bytes');
-    expect(text.headers.get('cache-control')).toBe('private, max-age=31536000, immutable');
+    expect(text.headers.get('cache-control')).toBe('no-store');
     expect(text.headers.get('referrer-policy')).toBe('no-referrer');
     expect(text.headers.get('x-content-type-options')).toBe('nosniff');
     expect(new TextDecoder().decode(await readBytes(text))).toBe(SCRIPT);
@@ -307,6 +312,54 @@ describe('berkas menurut sha256', () => {
     expect(bodies.size).toBe(1);
   });
 
+  test('teks bundel terbit tetap terunduh setelah jalur berkasnya berubah', async () => {
+    const { scriptSha } = await publishBundle();
+    await env.DB.prepare('UPDATE cl_files SET path = ?, path_key = ? WHERE path = ?')
+      .bind('mikrotik/lain.rsc', 'mikrotik/lain.rsc', 'mikrotik/AC.rsc')
+      .run();
+    const res = await get(`/files/${scriptSha}`, auth);
+    expect(res.status).toBe(200);
+    expect(new TextDecoder().decode(await readBytes(res))).toBe(SCRIPT);
+  });
+
+  test('berkas router teks hasil unggahan (BOM, CRLF, tanpa baris akhir) terunduh sama persis byte demi byte', async () => {
+    await publishBundle();
+    const bytes = new TextEncoder().encode('\uFEFFa=1\r\nnama=é\r\nakhir');
+    const sha256 = await sha256Hex(bytes);
+    const session = await startClUpload(
+      env,
+      validateStartClUpload({ path: 'os/M.cfg', role: 'router', size: bytes.length, sha256 }),
+      ACTOR,
+    );
+    await putClUploadChunk(
+      env,
+      validateChunkClUpload({ id: session.uploadId, idx: '0', bytes }),
+      ACTOR,
+    );
+    const file = await finishClUpload(env, validateFinishClUpload({ id: session.uploadId }), ACTOR);
+    expect(file).toMatchObject({ kind: 'text', sha256 });
+    await referAlso('os/M.cfg');
+    await publishClBundle(env, validatePublishClBundle({ note: 'cfg' }), ACTOR);
+    const res = await get(`/files/${sha256}`, auth);
+    expect(res.status).toBe(200);
+    expect(res.headers.get('content-length')).toBe(String(bytes.length));
+    expect(await readBytes(res)).toEqual(bytes);
+  });
+
+  test('biner lama yang diubah menjadi teks: bundel terbit tak berubah dan tetap terunduh sama persis', async () => {
+    await publishBundle();
+    const bytes = new TextEncoder().encode('\uFEFFlama=1\r\n');
+    await seedClBinaryFile(env, { path: 'os/lama.cfg', revisions: [bytes] });
+    await referAlso('os/lama.cfg');
+    await publishClBundle(env, validatePublishClBundle({ note: 'lama' }), ACTOR);
+    const manifest = await (await get('/manifest', auth)).text();
+    expect(await upgradeClTextFiles(env)).toEqual({ converted: 1 });
+    expect(await (await get('/manifest', auth)).text()).toBe(manifest);
+    const res = await get(`/files/${await sha256Hex(bytes)}`, auth);
+    expect(res.status).toBe(200);
+    expect(await readBytes(res)).toEqual(bytes);
+  });
+
   test('berkas dari bundel lama tetap terunduh walau draf sudah berubah', async () => {
     const { scriptSha } = await publishBundle();
     await saveClFile(
@@ -323,5 +376,18 @@ describe('berkas menurut sha256', () => {
     const old = await get(`/files/${scriptSha}`, auth);
     expect(old.status).toBe(200);
     expect(new TextDecoder().decode(await readBytes(old))).toBe(SCRIPT);
+  });
+});
+
+describe('berkas lama yang kini terlarang (spek 2026-12-04 §7.8)', () => {
+  test('tidak menghalangi Terbitkan dan tetap terunduh', async () => {
+    await publishBundle();
+    await seedClFile(env, { path: 'hotspot/logo.png', role: 'router', text: 'lama' });
+    await referAlso('hotspot/logo.png');
+    await publishClBundle(env, validatePublishClBundle({ note: 'dengan logo' }), ACTOR);
+    expect(await (await get('/manifest', auth)).text()).toContain('hotspot/logo.png');
+    const res = await get(`/files/${await sha256Hex('lama')}`, auth);
+    expect(res.status).toBe(200);
+    expect(new TextDecoder().decode(await readBytes(res))).toBe('lama');
   });
 });

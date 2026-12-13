@@ -1,9 +1,15 @@
-import type { ClFileDetailDto, ClRevisionDetailDto, ClRevisionDto } from '@shared/contract';
-import { screen, waitFor, within } from '@testing-library/react';
+import type {
+  ClFileDetailDto,
+  ClFileDto,
+  ClRevisionDetailDto,
+  ClRevisionDto,
+} from '@shared/contract';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 import { ApiError } from '@/lib/api/api-error';
 import { installIntersectionObserver } from '@/test/intersection-observer';
+import { clickMoreAction, hasNoMoreActions, moreActionNames } from '@/test/more-actions';
 import { renderInRouter } from '@/test/render-in-router';
 
 const apiMock = vi.hoisted(() => vi.fn());
@@ -86,15 +92,19 @@ const REVISIONS: ClRevisionDto[] = [
 ];
 
 let current: ClFileDetailDto;
+let listed: ClFileDto[] = [];
 const onBack = vi.fn();
 
 beforeEach(() => {
   installIntersectionObserver();
   current = detail();
+  listed = [];
   onBack.mockReset();
   apiMock.mockReset();
   apiMock.mockImplementation(async (id: string, input: Record<string, unknown>) => {
     if (id === 'clFiles.get') return current;
+    if (id === 'clFiles.list') return listed;
+    if (id === 'clBundles.draft') return { issues: [] };
     if (id === 'clFiles.history') return REVISIONS;
     if (id === 'clFiles.revision') {
       const seq = Number(input.seq);
@@ -114,7 +124,34 @@ beforeEach(() => {
       return current;
     }
     if (id === 'clFiles.revert') return { ...current, headRev: 4, text: 'teks 1' };
-    if (id === 'clFiles.remove') return null;
+    if (id === 'clFolders.list') return [];
+    if (id === 'clOps.preview') {
+      return {
+        token: 'f'.repeat(64),
+        moves: [],
+        removed: [],
+        folderClash: null,
+        clashes: [],
+        overwritten: [],
+        unresolved: 0,
+        scripts: [],
+        firmwares: [],
+        routerWork: [],
+        warnings: [],
+        blockers: [],
+      };
+    }
+    if (id === 'clOps.apply') {
+      const { operation } = input as { operation: { type: string; toPath?: string } };
+      if (operation.type === 'move') {
+        current = {
+          ...current,
+          path: String(operation.toPath),
+          updatedAt: '2026-11-28T03:00:00.000Z',
+        };
+      }
+      return { moved: 1, removed: 0, rewritten: 0 };
+    }
     throw new Error(`api tak terduga: ${id}`);
   });
 });
@@ -287,7 +324,7 @@ describe('FileEditorPage: berkas biner', () => {
     expect(await screen.findByRole('tab', { name: 'Riwayat' })).toBeTruthy();
     expect(screen.queryByRole('tab', { name: 'Isi' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Simpan' })).toBeNull();
-    expect(screen.getByRole('button', { name: 'Unggah versi baru' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Ganti berkas' })).toBeTruthy();
     expect(await screen.findByRole('button', { name: 'Salin hash revisi 3' })).toBeTruthy();
     // Biner tidak punya diff dan tidak dapat "dikembalikan" dari daftar.
     expect(screen.queryByRole('button', { name: 'Bandingkan' })).toBeNull();
@@ -300,10 +337,14 @@ describe('FileEditorPage: berkas biner', () => {
     expect(await screen.findByText('Dipakai oleh: AC, XM')).toBeTruthy();
   });
 
-  test('berkas router tanpa rujukan skrip: tertulis belum dirujuk', async () => {
+  test('berkas router tanpa rujukan: tertulis tidak ikut bundel', async () => {
     current = { ...current, usedBy: [] };
     await page();
-    expect(await screen.findByText('Belum dirujuk skrip mana pun')).toBeTruthy();
+    expect(
+      await screen.findByText(
+        'Tidak ikut bundel: belum dirujuk skrip atau berkas router yang dipakai',
+      ),
+    ).toBeTruthy();
   });
 });
 
@@ -316,5 +357,118 @@ describe('FileEditorPage: berkas tak ada', () => {
     expect(await screen.findByText('Berkas tidak ditemukan')).toBeTruthy();
     await userEvent.click(screen.getByRole('button', { name: 'Kembali ke daftar berkas' }));
     expect(onBack).toHaveBeenCalled();
+  });
+});
+
+describe('FileEditorPage: panel rujukan skrip', () => {
+  test('berkas skrip menampilkan panel di tab Isi dan menghitung dari teks yang belum disimpan', async () => {
+    await page();
+    expect(
+      await screen.findByRole('region', { name: 'Rujukan dan peringatan skrip' }),
+    ).toBeTruthy();
+    expect(screen.getByText('Tidak merujuk berkas /temp.')).toBeTruthy();
+    fireEvent.change(await editor(), { target: { value: '/file get {nope} /temp/os.npk' } });
+    expect(await screen.findByText('{nope} tidak dikenal')).toBeTruthy();
+    expect(screen.getByText('/temp/os.npk')).toBeTruthy();
+  });
+
+  // Panel menilai isi editor; sebelum isi berkas terpasang, editor yang masih kosong tak boleh dinilai.
+  test('panel menunggu isi berkas terpasang di editor', async () => {
+    current = detail({ text: null });
+    await page();
+    await editor();
+    expect(screen.queryByRole('region', { name: 'Rujukan dan peringatan skrip' })).toBeNull();
+  });
+
+  test('berkas router dan settings.json tidak menampilkan panel skrip', async () => {
+    current = detail({ role: 'router', kind: 'binary', text: null, path: 'fw/os.npk' });
+    await page();
+    await screen.findByRole('tab', { name: 'Riwayat' });
+    expect(screen.queryByRole('region', { name: 'Rujukan dan peringatan skrip' })).toBeNull();
+  });
+
+  test('settings.json tidak memakai panel skrip', async () => {
+    current = detail({ role: 'settings', path: 'settings.json' });
+    await page();
+    await screen.findByLabelText('Isi settings.json');
+    expect(screen.queryByRole('region', { name: 'Rujukan dan peringatan skrip' })).toBeNull();
+  });
+});
+
+describe('FileEditorPage: karakter tersembunyi (spek 2026-12-04 §7.10)', () => {
+  test.each(['script', 'router'] as const)(
+    'berkas %s yang memuatnya tidak dapat disimpan sampai dibersihkan',
+    async (role) => {
+      current = detail({ role, text: 'satu\u007F' });
+      await page();
+      await userEvent.type(await editor(), '!');
+      const save = () => screen.getByRole('button', { name: 'Simpan' }) as HTMLButtonElement;
+      expect(screen.getAllByText('Baris 1 memuat karakter tersembunyi').length).toBeGreaterThan(0);
+      expect(save().disabled).toBe(true);
+      await userEvent.clear(await editor());
+      await userEvent.type(await editor(), 'bersih');
+      await waitFor(() => expect(save().disabled).toBe(false));
+    },
+  );
+});
+
+describe('FileEditorPage: ganti nama, pindah, dan hapus (spek 2026-12-04 §7.2)', () => {
+  const NAMES = ['Ganti nama', 'Pindah', 'Hapus'];
+
+  test('selagi ada perubahan belum disimpan, aksi itu nonaktif dengan alasan', async () => {
+    await page();
+    await editor();
+    expect(await moreActionNames()).toEqual(NAMES);
+    await userEvent.type(await editor(), '!');
+    await userEvent.click(screen.getByRole('button', { name: 'Aksi lainnya' }));
+    const items = await screen.findAllByRole('menuitem');
+    expect(items).toHaveLength(3);
+    for (const [index, item] of items.entries()) {
+      expect(item.getAttribute('aria-disabled')).toBe('true');
+      expect(item.textContent).toBe(`${NAMES[index]}Simpan atau buang perubahan dulu`);
+    }
+  });
+
+  test('Hapus: pratinjau dampak, terapkan, lalu kembali ke daftar', async () => {
+    await page();
+    await editor();
+    await clickMoreAction('Hapus');
+    const dialog = await screen.findByRole('dialog', { name: 'Hapus MIKROTIK/mikrotik-ac.txt' });
+    const confirm = within(dialog).getByRole('button', { name: 'Hapus' }) as HTMLButtonElement;
+    await waitFor(() => expect(confirm.disabled).toBe(false));
+    expect(onBack).not.toHaveBeenCalled();
+    await userEvent.click(confirm);
+    await waitFor(() => expect(onBack).toHaveBeenCalledTimes(1));
+    expect(apiMock).toHaveBeenCalledWith('clOps.apply', {
+      operation: { type: 'delete', target: { kind: 'file', id: 'f1' } },
+      token: 'f'.repeat(64),
+    });
+    expect(apiMock.mock.calls.some((call) => call[0] === 'clFiles.remove')).toBe(false);
+  });
+
+  test('Ganti nama: tetap di halaman dan menampilkan nama baru', async () => {
+    await page();
+    await editor();
+    await clickMoreAction('Ganti nama');
+    const dialog = await screen.findByRole('dialog', {
+      name: 'Ganti nama MIKROTIK/mikrotik-ac.txt',
+    });
+    const name = within(dialog).getByLabelText(/^Nama baru/);
+    await userEvent.clear(name);
+    await userEvent.type(name, 'ac.rsc');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Lihat pratinjau' }));
+    const apply = within(dialog).getByRole('button', { name: 'Ganti nama' }) as HTMLButtonElement;
+    await waitFor(() => expect(apply.disabled).toBe(false));
+    await userEvent.click(apply);
+    expect(await screen.findByLabelText('Isi MIKROTIK/ac.rsc')).toBeTruthy();
+    expect(onBack).not.toHaveBeenCalled();
+  });
+
+  test('settings.json tidak punya Ganti nama, Pindah, atau Hapus', async () => {
+    current = detail({ path: 'settings.json', role: 'settings', text: '{}' });
+    await page();
+    await screen.findByLabelText('Isi settings.json');
+    expect(hasNoMoreActions()).toBe(true);
+    for (const name of NAMES) expect(screen.queryByRole('button', { name })).toBeNull();
   });
 });

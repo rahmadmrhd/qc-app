@@ -18,6 +18,7 @@ const BASE: Credential = { username: 'ubnt', password: BASE_PW };
 
 function cfg(patch: Partial<MultiStartConfig> = {}): MultiStartConfig {
   return {
+    parallel: true,
     firmwareCode: 'XW',
     concurrency: 4,
     excludeIp: '',

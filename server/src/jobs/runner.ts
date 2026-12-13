@@ -5,6 +5,7 @@ import { scheduleBackupJob } from '@server/modules/backup/service';
 import { checkBackupVerifyAlerts } from '@server/modules/backup/verify-alert';
 import { scheduleBackupVerifyJob } from '@server/modules/backup/verify-schedule';
 import { sweepCountryLockUploads, sweepOrphanBlobs } from '@server/modules/countrylock/sweep';
+import { upgradeClTextFiles } from '@server/modules/countrylock/text-upgrade';
 import { checkDashboardReports } from '@server/modules/dashboard/report/run';
 import { sweepReportShares } from '@server/modules/dashboard/report/sweep';
 import { sweepExpiredShares } from '@server/modules/dashboard/share-expiry';
@@ -176,6 +177,7 @@ async function schedulerTick(env: Env): Promise<void> {
     sweepStaleDispatches,
     sweepCountryLockUploads,
     sweepOrphanBlobs,
+    upgradeClTextFiles,
   ]) {
     try {
       await step(env);

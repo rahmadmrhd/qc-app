@@ -50,10 +50,13 @@ describe('helper SQL', () => {
     expect(() => deletedWhere('a b')).toThrow();
   });
 
-  test('SOFT_DELETE_TABLES berurutan tetap dan tanpa sticker_guide_images', () => {
-    expect(SOFT_DELETE_TABLES).toHaveLength(15);
-    expect(SOFT_DELETE_TABLES[0]).toBe('users');
-    expect(SOFT_DELETE_TABLES as readonly string[]).not.toContain('sticker_guide_images');
+  test('SOFT_DELETE_TABLES: tanpa duplikat, semuanya pengenal SQL sah, tanpa sticker_guide_images', () => {
+    // Jumlah dan urutan tidak dikunci: daftar tumbuh saat model baru ber-soft-delete (kelengkapannya terhadap skema dijaga
+    // soft-delete-migration.test.ts); urutannya tak dipakai kode mana pun (hanya keanggotaan lewat `isSoftDeleteTable`).
+    const tables: readonly string[] = SOFT_DELETE_TABLES;
+    expect(new Set(tables).size).toBe(tables.length);
+    expect(tables.filter((table) => !/^[a-z][a-z0-9_]*$/.test(table))).toEqual([]);
+    expect(tables).not.toContain('sticker_guide_images');
   });
 
   test('baseIndexName membuang akhiran _live saja', () => {

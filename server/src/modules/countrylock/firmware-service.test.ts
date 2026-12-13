@@ -60,11 +60,10 @@ const saveFirmware = async (input: Record<string, unknown>) =>
   saveClFirmware(
     env,
     validateSaveClFirmware({
-      brand: 'ubiquiti',
+      brandId: brandIdOf('Ubiquiti'),
       code: 'NEW',
       label: 'Baru',
       scriptPath: null,
-      parallel: false,
       sort: 500,
       ...input,
     }),
@@ -82,54 +81,144 @@ async function createItem(brand: string, firmware: string, model = 'AF-5XHD') {
 }
 
 async function idOfFirmware(brand: string, code: string): Promise<string> {
-  const row = (await listClFirmwares(env)).find((f) => f.brand === brand && f.code === code);
+  const row = (await listClFirmwares(env)).find(
+    (f) => f.brandId === brandIdOf(brand) && f.code === code,
+  );
   if (!row) throw new Error(`firmware ${brand}/${code} tidak ada`);
   return row.id;
 }
 
+async function sortColumnOf(id: string): Promise<number> {
+  const row = await env.DB.prepare('SELECT sort FROM cl_firmwares WHERE id = ?')
+    .bind(id)
+    .first<{ sort: number | string }>();
+  return Number(row?.sort);
+}
+
 describe('options dan list', () => {
-  test('options hanya firmware hidup brand itu, urut sort; yang dihapus tidak muncul', async () => {
+  test('options hanya firmware hidup brand itu, urut label; yang dihapus tidak muncul', async () => {
     const mikrotik = await listFirmwareOptions(
       env,
-      validateListFirmwareOptions({ brand: 'mikrotik' }),
+      validateListFirmwareOptions({ brandId: brandIdOf('Mikrotik') }),
     );
     expect(mikrotik.map((o) => o.code)).toEqual([
-      'AC',
-      '5Ghz',
       '2Ghz',
+      '5Ghz',
+      'AC',
       'AC2',
       'ARM',
-      'Mantbox 19s',
       'AX',
       'AX2',
+      'Mantbox 19s',
     ]);
     expect(mikrotik[1]).toEqual({ code: '5Ghz', label: '5GHz' });
-    const created = await saveFirmware({ code: 'ZERO', label: 'Nol', sort: 1 });
-    expect(created.sort).toBe(1);
+    const created = await saveFirmware({ code: 'ZERO', label: '1 Nol', sort: 500 });
+    expect(created.sort).toBe(0);
     const ubiquiti = await listFirmwareOptions(
       env,
-      validateListFirmwareOptions({ brand: 'ubiquiti' }),
+      validateListFirmwareOptions({ brandId: brandIdOf('Ubiquiti') }),
     );
     expect(ubiquiti[0]?.code).toBe('ZERO');
     expect(ubiquiti).toHaveLength(10);
     await removeFirmware(created.id);
     const after = await listFirmwareOptions(
       env,
-      validateListFirmwareOptions({ brand: 'ubiquiti' }),
+      validateListFirmwareOptions({ brandId: brandIdOf('Ubiquiti') }),
     );
     expect(after.map((o) => o.code)).not.toContain('ZERO');
     expect(() => validateListFirmwareOptions({ brand: 'cambium' })).toThrow();
     expect(() => validateListFirmwareOptions({})).toThrow();
   });
 
+  test('daftar firmware urut nama Merk lalu label, tak peka huruf, angka berurutan', async () => {
+    const cambium = brandIdOf('Cambium');
+    for (const [code, label] of [
+      ['c1', 'b'],
+      ['c2', 'A'],
+      ['c3', 'ac 10'],
+      ['c4', 'ac 9'],
+    ] as const) {
+      await saveFirmware({ brandId: cambium, code, label });
+    }
+    const list = await listClFirmwares(env);
+    expect(list.filter((f) => f.brandId === cambium).map((f) => f.label)).toEqual([
+      'A',
+      'ac 9',
+      'ac 10',
+      'b',
+    ]);
+    expect([...new Set(list.map((f) => f.brandName))]).toEqual(['Cambium', 'Mikrotik', 'Ubiquiti']);
+    const options = await listFirmwareOptions(
+      env,
+      validateListFirmwareOptions({ brandId: cambium }),
+    );
+    expect(options.map((o) => o.label)).toEqual(['A', 'ac 9', 'ac 10', 'b']);
+  });
+
+  test('options: brand lama (kunci driver) diterjemahkan lewat kunci Merk; brandId menang', async () => {
+    const legacy = await listFirmwareOptions(
+      env,
+      validateListFirmwareOptions({ brand: 'mikrotik' }),
+    );
+    expect(legacy).toHaveLength(8);
+    const both = await listFirmwareOptions(
+      env,
+      validateListFirmwareOptions({ brand: 'mikrotik', brandId: brandIdOf('Ubiquiti') }),
+    );
+    expect(both).toHaveLength(9);
+    const none = await listFirmwareOptions(
+      env,
+      validateListFirmwareOptions({ brandId: brandIdOf('Cambium') }),
+    );
+    expect(none).toEqual([]);
+  });
+
+  test('mengganti nama Merk tidak mengubah daftar, pemakaian, atau opsi firmware', async () => {
+    expect((await createItem('Ubiquiti', 'af5xhd')).status).toBe(201);
+    const before = await listClFirmwares(env);
+    await env.DB.prepare(
+      "UPDATE brands SET name = 'Ubiquiti Networks', `key` = 'ubiquiti networks' WHERE id = ?",
+    )
+      .bind(brandIdOf('Ubiquiti'))
+      .run();
+    const after = await listClFirmwares(env);
+    expect(after.map((f) => [f.id, f.brandId, f.code, f.inUseCount]).sort()).toEqual(
+      before.map((f) => [f.id, f.brandId, f.code, f.inUseCount]).sort(),
+    );
+    expect(after.find((f) => f.code === 'af5xhd')).toMatchObject({
+      brandName: 'Ubiquiti Networks',
+      inUseCount: 1,
+    });
+    const options = await listFirmwareOptions(
+      env,
+      validateListFirmwareOptions({ brandId: brandIdOf('Ubiquiti') }),
+    );
+    expect(options).toHaveLength(9);
+  });
+
+  test('baris lama yang nilai Merknya bukan id Merk hidup tampil unmapped', async () => {
+    await env.DB.prepare("UPDATE cl_firmwares SET brand = 'lama' WHERE brand = ? AND code = 'XC'")
+      .bind(brandIdOf('Ubiquiti'))
+      .run();
+    const list = await listClFirmwares(env);
+    expect(list.find((f) => f.code === 'XC')).toMatchObject({
+      brandId: 'lama',
+      brandName: '',
+      unmapped: true,
+    });
+    expect(list.find((f) => f.code === 'AC')?.unmapped).toBeUndefined();
+  });
+
   test('list memuat inUseCount per firmware dari item hidup merk itu', async () => {
     expect((await createItem('Ubiquiti', 'af5xhd')).status).toBe(201);
     expect((await createItem('Ubiquiti', 'af5xhd', 'AF-5XHD-2')).status).toBe(201);
     const list = await listClFirmwares(env);
-    const af = list.find((f) => f.brand === 'ubiquiti' && f.code === 'af5xhd');
+    const ubiquiti = brandIdOf('Ubiquiti');
+    const af = list.find((f) => f.brandId === ubiquiti && f.code === 'af5xhd');
     expect(af?.inUseCount).toBe(2);
-    expect(list.find((f) => f.brand === 'ubiquiti' && f.code === 'XC')?.inUseCount).toBe(0);
-    expect(af).toMatchObject({ label: 'AF-5XHD', scriptPath: null, parallel: false });
+    expect(list.find((f) => f.brandId === ubiquiti && f.code === 'XC')?.inUseCount).toBe(0);
+    expect(af).toMatchObject({ label: 'AF-5XHD', scriptPath: null, brandName: 'Ubiquiti' });
+    expect(af).not.toHaveProperty('parallel');
   });
 });
 
@@ -137,7 +226,17 @@ describe('saveClFirmware', () => {
   test('kode ganda pada brand yang sama = CONFLICT; kode sama di brand lain boleh', async () => {
     await saveFirmware({ code: 'DUP' });
     expect((await errorOf(saveFirmware({ code: 'DUP', label: 'Lain' }))).code).toBe('CONFLICT');
-    expect((await saveFirmware({ brand: 'mikrotik', code: 'DUP' })).brand).toBe('mikrotik');
+    const other = await saveFirmware({ brandId: brandIdOf('Mikrotik'), code: 'DUP' });
+    expect(other.brandId).toBe(brandIdOf('Mikrotik'));
+  });
+
+  test('Merk harus ada dan hidup', async () => {
+    expect((await errorOf(saveFirmware({ brandId: 'tidak-ada' }))).code).toBe('VALIDATION');
+    await env.DB.prepare("UPDATE brands SET deleted_at = '2026-11-28T00:00:00.000Z' WHERE id = ?")
+      .bind(brandIdOf('Cambium'))
+      .run();
+    const gone = await errorOf(saveFirmware({ brandId: brandIdOf('Cambium') }));
+    expect(gone.code).toBe('VALIDATION');
   });
 
   test('scriptPath wajib berkas skrip hidup', async () => {
@@ -162,9 +261,10 @@ describe('saveClFirmware', () => {
     );
   });
 
-  test('ubah label/sort/parallel boleh walau dipakai; ubah kode atau brand firmware yang dipakai = CONFLICT', async () => {
+  test('ubah label/sort boleh walau dipakai (parallel dari klien lama diabaikan); ubah kode atau brand firmware yang dipakai = CONFLICT', async () => {
     await createItem('Ubiquiti', 'af5xhd');
     const id = await idOfFirmware('ubiquiti', 'af5xhd');
+    const seededSort = await sortColumnOf(id);
     env.clock.advance(1000);
     const renamed = await saveFirmware({
       id,
@@ -173,16 +273,34 @@ describe('saveClFirmware', () => {
       parallel: true,
       sort: 7,
     });
-    expect(renamed).toMatchObject({ label: 'AF 5XHD', parallel: true, sort: 7, inUseCount: 1 });
+    expect(renamed).toMatchObject({ label: 'AF 5XHD', sort: seededSort, inUseCount: 1 });
+    expect(renamed).not.toHaveProperty('parallel');
     const code = await errorOf(saveFirmware({ id, code: 'af5xhd2', label: 'x' }));
     expect(code.code).toBe('CONFLICT');
     const brand = await errorOf(
-      saveFirmware({ id, brand: 'mikrotik', code: 'af5xhd', label: 'x' }),
+      saveFirmware({ id, brandId: brandIdOf('Mikrotik'), code: 'af5xhd', label: 'x' }),
     );
     expect(brand.code).toBe('CONFLICT');
     // firmware yang tidak dipakai boleh berganti kode
     const free = await idOfFirmware('ubiquiti', 'XC');
     expect((await saveFirmware({ id: free, code: 'XC9', label: 'XC9' })).code).toBe('XC9');
+  });
+
+  test('sort dari klien lama diterima dan diabaikan', async () => {
+    const input = validateSaveClFirmware({
+      brandId: 'b1',
+      code: 'C',
+      label: 'L',
+      scriptPath: null,
+      sort: 1.5,
+    });
+    expect(input).not.toHaveProperty('sort');
+    const id = await idOfFirmware('ubiquiti', 'XC');
+    const before = await sortColumnOf(id);
+    expect(before).toBeGreaterThan(0);
+    await saveFirmware({ id, code: 'XC', label: 'XC baru', sort: 999 });
+    expect(await sortColumnOf(id)).toBe(before);
+    expect((await saveFirmware({ code: 'TANPA', sort: undefined })).sort).toBe(0);
   });
 
   test('expectedUpdatedAt basi = stale', async () => {
@@ -200,16 +318,18 @@ describe('saveClFirmware', () => {
     expect(stale).toMatchObject({ code: 'CONFLICT', stale: true });
   });
 
-  test('validasi: kode dan label wajib, brand valid, sort bulat', () => {
+  test('validasi: kode dan label wajib, brandId wajib', () => {
     const base = {
-      brand: 'ubiquiti',
+      brandId: 'b1',
       code: 'C',
       label: 'L',
       scriptPath: null,
-      parallel: false,
       sort: 1,
     };
     expect(validateSaveClFirmware(base).code).toBe('C');
+    expect(validateSaveClFirmware({ ...base, parallel: true })).toEqual(
+      validateSaveClFirmware(base),
+    );
     for (const bad of [
       { ...base, code: '' },
       { ...base, code: 'x'.repeat(41) },
@@ -220,9 +340,8 @@ describe('saveClFirmware', () => {
       { ...base, label: 'L\u2066x' },
       { ...base, label: '' },
       { ...base, label: 'x'.repeat(121) },
-      { ...base, brand: 'cambium' },
-      { ...base, sort: 1.5 },
-      { ...base, parallel: 'ya' },
+      { ...base, brandId: '' },
+      { ...base, brandId: 'x'.repeat(101) },
       { ...base, scriptPath: 5 },
     ]) {
       expect(() => validateSaveClFirmware(bad)).toThrow();
@@ -239,7 +358,7 @@ describe('removeClFirmware', () => {
     await removeFirmware(free);
     const options = await listFirmwareOptions(
       env,
-      validateListFirmwareOptions({ brand: 'ubiquiti' }),
+      validateListFirmwareOptions({ brandId: brandIdOf('Ubiquiti') }),
     );
     expect(options.map((o) => o.code)).not.toContain('XC');
     expect((await errorOf(removeFirmware(free))).code).toBe('NOT_FOUND');
@@ -287,15 +406,15 @@ describe('penjaga firmware pada items.save', () => {
   });
 
   test('firmwareKeyGuardStmt: lolos untuk firmware hidup, membatalkan batch bila sudah dihapus atau tak ada', async () => {
-    await env.DB.batch([firmwareKeyGuardStmt(env.DB, 'ubiquiti', 'XC')]);
+    await env.DB.batch([firmwareKeyGuardStmt(env.DB, brandIdOf('Ubiquiti'), 'XC')]);
     await removeFirmware(await idOfFirmware('ubiquiti', 'XC'));
-    const removed = await env.DB.batch([firmwareKeyGuardStmt(env.DB, 'ubiquiti', 'XC')]).catch(
-      (error: unknown) => error,
-    );
+    const removed = await env.DB.batch([
+      firmwareKeyGuardStmt(env.DB, brandIdOf('Ubiquiti'), 'XC'),
+    ]).catch((error: unknown) => error);
     expect(isGuardFailure(removed)).toBe(true);
-    const missing = await env.DB.batch([firmwareKeyGuardStmt(env.DB, 'mikrotik', 'XC')]).catch(
-      (error: unknown) => error,
-    );
+    const missing = await env.DB.batch([
+      firmwareKeyGuardStmt(env.DB, brandIdOf('Mikrotik'), 'XC'),
+    ]).catch((error: unknown) => error);
     expect(isGuardFailure(missing)).toBe(true);
   });
 
@@ -349,7 +468,7 @@ describe('rute REST clFirmwares', () => {
 
   test('options cukup login (tanpa izin modul); list/save butuh edit; remove butuh manage', async () => {
     const options = await call('tanpa-peran@gmail.com', 'clFirmwares.options', {
-      brand: 'mikrotik',
+      brandId: brandIdOf('Mikrotik'),
     });
     expect(options.ok).toBe(true);
     expect((options.data as unknown[]).length).toBe(8);
@@ -358,11 +477,11 @@ describe('rute REST clFirmwares', () => {
     );
     expect((await call('cl-edit@gmail.com', 'clFirmwares.list', null)).ok).toBe(true);
     const saved = await call('cl-edit@gmail.com', 'clFirmwares.save', {
-      brand: 'mikrotik',
+      brandId: brandIdOf('Mikrotik'),
       code: 'REST',
       label: 'Rest',
       scriptPath: null,
-      parallel: false,
+      parallel: true,
       sort: 90,
     });
     expect(saved.ok).toBe(true);

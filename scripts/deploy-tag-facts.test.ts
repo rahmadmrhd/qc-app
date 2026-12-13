@@ -238,6 +238,27 @@ describe.skipIf(!JQ)('deploy-tag.yml: langkah facts dengan gh dan docker palsu',
     expect(result.outputs.first_lines_json).toBe('{}');
   });
 
+  test('migrasi berformat baru (14 digit) dibaca baris pertamanya; nama 13 digit dilewati (dianggap contract oleh skrip)', async () => {
+    const NEW = '20261203141530_tambah_x.sql';
+    const SHORT = '2026120314153_a.sql';
+    put(`repos/${REPO}/contents/server/migrations?ref=${DEPLOYED}`, [
+      { name: M1, type: 'file' },
+      { name: NEW, type: 'file' },
+      { name: SHORT, type: 'file' },
+    ]);
+    put(
+      `repos/${REPO}/contents/server/migrations/${NEW}?ref=${DEPLOYED}`,
+      '-- tambah x\nSELECT 1;\n',
+    );
+    put(
+      `repos/${REPO}/contents/server/migrations/${SHORT}?ref=${DEPLOYED}`,
+      '-- biasa\nSELECT 1;\n',
+    );
+    const result = await runFacts();
+    expect(result.code, result.out).toBe(0);
+    expect(result.outputs.first_lines_json).toBe(JSON.stringify({ [NEW]: '-- tambah x' }));
+  });
+
   test('image tidak ada di GHCR: image_exists false', async () => {
     writeFileSync(join(fix, 'image_missing'), '1');
     const result = await runFacts();

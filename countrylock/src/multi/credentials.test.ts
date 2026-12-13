@@ -1,62 +1,101 @@
 import { describe, expect, test } from 'bun:test';
-import { addCredential, credentialAt, credentialSource, nextCredentialIndex } from './credentials';
+import {
+  addCredential,
+  CREDENTIAL_SWEEP_MS,
+  CREDENTIAL_TTL_MS,
+  credentialById,
+  credentialSource,
+  nextCredentialId,
+  pruneCredentials,
+  type QueuedCredential,
+  touchCredentials,
+} from './credentials';
 import type { Credential } from './types';
 
+const MIN = 60_000;
 const base: Credential = { username: 'ubnt', password: 'ubnt' };
-const q1: Credential = { username: 'admin', password: 'a1' };
-const q2: Credential = { username: 'admin', password: 'a2' };
+const q = (id: number, password: string, usedAt: number): QueuedCredential => ({
+  id,
+  username: 'admin',
+  password,
+  usedAt,
+});
 
-describe('credentialAt', () => {
-  test('indeks 0 = default, i = antrean[i-1], di luar itu null', () => {
-    expect(credentialAt(0, base, [q1, q2])).toEqual(base);
-    expect(credentialAt(1, base, [q1, q2])).toEqual(q1);
-    expect(credentialAt(2, base, [q1, q2])).toEqual(q2);
-    expect(credentialAt(3, base, [q1, q2])).toBeNull();
-    expect(credentialAt(1, base, [])).toBeNull();
-    expect(credentialAt(-1, base, [q1])).toBeNull();
-    expect(credentialAt(0.5, base, [q1])).toBeNull();
+test('masa berlaku 30 menit, pembersihan tiap 1 menit', () => {
+  expect(CREDENTIAL_TTL_MS).toBe(30 * MIN);
+  expect(CREDENTIAL_SWEEP_MS).toBe(MIN);
+});
+
+describe('credentialById dan nextCredentialId', () => {
+  test('ID tetap: entri yang hilang = null, berikutnya = ID terkecil yang lebih besar', () => {
+    const queue = [q(2, 'b', 0), q(5, 'e', 0)];
+    expect(credentialById(0, base, queue)).toEqual(base);
+    expect(credentialById(5, base, queue)).toEqual({ username: 'admin', password: 'e' });
+    expect(credentialById(1, base, queue)).toBeNull();
+    expect(nextCredentialId(0, queue)).toBe(2);
+    expect(nextCredentialId(3, queue)).toBe(5);
+    expect(nextCredentialId(5, queue)).toBeNull();
+    expect(nextCredentialId(0, [])).toBeNull();
   });
 });
 
 describe('credentialSource', () => {
-  test('Default atau Antrian #N', () => {
+  test('Default atau Antrian #ID', () => {
     expect(credentialSource(0)).toBe('Default');
     expect(credentialSource(1)).toBe('Antrian #1');
     expect(credentialSource(4)).toBe('Antrian #4');
   });
 });
 
-describe('nextCredentialIndex', () => {
-  test('maju satu sampai antrean habis (null)', () => {
-    expect(nextCredentialIndex(0, 2)).toBe(1);
-    expect(nextCredentialIndex(1, 2)).toBe(2);
-    expect(nextCredentialIndex(2, 2)).toBeNull();
-    expect(nextCredentialIndex(0, 0)).toBeNull();
+describe('addCredential', () => {
+  test('menambah ke ujung dengan ID dan waktu, tanpa mengubah antrean masukan', () => {
+    const queue = [q(1, 'a', 0)];
+    const next = addCredential(queue, { username: 'admin', password: 'b' }, 7, MIN);
+    expect(next).toEqual([q(1, 'a', 0), q(7, 'b', MIN)]);
+    expect(queue).toEqual([q(1, 'a', 0)]);
+  });
+
+  test('pasangan kembar menyegarkan waktu tanpa entri baru', () => {
+    const queue = [q(1, 'a', 0)];
+    expect(addCredential(queue, { username: 'admin', password: 'a' }, 9, 5 * MIN)).toEqual([
+      q(1, 'a', 5 * MIN),
+    ]);
+    expect(queue).toEqual([q(1, 'a', 0)]);
+  });
+
+  test('sama dengan kredensial default tidak dianggap kembar (default dicoba lebih dulu)', () => {
+    expect(addCredential([], base, 1, 0)).toEqual([{ ...base, id: 1, usedAt: 0 }]);
+  });
+
+  test('username atau sandi kosong ditolak (antrean yang sama dikembalikan)', () => {
+    const queue = [q(1, 'a', 0)];
+    expect(addCredential(queue, { username: '', password: 'x' }, 2, 0)).toBe(queue);
+    expect(addCredential(queue, { username: '   ', password: 'x' }, 2, 0)).toBe(queue);
+    expect(addCredential(queue, { username: 'x', password: '' }, 2, 0)).toBe(queue);
   });
 });
 
-describe('addCredential', () => {
-  test('menambah ke ujung dan tidak mengubah antrean masukan', () => {
-    const queue: Credential[] = [q1];
-    const next = addCredential(queue, q2);
-    expect(next).toEqual([q1, q2]);
-    expect(queue).toEqual([q1]);
+describe('touchCredentials', () => {
+  test('menyegarkan hanya ID yang disebut, tanpa mengubah antrean masukan', () => {
+    const queue = [q(1, 'a', 0), q(2, 'b', 0)];
+    expect(touchCredentials(queue, new Set([2]), MIN)).toEqual([q(1, 'a', 0), q(2, 'b', MIN)]);
+    expect(queue).toEqual([q(1, 'a', 0), q(2, 'b', 0)]);
+  });
+});
+
+describe('pruneCredentials', () => {
+  test('buang tepat pada 30 menit, kecuali yang dipegang', () => {
+    const queue = [q(1, 'a', 0), q(2, 'b', 0), q(3, 'c', MIN)];
+    expect(pruneCredentials(queue, new Set(), CREDENTIAL_TTL_MS - 1)).toBe(queue);
+    expect(pruneCredentials(queue, new Set([2]), CREDENTIAL_TTL_MS).map((e) => e.id)).toEqual([
+      2, 3,
+    ]);
   });
 
-  test('duplikat username+password ditolak (antrean yang sama dikembalikan)', () => {
-    const queue = [q1];
-    expect(addCredential(queue, { ...q1 })).toBe(queue);
-    expect(addCredential(queue, { username: 'admin', password: 'beda' })).toHaveLength(2);
-  });
-
-  test('sama dengan kredensial default tidak dianggap duplikat antrean (default dicoba lebih dulu)', () => {
-    expect(addCredential([], base)).toEqual([base]);
-  });
-
-  test('username atau sandi kosong ditolak', () => {
-    const queue = [q1];
-    expect(addCredential(queue, { username: '', password: 'x' })).toBe(queue);
-    expect(addCredential(queue, { username: '   ', password: 'x' })).toBe(queue);
-    expect(addCredential(queue, { username: 'x', password: '' })).toBe(queue);
+  test('waktu pakai di masa depan (jam dimundurkan) diperlakukan sebagai sekarang', () => {
+    const queue = [q(1, 'a', 10 * MIN)];
+    expect(pruneCredentials(queue, new Set(), 0)).toEqual([q(1, 'a', 0)]);
+    expect(pruneCredentials(queue, new Set([1]), 0)).toEqual([q(1, 'a', 0)]);
+    expect(queue).toEqual([q(1, 'a', 10 * MIN)]);
   });
 });

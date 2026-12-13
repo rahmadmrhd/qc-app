@@ -1,9 +1,12 @@
 import { MergeView } from '@codemirror/merge';
-import { Compartment, EditorState } from '@codemirror/state';
+import { openSearchPanel, searchPanelOpen } from '@codemirror/search';
+import { Compartment } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { useEffect, useRef } from 'react';
+import { trapEditorEscape } from '../lib/cm-search';
 import { baseExtensions, followAppTheme, isDarkTheme } from '../lib/cm-setup';
 import type { CodeLanguage } from '../lib/language';
+import { EditorToolbar } from './editor-toolbar';
 
 export interface DiffViewProps {
   original: string;
@@ -23,15 +26,23 @@ export default function DiffViewImpl({
   modifiedLabel,
 }: DiffViewProps) {
   const host = useRef<HTMLDivElement>(null);
+  const viewRef = useRef<MergeView | null>(null);
 
   useEffect(() => {
     if (!host.current) return;
     const theme = new Compartment();
+    // Baris yang disembunyikan karena sama tidak ikut tersorot: begitu pencarian dibuka, semua baris ditampilkan.
+    let expanded = false;
+    const expandForSearch = EditorView.updateListener.of((update) => {
+      if (expanded || !searchPanelOpen(update.state)) return;
+      expanded = true;
+      queueMicrotask(() => viewRef.current?.reconfigure({ collapseUnchanged: undefined }));
+    });
     const side = (doc: string, label: string) => ({
       doc,
       extensions: [
         ...baseExtensions(language, true),
-        EditorState.readOnly.of(true),
+        expandForSearch,
         theme.of(EditorView.darkTheme.of(isDarkTheme())),
         EditorView.contentAttributes.of({ 'aria-label': label }),
       ],
@@ -44,18 +55,29 @@ export default function DiffViewImpl({
       gutter: true,
       collapseUnchanged: { margin: 3, minSize: 6 },
     });
+    viewRef.current = view;
     const stopFollowing = followAppTheme(theme, [view.a, view.b]);
+    const releaseEscape = trapEditorEscape([view.a, view.b]);
     return () => {
+      releaseEscape();
       stopFollowing();
       view.destroy();
+      viewRef.current = null;
     };
   }, [original, modified, language, originalLabel, modifiedLabel]);
 
   return (
-    <div
-      ref={host}
-      data-slot="diff-view"
-      className="max-h-[70vh] overflow-auto rounded-lg border [&_.cm-editor]:min-h-24"
-    />
+    <div className="min-w-0 space-y-1">
+      <EditorToolbar
+        onSearch={() => {
+          if (viewRef.current) openSearchPanel(viewRef.current.b);
+        }}
+      />
+      <div
+        ref={host}
+        data-slot="diff-view"
+        className="max-h-[70vh] overflow-auto rounded-lg border [&_.cm-editor]:min-h-24"
+      />
+    </div>
   );
 }

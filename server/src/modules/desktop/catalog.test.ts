@@ -5,7 +5,7 @@ import { uploadFile } from '@server/modules/files/service';
 import { getItemDto } from '@server/modules/item/service';
 import { seedLocation, seedRole, seedUser } from '@server-test/access-fixtures';
 import { bytesOfBase64 } from '@server-test/bytes';
-import { seedBrand, seedItem } from '@server-test/item-fixtures';
+import { brandIdOf, seedBrand, seedItem } from '@server-test/item-fixtures';
 import { seedGuideImage, seedSticker, seedStickerType } from '@server-test/sticker-fixtures';
 import { createTestEnv, type TestEnv } from '@server-test/test-env';
 import { parseDesktopCatalog } from '@shared/desktop-catalog';
@@ -88,6 +88,7 @@ describe('katalog desktop: isi', () => {
     for (const id of ['i1', 'i2', 'i4', 'i5']) await setLock(id);
     // Firmware dibawa apa adanya (validasi kode ada di jalur simpan item, bukan di penyusun katalog).
     await env.DB.prepare("UPDATE items SET firmware = 'af5xhd' WHERE id = 'i1'").run();
+    await env.DB.prepare("UPDATE items SET parallel_inject = 1 WHERE id = 'i1'").run();
 
     await seedGuideImage(env, { id: 'g1', name: 'Depan' });
     await seedStickerType(env, { id: 't-bu', name: 'Warranty', rule: 'bu' });
@@ -134,6 +135,12 @@ describe('katalog desktop: isi', () => {
     expect(i1?.aliases).toEqual(['ap satu']);
     expect(i1?.firmware).toBe('af5xhd');
     expect(catalog.items[1]?.firmware).toBe('');
+    // Id Merk item (kunci profil pengaturan Country Lock di desktop), bukan nama Merk.
+    expect(i1?.brandId).toBe(brandIdOf('Acme'));
+    // Boleh inject paralel melekat pada Tipe (item tanpa nilai = false, bukan tak ada).
+    expect(i1?.parallelInject).toBe(true);
+    expect(catalog.items[1]?.parallelInject).toBe(false);
+    expect(catalog.items[1]?.brandId).toBe(brandIdOf('Acme'));
     expect(i1?.businessUnits.map((unit) => unit.code)).toEqual(['DEF']);
     // Aturan jenis -> stiker: bu = hanya BU item; none = semua aktif; nonaktif tak berlaku. Urut nama stiker.
     expect(i1?.stickerIds).toEqual(['s-def', 's-all']);

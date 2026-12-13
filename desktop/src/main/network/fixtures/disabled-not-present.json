@@ -1,0 +1,34 @@
+{
+  "adapters": [
+    {
+      "name": "Ethernet",
+      "mac": "AA-BB-CC-00-00-01",
+      "index": 12,
+      "status": "Disabled",
+      "hardware": true,
+      "mediaType": "802.3",
+      "carriesDefaultRoute": false,
+      "addresses": []
+    },
+    {
+      "name": "Ethernet 3",
+      "mac": "AA-BB-CC-00-00-05",
+      "index": 14,
+      "status": "Not Present",
+      "hardware": true,
+      "mediaType": "802.3",
+      "carriesDefaultRoute": false,
+      "addresses": []
+    },
+    {
+      "name": "Ethernet 4",
+      "mac": "AA-BB-CC-00-00-06",
+      "index": 15,
+      "status": "Not Authenticated",
+      "hardware": true,
+      "mediaType": "802.3",
+      "carriesDefaultRoute": false,
+      "addresses": []
+    }
+  ]
+}

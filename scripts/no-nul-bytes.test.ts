@@ -1,7 +1,8 @@
-import { expect, test } from 'bun:test';
+import { test } from 'bun:test';
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { extname, join } from 'node:path';
+import { expectNoViolations } from './guard-hints';
 
 // Byte NUL mentah di berkas sumber membuat git menganggapnya biner (diff, blame, dan review hilang).
 // Tulis escape `'\u0000'` di literal string, bukan byte-nya. Berlaku untuk SEMUA berkas teks yang dilacak git;
@@ -64,7 +65,21 @@ test('berkas teks yang dilacak git tidak memuat byte NUL mentah', () => {
     } catch {
       continue; // dihapus di working tree
     }
-    if (data.includes(0)) offenders.push(file);
+    const at = data.indexOf(0);
+    if (at !== -1) {
+      // nomor baris byte NUL pertama (menghitung LF sebelum posisinya)
+      let line = 1;
+      for (let i = 0; i < at; i++) if (data[i] === 10) line++;
+      offenders.push(`${file}:${line}: byte NUL mentah`);
+    }
   }
-  expect(offenders).toEqual([]);
+  expectNoViolations(offenders, {
+    summary:
+      'Berkas teks memuat byte NUL mentah (git menganggapnya biner: diff, blame, dan review hilang)',
+    fix: [
+      "ganti byte NUL itu dengan escape '\\u0000' di literal string (tulis escape-nya, bukan byte-nya); biasanya editor atau skrip penulis berkas yang menyisipkannya",
+      'berkas biner yang sah (gambar, font, .wasm, dst.) dikecualikan menurut ekstensi lewat BINARY_EXT di scripts/no-nul-bytes.test.ts',
+    ],
+    id: 'nul-bytes',
+  });
 });

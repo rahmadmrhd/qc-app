@@ -53,11 +53,3 @@ export function safeErrorMessage(error: unknown, secrets: readonly string[]): st
   const message = error instanceof Error ? error.message : '';
   return message === '' ? 'Terjadi galat tak terduga' : safeLine(message, secrets);
 }
-
-/**
- * Galat kredensial (aturan lama, spek §7): pesan memuat "Permission denied" atau "username" meminta
- * kredensial baru; galat jaringan lain tidak. Proses utama melapor "Perangkat menolak kredensial".
- */
-export function isCredentialFailure(message: string): boolean {
-  return /permission denied|username|menolak kredensial/i.test(message);
-}

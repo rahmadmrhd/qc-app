@@ -18,9 +18,10 @@ import { describeError } from '@/lib/api/describe-error';
 import { formatStamp } from '@/lib/format-stamp';
 import { can } from '@/modules/auth/permissions';
 import { useMe } from '@/modules/auth/use-me';
-import { BRAND_LABELS, ROLE_LABELS } from '../lib/labels';
+import { brandNameOf, ROLE_LABELS } from '../lib/labels';
 import { bundleQueryOptions, bundlesQueryOptions, useReactivateBundle } from '../queries';
 import { bundleOrigin } from './bundles-page';
+import { RouterChecklistSection, routerRefsOf, useRouterChecklist } from './router-checklist';
 
 const FORM_ID = 'cl-reactivate-form';
 
@@ -45,9 +46,11 @@ function ReactivateDialog({
   const reactivate = useReactivateBundle();
   const [note, setNote] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const router = useRouterChecklist(open, routerRefsOf(bundle.files));
+  const canSubmit = note.trim() !== '' && router.allows;
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    if (note.trim() === '') return;
+    if (!canSubmit) return;
     setError(null);
     reactivate.mutate(
       { number: bundle.number, note: note.trim() },
@@ -77,10 +80,11 @@ function ReactivateDialog({
       title={`Jadikan bundel ${bundle.number} versi aktif`}
       description="Isi bundel ini diterbitkan lagi sebagai bundel BARU (nomor berikutnya); riwayat tidak ditulis ulang dan desktop akan memakainya."
       submitting={reactivate.isPending}
-      submitDisabled={note.trim() === ''}
+      submitDisabled={!canSubmit}
       submitLabel="Jadikan versi aktif"
     >
       <form id={FORM_ID} onSubmit={submit} className="space-y-4">
+        <RouterChecklistSection state={router} />
         <div className="space-y-1.5">
           <Label htmlFor="cl-reactivate-note" required>
             Catatan
@@ -167,15 +171,10 @@ export function BundleView({ number, onBack }: BundleViewProps) {
       id: 'code',
       header: 'Kode',
       mobile: 'title',
-      cell: (firmware) => `${BRAND_LABELS[firmware.brand]} ${firmware.code}`,
+      cell: (firmware) => `${brandNameOf(firmware.brandName)} ${firmware.code}`,
     },
     { id: 'label', header: 'Label', cell: (firmware) => firmware.label },
     { id: 'script', header: 'Skrip', cell: (firmware) => firmware.scriptPath ?? 'Belum ada skrip' },
-    {
-      id: 'parallel',
-      header: 'Paralel',
-      cell: (firmware) => (firmware.parallel ? 'Ya' : 'Tidak'),
-    },
   ];
 
   return (
@@ -234,7 +233,7 @@ export function BundleView({ number, onBack }: BundleViewProps) {
         <ViewSection title={`Firmware (${bundle.firmwares.length})`}>
           <DataTable
             rows={bundle.firmwares}
-            rowKey={(firmware) => `${firmware.brand}:${firmware.code}`}
+            rowKey={(firmware) => `${firmware.brandId}:${firmware.code}`}
             columns={firmwareColumns}
             label="Firmware dalam bundel"
             fit="content"

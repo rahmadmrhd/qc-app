@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { auditActionLabel } from './audit-actions';
+import { auditActionLabel, auditFieldLabel } from './audit-actions';
 
 test('label aksi item dalam bahasa Indonesia', () => {
   expect(auditActionLabel('item.create')).toBe('Item dibuat');
@@ -117,4 +117,8 @@ test('pembatalan otomatis berlabel ready di log ready dan Log Audit bertarget Re
   expect(auditActionLabel('serialwh.dispatch_cancel', { target: 'SO SO-1' })).toBe(
     'Penjualan Gudang dibatalkan otomatis',
   );
+});
+
+test('label field audit item: boleh inject paralel', () => {
+  expect(auditFieldLabel('parallelInject')).toBe('Boleh inject paralel');
 });

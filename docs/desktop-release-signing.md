@@ -10,7 +10,7 @@ Semua nilai di bawah disimpan pada **environment GitHub `desktop-release`** (Set
 |---|---|---|---|
 | `DESKTOP_RELEASE_SIGNING_KEY` | Kunci **privat** Ed25519 penandatangan rilis (PEM PKCS8, berbaris banyak) | **Secret** | Job `publish` (menandatangani `release-<versi>.json`) |
 | `DESKTOP_DRIVE_PUBLISHER_KEY` | Isi JSON kunci **service account penerbit** (hanya berhak menulis folder rilis) | **Secret** | Job `publish` dan `withdraw` |
-| `DESKTOP_CATALOG_TOKEN` | Token katalog Tipe offline (nilai SAMA dengan `DESKTOP_CATALOG_TOKEN` di `.env` VPS) | **Secret** | Langkah build installer (tertanam di installer; `CATALOG_TOKEN` pada build lokal). Kosong = katalog nonaktif pada build CI |
+| `DESKTOP_CATALOG_TOKEN` | Token katalog Tipe offline (nilai SAMA dengan `DESKTOP_CATALOG_TOKEN` di `.env` VPS) | **Secret** | Langkah build installer (tertanam di installer; `CATALOG_TOKEN` pada build lokal). WAJIB sejak sinkron bundel Country Lock: build rilis gagal bila kosong atau tak sah (bundel dan katalog memakai token ini) |
 | `DESKTOP_RELEASE_PUBLIC_KEY_PEM` | Kunci **publik** rilis, bentuk **satu baris** (isi base64) | **Variable** | Build installer (ditanam di aplikasi) dan `publish` (memeriksa pasangan sebelum menandatangani) |
 | `DESKTOP_RELEASES_FOLDER_ID` | Id folder Drive rilis | **Variable** | `publish` dan `withdraw` |
 | `UI_PUBLIC_KEY_PEM` | Kunci publik manifest UI (sama dengan yang dipakai build image server) | **Variable** | Build installer (pembaruan UI web; lihat `docs/desktop-ui-signing.md`) |
@@ -38,7 +38,7 @@ bun run scripts/gen-release-signing-key.ts C:\jalur\pribadi\qc.release-signing-k
 ## 3. Isi environment `desktop-release`
 
 1. Settings > Environments > New environment `desktop-release`; *Deployment branches* = hanya `main`.
-2. **Secret**: `DESKTOP_RELEASE_SIGNING_KEY` (ISI berkas `.release-signing-key.pem`), `DESKTOP_DRIVE_PUBLISHER_KEY` (ISI JSON kunci service account penerbit), `DESKTOP_CATALOG_TOKEN` (nilai yang sama dengan `.env` VPS; boleh dikosongkan, katalog Tipe offline lalu nonaktif pada installer hasil CI).
+2. **Secret**: `DESKTOP_RELEASE_SIGNING_KEY` (ISI berkas `.release-signing-key.pem`), `DESKTOP_DRIVE_PUBLISHER_KEY` (ISI JSON kunci service account penerbit), `DESKTOP_CATALOG_TOKEN` (nilai yang sama dengan `.env` VPS, minimal 32 karakter; WAJIB: `dist` memakai `--require-catalog-token`, karena sinkron bundel Country Lock dan katalog Tipe offline memakai token ini).
 3. **Variable**: `DESKTOP_RELEASE_PUBLIC_KEY_PEM` (nilai satu baris dari langkah 1), `DESKTOP_RELEASES_FOLDER_ID`, dan `UI_PUBLIC_KEY_PEM` (Variable repositori yang sudah ada boleh dipakai).
 4. Jangan menempelkan kunci ke issue, PR, log, atau obrolan.
 
@@ -75,8 +75,8 @@ Actions > Release > Run workflow, input `tarik` = versi (mis. `1.2.0`), **kosong
 ```powershell
 $env:UI_PUBLIC_KEY_PEM = '<satu baris>'
 $env:DESKTOP_RELEASE_PUBLIC_KEY_PEM = '<satu baris>'
-$env:CATALOG_TOKEN = '<token katalog>'   # opsional
+$env:CATALOG_TOKEN = '<token katalog>'   # wajib untuk `dist`
 bun run build:desktop
 ```
 
-`dist` menolak berjalan tanpa kedua kunci publik. Build lokal ini tidak mengunggah apa pun; penerbitan hanya lewat `release.yml`. Pembaruan otomatis hanya aktif pada aplikasi **terkemas** (`app.isPackaged`) dengan kunci publik rilis tertanam; build pengembangan tidak pernah memeriksa pembaruan.
+`dist` menolak berjalan tanpa kedua kunci publik dan tanpa `CATALOG_TOKEN` yang sah (build biasa `bun run --cwd desktop build` tetap jalan tanpa token; sinkron bundel dan katalog lalu nonaktif). Build lokal ini tidak mengunggah apa pun; penerbitan hanya lewat `release.yml`. Pembaruan otomatis hanya aktif pada aplikasi **terkemas** (`app.isPackaged`) dengan kunci publik rilis tertanam; build pengembangan tidak pernah memeriksa pembaruan.

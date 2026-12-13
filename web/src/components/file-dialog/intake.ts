@@ -12,6 +12,8 @@ export function intakeFiles(
   files: readonly File[],
   rule: {
     accept: readonly string[];
+    /** Berkas jenis apa pun: `accept` tidak diperiksa (mis. berkas router). */
+    anyType?: boolean;
     maxBytes: number;
     nameMax?: number;
     room: number;
@@ -22,7 +24,11 @@ export function intakeFiles(
   const rejected: RejectedFile[] = [];
   let room = Math.max(0, rule.room);
   for (const file of files) {
-    const reason = checkFile(file, { accept: rule.accept, maxBytes: rule.maxBytes });
+    const reason = checkFile(file, {
+      accept: rule.accept,
+      maxBytes: rule.maxBytes,
+      ...(rule.anyType ? { anyType: true } : {}),
+    });
     if (reason !== null) {
       rejected.push({ name: file.name, reason });
     } else if (room <= 0) {

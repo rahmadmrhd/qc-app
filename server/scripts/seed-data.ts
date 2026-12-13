@@ -40,6 +40,7 @@ export const RESET_TABLES = [
   'cl_blobs',
   'cl_revisions',
   'cl_files',
+  'cl_folders',
   'cl_firmwares',
   'warehouse_ready_serials',
   'warehouse_ready_boxes',

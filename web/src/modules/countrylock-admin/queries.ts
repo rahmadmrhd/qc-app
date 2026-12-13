@@ -5,16 +5,36 @@ import type {
   ClFileDetailDto,
   ClFileDto,
   ClFirmwareDto,
+  ClFolderDto,
   ClRevisionDetailDto,
   ClRevisionDto,
+  CreateClFolderInput,
   ImportClInput,
   ImportClResult,
+  ListClBrandOptionsInput,
+  ListClBrandOptionsOutput,
   RevertClFileInput,
   SaveClFileInput,
   SaveClFirmwareInput,
 } from '@shared/contract';
-import { queryOptions, useMutation, useQueryClient } from '@tanstack/react-query';
+import type {
+  ApplyClBatchInput,
+  ApplyClOperationInput,
+  ClBatchOperation,
+  ClBatchPreviewDto,
+  ClOperation,
+  ClOperationPreviewDto,
+  ClOperationTarget,
+} from '@shared/countrylock-operations';
+import {
+  keepPreviousData,
+  queryOptions,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query';
 import { api } from '@/lib/api';
+import { ApiError } from '@/lib/api/api-error';
 import { firmwareOptionKeys } from '@/modules/item/queries';
 
 /**
@@ -27,8 +47,12 @@ export const clKeys = {
   file: (id: string) => ['countrylock', 'files', 'detail', id] as const,
   history: (id: string) => ['countrylock', 'files', 'history', id] as const,
   revision: (id: string, seq: number) => ['countrylock', 'files', 'revision', id, seq] as const,
+  folders: ['countrylock', 'folders'] as const,
   firmwares: ['countrylock', 'firmwares'] as const,
+  brandOptions: ['countrylock', 'brand-options'] as const,
   draft: ['countrylock', 'draft'] as const,
+  /** Pratinjau operasi pindah, ganti nama, dan hapus. */
+  operation: ['countrylock', 'operation'] as const,
   bundles: ['countrylock', 'bundles'] as const,
   bundle: (number: number) => ['countrylock', 'bundles', 'detail', number] as const,
 };
@@ -40,6 +64,15 @@ export function filesQueryOptions() {
   return queryOptions({
     queryKey: clKeys.files,
     queryFn: (): Promise<ClFileDto[]> => api('clFiles.list', null),
+    staleTime: HALF_MINUTE_MS,
+  });
+}
+
+/** Folder tersimpan kedua area, termasuk yang tak berisi berkas. */
+export function foldersQueryOptions() {
+  return queryOptions({
+    queryKey: clKeys.folders,
+    queryFn: (): Promise<ClFolderDto[]> => api('clFolders.list', null),
     staleTime: HALF_MINUTE_MS,
   });
 }
@@ -78,6 +111,23 @@ export function firmwaresQueryOptions() {
   });
 }
 
+/** Pilihan Merk Country Lock (hanya Merk hidup): pencarian di server, `ids` untuk nama nilai terpilih. */
+export function brandOptionsQueryOptions(input: ListClBrandOptionsInput) {
+  return queryOptions({
+    queryKey: [...clKeys.brandOptions, input] as const,
+    queryFn: (): Promise<ListClBrandOptionsOutput> => api('clBrands.options', input),
+    staleTime: HALF_MINUTE_MS,
+  });
+}
+
+/** Hasil pencarian Merk (halaman pertama saja; `next` menyalakan petunjuk "persempit pencarian"). */
+export function useClBrandOptions(query: string) {
+  return useQuery({
+    ...brandOptionsQueryOptions(query === '' ? {} : { query }),
+    placeholderData: keepPreviousData,
+  });
+}
+
 /** Draf bundel: berkas hidup, firmware, temuan validasi, dan hash kandidat. Selalu dihitung server saat diminta. */
 export function draftQueryOptions() {
   return queryOptions({
@@ -103,14 +153,32 @@ export function bundleQueryOptions(number: number) {
   });
 }
 
-/** Berkas berubah: daftar, riwayat, dan draf bundel (temuan validasi, hash) ikut usang; log aktivitas bertambah. */
+/**
+ * Berkas berubah: daftar, folder (menyimpan berkas membuat folder induknya), riwayat, dan draf bundel (temuan validasi,
+ * hash) ikut usang; log aktivitas bertambah.
+ */
 function useAfterFilesChange() {
   const client = useQueryClient();
   return () => {
     void client.invalidateQueries({ queryKey: clKeys.files });
+    void client.invalidateQueries({ queryKey: clKeys.folders });
     void client.invalidateQueries({ queryKey: clKeys.draft });
     void client.invalidateQueries({ queryKey: ['activity'] });
   };
+}
+
+export function useCreateClFolder() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (input: CreateClFolderInput) => api('clFolders.create', input),
+    onSuccess: (folder) => {
+      client.setQueryData<ClFolderDto[]>(clKeys.folders, (previous) =>
+        previous === undefined ? previous : [...previous, folder],
+      );
+      void client.invalidateQueries({ queryKey: clKeys.folders });
+      void client.invalidateQueries({ queryKey: ['activity'] });
+    },
+  });
 }
 
 /** Menyimpan berkas teks (revisi baru). Hasil server langsung dipasang ke cache detail. */
@@ -127,15 +195,113 @@ export function useSaveFile() {
   });
 }
 
-export function useRemoveFile() {
+/** Bagian operasi yang menentukan tujuannya; pilihan bentrok tidak ikut. */
+function destinationOf(operation: ClOperation | null): string {
+  if (operation === null) return '';
+  if (operation.type === 'delete') return JSON.stringify([operation.type, operation.target]);
+  const { type, target, toArea, toPath, createFolders } = operation;
+  return JSON.stringify([type, target, toArea, toPath, createFolders ?? []]);
+}
+
+function destinationOfBatch(operation: ClBatchOperation | null): string {
+  if (operation === null) return '';
+  const { type, targets } = operation;
+  if (operation.type === 'delete') return JSON.stringify(['batch', type, targets]);
+  const { toArea, toFolder, createFolders } = operation;
+  return JSON.stringify(['batch', type, targets, toArea, toFolder, createFolders ?? []]);
+}
+
+/** Pratinjau selalu dihitung server saat diminta: tak disimpan, tak dimuat ulang sendiri, tak diulang. */
+const PREVIEW_OPTIONS = {
+  staleTime: 0,
+  gcTime: 0,
+  refetchInterval: false,
+  refetchOnWindowFocus: false,
+  refetchOnReconnect: false,
+  retry: false,
+} as const;
+
+const previewKey = (destination: string, operation: unknown) =>
+  [...clKeys.operation, destination, operation] as const;
+
+/** Mempertahankan pratinjau lama selama tujuannya sama (hanya pilihan bentrok yang berubah). */
+const keptFor =
+  (destination: string) =>
+  <T>(previous: T | undefined, previousQuery?: { queryKey: readonly unknown[] }): T | undefined =>
+    previousQuery?.queryKey[2] === destination ? previous : undefined;
+
+/**
+ * Pratinjau operasi pindah, ganti nama, atau hapus (spek 2026-12-04 §7.2). `null` = belum diminta. Penandanya hanya cocok
+ * dengan operasi yang sama persis, jadi selama pratinjau baru dihitung yang lama (`isPlaceholderData`) hanya boleh
+ * ditampilkan, tak boleh diterapkan. Pratinjau lama itu dipertahankan hanya saat pilihan bentrok berubah, bukan saat
+ * tujuannya diganti.
+ */
+export function usePreviewClOperation(operation: ClOperation | null) {
+  const destination = destinationOf(operation);
+  return useQuery({
+    queryKey: previewKey(destination, operation),
+    queryFn: (): Promise<ClOperationPreviewDto> => api('clOps.preview', operation as ClOperation),
+    enabled: operation !== null,
+    placeholderData: keptFor(destination),
+    ...PREVIEW_OPTIONS,
+  });
+}
+
+/** Pratinjau pindah atau hapus massal (spek 2026-12-05 §5.2); aturannya sama dengan `usePreviewClOperation`. */
+export function usePreviewClBatch(operation: ClBatchOperation | null) {
+  const destination = destinationOfBatch(operation);
+  return useQuery({
+    queryKey: previewKey(destination, operation),
+    queryFn: (): Promise<ClBatchPreviewDto> =>
+      api('clOps.previewBatch', operation as ClBatchOperation),
+    enabled: operation !== null,
+    placeholderData: keptFor(destination),
+    ...PREVIEW_OPTIONS,
+  });
+}
+
+/**
+ * Sesudah operasi berkas: rujukan skrip dan skrip firmware ikut berubah, jadi berkas (daftar, rincian, riwayat), folder,
+ * firmware, dan draf bundel usang.
+ */
+function useAfterOperation() {
   const client = useQueryClient();
   const after = useAfterFilesChange();
-  return useMutation({
-    mutationFn: (id: string) => api('clFiles.remove', { id }),
-    onSuccess: (_result, id) => {
-      client.removeQueries({ queryKey: clKeys.file(id) });
-      after();
+  return {
+    onError: (error: unknown) => {
+      // Sasarannya sudah tak ada: daftar yang tampil sudah usang.
+      if (error instanceof ApiError && error.code === 'NOT_FOUND') after();
     },
+    onApplied: (deleted: readonly ClOperationTarget[]) => {
+      for (const target of deleted) {
+        if (target.kind === 'file') client.removeQueries({ queryKey: clKeys.file(target.id) });
+      }
+      after();
+      void client.invalidateQueries({ queryKey: clKeys.firmwares });
+      void client.invalidateQueries({ queryKey: firmwareOptionKeys.all });
+    },
+  };
+}
+
+/** Menerapkan operasi sesuai pratinjaunya. */
+export function useApplyClOperation() {
+  const after = useAfterOperation();
+  return useMutation({
+    mutationFn: (input: ApplyClOperationInput) => api('clOps.apply', input),
+    onError: after.onError,
+    onSuccess: (_result, { operation }) =>
+      after.onApplied(operation.type === 'delete' ? [operation.target] : []),
+  });
+}
+
+/** Menerapkan operasi massal sesuai pratinjaunya. */
+export function useApplyClBatch() {
+  const after = useAfterOperation();
+  return useMutation({
+    mutationFn: (input: ApplyClBatchInput) => api('clOps.applyBatch', input),
+    onError: after.onError,
+    onSuccess: (_result, { operation }) =>
+      after.onApplied(operation.type === 'delete' ? operation.targets : []),
   });
 }
 

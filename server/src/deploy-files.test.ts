@@ -5,6 +5,7 @@
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { expectNoViolations, type GuardHint } from '../../scripts/guard-hints';
 import { MAX_REQUEST_BODY_BYTES } from './http/body';
 
 const ROOT = join(import.meta.dir, '..', '..');
@@ -34,6 +35,29 @@ function configVariables(): string[] {
 }
 
 /**
+ * Pesan perbaikan untuk variabel konfigurasi baru. Variabel baru di server/src/config.ts menyentuh TIGA berkas
+ * contoh/penyebaran, dan nilai di .env VPS diisi manual (CI tidak membawa .env).
+ */
+const ENV_FIX = [
+  'tambahkan variabel itu di TIGA berkas: deploy/compose.yml (daftar environment qc-app: NAMA: "${NAMA:-}"), deploy/.env.example (satu baris NAMA=, boleh dikomentari bila opsional), dan server/.env.example (contoh pengembangan lokal)',
+  '.env di VPS TIDAK dibawa CI: isi nilainya manual di .env tiap lingkungan (staging dan production) SEBELUM push yang men-deploy; tanpa itu qc-app salah konfigurasi saat start',
+  'variabel yang memang bukan pilihan operator (diisi image atau compose sendiri): tambahkan ke NOT_IN_COMPOSE atau NOT_IN_ENV_EXAMPLE di server/src/deploy-files.test.ts beserta alasannya',
+];
+
+const envHint = (summary: string): GuardHint => ({ summary, fix: ENV_FIX, id: 'deploy-files' });
+
+/** Gagal bila salah satu `names` tidak tercantum (boleh dikomentari) di deploy/.env.example. */
+function expectInEnvExample(names: readonly string[], summary: string): void {
+  const lines = envExample.split('\n').map((line) => line.replace(/^#\s*/, ''));
+  expectNoViolations(
+    names
+      .filter((name) => !lines.some((line) => line.startsWith(`${name}=`)))
+      .map((name) => `deploy/.env.example: ${name}= tidak tercantum`),
+    envHint(summary),
+  );
+}
+
+/**
  * Tidak dipasang di compose: login dev ditolak `loadConfig` di produksi; STATIC_DIR memakai bawaan image;
  * GIT_SHA diisi image sendiri lewat build-arg Dockerfile (bukan pilihan operator). DB_POOL_SIZE kini dipasang
  * (2026-11-23, keputusan pemilik: ukuran pool dapat diatur lewat .env).
@@ -54,8 +78,24 @@ const NOT_IN_ENV_EXAMPLE = new Set([
 describe('deploy: variabel konfigurasi', () => {
   test('pembacaan config.ts terdeteksi (penjaga tes ini sendiri)', () => {
     const names = configVariables();
-    for (const expected of ['DATABASE_URL', 'TRUSTED_PROXY', 'APP_ORIGIN', 'SESSION_SECRET']) {
+    for (const expected of ['TRUSTED_PROXY', 'APP_ORIGIN', 'SESSION_SECRET']) {
       expect(names).toContain(expected);
+    }
+  });
+
+  test('koneksi DB dibaca lewat resolver (core/db-config.ts), bukan get(...): DB_* tidak wajib di compose/.env.example', () => {
+    // DATABASE_URL disusun compose dari QC_DB_* (tes di bawah); bentuk terpisah DB_* hanya untuk pengembangan lokal.
+    expect(configSource).toContain('resolveDatabaseUrl(env)');
+    const names = configVariables();
+    for (const name of [
+      'DATABASE_URL',
+      'DB_HOST',
+      'DB_PORT',
+      'DB_DATABASE',
+      'DB_USERNAME',
+      'DB_PASSWORD',
+    ]) {
+      expect(names).not.toContain(name);
     }
   });
 
@@ -64,7 +104,13 @@ describe('deploy: variabel konfigurasi', () => {
     const missing = configVariables().filter(
       (name) => !NOT_IN_COMPOSE.has(name) && !(name in environment),
     );
-    expect(missing).toEqual([]);
+    expectNoViolations(
+      missing.map(
+        (name) =>
+          `deploy/compose.yml: ${name} dibaca server/src/config.ts tetapi tidak diteruskan ke qc-app`,
+      ),
+      envHint('Variabel konfigurasi server belum ada di compose.yml'),
+    );
   });
 
   test('setiap variabel config.ts yang dipilih operator ada di deploy/.env.example', () => {
@@ -72,11 +118,17 @@ describe('deploy: variabel konfigurasi', () => {
     const missing = configVariables().filter(
       (name) => !NOT_IN_ENV_EXAMPLE.has(name) && !lines.some((line) => line.startsWith(`${name}=`)),
     );
-    expect(missing).toEqual([]);
+    expectNoViolations(
+      missing.map(
+        (name) => `deploy/.env.example: ${name} dibaca server/src/config.ts tetapi tidak tercantum`,
+      ),
+      envHint('Variabel konfigurasi server belum ada di deploy/.env.example'),
+    );
   });
 
   test('variabel Google/SMTP/ALERT yang dijanjikan rencana ada di compose dan .env.example', () => {
     const environment = (compose.services['qc-app']?.environment ?? {}) as Record<string, unknown>;
+    const problems: string[] = [];
     for (const name of [
       'GOOGLE_SA_KEY_FILE',
       'GOOGLE_ROOT_FOLDER_ID',
@@ -88,9 +140,16 @@ describe('deploy: variabel konfigurasi', () => {
       'SMTP_FROM',
       'ALERT_TO',
     ]) {
-      expect(name in environment).toBe(true);
-      expect(envExample).toContain(`${name}=`);
+      if (!(name in environment)) {
+        problems.push(`deploy/compose.yml: ${name} tidak ada di environment qc-app`);
+      }
+      if (!envExample.includes(`${name}=`))
+        problems.push(`deploy/.env.example: ${name}= tidak ada`);
     }
+    expectNoViolations(
+      problems,
+      envHint('Variabel Google/SMTP/ALERT yang dijanjikan tidak lengkap'),
+    );
   });
 
   test('.env.example tanpa rahasia nyata: semua nilai berupa penanda ganti-*, contoh, atau kosong', () => {
@@ -103,21 +162,44 @@ describe('deploy: variabel konfigurasi', () => {
       'SESSION_SECRET',
       'PRIVATE_KEY',
     ];
-    for (const line of envExample.split('\n')) {
+    const problems: string[] = [];
+    envExample.split('\n').forEach((line, index) => {
       const match = /^([A-Z][A-Z0-9_]*)=(.*)$/.exec(line);
-      if (!match || !secretLike.some((word) => (match[1] as string).includes(word))) continue;
-      expect(match[2]).toMatch(/^(ganti[-\w]*|)$/);
-    }
+      if (!match || !secretLike.some((word) => (match[1] as string).includes(word))) return;
+      if (!/^(ganti[-\w]*|)$/.test(match[2] as string)) {
+        problems.push(`deploy/.env.example:${index + 1}: ${match[1]} berisi nilai selain penanda`);
+      }
+    });
+    expectNoViolations(problems, {
+      summary: 'deploy/.env.example memuat nilai yang tampak seperti rahasia',
+      fix: [
+        'berkas ini masuk Git: isi rahasia (SECRET, PASSWORD, TOKEN, PRIVATE_KEY, SMTP_PASS) dengan penanda ganti-... atau kosongkan; nilai nyata hanya di .env di VPS',
+        'bila nilai itu sempat dikomit, anggap bocor dan ganti (rotasi) rahasianya',
+      ],
+      id: 'deploy-files',
+    });
   });
 
-  test('server/.env.example (pengembangan lokal): nilai rahasia hanya penanda ganti-*, dev-*, atau kosong', () => {
+  test('server/.env.example (pengembangan lokal): nilai rahasia hanya penanda ganti-*, dev-*, kosong, atau kata sandi DB lokal yang diketahui', () => {
     const serverExample = read('server/.env.example');
     const secretLike = ['SECRET', 'PASSWORD', 'TOKEN', 'SMTP_PASS', 'PRIVATE_KEY'];
-    for (const line of serverExample.split('\n')) {
+    const problems: string[] = [];
+    serverExample.split('\n').forEach((line, index) => {
       const match = /^([A-Z][A-Z0-9_]*)=(.*)$/.exec(line);
-      if (!match || !secretLike.some((word) => (match[1] as string).includes(word))) continue;
-      expect(match[2]).toMatch(/^(ganti[-\w]*|dev-[-\w]*|)$/);
-    }
+      if (!match || !secretLike.some((word) => (match[1] as string).includes(word))) return;
+      // `qc_dev_local` = kata sandi pengguna qc_dev di DB lokal developer (deploy/mariadb/local-init.sql), bukan rahasia.
+      if (!/^(ganti[-\w]*|dev-[-\w]*|qc_dev_local|)$/.test(match[2] as string)) {
+        problems.push(`server/.env.example:${index + 1}: ${match[1]} berisi nilai selain penanda`);
+      }
+    });
+    expectNoViolations(problems, {
+      summary: 'server/.env.example memuat nilai yang tampak seperti rahasia',
+      fix: [
+        'berkas ini masuk Git: pakai penanda ganti-..., dev-..., atau kosong; kata sandi DB lokal yang diketahui (qc_dev_local) boleh karena bukan rahasia',
+        'nilai rahasia sungguhan hanya di server/.env (tidak dikomit)',
+      ],
+      id: 'deploy-files',
+    });
   });
 
   test('compose memetakan tiap variabel VAPID ke variabel .env bernama sama (tanpa salah ketik yang membocorkan kunci privat)', () => {
@@ -133,7 +215,6 @@ describe('deploy: RESTORE_DATABASE_URL disusun compose dari variabel .env terpis
     ((compose.services['qc-app']?.environment ?? {}) as Record<string, unknown>)
       .RESTORE_DATABASE_URL,
   );
-  const lines = envExample.split('\n').map((line) => line.replace(/^#\s*/, ''));
 
   test('URL = mysql://<USER>:<PASSWORD>@<HOST>:<PORT>/ tanpa nama basis data, aktif hanya bila kata sandi terisi', () => {
     expect(restoreUrl).toBe(
@@ -142,17 +223,10 @@ describe('deploy: RESTORE_DATABASE_URL disusun compose dari variabel .env terpis
   });
 
   test('keempat variabel tercantum di .env.example; kata sandi kosong (tanpa rahasia di Git) dan bawaan sesuai compose', () => {
-    for (const name of [
-      'QC_RESTORE_DB_USER',
-      'QC_RESTORE_DB_PASSWORD',
-      'QC_RESTORE_DB_HOST',
-      'QC_RESTORE_DB_PORT',
-    ]) {
-      expect(
-        lines.some((line) => line.startsWith(`${name}=`)),
-        name,
-      ).toBe(true);
-    }
+    expectInEnvExample(
+      ['QC_RESTORE_DB_USER', 'QC_RESTORE_DB_PASSWORD', 'QC_RESTORE_DB_HOST', 'QC_RESTORE_DB_PORT'],
+      'Variabel QC_RESTORE_DB_* yang dipakai compose belum tercantum di deploy/.env.example',
+    );
     expect(envExample).toMatch(/^QC_RESTORE_DB_PASSWORD=$/m);
     expect(envExample).toMatch(/^QC_RESTORE_DB_USER=qc_restore$/m);
     expect(envExample).toMatch(/^QC_RESTORE_DB_HOST=qc-db$/m);
@@ -175,13 +249,10 @@ describe('deploy: compose.yml qc-db membuat skema dan pengguna aplikasi', () => 
   });
 
   test('variabel yang dipakai (QC_DB_USER/PASSWORD/NAME) tercantum di .env.example', () => {
-    const lines = envExample.split('\n').map((line) => line.replace(/^#\s*/, ''));
-    for (const name of ['QC_DB_USER', 'QC_DB_PASSWORD', 'QC_DB_NAME']) {
-      expect(
-        lines.some((line) => line.startsWith(`${name}=`)),
-        name,
-      ).toBe(true);
-    }
+    expectInEnvExample(
+      ['QC_DB_USER', 'QC_DB_PASSWORD', 'QC_DB_NAME'],
+      'Variabel QC_DB_* yang dipakai compose belum tercantum di deploy/.env.example',
+    );
   });
 
   test('kolasi skema yang dibuat entrypoint = collation-server di qc.cnf (utf8mb4_nopad_bin), dan qc.cnf dipasang', () => {
@@ -201,13 +272,10 @@ describe('deploy: compose.yml qc-db membuat skema dan pengguna aplikasi', () => 
       '--innodb-buffer-pool-size=${QC_DB_BUFFER_POOL:-256M}',
       '--aria-pagecache-buffer-size=${QC_DB_ARIA_CACHE:-32M}',
     ]);
-    const lines = envExample.split('\n').map((line) => line.replace(/^#\s*/, ''));
-    for (const name of ['QC_DB_MEM_LIMIT', 'QC_DB_BUFFER_POOL', 'QC_DB_ARIA_CACHE']) {
-      expect(
-        lines.some((line) => line.startsWith(`${name}=`)),
-        name,
-      ).toBe(true);
-    }
+    expectInEnvExample(
+      ['QC_DB_MEM_LIMIT', 'QC_DB_BUFFER_POOL', 'QC_DB_ARIA_CACHE'],
+      'Variabel memori qc-db yang dipakai compose belum tercantum di deploy/.env.example',
+    );
   });
 
   test('qc.cnf tidak memuat ukuran cache memori (satu sumber: compose.yml), agar nilai .env tak dibayangi', () => {

@@ -21,7 +21,7 @@ export interface HandoffInput {
 export type HandoffChoice = 'switch' | 'keep';
 
 export interface HandoffDeps {
-  settings: () => Settings;
+  settings: () => Pick<Settings, 'serverUrl'>;
   tokens: TokenStore;
   fetchImpl?: typeof fetch;
   /** Dialog konfirmasi akun berbeda; hanya dipanggil bila akunnya berbeda. */

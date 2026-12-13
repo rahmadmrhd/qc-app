@@ -14,7 +14,7 @@ import type { Loopback } from './loopback';
 import type { TokenStore } from './token-store';
 
 export interface LoginFlowDeps {
-  settings: () => Settings;
+  settings: () => Pick<Settings, 'serverUrl'>;
   tokens: TokenStore;
   /** `shell.openExternal` di aplikasi (pembungkus yang hanya mengizinkan https/localhost). */
   openExternal(url: string): Promise<void>;

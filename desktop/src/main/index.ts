@@ -13,9 +13,15 @@ import { fileURLToPath } from 'node:url';
 import {
   AUTH_CHANGE_EVENT,
   BRIDGE_VERSION,
+  BUNDLE_CHANGE_EVENT,
   CATALOG_CHANGE_EVENT,
+  CREDENTIALS_CHANGE_EVENT,
+  DEVICE_WEB_CHANGE_EVENT,
   INJECT_PROGRESS_EVENT,
   MULTI_CHANGE_EVENT,
+  NETWORK_CHANGE_EVENT,
+  ROUTER_CHANGE_EVENT,
+  ROUTER_SYNC_PROGRESS_EVENT,
   UI_UPDATE_READY_EVENT,
 } from '@countrylock/bridge-channels';
 import {
@@ -40,15 +46,27 @@ import {
   startLoopback,
 } from './auth/loopback';
 import { createTokenStore } from './auth/token-store';
+import { createBundleSession } from './bundle/bundle-session';
+import { createBundleStore } from './bundle/bundle-store';
+import { createBundleSync } from './bundle/bundle-sync';
 import { createCatalogStore } from './catalog/catalog-store';
 import { createCatalogSync } from './catalog/catalog-sync';
 import { CATALOG_TOKEN } from './catalog/catalog-token';
+import { isParallelTipe } from './catalog/parallel-tipe';
+import { createCredentialPool } from './credentials/pool';
 import { readDeviceInfo, readRouterInfo } from './device/info';
 import { pingOnce } from './device/ping';
+import { createElectronDeviceView } from './device-web/electron-view';
+import { createDeviceWebHost, type DeviceWebHost } from './device-web/host';
+import { resolveDeviceTarget } from './device-web/target';
 import { createInjectRunner } from './inject-runner';
 import { type IpcHandle, registerIpc } from './ipc';
+import { forwardBundleHold } from './multi/bundle-hold-forward';
 import { createMultiHost } from './multi/host';
 import { createMultiPorts } from './multi/ports';
+import { applyIp } from './network/apply';
+import { readNetwork } from './network/read';
+import { createNetworkService, type NetworkService } from './network/service';
 import {
   createTrayController,
   notificationsSupported,
@@ -57,10 +75,15 @@ import {
 import { forwardNotificationsChanged } from './notify/forward';
 import { createNotificationStream } from './notify/notification-stream';
 import { createNotifier } from './notify/notifier';
-import { loadLocalPackage } from './package/local-folder';
-import { createPackageSession } from './package/package-session';
 import { devProtocolRegistration } from './protocol-registration';
 import { parseQcUrl } from './qc-url';
+import { applyPlan } from './router/apply-client';
+import { listenMndp } from './router/mndp-listener';
+import { networkInputKey } from './router/network-key';
+import { probeRouter } from './router/rest-client';
+import { writeRouterBackup } from './router/router-backup';
+import { readAndDiff } from './router/router-sync';
+import { createRouterService, type RouterService } from './router/service';
 import { createSettingsStore } from './settings';
 import { collectSmokeReport } from './smoke';
 import { fetchHostKey } from './ssh/host-key';
@@ -395,6 +418,10 @@ function runApp(): void {
       serverUrl: () => settings.get().serverUrl,
       publicKeyPem: UI_PUBLIC_KEY_PEM,
       bridgeVersion: BRIDGE_VERSION,
+      // Audit K13 (perbaikan final putaran whole-branch): SENGAJA TANPA `isRouterApplying()` di sini -- `isBusy`
+      // hanya menahan `check()` (unduh bundel ke `versions/`, tanpa menyentuh bundel AKTIF) dan `applyReady()`
+      // (hanya menukar POINTER untuk pemuatan BERIKUTNYA). Penukaran yang sungguh menyela render sekarang (muat
+      // ulang nyata) lewat `reload-gate`/`ui.reload` di bawah, yang KEDUANYA sudah dijaga `isRouterApplying()`.
       isBusy: () => ipcHandle?.isInjecting() ?? false,
       fetchImpl: net.fetch as typeof fetch,
     });
@@ -460,7 +487,12 @@ function runApp(): void {
     }
 
     reloadGate = createReloadGate({
-      isInjecting: () => ipcHandle?.isInjecting() ?? false,
+      // Audit K13 (perbaikan final putaran whole-branch): GUARD -- `load()` memanggil `mainWindow.loadURL`, yang
+      // MENGGANTI halaman (menutup/membuang dialog "Terapkan konfigurasi router" bila sedang terbuka). Dipakai
+      // F5/Ctrl+R (`shouldBlockReloadKey`), deep-link `qc://`, `openCountryLock()` dari handoff, dan pemulihan
+      // cangkang basi -- SEMUANYA menyela render sekarang, bukan status tampilan saja.
+      isInjecting: () =>
+        (ipcHandle?.isInjecting() ?? false) || (ipcHandle?.isRouterApplying() ?? false),
       load: (url) => {
         if (mainWindow && !mainWindow.isDestroyed()) void mainWindow.loadURL(url);
       },
@@ -497,38 +529,230 @@ function runApp(): void {
         focusWindow();
         void dialog.showMessageBox({ type: 'warning', title: 'QC App', message, buttons: ['OK'] });
       },
+      // Audit K13 (perbaikan final putaran whole-branch): SENGAJA TANPA `isRouterApplying()` di sini -- menukar
+      // token login tak menyentuh REST router sama sekali (apply memakai kredensial yang sudah DICACHE di
+      // `lastRouterSync`, `ipc.ts`, bukan dibaca ulang dari bundel/sesi saat apply berjalan). Satu-satunya
+      // langkah lanjutan yang menyela render (`openCountryLock()` -> `gate.load()`) sudah dijaga `reload-gate`.
       isBusy: () => ipcHandle?.isInjecting() ?? false,
       onChange: (status) => emitAuth(status),
       openCountryLock: () => gate.load(`${APP_ORIGIN}/country-lock`),
     });
 
-    // Paket skrip aktif dibagi IPC, runner Multi, dan host Multi.
-    const packages = createPackageSession({
-      packageDir: () => settings.get().packageDir,
-      loadPackage: loadLocalPackage,
+    // Bundel Country Lock dari server (pengaturan, firmware, skrip): satu sesi aktif dibagi IPC, runner Multi, dan host Multi.
+    // Bundel `ready` hasil sinkron baru dipromosikan saat tak ada inject tunggal maupun Multi yang berjalan. Token bersama
+    // (`CATALOG_TOKEN`) hanya di proses utama; renderer hanya menerima `BundleStatus`/`BundleDto`.
+    const clStore = createBundleStore(join(userData, 'countrylock'));
+    const clBundles = createBundleSession({
+      store: clStore,
+      // Audit K13 (perbaikan final putaran whole-branch): GUARD -- "promosi bundel Country Lock" disebut
+      // eksplisit di keputusan K13 (spek §8) sebagai titik yang harus ikut tertahan: promosi menukar bundel
+      // `active` (host/username/password/routerDesired/NAT/network) yang `routerSyncOptions()` baca BERIKUTNYA,
+      // sehingga apply yang sedang berjalan dan percobaan apply/baca-diff SELANJUTNYA tak boleh menyilang bundel
+      // yang berbeda tanpa sepengetahuan operator.
+      isBusy: () =>
+        (ipcHandle?.isInjecting() ?? false) ||
+        multiHost.isRunning() ||
+        (ipcHandle?.isRouterApplying() ?? false),
+      // Promosi, pemulihan, dan temuan rusak diteruskan ke renderer lewat status sinkron.
+      onChange: (change) => clSync.sessionChanged(change),
+    });
+    // Begitu tak ada lagi inject/Multi, bundel `ready` yang tertahan langsung dipakai (dan diumumkan).
+    const promoteIdleBundle = (): void => {
+      try {
+        clBundles.refresh();
+      } catch {
+        // Galat tak terduga (galat berkas dilaporkan sesi lewat `onChange`): dicoba lagi pada pemakaian berikutnya.
+      }
+    };
+    // Unduhan bundel menahan inject mesin Multi dari status sinkron ini, tanpa bergantung pada renderer.
+    const holdMulti = forwardBundleHold({
+      setBundleHold: (reason) => multiHost.setBundleHold(reason),
+    });
+    // Layanan jaringan komputer (fase 3) dibuat setelah host Multi; sebelum itu pergantian bundel tak perlu diteruskan
+    // karena layanan membaca bundel aktif dari `expected()` dan memeriksa saat `start()`.
+    let network: NetworkService | null = null;
+    // Layanan router jump (fase 5a) dibuat sesudah layanan jaringan; pergantian bundel diteruskan juga ke sana.
+    let router: RouterService | null = null;
+    // Penampil web perangkat (ruang kerja): dibuat sesudah host Multi; pergantian bundel menutupnya.
+    let deviceWeb: DeviceWebHost | null = null;
+    let lastActiveBundle: number | null | undefined;
+    const clSync = createBundleSync({
+      serverUrl: () => settings.get().serverUrl,
+      token: CATALOG_TOKEN,
+      appVersion: app.getVersion(),
+      store: clStore,
+      fetchImpl: net.fetch as typeof fetch,
+      onStatus: (status) => {
+        holdMulti(status);
+        // Bundel aktif berganti: IP komputer dan router yang diharapkan ikut berganti.
+        if (status.activeNumber !== lastActiveBundle) {
+          lastActiveBundle = status.activeNumber;
+          network?.bundleChanged();
+          router?.bundleChanged();
+          deviceWeb?.closeFor('bundle');
+        }
+        if (mainWindow && !mainWindow.isDestroyed()) {
+          mainWindow.webContents.send(BUNDLE_CHANGE_EVENT, status);
+        }
+      },
     });
     const multiRunner = createInjectRunner({
-      ensurePackage: () => packages.ensure(),
+      ensureBundle: () => clBundles.ensure(),
       fetchHostKey,
       runInject: runInjectDetailed,
     });
+    // Kolam kredensial tambahan: SATU untuk mesin Multi dan jalur Tunggal (jembatan v17). `onChange` ke renderer hanya
+    // jumlah; `credentials.list`/`update` (Task 15) memuat sandi ASLI apa adanya (keputusan pemilik produk 2026-12-07).
+    // "Held" (Task 15) kini PER-ID (butir 71, lihat `credentials/pool.ts`): tanpa `busy` di sini — kolam menangkap
+    // sendiri id yang dipegang mesin Multi dari panggilan `store.count`/`store.prune`-nya, dan `ipc.ts` menandai id
+    // yang dicoba jalur Tunggal lewat `holdSingleAttempt`/`releaseSingleAttempt` (diteruskan ke `registerIpc` di
+    // bawah).
+    const credentialPool = createCredentialPool({
+      now: () => Date.now(),
+      onChange: (status) => {
+        if (mainWindow && !mainWindow.isDestroyed()) {
+          mainWindow.webContents.send(CREDENTIALS_CHANGE_EVENT, status);
+        }
+      },
+    });
     const multiHost = createMultiHost({
       ports: createMultiPorts({
-        packages,
+        ensureBundle: () => clBundles.ensure(),
         runner: multiRunner,
         events: multiEvents,
         logError: (scope, error) => console.error(`[${scope}]`, error),
+        credentialStore: credentialPool.store,
       }),
-      ensurePackage: () => packages.ensure(),
+      ensureBundle: () => clBundles.ensure(),
       emitChange: (snapshot) => {
         if (mainWindow && !mainWindow.isDestroyed()) {
           mainWindow.webContents.send(MULTI_CHANGE_EVENT, snapshot);
         }
+        // Multi mulai/berhenti: status "ditunda" router ikut dihitung ulang.
+        router?.injectionChanged();
+        // Penampil: IP perangkat yang dilihat berubah = ditutup; baris itu mulai/selesai inject = disembunyikan/ditampilkan.
+        deviceWeb?.checkIp((mac) => multiHost.webTarget(mac)?.ip ?? null);
+        deviceWeb?.refreshBlocked();
       },
       isSingleInjecting: () => ipcHandle?.isSingleInjecting() ?? false,
+      isParallelTipe: (itemId, batch) => isParallelTipe(catalogStore, itemId, batch),
+      excludeIp: () => clBundles.peek()?.settings.network.computerIp ?? '',
       openExternal: (url) => shell.openExternal(url),
       // Muat ulang halaman yang tertunda selama Multi sibuk dilepas saat Multi berhenti sibuk.
       onIdle: () => gate.notifyIdle(),
+      onStopped: () => {
+        promoteIdleBundle();
+        // Mode berganti: tampilan perangkat Multi (MAC dari batch itu) tak berlaku lagi. `onStopped` juga datang terlambat
+        // dari sesi inject yang baru tertutup; tampilan mode tunggal yang dibuka sesudah Multi berhenti tak ikut ditutup.
+        if (deviceWeb?.target()?.kind === 'multi') deviceWeb.closeFor('mode');
+      },
+      onStarted: () => deviceWeb?.closeFor('mode'),
+    });
+
+    // Jaringan komputer: angka yang diharapkan dari bundel aktif; keadaan penahannya diteruskan ke mesin Multi, dan gerbang
+    // `injectRun` membaca layanan yang sama (ipc.ts).
+    const networkService = createNetworkService({
+      readNetwork: () => readNetwork(),
+      applyIp,
+      ping: async (host) => (await pingOnce(host, 1000)).ok,
+      settings,
+      expected: () => {
+        const bundle = clBundles.peek()?.settings;
+        return bundle
+          ? {
+              computerIp: bundle.network.computerIp,
+              prefixLength: bundle.network.prefixLength,
+              routerIp: bundle.router.ip,
+            }
+          : null;
+      },
+      now: () => Date.now(),
+    });
+    network = networkService;
+    multiHost.setNetworkHold(networkService.heldReason());
+    networkService.onChange((status) => {
+      multiHost.setNetworkHold(status.held);
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send(NETWORK_CHANGE_EVENT, status);
+      }
+    });
+
+    // Router jump, hanya-baca (fase 5a): sandi router dibaca dari bundel aktif tiap pemeriksaan dan hanya masuk ke satu
+    // header `Authorization`; ke renderer hanya `RouterStatus` (tanpa sandi).
+    const routerService = createRouterService({
+      probe: probeRouter,
+      listen: listenMndp,
+      bundle: () => {
+        const loaded = clBundles.peek();
+        return loaded
+          ? {
+              routerIp: loaded.settings.router.ip,
+              username: loaded.settings.router.username,
+              password: loaded.settings.router.password,
+              routerHash: loaded.manifest.routerHash,
+              number: loaded.number,
+            }
+          : null;
+      },
+      networkReady: () => {
+        const s = networkService.status();
+        return s.verdict.kind === 'ok' || s.bypassed;
+      },
+      // Pemeriksaan router ditunda selama inject tunggal ATAU mode Multi berjalan (spek 5.2).
+      injecting: () => multiHost.isRunning() || (ipcHandle?.isSingleInjecting() ?? false),
+      windowVisible: () =>
+        mainWindow !== null &&
+        !mainWindow.isDestroyed() &&
+        mainWindow.isVisible() &&
+        !mainWindow.isMinimized(),
+      now: () => Date.now(),
+    });
+    router = routerService;
+    routerService.onChange((status) => {
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send(ROUTER_CHANGE_EVENT, status);
+      }
+    });
+    // Hanya perubahan verdict jaringan (atau pintasannya) yang membatalkan pemeriksaan router yang berjalan.
+    let lastNetworkKey = networkInputKey(networkService.status());
+    networkService.onChange((status) => {
+      const key = networkInputKey(status);
+      if (key === lastNetworkKey) return;
+      lastNetworkKey = key;
+      routerService.networkChanged();
+    });
+
+    // Penampil halaman web perangkat di dalam jendela utama. URL SELALU dari sini (bundel aktif atau snapshot Multi) lewat
+    // `resolveDeviceTarget`; renderer hanya menyebut sasaran dan kotak letak. Tampilannya tanpa preload di partisi sendiri.
+    deviceWeb = createDeviceWebHost({
+      createView: (host) => {
+        if (!mainWindow || mainWindow.isDestroyed()) throw new Error('Jendela belum siap');
+        return createElectronDeviceView(mainWindow, host);
+      },
+      resolve: (target) =>
+        resolveDeviceTarget({
+          target,
+          profiles: clBundles.peek()?.settings.profiles ?? null,
+          multiDevice: (mac) => multiHost.webTarget(mac),
+        }),
+      zoomFactor: () => mainWindow?.webContents.getZoomFactor() ?? 1,
+      contentSize: () => {
+        const [width, height] = mainWindow?.getContentSize() ?? [0, 0];
+        return { width: width ?? 0, height: height ?? 0 };
+      },
+      focusMain: () => {
+        if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.focus();
+      },
+      emit: (status) => {
+        if (mainWindow && !mainWindow.isDestroyed()) {
+          mainWindow.webContents.send(DEVICE_WEB_CHANGE_EVENT, status);
+        }
+      },
+      // Tak dibuka selama inject tunggal berjalan, atau baris Multi itu sedang inject.
+      blocked: (target) =>
+        target.kind === 'single'
+          ? (ipcHandle?.isSingleInjecting() ?? false)
+          : multiHost.isDeviceInjecting(target.mac),
     });
 
     // Pengendali pembaruan (diisi `startAppUpdate`, sesudah registerIpc): kanal `app.update` memakainya; null = tak aktif
@@ -536,16 +760,35 @@ function runApp(): void {
     let appUpdater: AppUpdater | null = null;
     ipcHandle = registerIpc({
       ipcMain,
-      settings,
-      loadPackage: loadLocalPackage,
-      packages,
+      bundles: clBundles,
+      bundleSync: clSync,
       multi: multiHost,
-      chooseDirectory: async () => {
-        const options = { properties: ['openDirectory' as const] };
-        const result = mainWindow
-          ? await dialog.showOpenDialog(mainWindow, options)
-          : await dialog.showOpenDialog(options);
-        return result.canceled ? null : (result.filePaths[0] ?? null);
+      credentials: {
+        add: (cred) => multiHost.addCredential(cred),
+        count: () => credentialPool.count(),
+        candidates: (base) => credentialPool.candidates(base),
+        touch: (id) => credentialPool.touch(id),
+        list: async () => credentialPool.list(),
+        update: async (id, cred) => credentialPool.update(id, cred),
+        remove: async (id) => credentialPool.remove(id),
+        holdSingleAttempt: (id) => credentialPool.holdSingleAttempt(id),
+        releaseSingleAttempt: () => credentialPool.releaseSingleAttempt(),
+      },
+      network: networkService,
+      router: routerService,
+      deviceWeb,
+      // Terapkan selisih router jump, langkah 3 (jembatan v18): I/O nyata (REST, cadangan berkas) disuntik sama
+      // seperti `fetchHostKey`/`runInject` di bawah; `ipc.ts` sendiri sengaja bebas Electron.
+      routerSync: {
+        readAndDiff,
+        applyPlan,
+        writeBackup: writeRouterBackup,
+        userDataDir: userData,
+        emitProgress: (done, remaining) => {
+          if (mainWindow && !mainWindow.isDestroyed()) {
+            mainWindow.webContents.send(ROUTER_SYNC_PROGRESS_EVENT, { done, remaining });
+          }
+        },
       },
       ping: pingOnce,
       readDeviceInfo,
@@ -559,6 +802,9 @@ function runApp(): void {
         if (mainWindow && !mainWindow.isDestroyed()) {
           mainWindow.webContents.send(INJECT_PROGRESS_EVENT, event);
         }
+        router?.injectionChanged();
+        // Inject tunggal berjalan: penampil perangkat itu disembunyikan proses utama sendiri (tak hanya oleh renderer).
+        deviceWeb?.refreshBlocked();
       },
       catalog: {
         snapshot: () => {
@@ -570,8 +816,10 @@ function runApp(): void {
       },
       ui: {
         reload: async () => {
-          // Tidak berbuat apa-apa saat inject berjalan: memuat ulang akan memutus tampilan sesi.
-          if (ipcHandle?.isInjecting()) return;
+          // Tidak berbuat apa-apa saat inject ATAU apply router (K13, perbaikan final putaran whole-branch, nama
+          // eksplisit "ui.reload" pada keputusan): memuat ulang akan memutus tampilan sesi (dan membuang dialog
+          // "Terapkan konfigurasi router" bila sedang terbuka) persis seperti saat inject berjalan.
+          if (ipcHandle?.isInjecting() || ipcHandle?.isRouterApplying()) return;
           bundles.applyReady();
           mainWindow?.webContents.reloadIgnoringCache();
         },
@@ -591,7 +839,29 @@ function runApp(): void {
           await shell.openExternal(url);
         },
       },
-      onInjectIdle: () => gate.notifyIdle(),
+      // Inject tunggal baru ditandai berjalan (sebelum bundel/host key diproses dan sebelum progres pertama): penampil
+      // perangkat itu langsung disembunyikan.
+      onInjectStart: () => {
+        router?.injectionChanged();
+        deviceWeb?.refreshBlocked();
+      },
+      onInjectIdle: () => {
+        router?.injectionChanged();
+        deviceWeb?.refreshBlocked();
+        promoteIdleBundle();
+        gate.notifyIdle();
+      },
+      // Perbaikan final putaran whole-branch: `routerSyncBackupAndApply` selesai (sukses/gagal/melempar) juga
+      // melepas hal-hal yang DIGERBANGI `isRouterApplying()` di tempat lain pada berkas ini -- deep-link
+      // `qc://`/handoff yang tiba SELAMA apply berjalan ditahan `reload-gate` (K13) dan HANYA `gate.notifyIdle()`
+      // yang melepasnya, dan promosi bundel yang ditahan `createBundleSession.isBusy` dilepas `promoteIdleBundle()`.
+      // SENGAJA TANPA panggilan `router?.injectionChanged` ATAU penampil-web-perangkat (beda dari `onInjectIdle`
+      // di atas): keduanya hanya bereaksi pada status inject/Multi (spek 5.2), yang TIDAK ikut `isRouterApplying`
+      // -- memanggilnya di sini murni tak berbuat apa-apa.
+      onRouterApplyIdle: () => {
+        promoteIdleBundle();
+        gate.notifyIdle();
+      },
       isTrustedSender: (event) => isAppUrl(event.senderFrame?.url ?? ''),
     });
 
@@ -601,8 +871,16 @@ function runApp(): void {
       blockReload: () => gate.isReloadBlocked(),
     });
     mainWindow.on('closed', () => {
+      deviceWeb?.closeFor('quit');
       mainWindow = null;
     });
+    // Penampil ikut ditutup saat halaman utama dinavigasi (muat ulang, ganti rute lewat muat penuh) atau prosesnya mati;
+    // navigasi di dalam dokumen (router klien) tidak menutupnya.
+    mainWindow.webContents.on('did-start-navigation', (details) => {
+      if (details.isMainFrame && !details.isSameDocument) deviceWeb?.closeFor('navigation');
+    });
+    mainWindow.webContents.on('render-process-gone', () => deviceWeb?.closeFor('crash'));
+    mainWindow.webContents.on('destroyed', () => deviceWeb?.closeFor('quit'));
 
     // Notifikasi latar (Web Push tidak tersedia di Electron; keputusan pemilik 2026-11-16): selama masuk, aliran
     // SSE dari server menjadi notifikasi OS dan menutup jendela hanya menyembunyikannya ke tray.
@@ -709,6 +987,9 @@ function runApp(): void {
       quitting = true;
     });
     app.on('will-quit', () => {
+      deviceWeb?.closeFor('quit');
+      networkService.stop();
+      routerService.stop();
       stream.stop();
       tray.destroy();
       flow.dispose();
@@ -719,6 +1000,10 @@ function runApp(): void {
       multiEvents.close();
     });
     syncBackground();
+    // Pemeriksaan jaringan komputer dimulai di urutan start-up, setelah semuanya terpasang (jembatan, jendela, bundel);
+    // bukan di `emitAuth`, yang jalan tiap status login berubah.
+    networkService.start();
+    routerService.start();
 
     // Pemulihan UI: muat berhasil mereset hitungan; dua kegagalan berturut-turut kembali ke bundel
     // sebelumnya lalu ke UI dasar (dan memuat ulang).
@@ -785,6 +1070,19 @@ function runApp(): void {
     runCatalog(0);
     mainWindow.on('focus', () => runCatalog(10 * 60 * 1000));
     setInterval(() => runCatalog(0), 60 * 60 * 1000).unref();
+    // Sinkron bundel Country Lock dengan pola yang sama (saat dibuka, fokus dengan jarak >= 10 menit, tiap jam). "Halaman
+    // dibuka" ditangani renderer lewat `bundle.sync()` tanpa `force`, sehingga jarak minimum 30 dtk mesin sinkron berlaku;
+    // hanya tombol manual yang memakai `force`. `refresh` tak pernah melempar; tanpa token (build tanpa katalog) tak
+    // menyentuh jaringan.
+    let lastBundleSync = 0;
+    const runBundleSync = (minGapMs: number): void => {
+      if (Date.now() - lastBundleSync < minGapMs) return;
+      lastBundleSync = Date.now();
+      void clSync.refresh();
+    };
+    runBundleSync(0);
+    mainWindow.on('focus', () => runBundleSync(10 * 60 * 1000));
+    setInterval(() => runBundleSync(0), 60 * 60 * 1000).unref();
     // Pembaruan otomatis aplikasi (spek desktop 5.5, rencana bagian 4): hanya aplikasi terkemas (bukan smoke) dengan kunci
     // rilis tertanam dan alamat server sah. Alamat server yang diubah pengguna berlaku setelah aplikasi dimulai ulang.
     const updateServerUrl = settings.get().serverUrl;
@@ -807,7 +1105,16 @@ function runApp(): void {
         arch: process.arch === 'arm64' ? 'arm64' : 'x64',
         fetchImpl: net.fetch as typeof fetch,
         dialog: { showMessageBox: (options) => dialog.showMessageBox(options) },
-        isBusy: () => ipcHandle?.isInjecting() ?? false,
+        // Audit K13 (perbaikan final putaran whole-branch, nama eksplisit "restart auto-updater" pada
+        // keputusan): GUARD -- tanpa ini auto-updater dapat memicu restart aplikasi SENDIRI (tanpa operator
+        // memilih) di tengah `backupAndApply` menulis ke router nyata. `busyMessage` membedakan tekstual sebab
+        // apply dari sebab inject biasa supaya operator tak salah paham.
+        isBusy: () =>
+          (ipcHandle?.isInjecting() ?? false) || (ipcHandle?.isRouterApplying() ?? false),
+        busyMessage: () =>
+          ipcHandle?.isRouterApplying()
+            ? 'Penerapan konfigurasi router sedang berjalan, tunggu selesai dulu'
+            : 'Inject sedang berjalan, tunggu selesai dulu',
         log: (message) => console.log(`[pembaruan] ${message}`),
       })
         .then((controller) => {

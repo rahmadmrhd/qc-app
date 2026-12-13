@@ -33,6 +33,8 @@ export interface StartAppUpdateDeps {
   fetchImpl: typeof fetch;
   dialog: AppUpdaterDeps['dialog'];
   isBusy: () => boolean;
+  /** Diteruskan apa adanya ke `AppUpdaterDeps.busyMessage` (K13, perbaikan final putaran whole-branch). */
+  busyMessage?: () => string;
   log: (message: string) => void;
 }
 
@@ -64,6 +66,7 @@ export async function startAppUpdate(deps: StartAppUpdateDeps): Promise<AppUpdat
     updater,
     dialog: deps.dialog,
     isBusy: deps.isBusy,
+    busyMessage: deps.busyMessage,
     log: deps.log,
     setTimer: (fn, ms) => {
       const handle = setTimeout(fn, ms);

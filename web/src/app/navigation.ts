@@ -17,6 +17,7 @@ import {
   FileText,
   History,
   House,
+  IdCard,
   Images,
   LayoutDashboard,
   Link2,
@@ -146,14 +147,6 @@ export const NAV_GROUPS: NavGroup[] = [
         ],
       },
       {
-        label: 'Country Lock',
-        to: '/country-lock',
-        icon: Lock,
-        permission: { module: 'countrylock', level: 'view' },
-        opensDesktopApp: true,
-        hideOnPhone: true,
-      },
-      {
         id: 'serial',
         label: 'Serial Number',
         icon: ListChecks,
@@ -195,6 +188,14 @@ export const NAV_GROUPS: NavGroup[] = [
             visible: canManageSerialSettings,
           },
         ],
+      },
+      {
+        label: 'Country Lock',
+        to: '/country-lock',
+        icon: Lock,
+        permission: { module: 'countrylock', level: 'view' },
+        opensDesktopApp: true,
+        hideOnPhone: true,
       },
     ],
   },
@@ -319,6 +320,49 @@ export const NAV_GROUPS: NavGroup[] = [
     ],
   },
   {
+    // Section tersendiri: admin bundel Country Lock (menyunting draf, menerbitkan bundel), `countrylock: edit`. Butir
+    // pembuka Country Lock (`countrylock: view`) ada di section Operasional.
+    label: 'Country Lock',
+    items: [
+      {
+        label: 'Profil',
+        to: '/countrylock/profiles',
+        icon: IdCard,
+        permission: { module: 'countrylock', level: 'edit' },
+      },
+      {
+        label: 'Berkas',
+        to: '/countrylock/files',
+        icon: FileCode,
+        permission: { module: 'countrylock', level: 'edit' },
+      },
+      {
+        label: 'Pengaturan',
+        to: '/countrylock/settings',
+        icon: Router,
+        permission: { module: 'countrylock', level: 'edit' },
+      },
+      {
+        label: 'Firmware',
+        to: '/countrylock/firmware',
+        icon: Cpu,
+        permission: { module: 'countrylock', level: 'edit' },
+      },
+      {
+        label: 'Bundel',
+        to: '/countrylock/bundles',
+        icon: Archive,
+        permission: { module: 'countrylock', level: 'edit' },
+      },
+      {
+        label: 'Impor',
+        to: '/countrylock/import',
+        icon: Upload,
+        permission: { module: 'countrylock', level: 'edit' },
+      },
+    ],
+  },
+  {
     label: 'Pengaturan',
     items: [
       {
@@ -368,38 +412,6 @@ export const NAV_GROUPS: NavGroup[] = [
             to: '/access/audit',
             icon: History,
             permission: { module: 'access', level: 'view' },
-          },
-          // Admin bundel Country Lock (menyunting draf, menerbitkan bundel): `countrylock: edit`; `view` hanya memakai
-          // aplikasi desktop.
-          {
-            label: 'Berkas Country Lock',
-            to: '/countrylock/files',
-            icon: FileCode,
-            permission: { module: 'countrylock', level: 'edit' },
-          },
-          {
-            label: 'Pengaturan Router',
-            to: '/countrylock/settings',
-            icon: Router,
-            permission: { module: 'countrylock', level: 'edit' },
-          },
-          {
-            label: 'Firmware',
-            to: '/countrylock/firmware',
-            icon: Cpu,
-            permission: { module: 'countrylock', level: 'edit' },
-          },
-          {
-            label: 'Bundel',
-            to: '/countrylock/bundles',
-            icon: Archive,
-            permission: { module: 'countrylock', level: 'edit' },
-          },
-          {
-            label: 'Impor',
-            to: '/countrylock/import',
-            icon: Upload,
-            permission: { module: 'countrylock', level: 'edit' },
           },
         ],
       },

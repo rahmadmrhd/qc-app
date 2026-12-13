@@ -4,7 +4,11 @@ import userEvent from '@testing-library/user-event';
 import { beforeAll, beforeEach, expect, test, vi } from 'vitest';
 import type { GuideEntry } from '@/modules/guide/lib/types';
 
-const state = vi.hoisted(() => ({ pathname: '/', mark: vi.fn() }));
+const state = vi.hoisted(() => ({
+  pathname: '/',
+  mark: vi.fn(),
+  matches: [] as { staticData?: { bleed?: boolean } }[],
+}));
 const stubs = vi.hoisted(() => ({
   make: (name: string) => () => <div data-testid={name} />,
 }));
@@ -32,7 +36,7 @@ vi.mock('@tanstack/react-router', async () => {
   }
   return {
     Outlet,
-    useMatches: () => [],
+    useMatches: () => state.matches,
     useNavigate: () => vi.fn(),
     useRouterState: ({ select }: { select: (s: { location: { pathname: string } }) => unknown }) =>
       select({ location: { pathname: state.pathname } }),
@@ -98,6 +102,7 @@ beforeAll(async () => {
 beforeEach(() => {
   localStorage.clear();
   state.pathname = '/';
+  state.matches = [];
   state.mark.mockReset().mockResolvedValue(undefined);
   // SidebarProvider (useIsMobile) membutuhkan matchMedia yang tidak ada di jsdom.
   window.matchMedia = vi.fn(() => ({
@@ -165,6 +170,28 @@ test('isi halaman dibungkus PageContainer selebar <main> (batas lebar ada di Pag
   expect(container.className).toContain('w-full');
   expect(container.className).not.toContain('mx-auto');
   expect(container.className).not.toMatch(/max-w-/);
+});
+
+test('header memuat titik sisip slot setelah breadcrumb', () => {
+  const { container } = render(<AppShell />);
+  const slot = container.querySelector('header [data-slot="header-slot"]') as HTMLElement;
+  expect(slot).not.toBeNull();
+  const crumb = screen.getByTestId('breadcrumb');
+  expect(crumb.compareDocumentPosition(slot) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+});
+
+test('rute bleed: <main> tanpa padding dan --main-pad 0; tanpa bleed tetap berpadding', () => {
+  const { unmount } = render(<AppShell />);
+  const normal = screen.getAllByRole('main').at(-1) as HTMLElement;
+  expect(normal.className).toContain('p-[var(--main-pad)]');
+  expect(normal.className).not.toContain('p-0');
+  unmount();
+  state.matches = [{ staticData: { bleed: true } }];
+  render(<AppShell />);
+  const bleed = screen.getAllByRole('main').at(-1) as HTMLElement;
+  expect(bleed).toHaveClass('p-0');
+  expect(bleed.className).toContain('[--main-pad:0px]');
+  expect(bleed.className).not.toContain('p-[var(--main-pad)]');
 });
 
 test('butir 41: di ponsel judul ada di header di sebelah tombol menu, tanpa baris breadcrumb dan tanpa tombol tema', () => {

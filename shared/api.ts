@@ -845,6 +845,12 @@ export const API_ROUTES: { [M in ApiId]: ApiRouteDef } = {
   'dashboardReports.remove': { verb: 'DELETE', path: '/dashboard-reports/{id}' },
   'dashboardReports.sendTest': { verb: 'POST', path: '/dashboard-reports/{id}/send-test' },
   'dashboardReports.preview': { verb: 'GET', path: '/dashboard-reports/{id}/preview' },
+  'clOps.preview': { verb: 'POST', path: '/countrylock/operations/preview' },
+  'clOps.apply': { verb: 'POST', path: '/countrylock/operations' },
+  'clOps.previewBatch': { verb: 'POST', path: '/countrylock/operations/batch/preview' },
+  'clOps.applyBatch': { verb: 'POST', path: '/countrylock/operations/batch' },
+  'clFolders.list': { verb: 'GET', path: '/countrylock/folders' },
+  'clFolders.create': { verb: 'POST', path: '/countrylock/folders', status: 201 },
   'clFiles.list': { verb: 'GET', path: '/countrylock/files' },
   'clFiles.save': {
     verb: 'PUT',
@@ -866,7 +872,12 @@ export const API_ROUTES: { [M in ApiId]: ApiRouteDef } = {
   'clFirmwares.options': {
     verb: 'GET',
     path: '/countrylock/firmware-options',
-    query: { brand: 'string' },
+    query: { brand: 'string', brandId: 'string' },
+  },
+  'clBrands.options': {
+    verb: 'GET',
+    path: '/countrylock/brand-options',
+    query: { query: 'string', ids: 'list', cursor: 'string', limit: 'number' },
   },
   'clFirmwares.save': {
     verb: 'PUT',

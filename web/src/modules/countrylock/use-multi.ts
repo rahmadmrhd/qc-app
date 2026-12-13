@@ -1,7 +1,8 @@
 // Hook renderer mode Multi-Device (spek 2026-11-19 §3, §4, §5): mesinnya hidup di proses utama, jadi hook ini hanya
 // berlangganan snapshot, mengirim perintah, mendorong keadaan draft (alasan blokir + serial terdaftar) ke mesin, dan
 // MENJADI SATU-SATUNYA yang mencatat peristiwa `injected` Multi ke draft lewat `useDraftRows.addInjected`.
-// Sandi tidak pernah lewat sini: snapshot tak memuatnya dan kredensial dasar dibaca proses utama dari paket skrip.
+// Sandi tidak pernah lewat sini: snapshot tak memuatnya dan kredensial dasar dibaca proses utama dari profil Merk di
+// bundel aktif.
 
 import { DRAFT_MAX_ROWS, MULTI_ACK_MAX, MULTI_BRIDGE_VERSION } from '@countrylock/bridge-channels';
 import type {
@@ -14,7 +15,7 @@ import type {
 import { normalizeSerial } from '@shared/serials';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { safeLine } from './lib/safe-text';
-import { blockerOf } from './use-country-lock';
+import { draftBlockerOf } from './use-country-lock';
 import type { DraftRows } from './use-draft-rows';
 
 export interface MultiActions {
@@ -27,7 +28,6 @@ export interface MultiActions {
   stopQueue(): void;
   cancelAll(): void;
   addCredential(cred: MultiCredentialDto): void;
-  prepareBridge(): Promise<void>;
   openWeb(mac: string): void;
 }
 
@@ -113,7 +113,7 @@ export function useMulti(bridge: QcBridge, draft: DraftRows): UseMulti {
   }, [bridge, supported]);
 
   // --- Dorong keadaan draft ke mesin (alasan blokir lebih dulu, lalu serial terdaftar) -------
-  const blocker = blockerOf(draft);
+  const blocker = draftBlockerOf(draft);
   const blockReason = blocker === null ? null : safeLine(blocker, []).slice(0, BLOCK_REASON_MAX);
   const registeredKey = useMemo(() => {
     const serials: string[] = [];
@@ -278,17 +278,6 @@ export function useMulti(bridge: QcBridge, draft: DraftRows): UseMulti {
       cancelAll: () => fire(() => bridge.multi.cancelAll()),
       addCredential: (cred) => fire(() => bridge.multi.addCredential(cred)),
       openWeb: (mac) => fire(() => bridge.multi.openWeb(mac)),
-      prepareBridge: async () => {
-        if (!supported) return;
-        try {
-          const result = await bridge.multi.prepareBridge();
-          if (!aliveRef.current) return;
-          // Keberhasilan dilaporkan mesin lewat `snapshot.message`; hanya kegagalan yang menjadi galat di sini.
-          setError(result.ok ? null : safeLine(result.message, []));
-        } catch (cause) {
-          if (aliveRef.current) setError(errorText(cause));
-        }
-      },
     };
   }, [bridge, supported, run]);
 

@@ -8,7 +8,7 @@ import { createFakeBridge } from '../fake-bridge';
 import { CountryLockPage } from './country-lock-page';
 
 // Tipe katalog -> form inject (spek desktop §6.6, keputusan pemilik 2026-11-18; alur aplikasi lama: Merk -> Tipe ->
-// Firmware): Tipe dipilih di dropdown form; Tipe dengan firmware yang ada di paket mengisi dan mengunci Firmware,
+// Firmware): Tipe dipilih di dropdown form; Tipe dengan firmware yang ada di bundel mengisi dan mengunci Firmware,
 // yang tidak, menampilkan alasannya dan Firmware dipilih manual. Tipe, BU, dan lokasi dicatat di baris draft Catat Serial Number.
 
 beforeEach(() => {
@@ -101,6 +101,15 @@ async function pickLocation(name = 'QC-A - QC A') {
   await pickLink(screen, 'Lokasi', name);
 }
 
+/**
+ * Ringkasan draft kini isi tab "Draft Serial" panel bawah ruang kerja (Task 9, `BottomPanel`/`DraftTable`) dan
+ * `hidden` secara bawaan: harus dibuka dulu sebelum tabelnya dapat dicari lewat `getByRole`. Nama aksesibel tab
+ * memuat hitungan TANPA spasi (mis. "Draft Serial1"), jadi dicocokkan lewat awalan.
+ */
+async function openDraftTab() {
+  await userEvent.click(await screen.findByRole('tab', { name: /^Draft Serial/ }));
+}
+
 describe('Tipe katalog -> form inject', () => {
   test('dropdown Tipe hanya berisi Tipe milik merk terpilih (urut nama)', async () => {
     setup();
@@ -132,7 +141,7 @@ describe('Tipe katalog -> form inject', () => {
     expect(screen.getByRole('combobox', { name: 'Firmware' })).toBeEnabled();
   });
 
-  test('firmware kosong atau tak ada di paket: alasan tampil dan Firmware dipilih manual', async () => {
+  test('firmware kosong atau tak ada di bundel: alasan tampil dan Firmware dipilih manual', async () => {
     setup();
     await pickBrand();
     await pickTipe('Tanpa Firmware');
@@ -142,7 +151,7 @@ describe('Tipe katalog -> form inject', () => {
     expect(screen.getByRole('combobox', { name: 'Firmware' })).toHaveValue('WA 7.x');
 
     await pickTipe('Firmware Asing');
-    expect(await screen.findByText('Firmware "ARM" tidak ada di paket skrip.')).toBeInTheDocument();
+    expect(await screen.findByText('Firmware ini belum ada di bundel aktif.')).toBeInTheDocument();
     // Firmware dikosongkan saat Tipe berganti (aplikasi lama) dan tetap bebas dipilih.
     expect(screen.getByRole('combobox', { name: 'Firmware' })).toHaveValue('');
     expect(screen.getByRole('combobox', { name: 'Firmware' })).toBeEnabled();
@@ -178,6 +187,7 @@ describe('Tipe katalog -> form inject', () => {
       clientId: expect.stringMatching(/^[A-Za-z0-9-]{8,100}$/),
     });
     // Kolom Tipe di ringkasan draft memuat nama itu (bukan "-").
+    await openDraftTab();
     const table = await screen.findByRole('table');
     expect(within(table).getByText('RB-750')).toBeInTheDocument();
   });
@@ -270,6 +280,7 @@ describe('BU dan Lokasi -> form inject', () => {
       locationId: 'loc-b',
       locationLabel: 'WH-B - Gudang B',
     });
+    await openDraftTab();
     const table = await screen.findByRole('table');
     expect(within(table).getByText('DEF - BU Bawaan')).toBeInTheDocument();
     expect(within(table).getByText('WH-B - Gudang B')).toBeInTheDocument();
@@ -279,7 +290,7 @@ describe('BU dan Lokasi -> form inject', () => {
     setup();
     await pickBrand('Ubiquiti');
     await pickTipe('AF-5XHD');
-    // Firmware 'af5xhd' tak ada di paket palsu: dipilih manual. Tipe berBU dua tidak mengisi BU sendiri.
+    // Firmware 'af5xhd' tak ada di bundel palsu: dipilih manual. Tipe berBU dua tidak mengisi BU sendiri.
     await pickSelect(screen, 'Firmware', 'XW');
     await waitFor(() =>
       expect(screen.getByText(/Wajib diisi sebelum inject: Business Unit, Lokasi\./)).toBeVisible(),

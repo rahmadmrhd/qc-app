@@ -1,6 +1,7 @@
 // Dimuat lewat `bun test --preload` (lihat scripts/test.ts): menyiapkan templat skema dan membersihkan skema
-// tes yatim sebelum tes pertama, lalu menghapus skema tes proses ini setelah seluruh berkas di proses itu selesai. Tanpa tunnel, gagal cepat
-// dengan pesan yang menyebut `bun run db:tunnel`.
+// tes yatim sebelum tes pertama, lalu menghapus skema tes proses ini setelah seluruh berkas di proses itu selesai. Tanpa MariaDB
+// yang terjangkau, gagal cepat dengan pesan petunjuk: `bun run qc doctor` (memeriksa konfigurasi dan koneksi), `bun run qc db:up`
+// (DB lokal lewat Docker), `bun run qc db:provision` (MariaDB sendiri tanpa Docker), dan `bun run db:tunnel` (khusus pemilik).
 import { afterAll, setDefaultTimeout } from 'bun:test';
 import { createDb, toDbError } from '@server/core/db';
 import { testDbUrl } from './db-env';
@@ -25,7 +26,7 @@ afterAll(async () => {
   await dropTestSchemas();
 });
 
-// Tes memanggil MariaDB lewat jaringan (terowongan SSH saat dev): beberapa tes berantai banyak round trip dan
-// melewati batas bawaan 5 dtk bila latensi sedang tinggi. Batas lebih longgar menghindari kegagalan acak
+// Tes memanggil MariaDB sungguhan (lokal, CI, atau lewat terowongan SSH pemilik): beberapa tes berantai banyak round trip
+// dan melewati batas bawaan 5 dtk, terutama bila latensi sedang tinggi. Batas lebih longgar menghindari kegagalan acak
 // (tes yang timeout juga membocorkan pekerjaan async ke tes berikutnya).
 setDefaultTimeout(30_000);

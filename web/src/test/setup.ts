@@ -1,8 +1,22 @@
 import '@testing-library/jest-dom/vitest';
-import { cleanup } from '@testing-library/react';
-import { afterEach } from 'vitest';
+import { cleanup, configure } from '@testing-library/react';
+import { afterEach, beforeEach } from 'vitest';
 import { resetUiUpdateStore } from '@/app/ui-update-store';
 import { resetCameraBlocked } from '@/components/camera/camera-session';
+
+// Batas bawaan `findBy*`/`waitFor` hanya 1 dtk. Saat berkas tes berjalan paralel, render pertama (router + query)
+// dapat memakan > 2 dtk sehingga tes gagal acak "Unable to find ..."; batas per tes tetap `testTimeout`.
+configure({ asyncUtilTimeout: 5000 });
+
+// `sonner` menyuntikkan stylesheet-nya ke <head> saat diimpor. Tes tidak memuat CSS aplikasi, tetapi jsdom tetap
+// mencocokkan tiap aturan di setiap `getComputedStyle` (dipakai `getByRole` dan `userEvent.click`), sehingga tes
+// interaksi panjang jadi 2-3x lebih lambat dan melewati `testTimeout` saat mesin sibuk.
+beforeEach(() => {
+  if (typeof document === 'undefined') return;
+  for (const style of document.head.querySelectorAll('style')) {
+    if (style.textContent?.includes('data-sonner-toaster')) style.remove();
+  }
+});
 
 afterEach(() => {
   cleanup();

@@ -15,6 +15,14 @@ vi.mock('@/modules/files/file-source', () => ({
 vi.mock('@/modules/files/queries', () => ({
   useFileUrl: () => ({ url: 'data:image/png;base64,AAA', isLoading: false, isError: false }),
 }));
+// Pilihan firmware per id Merk (daftar dinamis server, `clFirmwares.options`); form hanya membaca lewat hook.
+const firmwareByBrand = vi.hoisted(
+  () => ({ current: {} }) as { current: Record<string, { code: string; label: string }[]> },
+);
+vi.mock('../queries', async () => ({
+  ...(await vi.importActual<object>('../queries')),
+  useFirmwareOptions: (brandId: string) => firmwareByBrand.current[brandId] ?? [],
+}));
 
 import { linkOptionNames, pickSelect } from '@/test/link-field';
 import { toItemFormDefaults } from '../schemas';
@@ -94,13 +102,13 @@ const STICKER_TYPES: StickerTypeDto[] = [
 // bu-x tidak boleh diisi user ini; bu-old nonaktif jadi tak pernah ditawarkan.
 const editableBusinessUnitIds = ['bu-a', 'bu-b', 'bu-old'];
 
-/** Pilihan firmware dari server (`clFirmwares.options`), seperti hasil seed awal. */
-const firmwareOptions = {
-  mikrotik: [
+/** Pilihan firmware dari server per id Merk: b1 = Ubiquiti, b3 = Mikrotik. */
+const FIRMWARE_BY_BRAND = {
+  b3: [
     { code: 'AC', label: 'AC' },
     { code: '5Ghz', label: '5GHz' },
   ],
-  ubiquiti: [
+  b1: [
     { code: 'WA', label: 'WA Firmware' },
     { code: 'af5xhd', label: 'AF-5XHD' },
   ],
@@ -111,7 +119,6 @@ function renderForm(props: Partial<ItemFormProps> = {}) {
   render(
     <Harness
       brands={brands}
-      firmwareOptions={firmwareOptions}
       businessUnits={businessUnits}
       editableBusinessUnitIds={editableBusinessUnitIds}
       defaultValues={toItemFormDefaults()}
@@ -138,6 +145,7 @@ async function pickBusinessUnit(name: string) {
 }
 
 beforeEach(() => {
+  firmwareByBrand.current = FIRMWARE_BY_BRAND;
   galleryUploadMock.mockReset();
 });
 
@@ -171,6 +179,7 @@ test('mengirim brandId, businessUnitIds, dan nilai lengkap lainnya', async () =>
       model: 'ES 24 250W',
       isCountryLock: true,
       firmware: '',
+      parallelInject: false,
       proofRequired: false,
       proofMin: 1,
       boxSize: 0,
@@ -660,7 +669,36 @@ test('firmware: kolom hanya muncul saat Country lock dicentang; pilihan menurut 
   );
 });
 
-test('firmware dikosongkan saat Country lock dimatikan atau merk diganti ke merk yang kodenya tak berlaku', async () => {
+test('boleh inject paralel: centang hanya muncul saat Country lock; ikut terkirim; mati dan hilang saat Country lock dilepas', async () => {
+  const { onSubmit } = renderForm();
+  expect(screen.queryByRole('checkbox', { name: 'Boleh inject paralel' })).not.toBeInTheDocument();
+  await pickBrand('Ubiquiti');
+  await userEvent.type(screen.getByLabelText('Tipe'), 'AF-5XHD');
+  await userEvent.click(screen.getByRole('checkbox', { name: 'Country lock (wajib)' }));
+  const parallel = screen.getByRole('checkbox', { name: 'Boleh inject paralel' });
+  expect(parallel).not.toBeChecked();
+  await userEvent.click(parallel);
+  await userEvent.click(screen.getByRole('button', { name: 'Simpan' }));
+  await waitFor(() =>
+    expect(onSubmit).toHaveBeenCalledWith(
+      expect.objectContaining({ isCountryLock: true, parallelInject: true }),
+    ),
+  );
+  // Lepas Country lock: centang hilang dan nilainya direset ke mati.
+  await userEvent.click(screen.getByRole('checkbox', { name: 'Country lock (wajib)' }));
+  expect(screen.queryByRole('checkbox', { name: 'Boleh inject paralel' })).not.toBeInTheDocument();
+  await userEvent.click(screen.getByRole('button', { name: 'Simpan' }));
+  await waitFor(() =>
+    expect(onSubmit).toHaveBeenLastCalledWith(
+      expect.objectContaining({ isCountryLock: false, parallelInject: false }),
+    ),
+  );
+  // Dicentang lagi: tidak kembali otomatis menyala.
+  await userEvent.click(screen.getByRole('checkbox', { name: 'Country lock (wajib)' }));
+  expect(screen.getByRole('checkbox', { name: 'Boleh inject paralel' })).not.toBeChecked();
+});
+
+test('firmware dikosongkan saat Country lock dimatikan atau Merk diganti (kode firmware milik satu Merk)', async () => {
   const { onSubmit } = renderForm();
   await pickBrand('Ubiquiti');
   await userEvent.type(screen.getByLabelText('Tipe'), 'AF-5XHD');
@@ -697,7 +735,8 @@ test('ganti merk tanpa memilih firmware lagi: kode lama TIDAK ikut terkirim', as
 });
 
 test('firmware: tanpa pilihan dari server field nonaktif; firmware merk lain tak ditawarkan', async () => {
-  renderForm({ firmwareOptions: { mikrotik: [], ubiquiti: [] } });
+  firmwareByBrand.current = {};
+  renderForm();
   await pickBrand('Ubiquiti');
   await userEvent.click(screen.getByRole('checkbox', { name: 'Country lock (wajib)' }));
   expect(screen.getByRole('combobox', { name: 'Firmware' })).toBeDisabled();

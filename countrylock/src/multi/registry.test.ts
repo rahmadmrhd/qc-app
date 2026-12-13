@@ -23,18 +23,22 @@ function dev(
 }
 
 describe('newDevice', () => {
-  test('status waiting, indeks 0, pesan Menunggu', () => {
+  test('status waiting, ID 0 belum dipegang, pesan Menunggu', () => {
     const d = newDevice(A, '10.0.0.2', 5);
     expect(d).toMatchObject({
       mac: A,
       ip: '10.0.0.2',
       status: 'waiting',
       message: 'Menunggu',
-      credentialIndex: 0,
+      credentialId: 0,
+      credentialHeld: false,
+      credentialLost: false,
+      credentialsLapsed: false,
       credentialsExhausted: false,
       alreadyRegistered: false,
       injectedThisSession: false,
       lastSeenAt: 5,
+      aliveAt: 0,
       log: [],
     });
   });
@@ -62,13 +66,22 @@ describe('reconcileLeases', () => {
       'pinging',
       'fetching_info',
     ] as const) {
-      const d = dev(A, '10.0.0.2', status, { credentialIndex: 2, credentialsExhausted: true });
+      const d = dev(A, '10.0.0.2', status, {
+        credentialId: 2,
+        credentialHeld: true,
+        credentialLost: true,
+        credentialsLapsed: true,
+        credentialsExhausted: true,
+      });
       const r = reconcileLeases([d], [{ ip: '10.0.0.9', mac: A }], 50, OPTS);
       expect(r.ipChanged).toEqual([A]);
       expect(r.devices[0]).toMatchObject({
         ip: '10.0.0.9',
         status: 'waiting',
-        credentialIndex: 0,
+        credentialId: 0,
+        credentialHeld: false,
+        credentialLost: false,
+        credentialsLapsed: false,
         credentialsExhausted: false,
       });
     }
@@ -76,25 +89,31 @@ describe('reconcileLeases', () => {
 
   test('(b) injecting dan success tidak diubah statusnya saat IP berubah (success tidak diproses ulang)', () => {
     for (const status of ['injecting', 'success'] as const) {
-      const d = dev(A, '10.0.0.2', status, { message: 'x', credentialIndex: 1 });
+      const d = dev(A, '10.0.0.2', status, { message: 'x', credentialId: 1, credentialHeld: true });
       const r = reconcileLeases([d], [{ ip: '10.0.0.9', mac: A }], 50, OPTS);
       expect(r.ipChanged).toEqual([A]);
       expect(r.devices[0]).toMatchObject({
         ip: '10.0.0.9',
         status,
         message: 'x',
-        credentialIndex: 1,
+        credentialId: 1,
+        credentialHeld: true,
       });
     }
   });
 
   test('IP sama: status dan kredensial tidak diubah, lastSeenAt diperbarui', () => {
-    const d = dev(A, '10.0.0.2', 'ready', { credentialIndex: 1, credentialsExhausted: true });
+    const d = dev(A, '10.0.0.2', 'ready', {
+      credentialId: 1,
+      credentialHeld: true,
+      credentialsExhausted: true,
+    });
     const r = reconcileLeases([d], [{ ip: '10.0.0.2', mac: A }], 70, OPTS);
     expect(r.ipChanged).toEqual([]);
     expect(r.devices[0]).toMatchObject({
       status: 'ready',
-      credentialIndex: 1,
+      credentialId: 1,
+      credentialHeld: true,
       credentialsExhausted: true,
       lastSeenAt: 70,
     });
@@ -151,8 +170,8 @@ describe('reconcileLeases', () => {
   });
 
   test('(f) swap: A dan B bertukar IP pada satu pemindaian, keduanya ipChanged dan tidak ada yang disconnected', () => {
-    const a = dev(A, '10.0.0.2', 'ready', { credentialIndex: 1 });
-    const b = dev(B, '10.0.0.3', 'ready', { credentialIndex: 2 });
+    const a = dev(A, '10.0.0.2', 'ready', { credentialId: 1 });
+    const b = dev(B, '10.0.0.3', 'ready', { credentialId: 2 });
     const r = reconcileLeases(
       [a, b],
       [
@@ -164,15 +183,16 @@ describe('reconcileLeases', () => {
     );
     expect(r.ipChanged.sort()).toEqual([A, B]);
     const [ra, rb] = [r.devices.find((d) => d.mac === A), r.devices.find((d) => d.mac === B)];
-    expect(ra).toMatchObject({ ip: '10.0.0.3', status: 'waiting', credentialIndex: 0 });
-    expect(rb).toMatchObject({ ip: '10.0.0.2', status: 'waiting', credentialIndex: 0 });
+    expect(ra).toMatchObject({ ip: '10.0.0.3', status: 'waiting', credentialId: 0 });
+    expect(rb).toMatchObject({ ip: '10.0.0.2', status: 'waiting', credentialId: 0 });
     expect(r.removed).toEqual([]);
   });
 
   test('(g) MAC muncul lagi setelah disconnected kembali waiting dan lastSeenAt diperbarui', () => {
     const d = dev(A, '10.0.0.2', 'disconnected', {
       lastSeenAt: 0,
-      credentialIndex: 3,
+      credentialId: 3,
+      credentialHeld: true,
       credentialsExhausted: true,
     });
     const same = reconcileLeases([d], [{ ip: '10.0.0.2', mac: A }], 30_000, OPTS);
@@ -180,7 +200,8 @@ describe('reconcileLeases', () => {
     expect(same.devices[0]).toMatchObject({
       status: 'waiting',
       lastSeenAt: 30_000,
-      credentialIndex: 0,
+      credentialId: 0,
+      credentialHeld: false,
       credentialsExhausted: false,
     });
     const moved = reconcileLeases([d], [{ ip: '10.0.0.9', mac: A }], 30_000, OPTS);

@@ -389,6 +389,19 @@ function readOptionalFirmware(
   return value;
 }
 
+/** `parallelInject` opsional: tak dikirim = undefined (tak diubah); bila ada harus boolean. */
+function readOptionalParallelInject(
+  value: unknown,
+  reader: { fail(key: string, message: string): void },
+): boolean | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value !== 'boolean') {
+    reader.fail('parallelInject', 'Harus true atau false');
+    return undefined;
+  }
+  return value;
+}
+
 /** `proofRequired` opsional: tak dikirim = undefined (tak diubah); bila ada harus boolean. */
 function readOptionalProofRequired(
   value: unknown,
@@ -450,6 +463,7 @@ export function validateSaveItem(raw: unknown): SaveItemInput {
   const lock = reader.raw('isCountryLock');
   if (typeof lock !== 'boolean') reader.fail('isCountryLock', 'Harus true atau false');
   const firmware = readOptionalFirmware(reader.raw('firmware'), reader);
+  const parallelInject = readOptionalParallelInject(reader.raw('parallelInject'), reader);
   const proofRequired = readOptionalProofRequired(reader.raw('proofRequired'), reader);
   const proofMin = readOptionalProofMin(reader.raw('proofMin'), reader);
   const boxSize = readOptionalBoxSize(reader.raw('boxSize'), reader);
@@ -469,6 +483,7 @@ export function validateSaveItem(raw: unknown): SaveItemInput {
     model,
     isCountryLock: lock === true,
     ...(firmware !== undefined ? { firmware } : {}),
+    ...(parallelInject !== undefined ? { parallelInject } : {}),
     ...(proofRequired !== undefined ? { proofRequired } : {}),
     ...(proofMin !== undefined ? { proofMin } : {}),
     ...(boxSize !== undefined ? { boxSize } : {}),

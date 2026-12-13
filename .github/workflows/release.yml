@@ -450,8 +450,8 @@ jobs:
           fi
 
   # Installer NSIS x64 + arm64 (satu job: arm64 dikemas silang dari x64; runner Windows arm64 tak tersedia). Tanpa kunci
-  # penandatangan dan tanpa kunci Drive. `CATALOG_TOKEN` (token katalog Tipe offline) memang tertanam di installer dan hanya
-  # diberikan ke langkah build; kosong = katalog nonaktif di aplikasi hasil build ini. Berjalan paralel dengan jalur server
+  # penandatangan dan tanpa kunci Drive. `CATALOG_TOKEN` (token katalog Tipe offline dan bundel Country Lock) memang tertanam di
+  # installer dan hanya diberikan ke langkah build; WAJIB: `dist` menolak build tanpa token yang sah. Berjalan paralel dengan jalur server
   # (setelah `ci`); penerbitannya baru menunggu server live.
   build-desktop:
     needs: [meta, ci]
@@ -478,7 +478,7 @@ jobs:
 
       - uses: ./.github/actions/setup
 
-      # Build web (UI dasar) lalu installer; `dist` menolak berjalan tanpa kunci publik UI dan kunci publik rilis.
+      # Build web (UI dasar) lalu installer; `dist` menolak berjalan tanpa kunci publik UI, kunci publik rilis, dan token katalog.
       - name: Bangun installer
         env:
           UI_PUBLIC_KEY_PEM: ${{ vars.UI_PUBLIC_KEY_PEM }}

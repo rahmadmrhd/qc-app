@@ -1,5 +1,11 @@
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import {
+  APP_DB_VARS,
+  DbConfigError,
+  dbMissingLabel,
+  resolveDatabaseUrl,
+} from '@server/core/db-config';
 import { isValidEmail } from '@server/core/email';
 import { isDriveId } from '@server/core/google/settings';
 import type { SmtpSettings } from '@server/core/mail';
@@ -8,7 +14,10 @@ import { isValidVapidKeys } from '@server/modules/notification/web-push';
 
 /** Konfigurasi proses server, dibaca dari variabel lingkungan (Bun memuat `server/.env` saat dijalankan dari `server/`). */
 export interface Config {
-  /** `mysql://pengguna:kata-sandi@host:port/skema`. */
+  /**
+   * `mysql://pengguna:kata-sandi@host:port/skema`: `DATABASE_URL` apa adanya, atau disusun dari `DB_HOST`, `DB_PORT`,
+   * `DB_DATABASE`, `DB_USERNAME`, `DB_PASSWORD` (`core/db-config.ts`).
+   */
   databaseUrl: string;
   /** Jumlah koneksi maksimum pool MariaDB (VPS bersama: `max_connections` 40). */
   dbPoolSize: number;
@@ -108,8 +117,8 @@ export class ConfigError extends Error {
   }
 }
 
+// Koneksi DB (DATABASE_URL atau DB_HOST dkk) diperiksa terpisah lewat `resolveDatabaseUrl`, bukan lewat daftar ini.
 const REQUIRED = [
-  'DATABASE_URL',
   'SESSION_SECRET',
   'OAUTH_CLIENT_ID',
   'OAUTH_CLIENT_SECRET',
@@ -150,13 +159,22 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
   const problems: string[] = [];
   const get = (name: string): string => env[name]?.trim() ?? '';
 
-  const missing = REQUIRED.filter((name) => get(name) === '');
-  if (missing.length > 0) problems.push(`variabel wajib belum diisi: ${missing.join(', ')}`);
-
-  const databaseUrl = get('DATABASE_URL');
-  if (databaseUrl !== '' && !hasProtocol(databaseUrl, ['mysql:'])) {
-    problems.push('DATABASE_URL harus berbentuk mysql://pengguna:kata-sandi@host:port/skema');
+  // Konfigurasi DB: satu URL ATAU lima variabel terpisah. Belum diisi sama sekali = "variabel wajib" (satu problem
+  // bersama variabel wajib lain); campuran, tak lengkap, atau tak sah = problem tersendiri yang hanya memuat nama variabel.
+  let databaseUrl: string | undefined;
+  let databaseMissing = false;
+  try {
+    databaseUrl = resolveDatabaseUrl(env);
+    databaseMissing = databaseUrl === undefined;
+  } catch (error) {
+    if (!(error instanceof DbConfigError)) throw error;
+    problems.push(error.message);
   }
+  const missing: string[] = [
+    ...(databaseMissing ? [dbMissingLabel(APP_DB_VARS)] : []),
+    ...REQUIRED.filter((name) => get(name) === ''),
+  ];
+  if (missing.length > 0) problems.unshift(`variabel wajib belum diisi: ${missing.join(', ')}`);
   const sessionSecret = get('SESSION_SECRET');
   if (sessionSecret !== '' && sessionSecret.length < SESSION_SECRET_MIN_LENGTH) {
     problems.push(`SESSION_SECRET minimal ${SESSION_SECRET_MIN_LENGTH} karakter`);
@@ -286,6 +304,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
 
   if (
     problems.length > 0 ||
+    databaseUrl === undefined ||
     port === null ||
     dbPoolSize === null ||
     trustedProxy === null ||

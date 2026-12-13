@@ -45,6 +45,7 @@ const saved = {
   model: 'AF 5XHD',
   isCountryLock: false,
   firmware: '',
+  parallelInject: false,
   proofRequired: false,
   proofMin: 1,
   boxSize: 0,

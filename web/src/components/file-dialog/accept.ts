@@ -72,9 +72,9 @@ function describeFormat(file: { name: string; type: string }): string | null {
  */
 export function checkFile(
   file: { name: string; size: number; type: string },
-  rule: { accept: readonly string[]; maxBytes: number },
+  rule: { accept: readonly string[]; maxBytes: number; anyType?: boolean },
 ): string | null {
-  if (!rule.accept.includes(fileMime(file))) {
+  if (!rule.anyType && !rule.accept.includes(fileMime(file))) {
     const supported = rule.accept.map(mimeLabel).join(', ');
     const format = describeFormat(file);
     return format

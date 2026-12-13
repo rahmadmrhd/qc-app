@@ -1,4 +1,4 @@
-import type { PackageDto } from '@countrylock/bridge-contract';
+import type { BundleDto } from '@countrylock/bridge-contract';
 import type { DesktopCatalogDto } from '@shared/desktop-catalog';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { LinkField } from '@/components/link-field';
@@ -18,8 +18,8 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { AUTO_INJECT_WARNING } from '../lib/auto-inject';
+import { firmwaresOf } from '../lib/bundle-profile';
 import {
-  isValidExcludeIp,
   loadMultiPrefs,
   MULTI_CONCURRENCY_MAX,
   MULTI_CONCURRENCY_MIN,
@@ -29,25 +29,28 @@ import {
 import { resolveTypeApplication, tipeOptionsFor } from '../lib/type-firmware';
 import { useInjectTarget } from '../use-inject-target';
 import type { UseMulti } from '../use-multi';
-
-/** Merk mode Multi: selalu Ubiquiti (aplikasi lama juga tidak mendukung Mikrotik di Multi). */
-export const MULTI_BRAND = 'ubiquiti' as const;
+import { MULTI_BRAND, type UseMultiBrand } from '../use-multi-brand';
 
 /**
- * Form konfigurasi batch Multi: Tipe, Firmware, Business Unit, dan Lokasi dipilih sekali per batch (satu Tipe per batch,
- * keputusan pemilik 2026-11-19) dan terkunci selama Multi berjalan; Concurrent boleh diubah kapan saja; Exclude IP hanya
- * berlaku saat mulai. Semua field wajib terisi sebelum Mulai (keputusan pemilik 2026-11-18).
+ * Form konfigurasi batch Multi: Merk (yang bercara inject Ubiquiti; satu-satunya terpilih sendiri saat form pertama
+ * dibuka, dan Merk yang hilang dari bundel dikosongkan, lihat `useMultiBrand`), Tipe, Firmware, Business Unit, dan
+ * Lokasi dipilih sekali per batch (satu Tipe per batch, keputusan pemilik 2026-11-19) dan terkunci selama Multi berjalan; Concurrent boleh diubah kapan saja. IP komputer yang
+ * dikecualikan dari pemindaian diisi proses utama dari bundel. Semua field wajib terisi sebelum Mulai (keputusan pemilik 2026-11-18).
  */
 export function MultiForm({
-  pkg,
+  bundle,
   catalog,
   multi,
+  merk,
+  startHeld,
 }: {
-  pkg: PackageDto;
+  bundle: BundleDto;
   catalog: DesktopCatalogDto | null;
   multi: UseMulti;
+  merk: UseMultiBrand;
+  /** Bundel sedang diunduh atau jaringan komputer belum sesuai: batch baru tak dapat dimulai (Hentikan tetap bisa). */
+  startHeld: boolean;
 }) {
-  const brandConfig = pkg.config.brands[MULTI_BRAND];
   const running = multi.snapshot?.running === true;
   const { actions } = multi;
 
@@ -55,19 +58,33 @@ export function MultiForm({
   const [manualFirmware, setManualFirmware] = useState('');
   const [prefs] = useState(loadMultiPrefs);
   const [concurrencyText, setConcurrencyText] = useState(String(prefs.concurrency));
-  const [excludeIp, setExcludeIp] = useState(prefs.excludeIp);
   const [localAuto, setLocalAuto] = useState(false);
   const [confirmAuto, setConfirmAuto] = useState(false);
 
-  const items = useMemo(() => tipeOptionsFor(catalog?.items ?? [], MULTI_BRAND), [catalog]);
+  const { choices: brandChoices, brand } = merk;
+  const brandId = brand?.brandId ?? null;
+  // Ganti atau kosongnya Merk (oleh operator atau karena bundel baru) mengosongkan Tipe dan Firmware milik Merk lama.
+  const [shownBrandId, setShownBrandId] = useState(brandId);
+  if (shownBrandId !== brandId) {
+    setShownBrandId(brandId);
+    setTipeId(null);
+    setManualFirmware('');
+  }
+  const items = useMemo(() => tipeOptionsFor(catalog?.items ?? [], brand), [catalog, brand]);
   const tipe = items.find((item) => item.id === tipeId) ?? null;
-  const application = tipe ? resolveTypeApplication(tipe, pkg) : null;
+  const application = tipe ? resolveTypeApplication(tipe, bundle, brandId) : null;
+  const firmwareOptions = firmwaresOf(bundle, MULTI_BRAND, brandId);
   const firmwareLocked = application?.ok === true;
-  const firmwareCode = application?.ok ? application.firmwareCode : manualFirmware;
+  // Pilihan manual yang tak lagi ada (bundel berganti) dianggap belum dipilih.
+  const manualAvailable = firmwareOptions.some((firmware) => firmware.code === manualFirmware);
+  const firmwareCode = application?.ok
+    ? application.firmwareCode
+    : manualAvailable
+      ? manualFirmware
+      : '';
   const target = useInjectTarget(catalog, tipeId);
 
   const concurrency = parseConcurrency(concurrencyText);
-  const excludeIpValid = isValidExcludeIp(excludeIp);
   const autoInject = running ? multi.snapshot?.autoInject === true : localAuto;
 
   // Ingat nilai sah terakhir (nilai tak sah tidak menimpa ingatan).
@@ -75,11 +92,10 @@ export function MultiForm({
   useEffect(() => {
     const next = {
       concurrency: concurrency ?? lastPrefs.current.concurrency,
-      excludeIp: excludeIpValid ? excludeIp.trim() : lastPrefs.current.excludeIp,
     };
     lastPrefs.current = next;
     saveMultiPrefs(next);
-  }, [concurrency, excludeIp, excludeIpValid]);
+  }, [concurrency]);
 
   // Muat ulang jendela di tengah batch: tampilkan Concurrent yang sebenarnya dipakai mesin (sekali, agar ketikan tak ditimpa).
   const syncedRef = useRef(false);
@@ -91,21 +107,27 @@ export function MultiForm({
   }, [liveConcurrency]);
 
   const missing = [
+    brandId === null ? 'Merk' : null,
     tipe === null ? 'Tipe' : null,
     firmwareCode === '' ? 'Firmware' : null,
     target.buId === '' ? 'Business Unit' : null,
     target.locationId === '' ? 'Lokasi' : null,
   ].filter((name): name is string => name !== null);
   const catalogReady = catalog !== null;
-  const canStart = missing.length === 0 && concurrency !== null && excludeIpValid;
+  // Saat berjalan, keputusan proses utama yang ditampilkan; sebelum mulai, centang Tipe di katalog.
+  const oneByOne = running
+    ? multi.snapshot?.parallel === false
+    : tipe !== null && tipe.parallelInject !== true;
+  const canStart = !startHeld && missing.length === 0 && concurrency !== null;
 
   function start() {
-    if (!canStart || concurrency === null || tipe === null) return;
+    if (!canStart || concurrency === null || tipe === null || brandId === null) return;
     const bu = target.pendingTarget;
     void multi.start({
+      // Merk profil ikut dikirim agar proses utama memakai profil yang sama (satu driver dapat dipakai beberapa Merk).
+      brandId,
       firmwareCode,
       concurrency,
-      excludeIp: excludeIp.trim(),
       autoInject: localAuto,
       target: {
         itemId: tipe.id,
@@ -131,16 +153,23 @@ export function MultiForm({
 
   return (
     <div className="space-y-4">
-      <div className="grid gap-4 sm:grid-cols-3">
-        <Select
-          id="multi-brand"
-          required
-          label="Merk"
-          value={MULTI_BRAND}
-          options={[{ value: MULTI_BRAND, label: brandConfig?.label ?? 'Ubiquiti' }]}
-          onValueChange={() => undefined}
-          disabled
-        />
+      {/* Merk sendiri dulu, baru Tipe+Firmware berpasangan (sama dengan `single-device-form.tsx`): panel kontrol
+          selebar 300-480px, jadi breakpoint `sm:` (berbasis lebar VIEWPORT, bukan lebar panel) selalu aktif dan
+          memaksa 3 kolom berdesakan di sini — diperbaiki 2026-12-10 (laporan uji perangkat nyata). */}
+      <LinkField
+        id="multi-brand"
+        required
+        label="Merk"
+        placeholder={brandChoices.length === 0 ? 'Belum ada profil Merk' : 'Pilih merk'}
+        value={brandId}
+        options={brandChoices.map((choice) => ({ id: choice.brandId, label: choice.name }))}
+        onChange={(id) => {
+          if (id !== null) merk.pick(id);
+        }}
+        localFilter
+        disabled={running || brandChoices.length === 0}
+      />
+      <div className="grid grid-cols-2 gap-4">
         <LinkField
           id="multi-tipe"
           required
@@ -148,9 +177,11 @@ export function MultiForm({
           placeholder={
             !catalogReady
               ? 'Belum tersinkron'
-              : items.length === 0
-                ? 'Belum ada Tipe Ubiquiti di katalog'
-                : 'Pilih tipe'
+              : brandId === null
+                ? 'Pilih merk dulu'
+                : items.length === 0
+                  ? 'Belum ada Tipe Merk ini di katalog'
+                  : 'Pilih tipe'
           }
           value={tipeId}
           options={items.map((item) => ({ id: item.id, label: item.model }))}
@@ -165,17 +196,17 @@ export function MultiForm({
           id="multi-firmware"
           required
           label="Firmware"
-          placeholder="Pilih firmware"
+          placeholder={brandId === null ? 'Pilih merk dulu' : 'Pilih firmware'}
           value={firmwareCode}
-          options={(brandConfig?.firmware ?? []).map((firmware) => ({
+          options={firmwareOptions.map((firmware) => ({
             value: firmware.code,
             label: firmware.label || firmware.code,
           }))}
           onValueChange={setManualFirmware}
-          disabled={running || firmwareLocked}
+          disabled={running || brandId === null || firmwareLocked}
         />
       </div>
-      <div className="grid gap-4 sm:grid-cols-2">
+      <div className="grid grid-cols-2 gap-4">
         <LinkField
           id="multi-bu"
           required
@@ -214,8 +245,14 @@ export function MultiForm({
       {tipe && application && !application.ok ? (
         <p className="text-sm text-warning-text">{application.message}</p>
       ) : null}
+      {oneByOne ? (
+        <p role="status" className="text-sm text-warning-text">
+          Tipe ini belum dicentang "Boleh inject paralel" di Data Item, jadi perangkat diproses satu
+          per satu.
+        </p>
+      ) : null}
 
-      <div className="grid items-start gap-4 sm:grid-cols-3">
+      <div className="grid items-start gap-4 sm:grid-cols-2">
         <div className="space-y-1.5">
           <Label htmlFor="multi-concurrency">Concurrent</Label>
           <Input
@@ -231,23 +268,6 @@ export function MultiForm({
           {concurrency === null ? (
             <p className="text-xs text-destructive-text">
               Concurrent harus {MULTI_CONCURRENCY_MIN} sampai {MULTI_CONCURRENCY_MAX}.
-            </p>
-          ) : null}
-        </div>
-        <div className="space-y-1.5">
-          <Label htmlFor="multi-exclude-ip">Exclude IP</Label>
-          <Input
-            id="multi-exclude-ip"
-            autoComplete="off"
-            placeholder="Kosong = tidak ada"
-            value={excludeIp}
-            aria-invalid={!excludeIpValid}
-            disabled={running}
-            onChange={(event) => setExcludeIp(event.target.value)}
-          />
-          {!excludeIpValid ? (
-            <p className="text-xs text-destructive-text">
-              Exclude IP harus alamat IPv4 atau kosong.
             </p>
           ) : null}
         </div>
@@ -291,8 +311,8 @@ export function MultiForm({
       ) : null}
       {running && tipe === null ? (
         <p className="text-sm text-muted-foreground">
-          Batch sedang berjalan (dimulai sebelum jendela ini dimuat ulang); Tipe, BU, dan Lokasinya
-          dipegang proses utama.
+          Batch sedang berjalan (dimulai sebelum jendela ini dimuat ulang); Merk, Tipe, BU, dan
+          Lokasinya dipegang proses utama.
         </p>
       ) : null}
 

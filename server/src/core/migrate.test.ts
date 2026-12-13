@@ -1,83 +1,133 @@
-// Tes migrator dan skema baseline MariaDB terhadap database nyata di VPS (butuh `bun run db:tunnel`).
+// Tes migrator dan skema baseline MariaDB terhadap database nyata (butuh MariaDB: `bun run qc doctor` memeriksa; DB lokal:
+// `bun run qc db:up` atau `bun run qc db:provision`; khusus pemilik: `bun run db:tunnel`).
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
-import { readdir } from 'node:fs/promises';
+import { readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { RETRYABLE_UNIQUE_KEYS } from '@server/core/cas';
 import { createDb, type Db, DbError } from '@server/core/db';
 import type { Env } from '@server/core/env';
-import { applyMigrations, loadMigrations } from '@server/core/migrate';
+import { applyMigrations, loadMigrations, MIGRATION_FILE_PATTERN } from '@server/core/migrate';
 import { ensureSerialUniqueIndex } from '@server/modules/serial/bu-history';
 import { newTestSchemaName, testDbUrl } from '@server-test/db-env';
 
 const URL_NO_DB = testDbUrl();
 const newSchemaName = newTestSchemaName;
 
-const EXPECTED_TABLES = [
-  'audit_log',
-  'brand_default_business_units',
-  'brands',
-  'business_units',
-  'cl_blobs',
-  'cl_bundle_files',
-  'cl_bundles',
-  'cl_files',
-  'cl_firmwares',
-  'cl_revisions',
-  'cl_upload_chunks',
-  'cl_uploads',
-  'counters',
-  'customers',
-  'dashboard_reports',
-  'dashboard_share_visits',
-  'dashboard_shares',
-  'files',
-  'guide_progress',
-  'handover_comments',
-  'handovers',
-  'item_alias_keys',
-  'item_business_units',
-  'item_sticker_marks',
-  'item_sticker_photos',
-  'items',
-  'job_blobs',
-  'jobs',
-  'locations',
-  'manual_book_versions',
-  'notification_pending',
-  'notification_pending_items',
-  'notification_prefs',
-  'notifications',
-  'postel_numbers',
-  'postels',
-  'push_subscriptions',
-  'qr_defaults',
-  'qr_designs',
-  'qr_documents',
-  'qr_presets',
-  'rate_limits',
-  'roles',
-  'schema_migrations',
-  'serial_business_units',
-  'serial_cases',
-  'serial_events',
-  'serial_proof_photos',
-  'serial_stickers',
-  'serials',
-  'settings',
-  'sticker_business_units',
-  'sticker_guide_images',
-  'sticker_stock',
-  'sticker_stock_entries',
-  'sticker_types',
-  'stickers',
-  'users',
-  'warehouse_dispatch_chunks',
-  'warehouse_dispatch_serials',
-  'warehouse_dispatches',
-  'warehouse_order_handovers',
-  'warehouse_orders',
-  'warehouse_ready_boxes',
-  'warehouse_ready_serials',
-];
+// ---------------------------------------------------------------------------------------------------------------------
+// Aturan skema yang DIHITUNG, bukan daftar tulis-tangan (rincian: docs/dev/guards.md#migrations).
+//
+// Dulu tes ini menyimpan daftar semua tabel, semua indeks (109 nama), dan nama semua migrasi, sehingga setiap migrasi yang
+// menambah tabel atau indeks (bahkan indeks kinerja) memaksa developer menyunting berkas ini, dan dua cabang yang
+// menambah migrasi berebut baris yang sama. Gantinya:
+//  - tabel di skema = tabel yang dideklarasikan SQL migrasi (CREATE TABLE dikurangi DROP TABLE), diturunkan dari TEKS SQL,
+//    bukan dari skema hidup, jadi "tak ada tabel sisa" dan "tabel yang sudah dibuang memang hilang" tetap bermakna;
+//  - setiap tabel punya kunci utama, InnoDB, dan kolasi utf8mb4_nopad_bin;
+//  - nama indeks yang DIRUJUK kode (peta konflik `mapDuplicateError`, `RETRYABLE_UNIQUE_KEYS`) ada di skema;
+//  - menerapkan ulang semua migrasi tidak mengubah tabel maupun indeks sedikit pun.
+// Penghapusan atau penggantian nama tabel/indeks/kunci utama oleh migrasi tidak mungkin lolos diam-diam: setiap `DROP` dan
+// `RENAME` wajib berpenanda `-- qc:contract` (scripts/migration-contract.test.ts), jadi daftar tulis-tangan itu tidak
+// lagi menjadi satu-satunya penjaga "skema tidak hilang tanpa sengaja".
+// ---------------------------------------------------------------------------------------------------------------------
+
+/** SQL tanpa komentar: komentar blok (garis miring bintang) dan baris yang diawali dua tanda hubung. */
+function sqlWithoutComments(sql: string): string {
+  return sql.replace(/\/\*[\s\S]*?\*\//g, ' ').replace(/^[ \t]*--.*$/gm, '');
+}
+
+function identifiers(list: string): string[] {
+  return list
+    .split(',')
+    .map((part) => part.trim().replace(/`/g, ''))
+    .filter((part) => part !== '');
+}
+
+/**
+ * Tabel yang dideklarasikan SQL migrasi menurut urutan terapan: `CREATE TABLE`, dikurangi `DROP TABLE`, dengan
+ * `RENAME TABLE a TO b` dan `ALTER TABLE a RENAME [TO] b` diikuti. `schema_migrations` dibuat migrator sendiri, bukan
+ * berkas migrasi, jadi ditambahkan di awal.
+ */
+function declaredTables(migrations: { sql: string }[]): string[] {
+  const tables = new Set<string>(['schema_migrations']);
+  const statement =
+    /\bCREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?`?(\w+)`?|\bDROP\s+TABLE\s+(?:IF\s+EXISTS\s+)?([\w`,\s]+?)\s*(?:;|$)|\bRENAME\s+TABLE\s+([^;]+)|\bALTER\s+TABLE\s+`?(\w+)`?\s+RENAME\s+(?:TO\s+|AS\s+)?`?(\w+)`?/gim;
+  for (const migration of migrations) {
+    for (const m of sqlWithoutComments(migration.sql).matchAll(statement)) {
+      if (m[1] !== undefined) tables.add(m[1]);
+      else if (m[2] !== undefined) for (const name of identifiers(m[2])) tables.delete(name);
+      else if (m[3] !== undefined) {
+        for (const pair of m[3].split(',')) {
+          const [from, to] = pair.split(/\bTO\b/i).map((part) => part.trim().replace(/`/g, ''));
+          if (from !== undefined && to !== undefined && tables.delete(from)) tables.add(to);
+        }
+      } else if (m[4] !== undefined && m[5] !== undefined && tables.delete(m[4])) tables.add(m[5]);
+    }
+  }
+  return [...tables].sort();
+}
+
+interface IndexReference {
+  name: string;
+  where: string;
+}
+
+/**
+ * Nama indeks yang dirujuk kode server: kunci peta konflik (bentuk `nama_indeks: { field: ..., message: ... }`, mana pun
+ * peta itu dideklarasikan atau tidak diekspor) dan `RETRYABLE_UNIQUE_KEYS`. `where` = `berkas:baris`.
+ */
+async function referencedIndexNames(): Promise<IndexReference[]> {
+  const root = join(import.meta.dir, '..');
+  const refs: IndexReference[] = [];
+  const entries = await readdir(root, { recursive: true });
+  for (const entry of entries.map((e) => e.split('\\').join('/')).sort()) {
+    if (!entry.endsWith('.ts') || entry.endsWith('.test.ts')) continue;
+    const source = await readFile(join(root, entry), 'utf8');
+    for (const m of source.matchAll(
+      /(?:^|[\s{,])['"]?([A-Za-z][A-Za-z0-9_]*)['"]?\s*:\s*\{\s*(?:field|message)\s*:/g,
+    )) {
+      const line = source.slice(0, m.index).split('\n').length;
+      refs.push({ name: m[1] as string, where: `server/src/${entry}:${line}` });
+    }
+  }
+  for (const name of RETRYABLE_UNIQUE_KEYS) {
+    refs.push({ name, where: 'server/src/core/cas.ts (RETRYABLE_UNIQUE_KEYS)' });
+  }
+  return refs;
+}
+
+/**
+ * Rujukan yang tidak punya indeks unik di skema. Mengikuti `mapDuplicateError`: nama persis, atau nama dasar yang di skema
+ * berakhiran `_live` (indeks soft delete).
+ */
+function unknownIndexReferences(
+  refs: IndexReference[],
+  uniqueIndexes: Set<string>,
+): IndexReference[] {
+  return refs.filter(
+    (ref) => !uniqueIndexes.has(ref.name) && !uniqueIndexes.has(`${ref.name}_live`),
+  );
+}
+
+/** Sidik tabel dan indeks (nama, unik atau tidak, kolom berurutan; kunci utama termasuk) untuk membandingkan dua keadaan skema. */
+async function schemaFingerprint(db: Db): Promise<string[]> {
+  const tables = await db
+    .prepare(
+      "SELECT CONCAT(table_name, ' ', engine, ' ', table_collation) AS line FROM information_schema.tables WHERE table_schema = DATABASE() AND table_type = 'BASE TABLE' ORDER BY table_name",
+    )
+    .all<{ line: string }>();
+  const indexes = await db
+    .prepare(
+      "SELECT CONCAT(table_name, '.', index_name, ' unik=', IF(MIN(non_unique) = 0, 'ya', 'tidak'), ' (', GROUP_CONCAT(column_name ORDER BY seq_in_index), ')') AS line FROM information_schema.statistics WHERE table_schema = DATABASE() GROUP BY table_name, index_name ORDER BY table_name, index_name",
+    )
+    .all<{ line: string }>();
+  return [...tables.results.map((r) => r.line), ...indexes.results.map((r) => r.line)];
+}
+
+/** Gagal dengan pesan penjaga: apa yang dilanggar, cara memperbaiki, dan rujukan rincian. */
+function failGuard(violation: string, howToFix: string): never {
+  throw new Error(
+    `${violation}\nCara memperbaiki: ${howToFix}\nRincian: docs/dev/guards.md#migrations`,
+  );
+}
 
 let admin: Db;
 const schemas: string[] = [];
@@ -107,27 +157,57 @@ afterAll(async () => {
   await admin.close();
 }, 120_000);
 
+describe('pembantu aturan skema (murni, tanpa DB)', () => {
+  test('declaredTables: CREATE dikurangi DROP, mengikuti RENAME, mengabaikan komentar', () => {
+    const sql = [
+      'CREATE TABLE IF NOT EXISTS a (id INT);',
+      'CREATE TABLE b (id INT);',
+      '-- DROP TABLE a;',
+      '/* CREATE TABLE tersembunyi (x INT); */',
+      'RENAME TABLE b TO c;',
+      'ALTER TABLE c RENAME d;',
+      'CREATE TABLE `e` (x INT);',
+      'DROP TABLE IF EXISTS `e`, tidak_ada;',
+    ].join('\n');
+    expect(declaredTables([{ sql }])).toEqual(['a', 'd', 'schema_migrations']);
+  });
+
+  test('declaredTables atas migrasi nyata: semua tabel aplikasi dan schema_migrations, tanpa sync_state', async () => {
+    const tables = declaredTables(await loadMigrations());
+    expect(tables).toContain('schema_migrations');
+    expect(tables).toContain('brands');
+    expect(tables).not.toContain('sync_state');
+  });
+
+  test('unknownIndexReferences: nama persis atau padanan _live dianggap ada', () => {
+    const refs = [
+      { name: 'brands_key', where: 'a.ts:1' },
+      { name: 'cl_bundles_number', where: 'b.ts:2' },
+      { name: 'PRIMARY', where: 'c.ts:3' },
+      { name: 'hilang_indeks', where: 'd.ts:4' },
+    ];
+    const known = new Set(['brands_key_live', 'cl_bundles_number', 'PRIMARY']);
+    expect(unknownIndexReferences(refs, known)).toEqual([
+      { name: 'hilang_indeks', where: 'd.ts:4' },
+    ]);
+  });
+});
+
 describe('loadMigrations', () => {
   test('membaca berkas *.sql bernomor di server/migrations, urut nama', async () => {
     const list = await loadMigrations();
     expect(list.length).toBeGreaterThanOrEqual(1);
-    expect(list.slice(0, 7).map((m) => m.name)).toEqual([
-      '0001_baseline.sql',
-      '0002_hapus_sync_rev.sql',
-      '0003_hapus_external_id.sql',
-      '0004_business_units.sql',
-      '0005_stiker.sql',
-      '0006_pustaka_gambar_stiker.sql',
-      '0007_instruksi_stiker_item.sql',
-    ]);
     expect(list.map((m) => m.name)).toEqual([...list.map((m) => m.name)].sort());
     expect(list[0]?.sql).toContain('CREATE TABLE');
   });
 
-  test('setiap berkas di server/migrations bernama NNNN_huruf_kecil.sql (yang lain dilewati diam-diam migrator)', async () => {
-    const files = await readdir(join(import.meta.dir, '..', '..', 'migrations'));
-    // Pola yang sama dengan `deploy/deploy.sh` (pagar downgrade skema).
-    const bad = files.filter((name) => !/^\d{4}_[a-z0-9_]+\.sql$/.test(name));
+  test('setiap berkas .sql di server/migrations bernama sah (NNNN_nama.sql lama atau YYYYMMDDHHMMSS_nama.sql baru) dan semuanya dimuat', async () => {
+    const files = (await readdir(join(import.meta.dir, '..', '..', 'migrations'))).filter((name) =>
+      name.endsWith('.sql'),
+    );
+    // Pola yang sama dengan `deploy/deploy.sh` (pagar downgrade skema); kebijakan lengkap (format lama beku, stempel sah,
+    // paritas pola) ada di `scripts/migration-names.test.ts`.
+    const bad = files.filter((name) => !MIGRATION_FILE_PATTERN.test(name));
     expect(bad).toEqual([]);
     expect((await loadMigrations()).length).toBe(files.length);
   });
@@ -291,6 +371,35 @@ describe('applyMigrations (migrator)', () => {
     }
   }, 120_000);
 
+  test('nama campuran lama + berstempel waktu: urut nama, dan migrasi bertanggal lebih awal yang muncul belakangan tetap diterapkan', async () => {
+    const db = await freshDb();
+    try {
+      const a = { name: '0001_a.sql', sql: 'CREATE TABLE a (id INT PRIMARY KEY);' };
+      const c = {
+        name: '20261204090000_c.sql',
+        sql: 'CREATE TABLE c (id INT PRIMARY KEY);',
+      };
+      expect(await applyMigrations(db, [a, c])).toEqual(['0001_a.sql', '20261204090000_c.sql']);
+      // Cabang yang dibuat lebih awal (stempel < c) baru di-merge: belum tercatat, jadi tetap diterapkan.
+      const b = {
+        name: '20261203141530_b.sql',
+        sql: 'CREATE TABLE b (id INT PRIMARY KEY);',
+      };
+      expect(await applyMigrations(db, [a, b, c])).toEqual(['20261203141530_b.sql']);
+      expect(await applyMigrations(db, [a, b, c])).toEqual([]);
+      const rows = await db
+        .prepare('SELECT name FROM schema_migrations ORDER BY name')
+        .all<{ name: string }>();
+      expect(rows.results.map((r) => r.name)).toEqual([
+        '0001_a.sql',
+        '20261203141530_b.sql',
+        '20261204090000_c.sql',
+      ]);
+    } finally {
+      await db.close();
+    }
+  }, 120_000);
+
   test('migrasi gagal tidak dicatat dan melempar galat', async () => {
     const db = await freshDb();
     try {
@@ -320,70 +429,50 @@ describe('skema baseline', () => {
     await db.close();
   });
 
-  test('61 tabel aplikasi + schema_migrations; terapan dua kali tak mengubah apa pun', async () => {
+  test('tabel di skema = tabel yang dideklarasikan SQL migrasi; terapan dua kali tak mengubah tabel maupun indeks', async () => {
+    const migrations = await loadMigrations();
+    const declared = declaredTables(migrations);
     const before = await tableNames(db);
-    expect(before).toEqual(EXPECTED_TABLES);
+    const missing = declared.filter((name) => !before.includes(name));
+    const extra = before.filter((name) => !declared.includes(name));
+    if (missing.length > 0 || extra.length > 0) {
+      failGuard(
+        `Tabel di skema hasil semua migrasi berbeda dari yang dideklarasikan SQL migrasi (CREATE TABLE dikurangi DROP TABLE). ` +
+          `Dideklarasikan tetapi tidak ada: [${missing.join(', ')}]. Ada tetapi tidak dideklarasikan: [${extra.join(', ')}].`,
+        `tabel hanya boleh dibuat oleh berkas di server/migrations (bun run qc make:migration <nama>) dengan CREATE TABLE IF NOT EXISTS; ` +
+          `jangan membuat tabel lewat PREPARE atau SQL dinamis, dan jangan membuat tabel dari kode aplikasi. Tabel yang dibuang wajib lewat migrasi berpenanda -- qc:contract.`,
+      );
+    }
+    const fingerprint = await schemaFingerprint(db);
     expect(await applyMigrations(db)).toEqual([]);
     // DDL semua migrasi idempoten: dijalankan ulang berurutan tanpa catatan tidak melempar galat dan tak mengubah tabel
-    // (baseline membuat ulang `sync_state`, lalu 0002 menghapusnya lagi).
-    for (const migration of await loadMigrations()) await db.exec(migration.sql);
+    // maupun indeks (baseline membuat ulang `sync_state`, lalu 0002 menghapusnya lagi).
+    for (const migration of migrations) await db.exec(migration.sql);
     expect(await tableNames(db)).toEqual(before);
+    expect(await schemaFingerprint(db)).toEqual(fingerprint);
     const rows = await db
       .prepare('SELECT name FROM schema_migrations ORDER BY name')
       .all<{ name: string }>();
-    expect(rows.results).toEqual([
-      { name: '0001_baseline.sql' },
-      { name: '0002_hapus_sync_rev.sql' },
-      { name: '0003_hapus_external_id.sql' },
-      { name: '0004_business_units.sql' },
-      { name: '0005_stiker.sql' },
-      { name: '0006_pustaka_gambar_stiker.sql' },
-      { name: '0007_instruksi_stiker_item.sql' },
-      { name: '0008_manual_book_4a.sql' },
-      { name: '0009_postel_4b.sql' },
-      { name: '0010_postel_kunci_asing.sql' },
-      { name: '0011_postel_stiker_per_catatan.sql' },
-      { name: '0012_serial_number.sql' },
-      { name: '0013_notifikasi.sql' },
-      { name: '0014_push_notifikasi.sql' },
-      { name: '0015_serial_cases.sql' },
-      { name: '0016_panduan_interaktif.sql' },
-      { name: '0017_laporan_rusak.sql' },
-      { name: '0018_client_id_serah_terima.sql' },
-      { name: '0019_bukti_foto_qc.sql' },
-      { name: '0020_notifikasi_serial.sql' },
-      { name: '0021_indeks_notifikasi_serial.sql' },
-      { name: '0022_push_perangkat_senyap.sql' },
-      { name: '0023_firmware_item.sql' },
-      { name: '0024_item_wajib_foto.sql' },
-      { name: '0025_nomor_laporan_baru.sql' },
-      { name: '0026_serial_unik_sistem.sql' },
-      { name: '0027_soft_delete.sql' },
-      { name: '0028_audit_target_id.sql' },
-      { name: '0029_klien_id_entri_stok.sql' },
-      { name: '0030_soft_delete_contract.sql' },
-      { name: '0031_audit_target_id_index.sql' },
-      { name: '0032_dashboard.sql' },
-      { name: '0032_indeks_kinerja.sql' },
-      { name: '0033_dashboard_share_visits.sql' },
-      { name: '0034_serial_daftar_indeks.sql' },
-      { name: '0035_dashboard_reports.sql' },
-      { name: '0036_buang_indeks_serials_created_id.sql' },
-      { name: '0037_dashboard_share_expiry_index.sql' },
-      { name: '0038_dashboard_report_cc_bcc.sql' },
-      { name: '0039_serial_created_by_index.sql' },
-      { name: '0040_serial_keluar_gudang.sql' },
-      { name: '0041_serial_ready_wh.sql' },
-      { name: '0042_serial_wh_nomor_riwayat.sql' },
-      { name: '0043_stok_ready_kardus.sql' },
-      { name: '0044_wh_penjualan_tanpa_so.sql' },
-      { name: '0045_indeks_kandidat_task_gudang.sql' },
-      { name: '0046_country_lock_bundel.sql' },
-      { name: '0047_wh_catatan.sql' },
-      { name: '0048_sticker_type_all_items.sql' },
-      { name: '0049_instruksi_stiker_rotasi.sql' },
-      { name: '0050_instruksi_stiker_multi_bu.sql' },
-    ]);
+    // Daftar nama TIDAK dikeraskan di sini: tiap migrasi baru (nama berstempel waktu) otomatis ikut, jadi dua cabang yang
+    // menambah migrasi tidak berebut baris di tes ini. Yang ditegaskan: semua berkas tercatat, menurut urutan nama (byte;
+    // kolasi `utf8mb4_nopad_bin` sama dengan urutan `sort()`). Himpunan nama migrasi format lama yang beku dijaga
+    // `scripts/migration-names.test.ts`.
+    expect(rows.results.map((r) => r.name)).toEqual(migrations.map((m) => m.name));
+  });
+
+  test('setiap tabel punya kunci utama', async () => {
+    const res = await db
+      .prepare(
+        "SELECT t.table_name AS t FROM information_schema.tables t LEFT JOIN information_schema.table_constraints c ON c.table_schema = t.table_schema AND c.table_name = t.table_name AND c.constraint_type = 'PRIMARY KEY' WHERE t.table_schema = DATABASE() AND t.table_type = 'BASE TABLE' AND c.constraint_name IS NULL ORDER BY t.table_name",
+      )
+      .all<{ t: string }>();
+    const withoutKey = res.results.map((r) => r.t);
+    if (withoutKey.length > 0) {
+      failGuard(
+        `Tabel tanpa PRIMARY KEY: [${withoutKey.join(', ')}] (tabel tanpa kunci utama membuat INSERT ... ON DUPLICATE KEY UPDATE dan replikasi tak terprediksi).`,
+        'tambahkan PRIMARY KEY pada CREATE TABLE di migrasi tabel itu.',
+      );
+    }
   });
 
   test('stok stiker boleh negatif (CHECK dicabut) dan entri stok punya kolom serial', async () => {
@@ -405,25 +494,29 @@ describe('skema baseline', () => {
   });
 
   test('serials: serial unik se-sistem (lintas BU, indeks dibuat ensureSerialUniqueIndex) dan client_id unik', async () => {
-    // Indeks unik serial dibuat server saat boot, bukan migrasi 0026 (pemeriksa dump menolak PREPARE).
-    expect(await ensureSerialUniqueIndex({ DB: db } as Env)).toBe('created');
-    const insert = (id: string, clientId: string, bu: string, serial: string) =>
-      db
-        .prepare(
-          'INSERT INTO serials (id, client_id, bu_id, serial, item_id) VALUES (?, ?, ?, ?, ?)',
-        )
-        .bind(id, clientId, bu, serial, 'item-1')
-        .run();
-    await insert('a', 'ca', 'bu1', 'SN1');
-    await expect(insert('b', 'cb', 'bu2', 'SN1')).rejects.toBeInstanceOf(DbError);
-    await expect(insert('c', 'cc', 'bu1', 'SN1')).rejects.toBeInstanceOf(DbError);
-    await expect(insert('d', 'ca', 'bu3', 'SN9')).rejects.toBeInstanceOf(DbError);
-    await insert('e', 'ce', 'bu2', 'SN2');
-    // Skema ini dipakai tes berikutnya (daftar indeks hasil migrasi saja): kembalikan keadaan tanpa indeks bentukan boot.
-    // `ensureSerialUniqueIndex` membuang `serials_bu_serial` (milik migrasi 0001) setelah `_live` terbentuk: pasang lagi.
-    await db.prepare('DROP INDEX serials_serial_live ON serials').run();
-    await db.prepare('CREATE UNIQUE INDEX serials_bu_serial ON serials (bu_id, serial)').run();
-  });
+    // DB sendiri: `ensureSerialUniqueIndex` membuang `serials_bu_serial` (milik migrasi 0001) dan membuat
+    // `serials_serial_live`, jadi skema bersama tes-tes lain tidak boleh disentuh.
+    const own = await freshDb();
+    try {
+      await applyMigrations(own);
+      // Indeks unik serial dibuat server saat boot, bukan migrasi 0026 (pemeriksa dump menolak PREPARE).
+      expect(await ensureSerialUniqueIndex({ DB: own } as Env)).toBe('created');
+      const insert = (id: string, clientId: string, bu: string, serial: string) =>
+        own
+          .prepare(
+            'INSERT INTO serials (id, client_id, bu_id, serial, item_id) VALUES (?, ?, ?, ?, ?)',
+          )
+          .bind(id, clientId, bu, serial, 'item-1')
+          .run();
+      await insert('a', 'ca', 'bu1', 'SN1');
+      await expect(insert('b', 'cb', 'bu2', 'SN1')).rejects.toBeInstanceOf(DbError);
+      await expect(insert('c', 'cc', 'bu1', 'SN1')).rejects.toBeInstanceOf(DbError);
+      await expect(insert('d', 'ca', 'bu3', 'SN9')).rejects.toBeInstanceOf(DbError);
+      await insert('e', 'ce', 'bu2', 'SN2');
+    } finally {
+      await own.close();
+    }
+  }, 120_000);
 
   test('serial_events.client_id: NULLABLE, banyak NULL boleh, nilai terisi unik', async () => {
     const insert = (id: string, seq: number, clientId: string | null) =>
@@ -507,129 +600,44 @@ describe('skema baseline', () => {
     }
   });
 
-  test('semua indeks SQLite diterjemahkan (nama indeks per tabel)', async () => {
-    const res = await db
-      .prepare(
-        'SELECT table_name AS t, index_name AS i FROM information_schema.statistics WHERE table_schema = DATABASE() GROUP BY table_name, index_name ORDER BY table_name, index_name',
-      )
-      .all<{ t: string; i: string }>();
-    const got = res.results
-      .map((r) => `${r.t}.${r.i}`)
-      .filter((s) => !s.endsWith('.PRIMARY'))
-      .sort();
-    expect(got).toEqual(
-      [
-        'audit_log.audit_log_action_ts',
-        'audit_log.audit_log_target_id_ts',
-        'audit_log.audit_log_target_ts',
-        'audit_log.audit_log_ts',
-        'brand_default_business_units.brand_default_business_units_bu',
-        'brands.brands_key_live',
-        'business_units.business_units_code_unique_live',
-        'business_units.business_units_name_unique_live',
-        'cl_bundle_files.cl_bundle_files_sha',
-        'cl_bundles.cl_bundles_number',
-        'cl_files.cl_files_path_live',
-        'cl_firmwares.cl_firmwares_code_live',
-        'cl_revisions.cl_revisions_file_seq',
-        'cl_uploads.cl_uploads_state',
-        'customers.customers_key_live',
-        'dashboard_reports.dashboard_reports_owner',
-        'dashboard_share_visits.dashboard_share_visits_share',
-        'dashboard_shares.dashboard_shares_creator',
-        'dashboard_shares.dashboard_shares_expiry',
-        'dashboard_shares.dashboard_shares_report',
-        'files.files_owner',
-        'files.files_pending_delete',
-        'handover_comments.handover_comments_client_id',
-        'handover_comments.handover_comments_handover',
-        'handover_comments.handover_comments_seq',
-        'handovers.handovers_board',
-        'handovers.handovers_board_live',
-        'handovers.handovers_candidates',
-        'handovers.handovers_client_id',
-        'handovers.handovers_customer',
-        'handovers.handovers_number_live',
-        'item_business_units.item_business_units_bu',
-        'item_sticker_marks.item_sticker_marks_sticker',
-        'item_sticker_marks.item_sticker_marks_type',
-        'item_sticker_photos.item_sticker_photos_guide',
-        'items.items_brand',
-        'items.items_key_live',
-        'items.items_manual_book',
-        'items.items_postel',
-        'items.items_status_updated',
-        'jobs.jobs_status_updated',
-        'locations.locations_code_unique_live',
-        'locations.locations_name_unique_live',
-        'manual_book_versions.manual_book_versions_design_version',
-        'notification_pending.notification_pending_release',
-        'notifications.notifications_created',
-        'notifications.notifications_proof',
-        'notifications.notifications_push',
-        'notifications.notifications_recipient',
-        'notifications.notifications_serial',
-        'notifications.notifications_unread',
-        'postel_numbers.postel_numbers_expiry',
-        'postel_numbers.postel_numbers_key_live',
-        'postel_numbers.postel_numbers_seq',
-        'postels.postels_sticker_live',
-        'push_subscriptions.push_subscriptions_recipient',
-        'qr_designs.qr_designs_document',
-        'qr_presets.qr_presets_bu_unique_live',
-        'roles.roles_name_unique_live',
-        'serial_cases.serial_cases_bu_created',
-        'serial_cases.serial_cases_bu_opened',
-        'serial_cases.serial_cases_number',
-        'serial_business_units.serial_bu_by_bu',
-        'serial_cases.serial_cases_serial',
-        'serial_events.serial_events_case',
-        'serial_events.serial_events_client_id',
-        'serial_events.serial_events_seq',
-        'serial_proof_photos.serial_proof_photos_event',
-        'serial_proof_photos.serial_proof_photos_owner',
-        'serial_proof_photos.serial_proof_photos_serial',
-        'serial_proof_photos.serial_proof_photos_state',
-        'serial_stickers.serial_stickers_sticker',
-        'serials.serials_bu_created',
-        'serials.serials_bu_deleted_created_by',
-        'serials.serials_bu_serial',
-        'serials.serials_client_id',
-        'serials.serials_created_by',
-        'serials.serials_custody',
-        'serials.serials_item',
-        'serials.serials_live_created',
-        'serials.serials_location',
-        'serials.serials_status',
-        'serials.serials_wh_created',
-        'sticker_business_units.sticker_business_units_bu',
-        'sticker_guide_images.sticker_guide_images_name',
-        'sticker_stock_entries.sticker_stock_entries_client_id',
-        'sticker_stock_entries.sticker_stock_entries_location_ts',
-        'sticker_stock_entries.sticker_stock_entries_sticker_ts',
-        'sticker_types.sticker_types_kind_unique_live',
-        'sticker_types.sticker_types_name_unique_live',
-        'stickers.stickers_type',
-        'stickers.stickers_type_name_unique_live',
-        'users.users_email',
-        'warehouse_dispatch_serials.warehouse_dispatch_serials_order_serial',
-        'warehouse_dispatch_serials.warehouse_dispatch_serials_serial',
-        'warehouse_dispatches.warehouse_dispatches_client_id',
-        'warehouse_dispatches.warehouse_dispatches_kind_bu',
-        'warehouse_dispatches.warehouse_dispatches_number',
-        'warehouse_dispatches.warehouse_dispatches_order',
-        'warehouse_dispatches.warehouse_dispatches_status',
-        'warehouse_order_handovers.warehouse_order_handovers_handover',
-        'warehouse_orders.warehouse_orders_bu_updated',
-        'warehouse_orders.warehouse_orders_customer',
-        'warehouse_orders.warehouse_orders_key',
-        'warehouse_ready_boxes.warehouse_ready_boxes_dispatch',
-        'warehouse_ready_boxes.warehouse_ready_boxes_open',
-        'warehouse_ready_serials.warehouse_ready_serials_box',
-        'warehouse_ready_serials.warehouse_ready_serials_dispatch',
-        'warehouse_ready_serials.warehouse_ready_serials_released',
-      ].sort(),
-    );
+  test('nama indeks yang dirujuk kode (peta konflik, RETRYABLE_UNIQUE_KEYS) ada di skema sebagai indeks unik', async () => {
+    // Galat duplikat MariaDB hanya membawa NAMA INDEKS; kode memetakannya ke CONFLICT lewat nama itu. Nama yang berubah atau
+    // dibuang oleh migrasi membuat duplikat jatuh ke pesan umum "Data sudah ada" tanpa ada tes lain yang gagal. Dihitung
+    // di DB sendiri: sebelum dan sesudah `ensureSerialUniqueIndex` (yang membuat `serials_serial_live` dan membuang
+    // `serials_bu_serial`), karena kode memakai kedua nama itu.
+    const own = await freshDb();
+    try {
+      await applyMigrations(own);
+      const uniqueNames = async () => {
+        const res = await own
+          .prepare(
+            'SELECT DISTINCT index_name AS name FROM information_schema.statistics WHERE table_schema = DATABASE() AND non_unique = 0',
+          )
+          .all<{ name: string }>();
+        return res.results.map((r) => r.name);
+      };
+      const unique = new Set(await uniqueNames());
+      await ensureSerialUniqueIndex({ DB: own } as Env);
+      for (const name of await uniqueNames()) unique.add(name);
+      const refs = await referencedIndexNames();
+      expect(refs.length).toBeGreaterThan(20);
+      const unknown = unknownIndexReferences(refs, unique);
+      if (unknown.length > 0) {
+        failGuard(
+          `Kode merujuk nama indeks unik yang tidak ada di skema:\n${unknown.map((ref) => `  - ${ref.name} (${ref.where})`).join('\n')}`,
+          'samakan kunci peta konflik dengan nama indeks unik yang sebenarnya (indeks soft delete berakhiran `_live`; nama dasar tanpa `_live` juga diterima), ' +
+            'atau hapus entri yang indeksnya memang sudah dibuang. Bila yang terdeteksi bukan nama indeks (objek biasa berbentuk `nama: { field: ..., message: ... }`), ' +
+            'tulis properti lain lebih dulu agar tidak terbaca sebagai entri peta konflik.',
+        );
+      }
+    } finally {
+      await own.close();
+    }
+  }, 120_000);
+
+  test('kunci utama tabel yang bergantung pada upsert dan rujukan komposit', async () => {
+    // Daftar PARSIAL (tidak bertambah di tiap migrasi): kolom dan urutan kunci utama yang dipakai `INSERT ... ON DUPLICATE
+    // KEY UPDATE` dan rujukan komposit di kode. Perubahan kunci utama (DROP PRIMARY KEY) wajib berpenanda `-- qc:contract`.
     const pk = await db
       .prepare(
         "SELECT table_name AS t, GROUP_CONCAT(column_name ORDER BY seq_in_index) AS c FROM information_schema.statistics WHERE table_schema = DATABASE() AND index_name = 'PRIMARY' GROUP BY table_name ORDER BY table_name",

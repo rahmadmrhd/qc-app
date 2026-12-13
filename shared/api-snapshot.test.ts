@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
+import { expectNoViolations } from '../scripts/guard-hints';
 import { API_ROUTES, type ApiRouteDef } from './api';
 import {
   compareContract,
@@ -291,7 +292,16 @@ test('potret berkas = subset dari kontrak sekarang (tak ada rute hilang tanpa ca
     readFileSync(new URL('./api-contract.snapshot.json', import.meta.url), 'utf-8'),
   ) as SnapshotEntry[];
   expect(stored.length).toBeGreaterThan(0);
-  expect(compareContract(stored, contractSnapshot(), RETIRED_ROUTES)).toEqual([]);
+  expectNoViolations(compareContract(stored, contractSnapshot(), RETIRED_ROUTES), {
+    summary:
+      'Kontrak API (shared/api.ts) tidak lagi kompatibel mundur dengan potret shared/api-contract.snapshot.json',
+    fix: [
+      'rute lama TIDAK boleh diubah (verba, jalur, kunci query, status, ETag/If-Match, badan, unduhan) atau dihapus: buat versi baru dengan id "<idDasar>@<n>" (mis. qrcodes.save@2) dan naikkan API_GROUP_VERSIONS di shared/api-versions.ts; jangan memperbarui potret untuk menutupi perubahan yang merusak',
+      'menghapus rute: tandai versinya deprecated -> rilis server -> (>= 24 jam kemudian) hapus dari API_ROUTES dan catat di RETIRED_ROUTES (shared/api-versions.ts) -> rilis berikutnya',
+      'bila yang kamu lakukan hanya MENAMBAH rute atau field aditif, tes ini tetap hijau; perbarui potretnya dengan `bun run api:snapshot` (lalu komit berkas potretnya; `bun run qc sync` menjalankan langkah ini juga bila perintah itu sudah ada di CLI)',
+    ],
+    id: 'api-snapshot',
+  });
 });
 
 describe('removalProblems', () => {
@@ -360,7 +370,15 @@ function retiredProblems(
 
 describe('RETIRED_ROUTES (pagar data)', () => {
   test('data nyata: removedIn sah, id tak ada di API_ROUTES, jalur tak menutupi rute hidup', () => {
-    expect(retiredProblems(RETIRED_ROUTES, API_ROUTES)).toEqual([]);
+    expectNoViolations(retiredProblems(RETIRED_ROUTES, API_ROUTES), {
+      summary: 'RETIRED_ROUTES (shared/api-versions.ts) tidak sah terhadap API_ROUTES',
+      fix: [
+        'isi removedIn dengan tag rilis yang menghapus rute itu, bentuk server-vX.Y.Z',
+        'id yang dicatat terhapus tidak boleh masih ada di API_ROUTES, dan verba+jalurnya tidak boleh sama dengan rute yang masih hidup (hapus entri RETIRED_ROUTES-nya atau ganti jalurnya)',
+        'jalankan `bun run api:snapshot --check` untuk memeriksa kontrak terhadap potret',
+      ],
+      id: 'api-snapshot',
+    });
   });
   test('kasus sintetis: entri tak sah ditolak, entri sah lolos', () => {
     const table: Record<string, ApiRouteDef> = { 'a.get': { verb: 'GET', path: '/a/{id}' } };

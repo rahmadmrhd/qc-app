@@ -1,6 +1,7 @@
-import { expect, test } from 'bun:test';
+import { test } from 'bun:test';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
+import { expectNoViolations, lineOf } from './guard-hints';
 import { stripComments } from './strip-comments';
 
 // Aturan project (CLAUDE.md, "Navigasi ponsel"; spek redesain butir 41): riwayat peramban adalah tumpukan layar.
@@ -23,9 +24,9 @@ function walk(dir: string, found: string[] = []): string[] {
 
 const rel = (file: string) => relative(ROOT, file).replaceAll('\\', '/');
 
-/** Teks pemanggilan dari `needle` (mis. `navigate(`) sampai kurung penutup seimbang. */
-function callsOf(source: string, needle: string): string[] {
-  const calls: string[] = [];
+/** Pemanggilan dari `needle` (mis. `navigate(`) sampai kurung penutup seimbang: teksnya dan nomor barisnya. */
+function callsOf(source: string, needle: string): Array<{ text: string; line: number }> {
+  const calls: Array<{ text: string; line: number }> = [];
   let from = 0;
   for (;;) {
     const start = source.indexOf(needle, from);
@@ -39,7 +40,7 @@ function callsOf(source: string, needle: string): string[] {
         break;
       }
     }
-    calls.push(source.slice(start, end + 1));
+    calls.push({ text: source.slice(start, end + 1), line: lineOf(source, start) });
     from = end + 1;
   }
 }
@@ -61,23 +62,43 @@ test('overlay modal hanya lewat kit (Dialog/AlertDialog/Sheet) yang memasang use
         source,
       );
     // Memakai bagian lain primitif (mis. `Cancel`) boleh; yang dilarang adalah merakit `Root` sendiri.
-    if (importsPrimitive && /\.Root\b/.test(source) && !OVERLAY_KIT.includes(rel(file))) {
-      direct.push(rel(file));
+    const root = /\.Root\b/.exec(source);
+    if (importsPrimitive && root && !OVERLAY_KIT.includes(rel(file))) {
+      direct.push(
+        `${rel(file)}:${lineOf(source, root.index)}: merakit .Root primitif Radix sendiri`,
+      );
     }
   }
-  expect(direct).toEqual([]);
-  for (const kit of OVERLAY_KIT) {
-    expect(readFileSync(join(ROOT, kit), 'utf8')).toContain('useBackToCloseRoot');
-  }
+  expectNoViolations(direct, {
+    summary: 'Overlay modal dirakit langsung dari primitif Radix (tanpa useBackToClose)',
+    fix: [
+      'pakai kit: Dialog (web/src/components/ui/dialog.tsx), AlertDialog (ui/alert-dialog.tsx), atau Sheet (ui/sheet.tsx); ketiganya sudah memasang useBackToCloseRoot sehingga tombol kembali ponsel menutup overlay',
+      'overlay baru yang tidak lewat kit wajib memanggil useBackToClose (web/src/hooks/use-back-to-close.ts)',
+    ],
+    id: 'mobile-navigation',
+  });
+  const missing = OVERLAY_KIT.filter(
+    (kit) => !readFileSync(join(ROOT, kit), 'utf8').includes('useBackToCloseRoot'),
+  ).map((kit) => `${kit}: tidak memanggil useBackToCloseRoot`);
+  expectNoViolations(missing, {
+    summary: 'Kit overlay tidak lagi memasang useBackToCloseRoot',
+    fix: 'pasang kembali useBackToCloseRoot di akar komponen itu (lihat web/src/hooks/use-back-to-close.ts dan akar ui/dialog.tsx sebagai contoh)',
+    id: 'mobile-navigation',
+  });
 });
 
 test('lembar pilihan combobox dan mode pilih memasang useBackToClose', () => {
-  for (const file of [
+  const missing = [
     'web/src/components/combobox.tsx',
     'web/src/components/data-table/use-long-press-select.ts',
-  ]) {
-    expect(readFileSync(join(ROOT, file), 'utf8')).toContain('useBackToClose(');
-  }
+  ]
+    .filter((file) => !readFileSync(join(ROOT, file), 'utf8').includes('useBackToClose('))
+    .map((file) => `${file}: tidak memanggil useBackToClose(`);
+  expectNoViolations(missing, {
+    summary: 'Lembar pilihan combobox atau mode pilih tidak memasang useBackToClose',
+    fix: 'panggil useBackToClose(...) (web/src/hooks/use-back-to-close.ts) saat lembar/mode pilih terbuka agar tombol kembali ponsel menutupnya, bukan meninggalkan halaman',
+    id: 'mobile-navigation',
+  });
 });
 
 /** Pengecualian bernama: navigasi `search` tanpa `replace` yang memang sah (kosong: belum ada). */
@@ -89,14 +110,22 @@ test('navigate yang hanya mengubah search (filter/cari/urut/tab) memakai replace
     if (rel(file) === 'web/src/hooks/use-stack-navigation.ts') continue;
     const source = stripComments(readFileSync(file, 'utf8'));
     for (const call of callsOf(source, 'navigate(')) {
-      const staysOnPage = !/\bto:/.test(call) || /to:\s*['"]\.['"]/.test(call);
-      if (/\bsearch:/.test(call) && staysOnPage && !/replace:\s*true/.test(call)) {
+      const staysOnPage = !/\bto:/.test(call.text) || /to:\s*['"]\.['"]/.test(call.text);
+      if (/\bsearch:/.test(call.text) && staysOnPage && !/replace:\s*true/.test(call.text)) {
         if (!SEARCH_PUSH_EXCEPTIONS.has(rel(file)))
-          violations.push(`${rel(file)}: ${call.slice(0, 80)}`);
+          violations.push(`${rel(file)}:${call.line}: ${call.text.slice(0, 80)}`);
       }
     }
   }
-  expect(violations).toEqual([]);
+  expectNoViolations(violations, {
+    summary: 'navigate({ search }) di halaman yang sama tanpa replace: true',
+    fix: [
+      'filter, cari, urut, dan tab mengganti riwayat, bukan menambah: tulis navigate({ search: ..., replace: true })',
+      'push hanya untuk membuka View atau form baru; untuk navigasi berpindah halaman pakai useStackNavigation (web/src/hooks/use-stack-navigation.ts)',
+      'pengecualian sah bernama: tambahkan jalur berkas ke SEARCH_PUSH_EXCEPTIONS di scripts/mobile-navigation-guard.test.ts beserta alasannya',
+    ],
+    id: 'mobile-navigation',
+  });
 });
 
 test('rute form tulis (new/edit) bernavigasi lewat useStackNavigation, bukan navigate mentah', () => {
@@ -104,9 +133,17 @@ test('rute form tulis (new/edit) bernavigasi lewat useStackNavigation, bukan nav
   for (const file of walk(join(WEB, 'routes'))) {
     if (!/\/(new|edit)\.tsx$/.test(file.replaceAll('\\', '/'))) continue;
     const source = stripComments(readFileSync(file, 'utf8'));
-    if (/\bnavigate\(/.test(source) || /\buseNavigate\b/.test(source)) violations.push(rel(file));
+    const raw = /\bnavigate\(|\buseNavigate\b/.exec(source);
+    if (raw) violations.push(`${rel(file)}:${lineOf(source, raw.index)}: ${raw[0]}`);
   }
-  expect(violations).toEqual([]);
+  expectNoViolations(violations, {
+    summary: 'Rute form tulis (new/edit) memakai navigate mentah',
+    fix: [
+      'pakai useStackNavigation (web/src/hooks/use-stack-navigation.ts): simpan form Tambah = replace ke View record baru atau daftar; simpan form Ubah, Batal = pop',
+      'lihat rute new/edit lain (mis. web/src/routes/_app/item/new.tsx) sebagai contoh',
+    ],
+    id: 'mobile-navigation',
+  });
 });
 
 test('setiap useBlocker memakai leaveBlocker (pop berdelta 0 dari overlay tak boleh dihalangi; review nav C1)', () => {
@@ -114,8 +151,12 @@ test('setiap useBlocker memakai leaveBlocker (pop berdelta 0 dari overlay tak bo
   for (const file of walk(WEB)) {
     const source = stripComments(readFileSync(file, 'utf8'));
     for (const call of callsOf(source, 'useBlocker(')) {
-      if (!call.includes('leaveBlocker(')) offenders.push(rel(file));
+      if (!call.text.includes('leaveBlocker(')) offenders.push(`${rel(file)}:${call.line}`);
     }
   }
-  expect(offenders).toEqual([]);
+  expectNoViolations(offenders, {
+    summary: 'useBlocker tanpa leaveBlocker',
+    fix: 'tulis useBlocker({ shouldBlockFn: leaveBlocker(...), ... }) dengan leaveBlocker dari web/src/lib/leave-blocker.ts (pop berdelta 0 dari overlay bukan meninggalkan halaman; tanpa itu halaman dimuat ulang)',
+    id: 'mobile-navigation',
+  });
 });

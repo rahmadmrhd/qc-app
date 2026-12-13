@@ -3,7 +3,7 @@ import { seedBusinessUnit, seedLocation, seedRole, seedUser } from '@server-test
 import { type CallResult, callRoute } from '@server-test/call-route';
 import { createTestEnv, type TestEnv } from '@server-test/test-env';
 import type { RequestCtx } from './context';
-import { DbError } from './db';
+import { DbError, toDbError } from './db';
 import { appError } from './errors';
 import type { RoutePermission, RoutePermissionSpec, RouteTable } from './router';
 import { DB_UNAVAILABLE_MESSAGE, toErrorBody } from './router';
@@ -207,6 +207,18 @@ describe('dasar', () => {
       requestId: 'abcd1234',
     });
     expect(DB_UNAVAILABLE_MESSAGE).not.toContain('db:tunnel');
+    expect(DB_UNAVAILABLE_MESSAGE).not.toContain('bun run');
+    // Galat sungguhan dari driver membawa petunjuk jalur lokal untuk operator (`bun run qc doctor`, `db:up`, `db:provision`):
+    // petunjuk itu hanya di log, tidak pernah di badan jawaban ke klien.
+    const real = toDbError({ code: 'ECONNREFUSED', message: 'x' });
+    expect(real.message).toContain('bun run qc doctor');
+    const body = toErrorBody(real, 'abcd1234');
+    expect(body).toEqual({
+      code: 'UNAVAILABLE',
+      message: DB_UNAVAILABLE_MESSAGE,
+      requestId: 'abcd1234',
+    });
+    expect(JSON.stringify(body)).not.toMatch(/bun run|db:tunnel|db:up|doctor/);
     // galat DB lain tetap INTERNAL
     const other = new DbError('x', { errno: 1064, kind: 'other' });
     expect(toErrorBody(other, 'abcd1234').code).toBe('INTERNAL');

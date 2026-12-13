@@ -1,0 +1,4 @@
+# Akhiran baris diatur di sini, bukan oleh `core.autocrlf` tiap mesin: semua berkas teks disimpan dan di-checkout sebagai
+# LF (Biome dan tes yang membaca sumber mengharapkannya). Berkas biner dikenali sendiri oleh Git.
+# Pengecualian ada di folder masing-masing (`countrylock/.gitattributes`: contoh skrip router tetap CRLF).
+* text=auto eol=lf

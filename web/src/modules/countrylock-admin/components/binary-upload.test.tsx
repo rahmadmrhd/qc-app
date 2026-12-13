@@ -29,25 +29,27 @@ beforeEach(() => {
   });
 });
 
-const dialog = (fixedPath?: string) =>
+const target = (path: string) => ({ id: 'f9', path, headRev: 3 });
+
+const dialog = (path = 'firmware/system.npk') =>
   renderInRouter(
     <BinaryUploadDialog
       open
       onOpenChange={onOpenChange}
       onUploaded={onUploaded}
-      {...(fixedPath === undefined ? {} : { fixedPath })}
+      target={target(path)}
     />,
   );
 
-const biner = () => new File([new Uint8Array([1, 2, 3, 4, 5])], 'system.npk');
+const biner = () => new File([new Uint8Array([1, 2, 3, 4, 5])], 'lain.npk');
 
-describe('BinaryUploadDialog', () => {
-  test('memilih berkas jenis apa pun mengisi nama, lalu Unggah menjalankan start, chunk, dan finish', async () => {
+describe('BinaryUploadDialog (Ganti berkas)', () => {
+  test('jalur tetap: nama terkunci, lalu Unggah menjalankan start, chunk, dan finish', async () => {
     await dialog();
-    await userEvent.upload(await screen.findByTestId('file-picker-input'), biner());
-    expect(
-      ((await screen.findByLabelText(/Nama berkas di bundel/)) as HTMLInputElement).value,
-    ).toBe('system.npk');
+    const input = (await screen.findByLabelText(/Nama berkas di bundel/)) as HTMLInputElement;
+    expect(input.value).toBe('firmware/system.npk');
+    expect(input.disabled).toBe(true);
+    await userEvent.upload(screen.getByTestId('file-picker-input'), biner());
     await userEvent.click(screen.getByRole('button', { name: 'Unggah' }));
     await waitFor(() => expect(onUploaded).toHaveBeenCalledWith(SAVED));
     expect(apiMock.mock.calls.map((call) => call[0])).toEqual([
@@ -56,42 +58,48 @@ describe('BinaryUploadDialog', () => {
       'clUploads.finish',
     ]);
     expect(apiMock.mock.calls[0]?.[1]).toMatchObject({
-      path: 'system.npk',
+      path: 'firmware/system.npk',
       role: 'router',
       size: 5,
+      replaceFileId: 'f9',
+      baseSeq: 3,
     });
     expect(onOpenChange).toHaveBeenCalledWith(false);
   });
 
-  test('jalur tetap (versi baru berkas yang ada): nama terkunci', async () => {
-    await dialog('firmware/system.npk');
-    const input = (await screen.findByLabelText(/Nama berkas di bundel/)) as HTMLInputElement;
-    expect(input.value).toBe('firmware/system.npk');
-    expect(input.disabled).toBe(true);
-    await userEvent.upload(screen.getByTestId('file-picker-input'), biner());
+  test('revisi yang dikirim adalah yang terlihat saat dialog dibuka', async () => {
+    let bump: () => void = () => undefined;
+    function Host() {
+      const [headRev, setHeadRev] = useState(3);
+      bump = () => setHeadRev(4);
+      return (
+        <BinaryUploadDialog
+          open
+          onOpenChange={onOpenChange}
+          onUploaded={onUploaded}
+          target={{ id: 'f9', path: 'firmware/system.npk', headRev }}
+        />
+      );
+    }
+    await renderInRouter(<Host />);
+    await userEvent.upload(await screen.findByTestId('file-picker-input'), biner());
+    act(() => bump());
     await userEvent.click(screen.getByRole('button', { name: 'Unggah' }));
-    await waitFor(() =>
-      expect(apiMock.mock.calls[0]?.[1]).toMatchObject({ path: 'firmware/system.npk' }),
-    );
+    await waitFor(() => expect(apiMock.mock.calls[0]?.[1]).toMatchObject({ baseSeq: 3 }));
   });
 
   test('tanpa berkas: pesan galat dan server tidak dihubungi', async () => {
     await dialog();
-    await userEvent.type(await screen.findByLabelText(/Nama berkas di bundel/), 'a.bin');
-    await userEvent.click(screen.getByRole('button', { name: 'Unggah' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Unggah' }));
     expect(await screen.findByText('Pilih berkas yang akan diunggah')).toBeTruthy();
     expect(apiMock).not.toHaveBeenCalled();
   });
 
-  test('nama tak sah ditolak di klien', async () => {
-    await dialog();
+  test('versi baru berkas lama bernama melanggar tetap dapat diunggah', async () => {
+    await dialog('lama/a b.npk');
     await userEvent.upload(await screen.findByTestId('file-picker-input'), biner());
-    const input = (await screen.findByLabelText(/Nama berkas di bundel/)) as HTMLInputElement;
-    await userEvent.clear(input);
-    await userEvent.type(input, '/mutlak.bin');
     await userEvent.click(screen.getByRole('button', { name: 'Unggah' }));
-    expect(await screen.findByText(/tidak boleh diawali garis miring/)).toBeTruthy();
-    expect(apiMock).not.toHaveBeenCalled();
+    await waitFor(() => expect(apiMock.mock.calls[0]?.[1]).toMatchObject({ path: 'lama/a b.npk' }));
   });
 
   test('dialog ditutup saat unggahan hampir selesai: tidak berpindah halaman (onUploaded tak dipanggil)', async () => {
@@ -110,7 +118,14 @@ describe('BinaryUploadDialog', () => {
     function Host() {
       const [open, setOpen] = useState(true);
       close = () => setOpen(false);
-      return <BinaryUploadDialog open={open} onOpenChange={onOpenChange} onUploaded={onUploaded} />;
+      return (
+        <BinaryUploadDialog
+          open={open}
+          onOpenChange={onOpenChange}
+          onUploaded={onUploaded}
+          target={target('firmware/system.npk')}
+        />
+      );
     }
     await renderInRouter(<Host />);
     await userEvent.upload(await screen.findByTestId('file-picker-input'), biner());

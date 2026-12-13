@@ -29,8 +29,6 @@ const guard = createTokenGuard('desktop-countrylock', 'Bundel tidak tersedia', {
   windowMs: DOWNLOAD_RATE_WINDOW_MS,
 });
 const SHA256 = /^[0-9a-f]{64}$/;
-// `private`: tak boleh disimpan cache bersama (proxy/CDN): akses berkas dijaga token bersama, bukan sekadar URL.
-const IMMUTABLE = 'private, max-age=31536000, immutable';
 
 countryLockPublicApp.get('/manifest', async (c) => {
   const rejected = await guard.reject(c);
@@ -97,16 +95,19 @@ countryLockPublicApp.get('/files/:sha256', async (c) => {
     return response;
   }
 
-  // Berkas teks: isi di `cl_revisions.text_body` (dicari lewat jalur dan sha256 yang dirujuk bundel).
+  // Berkas teks: isi di `cl_revisions.text_body`, dicari menurut ISI (sha256 sudah dipastikan dirujuk bundel di atas),
+  // bukan jalur berkas: bundel terbit tetap terunduh setelah berkasnya diganti nama atau dipindah.
   const text = await c.env.DB.prepare(
-    'SELECT r.text_body AS body FROM cl_bundle_files b JOIN cl_files f ON f.path = b.path JOIN cl_revisions r ON r.file_id = f.id AND r.sha256 = b.sha256 WHERE b.sha256 = ? AND r.text_body IS NOT NULL LIMIT 1',
+    'SELECT text_body AS body FROM cl_revisions WHERE sha256 = ? AND text_body IS NOT NULL LIMIT 1',
   )
     .bind(sha256)
     .first<{ body: string }>();
   const baseHeaders: Record<string, string> = {
     'content-type': 'application/octet-stream',
     'accept-ranges': 'bytes',
-    'cache-control': IMMUTABLE,
+    // Tak boleh disimpan cache mana pun (spek bundel §9 butir 28): akses dijaga token bersama, dan cache HTTP klien
+    // menyimpan salinan kedua berkas pengaturan bersandi.
+    'cache-control': 'no-store',
     'x-content-type-options': 'nosniff',
     'referrer-policy': 'no-referrer',
   };

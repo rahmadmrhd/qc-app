@@ -44,6 +44,15 @@ export interface DraftRows {
    * (penyimpanan gagal) menjaga peristiwa Multi tetap tertunda di proses utama sampai penyimpanan berhasil.
    */
   addInjected(input: InjectedRowInput): Promise<AddInjectedResult>;
+  /**
+   * Serial (bentuk web) yang ditandai "perlu dicek ulang" (Task 9, butir 64/SN-lebih-awal): baris drafnya sudah
+   * tercatat (lewat `addInjected` saat tahap `verifying`), tetapi hasil akhir inject itu TIDAK sukses. Hanya di
+   * memori, TIDAK disimpan ke `bridge.draft` — `StagingRow` yang dipersis dan diparse modul Serial Number tidak
+   * boleh dibebani bidang baru ini (seam Task 9, lihat `country-lock-page.tsx`).
+   */
+  needsRecheck: ReadonlySet<string>;
+  /** Menandai serial (dinormalisasi) perlu dicek ulang; TIDAK menghapus atau mengubah baris draftnya. */
+  markNeedsRecheck(serial: string): void;
 }
 
 /**
@@ -56,6 +65,7 @@ export function useDraftRows(bridge: QcBridge): DraftRows {
   const [error, setError] = useState<string | null>(null);
   const [rows, setRows] = useState<StagingRow[]>([]);
   const [saveFailed, setSaveFailed] = useState(false);
+  const [needsRecheck, setNeedsRecheck] = useState<ReadonlySet<string>>(new Set());
 
   const rowsRef = useRef<StagingRow[]>([]);
   const readyRef = useRef(false);
@@ -196,6 +206,16 @@ export function useDraftRows(bridge: QcBridge): DraftRows {
     [isRegistered, persist, setNow],
   );
 
+  const markNeedsRecheck = useCallback((serial: string) => {
+    const key = normalizeSerial(serial);
+    setNeedsRecheck((current) => {
+      if (current.has(key)) return current;
+      const next = new Set(current);
+      next.add(key);
+      return next;
+    });
+  }, []);
+
   return {
     status,
     error,
@@ -205,5 +225,7 @@ export function useDraftRows(bridge: QcBridge): DraftRows {
     isRegistered,
     replace,
     addInjected,
+    needsRecheck,
+    markNeedsRecheck,
   };
 }

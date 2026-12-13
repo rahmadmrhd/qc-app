@@ -78,7 +78,18 @@ async function selectBrandAndFirmware() {
 
 const LOCK_HINT = 'Serial dari perangkat, tidak dapat diubah';
 
+/**
+ * Ringkasan draft ("Draft Serial Number" di `DraftSummary` lama) kini isi tab "Draft Serial" panel bawah ruang
+ * kerja (Task 9, `BottomPanel`/`DraftTable`) dan `hidden` secara bawaan: harus dibuka dulu sebelum tombol "Catat
+ * Serial Number" atau baris draft dapat dicari lewat `getByRole`/`getByText`. Nama aksesibel tab memuat hitungan
+ * TANPA spasi (mis. "Draft Serial3"), jadi dicocokkan lewat awalan.
+ */
+async function openDraftTab() {
+  await userEvent.click(await screen.findByRole('tab', { name: /^Draft Serial/ }));
+}
+
 async function openRecordDialog() {
+  await openDraftTab();
   await userEvent.click(await screen.findByRole('button', { name: 'Catat Serial Number' }));
   return screen.findByRole('dialog', { name: 'Catat Serial Number' });
 }
@@ -88,7 +99,8 @@ describe('canRecord (masuk dan berizin serial: edit)', () => {
     const bridge = createFakeBridge();
     bridge.draftRows.push(savedRow('AB12'));
     renderPage(bridge, { canRecord: true });
-    const summary = await screen.findByRole('region', { name: 'Draft Serial Number' });
+    await openDraftTab();
+    const summary = await screen.findByRole('region', { name: 'Draft Serial' });
     expect(within(summary).getByText('AB12')).toBeInTheDocument();
     expect(within(summary).getByText(/Belum diunggah ke Daftar Serial Number/)).toBeInTheDocument();
     // Form pencatatan tidak ada di halaman sebelum dialog dibuka.
@@ -115,7 +127,8 @@ describe('canRecord (masuk dan berizin serial: edit)', () => {
     const inject = screen.getByRole('button', { name: 'Inject' });
     await waitFor(() => expect(inject).toBeEnabled());
     await userEvent.click(inject);
-    const summary = await screen.findByRole('region', { name: 'Draft Serial Number' });
+    await openDraftTab();
+    const summary = await screen.findByRole('region', { name: 'Draft Serial' });
     expect(await within(summary).findByText('ABC123')).toBeInTheDocument();
     await waitFor(() =>
       expect(bridge.draftRows[0]).toMatchObject({ serial: 'ABC123', source: 'countrylock' }),
@@ -148,7 +161,8 @@ describe('tanpa hak mencatat', () => {
     const bridge = createFakeBridge();
     bridge.draftRows.push(savedRow('AB12'));
     renderPage(bridge, { canRecord: false, signedIn: false });
-    const summary = await screen.findByRole('region', { name: 'Draft Serial Number' });
+    await openDraftTab();
+    const summary = await screen.findByRole('region', { name: 'Draft Serial' });
     expect(within(summary).getByText('AB12')).toBeInTheDocument();
     expect(within(summary).getByText(/Masuk dulu untuk mencatat/)).toBeInTheDocument();
     expect(screen.queryByLabelText('Scan atau tempel serial (satu per baris)')).toBeNull();
@@ -156,6 +170,7 @@ describe('tanpa hak mencatat', () => {
 
   test('sudah masuk tetapi tanpa izin: alasan menyebut izin', async () => {
     renderPage(createFakeBridge(), { canRecord: false, signedIn: true });
+    await openDraftTab();
     expect(await screen.findByText(/tidak punya izin mencatat Serial Number/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Catat Serial Number' })).toBeNull();
   });

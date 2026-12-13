@@ -54,7 +54,23 @@ describe('invarian tabel', () => {
   const ids = Object.keys(API_ROUTES);
   test('kelompok di API_ROUTES = kelompok di API_GROUP_VERSIONS', () => {
     const fromRoutes = [...new Set(ids.map(apiGroup))].sort();
-    expect(Object.keys(API_GROUP_VERSIONS).sort()).toEqual(fromRoutes);
+    const registered = Object.keys(API_GROUP_VERSIONS).sort();
+    const missing = fromRoutes.filter((group) => !registered.includes(group));
+    const extra = registered.filter((group) => !fromRoutes.includes(group));
+    if (missing.length > 0 || extra.length > 0) {
+      const lines = ['Kelompok rute di shared/api.ts tidak sama dengan shared/api-versions.ts.'];
+      if (missing.length > 0) {
+        lines.push(`Belum terdaftar di API_GROUP_VERSIONS: ${missing.join(', ')}`);
+      }
+      if (extra.length > 0) {
+        lines.push(`Terdaftar tetapi tidak punya rute di API_ROUTES: ${extra.join(', ')}`);
+      }
+      lines.push(
+        'Cara memperbaiki: tambahkan `<kelompok>: { latest: 1, deprecated: [] },` di API_GROUP_VERSIONS (shared/api-versions.ts), atau buang entri yatimnya. `bun run qc make:module` dan `bun run qc make:route` melakukannya otomatis.',
+        'Rincian: docs/dev/guards.md#api-snapshot',
+      );
+      throw new Error(lines.join('\n'));
+    }
   });
   test('setiap id ber-@n punya id dasar', () => {
     for (const id of ids) {
@@ -137,9 +153,11 @@ describe('parseServerApis', () => {
 });
 
 describe('announcedApis', () => {
-  test('memuat 38 kelompok v1 dan mengembalikan salinan', () => {
+  test('memuat semua kelompok rute sebagai v1 dan mengembalikan salinan', () => {
+    // Jumlah kelompok diturunkan dari tabel rute, jadi menambah modul tidak perlu menyunting angka di sini.
+    const groups = new Set(Object.keys(API_ROUTES).map(apiGroup));
     const apis = announcedApis();
-    expect(Object.keys(apis)).toHaveLength(38);
+    expect(Object.keys(apis).sort()).toEqual([...groups].sort());
     for (const info of Object.values(apis)) expect(info).toEqual({ latest: 1, deprecated: [] });
     apis.qrcodes?.deprecated.push(9);
     if (apis.qrcodes) apis.qrcodes.latest = 7;

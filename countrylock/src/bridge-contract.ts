@@ -11,15 +11,21 @@ import {
   DRAFT_MAX_ROWS,
   MULTI_ACK_MAX,
 } from './bridge-channels';
-import type { CountryLockConfig } from './config';
+import type { BundleDto, BundleStatus } from './bundle-types';
 import type { DeviceInfo } from './device-info';
+import type { DeviceWebStatus, DeviceWebTarget, Rect } from './device-web/types';
 import { isValidHost } from './host';
 import type { PingKind } from './inject-plan';
 import type { MultiStartConfig } from './multi/engine';
 import { isIpv4, normalizeMac } from './multi/lease';
 import type { MultiSnapshot } from './multi/snapshot';
 import type { InjectedEvent } from './multi/types';
+import type { NetworkApplyRequest, NetworkApplyResponse, NetworkStatus } from './network/types';
 import type { AddResult, PendingEntry } from './pending';
+import type { ApplyObjectType, ApplyPlanResult, ApplyStep } from './router/apply-plan';
+import { POOL_NAME_MAX } from './router/apply-plan';
+import type { RouterDiff } from './router/reconcile';
+import type { RouterInventory, RouterProbeOutcome, RouterStatus } from './router/types';
 import type { Brand } from './script-template';
 
 export {
@@ -28,9 +34,15 @@ export {
   AUTH_ERROR_BRIDGE_VERSION,
   BRIDGE_CHANNELS,
   BRIDGE_VERSION,
+  BUNDLE_BRIDGE_VERSION,
+  BUNDLE_CHANGE_EVENT,
   CATALOG_BRIDGE_VERSION,
   CATALOG_CHANGE_EVENT,
   CATALOG_FILES_PATH,
+  CREDENTIALS_BRIDGE_VERSION,
+  CREDENTIALS_CHANGE_EVENT,
+  DEVICE_WEB_BRIDGE_VERSION,
+  DEVICE_WEB_CHANGE_EVENT,
   DRAFT_BRIDGE_VERSION,
   DRAFT_MAX_BYTES,
   DRAFT_MAX_ROWS,
@@ -39,15 +51,56 @@ export {
   MULTI_ACK_MAX,
   MULTI_BRIDGE_VERSION,
   MULTI_CHANGE_EVENT,
+  NETWORK_BRIDGE_VERSION,
+  NETWORK_CHANGE_EVENT,
   NOTIFICATIONS_BRIDGE_VERSION,
   NOTIFICATIONS_CHANGE_EVENT,
   PENDING_TARGET_BRIDGE_VERSION,
   PENDING_UPLOAD_BRIDGE_VERSION,
+  ROUTER_BRIDGE_VERSION,
+  ROUTER_CHANGE_EVENT,
+  ROUTER_SYNC_BRIDGE_VERSION,
+  ROUTER_SYNC_PROGRESS_EVENT,
   UI_UPDATE_READY_EVENT,
 } from './bridge-channels';
-
+export type {
+  BundleActiveDownload,
+  BundleDto,
+  BundlePhase,
+  BundleProgress,
+  BundleStatus,
+  BundleSyncError,
+} from './bundle-types';
+export type { DeviceWebState, DeviceWebStatus, DeviceWebTarget, Rect } from './device-web/types';
 export type { MultiDeviceDto, MultiSnapshot } from './multi/snapshot';
 export type { InjectedEvent, MultiTarget } from './multi/types';
+export type {
+  NetworkApplyOutcome,
+  NetworkApplyRequest,
+  NetworkApplyResponse,
+  NetworkFix,
+  NetworkStatus,
+} from './network/types';
+/** Terapkan selisih router jump, langkah 3 (jembatan v18): hasil `buildApplyPlan` (`@countrylock/router`, murni).
+ *  `ApplyFailure`/`ApplyFailureReason`/`ApplyPlanResult` (perbaikan final: alasan kegagalan `applyPlan` ikut
+ *  sampai ke dialog, bukan dibuang di `IpcDeps.routerSync.applyPlan`). */
+export type {
+  ApplyFailure,
+  ApplyFailureReason,
+  ApplyObjectType,
+  ApplyPlanResult,
+  ApplyStep,
+} from './router/apply-plan';
+export type { RouterDiff } from './router/reconcile';
+export type {
+  MarkerState,
+  MndpDevice,
+  RouterFacts,
+  RouterInventory,
+  RouterProbeOutcome,
+  RouterStatus,
+  RouterVerdictKind,
+} from './router/types';
 
 // --- Tipe kontrak -------------------------------------------------------------------------
 
@@ -59,34 +112,60 @@ export interface PingResult {
 export interface DeviceRequest {
   brand: Brand;
   host: string;
+  /**
+   * Kredensial opsional (jembatan v17): bersama-sama atau tidak sama sekali. Tanpa keduanya proses utama mencoba kredensial
+   * bawaan profil Merk lalu antrean kredensial tambahan (`credentials`).
+   */
+  username?: string;
+  password?: string;
+}
+
+/** `readRouterInfo`: kredensial router tetap wajib (tak memakai antrean). */
+export interface RouterDeviceRequest {
+  brand: Brand;
+  host: string;
   username: string;
   password: string;
 }
 
 export interface InjectRequest {
   id: string;
+  /** Driver (cara inject). */
   brand: Brand;
+  /** Identitas Merk (Data Item) di bundel; memilih profil bila ada lebih dari satu berdriver sama. Tanpa ini: profil pertama. */
+  brandId?: string;
   firmwareCode: string;
-  target: { ip: string; username: string; password: string };
+  /** `username`/`password` opsional (jembatan v17): bersama-sama atau tidak sama sekali, lihat `DeviceRequest`. */
+  target: { ip: string; username?: string; password?: string };
+  /**
+   * Model/serial/negara perangkat SUDAH DIKETAHUI dari bacaan SEBELUM skrip dijalankan (renderer: `info` yang
+   * sudah dibaca/ditampilkan sebelum tombol Inject ditekan; butir 70, klarifikasi butir 64). Tahap `verifying`
+   * (mode tunggal saja) memakai ini LANGSUNG, tanpa menunggu bacaan baru pasca-skrip — skrip inject rutin diakhiri
+   * reboot perangkat, sehingga bacaan baru nyaris selalu time-out. Field kosong ('') diperlakukan sama dengan
+   * tak ada (tak pernah terbaca).
+   */
+  knownInfo?: { model: string; serial: string; country: string };
 }
 
 export interface InjectResult {
   ok: boolean;
   stage: 'completed' | 'failed' | 'cancelled';
   message: string;
+  /**
+   * Model/serial/negara perangkat (tahap `verifying`, mode tunggal saja): berasal dari `knownInfo` pra-skrip
+   * (butir 70) begitu tahap itu dimulai, atau dari bacaan verifikasi pasca-skrip bila itu juga berhasil. Dapat
+   * terisi WALAU `ok: false` (verifikasi pasca-skrip gagal/time-out, mis. perangkat reboot) — SN tetap diketahui
+   * dari `knownInfo`, hanya ditandai "perlu dicek ulang" oleh pemanggil, bukan dibuang. Kosong bila tak pernah
+   * diketahui sama sekali (tanpa `knownInfo` dan bacaan baru pun gagal).
+   */
+  info?: { model: string; serial: string; country: string };
 }
 
 export interface InjectProgressDto {
-  stage: 'connecting' | 'sending' | 'running' | 'completed' | 'failed' | 'cancelled';
+  stage: 'connecting' | 'sending' | 'running' | 'verifying' | 'completed' | 'failed' | 'cancelled';
   message: string;
-}
-
-/** Paket skrip untuk renderer: isi skrip TIDAK dikirim, kata sandi server dikosongkan. */
-export interface PackageDto {
-  dir: string;
-  config: CountryLockConfig;
-  missing: string[];
-  warnings: string[];
+  /** Terisi mulai tahap `verifying`, dari `knownInfo` pra-skrip (butir 70; mode tunggal saja), TANPA menunggu bacaan baru. */
+  info?: { model: string; serial: string; country: string };
 }
 
 export type DeviceInfoResult =
@@ -148,12 +227,31 @@ export interface CatalogSnapshot {
 }
 
 /**
- * Konfigurasi mode Multi dari renderer: kredensial dasar TIDAK ikut (proses utama membacanya dari paket skrip aktif,
- * merk selalu Ubiquiti), jadi sandi tak pernah lewat renderer.
+ * Konfigurasi mode Multi dari renderer: kredensial dasar TIDAK ikut (proses utama membacanya dari profil Merk di bundel
+ * aktif: driver selalu ubiquiti, `brandId` memilih Merknya, tanpa itu profil pertama), jadi sandi tak pernah lewat renderer.
+ * `parallel` juga tak ikut: proses utama mencari Tipe `target.itemId` di katalognya sendiri. `excludeIp` juga tak ikut:
+ * proses utama mengisinya dari IP komputer di bundel (skema jembatan masih menerima dan mengabaikannya demi UI lama).
  */
-export type MultiStartDto = Omit<MultiStartConfig, 'base'>;
+export type MultiStartDto = Omit<MultiStartConfig, 'base' | 'parallel' | 'excludeIp'>;
 
 export interface MultiCredentialDto {
+  username: string;
+  password: string;
+}
+
+/** Antrean kredensial tambahan (jembatan v17): hanya jumlah entri yang masih berlaku; sandi tak pernah keluar dari proses utama. */
+export interface CredentialStatusDto {
+  count: number;
+}
+
+/**
+ * Satu entri antrean kredensial untuk daftar/kelola (Task 15, jembatan v17). Memuat `password` ASLI apa adanya
+ * (keputusan pemilik produk 2026-12-07, membalik rancangan awal "sandi tak pernah keluar dari proses utama"): kolam
+ * ini hanya menyimpan kredensial router/perangkat Country Lock untuk operator tepercaya, bukan rahasia akun; dialog
+ * "Ubah" di renderer memakai nilai ini untuk mengisi form, bukan memulainya kosong.
+ */
+export interface CredentialListDto {
+  id: number;
   username: string;
   password: string;
 }
@@ -169,14 +267,111 @@ export interface UpdateNowResult {
 
 export interface QcBridge {
   version: number;
-  package: {
-    load(): Promise<PackageDto | null>;
-    chooseDir(): Promise<PackageDto | null>;
+  /**
+   * Jembatan v12 (`BUNDLE_BRIDGE_VERSION`): bundel Country Lock aktif dari server (pengaturan, firmware); menggantikan
+   * `package`. Isi skrip dan sandi router TIDAK dikirim ke renderer (`BundleDto`).
+   */
+  bundle: {
+    /** Bundel aktif (setelah pergantian bila aman), atau `null` bila belum ada/rusak. Tak pernah melempar karena itu. */
+    get(): Promise<BundleDto | null>;
+    /**
+     * Menyinkronkan dari server; mengembalikan status akhir. `force` = tombol manual (melewati jarak minimum 30 dtk);
+     * tanpa `force` = pemicu otomatis (mis. halaman dibuka).
+     */
+    sync(options?: { force?: boolean }): Promise<BundleStatus>;
+    status(): Promise<BundleStatus>;
+    onChange(listener: (status: BundleStatus) => void): () => void;
+  };
+  /**
+   * Jembatan v14 (`NETWORK_BRIDGE_VERSION`): jaringan komputer. Status dimiliki proses utama; `apply` hanya dipanggil
+   * dari tombol (satu UAC) dan membawa fix, adapter, alamat, dan awalan yang dikonfirmasi operator; yang ditambahkan selalu IP bundel di adapter terpilih. `bypass`
+   * hanya berlaku saat verdict `unavailable`.
+   */
+  network: {
+    status(): Promise<NetworkStatus>;
+    check(): Promise<NetworkStatus>;
+    /**
+     * Yang dikonfirmasi operator (fix, adapter, alamat bundel); proses utama menolak (`stale`, tanpa UAC) bila salah satunya
+     * tak sama dengan keadaan segar.
+     */
+    apply(request: NetworkApplyRequest): Promise<NetworkApplyResponse>;
+    setAdapter(mac: string | null): Promise<NetworkStatus>;
+    bypass(): Promise<NetworkStatus>;
+    onChange(listener: (status: NetworkStatus) => void): () => void;
+  };
+  /**
+   * Jembatan v15 (`ROUTER_BRIDGE_VERSION`): keadaan router jump, hanya-baca. Status dimiliki proses utama; sandi router
+   * tidak pernah melewati jembatan (hanya `RouterStatus`).
+   */
+  router: {
+    status(): Promise<RouterStatus>;
+    check(): Promise<RouterStatus>;
+    onChange(listener: (status: RouterStatus) => void): () => void;
+  };
+  /**
+   * Jembatan v18 (`ROUTER_SYNC_BRIDGE_VERSION`): terapkan selisih router jump, langkah 3. `readDiff` membaca ulang
+   * router dan menghitung selisih TANPA menyusun rencana -- renderer memanggil `buildApplyPlan` (murni, dari
+   * `@countrylock/router`) sendiri atas `diff`/`actual` yang dikembalikan, untuk pratinjau sebelum operator
+   * menyetujui. `backupAndApply` mencadangkan keadaan aktual + selisih dari `readDiff` TERAKHIR (bukan dari
+   * `steps`) ke berkas lokal, lalu menjalankan `steps` satu per satu lewat REST, berhenti pada kegagalan pertama;
+   * ditolak bila belum ada `readDiff` sebelumnya di sesi dialog ini. Sandi router tidak pernah melewati jembatan
+   * ini (proses utama membacanya dari bundel aktif, sama seperti `router.status`/`router.check`). AMANDEMEN v18
+   * (perbaikan final, tanpa menaikkan versi jembatan -- v18 belum pernah rilis): `failedAt` kini didampingi
+   * `failure?` (`ApplyPlanResult`) yang membawa alasan gagalnya langkah itu (`outcome`/`reason`/`routerDetail`),
+   * supaya dialog Selesai dapat membedakan "berubah sejak ditinjau", penolakan router, dan kegagalan jaringan.
+   */
+  routerSync: {
+    readDiff(): Promise<
+      | {
+          ok: true;
+          diff: RouterDiff;
+          actual: RouterInventory;
+          blockedBySelfConnection: Array<{ type: ApplyObjectType; key: string }>;
+        }
+      | { ok: false; outcome: RouterProbeOutcome }
+    >;
+    backupAndApply(steps: ApplyStep[]): Promise<
+      ApplyPlanResult & {
+        /** Jalur lokal berkas cadangan JSON (Task 5) yang ditulis SEBELUM `steps` dijalankan. */
+        backupPath: string;
+      }
+    >;
+    onProgress(listener: (done: ApplyStep[], remaining: ApplyStep[]) => void): () => void;
+  };
+  /**
+   * Jembatan v16 (`DEVICE_WEB_BRIDGE_VERSION`): penampil halaman web perangkat di dalam jendela. Renderer hanya menyebut
+   * sasaran (merk atau MAC) dan kotak letak; URL, IP, dan halamannya sendiri tidak pernah melewati jembatan. Status
+   * hanya `DeviceWebStatus` (tanpa isi halaman).
+   */
+  deviceWeb: {
+    open(target: DeviceWebTarget): Promise<DeviceWebStatus>;
+    reload(): Promise<DeviceWebStatus>;
+    close(): Promise<DeviceWebStatus>;
+    /** Kotak penampil dalam piksel CSS (bilangan bulat) relatif ke area konten jendela. */
+    setBounds(rect: Rect): Promise<void>;
+    setVisible(visible: boolean): Promise<void>;
+    status(): Promise<DeviceWebStatus>;
+    onChange(listener: (status: DeviceWebStatus) => void): () => void;
   };
   device: {
     ping(host: string): Promise<PingResult>;
     readInfo(req: DeviceRequest): Promise<DeviceInfoResult>;
-    readRouterInfo(req: DeviceRequest): Promise<RouterInfoResult>;
+    readRouterInfo(req: RouterDeviceRequest): Promise<RouterInfoResult>;
+  };
+  /**
+   * Jembatan v17 (`CREDENTIALS_BRIDGE_VERSION`): antrean kredensial tambahan yang dipakai bersama mode Tunggal dan Multi di
+   * proses utama. `status`/`onChange` hanya jumlah. `list`/`update` (Task 15) memuat dan menerima sandi ASLI apa adanya
+   * (keputusan pemilik produk 2026-12-07: kolam ini bukan rahasia akun, operator boleh melihat dan menyunting sandi
+   * router/perangkat yang tersimpan — membalik rancangan awal "sandi tak pernah keluar dari proses utama"). Pada
+   * jembatan < v17 field ini tidak ada (pemakai memeriksa `version`/`CREDENTIALS_BRIDGE_VERSION`).
+   */
+  credentials: {
+    add(cred: MultiCredentialDto): Promise<void>;
+    status(): Promise<CredentialStatusDto>;
+    onChange(cb: (s: CredentialStatusDto) => void): () => void;
+    list(): Promise<CredentialListDto[]>;
+    update(id: number, cred: { username: string; password: string }): Promise<boolean>;
+    remove(id: number): Promise<boolean>;
   };
   inject: {
     run(req: InjectRequest): Promise<InjectResult>;
@@ -254,7 +449,6 @@ export interface QcBridge {
     setBlocked(reason: string | null): Promise<void>;
     /** Serial yang sudah ada di draft (sumber kebenaran = tabel draft di renderer). */
     setRegistered(serials: readonly string[]): Promise<void>;
-    prepareBridge(): Promise<{ ok: boolean; message: string }>;
     snapshot(): Promise<MultiSnapshot>;
     /** Peristiwa inject sukses yang belum di-ack; dikirim ulang sampai `ackInjected`. */
     pendingEvents(): Promise<InjectedEvent[]>;
@@ -301,22 +495,51 @@ const UsernameSchema = plain(128);
 // Kata sandi boleh kosong (Mikrotik `admin` bawaan tanpa sandi), tetapi dibatasi panjangnya.
 const PasswordSchema = plain(256, 0);
 
-export const DeviceRequestSchema = z.strictObject({
+/** `readRouterInfo`: kredensial router wajib (tak memakai antrean kredensial tambahan). */
+export const RouterDeviceRequestSchema = z.strictObject({
   brand: BrandSchema,
   host: HostSchema,
   username: UsernameSchema,
   password: PasswordSchema,
 });
 
+/** Username dan password dikirim bersamaan atau tidak sama sekali (jembatan v17). */
+const credentialsTogether = (value: { username?: string; password?: string }): boolean =>
+  (value.username === undefined) === (value.password === undefined);
+const CREDENTIALS_TOGETHER_MESSAGE = 'Username dan password harus dikirim bersamaan';
+
+export const DeviceRequestSchema = z
+  .strictObject({
+    brand: BrandSchema,
+    host: HostSchema,
+    username: UsernameSchema.optional(),
+    password: PasswordSchema.optional(),
+  })
+  .refine(credentialsTogether, CREDENTIALS_TOGETHER_MESSAGE);
+
+/** Field info perangkat (`model`/`serial`/`country`): boleh kosong (belum pernah terbaca). */
+const InfoFieldSchema = plain(128, 0);
+
+export const KnownDeviceInfoSchema = z.strictObject({
+  model: InfoFieldSchema,
+  serial: InfoFieldSchema,
+  country: InfoFieldSchema,
+});
+
 export const InjectRequestSchema = z.strictObject({
   id: InjectIdSchema,
   brand: BrandSchema,
+  brandId: plain(100).optional(),
   firmwareCode: plain(100),
-  target: z.strictObject({
-    ip: HostSchema,
-    username: UsernameSchema,
-    password: PasswordSchema,
-  }),
+  target: z
+    .strictObject({
+      ip: HostSchema,
+      username: UsernameSchema.optional(),
+      password: PasswordSchema.optional(),
+    })
+    .refine(credentialsTogether, CREDENTIALS_TOGETHER_MESSAGE),
+  // `knownInfo` (butir 70): data perangkat SUDAH DIKETAHUI dari bacaan sebelum skrip — lihat `InjectRequest`.
+  knownInfo: KnownDeviceInfoSchema.optional(),
 });
 
 const IsoTimestamp = z.iso.datetime({ offset: true });
@@ -369,6 +592,23 @@ export const MacArgSchema = z
     return mac;
   });
 
+/** Perbaikan jaringan yang dikonfirmasi operator (satu-satunya hal yang boleh dijalankan `network.apply`). */
+const NetworkFixSchema = z.enum(['add', 'fix-prefix', 'disable-dhcp']);
+
+/** MAC adapter bentuk Windows (`AA-BB-CC-DD-EE-FF`, huruf besar); disimpan apa adanya di pengaturan. */
+const WindowsMacSchema = z.string().regex(/^[0-9A-F]{2}(-[0-9A-F]{2}){5}$/);
+
+/** Konfirmasi perbaikan (keputusan 36 dan 37): objek ketat, tepat empat bidang. */
+const NetworkApplyRequestSchema = z.strictObject({
+  fix: NetworkFixSchema,
+  adapterMac: WindowsMacSchema,
+  computerIp: z
+    .string()
+    .max(15)
+    .refine((v) => isIpv4(v), 'IP komputer harus alamat IPv4'),
+  prefixLength: z.number().int().min(1).max(32),
+});
+
 /** IPv4 ketat atau kosong (kosong = tak ada IP yang dikecualikan); nama host tidak diterima. */
 const ExcludeIpSchema = z
   .string()
@@ -377,8 +617,10 @@ const ExcludeIpSchema = z
 
 export const MultiStartSchema = z.strictObject({
   firmwareCode: plain(100),
+  brandId: plain(100).optional(),
   concurrency: ConcurrencySchema,
-  excludeIp: ExcludeIpSchema,
+  // Diterima dan diabaikan (UI lama masih mengirimnya); proses utama mengisinya dari IP komputer di bundel.
+  excludeIp: ExcludeIpSchema.optional(),
   autoInject: z.boolean(),
   target: z.strictObject({
     itemId: plain(100),
@@ -396,16 +638,111 @@ export const MultiCredentialSchema = z.strictObject({
   password: plain(256, 1),
 });
 
+/** Kredensial untuk antrean bersama (jembatan v17): skema yang sama dengan `multi.addCredential`. */
+export const CredentialAddSchema = MultiCredentialSchema;
+
+/** ID entri antrean kredensial tambahan (Task 15); id 0 = bawaan profil Merk, bukan entri antrean, jadi minimal 1. */
+export const CredentialIdSchema = z.number().int().min(1);
+
+/** Ubah entri antrean kredensial (Task 15): batas sama dengan `MultiCredentialSchema`. */
+export const CredentialUpdateSchema = z.strictObject({
+  id: CredentialIdSchema,
+  username: UsernameSchema,
+  password: plain(256, 1),
+});
+
+/** Sasaran penampil: merk tunggal atau MAC Multi. Objek ketat; renderer tak pernah mengirim URL atau IP. */
+export const DeviceWebTargetSchema = z.discriminatedUnion('kind', [
+  z.strictObject({ kind: z.literal('single'), brandId: plain(100) }),
+  z.strictObject({ kind: z.literal('multi'), mac: MacArgSchema }),
+]);
+
+const RectSize = z.number().int().min(0).max(20000);
+// Posisi boleh negatif: pada tata letak satu kolom badan penampil ikut tergulir dan dapat berada di atas tepi jendela.
+// Proses utama menjepitnya ke area konten.
+const RectPosition = z.number().int().min(-20000).max(20000);
+/** Kotak penampil dalam piksel CSS: x dan y bilangan bulat -20000..20000, lebar dan tinggi 0..20000. */
+export const DeviceWebRectSchema = z.strictObject({
+  x: RectPosition,
+  y: RectPosition,
+  width: RectSize,
+  height: RectSize,
+});
+
+// --- Skema terapkan selisih router jump, langkah 3 (jembatan v18) -------------------------
+
+/** Maks. field RouterOS per `payload`/`expectedActual` dalam satu `ApplyStep` (lihat `apply-plan.ts`: paling banyak
+ *  sekitar lima field apa adanya per jenis objek; batas ini jauh di atasnya, hanya menjaga agar renderer tak mengirim
+ *  objek sembarang berukuran besar). */
+const ROUTER_OS_FIELDS_MAX = 20;
+/** Maks. `ApplyStep` per rencana penerapan (router jump yang ditangani fitur ini hanya 6 jenis objek, biasanya puluhan
+ *  entri; batas ini jauh di atas kebutuhan nyata). */
+const ROUTER_SYNC_PLAN_MAX = 500;
+
+/** Field RouterOS apa adanya (nama field -> nilai mentah) untuk `ApplyStep.payload`/`expectedActual`/`pool.ranges`
+ *  sub-struktur: dibatasi panjang dan jumlah entrinya, tanpa karakter kontrol pada nama maupun nilai. Nilai boleh
+ *  kosong (mis. `ranges` yang belum terhitung, lihat `buildApplyPlan`). */
+const RouterOsFieldsSchema = z
+  .record(plain(64), plain(512, 0))
+  .refine((obj) => Object.keys(obj).length <= ROUTER_OS_FIELDS_MAX, 'Terlalu banyak field');
+
+/**
+ * `.id` RouterOS opak (format `*<heksadesimal>`, sama dengan `ID_PATTERN` di `apply-client.ts` -- tidak diimpor dari
+ * sana karena modul itu proses utama/Electron-free TAPI milik `desktop/`, sedangkan skema ini di `countrylock/`
+ * dipakai juga oleh renderer/preload; duplikasi pola kecil ini sengaja, bukan kebetulan menyimpang). Id yang tak
+ * cocok tetap aman walau lolos di sini: `applyStep` proses utama menolaknya sendiri sebelum menulis apa pun
+ * (gagal tertutup, K7) -- skema ini hanya penyaring awal di tepi renderer.
+ */
+const ApplyActualIdSchema = z
+  .string()
+  .min(1)
+  .max(32)
+  .regex(/^\*[0-9A-Za-z]+$/, 'Id RouterOS tidak valid');
+
+const ApplyPoolSchema = z.strictObject({
+  // `POOL_NAME_MAX` (`./router/apply-plan`) adalah SATU-SATUNYA sumber batas ini -- `resolvePoolName` (K15)
+  // memangkas nama sintesisnya sendiri ke angka yang sama, jadi kedua sisi tak diam-diam menyimpang.
+  name: plain(POOL_NAME_MAX),
+  ranges: plain(512, 0),
+  expectedActual: z.strictObject({ ranges: plain(512, 0) }).optional(),
+});
+
+export const ApplyOpSchema = z.enum(['add', 'update', 'remove']);
+export const ApplyObjectTypeSchema = z.enum([
+  'bridge',
+  'address',
+  'dhcpServer',
+  'dhcpNetwork',
+  'nat',
+  'pool',
+]);
+
+/**
+ * `ApplyStep` (`@countrylock/router`, Task 3): renderer membangunnya sendiri lewat `buildApplyPlan` (murni) atas
+ * `diff`/`actual` hasil `routerSync.readDiff`, menampilkannya untuk ditinjau operator, lalu mengirim persis `steps`
+ * yang disetujui ke `routerSync.backupAndApply` -- tetap divalidasi di sini karena renderer tidak tepercaya dan
+ * langkah ini menulis ke router jump nyata.
+ */
+export const ApplyStepSchema = z.strictObject({
+  op: ApplyOpSchema,
+  type: ApplyObjectTypeSchema,
+  key: plain(256),
+  actualId: ApplyActualIdSchema.optional(),
+  payload: RouterOsFieldsSchema,
+  expectedActual: RouterOsFieldsSchema.optional(),
+  pool: ApplyPoolSchema.optional(),
+});
+
+export const RouterSyncPlanSchema = z.array(ApplyStepSchema).max(ROUTER_SYNC_PLAN_MAX);
+
 /**
  * Skema argumen per kanal (tuple: argumen berlebih ditolak). Dipegang di sini agar proses utama
  * tak perlu mengimpor zod sendiri dan agar kontrak serta validasinya satu tempat.
  */
 export const BRIDGE_ARGS = {
-  packageLoad: z.tuple([]),
-  packageChooseDir: z.tuple([]),
   devicePing: z.tuple([HostSchema]),
   deviceReadInfo: z.tuple([DeviceRequestSchema]),
-  deviceReadRouterInfo: z.tuple([DeviceRequestSchema]),
+  deviceReadRouterInfo: z.tuple([RouterDeviceRequestSchema]),
   injectRun: z.tuple([InjectRequestSchema]),
   injectCancel: z.tuple([InjectIdSchema]),
   pendingList: z.tuple([]),
@@ -420,6 +757,29 @@ export const BRIDGE_ARGS = {
   catalogGet: z.tuple([]),
   catalogRefresh: z.tuple([]),
   catalogStatus: z.tuple([]),
+  bundleGet: z.tuple([]),
+  bundleSync: z.tuple([z.strictObject({ force: z.boolean() })]),
+  bundleStatus: z.tuple([]),
+  networkStatus: z.tuple([]),
+  networkCheck: z.tuple([]),
+  networkApply: z.tuple([NetworkApplyRequestSchema]),
+  networkSetAdapter: z.tuple([z.union([z.null(), WindowsMacSchema])]),
+  networkBypass: z.tuple([]),
+  routerStatus: z.tuple([]),
+  routerCheck: z.tuple([]),
+  routerSyncReadDiff: z.tuple([]),
+  routerSyncBackupAndApply: z.tuple([RouterSyncPlanSchema]),
+  deviceWebOpen: z.tuple([DeviceWebTargetSchema]),
+  deviceWebReload: z.tuple([]),
+  deviceWebClose: z.tuple([]),
+  deviceWebSetBounds: z.tuple([DeviceWebRectSchema]),
+  deviceWebSetVisible: z.tuple([z.boolean()]),
+  deviceWebStatus: z.tuple([]),
+  credentialAdd: z.tuple([CredentialAddSchema]),
+  credentialStatus: z.tuple([]),
+  credentialList: z.tuple([]),
+  credentialUpdate: z.tuple([CredentialUpdateSchema]),
+  credentialRemove: z.tuple([CredentialIdSchema]),
   multiStart: z.tuple([MultiStartSchema]),
   multiStop: z.tuple([]),
   multiScan: z.tuple([]),
@@ -433,7 +793,6 @@ export const BRIDGE_ARGS = {
   multiAddCredential: z.tuple([MultiCredentialSchema]),
   multiSetBlocked: z.tuple([z.union([z.null(), plain(200)])]),
   multiSetRegistered: z.tuple([z.array(SerialArgSchema).max(DRAFT_MAX_ROWS)]),
-  multiPrepareBridge: z.tuple([]),
   multiSnapshot: z.tuple([]),
   multiPendingEvents: z.tuple([]),
   multiAckInjected: z.tuple([z.array(InjectIdSchema).max(MULTI_ACK_MAX)]),

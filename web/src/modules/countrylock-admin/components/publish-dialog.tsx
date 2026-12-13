@@ -1,7 +1,7 @@
 import type { ClBundleDto } from '@shared/contract';
-import type { ClIssue } from '@shared/countrylock-bundle';
+import { type ClIssue, NOT_IN_BUNDLE_CODE } from '@shared/countrylock-bundle';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { type FormEvent, useEffect, useState } from 'react';
+import { type FormEvent, useEffect, useId, useState } from 'react';
 import { toast } from 'sonner';
 import { FormDialogShell } from '@/components/form-dialog-shell';
 import { Alert, AlertDescription } from '@/components/ui/alert';
@@ -10,15 +10,10 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { describeError } from '@/lib/api/describe-error';
 import { clKeys, draftQueryOptions, usePublishBundle } from '../queries';
+import { RouterChecklistSection, routerRefsOf, useRouterChecklist } from './router-checklist';
 
 const FORM_ID = 'cl-publish-form';
 const NOTE_MAX = 200;
-
-/** Penjelasan akibat per kode temuan (melengkapi pesan server): apa yang terjadi bila tetap terbit. */
-const HINTS: Record<string, string> = {
-  DUPLICATE_ROUTER_NAME:
-    'Dua berkas router bernama sama saling menimpa di /temp router jump, sehingga skrip memakai berkas yang salah. Ganti salah satu namanya.',
-};
 
 /** Akibat perubahan alamat/jaringan yang harus dipahami penerbit sebelum bundel diterbitkan. */
 const ADDRESS_CONSEQUENCES = [
@@ -51,14 +46,36 @@ function IssueList({
             <li key={`${issue.code}-${issue.path ?? ''}-${index}`}>
               {issue.path ? <code className="mr-1 text-xs">{issue.path}</code> : null}
               {issue.message}
-              {HINTS[issue.code] ? (
-                <span className="mt-0.5 block text-xs">{HINTS[issue.code]}</span>
-              ) : null}
             </li>
           ))}
         </ul>
       </AlertDescription>
     </Alert>
+  );
+}
+
+const NOT_IN_BUNDLE_PREFIX = 'Tidak ikut bundel: ';
+
+/** Berkas draf yang tidak akan terbit beserta alasannya (spek 2026-12-05 §5.8). */
+function OutsideBundle({ issues }: { issues: readonly ClIssue[] }) {
+  const id = useId();
+  if (issues.length === 0) return null;
+  return (
+    <section aria-labelledby={id} className="space-y-1 rounded-md border p-3 text-sm">
+      <h3 id={id} className="font-medium">
+        Tidak ikut bundel
+      </h3>
+      <ul className="list-disc space-y-1 pl-5">
+        {issues.map((issue) => (
+          <li key={issue.path} className="break-all">
+            <code className="mr-1 text-xs">{issue.path}</code>
+            <span className="text-muted-foreground">
+              {issue.message.replace(NOT_IN_BUNDLE_PREFIX, '')}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 
@@ -71,7 +88,8 @@ export interface PublishDialogProps {
 /**
  * Dialog Terbitkan: menghitung ulang draf saat dibuka (berkas hidup, firmware, temuan validasi, hash kandidat). Temuan
  * `error` memblokir tombol, `warning` hanya ditampilkan; catatan wajib; draf yang sama dengan bundel terbit terakhir tidak
- * dapat diterbitkan lagi. Server tetap penjaga: draf yang berubah di tengah jalan menjawab konflik dan dialog menampilkannya.
+ * dapat diterbitkan lagi. Perubahan berkas router harus dicentang sudah disiapkan (hanya penjaga di web; spek 2026-12-04
+ * §6.1). Server tetap penjaga: draf yang berubah di tengah jalan menjawab konflik dan dialog menampilkannya.
  */
 export function PublishDialog({ open, onOpenChange, onPublished }: PublishDialogProps) {
   const client = useQueryClient();
@@ -92,11 +110,21 @@ export function PublishDialog({ open, onOpenChange, onPublished }: PublishDialog
   }, [open, client]);
 
   const data = draft.data;
+  const outside = data?.issues.filter((issue) => issue.code === NOT_IN_BUNDLE_CODE) ?? [];
+  const outsidePaths = new Set(outside.map((issue) => issue.path));
+  const included = data?.files.filter((file) => !outsidePaths.has(file.path));
+  const router = useRouterChecklist(
+    open,
+    included === undefined ? undefined : routerRefsOf(included),
+  );
   const errors = data?.issues.filter((issue) => issue.severity === 'error') ?? [];
   const addressChanges = data?.issues.filter((issue) => issue.code === 'ADDRESS_CHANGED') ?? [];
   const warnings =
     data?.issues.filter(
-      (issue) => issue.severity === 'warning' && issue.code !== 'ADDRESS_CHANGED',
+      (issue) =>
+        issue.severity === 'warning' &&
+        issue.code !== 'ADDRESS_CHANGED' &&
+        issue.code !== NOT_IN_BUNDLE_CODE,
     ) ?? [];
   // Perubahan alamat tidak memblokir, tetapi penerbit wajib menyatakan paham akibatnya.
   const needsAcknowledge = addressChanges.length > 0;
@@ -114,7 +142,8 @@ export function PublishDialog({ open, onOpenChange, onPublished }: PublishDialog
     !draft.isFetching &&
     blockedReason === null &&
     note.trim() !== '' &&
-    (!needsAcknowledge || understood);
+    (!needsAcknowledge || understood) &&
+    router.allows;
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
@@ -136,7 +165,7 @@ export function PublishDialog({ open, onOpenChange, onPublished }: PublishDialog
       onOpenChange={onOpenChange}
       formId={FORM_ID}
       title="Terbitkan bundel"
-      description="Bundel memuat revisi terbaru semua berkas draf dan tidak dapat diubah setelah terbit."
+      description="Bundel memuat revisi terbaru berkas yang dipakai firmware beserta rujukannya, dan tidak dapat diubah setelah terbit."
       size="lg"
       submitting={publish.isPending}
       submitDisabled={!canSubmit}
@@ -156,9 +185,9 @@ export function PublishDialog({ open, onOpenChange, onPublished }: PublishDialog
         {data ? (
           <>
             <dl className="grid gap-x-4 gap-y-1 text-sm sm:grid-cols-[9rem_1fr]">
-              <dt className="text-muted-foreground">Isi draf</dt>
+              <dt className="text-muted-foreground">Isi bundel</dt>
               <dd>
-                {data.files.length} berkas, {data.firmwares.length} firmware
+                {included?.length ?? 0} berkas, {data.firmwares.length} firmware
               </dd>
               <dt className="text-muted-foreground">Hash komputer</dt>
               <dd>
@@ -193,6 +222,8 @@ export function PublishDialog({ open, onOpenChange, onPublished }: PublishDialog
               </div>
             ) : null}
             <IssueList issues={warnings} color="warning" />
+            <OutsideBundle issues={outside} />
+            <RouterChecklistSection state={router} />
             {data.changed ? null : (
               <Alert color="info">
                 <AlertDescription>

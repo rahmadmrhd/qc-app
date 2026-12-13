@@ -25,4 +25,20 @@ describe('resolveCatalogToken', () => {
       expect(result.problem).not.toContain(value);
     }
   });
+
+  test('mode wajib (build rilis): kosong atau tak sah melempar tanpa memuat nilainya', () => {
+    expect(() => resolveCatalogToken({}, true)).toThrow(/CATALOG_TOKEN wajib/);
+    expect(() => resolveCatalogToken({ CATALOG_TOKEN: '   ' }, true)).toThrow(
+      /CATALOG_TOKEN wajib/,
+    );
+    const bad = `${'a'.repeat(40)} spasi`;
+    expect(() => resolveCatalogToken({ CATALOG_TOKEN: bad }, true)).toThrow(/tidak sah/);
+    try {
+      resolveCatalogToken({ CATALOG_TOKEN: bad }, true);
+    } catch (error) {
+      expect((error as Error).message).not.toContain(bad);
+    }
+    const token = 'ab12'.repeat(10);
+    expect(resolveCatalogToken({ CATALOG_TOKEN: token }, true)).toEqual({ token, problem: null });
+  });
 });

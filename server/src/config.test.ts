@@ -105,6 +105,61 @@ describe('loadConfig', () => {
     expect(error.problems).toHaveLength(1);
   });
 
+  test('konfigurasi DB bentuk terpisah (DB_HOST dkk) disusun menjadi databaseUrl', () => {
+    const { DATABASE_URL: _url, ...rest } = VALID;
+    const config = loadConfig({
+      ...rest,
+      DB_HOST: '127.0.0.1',
+      DB_PORT: '3307',
+      DB_DATABASE: 'qc_dev',
+      DB_USERNAME: 'qc_dev',
+      DB_PASSWORD: 'p@ss:word',
+    });
+    expect(config.databaseUrl).toBe('mysql://qc_dev:p%40ss%3Aword@127.0.0.1:3307/qc_dev');
+  });
+
+  test('DB_POOL_SIZE bukan bagian konfigurasi koneksi: tidak membuat campuran dengan DATABASE_URL', () => {
+    const config = loadConfig({ ...VALID, DB_POOL_SIZE: '5' });
+    expect(config.databaseUrl).toBe(VALID.DATABASE_URL as string);
+    expect(config.dbPoolSize).toBe(5);
+  });
+
+  test('DATABASE_URL bersama DB_* = SATU problem yang menyebut nama variabel tanpa nilainya', () => {
+    const error = errorOf({ ...VALID, DB_HOST: 'host-rahasia-xyz', DB_PASSWORD: 'sandi-xyz' });
+    expect(error.problems).toEqual([
+      'DATABASE_URL tidak boleh diisi bersama DB_HOST, DB_PASSWORD; pilih salah satu bentuk',
+    ]);
+    expect(error.message).not.toContain('xyz');
+    expect(error.message).not.toContain('rahasia-db');
+  });
+
+  test('bentuk terpisah tak lengkap atau tak sah disebut dengan nama variabel saja', () => {
+    const { DATABASE_URL: _url, ...rest } = VALID;
+    const partial = errorOf({ ...rest, DB_HOST: '127.0.0.1', DB_USERNAME: 'u' });
+    expect(partial.problems).toEqual([
+      'Konfigurasi DB terpisah belum lengkap: DB_DATABASE belum diisi',
+    ]);
+    const badPort = errorOf({
+      ...rest,
+      DB_HOST: '127.0.0.1',
+      DB_DATABASE: 'd',
+      DB_USERNAME: 'u',
+      DB_PORT: 'xyz',
+    });
+    expect(badPort.problems).toEqual(['DB_PORT harus bilangan bulat 1-65535']);
+    expect(badPort.message).not.toContain('xyz');
+  });
+
+  test('tanpa konfigurasi DB sama sekali: tetap satu problem "variabel wajib" yang menyebut kedua bentuk', () => {
+    const { DATABASE_URL: _url, ...rest } = VALID;
+    const error = errorOf(rest);
+    expect(error.problems).toHaveLength(1);
+    expect(error.message).toContain(
+      'DATABASE_URL (atau DB_HOST, DB_DATABASE, DB_USERNAME, DB_PASSWORD)',
+    );
+    expect(error.message).not.toContain('SESSION_SECRET');
+  });
+
   test('hanya yang hilang yang disebut; nilai yang diisi tidak pernah bocor ke pesan', () => {
     const { DATABASE_URL: _db, OAUTH_CLIENT_ID: _oauth, ...rest } = VALID;
     const error = errorOf(rest);

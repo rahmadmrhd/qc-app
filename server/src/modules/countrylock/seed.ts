@@ -2,6 +2,7 @@ import { DbError } from '@server/core/db';
 import type { Env } from '@server/core/env';
 import { nowIso } from '@server/core/env';
 import { newId } from '@server/core/id';
+import { liveWhere } from '@server/core/soft-delete';
 
 /**
  * Firmware awal Country Lock (17), disalin dari daftar tetap lama `FIRMWARE_BY_BRAND` (`shared/firmware.ts`) sebelum
@@ -45,61 +46,77 @@ async function retryDeadlock<T>(run: () => Promise<T>): Promise<T> {
   }
 }
 
-/** Penanda di tabel `settings`: seed firmware awal sudah pernah berjalan (satu kali seumur basis data). */
+/** Penanda di tabel `settings`: seed firmware awal sudah lengkap (satu kali seumur basis data). */
 export const COUNTRYLOCK_FIRMWARE_SEEDED_KEY = 'COUNTRYLOCK_FIRMWARE_SEEDED';
 
+const DRIVERS = ['mikrotik', 'ubiquiti'] as const;
+
 /**
- * Mengisi `cl_firmwares` dengan firmware awal SEKALI SAJA seumur basis data: sesudah penanda
- * `COUNTRYLOCK_FIRMWARE_SEEDED` ada, seed tak pernah menulis lagi (firmware yang kodenya diganti, dihapus, atau seluruh
- * daftarnya dikosongkan admin tidak dihidupkan kembali saat start berikutnya). Lingkungan yang sudah di-seed versi lama
- * (tabel berisi baris tetapi penanda belum ada) hanya diberi penanda. Aman dijalankan serentak: sebuah `(brand, code)`
- * hanya dimasukkan bila belum ada baris sama sekali, bentrokan di indeks `cl_firmwares_code_live` diabaikan
- * (`ON DUPLICATE KEY UPDATE id = id`), dan penanda ditulis `INSERT IGNORE` SETELAH baris terisi (kegagalan di tengah
- * dicoba lagi saat start berikutnya). `script_path` kosong dan `parallel` mati: admin/impor mengisinya kemudian.
- * Dipanggil `createServer` tiap start setelah migrasi (bukan migrasi SQL: pemeriksa dump pemulihan menolak DML biasa).
+ * Mengisi `cl_firmwares` dengan firmware awal. Firmware dikenali lewat id Merk (Fase 1b): tiap driver dipetakan ke Merk
+ * HIDUP berkunci 'mikrotik'/'ubiquiti' (yang tertua bila ada beberapa); driver yang Merknya belum ada DILEWATI dan penanda
+ * `COUNTRYLOCK_FIRMWARE_SEEDED` tidak ditulis, sehingga start berikutnya melengkapinya setelah Merk dibuat. Driver yang
+ * sudah punya baris firmware apa pun (hidup maupun terhapus; kolom berisi id Merk atau kunci lama yang belum dipetakan)
+ * tidak diisi lagi: firmware yang kodenya diganti atau dihapus admin tak dihidupkan kembali. Sesudah penanda ada seed tak
+ * pernah menulis lagi. Aman dijalankan serentak: sebuah `(brand, code)` hanya dimasukkan bila belum ada baris sama sekali,
+ * bentrokan di indeks `cl_firmwares_code_live` diabaikan (`ON DUPLICATE KEY UPDATE id = id`), dan penanda ditulis
+ * `INSERT IGNORE` SETELAH baris terisi. `script_path` kosong: admin/impor mengisinya kemudian. Dipanggil `createServer`
+ * tiap start setelah migrasi (bukan migrasi SQL: pemeriksa dump pemulihan menolak DML biasa).
  */
 export async function seedCountryLockFirmwares(env: Env): Promise<{ inserted: number }> {
   const marked = await env.DB.prepare('SELECT 1 AS ok FROM settings WHERE `key` = ?')
     .bind(COUNTRYLOCK_FIRMWARE_SEEDED_KEY)
     .first();
   if (marked !== null) return { inserted: 0 };
-  const markSeeded = () =>
-    env.DB.prepare('INSERT IGNORE INTO settings (`key`, value) VALUES (?, ?)')
-      .bind(COUNTRYLOCK_FIRMWARE_SEEDED_KEY, nowIso(env))
-      .run();
-  const existing = await env.DB.prepare('SELECT 1 AS ok FROM cl_firmwares LIMIT 1').first();
-  if (existing !== null) {
-    await markSeeded();
-    return { inserted: 0 };
-  }
   const now = nowIso(env);
   let inserted = 0;
-  const perBrand: Record<string, number> = {};
-  for (const firmware of INITIAL_FIRMWARES) {
-    const sort = (perBrand[firmware.brand] ?? 0) + 10;
-    perBrand[firmware.brand] = sort;
-    const result = await retryDeadlock(() =>
-      env.DB.prepare(
-        `INSERT INTO cl_firmwares (id, brand, code, label, script_path, parallel, sort, removed_at, created_at, updated_at)
-       SELECT ?, ?, ?, ?, NULL, 0, ?, '', ?, ? FROM DUAL
+  let complete = true;
+  for (const driver of DRIVERS) {
+    const brand = await env.DB.prepare(
+      `SELECT b.id FROM brands b WHERE b.\`key\` = ? AND ${liveWhere('b')} ORDER BY b.created_at, b.id LIMIT 1`,
+    )
+      .bind(driver)
+      .first<{ id: string }>();
+    if (brand === null) {
+      complete = false;
+      continue;
+    }
+    const existing = await env.DB.prepare(
+      'SELECT 1 AS ok FROM cl_firmwares WHERE brand IN (?, ?) LIMIT 1',
+    )
+      .bind(brand.id, driver)
+      .first();
+    if (existing !== null) continue;
+    let sort = 0;
+    for (const firmware of INITIAL_FIRMWARES) {
+      if (firmware.brand !== driver) continue;
+      sort += 10;
+      const result = await retryDeadlock(() =>
+        env.DB.prepare(
+          `INSERT INTO cl_firmwares (id, brand, code, label, script_path, sort, removed_at, created_at, updated_at)
+       SELECT ?, ?, ?, ?, NULL, ?, '', ?, ? FROM DUAL
        WHERE NOT EXISTS (SELECT 1 FROM cl_firmwares WHERE brand = ? AND code = ?)
        ON DUPLICATE KEY UPDATE id = id`,
-      )
-        .bind(
-          newId(),
-          firmware.brand,
-          firmware.code,
-          firmware.label,
-          sort,
-          now,
-          now,
-          firmware.brand,
-          firmware.code,
         )
-        .run(),
-    );
-    inserted += result.meta.changes > 0 ? 1 : 0;
+          .bind(
+            newId(),
+            brand.id,
+            firmware.code,
+            firmware.label,
+            sort,
+            now,
+            now,
+            brand.id,
+            firmware.code,
+          )
+          .run(),
+      );
+      inserted += result.meta.changes > 0 ? 1 : 0;
+    }
   }
-  await markSeeded();
+  if (complete) {
+    await env.DB.prepare('INSERT IGNORE INTO settings (`key`, value) VALUES (?, ?)')
+      .bind(COUNTRYLOCK_FIRMWARE_SEEDED_KEY, nowIso(env))
+      .run();
+  }
   return { inserted };
 }

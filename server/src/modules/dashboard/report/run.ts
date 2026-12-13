@@ -23,6 +23,7 @@ import { appError } from '@server/core/errors';
 import { newId } from '@server/core/id';
 import { redactSecrets } from '@server/core/redact';
 import { loadUserContext, type UserContext } from '@server/modules/access/context';
+import { stripTrailingSlashes } from '@server/modules/auth/oauth';
 import { widgetMeta } from '@shared/dashboard';
 import { type EmailWidgetData, toEmailDto } from '@shared/dashboard-public';
 import {
@@ -206,12 +207,12 @@ function expiresLabel(expiresMs: number, linkDays: number): string {
 }
 
 function dashboardUrl(env: Env): string {
-  const origin = env.APP_ORIGIN?.trim().replace(/\/+$/, '') ?? '';
+  const origin = stripTrailingSlashes(env.APP_ORIGIN?.trim() ?? '');
   return `${origin}/dashboard`;
 }
 
 function previewUrl(env: Env): string {
-  const origin = env.APP_ORIGIN?.trim().replace(/\/+$/, '') ?? '';
+  const origin = stripTrailingSlashes(env.APP_ORIGIN?.trim() ?? '');
   return `${origin}${PREVIEW_PATH}`;
 }
 

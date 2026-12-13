@@ -8,6 +8,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
+import { Button } from '@/components/ui/button';
 
 /**
  * Konfirmasi hapus (soft delete): "Hapus {count} {subject}?", kalimat bahwa data dapat dipulihkan, dan `usage`
@@ -22,7 +23,9 @@ export function ConfirmDeleteDialog({
   subject,
   usage,
   permanent = false,
+  consequence,
   blockedReason,
+  onRetry,
   onConfirm,
   busy = false,
 }: {
@@ -32,8 +35,12 @@ export function ConfirmDeleteDialog({
   subject: string;
   usage?: string;
   permanent?: boolean;
+  /** Menimpa kalimat bawaan bila cara memulihkannya lain (mis. lewat riwayat berkas). */
+  consequence?: string;
   /** Alasan hapus tidak mungkin (mis. masih dipakai): tampil di dialog dan tombol Hapus nonaktif. */
   blockedReason?: string;
+  /** Bila alasannya data yang gagal dimuat: tombol "Coba lagi" di footer. */
+  onRetry?: () => void;
   onConfirm: () => void;
   busy?: boolean;
 }) {
@@ -51,9 +58,10 @@ export function ConfirmDeleteDialog({
             Hapus {count} {subject}?
           </AlertDialogTitle>
           <AlertDialogDescription>
-            {permanent
-              ? 'Dihapus permanen dan tidak dapat dikembalikan.'
-              : 'Data dapat dipulihkan dari tampilan Terhapus.'}
+            {consequence ??
+              (permanent
+                ? 'Dihapus permanen dan tidak dapat dikembalikan.'
+                : 'Data dapat dipulihkan dari tampilan Terhapus.')}
             {usage ? <span className="mt-1 block">{usage}</span> : null}
             {blockedReason ? (
               <span className="mt-1 block text-destructive-text">{blockedReason}</span>
@@ -62,6 +70,11 @@ export function ConfirmDeleteDialog({
         </AlertDialogHeader>
         <AlertDialogFooter>
           <AlertDialogCancel disabled={busy}>Batal</AlertDialogCancel>
+          {onRetry ? (
+            <Button type="button" variant="outline" color="primary" onClick={onRetry}>
+              Coba lagi
+            </Button>
+          ) : null}
           <AlertDialogAction
             color="destructive"
             variant="solid"

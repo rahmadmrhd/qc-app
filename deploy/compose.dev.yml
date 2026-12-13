@@ -1,0 +1,52 @@
+# MariaDB LOKAL untuk developer (BUKAN produksi/staging; jangan dipakai di server). Mengikuti resep CI dan VPS: MariaDB 11.8
+# dengan deploy/mariadb/qc.cnf (kolasi utf8mb4_nopad_bin, sql_mode ketat), ditambah skema qc_dev dan akun qc_dev/qc_test
+# dari deploy/mariadb/local-init.sql.
+#
+# Pakai lewat CLI (jalur absolut -f dan variabel port diurus untukmu):
+#   bun run qc db:up              menyalakan dan menunggu siap
+#   bun run qc db:down            mematikan (data tetap ada)
+#   bun run qc db:reset --yes     hapus data lalu buat ulang dari nol
+#   bun run qc db:status          status kontainer dan uji koneksi
+# Port host bawaan 3307 (bukan 3306 agar tidak bentrok dengan MySQL/MariaDB lain); ganti lewat QC_LOCAL_DB_PORT atau
+# `bun run qc db:up --port N`, lalu samakan DB_PORT dan QC_TEST_DB_PORT (`bun run qc env:init --force --port N`).
+# Port hanya di-bind ke 127.0.0.1: tidak terbuka ke jaringan.
+#
+# Kata sandi root di bawah HANYA untuk DB di mesinmu sendiri, bukan rahasia. Skrip init berjalan sekali, saat volume baru
+# dibuat; mengubah local-init.sql tidak berpengaruh pada volume lama (`bun run qc db:reset --yes`).
+name: qc-local
+
+services:
+  db:
+    image: mariadb:11.8
+    container_name: qc-local-db
+    restart: unless-stopped
+    # Pengaturan wajib qc.cnf juga dipasang sebagai flag mariadbd (pola deploy/compose.yml): flag menang atas berkas konfigurasi
+    # dan tetap berlaku bila qc.cnf diabaikan. Isinya WAJIB sama dengan [mysqld] di mariadb/qc.cnf (dijaga
+    # scripts/cli/local-files.test.ts).
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_nopad_bin
+      - --max-connections=40
+      - --sql-mode=STRICT_TRANS_TABLES,ERROR_FOR_DIVISION_BY_ZERO,NO_ENGINE_SUBSTITUTION
+    environment:
+      # Tanpa MARIADB_DATABASE/MARIADB_USER: skema dan akun dibuat local-init.sql agar kolasinya eksplisit.
+      MARIADB_ROOT_PASSWORD: qc_root_local
+    ports:
+      - "127.0.0.1:${QC_LOCAL_DB_PORT:-3307}:3306"
+    volumes:
+      # Volume bernama (bukan bind-mount folder dari Windows/NTFS: lambat dan bermasalah izin).
+      - qc-local-db-data:/var/lib/mysql
+      # Berkas konfigurasi MariaDB diabaikan bila world-writable (mungkin terjadi pada bind-mount dari Windows); karena itu
+      # nilai wajibnya diulang di `command:` di atas. `bun run qc doctor` memeriksa kolasi dan sql_mode.
+      - ./mariadb/qc.cnf:/etc/mysql/conf.d/qc.cnf:ro
+      - ./mariadb/local-init.sql:/docker-entrypoint-initdb.d/10-local-init.sql:ro
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 5s
+      timeout: 5s
+      retries: 24
+      start_period: 20s
+
+volumes:
+  qc-local-db-data:
+    name: qc-local-db-data

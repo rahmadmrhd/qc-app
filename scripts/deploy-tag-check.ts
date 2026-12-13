@@ -7,11 +7,14 @@
 //    sendirian (penulis berizin tulis dapat memicu workflow lain yang memakai token yang sama); syarat lain tetap pagar utama.
 //  - downgrade: pemeriksaan terbaik dari CI (`refs/deployed/<env>` dapat basi); pagar yang berwenang ada di VPS
 //    (`deploy/deploy.sh` `schema_guard`), dengan aturan yang sama.
+import { MIGRATION_NAME_PATTERN } from '../server/src/core/migration-names';
 import { hasContractMarker } from './migration-contract';
 
 const TAG_PATTERN = /^server-v((?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*))$/;
 const SHA_PATTERN = /^[0-9a-f]{40}$/;
-const MIGRATION_PATTERN = /^[0-9]{4}_[a-z0-9_]+\.sql$/;
+// Satu sumber dengan migrator: NNNN_nama.sql (lama) atau YYYYMMDDHHMMSS_nama.sql (baru); paritas dengan `deploy.sh` dan
+// `deploy-tag.yml` dijaga `scripts/migration-names.test.ts`. Hanya bentuk (anti-injeksi), validitas tanggal dijaga tes CI.
+const MIGRATION_PATTERN = MIGRATION_NAME_PATTERN;
 const RELEASE_BOT = 'github-actions[bot]';
 
 /** `server-vX.Y.Z` (tanpa nol di depan, tanpa pra-rilis) menghasilkan versinya; selain itu `null`. */
@@ -112,7 +115,8 @@ export function checkDowngrade(input: DowngradeInput): {
   if (invalid.length > 0) {
     return {
       ok: false,
-      reason: 'Ada nama migrasi yang tidak sah (bukan NNNN_nama.sql); pagar downgrade menolak.',
+      reason:
+        'Ada nama migrasi yang tidak sah (bukan NNNN_nama.sql atau YYYYMMDDHHMMSS_nama.sql); pagar downgrade menolak.',
       skipped: [],
     };
   }
