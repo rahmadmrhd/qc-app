@@ -22,15 +22,6 @@ import {
 
 type Obj = Record<string, unknown>;
 
-/**
- * Tulis properti milik `obj` sendiri, apa pun namanya (termasuk `__proto__`/`constructor`/`prototype`), tanpa
- * pernah memanggil setter prototipe bawaan: `obj[k] = v` biasa memanggil setter itu bila `k` kebetulan nama
- * properti warisan, sedangkan `defineProperty` selalu memakai `[[DefineOwnProperty]]`.
- */
-function setOwn(obj: Obj, key: string, value: unknown): void {
-  Object.defineProperty(obj, key, { value, writable: true, enumerable: true, configurable: true });
-}
-
 export interface FakeRouterOptions {
   user?: string;
   password?: string;
@@ -360,7 +351,17 @@ export function startFakeRouter(options: FakeRouterOptions = {}): Promise<FakeRo
         for (const key of Object.keys(body ?? {})) {
           if (!ALLOWED_FIELDS[path]?.includes(key)) return bad(res, `unknown parameter ${key}`);
         }
-        for (const [k, v] of Object.entries(body ?? {})) setOwn(row, k, asString(v));
+        for (const [k, v] of Object.entries(body ?? {})) {
+          // k sudah terbukti anggota ALLOWED_FIELDS[path] (himpunan literal tetap) di loop di atas, jadi tak
+          // pernah "__proto__"/"constructor"/"prototype"; defineProperty dipakai agar tetap aman biar bagaimana pun.
+          if (!ALLOWED_FIELDS[path]?.includes(k)) continue;
+          Object.defineProperty(row, k, {
+            value: asString(v),
+            writable: true,
+            enumerable: true,
+            configurable: true,
+          });
+        }
         return send(res, 200, row);
       }
       if (method === 'DELETE') {
