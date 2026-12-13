@@ -1,4 +1,5 @@
 import type { BrandDto, BusinessUnitOptionDto, StickerDto, StickerTypeDto } from '@shared/contract';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
@@ -32,13 +33,17 @@ import { ItemForm, type ItemFormProps } from './item-form';
 function Harness(props: Omit<ItemFormProps, 'formId'>) {
   // Seperti pembungkus (FormPage/FormDialogShell): Simpan ditahan selama form melaporkan unggahan berjalan.
   const [busy, setBusy] = useState(false);
+  // Dialog tambah jenis stiker (di dalam form ini) memuat pratinjau tipe terdampak lewat useQuery.
+  const [client] = useState(
+    () => new QueryClient({ defaultOptions: { queries: { retry: false } } }),
+  );
   return (
-    <>
+    <QueryClientProvider client={client}>
       <ItemForm formId="item-form" {...props} onBusyChange={setBusy} />
       <button type="submit" form="item-form" disabled={busy}>
         Simpan
       </button>
-    </>
+    </QueryClientProvider>
   );
 }
 
