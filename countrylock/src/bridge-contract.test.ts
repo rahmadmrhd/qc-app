@@ -39,6 +39,7 @@ import {
   PendingEntrySchema,
   ROUTER_BRIDGE_VERSION,
   ROUTER_CHANGE_EVENT,
+  ROUTER_ROTATION_BRIDGE_VERSION,
   ROUTER_SYNC_BRIDGE_VERSION,
   ROUTER_SYNC_PROGRESS_EVENT,
   SerialArgSchema,
@@ -195,7 +196,8 @@ describe('PendingEntrySchema dan SerialArgSchema', () => {
 
 describe('konstanta jembatan', () => {
   test('versi, dan semua nama kanal berpola qc:<grup>:<aksi> serta unik', () => {
-    expect(BRIDGE_VERSION).toBe(18);
+    expect(BRIDGE_VERSION).toBe(19);
+    expect(ROUTER_ROTATION_BRIDGE_VERSION).toBe(19);
     expect(ROUTER_SYNC_BRIDGE_VERSION).toBe(18);
     expect(DEVICE_WEB_BRIDGE_VERSION).toBe(16);
     expect(ROUTER_BRIDGE_VERSION).toBe(15);
@@ -685,11 +687,12 @@ describe('kanal router (jembatan v15)', () => {
     expect(BRIDGE_CHANNELS.routerStatus).toBe('qc:router:status');
     expect(BRIDGE_CHANNELS.routerCheck).toBe('qc:router:check');
     expect(ROUTER_CHANGE_EVENT).toBe('qc:router:changed');
-    // `routerSync*` (jembatan v18, lihat describe block tersendiri) sengaja dikecualikan: prefiksnya "router" juga,
-    // tetapi kanalnya beda grup ("routersync", bukan "router").
+    // `routerSync*` (jembatan v18) dan `routerRotation*` (jembatan v19, lihat describe block masing-masing)
+    // sengaja dikecualikan: prefiksnya "router" juga, tetapi kanalnya beda grup ("routersync"/"routerrotation",
+    // bukan "router").
     expect(
       Object.keys(BRIDGE_CHANNELS).filter(
-        (k) => k.startsWith('router') && !k.startsWith('routerSync'),
+        (k) => k.startsWith('router') && !k.startsWith('routerSync') && !k.startsWith('routerRotation'),
       ),
     ).toHaveLength(2);
     expect(UI_MIN_BRIDGE_VERSION).toBe(12);
@@ -782,7 +785,7 @@ describe('kanal penampil web perangkat (jembatan v16)', () => {
 
 describe('kanal credentials (jembatan v17)', () => {
   test('lima kanal qc:credentials:* (Task 15 menambah list/update/remove), peristiwa qc:credentials:changed, versi 17, UI_MIN_BRIDGE_VERSION tetap 12', () => {
-    expect(BRIDGE_VERSION).toBe(18);
+    expect(BRIDGE_VERSION).toBe(19);
     expect(CREDENTIALS_BRIDGE_VERSION).toBe(17);
     expect(BRIDGE_CHANNELS.credentialAdd).toBe('qc:credentials:add');
     expect(BRIDGE_CHANNELS.credentialStatus).toBe('qc:credentials:status');
@@ -992,5 +995,43 @@ describe('routerSync (jembatan v18, langkah 3 terapkan)', () => {
     expect(ROUTER_SYNC_PROGRESS_EVENT).toBe('qc:routersync:progress');
     expect(ROUTER_SYNC_BRIDGE_VERSION).toBe(18);
     expect(UI_MIN_BRIDGE_VERSION).toBe(12);
+  });
+});
+
+describe('BRIDGE_ARGS.routerRotation* (fase 6 potongan)', () => {
+  test('routerRotationSwitchTo menolak nama interface dengan karakter tak sah', () => {
+    expect(() => BRIDGE_ARGS.routerRotationSwitchTo.parse(['brand-1', 'ether3; DROP'])).toThrow();
+  });
+
+  test('routerRotationSwitchTo menerima nama interface sah dan brandId sah', () => {
+    expect(BRIDGE_ARGS.routerRotationSwitchTo.parse(['brand-1', 'ether3'])).toEqual(['brand-1', 'ether3']);
+  });
+
+  test('routerRotationSwitchTo menolak brandId lebih dari BRAND_ID_MAX karakter', () => {
+    expect(() => BRIDGE_ARGS.routerRotationSwitchTo.parse(['x'.repeat(101), 'ether3'])).toThrow();
+  });
+
+  test('routerRotationSetCandidates menolak daftar lebih dari batas wajar', () => {
+    const tooMany = Array.from({ length: 65 }, (_, i) => `ether${i}`);
+    expect(() => BRIDGE_ARGS.routerRotationSetCandidates.parse(['brand-1', tooMany])).toThrow();
+  });
+
+  test('routerRotationSetCandidates menerima daftar di dalam batas', () => {
+    const ok = Array.from({ length: 64 }, (_, i) => `ether${i}`);
+    expect(BRIDGE_ARGS.routerRotationSetCandidates.parse(['brand-1', ok])).toEqual(['brand-1', ok]);
+  });
+
+  test('routerRotationInterfaces/Candidates/Status: argumen berlebih ditolak (tuple ketat)', () => {
+    expect(() => BRIDGE_ARGS.routerRotationInterfaces.parse(['brand-1'])).toThrow();
+    expect(() => BRIDGE_ARGS.routerRotationCandidates.parse(['brand-1', 'ether3'])).toThrow();
+    expect(() => BRIDGE_ARGS.routerRotationStatus.parse(['brand-1', 'ether3'])).toThrow();
+  });
+
+  test('qc:routerrotation:* unik, pola kanal benar (grup huruf kecil, sama dengan routersync)', () => {
+    expect(BRIDGE_CHANNELS.routerRotationInterfaces).toBe('qc:routerrotation:interfaces');
+    expect(BRIDGE_CHANNELS.routerRotationCandidates).toBe('qc:routerrotation:candidates');
+    expect(BRIDGE_CHANNELS.routerRotationSetCandidates).toBe('qc:routerrotation:setCandidates');
+    expect(BRIDGE_CHANNELS.routerRotationSwitchTo).toBe('qc:routerrotation:switchTo');
+    expect(BRIDGE_CHANNELS.routerRotationStatus).toBe('qc:routerrotation:status');
   });
 });

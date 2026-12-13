@@ -85,6 +85,13 @@ const bridge: QcBridge = {
       };
     },
   },
+  routerRotation: {
+    interfaces: () => invoke(BRIDGE_CHANNELS.routerRotationInterfaces),
+    candidates: (brandId) => invoke(BRIDGE_CHANNELS.routerRotationCandidates, brandId),
+    setCandidates: (brandId, selected) => invoke(BRIDGE_CHANNELS.routerRotationSetCandidates, brandId, selected),
+    switchTo: (brandId, target) => invoke(BRIDGE_CHANNELS.routerRotationSwitchTo, brandId, target),
+    status: (brandId) => invoke(BRIDGE_CHANNELS.routerRotationStatus, brandId),
+  },
   deviceWeb: {
     open: (target) => invoke(BRIDGE_CHANNELS.deviceWebOpen, target),
     reload: () => invoke(BRIDGE_CHANNELS.deviceWebReload),
