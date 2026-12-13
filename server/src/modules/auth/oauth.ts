@@ -19,12 +19,19 @@ interface StatePayload {
   exp: number;
 }
 
+/** Buang garis miring di akhir, tanpa regex (`/\/+$/` berulang kuantifier tak terbatas, ditandai ReDoS statis). */
+export function stripTrailingSlashes(value: string): string {
+  let end = value.length;
+  while (end > 0 && value[end - 1] === '/') end--;
+  return value.slice(0, end);
+}
+
 /**
  * Origin aplikasi untuk redirect URI: HANYA dari `APP_ORIGIN` (konfigurasi). Origin permintaan tidak dipakai: di
  * belakang reverse proxy header Host/skema tidak dapat dipercaya.
  */
 export function appOrigin(env: Env, _request?: Request): string {
-  const configured = env.APP_ORIGIN?.trim().replace(/\/+$/, '');
+  const configured = stripTrailingSlashes(env.APP_ORIGIN?.trim() ?? '');
   if (!configured) throw appError('UNAVAILABLE', 'APP_ORIGIN belum dikonfigurasi di server');
   return configured;
 }

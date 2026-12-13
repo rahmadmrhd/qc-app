@@ -5,6 +5,7 @@ import { nowIso } from '@server/core/env';
 import { newId } from '@server/core/id';
 import { sendableMailLists } from '@server/core/mail-lists';
 import { liveWhere } from '@server/core/soft-delete';
+import { stripTrailingSlashes } from '@server/modules/auth/oauth';
 import { insertJobStmt } from '@server/modules/jobs/repo';
 import { JOB_SYSTEM_ACTOR } from '@server/modules/jobs/service';
 import { formatBuLabel } from '@shared/business-units';
@@ -181,7 +182,7 @@ async function loadSnapshot(
     .bind(input.caseId, input.eventId, input.serialId)
     .first<SnapshotRow>();
   if (!row) return null;
-  const origin = env.APP_ORIGIN?.replace(/\/+$/, '') ?? '';
+  const origin = stripTrailingSlashes(env.APP_ORIGIN ?? '');
   // Dasar kedaluwarsa = waktu SERVER saat laporan ditutup (`updated_at` diset `now` oleh penutupan), bukan tanggal
   // kejadian pilihan pengguna (bisa mundur jauh sehingga tautan langsung kedaluwarsa); keputusan pemilik 2026-11-23.
   const expiresAt = reportLinkExpiresAt(

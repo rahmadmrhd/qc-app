@@ -9,6 +9,9 @@ import { type RedactOptions, redactText, redactValue, shrinkSample } from './red
 
 export const SCRIPT_VERSION = '1.0.0';
 
+/** Batas ukuran satu berkas `mentah/*.json`; respons tak lazim besar dipotong, bukan ditulis utuh. */
+const MAX_RAW_FILE_BYTES = 2_000_000;
+
 export type Verdict = 'terbukti' | 'gagal' | 'tak terukur';
 
 /** Escape isi sel tabel Markdown: backslash lebih dulu (agar `\|` asal tak lolos sebagai pipa tak ter-escape),
@@ -182,10 +185,11 @@ export class Report {
     mkdirSync(dir, { recursive: true });
     this.rawCounter += 1;
     const file = `${stage}-${String(this.rawCounter).padStart(3, '0')}-${slug(name)}.json`;
-    writeFileSync(
-      join(dir, file),
-      `${JSON.stringify(redactValue(data, { ...this.init.redact, maxString: 20_000 }), null, 2)}\n`,
-    );
+    let text = `${JSON.stringify(redactValue(data, { ...this.init.redact, maxString: 20_000 }), null, 2)}\n`;
+    if (Buffer.byteLength(text, 'utf8') > MAX_RAW_FILE_BYTES) {
+      text = `"(dipotong: lebih dari ${MAX_RAW_FILE_BYTES} byte)"\n`;
+    }
+    writeFileSync(join(dir, file), text);
   }
 
   toJson(): Record<string, unknown> {
