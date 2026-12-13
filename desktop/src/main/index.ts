@@ -77,12 +77,14 @@ import { createNotificationStream } from './notify/notification-stream';
 import { createNotifier } from './notify/notifier';
 import { devProtocolRegistration } from './protocol-registration';
 import { parseQcUrl } from './qc-url';
-import { applyPlan } from './router/apply-client';
+import { applyPlan, readBridgePortBridges, writeMarker } from './router/apply-client';
+import { attemptCredentialRotation } from './router/credential-rotation';
 import { listenMndp } from './router/mndp-listener';
 import { networkInputKey } from './router/network-key';
 import { probeRouter } from './router/rest-client';
 import { writeRouterBackup } from './router/router-backup';
-import { readAndDiff } from './router/router-sync';
+import { createRouterCredentialStore } from './router/router-credential-store';
+import { readAndDiff, routerSyncOptionsFromBundle } from './router/router-sync';
 import { createRouterService, type RouterService } from './router/service';
 import { createSettingsStore } from './settings';
 import { collectSmokeReport } from './smoke';
@@ -349,6 +351,19 @@ function runApp(): void {
     // Token Bearer: terenkripsi safeStorage bila tersedia; bila tidak, hanya di memori.
     const tokens = createTokenStore(
       join(userData, 'auth.json'),
+      safeStorage.isEncryptionAvailable()
+        ? {
+            encrypt: (plain) => safeStorage.encryptString(plain),
+            decrypt: (data) => safeStorage.decryptString(data),
+          }
+        : null,
+    );
+    // Sandi router jump (langkah 4, rotasi kredensial): pola PERSIS token Bearer di atas -- terenkripsi
+    // `safeStorage` bila tersedia, hanya di memori bila tidak. SATU instance untuk seluruh umur proses (disuntik
+    // ke `createRouterService` di bawah dan tak pernah dibuat ulang): dua instance pada berkas yang sama akan
+    // saling menimpa tanpa pernah melihat perubahan satu sama lain (lihat Task 2, `router-credential-store.ts`).
+    const routerCredentials = createRouterCredentialStore(
+      join(userData, 'router-credentials.json'),
       safeStorage.isEncryptionAvailable()
         ? {
             encrypt: (plain) => safeStorage.encryptString(plain),
@@ -706,6 +721,27 @@ function runApp(): void {
         mainWindow.isVisible() &&
         !mainWindow.isMinimized(),
       now: () => Date.now(),
+      credentialStore: routerCredentials,
+      rotateCredential: attemptCredentialRotation,
+      // C1 (perbaikan final putaran whole-branch, review akhir): penulisan penanda `qc-state` DIAM-DIAM saat
+      // konfigurasi SUDAH cocok tapi penanda basi/hilang -- I/O nyata yang SAMA dengan jalur manual
+      // `routerSyncBackupAndApply` (`ipc.ts`), disuntik sama seperti `probe`/`listen`/`rotateCredential` di atas.
+      readAndDiff,
+      writeMarker,
+      readBridgePortBridges,
+      routerSyncOptionsOf: (bundle) => {
+        const loaded = clBundles.peek();
+        if (!loaded || loaded.number !== bundle.number) return null;
+        return routerSyncOptionsFromBundle(loaded);
+      },
+      // I-1 (re-review putaran 2, menggantikan `routerBusy` baca-saja): klaim/lepas `routerApplyInFlight` SAMA
+      // yang dipakai dialog "Terapkan..." manual (`routerSyncBackupAndApply`, `ipc.ts`) -- bukan `isInjecting()`
+      // (lihat dokumentasinya di `ipc.ts`). Sama persis `injecting` di atas, `ipcHandle` belum ada saat opsi ini
+      // dibangun, hanya saat FUNGSI ini DIPANGGIL belakangan (pola yang sama): tanpa `ipcHandle` (semestinya tak
+      // terjadi -- `registerIpc` dipanggil lebih dulu, lihat urutan di bawah), gagal tertutup (`false` = tak
+      // mengklaim, batalkan; `release` tak melakukan apa pun).
+      acquireRouterWrite: () => ipcHandle?.acquireRouterWrite() ?? false,
+      releaseRouterWrite: () => ipcHandle?.releaseRouterWrite(),
     });
     router = routerService;
     routerService.onChange((status) => {
@@ -783,6 +819,10 @@ function runApp(): void {
         readAndDiff,
         applyPlan,
         writeBackup: writeRouterBackup,
+        // Langkah 4 (G1): mode-detection (`readBridgePortBridges`) dan penulisan penanda `qc-state`
+        // (`writeMarker`) -- I/O REST nyata, disuntik sama seperti `applyPlan`/`writeRouterBackup` di atas.
+        readBridgePortBridges,
+        writeMarker,
         userDataDir: userData,
         emitProgress: (done, remaining) => {
           if (mainWindow && !mainWindow.isDestroyed()) {
@@ -1109,11 +1149,15 @@ function runApp(): void {
         // keputusan): GUARD -- tanpa ini auto-updater dapat memicu restart aplikasi SENDIRI (tanpa operator
         // memilih) di tengah `backupAndApply` menulis ke router nyata. `busyMessage` membedakan tekstual sebab
         // apply dari sebab inject biasa supaya operator tak salah paham.
+        // Minor #3 (re-review putaran 2, putaran perbaikan 3): teks cabang `isRouterApplying()` diubah menjadi
+        // NETRAL -- sejak Penting #1, flag ini dibagi jalur manual DAN silent-write C1 (`router/service.ts`), jadi
+        // "penerapan konfigurasi router sedang berjalan" (menyiratkan operator menekan "Terapkan..." secara
+        // sadar) tak selalu akurat; "menyinkronkan" benar untuk KEDUA kasus tanpa perlu membedakan sumbernya.
         isBusy: () =>
           (ipcHandle?.isInjecting() ?? false) || (ipcHandle?.isRouterApplying() ?? false),
         busyMessage: () =>
           ipcHandle?.isRouterApplying()
-            ? 'Penerapan konfigurasi router sedang berjalan, tunggu selesai dulu'
+            ? 'Perangkat sedang menyinkronkan konfigurasi router, tunggu selesai dulu'
             : 'Inject sedang berjalan, tunggu selesai dulu',
         log: (message) => console.log(`[pembaruan] ${message}`),
       })

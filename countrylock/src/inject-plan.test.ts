@@ -8,7 +8,14 @@ import {
   parseSettingsFile,
 } from '../../shared/countrylock-bundle';
 import { prepareInjectScript } from '../../shared/countrylock-inject-lines';
-import { nextBridgeIndex, nextPingDelayMs, PlanError, planInject } from './inject-plan';
+import {
+  blocksInjectForSync,
+  nextBridgeIndex,
+  nextPingDelayMs,
+  PlanError,
+  planInject,
+} from './inject-plan';
+import type { MarkerState } from './router/types';
 import { ScriptRenderError } from './script-template';
 
 const FIXTURE_DIR = join(import.meta.dir, '..', 'fixtures', 'country-lock2');
@@ -381,5 +388,16 @@ describe('nextBridgeIndex', () => {
     expect(nextBridgeIndex(7, 3, true)).toBe(0);
     expect(nextBridgeIndex(0, 0, true)).toBe(0);
     expect(nextBridgeIndex(0, 1, true)).toBe(0);
+  });
+});
+
+describe('blocksInjectForSync', () => {
+  test.each<[MarkerState, boolean]>([
+    ['in-sync', false],
+    ['out-of-sync', true],
+    ['none', true],
+    ['unreadable', true],
+  ])('%s -> %s', (marker, expected) => {
+    expect(blocksInjectForSync(marker)).toBe(expected);
   });
 });

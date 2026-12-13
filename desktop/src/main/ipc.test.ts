@@ -156,7 +156,10 @@ function setup(overrides: Partial<IpcDeps> = {}, withBundle = true) {
   } satisfies RouterStatus;
   const router = {
     status: vi.fn(() => routerStatus),
-    check: vi.fn(async () => routerStatus),
+    // S-1/I-2 (re-review putaran 2): tipe parameter EKSPLISIT (bukan disimpulkan dari `async () => ...` tanpa
+    // argumen) -- supaya `router.check.mock.calls[n][0]` dapat diperiksa (lihat tes di bawah yang mencocokkan
+    // `{ bypassBackoff: ... }` yang diteruskan `ipc.ts`).
+    check: vi.fn(async (_opts?: { bypassBackoff: boolean }) => routerStatus),
   };
   const webStatus: DeviceWebStatus = {
     state: 'loading',
@@ -233,6 +236,12 @@ function setup(overrides: Partial<IpcDeps> = {}, withBundle = true) {
       readAndDiff: vi.fn(async () => ({ ok: false as const, outcome: 'unavailable' as const })),
       applyPlan: vi.fn(async () => ({ completed: [], failedAt: null, remaining: [] })),
       writeBackup: vi.fn(async () => ({ path: join(tmp, 'router-backup.json') })),
+      // Langkah 4 (G1): bawaan "tak ada bridge aktif ditemukan" dan "penanda sukses ditulis" -- aman karena
+      // `applyPlan` bawaan di atas TETAP mengembalikan `failedAt: null` + `remaining: []`, jadi handler SUNGGUH
+      // memanggil keduanya pada tes yang tak menimpa `routerSync`; nilai ini sengaja tak pernah berdampak nyata
+      // di tes LAIN (bukan tes `routerSync`) yang tak pernah sampai ke jalur `routerSyncBackupAndApply`.
+      readBridgePortBridges: vi.fn(async () => ({ ok: true as const, bridges: [] })),
+      writeMarker: vi.fn(async () => ({ ok: true as const })),
       userDataDir: tmp,
       emitProgress: vi.fn(),
     },
@@ -1547,12 +1556,17 @@ describe('registerIpc', () => {
 });
 
 describe('kanal router (jembatan v15)', () => {
-  test('status dan check diteruskan ke layanan dan hanya mengembalikan RouterStatus tanpa sandi', async () => {
+  test('status dan check (tanpa niat manual) diteruskan ke layanan dan hanya mengembalikan RouterStatus tanpa sandi', async () => {
     const { call, router, store } = setup();
     const status = await call(BRIDGE_CHANNELS.routerStatus);
     expect(router.status).toHaveBeenCalledOnce();
     const checked = await call(BRIDGE_CHANNELS.routerCheck);
     expect(router.check).toHaveBeenCalledOnce();
+    // S-1/I-2 (re-review putaran 2, MEMBALIK perilaku putaran 1): SEBELUMNYA setiap panggilan kanal ini
+    // meneruskan `bypassBackoff: true` tanpa syarat -- kanal ini JUGA dipicu pemasangan halaman dan fokus
+    // jendela (`use-router.ts`), bukan hanya tombol "Periksa lagi", sehingga backoff 5 menit efektif tak
+    // pernah berlaku. Kini: argumen hilang/`undefined` (seperti di sini) = TANPA niat manual = TANPA bypass.
+    expect(router.check).toHaveBeenCalledWith({ bypassBackoff: false });
     for (const result of [status, checked]) {
       expect(Object.keys(result as object).sort()).toEqual([
         'busy',
@@ -1567,12 +1581,71 @@ describe('kanal router (jembatan v15)', () => {
     store.close();
   });
 
-  test('argumen berlebih ditolak sebelum menyentuh layanan', async () => {
+  test('S-1/I-2 (re-review putaran 2): check({manual:true}) -- SATU-SATUNYA jalur yang meneruskan bypassBackoff', async () => {
+    const { call, router, store } = setup();
+    await call(BRIDGE_CHANNELS.routerCheck, { manual: true });
+    expect(router.check).toHaveBeenCalledWith({ bypassBackoff: true });
+    store.close();
+  });
+
+  test('S-1/I-2 (re-review putaran 2): manual: false, hilang, atau undefined semuanya TANPA bypass', async () => {
+    const { call, router, store } = setup();
+    await call(BRIDGE_CHANNELS.routerCheck, { manual: false });
+    await call(BRIDGE_CHANNELS.routerCheck, undefined);
+    await call(BRIDGE_CHANNELS.routerCheck);
+    for (const invocation of router.check.mock.calls) {
+      expect(invocation[0]).toEqual({ bypassBackoff: false });
+    }
+    store.close();
+  });
+
+  test('argumen berlebih atau salah bentuk ditolak sebelum menyentuh layanan', async () => {
     const { call, router, store } = setup();
     await expect(call(BRIDGE_CHANNELS.routerStatus, 'x')).rejects.toThrow();
     await expect(call(BRIDGE_CHANNELS.routerCheck, { password: 'x' })).rejects.toThrow();
+    await expect(call(BRIDGE_CHANNELS.routerCheck, { manual: true, extra: 1 })).rejects.toThrow();
+    await expect(call(BRIDGE_CHANNELS.routerCheck, { manual: 'ya' })).rejects.toThrow();
+    await expect(call(BRIDGE_CHANNELS.routerCheck, { manual: true }, 'x')).rejects.toThrow();
     expect(router.status).not.toHaveBeenCalled();
     expect(router.check).not.toHaveBeenCalled();
+    store.close();
+  });
+});
+
+describe('I-1 (re-review putaran 2): acquireRouterWrite()/releaseRouterWrite() -- mutual exclusion dua arah', () => {
+  test('klaim kedua gagal selagi dipegang; lepas membuatnya tersedia lagi', () => {
+    const { ipc, store } = setup();
+    expect(ipc.acquireRouterWrite()).toBe(true);
+    expect(ipc.isRouterApplying()).toBe(true);
+    expect(ipc.acquireRouterWrite()).toBe(false); // sudah dipegang
+    expect(ipc.isRouterApplying()).toBe(true); // TETAP true -- klaim kedua yang gagal tidak mengubah apa pun
+    ipc.releaseRouterWrite();
+    expect(ipc.isRouterApplying()).toBe(false);
+    expect(ipc.acquireRouterWrite()).toBe(true); // tersedia lagi
+    ipc.releaseRouterWrite();
+    store.close();
+  });
+
+  test('klaim dari LUAR (simulasi silent-write C1 di router/service.ts) membuat isRouterApplying() true dan menolak jalur manual sampai dilepas', async () => {
+    const { call, ipc, store } = setup();
+    // `IpcHandle.acquireRouterWrite()`/`releaseRouterWrite()` dipanggil DI SINI langsung, memainkan peran
+    // `RouterServiceDeps.acquireRouterWrite`/`releaseRouterWrite` nyata (disuntik `index.ts`, membungkus
+    // method YANG SAMA ini) -- membuktikan `routerSyncBusy()`/`isRouterApplying()` di `ipc.ts` benar-benar
+    // melihat klaim jalur LAIN terpegang, bukan hanya klaim dari dalam `registerIpc` sendiri.
+    expect(ipc.acquireRouterWrite()).toBe(true);
+    expect(ipc.isRouterApplying()).toBe(true);
+    await expect(call(BRIDGE_CHANNELS.routerSyncReadDiff)).rejects.toThrow();
+    await expect(call(BRIDGE_CHANNELS.routerSyncBackupAndApply, [])).rejects.toThrow();
+
+    ipc.releaseRouterWrite();
+    expect(ipc.isRouterApplying()).toBe(false);
+    // Tak lagi ditolak karena SIBUK (ditolak sebelumnya murni karena `routerApplyInFlight`, lihat dua baris di
+    // atas): setelah dilepas, `routerSyncReadDiff` berjalan sampai ke `deps.routerSync.readAndDiff` (bawaan
+    // tes ini `ok:false` -- respons NORMAL, bukan galat ditolak karena sibuk).
+    await expect(call(BRIDGE_CHANNELS.routerSyncReadDiff)).resolves.toEqual({
+      ok: false,
+      outcome: 'unavailable',
+    });
     store.close();
   });
 });
@@ -1615,6 +1688,12 @@ describe('kanal routerSync (jembatan v18, terapkan selisih router jump)', () => 
     })),
     applyPlan: vi.fn(async () => ({ completed: [], failedAt: null, remaining: [] })),
     writeBackup: vi.fn(async (_input: unknown) => ({ path: 'router-backups/fake/at.json' })),
+    // Langkah 4 (G1): bawaan "tak ada bridge aktif" dan "penanda sukses" -- tes yang menguji mode-detection/
+    // penanda menimpa lewat `patch`.
+    readBridgePortBridges: vi.fn(async (_options: unknown) => ({ ok: true as const, bridges: [] })),
+    writeMarker: vi.fn(async (_options: unknown, _marker: unknown, _now: unknown) => ({
+      ok: true as const,
+    })),
     userDataDir: 'router-backups-root',
     emitProgress: vi.fn(),
     ...patch,
@@ -1820,6 +1899,292 @@ describe('kanal routerSync (jembatan v18, terapkan selisih router jump)', () => 
     await call(BRIDGE_CHANNELS.routerSyncBackupAndApply, steps);
     await expect(call(BRIDGE_CHANNELS.routerSyncBackupAndApply, steps)).rejects.toThrow();
     store.close();
+  });
+
+  // Langkah 4 (G1/N1), penanda `qc-state`: `writeMarker` HANYA dipanggil setelah penerapan sukses TOTAL --
+  // `failedAt === null` (BUKAN `remaining.length === 0`, lihat tes "langkah TERAKHIR gagal" di bawah) DAN tanpa
+  // langkah yang diblokir self-connection (K5c langkah 3).
+  describe('backupAndApply: penanda qc-state (langkah 4, G1/N1)', () => {
+    // Satu bridge menampung alamat koneksi aplikasi sendiri (`192.168.88.2`, host bawaan `defaultSettings().router.ip`)
+    // -- `buildApplyPlan` MEMBLOKIR address itu sendiri (K5c), menyisakan rencana KOSONG (steps: []) walau diff
+    // tidak "clean". Sukses TOTAL atas rencana kosong BUKAN sukses sinkron SEUTUHNYA -- penanda tak boleh mengaku
+    // in-sync.
+    const selfConnectionDiff = (): RouterDiff => ({
+      bridges: [],
+      addresses: [
+        {
+          kind: 'extra-discard',
+          key: '192.168.88.2/24@BridgeAll',
+          desired: null,
+          actual: { address: '192.168.88.2/24', bridge: 'BridgeAll', disabled: false },
+          actualId: '*9',
+        },
+      ],
+      dhcpServers: [],
+      dhcpNetworks: [],
+      nat: [],
+      orphanPools: [],
+      clean: false,
+    });
+    const selfConnectionInventory = (): RouterInventory => ({
+      bridges: [],
+      addresses: [
+        {
+          id: '*9',
+          address: '192.168.88.2/24',
+          bridge: 'BridgeAll',
+          disabled: false,
+          dynamic: false,
+        },
+      ],
+      pools: [],
+      dhcpServers: [],
+      dhcpNetworks: [],
+      nat: [],
+    });
+
+    test('sukses total: readBridgePortBridges lalu writeMarker dipanggil tepat sekali, argumen sesuai cache/mode', async () => {
+      const applyPlan = vi.fn(
+        async (
+          _options: unknown,
+          plan: ApplyStep[],
+          onProgress: (done: ApplyStep[], remaining: ApplyStep[]) => void,
+        ) => {
+          onProgress(plan.slice(0, 1), []);
+          return { completed: plan, failedAt: null, remaining: [] };
+        },
+      );
+      const readBridgePortBridges = vi.fn(async (_options: unknown) => ({
+        ok: true as const,
+        // "BridgeAll" cocok dengan `modes.single.interfaceBridge` KEDUA profil bawaan (`defaultSettings()`) --
+        // profil mikrotik (pertama di larik) menang, mode "single".
+        bridges: ['BridgeAll'],
+      }));
+      const writeMarker = vi.fn(async (_options: unknown, _marker: unknown, _now: unknown) => ({
+        ok: true as const,
+      }));
+      const routerSync = fakeRouterSync({
+        readAndDiff: vi.fn(async (_options: unknown) => ({
+          ok: true as const,
+          diff: diffFixture(),
+          inventory: inventoryFixture(),
+        })),
+        applyPlan,
+        readBridgePortBridges,
+        writeMarker,
+      });
+      const { call, store, clBundles } = setup({ routerSync });
+      await call(BRIDGE_CHANNELS.routerSyncReadDiff);
+      const steps = buildApplyPlan(diffFixture(), inventoryFixture(), '192.168.88.2').steps;
+      const result = await call(BRIDGE_CHANNELS.routerSyncBackupAndApply, steps);
+      expect(result).toMatchObject({ completed: steps, failedAt: null, remaining: [] });
+
+      expect(readBridgePortBridges).toHaveBeenCalledOnce();
+      const bridgeOptions = readBridgePortBridges.mock.calls[0]?.[0];
+      expect(bridgeOptions).toMatchObject({
+        host: '192.168.88.2',
+        username: 'admin',
+        password: SERVER_PASSWORD,
+      });
+
+      expect(writeMarker).toHaveBeenCalledOnce();
+      const [markerOptions, marker, nowFn] = writeMarker.mock.calls[0] ?? [];
+      expect(markerOptions).toMatchObject({
+        host: '192.168.88.2',
+        username: 'admin',
+        password: SERVER_PASSWORD,
+      });
+      expect(marker).toMatchObject({ bundle: 1, mode: 'single' });
+      const markerRecord = marker as Record<string, unknown> | undefined;
+      // Minor #4 (perbaikan final putaran whole-branch, review akhir): bandingkan NILAI, bukan hanya tipe --
+      // sebelumnya `expect(typeof routerHash).toBe('string')` lolos walau nilainya sembarang string, tak
+      // benar-benar membuktikan `routerHash` penanda SAMA dengan hash bundel yang sedang aktif.
+      expect(markerRecord?.routerHash).toBe(clBundles.peek()?.manifest.routerHash);
+      const nowFunction = nowFn as (() => string) | undefined;
+      expect(typeof nowFunction).toBe('function');
+      expect(typeof nowFunction?.()).toBe('string');
+      store.close();
+    });
+
+    test('readBridgePortBridges tak menemukan bridge yang cocok -> writeMarker tetap dipanggil dengan mode kosong', async () => {
+      const applyPlan = vi.fn(async (_options: unknown, plan: ApplyStep[]) => ({
+        completed: plan,
+        failedAt: null,
+        remaining: [],
+      }));
+      const writeMarker = vi.fn(async (_options: unknown, _marker: unknown, _now: unknown) => ({
+        ok: true as const,
+      }));
+      const routerSync = fakeRouterSync({
+        readAndDiff: vi.fn(async (_options: unknown) => ({
+          ok: true as const,
+          diff: diffFixture(),
+          inventory: inventoryFixture(),
+        })),
+        applyPlan,
+        readBridgePortBridges: vi.fn(async (_options: unknown) => ({
+          ok: true as const,
+          bridges: ['bridge-tak-dikenal'],
+        })),
+        writeMarker,
+      });
+      const { call, store } = setup({ routerSync });
+      await call(BRIDGE_CHANNELS.routerSyncReadDiff);
+      const steps = buildApplyPlan(diffFixture(), inventoryFixture(), '192.168.88.2').steps;
+      await call(BRIDGE_CHANNELS.routerSyncBackupAndApply, steps);
+      expect(writeMarker).toHaveBeenCalledOnce();
+      const marker = writeMarker.mock.calls[0]?.[1];
+      expect(marker).toMatchObject({ mode: '' });
+      store.close();
+    });
+
+    test('readBridgePortBridges gagal (router tak terjangkau) -> writeMarker TETAP dipanggil dengan mode kosong, respons apply tak terpengaruh', async () => {
+      const applyPlan = vi.fn(async (_options: unknown, plan: ApplyStep[]) => ({
+        completed: plan,
+        failedAt: null,
+        remaining: [],
+      }));
+      const writeMarker = vi.fn(async (_options: unknown, _marker: unknown, _now: unknown) => ({
+        ok: true as const,
+      }));
+      const routerSync = fakeRouterSync({
+        readAndDiff: vi.fn(async (_options: unknown) => ({
+          ok: true as const,
+          diff: diffFixture(),
+          inventory: inventoryFixture(),
+        })),
+        applyPlan,
+        readBridgePortBridges: vi.fn(async (_options: unknown) => ({
+          ok: false as const,
+          outcome: 'unreachable' as const,
+        })),
+        writeMarker,
+      });
+      const { call, store } = setup({ routerSync });
+      await call(BRIDGE_CHANNELS.routerSyncReadDiff);
+      const steps = buildApplyPlan(diffFixture(), inventoryFixture(), '192.168.88.2').steps;
+      const result = await call(BRIDGE_CHANNELS.routerSyncBackupAndApply, steps);
+      expect(result).toMatchObject({ completed: steps, failedAt: null, remaining: [] });
+      expect(writeMarker).toHaveBeenCalledOnce();
+      const marker = writeMarker.mock.calls[0]?.[1];
+      expect(marker).toMatchObject({ mode: '' });
+      store.close();
+    });
+
+    test('writeMarker gagal (ok:false) -> respons apply ke renderer TAK TERPENGARUH (penanda hanya pencatatan tambahan)', async () => {
+      const applyPlan = vi.fn(async (_options: unknown, plan: ApplyStep[]) => ({
+        completed: plan,
+        failedAt: null,
+        remaining: [],
+      }));
+      const writeMarker = vi.fn(async (_options: unknown, _marker: unknown, _now: unknown) => ({
+        ok: false as const,
+        outcome: 'unavailable' as const,
+      }));
+      const routerSync = fakeRouterSync({
+        readAndDiff: vi.fn(async (_options: unknown) => ({
+          ok: true as const,
+          diff: diffFixture(),
+          inventory: inventoryFixture(),
+        })),
+        applyPlan,
+        writeMarker,
+      });
+      const { call, store } = setup({ routerSync });
+      await call(BRIDGE_CHANNELS.routerSyncReadDiff);
+      const steps = buildApplyPlan(diffFixture(), inventoryFixture(), '192.168.88.2').steps;
+      const result = await call(BRIDGE_CHANNELS.routerSyncBackupAndApply, steps);
+      expect(result).toMatchObject({ completed: steps, failedAt: null, remaining: [] });
+      expect(writeMarker).toHaveBeenCalledOnce();
+      store.close();
+    });
+
+    test('writeMarker MELEMPAR -> respons apply ke renderer TAK TERPENGARUH (ditangkap, tak pernah rejects)', async () => {
+      const applyPlan = vi.fn(async (_options: unknown, plan: ApplyStep[]) => ({
+        completed: plan,
+        failedAt: null,
+        remaining: [],
+      }));
+      const writeMarker = vi.fn(async (_options: unknown, _marker: unknown, _now: unknown) => {
+        throw new Error('galat jaringan tak terduga');
+      });
+      const routerSync = fakeRouterSync({
+        readAndDiff: vi.fn(async (_options: unknown) => ({
+          ok: true as const,
+          diff: diffFixture(),
+          inventory: inventoryFixture(),
+        })),
+        applyPlan,
+        writeMarker,
+      });
+      const { call, store } = setup({ routerSync });
+      await call(BRIDGE_CHANNELS.routerSyncReadDiff);
+      const steps = buildApplyPlan(diffFixture(), inventoryFixture(), '192.168.88.2').steps;
+      await expect(call(BRIDGE_CHANNELS.routerSyncBackupAndApply, steps)).resolves.toMatchObject({
+        completed: steps,
+        failedAt: null,
+        remaining: [],
+      });
+      store.close();
+    });
+
+    test('langkah TERAKHIR gagal (remaining: [] TAPI failedAt terisi) -> writeMarker TIDAK dipanggil (bukan remaining.length===0)', async () => {
+      const writeMarker = vi.fn(async (_options: unknown, _marker: unknown, _now: unknown) => ({
+        ok: true as const,
+      }));
+      const routerSync = fakeRouterSync({
+        readAndDiff: vi.fn(async (_options: unknown) => ({
+          ok: true as const,
+          diff: diffFixture(),
+          inventory: inventoryFixture(),
+        })),
+        // Rencana satu langkah: langkah itu (satu-satunya, jadi juga TERAKHIR) gagal -- `remaining` KOSONG persis
+        // seperti sukses total (lihat `applyPlan` di `apply-client.ts`: `remaining = plan.slice(index + 1)`, untuk
+        // langkah terakhir itu selalu `[]`), tapi `failedAt` terisi. Memakai `remaining.length === 0` SAJA sebagai
+        // syarat sukses (seperti draf awal brief) akan menulis penanda in-sync yang keliru di sini.
+        applyPlan: vi.fn(async (_options: unknown, plan: ApplyStep[]) => ({
+          completed: [],
+          failedAt: plan[0] ?? null,
+          remaining: [],
+          failure: { outcome: 'bad-response' as const },
+        })),
+        writeMarker,
+      });
+      const { call, store } = setup({ routerSync });
+      await call(BRIDGE_CHANNELS.routerSyncReadDiff);
+      const steps = buildApplyPlan(diffFixture(), inventoryFixture(), '192.168.88.2').steps;
+      const result = await call(BRIDGE_CHANNELS.routerSyncBackupAndApply, steps);
+      expect(result).toMatchObject({ failedAt: steps[0], remaining: [] });
+      expect(writeMarker).not.toHaveBeenCalled();
+      store.close();
+    });
+
+    test('seluruh steps (kosong) sukses TAPI ada langkah yang diblokir self-connection (K5c) -> writeMarker TIDAK dipanggil (G1: penanda tak boleh mengaku in-sync)', async () => {
+      const writeMarker = vi.fn(async (_options: unknown, _marker: unknown, _now: unknown) => ({
+        ok: true as const,
+      }));
+      const routerSync = fakeRouterSync({
+        readAndDiff: vi.fn(async (_options: unknown) => ({
+          ok: true as const,
+          diff: selfConnectionDiff(),
+          inventory: selfConnectionInventory(),
+        })),
+        writeMarker,
+      });
+      const { call, store } = setup({ routerSync });
+      await call(BRIDGE_CHANNELS.routerSyncReadDiff);
+      const steps = buildApplyPlan(
+        selfConnectionDiff(),
+        selfConnectionInventory(),
+        '192.168.88.2',
+      ).steps;
+      // Satu-satunya item diff diblokir K5c -- rencana yang SUNGGUH dikirim ke `applyPlan` kosong.
+      expect(steps).toEqual([]);
+      const result = await call(BRIDGE_CHANNELS.routerSyncBackupAndApply, steps);
+      expect(result).toMatchObject({ completed: [], failedAt: null, remaining: [] });
+      expect(writeMarker).not.toHaveBeenCalled();
+      store.close();
+    });
   });
 
   test('argumen berlebih/salah bentuk ditolak sebelum menyentuh layanan', async () => {
@@ -2107,6 +2472,88 @@ describe('kanal routerSync (jembatan v18, terapkan selisih router jump)', () => 
     store2.close();
   });
 
+  // Penting #1 (re-review putaran 2, perbaikan putaran 3): jalur silent-write C1 (`router/service.ts`) klaim/lepas
+  // `routerApplyInFlight` lewat `ipc.acquireRouterWrite()`/`ipc.releaseRouterWrite()` LANGSUNG -- TANPA pernah
+  // melalui handler `routerSyncBackupAndApply` di atas. SEBELUM perbaikan ini, `onRouterApplyIdle` HANYA dipanggil
+  // dari `finally` handler itu, jadi jalur silent melepas flag TANPA memicu sinyal idle sama sekali (0 kali).
+  // Dibuktikan dengan memanggil `acquireRouterWrite`/`releaseRouterWrite` langsung (simulasi jalur silent, tanpa
+  // menyentuh handler manual sama sekali) dan memastikan `onRouterApplyIdle` terpicu TEPAT SEKALI.
+  test('acquireRouterWrite/releaseRouterWrite langsung (jalur silent) memicu onRouterApplyIdle tepat sekali', () => {
+    const onRouterApplyIdle = vi.fn();
+    const { ipc, store } = setup({ onRouterApplyIdle });
+    expect(onRouterApplyIdle).not.toHaveBeenCalled();
+    expect(ipc.acquireRouterWrite()).toBe(true);
+    expect(onRouterApplyIdle).not.toHaveBeenCalled(); // klaim saja: belum idle.
+    ipc.releaseRouterWrite();
+    expect(onRouterApplyIdle).toHaveBeenCalledOnce();
+    store.close();
+  });
+
+  // M-1 (re-review putaran 3, putaran perbaikan 4): galat dari `onRouterApplyIdle` diisolasi di dalam
+  // `releaseRouterWrite()` -- dicatat, tidak dilempar ulang ke pemanggil (jalur silent maupun manual).
+  test('onRouterApplyIdle yang melempar: releaseRouterWrite langsung (jalur silent) tidak melempar dan kunci tetap terlepas', () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const onRouterApplyIdle = vi.fn(() => {
+      throw new Error('callback idle rusak');
+    });
+    const { ipc, store } = setup({ onRouterApplyIdle });
+    expect(ipc.acquireRouterWrite()).toBe(true);
+    expect(() => ipc.releaseRouterWrite()).not.toThrow();
+    expect(onRouterApplyIdle).toHaveBeenCalledOnce();
+    expect(ipc.isRouterApplying()).toBe(false);
+    expect(ipc.acquireRouterWrite()).toBe(true); // tidak macet
+    expect(error).toHaveBeenCalledWith(
+      '[routerSync] sinyal idle router gagal:',
+      expect.stringContaining('callback idle rusak'),
+    );
+    error.mockRestore();
+    store.close();
+  });
+
+  test('onRouterApplyIdle yang melempar: backupAndApply manual tetap mengembalikan hasilnya, dan galat aslinya tetap galat aslinya', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const readAndDiff = vi.fn(async () => ({
+      ok: true as const,
+      diff: diffFixture(),
+      inventory: inventoryFixture(),
+    }));
+    const onRouterApplyIdle = vi.fn(() => {
+      throw new Error('callback idle rusak');
+    });
+    const steps = buildApplyPlan(diffFixture(), inventoryFixture(), '192.168.88.2').steps;
+
+    const okPlan = vi.fn(async () => ({ completed: [], failedAt: null, remaining: [] }));
+    const okSetup = setup({
+      routerSync: fakeRouterSync({ readAndDiff, applyPlan: okPlan }),
+      onRouterApplyIdle,
+    });
+    await okSetup.call(BRIDGE_CHANNELS.routerSyncReadDiff);
+    const result = await okSetup.call(BRIDGE_CHANNELS.routerSyncBackupAndApply, steps);
+    expect(result).toMatchObject({ failedAt: null });
+    expect(okSetup.ipc.isRouterApplying()).toBe(false);
+
+    // Galat ASLI yang dapat dibedakan: `IpcError` (diteruskan apa adanya ke renderer) dari dalam blok `try`
+    // handler -- tanpa `readDiff` lebih dulu. Galat biasa disamarkan menjadi pesan umum sehingga tak dapat
+    // membedakan galat asli dari galat callback; `IpcError` dapat. Sebelum M-1, galat callback di `finally`
+    // MENGGANTIKAN galat ini (dan tersamar menjadi "Terjadi galat pada proses utama").
+    const failSetup = setup({
+      routerSync: fakeRouterSync({ readAndDiff, applyPlan: okPlan }),
+      onRouterApplyIdle,
+    });
+    await expect(failSetup.call(BRIDGE_CHANNELS.routerSyncBackupAndApply, steps)).rejects.toThrow(
+      'Hitung ulang selisih router dulu sebelum menerapkan',
+    );
+    expect(failSetup.ipc.isRouterApplying()).toBe(false);
+    expect(onRouterApplyIdle).toHaveBeenCalledTimes(2);
+    expect(error).toHaveBeenCalledWith(
+      '[routerSync] sinyal idle router gagal:',
+      expect.stringContaining('callback idle rusak'),
+    );
+    okSetup.store.close();
+    failSetup.store.close();
+    error.mockRestore();
+  });
+
   // Item #4 (K14): `network.apply` (ganti adapter jaringan komputer) ditolak DI AWAL, SEBELUM menyentuh
   // `NetworkService.apply()` sama sekali, selama `backupAndApply` sedang menulis ke router -- ganti adapter di
   // tengah itu dapat memutus koneksi REST yang sedang dipakai apply.
@@ -2310,7 +2757,11 @@ describe('kanal routerSync (jembatan v18, terapkan selisih router jump)', () => 
   // `routerSyncBackupAndApply` LAIN yang masih berjalan), pesannya menyebut PENERAPAN ROUTER LAIN -- bukan
   // "inject" (yang menyesatkan, karena tak ada inject yang berjalan di sini) dan bukan teks "penggantian adapter
   // jaringan" (sebab itu juga tidak sedang terjadi).
-  test('pesan "sibuk" menyebut penerapan router LAIN (bukan inject, bukan jaringan) saat sebabnya routerApplyInFlight', async () => {
+  // Minor #3 (re-review putaran 2, putaran perbaikan 3): teksnya kini NETRAL ("perangkat sedang
+  // menyinkronkan...", bukan "penerapan konfigurasi router LAIN sedang berjalan") karena `routerApplyInFlight`
+  // sejak Penting #1 juga dipicu silent-write C1 yang tak dimulai operator -- cocokkan ke "menyinkronkan
+  // konfigurasi router" (TANPA kata "inject"/"jaringan"), bukan ke kata "penerapan".
+  test('pesan "sibuk" menyebut sinkronisasi konfigurasi router (bukan inject, bukan jaringan) saat sebabnya routerApplyInFlight', async () => {
     let applyStarted: () => void = () => undefined;
     const applyStartedPromise = new Promise<void>((r) => {
       applyStarted = r;
@@ -2337,7 +2788,7 @@ describe('kanal routerSync (jembatan v18, terapkan selisih router jump)', () => 
     const applying = call(BRIDGE_CHANNELS.routerSyncBackupAndApply, steps);
     await applyStartedPromise;
     await expect(call(BRIDGE_CHANNELS.routerSyncReadDiff)).rejects.toThrow(
-      /penerapan konfigurasi router lain/i,
+      /menyinkronkan konfigurasi router/i,
     );
     releaseApply();
     await applying;
@@ -2352,7 +2803,7 @@ describe('kanal routerSync (jembatan v18, terapkan selisih router jump)', () => 
     multi.isRunning.mockReturnValue(true);
     await expect(call(BRIDGE_CHANNELS.routerSyncReadDiff)).rejects.toThrow(/inject/i);
     await expect(call(BRIDGE_CHANNELS.routerSyncReadDiff)).rejects.not.toThrow(
-      /penggantian adapter jaringan|penerapan konfigurasi router lain/i,
+      /penggantian adapter jaringan|menyinkronkan konfigurasi router/i,
     );
     store.close();
   });

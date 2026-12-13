@@ -1,19 +1,122 @@
-import type { DeviceRequest, InjectResult, QcBridge } from '@countrylock/bridge-contract';
+import type {
+  DeviceRequest,
+  InjectResult,
+  QcBridge,
+  RouterStatus,
+} from '@countrylock/bridge-contract';
+import { bundleBlockerOf } from '@countrylock/bundle-hold';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { describe, expect, test } from 'vitest';
 import {
   createFakeBridge,
+  createFakeBundleStatus,
+  createFakeNetworkStatus,
   FAKE_BRAND_PASSWORD,
   FAKE_MIKROTIK_BRAND_ID,
   type FakeOverrides,
 } from './fake-bridge';
-import { useCountryLock } from './use-country-lock';
+import { blockerOf, useCountryLock } from './use-country-lock';
+import type { DraftRows } from './use-draft-rows';
 import { useDraftRows } from './use-draft-rows';
 
 function useLock(bridge: QcBridge) {
   const draft = useDraftRows(bridge);
   return useCountryLock(bridge, draft);
 }
+
+/** Draft minimal, tidak memblokir apa pun (`draftBlockerOf` mengembalikan `null`). */
+const draftOk: DraftRows = {
+  status: 'ready',
+  error: null,
+  rows: [],
+  saveFailed: false,
+  isFull: false,
+  isRegistered: () => false,
+  replace: () => undefined,
+  addInjected: async () => 'added',
+  needsRecheck: new Set(),
+  markNeedsRecheck: () => undefined,
+};
+
+/** `BundleStatus` yang tidak memblokir (`bundleBlockerOf` mengembalikan `null`): bundel sudah siap, tidak sedang sinkron. */
+const bundleStatusReady = createFakeBundleStatus();
+
+/** `RouterStatus` minimal dengan `marker` tertentu (Step 5 Task 4); field lain diisi nilai valid sekadarnya. */
+function routerStatusWith(marker: NonNullable<RouterStatus['router']>['marker']): RouterStatus {
+  return {
+    verdict: { kind: 'ok', message: '' },
+    router: {
+      version: '7.16',
+      board: 'hAP ac2',
+      identity: 'MikroTik',
+      marker,
+      deviceModeKnown: true,
+      flagged: false,
+    },
+    found: [],
+    checkedAt: Date.now(),
+    busy: false,
+    paused: false,
+  };
+}
+
+describe('blockerOf (gerbang inject router, langkah 4)', () => {
+  const downloading = createFakeBundleStatus({ state: 'syncing', phase: 'download' });
+
+  test('router out-of-sync TIDAK menimpa alasan bundel yang sedang diunduh (bundel tetap menang)', () => {
+    const reason = blockerOf(draftOk, downloading, null, routerStatusWith('out-of-sync'));
+    expect(reason).toBe(bundleBlockerOf(downloading));
+    expect(reason).not.toBeNull();
+  });
+
+  test('bundel dan jaringan siap, draft ok, router out-of-sync -> pesan G4', () => {
+    const reason = blockerOf(draftOk, bundleStatusReady, null, routerStatusWith('out-of-sync'));
+    expect(reason).toBe('Router belum sinkron dengan konfigurasi terbaru');
+  });
+
+  test('router "none" (belum pernah ditandai) dan "unreadable" juga memblokir (G4/A2)', () => {
+    expect(blockerOf(draftOk, bundleStatusReady, null, routerStatusWith('none'))).toBe(
+      'Router belum sinkron dengan konfigurasi terbaru',
+    );
+    expect(blockerOf(draftOk, bundleStatusReady, null, routerStatusWith('unreadable'))).toBe(
+      'Router belum sinkron dengan konfigurasi terbaru',
+    );
+  });
+
+  test('router in-sync -> tidak diblokir karenanya (hasil akhir mengikuti draft seperti sebelumnya)', () => {
+    const reason = blockerOf(draftOk, bundleStatusReady, null, routerStatusWith('in-sync'));
+    expect(reason).toBeNull();
+  });
+
+  test('router belum diketahui (null, mis. belum ada bundel sama sekali) -> tidak diblokir karena router', () => {
+    const reason = blockerOf(draftOk, bundleStatusReady, null, null);
+    expect(reason).toBeNull();
+  });
+
+  test('router.router null (probe gagal auth-failed, mis.) -> tidak diblokir karena gerbang G4 (bukan keadaan sinkron)', () => {
+    const notReady: RouterStatus = {
+      verdict: { kind: 'auth-failed', message: 'Sandi ditolak' },
+      router: null,
+      found: [],
+      checkedAt: Date.now(),
+      busy: false,
+      paused: false,
+    };
+    expect(blockerOf(draftOk, bundleStatusReady, null, notReady)).toBeNull();
+  });
+
+  test('router out-of-sync TIDAK menimpa alasan jaringan ditahan (jaringan tetap menang, seperti bundel)', () => {
+    const network = createFakeNetworkStatus({ held: 'Jaringan belum siap' });
+    const reason = blockerOf(draftOk, bundleStatusReady, network, routerStatusWith('out-of-sync'));
+    expect(reason).toBe('Jaringan belum siap');
+  });
+
+  test('router out-of-sync MENANG atas alasan draft (router/jaringan mendahului draft)', () => {
+    const draftFull: DraftRows = { ...draftOk, isFull: true };
+    const reason = blockerOf(draftFull, bundleStatusReady, null, routerStatusWith('out-of-sync'));
+    expect(reason).toBe('Router belum sinkron dengan konfigurasi terbaru');
+  });
+});
 
 async function readyToInject(overrides: FakeOverrides) {
   const bridge = createFakeBridge(overrides);

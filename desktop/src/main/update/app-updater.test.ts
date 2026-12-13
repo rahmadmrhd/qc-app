@@ -293,7 +293,7 @@ describe('updateNow (layar penahan, tanpa dialog)', () => {
       updater,
       dialog: { showMessageBox: vi.fn(async () => ({ response: 1 })) },
       isBusy: () => true,
-      busyMessage: () => 'Penerapan konfigurasi router sedang berjalan, tunggu selesai dulu',
+      busyMessage: () => 'Perangkat sedang menyinkronkan konfigurasi router, tunggu selesai dulu',
       log: () => undefined,
       setTimer: () => 0,
       clearTimer: () => undefined,
@@ -301,7 +301,7 @@ describe('updateNow (layar penahan, tanpa dialog)', () => {
     const result = await api.updateNow();
     expect(result.status).toBe('busy');
     expect(result.message).toBe(
-      'Penerapan konfigurasi router sedang berjalan, tunggu selesai dulu',
+      'Perangkat sedang menyinkronkan konfigurasi router, tunggu selesai dulu',
     );
     expect(result.message).not.toBe('Inject sedang berjalan, tunggu selesai dulu');
     expect(updater.checkForUpdates).not.toHaveBeenCalled();

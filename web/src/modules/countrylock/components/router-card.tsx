@@ -1,4 +1,4 @@
-import type { MarkerState, RouterStatus } from '@countrylock/bridge-contract';
+import type { MarkerState, RotationOutcome, RouterStatus } from '@countrylock/bridge-contract';
 import { Router } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import type { UseRouter } from '../use-router';
@@ -30,6 +30,39 @@ const MARKER_LABEL: Record<MarkerState, string> = {
   unreadable: 'tidak terbaca',
   'out-of-sync': 'tidak sama dengan bundel ini',
   'in-sync': 'sama dengan bundel ini',
+};
+
+/**
+ * Pesan rotasi kredensial otomatis (langkah 4) -- TIGA keadaan genting butuh pesan (G5: kegagalan rotasi,
+ * termasuk kasus genting §5.2 langkah 5, HARUS tampil di kartu, bukan disembunyikan diam-diam), konsisten
+ * dengan urgensi berbeda `RotationOutcome` di `countrylock/src/router/types.ts`:
+ * - `'rotation-failed'`: sandi cache masih terbukti bekerja, REST sekadar gagal menulis -- dicoba lagi
+ *   otomatis pada pemeriksaan berikutnya, urgensi PALING rendah dari tiga pesan ini.
+ * - `'unverified'`: kasus genting -- REST melapor sukses menulis TAPI verifikasi gagal, jadi sandi lama
+ *   sendiri belum tentu masih berlaku. Butuh pengecekan manual.
+ * - `'unknown-credentials'`: kasus PALING berbahaya -- sandi aktif DAN sandi cache SAMA-SAMA ditolak router,
+ *   jadi aplikasi sama sekali tak tahu sandi mana yang benar dan rotasi TIDAK mencoba menebak sandi lain apa
+ *   pun. Beda dari dua pesan lain: ini bukan "akan dicoba lagi" (tak ada sandi baru untuk dicoba) maupun
+ *   "perlu verifikasi" (tak ada yang perlu diverifikasi, REST belum pernah dipanggil) -- murni butuh sandi
+ *   yang benar dimasukkan manual.
+ * `'rotated'`/`'unchanged'`/`undefined` adalah keadaan normal, tanpa pesan.
+ */
+const ROTATION_MESSAGE: Partial<Record<RotationOutcome, string>> = {
+  'rotation-failed': 'Rotasi sandi gagal, akan dicoba lagi.',
+  unverified: 'Rotasi sandi perlu pengecekan manual.',
+  'unknown-credentials':
+    'Rotasi sandi tidak dapat dicoba, kredensial tidak dikenali sama sekali -- masukkan sandi yang benar secara manual.',
+};
+
+/** Warna teks per `ROTATION_MESSAGE` (Minor #9, perbaikan final putaran whole-branch, review akhir) --
+ *  SEBELUMNYA ketiganya `text-warning-text`, menyamakan tampilan "akan dicoba lagi otomatis" (`rotation-failed`,
+ *  urgensi rendah) dengan dua keadaan yang BUTUH tindakan manual (`unverified`/`unknown-credentials`, lihat
+ *  dokumentasi `ROTATION_MESSAGE` di atas). Kini keduanya `text-destructive-text`; `rotation-failed` tetap
+ *  `text-warning-text`. */
+const ROTATION_COLOR: Partial<Record<RotationOutcome, string>> = {
+  'rotation-failed': 'text-warning-text',
+  unverified: 'text-destructive-text',
+  'unknown-credentials': 'text-destructive-text',
 };
 
 /**
@@ -114,6 +147,15 @@ export function RouterCard({ router, onApply }: { router: UseRouter; onApply?: (
         {status.paused ? (
           <p role="status" className="text-sm text-muted-foreground">
             Pemeriksaan ditunda selama inject berjalan.
+          </p>
+        ) : null}
+
+        {status.rotation !== undefined && ROTATION_MESSAGE[status.rotation] !== undefined ? (
+          <p
+            role="status"
+            className={`text-sm ${ROTATION_COLOR[status.rotation] ?? 'text-warning-text'}`}
+          >
+            {ROTATION_MESSAGE[status.rotation]}
           </p>
         ) : null}
 

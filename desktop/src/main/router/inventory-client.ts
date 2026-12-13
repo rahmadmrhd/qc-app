@@ -16,6 +16,10 @@ export const PATH_POOLS = '/rest/ip/pool';
 export const PATH_DHCP_SERVERS = '/rest/ip/dhcp-server';
 export const PATH_DHCP_NETWORKS = '/rest/ip/dhcp-server/network';
 export const PATH_NAT = '/rest/ip/firewall/nat';
+// Diekspor (langkah 4, penanda penuh): `apply-client.ts` memakai jalur ini untuk `readBridgePortBridges`
+// (mode-detection sebelum menulis penanda `qc-state`) -- HANYA-BACA, bukan bagian `COLLECTION_PATH` (langkah 3),
+// tak pernah ditulis lewat `applyStep`/`applyPlan`.
+export const PATH_BRIDGE_PORTS = '/rest/interface/bridge/port';
 
 const DEFAULT_TIMEOUT_MS = 4000;
 

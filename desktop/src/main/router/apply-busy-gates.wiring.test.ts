@@ -47,7 +47,7 @@ describe('index.ts: isRouterApplying() menggerbangi titik sibuk lain (K13)', () 
       flat(
         `busyMessage: () =>
           ipcHandle?.isRouterApplying()
-            ? 'Penerapan konfigurasi router sedang berjalan, tunggu selesai dulu'
+            ? 'Perangkat sedang menyinkronkan konfigurasi router, tunggu selesai dulu'
             : 'Inject sedang berjalan, tunggu selesai dulu',`,
       ),
     );

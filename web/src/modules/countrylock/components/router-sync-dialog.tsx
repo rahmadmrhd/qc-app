@@ -383,6 +383,14 @@ export function RouterSyncDialog({
     // Menyegarkan diff langkah 2 di latar (spek §5.4): dipicu, tak ditunggu -- dialog menutup seketika. Dipanggil
     // dari tombol "Tutup" MAUPUN dari `requestClose` (Escape/klik luar/X) selama fase Selesai -- lihat komentar di atas.
     if (supported) bridge.routerSync.readDiff().catch(() => undefined);
+    // I1 (perbaikan final putaran whole-branch, review akhir): penerapan yang sukses TOTAL (tanpa `failedAt`)
+    // membuat proses utama menulis ulang penanda `qc-state` SENDIRI (lihat `writeMarker` di `ipc.ts`, tepat
+    // setelah `applyPlan` sukses) -- tapi kartu router (`RouterCard`/`useRouter`) baru membacanya pada
+    // pemeriksaan berkala berikutnya (<= 60 detik). Picu `router.check()` SEKARANG (fire-and-forget, galat
+    // ditelan) supaya kartu langsung menunjukkan status terbaru begitu dialog menutup, bukan menunggu.
+    if (phase.kind === 'selesai' && phase.result !== null && phase.result.failedAt === null) {
+      bridge.router.check().catch(() => undefined);
+    }
     onOpenChange(false);
   }
 

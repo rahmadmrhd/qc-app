@@ -15,6 +15,7 @@ import {
   type RouterProbeOutcome,
 } from '@countrylock/router';
 import type { ClProfile, ClRouterDesired, ClSettings } from '@shared/countrylock-bundle';
+import type { LoadedBundle } from '../bundle/bundle-session';
 import { readRouterInventory } from './inventory-client';
 import { type ProbeRouterOptions, probeRouter } from './rest-client';
 
@@ -23,6 +24,29 @@ export interface RouterSyncOptions extends ProbeRouterOptions {
   routerDesired: ClRouterDesired;
   nat: ClProfile['nat'][];
   network: ClSettings['network'];
+}
+
+/**
+ * Opsi REST router + profil dari bundel aktif, dibangun dari `LoadedBundle` (`bundle-session.ts`) -- SATU fungsi
+ * murni dipakai KEDUA jalur yang menyusun opsi ini: dialog manual (`ipc.ts`, `routerSyncOptions`) dan penulisan
+ * penanda diam-diam (`service.ts`, lewat `RouterServiceDeps.routerSyncOptionsOf`, diwirekan `index.ts`) -- supaya
+ * kedua jalur TAK PERNAH menyimpang diam-diam dalam cara membaca field bundel (perbaikan final putaran
+ * whole-branch, C1). `profiles` ikut (bukan hanya field `RouterSyncOptions`) karena jalur silent-write juga butuh
+ * `resolveActiveMode` (langkah 4, G1) persis seperti jalur manual (`ipc.ts`).
+ */
+export function routerSyncOptionsFromBundle(
+  loaded: LoadedBundle,
+): RouterSyncOptions & { profiles: ClProfile[] } {
+  return {
+    host: loaded.settings.router.ip,
+    username: loaded.settings.router.username,
+    password: loaded.settings.router.password,
+    routerHash: loaded.manifest.routerHash,
+    routerDesired: loaded.settings.routerDesired,
+    nat: loaded.settings.profiles.map((profile) => profile.nat),
+    network: loaded.settings.network,
+    profiles: loaded.settings.profiles,
+  };
 }
 
 /**

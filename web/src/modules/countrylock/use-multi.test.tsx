@@ -47,10 +47,10 @@ const START_CFG = {
   target: injected('x', 'x').target,
 };
 
-async function setup(bridge = createFakeBridge()) {
+async function setup(bridge = createFakeBridge(), extraBlocker: string | null = null) {
   const view = renderHook(() => {
     const draft = useDraftRows(bridge);
-    const multi = useMulti(bridge, draft);
+    const multi = useMulti(bridge, draft, extraBlocker);
     return { draft, multi };
   });
   await waitFor(() => expect(view.result.current.draft.status).not.toBe('loading'));
@@ -163,6 +163,36 @@ describe('useMulti: sinkron draft ke proses utama', () => {
     expect(typeof reason).toBe('string');
     expect((reason as string).length).toBeLessThanOrEqual(200);
     expect(reason).toMatch(/Draft tidak dapat dimuat/);
+  });
+
+  test('alasan tambahan (router out-of-sync) didorong lewat setBlocked bersama alasan draft (langkah 4, Task 4)', async () => {
+    const bridge = createFakeBridge();
+    await setup(bridge, 'Router belum sinkron dengan konfigurasi terbaru');
+    await waitFor(() =>
+      expect(callsOf(bridge, 'setBlocked').at(-1)?.args[0]).toBe(
+        'Router belum sinkron dengan konfigurasi terbaru',
+      ),
+    );
+  });
+
+  test('tanpa alasan tambahan: hanya alasan draft yang didorong, perilaku lama tak berubah', async () => {
+    const bridge = createFakeBridge();
+    for (let i = 0; i < SERIAL_LIMITS.tableRows; i++) bridge.draftRows.push(savedRow(`S${i}`));
+    await setup(bridge);
+    await waitFor(() =>
+      expect(String(callsOf(bridge, 'setBlocked').at(-1)?.args[0])).toMatch(/Draft penuh/),
+    );
+  });
+
+  test('alasan tambahan MENANG atas alasan draft (draft penuh + router out-of-sync -> hanya pesan router didorong)', async () => {
+    const bridge = createFakeBridge();
+    for (let i = 0; i < SERIAL_LIMITS.tableRows; i++) bridge.draftRows.push(savedRow(`S${i}`));
+    await setup(bridge, 'Router belum sinkron dengan konfigurasi terbaru');
+    await waitFor(() =>
+      expect(callsOf(bridge, 'setBlocked').at(-1)?.args[0]).toBe(
+        'Router belum sinkron dengan konfigurasi terbaru',
+      ),
+    );
   });
 });
 

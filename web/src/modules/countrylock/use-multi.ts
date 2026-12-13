@@ -70,7 +70,11 @@ function errorText(cause: unknown): string {
   return text === '' ? 'Terjadi galat pada mode Multi' : safeLine(text, []);
 }
 
-export function useMulti(bridge: QcBridge, draft: DraftRows): UseMulti {
+export function useMulti(
+  bridge: QcBridge,
+  draft: DraftRows,
+  extraBlocker: string | null = null,
+): UseMulti {
   const supported =
     bridge.version >= MULTI_BRIDGE_VERSION &&
     typeof bridge.multi === 'object' &&
@@ -113,7 +117,11 @@ export function useMulti(bridge: QcBridge, draft: DraftRows): UseMulti {
   }, [bridge, supported]);
 
   // --- Dorong keadaan draft ke mesin (alasan blokir lebih dulu, lalu serial terdaftar) -------
-  const blocker = draftBlockerOf(draft);
+  // `extraBlocker` (Task 4, langkah 4: router jump belum sinkron, G4) MENANG atas alasan draft -- konsisten
+  // dengan urutan yang sama dipakai `blockerOf` (mode Tunggal, `use-country-lock.ts`): jaringan/router-sync
+  // mendahului draft. Pemanggil (`country-lock-page.tsx`) menghitungnya lewat `routerSyncBlockerOf` yang SAMA
+  // dipakai `blockerOf`, supaya kedua mode menampilkan pesan G4 yang identik dari SATU sumber kebenaran.
+  const blocker = extraBlocker ?? draftBlockerOf(draft);
   const blockReason = blocker === null ? null : safeLine(blocker, []).slice(0, BLOCK_REASON_MAX);
   const registeredKey = useMemo(() => {
     const serials: string[] = [];

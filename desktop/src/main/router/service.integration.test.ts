@@ -49,6 +49,21 @@ describe('layanan router + klien REST nyata', () => {
       injecting: () => false,
       windowVisible: () => true,
       now: () => Date.now(),
+      // Tes ini tak pernah mencapai `auth-failed` (server palsu tak memeriksa sandi sama sekali): stub trivial,
+      // tak pernah benar-benar dipanggil.
+      credentialStore: { get: () => null, set: () => undefined },
+      rotateCredential: async () => 'rotation-failed',
+      // C1 (perbaikan final putaran whole-branch, review akhir): `routerSyncOptionsOf: () => null` membuat
+      // silent-write berhenti SEKETIKA, tanpa pernah memanggil ketiga dep di bawah (stub, tak pernah
+      // dipanggil) -- tes ini menghitung PERSIS jumlah permintaan REST ke server palsu (`fake.requests`), yang
+      // akan meleset bila silent-write sungguh mencoba menulis (server palsu ini juga tak memodelkan koleksi
+      // `/rest/interface/bridge/port`).
+      readAndDiff: async () => ({ ok: false, outcome: 'unavailable' }),
+      writeMarker: async () => ({ ok: false, outcome: 'unavailable' }),
+      readBridgePortBridges: async () => ({ ok: false, outcome: 'unavailable' }),
+      routerSyncOptionsOf: () => null,
+      acquireRouterWrite: () => true,
+      releaseRouterWrite: () => undefined,
     });
 
     const first = service.check();
