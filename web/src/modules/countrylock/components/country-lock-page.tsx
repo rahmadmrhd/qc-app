@@ -89,9 +89,6 @@ export { AUTO_INJECT_WARNING };
 
 const LOCKED_MESSAGE = 'Inject sedang berjalan. Hentikan dulu sebelum ganti mode.';
 
-/** Placeholder stabil sampai Task 8 (G6) memasang himpunan interface yang sudah diinject sukses. */
-const EMPTY_COMPLETED_INTERFACES: ReadonlySet<string> = new Set();
-
 /** Verdict jaringan/router -> warna bilah status; disederhanakan dari `COLOR_OF` (network-card.tsx) jadi satu peta
  *  generik yang dipakai keduanya (Task 9): 'ok' = sukses, kind yang masih memeriksa = info, kegagalan tegas =
  *  destructive, selain itu warning. Lihat catatan keputusan di laporan Task 9 ke koordinator. */
@@ -157,6 +154,7 @@ export function CountryLockPage({
     credentialQueue,
     injectBlocker,
     routerRotation,
+    completedInterfaces,
     actions,
   } = useCountryLock(bridge, draft, network.status, router.status);
   const [confirmAuto, setConfirmAuto] = useState(false);
@@ -424,9 +422,9 @@ export function CountryLockPage({
       routerSupported={router.supported}
       routerRotationSupported={supportsRouterRotation(bridge)}
       routerRotation={routerRotation}
-      // Task 8 (G6) mengisi himpunan ini dari hasil inject sukses; sampai saat itu baris Interface tak pernah
-      // menandai "sudah diinject" (kosong stabil, bukan `new Set()` baru tiap render).
-      completedInterfaces={EMPTY_COMPLETED_INTERFACES}
+      // Diisi G6 (Task 8, use-country-lock.ts) dari hasil inject sukses; kosong di awal sesi dan tiap kali hook
+      // ini dipasang ulang (bukan disk, lihat dok `UseCountryLock.completedInterfaces`).
+      completedInterfaces={completedInterfaces}
       formComplete={formComplete}
       missing={missing}
       injectBlocker={injectBlocker}

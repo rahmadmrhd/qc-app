@@ -389,3 +389,188 @@ describe('Task 9: SN-lebih-awal (butir 64)', () => {
     expect(result.current.draft.needsRecheck.size).toBe(0);
   });
 });
+
+describe('Task 8: rotasi otomatis pasca-inject sukses (G6, fase 6 potongan)', () => {
+  test('inject tunggal sukses, Single mode, 3 kandidat: switchTo dipanggil dengan kandidat berikutnya', async () => {
+    const switchCalls: string[] = [];
+    const { result } = await readyToInject({
+      routerRotation: {
+        candidates: async () => ({ computerPort: null, selected: ['ether2', 'ether3', 'ether4'] }),
+        status: async () => ({
+          activePort: 'ether2',
+          switching: false,
+          drift: 'none',
+          journal: null,
+        }),
+        switchTo: async (_brandId, target) => {
+          switchCalls.push(target);
+          return { ok: true, active: target };
+        },
+      },
+    });
+    await waitFor(() => expect(result.current.routerRotation.status?.activePort).toBe('ether2'));
+    await injectOnce(result);
+    await waitFor(() => expect(switchCalls).toEqual(['ether3'])); // index 1, bukan index 0 ('ether2')
+  });
+
+  test('inject tunggal sukses dengan 0 kandidat: tidak memanggil switchTo', async () => {
+    const switchCalls: string[] = [];
+    const { result } = await readyToInject({
+      routerRotation: {
+        candidates: async () => ({ computerPort: null, selected: [] }),
+        status: async () => ({ activePort: null, switching: false, drift: 'none', journal: null }),
+        switchTo: async (_brandId, target) => {
+          switchCalls.push(target);
+          return { ok: true, active: target };
+        },
+      },
+    });
+    await injectOnce(result);
+    expect(switchCalls).toEqual([]);
+  });
+
+  test('inject tunggal sukses dengan 1 kandidat saja: tidak memanggil switchTo (tidak ada yang lain untuk dituju)', async () => {
+    const switchCalls: string[] = [];
+    const { result } = await readyToInject({
+      routerRotation: {
+        candidates: async () => ({ computerPort: null, selected: ['ether2'] }),
+        status: async () => ({
+          activePort: 'ether2',
+          switching: false,
+          drift: 'none',
+          journal: null,
+        }),
+        switchTo: async (_brandId, target) => {
+          switchCalls.push(target);
+          return { ok: true, active: target };
+        },
+      },
+    });
+    await waitFor(() => expect(result.current.routerRotation.status?.activePort).toBe('ether2'));
+    await injectOnce(result);
+    expect(switchCalls).toEqual([]);
+  });
+
+  test('status.activePort tidak ketemu di candidates (belum pernah rotasi): tujuan rotasi candidates[0], bukan lompat ke index 1', async () => {
+    const switchCalls: string[] = [];
+    const { result } = await readyToInject({
+      routerRotation: {
+        candidates: async () => ({ computerPort: null, selected: ['ether2', 'ether3', 'ether4'] }),
+        // activePort null: belum pernah dirotasi untuk router ini (atau daftar kandidat baru saja diubah).
+        status: async () => ({ activePort: null, switching: false, drift: 'none', journal: null }),
+        switchTo: async (_brandId, target) => {
+          switchCalls.push(target);
+          return { ok: true, active: target };
+        },
+      },
+    });
+    await injectOnce(result);
+    await waitFor(() => expect(switchCalls).toEqual(['ether2'])); // candidates[0], BUKAN candidates[1]
+  });
+
+  test('switchTo gagal: hanya menambah log, inject sendiri tetap tercatat sukses', async () => {
+    const { result } = await readyToInject({
+      routerRotation: {
+        candidates: async () => ({ computerPort: null, selected: ['ether2', 'ether3'] }),
+        status: async () => ({
+          activePort: 'ether2',
+          switching: false,
+          drift: 'none',
+          journal: null,
+        }),
+        switchTo: async () => ({ ok: false, outcome: 'unreachable' }),
+      },
+    });
+    await waitFor(() => expect(result.current.routerRotation.status?.activePort).toBe('ether2'));
+    await injectOnce(result);
+    expect(result.current.lastResult?.outcome).toBe('success');
+    expect(result.current.log.some((line) => line.includes('Rotasi otomatis gagal'))).toBe(true);
+  });
+
+  test('dua inject tunggal sukses berurutan maju ke kandidat BERBEDA tiap kali (bukan menargetkan ulang interface yang sama)', async () => {
+    const switchCalls: string[] = [];
+    let activePort = 'ether2';
+    const { result } = await readyToInject({
+      routerRotation: {
+        candidates: async () => ({ computerPort: null, selected: ['ether2', 'ether3', 'ether4'] }),
+        status: async () => ({ activePort, switching: false, drift: 'none', journal: null }),
+        switchTo: async (_brandId, target) => {
+          switchCalls.push(target);
+          activePort = target;
+          return { ok: true, active: target };
+        },
+      },
+    });
+    await waitFor(() => expect(result.current.routerRotation.status?.activePort).toBe('ether2'));
+    await injectOnce(result);
+    await waitFor(() => expect(switchCalls).toEqual(['ether3']));
+    // Device berikutnya: tunggu sesi siap di-inject lagi (pola sama dengan tes "hasil inject berikutnya
+    // menggantikan yang lama" di atas) sebelum memicu inject KEDUA secara manual.
+    await waitFor(() => expect(result.current.state.injecting).toBe(false));
+    act(() => result.current.actions.closeProgress());
+    // Serial dibaca ulang lewat loop ping (fake bridge bawaan mengulang bacaan canned yang sama); tunggu sampai
+    // terbaca lagi sebelum memicu inject KEDUA, persis seperti setup awal lewat `readyToInject`.
+    await waitFor(() => expect(result.current.state.serial).toBe('ABC123'));
+    act(() => result.current.actions.inject());
+    await waitFor(() => expect(switchCalls).toEqual(['ether3', 'ether4'])); // BUKAN 'ether3' lagi
+  });
+
+  test('completedInterfaces bertambah berisi interface yang sedang aktif setiap inject tunggal sukses', async () => {
+    const { result } = await readyToInject({
+      routerRotation: {
+        candidates: async () => ({ computerPort: null, selected: [] }),
+        status: async () => ({
+          activePort: 'ether3',
+          switching: false,
+          drift: 'none',
+          journal: null,
+        }),
+      },
+    });
+    await waitFor(() => expect(result.current.routerRotation.status?.activePort).toBe('ether3'));
+    await injectOnce(result);
+    await waitFor(() => expect(result.current.completedInterfaces.has('ether3')).toBe(true));
+  });
+
+  test('completedInterfaces kosong di awal sesi baru', () => {
+    const bridge = createFakeBridge({});
+    const { result } = renderHook(() => useLock(bridge));
+    expect(result.current.completedInterfaces.size).toBe(0);
+  });
+
+  test('Auto Inject ditahan selama routerRotation.switching true (rotasi manual sedang berjalan)', async () => {
+    let resolveSwitch: ((value: { ok: true; active: string }) => void) | null = null;
+    const { result } = await readyToInject({
+      routerRotation: {
+        // SATU kandidat saja: G6 (cek "rotation.candidates.length > 1" di runInject) TIDAK akan memanggil
+        // switchTo sendiri setelah inject sukses, jadi tes ini murni menguji gerbang `switching` pada Auto
+        // Inject -- bukan interaksi G6 dengan rotasi manual (itu kasus tersendiri, bukan fokus tes ini).
+        candidates: async () => ({ computerPort: null, selected: ['ether3'] }),
+        status: async () => ({
+          activePort: 'ether2',
+          switching: false,
+          drift: 'none',
+          journal: null,
+        }),
+        switchTo: () =>
+          new Promise((resolve) => {
+            resolveSwitch = resolve;
+          }),
+      },
+    });
+    await waitFor(() => expect(result.current.routerRotation.status?.activePort).toBe('ether2'));
+    // Mulai rotasi MANUAL (bukan lewat inject) -- `switching` jadi true dan tertahan sampai promise di-resolve.
+    // Dimulai SEBELUM Auto Inject dinyalakan, agar gerbangnya sudah aktif sebelum kondisi autoInject terpenuhi.
+    act(() => {
+      void result.current.routerRotation.switchTo('ether3');
+    });
+    await waitFor(() => expect(result.current.routerRotation.switching).toBe(true));
+    act(() => result.current.actions.toggleAuto(true));
+    // Auto Inject tak boleh menginject selama rotasi manual berjalan (serial sudah terbaca sejak readyToInject).
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(result.current.lastResult).toBeNull();
+    act(() => resolveSwitch?.({ ok: true, active: 'ether3' }));
+    await waitFor(() => expect(result.current.routerRotation.switching).toBe(false));
+    await waitFor(() => expect(result.current.lastResult?.outcome).toBe('success'));
+  });
+});
