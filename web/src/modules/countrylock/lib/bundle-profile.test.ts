@@ -65,4 +65,35 @@ describe('bundle-profile', () => {
     ]);
     expect(profileChoices(null, [])).toEqual([]);
   });
+
+  test('profileChoices menyertakan bridge Mode Tunggal profil (K2, Task 7 Ruling: dipakai gerbang Merk rotasi)', () => {
+    const base = bundle.settings.profiles[0] as ClProfile;
+    const withBridges = createFakeBundle({
+      settings: {
+        ...bundle.settings,
+        profiles: [
+          {
+            ...base,
+            brandId: 'm1',
+            modes: {
+              ...base.modes,
+              single: { ...base.modes.single, interfaceBridge: 'BridgeAll' },
+            },
+          },
+          {
+            ...base,
+            brandId: 'm2',
+            modes: {
+              ...base.modes,
+              single: { ...base.modes.single, interfaceBridge: 'UBNTSingle' },
+            },
+          },
+        ],
+      },
+    });
+    expect(profileChoices(withBridges, []).map((c) => [c.brandId, c.bridge])).toEqual([
+      ['m1', 'BridgeAll'],
+      ['m2', 'UBNTSingle'],
+    ]);
+  });
 });

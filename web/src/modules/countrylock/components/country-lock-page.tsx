@@ -39,6 +39,7 @@ import {
   PRESETS,
   SIZE_LIMITS,
 } from '../lib/layout-prefs';
+import { shiftCandidate } from '../lib/rotation-nav';
 import { tipeOptionsFor } from '../lib/type-firmware';
 import { useCatalog } from '../use-catalog';
 import { ROUTER_SYNC_BLOCK, routerSyncBlockerOf, useCountryLock } from '../use-country-lock';
@@ -49,6 +50,7 @@ import { useMulti } from '../use-multi';
 import { useMultiBrand } from '../use-multi-brand';
 import { useNetwork } from '../use-network';
 import { useRouter } from '../use-router';
+import { supportsRouterRotation } from '../use-router-rotation';
 import { useViewerFold } from '../use-viewer-fold';
 import { useWorkbenchHeight } from '../use-workbench-height';
 import { useWorkbenchLayout } from '../use-workbench-layout';
@@ -86,6 +88,9 @@ import { WorkbenchFrame } from './workbench/workbench-frame';
 export { AUTO_INJECT_WARNING };
 
 const LOCKED_MESSAGE = 'Inject sedang berjalan. Hentikan dulu sebelum ganti mode.';
+
+/** Placeholder stabil sampai Task 8 (G6) memasang himpunan interface yang sudah diinject sukses. */
+const EMPTY_COMPLETED_INTERFACES: ReadonlySet<string> = new Set();
 
 /** Verdict jaringan/router -> warna bilah status; disederhanakan dari `COLOR_OF` (network-card.tsx) jadi satu peta
  *  generik yang dipakai keduanya (Task 9): 'ok' = sukses, kind yang masih memeriksa = info, kegagalan tegas =
@@ -151,6 +156,7 @@ export function CountryLockPage({
     credentialPrompt,
     credentialQueue,
     injectBlocker,
+    routerRotation,
     actions,
   } = useCountryLock(bridge, draft, network.status, router.status);
   const [confirmAuto, setConfirmAuto] = useState(false);
@@ -305,6 +311,16 @@ export function CountryLockPage({
     }
   }
 
+  /** Rotasi interface (G2, Task 7 Step 19): dipakai palet perintah DAN pintasan `Ctrl+Alt+[`/`Ctrl+Alt+]`. */
+  function rotateInterface(direction: 'prev' | 'next') {
+    const target = shiftCandidate(
+      routerRotation.candidates,
+      routerRotation.status?.activePort ?? null,
+      direction,
+    );
+    if (target !== null) void routerRotation.switchTo(target);
+  }
+
   useWorkbenchShortcuts(
     {
       palette: () => setPaletteOpen(true),
@@ -320,6 +336,9 @@ export function CountryLockPage({
         if (activeMode === 'single') actions.inject();
         else multi.actions.injectAll();
       },
+      // Rotasi interface (G2, Task 7 Step 19): handler sama dengan butir palet perintah di atas.
+      interfacePrev: () => rotateInterface('prev'),
+      interfaceNext: () => rotateInterface('next'),
     },
     !paletteOpen,
   );
@@ -403,6 +422,11 @@ export function CountryLockPage({
       deviceIp={deviceIp}
       missingDeviceIp={missingDeviceIp}
       routerSupported={router.supported}
+      routerRotationSupported={supportsRouterRotation(bridge)}
+      routerRotation={routerRotation}
+      // Task 8 (G6) mengisi himpunan ini dari hasil inject sukses; sampai saat itu baris Interface tak pernah
+      // menandai "sudah diinject" (kosong stabil, bukan `new Set()` baru tiap render).
+      completedInterfaces={EMPTY_COMPLETED_INTERFACES}
       formComplete={formComplete}
       missing={missing}
       injectBlocker={injectBlocker}
@@ -693,6 +717,12 @@ export function CountryLockPage({
     syncCatalog: () => void catalog.refresh(),
     recheckNetwork: () => void network.check(),
     multiAvailable,
+    // Rotasi interface (G2, Task 7 Step 19): hanya ditawarkan di Mode Tunggal dengan jembatan v19, sama dengan
+    // syarat baris Interface itu sendiri (`single-device-form.tsx` `routerRotationSupported`); handler sama
+    // dengan pintasan `Ctrl+Alt+[`/`Ctrl+Alt+]` di atas.
+    interfacePrev: () => rotateInterface('prev'),
+    interfaceNext: () => rotateInterface('next'),
+    rotationAvailable: activeMode === 'single' && supportsRouterRotation(bridge),
   });
 
   return (

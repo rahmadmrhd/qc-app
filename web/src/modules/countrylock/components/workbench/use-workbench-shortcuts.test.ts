@@ -33,6 +33,11 @@ describe('shortcutAction', () => {
     expect(shortcutAction(keyEvent('Enter', { ctrlKey: true }))).toBe('inject');
   });
 
+  test('Ctrl+Alt+[ dan Ctrl+Alt+]: rotasi interface sebelumnya/berikutnya (jembatan v19, fase 6 potongan)', () => {
+    expect(shortcutAction(keyEvent('[', { ctrlKey: true, altKey: true }))).toBe('interfacePrev');
+    expect(shortcutAction(keyEvent(']', { ctrlKey: true, altKey: true }))).toBe('interfaceNext');
+  });
+
   test('Ctrl+B dan Cmd+B tetap milik sidebar: tidak pernah cocok di sini', () => {
     expect(shortcutAction(keyEvent('b', { ctrlKey: true }))).toBeNull();
     expect(shortcutAction(keyEvent('b', { metaKey: true }))).toBeNull();
@@ -59,7 +64,7 @@ describe('shortcutAction', () => {
     expect(shortcutAction(keyEvent('x', { ctrlKey: true, shiftKey: true }))).toBeNull();
   });
 
-  test('daftar ShortcutId tetap tujuh nilai: tidak membengkak tanpa sengaja (Review Focus 9: tanpa toggleWeb)', () => {
+  test('daftar ShortcutId tetap sembilan nilai: tidak membengkak tanpa sengaja (Review Focus 9: tanpa toggleWeb)', () => {
     const ids: readonly ShortcutId[] = [
       'palette',
       'bottom',
@@ -68,8 +73,10 @@ describe('shortcutAction', () => {
       'focusViewer',
       'mode',
       'inject',
+      'interfacePrev',
+      'interfaceNext',
     ];
-    expect(new Set(ids).size).toBe(7);
+    expect(new Set(ids).size).toBe(9);
   });
 });
 

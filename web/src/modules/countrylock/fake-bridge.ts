@@ -506,7 +506,12 @@ export function createFakeBridge(overrides: FakeOverrides = {}): FakeBridge {
       candidates: async () => ({ computerPort: null, selected: [] }),
       setCandidates: async () => undefined,
       switchTo: async (_brandId, target) => ({ ok: true as const, active: target }),
-      status: async () => ({ activePort: null, switching: false, drift: 'none' as const, journal: null }),
+      status: async () => ({
+        activePort: null,
+        switching: false,
+        drift: 'none' as const,
+        journal: null,
+      }),
       ...overrides.routerRotation,
     },
     deviceWeb: {

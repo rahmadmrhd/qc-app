@@ -35,6 +35,7 @@ import { useBundle } from './use-bundle';
 import { type UseCredentials, useCredentials } from './use-credentials';
 import type { AddInjectedResult, DraftRows } from './use-draft-rows';
 import type { PendingTarget } from './use-inject-target';
+import { type UseRouterRotation, useRouterRotation } from './use-router-rotation';
 
 /** Jeda sebelum dialog progres menutup sendiri setelah inject sukses/dibatalkan (legacy: 1 detik). */
 export const AUTO_CLOSE_MS = 1000;
@@ -154,6 +155,13 @@ export interface UseCountryLock {
    * gagal dimuat (berkas rusak: draft tidak boleh ditimpa), atau penuh. `null` = tidak diblokir.
    */
   injectBlocker: string | null;
+  /**
+   * Rotasi interface Mode Tunggal (jembatan v19, fase 6 potongan): SATU `useRouterRotation(bridge, brandId)`
+   * dipanggil di sini (bukan di `SingleDeviceForm`) karena `brandId` sudah dimiliki hook ini -- diteruskan apa
+   * adanya ke `country-lock-page.tsx` lalu ke `SingleDeviceForm` sebagai props (pola sama dengan
+   * `credentialQueue` di atas: satu pemilik, komponen bawahnya hanya menerima hasilnya).
+   */
+  routerRotation: UseRouterRotation;
   actions: CountryLockActions;
 }
 
@@ -251,6 +259,9 @@ export function useCountryLock(
   // Mesin sesi hanya mengenal driver; Merk terpilih disimpan di sini karena satu driver dapat dipakai beberapa Merk.
   const [brandId, setBrandId] = useState<string | null>(null);
   const brandIdRef = useRef<string | null>(null);
+  // Rotasi interface Mode Tunggal (jembatan v19, fase 6 potongan): SATU panggilan di sini -- lihat dok
+  // `UseCountryLock.routerRotation` di atas kenapa bukan di `SingleDeviceForm`.
+  const routerRotation = useRouterRotation(bridge, brandId);
   const [tipe, setTipe] = useState<TipeSelection | null>(null);
   const [log, setLog] = useState<string[]>([]);
   const [progress, setProgress] = useState<InjectProgress | null>(null);
@@ -901,6 +912,7 @@ export function useCountryLock(
     credentialQueue,
     credentialsExhausted,
     injectBlocker,
+    routerRotation,
     actions: {
       select,
       selectTipe,
