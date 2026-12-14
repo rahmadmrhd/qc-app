@@ -22,12 +22,18 @@ export interface WorkbenchCommandActions {
   recheckNetwork(): void;
   /** Mode Multi tidak tersedia (mis. jembatan lama): butir khusus Multi tidak ditawarkan. */
   multiAvailable: boolean;
+  /** Rotasi interface Mode Tunggal (G2, jembatan v19, fase 6 potongan): geser port aktif. */
+  interfacePrev(): void;
+  interfaceNext(): void;
+  /** Jembatan < v19 ATAU bukan Mode Tunggal: butir rotasi tidak ditawarkan. */
+  rotationAvailable: boolean;
 }
 
 /**
  * Membangun daftar perintah untuk palet. Urutan: Inject lebih dulu, lalu ganti mode, lipat/tampilkan panel
  * (termasuk "Panel web" TANPA hint — toggle itu hanya lewat menu Layout dan palet ini, tidak ada pintasan keyboard
- * khusus), susunan (preset), lalu sinkron dan pemeriksaan jaringan.
+ * khusus), susunan (preset), sinkron dan pemeriksaan jaringan, lalu rotasi interface (hanya bila
+ * `rotationAvailable`, fase 6 potongan).
  */
 export function buildCommands(a: WorkbenchCommandActions): WorkbenchCommand[] {
   const commands: WorkbenchCommand[] = [
@@ -66,6 +72,22 @@ export function buildCommands(a: WorkbenchCommandActions): WorkbenchCommand[] {
     { id: 'sync-catalog', label: 'Sinkron Data Item', run: a.syncCatalog },
     { id: 'recheck-network', label: 'Cek ulang jaringan', run: a.recheckNetwork },
   );
+  if (a.rotationAvailable) {
+    commands.push(
+      {
+        id: 'interface-prev',
+        label: 'Interface: sebelumnya',
+        hint: 'Ctrl+Alt+[',
+        run: a.interfacePrev,
+      },
+      {
+        id: 'interface-next',
+        label: 'Interface: berikutnya',
+        hint: 'Ctrl+Alt+]',
+        run: a.interfaceNext,
+      },
+    );
+  }
   return commands;
 }
 

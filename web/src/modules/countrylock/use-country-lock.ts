@@ -16,7 +16,12 @@ import type {
 import { bundleBlockerOf } from '@countrylock/bundle-hold';
 import { isCredentialFailure } from '@countrylock/credential-failure';
 import type { DeviceInfo } from '@countrylock/device-info';
-import { blocksInjectForSync, nextPingDelayMs, type PingKind } from '@countrylock/inject-plan';
+import {
+  blocksInjectForSync,
+  nextBridgeIndex,
+  nextPingDelayMs,
+  type PingKind,
+} from '@countrylock/inject-plan';
 import {
   canInject,
   INITIAL_SESSION,
@@ -35,6 +40,7 @@ import { useBundle } from './use-bundle';
 import { type UseCredentials, useCredentials } from './use-credentials';
 import type { AddInjectedResult, DraftRows } from './use-draft-rows';
 import type { PendingTarget } from './use-inject-target';
+import { type UseRouterRotation, useRouterRotation } from './use-router-rotation';
 
 /** Jeda sebelum dialog progres menutup sendiri setelah inject sukses/dibatalkan (legacy: 1 detik). */
 export const AUTO_CLOSE_MS = 1000;
@@ -154,6 +160,19 @@ export interface UseCountryLock {
    * gagal dimuat (berkas rusak: draft tidak boleh ditimpa), atau penuh. `null` = tidak diblokir.
    */
   injectBlocker: string | null;
+  /**
+   * Rotasi interface Mode Tunggal (jembatan v19, fase 6 potongan): SATU `useRouterRotation(bridge, brandId)`
+   * dipanggil di sini (bukan di `SingleDeviceForm`) karena `brandId` sudah dimiliki hook ini -- diteruskan apa
+   * adanya ke `country-lock-page.tsx` lalu ke `SingleDeviceForm` sebagai props (pola sama dengan
+   * `credentialQueue` di atas: satu pemilik, komponen bawahnya hanya menerima hasilnya).
+   */
+  routerRotation: UseRouterRotation;
+  /**
+   * Interface router yang SUDAH selesai diinject (port aktif saat inject sukses), fase 6 potongan Task 8 (G6):
+   * ditambah tiap inject tunggal sukses, direset saat sesi Country Lock dimulai ulang (state lokal hook, bukan
+   * disk). Dikonsumsi `SingleDeviceForm` (Task 7) untuk pesan "Perangkat di interface ini sudah selesai diinject".
+   */
+  completedInterfaces: ReadonlySet<string>;
   actions: CountryLockActions;
 }
 
@@ -251,6 +270,20 @@ export function useCountryLock(
   // Mesin sesi hanya mengenal driver; Merk terpilih disimpan di sini karena satu driver dapat dipakai beberapa Merk.
   const [brandId, setBrandId] = useState<string | null>(null);
   const brandIdRef = useRef<string | null>(null);
+  // Rotasi interface Mode Tunggal (jembatan v19, fase 6 potongan): SATU panggilan di sini -- lihat dok
+  // `UseCountryLock.routerRotation` di atas kenapa bukan di `SingleDeviceForm`.
+  const routerRotation = useRouterRotation(bridge, brandId);
+  // Salinan sinkron (pola sama dengan `bundleRef`/`infoRef` di atas): `runInject` membaca lewat `currentOf()`
+  // SETELAH `await bridge.inject.run(...)`, jadi butuh nilai TERBARU, bukan closure beku dari saat dipanggil.
+  // `routerRotation` sendiri tidak masuk dependency `runInject` (akan membuat identitasnya berubah tiap tick
+  // polling candidates/status, mem-restart efek Auto Inject di bawah yang memakainya di deps).
+  const routerRotationRef = useRef(routerRotation);
+  routerRotationRef.current = routerRotation;
+  // G6 (fase 6 potongan, Task 8): interface yang SUDAH selesai diinject pada sesi ini; direset implisit tiap
+  // kali hook ini dipasang ulang (mis. sesi Country Lock dimulai ulang), bukan disimpan ke disk.
+  const [completedInterfaces, setCompletedInterfaces] = useState<ReadonlySet<string>>(
+    () => new Set(),
+  );
   const [tipe, setTipe] = useState<TipeSelection | null>(null);
   const [log, setLog] = useState<string[]>([]);
   const [progress, setProgress] = useState<InjectProgress | null>(null);
@@ -743,6 +776,39 @@ export function useCountryLock(
           setLog((previous) => appendLog(previous, 'Peringatan: serial gagal dicatat ke draft.'));
         }
       }
+
+      // G6 (fase 6 potongan, Task 8): tandai interface yang BARU SELESAI diinject (sebelum rotasi di bawah
+      // berjalan -- pesan ini soal interface yang baru selesai, bukan yang akan dituju), lalu bila ada lebih dari
+      // satu kandidat, majukan rotasi ke kandidat berikutnya. DI-AWAIT di sini (sebelum `injecting` kembali ke
+      // `false` di bawah) agar Auto Inject tidak mencoba menginject perangkat berikutnya selagi rotasi masih
+      // menulis port router (lihat Catatan await, brief Task 8).
+      const rotation = currentOf(routerRotationRef);
+      const activePort = rotation.status?.activePort ?? null;
+      if (activePort !== null) {
+        setCompletedInterfaces((previous) =>
+          previous.has(activePort) ? previous : new Set(previous).add(activePort),
+        );
+      }
+      if (rotation.candidates.length > 1) {
+        const currentIndex = rotation.candidates.indexOf(activePort ?? '');
+        const targetIndex =
+          currentIndex === -1 ? 0 : nextBridgeIndex(currentIndex, rotation.candidates.length, true);
+        const rotationTarget = rotation.candidates[targetIndex];
+        if (rotationTarget !== undefined) {
+          const rotationResult = await rotation.switchTo(rotationTarget);
+          if (!rotationResult.ok) {
+            // Minor (review akhir): "interface tetap di posisi semula" bisa SALAH untuk outcome `verify-failed`
+            // (port mungkin sudah berpindah, hanya verifikasi yang gagal) dan `busy` (bukan soal posisi port
+            // sama sekali) -- pesan netral, arahkan periksa status alih-alih mengklaim keadaan port secara pasti.
+            setLog((previous) =>
+              appendLog(
+                previous,
+                'Rotasi otomatis gagal — periksa interface aktif, pindah manual lewat tombol panah bila perlu.',
+              ),
+            );
+          }
+        }
+      }
     } else if (verifyingAdd) {
       // Hasil akhir TIDAK sukses walau SN sudah sempat terbaca dan tercatat (Review Focus 8, butir 64): baris
       // draft TIDAK dihapus, hanya ditandai perlu dicek ulang. Diperlakukan sama untuk `failed` maupun
@@ -802,13 +868,18 @@ export function useCountryLock(
     // Serial yang sudah ada di draft tak di-inject ulang otomatis (cocokkan dengan bentuk web: MAC tanpa pemisah).
     if (!state.autoInject || !canInject(state) || draft.isRegistered(state.serial)) return;
     if (injectBlocker !== null) return;
+    // Rotasi interface (manual lewat tombol/dropdown, atau G6 pasca-inject sebelumnya) sedang menulis port
+    // router: pola sama dengan `activeBlock` yang menahan inject Multi selama `prepareBridge` berjalan (fase 6
+    // potongan, Catatan gerbang `switching`, brief Task 8) -- tanpa ini, galat `routerSyncBusy()`/`canWriteRouter()`
+    // (task 6) akan membuat inject OTOMATIS ini gagal dengan pesan yang membingungkan operator.
+    if (routerRotation.switching) return;
     // Form belum lengkap: tidak ditandai sebagai sudah dicoba, jadi jalan sendiri begitu form dilengkapi.
     if (!formComplete) return;
     const key = normalizeSerial(state.serial);
     if (injectedSerialsRef.current.has(key) || lastAutoSerialRef.current === key) return;
     lastAutoSerialRef.current = key;
     void runInject();
-  }, [state, draft, injectBlocker, formComplete, runInject]);
+  }, [state, draft, injectBlocker, formComplete, runInject, routerRotation.switching]);
 
   // --- Aksi -------------------------------------------------------------------------------
   const select = useCallback(
@@ -901,6 +972,8 @@ export function useCountryLock(
     credentialQueue,
     credentialsExhausted,
     injectBlocker,
+    routerRotation,
+    completedInterfaces,
     actions: {
       select,
       selectTipe,

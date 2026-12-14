@@ -15,6 +15,10 @@ export interface RouterFacts {
   version: string;
   board: string;
   identity: string | null;
+  /** Serial number routerboard (keputusan pemilik 2026-12-14): `null` bila router tak melaporkannya (CHR/non-
+   *  RouterBoard, `serial-number` kosong) -- dasar `routerKey` di `desktop/src/main/index.ts`, unik per unit
+   *  fisik, berbeda dari `identity`/`board` yang bisa sama pada dua unit model sama belum di-rename. */
+  serialNumber: string | null;
   deviceMode: Record<string, string> | null;
   /** `readable === false` = daftar skrip gagal dibaca; `readable` dengan `source === null` = objek qc-state tak ada. */
   marker: { readable: boolean; source: string | null };
@@ -148,4 +152,60 @@ export interface RouterInventory {
     /** Status `disabled` RouterOS (K7, 2026-12-11): dibaca dan WAJIB dibandingkan untuk NAT (lihat `diffNat`). */
     disabled: boolean;
   }[];
+}
+
+/**
+ * Satu interface fisik router (hasil `GET /rest/interface`, fase 6 rotasi interface Mode Tunggal). Tipe murni;
+ * pembacanya `listInterfaces` ada di `desktop/src/main/router/rest-client.ts`.
+ */
+export interface RouterInterface {
+  name: string;
+  running: boolean;
+  mac: string;
+  type: string;
+  /** Nama bridge yang MEMILIKI interface ini SAAT INI, atau `null` bila belum jadi port bridge apa pun. Diisi
+   *  task 4 (`interfaces()`) dengan menyilangkan hasil `listInterfaces` (task 2, tak tahu bridge) dengan
+   *  `listBridgePorts` (task 2) -- BUKAN field RouterOS langsung. Dipakai dialog kandidat (task 7) untuk
+   *  mengecualikan interface yang sudah jadi port bridge LAIN dari daftar yang dapat dicentang (temuan review
+   *  plan: mencentang interface semacam itu akan ditolak RouterOS saat `addBridgePort`, hasilnya `unreachable`
+   *  yang menyesatkan -- lihat task 7 step 15). */
+  bridge: string | null;
+}
+
+/** Satu baris `/rest/interface/bridge/port` -- entri keanggotaan interface di sebuah bridge. */
+export interface BridgePortEntry {
+  id: string;
+  bridge: string;
+  interface: string;
+}
+
+/** Keadaan rotasi interface untuk satu router (sisi renderer, ringkas) -- lihat `RotationStatus` untuk bentuk lengkap. */
+export interface InterfaceRotationState {
+  candidates: string[];
+  computerPort: string | null;
+  activePort: string | null;
+  drift: 'none' | 'half' | 'diverged';
+}
+
+/** Jurnal transaksi rotasi yang sedang berjalan (bertahan di disk, `rotation-store.ts` task 3) -- dipakai
+ *  rekonsiliasi (`status`) untuk mendeteksi transaksi yang terputus di tengah jalan (A1 spek). */
+export interface RotationJournal {
+  from: string;
+  to: string;
+  bridge: string;
+  startedAt: string;
+}
+
+/** Hasil satu percobaan rotasi (`switchTo`). TANPA `'blocked-merk-change'` -- itu gerbang UI murni (task 7),
+ *  bukan hasil layanan rotasi (task 4). */
+export type RotationResult =
+  | { ok: true; active: string }
+  | { ok: false; outcome: 'busy' | 'unreachable' | 'verify-failed' };
+
+/** Status rotasi lengkap untuk satu router+bridge, dikirim lewat jembatan (task 5) ke renderer. */
+export interface RotationStatus {
+  activePort: string | null;
+  switching: boolean;
+  drift: 'none' | 'half' | 'diverged';
+  journal: RotationJournal | null;
 }

@@ -33,6 +33,7 @@ export type FakeOverrides = {
   network?: Partial<QcBridge['network']>;
   router?: Partial<QcBridge['router']>;
   routerSync?: Partial<QcBridge['routerSync']>;
+  routerRotation?: Partial<QcBridge['routerRotation']>;
   deviceWeb?: Partial<QcBridge['deviceWeb']>;
   device?: Partial<QcBridge['device']>;
   inject?: Partial<QcBridge['inject']>;
@@ -497,6 +498,21 @@ export function createFakeBridge(overrides: FakeOverrides = {}): FakeBridge {
       }),
       onProgress: () => () => undefined,
       ...overrides.routerSync,
+    },
+    // Bawaan: router sudah di target yang diminta (tanpa drift, tanpa jurnal) -- cukup bagi pratinjau web untuk
+    // merender baris Interface tanpa router nyata; tes menimpa lewat `overrides.routerRotation`.
+    routerRotation: {
+      interfaces: async () => [],
+      candidates: async () => ({ computerPort: null, selected: [] }),
+      setCandidates: async () => undefined,
+      switchTo: async (_brandId, target) => ({ ok: true as const, active: target }),
+      status: async () => ({
+        activePort: null,
+        switching: false,
+        drift: 'none' as const,
+        journal: null,
+      }),
+      ...overrides.routerRotation,
     },
     deviceWeb: {
       // Perilaku bawaan: open mulai memuat host contoh dan langsung selesai; tes menimpa lewat `overrides.deviceWeb`.

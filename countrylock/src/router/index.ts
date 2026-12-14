@@ -18,6 +18,8 @@ export type { MndpPacket } from './mndp';
 export { groupMndpDevices, parseMndp, sanitizeMndpText } from './mndp';
 export type { DhcpServerDiffFields, DiffItem, DiffItemKind, RouterDiff } from './reconcile';
 export { diffRouter } from './reconcile';
+export type { RotationStep } from './rotation-plan';
+export { detectDrift, planSwitch } from './rotation-plan';
 export type * from './types';
 export type { JudgeRouterInput, RouterVerdictResult } from './verdict';
 export { judgeRouter, REQUIRED_DEVICE_FEATURES } from './verdict';

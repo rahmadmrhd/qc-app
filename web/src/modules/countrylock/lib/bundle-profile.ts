@@ -19,6 +19,9 @@ export interface ProfileChoice {
   brandId: string;
   driver: Brand;
   name: string;
+  /** Bridge Mode Tunggal profil (`modes.single.interfaceBridge`); dipakai gerbang K2 (Task 7 Ruling, rotasi
+   *  interface): opsi Merk berbeda bridge dinonaktifkan di `LinkField` saat rotasi sudah pernah terjadi. */
+  bridge: string;
 }
 
 /**
@@ -34,6 +37,7 @@ export function profileChoices(
     driver: profile.driver,
     name:
       items.find((item) => item.brandId === profile.brandId)?.brand || DRIVER_LABEL[profile.driver],
+    bridge: profile.modes.single.interfaceBridge,
   }));
   const total = new Map<string, number>();
   for (const choice of choices) total.set(choice.name, (total.get(choice.name) ?? 0) + 1);
