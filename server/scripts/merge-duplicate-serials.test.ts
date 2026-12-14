@@ -435,7 +435,8 @@ describe('penyatuan ke MariaDB', () => {
 
   test('serial pair: nomor ke-2 catatan kalah dipindah ke pemenang yang belum punya, selain itu dibuang dan dicatat', async () => {
     await seedDuplicate();
-    // sn-a (kalah) membawa nomor ke-2; sn-b (pemenang) belum punya.
+    // sn-a (kalah) membawa nomor ke-2; sn-b (pemenang) belum punya dan itemnya berpasangan.
+    await env.DB.prepare("UPDATE items SET serial_count = 2 WHERE id = 'i-b'").run();
     await env.DB.prepare(
       "INSERT INTO serial_numbers (serial_id, slot, serial, deleted_at, deleted_by) VALUES ('sn-a', 2, 'PAIR-A2', '', '')",
     ).run();
@@ -451,6 +452,23 @@ describe('penyatuan ke MariaDB', () => {
       { serial_id: 'sn-b', slot: 1, serial: 'DUP-1' },
       { serial_id: 'sn-b', slot: 2, serial: 'PAIR-A2' },
     ]);
+  });
+
+  test('serial pair: item pemenang bernomor satu, nomor ke-2 yang kalah dibuang dan tercatat (tidak dipindah)', async () => {
+    await seedDuplicate();
+    await env.DB.prepare("UPDATE items SET serial_count = 1 WHERE id = 'i-b'").run();
+    await env.DB.prepare(
+      "INSERT INTO serial_numbers (serial_id, slot, serial, deleted_at, deleted_by) VALUES ('sn-a', 2, 'PAIR-A2', '', '')",
+    ).run();
+    const dropped = await mergeSerial(env.DB, 'DUP-1', NOW);
+    expect(dropped.kind).toBe('merged');
+    if (dropped.kind === 'merged') {
+      expect(dropped.serial2Notes.get('sn-a')).toContain('item pemenang bernomor satu');
+      expect(reportCsv([dropped.plan], true, dropped.serial2Notes)).toContain('PAIR-A2 dibuang');
+    }
+    expect(
+      await all<Json>('SELECT serial_id, slot, serial FROM serial_numbers ORDER BY slot'),
+    ).toEqual([{ serial_id: 'sn-b', slot: 1, serial: 'DUP-1' }]);
   });
 
   test('serial pair: keduanya punya nomor ke-2, milik yang kalah dibuang dan tercatat', async () => {

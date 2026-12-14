@@ -306,8 +306,8 @@ export function mergeSerial(db: Db, serial: string, now: string): Promise<MergeO
     for (const loser of plan.losers) await foldLoser(tx, plan.winner, loser, now);
     const serial2Notes = new Map<string, string>();
     for (const loser of plan.losers) {
-      // Nomor ke-2 catatan yang kalah dipindah ke pemenang bila pemenang belum punya (nomor itu unik se-sistem, jadi
-      // tak ada bentrok); selain itu dibuang dan dicatat di laporan agar operator dapat menanganinya.
+      // Nomor ke-2 catatan yang kalah dipindah ke pemenang bila pemenang belum punya nomor ke-2 DAN itemnya berpasangan
+      // (nomor itu unik se-sistem, jadi tak ada bentrok); selain itu dibuang dan dicatat di laporan untuk operator.
       const second = await tx
         .prepare('SELECT serial FROM serial_numbers WHERE serial_id = ? AND slot = 2')
         .bind(loser.id)
@@ -317,10 +317,20 @@ export function mergeSerial(db: Db, serial: string, now: string): Promise<MergeO
           .prepare('SELECT 1 AS present FROM serial_numbers WHERE serial_id = ? AND slot = 2')
           .bind(plan.winner.id)
           .first<{ present: number }>();
+        // Item pemenang menentukan: hanya item berpasangan (serial_count = 2) yang boleh memegang nomor ke-2.
+        const winnerItem = await tx
+          .prepare('SELECT serial_count FROM items WHERE id = ?')
+          .bind(plan.winner.itemId)
+          .first<{ serial_count: number | string }>();
         if (winnerHas) {
           serial2Notes.set(
             loser.id,
             `nomor ke-2 ${second.serial} dibuang (pemenang sudah punya nomor ke-2)`,
+          );
+        } else if (Number(winnerItem?.serial_count ?? 1) !== 2) {
+          serial2Notes.set(
+            loser.id,
+            `nomor ke-2 ${second.serial} dibuang (item pemenang bernomor satu)`,
           );
         } else {
           await tx

@@ -580,4 +580,6 @@ export const SOFT_DELETE_EXEMPT: Record<string, string> = {
     'Skrip operator: dibatasi serial_id catatan yang kalah; nomor ke-2 harus terbaca walau catatan itu atau nomornya sudah terhapus.',
   'server/scripts/merge-duplicate-serials.ts#serial_numbers@2#771517e9':
     'Skrip operator: dibatasi serial_id pemenang; hanya memeriksa apakah slot 2 pemenang sudah terisi sebelum memindahkan nomor.',
+  'server/scripts/merge-duplicate-serials.ts#items@1#c6bf669d':
+    'Skrip operator: dibatasi id item pemenang yang sudah dimuat; hanya membaca serial_count, dan item pemenang yang terhapus tetap menentukan apakah nomor ke-2 boleh dipindah.',
 };
