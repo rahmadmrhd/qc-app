@@ -201,3 +201,39 @@ test('kiriman membawa serial2 per unit; hitungan Simpan menghitung unit', async 
     { kind: 'new', serial: 'AAA4', serial2: 'BBB4' },
   ]);
 });
+
+test('mode Per kolom: semua SN 1 dulu (baris belum lengkap menahan Simpan), lalu "Mulai kolom SN 2" mengisi SN 2 berurutan', async () => {
+  localStorage.setItem(`qc.serial.pairmode:${me.email}`, 'columns');
+  seed([]);
+  await renderPage();
+  expect(await screen.findByText('Berikutnya: baris baru, SN 1')).toBeInTheDocument();
+  await scan('col1');
+  await scan('col2');
+  // Fase 1: nomor kedua tetap baris baru, bukan SN 2 baris pertama.
+  await waitFor(() => expect(screen.getAllByText('Serial ke-2 belum diisi')).toHaveLength(2));
+  expect(screen.getByRole('button', { name: /Simpan \(2\)/ })).toBeDisabled();
+
+  await userEvent.click(screen.getByRole('button', { name: 'Mulai kolom SN 2' }));
+  expect(await screen.findByText('Berikutnya: baris 1, SN 2')).toBeInTheDocument();
+  await scan('col1b');
+  expect(await screen.findByText('Berikutnya: baris 2, SN 2')).toBeInTheDocument();
+  // Satu unit masih belum lengkap: Simpan tetap tertahan.
+  expect(screen.getByRole('button', { name: /Simpan \(2\)/ })).toBeDisabled();
+  await scan('col2b');
+  await waitFor(() => expect(screen.queryByText('Serial ke-2 belum diisi')).toBeNull());
+  expect(screen.getByRole('button', { name: /Simpan \(2\)/ })).toBeEnabled();
+  expect(screen.getByText('Semua SN 2 sudah terisi')).toBeInTheDocument();
+  // Semua slot terisi: scan tambahan pada fase SN 2 ditolak, tak jadi baris baru.
+  await scan('extra');
+  expect(await screen.findByText('Semua baris sudah terisi nomor ke-2')).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: /Simpan \(2\)/ })).toBeEnabled();
+});
+
+test('mode Berpasangan (bawaan): petunjuk menunjuk slot berikutnya dan tak ada tombol kolom', async () => {
+  seed([]);
+  await renderPage();
+  expect(await screen.findByText('Berikutnya: baris baru, SN 1')).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Mulai kolom SN 2' })).toBeNull();
+  await scan('pw1');
+  expect(await screen.findByText('Berikutnya: baris 1, SN 2')).toBeInTheDocument();
+});

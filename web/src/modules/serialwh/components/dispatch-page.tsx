@@ -7,6 +7,7 @@ import type {
 } from '@shared/contract';
 import { clipboardRows } from '@shared/serial-warehouse';
 import {
+  nextPairSlot,
   normalizeSerial,
   serialsOf,
   splitSerialInput,
@@ -19,6 +20,7 @@ import { BulkBar } from '@/components/data-table/bulk-bar';
 import type { LinkOption } from '@/components/link-field';
 import { FormPage } from '@/components/page/form-page';
 import { SelectModeProvider } from '@/components/page/select-mode';
+import { Select } from '@/components/select';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import {
   AlertDialog,
@@ -38,6 +40,7 @@ import { api } from '@/lib/api';
 import { canReadWarehouse, warehouseBuIds } from '@/modules/auth/permissions';
 import { useMe } from '@/modules/auth/use-me';
 import { useOptionalActiveLocations } from '@/modules/location/active-locations-context';
+import { usePairMode } from '@/modules/serial/lib/pair-mode';
 import { useScanFeedback } from '@/modules/serial/lib/scan-feedback';
 import { beginWarehouseSubmit } from '../lib/active-submission';
 import { copyLines } from '../lib/clipboard';
@@ -167,8 +170,10 @@ export function DispatchPage({ handoverId, onCancel }: DispatchPageProps) {
   const [skipped, setSkipped] = useState<readonly WarehouseSkippedRowDto[]>(initial?.skipped ?? []);
 
   // Nilai terkini yang dibaca antrean scan (berjalan setelah render ulang) dan penulis draf.
-  const live = useRef({ itemId, filters, rows, submission, skipped });
-  live.current = { itemId, filters, rows, submission, skipped };
+  const pair = usePairMode(email);
+  const pairState = { mode: pair.mode, columnPhase: pair.columnPhase };
+  const live = useRef({ itemId, filters, rows, submission, skipped, pair: pairState });
+  live.current = { itemId, filters, rows, submission, skipped, pair: pairState };
   const emailRef = useRef(email);
   emailRef.current = email;
   const writeFailedRef = useRef(false);
@@ -332,6 +337,18 @@ export function DispatchPage({ handoverId, onCancel }: DispatchPageProps) {
   const selectedCount = rows.length;
   // Item pair: baris baru tanpa serial ke-2 menahan Simpan (unit tidak boleh tersimpan setengah).
   const incompleteCount = incompletePairRows(rows, item?.serialCount === 2).length;
+  // Petunjuk "Berikutnya": slot kosong yang akan diisi scan tunggal berikutnya (hanya baris baru item pair).
+  const pairNext = (() => {
+    if (item?.serialCount !== 2) return null;
+    const fresh = rows.flatMap((row, index) => (row.kind === 'new' ? [{ row, index }] : []));
+    const slot = nextPairSlot(
+      fresh.map(({ row }) => ({ serial: row.serial, serial2: row.serial2 ?? '' })),
+      pair.mode,
+      pair.columnPhase,
+    );
+    const target = slot === null ? undefined : fresh[slot.row];
+    return slot === null || !target ? null : { index: target.index, slot: slot.slot };
+  })();
   const newCount = rows.filter((row) => row.kind === 'new').length;
 
   // --- Scan (antrean berurutan: pemindai fisik lebih cepat dari lookup) ---
@@ -461,9 +478,24 @@ export function DispatchPage({ handoverId, onCancel }: DispatchPageProps) {
             break;
           }
           case 'new_draft': {
-            // Pairwise: nomor tunggal yang belum dikenal mengisi SN 2 baris baru pertama yang belum lengkap.
+            // Item pair, nomor tunggal yang belum dikenal: slot kosong berikutnya menurut mode (Berpasangan: SN 2 baris
+            // belum lengkap pertama; Per kolom: fase 1 selalu baris baru, fase 2 mengisi SN 2 berurutan).
             if (!entry.explicit && knownItems.current.get(curItemId)?.serialCount === 2) {
-              const index = acc.findIndex((row) => row.kind === 'new' && !row.serial2);
+              const { mode, columnPhase } = live.current.pair;
+              const fresh = acc.flatMap((row, index) =>
+                row.kind === 'new' ? [{ row, index }] : [],
+              );
+              const slot = nextPairSlot(
+                fresh.map(({ row }) => ({ serial: row.serial, serial2: row.serial2 ?? '' })),
+                mode,
+                columnPhase,
+              );
+              if (slot === null && mode === 'columns' && columnPhase === 2) {
+                stats.skipped += 1;
+                last = { text: 'Semua baris sudah terisi nomor ke-2', tone: 'rejected' };
+                break;
+              }
+              const index = slot?.slot === 2 ? (fresh[slot.row]?.index ?? -1) : -1;
               const target = acc[index];
               if (target?.kind === 'new') {
                 const completed = { ...target, serial2: serial };
@@ -868,16 +900,55 @@ export function DispatchPage({ handoverId, onCancel }: DispatchPageProps) {
             phone={phone}
             missing={missing}
             scan={
-              <ScanBar
-                onFilterChange={onFilterChange}
-                onScan={handleScan}
-                isKnown={isKnown}
-                disabled={frozen || itemId === ''}
-                lockedPlaceholder={frozen ? undefined : 'Pilih Item dulu'}
-                line={line}
-                flash={flash}
-                sticky={phone}
-              />
+              <>
+                <ScanBar
+                  onFilterChange={onFilterChange}
+                  onScan={handleScan}
+                  isKnown={isKnown}
+                  disabled={frozen || itemId === ''}
+                  lockedPlaceholder={frozen ? undefined : 'Pilih Item dulu'}
+                  line={line}
+                  flash={flash}
+                  sticky={phone}
+                />
+                {item?.serialCount === 2 ? (
+                  <div className="mt-2 flex flex-wrap items-end gap-3" data-slot="pair-mode">
+                    <div className="w-56">
+                      <Select
+                        id="pair-mode"
+                        label="Cara scan serial pair"
+                        value={pair.mode}
+                        options={[
+                          { value: 'pairwise', label: 'Berpasangan (SN 1, SN 2, ...)' },
+                          { value: 'columns', label: 'Per kolom (semua SN 1, lalu SN 2)' },
+                        ]}
+                        onValueChange={(next) =>
+                          pair.setMode(next === 'columns' ? 'columns' : 'pairwise')
+                        }
+                      />
+                    </div>
+                    {pair.mode === 'columns' ? (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        color="primary"
+                        size="sm"
+                        disabled={pair.columnPhase === 2}
+                        onClick={pair.startColumn2}
+                      >
+                        {pair.columnPhase === 2 ? 'Mengisi kolom SN 2' : 'Mulai kolom SN 2'}
+                      </Button>
+                    ) : null}
+                    <p role="status" className="pb-2 text-xs text-muted-foreground">
+                      {pairNext
+                        ? `Berikutnya: baris ${pairNext.index + 1}, SN ${pairNext.slot}`
+                        : pair.mode === 'columns' && pair.columnPhase === 2
+                          ? 'Semua SN 2 sudah terisi'
+                          : 'Berikutnya: baris baru, SN 1'}
+                    </p>
+                  </div>
+                ) : null}
+              </>
             }
           />
 
