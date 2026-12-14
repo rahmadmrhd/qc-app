@@ -45,6 +45,7 @@ import {
   proofIdsOf,
   removeRows,
   rowsToLookup,
+  SAME_UNIT_MESSAGE,
   type StagingRow,
   toBatches,
   toRowInput,
@@ -1036,6 +1037,9 @@ function RecordPageInner({
         !isIsoDate(row.testDate) ||
         (row.proofMin ?? 0) > row.proofPhotos.length ||
         isExistingBlocked(row) ||
+        // Dua baris untuk unit yang sama: satu-satunya konflik yang bisa menulis ganda bila lolos (server hanya
+        // menjaganya dalam satu permintaan); konflik lain ditolak server, jadi cukup tanda visual.
+        row.message === SAME_UNIT_MESSAGE ||
         (row.existing === undefined && row.serialCount === 2 && (row.serial2 ?? '') === ''),
     );
     if (blocked.length > 0) {

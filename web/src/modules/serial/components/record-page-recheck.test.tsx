@@ -250,6 +250,25 @@ test('serial dengan laporan aktif atau Rusak tampil bermasalah dan tidak dikirim
   expect(saved).toHaveLength(0);
 });
 
+test('dua baris untuk unit yang sama (nomor 1 dan nomor 2): ditandai dan menahan Simpan, tak ada yang terkirim', async () => {
+  found = [existing({ serial: 'OLD001', serials: ['OLD001', 'OLD002'] })];
+  renderPage();
+  await pickDefaults();
+  await paste('OLD001\nOLD002');
+
+  const second = await rowOf('OLD002');
+  await waitFor(() =>
+    expect(
+      within(second).getByText('Unit ini sudah ada di baris lain; hapus salah satu'),
+    ).toBeInTheDocument(),
+  );
+  await clickSaveRow(/^Simpan/);
+  expect(
+    await screen.findByText(/1 baris belum lengkap atau tidak bisa dicek ulang/),
+  ).toBeInTheDocument();
+  expect(saved).toHaveLength(0);
+});
+
 test('Ubah baris Cek ulang: item terkunci, BU hanya recheckBuIds, Sample tidak ada, pindah BU tampil sebagai lencana', async () => {
   found = [existing()];
   renderPage();
