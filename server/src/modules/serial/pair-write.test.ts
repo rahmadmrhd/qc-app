@@ -299,6 +299,36 @@ describe('update: nomor ke-2', () => {
     expect(parent?.serial).toBe('PU2');
   });
 
+  test('putar nomor: SN 1 menjadi nomor lama SN 2 dan SN 2 menjadi nomor baru (PU1/PU2 -> PU2/PU3)', async () => {
+    await seedSerial(env, { id: 'sn-u', serial: 'PU1', serial2: 'PU2', itemId: 'i-a1' });
+    const out = await call(
+      'serials.update',
+      editBody('sn-u', await stampOf('sn-u'), { serial: 'PU2', serial2: 'PU3' }),
+    );
+    expect(out.ok).toBe(true);
+    expect(await numbersOf('sn-u')).toEqual([
+      { slot: 1, serial: 'PU2' },
+      { slot: 2, serial: 'PU3' },
+    ]);
+    const parent = await env.DB.prepare("SELECT serial FROM serials WHERE id = 'sn-u'").first<{
+      serial: string;
+    }>();
+    expect(parent?.serial).toBe('PU2');
+  });
+
+  test('putar nomor: SN 2 menjadi nomor lama SN 1 dan SN 1 menjadi nomor baru (PU1/PU2 -> PU3/PU1)', async () => {
+    await seedSerial(env, { id: 'sn-u', serial: 'PU1', serial2: 'PU2', itemId: 'i-a1' });
+    const out = await call(
+      'serials.update',
+      editBody('sn-u', await stampOf('sn-u'), { serial: 'PU3', serial2: 'PU1' }),
+    );
+    expect(out.ok).toBe(true);
+    expect(await numbersOf('sn-u')).toEqual([
+      { slot: 1, serial: 'PU3' },
+      { slot: 2, serial: 'PU1' },
+    ]);
+  });
+
   test('mengganti nomor ke-2 dengan nomor unit lain = CONFLICT', async () => {
     await seedSerial(env, { id: 'sn-u', serial: 'PU1', serial2: 'PU2', itemId: 'i-a1' });
     await seedSerial(env, { id: 'sn-o', serial: 'PO1' });

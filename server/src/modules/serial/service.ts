@@ -1037,13 +1037,15 @@ function numberStatements(
       serialId,
       slot,
     );
-  const swap =
+  // Kedua nomor berubah dan salah satu nilai baru sama dengan nilai LAMA slot lainnya (tukar murni A/B -> B/A, atau
+  // putar A/B -> B/C dan A/B -> C/A): indeks unik menolak nilai yang masih dipegang slot lain di tengah batch, jadi
+  // slot 1 dipindah ke nomor sementara dulu (hanya hidup di dalam transaksi ini).
+  const needsTemp =
     change.serial !== undefined &&
     change.serial2 !== undefined &&
     change.currentSerial2 !== '' &&
-    change.serial === change.currentSerial2 &&
-    change.serial2 === change.currentSerial;
-  if (swap) {
+    (change.serial === change.currentSerial2 || change.serial2 === change.currentSerial);
+  if (needsTemp) {
     return [
       slotUpdate(1, `~swap~${serialId}`),
       slotUpdate(2, change.serial2 as string),
