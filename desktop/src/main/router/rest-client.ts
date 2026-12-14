@@ -8,7 +8,13 @@
 // `fetch` global Node dengan `redirect: 'manual'`: pengalihan tak diikuti, jadi sandi tak diteruskan ke host lain.
 
 import { isIpv4 } from '@countrylock/multi/lease';
-import { MARKER_SCRIPT_NAME, type RouterFacts, type RouterProbe } from '@countrylock/router';
+import {
+  type BridgePortEntry,
+  MARKER_SCRIPT_NAME,
+  type RouterFacts,
+  type RouterInterface,
+  type RouterProbe,
+} from '@countrylock/router';
 
 export interface ProbeRouterOptions {
   /** Alamat router jump; harus IPv4 sah, selain itu tanpa permintaan = `unavailable`. */
@@ -35,7 +41,25 @@ const TEXT_LIMIT = 100;
 const PATH_RESOURCE = '/rest/system/resource';
 const PATH_IDENTITY = '/rest/system/identity';
 const PATH_DEVICE_MODE = '/rest/system/device-mode';
-const PATH_SCRIPT = '/rest/system/script';
+const PATH_ROUTERBOARD = '/rest/system/routerboard';
+// Diekspor (langkah 4): `apply-client.ts` memakai jalur yang SAMA untuk menulis penanda `qc-state` (`writeMarker`)
+// -- satu sumber, bukan salinan literal, pola yang sama dengan `PATH_BRIDGES` dkk. di `inventory-client.ts`.
+export const PATH_SCRIPT = '/rest/system/script';
+// Fase 6 (rotasi interface Mode Tunggal): PINDAH KE SINI dari `inventory-client.ts` (ruling implementer --
+// `inventory-client.ts` IMPOR dari `rest-client.ts`, bukan sebaliknya; `listBridgePorts`/`addBridgePort`/
+// `removeBridgePort` baru di berkas INI butuh jalur ini, dan mengimpornya dari `inventory-client.ts` akan
+// membuat impor sirkular rest-client.ts <-> inventory-client.ts. `inventory-client.ts` kini mengimpor BALIK
+// dan meneruskannya (re-export) supaya `apply-client.ts` yang sudah mengimpornya dari sana tak perlu diubah --
+// tetap SATU sumber literal, hanya lapisan pemiliknya berpindah ke lapisan dasar).
+export const PATH_INTERFACES = '/rest/interface';
+export const PATH_BRIDGE_PORTS = '/rest/interface/bridge/port';
+export const PATH_BRIDGE_HOST = '/rest/interface/bridge/host';
+export const PATH_ARP = '/rest/ip/arp';
+/** Nama bridge/interface RouterOS aman untuk ditempel ke URL atau badan permintaan TULIS (`addBridgePort`) --
+ *  huruf/angka/tanda hubung saja, maks. 32 karakter (RouterOS membatasi nama interface sampai sekitar itu).
+ *  Nama yang tak lolos pola ini DITOLAK SEBELUM permintaan apa pun dikirim (gagal tertutup, sama dengan
+ *  `ROUTER_ID_PATTERN` di bawah untuk `.id`). */
+export const SAFE_INTERFACE_NAME = /^[a-zA-Z0-9-]{1,32}$/;
 
 export type Outcome = Extract<RouterProbe, { ok: false }>['outcome'];
 
@@ -191,6 +215,44 @@ export async function sendRouterRequest(
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
+/** `.id` RouterOS opak (§5.2a): berawalan `*`, lalu heksadesimal (mis. `*1`, `*3C`, `*18`). SATU definisi
+ *  (Minor #8, perbaikan final putaran whole-branch, review akhir -- sebelumnya disalin persis di
+ *  `apply-client.ts` dan `credential-rotation.ts`) dipakai sebelum `.id` ditempel ke URL mana pun, karena `.id`
+ *  adalah data router yang tak dipercaya bentuknya. */
+export const ROUTER_ID_PATTERN = /^\*[0-9A-Fa-f]+$/;
+
+/** `.id` dari `record` bila ADA dan berbentuk sah (`ROUTER_ID_PATTERN`), selain itu `null` -- dipakai setelah
+ *  `record` ditemukan (lewat `findObjectId` di bawah, atau pencarian lain yang sudah punya record-nya sendiri,
+ *  mis. `writePool`/`writeMarker` di `apply-client.ts`). */
+export function validObjectId(record: Record<string, unknown>): string | null {
+  const id = record['.id'];
+  return typeof id === 'string' && ROUTER_ID_PATTERN.test(id) ? id : null;
+}
+
+/**
+ * Cari entri PERTAMA di `list` (bentuk jawaban RouterOS, `unknown` -- tak dipercaya) dengan `entry[field] ===
+ * value`, lalu kembalikan `.id`-nya (`validObjectId`). `null` bila `list` bukan array, tak ada entri yang
+ * cocok, atau `.id` entri yang cocok tak sah -- gagal TERTUTUP di semua kasus itu, pola sama dengan
+ * `findPoolByName`/`writeMarker` (`apply-client.ts`): bentuk jawaban tak terduga tidak dianggap "tak ditemukan"
+ * yang aman.
+ */
+export function findObjectId(list: unknown, field: string, value: string): string | null {
+  if (!Array.isArray(list)) return null;
+  for (const entry of list) {
+    if (isRecord(entry) && entry[field] === value) return validObjectId(entry);
+  }
+  return null;
+}
+
+/** Status permintaan TULIS (`PUT`/`PATCH`/`DELETE`) ada di rentang 2xx APA PUN -- bentuk REST RouterOS §5.2a
+ *  belum diverifikasi di router nyata, dan router mungkin menjawab status yang tak eksak sama dengan konvensi
+ *  lama; mencocokkan status eksak akan melaporkan tulis yang SUNGGUH berhasil sebagai gagal. SATU definisi
+ *  (Minor #8) dipakai `apply-client.ts` (`expectWriteSuccess`) dan `credential-rotation.ts`
+ *  (`writeNewPassword`). */
+export function expectWriteOk(result: RouterRequestResult): boolean {
+  return result.ok && result.status >= 200 && result.status < 300;
+}
+
 /** Jawaban berbentuk objek, atau larik berisi satu objek (RouterOS memakai keduanya). */
 function firstObject(json: unknown): Record<string, unknown> | null {
   if (isRecord(json)) return json;
@@ -203,6 +265,16 @@ function readIdentity(result: Fetched): string | null {
   const record = firstObject(result.json);
   const name = record?.name;
   return typeof name === 'string' ? clip(name) : null;
+}
+
+/** `serial-number` RouterOS -- CHR/non-RouterBoard melaporkan string kosong (bukan tak ada field), jadi kosong
+ *  diperlakukan sama dengan tak ada: `null`, bukan `''` (keputusan pemilik 2026-12-14). */
+function readSerialNumber(result: Fetched): string | null {
+  if (!result.ok) return null;
+  const record = firstObject(result.json);
+  const serial = record?.['serial-number'];
+  if (typeof serial !== 'string' || serial.length === 0) return null;
+  return clip(serial);
 }
 
 function readDeviceMode(result: Fetched): Record<string, string> | null {
@@ -261,10 +333,11 @@ export async function probeRouter(options: ProbeRouterOptions): Promise<RouterPr
     if (signal?.aborted) return { ok: false, outcome: 'cancelled' };
 
     // Kegagalan sendiri-sendiri setelah `resource` sukses bersifat parsial, bukan galat.
-    const [identity, deviceMode, script] = await Promise.all([
+    const [identity, deviceMode, script, routerboard] = await Promise.all([
       get(PATH_IDENTITY),
       get(PATH_DEVICE_MODE),
       get(PATH_SCRIPT),
+      get(PATH_ROUTERBOARD),
     ]);
     if (signal?.aborted) return { ok: false, outcome: 'cancelled' };
     return {
@@ -273,10 +346,235 @@ export async function probeRouter(options: ProbeRouterOptions): Promise<RouterPr
         version: clip(version),
         board: clip(board),
         identity: readIdentity(identity),
+        serialNumber: readSerialNumber(routerboard),
         deviceMode: readDeviceMode(deviceMode),
         marker: readMarker(script),
       },
     };
+  } catch {
+    return { ok: false, outcome: 'unavailable' };
+  }
+}
+
+// --- Fase 6 (rotasi interface Mode Tunggal): klien REST TULIS untuk interface dan bridge-port ---
+//
+// Konteks (base/authorization/fetchImpl/timeoutMs/signal) dibangun INLINE di tiap fungsi publik, sama seperti
+// `probeRouter` di atas -- BUKAN lewat `resolveCtx` milik `apply-client.ts` (fungsi privat berkas itu, dan
+// mengimpornya akan membalik arah ketergantungan: `apply-client.ts` mengimpor dari berkas INI, bukan
+// sebaliknya). Duplikasi validasi kecil ini sudah ada polanya di proyek (persis `probeRouter` vs `resolveCtx`).
+
+interface WriteCtx {
+  base: string;
+  authorization: string;
+  fetchImpl: typeof fetch;
+  timeoutMs: number;
+  signal: AbortSignal | undefined;
+}
+
+function resolveWriteCtx(
+  options: ProbeRouterOptions,
+): { ok: true; ctx: WriteCtx } | { ok: false; outcome: Outcome } {
+  const { host, username, password } = options;
+  const port = options.port ?? 80;
+  if (!isIpv4(host) || !Number.isInteger(port) || port < 1 || port > 65535) {
+    return { ok: false, outcome: 'unavailable' };
+  }
+  const signal = options.signal;
+  if (signal?.aborted) return { ok: false, outcome: 'cancelled' };
+  return {
+    ok: true,
+    ctx: {
+      base: `http://${host}:${port}`,
+      authorization: `Basic ${Buffer.from(`${username}:${password}`, 'utf8').toString('base64')}`,
+      fetchImpl: options.fetchImpl ?? fetch,
+      timeoutMs: options.timeoutMs ?? DEFAULT_TIMEOUT_MS,
+      signal,
+    },
+  };
+}
+
+function writeSend(
+  ctx: WriteCtx,
+  path: string,
+  method: RouterWriteMethod,
+  body?: Record<string, string>,
+): Promise<RouterRequestResult> {
+  return sendRouterRequest(
+    ctx.fetchImpl,
+    ctx.base,
+    path,
+    method,
+    ctx.authorization,
+    ctx.timeoutMs,
+    ctx.signal,
+    body,
+  );
+}
+
+/** Satu entri `GET PATH_INTERFACES`, RouterOS -> `RouterInterface`. `bridge` SELALU `null` di sini (koleksi
+ *  `/rest/interface` sendiri tak membawa keanggotaan bridge; lihat `RouterInterface.bridge` di `types.ts`). */
+function toRouterInterface(entry: Record<string, unknown>): RouterInterface | null {
+  const name = entry.name;
+  const type = entry.type;
+  if (typeof name !== 'string' || typeof type !== 'string') return null;
+  const mac = entry['mac-address'];
+  return {
+    name,
+    type,
+    mac: typeof mac === 'string' ? mac : '',
+    running: entry.running === true || entry.running === 'true',
+    bridge: null,
+  };
+}
+
+/** Daftar interface fisik router (`GET /rest/interface`). `bridge` selalu `null` -- diisi pemanggil (task 4
+ *  `interfaces()`) menyilangkan dengan `listBridgePorts`. Tak pernah melempar. */
+export async function listInterfaces(
+  options: ProbeRouterOptions,
+): Promise<{ ok: true; interfaces: RouterInterface[] } | { ok: false; outcome: Outcome }> {
+  try {
+    const resolved = resolveWriteCtx(options);
+    if (!resolved.ok) return resolved;
+    const result = await writeSend(resolved.ctx, PATH_INTERFACES, 'GET');
+    if (!result.ok) return result;
+    if (!Array.isArray(result.json)) return { ok: false, outcome: 'bad-response' };
+    const interfaces: RouterInterface[] = [];
+    for (const entry of result.json) {
+      if (isRecord(entry)) {
+        const mapped = toRouterInterface(entry);
+        // I-1 (review akhir): `/rest/interface` mengembalikan SEMUA jenis interface (bridge, vlan, wlan, dst),
+        // bukan hanya port ethernet fisik. Spek G1 minta "daftar interface ethernet" -- tanpa saringan ini,
+        // dialog kandidat (web) menawarkan bridge/VLAN sebagai kandidat rotasi, dan memilihnya akan gagal di
+        // `addBridgePort` (atau, untuk VLAN, mungkin DITERIMA RouterOS dan menyentuh VLAN yang tak berhubungan).
+        if (mapped !== null && mapped.type === 'ether') interfaces.push(mapped);
+      }
+    }
+    return { ok: true, interfaces };
+  } catch {
+    return { ok: false, outcome: 'unavailable' };
+  }
+}
+
+/** Daftar keanggotaan bridge-port (`GET PATH_BRIDGE_PORTS`). Entri dengan `.id` tak sah dilewati (gagal
+ *  tertutup per-entri, sama dengan pola `readBridgePortBridges`/`findPoolByName`). Tak pernah melempar. */
+export async function listBridgePorts(
+  options: ProbeRouterOptions,
+): Promise<{ ok: true; ports: BridgePortEntry[] } | { ok: false; outcome: Outcome }> {
+  try {
+    const resolved = resolveWriteCtx(options);
+    if (!resolved.ok) return resolved;
+    const result = await writeSend(resolved.ctx, PATH_BRIDGE_PORTS, 'GET');
+    if (!result.ok) return result;
+    if (!Array.isArray(result.json)) return { ok: false, outcome: 'bad-response' };
+    const ports: BridgePortEntry[] = [];
+    for (const entry of result.json) {
+      if (!isRecord(entry)) continue;
+      const bridge = entry.bridge;
+      const iface = entry.interface;
+      if (typeof bridge !== 'string' || typeof iface !== 'string') continue;
+      const id = validObjectId(entry);
+      if (id !== null) ports.push({ id, bridge, interface: iface });
+    }
+    return { ok: true, ports };
+  } catch {
+    return { ok: false, outcome: 'unavailable' };
+  }
+}
+
+/** Tambah satu entri bridge-port (`PUT PATH_BRIDGE_PORTS`). `bridge`/`interface` divalidasi `SAFE_INTERFACE_NAME`
+ *  SEBELUM permintaan apa pun dikirim (tak sah -> `bad-response`, tanpa mengirim). Tak pernah melempar. */
+export async function addBridgePort(
+  options: ProbeRouterOptions,
+  input: { bridge: string; interface: string },
+): Promise<{ ok: true } | { ok: false; outcome: Outcome }> {
+  try {
+    if (!SAFE_INTERFACE_NAME.test(input.bridge) || !SAFE_INTERFACE_NAME.test(input.interface)) {
+      return { ok: false, outcome: 'bad-response' };
+    }
+    const resolved = resolveWriteCtx(options);
+    if (!resolved.ok) return resolved;
+    const result = await writeSend(resolved.ctx, PATH_BRIDGE_PORTS, 'PUT', {
+      bridge: input.bridge,
+      interface: input.interface,
+    });
+    if (!result.ok) return result;
+    return expectWriteOk(result) ? { ok: true } : { ok: false, outcome: 'bad-response' };
+  } catch {
+    return { ok: false, outcome: 'unavailable' };
+  }
+}
+
+/** Hapus satu entri bridge-port lewat `.id` (`DELETE PATH_BRIDGE_PORTS/<id>`). `.id` divalidasi `ROUTER_ID_PATTERN`
+ *  SEBELUM URL disusun. Tak pernah melempar. */
+export async function removeBridgePort(
+  options: ProbeRouterOptions,
+  id: string,
+): Promise<{ ok: true } | { ok: false; outcome: Outcome }> {
+  try {
+    if (!ROUTER_ID_PATTERN.test(id)) return { ok: false, outcome: 'bad-response' };
+    const resolved = resolveWriteCtx(options);
+    if (!resolved.ok) return resolved;
+    const result = await writeSend(resolved.ctx, `${PATH_BRIDGE_PORTS}/${id}`, 'DELETE');
+    if (!result.ok) return result;
+    return expectWriteOk(result) ? { ok: true } : { ok: false, outcome: 'bad-response' };
+  } catch {
+    return { ok: false, outcome: 'unavailable' };
+  }
+}
+
+/** Hapus SEMUA entri `/rest/ip/arp` (dipanggil `planSwitch` lewat task 4 setelah rotasi berhasil, supaya entri
+ *  ARP ke interface lama tak bertahan). `GET` lalu `DELETE` berurutan (TAK paralel) per entri ber-`.id` sah;
+ *  berhenti pada kegagalan DELETE PERTAMA (jurnal task 4 tetap mencerminkan "belum selesai" bila ini gagal di
+ *  tengah). Daftar kosong = sukses tanpa `DELETE` apa pun. Tak pernah melempar. */
+export async function clearArp(
+  options: ProbeRouterOptions,
+): Promise<{ ok: true } | { ok: false; outcome: Outcome }> {
+  try {
+    const resolved = resolveWriteCtx(options);
+    if (!resolved.ok) return resolved;
+    const { ctx } = resolved;
+    const list = await writeSend(ctx, PATH_ARP, 'GET');
+    if (!list.ok) return list;
+    if (!Array.isArray(list.json)) return { ok: false, outcome: 'bad-response' };
+    for (const entry of list.json) {
+      if (!isRecord(entry)) continue;
+      const id = validObjectId(entry);
+      if (id === null) continue;
+      const result = await writeSend(ctx, `${PATH_ARP}/${id}`, 'DELETE');
+      if (!result.ok) return result;
+      if (!expectWriteOk(result)) return { ok: false, outcome: 'bad-response' };
+    }
+    return { ok: true };
+  } catch {
+    return { ok: false, outcome: 'unavailable' };
+  }
+}
+
+/** Deteksi port komputer (G3): daftar keanggotaan host bridge (`GET PATH_BRIDGE_HOST`). Badan bukan array ->
+ *  gagal tertutup, sama dengan `listInterfaces`. Tak pernah melempar. */
+export async function listBridgeHosts(
+  options: ProbeRouterOptions,
+): Promise<
+  | { ok: true; hosts: Array<{ bridge: string; mac: string; interface: string }> }
+  | { ok: false; outcome: Outcome }
+> {
+  try {
+    const resolved = resolveWriteCtx(options);
+    if (!resolved.ok) return resolved;
+    const result = await writeSend(resolved.ctx, PATH_BRIDGE_HOST, 'GET');
+    if (!result.ok) return result;
+    if (!Array.isArray(result.json)) return { ok: false, outcome: 'bad-response' };
+    const hosts: Array<{ bridge: string; mac: string; interface: string }> = [];
+    for (const entry of result.json) {
+      if (!isRecord(entry)) continue;
+      const bridge = entry.bridge;
+      const mac = entry['mac-address'];
+      const iface = entry['on-interface'];
+      if (typeof bridge === 'string' && typeof mac === 'string' && typeof iface === 'string') {
+        hosts.push({ bridge, mac, interface: iface });
+      }
+    }
+    return { ok: true, hosts };
   } catch {
     return { ok: false, outcome: 'unavailable' };
   }

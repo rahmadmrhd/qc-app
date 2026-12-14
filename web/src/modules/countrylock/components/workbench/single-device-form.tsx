@@ -7,16 +7,33 @@ import type { DeviceInfo } from '@countrylock/device-info';
 import { canInject, type SessionState } from '@countrylock/session-machine';
 import type { ClProfile } from '@shared/countrylock-bundle';
 import type { CatalogItemDto } from '@shared/desktop-catalog';
-import { Eye, KeyRound } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Eye, KeyRound, Settings2 } from 'lucide-react';
+import { useState } from 'react';
 import { LinkField } from '@/components/link-field';
 import { Select } from '@/components/select';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import { Label } from '@/components/ui/label';
 import type { BundleFirmware, ProfileChoice } from '../../lib/bundle-profile';
+import { shiftCandidate } from '../../lib/rotation-nav';
 import type { TipeSelection } from '../../use-country-lock';
 import type { InjectTarget } from '../../use-inject-target';
+import type { UseRouterRotation } from '../../use-router-rotation';
+import { RotationCandidatesDialog } from './rotation-candidates-dialog';
+
+/** Pesan banner drift (rotasi interface, fase 6 potongan): satu sumber untuk `half`/`diverged`. */
+const DRIFT_MESSAGE: Record<'half' | 'diverged', string> = {
+  half: 'Status interface tidak pasti: lebih dari satu kemungkinan interface aktif. Periksa router secara langsung.',
+  diverged:
+    'Status interface tidak cocok dengan jurnal transaksi rotasi terakhir. Periksa router secara langsung.',
+};
 
 function InfoItem({ label, value }: { label: string; value: string }) {
   return (
@@ -56,6 +73,22 @@ export interface SingleDeviceFormProps {
   missingDeviceIp: boolean;
   /** Jembatan router jump (v15) tersedia: kartu Koneksi sudah memuat status router, chip ping di sini disembunyikan. */
   routerSupported: boolean;
+  /** Jembatan v19 (`ROUTER_ROTATION_BRIDGE_VERSION`) tersedia: baris Interface tampil (fase 6 potongan). */
+  routerRotationSupported: boolean;
+  /** Hasil `useRouterRotation` (dipanggil SEKALI di `useCountryLock`, lihat dok di sana) -- bagian yang dipakai
+   *  baris ini saja, bukan seluruh `UseRouterRotation`. */
+  routerRotation: Pick<
+    UseRouterRotation,
+    | 'status'
+    | 'interfaces'
+    | 'candidates'
+    | 'computerPort'
+    | 'switchTo'
+    | 'setCandidates'
+    | 'switching'
+  >;
+  /** Interface yang sudah tercatat sukses diinject sesi ini (G6, task 8); kosong sampai task 8 memasang isinya. */
+  completedInterfaces: ReadonlySet<string>;
   formComplete: boolean;
   /** Nama field yang masih kosong (Merk, Tipe, dst.), untuk pesan "Wajib diisi sebelum inject". */
   missing: readonly string[];
@@ -96,6 +129,9 @@ export function SingleDeviceForm({
   deviceIp,
   missingDeviceIp,
   routerSupported,
+  routerRotationSupported,
+  routerRotation,
+  completedInterfaces,
   formComplete,
   missing,
   injectBlocker,
@@ -112,6 +148,9 @@ export function SingleDeviceForm({
 }: SingleDeviceFormProps) {
   // Firmware dikunci hanya bila Tipe terpilih punya firmware yang ada di bundel (aplikasi lama).
   const firmwareLocked = tipe?.application.ok === true;
+  // Dialog kandidat rotasi (G2, Task 7 Ruling): dipasang hanya saat dibuka, pola sama dengan `CredentialForm`.
+  const [candidatesDialogOpen, setCandidatesDialogOpen] = useState(false);
+  const currentBridgeName = profile?.modes.single.interfaceBridge ?? '';
   // TANPA chrome Card sendiri (Task 9): satu-satunya pemanggil adalah `ControlPanel.sections.target`, yang sudah
   // memberi judul bagian lewat `ControlSection`; kartu ganda "Perangkat" dua kali dihindari di sini (bukan di sana).
   return (
@@ -125,10 +164,21 @@ export function SingleDeviceForm({
         label="Merk"
         placeholder={brandChoices.length === 0 ? 'Belum ada profil Merk' : 'Pilih merk'}
         value={brandId}
-        options={brandChoices.map((choice) => ({
-          id: choice.brandId,
-          label: choice.name,
-        }))}
+        options={brandChoices.map((choice) => {
+          // Gerbang K2 (keputusan pemilik 2026-12-13): ganti Merk diblokir HANYA bila Merk kandidat berbeda
+          // bridge Mode Tunggal dari Merk AKTIF, DAN rotasi sudah pernah terjadi (`activePort` terisi) -- belum
+          // pernah rotasi berarti belum ada bridge yang perlu dilindungi, jadi Merk bebas diganti.
+          const blocked =
+            routerRotation.status?.activePort != null &&
+            currentBridgeName !== '' &&
+            choice.bridge !== currentBridgeName;
+          return {
+            id: choice.brandId,
+            label: choice.name,
+            disabled: blocked,
+            description: blocked ? 'Rotasi interface sedang berjalan di bridge lain' : undefined,
+          };
+        })}
         // Mengosongkan field tidak membuang pilihan: Merk hanya diganti, tak dilepas.
         onChange={(id) => {
           if (id !== null && id !== brandId) onSelectBrand(id);
@@ -225,6 +275,112 @@ export function SingleDeviceForm({
         {routerSupported ? null : <StatusBadge label="Router jump" up={state.routerPingable} />}
       </div>
 
+      {/* Rotasi interface Mode Tunggal (jembatan v19, fase 6 potongan): pindah port aktif router jump tanpa
+          colok-cabut kabel; target `{deviceIp}` TETAP sama terlepas interface mana yang aktif. */}
+      {routerRotationSupported ? (
+        <div className="space-y-1 border-t pt-3">
+          <div className="flex items-center justify-center gap-1">
+            <Button
+              type="button"
+              variant="outline"
+              color="primary"
+              size="icon"
+              aria-label="Interface sebelumnya"
+              disabled={routerRotation.switching || routerRotation.candidates.length === 0}
+              onClick={() => {
+                const target = shiftCandidate(
+                  routerRotation.candidates,
+                  routerRotation.status?.activePort ?? null,
+                  'prev',
+                );
+                if (target !== null) void routerRotation.switchTo(target);
+              }}
+            >
+              <ChevronLeft />
+            </Button>
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  color="primary"
+                  disabled={routerRotation.switching || routerRotation.candidates.length === 0}
+                  className="min-w-24 font-mono"
+                >
+                  {routerRotation.status?.activePort ?? '-'}
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="center">
+                <p className="px-2 py-1 text-xs text-muted-foreground">Loncat ke interface</p>
+                {routerRotation.candidates.map((name) => (
+                  <DropdownMenuItem key={name} onSelect={() => void routerRotation.switchTo(name)}>
+                    {name}
+                  </DropdownMenuItem>
+                ))}
+              </DropdownMenuContent>
+            </DropdownMenu>
+            <Button
+              type="button"
+              variant="outline"
+              color="primary"
+              size="icon"
+              aria-label="Interface berikutnya"
+              disabled={routerRotation.switching || routerRotation.candidates.length === 0}
+              onClick={() => {
+                const target = shiftCandidate(
+                  routerRotation.candidates,
+                  routerRotation.status?.activePort ?? null,
+                  'next',
+                );
+                if (target !== null) void routerRotation.switchTo(target);
+              }}
+            >
+              <ChevronRight />
+            </Button>
+            {routerRotation.computerPort !== null ? (
+              <Button
+                type="button"
+                variant="ghost"
+                color="primary"
+                size="icon"
+                aria-label="Kelola kandidat interface"
+                disabled={routerRotation.switching}
+                onClick={() => setCandidatesDialogOpen(true)}
+              >
+                <Settings2 />
+              </Button>
+            ) : null}
+          </div>
+          <p className="text-center text-xs text-muted-foreground">
+            Target {deviceIp || '-'} (tetap) · {info?.model || '-'} ·{' '}
+            {state.devicePingable ? 'terhubung' : 'tidak terjangkau'}
+          </p>
+          {candidatesDialogOpen && routerRotation.computerPort !== null ? (
+            <RotationCandidatesDialog
+              interfaces={routerRotation.interfaces}
+              computerPort={routerRotation.computerPort}
+              bridgeName={currentBridgeName}
+              savedCandidates={
+                routerRotation.candidates.length > 0 ? routerRotation.candidates : null
+              }
+              onSave={routerRotation.setCandidates}
+              onClose={() => setCandidatesDialogOpen(false)}
+            />
+          ) : null}
+          {routerRotation.status?.activePort &&
+          completedInterfaces.has(routerRotation.status.activePort) ? (
+            <p className="text-center text-xs text-muted-foreground">
+              Perangkat di interface ini sudah selesai diinject.
+            </p>
+          ) : null}
+          {routerRotation.status && routerRotation.status.drift !== 'none' ? (
+            <p role="status" className="text-center text-sm text-warning-text">
+              {DRIFT_MESSAGE[routerRotation.status.drift]}
+            </p>
+          ) : null}
+        </div>
+      ) : null}
+
       {/* Perangkat yang sedang terbaca: operator harus melihat serial yang akan di-inject. Salinan saat inject dimulai
           ada di kartu Hasil inject. Rata tanpa kotak bulat (sesuai mockup, lihat catatan item 7 revisi 2026-12-10);
           2 kolom tetap (bukan `sm:grid-cols-4` berbasis viewport) karena panel kontrol selalu sempit (300-480px). */}
@@ -251,7 +407,12 @@ export function SingleDeviceForm({
             <Button
               type="button"
               onClick={onInject}
-              disabled={!canInject(state) || !formComplete || injectBlocker !== null}
+              disabled={
+                !canInject(state) ||
+                !formComplete ||
+                injectBlocker !== null ||
+                routerRotation.switching
+              }
             >
               Inject
             </Button>

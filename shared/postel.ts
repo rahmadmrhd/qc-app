@@ -3,7 +3,7 @@
  * peringatan email, dan nama otomatis. Murni: tanpa API runtime/DOM.
  */
 import { MAX_FILE_BYTES } from './files';
-import { normalizeKey } from './items';
+import { normalizeKey, normalizeModelKey } from './items';
 import { manualBookNameFromTypes } from './manual-book';
 import { wibParts } from './wib';
 
@@ -143,14 +143,14 @@ export function postelName(models: readonly string[]): string {
   for (const raw of models) {
     const model = raw.trim();
     if (model === '') continue;
-    const key = normalizeKey(model);
+    const key = normalizeModelKey(model);
     if (seen.has(key)) continue;
     seen.add(key);
     unique.push(model);
   }
   unique.sort((a, b) => {
-    const ka = normalizeKey(a);
-    const kb = normalizeKey(b);
+    const ka = normalizeModelKey(a);
+    const kb = normalizeModelKey(b);
     return ka < kb ? -1 : ka > kb ? 1 : 0;
   });
   const max = POSTEL_LIMITS.nameMax;
@@ -200,6 +200,7 @@ export function filterPostels<T extends PostelListable>(
   },
 ): T[] {
   const term = normalizeKey(filter.query);
+  const modelTerm = normalizeModelKey(filter.query);
   const conditions = filter.conditions ?? [];
   const single = filter.condition ?? 'all';
   const matchesCondition = (condition: PostelCondition) =>
@@ -210,9 +211,9 @@ export function filterPostels<T extends PostelListable>(
     (postel) =>
       matchesCondition(postel.condition) &&
       (term === '' ||
-        normalizeKey(postel.name).includes(term) ||
+        normalizeModelKey(postel.name).includes(modelTerm) ||
         postel.numbers.some((number) => normalizeKey(number).includes(term)) ||
-        postel.models.some((model) => normalizeKey(model).includes(term))),
+        postel.models.some((model) => normalizeModelKey(model).includes(modelTerm))),
   );
 }
 

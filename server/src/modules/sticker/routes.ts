@@ -1,6 +1,7 @@
 import type { RouteTable } from '@server/core/router';
 import { validateIdBatch, validateStatusBatch } from '@server/core/soft-delete';
 import { expectNull } from '@server/core/validate';
+import { stickerTypeAffectedItems } from './affected';
 import { type GuideMethod, guideRoutes } from './guide-routes';
 import {
   getStickerDto,
@@ -48,6 +49,7 @@ import {
   validateSaveStickerType,
   validateSetStickerStatus,
   validateSetStickerTypeStatus,
+  validateStickerTypeAffected,
   validateStockHistory,
 } from './validate';
 
@@ -57,6 +59,7 @@ type StickerMethod =
   | 'stickerTypes.list'
   | 'stickerTypes.get'
   | 'stickerTypes.save'
+  | 'stickerTypes.affectedItems'
   | 'stickerTypes.setStatus'
   | 'stickerTypes.setStatusBatch'
   | 'stickerTypes.remove'
@@ -123,6 +126,11 @@ export function stickerRoutes(): Pick<RouteTable, StickerMethod | GuideMethod> {
       permission: { module: 'sticker', level: 'edit' },
       validate: validateSaveStickerType,
       handler: (input, ctx) => saveStickerType(ctx.env, input, ctx.user),
+    },
+    'stickerTypes.affectedItems': {
+      permission: { module: 'sticker', level: 'edit' },
+      validate: validateStickerTypeAffected,
+      handler: (input, ctx) => stickerTypeAffectedItems(ctx.env, input, ctx.user),
     },
     'stickerTypes.setStatus': {
       permission: { module: 'sticker', level: 'manage' },

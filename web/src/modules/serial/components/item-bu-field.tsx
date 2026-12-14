@@ -19,6 +19,8 @@ export interface ItemBuValue {
   buLabel: string;
   /** Minimum foto bukti item ini saat dicatat (0 = item tidak wajib foto). */
   proofMin: number;
+  /** Jumlah nomor serial per unit item ini (2 = berpasangan); tidak ada = 1. */
+  serialCount?: 1 | 2;
 }
 
 export const EMPTY_ITEM_BU: ItemBuValue = {
@@ -128,6 +130,7 @@ export function ItemBuField({
         .map((bu) => ({ id: bu.id, code: bu.code, name: bu.name })),
       proofRequired: created.proofRequired,
       proofMin: created.proofMin,
+      ...(created.serialCount === 2 ? { serialCount: 2 as const } : {}),
     };
     known.set(option.id, option);
     void queryClient.invalidateQueries({ queryKey: ['serial', 'itemOptions'] });
@@ -154,6 +157,7 @@ export function ItemBuField({
       buId: bu.id,
       buLabel: formatBuLabel(bu),
       proofMin: proofMinimumOf(item),
+      ...(item.serialCount === 2 ? { serialCount: 2 as const } : {}),
     });
   }
 

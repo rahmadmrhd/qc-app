@@ -25,8 +25,11 @@ import {
   type NetworkApplyResponse,
   type NetworkStatus,
   type PingResult,
+  type RotationResult,
+  type RotationStatus,
   type RouterDiff,
   type RouterInfoResult,
+  type RouterInterface,
   type RouterInventory,
   type RouterProbeOutcome,
   type RouterStatus,
@@ -54,9 +57,20 @@ import { createInjectRunner, findProfile, REASON_MESSAGES } from './inject-runne
 import { IpcError, parseArgs, sanitizeProgress } from './ipc-support';
 import { MULTI_CHANNEL_KEYS, type MultiHost } from './multi/host';
 import type { NetworkService } from './network/service';
-import type { ProbeRouterOptions } from './router/rest-client';
+// `resolveActiveMode` (langkah 4, G1): murni, dipakai SEBELUM `deps.routerSync.writeMarker` untuk menentukan
+// field `mode` dari bridge aktif yang dibaca `deps.routerSync.readBridgePortBridges` -- bukan I/O, jadi diimpor
+// langsung (beda dari `applyPlan`/`writeBackup` yang disuntik lewat `routerSync` karena menyentuh router/disk nyata).
+import { resolveActiveMode } from './router/apply-client';
+import type { Outcome, ProbeRouterOptions } from './router/rest-client';
+// `RotationService` (task 4): layanan rotasi interface Mode Tunggal, disuntik di sini SEPERTI `routerSync` (I/O
+// router nyata) -- `options`/`routerKey`/`bridgeName` semuanya parameter PER PANGGILAN (Catatan butir 2 task 6),
+// diresolusi `currentRouterOptions`/`currentBundleOptions` di bawah, bukan dependensi konstruksi `rotationService`.
+import type { RotationService } from './router/rotation-service';
 import type { RouterBackupInput } from './router/router-backup';
-import type { RouterSyncOptions } from './router/router-sync';
+// `routerSyncOptionsFromBundle` (perbaikan final putaran whole-branch, C1): fungsi murni TUNGGAL yang menyusun
+// opsi REST router dari bundel aktif -- dipakai di sini (jalur manual) DAN oleh `RouterServiceDeps.routerSyncOptionsOf`
+// (`index.ts`, jalur silent-write) agar keduanya tak pernah menyimpang diam-diam. Lihat dokumentasinya di `router-sync.ts`.
+import { type RouterSyncOptions, routerSyncOptionsFromBundle } from './router/router-sync';
 import type { RouterService } from './router/service';
 import type { HostKey, HostKeyOptions } from './ssh/host-key';
 import type { InjectOptions, InjectOutcome } from './ssh/inject-session';
@@ -140,9 +154,51 @@ export interface IpcDeps {
       onProgress: (done: ApplyStep[], remaining: ApplyStep[]) => void,
     ): Promise<ApplyPlanResult>;
     writeBackup(input: RouterBackupInput): Promise<{ path: string }>;
+    /**
+     * Langkah 4 (G1), mode-detection: satu `GET /interface/bridge/port` ringan untuk tahu bridge mana yang
+     * sedang memegang port AKTIF -- dipakai menentukan `mode` penanda SEBELUM `writeMarker` dipanggil. Kegagalan
+     * (transport atau status tak terduga) TIDAK menggagalkan penulisan penanda: pemanggil (handler
+     * `routerSyncBackupAndApply`) memperlakukannya sebagai "mode belum dapat ditentukan" (`mode: ''`), bukan
+     * kegagalan -- penanda struktural (G1) tak boleh gagal hanya karena mode belum dapat ditentukan.
+     */
+    readBridgePortBridges(
+      options: ProbeRouterOptions,
+    ): Promise<{ ok: true; bridges: string[] } | { ok: false; outcome: Outcome }>;
+    /**
+     * Penanda `qc-state` (langkah 4, G1): dipanggil TEPAT setelah `applyPlan` di handler `routerSyncBackupAndApply`
+     * sukses TOTAL (`failedAt: null` DAN tanpa langkah yang diblokir self-connection -- N1). Kegagalan `writeMarker`
+     * TAK PERNAH menggagalkan respons apply itu sendiri ke renderer: apply sendiri sudah sukses, penanda hanyalah
+     * pencatatan tambahan di router -- ditangkap dan dicatat saja (lihat handler), tak pernah `throw`.
+     */
+    writeMarker(
+      options: ProbeRouterOptions,
+      marker: { bundle: number; routerHash: string; mode: string },
+      now: () => string,
+    ): Promise<{ ok: true } | { ok: false; outcome: Outcome }>;
     userDataDir: string;
     emitProgress(done: ApplyStep[], remaining: ApplyStep[]): void;
   };
+  /**
+   * Rotasi interface Mode Tunggal (jembatan v19, fase 6 potongan): pindah port aktif ke router jump tanpa
+   * colok-cabut kabel. Layanan ITU SENDIRI tak tahu Merk/bundel -- `options`/`routerKey`/`bridgeName` selalu
+   * diteruskan proses utama sebagai argumen PER PANGGILAN (Catatan butir 2 task 6), diresolusi fresh lewat
+   * `currentRouterOptions`/`currentBundleOptions` di bawah (kredensial router dapat berotasi kapan saja).
+   */
+  rotationService: RotationService;
+  /**
+   * Opsi REST router dari bundel Country Lock AKTIF, TANPA Merk (dipakai HANYA `routerRotationInterfaces`,
+   * daftar interface fisik tak bergantung profil Merk). `null` = tak ada bundel aktif ATAU router tak
+   * terjangkau (identitas gagal diresolusi) -- lihat `resolveRouterKey`/`resolveOptions` di `index.ts`.
+   */
+  currentRouterOptions(): Promise<ProbeRouterOptions | null>;
+  /**
+   * Opsi REST router + `routerKey` (identitas router, Catatan Implementer butir 3 -- BUKAN IP) + `bridgeName`
+   * (bridge Mode Tunggal PROFIL `brandId` ini) dari bundel Country Lock AKTIF. `null` = tak ada bundel aktif,
+   * `brandId` tak cocok profil mana pun, ATAU router tak terjangkau.
+   */
+  currentBundleOptions(
+    brandId: string,
+  ): Promise<{ options: ProbeRouterOptions; routerKey: string; bridgeName: string } | null>;
   /**
    * Penampil web perangkat (jembatan v16). Renderer hanya mengirim sasaran dan kotak letak; URL ditentukan host dari bundel
    * dan snapshot Multi, dan hanya `DeviceWebStatus` (tanpa URL penuh atau isi halaman) yang kembali ke renderer.
@@ -186,11 +242,18 @@ export interface IpcDeps {
    */
   onInjectStart?(): void;
   /**
-   * Dipanggil TEPAT SEKALI setiap `routerSyncBackupAndApply` selesai (sukses, gagal, atau melempar) -- SETELAH
-   * `routerApplyInFlight` dibersihkan (`finally`), pola sama dengan `onInjectIdle` di atas. Perbaikan final putaran
-   * whole-branch: tanpa ini, `qc://` deep-link atau handoff yang tiba SELAMA apply berjalan (ditahan gerbang K13 di
-   * `reload-gate`) tak pernah dilepas lagi setelah apply selesai, karena `onInjectIdle` hanya menyala saat inject
-   * (bukan apply) berhenti -- proses utama memasang body yang SAMA dengan `onInjectIdle` di sini.
+   * Dipanggil TEPAT SEKALI setiap kali klaim `acquireRouterWrite()` dilepas lewat `releaseRouterWrite()` --
+   * SATU titik dipakai KEDUA jalur yang mengklaim `routerApplyInFlight` (manual `routerSyncBackupAndApply` di
+   * bawah, DAN silent-write C1 di `router/service.ts` lewat `RouterServiceDeps.releaseRouterWrite` yang membungkus
+   * method yang SAMA, lihat `IpcHandle.releaseRouterWrite` dan definisi `releaseRouterWrite()` di closure
+   * `registerIpc`). Penting #1 (re-review putaran 2, diperbaiki putaran 3): SEBELUMNYA hanya `finally` handler
+   * manual yang memanggil ini SETELAH `releaseRouterWrite()`, sehingga jalur silent (yang melepas flag lewat
+   * `releaseRouterWrite()` yang sama tapi tak lewat handler itu) melepas flag TANPA memicu sinyal idle --
+   * navigasi yang tiba selama jendela sempit itu tertahan sampai ada apply manual lain. Kini dipanggil DI DALAM
+   * `releaseRouterWrite()` sendiri sehingga kedua jalur otomatis memicunya. Tanpa ini, `qc://` deep-link atau
+   * handoff yang tiba SELAMA apply berjalan (ditahan gerbang K13 di `reload-gate`) tak pernah dilepas lagi setelah
+   * apply selesai, karena `onInjectIdle` hanya menyala saat inject (bukan apply) berhenti -- proses utama memasang
+   * body yang SAMA dengan `onInjectIdle` di sini.
    */
   onRouterApplyIdle?(): void;
   /** Task 14 memasang pemeriksaan asal pengirim (hanya `app://qc`); bila ada dan false, ditolak. */
@@ -230,6 +293,26 @@ export interface IpcHandle {
    * semua pemakai `isInjecting()` (sebagian, mis. status tampilan murni, tak punya konsekuensi yang sama).
    */
   isRouterApplying(): boolean;
+  /**
+   * I-1 (re-review putaran 2): klaim `routerApplyInFlight` -- SATU-SATUNYA penjaga mutual exclusion untuk
+   * SEMUA operasi tulis router (manual, `routerSyncBackupAndApply` di bawah, DAN silent-write C1 di
+   * `router/service.ts`, lewat `RouterServiceDeps.acquireRouterWrite`/`releaseRouterWrite` yang disuntik
+   * `index.ts` membungkus method INI, bukan salinan state terpisah). `true` = berhasil mengklaim (flag
+   * disetel ke `true` SAAT INI, sebelum fungsi kembali -- tiada window di mana flag belum ter-set tapi
+   * pemanggil sudah lanjut menulis); `false` = sudah dipegang jalur lain, batalkan, JANGAN menulis.
+   */
+  acquireRouterWrite(): boolean;
+  /** Lepas klaim `acquireRouterWrite()` -- WAJIB dipanggil di `finally`, apa pun hasilnya (sukses/gagal/melempar). */
+  releaseRouterWrite(): void;
+  /**
+   * Gerbang sibuk gabungan untuk rotasi interface Mode Tunggal (jembatan v19, fase 6 potongan): `routerSyncBusy()`
+   * (closure lokal `registerIpc`, SUDAH ADA -- inject/Multi/apply router lain/apply jaringan lain) diperiksa DULU,
+   * klaim `acquireRouterWrite()` baru dicoba BELAKANGAN. Urutan ini WAJIB: klaim-dulu-lepas-bila-sibuk akan
+   * memicu `onRouterApplyIdle` secara KELIRU pada setiap percobaan yang ditolak (lihat `releaseRouterWrite`).
+   * `true` = berhasil mengklaim (pemanggil WAJIB `releaseRouterWrite()` di `finally`); `false` = ditolak, TANPA
+   * klaim apa pun diambil.
+   */
+  canWriteRouter(): boolean;
 }
 
 export function registerIpc(deps: IpcDeps): IpcHandle {
@@ -251,6 +334,55 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
    * sama masih ditulis (arah sebaliknya dari `isInjectBusy`/`routerSyncBusy` di bawah).
    */
   let routerApplyInFlight = false;
+
+  /**
+   * I-1 (re-review putaran 2): bungkus `routerApplyInFlight = true`/`= false` menjadi fungsi yang dapat dipakai
+   * dari LUAR `registerIpc` (lewat `IpcHandle.acquireRouterWrite`/`releaseRouterWrite`, diekspor di bawah) --
+   * SATU-SATUNYA penjaga mutual exclusion untuk SEMUA operasi tulis router, manual (handler
+   * `routerSyncBackupAndApply` di bawah, yang kini memanggil INI alih-alih menyetel `routerApplyInFlight`
+   * langsung) DAN silent-write C1 (`router/service.ts`, lewat `RouterServiceDeps` yang disuntik `index.ts`).
+   * Semantik SAMA PERSIS dengan penyetelan langsung yang ada sebelumnya: cek-lalu-set dalam SATU pemanggilan
+   * sinkron (tiada `await` di antaranya), jadi tiada window di mana flag belum ter-set tapi pemanggil sudah
+   * lanjut menulis.
+   */
+  function acquireRouterWrite(): boolean {
+    if (routerApplyInFlight) return false;
+    routerApplyInFlight = true;
+    return true;
+  }
+
+  /**
+   * Penting #1 (re-review putaran 2, perbaikan putaran 3): memanggil `deps.onRouterApplyIdle?.()` DI SINI (satu
+   * tempat, dipakai KEDUA jalur lewat `acquireRouterWrite()`/`releaseRouterWrite()` yang sama) -- bukan di tiap
+   * pemanggil -- supaya jalur silent-write C1 (`router/service.ts`, lewat `RouterServiceDeps` yang membungkus
+   * method INI di `index.ts`) juga melepas gate idle lain (`reload-gate` deep-link/handoff, promosi bundel,
+   * auto-updater) persis seperti jalur manual `routerSyncBackupAndApply` di bawah. SEBELUMNYA hanya `finally`
+   * handler manual yang memanggil `deps.onRouterApplyIdle?.()` setelah `releaseRouterWrite()`, sehingga klaim/
+   * lepas dari jalur silent (yang TIDAK lewat handler itu) melepas flag TANPA memicu sinyal idle -- navigasi yang
+   * tiba selama jendela sempit itu tertahan sampai ada apply manual lain. Pemanggil manual (`finally` di bawah)
+   * TIDAK lagi memanggilnya sendiri agar tidak terpicu DUA KALI untuk jalur itu.
+   *
+   * Minor #4 (re-review putaran 2, catatan, putaran perbaikan 3): fungsi ini melepas flag TANPA token
+   * kepemilikan (`= false` tanpa syarat) -- aman SEKARANG karena hanya dua pemanggil (manual, silent-write C1)
+   * yang masing-masing melepas klaimnya SENDIRI, tapi rapuh bila nanti ada pemanggil KETIGA (pemanggil B dapat
+   * melepas klaim yang sedang dipegang pemanggil A). Asumsi: hanya dipanggil oleh pemegang klaim aktif; tanpa
+   * sistem token/lock-ownership (sengaja TIDAK dibangun -- over-engineering untuk dua pemanggil yang ada
+   * sekarang, YAGNI) -- tinjau ulang bila pemanggil ketiga ditambahkan.
+   */
+  function releaseRouterWrite(): void {
+    routerApplyInFlight = false;
+    // M-1 (re-review putaran 3, putaran perbaikan 4): galat callback idle DIISOLASI -- dicatat, tak dilempar ulang.
+    // Tanpa ini galatnya jatuh ke `catch` jalur silent (`router/service.ts`) dan tercatat sebagai percobaan gagal
+    // padahal penanda SUDAH tertulis, atau (jalur manual) menutupi nilai kembali/galat asli
+    // `routerSyncBackupAndApply`. Flag sudah dilepas di atas, jadi kunci tak macet apa pun isi callback.
+    // Callback tetap dipanggil SINKRON (sengaja tak ditunda): reentrancy ke `router/service.ts` dijaga di sisi
+    // layanan (gerbang `stale()` terakhir, I-1 putaran 4).
+    try {
+      deps.onRouterApplyIdle?.();
+    } catch (error) {
+      console.error('[routerSync] sinyal idle router gagal:', String(error).slice(0, 200));
+    }
+  }
 
   /**
    * Dipakai KHUSUS `routerSync*` (bukan `isInjectBusy` di atas, yang dipertahankan definisinya persis karena
@@ -298,13 +430,20 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
    * inject. `networkApplyPending` berbagi teks yang SAMA dengan `deps.network.status().busy` (keduanya sebab
    * "penggantian adapter jaringan", hanya beda jendela waktu -- lihat komentar di deklarasinya) sehingga diperiksa
    * BERSAMA; `routerApplyInFlight` diperiksa sesudahnya; sisanya (inject/Multi) tetap berbagi teks lama.
+   *
+   * Minor #3 (re-review putaran 2, putaran perbaikan 3): teks cabang `routerApplyInFlight` diubah menjadi NETRAL
+   * ("perangkat sedang menyinkronkan...", bukan "penerapan konfigurasi router LAIN sedang berjalan") karena sejak
+   * Penting #1 flag ini dibagi jalur manual DAN silent-write C1 (`router/service.ts`) -- menyebutnya "penerapan"
+   * menyiratkan operator (atau sesi LAIN) sedang menekan "Terapkan..." secara sadar, padahal bisa juga penulisan
+   * penanda diam-diam di latar yang operator tak pernah memulai. Teks ini benar untuk KEDUA kasus, tanpa perlu
+   * membedakan sumbernya (di luar scope putaran ini -- lihat dokumentasi `onRouterApplyIdle` di atas).
    */
   const routerSyncBusyMessage = (action: string): string => {
     if (deps.network.status().busy || networkApplyPending) {
       return `Tunggu sampai penggantian adapter jaringan selesai sebelum ${action}`;
     }
     if (routerApplyInFlight) {
-      return `Tunggu sampai penerapan konfigurasi router lain selesai sebelum ${action}`;
+      return `Tunggu sampai perangkat selesai menyinkronkan konfigurasi router sebelum ${action}`;
     }
     return `Tunggu sampai inject selesai sebelum ${action}`;
   };
@@ -411,8 +550,16 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
   });
 
   handle(BRIDGE_CHANNELS.routerCheck, async (_event, ...args): Promise<RouterStatus> => {
-    parseArgs(BRIDGE_ARGS.routerCheck, args);
-    return deps.router.check();
+    const [opts] = parseArgs(BRIDGE_ARGS.routerCheck, args);
+    // S-1/I-2 (re-review putaran 2): SEBELUMNYA setiap panggilan kanal ini melewati backoff, tapi kanal ini
+    // JUGA dipicu pemasangan halaman dan fokus jendela (`use-router.ts`) serta I1 (`router-sync-dialog.tsx`
+    // setelah apply manual sukses) -- bukan hanya tombol "Periksa lagi" -- sehingga backoff 5 menit efektif
+    // tak pernah berlaku selama operator sekadar berpindah jendela. Bypass kini HANYA diteruskan bila
+    // renderer secara EKSPLISIT menyatakan niat manual (`opts?.manual === true`, lihat dokumentasi
+    // `QcBridge.router.check` di `bridge-contract.ts`); argumen hilang/`undefined`/`false` = TANPA bypass,
+    // backoff berlaku normal. Lapis KEDUA (defense-in-depth, independen dari renderer mana pun) ada di
+    // `service.ts` (`backoffAllows`, paling banyak 1 bypass per jendela per `routerIp`).
+    return deps.router.check({ bypassBackoff: opts?.manual === true });
   });
 
   // Terapkan selisih router jump, langkah 3 (jembatan v18). Cache hasil `readDiff` TERAKHIR di closure
@@ -434,16 +581,8 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
   function routerSyncOptions(): (RouterSyncOptions & { bundleNumber: number }) | null {
     const loaded = deps.bundles.peek();
     if (!loaded) return null;
-    return {
-      host: loaded.settings.router.ip,
-      username: loaded.settings.router.username,
-      password: loaded.settings.router.password,
-      routerHash: loaded.manifest.routerHash,
-      routerDesired: loaded.settings.routerDesired,
-      nat: loaded.settings.profiles.map((profile) => profile.nat),
-      network: loaded.settings.network,
-      bundleNumber: loaded.number,
-    };
+    const { profiles: _profiles, ...options } = routerSyncOptionsFromBundle(loaded);
+    return { ...options, bundleNumber: loaded.number };
   }
 
   handle(
@@ -516,11 +655,18 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
     if (routerSyncBusy()) {
       throw new IpcError(routerSyncBusyMessage('menerapkan perubahan router jump'));
     }
-    // Disetel SINKRON tepat setelah pemeriksaan di atas (tanpa `await` di antaranya) dan SELALU dibuang lewat
+    // Diklaim SINKRON tepat setelah pemeriksaan di atas (tanpa `await` di antaranya) dan SELALU dilepas lewat
     // `finally`, apa pun hasilnya termasuk melempar -- K12, arah BALIK dari `routerSyncBusy`: tanpa ini, inject
     // baru (`injectRun`, `multiStart`) dapat mulai PERSIS saat `writeBackup`/`applyPlan` di bawah masih menulis
     // ke router yang sama (G3: `applyPlan` butuh waktu nyata atas beberapa langkah REST terhadap router hidup).
-    routerApplyInFlight = true;
+    // I-1 (re-review putaran 2): lewat `acquireRouterWrite()` (bukan menyetel `routerApplyInFlight` langsung)
+    // -- fungsi yang SAMA dipakai silent-write C1 (`router/service.ts`), jadi keduanya benar-benar berebut SATU
+    // flag. `routerSyncBusy()` di atas sudah memeriksa `routerApplyInFlight`, jadi klaim ini semestinya TAK
+    // PERNAH gagal di sini (tiada `await` di antara kedua pemeriksaan pada proses tunggal sinkron) -- tapi
+    // gagal tertutup (tolak, jangan lanjut menulis tanpa klaim) bila suatu hari itu berubah.
+    if (!acquireRouterWrite()) {
+      throw new IpcError(routerSyncBusyMessage('menerapkan perubahan router jump'));
+    }
     try {
       const cached = lastRouterSync;
       lastRouterSync = null;
@@ -544,9 +690,10 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
       // kedua sisi datang dari SATU panggilan `buildApplyPlan` murni yang deterministik atas `diff`/`actual` yang
       // SAMA -- jika itu berubah, kegagalan yang terjadi adalah MENOLAK rencana yang sah (gagal tertutup), bukan
       // menerima rencana palsu.
-      const expectedSteps = RouterSyncPlanSchema.parse(
-        buildApplyPlan(cached.diff, cached.inventory, cached.host).steps,
-      );
+      // `expectedPlan` DISIMPAN UTUH (bukan hanya `.steps`): `blockedBySelfConnection`-nya dipakai lagi di bawah
+      // untuk menjaga kejujuran penanda (G1) -- lihat komentar di titik pemanggilan `writeMarker`.
+      const expectedPlan = buildApplyPlan(cached.diff, cached.inventory, cached.host);
+      const expectedSteps = RouterSyncPlanSchema.parse(expectedPlan.steps);
       if (JSON.stringify(steps) !== JSON.stringify(expectedSteps)) {
         throw new IpcError('Rencana penerapan tidak cocok dengan selisih yang ditinjau');
       }
@@ -567,12 +714,109 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
         steps,
         (done, remaining) => deps.routerSync.emitProgress(done, remaining),
       );
+      // Penanda `qc-state` (langkah 4, G1/N1): HANYA saat penerapan sukses TOTAL -- `failedAt === null` (BUKAN
+      // `remaining.length === 0`: langkah TERAKHIR yang gagal juga punya `remaining: []` dengan `failedAt` terisi,
+      // lihat `applyPlan`) DAN tanpa langkah yang sengaja diblokir self-connection (K5c) yang berarti router belum
+      // benar-benar sepenuhnya sinkron dengan `routerDesired` walau seluruh `steps` yang DIKIRIM sukses. Separuh
+      // jadi atau ada yang diblokir = penanda TETAP seperti sebelumnya (tak disentuh sama sekali).
+      if (result.failedAt === null && expectedPlan.blockedBySelfConnection.length === 0) {
+        // Kegagalan APA PUN di sini (mode-detection maupun writeMarker sendiri, baik `ok:false` maupun melempar)
+        // TIDAK PERNAH mengubah respons `routerSyncBackupAndApply` ke renderer -- apply itu sendiri SUDAH sukses;
+        // penanda hanyalah pencatatan tambahan di router. Dicatat lewat `console.error` saja, tanpa `cached.password`
+        // atau objek opsi REST apa pun (hanya kode `outcome`/pesan galat yang aman untuk log).
+        try {
+          const bridgePorts = await deps.routerSync.readBridgePortBridges({
+            host: cached.host,
+            username: cached.username,
+            password: cached.password,
+          });
+          // Bridge PERTAMA (urut jawaban router) yang cocok dengan profil mana pun menang -- biasanya hanya satu
+          // bridge Country Lock yang punya port aktif pada satu waktu; `resolveActiveMode` sendiri murni (§5.1).
+          let mode = '';
+          if (bridgePorts.ok) {
+            for (const bridge of bridgePorts.bridges) {
+              mode = resolveActiveMode(current.settings.profiles, bridge);
+              if (mode !== '') break;
+            }
+          }
+          const markerResult = await deps.routerSync.writeMarker(
+            { host: cached.host, username: cached.username, password: cached.password },
+            { bundle: cached.bundleNumber, routerHash: cached.routerHash, mode },
+            () => new Date().toISOString(),
+          );
+          if (!markerResult.ok) {
+            console.error(
+              `[routerSync] gagal menulis penanda qc-state setelah penerapan sukses: ${markerResult.outcome}`,
+            );
+          }
+        } catch (error) {
+          // Minor #1/#2 (perbaikan final putaran whole-branch, review akhir): `console.error` tetap konvensi
+          // berkas ini (tanpa logger terpusat di proses utama -- lihat `index.ts`, pola yang sama); pesan galat
+          // MENTAH dipotong ke panjang wajar sebelum dicatat (sama pola dengan `index.ts`/`app-updater.ts`), bukan
+          // dicatat utuh tak terbatas panjangnya.
+          console.error(
+            '[routerSync] gagal menulis penanda qc-state setelah penerapan sukses:',
+            String(error).slice(0, 200),
+          );
+        }
+      }
       return { ...result, backupPath: path };
     } finally {
-      routerApplyInFlight = false;
-      deps.onRouterApplyIdle?.();
+      // Penting #1 (putaran 3): `deps.onRouterApplyIdle?.()` kini dipanggil DI DALAM `releaseRouterWrite()`
+      // sendiri (satu tempat dipakai kedua jalur) -- TIDAK dipanggil terpisah di sini lagi, supaya jalur manual
+      // ini tidak memicunya DUA KALI.
+      releaseRouterWrite();
     }
   });
+
+  // Rotasi interface Mode Tunggal (jembatan v19, fase 6 potongan). TANPA `brandId` di sini (Catatan butir 2 task
+  // 6): daftar interface fisik router tak bergantung profil Merk mana pun.
+  handle(
+    BRIDGE_CHANNELS.routerRotationInterfaces,
+    async (_event, ...args): Promise<RouterInterface[]> => {
+      parseArgs(BRIDGE_ARGS.routerRotationInterfaces, args);
+      const options = await deps.currentRouterOptions();
+      return options ? deps.rotationService.interfaces(options) : [];
+    },
+  );
+
+  handle(
+    BRIDGE_CHANNELS.routerRotationCandidates,
+    async (_event, ...args): Promise<{ computerPort: string | null; selected: string[] }> => {
+      const [brandId] = parseArgs(BRIDGE_ARGS.routerRotationCandidates, args);
+      const ctx = await deps.currentBundleOptions(brandId);
+      return ctx
+        ? deps.rotationService.candidates(ctx.options, ctx.routerKey, ctx.bridgeName)
+        : { computerPort: null, selected: [] };
+    },
+  );
+
+  handle(BRIDGE_CHANNELS.routerRotationSetCandidates, async (_event, ...args): Promise<void> => {
+    const [brandId, selected] = parseArgs(BRIDGE_ARGS.routerRotationSetCandidates, args);
+    const ctx = await deps.currentBundleOptions(brandId);
+    if (ctx) deps.rotationService.setCandidates(ctx.routerKey, ctx.bridgeName, selected);
+  });
+
+  handle(
+    BRIDGE_CHANNELS.routerRotationSwitchTo,
+    async (_event, ...args): Promise<RotationResult> => {
+      const [brandId, target] = parseArgs(BRIDGE_ARGS.routerRotationSwitchTo, args);
+      const ctx = await deps.currentBundleOptions(brandId);
+      if (!ctx) return { ok: false, outcome: 'unreachable' };
+      return deps.rotationService.switchTo(ctx.options, ctx.routerKey, ctx.bridgeName, target);
+    },
+  );
+
+  // `RotationStatus | null` (BUKAN status drift palsu) saat tak ada bundel/brandId aktif -- tipe balik
+  // `QcBridgeRouterRotation.status` sudah mendeklarasikan `| null` sejak task 5.
+  handle(
+    BRIDGE_CHANNELS.routerRotationStatus,
+    async (_event, ...args): Promise<RotationStatus | null> => {
+      const [brandId] = parseArgs(BRIDGE_ARGS.routerRotationStatus, args);
+      const ctx = await deps.currentBundleOptions(brandId);
+      return ctx ? deps.rotationService.status(ctx.options, ctx.routerKey, ctx.bridgeName) : null;
+    },
+  );
 
   // Penampil web perangkat (jembatan v16). Status yang dikembalikan disaring ke empat kunci tetap: tak ada URL penuh,
   // kredensial, atau isi halaman yang dapat ikut terkirim walau host kelak menambah field.
@@ -713,11 +957,14 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
     }
     // K12, arah BALIK dari `routerSyncBusy`: penerapan router jump (langkah 3) sedang menulis ke router yang
     // sama -- inject baru ditahan sampai `routerSyncBackupAndApply` selesai (lihat `routerApplyInFlight` di atas).
+    // Minor #3 (putaran 3): teks NETRAL -- sejak Penting #1, flag ini juga dipicu silent-write C1 di latar,
+    // bukan hanya `routerSyncBackupAndApply` manual, jadi "penerapan perubahan router jump" (yang menyiratkan
+    // operator menekan "Terapkan...") tak selalu akurat.
     if (routerApplyInFlight) {
       return {
         ok: false,
         stage: 'failed',
-        message: 'Tunggu penerapan perubahan router jump selesai dulu',
+        message: 'Tunggu perangkat selesai menyinkronkan konfigurasi router jump dulu',
       } satisfies InjectResult;
     }
     // Bundel dipastikan (dan yang `ready` dipromosikan) SEBELUM inject ditandai berjalan: selama berjalan promosi
@@ -840,8 +1087,9 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
         // (langkah 3) sedang menulis ke router yang sama. Auto-inject berbasis lease Multi sendiri hanya memicu
         // DI DALAM sesi yang sudah berjalan, jadi menahan di sini sudah menutup jalur itu juga tanpa menyentuh
         // `multi/engine.ts`/logika lease: tak ada sesi berjalan = tak ada yang memicu auto-inject.
+        // Minor #3 (putaran 3): teks NETRAL -- sama alasannya dengan pesan tolak inject tunggal di atas.
         if (routerApplyInFlight) {
-          throw new IpcError('Tunggu penerapan perubahan router jump selesai dulu');
+          throw new IpcError('Tunggu perangkat selesai menyinkronkan konfigurasi router jump dulu');
         }
       }
       return deps.multi.handle(key, parsed as unknown[]);
@@ -854,6 +1102,10 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
     isSingleInjecting: () => running.size > 0,
     isMultiBusy: () => deps.multi.isInjecting(),
     isRouterApplying: () => routerApplyInFlight,
+    acquireRouterWrite,
+    releaseRouterWrite,
+    // Catatan butir 1 (task 6, jembatan v19): cek-dulu-klaim-belakangan -- BUKAN klaim-dulu-lepas-bila-sibuk.
+    canWriteRouter: () => (routerSyncBusy() ? false : acquireRouterWrite()),
   };
 
   async function runInjectRequest(req: InjectRequest): Promise<InjectResult> {

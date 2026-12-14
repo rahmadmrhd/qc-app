@@ -65,6 +65,7 @@ export const RESET_TABLES = [
   'serial_stickers',
   'serial_cases',
   'serial_business_units',
+  'serial_numbers',
   'serials',
   'qr_documents',
   'qr_designs',

@@ -33,6 +33,7 @@ export type FakeOverrides = {
   network?: Partial<QcBridge['network']>;
   router?: Partial<QcBridge['router']>;
   routerSync?: Partial<QcBridge['routerSync']>;
+  routerRotation?: Partial<QcBridge['routerRotation']>;
   deviceWeb?: Partial<QcBridge['deviceWeb']>;
   device?: Partial<QcBridge['device']>;
   inject?: Partial<QcBridge['inject']>;
@@ -104,6 +105,12 @@ export interface FakeBridge extends QcBridge {
   emitNetwork(patch: Partial<NetworkStatus>): void;
   /** Berapa kali tiap metode `router.*` dipanggil. */
   readonly routerCalls: { status: number; check: number };
+  /**
+   * S-1/I-2 (re-review putaran 2): nilai `manual` tiap panggilan `router.check` menurut urutan (tombol
+   * "Periksa lagi" lewat `UseRouter.check()` = `true`; pemasangan halaman, fokus jendela, dan I1 = `false`) --
+   * pola sama dengan `bundleSyncForced` di atas.
+   */
+  readonly routerCheckManual: boolean[];
   /** Status router saat ini (tes dapat menggantinya lewat `emitRouter`). */
   readonly routerState: RouterStatus;
   /** Menetapkan status router lalu memberitahu semua pendengar `router.onChange`. */
@@ -365,6 +372,7 @@ export function createFakeBridge(overrides: FakeOverrides = {}): FakeBridge {
   let routerState = createFakeRouterStatus();
   const routerListeners = new Set<(s: RouterStatus) => void>();
   const routerCalls: FakeBridge['routerCalls'] = { status: 0, check: 0 };
+  const routerCheckManual: boolean[] = [];
   let deviceWebState = createFakeDeviceWebStatus();
   const deviceWebListeners = new Set<(s: DeviceWebStatus) => void>();
   const deviceWebCalls: FakeBridge['deviceWebCalls'] = [];
@@ -457,8 +465,9 @@ export function createFakeBridge(overrides: FakeOverrides = {}): FakeBridge {
         routerCalls.status += 1;
         return routerState;
       },
-      check: async () => {
+      check: async (opts) => {
         routerCalls.check += 1;
+        routerCheckManual.push(opts?.manual === true);
         return routerState;
       },
       onChange: (cb) => {
@@ -489,6 +498,21 @@ export function createFakeBridge(overrides: FakeOverrides = {}): FakeBridge {
       }),
       onProgress: () => () => undefined,
       ...overrides.routerSync,
+    },
+    // Bawaan: router sudah di target yang diminta (tanpa drift, tanpa jurnal) -- cukup bagi pratinjau web untuk
+    // merender baris Interface tanpa router nyata; tes menimpa lewat `overrides.routerRotation`.
+    routerRotation: {
+      interfaces: async () => [],
+      candidates: async () => ({ computerPort: null, selected: [] }),
+      setCandidates: async () => undefined,
+      switchTo: async (_brandId, target) => ({ ok: true as const, active: target }),
+      status: async () => ({
+        activePort: null,
+        switching: false,
+        drift: 'none' as const,
+        journal: null,
+      }),
+      ...overrides.routerRotation,
     },
     deviceWeb: {
       // Perilaku bawaan: open mulai memuat host contoh dan langsung selesai; tes menimpa lewat `overrides.deviceWeb`.
@@ -721,6 +745,7 @@ export function createFakeBridge(overrides: FakeOverrides = {}): FakeBridge {
     },
     emitDeviceWeb: setDeviceWeb,
     routerCalls,
+    routerCheckManual,
     get routerState() {
       return routerState;
     },

@@ -48,6 +48,9 @@ export function useRouter(bridge: QcBridge): UseRouter {
       })
       .catch(() => undefined);
 
+    // S-1/I-2 (re-review putaran 2): pemasangan halaman dan fokus jendela -- SENGAJA TANPA `{ manual: true }`
+    // (lihat dokumentasi di `check` yang dikembalikan hook ini, di bawah), supaya proses utama tidak melewati
+    // backoff rotasi/silent-write hanya karena operator berpindah jendela.
     const checkNow = (): void => {
       const before = freshRef.current;
       bridge.router
@@ -70,7 +73,11 @@ export function useRouter(bridge: QcBridge): UseRouter {
     if (!supported) return;
     const before = freshRef.current;
     try {
-      const next = await bridge.router.check();
+      // S-1/I-2 (re-review putaran 2): INI (dikembalikan ke `router-card.tsx` sebagai tombol "Periksa lagi")
+      // adalah SATU-SATUNYA jalur niat manual -- `checkNow` di atas (pemasangan halaman, fokus jendela) TIDAK
+      // menyertakan `manual: true`, jadi proses utama (`ipc.ts`) membedakan dan hanya melewati backoff
+      // rotasi/silent-write di sini.
+      const next = await bridge.router.check({ manual: true });
       if (aliveRef.current && freshRef.current === before) accept(next);
     } catch {
       // Proses utama tak terjangkau: status terakhir tetap tampil.

@@ -5,6 +5,8 @@ export const stickerKeys = {
   types: ['sticker', 'types'] as const,
   /** Satu jenis (halaman View; `stickerTypes.get`). */
   typeOne: (id: string) => ['sticker', 'type', id] as const,
+  /** Pratinjau tipe terdampak sebuah filter (`stickerTypes.affectedItems`); kunci memuat filter ternormalisasi. */
+  affected: (filterJson: string) => ['sticker', 'affected', filterJson] as const,
   list: ['sticker', 'list'] as const,
   /** Satu stiker (halaman View; `stickers.get`). */
   one: (id: string) => ['sticker', 'one', id] as const,

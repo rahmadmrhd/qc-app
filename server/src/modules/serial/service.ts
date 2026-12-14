@@ -1,5 +1,5 @@
 import { batchGuarded, isGuardFailure } from '@server/core/cas';
-import { DbError, type DbStatement } from '@server/core/db';
+import { DbError, type DbStatement, type Preparer } from '@server/core/db';
 import type { Env } from '@server/core/env';
 import { nowIso, nowOf } from '@server/core/env';
 import { appError, isAppError, staleError } from '@server/core/errors';
@@ -42,7 +42,7 @@ import type {
   UpdateSerialBatchRowResult,
   UpdateSerialInput,
 } from '@shared/contract';
-import { normalizeKey } from '@shared/items';
+import { normalizeModelKey } from '@shared/items';
 import { wibDateIso } from '@shared/postel';
 import {
   normalizeSerial,
@@ -54,6 +54,7 @@ import {
   type SerialCustody,
   type SerialEventType,
   type SerialStatus,
+  serialsOf,
   splitSerialInput,
 } from '@shared/serials';
 import {
@@ -77,6 +78,7 @@ import {
   activeLocationName,
   findSerialByClientId,
   insertNextEventStmt,
+  insertSerialNumberStmt,
   isReplayOfRow,
   itemLabelOf,
   listSerialRows,
@@ -96,6 +98,7 @@ import {
 import {
   parseEditable,
   parseSerialRow,
+  SAME_SERIAL_MESSAGE,
   SERIAL_ITEM_OPTIONS_DEFAULT_LIMIT,
   SERIAL_LIST_DEFAULT_LIMIT,
 } from './validate';
@@ -140,7 +143,7 @@ export async function queryItemOptions(
     where.push(`i.id IN (${placeholders(ids.length)})`);
     binds.push(...ids);
   } else {
-    const query = normalizeKey(input.query ?? '');
+    const query = normalizeModelKey(input.query ?? '');
     if (query !== '') {
       where.push('(LOCATE(?, i.`key`) > 0 OR LOCATE(?, i.alias_keys) > 0)');
       binds.push(query, query);
@@ -279,6 +282,8 @@ export const SERIAL_CONFLICTS = {
   // dan `serials_bu_serial` lama dibuang `ensureSerialUniqueIndex` saat start; entri keduanya dipertahankan selama data lama
   // dengan serial ganda lintas BU masih memakai `serials_bu_serial` sebagai penjaga.
   serials_serial: { message: DUPLICATE_MESSAGE, field: 'serial' },
+  // Serial pair: keunikan nomor di slot mana pun lewat `serial_numbers_live` (nama dasar `serial_numbers`).
+  serial_numbers: { message: DUPLICATE_MESSAGE, field: 'serial' },
   // Kunci idempoten kejadian (cek ulang dari Catat).
   serial_events_client_id: { message: DUPLICATE_MESSAGE, field: 'clientId' },
   serials_client_id: { message: DUPLICATE_MESSAGE, field: 'clientId' },
@@ -352,18 +357,60 @@ function idempotent(row: SerialRowInput, id: string): SerialRowResult {
 
 type Applicable = Awaited<ReturnType<typeof applicableStickersOf>>;
 
+/** Pesan unit berpasangan yang nomor ke-2-nya belum diisi (klien lama atau draf Country Lock yang belum lengkap). */
+export const PAIR_REQUIRED_MESSAGE = 'Item ini berpasangan: isi serial ke-2';
+export const PAIR_NOT_ALLOWED_MESSAGE = 'Item ini tidak berpasangan: serial ke-2 tidak dipakai';
+
+/** `items.serial_count` (1 bila item tak ditemukan). */
+export async function serialCountOfItem(db: Preparer, itemId: string): Promise<1 | 2> {
+  const found = await db
+    .prepare(`SELECT serial_count FROM items WHERE ${liveWhere()} AND id = ?`)
+    .bind(itemId)
+    .first<{ serial_count: number | string }>();
+  return Number(found?.serial_count ?? 1) === 2 ? 2 : 1;
+}
+
 /**
  * Memo kueri rujukan untuk SATU permintaan `saveBatch`: item aktif per (item, BU), lokasi aktif per id, dan stiker
  * yang berlaku per (item, BU) dihitung sekali walau banyak baris memakainya (tanpa memo: ±8 kueri per baris lewat
  * tunnel). Hanya hidup selama permintaan itu; hasil per baris dan atomisitas tak berubah.
  */
+/** Bentuk baris yang dibutuhkan untuk menurunkan nomor-nomornya (sudah ternormalisasi oleh validator). */
+export type SerialNumbersOfRow = { serial: string; serial2?: string };
+
+/** Tanda himpunan nomor baris: urutan nomor tak berpengaruh (SN 1/SN 2 tertukar = baris yang sama). */
+function numbersSignature(row: SerialNumbersOfRow): string {
+  return (row.serial2 ? [row.serial, row.serial2] : [row.serial]).sort().join('\u001f');
+}
+
 export class SerialLookupMemo {
   private readonly items = new Map<string, Promise<boolean>>();
   private readonly proofMins = new Map<string, Promise<number>>();
   private readonly locations = new Map<string, Promise<string | null>>();
+  private readonly serialCounts = new Map<string, Promise<1 | 2>>();
   private readonly stickers = new Map<string, Promise<Map<string, Applicable[number]>>>();
+  /**
+   * Unit yang sudah ditulis baris lain dalam permintaan ini (dibuat atau dicek ulang), beserta tanda nomor (himpunan nomor
+   * baris penulisnya). Baris dengan himpunan nomor yang sama diulang tetap cek ulang berulang yang sah (perilaku lama);
+   * yang ditolak hanya baris yang menjangkau unit itu lewat himpunan nomor lain (nomor pasangan dipindai sebagai baris
+   * tersendiri), karena itu menggandakan kejadian dan potongan stok untuk satu unit.
+   */
+  private readonly writtenUnits = new Map<string, Set<string>>();
 
   constructor(private readonly env: Env) {}
+
+  /** Apakah baris sebelumnya sudah menulis unit itu lewat himpunan nomor yang berbeda dari baris ini. */
+  unitWrittenViaOtherNumber(serialId: string, row: SerialNumbersOfRow): boolean {
+    const used = this.writtenUnits.get(serialId);
+    return used !== undefined && !used.has(numbersSignature(row));
+  }
+
+  /** Mencatat bahwa unit itu sudah ditulis oleh sebuah baris permintaan ini, beserta tanda nomor baris itu. */
+  markUnitWritten(serialId: string, row: SerialNumbersOfRow): void {
+    const used = this.writtenUnits.get(serialId) ?? new Set<string>();
+    used.add(numbersSignature(row));
+    this.writtenUnits.set(serialId, used);
+  }
 
   /** Syarat item bagi serial di BU itu (`activeItemWritableForBu`); user sama selama satu permintaan. */
   activeItemWritableForBu(itemId: string, buId: string, user: UserContext): Promise<boolean> {
@@ -394,6 +441,16 @@ export class SerialLookupMemo {
             : 0,
         );
       this.proofMins.set(itemId, found);
+    }
+    return found;
+  }
+
+  /** Jumlah nomor serial per unit item itu (1 atau 2); dibaca sekali per item per permintaan. */
+  serialCountOf(itemId: string): Promise<1 | 2> {
+    let found = this.serialCounts.get(itemId);
+    if (!found) {
+      found = serialCountOfItem(this.env.DB, itemId);
+      this.serialCounts.set(itemId, found);
     }
     return found;
   }
@@ -446,7 +503,10 @@ export async function createSerialOnce(
       return failRow(row, 'Baris tidak valid');
     }
     // Kiriman ulang ke serial yang sudah terhapus = tak ditemukan (keputusan T8; antrean memperlakukannya ditolak).
-    return existing.deleted ? failRow(row, NOT_FOUND_MESSAGE) : idempotent(row, existing.id);
+    if (existing.deleted) return failRow(row, NOT_FOUND_MESSAGE);
+    // Kiriman ulang menandai unitnya: baris lain untuk unit yang sama dalam permintaan ini tak boleh ikut menulis.
+    memo.markUnitWritten(existing.id.trim(), row);
+    return idempotent(row, existing.id);
   }
   // Serial yang sudah ada (unik se-sistem) menjadi cek ulang lolos pada catatan itu (spek serial unik se-sistem §5.1);
   // syarat item aktif/terlihat di bawah TIDAK berlaku di jalur itu.
@@ -459,6 +519,10 @@ export async function createSerialOnce(
     const deletedRef = await deletedReferenceOf(env, user, row, 'item-bu');
     return failRow(row, deletedRef === null ? ITEM_MESSAGE : deletedMessage(deletedRef, rowNumber));
   }
+  // Unit berpasangan: item pair wajib membawa nomor ke-2; item bernomor satu menolaknya (klien lama = ditolak jelas).
+  const serialCount = await memo.serialCountOf(row.itemId);
+  if (serialCount === 2 && row.serial2 === undefined) return failRow(row, PAIR_REQUIRED_MESSAGE);
+  if (serialCount === 1 && row.serial2 !== undefined) return failRow(row, PAIR_NOT_ALLOWED_MESSAGE);
   // Item wajib foto bukti: jumlah foto kurang dari minimum = baris `invalid` (mencakup draft lama dan impor `.qcsn`).
   // Pesan sengaja tidak diawali kalimat penolakan foto web (`isProofRejection`), supaya foto baris tak dikosongkan.
   const proofMin = await memo.proofMinOf(row.itemId);
@@ -496,7 +560,7 @@ export async function createSerialOnce(
       serialId,
       eventId,
       snapshot: {
-        serial: row.serial,
+        serial: serialsOf(row).join(' / '),
         ...(await loadStampItemInfo(env.DB, row.itemId, row.buId)),
         locationName,
         actorName: user.name,
@@ -521,6 +585,7 @@ export async function createSerialOnce(
       clientId: row.clientId,
       buId: row.buId,
       serial: row.serial,
+      ...(row.serial2 === undefined ? {} : { serial2: row.serial2 }),
       itemId: row.itemId,
       testDate: row.testDate,
       locationId: row.locationId,
@@ -540,6 +605,7 @@ export async function createSerialOnce(
   ];
   try {
     await env.DB.batch(await buildStatements());
+    memo.markUnitWritten(serialId, row);
     return {
       clientId: row.clientId,
       result: 'created',
@@ -571,7 +637,9 @@ export async function createSerialOnce(
       // ini terbit (penulis kedua menunggu kuncinya), sehingga bacaan ulang melihatnya.
       const again = await findSerialByClientId(env.DB, row.clientId);
       if (again && (await isReplayOfRow(env.DB, again, row))) {
-        return again.deleted ? failRow(row, NOT_FOUND_MESSAGE) : idempotent(row, again.id);
+        if (again.deleted) return failRow(row, NOT_FOUND_MESSAGE);
+        memo.markUnitWritten(again.id.trim(), row);
+        return idempotent(row, again.id);
       }
       // Serial yang sama dicatat serentak dari tempat lain dan pemenangnya sudah komit: baris ini menjadi cek ulang.
       const fallback = await recheckExistingSerial(env, user, row, memo);
@@ -642,6 +710,7 @@ export function toSummary(row: SerialRow): SerialSummaryDto {
     buCode: row.bu_code.trim(),
     buName: row.bu_name.trim(),
     serial: row.serial,
+    ...(row.serial2 !== '' ? { serial2: row.serial2 } : {}),
     itemId: row.item_id.trim(),
     itemLabel: `${row.brand_name ?? ''} ${(row.model ?? '').trim()}`.trim(),
     testDate: row.test_date,
@@ -967,6 +1036,50 @@ export async function loadWritableRow(
   return row;
 }
 
+/** Pernyataan penulisan `serial_numbers` untuk perubahan nomor satu unit (lihat `updateOnce`). */
+function numberStatements(
+  env: Env,
+  serialId: string,
+  change: {
+    serial: string | undefined;
+    currentSerial: string;
+    serial2: string | undefined;
+    currentSerial2: string;
+  },
+): DbStatement[] {
+  const slotUpdate = (slot: 1 | 2, value: string): DbStatement =>
+    env.DB.prepare('UPDATE serial_numbers SET serial = ? WHERE serial_id = ? AND slot = ?').bind(
+      value,
+      serialId,
+      slot,
+    );
+  // Kedua nomor berubah dan salah satu nilai baru sama dengan nilai LAMA slot lainnya (tukar murni A/B -> B/A, atau
+  // putar A/B -> B/C dan A/B -> C/A): indeks unik menolak nilai yang masih dipegang slot lain di tengah batch, jadi
+  // slot 1 dipindah ke nomor sementara dulu (hanya hidup di dalam transaksi ini).
+  const needsTemp =
+    change.serial !== undefined &&
+    change.serial2 !== undefined &&
+    change.currentSerial2 !== '' &&
+    (change.serial === change.currentSerial2 || change.serial2 === change.currentSerial);
+  if (needsTemp) {
+    return [
+      slotUpdate(1, `~swap~${serialId}`),
+      slotUpdate(2, change.serial2 as string),
+      slotUpdate(1, change.serial as string),
+    ];
+  }
+  return [
+    ...(change.serial !== undefined ? [slotUpdate(1, change.serial)] : []),
+    ...(change.serial2 !== undefined
+      ? [
+          change.currentSerial2 === ''
+            ? insertSerialNumberStmt(env.DB, serialId, 2, change.serial2)
+            : slotUpdate(2, change.serial2),
+        ]
+      : []),
+  ];
+}
+
 interface UpdateTarget {
   id: string;
   expectedUpdatedAt: string;
@@ -993,11 +1106,35 @@ async function updateOnce(
   const changes: SerialChangeDto[] = [];
   const currentItemLabel = `${row.brand_name ?? ''} ${(row.model ?? '').trim()}`.trim();
 
+  const currentSerial2 = row.serial2;
+  // Nomor ke-2: mengisi/mengganti boleh, kembali ke satu nomor tidak (keputusan spek Bagian 3).
+  let nextSerial2: string | undefined;
+  if (fields.serial2 !== undefined) {
+    if (fields.serial2 === '') {
+      if (currentSerial2 !== '') {
+        throw validationError('serial2', 'Unit berpasangan tidak bisa kembali ke satu serial');
+      }
+    } else if (fields.serial2 !== currentSerial2) {
+      nextSerial2 = fields.serial2;
+    }
+  }
+  const finalItemId = fields.itemId ?? row.item_id.trim();
+  const finalSerial = fields.serial ?? row.serial;
+  const finalSerial2 = nextSerial2 ?? currentSerial2;
+  if (finalSerial2 !== '') {
+    if (finalSerial2 === finalSerial) throw validationError('serial2', SAME_SERIAL_MESSAGE);
+    if ((await serialCountOfItem(env.DB, finalItemId)) !== 2) {
+      throw validationError(
+        fields.itemId !== undefined && nextSerial2 === undefined ? 'itemId' : 'serial2',
+        'Unit ini punya dua serial; item harus berpasangan',
+      );
+    }
+  }
   if (fields.serial !== undefined && fields.serial !== row.serial) {
     // Serial Number unik se-sistem: bentrok dengan catatan di BU mana pun. Indeks unik (`serials_serial`) tetap penjaga
     // akhir; pemeriksaan ini menjaga juga selama indeks belum terpasang (ada serial ganda lama yang belum disatukan).
     const taken = await env.DB.prepare(
-      `SELECT 1 AS present FROM serials WHERE ${liveWhere()} AND serial = ? AND id <> ?`,
+      "SELECT 1 AS present FROM serial_numbers WHERE serial = ? AND deleted_at = '' AND serial_id <> ?",
     )
       .bind(fields.serial, row.id.trim())
       .first<{ present: number }>();
@@ -1006,6 +1143,22 @@ async function updateOnce(
     }
     set.serial = fields.serial;
     changes.push({ field: 'serial', from: row.serial, to: fields.serial });
+  }
+  if (nextSerial2 !== undefined) {
+    const takenBy = await env.DB.prepare(
+      "SELECT 1 AS present FROM serial_numbers WHERE serial = ? AND deleted_at = '' AND serial_id <> ?",
+    )
+      .bind(nextSerial2, row.id.trim())
+      .first<{ present: number }>();
+    if (takenBy) {
+      const message = `Serial ${nextSerial2} sudah dipakai unit lain`;
+      throw appError('CONFLICT', message, { serial2: message });
+    }
+    changes.push({
+      field: 'serial2',
+      from: currentSerial2 === '' ? null : currentSerial2,
+      to: nextSerial2,
+    });
   }
   if (fields.itemId !== undefined && fields.itemId !== row.item_id.trim()) {
     if (!(await activeItemWritableForBu(env.DB, fields.itemId, buId, user))) {
@@ -1059,6 +1212,14 @@ async function updateOnce(
         now,
         actorEmail: user.email,
         set,
+      }),
+      // Slot 1 (`serial_numbers`) mencerminkan `serials.serial`; nomor ke-2 ditulis di slot 2. Menukar kedua nomor lewat
+      // satu nomor sementara (unik per unit) agar indeks unik tidak menolak langkah di tengah.
+      ...numberStatements(env, row.id.trim(), {
+        serial: set.serial === undefined ? undefined : String(set.serial),
+        currentSerial: row.serial,
+        serial2: nextSerial2,
+        currentSerial2,
       }),
       insertNextEventStmt(env.DB, {
         id: newId(),

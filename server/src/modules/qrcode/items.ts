@@ -6,7 +6,7 @@ import type { UserContext } from '@server/modules/access/context';
 import { visibleBuIds } from '@server/modules/item/access';
 import { itemBusinessUnitsOf, itemIdsVisibleIn } from '@server/modules/item/repo';
 import type { QrItemOptionDto, QrItemOptionsPageDto } from '@shared/contract';
-import { normalizeKey } from '@shared/items';
+import { normalizeModelKey } from '@shared/items';
 import type { StickerStatus } from '@shared/stickers';
 
 /**
@@ -242,7 +242,7 @@ export async function queryItemOptions(
     `EXISTS (SELECT 1 FROM item_business_units x WHERE x.item_id = i.id AND x.bu_id IN (${visible.map(() => '?').join(',')}))`,
   ];
   const binds: unknown[] = [...visible];
-  const query = normalizeKey(input.query ?? '');
+  const query = normalizeModelKey(input.query ?? '');
   if (query !== '') {
     where.push('(LOCATE(?, i.`key`) > 0 OR LOCATE(?, i.alias_keys) > 0)');
     binds.push(query, query);

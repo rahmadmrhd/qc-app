@@ -46,6 +46,8 @@ export interface CameraScanButtonProps {
   draftCapacity?: CameraScanDialogProps['draftCapacity'];
   /** Item wajib foto: dialog dua langkah menggantikan dialog scan batch (`onScan`/`onSaved` tak dipakai). */
   strict?: StrictScan | undefined;
+  /** Item pair (tidak wajib foto): tabel dialog kamera memuat dua field serial per baris. */
+  pair?: CameraScanDialogProps['pair'];
   disabled?: boolean;
   className?: string;
 }
@@ -61,6 +63,7 @@ export function CameraScanButton({
   onSaved,
   draftCapacity,
   strict,
+  pair,
   disabled = false,
   className,
 }: CameraScanButtonProps) {
@@ -110,6 +113,7 @@ export function CameraScanButton({
             single={single}
             onSaved={onSaved}
             draftCapacity={draftCapacity}
+            pair={pair}
           />
         </Suspense>
       ) : null}

@@ -37,6 +37,10 @@ export const DRAFT_PAGE = 200;
 interface TableRow {
   key: string;
   serial: string;
+  /** Nomor ke-2 unit berpasangan (kosong bila bernomor satu). */
+  serial2: string;
+  /** Unit baru dari item pair yang belum punya nomor ke-2. */
+  incomplete: boolean;
   itemLabel: string;
   buCode: string;
   locationName: string;
@@ -157,6 +161,11 @@ function RowBadges({ row }: { row: TableRow }) {
           Tercatat WH
         </Badge>
       ) : null}
+      {row.incomplete ? (
+        <Badge color="warning" variant="soft">
+          Serial ke-2 belum diisi
+        </Badge>
+      ) : null}
       {row.needsProof ? (
         <Badge color="warning" variant="soft">
           Butuh foto
@@ -226,6 +235,8 @@ export function DispatchTable({
         return {
           key: rowKey(row),
           serial: row.serial,
+          serial2: row.serial2 ?? '',
+          incomplete: item?.serialCount === 2 && !row.serial2,
           itemLabel: item?.label ?? '',
           buCode: buCodeOf(formBuId || row.buId),
           locationName: locationNameOf(row.locationId),
@@ -249,6 +260,8 @@ export function DispatchTable({
       return {
         key: row.id,
         serial: row.serial,
+        serial2: row.serial2 ?? '',
+        incomplete: false,
         itemLabel: snapshot.itemLabel,
         buCode: snapshot.buCode,
         locationName: snapshot.locationName,
@@ -275,6 +288,8 @@ export function DispatchTable({
         return {
           key: dto.id,
           serial: dto.serial,
+          serial2: dto.serial2 ?? '',
+          incomplete: false,
           itemLabel: dto.itemLabel,
           buCode: dto.buCode,
           locationName: dto.locationName,
@@ -371,7 +386,13 @@ export function DispatchTable({
     {
       id: 'serial',
       header: 'Serial Number',
-      cell: (row) => <span className="font-mono text-sm">{row.serial}</span>,
+      // Unit berpasangan: dua nomor bertumpuk dalam satu sel (satu baris = satu unit = satu centang).
+      cell: (row) => (
+        <span className="font-mono text-sm">
+          {row.serial}
+          {row.serial2 !== '' ? <span className="block">{row.serial2}</span> : null}
+        </span>
+      ),
       mobile: 'title',
     },
     { id: 'item', header: 'Item', cell: (row) => row.itemLabel },

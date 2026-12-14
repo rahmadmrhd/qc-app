@@ -56,7 +56,10 @@ const bridge: QcBridge = {
   },
   router: {
     status: () => invoke(BRIDGE_CHANNELS.routerStatus),
-    check: () => invoke(BRIDGE_CHANNELS.routerCheck),
+    // S-1/I-2 (re-review putaran 2): `opts` diteruskan apa adanya (termasuk `undefined` bila pemanggil tak
+    // memberi apa pun) -- proses utama (`ipc.ts`) yang memutuskan apakah `manual: true` di dalamnya berarti
+    // melewati backoff, bukan preload.
+    check: (opts) => invoke(BRIDGE_CHANNELS.routerCheck, opts),
     onChange: (cb) => {
       // Hanya `RouterStatus` (tanpa sandi) yang diteruskan; objek `event` Electron tidak bocor ke renderer.
       const listener = (_event: unknown, payload: Parameters<typeof cb>[0]): void => cb(payload);
@@ -81,6 +84,14 @@ const bridge: QcBridge = {
         ipcRenderer.removeListener(ROUTER_SYNC_PROGRESS_EVENT, listener);
       };
     },
+  },
+  routerRotation: {
+    interfaces: () => invoke(BRIDGE_CHANNELS.routerRotationInterfaces),
+    candidates: (brandId) => invoke(BRIDGE_CHANNELS.routerRotationCandidates, brandId),
+    setCandidates: (brandId, selected) =>
+      invoke(BRIDGE_CHANNELS.routerRotationSetCandidates, brandId, selected),
+    switchTo: (brandId, target) => invoke(BRIDGE_CHANNELS.routerRotationSwitchTo, brandId, target),
+    status: (brandId) => invoke(BRIDGE_CHANNELS.routerRotationStatus, brandId),
   },
   deviceWeb: {
     open: (target) => invoke(BRIDGE_CHANNELS.deviceWebOpen, target),

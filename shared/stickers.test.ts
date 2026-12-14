@@ -153,6 +153,40 @@ describe('stickersForType', () => {
   const ids = (list: MatchSticker[]) => list.map((item) => item.id);
   const NO_GROUP: ReadonlySet<string> = new Set();
 
+  describe('batasan tipe (itemFilter)', () => {
+    const filter = {
+      include: [{ field: 'model' as const, pattern: 'U-POE*' }],
+      exclude: [{ field: 'model' as const, pattern: 'U-POE+' }],
+    };
+    const item = (model: string) => ({ brand: 'Ubiquiti', model, aliases: [], firmware: '' });
+
+    test('aturan bu dan none: stiker hanya bagi tipe yang lolos filter', () => {
+      for (const rule of ['bu', 'none'] as const) {
+        const type = { id: 't1', rule, itemFilter: filter };
+        expect(ids(stickersForType(type, all, ['bu1'], NO_GROUP, item('U-POE')))).toEqual(
+          ids(stickersForType({ id: 't1', rule }, all, ['bu1'], NO_GROUP)),
+        );
+        expect(stickersForType(type, all, ['bu1'], NO_GROUP, item('U-POE+'))).toEqual([]);
+        expect(stickersForType(type, all, ['bu1'], NO_GROUP, item('AF-5XHD'))).toEqual([]);
+      }
+    });
+
+    test('jenis berfilter tanpa item = tak ada stiker (gagal tertutup); filter kosong = perilaku lama', () => {
+      expect(
+        stickersForType({ id: 't1', rule: 'none', itemFilter: filter }, all, [], NO_GROUP),
+      ).toEqual([]);
+      const empty = { include: [], exclude: [] };
+      expect(
+        ids(stickersForType({ id: 't1', rule: 'none', itemFilter: empty }, all, [], NO_GROUP)),
+      ).toEqual(['s1', 's2', 's3', 's4']);
+    });
+
+    test('aturan group tak pernah memakai filter', () => {
+      const type = { id: 't1', rule: 'group' as const, itemFilter: filter };
+      expect(ids(stickersForType(type, all, [], new Set(['s1'])))).toEqual(['s1']);
+    });
+  });
+
   test('aturan none: semua stiker aktif jenis itu; nonaktif dan jenis lain diabaikan', () => {
     expect(ids(stickersForType({ id: 't1', rule: 'none' }, all, ['bu1'], NO_GROUP))).toEqual([
       's1',

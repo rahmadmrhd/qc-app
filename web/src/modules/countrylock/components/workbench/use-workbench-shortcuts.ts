@@ -12,7 +12,9 @@ export type ShortcutId =
   | 'panel'
   | 'focusViewer'
   | 'mode'
-  | 'inject';
+  | 'inject'
+  | 'interfacePrev'
+  | 'interfaceNext';
 
 /** Bagian `KeyboardEvent` yang dibutuhkan untuk menentukan aksi; cocok dengan event asli maupun tiruan di tes. */
 export interface ShortcutLikeEvent {
@@ -46,6 +48,10 @@ export function shortcutAction(e: ShortcutLikeEvent): ShortcutId | null {
         return 'focusViewer';
       case 'm':
         return 'mode';
+      case '[':
+        return 'interfacePrev';
+      case ']':
+        return 'interfaceNext';
       default:
         return null;
     }

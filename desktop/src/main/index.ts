@@ -24,6 +24,11 @@ import {
   ROUTER_SYNC_PROGRESS_EVENT,
   UI_UPDATE_READY_EVENT,
 } from '@countrylock/bridge-channels';
+// `createRotationService` (task 4) + `openRotationStore` (task 3): rotasi interface Mode Tunggal, fase 6
+// potongan. `macKey` (`@countrylock/network`, SUDAH ADA) dipakai `computerPort` di bawah -- cocokkan MAC
+// adaptor Ethernet AKTIF komputer (sudah dibaca `networkService`, JANGAN membaca ulang dari OS di sini) dengan
+// entri `listBridgeHosts`.
+import { macKey } from '@countrylock/network';
 import {
   app,
   type BrowserWindow,
@@ -46,7 +51,7 @@ import {
   startLoopback,
 } from './auth/loopback';
 import { createTokenStore } from './auth/token-store';
-import { createBundleSession } from './bundle/bundle-session';
+import { createBundleSession, type LoadedBundle } from './bundle/bundle-session';
 import { createBundleStore } from './bundle/bundle-store';
 import { createBundleSync } from './bundle/bundle-sync';
 import { createCatalogStore } from './catalog/catalog-store';
@@ -77,12 +82,25 @@ import { createNotificationStream } from './notify/notification-stream';
 import { createNotifier } from './notify/notifier';
 import { devProtocolRegistration } from './protocol-registration';
 import { parseQcUrl } from './qc-url';
-import { applyPlan } from './router/apply-client';
+import { applyPlan, readBridgePortBridges, writeMarker } from './router/apply-client';
+import { attemptCredentialRotation } from './router/credential-rotation';
 import { listenMndp } from './router/mndp-listener';
 import { networkInputKey } from './router/network-key';
-import { probeRouter } from './router/rest-client';
+import {
+  addBridgePort,
+  clearArp,
+  listBridgeHosts,
+  listBridgePorts,
+  listInterfaces,
+  type ProbeRouterOptions,
+  probeRouter,
+  removeBridgePort,
+} from './router/rest-client';
+import { createRotationService } from './router/rotation-service';
+import { openRotationStore } from './router/rotation-store';
 import { writeRouterBackup } from './router/router-backup';
-import { readAndDiff } from './router/router-sync';
+import { createRouterCredentialStore } from './router/router-credential-store';
+import { readAndDiff, routerSyncOptionsFromBundle } from './router/router-sync';
 import { createRouterService, type RouterService } from './router/service';
 import { createSettingsStore } from './settings';
 import { collectSmokeReport } from './smoke';
@@ -349,6 +367,19 @@ function runApp(): void {
     // Token Bearer: terenkripsi safeStorage bila tersedia; bila tidak, hanya di memori.
     const tokens = createTokenStore(
       join(userData, 'auth.json'),
+      safeStorage.isEncryptionAvailable()
+        ? {
+            encrypt: (plain) => safeStorage.encryptString(plain),
+            decrypt: (data) => safeStorage.decryptString(data),
+          }
+        : null,
+    );
+    // Sandi router jump (langkah 4, rotasi kredensial): pola PERSIS token Bearer di atas -- terenkripsi
+    // `safeStorage` bila tersedia, hanya di memori bila tidak. SATU instance untuk seluruh umur proses (disuntik
+    // ke `createRouterService` di bawah dan tak pernah dibuat ulang): dua instance pada berkas yang sama akan
+    // saling menimpa tanpa pernah melihat perubahan satu sama lain (lihat Task 2, `router-credential-store.ts`).
+    const routerCredentials = createRouterCredentialStore(
+      join(userData, 'router-credentials.json'),
       safeStorage.isEncryptionAvailable()
         ? {
             encrypt: (plain) => safeStorage.encryptString(plain),
@@ -706,6 +737,27 @@ function runApp(): void {
         mainWindow.isVisible() &&
         !mainWindow.isMinimized(),
       now: () => Date.now(),
+      credentialStore: routerCredentials,
+      rotateCredential: attemptCredentialRotation,
+      // C1 (perbaikan final putaran whole-branch, review akhir): penulisan penanda `qc-state` DIAM-DIAM saat
+      // konfigurasi SUDAH cocok tapi penanda basi/hilang -- I/O nyata yang SAMA dengan jalur manual
+      // `routerSyncBackupAndApply` (`ipc.ts`), disuntik sama seperti `probe`/`listen`/`rotateCredential` di atas.
+      readAndDiff,
+      writeMarker,
+      readBridgePortBridges,
+      routerSyncOptionsOf: (bundle) => {
+        const loaded = clBundles.peek();
+        if (!loaded || loaded.number !== bundle.number) return null;
+        return routerSyncOptionsFromBundle(loaded);
+      },
+      // I-1 (re-review putaran 2, menggantikan `routerBusy` baca-saja): klaim/lepas `routerApplyInFlight` SAMA
+      // yang dipakai dialog "Terapkan..." manual (`routerSyncBackupAndApply`, `ipc.ts`) -- bukan `isInjecting()`
+      // (lihat dokumentasinya di `ipc.ts`). Sama persis `injecting` di atas, `ipcHandle` belum ada saat opsi ini
+      // dibangun, hanya saat FUNGSI ini DIPANGGIL belakangan (pola yang sama): tanpa `ipcHandle` (semestinya tak
+      // terjadi -- `registerIpc` dipanggil lebih dulu, lihat urutan di bawah), gagal tertutup (`false` = tak
+      // mengklaim, batalkan; `release` tak melakukan apa pun).
+      acquireRouterWrite: () => ipcHandle?.acquireRouterWrite() ?? false,
+      releaseRouterWrite: () => ipcHandle?.releaseRouterWrite(),
     });
     router = routerService;
     routerService.onChange((status) => {
@@ -721,6 +773,103 @@ function runApp(): void {
       lastNetworkKey = key;
       routerService.networkChanged();
     });
+
+    // Rotasi interface Mode Tunggal (jembatan v19, fase 6 potongan): pindah port aktif ke router jump tanpa
+    // colok-cabut kabel. Gagal buka berkas rotasi TIDAK menutup aplikasi (Country Lock/inject tetap harus
+    // jalan; sama filosofinya dengan `draft`/`multiEvents` di atas) -- berdegradasi diam-diam ke penyimpan
+    // kandidat/jurnal kosong (rotasi tetap berfungsi, hanya tanpa kandidat tersimpan dan tanpa deteksi drift
+    // lintas-restart; berkas tak dihapus).
+    let rotationStore: ReturnType<typeof openRotationStore>;
+    try {
+      rotationStore = openRotationStore(join(userData, 'router-rotation.db'));
+    } catch (error) {
+      console.error(
+        '[rotation] gagal membuka router-rotation.db, berdegradasi tanpa kandidat/jurnal tersimpan:',
+        String(error).slice(0, 200),
+      );
+      rotationStore = {
+        candidates: { get: () => null, set: () => undefined },
+        journal: { get: () => null, set: () => undefined, clear: () => undefined },
+        close: () => undefined,
+      };
+    }
+    const rotationService = createRotationService({
+      rest: {
+        listInterfaces,
+        listBridgePorts,
+        addBridgePort,
+        removeBridgePort,
+        clearArp,
+        listBridgeHosts,
+      },
+      store: rotationStore,
+      // `canWriteRouter()` (task 6, dibangun di atas `routerSyncBusy()` SUDAH ADA): cek-dulu-klaim-belakangan,
+      // bukan predikat baru yang hanya memeriksa inject. `ipcHandle` belum ada saat opsi ini dibangun, sama
+      // seperti `acquireRouterWrite`/`releaseRouterWrite` di atas -- hanya saat FUNGSI ini dipanggil belakangan.
+      tryAcquire: () => ipcHandle?.canWriteRouter() ?? false,
+      release: () => ipcHandle?.releaseRouterWrite(),
+      // G3: cocokkan tiap entri `listBridgeHosts` dengan MAC adaptor Ethernet AKTIF komputer dari
+      // `networkService.status().verdict.adapterMac` (SUDAH dibaca fase 3 -- JANGAN membaca ulang dari OS di
+      // sini). Tak ketemu/gagal baca/tanpa adaptor terkonfirmasi -> null.
+      computerPort: async (options) => {
+        const mac = networkService.status().verdict.adapterMac;
+        if (!mac) return null;
+        const result = await listBridgeHosts(options);
+        if (!result.ok) return null;
+        const found = result.hosts.find((host) => macKey(host.mac) === macKey(mac));
+        return found?.interface ?? null;
+      },
+    });
+
+    // `resolveRouterKey` (keputusan pemilik 2026-12-14, mengoreksi "Catatan Implementer butir 3" 2026-12-13):
+    // routerKey = SERIAL NUMBER routerboard (`sn:<serial>`), BUKAN `identity::board` -- unik per UNIT FISIK,
+    // sedangkan `identity` bisa diganti admin kapan saja dan `board` cuma nama model, sehingga dua router
+    // baru-dari-pabrik model sama (identity default "MikroTik") bisa berbagi KEDUANYA dan tabrakan. Ini sejalan
+    // dengan spek asli (`2026-12-10-country-lock-router-fase-6-design.md` §4/§5.7, G2: "identitas router
+    // (MAC/serial)") yang sudah menyebut serial sebagai opsi utama sejak awal; implementasi 2026-12-13 sempat
+    // menyimpang ke `identity::board` sebagai skema utama, diperbaiki di sini. Fallback `ib:<identity>::<board>`
+    // HANYA untuk router yang tak melaporkan serial (CHR/non-RouterBoard) -- prefiks `sn:`/`ib:` memisahkan dua
+    // namespace kunci secara eksplisit (tak pernah ambigu satu sama lain). BUKAN alamat IP -- cache di memori
+    // proses per `options.host` supaya panggilan berulang dalam satu sesi tak memicu `probeRouter` berulang.
+    // Cache dibuang (bukan diperbarui) bila probe gagal; `null` dikembalikan, JANGAN memakai cache basi.
+    const routerKeyCache = new Map<string, string>();
+    const resolveRouterKey = async (options: ProbeRouterOptions): Promise<string | null> => {
+      const probe = await probeRouter(options);
+      if (!probe.ok) {
+        routerKeyCache.delete(options.host);
+        return null;
+      }
+      const key = probe.facts.serialNumber
+        ? `sn:${probe.facts.serialNumber}`
+        : `ib:${probe.facts.identity ?? ''}::${probe.facts.board}`;
+      routerKeyCache.set(options.host, key);
+      return key;
+    };
+    const resolveOptions = async (
+      loaded: LoadedBundle,
+    ): Promise<{ options: ProbeRouterOptions; routerKey: string } | null> => {
+      const base = routerSyncOptionsFromBundle(loaded);
+      const known = routerCredentials.get(loaded.settings.router.ip);
+      const options = known ? { ...base, password: known.password } : base;
+      const routerKey = await resolveRouterKey(options);
+      return routerKey ? { options, routerKey } : null;
+    };
+    const currentRouterOptions = async (): Promise<ProbeRouterOptions | null> => {
+      const loaded = clBundles.peek();
+      if (!loaded) return null;
+      const resolved = await resolveOptions(loaded);
+      return resolved ? resolved.options : null;
+    };
+    const currentBundleOptions = async (
+      brandId: string,
+    ): Promise<{ options: ProbeRouterOptions; routerKey: string; bridgeName: string } | null> => {
+      const loaded = clBundles.peek();
+      if (!loaded) return null;
+      const profile = loaded.settings.profiles.find((p) => p.brandId === brandId);
+      if (!profile) return null;
+      const resolved = await resolveOptions(loaded);
+      return resolved ? { ...resolved, bridgeName: profile.modes.single.interfaceBridge } : null;
+    };
 
     // Penampil halaman web perangkat di dalam jendela utama. URL SELALU dari sini (bundel aktif atau snapshot Multi) lewat
     // `resolveDeviceTarget`; renderer hanya menyebut sasaran dan kotak letak. Tampilannya tanpa preload di partisi sendiri.
@@ -783,6 +932,10 @@ function runApp(): void {
         readAndDiff,
         applyPlan,
         writeBackup: writeRouterBackup,
+        // Langkah 4 (G1): mode-detection (`readBridgePortBridges`) dan penulisan penanda `qc-state`
+        // (`writeMarker`) -- I/O REST nyata, disuntik sama seperti `applyPlan`/`writeRouterBackup` di atas.
+        readBridgePortBridges,
+        writeMarker,
         userDataDir: userData,
         emitProgress: (done, remaining) => {
           if (mainWindow && !mainWindow.isDestroyed()) {
@@ -790,6 +943,10 @@ function runApp(): void {
           }
         },
       },
+      // Rotasi interface Mode Tunggal (jembatan v19, fase 6 potongan).
+      rotationService,
+      currentRouterOptions,
+      currentBundleOptions,
       ping: pingOnce,
       readDeviceInfo,
       readRouterInfo,
@@ -998,6 +1155,7 @@ function runApp(): void {
       pending.close();
       draft.close();
       multiEvents.close();
+      rotationStore.close(); // Minor, review akhir: lupa ditutup saat shutdown (pola sama dengan tiga di atas)
     });
     syncBackground();
     // Pemeriksaan jaringan komputer dimulai di urutan start-up, setelah semuanya terpasang (jembatan, jendela, bundel);
@@ -1109,11 +1267,15 @@ function runApp(): void {
         // keputusan): GUARD -- tanpa ini auto-updater dapat memicu restart aplikasi SENDIRI (tanpa operator
         // memilih) di tengah `backupAndApply` menulis ke router nyata. `busyMessage` membedakan tekstual sebab
         // apply dari sebab inject biasa supaya operator tak salah paham.
+        // Minor #3 (re-review putaran 2, putaran perbaikan 3): teks cabang `isRouterApplying()` diubah menjadi
+        // NETRAL -- sejak Penting #1, flag ini dibagi jalur manual DAN silent-write C1 (`router/service.ts`), jadi
+        // "penerapan konfigurasi router sedang berjalan" (menyiratkan operator menekan "Terapkan..." secara
+        // sadar) tak selalu akurat; "menyinkronkan" benar untuk KEDUA kasus tanpa perlu membedakan sumbernya.
         isBusy: () =>
           (ipcHandle?.isInjecting() ?? false) || (ipcHandle?.isRouterApplying() ?? false),
         busyMessage: () =>
           ipcHandle?.isRouterApplying()
-            ? 'Penerapan konfigurasi router sedang berjalan, tunggu selesai dulu'
+            ? 'Perangkat sedang menyinkronkan konfigurasi router, tunggu selesai dulu'
             : 'Inject sedang berjalan, tunggu selesai dulu',
         log: (message) => console.log(`[pembaruan] ${message}`),
       })

@@ -104,7 +104,8 @@ export function ScanBar({
           }}
           onPaste={(event) => {
             const pasted = event.clipboardData.getData('text');
-            if (!/[\r\n]/.test(pasted)) return;
+            // Baris dua sel dari Excel (dipisah TAB) = satu unit berpasangan, juga tanpa baris baru.
+            if (!/[\r\n\t]/.test(pasted)) return;
             event.preventDefault();
             const field = event.currentTarget;
             const start = field.selectionStart ?? value.length;

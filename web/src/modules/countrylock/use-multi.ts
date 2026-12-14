@@ -70,7 +70,16 @@ function errorText(cause: unknown): string {
   return text === '' ? 'Terjadi galat pada mode Multi' : safeLine(text, []);
 }
 
-export function useMulti(bridge: QcBridge, draft: DraftRows): UseMulti {
+export function useMulti(
+  bridge: QcBridge,
+  draft: DraftRows,
+  extraBlocker: string | null = null,
+  /**
+   * Jumlah nomor per unit Tipe batch (2 = berpasangan), dibaca dari katalog lokal di sisi web (peristiwa mesin Multi tak
+   * membawanya). Baris Multi item pair lahir tanpa serial2 (belum lengkap), seperti mode tunggal.
+   */
+  serialCountOf?: (itemId: string) => 1 | 2,
+): UseMulti {
   const supported =
     bridge.version >= MULTI_BRIDGE_VERSION &&
     typeof bridge.multi === 'object' &&
@@ -81,6 +90,8 @@ export function useMulti(bridge: QcBridge, draft: DraftRows): UseMulti {
 
   const draftRef = useRef(draft);
   draftRef.current = draft;
+  const serialCountOfRef = useRef(serialCountOf);
+  serialCountOfRef.current = serialCountOf;
   const aliveRef = useRef(true);
   const processingRef = useRef(false);
   const againRef = useRef(false);
@@ -113,7 +124,11 @@ export function useMulti(bridge: QcBridge, draft: DraftRows): UseMulti {
   }, [bridge, supported]);
 
   // --- Dorong keadaan draft ke mesin (alasan blokir lebih dulu, lalu serial terdaftar) -------
-  const blocker = draftBlockerOf(draft);
+  // `extraBlocker` (Task 4, langkah 4: router jump belum sinkron, G4) MENANG atas alasan draft -- konsisten
+  // dengan urutan yang sama dipakai `blockerOf` (mode Tunggal, `use-country-lock.ts`): jaringan/router-sync
+  // mendahului draft. Pemanggil (`country-lock-page.tsx`) menghitungnya lewat `routerSyncBlockerOf` yang SAMA
+  // dipakai `blockerOf`, supaya kedua mode menampilkan pesan G4 yang identik dari SATU sumber kebenaran.
+  const blocker = extraBlocker ?? draftBlockerOf(draft);
   const blockReason = blocker === null ? null : safeLine(blocker, []).slice(0, BLOCK_REASON_MAX);
   const registeredKey = useMemo(() => {
     const serials: string[] = [];
@@ -180,6 +195,7 @@ export function useMulti(bridge: QcBridge, draft: DraftRows): UseMulti {
               serial: event.serial,
               itemId: event.target.itemId,
               itemLabel: event.target.itemLabel,
+              serialCount: serialCountOfRef.current?.(event.target.itemId) === 2 ? 2 : 1,
               buId: event.target.buId,
               buLabel: event.target.buLabel,
               locationId: event.target.locationId,

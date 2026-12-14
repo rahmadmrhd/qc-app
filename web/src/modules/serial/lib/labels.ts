@@ -40,6 +40,7 @@ export const FIELD_LABEL: Record<string, string> = {
   custody: 'Posisi',
   damage: 'Kerusakan',
   serial: 'Serial',
+  serial2: 'Serial ke-2',
   item: 'Item',
   testDate: 'Tanggal uji',
   sample: 'Sample',
@@ -131,3 +132,8 @@ export function formatDay(value: string): string {
 }
 
 export { formatStamp } from '@/lib/format-stamp';
+
+/** Nomor serial sebuah unit untuk ditampilkan: "SN1 / SN2" bila berpasangan, selain itu nomor tunggal. */
+export function serialLabel(unit: { serial: string; serial2?: string | null | undefined }): string {
+  return unit.serial2 ? `${unit.serial} / ${unit.serial2}` : unit.serial;
+}

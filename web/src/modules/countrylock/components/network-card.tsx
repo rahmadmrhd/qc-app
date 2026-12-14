@@ -60,7 +60,11 @@ function applyResultMessage(result: NetworkApplyOutcome | null): string | null {
     case 'router-applying':
       // K14 (perbaikan final putaran whole-branch): `routerSync*` (langkah 3) sedang menulis ke router --
       // ganti adapter ditahan dulu agar koneksi REST yang sedang dipakai apply tidak terputus di tengah jalan.
-      return 'Penerapan konfigurasi router sedang berjalan. Tunggu sampai selesai, lalu coba lagi.';
+      // Minor #3 (re-review putaran 2, putaran perbaikan 3): teks NETRAL -- sejak Penting #1 (`routerApplyInFlight`
+      // dibagi jalur manual DAN silent-write C1), keadaan ini TIDAK SELALU berarti operator menekan "Terapkan..."
+      // secara sadar (bisa juga penulisan penanda diam-diam di latar); teks lama ("Penerapan konfigurasi router
+      // sedang berjalan") menyiratkan tindakan operator yang mungkin tak terjadi.
+      return 'Perangkat sedang menyinkronkan konfigurasi router. Tunggu sampai selesai, lalu coba lagi.';
     default:
       return null;
   }

@@ -3,9 +3,26 @@
 //
 // Langkah 3 (terapkan, 2026-12-11): diperluas (BUKAN diduplikasi) untuk menangani `PUT`/`PATCH`/`DELETE` pada ENAM
 // jalur koleksi (bridge/address/pool/dhcp-server/dhcp-server/network/NAT), di atas dukungan `GET` yang sudah ada sejak
-// langkah 2. Empat jalur statis (`resource`/`identity`/`device-mode`/`script`) TETAP seperti semula untuk SEMUA metode
-// -- tak ada logika tulis untuknya. Mode gagal paksa `handler(path)` tetap berjalan LEBIH DULU untuk metode apa pun
-// (ortogonal terhadap metode, tak berubah).
+// langkah 2. Mode gagal paksa `handler(path)` tetap berjalan LEBIH DULU untuk metode apa pun (ortogonal terhadap
+// metode, tak berubah).
+//
+// Langkah 4 (penanda penuh, 2026-12-12): `/rest/system/script` (dulu jalur statis -- `GET` saja, tulis diam-diam
+// diabaikan) kini jadi koleksi KEDELAPAN, agar `writeMarker` (`apply-client.ts`) dapat diuji lewat server ini
+// seperti `writePool`/`findPoolByName`, bukan lewat `fetchImpl` palsu terpisah. `/rest/interface/bridge/port`
+// (mode-detection, hanya-baca di sisi `apply-client.ts` -- tak pernah ditulis lewat server ini) juga koleksi baru,
+// didaftarkan SEBELUM `/rest/interface/bridge` di `COLLECTION_PATHS` -- jebakan yang sama dengan
+// `/rest/ip/dhcp-server/network` vs `/rest/ip/dhcp-server`: tanpa urutan ini, `/rest/interface/bridge/port` akan
+// salah tercocok sebagai `/rest/interface/bridge` ber-`.id` bernilai literal `"port"`. Dua jalur statis sisanya
+// (`resource`/`identity`/`device-mode`) TETAP seperti semula untuk SEMUA metode -- tak ada logika tulis untuknya.
+//
+// Fase 6 (rotasi interface Mode Tunggal, 2026-12-13): tiga koleksi baru -- `/rest/interface` (daftar interface
+// fisik, `listInterfaces`), `/rest/interface/bridge/host` (deteksi port komputer, `listBridgeHosts`), dan
+// `/rest/ip/arp` (`clearArp`). `/rest/interface/bridge/host` didaftarkan di `COLLECTION_PATHS` SEBELUM
+// `/rest/interface/bridge` (sama alasan dengan `.../port`), dan `/rest/interface` (prefiks SEMUA jalur
+// `/rest/interface/*` lain) didaftarkan PALING TERAKHIR di antara jalur ber-awalan `/rest/interface` agar tak
+// salah tercocok sebagai induknya. Kegagalan DELETE spesifik (mis. menguji "berhenti pada entri pertama yang
+// gagal") TIDAK butuh opsi data baru -- cukup lewat parameter `handler(path)` yang sudah ada, persis seperti
+// pola `start(modes, data)` yang sudah dipakai `rest-client.test.ts`.
 
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { createServer } from 'node:http';
@@ -35,10 +52,30 @@ export interface FakeRouterData {
   resource?: unknown;
   identity?: unknown;
   deviceMode?: unknown;
+  /** Isi awal jalur statis `/rest/system/routerboard` (keputusan pemilik 2026-12-14: `routerKey` memakai serial
+   *  number routerboard, bukan `identity::board`, karena unik per unit fisik sedangkan `identity` bisa diganti
+   *  admin dan `board` cuma nama model -- dua router baru-dari-pabrik model sama bisa berbagi keduanya). CHR/non-
+   *  RouterBoard mengembalikan `serial-number: ''` (bawaan di sini TETAP serial terisi; set `{ 'serial-number':
+   *  '' }` untuk menguji kasus CHR). */
+  routerboard?: unknown;
   /** Lama jawaban mode `slow` (ms); bawaan 5000. */
   slowMs?: number;
-  /** Isi jawaban `/rest/system/script` (RouterOS memberi larik; tes boleh mengisi bentuk lain). */
+  /** Isi awal koleksi `/rest/system/script` (RouterOS memberi larik; tes boleh mengisi bentuk lain -- larik ->
+   *  dikloning, bukan larik -> diteruskan apa adanya, lihat `cloneSeed`; sejak langkah 4 koleksi NYATA: `PUT`
+   *  menambah entri baru, `PATCH .id` mengubah `source`-nya, sama seperti koleksi tulis lain dari langkah 3). */
   scripts?: unknown;
+  /** Isi awal koleksi `/rest/interface/bridge/port` (bawaan `[]`); langkah 4, hanya-baca di sisi
+   *  `apply-client.ts` (`readBridgePortBridges`) -- larik -> dikloning, bukan larik -> diteruskan apa adanya. */
+  bridgePorts?: unknown;
+  /** Isi awal koleksi `/rest/interface` (bawaan `[]`); fase 6 (rotasi interface), dipakai `listInterfaces` --
+   *  larik -> dikloning, bukan larik -> diteruskan apa adanya. */
+  interfaces?: unknown;
+  /** Isi awal koleksi `/rest/interface/bridge/host` (bawaan `[]`); fase 6, dipakai `listBridgeHosts` (deteksi
+   *  port komputer, G3) -- larik -> dikloning, bukan larik -> diteruskan apa adanya. */
+  bridgeHosts?: unknown;
+  /** Isi awal koleksi `/rest/ip/arp` (bawaan `[]`); fase 6, dipakai `clearArp` -- larik -> dikloning, bukan
+   *  larik -> diteruskan apa adanya. */
+  arp?: unknown;
   /** Isi awal koleksi `/rest/interface/bridge` (bawaan `[]`); larik -> dikloning, bukan larik -> diteruskan apa
    *  adanya (lihat `cloneSeed`). */
   bridges?: unknown;
@@ -74,8 +111,9 @@ export interface FakeRouterRest {
   requests: FakeRouterRequest[];
   close(): Promise<void>;
   /**
-   * Tes-saja (langkah 3): isi koleksi SAAT INI (termasuk tulisan yang sudah terjadi lewat `PUT`/`PATCH`/`DELETE`)
-   * untuk salah satu dari enam jalur koleksi (mis. `/rest/ip/pool`). Jalur statis atau jalur tak dikenal -> `[]`.
+   * Tes-saja (langkah 3, diperluas langkah 4): isi koleksi SAAT INI (termasuk tulisan yang sudah terjadi lewat
+   * `PUT`/`PATCH`/`DELETE`) untuk salah satu dari delapan jalur koleksi (mis. `/rest/ip/pool`). Jalur statis atau
+   * jalur tak dikenal -> `[]`.
    * Mengembalikan SALINAN larik (entri sendiri tak disalin) -- memodifikasi larik yang dikembalikan tak mengubah
    * keadaan server.
    */
@@ -88,17 +126,30 @@ const SLOW_MS = 5000;
 const DEFAULT_RESOURCE = { version: '7.22.2 (stable)', 'board-name': 'RB850Gx2', uptime: '1d' };
 const DEFAULT_IDENTITY = { name: 'Country Lock - 03' };
 const DEFAULT_DEVICE_MODE = { mode: 'enterprise', fetch: 'true', flagged: 'false' };
+const DEFAULT_ROUTERBOARD = {
+  routerboard: true,
+  model: 'RB850Gx2',
+  'serial-number': 'AB1234567890',
+};
 
-/** Enam jalur koleksi yang kini mendukung tulis, DIURUTKAN dari yang paling spesifik -- `/rest/ip/dhcp-server/network`
- *  WAJIB diperiksa SEBELUM `/rest/ip/dhcp-server`, kalau tidak jalur itu akan salah tercocok sebagai `/rest/ip/dhcp-server`
- *  ber-`.id` bernilai literal `"network"`. */
+/** Sebelas jalur koleksi, DIURUTKAN dari yang paling spesifik -- `/rest/ip/dhcp-server/network` WAJIB diperiksa
+ *  SEBELUM `/rest/ip/dhcp-server`, dan `/rest/interface/bridge/port`/`/rest/interface/bridge/host` (langkah
+ *  4/fase 6) WAJIB diperiksa SEBELUM `/rest/interface/bridge`, yang pada gilirannya WAJIB diperiksa SEBELUM
+ *  `/rest/interface` (fase 6, baru) -- kalau tidak jalur itu akan salah tercocok sebagai koleksi induknya
+ *  ber-`.id` bernilai literal `"network"`/`"port"`/`"host"`/`"bridge"`. `/rest/ip/arp` (fase 6, baru) dan
+ *  `/rest/system/script` (langkah 4) tak bertabrakan prefiks dengan jalur lain, posisinya bebas. */
 const COLLECTION_PATHS = [
   '/rest/ip/dhcp-server/network',
+  '/rest/interface/bridge/port',
+  '/rest/interface/bridge/host',
   '/rest/interface/bridge',
+  '/rest/interface',
   '/rest/ip/address',
   '/rest/ip/pool',
   '/rest/ip/dhcp-server',
   '/rest/ip/firewall/nat',
+  '/rest/ip/arp',
+  '/rest/system/script',
 ] as const;
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -107,7 +158,7 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 /**
  * Mengikuti aturan yang sudah berlaku pada jalur statis (`data.resource ?? DEFAULT_RESOURCE` dkk., di bawah):
  * larik -> `structuredClone` (isolasi dari fixture tes yang dipakai ulang antar tes); bukan larik (dan bukan
- * nullish) -> diteruskan APA ADANYA, agar seed objek-bukan-larik untuk salah satu dari enam jalur koleksi tak
+ * nullish) -> diteruskan APA ADANYA, agar seed objek-bukan-larik untuk salah satu dari delapan jalur koleksi tak
  * diam-diam berubah jadi `[]`; `null`/`undefined` -> `[]`.
  */
 function cloneSeed(seed: unknown): unknown {
@@ -121,8 +172,8 @@ interface CollectionMatch {
   id: string | null;
 }
 
-/** Cocokkan `path` terhadap salah satu dari enam jalur koleksi; `null` bila tak satu pun cocok (jalur statis atau
- *  tak dikenal sama sekali). Segmen setelah jalur koleksi, bila ADA DAN tak memuat `/` lagi, adalah `.id`. */
+/** Cocokkan `path` terhadap salah satu dari delapan jalur koleksi; `null` bila tak satu pun cocok (jalur statis
+ *  atau tak dikenal sama sekali). Segmen setelah jalur koleksi, bila ADA DAN tak memuat `/` lagi, adalah `.id`. */
 function matchCollectionPath(path: string): CollectionMatch | null {
   for (const collectionPath of COLLECTION_PATHS) {
     if (path === collectionPath) return { collectionPath, id: null };
@@ -155,19 +206,25 @@ export function startFakeRouterRest(
     '/rest/system/resource': data.resource ?? DEFAULT_RESOURCE,
     '/rest/system/identity': data.identity ?? DEFAULT_IDENTITY,
     '/rest/system/device-mode': data.deviceMode ?? DEFAULT_DEVICE_MODE,
-    '/rest/system/script': data.scripts ?? [],
+    '/rest/system/routerboard': data.routerboard ?? DEFAULT_ROUTERBOARD,
   };
 
-  // Koleksi (langkah 3): larik DIKLONING supaya fixture tes yang dipakai ulang antar tes tak pernah termutasi
-  // oleh tulisan server ini; seed BUKAN larik diteruskan apa adanya (lihat `cloneSeed`) -- nilainya `unknown`,
-  // bukan `Record<string, unknown>[]`, karena bisa jadi bukan larik sama sekali.
+  // Koleksi (langkah 3, diperluas langkah 4 dengan bridge/port dan script): larik DIKLONING supaya fixture tes
+  // yang dipakai ulang antar tes tak pernah termutasi oleh tulisan server ini; seed BUKAN larik diteruskan apa
+  // adanya (lihat `cloneSeed`) -- nilainya `unknown`, bukan `Record<string, unknown>[]`, karena bisa jadi bukan
+  // larik sama sekali.
   const collections: Record<string, unknown> = {
+    '/rest/interface/bridge/port': cloneSeed(data.bridgePorts),
+    '/rest/interface/bridge/host': cloneSeed(data.bridgeHosts),
     '/rest/interface/bridge': cloneSeed(data.bridges),
+    '/rest/interface': cloneSeed(data.interfaces),
     '/rest/ip/address': cloneSeed(data.addresses),
     '/rest/ip/pool': cloneSeed(data.pools),
     '/rest/ip/dhcp-server': cloneSeed(data.dhcpServers),
     '/rest/ip/dhcp-server/network': cloneSeed(data.dhcpNetworks),
     '/rest/ip/firewall/nat': cloneSeed(data.nat),
+    '/rest/ip/arp': cloneSeed(data.arp),
+    '/rest/system/script': cloneSeed(data.scripts),
   };
 
   // Penghitung `.id` BARU, dibagi SEMUA koleksi dalam satu instance server (format `*<n>`, lihat task brief).

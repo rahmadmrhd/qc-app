@@ -47,10 +47,14 @@ const START_CFG = {
   target: injected('x', 'x').target,
 };
 
-async function setup(bridge = createFakeBridge()) {
+async function setup(
+  bridge = createFakeBridge(),
+  extraBlocker: string | null = null,
+  serialCountOf?: (itemId: string) => 1 | 2,
+) {
   const view = renderHook(() => {
     const draft = useDraftRows(bridge);
-    const multi = useMulti(bridge, draft);
+    const multi = useMulti(bridge, draft, extraBlocker, serialCountOf);
     return { draft, multi };
   });
   await waitFor(() => expect(view.result.current.draft.status).not.toBe('loading'));
@@ -164,6 +168,36 @@ describe('useMulti: sinkron draft ke proses utama', () => {
     expect((reason as string).length).toBeLessThanOrEqual(200);
     expect(reason).toMatch(/Draft tidak dapat dimuat/);
   });
+
+  test('alasan tambahan (router out-of-sync) didorong lewat setBlocked bersama alasan draft (langkah 4, Task 4)', async () => {
+    const bridge = createFakeBridge();
+    await setup(bridge, 'Router belum sinkron dengan konfigurasi terbaru');
+    await waitFor(() =>
+      expect(callsOf(bridge, 'setBlocked').at(-1)?.args[0]).toBe(
+        'Router belum sinkron dengan konfigurasi terbaru',
+      ),
+    );
+  });
+
+  test('tanpa alasan tambahan: hanya alasan draft yang didorong, perilaku lama tak berubah', async () => {
+    const bridge = createFakeBridge();
+    for (let i = 0; i < SERIAL_LIMITS.tableRows; i++) bridge.draftRows.push(savedRow(`S${i}`));
+    await setup(bridge);
+    await waitFor(() =>
+      expect(String(callsOf(bridge, 'setBlocked').at(-1)?.args[0])).toMatch(/Draft penuh/),
+    );
+  });
+
+  test('alasan tambahan MENANG atas alasan draft (draft penuh + router out-of-sync -> hanya pesan router didorong)', async () => {
+    const bridge = createFakeBridge();
+    for (let i = 0; i < SERIAL_LIMITS.tableRows; i++) bridge.draftRows.push(savedRow(`S${i}`));
+    await setup(bridge, 'Router belum sinkron dengan konfigurasi terbaru');
+    await waitFor(() =>
+      expect(callsOf(bridge, 'setBlocked').at(-1)?.args[0]).toBe(
+        'Router belum sinkron dengan konfigurasi terbaru',
+      ),
+    );
+  });
 });
 
 describe('useMulti: peristiwa injected ke draft', () => {
@@ -185,6 +219,25 @@ describe('useMulti: peristiwa injected ke draft', () => {
     });
     await waitFor(() => expect(bridge.multiEvents).toHaveLength(0));
     expect(callsOf(bridge, 'ackInjected')[0]?.args[0]).toEqual(['evt-1']);
+  });
+
+  test('Tipe berpasangan (serialCount 2 dari katalog web): baris Multi lahir belum lengkap, SN 1 saja', async () => {
+    const bridge = createFakeBridge();
+    bridge.multiEvents.push(injected('evt-p', 'PAIR1'));
+    const { result } = await setup(bridge, null, (itemId) => (itemId === 'item-1' ? 2 : 1));
+    await waitFor(() => expect(result.current.draft.rows).toHaveLength(1));
+    const row = result.current.draft.rows[0];
+    expect(row).toMatchObject({ serial: 'PAIR1', serialCount: 2, source: 'countrylock' });
+    expect(row?.serial2 ?? '').toBe('');
+    await waitFor(() => expect(bridge.multiEvents).toHaveLength(0));
+  });
+
+  test('Tipe bukan pair (atau katalog tak tahu): baris tanpa serialCount', async () => {
+    const bridge = createFakeBridge();
+    bridge.multiEvents.push(injected('evt-n', 'SOLO1'));
+    const { result } = await setup(bridge, null, () => 1);
+    await waitFor(() => expect(result.current.draft.rows).toHaveLength(1));
+    expect(result.current.draft.rows[0]?.serialCount).toBeUndefined();
   });
 
   test('peristiwa baru dari inject yang sukses (snapshot berubah) dicatat dan di-ack', async () => {

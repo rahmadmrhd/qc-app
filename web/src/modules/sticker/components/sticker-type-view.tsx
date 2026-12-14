@@ -8,6 +8,7 @@ import { ActiveStatusBadge } from '@/components/status-badge';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { ActivityLog } from '@/modules/activity/components/activity-log';
+import { describeCond } from '../lib/item-filter';
 import { STICKER_RULE_LABEL } from '../schemas';
 
 export interface StickerTypeViewProps {
@@ -24,6 +25,31 @@ export interface StickerTypeViewProps {
   onToggleStatus?: () => void;
   onDelete?: () => void;
   onRestore?: () => void;
+}
+
+/** Ringkasan batasan tipe: jumlah tipe yang lolos dan daftar kondisi sertakan/kecualikan. */
+function ItemFilterSummary({ type }: { type: StickerTypeDto }) {
+  const filter = type.itemFilter;
+  if (!filter) return null;
+  return (
+    <div className="space-y-1 text-sm">
+      <p>
+        {type.restrictedItemCount === undefined
+          ? 'Dibatasi ke tipe tertentu'
+          : `Dibatasi ke ${type.restrictedItemCount} tipe`}
+      </p>
+      {filter.include.length > 0 ? (
+        <p className="text-muted-foreground">
+          Hanya: {filter.include.map(describeCond).join('; ')}
+        </p>
+      ) : null}
+      {filter.exclude.length > 0 ? (
+        <p className="text-muted-foreground">
+          Kecuali: {filter.exclude.map(describeCond).join('; ')}
+        </p>
+      ) : null}
+    </div>
+  );
 }
 
 const textLink = 'text-info-text underline-offset-4 hover:underline';
@@ -133,6 +159,11 @@ export function StickerTypeView({
             { label: 'Nama', value: type.name },
             { label: 'Aturan', value: STICKER_RULE_LABEL[type.rule] },
             { label: 'Minimum bawaan', value: type.defaultMinQty },
+            {
+              label: 'Batasan tipe',
+              value: <ItemFilterSummary type={type} />,
+              hidden: !type.itemFilter,
+            },
             {
               label: 'Jenis sistem',
               value:

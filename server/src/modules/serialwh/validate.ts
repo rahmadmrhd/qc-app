@@ -364,9 +364,22 @@ function parseRow(raw: unknown, index: number): WarehouseSubmitRow {
   if (typeof raw.serial !== 'string') return invalid(field, 'Serial tidak valid');
   const serial = normalizeSerial(raw.serial);
   if (serialProblem(serial) !== null) return invalid(field, 'Serial tidak valid');
+  // Nomor ke-2 unit berpasangan (opsional): sah dan berbeda dari nomor ke-1.
+  let serial2: string | undefined;
+  if (raw.serial2 !== undefined && raw.serial2 !== '') {
+    if (typeof raw.serial2 !== 'string') return invalid(field, 'Serial ke-2 tidak valid');
+    serial2 = normalizeSerial(raw.serial2);
+    if (serialProblem(serial2) !== null) return invalid(field, 'Serial ke-2 tidak valid');
+    if (serial2 === serial) return invalid(field, `Serial ke-2 sama dengan serial ke-1: ${serial}`);
+  }
   if (raw.kind === 'existing') {
     if (!isText(raw.serialId, 100)) return invalid(field, 'Serial tidak valid');
-    return { kind: 'existing', serialId: raw.serialId, serial };
+    return {
+      kind: 'existing',
+      serialId: raw.serialId,
+      serial,
+      ...(serial2 !== undefined ? { serial2 } : {}),
+    };
   }
   if (raw.kind === 'new') {
     if (typeof raw.clientId !== 'string' || !UUID.test(raw.clientId)) {
@@ -380,6 +393,7 @@ function parseRow(raw: unknown, index: number): WarehouseSubmitRow {
       kind: 'new',
       clientId: raw.clientId,
       serial,
+      ...(serial2 !== undefined ? { serial2 } : {}),
       locationId: raw.locationId,
       testDate: raw.testDate,
     };
@@ -408,10 +422,14 @@ export function validateWarehouseSubmit(raw: unknown): WarehouseSubmitInput {
     return invalid('rows', 'Jumlah baris tidak sesuai potongan');
   }
   const rows = rowsRaw.map((row, index) => parseRow(row, index));
+  // Satu nomor hanya boleh muncul sekali di seluruh potongan (nomor ke-1 maupun ke-2 tiap unit).
   const seen = new Set<string>();
-  for (const row of rows) {
-    if (seen.has(row.serial)) return invalid('rows', `Serial dobel: ${row.serial}`);
-    seen.add(row.serial);
+  for (const [index, row] of rows.entries()) {
+    for (const number of [row.serial, row.serial2 ?? '']) {
+      if (number === '') continue;
+      if (seen.has(number)) return invalid(`rows.${index}`, `Serial dobel: ${number}`);
+      seen.add(number);
+    }
   }
   return { clientId: raw.clientId, chunkIndex, header, rows };
 }

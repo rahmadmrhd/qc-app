@@ -213,3 +213,37 @@ describe('baris berstatus selain good (laporan rusak)', () => {
     expect(canonical[0]?.status).toBe('good');
   });
 });
+
+describe('parseQcsn serial2 (serial pair)', () => {
+  test('berkas lama tanpa serial2 tetap terbaca dan serial2 tidak ada', () => {
+    const result = parseQcsn(file([row()]));
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.rows[0]?.serial2).toBeUndefined();
+    expect(qcsnCanonical(result.rows)).not.toContain('serial2');
+  });
+
+  test('serial2 dinormalisasi dan ikut kanonis', () => {
+    const result = parseQcsn(file([row({ serial2: ' ab:cd:ef:01:23:45 ' })]));
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.problems).toEqual([]);
+    expect(result.rows[0]?.serial2).toBe('ABCDEF012345');
+    expect(qcsnCanonical(result.rows)).toContain('"serial2":"ABCDEF012345"');
+  });
+
+  test('serial2 sama dengan serial (setelah normalisasi) atau tak sah = baris bermasalah', () => {
+    const result = parseQcsn(
+      file([
+        row({ clientId: 'aaaaaaaa-0000-0000-0000-000000000001', serial2: '4C5E0C1A2B3D' }),
+        row({ clientId: 'aaaaaaaa-0000-0000-0000-000000000002', serial2: 'A\u0000B' }),
+        row({ clientId: 'aaaaaaaa-0000-0000-0000-000000000003', serial2: 5 }),
+        row({ clientId: 'aaaaaaaa-0000-0000-0000-000000000004', serial2: 'LAIN' }),
+      ]),
+    );
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.rows).toHaveLength(1);
+    expect(result.problems.map((p) => p.row)).toEqual([1, 2, 3]);
+  });
+});

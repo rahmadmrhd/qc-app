@@ -28,10 +28,12 @@ import {
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { existingProblem, type StagingRow, type StagingSticker } from '../lib/draft';
+import { serialLabel } from '../lib/labels';
 import { type ProofPhotoRef, proofSource } from '../lib/proof-source';
 import type { StampPreviewInput } from '../lib/stamp-preview';
 import type { ProofSession } from '../lib/use-proof-uploads';
 import { discardProofPhotos } from '../queries';
+import { ClearSerial2Dialog } from './clear-serial2-dialog';
 import { ItemBuField, type ItemBuValue } from './item-bu-field';
 import { proofAttachmentItems } from './proof-photo-field';
 import { choicesFor, RecheckBuField, useWritableBus } from './recheck-bu-field';
@@ -42,6 +44,8 @@ import { defaultStickerChoice, StickerChecklist, useApplicableStickers } from '.
 
 export interface RowEditResult {
   serial: string;
+  /** Nomor ke-2 unit berpasangan ('' = belum diisi); tidak ada bila item bernomor satu. */
+  serial2?: string;
   item: ItemBuValue;
   location: { id: string; label: string };
   testDate: string;
@@ -53,8 +57,11 @@ export interface RowEditResult {
 
 export interface RowEditDialogProps {
   row: StagingRow;
-  /** Serial baru (ternormalisasi); mengembalikan pesan galat bila ditolak (mis. sudah ada di tabel). */
-  commitSerial(serial: string): string | null;
+  /**
+   * Serial baru (ternormalisasi, dan nomor ke-2 bila unit berpasangan); mengembalikan pesan galat bila ditolak (mis.
+   * sudah ada di tabel).
+   */
+  commitSerial(serial: string, serial2?: string): string | null;
   onClose(): void;
   onApply(result: RowEditResult): void;
   /** Antrean unggah bersama milik halaman; foto baru dialog ini memakai pemilik sendiri dan baru menempel saat Terapkan. */
@@ -78,15 +85,21 @@ export function RowEditDialog({
   actorName = '',
 }: RowEditDialogProps) {
   const [serial, setSerial] = useState(row.serial);
+  const [serial2, setSerial2] = useState(row.serial2 ?? '');
   // Serial hasil inject Country Lock berasal dari perangkat: tidak dapat diubah.
   const serialLocked = row.source === 'countrylock';
   const [serialError, setSerialError] = useState<string | null>(null);
+  const [serial2Error, setSerial2Error] = useState<string | null>(null);
+  const [pendingItem, setPendingItem] = useState<ItemBuValue | null>(null);
+  // Item berpasangan yang baru saja dikosongkan pilihannya (SN 2 terisi masih tersimpan, field-nya tersembunyi).
+  const pairBeforeClear = useRef(false);
   const [item, setItem] = useState<ItemBuValue>({
     itemId: row.itemId,
     itemLabel: row.itemLabel,
     buId: row.buId,
     buLabel: row.buLabel,
     proofMin: row.proofMin ?? 0,
+    ...(row.serialCount === 2 ? { serialCount: 2 as const } : {}),
   });
   const [location, setLocation] = useState({ id: row.locationId, label: row.locationLabel });
   const [testDate, setTestDate] = useState(row.testDate);
@@ -193,6 +206,29 @@ export function RowEditDialog({
   // Item/BU diganti: pilihan lama tidak berlaku lagi, kembali ke bawaan (semua tercentang).
   // Baris Cek ulang: stiker bawaan KOSONG (pengguna mencentang yang ditempel lagi), bukan semua yang berlaku.
   function changeItem(next: ItemBuValue) {
+    // Mengosongkan pilihan Item belum membuang apa pun: tak ada konfirmasi, tetapi ingat bahwa item sebelumnya
+    // berpasangan agar pilihan berikutnya ke item bernomor satu tetap meminta konfirmasi (SN 2 disembunyikan di sela itu).
+    if (next.itemId === '') {
+      if (item.serialCount === 2) pairBeforeClear.current = true;
+      applyItem(next);
+      return;
+    }
+    // Dari item berpasangan ke item bernomor satu sementara SN 2 terisi: minta konfirmasi dulu (Batal = tetap item lama).
+    if (
+      next.itemId !== item.itemId &&
+      existing === undefined &&
+      (item.serialCount === 2 || pairBeforeClear.current) &&
+      next.serialCount !== 2 &&
+      serial2.trim() !== ''
+    ) {
+      setPendingItem(next);
+      return;
+    }
+    applyItem(next);
+  }
+
+  function applyItem(next: ItemBuValue) {
+    if (next.serialCount === 2 || next.itemId !== '') pairBeforeClear.current = false;
     if (next.itemId !== item.itemId || next.buId !== item.buId) {
       setChosen(existing ? new Map() : null);
     }
@@ -206,19 +242,22 @@ export function RowEditDialog({
 
   const current = chosen ?? new Map<string, number>();
   const normalizedSerial = normalizeSerial(serial);
+  // Unit berpasangan baru (bukan Cek ulang, bukan dari perangkat): nomor ke-2 dapat diisi; boleh kosong sementara.
+  const pair = item.serialCount === 2 && existing === undefined;
+  const normalizedSerial2 = pair ? normalizeSerial(serial2) : '';
   const stamp = useMemo<StampPreviewInput | undefined>(
     () =>
       actorName === ''
         ? undefined
         : {
-            serial: normalizedSerial,
+            serial: serialLabel({ serial: normalizedSerial, serial2: normalizedSerial2 }),
             itemLabel: item.itemLabel,
             buLabel: item.buLabel,
             locationLabel: location.label,
             actorName,
             actorTeam: 'QC',
           },
-    [normalizedSerial, item.itemLabel, item.buLabel, location.label, actorName],
+    [normalizedSerial, normalizedSerial2, item.itemLabel, item.buLabel, location.label, actorName],
   );
 
   const buAllowed = !existing || buChoices.some((bu) => bu.id === item.buId);
@@ -251,14 +290,28 @@ export function RowEditDialog({
   }
 
   function apply() {
-    if (!serialLocked && normalizedSerial !== row.serial) {
+    if (pair && normalizedSerial2 !== '') {
+      if (serialProblem(normalizedSerial2) !== null) {
+        setSerial2Error('Serial ke-2 tidak sah');
+        return;
+      }
+      if (normalizedSerial2 === normalizedSerial) {
+        setSerial2Error('Kedua serial dalam satu unit tidak boleh sama');
+        return;
+      }
+    }
+    const serialChanged = !serialLocked && normalizedSerial !== row.serial;
+    const serial2Changed = pair && normalizedSerial2 !== (row.serial2 ?? '');
+    if (serialChanged || serial2Changed) {
       const problem = serialProblem(normalizedSerial);
       const message =
         problem === 'empty'
           ? 'Serial tidak boleh kosong'
           : problem !== null
             ? 'Serial tidak sah'
-            : commitSerial(normalizedSerial);
+            : pair
+              ? commitSerial(normalizedSerial, normalizedSerial2)
+              : commitSerial(normalizedSerial);
       if (message !== null) {
         setSerialError(message);
         return;
@@ -277,6 +330,7 @@ export function RowEditDialog({
     void discardProofPhotos([...removedRef.current]);
     onApply({
       serial: serialLocked ? row.serial : normalizedSerial,
+      ...(pair ? { serial2: normalizedSerial2 } : {}),
       item,
       location,
       testDate,
@@ -290,6 +344,18 @@ export function RowEditDialog({
 
   return (
     <>
+      <ClearSerial2Dialog
+        open={pendingItem !== null}
+        count={1}
+        onConfirm={() => {
+          if (pendingItem) {
+            setSerial2('');
+            applyItem(pendingItem);
+          }
+          setPendingItem(null);
+        }}
+        onCancel={() => setPendingItem(null)}
+      />
       <Dialog open onOpenChange={(open) => !open && close()}>
         <DialogContent size="full-on-phone" className="sm:max-w-lg">
           <DialogHeader>
@@ -302,7 +368,7 @@ export function RowEditDialog({
           <div className="space-y-4">
             <div className="space-y-1.5">
               <Label htmlFor="edit-serial" required>
-                Serial baris
+                {pair ? 'Serial ke-1' : 'Serial baris'}
               </Label>
               <Input
                 id="edit-serial"
@@ -329,6 +395,29 @@ export function RowEditDialog({
                 </p>
               ) : null}
             </div>
+            {pair ? (
+              <div className="space-y-1.5">
+                <Label htmlFor="edit-serial2">Serial ke-2</Label>
+                <Input
+                  id="edit-serial2"
+                  className="font-mono"
+                  value={serial2}
+                  placeholder="menunggu scan"
+                  aria-invalid={serial2Error ? true : undefined}
+                  maxLength={SERIAL_LIMITS.serialMax * 4}
+                  onChange={(event) => {
+                    setSerial2(event.target.value);
+                    setSerial2Error(null);
+                    setSerialError(null);
+                  }}
+                />
+                {serial2Error ? (
+                  <p role="alert" className="text-xs text-destructive-text">
+                    {serial2Error}
+                  </p>
+                ) : null}
+              </div>
+            ) : null}
             {existing ? (
               <>
                 <p

@@ -1,3 +1,5 @@
+import { type ItemFilter, isEmptyItemFilter, itemPassesFilter, type MatchItem } from './item-match';
+
 const STOCK_CLIENT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 /** `clientId` baris entri stok batch: UUID huruf kecil 36 karakter (`crypto.randomUUID()`), tanpa dipangkas. */
@@ -195,6 +197,8 @@ export interface MatchSticker {
 export interface MatchType {
   id: string;
   rule: StickerRule;
+  /** Batasan tipe item (aturan stiker per tipe, 2026-12-13); hanya berlaku pada aturan `bu` dan `none`. */
+  itemFilter?: ItemFilter | null;
 }
 
 /**
@@ -203,13 +207,21 @@ export interface MatchType {
  * pernah cocok); aturan `group` = yang `id`-nya ada di `groupStickerIds`, yang ditentukan pemanggil menurut
  * `system_kind` jenis (`manual_book` = stiker versi terbaru konfigurasi item; `postel` = stiker jenis itu bila item
  * tertaut ke catatan Postel yang ada). Urutan masukan dipertahankan.
+ *
+ * Aturan `bu` dan `none` dapat dibatasi ke tipe tertentu (`type.itemFilter`, keputusan pemilik 2026-12-13): stiker hanya
+ * berlaku bila `item` memenuhi filter. Jenis berfilter tanpa `item` = tak ada stiker (gagal tertutup, bukan "semua").
+ * Aturan `group` tak pernah memakai filter.
  */
 export function stickersForType(
   type: MatchType,
   stickers: readonly MatchSticker[],
   itemBuIds: readonly string[],
   groupStickerIds: ReadonlySet<string>,
+  item?: MatchItem,
 ): MatchSticker[] {
+  if (type.rule !== 'group' && !isEmptyItemFilter(type.itemFilter)) {
+    if (!item || !itemPassesFilter(item, type.itemFilter)) return [];
+  }
   const itemBus = new Set(itemBuIds);
   return stickers.filter((sticker) => {
     if (sticker.typeId !== type.id || sticker.status !== 'active') return false;

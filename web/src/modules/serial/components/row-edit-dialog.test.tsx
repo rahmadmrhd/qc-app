@@ -517,3 +517,64 @@ test('P6: dialog Ubah baris layar penuh di ponsel; lebar desktop tetap', async (
   );
   expect(dialog.className).toContain('sm:max-w-lg');
 });
+
+test('unit berpasangan: field Serial ke-2 tampil dan diterapkan; kedua nomor sama ditolak', async () => {
+  const commit = vi.fn(() => null);
+  const { onApply } = renderDialog(
+    makeRow('AAA111', { serialCount: 2, serial2: '' } as Partial<StagingRow>),
+    commit,
+  );
+  const { dialog, apply } = await ready();
+  const second = within(dialog).getByLabelText('Serial ke-2');
+  await userEvent.type(second, 'aaa111');
+  await userEvent.click(apply);
+  expect(
+    await within(dialog).findByText('Kedua serial dalam satu unit tidak boleh sama'),
+  ).toBeInTheDocument();
+  expect(onApply).not.toHaveBeenCalled();
+  await userEvent.clear(second);
+  await userEvent.type(second, 'bbb222');
+  await userEvent.click(apply);
+  expect(commit).toHaveBeenCalledWith('AAA111', 'BBB222');
+  expect(onApply).toHaveBeenCalledWith(expect.objectContaining({ serial2: 'BBB222' }));
+});
+
+test('ganti item pair ke item bernomor satu dengan SN 2 terisi: konfirmasi; Batal menahan item, Kosongkan mengosongkan SN 2', async () => {
+  const { onApply } = renderDialog(
+    makeRow('AAA111', { serialCount: 2, serial2: 'BBB222' } as Partial<StagingRow>),
+  );
+  const { dialog, apply } = await ready();
+  await pickLink(screen, 'Item baris', 'Aruba 2930');
+  const confirm = await screen.findByRole('alertdialog', { name: 'Kosongkan SN 2 pada 1 baris?' });
+  await userEvent.click(within(confirm).getByRole('button', { name: 'Batal' }));
+  expect(screen.queryByRole('alertdialog')).toBeNull();
+  expect((within(dialog).getByLabelText('Serial ke-2') as HTMLInputElement).value).toBe('BBB222');
+
+  await pickLink(screen, 'Item baris', 'Aruba 2930');
+  await userEvent.click(
+    within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Kosongkan' }),
+  );
+  expect(within(dialog).queryByLabelText('Serial ke-2')).toBeNull();
+  await userEvent.click(apply);
+  const result = onApply.mock.calls[0]?.[0];
+  expect(result?.item.itemId).toBe('i2');
+  expect(result?.serial2).toBeUndefined();
+});
+
+test('tanpa SN 2 terisi, ganti ke item bernomor satu tidak meminta konfirmasi', async () => {
+  renderDialog(makeRow('AAA111', { serialCount: 2, serial2: '' } as Partial<StagingRow>));
+  await ready();
+  await pickLink(screen, 'Item baris', 'Aruba 2930');
+  expect(screen.queryByRole('alertdialog')).toBeNull();
+});
+
+test('mengosongkan pilihan Item pada baris pair ber-SN 2 tidak meminta konfirmasi; memilih item bernomor satu sesudahnya tetap meminta', async () => {
+  renderDialog(makeRow('AAA111', { serialCount: 2, serial2: 'BBB222' } as Partial<StagingRow>));
+  await ready();
+  await userEvent.click(screen.getByRole('button', { name: 'Kosongkan Item baris' }));
+  expect(screen.queryByRole('alertdialog')).toBeNull();
+  await pickLink(screen, 'Item baris', 'Aruba 2930');
+  expect(
+    await screen.findByRole('alertdialog', { name: 'Kosongkan SN 2 pada 1 baris?' }),
+  ).toBeInTheDocument();
+});

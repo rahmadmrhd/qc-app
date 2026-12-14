@@ -1,5 +1,6 @@
 import type { Env } from '@server/core/env';
 import { aliasKeyList, aliasKeysOf } from '@server/modules/item/repo';
+import { brandModelCompact, compactItemField } from '@shared/item-match';
 import { itemKey, normalizeKey } from '@shared/items';
 
 const SEED_TIME = '2026-01-01T00:00:00.000Z';
@@ -22,9 +23,18 @@ export async function seedBrand(
 ): Promise<string> {
   const id = overrides.id ?? brandIdOf(name);
   await env.DB.prepare(
-    'INSERT INTO brands (id, name, `key`, status, created_at, updated_at, updated_by) VALUES (?, ?, ?, ?, ?, ?, ?)',
+    'INSERT INTO brands (id, name, `key`, model_compact, status, created_at, updated_at, updated_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
   )
-    .bind(id, name, normalizeKey(name), overrides.status ?? 'active', SEED_TIME, SEED_TIME, 'seed')
+    .bind(
+      id,
+      name,
+      normalizeKey(name),
+      brandModelCompact(name),
+      overrides.status ?? 'active',
+      SEED_TIME,
+      SEED_TIME,
+      'seed',
+    )
     .run();
   return id;
 }
@@ -64,7 +74,7 @@ export async function seedItem(env: Pick<Env, 'DB'>, item: SeedItem): Promise<vo
       .run();
   }
   await env.DB.prepare(
-    "INSERT INTO items (id, brand_id, model, `key`, is_country_lock, aliases, alias_keys, stickers, accessories, attachments, detail_md, status, created_at, updated_at, updated_by, manual_book_design_id, postel_id, proof_required, proof_min) VALUES (?, ?, ?, ?, 'false', ?, ?, '[]', '[]', '[]', '', ?, ?, ?, 'seed', ?, ?, ?, ?)",
+    "INSERT INTO items (id, brand_id, model, `key`, is_country_lock, aliases, alias_keys, stickers, accessories, attachments, detail_md, status, created_at, updated_at, updated_by, manual_book_design_id, postel_id, proof_required, proof_min, model_compact) VALUES (?, ?, ?, ?, 'false', ?, ?, '[]', '[]', '[]', '', ?, ?, ?, 'seed', ?, ?, ?, ?, ?)",
   )
     .bind(
       item.id,
@@ -80,6 +90,7 @@ export async function seedItem(env: Pick<Env, 'DB'>, item: SeedItem): Promise<vo
       item.postelId === undefined || item.postelId === '' ? null : item.postelId,
       item.proofRequired ? 1 : 0,
       item.proofMin ?? 1,
+      compactItemField('model', item.model),
     )
     .run();
   const businessUnitIds = item.businessUnitIds ?? [DEFAULT_TEST_BU_ID];

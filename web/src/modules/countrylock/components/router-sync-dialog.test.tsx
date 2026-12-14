@@ -421,6 +421,58 @@ describe('RouterSyncDialog: Selesai', () => {
     expect(onOpenChange).toHaveBeenCalledWith(false);
   });
 
+  // I1 (perbaikan final putaran whole-branch, review akhir): proses utama menulis ULANG penanda `qc-state`
+  // SENDIRI tepat setelah `applyPlan` sukses TOTAL (lihat `writeMarker` di `ipc.ts`) -- tanpa ini, kartu router
+  // baru mencerminkannya pada pemeriksaan berkala berikutnya (<= 60 detik). "Tutup" harus memicu `router.check()`
+  // SEGERA, bukan hanya menyegarkan diff langkah 2.
+  test('I1: penerapan sukses TOTAL (tanpa failedAt) memicu router.check() saat Tutup, SEBELUM itu belum dipanggil', async () => {
+    const backupAndApply = vi.fn().mockResolvedValue(
+      finishedResult({
+        completed: REAL_PLAN.steps,
+        failedAt: null,
+        remaining: [],
+        backupPath: 'x.json',
+      }),
+    );
+    const bridge = createFakeBridge({ routerSync: { ...okDiff(), backupAndApply } });
+    const onOpenChange = vi.fn();
+    render(<RouterSyncDialog open onOpenChange={onOpenChange} bridge={bridge} />);
+    await userEvent.click(await screen.findByRole('button', { name: /Terapkan/ }));
+    await screen.findByText(/Penerapan selesai/);
+    expect(bridge.routerCalls.check).toBe(0); // belum dipicu SEBELUM "Tutup" diklik
+
+    await userEvent.click(screen.getByRole('button', { name: 'Tutup' }));
+    await waitFor(() => expect(bridge.routerCalls.check).toBe(1));
+    expect(onOpenChange).toHaveBeenCalledWith(false);
+    // S-1/I-2 (re-review putaran 2): I1 TIDAK boleh menyertakan niat manual -- SEBELUMNYA (bug yang
+    // diperbaiki putaran ini) kanal `routerCheck` melewati backoff untuk SETIAP panggilan termasuk ini, jadi
+    // apply manual yang gagal berulang (mis. kredensial masih salah di tengah jalan) memicu rotasi tambahan
+    // tiap kali dialog ditutup.
+    expect(bridge.routerCheckManual).toEqual([false]);
+  });
+
+  test('I1: penerapan SEBAGIAN gagal (ada failedAt) TIDAK memicu router.check()', async () => {
+    const failedAt = REAL_PLAN.steps[2];
+    const remaining = REAL_PLAN.steps.slice(3);
+    const backupAndApply = vi.fn().mockResolvedValue(
+      finishedResult({
+        completed: REAL_PLAN.steps.slice(0, 2),
+        failedAt: failedAt ?? null,
+        remaining,
+        backupPath: 'x.json',
+      }),
+    );
+    const bridge = createFakeBridge({ routerSync: { ...okDiff(), backupAndApply } });
+    const onOpenChange = vi.fn();
+    render(<RouterSyncDialog open onOpenChange={onOpenChange} bridge={bridge} />);
+    await userEvent.click(await screen.findByRole('button', { name: /Terapkan/ }));
+    await screen.findByText(/Penerapan selesai/);
+
+    await userEvent.click(screen.getByRole('button', { name: 'Tutup' }));
+    await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
+    expect(bridge.routerCalls.check).toBe(0);
+  });
+
   test('Escape pada fase Selesai menyegarkan diff di latar juga, bukan hanya tombol Tutup', async () => {
     const failedAt = REAL_PLAN.steps[2];
     const remaining = REAL_PLAN.steps.slice(3);
@@ -695,22 +747,20 @@ describe('RouterSyncDialog: Selesai', () => {
 
   test('backupAndApply menolak (ditolak proses utama): fase selesai dengan pesan galat, tetap dapat ditutup', async () => {
     const onOpenChange = vi.fn();
-    render(
-      <RouterSyncDialog
-        open
-        onOpenChange={onOpenChange}
-        bridge={createFakeBridge({
-          routerSync: {
-            ...okDiff(),
-            backupAndApply: vi.fn().mockRejectedValue(new Error('inject sedang berjalan')),
-          },
-        })}
-      />,
-    );
+    const bridge = createFakeBridge({
+      routerSync: {
+        ...okDiff(),
+        backupAndApply: vi.fn().mockRejectedValue(new Error('inject sedang berjalan')),
+      },
+    });
+    render(<RouterSyncDialog open onOpenChange={onOpenChange} bridge={bridge} />);
     await userEvent.click(await screen.findByRole('button', { name: /Terapkan/ }));
     expect(await screen.findByText(/inject sedang berjalan/)).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Tutup' }));
     expect(onOpenChange).toHaveBeenCalledWith(false);
+    // I1 (perbaikan final putaran whole-branch, review akhir): `phase.result` tetap `null` pada jalur galat
+    // (bukan "sukses tanpa failedAt") -- tak boleh memicu `router.check()`.
+    expect(bridge.routerCalls.check).toBe(0);
   });
 
   // Perbaikan final #6: awalan Electron juga dibuang pada catch `backupAndApply` (pola sama dengan `fetchDiff`).

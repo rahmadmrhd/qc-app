@@ -11,7 +11,7 @@ import type {
   WarehouseOrderOptionDto,
   WarehouseOrderOptionsPageDto,
 } from '@shared/contract';
-import { normalizeKey } from '@shared/items';
+import { normalizeModelKey } from '@shared/items';
 import { orderKey, WAREHOUSE_LIMITS } from '@shared/serial-warehouse';
 import { whBuIds, whLiveBuIds } from './access';
 import { readableHandoverLocationIds } from './handover-shared';
@@ -25,6 +25,7 @@ interface ItemOptionRow {
   proof_required: number | string;
   proof_min: number | string;
   box_size: number | string;
+  serial_count: number | string;
 }
 
 /**
@@ -51,7 +52,7 @@ export async function warehouseItemOptions(
     where.push(`i.id IN (${placeholders(ids.length)})`);
     binds.push(...ids);
   } else {
-    const query = normalizeKey(input.query ?? '');
+    const query = normalizeModelKey(input.query ?? '');
     if (query !== '') {
       where.push('(LOCATE(?, i.`key`) > 0 OR LOCATE(?, i.alias_keys) > 0)');
       binds.push(query, query);
@@ -63,7 +64,7 @@ export async function warehouseItemOptions(
   }
   const limit = byIds ? (input.ids?.length ?? 0) : (input.limit ?? WAREHOUSE_LIMITS.itemOptionsMax);
   const rows = await env.DB.prepare(
-    `SELECT i.id, b.name AS brand_name, i.model, i.\`key\`, i.proof_required, i.proof_min, i.box_size FROM items i LEFT JOIN brands b ON b.id = i.brand_id WHERE ${liveWhere('i')} AND ${where.join(' AND ')} ORDER BY i.\`key\` LIMIT ?`,
+    `SELECT i.id, b.name AS brand_name, i.model, i.\`key\`, i.proof_required, i.proof_min, i.box_size, i.serial_count FROM items i LEFT JOIN brands b ON b.id = i.brand_id WHERE ${liveWhere('i')} AND ${where.join(' AND ')} ORDER BY i.\`key\` LIMIT ?`,
   )
     .bind(...binds, limit + 1)
     .all<ItemOptionRow>();
@@ -94,6 +95,7 @@ export async function warehouseItemOptions(
       proofRequired: Number(row.proof_required) === 1,
       proofMin: Number(row.proof_min),
       boxSize: Number(row.box_size),
+      ...(Number(row.serial_count) === 2 ? { serialCount: 2 as const } : {}),
     };
   });
   return {

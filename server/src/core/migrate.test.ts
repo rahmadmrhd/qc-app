@@ -8,6 +8,7 @@ import { createDb, type Db, DbError } from '@server/core/db';
 import type { Env } from '@server/core/env';
 import { applyMigrations, loadMigrations, MIGRATION_FILE_PATTERN } from '@server/core/migrate';
 import { ensureSerialUniqueIndex } from '@server/modules/serial/bu-history';
+import { ensureSerialNumbersIndex } from '@server/modules/serial/numbers';
 import { newTestSchemaName, testDbUrl } from '@server-test/db-env';
 
 const URL_NO_DB = testDbUrl();
@@ -604,7 +605,7 @@ describe('skema baseline', () => {
     // Galat duplikat MariaDB hanya membawa NAMA INDEKS; kode memetakannya ke CONFLICT lewat nama itu. Nama yang berubah atau
     // dibuang oleh migrasi membuat duplikat jatuh ke pesan umum "Data sudah ada" tanpa ada tes lain yang gagal. Dihitung
     // di DB sendiri: sebelum dan sesudah `ensureSerialUniqueIndex` (yang membuat `serials_serial_live` dan membuang
-    // `serials_bu_serial`), karena kode memakai kedua nama itu.
+    // `serials_bu_serial`) dan `ensureSerialNumbersIndex` (yang membuat `serial_numbers_live`), karena kode memakai nama-nama itu.
     const own = await freshDb();
     try {
       await applyMigrations(own);
@@ -618,6 +619,7 @@ describe('skema baseline', () => {
       };
       const unique = new Set(await uniqueNames());
       await ensureSerialUniqueIndex({ DB: own } as Env);
+      await ensureSerialNumbersIndex(own);
       for (const name of await uniqueNames()) unique.add(name);
       const refs = await referencedIndexNames();
       expect(refs.length).toBeGreaterThan(20);

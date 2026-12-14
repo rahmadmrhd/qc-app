@@ -5,6 +5,7 @@ import { createDb, type Db } from '@server/core/db';
 import type { Env } from '@server/core/env';
 import { applyMigrations, hashMigrations, loadMigrations } from '@server/core/migrate';
 import { ensureSerialUniqueIndex } from '@server/modules/serial/bu-history';
+import { ensureSerialNumbersIndex } from '@server/modules/serial/numbers';
 import mysql from 'mysql2/promise';
 import { newTestSchemaName, TEST_SCHEMA_PREFIX, testDbUrl } from './db-env';
 
@@ -63,6 +64,7 @@ async function refreshTemplate(): Promise<void> {
       await applyMigrations(template, migrations);
       // Indeks unik serial dibuat server saat boot (bukan migrasi); templat tes meniru keadaan itu (idempoten).
       await ensureSerialUniqueIndex({ DB: template } as Env);
+      await ensureSerialNumbersIndex(template);
       await template.exec(
         `CREATE TABLE _template_meta (hash VARCHAR(64) NOT NULL) ENGINE=InnoDB; INSERT INTO _template_meta VALUES ('${hash}')`,
       );

@@ -36,6 +36,15 @@ const ITEMS = [
     proofRequired: false,
     proofMin: 1,
   },
+  {
+    id: 'i4',
+    label: 'Router Pair',
+    serialCount: 2,
+    buIds: ['b1'],
+    buOptions: [{ id: 'b1', code: 'BU1' }],
+    proofRequired: false,
+    proofMin: 0,
+  },
 ];
 
 beforeEach(() => {
@@ -195,4 +204,26 @@ test('kapasitas draft diberikan ke pemindai kamera (sisa baris) dan Simpan yang 
   expect(status).toHaveTextContent('1 serial ditambahkan');
   expect(status).toHaveTextContent('batas 1000 baris draft tercapai');
   expect(status).not.toHaveTextContent('N2');
+});
+
+test('item pair: dialog kamera memakai tabel dua field dan Simpan memasukkan unit lengkap lewat satu onScan', async () => {
+  renderPage();
+  await pickLink(screen, 'Item', 'Router Pair');
+  await expectLinkValue(screen, 'Lokasi', 'Jakarta (JKT)');
+  expect(captured.props?.pair).toMatchObject({ mode: 'pairwise', itemLabel: 'Router Pair' });
+  // Item bukan pair tidak membawa konfigurasi pair.
+  await pickLink(screen, 'Item', 'Cisco C9200');
+  expect(captured.props?.pair).toBeUndefined();
+  await pickLink(screen, 'Item', 'Router Pair');
+
+  let feedback: unknown;
+  act(() => {
+    feedback = captured.props?.onScan('A1\tA2\nB1\tB2');
+  });
+  expect(feedback).toBe('added');
+  expect(await screen.findByLabelText('SN 1 baris 1')).toHaveValue('A1');
+  expect(screen.getByLabelText('SN 2 baris 1')).toHaveValue('A2');
+  expect(screen.getByLabelText('SN 1 baris 2')).toHaveValue('B1');
+  expect(screen.getByLabelText('SN 2 baris 2')).toHaveValue('B2');
+  expect(captured.props?.isKnown?.('A2')).toBe(true);
 });

@@ -8,6 +8,7 @@ import {
   type InjectLineIssue,
   prepareInjectScript,
 } from '../../shared/countrylock-inject-lines';
+import type { MarkerState } from './router/types';
 import { renderScript, secretForms } from './script-template';
 
 export interface ConnectTarget {
@@ -106,6 +107,17 @@ export function planInject(input: {
     ...new Set([...secretForms(target.password), ...secretForms(router.password)]),
   ].sort((a, b) => b.length - a.length);
   return { connect, script, commands: prepared.commands, secrets };
+}
+
+/**
+ * Gerbang inject (langkah 4, spek §5.3): router yang belum diketahui sinkron dengan konfigurasi bundel aktif
+ * (`'out-of-sync'`), belum pernah ditandai sama sekali (`'none'`, router baru), atau penanda `qc-state`-nya
+ * tak terbaca (`'unreadable'`) MEMBLOKIR inject -- `'in-sync'` TIDAK. `'extra-unknown'` (kelak, bila konsep
+ * itu pernah ditambahkan ke `MarkerState`) otomatis TIDAK memblokir lewat default `false` di akhir, tanpa
+ * logika tambahan apa pun di sini (G4/A2).
+ */
+export function blocksInjectForSync(marker: MarkerState): boolean {
+  return marker === 'out-of-sync' || marker === 'none' || marker === 'unreadable';
 }
 
 export type PingKind = 'success' | 'unreachable' | 'timeout' | 'error';

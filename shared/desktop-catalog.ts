@@ -47,6 +47,11 @@ export interface CatalogItemDto {
    */
   firmware?: string;
   /**
+   * Jumlah nomor serial per unit (2 = tipe berpasangan). Opsional: server lama tidak mengirimnya; pembaca memperlakukan
+   * tak ada sebagai 1.
+   */
+  serialCount?: 1 | 2;
+  /**
    * Id Merk item (`brands.id`; kunci profil pengaturan Country Lock di desktop). Opsional: server lama tidak mengirimnya
    * dan pembaca lama mengabaikannya.
    */
@@ -167,6 +172,7 @@ function validItem(entry: unknown): boolean {
     (entry.firmware === undefined ||
       (isString(entry.firmware) && entry.firmware.length <= FIRMWARE_CODE_MAX)) &&
     (entry.parallelInject === undefined || typeof entry.parallelInject === 'boolean') &&
+    (entry.serialCount === undefined || entry.serialCount === 1 || entry.serialCount === 2) &&
     (entry.brandId === undefined ||
       (isString(entry.brandId) && entry.brandId !== '' && entry.brandId.length <= BRAND_ID_MAX)) &&
     isArrayOf(entry.businessUnits, CATALOG_LIMITS.targets, validRef) &&

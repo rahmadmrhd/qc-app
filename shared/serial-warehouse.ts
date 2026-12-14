@@ -68,6 +68,24 @@ export function clipboardText(serials: readonly string[]): string {
   return serials.join('\n');
 }
 
+/** Sel berawalan rumus (`=`, `+`, `-`, `@`) diberi apostrof agar tidak dijalankan sebagai rumus di spreadsheet. */
+export const spreadsheetSafe = (cell: string): string =>
+  /^[=+\-@]/.test(cell) ? `'${cell}` : cell;
+
+/**
+ * Teks clipboard per UNIT: satu unit satu baris; unit berpasangan = `SN1<TAB>SN2` (dua kolom saat ditempel ke Excel).
+ * Apostrof pada sel berawalan rumus berlaku untuk KEDUA nomor.
+ */
+export function clipboardRows(units: readonly { serial: string; serial2?: string }[]): string {
+  return units
+    .map((unit) =>
+      unit.serial2 !== undefined && unit.serial2 !== ''
+        ? `${spreadsheetSafe(unit.serial)}\t${spreadsheetSafe(unit.serial2)}`
+        : spreadsheetSafe(unit.serial),
+    )
+    .join('\n');
+}
+
 /** Pesan kejadian serial yang dibuat dari Keluar Gudang mode ready. */
 export const WAREHOUSE_READY_NOTE = 'Dicatat Gudang · Ready';
 
@@ -179,6 +197,6 @@ export function pickByOrder(
 /** Teks clipboard Stok Ready: `Kardus<TAB>Serial` per baris (`\n`, tanpa CRLF). */
 export function readyStockClipboard(rows: readonly { box: number; serial: string }[]): string {
   // Serial berawalan rumus (`=`, `+`, `-`, `@`) diberi apostrof agar tidak dijalankan sebagai rumus di spreadsheet.
-  const safe = (serial: string): string => (/^[=+\-@]/.test(serial) ? `'${serial}` : serial);
+  const safe = spreadsheetSafe;
   return ['Kardus\tSerial', ...rows.map((r) => `${r.box}\t${safe(r.serial)}`)].join('\n');
 }

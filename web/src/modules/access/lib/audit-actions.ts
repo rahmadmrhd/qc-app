@@ -171,6 +171,7 @@ const AUDIT_FIELD_LABELS: Record<string, string> = {
   fileId: 'Gambar',
   minQty: 'Minimum stok',
   defaultMinQty: 'Minimum stok bawaan',
+  itemFilter: 'Batasan tipe',
   openingStock: 'Total stok awal',
   openingStocks: 'Stok awal per lokasi',
   // Entri audit lama (sebelum 2026-11-26) mencatat id lokasi mentah.

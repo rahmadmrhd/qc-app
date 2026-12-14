@@ -1,6 +1,10 @@
 import { expect, test } from 'vitest';
 import { auditActionLabel, auditFieldLabel } from './audit-actions';
 
+test('label field batasan tipe jenis stiker', () => {
+  expect(auditFieldLabel('itemFilter')).toBe('Batasan tipe');
+});
+
 test('label aksi item dalam bahasa Indonesia', () => {
   expect(auditActionLabel('item.create')).toBe('Item dibuat');
   expect(auditActionLabel('item.update')).toBe('Item diubah');

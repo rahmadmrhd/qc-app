@@ -137,6 +137,7 @@ afterEach(() => {
 function setup(
   options: {
     initialSerial?: string;
+    initialSerial2?: string;
     isKnown?: (serial: string) => boolean;
     info?: StrictInfo;
     capacity?: () => number;
@@ -164,6 +165,7 @@ function setup(
               open
               onOpenChange={handleOpenChange}
               initialSerial={options.initialSerial}
+              initialSerial2={options.initialSerial2}
               info={options.info ?? INFO}
               isKnown={options.isKnown ?? (() => false)}
               onConfirm={onConfirm}
@@ -512,4 +514,92 @@ test('F7: seret-lepas ke area foto membuka dialog berisi berkas itu', async () =
     },
   });
   expect(await screen.findByRole('button', { name: 'Tambahkan (1)' })).toBeInTheDocument();
+});
+
+// ---- Item pair (dua serial per unit): dua langkah "Pasangan serial" lalu "Foto bukti" ----
+
+const PAIR_INFO: StrictInfo = { ...INFO, serialCount: 2 };
+
+test('pair langkah 1: kamera tetap menyala sampai SN 1 dan SN 2 terisi, baru pindah ke langkah 2', async () => {
+  const ctx = setup({ info: PAIR_INFO });
+  await screen.findByLabelText('Pratinjau kamera');
+  expect(screen.getByTestId('strict-steps')).toHaveTextContent('1. Pasangan serial');
+  expect(screen.getByText(/Scan SN 1 untuk pasangan ini/)).toBeInTheDocument();
+  ctx.state.current = ['AAA1'];
+  await waitFor(() => expect(screen.getByTestId('pair-slot-1')).toHaveTextContent('AAA1'));
+  // Masih langkah 1: kamera belum dilepas dan belum ada field serial.
+  expect(screen.getByText(/Scan SN 2 untuk pasangan ini/)).toBeInTheDocument();
+  expect(ctx.track.stop).not.toHaveBeenCalled();
+  expect(screen.queryByRole('textbox', { name: 'SN 1' })).not.toBeInTheDocument();
+  ctx.state.current = ['AAA2'];
+  await waitFor(() => expect(screen.getByRole('textbox', { name: 'SN 2' })).toHaveValue('AAA2'));
+  expect(screen.getByRole('textbox', { name: 'SN 1' })).toHaveValue('AAA1');
+  expect(ctx.track.stop).toHaveBeenCalled();
+  expect(screen.getByRole('region', { name: 'Informasi item' })).toHaveTextContent(
+    'Wajib foto minimal 2 per pasangan serial',
+  );
+});
+
+test('pair langkah 1: serial yang sama dengan SN 1 atau yang sudah dipakai ditolak dan SN 2 tetap menunggu', async () => {
+  const ctx = setup({ info: PAIR_INFO, isKnown: (serial) => serial === 'OLD9' });
+  await screen.findByLabelText('Pratinjau kamera');
+  ctx.state.current = ['AAA1'];
+  await waitFor(() => expect(screen.getByTestId('pair-slot-1')).toHaveTextContent('AAA1'));
+  ctx.state.current = [];
+  // Beri waktu agar kamera melihat bingkai kosong (seri berakhir), lalu lewati jendela bacaan ulang supaya
+  // penolakan berasal dari aturan pasangan, bukan penjaga bacaan ganda.
+  await new Promise((resolve) => setTimeout(resolve, 600));
+  ctx.advance(3_001);
+  ctx.state.current = ['AAA1'];
+  await waitFor(() => expect(screen.getByText(/sama dengan SN 1/)).toBeInTheDocument());
+  ctx.state.current = ['OLD9'];
+  await waitFor(() => expect(screen.getByText(/sudah ada di draft/)).toBeInTheDocument());
+  expect(screen.queryByRole('textbox', { name: 'SN 2' })).not.toBeInTheDocument();
+  expect(screen.getByTestId('pair-slot-1')).toHaveTextContent('AAA1');
+});
+
+test('pair langkah 2: SN 2 kosong, sama dengan SN 1, atau sudah dipakai menahan Simpan; cap memuat kedua serial', async () => {
+  setup({
+    info: PAIR_INFO,
+    initialSerial: 'aaa1',
+    isKnown: (serial) => serial === 'DUP9',
+  });
+  await screen.findByRole('textbox', { name: 'SN 1' });
+  await addPhotos(2);
+  expect(save()).toBeDisabled();
+  expect(screen.getByRole('status')).toHaveTextContent('Isi SN 2 dulu.');
+  const second = () => screen.getByRole('textbox', { name: 'SN 2' });
+  fireEvent.change(second(), { target: { value: 'aaa1' } });
+  expect(screen.getByRole('status')).toHaveTextContent('SN 2 tidak boleh sama dengan SN 1.');
+  fireEvent.change(second(), { target: { value: 'DUP9' } });
+  expect(screen.getByRole('status')).toHaveTextContent('SN 2 sudah ada di draft.');
+  expect(save()).toBeDisabled();
+  fireEvent.change(second(), { target: { value: 'bbb2' } });
+  expect(save()).toBeEnabled();
+});
+
+test('pair Simpan: onConfirm membawa serial dan serial2 ternormalisasi beserta foto (minimum per pasangan)', async () => {
+  const ctx = setup({ info: PAIR_INFO, initialSerial: 'aaa1', initialSerial2: 'aaa2' });
+  await screen.findByRole('textbox', { name: 'SN 1' });
+  expect(screen.getByRole('textbox', { name: 'SN 2' })).toHaveValue('aaa2');
+  await addPhotos(1);
+  expect(save()).toBeDisabled();
+  expect(screen.getByRole('status')).toHaveTextContent('Butuh 1 foto lagi');
+  await addPhotos(1);
+  expect(save()).toBeEnabled();
+  await userEvent.click(save());
+  const result = ctx.onConfirm.mock.calls[0]?.[0] as StrictScanResult;
+  expect(result.serial).toBe('AAA1');
+  expect(result.serial2).toBe('AAA2');
+  expect(result.photos.map((photo) => photo.id)).toEqual(['p1', 'p2']);
+});
+
+test('item bukan pair tidak menampilkan penanda langkah, SN 2, atau serial2 pada hasil', async () => {
+  const ctx = setup({ initialSerial: 'ABC123' });
+  await screen.findByRole('textbox', { name: 'Serial Number' });
+  expect(screen.queryByTestId('strict-steps')).not.toBeInTheDocument();
+  expect(screen.queryByRole('textbox', { name: 'SN 2' })).not.toBeInTheDocument();
+  await addPhotos(2);
+  await userEvent.click(save());
+  expect(ctx.onConfirm.mock.calls[0]?.[0]).not.toHaveProperty('serial2');
 });

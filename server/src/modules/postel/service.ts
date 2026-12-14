@@ -35,7 +35,7 @@ import type {
   PostelSummaryDto,
   SavePostelInput,
 } from '@shared/contract';
-import { normalizeKey } from '@shared/items';
+import { normalizeKey, normalizeModelKey } from '@shared/items';
 import { hasLevel } from '@shared/permissions';
 import {
   comparePostels,
@@ -258,7 +258,7 @@ function distinctModels(items: readonly PostelItem[]): string[] {
   const models: string[] = [];
   for (const item of items) {
     const model = item.model.trim();
-    const key = normalizeKey(model);
+    const key = normalizeModelKey(model);
     if (key === '' || seen.has(key)) continue;
     seen.add(key);
     models.push(model);

@@ -1,5 +1,5 @@
 import type { WarehouseDispatchDto, WarehouseDispatchSerialDto } from '@shared/contract';
-import { clipboardText, readyStockClipboard } from '@shared/serial-warehouse';
+import { clipboardRows, readyStockClipboard } from '@shared/serial-warehouse';
 import { useInfiniteQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { ChevronDown, ChevronRight } from 'lucide-react';
@@ -32,7 +32,12 @@ const SERIAL_COLUMNS: DataColumn<WarehouseDispatchSerialDto>[] = [
     id: 'serial',
     header: 'Serial Number',
     mobile: 'title',
-    cell: (row) => <span className="font-mono">{row.serial}</span>,
+    cell: (row) => (
+      <span className="font-mono">
+        {row.serial}
+        {row.serial2 ? <span className="block">{row.serial2}</span> : null}
+      </span>
+    ),
   },
   {
     id: 'flags',
@@ -49,7 +54,8 @@ export function selectedSerialsText(rows: readonly WarehouseDispatchSerialDto[])
       rows.map((row) => ({ box: row.boxNumber ?? 0, serial: row.serial })),
     );
   }
-  return clipboardText(rows.map((row) => row.serial));
+  // Satu unit satu baris; unit berpasangan = dua kolom bertab.
+  return clipboardRows(rows.map((row) => ({ serial: row.serial, serial2: row.serial2 ?? '' })));
 }
 
 /** Tabel Serial Number satu pengeluaran (berkursor `seq`); dimuat hanya setelah dibuka. Baris dapat dipilih lalu disalin. */

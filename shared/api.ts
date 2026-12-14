@@ -266,6 +266,8 @@ export const API_ROUTES: { [M in ApiId]: ApiRouteDef } = {
   'stickerTypes.removeBatch': { verb: 'POST', path: '/sticker-types/batch/delete' },
   'stickerTypes.restoreBatch': { verb: 'POST', path: '/sticker-types/batch/restore' },
   'stickerTypes.restore': { verb: 'POST', path: '/sticker-types/{id}/restore', etag: 'updatedAt' },
+  // Pratinjau tipe terdampak sebuah filter yang belum disimpan (membaca saja, tetapi badan JSON, jadi POST).
+  'stickerTypes.affectedItems': { verb: 'POST', path: '/sticker-types/affected-items' },
   'stickers.list': { verb: 'GET', path: '/stickers', query: { status: 'string' } },
   'stickers.get': { verb: 'GET', path: '/stickers/{id}', etag: 'updatedAt' },
   'stickers.save': {

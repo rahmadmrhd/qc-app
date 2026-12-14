@@ -4,6 +4,7 @@ import {
   isApplyStickersClientId,
   isIsoDate,
   listSerialsTooLong,
+  nextPairSlot,
   normalizeSerial,
   proofMinimumOf,
   publicActorName,
@@ -13,12 +14,15 @@ import {
   SERIAL_EVENT_TYPES,
   SERIAL_HISTORY_GROUPS,
   SERIAL_LIMITS,
+  SERIAL_PER_UNIT_MAX,
   SERIAL_STATUS_LABELS,
   SERIAL_STATUSES,
   SERVICE_DIAGNOSIS_STAGES,
   serialCaseNumber,
   serialProblem,
+  serialsOf,
   splitSerialInput,
+  splitSerialPairInput,
 } from './serials';
 
 describe('normalizeSerial', () => {
@@ -279,5 +283,131 @@ describe('recheckBuCandidates', () => {
         writableBuIds: ['C', 'B', 'C'],
       }),
     ).toEqual(['C', 'B']);
+  });
+});
+
+describe('splitSerialPairInput', () => {
+  test('dua baris Excel dua sel menjadi dua unit lengkap eksplisit berurutan', () => {
+    const result = splitSerialPairInput(
+      'V25102109790\tV25102109791\r\nV25102109792\tV25102109793',
+      2,
+    );
+    expect(result.units).toEqual([
+      { serial: 'V25102109790', serial2: 'V25102109791', explicit: true },
+      { serial: 'V25102109792', serial2: 'V25102109793', explicit: true },
+    ]);
+    expect(result.rejected).toEqual([]);
+    expect(result.warnings).toEqual([]);
+  });
+
+  test('tiga sel ditolak utuh sebagai too_many_cells', () => {
+    const result = splitSerialPairInput('A\tB\tC', 2);
+    expect(result.units).toEqual([]);
+    expect(result.rejected).toEqual([{ line: 'A\tB\tC', reason: 'too_many_cells' }]);
+  });
+
+  test('dua sel sama (juga beda format MAC) ditolak same_serial', () => {
+    expect(splitSerialPairInput('A\tA', 2).rejected[0]?.reason).toBe('same_serial');
+    const mac = splitSerialPairInput('AA:BB:CC:DD:EE:FF\tAABBCCDDEEFF', 2);
+    expect(mac.units).toEqual([]);
+    expect(mac.rejected[0]?.reason).toBe('same_serial');
+  });
+
+  test('satu sel (dengan atau tanpa tab di ujung) = satu unit tidak eksplisit', () => {
+    expect(splitSerialPairInput('A\t', 2).units).toEqual([{ serial: 'A', explicit: false }]);
+    expect(splitSerialPairInput('A', 2).units).toEqual([{ serial: 'A', explicit: false }]);
+  });
+
+  test('tab ujung, baris kosong, dan CRLF diabaikan; baris sah tetap masuk', () => {
+    const result = splitSerialPairInput('A\tB\t\r\n\r\n   \r\nC\tD\r\n', 2);
+    expect(result.units).toEqual([
+      { serial: 'A', serial2: 'B', explicit: true },
+      { serial: 'C', serial2: 'D', explicit: true },
+    ]);
+    expect(result.rejected).toEqual([]);
+  });
+
+  test('sel kosong di tengah = invalid, baris lain tetap masuk', () => {
+    const result = splitSerialPairInput('A\t\tB\nC\tD', 2);
+    expect(result.rejected).toEqual([{ line: 'A\t\tB', reason: 'invalid' }]);
+    expect(result.units).toEqual([{ serial: 'C', serial2: 'D', explicit: true }]);
+  });
+
+  test('sel bertanda kutip dibuka; karakter kontrol = invalid', () => {
+    expect(splitSerialPairInput('"A1"\t"B1"', 2).units).toEqual([
+      { serial: 'A1', serial2: 'B1', explicit: true },
+    ]);
+    expect(splitSerialPairInput('A\u0001\tB', 2).rejected[0]?.reason).toBe('invalid');
+  });
+
+  test('serialCount 1 dengan dua sel menjadi dua unit tidak eksplisit plus peringatan', () => {
+    const result = splitSerialPairInput('A\tB', 1);
+    expect(result.units).toEqual([
+      { serial: 'A', explicit: false },
+      { serial: 'B', explicit: false },
+    ]);
+    expect(result.warnings).toEqual(['two_columns_not_pair']);
+  });
+
+  test('duplikat antar baris dihitung dan seluruh pasangan dibuang', () => {
+    const result = splitSerialPairInput('A\tB\nC\tA\nD\tE\nB', 2);
+    expect(result.units).toEqual([
+      { serial: 'A', serial2: 'B', explicit: true },
+      { serial: 'D', serial2: 'E', explicit: true },
+    ]);
+    expect(result.duplicates).toBe(2);
+  });
+
+  test('max memotong dan menandai truncated', () => {
+    const result = splitSerialPairInput('A\tB\nC\tD\nE\tF', 2, 2);
+    expect(result.units.length).toBe(2);
+    expect(result.truncated).toBe(true);
+  });
+});
+
+describe('serialsOf dan SERIAL_PER_UNIT_MAX', () => {
+  test('nomor tak kosong urut slot', () => {
+    expect(SERIAL_PER_UNIT_MAX).toBe(2);
+    expect(serialsOf({ serial: 'A', serial2: 'B' })).toEqual(['A', 'B']);
+    expect(serialsOf({ serial: 'A', serial2: '' })).toEqual(['A']);
+    expect(serialsOf({ serial: 'A', serial2: null })).toEqual(['A']);
+    expect(serialsOf({ serial: 'A' })).toEqual(['A']);
+  });
+});
+
+describe('nextPairSlot', () => {
+  test('pairwise mengisi baris demi baris', () => {
+    expect(nextPairSlot([], 'pairwise', 1)).toBeNull();
+    expect(nextPairSlot([{ serial: '' }], 'pairwise', 1)).toEqual({ row: 0, slot: 1 });
+    expect(nextPairSlot([{ serial: 'A' }], 'pairwise', 1)).toEqual({ row: 0, slot: 2 });
+    expect(nextPairSlot([{ serial: 'A', serial2: 'B' }, { serial: '' }], 'pairwise', 1)).toEqual({
+      row: 1,
+      slot: 1,
+    });
+    expect(nextPairSlot([{ serial: 'A', serial2: 'B' }], 'pairwise', 1)).toBeNull();
+  });
+
+  test('columns fase 1 hanya slot 1, fase 2 slot 2 dari baris pertama', () => {
+    const rows = [{ serial: 'A' }, { serial: 'B' }, { serial: '' }];
+    expect(nextPairSlot(rows, 'columns', 1)).toEqual({ row: 2, slot: 1 });
+    expect(nextPairSlot([{ serial: 'A' }, { serial: 'B' }], 'columns', 1)).toBeNull();
+    expect(nextPairSlot([{ serial: 'A' }, { serial: 'B' }], 'columns', 2)).toEqual({
+      row: 0,
+      slot: 2,
+    });
+    expect(nextPairSlot([{ serial: 'A', serial2: 'C' }, { serial: 'B' }], 'columns', 2)).toEqual({
+      row: 1,
+      slot: 2,
+    });
+    expect(
+      nextPairSlot(
+        [
+          { serial: 'A', serial2: 'C' },
+          { serial: 'B', serial2: 'D' },
+        ],
+        'columns',
+        2,
+      ),
+    ).toBeNull();
   });
 });

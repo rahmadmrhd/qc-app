@@ -32,6 +32,9 @@ describe('useRouter', () => {
     expect(bridge.routerCalls.status).toBe(1);
     expect(bridge.routerCalls.check).toBe(1);
     expect(result.current.supported).toBe(true);
+    // S-1/I-2 (re-review putaran 2): pemasangan halaman TIDAK menyertakan niat manual -- proses utama
+    // (`ipc.ts`) membedakan ini dari tombol "Periksa lagi" untuk memutuskan apakah backoff dilewati.
+    expect(bridge.routerCheckManual).toEqual([false]);
   });
 
   test('pembaruan dari onChange (emitRouter) mengganti status', async () => {
@@ -56,6 +59,10 @@ describe('useRouter', () => {
     unmount();
     window.dispatchEvent(new Event('focus'));
     expect(bridge.routerCalls.check).toBe(before + 1);
+    // S-1/I-2 (re-review putaran 2): fokus jendela TIDAK menyertakan niat manual -- SEBELUMNYA (bug yang
+    // diperbaiki putaran ini) kanal ini melewati backoff untuk SETIAP panggilan, jadi operator yang
+    // berpindah-pindah jendela memicu percobaan rotasi baru tiap kali.
+    expect(bridge.routerCheckManual.every((manual) => manual === false)).toBe(true);
   });
 
   test('pengumuman onChange lebih baru tidak ditimpa hasil status() awal yang lambat', async () => {
@@ -73,7 +80,7 @@ describe('useRouter', () => {
     expect(result.current.status?.busy).toBe(true);
   });
 
-  test('check() manual memakai hasil jembatan', async () => {
+  test('check() manual memakai hasil jembatan dan menyertakan niat manual (S-1/I-2, re-review putaran 2)', async () => {
     const bridge = createFakeBridge();
     const { result } = renderHook(() => useRouter(bridge));
     await waitFor(() => expect(result.current.status).not.toBeNull());
@@ -82,5 +89,8 @@ describe('useRouter', () => {
       await result.current.check();
     });
     expect(bridge.routerCalls.check).toBe(before + 1);
+    // `check()` yang dikembalikan hook ini adalah SATU-SATUNYA jalur yang dipakai tombol "Periksa lagi"
+    // (`router-card.tsx`) -- harus menyertakan `manual: true` supaya proses utama melewati backoff.
+    expect(bridge.routerCheckManual.at(-1)).toBe(true);
   });
 });

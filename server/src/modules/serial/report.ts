@@ -3,7 +3,6 @@ import type { Env } from '@server/core/env';
 import { nowIso, nowOf } from '@server/core/env';
 import { appError } from '@server/core/errors';
 import { newId } from '@server/core/id';
-import { liveWhere } from '@server/core/soft-delete';
 import type { UserContext } from '@server/modules/access/context';
 import { mapDuplicateError } from '@server/modules/access/repo';
 import { planAttachFiles } from '@server/modules/files/service';
@@ -21,6 +20,7 @@ import {
   normalizeSerial,
   SERIAL_STATUS_LABELS,
   serialProblem,
+  serialsOf,
 } from '@shared/serials';
 import { writableBuIds } from './access';
 import { insertCaseStmt, reserveCaseNumber, runWithCaseNumber } from './case-repo';
@@ -28,13 +28,16 @@ import {
   activeItemWritableForBu,
   activeLocationName,
   insertEventStmt,
-  insertSerialStmt,
-  loadSerialRowBySerial,
+  insertSerialStmts,
+  loadSerialRowByNumber,
 } from './repo';
 import {
   ITEM_MESSAGE,
   LOCATION_MESSAGE,
   loadSerialDtoAfterWrite,
+  PAIR_NOT_ALLOWED_MESSAGE,
+  PAIR_REQUIRED_MESSAGE,
+  serialCountOfItem,
   toSummary,
   validationError,
 } from './service';
@@ -58,7 +61,7 @@ export async function lookupSerials(
   if (buIds.length === 0 || serialProblem(serial) !== null) return { matches: [], elsewhere: null };
   // Serial Number unik se-sistem: cari global lalu nilai hak tulis pada BU SAAT INI. Di luar hak tulis, hanya kode BU
   // saat ini yang terungkap (`elsewhere`), tanpa data lain.
-  const found = await loadSerialRowBySerial(env.DB, serial);
+  const found = await loadSerialRowByNumber(env.DB, serial);
   if (!found) return { matches: [], elsewhere: null };
   if (!buIds.includes(found.bu_id.trim())) {
     return { matches: [], elsewhere: { buCode: found.bu_code.trim() } };
@@ -102,6 +105,13 @@ export async function reportNewSerial(
   if (!(await activeItemWritableForBu(env.DB, input.itemId, input.buId, user))) {
     throw validationError('itemId', ITEM_MESSAGE);
   }
+  const serialCount = await serialCountOfItem(env.DB, input.itemId);
+  if (serialCount === 2 && input.serial2 === undefined) {
+    throw validationError('serial2', PAIR_REQUIRED_MESSAGE);
+  }
+  if (serialCount === 1 && input.serial2 !== undefined) {
+    throw validationError('serial2', PAIR_NOT_ALLOWED_MESSAGE);
+  }
   const locationName = await activeLocationName(env.DB, input.locationId);
   if (locationName === null) throw validationError('locationId', LOCATION_MESSAGE);
 
@@ -119,12 +129,14 @@ export async function reportNewSerial(
 
   let writtenAt = '';
   const attempt = async (): Promise<void> => {
-    const exists = await env.DB.prepare(
-      `SELECT 1 AS present FROM serials WHERE ${liveWhere()} AND serial = ?`,
-    )
-      .bind(input.serial)
-      .first<{ present: number }>();
-    if (exists) throw appError('CONFLICT', DUPLICATE_MESSAGE, { serial: DUPLICATE_MESSAGE });
+    for (const number of serialsOf(input)) {
+      const exists = await env.DB.prepare(
+        "SELECT 1 AS present FROM serial_numbers WHERE serial = ? AND deleted_at = ''",
+      )
+        .bind(number)
+        .first<{ present: number }>();
+      if (exists) throw appError('CONFLICT', DUPLICATE_MESSAGE, { serial: DUPLICATE_MESSAGE });
+    }
     const reservation = await reserveCaseNumber(env, buCode, period);
     const now = nowIso(env);
     const actor = {
@@ -143,11 +155,12 @@ export async function reportNewSerial(
     const statements: DbStatement[] = [
       // Penghitung nomor LP paling depan: rebutan muncul sebagai kegagalan penjaganya dan diulang.
       ...reservation.statements,
-      insertSerialStmt(env.DB, {
+      ...insertSerialStmts(env.DB, {
         id: serialId,
         clientId: `lapor-${serialId}`,
         buId: input.buId,
         serial: input.serial,
+        ...(input.serial2 === undefined ? {} : { serial2: input.serial2 }),
         itemId: input.itemId,
         testDate: input.occurredOn,
         sample: false,
@@ -214,6 +227,7 @@ export async function reportNewSerial(
       throw mapDuplicateError(error, {
         serials_bu_serial: { message: DUPLICATE_MESSAGE, field: 'serial' },
         serials_serial: { message: DUPLICATE_MESSAGE, field: 'serial' },
+        serial_numbers: { message: DUPLICATE_MESSAGE, field: 'serial' },
         serials_client_id: { message: DUPLICATE_MESSAGE, field: 'serial' },
       });
     }

@@ -39,7 +39,18 @@ function useLockWithDraft(bridge: QcBridge) {
 // NavControls (saklar mode, menu Layout, palet perintah) dititipkan ke navbar lewat `HeaderSlot` (portal): tanpa
 // `HeaderSlotTarget` yang terpasang, `HeaderSlot` tidak merender apa pun (lihat `app/shell/header-slot.tsx`). Setiap
 // render halaman di tes ini wajib lewat `renderPage`, bukan `render(<CountryLockPage .../>)` langsung.
-function renderPage(bridge: QcBridge) {
+//
+// Gerbang inject G4 (Task 4, langkah 4): `createFakeRouterStatus()` BAWAAN punya `marker: 'none'` (router baru,
+// belum pernah ditandai -- disengaja oleh tes `router-card.test.tsx` yang menguji label itu), yang kini MEMBLOKIR
+// Inject lewat G4. Mayoritas tes di berkas ini mendahului fitur G4 dan tidak menguji perilaku router sama sekali,
+// jadi di sini (bukan di `fake-bridge.ts`, yang dipakai bersama) marker `'none'` yang MASIH bawaan (belum diubah
+// pemanggil lewat `bridge.emitRouter` SEBELUM `renderPage`, mis. `verdict: 'no-bundle'` di baris 1548) dinaikkan
+// jadi `'in-sync'`: router sudah dianggap sinkron, tidak memblokir apa pun. Tes yang MEMANG menguji G4 (describe
+// baru di bawah) memanggil `bridge.emitRouter` SENDIRI SETELAH `renderPage` untuk mengubahnya ke `'out-of-sync'`.
+function renderPage(bridge: ReturnType<typeof createFakeBridge>) {
+  if (bridge.routerState.router !== null && bridge.routerState.router.marker === 'none') {
+    bridge.emitRouter({ router: { ...bridge.routerState.router, marker: 'in-sync' } });
+  }
   return render(
     <HeaderSlotProvider>
       <HeaderSlotTarget />
@@ -770,6 +781,75 @@ describe('ruang kerja gaya editor (Task 9): struktur dasar', () => {
     } finally {
       addSpy.mockRestore();
     }
+  });
+});
+
+describe('gerbang inject router (G4, langkah 4, Task 4)', () => {
+  test('router out-of-sync: tombol Inject (Tunggal) dinonaktifkan dengan teks blokir G4, dan "Buka sinkron router" membuka RouterSyncDialog', async () => {
+    const { bridge } = setup();
+    await selectBrandAndFirmware();
+    await waitFor(() => expect(injectButton()).toBeEnabled());
+
+    act(() => {
+      const current = bridge.routerState.router;
+      if (current) bridge.emitRouter({ router: { ...current, marker: 'out-of-sync' } });
+    });
+
+    await waitFor(() => expect(injectButton()).toBeDisabled());
+    expect(screen.getByText('Router belum sinkron dengan konfigurasi terbaru')).toBeInTheDocument();
+
+    const openSync = screen.getByRole('button', { name: 'Buka sinkron router' });
+    await userEvent.click(openSync);
+    expect(await screen.findByText(/Terapkan konfigurasi router/)).toBeInTheDocument();
+  });
+
+  test('router in-sync: tombol "Buka sinkron router" tidak tampil, Inject tidak diblokir karenanya', async () => {
+    const { bridge } = setup();
+    await selectBrandAndFirmware();
+    await waitFor(() => expect(injectButton()).toBeEnabled());
+
+    act(() => {
+      const current = bridge.routerState.router;
+      if (current) bridge.emitRouter({ router: { ...current, marker: 'in-sync' } });
+    });
+
+    expect(injectButton()).toBeEnabled();
+    expect(screen.queryByRole('button', { name: 'Buka sinkron router' })).toBeNull();
+  });
+
+  test('mode Multi, router out-of-sync, draft kosong (tanpa blokir draft): pesan G4 didorong lewat setBlocked (mesin Multi, bukan hanya tampilan non-berjalan) DAN tampil di bar status, sama dengan mode Tunggal', async () => {
+    const { bridge } = setup();
+    await screen.findByRole('combobox', { name: 'Merk' });
+
+    act(() => {
+      const current = bridge.routerState.router;
+      if (current) bridge.emitRouter({ router: { ...current, marker: 'out-of-sync' } });
+    });
+
+    await userEvent.click(screen.getByRole('button', { name: 'Multi' }));
+    await screen.findByText('Konfigurasi batch');
+
+    // Bukti UTAMA: pesan G4 sungguh didorong ke mesin Multi lewat `setBlocked` (`useMulti`'s `extraBlocker`),
+    // bukan hanya kebetulan tampil lewat jalur tampilan `MultiPanel` saat belum berjalan (`heldReason = running
+    // ? snapshot.blockedReason : injectBlocker` -- yang terakhir itu nilai MODE TUNGGAL dari `useCountryLock`,
+    // BUKAN bukti wiring `useMulti`). Pola sama dengan `use-multi.test.tsx`.
+    // Minor #10 (perbaikan final putaran whole-branch, review akhir): filter `bridge.multiCalls` DI DALAM
+    // predikat `waitFor` (bukan snapshot dibekukan SEBELUM `waitFor`, seperti `callsOf()` di `use-multi.test.tsx`)
+    // -- snapshot beku tak pernah melihat panggilan `setBlocked` yang baru masuk setelah dibekukan, sehingga
+    // `waitFor` dapat gagal palsu bila `setBlocked` belum terpanggil tepat pada saat `.filter()` di atas dibaca.
+    await waitFor(() =>
+      expect(bridge.multiCalls.filter((call) => call.name === 'setBlocked').at(-1)?.args[0]).toBe(
+        'Router belum sinkron dengan konfigurasi terbaru',
+      ),
+    );
+
+    // Bukti SEKUNDER: pesan yang sama tampil di bar status Multi (tampilan pengguna), identik tekstual dengan
+    // mode Tunggal (G4 dari `routerSyncBlockerOf` yang SAMA).
+    await waitFor(() =>
+      expect(screen.getByText(/Inject ditahan:/)).toHaveTextContent(
+        'Inject ditahan: Router belum sinkron dengan konfigurasi terbaru',
+      ),
+    );
   });
 });
 
@@ -1545,7 +1625,13 @@ describe('Country Lock dikunci selama jaringan komputer belum sesuai', () => {
       expected: null,
       verdict: { ...bridge.networkState.verdict, kind: 'no-bundle' },
     });
-    bridge.emitRouter({ verdict: { kind: 'no-bundle', message: 'Belum ada bundel aktif' } });
+    // `router: null` mencocokkan invarian produksi (`service.ts`: verdict `no-bundle` SELALU berpasangan dengan
+    // `router: null`, lihat `service.test.ts` 'tanpa bundel = no-bundle') -- bukan cuma mengandalkan `marker`
+    // bawaan fixture `'none'` yang dinaikkan `renderPage` jadi `'in-sync'` (gerbang G4, Task 4, langkah 4).
+    bridge.emitRouter({
+      verdict: { kind: 'no-bundle', message: 'Belum ada bundel aktif' },
+      router: null,
+    });
     await readyToInject(bridge);
     expect(screen.queryByRole('button', { name: 'Periksa lagi' })).toBeNull();
     await waitFor(() => expect(injectButton()).toBeEnabled());

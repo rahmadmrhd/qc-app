@@ -159,6 +159,11 @@ export function ItemDetailView({
               value: item.proofRequired ? `Ya (min ${item.proofMin})` : 'Tidak',
             },
             { label: 'Pcs per kardus', value: String(item.boxSize), hidden: item.boxSize <= 0 },
+            {
+              label: 'Serial per unit',
+              value: '2 serial (pasangan)',
+              hidden: (item.serialCount ?? 1) !== 2,
+            },
           ]}
         />
       </ViewSection>

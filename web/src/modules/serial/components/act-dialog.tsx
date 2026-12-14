@@ -43,6 +43,7 @@ import { useMe } from '@/modules/auth/use-me';
 import { isStaleSaveError, STALE_SAVE_MESSAGE } from '@/modules/sticker/lib/stale';
 import { serialKeys } from '../keys';
 import { isProofRejection } from '../lib/draft';
+import { serialLabel } from '../lib/labels';
 import { todayWib } from '../lib/locations';
 import type { ProofPhotoRef } from '../lib/proof-source';
 import type { StampPreviewInput } from '../lib/stamp-preview';
@@ -313,19 +314,20 @@ export function ActDialog({ serial, kind, onClose }: ActDialogProps) {
   // Pratinjau cap di kamera foto (Cek ulang): lokasi = tempat cek ulang dilakukan (tujuan pengiriman bila unit masih
   // dalam perjalanan, selain itu lokasi serial), sama dengan yang dipakai cap resmi server.
   const stampLocation = serial.transitToLocationName ?? serial.locationName;
+  const stampSerial = serialLabel(serial);
   const recheckStamp = useMemo<StampPreviewInput | undefined>(
     () =>
       stampLocation === ''
         ? undefined
         : {
-            serial: serial.serial,
+            serial: stampSerial,
             itemLabel: serial.itemLabel,
             buLabel: serial.buCode,
             locationLabel: stampLocation,
             actorName: me.name,
             actorTeam: 'QC',
           },
-    [serial.serial, serial.itemLabel, serial.buCode, stampLocation, me.name],
+    [stampSerial, serial.itemLabel, serial.buCode, stampLocation, me.name],
   );
 
   const stickerRows: RecheckStickerRow[] = withStickers

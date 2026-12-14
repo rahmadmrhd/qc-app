@@ -33,6 +33,7 @@ import {
   hasInstructionsOf,
   instructionFilterSql,
   loadItemInstructions,
+  loadRestrictedTypes,
   replaceItemInstructionStmts,
   type StoredPhoto,
 } from '@server/modules/sticker/instruction-repo';
@@ -60,7 +61,8 @@ import type {
   SaveItemInput,
   SetItemStatusInput,
 } from '@shared/contract';
-import { extractFileRefs, hashText, itemKey, normalizeKey } from '@shared/items';
+import { compactItemField } from '@shared/item-match';
+import { extractFileRefs, hashText, itemKey, normalizeModelKey } from '@shared/items';
 import { hasLevel } from '@shared/permissions';
 import { wibDateIso } from '@shared/postel';
 import {
@@ -83,6 +85,7 @@ import {
   findItemWithBrandAny,
   HAS_MANUAL_BOOK_SQL,
   HAS_POSTEL_SQL,
+  hasPairedSerialUnits,
   type ItemRow,
   type ItemWithBrand,
   insertAliasKeyStmts,
@@ -93,6 +96,7 @@ import {
   itemIdsWithPostel,
   loadItemManualBooks,
   loadItemPostels,
+  pairedUnitsGuardStmt,
   parseStrings,
   replaceItemBusinessUnitsStmts,
   toItem,
@@ -168,6 +172,7 @@ export function toItemDto(
     proofRequired: item.proofRequired,
     proofMin: item.proofMin,
     boxSize: item.boxSize,
+    serialCount: item.serialCount,
     createdAt: item.createdAt,
     updatedBy: item.updatedBy,
   };
@@ -188,6 +193,7 @@ export function itemSnapshot(item: ItemView, detailHash?: string): Record<string
     proofRequired: item.proofRequired,
     proofMin: item.proofMin,
     boxSize: item.boxSize,
+    serialCount: item.serialCount,
     status: item.status,
     aliases: [...item.aliases],
     // Skalar teks (bukan objek) agar terbaca di UI Log Audit.
@@ -324,7 +330,10 @@ export async function listItemPage(
     where.push('i.status = ?');
     binds.push(input.status);
   }
-  const instructionFilter = instructionFilterSql(input);
+  const instructionFilter = instructionFilterSql(
+    input,
+    input.stickerId === undefined ? [] : await loadRestrictedTypes(env.DB),
+  );
   where.push(...instructionFilter.clauses);
   binds.push(...instructionFilter.binds);
   // Filter jamak menang atas yang tunggal; keduanya hanya MENYEMPITKAN (irisan dengan BU terlihat di atas tetap berlaku).
@@ -344,7 +353,7 @@ export async function listItemPage(
   if (input.manualBook === 'missing') where.push(`NOT ${HAS_MANUAL_BOOK_SQL}`);
   if (input.postel === 'has') where.push(HAS_POSTEL_SQL);
   if (input.postel === 'missing') where.push(`NOT ${HAS_POSTEL_SQL}`);
-  const query = normalizeKey(input.query ?? '');
+  const query = normalizeModelKey(input.query ?? '');
   if (query !== '') {
     where.push('(LOCATE(?, i.`key`) > 0 OR LOCATE(?, i.alias_keys) > 0)');
     binds.push(query, query);
@@ -483,6 +492,12 @@ export async function getItemDto(
     ...(await automaticStickersOf(
       env,
       view.businessUnits.map((bu) => bu.id),
+      {
+        brand: view.brand,
+        model: view.model,
+        aliases: view.aliases,
+        firmware: view.firmware,
+      },
     )),
     ...(await groupStickersOf(env, view.id)),
   ];
@@ -510,9 +525,9 @@ const OWNER_SELECT =
 const ALIAS_OWNER_SELECT =
   "SELECT 'a' AS src, a.`key` AS hit, i.id, i.model, b.name AS brand FROM item_alias_keys a JOIN items i ON i.id = a.item_id LEFT JOIN brands b ON b.id = i.brand_id";
 
-/** Kunci yang harus bebas: merk+tipe lalu tiap nama lain (urutan input; `normalizeKey` sekali per nama lain). */
+/** Kunci yang harus bebas: merk+tipe lalu tiap nama lain (urutan input; `normalizeModelKey` sekali per nama lain). */
 function nameKeysOf(input: SaveItemInput, key: string): { key: string; aliasKeys: string[] } {
-  return { key, aliasKeys: input.aliases.map((alias) => normalizeKey(alias)) };
+  return { key, aliasKeys: input.aliases.map((alias) => normalizeModelKey(alias)) };
 }
 
 /**
@@ -692,6 +707,7 @@ type ComparableItem = {
   proofRequired: boolean;
   proofMin: number;
   boxSize: number;
+  serialCount: 1 | 2;
   attachments: readonly string[];
   detail: string;
   accessories: readonly ItemAccessoryDto[];
@@ -712,6 +728,7 @@ export function itemContentEquals(a: ComparableItem, b: ComparableItem): boolean
     a.proofRequired !== b.proofRequired ||
     a.proofMin !== b.proofMin ||
     a.boxSize !== b.boxSize ||
+    a.serialCount !== b.serialCount ||
     a.status !== b.status ||
     a.detail !== b.detail ||
     a.attachments.length !== b.attachments.length ||
@@ -1043,6 +1060,7 @@ export async function planItemWrite(
     proofRequired: proof.proofRequired,
     proofMin: proof.proofMin,
     boxSize: input.boxSize ?? existing?.boxSize ?? 0,
+    serialCount: input.serialCount ?? existing?.serialCount ?? 1,
     aliases: [...input.aliases],
     accessories: input.accessories.map((accessory) => ({ ...accessory })),
     attachments: [...input.attachments],
@@ -1091,6 +1109,14 @@ export async function planItemWrite(
     const merged: ItemRecord = { ...existing, ...fields, status };
     const onlyStatus =
       existing.status !== status && itemContentEquals({ ...existing, status }, merged);
+    // Turun dari 2 serial ke 1 ditolak selama masih ada unit hidup bernomor dua (pemeriksaan + penjaga dalam batch).
+    const serialCountDowngrade = existing.serialCount === 2 && fields.serialCount === 1;
+    if (serialCountDowngrade && (await hasPairedSerialUnits(env.DB, id))) {
+      const message =
+        'Masih ada Serial Number berpasangan untuk tipe ini; tidak bisa diubah ke 1 serial';
+      throw appError('CONFLICT', message, { serialCount: message });
+    }
+    if (serialCountDowngrade) statements.push(pairedUnitsGuardStmt(env.DB, id));
     const before = await viewOf(env, existing);
     // Hash Markdown O(panjang): dihitung sekali bila teksnya tidak berubah.
     const beforeSnapshot = itemSnapshot(before);
@@ -1413,10 +1439,9 @@ export async function planItemRestore(
       versionGuardStmt(env.DB, 'items', item.id, item.updatedAt, 'deleted'),
       ...(firmwareLive ? [firmwareKeyGuardStmt(env.DB, item.brandId, item.firmware)] : []),
       restoreStmt(env.DB, 'items', item.id),
-      env.DB.prepare("UPDATE items SET status = 'inactive', firmware = ? WHERE id = ?").bind(
-        firmware,
-        item.id,
-      ),
+      env.DB.prepare(
+        "UPDATE items SET status = 'inactive', firmware = ?, firmware_compact = ? WHERE id = ?",
+      ).bind(firmware, compactItemField('firmware', firmware), item.id),
       stampStmt(env.DB, 'items', item.id, now, actor.email),
       ...insertAliasKeyStmts(env.DB, item.id, aliasKeys),
       adjustItemCountStmt(env.DB, item.brandId, 1),

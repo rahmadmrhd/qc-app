@@ -1,5 +1,5 @@
 import type { PostelDto, PostelSummaryDto } from '@shared/contract';
-import { normalizeKey } from '@shared/items';
+import { normalizeModelKey } from '@shared/items';
 
 /** Ringkasan daftar dari DTO lengkap (kondisi dan sisa hari milik nomor Aktif). */
 export function toPostelSummary(postel: PostelDto): PostelSummaryDto {
@@ -24,7 +24,7 @@ function distinctModels(postel: PostelDto): string[] {
   const seen = new Set<string>();
   const models: string[] = [];
   for (const item of postel.items) {
-    const key = normalizeKey(item.model);
+    const key = normalizeModelKey(item.model);
     if (key === '' || seen.has(key)) continue;
     seen.add(key);
     models.push(item.model);

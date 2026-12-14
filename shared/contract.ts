@@ -43,6 +43,7 @@ import type {
 import type { GuideProgressDto } from './guides';
 import type { HandoverStatus } from './handover';
 import type { ItemDetection } from './item-detect';
+import type { ItemFilter } from './item-match';
 import type { NotificationDto } from './notifications';
 import type { PartialPermissionMap, PermissionMap } from './permissions';
 import type { PostelCondition, PostelRole } from './postel';
@@ -579,6 +580,16 @@ export interface StickerTypeDto {
   appliesToAllItems?: boolean;
   /** Jumlah stiker HIDUP (aktif, nonaktif, dan digantikan; tanpa yang terhapus) pada jenis ini. */
   stickerCount: number;
+  /**
+   * Batasan tipe item (include/exclude berpola, keputusan pemilik 2026-12-13); tak ada = berlaku bagi semua item
+   * menurut aturan jenis. Hanya bermakna pada aturan `bu` dan `none`.
+   */
+  itemFilter?: ItemFilter;
+  /**
+   * Jumlah item hidup yang lolos `itemFilter`, dihitung atas item di BU yang boleh dibaca pemanggil (maks. 50.000 item
+   * dibaca); hanya diisi bila jenis dibatasi dan hanya oleh `stickerTypes.list`/`get`/`save`.
+   */
+  restrictedItemCount?: number;
   updatedAt: string;
   /** Ada hanya pada jenis terhapus (soft delete); jejak penghapusan. */
   deleted?: SoftDeleteInfo;
@@ -608,6 +619,38 @@ export interface SaveStickerTypeInput {
   defaultMinQty?: number;
   /** Hanya berarti pada aturan `bu`; tak dikirim = tak diubah. */
   appliesToAllItems?: boolean;
+  /**
+   * Batasan tipe item (aditif, keputusan pemilik 2026-12-13). Tak dikirim = tak diubah; filter kosong (tanpa kondisi)
+   * = batasan dicabut. Ditolak untuk jenis sistem (`group`).
+   */
+  itemFilter?: ItemFilter;
+}
+
+export interface StickerTypeAffectedInput {
+  /** Filter yang BELUM disimpan (pratinjau); kosong = semua item lolos. */
+  filter: ItemFilter;
+}
+
+/** Satu item pada pratinjau "Tipe terdampak". */
+export interface StickerTypeAffectedItemDto {
+  id: string;
+  brand: string;
+  model: string;
+  /** Ada bila item dikecualikan oleh pola exclude ini (`<medan>: <pola>` sudah dirangkai server). */
+  excludedBy?: string;
+}
+
+export interface StickerTypeAffectedDto {
+  /** Item hidup yang boleh dibaca pemanggil. */
+  total: number;
+  /** Yang lolos filter. */
+  matched: number;
+  /** Yang memenuhi include tetapi dikecualikan oleh exclude. */
+  excluded: number;
+  /** Maks. 100 baris: yang lolos dulu, lalu yang dikecualikan; urut merk + tipe. */
+  items: StickerTypeAffectedItemDto[];
+  /** Benar bila `items` terpotong 100 baris. */
+  truncated: boolean;
 }
 
 export interface SetStickerTypeStatusInput {
@@ -943,6 +986,8 @@ export interface ItemDto extends ItemSummaryDto {
   proofMin: number;
   /** Pcs per kardus untuk Stok Ready Gudang; 0 = belum diisi. */
   boxSize: number;
+  /** Jumlah nomor serial per unit: 1 (bawaan) atau 2 (tipe berpasangan). Tidak ada = 1. */
+  serialCount?: 1 | 2;
   createdAt: string;
   updatedBy: string;
 }
@@ -972,6 +1017,8 @@ export interface SaveItemInput {
   proofMin?: number;
   /** Pcs per kardus (0 sampai `WAREHOUSE_BOX_LIMITS.sizeMax`); tidak dikirim = tak diubah, item baru = 0. */
   boxSize?: number;
+  /** Serial per unit: 1 atau 2 (tipe berpasangan); tidak dikirim = tak diubah, item baru = 1. */
+  serialCount?: 1 | 2;
   aliases: string[];
   /** Instruksi stiker; PUT utuh (daftar kosong = tanpa instruksi). */
   stickerPhotos: ItemStickerPhotoInput[];
@@ -1531,6 +1578,8 @@ export interface WarehouseItemOptionDto {
   proofMin: number;
   /** Pcs per kardus dari master Item (0 = belum diisi). */
   boxSize: number;
+  /** Nomor per unit (`items.serial_count`): 2 = item berpasangan; tiada = 1. */
+  serialCount?: 1 | 2;
 }
 export interface ListWarehouseItemOptionsInput {
   query?: string;
@@ -1565,6 +1614,8 @@ export interface WarehouseDispatchRefDto {
 export interface WarehouseSerialDto {
   id: string;
   serial: string;
+  /** Nomor ke-2 unit berpasangan; tiada pada unit bernomor satu. */
+  serial2?: string;
   itemId: string;
   itemLabel: string;
   buId: string;
@@ -1671,9 +1722,20 @@ export interface WarehouseSubmitHeader {
   /** Checklist stiker dari dialog konfirmasi; tiada = perilaku bawaan (stiker bawaan untuk serial baru saja). */
   stickers?: SerialStickerPick[];
 }
+/**
+ * Satu baris = satu UNIT. `serial2` (opsional) = nomor ke-2 unit berpasangan: wajib pada unit BARU dari item pair
+ * (`items.serial_count` 2), ditolak bila item bernomor satu; pada unit yang sudah ada diabaikan (nomor dari server).
+ */
 export type WarehouseSubmitRow =
-  | { kind: 'existing'; serialId: string; serial: string }
-  | { kind: 'new'; clientId: string; serial: string; locationId: string; testDate: string };
+  | { kind: 'existing'; serialId: string; serial: string; serial2?: string }
+  | {
+      kind: 'new';
+      clientId: string;
+      serial: string;
+      serial2?: string;
+      locationId: string;
+      testDate: string;
+    };
 export interface ReadyStockSerialDto {
   id: string;
   serial: string;
@@ -1744,6 +1806,8 @@ export interface WarehouseSubmitOutput {
   skipped: WarehouseSkippedRowDto[];
   /** Hanya bila `status` = `done`: SN yang BERHASIL masuk, urut `seq`, untuk clipboard. */
   serials?: string[];
+  /** Sejajar dengan `serials` (nomor ke-2 tiap unit, `''` bila bernomor satu); hanya bila ada unit berpasangan. */
+  serials2?: string[];
   /** Hanya bila `status` = `done`: gabungan baris dilewati dari semua potongan pengeluaran. */
   skippedTotal?: WarehouseSkippedRowDto[];
 }
@@ -1922,6 +1986,8 @@ export interface WarehouseDispatchSerialDto {
   seq: number;
   serialId: string;
   serial: string;
+  /** Nomor ke-2 unit berpasangan; tiada pada unit bernomor satu. */
+  serial2?: string;
   createdNew: boolean;
   deleted: boolean;
 }
@@ -2380,6 +2446,8 @@ export interface ApiContract {
   'stickerTypes.removeBatch': { input: IdBatchInput; output: RemoveBatchResult };
   'stickerTypes.restoreBatch': { input: IdBatchInput; output: BatchResult<StickerTypeDto> };
   'stickerTypes.restore': { input: GetStickerTypeInput; output: StickerTypeDto };
+  /** Pratinjau item yang terdampak sebuah filter tipe (belum disimpan); hanya item yang boleh dibaca pemanggil. */
+  'stickerTypes.affectedItems': { input: StickerTypeAffectedInput; output: StickerTypeAffectedDto };
   'stickerSettings.get': { input: null; output: StickerSettingsDto };
   'stickerSettings.save': { input: SaveStickerSettingsInput; output: StickerSettingsDto };
   'stickers.list': { input: ListStickersInput | null; output: StickerDto[] };
@@ -2893,6 +2961,8 @@ export interface SerialSummaryDto {
   /** Nama BU; bersama `buCode` membentuk label `<kode> - <nama>` (`formatBuLabel`). */
   buName?: string;
   serial: string;
+  /** Nomor serial ke-2 unit berpasangan; kosong/tidak ada bila unit hanya bernomor satu. */
+  serial2?: string;
   itemId: string;
   itemLabel: string;
   testDate: string;
@@ -2963,6 +3033,8 @@ export interface SerialRowInput {
   locationId: string;
   sample: boolean;
   note: string;
+  /** Nomor serial ke-2: wajib pada item berpasangan (`serialCount` 2) untuk catatan BARU, ditolak pada item bernomor satu. */
+  serial2?: string;
   /** Asal catatan; disimpan di `data` kejadian `recorded`. Bawaan `manual`. */
   source?: 'manual' | 'countrylock';
   /**
@@ -3050,6 +3122,8 @@ export interface SerialListOutput {
 /** Bidang catatan serial yang boleh diubah (BU, status, dan stiker tidak). */
 export interface SerialEditable {
   serial: string;
+  /** Mengisi/mengganti nomor ke-2; unit berpasangan tak boleh kembali bernomor satu. */
+  serial2?: string;
   itemId: string;
   testDate: string;
   sample: boolean;
@@ -3212,6 +3286,8 @@ export interface SerialLookupMatchDto {
   buName?: string;
   itemLabel: string;
   serial: string;
+  /** Nomor serial ke-2 unit berpasangan (kosong/tidak ada = unit bernomor satu). */
+  serial2?: string;
   status: SerialStatus;
   custody: SerialCustody;
   locationName: string;
@@ -3239,6 +3315,8 @@ export interface SerialLookupManyInput {
 export interface SerialExistingDto {
   /** Serial ternormalisasi (kunci pencocokan di draft). */
   serial: string;
+  /** Semua nomor unit (urut slot); setiap nomor menjadi kunci pencocokan di draft. Tidak ada = `[serial]`. */
+  serials?: string[];
   id: string;
   itemId: string;
   itemLabel: string;
@@ -3277,6 +3355,8 @@ export interface SerialBuHistoryDto {
 /** Lapor Rusak untuk Serial Number yang belum tercatat: serial dibuat langsung berstatus Dilaporkan. */
 export interface SerialReportNewInput {
   serial: string;
+  /** Wajib bila Item berpasangan (`serialCount` 2). */
+  serial2?: string;
   itemId: string;
   buId: string;
   locationId: string;
@@ -3302,6 +3382,8 @@ export interface SerialCaseRowDto {
   number: string;
   serialId: string;
   serial: string;
+  /** Nomor serial ke-2 unit berpasangan (kosong/tidak ada = unit bernomor satu). */
+  serial2?: string;
   buId: string;
   buCode: string;
   /** Nama BU; bersama `buCode` membentuk label `<kode> - <nama>` (`formatBuLabel`). */
@@ -3354,6 +3436,8 @@ export interface SerialItemOptionDto {
   proofRequired: boolean;
   /** Jumlah foto bukti minimum (1 sampai 5). */
   proofMin: number;
+  /** Serial per unit (1 atau 2); tidak ada = 1. */
+  serialCount?: 1 | 2;
 }
 export interface ListSerialItemOptionsInput {
   query?: string;

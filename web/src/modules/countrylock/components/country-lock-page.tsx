@@ -39,9 +39,10 @@ import {
   PRESETS,
   SIZE_LIMITS,
 } from '../lib/layout-prefs';
+import { shiftCandidate } from '../lib/rotation-nav';
 import { tipeOptionsFor } from '../lib/type-firmware';
 import { useCatalog } from '../use-catalog';
-import { useCountryLock } from '../use-country-lock';
+import { ROUTER_SYNC_BLOCK, routerSyncBlockerOf, useCountryLock } from '../use-country-lock';
 import { useDeviceWeb } from '../use-device-web';
 import { useDraftRows } from '../use-draft-rows';
 import { useInjectTarget } from '../use-inject-target';
@@ -49,6 +50,7 @@ import { useMulti } from '../use-multi';
 import { useMultiBrand } from '../use-multi-brand';
 import { useNetwork } from '../use-network';
 import { useRouter } from '../use-router';
+import { supportsRouterRotation } from '../use-router-rotation';
 import { useViewerFold } from '../use-viewer-fold';
 import { useWorkbenchHeight } from '../use-workbench-height';
 import { useWorkbenchLayout } from '../use-workbench-layout';
@@ -151,8 +153,10 @@ export function CountryLockPage({
     credentialPrompt,
     credentialQueue,
     injectBlocker,
+    routerRotation,
+    completedInterfaces,
     actions,
-  } = useCountryLock(bridge, draft, network.status);
+  } = useCountryLock(bridge, draft, network.status, router.status);
   const [confirmAuto, setConfirmAuto] = useState(false);
   const [recordOpen, setRecordOpen] = useState(false);
   // Langkah 3 (terapkan selisih router jump): dimiliki di sini, BUKAN di dalam `RouterCard` -- kartu itu hanya
@@ -160,7 +164,24 @@ export function CountryLockPage({
   // menutup diri sendiri (lihat komentar `RouterCard.onApply`). `RouterSyncDialog` dirender sebagai saudara di bawah.
   const [syncOpen, setSyncOpen] = useState(false);
   const [mode, setMode] = useState<'single' | 'multi'>('single');
-  const multi = useMulti(bridge, draft);
+  // `routerSyncBlockerOf` adalah SATU-SATUNYA fungsi yang menghitung pesan G4 (langkah 4): dipakai juga di dalam
+  // `useCountryLock`/`blockerOf` (mode Tunggal). Dihitung LAGI di sini untuk mode Multi (bukan dibaca dari
+  // `injectBlocker` hasil `useCountryLock`, yang bisa jadi pesan LAIN seperti unduhan bundel atau jaringan)
+  // supaya kedua mode menampilkan pesan G4 yang identik dari sumber yang sama, bukan dua perhitungan terpisah
+  // yang kebetulan menghasilkan teks sama (brief Task 4 Step 13).
+  const catalog = useCatalog(bridge);
+  const catalogItemsRef = useRef(catalog.snapshot?.catalog.items);
+  catalogItemsRef.current = catalog.snapshot?.catalog.items;
+  const multi = useMulti(
+    bridge,
+    draft,
+    routerSyncBlockerOf(router.status),
+    useCallback(
+      (itemId: string) =>
+        catalogItemsRef.current?.find((item) => item.id === itemId)?.serialCount === 2 ? 2 : 1,
+      [],
+    ),
+  );
   const multiRunning = multi.snapshot?.running === true;
   const deviceWeb = useDeviceWeb(bridge);
   const [viewTarget, setViewTarget] = useState<DeviceWebTarget | null>(null);
@@ -181,7 +202,6 @@ export function CountryLockPage({
     multi.supported && bundle !== null && driversOf(bundle).includes('ubiquiti');
   const activeMode = multiAvailable ? mode : 'single';
   const modeLocked = multiRunning || state.injecting;
-  const catalog = useCatalog(bridge);
   const multiBrand = useMultiBrand(
     bundle,
     catalog.snapshot?.catalog ?? null,
@@ -300,6 +320,16 @@ export function CountryLockPage({
     }
   }
 
+  /** Rotasi interface (G2, Task 7 Step 19): dipakai palet perintah DAN pintasan `Ctrl+Alt+[`/`Ctrl+Alt+]`. */
+  function rotateInterface(direction: 'prev' | 'next') {
+    const target = shiftCandidate(
+      routerRotation.candidates,
+      routerRotation.status?.activePort ?? null,
+      direction,
+    );
+    if (target !== null) void routerRotation.switchTo(target);
+  }
+
   useWorkbenchShortcuts(
     {
       palette: () => setPaletteOpen(true),
@@ -315,6 +345,9 @@ export function CountryLockPage({
         if (activeMode === 'single') actions.inject();
         else multi.actions.injectAll();
       },
+      // Rotasi interface (G2, Task 7 Step 19): handler sama dengan butir palet perintah di atas.
+      interfacePrev: () => rotateInterface('prev'),
+      interfaceNext: () => rotateInterface('next'),
     },
     !paletteOpen,
   );
@@ -398,6 +431,11 @@ export function CountryLockPage({
       deviceIp={deviceIp}
       missingDeviceIp={missingDeviceIp}
       routerSupported={router.supported}
+      routerRotationSupported={supportsRouterRotation(bridge)}
+      routerRotation={routerRotation}
+      // Diisi G6 (Task 8, use-country-lock.ts) dari hasil inject sukses; kosong di awal sesi dan tiap kali hook
+      // ini dipasang ulang (bukan disk, lihat dok `UseCountryLock.completedInterfaces`).
+      completedInterfaces={completedInterfaces}
       formComplete={formComplete}
       missing={missing}
       injectBlocker={injectBlocker}
@@ -443,6 +481,11 @@ export function CountryLockPage({
         >
           Inject
         </Button>
+        {injectBlocker === ROUTER_SYNC_BLOCK ? (
+          <Button type="button" variant="outline" color="primary" onClick={() => setSyncOpen(true)}>
+            Buka sinkron router
+          </Button>
+        ) : null}
       </div>
     ) : (
       (multiParts?.footer ?? null)
@@ -683,6 +726,12 @@ export function CountryLockPage({
     syncCatalog: () => void catalog.refresh(),
     recheckNetwork: () => void network.check(),
     multiAvailable,
+    // Rotasi interface (G2, Task 7 Step 19): hanya ditawarkan di Mode Tunggal dengan jembatan v19, sama dengan
+    // syarat baris Interface itu sendiri (`single-device-form.tsx` `routerRotationSupported`); handler sama
+    // dengan pintasan `Ctrl+Alt+[`/`Ctrl+Alt+]` di atas.
+    interfacePrev: () => rotateInterface('prev'),
+    interfaceNext: () => rotateInterface('next'),
+    rotationAvailable: activeMode === 'single' && supportsRouterRotation(bridge),
   });
 
   return (
