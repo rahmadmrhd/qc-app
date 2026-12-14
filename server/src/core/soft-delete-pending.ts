@@ -48,7 +48,7 @@ export const SOFT_DELETE_EXEMPT: Record<string, string> = {
     'Pagar hapus Merk (`brandRemoveGuardStmts`): `SELECT ... FOR UPDATE` sengaja mengunci baris Merk tanpa melihat `deleted_at` agar menunggu penulis firmware/profil yang sedang berjalan sebelum penghapusan-lunak dikomit; hanya pengunci, tak ada keputusan hak atau aturan.',
   'server/src/modules/serialwh/stock.ts#business_units@1#8c10bf2f':
     'Stok Ready menampilkan kode/nama BU pemilik kardus walau BU terhapus (BU terhapus tetap memberi hak); kardus dibatasi `bu_id` hak pemanggil.',
-  'server/src/modules/serialwh/options.ts#brands@1#91c85afe':
+  'server/src/modules/serialwh/options.ts#brands@1#6f6b0d2b':
     'Penampil rujukan: opsi Item menampilkan nama merk walau merk terhapus (LEFT JOIN dari item hidup aktif); tak ada keputusan hak atau aturan.',
   'server/src/modules/serialwh/options.ts#item_business_units@1#a82e00c6':
     'Anak dari item yang SUDAH tersaring (daftar id berasal dari kueri item hidup di atasnya); hanya mengambil BU tertaut item untuk label opsi.',
@@ -138,7 +138,7 @@ export const SOFT_DELETE_EXEMPT: Record<string, string> = {
     'Baca/tulis merk menurut id oleh pemanggil yang menilai `deletedAt` sendiri (hapus, pulihkan, status; rujukan merk item tetap sah walau terhapus).',
   'server/src/modules/brand/service.ts#brands@3#7a248a06':
     'Baca merk menurut id (hidup atau terhapus) untuk hapus/pulihkan/status; pemanggil menilai `deletedAt`.',
-  'server/src/modules/desktop/catalog.ts#brands@1#0608610b':
+  'server/src/modules/desktop/catalog.ts#brands@1#af3aaa4c':
     'Nama merk untuk tampilan/rujukan: merk terhapus tetap memberi nama pada item yang memakainya (keputusan T1, rujukan tersimpan tetap sah).',
   'server/src/modules/item/repo.ts#items@2#ebd0f806':
     'Baca menurut id yang SUDAH lolos penyaring hidup di pemanggil (daftar/detail) atau perencana hapus/pulihkan yang menilai `deletedAt` sendiri; JOIN merk = nama untuk tampilan.',
@@ -564,12 +564,20 @@ export const SOFT_DELETE_EXEMPT: Record<string, string> = {
     'Penjaga CAS satu baris item menurut id (juga terhapus, sama dengan pembacaan backfill); bukan pembaca daftar',
   'server/src/modules/serial/numbers.ts#serials@1#df8a42b4':
     'Pengisi slot 1 serial_numbers: sengaja membaca SEMUA catatan serial (hidup dan terhapus) agar nomor catatan terhapus ikut tercatat dengan deleted_at-nya; hanya menyalin, tak ada keputusan hak atau aturan.',
-  'server/src/modules/serial/numbers.ts#serial_numbers@1#f1fc551b':
+  'server/src/modules/serial/numbers.ts#serial_numbers@2#f1fc551b':
     'Syarat membuat indeks unik serial_numbers_live (serial, deleted_at): mengelompokkan SEMUA baris menurut (serial, deleted_at) karena indeks menjangkau baris terhapus juga; nomor terhapus dan hidup yang sama bukan ganda.',
-  'server/src/modules/serial/repo.ts#serial_numbers@5#da1e20d9':
+  'server/src/modules/serial/repo.ts#serial_numbers@6#da1e20d9':
     'Subkueri pencocokan nomor: dibatasi s.id dari kueri luar yang sudah menyaring deleted_at, jadi baris nomor terhapus milik serial lain tak dapat dipilih (nomor mengikuti serialnya)',
-  'server/src/modules/serial/repo.ts#serial_numbers@6#33c13eda':
+  'server/src/modules/serial/repo.ts#serial_numbers@7#33c13eda':
     'Subkueri pencocokan nomor: dibatasi s.id dari kueri luar yang sudah menyaring deleted_at, jadi baris nomor terhapus milik serial lain tak dapat dipilih (nomor mengikuti serialnya)',
   'server/src/modules/serial/case-list.ts#serial_numbers@2#c7ada328':
     'Subkueri pencocokan nomor: dibatasi s.id dari kueri luar yang sudah menyaring deleted_at, jadi baris nomor terhapus milik serial lain tak dapat dipilih (nomor mengikuti serialnya)',
+  'server/src/modules/serial/numbers.ts#serials@2#f3fcc0e4':
+    'Pemeriksaan drift backfill: sengaja membaca serial terhapus juga karena slot 1 dan status hapus catatan terhapus harus tetap selaras dengan induknya.',
+  'server/src/modules/serial/repo.ts#serial_numbers@1#c4625017':
+    'Cek kiriman ulang: dibatasi serial_id catatan yang sudah dimuat dan hidup; hanya membaca nomor ke-2 unit itu untuk dibandingkan.',
+  'server/scripts/merge-duplicate-serials.ts#serial_numbers@1#c4625017':
+    'Skrip operator: dibatasi serial_id catatan yang kalah; nomor ke-2 harus terbaca walau catatan itu atau nomornya sudah terhapus.',
+  'server/scripts/merge-duplicate-serials.ts#serial_numbers@2#771517e9':
+    'Skrip operator: dibatasi serial_id pemenang; hanya memeriksa apakah slot 2 pemenang sudah terisi sebelum memindahkan nomor.',
 };
