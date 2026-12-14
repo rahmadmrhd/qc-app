@@ -380,7 +380,7 @@ export type SerialNumbersOfRow = { serial: string; serial2?: string };
 
 /** Tanda himpunan nomor baris: urutan nomor tak berpengaruh (SN 1/SN 2 tertukar = baris yang sama). */
 function numbersSignature(row: SerialNumbersOfRow): string {
-  return (row.serial2 ? [row.serial, row.serial2] : [row.serial]).sort().join(' ');
+  return (row.serial2 ? [row.serial, row.serial2] : [row.serial]).sort().join('\u001f');
 }
 
 export class SerialLookupMemo {
