@@ -115,6 +115,7 @@ describe('item boleh inject paralel', () => {
       proofRequired: false,
       proofMin: 1,
       boxSize: 0,
+      serialCount: 1 as const,
       attachments: [] as string[],
       detail: '',
       accessories: [],

@@ -146,3 +146,47 @@ test('strict: tombol kamera dengan draft penuh membuka dialog yang hanya memberi
   expect(await screen.findByTestId('strict-full')).toBeInTheDocument();
   expect(getUserMedia).not.toHaveBeenCalled();
 });
+
+function pairContext(over: Partial<StrictScan> = {}): StrictScan {
+  const base = strictContext(over);
+  return { ...base, info: { ...base.info, serialCount: 2 } };
+}
+
+test('strict pair: satu baris dua sel (tab) membuka dialog dengan SN 1 dan SN 2 terisi', async () => {
+  const { onSubmit, field } = setup(pairContext());
+  await userEvent.click(field);
+  await userEvent.paste('a1\ta2');
+  await userEvent.keyboard('{Enter}');
+  expect(await screen.findByRole('textbox', { name: 'SN 1' }, { timeout: 10_000 })).toHaveValue(
+    'A1',
+  );
+  expect(screen.getByRole('textbox', { name: 'SN 2' })).toHaveValue('A2');
+  expect(onSubmit).not.toHaveBeenCalled();
+});
+
+test('strict pair: satu sel hanya mengisi SN 1; SN 2 diisi di dialog', async () => {
+  const { field } = setup(pairContext());
+  await userEvent.click(field);
+  await userEvent.type(field, 'solo1{Enter}');
+  expect(await screen.findByRole('textbox', { name: 'SN 1' }, { timeout: 10_000 })).toHaveValue(
+    'SOLO1',
+  );
+  expect(screen.getByRole('textbox', { name: 'SN 2' })).toHaveValue('');
+});
+
+test('strict pair: salah satu nomor sudah ada di draft = Sudah ada tanpa dialog', async () => {
+  const { field } = setup(pairContext({ isKnown: (serial) => serial === 'A2' }));
+  await userEvent.click(field);
+  await userEvent.paste('a1\ta2');
+  await userEvent.keyboard('{Enter}');
+  expect(await screen.findByText('Sudah ada')).toBeInTheDocument();
+  expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+});
+
+test('strict pair: dua unit sekaligus ditolak (satu pasangan per kali)', async () => {
+  const { field } = setup(pairContext());
+  await userEvent.click(field);
+  await userEvent.paste(`a1\ta2${String.fromCharCode(10)}b1\tb2`);
+  expect(await screen.findByText(/satu serial per kali/)).toBeInTheDocument();
+  expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+});

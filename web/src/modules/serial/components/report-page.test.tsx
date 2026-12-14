@@ -114,6 +114,13 @@ beforeEach(() => {
         items: [
           { id: 'i1', label: 'Cisco C9200', buIds: ['b1'], buOptions: [{ id: 'b1', code: 'BU1' }] },
           {
+            id: 'i3',
+            label: 'Router Pair',
+            serialCount: 2,
+            buIds: ['b1'],
+            buOptions: [{ id: 'b1', code: 'BU1' }],
+          },
+          {
             id: 'i2',
             label: 'Aruba 2930',
             buIds: ['b1', 'b2'],
@@ -352,4 +359,33 @@ test('FormPage: judul Lapor Rusak, Batal memanggil onCancel, Lapor rusak nonakti
   expect(screen.getByRole('button', { name: 'Lapor rusak' })).toBeDisabled();
   await userEvent.click(screen.getByRole('button', { name: 'Batal' }));
   expect(onCancel).toHaveBeenCalledTimes(1);
+});
+
+test('belum tercatat, item berpasangan: field Serial ke-2 wajib dan dikirim sebagai serial2', async () => {
+  matches = [];
+  renderPage();
+  await search('NEW-9');
+  await screen.findByRole('region', { name: 'Serial Number belum tercatat' });
+  expect(screen.queryByLabelText('Serial ke-2')).toBeNull();
+  await pickLink(screen, 'Item', 'Router Pair');
+  await pickLink(screen, 'Lokasi', 'Surabaya (SBY)');
+  await userEvent.type(screen.getByRole('textbox', { name: 'Catatan' }), 'Mati');
+  const send = screen.getByRole('button', { name: 'Lapor rusak' });
+  expect(send).toBeDisabled();
+  await userEvent.type(screen.getByLabelText('Serial ke-2'), 'new-10');
+  expect(send).toBeEnabled();
+  await userEvent.click(send);
+  await waitFor(() => expect(calls('serials.reportNew')).toHaveLength(1));
+  expect(calls('serials.reportNew')[0]?.[1]).toMatchObject({
+    serial: 'NEW-9',
+    serial2: 'NEW-10',
+    itemId: 'i3',
+  });
+});
+
+test('unit berpasangan yang ditemukan menampilkan kedua nomor di ringkasan', async () => {
+  matches = [{ ...MATCH, serial2: 'XYZ789' }];
+  renderPage();
+  await search('xyz789');
+  expect(await screen.findByText('ABC123 / XYZ789')).toBeInTheDocument();
 });

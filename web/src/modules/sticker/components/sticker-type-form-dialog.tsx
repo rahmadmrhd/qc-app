@@ -1,4 +1,5 @@
 import type { StickerTypeDto } from '@shared/contract';
+import type { ItemFilter } from '@shared/item-match';
 import { STICKER_LIMITS, type StickerRule, USER_STICKER_RULES } from '@shared/stickers';
 import { useEffect, useState } from 'react';
 import { useUnsavedChanges } from '@/app/pwa/unsaved-changes';
@@ -10,8 +11,11 @@ import { Label } from '@/components/ui/label';
 import { useIsDesktop } from '@/hooks/use-is-desktop';
 import { describeError } from '@/lib/api/describe-error';
 import { pickFieldErrors } from '@/modules/access/lib/field-errors';
+import { EMPTY_ITEM_FILTER, filterIssues, sameFilter, trimmedFilter } from '../lib/item-filter';
 import { isStaleSaveError, STALE_SAVE_MESSAGE } from '../lib/stale';
 import { STICKER_RULE_HINT, STICKER_RULE_LABEL, stickerTypeFormSchema } from '../schemas';
+import { AffectedItemsPanel } from './affected-items-panel';
+import { ItemFilterEditor } from './item-filter-editor';
 
 export interface StickerTypeSaveInput {
   id?: string;
@@ -21,6 +25,8 @@ export interface StickerTypeSaveInput {
   rule: StickerRule;
   /** Hanya dikirim bila pengguna boleh mengubahnya (`sticker: manage`) dan nilainya berubah/baru. */
   defaultMinQty?: number;
+  /** Batasan tipe item; dikirim hanya untuk jenis biasa beraturan `bu`/`none` dan hanya bila berubah. */
+  itemFilter?: ItemFilter;
 }
 
 /** Galat simpan: pesan umum dan, bila server menyebut field, pesan khusus field itu. */
@@ -29,6 +35,7 @@ export interface StickerTypeSaveFailure {
   name?: string;
   rule?: string;
   defaultMinQty?: string;
+  itemFilter?: string;
 }
 
 export type StickerTypeSaveResult = string | StickerTypeSaveFailure | null;
@@ -36,7 +43,7 @@ export type StickerTypeSaveResult = string | StickerTypeSaveFailure | null;
 /** Mengubah galat API menjadi hasil simpan dialog (dipakai pemanggil yang memanggil API jenis stiker). */
 export function stickerTypeSaveFailure(error: unknown): StickerTypeSaveFailure {
   if (isStaleSaveError(error)) return { message: STALE_SAVE_MESSAGE };
-  const fields = pickFieldErrors(error, ['name', 'rule', 'defaultMinQty'] as const);
+  const fields = pickFieldErrors(error, ['name', 'rule', 'defaultMinQty', 'itemFilter'] as const);
   return { message: describeError(error), ...fields };
 }
 
@@ -45,7 +52,9 @@ export interface StickerTypeFormDialogProps {
   onOpenChange: (open: boolean) => void;
   /** Jenis yang diubah; kosong = jenis baru. */
   type?: Pick<StickerTypeDto, 'id' | 'name' | 'rule' | 'stickerCount' | 'updatedAt'> &
-    Partial<Pick<StickerTypeDto, 'defaultMinQty' | 'systemKind' | 'appliesToAllItems'>>;
+    Partial<
+      Pick<StickerTypeDto, 'defaultMinQty' | 'systemKind' | 'appliesToAllItems' | 'itemFilter'>
+    >;
   /**
    * Boleh mengubah minimum stok bawaan (`sticker: manage`, sama dengan Konfigurasi Stiker). Tanpa ini kolomnya hanya
    * tampil dan tidak dikirim.
@@ -95,12 +104,19 @@ export function StickerTypeForm({
   const initialDefaultMin = String(type?.defaultMinQty ?? 0);
   const [defaultMin, setDefaultMin] = useState(initialDefaultMin);
   const [defaultMinError, setDefaultMinError] = useState<string | null>(null);
+  // Batasan tipe item (hanya jenis biasa beraturan bu/none); baris dengan pola kosong boleh ada selama mengetik.
+  const initialFilter = type?.itemFilter ?? EMPTY_ITEM_FILTER;
+  const [itemFilter, setItemFilter] = useState<ItemFilter>(initialFilter);
+  const [filterErrors, setFilterErrors] = useState<Record<string, string>>({});
+  const [filterError, setFilterError] = useState<string | null>(null);
+  const filterChanged = !sameFilter(itemFilter, initialFilter);
   const [busy, setBusy] = useState(false);
   useUnsavedChanges(
     name !== (type?.name ?? '') ||
       rule !== (type?.rule ?? 'bu') ||
       appliesToAllItems !== (type?.appliesToAllItems ?? false) ||
-      (canSetDefaultMin && defaultMin !== initialDefaultMin),
+      (canSetDefaultMin && defaultMin !== initialDefaultMin) ||
+      filterChanged,
   );
   // Versi saat form dibuka: tidak ikut berubah bila daftar dimuat ulang, agar versi usang tetap terdeteksi.
   const [expectedUpdatedAt] = useState(type?.updatedAt);
@@ -129,6 +145,14 @@ export function StickerTypeForm({
       canSetDefaultMin && parsed.data.defaultMinQty !== (type?.defaultMinQty ?? 0)
         ? { defaultMinQty: parsed.data.defaultMinQty }
         : {};
+    // Batasan tipe hanya berlaku bagi jenis biasa beraturan bu/none.
+    const filterApplies = !system && (parsed.data.rule === 'bu' || parsed.data.rule === 'none');
+    const issues = filterApplies ? filterIssues(itemFilter) : {};
+    setFilterErrors(issues);
+    setFilterError(null);
+    if (Object.keys(issues).length > 0) return;
+    const sendFilter =
+      filterApplies && filterChanged ? { itemFilter: trimmedFilter(itemFilter) } : {};
     // Dikirim hanya untuk aturan BU pada jenis biasa; aturan lain selalu tanpa penanda otomatis.
     const sendAll = !system && parsed.data.rule === 'bu' ? { appliesToAllItems } : {};
     setBusy(true);
@@ -143,8 +167,15 @@ export function StickerTypeForm({
             rule: system ? rule : parsed.data.rule,
             ...sendDefault,
             ...sendAll,
+            ...sendFilter,
           }
-        : { name: parsed.data.name, rule: parsed.data.rule, ...sendDefault, ...sendAll };
+        : {
+            name: parsed.data.name,
+            rule: parsed.data.rule,
+            ...sendDefault,
+            ...sendAll,
+            ...sendFilter,
+          };
       const result = await onSave(input);
       failure = typeof result === 'string' ? { message: result } : result;
     } catch {
@@ -155,11 +186,13 @@ export function StickerTypeForm({
     onBusyChange?.(false);
     setNameError(
       failure
-        ? (failure.name ?? (failure.rule || failure.defaultMinQty ? null : failure.message))
+        ? (failure.name ??
+            (failure.rule || failure.defaultMinQty || failure.itemFilter ? null : failure.message))
         : null,
     );
     setRuleError(failure?.rule ?? null);
     setDefaultMinError(failure?.defaultMinQty ?? null);
+    setFilterError(failure?.itemFilter ?? null);
     if (failure === null) onClose();
   }
 
@@ -274,6 +307,32 @@ export function StickerTypeForm({
           </p>
         ) : null}
       </div>
+      {!system && (rule === 'bu' || rule === 'none') ? (
+        <div className="space-y-3">
+          <div>
+            <p className="text-sm font-medium">Batasi ke tipe tertentu</p>
+            <p className="text-xs text-muted-foreground">
+              Stiker pada jenis ini hanya berlaku bagi tipe yang memenuhi aturan di bawah. Kosongkan
+              untuk berlaku bagi semua tipe.
+            </p>
+          </div>
+          <ItemFilterEditor
+            value={itemFilter}
+            issues={filterErrors}
+            onChange={(next) => {
+              setItemFilter(next);
+              setFilterErrors({});
+              setFilterError(null);
+            }}
+          />
+          {filterError ? (
+            <p role="alert" className="text-sm text-destructive-text">
+              {filterError}
+            </p>
+          ) : null}
+          <AffectedItemsPanel filter={itemFilter} />
+        </div>
+      ) : null}
       {/* Penerima Enter di kolom isian: tombol Simpan sebenarnya ada di footer dialog (di luar form). */}
       <button type="submit" hidden tabIndex={-1} aria-hidden />
     </form>

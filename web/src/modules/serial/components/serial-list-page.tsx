@@ -35,7 +35,7 @@ import {
 import { useMe } from '@/modules/auth/use-me';
 import { NoLocationNotice } from '@/modules/location/components/no-location-notice';
 import { pendingSummary, usePendingApplyStickers } from '../lib/apply-stickers-intent';
-import { CUSTODY_LABEL, formatDay } from '../lib/labels';
+import { CUSTODY_LABEL, formatDay, serialLabel } from '../lib/labels';
 import { filterOfSearch, type SerialSearch } from '../lib/list-filter';
 import { todayWib } from '../lib/locations';
 import { groupSerialsByItemBu, stickerGroupsBlocker } from '../lib/sticker-groups';
@@ -216,7 +216,7 @@ export function SerialListPage({ search, onSearchChange, onNew }: SerialListPage
           <span className="inline-flex flex-wrap items-center gap-1.5">
             <span className="font-mono">
               <LinkCell to="/serial/$serialId" params={{ serialId: serial.id }} tour="serial-open">
-                {serial.serial}
+                {serialLabel(serial)}
               </LinkCell>
             </span>
             {serial.deleted ? <DeletedBadge /> : null}
@@ -312,7 +312,7 @@ export function SerialListPage({ search, onSearchChange, onNew }: SerialListPage
   ];
 
   const actions = (serial: SerialSummaryDto): RowAction[] => {
-    const name = serial.serial;
+    const name = serialLabel(serial);
     const busy =
       detailLoader.loadingId === serial.id ||
       (removeSerials.isPending && removeSerials.variables?.ids.includes(serial.id)) ||
@@ -456,7 +456,7 @@ export function SerialListPage({ search, onSearchChange, onNew }: SerialListPage
             columns={columns}
             label="Daftar Serial Number"
             rowTo={(serial) => ({ to: '/serial/$serialId', params: { serialId: serial.id } })}
-            selectLabel={(serial) => serial.serial}
+            selectLabel={(serial) => serialLabel(serial)}
             selection={canSelect ? selection : undefined}
             rowSelectable={(serial) => manageable(serial) || stickable(serial)}
             actions={actions}

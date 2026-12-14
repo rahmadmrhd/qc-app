@@ -115,6 +115,9 @@ function readExisting(value: unknown): StagingExisting | undefined {
     hasOpenCase,
     recheckBuIds: [...recheckBuIds],
     proofMin,
+    ...(Array.isArray(value.serials) && value.serials.every((entry) => typeof entry === 'string')
+      ? { serials: [...(value.serials as string[])] }
+      : {}),
   };
 }
 
@@ -155,6 +158,7 @@ function readRow(raw: unknown): StagingRow | null {
   }
   const sample = Object.hasOwn(raw, 'sample') ? raw.sample : undefined;
   if (typeof sample !== 'boolean') return null;
+  const serial2 = text(raw, 'serial2');
   const source = text(raw, 'source');
   if (source !== 'manual' && source !== 'countrylock') return null;
   // Draf 5b yang masih memuat baris berstatus selain Lolos: JANGAN dibuang diam-diam, pulihkan sebagai baris bermasalah
@@ -175,6 +179,9 @@ function readRow(raw: unknown): StagingRow | null {
   if (typeof proofMin === 'number' && Number.isInteger(proofMin) && proofMin > 0 && proofMin <= 5) {
     row.proofMin = proofMin;
   }
+  // Draf lama tanpa `serial2`/`serialCount` = baris bernomor satu.
+  if (serial2 !== null && serial2 !== '') row.serial2 = serial2;
+  if (raw.serialCount === 2) row.serialCount = 2;
   const existing = readExisting(Object.hasOwn(raw, 'existing') ? raw.existing : undefined);
   if (existing) row.existing = existing;
   const result = text(raw, 'result');

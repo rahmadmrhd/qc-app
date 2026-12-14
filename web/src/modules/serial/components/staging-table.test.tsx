@@ -389,3 +389,20 @@ test('Shift+Spasi memilih rentang dengan onSelectMany nyata dan klik sintetis su
     expect(['A1', 'B2', 'C3', 'D4', 'E5'].map(checkedOf)).toEqual([false, true, true, true, false]),
   );
 });
+
+test('unit berpasangan: dua kolom serial dalam satu sel, jumlah kolom tabel tetap, SN ke-2 kosong ditandai', () => {
+  const single = photoRow('A1', []);
+  const pairRow: StagingRow = { ...photoRow('P1', []), serialCount: 2 };
+  const { container } = renderTable([single, pairRow], { onCommitPair: () => null });
+  expect(container.querySelectorAll('thead th')).toHaveLength(8);
+  expect(screen.getByLabelText('SN 1 baris 2')).toBeTruthy();
+  expect(screen.getByLabelText('SN 2 baris 2')).toBeTruthy();
+  expect(screen.queryByLabelText('SN 1 baris 1')).toBeNull();
+  expect(screen.getByText('SN ke-2 belum diisi')).toBeTruthy();
+});
+
+test('rowStatus menandai SN 2 pada item bernomor satu dan lolos bila pasangan lengkap', () => {
+  const base = photoRow('P1', []);
+  expect(rowStatus({ ...base, serialCount: 2, serial2: 'P2' }).tone).toBe('ok');
+  expect(rowStatus({ ...base, serial2: 'P2' }).tone).toBe('error');
+});

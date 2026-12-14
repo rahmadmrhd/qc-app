@@ -5,8 +5,9 @@ import { appError } from '@server/core/errors';
 import { type PlanOutcome, runRecordBatch, runSingleRecord } from '@server/core/record-batch';
 import {
   liveWhere,
-  restoreStmt,
-  softDeleteStmt,
+  restoreWithChildren,
+  type SoftDeleteChild,
+  softDeleteWithChildren,
   stampStmt,
   versionGuardStmt,
 } from '@server/core/soft-delete';
@@ -32,7 +33,11 @@ const RESTORE_CLASH = 'Serial Number ini sudah dicatat ulang';
 const RESTORE_CONFLICTS = {
   serials_serial: { message: RESTORE_CLASH, field: 'serial' },
   serials_bu_serial: { message: RESTORE_CLASH, field: 'serial' },
+  serial_numbers: { message: RESTORE_CLASH, field: 'serial' },
 };
+
+/** Nomor serial unit (`serial_numbers`) ikut induknya saat dihapus dan dipulihkan. */
+const SERIAL_CHILDREN: readonly SoftDeleteChild[] = [{ table: 'serial_numbers', fk: 'serial_id' }];
 
 interface LoadedSerial {
   row: SerialRow;
@@ -95,7 +100,7 @@ export function planSerialRemove(
     dto: { id },
     stmts: [
       versionGuardStmt(env.DB, 'serials', id, row.updated_at, 'live'),
-      softDeleteStmt(env.DB, 'serials', id, actor.email, now),
+      ...softDeleteWithChildren(env.DB, 'serials', SERIAL_CHILDREN, id, actor.email, now),
       stampStmt(env.DB, 'serials', id, nextStamp(now, row.updated_at), actor.email),
       writeAudit(env.DB, {
         ts: now,
@@ -129,6 +134,13 @@ export async function planSerialRestore(
     .bind(row.serial, id)
     .first<{ present: number }>();
   if (clash) throw appError('CONFLICT', RESTORE_CLASH, { serial: RESTORE_CLASH });
+  // Serial pair: SALAH SATU nomor unit (slot mana pun) yang kini dipakai unit hidup lain juga menahan pemulihan.
+  const numberClash = await env.DB.prepare(
+    "SELECT 1 AS present FROM serial_numbers n JOIN serial_numbers o ON o.serial = n.serial AND o.serial_id <> n.serial_id AND o.deleted_at = '' WHERE n.serial_id = ? AND n.deleted_at <> '' LIMIT 1",
+  )
+    .bind(id)
+    .first<{ present: number }>();
+  if (numberClash) throw appError('CONFLICT', RESTORE_CLASH, { serial: RESTORE_CLASH });
   const now = nowIso(env);
   const stamp = nextStamp(now, row.updated_at);
   const restored: SerialRow = {
@@ -142,7 +154,7 @@ export async function planSerialRestore(
     dto: await dtoOf(env, restored),
     stmts: [
       versionGuardStmt(env.DB, 'serials', id, row.updated_at, 'deleted'),
-      restoreStmt(env.DB, 'serials', id),
+      ...restoreWithChildren(env.DB, 'serials', SERIAL_CHILDREN, id),
       stampStmt(env.DB, 'serials', id, stamp, actor.email),
       writeAudit(env.DB, {
         ts: now,
@@ -157,14 +169,16 @@ export async function planSerialRestore(
   };
 }
 
-/** Pulihkan serentak: dua serial terhapus bernomor sama tak boleh hidup bersamaan. */
+/** Pulihkan serentak: dua serial terhapus berbagi nomor (slot mana pun) tak boleh hidup bersamaan. */
 function verifyDistinctSerials(changed: readonly SerialDto[]): void {
   const seen = new Set<string>();
   for (const dto of changed) {
-    if (seen.has(dto.serial)) {
-      throw appError('CONFLICT', RESTORE_CLASH, { serial: RESTORE_CLASH });
+    for (const number of [dto.serial, dto.serial2 ?? ''].filter((n) => n !== '')) {
+      if (seen.has(number)) {
+        throw appError('CONFLICT', RESTORE_CLASH, { serial: RESTORE_CLASH });
+      }
+      seen.add(number);
     }
-    seen.add(dto.serial);
   }
 }
 

@@ -16,7 +16,7 @@ import { canManageSerial } from '@/modules/auth/permissions';
 import { useMe } from '@/modules/auth/use-me';
 import { MarkdownView } from '@/modules/markdown/markdown-view';
 import type { SerialTab } from '../lib/detail-tabs';
-import { CUSTODY_LABEL, formatDay } from '../lib/labels';
+import { CUSTODY_LABEL, formatDay, serialLabel } from '../lib/labels';
 import { todayWib } from '../lib/locations';
 import { ProofReplaceProvider } from '../lib/proof-replace-context';
 import { hasPendingProof, PROOF_POLL_MS } from '../lib/proof-state';
@@ -278,7 +278,7 @@ export function SerialDetailPage({ serialId, onBack, tab, onTabChange }: SerialD
   return (
     <ProofReplaceProvider>
       <ViewPage
-        title={<span className="font-mono">{serial.serial}</span>}
+        title={<span className="font-mono">{serialLabel(serial)}</span>}
         badge={
           <span className="flex flex-wrap items-center gap-2">
             {deleted ? <DeletedBadge /> : null}

@@ -394,3 +394,22 @@ test('dialog hapus jenis tak dipakai tidak memuat keterangan pemakaian', async (
   const dialog = await screen.findByRole('alertdialog');
   expect(within(dialog).queryByText(/^Dipakai/)).toBeNull();
 });
+
+test('jenis berbatas tipe menampilkan "Dibatasi ke N tipe" di kolom aturan', async () => {
+  await renderPage({
+    types: [
+      {
+        ...(types[0] as StickerTypeDto),
+        itemFilter: { include: [{ field: 'model', pattern: 'U-POE*' }], exclude: [] },
+        restrictedItemCount: 4,
+      },
+      types[1] as StickerTypeDto,
+    ],
+  });
+  expect(
+    within(screen.getByRole('row', { name: /QC Hijau/ })).getByText('Dibatasi ke 4 tipe'),
+  ).toBeInTheDocument();
+  expect(
+    within(screen.getByRole('row', { name: /Segel/ })).queryByText(/Dibatasi/),
+  ).not.toBeInTheDocument();
+});

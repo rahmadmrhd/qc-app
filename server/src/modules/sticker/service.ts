@@ -40,8 +40,10 @@ import type {
   StickerDto,
   StickerTypeDto,
 } from '@shared/contract';
+import { type ItemFilter, isEmptyItemFilter, stringifyItemFilter } from '@shared/item-match';
 import { hasLevel } from '@shared/permissions';
 import { isLowStock } from '@shared/stickers';
+import { restrictedItemCounts } from './affected';
 import {
   assertOpeningStockAccess,
   findOpeningStockReplay,
@@ -121,6 +123,8 @@ function toStickerTypeDto(type: StickerTypeRecord): StickerTypeDto {
     defaultMinQty: type.defaultMinQty,
     appliesToAllItems: type.appliesToAllItems,
     stickerCount: type.liveStickerCount,
+    // Jenis sistem (aturan group) tak memakai batasan tipe: sisa data lama tak ditampilkan.
+    ...(type.itemFilter && type.systemKind === '' ? { itemFilter: type.itemFilter } : {}),
     updatedAt: type.updatedAt,
     ...(type.deletedAt === ''
       ? {}
@@ -134,7 +138,29 @@ export function stickerTypeSnapshot(type: StickerTypeRecord): Record<string, unk
     rule: type.rule,
     status: type.status,
     defaultMinQty: type.defaultMinQty,
+    ...(type.itemFilter ? { itemFilter: type.itemFilter } : {}),
   };
+}
+
+/**
+ * Menambahkan `restrictedItemCount` (jumlah item terlihat yang lolos filter) pada jenis berbatas; katalog dimuat sekali.
+ * Tanpa pengguna (pemanggil internal) atau tanpa BU terlihat angkanya tak diisi.
+ */
+async function withRestrictedCounts(
+  env: Env,
+  records: readonly StickerTypeRecord[],
+  dtos: StickerTypeDto[],
+  user: UserContext | undefined,
+): Promise<StickerTypeDto[]> {
+  const filters = new Map<string, ItemFilter>();
+  for (const record of records) {
+    if (record.itemFilter && record.systemKind === '') filters.set(record.id, record.itemFilter);
+  }
+  const counts = await restrictedItemCounts(env, filters, user);
+  return dtos.map((dto) => {
+    const count = counts.get(dto.id);
+    return count === undefined ? dto : { ...dto, restrictedItemCount: count };
+  });
 }
 
 /** Hanya `sticker: manage` yang melihat record terhapus (daftar `status=deleted` dan detailnya). */
@@ -155,11 +181,11 @@ export async function listStickerTypes(
   if (filter === 'deleted' && !canSeeDeleted(user)) {
     throw appError('FORBIDDEN', 'Anda tidak berhak melihat jenis stiker terhapus');
   }
-  return (await listStickerTypeRecords(env.DB, filter === 'deleted' ? 'deleted' : 'live'))
+  const records = (await listStickerTypeRecords(env.DB, filter === 'deleted' ? 'deleted' : 'live'))
     .filter((type) => filter !== 'active' || type.status === 'active')
     .filter((type) => filter !== 'inactive' || type.status === 'inactive')
-    .map(toStickerTypeDto)
     .sort((a, b) => a.name.localeCompare(b.name));
+  return withRestrictedCounts(env, records, records.map(toStickerTypeDto), user);
 }
 
 /** Satu jenis menurut id. Jenis terhapus hanya bagi `sticker: manage`; selain itu `NOT_FOUND` (seperti tak dikenal). */
@@ -168,7 +194,10 @@ export async function getStickerTypeDto(
   input: GetStickerTypeInput,
   user: UserContext,
 ): Promise<StickerTypeDto> {
-  return toStickerTypeDto(await readableStickerType(env, input.id, user));
+  const record = await readableStickerType(env, input.id, user);
+  return (
+    await withRestrictedCounts(env, [record], [toStickerTypeDto(record)], user)
+  )[0] as StickerTypeDto;
 }
 
 /** Jenis menurut id bagi pembaca: terhapus hanya untuk `sticker: manage`, selain itu (dan id tak dikenal) `NOT_FOUND`. */
@@ -221,6 +250,26 @@ function assertUserRule(rule: SaveStickerTypeInput['rule']): void {
   }
 }
 
+const SYSTEM_FILTER_MESSAGE = 'Jenis sistem tidak dapat dibatasi ke tipe tertentu';
+
+/**
+ * Batasan tipe yang akan disimpan pada pembaruan: jenis sistem tak pernah berbatas (filter berisi ditolak), tak dikirim =
+ * pertahankan, filter kosong = cabut batasan.
+ */
+function resolveItemFilter(
+  existing: StickerTypeRecord,
+  input: SaveStickerTypeInput,
+): ItemFilter | null {
+  if (existing.systemKind !== '') {
+    if (input.itemFilter !== undefined && !isEmptyItemFilter(input.itemFilter)) {
+      throw appError('VALIDATION', SYSTEM_FILTER_MESSAGE, { itemFilter: SYSTEM_FILTER_MESSAGE });
+    }
+    return null;
+  }
+  if (input.itemFilter === undefined) return existing.itemFilter;
+  return isEmptyItemFilter(input.itemFilter) ? null : input.itemFilter;
+}
+
 async function createStickerType(
   env: Env,
   input: SaveStickerTypeInput,
@@ -238,6 +287,7 @@ async function createStickerType(
     systemKind: '',
     defaultMinQty,
     appliesToAllItems: input.rule === 'bu' && input.appliesToAllItems === true,
+    itemFilter: isEmptyItemFilter(input.itemFilter) ? null : (input.itemFilter ?? null),
     stickerCount: 0,
     liveStickerCount: 0,
     createdAt: now,
@@ -262,7 +312,9 @@ async function createStickerType(
     ],
     TYPE_CONFLICTS,
   );
-  return toStickerTypeDto(created);
+  return (
+    await withRestrictedCounts(env, [created], [toStickerTypeDto(created)], actor)
+  )[0] as StickerTypeDto;
 }
 
 /**
@@ -274,7 +326,7 @@ async function updateStickerType(
   id: string,
   input: SaveStickerTypeInput,
   actor: UserContext,
-): Promise<StickerTypeDto> {
+): Promise<StickerTypeRecord> {
   return env.DB.transaction(async (tx) => {
     const existing = await lockStickerType(tx, id);
     if (!existing) throw appError('NOT_FOUND', TYPE_NOT_FOUND);
@@ -294,13 +346,15 @@ async function updateStickerType(
     if (defaultMinQty !== existing.defaultMinQty) assertMayChangeDefaultMin(actor);
     const appliesToAllItems =
       input.rule === 'bu' ? (input.appliesToAllItems ?? existing.appliesToAllItems) : false;
+    const itemFilter = resolveItemFilter(existing, input);
     if (
       existing.name === input.name &&
       existing.rule === input.rule &&
       defaultMinQty === existing.defaultMinQty &&
-      appliesToAllItems === existing.appliesToAllItems
+      appliesToAllItems === existing.appliesToAllItems &&
+      stringifyItemFilter(itemFilter) === stringifyItemFilter(existing.itemFilter)
     ) {
-      return toStickerTypeDto(existing);
+      return existing;
     }
     // Hanya stiker HIDUP yang mengunci aturan (keputusan pemilik 2026-11-21; soft delete §9): stiker terhapus tak menahan.
     if (existing.rule !== input.rule && existing.liveStickerCount > 0) {
@@ -313,6 +367,7 @@ async function updateStickerType(
       rule: input.rule,
       defaultMinQty,
       appliesToAllItems,
+      itemFilter,
       updatedAt: now,
       updatedBy: actor.email,
     };
@@ -326,7 +381,7 @@ async function updateStickerType(
       before: stickerTypeSnapshot(existing),
       after: stickerTypeSnapshot(updated),
     }).run();
-    return toStickerTypeDto(updated);
+    return updated;
   });
 }
 
@@ -336,9 +391,11 @@ export async function saveStickerType(
   actor: UserContext,
 ): Promise<StickerTypeDto> {
   try {
-    return input.id
-      ? await updateStickerType(env, input.id, input, actor)
-      : await createStickerType(env, input, actor);
+    if (!input.id) return await createStickerType(env, input, actor);
+    const record = await updateStickerType(env, input.id, input, actor);
+    return (
+      await withRestrictedCounts(env, [record], [toStickerTypeDto(record)], actor)
+    )[0] as StickerTypeDto;
   } catch (error) {
     throw mapDuplicateError(error, TYPE_CONFLICTS);
   }

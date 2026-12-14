@@ -11,7 +11,7 @@ import { ApiError } from '@/lib/api/api-error';
 import { describeError } from '@/lib/api/describe-error';
 import { serialActorModules } from '@/modules/auth/permissions';
 import { useMe } from '@/modules/auth/use-me';
-import { CUSTODY_LABEL, daysSpan, formatDay, TEAM_LABEL } from '../lib/labels';
+import { CUSTODY_LABEL, daysSpan, formatDay, serialLabel, TEAM_LABEL } from '../lib/labels';
 import { PROOF_POLL_MS, pagesHavePendingProof } from '../lib/proof-state';
 import { useSerialActions } from '../lib/use-serial-actions';
 import {
@@ -62,7 +62,7 @@ function Summary({ report }: { report: SerialCaseDetailDto }) {
                 params={{ serialId: report.serialId }}
                 className="font-mono font-medium text-info-text underline-offset-4 hover:underline"
               >
-                {report.serial}
+                {serialLabel(report)}
               </Link>
             ),
           },

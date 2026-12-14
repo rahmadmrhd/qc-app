@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
 import type { RowProblem, ScanRow } from '../lib/scan-table';
+import { PairSerialField, type PairSerialValue } from './pair-serial-field';
 
 export interface ScanResultsTableProps {
   rows: readonly ScanRow[];
@@ -14,6 +15,15 @@ export interface ScanResultsTableProps {
   highlightId: string | null;
   onEdit: (id: string, text: string) => void;
   onRemove: (id: string) => void;
+  /**
+   * Item pair: sel Serial Number memuat dua field berjejer (SN 1 dan SN 2); tabel tetap tiga kolom. `activeRow` +
+   * `activeSlot` = slot yang berikutnya diisi scan (disorot). Tanpa ini = satu field per baris seperti biasa.
+   */
+  pair?: {
+    activeRow: number | null;
+    activeSlot: 1 | 2;
+    onEdit: (id: string, next: PairSerialValue) => void;
+  };
 }
 
 /**
@@ -26,6 +36,7 @@ export function ScanResultsTable({
   highlightId,
   onEdit,
   onRemove,
+  pair,
 }: ScanResultsTableProps) {
   const scrollRef = useRef<HTMLDivElement | null>(null);
 
@@ -84,31 +95,45 @@ export function ScanResultsTable({
                   className={cn(
                     'border-b align-top transition-colors duration-700',
                     highlightId === row.id && 'bg-success-text/20',
+                    pair && problem?.kind === 'incomplete' && 'bg-warning/10',
                   )}
                 >
                   <td className="px-3 py-2 text-center text-muted-foreground tabular-nums">
                     {index + 1}
                   </td>
                   <td className="px-2 py-1">
-                    <Input
-                      aria-label={`Serial nomor ${index + 1}`}
-                      aria-invalid={problem !== null}
-                      aria-describedby={problem ? errorId : undefined}
-                      className={cn(
-                        'h-10 font-mono',
-                        problem && 'border-destructive text-destructive-text',
-                      )}
-                      value={row.text}
-                      autoComplete="off"
-                      autoCapitalize="characters"
-                      spellCheck={false}
-                      onChange={(event) => onEdit(row.id, event.target.value)}
-                      // Bentuk kanonis (huruf besar, MAC tanpa pemisah) ditetapkan saat selesai mengetik.
-                      onBlur={() => {
-                        const normalized = normalizeSerial(row.text);
-                        if (normalized !== row.text) onEdit(row.id, normalized);
-                      }}
-                    />
+                    {pair ? (
+                      <PairSerialField
+                        label={`baris ${index + 1}`}
+                        serial={row.text}
+                        serial2={row.text2 ?? ''}
+                        {...(pair.activeRow === index ? { activeSlot: pair.activeSlot } : {})}
+                        onChange={(next) => {
+                          pair.onEdit(row.id, next);
+                          return null;
+                        }}
+                      />
+                    ) : (
+                      <Input
+                        aria-label={`Serial nomor ${index + 1}`}
+                        aria-invalid={problem !== null}
+                        aria-describedby={problem ? errorId : undefined}
+                        className={cn(
+                          'h-10 font-mono',
+                          problem && 'border-destructive text-destructive-text',
+                        )}
+                        value={row.text}
+                        autoComplete="off"
+                        autoCapitalize="characters"
+                        spellCheck={false}
+                        onChange={(event) => onEdit(row.id, event.target.value)}
+                        // Bentuk kanonis (huruf besar, MAC tanpa pemisah) ditetapkan saat selesai mengetik.
+                        onBlur={() => {
+                          const normalized = normalizeSerial(row.text);
+                          if (normalized !== row.text) onEdit(row.id, normalized);
+                        }}
+                      />
+                    )}
                     {problem ? (
                       <p id={errorId} role="alert" className="mt-1 text-xs text-destructive-text">
                         {problem.message}

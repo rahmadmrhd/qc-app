@@ -68,3 +68,11 @@ test('daysSpan: angka hari apa adanya, selisih negatif jadi 0', () => {
   expect(daysSpan(0)).toBe('0 hari');
   expect(daysSpan(-2)).toBe('0 hari');
 });
+
+test('serialLabel menulis dua nomor unit berpasangan dan satu nomor selain itu', async () => {
+  const { serialLabel, FIELD_LABEL } = await import('./labels');
+  expect(serialLabel({ serial: 'A1', serial2: 'B1' })).toBe('A1 / B1');
+  expect(serialLabel({ serial: 'A1' })).toBe('A1');
+  expect(serialLabel({ serial: 'A1', serial2: '' })).toBe('A1');
+  expect(FIELD_LABEL.serial2).toBe('Serial ke-2');
+});

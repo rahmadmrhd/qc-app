@@ -35,6 +35,20 @@ describe('parseDesktopCatalog: firmware item', () => {
   });
 });
 
+describe('parseDesktopCatalog: serialCount item', () => {
+  test('server lama (tanpa serialCount) tetap sah; 1 dan 2 sah', () => {
+    expect(parseDesktopCatalog(catalogOf(item))?.items[0]?.serialCount).toBeUndefined();
+    expect(parseDesktopCatalog(catalogOf({ ...item, serialCount: 1 }))).not.toBeNull();
+    const pair = parseDesktopCatalog(catalogOf({ ...item, serialCount: 2 }));
+    expect(pair?.items[0]?.serialCount).toBe(2);
+  });
+  test('serialCount selain 1 atau 2 = katalog ditolak', () => {
+    expect(parseDesktopCatalog(catalogOf({ ...item, serialCount: 3 }))).toBeNull();
+    expect(parseDesktopCatalog(catalogOf({ ...item, serialCount: '2' }))).toBeNull();
+    expect(parseDesktopCatalog(catalogOf({ ...item, serialCount: null }))).toBeNull();
+  });
+});
+
 describe('parseDesktopCatalog: brandId item', () => {
   test('desktop atau server lama (tanpa brandId) tetap sah; brandId teks tak kosong sah', () => {
     expect(parseDesktopCatalog(catalogOf(item))).not.toBeNull();

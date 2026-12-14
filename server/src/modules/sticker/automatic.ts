@@ -1,5 +1,11 @@
 import type { Env } from '@server/core/env';
 import { liveWhere } from '@server/core/soft-delete';
+import {
+  isEmptyItemFilter,
+  itemPassesFilter,
+  type MatchItem,
+  parseItemFilter,
+} from '@shared/item-match';
 
 /** Stiker yang berlaku otomatis (jenis aturan `bu` dengan `applies_to_all_items`) untuk BU yang diberikan. */
 export interface AutomaticSticker {
@@ -12,23 +18,32 @@ export interface AutomaticSticker {
 /**
  * Stiker terbawa otomatis: aktif, hidup, tertaut ke salah satu BU yang diberikan, dan jenisnya bertanda
  * `applies_to_all_items`. Jenis yang tidak bertanda tetap hanya berlaku lewat penanda instruksi item.
+ *
+ * Jenis yang dibatasi tipe (`item_filter`, keputusan pemilik 2026-12-13) hanya menyumbang stiker bila `item` memenuhi
+ * filternya; tanpa `item` jenis berfilter dilewati (gagal tertutup).
  */
 export async function automaticStickersOf(
   env: Env,
   buIds: readonly string[],
+  item?: MatchItem,
 ): Promise<AutomaticSticker[]> {
   if (buIds.length === 0) return [];
   const rows = await env.DB.prepare(
-    `SELECT DISTINCT s.id, s.name, s.alias, t.name AS type_name FROM stickers s JOIN sticker_types t ON t.id = s.type_id JOIN sticker_business_units sb ON sb.sticker_id = s.id WHERE t.rule = 'bu' AND t.applies_to_all_items = 1 AND s.status = 'active' AND sb.bu_id IN (${buIds.map(() => '?').join(', ')}) AND ${liveWhere('s')} AND ${liveWhere('t')} ORDER BY s.name, s.id`,
+    `SELECT DISTINCT s.id, s.name, s.alias, t.name AS type_name, t.item_filter FROM stickers s JOIN sticker_types t ON t.id = s.type_id JOIN sticker_business_units sb ON sb.sticker_id = s.id WHERE t.rule = 'bu' AND t.applies_to_all_items = 1 AND s.status = 'active' AND sb.bu_id IN (${buIds.map(() => '?').join(', ')}) AND ${liveWhere('s')} AND ${liveWhere('t')} ORDER BY s.name, s.id`,
   )
     .bind(...buIds)
-    .all<{ id: string; name: string; alias: string; type_name: string }>();
-  return rows.results.map((row) => ({
-    id: row.id.trim(),
-    name: row.name,
-    alias: row.alias,
-    typeName: row.type_name.trim(),
-  }));
+    .all<{ id: string; name: string; alias: string; type_name: string; item_filter: string }>();
+  return rows.results
+    .filter((row) => {
+      const filter = parseItemFilter(row.item_filter);
+      return isEmptyItemFilter(filter) || (item !== undefined && itemPassesFilter(item, filter));
+    })
+    .map((row) => ({
+      id: row.id.trim(),
+      name: row.name,
+      alias: row.alias,
+      typeName: row.type_name.trim(),
+    }));
 }
 
 /**

@@ -74,6 +74,11 @@ export function useMulti(
   bridge: QcBridge,
   draft: DraftRows,
   extraBlocker: string | null = null,
+  /**
+   * Jumlah nomor per unit Tipe batch (2 = berpasangan), dibaca dari katalog lokal di sisi web (peristiwa mesin Multi tak
+   * membawanya). Baris Multi item pair lahir tanpa serial2 (belum lengkap), seperti mode tunggal.
+   */
+  serialCountOf?: (itemId: string) => 1 | 2,
 ): UseMulti {
   const supported =
     bridge.version >= MULTI_BRIDGE_VERSION &&
@@ -85,6 +90,8 @@ export function useMulti(
 
   const draftRef = useRef(draft);
   draftRef.current = draft;
+  const serialCountOfRef = useRef(serialCountOf);
+  serialCountOfRef.current = serialCountOf;
   const aliveRef = useRef(true);
   const processingRef = useRef(false);
   const againRef = useRef(false);
@@ -188,6 +195,7 @@ export function useMulti(
               serial: event.serial,
               itemId: event.target.itemId,
               itemLabel: event.target.itemLabel,
+              serialCount: serialCountOfRef.current?.(event.target.itemId) === 2 ? 2 : 1,
               buId: event.target.buId,
               buLabel: event.target.buLabel,
               locationId: event.target.locationId,

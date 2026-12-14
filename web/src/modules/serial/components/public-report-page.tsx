@@ -7,7 +7,7 @@ import { useEffect } from 'react';
 import type { Components } from 'react-markdown';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { formatDay, STATUS_LABEL } from '../lib/labels';
+import { formatDay, STATUS_LABEL, serialLabel } from '../lib/labels';
 import { fetchPublicReport, PublicReportError, publicFileUrl } from '../lib/public-api';
 import { Timeline } from './timeline';
 
@@ -168,7 +168,7 @@ export function PublicReportPage({ token, onOpenSerial }: PublicReportPageProps)
       <section aria-label="Unit" className="rounded-lg border bg-card p-4">
         <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
           <Fact label="Serial Number">
-            <span className="font-mono">{data.unit.serial}</span>
+            <span className="font-mono">{serialLabel(data.unit)}</span>
           </Fact>
           <Fact label="Item">{data.unit.itemLabel}</Fact>
           <Fact label="Business Unit">

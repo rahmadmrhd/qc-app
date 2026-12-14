@@ -25,6 +25,7 @@ export const SOFT_DELETE_TABLES = [
   'postels',
   'postel_numbers',
   'serials',
+  'serial_numbers',
   'handovers',
 ] as const;
 

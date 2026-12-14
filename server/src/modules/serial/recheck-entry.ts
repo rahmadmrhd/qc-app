@@ -21,6 +21,7 @@ import {
   SERIAL_STATUSES,
   type SerialStatus,
   serialProblem,
+  serialsOf,
 } from '@shared/serials';
 import { canWriteBu, readableBuIds, writableBuIds } from './access';
 import { stickerRaise } from './act';
@@ -30,7 +31,7 @@ import {
   insertNextEventStmt,
   itemLabelOf,
   loadSerialRow,
-  loadSerialRowBySerial,
+  loadSerialRowByNumber,
   SERIAL_PICK_ORDER_SQL,
   type SerialColumn,
   type SerialRow,
@@ -49,6 +50,11 @@ import { LOCATION_MESSAGE, nextStamp, type SerialLookupMemo } from './service';
 export const ACTIVE_CASE_MESSAGE =
   'Serial ini sedang ada laporan aktif; selesaikan lewat halaman laporannya.';
 export const BROKEN_MESSAGE = 'Unit ini sudah dinyatakan rusak.';
+export const PAIR_SPLIT_MESSAGE = 'Dua nomor ini milik unit berbeda';
+/** Nomor ke-2 baris bukan milik unit yang ditemukan lewat nomor pertama (sama gaya dengan Keluar Gudang). */
+export const PAIR_MISMATCH_MESSAGE = 'Nomor tidak cocok dengan unit yang sudah ada';
+/** Dua baris satu permintaan menunjuk unit yang sama (mis. nomor 1 dan nomor 2 di baris terpisah). */
+export const SAME_UNIT_MESSAGE = 'Unit ini sudah ada di baris lain';
 const BU_MESSAGE = 'BU ini tidak bisa dipilih untuk Serial Number yang sudah ada';
 const GENERIC_ITEM_MESSAGE = 'Item tidak ditemukan atau tidak bisa dipakai';
 const FAILED_MESSAGE = 'Serial Number gagal disimpan. Coba lagi';
@@ -136,7 +142,7 @@ export async function planRecheckFromRow(
       serialId,
       eventId,
       snapshot: {
-        serial: existing.serial,
+        serial: serialsOf({ serial: existing.serial, serial2: existing.serial2 }).join(' / '),
         ...(await loadStampItemInfo(env.DB, existingItemId, row.buId)),
         locationName,
         actorName: user.name,
@@ -262,7 +268,38 @@ export async function recheckExistingSerial(
   memo: SerialLookupMemo,
 ): Promise<SerialRowResult | null> {
   for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
-    const existing = await loadSerialRowBySerial(env.DB, row.serial);
+    const existing = await loadSerialRowByNumber(env.DB, row.serial);
+    // Nomor ke-2 baris: milik unit lain dari nomor pertama = galat jelas; nomor pertama baru tetapi nomor ke-2 sudah
+    // dipakai unit hidup = duplikat (bukan cek ulang lewat nomor ke-2; keputusan implementer, lihat laporan).
+    if (row.serial2 !== undefined) {
+      const other = await loadSerialRowByNumber(env.DB, row.serial2);
+      if (existing && other && existing.id.trim() !== other.id.trim()) {
+        return {
+          clientId: row.clientId,
+          result: 'invalid',
+          message: PAIR_SPLIT_MESSAGE,
+          serial: row.serial,
+        };
+      }
+      // Unit ditemukan tetapi nomor ke-2 baris bukan miliknya (kosong di unit, atau nomor lain): ditolak. Unit lama
+      // dilengkapi lewat Ubah data, bukan lewat Catat (keputusan pemilik 2026-12-14).
+      if (existing && !other) {
+        return {
+          clientId: row.clientId,
+          result: 'invalid',
+          message: PAIR_MISMATCH_MESSAGE,
+          serial: row.serial,
+        };
+      }
+      if (!existing && other) {
+        return {
+          clientId: row.clientId,
+          result: 'duplicate',
+          message: `Serial ${row.serial2} sudah dipakai unit lain`,
+          serial: row.serial,
+        };
+      }
+    }
     if (!existing) return null;
     // Kirim ulang baris yang sama: kejadian dengan pengenal ini sudah ada (tanpa efek baru); pengenal milik serial lain =
     // baris tidak valid (bukan idempoten).
@@ -270,14 +307,17 @@ export async function recheckExistingSerial(
       .bind(row.clientId)
       .first<{ serial_id: string }>();
     if (done) {
-      return done.serial_id.trim() === existing.id.trim()
-        ? rechecked(row, existing.id.trim())
-        : {
-            clientId: row.clientId,
-            result: 'invalid',
-            message: 'Baris tidak valid',
-            serial: row.serial,
-          };
+      if (done.serial_id.trim() !== existing.id.trim()) {
+        return {
+          clientId: row.clientId,
+          result: 'invalid',
+          message: 'Baris tidak valid',
+          serial: row.serial,
+        };
+      }
+      // Kiriman ulang menandai unitnya agar baris lain untuk unit yang sama dalam permintaan ini tetap ditolak.
+      memo.markUnitWritten(existing.id.trim(), row);
+      return rechecked(row, existing.id.trim());
     }
     // Hak tulis BU target lebih dulu: di luar hak = generik, tanpa membaca apa pun tentang catatan itu.
     if (!canWriteBu(user, row.buId)) {
@@ -285,6 +325,16 @@ export async function recheckExistingSerial(
         clientId: row.clientId,
         result: 'invalid',
         message: GENERIC_ITEM_MESSAGE,
+        serial: row.serial,
+      };
+    }
+    // Nomor pasangan unit yang sama tak boleh menjadi baris tersendiri dalam permintaan ini: dua kejadian dan dua potongan
+    // stok untuk satu unit. Serial yang sama diulang tetap cek ulang berulang yang sah (perilaku lama).
+    if (memo.unitWrittenViaOtherNumber(existing.id.trim(), row)) {
+      return {
+        clientId: row.clientId,
+        result: 'duplicate',
+        message: SAME_UNIT_MESSAGE,
         serial: row.serial,
       };
     }
@@ -299,6 +349,7 @@ export async function recheckExistingSerial(
     }
     try {
       await env.DB.batch(plan.statements);
+      memo.markUnitWritten(plan.serialId, row);
       return rechecked(row, plan.serialId);
     } catch (error) {
       // Penjaga CAS gagal (serial atau klaim foto berubah), BU target direbut (PRIMARY), kejadian dengan pengenal ini
@@ -360,14 +411,33 @@ export async function lookupSerialsMany(
   if (serials.length === 0) return { found: [] };
   const marks = serials.map(() => '?').join(', ');
   const rows = await env.DB.prepare(
-    `SELECT s.id, s.serial, s.item_id, s.bu_id, s.location_id, bu.code AS bu_code, bu.name AS bu_name, s.status, s.open_case_id, b.name AS brand_name, i.model, i.proof_required, i.proof_min FROM serials s JOIN business_units bu ON bu.id = s.bu_id LEFT JOIN items i ON i.id = s.item_id LEFT JOIN brands b ON b.id = i.brand_id WHERE ${liveWhere('s')} AND s.serial IN (${marks}) ORDER BY ${SERIAL_PICK_ORDER_SQL}`,
+    `SELECT s.id, s.serial, s.item_id, s.bu_id, s.location_id, bu.code AS bu_code, bu.name AS bu_name, s.status, s.open_case_id, b.name AS brand_name, i.model, i.proof_required, i.proof_min FROM serials s JOIN business_units bu ON bu.id = s.bu_id LEFT JOIN items i ON i.id = s.item_id LEFT JOIN brands b ON b.id = i.brand_id WHERE ${liveWhere('s')} AND s.id IN (SELECT sn.serial_id FROM serial_numbers sn WHERE sn.serial IN (${marks}) AND sn.deleted_at = '') ORDER BY ${SERIAL_PICK_ORDER_SQL}`,
   )
     .bind(...serials)
     .all<ExistingRow>();
-  // Selama serial ganda lama belum disatukan: satu entri per serial, catatan yang sama dengan pilihan jalur tulis.
+  // Semua nomor tiap unit (urut slot): satu unit dipetakan dari nomor MANA PUN yang dikirim, jadi nomor ke-2 pun ketemu.
+  const unitIds = rows.results.map((entry) => entry.id.trim());
+  const numbersOfUnit = new Map<string, string[]>();
+  if (unitIds.length > 0) {
+    const numbers = await env.DB.prepare(
+      `SELECT serial_id, serial FROM serial_numbers WHERE serial_id IN (${unitIds.map(() => '?').join(', ')}) AND deleted_at = '' ORDER BY serial_id, slot`,
+    )
+      .bind(...unitIds)
+      .all<{ serial_id: string; serial: string }>();
+    for (const entry of numbers.results) {
+      const list = numbersOfUnit.get(entry.serial_id.trim()) ?? [];
+      list.push(entry.serial);
+      numbersOfUnit.set(entry.serial_id.trim(), list);
+    }
+  }
+  // Selama serial ganda lama belum disatukan: satu unit per nomor yang dikirim, catatan yang sama dengan pilihan jalur tulis.
   const picked = new Map<string, ExistingRow>();
-  for (const entry of rows.results) if (!picked.has(entry.serial)) picked.set(entry.serial, entry);
-  const chosen = [...picked.values()];
+  for (const entry of rows.results) {
+    for (const number of numbersOfUnit.get(entry.id.trim()) ?? [entry.serial]) {
+      if (serials.includes(number) && !picked.has(number)) picked.set(number, entry);
+    }
+  }
+  const chosen = [...new Set(picked.values())];
   if (chosen.length === 0) return { found: [] };
   const ids = chosen.map((entry) => entry.id.trim());
   const history = await env.DB.prepare(
@@ -434,8 +504,10 @@ export async function lookupSerialsMany(
     const unitLocationLabel = reveal ? locationNames.get(unitLocationId) : undefined;
     const status = entry.status.trim();
     const required = Number(entry.proof_required ?? 0) === 1;
+    const numbers = numbersOfUnit.get(id) ?? [entry.serial];
     return {
       serial: entry.serial,
+      ...(numbers.length > 1 ? { serials: numbers } : {}),
       id,
       itemId: entry.item_id.trim(),
       itemLabel: `${entry.brand_name ?? ''} ${(entry.model ?? '').trim()}`.trim(),

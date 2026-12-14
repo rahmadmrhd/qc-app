@@ -24,8 +24,10 @@ import { todayWib } from '../lib/locations';
 import {
   serialDetailQueryOptions,
   serialItemOptionsQueryOptions,
+  serialItemsByIdQueryOptions,
   useUpdateSerial,
 } from '../queries';
+import { PairSerialField } from './pair-serial-field';
 import { SerialLocationField } from './serial-location-field';
 import { SerialNoteField } from './serial-note-field';
 
@@ -58,7 +60,11 @@ export function EditSerialDialog({ serial, onClose }: EditSerialDialogProps) {
   const [notice, setNotice] = useState<string | null>(null);
   const [conflicts, setConflicts] = useState<FieldErrors>({});
   const [serialText, setSerialText] = useState(serial.serial);
-  const [item, setItem] = useState({ id: serial.itemId, label: serial.itemLabel });
+  const [serial2Text, setSerial2Text] = useState(serial.serial2 ?? '');
+  const [item, setItem] = useState<{ id: string; label: string; serialCount?: 1 | 2 }>({
+    id: serial.itemId,
+    label: serial.itemLabel,
+  });
   const [testDate, setTestDate] = useState(serial.testDate);
   const [sample, setSample] = useState(serial.sample);
   const [note, setNote] = useState(serial.note);
@@ -68,6 +74,8 @@ export function EditSerialDialog({ serial, onClose }: EditSerialDialogProps) {
   const [error, setError] = useState<string | null>(null);
 
   const { data, isFetching } = useQuery(serialItemOptionsQueryOptions(itemTerm.trim()));
+  // Jumlah nomor per unit item saat ini (item awal dibaca per id; item yang baru dipilih membawanya dari daftar).
+  const { data: currentItemData } = useQuery(serialItemsByIdQueryOptions([serial.itemId]));
   // BU serial tidak lagi terikat BU item (spek Catat wajib foto butir N): semua item yang terlihat boleh dipilih.
   const itemOptions: LinkOption[] = (data?.items ?? []).map((option) => ({
     id: option.id,
@@ -78,10 +86,19 @@ export function EditSerialDialog({ serial, onClose }: EditSerialDialogProps) {
   const locationLocked = base.custody !== 'qc';
   const normalized = normalizeSerial(serialText);
   const serialInvalid = serialProblem(normalized) !== null;
+  // Nomor ke-2: tampil bila item berpasangan ATAU unit sudah punya nomor ke-2 (unit lama dari item yang baru ditandai
+  // pair boleh tetap satu nomor dan dilengkapi di sini; yang sudah terisi tak bisa dikosongkan lagi).
+  const baseSerial2 = base.serial2 ?? '';
+  const itemSerialCount =
+    item.serialCount ?? currentItemData?.items.find((option) => option.id === item.id)?.serialCount;
+  const showPair = itemSerialCount === 2 || baseSerial2 !== '';
+  const normalized2 = showPair ? normalizeSerial(serial2Text) : baseSerial2;
+  const serial2Invalid = normalized2 !== '' && serialProblem(normalized2) !== null;
   // Catatan yang tak disentuh dikirim apa adanya (tanpa pangkas diam-diam): hanya suntingan pengguna yang dipangkas.
   const noteOut = note === base.note ? base.note : note.trim();
   const changed =
     normalized !== base.serial ||
+    normalized2 !== baseSerial2 ||
     item.id !== base.itemId ||
     testDate !== base.testDate ||
     sample !== base.sample ||
@@ -90,6 +107,8 @@ export function EditSerialDialog({ serial, onClose }: EditSerialDialogProps) {
   const today = todayWib();
   const valid =
     !serialInvalid &&
+    !serial2Invalid &&
+    normalized2 !== normalized &&
     isIsoDate(testDate) &&
     testDate <= today &&
     item.id !== '' &&
@@ -106,6 +125,7 @@ export function EditSerialDialog({ serial, onClose }: EditSerialDialogProps) {
       ).serial;
       const mine = {
         serial: normalizeSerial(serialText),
+        serial2: normalized2,
         itemId: item.id,
         testDate,
         sample,
@@ -114,6 +134,7 @@ export function EditSerialDialog({ serial, onClose }: EditSerialDialogProps) {
       };
       const theirs = {
         serial: fresh.serial,
+        serial2: fresh.serial2 ?? '',
         itemId: fresh.itemId,
         testDate: fresh.testDate,
         sample: fresh.sample,
@@ -122,6 +143,7 @@ export function EditSerialDialog({ serial, onClose }: EditSerialDialogProps) {
       };
       const before = {
         serial: base.serial,
+        serial2: baseSerial2,
         itemId: base.itemId,
         testDate: base.testDate,
         sample: base.sample,
@@ -131,6 +153,7 @@ export function EditSerialDialog({ serial, onClose }: EditSerialDialogProps) {
       const next: FieldErrors = {};
       const show: Record<keyof SerialEditable, string> = {
         serial: fresh.serial,
+        serial2: fresh.serial2 ?? '',
         itemId: fresh.itemLabel,
         testDate: fresh.testDate,
         sample: fresh.sample ? 'Sample' : 'Bukan sample',
@@ -144,6 +167,7 @@ export function EditSerialDialog({ serial, onClose }: EditSerialDialogProps) {
         }
       }
       if (mine.serial === before.serial) setSerialText(fresh.serial);
+      if (mine.serial2 === before.serial2) setSerial2Text(fresh.serial2 ?? '');
       if (mine.itemId === before.itemId) setItem({ id: fresh.itemId, label: fresh.itemLabel });
       if (mine.testDate === before.testDate) setTestDate(fresh.testDate);
       if (mine.sample === before.sample) setSample(fresh.sample);
@@ -171,6 +195,7 @@ export function EditSerialDialog({ serial, onClose }: EditSerialDialogProps) {
         id: serial.id,
         expectedUpdatedAt: base.updatedAt,
         serial: normalized,
+        ...(showPair ? { serial2: normalized2 } : {}),
         itemId: item.id,
         testDate,
         sample,
@@ -187,6 +212,7 @@ export function EditSerialDialog({ serial, onClose }: EditSerialDialogProps) {
         const next: FieldErrors = {};
         for (const key of [
           'serial',
+          'serial2',
           'itemId',
           'testDate',
           'sample',
@@ -217,19 +243,46 @@ export function EditSerialDialog({ serial, onClose }: EditSerialDialogProps) {
         </DialogHeader>
         <div className="space-y-3">
           <div className="space-y-1.5">
-            <Label htmlFor="edit-serial" required>
-              Serial
-            </Label>
-            <Input
-              id="edit-serial"
-              aria-required="true"
-              className="font-mono"
-              value={serialText}
-              aria-invalid={serialInvalid || fieldErrors.serial ? true : undefined}
-              onChange={(event) => setSerialText(event.target.value)}
-            />
-            <FieldError errors={[fieldErrors.serial]} />
+            {showPair ? (
+              <>
+                <Label required>Serial</Label>
+                <PairSerialField
+                  label="Serial"
+                  serial={serialText}
+                  serial2={serial2Text}
+                  onChange={(next) => {
+                    if (baseSerial2 !== '' && normalizeSerial(next.serial2) === '') {
+                      return 'Nomor ke-2 tidak bisa dikosongkan';
+                    }
+                    setSerialText(next.serial);
+                    setSerial2Text(next.serial2);
+                    return null;
+                  }}
+                />
+                {baseSerial2 === '' && normalized2 === '' ? (
+                  <p className="text-xs text-warning-text">
+                    Item ini berpasangan: serial ke-2 belum diisi.
+                  </p>
+                ) : null}
+              </>
+            ) : (
+              <>
+                <Label htmlFor="edit-serial" required>
+                  Serial
+                </Label>
+                <Input
+                  id="edit-serial"
+                  aria-required="true"
+                  className="font-mono"
+                  value={serialText}
+                  aria-invalid={serialInvalid || fieldErrors.serial ? true : undefined}
+                  onChange={(event) => setSerialText(event.target.value)}
+                />
+              </>
+            )}
+            <FieldError errors={[fieldErrors.serial, fieldErrors.serial2]} />
             <ConflictNote text={conflicts.serial} />
+            <ConflictNote text={conflicts.serial2} />
           </div>
           <LinkField
             id="edit-item"
@@ -243,9 +296,14 @@ export function EditSerialDialog({ serial, onClose }: EditSerialDialogProps) {
             hasMore={data?.nextCursor != null}
             onSearchChange={setItemTerm}
             searchDebounceMs={200}
-            onChange={(id) =>
-              setItem({ id: id ?? '', label: itemOptions.find((o) => o.id === id)?.label ?? '' })
-            }
+            onChange={(id) => {
+              const picked = data?.items.find((o) => o.id === id);
+              setItem({
+                id: id ?? '',
+                label: picked?.label ?? '',
+                ...(picked?.serialCount === undefined ? {} : { serialCount: picked.serialCount }),
+              });
+            }}
             error={fieldErrors.itemId}
           />
           <ConflictNote text={conflicts.itemId} />

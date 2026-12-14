@@ -18,7 +18,7 @@ import type {
   WarehouseOrdersPageDto,
 } from '@shared/contract';
 import {
-  clipboardText,
+  clipboardRows,
   WAREHOUSE_LIMITS,
   type WarehouseDispatchStatus,
 } from '@shared/serial-warehouse';
@@ -266,7 +266,7 @@ export async function listWarehouseDispatchSerials(
   const rows = await env.DB.prepare(
     // Pencatatan ready: info kardus (urutan `seq` sudah berurutan menurut nomor kardus karena kardus diisi berurutan).
     // Pencatatan note: kardus diturunkan dari urutan serial yang diterima (`rank_in`) dan kardus awal/isi per kardus header.
-    "SELECT (SELECT COUNT(*) FROM warehouse_dispatch_serials x WHERE x.dispatch_id = w.dispatch_id AND x.seq < w.seq) AS rank_in, (SELECT COUNT(*) FROM warehouse_dispatch_serials y WHERE y.dispatch_id = w.dispatch_id) AS total_in, w.seq, w.serial_id, w.serial, w.created_new, (s.id IS NULL OR s.deleted_at <> '') AS deleted, b.id AS box_id, b.number AS box_number, b.capacity AS box_capacity, (SELECT COUNT(*) FROM warehouse_ready_serials rc WHERE rc.box_id = b.id) AS box_count FROM warehouse_dispatch_serials w LEFT JOIN serials s ON s.id = w.serial_id LEFT JOIN warehouse_ready_serials r ON r.serial_id = w.serial_id AND r.dispatch_id = w.dispatch_id LEFT JOIN warehouse_ready_boxes b ON b.id = r.box_id WHERE w.dispatch_id = ? AND w.seq > ? ORDER BY w.seq LIMIT ?",
+    "SELECT (SELECT COUNT(*) FROM warehouse_dispatch_serials x WHERE x.dispatch_id = w.dispatch_id AND x.seq < w.seq) AS rank_in, (SELECT COUNT(*) FROM warehouse_dispatch_serials y WHERE y.dispatch_id = w.dispatch_id) AS total_in, w.seq, w.serial_id, w.serial, w.serial2, w.created_new, (s.id IS NULL OR s.deleted_at <> '') AS deleted, b.id AS box_id, b.number AS box_number, b.capacity AS box_capacity, (SELECT COUNT(*) FROM warehouse_ready_serials rc WHERE rc.box_id = b.id) AS box_count FROM warehouse_dispatch_serials w LEFT JOIN serials s ON s.id = w.serial_id LEFT JOIN warehouse_ready_serials r ON r.serial_id = w.serial_id AND r.dispatch_id = w.dispatch_id LEFT JOIN warehouse_ready_boxes b ON b.id = r.box_id WHERE w.dispatch_id = ? AND w.seq > ? ORDER BY w.seq LIMIT ?",
   )
     .bind(dispatch.id.trim(), Number.isFinite(after) ? after : -1, limit + 1)
     .all<{
@@ -275,6 +275,7 @@ export async function listWarehouseDispatchSerials(
       seq: number | string;
       serial_id: string;
       serial: string;
+      serial2: string;
       created_new: number | string;
       deleted: number | string;
       box_id: string | null;
@@ -310,6 +311,7 @@ export async function listWarehouseDispatchSerials(
         seq: Number(row.seq),
         serialId: row.serial_id.trim(),
         serial: row.serial,
+        ...(row.serial2 !== '' ? { serial2: row.serial2 } : {}),
         createdNew: Number(row.created_new) === 1,
         deleted: Number(row.deleted) === 1,
       }),
@@ -329,5 +331,6 @@ export async function warehouseCopyText(
     throw appError('CONFLICT', 'Pengeluaran belum selesai');
   }
   const serials = await loadDispatchSerialNumbers(env.DB, dispatch.id.trim());
-  return { text: clipboardText(serials), count: serials.length };
+  // Satu unit satu baris; unit berpasangan `SN1<TAB>SN2`; apostrof pada sel berawalan rumus (kedua nomor).
+  return { text: clipboardRows(serials), count: serials.length };
 }

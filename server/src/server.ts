@@ -20,6 +20,7 @@ import { backfillClFolders } from '@server/modules/countrylock/folders-service';
 import { seedCountryLockFirmwares } from '@server/modules/countrylock/seed';
 import { upgradeCountryLockSettings } from '@server/modules/countrylock/settings-upgrade';
 import { drainVisitRecordings } from '@server/modules/dashboard/share-visits';
+import { backfillItemKeys } from '@server/modules/item/key-backfill';
 import { closeAllNotificationStreams } from '@server/modules/notification/stream-hub';
 import { createWebPushSender } from '@server/modules/notification/web-push';
 import { backfillPostelStickers } from '@server/modules/postel/stickers';
@@ -27,6 +28,7 @@ import {
   backfillSerialBusinessUnits,
   ensureSerialUniqueIndex,
 } from '@server/modules/serial/bu-history';
+import { backfillSerialNumbers, ensureSerialNumbersIndex } from '@server/modules/serial/numbers';
 import { createProofStore } from '@server/modules/serial/proof/store';
 import { ensureSystemStickerTypes } from '@server/modules/sticker/system-types';
 
@@ -163,6 +165,13 @@ export function createServer(config: Config, options: ServerOptions = {}): QcSer
         } catch (error) {
           console.error('Pengisian identitas berkas bundel Country Lock gagal:', error);
         }
+        // Kunci item (merk+tipe dan nama lain) mengikuti aturan kunci tipe baru (`+` dan titik antar angka bermakna);
+        // idempoten, hanya baris yang berubah ditulis, galat dicatat tanpa menggagalkan start.
+        try {
+          await backfillItemKeys(env);
+        } catch (error) {
+          console.error('Penghitungan ulang kunci item gagal:', error);
+        }
         try {
           await backfillPostelStickers(env);
         } catch (error) {
@@ -175,6 +184,13 @@ export function createServer(config: Config, options: ServerOptions = {}): QcSer
           await ensureSerialUniqueIndex(env);
         } catch (error) {
           console.error('Persiapan riwayat BU serial gagal:', error);
+        }
+        // Serial pair: slot 1 `serial_numbers` semua catatan dilengkapi, lalu indeks unik nomor dibuat bila tak ada ganda.
+        try {
+          await backfillSerialNumbers(env.DB);
+          await ensureSerialNumbersIndex(env.DB);
+        } catch (error) {
+          console.error('Persiapan nomor serial (serial pair) gagal:', error);
         }
       }
       startBackground();

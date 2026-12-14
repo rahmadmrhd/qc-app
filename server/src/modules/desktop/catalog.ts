@@ -25,6 +25,7 @@ import {
   DESKTOP_CATALOG_VERSION,
   type DesktopCatalogDto,
 } from '@shared/desktop-catalog';
+import { type MatchItem, parseItemFilter } from '@shared/item-match';
 import {
   type MatchSticker,
   type StickerRule,
@@ -51,6 +52,7 @@ interface ItemRow {
   aliases: string;
   firmware: string;
   parallel_inject: number | string;
+  serial_count: number | string;
 }
 
 interface StickerRow {
@@ -67,6 +69,7 @@ interface TypeRow {
   name: string;
   rule: string;
   system_kind: string;
+  item_filter: string;
 }
 
 const placeholders = (count: number): string => Array.from({ length: count }, () => '?').join(', ');
@@ -146,7 +149,7 @@ export async function buildDesktopCatalog(env: Env): Promise<DesktopCatalogDto> 
   const itemRows = (
     await db
       .prepare(
-        `SELECT i.id, i.brand_id, b.name AS brand, i.model, i.aliases, i.firmware, i.parallel_inject FROM items i JOIN brands b ON b.id = i.brand_id WHERE ${liveWhere('i')} AND i.is_country_lock = 'true' AND i.status = 'active' AND EXISTS (SELECT 1 FROM item_business_units ibu WHERE ibu.item_id = i.id) ORDER BY b.name, i.model, i.id`,
+        `SELECT i.id, i.brand_id, b.name AS brand, i.model, i.aliases, i.firmware, i.parallel_inject, i.serial_count FROM items i JOIN brands b ON b.id = i.brand_id WHERE ${liveWhere('i')} AND i.is_country_lock = 'true' AND i.status = 'active' AND EXISTS (SELECT 1 FROM item_business_units ibu WHERE ibu.item_id = i.id) ORDER BY b.name, i.model, i.id`,
       )
       .all<ItemRow>()
   ).results;
@@ -158,7 +161,7 @@ export async function buildDesktopCatalog(env: Env): Promise<DesktopCatalogDto> 
     await Promise.all([
       db
         .prepare(
-          `SELECT id, name, rule, system_kind FROM sticker_types WHERE ${liveWhere()} ORDER BY name, id`,
+          `SELECT id, name, rule, system_kind, item_filter FROM sticker_types WHERE ${liveWhere()} ORDER BY name, id`,
         )
         .all<TypeRow>(),
       db
@@ -193,10 +196,11 @@ export async function buildDesktopCatalog(env: Env): Promise<DesktopCatalogDto> 
     name: row.name,
     rule: toRule(row.rule),
     systemKind: row.system_kind.trim() as StickerSystemKind,
+    itemFilter: parseItemFilter(row.item_filter),
   }));
 
   /** Stiker yang berlaku bagi item: gabungan `stickersForType` atas semua jenis (aturan `group` menurut jenis sistem). */
-  const applicableTo = (itemId: string, buIds: readonly string[]): string[] => {
+  const applicableTo = (itemId: string, buIds: readonly string[], match: MatchItem): string[] => {
     const designId = designIds.get(itemId) ?? '';
     const latest = designId === '' ? undefined : latestManualBook.get(designId);
     const postel = postelStickers.get(itemId);
@@ -210,7 +214,7 @@ export async function buildDesktopCatalog(env: Env): Promise<DesktopCatalogDto> 
             : type.systemKind === 'postel'
               ? new Set(postel === undefined ? [] : [postel])
               : new Set<string>();
-      for (const sticker of stickersForType(type, matchStickers, buIds, group)) {
+      for (const sticker of stickersForType(type, matchStickers, buIds, group, match)) {
         found.add(sticker.id);
       }
     }
@@ -242,8 +246,14 @@ export async function buildDesktopCatalog(env: Env): Promise<DesktopCatalogDto> 
       aliases: parseStrings(row.aliases),
       firmware: row.firmware.trim(),
       parallelInject: Number(row.parallel_inject) === 1,
+      serialCount: Number(row.serial_count) === 2 ? 2 : 1,
       businessUnits,
-      stickerIds: applicableTo(id, buIds),
+      stickerIds: applicableTo(id, buIds, {
+        brand: row.brand,
+        model: row.model.trim(),
+        aliases: parseStrings(row.aliases),
+        firmware: row.firmware.trim(),
+      }),
       stickerPhotos: withoutDeletedStickers(
         resolveInstructionViews(instructionContext, id, buIds, instructions.get(id) ?? []),
       ),

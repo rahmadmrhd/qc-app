@@ -35,6 +35,23 @@ describe('openDraftStore', () => {
     store.close();
   });
 
+  test('baris pair (serialCount 2) dengan serial2 tersimpan utuh; baris lama tanpa serial2 tetap termuat', () => {
+    const pair = { ...row('AB12'), serialCount: 2, serial2: 'CD34' };
+    const legacy = row('EF56');
+    const store = openDraftStore(file);
+    store.save([pair, legacy]);
+    expect(store.load()).toEqual([pair, legacy]);
+    store.close();
+  });
+
+  test('baris pair yang belum punya serial2 tersimpan apa adanya (dilengkapi renderer)', () => {
+    const pending = { ...row('AB12'), serialCount: 2 };
+    const store = openDraftStore(file);
+    store.save([pending]);
+    expect(store.load()).toEqual([pending]);
+    store.close();
+  });
+
   test('simpan daftar kosong menghapus draft', () => {
     const store = openDraftStore(file);
     store.save([row('AB12')]);

@@ -5,7 +5,8 @@ import { restCall } from '@server-test/rest-call';
 import { SERIAL_USERS, seedSerial, seedSerialWorld } from '@server-test/serial-fixtures';
 import { createTestEnv, type TestEnv } from '@server-test/test-env';
 import { moveBuStatements } from './bu-history';
-import { loadSerialRowBySerial } from './repo';
+import { ensureSerialNumbersIndex } from './numbers';
+import { loadSerialRowByNumber } from './repo';
 
 setDefaultTimeout(60_000);
 
@@ -561,18 +562,21 @@ describe('serial ganda lama (indeks serials_serial belum terpasang): pilihan cat
   beforeEach(async () => {
     await env.DB.prepare('DROP INDEX IF EXISTS serials_serial ON serials').run();
     await env.DB.prepare('DROP INDEX IF EXISTS serials_serial_live ON serials').run();
+    await env.DB.prepare('DROP INDEX IF EXISTS serial_numbers_live ON serial_numbers').run();
     await seedBusinessUnit(env, { id: 'bu-c', code: 'C' });
   });
   afterEach(async () => {
     // Skema dipakai bersama tes lain dalam proses ini: kembalikan indeks unik.
     await env.DB.prepare('DELETE FROM serials').run();
+    await env.DB.prepare('DELETE FROM serial_numbers').run();
     await env.DB.prepare(
       'CREATE UNIQUE INDEX IF NOT EXISTS serials_serial_live ON serials (serial, deleted_at)',
     ).run();
+    await ensureSerialNumbersIndex(env.DB);
   });
 
   const picked = async (): Promise<string | undefined> =>
-    (await loadSerialRowBySerial(env.DB, 'AB12'))?.id.trim();
+    (await loadSerialRowByNumber(env.DB, 'AB12'))?.id.trim();
 
   test('laporan aktif, lalu Rusak, lalu terbaru (sama dengan pemenang skrip penyatuan), apa pun urutan penyisipan', async () => {
     // sn1 (BU A, baik, 2026-11-12) sudah ada. Sisipkan yang lebih baru lebih dulu dan yang lama belakangan.

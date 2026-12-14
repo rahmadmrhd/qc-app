@@ -432,6 +432,20 @@ Spek: `docs/superpowers/specs/2026-11-20-soft-delete-design.md`, rencana `docs/s
 | H9 | Buka `/serial/new` dan `/serial/report` di desktop dan di ponsel 375 px | Judul, Batal, dan Simpan/Lapor rusak di bar judul (desktop) atau bar bawah (ponsel, ditambah tombol kamera dan menu Impor/Ekspor); Simpan ditahan selama unggahan foto dengan alasan terlihat | 48 |
 | H10 | Di aplikasi desktop (dialog Catat Serial Number Country Lock), perhatikan field Item, BU, dan Lokasi | Tidak ada tautan "Buka" (jendela baru ditolak cangkang); di peramban tautan tetap ada bagi pemegang izin | 49 |
 
+## Serial pair (2026-12-13)
+
+Spek: `docs/superpowers/specs/2026-12-13-tipe-serupa-serial-pair-aturan-stiker-design.md` bagian 3-4. Uji di staging dengan akun `serial: edit` dan `serialwh: edit`. Siapkan satu Item dengan "Serial per unit" = 2 dan satu Item biasa.
+
+| # | Langkah | Hasil yang diharapkan | Spek |
+|---|---|---|---|
+| SP1 | Tempel dua kolom dari Excel (TAB) di Catat Serial untuk Item pair | Satu baris menjadi satu unit lengkap (SN 1 dan SN 2); baris satu kolom mengikuti mode scan | 3 |
+| SP2 | Scan dengan kamera pada mode Berpasangan, lalu ganti ke Per kolom lewat "Mulai kolom SN 2" | Urutan slot sesuai mode; petunjuk "Berikutnya" benar; mode tetap diingat setelah dialog ditutup dan dibuka lagi | 3 |
+| SP3 | Pada Item pair yang wajib foto, scan satu unit tanpa foto lalu Simpan | Ditolak sesuai minimum foto per pasangan; setelah foto cukup, Simpan berhasil dan daftar menampilkan "SN1 / SN2" | 3, 4 |
+| SP4 | Cari unit lewat SN 2 di daftar Serial Number dan di Lapor Rusak | Unit ditemukan; Lapor Rusak satu laporan per unit | 3 |
+| SP5 | Lapor Rusak untuk serial baru pada Item pair | Field Serial ke-2 wajib; SN 2 yang sudah dipakai unit lain memblokir tombol dan menyebut pemiliknya | 3 |
+| SP6 | Ubah Item dari "Serial per unit" 2 menjadi 1 saat masih ada unit berpasangan | Ditolak (CONFLICT) dengan pesan jelas | 3 |
+| SP7 | Keluar Gudang dengan Item pair: satu unit lewat scan nomor ke-2, lalu Simpan | Satu baris per unit; hitungan dan kardus menghitung unit; stok stiker terpotong satu kali per unit | 4 |
+
 ## Keluar Gudang, badge dan filter Serial Number, dan saran Item (2026-11-26)
 
 Spek: `docs/superpowers/specs/2026-11-26-serial-keluar-gudang-design.md`. Uji di staging dengan akun `serialwh: edit` dan `serialwh: view` pada satu BU, serta satu akun tanpa izin `serialwh`. Siapkan item yang boleh dicatat, satu serial Lolos yang sudah ada, dan satu item wajib foto.

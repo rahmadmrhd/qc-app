@@ -175,6 +175,8 @@ const isText = (value: unknown, max: number): value is string =>
   typeof value === 'string' && value.trim() !== '' && value.length <= max;
 
 const NOTE_IMAGE_MESSAGE = 'Catatan tidak boleh memuat gambar.';
+/** Dua nomor satu unit tidak boleh sama (setelah normalisasi, jadi format MAC yang berbeda juga dianggap sama). */
+export const SAME_SERIAL_MESSAGE = 'Serial ke-2 tidak boleh sama dengan serial pertama';
 
 /** Catatan serial memakai editor tanpa gambar: rujukan berkas `qcfile:<id>` ditolak (pesan/laporan boleh bergambar). */
 const noteHasImages = (note: string): boolean => extractFileRefs(note).length > 0;
@@ -191,6 +193,14 @@ export function parseSerialRow(raw: unknown, today: string): ParsedSerialRow {
   if (typeof source.serial !== 'string') return fail('Serial tidak valid');
   const serial = normalizeSerial(source.serial);
   if (serialProblem(serial) !== null) return fail('Serial tidak valid');
+  // Nomor ke-2 (unit berpasangan): opsional; kosong = tidak ada. Wajib/ditolaknya menurut item dinilai service.
+  let serial2: string | undefined;
+  if (source.serial2 !== undefined && source.serial2 !== null && source.serial2 !== '') {
+    if (typeof source.serial2 !== 'string') return fail('Serial ke-2 tidak valid');
+    serial2 = normalizeSerial(source.serial2);
+    if (serialProblem(serial2) !== null) return fail('Serial ke-2 tidak valid');
+    if (serial2 === serial) return fail(SAME_SERIAL_MESSAGE);
+  }
   if (!isText(source.itemId, 100) || !isText(source.buId, 100) || !isText(source.locationId, 100)) {
     return fail('Item, BU, atau lokasi tidak valid');
   }
@@ -255,6 +265,7 @@ export function parseSerialRow(raw: unknown, today: string): ParsedSerialRow {
     row: {
       clientId,
       serial,
+      ...(serial2 === undefined ? {} : { serial2 }),
       itemId: source.itemId,
       buId: source.buId,
       testDate: source.testDate,
@@ -413,6 +424,14 @@ export type ParsedEditable =
 
 const EDITABLE_KEYS = ['serial', 'itemId', 'testDate', 'sample', 'note', 'locationId'] as const;
 
+/** Nomor ke-2 pada edit: `''` = permintaan menghapus (ditolak service bila unit sudah berpasangan). */
+function parseSerial2(value: unknown): { ok: true; value: string } | { ok: false } {
+  if (typeof value !== 'string') return { ok: false };
+  if (value.trim() === '') return { ok: true, value: '' };
+  const serial = normalizeSerial(value);
+  return serialProblem(serial) === null ? { ok: true, value: serial } : { ok: false };
+}
+
 /**
  * Bidang yang boleh diubah. `requireAll` (PUT utuh) mewajibkan keenam bidang; selain itu hanya yang ada yang
  * diperiksa (massal). Serial dinormalisasi; tanggal uji tidak boleh di masa depan menurut `today` WIB.
@@ -468,6 +487,11 @@ export function parseEditable(
       if (noteHasImages(value)) return { ok: false, field: key, message: NOTE_IMAGE_MESSAGE };
       fields.note = value;
     }
+  }
+  if (source.serial2 !== undefined) {
+    const parsed = parseSerial2(source.serial2);
+    if (!parsed.ok) return { ok: false, field: 'serial2', message: 'Serial ke-2 tidak valid' };
+    fields.serial2 = parsed.value;
   }
   return { ok: true, fields };
 }
@@ -827,6 +851,13 @@ export function validateSerialReportNew(raw: unknown): SerialReportNewInput {
   const text = reader.str('serial', { required: true, max: 100 });
   const serial = normalizeSerial(text);
   if (text !== '' && serialProblem(serial) !== null) reader.fail('serial', 'Serial tidak valid');
+  const text2 = reader.str('serial2', { max: 100 });
+  const serial2 = text2 === '' ? '' : normalizeSerial(text2);
+  if (serial2 !== '' && serialProblem(serial2) !== null) {
+    reader.fail('serial2', 'Serial ke-2 tidak valid');
+  } else if (serial2 !== '' && serial2 === serial) {
+    reader.fail('serial2', SAME_SERIAL_MESSAGE);
+  }
   const itemId = reader.str('itemId', { required: true, max: 100 });
   const buId = reader.str('buId', { required: true, max: 100 });
   const locationId = reader.str('locationId', { required: true, max: 100 });
@@ -835,7 +866,15 @@ export function validateSerialReportNew(raw: unknown): SerialReportNewInput {
   const message = readMessage(reader);
   if (message.trim() === '') reader.fail('message', 'Isi dulu catatan laporannya');
   reader.done();
-  return { serial, itemId, buId, locationId, message, occurredOn };
+  return {
+    serial,
+    ...(serial2 === '' ? {} : { serial2 }),
+    itemId,
+    buId,
+    locationId,
+    message,
+    occurredOn,
+  };
 }
 
 /** Daftar Laporan: semua filter opsional; `status` `active`/`closed`; `limit` 1-100; kursor = `created_at|number`. */

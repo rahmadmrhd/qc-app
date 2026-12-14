@@ -87,6 +87,12 @@ describe('font', () => {
 });
 
 describe('stampLines', () => {
+  test('serial pair: satu baris SN memuat kedua nomor, jumlah baris cap tetap', () => {
+    const lines = stampLines({ ...SNAPSHOT, serial: 'AAA111 / BBB222' });
+    expect(lines[0]).toBe('SN: AAA111 / BBB222');
+    expect(lines).toHaveLength(stampLines(SNAPSHOT).length);
+  });
+
   test('empat baris persis rancangan, waktu WIB dari ISO UTC', () => {
     expect(stampLines(SNAPSHOT)).toEqual([
       'SN: ABC123',

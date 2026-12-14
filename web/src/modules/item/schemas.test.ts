@@ -11,6 +11,7 @@ const valid = {
   parallelInject: false,
   proofRequired: false,
   proofMin: 1,
+  serialCount: 1 as const,
   boxSize: 0,
   aliasesText: '',
   stickerPhotos: [],
@@ -197,6 +198,7 @@ test('toSaveItemInput merapikan teks dan mengubah nama lain menjadi daftar; id h
     parallelInject: false,
     proofRequired: false,
     proofMin: 1,
+    serialCount: 1,
     boxSize: 0,
     aliases: ['ES24', 'AirFiber'],
     stickerPhotos: [
@@ -283,6 +285,7 @@ test('toItemFormDefaults: kosong tanpa item; dari item menggabungkan nama lain p
     proofRequired: false,
     proofMin: 1,
     boxSize: 0,
+    serialCount: 1,
     aliasesText: '',
     stickerPhotos: [],
     accessories: [],
@@ -353,6 +356,7 @@ test('toSaveItemInput menyertakan expectedUpdatedAt hanya untuk ubah', () => {
     proofRequired: false,
     proofMin: 1,
     boxSize: 0,
+    serialCount: 1,
     aliasesText: '',
     stickerPhotos: [],
     accessories: [],
@@ -403,6 +407,16 @@ test('pcs per kardus: 0 sampai 1000 bilangan bulat, dikirim apa adanya', () => {
     expect(messages({ boxSize }).length).toBeGreaterThan(0);
   }
   expect(toItemFormDefaults({ ...baseItem, boxSize: 24 })).toMatchObject({ boxSize: 24 });
+});
+
+test('serial per unit: 1 atau 2, dikirim apa adanya; default dari ItemDto (tak ada = 1)', () => {
+  expect(messages({ serialCount: 2 })).toEqual([]);
+  expect(toSaveItemInput(itemFormSchema.parse({ ...valid, serialCount: 2 }))).toMatchObject({
+    serialCount: 2,
+  });
+  expect(messages({ serialCount: 3 }).length).toBeGreaterThan(0);
+  expect(toItemFormDefaults({ ...baseItem, serialCount: 2 })).toMatchObject({ serialCount: 2 });
+  expect(toItemFormDefaults(baseItem)).toMatchObject({ serialCount: 1 });
 });
 
 test('boleh inject paralel: dikirim hanya untuk item Country lock; default dari ItemDto', () => {

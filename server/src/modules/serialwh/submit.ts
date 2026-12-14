@@ -72,9 +72,11 @@ import {
   loadOrderRowByKey,
   type OrderRow,
   placeholders,
+  serial2Sql,
   serialsInOrder,
   serialsInPendingDispatches,
   serialsRecordedDone,
+  unitHasNumberSql,
 } from './repo';
 
 const MAX_ATTEMPTS = 3;
@@ -107,6 +109,8 @@ export function headerHash(header: WarehouseSubmitHeader): string {
 interface SerialCheckRow {
   id: string;
   serial: string;
+  /** Nomor ke-2 unit berpasangan; `''` bila bernomor satu. */
+  serial2: string;
   item_id: string;
   status: string;
   custody: string;
@@ -182,6 +186,8 @@ const SKIP_REASONS = {
   noLocation: 'Lokasi tidak ditemukan',
   alreadyRecorded: 'Sudah tercatat WH',
   inOtherPending: 'Sudah ada di pengeluaran lain yang belum selesai',
+  splitPair: 'Dua nomor ini milik unit berbeda',
+  pairMismatch: 'Nomor tidak cocok dengan unit yang sudah ada',
 } as const;
 
 function parseSkipped(json: string | undefined): WarehouseSkippedRowDto[] {
@@ -211,6 +217,8 @@ async function outputOf(
   skipped: WarehouseSkippedRowDto[],
 ): Promise<WarehouseSubmitOutput> {
   const status = dispatch.status.trim() as WarehouseDispatchStatus;
+  const units =
+    status === 'done' ? await loadDispatchSerialNumbers(env.DB, dispatch.id.trim()) : [];
   return {
     dispatchId: dispatch.id.trim(),
     ...(dispatch.kind.trim() === 'ready' || isNoteDispatch(dispatch) || isBareSale(dispatch)
@@ -223,7 +231,10 @@ async function outputOf(
     skipped,
     ...(status === 'done'
       ? {
-          serials: await loadDispatchSerialNumbers(env.DB, dispatch.id.trim()),
+          serials: units.map((unit) => unit.serial),
+          ...(units.some((unit) => unit.serial2 !== '')
+            ? { serials2: units.map((unit) => unit.serial2) }
+            : {}),
           skippedTotal: await skippedTotalOf(env, dispatch.id.trim()),
         }
       : {}),
@@ -416,7 +427,10 @@ async function submitOnce(
 
   // Pra-cek baca untuk pesan per SN; penjaga CAS di dalam batch tetap yang berwenang.
   const ids = rows.flatMap((row) => (row.kind === 'existing' ? [row.serialId] : []));
-  const texts = rows.flatMap((row) => (row.kind === 'new' ? [row.serial] : []));
+  // Nomor ke-1 maupun ke-2 baris baru dapat sudah dimiliki sebuah unit (serial pair: nomor mana pun menemukan unitnya).
+  const texts = rows.flatMap((row) =>
+    row.kind === 'new' ? [row.serial, ...(row.serial2 ? [row.serial2] : [])] : [],
+  );
   const found = new Map<string, SerialCheckRow>();
   const byText = new Map<string, SerialCheckRow>();
   const lookupParts: string[] = [];
@@ -426,18 +440,44 @@ async function submitOnce(
     lookupBinds.push(...ids);
   }
   if (texts.length > 0) {
-    lookupParts.push(`s.serial IN (${placeholders(texts.length)})`);
+    lookupParts.push(unitHasNumberSql('s', `sn.serial IN (${placeholders(texts.length)})`));
     lookupBinds.push(...texts);
   }
   if (lookupParts.length > 0) {
     const result = await env.DB.prepare(
-      `SELECT s.id, s.serial, s.item_id, s.status, s.custody FROM serials s WHERE ${liveWhere('s')} AND (${lookupParts.join(' OR ')})`,
+      `SELECT s.id, s.serial, ${serial2Sql('s')} AS serial2, s.item_id, s.status, s.custody FROM serials s WHERE ${liveWhere('s')} AND (${lookupParts.join(' OR ')})`,
     )
       .bind(...lookupBinds)
       .all<SerialCheckRow>();
     for (const row of result.results) {
       found.set(row.id.trim(), row);
       byText.set(row.serial, row);
+      if (row.serial2 !== '') byText.set(row.serial2, row);
+    }
+  }
+  // Jumlah nomor per unit item ini: unit BARU dari item pair wajib membawa kedua nomor (klien lama tanpa `serial2` ditolak
+  // jelas, bukan tersimpan sebagai unit satu nomor). Pesan memakai id baris (`rows.<n>`), bukan pencocokan teks nomor.
+  const itemRow = await env.DB.prepare(
+    `SELECT serial_count FROM items WHERE id = ? AND ${liveWhere()}`,
+  )
+    .bind(header.itemId)
+    .first<{ serial_count: number | string }>();
+  const pairItem = Number(itemRow?.serial_count ?? 1) === 2;
+  for (const [index, row] of rows.entries()) {
+    if (row.kind !== 'new') continue;
+    const known = byText.get(row.serial) ?? (row.serial2 ? byText.get(row.serial2) : undefined);
+    if (known !== undefined) continue;
+    if (pairItem && !row.serial2) {
+      throw fieldError(
+        `rows.${index}`,
+        `Item ini berpasangan: isi serial ke-2 untuk ${row.serial}`,
+      );
+    }
+    if (!pairItem && row.serial2) {
+      throw fieldError(
+        `rows.${index}`,
+        `Item ini tidak berpasangan: serial ke-2 ${row.serial2} tidak berlaku`,
+      );
     }
   }
   // Baris bermasalah DILEWATI (dilaporkan di `skipped`), tidak menggagalkan potongan; galat tingkat header tetap melempar.
@@ -458,6 +498,8 @@ async function submitOnce(
     index: number;
     serialId: string;
     serial: string;
+    /** Nomor ke-2 unit berpasangan (`''` bila bernomor satu). */
+    serial2: string;
     createdNew: boolean;
     fresh?: { clientId: string; locationId: string; testDate: string };
   }
@@ -474,18 +516,42 @@ async function submitOnce(
         skip(row.serial, reason);
         continue;
       }
-      plans.push({ index, serialId: serial.id.trim(), serial: serial.serial, createdNew: false });
+      plans.push({
+        index,
+        serialId: serial.id.trim(),
+        serial: serial.serial,
+        serial2: serial.serial2,
+        createdNew: false,
+      });
       continue;
     }
-    const already = byText.get(row.serial);
+    // Nomor ke-1 maupun ke-2 yang sudah dimiliki sebuah unit menemukan unit itu (serial pair).
+    const byFirst = byText.get(row.serial);
+    const bySecond = row.serial2 ? byText.get(row.serial2) : undefined;
+    if (byFirst && bySecond && byFirst.id.trim() !== bySecond.id.trim()) {
+      skip(row.serial, SKIP_REASONS.splitPair);
+      continue;
+    }
+    const already = byFirst ?? bySecond;
     if (already) {
       // Serial sudah dicatat (mis. oleh QC di sela draf): diperlakukan sebagai serial yang sudah ada.
+      const owned = [already.serial, already.serial2];
+      if (!owned.includes(row.serial) || (row.serial2 && !owned.includes(row.serial2))) {
+        skip(row.serial, SKIP_REASONS.pairMismatch);
+        continue;
+      }
       const reason = ineligibleReason(already);
       if (reason !== null) {
         skip(row.serial, reason);
         continue;
       }
-      plans.push({ index, serialId: already.id.trim(), serial: already.serial, createdNew: false });
+      plans.push({
+        index,
+        serialId: already.id.trim(),
+        serial: already.serial,
+        serial2: already.serial2,
+        createdNew: false,
+      });
       continue;
     }
     if (row.testDate > today) {
@@ -496,6 +562,7 @@ async function submitOnce(
       index,
       serialId: newId(),
       serial: row.serial,
+      serial2: row.serial2 ?? '',
       createdNew: true,
       fresh: { clientId: row.clientId, locationId: row.locationId, testDate: row.testDate },
     });
@@ -837,6 +904,7 @@ async function submitOnce(
           clientId: plan.fresh.clientId,
           buId,
           serial: plan.serial,
+          ...(plan.serial2 !== '' ? { serial2: plan.serial2 } : {}),
           itemId: header.itemId,
           testDate: plan.fresh.testDate,
           locationId: plan.fresh.locationId,
@@ -932,6 +1000,7 @@ async function submitOnce(
         orderId,
         serialId: plan.serialId,
         serial: plan.serial,
+        serial2: plan.serial2,
         seq,
         createdNew: plan.createdNew,
       }),

@@ -3,6 +3,7 @@ import type { DbStatement, Preparer } from '@server/core/db';
 import type { Env } from '@server/core/env';
 import { deletedWhere, liveWhere } from '@server/core/soft-delete';
 import type { ItemStatus } from '@shared/contract';
+import { brandModelCompact } from '@shared/item-match';
 
 export interface BrandRecord {
   id: string;
@@ -222,12 +223,13 @@ export function insertBrandStmts(db: Preparer, brand: BrandRecord): DbStatement[
   return [
     db
       .prepare(
-        'INSERT INTO brands (id, name, `key`, status, created_at, updated_at, updated_by) VALUES (?, ?, ?, ?, ?, ?, ?)',
+        'INSERT INTO brands (id, name, `key`, model_compact, status, created_at, updated_at, updated_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
       )
       .bind(
         brand.id,
         brand.name,
         brand.key,
+        brandModelCompact(brand.name),
         brand.status,
         brand.createdAt,
         brand.updatedAt,
@@ -258,8 +260,16 @@ export function updateBrandStmts(db: Preparer, brand: BrandRecord): DbStatement[
   return [
     db
       .prepare(
-        'UPDATE brands SET name = ?, `key` = ?, status = ?, updated_at = ?, updated_by = ? WHERE id = ?',
+        'UPDATE brands SET name = ?, `key` = ?, model_compact = ?, status = ?, updated_at = ?, updated_by = ? WHERE id = ?',
       )
-      .bind(brand.name, brand.key, brand.status, brand.updatedAt, brand.updatedBy, brand.id),
+      .bind(
+        brand.name,
+        brand.key,
+        brandModelCompact(brand.name),
+        brand.status,
+        brand.updatedAt,
+        brand.updatedBy,
+        brand.id,
+      ),
   ];
 }

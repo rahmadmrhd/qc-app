@@ -25,10 +25,32 @@ export function isKeyChar(ch: string): boolean {
   return KEY_CHAR_PATTERN.test(ch);
 }
 
+function isAsciiDigitAt(text: string, index: number): boolean {
+  if (index < 0 || index >= text.length) return false;
+  const code = text.charCodeAt(index);
+  return code >= 48 && code <= 57;
+}
+
 export function normalizeKey(text: string): string {
+  return normalizeWith(text, false);
+}
+
+/**
+ * Kunci TIPE item (keputusan pemilik 2026-12-13): seperti `normalizeKey` tetapi mempertahankan `+` di mana pun
+ * (`U6+`, `RB5009UG+S+IN`, `U-POE++`) dan `.` hanya bila berada di antara dua angka (`2.5G`); `-` dan spasi tetap
+ * hanya pemisah; spasi sebelum `+` dirapatkan (`U-POE +` = `U-POE+`, keputusan 2026-12-14).
+ * `normalizeKey` TIDAK berubah (dipakai merk, customer, Postel, dst.).
+ */
+export function normalizeModelKey(text: string): string {
+  return normalizeWith(text, true);
+}
+
+function normalizeWith(text: string, model: boolean): string {
   const lower = text.toLowerCase();
   let result = '';
   let pendingSpace = false;
+  // Mode tipe: spasi SEBELUM `+` dibuang (`u poe +` = `u poe+`, `u poe + +` = `u poe++`). Spasi sesudah `+` tetap
+  // pemisah (`u poe+ 5 pcs` pada baris catatan).
   for (let i = 0; i < lower.length; i++) {
     const code = lower.charCodeAt(i);
     let chunk: string;
@@ -36,6 +58,11 @@ export function normalizeKey(text: string): string {
     if (code < 128) {
       // Jalur cepat ASCII (tanpa regex Unicode): hanya a-z dan 0-9 yang huruf/angka.
       keep = (code >= 97 && code <= 122) || (code >= 48 && code <= 57);
+      if (!keep && model) {
+        // `+` bermakna di mana pun; `.` hanya di antara dua angka.
+        if (code === 43) keep = true;
+        else if (code === 46) keep = isAsciiDigitAt(lower, i - 1) && isAsciiDigitAt(lower, i + 1);
+      }
       chunk = lower.charAt(i);
     } else {
       // Satu titik kode (pasangan surrogate utuh dibaca bersama, seperti iterasi `for...of`).
@@ -46,7 +73,7 @@ export function normalizeKey(text: string): string {
       keep = isKeyChar(chunk);
     }
     if (keep) {
-      if (pendingSpace && result !== '') result += ' ';
+      if (pendingSpace && result !== '' && !(model && chunk === '+')) result += ' ';
       result += chunk;
       pendingSpace = false;
     } else {
@@ -57,7 +84,7 @@ export function normalizeKey(text: string): string {
 }
 
 export function itemKey(brand: string, model: string): string {
-  return `${normalizeKey(brand)} ${normalizeKey(model)}`.trim();
+  return `${normalizeKey(brand)} ${normalizeModelKey(model)}`.trim();
 }
 
 const CR = String.fromCharCode(13);

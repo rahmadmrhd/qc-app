@@ -140,6 +140,40 @@ describe('simpan', () => {
     expect(await itemCount()).toBe(1);
   });
 
+  test('tipe serupa yang beda karena plus bukan duplikat (U-POE, U-POE+, U-POE++); duplikat sungguhan tetap CONFLICT', async () => {
+    for (const model of ['U-POE', 'U-POE+', 'U-POE++']) {
+      await saveItem(env, { ...baseInput, model }, admin);
+    }
+    expect(await itemCount()).toBe(3);
+    const keys = (
+      await env.DB.prepare('SELECT `key` FROM items ORDER BY `key`').all<{ key: string }>()
+    ).results.map((r) => r.key);
+    expect(keys).toEqual(['ubiquiti u poe', 'ubiquiti u poe+', 'ubiquiti u poe++']);
+    for (const variant of ['u poe+', 'U_POE+', ' U-poe+ ']) {
+      const error = await captureAppErrorAsync(() =>
+        saveItem(env, { ...baseInput, model: variant }, admin),
+      );
+      expect(error).toMatchObject({ code: 'CONFLICT' });
+    }
+    expect(await itemCount()).toBe(3);
+  });
+
+  test('nama lain berplus memakai kunci tipe: "U6+" dan "U6" berbeda, nama lain kembar tetap ditolak', async () => {
+    const saved = await saveItem(env, { ...baseInput, model: 'AP-Lite', aliases: ['U6+'] }, admin);
+    expect(saved.aliases).toEqual(['U6+']);
+    const aliasKeys = (
+      await env.DB.prepare('SELECT `key` FROM item_alias_keys').all<{ key: string }>()
+    ).results.map((r) => r.key);
+    expect(aliasKeys).toEqual(['u6+']);
+    // Tipe lain bernama "U6" tidak bentrok dengan nama lain "U6+".
+    await saveItem(env, { ...baseInput, model: 'AP-Other', aliases: ['U6'] }, admin);
+    expect(await itemCount()).toBe(2);
+    const dup = await captureAppErrorAsync(() =>
+      saveItem(env, { ...baseInput, model: 'AP-Third', aliases: ['u6+'] }, admin),
+    );
+    expect(dup.code).toBe('CONFLICT');
+  });
+
   test('mengubah item sendiri dengan merk+tipe yang sama tidak dianggap duplikat', async () => {
     const first = await saveItem(env, baseInput, admin);
     const again = await saveItem(env, { ...baseInput, id: first.id, isCountryLock: true }, admin);

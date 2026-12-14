@@ -15,6 +15,8 @@ export interface InjectedRowInput {
   clientId?: string;
   /** Cap waktu inject (ISO) dari peristiwa Multi: tanggal uji WIB dan `capturedAt` dihitung darinya, bukan saat dicatat. */
   injectedAt?: string;
+  /** Jumlah nomor per unit item (2 = berpasangan). Baris pair lahir tanpa `serial2`: pengguna mengisinya di tabel. */
+  serialCount?: 1 | 2;
 }
 
 /**
@@ -51,6 +53,7 @@ export function buildInjectedRow(
     stickers: null,
     proofPhotos: [],
     selected: false,
+    ...(input.serialCount === 2 ? { serialCount: 2 as const } : {}),
     ...(problem === null
       ? {}
       : {

@@ -63,3 +63,14 @@ test('janji teks yang gagal (kiriman gagal) = false tanpa melempar', async () =>
   rejected.catch(() => undefined);
   expect(await copyLines(rejected)).toBe(false);
 });
+
+test('clipboardRows: unit pair dua kolom bertab, apostrof pada sel berawalan rumus di slot mana pun', async () => {
+  const { clipboardRows } = await import('@shared/serial-warehouse');
+  expect(
+    clipboardRows([
+      { serial: '=A', serial2: 'B' },
+      { serial: 'C', serial2: '-D' },
+      { serial: 'E' },
+    ]),
+  ).toBe("'=A\tB\nC\t'-D\nE");
+});

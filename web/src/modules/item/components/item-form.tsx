@@ -67,6 +67,7 @@ const TAB_FIELDS: Record<ItemFormTab, readonly (keyof ItemFieldErrors)[]> = {
     'parallelInject',
     'proofMin',
     'boxSize',
+    'serialCount',
     'aliases',
     'accessories',
   ],
@@ -513,6 +514,29 @@ export function ItemForm({
             ) : null
           }
         </form.Subscribe>
+        <form.Field name="serialCount">
+          {(field) => (
+            <div className="space-y-1.5">
+              <Select
+                id="item-serial-count"
+                label="Serial per unit"
+                value={String(field.state.value)}
+                options={[
+                  { value: '1', label: '1 serial' },
+                  { value: '2', label: '2 serial (pasangan)' },
+                ]}
+                onValueChange={(value) => {
+                  field.handleChange(value === '2' ? 2 : 1);
+                  clear('serialCount');
+                }}
+              />
+              <p className="text-xs text-muted-foreground">
+                Pilih 2 bila tipe ini dijual berpasangan: tiap unit mencatat dua Serial Number.
+              </p>
+              <FieldError errors={[...field.state.meta.errors, serverError('serialCount')]} />
+            </div>
+          )}
+        </form.Field>
         <form.Field name="boxSize">
           {(field) => (
             <div className="space-y-1.5">

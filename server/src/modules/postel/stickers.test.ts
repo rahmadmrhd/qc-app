@@ -77,6 +77,31 @@ describe('stiker lahir bersama catatan', () => {
     expect(await rows('SELECT id FROM stickers')).toHaveLength(1);
   });
 
+  test('tipe yang hanya beda plus tidak digabung: nama stiker memuat ketiganya dan disamakan tiap simpan', async () => {
+    await seedItem(env, { id: 'p1', brand: 'UBI', model: 'U-POE' });
+    await seedItem(env, { id: 'p2', brand: 'UBI', model: 'U-POE+' });
+    await seedItem(env, { id: 'p3', brand: 'UBI', model: 'U-POE++' });
+    const saved = (await call('postels.save', body(['p1', 'p2', 'p3'], ['P-1']))).data as Json;
+    const name = (await stickerOf(saved.id)).name as string;
+    expect(name).toContain('POE+');
+    expect(name).toContain('POE++');
+    expect(name).toBe(`Postel - ${saved.name}`);
+    const listed = (await call('postels.list', null)).data as Json;
+    const row = (Array.isArray(listed) ? listed : listed.postels).find(
+      (entry: Json) => entry.id === saved.id,
+    );
+    expect(row.models).toHaveLength(3);
+    env.clock.advance(1000);
+    const resaved = await call('postels.save', {
+      ...body(['p1', 'p2'], ['P-1']),
+      id: saved.id,
+      expectedUpdatedAt: saved.updatedAt,
+      numbers: [{ id: saved.numbers[0].id, number: 'P-1', expiresOn: '2027-03-01', link: '' }],
+    });
+    expect(resaved.ok).toBe(true);
+    expect((await stickerOf(saved.id)).name).not.toContain('POE++');
+  });
+
   test('dua catatan = dua stiker pada satu jenis, masing-masing miliknya', async () => {
     const a = (await call('postels.save', body(['i1'], ['A-1']))).data as Json;
     const b = (await call('postels.save', body(['i3'], ['B-1']))).data as Json;

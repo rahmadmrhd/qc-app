@@ -12,6 +12,7 @@ import {
 import { CL_BATCH_TARGETS_MAX } from '@shared/countrylock-operations';
 import { MARKDOWN_MAX_LENGTH, MAX_IMAGE_BYTES } from '@shared/files';
 import { HANDOVER_LIMITS } from '@shared/handover';
+import { ITEM_FILTER_LIMITS, type ItemFilter } from '@shared/item-match';
 import { ITEM_LIMITS } from '@shared/items';
 import { POSTEL_LIMITS } from '@shared/postel';
 import { DEFAULT_QR_LAYOUT, DEFAULT_QR_STYLE, QR_LIMITS } from '@shared/qrcode';
@@ -29,6 +30,18 @@ const UUID = '123e4567-e89b-12d3-a456-426614174000';
 const STAMP = '2026-11-06T00:00:00.000Z';
 /** Batch terbesar yang sah: `BATCH_MAX` id (panjang id maksimum 100). */
 const BATCH_IDS = Array.from({ length: BATCH_MAX }, (_, index) => `${'i'.repeat(90)}-${index}`);
+
+/** Filter terbesar yang sah: 20 kondisi sertakan + 20 kecualikan, pola 100 karakter (karakter kendali = 6 byte di JSON). */
+const WORST_ITEM_FILTER: ItemFilter = {
+  include: Array.from({ length: ITEM_FILTER_LIMITS.condsMax }, () => ({
+    field: 'brandModel' as const,
+    pattern: `${text(ITEM_FILTER_LIMITS.patternMax - 1)}a`,
+  })),
+  exclude: Array.from({ length: ITEM_FILTER_LIMITS.condsMax }, () => ({
+    field: 'alias' as const,
+    pattern: `${text(ITEM_FILTER_LIMITS.patternMax - 1)}a`,
+  })),
+};
 
 type Inputs = { [M in ApiId]?: ApiInput<M> };
 
@@ -240,7 +253,9 @@ const WORST: Inputs = {
     expectedUpdatedAt: STAMP,
     name: text(STICKER_LIMITS.nameMax),
     rule: 'none',
+    itemFilter: WORST_ITEM_FILTER,
   },
+  'stickerTypes.affectedItems': { filter: WORST_ITEM_FILTER },
   'stickers.save': {
     id: UUID,
     expectedUpdatedAt: STAMP,

@@ -42,7 +42,7 @@ export async function ensurePostelType(env: Env, actor: ActorRef): Promise<Stick
         throw appError('VALIDATION', RENAME_FIRST_MESSAGE);
       }
       await env.DB.prepare(
-        "UPDATE sticker_types SET rule = 'group', system_kind = 'postel', status = 'active', updated_at = ?, updated_by = ? WHERE id = ? AND system_kind = '' AND (SELECT COUNT(*) FROM stickers WHERE type_id = ?) = 0",
+        "UPDATE sticker_types SET rule = 'group', system_kind = 'postel', status = 'active', item_filter = '', updated_at = ?, updated_by = ? WHERE id = ? AND system_kind = '' AND (SELECT COUNT(*) FROM stickers WHERE type_id = ?) = 0",
       )
         .bind(now, actor.email, sameName.id, sameName.id)
         .run();
@@ -56,6 +56,7 @@ export async function ensurePostelType(env: Env, actor: ActorRef): Promise<Stick
           systemKind: 'postel',
           defaultMinQty: 0,
           appliesToAllItems: false,
+          itemFilter: null,
           stickerCount: 0,
           liveStickerCount: 0,
           createdAt: now,

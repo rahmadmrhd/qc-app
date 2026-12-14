@@ -12,7 +12,8 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import type { BulkPatch } from '../lib/draft';
+import { type BulkPatch, losesSerial2 } from '../lib/draft';
+import { ClearSerial2Dialog } from './clear-serial2-dialog';
 import { EMPTY_ITEM_BU, ItemBuField, type ItemBuValue } from './item-bu-field';
 import { SerialLocationField } from './serial-location-field';
 import { SerialNoteField } from './serial-note-field';
@@ -22,6 +23,8 @@ export interface BulkEditDialogProps {
   count: number;
   /** Banyak baris terpilih yang berstatus Cek ulang (item dan Sample tidak berlaku untuk baris itu). */
   recheckCount?: number;
+  /** Banyak baris terpilih (bukan Cek ulang) yang SN 2-nya terisi; mengganti ke item bernomor satu meminta konfirmasi. */
+  serial2Count?: number;
   onApply(patch: BulkPatch): void;
   onClose(): void;
 }
@@ -37,6 +40,7 @@ export function BulkEditDialog({
   open,
   count,
   recheckCount = 0,
+  serial2Count = 0,
   onApply,
   onClose,
 }: BulkEditDialogProps) {
@@ -47,6 +51,7 @@ export function BulkEditDialog({
         <BulkEditBody
           count={count}
           recheckCount={recheckCount}
+          serial2Count={serial2Count}
           onApply={onApply}
           onClose={onClose}
         />
@@ -58,9 +63,11 @@ export function BulkEditDialog({
 function BulkEditBody({
   count,
   recheckCount = 0,
+  serial2Count = 0,
   onApply,
   onClose,
-}: Pick<BulkEditDialogProps, 'count' | 'recheckCount' | 'onApply' | 'onClose'>) {
+}: Pick<BulkEditDialogProps, 'count' | 'recheckCount' | 'serial2Count' | 'onApply' | 'onClose'>) {
+  const [confirmClear, setConfirmClear] = useState<BulkPatch | null>(null);
   const [item, setItem] = useState<ItemBuValue>(EMPTY_ITEM_BU);
   const [testDate, setTestDate] = useState('');
   const [location, setLocation] = useState({ id: '', label: '' });
@@ -85,6 +92,7 @@ function BulkEditBody({
       patch.itemId = item.itemId;
       patch.itemLabel = item.itemLabel;
       patch.proofMin = item.proofMin;
+      patch.serialCount = item.serialCount ?? 1;
     }
     if (item.buId !== '') {
       patch.buId = item.buId;
@@ -98,11 +106,24 @@ function BulkEditBody({
     if (sample !== '') patch.sample = sample === 'yes';
     if (clearNote) patch.note = '';
     else if (note.trim() !== '') patch.note = note.trim();
+    if (losesSerial2(patch) && serial2Count > 0) {
+      setConfirmClear(patch);
+      return;
+    }
     onApply(patch);
   }
 
   return (
     <>
+      <ClearSerial2Dialog
+        open={confirmClear !== null}
+        count={serial2Count}
+        onConfirm={() => {
+          if (confirmClear) onApply(confirmClear);
+          setConfirmClear(null);
+        }}
+        onCancel={() => setConfirmClear(null)}
+      />
       <DialogHeader>
         <DialogTitle>Ubah {count} baris</DialogTitle>
         <DialogDescription>

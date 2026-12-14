@@ -1,6 +1,7 @@
 import { expect, test } from 'vitest';
 import {
   addRow,
+  incompletePairRows,
   isFrozen,
   makeExistingRow,
   makeNewRow,
@@ -84,4 +85,37 @@ test('kiriman beku saat submission ada', () => {
       },
     }),
   ).toBe(true);
+});
+
+test('serial pair: satu baris = satu unit; nomor mana pun yang sudah ada menolak baris ganda', () => {
+  const a = makeNewRow({
+    serial: 'A1',
+    serial2: 'A2',
+    itemId: 'item1',
+    buId: 'bu1',
+    locationId: 'loc1',
+    testDate: '2026-12-14',
+  });
+  expect(addRow([a], newRow('A2'))).toHaveLength(1);
+  expect(addRow([a], newRow('B1'))).toHaveLength(2);
+  const existing = makeExistingRow(whSerial({ id: 'u', serial: 'U1', serial2: 'U2' }));
+  expect(existing.serial2).toBe('U2');
+  expect(addRow([existing], newRow('U2'))).toHaveLength(1);
+});
+
+test('serial pair: kiriman membawa serial2, dan baris belum lengkap terdeteksi', () => {
+  const full = makeNewRow({
+    serial: 'A1',
+    serial2: 'A2',
+    itemId: 'item1',
+    buId: 'bu1',
+    locationId: 'loc1',
+    testDate: '2026-12-14',
+  });
+  const half = newRow('B1');
+  expect(toSubmitRows([full, half])).toMatchObject([{ serial2: 'A2' }, { serial: 'B1' }]);
+  expect(toSubmitRows([half])[0]).not.toHaveProperty('serial2');
+  expect(incompletePairRows([full, half], true)).toEqual([half]);
+  // Item bukan pair tidak punya baris belum lengkap.
+  expect(incompletePairRows([full, half], false)).toEqual([]);
 });

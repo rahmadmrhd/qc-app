@@ -136,6 +136,7 @@ export const EXPORT_TABLES: readonly ExportTableSpec[] = [
     'proof_required',
     'proof_min',
     'box_size',
+    'serial_count',
     'status',
     'created_at',
     'updated_at',

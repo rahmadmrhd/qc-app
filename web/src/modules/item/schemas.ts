@@ -1,6 +1,6 @@
 import type { ItemDto, SaveItemInput } from '@shared/contract';
 import { MARKDOWN_MAX_LENGTH } from '@shared/files';
-import { ITEM_LIMITS, normalizeKey } from '@shared/items';
+import { ITEM_LIMITS, normalizeKey, normalizeModelKey } from '@shared/items';
 import { WAREHOUSE_BOX_LIMITS } from '@shared/serial-warehouse';
 import { SERIAL_PROOF_LIMITS } from '@shared/serials';
 import { INSTRUCTION_LIMITS } from '@shared/stickers';
@@ -16,6 +16,7 @@ export const ITEM_FIELD_KEYS = [
   'parallelInject',
   'proofMin',
   'boxSize',
+  'serialCount',
   'aliases',
   'stickerPhotos',
   'accessories',
@@ -30,7 +31,7 @@ export function parseAliasLines(text: string): string[] {
   const result: string[] = [];
   for (const line of text.split('\n')) {
     const alias = line.trim();
-    const key = normalizeKey(alias);
+    const key = normalizeModelKey(alias);
     if (alias === '' || seen.has(key)) continue;
     seen.add(key);
     result.push(alias);
@@ -95,6 +96,8 @@ export const itemFormSchema = z
       .int(`Pcs per kardus harus bilangan bulat`)
       .min(0, `Pcs per kardus harus 0–${WAREHOUSE_BOX_LIMITS.sizeMax}`)
       .max(WAREHOUSE_BOX_LIMITS.sizeMax, `Pcs per kardus harus 0–${WAREHOUSE_BOX_LIMITS.sizeMax}`),
+    /** Nomor serial per unit: 1 atau 2 (tipe berpasangan). */
+    serialCount: z.union([z.literal(1), z.literal(2)]),
     aliasesText: z.string().superRefine((text, ctx) => {
       const lines = text
         .split('\n')
@@ -204,6 +207,7 @@ export function toItemFormDefaults(item?: ItemDto): ItemFormInput {
     proofRequired: item?.proofRequired ?? false,
     proofMin: item?.proofMin ?? 1,
     boxSize: item?.boxSize ?? 0,
+    serialCount: item?.serialCount ?? 1,
     aliasesText: item ? item.aliases.join('\n') : '',
     stickerPhotos: item
       ? item.stickerPhotos.map((photo) => {
@@ -239,6 +243,7 @@ export function toSaveItemInput(
     proofRequired: values.proofRequired,
     proofMin: values.proofRequired ? values.proofMin : 1,
     boxSize: values.boxSize,
+    serialCount: values.serialCount,
     aliases: parseAliasLines(values.aliasesText),
     stickerPhotos: values.stickerPhotos.map((photo) => {
       const buIds =

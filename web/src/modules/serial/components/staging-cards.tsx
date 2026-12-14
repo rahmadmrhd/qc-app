@@ -95,7 +95,23 @@ const CardView = memo(function CardView({
         >
           <span className="flex items-baseline gap-2">
             <span className="text-xs text-muted-foreground tabular-nums">{index + 1}</span>
-            <span className="min-w-0 break-all font-mono text-sm font-semibold">{row.serial}</span>
+            <span className="min-w-0 break-all font-mono text-sm font-semibold">
+              {row.serialCount === 2 ? (
+                <>
+                  <span className="block">{row.serial}</span>
+                  <span
+                    className={cn(
+                      'block',
+                      (row.serial2 ?? '') === '' && 'font-normal text-warning-text',
+                    )}
+                  >
+                    {(row.serial2 ?? '') === '' ? 'SN 2 menunggu scan' : row.serial2}
+                  </span>
+                </>
+              ) : (
+                row.serial
+              )}
+            </span>
           </span>
           <span className="block text-sm">{itemLine || '—'}</span>
           <span className="block text-xs text-muted-foreground">{place || '—'}</span>

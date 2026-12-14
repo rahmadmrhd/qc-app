@@ -14,6 +14,7 @@ import type {
   StickerDto,
   StickerTypeDto,
 } from '@shared/contract';
+import type { ItemFilter } from '@shared/item-match';
 import {
   infiniteQueryOptions,
   type QueryClient,
@@ -55,6 +56,20 @@ export function stickerTypeQuery(queryClient: QueryClient, id: string) {
           initialDataUpdatedAt: queryClient.getQueryState(stickerKeys.types)?.dataUpdatedAt ?? 0,
         }
       : {}),
+  });
+}
+
+/**
+ * Pratinjau "Tipe terdampak" sebuah filter yang belum disimpan. Data lama dipertahankan selama filter berubah
+ * (panel tak berkedip); `staleTime` pendek karena katalog item dapat berubah.
+ */
+export function stickerTypeAffectedQuery(filter: ItemFilter) {
+  const json = JSON.stringify(filter);
+  return queryOptions({
+    queryKey: stickerKeys.affected(json),
+    queryFn: () => api('stickerTypes.affectedItems', { filter }),
+    staleTime: 30_000,
+    retry: false,
   });
 }
 

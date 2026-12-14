@@ -20,6 +20,8 @@ export interface QcsnSticker {
 export interface QcsnRow {
   clientId: string;
   serial: string;
+  /** Nomor ke-2 untuk item berpasangan; opsional (berkas lama tanpa field ini tetap terbaca). */
+  serial2?: string;
   testDate: string;
   itemId: string;
   itemLabel: string;
@@ -132,6 +134,15 @@ function readRow(raw: unknown): QcsnRow | Fail {
   const serial = normalizeSerial(serialRaw);
   const problem = serialProblem(serial);
   if (problem !== null) return { error: `serial tidak valid (${problem})` };
+  let serial2: string | undefined;
+  const serial2Raw = own(raw, 'serial2');
+  if (serial2Raw !== undefined && serial2Raw !== '') {
+    if (typeof serial2Raw !== 'string') return { error: 'serial2 harus berupa teks' };
+    serial2 = normalizeSerial(serial2Raw);
+    const problem2 = serialProblem(serial2);
+    if (problem2 !== null) return { error: `serial2 tidak valid (${problem2})` };
+    if (serial2 === serial) return { error: 'serial2 tidak boleh sama dengan serial' };
+  }
   const testDate = own(raw, 'testDate');
   if (typeof testDate !== 'string' || !isIsoDate(testDate)) {
     return { error: 'testDate harus tanggal YYYY-MM-DD yang sah' };
@@ -179,6 +190,7 @@ function readRow(raw: unknown): QcsnRow | Fail {
     source,
     capturedAt,
   };
+  if (serial2 !== undefined) result.serial2 = serial2;
 
   if (own(raw, 'reinjectedAt') !== undefined) {
     const reinjectedAt = readText(raw, 'reinjectedAt', STAMP_MAX);
@@ -282,6 +294,7 @@ export function qcsnCanonical(rows: readonly QcsnRow[]): string {
     rows.map((row) => ({
       clientId: row.clientId,
       serial: row.serial,
+      ...(row.serial2 !== undefined ? { serial2: row.serial2 } : {}),
       testDate: row.testDate,
       itemId: row.itemId,
       itemLabel: row.itemLabel,
