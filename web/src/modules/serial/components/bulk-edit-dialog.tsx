@@ -12,7 +12,7 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import type { BulkPatch } from '../lib/draft';
+import { type BulkPatch, losesSerial2 } from '../lib/draft';
 import { ClearSerial2Dialog } from './clear-serial2-dialog';
 import { EMPTY_ITEM_BU, ItemBuField, type ItemBuValue } from './item-bu-field';
 import { SerialLocationField } from './serial-location-field';
@@ -106,7 +106,7 @@ function BulkEditBody({
     if (sample !== '') patch.sample = sample === 'yes';
     if (clearNote) patch.note = '';
     else if (note.trim() !== '') patch.note = note.trim();
-    if (patch.itemId !== undefined && patch.serialCount !== 2 && serial2Count > 0) {
+    if (losesSerial2(patch) && serial2Count > 0) {
       setConfirmClear(patch);
       return;
     }

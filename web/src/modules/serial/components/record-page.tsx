@@ -47,6 +47,7 @@ import {
   rowsToLookup,
   SAME_UNIT_MESSAGE,
   type StagingRow,
+  serial2HolderCount,
   toBatches,
   toRowInput,
 } from '../lib/draft';
@@ -1578,11 +1579,10 @@ function RecordPageInner({
           open
           count={selectedCount}
           recheckCount={rows.filter((row) => row.selected && row.existing !== undefined).length}
-          serial2Count={
-            rows.filter(
-              (row) => row.selected && row.existing === undefined && (row.serial2 ?? '') !== '',
-            ).length
-          }
+          serial2Count={serial2HolderCount(
+            rows,
+            new Set(rows.filter((row) => row.selected).map((row) => row.clientId)),
+          )}
           onApply={applyBulkEdit}
           onClose={() => setBulkOpen(false)}
         />

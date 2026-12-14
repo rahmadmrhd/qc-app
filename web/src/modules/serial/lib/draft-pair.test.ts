@@ -9,12 +9,13 @@ import {
   type Defaults,
   fromQcsnRows,
   incompleteCount,
+  losesSerial2,
   PAIR_MISMATCH_MESSAGE,
   removeRows,
   SAME_UNIT_MESSAGE,
   SPLIT_UNITS_MESSAGE,
   type StagingRow,
-  serial2LossCount,
+  serial2HolderCount,
   toRowInput,
 } from './draft';
 import { parseDraftRows } from './draft-store';
@@ -264,9 +265,10 @@ test('ubah massal ke item bernomor satu mengosongkan SN 2 (dihitung dulu); ke it
   const rows = add([], 'A1\tB1', 'pairwise').rows.map((row) => ({ ...row, selected: true }));
   const ids = new Set(rows.map((row) => row.clientId));
   const single = { itemId: 'i2', itemLabel: 'Switch', serialCount: 1 as const };
-  expect(serial2LossCount(rows, ids, single)).toBe(1);
-  expect(serial2LossCount(rows, ids, { note: 'x' })).toBe(0);
-  expect(serial2LossCount(rows, ids, { ...single, serialCount: 2 })).toBe(0);
+  expect(serial2HolderCount(rows, ids)).toBe(1);
+  expect(losesSerial2(single)).toBe(true);
+  expect(losesSerial2({ note: 'x' })).toBe(false);
+  expect(losesSerial2({ ...single, serialCount: 2 })).toBe(false);
   const cleared = applyBulk(rows, ids, single);
   expect(cleared[0]?.serial2).toBeUndefined();
   expect(cleared[0]?.itemId).toBe('i2');

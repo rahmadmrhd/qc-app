@@ -399,26 +399,26 @@ export function isIncomplete(row: StagingRow, serialCount: 1 | 2 = 1): boolean {
 }
 
 /**
- * Mengubah baris terpilih saja; mengganti item atau BU mengosongkan pilihan stiker (`null`, dimuat ulang). Baris Cek
- * ulang (`existing`) mengabaikan item, minimum foto, dan Sample (item mengikuti catatan serial; Sample tidak berlaku),
- * dan pilihan stikernya dikosongkan (`[]`, bukan bawaan semua) bila BU-nya diganti. BU yang tidak boleh dipakai cek
- * ulang tetap diterapkan, tetapi ditandai bermasalah oleh `rowStatus` sampai dipilih ulang.
+ * Banyak baris terpilih yang nomor ke-2-nya terisi (baris Cek ulang tidak dihitung: item mereka tak diganti massal).
+ * Dipakai bersama `losesSerial2(patch)` untuk memutuskan perlu tidaknya konfirmasi; 0 = tak ada yang perlu dikonfirmasi.
  */
-/**
- * Banyak baris terpilih yang nomor ke-2-nya terisi dan akan hilang bila `patch` mengganti Item ke item bernomor satu
- * (baris Cek ulang tidak terdampak: item mereka tak diganti massal). 0 = tak ada yang perlu dikonfirmasi.
- */
-export function serial2LossCount(
-  rows: readonly StagingRow[],
-  ids: ReadonlySet<string>,
-  patch: BulkPatch,
-): number {
-  if (patch.itemId === undefined || patch.serialCount === 2) return 0;
+export function serial2HolderCount(rows: readonly StagingRow[], ids: ReadonlySet<string>): number {
   return rows.filter(
     (row) => ids.has(row.clientId) && row.existing === undefined && (row.serial2 ?? '') !== '',
   ).length;
 }
 
+/** Apakah `patch` mengganti Item ke item bernomor satu (SN 2 baris pair akan hilang). Satu definisi untuk dialog dan `applyBulk`. */
+export function losesSerial2(patch: BulkPatch): boolean {
+  return patch.itemId !== undefined && patch.serialCount !== 2;
+}
+
+/**
+ * Mengubah baris terpilih saja; mengganti item atau BU mengosongkan pilihan stiker (`null`, dimuat ulang). Baris Cek
+ * ulang (`existing`) mengabaikan item, minimum foto, dan Sample (item mengikuti catatan serial; Sample tidak berlaku),
+ * dan pilihan stikernya dikosongkan (`[]`, bukan bawaan semua) bila BU-nya diganti. BU yang tidak boleh dipakai cek
+ * ulang tetap diterapkan, tetapi ditandai bermasalah oleh `rowStatus` sampai dipilih ulang.
+ */
 export function applyBulk(
   rows: readonly StagingRow[],
   ids: ReadonlySet<string>,
@@ -437,7 +437,7 @@ export function applyBulk(
     const recheck = row.existing !== undefined;
     const effective: BulkPatch = recheck ? recheckPatch : patch;
     // Item bernomor satu: nomor ke-2 baris dikosongkan (pemanggil sudah meminta konfirmasi; keputusan 2026-12-14).
-    const dropSerial2 = !recheck && effective.itemId !== undefined && effective.serialCount !== 2;
+    const dropSerial2 = !recheck && losesSerial2(effective);
     const resetStickers = effective.itemId !== undefined || effective.buId !== undefined;
     const unresolved = row.unresolved?.filter(
       (key) =>

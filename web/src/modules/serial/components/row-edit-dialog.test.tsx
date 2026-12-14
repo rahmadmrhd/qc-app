@@ -567,3 +567,14 @@ test('tanpa SN 2 terisi, ganti ke item bernomor satu tidak meminta konfirmasi', 
   await pickLink(screen, 'Item baris', 'Aruba 2930');
   expect(screen.queryByRole('alertdialog')).toBeNull();
 });
+
+test('mengosongkan pilihan Item pada baris pair ber-SN 2 tidak meminta konfirmasi; memilih item bernomor satu sesudahnya tetap meminta', async () => {
+  renderDialog(makeRow('AAA111', { serialCount: 2, serial2: 'BBB222' } as Partial<StagingRow>));
+  await ready();
+  await userEvent.click(screen.getByRole('button', { name: 'Kosongkan Item baris' }));
+  expect(screen.queryByRole('alertdialog')).toBeNull();
+  await pickLink(screen, 'Item baris', 'Aruba 2930');
+  expect(
+    await screen.findByRole('alertdialog', { name: 'Kosongkan SN 2 pada 1 baris?' }),
+  ).toBeInTheDocument();
+});

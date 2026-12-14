@@ -91,6 +91,8 @@ export function RowEditDialog({
   const [serialError, setSerialError] = useState<string | null>(null);
   const [serial2Error, setSerial2Error] = useState<string | null>(null);
   const [pendingItem, setPendingItem] = useState<ItemBuValue | null>(null);
+  // Item berpasangan yang baru saja dikosongkan pilihannya (SN 2 terisi masih tersimpan, field-nya tersembunyi).
+  const pairBeforeClear = useRef(false);
   const [item, setItem] = useState<ItemBuValue>({
     itemId: row.itemId,
     itemLabel: row.itemLabel,
@@ -204,11 +206,18 @@ export function RowEditDialog({
   // Item/BU diganti: pilihan lama tidak berlaku lagi, kembali ke bawaan (semua tercentang).
   // Baris Cek ulang: stiker bawaan KOSONG (pengguna mencentang yang ditempel lagi), bukan semua yang berlaku.
   function changeItem(next: ItemBuValue) {
+    // Mengosongkan pilihan Item belum membuang apa pun: tak ada konfirmasi, tetapi ingat bahwa item sebelumnya
+    // berpasangan agar pilihan berikutnya ke item bernomor satu tetap meminta konfirmasi (SN 2 disembunyikan di sela itu).
+    if (next.itemId === '') {
+      if (item.serialCount === 2) pairBeforeClear.current = true;
+      applyItem(next);
+      return;
+    }
     // Dari item berpasangan ke item bernomor satu sementara SN 2 terisi: minta konfirmasi dulu (Batal = tetap item lama).
     if (
       next.itemId !== item.itemId &&
       existing === undefined &&
-      item.serialCount === 2 &&
+      (item.serialCount === 2 || pairBeforeClear.current) &&
       next.serialCount !== 2 &&
       serial2.trim() !== ''
     ) {
@@ -219,6 +228,7 @@ export function RowEditDialog({
   }
 
   function applyItem(next: ItemBuValue) {
+    if (next.serialCount === 2 || next.itemId !== '') pairBeforeClear.current = false;
     if (next.itemId !== item.itemId || next.buId !== item.buId) {
       setChosen(existing ? new Map() : null);
     }
