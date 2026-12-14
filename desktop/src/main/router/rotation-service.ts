@@ -1,0 +1,235 @@
+// Layanan rotasi interface Mode Tunggal (fase 6 potongan): transaksi berjurnal (tulis `RotationJournal` SEBELUM
+// mengubah apa pun di router, hapus SETELAH verifikasi) di atas gerbang sibuk GABUNGAN milik pemanggil
+// (`tryAcquire`/`release`, dibangun task 6 di atas `routerSyncBusy()` yang SUDAH ADA -- bukan predikat baru).
+// Pola "layanan disuntik dependensi, tak pernah melempar" sama dengan `credential-rotation.ts` di modul ini.
+//
+// `options`/`routerKey` adalah parameter PER PANGGILAN (bukan konstruksi) -- kredensial router dapat berubah
+// antar panggilan (rotasi kredensial dapat mengganti sandi kapan saja), jadi pemanggil (task 6) meresolusinya
+// FRESH tiap panggilan, sama seperti `routerSync*` yang sudah ada di `ipc.ts`.
+//
+// `bridgeName` JUGA parameter per panggilan, BUKAN dependensi: bridge Mode Tunggal bergantung Merk aktif
+// (`ClProfile.modes.single.interfaceBridge`), dan proses utama hanya tahu Merk lewat `brandId` yang dikirim
+// renderer per panggilan -- jadi kunci store (candidate/journal) adalah STRING OPAK `storeKey(routerKey,
+// bridgeName)`, bukan `routerKey` saja, supaya dua Merk dengan bridge Mode Tunggal berbeda pada router yang
+// SAMA tidak saling menimpa kandidat atau jurnal satu sama lain. `rotation-store.ts` sendiri tak tahu/tak
+// peduli bentuk kuncinya (lihat komentar di sana) -- hanya cara layanan ini MEMANGGILNYA yang berubah.
+
+import {
+  type BridgePortEntry,
+  detectDrift,
+  planSwitch,
+  type RotationResult,
+  type RotationStatus,
+  type RouterInterface,
+} from '@countrylock/router';
+import type {
+  addBridgePort,
+  clearArp,
+  listBridgeHosts,
+  listBridgePorts,
+  listInterfaces,
+  ProbeRouterOptions,
+  removeBridgePort,
+} from './rest-client';
+import type { RotationStore } from './rotation-store';
+
+export interface RotationServiceDeps {
+  rest: {
+    listInterfaces: typeof listInterfaces;
+    listBridgePorts: typeof listBridgePorts;
+    addBridgePort: typeof addBridgePort;
+    removeBridgePort: typeof removeBridgePort;
+    clearArp: typeof clearArp;
+    listBridgeHosts: typeof listBridgeHosts;
+  };
+  store: RotationStore;
+  tryAcquire(): boolean;
+  release(): void;
+  computerPort(options: ProbeRouterOptions): Promise<string | null>;
+}
+
+export interface RotationService {
+  interfaces(options: ProbeRouterOptions): Promise<RouterInterface[]>;
+  switchTo(
+    options: ProbeRouterOptions,
+    routerKey: string,
+    bridgeName: string,
+    target: string,
+  ): Promise<RotationResult>;
+  status(
+    options: ProbeRouterOptions,
+    routerKey: string,
+    bridgeName: string,
+  ): Promise<RotationStatus>;
+  candidates(
+    options: ProbeRouterOptions,
+    routerKey: string,
+    bridgeName: string,
+  ): Promise<{ computerPort: string | null; selected: string[] }>;
+  setCandidates(routerKey: string, bridgeName: string, selected: string[]): void;
+}
+
+/** Kunci GABUNGAN store (Catatan task 4 butir 4) -- string opak, bukan kontrak `RotationStore`. Separator
+ *  `\u001f` (unit separator), BUKAN `:` (Minor, review akhir): `routerKey` adalah `sn:<serial>` (keputusan
+ *  pemilik 2026-12-14, `desktop/src/main/index.ts` `resolveRouterKey`) atau cadangan `ib:<identity>::<board>`
+ *  untuk router tanpa serial -- cadangan itu MASIH memuat `:`, jadi `:` sebagai pemisah bisa membuat DUA
+ *  pasangan (routerKey, bridgeName) berbeda menghasilkan string gabungan sama persis (mis. `'ib:a:b'`+`'c'` vs
+ *  `'ib:a'`+`'b:c'`), saling menimpa kandidat/jurnal satu sama lain. `\u001f` tak mungkin muncul di identity
+ *  RouterOS, serial number, atau nama bridge biasa; pola yang sama dipakai kursor gabungan `key`+`id` di server
+ *  (lihat CLAUDE.md "kursor daftar item"). */
+function storeKey(routerKey: string, bridgeName: string): string {
+  return `${routerKey}\u001f${bridgeName}`;
+}
+
+/** Port non-komputer SAAT INI di `bridgeName`, urutan apa adanya dari `ports` -- dipakai mengisi `from` jurnal
+ *  (Step 4 butir 5). Kosong (belum ada port non-komputer sama sekali) -> `''` (router belum pernah
+ *  dikonfigurasi di bridge ini; informasi diagnostik, bukan sesuatu yang dibaca ulang logika rotasi). */
+function currentNonComputerPort(
+  ports: BridgePortEntry[],
+  computerPort: string,
+  bridgeName: string,
+): string {
+  const found = ports.find((p) => p.bridge === bridgeName && p.interface !== computerPort);
+  return found?.interface ?? '';
+}
+
+export function createRotationService(deps: RotationServiceDeps): RotationService {
+  // Minor (review akhir): `RotationStatus.switching` dilaporkan `status()` -- tanpa ini field itu selalu
+  // `false` (dead field) walau ada transaksi `switchTo` sungguhan berjalan untuk (routerKey, bridgeName) itu.
+  // Keyed per `storeKey`, bukan satu flag global, supaya transaksi di router/bridge LAIN tidak ikut dilaporkan.
+  const inFlightKeys = new Set<string>();
+
+  async function switchTo(
+    options: ProbeRouterOptions,
+    routerKey: string,
+    bridgeName: string,
+    target: string,
+  ): Promise<RotationResult> {
+    if (!deps.tryAcquire()) return { ok: false, outcome: 'busy' };
+    const key = storeKey(routerKey, bridgeName);
+    inFlightKeys.add(key);
+    try {
+      const computerPort = await deps.computerPort(options);
+      if (computerPort === null) return { ok: false, outcome: 'unreachable' };
+      // C-1 (review akhir): target === port komputer ditolak EKSPLISIT di sini, SEBELUM membaca/menulis apa pun
+      // ke router. `planSwitch` sendiri sudah menjaga ini (kembali `[]`), tetapi `[]` juga berarti "target sudah
+      // aktif" yang di sini akan disalahartikan sebagai sukses seketika (baris di bawah) -- padahal target itu
+      // sendiri tidak valid sebagai port perangkat. Renderer tidak tepercaya (plan), jadi gerbang ini tak boleh
+      // hanya mengandalkan UI menyaring pilihan.
+      if (target === computerPort) return { ok: false, outcome: 'verify-failed' };
+
+      const before = await deps.rest.listBridgePorts(options);
+      if (!before.ok) return { ok: false, outcome: 'unreachable' };
+
+      const plan = planSwitch(target, before.ports, computerPort, bridgeName);
+      if (plan.length === 0) return { ok: true, active: target };
+
+      deps.store.journal.set(key, {
+        from: currentNonComputerPort(before.ports, computerPort, bridgeName),
+        to: target,
+        bridge: bridgeName,
+        startedAt: new Date().toISOString(),
+      });
+
+      for (const step of plan) {
+        if (step.op === 'add') {
+          const result = await deps.rest.addBridgePort(options, {
+            bridge: step.bridge,
+            interface: step.interface,
+          });
+          if (!result.ok) return { ok: false, outcome: 'unreachable' };
+        } else if (step.op === 'remove') {
+          const result = await deps.rest.removeBridgePort(options, step.id);
+          if (!result.ok) return { ok: false, outcome: 'unreachable' };
+        } else {
+          // I-6 (review akhir): clear-arp hanya membersihkan CACHE ARP router, bukan langkah struktural port --
+          // bila gagal, port sudah terlanjur berpindah (add/remove sebelumnya sukses). Melaporkan rotasi gagal di
+          // sini padahal port sudah pindah menyesatkan operator ("tetap di posisi semula" itu salah) dan tidak
+          // memperbarui `activePort`. Best-effort: lanjut ke verifikasi di bawah, yang benar-benar menentukan
+          // hasil (`detectDrift`).
+          await deps.rest.clearArp(options);
+        }
+      }
+
+      const after = await deps.rest.listBridgePorts(options);
+      if (!after.ok) return { ok: false, outcome: 'unreachable' };
+      if (detectDrift(after.ports, target, computerPort, bridgeName) !== 'none') {
+        return { ok: false, outcome: 'verify-failed' };
+      }
+
+      deps.store.journal.clear(key);
+      return { ok: true, active: target };
+    } finally {
+      inFlightKeys.delete(key);
+      deps.release();
+    }
+  }
+
+  async function status(
+    options: ProbeRouterOptions,
+    routerKey: string,
+    bridgeName: string,
+  ): Promise<RotationStatus> {
+    const key = storeKey(routerKey, bridgeName);
+    const journal = deps.store.journal.get(key);
+    const ports = await deps.rest.listBridgePorts(options);
+    if (!ports.ok) {
+      // I-5 (review akhir): router tak terjangkau = status TIDAK DIKETAHUI, bukan "menyimpang" -- melaporkan
+      // 'diverged' di sini memunculkan banner drift palsu tiap kali koneksi putus sesaat. Jurnal TETAP apa
+      // adanya (tak dibuang): kita belum tahu apakah transaksi sebelumnya benar-benar selesai atau tidak.
+      return { activePort: null, switching: inFlightKeys.has(key), drift: 'none', journal };
+    }
+    const computerPort = await deps.computerPort(options);
+    if (computerPort === null) {
+      // I-5 (review akhir): tanpa tahu port komputer, `detectDrift` akan menghitungnya sebagai port
+      // PERANGKAT dan melaporkan 'half'/'diverged' palsu (lihat tes). Status tidak diketahui, bukan drift nyata.
+      return { activePort: null, switching: inFlightKeys.has(key), drift: 'none', journal };
+    }
+    const activePort = currentNonComputerPort(ports.ports, computerPort, bridgeName) || null;
+    const drift = detectDrift(ports.ports, journal?.to ?? null, computerPort, bridgeName);
+    if (drift === 'none' && journal !== null) {
+      // Temuan review plan (Catatan butir 3): router SUDAH sampai di tujuan jurnal -- jurnal basi, bukan drift
+      // nyata (mis. verifikasi langkah terakhir switchTo gagal karena jaringan terputus SESAAT SETELAH router
+      // benar-benar berpindah). Bersihkan, jangan sekadar sembunyikan dari hasil.
+      deps.store.journal.clear(key);
+      return { activePort, switching: inFlightKeys.has(key), drift: 'none', journal: null };
+    }
+    return { activePort, switching: inFlightKeys.has(key), drift, journal };
+  }
+
+  async function interfaces(options: ProbeRouterOptions): Promise<RouterInterface[]> {
+    const [list, ports] = await Promise.all([
+      deps.rest.listInterfaces(options),
+      deps.rest.listBridgePorts(options),
+    ]);
+    if (!list.ok || !ports.ok) return [];
+    const bridgeByInterface = new Map<string, string>();
+    for (const port of ports.ports) bridgeByInterface.set(port.interface, port.bridge);
+    return list.interfaces.map((iface) => ({
+      ...iface,
+      bridge: bridgeByInterface.get(iface.name) ?? null,
+    }));
+  }
+
+  async function candidates(
+    options: ProbeRouterOptions,
+    routerKey: string,
+    bridgeName: string,
+  ): Promise<{ computerPort: string | null; selected: string[] }> {
+    const computerPort = await deps.computerPort(options);
+    const stored = deps.store.candidates.get(storeKey(routerKey, bridgeName)) ?? [];
+    // C-1 (review akhir): buang port komputer SAAT INI dari hasil, walau tersimpan sebagai kandidat (mis.
+    // operator memindah kabel PC ke port yang dulu dicentang) -- renderer memakai daftar ini apa adanya untuk
+    // menampilkan dan untuk G6, jadi penyaringan di sini mencegah port komputer pernah jadi target rotasi
+    // lewat jalur ini, selain gerbang di `switchTo` sendiri.
+    const selected =
+      computerPort === null ? stored : stored.filter((name) => name !== computerPort);
+    return { computerPort, selected };
+  }
+
+  function setCandidates(routerKey: string, bridgeName: string, selected: string[]): void {
+    deps.store.candidates.set(storeKey(routerKey, bridgeName), selected);
+  }
+
+  return { interfaces, switchTo, status, candidates, setCandidates };
+}

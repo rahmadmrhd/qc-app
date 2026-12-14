@@ -1,7 +1,7 @@
 import { describe, expect, test, vi } from 'vitest';
 import { buildCommands, filterCommands, type WorkbenchCommand } from './commands';
 
-function actionsOf(multiAvailable: boolean) {
+function actionsOf(multiAvailable: boolean, rotationAvailable = false) {
   return {
     inject: vi.fn(),
     injectAll: vi.fn(),
@@ -14,6 +14,9 @@ function actionsOf(multiAvailable: boolean) {
     syncCatalog: vi.fn(),
     recheckNetwork: vi.fn(),
     multiAvailable,
+    interfacePrev: vi.fn(),
+    interfaceNext: vi.fn(),
+    rotationAvailable,
   };
 }
 
@@ -89,6 +92,27 @@ describe('buildCommands', () => {
   test('tidak ada butir berlabel "Katalog" (butir 61: Data Item)', () => {
     const commands = buildCommands(actionsOf(true));
     expect(commands.some((c) => /katalog/i.test(c.label))).toBe(false);
+  });
+});
+
+describe('buildCommands (rotasi interface, jembatan v19, fase 6 potongan)', () => {
+  test('tanpa rotationAvailable: tidak memuat butir "Interface: sebelumnya"/"berikutnya"', () => {
+    const commands = buildCommands(actionsOf(true, false));
+    expect(commands.some((c) => c.label === 'Interface: sebelumnya')).toBe(false);
+    expect(commands.some((c) => c.label === 'Interface: berikutnya')).toBe(false);
+  });
+
+  test('rotationAvailable: memuat kedua butir dengan hint Ctrl+Alt+[ / Ctrl+Alt+], memanggil aksinya', () => {
+    const actions = actionsOf(true, true);
+    const commands = buildCommands(actions);
+    const prev = byLabel(commands, 'Interface: sebelumnya');
+    const next = byLabel(commands, 'Interface: berikutnya');
+    expect(prev.hint).toBe('Ctrl+Alt+[');
+    expect(next.hint).toBe('Ctrl+Alt+]');
+    prev.run();
+    expect(actions.interfacePrev).toHaveBeenCalledTimes(1);
+    next.run();
+    expect(actions.interfaceNext).toHaveBeenCalledTimes(1);
   });
 });
 

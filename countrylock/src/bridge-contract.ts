@@ -4,6 +4,7 @@
 
 import { z } from 'zod';
 import type { AuthErrorCode as SharedAuthErrorCode } from '../../shared/contract';
+import { BRAND_ID_MAX } from '../../shared/countrylock-bundle';
 import type { DesktopCatalogDto } from '../../shared/desktop-catalog';
 import {
   type BRIDGE_CHANNELS,
@@ -25,7 +26,14 @@ import type { AddResult, PendingEntry } from './pending';
 import type { ApplyObjectType, ApplyPlanResult, ApplyStep } from './router/apply-plan';
 import { POOL_NAME_MAX } from './router/apply-plan';
 import type { RouterDiff } from './router/reconcile';
-import type { RouterInventory, RouterProbeOutcome, RouterStatus } from './router/types';
+import type {
+  RotationResult,
+  RotationStatus,
+  RouterInterface,
+  RouterInventory,
+  RouterProbeOutcome,
+  RouterStatus,
+} from './router/types';
 import type { Brand } from './script-template';
 
 export {
@@ -59,6 +67,7 @@ export {
   PENDING_UPLOAD_BRIDGE_VERSION,
   ROUTER_BRIDGE_VERSION,
   ROUTER_CHANGE_EVENT,
+  ROUTER_ROTATION_BRIDGE_VERSION,
   ROUTER_SYNC_BRIDGE_VERSION,
   ROUTER_SYNC_PROGRESS_EVENT,
   UI_UPDATE_READY_EVENT,
@@ -96,7 +105,10 @@ export type {
   MarkerState,
   MndpDevice,
   RotationOutcome,
+  RotationResult,
+  RotationStatus,
   RouterFacts,
+  RouterInterface,
   RouterInventory,
   RouterProbeOutcome,
   RouterStatus,
@@ -347,6 +359,24 @@ export interface QcBridge {
       }
     >;
     onProgress(listener: (done: ApplyStep[], remaining: ApplyStep[]) => void): () => void;
+  };
+  /**
+   * Jembatan v19 (`ROUTER_ROTATION_BRIDGE_VERSION`): pindah port aktif Mode Tunggal ke router jump tanpa
+   * colok-cabut kabel. Renderer TIDAK PERNAH mengirim kredensial router lewat jembatan ini (proses utama
+   * membacanya dari bundel/kredensial store sendiri, sama seperti `router`/`routerSync`). `interfaces()` TANPA
+   * argumen (daftar interface router tak bergantung Merk); `candidates`/`setCandidates`/`switchTo`/`status`
+   * SEMUA menerima `brandId` (id Merk yang sedang dipilih di form perangkat tunggal) sebagai argumen PERTAMA
+   * -- proses utama meresolusi `bridgeName` (bridge Mode Tunggal) dari `brandId` itu lewat bundel aktif.
+   */
+  routerRotation: {
+    /** Daftar interface fisik router beserta keanggotaan bridge-nya (`bridge: null` = belum jadi port apa pun). */
+    interfaces(): Promise<RouterInterface[]>;
+    /** Kandidat interface tersimpan (lokal) + port komputer terdeteksi untuk bundel Merk `brandId` ini. */
+    candidates(brandId: string): Promise<{ computerPort: string | null; selected: string[] }>;
+    setCandidates(brandId: string, selected: string[]): Promise<void>;
+    switchTo(brandId: string, target: string): Promise<RotationResult>;
+    /** `null` = tak ada bundel/`brandId` aktif (BUKAN status drift palsu). */
+    status(brandId: string): Promise<RotationStatus | null>;
   };
   /**
    * Jembatan v16 (`DEVICE_WEB_BRIDGE_VERSION`): penampil halaman web perangkat di dalam jendela. Renderer hanya menyebut
@@ -745,6 +775,13 @@ export const ApplyStepSchema = z.strictObject({
 
 export const RouterSyncPlanSchema = z.array(ApplyStepSchema).max(ROUTER_SYNC_PLAN_MAX);
 
+// Rotasi interface Mode Tunggal (jembatan v19). `InterfaceNameSchema` sengaja SATU SALINAN LITERAL dari
+// `SAFE_INTERFACE_NAME` di `desktop/src/main/router/rest-client.ts` -- berkas itu khusus proses utama (tak
+// dapat diimpor dari `countrylock/`), dan keduanya memvalidasi lapisan BERBEDA (jembatan IPC vs permintaan
+// REST ke router), jadi ini pertahanan berlapis yang disengaja, bukan sumber ganda bagi satu aturan yang sama.
+const InterfaceNameSchema = z.string().regex(/^[a-zA-Z0-9-]{1,32}$/);
+const BrandIdSchema = z.string().min(1).max(BRAND_ID_MAX);
+
 /**
  * Skema argumen per kanal (tuple: argumen berlebih ditolak). Dipegang di sini agar proses utama
  * tak perlu mengimpor zod sendiri dan agar kontrak serta validasinya satu tempat.
@@ -781,6 +818,12 @@ export const BRIDGE_ARGS = {
   routerCheck: z.tuple([z.strictObject({ manual: z.boolean() }).optional()]),
   routerSyncReadDiff: z.tuple([]),
   routerSyncBackupAndApply: z.tuple([RouterSyncPlanSchema]),
+  routerRotationInterfaces: z.tuple([]), // tanpa brandId -- daftar interface tak bergantung Merk
+  routerRotationCandidates: z.tuple([BrandIdSchema]),
+  // 64 adalah pilihan implementer: router jump wajar punya puluhan port fisik maksimal, bukan ratusan.
+  routerRotationSetCandidates: z.tuple([BrandIdSchema, z.array(InterfaceNameSchema).max(64)]),
+  routerRotationSwitchTo: z.tuple([BrandIdSchema, InterfaceNameSchema]),
+  routerRotationStatus: z.tuple([BrandIdSchema]),
   deviceWebOpen: z.tuple([DeviceWebTargetSchema]),
   deviceWebReload: z.tuple([]),
   deviceWebClose: z.tuple([]),

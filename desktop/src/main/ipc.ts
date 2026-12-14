@@ -25,8 +25,11 @@ import {
   type NetworkApplyResponse,
   type NetworkStatus,
   type PingResult,
+  type RotationResult,
+  type RotationStatus,
   type RouterDiff,
   type RouterInfoResult,
+  type RouterInterface,
   type RouterInventory,
   type RouterProbeOutcome,
   type RouterStatus,
@@ -59,6 +62,10 @@ import type { NetworkService } from './network/service';
 // langsung (beda dari `applyPlan`/`writeBackup` yang disuntik lewat `routerSync` karena menyentuh router/disk nyata).
 import { resolveActiveMode } from './router/apply-client';
 import type { Outcome, ProbeRouterOptions } from './router/rest-client';
+// `RotationService` (task 4): layanan rotasi interface Mode Tunggal, disuntik di sini SEPERTI `routerSync` (I/O
+// router nyata) -- `options`/`routerKey`/`bridgeName` semuanya parameter PER PANGGILAN (Catatan butir 2 task 6),
+// diresolusi `currentRouterOptions`/`currentBundleOptions` di bawah, bukan dependensi konstruksi `rotationService`.
+import type { RotationService } from './router/rotation-service';
 import type { RouterBackupInput } from './router/router-backup';
 // `routerSyncOptionsFromBundle` (perbaikan final putaran whole-branch, C1): fungsi murni TUNGGAL yang menyusun
 // opsi REST router dari bundel aktif -- dipakai di sini (jalur manual) DAN oleh `RouterServiceDeps.routerSyncOptionsOf`
@@ -172,6 +179,27 @@ export interface IpcDeps {
     emitProgress(done: ApplyStep[], remaining: ApplyStep[]): void;
   };
   /**
+   * Rotasi interface Mode Tunggal (jembatan v19, fase 6 potongan): pindah port aktif ke router jump tanpa
+   * colok-cabut kabel. Layanan ITU SENDIRI tak tahu Merk/bundel -- `options`/`routerKey`/`bridgeName` selalu
+   * diteruskan proses utama sebagai argumen PER PANGGILAN (Catatan butir 2 task 6), diresolusi fresh lewat
+   * `currentRouterOptions`/`currentBundleOptions` di bawah (kredensial router dapat berotasi kapan saja).
+   */
+  rotationService: RotationService;
+  /**
+   * Opsi REST router dari bundel Country Lock AKTIF, TANPA Merk (dipakai HANYA `routerRotationInterfaces`,
+   * daftar interface fisik tak bergantung profil Merk). `null` = tak ada bundel aktif ATAU router tak
+   * terjangkau (identitas gagal diresolusi) -- lihat `resolveRouterKey`/`resolveOptions` di `index.ts`.
+   */
+  currentRouterOptions(): Promise<ProbeRouterOptions | null>;
+  /**
+   * Opsi REST router + `routerKey` (identitas router, Catatan Implementer butir 3 -- BUKAN IP) + `bridgeName`
+   * (bridge Mode Tunggal PROFIL `brandId` ini) dari bundel Country Lock AKTIF. `null` = tak ada bundel aktif,
+   * `brandId` tak cocok profil mana pun, ATAU router tak terjangkau.
+   */
+  currentBundleOptions(
+    brandId: string,
+  ): Promise<{ options: ProbeRouterOptions; routerKey: string; bridgeName: string } | null>;
+  /**
    * Penampil web perangkat (jembatan v16). Renderer hanya mengirim sasaran dan kotak letak; URL ditentukan host dari bundel
    * dan snapshot Multi, dan hanya `DeviceWebStatus` (tanpa URL penuh atau isi halaman) yang kembali ke renderer.
    */
@@ -276,6 +304,15 @@ export interface IpcHandle {
   acquireRouterWrite(): boolean;
   /** Lepas klaim `acquireRouterWrite()` -- WAJIB dipanggil di `finally`, apa pun hasilnya (sukses/gagal/melempar). */
   releaseRouterWrite(): void;
+  /**
+   * Gerbang sibuk gabungan untuk rotasi interface Mode Tunggal (jembatan v19, fase 6 potongan): `routerSyncBusy()`
+   * (closure lokal `registerIpc`, SUDAH ADA -- inject/Multi/apply router lain/apply jaringan lain) diperiksa DULU,
+   * klaim `acquireRouterWrite()` baru dicoba BELAKANGAN. Urutan ini WAJIB: klaim-dulu-lepas-bila-sibuk akan
+   * memicu `onRouterApplyIdle` secara KELIRU pada setiap percobaan yang ditolak (lihat `releaseRouterWrite`).
+   * `true` = berhasil mengklaim (pemanggil WAJIB `releaseRouterWrite()` di `finally`); `false` = ditolak, TANPA
+   * klaim apa pun diambil.
+   */
+  canWriteRouter(): boolean;
 }
 
 export function registerIpc(deps: IpcDeps): IpcHandle {
@@ -732,6 +769,55 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
     }
   });
 
+  // Rotasi interface Mode Tunggal (jembatan v19, fase 6 potongan). TANPA `brandId` di sini (Catatan butir 2 task
+  // 6): daftar interface fisik router tak bergantung profil Merk mana pun.
+  handle(
+    BRIDGE_CHANNELS.routerRotationInterfaces,
+    async (_event, ...args): Promise<RouterInterface[]> => {
+      parseArgs(BRIDGE_ARGS.routerRotationInterfaces, args);
+      const options = await deps.currentRouterOptions();
+      return options ? deps.rotationService.interfaces(options) : [];
+    },
+  );
+
+  handle(
+    BRIDGE_CHANNELS.routerRotationCandidates,
+    async (_event, ...args): Promise<{ computerPort: string | null; selected: string[] }> => {
+      const [brandId] = parseArgs(BRIDGE_ARGS.routerRotationCandidates, args);
+      const ctx = await deps.currentBundleOptions(brandId);
+      return ctx
+        ? deps.rotationService.candidates(ctx.options, ctx.routerKey, ctx.bridgeName)
+        : { computerPort: null, selected: [] };
+    },
+  );
+
+  handle(BRIDGE_CHANNELS.routerRotationSetCandidates, async (_event, ...args): Promise<void> => {
+    const [brandId, selected] = parseArgs(BRIDGE_ARGS.routerRotationSetCandidates, args);
+    const ctx = await deps.currentBundleOptions(brandId);
+    if (ctx) deps.rotationService.setCandidates(ctx.routerKey, ctx.bridgeName, selected);
+  });
+
+  handle(
+    BRIDGE_CHANNELS.routerRotationSwitchTo,
+    async (_event, ...args): Promise<RotationResult> => {
+      const [brandId, target] = parseArgs(BRIDGE_ARGS.routerRotationSwitchTo, args);
+      const ctx = await deps.currentBundleOptions(brandId);
+      if (!ctx) return { ok: false, outcome: 'unreachable' };
+      return deps.rotationService.switchTo(ctx.options, ctx.routerKey, ctx.bridgeName, target);
+    },
+  );
+
+  // `RotationStatus | null` (BUKAN status drift palsu) saat tak ada bundel/brandId aktif -- tipe balik
+  // `QcBridgeRouterRotation.status` sudah mendeklarasikan `| null` sejak task 5.
+  handle(
+    BRIDGE_CHANNELS.routerRotationStatus,
+    async (_event, ...args): Promise<RotationStatus | null> => {
+      const [brandId] = parseArgs(BRIDGE_ARGS.routerRotationStatus, args);
+      const ctx = await deps.currentBundleOptions(brandId);
+      return ctx ? deps.rotationService.status(ctx.options, ctx.routerKey, ctx.bridgeName) : null;
+    },
+  );
+
   // Penampil web perangkat (jembatan v16). Status yang dikembalikan disaring ke empat kunci tetap: tak ada URL penuh,
   // kredensial, atau isi halaman yang dapat ikut terkirim walau host kelak menambah field.
   const webStatus = (status: DeviceWebStatus): DeviceWebStatus => ({
@@ -1018,6 +1104,8 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
     isRouterApplying: () => routerApplyInFlight,
     acquireRouterWrite,
     releaseRouterWrite,
+    // Catatan butir 1 (task 6, jembatan v19): cek-dulu-klaim-belakangan -- BUKAN klaim-dulu-lepas-bila-sibuk.
+    canWriteRouter: () => (routerSyncBusy() ? false : acquireRouterWrite()),
   };
 
   async function runInjectRequest(req: InjectRequest): Promise<InjectResult> {

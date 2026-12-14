@@ -83,12 +83,14 @@ describe('layanan router + klien REST nyata', () => {
     // lewati waktu jawaban lama (1,5 dtk) untuk membuktikan tak ada permintaan lanjutan darinya
     await sleep(1700);
     const paths = fake.requests.map((r) => r.path);
-    // lama: hanya resource (diputus). baru: resource + identity + device-mode + script. Tak ada lanjutan dari yang lama.
+    // lama: hanya resource (diputus). baru: resource + identity + device-mode + script + routerboard (fase 6,
+    // rotasi interface: serial number untuk routerKey). Tak ada lanjutan dari yang lama.
     expect(paths.filter((p) => p === '/rest/system/resource')).toHaveLength(2);
     expect(paths.filter((p) => p === '/rest/system/identity')).toHaveLength(1);
     expect(paths.filter((p) => p === '/rest/system/device-mode')).toHaveLength(1);
     expect(paths.filter((p) => p === '/rest/system/script')).toHaveLength(1);
-    expect(fake.requests).toHaveLength(5);
+    expect(paths.filter((p) => p === '/rest/system/routerboard')).toHaveLength(1);
+    expect(fake.requests).toHaveLength(6);
     const status = service.status();
     expect(status.verdict.kind).toBe('ok');
     expect(JSON.stringify(status)).not.toContain(SENTINEL);

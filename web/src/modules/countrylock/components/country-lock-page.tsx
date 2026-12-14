@@ -39,6 +39,7 @@ import {
   PRESETS,
   SIZE_LIMITS,
 } from '../lib/layout-prefs';
+import { shiftCandidate } from '../lib/rotation-nav';
 import { tipeOptionsFor } from '../lib/type-firmware';
 import { useCatalog } from '../use-catalog';
 import { ROUTER_SYNC_BLOCK, routerSyncBlockerOf, useCountryLock } from '../use-country-lock';
@@ -49,6 +50,7 @@ import { useMulti } from '../use-multi';
 import { useMultiBrand } from '../use-multi-brand';
 import { useNetwork } from '../use-network';
 import { useRouter } from '../use-router';
+import { supportsRouterRotation } from '../use-router-rotation';
 import { useViewerFold } from '../use-viewer-fold';
 import { useWorkbenchHeight } from '../use-workbench-height';
 import { useWorkbenchLayout } from '../use-workbench-layout';
@@ -151,6 +153,8 @@ export function CountryLockPage({
     credentialPrompt,
     credentialQueue,
     injectBlocker,
+    routerRotation,
+    completedInterfaces,
     actions,
   } = useCountryLock(bridge, draft, network.status, router.status);
   const [confirmAuto, setConfirmAuto] = useState(false);
@@ -316,6 +320,16 @@ export function CountryLockPage({
     }
   }
 
+  /** Rotasi interface (G2, Task 7 Step 19): dipakai palet perintah DAN pintasan `Ctrl+Alt+[`/`Ctrl+Alt+]`. */
+  function rotateInterface(direction: 'prev' | 'next') {
+    const target = shiftCandidate(
+      routerRotation.candidates,
+      routerRotation.status?.activePort ?? null,
+      direction,
+    );
+    if (target !== null) void routerRotation.switchTo(target);
+  }
+
   useWorkbenchShortcuts(
     {
       palette: () => setPaletteOpen(true),
@@ -331,6 +345,9 @@ export function CountryLockPage({
         if (activeMode === 'single') actions.inject();
         else multi.actions.injectAll();
       },
+      // Rotasi interface (G2, Task 7 Step 19): handler sama dengan butir palet perintah di atas.
+      interfacePrev: () => rotateInterface('prev'),
+      interfaceNext: () => rotateInterface('next'),
     },
     !paletteOpen,
   );
@@ -414,6 +431,11 @@ export function CountryLockPage({
       deviceIp={deviceIp}
       missingDeviceIp={missingDeviceIp}
       routerSupported={router.supported}
+      routerRotationSupported={supportsRouterRotation(bridge)}
+      routerRotation={routerRotation}
+      // Diisi G6 (Task 8, use-country-lock.ts) dari hasil inject sukses; kosong di awal sesi dan tiap kali hook
+      // ini dipasang ulang (bukan disk, lihat dok `UseCountryLock.completedInterfaces`).
+      completedInterfaces={completedInterfaces}
       formComplete={formComplete}
       missing={missing}
       injectBlocker={injectBlocker}
@@ -704,6 +726,12 @@ export function CountryLockPage({
     syncCatalog: () => void catalog.refresh(),
     recheckNetwork: () => void network.check(),
     multiAvailable,
+    // Rotasi interface (G2, Task 7 Step 19): hanya ditawarkan di Mode Tunggal dengan jembatan v19, sama dengan
+    // syarat baris Interface itu sendiri (`single-device-form.tsx` `routerRotationSupported`); handler sama
+    // dengan pintasan `Ctrl+Alt+[`/`Ctrl+Alt+]` di atas.
+    interfacePrev: () => rotateInterface('prev'),
+    interfaceNext: () => rotateInterface('next'),
+    rotationAvailable: activeMode === 'single' && supportsRouterRotation(bridge),
   });
 
   return (

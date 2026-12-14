@@ -12,9 +12,11 @@
  * boleh tanpa kredensial); di jembatan lama UI memakai alur kredensial lama, `UI_MIN_BRIDGE_VERSION` tidak naik. v18:
  * `routerSync` (terapkan selisih router jump, langkah 3): `readDiff` membaca ulang router dan menghitung selisih,
  * `backupAndApply` mencadangkan keadaan aktual lalu menjalankan rencana yang sudah ditinjau operator; di jembatan
- * lama UI tak menawarkan dialog Terapkan, `UI_MIN_BRIDGE_VERSION` tidak naik.
+ * lama UI tak menawarkan dialog Terapkan, `UI_MIN_BRIDGE_VERSION` tidak naik. v19: `routerRotation` (rotasi
+ * interface Mode Tunggal, fase 6 potongan): pindah port aktif ke router jump tanpa colok-cabut kabel; di
+ * jembatan lama baris Interface tidak tampil, `UI_MIN_BRIDGE_VERSION` tidak naik.
  */
-export const BRIDGE_VERSION = 18;
+export const BRIDGE_VERSION = 19;
 export const MIN_BRIDGE_VERSION = 2;
 
 /** Kanal `ipcMain.handle` (permintaan-jawaban): `qc:<grup>:<aksi>`. */
@@ -92,6 +94,14 @@ export const BRIDGE_CHANNELS = {
   appVersion: 'qc:app:version',
   appUpdate: 'qc:app:update',
   appOpenDownloads: 'qc:app:openDownloads',
+  // Rotasi interface Mode Tunggal (jembatan v19, `ROUTER_ROTATION_BRIDGE_VERSION`). Grup kanal "routerrotation"
+  // (huruf kecil semua di STRING kanal, pola sama dengan "routersync" di atas -- hanya KUNCI properti yang
+  // camelCase) terpisah dari "router" (hanya-baca, v15) dan "routersync" (terapkan selisih, v18).
+  routerRotationInterfaces: 'qc:routerrotation:interfaces',
+  routerRotationCandidates: 'qc:routerrotation:candidates',
+  routerRotationSetCandidates: 'qc:routerrotation:setCandidates',
+  routerRotationSwitchTo: 'qc:routerrotation:switchTo',
+  routerRotationStatus: 'qc:routerrotation:status',
 } as const satisfies Record<string, string>;
 
 /** Kanal peristiwa satu arah proses utama -> renderer (`webContents.send`); bukan `handle`. */
@@ -210,3 +220,9 @@ export const ROUTER_SYNC_PROGRESS_EVENT = 'qc:routersync:progress';
  * TIDAK dinaikkan.
  */
 export const ROUTER_SYNC_BRIDGE_VERSION = 18;
+/**
+ * Jembatan paling rendah yang punya `routerRotation` (pindah port aktif Mode Tunggal ke router jump tanpa
+ * colok-cabut kabel). UI memeriksa versinya sebelum menampilkan baris Interface; `UI_MIN_BRIDGE_VERSION` TIDAK
+ * dinaikkan.
+ */
+export const ROUTER_ROTATION_BRIDGE_VERSION = 19;

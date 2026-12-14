@@ -3,6 +3,7 @@
 // bridge nyata); perilaku lengkap lewat halaman asli tetap dijaga `country-lock-page.test.tsx` yang tidak diubah
 // (ekstraksi ini tidak mengubah DOM/perilaku halaman, dibuktikan di sana).
 
+import { ROUTER_ROTATION_BRIDGE_VERSION } from '@countrylock/bridge-channels';
 import { INITIAL_SESSION } from '@countrylock/session-machine';
 import type { ClProfile } from '@shared/countrylock-bundle';
 import type { CatalogItemDto } from '@shared/desktop-catalog';
@@ -15,7 +16,12 @@ import type { TipeSelection } from '../../use-country-lock';
 import { SingleDeviceForm, type SingleDeviceFormProps } from './single-device-form';
 
 const BRAND_ID = 'brand-1';
-const BRAND_CHOICE: ProfileChoice = { brandId: BRAND_ID, driver: 'mikrotik', name: 'Mikrotik' };
+const BRAND_CHOICE: ProfileChoice = {
+  brandId: BRAND_ID,
+  driver: 'mikrotik',
+  name: 'Mikrotik',
+  bridge: '',
+};
 
 const EMPTY_MODE = { ip: '', ipServer: '', connectVia: 'Target' as const, interfaceBridge: '' };
 const PROFILE: ClProfile = {
@@ -67,6 +73,17 @@ function baseProps(patch: Partial<SingleDeviceFormProps> = {}): SingleDeviceForm
     deviceIp: '',
     missingDeviceIp: false,
     routerSupported: false,
+    routerRotationSupported: false,
+    routerRotation: {
+      status: null,
+      interfaces: [],
+      candidates: [],
+      computerPort: null,
+      switchTo: vi.fn(),
+      setCandidates: vi.fn(),
+      switching: false,
+    },
+    completedInterfaces: new Set(),
     formComplete: false,
     missing: [],
     injectBlocker: null,
@@ -81,6 +98,75 @@ function baseProps(patch: Partial<SingleDeviceFormProps> = {}): SingleDeviceForm
     onViewSingle: vi.fn(),
     ...patch,
   };
+}
+
+/**
+ * Helper khusus baris Interface (Task 7, step 10 dkk.): `bridgeVersion` mengendalikan `routerRotationSupported`
+ * (bawaan v19 = didukung); `currentBridge` mengisi `profile.modes.single.interfaceBridge` Merk yang SEDANG dipilih
+ * (dipakai K2); `brandChoices` di sini mengambil bentuk `ProfileChoice` SUNGGUHAN (`brandId`+`bridge`), bukan `id`
+ * seperti pseudocode brief, karena tipe aslinya memang begitu (lihat Ruling Task 7 di ledger).
+ */
+function propsWithRotation(
+  overrides: {
+    bridgeVersion?: number;
+    switching?: boolean;
+    drift?: 'none' | 'half' | 'diverged';
+    activePort?: string | null;
+    currentBridge?: string;
+    brandChoices?: readonly ProfileChoice[];
+    candidates?: string[];
+    interfaces?: SingleDeviceFormProps['routerRotation']['interfaces'];
+    computerPort?: string | null;
+    setCandidates?: SingleDeviceFormProps['routerRotation']['setCandidates'];
+    completedInterfaces?: Set<string>;
+  } & Partial<SingleDeviceFormProps> = {},
+): SingleDeviceFormProps {
+  const {
+    bridgeVersion: rawBridgeVersion,
+    switching: rawSwitching,
+    drift,
+    activePort,
+    currentBridge,
+    brandChoices,
+    candidates,
+    interfaces,
+    computerPort,
+    setCandidates,
+    completedInterfaces,
+    ...rest
+  } = overrides;
+  const bridgeVersion = rawBridgeVersion ?? 19;
+  const switching = rawSwitching ?? false;
+  return baseProps({
+    profile: currentBridge
+      ? {
+          ...PROFILE,
+          modes: {
+            ...PROFILE.modes,
+            single: { ...PROFILE.modes.single, interfaceBridge: currentBridge },
+          },
+        }
+      : PROFILE,
+    brandId: BRAND_ID,
+    brandChoices: brandChoices ?? [BRAND_CHOICE],
+    routerRotationSupported: bridgeVersion >= ROUTER_ROTATION_BRIDGE_VERSION,
+    routerRotation: {
+      status: {
+        activePort: activePort ?? null,
+        switching: false,
+        drift: drift ?? 'none',
+        journal: null,
+      },
+      interfaces: interfaces ?? [],
+      candidates: candidates ?? [],
+      computerPort: computerPort ?? null,
+      switchTo: vi.fn(),
+      setCandidates: setCandidates ?? vi.fn(),
+      switching,
+    },
+    completedInterfaces: completedInterfaces ?? new Set(),
+    ...rest,
+  });
 }
 
 describe('SingleDeviceForm', () => {
@@ -407,11 +493,139 @@ describe('SingleDeviceForm', () => {
         {...baseProps({
           brandChoices: [
             BRAND_CHOICE,
-            { brandId: 'brand-2', driver: 'ubiquiti', name: 'Ubiquiti' },
+            { brandId: 'brand-2', driver: 'ubiquiti', name: 'Ubiquiti', bridge: '' },
           ],
         })}
       />,
     );
     expect(await linkOptionNames(screen, 'Merk')).toEqual(['Mikrotik', 'Ubiquiti']);
+  });
+
+  describe('baris Interface (rotasi, jembatan v19, fase 6 potongan)', () => {
+    test('baris Interface tampil di Mode Tunggal dengan jembatan v19', () => {
+      render(<SingleDeviceForm {...propsWithRotation({ bridgeVersion: 19 })} />);
+      expect(screen.getByLabelText('Interface sebelumnya')).toBeInTheDocument();
+      expect(screen.getByLabelText('Interface berikutnya')).toBeInTheDocument();
+    });
+
+    test('baris Interface tersembunyi di jembatan lama', () => {
+      render(<SingleDeviceForm {...propsWithRotation({ bridgeVersion: 15 })} />);
+      expect(screen.queryByLabelText('Interface sebelumnya')).not.toBeInTheDocument();
+      expect(screen.queryByLabelText('Interface berikutnya')).not.toBeInTheDocument();
+    });
+
+    test('tombol interface dan Inject nonaktif saat switching', () => {
+      render(
+        <SingleDeviceForm
+          {...propsWithRotation({ switching: true, formComplete: true, injectBlocker: null })}
+        />,
+      );
+      expect(screen.getByLabelText('Interface sebelumnya')).toBeDisabled();
+      expect(screen.getByLabelText('Interface berikutnya')).toBeDisabled();
+      expect(screen.getByRole('button', { name: 'Inject' })).toBeDisabled();
+    });
+
+    test('banner drift tampil saat drift setengah jadi', () => {
+      render(<SingleDeviceForm {...propsWithRotation({ drift: 'half' })} />);
+      expect(screen.getByRole('status')).toHaveTextContent(/lebih dari satu/i);
+    });
+
+    test('pesan "sudah selesai diinject" tampil saat activePort ada di completedInterfaces (fase legacy)', () => {
+      render(
+        <SingleDeviceForm
+          {...propsWithRotation({ activePort: 'ether3', completedInterfaces: new Set(['ether3']) })}
+        />,
+      );
+      expect(screen.getByText(/sudah selesai diinject/i)).toBeInTheDocument();
+    });
+
+    test('pesan "sudah selesai diinject" TIDAK tampil bila activePort beda dari yang ada di completedInterfaces', () => {
+      render(
+        <SingleDeviceForm
+          {...propsWithRotation({ activePort: 'ether4', completedInterfaces: new Set(['ether3']) })}
+        />,
+      );
+      expect(screen.queryByText(/sudah selesai diinject/i)).not.toBeInTheDocument();
+    });
+
+    test('ikon kelola kandidat membuka RotationCandidatesDialog; Simpan memanggil setCandidates (Task 7 Ruling, spek §5.4)', async () => {
+      const setCandidates = vi.fn();
+      const user = userEvent.setup();
+      render(
+        <SingleDeviceForm
+          {...propsWithRotation({
+            interfaces: [
+              { name: 'ether2', running: true, mac: '', type: 'ether', bridge: null },
+              { name: 'ether5', running: true, mac: '', type: 'ether', bridge: null },
+            ],
+            computerPort: 'ether5',
+            setCandidates,
+          })}
+        />,
+      );
+      await user.click(screen.getByRole('button', { name: /kelola kandidat/i }));
+      await user.click(screen.getByRole('button', { name: /simpan/i }));
+      expect(setCandidates).toHaveBeenCalledWith(['ether2']);
+    });
+  });
+
+  describe('gerbang ganti Merk saat rotasi aktif (K2, keputusan pemilik 2026-12-13)', () => {
+    const otherBridgeChoice: ProfileChoice = {
+      brandId: 'brand-2',
+      driver: 'mikrotik',
+      name: 'Ubiquiti Lain',
+      bridge: 'UBNTSingle',
+    };
+    const sameBridgeChoice: ProfileChoice = {
+      brandId: 'brand-3',
+      driver: 'mikrotik',
+      name: 'Mikrotik Lain',
+      bridge: 'BridgeAll',
+    };
+
+    test('Merk beda bridge dinonaktifkan HANYA bila activePort sudah terisi', async () => {
+      render(
+        <SingleDeviceForm
+          {...propsWithRotation({
+            currentBridge: 'BridgeAll',
+            activePort: 'ether2',
+            brandChoices: [BRAND_CHOICE, otherBridgeChoice, sameBridgeChoice],
+          })}
+        />,
+      );
+      await userEvent.click(screen.getByRole('combobox', { name: 'Merk' }));
+      const option = await screen.findByRole('option', { name: /^Ubiquiti Lain/ });
+      expect(option).toHaveAttribute('aria-disabled', 'true');
+    });
+
+    test('Merk SE-bridge dengan profil aktif tetap dapat dipilih walau sudah rotasi', async () => {
+      render(
+        <SingleDeviceForm
+          {...propsWithRotation({
+            currentBridge: 'BridgeAll',
+            activePort: 'ether2',
+            brandChoices: [BRAND_CHOICE, otherBridgeChoice, sameBridgeChoice],
+          })}
+        />,
+      );
+      await userEvent.click(screen.getByRole('combobox', { name: 'Merk' }));
+      const option = await screen.findByRole('option', { name: 'Mikrotik Lain' });
+      expect(option).not.toHaveAttribute('aria-disabled', 'true');
+    });
+
+    test('activePort null (belum pernah rotasi): semua Merk tetap dapat dipilih, termasuk beda bridge', async () => {
+      render(
+        <SingleDeviceForm
+          {...propsWithRotation({
+            currentBridge: 'BridgeAll',
+            activePort: null,
+            brandChoices: [BRAND_CHOICE, otherBridgeChoice, sameBridgeChoice],
+          })}
+        />,
+      );
+      await userEvent.click(screen.getByRole('combobox', { name: 'Merk' }));
+      const option = await screen.findByRole('option', { name: /^Ubiquiti Lain/ });
+      expect(option).not.toHaveAttribute('aria-disabled', 'true');
+    });
   });
 });
