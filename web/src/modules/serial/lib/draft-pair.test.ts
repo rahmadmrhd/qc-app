@@ -3,6 +3,7 @@ import { expect, test } from 'vitest';
 import {
   addSerialsPair,
   allNumbers,
+  applyBulk,
   applyLookup,
   applyLookupCounted,
   type Defaults,
@@ -13,6 +14,7 @@ import {
   SAME_UNIT_MESSAGE,
   SPLIT_UNITS_MESSAGE,
   type StagingRow,
+  serial2LossCount,
   toRowInput,
 } from './draft';
 import { parseDraftRows } from './draft-store';
@@ -256,4 +258,18 @@ test('SN 1 milik unit tetapi SN 2 ketikan bukan miliknya = baris gagal, lalu pul
   const ok = applyLookupCounted(okRows, new Set(['A1', 'B1']), [unitDto()]);
   expect(ok.rows[0]?.existing?.id).toBe('u1');
   expect(ok.rows[0]?.result).toBeUndefined();
+});
+
+test('ubah massal ke item bernomor satu mengosongkan SN 2 (dihitung dulu); ke item pair mempertahankannya', () => {
+  const rows = add([], 'A1\tB1', 'pairwise').rows.map((row) => ({ ...row, selected: true }));
+  const ids = new Set(rows.map((row) => row.clientId));
+  const single = { itemId: 'i2', itemLabel: 'Switch', serialCount: 1 as const };
+  expect(serial2LossCount(rows, ids, single)).toBe(1);
+  expect(serial2LossCount(rows, ids, { note: 'x' })).toBe(0);
+  expect(serial2LossCount(rows, ids, { ...single, serialCount: 2 })).toBe(0);
+  const cleared = applyBulk(rows, ids, single);
+  expect(cleared[0]?.serial2).toBeUndefined();
+  expect(cleared[0]?.itemId).toBe('i2');
+  const kept = applyBulk(rows, ids, { ...single, serialCount: 2 });
+  expect(kept[0]?.serial2).toBe('B1');
 });

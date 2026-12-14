@@ -753,7 +753,12 @@ function RecordPageInner({
   function applyDetail(result: RowEditResult) {
     if (detailId === null) return;
     patchRow(detailId, (row) => {
-      const { unresolved: _unresolved, ...rest } = clearOutcome(row);
+      const { unresolved: _unresolved, ...cleared } = clearOutcome(row);
+      // Item bernomor satu: nomor ke-2 lama dibuang (pengguna sudah mengonfirmasi di dialog Ubah baris).
+      const singleNow =
+        row.existing === undefined && result.item.serialCount !== 2 && result.serial2 === undefined;
+      const { serial2: _dropped, ...withoutSerial2 } = cleared;
+      const rest = singleNow ? withoutSerial2 : cleared;
       return {
         ...rest,
         serial: result.serial,
@@ -1569,6 +1574,11 @@ function RecordPageInner({
           open
           count={selectedCount}
           recheckCount={rows.filter((row) => row.selected && row.existing !== undefined).length}
+          serial2Count={
+            rows.filter(
+              (row) => row.selected && row.existing === undefined && (row.serial2 ?? '') !== '',
+            ).length
+          }
           onApply={applyBulkEdit}
           onClose={() => setBulkOpen(false)}
         />

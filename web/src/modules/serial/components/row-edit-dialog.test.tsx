@@ -538,3 +538,32 @@ test('unit berpasangan: field Serial ke-2 tampil dan diterapkan; kedua nomor sam
   expect(commit).toHaveBeenCalledWith('AAA111', 'BBB222');
   expect(onApply).toHaveBeenCalledWith(expect.objectContaining({ serial2: 'BBB222' }));
 });
+
+test('ganti item pair ke item bernomor satu dengan SN 2 terisi: konfirmasi; Batal menahan item, Kosongkan mengosongkan SN 2', async () => {
+  const { onApply } = renderDialog(
+    makeRow('AAA111', { serialCount: 2, serial2: 'BBB222' } as Partial<StagingRow>),
+  );
+  const { dialog, apply } = await ready();
+  await pickLink(screen, 'Item baris', 'Aruba 2930');
+  const confirm = await screen.findByRole('alertdialog', { name: 'Kosongkan SN 2 pada 1 baris?' });
+  await userEvent.click(within(confirm).getByRole('button', { name: 'Batal' }));
+  expect(screen.queryByRole('alertdialog')).toBeNull();
+  expect((within(dialog).getByLabelText('Serial ke-2') as HTMLInputElement).value).toBe('BBB222');
+
+  await pickLink(screen, 'Item baris', 'Aruba 2930');
+  await userEvent.click(
+    within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Kosongkan' }),
+  );
+  expect(within(dialog).queryByLabelText('Serial ke-2')).toBeNull();
+  await userEvent.click(apply);
+  const result = onApply.mock.calls[0]?.[0];
+  expect(result?.item.itemId).toBe('i2');
+  expect(result?.serial2).toBeUndefined();
+});
+
+test('tanpa SN 2 terisi, ganti ke item bernomor satu tidak meminta konfirmasi', async () => {
+  renderDialog(makeRow('AAA111', { serialCount: 2, serial2: '' } as Partial<StagingRow>));
+  await ready();
+  await pickLink(screen, 'Item baris', 'Aruba 2930');
+  expect(screen.queryByRole('alertdialog')).toBeNull();
+});

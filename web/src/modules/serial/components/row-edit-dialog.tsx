@@ -33,6 +33,7 @@ import { type ProofPhotoRef, proofSource } from '../lib/proof-source';
 import type { StampPreviewInput } from '../lib/stamp-preview';
 import type { ProofSession } from '../lib/use-proof-uploads';
 import { discardProofPhotos } from '../queries';
+import { ClearSerial2Dialog } from './clear-serial2-dialog';
 import { ItemBuField, type ItemBuValue } from './item-bu-field';
 import { proofAttachmentItems } from './proof-photo-field';
 import { choicesFor, RecheckBuField, useWritableBus } from './recheck-bu-field';
@@ -89,6 +90,7 @@ export function RowEditDialog({
   const serialLocked = row.source === 'countrylock';
   const [serialError, setSerialError] = useState<string | null>(null);
   const [serial2Error, setSerial2Error] = useState<string | null>(null);
+  const [pendingItem, setPendingItem] = useState<ItemBuValue | null>(null);
   const [item, setItem] = useState<ItemBuValue>({
     itemId: row.itemId,
     itemLabel: row.itemLabel,
@@ -202,6 +204,21 @@ export function RowEditDialog({
   // Item/BU diganti: pilihan lama tidak berlaku lagi, kembali ke bawaan (semua tercentang).
   // Baris Cek ulang: stiker bawaan KOSONG (pengguna mencentang yang ditempel lagi), bukan semua yang berlaku.
   function changeItem(next: ItemBuValue) {
+    // Dari item berpasangan ke item bernomor satu sementara SN 2 terisi: minta konfirmasi dulu (Batal = tetap item lama).
+    if (
+      next.itemId !== item.itemId &&
+      existing === undefined &&
+      item.serialCount === 2 &&
+      next.serialCount !== 2 &&
+      serial2.trim() !== ''
+    ) {
+      setPendingItem(next);
+      return;
+    }
+    applyItem(next);
+  }
+
+  function applyItem(next: ItemBuValue) {
     if (next.itemId !== item.itemId || next.buId !== item.buId) {
       setChosen(existing ? new Map() : null);
     }
@@ -317,6 +334,18 @@ export function RowEditDialog({
 
   return (
     <>
+      <ClearSerial2Dialog
+        open={pendingItem !== null}
+        count={1}
+        onConfirm={() => {
+          if (pendingItem) {
+            setSerial2('');
+            applyItem(pendingItem);
+          }
+          setPendingItem(null);
+        }}
+        onCancel={() => setPendingItem(null)}
+      />
       <Dialog open onOpenChange={(open) => !open && close()}>
         <DialogContent size="full-on-phone" className="sm:max-w-lg">
           <DialogHeader>

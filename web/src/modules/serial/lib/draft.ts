@@ -404,6 +404,21 @@ export function isIncomplete(row: StagingRow, serialCount: 1 | 2 = 1): boolean {
  * dan pilihan stikernya dikosongkan (`[]`, bukan bawaan semua) bila BU-nya diganti. BU yang tidak boleh dipakai cek
  * ulang tetap diterapkan, tetapi ditandai bermasalah oleh `rowStatus` sampai dipilih ulang.
  */
+/**
+ * Banyak baris terpilih yang nomor ke-2-nya terisi dan akan hilang bila `patch` mengganti Item ke item bernomor satu
+ * (baris Cek ulang tidak terdampak: item mereka tak diganti massal). 0 = tak ada yang perlu dikonfirmasi.
+ */
+export function serial2LossCount(
+  rows: readonly StagingRow[],
+  ids: ReadonlySet<string>,
+  patch: BulkPatch,
+): number {
+  if (patch.itemId === undefined || patch.serialCount === 2) return 0;
+  return rows.filter(
+    (row) => ids.has(row.clientId) && row.existing === undefined && (row.serial2 ?? '') !== '',
+  ).length;
+}
+
 export function applyBulk(
   rows: readonly StagingRow[],
   ids: ReadonlySet<string>,
@@ -421,6 +436,8 @@ export function applyBulk(
     if (!ids.has(row.clientId)) return row;
     const recheck = row.existing !== undefined;
     const effective: BulkPatch = recheck ? recheckPatch : patch;
+    // Item bernomor satu: nomor ke-2 baris dikosongkan (pemanggil sudah meminta konfirmasi; keputusan 2026-12-14).
+    const dropSerial2 = !recheck && effective.itemId !== undefined && effective.serialCount !== 2;
     const resetStickers = effective.itemId !== undefined || effective.buId !== undefined;
     const unresolved = row.unresolved?.filter(
       (key) =>
@@ -430,7 +447,11 @@ export function applyBulk(
           (key === 'stickers' && resetStickers)
         ),
     );
-    const { unresolved: _drop, ...rest } = row;
+    const { unresolved: _drop, serial2: oldSerial2, ...withoutSerial2 } = row;
+    const rest =
+      dropSerial2 || oldSerial2 === undefined
+        ? withoutSerial2
+        : { ...withoutSerial2, serial2: oldSerial2 };
     return {
       ...rest,
       ...effective,
