@@ -487,7 +487,10 @@ export async function createSerialOnce(
       return failRow(row, 'Baris tidak valid');
     }
     // Kiriman ulang ke serial yang sudah terhapus = tak ditemukan (keputusan T8; antrean memperlakukannya ditolak).
-    return existing.deleted ? failRow(row, NOT_FOUND_MESSAGE) : idempotent(row, existing.id);
+    if (existing.deleted) return failRow(row, NOT_FOUND_MESSAGE);
+    // Kiriman ulang menandai unitnya: baris lain untuk unit yang sama dalam permintaan ini tak boleh ikut menulis.
+    memo.markUnitWritten(existing.id.trim());
+    return idempotent(row, existing.id);
   }
   // Serial yang sudah ada (unik se-sistem) menjadi cek ulang lolos pada catatan itu (spek serial unik se-sistem §5.1);
   // syarat item aktif/terlihat di bawah TIDAK berlaku di jalur itu.
@@ -618,7 +621,9 @@ export async function createSerialOnce(
       // ini terbit (penulis kedua menunggu kuncinya), sehingga bacaan ulang melihatnya.
       const again = await findSerialByClientId(env.DB, row.clientId);
       if (again && (await isReplayOfRow(env.DB, again, row))) {
-        return again.deleted ? failRow(row, NOT_FOUND_MESSAGE) : idempotent(row, again.id);
+        if (again.deleted) return failRow(row, NOT_FOUND_MESSAGE);
+        memo.markUnitWritten(again.id.trim());
+        return idempotent(row, again.id);
       }
       // Serial yang sama dicatat serentak dari tempat lain dan pemenangnya sudah komit: baris ini menjadi cek ulang.
       const fallback = await recheckExistingSerial(env, user, row, memo);

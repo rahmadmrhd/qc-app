@@ -212,6 +212,21 @@ describe('dua baris untuk satu unit dalam satu simpan', () => {
     expect(await stockOf('s1')).toBe(9);
   });
 
+  test('kirim ulang batch yang sama (dua baris unit sama): baris kedua tetap ditolak, tanpa kejadian dan potongan stok baru', async () => {
+    await seedSerial(env, { id: 'sn-r', serial: 'PR1', serial2: 'PR2', itemId: 'i-a1' });
+    const picks = { stickers: [{ stickerId: 's1', qty: 1 }] };
+    const rows = [row({ serial: 'PR1', ...picks }), row({ serial: 'PR2', ...picks })];
+    const [first, second] = resultsOf(await save(rows));
+    expect(first.result).toBe('rechecked');
+    expect(second.result).toBe('duplicate');
+    // Respons hilang, klien mengirim ulang batch yang sama persis (clientId sama).
+    const [again1, again2] = resultsOf(await save(rows));
+    expect(again1.result).toBe('rechecked');
+    expect(again2.result).toBe('duplicate');
+    expect(await recheckEvents('sn-r')).toBe(1);
+    expect(await stockOf('s1')).toBe(9);
+  });
+
   test('unit baru dan baris berikutnya yang memakai nomor pasangannya: tidak ada kejadian cek ulang tambahan', async () => {
     const [created, again] = resultsOf(
       await save([row({ serial: 'NW1', serial2: 'NW2' }), row({ serial: 'NW2', stickers: [] })]),

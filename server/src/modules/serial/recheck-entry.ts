@@ -307,14 +307,17 @@ export async function recheckExistingSerial(
       .bind(row.clientId)
       .first<{ serial_id: string }>();
     if (done) {
-      return done.serial_id.trim() === existing.id.trim()
-        ? rechecked(row, existing.id.trim())
-        : {
-            clientId: row.clientId,
-            result: 'invalid',
-            message: 'Baris tidak valid',
-            serial: row.serial,
-          };
+      if (done.serial_id.trim() !== existing.id.trim()) {
+        return {
+          clientId: row.clientId,
+          result: 'invalid',
+          message: 'Baris tidak valid',
+          serial: row.serial,
+        };
+      }
+      // Kiriman ulang menandai unitnya agar baris lain untuk unit yang sama dalam permintaan ini tetap ditolak.
+      memo.markUnitWritten(existing.id.trim());
+      return rechecked(row, existing.id.trim());
     }
     // Hak tulis BU target lebih dulu: di luar hak = generik, tanpa membaca apa pun tentang catatan itu.
     if (!canWriteBu(user, row.buId)) {
