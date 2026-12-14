@@ -72,6 +72,12 @@ Disetujui pemilik produk pada 14 Des 2026 setelah review independen atas Bagian 
 - **Penanda ke STIKER tertentu tidak terkena batasan tipe** (pilihan sadar pengguna); hanya penanda berjenis (dan stiker otomatis) yang disaring. Tidak ada perubahan kode.
 - **Satu Item per baris** (Q4) diterima beserta dampaknya: baris yang menyebut dua Item hanya milik pemenangnya, sehingga prioritas kandidat task di Catat Serial WH untuk Item yang kalah tidak memuat baris itu dan konfirmasi "daftar permintaan sudah sesuai?" dapat muncul.
 
+## Keputusan pemilik 2026-12-14 (hasil review Bagian 3, serial pair)
+
+Disetujui pemilik produk pada 14 Des 2026 setelah review independen atas Bagian 3:
+
+- **Pengungkapan nomor pasangan lintas BU diterima apa adanya** (P1): `serials.lookupMany` (`SerialExistingDto.serials`) dan pencarian Keluar Gudang (`WarehouseSerialDto.serial2`) memengungkap nomor pasangan sebuah unit kepada pemanggil yang menyebut salah satu nomornya, juga untuk unit milik BU lain. Alasan: dibutuhkan untuk memetakan baris draf ke unit yang sama; pemanggil sudah memegang satu nomor fisik unit itu, jadi pengungkapan ini tidak membuka unit baru.
+
 ## Risiko dan catatan
 
 - Backfill kunci tipe dan `serial_numbers` berjalan saat start; dicoba dulu terhadap salinan `qc_dev`. Rollback image sebelum bagian 1 membaca kunci lama (item ber-`+` dapat bentrok sementara); dicatat di `docs/ci-cd.md`.
