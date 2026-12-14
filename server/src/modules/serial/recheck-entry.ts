@@ -316,7 +316,7 @@ export async function recheckExistingSerial(
         };
       }
       // Kiriman ulang menandai unitnya agar baris lain untuk unit yang sama dalam permintaan ini tetap ditolak.
-      memo.markUnitWritten(existing.id.trim());
+      memo.markUnitWritten(existing.id.trim(), row);
       return rechecked(row, existing.id.trim());
     }
     // Hak tulis BU target lebih dulu: di luar hak = generik, tanpa membaca apa pun tentang catatan itu.
@@ -328,8 +328,9 @@ export async function recheckExistingSerial(
         serial: row.serial,
       };
     }
-    // Satu unit hanya boleh ditulis satu baris per permintaan: baris kedua akan menggandakan kejadian dan potongan stok.
-    if (memo.unitWritten(existing.id.trim())) {
+    // Nomor pasangan unit yang sama tak boleh menjadi baris tersendiri dalam permintaan ini: dua kejadian dan dua potongan
+    // stok untuk satu unit. Serial yang sama diulang tetap cek ulang berulang yang sah (perilaku lama).
+    if (memo.unitWrittenViaOtherNumber(existing.id.trim(), row)) {
       return {
         clientId: row.clientId,
         result: 'duplicate',
@@ -348,7 +349,7 @@ export async function recheckExistingSerial(
     }
     try {
       await env.DB.batch(plan.statements);
-      memo.markUnitWritten(plan.serialId);
+      memo.markUnitWritten(plan.serialId, row);
       return rechecked(row, plan.serialId);
     } catch (error) {
       // Penjaga CAS gagal (serial atau klaim foto berubah), BU target direbut (PRIMARY), kejadian dengan pengenal ini

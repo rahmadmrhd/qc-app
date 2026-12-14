@@ -375,25 +375,41 @@ export async function serialCountOfItem(db: Preparer, itemId: string): Promise<1
  * yang berlaku per (item, BU) dihitung sekali walau banyak baris memakainya (tanpa memo: ±8 kueri per baris lewat
  * tunnel). Hanya hidup selama permintaan itu; hasil per baris dan atomisitas tak berubah.
  */
+/** Bentuk baris yang dibutuhkan untuk menurunkan nomor-nomornya (sudah ternormalisasi oleh validator). */
+export type SerialNumbersOfRow = { serial: string; serial2?: string };
+
+/** Tanda himpunan nomor baris: urutan nomor tak berpengaruh (SN 1/SN 2 tertukar = baris yang sama). */
+function numbersSignature(row: SerialNumbersOfRow): string {
+  return (row.serial2 ? [row.serial, row.serial2] : [row.serial]).sort().join(' ');
+}
+
 export class SerialLookupMemo {
   private readonly items = new Map<string, Promise<boolean>>();
   private readonly proofMins = new Map<string, Promise<number>>();
   private readonly locations = new Map<string, Promise<string | null>>();
   private readonly serialCounts = new Map<string, Promise<1 | 2>>();
   private readonly stickers = new Map<string, Promise<Map<string, Applicable[number]>>>();
-  /** Unit yang sudah ditulis baris lain dalam permintaan ini (dibuat atau dicek ulang); satu unit satu kejadian. */
-  private readonly writtenUnits = new Set<string>();
+  /**
+   * Unit yang sudah ditulis baris lain dalam permintaan ini (dibuat atau dicek ulang), beserta tanda nomor (himpunan nomor
+   * baris penulisnya). Baris dengan himpunan nomor yang sama diulang tetap cek ulang berulang yang sah (perilaku lama);
+   * yang ditolak hanya baris yang menjangkau unit itu lewat himpunan nomor lain (nomor pasangan dipindai sebagai baris
+   * tersendiri), karena itu menggandakan kejadian dan potongan stok untuk satu unit.
+   */
+  private readonly writtenUnits = new Map<string, Set<string>>();
 
   constructor(private readonly env: Env) {}
 
-  /** Apakah baris sebelumnya dalam permintaan ini sudah menulis unit itu. */
-  unitWritten(serialId: string): boolean {
-    return this.writtenUnits.has(serialId);
+  /** Apakah baris sebelumnya sudah menulis unit itu lewat himpunan nomor yang berbeda dari baris ini. */
+  unitWrittenViaOtherNumber(serialId: string, row: SerialNumbersOfRow): boolean {
+    const used = this.writtenUnits.get(serialId);
+    return used !== undefined && !used.has(numbersSignature(row));
   }
 
-  /** Mencatat bahwa unit itu sudah ditulis oleh sebuah baris permintaan ini. */
-  markUnitWritten(serialId: string): void {
-    this.writtenUnits.add(serialId);
+  /** Mencatat bahwa unit itu sudah ditulis oleh sebuah baris permintaan ini, beserta tanda nomor baris itu. */
+  markUnitWritten(serialId: string, row: SerialNumbersOfRow): void {
+    const used = this.writtenUnits.get(serialId) ?? new Set<string>();
+    used.add(numbersSignature(row));
+    this.writtenUnits.set(serialId, used);
   }
 
   /** Syarat item bagi serial di BU itu (`activeItemWritableForBu`); user sama selama satu permintaan. */
@@ -489,7 +505,7 @@ export async function createSerialOnce(
     // Kiriman ulang ke serial yang sudah terhapus = tak ditemukan (keputusan T8; antrean memperlakukannya ditolak).
     if (existing.deleted) return failRow(row, NOT_FOUND_MESSAGE);
     // Kiriman ulang menandai unitnya: baris lain untuk unit yang sama dalam permintaan ini tak boleh ikut menulis.
-    memo.markUnitWritten(existing.id.trim());
+    memo.markUnitWritten(existing.id.trim(), row);
     return idempotent(row, existing.id);
   }
   // Serial yang sudah ada (unik se-sistem) menjadi cek ulang lolos pada catatan itu (spek serial unik se-sistem §5.1);
@@ -589,7 +605,7 @@ export async function createSerialOnce(
   ];
   try {
     await env.DB.batch(await buildStatements());
-    memo.markUnitWritten(serialId);
+    memo.markUnitWritten(serialId, row);
     return {
       clientId: row.clientId,
       result: 'created',
@@ -622,7 +638,7 @@ export async function createSerialOnce(
       const again = await findSerialByClientId(env.DB, row.clientId);
       if (again && (await isReplayOfRow(env.DB, again, row))) {
         if (again.deleted) return failRow(row, NOT_FOUND_MESSAGE);
-        memo.markUnitWritten(again.id.trim());
+        memo.markUnitWritten(again.id.trim(), row);
         return idempotent(row, again.id);
       }
       // Serial yang sama dicatat serentak dari tempat lain dan pemenangnya sudah komit: baris ini menjadi cek ulang.

@@ -218,7 +218,11 @@ describe('exportTableChunks', () => {
     // handover_comments.seq (pengganti rowid untuk urutan/kursor), qr_presets.bu_key (kolom virtual untuk indeks unik),
     // handovers.client_id / handover_comments.client_id (kunci idempotensi antrean offline, Tahap C; tak bernilai ekspor),
     // dan audit_log.target_id (penaut ke halaman View untuk UI log audit, fase 4c; teks `target` sudah diekspor).
+    // `*_compact`: bentuk rapat (tanpa spasi dan pemisah) dari model/firmware/nama merk untuk pencocokan aturan stiker per
+    // tipe; turunan murni yang dihitung ulang server (`backfillItemKeys`), jadi tak bernilai ekspor.
     const technical: Record<string, string[]> = {
+      brands: ['model_compact'],
+      items: ['model_compact', 'firmware_compact'],
       roles: ['name_key'],
       locations: ['name_key'],
       handovers: ['client_id'],
