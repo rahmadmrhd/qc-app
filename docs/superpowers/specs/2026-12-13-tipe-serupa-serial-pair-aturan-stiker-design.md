@@ -55,7 +55,7 @@ Dikerjakan setelah P1 dipakai. Scan nomor mana pun di Catat Serial WH menemukan 
 ## Keputusan perancang (dapat dibantah pemilik)
 
 - Rilis: P1 dan P2 digabung ke `dev` berurutan dan baru dibawa ke production bersama; selama di staging, Catat Serial WH untuk item pair boleh belum lengkap.
-- `serials.reportNew` pada item pair meminta kedua nomor. Cek ulang lewat satu nomor menemukan unit dan TIDAK mewajibkan nomor ke-2.
+- `serials.reportNew` pada item pair meminta kedua nomor. Cek ulang lewat satu nomor menemukan unit dan TIDAK mewajibkan nomor ke-2; bila baris membawa nomor ke-2, nomor itu harus milik unit tersebut (keputusan pemilik 2026-12-14, bagian keputusan di bawah).
 - Inject Country Lock pada item pair menghasilkan baris draf dengan nomor ke-2 kosong; baris itu bertanda belum lengkap dan Simpan menolaknya sampai nomor ke-2 diisi.
 - `items.serial_count` 2→1 ditolak (`CONFLICT`) selama ada unit hidup yang sudah punya dua nomor.
 - Info "tipe terdampak" = item hidup yang terbaca pemanggil dan lolos filter; BU stiker tidak dihitung (jenis tidak punya BU, stikernya yang punya). Penanda jenis yang sudah ada pada item yang kini dikecualikan menjadi tanpa stiker (`resolved` kosong); jenis tetap ditawarkan sebagai sasaran penanda baru (hasilnya kosong).
@@ -77,6 +77,7 @@ Disetujui pemilik produk pada 14 Des 2026 setelah review independen atas Bagian 
 Disetujui pemilik produk pada 14 Des 2026 setelah review independen atas Bagian 3:
 
 - **Pengungkapan nomor pasangan lintas BU diterima apa adanya** (P1): `serials.lookupMany` (`SerialExistingDto.serials`) dan pencarian Keluar Gudang (`WarehouseSerialDto.serial2`) memengungkap nomor pasangan sebuah unit kepada pemanggil yang menyebut salah satu nomornya, juga untuk unit milik BU lain. Alasan: dibutuhkan untuk memetakan baris draf ke unit yang sama; pemanggil sudah memegang satu nomor fisik unit itu, jadi pengungkapan ini tidak membuka unit baru.
+- **Cek ulang menolak nomor ke-2 yang bukan milik unit** (I2; menggantikan "cek ulang lewat satu nomor menemukan unit" tanpa pemeriksaan nomor lain): bila baris Catat membawa nomor ke-2 yang bukan nomor milik unit yang ditemukan lewat nomor pertama (unit belum punya nomor ke-2, atau nomornya lain), baris ditolak `invalid` "Nomor tidak cocok dengan unit yang sudah ada" (teks sama dengan Keluar Gudang). Draf web menandai baris itu sebagai galat sebelum Simpan; server tetap penjaga akhir. Alasan: baris seperti itu bukan cek ulang yang sah dan diam-diam membuang nomor yang diketik. Unit lama dilengkapi lewat Ubah data.
 
 ## Risiko dan catatan
 
