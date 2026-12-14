@@ -543,6 +543,8 @@ function becomeRecheck(row: StagingRow, existing: StagingExisting): StagingRow {
 
 /** Pesan baris yang nomor-nomornya milik dua unit berbeda (sama dengan penolakan server). */
 export const SPLIT_UNITS_MESSAGE = 'Dua nomor ini milik unit berbeda';
+/** Nomor ke-2 baris bukan milik unit yang ditemukan lewat nomor pertama (sama dengan penolakan server). */
+export const PAIR_MISMATCH_MESSAGE = 'Nomor tidak cocok dengan unit yang sudah ada';
 /** Pesan baris Cek ulang kedua untuk unit yang sudah ada di baris lain tabel. */
 export const SAME_UNIT_MESSAGE = 'Unit ini sudah ada di baris lain; hapus salah satu';
 const OWNED_BY_OTHER_SUFFIX = ' sudah dipakai unit lain';
@@ -557,6 +559,11 @@ function lookupConflict(
 ): { result: 'error' | 'duplicate'; message: string } | null {
   const ids = new Set(found.flatMap((entry) => (entry ? [entry.id] : [])));
   if (ids.size > 1) return { result: 'error', message: SPLIT_UNITS_MESSAGE };
+  // Nomor pertama milik sebuah unit tetapi nomor ke-2 bukan miliknya (unit belum punya, atau nomor lain): ditolak,
+  // unit lama dilengkapi lewat Ubah data.
+  if (keys.length === 2 && found[0] !== undefined && found[1] === undefined) {
+    return { result: 'error', message: PAIR_MISMATCH_MESSAGE };
+  }
   if (keys.length === 2 && found[0] === undefined && found[1] !== undefined) {
     return { result: 'duplicate', message: `Serial ${keys[1]}${OWNED_BY_OTHER_SUFFIX}` };
   }
@@ -566,7 +573,9 @@ function lookupConflict(
 function isConflictFlag(row: StagingRow): boolean {
   return (
     (row.result === 'error' || row.result === 'duplicate') &&
-    (row.message === SPLIT_UNITS_MESSAGE || row.message?.endsWith(OWNED_BY_OTHER_SUFFIX) === true)
+    (row.message === SPLIT_UNITS_MESSAGE ||
+      row.message === PAIR_MISMATCH_MESSAGE ||
+      row.message?.endsWith(OWNED_BY_OTHER_SUFFIX) === true)
   );
 }
 

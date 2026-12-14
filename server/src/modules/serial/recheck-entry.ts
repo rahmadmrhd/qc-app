@@ -51,6 +51,8 @@ export const ACTIVE_CASE_MESSAGE =
   'Serial ini sedang ada laporan aktif; selesaikan lewat halaman laporannya.';
 export const BROKEN_MESSAGE = 'Unit ini sudah dinyatakan rusak.';
 export const PAIR_SPLIT_MESSAGE = 'Dua nomor ini milik unit berbeda';
+/** Nomor ke-2 baris bukan milik unit yang ditemukan lewat nomor pertama (sama gaya dengan Keluar Gudang). */
+export const PAIR_MISMATCH_MESSAGE = 'Nomor tidak cocok dengan unit yang sudah ada';
 /** Dua baris satu permintaan menunjuk unit yang sama (mis. nomor 1 dan nomor 2 di baris terpisah). */
 export const SAME_UNIT_MESSAGE = 'Unit ini sudah ada di baris lain';
 const BU_MESSAGE = 'BU ini tidak bisa dipilih untuk Serial Number yang sudah ada';
@@ -276,6 +278,16 @@ export async function recheckExistingSerial(
           clientId: row.clientId,
           result: 'invalid',
           message: PAIR_SPLIT_MESSAGE,
+          serial: row.serial,
+        };
+      }
+      // Unit ditemukan tetapi nomor ke-2 baris bukan miliknya (kosong di unit, atau nomor lain): ditolak. Unit lama
+      // dilengkapi lewat Ubah data, bukan lewat Catat (keputusan pemilik 2026-12-14).
+      if (existing && !other) {
+        return {
+          clientId: row.clientId,
+          result: 'invalid',
+          message: PAIR_MISMATCH_MESSAGE,
           serial: row.serial,
         };
       }

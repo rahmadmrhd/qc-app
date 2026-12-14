@@ -8,6 +8,7 @@ import {
   type Defaults,
   fromQcsnRows,
   incompleteCount,
+  PAIR_MISMATCH_MESSAGE,
   removeRows,
   SAME_UNIT_MESSAGE,
   SPLIT_UNITS_MESSAGE,
@@ -243,4 +244,16 @@ test('nomor di potongan lain belum ditanyakan: pertentangan tidak dinilai (serve
   const rows = add([], 'NEW1	B1', 'pairwise').rows;
   const out = applyLookupCounted(rows, new Set(['B1']), [unitDto()]);
   expect(out.rows[0]?.result).toBeUndefined();
+});
+
+test('SN 1 milik unit tetapi SN 2 ketikan bukan miliknya = baris gagal, lalu pulih saat SN 2 dibuang', () => {
+  const rows = add([], 'A1	Z9', 'pairwise').rows;
+  const out = applyLookupCounted(rows, new Set(['A1', 'Z9']), [unitDto()]);
+  expect(out.rows[0]).toMatchObject({ result: 'error', message: PAIR_MISMATCH_MESSAGE });
+  expect(out.rows[0]?.existing).toBeUndefined();
+  // SN 2 yang benar milik unit: tetap Cek ulang tanpa tanda.
+  const okRows = add([], 'A1	B1', 'pairwise').rows;
+  const ok = applyLookupCounted(okRows, new Set(['A1', 'B1']), [unitDto()]);
+  expect(ok.rows[0]?.existing?.id).toBe('u1');
+  expect(ok.rows[0]?.result).toBeUndefined();
 });

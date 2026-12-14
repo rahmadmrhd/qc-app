@@ -121,6 +121,24 @@ describe('saveBatch: unit berpasangan', () => {
     expect(result.message).toBe('Dua nomor ini milik unit berbeda');
   });
 
+  test('cek ulang dengan SN 2 yang bukan milik unit ditolak; SN 2 milik unit lolos', async () => {
+    await seedSerial(env, { id: 'sn-x', serial: 'PX1', serial2: 'PX2', itemId: 'i-a1' });
+    await seedSerial(env, { id: 'sn-y', serial: 'PY1', itemId: 'i-a1' });
+    const [wrong] = resultsOf(await save([row({ serial: 'PX1', serial2: 'PZ9' })]));
+    expect(wrong.result).toBe('invalid');
+    expect(wrong.message).toBe('Nomor tidak cocok dengan unit yang sudah ada');
+    // Unit yang belum punya SN 2: nomor baru lewat Catat juga ditolak (dilengkapi lewat Ubah data).
+    const [empty] = resultsOf(await save([row({ serial: 'PY1', serial2: 'PZ8' })]));
+    expect(empty.result).toBe('invalid');
+    expect(empty.message).toBe('Nomor tidak cocok dengan unit yang sudah ada');
+    const [ok] = resultsOf(await save([row({ serial: 'PX1', serial2: 'PX2' })]));
+    expect(ok.result).toBe('rechecked');
+    const numbers = await env.DB.prepare('SELECT COUNT(*) AS n FROM serial_numbers').first<{
+      n: number | string;
+    }>();
+    expect(Number(numbers?.n)).toBe(3);
+  });
+
   test('kirim ulang clientId yang sama idempoten', async () => {
     const one = row({ serial2: 'PA2' });
     const [first] = resultsOf(await save([one]));
