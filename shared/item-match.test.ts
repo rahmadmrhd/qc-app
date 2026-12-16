@@ -111,8 +111,8 @@ describe('batas jumlah * (wildcardIssue)', () => {
   });
 
   test('readItemFilter (jalur tulis) menolak pola berlebih; parseItemFilter (data tersimpan) tetap memuatnya', () => {
-    const many = { field: 'model', pattern: '*a*b*c*d*e*f*' };
-    const ok = { field: 'model', pattern: 'a*b*c*d*e*f' };
+    const many = cond('model', '*a*b*c*d*e*f*');
+    const ok = cond('model', 'a*b*c*d*e*f');
     const rejected = readItemFilter({ include: [many], exclude: [] });
     expect(rejected.ok).toBe(false);
     if (!rejected.ok) expect(rejected.message).toContain('kondisi sertakan');
