@@ -160,7 +160,7 @@ export const SOFT_DELETE_EXEMPT: Record<string, string> = {
     'JOIN merk untuk nama tampilan/penjaga: item disaring `liveWhere` di kueri yang sama; merk terhapus tetap memberi nama (T1).',
   'server/src/modules/item/service.ts#brands@5#1d26e0dc':
     'JOIN merk untuk nama tampilan/penjaga: item disaring `liveWhere` di kueri yang sama; merk terhapus tetap memberi nama (T1).',
-  'server/src/modules/serial/service.ts#brands@1#4f1cc96e':
+  'server/src/modules/serial/service.ts#brands@1#6019107b':
     'Nama merk untuk tampilan/rujukan: merk terhapus tetap memberi nama pada item yang memakainya (keputusan T1, rujukan tersimpan tetap sah).',
   'server/src/modules/brand/service.ts#items@1#b51020fe':
     'Ganti nama merk: mengunci (FOR UPDATE) dan menurunkan ulang `items.key` SEMUA item merk itu, termasuk yang terhapus (T4: kunci item terhapus ikut berubah agar tetap konsisten saat dipulihkan).',

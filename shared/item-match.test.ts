@@ -12,6 +12,7 @@ import {
   patternIssue,
   readItemFilter,
   stringifyItemFilter,
+  wildcardIssue,
 } from './item-match';
 
 const item = (over: Partial<MatchItem> = {}): MatchItem => ({
@@ -96,6 +97,31 @@ describe('patternIssue', () => {
     expect(patternIssue('model', 'x'.repeat(100))).toBeNull();
     expect(patternIssue('model', 'POE*')).toBeNull();
     expect(patternIssue('model', '*Omni*')).toBeNull();
+  });
+});
+
+describe('batas jumlah * (wildcardIssue)', () => {
+  test('maksimal 5 tanda *; * berurutan dihitung satu', () => {
+    expect(wildcardIssue('*a*b*c*d*e*')).not.toBeNull(); // 6 `*` = di atas batas
+    expect(wildcardIssue('*Omni*')).toBeNull();
+    expect(wildcardIssue('a*b*c*d*e*f')).toBeNull(); // 5 `*` = tepat di batas
+    expect(wildcardIssue('*a*b*c*d*e*f*')).not.toBeNull(); // 7
+    expect(wildcardIssue('a***b')).toBeNull(); // digabung jadi satu
+    expect(wildcardIssue('*a*b*c*d*e*f*')).toContain('maksimal 5');
+  });
+
+  test('readItemFilter (jalur tulis) menolak pola berlebih; parseItemFilter (data tersimpan) tetap memuatnya', () => {
+    const many = { field: 'model', pattern: '*a*b*c*d*e*f*' };
+    const ok = { field: 'model', pattern: 'a*b*c*d*e*f' };
+    const rejected = readItemFilter({ include: [many], exclude: [] });
+    expect(rejected.ok).toBe(false);
+    if (!rejected.ok) expect(rejected.message).toContain('kondisi sertakan');
+    expect(readItemFilter({ include: [ok], exclude: [] }).ok).toBe(true);
+    const exclRejected = readItemFilter({ include: [], exclude: [many] });
+    expect(exclRejected.ok).toBe(false);
+    // Aturan lama yang sudah tersimpan tidak boleh dibuang diam-diam (exclude hilang = tipe lolos).
+    const stored = parseItemFilter(JSON.stringify({ include: [], exclude: [many] }));
+    expect(stored?.exclude).toEqual([many]);
   });
 });
 
