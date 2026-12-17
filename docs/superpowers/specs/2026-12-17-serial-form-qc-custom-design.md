@@ -105,7 +105,7 @@ Modul izin global baru `qcform` (di `SHARED_MODULES`; `none/view/edit/manage`): 
 
 - Token acak 128-bit per hasil disimpan di kolom `public_token` (BUKAN HMAC dari `SESSION_SECRET`, supaya barcode tercetak tidak mati bila rahasia diganti). URL: `<APP_ORIGIN>/hasil-qc/<token>`; barcode PDF memuat URL itu.
 - Rute publik tanpa sesi di sub-aplikasi `/api/public` mengikuti pola laporan rusak: 404 seragam untuk semua penolakan, batas laju kegagalan per IP lewat `rate_limits`, `Cache-Control: no-store`, `Referrer-Policy: no-referrer`, `X-Robots-Tag: noindex`, token tidak dicatat (juga di log nginx lewat `log_format qc_masked`), DTO daftar putih.
-- Halaman publik memuat: Tipe, SN, tanggal uji, nama form + versi, jawaban, hasil dan catatan tidak lolos, nama penguji versi publik (`publicActorName`), tautan Unduh PDF. TANPA stok, surel pengguna, BU lain, atau riwayat serial lain.
+- Halaman publik memuat: Tipe, SN, tanggal uji, nama form + versi, jawaban, hasil dan catatan tidak lolos, foto bukti (keputusan 14), nama penguji versi publik (`publicActorName`), tautan Unduh PDF. TANPA stok, surel pengguna, BU lain, atau riwayat serial lain.
 - Pembuka yang sudah login dengan hak baca serial itu diarahkan ke tab hasil pada detail Serial (detail lengkap, riwayat, aksi).
 - Tautan hanya mati bila hasil dihapus/dicabut admin (aksi "Cabut tautan" pada hasil, `serial: manage`); tidak ada kedaluwarsa waktu.
 
@@ -137,8 +137,18 @@ Modul izin global baru `qcform` (di `SHARED_MODULES`; `none/view/edit/manage`): 
 7. Versi usang: server menerima versi form yang barisnya masih ada, juga bila form sudah dinonaktifkan atau dihapus sesudah scan (versi tidak pernah dihapus). Form nonaktif atau terhapus tidak lagi dipakai untuk scan baru: Tipe yang tertaut ke form nonaktif tercatat seperti Tipe tanpa form.
 8. Batas builder (konstanta di `shared/`, dijaga tes): maks. 60 isian per form, 30 opsi per isian, label 200 karakter, bantuan 500 karakter, jawaban teks panjang 2.000 karakter. Isian Lulus/Gagal per butir dapat diberi catatan opsional; nilainya tidak memengaruhi hasil akhir (hasil akhir dipilih pengguna).
 
-## 9. Pertanyaan terbuka untuk pemilik produk
+## 9. Keputusan tambahan pemilik produk (2026-12-17)
 
-1. Desktop dan antrean offline: apakah Tipe berform harus dapat dicatat di aplikasi desktop (Country Lock) dan lewat antrean offline?
-2. Baris yang masuk lewat impor `.qcsn`, Country Lock (inject), dan Keluar Gudang pada Tipe berform: wajib diisi form, atau dikecualikan?
-3. Halaman publik: apakah foto bukti ikut tampil, atau hanya jawaban dan hasil (foto tetap ada di PDF)?
+12. Desktop: Tipe berform harus dapat dicatat di aplikasi desktop, dan definisi form harus tersimpan offline di desktop agar selaras dengan web (bagian 5.9).
+13. Impor dan ekspor `.qcsn` membawa nilai form. Bila versi form di berkas berbeda dari versi terbaru, pengguna diberi peringatan dan harus mengisi ulang sebelum menyimpan (bagian 5.9).
+14. Halaman publik menampilkan foto bukti (selain jawaban dan hasil); foto juga ada di PDF.
+
+## 5.9 Desktop offline, impor/ekspor `.qcsn`, dan jalur lain (keputusan 12 dan 13)
+
+- Katalog offline desktop (`/api/desktop/catalog`, kontrak `shared/desktop-catalog.ts`) bertambah: daftar form aktif beserta versi terbaru dan definisinya, dan tiap item katalog membawa `qcFormId`. `catalog-sync` yang ada (ETag, berkas sementara, potret baru menggantikan lama hanya setelah utuh) dipakai ulang. Bentuk jembatan desktop bertambah (kanal baru atau data katalog yang lebih kaya); naikkan `BRIDGE_VERSION`, dan `UI_MIN_BRIDGE_VERSION` dinaikkan hanya bila UI web wajib memakai fungsi baru itu (pelaksana memutuskan).
+- Catat Serial di dialog Country Lock memakai `RecordPage` yang sama dengan web, jadi pengisian form di desktop memakai komponen yang sama, dengan definisi dari katalog offline. "Offline" di sini berarti mengisi form dan menyimpannya ke draft lokal (SQLite) tanpa jaringan; Simpan tetap membutuhkan server (sama dengan Catat Serial sekarang, yang tidak diantrekan). Tanpa katalog tersinkron, Tipe berform tidak dapat dicatat (sama dengan aturan Country Lock sekarang).
+- Draft (web localStorage dan desktop SQLite) menyimpan `qcForm` per baris termasuk `versionId`; batas ukuran draft (`DRAFT_MAX_BYTES`) dihitung ulang dengan data form.
+- Ekspor `.qcsn` (`qc-sn-batch`) membawa per baris `qcForm = { formId, versionId, versionNumber, answers, verdict, failNote }`; format naik versi dengan field baru opsional (berkas lama tetap sah), checksum kanonik mencakup field baru, validator murni `shared/serial-file.ts` diperluas.
+- Impor `.qcsn`: bila `versionId` baris sama dengan versi terbaru form Tipe itu, nilai masuk apa adanya. Bila berbeda (atau form sudah dilepas/diganti), nilai yang cocok menurut `fieldKey` dibawa sebagai nilai awal, baris diberi penanda "Form berubah, isi ulang" dan TIDAK dapat disimpan sebelum pengguna membuka dan mengonfirmasi/mengisi ulang formnya (seperti perilaku nilai awal cek ulang pada 5.5).
+- Inject Country Lock: baris yang dibuat inject pada Tipe berform masuk draft tanpa jawaban form dan harus melengkapi form sebelum Simpan (alur sama dengan baris draft lain pada Tipe berform).
+- Keluar Gudang (`serialwh`) TIDAK memakai form QC: serial dicatat gudang bukan hasil inspeksi QC (pilihan perancang, belum dikonfirmasi pemilik; kalau mau, jadikan tugas terpisah).
