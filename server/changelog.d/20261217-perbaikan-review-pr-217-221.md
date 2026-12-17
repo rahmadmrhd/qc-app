@@ -1,0 +1,1 @@
+fix(serial): pencarian nomor di draft Catat tak lagi mengembalikan nomor pasangan unit di BU yang tak terbaca, dan halaman publik laporan rusak memotong kejadian TERLAMA (bukan terbaru) bila lebih dari 500

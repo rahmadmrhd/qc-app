@@ -528,9 +528,12 @@ export async function lookupSerialsMany(
     const openCaseId = entry.open_case_id.trim();
     const openCaseInfo = reveal && openCaseId !== '' ? openCases.get(openCaseId) : undefined;
     const required = Number(entry.proof_required ?? 0) === 1;
-    const numbers = numbersOfUnit.get(id) ?? [entry.serial];
+    const allNumbers = numbersOfUnit.get(id) ?? [entry.serial];
+    // Pengungkapan lintas BU minimal (review PR 217-221): unit di BU yang tak terbaca hanya mengembalikan nomor yang
+    // dikirim pengguna sendiri, bukan nomor pasangannya.
+    const numbers = reveal ? allNumbers : allNumbers.filter((number) => serials.includes(number));
     return {
-      serial: entry.serial,
+      serial: reveal ? entry.serial : (numbers[0] ?? entry.serial),
       ...(numbers.length > 1 ? { serials: numbers } : {}),
       id,
       itemId: entry.item_id.trim(),
