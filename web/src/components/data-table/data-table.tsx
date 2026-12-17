@@ -81,10 +81,11 @@ interface DataTableBase<T> {
   rowClassName?: (row: T) => string | undefined;
   /**
    * Desktop: `viewport` = pembungkus gulir dua sumbu setinggi sisa layar (header tetap menempel, scrollbar horizontal
-   * selalu terlihat di dasar layar); `content` = hanya gulir horizontal tanpa batas tinggi (tabel yang tertanam di View
-   * atau dialog). Bawaan: `viewport` di dalam `ListPage`, selain itu `content`.
+   * selalu terlihat di dasar layar); `content` = gulir horizontal/vertikal dengan tinggi berbatas agar header tetap
+   * menempel tanpa ruang kosong berlebih (tabel yang tertanam di View atau dialog); `parent` = mengisi tinggi wadah
+   * flex induk (`flex-1 min-h-0`, untuk panel terpisah). Bawaan: `viewport` di dalam `ListPage`, selain itu `content`.
    */
-  fit?: 'viewport' | 'content';
+  fit?: 'viewport' | 'content' | 'parent';
   /** `fit="viewport"` di dalam halaman yang bleed ke tepi `<main>` (mis. `FormPage` di layar lebar). */
   fitBleed?: boolean;
 }
@@ -108,6 +109,8 @@ export type DataTableProps<T> = DataTableBase<T> &
 
 /** Header menempel di atas pembungkus gulir (bukan viewport); kolom checkbox dan Aksi menempel di kiri. */
 const HEAD_STICKY = 'sticky top-0 z-20 bg-muted';
+const CONTENT_MAX_H =
+  'max-h-[max(16rem,min(70dvh,calc(100dvh-var(--headroom-offset,3.5rem)-4rem)))]';
 const CHECK_COL = 'w-10 min-w-10 max-w-10 px-0';
 /** Latar sel yang menempel harus opak agar kolom lain tak tembus; keadaan hover/terpilih dikomposit ke `--background`. */
 const STICKY_CELL_BG =
@@ -363,7 +366,7 @@ function DataTableImpl<T>({
   );
 
   return (
-    <div className="space-y-3">
+    <div className={fit === 'parent' ? 'flex min-h-0 flex-1 flex-col gap-3' : 'space-y-3'}>
       <ListState
         isError={isError}
         onRetry={onRetry}
@@ -387,7 +390,11 @@ function DataTableImpl<T>({
               const next = event.currentTarget.scrollLeft > 0;
               if (next !== scrolled) setScrolled(next);
             }}
-            className="group/scroller relative isolate max-w-full scroll-pl-[calc(var(--sticky-w,7rem)+0.5rem)] overflow-auto rounded-lg border focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none"
+            className={cn(
+              'group/scroller relative isolate max-w-full scroll-pl-[calc(var(--sticky-w,7rem)+0.5rem)] overflow-auto rounded-lg border focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none',
+              fit === 'content' && CONTENT_MAX_H,
+              fit === 'parent' && 'min-h-0 flex-1',
+            )}
           >
             {table}
           </section>

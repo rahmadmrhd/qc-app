@@ -54,11 +54,11 @@ export function DraftTable({
       {rows.length === 0 ? (
         <p className="text-sm text-muted-foreground">Belum ada serial di draft.</p>
       ) : (
-        <div className="min-h-0 flex-1 overflow-auto">
-          <table className="w-full text-left text-sm">
+        <div className="relative isolate min-h-0 flex-1 overflow-auto">
+          <table className="w-full border-separate border-spacing-0 text-left text-sm [&_td]:border-b [&_th]:border-b [&_tbody_tr:last-child_td]:border-b-0">
             <caption className="sr-only">Draft serial hasil inject, belum diunggah</caption>
-            <thead>
-              <tr className="border-b text-xs text-muted-foreground">
+            <thead className="[&_th]:sticky [&_th]:top-0 [&_th]:z-10 [&_th]:bg-muted">
+              <tr className="text-xs text-muted-foreground">
                 <th scope="col" className="px-2 py-1 font-medium">
                   Serial
                 </th>
@@ -81,7 +81,7 @@ export function DraftTable({
             </thead>
             <tbody>
               {rows.map((row) => (
-                <tr key={row.id} className="border-b last:border-0">
+                <tr key={row.id}>
                   <td className="px-2 py-1 font-mono">{row.serial}</td>
                   <td className="px-2 py-1">{row.type || '—'}</td>
                   <td className="px-2 py-1">{row.bu || '—'}</td>

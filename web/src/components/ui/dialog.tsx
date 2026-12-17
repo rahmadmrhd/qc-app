@@ -88,17 +88,35 @@ function DialogContent({
   children,
   showCloseButton = true,
   size = "default",
+  onOpenAutoFocus,
+  ref: outerRef,
   ...props
 }: React.ComponentProps<typeof DialogPrimitive.Content> & {
   showCloseButton?: boolean
   size?: "default" | "full-on-phone"
 }) {
+  const contentRef = React.useRef<HTMLDivElement>(null)
+  const setRef = React.useCallback(
+    (node: HTMLDivElement | null) => {
+      contentRef.current = node
+      if (typeof outerRef === "function") outerRef(node)
+      else if (outerRef) outerRef.current = node
+    },
+    [outerRef]
+  )
   return (
     <DialogPortal>
       <DialogOverlay />
       <DialogPrimitive.Content
+        ref={setRef}
         data-slot="dialog-content"
         data-size={size}
+        onOpenAutoFocus={(event) => {
+          onOpenAutoFocus?.(event)
+          if (event.defaultPrevented) return
+          event.preventDefault()
+          contentRef.current?.focus({ preventScroll: true })
+        }}
         className={cn(
           "fixed top-1/2 left-1/2 z-50 flex max-h-[calc(100dvh-2rem)] w-full max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-xl bg-popover text-sm text-popover-foreground [--tabs-surface:var(--popover)] ring-1 ring-foreground/10 duration-100 outline-none sm:max-w-sm data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95",
           size === "full-on-phone" && FULL_ON_PHONE,

@@ -72,8 +72,6 @@ export function checkShareInput(input: CreateShareInput): Fields {
 
   if (!Array.isArray(input.widgets) || input.widgets.length === 0) {
     fields.widgets = 'Pilih minimal satu widget';
-  } else if (input.widgets.length > SHARE_LIMITS.widgetsMax) {
-    fields.widgets = `Maksimal ${SHARE_LIMITS.widgetsMax} widget`;
   } else {
     const seen = new Set<string>();
     for (const [index, widget] of input.widgets.entries()) {
@@ -141,8 +139,6 @@ export function validateCreateShare(raw: unknown): CreateShareInput {
   const widgets: ShareWidgetScope[] = [];
   if (!Array.isArray(raw.widgets)) {
     fields.widgets = 'Wajib berupa daftar';
-  } else if (raw.widgets.length > SHARE_LIMITS.widgetsMax) {
-    fields.widgets = `Maksimal ${SHARE_LIMITS.widgetsMax} widget`;
   } else {
     for (const [index, entry] of raw.widgets.entries()) {
       const request = readWidget(entry, index, fields);

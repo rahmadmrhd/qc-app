@@ -41,7 +41,6 @@ const monthly = (monthDay: number, hour = 8): ReportSchedule => ({
 describe('batas', () => {
   test('nilai tetap sesuai spek', () => {
     expect(REPORT_LIMITS).toEqual({
-      widgetsMax: 12,
       perOwner: 20,
       recipientsMax: 20,
       nameMax: 120,

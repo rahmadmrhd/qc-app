@@ -56,6 +56,14 @@ function CommandDialog({
           className
         )}
         showCloseButton={showCloseButton}
+        onOpenAutoFocus={(event) => {
+          const input = (event.currentTarget as HTMLElement).querySelector<HTMLElement>(
+            '[data-slot="command-input"]'
+          )
+          if (!input) return
+          event.preventDefault()
+          input.focus()
+        }}
       >
         {children}
       </DialogContent>

@@ -15,6 +15,12 @@ vi.mock('@/lib/api', async (importOriginal) => ({
   api: apiMock,
 }));
 vi.mock('@/modules/files/image', () => ({ prepareImage: prepareImageMock }));
+// Pemilih lokasi memuat daftar lewat query (butuh QueryClient + akun); di sini cukup kotak yang menampilkan labelnya.
+vi.mock('./serial-location-field', () => ({
+  SerialLocationField: ({ label, valueLabel }: { label: string; valueLabel?: string }) => (
+    <input aria-label={label} readOnly value={valueLabel ?? ''} />
+  ),
+}));
 
 const INFO: StrictInfo = {
   itemLabel: 'Cisco C9200',
@@ -202,11 +208,11 @@ function pickFiles(count: number) {
   fireEvent.change(input as HTMLInputElement, { target: { files } });
 }
 
-/** Menambah `count` foto lewat tombol Tambah foto, dialog Foto bukti, dan Telusuri. */
+/** Menambah `count` foto lewat tombol Upload (berkas dipilih langsung), lalu menekan Tambahkan di dialog Foto bukti. */
 async function addPhotos(count: number) {
-  await userEvent.click(screen.getByRole('button', { name: 'Tambah foto' }));
-  await screen.findByRole('alertdialog', { name: 'Foto bukti' });
+  await userEvent.click(screen.getByRole('button', { name: 'Upload' }));
   pickFiles(count);
+  await screen.findByRole('alertdialog', { name: 'Foto bukti' });
   await userEvent.click(await screen.findByRole('button', { name: `Tambahkan (${count})` }));
   await waitFor(() => expect(screen.queryByRole('alertdialog', { name: 'Foto bukti' })).toBeNull());
 }
@@ -401,11 +407,45 @@ test('pratinjau cap di kamera foto memakai serial yang sedang diedit', async () 
   setup({ initialSerial: 'ABC123' });
   await screen.findByRole('textbox', { name: 'Serial Number' });
   fireEvent.change(serialField(), { target: { value: 'edit-77' } });
-  await userEvent.click(screen.getByRole('button', { name: 'Tambah foto' }));
-  await userEvent.click(await screen.findByRole('button', { name: 'Kamera' }));
+  await userEvent.click(screen.getByRole('button', { name: 'Ambil' }));
   const note = await screen.findByRole('note', { name: 'Pratinjau cap' });
   expect(note).toHaveTextContent('SN: EDIT-77');
   expect(note).toHaveTextContent('Disimpan saat Simpan · Budi (QC)');
+});
+
+test('dropdown Tambah foto menawarkan Ambil foto dan Upload dari berkas', async () => {
+  setup({ initialSerial: 'ABC123' });
+  await screen.findByRole('textbox', { name: 'Serial Number' });
+  await userEvent.click(screen.getByRole('button', { name: 'Tambah foto' }));
+  expect(await screen.findByRole('menuitem', { name: 'Ambil foto' })).toBeInTheDocument();
+  expect(screen.getByRole('menuitem', { name: 'Upload dari berkas' })).toBeInTheDocument();
+});
+
+test('Scan ulang sejajar dengan field Serial Number (satu baris), bukan di footer', async () => {
+  setup({ initialSerial: 'ABC123' });
+  const field = await screen.findByRole('textbox', { name: 'Serial Number' });
+  const rescan = screen.getByRole('button', { name: 'Scan ulang' });
+  expect(field.parentElement).toContainElement(rescan);
+});
+
+test('kartu informasi dapat diedit; catatan dan perubahan ikut di onConfirm', async () => {
+  const ctx = setup({
+    initialSerial: 'ABC123',
+    info: { ...INFO, proofMin: 1, sample: false, note: '' },
+  });
+  await screen.findByRole('textbox', { name: 'Serial Number' });
+  await userEvent.click(screen.getByRole('button', { name: 'Edit' }));
+  fireEvent.change(screen.getByLabelText(/Tanggal uji/), { target: { value: '2026-11-20' } });
+  await userEvent.click(screen.getByRole('checkbox', { name: 'Sample' }));
+  await userEvent.click(screen.getByRole('button', { name: 'Selesai' }));
+  expect(screen.getByRole('region', { name: 'Informasi item' })).toHaveTextContent('2026-11-20');
+  await addPhotos(1);
+  await userEvent.click(save());
+  const result = ctx.onConfirm.mock.calls[0]?.[0] as StrictScanResult;
+  expect(result.testDate).toBe('2026-11-20');
+  expect(result.sample).toBe(true);
+  expect(result.locationLabel).toBe('Jakarta (JKT)');
+  expect(result.note).toBe('');
 });
 
 test('draft penuh saat dibuka di langkah 1: pemberitahuan batas, kamera tidak dinyalakan', async () => {

@@ -6,7 +6,7 @@ Dipakai SEBELUM rilis fitur laporan terjadwal (spek `docs/superpowers/specs/2026
 
 1. Staging dengan SMTP nyata terisi (`SMTP_*`) dan `APP_ORIGIN` yang benar. Tanpa SMTP, halaman Laporan terjadwal menampilkan peringatan dan Kirim uji nonaktif.
 2. Akun pemegang `dashboard: edit` (atau `manage`) dan izin sumber data sebagian besar widget (Serah Terima, Serial Number, Laporan rusak, Stok Stiker, Postel), supaya semua jenis visual tampil.
-3. Buat satu laporan harian berisi widget dari semua grup (maks. 12): angka dengan delta, donut atau pie, deret waktu, batang horizontal, batang kelompok, dan daftar. Isi penerima dengan alamat Gmail, Outlook, dan iCloud milik tim uji.
+3. Buat satu laporan harian berisi widget dari semua grup (tanpa batas jumlah): angka dengan delta, donut atau pie, deret waktu, batang horizontal, batang kelompok, dan daftar. Isi penerima dengan alamat Gmail, Outlook, dan iCloud milik tim uji.
 4. Tekan **Pratinjau surel** di halaman laporan untuk melihat HTML sebelum mengirim (tombol di dalamnya tautan contoh yang tidak berfungsi), lalu **Kirim uji** (surel `[UJI]` ke surel pelaku yang menekan tombol; maks. 5 per jam per pelaku). Ulangi dengan akun `manage` pada laporan milik orang lain: keterangan uji ada di atas isi, tombol mengarah ke halaman Dashboard (juga pada surel uji laporan milik sendiri; surel uji tidak menerbitkan tautan publik), dan penanda "Sebagian data disembunyikan karena hak akses Anda" muncul bila hak akun itu lebih sempit.
 
 ## Klien yang diperiksa
@@ -20,7 +20,7 @@ Periksa tiap klien di terang dan gelap bila ada (di ponsel: kartu angka bertumpu
 
 ## Yang harus benar di setiap klien
 
-- [ ] Surel tidak terpotong: tidak ada tulisan "Pesan dipotong" atau "Lihat seluruh pesan" (Gmail memotong sekitar 102 KB; batas kita 90 KB). Coba juga laporan dengan 12 widget dan banyak daftar.
+- [ ] Surel tidak terpotong: tidak ada tulisan "Pesan dipotong" atau "Lihat seluruh pesan" (Gmail memotong sekitar 102 KB; batas kita 90 KB). Coba juga laporan dengan semua widget dan banyak daftar.
 - [ ] Lebar tidak melebihi layar: tak ada gulir horizontal di ponsel, batang tak keluar dari kotaknya.
 - [ ] Kartu angka terbaca: nilai besar, label, dan delta periode lalu berisi kata arah (naik atau turun) dan angka, bukan hanya warna.
 - [ ] Batang bertumpuk, kolom deret waktu, dan batang horizontal punya label dan nilai tertulis; legenda memuat nama irisan; "Lainnya" muncul bila irisan lebih dari enam.

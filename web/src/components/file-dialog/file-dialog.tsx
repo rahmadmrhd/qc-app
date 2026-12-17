@@ -18,6 +18,7 @@ import {
 } from '@/components/ui/alert-dialog';
 import { Button } from '@/components/ui/button';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { useIsMobile } from '@/hooks/use-mobile';
 import { type FileCategory, fileMime, formatBytes, resolveAccept } from './accept';
 import { type AttachmentItem, AttachmentView, libraryItemToAttachment } from './attachment-view';
 import { CameraDialog, type CameraShot, type CameraStampSlot } from './camera/camera-dialog';
@@ -69,6 +70,12 @@ export interface FileDialogProps {
   confirmLabel?: string;
   /** Sembunyikan pengubah nama (bawaan false; nama hanya dapat diubah bila sumber punya `nameMax`). */
   hideNames?: boolean;
+  /**
+   * Pintasan: `'camera'` langsung membuka kamera begitu dialog terbuka (bila kamera tersedia; selain itu dialog tampil
+   * biasa). Pemilih berkas OS tak dapat dibuka dari efek (butuh gestur pengguna), jadi pemanggil yang ingin langsung ke
+   * "Telusuri" memanggil `<input type=file>` di handler kliknya sendiri lalu mengoper hasilnya lewat `initialFiles`.
+   */
+  autoStart?: 'camera';
   onConfirm(result: FileDialogResult): void;
 }
 
@@ -98,8 +105,10 @@ export function FileDialog({
   title,
   confirmLabel = 'Lampirkan',
   hideNames,
+  autoStart,
   onConfirm,
 }: FileDialogProps) {
+  const isMobile = useIsMobile();
   const mimes = useMemo(() => resolveAccept(accept, source.mimeTypes), [accept, source.mimeTypes]);
   const librarySource = showLibrary && isLibrarySource(source) ? source : null;
   const capacity = mode === 'single' ? 1 : maxFiles;
@@ -260,6 +269,20 @@ export function FileDialog({
     addFiles(files, refused);
   }, [open, initialFiles, initialRejected]);
 
+  // Pintasan kamera: sekali per pembukaan (Strict Mode memanggil efek dua kali; keadaan ditutup mereset penanda).
+  const autoStartedRef = useRef(false);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: hanya pembukaan dialog yang memicu.
+  useEffect(() => {
+    if (!open) {
+      autoStartedRef.current = false;
+      return;
+    }
+    if (autoStart !== 'camera' || autoStartedRef.current) return;
+    if (!cameraWanted || !cameraSupported() || isCameraBlocked()) return;
+    autoStartedRef.current = true;
+    setCameraOpen(true);
+  }, [open, autoStart]);
+
   // Menutup dialog membersihkan antrean, pilihan, dan keadaan sementara.
   useEffect(() => {
     if (open) return;
@@ -314,6 +337,33 @@ export function FileDialog({
   const canCamera = cameraWanted && cameraSupported() && !cameraBlocked;
   const noun = onlyImage ? 'gambar' : 'berkas';
 
+  // Tombol tambah berkas: di ponsel pindah ke footer (jangkauan ibu jari), di layar lebar tetap di badan dialog.
+  const addButtons = (
+    <>
+      <FilePicker
+        accept={mimes}
+        multiple={mode === 'multiple'}
+        {...(isMobile ? { className: 'h-11 flex-1' } : {})}
+        onFiles={(files, refused) => addFiles(files, refused)}
+      >
+        Telusuri
+      </FilePicker>
+      {canCamera ? (
+        <Button
+          type="button"
+          variant="outline"
+          color="primary"
+          className={isMobile ? 'h-11 flex-1' : undefined}
+          onClick={() => setCameraOpen(true)}
+        >
+          <Camera aria-hidden />
+          Kamera
+        </Button>
+      ) : null}
+    </>
+  );
+  const addInFooter = isMobile && (librarySource === null || tab === 'upload');
+
   const uploadTab = (
     <FileDropZone
       accept={mimes}
@@ -322,27 +372,12 @@ export function FileDialog({
     >
       <div className="flex flex-col items-center gap-2 rounded-lg border border-dashed p-6 text-center">
         <Upload aria-hidden className="size-6 text-muted-foreground" />
-        <p className="text-sm">Seret {noun} ke sini, atau</p>
-        <div className="flex flex-wrap justify-center gap-2">
-          <FilePicker
-            accept={mimes}
-            multiple={mode === 'multiple'}
-            onFiles={(files, refused) => addFiles(files, refused)}
-          >
-            Telusuri
-          </FilePicker>
-          {canCamera ? (
-            <Button
-              type="button"
-              variant="outline"
-              color="primary"
-              onClick={() => setCameraOpen(true)}
-            >
-              <Camera aria-hidden />
-              Kamera
-            </Button>
-          ) : null}
-        </div>
+        <p className="text-sm">
+          {addInFooter ? `Pilih ${noun} lewat tombol di bawah.` : `Seret ${noun} ke sini, atau`}
+        </p>
+        {addInFooter ? null : (
+          <div className="flex flex-wrap justify-center gap-2">{addButtons}</div>
+        )}
         <p className="text-xs text-muted-foreground">
           Maksimum {formatBytes(maxBytes)} per berkas
           {mode === 'multiple' ? `, hingga ${capacity} berkas sekali unggah` : ''}.
@@ -440,7 +475,12 @@ export function FileDialog({
           ) : (
             <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">{uploadTab}</div>
           )}
-          <AlertDialogFooter>
+          <AlertDialogFooter className={addInFooter ? 'max-sm:grid max-sm:grid-cols-2' : undefined}>
+            {addInFooter ? (
+              <div className="col-span-2 flex gap-2" data-testid="file-dialog-add">
+                {addButtons}
+              </div>
+            ) : null}
             <Button type="button" variant="outline" color="primary" onClick={requestClose}>
               Batal
             </Button>
@@ -491,7 +531,14 @@ export function FileDialog({
       {canCamera || cameraOpen ? (
         <CameraDialog
           open={cameraOpen}
-          onOpenChange={setCameraOpen}
+          onOpenChange={(next) => {
+            setCameraOpen(next);
+            if (next) return;
+            // Dibuka lewat pintasan kamera lalu ditutup tanpa jepretan: tak ada yang perlu dikonfirmasi, tutup sekalian.
+            const viaShortcut = autoStartedRef.current;
+            autoStartedRef.current = false;
+            if (viaShortcut && queuedRef.current.length === 0) onOpenChange(false);
+          }}
           remaining={roomLeft()}
           stamp={stamp}
           shots={cameraShots}

@@ -1,6 +1,6 @@
 # Stiker Management, tahap 3a: katalog stiker dan stok
 
-Status: disetujui pemilik produk 2026-11-09 ("Setuju"). Tanggal: 2026-11-09.
+Status: disetujui pemilik produk 2026-11-09 ("Setuju"). Tanggal: 2026-11-09. **Revisi 2026-12-16**: riwayat stok (`stickerStock.history`) menggabung entri jenis `serial` per stiker + lokasi + pelaku + detik yang sama (`StockEntryDto.entryCount`), lihat `docs/superpowers/specs/2026-12-16-draft-sn-foto-stiker-design.md`.
 Induk: `docs/superpowers/specs/2026-11-08-business-unit-design.md` (peta tahap §2; keputusan 1-22). Cabang kerja: `feat/stiker-management`.
 Tahap 3 dipecah dua (disetujui pemilik 2026-11-09): **3a** (dokumen ini: katalog dan stok) lalu **3b** (instruksi penempelan: pustaka gambar, penanda pada gambar, tampilan di item; dirancang terpisah setelah 3a). Bagian 6 mencatat keputusan 3b agar tidak hilang.
 

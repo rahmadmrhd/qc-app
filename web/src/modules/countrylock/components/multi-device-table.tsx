@@ -302,10 +302,13 @@ export function MultiDeviceTable({
     );
   }
   return (
-    <div className="overflow-x-auto">
-      <table aria-label="Perangkat Multi" className="w-full text-left text-sm">
-        <thead>
-          <tr className="border-b text-xs text-muted-foreground">
+    <div className="relative isolate max-h-[max(16rem,min(70dvh,calc(100dvh-var(--headroom-offset,3.5rem)-4rem)))] overflow-auto">
+      <table
+        aria-label="Perangkat Multi"
+        className="w-full border-separate border-spacing-0 text-left text-sm [&_td]:border-b [&_th]:border-b [&_tbody_tr:last-child_td]:border-b-0"
+      >
+        <thead className="[&_th]:sticky [&_th]:top-0 [&_th]:z-10 [&_th]:bg-muted">
+          <tr className="text-xs text-muted-foreground">
             <th scope="col" className="px-2 py-1 font-medium">
               <span className="sr-only">Ping</span>
             </th>

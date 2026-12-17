@@ -123,3 +123,13 @@ test('R12 mode pilih ponsel: belum ada butir = "Pilih item" tanpa Edit/Hapus; Es
 test('ruang untuk bar SATU baris di ponsel (bukan lagi dua baris 7rem)', () => {
   expect(SELECTION_BAR_SPACE_CLASS).toBe('narrow:pb-[calc(5rem+env(safe-area-inset-bottom))]');
 });
+
+test('desktop (wide): bar menempel di bawah --headroom-offset dengan reset bottom/inset', () => {
+  render(<SelectionBar count={2} onEdit={vi.fn()} onRemove={vi.fn()} onClear={vi.fn()} />);
+  const bar = screen.getByRole('region', { name: 'Aksi baris terpilih' });
+  expect(bar.className).toContain('wide:sticky');
+  expect(bar.className).toContain('wide:top-[var(--headroom-offset,0px)]');
+  expect(bar.className).toContain('wide:bottom-auto');
+  expect(bar.className).toContain('wide:inset-x-auto');
+  expect(bar.className).not.toContain('wide:static');
+});

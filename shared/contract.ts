@@ -892,6 +892,12 @@ export interface StockEntryDto {
   reason: string;
   actor: string;
   ts: string;
+  /**
+   * Jumlah entri yang digabung menjadi baris ini. Hanya riwayat (`stickerStock.history`) yang menggabung entri jenis
+   * `serial` (stiker + lokasi + pelaku + detik yang sama: `delta` dijumlah, `qtyAfter`/`ts`/`id` dari entri terakhir);
+   * selain itu selalu 1.
+   */
+  entryCount: number;
 }
 
 export interface StockHistoryInput {

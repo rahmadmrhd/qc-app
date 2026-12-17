@@ -49,7 +49,6 @@ describe('shareExpiry (butir 9 review: tanggal tertentu = akhir hari WIB)', () =
 describe('SHARE_LIMITS', () => {
   test('nilai batas sesuai spek (7.5 dan K4)', () => {
     expect(SHARE_LIMITS).toEqual({
-      widgetsMax: 30,
       activePerSharer: 50,
       expiryDaysMax: 365,
       expiryDaysDefault: 30,

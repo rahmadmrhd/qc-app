@@ -139,7 +139,7 @@ export function MultiDeviceTable(p: {
           </Button>
         ) : null}
       </BulkBar>
-      <div className="min-h-0 flex-1 overflow-auto">
+      <div className="flex min-h-0 flex-1 flex-col narrow:overflow-auto">
         <DataTable
           rows={p.rows}
           rowKey={(row) => row.mac}
@@ -150,7 +150,7 @@ export function MultiDeviceTable(p: {
           actions={p.rowActions}
           onOpen={(row) => p.onSelectRow(row.mac)}
           rowClassName={(row) => (row.mac === p.selectedMac ? 'bg-primary/5' : undefined)}
-          fit="content"
+          fit="parent"
           empty="Belum ada perangkat yang terdeteksi."
         />
       </div>

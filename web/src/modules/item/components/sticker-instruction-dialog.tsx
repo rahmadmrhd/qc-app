@@ -52,13 +52,17 @@ export function StickerInstructionDialog({
   const photo = photoIndex !== null ? photos[photoIndex] : undefined;
   const number = (photoIndex ?? 0) + 1;
   const badges = photo ? photoBuBadges(photo, buLabels) : [];
-  const dim = photo
-    ? rotatedDimensions(
-        photo.width > 0 ? photo.width : 4,
-        photo.height > 0 ? photo.height : 3,
-        photo.rotation,
-      )
+  const [natural, setNatural] = useState<{ id: string; width: number; height: number } | null>(
+    null,
+  );
+  const matchedNatural = photo && natural?.id === photo.guideId ? natural : null;
+  const baseDim = photo
+    ? (matchedNatural ?? {
+        width: photo.width > 0 ? photo.width : 4,
+        height: photo.height > 0 ? photo.height : 3,
+      })
     : { width: 4, height: 3 };
+  const dim = photo ? rotatedDimensions(baseDim.width, baseDim.height, photo.rotation) : baseDim;
 
   const zoomPan = useZoomPan({
     aspectRatio: dim.height > 0 ? dim.width / dim.height : 4 / 3,
@@ -184,6 +188,7 @@ export function StickerInstructionDialog({
               >
                 <div ref={zoomPan.contentRef} className="mx-auto" style={zoomPan.contentStyle}>
                   <PhotoFrame
+                    key={photo.guideId}
                     src={
                       imageSource
                         ? imageSource.guide(photo.guideId)
@@ -192,6 +197,15 @@ export function StickerInstructionDialog({
                     width={photo.width}
                     height={photo.height}
                     rotation={photo.rotation}
+                    onDimensions={(d) =>
+                      setNatural((prev) =>
+                        prev?.id === photo.guideId &&
+                        prev.width === d.width &&
+                        prev.height === d.height
+                          ? prev
+                          : { id: photo.guideId, ...d },
+                      )
+                    }
                   >
                     <PhotoMarkers
                       photo={photo}

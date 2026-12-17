@@ -91,6 +91,7 @@ export function BusinessUnitFormDialog({
       title={businessUnit ? `Ubah BU ${businessUnit.name}` : 'Tambah BU'}
       size="sm"
       submitting={busy}
+      autoFocusField={!businessUnit}
     >
       {open ? (
         <BusinessUnitDialogBody

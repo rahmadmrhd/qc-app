@@ -167,11 +167,24 @@ test('dimensi 0: rasio bingkai diukur dari gambar saat dimuat (naturalWidth/Heig
   expect(frame.getAttribute('style')).toContain('1200 / 800');
 });
 
-test('dimensi dari DTO dipakai apa adanya; onLoad tidak mengubahnya', () => {
-  const { frame } = setup({ width: 800, height: 400 });
+test('dimensi dari DTO dipakai sebelum muat; setelah onLoad mengadopsi naturalWidth/Height dan melaporkannya', () => {
+  const onDimensions = vi.fn();
+  const { frame } = setup({ width: 800, height: 400, onDimensions });
+  expect(frame.getAttribute('style')).toContain('800 / 400');
   const img = frame.querySelector('img') as HTMLImageElement;
   Object.defineProperty(img, 'naturalWidth', { value: 1200, configurable: true });
   Object.defineProperty(img, 'naturalHeight', { value: 800, configurable: true });
   fireEvent.load(img);
-  expect(frame.getAttribute('style')).toContain('800 / 400');
+  expect(frame.getAttribute('style')).toContain('1200 / 800');
+  expect(onDimensions).toHaveBeenCalledWith({ width: 1200, height: 800 });
+});
+
+test('rotasi 90/270 tidak memakai containerType size dan mengatur lebar/tinggi img dalam persen', () => {
+  const { frame } = setup({ width: 800, height: 400, rotation: 90 });
+  expect(frame.style.containerType).toBe('');
+  expect(frame.getAttribute('style')).toContain('400 / 800');
+  const img = frame.querySelector('img') as HTMLImageElement;
+  expect(img.style.width).toBe('200%');
+  expect(img.style.height).toBe('50%');
+  expect(img.style.maxHeight).toBe('none');
 });

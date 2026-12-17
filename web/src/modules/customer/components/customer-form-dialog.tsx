@@ -75,6 +75,7 @@ export function CustomerFormDialog({
       title={customer ? `Ubah customer ${customer.name}` : 'Ubah customer'}
       size="sm"
       submitting={busy}
+      autoFocusField={false}
     >
       {open && customer ? (
         <CustomerDialogBody

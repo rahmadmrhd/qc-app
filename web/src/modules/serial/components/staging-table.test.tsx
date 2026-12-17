@@ -406,3 +406,16 @@ test('rowStatus menandai SN 2 pada item bernomor satu dan lolos bila pasangan le
   expect(rowStatus({ ...base, serialCount: 2, serial2: 'P2' }).tone).toBe('ok');
   expect(rowStatus({ ...base, serial2: 'P2' }).tone).toBe('error');
 });
+
+test('header tabel draft menempel di atas pembungkus gulir dua sumbu', () => {
+  const { container } = renderTable([photoRow('A1', [])]);
+  const table = container.querySelector('table');
+  const wrapper = table?.parentElement as HTMLElement;
+  const thead = container.querySelector('thead') as HTMLElement;
+  expect(wrapper.className).toContain('overflow-y-auto');
+  expect(wrapper.className).toContain('max-h-[');
+  expect(table?.className).toContain('border-separate');
+  expect(thead.className).toContain('[&_th]:sticky');
+  expect(thead.className).toContain('[&_th]:top-0');
+  expect(thead.className).toContain('[&_th]:bg-muted');
+});
