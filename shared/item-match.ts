@@ -38,6 +38,8 @@ export const ITEM_FILTER_LIMITS = {
   condsMax: 20,
   /** Panjang pola (karakter). */
   patternMax: 100,
+  /** Jumlah wildcard `*` per pola (setelah `*` berurutan digabung); pola berlebih memberatkan pencocokan SQL `LIKE`. */
+  wildcardMax: 5,
 } as const;
 
 /** Data item yang dicocokkan (nama asli; dirapatkan oleh fungsi di sini). */
@@ -110,6 +112,13 @@ export function patternIssue(field: ItemFilterField, pattern: string): string | 
     return 'Pola harus memuat huruf atau angka';
   }
   return null;
+}
+
+/** Pesan galat bila pola memuat `*` lebih dari batas; `null` bila wajar. Hanya jalur TULIS yang memakainya. */
+export function wildcardIssue(pattern: string): string | null {
+  const count = normalizePattern(pattern).split('*').length - 1;
+  if (count <= ITEM_FILTER_LIMITS.wildcardMax) return null;
+  return `Pola maksimal ${ITEM_FILTER_LIMITS.wildcardMax} tanda * (sekarang ${count})`;
 }
 
 /** Cocok PENUH antara nilai rapat dan potongan pola (wildcard `*` di antara potongan). */
@@ -209,7 +218,9 @@ function readList(value: unknown, label: string): ItemFilterCond[] | string {
     if (!isField(field)) return `Medan kondisi ${label} tidak dikenal`;
     if (typeof pattern !== 'string') return `Pola kondisi ${label} tidak valid`;
     const trimmed = pattern.trim();
-    const issue = patternIssue(field, trimmed);
+    // Batas `*` hanya di jalur tulis: `parseItemFilter` (data tersimpan) tak boleh membuang pola lama diam-diam,
+    // karena itu mengubah makna aturan (kondisi exclude hilang = tipe lolos).
+    const issue = patternIssue(field, trimmed) ?? wildcardIssue(trimmed);
     if (issue !== null) return `${issue} (kondisi ${label})`;
     result.push({ field, pattern: normalizePattern(trimmed) });
   }

@@ -6,6 +6,7 @@ import {
   isEmptyItemFilter,
   normalizePattern,
   patternIssue,
+  wildcardIssue,
 } from '@shared/item-match';
 
 export { ITEM_FILTER_FIELD_LABEL };
@@ -33,11 +34,13 @@ export function trimmedFilter(filter: ItemFilter): ItemFilter {
 export function filterIssues(filter: ItemFilter): Record<string, string> {
   const issues: Record<string, string> = {};
   filter.include.forEach((cond, index) => {
-    const issue = patternIssue(cond.field, cond.pattern.trim());
+    const trimmed = cond.pattern.trim();
+    const issue = patternIssue(cond.field, trimmed) ?? wildcardIssue(trimmed);
     if (issue !== null) issues[`include:${index}`] = issue;
   });
   filter.exclude.forEach((cond, index) => {
-    const issue = patternIssue(cond.field, cond.pattern.trim());
+    const trimmed = cond.pattern.trim();
+    const issue = patternIssue(cond.field, trimmed) ?? wildcardIssue(trimmed);
     if (issue !== null) issues[`exclude:${index}`] = issue;
   });
   return issues;

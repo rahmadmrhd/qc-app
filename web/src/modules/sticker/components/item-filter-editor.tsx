@@ -93,6 +93,9 @@ function ConditionSection({ side, title, hint, conds, issues, disabled, onChange
           Maksimal {ITEM_FILTER_LIMITS.condsMax} kondisi.
         </p>
       ) : null}
+      <p className="text-xs text-muted-foreground">
+        Tiap pola maksimal {ITEM_FILTER_LIMITS.wildcardMax} tanda *.
+      </p>
     </div>
   );
 }
