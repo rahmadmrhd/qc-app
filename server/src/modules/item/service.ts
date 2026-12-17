@@ -96,6 +96,7 @@ import {
   itemIdsWithPostel,
   loadItemManualBooks,
   loadItemPostels,
+  lockItemRowStmt,
   pairedUnitsGuardStmt,
   parseStrings,
   replaceItemBusinessUnitsStmts,
@@ -1116,7 +1117,9 @@ export async function planItemWrite(
         'Masih ada Serial Number berpasangan untuk tipe ini; tidak bisa diubah ke 1 serial';
       throw appError('CONFLICT', message, { serialCount: message });
     }
-    if (serialCountDowngrade) statements.push(pairedUnitsGuardStmt(env.DB, id));
+    if (serialCountDowngrade) {
+      statements.push(lockItemRowStmt(env.DB, id), pairedUnitsGuardStmt(env.DB, id));
+    }
     const before = await viewOf(env, existing);
     // Hash Markdown O(panjang): dihitung sekali bila teksnya tidak berubah.
     const beforeSnapshot = itemSnapshot(before);

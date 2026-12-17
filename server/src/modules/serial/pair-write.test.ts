@@ -1,5 +1,6 @@
 // Serial pair (tahap P1, tugas 3): penulisan satu unit dengan dua nomor lewat saveBatch, update, cek ulang, dan lapor.
 import { beforeEach, describe, expect, setDefaultTimeout, test } from 'bun:test';
+import { seedRole, seedUser } from '@server-test/access-fixtures';
 import { restCall } from '@server-test/rest-call';
 import { SERIAL_USERS, seedSerial, seedSerialWorld } from '@server-test/serial-fixtures';
 import { createTestEnv, type TestEnv } from '@server-test/test-env';
@@ -361,5 +362,97 @@ describe('reportNew', () => {
       { slot: 1, serial: 'RP1' },
       { slot: 2, serial: 'RP2' },
     ]);
+  });
+});
+
+describe('pagar item berserial dua saat komit', () => {
+  test('penurunan serial_count yang lebih dulu komit menggagalkan batch penyisipan unit pair', async () => {
+    const { insertSerialStmts } = await import('./repo');
+    // Item diturunkan ke 1 serial SESUDAH penulis memeriksanya tetapi SEBELUM batch komit.
+    await env.DB.prepare("UPDATE items SET serial_count = 1 WHERE id = 'i-a1'").run();
+    const stmts = insertSerialStmts(env.DB, {
+      id: 'sn-race',
+      clientId: cid(),
+      buId: 'bu-a',
+      serial: 'RC1',
+      serial2: 'RC2',
+      itemId: 'i-a1',
+      testDate: '2026-11-01',
+      sample: false,
+      note: '',
+      locationId: 'loc-sby',
+      status: 'good',
+      openCaseId: '',
+      now: '2026-11-14T03:00:00.000Z',
+      actorEmail: W,
+    });
+    await expect(env.DB.batch(stmts)).rejects.toBeDefined();
+    expect(await countSerials()).toBe(0);
+  });
+
+  test('menurunkan serial_count dan mencatat unit pair serentak: tak pernah menghasilkan unit 2 nomor pada item satu nomor', async () => {
+    const itemCall = (id: string, input: unknown) => restCall(env, 'admin@gmail.com', id, input);
+    const current = (await itemCall('items.get', { id: 'i-a1' })) as CallOut;
+    const item = current.data as Json;
+    const [downgrade, record] = await Promise.all([
+      itemCall('items.save', {
+        id: 'i-a1',
+        brandId: item.brandId,
+        model: item.model,
+        businessUnitIds: item.businessUnitIds ?? item.businessUnits?.map((b: Json) => b.id),
+        serialCount: 1,
+        stickerPhotos: [],
+        expectedUpdatedAt: item.updatedAt,
+      }),
+      save([row({ serial: 'CC1', serial2: 'CC2' })]),
+    ]);
+    const unitPaired =
+      Number(
+        (
+          await env.DB.prepare(
+            "SELECT COUNT(*) AS n FROM serial_numbers WHERE slot = 2 AND deleted_at = ''",
+          ).first<{ n: number | string }>()
+        )?.n ?? 0,
+      ) > 0;
+    const count = Number(
+      (
+        await env.DB.prepare("SELECT serial_count FROM items WHERE id = 'i-a1'").first<{
+          serial_count: number | string;
+        }>()
+      )?.serial_count ?? 0,
+    );
+    // Invarian: unit berpasangan hidup hanya bila item masih berserial dua.
+    if (unitPaired) expect(count).toBe(2);
+    // Salah satu pihak harus kalah (tidak boleh keduanya sukses).
+    const downgraded = (downgrade as CallOut).ok;
+    const recorded = resultsOf(record)[0]?.result === 'created';
+    expect(downgraded && recorded).toBe(false);
+  });
+
+  test('memulihkan unit pair yang terhapus ditolak setelah item diturunkan ke satu nomor', async () => {
+    const [created] = resultsOf(await save([row({ serial: 'RS1', serial2: 'RS2' })]));
+    await seedRole(env, { id: 'r-mgr', name: 'Kelola Serial', permissions: { serial: 'manage' } });
+    await seedUser(env, {
+      id: 'u-mgr',
+      email: 'kelola-pair@gmail.com',
+      buAssignments: [{ buId: null, roleIds: ['r-mgr'] }],
+    });
+    const manager = 'kelola-pair@gmail.com';
+    const removed = (await restCall(env, manager, 'serials.remove', {
+      id: created.id,
+    })) as CallOut;
+    expect(removed.ok).toBe(true);
+    await env.DB.prepare("UPDATE items SET serial_count = 1 WHERE id = 'i-a1'").run();
+    const updatedAt = (
+      await env.DB.prepare('SELECT updated_at FROM serials WHERE id = ?')
+        .bind(created.id)
+        .first<{ updated_at: string }>()
+    )?.updated_at;
+    const restored = (await restCall(env, manager, 'serials.restore', {
+      id: created.id,
+      expectedUpdatedAt: updatedAt,
+    })) as CallOut;
+    expect(restored.ok).toBe(false);
+    expect(restored.error?.code).toBe('CONFLICT');
   });
 });

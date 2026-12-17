@@ -745,6 +745,8 @@ describe('serials.restore (pulihkan)', () => {
   });
 
   test('serial pair: hapus membawa kedua nomor; pulihkan ditolak bila SALAH SATU nomor dipakai unit hidup lain', async () => {
+    // Unit berpasangan hanya sah pada item berserial dua (pemulihan memeriksanya).
+    await env.DB.prepare("UPDATE items SET serial_count = 2 WHERE id = 'i-a1'").run();
     await seedSerial(env, { id: 'sn1', serial: 'AAA', serial2: 'BBB' });
     expect((await remove('sn1')).ok).toBe(true);
     const numbers = () =>

@@ -17,7 +17,13 @@ import type { GetSerialInput, SerialDto } from '@shared/contract';
 import { canManageSerial } from './access';
 import { involvedBuIds } from './bu-history';
 import { EARLIER_CASE_EXISTS_SQL, loadCases } from './case-repo';
-import { loadBuHistory, loadSerialRowAny, loadSerialStickers, type SerialRow } from './repo';
+import {
+  loadBuHistory,
+  loadSerialRowAny,
+  loadSerialStickers,
+  pairItemGuardStmt,
+  type SerialRow,
+} from './repo';
 import { nextStamp, STALE_MESSAGE, toDto } from './service';
 
 // Hapus lunak dan pulihkan Serial Number (fase 4d; rancangan soft delete §4.3, keputusan pemilik 5 dan 12, T2, T8):
@@ -190,6 +196,24 @@ export async function planSerialRestore(
     .bind(id)
     .first<{ present: number }>();
   if (numberClash) throw appError('CONFLICT', RESTORE_CLASH, { serial: RESTORE_CLASH });
+  // Unit berpasangan hanya boleh hidup pada item yang masih berserial dua (item bisa diturunkan ke 1 sesudah unit dihapus).
+  const pairedUnit = await env.DB.prepare(
+    'SELECT 1 AS present FROM serial_numbers WHERE serial_id = ? AND slot = 2 LIMIT 1',
+  )
+    .bind(id)
+    .first<{ present: number }>();
+  if (pairedUnit) {
+    const item = await env.DB.prepare('SELECT serial_count FROM items WHERE id = ?')
+      .bind(row.item_id.trim())
+      .first<{ serial_count: number | string }>();
+    if (Number(item?.serial_count ?? 1) !== 2) {
+      throw appError(
+        'CONFLICT',
+        'Tipe ini kini hanya bernomor satu; Serial Number berpasangan tidak dapat dipulihkan',
+        { serial: 'Tipe ini kini hanya bernomor satu' },
+      );
+    }
+  }
   const now = nowIso(env);
   const stamp = nextStamp(now, row.updated_at);
   const restored: SerialRow = {
@@ -202,6 +226,7 @@ export async function planSerialRestore(
   return {
     dto: await dtoOf(env, restored),
     stmts: [
+      ...(pairedUnit ? [pairItemGuardStmt(env.DB, row.item_id.trim())] : []),
       versionGuardStmt(env.DB, 'serials', id, row.updated_at, 'deleted'),
       ...restoreWithChildren(env.DB, 'serials', SERIAL_CHILDREN, id),
       stampStmt(env.DB, 'serials', id, stamp, actor.email),
