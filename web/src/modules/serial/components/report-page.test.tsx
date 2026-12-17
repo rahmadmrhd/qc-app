@@ -159,6 +159,15 @@ beforeEach(() => {
             proofRequired: false,
             proofMin: 1,
           },
+          {
+            id: 'i2',
+            label: 'Radio Pair',
+            buIds: ['b1'],
+            buOptions: [{ id: 'b1', code: 'BU1' }],
+            proofRequired: false,
+            proofMin: 1,
+            serialCount: 2,
+          },
         ],
         nextCursor: null,
       });
@@ -255,4 +264,29 @@ test('unit yang sudah punya laporan aktif ditolak dengan tombol Buka laporan', a
   ).toBeInTheDocument();
   await userEvent.click(screen.getByRole('button', { name: 'Buka LP/BU1/2611-0055' }));
   expect(onOpenReport).toHaveBeenCalledWith('rep-open');
+});
+
+test('Item berpasangan: field SN 2 muncul, wajib diisi, dan terkirim sebagai serial2', async () => {
+  me = makeMe(false);
+  renderPage();
+  await userEvent.type(screen.getByLabelText('Serial Number'), 'PAIR-1{Enter}');
+  expect(await screen.findByText('PAIR-1')).toBeInTheDocument();
+  await pickLink(screen, 'Item baris 1', 'Radio Pair');
+  await pickLink(screen, 'Lokasi baris 1', 'Jakarta (JKT)');
+  const sn2 = await screen.findByLabelText(/SN 2/);
+  await userEvent.type(sn2, 'pair-2{Enter}');
+  await userEvent.type(screen.getByRole('textbox', { name: 'Catatan laporan' }), 'Radio mati');
+  await userEvent.click(screen.getByRole('button', { name: 'Lapor rusak' }));
+  await waitFor(() =>
+    expect(apiMock.mock.calls.filter((c) => c[0] === 'serialReports.create')).toHaveLength(1),
+  );
+  const payload = apiMock.mock.calls.find((c) => c[0] === 'serialReports.create')?.[1] as {
+    units: Record<string, unknown>[];
+  };
+  expect(payload.units[0]).toMatchObject({
+    kind: 'new',
+    serial: 'PAIR-1',
+    serial2: 'PAIR-2',
+    itemId: 'i2',
+  });
 });

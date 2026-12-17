@@ -275,7 +275,10 @@ export async function addSerialReportNote(
   }
   const now = nowIso(env);
   // Catatan tambahan juga dituang ke catatan laporan (paragraf baru) agar pembaca tak perlu mencarinya di linimasa.
-  const appended = report.note === '' ? input.message : `${report.note}\n\n${input.message}`;
+  // Diberi atribusi (penulis, tim, tanggal kejadian) karena catatan laporan dapat ditulis tim QC maupun servis.
+  const author = (user.name.trim() || user.email).replace(/[*_`[\]<>\\]/g, '');
+  const attributed = `**${author}** (${mods.serial ? 'QC' : 'Servis'}, ${input.occurredOn}):\n${input.message}`;
+  const appended = report.note === '' ? attributed : `${report.note}\n\n${attributed}`;
   if ([...appended].length > SERIAL_LIMITS.messageMax) {
     throw validationError(
       'message',
@@ -286,12 +289,13 @@ export async function addSerialReportNote(
   try {
     await env.DB.batch([
       env.DB.prepare(
-        `UPDATE serial_reports SET note = CASE WHEN CHAR_LENGTH(note) + CASE WHEN note = '' THEN 0 ELSE 2 END + CHAR_LENGTH(?) > ? THEN ${CAS_FAIL_SQL} WHEN note = '' THEN ? ELSE CONCAT(note, CHAR(10), CHAR(10), ?) END, updated_at = ?, updated_by = ? WHERE id = ?`,
+        `UPDATE serial_reports SET note = CASE WHEN NOT EXISTS (SELECT 1 FROM serial_cases cx WHERE cx.report_id = ? AND cx.closed_on = '' AND cx.removed_at = '') THEN ${CAS_FAIL_SQL} WHEN CHAR_LENGTH(note) + CASE WHEN note = '' THEN 0 ELSE 2 END + CHAR_LENGTH(?) > ? THEN ${CAS_FAIL_SQL} WHEN note = '' THEN ? ELSE CONCAT(note, CHAR(10), CHAR(10), ?) END, updated_at = ?, updated_by = ? WHERE id = ?`,
       ).bind(
-        input.message,
+        reportId,
+        attributed,
         SERIAL_LIMITS.messageMax,
-        input.message,
-        input.message,
+        attributed,
+        attributed,
         nextStamp(now, report.updated_at),
         user.email,
         reportId,
@@ -321,6 +325,11 @@ export async function addSerialReportNote(
   } catch (error) {
     // Penjaga panjang di SQL: dua catatan serentak tak boleh melewati batas gabungan.
     if (isGuardFailure(error)) {
+      // Laporan bisa tertutup tepat setelah dimuat: jawab konflik, bukan pesan batas panjang.
+      const nowCases = await loadCasesByReport(env.DB, reportId);
+      if (!nowCases.some((c) => c.closed_on === '' && c.removed_at === '')) {
+        throw appError('CONFLICT', REPORT_CLOSED);
+      }
       throw validationError(
         'message',
         `Catatan laporan akan melebihi ${SERIAL_LIMITS.messageMax} karakter. Ringkas catatan laporan lebih dulu.`,

@@ -98,6 +98,10 @@ describe('serialReports.create & get & list', () => {
     expect(dto.isOpen).toBe(true);
     expect(dto.activeUnitCount).toBe(2);
     expect(dto.photoIds).toEqual([globalPhoto]);
+    // Ringkasan daftar menampilkan kedua nomor untuk unit berpasangan.
+    const pairList = await call(W, 'serialReports.list', { status: 'active' });
+    const pairRow = pairList.data.items.find((r: { id: string }) => r.id === dto.id);
+    expect(pairRow?.summary).toContain('NEW-PAIR / NEW-PAIR-2: Adaptor mati');
     expect(dto.units).toHaveLength(2);
     expect(dto.units[0]).toMatchObject({
       serial: 'OK-001',
@@ -254,6 +258,8 @@ describe('edit, catatan, tambah, dan keluarkan unit', () => {
     const afterNote = await call(SVC, 'serialReports.get', { id: lp.id });
     expect(afterNote.data.note).toContain('Cek komponen');
     expect(afterNote.data.note.startsWith('Diperbarui servis @[OK-001]')).toBe(true);
+    // Atribusi: penulis, tim, dan tanggal kejadian ikut tertulis pada catatan yang ditambahkan.
+    expect(afterNote.data.note).toMatch(/\*\*[^*]+\*\* \(Servis, 2026-11-12\):\nCek komponen$/);
     const listedAfter = await call(SVC, 'serialReports.list', { status: 'active' });
     const summary =
       listedAfter.data.items.find((r: { id: string }) => r.id === lp.id)?.summary ?? '';

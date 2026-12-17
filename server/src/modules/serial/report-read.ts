@@ -80,6 +80,7 @@ interface ReportCaseAggRow {
   unit_photo_ids: string;
   unit_note: string;
   serial: string | null;
+  serial2: string | null;
 }
 
 /** Batas ringkasan daftar (UI hanya menampilkan beberapa baris): per baris dan jumlah baris, sisanya "+N lainnya". */
@@ -103,7 +104,10 @@ function composeReportSummary(reportNote: string, cases: readonly ReportCaseAggR
       .replace(/\s*\n\s*/g, ' ');
     if (text === '') continue;
     if (lines.length >= SUMMARY_LINES_MAX) hidden += 1;
-    else lines.push(clip(`${c.serial ?? ''}: ${text}`));
+    else
+      lines.push(
+        clip(`${c.serial2 ? `${c.serial ?? ''} / ${c.serial2}` : (c.serial ?? '')}: ${text}`),
+      );
   }
   if (hidden > 0) lines.push(`+${hidden} lainnya`);
   return lines.join('\n');
@@ -183,7 +187,7 @@ export async function listSerialReports(
   const aggByReport = new Map<string, ReportCaseAggRow[]>();
   if (reportIds.length > 0) {
     const caseRows = await env.DB.prepare(
-      `SELECT c.report_id, s.status AS serial_status, c.closed_on, c.outcome, c.removed_at, c.unit_photo_ids, c.unit_note, s.serial FROM serial_cases c LEFT JOIN serials s ON s.id = c.serial_id WHERE c.report_id IN (${placeholders(reportIds.length)}) AND (c.removed_at <> '' OR s.deleted_at = '') ORDER BY c.created_at ASC, c.number ASC`,
+      `SELECT c.report_id, s.status AS serial_status, c.closed_on, c.outcome, c.removed_at, c.unit_photo_ids, c.unit_note, s.serial, (SELECT n2.serial FROM serial_numbers n2 WHERE n2.serial_id = s.id AND n2.slot = 2 AND n2.deleted_at = s.deleted_at) AS serial2 FROM serial_cases c LEFT JOIN serials s ON s.id = c.serial_id WHERE c.report_id IN (${placeholders(reportIds.length)}) AND (c.removed_at <> '' OR s.deleted_at = '') ORDER BY c.created_at ASC, c.number ASC`,
     )
       .bind(...reportIds)
       .all<ReportCaseAggRow>();
@@ -515,6 +519,7 @@ export async function getSerialReport(
     unit_photo_ids: u.unit_photo_ids,
     unit_note: u.unit_note,
     serial: u.serial,
+    serial2: u.serial2 === '' ? null : u.serial2,
   }));
   const summary = buildReportSummary(
     {

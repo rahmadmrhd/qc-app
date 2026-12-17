@@ -8,7 +8,7 @@ import {
   SERIAL_STATUSES,
   type SerialStatus,
 } from '@shared/serials';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { MoreHorizontal, Pencil, Plus, StickyNote } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -197,6 +197,7 @@ export function CaseDetailPage({
   const detail = useQuery(serialReportDetailQueryOptions(caseId));
   const updateReport = useUpdateSerialReport();
   const updateUnit = useUpdateSerialReportUnit();
+  const queryClient = useQueryClient();
 
   const report = detail.data;
   const globalPhotoQueueRef = useRef<Promise<void>>(Promise.resolve());
@@ -358,27 +359,43 @@ export function CaseDetailPage({
     concurrency: 2,
     onUploaded: (owner, item) => {
       dropQueueRef.current = dropQueueRef.current.then(async () => {
-        const current = latestReportRef.current;
-        const unit = current?.units.find((u) => u.caseId === owner);
-        if (!current || !unit) return;
-        if (
-          unit.unitPhotoIds.includes(item.id) ||
-          unit.unitPhotoIds.length >= SERIAL_REPORT_LIMITS.unitPhotosMax
-        ) {
-          return;
-        }
-        try {
-          const saved = await updateUnit.mutateAsync({
-            id: current.id,
-            caseId: unit.caseId,
-            expectedUpdatedAt: current.updatedAt,
-            unitNote: unit.unitNote,
-            unitPhotoIds: [...unit.unitPhotoIds, item.id],
-          });
-          latestReportRef.current = saved;
-          toast.success(`Foto ${serialLabel(unit)} ditambahkan`);
-        } catch (caught) {
-          toast.error(describeError(caught));
+        // Satu percobaan ulang dengan data segar bila versi laporan basi (CAS), agar foto tak yatim di Drive.
+        for (let attempt = 0; attempt < 2; attempt += 1) {
+          const current = latestReportRef.current;
+          const unit = current?.units.find((u) => u.caseId === owner);
+          if (!current || !unit) return;
+          if (
+            unit.unitPhotoIds.includes(item.id) ||
+            unit.unitPhotoIds.length >= SERIAL_REPORT_LIMITS.unitPhotosMax
+          ) {
+            return;
+          }
+          try {
+            const saved = await updateUnit.mutateAsync({
+              id: current.id,
+              caseId: unit.caseId,
+              expectedUpdatedAt: current.updatedAt,
+              unitNote: unit.unitNote,
+              unitPhotoIds: [...unit.unitPhotoIds, item.id],
+            });
+            latestReportRef.current = saved;
+            toast.success(`Foto ${serialLabel(unit)} ditambahkan`);
+            return;
+          } catch (caught) {
+            if (attempt === 0 && caught instanceof ApiError && caught.code === 'CONFLICT') {
+              try {
+                latestReportRef.current = await queryClient.fetchQuery({
+                  ...serialReportDetailQueryOptions(current.id),
+                  staleTime: 0,
+                });
+                continue;
+              } catch {
+                // jatuh ke toast galat di bawah
+              }
+            }
+            toast.error(describeError(caught));
+            return;
+          }
         }
       });
       return true;
