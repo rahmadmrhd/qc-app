@@ -68,6 +68,7 @@ export const API_GROUP_VERSIONS: Record<string, GroupVersions> = {
   push: { latest: 1, deprecated: [] },
   qrcodes: { latest: 1, deprecated: [] },
   serialCases: { latest: 1, deprecated: [] },
+  serialReports: { latest: 1, deprecated: [] },
   serialProofs: { latest: 1, deprecated: [] },
   serialServiceSettings: { latest: 1, deprecated: [] },
   serialSettings: { latest: 1, deprecated: [] },

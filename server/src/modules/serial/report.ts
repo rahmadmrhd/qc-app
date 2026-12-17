@@ -31,6 +31,7 @@ import {
   insertSerialStmts,
   loadSerialRowByNumber,
 } from './repo';
+import { insertReportStmt } from './report-repo';
 import {
   ITEM_MESSAGE,
   LOCATION_MESSAGE,
@@ -116,6 +117,7 @@ export async function reportNewSerial(
   if (locationName === null) throw validationError('locationId', LOCATION_MESSAGE);
 
   const serialId = newId();
+  const reportId = newId();
   const caseId = newId();
   const recordedEventId = newId();
   const reportEventId = newId();
@@ -144,9 +146,10 @@ export async function reportNewSerial(
       actorName: user.name,
       actorTeam: 'qc' as const,
     };
+    const photoIds = input.photoIds ?? [];
     const attach = await planAttachFiles(
       env,
-      extractFileRefs(input.message),
+      [...extractFileRefs(input.message), ...photoIds],
       'serial',
       serialId,
       undefined,
@@ -171,13 +174,25 @@ export async function reportNewSerial(
         now,
         actorEmail: user.email,
       }),
+      insertReportStmt(env.DB, {
+        id: reportId,
+        number: reservation.number,
+        buId: input.buId,
+        note: input.message,
+        photoIds: [],
+        openedOn: input.occurredOn,
+        now,
+        actorEmail: user.email,
+      }),
       insertCaseStmt(env.DB, {
         id: caseId,
+        reportId,
         number: reservation.number,
         serialId,
         buId: input.buId,
         openedOn: input.occurredOn,
         originLocationId: input.locationId,
+        unitPhotoIds: photoIds,
         now,
         actorEmail: user.email,
       }),
@@ -205,7 +220,12 @@ export async function reportNewSerial(
         ...actor,
         message: input.message,
         changes: [{ field: 'status', from: null, to: SERIAL_STATUS_LABELS.reported }],
-        data: { caseNumber: reservation.number },
+        data: {
+          caseNumber: reservation.number,
+          reportId,
+          reportNumber: reservation.number,
+          ...(photoIds.length > 0 ? { photoIds } : {}),
+        },
       }),
       ...attach,
     ];

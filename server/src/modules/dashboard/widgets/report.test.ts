@@ -175,6 +175,24 @@ describe('rp.oldest', () => {
     });
   });
 
+  test('unit yang dikeluarkan (removed_at terisi) tidak dihitung; nomor LP induk dipakai bila tertaut', async () => {
+    await reported('keep', { openedOn: '2026-11-12' }, { locationId: 'loc-a' });
+    await reported('rem', { openedOn: '2026-11-10' }, { locationId: 'loc-a' });
+    await env.DB.prepare(
+      "UPDATE serial_cases SET removed_at = '2026-11-12T00:00:00.000Z' WHERE id = 'c-rem'",
+    ).run();
+    await env.DB.prepare(
+      "INSERT INTO serial_reports (id, number, bu_id, note, photo_ids, opened_on, created_at, created_by, updated_at, updated_by) VALUES ('r-1', 'LP/X/2611-0099', 'bu-x', 'N', '[]', '2026-11-12', '2026-11-12T00:00:00.000Z', 'a@x', '2026-11-12T00:00:00.000Z', 'a@x')",
+    ).run();
+    await env.DB.prepare(
+      "UPDATE serial_cases SET report_id = 'r-1', number = 'LP/X/2611-0099#1' WHERE id = 'c-keep'",
+    ).run();
+    expect(((await run('rp.open')) as NumberData).value).toBe(1);
+    const oldest = (await run('rp.oldest')) as ListData;
+    expect(oldest.rows).toHaveLength(1);
+    expect(oldest.rows[0]?.number).toBe('LP/X/2611-0099');
+  });
+
   test('buIds kosong: kosong tanpa SQL', async () => {
     await reported('1', { openedOn: '2026-11-12' });
     const data = (await run('rp.oldest', scopeOf({ buIds: [] }))) as ListData;

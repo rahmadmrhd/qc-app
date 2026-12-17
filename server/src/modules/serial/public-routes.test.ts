@@ -2,12 +2,14 @@
 import { beforeEach, describe, expect, setDefaultTimeout, test } from 'bun:test';
 import { app } from '@server/app';
 import { signSessionToken } from '@server/core/session';
+import { putSetting } from '@server/core/settings';
 import { restCall } from '@server-test/rest-call';
 import { jsonOf, restClient } from '@server-test/rest-client';
 import { SERIAL_USERS, seedSerialWorld } from '@server-test/serial-fixtures';
 import { createTestEnv, type TestEnv } from '@server-test/test-env';
 import { reportLinkExpiresAt } from '@shared/serials';
-import { signReportToken } from './public-link';
+import { signReportToken, signReportTokenV2 } from './public-link';
+import { SETTING_SERIAL_SERVICE_LOCATIONS } from './service-locations';
 
 setDefaultTimeout(60_000);
 
@@ -215,15 +217,23 @@ describe('GET /api/public/serial-reports/:token', () => {
     const body = (await (await report(await tokenFor(caseId))).json()) as Json;
     expect(Object.keys(body).sort()).toEqual(
       [
+        'buCode',
+        'buName',
         'caseId',
         'closedOn',
         'events',
         'expiresOn',
+        'isOpen',
+        'note',
         'number',
         'openedOn',
         'outcome',
+        'photoIds',
+        'reportId',
+        'reporterName',
         'serialId',
         'unit',
+        'units',
         'viewerCanOpen',
       ].sort(),
     );
@@ -239,10 +249,44 @@ describe('GET /api/public/serial-reports/:token', () => {
         'testDate',
       ].sort(),
     );
+    const allowedEventKeys = new Set([
+      'actorName',
+      'actorTeam',
+      'changes',
+      'createdAt',
+      'fromLocationName',
+      'id',
+      'kind',
+      'leg',
+      'message',
+      'occurredOn',
+      'photoIds',
+      'seq',
+      'serial',
+      'serials',
+      'shipmentNote',
+      'stage',
+      'toLocationName',
+      'type',
+      'unitNotes',
+    ]);
     for (const event of body.events) {
-      expect(Object.keys(event).sort()).toEqual(
-        ['actorName', 'actorTeam', 'changes', 'message', 'occurredOn', 'seq', 'type'].sort(),
-      );
+      const keys = Object.keys(event);
+      expect(keys.every((k) => allowedEventKeys.has(k))).toBe(true);
+      for (const required of [
+        'actorName',
+        'actorTeam',
+        'changes',
+        'createdAt',
+        'id',
+        'kind',
+        'message',
+        'occurredOn',
+        'seq',
+        'type',
+      ]) {
+        expect(keys).toContain(required);
+      }
     }
     const text = JSON.stringify(body);
     expect(text).not.toContain('@');
@@ -439,6 +483,273 @@ describe('GET /api/public/serial-reports/:token/files/:fileId', () => {
       .bind(one.serialId, one.caseId, TODAY, md(other.imageId))
       .run();
     expect((await file(await tokenFor(one.caseId), other.imageId)).status).toBe(404);
+  });
+});
+
+describe('tautan v2 LP banyak unit', () => {
+  test('token v2 berlaku selama LP terbuka hingga 60 hari WIB setelah seluruh unit selesai; foto global/unit/servis dilayani, unit dikeluarkan tidak', async () => {
+    const globalImg = await uploadImage(W, 21);
+    const unitImg = await uploadImage(W, 22);
+    const svcImg = await uploadImage(SVC, 23);
+    const removedImg = await uploadImage(W, 24);
+    await env.DB.prepare(
+      "INSERT INTO serials (id, client_id, bu_id, serial, item_id, test_date, sample, note, location_id, recorded_location_id, status, custody, created_at, created_by, updated_at, updated_by) VALUES ('sn-m1', 'cm1', 'bu-a', 'M-1', 'i-a1', '2026-11-01', 0, '', 'loc-sby', 'loc-sby', 'good', 'qc', '2026-11-01T00:00:00.000Z', ?, '2026-11-01T00:00:00.000Z', ?), ('sn-m2', 'cm2', 'bu-a', 'M-2', 'i-a1', '2026-11-01', 0, '', 'loc-sby', 'loc-sby', 'good', 'qc', '2026-11-01T00:00:00.000Z', ?, '2026-11-01T00:00:00.000Z', ?), ('sn-m3', 'cm3', 'bu-a', 'M-3', 'i-a1', '2026-11-01', 0, '', 'loc-sby', 'loc-sby', 'good', 'qc', '2026-11-01T00:00:00.000Z', ?, '2026-11-01T00:00:00.000Z', ?)",
+    )
+      .bind(W, W, W, W, W, W)
+      .run();
+    await env.DB.prepare(
+      "INSERT INTO serial_numbers (serial_id, slot, serial) VALUES ('sn-m1', 1, 'M-1'), ('sn-m2', 1, 'M-2'), ('sn-m3', 1, 'M-3')",
+    ).run();
+
+    const created = await call(W, 'serialReports.create', {
+      clientId: crypto.randomUUID(),
+      buId: 'bu-a',
+      openedOn: TODAY,
+      note: 'Kendala @[M-1]',
+      photoIds: [globalImg],
+      units: [
+        {
+          kind: 'existing',
+          serialId: 'sn-m1',
+          serial: 'M-1',
+          unitNote: 'Retak',
+          unitPhotoIds: [unitImg],
+        },
+        { kind: 'existing', serialId: 'sn-m2', serial: 'M-2', unitNote: '', unitPhotoIds: [] },
+        {
+          kind: 'existing',
+          serialId: 'sn-m3',
+          serial: 'M-3',
+          unitNote: '',
+          unitPhotoIds: [removedImg],
+        },
+      ],
+    });
+    expect(created.ok).toBe(true);
+    const lpId = created.data.id as string;
+
+    // Keluarkan sn-m3 sehingga fotonya tidak boleh diakses lewat tautan publik.
+    expect(
+      (
+        await call(W, 'serialReports.removeUnits', {
+          id: lpId,
+          clientId: crypto.randomUUID(),
+          occurredOn: TODAY,
+          reason: 'Salah',
+          serialIds: ['sn-m3'],
+        })
+      ).ok,
+    ).toBe(true);
+
+    // Kirim sn-m1 -> update servis + foto servis.
+    await putSetting(
+      env,
+      SETTING_SERIAL_SERVICE_LOCATIONS,
+      JSON.stringify({ locationIds: ['loc-jkt'], updatedAt: '' }),
+    );
+    expect(
+      (
+        await call(W, 'serialReports.actBatch', {
+          id: lpId,
+          clientId: crypto.randomUUID(),
+          action: 'send',
+          occurredOn: TODAY,
+          message: '',
+          rows: [{ serialId: 'sn-m1' }],
+        })
+      ).ok,
+    ).toBe(true);
+    expect(
+      (
+        await call(SVC, 'serialReports.serviceBatch', {
+          id: lpId,
+          clientId: crypto.randomUUID(),
+          occurredOn: TODAY,
+          message: '',
+          rows: [{ serialId: 'sn-m1', stage: 'broken', message: 'Hangus', photoIds: [svcImg] }],
+        })
+      ).ok,
+    ).toBe(true);
+
+    const tokenV2 = await signReportTokenV2(env.SESSION_SECRET, lpId);
+    // Saat masih terbuka (sn-m2 belum selesai), tautan tetap aktif meski lewat 90 hari.
+    env.clock.set(Date.parse('2027-03-01T00:00:00.000Z'));
+    const openRes = await report(tokenV2);
+    expect(openRes.status).toBe(200);
+    const openDto = (await openRes.json()) as Json;
+    expect(openDto.isOpen).toBe(true);
+    expect(openDto.expiresOn).toBeNull();
+    expect(openDto.units.map((u: Json) => u.serial)).toEqual(['M-1', 'M-2']);
+
+    expect((await file(tokenV2, globalImg)).status).toBe(200);
+    expect((await file(tokenV2, unitImg)).status).toBe(200);
+    expect((await file(tokenV2, svcImg)).status).toBe(200);
+    expect((await file(tokenV2, removedImg)).status).toBe(404);
+
+    // Tutup unit terakhir (sn-m2) pada 2027-03-01 -> berlaku 60 hari WIB.
+    env.clock.set(Date.parse('2027-03-01T03:00:00.000Z'));
+    expect(
+      (
+        await call(W, 'serialReports.actBatch', {
+          id: lpId,
+          clientId: crypto.randomUUID(),
+          action: 'recheck_pass',
+          occurredOn: '2027-03-01',
+          message: '',
+          rows: [{ serialId: 'sn-m2' }],
+        })
+      ).ok,
+    ).toBe(true);
+
+    const closedRes = await report(tokenV2);
+    expect(closedRes.status).toBe(200);
+    const closedDto = (await closedRes.json()) as Json;
+    expect(closedDto.isOpen).toBe(false);
+    expect(closedDto.expiresOn).toBe('2027-04-30');
+    env.clock.set(Date.parse('2027-04-30T17:00:01.000Z'));
+    expect((await report(tokenV2)).status).toBe(404);
+  });
+
+  test('LP 1 unit tetap mempertahankan konteks batchMessage, stage, leg, lokasi, dan resi di linimasa publik', async () => {
+    await putSetting(
+      env,
+      SETTING_SERIAL_SERVICE_LOCATIONS,
+      JSON.stringify({ locationIds: ['loc-jkt'], updatedAt: '' }),
+    );
+    const created = await call(W, 'serialReports.create', {
+      clientId: crypto.randomUUID(),
+      buId: 'bu-a',
+      openedOn: TODAY,
+      note: 'Single unit LP',
+      photoIds: [],
+      units: [
+        {
+          kind: 'new',
+          serial: 'SINGLE-LP-1',
+          itemId: 'i-a1',
+          locationId: 'loc-sby',
+          unitNote: '',
+          unitPhotoIds: [],
+        },
+      ],
+    });
+    expect(created.ok).toBe(true);
+    const lpId = created.data.id as string;
+    const serialId = created.data.units[0].serialId as string;
+
+    expect(
+      (
+        await call(W, 'serialReports.actBatch', {
+          id: lpId,
+          clientId: crypto.randomUUID(),
+          action: 'send',
+          occurredOn: TODAY,
+          message: 'Kirim tunggal',
+          shipmentNote: 'RESI-1',
+          rows: [{ serialId }],
+        })
+      ).ok,
+    ).toBe(true);
+    expect(
+      (
+        await call(SVC, 'serialReports.serviceBatch', {
+          id: lpId,
+          clientId: crypto.randomUUID(),
+          occurredOn: TODAY,
+          message: 'Catatan bersama servis',
+          rows: [{ serialId, stage: 'diagnosis', message: 'Cek modul', photoIds: [] }],
+        })
+      ).ok,
+    ).toBe(true);
+
+    const tokenV2 = await signReportTokenV2(env.SESSION_SECRET, lpId);
+    const dto = (await (await report(tokenV2)).json()) as Json;
+    const sendEv = dto.events.find((e: Json) => e.type === 'send');
+    expect(sendEv).toMatchObject({
+      leg: 'to_service',
+      fromLocationName: 'Surabaya',
+      toLocationName: 'Jakarta',
+      shipmentNote: 'RESI-1',
+    });
+    const diagEv = dto.events.find((e: Json) => e.type === 'service_diagnosis');
+    expect(diagEv).toMatchObject({
+      message: 'Catatan bersama servis',
+      stage: 'diagnosis',
+    });
+  });
+
+  test('L-3: serial yang dikeluarkan lalu ditambahkan lagi di LP sama mengizinkan foto kasus aktif (404 untuk foto kasus dikeluarkan)', async () => {
+    const oldImg = await uploadImage(W, 31);
+    const activeImg = await uploadImage(W, 32);
+    await env.DB.prepare(
+      "INSERT INTO serials (id, client_id, bu_id, serial, item_id, test_date, sample, note, location_id, recorded_location_id, status, custody, created_at, created_by, updated_at, updated_by) VALUES ('sn-re1', 'cr1', 'bu-a', 'RE-CASE-1', 'i-a1', '2026-11-01', 0, '', 'loc-sby', 'loc-sby', 'good', 'qc', '2026-11-01T00:00:00.000Z', ?, '2026-11-01T00:00:00.000Z', ?), ('sn-re2', 'cr2', 'bu-a', 'RE-CASE-2', 'i-a1', '2026-11-01', 0, '', 'loc-sby', 'loc-sby', 'good', 'qc', '2026-11-01T00:00:00.000Z', ?, '2026-11-01T00:00:00.000Z', ?)",
+    )
+      .bind(W, W, W, W)
+      .run();
+    await env.DB.prepare(
+      "INSERT INTO serial_numbers (serial_id, slot, serial) VALUES ('sn-re1', 1, 'RE-CASE-1'), ('sn-re2', 1, 'RE-CASE-2')",
+    ).run();
+
+    const created = await call(W, 'serialReports.create', {
+      clientId: crypto.randomUUID(),
+      buId: 'bu-a',
+      openedOn: TODAY,
+      note: 'Re-add serial',
+      photoIds: [],
+      units: [
+        {
+          kind: 'existing',
+          serialId: 'sn-re1',
+          serial: 'RE-CASE-1',
+          unitNote: '',
+          unitPhotoIds: [oldImg],
+        },
+        {
+          kind: 'existing',
+          serialId: 'sn-re2',
+          serial: 'RE-CASE-2',
+          unitNote: '',
+          unitPhotoIds: [],
+        },
+      ],
+    });
+    expect(created.ok).toBe(true);
+    const lpId = created.data.id as string;
+
+    expect(
+      (
+        await call(W, 'serialReports.removeUnits', {
+          id: lpId,
+          clientId: crypto.randomUUID(),
+          occurredOn: TODAY,
+          reason: 'Keluarkan dulu',
+          serialIds: ['sn-re1'],
+        })
+      ).ok,
+    ).toBe(true);
+    expect(
+      (
+        await call(W, 'serialReports.addUnits', {
+          id: lpId,
+          clientId: crypto.randomUUID(),
+          occurredOn: TODAY,
+          note: 'Tambah kembali',
+          units: [
+            {
+              kind: 'existing',
+              serialId: 'sn-re1',
+              serial: 'RE-CASE-1',
+              unitNote: '',
+              unitPhotoIds: [activeImg],
+            },
+          ],
+        })
+      ).ok,
+    ).toBe(true);
+
+    const tokenV2 = await signReportTokenV2(env.SESSION_SECRET, lpId);
+    expect((await file(tokenV2, activeImg)).status).toBe(200);
+    expect((await file(tokenV2, oldImg)).status).toBe(404);
   });
 });
 

@@ -26,6 +26,33 @@ const FORBIDDEN: readonly { name: string; pattern: RegExp }[] = [
     name: 'DELETE ... JOIN serial_events',
     pattern: /\bDELETE\b[^;]*?\bJOIN\s+`?serial_events\b/is,
   },
+  // `serial_report_events` juga strictly append-only.
+  { name: 'UPDATE serial_report_events', pattern: /\bUPDATE\s+`?serial_report_events\b/i },
+  {
+    name: 'DELETE FROM serial_report_events',
+    pattern: /\bDELETE\s+FROM\s+`?serial_report_events\b/i,
+  },
+  {
+    name: 'REPLACE INTO serial_report_events',
+    pattern: /\bREPLACE\s+INTO\s+`?serial_report_events\b/i,
+  },
+  {
+    name: 'TRUNCATE serial_report_events',
+    pattern: /\bTRUNCATE\s+(?:TABLE\s+)?`?serial_report_events\b/i,
+  },
+  {
+    name: 'INSERT serial_report_events ... ON DUPLICATE KEY UPDATE',
+    pattern:
+      /\bINSERT\s+(?:IGNORE\s+)?INTO\s+`?serial_report_events\b[^;]*?ON\s+DUPLICATE\s+KEY\s+UPDATE/is,
+  },
+  {
+    name: 'UPDATE ... JOIN serial_report_events',
+    pattern: /\bUPDATE\b[^;]*?\bJOIN\s+`?serial_report_events\b/is,
+  },
+  {
+    name: 'DELETE ... JOIN serial_report_events',
+    pattern: /\bDELETE\b[^;]*?\bJOIN\s+`?serial_report_events\b/is,
+  },
 ];
 
 const SRC = fileURLToPath(new URL('../../', import.meta.url));

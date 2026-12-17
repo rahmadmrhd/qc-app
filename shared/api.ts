@@ -590,6 +590,7 @@ export const API_ROUTES: { [M in ApiId]: ApiRouteDef } = {
       status: 'string',
       buId: 'string',
       buIds: 'list',
+      statuses: 'list',
       query: 'string',
       cursor: 'string',
       limit: 'number',
@@ -597,6 +598,52 @@ export const API_ROUTES: { [M in ApiId]: ApiRouteDef } = {
   },
   // Rute statis `/serial-cases` (daftar) terdaftar di atas, sebelum yang berparameter.
   'serialCases.get': { verb: 'GET', path: '/serial-cases/{id}' },
+  // Laporan Rusak banyak unit (`serialReports.*`). Jalur statis/spesifik SEBELUM `{caseId}`/`{id}`.
+  'serialReports.list': {
+    verb: 'GET',
+    path: '/serial-reports',
+    query: {
+      status: 'string',
+      buId: 'string',
+      buIds: 'list',
+      statuses: 'list',
+      query: 'string',
+      cursor: 'string',
+      limit: 'number',
+    },
+  },
+  'serialReports.create': { verb: 'POST', path: '/serial-reports', status: 201 },
+  'serialReports.get': { verb: 'GET', path: '/serial-reports/{id}', etag: 'updatedAt' },
+  'serialReports.update': {
+    verb: 'PATCH',
+    path: '/serial-reports/{id}',
+    ifMatch: 'expectedUpdatedAt',
+    etag: 'updatedAt',
+  },
+  'serialReports.note': { verb: 'POST', path: '/serial-reports/{id}/notes', status: 200 },
+  'serialReports.addUnits': { verb: 'POST', path: '/serial-reports/{id}/units', status: 200 },
+  // `/serial-reports/{id}/units/remove` didaftarkan SEBELUM `/serial-reports/{id}/units/{caseId}`.
+  'serialReports.removeUnits': {
+    verb: 'POST',
+    path: '/serial-reports/{id}/units/remove',
+    status: 200,
+  },
+  'serialReports.updateUnit': {
+    verb: 'PATCH',
+    path: '/serial-reports/{id}/units/{caseId}',
+    ifMatch: 'expectedUpdatedAt',
+    etag: 'updatedAt',
+  },
+  'serialReports.actBatch': {
+    verb: 'POST',
+    path: '/serial-reports/{id}/act-batch',
+    status: 200,
+  },
+  'serialReports.serviceBatch': {
+    verb: 'POST',
+    path: '/serial-reports/{id}/service-batch',
+    status: 200,
+  },
   // Keluar Gudang (WH). Jalur statis SEBELUM yang berparameter (urutan tabel = urutan pendaftaran).
   'serialWarehouse.itemOptions': {
     verb: 'GET',

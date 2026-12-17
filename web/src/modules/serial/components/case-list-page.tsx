@@ -1,5 +1,6 @@
 import { formatBuLabel } from '@shared/business-units';
-import type { SerialCaseRowDto } from '@shared/contract';
+import type { SerialCaseRowDto, SerialReportSummaryDto } from '@shared/contract';
+import { SERIAL_STATUSES, type SerialStatus } from '@shared/serials';
 import { useInfiniteQuery } from '@tanstack/react-query';
 import { type DataColumn, DataTable, LinkCell } from '@/components/data-table';
 import { LinkMultiField, type LinkOption } from '@/components/link-field';
@@ -7,6 +8,7 @@ import { FilterBar, FilterChip, multiFilterDisplay } from '@/components/page/fil
 import { ListPage } from '@/components/page/list-page';
 import { Select } from '@/components/select';
 import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
 import { FILTER_LIST_MAX } from '@/lib/filter-limits';
 import { useUrlSyncedText } from '@/modules/access/lib/use-url-synced-text';
 import { buIdsWithLevelOf } from '@/modules/auth/permissions';
@@ -16,15 +18,18 @@ import {
   caseFilterOfSearch,
   effectiveBuIds,
   effectiveCaseStatus,
+  effectiveCaseView,
+  effectiveReportStatuses,
+  reportFilterOfSearch,
 } from '../lib/case-filter';
 import { CUSTODY_LABEL, daysSpan, formatDay, STATUS_LABEL, serialLabel } from '../lib/labels';
-import { serialCaseListQueryOptions } from '../queries';
+import { serialCaseListQueryOptions, serialReportListQueryOptions } from '../queries';
 import { SerialStatusBadge } from './serial-status-badge';
 
 export interface CaseListPageProps {
   search: CaseSearch;
   onSearchChange: (patch: Partial<CaseSearch>) => void;
-  /** Buka halaman Lapor Rusak; tidak diberikan bagi pengguna tanpa hak menulis serial (tombol tidak tampil). */
+  /** Buka halaman Lapor Rusak; tidak diberikan bagi pengguna tanpa hak menulis serial. */
   onReport?: (() => void) | undefined;
 }
 
@@ -34,19 +39,30 @@ const STATUS_OPTIONS = [
   { value: 'closed', label: 'Laporan selesai' },
 ];
 
-const OUTCOME_LABEL = { good: 'Lolos', broken: 'Rusak' } as const;
+const UNIT_STATUS_OPTIONS: LinkOption[] = SERIAL_STATUSES.map((s) => ({
+  id: s,
+  label: STATUS_LABEL[s],
+}));
 
 /**
- * Daftar laporan rusak (kit CRUD; bukan daftar serial): nomor LP (tautan ke halaman detail laporan),
- * serial, item, BU, status, lokasi, durasi (aktif: hari di status ini; selesai: lama penanganan), pelapor, dan ringkasan. Filter status (bawaan semua laporan;
- * urutan dari server: aktif dulu, lalu selesai, masing-masing menurut aktivitas terakhir) dan BU serta
- * pencarian awalan nomor LP atau serial berada di URL. Tanpa pilihan massal (laporan tidak dihapus). Tim servis (hanya
- * `serialservice`) melihat semua laporan di BU-nya. Di ponsel baris menjadi kartu.
+ * Daftar Laporan Rusak (`LP/<BU>/YYMM-iiii`): satu baris per induk LP beserta jumlah unit, sebaran status unit /
+ * hasil penutupan, BU, durasi, pelapor, dan ringkasan catatan global.
  */
 export function CaseListPage({ search, onSearchChange, onReport }: CaseListPageProps) {
   const me = useMe();
-  const list = useInfiniteQuery(serialCaseListQueryOptions(caseFilterOfSearch(search)));
-  const items = list.data?.pages.flatMap((page) => page.items) ?? [];
+  const view = effectiveCaseView(search);
+  const reportList = useInfiniteQuery({
+    ...serialReportListQueryOptions(reportFilterOfSearch(search)),
+    enabled: view === 'reports',
+  });
+  const unitList = useInfiniteQuery({
+    ...serialCaseListQueryOptions(caseFilterOfSearch(search)),
+    enabled: view === 'units',
+  });
+  const activeQuery = view === 'units' ? unitList : reportList;
+  const items = reportList.data?.pages.flatMap((page) => page.items) ?? [];
+  const unitItems = unitList.data?.pages.flatMap((page) => page.items) ?? [];
+  const shownCount = view === 'units' ? unitItems.length : items.length;
   const readable = new Set([
     ...buIdsWithLevelOf(me, 'serial', 'view'),
     ...buIdsWithLevelOf(me, 'serialservice', 'view'),
@@ -61,9 +77,11 @@ export function CaseListPage({ search, onSearchChange, onReport }: CaseListPageP
   );
   const status = effectiveCaseStatus(search);
   const buIds = effectiveBuIds(search);
-  const filtered = search.q !== undefined || buIds.length > 0 || status !== 'all';
+  const unitStatuses = effectiveReportStatuses(search);
+  const filtered =
+    search.q !== undefined || buIds.length > 0 || status !== 'all' || unitStatuses.length > 0;
 
-  const columns: DataColumn<SerialCaseRowDto>[] = [
+  const columns: DataColumn<SerialReportSummaryDto>[] = [
     {
       id: 'number',
       header: 'Nomor LP',
@@ -80,11 +98,26 @@ export function CaseListPage({ search, onSearchChange, onReport }: CaseListPageP
       ),
     },
     {
-      id: 'serial',
-      header: 'Serial Number',
-      cell: (entry) => <span className="font-mono">{serialLabel(entry)}</span>,
+      id: 'units',
+      header: 'Unit',
+      cell: (entry) => (
+        <div className="space-y-0.5 text-sm">
+          <div className="font-medium tabular-nums">
+            {Math.max(0, entry.totalUnitCount - entry.removedUnitCount)} unit
+          </div>
+          {entry.removedUnitCount > 0 ? (
+            <div className="text-xs text-muted-foreground tabular-nums">
+              {entry.removedUnitCount} dikeluarkan
+            </div>
+          ) : null}
+          {entry.photoCount > 0 ? (
+            <div className="text-xs text-muted-foreground tabular-nums">
+              {entry.photoCount} foto
+            </div>
+          ) : null}
+        </div>
+      ),
     },
-    { id: 'item', header: 'Item', cell: (entry) => entry.itemLabel },
     {
       id: 'bu',
       header: 'BU',
@@ -95,42 +128,54 @@ export function CaseListPage({ search, onSearchChange, onReport }: CaseListPageP
       header: 'Status',
       mobile: 'badge',
       cell: (entry) =>
-        entry.closedOn && entry.outcome ? (
-          <>
-            <Badge color={entry.outcome === 'good' ? 'success' : 'destructive'} variant="soft">
-              Hasil: {OUTCOME_LABEL[entry.outcome]}
+        entry.isOpen ? (
+          <div className="space-y-1">
+            <Badge variant="soft" color="warning">
+              Laporan aktif
             </Badge>
-            <div className="text-xs text-muted-foreground">
-              Selesai {formatDay(entry.closedOn)} · status sekarang {STATUS_LABEL[entry.status]}
+            <div className="flex flex-wrap gap-1">
+              {Object.entries(entry.statusCounts).map(([st, count]) =>
+                count && count > 0 ? (
+                  <span key={st} className="text-[11px] text-muted-foreground">
+                    {STATUS_LABEL[st as SerialStatus] ?? st}: {count}
+                  </span>
+                ) : null,
+              )}
             </div>
-          </>
+          </div>
         ) : (
-          <SerialStatusBadge status={entry.status} />
+          <div className="space-y-1">
+            <Badge
+              variant="soft"
+              color={
+                entry.outcomeCounts.broken > 0 && entry.outcomeCounts.good === 0
+                  ? 'destructive'
+                  : 'success'
+              }
+            >
+              Selesai ({entry.outcomeCounts.good} Lolos · {entry.outcomeCounts.broken} Rusak)
+            </Badge>
+            {entry.closedOn ? (
+              <div className="text-xs text-muted-foreground">
+                Selesai {formatDay(entry.closedOn)}
+              </div>
+            ) : null}
+          </div>
         ),
-    },
-    {
-      id: 'location',
-      header: 'Lokasi saat ini',
-      cell: (entry) => (
-        <>
-          {entry.locationName || '—'}
-          <div className="text-xs text-muted-foreground">{CUSTODY_LABEL[entry.custody]}</div>
-        </>
-      ),
     },
     {
       id: 'duration',
       header: 'Durasi',
       cell: (entry) =>
-        entry.closedOn
-          ? `Selesai dalam ${daysSpan(entry.durationDays)}`
-          : `${daysSpan(entry.daysInStatus)} di status ini`,
+        entry.isOpen
+          ? `Berjalan ${daysSpan(entry.durationDays)}`
+          : `Selesai dalam ${daysSpan(entry.durationDays)}`,
     },
     {
       id: 'reporter',
       header: 'Pelapor',
-      className: 'max-w-48 truncate',
-      cell: (entry) => <span title={entry.reporter}>{entry.reporter}</span>,
+      className: 'max-w-44 truncate',
+      cell: (entry) => <span title={entry.reporter}>{entry.reporterName || entry.reporter}</span>,
     },
     {
       id: 'summary',
@@ -140,19 +185,121 @@ export function CaseListPage({ search, onSearchChange, onReport }: CaseListPageP
     },
   ];
 
+  const unitColumns: DataColumn<SerialCaseRowDto>[] = [
+    {
+      id: 'serial',
+      header: 'Serial Number',
+      mobile: 'title',
+      cell: (entry) => (
+        <>
+          <span className="font-mono">
+            <LinkCell
+              to="/serial/reports/$caseId"
+              params={{ caseId: entry.reportId || entry.id }}
+              search={{ highlight: entry.serialId }}
+              tour="case-open"
+            >
+              {serialLabel(entry)}
+            </LinkCell>
+          </span>
+          <div className="font-mono text-xs text-muted-foreground">{entry.number}</div>
+        </>
+      ),
+    },
+    {
+      id: 'item',
+      header: 'Item',
+      cell: (entry) => entry.itemLabel || '—',
+    },
+    {
+      id: 'bu',
+      header: 'BU & Lokasi',
+      cell: (entry) => (
+        <div className="space-y-0.5 text-sm">
+          <div>{formatBuLabel({ code: entry.buCode, name: entry.buName })}</div>
+          <div className="text-xs text-muted-foreground">
+            {entry.locationName || '—'} · {CUSTODY_LABEL[entry.custody]}
+          </div>
+        </div>
+      ),
+    },
+    {
+      id: 'status',
+      header: 'Status',
+      mobile: 'badge',
+      cell: (entry) => (
+        <div className="space-y-1">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <SerialStatusBadge status={entry.status} />
+            <span className="text-xs text-muted-foreground">{daysSpan(entry.daysInStatus)}</span>
+          </div>
+          {entry.removedAt ? (
+            <div className="text-xs text-muted-foreground">
+              Dikeluarkan{entry.removedReason ? `: ${entry.removedReason}` : ''}
+            </div>
+          ) : entry.closedOn ? (
+            <div className="text-xs text-muted-foreground">Selesai {formatDay(entry.closedOn)}</div>
+          ) : null}
+        </div>
+      ),
+    },
+    {
+      id: 'duration',
+      header: 'Durasi',
+      cell: (entry) =>
+        entry.closedOn === null
+          ? `Berjalan ${daysSpan(entry.durationDays)}`
+          : `Selesai dalam ${daysSpan(entry.durationDays)}`,
+    },
+    {
+      id: 'summary',
+      header: 'Ringkasan',
+      className: 'max-w-72 truncate',
+      cell: (entry) => {
+        const text = entry.unitNote || entry.summary;
+        return <span title={text}>{text || '—'}</span>;
+      },
+    },
+  ];
+
   return (
     <ListPage
       title="Laporan"
       count={
-        list.isSuccess && (items.length > 0 || filtered)
-          ? `${items.length}${list.hasNextPage ? '+' : ''} laporan`
+        activeQuery.isSuccess && (shownCount > 0 || filtered)
+          ? `${shownCount}${activeQuery.hasNextPage ? '+' : ''} ${view === 'units' ? 'unit' : 'laporan'}`
           : undefined
       }
       createAction={
         onReport ? { label: 'Lapor Rusak', onClick: onReport, tour: 'case-report' } : undefined
       }
       filters={
-        <div data-tour="case-filters">
+        <div className="space-y-3" data-tour="case-filters">
+          <fieldset
+            aria-label="Mode tampilan laporan"
+            className="inline-flex items-center gap-1 rounded-md border bg-muted/30 p-0.5"
+          >
+            <Button
+              type="button"
+              size="sm"
+              variant={view === 'reports' ? 'solid' : 'ghost'}
+              color={view === 'reports' ? 'primary' : 'secondary'}
+              aria-pressed={view === 'reports'}
+              onClick={() => onSearchChange({ view: undefined })}
+            >
+              Per laporan
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant={view === 'units' ? 'solid' : 'ghost'}
+              color={view === 'units' ? 'primary' : 'secondary'}
+              aria-pressed={view === 'units'}
+              onClick={() => onSearchChange({ view: 'units' })}
+            >
+              Per unit
+            </Button>
+          </fieldset>
           <FilterBar
             search={{
               value: text,
@@ -202,35 +349,99 @@ export function CaseListPage({ search, onSearchChange, onReport }: CaseListPageP
                 }
               />
             </FilterChip>
+            <FilterChip
+              label="Status unit"
+              display={multiFilterDisplay(unitStatuses.map((s) => STATUS_LABEL[s] ?? s))}
+              onClear={() => onSearchChange({ statuses: undefined })}
+            >
+              <LinkMultiField
+                maxSelected={FILTER_LIST_MAX}
+                id="case-filter-unit-statuses"
+                label="Filter status unit"
+                hideLabel
+                placeholder="Semua status unit"
+                localFilter
+                highlight
+                value={unitStatuses}
+                labelOf={(id) => STATUS_LABEL[id as SerialStatus] ?? id}
+                options={UNIT_STATUS_OPTIONS}
+                onChange={(next) =>
+                  onSearchChange({
+                    statuses: next.length > 0 ? (next as SerialStatus[]) : undefined,
+                  })
+                }
+              />
+            </FilterChip>
           </FilterBar>
         </div>
       }
     >
       <div data-tour="case-table">
-        <DataTable
-          rows={items}
-          rowKey={(entry) => entry.id}
-          columns={columns}
-          label="Daftar laporan rusak"
-          // Klik badan kartu (ponsel) membuka View laporan, seperti daftar Serial dan lainnya (B9).
-          rowTo={(entry) => ({ to: '/serial/reports/$caseId', params: { caseId: entry.id } })}
-          empty={
-            onReport
-              ? 'Belum ada laporan di sini. Kalau ada unit bermasalah, laporkan lewat tombol Lapor Rusak.'
-              : 'Belum ada laporan di sini.'
-          }
-          filtered={filtered}
-          onClearFilters={() =>
-            onSearchChange({ q: undefined, buIds: undefined, bu: undefined, status: undefined })
-          }
-          isLoading={list.isPending}
-          isError={list.isLoadingError}
-          onRetry={() => void list.refetch()}
-          hasMore={list.hasNextPage}
-          loadingMore={list.isFetchingNextPage}
-          loadMoreError={list.isFetchNextPageError}
-          onLoadMore={() => void list.fetchNextPage()}
-        />
+        {view === 'units' ? (
+          <DataTable
+            rows={unitItems}
+            rowKey={(entry) => entry.id}
+            columns={unitColumns}
+            label="Daftar unit laporan rusak"
+            rowTo={(entry) => ({
+              to: '/serial/reports/$caseId',
+              params: { caseId: entry.reportId || entry.id },
+              search: { highlight: entry.serialId },
+            })}
+            empty={
+              onReport
+                ? 'Belum ada laporan di sini. Kalau ada unit bermasalah, laporkan lewat tombol Lapor Rusak.'
+                : 'Belum ada laporan di sini.'
+            }
+            filtered={filtered}
+            onClearFilters={() =>
+              onSearchChange({
+                q: undefined,
+                buIds: undefined,
+                bu: undefined,
+                status: undefined,
+                statuses: undefined,
+              })
+            }
+            isLoading={unitList.isPending}
+            isError={unitList.isLoadingError}
+            onRetry={() => void unitList.refetch()}
+            hasMore={unitList.hasNextPage}
+            loadingMore={unitList.isFetchingNextPage}
+            loadMoreError={unitList.isFetchNextPageError}
+            onLoadMore={() => void unitList.fetchNextPage()}
+          />
+        ) : (
+          <DataTable
+            rows={items}
+            rowKey={(entry) => entry.id}
+            columns={columns}
+            label="Daftar laporan rusak"
+            rowTo={(entry) => ({ to: '/serial/reports/$caseId', params: { caseId: entry.id } })}
+            empty={
+              onReport
+                ? 'Belum ada laporan di sini. Kalau ada unit bermasalah, laporkan lewat tombol Lapor Rusak.'
+                : 'Belum ada laporan di sini.'
+            }
+            filtered={filtered}
+            onClearFilters={() =>
+              onSearchChange({
+                q: undefined,
+                buIds: undefined,
+                bu: undefined,
+                status: undefined,
+                statuses: undefined,
+              })
+            }
+            isLoading={reportList.isPending}
+            isError={reportList.isLoadingError}
+            onRetry={() => void reportList.refetch()}
+            hasMore={reportList.hasNextPage}
+            loadingMore={reportList.isFetchingNextPage}
+            loadMoreError={reportList.isFetchNextPageError}
+            onLoadMore={() => void reportList.fetchNextPage()}
+          />
+        )}
       </div>
     </ListPage>
   );

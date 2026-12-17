@@ -46,8 +46,18 @@ export const SERIAL_EVENT_TYPES = [
   'recheck_pass',
   'recheck_fail',
   'stickers_applied',
+  'removed_from_report',
 ] as const;
 export type SerialEventType = (typeof SERIAL_EVENT_TYPES)[number];
+
+/** Kejadian tingkat LP pada tabel append-only `serial_report_events`. */
+export const SERIAL_REPORT_EVENT_TYPES = [
+  'note',
+  'units_added',
+  'units_removed',
+  'report_updated',
+] as const;
+export type SerialReportEventType = (typeof SERIAL_REPORT_EVENT_TYPES)[number];
 
 export const SERIAL_LIMITS = {
   serialMax: 64,
@@ -83,6 +93,24 @@ export const SERIAL_LIMITS = {
   /** Maks. panjang ringkasan laporan (baris pertama catatan laporan) pada daftar Laporan. */
   reportSummaryMax: 120,
 } as const;
+
+/** Batas Laporan Rusak banyak unit (`serial_reports` & `serial_cases` anggota LP). */
+export const SERIAL_REPORT_LIMITS = {
+  unitsMax: 100,
+  reportPhotosMax: 10,
+  unitPhotosMax: 5,
+  unitNoteMax: 2000,
+  removeReasonMax: 500,
+} as const;
+
+/** Pilihan tahap/hasil per baris pada dialog bertabel Update Servis massal. */
+export const SERVICE_BATCH_STAGES = ['diagnosis', 'repairing', 'done', 'broken'] as const;
+export type ServiceBatchStage = (typeof SERVICE_BATCH_STAGES)[number];
+
+/** Nomor unik kasus anak `serial_cases.number` pada LP banyak unit: `<Nomor LP>#<urutan>`. */
+export function serialReportUnitNumber(reportNumber: string, seq: number): string {
+  return `${reportNumber}#${seq}`;
+}
 
 /**
  * Bukti foto QC (bagian 2; rancangan 2026-11-16): maks. foto per entri (Tambah baris / Cek ulang), maks. foto `draft`
@@ -170,7 +198,7 @@ export const SERIAL_HISTORY_GROUPS: {
   checks: readonly SerialEventType[];
   changes: readonly SerialEventType[];
 } = {
-  checks: ['recorded', 'recheck', 'recheck_pass', 'recheck_fail'],
+  checks: ['recorded', 'recheck', 'recheck_pass', 'recheck_fail', 'removed_from_report'],
   changes: ['data_changed', 'stickers_applied'],
 };
 

@@ -99,11 +99,19 @@ const TOOLS: Tool[] = [
 export interface WysiwygToolbarProps {
   editor: Editor | null;
   mode: 'item' | 'note' | 'message';
+  allowImages?: boolean;
   disabled: boolean;
   onPickImage: () => void;
 }
 
-export function WysiwygToolbar({ editor, mode, disabled, onPickImage }: WysiwygToolbarProps) {
+export function WysiwygToolbar({
+  editor,
+  mode,
+  allowImages,
+  disabled,
+  onPickImage,
+}: WysiwygToolbarProps) {
+  const showImages = allowImages ?? (mode === 'item' || mode === 'message');
   // Status aktif tiap tombol dihitung ulang setiap transaksi editor.
   const activeLabels = useEditorState({
     editor,
@@ -132,7 +140,7 @@ export function WysiwygToolbar({ editor, mode, disabled, onPickImage }: WysiwygT
           </Button>
         ),
       )}
-      {mode === 'item' || mode === 'message' ? (
+      {showImages ? (
         <Button
           type="button"
           size="sm"

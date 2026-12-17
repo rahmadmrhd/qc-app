@@ -18,7 +18,7 @@ import { ITEM_LIMITS } from '@shared/items';
 import { POSTEL_LIMITS } from '@shared/postel';
 import { DEFAULT_QR_LAYOUT, DEFAULT_QR_STYLE, QR_LIMITS } from '@shared/qrcode';
 import { WAREHOUSE_BOX_LIMITS, WAREHOUSE_LIMITS } from '@shared/serial-warehouse';
-import { SERIAL_LIMITS, SERIAL_PROOF_LIMITS } from '@shared/serials';
+import { SERIAL_LIMITS, SERIAL_PROOF_LIMITS, SERIAL_REPORT_LIMITS } from '@shared/serials';
 import { GUIDE_LIMITS, INSTRUCTION_LIMITS, STICKER_LIMITS } from '@shared/stickers';
 import { MAX_JSON_BODY_BYTES, MAX_REQUEST_BODY_BYTES } from './body';
 
@@ -530,7 +530,91 @@ const WORST: Inputs = {
     buId: UUID,
     locationId: UUID,
     message: '\u{1F600}'.repeat(SERIAL_LIMITS.messageMax),
+    photoIds: longList(SERIAL_REPORT_LIMITS.unitPhotosMax, () => UUID),
     occurredOn: '2026-11-14',
+  },
+  'serialReports.create': {
+    clientId: UUID,
+    buId: UUID,
+    openedOn: '2026-11-14',
+    note: '\u{1F600}'.repeat(SERIAL_LIMITS.messageMax),
+    photoIds: longList(SERIAL_REPORT_LIMITS.reportPhotosMax, () => UUID),
+    units: longList(SERIAL_REPORT_LIMITS.unitsMax, (index) => ({
+      kind: 'new' as const,
+      serial: `${'S'.repeat(SERIAL_LIMITS.serialMax - 4)}-${index}`,
+      serial2: `${'T'.repeat(SERIAL_LIMITS.serialMax - 4)}-${index}`,
+      itemId: UUID,
+      locationId: UUID,
+      unitNote: '\u{1F600}'.repeat(SERIAL_REPORT_LIMITS.unitNoteMax),
+      unitPhotoIds: longList(SERIAL_REPORT_LIMITS.unitPhotosMax, () => UUID),
+    })),
+  },
+  'serialReports.update': {
+    id: UUID,
+    expectedUpdatedAt: STAMP,
+    note: '\u{1F600}'.repeat(SERIAL_LIMITS.messageMax),
+    photoIds: longList(SERIAL_REPORT_LIMITS.reportPhotosMax, () => UUID),
+  },
+  'serialReports.note': {
+    id: UUID,
+    clientId: UUID,
+    occurredOn: '2026-11-14',
+    message: '\u{1F600}'.repeat(SERIAL_LIMITS.messageMax),
+  },
+  'serialReports.addUnits': {
+    id: UUID,
+    clientId: UUID,
+    occurredOn: '2026-11-14',
+    note: '\u{1F600}'.repeat(SERIAL_LIMITS.messageMax),
+    units: longList(SERIAL_REPORT_LIMITS.unitsMax, (index) => ({
+      kind: 'new' as const,
+      serial: `${'S'.repeat(SERIAL_LIMITS.serialMax - 4)}-${index}`,
+      serial2: `${'T'.repeat(SERIAL_LIMITS.serialMax - 4)}-${index}`,
+      itemId: UUID,
+      locationId: UUID,
+      unitNote: '\u{1F600}'.repeat(SERIAL_REPORT_LIMITS.unitNoteMax),
+      unitPhotoIds: longList(SERIAL_REPORT_LIMITS.unitPhotosMax, () => UUID),
+    })),
+  },
+  'serialReports.removeUnits': {
+    id: UUID,
+    clientId: UUID,
+    occurredOn: '2026-11-14',
+    reason: '\u{1F600}'.repeat(SERIAL_REPORT_LIMITS.removeReasonMax),
+    serialIds: longList(SERIAL_REPORT_LIMITS.unitsMax, (index) => `${UUID}-${index}`),
+  },
+  'serialReports.updateUnit': {
+    id: UUID,
+    caseId: UUID,
+    expectedUpdatedAt: '2026-11-14T00:00:00.000Z',
+    unitNote: '\u{1F600}'.repeat(SERIAL_REPORT_LIMITS.unitNoteMax),
+    unitPhotoIds: longList(SERIAL_REPORT_LIMITS.unitPhotosMax, () => UUID),
+  },
+  'serialReports.actBatch': {
+    id: UUID,
+    clientId: UUID,
+    action: 'recheck_fail',
+    occurredOn: '2026-11-14',
+    message: '\u{1F600}'.repeat(SERIAL_LIMITS.messageMax),
+    toLocationId: UUID,
+    shipmentNote: '\u{1F600}'.repeat(SERIAL_LIMITS.shipmentNoteMax),
+    buId: UUID,
+    rows: longList(SERIAL_REPORT_LIMITS.unitsMax, (index) => ({
+      serialId: `${UUID}-${index}`,
+      stickerIds: longList(SERIAL_LIMITS.picksMax, () => UUID),
+    })),
+  },
+  'serialReports.serviceBatch': {
+    id: UUID,
+    clientId: UUID,
+    occurredOn: '2026-11-14',
+    message: '\u{1F600}'.repeat(SERIAL_LIMITS.messageMax),
+    rows: longList(SERIAL_REPORT_LIMITS.unitsMax, (index) => ({
+      serialId: `${UUID}-${index}`,
+      stage: 'repairing' as const,
+      message: '\u{1F600}'.repeat(SERIAL_REPORT_LIMITS.unitNoteMax),
+      photoIds: longList(SERIAL_REPORT_LIMITS.unitPhotosMax, () => UUID),
+    })),
   },
   // Konfigurasi lokasi servis: lokasi aktif sebanyak-banyaknya (jauh di atas data nyata).
   'serialServiceSettings.save': {

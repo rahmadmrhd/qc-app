@@ -30,6 +30,7 @@ import {
 } from '@server/modules/serial/bu-history';
 import { backfillSerialNumbers, ensureSerialNumbersIndex } from '@server/modules/serial/numbers';
 import { createProofStore } from '@server/modules/serial/proof/store';
+import { backfillSerialReports } from '@server/modules/serial/report-repo';
 import { ensureSystemStickerTypes } from '@server/modules/sticker/system-types';
 
 export interface ServerOptions {
@@ -191,6 +192,12 @@ export function createServer(config: Config, options: ServerOptions = {}): QcSer
           await ensureSerialNumbersIndex(env.DB);
         } catch (error) {
           console.error('Persiapan nomor serial (serial pair) gagal:', error);
+        }
+        // Induk laporan rusak (LP): baris kasus lama/pasca-rollback tanpa report_id diberi induk serial_reports; idempoten.
+        try {
+          await backfillSerialReports(env.DB);
+        } catch (error) {
+          console.error('Pengisian induk laporan rusak (serial_reports) gagal:', error);
         }
       }
       startBackground();

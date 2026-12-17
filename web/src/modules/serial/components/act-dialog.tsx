@@ -1,18 +1,28 @@
 import { formatBuLabel } from '@shared/business-units';
 import type { SerialActInput, SerialDto } from '@shared/contract';
+import { MAX_IMAGE_BYTES } from '@shared/files';
 import { extractFileRefs } from '@shared/items';
 import { availableActions, resolveAction } from '@shared/serial-flow';
 import {
   recheckBuCandidates,
   SERIAL_LIMITS,
   SERIAL_PROOF_LIMITS,
+  SERIAL_REPORT_LIMITS,
   type SerialAction,
   type ServiceDiagnosisStage,
 } from '@shared/serials';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useMemo, useRef, useState } from 'react';
+import { ImagePlus, Trash2 } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { FieldError } from '@/components/field-error';
+import {
+  AttachmentView,
+  FileDialog,
+  type RejectedFile,
+  RejectedList,
+} from '@/components/file-dialog';
+import { useBackgroundUploads } from '@/components/file-dialog/use-background-uploads';
 import { Select } from '@/components/select';
 import { BusyLabel } from '@/components/spinner';
 import {
@@ -40,6 +50,8 @@ import { ApiError } from '@/lib/api/api-error';
 import { describeError } from '@/lib/api/describe-error';
 import { serialActorModules } from '@/modules/auth/permissions';
 import { useMe } from '@/modules/auth/use-me';
+import { createImageFileSource } from '@/modules/files/file-source';
+import { useFileUrl } from '@/modules/files/queries';
 import { isStaleSaveError, STALE_SAVE_MESSAGE } from '@/modules/sticker/lib/stale';
 import { serialKeys } from '../keys';
 import { isProofRejection } from '../lib/draft';
@@ -69,11 +81,48 @@ export interface ActDialogProps {
 
 const STALE_RELOAD_MESSAGE = `${STALE_SAVE_MESSAGE}. Halaman sudah dimuat ulang. Catatan Anda tetap ada; cek lagi lalu kirim ulang.`;
 const PROOF_OWNER = 'recheck';
+const UNIT_PHOTO_OWNER = 'unit-photos';
+const actUnitPhotoSource = createImageFileSource({ key: 'serial-act-unit-photos' });
+
+function ActUnitPhotoThumb({
+  id,
+  disabled,
+  onRemove,
+}: {
+  id: string;
+  disabled: boolean;
+  onRemove: () => void;
+}) {
+  const { url, isLoading } = useFileUrl(id);
+  return (
+    <div className="relative size-16 overflow-hidden rounded-md border bg-muted/30">
+      {isLoading ? (
+        <div className="size-full animate-pulse bg-muted" />
+      ) : url ? (
+        <img src={url} alt="Foto unit" className="size-full object-cover" />
+      ) : (
+        <span className="flex size-full items-center justify-center text-[10px] text-muted-foreground">
+          Gagal
+        </span>
+      )}
+      <button
+        type="button"
+        disabled={disabled}
+        onClick={onRemove}
+        aria-label="Hapus foto"
+        className="absolute right-0.5 top-0.5 rounded bg-background/85 p-0.5 text-destructive-text shadow hover:bg-background"
+      >
+        <Trash2 className="size-3" aria-hidden="true" />
+      </button>
+    </div>
+  );
+}
 
 /** Field yang galat servernya tampil di bawah field-nya sendiri. */
 type FieldKey =
   | 'occurredOn'
   | 'message'
+  | 'photoIds'
   | 'toLocationId'
   | 'stickerIds'
   | 'shipmentNote'
@@ -192,6 +241,40 @@ export function ActDialog({ serial, kind, onClose }: ActDialogProps) {
   });
   const ownProofUploads = proofUploads.forOwner(PROOF_OWNER);
   const proofUploadsBlocked = proofUploads.busy || proofUploads.hasFailed;
+  // Lampiran foto unit terpisah untuk Lapor rusak & Diagnosis / Rusak (catatan tidak memuat gambar).
+  const separateUnitPhotos = kind === 'report' || kind === 'diagnosis';
+  const [unitPhotoIds, setUnitPhotoIds] = useState<string[]>([]);
+  const [unitPickerOpen, setUnitPickerOpen] = useState(false);
+  const [unitPhotoRejected, setUnitPhotoRejected] = useState<RejectedFile[]>([]);
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+  const unitUploads = useBackgroundUploads({
+    source: actUnitPhotoSource,
+    concurrency: 2,
+    onUploaded: (_owner, item) => {
+      if (!mountedRef.current) return false;
+      let accepted = false;
+      setUnitPhotoIds((prev) => {
+        if (prev.length >= SERIAL_REPORT_LIMITS.unitPhotosMax || prev.includes(item.id))
+          return prev;
+        accepted = true;
+        return [...prev, item.id];
+      });
+      return accepted;
+    },
+  });
+  const ownUnitUploads = unitUploads.forOwner(UNIT_PHOTO_OWNER);
+  const unitPhotoRoom = Math.max(
+    0,
+    SERIAL_REPORT_LIMITS.unitPhotosMax -
+      unitPhotoIds.length -
+      ownUnitUploads.entries.filter((e) => e.phase !== 'failed').length,
+  );
   // Gambar catatan yang masih diunggah: tombol kirim ditahan agar gambarnya tidak tertinggal.
   const [messageBusy, setMessageBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -282,7 +365,8 @@ export function ActDialog({ serial, kind, onClose }: ActDialogProps) {
     (kind === 'receive' || kind === 'diagnosis' || kind === 'recheck')
       ? serial.transitOn
       : undefined;
-  const tooManyImages = extractFileRefs(message).length > SERIAL_LIMITS.messageImagesMax;
+  const tooManyImages =
+    !separateUnitPhotos && extractFileRefs(message).length > SERIAL_LIMITS.messageImagesMax;
   const clientErrors: FieldErrors = {
     ...(tooManyImages
       ? { message: `Maksimal ${SERIAL_LIMITS.messageImagesMax} gambar per catatan` }
@@ -298,6 +382,7 @@ export function ActDialog({ serial, kind, onClose }: ActDialogProps) {
     act.isPending ||
     // Foto bukti belum beres: masih diunggah atau gagal (diulang atau dibuang dulu).
     proofUploadsBlocked ||
+    (separateUnitPhotos && ownUnitUploads.blocking) ||
     messageBusy ||
     // Kirim: pilihan lokasi servis belum dimuat (field-nya baru tampil bila ada lebih dari satu).
     (kind === 'send' && serviceLocations.isPending) ||
@@ -368,6 +453,7 @@ export function ActDialog({ serial, kind, onClose }: ActDialogProps) {
       targetBu.buId !== '' && targetBu.buId !== serial.buId ? { buId: targetBu.buId } : {};
     const locationPart =
       toLocation.id !== '' && showLocationField ? { toLocationId: toLocation.id } : {};
+    const unitPhotoPart = unitPhotoIds.length > 0 ? { photoIds: unitPhotoIds } : {};
     switch (action) {
       case 'send':
         return { ...common, action, ...locationPart, ...shipmentPart };
@@ -379,6 +465,7 @@ export function ActDialog({ serial, kind, onClose }: ActDialogProps) {
           ...common,
           action,
           stage: stage === '' || stage === 'broken' ? 'diagnosis' : stage,
+          ...unitPhotoPart,
         };
       case 'recheck':
         return {
@@ -398,7 +485,7 @@ export function ActDialog({ serial, kind, onClose }: ActDialogProps) {
         return { ...common, action, stickerIds };
       case 'declare_broken':
       case 'report_failure':
-        return { ...common, action };
+        return { ...common, action, ...unitPhotoPart };
       default:
         return { ...common, action: 'note' };
     }
@@ -421,6 +508,7 @@ export function ActDialog({ serial, kind, onClose }: ActDialogProps) {
         return;
       }
       const visible: FieldKey[] = ['occurredOn', 'message'];
+      if (separateUnitPhotos) visible.push('photoIds');
       if (kind === 'send' || kind === 'receive') visible.push('toLocationId');
       if (kind === 'send') visible.push('shipmentNote');
       if (kind === 'recheck') visible.push('stickerIds', 'proofPhotoIds', 'buId');
@@ -437,6 +525,7 @@ export function ActDialog({ serial, kind, onClose }: ActDialogProps) {
   function cancel() {
     if (act.isPending) return;
     proofUploads.cancelOwner(PROOF_OWNER);
+    unitUploads.cancelOwner(UNIT_PHOTO_OWNER);
     void discardProofPhotos(proofPhotos.map((photo) => photo.id));
     onClose();
   }
@@ -656,12 +745,56 @@ export function ActDialog({ serial, kind, onClose }: ActDialogProps) {
           <MessageField
             id="act-message"
             required={messageRequired}
+            allowImages={!separateUnitPhotos}
             value={message}
             onChange={setMessage}
             error={errorOf('message')}
             disabled={act.isPending}
             onBusyChange={setMessageBusy}
           />
+          {separateUnitPhotos ? (
+            <div className="space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <Label id="act-unit-photos-label">
+                  Foto lampiran (opsional, {unitPhotoIds.length}/
+                  {SERIAL_REPORT_LIMITS.unitPhotosMax})
+                </Label>
+                <Button
+                  type="button"
+                  size="sm"
+                  color="secondary"
+                  variant="outline"
+                  disabled={act.isPending || unitPhotoRoom <= 0}
+                  onClick={() => setUnitPickerOpen(true)}
+                >
+                  <ImagePlus className="mr-1.5 size-4" aria-hidden="true" />
+                  Lampirkan foto
+                </Button>
+              </div>
+              {unitPhotoIds.length > 0 ? (
+                <div className="flex flex-wrap gap-2">
+                  {unitPhotoIds.map((id) => (
+                    <ActUnitPhotoThumb
+                      key={id}
+                      id={id}
+                      disabled={act.isPending}
+                      onRemove={() => setUnitPhotoIds((prev) => prev.filter((x) => x !== id))}
+                    />
+                  ))}
+                </div>
+              ) : null}
+              <RejectedList items={unitPhotoRejected} onClear={() => setUnitPhotoRejected([])} />
+              <AttachmentView
+                items={[]}
+                pending={ownUnitUploads.entries}
+                layout="list"
+                label="foto lampiran"
+                onRetry={ownUnitUploads.retry}
+                onCancel={ownUnitUploads.remove}
+              />
+              <FieldError errors={[errorOf('photoIds')]} />
+            </div>
+          ) : null}
           {error ? (
             <p role="alert" className="text-sm text-destructive-text">
               {error}
@@ -719,6 +852,25 @@ export function ActDialog({ serial, kind, onClose }: ActDialogProps) {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+      {separateUnitPhotos && unitPickerOpen ? (
+        <FileDialog
+          open
+          onOpenChange={setUnitPickerOpen}
+          source={actUnitPhotoSource}
+          mode="multiple"
+          accept={['image']}
+          maxBytes={MAX_IMAGE_BYTES}
+          maxFiles={Math.max(1, unitPhotoRoom)}
+          showLibrary={false}
+          hideNames
+          title="Lampirkan foto"
+          confirmLabel="Unggah"
+          onConfirm={(result) => {
+            setUnitPhotoRejected([]);
+            ownUnitUploads.add(result.files);
+          }}
+        />
+      ) : null}
     </Dialog>
   );
 }

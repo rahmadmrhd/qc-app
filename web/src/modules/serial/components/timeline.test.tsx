@@ -285,3 +285,19 @@ test('kejadian recorded dari Keluar Gudang mode ready berjudul Dicatat Gudang ·
   );
   expect(screen.getByText('Dicatat Gudang · Ready')).toBeInTheDocument();
 });
+
+test('kejadian removed_from_report menampilkan alasan dan data.photoIds dirender sebagai thumbnail', () => {
+  renderWithClient(
+    <Timeline
+      events={[
+        event(1, {
+          type: 'removed_from_report',
+          data: { caseNumber: 'LP/BU1/2611-0001#2', reason: 'Salah pindai', photoIds: ['f-1'] },
+        }),
+      ]}
+    />,
+  );
+  expect(screen.getByText('Dikeluarkan dari LP/BU1/2611-0001#2: Salah pindai')).toBeInTheDocument();
+  expect(screen.getByRole('list', { name: 'Linimasa' })).toBeInTheDocument();
+  expect(screen.getByLabelText('Foto lampiran kejadian')).toBeInTheDocument();
+});

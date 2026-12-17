@@ -1,10 +1,10 @@
-import type { MeDto, SerialLookupMatchDto } from '@shared/contract';
+import type { MeDto, SerialExistingDto } from '@shared/contract';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, expect, test, vi } from 'vitest';
-import { ApiError } from '@/lib/api/api-error';
 import { pickLink } from '@/test/link-field';
+import { ReportPage } from './report-page';
 
 const apiMock = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/api', () => ({ api: apiMock }));
@@ -17,19 +17,49 @@ vi.mock('@/modules/markdown/wysiwyg-editor', () => ({
     value: string;
     onChange: (value: string) => void;
     labelledBy?: string;
+    maxImages?: number;
   }) => (
     <textarea
       id={props.id}
       aria-labelledby={props.labelledBy}
+      data-max-images={props.maxImages}
       value={props.value}
       onChange={(event) => props.onChange(event.target.value)}
     />
   ),
 }));
 
-import { ReportPage } from './report-page';
-
-function meWith(): MeDto {
+function makeMe(multiBu = false): MeDto {
+  const bus = [
+    {
+      id: 'b1',
+      code: 'BU1',
+      name: 'Satu',
+      status: 'active' as const,
+      permissions: {
+        item: 'none' as const,
+        serial: 'edit' as const,
+        serialservice: 'none' as const,
+        serialwh: 'none' as const,
+      },
+    },
+    ...(multiBu
+      ? [
+          {
+            id: 'b2',
+            code: 'BU2',
+            name: 'Dua',
+            status: 'active' as const,
+            permissions: {
+              item: 'none' as const,
+              serial: 'edit' as const,
+              serialservice: 'none' as const,
+              serialwh: 'none' as const,
+            },
+          },
+        ]
+      : []),
+  ];
   return {
     email: 'a@gmail.com',
     name: 'A',
@@ -51,55 +81,64 @@ function meWith(): MeDto {
       countrylock: 'none',
       dashboard: 'none',
     },
-    businessUnits: [],
-    locations: [],
+    businessUnits: bus,
+    locations: [
+      {
+        id: 'l1',
+        code: 'JKT',
+        name: 'Jakarta',
+        permissions: { handover: 'none', qc: 'none', stickerstock: 'none', stock: 'none' },
+      },
+    ],
   };
 }
 
-const MATCH: SerialLookupMatchDto = {
+const EXISTING_GOOD: SerialExistingDto = {
   id: 's1',
+  serial: 'ABC123',
+  itemId: 'i1',
+  itemLabel: 'Cisco C9200',
   buId: 'b1',
   buCode: 'BU1',
-  itemLabel: 'Cisco C9200',
-  serial: 'ABC123',
+  buName: 'Satu',
   status: 'good',
   custody: 'qc',
-  locationName: 'Jakarta',
-  openCaseId: null,
-  openCaseNumber: null,
-  updatedAt: '2026-11-11T03:00:00.000Z',
+  unitLocationId: 'l1',
+  unitLocationLabel: 'Jakarta (JKT)',
+  hasOpenCase: false,
+  proofRequired: false,
+  proofMin: 1,
+  recheckBuIds: ['b1'],
 };
 
-let matches: SerialLookupMatchDto[];
-let elsewhere: { buCode: string } | null;
+let foundMatches: SerialExistingDto[];
+const onOpenReport = vi.fn();
 const onOpenSerial = vi.fn();
 
 function renderPage() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={client}>
-      <ReportPage onOpenSerial={onOpenSerial} onCancel={() => undefined} />
+      <ReportPage
+        onOpenReport={onOpenReport}
+        onOpenSerial={onOpenSerial}
+        onCancel={() => undefined}
+      />
     </QueryClientProvider>,
   );
 }
 
-const calls = (id: string) => apiMock.mock.calls.filter((call) => call[0] === id);
-
-async function search(text: string) {
-  await userEvent.type(screen.getByLabelText('Serial Number'), `${text}{Enter}`);
-}
-
 beforeEach(() => {
   apiMock.mockReset();
+  onOpenReport.mockReset();
   onOpenSerial.mockReset();
-  me = meWith();
-  matches = [];
-  elsewhere = null;
-  apiMock.mockImplementation((id: string, input: Record<string, unknown>) => {
-    if (id === 'serials.lookup') return Promise.resolve({ matches, elsewhere });
-    if (id === 'serials.act') return Promise.resolve({ ...MATCH, id: 's1', updatedAt: 'baru' });
-    if (id === 'serials.reportNew') {
-      return Promise.resolve({ ...MATCH, id: 's9', serial: input.serial, status: 'reported' });
+  me = makeMe(true);
+  foundMatches = [];
+  apiMock.mockImplementation((id: string) => {
+    if (id === 'serials.buOptions') {
+      return Promise.resolve({
+        businessUnits: me.businessUnits.map((b) => ({ id: b.id, code: b.code, name: b.name })),
+      });
     }
     if (id === 'serials.locationOptions') {
       return Promise.resolve({
@@ -112,280 +151,104 @@ beforeEach(() => {
     if (id === 'serials.itemOptions') {
       return Promise.resolve({
         items: [
-          { id: 'i1', label: 'Cisco C9200', buIds: ['b1'], buOptions: [{ id: 'b1', code: 'BU1' }] },
           {
-            id: 'i3',
-            label: 'Router Pair',
-            serialCount: 2,
+            id: 'i1',
+            label: 'Cisco C9200',
             buIds: ['b1'],
             buOptions: [{ id: 'b1', code: 'BU1' }],
-          },
-          {
-            id: 'i2',
-            label: 'Aruba 2930',
-            buIds: ['b1', 'b2'],
-            buOptions: [
-              { id: 'b1', code: 'BU1' },
-              { id: 'b2', code: 'BU2' },
-            ],
+            proofRequired: false,
+            proofMin: 1,
           },
         ],
         nextCursor: null,
+      });
+    }
+    if (id === 'serials.lookupMany') {
+      return Promise.resolve({ found: foundMatches });
+    }
+    if (id === 'serialReports.create') {
+      return Promise.resolve({
+        id: 'rep-99',
+        number: 'LP/BU1/2611-0001',
+        activeUnitCount: 2,
+        units: [{ serialId: 's1' }],
       });
     }
     return Promise.reject(new Error(`api tak dikenal: ${id}`));
   });
 });
 
-test('Serial Lolos ditemukan: ringkasan unit, catatan wajib, lalu laporan dibuka dan pindah ke detail', async () => {
-  matches = [MATCH];
+test('header hanya berisi Business Unit dan Tanggal (tanpa Lokasi); BU terkunci sesudah unit ditambahkan', async () => {
+  foundMatches = [EXISTING_GOOD];
   renderPage();
-  await search('abc123');
-  // Dicocokkan dengan bentuk ternormalisasi (huruf besar).
-  await waitFor(() => expect(calls('serials.lookup')[0]?.[1]).toEqual({ serial: 'ABC123' }));
-  expect(await screen.findByText('Cisco C9200')).toBeInTheDocument();
-  expect(screen.getByText('Lolos · Jakarta')).toBeInTheDocument();
-  const send = screen.getByRole('button', { name: 'Lapor rusak' });
-  expect(send).toBeDisabled();
-  await userEvent.type(screen.getByRole('textbox', { name: 'Catatan' }), 'Port 3 mati');
-  await userEvent.click(send);
-  await waitFor(() => expect(calls('serials.act')).toHaveLength(1));
-  expect(calls('serials.act')[0]?.[1]).toMatchObject({
-    id: 's1',
-    expectedUpdatedAt: '2026-11-11T03:00:00.000Z',
-    action: 'report_failure',
-    message: 'Port 3 mati',
-  });
-  await waitFor(() => expect(onOpenSerial).toHaveBeenCalledWith('s1'));
+  const header = screen
+    .getByText('Tanggal laporan')
+    .closest('[data-tour="report-header"]') as HTMLElement;
+  expect(within(header).getByLabelText(/Business Unit/)).toBeInTheDocument();
+  expect(within(header).queryByLabelText(/Lokasi/)).toBeNull();
+
+  await userEvent.type(screen.getByLabelText('Serial Number'), 'abc123{Enter}');
+  expect(await screen.findByText('ABC123')).toBeInTheDocument();
+  expect(screen.getByText('BU terkunci setelah unit ditambahkan ke daftar.')).toBeInTheDocument();
 });
 
-test('serial dengan laporan aktif ditolak dengan tautan ke laporan itu; tidak ada formulir', async () => {
-  matches = [
+test('campuran unit terdaftar + unit baru (pilih Item & Lokasi per baris) + catatan @mention lalu create', async () => {
+  foundMatches = [EXISTING_GOOD];
+  renderPage();
+
+  await userEvent.type(screen.getByLabelText('Serial Number'), 'ABC123\nNEW-001{Enter}');
+  expect(await screen.findByText('ABC123')).toBeInTheDocument();
+  expect(await screen.findByText('NEW-001')).toBeInTheDocument();
+
+  // Unit baru memilih Item dan Lokasi di barisnya.
+  await pickLink(screen, 'Item baris 2', 'Cisco C9200');
+  await pickLink(screen, 'Lokasi baris 2', 'Surabaya (SBY)');
+
+  // Catatan global editor disallow gambar inline (`maxImages=0`) & memblokir submit saat ada mention tak dikenal.
+  const editor = screen.getByRole('textbox', { name: 'Catatan laporan' });
+  expect(editor).toHaveAttribute('data-max-images', '0');
+  await userEvent.type(editor, 'Cek @ABC123 dan @HANTU');
+  expect(screen.getByText('Sebutan serial tidak ada di daftar unit: @HANTU')).toBeInTheDocument();
+  const submitBtn = screen.getByRole('button', { name: 'Lapor rusak' });
+  expect(submitBtn).toBeDisabled();
+
+  await userEvent.clear(editor);
+  await userEvent.type(editor, 'Cek @ABC123 dan @NEW-001');
+  expect(submitBtn).toBeEnabled();
+  await userEvent.click(submitBtn);
+  await waitFor(() =>
+    expect(apiMock.mock.calls.filter((c) => c[0] === 'serialReports.create')).toHaveLength(1),
+  );
+  const createCall = apiMock.mock.calls.find((c) => c[0] === 'serialReports.create');
+  expect(createCall).toBeDefined();
+  const payload = createCall?.[1] as Record<string, unknown>;
+  expect(payload).toMatchObject({
+    buId: 'b1',
+    note: 'Cek @ABC123 dan @NEW-001',
+    units: [
+      { kind: 'existing', serialId: 's1', serial: 'ABC123' },
+      { kind: 'new', serial: 'NEW-001', itemId: 'i1', locationId: 'l2' },
+    ],
+  });
+  await waitFor(() => expect(onOpenReport).toHaveBeenCalledWith('rep-99'));
+});
+
+test('unit yang sudah punya laporan aktif ditolak dengan tombol Buka laporan', async () => {
+  foundMatches = [
     {
-      ...MATCH,
+      ...EXISTING_GOOD,
       status: 'reported',
+      hasOpenCase: true,
       openCaseId: 'c1',
-      openCaseNumber: 'LP/SBY/2611-0001',
+      openReportId: 'rep-open',
+      openReportNumber: 'LP/BU1/2611-0055',
     },
   ];
   renderPage();
-  await search('ABC123');
+  await userEvent.type(screen.getByLabelText('Serial Number'), 'ABC123{Enter}');
   expect(
-    await screen.findByText(/Serial ini sudah punya laporan aktif \(LP\/SBY\/2611-0001\)/),
+    await screen.findByText(/Masih memiliki laporan aktif \(LP\/BU1\/2611-0055\)/),
   ).toBeInTheDocument();
-  expect(screen.queryByRole('textbox', { name: 'Catatan' })).toBeNull();
-  await userEvent.click(screen.getByRole('button', { name: 'Buka LP/SBY/2611-0001' }));
-  expect(onOpenSerial).toHaveBeenCalledWith('s1', 'c1');
-  expect(calls('serials.act')).toHaveLength(0);
-});
-
-test('serial Rusak ditolak: Unit ini sudah dinyatakan rusak', async () => {
-  matches = [{ ...MATCH, status: 'broken', custody: 'service' }];
-  renderPage();
-  await search('ABC123');
-  expect(await screen.findByText(/Unit ini sudah dinyatakan rusak/)).toBeInTheDocument();
-  expect(screen.getByRole('button', { name: 'Lapor rusak' })).toBeDisabled();
-  await userEvent.click(screen.getByRole('button', { name: 'Buka Serial Number ini' }));
-  expect(onOpenSerial).toHaveBeenCalledWith('s1');
-});
-
-test('serial ada di BU yang tidak boleh Anda tulis: peringatan dengan kode BU itu, tanpa formulir dan tombol kirim nonaktif', async () => {
-  matches = [];
-  elsewhere = { buCode: 'BU7' };
-  renderPage();
-  await search('ABC123');
-  expect(
-    await screen.findByText(
-      'Serial ini ada di BU BU7 dan Anda tidak punya akses untuk melaporkannya.',
-    ),
-  ).toBeInTheDocument();
-  expect(screen.getByRole('button', { name: 'Lapor rusak' })).toBeDisabled();
-  expect(screen.queryByRole('textbox', { name: 'Catatan' })).toBeNull();
-  expect(screen.queryByRole('combobox', { name: 'Item' })).toBeNull();
-});
-
-test('tidak ada pemilih BU: satu kecocokan langsung menampilkan formulir', async () => {
-  matches = [MATCH];
-  renderPage();
-  await search('ABC123');
-  expect(await screen.findByRole('textbox', { name: 'Catatan' })).toBeInTheDocument();
-  expect(screen.queryByRole('combobox', { name: 'Business Unit' })).toBeNull();
-});
-
-test('belum tercatat: item, lokasi, dan catatan wajib; reportNew dikirim dan pindah ke detail', async () => {
-  matches = [];
-  renderPage();
-  await search('NEW-9');
-  expect(
-    await screen.findByRole('region', { name: 'Serial Number belum tercatat' }),
-  ).toBeInTheDocument();
-  const send = screen.getByRole('button', { name: 'Lapor rusak' });
-  expect(send).toBeDisabled();
-  await pickLink(screen, 'Item', 'Cisco C9200');
-  await pickLink(screen, 'Lokasi', 'Surabaya (SBY)');
-  expect(send).toBeDisabled();
-  await userEvent.type(screen.getByRole('textbox', { name: 'Catatan' }), 'Dus penyok, unit mati');
-  expect(send).toBeEnabled();
-  await userEvent.click(send);
-  await waitFor(() => expect(calls('serials.reportNew')).toHaveLength(1));
-  const input = calls('serials.reportNew')[0]?.[1];
-  expect(input).toMatchObject({
-    serial: 'NEW-9',
-    itemId: 'i1',
-    buId: 'b1',
-    locationId: 'l2',
-    message: 'Dus penyok, unit mati',
-  });
-  expect(input.occurredOn).toMatch(/^\d{4}-\d{2}-\d{2}$/);
-  await waitFor(() => expect(onOpenSerial).toHaveBeenCalledWith('s9'));
-});
-
-test('belum tercatat: Enter di kolom Item/Lokasi (daftar tertutup) tidak mengirim laporan; hanya tombol yang mengirim', async () => {
-  matches = [];
-  renderPage();
-  await search('NEW-8');
-  await screen.findByRole('region', { name: 'Serial Number belum tercatat' });
-  await pickLink(screen, 'Item', 'Cisco C9200');
-  await pickLink(screen, 'Lokasi', 'Surabaya (SBY)');
-  await userEvent.type(screen.getByRole('textbox', { name: 'Catatan' }), 'Unit mati');
-  const send = screen.getByRole('button', { name: 'Lapor rusak' });
-  expect(send).toBeEnabled();
-  for (const field of ['Item', 'Lokasi']) {
-    const box = screen.getByRole('combobox', { name: field });
-    box.focus();
-    await userEvent.keyboard('{Escape}');
-    // Enter ditahan (preventDefault) sehingga peramban tak mengirim form lewat pengiriman implisit; user-event tidak
-    // meniru pengiriman implisit untuk tombol di luar form, jadi yang diperiksa adalah peristiwanya.
-    expect(fireEvent.keyDown(box, { key: 'Enter' })).toBe(false);
-    await userEvent.keyboard('{Enter}');
-  }
-  // Enter di editor catatan (bukan `input`) tidak ditahan: tetap baris baru.
-  expect(
-    fireEvent.keyDown(screen.getByRole('textbox', { name: 'Catatan' }), { key: 'Enter' }),
-  ).toBe(true);
-  await new Promise((resolve) => setTimeout(resolve, 30));
-  expect(calls('serials.reportNew')).toHaveLength(0);
-  await userEvent.click(send);
-  await waitFor(() => expect(calls('serials.reportNew')).toHaveLength(1));
-});
-
-test('belum tercatat: item di dua BU = memilih BU dulu', async () => {
-  renderPage();
-  await search('NEW-9');
-  await screen.findByRole('region', { name: 'Serial Number belum tercatat' });
-  await pickLink(screen, 'Item', 'Aruba 2930');
-  expect(screen.getByRole('combobox', { name: 'Business Unit' })).toBeInTheDocument();
-  await pickLink(screen, 'Business Unit', 'BU2');
-  await pickLink(screen, 'Lokasi', 'Jakarta (JKT)');
-  await userEvent.type(screen.getByRole('textbox', { name: 'Catatan' }), 'mati');
-  await userEvent.click(screen.getByRole('button', { name: 'Lapor rusak' }));
-  await waitFor(() => expect(calls('serials.reportNew')).toHaveLength(1));
-  expect(calls('serials.reportNew')[0]?.[1]).toMatchObject({ itemId: 'i2', buId: 'b2' });
-});
-
-test('galat CONFLICT serentak: pesan jelas tampil dan pencarian dimuat ulang', async () => {
-  matches = [MATCH];
-  renderPage();
-  await search('ABC123');
-  await screen.findByText('Cisco C9200');
-  const original = apiMock.getMockImplementation();
-  apiMock.mockImplementation((id: string, input: Record<string, unknown>) =>
-    id === 'serials.act'
-      ? Promise.reject(
-          new ApiError(
-            'CONFLICT',
-            'Serial Number ini sudah punya laporan aktif (LP/SBY/2611-0002)',
-            '-',
-          ),
-        )
-      : original?.(id, input),
-  );
-  await userEvent.type(screen.getByRole('textbox', { name: 'Catatan' }), 'rusak');
-  const before = calls('serials.lookup').length;
-  await userEvent.click(screen.getByRole('button', { name: 'Lapor rusak' }));
-  expect(await screen.findByRole('alert')).toHaveTextContent('sudah punya laporan aktif');
-  await waitFor(() => expect(calls('serials.lookup').length).toBeGreaterThan(before));
-  expect(onOpenSerial).not.toHaveBeenCalled();
-});
-
-test('serial baru yang ternyata sudah terdaftar: pesan generik tanpa menyebut BU lain', async () => {
-  renderPage();
-  await search('NEW-9');
-  await screen.findByRole('region', { name: 'Serial Number belum tercatat' });
-  const original = apiMock.getMockImplementation();
-  apiMock.mockImplementation((id: string, input: Record<string, unknown>) =>
-    id === 'serials.reportNew'
-      ? Promise.reject(
-          new ApiError(
-            'CONFLICT',
-            'Serial Number sudah terdaftar, cari dulu lewat kolom Serial Number',
-            '-',
-          ),
-        )
-      : original?.(id, input),
-  );
-  await pickLink(screen, 'Item', 'Cisco C9200');
-  await pickLink(screen, 'Lokasi', 'Jakarta (JKT)');
-  await userEvent.type(screen.getByRole('textbox', { name: 'Catatan' }), 'mati');
-  await userEvent.click(screen.getByRole('button', { name: 'Lapor rusak' }));
-  expect(await screen.findByRole('alert')).toHaveTextContent('Serial Number sudah terdaftar');
-});
-
-test('tempelan banyak baris memakai serial pertama dan memberi tahu', async () => {
-  matches = [MATCH];
-  renderPage();
-  await userEvent.click(screen.getByLabelText('Serial Number'));
-  await userEvent.paste('ABC123\nXYZ9');
-  await waitFor(() => expect(calls('serials.lookup')[0]?.[1]).toEqual({ serial: 'ABC123' }));
-  expect(screen.getByText(/yang dipakai ABC123/)).toBeInTheDocument();
-});
-
-test('judul Lapor Rusak ada di kerangka judul (bar headroom) dengan target panduan di bawahnya', async () => {
-  renderPage();
-  const heading = await screen.findByRole('heading', { name: 'Lapor Rusak' });
-  expect(heading.closest('[data-headroom-frame]')).not.toBeNull();
-  expect(document.querySelector('[data-tour="report-serial"]')).not.toBeNull();
-});
-
-test('FormPage: judul Lapor Rusak, Batal memanggil onCancel, Lapor rusak nonaktif sebelum ada form', async () => {
-  const onCancel = vi.fn();
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  render(
-    <QueryClientProvider client={client}>
-      <ReportPage onOpenSerial={onOpenSerial} onCancel={onCancel} />
-    </QueryClientProvider>,
-  );
-  expect(screen.getByRole('heading', { level: 1, name: 'Lapor Rusak' })).toBeInTheDocument();
-  expect(screen.getByRole('button', { name: 'Lapor rusak' })).toBeDisabled();
-  await userEvent.click(screen.getByRole('button', { name: 'Batal' }));
-  expect(onCancel).toHaveBeenCalledTimes(1);
-});
-
-test('belum tercatat, item berpasangan: field Serial ke-2 wajib dan dikirim sebagai serial2', async () => {
-  matches = [];
-  renderPage();
-  await search('NEW-9');
-  await screen.findByRole('region', { name: 'Serial Number belum tercatat' });
-  expect(screen.queryByLabelText('Serial ke-2')).toBeNull();
-  await pickLink(screen, 'Item', 'Router Pair');
-  await pickLink(screen, 'Lokasi', 'Surabaya (SBY)');
-  await userEvent.type(screen.getByRole('textbox', { name: 'Catatan' }), 'Mati');
-  const send = screen.getByRole('button', { name: 'Lapor rusak' });
-  expect(send).toBeDisabled();
-  await userEvent.type(screen.getByLabelText('Serial ke-2'), 'new-10');
-  expect(send).toBeEnabled();
-  await userEvent.click(send);
-  await waitFor(() => expect(calls('serials.reportNew')).toHaveLength(1));
-  expect(calls('serials.reportNew')[0]?.[1]).toMatchObject({
-    serial: 'NEW-9',
-    serial2: 'NEW-10',
-    itemId: 'i3',
-  });
-});
-
-test('unit berpasangan yang ditemukan menampilkan kedua nomor di ringkasan', async () => {
-  matches = [{ ...MATCH, serial2: 'XYZ789' }];
-  renderPage();
-  await search('xyz789');
-  expect(await screen.findByText('ABC123 / XYZ789')).toBeInTheDocument();
+  await userEvent.click(screen.getByRole('button', { name: 'Buka LP/BU1/2611-0055' }));
+  expect(onOpenReport).toHaveBeenCalledWith('rep-open');
 });

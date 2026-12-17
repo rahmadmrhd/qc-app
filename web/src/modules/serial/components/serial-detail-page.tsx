@@ -354,7 +354,11 @@ export function SerialDetailPage({ serialId, onBack, tab, onTabChange }: SerialD
         onOpenChange={setConfirmDelete}
         count={1}
         subject="Serial Number"
-        usage={DELETE_USAGE}
+        usage={
+          serial.openCase
+            ? `Perhatian: ${serialLabel(serial)} masih aktif di laporan ${serial.openCase.number}; keluarkan dari laporan atau selesaikan dulu sebelum menghapus. ${DELETE_USAGE}`
+            : DELETE_USAGE
+        }
         onConfirm={remove}
         busy={removeSerials.isPending}
       />

@@ -153,25 +153,16 @@ describe('panduan Serial Number', () => {
     expect(save?.text).toContain('foto bukti kurang');
   });
 
-  test('laporan: pencarian menunggu hasil; langkah khusus hasil dilewati seketika (tanpa kartu pengganti)', () => {
+  test('laporan: alur multi-unit berurutan dari header, pindai, daftar unit, catatan @mention, hingga kirim', () => {
     const steps = SERIAL_LAPORAN.steps;
-    expect(steps[0]).toMatchObject({
-      target: 'report-serial',
-      advance: 'wait',
-      waitFor: 'report-result',
-    });
-    expect(steps.find((step) => step.target === 'report-result')?.langsung).toBeUndefined();
-    // Bagian yang hanya ada pada hasil tertentu: dilewati bila tak ada, jangan menampilkan kartu pengganti.
-    for (const target of [
-      'report-blocked-open',
-      'report-new-fields',
+    expect(steps.map((step) => step.target)).toEqual([
+      'report-header',
+      'report-serial',
+      'report-units',
       'report-message',
       'report-submit',
-    ]) {
-      const step = steps.find((candidate) => candidate.target === target);
-      expect(step?.langsung, target).toBe(true);
-      expect(step?.teksJikaKosong, target).toBeUndefined();
-    }
+    ]);
+    expect(steps[0]?.route).toBe('/serial/report');
     expect(steps.at(-1)?.target).toBe('report-submit');
   });
 
