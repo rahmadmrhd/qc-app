@@ -1,0 +1,131 @@
+# Form QC custom per Tipe (Serial Number)
+
+Status: rancangan, menunggu persetujuan pemilik produk. Tanggal: 2026-12-17.
+Basis kode: `origin/dev` `f132cf51`. Cabang kerja: `feat/serial-custom-form` (worktree `D:\Project\qc-wt\serial-custom-form`).
+
+## 1. Maksud dan alasan
+
+Tim QC mencatat hasil inspeksi per Serial Number, tetapi aplikasi hanya punya satu bentuk catatan tetap (tanggal uji, lokasi, catatan, stiker, foto bukti). Sebagian Tipe butuh daftar pemeriksaan sendiri (mis. cek port, firmware, tes sinyal). Pemilik produk ingin:
+
+- admin membuat form isian sendiri (seperti Google Form) dan menghubungkannya ke Tipe;
+- tiap kali SN dicatat pada Tipe yang punya form, hasil inspeksi diisi lewat form itu;
+- hasilnya otomatis menjadi file PDF yang dapat diunduh, dibagikan, dan dicetak sebagai hard copy untuk dimasukkan ke box perangkat;
+- PDF memuat barcode yang membuka halaman hasil inspeksi SN tersebut (tautan permanen).
+
+## 2. Tujuan, bukan tujuan, dan hal yang harus dihindari
+
+Tujuan:
+- Builder form dengan jenis isian yang cukup untuk checklist QC.
+- Satu Tipe punya paling banyak satu form; satu form dapat dipakai banyak Tipe.
+- Perubahan form tidak mengubah entry lama; cek ulang memakai format terbaru dan membawa jawaban lama sebagai nilai awal.
+- PDF per entry yang konsisten, dapat dibuat ulang, dengan barcode ke halaman hasil.
+
+Bukan tujuan (keputusan pemilik 2026-12-17):
+- Jawaban form TIDAK mengubah status serial secara otomatis. Status ditentukan lewat hasil akhir Lolos/Tidak lolos yang dipilih pengguna.
+- TIDAK ada pencocokan Tipe berdasarkan nama (include/exclude). Penautan hanya lewat pemilih relasi `LinkMultiField`.
+- TIDAK ada percabangan isian (jika A maka tampil B), rumus antar isian, atau tanda tangan digital pada versi pertama.
+- Entry lama yang dibuat sebelum fitur ini tidak dibuatkan PDF.
+
+Yang harus dihindari:
+- PDF atau halaman publik yang membocorkan stok, surel pengguna, atau data BU lain.
+- Barcode tercetak yang berhenti berfungsi (mis. karena mengganti `SESSION_SECRET`).
+- Mengubah arti entry lama saat form diedit.
+
+## 3. Keputusan pemilik produk (2026-12-17)
+
+1. Form dipakai untuk mencatat hasil QC per SN pada Tipe yang telah diset memiliki form. PDF dibaca tim, dapat diunduh dan dibagikan.
+2. PDF memuat barcode otomatis; barcode membuka hasil inspeksi SN itu.
+3. Akses barcode = pilihan gabungan: tautan publik tanpa login (data terbatas) dan, bila pembuka sudah login dengan hak baca, detail lengkap. Tautan publik TIDAK kedaluwarsa.
+4. Tombol Cetak (hard copy untuk box perangkat) selain Unduh PDF.
+5. Tipe berform: alur seperti Tipe wajib foto, yaitu scan SN langsung lanjut ke pengisian form. Foto bukti wajib bila Tipenya wajib foto, selain itu opsional (lampiran tetap boleh).
+6. Form baru tidak mengubah entry lama. Cek ulang memakai versi form terbaru, jawaban sebelumnya terbawa sebagai nilai awal.
+7. Hanya catatan hasil: status serial tidak ditentukan oleh jawaban. Di akhir form pengguna menyatakan Lolos atau Tidak lolos; Tidak lolos menampilkan kolom catatan tidak lolos (wajib).
+8. Laporan rusak dibuat saat Simpan seluruh draft: muncul dialog untuk catatan laporan dan foto tambahan (digabung dengan alur laporan yang sudah ada).
+9. Penautan Tipe: relasi satu-ke-banyak (satu form, banyak Tipe), dapat diatur dari form (field "Tipe") dan dari Tipe/Item (field "Form QC").
+10. Tipe pair (SN 1 dan SN 2): SATU form per unit, SATU PDF memuat kedua SN; cek ulang juga per unit.
+11. PDF dibuat di SERVER oleh job latar (bukan di peramban, bukan hanya cetak peramban).
+
+## 4. Pendekatan yang dipertimbangkan
+
+| Pendekatan | Ringkas | Kekurangan |
+|---|---|---|
+| A. PDF di peramban saat Simpan (`pdf-lib` web) | Pustaka dan font sudah ada | Bergantung perangkat, tak dapat dibuat ulang dari server, unggahan gagal = PDF hilang |
+| **B. PDF di server lewat job latar (dipilih)** | Sumber kebenaran data di DB, PDF turunan, bisa dibuat ulang, seragam | Pekerjaan paling besar: dependency PDF di server, font Unicode, penanaman foto |
+| C. Tanpa file, cetak halaman lewat peramban | Paling ringan | Tidak ada file PDF tersimpan, tampilan bergantung peramban |
+
+Dipilih B oleh pemilik produk karena hard copy di box dan tautan permanen membutuhkan PDF yang konsisten dan dapat dibuat ulang.
+
+## 5. Rancangan (pilihan perancang, dapat dikoreksi)
+
+### 5.1 Model data (migrasi expand-only, nama berkas bertanda waktu seperti migrasi terbaru)
+
+- `qc_forms`: `id` (ULID via `newId()`), `name`, `description`, `status` (aktif/nonaktif), `current_version_id`, soft delete (`deleted_at`, `deleted_by`; masuk `SOFT_DELETE_TABLES`), `created_*`, `updated_at`. Nama unik di antara form hidup (indeks `_live`).
+- `qc_form_versions`: tidak pernah diubah (hanya ditambah): `id`, `form_id`, `version` (urut), `definition_json` (daftar bagian dan isian), `created_at/by`. Setiap simpan definisi yang berubah membuat versi baru dan memindahkan `current_version_id`.
+- `items.qc_form_id` (kolom baru NULLABLE, penunjuk ke form; NULL = tanpa form). Ini satu-satunya tempat tautan Tipe-form, sehingga satu Tipe otomatis paling banyak satu form.
+- `serial_qc_results`: satu baris per entry berform: `id`, `serial_id`, `event_id` (kejadian `recorded` atau cek ulang), `form_version_id`, `answers_json` (peta `fieldKey` → nilai), `verdict` (`pass` | `fail`), `fail_note`, `public_token` (acak 128-bit, unik), `pdf_state` (`queued|processing|done|failed`), `pdf_file_id`, `pdf_attempts`, `last_error`, `created_at/by`. Tidak ada UPDATE atas jawaban setelah dibuat (hanya status/berkas PDF).
+- Definisi isian di `definition_json`: tiap isian punya `key` stabil (ULID, dibuat saat isian dibuat dan tidak berubah walau label diganti), `type`, `label`, `help`, `required`, dan opsi spesifik jenis.
+
+Jenis isian versi pertama: teks pendek, teks panjang, angka (satuan opsional, min/maks), pilihan tunggal, pilihan banyak (centang), Lulus/Gagal per butir, tanggal, serta judul seksi (bukan isian). Batas dibuat konstanta di `shared/` (jumlah isian, panjang label, jumlah opsi), dijaga tes.
+
+Hasil akhir Lolos/Tidak lolos dan catatan tidak lolos BUKAN isian buatan admin; keduanya bagian bawaan di akhir form.
+
+### 5.2 Izin
+
+Modul izin global baru `qcform` (di `SHARED_MODULES`; `none/view/edit/manage`): `view` melihat form, `edit` membuat/mengubah form dan menautkan Tipe, `manage` menghapus/memulihkan. Menautkan Tipe lewat form Item juga cukup `qcform: edit` ditambah hak baca Tipe itu pada BU-nya (item di luar BU pengguna tidak muncul di pemilih). Mencatat hasil lewat form memakai izin `serial: edit` yang sudah ada.
+
+### 5.3 Penautan Tipe
+
+- Di form QC: field "Tipe" (`LinkMultiField`). Di form Item/Tipe: field "Form QC" (`LinkField`).
+- Memilih Tipe yang sudah punya form lain memindahkan tautan ke form ini; sistem menampilkan peringatan yang menyebut form asal sebelum simpan.
+- Menghapus (soft delete) form melepaskan tautan Tipe; entry lama tetap utuh dan PDF/halaman publiknya tetap dapat dibuka.
+
+### 5.4 Alur catat
+
+1. Scan SN pada Tipe berform membuka dialog dua tahap yang diperluas dari alur wajib foto (`StrictScanDialog`): isi form, lalu foto bukti, lalu Lolos/Tidak lolos.
+2. Foto: jumlah minimum tetap `proofMinimumOf(item)`. Tipe berform tanpa wajib foto: foto boleh nol, lampiran tetap dapat ditambah.
+3. Baris draft menyimpan `qcForm = { versionId, answers, verdict, failNote }`. Draft tersimpan seperti sekarang (localStorage web, SQLite desktop) dan versi form ikut disimpan di draft.
+4. Simpan memanggil `serials.saveBatch` dengan data form per baris; server memvalidasi jawaban terhadap versi yang dikirim (wajib, tipe, batas), lalu menulis kejadian + `serial_qc_results` + pemasangan job PDF dalam satu `batch()` atomik, idempoten lewat `clientId`.
+5. Bila ada baris Tidak lolos, setelah Simpan (atau sebelum kirim, bergantung pilihan implementasi yang menjaga atomik) muncul dialog laporan untuk catatan laporan dan foto tambahan, digabung ke alur laporan rusak banyak unit dalam satu LP yang sudah ada. Hasil Tidak lolos tidak mengubah status tanpa dialog ini.
+6. Pada versi form yang sudah usang di draft (form diubah sesudah scan tetapi sebelum Simpan): server menerima versi lama yang sah selama form masih ada; klien memberi tahu bahwa ada versi lebih baru dan hanya cek ulang berikutnya memakai versi baru.
+
+### 5.5 Cek ulang
+
+- Cek ulang pada SN berform memakai versi TERBARU form Tipe saat itu.
+- Nilai awal diambil dari hasil terakhir SN itu dengan mencocokkan `fieldKey`: isian yang masih ada dan jenisnya sama terbawa; isian yang dihapus diabaikan; isian baru kosong; isian yang jenisnya berubah dikosongkan.
+- Hasil cek ulang membuat baris `serial_qc_results` baru dan PDF baru; PDF lama tetap disimpan.
+
+### 5.6 PDF
+
+- Job latar `serial_qc_pdf` (mengikuti pola job `serial_proof`: klaim atomik, percobaan ulang terbatas, status `failed` yang terlihat dan dapat diulang) menggambar PDF dengan `pdf-lib` + `@pdf-lib/fontkit` di server (dependency server baru) lalu mengunggahnya ke Drive di bawah `GOOGLE_ROOT_FOLDER_ID` (pemilik berkas baru, mis. `serialqc`), dan menyimpan `pdf_file_id`.
+- Isi: judul, Tipe (merk + tipe), SN 1 (dan SN 2 bila pair), tanggal uji, lokasi, nama penguji, nama form + nomor versi, semua isian beserta jawaban, hasil Lolos/Tidak lolos dan catatannya, foto bukti (disematkan, dikecilkan), barcode QR ke tautan publik.
+- Font Unicode (huruf miring, aksen) di-bundle dan berlisensi bebas; pembangkit QR dipilih builder (pakai yang sudah ada di repo bila dapat dipakai di server).
+- PDF dapat dibuat ulang dari data DB kapan saja (tombol "Buat ulang PDF" untuk pemegang `serial: manage`).
+
+### 5.7 Tautan publik dan halaman hasil
+
+- Token acak 128-bit per hasil disimpan di kolom `public_token` (BUKAN HMAC dari `SESSION_SECRET`, supaya barcode tercetak tidak mati bila rahasia diganti). URL: `<APP_ORIGIN>/hasil-qc/<token>`; barcode PDF memuat URL itu.
+- Rute publik tanpa sesi di sub-aplikasi `/api/public` mengikuti pola laporan rusak: 404 seragam untuk semua penolakan, batas laju kegagalan per IP lewat `rate_limits`, `Cache-Control: no-store`, `Referrer-Policy: no-referrer`, `X-Robots-Tag: noindex`, token tidak dicatat (juga di log nginx lewat `log_format qc_masked`), DTO daftar putih.
+- Halaman publik memuat: Tipe, SN, tanggal uji, nama form + versi, jawaban, hasil dan catatan tidak lolos, nama penguji versi publik (`publicActorName`), tautan Unduh PDF. TANPA stok, surel pengguna, BU lain, atau riwayat serial lain.
+- Pembuka yang sudah login dengan hak baca serial itu diarahkan ke tab hasil pada detail Serial (detail lengkap, riwayat, aksi).
+- Tautan hanya mati bila hasil dihapus/dicabut admin (aksi "Cabut tautan" pada hasil, `serial: manage`); tidak ada kedaluwarsa waktu.
+
+### 5.8 UI
+
+- Halaman admin form QC (`ListPage`/`ViewPage`/`FormPage`; builder dengan daftar isian yang dapat diurutkan, panel pratinjau, aksi massal Hapus/Pulihkan; menu sidebar di grup Serial Number).
+- Tombol Cetak dan Unduh PDF pada detail hasil di detail Serial, pada halaman publik, dan pada daftar hasil; Cetak membuka PDF yang sama di dialog cetak peramban (bukan render HTML terpisah).
+- Semua field relasi lewat `LinkField`/`LinkMultiField`, lampiran lewat `FileDialog`, mengikuti aturan frontend proyek.
+
+## 6. Hal yang diserahkan kepada pelaksana
+
+- Pustaka QR dan font yang dipakai, tata letak PDF rinci, dan ukuran kompresi foto di PDF.
+- Cara tepat menggabungkan dialog laporan pada Simpan dengan alur laporan banyak unit dalam satu LP yang sudah ada (selama atomik dan idempoten).
+- Skema JSON `definition_json` rinci dan validasinya.
+- Nama modul/rute/id kontrak, mengikuti kebijakan versi API (id baru bersifat aditif).
+
+## 7. Dokumen yang harus diselaraskan saat implementasi
+
+`CLAUDE.md` proyek, spek Serial Number induk (`2026-11-12-serial-number-design.md`) dan bukti foto QC, checklist uji (`docs/e2e-checklist*.md`), fragmen changelog `server/changelog.d/` dan `desktop/changelog.d/` (perubahan `web/` dan `shared/` dihitung keduanya), potret kontrak API (`bun run api:snapshot`), dan checklist rilis panduan interaktif (panduan `baru` untuk modul Serial Number).
+
+## 8. Pertanyaan terbuka
+
+(diisi setelah pemeriksaan pembaca independen)
