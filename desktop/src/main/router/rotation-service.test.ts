@@ -42,7 +42,16 @@ function createFakeRotationRest(opts: FakeRotationRestOptions = {}) {
   return {
     listInterfaces: async () => {
       requests += 1;
-      return { ok: true as const, interfaces: [] };
+      return {
+        ok: true as const,
+        interfaces: ['ether1', 'ether2', 'ether3', 'ether4', 'ether5'].map((name) => ({
+          name,
+          running: true,
+          mac: '',
+          type: 'ether',
+          bridge: null,
+        })),
+      };
     },
     listBridgePorts: async () => {
       requests += 1;
@@ -119,6 +128,20 @@ function deps(
 const HOST_OPTS = { host: '192.168.88.1', username: 'admin', password: '' };
 
 describe('createRotationService: switchTo', () => {
+  test('target yang bukan port ethernet fisik di router ditolak tanpa menulis apa pun', async () => {
+    const fakeRest = createFakeRotationRest({
+      ports: [{ id: '*2', bridge: 'BridgeAll', interface: 'ether5' }],
+    });
+    const store = openRotationStore(tmpFile());
+    const service = createRotationService(deps(fakeRest, store));
+    const result = await service.switchTo(HOST_OPTS, 'sn:AB1234567890', 'BridgeAll', 'ether9');
+    expect(result).toEqual({ ok: false, outcome: 'verify-failed' });
+    expect(fakeRest.addCount()).toBe(0);
+    expect(fakeRest.removeCount()).toBe(0);
+    expect(store.journal.get('sn:AB1234567890\u001fBridgeAll')).toBeNull();
+    store.close();
+  });
+
   test('target sudah aktif membersihkan jurnal basi dari rotasi gagal sebelumnya', async () => {
     const fakeRest = createFakeRotationRest({
       ports: [
