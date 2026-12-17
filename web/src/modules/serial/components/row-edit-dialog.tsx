@@ -357,7 +357,15 @@ export function RowEditDialog({
         onCancel={() => setPendingItem(null)}
       />
       <Dialog open onOpenChange={(open) => !open && close()}>
-        <DialogContent size="full-on-phone" className="sm:max-w-lg">
+        <DialogContent
+          size="full-on-phone"
+          className="sm:max-w-lg"
+          // Form ubah: jangan langsung memfokus isian pertama (kebijakan form ubah, 2026-12-17).
+          onOpenAutoFocus={(event) => {
+            event.preventDefault();
+            (event.currentTarget as HTMLElement).focus({ preventScroll: true });
+          }}
+        >
           <DialogHeader>
             <DialogTitle>Ubah baris {row.serial}</DialogTitle>
             <DialogDescription>

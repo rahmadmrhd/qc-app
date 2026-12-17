@@ -422,7 +422,7 @@ export const SOFT_DELETE_EXEMPT: Record<string, string> = {
     'Penampil rujukan: pemuat unit tunggal fallback halaman publik menampilkan lokasi serial tersaring `liveWhere(s)`.',
   'server/src/modules/serial/public-routes.ts#business_units@3#df1acfd3':
     'Penampil rujukan: membaca kode/nama BU dari `serial_reports.bu_id` untuk header halaman publik LP.',
-  'server/src/modules/serial/public-routes.ts#serial_events@1#9ab7bb36':
+  'server/src/modules/serial/public-routes.ts#serial_events@1#a2706e12':
     'Kejadian publik LP dimuat hanya untuk unit aktif non-dikeluarkan pada LP itu yang sudah lolos pemeriksaan `liveWhere(s)`.',
   'server/src/modules/serial/public-routes.ts#serial_events@2#49d22f56':
     'Otorisasi berkas halaman publik memeriksa rujukan berkas pada kejadian milik unit hidup non-dikeluarkan yang sudah lolos pemeriksaan.',
