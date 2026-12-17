@@ -126,6 +126,19 @@ Modul izin global baru `qcform` (di `SHARED_MODULES`; `none/view/edit/manage`): 
 
 `CLAUDE.md` proyek, spek Serial Number induk (`2026-11-12-serial-number-design.md`) dan bukti foto QC, checklist uji (`docs/e2e-checklist*.md`), fragmen changelog `server/changelog.d/` dan `desktop/changelog.d/` (perubahan `web/` dan `shared/` dihitung keduanya), potret kontrak API (`bun run api:snapshot`), dan checklist rilis panduan interaktif (panduan `baru` untuk modul Serial Number).
 
-## 8. Pertanyaan terbuka
+## 8. Penjelasan tambahan (hasil pemeriksaan pembaca independen, pilihan perancang)
 
-(diisi setelah pemeriksaan pembaca independen)
+1. Unit pair adalah SATU baris `serials` (kolom `serial` dan `serial2`). `serial_qc_results.serial_id` menunjuk baris itu; PDF dan halaman publik menampilkan kedua nomor; "hasil terakhir" untuk nilai awal cek ulang = baris hasil terbaru milik `serial_id` itu.
+2. Hubungan dengan alur Serial yang ada: form adalah LAPISAN di atas alur yang ada, bukan pengganti. Lolos pada serial baru = status `good` seperti sekarang. Tidak lolos pada serial baru = serial dibuat langsung `reported` lewat jalur laporan yang ada (`reportNew`/laporan banyak unit); dialog laporan wajib untuk baris Tidak lolos dan tidak dapat dilewati (membatalkannya berarti baris itu tidak disimpan, draft utuh). Cek ulang lolos tetap lewat aksi `recheck`/`recheck_pass` yang ada (status, stok stiker, pindah BU) dan form hanya menambah hasilnya; cek ulang Tidak lolos memakai jalur `recheck_fail`/lapor rusak yang ada.
+3. Stiker dan stok: Tipe berform tetap mencentang stiker seperti sekarang. Urutan di dialog: form, foto bukti, stiker, lalu Lolos/Tidak lolos.
+4. Pembuka tautan yang sudah login: klien membaca sesi; bila serial itu terbaca (BU saat ini atau riwayat BU, sama dengan `canReadSerial`) diarahkan ke detail Serial; bila tidak punya hak atau tidak login, tetap melihat halaman publik terbatas yang sama.
+5. Token tetap SAMA walau PDF dibuat ulang (barcode tercetak tidak boleh mati); token disimpan mentah (akses DB sudah berarti akses data). Hanya "Cabut tautan" yang mematikan token; PDF yang sudah ada tetap dapat diunduh pengguna berhak, tetapi barcode di dalamnya tidak lagi membuka halaman publik.
+6. Job PDF baru jalan setelah semua foto bukti entry itu berstatus `done` atau `failed`; foto `failed` dilewati dengan catatan "foto tidak tersedia" di PDF. Mengunggah ulang foto yang gagal memicu pembuatan ulang PDF otomatis (token tetap).
+7. Versi usang: server menerima versi form yang barisnya masih ada, juga bila form sudah dinonaktifkan atau dihapus sesudah scan (versi tidak pernah dihapus). Form nonaktif atau terhapus tidak lagi dipakai untuk scan baru: Tipe yang tertaut ke form nonaktif tercatat seperti Tipe tanpa form.
+8. Batas builder (konstanta di `shared/`, dijaga tes): maks. 60 isian per form, 30 opsi per isian, label 200 karakter, bantuan 500 karakter, jawaban teks panjang 2.000 karakter. Isian Lulus/Gagal per butir dapat diberi catatan opsional; nilainya tidak memengaruhi hasil akhir (hasil akhir dipilih pengguna).
+
+## 9. Pertanyaan terbuka untuk pemilik produk
+
+1. Desktop dan antrean offline: apakah Tipe berform harus dapat dicatat di aplikasi desktop (Country Lock) dan lewat antrean offline?
+2. Baris yang masuk lewat impor `.qcsn`, Country Lock (inject), dan Keluar Gudang pada Tipe berform: wajib diisi form, atau dikecualikan?
+3. Halaman publik: apakah foto bukti ikut tampil, atau hanya jawaban dan hasil (foto tetap ada di PDF)?
