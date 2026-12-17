@@ -25,6 +25,7 @@ import { toast } from 'sonner';
 import { FieldError } from '@/components/field-error';
 import { LinkField, type LinkOption } from '@/components/link-field';
 import { FormPage } from '@/components/page/form-page';
+import { Select } from '@/components/select';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -40,6 +41,7 @@ import { useOptionalActiveLocations } from '@/modules/location/active-locations-
 import { WysiwygEditor } from '@/modules/markdown/wysiwyg-editor';
 import { lockedLocationOf, todayWib } from '../lib/locations';
 import { createSerialMentionExtension } from '../lib/mention-extension';
+import { usePairMode } from '../lib/pair-mode';
 import { useSerialLocations } from '../lib/use-serial-locations';
 import { discardProofPhotos, serialBuOptionsQueryOptions, useCreateSerialReport } from '../queries';
 import { ReportPhotoGallery } from './report-photo-gallery';
@@ -112,6 +114,9 @@ export function ReportPage({
   const [error, setError] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
 
+  const pair = usePairMode(`report:${me.email}`);
+  const pairRef = useRef(pair);
+  pairRef.current = pair;
   const rowsRef = useRef(rows);
   rowsRef.current = rows;
   const buRef = useRef({ buId, buLabel });
@@ -158,7 +163,7 @@ export function ReportPage({
   candidatesRef.current = rows.map((row) => ({
     serial: row.serial,
     ...(row.serial2 ? { serial2: row.serial2 } : {}),
-    itemLabel: row.itemLabel || 'Unit baru',
+    itemLabel: row.itemLabel || 'Serial Number baru',
   }));
   const mentionExtension = useMemo(
     () =>
@@ -204,6 +209,47 @@ export function ReportPage({
       return 'rejected';
     }
 
+    // Serial pair: nomor yang dipindai mengisi SN 2 baris pair yang belum lengkap (mode berpasangan, atau fase kolom SN 2).
+    let scanned = split.serials;
+    {
+      const { mode, columnPhase } = pairRef.current;
+      if (mode === 'pairwise' || columnPhase === 2) {
+        const known = new Set<string>();
+        for (const r of rowsRef.current) {
+          known.add(normalizeSerial(r.serial));
+          if (r.serial2 !== '') known.add(normalizeSerial(r.serial2));
+        }
+        const nextRows = [...rowsRef.current];
+        const rest: string[] = [];
+        let filled = 0;
+        for (const sn of scanned) {
+          const norm = normalizeSerial(sn);
+          const idx = known.has(norm)
+            ? -1
+            : nextRows.findIndex(
+                (r) => r.kind === 'new' && r.serialCount === 2 && normalizeSerial(r.serial2) === '',
+              );
+          const target = idx >= 0 ? nextRows[idx] : undefined;
+          if (!target) {
+            rest.push(sn);
+            continue;
+          }
+          nextRows[idx] = { ...target, serial2: norm };
+          known.add(norm);
+          filled += 1;
+        }
+        if (filled > 0) {
+          rowsRef.current = nextRows;
+          setRows(nextRows);
+          setDuplicateNotice(null);
+        }
+        if (rest.length === 0) return 'added';
+        scanned = rest;
+      }
+    }
+    rawText = scanned.join('\n');
+    split.serials = scanned;
+
     const currentKnown = new Set<string>();
     for (const r of rowsRef.current) {
       currentKnown.add(normalizeSerial(r.serial));
@@ -219,7 +265,7 @@ export function ReportPage({
         {
           key: `full-${newUuid()}`,
           serial: split.serials[0] ?? '',
-          reason: `Daftar unit sudah penuh (maks. ${SERIAL_REPORT_LIMITS.unitsMax} unit).`,
+          reason: `Daftar Serial Number sudah penuh (maks. ${SERIAL_REPORT_LIMITS.unitsMax}).`,
         },
         ...prev,
       ]);
@@ -297,7 +343,7 @@ export function ReportPage({
       rows.map((r) => ({
         key: r.key,
         serial: r.serial2 ? `${r.serial} / ${r.serial2}` : r.serial,
-        itemLabel: r.itemLabel || 'Unit baru',
+        itemLabel: r.itemLabel || 'Serial Number baru',
         photoIds: r.unitPhotoIds,
         editable: !create.isPending,
       })),
@@ -344,7 +390,7 @@ export function ReportPage({
       });
       onDirtyChange?.(false);
       setClientId(newUuid());
-      toast.success(`Laporan ${created.number} dibuat (${created.activeUnitCount} unit)`);
+      toast.success(`Laporan ${created.number} dibuat (${created.activeUnitCount} Serial Number)`);
       if (onOpenReport) {
         onOpenReport(created.id);
       } else {
@@ -384,8 +430,8 @@ export function ReportPage({
         className="space-y-5"
       >
         <p className="text-sm text-muted-foreground">
-          Satu laporan dapat mencakup hingga {SERIAL_REPORT_LIMITS.unitsMax} unit dalam satu
-          Business Unit. Ketik, tempel daftar, atau pindai Serial Number untuk memasukkannya ke
+          Satu laporan dapat mencakup hingga {SERIAL_REPORT_LIMITS.unitsMax} Serial Number dalam
+          satu Business Unit. Ketik, tempel daftar, atau pindai Serial Number untuk memasukkannya ke
           daftar.
         </p>
 
@@ -421,7 +467,7 @@ export function ReportPage({
             />
             {buLocked ? (
               <p className="text-xs text-muted-foreground">
-                BU terkunci setelah unit ditambahkan ke daftar.
+                BU terkunci setelah Serial Number ditambahkan ke daftar.
               </p>
             ) : null}
           </div>
@@ -468,6 +514,36 @@ export function ReportPage({
               Memeriksa Serial Number di server…
             </p>
           ) : null}
+          {rows.some((r) => r.kind === 'new' && r.serialCount === 2) ? (
+            <div className="flex flex-wrap items-end gap-3" data-slot="pair-mode">
+              <div className="w-56">
+                <Select
+                  id="report-pair-mode"
+                  label="Cara scan serial pair"
+                  value={pair.mode}
+                  options={[
+                    { value: 'pairwise', label: 'Berpasangan (SN 1, SN 2, ...)' },
+                    { value: 'columns', label: 'Per kolom (semua SN 1, lalu SN 2)' },
+                  ]}
+                  onValueChange={(next) =>
+                    pair.setMode(next === 'columns' ? 'columns' : 'pairwise')
+                  }
+                />
+              </div>
+              {pair.mode === 'columns' ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  color="primary"
+                  size="sm"
+                  disabled={pair.columnPhase === 2}
+                  onClick={pair.startColumn2}
+                >
+                  {pair.columnPhase === 2 ? 'Mengisi kolom SN 2' : 'Mulai kolom SN 2'}
+                </Button>
+              ) : null}
+            </div>
+          ) : null}
           {duplicateNotice ? (
             <p role="status" className="text-xs text-muted-foreground">
               {duplicateNotice}
@@ -483,7 +559,7 @@ export function ReportPage({
               <div className="flex items-center justify-between gap-2">
                 <p className="flex items-center gap-1.5 text-sm font-medium">
                   <AlertTriangle className="size-4 text-warning-text" aria-hidden="true" />
-                  Ada unit yang tidak dapat dimasukkan ({rejectedNotices.length})
+                  Ada Serial Number yang tidak dapat dimasukkan ({rejectedNotices.length})
                 </p>
                 <Button
                   type="button"
@@ -548,23 +624,24 @@ export function ReportPage({
         </section>
 
         {/* Daftar Unit */}
-        <section aria-label="Daftar unit" className="space-y-2.5" data-tour="report-units">
+        <section aria-label="Daftar Serial Number" className="space-y-2.5" data-tour="report-units">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-sm font-semibold">
-              Unit dilaporkan{' '}
+              Serial Number dilaporkan{' '}
               <Badge variant="outline" color="secondary" className="ml-1 tabular-nums">
                 {rows.length}/{SERIAL_REPORT_LIMITS.unitsMax}
               </Badge>
             </h2>
             {hasIncompleteUnit ? (
               <span className="text-xs text-warning-text">
-                Lengkapi Item dan Lokasi pada unit berstatus Baru.
+                Lengkapi Item dan Lokasi pada Serial Number berstatus Baru.
               </span>
             ) : null}
           </div>
           {rows.length === 0 ? (
             <p className="rounded-lg border border-dashed py-8 text-center text-sm text-muted-foreground">
-              Belum ada unit. Pindai, ketik, atau tempel satu atau beberapa Serial Number di atas.
+              Belum ada Serial Number. Pindai, ketik, atau tempel satu atau beberapa Serial Number
+              di atas.
             </p>
           ) : (
             <ReportUnitsDraftList
@@ -648,7 +725,7 @@ export function ReportPage({
               </Label>
               <span className="text-xs text-muted-foreground">
                 Ketik <span className="font-mono font-medium">@</span> untuk menyebut serial/item
-                dalam daftar · tanpa gambar inline
+                dalam daftar
               </span>
             </div>
           )}
@@ -671,7 +748,7 @@ export function ReportPage({
               />
               {unknownMentions.length > 0 ? (
                 <p role="alert" className="text-xs text-warning-text">
-                  Sebutan serial tidak ada di daftar unit:{' '}
+                  Sebutan serial tidak ada di daftar Serial Number:{' '}
                   {unknownMentions.map((m) => `@${m}`).join(', ')}
                 </p>
               ) : null}

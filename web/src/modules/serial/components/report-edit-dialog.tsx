@@ -129,7 +129,7 @@ export function ReportEditDialog({ open, onOpenChange, report, onDone }: ReportE
       formId={FORM_ID}
       size="lg"
       title={`Ubah ${report.number}`}
-      description="Ubah catatan global dan foto lampiran laporan. Foto per unit diubah langsung dari daftar unit."
+      description="Ubah catatan dan foto lampiran laporan. Foto per Serial Number diubah langsung dari daftar Serial Number."
       submitting={updateReport.isPending}
       submitLabel="Simpan perubahan"
       submitDisabled={submitDisabled}
