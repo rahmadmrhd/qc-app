@@ -83,6 +83,11 @@ function renderWithMentions(children: ReactNode, mentions: MarkdownMentionConfig
     if (isValidElement<{ children?: ReactNode }>(child)) {
       // Jangan ubah node code/pre agar potongan kode literal tidak berubah menjadi chip mention.
       if (child.type === 'code' || child.type === 'pre') return child;
+      // Tautan juga dibiarkan: `<button>` di dalam `<a>` adalah elemen interaktif bersarang (HTML tak sah, klik ganda).
+      // `a` dipetakan ke komponen (bukan tag string), jadi dikenali dari prop `href` yang lolos `urlTransform`.
+      if (child.type === 'a' || typeof (child.props as { href?: unknown }).href === 'string') {
+        return child;
+      }
       if (child.props.children !== undefined) {
         return cloneElement(child, undefined, renderWithMentions(child.props.children, mentions));
       }
