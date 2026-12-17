@@ -139,8 +139,8 @@ export function classifyScannedSerials(params: {
           serial: normalized,
           reason:
             match.status === 'broken'
-              ? 'Unit sudah dinyatakan Rusak (final).'
-              : `Unit berstatus ${STATUS_LABEL[match.status]}, hanya unit Lolos yang dapat dilaporkan.`,
+              ? 'Serial Number sudah dinyatakan Rusak (final).'
+              : `Serial Number berstatus ${STATUS_LABEL[match.status]}, hanya yang Lolos yang dapat dilaporkan.`,
           ...(isReadable ? { openSerialId: match.id } : {}),
         });
         continue;
@@ -166,7 +166,7 @@ export function classifyScannedSerials(params: {
         rejected.push({
           key: `${match.id}-${newUuid()}`,
           serial: normalized,
-          reason: `Melebihi batas ${maxUnits} unit per laporan.`,
+          reason: `Melebihi batas ${maxUnits} Serial Number per laporan.`,
         });
         continue;
       }
@@ -211,7 +211,7 @@ export function classifyScannedSerials(params: {
       rejected.push({
         key: `${normalized}-${newUuid()}`,
         serial: normalized,
-        reason: `Melebihi batas ${maxUnits} unit per laporan.`,
+        reason: `Melebihi batas ${maxUnits} Serial Number per laporan.`,
       });
       continue;
     }
@@ -465,7 +465,7 @@ export function ReportUnitsDraftList({
           </Table>
         </div>
       ) : (
-        <ul className="space-y-2.5" aria-label="Daftar unit yang dilaporkan">
+        <ul className="space-y-2.5" aria-label="Daftar Serial Number yang dilaporkan">
           {rows.map((row, idx) => {
             const rowErr = rowErrors?.get(idx);
             return (
@@ -510,7 +510,7 @@ export function ReportUnitsDraftList({
                         serial2={row.serial2}
                         lockedFirst
                         disabled={disabled}
-                        label={`Serial unit ${idx + 1}`}
+                        label={`Serial Number ${idx + 1}`}
                         onChange={(next) => validateSerialChange(row.key, next)}
                       />
                     ) : null}
@@ -560,7 +560,7 @@ export function ReportUnitsDraftList({
                     onClick={() => setNoteKey(row.key)}
                   >
                     <FileText className="mr-1.5 size-3.5" aria-hidden="true" />
-                    {row.unitNote.trim() !== '' ? 'Ubah catatan unit' : 'Catatan unit'}
+                    {row.unitNote.trim() !== '' ? 'Ubah catatan' : 'Catatan'}
                   </Button>
                   <Button
                     type="button"

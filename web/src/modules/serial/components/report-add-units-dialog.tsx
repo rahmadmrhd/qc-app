@@ -191,7 +191,7 @@ export function ReportAddUnitsDialog({
         const dupNotices: RejectedScanUnit[] = alreadyPresent.map((sn, i) => ({
           key: `dup-${Date.now()}-${i}-${sn}`,
           serial: sn,
-          reason: 'Sudah ada di laporan atau daftar unit',
+          reason: 'Sudah ada di laporan atau daftar Serial Number',
         }));
         setRejectedNotices((prev) => [...dupNotices, ...invalidNotices, ...prev]);
         return 'duplicate';
@@ -201,7 +201,7 @@ export function ReportAddUnitsDialog({
           {
             key: `cap-${Date.now()}`,
             serial: split.serials[0] ?? '',
-            reason: `Kuota penambahan unit (${maxAdd}) sudah penuh`,
+            reason: `Kuota penambahan Serial Number (${maxAdd}) sudah penuh`,
           },
           ...prev,
         ]);
@@ -288,7 +288,7 @@ export function ReportAddUnitsDialog({
         units: toReportUnitInputs(rows),
       });
       setClientId(newUuid());
-      toast.success(`${rows.length} unit ditambahkan ke laporan`);
+      toast.success(`${rows.length} Serial Number ditambahkan ke laporan`);
       onOpenChange(false);
       onDone?.();
     } catch (caught) {
@@ -305,10 +305,10 @@ export function ReportAddUnitsDialog({
       }}
       formId={FORM_ID}
       size="xl"
-      title="Tambah Unit ke Laporan"
-      description={`Semua unit harus berasal dari ${buLabel}. Tersisa kuota ${maxAdd} unit pada laporan ini.`}
+      title="Tambah Serial Number ke Laporan"
+      description={`Semua Serial Number harus berasal dari ${buLabel}. Tersisa kuota ${maxAdd} pada laporan ini.`}
       submitting={addUnits.isPending}
-      submitLabel={`Tambah ${rows.length} unit`}
+      submitLabel={`Tambah ${rows.length} Serial Number`}
       submitDisabled={submitDisabled}
     >
       <form id={FORM_ID} onSubmit={(e) => void handleSubmit(e)} className="space-y-4">

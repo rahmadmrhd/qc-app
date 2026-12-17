@@ -389,3 +389,15 @@ otomatis dan serentak, isi ulang idempoten termasuk kasus tanpa induk setelah "r
 dan filter, token publik lama dan baru, surel batch Rusak, widget dashboard tanpa unit dikeluarkan.
 Web: form tabel (scan, tempel, pair, penandaan baris, mention tertahan), halaman LP (aksi massal, tambah/keluarkan),
 sakelar daftar, pengalihan tautan lama.
+
+## 13. Revisi tampilan pelaporan (2026-12-17, permintaan pemilik produk)
+
+Keputusan pemilik produk 2026-12-17 yang mengubah butir di atas bila bertentangan:
+
+1. Istilah UI: "unit" diganti "Serial Number" di seluruh halaman, dialog, dan toast Laporan Rusak; label "global" dan "umum" dihapus (judul bagian: "Catatan laporan", "Galeri foto"; foto laporan berlabel "Laporan"). Teks "tanpa gambar inline" dibuang.
+2. Detail laporan: aksi alur (Update Servis, Kirim ke servis, Terima di QC, Cek ulang lolos/gagal) tampil di header; aksi pertama yang berlaku jadi tombol utama (solid primary) dan berlaku pada Serial Number terpilih, atau semua Serial Number terbuka bila tidak ada pilihan. "Tambah Serial Number" bergaya sama dengan "Ubah laporan" (outline primary). Aksi massal memakai `BulkBar` kit (desktop: bar sticky di atas daftar; ponsel: bar bawah mode pilih) dan menyembunyikan bar bawah `ViewPage` selama ada pilihan (`hideMobileBar`).
+3. Baris Serial Number: tanpa nomor laporan; kolom Catatan menampilkan isi catatan (Markdown) dan jumlah foto; satu tombol utama (aksi alur pertama) dan menu ⋯ berisi aksi alur lain, Catatan, Foto, Keluarkan. Foto dapat diseret-lepas ke baris (`FileDropZone`, unggah latar lalu `serialReports.updateUnit` berurutan dengan CAS `updatedAt`).
+4. Catatan dari "Tambah catatan" (`serialReports.note`) juga ditambahkan ke catatan laporan (`serial_reports.note`, dipisah baris kosong) dalam batch yang sama dengan kejadian, dan ikut menaikkan `updated_at`.
+5. Ringkasan di daftar Laporan (per laporan): catatan laporan (teks polos) di atas, lalu satu baris `<SN>: <catatan>` per Serial Number aktif yang bercatatan.
+6. Form Lapor Rusak: serial pair mengikuti Catat Serial (pilihan cara scan Berpasangan/Per kolom, kunci `qc.serial.pairmode:report:<email>`; pindaian berikutnya mengisi SN 2 baris pair baru yang belum lengkap).
+7. Linimasa memakai rel vertikal bertitik; grid foto lebih kecil; tombol X ganda pada pratinjau foto dibuang.

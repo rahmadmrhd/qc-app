@@ -1,6 +1,6 @@
 import { MAX_IMAGE_BYTES } from '@shared/files';
 import { SERIAL_REPORT_LIMITS } from '@shared/serials';
-import { ImagePlus, Trash2, X } from 'lucide-react';
+import { ImagePlus, Trash2 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import {
   AttachmentView,
@@ -199,7 +199,7 @@ export function ReportPhotoGallery({
         key: `global:${id}`,
         id,
         scope: 'global',
-        badge: 'Umum LP',
+        badge: 'Laporan',
         removable: canEditGlobal && Boolean(onReportPhotoIdsChange),
       }),
     ),
@@ -225,36 +225,32 @@ export function ReportPhotoGallery({
   );
 
   return (
-    <section aria-label="Galeri foto laporan" className="space-y-3 rounded-lg border bg-card p-4">
+    <section aria-label="Galeri foto laporan" className="space-y-2">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
-          <h3 className="text-sm font-semibold">Galeri Foto</h3>
+          <h3 className="text-sm font-semibold text-muted-foreground">Galeri foto</h3>
           <Badge variant="soft" color="secondary">
             {items.length}
           </Badge>
-          {canEditGlobal ? (
-            <span className="text-xs text-muted-foreground">
-              Umum LP {reportPhotoIds.length}/{maxGlobalPhotos}
-            </span>
-          ) : null}
         </div>
         {canEditGlobal && onReportPhotoIdsChange ? (
           <Button
             type="button"
             size="sm"
-            color="secondary"
+            color="primary"
             variant="outline"
             disabled={room <= 0}
+            title={`Foto laporan ${reportPhotoIds.length}/${maxGlobalPhotos}`}
             onClick={() => setPickerOpen(true)}
           >
             <ImagePlus className="mr-1.5 size-4" aria-hidden="true" />
-            Tambah foto umum
+            Tambah foto
           </Button>
         ) : null}
       </div>
 
       {items.length > 0 ? (
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 md:grid-cols-5">
+        <div className="grid grid-cols-3 gap-2 sm:grid-cols-5 md:grid-cols-6 lg:grid-cols-8">
           {items.map((item) =>
             publicFileUrl ? (
               <PublicThumb
@@ -283,8 +279,7 @@ export function ReportPhotoGallery({
         </div>
       ) : (
         <p className="rounded-md border border-dashed py-6 text-center text-xs text-muted-foreground">
-          Belum ada foto terlampir. Foto dapat dilampirkan secara umum di sini maupun per baris
-          unit.
+          Belum ada foto terlampir.
         </p>
       )}
 
@@ -293,7 +288,7 @@ export function ReportPhotoGallery({
         items={[]}
         pending={own.entries}
         layout="list"
-        label="foto umum laporan"
+        label="foto laporan"
         onRetry={own.retry}
         onCancel={own.remove}
       />
@@ -309,7 +304,7 @@ export function ReportPhotoGallery({
           maxFiles={Math.max(1, room)}
           showLibrary={false}
           hideNames
-          title="Tambah foto umum laporan"
+          title="Tambah foto laporan"
           confirmLabel="Unggah"
           onConfirm={(result) => {
             setRejected([]);
@@ -321,16 +316,8 @@ export function ReportPhotoGallery({
       {preview ? (
         <Dialog open onOpenChange={(o) => !o && setPreview(null)}>
           <DialogContent className="max-w-3xl">
-            <DialogHeader className="flex flex-row items-center justify-between gap-2">
-              <DialogTitle className="truncate text-sm">{preview.badge}</DialogTitle>
-              <button
-                type="button"
-                onClick={() => setPreview(null)}
-                aria-label="Tutup pratinjau"
-                className="rounded p-1 hover:bg-muted"
-              >
-                <X className="size-4" aria-hidden="true" />
-              </button>
+            <DialogHeader>
+              <DialogTitle className="truncate pr-8 text-sm">{preview.badge}</DialogTitle>
             </DialogHeader>
             <div className="flex justify-center">
               <LightboxImage

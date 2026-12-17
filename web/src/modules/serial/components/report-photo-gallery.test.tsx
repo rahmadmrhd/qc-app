@@ -39,10 +39,10 @@ test('galeri foto menampilkan foto global dan foto per unit berlabel Tipe · Ser
     </QueryClientProvider>,
   );
 
-  expect(screen.getByText('Umum LP')).toBeInTheDocument();
+  expect(screen.getByText('Laporan')).toBeInTheDocument();
   expect(screen.getByText('Cisco C9200 · SN-1')).toBeInTheDocument();
 
-  await userEvent.click(screen.getByRole('button', { name: 'Hapus foto Umum LP' }));
+  await userEvent.click(screen.getByRole('button', { name: 'Hapus foto Laporan' }));
   expect(onGlobalChange).toHaveBeenCalledWith([]);
 
   await userEvent.click(screen.getByRole('button', { name: 'Hapus foto Cisco C9200 · SN-1' }));

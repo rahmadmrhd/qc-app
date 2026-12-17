@@ -225,15 +225,15 @@ test('memilih unit memunculkan bar aksi bawah: QC Kirim & Update Servis membuka 
   await userEvent.click(screen.getByRole('checkbox', { name: 'Pilih ABC123' }));
   await userEvent.click(screen.getByRole('checkbox', { name: 'Pilih DEF456' }));
 
-  const bar = screen.getByRole('region', { name: 'Aksi unit terpilih' });
-  expect(within(bar).getByText('2 unit dipilih')).toBeInTheDocument();
+  const bar = screen.getByRole('region', { name: 'Aksi massal' });
+  expect(within(bar).getByText('2 dipilih')).toBeInTheDocument();
   expect(within(bar).getByRole('button', { name: 'Kirim ke servis (1)' })).toBeInTheDocument();
   expect(within(bar).getByRole('button', { name: 'Update Servis (1)' })).toBeInTheDocument();
   expect(within(bar).getByRole('button', { name: 'Keluarkan (1)' })).toBeInTheDocument();
 
   await userEvent.click(within(bar).getByRole('button', { name: 'Update Servis (1)' }));
   expect(
-    await screen.findByRole('heading', { name: 'Update Servis (1 unit)' }),
+    await screen.findByRole('heading', { name: 'Update Servis (1 Serial Number)' }),
   ).toBeInTheDocument();
 });
 
@@ -277,14 +277,16 @@ test('menu aksi cepat per baris (Aksi cepat DEF456 -> Update Servis), expectedUp
   await screen.findByRole('heading', { name: 'LP/SBY/2611-0001' });
 
   // 1. Aksi cepat per baris membuka dialog Update Servis 1 unit.
-  await userEvent.click(screen.getByRole('button', { name: 'Aksi cepat DEF456' }));
-  await userEvent.click(await screen.findByRole('menuitem', { name: 'Update Servis' }));
-  const svcHeading = await screen.findByRole('heading', { name: 'Update Servis (1 unit)' });
+  await userEvent.click(screen.getByRole('button', { name: 'Update Servis DEF456' }));
+  const svcHeading = await screen.findByRole('heading', {
+    name: 'Update Servis (1 Serial Number)',
+  });
   expect(svcHeading).toBeInTheDocument();
   await userEvent.click(screen.getByRole('button', { name: 'Batal' }));
 
   // 2. UnitNoteDialog mengirim expectedUpdatedAt dan tetap terbuka jika penyimpanan gagal.
-  await userEvent.click(screen.getByRole('button', { name: 'Catatan ABC123' }));
+  await userEvent.click(screen.getByRole('button', { name: 'Aksi lainnya ABC123' }));
+  await userEvent.click(await screen.findByRole('menuitem', { name: 'Ubah catatan' }));
   const noteEditor = await screen.findByRole('textbox');
   await userEvent.clear(noteEditor);
   await userEvent.type(noteEditor, 'Catatan baru gagal');
@@ -298,16 +300,18 @@ test('menu aksi cepat per baris (Aksi cepat DEF456 -> Update Servis), expectedUp
     expectedUpdatedAt: REPORT.updatedAt,
     unitNote: 'Catatan baru gagal',
   });
-  expect(screen.getByRole('heading', { name: 'Catatan unit · ABC123' })).toBeInTheDocument();
+  expect(screen.getByRole('heading', { name: 'Catatan · ABC123' })).toBeInTheDocument();
   expect(noteEditor).toHaveValue('Catatan baru gagal');
   await userEvent.click(screen.getByRole('button', { name: 'Batal' }));
 
   // 3. Unit dikeluarkan (OLD999) tidak diblokir sebagai duplikat aktif saat dipindai di Tambah unit.
-  await userEvent.click(screen.getAllByRole('button', { name: 'Tambah unit' })[0] as HTMLElement);
+  await userEvent.click(
+    screen.getAllByRole('button', { name: 'Tambah Serial Number' })[0] as HTMLElement,
+  );
   const scanInput = await screen.findByLabelText('Scan atau ketik Serial Number');
   await userEvent.type(scanInput, 'OLD999{Enter}');
   await waitFor(() =>
     expect(apiMock.mock.calls.some((c) => c[0] === 'serials.lookupMany')).toBe(true),
   );
-  expect(screen.queryByText(/Sudah ada di laporan atau daftar unit/)).toBeNull();
+  expect(screen.queryByText(/Sudah ada di laporan atau daftar Serial Number/)).toBeNull();
 });

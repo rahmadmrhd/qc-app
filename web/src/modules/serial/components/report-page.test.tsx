@@ -189,7 +189,9 @@ test('header hanya berisi Business Unit dan Tanggal (tanpa Lokasi); BU terkunci 
 
   await userEvent.type(screen.getByLabelText('Serial Number'), 'abc123{Enter}');
   expect(await screen.findByText('ABC123')).toBeInTheDocument();
-  expect(screen.getByText('BU terkunci setelah unit ditambahkan ke daftar.')).toBeInTheDocument();
+  expect(
+    screen.getByText('BU terkunci setelah Serial Number ditambahkan ke daftar.'),
+  ).toBeInTheDocument();
 });
 
 test('campuran unit terdaftar + unit baru (pilih Item & Lokasi per baris) + catatan @mention lalu create', async () => {
@@ -208,7 +210,9 @@ test('campuran unit terdaftar + unit baru (pilih Item & Lokasi per baris) + cata
   const editor = screen.getByRole('textbox', { name: 'Catatan laporan' });
   expect(editor).toHaveAttribute('data-max-images', '0');
   await userEvent.type(editor, 'Cek @ABC123 dan @HANTU');
-  expect(screen.getByText('Sebutan serial tidak ada di daftar unit: @HANTU')).toBeInTheDocument();
+  expect(
+    screen.getByText('Sebutan serial tidak ada di daftar Serial Number: @HANTU'),
+  ).toBeInTheDocument();
   const submitBtn = screen.getByRole('button', { name: 'Lapor rusak' });
   expect(submitBtn).toBeDisabled();
 

@@ -205,7 +205,7 @@ export function ReportServiceBatchDialog({
         })),
       });
       setClientId(newUuid());
-      toast.success(`Update servis tersimpan untuk ${rows.length} unit`);
+      toast.success(`Update servis tersimpan untuk ${rows.length} Serial Number`);
       onOpenChange(false);
       onDone?.();
     } catch (caught) {
@@ -232,8 +232,8 @@ export function ReportServiceBatchDialog({
         }}
         formId={FORM_ID}
         size="xl"
-        title={`Update Servis (${rows.length} unit)`}
-        description="Pilih tahap penanganan tiap unit. Perubahan disimpan atomik untuk seluruh daftar."
+        title={`Update Servis (${rows.length} Serial Number)`}
+        description="Pilih tahap penanganan tiap Serial Number. Perubahan disimpan atomik untuk seluruh daftar."
         submitting={serviceBatch.isPending}
         submitLabel={brokenRows.length > 0 ? 'Simpan & nyatakan rusak' : 'Simpan update servis'}
         submitDisabled={submitDisabled}
@@ -291,7 +291,7 @@ export function ReportServiceBatchDialog({
               <Table>
                 <TableHeader>
                   <TableRow>
-                    <TableHead>Unit</TableHead>
+                    <TableHead>Serial Number</TableHead>
                     <TableHead>Status saat ini</TableHead>
                     <TableHead className="min-w-52">Tahap</TableHead>
                     <TableHead className="text-right">Catatan & Foto</TableHead>
@@ -371,7 +371,7 @@ export function ReportServiceBatchDialog({
               </Table>
             </div>
           ) : (
-            <ul className="space-y-2.5" aria-label="Daftar unit update servis">
+            <ul className="space-y-2.5" aria-label="Daftar Serial Number update servis">
               {rows.map((row) => (
                 <li key={row.unit.serialId} className="space-y-2.5 rounded-lg border p-3">
                   <div className="flex items-start justify-between gap-2">
@@ -450,7 +450,7 @@ export function ReportServiceBatchDialog({
                 <p>
                   Satu email pemberitahuan akan dikirim berisi unit Rusak dan tautan laporan.
                   {missingBrokenNote
-                    ? ' Setiap unit Rusak wajib memiliki catatan baris atau catatan bersama di bawah.'
+                    ? ' Setiap Serial Number Rusak wajib memiliki catatan baris atau catatan bersama di bawah.'
                     : ''}
                 </p>
               </div>
@@ -526,7 +526,7 @@ export function ReportServiceBatchDialog({
       <AlertDialog open={confirmBroken} onOpenChange={setConfirmBroken}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Nyatakan {brokenRows.length} unit rusak?</AlertDialogTitle>
+            <AlertDialogTitle>Nyatakan {brokenRows.length} Serial Number rusak?</AlertDialogTitle>
             <AlertDialogDescription>
               Unit yang dipilih Rusak bersifat final dan tidak bisa dibuka lagi. Satu email
               pemberitahuan akan dikirim ke penerima peringatan beserta tautan baca-saja ke laporan

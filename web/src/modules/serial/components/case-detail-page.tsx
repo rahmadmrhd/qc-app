@@ -1,23 +1,30 @@
 import { formatBuLabel } from '@shared/business-units';
 import type { SerialReportDetailDto, SerialReportUnitDto } from '@shared/contract';
+import { MAX_IMAGE_BYTES } from '@shared/files';
 import { SERVICE_STATUSES } from '@shared/serial-flow';
-import { normalizeSerial, SERIAL_STATUSES, type SerialStatus } from '@shared/serials';
+import {
+  normalizeSerial,
+  SERIAL_REPORT_LIMITS,
+  SERIAL_STATUSES,
+  type SerialStatus,
+} from '@shared/serials';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
-import {
-  Camera,
-  FileText,
-  MoreHorizontal,
-  Pencil,
-  Plus,
-  StickyNote,
-  Wrench,
-  X,
-} from 'lucide-react';
+import { MoreHorizontal, Pencil, Plus, StickyNote } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
+import { BulkBar } from '@/components/data-table';
+import { FileDropZone } from '@/components/file-dialog';
+import { intakeFiles } from '@/components/file-dialog/intake';
+import { useBackgroundUploads } from '@/components/file-dialog/use-background-uploads';
 import { PageContent } from '@/components/page/page-container';
-import { DetailList, ViewMeta, ViewPage, ViewSection } from '@/components/page/view-page';
+import {
+  DetailList,
+  type ViewAction,
+  ViewMeta,
+  ViewPage,
+  ViewSection,
+} from '@/components/page/view-page';
 import { Select } from '@/components/select';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -40,6 +47,7 @@ import { useIsDesktop } from '@/hooks/use-is-desktop';
 import { ApiError } from '@/lib/api/api-error';
 import { describeError } from '@/lib/api/describe-error';
 import { cn } from '@/lib/utils';
+import { createImageFileSource } from '@/modules/files/file-source';
 import { MarkdownView } from '@/modules/markdown/markdown-view';
 import {
   CUSTODY_LABEL,
@@ -78,6 +86,54 @@ export interface CaseDetailPageProps {
 }
 
 const SERVICE_STATUS_SET = new Set<string>(SERVICE_STATUSES);
+const unitPhotoDropSource = createImageFileSource({ key: 'serial-unit-photos' });
+
+type FlowKind = 'service' | 'send' | 'receive' | 'recheck_pass' | 'recheck_fail';
+
+interface FlowEligible {
+  send: SerialReportUnitDto[];
+  receive: SerialReportUnitDto[];
+  recheck: SerialReportUnitDto[];
+  remove: SerialReportUnitDto[];
+  service: SerialReportUnitDto[];
+}
+
+/** Unit yang memenuhi syarat tiap aksi alur/keluarkan, dari himpunan `units` menurut hak pengguna di laporan. */
+function flowEligible(
+  report: SerialReportDetailDto | undefined,
+  units: readonly SerialReportUnitDto[],
+): FlowEligible {
+  const qc = report?.canQcAct === true;
+  return {
+    send: qc ? units.filter((u) => u.status === 'reported' && u.custody === 'qc') : [],
+    receive: qc ? units.filter((u) => u.status === 'recheck' && u.custody === 'transit') : [],
+    recheck: qc ? units.filter((u) => u.status === 'recheck' && u.custody === 'qc') : [],
+    remove: report?.canManageUnits ? units.filter((u) => u.canRemove) : [],
+    service: report?.canServiceAct ? units.filter((u) => SERVICE_STATUS_SET.has(u.status)) : [],
+  };
+}
+
+const FLOW_LABEL: Record<FlowKind, string> = {
+  service: 'Update Servis',
+  send: 'Kirim ke servis',
+  receive: 'Terima di QC',
+  recheck_pass: 'Cek ulang lolos',
+  recheck_fail: 'Cek ulang gagal',
+};
+const FLOW_ORDER: readonly FlowKind[] = [
+  'service',
+  'send',
+  'receive',
+  'recheck_pass',
+  'recheck_fail',
+];
+
+function flowUnits(eligible: FlowEligible, kind: FlowKind): SerialReportUnitDto[] {
+  if (kind === 'service') return eligible.service;
+  if (kind === 'send') return eligible.send;
+  if (kind === 'receive') return eligible.receive;
+  return eligible.recheck;
+}
 
 function UnitRowLocation({ unit }: { unit: SerialReportUnitDto }) {
   if (unit.custody === 'transit') {
@@ -94,6 +150,34 @@ function UnitRowLocation({ unit }: { unit: SerialReportUnitDto }) {
     <div className="space-y-0.5 text-xs">
       <div>{unit.locationName || '—'}</div>
       <div className="text-muted-foreground">{CUSTODY_LABEL[unit.custody]}</div>
+    </div>
+  );
+}
+
+function UnitServiceSummary({ unit }: { unit: SerialReportUnitDto }) {
+  const last = unit.lastServiceSummary;
+  if (!last || unit.removedAt !== null) return null;
+  return (
+    <p className="text-xs text-muted-foreground">
+      Servis ({formatDay(last.occurredOn)}):{' '}
+      {SERVICE_STAGE_LABEL[last.stage as keyof typeof SERVICE_STAGE_LABEL] ?? last.stage}
+      {last.messageSummary ? ` — ${last.messageSummary}` : ''}
+      {last.photoCount > 0 ? ` · ${last.photoCount} foto` : ''}
+    </p>
+  );
+}
+
+/** Isi catatan Serial Number (Markdown) dan jumlah fotonya; foto dapat dijatuhkan ke baris ini. */
+function UnitNoteCell({ unit }: { unit: SerialReportUnitDto }) {
+  const hasNote = unit.unitNote.trim() !== '';
+  const photos = unit.unitPhotoIds.length;
+  if (!hasNote && photos === 0) {
+    return <span className="text-xs text-muted-foreground">—</span>;
+  }
+  return (
+    <div className="space-y-1">
+      {hasNote ? <MarkdownView source={unit.unitNote} className="text-xs" /> : null}
+      {photos > 0 ? <p className="text-xs text-muted-foreground">{photos} foto</p> : null}
     </div>
   );
 }
@@ -251,36 +335,84 @@ export function CaseDetailPage({
     [activeUnits, selectedIds],
   );
 
-  const eligibleSend = useMemo(
-    () =>
-      report?.canQcAct
-        ? selectedUnits.filter((u) => u.status === 'reported' && u.custody === 'qc')
-        : [],
-    [report?.canQcAct, selectedUnits],
+  const bulkEligible = useMemo(() => flowEligible(report, selectedUnits), [report, selectedUnits]);
+  const eligibleSend = bulkEligible.send;
+  const eligibleReceive = bulkEligible.receive;
+  const eligibleRecheck = bulkEligible.recheck;
+  const eligibleRemove = bulkEligible.remove;
+  const eligibleService = bulkEligible.service;
+
+  // Aksi alur di header: berlaku pada unit terpilih bila ada pilihan, kalau tidak pada semua Serial Number terbuka.
+  const openUnits = useMemo(() => activeUnits.filter((u) => u.closedOn === null), [activeUnits]);
+  const scopeEligible = useMemo(
+    () => flowEligible(report, selectedUnits.length > 0 ? selectedUnits : openUnits),
+    [report, selectedUnits, openUnits],
   );
-  const eligibleReceive = useMemo(
-    () =>
-      report?.canQcAct
-        ? selectedUnits.filter((u) => u.status === 'recheck' && u.custody === 'transit')
-        : [],
-    [report?.canQcAct, selectedUnits],
-  );
-  const eligibleRecheck = useMemo(
-    () =>
-      report?.canQcAct
-        ? selectedUnits.filter((u) => u.status === 'recheck' && u.custody === 'qc')
-        : [],
-    [report?.canQcAct, selectedUnits],
-  );
-  const eligibleRemove = useMemo(
-    () => (report?.canManageUnits ? selectedUnits.filter((u) => u.canRemove) : []),
-    [report?.canManageUnits, selectedUnits],
-  );
-  const eligibleService = useMemo(
-    () =>
-      report?.canServiceAct ? selectedUnits.filter((u) => SERVICE_STATUS_SET.has(u.status)) : [],
-    [report?.canServiceAct, selectedUnits],
-  );
+
+  // Seret-lepas foto ke baris Serial Number: unggah di latar lalu lampirkan ke baris itu (berurutan, CAS per langkah).
+  const latestReportRef = useRef<SerialReportDetailDto | undefined>(undefined);
+  latestReportRef.current = report;
+  const dropQueueRef = useRef<Promise<void>>(Promise.resolve());
+  const dropUploads = useBackgroundUploads({
+    source: unitPhotoDropSource,
+    concurrency: 2,
+    onUploaded: (owner, item) => {
+      dropQueueRef.current = dropQueueRef.current.then(async () => {
+        const current = latestReportRef.current;
+        const unit = current?.units.find((u) => u.caseId === owner);
+        if (!current || !unit) return;
+        if (
+          unit.unitPhotoIds.includes(item.id) ||
+          unit.unitPhotoIds.length >= SERIAL_REPORT_LIMITS.unitPhotosMax
+        ) {
+          return;
+        }
+        try {
+          const saved = await updateUnit.mutateAsync({
+            id: current.id,
+            caseId: unit.caseId,
+            expectedUpdatedAt: current.updatedAt,
+            unitNote: unit.unitNote,
+            unitPhotoIds: [...unit.unitPhotoIds, item.id],
+          });
+          latestReportRef.current = saved;
+          toast.success(`Foto ${serialLabel(unit)} ditambahkan`);
+        } catch (caught) {
+          toast.error(describeError(caught));
+        }
+      });
+      return true;
+    },
+  });
+
+  function dropTargetUnit(target: Element): SerialReportUnitDto | null {
+    const id = target.closest('[data-unit-case]')?.getAttribute('data-unit-case');
+    const unit = id ? report?.units.find((u) => u.caseId === id) : undefined;
+    if (!unit || unit.removedAt !== null || !report?.isOpen || !report.canEditReport) return null;
+    return unit;
+  }
+
+  function handleUnitDrop(files: readonly File[], target: Element) {
+    const unit = dropTargetUnit(target);
+    if (!unit) {
+      toast.error('Jatuhkan foto tepat di baris Serial Number yang masih aktif.');
+      return;
+    }
+    const pending = dropUploads
+      .forOwner(unit.caseId)
+      .entries.filter((e) => e.phase !== 'failed').length;
+    const room = SERIAL_REPORT_LIMITS.unitPhotosMax - unit.unitPhotoIds.length - pending;
+    const { queued, rejected } = intakeFiles(files, {
+      accept: ['image'],
+      maxBytes: MAX_IMAGE_BYTES,
+      room,
+      max: SERIAL_REPORT_LIMITS.unitPhotosMax,
+    });
+    if (rejected.length > 0) {
+      toast.error(rejected.map((r) => `${r.name}: ${r.reason}`).join('\n'));
+    }
+    dropUploads.forOwner(unit.caseId).add(queued);
+  }
 
   if (detail.isPending) {
     return (
@@ -319,7 +451,14 @@ export function CaseDetailPage({
       : []),
   ];
 
-  const actionItems = [
+  function runFlow(kind: FlowKind, units: SerialReportUnitDto[]) {
+    setQuickUnits(units);
+    if (kind === 'service') setServiceBatchOpen(true);
+    else setQcAction(kind);
+  }
+
+  const flowKinds = FLOW_ORDER.filter((kind) => flowUnits(scopeEligible, kind).length > 0);
+  const actionItems: ViewAction[] = [
     ...(report.isOpen && report.canEditReport
       ? [
           {
@@ -329,22 +468,42 @@ export function CaseDetailPage({
             primary: true,
             onSelect: () => setEditOpen(true),
           },
-          {
-            id: 'add-note',
-            action: 'edit' as const,
-            label: 'Tambah catatan',
-            onSelect: () => setNoteOpen(true),
-          },
         ]
       : []),
+    ...flowKinds.map((kind, index): ViewAction => {
+      const units = flowUnits(scopeEligible, kind);
+      return {
+        id: `flow-${kind}`,
+        action: 'edit',
+        label: `${FLOW_LABEL[kind]} (${units.length})`,
+        shortLabel: FLOW_LABEL[kind],
+        // Aksi alur pertama jadi tombol utama (solid primary); sisanya di menu "Aksi lainnya".
+        ...(index === 0
+          ? { primary: true, color: 'primary' as const, variant: 'solid' as const }
+          : {}),
+        onSelect: () => runFlow(kind, units),
+      };
+    }),
     ...(report.isOpen && report.canManageUnits
       ? [
           {
             id: 'add-units',
             action: 'create' as const,
-            label: 'Tambah unit',
+            label: 'Tambah Serial Number',
             primary: true,
+            color: 'primary' as const,
+            variant: 'outline' as const,
             onSelect: () => setAddUnitsOpen(true),
+          },
+        ]
+      : []),
+    ...(report.isOpen && report.canEditReport
+      ? [
+          {
+            id: 'add-note',
+            action: 'edit' as const,
+            label: 'Tambah catatan',
+            onSelect: () => setNoteOpen(true),
           },
         ]
       : []),
@@ -395,95 +554,94 @@ export function CaseDetailPage({
     }
   }
 
-  function renderUnitQuickMenu(unit: SerialReportUnitDto) {
-    if (!report?.isOpen || unit.removedAt !== null || unit.closedOn !== null) {
-      return null;
+  /** Aksi per baris: aksi alur pertama jadi tombol utama, sisanya (alur lain, catatan, foto, keluarkan) di menu ⋯. */
+  function renderUnitActions(unit: SerialReportUnitDto) {
+    if (!report?.isOpen || unit.removedAt !== null) return null;
+    interface UnitAction {
+      id: string;
+      label: string;
+      destructive?: boolean;
+      run: () => void;
     }
-    const canSend = report.canQcAct && unit.status === 'reported' && unit.custody === 'qc';
-    const canReceive = report.canQcAct && unit.status === 'recheck' && unit.custody === 'transit';
-    const canRecheck = report.canQcAct && unit.status === 'recheck' && unit.custody === 'qc';
-    const canService = report.canServiceAct && SERVICE_STATUS_SET.has(unit.status);
-    const canRemove = report.canManageUnits && unit.canRemove;
-    if (!canSend && !canReceive && !canRecheck && !canService && !canRemove) return null;
-
+    const flow: UnitAction[] = [];
+    if (unit.closedOn === null) {
+      const eligible = flowEligible(report, [unit]);
+      for (const kind of FLOW_ORDER) {
+        if (flowUnits(eligible, kind).length > 0) {
+          flow.push({ id: kind, label: FLOW_LABEL[kind], run: () => runFlow(kind, [unit]) });
+        }
+      }
+    }
+    const rest: UnitAction[] = [];
+    if (report.canEditReport) {
+      rest.push(
+        {
+          id: 'note',
+          label: unit.unitNote.trim() !== '' ? 'Ubah catatan' : 'Catatan',
+          run: () => setNoteUnit(unit),
+        },
+        {
+          id: 'photo',
+          label: unit.unitPhotoIds.length > 0 ? `Foto (${unit.unitPhotoIds.length})` : 'Foto',
+          run: () => setPhotoUnit(unit),
+        },
+      );
+    }
+    if (unit.closedOn === null && report.canManageUnits && unit.canRemove) {
+      rest.push({
+        id: 'remove',
+        label: 'Keluarkan dari laporan',
+        destructive: true,
+        run: () => {
+          setQuickUnits([unit]);
+          setRemoveUnitsOpen(true);
+        },
+      });
+    }
+    const main = flow[0];
+    const menu = [...flow.slice(1), ...rest];
+    if (!main && menu.length === 0) return null;
     return (
-      <DropdownMenu>
-        <DropdownMenuTrigger asChild>
+      <div className="flex items-center justify-end gap-1.5">
+        {main ? (
           <Button
             type="button"
-            size="icon"
-            variant="ghost"
-            color="secondary"
-            className="size-8"
-            aria-label={`Aksi cepat ${serialLabel(unit)}`}
+            size="sm"
+            color="primary"
+            aria-label={`${main.label} ${serialLabel(unit)}`}
+            onClick={main.run}
           >
-            <MoreHorizontal className="size-4" aria-hidden="true" />
+            {main.label}
           </Button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="end">
-          {canSend ? (
-            <DropdownMenuItem
-              onSelect={() => {
-                setQuickUnits([unit]);
-                setQcAction('send');
-              }}
-            >
-              Kirim ke servis
-            </DropdownMenuItem>
-          ) : null}
-          {canService ? (
-            <DropdownMenuItem
-              onSelect={() => {
-                setQuickUnits([unit]);
-                setServiceBatchOpen(true);
-              }}
-            >
-              Update Servis
-            </DropdownMenuItem>
-          ) : null}
-          {canReceive ? (
-            <DropdownMenuItem
-              onSelect={() => {
-                setQuickUnits([unit]);
-                setQcAction('receive');
-              }}
-            >
-              Terima di QC
-            </DropdownMenuItem>
-          ) : null}
-          {canRecheck ? (
-            <>
-              <DropdownMenuItem
-                onSelect={() => {
-                  setQuickUnits([unit]);
-                  setQcAction('recheck_pass');
-                }}
+        ) : null}
+        {menu.length > 0 ? (
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button
+                type="button"
+                size="icon"
+                variant="outline"
+                color="secondary"
+                className="size-8"
+                aria-label={`Aksi lainnya ${serialLabel(unit)}`}
               >
-                Cek ulang lolos
-              </DropdownMenuItem>
-              <DropdownMenuItem
-                onSelect={() => {
-                  setQuickUnits([unit]);
-                  setQcAction('recheck_fail');
-                }}
-              >
-                Cek ulang gagal
-              </DropdownMenuItem>
-            </>
-          ) : null}
-          {canRemove ? (
-            <DropdownMenuItem
-              className="text-destructive-text"
-              onSelect={() => {
-                setQuickUnits([unit]);
-                setRemoveUnitsOpen(true);
-              }}
-            >
-              Keluarkan dari laporan
-            </DropdownMenuItem>
-          ) : null}
-        </DropdownMenuContent>
-      </DropdownMenu>
+                <MoreHorizontal className="size-4" aria-hidden="true" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              {menu.map((entry) => (
+                <DropdownMenuItem
+                  key={entry.id}
+                  variant={entry.destructive ? 'destructive' : 'default'}
+                  onSelect={entry.run}
+                >
+                  {entry.label}
+                </DropdownMenuItem>
+              ))}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        ) : null}
+      </div>
     );
   }
 
@@ -496,7 +654,7 @@ export function CaseDetailPage({
   const nonRemovedCount = Math.max(0, report.totalUnitCount - report.removedUnitCount);
 
   return (
-    <div className={cn(selectedUnits.length > 0 && report.isOpen && 'pb-24')}>
+    <>
       <ViewPage
         title={<span className="font-mono">{report.number}</span>}
         badge={
@@ -504,8 +662,8 @@ export function CaseDetailPage({
             <Badge variant="soft" color="warning">
               Laporan aktif ·{' '}
               {report.activeUnitCount === nonRemovedCount
-                ? `${nonRemovedCount} unit`
-                : `${report.activeUnitCount}/${nonRemovedCount} unit aktif`}
+                ? `${nonRemovedCount} Serial Number`
+                : `${report.activeUnitCount}/${nonRemovedCount} Serial Number aktif`}
             </Badge>
           ) : (
             <Badge
@@ -522,6 +680,7 @@ export function CaseDetailPage({
         }
         actionsTour="serial-actions"
         actionItems={actionItems}
+        hideMobileBar={selectedUnits.length > 0 && report.isOpen}
         aside={<ViewMeta createdBy={report.reporter} />}
       >
         <ViewSection title="Ringkasan">
@@ -552,7 +711,7 @@ export function CaseDetailPage({
                 },
               ]}
             />
-            <section className="flex flex-wrap gap-1.5" aria-label="Ringkasan status unit">
+            <section className="flex flex-wrap gap-1.5" aria-label="Ringkasan status Serial Number">
               {Object.entries(report.statusCounts).map(([st, count]) =>
                 count && count > 0 ? (
                   <Badge
@@ -574,20 +733,20 @@ export function CaseDetailPage({
           </div>
         </ViewSection>
 
-        <ViewSection title="Catatan laporan">
-          <div className="space-y-2 rounded-lg border bg-card p-4">
-            <MarkdownView source={report.note} className="text-sm" mentions={mentionsConfig} />
-            {report.isOpen && report.canEditReport ? (
-              <div className="flex flex-wrap gap-2 pt-2">
+        <ViewSection
+          title="Catatan laporan"
+          actions={
+            report.isOpen && report.canEditReport ? (
+              <>
                 <Button
                   type="button"
                   size="sm"
-                  color="secondary"
+                  color="primary"
                   variant="outline"
                   onClick={() => setEditOpen(true)}
                 >
                   <Pencil className="mr-1.5 size-3.5" aria-hidden="true" />
-                  Ubah catatan & foto global
+                  Ubah catatan
                 </Button>
                 <Button
                   type="button"
@@ -599,108 +758,196 @@ export function CaseDetailPage({
                   <StickyNote className="mr-1.5 size-3.5" aria-hidden="true" />
                   Tambah catatan
                 </Button>
-              </div>
-            ) : null}
+              </>
+            ) : undefined
+          }
+        >
+          <div className="rounded-lg border bg-card p-4">
+            <MarkdownView source={report.note} className="text-sm" mentions={mentionsConfig} />
           </div>
         </ViewSection>
 
-        <ViewSection title="Galeri foto">
-          <ReportPhotoGallery
-            reportPhotoIds={report.photoIds}
-            unitPhotos={activeUnits.map((u) => ({
-              key: u.caseId,
-              serial: serialLabel(u),
-              itemLabel: u.itemLabel,
-              photoIds: u.unitPhotoIds,
-              editable: report.isOpen && report.canEditReport,
-            }))}
-            canEditGlobal={report.isOpen && report.canEditReport}
-            onReportPhotoIdsChange={(next) => void saveGlobalPhotos(next, report)}
-            onRemoveUnitPhoto={(unitKey, pid) => void removeUnitPhotoInline(unitKey, pid, report)}
-          />
-        </ViewSection>
+        <ReportPhotoGallery
+          reportPhotoIds={report.photoIds}
+          unitPhotos={activeUnits.map((u) => ({
+            key: u.caseId,
+            serial: serialLabel(u),
+            itemLabel: u.itemLabel,
+            photoIds: u.unitPhotoIds,
+            editable: report.isOpen && report.canEditReport,
+          }))}
+          canEditGlobal={report.isOpen && report.canEditReport}
+          onReportPhotoIdsChange={(next) => void saveGlobalPhotos(next, report)}
+          onRemoveUnitPhoto={(unitKey, pid) => void removeUnitPhotoInline(unitKey, pid, report)}
+        />
 
         <ViewSection
-          title={`Daftar unit (${nonRemovedCount} unit${
+          title={`Daftar Serial Number (${nonRemovedCount}${
             report.removedUnitCount > 0 ? `, ${report.removedUnitCount} dikeluarkan` : ''
           })`}
+          actions={
+            report.isOpen && report.canManageUnits ? (
+              <Button
+                type="button"
+                size="sm"
+                color="primary"
+                variant="outline"
+                onClick={() => setAddUnitsOpen(true)}
+              >
+                <Plus className="mr-1.5 size-3.5" aria-hidden="true" />
+                Tambah Serial Number
+              </Button>
+            ) : undefined
+          }
         >
           <div className="space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="w-56">
-                <Select
-                  id="report-unit-status-filter"
-                  label="Filter status unit"
-                  hideLabel
-                  value={statusFilter}
-                  options={filterOptions}
-                  onValueChange={setStatusFilter}
-                />
-              </div>
-              <div className="flex flex-wrap items-center gap-2">
-                {report.isOpen && report.canManageUnits ? (
+            <div className="w-56">
+              <Select
+                id="report-unit-status-filter"
+                label="Filter status Serial Number"
+                hideLabel
+                value={statusFilter}
+                options={filterOptions}
+                onValueChange={setStatusFilter}
+              />
+            </div>
+
+            {report.isOpen ? (
+              <BulkBar count={selectedUnits.length} onClear={() => setSelectedIds(new Set())}>
+                {eligibleSend.length > 0 ? (
                   <Button
                     type="button"
                     size="sm"
-                    color="secondary"
-                    variant="outline"
-                    onClick={() => setAddUnitsOpen(true)}
+                    color="primary"
+                    onClick={() => setQcAction('send')}
                   >
-                    <Plus className="mr-1.5 size-3.5" aria-hidden="true" />
-                    Tambah unit
+                    Kirim ke servis ({eligibleSend.length})
                   </Button>
                 ) : null}
-              </div>
-            </div>
+                {eligibleService.length > 0 ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    color="primary"
+                    onClick={() => setServiceBatchOpen(true)}
+                  >
+                    Update Servis ({eligibleService.length})
+                  </Button>
+                ) : null}
+                {eligibleReceive.length > 0 ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    color="primary"
+                    onClick={() => setQcAction('receive')}
+                  >
+                    Terima ({eligibleReceive.length})
+                  </Button>
+                ) : null}
+                {eligibleRecheck.length > 0 ? (
+                  <>
+                    <Button
+                      type="button"
+                      size="sm"
+                      color="success"
+                      onClick={() => setQcAction('recheck_pass')}
+                    >
+                      Cek ulang lolos ({eligibleRecheck.length})
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      color="destructive"
+                      variant="outline"
+                      onClick={() => setQcAction('recheck_fail')}
+                    >
+                      Cek ulang gagal ({eligibleRecheck.length})
+                    </Button>
+                  </>
+                ) : null}
+                {eligibleRemove.length > 0 ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="soft"
+                    color="destructive"
+                    onClick={() => setRemoveUnitsOpen(true)}
+                  >
+                    Keluarkan ({eligibleRemove.length})
+                  </Button>
+                ) : null}
+                {!hasBulkActions ? (
+                  <span className="text-xs text-muted-foreground">
+                    Tidak ada aksi massal yang cocok.
+                  </span>
+                ) : null}
+              </BulkBar>
+            ) : null}
 
-            {desktop ? (
-              <div className="overflow-x-auto rounded-lg border">
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      {report.isOpen ? (
-                        <TableHead className="w-10">
-                          <Checkbox
-                            aria-label="Pilih semua unit yang tampil"
-                            checked={allVisibleSelected}
-                            disabled={selectableVisible.length === 0}
-                            onCheckedChange={(on) => toggleAllVisible(on === true)}
-                          />
-                        </TableHead>
-                      ) : null}
-                      <TableHead>Unit</TableHead>
-                      <TableHead>Item</TableHead>
-                      <TableHead>Lokasi & Posisi</TableHead>
-                      <TableHead>Status & Servis</TableHead>
-                      <TableHead className="text-right">Catatan & Foto</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {visibleUnits.map((u) => {
-                      const removed = u.removedAt !== null;
-                      const isHighlighted = highlightedId === u.serialId;
-                      return (
-                        <TableRow
-                          key={u.caseId}
-                          id={`report-unit-${u.serialId}`}
-                          className={cn(
-                            removed && 'opacity-55',
-                            isHighlighted && 'bg-primary/5 ring-2 ring-inset ring-primary',
-                          )}
-                        >
-                          {report.isOpen ? (
+            <FileDropZone
+              disabled={!(report.isOpen && report.canEditReport)}
+              onEntries={(dropped, target) =>
+                handleUnitDrop(
+                  dropped.files.map((picked) => picked.file),
+                  target,
+                )
+              }
+              labelFor={(target) => {
+                const unit = dropTargetUnit(target);
+                return unit
+                  ? `Lepaskan foto ke ${serialLabel(unit)}`
+                  : 'Lepaskan tepat di baris Serial Number';
+              }}
+            >
+              {desktop ? (
+                <div className="overflow-x-auto rounded-lg border">
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        {report.isOpen ? (
+                          <TableHead className="w-10">
+                            <Checkbox
+                              aria-label="Pilih semua Serial Number yang tampil"
+                              checked={allVisibleSelected}
+                              disabled={selectableVisible.length === 0}
+                              onCheckedChange={(on) => toggleAllVisible(on === true)}
+                            />
+                          </TableHead>
+                        ) : null}
+                        <TableHead>Serial Number</TableHead>
+                        <TableHead>Item</TableHead>
+                        <TableHead>Lokasi & Posisi</TableHead>
+                        <TableHead>Status & Servis</TableHead>
+                        <TableHead>Catatan</TableHead>
+                        <TableHead className="text-right">Aksi</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {visibleUnits.map((u) => {
+                        const removed = u.removedAt !== null;
+                        const isHighlighted = highlightedId === u.serialId;
+                        return (
+                          <TableRow
+                            key={u.caseId}
+                            id={`report-unit-${u.serialId}`}
+                            data-unit-case={u.caseId}
+                            className={cn(
+                              removed && 'opacity-55',
+                              isHighlighted && 'bg-primary/5 ring-2 ring-inset ring-primary',
+                            )}
+                          >
+                            {report.isOpen ? (
+                              <TableCell className="align-top">
+                                {!removed ? (
+                                  <Checkbox
+                                    aria-label={`Pilih ${serialLabel(u)}`}
+                                    checked={selectedIds.has(u.serialId)}
+                                    onCheckedChange={(on) => toggleOne(u.serialId, on === true)}
+                                  />
+                                ) : null}
+                              </TableCell>
+                            ) : null}
                             <TableCell className="align-top">
-                              {!removed ? (
-                                <Checkbox
-                                  aria-label={`Pilih ${serialLabel(u)}`}
-                                  checked={selectedIds.has(u.serialId)}
-                                  onCheckedChange={(on) => toggleOne(u.serialId, on === true)}
-                                />
-                              ) : null}
-                            </TableCell>
-                          ) : null}
-                          <TableCell className="align-top">
-                            <div className="space-y-0.5">
                               <Link
                                 to="/serial/$serialId"
                                 params={{ serialId: u.serialId }}
@@ -711,216 +958,124 @@ export function CaseDetailPage({
                               >
                                 {serialLabel(u)}
                               </Link>
-                              <div className="font-mono text-xs text-muted-foreground">
-                                {u.caseNumber}
-                              </div>
-                            </div>
-                          </TableCell>
-                          <TableCell className="align-top text-sm">{u.itemLabel}</TableCell>
-                          <TableCell className="align-top">
-                            <UnitRowLocation unit={u} />
-                          </TableCell>
-                          <TableCell className="align-top">
-                            {removed ? (
-                              <div className="space-y-1">
-                                <Badge variant="soft" color="secondary">
-                                  Dikeluarkan
-                                </Badge>
-                                {u.removedReason ? (
-                                  <p className="text-xs text-muted-foreground">{u.removedReason}</p>
-                                ) : null}
-                              </div>
-                            ) : (
-                              <div className="space-y-1">
-                                <div className="flex flex-wrap items-center gap-1.5">
-                                  <SerialStatusBadge status={u.status} />
-                                  <span className="text-xs text-muted-foreground">
-                                    {daysSpan(u.daysInStatus)}
-                                  </span>
+                            </TableCell>
+                            <TableCell className="align-top text-sm">{u.itemLabel}</TableCell>
+                            <TableCell className="align-top">
+                              <UnitRowLocation unit={u} />
+                            </TableCell>
+                            <TableCell className="align-top">
+                              {removed ? (
+                                <div className="space-y-1">
+                                  <Badge variant="soft" color="secondary">
+                                    Dikeluarkan
+                                  </Badge>
+                                  {u.removedReason ? (
+                                    <p className="text-xs text-muted-foreground">
+                                      {u.removedReason}
+                                    </p>
+                                  ) : null}
                                 </div>
-                                {u.lastServiceSummary ? (
-                                  <p className="text-xs text-muted-foreground">
-                                    Servis ({formatDay(u.lastServiceSummary.occurredOn)}):{' '}
-                                    {SERVICE_STAGE_LABEL[
-                                      u.lastServiceSummary.stage as keyof typeof SERVICE_STAGE_LABEL
-                                    ] ?? u.lastServiceSummary.stage}
-                                    {u.lastServiceSummary.messageSummary
-                                      ? ` — ${u.lastServiceSummary.messageSummary}`
-                                      : ''}
-                                    {u.lastServiceSummary.photoCount > 0
-                                      ? ` · ${u.lastServiceSummary.photoCount} foto`
-                                      : ''}
-                                  </p>
-                                ) : null}
-                                {u.unitNote.trim() !== '' ? (
-                                  <div className="rounded border bg-muted/30 p-2 text-xs">
-                                    <MarkdownView source={u.unitNote} className="text-xs" />
+                              ) : (
+                                <div className="space-y-1">
+                                  <div className="flex flex-wrap items-center gap-1.5">
+                                    <SerialStatusBadge status={u.status} />
+                                    <span className="text-xs text-muted-foreground">
+                                      {daysSpan(u.daysInStatus)}
+                                    </span>
                                   </div>
-                                ) : null}
-                              </div>
-                            )}
-                          </TableCell>
-                          <TableCell className="align-top text-right">
-                            {!removed && report.isOpen && report.canEditReport ? (
-                              <div className="flex flex-wrap justify-end gap-1">
-                                <Button
-                                  type="button"
-                                  size="sm"
-                                  color={u.unitNote.trim() !== '' ? 'primary' : 'secondary'}
-                                  variant={u.unitNote.trim() !== '' ? 'soft' : 'outline'}
-                                  onClick={() => setNoteUnit(u)}
-                                  aria-label={`Catatan ${serialLabel(u)}`}
+                                  <UnitServiceSummary unit={u} />
+                                </div>
+                              )}
+                            </TableCell>
+                            <TableCell className="min-w-48 max-w-80 align-top">
+                              <UnitNoteCell unit={u} />
+                            </TableCell>
+                            <TableCell className="align-top text-right">
+                              {renderUnitActions(u)}
+                            </TableCell>
+                          </TableRow>
+                        );
+                      })}
+                    </TableBody>
+                  </Table>
+                </div>
+              ) : (
+                <div className="space-y-2.5">
+                  {report.isOpen && selectableVisible.length > 0 ? (
+                    <div className="flex items-center gap-2 rounded-md border bg-muted/20 px-3 py-2">
+                      <Checkbox
+                        id="m-select-all-units"
+                        checked={allVisibleSelected}
+                        onCheckedChange={(on) => toggleAllVisible(on === true)}
+                      />
+                      <label htmlFor="m-select-all-units" className="text-xs font-medium">
+                        Pilih semua Serial Number yang tampil ({selectableVisible.length})
+                      </label>
+                    </div>
+                  ) : null}
+                  <ul className="space-y-2.5" aria-label="Daftar Serial Number laporan">
+                    {visibleUnits.map((u) => {
+                      const removed = u.removedAt !== null;
+                      const isHighlighted = highlightedId === u.serialId;
+                      return (
+                        <li
+                          key={u.caseId}
+                          id={`report-unit-${u.serialId}`}
+                          data-unit-case={u.caseId}
+                          className={cn(
+                            'space-y-2 rounded-lg border bg-card p-3',
+                            removed && 'opacity-55',
+                            isHighlighted && 'ring-2 ring-primary bg-primary/5',
+                          )}
+                        >
+                          <div className="flex items-start gap-2.5">
+                            {report.isOpen && !removed ? (
+                              <Checkbox
+                                aria-label={`Pilih ${serialLabel(u)}`}
+                                checked={selectedIds.has(u.serialId)}
+                                onCheckedChange={(on) => toggleOne(u.serialId, on === true)}
+                                className="mt-0.5"
+                              />
+                            ) : null}
+                            <div className="min-w-0 flex-1 space-y-1">
+                              <div className="flex flex-wrap items-center justify-between gap-1.5">
+                                <Link
+                                  to="/serial/$serialId"
+                                  params={{ serialId: u.serialId }}
+                                  className={cn(
+                                    'font-mono text-sm font-semibold text-info-text underline-offset-4 hover:underline',
+                                    removed && 'line-through',
+                                  )}
                                 >
-                                  <FileText className="mr-1 size-3.5" aria-hidden="true" />
-                                  {u.unitNote.trim() !== '' ? 'Catatan ✓' : 'Catatan'}
-                                </Button>
-                                <Button
-                                  type="button"
-                                  size="sm"
-                                  color={u.unitPhotoIds.length > 0 ? 'primary' : 'secondary'}
-                                  variant={u.unitPhotoIds.length > 0 ? 'soft' : 'outline'}
-                                  onClick={() => setPhotoUnit(u)}
-                                  aria-label={`Foto ${serialLabel(u)}`}
-                                >
-                                  <Camera className="mr-1 size-3.5" aria-hidden="true" />
-                                  {u.unitPhotoIds.length > 0
-                                    ? `Foto (${u.unitPhotoIds.length})`
-                                    : 'Foto'}
-                                </Button>
-                                {renderUnitQuickMenu(u)}
+                                  {serialLabel(u)}
+                                </Link>
+                                {removed ? (
+                                  <Badge variant="soft" color="secondary">
+                                    Dikeluarkan
+                                  </Badge>
+                                ) : (
+                                  <SerialStatusBadge status={u.status} />
+                                )}
                               </div>
-                            ) : (
-                              <span className="text-xs text-muted-foreground">
-                                {u.unitPhotoIds.length > 0 ? `${u.unitPhotoIds.length} foto` : '—'}
-                              </span>
-                            )}
-                          </TableCell>
-                        </TableRow>
+                              <p className="text-xs text-muted-foreground">{u.itemLabel}</p>
+                              <UnitRowLocation unit={u} />
+                              <UnitServiceSummary unit={u} />
+                              {removed && u.removedReason ? (
+                                <p className="text-xs text-muted-foreground">
+                                  Alasan keluar: {u.removedReason}
+                                </p>
+                              ) : null}
+                              <UnitNoteCell unit={u} />
+                            </div>
+                          </div>
+                          {renderUnitActions(u)}
+                        </li>
                       );
                     })}
-                  </TableBody>
-                </Table>
-              </div>
-            ) : (
-              <div className="space-y-2.5">
-                {report.isOpen && selectableVisible.length > 0 ? (
-                  <div className="flex items-center gap-2 rounded-md border bg-muted/20 px-3 py-2">
-                    <Checkbox
-                      id="m-select-all-units"
-                      checked={allVisibleSelected}
-                      onCheckedChange={(on) => toggleAllVisible(on === true)}
-                    />
-                    <label htmlFor="m-select-all-units" className="text-xs font-medium">
-                      Pilih semua unit yang tampil ({selectableVisible.length})
-                    </label>
-                  </div>
-                ) : null}
-                <ul className="space-y-2.5" aria-label="Daftar unit laporan">
-                  {visibleUnits.map((u) => {
-                    const removed = u.removedAt !== null;
-                    const isHighlighted = highlightedId === u.serialId;
-                    return (
-                      <li
-                        key={u.caseId}
-                        id={`report-unit-${u.serialId}`}
-                        className={cn(
-                          'space-y-2 rounded-lg border bg-card p-3',
-                          removed && 'opacity-55',
-                          isHighlighted && 'ring-2 ring-primary bg-primary/5',
-                        )}
-                      >
-                        <div className="flex items-start gap-2.5">
-                          {report.isOpen && !removed ? (
-                            <Checkbox
-                              aria-label={`Pilih ${serialLabel(u)}`}
-                              checked={selectedIds.has(u.serialId)}
-                              onCheckedChange={(on) => toggleOne(u.serialId, on === true)}
-                              className="mt-0.5"
-                            />
-                          ) : null}
-                          <div className="min-w-0 flex-1 space-y-1">
-                            <div className="flex flex-wrap items-center justify-between gap-1.5">
-                              <Link
-                                to="/serial/$serialId"
-                                params={{ serialId: u.serialId }}
-                                className={cn(
-                                  'font-mono text-sm font-semibold text-info-text underline-offset-4 hover:underline',
-                                  removed && 'line-through',
-                                )}
-                              >
-                                {serialLabel(u)}
-                              </Link>
-                              {removed ? (
-                                <Badge variant="soft" color="secondary">
-                                  Dikeluarkan
-                                </Badge>
-                              ) : (
-                                <SerialStatusBadge status={u.status} />
-                              )}
-                            </div>
-                            <p className="text-xs text-muted-foreground">
-                              {u.itemLabel} · {u.caseNumber}
-                            </p>
-                            <UnitRowLocation unit={u} />
-                            {u.lastServiceSummary ? (
-                              <p className="text-xs text-muted-foreground">
-                                Servis ({formatDay(u.lastServiceSummary.occurredOn)}):{' '}
-                                {SERVICE_STAGE_LABEL[
-                                  u.lastServiceSummary.stage as keyof typeof SERVICE_STAGE_LABEL
-                                ] ?? u.lastServiceSummary.stage}
-                                {u.lastServiceSummary.messageSummary
-                                  ? ` — ${u.lastServiceSummary.messageSummary}`
-                                  : ''}
-                                {u.lastServiceSummary.photoCount > 0
-                                  ? ` · ${u.lastServiceSummary.photoCount} foto`
-                                  : ''}
-                              </p>
-                            ) : null}
-                            {removed && u.removedReason ? (
-                              <p className="text-xs text-muted-foreground">
-                                Alasan keluar: {u.removedReason}
-                              </p>
-                            ) : null}
-                            {u.unitNote.trim() !== '' ? (
-                              <div className="rounded border bg-muted/30 p-2 text-xs">
-                                <MarkdownView source={u.unitNote} className="text-xs" />
-                              </div>
-                            ) : null}
-                          </div>
-                        </div>
-                        {!removed && report.isOpen && report.canEditReport ? (
-                          <div className="flex flex-wrap items-center gap-2">
-                            <Button
-                              type="button"
-                              size="sm"
-                              color={u.unitNote.trim() !== '' ? 'primary' : 'secondary'}
-                              variant={u.unitNote.trim() !== '' ? 'soft' : 'outline'}
-                              onClick={() => setNoteUnit(u)}
-                            >
-                              <FileText className="mr-1.5 size-3.5" aria-hidden="true" />
-                              {u.unitNote.trim() !== '' ? 'Ubah catatan' : 'Catatan unit'}
-                            </Button>
-                            <Button
-                              type="button"
-                              size="sm"
-                              color={u.unitPhotoIds.length > 0 ? 'primary' : 'secondary'}
-                              variant={u.unitPhotoIds.length > 0 ? 'soft' : 'outline'}
-                              onClick={() => setPhotoUnit(u)}
-                            >
-                              <Camera className="mr-1.5 size-3.5" aria-hidden="true" />
-                              {u.unitPhotoIds.length > 0
-                                ? `Foto (${u.unitPhotoIds.length})`
-                                : 'Foto unit'}
-                            </Button>
-                            {renderUnitQuickMenu(u)}
-                          </div>
-                        ) : null}
-                      </li>
-                    );
-                  })}
-                </ul>
-              </div>
-            )}
+                  </ul>
+                </div>
+              )}
+            </FileDropZone>
           </div>
         </ViewSection>
 
@@ -928,78 +1083,6 @@ export function CaseDetailPage({
           <ReportTimelineList items={report.timeline} mentions={mentionsConfig} />
         </ViewSection>
       </ViewPage>
-
-      {/* Sticky Bottom Bulk Action Bar */}
-      {selectedUnits.length > 0 && report.isOpen ? (
-        <section
-          aria-label="Aksi unit terpilih"
-          className="fixed inset-x-0 bottom-0 z-30 border-t bg-background/95 px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] shadow-[0_-4px_16px_rgba(0,0,0,0.08)] backdrop-blur-sm"
-        >
-          <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-2">
-            <span className="text-sm font-medium">{selectedUnits.length} unit dipilih</span>
-            <Button
-              type="button"
-              size="sm"
-              color="secondary"
-              variant="ghost"
-              onClick={() => setSelectedIds(new Set())}
-            >
-              <X className="mr-1 size-3.5" aria-hidden="true" />
-              Batal pilih
-            </Button>
-            <div className="ml-auto flex flex-wrap items-center gap-2">
-              {eligibleSend.length > 0 ? (
-                <Button type="button" size="sm" onClick={() => setQcAction('send')}>
-                  Kirim ke servis ({eligibleSend.length})
-                </Button>
-              ) : null}
-              {eligibleService.length > 0 ? (
-                <Button type="button" size="sm" onClick={() => setServiceBatchOpen(true)}>
-                  <Wrench className="mr-1.5 size-3.5" aria-hidden="true" />
-                  Update Servis ({eligibleService.length})
-                </Button>
-              ) : null}
-              {eligibleReceive.length > 0 ? (
-                <Button type="button" size="sm" onClick={() => setQcAction('receive')}>
-                  Terima ({eligibleReceive.length})
-                </Button>
-              ) : null}
-              {eligibleRecheck.length > 0 ? (
-                <>
-                  <Button type="button" size="sm" onClick={() => setQcAction('recheck_pass')}>
-                    Cek ulang lolos ({eligibleRecheck.length})
-                  </Button>
-                  <Button
-                    type="button"
-                    size="sm"
-                    color="destructive"
-                    variant="outline"
-                    onClick={() => setQcAction('recheck_fail')}
-                  >
-                    Cek ulang gagal ({eligibleRecheck.length})
-                  </Button>
-                </>
-              ) : null}
-              {eligibleRemove.length > 0 ? (
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="soft"
-                  color="destructive"
-                  onClick={() => setRemoveUnitsOpen(true)}
-                >
-                  Keluarkan ({eligibleRemove.length})
-                </Button>
-              ) : null}
-              {!hasBulkActions ? (
-                <span className="text-xs text-muted-foreground">
-                  Tidak ada aksi massal yang cocok dengan status unit terpilih.
-                </span>
-              ) : null}
-            </div>
-          </div>
-        </section>
-      ) : null}
 
       <ReportEditDialog open={editOpen} onOpenChange={setEditOpen} report={report} />
 
@@ -1146,6 +1229,6 @@ export function CaseDetailPage({
           }}
         />
       ) : null}
-    </div>
+    </>
   );
 }

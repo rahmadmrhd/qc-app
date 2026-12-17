@@ -59,7 +59,7 @@ export function UnitNoteDialog({
       onOpenChange={onOpenChange}
       formId={FORM_ID}
       size="lg"
-      title={title ?? `Catatan unit · ${serialLabel({ serial, serial2 })}`}
+      title={title ?? `Catatan · ${serialLabel({ serial, serial2 })}`}
       description={itemLabel ? `${itemLabel} — maksimal ${maxLength} karakter` : undefined}
       submitting={busy}
       submitLabel="Simpan catatan"
