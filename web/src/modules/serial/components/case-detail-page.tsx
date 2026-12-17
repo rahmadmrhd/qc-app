@@ -745,8 +745,8 @@ export function CaseDetailPage({
                   variant="outline"
                   onClick={() => setEditOpen(true)}
                 >
-                  <Pencil className="mr-1.5 size-3.5" aria-hidden="true" />
-                  Ubah catatan
+                  <Pencil className="size-3.5 sm:mr-1.5" aria-hidden="true" />
+                  <span className="max-sm:sr-only">Ubah catatan</span>
                 </Button>
                 <Button
                   type="button"
@@ -755,8 +755,8 @@ export function CaseDetailPage({
                   variant="outline"
                   onClick={() => setNoteOpen(true)}
                 >
-                  <StickyNote className="mr-1.5 size-3.5" aria-hidden="true" />
-                  Tambah catatan
+                  <StickyNote className="size-3.5 sm:mr-1.5" aria-hidden="true" />
+                  <span className="max-sm:sr-only">Tambah catatan</span>
                 </Button>
               </>
             ) : undefined
@@ -919,7 +919,9 @@ export function CaseDetailPage({
                         <TableHead>Lokasi & Posisi</TableHead>
                         <TableHead>Status & Servis</TableHead>
                         <TableHead>Catatan</TableHead>
-                        <TableHead className="text-right">Aksi</TableHead>
+                        <TableHead className="sticky right-0 z-10 bg-muted text-right shadow-[-8px_0_8px_-8px_rgb(0_0_0/0.25)]">
+                          Aksi
+                        </TableHead>
                       </TableRow>
                     </TableHeader>
                     <TableBody>
@@ -990,7 +992,7 @@ export function CaseDetailPage({
                             <TableCell className="min-w-48 max-w-80 align-top">
                               <UnitNoteCell unit={u} />
                             </TableCell>
-                            <TableCell className="align-top text-right">
+                            <TableCell className="sticky right-0 z-10 bg-card align-top text-right shadow-[-8px_0_8px_-8px_rgb(0_0_0/0.25)]">
                               {renderUnitActions(u)}
                             </TableCell>
                           </TableRow>
@@ -1065,7 +1067,9 @@ export function CaseDetailPage({
                                   Alasan keluar: {u.removedReason}
                                 </p>
                               ) : null}
-                              <UnitNoteCell unit={u} />
+                              {u.unitNote.trim() !== '' || u.unitPhotoIds.length > 0 ? (
+                                <UnitNoteCell unit={u} />
+                              ) : null}
                             </div>
                           </div>
                           {renderUnitActions(u)}

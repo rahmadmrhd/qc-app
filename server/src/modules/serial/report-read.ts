@@ -23,6 +23,7 @@ import {
   publicActorName,
   SERIAL_CUSTODIES,
   SERIAL_EVENT_TYPES,
+  SERIAL_LIMITS,
   SERIAL_STATUSES,
   type SerialCustody,
   type SerialEventType,
@@ -81,18 +82,30 @@ interface ReportCaseAggRow {
   serial: string | null;
 }
 
+/** Batas ringkasan daftar (UI hanya menampilkan beberapa baris): per baris dan jumlah baris, sisanya "+N lainnya". */
+const SUMMARY_LINE_MAX = SERIAL_LIMITS.reportSummaryMax;
+const SUMMARY_LINES_MAX = 6;
+
 /** Ringkasan kolom daftar: catatan laporan di atas, lalu satu baris "<SN>: <catatan>" per Serial Number yang punya catatan. */
 function composeReportSummary(reportNote: string, cases: readonly ReportCaseAggRow[]): string {
   const lines: string[] = [];
+  const clip = (text: string): string =>
+    [...text].length > SUMMARY_LINE_MAX
+      ? `${[...text].slice(0, SUMMARY_LINE_MAX).join('')}…`
+      : text;
   const head = markdownToPlain(reportNote).text.trim();
-  if (head !== '') lines.push(head);
+  if (head !== '') lines.push(clip(head.replace(/\s*\n\s*/g, ' ')));
+  let hidden = 0;
   for (const c of cases) {
     if (c.removed_at !== '') continue;
     const text = markdownToPlain(c.unit_note)
       .text.trim()
       .replace(/\s*\n\s*/g, ' ');
-    if (text !== '') lines.push(`${c.serial ?? ''}: ${text}`);
+    if (text === '') continue;
+    if (lines.length >= SUMMARY_LINES_MAX) hidden += 1;
+    else lines.push(clip(`${c.serial ?? ''}: ${text}`));
   }
+  if (hidden > 0) lines.push(`+${hidden} lainnya`);
   return lines.join('\n');
 }
 

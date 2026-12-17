@@ -1,5 +1,5 @@
 import { writeAudit } from '@server/core/audit';
-import { isGuardFailure } from '@server/core/cas';
+import { CAS_FAIL_SQL, isGuardFailure } from '@server/core/cas';
 import { DbError, type DbStatement } from '@server/core/db';
 import type { Env } from '@server/core/env';
 import { nowIso, nowOf } from '@server/core/env';
@@ -286,8 +286,16 @@ export async function addSerialReportNote(
   try {
     await env.DB.batch([
       env.DB.prepare(
-        `UPDATE serial_reports SET note = CASE WHEN note = '' THEN ? ELSE CONCAT(note, CHAR(10), CHAR(10), ?) END, updated_at = ?, updated_by = ? WHERE id = ?`,
-      ).bind(input.message, input.message, nextStamp(now, report.updated_at), user.email, reportId),
+        `UPDATE serial_reports SET note = CASE WHEN CHAR_LENGTH(note) + CASE WHEN note = '' THEN 0 ELSE 2 END + CHAR_LENGTH(?) > ? THEN ${CAS_FAIL_SQL} WHEN note = '' THEN ? ELSE CONCAT(note, CHAR(10), CHAR(10), ?) END, updated_at = ?, updated_by = ? WHERE id = ?`,
+      ).bind(
+        input.message,
+        SERIAL_LIMITS.messageMax,
+        input.message,
+        input.message,
+        nextStamp(now, report.updated_at),
+        user.email,
+        reportId,
+      ),
       insertReportEventStmt(env.DB, {
         id: newId(),
         reportId,
@@ -311,6 +319,13 @@ export async function addSerialReportNote(
       }),
     ]);
   } catch (error) {
+    // Penjaga panjang di SQL: dua catatan serentak tak boleh melewati batas gabungan.
+    if (isGuardFailure(error)) {
+      throw validationError(
+        'message',
+        `Catatan laporan akan melebihi ${SERIAL_LIMITS.messageMax} karakter. Ringkas catatan laporan lebih dulu.`,
+      );
+    }
     if (
       error instanceof DbError &&
       error.kind === 'duplicate' &&

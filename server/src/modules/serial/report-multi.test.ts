@@ -346,6 +346,53 @@ describe('edit, catatan, tambah, dan keluarkan unit', () => {
   });
 });
 
+describe('catatan tambahan dan ringkasan daftar (revisi 2026-12-17)', () => {
+  const createLp = async (note: string, unitNote: string) =>
+    (
+      await call(W, 'serialReports.create', {
+        clientId: crypto.randomUUID(),
+        buId: 'bu-a',
+        openedOn: TODAY,
+        note,
+        photoIds: [],
+        units: [
+          { kind: 'existing', serialId: 'sn-ok-1', serial: 'OK-001', unitNote, unitPhotoIds: [] },
+          {
+            kind: 'existing',
+            serialId: 'sn-ok-2',
+            serial: 'OK-002',
+            unitNote: '',
+            unitPhotoIds: [],
+          },
+        ],
+      })
+    ).data;
+
+  test('catatan tambahan yang membuat catatan laporan melebihi batas ditolak (penjaga di SQL), catatan tak berubah', async () => {
+    const lp = await createLp('a'.repeat(4990), '');
+    const over = await call(W, 'serialReports.note', {
+      id: lp.id,
+      clientId: crypto.randomUUID(),
+      occurredOn: TODAY,
+      message: 'b'.repeat(20),
+    });
+    expect(over.ok).toBe(false);
+    expect(over.error.code).toBe('VALIDATION');
+    expect((await call(W, 'serialReports.get', { id: lp.id })).data.note).toBe('a'.repeat(4990));
+  });
+
+  test('ringkasan daftar: catatan laporan dulu, lalu <SN>: <catatan> yang dipotong per baris', async () => {
+    const lp = await createLp('Catatan laporan', `Port mati ${'x'.repeat(400)}`);
+    const listed = await call(W, 'serialReports.list', { status: 'active' });
+    const row = listed.data.items.find((r: { id: string }) => r.id === lp.id);
+    const lines = (row.summary as string).split('\n');
+    expect(lines[0]).toBe('Catatan laporan');
+    expect(lines[1]?.startsWith('OK-001: Port mati')).toBe(true);
+    expect([...(lines[1] as string)].length).toBeLessThanOrEqual(122);
+    expect(lines).toHaveLength(2);
+  });
+});
+
 describe('perbaikan tinjauan kode & keamanan', () => {
   test('H-1: unit yang lahir di LP-1 lalu dilaporkan ulang sebagai existing di LP-2 tidak ikut terhapus saat dikeluarkan dari LP-2; pemulihan unit lahir & terhapus dari LP-1 ditolak', async () => {
     await seedRole(env, { id: 'r-mgr', name: 'Serial manage', permissions: { serial: 'manage' } });

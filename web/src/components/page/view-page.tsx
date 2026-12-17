@@ -143,6 +143,8 @@ function DesktopSubmenu({ entry }: { entry: ViewAction }) {
 
 /** Batas aksi utama yang tampil sebagai tombol (desktop: bar judul; ponsel: bar bawah); sisanya masuk menu "Aksi lainnya". */
 export const PRIMARY_ACTIONS_MAX = 3;
+/** Di ponsel bar bawah hanya muat dua tombol utama (+ menu ⋯); aksi utama ketiga pindah ke menu agar tak terpotong. */
+export const PHONE_PRIMARY_ACTIONS_MAX = 2;
 
 /**
  * Aksi utama dari kandidat yang terlihat: yang bertanda `primary` (urut kemunculan, maksimal `PRIMARY_ACTIONS_MAX`);
@@ -258,6 +260,8 @@ export function ViewPage({
     desktop ? visibleActions : visibleActions.filter((entry) => !entry.submenu),
   );
   const menuActions = visibleActions.filter((entry) => !primaryActions.includes(entry));
+  const phonePrimaryActions = primaryActions.slice(0, PHONE_PRIMARY_ACTIONS_MAX);
+  const phoneMenuActions = visibleActions.filter((entry) => !phonePrimaryActions.includes(entry));
   // Bar atas memuat aksi bila ada `actions` atau (desktop) aksi terstruktur, atau tombol pemicu panel info ponsel.
   const topActions = Boolean(actions) || (desktop && visibleActions.length > 0);
   const hasAsideSheet = phone && Boolean(aside);
@@ -460,16 +464,18 @@ export function ViewPage({
           </SheetContent>
         </Sheet>
       ) : null}
-      {!desktop && !hideMobileBar && (primaryActions.length > 0 || menuActions.length > 0) ? (
+      {!desktop &&
+      !hideMobileBar &&
+      (phonePrimaryActions.length > 0 || phoneMenuActions.length > 0) ? (
         <StickyActionBar label="Aksi halaman" busy={visibleActions.some((entry) => entry.busy)}>
           <div
             data-tour={actionsTour}
             className={cn(
               'flex w-full items-center gap-2',
-              primaryActions.length === 0 && 'justify-end',
+              phonePrimaryActions.length === 0 && 'justify-end',
             )}
           >
-            {primaryActions.map((entry) => (
+            {phonePrimaryActions.map((entry) => (
               <DisabledReason
                 key={entry.id}
                 reason={entry.disabled ? entry.disabledReason : undefined}
@@ -488,7 +494,7 @@ export function ViewPage({
                 />
               </DisabledReason>
             ))}
-            <MoreActionsMenu entries={menuActions} side="top" />
+            <MoreActionsMenu entries={phoneMenuActions} side="top" />
           </div>
         </StickyActionBar>
       ) : null}
