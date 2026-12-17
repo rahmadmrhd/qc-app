@@ -13,7 +13,13 @@ import type {
 } from '@shared/dashboard-share';
 import { SHARE_LIMITS, SHARE_OFFER_KEYS } from '@shared/dashboard-share';
 import { isIsoDate } from '@shared/serials';
-import { type Fields, readGlobalFilter, readWidget } from './validate';
+import {
+  type Fields,
+  readGlobalFilter,
+  readWidget,
+  WIDGETS_TOO_MANY_MESSAGE,
+  widgetListTooLong,
+} from './validate';
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -139,6 +145,8 @@ export function validateCreateShare(raw: unknown): CreateShareInput {
   const widgets: ShareWidgetScope[] = [];
   if (!Array.isArray(raw.widgets)) {
     fields.widgets = 'Wajib berupa daftar';
+  } else if (widgetListTooLong(raw.widgets)) {
+    fields.widgets = WIDGETS_TOO_MANY_MESSAGE;
   } else {
     for (const [index, entry] of raw.widgets.entries()) {
       const request = readWidget(entry, index, fields);

@@ -34,6 +34,23 @@ function positionPopup(
  * Ekstensi TipTap saran `@` untuk menyisipkan `@<SERIAL> ` sebagai teks polos Markdown: mendukung spasi setelah `@`
  * (`allowSpaces: true`), mencocokkan SN 1, SN 2, dan Merk/Tipe Item, otomatis tutup saat Enter/Escape/tak cocok.
  */
+/**
+ * Popup saran `@` ditempel ke `document.body`, di luar dialog modal Radix yang memasang `pointer-events: none` pada
+ * body dan menutup/mengunci gulir untuk peristiwa di luar kontennya. Pola yang sama dengan daftar combobox:
+ * `pointer-events: auto` dan menahan `pointerdown`/`wheel`/`touchmove` agar opsi dapat diklik dan digulir.
+ */
+function createPopupElement(): HTMLElement {
+  const element = document.createElement('div');
+  element.style.position = 'fixed';
+  element.style.zIndex = '60';
+  element.style.pointerEvents = 'auto';
+  for (const type of ['pointerdown', 'wheel', 'touchmove']) {
+    element.addEventListener(type, (event) => event.stopPropagation());
+  }
+  document.body.appendChild(element);
+  return element;
+}
+
 export function createSerialMentionExtension({
   getCandidates,
   placement = 'top',
@@ -62,10 +79,7 @@ export function createSerialMentionExtension({
       return {
         onStart(props) {
           if (props.items.length === 0) return;
-          popup = document.createElement('div');
-          popup.style.position = 'fixed';
-          popup.style.zIndex = '60';
-          document.body.appendChild(popup);
+          popup = createPopupElement();
           renderer = new ReactRenderer(MentionList, {
             props: {
               items: props.items,
@@ -83,10 +97,7 @@ export function createSerialMentionExtension({
             return;
           }
           if (!popup || !renderer) {
-            popup = document.createElement('div');
-            popup.style.position = 'fixed';
-            popup.style.zIndex = '60';
-            document.body.appendChild(popup);
+            popup = createPopupElement();
             renderer = new ReactRenderer(MentionList, {
               props: {
                 items: props.items,

@@ -86,6 +86,7 @@ import {
   loadSerialEvents,
   loadSerialRow,
   loadSerialStickers,
+  pairItemGuardStmt,
   SERIAL_PER_BU_ARMS_MAX,
   type SerialBuHistoryRow,
   type SerialColumn,
@@ -1050,6 +1051,7 @@ export async function loadWritableRow(
 function numberStatements(
   env: Env,
   serialId: string,
+  itemId: string,
   change: {
     serial: string | undefined;
     currentSerial: string;
@@ -1081,11 +1083,13 @@ function numberStatements(
   return [
     ...(change.serial !== undefined ? [slotUpdate(1, change.serial)] : []),
     ...(change.serial2 !== undefined
-      ? [
-          change.currentSerial2 === ''
-            ? insertSerialNumberStmt(env.DB, serialId, 2, change.serial2)
-            : slotUpdate(2, change.serial2),
-        ]
+      ? change.currentSerial2 === ''
+        ? [
+            // Nomor ke-2 BARU: item harus masih berserial dua saat komit (lihat `pairItemGuardStmt`).
+            pairItemGuardStmt(env.DB, itemId),
+            insertSerialNumberStmt(env.DB, serialId, 2, change.serial2),
+          ]
+        : [slotUpdate(2, change.serial2)]
       : []),
   ];
 }
@@ -1225,7 +1229,7 @@ async function updateOnce(
       }),
       // Slot 1 (`serial_numbers`) mencerminkan `serials.serial`; nomor ke-2 ditulis di slot 2. Menukar kedua nomor lewat
       // satu nomor sementara (unik per unit) agar indeks unik tidak menolak langkah di tengah.
-      ...numberStatements(env, row.id.trim(), {
+      ...numberStatements(env, row.id.trim(), row.item_id.trim(), {
         serial: set.serial === undefined ? undefined : String(set.serial),
         currentSerial: row.serial,
         serial2: nextSerial2,

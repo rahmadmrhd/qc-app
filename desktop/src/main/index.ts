@@ -829,20 +829,15 @@ function runApp(): void {
     // (MAC/serial)") yang sudah menyebut serial sebagai opsi utama sejak awal; implementasi 2026-12-13 sempat
     // menyimpang ke `identity::board` sebagai skema utama, diperbaiki di sini. Fallback `ib:<identity>::<board>`
     // HANYA untuk router yang tak melaporkan serial (CHR/non-RouterBoard) -- prefiks `sn:`/`ib:` memisahkan dua
-    // namespace kunci secara eksplisit (tak pernah ambigu satu sama lain). BUKAN alamat IP -- cache di memori
-    // proses per `options.host` supaya panggilan berulang dalam satu sesi tak memicu `probeRouter` berulang.
-    // Cache dibuang (bukan diperbarui) bila probe gagal; `null` dikembalikan, JANGAN memakai cache basi.
-    const routerKeyCache = new Map<string, string>();
+    // namespace kunci secara eksplisit (tak pernah ambigu satu sama lain). BUKAN alamat IP. SENGAJA tanpa cache:
+    // router lain dapat menempati IP yang sama, jadi kunci selalu dibaca dari probe segar (cache lama tak pernah
+    // dibaca dan dibuang pada review PR 217-221); probe gagal = `null`.
     const resolveRouterKey = async (options: ProbeRouterOptions): Promise<string | null> => {
       const probe = await probeRouter(options);
-      if (!probe.ok) {
-        routerKeyCache.delete(options.host);
-        return null;
-      }
+      if (!probe.ok) return null;
       const key = probe.facts.serialNumber
         ? `sn:${probe.facts.serialNumber}`
         : `ib:${probe.facts.identity ?? ''}::${probe.facts.board}`;
-      routerKeyCache.set(options.host, key);
       return key;
     };
     const resolveOptions = async (

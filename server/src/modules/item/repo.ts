@@ -585,7 +585,16 @@ export async function hasPairedSerialUnits(db: Db, itemId: string): Promise<bool
   return Number(row?.present ?? 0) === 1;
 }
 
-/** Penjaga dalam batch: unit bernomor dua yang masuk setelah pemeriksaan membatalkan seluruh penyimpanan (CAS gagal). */
+/** Kunci baris item (FOR UPDATE) agar penulis nomor ke-2 (kunci baca bersama pada baris yang sama) menunggu penyimpanan ini. */
+export function lockItemRowStmt(db: Db, itemId: string): DbStatement {
+  return db.prepare(`SELECT id FROM items WHERE ${liveWhere()} AND id = ? FOR UPDATE`).bind(itemId);
+}
+
+/**
+ * Penjaga dalam batch: unit bernomor dua yang masuk setelah pemeriksaan membatalkan seluruh penyimpanan (CAS gagal).
+ * HARUS dijalankan setelah `lockItemRowStmt` dalam batch yang sama: tanpa kunci, penulis serentak dapat menyelip di
+ * antara pemeriksaan ini dan `UPDATE items`.
+ */
 export function pairedUnitsGuardStmt(db: Db, itemId: string): DbStatement {
   return db
     .prepare(

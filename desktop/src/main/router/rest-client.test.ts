@@ -531,6 +531,24 @@ describe('clearArp', () => {
     expect(deletes).toEqual([`${PATH_ARP}/*7`, `${PATH_ARP}/*8`]);
   });
 
+  test('entri statis (dynamic false, boolean atau string) tidak dihapus', async () => {
+    const server = await start(
+      {},
+      {
+        arp: [
+          { '.id': '*7', dynamic: 'true' },
+          { '.id': '*8', dynamic: 'false' },
+          { '.id': '*9', dynamic: false },
+          { '.id': '*A', dynamic: true },
+        ],
+      },
+    );
+    const result = await clearArp(opts(server));
+    expect(result).toEqual({ ok: true });
+    const deletes = server.requests.filter((r) => r.method === 'DELETE').map((r) => r.path);
+    expect(deletes).toEqual([`${PATH_ARP}/*7`, `${PATH_ARP}/*A`]);
+  });
+
   test('berhenti pada kegagalan DELETE pertama', async () => {
     const server = await start(
       { [`${PATH_ARP}/*7`]: 'error' },

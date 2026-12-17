@@ -41,7 +41,7 @@ import { WysiwygEditor } from '@/modules/markdown/wysiwyg-editor';
 import { lockedLocationOf, todayWib } from '../lib/locations';
 import { createSerialMentionExtension } from '../lib/mention-extension';
 import { useSerialLocations } from '../lib/use-serial-locations';
-import { serialBuOptionsQueryOptions, useCreateSerialReport } from '../queries';
+import { discardProofPhotos, serialBuOptionsQueryOptions, useCreateSerialReport } from '../queries';
 import { ReportPhotoGallery } from './report-photo-gallery';
 import {
   classifyScannedSerials,
@@ -282,6 +282,9 @@ export function ReportPage({
   }
 
   function removeRow(key: string) {
+    // Foto yang sudah diunggah untuk baris ini tak punya pemilik lagi: buang agar tak menunggu penyapu server.
+    const removed = rowsRef.current.find((r) => r.key === key);
+    if (removed && removed.unitPhotoIds.length > 0) void discardProofPhotos(removed.unitPhotoIds);
     setRows((prev) => {
       const next = prev.filter((r) => r.key !== key);
       rowsRef.current = next;

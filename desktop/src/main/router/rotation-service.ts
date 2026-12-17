@@ -118,11 +118,24 @@ export function createRotationService(deps: RotationServiceDeps): RotationServic
       // hanya mengandalkan UI menyaring pilihan.
       if (target === computerPort) return { ok: false, outcome: 'verify-failed' };
 
+      // Review PR 217-221: renderer tak tepercaya, jadi target harus port ethernet FISIK yang ada di router; nama
+      // lain yang lolos format (uplink/WAN, bridge, VLAN) tidak boleh ikut dimasukkan ke bridge Mode Tunggal.
+      const known = await deps.rest.listInterfaces(options);
+      if (!known.ok) return { ok: false, outcome: 'unreachable' };
+      if (!known.interfaces.some((iface) => iface.name === target && iface.type === 'ether')) {
+        return { ok: false, outcome: 'verify-failed' };
+      }
+
       const before = await deps.rest.listBridgePorts(options);
       if (!before.ok) return { ok: false, outcome: 'unreachable' };
 
       const plan = planSwitch(target, before.ports, computerPort, bridgeName);
-      if (plan.length === 0) return { ok: true, active: target };
+      if (plan.length === 0) {
+        // Target sudah aktif: jurnal basi dari rotasi gagal sebelumnya (mis. dipulihkan manual) tak boleh membuat
+        // `status()` melaporkan `diverged` terus (review PR 217-221).
+        deps.store.journal.clear(key);
+        return { ok: true, active: target };
+      }
 
       deps.store.journal.set(key, {
         from: currentNonComputerPort(before.ports, computerPort, bridgeName),

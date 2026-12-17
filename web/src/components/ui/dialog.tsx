@@ -4,6 +4,7 @@ import { Dialog as DialogPrimitive } from "radix-ui"
 
 import { Button } from "@/components/ui/button"
 import { useBackToCloseRoot } from "@/hooks/use-back-to-close"
+import { shouldFocusContainerOnOpen } from "@/lib/open-focus"
 import { XIcon } from "lucide-react"
 
 function Dialog({
@@ -114,6 +115,7 @@ function DialogContent({
         onOpenAutoFocus={(event) => {
           onOpenAutoFocus?.(event)
           if (event.defaultPrevented) return
+          if (!shouldFocusContainerOnOpen()) return
           event.preventDefault()
           contentRef.current?.focus({ preventScroll: true })
         }}

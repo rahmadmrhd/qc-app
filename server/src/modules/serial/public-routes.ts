@@ -342,12 +342,15 @@ publicSerialApp.get('/serial-reports/:token', async (c) => {
 
     const [eventResult, reportEvents] = await Promise.all([
       c.env.DB.prepare(
-        `SELECT id, serial_id, case_id, seq, type, occurred_on, created_at, actor_name, actor_team, message, changes_json, data_json FROM serial_events WHERE serial_id IN (${placeholders(serialIds.length)}) AND case_id IN (${placeholders(caseIds.length)}) ORDER BY created_at ASC, seq ASC LIMIT ?`,
+        `SELECT id, serial_id, case_id, seq, type, occurred_on, created_at, actor_name, actor_team, message, changes_json, data_json FROM serial_events WHERE serial_id IN (${placeholders(serialIds.length)}) AND case_id IN (${placeholders(caseIds.length)}) ORDER BY created_at DESC, seq DESC LIMIT ?`,
       )
         .bind(...serialIds, ...caseIds, EVENTS_MAX)
         .all<SerialEventRow & { serial_id?: string }>(),
       target.reportId !== '' ? loadReportEvents(c.env.DB, target.reportId) : Promise.resolve([]),
     ]);
+    // Laporan banyak unit dapat melewati EVENTS_MAX: yang dibuang harus kejadian TERLAMA (bukan tahap Rusak/Selesai di
+    // ujung), jadi dimuat terbaru-dulu lalu dibalik ke urutan kronologis untuk linimasa dan ringkasan servis per unit.
+    eventResult.results.reverse();
 
     const unitByCase = new Map(target.units.map((u) => [u.case_id.trim(), u] as const));
     const unitLastService = new Map<string, SerialPublicUnitDto['lastServiceSummary']>();

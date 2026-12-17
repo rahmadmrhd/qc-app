@@ -7,6 +7,7 @@ import { Dialog as SheetPrimitive } from "radix-ui"
 import { Button } from "@/components/ui/button"
 import { SheetHandle } from "@/components/sheet-handle"
 import { useBackToCloseRoot } from "@/hooks/use-back-to-close"
+import { shouldFocusContainerOnOpen } from "@/lib/open-focus"
 import { XIcon } from "lucide-react"
 
 /** Meminta lembar yang sedang terbuka menutup (dipakai gestur seret ke bawah pada lembar bawah). */
@@ -140,6 +141,7 @@ function SheetContentBody({
         onOpenAutoFocus={(event) => {
           onOpenAutoFocus?.(event)
           if (event.defaultPrevented) return
+          if (!shouldFocusContainerOnOpen()) return
           event.preventDefault()
           contentRef.current?.focus({ preventScroll: true })
         }}

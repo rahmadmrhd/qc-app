@@ -1,4 +1,4 @@
-import { CAS_UPDATED_AT_SET } from '@server/core/cas';
+import { CAS_FAIL_SQL, CAS_UPDATED_AT_SET } from '@server/core/cas';
 import type { DbStatement, Preparer } from '@server/core/db';
 import { deletedWhere, liveWhere } from '@server/core/soft-delete';
 import type { UserContext } from '@server/modules/access/context';
@@ -165,8 +165,23 @@ export function insertSerialStmt(db: Preparer, serial: NewSerial): DbStatement {
  * `batch()`: unit tak pernah tersimpan setengah jadi. Nomor yang bentrok dengan catatan hidup lain menggagalkan batch
  * lewat indeks unik (`DbError` duplikat, dipetakan `SERIAL_CONFLICTS`).
  */
+/**
+ * Penjaga nomor ke-2: item harus masih berserial dua saat komit. Kunci baca bersama pada baris `items` membuat
+ * penurunan `serial_count` 2 ke 1 (yang mengunci baris itu FOR UPDATE) menunggu batch ini, atau sebaliknya batch ini
+ * gagal (`CAS_FAIL_SQL`) bila penurunan lebih dulu komit. Item yang tak ada tak menghasilkan baris, jadi tak menggagalkan.
+ */
+export function pairItemGuardStmt(db: Preparer, itemId: string): DbStatement {
+  return db
+    .prepare(
+      `SELECT CASE WHEN serial_count = 2 THEN 1 ELSE ${CAS_FAIL_SQL} END AS guard_ok FROM items WHERE ${liveWhere()} AND id = ? LOCK IN SHARE MODE`,
+    )
+    .bind(itemId);
+}
+
 export function insertSerialStmts(db: Preparer, serial: NewSerial): DbStatement[] {
+  const pair = serial.serial2 !== undefined && serial.serial2 !== '';
   const stmts = [
+    ...(pair ? [pairItemGuardStmt(db, serial.itemId)] : []),
     insertSerialStmt(db, serial),
     insertSerialNumberStmt(db, serial.id, 1, serial.serial),
   ];
