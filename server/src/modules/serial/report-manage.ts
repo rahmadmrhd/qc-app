@@ -18,7 +18,7 @@ import type {
   UpdateSerialReportUnitInput,
 } from '@shared/contract';
 import { wibDateIso } from '@shared/postel';
-import { SERIAL_REPORT_LIMITS, SERIAL_STATUS_LABELS } from '@shared/serials';
+import { SERIAL_LIMITS, SERIAL_REPORT_LIMITS, SERIAL_STATUS_LABELS } from '@shared/serials';
 import { modulesOn, readableBuIds } from './access';
 import {
   hasEarlierCase,
@@ -274,9 +274,20 @@ export async function addSerialReportNote(
     throw validationError('occurredOn', 'Tanggal tidak boleh sebelum laporan dibuka');
   }
   const now = nowIso(env);
+  // Catatan tambahan juga dituang ke catatan laporan (paragraf baru) agar pembaca tak perlu mencarinya di linimasa.
+  const appended = report.note === '' ? input.message : `${report.note}\n\n${input.message}`;
+  if ([...appended].length > SERIAL_LIMITS.messageMax) {
+    throw validationError(
+      'message',
+      `Catatan laporan akan melebihi ${SERIAL_LIMITS.messageMax} karakter. Ringkas catatan laporan lebih dulu.`,
+    );
+  }
 
   try {
     await env.DB.batch([
+      env.DB.prepare(
+        `UPDATE serial_reports SET note = CASE WHEN note = '' THEN ? ELSE CONCAT(note, CHAR(10), CHAR(10), ?) END, updated_at = ?, updated_by = ? WHERE id = ?`,
+      ).bind(input.message, input.message, nextStamp(now, report.updated_at), user.email, reportId),
       insertReportEventStmt(env.DB, {
         id: newId(),
         reportId,

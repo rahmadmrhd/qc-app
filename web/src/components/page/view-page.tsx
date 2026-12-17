@@ -228,6 +228,7 @@ export function ViewPage({
   tab,
   onTabChange,
   actionsTour,
+  hideMobileBar,
 }: {
   title: ReactNode;
   badge?: ReactNode;
@@ -243,6 +244,8 @@ export function ViewPage({
   onTabChange?: (id: string) => void;
   /** `data-tour` pada pembungkus aksi: bar judul (desktop) dan bar bawah (ponsel). */
   actionsTour?: string;
+  /** Ponsel: sembunyikan bar aksi bawah selama bar lain (mis. BulkBar mode pilih) memakai tepi bawah. */
+  hideMobileBar?: boolean;
 }) {
   const desktop = useIsDesktop();
   // SATU gerbang ponsel (viewport < 768, sama dengan judul navbar): judul tak tampil ganda pada 704-767 px.
@@ -457,7 +460,7 @@ export function ViewPage({
           </SheetContent>
         </Sheet>
       ) : null}
-      {!desktop && (primaryActions.length > 0 || menuActions.length > 0) ? (
+      {!desktop && !hideMobileBar && (primaryActions.length > 0 || menuActions.length > 0) ? (
         <StickyActionBar label="Aksi halaman" busy={visibleActions.some((entry) => entry.busy)}>
           <div
             data-tour={actionsTour}
@@ -494,10 +497,26 @@ export function ViewPage({
 }
 
 /** Bagian isi View: judul kecil + isi. */
-export function ViewSection({ title, children }: { title: ReactNode; children: ReactNode }) {
+export function ViewSection({
+  title,
+  actions,
+  children,
+}: {
+  title: ReactNode;
+  /** Aksi section, sebaris dengan judul (rata kanan). */
+  actions?: ReactNode;
+  children: ReactNode;
+}) {
   return (
     <section className="space-y-2">
-      <h2 className="text-sm font-semibold text-muted-foreground">{title}</h2>
+      {actions ? (
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-sm font-semibold text-muted-foreground">{title}</h2>
+          <div className="flex flex-wrap items-center gap-2">{actions}</div>
+        </div>
+      ) : (
+        <h2 className="text-sm font-semibold text-muted-foreground">{title}</h2>
+      )}
       {children}
     </section>
   );

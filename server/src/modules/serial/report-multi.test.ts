@@ -250,6 +250,15 @@ describe('edit, catatan, tambah, dan keluarkan unit', () => {
       message: 'Cek komponen',
     });
     expect(noted.ok).toBe(true);
+    // Catatan tambahan ikut tertuang di catatan laporan, dan ringkasan daftar memuat "<SN>: <catatan>" per baris.
+    const afterNote = await call(SVC, 'serialReports.get', { id: lp.id });
+    expect(afterNote.data.note).toContain('Cek komponen');
+    expect(afterNote.data.note.startsWith('Diperbarui servis @[OK-001]')).toBe(true);
+    const listedAfter = await call(SVC, 'serialReports.list', { status: 'active' });
+    const summary =
+      listedAfter.data.items.find((r: { id: string }) => r.id === lp.id)?.summary ?? '';
+    expect(summary.split('\n')[0]).toContain('Diperbarui servis');
+    expect(summary).toContain('Cek komponen');
     const noteAudit = await env.DB.prepare(
       "SELECT action, target_id FROM audit_log WHERE target_id = ? AND action = 'serialreport.note'",
     )

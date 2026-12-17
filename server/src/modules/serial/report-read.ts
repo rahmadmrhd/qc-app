@@ -16,6 +16,7 @@ import type {
   SerialReportTimelineUnitDto,
   SerialReportUnitDto,
 } from '@shared/contract';
+import { markdownToPlain } from '@shared/markdown-plain';
 import { wibDateIso } from '@shared/postel';
 import {
   normalizeSerial,
@@ -76,6 +77,23 @@ interface ReportCaseAggRow {
   outcome: string;
   removed_at: string;
   unit_photo_ids: string;
+  unit_note: string;
+  serial: string | null;
+}
+
+/** Ringkasan kolom daftar: catatan laporan di atas, lalu satu baris "<SN>: <catatan>" per Serial Number yang punya catatan. */
+function composeReportSummary(reportNote: string, cases: readonly ReportCaseAggRow[]): string {
+  const lines: string[] = [];
+  const head = markdownToPlain(reportNote).text.trim();
+  if (head !== '') lines.push(head);
+  for (const c of cases) {
+    if (c.removed_at !== '') continue;
+    const text = markdownToPlain(c.unit_note)
+      .text.trim()
+      .replace(/\s*\n\s*/g, ' ');
+    if (text !== '') lines.push(`${c.serial ?? ''}: ${text}`);
+  }
+  return lines.join('\n');
 }
 
 const LAST_REPORT_ACTIVITY_SQL =
@@ -152,7 +170,7 @@ export async function listSerialReports(
   const aggByReport = new Map<string, ReportCaseAggRow[]>();
   if (reportIds.length > 0) {
     const caseRows = await env.DB.prepare(
-      `SELECT c.report_id, s.status AS serial_status, c.closed_on, c.outcome, c.removed_at, c.unit_photo_ids FROM serial_cases c LEFT JOIN serials s ON s.id = c.serial_id WHERE c.report_id IN (${placeholders(reportIds.length)}) AND (c.removed_at <> '' OR s.deleted_at = '')`,
+      `SELECT c.report_id, s.status AS serial_status, c.closed_on, c.outcome, c.removed_at, c.unit_photo_ids, c.unit_note, s.serial FROM serial_cases c LEFT JOIN serials s ON s.id = c.serial_id WHERE c.report_id IN (${placeholders(reportIds.length)}) AND (c.removed_at <> '' OR s.deleted_at = '') ORDER BY c.created_at ASC, c.number ASC`,
     )
       .bind(...reportIds)
       .all<ReportCaseAggRow>();
@@ -242,7 +260,7 @@ function buildReportSummary(
     durationDays: daysBetween(row.opened_on.trim(), closedOn ?? today) ?? 0,
     reporter: row.created_by,
     reporterName: publicActorName(row.reporter_name ?? row.created_by),
-    summary: caseSummary(row.note),
+    summary: composeReportSummary(row.note, cases),
     activeUnitCount,
     totalUnitCount: cases.length,
     removedUnitCount,
@@ -482,6 +500,8 @@ export async function getSerialReport(
     outcome: u.outcome,
     removed_at: u.removed_at,
     unit_photo_ids: u.unit_photo_ids,
+    unit_note: u.unit_note,
+    serial: u.serial,
   }));
   const summary = buildReportSummary(
     {
