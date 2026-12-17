@@ -15,6 +15,28 @@ import {
 } from './proof/validate';
 import { lookupSerialsMany } from './recheck-entry';
 import { lookupSerials, reportNewSerial } from './report';
+import { actSerialReportBatch, serviceBatchSerialReport } from './report-batch';
+import { createSerialReport } from './report-create';
+import {
+  addSerialReportNote,
+  addSerialReportUnits,
+  removeSerialReportUnits,
+  updateSerialReport,
+  updateSerialReportUnit,
+} from './report-manage';
+import { getSerialReport, listSerialReports } from './report-read';
+import {
+  validateAddSerialReportNote,
+  validateAddSerialReportUnits,
+  validateCreateSerialReport,
+  validateGetSerialReport,
+  validateRemoveSerialReportUnits,
+  validateSerialReportActBatch,
+  validateSerialReportList,
+  validateSerialReportServiceBatch,
+  validateUpdateSerialReport,
+  validateUpdateSerialReportUnit,
+} from './report-validate';
 import {
   buOptions,
   getSerial,
@@ -82,6 +104,16 @@ type SerialMethod =
   | 'serialServiceSettings.save'
   | 'serialCases.list'
   | 'serialCases.get'
+  | 'serialReports.list'
+  | 'serialReports.create'
+  | 'serialReports.get'
+  | 'serialReports.update'
+  | 'serialReports.note'
+  | 'serialReports.addUnits'
+  | 'serialReports.removeUnits'
+  | 'serialReports.updateUnit'
+  | 'serialReports.actBatch'
+  | 'serialReports.serviceBatch'
   | 'serialProofs.upload'
   | 'serialProofs.get'
   | 'serialProofs.remove'
@@ -174,6 +206,72 @@ export function serialRoutes(): Pick<RouteTable, SerialMethod> {
       permission: READ_PERMISSION,
       validate: validateGetSerialCase,
       handler: (input, ctx) => getSerialCase(ctx.env, ctx.user, input),
+    },
+    // Laporan Rusak banyak unit (`serialReports.*`).
+    'serialReports.list': {
+      permission: READ_PERMISSION,
+      validate: validateSerialReportList,
+      handler: (input, ctx) => listSerialReports(ctx.env, ctx.user, input),
+    },
+    'serialReports.create': {
+      permission: { module: 'serial', level: 'edit' },
+      validate: validateCreateSerialReport,
+      handler: (input, ctx) => createSerialReport(ctx.env, ctx.user, input),
+    },
+    'serialReports.get': {
+      permission: READ_PERMISSION,
+      validate: validateGetSerialReport,
+      handler: (input, ctx) => getSerialReport(ctx.env, ctx.user, input),
+    },
+    'serialReports.update': {
+      permission: {
+        anyOf: [
+          { module: 'serial', level: 'edit' },
+          { module: 'serialservice', level: 'edit' },
+        ],
+      },
+      validate: validateUpdateSerialReport,
+      handler: (input, ctx) => updateSerialReport(ctx.env, ctx.user, input),
+    },
+    'serialReports.note': {
+      permission: {
+        anyOf: [
+          { module: 'serial', level: 'edit' },
+          { module: 'serialservice', level: 'edit' },
+        ],
+      },
+      validate: validateAddSerialReportNote,
+      handler: (input, ctx) => addSerialReportNote(ctx.env, ctx.user, input),
+    },
+    'serialReports.addUnits': {
+      permission: { module: 'serial', level: 'edit' },
+      validate: validateAddSerialReportUnits,
+      handler: (input, ctx) => addSerialReportUnits(ctx.env, ctx.user, input),
+    },
+    'serialReports.removeUnits': {
+      permission: { module: 'serial', level: 'edit' },
+      validate: validateRemoveSerialReportUnits,
+      handler: (input, ctx) => removeSerialReportUnits(ctx.env, ctx.user, input),
+    },
+    'serialReports.updateUnit': {
+      permission: {
+        anyOf: [
+          { module: 'serial', level: 'edit' },
+          { module: 'serialservice', level: 'edit' },
+        ],
+      },
+      validate: validateUpdateSerialReportUnit,
+      handler: (input, ctx) => updateSerialReportUnit(ctx.env, ctx.user, input),
+    },
+    'serialReports.actBatch': {
+      permission: { module: 'serial', level: 'edit' },
+      validate: validateSerialReportActBatch,
+      handler: (input, ctx) => actSerialReportBatch(ctx.env, ctx.user, input),
+    },
+    'serialReports.serviceBatch': {
+      permission: { module: 'serialservice', level: 'edit' },
+      validate: validateSerialReportServiceBatch,
+      handler: (input, ctx) => serviceBatchSerialReport(ctx.env, ctx.user, input),
     },
     // Bukti foto QC: unggah, buang, dan coba lagi butuh `serial: edit` (global; BU diperiksa saat foto ditautkan pada
     // Simpan dan pada buang/coba lagi foto yang sudah punya serial). Ambil: pembaca serial atau serialservice; draft hanya

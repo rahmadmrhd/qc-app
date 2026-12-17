@@ -191,7 +191,11 @@ describe('serials.reportNew', () => {
     expect(JSON.parse(events[1]?.changes_json ?? '[]')).toEqual([
       { field: 'status', from: null, to: 'Dilaporkan' },
     ]);
-    expect(JSON.parse(events[1]?.data_json ?? '{}')).toEqual({ caseNumber: 'LP/A/2611-0001' });
+    expect(JSON.parse(events[1]?.data_json ?? '{}')).toEqual({
+      caseNumber: 'LP/A/2611-0001',
+      reportId: expect.any(String),
+      reportNumber: 'LP/A/2611-0001',
+    });
     expect(JSON.parse(events[0]?.data_json ?? '{}')).toMatchObject({
       locationId: 'loc-sby',
       locationName: 'Surabaya',
@@ -317,6 +321,25 @@ describe('serials.reportNew', () => {
     const bad = await report({ serial: 'NEW-2', message: `![x](qcfile:${foreignId})` });
     expect(bad.error?.code).toBe('VALIDATION');
     expect(await count('serials')).toBe(1);
+    // Lampiran photoIds terpisah dicatat pada data kejadian report_failure dan diklaim ke serial.
+    const upPhoto = await restClient(env).post('/files?width=2&height=2', {
+      email: W,
+      raw: bytes,
+      headers: { 'content-type': 'image/png' },
+    });
+    const photoId = (await jsonOf(upPhoto)).id as string;
+    const withPhoto = await report({
+      serial: 'NEW-PHOTO-1',
+      message: 'Layar bergaris',
+      photoIds: [photoId],
+    });
+    expect(withPhoto.ok).toBe(true);
+    const ev = await env.DB.prepare(
+      "SELECT data_json FROM serial_events WHERE serial_id = ? AND type = 'report_failure'",
+    )
+      .bind(withPhoto.data.id)
+      .first<{ data_json: string }>();
+    expect(JSON.parse(ev?.data_json ?? '{}').photoIds).toEqual([photoId]);
   });
 
   test('laporan baru lalu aksi lanjutan: serial siap dikirim ke servis', async () => {

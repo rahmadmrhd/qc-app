@@ -61,6 +61,10 @@ export function auditTargetLink(
       return canAnywhere(me, 'serial', 'view') || canAnywhere(me, 'serialservice', 'view')
         ? { to: '/serial/$serialId', params: { serialId: id } }
         : undefined;
+    case 'serialReport':
+      return canAnywhere(me, 'serial', 'view') || canAnywhere(me, 'serialservice', 'view')
+        ? { to: '/serial/reports/$caseId', params: { caseId: id } }
+        : undefined;
     case 'warehouseOrder':
       return canReadWarehouse(me)
         ? { to: '/serial/gudang/riwayat/so/$orderId', params: { orderId: id } }

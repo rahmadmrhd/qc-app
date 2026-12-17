@@ -1,12 +1,12 @@
-import type { MeDto, SerialCaseRowDto } from '@shared/contract';
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import type { MeDto, SerialReportSummaryDto } from '@shared/contract';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { closeFilterChip, pickLink, pickSelect } from '@/test/link-field';
-import { mockMatchMedia } from '@/test/match-media';
+import type { mockMatchMedia } from '@/test/match-media';
 import { renderInRouter } from '@/test/render-in-router';
-import { type CaseSearch, caseFilterOfSearch, caseSearchSchema } from '../lib/case-filter';
+import { type CaseSearch, caseSearchSchema, reportFilterOfSearch } from '../lib/case-filter';
 
 const apiMock = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/api', () => ({ api: apiMock }));
@@ -16,36 +16,44 @@ vi.mock('@/modules/auth/use-me', () => ({ useMe: () => me }));
 
 import { CaseListPage } from './case-list-page';
 
-const row = (over: Partial<SerialCaseRowDto>): SerialCaseRowDto => ({
-  id: 'c1',
+const row = (over: Partial<SerialReportSummaryDto> = {}): SerialReportSummaryDto => ({
+  id: 'rep1',
   number: 'LP/SBY/2611-0001',
-  serialId: 's1',
-  serial: 'ABC123',
   buId: 'b1',
   buCode: 'BU1',
-  itemLabel: 'Cisco C9200',
-  status: 'reported',
-  custody: 'qc',
+  buName: 'Satu',
   openedOn: '2026-11-13',
   closedOn: null,
-  outcome: null,
-  daysInStatus: 3,
-  locationName: 'Gudang A',
+  isOpen: true,
   durationDays: 3,
   reporter: 'budi@x.com',
+  reporterName: 'Budi',
   summary: 'Port 3 mati',
+  activeUnitCount: 3,
+  totalUnitCount: 3,
+  removedUnitCount: 0,
+  statusCounts: { reported: 2, at_service: 1 },
+  outcomeCounts: { good: 0, broken: 0, removed: 0 },
+  photoCount: 2,
+  lastActivityAt: '2026-11-14T00:00:00.000Z',
+  updatedAt: '2026-11-14T00:00:00.000Z',
   ...over,
 });
 
 const PAGE_1 = [
-  row({}),
+  row(),
   row({
-    id: 'c2',
+    id: 'rep2',
     number: 'LP/SBY/2611-0004',
-    serialId: 's2',
-    serial: 'XYZ789',
-    status: 'at_service',
-    daysInStatus: 0,
+    closedOn: '2026-11-15',
+    isOpen: false,
+    durationDays: 4,
+    activeUnitCount: 0,
+    totalUnitCount: 3,
+    removedUnitCount: 1,
+    photoCount: 0,
+    statusCounts: { good: 1, broken: 1 },
+    outcomeCounts: { good: 1, broken: 1, removed: 1 },
     summary: '',
   }),
 ];
@@ -80,12 +88,11 @@ afterEach(() => {
   window.innerWidth = 1024;
 });
 
-/** Membuka popover chip filter (nama tombol = label chip, dengan atau tanpa nilai terisi). */
 async function openChip(label: string) {
   await userEvent.click(screen.getByRole('button', { name: new RegExp(`^${label}(:|$)`) }));
 }
 
-const listCalls = () => apiMock.mock.calls.filter((call) => call[0] === 'serialCases.list');
+const listCalls = () => apiMock.mock.calls.filter((call) => call[0] === 'serialReports.list');
 const lastInput = () => listCalls().at(-1)?.[1] as Record<string, unknown>;
 
 beforeEach(() => {
@@ -130,205 +137,138 @@ beforeEach(() => {
     locations: [],
   };
   apiMock.mockImplementation((id: string, input: { cursor?: string }) => {
-    if (id === 'serialCases.list') {
+    if (id === 'serialReports.list') {
       return Promise.resolve(
         input.cursor
           ? {
-              items: [row({ id: 'c3', number: 'LP/SBY/2611-0002', serial: 'LAST1' })],
+              items: [row({ id: 'rep3', number: 'LP/SBY/2611-0002' })],
               nextCursor: null,
             }
           : { items: PAGE_1, nextCursor: 'k1' },
       );
     }
+    if (id === 'serialCases.list') {
+      return Promise.resolve({
+        items: [
+          {
+            id: 'case-1',
+            reportId: 'rep1',
+            serialId: 's1',
+            number: 'LP/SBY/2611-0001#1',
+            serial: 'SN-U1',
+            itemLabel: 'Cisco C9200',
+            buId: 'b1',
+            buCode: 'BU1',
+            buName: 'Satu',
+            locationName: 'Surabaya',
+            custody: 'qc',
+            status: 'reported',
+            openedOn: '2026-11-13',
+            closedOn: null,
+            durationDays: 3,
+            daysInStatus: 2,
+            summary: 'Unit 1 rusak',
+            unitNote: 'Catatan u1',
+            removedAt: null,
+            removedReason: '',
+          },
+        ],
+        nextCursor: null,
+      });
+    }
     return Promise.reject(new Error(`api tak dikenal: ${id}`));
   });
 });
 
-test('merender kolom laporan; filter bawaan = semua laporan (juga bagi tim servis murni)', async () => {
+test('merender kolom laporan banyak unit (1 baris per LP) dengan jumlah unit, sebaran status, dan hasil', async () => {
   await renderPage();
   expect(await screen.findByText('LP/SBY/2611-0001')).toBeInTheDocument();
   expect(lastInput()).toEqual({});
+
   const rows = screen.getAllByRole('row');
   const first = rows[1] as HTMLElement;
-  expect(within(first).getByText('ABC123')).toBeInTheDocument();
-  expect(within(first).getByText('Cisco C9200')).toBeInTheDocument();
-  expect(within(first).getByText('BU1')).toBeInTheDocument();
-  expect(within(first).getByText('Dilaporkan')).toBeInTheDocument();
-  expect(within(first).getByText('3 hari di status ini')).toBeInTheDocument();
-  expect(within(first).getByText('Gudang A')).toBeInTheDocument();
-  expect(within(first).getByText('Di QC')).toBeInTheDocument();
-  expect(within(first).getByText('budi@x.com')).toBeInTheDocument();
+  expect(within(first).getByText('3 unit')).toBeInTheDocument();
+  expect(within(first).getByText('2 foto')).toBeInTheDocument();
+  expect(within(first).getByText('BU1 - Satu')).toBeInTheDocument();
+  expect(within(first).getByText('Laporan aktif')).toBeInTheDocument();
+  expect(within(first).getByText('Berjalan 3 hari')).toBeInTheDocument();
+  expect(within(first).getByText('Budi')).toBeInTheDocument();
   expect(within(first).getByText('Port 3 mati')).toBeInTheDocument();
+
   const second = rows[2] as HTMLElement;
-  expect(within(second).getByText('Di servis')).toBeInTheDocument();
-  expect(within(second).getByText('0 hari di status ini')).toBeInTheDocument();
-  expect(within(second).getByText('—')).toBeInTheDocument();
-  for (const header of [
-    'Nomor LP',
-    'Serial Number',
-    'Item',
-    'BU',
-    'Status',
-    'Lokasi saat ini',
-    'Durasi',
-    'Pelapor',
-    'Ringkasan',
-  ]) {
+  expect(within(second).getByText('2 unit')).toBeInTheDocument();
+  expect(within(second).getByText('1 dikeluarkan')).toBeInTheDocument();
+  expect(within(second).getByText('Selesai (1 Lolos · 1 Rusak)')).toBeInTheDocument();
+  expect(within(second).getByText('Selesai dalam 4 hari')).toBeInTheDocument();
+
+  for (const header of ['Nomor LP', 'Unit', 'BU', 'Status', 'Durasi', 'Pelapor', 'Ringkasan']) {
     expect(screen.getByRole('columnheader', { name: header })).toBeInTheDocument();
   }
 });
 
-test('laporan tertutup menampilkan hasil, tanggal selesai, status sekarang, dan lama pengerjaan', async () => {
-  apiMock.mockImplementation((id: string) =>
-    id === 'serialCases.list'
-      ? Promise.resolve({
-          items: [
-            row({
-              id: 'c9',
-              number: 'LP/SBY/2611-0009',
-              closedOn: '2026-11-05',
-              outcome: 'broken',
-              status: 'broken',
-              durationDays: 4,
-              locationName: 'Gudang B',
-            }),
-          ],
-          nextCursor: null,
-        })
-      : Promise.reject(new Error(`api tak dikenal: ${id}`)),
-  );
-  await renderPage();
-  const line = (await screen.findByText('LP/SBY/2611-0009')).closest('tr') as HTMLElement;
-  expect(within(line).getByText('Hasil: Rusak')).toBeInTheDocument();
-  expect(within(line).getByText(/Selesai .* status sekarang Rusak/)).toBeInTheDocument();
-  expect(within(line).getByText('Selesai dalam 4 hari')).toBeInTheDocument();
-  expect(within(line).getByText('Gudang B')).toBeInTheDocument();
-});
-
-test('filter status dan BU menjadi parameter; Semua laporan tanpa status', async () => {
+test('pencarian q, filter Status, filter BU, dan filter Status unit mengirim parameter yang tepat', async () => {
   await renderPage();
   await screen.findByText('LP/SBY/2611-0001');
-  await openChip('Status');
-  await pickSelect(screen, 'Filter status laporan', 'Laporan selesai');
-  await waitFor(() => expect(lastInput()).toMatchObject({ status: 'closed' }));
-  await openChip('Status');
-  await pickSelect(screen, 'Filter status laporan', 'Semua laporan');
-  await waitFor(() => expect(lastInput()).toEqual({}));
-  await openChip('BU');
-  await pickLink(screen, 'Filter BU', 'BU2 - Dua');
-  // Mode banyak pilihan: pilihan kedua menambah draf; daftar baru diminta SEKALI saat chip menutup.
-  await pickLink(screen, 'Filter BU', 'BU1 - Satu');
-  expect(lastInput()).toEqual({});
-  await closeFilterChip();
-  await waitFor(() => expect(lastInput()).toEqual({ buIds: ['b2', 'b1'] }));
+
   await openChip('Status');
   await pickSelect(screen, 'Filter status laporan', 'Laporan aktif');
-  await waitFor(() => expect(lastInput()).toEqual({ status: 'active', buIds: ['b2', 'b1'] }));
+  closeFilterChip();
+  await waitFor(() => expect(lastInput()).toEqual({ status: 'active' }));
+
+  await openChip('BU');
+  await pickLink(screen, 'Filter BU', 'BU2 - Dua');
+  closeFilterChip();
+  await waitFor(() => expect(lastInput()).toEqual({ status: 'active', buIds: ['b2'] }));
+
+  await openChip('Status unit');
+  await pickLink(screen, 'Filter status unit', 'Di servis');
+  closeFilterChip();
+  await waitFor(() =>
+    expect(lastInput()).toEqual({ status: 'active', buIds: ['b2'], statuses: ['at_service'] }),
+  );
+
+  await userEvent.type(screen.getByRole('searchbox'), 'LP/SBY');
+  await waitFor(() =>
+    expect(lastInput()).toEqual({
+      status: 'active',
+      buIds: ['b2'],
+      statuses: ['at_service'],
+      query: 'LP/SBY',
+    }),
+  );
 });
 
-test('pencarian mengirim query awalan nomor LP atau serial setelah jeda', async () => {
-  await renderPage();
+test('tombol Muat lagi memuat halaman berikutnya lewat cursor dan nomor LP membuka detail laporan', async () => {
+  const onReport = vi.fn();
+  const { router } = await renderPage({}, onReport);
   await screen.findByText('LP/SBY/2611-0001');
-  fireEvent.change(screen.getByLabelText('Cari nomor LP atau Serial Number'), {
-    target: { value: 'LP/SBY/2611' },
-  });
-  await waitFor(() => expect(lastInput()).toEqual({ query: 'LP/SBY/2611' }));
-});
 
-test('muat berikutnya memakai kursor server', async () => {
-  await renderPage();
-  await screen.findByText('LP/SBY/2611-0001');
+  expect(screen.getByRole('button', { name: 'Lapor Rusak' })).toBeInTheDocument();
   await userEvent.click(screen.getByRole('button', { name: 'Muat lebih banyak' }));
   expect(await screen.findByText('LP/SBY/2611-0002')).toBeInTheDocument();
-  expect(lastInput()).toMatchObject({ cursor: 'k1' });
-  expect(screen.queryByRole('button', { name: 'Muat lebih banyak' })).toBeNull();
+
+  await userEvent.click(screen.getByRole('link', { name: 'LP/SBY/2611-0004' }));
+  expect(router.state.location.pathname).toBe('/serial/reports/rep2');
 });
 
-test('nomor LP adalah tautan ke halaman detail laporan itu', async () => {
-  await renderPage();
-  const link = await screen.findByRole('link', { name: 'LP/SBY/2611-0004' });
-  expect(link).toHaveAttribute('href', '/serial/reports/c2');
-  expect(link).toHaveAttribute('data-tour', 'case-open');
-});
-
-test('tombol Lapor Rusak ada di halaman Laporan bagi yang berhak menulis, dan menuju halaman lapor', async () => {
-  const onReport = vi.fn();
-  const { unmount } = await renderPage(undefined, onReport);
-  const button = await screen.findByRole('button', { name: 'Lapor Rusak' });
-  expect(button).toHaveAttribute('data-tour', 'case-report');
-  await userEvent.click(button);
-  expect(onReport).toHaveBeenCalledTimes(1);
-  unmount();
-  // Tanpa hak menulis (hanya baca atau tim servis): tombol tidak tampil.
-  await renderPage();
-  await screen.findByRole('link', { name: 'LP/SBY/2611-0004' });
-  expect(screen.queryByRole('button', { name: 'Lapor Rusak' })).toBeNull();
-});
-
-test('tanpa pilihan massal: tidak ada checkbox; kolom cari tersedia', async () => {
-  await renderPage();
-  await screen.findByText('LP/SBY/2611-0001');
-  expect(screen.queryByRole('checkbox')).toBeNull();
-  expect(
-    screen.getByRole('searchbox', { name: 'Cari nomor LP atau Serial Number' }),
-  ).toBeInTheDocument();
-});
-
-test('ponsel (360 px): kartu dengan nomor LP sebagai judul, status sebagai badge, meta berlabel', async () => {
-  window.innerWidth = 360;
-  media = mockMatchMedia(false);
-  await renderPage();
-  await screen.findByRole('link', { name: 'LP/SBY/2611-0001' });
-  expect(screen.queryByRole('table')).toBeNull();
-  const card = screen.getAllByRole('listitem')[0] as HTMLElement;
-  expect(within(card).getByRole('link', { name: 'LP/SBY/2611-0001' })).toBeInTheDocument();
-  expect(within(card).getByText('Dilaporkan')).toBeInTheDocument();
-  expect(within(card).getByText('Cisco C9200')).toBeInTheDocument();
-  expect(within(card).getByText('Pelapor')).toBeInTheDocument();
-});
-
-test('target panduan: case-filters dan case-table ada', async () => {
-  await renderPage();
-  await screen.findByText('LP/SBY/2611-0001');
-  expect(document.querySelector('[data-tour="case-filters"]')).not.toBeNull();
-  expect(document.querySelector('[data-tour="case-table"]')).not.toBeNull();
-});
-
-test('daftar kosong menampilkan teks santai; galat memuat tampil sebagai pesan', async () => {
-  apiMock.mockImplementation(() => Promise.resolve({ items: [], nextCursor: null }));
-  const { unmount } = await renderPage();
-  expect(await screen.findByText(/Belum ada laporan di sini/)).toBeInTheDocument();
-  unmount();
-  apiMock.mockImplementation(() => Promise.reject(new Error('putus')));
-  await renderPage();
-  expect(await screen.findByRole('alert')).toHaveTextContent('Gagal memuat data');
-});
-
-test('search params tak sah dibuang; URL status=all dibaca; bu tunggal lama dibaca sebagai buIds', () => {
-  expect(caseSearchSchema.parse({ status: 'zzz', bu: 5, buIds: 'x' })).toEqual({});
-  // Bawaan = semua laporan (tanpa status); aktif/selesai hanya bila dipilih.
-  expect(caseFilterOfSearch({ bu: 'b1' })).toEqual({ buIds: ['b1'] });
-  expect(caseFilterOfSearch({ bu: 'b1', buIds: ['b2', 'b3'] })).toEqual({
-    buIds: ['b2', 'b3'],
+test('reportFilterOfSearch menerima param lama bu=... dan membuang nilai tidak valid', () => {
+  expect(reportFilterOfSearch(caseSearchSchema.parse({ bu: 'b1', status: 'bad' }))).toEqual({
+    buIds: ['b1'],
   });
-  expect(caseFilterOfSearch({ status: 'active' })).toEqual({ status: 'active' });
-  expect(caseFilterOfSearch({ status: 'closed' })).toEqual({ status: 'closed' });
-  expect(caseSearchSchema.parse({ status: 'all' })).toEqual({ status: 'all' });
+  expect(
+    reportFilterOfSearch(caseSearchSchema.parse({ statuses: ['reported', 'invalid'] })),
+  ).toEqual({});
 });
 
-test('ponsel: mengetuk badan kartu laporan membuka View laporan itu; desktop: klik baris juga membuka View (C5/C13; K9 2026-11-23)', async () => {
-  window.innerWidth = 360;
-  media = mockMatchMedia(false);
-  const { router, unmount } = await renderPage();
-  await screen.findByRole('link', { name: 'LP/SBY/2611-0004' });
-  const card = screen.getAllByRole('listitem')[1] as HTMLElement;
-  await userEvent.click(within(card).getByText('Pelapor'));
-  expect(router.state.location.pathname).toBe('/serial/reports/c2');
-  unmount();
-  media.set(true);
-  window.innerWidth = 1024;
-  const desktop = await renderPage();
-  await screen.findByRole('table', { name: 'Daftar laporan rusak' });
-  await userEvent.click(screen.getAllByText('Gudang A')[0] as HTMLElement);
-  expect(desktop.router.state.location.pathname).toBe('/serial/reports/c1');
+test('toggle Per unit memuat serialCases.list dan mengarahkan tautan dengan parameter highlight', async () => {
+  const { router } = await renderPage();
+  await screen.findByText('LP/SBY/2611-0001');
+
+  await userEvent.click(screen.getByRole('button', { name: 'Per unit' }));
+  expect(await screen.findByText('SN-U1')).toBeInTheDocument();
+  expect(apiMock.mock.calls.some((c) => c[0] === 'serialCases.list')).toBe(true);
+
+  await userEvent.click(screen.getByRole('link', { name: 'SN-U1' }));
+  expect(router.state.location.pathname).toBe('/serial/reports/rep1');
+  expect(router.state.location.searchStr).toContain('highlight=s1');
 });

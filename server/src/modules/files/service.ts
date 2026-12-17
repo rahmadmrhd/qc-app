@@ -167,6 +167,21 @@ async function serialFileVisible(
   return serialManage?.(await involvedBuIds(env.DB, serialId)) ?? false;
 }
 
+/** Induk LP (`serial_reports`) terlihat bagi viewer? SATU kueri; himpunan kosong tanpa kueri. */
+async function serialReportFileVisible(
+  env: Env,
+  reportId: string,
+  serialBuIds: readonly string[],
+): Promise<boolean> {
+  if (serialBuIds.length === 0) return false;
+  const row = await env.DB.prepare(
+    `SELECT 1 AS ok FROM serial_reports WHERE id = ? AND bu_id IN (${serialBuIds.map(() => '?').join(',')}) LIMIT 1`,
+  )
+    .bind(reportId, ...serialBuIds)
+    .first<{ ok: number }>();
+  return row !== null;
+}
+
 /** Item pemilik berkas terlihat bagi viewer? SATU kueri (`LIMIT 1`); himpunan kosong tanpa kueri. */
 async function itemFileVisible(
   env: Env,
@@ -206,12 +221,19 @@ export async function readFile(
   if (isPostel && viewer.canReadPostelFiles !== true) {
     throw appError('NOT_FOUND', 'Berkas tidak ditemukan');
   }
-  // Gambar pesan serial dan foto bukti QC (`serialproof`): SEBELUM cabang `itemBuIds` (yang membiarkan pemilik lain
-  // lolos); hanya lewat BU serial pemiliknya (`owner_id` = id serial).
+  // Gambar pesan serial, foto bukti QC (`serialproof`), dan foto lampiran LP (`serialreport`): SEBELUM cabang
+  // `itemBuIds` (yang membiarkan pemilik lain lolos); hanya lewat BU serial/LP pemiliknya.
   const isSerial = record.ownerType === 'serial' || record.ownerType === 'serialproof';
   if (
     isSerial &&
     !(await serialFileVisible(env, record.ownerId, viewer.serialBuIds ?? [], viewer.serialManage))
+  ) {
+    throw appError('NOT_FOUND', 'Berkas tidak ditemukan');
+  }
+  const isSerialReport = record.ownerType === 'serialreport';
+  if (
+    isSerialReport &&
+    !(await serialReportFileVisible(env, record.ownerId, viewer.serialBuIds ?? []))
   ) {
     throw appError('NOT_FOUND', 'Berkas tidak ditemukan');
   }
@@ -221,7 +243,15 @@ export async function readFile(
     const isSticker = record.ownerType === 'sticker' && viewer.canReadStickerFiles;
     // Gambar pustaka stiker (3b-1): pemegang `sticker: view` atau `item: view`, tanpa batas BU.
     const isGuide = record.ownerType === 'stickerguide' && viewer.canReadStickerFiles;
-    if (!isLogo && !isOwnPending && !isSticker && !isGuide && !isPostel && !isSerial)
+    if (
+      !isLogo &&
+      !isOwnPending &&
+      !isSticker &&
+      !isGuide &&
+      !isPostel &&
+      !isSerial &&
+      !isSerialReport
+    )
       throw appError('NOT_FOUND', 'Berkas tidak ditemukan');
   } else if (
     record.ownerType === 'item' &&
@@ -282,13 +312,15 @@ export async function planAttachFiles(
     } else if (
       (file.ownerType === 'item' && ownerType !== 'item') ||
       (file.ownerType === 'postel' && ownerType !== 'postel') ||
-      // Gambar serial hanya boleh dipakai ulang pada serial pemiliknya; jalur lain atau serial lain dijawab generik
-      // (tanpa membuka bahwa berkas itu ada dan milik serial/BU lain).
+      // Gambar serial/LP hanya boleh dipakai ulang pada serial/LP pemiliknya; jalur lain atau pemilik lain dijawab
+      // generik (tanpa membuka bahwa berkas itu ada dan milik serial/LP/BU lain).
       (file.ownerType === 'serial' && (ownerType !== 'serial' || file.ownerId !== ownerId)) ||
+      (file.ownerType === 'serialreport' &&
+        (ownerType !== 'serialreport' || file.ownerId !== ownerId)) ||
       // Foto bukti QC dibuat langsung berpemilik oleh job `serial_proof`; tak pernah dipasang lewat jalur mana pun.
       file.ownerType === 'serialproof'
     ) {
-      // Berkas item, Postel, atau serial yang dikirim ke jalur lain (logo QR, stiker): jawab seperti berkas tak dikenal,
+      // Berkas item, Postel, atau serial/LP yang dikirim ke jalur lain (logo QR, stiker): jawab seperti berkas tak dikenal,
       // tanpa membuka keberadaannya (pemilik Postel hanya terlihat bagi pembaca modul Postel).
       throw appError('VALIDATION', 'Ada berkas yang tidak dikenal');
     } else if (file.ownerType !== ownerType || file.ownerId !== ownerId) {
@@ -300,18 +332,18 @@ export async function planAttachFiles(
       "UPDATE files SET owner_type = ?, owner_id = ? WHERE id = ? AND status = 'active' AND owner_type = ''",
     ).bind(ownerType, ownerId, file.id),
   );
-  // Gambar serial: dua aksi serentak oleh pengunggah yang sama tidak boleh memasang unggahan yang sama ke dua serial
-  // (BU berbeda). `UPDATE ... AND owner_type = ''` hanya membuat pemasang kedua tak mengubah baris; penjaga hitungan ini
-  // membatalkan seluruh batch bila ada berkas yang tidak berakhir milik serial ini (pola penjaga lampiran Postel).
-  if (ownerType === 'serial' && toClaim.length > 0) {
+  // Gambar serial / lampiran LP: dua aksi serentak oleh pengunggah yang sama tidak boleh memasang unggahan yang sama
+  // ke dua entitas (BU berbeda). `UPDATE ... AND owner_type = ''` hanya membuat pemasang kedua tak mengubah baris;
+  // penjaga hitungan ini membatalkan seluruh batch bila ada berkas yang tidak berakhir milik target ini.
+  if ((ownerType === 'serial' || ownerType === 'serialreport') && toClaim.length > 0) {
     claims.push(
       env.DB.prepare(
         `SELECT CASE WHEN (SELECT COUNT(*) FROM files WHERE id IN (${toClaim
           .map(() => '?')
           .join(
             ',',
-          )}) AND status = 'active' AND owner_type = 'serial' AND owner_id = ?) <> ? THEN ${CAS_FAIL_SQL} ELSE 0 END AS guard_ok`,
-      ).bind(...toClaim.map((file) => file.id), ownerId, toClaim.length),
+          )}) AND status = 'active' AND owner_type = ? AND owner_id = ?) <> ? THEN ${CAS_FAIL_SQL} ELSE 0 END AS guard_ok`,
+      ).bind(...toClaim.map((file) => file.id), ownerType, ownerId, toClaim.length),
     );
   }
   return claims;

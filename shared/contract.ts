@@ -58,7 +58,9 @@ import type {
   SerialCustody,
   SerialEventType,
   SerialProofState,
+  SerialReportEventType,
   SerialStatus,
+  ServiceBatchStage,
   ServiceDiagnosisStage,
 } from './serials';
 import type {
@@ -2581,6 +2583,22 @@ export interface ApiContract {
   'serialCases.list': { input: SerialCaseListInput; output: SerialCaseListOutput };
   /** Detail satu laporan; serial induk tak terbaca/terhapus atau id tak ada = `NOT_FOUND` seragam. */
   'serialCases.get': { input: GetSerialCaseInput; output: SerialCaseDetailDto };
+  'serialReports.list': { input: SerialReportListInput; output: SerialReportListOutput };
+  'serialReports.create': { input: CreateSerialReportInput; output: SerialReportDetailDto };
+  'serialReports.get': { input: GetSerialReportInput; output: SerialReportDetailDto };
+  'serialReports.update': { input: UpdateSerialReportInput; output: SerialReportDetailDto };
+  'serialReports.note': { input: AddSerialReportNoteInput; output: SerialReportDetailDto };
+  'serialReports.addUnits': { input: AddSerialReportUnitsInput; output: SerialReportDetailDto };
+  'serialReports.removeUnits': {
+    input: RemoveSerialReportUnitsInput;
+    output: SerialReportDetailDto;
+  };
+  'serialReports.updateUnit': { input: UpdateSerialReportUnitInput; output: SerialReportDetailDto };
+  'serialReports.actBatch': { input: SerialReportActBatchInput; output: SerialReportDetailDto };
+  'serialReports.serviceBatch': {
+    input: SerialReportServiceBatchInput;
+    output: SerialReportDetailDto;
+  };
   'serialWarehouse.itemOptions': {
     input: ListWarehouseItemOptionsInput;
     output: WarehouseItemOptionsPageDto;
@@ -2978,6 +2996,8 @@ export interface SerialSummaryDto {
   transitOn: string | null;
   /** Nomor kasus yang sedang terbuka (`LP/<BU>/YYMM-iiii`; nomor lama `LP-YYYYMMDD-NNN` tetap sah), bila ada. */
   openCaseNumber: string | null;
+  /** Id laporan induk LP (`serial_reports.id`) untuk kasus yang sedang terbuka, bila ada. */
+  openReportId?: string | null;
   /** Entri serial ini (Tambah/Cek ulang) punya bukti foto QC. */
   hasProofPhotos: boolean;
   /** Jumlah foto bukti QC entri serial ini yang `failed` (0 = tak ada; bahan badge "Foto bermasalah"). */
@@ -3005,6 +3025,11 @@ export interface SerialCaseDto {
   openedOn: string;
   closedOn: string | null;
   outcome: 'good' | 'broken' | null;
+  /** Id laporan induk (`serial_reports.id`), bila sudah terhubung. */
+  reportId?: string;
+  /** Waktu unit dikeluarkan dari laporan (ISO UTC); tiada/null bila aktif atau selesai normal. */
+  removedAt?: string | null;
+  removedReason?: string;
 }
 export interface SerialDto extends SerialSummaryDto {
   /** Riwayat BU serial (urut `firstAt`); BU saat ini = baris dengan `leftAt` kosong. */
@@ -3165,7 +3190,12 @@ interface SerialActBase {
  * `note`, `report_failure`, `declare_broken`, `recheck_fail`, dan `recheck` hasil gagal; pada aksi lain opsional.
  */
 export type SerialActInput =
-  | (SerialActBase & { action: 'note' | 'declare_broken' | 'report_failure' })
+  | (SerialActBase & { action: 'note' })
+  | (SerialActBase & {
+      action: 'declare_broken' | 'report_failure';
+      /** Lampiran foto terpisah (`owner_type = 'serial'`, maks. 5). */
+      photoIds?: string[];
+    })
   | (SerialActBase & {
       action: 'send' | 'receive';
       /**
@@ -3179,7 +3209,12 @@ export type SerialActInput =
        */
       shipmentNote?: string;
     })
-  | (SerialActBase & { action: 'service_diagnosis'; stage: ServiceDiagnosisStage })
+  | (SerialActBase & {
+      action: 'service_diagnosis';
+      stage: ServiceDiagnosisStage;
+      /** Lampiran foto terpisah (`owner_type = 'serial'`, maks. 5). */
+      photoIds?: string[];
+    })
   | (SerialActBase & {
       action: 'recheck';
       /** Bawaan `pass`. `fail` membuka laporan (catatan wajib). */
@@ -3335,6 +3370,10 @@ export interface SerialExistingDto {
    * Hanya bila BU saat ini serial terbaca pengguna (selain itu tidak ada, pengungkapan tetap minimal): lokasi unit saat ini
    * dan kejadian terbaru (waktu ISO + nama pelaku), untuk peringatan scan ulang di Catat.
    */
+  custody?: SerialCustody;
+  openCaseId?: string;
+  openReportId?: string;
+  openReportNumber?: string;
   unitLocationId?: string;
   unitLocationLabel?: string;
   lastEventAt?: string;
@@ -3360,8 +3399,10 @@ export interface SerialReportNewInput {
   itemId: string;
   buId: string;
   locationId: string;
-  /** Markdown, wajib. */
+  /** Markdown tanpa gambar, wajib. */
   message: string;
+  /** Foto lampiran terpisah (`owner_type = 'serial'`, maks. 5). */
+  photoIds?: string[];
   /** Tanggal laporan `YYYY-MM-DD` (bukan di masa depan); jadi tanggal uji. */
   occurredOn: string;
 }
@@ -3371,6 +3412,8 @@ export interface SerialCaseListInput {
   buId?: string;
   /** Filter jamak OPSIONAL: bila dikirim bersama field tunggal di atas, yang jamak menang; daftar tak kosong, tanpa duplikat, maks. 20 nilai; hanya menyempit (hak baca pemanggil tetap berlaku). Pengganti `buId`. */
   buIds?: string[];
+  /** Filter status unit (pilihan banyak). */
+  statuses?: SerialStatus[];
   /** Awalan nomor LP atau serial. */
   query?: string;
   cursor?: string;
@@ -3378,6 +3421,10 @@ export interface SerialCaseListInput {
 }
 export interface SerialCaseRowDto {
   id: string;
+  /** Id laporan induk (`serial_reports.id`), bila ada. */
+  reportId?: string;
+  /** Nomor LP induk (sama dengan `number` pada laporan tunggal lama). */
+  reportNumber?: string;
   /** `LP/<kode BU>/YYMM-iiii` (nomor lama `LP-YYYYMMDD-NNN` tetap sah). */
   number: string;
   serialId: string;
@@ -3395,6 +3442,11 @@ export interface SerialCaseRowDto {
   openedOn: string;
   closedOn: string | null;
   outcome: 'good' | 'broken' | null;
+  /** Ringkasan catatan kerusakan unit, bila ada. */
+  unitNote?: string;
+  /** Waktu unit dikeluarkan dari laporan, bila dikeluarkan. */
+  removedAt?: string | null;
+  removedReason?: string;
   /** Hari kalender (WIB) sejak status serial terakhir berubah. */
   daysInStatus: number;
   /** Nama lokasi serial sekarang (kosong bila tidak dikenal). */
@@ -3424,6 +3476,222 @@ export interface SerialCaseDetailDto extends SerialCaseRowDto {
 export interface SerialCaseListOutput {
   items: SerialCaseRowDto[];
   nextCursor: string | null;
+}
+
+// --- Laporan Rusak Banyak Unit (grup serialReports) ---
+
+export type SerialReportUnitInput =
+  | {
+      kind: 'existing';
+      serialId: string;
+      serial: string;
+      serial2?: string;
+      unitNote: string;
+      unitPhotoIds: string[];
+    }
+  | {
+      kind: 'new';
+      serial: string;
+      serial2?: string;
+      itemId: string;
+      locationId: string;
+      unitNote: string;
+      unitPhotoIds: string[];
+    };
+
+export interface CreateSerialReportInput {
+  clientId: string;
+  buId: string;
+  openedOn: string;
+  note: string;
+  photoIds: string[];
+  units: SerialReportUnitInput[];
+}
+
+export interface SerialReportListInput {
+  status?: 'active' | 'closed';
+  buId?: string;
+  buIds?: string[];
+  statuses?: SerialStatus[];
+  query?: string;
+  cursor?: string;
+  limit?: number;
+}
+
+export interface SerialReportSummaryDto {
+  id: string;
+  number: string;
+  buId: string;
+  buCode: string;
+  buName: string;
+  openedOn: string;
+  closedOn: string | null;
+  isOpen: boolean;
+  durationDays: number;
+  reporter: string;
+  reporterName: string;
+  summary: string;
+  activeUnitCount: number;
+  totalUnitCount: number;
+  removedUnitCount: number;
+  statusCounts: Partial<Record<SerialStatus, number>>;
+  outcomeCounts: { good: number; broken: number; removed: number };
+  photoCount: number;
+  lastActivityAt: string;
+  updatedAt: string;
+}
+
+export interface SerialReportListOutput {
+  items: SerialReportSummaryDto[];
+  nextCursor: string | null;
+}
+
+export interface SerialReportServiceSummaryDto {
+  occurredOn: string;
+  stage: string;
+  actorName: string;
+  messageSummary: string;
+  photoCount: number;
+}
+
+export interface SerialReportUnitDto {
+  caseId: string;
+  caseNumber: string;
+  serialId: string;
+  serial: string;
+  serial2?: string;
+  itemId: string;
+  itemLabel: string;
+  status: SerialStatus;
+  custody: SerialCustody;
+  locationId: string;
+  locationName: string;
+  transitToLocationId: string | null;
+  transitToLocationName: string | null;
+  transitOn: string | null;
+  daysInStatus: number;
+  openedOn: string;
+  closedOn: string | null;
+  outcome: 'good' | 'broken' | null;
+  unitNote: string;
+  unitPhotoIds: string[];
+  removedAt: string | null;
+  removedBy: string;
+  removedReason: string;
+  canRemove: boolean;
+  bornFromReport: boolean;
+  lastServiceSummary?: SerialReportServiceSummaryDto;
+  updatedAt: string;
+}
+
+export interface SerialReportTimelineUnitDto {
+  caseId: string;
+  serialId: string;
+  serial: string;
+  serial2?: string;
+  itemLabel: string;
+  stage?: string;
+  message?: string;
+  photoIds?: string[];
+}
+
+export interface SerialReportTimelineItemDto {
+  id: string;
+  kind: 'batch' | 'unit' | 'report';
+  seq: number;
+  type: SerialEventType | SerialReportEventType;
+  occurredOn: string;
+  createdAt: string;
+  actorName: string;
+  actorTeam: 'qc' | 'service' | 'system';
+  message: string;
+  changes: SerialChangeDto[];
+  units: SerialReportTimelineUnitDto[];
+  photoIds: string[];
+  proofPhotos: SerialProofPhotoDto[];
+  data: Record<string, unknown>;
+}
+
+export interface SerialReportDetailDto extends SerialReportSummaryDto {
+  note: string;
+  photoIds: string[];
+  units: SerialReportUnitDto[];
+  timeline: SerialReportTimelineItemDto[];
+  canEditReport: boolean;
+  canManageUnits: boolean;
+  canServiceAct: boolean;
+  canQcAct: boolean;
+  redirectedFromCaseId?: string;
+  highlightSerialId?: string;
+}
+
+export interface GetSerialReportInput {
+  id: string;
+}
+
+export interface UpdateSerialReportInput {
+  id: string;
+  expectedUpdatedAt: string;
+  note: string;
+  photoIds: string[];
+}
+
+export interface AddSerialReportNoteInput {
+  id: string;
+  clientId: string;
+  occurredOn: string;
+  message: string;
+}
+
+export interface AddSerialReportUnitsInput {
+  id: string;
+  clientId: string;
+  occurredOn: string;
+  note: string;
+  units: SerialReportUnitInput[];
+}
+
+export interface RemoveSerialReportUnitsInput {
+  id: string;
+  clientId: string;
+  occurredOn: string;
+  reason: string;
+  serialIds: string[];
+}
+
+export interface UpdateSerialReportUnitInput {
+  id: string;
+  caseId: string;
+  expectedUpdatedAt: string;
+  unitNote: string;
+  unitPhotoIds: string[];
+}
+
+export interface SerialReportActBatchInput {
+  id: string;
+  clientId: string;
+  action: 'send' | 'receive' | 'recheck_pass' | 'recheck_fail';
+  occurredOn: string;
+  message: string;
+  toLocationId?: string;
+  shipmentNote?: string;
+  buId?: string;
+  rows: { serialId: string; stickerIds?: string[] }[];
+}
+
+export interface SerialReportServiceBatchRowInput {
+  serialId: string;
+  stage: ServiceBatchStage;
+  message: string;
+  photoIds: string[];
+}
+
+export interface SerialReportServiceBatchInput {
+  id: string;
+  clientId: string;
+  occurredOn: string;
+  message: string;
+  rows: SerialReportServiceBatchRowInput[];
 }
 /** Item yang dapat dipilih pencatat serial (hanya bidang yang dibutuhkan), dengan BU yang boleh ia tulis. */
 export interface SerialItemOptionDto {

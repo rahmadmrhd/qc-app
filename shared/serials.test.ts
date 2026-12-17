@@ -163,6 +163,7 @@ describe('serialCaseNumber dan kelompok riwayat (5b)', () => {
       'recheck',
       'recheck_pass',
       'recheck_fail',
+      'removed_from_report',
     ]);
     expect([...SERIAL_HISTORY_GROUPS.changes]).toEqual(['data_changed', 'stickers_applied']);
     for (const type of [...SERIAL_HISTORY_GROUPS.checks, ...SERIAL_HISTORY_GROUPS.changes]) {

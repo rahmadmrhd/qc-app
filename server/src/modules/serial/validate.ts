@@ -37,6 +37,7 @@ import {
   SERIAL_CUSTODIES,
   SERIAL_LIMITS,
   SERIAL_PROOF_LIMITS,
+  SERIAL_REPORT_LIMITS,
   SERIAL_STATUSES,
   SERVICE_DIAGNOSIS_STAGES,
   type SerialAction,
@@ -158,7 +159,12 @@ export function validateSaveSerialBatch(raw: unknown): SaveSerialBatchInput {
 
 /** Daftar id foto bukti: maks. `perEntryMax`, tiap id teks pendek, tanpa ganda; `null` bila bentuknya tidak sah. */
 function readProofPhotoIds(value: unknown): string[] | null {
-  if (!Array.isArray(value) || value.length > SERIAL_PROOF_LIMITS.perEntryMax) return null;
+  return readUnitPhotoIds(value, SERIAL_PROOF_LIMITS.perEntryMax);
+}
+
+/** Daftar id foto lampiran: maks. `max`, tiap id teks pendek, tanpa ganda; `null` bila bentuknya tidak sah. */
+export function readUnitPhotoIds(value: unknown, max: number): string[] | null {
+  if (!Array.isArray(value) || value.length > max) return null;
   const ids: string[] = [];
   for (const entry of value) {
     if (!isText(entry, 100) || ids.includes(entry)) return null;
@@ -525,11 +531,11 @@ export function validateUpdateSerialBatch(raw: unknown): UpdateSerialBatchInput 
 /** Field tambahan yang boleh ada per aksi (selain id, expectedUpdatedAt, action, occurredOn, message). */
 const ACT_EXTRA_KEYS: Record<SerialAction, readonly string[]> = {
   note: [],
-  report_failure: [],
-  declare_broken: [],
+  report_failure: ['photoIds'],
+  declare_broken: ['photoIds'],
   send: ['toLocationId', 'shipmentNote'],
   receive: ['toLocationId'],
-  service_diagnosis: ['stage'],
+  service_diagnosis: ['stage', 'photoIds'],
   recheck: ['result', 'buId', 'stickerIds', 'proofPhotoIds'],
   recheck_pass: ['buId', 'stickerIds', 'proofPhotoIds'],
   recheck_fail: ['stickerIds', 'proofPhotoIds'],
@@ -543,11 +549,13 @@ const ACT_ALL_EXTRA_KEYS = [
   'buId',
   'stickerIds',
   'proofPhotoIds',
+  'photoIds',
 ] as const;
 
 const ACT_EXTRA_MESSAGES: Record<string, string> = {
   stickerIds: 'Stiker hanya untuk cek ulang atau tempel stiker',
   proofPhotoIds: 'Foto bukti hanya untuk cek ulang',
+  photoIds: 'Foto lampiran hanya untuk lapor rusak, diagnosis servis, atau nyatakan rusak',
   stage: 'Tahap hanya untuk diagnosis',
   toLocationId: 'Lokasi hanya untuk kirim atau terima',
   shipmentNote: 'Catatan pengiriman hanya untuk kirim',
@@ -691,6 +699,12 @@ export function validateSerialAct(raw: unknown): SerialActInput {
     const proofPhotoIds = readProofPhotoIds(proofRaw);
     if (proofPhotoIds === null) reader.fail('proofPhotoIds', 'Daftar foto tidak valid');
     else if (proofPhotoIds.length > 0) out.proofPhotoIds = proofPhotoIds;
+  }
+  const photoRaw = source.photoIds;
+  if (allowed.includes('photoIds') && photoRaw !== undefined && photoRaw !== null) {
+    const photoIds = readUnitPhotoIds(photoRaw, SERIAL_REPORT_LIMITS.unitPhotosMax);
+    if (photoIds === null) reader.fail('photoIds', 'Daftar foto tidak valid');
+    else if (photoIds.length > 0) out.photoIds = photoIds;
   }
   reader.done();
   return out as unknown as SerialActInput;
@@ -865,6 +879,13 @@ export function validateSerialReportNew(raw: unknown): SerialReportNewInput {
   if (occurredOn !== '' && !isIsoDate(occurredOn)) reader.fail('occurredOn', 'Tanggal tidak valid');
   const message = readMessage(reader);
   if (message.trim() === '') reader.fail('message', 'Isi dulu catatan laporannya');
+  const photoRaw = reader.raw('photoIds');
+  let photoIds: string[] | undefined;
+  if (photoRaw !== undefined && photoRaw !== null) {
+    const parsed = readUnitPhotoIds(photoRaw, SERIAL_REPORT_LIMITS.unitPhotosMax);
+    if (parsed === null) reader.fail('photoIds', 'Daftar foto tidak valid');
+    else if (parsed.length > 0) photoIds = parsed;
+  }
   reader.done();
   return {
     serial,
@@ -873,11 +894,12 @@ export function validateSerialReportNew(raw: unknown): SerialReportNewInput {
     buId,
     locationId,
     message,
+    ...(photoIds === undefined ? {} : { photoIds }),
     occurredOn,
   };
 }
 
-/** Daftar Laporan: semua filter opsional; `status` `active`/`closed`; `limit` 1-100; kursor = `created_at|number`. */
+/** Daftar Laporan: semua filter opsional; `status` `active`/`closed`; `statuses` filter status unit; `limit` 1-100; kursor = `created_at|number`. */
 export function validateSerialCaseList(raw: unknown): SerialCaseListInput {
   const reader = readObject(raw ?? {});
   const status = reader.str('status', { max: 16 });
@@ -886,6 +908,7 @@ export function validateSerialCaseList(raw: unknown): SerialCaseListInput {
   }
   const buId = reader.str('buId', { max: 100 });
   const buIds = readFilterList(reader, 'buIds');
+  const statuses = readFilterList(reader, 'statuses', { allowed: LIST_STATUS });
   const query = reader.str('query', { max: 100 });
   // `<0|1>|<aktivitas terakhir>|<nomor>` (nomor maks. 64 karakter + waktu ISO 24 karakter).
   const cursor = reader.str('cursor', { max: 120 });
@@ -907,6 +930,7 @@ export function validateSerialCaseList(raw: unknown): SerialCaseListInput {
     ...(status !== '' ? { status: status as SerialCaseListInput['status'] } : {}),
     ...(buId !== '' ? { buId } : {}),
     ...(buIds ? { buIds } : {}),
+    ...(statuses ? { statuses: statuses as SerialStatus[] } : {}),
     ...(query !== '' ? { query } : {}),
     ...(cursor !== '' ? { cursor } : {}),
     ...(typeof limit === 'number' ? { limit } : {}),

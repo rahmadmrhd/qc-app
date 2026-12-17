@@ -1322,7 +1322,8 @@
       "cursor": "string",
       "limit": "number",
       "query": "string",
-      "status": "string"
+      "status": "string",
+      "statuses": "list"
     },
     "status": 200
   },
@@ -1368,6 +1369,80 @@
       "field": "bytes",
       "mimeField": "mime"
     }
+  },
+  {
+    "id": "serialReports.actBatch",
+    "verb": "POST",
+    "path": "/serial-reports/{id}/act-batch",
+    "status": 200
+  },
+  {
+    "id": "serialReports.addUnits",
+    "verb": "POST",
+    "path": "/serial-reports/{id}/units",
+    "status": 200
+  },
+  {
+    "id": "serialReports.create",
+    "verb": "POST",
+    "path": "/serial-reports",
+    "status": 201
+  },
+  {
+    "id": "serialReports.get",
+    "verb": "GET",
+    "path": "/serial-reports/{id}",
+    "status": 200,
+    "etag": "updatedAt"
+  },
+  {
+    "id": "serialReports.list",
+    "verb": "GET",
+    "path": "/serial-reports",
+    "query": {
+      "buId": "string",
+      "buIds": "list",
+      "cursor": "string",
+      "limit": "number",
+      "query": "string",
+      "status": "string",
+      "statuses": "list"
+    },
+    "status": 200
+  },
+  {
+    "id": "serialReports.note",
+    "verb": "POST",
+    "path": "/serial-reports/{id}/notes",
+    "status": 200
+  },
+  {
+    "id": "serialReports.removeUnits",
+    "verb": "POST",
+    "path": "/serial-reports/{id}/units/remove",
+    "status": 200
+  },
+  {
+    "id": "serialReports.serviceBatch",
+    "verb": "POST",
+    "path": "/serial-reports/{id}/service-batch",
+    "status": 200
+  },
+  {
+    "id": "serialReports.update",
+    "verb": "PATCH",
+    "path": "/serial-reports/{id}",
+    "status": 200,
+    "etag": "updatedAt",
+    "ifMatch": "expectedUpdatedAt"
+  },
+  {
+    "id": "serialReports.updateUnit",
+    "verb": "PATCH",
+    "path": "/serial-reports/{id}/units/{caseId}",
+    "status": 200,
+    "etag": "updatedAt",
+    "ifMatch": "expectedUpdatedAt"
   },
   {
     "id": "serialServiceSettings.get",

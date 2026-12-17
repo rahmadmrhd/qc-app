@@ -1514,3 +1514,30 @@ test('tim servis ponsel: bar bawah memuat Terima di servis + Diagnosis dan ⋯ (
   media.restore();
   window.innerWidth = 1024;
 });
+
+test('dialog Hapus memberi peringatan eksplisit bila serial masih aktif di laporan terbuka', async () => {
+  me = manageMe();
+  state = {
+    ...state,
+    serial: {
+      ...SERIAL,
+      status: 'reported',
+      openCaseId: 'c1',
+      openCaseNumber: 'LP/BU1/2611-0009',
+      openCase: {
+        id: 'c1',
+        number: 'LP/BU1/2611-0009',
+        openedOn: '2026-11-12',
+        closedOn: null,
+        outcome: null,
+      },
+    },
+  };
+  await renderPage({ tab: 'detail' });
+  await screen.findByRole('heading', { name: 'ABC123' });
+  await clickMoreAction('Hapus');
+  const dialog = await screen.findByRole('alertdialog');
+  expect(dialog).toHaveTextContent(
+    'Perhatian: ABC123 masih aktif di laporan LP/BU1/2611-0009; keluarkan dari laporan atau selesaikan dulu sebelum menghapus.',
+  );
+});

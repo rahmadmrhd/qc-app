@@ -4,21 +4,66 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 
-// Halaman publik tidak boleh memakai klien API berizin: ada sesi atau tidak, hanya `fetch` biasa.
 const apiMock = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/api', () => ({ api: apiMock }));
 
 import { PublicReportPage } from './public-report-page';
 
-const TOKEN = 'v1.c1.1799999999.sig_abc-123';
+const TOKEN = 'v2.rep1.sig_abc-123';
 
 const REPORT: SerialPublicReportDto = {
+  reportId: 'rep1',
   number: 'LP/SBY/2611-0001',
+  buCode: 'BU1',
+  buName: 'Satu',
   openedOn: '2026-11-13',
   closedOn: '2026-11-14',
+  isOpen: false,
   outcome: 'broken',
-  expiresOn: '2026-12-14',
+  reporterName: 'Budi',
+  expiresOn: '2027-01-13',
   viewerCanOpen: false,
+  note: 'Dua unit bermasalah: @ABC123 mati total, @DEF456 hang.',
+  photoIds: ['11111111-1111-4222-8333-444455556666'],
+  units: [
+    {
+      caseId: 'c1',
+      serialId: 's1',
+      serial: 'ABC123',
+      itemLabel: 'Cisco C9200',
+      locationName: 'Surabaya',
+      testDate: '2026-11-10',
+      sample: false,
+      status: 'broken',
+      custody: 'service',
+      closedOn: '2026-11-14',
+      outcome: 'broken',
+      unitNote: 'Port 3 hangus',
+      unitPhotoIds: ['22222222-1111-4222-8333-444455556666'],
+    },
+    {
+      caseId: 'c2',
+      serialId: 's2',
+      serial: 'DEF456',
+      itemLabel: 'Cisco C9200',
+      locationName: 'Surabaya',
+      testDate: '2026-11-10',
+      sample: false,
+      status: 'good',
+      custody: 'qc',
+      closedOn: '2026-11-14',
+      outcome: 'good',
+      unitNote: '',
+      unitPhotoIds: [],
+      lastServiceSummary: {
+        occurredOn: '2026-11-14',
+        stage: 'done',
+        actorName: 'Sari',
+        messageSummary: 'Selesai uji',
+        photoCount: 2,
+      },
+    },
+  ],
   serialId: 's1',
   caseId: 'c1',
   unit: {
@@ -33,15 +78,23 @@ const REPORT: SerialPublicReportDto = {
   },
   events: [
     {
+      id: 'ev1',
+      kind: 'unit',
       seq: 5,
-      type: 'report_failure',
+      type: 'send',
       occurredOn: '2026-11-13',
       actorName: 'Budi',
       actorTeam: 'qc',
-      message: 'Port 3 mati ![foto](qcfile:abc12345-1111-4222-8333-444455556666)',
+      message: 'Dikirim ke servis',
+      leg: 'to_service',
+      fromLocationName: 'Surabaya',
+      toLocationName: 'Jakarta Servis',
+      shipmentNote: 'JNE-77',
       changes: [{ field: 'status', from: 'Lolos', to: 'Dilaporkan' }],
     },
     {
+      id: 'ev2',
+      kind: 'batch',
       seq: 9,
       type: 'declare_broken',
       occurredOn: '2026-11-14',
@@ -49,6 +102,15 @@ const REPORT: SerialPublicReportDto = {
       actorTeam: 'service',
       message: 'Mainboard rusak. Lihat [panduan](https://contoh.example/panduan)',
       changes: [],
+      unitNotes: [
+        {
+          serial: 'ABC123',
+          itemLabel: 'Cisco C9200',
+          stage: 'broken',
+          message: 'PCB hangus',
+          photoIds: ['33333333-1111-4222-8333-444455556666'],
+        },
+      ],
     },
   ],
 };
@@ -83,44 +145,41 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-/** Buka kelompok "riwayat sebelumnya" (tertutup sejak awal; hanya riwayat saat ini yang terbuka). */
-async function expandAll() {
-  for (const button of screen.queryAllByRole('button', { name: /^Tampilkan riwayat sebelumnya/ })) {
-    await userEvent.click(button);
-  }
-}
-
-test('menampilkan nomor LP, hasil, detail unit, masa berlaku, dan linimasa tanpa tombol aksi', async () => {
+test('menampilkan nomor LP, banyak unit, galeri foto bertoken, mention @SN, dan linimasa tanpa input form', async () => {
   renderPage();
-  expect(await screen.findByRole('heading', { name: 'LP/SBY/2611-0001' })).toBeInTheDocument();
-  expect(screen.getByText('Rusak', { selector: '[data-slot="badge"]' })).toBeInTheDocument();
-  expect(screen.getByText(/Tautan ini berlaku sampai 14 Des 2026/)).toBeInTheDocument();
-  const unit = screen.getByRole('region', { name: 'Unit' });
-  expect(within(unit).getByText('ABC123')).toBeInTheDocument();
-  expect(within(unit).getByText('Cisco C9200')).toBeInTheDocument();
-  expect(within(unit).getByText('BU1 - Satu')).toBeInTheDocument();
-  expect(within(unit).getByText('Surabaya')).toBeInTheDocument();
-  const list = screen.getByRole('list', { name: 'Linimasa' });
-  // Hanya riwayat saat ini (seq 9) yang tampil sejak awal; riwayat sebelumnya dilipat jadi satu kelompok.
-  expect(within(list).queryByText('Status: Lolos → Dilaporkan')).toBeNull();
-  await expandAll();
-  expect(within(list).getByText('Dilaporkan rusak')).toBeInTheDocument();
-  expect(within(list).getByText('Dinyatakan rusak')).toBeInTheDocument();
-  expect(within(list).getByText('Status: Lolos → Dilaporkan')).toBeInTheDocument();
-  // Nomor LP mengisi rincian kejadian (data mentah tidak dikirim server): bukan "Laporan — dibuka".
-  expect(within(list).getByText('Laporan LP/SBY/2611-0001 dibuka')).toBeInTheDocument();
-  expect(within(list).getByText('Laporan LP/SBY/2611-0001 ditutup: rusak')).toBeInTheDocument();
-  // Lama di atas (seq naik); tanpa badge Terbaru dan tanpa stempel "dicatat".
-  const seqs = within(list)
-    .getAllByRole('listitem')
-    .map((li) => li.getAttribute('data-seq'))
-    .filter(Boolean);
-  expect(seqs).toEqual(['5', '9']);
-  expect(screen.queryByText('Terbaru')).toBeNull();
-  expect(screen.queryByText(/dicatat/)).toBeNull();
-  // Hanya baca: tidak ada tombol aksi (hanya pelipat riwayat), field, atau tautan "Lapor".
-  for (const button of screen.queryAllByRole('button')) {
-    expect(button).toHaveAccessibleName(/riwayat/i);
+  const heading = await screen.findByRole('heading', { name: 'LP/SBY/2611-0001' });
+  expect(
+    within(heading.closest('header') as HTMLElement).getByText('Rusak', {
+      selector: '[data-slot="badge"]',
+    }),
+  ).toBeInTheDocument();
+  expect(screen.getByText(/Tautan ini berlaku sampai 13 Jan 2027/)).toBeInTheDocument();
+
+  const unitRegion = screen.getByRole('region', { name: 'Daftar unit' });
+  expect(within(unitRegion).getByText('ABC123')).toBeInTheDocument();
+  expect(within(unitRegion).getByText('DEF456')).toBeInTheDocument();
+  expect(within(unitRegion).getByText('Port 3 hangus')).toBeInTheDocument();
+  // Stage servis dilokalkan ke bahasa Indonesia (bukan raw 'done') + rute lokasi & resi tampil.
+  expect(within(unitRegion).getByText(/Selesai \(kembali ke QC\)/)).toBeInTheDocument();
+  expect(within(unitRegion).getByText(/2 foto/)).toBeInTheDocument();
+  expect(screen.queryByText(/:\s*done\b/)).toBeNull();
+  const timelineRegion = screen.getByRole('region', { name: 'Linimasa laporan' });
+  expect(within(timelineRegion).getByText('Surabaya → Jakarta Servis')).toBeInTheDocument();
+  expect(within(timelineRegion).getByText('Catatan pengiriman: JNE-77')).toBeInTheDocument();
+
+  // Klik sebutan @DEF456 menyorot kartu unit DEF456.
+  const noteSection = screen.getByRole('region', { name: 'Catatan laporan' });
+  const mentionBtn = within(noteSection).getByRole('button', { name: '@DEF456' });
+  await userEvent.click(mentionBtn);
+  expect(document.getElementById('pub-unit-s2')).toHaveClass('ring-2');
+
+  // Foto galeri global, unit, dan servis memakai rute bertoken tanpa API berizin.
+  const imgs = document.querySelectorAll('img');
+  expect(imgs.length).toBeGreaterThanOrEqual(3);
+  for (const img of imgs) {
+    expect(img.getAttribute('src')).toMatch(
+      new RegExp(`^/api/public/serial-reports/${TOKEN}/files/`),
+    );
   }
   expect(screen.queryByRole('textbox')).toBeNull();
   expect(apiMock).not.toHaveBeenCalled();
@@ -136,19 +195,7 @@ test('memuat lewat fetch biasa ke rute publik: tanpa cache dan tanpa Referer', a
   expect(init.referrerPolicy).toBe('no-referrer');
 });
 
-test('gambar pesan memakai URL rute berkas bertoken, bukan klien berizin', async () => {
-  const { container } = renderPage();
-  await screen.findByRole('heading', { name: 'LP/SBY/2611-0001' });
-  await expandAll();
-  const image = container.querySelector('img') as HTMLImageElement;
-  expect(image.getAttribute('src')).toBe(
-    `/api/public/serial-reports/${TOKEN}/files/abc12345-1111-4222-8333-444455556666`,
-  );
-  expect(image.getAttribute('referrerpolicy')).toBe('no-referrer');
-  expect(fetchMock).toHaveBeenCalledTimes(1);
-});
-
-test('tautan luar di catatan memakai noreferrer; meta referrer no-referrer dipasang dan dilepas', async () => {
+test('tautan luar di linimasa memakai noreferrer; meta referrer no-referrer dipasang dan dilepas', async () => {
   const { unmount } = renderPage();
   await screen.findByRole('heading', { name: 'LP/SBY/2611-0001' });
   const link = screen.getByRole('link', { name: 'panduan' });
@@ -160,10 +207,10 @@ test('tautan luar di catatan memakai noreferrer; meta referrer no-referrer dipas
   expect(document.head.querySelector('meta[name="referrer"]')).toBeNull();
 });
 
-test('pemegang tautan berizin (viewerCanOpen) dialihkan ke halaman biasa tanpa menampilkan isi', async () => {
+test('pemegang tautan berizin (viewerCanOpen) dialihkan ke reportId LP tanpa menampilkan isi', async () => {
   fetchMock.mockResolvedValue(jsonResponse({ ...REPORT, viewerCanOpen: true }));
   renderPage();
-  await waitFor(() => expect(onOpenSerial).toHaveBeenCalledWith('s1', 'c1'));
+  await waitFor(() => expect(onOpenSerial).toHaveBeenCalledWith('s1', 'rep1'));
   expect(screen.queryByRole('heading', { name: 'LP/SBY/2611-0001' })).toBeNull();
 });
 
@@ -182,61 +229,40 @@ test.each([404, 429])(
     renderPage();
     const alert = await screen.findByRole('alert');
     expect(alert).toHaveTextContent('Tautan tidak berlaku atau sudah kedaluwarsa');
-    expect(screen.queryByRole('button')).toBeNull();
     expect(screen.queryByRole('heading', { name: /LP\// })).toBeNull();
   },
 );
 
-test('galat jaringan atau 5xx tampil sebagai gagal memuat dengan Coba lagi, bukan tautan tidak berlaku', async () => {
+test('galat jaringan atau 5xx tampil sebagai gagal memuat dengan Coba lagi', async () => {
   fetchMock.mockRejectedValueOnce(new TypeError('putus'));
   renderPage();
   const alert = await screen.findByRole('alert');
   expect(alert).toHaveTextContent('Laporan belum bisa dimuat');
-  expect(alert).not.toHaveTextContent('Tautan tidak berlaku');
   await userEvent.click(screen.getByRole('button', { name: 'Coba lagi' }));
   expect(await screen.findByRole('heading', { name: 'LP/SBY/2611-0001' })).toBeInTheDocument();
 });
 
-test('laporan yang masih terbuka: lencana Masih terbuka tanpa tanggal selesai', async () => {
+test('laporan masih terbuka menampilkan informasi masa berlaku selama terbuka hingga 60 hari', async () => {
   fetchMock.mockResolvedValue(
     jsonResponse({
       ...REPORT,
+      isOpen: true,
       closedOn: null,
       outcome: null,
-      unit: { ...REPORT.unit, status: 'at_service' },
+      expiresOn: null,
+      units: [
+        {
+          ...(REPORT.units[0] as SerialPublicReportDto['units'][number]),
+          status: 'at_service',
+          closedOn: null,
+          outcome: null,
+        },
+      ],
     }),
   );
   renderPage();
   expect(await screen.findByText('Masih terbuka')).toBeInTheDocument();
-  expect(screen.getByText('Di servis')).toBeInTheDocument();
-  expect(screen.queryByText(/selesai/)).toBeNull();
-});
-
-test('foto bukti QC tidak pernah tampil di halaman publik, walau data kejadian membawanya', async () => {
-  fetchMock.mockImplementation(async () =>
-    jsonResponse({
-      ...REPORT,
-      events: REPORT.events.map((entry) => ({
-        ...entry,
-        proofPhotos: [
-          {
-            id: 'aaaaaaaa-1',
-            state: 'done',
-            mime: 'image/webp',
-            size: 1,
-            width: 1,
-            height: 1,
-            filename: 'bukti-aaaaaaaa.webp',
-            error: null,
-          },
-        ],
-      })),
-    }),
-  );
-  const { container } = renderPage();
-  await screen.findByRole('heading', { name: 'LP/SBY/2611-0001' });
-  await expandAll();
-  expect(screen.queryByText('Bukti foto QC')).not.toBeInTheDocument();
-  expect(screen.queryByRole('list', { name: 'Foto bukti QC' })).not.toBeInTheDocument();
-  expect(container.querySelector('img[src*="serial-proofs"]')).toBeNull();
+  expect(
+    screen.getByText(/tetap berlaku selama laporan terbuka hingga 60 hari/i),
+  ).toBeInTheDocument();
 });

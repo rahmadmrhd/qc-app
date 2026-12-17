@@ -16,7 +16,7 @@ import type { BatchResult, IdBatchInput, RemoveBatchResult, RemoveResult } from 
 import type { GetSerialInput, SerialDto } from '@shared/contract';
 import { canManageSerial } from './access';
 import { involvedBuIds } from './bu-history';
-import { loadCases } from './case-repo';
+import { EARLIER_CASE_EXISTS_SQL, loadCases } from './case-repo';
 import { loadBuHistory, loadSerialRowAny, loadSerialStickers, type SerialRow } from './repo';
 import { nextStamp, STALE_MESSAGE, toDto } from './service';
 
@@ -83,18 +83,35 @@ async function dtoOf(env: Env, row: SerialRow): Promise<SerialDto> {
 }
 
 /**
- * Perencana hapus lunak: tanpa syarat status; sudah terhapus = `unchanged` (tanpa audit, `deleted_at` asli utuh).
- * Penjaga versi mengunci baris dan membatalkan batch bila serial berubah sejak dibaca (mis. aksi yang menyela); stempel
- * `updated_at` selalu maju (`nextStamp`) agar penulis serentak dari versi lama gagal CAS-nya.
+ * Perencana hapus lunak: menolak bila serial masih menjadi unit aktif di laporan terbuka; sudah terhapus = `unchanged`
+ * (tanpa audit, `deleted_at` asli utuh). Penjaga versi mengunci baris dan membatalkan batch bila serial berubah sejak
+ * dibaca (mis. aksi yang menyela); stempel `updated_at` selalu maju (`nextStamp`) agar penulis serentak gagal CAS-nya.
  */
-export function planSerialRemove(
+export async function planSerialRemove(
   env: Env,
   loaded: LoadedSerial,
   actor: UserContext,
-): PlanOutcome<RemoveResult> {
+): Promise<PlanOutcome<RemoveResult>> {
   const { row } = loaded;
   const id = row.id.trim();
   if (row.deleted_at !== '') return { unchanged: { id } };
+  if (row.open_case_id.trim() !== '') {
+    const active = await env.DB.prepare(
+      "SELECT COALESCE(NULLIF(r.number, ''), c.number) AS lp_number FROM serial_cases c LEFT JOIN serial_reports r ON r.id = c.report_id WHERE c.id = ? AND c.closed_on = '' AND c.removed_at = ''",
+    )
+      .bind(row.open_case_id.trim())
+      .first<{ lp_number: string }>();
+    if (active) {
+      const rawLp = active.lp_number.trim();
+      const hash = rawLp.indexOf('#');
+      const lpNumber = hash === -1 ? rawLp : rawLp.slice(0, hash);
+      throw appError(
+        'CONFLICT',
+        `Serial ini masih aktif di laporan ${lpNumber}; keluarkan dari laporan atau selesaikan dulu`,
+        { serial: lpNumber },
+      );
+    }
+  }
   const now = nowIso(env);
   return {
     dto: { id },
@@ -116,9 +133,8 @@ export function planSerialRemove(
 }
 
 /**
- * Perencana pulihkan: belum terhapus = `unchanged`. Serial yang SAMA sudah hidup di record lain (dicatat ulang sesudah
- * dihapus) = `CONFLICT` "Serial Number ini sudah dicatat ulang" (pemeriksaan aplikasi, bukan hanya indeks `_live`).
- * Status alur serial tidak diubah.
+ * Perencana pulihkan: belum terhapus = `unchanged`. Serial yang lahir dari laporan dan dihapus karena dikeluarkan dari LP
+ * ditolak (`CONFLICT`). Serial yang SAMA sudah hidup di record lain = `CONFLICT`. Status alur serial tidak diubah.
  */
 export async function planSerialRestore(
   env: Env,
@@ -128,6 +144,39 @@ export async function planSerialRestore(
   const { row } = loaded;
   const id = row.id.trim();
   if (row.deleted_at === '') return { unchanged: await dtoOf(env, row) };
+  // Unit yang lahir dari laporan (recorded ber-source='report') dan dikeluarkan dari LP tidak boleh dipulihkan
+  // agar tak menghidupkan serial reported bertaut ke kasus tertutup atau good tanpa QC.
+  const recorded = await env.DB.prepare(
+    "SELECT data_json FROM serial_events WHERE serial_id = ? AND type = 'recorded' ORDER BY seq ASC LIMIT 1",
+  )
+    .bind(id)
+    .first<{ data_json: string }>();
+  let fromReport = false;
+  if (recorded) {
+    try {
+      const parsed = JSON.parse(recorded.data_json) as { source?: unknown };
+      fromReport = parsed.source === 'report';
+    } catch {
+      fromReport = false;
+    }
+  }
+  if (fromReport) {
+    const removedCase = await env.DB.prepare(
+      `SELECT COALESCE(NULLIF(r.number, ''), c.number) AS lp_number FROM serial_cases c LEFT JOIN serial_reports r ON r.id = c.report_id WHERE c.serial_id = ? AND c.removed_at <> '' AND NOT ${EARLIER_CASE_EXISTS_SQL} ORDER BY c.created_at DESC, c.id DESC LIMIT 1`,
+    )
+      .bind(id)
+      .first<{ lp_number: string }>();
+    if (removedCase) {
+      const rawLp = removedCase.lp_number.trim();
+      const hash = rawLp.indexOf('#');
+      const lpNumber = hash === -1 ? rawLp : rawLp.slice(0, hash);
+      throw appError(
+        'CONFLICT',
+        `Serial ini dihapus karena dikeluarkan dari ${lpNumber}; catat atau laporkan ulang bila perlu`,
+        { serial: lpNumber },
+      );
+    }
+  }
   const clash = await env.DB.prepare(
     `SELECT 1 AS present FROM serials WHERE ${liveWhere()} AND serial = ? AND id <> ? LIMIT 1`,
   )

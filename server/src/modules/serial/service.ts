@@ -695,12 +695,18 @@ function orNull(value: string): string | null {
 
 function toCase(row: SerialCaseRow): SerialCaseDto {
   const outcome = row.outcome.trim();
+  const reportId = row.report_id.trim();
+  const removedAt = row.removed_at.trim();
+  const hash = row.number.indexOf('#');
+  const displayNumber = hash === -1 ? row.number : row.number.slice(0, hash);
   return {
     id: row.id.trim(),
-    number: row.number,
+    number: displayNumber,
     openedOn: row.opened_on,
     closedOn: orNull(row.closed_on),
     outcome: outcome === 'good' || outcome === 'broken' ? outcome : null,
+    ...(reportId === '' ? {} : { reportId }),
+    ...(removedAt === '' ? {} : { removedAt, removedReason: row.removed_reason }),
   };
 }
 
@@ -726,6 +732,7 @@ export function toSummary(row: SerialRow): SerialSummaryDto {
     transitToLocationName: orNull(row.transit_to_name ?? ''),
     transitOn: orNull(row.transit_on),
     openCaseNumber: orNull(row.open_case_number ?? ''),
+    openReportId: orNull(row.open_report_id ?? ''),
     hasProofPhotos: Number(row.has_proof) === 1,
     proofProblemCount: Number(row.proof_problem),
     createdAt: row.created_at,
