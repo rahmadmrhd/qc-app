@@ -522,7 +522,7 @@ export async function removeBridgePort(
   }
 }
 
-/** Hapus SEMUA entri `/rest/ip/arp` (dipanggil `planSwitch` lewat task 4 setelah rotasi berhasil, supaya entri
+/** Hapus entri DINAMIS `/rest/ip/arp` (entri statis dilewati; dipanggil `planSwitch` lewat task 4 setelah rotasi berhasil, supaya entri
  *  ARP ke interface lama tak bertahan). `GET` lalu `DELETE` berurutan (TAK paralel) per entri ber-`.id` sah;
  *  berhenti pada kegagalan DELETE PERTAMA (jurnal task 4 tetap mencerminkan "belum selesai" bila ini gagal di
  *  tengah). Daftar kosong = sukses tanpa `DELETE` apa pun. Tak pernah melempar. */
@@ -538,6 +538,9 @@ export async function clearArp(
     if (!Array.isArray(list.json)) return { ok: false, outcome: 'bad-response' };
     for (const entry of list.json) {
       if (!isRecord(entry)) continue;
+      // Entri statis (`dynamic` false, boolean atau string RouterOS) dan binding DHCP-ARP milik operator TIDAK
+      // dihapus (review PR 217-221): rotasi hanya membuang cache ARP dinamis ke interface lama.
+      if (entry.dynamic === false || entry.dynamic === 'false') continue;
       const id = validObjectId(entry);
       if (id === null) continue;
       const result = await writeSend(ctx, `${PATH_ARP}/${id}`, 'DELETE');

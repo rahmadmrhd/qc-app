@@ -122,7 +122,12 @@ export function createRotationService(deps: RotationServiceDeps): RotationServic
       if (!before.ok) return { ok: false, outcome: 'unreachable' };
 
       const plan = planSwitch(target, before.ports, computerPort, bridgeName);
-      if (plan.length === 0) return { ok: true, active: target };
+      if (plan.length === 0) {
+        // Target sudah aktif: jurnal basi dari rotasi gagal sebelumnya (mis. dipulihkan manual) tak boleh membuat
+        // `status()` melaporkan `diverged` terus (review PR 217-221).
+        deps.store.journal.clear(key);
+        return { ok: true, active: target };
+      }
 
       deps.store.journal.set(key, {
         from: currentNonComputerPort(before.ports, computerPort, bridgeName),

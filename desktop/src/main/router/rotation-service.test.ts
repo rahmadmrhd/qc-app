@@ -119,6 +119,29 @@ function deps(
 const HOST_OPTS = { host: '192.168.88.1', username: 'admin', password: '' };
 
 describe('createRotationService: switchTo', () => {
+  test('target sudah aktif membersihkan jurnal basi dari rotasi gagal sebelumnya', async () => {
+    const fakeRest = createFakeRotationRest({
+      ports: [
+        { id: '*1', bridge: 'BridgeAll', interface: 'ether3' },
+        { id: '*2', bridge: 'BridgeAll', interface: 'ether5' }, // port komputer
+      ],
+    });
+    const store = openRotationStore(tmpFile());
+    const key = 'sn:AB1234567890\u001fBridgeAll';
+    store.journal.set(key, {
+      from: 'ether2',
+      to: 'ether4',
+      bridge: 'BridgeAll',
+      startedAt: '2026-12-17T00:00:00.000Z',
+    });
+    const service = createRotationService(deps(fakeRest, store));
+    const result = await service.switchTo(HOST_OPTS, 'sn:AB1234567890', 'BridgeAll', 'ether3');
+    expect(result).toEqual({ ok: true, active: 'ether3' });
+    expect(fakeRest.addCount()).toBe(0);
+    expect(store.journal.get(key)).toBeNull();
+    store.close();
+  });
+
   test('transaksi sukses menulis jurnal lalu menghapusnya setelah verifikasi', async () => {
     const fakeRest = createFakeRotationRest({
       ports: [
