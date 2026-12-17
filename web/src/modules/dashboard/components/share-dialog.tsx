@@ -73,7 +73,7 @@ function ShareResult({
   const url = share.url ?? '';
   return (
     <FormDialog open onOpenChange={(next) => (next ? undefined : onClose())}>
-      <FormDialogContent className="data-[size=default]:sm:max-w-lg">
+      <FormDialogContent autoFocusField={false} className="data-[size=default]:sm:max-w-lg">
         <FormDialogHeader className="pr-10 max-md:pr-12">
           <FormDialogTitle>{updated ? 'Tautan diperbarui' : 'Tautan dibuat'}</FormDialogTitle>
           <FormDialogDescription>
@@ -271,6 +271,7 @@ export function ShareDialog({
       size="xl"
       submitting={create.isPending || update.isPending}
       submitLabel={editing ? 'Simpan perubahan' : 'Buat tautan'}
+      autoFocusField={!editing}
     >
       <form id="share-dialog" className="space-y-5" onSubmit={submit} noValidate>
         {errors.form ? (

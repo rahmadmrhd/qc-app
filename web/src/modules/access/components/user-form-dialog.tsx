@@ -110,6 +110,7 @@ export function UserFormDialog({
       title={user ? `Ubah pengguna ${user.email}` : 'Tambah pengguna'}
       size="lg"
       submitting={busy}
+      autoFocusField={!user}
     >
       {open ? (
         <UserDialogBody

@@ -1,4 +1,4 @@
-export { type FileCategory, resolveAccept } from './accept';
+export { type FileCategory, partitionByType, resolveAccept } from './accept';
 export {
   type AttachmentItem,
   AttachmentView,
@@ -7,7 +7,13 @@ export {
 } from './attachment-view';
 export { FileDialog, type FileDialogProps, type FileDialogResult } from './file-dialog';
 export { FileDropZone } from './file-drop-zone';
-export { FilePicker, type FilePickerProps } from './file-picker';
+export {
+  FilePicker,
+  type FilePickerHandle,
+  FilePickerInput,
+  type FilePickerInputProps,
+  type FilePickerProps,
+} from './file-picker';
 export { LibraryTab } from './library-tab';
 export { PreviewDialog } from './preview-dialog';
 export { RejectedList } from './rejected-list';

@@ -1,4 +1,9 @@
-import type { ItemStickerMarkDto, StickerDto, StickerTypeDto } from '@shared/contract';
+import type {
+  ItemStickerMarkDto,
+  PhotoRotation,
+  StickerDto,
+  StickerTypeDto,
+} from '@shared/contract';
 import { INSTRUCTION_LIMITS } from '@shared/stickers';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
@@ -25,14 +30,15 @@ export interface CopyMarksDialogProps {
   /** Katalog untuk menandai penanda bersasaran nonaktif sebelum disalin (kosong = tanpa pemeriksaan). */
   stickers?: readonly StickerDto[];
   types?: readonly StickerTypeDto[];
-  /** Penanda sumber, disalin apa adanya (tanpa catatan foto). */
-  onCopy: (marks: ItemStickerMarkDto[]) => void;
+  /** Penanda dan rotasi foto sumber, disalin apa adanya (tanpa catatan foto). */
+  onCopy: (marks: ItemStickerMarkDto[], rotation: PhotoRotation) => void;
   onClose: () => void;
 }
 
 interface Pending {
   label: string;
   marks: ItemStickerMarkDto[];
+  rotation: PhotoRotation;
 }
 
 /**
@@ -76,11 +82,12 @@ export function CopyMarksDialog({
         return;
       }
       const marks = copyMarks(photo.marks.slice(0, INSTRUCTION_LIMITS.marks));
+      const rotation: PhotoRotation = photo.rotation ?? 0;
       if (marks.some((mark) => isInactiveTarget(mark.target, stickers, types))) {
-        setPending({ label, marks });
+        setPending({ label, marks, rotation });
         return;
       }
-      onCopy(marks);
+      onCopy(marks, rotation);
     } catch (failure) {
       setError(describeError(failure));
     } finally {
@@ -179,7 +186,7 @@ export function CopyMarksDialog({
               </Button>
               <Button
                 type="button"
-                onClick={() => onCopy(pending.marks)}
+                onClick={() => onCopy(pending.marks, pending.rotation)}
               >{`Tetap salin ${pending.marks.length} penanda`}</Button>
             </>
           ) : (

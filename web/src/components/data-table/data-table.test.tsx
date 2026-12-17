@@ -343,13 +343,23 @@ test('desktop tanpa checkbox: Aksi menempel di left-0', () => {
   expect(headers[0]?.className).toContain('left-0');
 });
 
-test('fit: di luar ListPage bawaannya content (tanpa batas tinggi); fit="viewport" memberi max-height', () => {
+test('fit: di luar ListPage bawaannya content (max-height berbatas untuk header menempel); parent mengisi flex; viewport memakai max-height sisa layar', () => {
   mockWidth(true);
   const { unmount } = render(<Harness />);
   const content = screen.getByRole('table', { name: 'Merk' }).parentElement as HTMLElement;
   expect(content.dataset.fit).toBe('content');
   expect(content.style.maxHeight).toBe('');
+  expect(content.className).toContain('max-h-[');
   unmount();
+  const { unmount: unmountParent } = render(
+    <DataTable rows={ROWS} rowKey={(row) => row.id} columns={COLUMNS} label="Merk" fit="parent" />,
+  );
+  const parentFit = screen.getByRole('table', { name: 'Merk' }).parentElement as HTMLElement;
+  expect(parentFit.dataset.fit).toBe('parent');
+  expect(parentFit.className).toContain('min-h-0');
+  expect(parentFit.className).toContain('flex-1');
+  expect(parentFit.className).not.toContain('max-h-[');
+  unmountParent();
   render(
     <DataTable
       rows={ROWS}

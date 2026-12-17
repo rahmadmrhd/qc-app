@@ -311,8 +311,8 @@ export function StickerInstructionsField({
           currentItemId={currentItemId}
           stickers={stickers}
           types={types}
-          onCopy={(marks) => {
-            updatePhoto(copying.id, (photo) => ({ ...photo, marks }));
+          onCopy={(marks, rotation) => {
+            updatePhoto(copying.id, (photo) => ({ ...photo, marks, rotation }));
             setCopyQueue((queue) => queue.slice(1));
           }}
           onClose={() => setCopyQueue((queue) => queue.slice(1))}
@@ -360,10 +360,13 @@ function PhotoCard({
   const rotation = photo.rotation ?? 0;
   const [selected, setSelected] = useState<number | null>(null);
   const [buTerm, setBuTerm] = useState('');
-  const dim =
-    guide.width > 0 && guide.height > 0
-      ? rotatedDimensions(guide.width, guide.height, rotation)
-      : rotatedDimensions(4, 3, rotation);
+  const [natural, setNatural] = useState<{ id: string; width: number; height: number } | null>(
+    null,
+  );
+  const matchedNatural = natural?.id === photo.guideId ? natural : null;
+  const baseDim =
+    matchedNatural ?? (guide.width > 0 && guide.height > 0 ? guide : { width: 4, height: 3 });
+  const dim = rotatedDimensions(baseDim.width, baseDim.height, rotation);
   const pendingAdd = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => {
     return () => {
@@ -588,6 +591,13 @@ function PhotoCard({
               selected={selected}
               onSelect={setSelected}
               onAdd={scheduleAddMark}
+              onDimensions={(d) =>
+                setNatural((prev) =>
+                  prev?.id === photo.guideId && prev.width === d.width && prev.height === d.height
+                    ? prev
+                    : { id: photo.guideId, ...d },
+                )
+              }
               onMove={(markIndex, point) =>
                 setMarks((marks) =>
                   marks.map((mark, i) =>

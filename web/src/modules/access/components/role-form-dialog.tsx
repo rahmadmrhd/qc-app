@@ -69,6 +69,7 @@ export function RoleFormDialog({ open, onOpenChange, role, onSave }: RoleFormDia
       title={role ? `Ubah role ${role.name}` : 'Tambah role'}
       size="lg"
       submitting={busy}
+      autoFocusField={!role}
     >
       {open ? (
         <RoleDialogBody

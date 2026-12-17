@@ -16,6 +16,8 @@ export interface StockEntryRow {
   reason: string;
   actor: string;
   ts: string;
+  /** Hanya dari `historyStatement` (grup riwayat `serial`); baris lain = 1. */
+  entry_count?: number | string;
 }
 
 const ENTRY_COLUMNS =
@@ -44,6 +46,7 @@ export function toStockEntry(row: StockEntryRow): StockEntryDto {
     reason: row.reason,
     actor: row.actor,
     ts: row.ts,
+    entryCount: row.entry_count === undefined ? 1 : Math.max(1, Number(row.entry_count)),
   };
 }
 
@@ -329,33 +332,29 @@ export function stickersWithTypeStatement(db: Preparer): DbStatement {
   );
 }
 
-export function historyStatement(
-  db: Preparer,
-  params: {
-    locationIds: readonly string[];
-    stickerId?: string;
-    cursor?: { ts: string; id: number };
-    limit: number;
-  },
-): DbStatement {
-  if (params.stickerId === undefined && params.locationIds.length > 1) {
-    // Banyak lokasi tanpa stiker: `IN (...)` + `ORDER BY ts DESC` memaksa filesort atas SELURUH entri append-only semua
-    // lokasi itu. Per lokasi dibaca terurut lewat indeks (location_id, ts) dan hanya `limit + 1` baris teratas, lalu
-    // digabung dan dipotong lagi: biaya sebanding dengan halaman, bukan dengan riwayat.
-    const cursorSql = params.cursor ? ' AND (ts < ? OR (ts = ? AND id < ?))' : '';
-    const branch = `(SELECT ${ENTRY_COLUMNS} FROM sticker_stock_entries WHERE location_id = ?${cursorSql} ORDER BY ts DESC, id DESC LIMIT ?)`;
-    const binds: unknown[] = [];
-    for (const locationId of params.locationIds) {
-      binds.push(locationId);
-      if (params.cursor) binds.push(params.cursor.ts, params.cursor.ts, params.cursor.id);
-      binds.push(params.limit + 1);
-    }
-    return db
-      .prepare(
-        `SELECT ${ENTRY_COLUMNS} FROM (${params.locationIds.map(() => branch).join(' UNION ALL ')}) AS h ORDER BY ts DESC, id DESC LIMIT ?`,
-      )
-      .bind(...binds, params.limit + 1);
-  }
+export interface HistoryParams {
+  locationIds: readonly string[];
+  stickerId?: string;
+  /** Kursor `(ts, id)` dari baris (hasil gabungan) terakhir halaman sebelumnya. */
+  cursor?: { ts: string; id: number };
+  limit: number;
+}
+
+/**
+ * Batas atas (eksklusif) `ts` baris mentah yang masih mungkin menjadi anggota grup di bawah kursor. Grup `serial`
+ * dibatasi satu detik, jadi baris di detik kursor (`<19 karakter pertama>`, mis. `2026-11-12T00:00:00`) tetap harus ikut
+ * agar grup tidak terbelah; `~` (0x7E) lebih besar dari `.`/digit/`Z` sehingga semua `ts` berawalan detik itu lolos
+ * dan detik berikutnya tidak (perbandingan biner; sargable di indeks `ts`). Penyaringan tepat per grup tetap di `HAVING`.
+ */
+function cursorCeiling(cursor: { ts: string }): string {
+  return `${cursor.ts.slice(0, 19)}~`;
+}
+
+/** Saringan baris mentah riwayat (lokasi, stiker, batas atas kursor); tanpa urutan/paginasi. */
+function historyFilter(params: Pick<HistoryParams, 'locationIds' | 'stickerId' | 'cursor'>): {
+  where: string[];
+  binds: unknown[];
+} {
   const where = [`location_id IN (${params.locationIds.map(() => '?').join(',')})`];
   const binds: unknown[] = [...params.locationIds];
   if (params.stickerId !== undefined) {
@@ -363,12 +362,79 @@ export function historyStatement(
     binds.push(params.stickerId);
   }
   if (params.cursor) {
-    where.push('(ts < ? OR (ts = ? AND id < ?))');
+    where.push('ts < ?');
+    binds.push(cursorCeiling(params.cursor));
+  }
+  return { where, binds };
+}
+
+/**
+ * Kunci penggabungan riwayat: entri `serial` digabung per stiker + lokasi + pelaku + detik yang sama (`ts` ISO UTC,
+ * `LEFT(ts, 19)`; satu simpan Serial Number menulis satu entri per serial dengan `ts` berbeda milidetik); entri jenis
+ * lain tiap barisnya satu grup (kunci = `id`).
+ */
+const HISTORY_GROUP_KEY = `IF(kind = 'serial', 0, id), IF(kind = 'serial', sticker_id, ''), IF(kind = 'serial', location_id, ''), IF(kind = 'serial', actor, ''), IF(kind = 'serial', LEFT(ts, 19), '')`;
+
+/**
+ * `ts` baris mentah ke-`rows` (terbaru dahulu) yang lolos saringan, atau tanpa baris bila entri kurang dari `rows`.
+ * Dipakai membatasi jendela baca `historyStatement` agar penggabungan hanya menyentuh sekitar satu halaman, bukan
+ * seluruh riwayat append-only. Banyak lokasi tanpa stiker: `IN (...)` + `ORDER BY ts DESC` memaksa filesort atas
+ * SELURUH entri semua lokasi itu, jadi per lokasi dibaca terurut lewat indeks (location_id, ts) hanya `rows` baris
+ * teratas lalu digabung.
+ */
+export function historyBoundStatement(
+  db: Preparer,
+  params: Pick<HistoryParams, 'locationIds' | 'stickerId' | 'cursor'>,
+  rows: number,
+): DbStatement {
+  const size = Math.max(1, Math.trunc(rows));
+  if (params.stickerId === undefined && params.locationIds.length > 1) {
+    const ceilingSql = params.cursor ? ' AND ts < ?' : '';
+    const branch = `(SELECT ts, id FROM sticker_stock_entries WHERE location_id = ?${ceilingSql} ORDER BY ts DESC, id DESC LIMIT ${size})`;
+    const binds: unknown[] = [];
+    for (const locationId of params.locationIds) {
+      binds.push(locationId);
+      if (params.cursor) binds.push(cursorCeiling(params.cursor));
+    }
+    return db
+      .prepare(
+        `SELECT ts FROM (${params.locationIds.map(() => branch).join(' UNION ALL ')}) AS h ORDER BY ts DESC, id DESC LIMIT 1 OFFSET ${size - 1}`,
+      )
+      .bind(...binds);
+  }
+  const { where, binds } = historyFilter(params);
+  return db
+    .prepare(
+      `SELECT ts FROM sticker_stock_entries WHERE ${where.join(' AND ')} ORDER BY ts DESC, id DESC LIMIT 1 OFFSET ${size - 1}`,
+    )
+    .bind(...binds);
+}
+
+/**
+ * Satu halaman riwayat (`limit + 1` grup teratas, terbaru dahulu: `ts DESC, id DESC`). Entri `serial` digabung lewat
+ * `GROUP BY` + `SUM` (lihat `HISTORY_GROUP_KEY`): `delta` dijumlah, `ts`/`id` = `MAX` grup (jadi kursor `ts~id` tetap
+ * bekerja dan urutan grup total, karena `id` tiap grup unik), `qty_after`/alasan dari entri terakhir grup (id terbesar,
+ * digabung balik lewat kunci utama), `entry_count` = jumlah entri. Kursor menyaring di tingkat GRUP (`HAVING`), jadi grup
+ * tak terbelah oleh batas halaman. `from` (awal detik) membatasi jendela baca; hanya benar bila jendela memuat
+ * sekurang-kurangnya `limit + 1` grup atau seluruh riwayat (lihat `historyBoundStatement` dan `stockHistory`).
+ */
+export function historyStatement(
+  db: Preparer,
+  params: HistoryParams & { from?: string },
+): DbStatement {
+  const { where, binds } = historyFilter(params);
+  if (params.from !== undefined) {
+    where.push('ts >= ?');
+    binds.push(params.from);
+  }
+  let having = '';
+  if (params.cursor) {
+    having = ' HAVING (MAX(ts) < ? OR (MAX(ts) = ? AND MAX(id) < ?))';
     binds.push(params.cursor.ts, params.cursor.ts, params.cursor.id);
   }
   return db
     .prepare(
-      `SELECT ${ENTRY_COLUMNS} FROM sticker_stock_entries WHERE ${where.join(' AND ')} ORDER BY ts DESC, id DESC LIMIT ?`,
+      `SELECT e.id AS id, e.sticker_id AS sticker_id, e.location_id AS location_id, e.kind AS kind, g.sum_delta AS delta, e.qty_after AS qty_after, e.count_json AS count_json, e.reason AS reason, e.actor AS actor, g.last_ts AS ts, g.entry_count AS entry_count FROM (SELECT MAX(id) AS last_id, MAX(ts) AS last_ts, SUM(delta) AS sum_delta, COUNT(*) AS entry_count FROM sticker_stock_entries WHERE ${where.join(' AND ')} GROUP BY ${HISTORY_GROUP_KEY}${having} ORDER BY MAX(ts) DESC, MAX(id) DESC LIMIT ?) AS g JOIN sticker_stock_entries e ON e.id = g.last_id ORDER BY g.last_ts DESC, g.last_id DESC`,
     )
     .bind(...binds, params.limit + 1);
 }

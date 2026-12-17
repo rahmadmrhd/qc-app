@@ -2,12 +2,18 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState } f
 
 /**
  * Draf filter di dalam chip (R8): kontrol di dalam `FilterChip` menahan perubahan secara lokal dan baru memanggil
- * `onChange` halaman SEKALI saat chip menutup (Esc, klik luar, tombol kembali, seret turun, X). Kontrol yang sama di
- * luar chip tidak berubah perilakunya (tanpa konteks = nilai dan komit apa adanya).
+ * `onChange` halaman SEKALI saat chip menutup (Esc, klik luar, tombol kembali, seret turun, X, atau tombol Terapkan);
+ * tombol Batal membuang draf tanpa komit. Kontrol yang sama di luar chip tidak berubah perilakunya (tanpa konteks =
+ * nilai dan komit apa adanya).
  */
+export interface FilterDraftEntry {
+  flush: () => void;
+  discard: () => void;
+}
+
 export interface FilterDraftApi {
-  /** Mendaftarkan penguras draf; mengembalikan fungsi pelepas (chip dilepas tanpa menutup = draf dibuang, tak bocor). */
-  register(flush: () => void): () => void;
+  /** Mendaftarkan penguras & pembatal draf; mengembalikan fungsi pelepas (chip dilepas tanpa menutup = draf dibuang, tak bocor). */
+  register(entry: FilterDraftEntry): () => void;
 }
 
 export const FilterDraftContext = createContext<FilterDraftApi | null>(null);
@@ -42,7 +48,12 @@ export function useChipDraft<T>(
     else commitRef.current(pending.v);
   }, []);
 
-  useEffect(() => chip?.register(flush), [chip, flush]);
+  const discard = useCallback(() => {
+    draftRef.current = null;
+    setDraft(null);
+  }, []);
+
+  useEffect(() => chip?.register({ flush, discard }), [chip, flush, discard]);
 
   // Draf yang tampil dibuang begitu `value` berubah: sama dengan draf = komit sudah sampai; beda = berubah dari luar
   // (draf basi tak boleh menutupi nilai baru).

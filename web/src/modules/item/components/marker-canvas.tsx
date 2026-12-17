@@ -1,5 +1,5 @@
 import type { PhotoRotation } from '@shared/contract';
-import { type KeyboardEvent, type PointerEvent, useRef, useState } from 'react';
+import { type KeyboardEvent, type PointerEvent, useCallback, useRef, useState } from 'react';
 import { cn } from '@/lib/utils';
 import {
   clampPermil,
@@ -33,6 +33,8 @@ export interface MarkerCanvasProps {
   /** Rotasi tampilan foto (0, 90, 180, 270 derajat searah jarum jam). */
   rotation?: PhotoRotation;
   disabled?: boolean;
+  /** Dipanggil saat dimensi asli gambar (naturalWidth/Height) selesai dimuat. */
+  onDimensions?: (dimensions: { width: number; height: number }) => void;
 }
 
 /**
@@ -51,12 +53,39 @@ export function MarkerCanvas({
   onMove,
   rotation = 0,
   disabled,
+  onDimensions,
 }: MarkerCanvasProps) {
   const frameRef = useRef<HTMLDivElement>(null);
   const dragging = useRef<number | null>(null);
-  // Dimensi tak diketahui (0): rasio diukur dari gambar saat dimuat, agar permil dihitung terhadap area gambar.
-  const [natural, setNatural] = useState<{ width: number; height: number } | null>(null);
-  const base = width > 0 && height > 0 ? { width, height } : natural;
+  // Utamakan dimensi asli `<img>` setelah termuat (koreksi orientasi EXIF ponsel / metadata lama), agar area gambar
+  // selalu tepat mengisi bingkai dan permil penanda selaras dengan piksel gambar.
+  const [natural, setNatural] = useState<{ src: string; width: number; height: number } | null>(
+    null,
+  );
+  const onDimensionsRef = useRef(onDimensions);
+  onDimensionsRef.current = onDimensions;
+  const reportedRef = useRef<string | null>(null);
+
+  const recordNatural = useCallback(
+    (img: HTMLImageElement | null) => {
+      if (!img) return;
+      const { naturalWidth, naturalHeight } = img;
+      if (naturalWidth <= 0 || naturalHeight <= 0) return;
+      const key = `${src}:${naturalWidth}x${naturalHeight}`;
+      if (reportedRef.current === key) return;
+      reportedRef.current = key;
+      setNatural((prev) =>
+        prev?.src === src && prev.width === naturalWidth && prev.height === naturalHeight
+          ? prev
+          : { src, width: naturalWidth, height: naturalHeight },
+      );
+      onDimensionsRef.current?.({ width: naturalWidth, height: naturalHeight });
+    },
+    [src],
+  );
+
+  const matchedNatural = natural?.src === src ? natural : null;
+  const base = matchedNatural ?? (width > 0 && height > 0 ? { width, height } : null);
   const known = base ? rotatedDimensions(base.width, base.height, rotation) : null;
   const aspectRatio = known
     ? `${known.width} / ${known.height}`
@@ -128,23 +157,18 @@ export function MarkerCanvas({
         'relative w-full select-none overflow-hidden rounded-lg bg-muted',
         disabled ? 'cursor-not-allowed' : 'cursor-crosshair',
       )}
-      style={{
-        aspectRatio,
-        ...(rotation === 90 || rotation === 270 ? { containerType: 'size' } : {}),
-      }}
+      style={{ aspectRatio }}
       onClick={(event) => addAt(event)}
     >
       <img
+        ref={(node) => {
+          if (node?.complete) recordNatural(node);
+        }}
         src={src}
         alt=""
         draggable={false}
-        style={rotatedImageStyle(rotation)}
-        onLoad={(event) => {
-          const { naturalWidth, naturalHeight } = event.currentTarget;
-          if (naturalWidth > 0 && naturalHeight > 0) {
-            setNatural({ width: naturalWidth, height: naturalHeight });
-          }
-        }}
+        style={rotatedImageStyle(rotation, base?.width, base?.height)}
+        onLoad={(event) => recordNatural(event.currentTarget)}
         className="pointer-events-none absolute inset-0 size-full rounded-lg object-contain"
       />
       {marks.map((mark, index) => (

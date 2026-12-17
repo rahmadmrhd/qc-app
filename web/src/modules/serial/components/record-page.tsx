@@ -6,8 +6,8 @@ import {
   SERIAL_PROOF_LIMITS,
   serialsOf,
 } from '@shared/serials';
-import { useQueryClient } from '@tanstack/react-query';
-import { Camera } from 'lucide-react';
+import { useQueries, useQueryClient } from '@tanstack/react-query';
+import { ScanBarcode } from 'lucide-react';
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import type { OwnerUploads } from '@/components/file-dialog/use-background-uploads';
@@ -47,6 +47,7 @@ import {
   rowsToLookup,
   SAME_UNIT_MESSAGE,
   type StagingRow,
+  type StagingSticker,
   serial2HolderCount,
   toBatches,
   toRowInput,
@@ -474,6 +475,38 @@ function RecordPageInner({
   );
   const detailRow = detailId === null ? undefined : rows.find((row) => row.clientId === detailId);
 
+  // Baris yang pilihan stikernya belum diubah (`stickers: null`) menampilkan stiker bawaan yang akan ditempel saat
+  // Simpan; daftarnya dimuat per pasangan (item, BU) lewat cache query yang sama dengan `prepareSave`.
+  const defaultStickerPairs = useMemo(() => {
+    const pairs = new Map<string, { itemId: string; buId: string }>();
+    for (const row of rows) {
+      if (row.stickers !== null || row.existing || row.itemId === '' || row.buId === '') continue;
+      pairs.set(`${row.itemId}|${row.buId}`, { itemId: row.itemId, buId: row.buId });
+    }
+    return [...pairs];
+  }, [rows]);
+  const defaultStickers = useQueries({
+    queries: defaultStickerPairs.map(([, pair]) =>
+      serialStickerOptionsQueryOptions(pair.itemId, pair.buId),
+    ),
+    combine: (results) => {
+      const byPair = new Map<string, StagingSticker[]>();
+      for (const [index, result] of results.entries()) {
+        const key = defaultStickerPairs[index]?.[0];
+        const stickers = result.data?.stickers ?? [];
+        if (key === undefined || stickers.length === 0) continue;
+        byPair.set(
+          key,
+          stickers.map((sticker) => ({
+            stickerId: sticker.id,
+            name: sticker.name,
+            qty: sticker.defaultQty,
+          })),
+        );
+      }
+      return byPair;
+    },
+  });
   // Gerbang Default: scan, kamera, dan tempel baru aktif setelah Item, BU, Lokasi, dan Tanggal uji terisi.
   const missing = missingDefaults({
     itemId: item.itemId,
@@ -506,7 +539,8 @@ function RecordPageInner({
     locationLabel: location.label,
     sample,
     note: note.trim(),
-    // Bawaan tak diubah: `null` (diselesaikan saat simpan); diubah: salinan pilihan eksplisit (nama + jumlah).
+    // Bawaan tak diubah: `null` (diselesaikan saat simpan; tabel/kartu menampilkan daftar bawaannya lewat `defaultStickers`);
+    // diubah: salinan pilihan eksplisit (nama + jumlah).
     stickers:
       stickerChoice === null
         ? null
@@ -563,7 +597,10 @@ function RecordPageInner({
               itemLabel: item.itemLabel,
               buLabel: item.buLabel,
               locationLabel: location.label,
+              locationId: location.id,
               testDate,
+              sample,
+              note: note.trim(),
               proofMin: item.proofMin,
               ...(item.serialCount === 2 ? { serialCount: 2 as const } : {}),
               stamp: {
@@ -587,7 +624,10 @@ function RecordPageInner({
       item.itemLabel,
       item.buLabel,
       location.label,
+      location.id,
       testDate,
+      sample,
+      note,
       me.name,
       isKnownSerial,
       confirmStrict,
@@ -601,19 +641,28 @@ function RecordPageInner({
     // clientId baris = kunci pemilik unggahan dialog: unggahan yang masih berjalan lanjut ke baris ini.
     // Item berpasangan wajib foto: dialog sudah memindai kedua serial (SN 1 + SN 2) dan foto per pasangan, jadi hasilnya
     // selalu satu baris BARU yang lengkap (jalur dua sel `addSerialsPair`, bukan mengisi slot baris lain).
+    // Informasi baris yang diubah di dialog (lokasi, tanggal uji, sample, catatan) berlaku untuk baris ini saja.
+    const rowDefaults: Defaults = {
+      ...defaults(),
+      testDate: result.testDate,
+      locationId: result.locationId,
+      locationLabel: result.locationLabel,
+      sample: result.sample,
+      note: result.note,
+    };
     const { rows: next, report } =
       item.serialCount === 2 && result.serial2 !== undefined
         ? addSerialsPair(
             rowsRef.current,
             `${result.serial}\t${result.serial2}`,
-            defaults(),
+            rowDefaults,
             2,
             pair.mode,
             pair.columnPhase,
             () => result.clientId,
             nowIso,
           )
-        : addSerials(rowsRef.current, result.serial, defaults(), () => result.clientId, nowIso);
+        : addSerials(rowsRef.current, result.serial, rowDefaults, () => result.clientId, nowIso);
     const added = report.added === 1 ? next[next.length - 1] : undefined;
     if (!added) {
       proofUploads.cancelOwner(result.clientId);
@@ -1446,6 +1495,7 @@ function RecordPageInner({
             onOpenDetail={openDetail}
             onRemove={removeOne}
             actorName={me.name}
+            defaultStickers={defaultStickers}
             uploadEntries={proofUploads.entries}
             onUploadFiles={uploadFiles}
             onRetryUpload={retryUpload}
@@ -1459,7 +1509,10 @@ function RecordPageInner({
             onSelectAll={selectAll}
             onSelectMany={selectMany}
             onOpenDetail={openDetail}
+            actorName={me.name}
+            defaultStickers={defaultStickers}
             uploadEntries={proofUploads.entries}
+            onUploadFiles={uploadFiles}
             onRetryUpload={retryUpload}
             onCancelUpload={cancelUpload}
           />
@@ -1549,7 +1602,7 @@ function RecordPageInner({
                   disabled={gated || saving}
                   onClick={openCameraScan}
                 >
-                  <Camera aria-hidden />
+                  <ScanBarcode aria-hidden />
                 </Button>
                 <ImportExportBar
                   compact
@@ -1624,7 +1677,7 @@ function RecordPageInner({
         disabled={gated || saving}
         onClick={openCameraScan}
       >
-        <Camera aria-hidden />
+        <ScanBarcode aria-hidden />
       </Button>
       <ImportExportBar compact onClearDraft={() => setClearOpen(true)} {...importExportProps} />
     </>

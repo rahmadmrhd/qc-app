@@ -83,6 +83,14 @@ test('Select di dalam chip: daftar dirender di tempat (satu lapisan), memilih me
   expect(screen.getByRole('button', { name: 'Urut: Nama A-Z' })).toBeInTheDocument();
 });
 
+test('chip pilihan tunggal tidak menampilkan tombol Terapkan dan Batal', async () => {
+  render(<UrutChip />);
+  await userEvent.click(screen.getByRole('button', { name: 'Urut' }));
+  const dialog = await screen.findByRole('dialog');
+  expect(within(dialog).queryByRole('button', { name: 'Terapkan' })).toBeNull();
+  expect(within(dialog).queryByRole('button', { name: 'Batal' })).toBeNull();
+});
+
 const JENIS_OPTIONS = [
   { value: 'a', label: 'Alfa' },
   { value: 'b', label: 'Beta' },
@@ -239,6 +247,36 @@ test('MultiSelect.reconcile menyesuaikan pilihan pada draf (opsi yang saling men
   expect(onApply).toHaveBeenCalledWith(['a']);
 });
 
+test('desktop popover berdraf: tombol Terapkan mengomit draf lalu menutup', async () => {
+  const onApply = vi.fn();
+  render(<JenisChip onApply={onApply} />);
+  await userEvent.click(screen.getByRole('button', { name: 'Jenis' }));
+  const dialog = await screen.findByRole('dialog');
+  await pickSelect(screen, 'Jenis', 'Alfa');
+  expect(onApply).not.toHaveBeenCalled();
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Terapkan' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  expect(onApply).toHaveBeenCalledTimes(1);
+  expect(onApply).toHaveBeenCalledWith(['a']);
+});
+
+test('desktop popover berdraf: tombol Batal membuang draf tanpa komit dan nilai lama utuh saat dibuka lagi', async () => {
+  const onApply = vi.fn();
+  render(<JenisChip initial={['a']} onApply={onApply} />);
+  await userEvent.click(screen.getByRole('button', { name: 'Jenis: a' }));
+  const dialog = await screen.findByRole('dialog');
+  await pickSelect(screen, 'Jenis', 'Beta');
+  expect(within(dialog).getByRole('button', { name: /Hapus Beta/ })).toBeInTheDocument();
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Batal' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  expect(onApply).not.toHaveBeenCalled();
+  expect(screen.getByRole('button', { name: 'Jenis: a' })).toBeInTheDocument();
+  await userEvent.click(screen.getByRole('button', { name: 'Jenis: a' }));
+  const reopened = await screen.findByRole('dialog');
+  expect(within(reopened).queryByRole('button', { name: /Hapus Beta/ })).toBeNull();
+  expect(within(reopened).getByRole('button', { name: /Hapus Alfa/ })).toBeInTheDocument();
+});
+
 /** Router palsu yang `navigate`-nya dibungkus seperti `createAppRouter` (menunggu overlay dilepas dulu). */
 function wrappedNavigate() {
   resetOverlayManager();
@@ -330,5 +368,27 @@ describe('ponsel', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     await waitFor(() => expect(navigated).toEqual([{ search: ['a'] }]));
     expect(navigated).toHaveLength(1);
+  });
+
+  test('lembar bawah ponsel berdraf menampilkan Terapkan dan Batal: Terapkan mengomit, Batal membuang, dan tidak memfokus input', async () => {
+    const onApply = vi.fn();
+    render(<JenisChip onApply={onApply} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Jenis' }));
+    const sheet = await screen.findByRole('dialog');
+    expect(within(sheet).getByRole('combobox', { name: 'Jenis' })).not.toHaveFocus();
+    const footer = sheet.querySelector('[data-slot="sheet-footer"]');
+    expect(footer).not.toBeNull();
+    await pickSelect(screen, 'Jenis', 'Alfa');
+    await userEvent.click(within(sheet).getByRole('button', { name: 'Batal' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(onApply).not.toHaveBeenCalled();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Jenis' }));
+    const sheet2 = await screen.findByRole('dialog');
+    await pickSelect(screen, 'Jenis', 'Beta');
+    await userEvent.click(within(sheet2).getByRole('button', { name: 'Terapkan' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(onApply).toHaveBeenCalledTimes(1);
+    expect(onApply).toHaveBeenCalledWith(['b']);
   });
 });

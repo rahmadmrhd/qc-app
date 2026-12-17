@@ -1,6 +1,6 @@
 # Dialog unggah berkas seragam (satu `FileDialog`)
 
-Tanggal: 2026-11-20. Status: keputusan disetujui pemilik produk 2026-11-20 (kecuali yang ditandai "(keputusan perancang)"); **dibangun 2026-11-20** (Task 1-18; penamaan akhir komponen `FileDialog`, `AttachDialog` hanya nama kerja selama pengerjaan); hasil uji Task 1 (XHR di Electron) tercatat di 5.3; uji perangkat nyata menunggu pemilik. Bagian 1 menggambarkan keadaan SEBELUM pekerjaan ini.
+Tanggal: 2026-11-20. Status: keputusan disetujui pemilik produk 2026-11-20 (kecuali yang ditandai "(keputusan perancang)"); **dibangun 2026-11-20** (Task 1-18; penamaan akhir komponen `FileDialog`, `AttachDialog` hanya nama kerja selama pengerjaan); hasil uji Task 1 (XHR di Electron) tercatat di 5.3; uji perangkat nyata menunggu pemilik. **Revisi 2026-12-16**: `FileDialog` menambah prop `autoStart?: 'camera'` (tutup otomatis bila kamera ditutup tanpa jepretan), memindahkan tombol Telusuri/Kamera ke footer pada ponsel, dan `file-picker.tsx` mengekspor `FilePickerInput` untuk pintasan buka berkas (`docs/superpowers/specs/2026-12-16-draft-sn-foto-stiker-design.md`). Bagian 1 menggambarkan keadaan SEBELUM pekerjaan ini.
 
 ## 1. Tujuan dan latar belakang
 

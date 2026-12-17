@@ -119,9 +119,6 @@ function validate(state: FormState): FieldErrors {
   const scheduleProblem = validateSchedule(state.schedule);
   if (scheduleProblem) errors.schedule = scheduleProblem;
   if (state.scope.widgets.length === 0) errors.widgets = 'Pilih minimal satu widget';
-  else if (state.scope.widgets.length > REPORT_LIMITS.widgetsMax) {
-    errors.widgets = `Maksimal ${REPORT_LIMITS.widgetsMax} widget per laporan`;
-  }
   if (mailListsCount(state.lists) === 0) {
     errors.recipients = 'Isi minimal satu alamat surel (Kepada, CC, atau BCC)';
   }
@@ -346,7 +343,7 @@ export function ReportFormPage({ report, onDone, onCancel }: ReportFormPageProps
             maxIds={REPORT_LIMITS.scopeIdsMax}
           />
           <p className="text-xs text-muted-foreground">
-            {state.scope.widgets.length} dari maksimal {REPORT_LIMITS.widgetsMax} widget dipilih.
+            {state.scope.widgets.length} widget dipilih.
           </p>
           {errors.widgets ? (
             <p role="alert" className="text-sm text-destructive-text">

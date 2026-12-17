@@ -84,7 +84,7 @@ async function ready() {
   return { dialog, apply };
 }
 
-test('memuat semua kolom baris dalam satu form', async () => {
+test('memuat semua kolom baris dalam satu form dan tidak langsung memfokus input serial', async () => {
   renderDialog(
     makeRow('AAA111', {
       note: 'periksa',
@@ -93,6 +93,8 @@ test('memuat semua kolom baris dalam satu form', async () => {
     }),
   );
   const { dialog } = await ready();
+  expect(within(dialog).getByLabelText('Serial baris')).not.toHaveFocus();
+  expect(dialog).toHaveFocus();
   expect(within(dialog).getByLabelText('Serial baris')).toHaveValue('AAA111');
   expect(within(dialog).getByRole('combobox', { name: 'Item baris' })).toBeInTheDocument();
   expect(within(dialog).getByRole('combobox', { name: 'Lokasi baris' })).toBeInTheDocument();

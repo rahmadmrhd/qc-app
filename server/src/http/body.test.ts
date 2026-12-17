@@ -10,6 +10,7 @@ import {
   FIRMWARE_CODE_MAX,
 } from '@shared/countrylock-bundle';
 import { CL_BATCH_TARGETS_MAX } from '@shared/countrylock-operations';
+import { WIDGET_IDS } from '@shared/dashboard';
 import { MARKDOWN_MAX_LENGTH, MAX_IMAGE_BYTES } from '@shared/files';
 import { HANDOVER_LIMITS } from '@shared/handover';
 import { ITEM_FILTER_LIMITS, type ItemFilter } from '@shared/item-match';
@@ -610,7 +611,7 @@ const WORST: Inputs = {
   'guides.mark': { id: text(100), version: 1 },
   'guides.reset': { id: text(100) },
   'exports.sheets': { tables: longList(50, () => text(100)) },
-  // Dashboard: 30 widget (maks.) masing-masing dengan dua filter grup berisi 20 nilai terpanjang, plus filter global penuh.
+  // Dashboard: semua widget (`WIDGET_IDS`, tanpa batas jumlah; maks. praktis) masing-masing dengan dua filter grup berisi 20 nilai terpanjang, plus filter global penuh.
   'dashboard.query': {
     filter: {
       buIds: longList(20, (index) => `${UUID}-${index}`),
@@ -618,7 +619,7 @@ const WORST: Inputs = {
       from: '2026-01-01',
       to: '2026-12-31',
     },
-    widgets: longList(30, () => ({
+    widgets: longList(WIDGET_IDS.length, () => ({
       id: 'hs.created' as const,
       filters: {
         customer: longList(20, () => text(100)),
@@ -626,7 +627,7 @@ const WORST: Inputs = {
       },
     })),
   },
-  // Tautan dashboard publik: judul terpanjang, 30 widget masing-masing dengan dua filter grup berisi 20 nilai terpanjang.
+  // Tautan dashboard publik: judul terpanjang, semua widget (`WIDGET_IDS`) masing-masing dengan dua filter grup berisi 20 nilai terpanjang.
   'dashboardShares.create': {
     title: text(120),
     filter: {
@@ -637,7 +638,7 @@ const WORST: Inputs = {
     },
     locationFiltered: true,
     range: { mode: 'fixed', from: '2026-01-01', to: '2026-12-31' },
-    widgets: longList(30, () => ({
+    widgets: longList(WIDGET_IDS.length, () => ({
       id: 'hs.created' as const,
       filters: {
         customer: longList(20, () => text(100)),
@@ -659,7 +660,7 @@ const WORST: Inputs = {
     },
     locationFiltered: true,
     range: { mode: 'fixed', from: '2026-01-01', to: '2026-12-31' },
-    widgets: longList(30, () => ({
+    widgets: longList(WIDGET_IDS.length, () => ({
       id: 'hs.created' as const,
       filters: {
         customer: longList(20, () => text(100)),
@@ -670,7 +671,7 @@ const WORST: Inputs = {
     expiresInDays: 365,
   },
   'dashboardShares.revoke': { id: UUID },
-  // Laporan terjadwal: nama terpanjang, 12 widget masing-masing dengan dua filter grup berisi 20 nilai terpanjang,
+  // Laporan terjadwal: nama terpanjang, semua widget (`WIDGET_IDS`) masing-masing dengan dua filter grup berisi 20 nilai terpanjang,
   // 20 penerima terpanjang (254 karakter), filter global penuh.
   'dashboardReports.save': {
     id: UUID,
@@ -684,7 +685,7 @@ const WORST: Inputs = {
       to: '2026-12-31',
     },
     locationFiltered: true,
-    widgets: longList(12, () => ({
+    widgets: longList(WIDGET_IDS.length, () => ({
       id: 'hs.created' as const,
       filters: {
         customer: longList(20, () => text(100)),

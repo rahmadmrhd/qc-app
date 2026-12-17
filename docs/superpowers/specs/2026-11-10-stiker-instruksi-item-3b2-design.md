@@ -3,6 +3,8 @@
 Status: **disetujui pemilik produk 2026-11-10 ("Setuju, susun rencana"); dibangun (2026-11-10), menunggu perbaikan review akhir dan PR.** Butir §3 bertanda "pilihan perancang" ikut disetujui dalam persetujuan itu kecuali dikoreksi kemudian. Tanggal: 2026-11-10.
 Induk: `docs/superpowers/specs/2026-11-09-stiker-katalog-stok-design.md` (§6 mencatat keputusan 3b), `docs/superpowers/specs/2026-11-09-stiker-pustaka-gambar-3b1-design.md` (pustaka gambar dan kontrak ke 3b-2), `docs/superpowers/specs/2026-11-08-business-unit-design.md` (keputusan 13, 17-18, 20-21, 23). Cabang kerja: dibuat dari `dev` setelah PR 48 (3b-1) di-merge.
 
+> **Catatan revisi (2026-12-17):** Akurasi posisi penanda diperbaiki di `MarkerCanvas`, `PhotoFrame`, `PhotoMarkers`, `CopyMarksDialog`, `StickerInstructionsField`, dan `StickerInstructionDialog`: `CopyMarksDialog` menyalin rotasi foto sumber bersama penandanya; `MarkerCanvas` dan `PhotoFrame` mengutamakan dimensi `naturalWidth`/`naturalHeight` gambar sesudah muat (disinkronkan ke `useZoomPan`) dan memakai rotasi persentase eksak tanpa `container-type: size`; `PhotoMarkers` memusatkan tombol titik (`size-0` + translate di tombol titik) dengan label absolut di sampingnya (membalik ke kiri bila `x > 650`) agar posisi penanda seragam di mode ubah, kisi, dialog, zoom, dan semua ukuran layar.
+
 ## 1. Tujuan
 
 Tim QC dan tim lain yang membantu (sering kali orang yang tidak paham stiker) perlu tahu **stiker apa yang harus ditempel pada sebuah item dan di mana letaknya**: sebagian ditempel di barang, sebagian di kardus. Tahap ini menyediakan:

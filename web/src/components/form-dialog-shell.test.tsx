@@ -209,3 +209,26 @@ test('K9: di ponsel dialog tidak memfokus field pertama (papan ketik layar tidak
   expect(screen.getByLabelText('Nama')).toHaveFocus();
   media.restore();
 });
+
+test('form edit (autoFocusField=false) tidak memfokus field pertama walau di desktop', async () => {
+  const media = mockMatchMedia(true);
+  render(
+    <TooltipProvider>
+      <FormDialogShell
+        open
+        onOpenChange={() => undefined}
+        formId="f"
+        title="Ubah"
+        autoFocusField={false}
+      >
+        <form id="f">
+          <input aria-label="Nama" />
+        </form>
+      </FormDialogShell>
+    </TooltipProvider>,
+  );
+  const dialog = await screen.findByRole('alertdialog');
+  expect(screen.getByLabelText('Nama')).not.toHaveFocus();
+  expect(dialog).toHaveFocus();
+  media.restore();
+});
