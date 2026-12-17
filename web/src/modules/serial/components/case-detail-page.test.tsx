@@ -2,11 +2,26 @@ import type { MeDto, SerialReportDetailDto, SerialReportUnitDto } from '@shared/
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, expect, test, vi } from 'vitest';
+import { ApiError } from '@/lib/api/api-error';
 import { renderInRouter } from '@/test/render-in-router';
 import { CaseDetailPage } from './case-detail-page';
 
 const apiMock = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/api', () => ({ api: apiMock }));
+const dropHook = vi.hoisted(() => ({
+  options: null as null | { onUploaded(owner: string, item: { id: string }): unknown },
+}));
+vi.mock('@/components/file-dialog/use-background-uploads', async (importOriginal) => {
+  const mod =
+    await importOriginal<typeof import('@/components/file-dialog/use-background-uploads')>();
+  return {
+    ...mod,
+    useBackgroundUploads: (options: Parameters<typeof mod.useBackgroundUploads>[0]) => {
+      if (options.concurrency === 2) dropHook.options = options;
+      return mod.useBackgroundUploads(options);
+    },
+  };
+});
 let me: MeDto;
 vi.mock('@/modules/auth/use-me', () => ({ useMe: () => me }));
 vi.mock('@/modules/markdown/wysiwyg-editor', () => ({
@@ -314,4 +329,34 @@ test('menu aksi cepat per baris (Aksi cepat DEF456 -> Update Servis), expectedUp
     expect(apiMock.mock.calls.some((c) => c[0] === 'serials.lookupMany')).toBe(true),
   );
   expect(screen.queryByText(/Sudah ada di laporan atau daftar Serial Number/)).toBeNull();
+});
+
+test('foto seret-lepas: versi laporan basi (CONFLICT) mengulang SEKALI dengan data segar, tanpa foto yatim', async () => {
+  const stale = { ...REPORT, updatedAt: '2026-11-14T00:00:00.000Z' };
+  const fresh = { ...REPORT, updatedAt: '2026-11-14T00:05:00.000Z' };
+  currentReport = stale;
+  const updateCalls: { expectedUpdatedAt: string }[] = [];
+  apiMock.mockImplementation((id: string, input?: { expectedUpdatedAt: string }) => {
+    if (id === 'serialReports.get') return Promise.resolve(currentReport);
+    if (id === 'serialReports.updateUnit') {
+      updateCalls.push({
+        expectedUpdatedAt: (input as { expectedUpdatedAt: string }).expectedUpdatedAt,
+      });
+      if (updateCalls.length === 1) {
+        currentReport = fresh; // pembaruan orang lain masuk lebih dulu
+        return Promise.reject(
+          new ApiError('CONFLICT', 'Laporan sudah berubah', '-', undefined, { status: 412 }),
+        );
+      }
+      return Promise.resolve(fresh);
+    }
+    return Promise.resolve(currentReport);
+  });
+  await renderInRouter(<CaseDetailPage caseId="rep1" onBack={() => undefined} />);
+  await screen.findByRole('heading', { name: 'LP/SBY/2611-0001' });
+  expect(dropHook.options).not.toBeNull();
+  dropHook.options?.onUploaded('c1', { id: 'photo-1' });
+  await waitFor(() => expect(updateCalls).toHaveLength(2));
+  expect(updateCalls[0]?.expectedUpdatedAt).toBe(stale.updatedAt);
+  expect(updateCalls[1]?.expectedUpdatedAt).toBe(fresh.updatedAt);
 });

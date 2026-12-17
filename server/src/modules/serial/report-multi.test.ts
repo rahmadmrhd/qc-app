@@ -387,6 +387,32 @@ describe('catatan tambahan dan ringkasan daftar (revisi 2026-12-17)', () => {
     expect((await call(W, 'serialReports.get', { id: lp.id })).data.note).toBe('a'.repeat(4990));
   });
 
+  test('laporan tertutup tepat setelah dimuat: catatan tambahan ditolak CONFLICT (bukan pesan batas panjang) dan catatan tak berubah', async () => {
+    const lp = await createLp('Catatan awal', '');
+    // Menutup semua unit tepat sebelum batch catatan berjalan (setelah pemeriksaan "laporan masih terbuka" lolos).
+    const realBatch = env.DB.batch.bind(env.DB);
+    env.DB.batch = (async (statements: Parameters<typeof realBatch>[0]) => {
+      env.DB.batch = realBatch;
+      await env.DB.prepare('UPDATE serial_cases SET closed_on = ? WHERE report_id = ?')
+        .bind(TODAY, lp.id)
+        .run();
+      return realBatch(statements);
+    }) as typeof env.DB.batch;
+    const res = await call(W, 'serialReports.note', {
+      id: lp.id,
+      clientId: crypto.randomUUID(),
+      occurredOn: TODAY,
+      message: 'Terlambat',
+    });
+    env.DB.batch = realBatch;
+    expect(res.ok).toBe(false);
+    expect(res.error.code).toBe('CONFLICT');
+    const row = await env.DB.prepare('SELECT note FROM serial_reports WHERE id = ?')
+      .bind(lp.id)
+      .first<{ note: string }>();
+    expect(row?.note).toBe('Catatan awal');
+  });
+
   test('ringkasan daftar: catatan laporan dulu, lalu <SN>: <catatan> yang dipotong per baris', async () => {
     const lp = await createLp('Catatan laporan', `Port mati ${'x'.repeat(400)}`);
     const listed = await call(W, 'serialReports.list', { status: 'active' });
