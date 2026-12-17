@@ -124,6 +124,12 @@ export function readWidget(
   return request;
 }
 
+/** Daftar widget tak mungkin sah bila lebih panjang dari semua `WIDGET_IDS` (id ganda ditolak): ditolak dini dengan SATU pesan, bukan satu galat per entri (menghindari amplifikasi respons). */
+export const WIDGETS_TOO_MANY_MESSAGE = 'Terlalu banyak widget';
+export function widgetListTooLong(list: readonly unknown[]): boolean {
+  return list.length > WIDGET_IDS.length;
+}
+
 /**
  * Validasi `dashboard.query`: widget berid dikenal tanpa ganda (tanpa batas jumlah; maks. praktis = semua `WIDGET_IDS`); kunci filter harus terdaftar
  * di `GROUP_FILTERS` grup widget itu (kunci global `bu`/`location`/`date` tak pernah terdaftar); nilai enum anggota
@@ -138,6 +144,8 @@ export function validateDashboardQuery(raw: unknown): DashboardQueryInput {
   const widgets: DashboardWidgetRequest[] = [];
   if (!Array.isArray(raw.widgets)) {
     fields.widgets = 'Wajib berupa daftar';
+  } else if (widgetListTooLong(raw.widgets)) {
+    fields.widgets = WIDGETS_TOO_MANY_MESSAGE;
   } else {
     const seen = new Set<string>();
     for (const [index, entry] of raw.widgets.entries()) {

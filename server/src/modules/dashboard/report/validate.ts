@@ -14,7 +14,7 @@ import type { ShareWidgetScope } from '@shared/dashboard-share';
 import { SHARE_OFFER_KEYS } from '@shared/dashboard-share';
 import { mailListsCount } from '@shared/mail-lists';
 import { isPostelRecipient, stripControlChars } from '@shared/postel';
-import { type Fields, readWidget } from '../validate';
+import { type Fields, readWidget, WIDGETS_TOO_MANY_MESSAGE, widgetListTooLong } from '../validate';
 
 const MAX_ID_LENGTH = 100;
 
@@ -195,6 +195,8 @@ export function validateSaveReport(raw: unknown): SaveDashboardReportInput {
   const widgets: ShareWidgetScope[] = [];
   if (!Array.isArray(raw.widgets)) {
     fields.widgets = 'Wajib berupa daftar';
+  } else if (widgetListTooLong(raw.widgets)) {
+    fields.widgets = WIDGETS_TOO_MANY_MESSAGE;
   } else {
     for (const [index, entry] of raw.widgets.entries()) {
       const request = readWidget(entry, index, fields);
