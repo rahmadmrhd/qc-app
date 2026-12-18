@@ -7,6 +7,7 @@ import {
   SERIAL_PROOF_LIMITS,
   serialProblem,
 } from '@shared/serials';
+import { useQuery } from '@tanstack/react-query';
 import { Camera } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -30,12 +31,15 @@ import { Label } from '@/components/ui/label';
 import { existingProblem, type StagingRow, type StagingSticker } from '../lib/draft';
 import { serialLabel } from '../lib/labels';
 import { type ProofPhotoRef, proofSource } from '../lib/proof-source';
+import type { StagingQcForm } from '../lib/qc-form';
 import type { StampPreviewInput } from '../lib/stamp-preview';
 import type { ProofSession } from '../lib/use-proof-uploads';
-import { discardProofPhotos } from '../queries';
+import { discardProofPhotos, serialItemsByIdQueryOptions } from '../queries';
 import { ClearSerial2Dialog } from './clear-serial2-dialog';
 import { ItemBuField, type ItemBuValue } from './item-bu-field';
 import { proofAttachmentItems } from './proof-photo-field';
+import { QcFormBadge } from './qc-form-badge';
+import { QcFormDialog } from './qc-form-dialog';
 import { choicesFor, RecheckBuField, useWritableBus } from './recheck-bu-field';
 import { SerialLocationField } from './serial-location-field';
 import { SerialNoteField } from './serial-note-field';
@@ -53,6 +57,8 @@ export interface RowEditResult {
   note: string;
   stickers: StagingSticker[];
   proofPhotos: ProofPhotoRef[];
+  /** Hasil Form QC baris ini setelah diubah; tiada = baris tanpa form (atau Tipe berganti ke Tipe tanpa form). */
+  qcForm?: StagingQcForm;
 }
 
 export interface RowEditDialogProps {
@@ -105,6 +111,9 @@ export function RowEditDialog({
   const [testDate, setTestDate] = useState(row.testDate);
   const [sample, setSample] = useState(row.sample);
   const [note, setNote] = useState(row.note);
+  // Hasil Form QC baris (Tipe berform): jawaban diubah lewat dialog Form QC; Tipe diganti = hasil lama dibuang.
+  const [qcForm, setQcForm] = useState<StagingQcForm | null>(row.qcForm ?? null);
+  const [qcOpen, setQcOpen] = useState(false);
   // Jumlah per stiker yang tercentang; stiker yang tak ada di peta = tak dicentang.
   const [chosen, setChosen] = useState<Map<string, number> | null>(() =>
     row.stickers === null ? null : new Map(row.stickers.map((s) => [s.stickerId, s.qty])),
@@ -128,6 +137,17 @@ export function RowEditDialog({
   );
   const blocked = existingProblem(row);
 
+  // Definisi Form QC Tipe baris ini: dari pilihan Tipe di dialog, atau (Tipe awal baris yang sudah berhasil) dari server.
+  const sameItem = item.itemId === row.itemId;
+  const definitionQuery = useQuery({
+    ...serialItemsByIdQueryOptions([item.itemId]),
+    enabled: row.qcForm !== undefined && sameItem && item.qcForm === undefined,
+  });
+  const definition =
+    item.qcForm ??
+    (row.qcForm !== undefined && sameItem
+      ? definitionQuery.data?.items.find((entry) => entry.id === item.itemId)?.qcForm
+      : undefined);
   const [photos, setPhotos] = useState<ProofPhotoRef[]>(row.proofPhotos);
   const photosRef = useRef(photos);
   photosRef.current = photos;
@@ -229,6 +249,7 @@ export function RowEditDialog({
 
   function applyItem(next: ItemBuValue) {
     if (next.serialCount === 2 || next.itemId !== '') pairBeforeClear.current = false;
+    if (next.itemId !== item.itemId) setQcForm(null);
     if (next.itemId !== item.itemId || next.buId !== item.buId) {
       setChosen(existing ? new Map() : null);
     }
@@ -275,7 +296,9 @@ export function RowEditDialog({
     chosen !== null &&
     normalizedSerial !== '' &&
     blocked === null &&
-    !uploadsHeld;
+    !uploadsHeld &&
+    // Tipe berform: hasil form wajib ada (isi lewat tombol Form QC).
+    (definition === undefined || qcForm !== null);
   const room = Math.max(0, SERIAL_PROOF_LIMITS.perEntryMax - photos.length - running);
   const items = useMemo(() => proofAttachmentItems(photos, row.serial), [photos, row.serial]);
 
@@ -339,6 +362,7 @@ export function RowEditDialog({
       note: note === row.note ? row.note : note.trim(),
       stickers,
       proofPhotos: photos,
+      ...(qcForm !== null ? { qcForm } : {}),
     });
   }
 
@@ -507,6 +531,29 @@ export function RowEditDialog({
               </div>
             )}
             <SerialNoteField id="edit-note" label="Catatan baris" value={note} onChange={setNote} />
+            {definition ? (
+              <section aria-label="Form QC" className="space-y-2 rounded-lg border p-3">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-sm font-medium">
+                    Form QC: {definition.name} v{definition.version}
+                  </p>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    color="primary"
+                    size="sm"
+                    onClick={() => setQcOpen(true)}
+                  >
+                    {qcForm ? 'Ubah isian' : 'Isi Form QC'}
+                  </Button>
+                </div>
+                {qcForm ? (
+                  <QcFormBadge qcForm={qcForm} />
+                ) : (
+                  <p className="text-xs text-warning-text">Form QC belum diisi.</p>
+                )}
+              </section>
+            ) : null}
             <StickerChecklist
               idPrefix="detail"
               state={state}
@@ -573,6 +620,31 @@ export function RowEditDialog({
           </DialogFooter>
         </DialogContent>
       </Dialog>
+      {qcOpen && definition ? (
+        <QcFormDialog
+          mode="edit"
+          item={{
+            itemId: item.itemId,
+            itemLabel: item.itemLabel,
+            buId: item.buId,
+            buLabel: item.buLabel,
+            locationLabel: location.label,
+          }}
+          serials={
+            pair && normalizedSerial2 !== ''
+              ? [normalizedSerial, normalizedSerial2]
+              : [normalizedSerial]
+          }
+          definition={definition}
+          initial={qcForm ?? undefined}
+          proofMin={item.proofMin}
+          onCancel={() => setQcOpen(false)}
+          onDone={(result) => {
+            setQcForm(result.qcForm);
+            setQcOpen(false);
+          }}
+        />
+      ) : null}
       {photoDialog.open ? (
         <FileDialog
           open

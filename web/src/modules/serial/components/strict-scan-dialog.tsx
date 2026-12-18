@@ -31,8 +31,9 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import type { BarcodeEngine } from '../lib/barcode-engine';
 import { createPayloadGate } from '../lib/camera-payload';
-import { DRAFT_FULL_NOTE } from '../lib/draft';
+import { DRAFT_FULL_NOTE, type StagingSticker } from '../lib/draft';
 import { type ProofPhotoRef, proofSource } from '../lib/proof-source';
+import type { StagingQcForm } from '../lib/qc-form';
 import { type ScanFeedback, useScanFeedback } from '../lib/scan-feedback';
 import { type IsKnown, pickSingleSerial } from '../lib/scan-table';
 import type { StampPreviewInput } from '../lib/stamp-preview';
@@ -85,6 +86,10 @@ export interface StrictScanResult {
   note: string;
   /** Hanya foto yang SUDAH selesai; yang masih berjalan menyusul ke baris lewat antrean halaman. */
   photos: ProofPhotoRef[];
+  /** Hanya dari alur Tipe berform (`QcScanDialog`): hasil Form QC baris ini. */
+  qcForm?: StagingQcForm;
+  /** Hanya dari alur Tipe berform: pilihan stiker dari dialog (`null`/tak ada = bawaan semua yang berlaku). */
+  stickers?: StagingSticker[] | null;
 }
 
 export interface StrictScanDialogProps {
@@ -681,7 +686,7 @@ function PairSteps({ step }: { step: 1 | 2 }) {
  * konfirmasi. Item pair: kamera tetap menyala sampai SN 1 dan SN 2 terisi (serial yang sama, atau yang sudah dipakai
  * di draft, ditolak); baru lalu pindah ke langkah konfirmasi.
  */
-function ScanStep({
+export function ScanStep({
   pair,
   isKnownRef,
   onScanned,

@@ -1,0 +1,496 @@
+import type { SerialItemQcFormDto } from '@shared/contract';
+import type { QcAnswers } from '@shared/qc-form';
+import { QC_FORM_LIMITS } from '@shared/qc-form';
+import { SERIAL_PROOF_LIMITS } from '@shared/serials';
+import { Check, X } from 'lucide-react';
+import { type ReactNode, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { AttachmentView, FileDropZone } from '@/components/file-dialog';
+import { Alert, AlertDescription } from '@/components/ui/alert';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
+import { Button } from '@/components/ui/button';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
+import { Label } from '@/components/ui/label';
+import { Textarea } from '@/components/ui/textarea';
+import { cn } from '@/lib/utils';
+import { QcFieldInput } from '@/modules/qcform/components/field-input';
+import type { StagingSticker } from '../lib/draft';
+import { type ProofPhotoRef, proofSource } from '../lib/proof-source';
+import {
+  adaptAnswers,
+  answersProblem,
+  failNoteProblem,
+  photosProblem,
+  type QcStepId,
+  type QcVerdict,
+  type StagingQcForm,
+  stepsFor,
+  VERDICT_LABEL,
+} from '../lib/qc-form';
+import type { StampPreviewInput } from '../lib/stamp-preview';
+import type { ProofSession } from '../lib/use-proof-uploads';
+import { discardProofPhotos } from '../queries';
+import { PhotoAddButtons, ProofPhotoAdder } from './proof-photo-adder';
+import { proofAttachmentItems } from './proof-photo-field';
+import { defaultStickerChoice, StickerChecklist, useApplicableStickers } from './sticker-checklist';
+
+/** Informasi Tipe untuk judul dialog dan untuk memuat stiker yang berlaku. */
+export interface QcFormItemInfo {
+  itemId: string;
+  itemLabel: string;
+  buId: string;
+  buLabel: string;
+  locationLabel: string;
+}
+
+export interface QcFormDialogResult {
+  qcForm: StagingQcForm;
+  /** Foto bukti yang SUDAH selesai (yang masih berjalan menyusul ke baris lewat antrean halaman). Kosong pada mode ubah. */
+  photos: ProofPhotoRef[];
+  /** `null` = bawaan semua stiker yang berlaku (diselesaikan saat Simpan). Selalu `null` pada mode ubah (tak dipakai). */
+  stickers: StagingSticker[] | null;
+}
+
+interface CommonProps {
+  item: QcFormItemInfo;
+  /** Satu nomor, atau dua nomor untuk Tipe pair (satu form untuk satu pasangan). */
+  serials: string[];
+  /** Definisi form TERBARU milik Tipe ini. */
+  definition: SerialItemQcFormDto;
+  /** Hasil sebelumnya (mengubah isian baris draf); jawaban disesuaikan dengan definisi terbaru. */
+  initial?: StagingQcForm | undefined;
+  /** Minimum foto bukti; 0 = foto opsional (Tipe yang tidak wajib foto). */
+  proofMin: number;
+  onDone: (result: QcFormDialogResult) => void;
+  onCancel: () => void;
+}
+
+export type QcFormDialogProps =
+  | (CommonProps & {
+      /** Empat langkah: Form QC, Foto bukti, Stiker, Hasil. */
+      mode?: 'full';
+      /** Antrean unggah milik halaman dan kunci pemilik unggahan sesi ini (kelak `clientId` baris). */
+      proof: ProofSession;
+      ownerId: string;
+      /** Pilihan stiker bawaan rombongan; 
+ull = semua yang berlaku. */
+      initialStickers?: ReadonlyMap<string, number> | null;
+      /** Data cap foto kamera (tanpa serial; serial diambil dari `serials`). */
+      stamp?: Omit<StampPreviewInput, 'serial'>;
+    })
+  | (CommonProps & {
+      /** Dua langkah (Form QC, Hasil): dipakai "Ubah baris", yang sudah punya foto dan stiker sendiri. */
+      mode: 'edit';
+    });
+
+function Stepper({
+  steps,
+  index,
+  onStep,
+}: {
+  steps: readonly { id: QcStepId; label: string }[];
+  index: number;
+  onStep: (next: number) => void;
+}) {
+  return (
+    <ol aria-label="Langkah" className="flex flex-wrap items-center gap-1 text-xs">
+      {steps.map((step, i) => (
+        <li key={step.id} className="flex items-center gap-1">
+          <button
+            type="button"
+            disabled={i > index}
+            aria-current={i === index ? 'step' : undefined}
+            onClick={() => onStep(i)}
+            className={cn(
+              'flex items-center gap-1.5 rounded-full border px-2.5 py-1 disabled:cursor-default',
+              i === index
+                ? 'border-primary bg-primary text-primary-foreground'
+                : i < index
+                  ? 'border-success-text/40 text-success-text'
+                  : 'text-muted-foreground',
+            )}
+          >
+            {i < index ? <Check className="size-3" aria-hidden /> : <span>{i + 1}</span>}
+            {step.label}
+          </button>
+          {i < steps.length - 1 ? <span className="h-px w-3 bg-border" /> : null}
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+/** Foto bukti milik sesi dialog (bukan baris, yang belum ada): foto selesai masuk ke sini; ditutup tanpa Simpan = dibuang. */
+function useSessionPhotos(proof: ProofSession | undefined, ownerId: string | undefined) {
+  const [photos, setPhotos] = useState<ProofPhotoRef[]>([]);
+  const photosRef = useRef<ProofPhotoRef[]>([]);
+  const committedRef = useRef(false);
+  const proofRef = useRef(proof);
+  proofRef.current = proof;
+  useLayoutEffect(() => {
+    if (!ownerId) return;
+    return proofRef.current?.attach(ownerId, (photo) => {
+      if (photosRef.current.length >= SERIAL_PROOF_LIMITS.perEntryMax) return false;
+      const next = [...photosRef.current, photo];
+      photosRef.current = next;
+      setPhotos(next);
+      return true;
+    });
+  }, [ownerId]);
+
+  // Ditutup dengan cara apa pun selain Simpan: unggahan dibatalkan, foto selesai yang belum dikonfirmasi dibuang.
+  useLayoutEffect(() => {
+    if (!ownerId) return;
+    return () => {
+      if (committedRef.current) return;
+      proofRef.current?.uploads.cancelOwner(ownerId);
+      if (photosRef.current.length > 0) {
+        void discardProofPhotos(photosRef.current.map((photo) => photo.id));
+      }
+    };
+  }, [ownerId]);
+
+  function remove(id: string) {
+    void discardProofPhotos([id]);
+    const next = photosRef.current.filter((photo) => photo.id !== id);
+    photosRef.current = next;
+    setPhotos(next);
+  }
+
+  return {
+    photos,
+    photosRef,
+    remove,
+    commit: () => {
+      committedRef.current = true;
+    },
+  };
+}
+
+/**
+ * Dialog isian Form QC satu unit (pair = dua nomor dalam satu dialog): Form QC, Foto bukti, Stiker, lalu Hasil
+ * (Lolos / Tidak lolos). Tombol Lanjut ditahan sampai langkah itu beres (isian wajib terisi; foto mencapai minimum
+ * bila Tipe wajib foto; catatan tidak lolos terisi). Hasil tidak otomatis mengikuti jawaban: penguji yang memutuskan.
+ * Foto yang belum dikonfirmasi dibuang di server bila dialog ditutup tanpa menyimpan.
+ */
+export function QcFormDialog(props: QcFormDialogProps) {
+  const { item, serials, definition, initial, proofMin, onDone, onCancel } = props;
+  const mode = props.mode ?? 'full';
+  const proof = props.mode === 'edit' ? undefined : props.proof;
+  const ownerId = props.mode === 'edit' ? undefined : props.ownerId;
+  const stampBase = props.mode === 'edit' ? undefined : props.stamp;
+  const steps = stepsFor(mode);
+  const isPair = serials.length === 2;
+
+  const [index, setIndex] = useState(0);
+  const [answers, setAnswers] = useState<QcAnswers>(() =>
+    initial ? adaptAnswers(initial, definition) : {},
+  );
+  const [verdict, setVerdict] = useState<QcVerdict>(initial?.verdict ?? 'pass');
+  const [failNote, setFailNote] = useState(initial?.failNote ?? '');
+  const [confirmCancel, setConfirmCancel] = useState(false);
+
+  const session = useSessionPhotos(proof, ownerId);
+  const own = proof && ownerId ? proof.uploads.forOwner(ownerId) : undefined;
+  const running = own ? own.entries.filter((entry) => entry.phase !== 'failed').length : 0;
+  const max = SERIAL_PROOF_LIMITS.perEntryMax;
+  const room = Math.max(0, max - session.photos.length - running);
+
+  // Stiker: pilihan eksplisit hanya terbentuk setelah daftar termuat; belum dimuat = bawaan (`null`).
+  const applicable = useApplicableStickers(item.itemId, item.buId);
+  const initialStickers = props.mode === 'edit' ? null : (props.initialStickers ?? null);
+  const [chosen, setChosen] = useState<Map<string, number> | null>(() =>
+    initialStickers ? new Map(initialStickers) : null,
+  );
+  const [stickersTouched, setStickersTouched] = useState(false);
+  const shownChoice =
+    chosen ?? (applicable.loaded ? defaultStickerChoice(applicable.options) : new Map());
+
+  const step = steps[index]?.id ?? 'form';
+  const formProblem = answersProblem(definition.fields, answers);
+  const photoProblem =
+    mode === 'full' ? photosProblem(proofMin, session.photos.length + running) : null;
+  const resultProblem = failNoteProblem(verdict, failNote);
+  const problem =
+    step === 'form'
+      ? formProblem
+      : step === 'photos'
+        ? photoProblem
+        : step === 'result'
+          ? resultProblem
+          : null;
+  const last = index === steps.length - 1;
+  const hasWork = session.photos.length > 0 || (own?.entries.length ?? 0) > 0;
+
+  const stamp = useMemo<StampPreviewInput | undefined>(
+    () => (stampBase ? { ...stampBase, serial: serials.join(' / ') } : undefined),
+    [stampBase, serials],
+  );
+  const photoItems = useMemo(
+    () => proofAttachmentItems(session.photos, serials.join(' / ')),
+    [session.photos, serials],
+  );
+
+  function requestCancel() {
+    if (hasWork) setConfirmCancel(true);
+    else onCancel();
+  }
+
+  function setAnswer(key: string, value: string | string[]) {
+    setAnswers((current) => {
+      const next = { ...current };
+      if (value === '' || (Array.isArray(value) && value.length === 0)) delete next[key];
+      else next[key] = value;
+      return next;
+    });
+  }
+
+  function finish() {
+    if (problem !== null) return;
+    session.commit();
+    const stickers =
+      (stickersTouched || initialStickers !== null) && chosen !== null
+        ? applicable.options.flatMap((sticker) => {
+            const qty = chosen.get(sticker.id);
+            return qty === undefined ? [] : [{ stickerId: sticker.id, name: sticker.name, qty }];
+          })
+        : null;
+    onDone({
+      qcForm: {
+        versionId: definition.versionId,
+        version: definition.version,
+        formName: definition.name,
+        answers,
+        verdict,
+        failNote: verdict === 'fail' ? failNote.trim() : '',
+      },
+      photos: session.photosRef.current,
+      stickers,
+    });
+  }
+
+  function next() {
+    if (problem !== null) return;
+    if (last) finish();
+    else setIndex(index + 1);
+  }
+
+  const idPrefix = 'qcdlg';
+  let body: ReactNode;
+  if (step === 'form') {
+    body = (
+      <div className="space-y-4">
+        {isPair ? (
+          <Alert color="info">
+            <AlertDescription>
+              Tipe pair: <strong>satu form untuk satu pasangan</strong>. Hasilnya memuat kedua
+              Serial Number.
+            </AlertDescription>
+          </Alert>
+        ) : null}
+        {definition.fields.length === 0 ? (
+          <p className="text-sm text-muted-foreground">Form ini belum punya isian.</p>
+        ) : (
+          definition.fields.map((field) => (
+            <QcFieldInput
+              key={field.key}
+              field={field}
+              value={answers[field.key]}
+              idPrefix={idPrefix}
+              onChange={(value) => setAnswer(field.key, value)}
+            />
+          ))
+        )}
+      </div>
+    );
+  } else if (step === 'photos' && proof && ownerId && own) {
+    body = (
+      <ProofPhotoAdder room={room} stamp={stamp} onAdd={(files) => own.add(files)}>
+        {(triggers) => (
+          <FileDropZone
+            accept={proofSource.mimeTypes}
+            disabled={triggers.disabled}
+            className="space-y-3"
+            onFiles={(files, rejected) => triggers.openFiles(files, rejected)}
+          >
+            <section aria-label="Foto bukti" className="space-y-3">
+              <p
+                className={cn(
+                  'text-sm font-medium',
+                  proofMin > 0 ? 'text-warning-text' : 'text-muted-foreground',
+                )}
+              >
+                {proofMin > 0
+                  ? `Wajib foto minimal ${proofMin}${isPair ? ' per pasangan serial' : ''}`
+                  : 'Foto bukti opsional untuk Tipe ini'}
+              </p>
+              <p className="text-xs text-muted-foreground">
+                {session.photos.length + running} foto (maks. {max})
+              </p>
+              <PhotoAddButtons triggers={triggers} />
+              <AttachmentView
+                items={photoItems}
+                pending={own.entries}
+                layout="grid"
+                label={serials.join(' / ')}
+                onRemove={session.remove}
+                onRetry={own.retry}
+                onCancel={own.remove}
+              />
+            </section>
+          </FileDropZone>
+        )}
+      </ProofPhotoAdder>
+    );
+  } else if (step === 'stickers') {
+    body = (
+      <div className="space-y-2">
+        <p className="text-sm text-muted-foreground">
+          Stiker yang ditempel pada unit ini (jumlahnya memotong stok lokasi saat disimpan).
+        </p>
+        <StickerChecklist
+          idPrefix={idPrefix}
+          state={applicable.state}
+          options={applicable.options}
+          chosen={shownChoice}
+          onChange={(next) => {
+            setChosen(next);
+            setStickersTouched(true);
+          }}
+        />
+      </div>
+    );
+  } else {
+    body = (
+      <div className="space-y-4">
+        <div className="rounded-xl border p-4">
+          <p className="mb-2 text-sm font-semibold">Hasil pemeriksaan</p>
+          <div className="flex gap-2">
+            <Button
+              type="button"
+              color="success"
+              variant={verdict === 'pass' ? 'solid' : 'outline'}
+              aria-pressed={verdict === 'pass'}
+              onClick={() => setVerdict('pass')}
+            >
+              <Check aria-hidden /> {VERDICT_LABEL.pass}
+            </Button>
+            <Button
+              type="button"
+              color="destructive"
+              variant={verdict === 'fail' ? 'solid' : 'outline'}
+              aria-pressed={verdict === 'fail'}
+              onClick={() => setVerdict('fail')}
+            >
+              <X aria-hidden /> {VERDICT_LABEL.fail}
+            </Button>
+          </div>
+          <p className="mt-2 text-xs text-muted-foreground">
+            Hasil ini tidak otomatis mengikuti jawaban form; penguji yang memutuskan.
+          </p>
+        </div>
+        {verdict === 'fail' ? (
+          <div className="space-y-1.5">
+            <Label htmlFor={`${idPrefix}-fail-note`} required>
+              Catatan tidak lolos
+            </Label>
+            <Textarea
+              id={`${idPrefix}-fail-note`}
+              rows={3}
+              value={failNote}
+              maxLength={QC_FORM_LIMITS.failNoteMax}
+              aria-required="true"
+              onChange={(event) => setFailNote(event.target.value)}
+            />
+            <Alert color="warning">
+              <AlertDescription>
+                Laporan rusak dibuat saat Anda menyimpan seluruh draft.
+              </AlertDescription>
+            </Alert>
+          </div>
+        ) : null}
+      </div>
+    );
+  }
+
+  return (
+    <Dialog open onOpenChange={(open) => !open && requestCancel()}>
+      <DialogContent
+        size="full-on-phone"
+        className="sm:max-w-3xl"
+        onOpenAutoFocus={(event) => {
+          event.preventDefault();
+          (event.currentTarget as HTMLElement).focus({ preventScroll: true });
+        }}
+      >
+        <DialogHeader>
+          <DialogTitle>Catat Serial Number · {serials.join(' + ')}</DialogTitle>
+          <DialogDescription>
+            {[item.itemLabel, item.buLabel, item.locationLabel]
+              .filter((part) => part !== '')
+              .join(' · ')}
+            {' · '}Form:{' '}
+            <strong>
+              {definition.name} v{definition.version}
+            </strong>
+          </DialogDescription>
+        </DialogHeader>
+        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto">
+          <Stepper steps={steps} index={index} onStep={setIndex} />
+          {body}
+        </div>
+        <DialogFooter className="items-center">
+          <p
+            role="status"
+            className={cn(
+              'mr-auto text-xs',
+              problem === null ? 'text-muted-foreground' : 'text-warning-text',
+            )}
+          >
+            {problem ?? (last ? 'Siap ditambahkan' : '')}
+          </p>
+          <Button
+            type="button"
+            variant="outline"
+            color="secondary"
+            onClick={() => (index === 0 ? requestCancel() : setIndex(index - 1))}
+          >
+            {index === 0 ? 'Batal' : 'Kembali'}
+          </Button>
+          <Button type="button" color="primary" disabled={problem !== null} onClick={next}>
+            {last ? (mode === 'edit' ? 'Simpan isian' : 'Tambahkan ke draft') : 'Lanjut'}
+          </Button>
+        </DialogFooter>
+
+        <AlertDialog open={confirmCancel} onOpenChange={(open) => !open && setConfirmCancel(false)}>
+          <AlertDialogContent size="sm">
+            <AlertDialogTitle>Buang foto?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Foto yang sudah ditambahkan belum disimpan dan akan hilang.
+            </AlertDialogDescription>
+            <AlertDialogFooter>
+              <AlertDialogCancel>Kembali</AlertDialogCancel>
+              <AlertDialogAction variant="soft" color="destructive" onClick={onCancel}>
+                Buang
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
+      </DialogContent>
+    </Dialog>
+  );
+}

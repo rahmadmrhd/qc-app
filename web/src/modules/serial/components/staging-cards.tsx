@@ -16,6 +16,7 @@ import type { StagingRow, StagingSticker } from '../lib/draft';
 import { serialLabel } from '../lib/labels';
 import type { StampPreviewInput } from '../lib/stamp-preview';
 import { PhotoAddMenu, ProofPhotoAdder } from './proof-photo-adder';
+import { QcFormBadge } from './qc-form-badge';
 import { RowBadges, rowStatus, type StagingTableProps, TONE_CLASS } from './staging-table';
 
 export type StagingCardsProps = Pick<
@@ -172,6 +173,11 @@ const CardView = memo(function CardView({
                   {row.proofPhotos.length} foto
                 </span>
               ) : null}
+            </span>
+          ) : null}
+          {row.qcForm ? (
+            <span className="block pt-0.5" data-testid="row-qc-form">
+              <QcFormBadge qcForm={row.qcForm} />
             </span>
           ) : null}
           <RowBadges row={row} defaultStickers={defaultStickers} />

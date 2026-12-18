@@ -6,6 +6,7 @@ import {
 } from '@shared/serials';
 import type { StagingExisting, StagingRow, StagingSticker } from './draft';
 import { type ProofPhotoRef, proofThumbUrl } from './proof-source';
+import { parseStagingQcForm } from './qc-form';
 
 const PREFIX = 'qc.serial.draft:';
 
@@ -184,6 +185,9 @@ function readRow(raw: unknown): StagingRow | null {
   if (raw.serialCount === 2) row.serialCount = 2;
   const existing = readExisting(Object.hasOwn(raw, 'existing') ? raw.existing : undefined);
   if (existing) row.existing = existing;
+  // Hasil Form QC: draf lama tanpa field = baris biasa; bentuk rusak dibuang (baris diisi ulang).
+  const qcForm = parseStagingQcForm(Object.hasOwn(raw, 'qcForm') ? raw.qcForm : undefined);
+  if (qcForm) row.qcForm = qcForm;
   const result = text(raw, 'result');
   if (notGood) {
     row.result = 'invalid';

@@ -1,0 +1,300 @@
+import type { MeDto } from '@shared/contract';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { expectLinkValue, pickLink } from '@/test/link-field';
+import { loadDraft } from '../lib/draft-store';
+
+const apiMock = vi.hoisted(() => vi.fn());
+const toastMock = vi.hoisted(() => ({
+  success: vi.fn(),
+  error: vi.fn(),
+  dismiss: vi.fn(),
+  warning: vi.fn(),
+}));
+vi.mock('@/lib/api', () => ({ api: apiMock }));
+vi.mock('sonner', () => ({ toast: toastMock }));
+
+let me: MeDto;
+vi.mock('@/modules/auth/use-me', () => ({ useMe: () => me }));
+
+import { RecordPage } from './record-page';
+
+const FORM = {
+  formId: 'f1',
+  name: 'QC Router',
+  versionId: 'v3',
+  version: 3,
+  fields: [
+    {
+      key: 'a',
+      type: 'text',
+      label: 'Kondisi fisik',
+      help: '',
+      required: true,
+      unit: '',
+      options: [],
+    },
+  ],
+};
+
+const ITEMS = [
+  {
+    id: 'i1',
+    label: 'Cisco C9200',
+    buIds: ['b1'],
+    buOptions: [{ id: 'b1', code: 'BU1' }],
+    proofRequired: false,
+    proofMin: 1,
+  },
+  {
+    id: 'i7',
+    label: 'Zyra Berform',
+    buIds: ['b1'],
+    buOptions: [{ id: 'b1', code: 'BU1' }],
+    proofRequired: false,
+    proofMin: 1,
+    qcForm: FORM,
+  },
+];
+
+let saved: { rows: Record<string, unknown>[] }[] = [];
+let reports: Record<string, unknown>[] = [];
+
+beforeEach(() => {
+  localStorage.clear();
+  saved = [];
+  reports = [];
+  Object.values(toastMock).forEach((fn) => {
+    fn.mockReset();
+  });
+  apiMock.mockImplementation((id: string, input: Record<string, unknown>) => {
+    if (id === 'serials.locationOptions') {
+      return Promise.resolve({ locations: [{ id: 'l1', code: 'JKT', name: 'Jakarta' }] });
+    }
+    if (id === 'serials.itemOptions') {
+      const ids = input.itemIds as string[] | undefined;
+      return Promise.resolve({
+        items: ids ? ITEMS.filter((item) => ids.includes(item.id)) : ITEMS,
+        nextCursor: null,
+      });
+    }
+    if (id === 'serials.stickerOptions') return Promise.resolve({ stickers: [] });
+    if (id === 'serials.saveBatch') {
+      const rows = input.rows as { clientId: string; serial: string }[];
+      saved.push({ rows });
+      return Promise.resolve({
+        results: rows.map((row) => ({
+          clientId: row.clientId,
+          result: 'created',
+          message: '',
+          id: `sid-${row.serial}`,
+          serial: row.serial,
+        })),
+      });
+    }
+    if (id === 'serialReports.create') {
+      reports.push(input);
+      return Promise.resolve({
+        id: 'r1',
+        number: 'LP-001',
+        activeUnitCount: 1,
+        units: [{ serialId: 'sid-S2' }],
+      });
+    }
+    if (id === 'serials.lookupMany') return Promise.resolve({ found: [] });
+    return Promise.reject(new Error(`api tak dikenal: ${id}`));
+  });
+  me = {
+    email: 'a@gmail.com',
+    name: 'Budi',
+    isSuperAdmin: false,
+    sharedAccount: false,
+    canManageSerialSettings: false,
+    permissions: {
+      access: 'none',
+      item: 'none',
+      qrcode: 'none',
+      handover: 'none',
+      qc: 'none',
+      stock: 'none',
+      sticker: 'none',
+      stickerstock: 'none',
+      serial: 'edit',
+      serialservice: 'none',
+      serialwh: 'none',
+      countrylock: 'none',
+      dashboard: 'none',
+      qcform: 'none',
+    },
+    businessUnits: [],
+    locations: [],
+  };
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  apiMock.mockReset();
+});
+
+function renderPage() {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(
+    <QueryClientProvider client={client}>
+      <RecordPage />
+    </QueryClientProvider>,
+  );
+}
+
+const scanField = () => screen.getByLabelText('Scan atau tempel serial (satu per baris)');
+
+async function typeSerial(text: string) {
+  await userEvent.click(scanField());
+  await userEvent.paste(text);
+  await userEvent.keyboard('{Enter}');
+}
+
+async function pickFormDefaults() {
+  await pickLink(screen, 'Item', 'Zyra Berform');
+  await expectLinkValue(screen, 'Lokasi', 'Jakarta (JKT)');
+  await waitFor(() => expect(scanField()).toBeEnabled());
+}
+
+const next = () => screen.getByRole('button', { name: /^(Lanjut|Tambahkan ke draft)$/ });
+
+/** Mengisi dialog Form QC sampai ditambahkan ke draft (foto opsional dan stiker dilewati). */
+async function completeForm(verdict: 'Lolos' | 'Tidak lolos', failNote = '') {
+  const dialog = await screen.findByRole('dialog');
+  await userEvent.type(within(dialog).getByLabelText(/Kondisi fisik/), 'baik');
+  await userEvent.click(next()); // Foto bukti (opsional)
+  await userEvent.click(next()); // Stiker
+  await userEvent.click(next()); // Hasil
+  if (verdict === 'Tidak lolos') {
+    await userEvent.click(screen.getByRole('button', { name: 'Tidak lolos' }));
+    await userEvent.type(screen.getByLabelText(/Catatan tidak lolos/), failNote);
+  }
+  await userEvent.click(screen.getByRole('button', { name: 'Tambahkan ke draft' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+}
+
+async function clickSave(namePattern: RegExp) {
+  await userEvent.click(await screen.findByRole('button', { name: namePattern }));
+  const dialog = await screen.findByRole('alertdialog');
+  await userEvent.click(
+    within(dialog).getByRole('button', { name: /^(Simpan|Lanjut menyimpan)$/ }),
+  );
+}
+
+test('Tipe berform: serial yang diketik membuka dialog Form QC (bukan dialog wajib foto); hasilnya masuk draft dan kolom Form QC', async () => {
+  renderPage();
+  await pickFormDefaults();
+  await typeSerial('s1');
+  const dialog = await screen.findByRole('dialog');
+  expect(dialog).toHaveTextContent('Catat Serial Number · S1');
+  expect(dialog).toHaveTextContent('QC Router v3');
+  // Baris belum ada sebelum "Tambahkan ke draft".
+  expect(screen.queryByRole('textbox', { name: 'Serial S1' })).not.toBeInTheDocument();
+  await completeForm('Lolos');
+  expect(await screen.findByRole('textbox', { name: 'Serial S1' })).toBeInTheDocument();
+  expect(screen.getByRole('columnheader', { name: 'Form QC' })).toBeInTheDocument();
+  expect(screen.getByText('QC Router v3')).toBeInTheDocument();
+  expect(screen.getByText('Lolos')).toBeInTheDocument();
+  await waitFor(() => expect(loadDraft('a@gmail.com')[0]?.qcForm?.verdict).toBe('pass'));
+});
+
+test('Simpan mengirim qcForm (tanpa keterangan tampilan) dan Lolos tidak memicu dialog laporan', async () => {
+  renderPage();
+  await pickFormDefaults();
+  await typeSerial('s1');
+  await completeForm('Lolos');
+  await clickSave(/^Simpan 1 serial/);
+  await waitFor(() => expect(saved).toHaveLength(1));
+  expect(saved[0]?.rows[0]).toMatchObject({
+    serial: 'S1',
+    itemId: 'i7',
+    qcForm: { versionId: 'v3', answers: { a: 'baik' }, verdict: 'pass', failNote: '' },
+  });
+  expect(saved[0]?.rows[0]?.qcForm).not.toHaveProperty('formName');
+  await waitFor(() => expect(screen.getByText(/Dibuat 1/)).toBeInTheDocument());
+  expect(screen.queryByText(/Buat laporan rusak/)).not.toBeInTheDocument();
+});
+
+test('Tidak lolos: setelah simpan muncul SATU dialog laporan; catatan wajib; memanggil laporan banyak unit dengan id serial hasil simpan', async () => {
+  renderPage();
+  await pickFormDefaults();
+  await typeSerial('s1');
+  await completeForm('Lolos');
+  await typeSerial('s2');
+  await completeForm('Tidak lolos', 'Port LAN 3 mati');
+  expect(screen.getByRole('table').textContent).toContain('Tidak lolos');
+  await clickSave(/^Simpan 2 serial/);
+  const report = await screen.findByRole('dialog', { name: 'Buat laporan rusak untuk 1 unit' });
+  // Hanya unit Tidak lolos yang tampil.
+  expect(within(report).getByText('S2')).toBeInTheDocument();
+  expect(within(report).queryByText('S1')).not.toBeInTheDocument();
+  expect(within(report).getByText('Port LAN 3 mati')).toBeInTheDocument();
+  const submit = within(report).getByRole('button', { name: 'Buat laporan' });
+  expect(submit).toBeDisabled();
+  await userEvent.type(within(report).getByLabelText(/Catatan laporan/), 'Unit dari batch 11 Des');
+  expect(submit).toBeEnabled();
+  await userEvent.click(submit);
+  await waitFor(() => expect(reports).toHaveLength(1));
+  expect(reports[0]).toMatchObject({
+    buId: 'b1',
+    note: 'Unit dari batch 11 Des',
+    photoIds: [],
+    units: [
+      {
+        kind: 'existing',
+        serialId: 'sid-S2',
+        serial: 'S2',
+        unitNote: 'Port LAN 3 mati',
+        unitPhotoIds: [],
+      },
+    ],
+  });
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+});
+
+test('Lewati dialog laporan: tidak ada laporan dibuat dan pengguna diberi tahu', async () => {
+  renderPage();
+  await pickFormDefaults();
+  await typeSerial('s2');
+  await completeForm('Tidak lolos', 'Layar retak');
+  await clickSave(/^Simpan 1 serial/);
+  const report = await screen.findByRole('dialog', { name: 'Buat laporan rusak untuk 1 unit' });
+  await userEvent.click(within(report).getByRole('button', { name: 'Lewati' }));
+  await waitFor(() => expect(toastMock.warning).toHaveBeenCalled());
+  expect(toastMock.warning.mock.calls[0]?.[0]).toContain('1 unit Tidak lolos belum dilaporkan');
+  expect(reports).toHaveLength(0);
+});
+
+test('Ubah baris: mengubah isian dan hasil form; Tipe tanpa form tidak punya bagian Form QC', async () => {
+  renderPage();
+  await pickFormDefaults();
+  await typeSerial('s1');
+  await completeForm('Lolos');
+  await userEvent.click(await screen.findByRole('button', { name: 'Detail S1' }));
+  const edit = await screen.findByRole('dialog', { name: /Ubah baris S1/ });
+  expect(within(edit).getByText('Form QC: QC Router v3')).toBeInTheDocument();
+  await userEvent.click(within(edit).getByRole('button', { name: 'Ubah isian' }));
+  const qc = (await screen.findAllByRole('dialog')).find((el) =>
+    el.textContent?.includes('Catat Serial Number'),
+  ) as HTMLElement;
+  const field = within(qc).getByLabelText(/Kondisi fisik/);
+  await userEvent.clear(field);
+  await userEvent.type(field, 'retak');
+  await userEvent.click(within(qc).getByRole('button', { name: 'Lanjut' }));
+  await userEvent.click(within(qc).getByRole('button', { name: 'Tidak lolos' }));
+  await userEvent.type(within(qc).getByLabelText(/Catatan tidak lolos/), 'Casing retak');
+  await userEvent.click(within(qc).getByRole('button', { name: 'Simpan isian' }));
+  await userEvent.click(within(edit).getByRole('button', { name: 'Terapkan' }));
+  await waitFor(() =>
+    expect(loadDraft('a@gmail.com')[0]?.qcForm).toMatchObject({
+      answers: { a: 'retak' },
+      verdict: 'fail',
+      failNote: 'Casing retak',
+    }),
+  );
+});

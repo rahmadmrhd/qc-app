@@ -1,5 +1,5 @@
 import { splitSerialPairInput } from '@shared/serials';
-import { lazy, Suspense, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { cn } from '@/lib/utils';
@@ -18,12 +18,11 @@ import {
   type CameraScanButtonProps,
   type StrictScan,
 } from './camera-scan-button';
-
-const StrictScanDialog = lazy(() =>
-  import('./strict-scan-dialog').then((module) => ({ default: module.StrictScanDialog })),
-);
+import { StrictScanHost } from './strict-scan-host';
 
 const STRICT_MANY_NOTE = 'Item ini wajib foto: satu serial per kali';
+const PAIR_BOTH_NOTE =
+  'Tipe pair: isi SN 1 dan SN 2 sekaligus (pisahkan dengan tab), atau pindai dengan kamera';
 
 export type { ScanFeedback };
 
@@ -122,6 +121,13 @@ export function SerialScanInput({
       inputRef.current?.focus();
       return;
     }
+    // Tipe berform pair: satu form untuk satu pasangan, jadi kedua nomor harus sudah ada sebelum form dibuka.
+    if (pair && context.qc && serial2 === '') {
+      setStrictNote(PAIR_BOTH_NOTE);
+      announce('rejected');
+      inputRef.current?.focus();
+      return;
+    }
     setStrictNote(null);
     setStrictOwner(context.newOwnerId());
     setStrictSerial2(serial2);
@@ -203,25 +209,16 @@ export function SerialScanInput({
           : ''}
       </p>
       {strict && strictSerial !== null ? (
-        <Suspense fallback={null}>
-          <StrictScanDialog
-            open
-            onOpenChange={(open) => {
-              if (!open) {
-                setStrictSerial(null);
-                inputRef.current?.focus();
-              }
-            }}
-            initialSerial={strictSerial}
-            initialSerial2={strictSerial2}
-            info={strict.info}
-            ownerId={strictOwner}
-            proof={strict.proof}
-            isKnown={strict.isKnown}
-            onConfirm={strict.onConfirm}
-            capacity={strict.capacity}
-          />
-        </Suspense>
+        <StrictScanHost
+          strict={strict}
+          ownerId={strictOwner}
+          initialSerial={strictSerial}
+          initialSerial2={strictSerial2}
+          onClose={() => {
+            setStrictSerial(null);
+            inputRef.current?.focus();
+          }}
+        />
       ) : null}
     </div>
   );

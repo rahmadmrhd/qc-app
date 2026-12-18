@@ -199,11 +199,13 @@ function EventCard({
   showLatestBadge,
   markdownComponents,
   onOpenPhoto,
+  onOpenQcResult,
 }: {
   event: SerialEventDto;
   showLatestBadge: boolean;
   markdownComponents: Components | undefined;
   onOpenPhoto: (id: string) => void;
+  onOpenQcResult: ((resultId: string) => void) | undefined;
 }) {
   const hasProof = event.proofPhotos.length > 0;
   const proofProblems = event.proofPhotos.filter((photo) => photo.state === 'failed').length;
@@ -283,6 +285,19 @@ function EventCard({
           ))}
         </section>
       ) : null}
+      {event.qcResultId && onOpenQcResult ? (
+        <div className="mt-3">
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            color="primary"
+            onClick={() => onOpenQcResult(event.qcResultId as string)}
+          >
+            Lihat hasil
+          </Button>
+        </div>
+      ) : null}
       {hasProof ? <ProofGallery photos={event.proofPhotos} /> : null}
     </li>
   );
@@ -349,6 +364,7 @@ export function Timeline({
   loadOlder,
   caseGroups,
   foldPrevious = true,
+  onOpenQcResult,
 }: {
   events: readonly SerialEventDto[];
   markLatest?: boolean;
@@ -358,6 +374,8 @@ export function Timeline({
   caseGroups?: CaseGrouping;
   /** Bawaan true: riwayat lama dilipat dan ada judul "Riwayat saat ini". False: semua entri terbuka tanpa pelipat. */
   foldPrevious?: boolean;
+  /** Membuka hasil Form QC kejadian (qcResultId); tanpa ini tombol \Lihat hasil\ tidak tampil (halaman publik, laporan). */
+  onOpenQcResult?: (resultId: string) => void;
 }) {
   const [previousOpen, setPreviousOpen] = useState(false);
   const [lightboxId, setLightboxId] = useState<string | null>(null);
@@ -383,6 +401,7 @@ export function Timeline({
           showLatestBadge={badge}
           markdownComponents={markdownComponents}
           onOpenPhoto={setLightboxId}
+          onOpenQcResult={onOpenQcResult}
         />
       ),
     });

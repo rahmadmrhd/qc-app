@@ -19,6 +19,7 @@ import type {
   SerialHistoryOutput,
   SerialListInput,
   SerialListOutput,
+  SerialQcResultDto,
   SerialReportActBatchInput,
   SerialReportDetailDto,
   SerialReportListInput,
@@ -179,6 +180,41 @@ export function serialDetailQueryOptions(id: string) {
   });
 }
 
+/** Kunci cache hasil Form QC (satu entri per id hasil); di bawah awalan `serial` agar ikut kebijakan cache serial. */
+const qcResultKey = (id: string) => ['serial', 'qc-result', id] as const;
+
+/** Satu hasil Form QC lengkap (dialog "Lihat hasil" untuk hasil lama; foto bukti dan nomor unit ikut). */
+export function serialQcResultQueryOptions(id: string) {
+  return queryOptions({
+    queryKey: qcResultKey(id),
+    queryFn: () => api('serialQcResults.get', { id }),
+  });
+}
+
+/** Menyegarkan detail serial dan hasil QC itu setelah buat ulang PDF atau cabut tautan (status langsung terlihat). */
+function refreshQcResult(queryClient: QueryClient, result: SerialQcResultDto): void {
+  void queryClient.invalidateQueries({ queryKey: serialKeys.one(result.serialId) });
+  void queryClient.invalidateQueries({ queryKey: qcResultKey(result.id) });
+  markStale(queryClient, serialKeys.history(result.serialId), accessKeys.audit);
+}
+
+/** Membuat ulang PDF hasil QC (`serial: edit`); status kembali `pending` dan tautan publik tetap sama. */
+export function useRegenerateQcPdf() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api('serialQcResults.regenerate', { id }),
+    onSuccess: (result) => refreshQcResult(queryClient, result),
+  });
+}
+
+/** Mencabut tautan publik hasil QC (`serial: manage`); tautan lama tidak berfungsi lagi. */
+export function useRevokeQcLink() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api('serialQcResults.revoke', { id }),
+    onSuccess: (result) => refreshQcResult(queryClient, result),
+  });
+}
 /** Opsi item untuk pemilih pencatat serial: pencarian di server (hanya item pada BU yang boleh ditulis). */
 export function serialItemOptionsQueryOptions(query: string) {
   return queryOptions({

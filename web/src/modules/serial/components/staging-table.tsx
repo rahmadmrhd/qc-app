@@ -24,6 +24,7 @@ import { noteSummary } from '../lib/note-summary';
 import type { StampPreviewInput } from '../lib/stamp-preview';
 import { PairSerialField, type PairSerialValue } from './pair-serial-field';
 import { type ProofFieldUploads, ProofPhotoField } from './proof-photo-field';
+import { QcFormBadge } from './qc-form-badge';
 
 export interface StagingTableProps {
   rows: readonly StagingRow[];
@@ -263,6 +264,8 @@ interface RowViewProps
   disabled: boolean;
   row: StagingRow;
   index: number;
+  /** Kolom "Form QC" tampil (ada baris berform di draft). */
+  showQc: boolean;
   /** Unggahan baris ini saja (identitas tetap bila tak berubah, agar `memo` tidak menggambar ulang baris lain). */
   uploads: readonly UploadEntry[];
 }
@@ -285,6 +288,7 @@ const RowView = memo(function RowView({
   onRetryUpload,
   onCancelUpload,
   defaultStickers,
+  showQc,
 }: RowViewProps) {
   const status = rowStatus(row);
   const clientId = row.clientId;
@@ -399,6 +403,15 @@ const RowView = memo(function RowView({
         {row.buLabel ? <span className="text-xs text-muted-foreground">{row.buLabel}</span> : null}
         <RowBadges row={row} defaultStickers={defaultStickers?.get(`${row.itemId}|${row.buId}`)} />
       </td>
+      {showQc ? (
+        <td className="max-w-56 px-2 py-1.5">
+          {row.qcForm ? (
+            <QcFormBadge qcForm={row.qcForm} />
+          ) : (
+            <span className="text-xs text-muted-foreground">-</span>
+          )}
+        </td>
+      ) : null}
       <td className="max-w-44 px-2 py-1">
         <span className="block truncate text-sm" title={row.locationLabel}>
           {row.locationLabel || '—'}
@@ -473,6 +486,7 @@ export function StagingTable({
   defaultStickers,
 }: StagingTableProps) {
   const allSelected = rows.length > 0 && rows.every((row) => row.selected);
+  const showQc = useMemo(() => rows.some((row) => row.qcForm !== undefined), [rows]);
   const ids = useMemo(() => rows.map((row) => row.clientId), [rows]);
   const selectedIds = useMemo(
     () => new Set(rows.filter((row) => row.selected).map((row) => row.clientId)),
@@ -520,6 +534,11 @@ export function StagingTable({
             <th scope="col" className="px-2 py-2 font-medium">
               Item
             </th>
+            {showQc ? (
+              <th scope="col" className="px-2 py-2 font-medium">
+                Form QC
+              </th>
+            ) : null}
             <th scope="col" className="px-2 py-2 font-medium">
               Lokasi dan tanggal uji
             </th>
@@ -540,6 +559,7 @@ export function StagingTable({
               key={row.clientId}
               row={row}
               index={index}
+              showQc={showQc}
               onSelect={onSelect}
               checkboxProps={checkboxProps}
               onEdit={onEdit}

@@ -12,6 +12,7 @@ import {
   splitSerialPairInput,
 } from '@shared/serials';
 import type { ProofPhotoRef } from './proof-source';
+import { type StagingQcForm, toRowQcForm } from './qc-form';
 
 /** Pesan bila draft sudah memuat `SERIAL_LIMITS.tableRows` baris (jalur item wajib foto menolak dari awal). */
 export const DRAFT_FULL_NOTE = `Draft sudah penuh (maks. ${SERIAL_LIMITS.tableRows} baris). Simpan dulu atau hapus beberapa baris sebelum menambah serial.`;
@@ -92,6 +93,11 @@ export interface StagingRow {
   existing?: StagingExisting;
   /** Foto bukti QC yang sudah diunggah (`draft` di server); hanya id yang dikirim saat Simpan. Tidak ikut `.qcsn`. */
   proofPhotos: ProofPhotoRef[];
+  /**
+   * Hasil Form QC (Tipe berform): jawaban, versi form saat diisi, dan hasil Lolos/Tidak lolos. Draf lama tanpa field ini =
+   * baris biasa. Ikut dikirim `saveBatch`; baris "Tidak lolos" memicu dialog laporan rusak saat Simpan semua.
+   */
+  qcForm?: StagingQcForm;
   result?: 'duplicate' | 'invalid' | 'error';
   message?: string;
   selected: boolean;
@@ -447,11 +453,14 @@ export function applyBulk(
           (key === 'stickers' && resetStickers)
         ),
     );
-    const { unresolved: _drop, serial2: oldSerial2, ...withoutSerial2 } = row;
+    const { unresolved: _drop, serial2: oldSerial2, qcForm: oldQcForm, ...withoutSerial2 } = row;
+    // Hasil form milik Tipe lamanya: Tipe diganti = hasil dibuang (jawaban tak berlaku bagi form lain).
+    const itemChanged = effective.itemId !== undefined && effective.itemId !== row.itemId;
+    const keptQcForm = oldQcForm !== undefined && !itemChanged ? { qcForm: oldQcForm } : {};
     const rest =
       dropSerial2 || oldSerial2 === undefined
-        ? withoutSerial2
-        : { ...withoutSerial2, serial2: oldSerial2 };
+        ? { ...withoutSerial2, ...keptQcForm }
+        : { ...withoutSerial2, ...keptQcForm, serial2: oldSerial2 };
     return {
       ...rest,
       ...effective,
@@ -797,6 +806,7 @@ export function toRowInput(row: StagingRow): SerialRowInput {
     ...(row.proofPhotos.length > 0
       ? { proofPhotoIds: row.proofPhotos.map((photo) => photo.id) }
       : {}),
+    ...(row.qcForm ? { qcForm: toRowQcForm(row.qcForm) } : {}),
   };
 }
 

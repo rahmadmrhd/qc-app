@@ -1,0 +1,210 @@
+import type { SerialItemQcFormDto } from '@shared/contract';
+import { type RefObject, useCallback, useRef, useState } from 'react';
+import {
+  AlertDialog,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
+import { Button } from '@/components/ui/button';
+import type { BarcodeEngine } from '../lib/barcode-engine';
+import { DRAFT_FULL_NOTE } from '../lib/draft';
+import { unlockScanAudio } from '../lib/scan-feedback';
+import type { IsKnown } from '../lib/scan-table';
+import type { ProofSession } from '../lib/use-proof-uploads';
+import { QcFormDialog } from './qc-form-dialog';
+import { ScanStep, type StrictInfo, type StrictScanResult } from './strict-scan-dialog';
+
+/** Konteks Tipe berform bagi pemindaian: definisi form terbaru serta item dan BU yang dipakai memuat stiker. */
+export interface QcScanContext {
+  definition: SerialItemQcFormDto;
+  itemId: string;
+  buId: string;
+  /** Pilihan stiker bawaan rombongan (jumlah per stiker); 
+ull = belum diubah (semua yang berlaku). */
+  stickerChoice?: ReadonlyMap<string, number> | null;
+}
+
+export interface QcScanDialogProps {
+  /** Ada = langsung ke dialog form (serial sudah diketik/ditempel/dipindai fisik); tidak ada = mulai dari scan kamera. */
+  initialSerial?: string | undefined;
+  /** Tipe pair: SN 2 yang menyertai `initialSerial`. */
+  initialSerial2?: string | undefined;
+  info: StrictInfo;
+  qc: QcScanContext;
+  /** Kunci pemilik unggahan sesi ini (kelak `clientId` baris). */
+  ownerId: string;
+  proof: ProofSession;
+  isKnown: IsKnown;
+  /** Dipanggil SAAT "Tambahkan ke draft"; foto sudah milik baris itu (tidak dibuang dialog). */
+  onConfirm: (result: StrictScanResult) => void;
+  capacity?: (() => number) | undefined;
+  onClose: () => void;
+  /** Disuntik tes. */
+  createEngine?: () => Promise<BarcodeEngine>;
+  now?: () => number;
+}
+
+/**
+ * Alur scan Tipe berform (menggantikan `StrictScanDialog` untuk Tipe ini): scan kamera satu serial (Tipe pair:
+ * pasangan SN 1 lalu SN 2) lalu `QcFormDialog` (Form QC, Foto bukti, Stiker, Hasil). Serial yang sudah diketik atau
+ * dipindai fisik langsung membuka dialog form.
+ */
+export function QcScanDialog({
+  initialSerial,
+  initialSerial2,
+  info,
+  qc,
+  ownerId,
+  proof,
+  isKnown,
+  onConfirm,
+  capacity,
+  onClose,
+  createEngine,
+  now,
+}: QcScanDialogProps) {
+  const isPair = info.serialCount === 2;
+  const [serials, setSerials] = useState<string[] | null>(() =>
+    initialSerial === undefined
+      ? null
+      : [initialSerial, ...(isPair && initialSerial2 ? [initialSerial2] : [])],
+  );
+  const [full, setFull] = useState(() => capacity !== undefined && capacity() <= 0);
+  const isKnownRef = useRef(isKnown);
+  isKnownRef.current = isKnown;
+  const capacityRef = useRef(capacity);
+  capacityRef.current = capacity;
+
+  const onScanned = useCallback((serial: string, serial2?: string) => {
+    // Draft penuh: tolak sebelum pengguna sempat mengisi form dan memotret.
+    if (capacityRef.current && capacityRef.current() <= 0) {
+      setFull(true);
+      return;
+    }
+    setSerials([serial, ...(serial2 ? [serial2] : [])]);
+  }, []);
+
+  if (serials !== null && !full) {
+    return (
+      <QcFormDialog
+        item={{
+          itemId: qc.itemId,
+          itemLabel: info.itemLabel,
+          buId: qc.buId,
+          buLabel: info.buLabel,
+          locationLabel: info.locationLabel,
+        }}
+        serials={serials}
+        definition={qc.definition}
+        proofMin={info.proofMin}
+        initialStickers={qc.stickerChoice ?? null}
+        proof={proof}
+        ownerId={ownerId}
+        stamp={info.stamp}
+        onCancel={onClose}
+        onDone={(result) => {
+          const [serial, serial2] = serials;
+          onConfirm({
+            clientId: ownerId,
+            serial: serial ?? '',
+            ...(serial2 !== undefined ? { serial2 } : {}),
+            testDate: info.testDate,
+            locationId: info.locationId ?? '',
+            locationLabel: info.locationLabel,
+            sample: info.sample ?? false,
+            note: info.note ?? '',
+            photos: result.photos,
+            qcForm: result.qcForm,
+            stickers: result.stickers,
+          });
+          onClose();
+        }}
+      />
+    );
+  }
+
+  return (
+    <AlertDialog open onOpenChange={(open) => !open && onClose()}>
+      <ScanShell
+        full={full}
+        pair={isPair}
+        isKnownRef={isKnownRef}
+        onScanned={onScanned}
+        onClose={onClose}
+        createEngine={createEngine}
+        now={now}
+      />
+    </AlertDialog>
+  );
+}
+
+function ScanShell({
+  full,
+  pair,
+  isKnownRef,
+  onScanned,
+  onClose,
+  createEngine,
+  now,
+}: {
+  full: boolean;
+  pair: boolean;
+  isKnownRef: RefObject<IsKnown>;
+  onScanned: (serial: string, serial2?: string) => void;
+  onClose: () => void;
+  createEngine?: (() => Promise<BarcodeEngine>) | undefined;
+  now?: (() => number) | undefined;
+}) {
+  const contentRef = useRef<HTMLDivElement>(null);
+  return (
+    <AlertDialogContent
+      ref={contentRef}
+      size="full"
+      // Fokus awal ke cangkang dialog: papan ketik ponsel tidak muncul dan fokus tetap di dalam dialog.
+      onOpenAutoFocus={(event) => {
+        event.preventDefault();
+        contentRef.current?.focus();
+      }}
+      onEscapeKeyDown={(event) => {
+        event.preventDefault();
+        onClose();
+      }}
+      onPointerDown={unlockScanAudio}
+      onClick={unlockScanAudio}
+      onTouchEnd={unlockScanAudio}
+    >
+      {full ? (
+        <>
+          <div className="space-y-2 p-4">
+            <AlertDialogTitle>Draft penuh</AlertDialogTitle>
+            <AlertDialogDescription data-testid="qc-scan-full">
+              {DRAFT_FULL_NOTE}
+            </AlertDialogDescription>
+          </div>
+          <AlertDialogFooter>
+            <Button type="button" onClick={onClose}>
+              Tutup
+            </Button>
+          </AlertDialogFooter>
+        </>
+      ) : (
+        <>
+          <AlertDialogTitle className="sr-only">Scan serial Tipe berform</AlertDialogTitle>
+          <AlertDialogDescription className="sr-only">
+            Arahkan kamera ke satu QR atau barcode. Setelah terbaca, lanjut mengisi Form QC.
+          </AlertDialogDescription>
+          <ScanStep
+            pair={pair}
+            isKnownRef={isKnownRef}
+            onScanned={onScanned}
+            onCancel={onClose}
+            createEngine={createEngine}
+            now={now}
+          />
+        </>
+      )}
+    </AlertDialogContent>
+  );
+}

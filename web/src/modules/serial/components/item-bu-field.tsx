@@ -1,5 +1,5 @@
 import { formatBuLabel } from '@shared/business-units';
-import type { ItemDto, SerialItemOptionDto } from '@shared/contract';
+import type { ItemDto, SerialItemOptionDto, SerialItemQcFormDto } from '@shared/contract';
 import { normalizeKey } from '@shared/items';
 import { proofMinimumOf } from '@shared/serials';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -21,6 +21,8 @@ export interface ItemBuValue {
   proofMin: number;
   /** Jumlah nomor serial per unit item ini (2 = berpasangan); tidak ada = 1. */
   serialCount?: 1 | 2;
+  /** Form QC tertaut item ini (versi terbaru saat dipilih); tidak ada = Tipe tanpa form. */
+  qcForm?: SerialItemQcFormDto | undefined;
 }
 
 export const EMPTY_ITEM_BU: ItemBuValue = {
@@ -158,6 +160,7 @@ export function ItemBuField({
       buLabel: formatBuLabel(bu),
       proofMin: proofMinimumOf(item),
       ...(item.serialCount === 2 ? { serialCount: 2 as const } : {}),
+      ...(item.qcForm ? { qcForm: item.qcForm } : {}),
     });
   }
 

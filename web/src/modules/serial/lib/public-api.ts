@@ -1,3 +1,4 @@
+import type { SerialQcPublicDto } from '@shared/serial-qc-public';
 import type { SerialPublicReportDto } from '@shared/serial-public';
 
 /** Awalan rute publik laporan rusak (sub-aplikasi `/api/public`, di luar `API_ROUTES`). */
@@ -46,5 +47,54 @@ export async function fetchPublicReport(
     return (await response.json()) as SerialPublicReportDto;
   } catch {
     throw new PublicReportError(0);
+  }
+}
+
+/** Awalan rute publik hasil Form QC (sub-aplikasi `/api/public`, di luar `API_ROUTES`). */
+export const PUBLIC_QC_BASE = '/api/public/qc-results';
+
+/** Galat memuat halaman publik hasil QC; `status` 0 = jaringan atau jawaban tak terbaca. */
+export class PublicQcError extends Error {
+  readonly status: number;
+  constructor(status: number) {
+    super(`Hasil QC publik gagal dimuat (${status})`);
+    this.name = 'PublicQcError';
+    this.status = status;
+  }
+  /** Token salah, dicabut, hasil tak ada, atau kena batas laju: satu pesan seragam di halaman. */
+  get isInvalidLink(): boolean {
+    return this.status === 404 || this.status === 429;
+  }
+}
+
+/** URL foto bukti lewat rute berkas bertoken (server memeriksa bahwa foto milik hasil itu). */
+export function publicQcFileUrl(token: string, fileId: string): string {
+  return `${PUBLIC_QC_BASE}/${encodeURIComponent(token)}/files/${encodeURIComponent(fileId)}`;
+}
+
+/**
+ * Memuat hasil Form QC lewat tautan bertoken. `fetch` biasa (bukan `api()`), tanpa kredensial: tanpa cookie, tanpa
+ * header kustom, tanpa cache, dan tanpa Referer (token ada di URL halaman). Token tidak pernah memberi izin.
+ */
+export async function fetchPublicQcResult(
+  token: string,
+  fetchImpl: typeof fetch = fetch,
+): Promise<SerialQcPublicDto> {
+  let response: Response;
+  try {
+    response = await fetchImpl(`${PUBLIC_QC_BASE}/${encodeURIComponent(token)}`, {
+      cache: 'no-store',
+      credentials: 'omit',
+      referrerPolicy: 'no-referrer',
+      headers: { Accept: 'application/json' },
+    });
+  } catch {
+    throw new PublicQcError(0);
+  }
+  if (!response.ok) throw new PublicQcError(response.status);
+  try {
+    return (await response.json()) as SerialQcPublicDto;
+  } catch {
+    throw new PublicQcError(0);
   }
 }

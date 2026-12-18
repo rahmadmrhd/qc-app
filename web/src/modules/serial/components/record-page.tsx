@@ -58,6 +58,7 @@ import { hasProofPhotos } from '../lib/leave-guard';
 import { lockedLocationOf, todayWib, toLocationOptions } from '../lib/locations';
 import { usePairMode } from '../lib/pair-mode';
 import { applyProofMins, fetchProofMins, uniqueItemIds } from '../lib/proof-refresh';
+import { collectFailedUnits, type FailedUnit } from '../lib/qc-form';
 import type { QcsnImport } from '../lib/qcsn';
 import { findRescanWarnings, type RescanWarning } from '../lib/rescan';
 import { type SaveConfirmSummary, saveConfirmSummaryOf } from '../lib/save-confirm';
@@ -78,6 +79,7 @@ import { ConfirmClearDraftDialog } from './confirm-clear-draft-dialog';
 import { ConfirmRemoveDialog } from './confirm-remove-dialog';
 import { ImportExportBar } from './import-export-bar';
 import { EMPTY_ITEM_BU, ItemBuField, type ItemBuValue } from './item-bu-field';
+import { QcReportDialog } from './qc-report-dialog';
 import { RescanWarningDialog } from './rescan-warning-dialog';
 import { RowEditDialog, type RowEditResult } from './row-edit-dialog';
 import { SELECTION_BAR_SPACE_CLASS, SelectionBar } from './selection-bar';
@@ -321,6 +323,8 @@ function RecordPageInner({
     /** Banyak baris yang berubah bentuk (jadi Cek ulang, tak lagi Cek ulang, atau datanya berubah). */
     changed: number;
   }
+  /** Serial yang sedang ditanyakan pencarian yang berjalan (kosong bila tak ada). */
+  const askingRef = useRef<Set<string>>(new Set());
   const lookupChainRef = useRef<Promise<LookupOutcome>>(
     Promise.resolve({ failure: null, changed: 0 }),
   );
@@ -330,6 +334,9 @@ function RecordPageInner({
    */
   const runLookup = useCallback(
     (all = false): Promise<LookupOutcome> => {
+      // Serial yang SEDANG ditanyakan pencarian lain saat ini dipanggil: jawabannya (diterima setelah pemanggilan ini)
+      // sama segarnya dengan pertanyaan baru, jadi `all` tidak menanyakannya lagi sesudah pencarian itu selesai.
+      const covered = all ? new Set(askingRef.current) : null;
       const task = lookupChainRef.current.then(async (): Promise<LookupOutcome> => {
         let failure: string | null = null;
         let changed = 0;
@@ -339,9 +346,18 @@ function RecordPageInner({
           if (!present.has(key)) lookedUpRef.current.delete(key);
         }
         const pendingRows = all
-          ? rowsRef.current.filter((row) => serialsOf(row).length > 0)
+          ? rowsRef.current.filter(
+              (row) =>
+                serialsOf(row).length > 0 &&
+                !(
+                  covered?.size &&
+                  lookedUpRef.current.has(lookupKeyOf(row)) &&
+                  serialsOf(row).every((number) => covered.has(number))
+                ),
+            )
           : rowsToLookup(rowsRef.current, lookedUpRef.current);
         const pending = [...new Set(pendingRows.flatMap((row) => serialsOf(row)))];
+        askingRef.current = new Set(pending);
         for (let at = 0; at < pending.length; at += SERIAL_LIMITS.batchRows) {
           const chunk = new Set(pending.slice(at, at + SERIAL_LIMITS.batchRows));
           try {
@@ -361,6 +377,7 @@ function RecordPageInner({
             failure = describeError(caught);
           }
         }
+        askingRef.current = new Set();
         return { failure, changed };
       });
       lookupChainRef.current = task;
@@ -591,7 +608,7 @@ function RecordPageInner({
   );
   const strict = useMemo<StrictScan | undefined>(
     () =>
-      item.proofMin > 0
+      item.proofMin > 0 || item.qcForm !== undefined
         ? {
             info: {
               itemLabel: item.itemLabel,
@@ -616,10 +633,25 @@ function RecordPageInner({
             newOwnerId: newClientId,
             proof: proofSession,
             capacity: draftCapacity,
+            // Tipe berform: scan lalu dialog Form QC (foto wajib bila `proofMin` > 0, selain itu opsional).
+            ...(item.qcForm
+              ? {
+                  qc: {
+                    definition: item.qcForm,
+                    itemId: item.itemId,
+                    buId: item.buId,
+                    stickerChoice,
+                  },
+                }
+              : {}),
           }
         : undefined,
     [
       item.proofMin,
+      item.qcForm,
+      item.itemId,
+      item.buId,
+      stickerChoice,
       item.serialCount,
       item.itemLabel,
       item.buLabel,
@@ -674,6 +706,9 @@ function RecordPageInner({
       ...added,
       ...(item.serialCount === 2 ? { serialCount: 2 as const } : {}),
       proofPhotos: result.photos,
+      ...(result.qcForm ? { qcForm: result.qcForm } : {}),
+      // Pilihan stiker dari dialog Form QC; `null` = bawaan semua yang berlaku (diselesaikan saat Simpan).
+      ...(result.stickers !== undefined ? { stickers: result.stickers } : {}),
     };
     setAllRows(next);
     announceAdd(describeAdd(report));
@@ -804,7 +839,7 @@ function RecordPageInner({
   function applyDetail(result: RowEditResult) {
     if (detailId === null) return;
     patchRow(detailId, (row) => {
-      const { unresolved: _unresolved, ...cleared } = clearOutcome(row);
+      const { unresolved: _unresolved, qcForm: _oldQcForm, ...cleared } = clearOutcome(row);
       // Item bernomor satu: nomor ke-2 lama dibuang (pengguna sudah mengonfirmasi di dialog Ubah baris).
       const singleNow =
         row.existing === undefined && result.item.serialCount !== 2 && result.serial2 === undefined;
@@ -833,6 +868,8 @@ function RecordPageInner({
         note: result.note,
         stickers: result.stickers,
         proofPhotos: result.proofPhotos,
+        // Hasil form: Tipe diganti = dibuang (hasil milik form lama); selain itu isian terbaru dari dialog.
+        ...(result.qcForm ? { qcForm: result.qcForm } : {}),
       };
     });
     setDetailId(null);
@@ -998,6 +1035,28 @@ function RecordPageInner({
     setSaveConfirm(null);
     resolve?.(proceed);
   }
+  // Laporan rusak untuk unit "Tidak lolos": dialog tampil setelah simpan; resolver menunggu pengguna selesai.
+  const [reportAsk, setReportAsk] = useState<{ units: FailedUnit[] } | null>(null);
+  const reportResolveRef = useRef<((created: number) => void) | null>(null);
+  function askReport(units: FailedUnit[]): Promise<number> {
+    return new Promise((resolve) => {
+      reportResolveRef.current = resolve;
+      setReportAsk({ units });
+    });
+  }
+  function answerReport(created: number) {
+    const resolve = reportResolveRef.current;
+    reportResolveRef.current = null;
+    setReportAsk(null);
+    resolve?.(created);
+  }
+  useEffect(
+    () => () => {
+      reportResolveRef.current?.(0);
+      reportResolveRef.current = null;
+    },
+    [],
+  );
   // Progres simpan per batch (`toBatches`, maks. 200 baris): ditampilkan selama kiriman berjalan.
   const [saveProgress, setSaveProgress] = useState<{
     done: number;
@@ -1124,6 +1183,7 @@ function RecordPageInner({
     let allSaved = false;
     let savedCount = 0;
     let recheckedCount = 0;
+    const failedUnits: FailedUnit[] = [];
     try {
       const { sendIds, skipped } = prepared;
 
@@ -1147,6 +1207,7 @@ function RecordPageInner({
             else if (result.result === 'duplicate') tally.duplicate++;
             else tally.failed++;
           }
+          failedUnits.push(...collectFailedUnits(batch, output.results));
           setAllRows(applyResults(rowsRef.current, output.results));
         } catch (error) {
           const message = describeError(error);
@@ -1176,6 +1237,15 @@ function RecordPageInner({
     } finally {
       setSaving(false);
       setSaveProgress(null);
+    }
+    // Unit "Tidak lolos" yang tersimpan: satu dialog laporan rusak untuk semuanya (rute laporan banyak unit yang ada).
+    if (failedUnits.length > 0 && mountedRef.current) {
+      const created = await askReport(failedUnits);
+      if (created === 0) {
+        toast.warning(
+          `${failedUnits.length} unit Tidak lolos belum dilaporkan. Laporkan lewat Lapor Rusak.`,
+        );
+      }
     }
     if (!mountedRef.current) {
       // Halaman sudah ditinggalkan: draf yang ditulis saat unlock masih memuat baris yang kini tersimpan; sinkronkan.
@@ -1640,6 +1710,7 @@ function RecordPageInner({
           onClose={() => setBulkOpen(false)}
         />
       ) : null}
+      {reportAsk ? <QcReportDialog units={reportAsk.units} onClose={answerReport} /> : null}
       <RescanWarningDialog
         open={saveConfirm !== null}
         warnings={saveConfirm?.warnings ?? []}
