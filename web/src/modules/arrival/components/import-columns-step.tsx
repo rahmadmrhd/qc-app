@@ -10,24 +10,14 @@ import { cn } from '@/lib/utils';
 import {
   COLUMN_ROLE_OPTIONS,
   type ColumnRole,
+  describeLongNumberWarnings,
   extractArrivalRows,
-  type LongNumberWarning,
   mappingProblem,
 } from '../lib/column-guess';
 import { isSupportedSheetFile, type ParsedSheet, resolveSheetCellText } from '../lib/read-sheet';
 
 const PREVIEW_ROWS = 5;
 const PHONE_SAMPLE_ROWS = 2;
-const MAX_WARNING_EXAMPLES = 3;
-
-function formatLongNumberExamples(warnings: readonly LongNumberWarning[]): string {
-  const examples = warnings
-    .slice(0, MAX_WARNING_EXAMPLES)
-    .map((w) => `Kolom "${w.columnName}" baris ${w.excelRow} (${w.address})`)
-    .join(', ');
-  const remaining = warnings.length - MAX_WARNING_EXAMPLES;
-  return remaining > 0 ? `${examples}, dan ${remaining} sel lain` : examples;
-}
 
 export interface ImportColumnsStepProps {
   /** Nama file asal yang dibaca (untuk keterangan). */
@@ -65,6 +55,10 @@ export function ImportColumnsStep({
   const extracted = useMemo(
     () => (sheet && problem === null ? extractArrivalRows(sheet, roles) : null),
     [sheet, roles, problem],
+  );
+  const longNumberWarning = useMemo(
+    () => (extracted ? describeLongNumberWarnings(extracted.longNumberWarnings, 'columns') : null),
+    [extracted],
   );
   const previewRows = useMemo(() => (sheet ? sheet.rows.slice(0, PREVIEW_ROWS) : []), [sheet]);
 
@@ -192,14 +186,10 @@ export function ImportColumnsStep({
             </Alert>
           ) : null}
 
-          {extracted && extracted.longNumberWarnings.length > 0 ? (
+          {longNumberWarning ? (
             <Alert color="warning">
-              <AlertTitle>Periksa nilai angka panjang</AlertTitle>
-              <AlertDescription>
-                Ada {extracted.longNumberWarnings.length} nilai angka panjang yang presisinya
-                mungkin sudah berubah ({formatLongNumberExamples(extracted.longNumberWarnings)}).
-                Anda tetap bisa melanjutkan, tetapi periksa datanya sebelum menyimpan.
-              </AlertDescription>
+              <AlertTitle>{longNumberWarning.title}</AlertTitle>
+              <AlertDescription>{longNumberWarning.description}</AlertDescription>
             </Alert>
           ) : null}
 

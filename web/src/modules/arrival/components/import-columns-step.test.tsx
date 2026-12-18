@@ -143,14 +143,94 @@ describe('ImportColumnsStep', () => {
     expect(screen.getByText('Periksa nilai angka panjang')).toBeInTheDocument();
     expect(
       screen.getByText(
-        /Ada 4 nilai angka panjang.*Kolom "BIG_COL" baris 2 \(D2\).*baris 3 \(D3\).*baris 4 \(D4\), dan 1 sel lain/,
+        /Ada 4 sel angka panjang di kolom BIG_COL.*Kolom "BIG_COL" baris 2 \(D2: 123456789012345680\).*baris 3 \(D3: 123456789012345680\).*baris 4 \(D4: 123456789012345680\), dan 1 sel lain/,
       ),
     ).toBeInTheDocument();
-    expect(screen.queryByText(/baris 5 \(D5\)/)).toBeNull();
+    expect(screen.queryByText(/baris 5 \(D5/)).toBeNull();
 
     // Kembalikan ke Abaikan: peringatan hilang.
     await pickSelect(screen, 'Peran kolom CARTON_ID', 'Carton ID');
     expect(nextBtn).toBeEnabled();
     expect(screen.queryByText('Periksa nilai angka panjang')).toBeNull();
+  });
+
+  test('pemilihan 3 contoh di Langkah 1 mencakup kolom berbeda secara round-robin', () => {
+    const multiColSheet: ParsedSheet = {
+      sheetName: 'Sheet1',
+      header: ['MAC_ID', 'SKU_NO', 'CARTON_ID'],
+      rows: [
+        ['7.88112E+11', 'U-PoE', '1,24097E+11'],
+        ['7.88113E+11', 'U-PoE', '1,24098E+11'],
+        ['7.88114E+11', 'U-PoE', 'CTN-3'],
+      ],
+      rowExcelNumbers: [2, 3, 4],
+    };
+
+    render(
+      <ImportColumnsStep
+        fileName="sci.csv"
+        sheet={multiColSheet}
+        roles={['serial', 'sku', 'carton']}
+        onRolesChange={vi.fn()}
+        onNext={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByText('Periksa nilai notasi ilmiah')).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        /Ada 5 sel berbentuk notasi ilmiah di kolom MAC_ID, CARTON_ID.*Kolom "MAC_ID" baris 2 \(A2: 7\.88112E\+11\), Kolom "CARTON_ID" baris 2 \(C2: 1,24097E\+11\), Kolom "MAC_ID" baris 3 \(A3: 7\.88113E\+11\), dan 2 sel lain/,
+      ),
+    ).toBeInTheDocument();
+  });
+
+  test('pratinjau tabel (desktop) dan kartu (ponsel) mempertahankan SKU "5.0" tetapi membuang ".0" bila peran Serial/Carton', async () => {
+    const decimalSheet: ParsedSheet = {
+      sheetName: 'Sheet1',
+      header: ['MAC_ID', 'SKU_NO', 'CARTON_ID'],
+      rows: [['788123456780.00', '5.0', 'CTN-1']],
+      rowExcelNumbers: [2],
+      numericMeta: [
+        [
+          { v: 788123456780, w: '788123456780.00', z: '0.00' },
+          { v: 5, w: '5.0', z: '0.0' },
+          undefined,
+        ],
+      ],
+    };
+
+    function DecimalHarness() {
+      const [roles, setRoles] = useState<ColumnRole[]>(['serial', 'sku', 'carton']);
+      return (
+        <ImportColumnsStep
+          fileName="dec.xlsx"
+          sheet={decimalSheet}
+          roles={roles}
+          onRolesChange={setRoles}
+          onNext={vi.fn()}
+        />
+      );
+    }
+
+    // Desktop (tabel): Serial membuang '.00', SKU mempertahankan '5.0'.
+    const desktopView = render(<DecimalHarness />);
+    expect(screen.getByText('788123456780')).toBeInTheDocument();
+    expect(screen.getByText('5.0')).toBeInTheDocument();
+
+    // Ubah peran kolom SKU_NO menjadi Carton ID -> '.0' langsung dibuang menjadi '5'.
+    await pickSelect(screen, 'Peran kolom SKU_NO', 'Carton ID');
+    expect(screen.queryByText('5.0')).toBeNull();
+    expect(screen.getByText('5')).toBeInTheDocument();
+    desktopView.unmount();
+
+    // Ponsel (kartu): SKU tetap '5.0', Serial membuang '.00'; ganti ke Carton -> '5'.
+    isDesktopMock.mockReturnValue(false);
+    render(<DecimalHarness />);
+    expect(screen.getByText('788123456780')).toBeInTheDocument();
+    expect(screen.getByText('5.0')).toBeInTheDocument();
+
+    await pickSelect(screen, 'Kolom SKU_NO', 'Carton ID');
+    expect(screen.queryByText('5.0')).toBeNull();
+    expect(screen.getByText('5')).toBeInTheDocument();
   });
 });

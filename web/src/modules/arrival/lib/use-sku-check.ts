@@ -10,6 +10,7 @@ export interface UseSkuCheckResult {
   refresh: () => void;
   isLoading: boolean;
   isFetching: boolean;
+  isPaused: boolean;
   error: unknown;
 }
 
@@ -47,6 +48,7 @@ export function useSkuCheck({
     refresh,
     isLoading: query.isLoading,
     isFetching: query.isFetching,
+    isPaused: query.fetchStatus === 'paused',
     error: query.error,
   };
 }

@@ -104,13 +104,120 @@ export interface SkuRowCount {
 
 export type LongNumberWarningKind = 'precision' | 'scientific-text';
 
-/** Peringatan non-pemblokir untuk sel angka panjang (>= 1e15) atau teks notasi ilmiah (mis. CSV) pada kolom terpilih. */
+/** Peringatan non-pemblokir untuk sel angka panjang (>= 1e15 / skala terpotong) atau notasi ilmiah pada kolom terpilih. */
 export interface LongNumberWarning {
   role: ActiveColumnRole;
   columnName: string;
   excelRow: number;
   address: string;
   kind: LongNumberWarningKind;
+  /** Nilai akhir sel untuk contoh pada teks peringatan. */
+  value: string;
+}
+
+const DEFAULT_MAX_WARNING_EXAMPLES = 3;
+const MAX_EXAMPLE_VALUE_LEN = 30;
+
+function formatExampleValue(value: string): string {
+  const chars = [...value];
+  return chars.length <= MAX_EXAMPLE_VALUE_LEN
+    ? value
+    : `${chars.slice(0, MAX_EXAMPLE_VALUE_LEN - 1).join('')}…`;
+}
+
+/**
+ * Memilih maksimal `max` contoh peringatan secara round-robin antar kolom berbeda
+ * agar setiap kolom yang bermasalah terwakili di pratinjau peringatan.
+ */
+export function pickLongNumberExamples(
+  warnings: readonly LongNumberWarning[],
+  max = DEFAULT_MAX_WARNING_EXAMPLES,
+): LongNumberWarning[] {
+  if (warnings.length <= max) return [...warnings];
+  const buckets: LongNumberWarning[][] = [];
+  const bucketIndexByKey = new Map<string, number>();
+
+  for (const warning of warnings) {
+    const key = `${warning.role}\x1f${warning.columnName}`;
+    let idx = bucketIndexByKey.get(key);
+    if (idx === undefined) {
+      idx = buckets.length;
+      bucketIndexByKey.set(key, idx);
+      buckets.push([]);
+    }
+    buckets[idx]?.push(warning);
+  }
+
+  const picked: LongNumberWarning[] = [];
+  let depth = 0;
+  while (picked.length < max) {
+    let added = false;
+    for (const bucket of buckets) {
+      const item = bucket[depth];
+      if (item) {
+        picked.push(item);
+        added = true;
+        if (picked.length >= max) break;
+      }
+    }
+    if (!added) break;
+    depth++;
+  }
+  return picked;
+}
+
+/** Memformat maksimal `max` contoh sel peringatan (dipilih round-robin per kolom) beserta sisa sel lain. */
+export function formatLongNumberExamples(
+  warnings: readonly LongNumberWarning[],
+  max = DEFAULT_MAX_WARNING_EXAMPLES,
+): string {
+  const picked = pickLongNumberExamples(warnings, max);
+  const examples = picked
+    .map((w) => {
+      const val = w.value.trim() !== '' ? `: ${formatExampleValue(w.value)}` : '';
+      return `Kolom "${w.columnName}" baris ${w.excelRow} (${w.address}${val})`;
+    })
+    .join(', ');
+  const remaining = warnings.length - picked.length;
+  return remaining > 0 ? `${examples}, dan ${remaining} sel lain` : examples;
+}
+
+/**
+ * Menyusun judul dan uraian peringatan non-pemblokir untuk Langkah 1 dan Langkah 2:
+ * memuat jumlah sel, daftar nama kolom unik, maks. 3 contoh round-robin, serta membedakan
+ * risiko presisi angka panjang (`precision`), teks notasi ilmiah (`scientific-text`), atau campuran.
+ */
+export function describeLongNumberWarnings(
+  warnings: readonly LongNumberWarning[],
+  step: 'columns' | 'entry',
+): { title: string; description: string } | null {
+  if (warnings.length === 0) return null;
+
+  const hasPrecision = warnings.some((w) => w.kind === 'precision');
+  const hasScientific = warnings.some((w) => w.kind === 'scientific-text');
+  const columns = [...new Set(warnings.map((w) => w.columnName))].join(', ');
+  const examples = formatLongNumberExamples(warnings);
+  const suffix =
+    step === 'columns'
+      ? 'Anda tetap bisa melanjutkan, tetapi periksa datanya sebelum menyimpan.'
+      : 'Anda tetap bisa menyimpan, tetapi periksa datanya lebih dulu.';
+
+  if (hasPrecision && hasScientific) {
+    return {
+      title: 'Periksa nilai angka panjang dan notasi ilmiah',
+      description: `Ada ${warnings.length} sel angka panjang atau notasi ilmiah di kolom ${columns} yang nilainya mungkin sudah berubah atau digit aslinya hilang (${examples}). ${suffix}`,
+    };
+  }
+  if (hasScientific) {
+    return {
+      title: 'Periksa nilai notasi ilmiah',
+      description: `Ada ${warnings.length} sel berbentuk notasi ilmiah di kolom ${columns} yang digit aslinya mungkin sudah hilang (${examples}). ${suffix}`,
+    };
+  }
+  return {
+    title: 'Periksa nilai angka panjang',
+    description: `Ada ${warnings.length} sel angka panjang di kolom ${columns} yang presisinya mungkin sudah berubah (${examples}). ${suffix}`,
+  };
 }
 
 export interface ExtractedArrivalData {
@@ -192,32 +299,35 @@ export function extractArrivalRows(
     for (const { colIndex, role } of activeCols) {
       const meta = rowMeta?.[colIndex];
       let text: string;
+      let warningKind: LongNumberWarningKind | null = null;
 
       if (meta) {
-        const resolved = resolveNumericMeta(meta, { stripTrailingZeroDecimals: role !== 'sku' });
+        const resolved = resolveNumericMeta(meta, {
+          stripTrailingZeroDecimals: role !== 'sku',
+          checkScaledFormat: role !== 'sku',
+        });
         text = resolved.text;
         if (resolved.precisionRisk) {
-          const { excelRow, address } = sheetCellLocation(sheet, rowIndex, colIndex);
-          longNumberWarnings.push({
-            role,
-            columnName: columnDisplayName(sheet, colIndex),
-            excelRow,
-            address,
-            kind: 'precision',
-          });
+          warningKind = 'precision';
         }
       } else {
         text = cells[colIndex] ?? '';
-        if (text !== '' && isScientificNotationText(text)) {
-          const { excelRow, address } = sheetCellLocation(sheet, rowIndex, colIndex);
-          longNumberWarnings.push({
-            role,
-            columnName: columnDisplayName(sheet, colIndex),
-            excelRow,
-            address,
-            kind: 'scientific-text',
-          });
-        }
+      }
+
+      if (text !== '' && isScientificNotationText(text)) {
+        warningKind = 'scientific-text';
+      }
+
+      if (warningKind !== null) {
+        const { excelRow, address } = sheetCellLocation(sheet, rowIndex, colIndex);
+        longNumberWarnings.push({
+          role,
+          columnName: columnDisplayName(sheet, colIndex),
+          excelRow,
+          address,
+          kind: warningKind,
+          value: text,
+        });
       }
 
       if (role === 'serial') rawSerial = text;

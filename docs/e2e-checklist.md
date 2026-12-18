@@ -481,7 +481,7 @@ Spek: `docs/superpowers/specs/2026-12-18-barang-masuk-design.md`. Uji di staging
 | BM10 | Detail entry | Serial dikelompokkan per tipe terurut; serial yang sudah dicatat menjadi tautan ke detailnya |
 | BM11 | Detail serial yang ada di entry | Kartu Kedatangan menampilkan entry, PO, Brand, BU, Carton ID, dan entry lebih lama |
 | BM12 | Semua halaman di ponsel 375 px | Kartu, FAB Impor, tanpa scroll horizontal |
-| BM13 | File Excel dengan serial/Carton ID angka 12+ digit (format General) | Nilai tetap utuh dan berbeda (bukan `7.88112E+11`); angka bulat >= 1e15 atau teks notasi ilmiah di CSV tidak ditolak, tetapi muncul peringatan (jumlah sel, kolom, contoh) di langkah 1 dan dekat tombol Simpan yang tidak memblokir |
+| BM13 | File Excel dengan serial/Carton ID angka 12+ digit (format General) | Nilai tetap utuh dan berbeda (bukan `7.88112E+11`); angka bulat >= 1e15 atau teks notasi ilmiah di CSV tidak ditolak, tetapi muncul peringatan (jumlah sel, kolom, maks. 3 contoh) di langkah 1 dan di atas formulir langkah 2 yang tidak memblokir |
 | BM14 | Kolom Serial 2 berisi `-`/`N/A`, sama dengan Serial 1, atau sel berisi baris baru | Placeholder dianggap kosong; Serial 1 tetap tersimpan; sel kotor dibersihkan |
 | BM15 | Tanggal kedatangan di masa depan (impor dan Ubah) | Diterima; entry itu menjadi rujukan gerbang |
 | BM16 | Ubah data serial: ganti Item ke tipe berbeda dari kedatangan; ganti hanya catatan | Ganti Item ditolak dengan pesan gerbang; ganti catatan lolos |

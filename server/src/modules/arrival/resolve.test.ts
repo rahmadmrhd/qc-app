@@ -228,15 +228,79 @@ describe('resolveSkus', () => {
     }
   });
 
-  test('skuMap basi untuk SKU yang sudah cocok otomatis tidak divalidasi (mode ketat tak menolak)', async () => {
-    // U-PoE cocok otomatis ke i-poe; pemetaan lamanya menunjuk Item terhapus dan tak boleh menggagalkan simpan.
+  test('skuMap basi untuk SKU yang sudah cocok otomatis (model maupun alias) tidak divalidasi (mode ketat tak menolak)', async () => {
+    // U-PoE cocok otomatis lewat model (i-poe), LiteBeam-5AC-Gen2 cocok otomatis lewat alias (i-lbe);
+    // pemetaan lama ke Item terhapus tak boleh menggagalkan simpan.
     const res = await resolveSkus(env, {
       brandId: ubntBrandId,
       buId: 'bu-unf',
-      skus: ['U-PoE'],
-      skuMap: [{ sku: 'U-PoE', itemId: 'i-old' }],
+      skus: ['U-PoE', 'LiteBeam-5AC-Gen2-US'],
+      skuMap: [
+        { sku: 'U-PoE', itemId: 'i-old' },
+        { sku: 'LiteBeam-5AC-Gen2-EU', itemId: 'i-old' },
+      ],
     });
     expect(res[0]).toMatchObject({ status: 'match', itemId: 'i-poe' });
+    expect(res[1]).toMatchObject({ status: 'match', itemId: 'i-lbe' });
+  });
+
+  test('kunci skuMap ganda ditolak VALIDATION juga pada SKU cocok otomatis dan mode skipInvalidMap', async () => {
+    const cases: Array<{
+      skus: string[];
+      skuMap: Array<{ sku: string; itemId: string }>;
+      skipInvalidMap?: boolean;
+    }> = [
+      // Duplikat pada SKU missing
+      {
+        skus: ['U-PoE+-EU'],
+        skuMap: [
+          { sku: 'U-PoE+-EU', itemId: 'i-poe' },
+          { sku: 'U-PoE+-US', itemId: 'i-poe' },
+        ],
+      },
+      // Duplikat pada SKU cocok otomatis lewat model (sebelum cabang continue)
+      {
+        skus: ['U-PoE'],
+        skuMap: [
+          { sku: 'U-PoE-EU', itemId: 'i-old' },
+          { sku: 'U-PoE-US', itemId: 'i-old' },
+        ],
+      },
+      // Duplikat pada SKU cocok otomatis lewat alias (sebelum cabang continue)
+      {
+        skus: ['LiteBeam-5AC-Gen2'],
+        skuMap: [
+          { sku: 'LiteBeam-5AC-Gen2-EU', itemId: 'i-old' },
+          { sku: 'LiteBeam-5AC-Gen2-US', itemId: 'i-old' },
+        ],
+      },
+      // Duplikat pada pemetaan item tidak valid dengan skipInvalidMap: true
+      {
+        skus: ['UNKNOWN-SKU'],
+        skuMap: [
+          { sku: 'UNKNOWN-SKU-EU', itemId: 'i-old' },
+          { sku: 'UNKNOWN-SKU-US', itemId: 'i-poe' },
+        ],
+        skipInvalidMap: true,
+      },
+    ];
+
+    for (const testCase of cases) {
+      try {
+        await resolveSkus(env, {
+          brandId: ubntBrandId,
+          buId: 'bu-unf',
+          ...testCase,
+        });
+        throw new Error('Diharapkan ditolak untuk kunci skuMap ganda');
+      } catch (error) {
+        expect(isAppError(error)).toBe(true);
+        if (isAppError(error)) {
+          expect(error.code).toBe('VALIDATION');
+          expect(error.message).toBe('Pemetaan SKU tidak valid');
+        }
+      }
+    }
   });
 
   test('SKU duplikat setelah dibersihkan digabung dan urutan kemunculan pertama dijaga', async () => {

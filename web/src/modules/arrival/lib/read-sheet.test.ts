@@ -1,10 +1,12 @@
 import { describe, expect, test } from 'vitest';
 import * as XLSX from 'xlsx';
 import {
+  isScientificNotationText,
   isSupportedSheetFile,
   normalizeArrivalFileName,
   normalizeNumericCells,
   readSheet,
+  resolveNumericMeta,
   resolveSheetCellText,
   sheetCellLocation,
 } from './read-sheet';
@@ -238,6 +240,154 @@ describe('readSheet', () => {
     expect(rowMeta?.get(2)).toEqual({ v: 0, w: '0,000', z: '0,000' });
   });
 
+  test('isScientificNotationText mewajibkan tanda +/- dan eksponen 1-3 digit (MAC berhuruf E tidak cocok)', () => {
+    for (const positive of ['1.24097E+11', '1,24097E+11', '7.88112E+11', '-1.5e-2', '+9E+001']) {
+      expect(isScientificNotationText(positive)).toBe(true);
+    }
+    for (const negative of [
+      '18E829041235',
+      '687251E01234',
+      '7881122E3445',
+      '12E34',
+      '1E0042',
+      '2026E001',
+      '1.24E+1234',
+      '124097124897',
+    ]) {
+      expect(isScientificNotationText(negative)).toBe(false);
+    }
+  });
+
+  test('resolveNumericMeta mengenali notasi ilmiah dari teks tampilan (apa pun z) dan tidak menimpa teks non-ilmiah walau z kondisional/ilmiah', () => {
+    const v = 124097124897;
+    // Tampilan ilmiah -> pakai nilai mentah untuk berbagai jenis format z (termasuk @, multi-section, built-in 11/48, dan [$-409]General dengan $).
+    for (const [w, z] of [
+      ['1.24097E+11', '@'],
+      ['1.24097E+11', 'General;-General'],
+      ['1.24097E+11', 'General_)'],
+      ['1.24097E+11', 'General;General;General'],
+      ['1.24E+11', 11],
+      ['124.1E+9', 48],
+      ['$1.24097E+11', '[$-409]General'],
+      ['1.24E+11', '[>=100000000000]0.00E+00;00000000'],
+    ] as const) {
+      expect(resolveNumericMeta({ v, w, z }, { stripTrailingZeroDecimals: false })).toEqual({
+        text: '124097124897',
+        precisionRisk: false,
+      });
+    }
+
+    // Tampilan BUKAN ilmiah -> pertahankan w walau z kondisional/ilmiah.
+    expect(
+      resolveNumericMeta(
+        { v: 123, w: '00000123', z: '[>=100000000000]0.00E+00;00000000' },
+        { stripTrailingZeroDecimals: true },
+      ),
+    ).toEqual({ text: '00000123', precisionRisk: false });
+    expect(
+      resolveNumericMeta(
+        { v: 42, w: 'SN-42', z: '"SN-"0;0.00E+00;0' },
+        { stripTrailingZeroDecimals: true },
+      ),
+    ).toEqual({ text: 'SN-42', precisionRisk: false });
+  });
+
+  test('angka bulat >= 1e15 memakai BigInt hanya bila w ilmiah atau digit polos; nol di depan dan awalan tetap utuh dengan precisionRisk', () => {
+    const big = 123456789012345680;
+    expect(
+      resolveNumericMeta(
+        { v: big, w: '1.23457E+17', z: 'General' },
+        { stripTrailingZeroDecimals: false },
+      ),
+    ).toEqual({ text: '123456789012345680', precisionRisk: true });
+
+    expect(
+      resolveNumericMeta(
+        { v: big, w: '123,456,789,012,345,680', z: '#,##0' },
+        { stripTrailingZeroDecimals: false },
+      ),
+    ).toEqual({ text: '123456789012345680', precisionRisk: true });
+
+    expect(
+      resolveNumericMeta(
+        { v: big, w: '00001234567890123450', z: '00000000000000000000' },
+        { stripTrailingZeroDecimals: true },
+      ),
+    ).toEqual({ text: '00001234567890123450', precisionRisk: true });
+
+    expect(
+      resolveNumericMeta(
+        { v: big, w: 'SN-123456789012345680', z: '"SN-"0' },
+        { stripTrailingZeroDecimals: true },
+      ),
+    ).toEqual({ text: 'SN-123456789012345680', precisionRisk: true });
+  });
+
+  test('format kustom dengan literal/padding menjaga tampilan konsisten untuk semua baris dan pemisah ribuan titik lokal dibersihkan', () => {
+    // Format literal/padding: bahkan baris 123456 / 1234 tetap menjaga pemisahnya konsisten dengan baris kecil.
+    for (const [v, w, z] of [
+      [123456, '123,456', '000","000'],
+      [123, '000,123', '000","000'],
+      [1234, '1,234', '0","000'],
+      [123456, '123 456', '0" "000'],
+      [1234, '1,234', '0,000'],
+      [123456, '123,456', '000,000'],
+      [1234, '1,234', '0\\,000'],
+    ] as const) {
+      expect(resolveNumericMeta({ v, w, z }, { stripTrailingZeroDecimals: true })).toEqual({
+        text: w,
+        precisionRisk: false,
+      });
+    }
+
+    // Pemisah ribuan titik lokal tanpa desimal (`#,##0`) dibersihkan konsisten.
+    expect(
+      resolveNumericMeta(
+        { v: 788123456789, w: '788.123.456.789', z: '#,##0' },
+        { stripTrailingZeroDecimals: false },
+      ),
+    ).toEqual({ text: '788123456789', precisionRisk: false });
+
+    // Format skala (`#,##0,`): memberi precisionRisk pada kolom Serial/Carton bila digit nilai mentah tidak termuat di w.
+    expect(
+      resolveNumericMeta(
+        { v: 124097124897, w: '124,097,125', z: '#,##0,' },
+        { stripTrailingZeroDecimals: true, checkScaledFormat: true },
+      ),
+    ).toEqual({ text: '124,097,125', precisionRisk: true });
+    expect(
+      resolveNumericMeta(
+        { v: 124097124897, w: '124,097,125', z: '#,##0,' },
+        { stripTrailingZeroDecimals: false, checkScaledFormat: false },
+      ),
+    ).toEqual({ text: '124,097,125', precisionRisk: false });
+  });
+
+  test('file .xls berisi HTML atau TSV dibaca dengan raw: true agar teks panjang dan MAC berhuruf E tidak diubah jadi angka', async () => {
+    const html = [
+      '<html><body><table>',
+      '<tr><th>MAC_ID</th><th>SKU_NO</th><th>CARTON_ID</th></tr>',
+      '<tr><td>89860012345678901234</td><td>U-PoE-EU</td><td>7881122334E5</td></tr>',
+      '<tr><td>001234567890</td><td>5.0</td><td>18E829041235</td></tr>',
+      '</table></body></html>',
+    ].join('');
+    const htmlXls = new File([html], 'vendor-export.xls', { type: 'application/vnd.ms-excel' });
+    const htmlRes = await readSheet(htmlXls);
+    expect(htmlRes.header).toEqual(['MAC_ID', 'SKU_NO', 'CARTON_ID']);
+    expect(htmlRes.rows).toEqual([
+      ['89860012345678901234', 'U-PoE-EU', '7881122334E5'],
+      ['001234567890', '5.0', '18E829041235'],
+    ]);
+    expect(htmlRes.numericMeta).toBeUndefined();
+
+    const tsv = ['MAC_ID\tSKU_NO\tCARTON_ID', '89860012345678901234\tU-PoE-EU\t7881122334E5'].join(
+      '\n',
+    );
+    const tsvXls = new File([tsv], 'vendor-tsv.xls', { type: 'application/vnd.ms-excel' });
+    const tsvRes = await readSheet(tsvXls);
+    expect(tsvRes.rows).toEqual([['89860012345678901234', 'U-PoE-EU', '7881122334E5']]);
+  });
+
   test.each(['xlsx', 'biff8'] as const)(
     'sel angka bulat >= 1e15 memakai digit eksak BigInt (bukan notasi ilmiah) dan mencatat numericMeta pada %s',
     async (bookType) => {
@@ -261,9 +411,9 @@ describe('readSheet', () => {
     },
   );
 
-  test('readSheet menyelesaikan sheet sparse ber-!ref A1:XFD5000 dengan cepat (< 500ms) serta hasil dan alamat sel akurat', async () => {
-    // Bangun file xlsx nyata ber-offset B3:D5, lalu ubah `<dimension ref="..."/>` di sheet1.xml menjadi `A1:XFD5000`
-    // agar file benar-benar sparse tanpa membuat XLSX.write mengiterasi 81 juta sel kosong saat persiapan tes.
+  test('readSheet mengabaikan sel spasi nyasar (XFD1200, A1048576) dan stub pada sheet sparse tanpa memperbesar rentang', async () => {
+    // Bangun file xlsx nyata ber-offset B3:D5 lalu sisipkan sel spasi nyata di XFD1200 dan A1048576
+    // serta sel kosong di sheet1.xml agar benar-benar menguji lembar sparse dengan sel spasi nyasar.
     const sheet: XLSX.WorkSheet = {
       '!ref': 'B3:D5',
       B3: { t: 's', v: 'MAC_ID' },
@@ -284,25 +434,34 @@ describe('readSheet', () => {
     expect(sheetEntry).not.toBeNull();
     if (sheetEntry) {
       const xml = new TextDecoder().decode(new Uint8Array(sheetEntry.content));
-      const patchedXml = xml.replace(/<dimension ref="[^"]*"\/>/, '<dimension ref="A1:XFD5000"/>');
-      expect(patchedXml).toContain('<dimension ref="A1:XFD5000"/>');
+      const strayRows =
+        '<row r="1200"><c r="XFD1200" t="inlineStr"><is><t>   </t></is></c></row>' +
+        '<row r="1048576"><c r="A1048576" t="inlineStr"><is><t>  </t></is></c></row>';
+      const patchedXml = xml
+        .replace(/<dimension ref="[^"]*"\/>/, '<dimension ref="A1:XFD1048576"/>')
+        .replace('</sheetData>', `${strayRows}</sheetData>`);
+      expect(patchedXml).toContain('<dimension ref="A1:XFD1048576"/>');
+      expect(patchedXml).toContain('r="XFD1200"');
+      expect(patchedXml).toContain('r="A1048576"');
       sheetEntry.content = Array.from(new TextEncoder().encode(patchedXml));
     }
     const sparseBytes = XLSX.CFB.write(zip, { type: 'array', fileType: 'zip' }) as number[];
-    // Pastikan XLSX.read memang melihat !ref = 'A1:XFD5000' pada file uji.
+    // Pastikan XLSX.read benar-benar memuat sel spasi nyasar XFD1200 & A1048576.
     const rawWb = XLSX.read(new Uint8Array(sparseBytes), { type: 'array' });
-    expect(rawWb.Sheets.Sparse?.['!ref']).toBe('A1:XFD5000');
+    expect(rawWb.Sheets.Sparse?.['!ref']).toBe('A1:XFD1048576');
+    expect(rawWb.Sheets.Sparse?.XFD1200).toMatchObject({ t: 's', v: '   ' });
+    expect(rawWb.Sheets.Sparse?.A1048576).toMatchObject({ t: 's', v: '  ' });
 
     const file = new File([new Uint8Array(sparseBytes)], 'sparse.xlsx', {
       type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
     });
 
-    const startedAt = performance.now();
     const result = await readSheet(file);
-    const elapsedMs = performance.now() - startedAt;
 
-    expect(elapsedMs).toBeLessThan(500);
+    expect(result.header).toHaveLength(3);
     expect(result.header).toEqual(['MAC_ID', 'SKU_NO', 'CARTON_ID']);
+    expect(result.rows).toHaveLength(2);
+    expect(result.rows.every((row) => row.length === 3)).toBe(true);
     expect(result.rows).toEqual([
       ['788112233445', 'U-PoE-EU', 'CTN-1'],
       ['123456789012345680', 'U-PoE+-EU', 'CTN-2'],

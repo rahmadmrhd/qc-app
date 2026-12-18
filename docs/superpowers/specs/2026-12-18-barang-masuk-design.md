@@ -81,7 +81,12 @@ Anti-tujuan (dianggap gagal walau secara teknis jalan):
     notasi ilmiah (digit sudah hilang, dipakai apa adanya), pengguna diberi PERINGATAN sebelum menyimpan
     (jumlah sel, kolom, contoh). Peringatan hanya untuk kolom bertugas Serial, Serial 2, Carton ID, atau SKU
     dan TIDAK memblokir Lanjut atau Simpan. Penghapusan akhiran desimal nol (`5.0` menjadi `5`) tidak berlaku
-    untuk kolom SKU.
+    untuk kolom SKU. Penegasan setelah review (2026-12-19): nilai mentah dipakai hanya bila TEKS TAMPILAN
+    berbentuk notasi ilmiah bertanda (`E+nn`/`E-nn`), apa pun format selnya; selain itu teks tampilan dipakai
+    apa adanya (nol di depan, awalan, format kustom tetap utuh). Notasi tanpa tanda (`12E34`, MAC `18E829041235`)
+    bukan notasi ilmiah. Berkas berekstensi `.xls`/`.xlsx` yang isinya HTML atau TSV dibaca seperti CSV
+    (teks asli tak diubah menjadi angka). Peringatan memuat jumlah sel, kolom, dan maks. 3 contoh, tampil di
+    langkah 1 dan di atas formulir langkah 2.
 18. Kartu Kedatangan di detail serial tetap tampil penuh (No PO, label BU, entry lain) bagi siapa pun yang boleh
     membaca serial (keputusan pemilik 2026-12-18; tidak dibatasi hak `arrival: view`).
 

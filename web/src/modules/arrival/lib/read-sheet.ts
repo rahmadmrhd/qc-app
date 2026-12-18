@@ -24,8 +24,8 @@ export interface ParsedSheet {
 }
 
 const SUPPORTED_EXT_RE = /\.(xlsx?|csv)$/i;
-/** Pola teks notasi ilmiah utuh (mendukung titik maupun koma desimal, mis. `7.88112E+11` atau `1,24097E+11`). */
-const SCIENTIFIC_TEXT_RE = /^[+-]?\d+(?:[.,]\d+)?[eE][+-]?\d+$/;
+/** Pola teks notasi ilmiah utuh (tanda `+/-` wajib setelah `E`, eksponen 1-3 digit; mis. `7.88112E+11` atau `1,24097E+11`). */
+const SCIENTIFIC_TEXT_RE = /^[+-]?\d+(?:[.,]\d+)?[eE][+-]\d{1,3}$/;
 /** Excel hanya menyimpan 15 digit signifikan; bilangan >= 10^15 (16+ digit) berisiko sudah berubah presisinya. */
 export const EXCEL_MAX_SAFE_INT_EXCLUSIVE = 1e15;
 
@@ -87,22 +87,21 @@ export function normalizeArrivalFileName(raw: string, max = ARRIVAL_FILE_NAME_MA
   return `${sliceCodePoints(stem, max - extLen)}${ext}`;
 }
 
-/** Menghapus segmen teks literal `"..."`, karakter escape `\x`, dan spasi `_x` dari string format Excel `cell.z`. */
+/** Menghapus segmen teks literal `"..."`, karakter escape `\x`, spasi `_x`, pengulangan `*x`, dan blok `[...]` dari format Excel `cell.z`. */
 function stripFormatLiterals(z: string): string {
-  return z.replace(/"[^"]*"|\\.|_./g, '');
+  return z.replace(/"[^"]*"|\\.|_.|\*.|\[[^\]]*\]/g, '');
 }
 
-/** Benar bila format angka Excel memuat notasi ilmiah (`E+` atau `E-`) di luar literal kutip/escape. */
-function isScientificFormat(z: string | number | undefined): boolean {
-  if (typeof z !== 'string' || z.trim() === '') return false;
-  return /[eE][+-]/.test(stripFormatLiterals(z));
-}
-
+/** Benar bila salah satu section format `cell.z` (dipisah `;`) berbentuk `General` atau kosong. */
 function isGeneralFormat(z: string | number | undefined): boolean {
   if (z === undefined || z === null) return true;
   if (typeof z === 'number') return z === 0;
-  const trimmed = z.trim();
-  return trimmed === '' || trimmed.toLowerCase() === 'general';
+  const stripped = stripFormatLiterals(z).trim();
+  if (stripped === '') return true;
+  return stripped.split(';').some((section) => {
+    const cleaned = section.replace(/^[+-]/, '').trim().toLowerCase();
+    return cleaned === 'general';
+  });
 }
 
 function hasDecimalInFormat(z: string | number | undefined): boolean {
@@ -110,22 +109,57 @@ function hasDecimalInFormat(z: string | number | undefined): boolean {
   return /\.[0#?]/.test(stripFormatLiterals(z));
 }
 
-function isScientificNumericCell(displayed: string, z: string | number | undefined): boolean {
-  return isScientificFormat(z) || (isGeneralFormat(z) && isScientificNotationText(displayed));
+/** Benar bila `cell.z` memuat koma skala di akhir bagian angka (mis. `#,##0,`, `#,##0,,`, `#,##0.0,`) yang membagi tampilan dengan 1000^k. */
+function isScaledFormat(z: string | number | undefined): boolean {
+  if (typeof z !== 'string' || z.trim() === '') return false;
+  return stripFormatLiterals(z)
+    .split(';')
+    .some((section) => /[0#?],+(?![0#?])/.test(section));
 }
 
 /**
- * Mengembalikan `String(v)` hanya bila teks tampilan `displayed` sama persis dengan `String(v)`
+ * Benar bila `cell.z` memuat literal kutip (`"..."`), escape (`\x`), atau padding nol kiri sebelum pemisah ribuan
+ * (mis. `0,000`, `000,000`, `000","000`, `0","000`, `0" "000`). Format seperti ini dipakai apa adanya pada semua baris.
+ */
+function hasCustomLiteralOrPaddedGrouping(z: string | number | undefined): boolean {
+  if (typeof z !== 'string' || z.trim() === '') return false;
+  if (/"[^"]*"|\\./.test(z)) return true;
+  return /0,[0#?]/.test(stripFormatLiterals(z));
+}
+
+/**
+ * Mengenali sel angka yang teks tampilannya berbentuk notasi ilmiah.
+ * Keputusan berdasar teks tampilan `displayed` (bukan sekadar `z`):
+ * - bila `displayed` cocok `SCIENTIFIC_TEXT_RE`, selalu `true` apa pun `z` (termasuk `@`, `General;-General`, `General_)`, `11`, `48`);
+ * - bila `z` General / blok lokal `[$-...]` dan SheetJS menyisipkan awalan `$` (mis. `[$-409]General` -> `$1.24097E+11`), tetap dikenali;
+ * - bila `displayed` tidak berbentuk ilmiah (mis. `00000123` atau `SN-42` pada format kondisional), selalu `false`.
+ */
+function isScientificNumericCell(displayed: string, z: string | number | undefined): boolean {
+  const trimmed = displayed.trim();
+  if (isScientificNotationText(trimmed)) return true;
+  if (isGeneralFormat(z) || (typeof z === 'string' && /\[\$-/.test(z))) {
+    const withoutDollar = trimmed.replace(/^([+-]?)\$\s*/, '$1');
+    if (withoutDollar !== trimmed && isScientificNotationText(withoutDollar)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Mengembalikan `expected` hanya bila teks tampilan `displayed` sama persis dengan `expected`
  * setelah membuang pemisah ribuan/spasi dan (bila `stripTrailingZeroDecimals` aktif) akhiran desimal nol.
- * Menjaga nol di depan (`00000123`, `000,123`, `0,000`) dan format kustom berprefiks (`1E0042`, `1,042`, `523.00`, `POE24`, `SN-E0042`, `12E34`).
+ * Menolak normalisasi seluruhnya bila `z` memuat literal/escape atau padding nol kiri sebelum pemisah ribuan,
+ * serta menjaga nol di depan (`00000123`, `000,123`, `0,000`) dan format kustom berprefiks (`POE24`, `SN-E0042`, `12E34`, `1E0042`, `1,042`, `523.00`).
  */
 function matchPlainIntegerDisplay(
   displayed: string,
-  v: number,
+  expected: string,
   z: string | number | undefined,
   stripTrailingZeroDecimals: boolean,
 ): string | null {
-  const expected = String(v);
+  if (hasCustomLiteralOrPaddedGrouping(z)) return null;
+
   const trimmed = displayed.trim();
   if (trimmed === expected) return expected;
 
@@ -135,12 +169,22 @@ function matchPlainIntegerDisplay(
     candidate = candidate.replace(/\.0+$/, '');
   }
   const strippedCommaSpace = candidate.replace(/[\s\u00A0\u202F,]/g, '');
-  if (strippedCommaSpace === expected && /^-?\d+(?:[\s\u00A0\u202F,]\d{3})*$/.test(candidate)) {
+  if (
+    strippedCommaSpace === expected &&
+    /^-?(?:\d+|\d{1,3}(?:[\s\u00A0\u202F,]\d{3})+)$/.test(candidate)
+  ) {
     return expected;
   }
 
-  // Cabang B: desimal koma lokal (`,0+`, mis. `788.123.456.789,00` atau `5,0`).
-  // Jangan salah menganggap format ribuan US dengan nol di depan (`0,000`) sebagai desimal koma.
+  // Cabang B1: pemisah ribuan titik lokal tanpa desimal (mis. `788.123.456.789` dengan `z: '#,##0'`).
+  if (/^-?\d{1,3}(?:\.\d{3})+$/.test(trimmed)) {
+    const strippedDot = trimmed.replace(/\./g, '');
+    if (strippedDot === expected) {
+      return expected;
+    }
+  }
+
+  // Cabang B2: desimal koma lokal (`,0+`, mis. `788.123.456.789,00` atau `5,0`).
   if (stripTrailingZeroDecimals && /,0+$/.test(trimmed)) {
     const fracDigits = trimmed.length - trimmed.lastIndexOf(',') - 1;
     const looksLikeCommaDecimal =
@@ -148,7 +192,10 @@ function matchPlainIntegerDisplay(
     if (looksLikeCommaDecimal) {
       const intPart = trimmed.replace(/,0+$/, '');
       const strippedDotSpace = intPart.replace(/[\s\u00A0\u202F.]/g, '');
-      if (strippedDotSpace === expected && /^-?\d+(?:[\s\u00A0\u202F.]\d{3})*$/.test(intPart)) {
+      if (
+        strippedDotSpace === expected &&
+        /^-?(?:\d+|\d{1,3}(?:[\s\u00A0\u202F.]\d{3})+)$/.test(intPart)
+      ) {
         return expected;
       }
     }
@@ -163,23 +210,41 @@ function matchPlainIntegerDisplay(
  */
 export function resolveNumericMeta(
   meta: SheetNumericMeta,
-  options: { stripTrailingZeroDecimals: boolean },
+  options: { stripTrailingZeroDecimals: boolean; checkScaledFormat?: boolean },
 ): { text: string; precisionRisk: boolean } {
   const { v, w, z } = meta;
   if (!Number.isFinite(v)) {
     return { text: w, precisionRisk: true };
   }
   if (Math.abs(v) >= EXCEL_MAX_SAFE_INT_EXCLUSIVE) {
-    const text = Number.isInteger(v) ? BigInt(Math.trunc(v)).toString() : w;
-    return { text, precisionRisk: true };
+    if (Number.isInteger(v)) {
+      const exactDigits = BigInt(Math.trunc(v)).toString();
+      if (isScientificNumericCell(w, z)) {
+        return { text: exactDigits, precisionRisk: true };
+      }
+      const plain = matchPlainIntegerDisplay(w, exactDigits, z, options.stripTrailingZeroDecimals);
+      if (plain !== null) {
+        return { text: plain, precisionRisk: true };
+      }
+    }
+    return { text: w, precisionRisk: true };
   }
   if (Number.isSafeInteger(v)) {
+    const expected = String(v);
     if (isScientificNumericCell(w, z)) {
-      return { text: String(v), precisionRisk: false };
+      return { text: expected, precisionRisk: false };
     }
-    const plain = matchPlainIntegerDisplay(w, v, z, options.stripTrailingZeroDecimals);
+    const plain = matchPlainIntegerDisplay(w, expected, z, options.stripTrailingZeroDecimals);
     if (plain !== null) {
       return { text: plain, precisionRisk: false };
+    }
+  }
+  // Format skala (mis. `#,##0,`): bila digit nilai mentah tidak termuat di teks tampilan pada kolom Serial/Carton, beri peringatan presisi.
+  if ((options.checkScaledFormat ?? options.stripTrailingZeroDecimals) && isScaledFormat(z)) {
+    const rawDigits = String(Math.abs(v)).replace(/\D/g, '');
+    const displayDigits = w.replace(/\D/g, '');
+    if (rawDigits !== '' && !displayDigits.includes(rawDigits)) {
+      return { text: w, precisionRisk: true };
     }
   }
   return { text: w, precisionRisk: false };
@@ -202,18 +267,47 @@ export function resolveSheetCellText(
   return sheet.rows[rowIndex]?.[colIndex] ?? '';
 }
 
-function toTrimmedRow(raw: unknown[], width: number): string[] {
-  const row: string[] = [];
-  for (let i = 0; i < width; i++) {
-    const cell = raw[i];
-    row.push(cell === null || cell === undefined ? '' : String(cell).trim());
+/** Benar bila sel SheetJS kosong, stub (`t === 'z'`), atau hanya berisi spasi. */
+function isEmptyOrBlankCell(cell: import('xlsx').CellObject | undefined): boolean {
+  if (!cell || cell.t === 'z') return true;
+  if (cell.v === undefined || cell.v === null) {
+    return typeof cell.w !== 'string' || cell.w.trim() === '';
   }
-  return row;
+  if (cell.t === 's' || typeof cell.v === 'string') {
+    return String(cell.v).trim() === '';
+  }
+  return false;
+}
+
+/** Mendeteksi tanda tangan biner ZIP (`PK`) atau OLE2 Compound Binary (`D0 CF 11 E0`). */
+function isBinarySpreadsheetBytes(bytes: Uint8Array): boolean {
+  if (bytes.length >= 2 && bytes[0] === 0x50 && bytes[1] === 0x4b) return true;
+  if (
+    bytes.length >= 4 &&
+    bytes[0] === 0xd0 &&
+    bytes[1] === 0xcf &&
+    bytes[2] === 0x11 &&
+    bytes[3] === 0xe0
+  ) {
+    return true;
+  }
+  return false;
+}
+
+function decodeSheetText(bytes: Uint8Array): string {
+  if (bytes.length >= 2 && bytes[0] === 0xff && bytes[1] === 0xfe) {
+    return new TextDecoder('utf-16le').decode(bytes);
+  }
+  if (bytes.length >= 2 && bytes[0] === 0xfe && bytes[1] === 0xff) {
+    return new TextDecoder('utf-16be').decode(bytes);
+  }
+  return new TextDecoder('utf-8').decode(bytes);
 }
 
 /**
- * Menghitung rentang sel nyata yang terisi dari `Object.keys(sheet)` (melewati kunci berawalan `'!'` dan sel stub `'z'`).
- * Menghindari `sheet_to_json` membuat jutaan sel kosong pada lembar sparse dengan `!ref` lebar (mis. `A1:XFD5000`).
+ * Menghitung rentang sel nyata yang terisi dari `Object.keys(sheet)` (melewati kunci berawalan `'!'`,
+ * stub `'z'`, dan sel teks kosong/hanya spasi).
+ * Menghindari sel spasi nyasar (mis. `XFD1200` atau `A1048576`) memperbesar rentang lembar.
  */
 export function computeUsedRange(
   XLSX: typeof import('xlsx'),
@@ -227,7 +321,7 @@ export function computeUsedRange(
   for (const address of Object.keys(sheet)) {
     if (address.startsWith('!')) continue;
     const cell = sheet[address] as import('xlsx').CellObject | undefined;
-    if (!cell || cell.t === 'z') continue;
+    if (isEmptyOrBlankCell(cell)) continue;
     const { r, c } = XLSX.utils.decode_cell(address);
     if (r < minR) minR = r;
     if (r > maxR) maxR = r;
@@ -242,8 +336,8 @@ export function computeUsedRange(
 /**
  * Menormalkan sel angka pada lembar SheetJS dan mengumpulkan metadata `{ v, w, z }` per baris matriks:
  * - mengiterasi `Object.keys(sheet)` (melewati kunci `'!'`) agar lembar sparse cepat diproses;
- * - sel bulat `>= 1e15` diganti `BigInt(Math.trunc(v)).toString()` (tidak memblokir, dicatat untuk peringatan presisi);
- * - sel bulat `< 1e15` berformat ilmiah (i) atau pemisah ribuan tanpa desimal diganti `String(v)` pada `cell.w`;
+ * - sel bulat `>= 1e15` diganti `BigInt(Math.trunc(v)).toString()` hanya bila teks tampilan ilmiah atau digit polos (tidak memblokir, dicatat untuk peringatan presisi);
+ * - sel bulat `< 1e15` bertampilan ilmiah atau pemisah ribuan tanpa desimal (tanpa literal/padding kustom) diganti `String(v)` pada `cell.w`;
  * - sel berakhiran desimal nol (mis. `5.0`, `788123456780.00`) dipertahankan teks aslinya di `cell.w` dan
  *   keputusan akhir dilakukan berbasis peran kolom saat ekstraksi (`SKU` tetap, `Serial`/`Carton` dibersihkan).
  */
@@ -280,7 +374,7 @@ export function normalizeNumericCells(
     }
     rowMap.set(colIndex, meta);
 
-    // Perbarui `cell.w` untuk aturan yang berlaku di semua peran (ilmiah, >=1e15, pemisah ribuan tanpa desimal).
+    // Perbarui `cell.w` untuk aturan yang berlaku di semua peran (ilmiah, >=1e15 polos/ilmiah, pemisah ribuan tanpa desimal).
     const base = resolveNumericMeta(meta, { stripTrailingZeroDecimals: false });
     if (base.text !== originalDisplay) {
       cell.w = base.text;
@@ -290,9 +384,21 @@ export function normalizeNumericCells(
   return metaByMatrixRow;
 }
 
+function readCellTrimmedText(XLSX: typeof import('xlsx'), cell: import('xlsx').CellObject): string {
+  if (cell.t === 's') {
+    return String(cell.v ?? cell.w ?? '').trim();
+  }
+  const formatted = cell.w ?? XLSX.utils.format_cell(cell);
+  return String(formatted ?? '').trim();
+}
+
 /**
  * Membaca file `.xls`, `.xlsx`, atau `.csv` di browser dengan memuat SheetJS (`xlsx`) secara malas.
- * Baris pertama yang tak kosong dibaca sebagai header; semua sel diubah ke string terpangkas; baris kosong dibuang.
+ * - File `.csv` maupun file `.xls`/`.xlsx` yang isinya bukan biner ZIP/OLE2 (mis. HTML table atau teks TSV)
+ *   dibaca dengan `raw: true` agar teks asli tidak dikonversi otomatis menjadi angka.
+ * - Baris dibangun langsung dari sel terisi (melewati sel kosong/spasi dan stub `'z'`) sehingga baris kosong
+ *   di lembar sparse tidak pernah dialokasikan.
+ * - Baris pertama yang tak kosong dibaca sebagai header; semua sel diubah ke string terpangkas; baris kosong dibuang.
  */
 export async function readSheet(file: File): Promise<ParsedSheet> {
   if (!isSupportedSheetFile(file)) {
@@ -301,15 +407,19 @@ export async function readSheet(file: File): Promise<ParsedSheet> {
 
   const XLSX = await import('xlsx');
   const isCsv = file.name.trim().toLowerCase().endsWith('.csv');
-  const workbook = isCsv
-    ? XLSX.read(await file.text(), {
+  const buffer = await file.arrayBuffer();
+  const bytes = new Uint8Array(buffer);
+  const readAsRawText = isCsv || !isBinarySpreadsheetBytes(bytes);
+
+  const workbook = readAsRawText
+    ? XLSX.read(decodeSheetText(bytes), {
         type: 'string',
         raw: true,
         cellFormula: false,
         cellHTML: false,
         cellStyles: false,
       })
-    : XLSX.read(await file.arrayBuffer(), {
+    : XLSX.read(buffer, {
         type: 'array',
         cellNF: true,
         cellFormula: false,
@@ -331,54 +441,83 @@ export async function readSheet(file: File): Promise<ParsedSheet> {
     throw new Error('File kosong atau tidak memiliki baris header.');
   }
 
-  const metaByMatrixRow = isCsv
+  const metaByMatrixRow = readAsRawText
     ? new Map<number, Map<number, SheetNumericMeta>>()
     : normalizeNumericCells(XLSX, sheet, usedRange);
 
-  const matrix = XLSX.utils.sheet_to_json<unknown[]>(sheet, {
-    header: 1,
-    defval: '',
-    raw: false,
-    blankrows: true,
-    range: usedRange,
-  });
+  // Bangun peta sel terisi per baris tanpa mengalokasikan baris kosong pada lembar sparse.
+  const cellsByRow = new Map<number, Map<number, string>>();
+  let minC = Number.POSITIVE_INFINITY;
+  let maxC = -1;
 
-  const firstNonEmptyIndex = matrix.findIndex(
-    (row) => Array.isArray(row) && row.some((cell) => String(cell ?? '').trim() !== ''),
-  );
-  if (firstNonEmptyIndex === -1) {
+  for (const address of Object.keys(sheet)) {
+    if (address.startsWith('!')) continue;
+    const cell = sheet[address] as import('xlsx').CellObject | undefined;
+    if (isEmptyOrBlankCell(cell) || !cell) continue;
+    const text = readCellTrimmedText(XLSX, cell);
+    if (text === '') continue;
+
+    const { r, c } = XLSX.utils.decode_cell(address);
+    if (r < usedRange.s.r || r > usedRange.e.r || c < usedRange.s.c || c > usedRange.e.c) continue;
+
+    if (c < minC) minC = c;
+    if (c > maxC) maxC = c;
+
+    let rowCells = cellsByRow.get(r);
+    if (!rowCells) {
+      rowCells = new Map<number, string>();
+      cellsByRow.set(r, rowCells);
+    }
+    rowCells.set(c, text);
+  }
+
+  if (cellsByRow.size === 0 || maxC < 0) {
     throw new Error('File kosong atau tidak memiliki baris header.');
   }
 
-  const rawHeader = matrix[firstNonEmptyIndex] ?? [];
-  let width = rawHeader.length;
-  for (let i = firstNonEmptyIndex + 1; i < matrix.length; i++) {
-    const row = matrix[i];
-    if (Array.isArray(row) && row.length > width) width = row.length;
+  const rowNumbers = [...cellsByRow.keys()].sort((a, b) => a - b);
+  const width = maxC - minC + 1;
+  const headerRowNum = rowNumbers[0];
+  const headerMap = headerRowNum !== undefined ? cellsByRow.get(headerRowNum) : undefined;
+  const header: string[] = [];
+  for (let colOffset = 0; colOffset < width; colOffset++) {
+    header.push(headerMap?.get(minC + colOffset) ?? '');
   }
 
-  const header = toTrimmedRow(rawHeader, width);
+  const colDelta = minC - usedRange.s.c;
   const rows: string[][] = [];
   const rowExcelNumbers: number[] = [];
   const numericMeta: Array<Array<SheetNumericMeta | undefined> | undefined> = [];
   let hasNumericMeta = false;
 
-  for (let i = firstNonEmptyIndex + 1; i < matrix.length; i++) {
-    const rawRow = matrix[i];
-    if (!Array.isArray(rawRow)) continue;
-    const cells = toTrimmedRow(rawRow, width);
-    if (cells.some((cell) => cell !== '')) {
-      const rowIndex = rows.length;
-      rows.push(cells);
-      rowExcelNumbers.push(usedRange.s.r + i + 1);
+  for (let idx = 1; idx < rowNumbers.length; idx++) {
+    const r = rowNumbers[idx];
+    if (r === undefined) continue;
+    const rowCells = cellsByRow.get(r);
+    if (!rowCells || rowCells.size === 0) continue;
 
-      const rowMetaMap = metaByMatrixRow.get(i);
-      if (rowMetaMap && rowMetaMap.size > 0) {
-        hasNumericMeta = true;
-        const rowMeta: Array<SheetNumericMeta | undefined> = [];
-        for (const [colIdx, entry] of rowMetaMap) {
-          rowMeta[colIdx] = entry;
+    const cells: string[] = [];
+    for (let colOffset = 0; colOffset < width; colOffset++) {
+      cells.push(rowCells.get(minC + colOffset) ?? '');
+    }
+
+    const rowIndex = rows.length;
+    rows.push(cells);
+    rowExcelNumbers.push(r + 1);
+
+    const rowMetaMap = metaByMatrixRow.get(r - usedRange.s.r);
+    if (rowMetaMap && rowMetaMap.size > 0) {
+      const rowMeta: Array<SheetNumericMeta | undefined> = [];
+      let rowHasMeta = false;
+      for (const [colIdx, entry] of rowMetaMap) {
+        const shiftedCol = colIdx - colDelta;
+        if (shiftedCol >= 0 && shiftedCol < width) {
+          rowMeta[shiftedCol] = entry;
+          rowHasMeta = true;
         }
+      }
+      if (rowHasMeta) {
+        hasNumericMeta = true;
         numericMeta[rowIndex] = rowMeta;
       }
     }
@@ -392,7 +531,7 @@ export async function readSheet(file: File): Promise<ParsedSheet> {
     sheetName,
     header,
     rows,
-    ...(usedRange.s.c > 0 ? { colStart: usedRange.s.c } : {}),
+    ...(minC > 0 ? { colStart: minC } : {}),
     rowExcelNumbers,
     ...(hasNumericMeta ? { numericMeta } : {}),
   };

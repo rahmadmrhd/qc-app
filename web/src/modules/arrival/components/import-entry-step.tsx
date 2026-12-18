@@ -26,7 +26,11 @@ import { useMe } from '@/modules/auth/use-me';
 import { brandsQueryOptions } from '@/modules/brand/queries';
 import { WysiwygEditor } from '@/modules/markdown/wysiwyg-editor';
 import { applyImportedArrivalToCache, serializeSkuMap } from '../import-queries';
-import { type ColumnRole, extractArrivalRows } from '../lib/column-guess';
+import {
+  type ColumnRole,
+  describeLongNumberWarnings,
+  extractArrivalRows,
+} from '../lib/column-guess';
 import { normalizeArrivalFileName, type ParsedSheet } from '../lib/read-sheet';
 import {
   createImportAttempt,
@@ -133,13 +137,6 @@ export function ImportEntryStep({
   const safeFileName = useMemo(() => normalizeArrivalFileName(fileName), [fileName]);
   const skuMapSignature = useMemo(() => serializeSkuMap(skuMap), [skuMap]);
 
-  // Kosongkan pemetaan SKU lokal bila Brand atau BU berganti (Item pemetaan terikat Brand+BU).
-  // biome-ignore lint/correctness/useExhaustiveDependencies: sengaja dipicu saat Brand/BU berganti
-  useEffect(() => {
-    warnedMissingMapKeysRef.current.clear();
-    setSkuMap((prev) => (prev.length === 0 ? prev : []));
-  }, [brandId, buId]);
-
   const skuCheck = useSkuCheck({ brandId, buId, skus: uniqueSkus, skuMap });
   const skuCheckSignature = useMemo(
     () =>
@@ -151,10 +148,11 @@ export function ImportEntryStep({
 
   // Buang otomatis pemetaan lokal untuk semua SKU yang hasil servernya bukan `mapped`
   // (`match`/`warn` sudah cocok otomatis; `missing` berarti Item tujuan tidak lagi sah).
-  // Jangan berjalan saat pemeriksaan sedang dimuat ulang atau gagal (jaringan) agar hasil basi tak membuang pemetaan.
+  // Jangan berjalan saat pemeriksaan sedang dimuat ulang, terjeda (offline), atau gagal agar hasil basi tak membuang pemetaan.
   useEffect(() => {
     if (
       skuCheck.isFetching ||
+      skuCheck.isPaused ||
       skuCheck.error ||
       skuCheck.results.length === 0 ||
       skuMap.length === 0
@@ -187,7 +185,7 @@ export function ImportEntryStep({
       const next = prev.filter((entry) => !nonMappedKeys.has(skuKeyOf(entry.sku)));
       return next.length === prev.length ? prev : next;
     });
-  }, [skuCheck.isFetching, skuCheck.error, skuCheck.results, skuMap]);
+  }, [skuCheck.isFetching, skuCheck.isPaused, skuCheck.error, skuCheck.results, skuMap]);
 
   // Reset attempt idempoten bila data kepala, file/baris, pemetaan lokal, atau hasil pemeriksaan SKU berubah.
   // biome-ignore lint/correctness/useExhaustiveDependencies: sengaja dipicu ulang saat identitas impor berubah
@@ -210,6 +208,24 @@ export function ImportEntryStep({
   useEffect(() => {
     setImportError(null);
   }, [arrivedOn, poNumber, note, brandId, buId, safeFileName, extracted.rows]);
+
+  function handleBrandChange(nextId: string | null) {
+    const next = nextId ?? '';
+    if (next !== brandId) {
+      warnedMissingMapKeysRef.current.clear();
+      setSkuMap((prev) => (prev.length === 0 ? prev : []));
+    }
+    setBrandId(next);
+  }
+
+  function handleBuChange(nextId: string | null) {
+    const next = nextId ?? '';
+    if (next !== buId) {
+      warnedMissingMapKeysRef.current.clear();
+      setSkuMap((prev) => (prev.length === 0 ? prev : []));
+    }
+    setBuId(next);
+  }
 
   function handleSkuChanged() {
     attemptRef.current = null;
@@ -284,6 +300,7 @@ export function ImportEntryStep({
     if (brandId === '') return 'Pilih Brand lebih dulu.';
     if (buId === '') return 'Pilih BU lebih dulu.';
     if (skuCheck.isLoading || skuCheck.isFetching) return 'Sedang memeriksa SKU…';
+    if (skuCheck.isPaused) return 'Pemeriksaan SKU tertunda karena tidak ada koneksi.';
     if (skuCheck.error) return 'Pemeriksaan SKU gagal. Muat ulang sebelum menyimpan.';
     if (missingCount > 0) return `Selesaikan ${missingCount} SKU yang belum ada tipenya`;
     if (skuCheck.results.length === 0) return 'Hasil pemeriksaan SKU belum tersedia.';
@@ -299,13 +316,14 @@ export function ImportEntryStep({
     skuCheck.error,
     skuCheck.isFetching,
     skuCheck.isLoading,
+    skuCheck.isPaused,
     skuCheck.results.length,
   ]);
 
-  const longNumberWarningColumns = useMemo(() => {
-    if (extracted.longNumberWarnings.length === 0) return '';
-    return [...new Set(extracted.longNumberWarnings.map((w) => w.columnName))].join(', ');
-  }, [extracted.longNumberWarnings]);
+  const longNumberWarning = useMemo(
+    () => describeLongNumberWarnings(extracted.longNumberWarnings, 'entry'),
+    [extracted.longNumberWarnings],
+  );
 
   const dirty = !completed && (importing || extracted.rows.length > 0);
   useUnsavedChanges(dirty);
@@ -404,6 +422,13 @@ export function ImportEntryStep({
       <div className="space-y-4">
         {stepper}
 
+        {longNumberWarning ? (
+          <Alert color="warning">
+            <AlertTitle>{longNumberWarning.title}</AlertTitle>
+            <AlertDescription>{longNumberWarning.description}</AlertDescription>
+          </Alert>
+        ) : null}
+
         <form id={IMPORT_ENTRY_FORM_ID} onSubmit={handleSubmit} noValidate>
           <section className="rounded-lg border bg-card">
             <header className="border-b px-3 py-2.5">
@@ -457,7 +482,7 @@ export function ImportEntryStep({
                   onSearchChange={setBrandTerm}
                   searchDebounceMs={0}
                   openHref={brandAccess.openBrandHref}
-                  onChange={(id) => setBrandId(id ?? '')}
+                  onChange={handleBrandChange}
                 />
                 <LinkField
                   id="arrival-bu"
@@ -472,7 +497,7 @@ export function ImportEntryStep({
                   onSearchChange={setBuTerm}
                   searchDebounceMs={0}
                   openHref={buAccess.openBusinessUnitHref}
-                  onChange={(id) => setBuId(id ?? '')}
+                  onChange={handleBuChange}
                 />
               </FormSection>
 
@@ -503,22 +528,12 @@ export function ImportEntryStep({
           serialCountBySku={serialCountBySku}
           isLoading={skuCheck.isLoading}
           error={skuCheck.error}
+          onRetry={skuCheck.refresh}
           onChanged={handleSkuChanged}
           onMapSku={handleMapSku}
           onUnmapSku={handleUnmapSku}
           disabled={importing}
         />
-
-        {extracted.longNumberWarnings.length > 0 ? (
-          <Alert color="warning">
-            <AlertTitle>Periksa nilai angka panjang</AlertTitle>
-            <AlertDescription>
-              Ada {extracted.longNumberWarnings.length} nilai angka panjang di kolom{' '}
-              {longNumberWarningColumns} yang presisinya mungkin sudah berubah di Excel. Periksa
-              sebelum menyimpan.
-            </AlertDescription>
-          </Alert>
-        ) : null}
 
         {importing && progress ? (
           <Alert color="info">

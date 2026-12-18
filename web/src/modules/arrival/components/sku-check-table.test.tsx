@@ -419,6 +419,31 @@ describe('SkuCheckTable', () => {
     expect(calls).toHaveLength(0);
   });
 
+  test('menampilkan tombol Coba lagi pada Alert Gagal memeriksa SKU dan memanggil onRetry saat diklik', async () => {
+    const onRetry = vi.fn();
+    const client = makeQueryClient({ buA: 'edit', buB: 'edit' });
+
+    render(
+      <QueryClientProvider client={client}>
+        <SkuCheckTable
+          brandId="b1"
+          buId="bu-a"
+          results={[]}
+          error={new Error('Koneksi terputus')}
+          onRetry={onRetry}
+          onChanged={vi.fn()}
+          onMapSku={vi.fn()}
+          onUnmapSku={vi.fn()}
+        />
+      </QueryClientProvider>,
+    );
+
+    expect(screen.getByText('Gagal memeriksa SKU')).toBeInTheDocument();
+    const retryBtn = screen.getByRole('button', { name: 'Coba lagi' });
+    await userEvent.click(retryBtn);
+    expect(onRetry).toHaveBeenCalledTimes(1);
+  });
+
   test('di ponsel merender kartu MobileCard', () => {
     isDesktopMock.mockReturnValue(false);
     const client = makeQueryClient({ buA: 'edit', buB: 'edit' });

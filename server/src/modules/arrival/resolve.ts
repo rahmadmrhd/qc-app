@@ -140,14 +140,16 @@ export async function resolveSkus(
   }
 
   const byMappedKey = new Map<string, { id: string; model: string }>();
+  const seenMapKeys = new Set<string>();
   if (input.skuMap) {
     for (const entry of input.skuMap) {
       const key = skuKeyOf(entry.sku);
-      if (key === '' || byMappedKey.has(key)) {
+      if (key === '' || seenMapKeys.has(key)) {
         throw appError('VALIDATION', 'Pemetaan SKU tidak valid', {
           skuMap: 'Pemetaan SKU tidak valid',
         });
       }
+      seenMapKeys.add(key);
       // Cocok otomatis SELALU menang: pemetaan untuk kunci yang sudah cocok tak dipakai dan tak divalidasi,
       // sehingga pemetaan basi (Item dihapus setelah tipe bernama sama dibuat) tak menggagalkan penyimpanan.
       if (byModelKey.has(key) || byAliasKey.has(key)) continue;

@@ -4,11 +4,11 @@ import type {
   BrandDto,
   BusinessUnitOptionDto,
 } from '@shared/contract';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Suspense } from 'react';
-import { beforeEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
 const apiMock = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/api', async () => ({
@@ -66,6 +66,14 @@ const brands: BrandDto[] = [
     name: 'Ubiquiti',
     status: 'active',
     itemCount: 2,
+    updatedAt: '',
+    businessUnitIds: ['bu-a'],
+  },
+  {
+    id: 'b2',
+    name: 'MikroTik',
+    status: 'active',
+    itemCount: 1,
     updatedAt: '',
     businessUnitIds: ['bu-a'],
   },
@@ -156,7 +164,12 @@ beforeEach(() => {
   replaceMock.mockReset();
   isDesktopMock.mockReturnValue(true);
   isMobileMock.mockReturnValue(false);
+  onlineManager.setOnline(true);
   resetUnsavedChangesForTests();
+});
+
+afterEach(() => {
+  onlineManager.setOnline(true);
 });
 
 describe('ImportEntryStep', () => {
@@ -1078,7 +1091,7 @@ describe('ImportEntryStep', () => {
     });
 
     const client = makeClient();
-    await act(async () => {
+    const { container } = await act(async () =>
       render(
         <QueryClientProvider client={client}>
           <Suspense fallback={<p>memuat</p>}>
@@ -1086,22 +1099,36 @@ describe('ImportEntryStep', () => {
               fileName="big.xlsx"
               sheet={warningSheet}
               roles={['serial', 'sku', 'carton']}
+              stepper={<div data-testid="stepper">Langkah 2</div>}
               onBack={vi.fn()}
               onCancel={vi.fn()}
             />
           </Suspense>
         </QueryClientProvider>,
-      );
-    });
+      ),
+    );
 
     await pickLink(screen, 'Brand', 'Ubiquiti');
     await pickLink(screen, 'BU', 'UNF - Ubiquiti');
 
+    const alertTitle = screen.getByText('Periksa nilai angka panjang dan notasi ilmiah');
+    expect(alertTitle).toBeInTheDocument();
     expect(
       screen.getByText(
-        'Ada 2 nilai angka panjang di kolom MAC_ID, CARTON_ID yang presisinya mungkin sudah berubah di Excel. Periksa sebelum menyimpan.',
+        /Ada 2 sel angka panjang atau notasi ilmiah di kolom MAC_ID, CARTON_ID.*Kolom "MAC_ID" baris 2 \(A2: 123456789012345680\), Kolom "CARTON_ID" baris 3 \(C3: 7\.88112E\+11\)/,
       ),
     ).toBeInTheDocument();
+
+    // Posisi Alert berada di bawah stepper dan di ATAS formulir langkah 2.
+    const stepperEl = screen.getByTestId('stepper');
+    const formEl = container.querySelector('form');
+    expect(formEl).not.toBeNull();
+    expect(stepperEl.compareDocumentPosition(alertTitle) & Node.DOCUMENT_POSITION_FOLLOWING).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    );
+    expect(
+      alertTitle.compareDocumentPosition(formEl as Node) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
 
     const saveBtn = screen.getByRole('button', { name: 'Simpan' });
     await waitFor(() => expect(saveBtn).toBeEnabled());
@@ -1113,6 +1140,208 @@ describe('ImportEntryStep', () => {
         params: { entryId: 'arr-warn-ok' },
       }),
     );
+  });
+
+  test('mengganti Brand atau BU mereset skuMap di handler onChange sehingga checkSkus baru tidak membawa skuMap lama', async () => {
+    const checkCalls: Array<{
+      brandId: string;
+      buId: string;
+      skuMap?: Array<{ sku: string; itemId: string }>;
+    }> = [];
+
+    apiMock.mockImplementation(async (id: string, input: unknown) => {
+      if (id === 'brands.list') return brands;
+      if (id === 'businessUnits.options') return businessUnits;
+      if (id === 'arrivals.checkSkus') {
+        const req = input as {
+          brandId: string;
+          buId: string;
+          skuMap?: Array<{ sku: string; itemId: string }>;
+        };
+        checkCalls.push({ brandId: req.brandId, buId: req.buId, skuMap: req.skuMap });
+        const mappedUpoe = req.skuMap?.find((entry) => entry.sku === 'U-PoE+');
+        return [
+          {
+            sku: 'RD-5G30-LW',
+            key: 'rd5g30lw',
+            status: 'match',
+            itemId: 'i1',
+            itemName: 'RD-5G30-LW',
+            suggestions: [],
+          },
+          mappedUpoe
+            ? {
+                sku: 'U-PoE+',
+                key: 'upoe+',
+                status: 'mapped',
+                itemId: mappedUpoe.itemId,
+                itemName: 'U-PoE',
+                suggestions: [],
+              }
+            : {
+                sku: 'U-PoE+',
+                key: 'upoe+',
+                status: 'missing',
+                itemId: null,
+                itemName: null,
+                suggestions: [{ itemId: 'item-upoe', name: 'U-PoE' }],
+              },
+        ] satisfies ArrivalSkuCheckDto[];
+      }
+      throw new Error(`unexpected api: ${id}`);
+    });
+
+    const client = makeClient();
+    await act(async () => {
+      render(
+        <QueryClientProvider client={client}>
+          <Suspense fallback={<p>memuat</p>}>
+            <ImportEntryStep
+              fileName="BK91608.xls"
+              sheet={sheet}
+              roles={['serial', 'sku', 'carton']}
+              onBack={vi.fn()}
+              onCancel={vi.fn()}
+            />
+          </Suspense>
+        </QueryClientProvider>,
+      );
+    });
+
+    await pickLink(screen, 'Brand', 'Ubiquiti');
+    await pickLink(screen, 'BU', 'UNF - Ubiquiti');
+    await screen.findByText('Selesaikan 1 SKU yang belum ada tipenya');
+
+    // Petakan U-PoE+ pada Brand b1 + BU bu-a.
+    await userEvent.click(screen.getByRole('button', { name: 'U-PoE' }));
+    await screen.findByText('Dipetakan ke U-PoE');
+
+    // Ganti Brand ke b2 (MikroTik): panggilan checkSkus untuk b2 TIDAK boleh pernah membawa skuMap lama.
+    await pickLink(screen, 'Brand', 'MikroTik');
+    await waitFor(() => expect(checkCalls.some((c) => c.brandId === 'b2')).toBe(true));
+    const b2Calls = checkCalls.filter((c) => c.brandId === 'b2');
+    expect(b2Calls).toHaveLength(1);
+    expect(b2Calls[0]?.skuMap).toBeUndefined();
+
+    // Petakan lagi pada b2 + bu-a lalu ganti BU ke bu-b (Wholesale).
+    await userEvent.click(screen.getByRole('button', { name: 'U-PoE' }));
+    await screen.findByText('Dipetakan ke U-PoE');
+    await pickLink(screen, 'BU', 'WHL - Wholesale');
+    await waitFor(() => expect(checkCalls.some((c) => c.buId === 'bu-b')).toBe(true));
+    const buBCalls = checkCalls.filter((c) => c.buId === 'bu-b');
+    expect(buBCalls).toHaveLength(1);
+    expect(buBCalls[0]?.skuMap).toBeUndefined();
+  });
+
+  test('saat offline (paused) dengan cache basi missing, pemetaan lokal tidak di-prune dan tombol Coba lagi memulihkan error checkSkus', async () => {
+    const checkCalls: Array<{ skuMap?: Array<{ sku: string; itemId: string }> }> = [];
+    let failCheck = false;
+
+    apiMock.mockImplementation(async (id: string, input: unknown) => {
+      if (id === 'brands.list') return brands;
+      if (id === 'businessUnits.options') return businessUnits;
+      if (id === 'arrivals.checkSkus') {
+        const req = input as { skuMap?: Array<{ sku: string; itemId: string }> };
+        checkCalls.push({ skuMap: req.skuMap });
+        if (failCheck) throw new Error('Jaringan putus');
+        const mappedUpoe = req.skuMap?.find((entry) => entry.sku === 'U-PoE+');
+        return [
+          {
+            sku: 'RD-5G30-LW',
+            key: 'rd5g30lw',
+            status: 'match',
+            itemId: 'i1',
+            itemName: 'RD-5G30-LW',
+            suggestions: [],
+          },
+          mappedUpoe
+            ? {
+                sku: 'U-PoE+',
+                key: 'upoe+',
+                status: 'mapped',
+                itemId: mappedUpoe.itemId,
+                itemName: 'U-PoE',
+                suggestions: [],
+              }
+            : {
+                sku: 'U-PoE+',
+                key: 'upoe+',
+                status: 'missing',
+                itemId: null,
+                itemName: null,
+                suggestions: [{ itemId: 'item-upoe', name: 'U-PoE' }],
+              },
+        ] satisfies ArrivalSkuCheckDto[];
+      }
+      throw new Error(`unexpected api: ${id}`);
+    });
+
+    const client = makeClient();
+    // Siapkan cache basi `missing` untuk kunci ber-skuMap agar saat offline (paused) data lama terlihat.
+    client.setQueryData(
+      ['arrival', 'sku-check', 'b1', 'bu-a', 'RD-5G30-LW\x1fU-PoE+', 'u poe+=item-upoe'],
+      [
+        {
+          sku: 'RD-5G30-LW',
+          key: 'rd5g30lw',
+          status: 'match',
+          itemId: 'i1',
+          itemName: 'RD-5G30-LW',
+          suggestions: [],
+        },
+        {
+          sku: 'U-PoE+',
+          key: 'upoe+',
+          status: 'missing',
+          itemId: null,
+          itemName: null,
+          suggestions: [{ itemId: 'item-upoe', name: 'U-PoE' }],
+        },
+      ] satisfies ArrivalSkuCheckDto[],
+    );
+
+    await act(async () => {
+      render(
+        <QueryClientProvider client={client}>
+          <Suspense fallback={<p>memuat</p>}>
+            <ImportEntryStep
+              fileName="BK91608.xls"
+              sheet={sheet}
+              roles={['serial', 'sku', 'carton']}
+              onBack={vi.fn()}
+              onCancel={vi.fn()}
+            />
+          </Suspense>
+        </QueryClientProvider>,
+      );
+    });
+
+    await pickLink(screen, 'Brand', 'Ubiquiti');
+    await pickLink(screen, 'BU', 'UNF - Ubiquiti');
+    await screen.findByText('Selesaikan 1 SKU yang belum ada tipenya');
+
+    // Masuk mode offline lalu petakan U-PoE+: query paused dengan cache basi `missing`, skuMap TIDAK boleh dibuang.
+    act(() => {
+      onlineManager.setOnline(false);
+    });
+    await userEvent.click(screen.getByRole('button', { name: 'U-PoE' }));
+    await screen.findByText('Pemeriksaan SKU tertunda karena tidak ada koneksi.');
+    expect(toast.warning).not.toHaveBeenCalled();
+
+    // Kembali online tetapi server gagal sekali -> tombol Coba lagi di SkuCheckTable memanggil refresh.
+    failCheck = true;
+    act(() => {
+      onlineManager.setOnline(true);
+    });
+    await screen.findByText('Gagal memeriksa SKU');
+    expect(toast.warning).not.toHaveBeenCalled();
+
+    failCheck = false;
+    await userEvent.click(screen.getByRole('button', { name: 'Coba lagi' }));
+    await screen.findByText('Dipetakan ke U-PoE');
+    expect(checkCalls[checkCalls.length - 1]?.skuMap).toEqual([
+      { sku: 'U-PoE+', itemId: 'item-upoe' },
+    ]);
   });
 
   test('refetch checkSkus yang gagal jaringan tidak membuang pemetaan lokal dan tidak memunculkan toast tidak berlaku lagi', async () => {

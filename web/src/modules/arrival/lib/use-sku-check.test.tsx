@@ -1,8 +1,8 @@
 import type { ArrivalSkuCheckDto } from '@shared/contract';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { renderHook, waitFor } from '@testing-library/react';
+import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { act, renderHook, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
-import { beforeEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
 const apiMock = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/api', async () => ({
@@ -14,6 +14,11 @@ import { useSkuCheck } from './use-sku-check';
 
 beforeEach(() => {
   apiMock.mockReset();
+  onlineManager.setOnline(true);
+});
+
+afterEach(() => {
+  onlineManager.setOnline(true);
 });
 
 function makeWrapper() {
@@ -114,5 +119,22 @@ describe('useSkuCheck', () => {
       skus: ['U-PoE+'],
       skuMap: [{ sku: 'U-PoE+', itemId: 'i1' }],
     });
+  });
+
+  test('mengekspor isPaused = true saat offline (fetchStatus === paused) dan false saat online', async () => {
+    onlineManager.setOnline(false);
+    const { result } = renderHook(
+      () => useSkuCheck({ brandId: 'b1', buId: 'bu-1', skus: ['U-PoE+'] }),
+      { wrapper: makeWrapper() },
+    );
+
+    expect(result.current.isPaused).toBe(true);
+    expect(apiMock).not.toHaveBeenCalled();
+
+    apiMock.mockResolvedValueOnce([]);
+    act(() => {
+      onlineManager.setOnline(true);
+    });
+    await waitFor(() => expect(result.current.isPaused).toBe(false));
   });
 });

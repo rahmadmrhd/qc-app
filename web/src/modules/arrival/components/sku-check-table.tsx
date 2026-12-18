@@ -51,6 +51,8 @@ export interface SkuCheckTableProps {
   serialCountBySku?: ReadonlyMap<string, number>;
   isLoading?: boolean;
   error?: unknown;
+  /** Dipanggil saat pengguna menekan "Coba lagi" ketika pemeriksaan SKU gagal. */
+  onRetry?: () => void;
   /** Dipanggil setelah samakan nama atau buat tipe agar hasil pemeriksaan diperbarui dari server. */
   onChanged: () => void;
   /** Memetakan SKU secara lokal selama sesi impor ini (keputusan pemilik D1). */
@@ -187,6 +189,7 @@ export function SkuCheckTable({
   serialCountBySku,
   isLoading = false,
   error = null,
+  onRetry,
   onChanged,
   onMapSku,
   onUnmapSku,
@@ -474,7 +477,21 @@ export function SkuCheckTable({
         ) : error ? (
           <Alert color="destructive">
             <AlertTitle>Gagal memeriksa SKU</AlertTitle>
-            <AlertDescription>{describeError(error)}</AlertDescription>
+            <AlertDescription className="flex flex-wrap items-center justify-between gap-2">
+              <span>{describeError(error)}</span>
+              {onRetry ? (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  color="primary"
+                  disabled={disabled}
+                  onClick={onRetry}
+                >
+                  Coba lagi
+                </Button>
+              ) : null}
+            </AlertDescription>
           </Alert>
         ) : results.length === 0 ? (
           <p className="text-sm text-muted-foreground">Tidak ada SKU untuk diperiksa.</p>

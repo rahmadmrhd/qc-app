@@ -1,6 +1,13 @@
 import { describe, expect, test } from 'vitest';
-import { type ColumnRole, extractArrivalRows, guessColumns, mappingProblem } from './column-guess';
-import type { ParsedSheet } from './read-sheet';
+import {
+  type ColumnRole,
+  describeLongNumberWarnings,
+  extractArrivalRows,
+  guessColumns,
+  mappingProblem,
+  pickLongNumberExamples,
+} from './column-guess';
+import { type ParsedSheet, readSheet } from './read-sheet';
 
 describe('guessColumns', () => {
   test('menebak MAC_ID, SKU_NO, CARTON_ID, dan mengabaikan sisanya', () => {
@@ -203,8 +210,22 @@ describe('extractArrivalRows', () => {
     expect(asSerial2.rows).toHaveLength(2);
     expect(asSerial2.rows[0]?.serial2).toBe('123456789012345680');
     expect(asSerial2.longNumberWarnings).toEqual([
-      { role: 'serial2', columnName: 'REF_BIG', excelRow: 2, address: 'D2', kind: 'precision' },
-      { role: 'serial2', columnName: 'REF_BIG', excelRow: 3, address: 'D3', kind: 'precision' },
+      {
+        role: 'serial2',
+        columnName: 'REF_BIG',
+        excelRow: 2,
+        address: 'D2',
+        kind: 'precision',
+        value: '123456789012345680',
+      },
+      {
+        role: 'serial2',
+        columnName: 'REF_BIG',
+        excelRow: 3,
+        address: 'D3',
+        kind: 'precision',
+        value: '123456789012345680',
+      },
     ]);
 
     // Dipilih sebagai Carton ID -> tetap terekstrak + peringatan precision.
@@ -212,8 +233,22 @@ describe('extractArrivalRows', () => {
     expect(asCarton.rows).toHaveLength(2);
     expect(asCarton.rows[0]?.cartonId).toBe('123456789012345680');
     expect(asCarton.longNumberWarnings).toEqual([
-      { role: 'carton', columnName: 'REF_BIG', excelRow: 2, address: 'D2', kind: 'precision' },
-      { role: 'carton', columnName: 'REF_BIG', excelRow: 3, address: 'D3', kind: 'precision' },
+      {
+        role: 'carton',
+        columnName: 'REF_BIG',
+        excelRow: 2,
+        address: 'D2',
+        kind: 'precision',
+        value: '123456789012345680',
+      },
+      {
+        role: 'carton',
+        columnName: 'REF_BIG',
+        excelRow: 3,
+        address: 'D3',
+        kind: 'precision',
+        value: '123456789012345680',
+      },
     ]);
 
     // Dipilih sebagai SKU -> tetap terekstrak + peringatan precision.
@@ -221,8 +256,22 @@ describe('extractArrivalRows', () => {
     expect(asSku.rows).toHaveLength(2);
     expect(asSku.rows[0]?.sku).toBe('123456789012345680');
     expect(asSku.longNumberWarnings).toEqual([
-      { role: 'sku', columnName: 'REF_BIG', excelRow: 2, address: 'D2', kind: 'precision' },
-      { role: 'sku', columnName: 'REF_BIG', excelRow: 3, address: 'D3', kind: 'precision' },
+      {
+        role: 'sku',
+        columnName: 'REF_BIG',
+        excelRow: 2,
+        address: 'D2',
+        kind: 'precision',
+        value: '123456789012345680',
+      },
+      {
+        role: 'sku',
+        columnName: 'REF_BIG',
+        excelRow: 3,
+        address: 'D3',
+        kind: 'precision',
+        value: '123456789012345680',
+      },
     ]);
   });
 
@@ -237,15 +286,182 @@ describe('extractArrivalRows', () => {
     const result = extractArrivalRows(sheet, ['serial', 'sku', 'carton', 'ignore']);
     expect(result.rows).toEqual([{ serial: '7.88112E+11', sku: 'U-PoE', cartonId: '1,24097E+11' }]);
     expect(result.longNumberWarnings).toEqual([
-      { role: 'serial', columnName: 'MAC_ID', excelRow: 2, address: 'A2', kind: 'scientific-text' },
+      {
+        role: 'serial',
+        columnName: 'MAC_ID',
+        excelRow: 2,
+        address: 'A2',
+        kind: 'scientific-text',
+        value: '7.88112E+11',
+      },
       {
         role: 'carton',
         columnName: 'CARTON_ID',
         excelRow: 2,
         address: 'C2',
         kind: 'scientific-text',
+        value: '1,24097E+11',
       },
     ]);
+  });
+
+  test('MAC heksadesimal berhuruf E (tanpa +/-) tidak memicu peringatan dan dipakai apa adanya; pecahan bertampilan ilmiah & format skala memicu peringatan', () => {
+    const sheet: ParsedSheet = {
+      sheetName: 'Sheet1',
+      header: ['MAC_ID', 'SKU_NO', 'CARTON_ID', 'SERIAL_2'],
+      rows: [
+        ['18E829041235', '12E34', '687251E01234', '7881122E3445'],
+        ['1E0042', '2026E001', 'CTN-1', ''],
+        ['1.24097E+11', '124,097,125', '124,097,125', ''],
+      ],
+      rowExcelNumbers: [2, 3, 4],
+      numericMeta: [
+        undefined,
+        undefined,
+        [
+          { v: 124097124897.00002, w: '1.24097E+11', z: 'General' },
+          { v: 124097124897, w: '124,097,125', z: '#,##0,' },
+          { v: 124097124897, w: '124,097,125', z: '#,##0,' },
+          undefined,
+        ],
+      ],
+    };
+
+    const result = extractArrivalRows(sheet, ['serial', 'sku', 'carton', 'serial2']);
+    expect(result.rows[0]).toEqual({
+      serial: '18E829041235',
+      serial2: '7881122E3445',
+      sku: '12E34',
+      cartonId: '687251E01234',
+    });
+    expect(result.rows[1]).toEqual({
+      serial: '1E0042',
+      sku: '2026E001',
+      cartonId: 'CTN-1',
+    });
+    // Baris 4: pecahan bertampilan ilmiah -> scientific-text; format skala di Carton -> precision (SKU tidak).
+    expect(result.longNumberWarnings).toEqual([
+      {
+        role: 'serial',
+        columnName: 'MAC_ID',
+        excelRow: 4,
+        address: 'A4',
+        kind: 'scientific-text',
+        value: '1.24097E+11',
+      },
+      {
+        role: 'carton',
+        columnName: 'CARTON_ID',
+        excelRow: 4,
+        address: 'C4',
+        kind: 'precision',
+        value: '124,097,125',
+      },
+    ]);
+  });
+
+  test('alur end-to-end CSV (readSheet -> extractArrivalRows) memicu peringatan untuk notasi ilmiah dan membiarkan MAC berhuruf E', async () => {
+    const csv = [
+      'MAC_ID,SKU_NO,CARTON_ID,NOTE',
+      '7.88112E+11,U-PoE-EU,"1,24097E+11",9.99E+15',
+      '18E829041235,U-PoE-EU,687251E01234,ok',
+      '7881122E3445,12E34,2026E001,1E0042',
+      '1.24097E+11,U-PoE+-EU,CTN-4,ignored',
+    ].join('\n');
+    const file = new File([csv], 'kedatangan.csv', { type: 'text/csv' });
+
+    const parsed = await readSheet(file);
+    const extracted = extractArrivalRows(parsed, ['serial', 'sku', 'carton', 'ignore']);
+
+    expect(extracted.rows).toEqual([
+      { serial: '7.88112E+11', sku: 'U-PoE', cartonId: '1,24097E+11' },
+      { serial: '18E829041235', sku: 'U-PoE', cartonId: '687251E01234' },
+      { serial: '7881122E3445', sku: '12E34', cartonId: '2026E001' },
+      { serial: '1.24097E+11', sku: 'U-PoE+', cartonId: 'CTN-4' },
+    ]);
+    expect(extracted.longNumberWarnings).toEqual([
+      {
+        role: 'serial',
+        columnName: 'MAC_ID',
+        excelRow: 2,
+        address: 'A2',
+        kind: 'scientific-text',
+        value: '7.88112E+11',
+      },
+      {
+        role: 'carton',
+        columnName: 'CARTON_ID',
+        excelRow: 2,
+        address: 'C2',
+        kind: 'scientific-text',
+        value: '1,24097E+11',
+      },
+      {
+        role: 'serial',
+        columnName: 'MAC_ID',
+        excelRow: 5,
+        address: 'A5',
+        kind: 'scientific-text',
+        value: '1.24097E+11',
+      },
+    ]);
+  });
+
+  test('pickLongNumberExamples memilih 3 contoh round-robin per kolom dan describeLongNumberWarnings membedakan precision vs scientific-text vs campuran', () => {
+    const warnings = [
+      {
+        role: 'serial' as const,
+        columnName: 'MAC_ID',
+        excelRow: 2,
+        address: 'A2',
+        kind: 'precision' as const,
+        value: '123456789012345680',
+      },
+      {
+        role: 'serial' as const,
+        columnName: 'MAC_ID',
+        excelRow: 3,
+        address: 'A3',
+        kind: 'precision' as const,
+        value: '123456789012345681',
+      },
+      {
+        role: 'serial' as const,
+        columnName: 'MAC_ID',
+        excelRow: 4,
+        address: 'A4',
+        kind: 'precision' as const,
+        value: '123456789012345682',
+      },
+      {
+        role: 'carton' as const,
+        columnName: 'CARTON_ID',
+        excelRow: 2,
+        address: 'C2',
+        kind: 'scientific-text' as const,
+        value: '7.88112E+11',
+      },
+    ];
+
+    expect(pickLongNumberExamples(warnings, 3).map((w) => w.address)).toEqual(['A2', 'C2', 'A3']);
+
+    const onlyPrecision = describeLongNumberWarnings(warnings.slice(0, 2), 'entry');
+    expect(onlyPrecision?.title).toBe('Periksa nilai angka panjang');
+    expect(onlyPrecision?.description).toContain('presisinya mungkin sudah berubah');
+    expect(onlyPrecision?.description).not.toContain('di Excel');
+
+    const onlySci = describeLongNumberWarnings(warnings.slice(3, 4), 'entry');
+    expect(onlySci?.title).toBe('Periksa nilai notasi ilmiah');
+    expect(onlySci?.description).toContain('notasi ilmiah');
+    expect(onlySci?.description).toContain('digit aslinya mungkin sudah hilang');
+
+    const mixed = describeLongNumberWarnings(warnings, 'entry');
+    expect(mixed?.title).toBe('Periksa nilai angka panjang dan notasi ilmiah');
+    expect(mixed?.description).toContain('Ada 4 sel');
+    expect(mixed?.description).toContain('MAC_ID, CARTON_ID');
+    expect(mixed?.description).toContain('A2: 123456789012345680');
+    expect(mixed?.description).toContain('C2: 7.88112E+11');
+    expect(mixed?.description).toContain('dan 1 sel lain');
   });
 
   test('penghapusan desimal nol hanya berlaku untuk Serial/Serial 2/Carton: SKU "5.0" tetap "5.0", Serial "788123456780.00" menjadi "788123456780"', () => {
