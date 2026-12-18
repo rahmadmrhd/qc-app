@@ -144,3 +144,8 @@ test('aksi audit laporan rusak banyak unit berlabel Indonesia', () => {
     expect(auditActionLabel(action), action).not.toBe(action);
   }
 });
+
+test('aksi audit hasil Form QC berlabel Indonesia', () => {
+  expect(auditActionLabel('serial.qc_pdf_regenerate')).toBe('Membuat ulang PDF hasil QC');
+  expect(auditActionLabel('serial.qc_revoke')).toBe('Mencabut tautan publik hasil QC');
+});

@@ -176,12 +176,14 @@ describe('GET /api/public/qc-results/:token', () => {
       'formName',
       'itemLabel',
       'photos',
+      'resultId',
       'serials',
       'testDate',
       'verdict',
       'version',
     ]);
     expect(body).toMatchObject({
+      resultId: result.id,
       formName: 'Form QC1',
       version: 1,
       verdict: 'pass',
@@ -194,7 +196,8 @@ describe('GET /api/public/qc-results/:token', () => {
     });
     expect(body.fields).toHaveLength(2);
     expect(body.fields[0]).toMatchObject({ label: 'Catatan visual', required: true });
-    for (const secret of [W, result.id, result.serial_id, result.event_id, result.public_token]) {
+    // `resultId` sengaja ada (untuk pemegang tautan yang login); id internal lain dan token tidak boleh bocor.
+    for (const secret of [W, result.serial_id, result.event_id, result.public_token]) {
       expect(text).not.toContain(secret);
     }
     expect(text).not.toMatch(/stock|stok|qty|email|createdBy/i);

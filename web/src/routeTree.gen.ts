@@ -16,6 +16,7 @@ import { Route as AppIndexRouteImport } from './routes/_app/index'
 import { Route as AppDesktopRouteImport } from './routes/_app/desktop'
 import { Route as AppForbiddenRouteImport } from './routes/_app/forbidden'
 import { Route as DashboardPublikTokenRouteImport } from './routes/dashboard-publik.$token'
+import { Route as HasilQcTokenRouteImport } from './routes/hasil-qc.$token'
 import { Route as LaporanTokenRouteImport } from './routes/laporan.$token'
 import { Route as AppAccessAuditRouteImport } from './routes/_app/access/audit'
 import { Route as AppAccessPushRouteImport } from './routes/_app/access/push'
@@ -126,6 +127,11 @@ const AppForbiddenRoute = AppForbiddenRouteImport.update({
 const DashboardPublikTokenRoute = DashboardPublikTokenRouteImport.update({
   id: '/dashboard-publik/$token',
   path: '/dashboard-publik/$token',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const HasilQcTokenRoute = HasilQcTokenRouteImport.update({
+  id: '/hasil-qc/$token',
+  path: '/hasil-qc/$token',
   getParentRoute: () => rootRouteImport,
 } as any)
 const LaporanTokenRoute = LaporanTokenRouteImport.update({
@@ -543,6 +549,7 @@ export interface FileRoutesByFullPath {
   '/desktop': typeof AppDesktopRoute
   '/forbidden': typeof AppForbiddenRoute
   '/dashboard-publik/$token': typeof DashboardPublikTokenRoute
+  '/hasil-qc/$token': typeof HasilQcTokenRoute
   '/laporan/$token': typeof LaporanTokenRoute
   '/access/audit': typeof AppAccessAuditRoute
   '/access/push': typeof AppAccessPushRoute
@@ -627,6 +634,7 @@ export interface FileRoutesByTo {
   '/desktop': typeof AppDesktopRoute
   '/forbidden': typeof AppForbiddenRoute
   '/dashboard-publik/$token': typeof DashboardPublikTokenRoute
+  '/hasil-qc/$token': typeof HasilQcTokenRoute
   '/laporan/$token': typeof LaporanTokenRoute
   '/': typeof AppIndexRoute
   '/access/audit': typeof AppAccessAuditRoute
@@ -714,6 +722,7 @@ export interface FileRoutesById {
   '/_app/desktop': typeof AppDesktopRoute
   '/_app/forbidden': typeof AppForbiddenRoute
   '/dashboard-publik/$token': typeof DashboardPublikTokenRoute
+  '/hasil-qc/$token': typeof HasilQcTokenRoute
   '/laporan/$token': typeof LaporanTokenRoute
   '/_app/': typeof AppIndexRoute
   '/_app/access/audit': typeof AppAccessAuditRoute
@@ -802,6 +811,7 @@ export interface FileRouteTypes {
     | '/desktop'
     | '/forbidden'
     | '/dashboard-publik/$token'
+    | '/hasil-qc/$token'
     | '/laporan/$token'
     | '/access/audit'
     | '/access/push'
@@ -886,6 +896,7 @@ export interface FileRouteTypes {
     | '/desktop'
     | '/forbidden'
     | '/dashboard-publik/$token'
+    | '/hasil-qc/$token'
     | '/laporan/$token'
     | '/'
     | '/access/audit'
@@ -972,6 +983,7 @@ export interface FileRouteTypes {
     | '/_app/desktop'
     | '/_app/forbidden'
     | '/dashboard-publik/$token'
+    | '/hasil-qc/$token'
     | '/laporan/$token'
     | '/_app/'
     | '/_app/access/audit'
@@ -1057,6 +1069,7 @@ export interface RootRouteChildren {
   CountryLockRoute: typeof CountryLockRoute
   LoginRoute: typeof LoginRoute
   DashboardPublikTokenRoute: typeof DashboardPublikTokenRoute
+  HasilQcTokenRoute: typeof HasilQcTokenRoute
   LaporanTokenRoute: typeof LaporanTokenRoute
 }
 
@@ -1109,6 +1122,13 @@ declare module '@tanstack/react-router' {
       path: '/dashboard-publik/$token'
       fullPath: '/dashboard-publik/$token'
       preLoaderRoute: typeof DashboardPublikTokenRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/hasil-qc/$token': {
+      id: '/hasil-qc/$token'
+      path: '/hasil-qc/$token'
+      fullPath: '/hasil-qc/$token'
+      preLoaderRoute: typeof HasilQcTokenRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/laporan/$token': {
@@ -1827,6 +1847,7 @@ const rootRouteChildren: RootRouteChildren = {
   CountryLockRoute: CountryLockRoute,
   LoginRoute: LoginRoute,
   DashboardPublikTokenRoute: DashboardPublikTokenRoute,
+  HasilQcTokenRoute: HasilQcTokenRoute,
   LaporanTokenRoute: LaporanTokenRoute,
 }
 export const routeTree = rootRouteImport

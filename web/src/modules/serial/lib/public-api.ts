@@ -1,5 +1,5 @@
-import type { SerialQcPublicDto } from '@shared/serial-qc-public';
 import type { SerialPublicReportDto } from '@shared/serial-public';
+import type { SerialQcPublicDto } from '@shared/serial-qc-public';
 
 /** Awalan rute publik laporan rusak (sub-aplikasi `/api/public`, di luar `API_ROUTES`). */
 export const PUBLIC_REPORT_BASE = '/api/public/serial-reports';

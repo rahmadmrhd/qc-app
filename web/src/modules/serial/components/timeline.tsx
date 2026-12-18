@@ -374,7 +374,7 @@ export function Timeline({
   caseGroups?: CaseGrouping;
   /** Bawaan true: riwayat lama dilipat dan ada judul "Riwayat saat ini". False: semua entri terbuka tanpa pelipat. */
   foldPrevious?: boolean;
-  /** Membuka hasil Form QC kejadian (qcResultId); tanpa ini tombol \Lihat hasil\ tidak tampil (halaman publik, laporan). */
+  /** Membuka hasil Form QC kejadian (`qcResultId`); tanpa ini tombol "Lihat hasil" tidak tampil (halaman publik, laporan). */
   onOpenQcResult?: (resultId: string) => void;
 }) {
   const [previousOpen, setPreviousOpen] = useState(false);

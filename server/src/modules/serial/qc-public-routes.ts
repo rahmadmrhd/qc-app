@@ -127,6 +127,7 @@ function toPublicDto(view: QcResultView): SerialQcPublicDto {
   const { record } = view;
   const failNote = cleanQcText(record.failNote);
   return {
+    resultId: record.id,
     formName: oneLine(view.formName),
     version: view.version,
     fields: cleanFields(view.fields),

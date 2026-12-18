@@ -2,7 +2,7 @@ import type { SerialEventDto, SerialProofPhotoDto } from '@shared/contract';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import { Timeline } from './timeline';
 
 function event(seq: number, over: Partial<SerialEventDto> = {}): SerialEventDto {
@@ -300,4 +300,23 @@ test('kejadian removed_from_report menampilkan alasan dan data.photoIds dirender
   expect(screen.getByText('Dikeluarkan dari LP/BU1/2611-0001#2: Salah pindai')).toBeInTheDocument();
   expect(screen.getByRole('list', { name: 'Linimasa' })).toBeInTheDocument();
   expect(screen.getByLabelText('Foto lampiran kejadian')).toBeInTheDocument();
+});
+
+test('kejadian dengan qcResultId menampilkan tombol Lihat hasil hanya bila onOpenQcResult diberikan', async () => {
+  const onOpen = vi.fn();
+  const events = [
+    event(2, { type: 'recheck', qcResultId: 'res-2' }),
+    event(1, { type: 'recorded' }),
+  ];
+  const first = renderWithClient(
+    <Timeline events={events} foldPrevious={false} onOpenQcResult={onOpen} />,
+  );
+  const buttons = screen.getAllByRole('button', { name: 'Lihat hasil' });
+  expect(buttons).toHaveLength(1);
+  await userEvent.click(buttons[0] as HTMLElement);
+  expect(onOpen).toHaveBeenCalledWith('res-2');
+  first.unmount();
+
+  renderWithClient(<Timeline events={events} foldPrevious={false} />);
+  expect(screen.queryByRole('button', { name: 'Lihat hasil' })).toBeNull();
 });

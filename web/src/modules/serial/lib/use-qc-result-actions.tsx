@@ -106,7 +106,10 @@ export async function downloadQcPdf(id: string, serialNumber: string): Promise<v
 }
 
 /** Siapa yang boleh apa pada hasil QC satu serial (server tetap menegakkan: `serial: edit` BU kini, `serial: manage` semua BU). */
-export function qcResultAccess(me: MeDto, serial: SerialDto): { canRegenerate: boolean; canRevoke: boolean } {
+export function qcResultAccess(
+  me: MeDto,
+  serial: SerialDto,
+): { canRegenerate: boolean; canRevoke: boolean } {
   const deleted = serial.deleted !== undefined;
   return {
     canRegenerate: !deleted && buIdsWithLevelOf(me, 'serial', 'edit').includes(serial.buId),
@@ -118,26 +121,39 @@ export function qcResultAccess(me: MeDto, serial: SerialDto): { canRegenerate: b
 
 /**
  * Menggabungkan aksi hasil QC ke aksi header Serial menurut aturan bobot (maks. `PRIMARY_ACTIONS_MAX` aksi utama):
- * Cetak menjadi aksi utama HANYA bila masih ada tempat setelah aksi utama Serial; selebihnya (Unduh PDF, Buat ulang,
- * Cabut tautan) di menu "Aksi lainnya", sebelum `trailing` (Hapus/Pulihkan tetap paling bawah).
+ * Cetak (lalu Unduh PDF bila masih ada tempat) menjadi aksi utama HANYA bila masih ada ruang setelah aksi utama Serial
+ * dan `trailing` (seperti Pulihkan); selebihnya (Buat ulang PDF, Cabut tautan) selalu di menu "Aksi lainnya", sebelum
+ * `trailing` (Hapus tetap paling bawah).
  */
 export function mergeQcActions(
   serialItems: readonly ViewAction[],
   qcItems: readonly ViewAction[],
   trailing: readonly ViewAction[] = [],
 ): ViewAction[] {
-  const primaryCount = serialItems.filter((item) => !item.hidden && item.primary).length;
-  const room = primaryCount < PRIMARY_ACTIONS_MAX;
+  const primaryCount = [...serialItems, ...trailing].filter(
+    (item) => !item.hidden && item.primary,
+  ).length;
+  let room = Math.max(0, PRIMARY_ACTIONS_MAX - primaryCount);
   const head = serialItems.filter((item) => item.primary);
   const tail = serialItems.filter((item) => !item.primary);
-  const [print, ...rest] = qcItems;
-  const printEntry = print ? [room && !print.hidden ? { ...print, primary: true } : print] : [];
-  return [...head, ...printEntry, ...tail, ...rest, ...trailing];
+  const promoted: ViewAction[] = [];
+  const menuQc: ViewAction[] = [];
+  for (const item of qcItems) {
+    const promotable = item.id === 'qc-print' || item.id === 'qc-download';
+    if (promotable && !item.hidden && room > 0) {
+      promoted.push({ ...item, primary: true });
+      room--;
+    } else {
+      menuQc.push(item);
+    }
+  }
+  return [...head, ...promoted, ...tail, ...menuQc, ...trailing];
 }
 
 export interface UseQcResultActionsOptions {
   me: MeDto;
-  serial: SerialDto;
+  /** undefined selama serial belum dimuat: semua aksi tersembunyi. */
+  serial: SerialDto | undefined;
   /** Hasil yang dikerjakan; `undefined` = serial tanpa hasil (semua aksi tersembunyi). */
   result: QcActionTarget | undefined;
 }
@@ -156,13 +172,17 @@ export interface QcResultActions {
  * dan Cabut tautan publik. Cetak/Unduh nonaktif dengan alasan terlihat bila PDF belum `ready`; Buat ulang hanya bagi
  * `serial: edit` pada BU serial; Cabut hanya bagi `serial: manage` dan hanya selama tautan masih ada.
  */
-export function useQcResultActions({ me, serial, result }: UseQcResultActionsOptions): QcResultActions {
+export function useQcResultActions({
+  me,
+  serial,
+  result,
+}: UseQcResultActionsOptions): QcResultActions {
   const regenerateMutation = useRegenerateQcPdf();
   const revokeMutation = useRevokeQcLink();
   const [working, setWorking] = useState<'print' | 'download' | null>(null);
   const [confirmRevoke, setConfirmRevoke] = useState(false);
-  const access = qcResultAccess(me, serial);
-  const none = result === undefined;
+  const access = serial ? qcResultAccess(me, serial) : { canRegenerate: false, canRevoke: false };
+  const none = result === undefined || serial === undefined;
   const reason = result ? pdfBlockReason(result.pdfState) : undefined;
 
   async function work(kind: 'print' | 'download', job: () => Promise<void>): Promise<void> {
@@ -180,7 +200,8 @@ export function useQcResultActions({ me, serial, result }: UseQcResultActionsOpt
   function runRegenerate(): void {
     if (!result) return;
     regenerateMutation.mutate(result.id, {
-      onSuccess: () => toast.success('PDF sedang dibuat ulang. Tautan dan QR yang sama tetap berlaku.'),
+      onSuccess: () =>
+        toast.success('PDF sedang dibuat ulang. Tautan dan QR yang sama tetap berlaku.'),
       onError: (failure) => toast.error(describeError(failure)),
     });
   }
@@ -221,7 +242,7 @@ export function useQcResultActions({ me, serial, result }: UseQcResultActionsOpt
       disabled: reason !== undefined,
       ...(reason ? { disabledReason: reason } : {}),
       onSelect: () => {
-        if (result) void work('download', () => downloadQcPdf(result.id, serial.serial));
+        if (result) void work('download', () => downloadQcPdf(result.id, serial?.serial ?? ''));
       },
     },
     {
@@ -236,7 +257,7 @@ export function useQcResultActions({ me, serial, result }: UseQcResultActionsOpt
       id: 'qc-revoke',
       action: 'delete',
       label: 'Cabut tautan publik',
-      hidden: none || !access.canRevoke || result?.publicUrl === undefined,
+      hidden: none || !access.canRevoke || !result?.publicUrl,
       busy: revokeMutation.isPending,
       onSelect: () => setConfirmRevoke(true),
     },

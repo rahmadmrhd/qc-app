@@ -13,6 +13,11 @@ export interface SerialQcPhotoDto {
 }
 
 export interface SerialQcPublicDto {
+  /**
+   * Id hasil (`serial_qc_results.id`): hanya agar pemegang tautan yang sudah login dapat memanggil rute berizin
+   * `serialQcResults.get` lalu pindah ke detail Serial. Id bukan rahasia; izin tetap diperiksa rute itu.
+   */
+  resultId: string;
   formName: string;
   version: number;
   fields: QcFormField[];

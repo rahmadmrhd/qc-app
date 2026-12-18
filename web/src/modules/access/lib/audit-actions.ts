@@ -91,6 +91,8 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   'serial.proof_remove': 'Foto bukti Serial Number dihapus',
   'serial.proof_reupload': 'Foto bukti Serial Number diunggah ulang',
   'serial.proof_retention': 'Foto bukti gagal dibuang otomatis',
+  'serial.qc_pdf_regenerate': 'Membuat ulang PDF hasil QC',
+  'serial.qc_revoke': 'Mencabut tautan publik hasil QC',
   'serialreport.create': 'Laporan rusak dibuat',
   'serialreport.update': 'Laporan rusak diubah',
   'serialreport.note': 'Catatan laporan rusak ditambahkan',
