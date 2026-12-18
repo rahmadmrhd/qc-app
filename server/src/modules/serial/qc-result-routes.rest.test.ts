@@ -246,16 +246,27 @@ describe('serialQcResults.pdf', () => {
     expect((await call(VIEWER, 'serialQcResults.pdf', { id: result.id })).ok).toBe(true);
   });
 
-  test('PDF gagal = CONFLICT; di luar hak = NOT_FOUND', async () => {
-    const result = await saveResult();
+  test('tanpa pdf_file_id (gagal awal) = CONFLICT; berkas lama tetap dapat diunduh walau pending/failed; di luar hak = NOT_FOUND', async () => {
+    const fresh = await saveResult('QC-NOFILE');
+    await env.DB.prepare("UPDATE serial_qc_results SET pdf_state = 'failed' WHERE id = ?")
+      .bind(fresh.id)
+      .run();
+    expect((await call(W, 'serialQcResults.pdf', { id: fresh.id })).error.code).toBe('CONFLICT');
+
+    const result = await saveResult('QC-KEEPFILE');
     await runPendingJobs(env);
     expect((await call(VIEW_B, 'serialQcResults.pdf', { id: result.id })).error.code).toBe(
       'NOT_FOUND',
     );
+    // Selama berkas PDF lama ada, status pending (sedang dibuat ulang) maupun failed tetap mengizinkan unduh.
+    await env.DB.prepare("UPDATE serial_qc_results SET pdf_state = 'pending' WHERE id = ?")
+      .bind(result.id)
+      .run();
+    expect((await call(W, 'serialQcResults.pdf', { id: result.id })).ok).toBe(true);
     await env.DB.prepare("UPDATE serial_qc_results SET pdf_state = 'failed' WHERE id = ?")
       .bind(result.id)
       .run();
-    expect((await call(W, 'serialQcResults.pdf', { id: result.id })).error.code).toBe('CONFLICT');
+    expect((await call(W, 'serialQcResults.pdf', { id: result.id })).ok).toBe(true);
   });
 
   test('berkas PDF yang bukan milik hasil ini ditolak (pdf_file_id menunjuk berkas lain)', async () => {
@@ -326,8 +337,29 @@ describe('serialQcResults.regenerate', () => {
     expect((await resultOf(result.id)).pdf_state).toBe('ready');
   });
 
+  test('regenerate saat sudah pending (berurutan dan serentak) tidak menumpuk job atau audit baru', async () => {
+    const result = await saveResult('QC-DEDUP');
+    await runPendingJobs(env);
+    const jobsBefore = (await pdfJobs()).length;
+    const [a, b] = await Promise.all([
+      call(MGR_A, 'serialQcResults.regenerate', { id: result.id }),
+      call(MGR_A, 'serialQcResults.regenerate', { id: result.id }),
+    ]);
+    expect(a.ok).toBe(true);
+    expect(b.ok).toBe(true);
+    expect(a.data.pdfState).toBe('pending');
+    expect(b.data.pdfState).toBe('pending');
+    // Panggilan berikutnya selagi masih pending juga tidak menambah job.
+    const again = await call(MGR_A, 'serialQcResults.regenerate', { id: result.id });
+    expect(again.ok).toBe(true);
+    expect(again.data.pdfState).toBe('pending');
+    expect((await pdfJobs()).length).toBe(jobsBefore + 1);
+    expect(await auditActions('serial.qc_pdf_regenerate')).toHaveLength(1);
+  });
+
   test('hak: serial: edit/view saja, manage hanya di BU lain, atau di luar BU = ditolak; manage pada BU saat ini lolos', async () => {
     const result = await saveResult();
+    await runPendingJobs(env);
     const jobsBefore = (await pdfJobs()).length;
     expect((await call(W, 'serialQcResults.regenerate', { id: result.id })).error.code).toBe(
       'FORBIDDEN',

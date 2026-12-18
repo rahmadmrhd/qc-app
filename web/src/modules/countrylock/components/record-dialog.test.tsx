@@ -1,6 +1,6 @@
 import type { MeDto } from '@shared/contract';
 import type { DesktopCatalogDto } from '@shared/desktop-catalog';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
@@ -71,6 +71,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  onlineManager.setOnline(true);
   media.restore();
   vi.restoreAllMocks();
   apiMock.mockReset();
@@ -314,4 +315,124 @@ test('offline tanpa katalog tersinkron: Tipe berform tidak tersedia sehingga tid
   await userEvent.click(within(dialog).getByRole('combobox', { name: 'Item' }));
   expect(screen.queryByRole('option', { name: 'Ubiquiti AF-5XHD' })).toBeNull();
   expect(within(dialog).getByLabelText('Scan atau tempel serial (satu per baris)')).toBeDisabled();
+});
+
+test('G3: onlineManager offline tidak menggantung lookupMany sehingga dialog Form QC tetap terbuka', async () => {
+  onlineManager.setOnline(false);
+  apiMock.mockImplementation(() =>
+    Promise.reject(new ApiError('UNAVAILABLE', 'Tidak ada koneksi', '-')),
+  );
+  let latestRows: StagingRow[] = [];
+  function OfflineHost() {
+    const [rows, setRows] = useState<StagingRow[]>([]);
+    latestRows = rows;
+    return (
+      <RecordDialog
+        open
+        onOpenChange={() => undefined}
+        draft={{ rows, replace: setRows }}
+        catalog={OFFLINE_CATALOG}
+      />
+    );
+  }
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <QueryClientProvider client={client}>
+      <OfflineHost />
+    </QueryClientProvider>,
+  );
+
+  const dialog = await screen.findByRole('dialog', { name: 'Catat Serial Number' });
+  await pickLink(screen, 'Item', 'Ubiquiti AF-5XHD');
+  const scan = within(dialog).getByLabelText('Scan atau tempel serial (satu per baris)');
+  await waitFor(() => expect(scan).toBeEnabled());
+  await userEvent.type(scan, 'OFFNET01{Enter}');
+
+  const formDialog = await screen.findByRole('dialog', { name: /Catat Serial Number · OFFNET01/ });
+  expect(within(formDialog).getByText('Form Uji AF v3')).toBeInTheDocument();
+  await userEvent.type(within(formDialog).getByLabelText(/Cek fisik/), 'Baik');
+  await userEvent.click(within(formDialog).getByRole('button', { name: 'Lanjut' }));
+  await userEvent.click(within(formDialog).getByRole('button', { name: 'Lanjut' }));
+  await userEvent.click(within(formDialog).getByRole('button', { name: 'Lanjut' }));
+  await userEvent.click(within(formDialog).getByRole('button', { name: 'Tambahkan ke draft' }));
+
+  await waitFor(() => expect(latestRows).toHaveLength(1));
+  expect(latestRows[0]?.serial).toBe('OFFNET01');
+});
+
+test('K4: offline dengan Tipe wajib foto di katalog menerapkan proofMin (menahan Simpan bila foto kurang dan menahan langkah foto di dialog)', async () => {
+  onlineManager.setOnline(false);
+  apiMock.mockImplementation((id: string) => {
+    if (id === 'serials.lookupMany') return Promise.resolve({ found: [] });
+    return Promise.reject(new ApiError('UNAVAILABLE', 'Tidak ada koneksi', '-'));
+  });
+  const baseItem = OFFLINE_CATALOG.items[0];
+  if (!baseItem) throw new Error('item contoh hilang');
+  const catalogWithProof: DesktopCatalogDto = {
+    ...OFFLINE_CATALOG,
+    items: [
+      {
+        ...baseItem,
+        id: 'i-proof',
+        model: 'AF-Proof',
+        proofRequired: true,
+        proofMin: 2,
+      },
+    ],
+  };
+  const injectedRow = makeRow('CLPROOF1', {
+    clientId: 'cid-cl-proof',
+    itemId: 'i-proof',
+    itemLabel: 'Ubiquiti AF-Proof',
+    source: 'countrylock',
+    qcForm: {
+      formId: 'form-1',
+      versionId: 'ver-1',
+      version: 3,
+      formName: 'Form Uji AF',
+      answers: { k_visual: 'Mulus' },
+      verdict: 'pass',
+      failNote: '',
+    },
+  });
+  function ProofOfflineHost() {
+    const [rows, setRows] = useState<StagingRow[]>([injectedRow]);
+    return (
+      <RecordDialog
+        open
+        onOpenChange={() => undefined}
+        draft={{ rows, replace: setRows }}
+        catalog={catalogWithProof}
+      />
+    );
+  }
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <QueryClientProvider client={client}>
+      <ProofOfflineHost />
+    </QueryClientProvider>,
+  );
+
+  const dialog = await screen.findByRole('dialog', { name: 'Catat Serial Number' });
+  // Katalog offline memperbarui `proofMin` baris menjadi 2 -> kolom Hasil menampilkan butuh 2 foto.
+  expect(await within(dialog).findByText(/Butuh 2 foto/)).toBeInTheDocument();
+  // Menekan Simpan menahan pengiriman karena foto kurang (tidak memanggil saveBatch).
+  await userEvent.click(within(dialog).getByRole('button', { name: /^Simpan 1 serial/ }));
+  expect(
+    await within(dialog).findByText(/1 baris belum lengkap atau tidak bisa dicek ulang/),
+  ).toBeInTheDocument();
+  expect(apiMock).not.toHaveBeenCalledWith('serials.saveBatch', expect.anything());
+
+  // Scan baru pada Tipe wajib foto + berform di mode offline juga menahan langkah Foto bukti.
+  await pickLink(screen, 'Item', 'Ubiquiti AF-Proof');
+  const scan = within(dialog).getByLabelText('Scan atau tempel serial (satu per baris)');
+  await waitFor(() => expect(scan).toBeEnabled());
+  await userEvent.type(scan, 'PROOFSCAN1{Enter}');
+  const formDialog = await screen.findByRole('dialog', {
+    name: /Catat Serial Number · PROOFSCAN1/,
+  });
+  await userEvent.type(within(formDialog).getByLabelText(/Cek fisik/), 'Baik');
+  await userEvent.click(within(formDialog).getByRole('button', { name: 'Lanjut' }));
+  expect(within(formDialog).getByText(/Wajib foto minimal 2/)).toBeInTheDocument();
+  expect(within(formDialog).getByRole('button', { name: 'Lanjut' })).toBeDisabled();
 });

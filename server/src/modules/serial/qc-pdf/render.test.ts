@@ -179,4 +179,78 @@ describe('renderQcPdf', () => {
     expect(plainText).toContain('A - Alfa');
     expect(plainText).not.toContain('->');
   });
+
+  test('regresi DoS wrap: 60x2000 karakter tanpa spasi + angka 8000 digit selesai < 1500 ms dan teks utuh', async () => {
+    const fields: QcFormField[] = [
+      ...Array.from({ length: 60 }, (_, i) => field(`t${i}`, 'textarea', `Teks ${i}`)),
+      field('bigNum', 'number', 'Angka besar'),
+    ];
+    const answers: QcAnswers = {};
+    for (let i = 0; i < 60; i++) {
+      answers[`t${i}`] =
+        `A${String(i).padStart(2, '0')}${'x'.repeat(1994)}Z${String(i).padStart(2, '0')}`;
+    }
+    const bigDigits = `9${'7'.repeat(7998)}8`;
+    answers.bigNum = bigDigits;
+
+    const started = performance.now();
+    const bytes = await renderQcPdf(base({ fields, answers }));
+    const elapsed = performance.now() - started;
+
+    expect(elapsed).toBeLessThan(1500);
+    // Buang baris footer antar halaman sebelum menggabungkan agar angka 8000 digit yang lintas halaman dicek utuh.
+    const bodyLines = (await extractPdfText(bytes))
+      .split('\n')
+      .filter(
+        (line) =>
+          !line.startsWith('QC App · halaman ') && !line.startsWith('https://qc.rhd.my.id/'),
+      );
+    const joined = bodyLines.join('');
+    expect(joined).toContain(answers.t0 as string);
+    expect(joined).toContain(answers.t59 as string);
+    expect(joined).toContain(bigDigits);
+  });
+
+  test('judul panjang dipotong dengan "..." dan "versi N" selalu tampil', async () => {
+    const longName = `Form Inspeksi Panjang ${'ABCDEFGH '.repeat(22)}Ujung`;
+    const bytes = await renderQcPdf(base({ formName: longName, version: 7 }));
+    const text = await extractPdfText(bytes);
+    expect(text).toContain('...');
+    expect(text).toContain('versi 7');
+  });
+
+  test('failNote panjang tidak dipotong diam-diam dan mengalir ke halaman berikutnya', async () => {
+    const lines = Array.from({ length: 70 }, (_, i) => `Baris gagal ke-${i + 1}: port bermasalah`);
+    const bytes = await renderQcPdf(base({ verdict: 'fail', failNote: lines.join('\n') }));
+    expect(await pageCount(bytes)).toBeGreaterThan(1);
+    const text = await extractPdfText(bytes);
+    expect(text).toContain('Baris gagal ke-1: port bermasalah');
+    expect(text).toContain('Baris gagal ke-70: port bermasalah');
+  });
+
+  test('unavailablePhotoCount mencetak catatan "N foto bukti tidak tersedia" di bagian lampiran', async () => {
+    const onlyMissing = await renderQcPdf(base({ photos: [], unavailablePhotoCount: 2 }));
+    expect(await extractPdfText(onlyMissing)).toContain('2 foto bukti tidak tersedia');
+
+    const withPhoto = await renderQcPdf(
+      base({
+        photos: [{ bytes: await tinyJpeg(), mime: 'image/jpeg', label: 'Foto 1' }],
+        unavailablePhotoCount: 1,
+      }),
+    );
+    const withPhotoText = await extractPdfText(withPhoto);
+    expect(withPhotoText).toContain('1 foto bukti tidak tersedia');
+    expect(withPhotoText).toContain('Foto 1');
+  });
+
+  test('answerText memakai Object.hasOwn (tidak mengambil properti prototype seperti toString)', async () => {
+    const bytes = await renderQcPdf(
+      base({
+        fields: [field('toString', 'text', 'Kolom Prototipe')],
+        answers: {},
+      }),
+    );
+    const text = await extractPdfText(bytes);
+    expect(text).not.toContain('function toString');
+  });
 });

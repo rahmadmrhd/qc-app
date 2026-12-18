@@ -200,14 +200,19 @@ export function itemFormLinkAccess(me: MeDto | null | undefined) {
 }
 
 /**
- * Form QC pada field relasi (form Tipe): memilih dan membuka halaman lihat (`/qcform/$formId`) sama-sama butuh
- * `qcform: view` (`qcForms.list`/`qcForms.get`); tanpa Tambah (form dibuat di modul Form QC).
+ * Form QC pada field relasi (form Tipe; keputusan pemilik 2026-12-18):
+ * - `canViewQcForm` (`qcform: view`): field tampil dan tautan Buka ke halaman lihat (`/qcform/$formId`) tersedia.
+ * - `canEditQcForm` (`qcform: edit`): field dapat diubah (memasang, mengganti, atau melepas tautan).
+ * Tanpa `edit`, pemegang `view` melihatnya nonaktif; tanpa `view`, field tersembunyi.
  */
 export function qcFormLinkAccess(me: MeDto | null | undefined) {
+  const canView = can(me, 'qcform', 'view');
+  const canEdit = can(me, 'qcform', 'edit');
   return {
-    canPickQcForm: can(me, 'qcform', 'view'),
+    canViewQcForm: canView,
+    canEditQcForm: canEdit,
     openQcFormHref: openable(
-      can(me, 'qcform', 'view') ? (id: string) => `/qcform/${encodeURIComponent(id)}` : undefined,
+      canView ? (id: string) => `/qcform/${encodeURIComponent(id)}` : undefined,
     ),
   };
 }

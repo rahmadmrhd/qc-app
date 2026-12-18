@@ -15,7 +15,12 @@ import { createTestEnv, type TestEnv } from '@server-test/test-env';
 import type { QcFormField } from '@shared/qc-form';
 import { PDFDocument, PDFName, PDFRawStream } from 'pdf-lib';
 import { encodePngRgba } from '../proof/png';
-import { QC_PDF_ERROR_MAX, QC_PDF_WAIT_MAX_MS, serialQcPdfJobStmt } from './job';
+import {
+  QC_PDF_ERROR_MAX,
+  QC_PDF_WAIT_MAX_MS,
+  serialQcPdfHandler,
+  serialQcPdfJobStmt,
+} from './job';
 
 // Job `serial_qc_pdf`: tunggu foto bukti, gambar PDF, unggah ke `qc-forms`, tandai `ready` (tiga langkah idempoten),
 // lewat runner nyata dan klien Google palsu (`env.BRIDGE`).
@@ -455,16 +460,17 @@ describe('foto bukti', () => {
     expect(drivePdfs()).toHaveLength(0);
   });
 
-  test('foto failed dilewati: PDF tetap dibuat tanpa lampiran foto itu', async () => {
+  test('foto failed dilewati: PDF tetap dibuat dengan catatan "1 foto bukti tidak tersedia"', async () => {
     const result = await saveResult();
     await addPhoto(result, 'failed');
     expect(await runPendingJobs(env)).toBe(1);
     const after = await resultOf(result.id);
     expect(after.pdf_state).toBe('ready');
     expect((await pageCount(after.pdf_file_id)).pages).toBe(1);
+    expect(await pdfTextOf(after.pdf_file_id)).toContain('1 foto bukti tidak tersedia');
   });
 
-  test('foto done + failed: hanya yang selesai dilampirkan', async () => {
+  test('foto done + failed: hanya yang selesai dilampirkan dan yang gagal dicatat', async () => {
     const result = await saveResult();
     await addPhoto(result, 'failed');
     await addPhoto(result, 'done');
@@ -472,6 +478,119 @@ describe('foto bukti', () => {
     const after = await resultOf(result.id);
     expect(after.pdf_state).toBe('ready');
     expect((await pageCount(after.pdf_file_id)).pages).toBe(2);
+    const text = await pdfTextOf(after.pdf_file_id);
+    expect(text).toContain('Foto 1');
+    expect(text).toContain('1 foto bukti tidak tersedia');
+  });
+
+  test('foto done yang berkasnya hilang di Drive dihitung sebagai tidak tersedia', async () => {
+    const result = await saveResult();
+    const photoId = await addPhoto(result, 'done');
+    const [photo] = await rows('SELECT file_id FROM serial_proof_photos WHERE id = ?', photoId);
+    const [file] = await rows('SELECT drive_id FROM files WHERE id = ?', photo.file_id);
+    env.BRIDGE.state.files.delete(file.drive_id);
+    await runPendingJobs(env);
+    const after = await resultOf(result.id);
+    expect(after.pdf_state).toBe('ready');
+    expect(await pdfTextOf(after.pdf_file_id)).toContain('1 foto bukti tidak tersedia');
+  });
+
+  test('kejadian dengan data.bu.toId/toCode memuat nama BU yang sama; BU tak dikenal hanya menampilkan kode', async () => {
+    await env.DB.prepare("UPDATE business_units SET name = 'Divisi Satu' WHERE id = 'bu-a'").run();
+    await env.DB.prepare("UPDATE business_units SET name = 'Divisi Dua' WHERE id = 'bu-b'").run();
+    const known = await saveResult({}, 'QC-BU-1');
+    await env.DB.prepare('UPDATE serial_events SET data_json = ? WHERE id = ?')
+      .bind(JSON.stringify({ bu: { toId: 'bu-b', toCode: 'B' } }), known.event_id)
+      .run();
+    await runPendingJobs(env);
+    const knownText = await pdfTextOf((await resultOf(known.id)).pdf_file_id);
+    expect(knownText).toContain('B - Divisi Dua');
+    expect(knownText).not.toContain('Divisi Satu');
+
+    const unknown = await saveResult({}, 'QC-BU-2');
+    await env.DB.prepare('UPDATE serial_events SET data_json = ? WHERE id = ?')
+      .bind(JSON.stringify({ bu: { toId: 'bu-hilang', toCode: 'Z' } }), unknown.event_id)
+      .run();
+    await runPendingJobs(env);
+    const unknownText = await pdfTextOf((await resultOf(unknown.id)).pdf_file_id);
+    expect(unknownText).toContain('\nZ\n');
+    expect(unknownText).not.toContain('Divisi Satu');
+  });
+});
+
+describe('idempotensi langkah penutup dan ketahanan onFail (D)', () => {
+  test('finishStep idempoten: mengulang langkah penutup dengan driveId sama tidak menggandakan baris files atau membuang berkas terpasang', async () => {
+    const result = await saveResult({}, 'QC-IDEM');
+    await runPendingJobs(env);
+    const first = await resultOf(result.id);
+    const [file] = await rows(
+      'SELECT id, drive_id, size FROM files WHERE id = ?',
+      first.pdf_file_id,
+    );
+    const job = await jobOf(result.id);
+    // Simulasi langkah 2 dijalankan ulang setelah batch komit (sebelum status job sempat ditulis).
+    const outcome = await serialQcPdfHandler.run({
+      env,
+      job: { ...job, step: 2, input: JSON.stringify({ resultId: result.id }) },
+      state: { driveId: file.drive_id, size: Number(file.size) },
+      save: async () => undefined,
+    });
+    expect(outcome.done).toEqual({ result: file.id });
+    const allFiles = await rows(
+      "SELECT id, status FROM files WHERE owner_type = 'serialqc' AND owner_id = ?",
+      result.id,
+    );
+    expect(allFiles).toEqual([{ id: file.id, status: 'active' }]);
+    expect(drivePdfs()).toHaveLength(1);
+  });
+
+  test('finishStep memeriksa serial hidup: serial terhapus saat langkah penutup dilewati dan berkas belum terpasang dibuang', async () => {
+    const result = await saveResult({}, 'QC-DEL-STEP2');
+    const job = await jobOf(result.id);
+    // Jalankan langkah 0 dan 1 dulu sehingga berkas Drive sudah terunggah tetapi belum masuk `files`.
+    await runJobStep(env, job.id, 1);
+    await runJobStep(env, job.id, 1);
+    expect(drivePdfs()).toHaveLength(1);
+    await env.DB.prepare('UPDATE serials SET deleted_at = ? WHERE id = ?')
+      .bind(NOW, result.serial_id)
+      .run();
+    await runJobStep(env, job.id, 1);
+    expect((await findJob(env, job.id))?.result).toBe('dilewati');
+    expect((await resultOf(result.id)).pdf_file_id).toBe('');
+    expect(drivePdfs()).toHaveLength(0);
+  });
+
+  test('kegagalan pembersihan PDF lama bersifat best-effort dan menyamarkan rahasia pada log', async () => {
+    const result = await saveResult({}, 'QC-BESTEFFORT');
+    await runPendingJobs(env);
+    const logged: string[] = [];
+    console.error = (...args: unknown[]) => logged.push(args.map(String).join(' '));
+    env.clock.advance(1000);
+    await env.DB.batch([serialQcPdfJobStmt(env, result.id)]);
+    env.BRIDGE.failNext('deleteFile', new Error(`gagal hapus ${env.SESSION_SECRET}`));
+    await runPendingJobs(env);
+    const after = await resultOf(result.id);
+    expect(after.pdf_state).toBe('ready');
+    expect(logged.join('\n')).not.toContain(env.SESSION_SECRET);
+  });
+
+  test('onFail hanya menandai failed bila pdf_state pending dan tidak membuang driveId yang sudah terpasang di files aktif', async () => {
+    const result = await saveResult({}, 'QC-ONFAIL');
+    await runPendingJobs(env);
+    const ready = await resultOf(result.id);
+    const [file] = await rows('SELECT drive_id FROM files WHERE id = ?', ready.pdf_file_id);
+    const job = await jobOf(result.id);
+    await serialQcPdfHandler.onFail?.({
+      env,
+      job: { ...job, input: JSON.stringify({ resultId: result.id }) },
+      state: { driveId: file.drive_id, lastError: 'Terlambat gagal' },
+      save: async () => undefined,
+    });
+    const after = await resultOf(result.id);
+    expect(after.pdf_state).toBe('ready');
+    expect(after.pdf_error).toBe('');
+    expect(after.pdf_file_id).toBe(ready.pdf_file_id);
+    expect(drivePdfs()).toHaveLength(1);
   });
 });
 

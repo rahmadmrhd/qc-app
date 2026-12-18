@@ -141,4 +141,27 @@ describe('catalog-options (adaptor katalog offline -> opsi RecordPage)', () => {
     expect(offlineSerialQueryResult(CATALOG, ['serial', 'lookupMany', ['SN1']])).toBeUndefined();
     expect(offlineSerialQueryResult(CATALOG, ['other', 'x'])).toBeUndefined();
   });
+
+  test('K4: catalogItemOptions dan catalogItemsById meneruskan proofRequired dan proofMin dari katalog (fallback false/1 untuk katalog lama)', () => {
+    const [firstItem, secondItem] = CATALOG.items;
+    if (!firstItem || !secondItem) throw new Error('item contoh hilang');
+    const withProof: DesktopCatalogDto = {
+      ...CATALOG,
+      items: [
+        {
+          ...firstItem,
+          proofRequired: true,
+          proofMin: 3,
+        },
+        secondItem,
+      ],
+    };
+    const page = catalogItemOptions(withProof);
+    expect(page.items[0]).toMatchObject({ id: 'i-form', proofRequired: true, proofMin: 3 });
+    expect(page.items[1]).toMatchObject({ id: 'i-plain', proofRequired: false, proofMin: 1 });
+    expect(catalogItemsById(withProof, ['i-form']).items[0]).toMatchObject({
+      proofRequired: true,
+      proofMin: 3,
+    });
+  });
 });

@@ -20,6 +20,7 @@ import {
   PublicQcError,
   publicQcFileUrl,
 } from '../lib/public-api';
+import { printPdfBlob } from '../lib/use-qc-result-actions';
 import { QcAnswerTable, QcVerdictBadge } from './qc-result-section';
 
 export interface PublicQcPageProps {
@@ -117,8 +118,8 @@ export function PublicQcPage({ token, onOpenSerial }: PublicQcPageProps) {
   const signedIn = isAuthenticated();
   // Menyimpan `resultId` yang pemeriksaan izinnya gagal/ditolak agar pergantian `token` langsung memeriksa ulang tanpa kilasan isi.
   const [stayedForId, setStayedForId] = useState<string | null>(null);
-  const [downloading, setDownloading] = useState(false);
-  const [downloadError, setDownloadError] = useState<string | null>(null);
+  const [pdfBusy, setPdfBusy] = useState<'print' | 'download' | null>(null);
+  const [pdfError, setPdfError] = useState<string | null>(null);
 
   const result = useQuery({
     queryKey: ['serial', 'public-qc', token],
@@ -185,21 +186,39 @@ export function PublicQcPage({ token, onOpenSerial }: PublicQcPageProps) {
     );
   }
 
+  async function handlePrintPdf(): Promise<void> {
+    if (pdfBusy !== null || !data) return;
+    setPdfBusy('print');
+    setPdfError(null);
+    try {
+      const file = await fetchPublicQcPdf(token, data.serials[0] ?? '');
+      printPdfBlob(new Blob([file.bytes as BlobPart], { type: 'application/pdf' }));
+    } catch (error) {
+      setPdfError(
+        error instanceof PublicQcError && error.isInvalidLink
+          ? 'PDF tidak tersedia atau tautan sudah tidak berlaku.'
+          : 'PDF belum bisa dicetak. Coba lagi sebentar lagi.',
+      );
+    } finally {
+      setPdfBusy(null);
+    }
+  }
+
   async function handleDownloadPdf(): Promise<void> {
-    if (downloading || !data) return;
-    setDownloading(true);
-    setDownloadError(null);
+    if (pdfBusy !== null || !data) return;
+    setPdfBusy('download');
+    setPdfError(null);
     try {
       const file = await fetchPublicQcPdf(token, data.serials[0] ?? '');
       saveFileDownload(file);
     } catch (error) {
-      setDownloadError(
+      setPdfError(
         error instanceof PublicQcError && error.isInvalidLink
           ? 'PDF tidak tersedia atau tautan sudah tidak berlaku.'
           : 'PDF belum bisa diunduh. Coba lagi sebentar lagi.',
       );
     } finally {
-      setDownloading(false);
+      setPdfBusy(null);
     }
   }
 
@@ -217,22 +236,50 @@ export function PublicQcPage({ token, onOpenSerial }: PublicQcPageProps) {
             <QcVerdictBadge verdict={data.verdict} />
           </div>
           {data.pdfAvailable ? (
-            <ActionButton
-              action="download"
-              label="Unduh PDF"
-              size="sm"
-              busy={downloading}
-              busyLabel="Mengunduh…"
-              onClick={handleDownloadPdf}
-            />
+            <div className="flex flex-wrap items-center gap-2">
+              <ActionButton
+                action="print"
+                label="Cetak"
+                size="sm"
+                busy={pdfBusy === 'print'}
+                busyLabel="Menyiapkan…"
+                disabled={pdfBusy !== null}
+                onClick={handlePrintPdf}
+              />
+              <ActionButton
+                action="download"
+                label="Unduh PDF"
+                size="sm"
+                busy={pdfBusy === 'download'}
+                busyLabel="Mengunduh…"
+                disabled={pdfBusy !== null}
+                onClick={handleDownloadPdf}
+              />
+            </div>
           ) : null}
         </div>
         <p className="text-sm text-muted-foreground">
           {data.itemLabel} · diperiksa {formatDay(data.testDate)} oleh {data.actorName}
         </p>
-        {downloadError ? (
+        {data.buLabel || data.locationLabel ? (
+          <dl className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
+            {data.buLabel ? (
+              <div className="flex items-center gap-1">
+                <dt className="font-medium text-foreground">BU:</dt>
+                <dd>{data.buLabel}</dd>
+              </div>
+            ) : null}
+            {data.locationLabel ? (
+              <div className="flex items-center gap-1">
+                <dt className="font-medium text-foreground">Lokasi:</dt>
+                <dd>{data.locationLabel}</dd>
+              </div>
+            ) : null}
+          </dl>
+        ) : null}
+        {pdfError ? (
           <p role="alert" className="text-sm text-destructive-text">
-            {downloadError}
+            {pdfError}
           </p>
         ) : null}
       </header>

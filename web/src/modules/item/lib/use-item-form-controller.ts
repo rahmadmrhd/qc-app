@@ -87,8 +87,8 @@ export function useItemFormController({
     try {
       const saved = await saveItem.mutateAsync(
         item
-          ? toSaveItemInput(values, item.id, item.updatedAt, { qcForm: qcLinks.canPickQcForm })
-          : toSaveItemInput(values, undefined, undefined, { qcForm: qcLinks.canPickQcForm }),
+          ? toSaveItemInput(values, item.id, item.updatedAt, { qcForm: qcLinks.canEditQcForm })
+          : toSaveItemInput(values, undefined, undefined, { qcForm: qcLinks.canEditQcForm }),
       );
       toast.success('Item disimpan');
       await onSaved(saved);
@@ -113,7 +113,8 @@ export function useItemFormController({
       : undefined,
     openBrandHref: links.openBrandHref,
     openBusinessUnitHref: links.openBusinessUnitHref,
-    canPickQcForm: qcLinks.canPickQcForm,
+    canViewQcForm: qcLinks.canViewQcForm,
+    canEditQcForm: qcLinks.canEditQcForm,
     openQcFormHref: qcLinks.openQcFormHref,
     ...(item?.qcFormId
       ? {

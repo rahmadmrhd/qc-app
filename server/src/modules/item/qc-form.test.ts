@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, test } from 'bun:test';
-import { seedBusinessUnit } from '@server-test/access-fixtures';
+import { seedBusinessUnit, seedRole, seedUser } from '@server-test/access-fixtures';
 import { brandIdOf, DEFAULT_TEST_BU_ID, seedBrand } from '@server-test/item-fixtures';
 import { jsonOf, restClient } from '@server-test/rest-client';
 import { createTestEnv, type TestEnv } from '@server-test/test-env';
@@ -138,5 +138,112 @@ describe('Form QC pada Tipe', () => {
     const result = await create({ qcFormId: 5 });
     expect(result.response.status).toBe(422);
     expect(result.json).toMatchObject({ fields: { qcFormId: expect.any(String) } });
+  });
+
+  test('izin qcform: edit wajib saat memasang, mengganti, atau melepas qcFormId; nilai tetap tidak butuh qcform: edit', async () => {
+    await seedForm('f1', 'Form Satu');
+    await seedForm('f2', 'Form Dua');
+    await seedRole(env, {
+      id: 'r-item-only',
+      name: 'Item edit saja',
+      permissions: { item: 'edit', qcform: 'view' },
+    });
+    await seedRole(env, {
+      id: 'r-both',
+      name: 'Item + Form edit',
+      permissions: { item: 'edit', qcform: 'edit' },
+    });
+    await seedUser(env, {
+      id: 'u-item-only',
+      email: 'itemonly@gmail.com',
+      assignments: [{ locationId: null, roleIds: ['r-item-only'] }],
+      buAssignments: [{ buId: DEFAULT_TEST_BU_ID, roleIds: ['r-item-only'] }],
+    });
+    await seedUser(env, {
+      id: 'u-both',
+      email: 'itemform@gmail.com',
+      assignments: [{ locationId: null, roleIds: ['r-both'] }],
+      buAssignments: [{ buId: DEFAULT_TEST_BU_ID, roleIds: ['r-both'] }],
+    });
+
+    const postAs = async (email: string, body: Record<string, unknown>) => {
+      const response = await rest.post('/items', { email, body: { ...base, ...body } });
+      return { response, json: await jsonOf(response) };
+    };
+    const putAs = async (
+      email: string,
+      created: Record<string, unknown>,
+      body: Record<string, unknown>,
+    ) => {
+      env.clock.advance(1000);
+      const response = await rest.put(`/items/${created.id as string}`, {
+        email,
+        headers: { 'if-match': `"${created.updatedAt as string}"` },
+        body: { ...base, ...body },
+      });
+      return { response, json: await jsonOf(response) };
+    };
+
+    // Tanpa qcform: edit: buat item tanpa qcFormId boleh, tetapi memasang qcFormId ditolak FORBIDDEN.
+    const deniedCreate = await postAs('itemonly@gmail.com', { model: 'Deny-1', qcFormId: 'f1' });
+    expect(deniedCreate.response.status).toBe(403);
+    expect(deniedCreate.json).toMatchObject({ code: 'FORBIDDEN' });
+
+    const plainCreated = await postAs('itemonly@gmail.com', { model: 'Plain-1', qcFormId: '' });
+    expect(plainCreated.response.status).toBe(201);
+
+    // Pemegang item: edit + qcform: edit dapat memasang form.
+    const linked = await putAs('itemform@gmail.com', plainCreated.json, {
+      model: 'Plain-1',
+      qcFormId: 'f1',
+    });
+    expect(linked.response.status).toBe(200);
+    expect(linked.json.qcFormId).toBe('f1');
+
+    // Tanpa qcform: edit: menyimpan tanpa mengubah qcFormId (tak dikirim atau sama) TETAP diterima.
+    const keepOmitted = await putAs('itemonly@gmail.com', linked.json, {
+      model: 'Plain-1',
+      detail: 'ubah detail',
+    });
+    expect(keepOmitted.response.status).toBe(200);
+    expect(keepOmitted.json.qcFormId).toBe('f1');
+
+    const keepSame = await putAs('itemonly@gmail.com', keepOmitted.json, {
+      model: 'Plain-1',
+      qcFormId: 'f1',
+      detail: 'ubah lagi',
+    });
+    expect(keepSame.response.status).toBe(200);
+    expect(keepSame.json.qcFormId).toBe('f1');
+
+    // Tanpa qcform: edit: mengganti ke form lain atau melepas tautan ditolak FORBIDDEN.
+    const deniedSwap = await putAs('itemonly@gmail.com', keepSame.json, {
+      model: 'Plain-1',
+      qcFormId: 'f2',
+    });
+    expect(deniedSwap.response.status).toBe(403);
+    expect(deniedSwap.json).toMatchObject({ code: 'FORBIDDEN' });
+
+    const deniedRelease = await putAs('itemonly@gmail.com', keepSame.json, {
+      model: 'Plain-1',
+      qcFormId: null,
+    });
+    expect(deniedRelease.response.status).toBe(403);
+    expect(deniedRelease.json).toMatchObject({ code: 'FORBIDDEN' });
+
+    // Pemegang qcform: edit boleh mengganti dan melepas.
+    const swapped = await putAs('itemform@gmail.com', keepSame.json, {
+      model: 'Plain-1',
+      qcFormId: 'f2',
+    });
+    expect(swapped.response.status).toBe(200);
+    expect(swapped.json.qcFormId).toBe('f2');
+
+    const released = await putAs('itemform@gmail.com', swapped.json, {
+      model: 'Plain-1',
+      qcFormId: null,
+    });
+    expect(released.response.status).toBe(200);
+    expect(released.json.qcFormId).toBeUndefined();
   });
 });

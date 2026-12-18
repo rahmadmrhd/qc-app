@@ -16,6 +16,7 @@ export interface QcFormsTableProps {
   /** Form yang sedang diproses (aksi barisnya dinonaktifkan). */
   busyId?: string | null;
   selection?: RowSelection | undefined;
+  rowSelectable?: (form: QcFormSummaryDto) => boolean;
   onEdit: (form: QcFormSummaryDto) => void;
   onDelete: (form: QcFormSummaryDto) => void;
   onRestore: (form: QcFormSummaryDto) => void;
@@ -42,6 +43,7 @@ export function QcFormsTable({
   deletedView = false,
   busyId = null,
   selection,
+  rowSelectable,
   onEdit,
   onDelete,
   onRestore,
@@ -139,6 +141,7 @@ export function QcFormsTable({
       rowTo={(form) => ({ to: '/qcform/$formId', params: { formId: form.id } })}
       selectLabel={(form) => form.name}
       selection={selection}
+      rowSelectable={rowSelectable}
       actions={actions}
       empty="Belum ada Form QC."
       {...rest}

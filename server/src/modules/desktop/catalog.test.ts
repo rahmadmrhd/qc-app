@@ -91,6 +91,9 @@ describe('katalog desktop: isi', () => {
     // Firmware dibawa apa adanya (validasi kode ada di jalur simpan item, bukan di penyusun katalog).
     await env.DB.prepare("UPDATE items SET firmware = 'af5xhd' WHERE id = 'i1'").run();
     await env.DB.prepare("UPDATE items SET parallel_inject = 1 WHERE id = 'i1'").run();
+    await env.DB.prepare(
+      "UPDATE items SET proof_required = 1, proof_min = 3 WHERE id = 'i1'",
+    ).run();
     await env.DB.prepare("UPDATE items SET serial_count = 2 WHERE id = 'i2'").run();
 
     await seedGuideImage(env, { id: 'g1', name: 'Depan' });
@@ -146,6 +149,11 @@ describe('katalog desktop: isi', () => {
     // Jumlah nomor per unit: item bernomor satu = 1 (bawaan), tipe berpasangan = 2.
     expect(i1?.serialCount).toBe(1);
     expect(catalog.items[1]?.serialCount).toBe(2);
+    // Wajib foto bukti ikut di katalog offline.
+    expect(i1?.proofRequired).toBe(true);
+    expect(i1?.proofMin).toBe(3);
+    expect(catalog.items[1]?.proofRequired).toBe(false);
+    expect(catalog.items[1]?.proofMin).toBe(1);
     expect(catalog.items[1]?.brandId).toBe(brandIdOf('Acme'));
     expect(i1?.businessUnits.map((unit) => unit.code)).toEqual(['DEF']);
     // Aturan jenis -> stiker: bu = hanya BU item; none = semua aktif; nonaktif tak berlaku. Urut nama stiker.

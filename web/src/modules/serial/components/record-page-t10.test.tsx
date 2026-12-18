@@ -422,3 +422,102 @@ test('StagingCards menampilkan badge "Form berubah, isi ulang" dan "Form belum d
   expect(screen.getByText('Form berubah, isi ulang')).toBeInTheDocument();
   expect(screen.getByText('Form belum diisi')).toBeInTheDocument();
 });
+
+test('O5: cek ulang item nonaktif/di luar BU tetap bisa mengisi form dari definisi lookupMany', async () => {
+  const hiddenForm: SerialItemQcFormDto = {
+    formId: 'f-hidden',
+    name: 'Form Item Tersembunyi',
+    versionId: 'vh-4',
+    version: 4,
+    fields: [
+      {
+        key: 'cek',
+        type: 'text',
+        label: 'Pemeriksaan khusus',
+        help: '',
+        required: true,
+        unit: '',
+        options: [],
+      },
+    ],
+  };
+  // Item `i-hidden` tidak ada di `serials.itemOptions`, hanya di `serials.lookupMany` beserta `qcForm`.
+  found = [
+    {
+      serial: 'HID001',
+      id: 'sn-hid',
+      itemId: 'i-hidden',
+      itemLabel: 'Item Nonaktif Lama',
+      buId: 'b1',
+      buCode: 'BU1',
+      buName: 'Business Unit 1',
+      status: 'good',
+      hasOpenCase: false,
+      proofRequired: false,
+      proofMin: 0,
+      recheckBuIds: ['b1'],
+      qcForm: hiddenForm,
+      qcResult: {
+        versionId: 'vh-3',
+        version: 3,
+        answers: { cek: 'nilai lama' },
+        fields: hiddenForm.fields,
+        verdict: 'pass',
+      },
+    },
+  ];
+
+  renderPage();
+  await pickLink(screen, 'Item', 'Cisco Polos');
+  await expectLinkValue(screen, 'Lokasi', 'Jakarta (JKT)');
+  await userEvent.click(screen.getByLabelText('Scan atau tempel serial (satu per baris)'));
+  await userEvent.paste('HID001');
+  await userEvent.keyboard('{Enter}');
+
+  expect(await screen.findByText('Cek ulang')).toBeInTheDocument();
+  expect(await screen.findByText('Form belum diisi')).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: /^Simpan 1 serial/ })).toBeDisabled();
+
+  // Membuka baris memakai definisi cadangan dari lookupMany beserta nilai awal cek terakhir.
+  await userEvent.click(screen.getByRole('button', { name: 'Detail HID001' }));
+  const dialog = await screen.findByRole('dialog');
+  expect(dialog).toHaveTextContent('Form Item Tersembunyi v4');
+  expect(within(dialog).getByLabelText(/Pemeriksaan khusus/)).toHaveValue('nilai lama');
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Lanjut' }));
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Lolos' }));
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Simpan isian' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+
+  await waitFor(() =>
+    expect(screen.getByRole('button', { name: /^Simpan 1 serial/ })).toBeEnabled(),
+  );
+  await clickSave(/^Simpan 1 serial/);
+  await waitFor(() => expect(saved).toHaveLength(1));
+  expect(saved[0]?.rows[0]).toMatchObject({
+    serial: 'HID001',
+    itemId: 'i-hidden',
+    qcForm: { versionId: 'vh-4', answers: { cek: 'nilai lama' }, verdict: 'pass', failNote: '' },
+  });
+});
+
+test('O5: definisi form dari serials.itemOptions tetap menang atas cadangan dari lookupMany', async () => {
+  const olderLookupForm: SerialItemQcFormDto = {
+    ...FORM_V2,
+    versionId: 'v1-lookup',
+    version: 1,
+  };
+  found = [{ ...existingBerform(), qcForm: olderLookupForm }];
+  renderPage();
+  await pickLink(screen, 'Item', 'Cisco Polos');
+  await expectLinkValue(screen, 'Lokasi', 'Jakarta (JKT)');
+  await userEvent.click(screen.getByLabelText('Scan atau tempel serial (satu per baris)'));
+  await userEvent.paste('OLD001');
+  await userEvent.keyboard('{Enter}');
+
+  expect(await screen.findByText('Cek ulang')).toBeInTheDocument();
+  expect(await screen.findByText('Form belum diisi')).toBeInTheDocument();
+  await userEvent.click(screen.getByRole('button', { name: 'Detail OLD001' }));
+  const dialog = await screen.findByRole('dialog');
+  // Item i7 ada di `serials.itemOptions` dengan v2 -> tetap memakai v2, bukan v1-lookup.
+  expect(dialog).toHaveTextContent('QC Router v2');
+});

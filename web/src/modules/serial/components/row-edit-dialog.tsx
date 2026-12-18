@@ -148,17 +148,26 @@ export function RowEditDialog({
 
   // Definisi Form QC Tipe baris ini: dari pilihan Tipe di dialog, dari cache halaman, atau dari server.
   const sameItem = item.itemId === row.itemId;
+  const definitionQueryEnabled =
+    sameItem && item.itemId !== '' && item.qcForm === undefined && qcDefinition === undefined;
   const definitionQuery = useQuery({
     ...serialItemsByIdQueryOptions([item.itemId]),
-    enabled:
-      sameItem && item.itemId !== '' && item.qcForm === undefined && qcDefinition === undefined,
+    enabled: definitionQueryEnabled,
   });
+  const queriedItem = definitionQuery.data?.items.find((entry) => entry.id === item.itemId);
+  // Urutan definisi: pilihan item di dialog > cache halaman > serials.itemOptions > cadangan lookupMany (cek ulang item nonaktif/di luar BU).
   const definition =
     item.qcForm ??
-    (sameItem
-      ? (qcDefinition ??
-        definitionQuery.data?.items.find((entry) => entry.id === item.itemId)?.qcForm)
-      : undefined);
+    (sameItem ? (qcDefinition ?? queriedItem?.qcForm ?? existing?.qcForm) : undefined);
+  // Server sudah mengonfirmasi item yang sama ini tidak lagi memakai Form QC aktif.
+  const confirmedNoForm =
+    sameItem && definition === undefined && definitionQuery.isSuccess && queriedItem !== undefined;
+  const rowHasForm =
+    sameItem &&
+    (row.qcForm !== undefined || row.qcFormRequired === true || row.needsFormRefill === true);
+  // Baris berform/wajib form tetapi definisi belum tersedia (pending, gagal, atau item tak kembali dari server):
+  // tahan tombol Terapkan supaya isian/kewajiban form lama tidak terbuang.
+  const formDefinitionMissing = rowHasForm && definition === undefined && !confirmedNoForm;
   const [photos, setPhotos] = useState<ProofPhotoRef[]>(row.proofPhotos);
   const photosRef = useRef(photos);
   photosRef.current = photos;
@@ -311,6 +320,7 @@ export function RowEditDialog({
     normalizedSerial !== '' &&
     blocked === null &&
     !uploadsHeld &&
+    !formDefinitionMissing &&
     // Tipe berform: hasil form wajib ada dan sudah dikonfirmasi bila versinya berubah.
     (definition === undefined || (qcForm !== null && !needsFormRefill));
   const room = Math.max(0, SERIAL_PROOF_LIMITS.perEntryMax - photos.length - running);
@@ -365,6 +375,17 @@ export function RowEditDialog({
     // Tak ada unggahan tersisa (berjalan atau gagal menahan Terapkan); pemilik dialog dilepaskan.
     proofRef.current.uploads.cancelOwner(ownerId);
     void discardProofPhotos([...removedRef.current]);
+    // Pada item yang sama, definisi yang tak tersedia atau form yang baru dinonaktifkan tidak boleh membuang qcForm
+    // lama (kecuali baris impor .qcsn `needsFormRefill` yang servernya mengonfirmasi Tipe tak lagi berform).
+    const keepExistingForm =
+      sameItem && definition === undefined && !(confirmedNoForm && needsFormRefill);
+    const nextQcForm = definition !== undefined ? qcForm : keepExistingForm ? qcForm : null;
+    const nextQcFormRequired =
+      definition !== undefined
+        ? true
+        : sameItem && !confirmedNoForm
+          ? row.qcFormRequired === true
+          : false;
     onApply({
       serial: serialLocked ? row.serial : normalizedSerial,
       ...(pair ? { serial2: normalizedSerial2 } : {}),
@@ -376,8 +397,8 @@ export function RowEditDialog({
       note: note === row.note ? row.note : note.trim(),
       stickers,
       proofPhotos: photos,
-      ...(definition !== undefined && qcForm !== null ? { qcForm } : {}),
-      qcFormRequired: definition !== undefined,
+      ...(nextQcForm !== null ? { qcForm: nextQcForm } : {}),
+      qcFormRequired: nextQcFormRequired,
     });
   }
 
@@ -572,7 +593,34 @@ export function RowEditDialog({
                   <p className="text-xs text-warning-text">Form belum diisi.</p>
                 )}
               </section>
-            ) : needsFormRefill ? (
+            ) : formDefinitionMissing ? (
+              definitionQueryEnabled && definitionQuery.isPending ? (
+                <p role="status" className="text-xs text-muted-foreground">
+                  Memuat definisi Form QC…
+                </p>
+              ) : (
+                <Alert color="warning">
+                  <AlertDescription className="flex flex-wrap items-center justify-between gap-2">
+                    <span>
+                      {definitionQuery.isError
+                        ? 'Definisi Form QC gagal dimuat. Coba lagi sebelum menerapkan perubahan.'
+                        : 'Definisi Form QC untuk Tipe ini belum tersedia.'}
+                    </span>
+                    {definitionQuery.isError ? (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        color="primary"
+                        size="sm"
+                        onClick={() => void definitionQuery.refetch()}
+                      >
+                        Coba lagi
+                      </Button>
+                    ) : null}
+                  </AlertDescription>
+                </Alert>
+              )
+            ) : needsFormRefill && confirmedNoForm ? (
               <Alert color="warning">
                 <AlertDescription>
                   Tipe ini tidak lagi memakai Form QC. Klik Terapkan untuk melanjutkan tanpa form.

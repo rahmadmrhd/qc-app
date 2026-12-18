@@ -3,8 +3,8 @@ import type { Db, DbStatement } from '@server/core/db';
 import { deletedWhere, liveWhere } from '@server/core/soft-delete';
 import { parseQcFieldsJson, type QcFormRecord } from './model';
 
-// Akses basis data modul Form QC. Semua tulis penautan Tipe (`items.qc_form_id`) lewat sini; kolom itu TIDAK
-// menyentuh `items.updated_at` (seperti `items.postel_id`: penulisnya modul pemilik tautan, bukan `items.save`).
+// Akses basis data modul Form QC. Karena `items.save` juga dapat menulis `items.qc_form_id`, setiap perubahan tautan
+// Tipe lewat modul ini ikut menaikkan `items.updated_at` (dan `updated_by`) agar tab Item yang usang ditolak 412.
 
 const IN_CHUNK = 500;
 
@@ -174,7 +174,7 @@ export async function loadFormCounts(
     }
     const results = await db
       .prepare(
-        `SELECT r.form_id, COUNT(*) AS n FROM serial_qc_results r WHERE ${liveWhere('r')} AND r.form_id IN (${marks}) GROUP BY r.form_id`,
+        `SELECT r.form_id, COUNT(*) AS n FROM serial_qc_results r JOIN serials s ON s.id = r.serial_id AND ${liveWhere('s')} WHERE ${liveWhere('r')} AND r.form_id IN (${marks}) GROUP BY r.form_id`,
       )
       .bind(...chunk)
       .all<{ form_id: string; n: number | string }>();
@@ -247,19 +247,21 @@ export interface LinkedItem {
   id: string;
   brand: string;
   model: string;
+  updatedAt: string;
 }
 
 interface LinkedItemRow {
   id: string;
   brand_name: string | null;
   model: string;
+  updated_at: string;
 }
 
 /** Tipe HIDUP yang tertaut ke `formId`, terurut kunci item. */
 export async function listLinkedItems(db: Db, formId: string): Promise<LinkedItem[]> {
   const rows = await db
     .prepare(
-      `SELECT i.id, b.name AS brand_name, i.model FROM items i LEFT JOIN brands b ON b.id = i.brand_id WHERE ${liveWhere('i')} AND i.qc_form_id = ? ORDER BY i.\`key\``,
+      `SELECT i.id, b.name AS brand_name, i.model, i.updated_at FROM items i LEFT JOIN brands b ON b.id = i.brand_id WHERE ${liveWhere('i')} AND i.qc_form_id = ? ORDER BY i.\`key\``,
     )
     .bind(formId)
     .all<LinkedItemRow>();
@@ -267,6 +269,7 @@ export async function listLinkedItems(db: Db, formId: string): Promise<LinkedIte
     id: row.id.trim(),
     brand: row.brand_name ?? '',
     model: row.model.trim(),
+    updatedAt: row.updated_at,
   }));
 }
 
@@ -274,6 +277,7 @@ export interface ItemState {
   id: string;
   /** Form yang kini menaut item; `''` = belum berform. */
   qcFormId: string;
+  updatedAt: string;
 }
 
 /** Item HIDUP menurut id (hanya yang ada dan hidup muncul di peta). */
@@ -287,19 +291,41 @@ export async function findLiveItemStates(
     const chunk = unique.slice(from, from + IN_CHUNK);
     const rows = await db
       .prepare(
-        `SELECT i.id, i.qc_form_id FROM items i WHERE ${liveWhere('i')} AND i.id IN (${chunk.map(() => '?').join(',')})`,
+        `SELECT i.id, i.qc_form_id, i.updated_at FROM items i WHERE ${liveWhere('i')} AND i.id IN (${chunk.map(() => '?').join(',')})`,
       )
       .bind(...chunk)
-      .all<{ id: string; qc_form_id: string | null }>();
+      .all<{ id: string; qc_form_id: string | null; updated_at: string }>();
     for (const row of rows.results) {
-      result.set(row.id.trim(), { id: row.id.trim(), qcFormId: (row.qc_form_id ?? '').trim() });
+      result.set(row.id.trim(), {
+        id: row.id.trim(),
+        qcFormId: (row.qc_form_id ?? '').trim(),
+        updatedAt: row.updated_at,
+      });
     }
   }
   return result;
 }
 
+/** `updated_at` form HIDUP menurut daftar id (untuk memastikan cap waktu form asal naik saat kehilangan Tipe). */
+export async function findLiveFormUpdatedAts(db: Db, ids: readonly string[]): Promise<string[]> {
+  const result: string[] = [];
+  const unique = [...new Set(ids)];
+  for (let from = 0; from < unique.length; from += IN_CHUNK) {
+    const chunk = unique.slice(from, from + IN_CHUNK);
+    const rows = await db
+      .prepare(
+        `SELECT updated_at FROM qc_forms WHERE ${liveWhere()} AND id IN (${chunk.map(() => '?').join(',')})`,
+      )
+      .bind(...chunk)
+      .all<{ updated_at: string }>();
+    for (const row of rows.results) result.push(row.updated_at);
+  }
+  return result;
+}
+
 /**
- * Memasang `ids` (Tipe hidup) ke form `formId` di dalam `batch()`: Tipe milik form lain DIPINDAHKAN. Penjaga
+ * Memasang `ids` (Tipe hidup) ke form `formId` di dalam `batch()`: Tipe milik form lain DIPINDAHKAN. Hanya Tipe yang
+ * tautannya benar-benar berubah yang dinaikkan `updated_at`/`updated_by`-nya agar tab Item lama ditolak 412. Penjaga
  * sesudahnya membatalkan batch (`CAS_FAIL_SQL`) bila ada yang tak terpasang (mis. Tipe terhapus pada saat yang sama).
  * Id diurutkan agar urutan kunci baris konsisten antar penyimpan.
  */
@@ -307,14 +333,18 @@ export function claimItemsForFormStmts(
   db: Db,
   formId: string,
   ids: readonly string[],
+  now: string,
+  actor: string,
 ): DbStatement[] {
   if (ids.length === 0) return [];
   const sorted = [...ids].sort();
   const marks = sorted.map(() => '?').join(',');
   return [
     db
-      .prepare(`UPDATE items SET qc_form_id = ? WHERE id IN (${marks}) AND deleted_at = ''`)
-      .bind(formId, ...sorted),
+      .prepare(
+        `UPDATE items SET qc_form_id = ?, updated_at = ?, updated_by = ? WHERE id IN (${marks}) AND deleted_at = '' AND (qc_form_id IS NULL OR qc_form_id <> ?)`,
+      )
+      .bind(formId, now, actor, ...sorted, formId),
     db
       .prepare(
         `SELECT CASE WHEN (SELECT COUNT(*) FROM items WHERE id IN (${marks}) AND qc_form_id = ? AND deleted_at = '') <> ? THEN ${CAS_FAIL_SQL} ELSE 0 END AS guard_ok`,
@@ -323,24 +353,53 @@ export function claimItemsForFormStmts(
   ];
 }
 
-/** Melepas `ids` dari form `formId` (hanya yang memang miliknya). */
+/** Melepas `ids` dari form `formId` (hanya yang memang miliknya) dan menaikkan `updated_at`/`updated_by`-nya. */
 export function releaseItemsFromFormStmt(
   db: Db,
   formId: string,
   ids: readonly string[],
+  now: string,
+  actor: string,
 ): DbStatement[] {
   if (ids.length === 0) return [];
   const sorted = [...ids].sort();
   return [
     db
       .prepare(
-        `UPDATE items SET qc_form_id = NULL WHERE qc_form_id = ? AND id IN (${sorted.map(() => '?').join(',')})`,
+        `UPDATE items SET qc_form_id = NULL, updated_at = ?, updated_by = ? WHERE qc_form_id = ? AND id IN (${sorted.map(() => '?').join(',')})`,
       )
-      .bind(formId, ...sorted),
+      .bind(now, actor, formId, ...sorted),
   ];
 }
 
-/** Melepas SEMUA Tipe (apa pun statusnya) dari form; dipakai saat form dihapus. */
-export function releaseAllItemsStmt(db: Db, formId: string): DbStatement {
-  return db.prepare('UPDATE items SET qc_form_id = NULL WHERE qc_form_id = ?').bind(formId);
+/** Melepas SEMUA Tipe (apa pun statusnya) dari form dan menaikkan `updated_at`/`updated_by`; dipakai saat form dihapus. */
+export function releaseAllItemsStmt(
+  db: Db,
+  formId: string,
+  now: string,
+  actor: string,
+): DbStatement {
+  return db
+    .prepare(
+      'UPDATE items SET qc_form_id = NULL, updated_at = ?, updated_by = ? WHERE qc_form_id = ?',
+    )
+    .bind(now, actor, formId);
+}
+
+/** Menaikkan `updated_at`/`updated_by` form asal yang kehilangan Tipe karena dipindahkan ke form lain. */
+export function touchQcFormsStmt(
+  db: Db,
+  formIds: readonly string[],
+  now: string,
+  actor: string,
+): DbStatement[] {
+  if (formIds.length === 0) return [];
+  const sorted = [...new Set(formIds)].sort();
+  return [
+    db
+      .prepare(
+        `UPDATE qc_forms SET updated_at = ?, updated_by = ? WHERE ${liveWhere()} AND id IN (${sorted.map(() => '?').join(',')})`,
+      )
+      .bind(now, actor, ...sorted),
+  ];
 }

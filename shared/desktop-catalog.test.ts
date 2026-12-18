@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { parseDesktopCatalog } from './desktop-catalog';
+import { CATALOG_LIMITS, parseDesktopCatalog } from './desktop-catalog';
 
 const item = {
   id: 'i1',
@@ -175,19 +175,47 @@ describe('parseDesktopCatalog: qcForms dan qcFormId item', () => {
     }
   });
 
-  test('qcForms lebih dari 200 form atau id form ganda ditolak', () => {
-    const many = Array.from({ length: 201 }, (_, i) => ({
+  test('qcForms melebihi CATALOG_LIMITS.qcForms (5000) atau id form ganda ditolak', () => {
+    expect(CATALOG_LIMITS.qcForms).toBe(5000);
+    const exact = Array.from({ length: CATALOG_LIMITS.qcForms }, (_, i) => ({
       ...qcForm,
       id: `form-${i}`,
       versionId: `ver-${i}`,
     }));
-    expect(parseDesktopCatalog({ ...catalogOf(item), qcForms: many })).toBeNull();
+    expect(parseDesktopCatalog({ ...catalogOf(item), qcForms: exact })).not.toBeNull();
+    const tooMany = [...exact, { ...qcForm, id: 'form-extra', versionId: 'ver-extra' }];
+    expect(parseDesktopCatalog({ ...catalogOf(item), qcForms: tooMany })).toBeNull();
     expect(
       parseDesktopCatalog({
         ...catalogOf(item),
         qcForms: [qcForm, { ...qcForm, versionId: 'ver-2' }],
       }),
     ).toBeNull();
+  });
+
+  test('proofRequired dan proofMin (1..5) pada item divalidasi dengan benar', () => {
+    expect(parseDesktopCatalog(catalogOf(item))).not.toBeNull();
+    const ok = parseDesktopCatalog(catalogOf({ ...item, proofRequired: true, proofMin: 3 }));
+    expect(ok?.items[0]?.proofRequired).toBe(true);
+    expect(ok?.items[0]?.proofMin).toBe(3);
+    expect(
+      parseDesktopCatalog(catalogOf({ ...item, proofRequired: false, proofMin: 1 })),
+    ).not.toBeNull();
+    expect(
+      parseDesktopCatalog(catalogOf({ ...item, proofRequired: true, proofMin: 5 })),
+    ).not.toBeNull();
+    for (const bad of [
+      { proofRequired: 'true' },
+      { proofRequired: 1 },
+      { proofRequired: null },
+      { proofMin: 0 },
+      { proofMin: 6 },
+      { proofMin: 1.5 },
+      { proofMin: '2' },
+      { proofMin: null },
+    ]) {
+      expect(parseDesktopCatalog(catalogOf({ ...item, ...bad })), JSON.stringify(bad)).toBeNull();
+    }
   });
 
   test('form dengan bentuk atau isian melanggar validateQcFields ditolak', () => {

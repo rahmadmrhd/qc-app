@@ -138,9 +138,9 @@ export const MODULE_LEVEL_HINTS: Partial<Record<ModuleKey, Partial<Record<Level,
       'Semua akses Kelola milik sendiri, ditambah mengelola milik SEMUA pengguna, termasuk melihat penerima, pratinjau, dan tautan terbitan laporan orang lain.',
   },
   qcform: {
-    view: 'Melihat daftar dan hasil form QC.',
+    view: 'Melihat daftar dan definisi form QC.',
     edit: 'Melihat serta membuat dan mengubah form QC, termasuk menautkannya ke Tipe.',
-    manage: 'Semua akses Ubah, ditambah menghapus form QC dan mencabut tautan publik hasil.',
+    manage: 'Semua akses Ubah, ditambah menghapus dan memulihkan form QC.',
   },
 };
 

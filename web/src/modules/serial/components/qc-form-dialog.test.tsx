@@ -104,6 +104,8 @@ interface SetupOptions {
   recheckSeed?: SerialExistingDto['qcResult'];
   formChangedNotice?: string;
   definition?: SerialItemQcFormDto;
+  initialStickers?: ReadonlyMap<string, number> | null;
+  initialStickerNames?: ReadonlyMap<string, string>;
 }
 
 function setup(options: SetupOptions = {}) {
@@ -128,7 +130,13 @@ function setup(options: SetupOptions = {}) {
           options.mode === 'edit' ? (
             <QcFormDialog {...common} mode="edit" />
           ) : (
-            <QcFormDialog {...common} proof={proof} ownerId="owner-1" />
+            <QcFormDialog
+              {...common}
+              proof={proof}
+              ownerId="owner-1"
+              initialStickers={options.initialStickers}
+              initialStickerNames={options.initialStickerNames}
+            />
           )
         }
       </ProofSessionHost>
@@ -374,4 +382,30 @@ test('formChangedNotice menampilkan peringatan perubahan form di langkah Form QC
     },
   });
   expect(screen.getByRole('alert')).toHaveTextContent('Form QC berubah sejak berkas dibuat.');
+});
+
+test('G14(c): tidak ada pembungkus overflow-y-auto bersarang di dalam DialogContent', () => {
+  setup();
+  const dialog = screen.getByRole('dialog');
+  expect(dialog.querySelector('[data-slot="dialog-scroll"] .overflow-y-auto')).toBeNull();
+});
+
+test('G14(e): bila initialStickers ada tetapi daftar stiker gagal/belum dimuat, pilihan awal dipertahankan (bukan [])', async () => {
+  apiMock.mockImplementation((id: string) => {
+    if (id === 'serials.stickerOptions') return Promise.reject(new Error('Jaringan putus'));
+    return Promise.reject(new Error(`api tak dikenal: ${id}`));
+  });
+  const { onDone } = setup({
+    initialStickers: new Map([['s1', 2]]),
+    initialStickerNames: new Map([['s1', 'Stiker QC Lulus']]),
+  });
+  await fillRequired();
+  await userEvent.click(next()); // Foto bukti
+  await userEvent.click(next()); // Stiker (gagal dimuat)
+  await userEvent.click(next()); // Hasil
+  await userEvent.click(screen.getByRole('button', { name: 'Tambahkan ke draft' }));
+  expect(onDone).toHaveBeenCalledTimes(1);
+  expect(onDone.mock.calls[0]?.[0]?.stickers).toEqual([
+    { stickerId: 's1', name: 'Stiker QC Lulus', qty: 2 },
+  ]);
 });

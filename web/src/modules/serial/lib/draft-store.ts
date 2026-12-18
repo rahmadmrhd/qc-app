@@ -1,4 +1,4 @@
-import type { SerialExistingDto } from '@shared/contract';
+import type { SerialExistingDto, SerialItemQcFormDto } from '@shared/contract';
 import type { QcAnswers, QcFieldType, QcFormField } from '@shared/qc-form';
 import {
   SERIAL_LIMITS,
@@ -97,24 +97,8 @@ const QC_FIELD_TYPES: readonly string[] = [
   'date',
 ];
 
-function readQcResultSeed(value: unknown): SerialExistingDto['qcResult'] | undefined {
-  if (!isRecord(value)) return undefined;
-  const versionId = text(value, 'versionId');
-  const version = Object.hasOwn(value, 'version') ? value.version : undefined;
-  const verdict = Object.hasOwn(value, 'verdict') ? value.verdict : undefined;
-  const rawAnswers = Object.hasOwn(value, 'answers') ? value.answers : undefined;
-  const rawFields = Object.hasOwn(value, 'fields') ? value.fields : undefined;
-  if (versionId === null || versionId === '') return undefined;
-  if (typeof version !== 'number' || !Number.isInteger(version) || version < 0) return undefined;
-  if (verdict !== 'pass' && verdict !== 'fail') return undefined;
-  if (!isRecord(rawAnswers) || !Array.isArray(rawFields)) return undefined;
-  const answers: QcAnswers = {};
-  for (const [k, v] of Object.entries(rawAnswers)) {
-    if (typeof v === 'string') answers[k] = v;
-    else if (Array.isArray(v) && v.every((entry) => typeof entry === 'string')) {
-      answers[k] = [...(v as string[])];
-    } else return undefined;
-  }
+function readQcFields(rawFields: unknown): QcFormField[] | undefined {
+  if (!Array.isArray(rawFields)) return undefined;
   const fields: QcFormField[] = [];
   for (const entry of rawFields) {
     if (!isRecord(entry)) return undefined;
@@ -147,6 +131,42 @@ function readQcResultSeed(value: unknown): SerialExistingDto['qcResult'] | undef
       unit,
       options: [...(options as string[])],
     });
+  }
+  return fields;
+}
+
+function readQcFormDef(value: unknown): SerialItemQcFormDto | undefined {
+  if (!isRecord(value)) return undefined;
+  const formId = text(value, 'formId');
+  const name = text(value, 'name');
+  const versionId = text(value, 'versionId');
+  const version = Object.hasOwn(value, 'version') ? value.version : undefined;
+  const fields = readQcFields(Object.hasOwn(value, 'fields') ? value.fields : undefined);
+  if (formId === null || formId === '' || name === null || versionId === null || versionId === '') {
+    return undefined;
+  }
+  if (typeof version !== 'number' || !Number.isInteger(version) || version < 0) return undefined;
+  if (!fields) return undefined;
+  return { formId, name, versionId, version, fields };
+}
+
+function readQcResultSeed(value: unknown): SerialExistingDto['qcResult'] | undefined {
+  if (!isRecord(value)) return undefined;
+  const versionId = text(value, 'versionId');
+  const version = Object.hasOwn(value, 'version') ? value.version : undefined;
+  const verdict = Object.hasOwn(value, 'verdict') ? value.verdict : undefined;
+  const rawAnswers = Object.hasOwn(value, 'answers') ? value.answers : undefined;
+  const fields = readQcFields(Object.hasOwn(value, 'fields') ? value.fields : undefined);
+  if (versionId === null || versionId === '') return undefined;
+  if (typeof version !== 'number' || !Number.isInteger(version) || version < 0) return undefined;
+  if (verdict !== 'pass' && verdict !== 'fail') return undefined;
+  if (!isRecord(rawAnswers) || !fields) return undefined;
+  const answers: QcAnswers = {};
+  for (const [k, v] of Object.entries(rawAnswers)) {
+    if (typeof v === 'string') answers[k] = v;
+    else if (Array.isArray(v) && v.every((entry) => typeof entry === 'string')) {
+      answers[k] = [...(v as string[])];
+    } else return undefined;
   }
   return { versionId, version, answers, fields, verdict };
 }
@@ -191,6 +211,10 @@ function readExisting(value: unknown): StagingExisting | undefined {
         Object.hasOwn(value, 'qcResult') ? value.qcResult : undefined,
       );
       return qcResult ? { qcResult } : {};
+    })(),
+    ...(() => {
+      const qcForm = readQcFormDef(Object.hasOwn(value, 'qcForm') ? value.qcForm : undefined);
+      return qcForm ? { qcForm } : {};
     })(),
   };
 }

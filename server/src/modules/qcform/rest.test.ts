@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { seedBusinessUnit, seedRole, seedUser } from '@server-test/access-fixtures';
-import { seedBrand, seedItem } from '@server-test/item-fixtures';
+import { brandIdOf, seedBrand, seedItem } from '@server-test/item-fixtures';
 import { restCall } from '@server-test/rest-call';
 import { jsonOf, restClient } from '@server-test/rest-client';
 import { createTestEnv, type TestEnv } from '@server-test/test-env';
@@ -132,6 +132,17 @@ async function rows(sql: string, ...binds: unknown[]): Promise<Json[]> {
       .bind(...binds)
       .all<Json>()
   ).results;
+}
+
+async function seedDummySerial(id: string, deletedAt = ''): Promise<void> {
+  await env.DB.prepare(
+    "INSERT IGNORE INTO locations (id, code, name, status, created_at, updated_at, updated_by) VALUES ('loc-1', 'L1', 'Lokasi 1', 'active', '2026-12-18T00:00:00.000Z', '2026-12-18T00:00:00.000Z', 'seed')",
+  ).run();
+  await env.DB.prepare(
+    "INSERT INTO serials (id, client_id, serial, item_id, bu_id, location_id, test_date, status, custody, created_at, created_by, updated_at, updated_by, deleted_at, deleted_by) VALUES (?, ?, ?, 'i1', 'bu-a', 'loc-1', '2026-12-18', 'good', 'qc', '2026-12-18T00:00:00.000Z', 'a', '2026-12-18T00:00:00.000Z', 'a', ?, ?)",
+  )
+    .bind(id, `cid-${id}`, `SN-${id}`, deletedAt, deletedAt === '' ? '' : 'a')
+    .run();
 }
 
 describe('qcForms.save: versi', () => {
@@ -318,6 +329,7 @@ describe('qcForms.list dan qcForms.get', () => {
 
   test('resultCount menghitung hasil hidup saja', async () => {
     const form = await create();
+    await seedDummySerial('s');
     for (const [id, deleted] of [
       ['r1', ''],
       ['r2', '2026-12-18T00:00:00.000Z'],
@@ -392,6 +404,7 @@ describe('qcForms.setStatus, remove, restore', () => {
 
   test('form terhapus: hanya manage yang melihat; hasil tetap utuh dan terbaca', async () => {
     const form = await create({ itemIds: [] });
+    await seedDummySerial('s');
     await env.DB.prepare(
       "INSERT INTO serial_qc_results (id, serial_id, form_id, version_id, answers_json, verdict, public_token) VALUES ('r1', 's', ?, ?, '{}', 'pass', 'tokenxxxxxxxxxxxxxxxxx')",
     )
@@ -513,5 +526,127 @@ describe('audit', () => {
     expect(entries.map((e: Json) => e.action)).toEqual(['qcform.create', 'qcform.update']);
     expect(entries[0].target_id).toBe(form.id);
     expect(entries[1].target).toBe('Diganti');
+  });
+});
+
+describe('validasi ketat simpan, itemCount, resultCount serial hidup, dan cap waktu tautan (i, E, F, L)', () => {
+  test('qcForms.save menolak key terlarang/tak aman, memangkas opsi, dan menolak opsi ganda sesudah trim atau > 200 karakter', async () => {
+    for (const badKey of ['__proto__', 'constructor', 'toString', 'a b', 'a.b']) {
+      const res = await call(ADMIN, 'qcForms.save', body({ fields: [field(badKey)] }));
+      expect(res.error?.code, badKey).toBe('VALIDATION');
+    }
+    const dupAfterTrim = await call(
+      ADMIN,
+      'qcForms.save',
+      body({ fields: [field('k1', { type: 'select', options: ['Baik', ' Baik '] })] }),
+    );
+    expect(dupAfterTrim.error?.code).toBe('VALIDATION');
+    const longOpt = await call(
+      ADMIN,
+      'qcForms.save',
+      body({ fields: [field('k1', { type: 'select', options: ['x'.repeat(201)] })] }),
+    );
+    expect(longOpt.error?.code).toBe('VALIDATION');
+
+    // Opsi ber-spasi pinggir dipangkas saat disimpan.
+    const trimmed = await create({
+      name: 'Form Trim',
+      fields: [field('k1', { type: 'select', options: ['  Baik  ', '  Lecet '] })],
+      itemIds: [],
+    });
+    expect(trimmed.fields[0].options).toEqual(['Baik', 'Lecet']);
+  });
+
+  test('QcFormDto.itemCount menghitung SEMUA Tipe hidup tertaut tanpa memandang BU pembaca', async () => {
+    const form = await create({ name: 'Form Multi BU', itemIds: ['i1', 'i3'] });
+    // Editor hanya melihat BU A (`i1`), tetapi `itemCount` tetap 2 (semua Tipe hidup tertaut).
+    const asEditor = (await call(EDITOR, 'qcForms.get', { id: form.id })).data as Json;
+    expect(asEditor.items.map((i: Json) => i.id)).toEqual(['i1']);
+    expect(asEditor.itemCount).toBe(2);
+    const asAdmin = (await call(ADMIN, 'qcForms.get', { id: form.id })).data as Json;
+    expect(asAdmin.itemCount).toBe(2);
+  });
+
+  test('memindahkan dan menghapus form menaikkan updated_at Tipe (items.save If-Match lama = 412) dan form asal', async () => {
+    const formA = await create({ name: 'Form Asal', itemIds: ['i1'] });
+    const itemBefore = (await call(ADMIN, 'items.get', { id: 'i1' })).data as Json;
+    expect(itemBefore.qcFormId).toBe(formA.id);
+
+    // Form B merebut i1 dari Form A: updated_at i1 DAN Form A harus naik.
+    const formB = await create({ name: 'Form Tujuan', itemIds: ['i1'] });
+    const staleItemSave = await rest.put('/items/i1', {
+      headers: { 'if-match': formatEtag(itemBefore.updatedAt) },
+      body: {
+        brandId: brandIdOf('PBE'),
+        businessUnitIds: ['bu-a'],
+        model: 'M5-400',
+        isCountryLock: false,
+        aliases: [],
+        stickerPhotos: [],
+        accessories: [],
+        attachments: [],
+        detail: 'ubah basi',
+        qcFormId: formA.id,
+      },
+    });
+    expect(staleItemSave.status).toBe(412);
+    // Tautan i1 tetap di Form B (tidak tertimpa balik ke Form A).
+    expect((await rows('SELECT qc_form_id FROM items WHERE id = ?', 'i1'))[0].qc_form_id).toBe(
+      formB.id,
+    );
+    // Form A yang kehilangan Tipe juga naik updated_at-nya sehingga simpan basi atas Form A ditolak 412.
+    const staleFormA = await rest.put(`/qc-forms/${formA.id}`, {
+      headers: { 'if-match': formatEtag(formA.updatedAt) },
+      body: {
+        id: formA.id,
+        name: 'Form Asal Basi',
+        description: '',
+        fields: formA.fields,
+        itemIds: ['i1'],
+      },
+    });
+    expect(staleFormA.status).toBe(412);
+
+    // Muat ulang item di Form B, lalu nonaktifkan dan hapus Form B -> If-Match item lama ditolak 412 (tak menulis balik tautan).
+    const itemOnB = (await call(ADMIN, 'items.get', { id: 'i1' })).data as Json;
+    expect(itemOnB.qcFormId).toBe(formB.id);
+    await call(ADMIN, 'qcForms.setStatus', { id: formB.id, status: 'inactive' });
+    env.clock.advance(1000);
+    await call(ADMIN, 'qcForms.remove', { id: formB.id });
+    const staleAfterDelete = await rest.put('/items/i1', {
+      headers: { 'if-match': formatEtag(itemOnB.updatedAt) },
+      body: {
+        brandId: brandIdOf('PBE'),
+        businessUnitIds: ['bu-a'],
+        model: 'M5-400',
+        isCountryLock: false,
+        aliases: [],
+        stickerPhotos: [],
+        accessories: [],
+        attachments: [],
+        detail: 'coba tulis balik',
+        qcFormId: formB.id,
+      },
+    });
+    expect(staleAfterDelete.status).toBe(412);
+    expect(
+      (await rows('SELECT qc_form_id FROM items WHERE id = ?', 'i1'))[0].qc_form_id,
+    ).toBeNull();
+  });
+
+  test('loadFormCounts hanya menghitung serial_qc_results milik serial hidup', async () => {
+    const form = await create({ name: 'Form Hitung', itemIds: ['i1'] });
+    await seedDummySerial('sn-live');
+    await seedDummySerial('sn-dead', '2026-12-18T01:00:00.000Z');
+    await env.DB.prepare(
+      "INSERT INTO serial_qc_results (id, serial_id, event_id, form_id, version_id, answers_json, verdict, fail_note, public_token, pdf_state, created_at, created_by) VALUES ('r-live', 'sn-live', 'ev-1', ?, ?, '{}', 'pass', '', 'tok1111111111111111111', 'ready', '2026-12-18T00:00:00.000Z', 'a'), ('r-dead', 'sn-dead', 'ev-2', ?, ?, '{}', 'pass', '', 'tok2222222222222222222', 'ready', '2026-12-18T00:00:00.000Z', 'a')",
+    )
+      .bind(form.id, form.versionId, form.id, form.versionId)
+      .run();
+
+    const got = (await call(ADMIN, 'qcForms.get', { id: form.id })).data as Json;
+    expect(got.resultCount).toBe(1);
+    const list = (await call(ADMIN, 'qcForms.list', null)).data as Json;
+    expect(list.items.find((f: Json) => f.id === form.id)?.resultCount).toBe(1);
   });
 });

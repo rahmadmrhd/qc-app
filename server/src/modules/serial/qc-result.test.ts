@@ -1,7 +1,7 @@
 // Hasil Form QC pada Catat dan cek ulang (Task 5 rencana form QC custom).
 import { beforeEach, describe, expect, setDefaultTimeout, test } from 'bun:test';
 import { loadUserContext } from '@server/modules/access/context';
-import { saveQcForm } from '@server/modules/qcform/service';
+import { removeQcForm, saveQcForm, setQcFormStatus } from '@server/modules/qcform/service';
 import { restCall } from '@server-test/rest-call';
 import { jsonOf, restClient } from '@server-test/rest-client';
 import { SERIAL_USERS, seedSerialWorld } from '@server-test/serial-fixtures';
@@ -171,9 +171,92 @@ describe('saveBatch: hasil Form QC', () => {
     expect(JSON.parse(event?.data_json ?? '{}').qcResultId).toBe(rows[0].id);
   });
 
-  test('versi milik form lain atau tak dikenal = invalid', async () => {
+  test('versi milik form lain aktif atau tak dikenal = invalid', async () => {
     const [r] = await save([row({ qcForm: qc('tidak-ada') })]);
     expect(r.result).toBe('invalid');
+    const other = await saveQcForm(
+      env,
+      {
+        name: 'Form Lain Aktif',
+        description: '',
+        fields: [field('a', { required: true })],
+        itemIds: [],
+      },
+      await admin(),
+    );
+    const [cross] = await save([row({ serial: 'QC-CROSS', qcForm: qc(other.versionId) })]);
+    expect(cross.result).toBe('invalid');
+    expect(await resultRows()).toHaveLength(0);
+  });
+
+  test('form nonaktif: tanpa qcForm diterima, dan dengan qcForm versi lama miliknya diterima', async () => {
+    await setQcFormStatus(env, { id: form.formId, status: 'inactive' }, await admin());
+    const [without] = await save([row({ serial: 'OFF-1' })]);
+    expect(without.result).toBe('created');
+    expect(await resultRows()).toHaveLength(0);
+
+    const [withOld] = await save([row({ serial: 'OFF-2', qcForm: qc(form.v1) })]);
+    expect(withOld.result).toBe('created');
+    const saved = await resultRows();
+    expect(saved).toHaveLength(1);
+    expect(saved[0].form_id).toBe(form.formId);
+    expect(saved[0].version_id).toBe(form.v1);
+  });
+
+  test('form dihapus: tanpa qcForm diterima, dan draft ber-qcForm versi lama form terhapus tetap diterima (spek §8.7)', async () => {
+    await setQcFormStatus(env, { id: form.formId, status: 'inactive' }, await admin());
+    env.clock.advance(1000);
+    await removeQcForm(env, { id: form.formId }, await admin());
+
+    const [without] = await save([row({ serial: 'DEL-1' })]);
+    expect(without.result).toBe('created');
+    expect(await resultRows()).toHaveLength(0);
+
+    const [withOld] = await save([row({ serial: 'DEL-2', qcForm: qc(form.v1) })]);
+    expect(withOld.result).toBe('created');
+    const saved = await resultRows();
+    expect(saved).toHaveLength(1);
+    expect(saved[0].form_id).toBe(form.formId);
+    expect(saved[0].version_id).toBe(form.v1);
+  });
+
+  test('jawaban multi duplikat atau key terlarang (__proto__) ditolak', async () => {
+    const user = await admin();
+    const withMulti = await saveQcForm(
+      env,
+      {
+        id: form.formId,
+        expectedUpdatedAt: (
+          await env.DB.prepare('SELECT updated_at FROM qc_forms WHERE id = ?')
+            .bind(form.formId)
+            .first<{ updated_at: string }>()
+        )?.updated_at,
+        name: 'Form A',
+        description: '',
+        fields: [
+          field('a', { required: true }),
+          field('m', { type: 'multi', options: ['LAN1', 'LAN2'] }),
+        ],
+        itemIds: ['i-a1'],
+      },
+      user,
+    );
+    const [dupMulti] = await save([
+      row({
+        serial: 'MULTI-DUP',
+        qcForm: qc(withMulti.versionId, { answers: { a: 'ok', m: ['LAN1', 'LAN1'] } }),
+      }),
+    ]);
+    expect(dupMulti.result).toBe('invalid');
+    const protoAnswers = JSON.parse('{"a":"ok","__proto__":"x"}');
+    const [protoRes] = await save([
+      row({
+        serial: 'PROTO-1',
+        qcForm: qc(withMulti.versionId, { answers: protoAnswers }),
+      }),
+    ]);
+    expect(protoRes.result).toBe('invalid');
+    expect(await resultRows()).toHaveLength(0);
   });
 
   test('fail tanpa failNote atau fail pada serial baru tanpa laporan = invalid (tidak lahir good)', async () => {

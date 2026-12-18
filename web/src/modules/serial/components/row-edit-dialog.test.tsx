@@ -1,3 +1,4 @@
+import type { SerialItemQcFormDto } from '@shared/contract';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -48,6 +49,7 @@ beforeEach(() => {
 function renderDialog(
   row: StagingRow = makeRow('AAA111'),
   commitSerial: (serial: string) => string | null = () => null,
+  qcDefinition?: SerialItemQcFormDto,
 ) {
   const onApply = vi.fn<(result: RowEditResult) => void>();
   const onClose = vi.fn();
@@ -64,6 +66,7 @@ function renderDialog(
             onClose={onClose}
             onApply={onApply}
             actorName="Budi"
+            qcDefinition={qcDefinition}
           />
         )}
       </ProofSessionHost>
@@ -579,4 +582,180 @@ test('mengosongkan pilihan Item pada baris pair ber-SN 2 tidak meminta konfirmas
   expect(
     await screen.findByRole('alertdialog', { name: 'Kosongkan SN 2 pada 1 baris?' }),
   ).toBeInTheDocument();
+});
+
+const TEST_QC_DEF: SerialItemQcFormDto = {
+  formId: 'f1',
+  name: 'QC Router',
+  versionId: 'v1',
+  version: 1,
+  fields: [
+    {
+      key: 'k1',
+      type: 'text',
+      label: 'Cek fisik',
+      help: '',
+      required: true,
+      unit: '',
+      options: [],
+    },
+  ],
+};
+
+const TEST_QC_FORM = {
+  formId: 'f1',
+  versionId: 'v1',
+  version: 1,
+  formName: 'QC Router',
+  answers: { k1: 'Baik' },
+  verdict: 'pass' as const,
+  failNote: '',
+};
+
+test('O12: baris berform menahan Terapkan selama definisi form pending lalu aktif setelah definisi termuat', async () => {
+  let resolveItems: ((value: unknown) => void) | null = null;
+  apiMock.mockImplementation((id: string, input: Record<string, unknown>) => {
+    if (id === 'serials.itemOptions' && Array.isArray(input.itemIds)) {
+      return new Promise((resolve) => {
+        resolveItems = resolve;
+      });
+    }
+    return optionsApi(id, input);
+  });
+
+  const { onApply } = renderDialog(
+    makeRow('AAA111', { qcForm: TEST_QC_FORM, qcFormRequired: true }),
+  );
+  const dialog = await screen.findByRole('dialog', { name: /^Ubah baris/ });
+  // Stiker sudah termuat, tetapi definisi form masih pending -> Terapkan WAJIB nonaktif.
+  await within(dialog).findByRole('checkbox', { name: 'Stiker A' });
+  const apply = within(dialog).getByRole('button', { name: 'Terapkan' });
+  expect(apply).toBeDisabled();
+  expect(within(dialog).getByText(/Memuat definisi Form QC/)).toBeInTheDocument();
+
+  act(() =>
+    resolveItems?.({
+      items: [
+        {
+          id: 'i1',
+          label: 'Cisco C9200',
+          buIds: ['b1'],
+          buOptions: [{ id: 'b1', code: 'BU1', name: 'Business Unit 1' }],
+          qcForm: TEST_QC_DEF,
+        },
+      ],
+      nextCursor: null,
+    }),
+  );
+
+  await waitFor(() => expect(apply).toBeEnabled());
+  await userEvent.click(apply);
+  expect(onApply).toHaveBeenCalledWith(
+    expect.objectContaining({ qcForm: TEST_QC_FORM, qcFormRequired: true }),
+  );
+});
+
+test('O12: baris berform atau qcFormRequired menahan Terapkan saat definisi gagal dimuat dan dapat dicoba lagi', async () => {
+  let failOnce = true;
+  apiMock.mockImplementation((id: string, input: Record<string, unknown>) => {
+    if (id === 'serials.itemOptions' && Array.isArray(input.itemIds)) {
+      if (failOnce) {
+        failOnce = false;
+        return Promise.reject(new Error('Jaringan putus'));
+      }
+      return Promise.resolve({
+        items: [
+          {
+            id: 'i1',
+            label: 'Cisco C9200',
+            buIds: ['b1'],
+            buOptions: [{ id: 'b1', code: 'BU1', name: 'Business Unit 1' }],
+            qcForm: TEST_QC_DEF,
+          },
+        ],
+        nextCursor: null,
+      });
+    }
+    return optionsApi(id, input);
+  });
+
+  const { onApply } = renderDialog(
+    makeRow('AAA111', { qcForm: TEST_QC_FORM, qcFormRequired: true }),
+  );
+  const dialog = await screen.findByRole('dialog', { name: /^Ubah baris/ });
+  await within(dialog).findByRole('checkbox', { name: 'Stiker A' });
+  expect(await within(dialog).findByText(/Definisi Form QC gagal dimuat/)).toBeInTheDocument();
+  const apply = within(dialog).getByRole('button', { name: 'Terapkan' });
+  expect(apply).toBeDisabled();
+
+  // Coba lagi berhasil -> definisi tersedia, Terapkan aktif, qcForm lama utuh.
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Coba lagi' }));
+  await waitFor(() => expect(apply).toBeEnabled());
+  await userEvent.click(apply);
+  expect(onApply).toHaveBeenCalledWith(
+    expect.objectContaining({ qcForm: TEST_QC_FORM, qcFormRequired: true }),
+  );
+});
+
+test('O12: baris berform yang form-nya sudah nonaktif/dilepas di server (tanpa needsFormRefill) tidak membuang qcForm lama saat Terapkan', async () => {
+  const { onApply } = renderDialog(makeRow('AAA111', { qcForm: TEST_QC_FORM }));
+  const { apply } = await ready();
+  await userEvent.click(apply);
+  expect(onApply).toHaveBeenCalledWith(expect.objectContaining({ qcForm: TEST_QC_FORM }));
+});
+
+test('O12: bila qcDefinition sudah tersedia (mis. dari cache/lookupMany), Terapkan langsung aktif tanpa menunggu itemOptions', async () => {
+  apiMock.mockImplementation((id: string, input: Record<string, unknown>) => {
+    if (id === 'serials.itemOptions' && Array.isArray(input.itemIds)) {
+      return Promise.reject(new Error('Tidak seharusnya dipanggil'));
+    }
+    return optionsApi(id, input);
+  });
+  const { onApply } = renderDialog(
+    makeRow('AAA111', { qcForm: TEST_QC_FORM, qcFormRequired: true }),
+    () => null,
+    TEST_QC_DEF,
+  );
+  const { apply } = await ready();
+  await userEvent.click(apply);
+  expect(onApply).toHaveBeenCalledWith(
+    expect.objectContaining({ qcForm: TEST_QC_FORM, qcFormRequired: true }),
+  );
+});
+
+test('O5: baris cek ulang pada item nonaktif/di luar BU memakai definisi existing.qcForm dari lookupMany', async () => {
+  apiMock.mockImplementation((id: string, input: Record<string, unknown>) => {
+    if (id === 'serials.itemOptions' && Array.isArray(input.itemIds)) {
+      return Promise.resolve({ items: [], nextCursor: null });
+    }
+    return optionsApi(id, input);
+  });
+  const { onApply } = renderDialog(
+    makeRow('HID001', {
+      itemId: 'i-hidden',
+      itemLabel: 'Item Nonaktif',
+      stickers: [],
+      qcForm: TEST_QC_FORM,
+      qcFormRequired: true,
+      existing: {
+        id: 'sn-hid',
+        itemId: 'i-hidden',
+        itemLabel: 'Item Nonaktif',
+        buId: 'b1',
+        buCode: 'BU1',
+        buName: 'Business Unit 1',
+        status: 'good',
+        hasOpenCase: false,
+        recheckBuIds: ['b1'],
+        proofMin: 0,
+        qcForm: TEST_QC_DEF,
+      },
+    }),
+  );
+  const { dialog, apply } = await ready();
+  expect(within(dialog).getByText('Form QC: QC Router v1')).toBeInTheDocument();
+  await userEvent.click(apply);
+  expect(onApply).toHaveBeenCalledWith(
+    expect.objectContaining({ qcForm: TEST_QC_FORM, qcFormRequired: true }),
+  );
 });

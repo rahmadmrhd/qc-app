@@ -51,9 +51,8 @@ export function catalogItemToOption(
     label: `${item.brand} ${item.model}`.trim(),
     buIds: item.businessUnits.map((bu) => bu.id),
     buOptions: item.businessUnits.map((bu) => ({ id: bu.id, code: bu.code, name: bu.name })),
-    // Katalog tidak membawa aturan wajib foto; server tetap menegakkan saat Simpan.
-    proofRequired: false,
-    proofMin: 1,
+    proofRequired: item.proofRequired ?? false,
+    proofMin: item.proofMin ?? 1,
     ...(item.serialCount === 2 ? { serialCount: 2 as const } : {}),
     ...(form
       ? {

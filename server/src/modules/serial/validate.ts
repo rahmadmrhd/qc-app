@@ -28,7 +28,7 @@ import type {
 import { extractFileRefs } from '@shared/items';
 import type { MailLists } from '@shared/mail-lists';
 import { hasBidiControls, hasControlChars, isPostelRecipient } from '@shared/postel';
-import { QC_FORM_LIMITS, type QcAnswers } from '@shared/qc-form';
+import { FORBIDDEN_QC_FIELD_KEYS, QC_FORM_LIMITS, type QcAnswers } from '@shared/qc-form';
 import {
   isApplyStickersClientId,
   isIsoDate,
@@ -332,15 +332,16 @@ export function readQcFormShape(value: unknown): SerialRowInput['qcForm'] | null
   const entries = Object.entries(rawAnswers as Record<string, unknown>);
   if (entries.length > QC_FORM_LIMITS.fieldsMax) return null;
   const textMax = QC_FORM_LIMITS.textareaMax * 4;
-  const answers: QcAnswers = {};
+  const answers: QcAnswers = Object.create(null) as QcAnswers;
   for (const [key, answer] of entries) {
-    if (key.length > 100) return null;
+    if (key === '' || key.length > 100 || FORBIDDEN_QC_FIELD_KEYS.has(key)) return null;
     if (typeof answer === 'string') {
       if (answer.length > textMax) return null;
       answers[key] = answer;
     } else if (Array.isArray(answer)) {
       if (answer.length > QC_FORM_LIMITS.optionsMax) return null;
       if (answer.some((item) => typeof item !== 'string' || item.length > 400)) return null;
+      if (new Set(answer).size !== answer.length) return null;
       answers[key] = answer as string[];
     } else {
       return null;

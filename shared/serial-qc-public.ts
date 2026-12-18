@@ -28,6 +28,10 @@ export interface SerialQcPublicDto {
   /** Satu nomor, atau dua nomor pada unit berpasangan. */
   serials: string[];
   itemLabel: string;
+  /** Label BU (`formatBuLabel`), mis. `CODE - Nama`. */
+  buLabel?: string;
+  /** Nama lokasi pengujian/unit. */
+  locationLabel?: string;
   /** `YYYY-MM-DD`. */
   testDate: string;
   /** Nama versi publik (`publicActorName`), bukan surel. */

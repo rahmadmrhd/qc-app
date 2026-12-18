@@ -6,7 +6,7 @@ import { appError, isAppError } from '@server/core/errors';
 import { newId } from '@server/core/id';
 import { redactSecrets } from '@server/core/redact';
 import { liveWhere } from '@server/core/soft-delete';
-import { insertFileStmt } from '@server/modules/files/repo';
+import { findActiveFile, insertFileStmt } from '@server/modules/files/repo';
 import { markFilesPendingDelete, purgePendingFilesById } from '@server/modules/files/service';
 import { insertJobStmt } from '@server/modules/jobs/repo';
 import { JOB_SYSTEM_ACTOR } from '@server/modules/jobs/service';
@@ -165,12 +165,22 @@ async function renderAndUploadStep(ctx: StepContext): Promise<StepOutcome> {
   const origin = (env.APP_ORIGIN ?? '').replace(/\/+$/, '');
   if (origin === '') throw appError('INTERNAL', 'APP_ORIGIN belum dikonfigurasi');
   const photos: Parameters<typeof renderQcPdf>[0]['photos'] = [];
+  let unavailablePhotoCount = view.photos.filter(
+    (photo) => photo.state === 'failed' || (photo.state === 'done' && photo.fileId === ''),
+  ).length;
   for (const shown of shownPhotos(view.photos)) {
     const file = await readProofFileBytes(env, shown.id, view.record.serialId);
-    // Berkas foto yang hilang dari Drive diperlakukan seperti foto `failed`: dilewati, PDF tetap dibuat.
-    if (!file) continue;
+    // Berkas foto yang hilang dari Drive diperlakukan seperti foto `failed`: dilewati dan dicatat di lampiran PDF.
+    if (!file) {
+      unavailablePhotoCount++;
+      continue;
+    }
     const prepared = await photoForPdf(file.bytes, file.mime);
-    photos.push({ bytes: prepared.bytes, mime: prepared.mime, label: shown.label });
+    photos.push({
+      bytes: prepared.bytes,
+      mime: prepared.mime,
+      label: `Foto ${photos.length + 1}`,
+    });
   }
   const pdf = await renderQcPdf({
     formName: view.formName,
@@ -188,6 +198,7 @@ async function renderAndUploadStep(ctx: StepContext): Promise<StepOutcome> {
     actor: view.actorName,
     publicUrl: `${origin}/hasil-qc/${view.record.publicToken}`,
     photos,
+    ...(unavailablePhotoCount > 0 ? { unavailablePhotoCount } : {}),
   });
 
   const folderId = await ensureQcFormsFolder(env);
@@ -219,12 +230,30 @@ async function finishStep(ctx: StepContext): Promise<StepOutcome> {
   const state = stateOf(ctx);
   const resultId = resultIdOf(ctx);
   const record = await findQcResult(env.DB, resultId);
-  if (!record) {
-    // Hasil terhapus selagi job berjalan: berkas yang sudah terunggah tak dipakai siapa pun.
-    await dropDriveFile(env, state);
+  const liveSerial = record
+    ? await env.DB.prepare(`SELECT id FROM serials WHERE id = ? AND ${liveWhere()}`)
+        .bind(record.serialId)
+        .first<{ id: string }>()
+    : null;
+  if (!record || !liveSerial) {
+    // Hasil atau serial terhapus selagi job berjalan: berkas yang sudah terunggah tak dipakai siapa pun.
+    await dropUnattachedDriveFile(env, state);
     return SKIPPED;
   }
   if (!state.driveId || !state.size) throw appError('INTERNAL', 'Hasil unggah PDF tidak lengkap');
+  // Idempoten: bila pengulangan terjadi sesudah batch komit (sebelum status job tersimpan), berkas aktif ber-drive_id
+  // sama sudah terpasang sebagai `pdf_file_id`; langsung selesai tanpa menyisipkan baris `files` kedua.
+  if (record.pdfFileId !== '') {
+    const attached = await findActiveFile(env, record.pdfFileId);
+    if (
+      attached?.ownerType === 'serialqc' &&
+      attached.ownerId === record.id &&
+      attached.driveId === state.driveId
+    ) {
+      await discardSupersededPdfs(env, record.id);
+      return { progress: 100, done: { result: attached.id } };
+    }
+  }
   const now = nowIso(env);
   const fileId = newId();
   await env.DB.batch([
@@ -250,29 +279,46 @@ async function finishStep(ctx: StepContext): Promise<StepOutcome> {
 }
 
 /**
- * Membuang PDF lama hasil ini: semua berkas `serialqc` aktif milik hasil selain yang kini ditunjuk `pdf_file_id`.
- * Dibaca SESUDAH batch penutup, jadi dua job serentak saling membersihkan tanpa pernah membuang berkas yang sedang dipakai.
+ * Membuang PDF lama hasil ini: semua berkas `serialqc` aktif milik hasil selain yang kini ditunjuk `pdf_file_id`
+ * DAN bukan `drive_id` yang sama. Best-effort: kegagalan pembersihan dicatat (rahasia dibersihkan) tanpa menggagalkan
+ * langkah penutup.
  */
 async function discardSupersededPdfs(env: Env, resultId: string): Promise<void> {
-  const current = await findQcResult(env.DB, resultId);
-  if (!current || current.pdfFileId === '') return;
-  const rows = await env.DB.prepare(
-    "SELECT id FROM files WHERE owner_type = 'serialqc' AND owner_id = ? AND status = 'active' AND id <> ?",
-  )
-    .bind(resultId, current.pdfFileId)
-    .all<{ id: string }>();
-  const ids = rows.results.map((row) => row.id.trim());
-  if (ids.length === 0) return;
-  await env.DB.batch(markFilesPendingDelete(env, ids));
-  // Gagal membuang di Drive = tetap `pending_delete` dan dibuang pembersihan berikutnya (tak mengganggu hasil).
-  await purgePendingFilesById(env, ids).catch((error: unknown) => {
-    console.error(`PDF lama hasil Form QC ${resultId} gagal dibuang: ${String(error)}`);
-  });
+  try {
+    const current = await findQcResult(env.DB, resultId);
+    if (!current || current.pdfFileId === '') return;
+    const attached = await findActiveFile(env, current.pdfFileId);
+    if (!attached) return;
+    const rows = await env.DB.prepare(
+      "SELECT id FROM files WHERE owner_type = 'serialqc' AND owner_id = ? AND status = 'active' AND id <> ? AND drive_id <> ?",
+    )
+      .bind(resultId, current.pdfFileId, attached.driveId)
+      .all<{ id: string }>();
+    const ids = rows.results.map((row) => row.id.trim());
+    if (ids.length === 0) return;
+    await env.DB.batch(markFilesPendingDelete(env, ids));
+    await purgePendingFilesById(env, ids);
+  } catch (error: unknown) {
+    console.error(
+      `PDF lama hasil Form QC ${resultId} gagal dibuang: ${cleanPdfError(env, String(error))}`,
+    );
+  }
 }
 
-async function dropDriveFile(env: Env, state: PdfJobState): Promise<void> {
+/** Membuang berkas Drive hasil unggah job ini HANYA bila belum terpasang di baris `files` aktif mana pun. */
+async function dropUnattachedDriveFile(env: Env, state: PdfJobState): Promise<void> {
   if (!state.driveId) return;
-  await viaBridge(() => getBridge(env).deleteFile(state.driveId as string)).catch(() => undefined);
+  try {
+    const attached = await env.DB.prepare(
+      "SELECT 1 AS present FROM files WHERE drive_id = ? AND status = 'active' LIMIT 1",
+    )
+      .bind(state.driveId)
+      .first<{ present: number }>();
+    if (attached) return;
+    await viaBridge(() => getBridge(env).deleteFile(state.driveId as string));
+  } catch {
+    // pembersihan best-effort
+  }
 }
 
 export const serialQcPdfHandler: JobHandler = {
@@ -293,8 +339,8 @@ export const serialQcPdfHandler: JobHandler = {
   async onFail(ctx) {
     const { env } = ctx;
     const state = stateOf(ctx);
-    // Berkas Drive yang sudah terunggah tapi tak jadi dipakai dibuang agar percobaan ulang tak menggandakannya.
-    await dropDriveFile(env, state);
+    // Berkas Drive yang sudah terunggah tapi tak jadi dipakai dibuang; yang sudah terpasang di `files` aktif tetap utuh.
+    await dropUnattachedDriveFile(env, state);
     let resultId: string;
     try {
       resultId = resultIdOf(ctx);
@@ -302,8 +348,9 @@ export const serialQcPdfHandler: JobHandler = {
       return;
     }
     const message = state.lastError ?? cleanPdfError(env, GENERIC_ERROR);
+    // Hanya menandai `failed` bila masih `pending` (job gagal yang terlambat tak boleh menimpa hasil `ready`).
     await env.DB.prepare(
-      `UPDATE serial_qc_results SET pdf_state = 'failed', pdf_error = ? WHERE id = ? AND ${liveWhere()}`,
+      `UPDATE serial_qc_results SET pdf_state = 'failed', pdf_error = ? WHERE id = ? AND pdf_state = 'pending' AND ${liveWhere()}`,
     )
       .bind(message, resultId)
       .run();

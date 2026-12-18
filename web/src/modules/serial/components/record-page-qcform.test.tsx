@@ -374,3 +374,59 @@ test('Ubah baris: mengubah isian dan hasil form; Tipe tanpa form tidak punya bag
     }),
   );
 });
+
+test('G14(d): gangguan jaringan sesaat saat fetchProofMins tidak memblokir definisi form secara permanen; klik baris mencoba ulang', async () => {
+  // Draft lama berisi baris pada Tipe berform (`i7`) sebelum `itemOptions` dimuat.
+  localStorage.setItem(
+    'qc.serial.draft:a@gmail.com',
+    JSON.stringify([
+      {
+        clientId: 'cid-retry-1',
+        serial: 'RETRY01',
+        itemId: 'i7',
+        itemLabel: 'Zyra Berform',
+        buId: 'b1',
+        buLabel: 'BU1',
+        testDate: '2026-12-18',
+        locationId: 'l1',
+        locationLabel: 'Jakarta',
+        sample: false,
+        note: '',
+        capturedAt: '2026-12-18T00:00:00.000Z',
+        source: 'countrylock',
+        stickers: [],
+        proofPhotos: [],
+        selected: false,
+      },
+    ]),
+  );
+
+  let failFirstItemLookup = true;
+  let itemByIdCalls = 0;
+  const baseImpl = apiMock.getMockImplementation();
+  apiMock.mockImplementation((id: string, input: Record<string, unknown>) => {
+    if (id === 'serials.itemOptions' && Array.isArray(input.itemIds)) {
+      itemByIdCalls += 1;
+      if (failFirstItemLookup) {
+        failFirstItemLookup = false;
+        return Promise.reject(new Error('Gangguan jaringan sesaat'));
+      }
+    }
+    return baseImpl ? baseImpl(id, input) : Promise.reject(new Error(`api tak dikenal: ${id}`));
+  });
+
+  renderPage();
+  const detailBtn = await screen.findByRole('button', { name: 'Detail RETRY01' });
+  await waitFor(() => expect(itemByIdCalls).toBe(1));
+
+  // Percobaan awal gagal -> klik baris harus mencoba memuat ulang definisi form ke itemQcForms halaman
+  // sehingga badge "Form belum diisi" tampil dan tombol Simpan ditahan.
+  await userEvent.click(detailBtn);
+  await waitFor(() => expect(itemByIdCalls).toBeGreaterThanOrEqual(2));
+  const dialog = await screen.findByRole('dialog');
+  expect(dialog).toHaveTextContent('QC Router v3');
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Batal' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  expect(await screen.findByText('Form belum diisi')).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: /^Simpan 1 serial/ })).toBeDisabled();
+});

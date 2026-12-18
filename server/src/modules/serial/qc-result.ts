@@ -3,7 +3,7 @@ import type { Env } from '@server/core/env';
 import { newId } from '@server/core/id';
 import { liveWhere } from '@server/core/soft-delete';
 import { parseQcFieldsJson } from '@server/modules/qcform/model';
-import { findQcFormVersion } from '@server/modules/qcform/repo';
+import { findQcFormAny, findQcFormVersion } from '@server/modules/qcform/repo';
 import type { SerialRowQcForm } from '@shared/contract';
 import {
   QC_FORM_LIMITS,
@@ -63,13 +63,14 @@ export function cleanQcText(text: string): string {
 }
 
 function cleanAnswers(answers: QcAnswers, fields: readonly QcFormField[]): QcAnswers {
-  const cleaned: QcAnswers = {};
+  const cleaned: QcAnswers = Object.create(null) as QcAnswers;
   const known = new Set(fields.map((f) => f.key));
   // Kunci tak dikenal dipertahankan agar `validateQcAnswers` yang menolaknya.
   for (const key of [
     ...fields.map((f) => f.key),
     ...Object.keys(answers).filter((k) => !known.has(k)),
   ]) {
+    if (!Object.hasOwn(answers, key)) continue;
     const value = answers[key];
     if (value === undefined) continue;
     cleaned[key] = Array.isArray(value) ? value.map(cleanQcText) : cleanQcText(value);
@@ -104,10 +105,12 @@ function newToken(): string {
 }
 
 /**
- * Memvalidasi `qcForm` satu baris terhadap item: item berform aktif wajib membawanya, item berform nonaktif boleh
- * tanpa `qcForm` namun tetap menerima versi miliknya yang sudah sempat diisi (spek §8.7), item tanpa form menolaknya,
- * versi harus milik form item itu (versi lama diterima), jawaban sah menurut versi itu, dan hasil "Tidak lolos" wajib
- * bercatatan. Tanpa efek; penolakan = `{ ok: false, message }`.
+ * Memvalidasi `qcForm` satu baris terhadap item:
+ * - `qcForm` WAJIB hanya bila Tipe tertaut ke form HIDUP dan AKTIF (selaras `serials.itemOptions` & katalog);
+ * - bila `qcForm` dikirim: diterima bila versi ada dan form pemilik versi itu adalah form tertaut Tipe itu ATAU form
+ *   tersebut tidak aktif/terhapus (draf yang sudah terisi sebelum form dinonaktifkan/dihapus tetap diterima, spek §8.7);
+ * - ditolak bila versi milik form lain yang hidup dan aktif tetapi bukan tautan Tipe ini (mencegah mass assignment).
+ * Tanpa efek; penolakan = `{ ok: false, message }`.
  */
 export async function resolveQcResult(
   env: Env,
@@ -115,19 +118,23 @@ export async function resolveQcResult(
   qcForm: SerialRowQcForm | undefined,
 ): Promise<QcResolve> {
   const state = await itemQcFormState(env.DB, itemId);
-  if (state === null) {
-    return qcForm === undefined
-      ? { ok: true, plan: null }
-      : { ok: false, message: QC_FORM_NOT_ALLOWED_MESSAGE };
-  }
   if (qcForm === undefined) {
-    return state.active
+    return state?.active
       ? { ok: false, message: QC_FORM_REQUIRED_MESSAGE }
       : { ok: true, plan: null };
   }
   const version = await findQcFormVersion(env.DB, qcForm.versionId);
-  if (!version || version.formId !== state.formId)
-    return { ok: false, message: QC_VERSION_MESSAGE };
+  if (!version) return { ok: false, message: QC_VERSION_MESSAGE };
+  const ownerForm = await findQcFormAny(env.DB, version.formId);
+  if (!ownerForm) return { ok: false, message: QC_VERSION_MESSAGE };
+  const ownerLiveActive = ownerForm.deletedAt === '' && ownerForm.status === 'active';
+  const isLinked = state !== null && version.formId === state.formId;
+  if (!isLinked && ownerLiveActive) {
+    return {
+      ok: false,
+      message: state === null ? QC_FORM_NOT_ALLOWED_MESSAGE : QC_VERSION_MESSAGE,
+    };
+  }
   const fields = parseQcFieldsJson(version.fieldsJson);
   const answers = cleanAnswers(qcForm.answers, fields);
   const problem = validateQcAnswers(fields, answers, qcForm.verdict);
@@ -147,7 +154,7 @@ export async function resolveQcResult(
     plan: {
       resultId: newId(),
       token: newToken(),
-      formId: state.formId,
+      formId: version.formId,
       versionId: version.id,
       answersJson: JSON.stringify(answers),
       verdict: qcForm.verdict,

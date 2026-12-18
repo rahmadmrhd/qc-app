@@ -11,7 +11,7 @@ import { describeError } from '@/lib/api/describe-error';
 import { itemLinkAccess } from '@/lib/link-access';
 import { can, requirePermission } from '@/modules/auth/permissions';
 import { useMe } from '@/modules/auth/use-me';
-import { QcFormView } from '@/modules/qcform/components/qc-form-view';
+import { QcFormView, qcFormDeleteUsage } from '@/modules/qcform/components/qc-form-view';
 import {
   qcFormQueryOptions,
   qcFormViewQueryOptions,
@@ -100,9 +100,7 @@ function QcFormDetailRoute() {
           onOpenChange={setConfirmDelete}
           count={1}
           subject="Form QC"
-          {...(form.items.length > 0
-            ? { usage: `Dipakai ${form.items.length} Tipe; Tipe itu akan dilepas dari form ini` }
-            : {})}
+          {...(qcFormDeleteUsage(form) ? { usage: qcFormDeleteUsage(form) } : {})}
           onConfirm={() =>
             remove.mutate(
               { id: formId },

@@ -59,7 +59,7 @@ export function toQcFormSummary(form: QcFormDto): QcFormSummaryDto {
     status: form.status,
     version: form.version,
     fieldCount: form.fields.filter((field) => field.type !== 'section').length,
-    itemCount: form.items.length,
+    itemCount: form.itemCount ?? form.items.length,
     resultCount: form.resultCount,
     updatedAt: form.updatedAt,
     ...(form.deleted ? { deleted: form.deleted } : {}),

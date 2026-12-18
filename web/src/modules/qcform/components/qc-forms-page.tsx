@@ -3,6 +3,8 @@ import type { QcFormSummaryDto } from '@shared/contract';
 import { useInfiniteQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { toast } from 'sonner';
+import { ActionButton } from '@/components/action-button';
+import { BulkBar, useBulkAction, useRowSelection } from '@/components/data-table';
 import { FilterBar, FilterChip } from '@/components/page/filter-bar';
 import { ListPage } from '@/components/page/list-page';
 import { Select } from '@/components/select';
@@ -25,6 +27,8 @@ export interface QcFormsPageProps {
   onEdit: (form: QcFormSummaryDto) => void;
 }
 
+type DeleteTarget = { kind: 'bulk' } | { kind: 'row'; form: QcFormSummaryDto };
+
 /** Halaman daftar Form QC (`ListPage` + `DataTable`); filter dipegang rute lewat search param. */
 export function QcFormsPage({
   query,
@@ -44,11 +48,39 @@ export function QcFormsPage({
   const list = useInfiniteQuery(qcFormsInfiniteQueryOptions({ query, status: effective }));
   const remove = useRemoveQcForm();
   const restore = useRestoreQcForm();
-  const [deleteTarget, setDeleteTarget] = useState<QcFormSummaryDto | null>(null);
+  const selection = useRowSelection(JSON.stringify({ query, status: effective }));
+  const [deleteTarget, setDeleteTarget] = useState<DeleteTarget | null>(null);
   const forms = list.data?.pages.flatMap((page) => page.items) ?? [];
   const filtered = query.trim() !== '' || effective !== 'all';
   const statusOptions = statusFilterOptions(canManage);
   const statusLabel = statusOptions.find((option) => option.value === effective)?.label;
+  const reload = () => void list.refetch();
+
+  // Rute batch server belum ada: kirim per id secara berurutan lewat `runChunkedBatch(..., { size: 1 })`.
+  const bulkRemove = useBulkAction({
+    selection,
+    subject: 'Form QC',
+    verb: 'dihapus',
+    chunkSize: 1,
+    send: async ([id]) => (id ? [await remove.mutateAsync({ id })] : []),
+    eligible: (id) => forms.find((entry) => entry.id === id)?.status === 'inactive',
+    undo: {
+      label: 'Pulihkan',
+      run: async ([id]) => (id ? [await restore.mutateAsync({ id })] : []),
+    },
+    reload,
+  });
+  const bulkRestore = useBulkAction({
+    selection,
+    subject: 'Form QC',
+    verb: 'dipulihkan',
+    chunkSize: 1,
+    send: async ([id]) => (id ? [await restore.mutateAsync({ id })] : []),
+    eligible: (id) => forms.some((entry) => entry.id === id),
+    reload,
+  });
+  const bulkBusy = bulkRemove.busy || bulkRestore.busy;
+
   const busyId = remove.isPending
     ? (remove.variables?.id ?? null)
     : restore.isPending
@@ -59,11 +91,22 @@ export function QcFormsPage({
       ? `${forms.length}${list.hasNextPage ? '+' : ''} form`
       : undefined;
 
+  const usedItems =
+    deleteTarget?.kind === 'row'
+      ? deleteTarget.form.itemCount
+      : forms
+          .filter((form) => selection.selected.has(form.id) && form.status === 'inactive')
+          .reduce((sum, form) => sum + form.itemCount, 0);
+
   function confirmDelete() {
     const target = deleteTarget;
     if (!target) return;
+    if (target.kind === 'bulk') {
+      void bulkRemove.run().finally(() => setDeleteTarget(null));
+      return;
+    }
     remove.mutate(
-      { id: target.id },
+      { id: target.form.id },
       {
         onSuccess: () => toast.success('Form QC dihapus'),
         onError: (error) => toast.error(describeError(error)),
@@ -103,6 +146,19 @@ export function QcFormsPage({
             </FilterChip>
           </FilterBar>
         }
+        bulkBar={
+          canManage ? (
+            <BulkBar count={selection.count} onClear={selection.clear} busy={bulkBusy}>
+              {deletedView ? (
+                bulkRestore.eligibleCount > 0 ? (
+                  <ActionButton action="restore" onClick={() => void bulkRestore.run()} />
+                ) : null
+              ) : bulkRemove.eligibleCount > 0 ? (
+                <ActionButton action="delete" onClick={() => setDeleteTarget({ kind: 'bulk' })} />
+              ) : null}
+            </BulkBar>
+          ) : null
+        }
       >
         <p className="mb-3 text-sm text-muted-foreground">
           Form isian yang diisi saat mencatat Serial Number. Satu Tipe memakai paling banyak satu
@@ -114,8 +170,10 @@ export function QcFormsPage({
           canManage={canManage}
           deletedView={deletedView}
           busyId={busyId}
+          selection={canManage ? selection : undefined}
+          rowSelectable={(form) => deletedView || form.status === 'inactive'}
           onEdit={onEdit}
-          onDelete={setDeleteTarget}
+          onDelete={(form) => setDeleteTarget({ kind: 'row', form })}
           onRestore={(form) =>
             restore.mutate(
               { id: form.id },
@@ -136,7 +194,7 @@ export function QcFormsPage({
           }
           isLoading={list.isPending}
           isError={list.isLoadingError}
-          onRetry={() => void list.refetch()}
+          onRetry={reload}
           hasMore={list.hasNextPage}
           loadingMore={list.isFetchingNextPage}
           loadMoreError={list.isFetchNextPageError}
@@ -148,13 +206,13 @@ export function QcFormsPage({
         onOpenChange={(open) => {
           if (!open) setDeleteTarget(null);
         }}
-        count={1}
+        count={deleteTarget?.kind === 'bulk' ? bulkRemove.eligibleCount : 1}
         subject="Form QC"
-        {...(deleteTarget && deleteTarget.itemCount > 0
-          ? { usage: `Dipakai ${deleteTarget.itemCount} Tipe; Tipe itu akan dilepas dari form ini` }
+        {...(usedItems > 0
+          ? { usage: `Dipakai ${usedItems} Tipe; Tipe itu akan dilepas dari form ini` }
           : {})}
         onConfirm={confirmDelete}
-        busy={remove.isPending}
+        busy={bulkRemove.busy || remove.isPending}
       />
     </>
   );

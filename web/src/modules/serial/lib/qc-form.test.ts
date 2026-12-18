@@ -345,4 +345,25 @@ describe('buildNewReportChunks', () => {
     expect(chunks[1]?.input.buId).toBe('b2');
     expect(chunks[1]?.input.clientId).toBe('rep-2');
   });
+
+  it('memecah lebih dari SERIAL_REPORT_LIMITS.unitsMax (100) unit dalam satu BU menjadi beberapa laporan dan foto hanya di laporan pertama', () => {
+    const many = Array.from({ length: 105 }, (_, index) =>
+      row(`cid-${String(index).padStart(3, '0')}`, {
+        buId: 'b1',
+        buLabel: 'B1',
+        qcForm: qc({ verdict: 'fail', failNote: `rusak ${index}` }),
+      }),
+    );
+    let seq = 0;
+    const chunks = buildNewReportChunks(
+      many,
+      { note: 'Batch besar', openedOn: '2026-12-18', photoIds: ['p-global'] },
+      () => `rep-${++seq}`,
+    );
+    expect(chunks).toHaveLength(2);
+    expect(chunks[0]?.input.units).toHaveLength(100);
+    expect(chunks[0]?.input.photoIds).toEqual(['p-global']);
+    expect(chunks[1]?.input.units).toHaveLength(5);
+    expect(chunks[1]?.input.photoIds).toEqual([]);
+  });
 });

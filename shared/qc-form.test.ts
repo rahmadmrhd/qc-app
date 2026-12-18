@@ -20,6 +20,23 @@ function field(over: Partial<QcFormField> & { key: string }): QcFormField {
 }
 
 describe('validateQcFields', () => {
+  test('karakter kontrol ditolak di label, satuan, pilihan, dan bantuan; baris baru di bantuan boleh', () => {
+    expect(validateQcFields([field({ key: 'a', label: 'Tegangan\u0001' })])).toContain(
+      'karakter kontrol',
+    );
+    expect(validateQcFields([field({ key: 'a', label: 'Dua\nbaris' })])).toContain(
+      'karakter kontrol',
+    );
+    expect(validateQcFields([field({ key: 'a', type: 'number', unit: 'V\u202e' })])).toContain(
+      'karakter kontrol',
+    );
+    expect(
+      validateQcFields([field({ key: 'a', type: 'select', options: ['ok', 'bad\u0007'] })]),
+    ).toContain('karakter kontrol');
+    expect(validateQcFields([field({ key: 'a', help: 'x\u0001' })])).toContain('karakter kontrol');
+    expect(validateQcFields([field({ key: 'a', help: 'baris satu\nbaris dua' })])).toBeNull();
+  });
+
   test('form valid', () => {
     expect(
       validateQcFields([
@@ -43,9 +60,23 @@ describe('validateQcFields', () => {
       validateQcFields([field({ key: 'a', type: 'select', options: options.slice(0, 30) })]),
     ).toBeNull();
   });
-  test('key ganda atau kosong ditolak', () => {
+  test('key ganda, kosong, terlarang, atau tak aman ditolak', () => {
     expect(validateQcFields([field({ key: 'a' }), field({ key: 'a' })])).not.toBeNull();
     expect(validateQcFields([field({ key: '' })])).not.toBeNull();
+    expect(validateQcFields([field({ key: 'a b' })])).not.toBeNull();
+    expect(validateQcFields([field({ key: 'a.b' })])).not.toBeNull();
+    expect(validateQcFields([field({ key: 'x'.repeat(65) })])).not.toBeNull();
+    for (const bad of [
+      '__proto__',
+      'constructor',
+      'prototype',
+      'toString',
+      'valueOf',
+      'hasOwnProperty',
+    ]) {
+      expect(validateQcFields([field({ key: bad })])).not.toBeNull();
+    }
+    expect(validateQcFields([field({ key: 'k_1-AB' })])).toBeNull();
   });
   test('label kosong atau terlalu panjang ditolak', () => {
     expect(validateQcFields([field({ key: 'a', label: '  ' })])).not.toBeNull();
@@ -56,14 +87,23 @@ describe('validateQcFields', () => {
     expect(validateQcFields([field({ key: 'a', type: 'section', required: true })])).not.toBeNull();
     expect(validateQcFields([field({ key: 'a', type: 'section', options: ['x'] })])).not.toBeNull();
   });
-  test('select/multi wajib opsi unik non-kosong; tipe lain tanpa opsi', () => {
+  test('select/multi wajib opsi unik (setelah trim) non-kosong maks 200 karakter; tipe lain tanpa opsi', () => {
     expect(validateQcFields([field({ key: 'a', type: 'select', options: [] })])).not.toBeNull();
     expect(
       validateQcFields([field({ key: 'a', type: 'multi', options: ['x', 'x'] })]),
     ).not.toBeNull();
     expect(
+      validateQcFields([field({ key: 'a', type: 'multi', options: ['x', ' x '] })]),
+    ).not.toBeNull();
+    expect(
       validateQcFields([field({ key: 'a', type: 'multi', options: ['x', ' '] })]),
     ).not.toBeNull();
+    expect(
+      validateQcFields([field({ key: 'a', type: 'select', options: ['x'.repeat(201)] })]),
+    ).not.toBeNull();
+    expect(
+      validateQcFields([field({ key: 'a', type: 'select', options: ['x'.repeat(200)] })]),
+    ).toBeNull();
     expect(validateQcFields([field({ key: 'a', type: 'text', options: ['x'] })])).not.toBeNull();
   });
   test('unit hanya untuk number', () => {
@@ -100,8 +140,10 @@ describe('validateQcAnswers', () => {
     expect(validateQcAnswers(f, { m: [] }, 'pass')).not.toBeNull();
     expect(validateQcAnswers(f, { m: ['a'] }, 'pass')).toBeNull();
   });
-  test('angka abc ditolak', () => {
+  test('angka abc atau terlalu panjang (> 64 karakter) ditolak', () => {
     expect(validateQcAnswers(fields, { n: 'abc' }, 'pass')).not.toBeNull();
+    expect(validateQcAnswers(fields, { n: '1'.repeat(64) }, 'pass')).toBeNull();
+    expect(validateQcAnswers(fields, { n: '1'.repeat(65) }, 'pass')).toMatch(/64/);
   });
   test('opsi di luar daftar ditolak', () => {
     expect(validateQcAnswers(fields, { n: '1', s: 'z' }, 'pass')).not.toBeNull();
@@ -112,9 +154,13 @@ describe('validateQcAnswers', () => {
     expect(validateQcAnswers(fields, { n: '1', d: '2026-02-30' }, 'pass')).not.toBeNull();
     expect(validateQcAnswers(fields, { n: '1', d: '18/12/2026' }, 'pass')).not.toBeNull();
   });
-  test('teks terlalu panjang dan key asing ditolak', () => {
+  test('teks terlalu panjang, multi duplikat, key asing, dan prototype key (Object.hasOwn)', () => {
     expect(validateQcAnswers(fields, { n: '1', t: 'x'.repeat(2001) }, 'pass')).not.toBeNull();
     expect(validateQcAnswers(fields, { n: '1', zzz: 'x' }, 'pass')).not.toBeNull();
+    expect(validateQcAnswers(fields, { n: '1', m: ['a', 'a'] }, 'pass')).not.toBeNull();
+    const protoFields = [field({ key: 'toString', type: 'text', required: true })];
+    // Tidak boleh menganggap Object.prototype.toString sebagai jawaban yang terisi.
+    expect(validateQcAnswers(protoFields, {}, 'pass')).not.toBeNull();
   });
 });
 

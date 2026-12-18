@@ -94,9 +94,10 @@ export type QcFormDialogProps =
       /** Antrean unggah milik halaman dan kunci pemilik unggahan sesi ini (kelak `clientId` baris). */
       proof: ProofSession;
       ownerId: string;
-      /** Pilihan stiker bawaan rombongan; 
-ull = semua yang berlaku. */
+      /** Pilihan stiker bawaan rombongan; `null` = semua yang berlaku. */
       initialStickers?: ReadonlyMap<string, number> | null;
+      /** Nama stiker untuk pilihan awal (cadangan bila daftar stiker belum termuat/gagal saat Simpan). */
+      initialStickerNames?: ReadonlyMap<string, string>;
       /** Data cap foto kamera (tanpa serial; serial diambil dari `serials`). */
       stamp?: Omit<StampPreviewInput, 'serial'>;
     })
@@ -245,6 +246,7 @@ export function QcFormDialog(props: QcFormDialogProps) {
   // Stiker: pilihan eksplisit hanya terbentuk setelah daftar termuat; belum dimuat = bawaan (`null`).
   const applicable = useApplicableStickers(item.itemId, item.buId);
   const initialStickers = props.mode === 'edit' ? null : (props.initialStickers ?? null);
+  const initialStickerNames = props.mode === 'edit' ? undefined : props.initialStickerNames;
   const [chosen, setChosen] = useState<Map<string, number> | null>(() =>
     initialStickers ? new Map(initialStickers) : null,
   );
@@ -301,13 +303,20 @@ export function QcFormDialog(props: QcFormDialogProps) {
   function finish() {
     if (problem !== null || verdict === null) return;
     session.commit();
-    const stickers =
-      (stickersTouched || initialStickers !== null) && chosen !== null
+    let stickers: StagingSticker[] | null = null;
+    if ((stickersTouched || initialStickers !== null) && chosen !== null) {
+      stickers = applicable.loaded
         ? applicable.options.flatMap((sticker) => {
             const qty = chosen.get(sticker.id);
             return qty === undefined ? [] : [{ stickerId: sticker.id, name: sticker.name, qty }];
           })
-        : null;
+        : // Daftar stiker belum termuat/gagal: pertahankan pilihan awal (jangan jatuhkan ke []).
+          [...chosen.entries()].map(([stickerId, qty]) => ({
+            stickerId,
+            name: initialStickerNames?.get(stickerId) ?? stickerId,
+            qty,
+          }));
+    }
     onDone({
       qcForm: {
         formId: definition.formId,
@@ -503,7 +512,7 @@ export function QcFormDialog(props: QcFormDialogProps) {
             </strong>
           </DialogDescription>
         </DialogHeader>
-        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto">
+        <div className="space-y-4">
           <Stepper steps={steps} index={index} onStep={setIndex} />
           {body}
         </div>

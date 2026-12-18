@@ -1,7 +1,11 @@
 import type { Env } from '@server/core/env';
 import { liveWhere } from '@server/core/soft-delete';
 import { parseQcFieldsJson } from '@server/modules/qcform/model';
-import type { SerialExistingDto, SerialQcResultSummaryDto } from '@shared/contract';
+import type {
+  SerialExistingDto,
+  SerialItemQcFormDto,
+  SerialQcResultSummaryDto,
+} from '@shared/contract';
 import type { QcAnswers } from '@shared/qc-form';
 
 interface ResultRow {
@@ -106,4 +110,41 @@ export async function loadLatestQcResultSeeds(
     });
   }
   return seeds;
+}
+
+interface ItemActiveFormRow {
+  item_id: string;
+  form_id: string;
+  name: string;
+  version_id: string;
+  version: number | string;
+  fields_json: string;
+}
+
+/**
+ * Definisi Form QC AKTIF terbaru milik sekumpulan Tipe hidup (satu kueri), tanpa menyaring status atau BU item.
+ * Dipakai `serials.lookupMany` agar cek ulang tetap membawa definisi form meski item nonaktif atau di luar BU pemilih.
+ */
+export async function loadActiveQcFormsByItemIds(
+  env: Env,
+  itemIds: readonly string[],
+): Promise<Map<string, SerialItemQcFormDto>> {
+  const forms = new Map<string, SerialItemQcFormDto>();
+  const unique = [...new Set(itemIds.filter((id) => id !== ''))];
+  if (unique.length === 0) return forms;
+  const rows = await env.DB.prepare(
+    `SELECT i.id AS item_id, f.id AS form_id, f.name, v.id AS version_id, v.version, v.fields_json FROM items i JOIN qc_forms f ON f.id = i.qc_form_id JOIN qc_form_versions v ON v.id = f.current_version_id WHERE ${liveWhere('i')} AND ${liveWhere('f')} AND f.status = 'active' AND i.id IN (${unique.map(() => '?').join(', ')})`,
+  )
+    .bind(...unique)
+    .all<ItemActiveFormRow>();
+  for (const row of rows.results) {
+    forms.set(row.item_id.trim(), {
+      formId: row.form_id.trim(),
+      name: row.name,
+      versionId: row.version_id.trim(),
+      version: Number(row.version),
+      fields: parseQcFieldsJson(row.fields_json),
+    });
+  }
+  return forms;
 }

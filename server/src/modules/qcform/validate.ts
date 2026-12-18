@@ -61,11 +61,14 @@ function readField(value: unknown, n: number): QcFormField | string {
   if (unit !== undefined && (typeof unit !== 'string' || unit.length > UNIT_MAX)) {
     return `Isian ${n}: satuan tidak valid`;
   }
-  if (
-    options !== undefined &&
-    !(Array.isArray(options) && options.every((o) => typeof o === 'string'))
-  ) {
-    return `Isian ${n}: pilihan harus berupa daftar teks`;
+  if (options !== undefined) {
+    if (!Array.isArray(options)) return `Isian ${n}: pilihan harus berupa daftar teks`;
+    if (options.length > QC_FORM_LIMITS.optionsMax) {
+      return `Isian ${n}: maksimal ${QC_FORM_LIMITS.optionsMax} pilihan`;
+    }
+    if (!options.every((o) => typeof o === 'string')) {
+      return `Isian ${n}: pilihan harus berupa daftar teks`;
+    }
   }
   return {
     key: key.trim(),
@@ -74,7 +77,7 @@ function readField(value: unknown, n: number): QcFormField | string {
     help: typeof help === 'string' ? help.trim() : '',
     required: required === true,
     unit: typeof unit === 'string' ? unit.trim() : '',
-    options: Array.isArray(options) ? (options as string[]) : [],
+    options: Array.isArray(options) ? (options as string[]).map((o) => o.trim()) : [],
   };
 }
 

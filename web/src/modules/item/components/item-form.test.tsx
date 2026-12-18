@@ -683,9 +683,10 @@ test('firmware: kolom hanya muncul saat Country lock dicentang; pilihan menurut 
   );
 });
 
-test('Form QC: hanya tampil bagi pemegang qcform: view; opsional; dipilih lalu ikut terkirim; Buka hanya bila berhak', async () => {
+test('K1: Form QC hanya dapat diubah bagi pemegang qcform: edit; opsional; dipilih lalu ikut terkirim; Buka hanya bila berhak', async () => {
   const { onSubmit } = renderForm({
-    canPickQcForm: true,
+    canViewQcForm: true,
+    canEditQcForm: true,
     openQcFormHref: (id) => `/qcform/${id}`,
   });
   expect(screen.getByRole('combobox', { name: 'Form QC' })).toHaveValue('');
@@ -702,6 +703,31 @@ test('Form QC: hanya tampil bagi pemegang qcform: view; opsional; dipilih lalu i
   );
 });
 
+test('K1: pemegang qcform: view saja melihat field Form QC nonaktif dengan nilai saat ini dan tetap mengirim nilai tersimpan apa adanya', async () => {
+  const { onSubmit } = renderForm({
+    canViewQcForm: true,
+    canEditQcForm: false,
+    openQcFormHref: (id) => `/qcform/${id}`,
+    currentQcForm: { id: 'qf1', name: 'Form Router', deleted: false },
+    defaultValues: {
+      ...toItemFormDefaults(),
+      brandId: 'b3',
+      businessUnitIds: ['bu-b'],
+      model: 'ES',
+      qcFormId: 'qf1',
+    },
+  });
+  const combo = screen.getByRole('combobox', { name: 'Form QC' });
+  expect(combo).toBeDisabled();
+  expect(combo).toHaveValue('Form Router');
+  expect(screen.queryByRole('button', { name: 'Kosongkan Form QC' })).toBeNull();
+  expect(screen.getByRole('link', { name: /Buka/ })).toHaveAttribute('href', '/qcform/qf1');
+  await userEvent.click(screen.getByRole('button', { name: 'Simpan' }));
+  await waitFor(() =>
+    expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ qcFormId: 'qf1' })),
+  );
+});
+
 test('Form QC: tanpa izin qcform field tersembunyi', async () => {
   renderForm();
   expect(screen.queryByRole('combobox', { name: 'Form QC' })).not.toBeInTheDocument();
@@ -709,7 +735,8 @@ test('Form QC: tanpa izin qcform field tersembunyi', async () => {
 
 test('Form QC: form tertaut yang sudah terhapus tetap berlabel nama + Terhapus dan terkirim apa adanya', async () => {
   const { onSubmit } = renderForm({
-    canPickQcForm: true,
+    canViewQcForm: true,
+    canEditQcForm: true,
     currentQcForm: { id: 'qf-lama', name: 'Form Lama', deleted: true },
     defaultValues: {
       ...toItemFormDefaults(),

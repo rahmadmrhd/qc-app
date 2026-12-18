@@ -1,7 +1,7 @@
 // `serials.lookupMany` membawa hasil Form QC terbaru sebagai nilai awal cek ulang (Task 10 rencana form QC custom).
 import { beforeEach, describe, expect, setDefaultTimeout, test } from 'bun:test';
 import { loadUserContext } from '@server/modules/access/context';
-import { saveQcForm } from '@server/modules/qcform/service';
+import { saveQcForm, setQcFormStatus } from '@server/modules/qcform/service';
 import { restCall } from '@server-test/rest-call';
 import { SERIAL_USERS, seedSerialWorld } from '@server-test/serial-fixtures';
 import { createTestEnv, type TestEnv } from '@server-test/test-env';
@@ -59,6 +59,7 @@ const qc = (versionId: string, extra: Record<string, unknown> = {}) => ({
   ...extra,
 });
 
+let formId: string;
 let versionId: string;
 
 async function admin() {
@@ -87,6 +88,7 @@ beforeEach(async () => {
     },
     await admin(),
   );
+  formId = saved.id;
   versionId = saved.versionId;
 });
 
@@ -171,5 +173,47 @@ describe('serials.lookupMany: qcResult', () => {
     const byNumber = new Map(found.map((f) => [f.serial, f]));
     expect(byNumber.get('LK1')?.qcResult.answers).toEqual({ a: 'satu' });
     expect(byNumber.get('LK2')?.qcResult.answers).toEqual({ a: 'dua' });
+  });
+});
+
+describe('serials.lookupMany: qcForm (definisi form aktif terbaru milik Tipe)', () => {
+  test('mengembalikan qcForm aktif terbaru untuk serial terbaca, termasuk saat item nonaktif atau di luar BU item', async () => {
+    await record('LK-OFF');
+    // Item dinonaktifkan DAN tautan BU-nya dilepas dari bu-a: serials.itemOptions tak memuatnya lagi, tetapi lookupMany
+    // tetap mengembalikan qcForm selama BU saat ini serial terbaca pengguna.
+    await env.DB.prepare("UPDATE items SET status = 'inactive' WHERE id = 'i-a1'").run();
+    await env.DB.prepare("DELETE FROM item_business_units WHERE item_id = 'i-a1'").run();
+
+    const [found] = await lookup(W, ['LK-OFF']);
+    expect(found.qcForm).toMatchObject({
+      formId,
+      name: 'Form A',
+      versionId,
+      version: 1,
+    });
+    expect(found.qcForm.fields.map((f: QcFormField) => f.key)).toEqual(['a', 's']);
+  });
+
+  test('tidak mengembalikan qcForm bila form nonaktif atau BU saat ini serial tak terbaca pengguna', async () => {
+    const id = await record('LK-GATE');
+    await env.DB.batch(
+      moveBuStatements(env, {
+        serialId: id,
+        fromBuId: 'bu-a',
+        toBuId: 'bu-b',
+        now: '2026-11-13T00:00:00.000Z',
+      }),
+    );
+    // W tidak boleh membaca BU B -> qcForm tidak boleh bocor.
+    const hidden = (await lookup(W, ['LK-GATE']))[0];
+    expect('qcForm' in hidden).toBe(false);
+    // BOTH boleh membaca BU B -> qcForm muncul.
+    const visible = (await lookup(BOTH, ['LK-GATE']))[0];
+    expect(visible.qcForm?.formId).toBe(formId);
+
+    // Nonaktifkan form -> qcForm hilang untuk semua pembaca.
+    await setQcFormStatus(env, { id: formId, status: 'inactive' }, await admin());
+    const afterOff = (await lookup(BOTH, ['LK-GATE']))[0];
+    expect('qcForm' in afterOff).toBe(false);
   });
 });

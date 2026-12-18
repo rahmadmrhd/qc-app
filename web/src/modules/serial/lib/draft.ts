@@ -1,5 +1,10 @@
 import { formatBuLabel } from '@shared/business-units';
-import type { SerialExistingDto, SerialRowInput, SerialRowResult } from '@shared/contract';
+import type {
+  SerialExistingDto,
+  SerialItemQcFormDto,
+  SerialRowInput,
+  SerialRowResult,
+} from '@shared/contract';
 import type { QcsnRow } from '@shared/serial-file';
 import {
   nextPairSlot,
@@ -63,6 +68,11 @@ export interface StagingExisting {
    * server mengungkapkannya dan unit pernah punya hasil form. Metadata: tak membuat Simpan dibatalkan.
    */
   qcResult?: SerialExistingDto['qcResult'] | undefined;
+  /**
+   * Definisi Form QC aktif terbaru milik Tipe serial ini dari `serials.lookupMany` (cadangan bagi item nonaktif atau
+   * di luar BU pengguna yang tidak kembali dari `serials.itemOptions`). Metadata: tak membuat Simpan dibatalkan.
+   */
+  qcForm?: SerialItemQcFormDto | undefined;
 }
 
 export interface StagingRow {
@@ -522,6 +532,7 @@ export function toExisting(dto: SerialExistingDto): StagingExisting {
       ? { serials: dto.serials.map(normalizeSerial) }
       : {}),
     ...(dto.qcResult !== undefined ? { qcResult: dto.qcResult } : {}),
+    ...(dto.qcForm !== undefined ? { qcForm: dto.qcForm } : {}),
   };
 }
 
@@ -742,7 +753,8 @@ export function applyLookupCounted(
         base.existing.lastEventAt === existing.lastEventAt &&
         base.existing.lastActorName === existing.lastActorName &&
         sameNumbers(base.existing.serials, existing.serials) &&
-        sameQcResultSeed(base.existing.qcResult, existing.qcResult)
+        sameQcResultSeed(base.existing.qcResult, existing.qcResult) &&
+        base.existing.qcForm?.versionId === existing.qcForm?.versionId
       ) {
         return base;
       }
@@ -873,11 +885,43 @@ export function toRowInput(row: StagingRow): SerialRowInput {
   };
 }
 
-export function toBatches<T>(rows: readonly T[], size: number = SERIAL_LIMITS.batchRows): T[][] {
+/** Estimasi batas ukuran body JSON UTF-8 per permintaan `serials.saveBatch` (~1,2 MB, agar terhindar dari 413). */
+export const SAVE_BATCH_MAX_BYTES = 1_200_000;
+/** Pembungkus `{"rows":[...]}` = 11 byte ASCII. */
+const BATCH_ENVELOPE_BYTES = 11;
+const utf8Encoder = new TextEncoder();
+
+function utf8JsonBytes(value: unknown): number {
+  return utf8Encoder.encode(JSON.stringify(value)).byteLength;
+}
+
+/**
+ * Memecah daftar menjadi batch menurut jumlah baris (`size`, bawaan 200) dan estimasi ukuran JSON UTF-8 (`maxBytes`,
+ * bawaan ~1,2 MB) dari payload kiriman `measure(row)`. Minimal 1 baris per batch (baris tunggal yang melebihi batas
+ * tetap dikirim sendiri), urutan dipertahankan.
+ */
+export function toBatches<T>(
+  rows: readonly T[],
+  size: number = SERIAL_LIMITS.batchRows,
+  maxBytes: number = SAVE_BATCH_MAX_BYTES,
+  measure: (row: T) => unknown = (row) => row,
+): T[][] {
   const batches: T[][] = [];
-  for (let index = 0; index < rows.length; index += size) {
-    batches.push(rows.slice(index, index + size));
+  let current: T[] = [];
+  let bytes = BATCH_ENVELOPE_BYTES;
+  for (const row of rows) {
+    const rowBytes = utf8JsonBytes(measure(row));
+    const added = current.length === 0 ? rowBytes : rowBytes + 1;
+    if (current.length > 0 && (current.length >= size || bytes + added > maxBytes)) {
+      batches.push(current);
+      current = [row];
+      bytes = BATCH_ENVELOPE_BYTES + rowBytes;
+    } else {
+      current.push(row);
+      bytes += added;
+    }
   }
+  if (current.length > 0) batches.push(current);
   return batches;
 }
 

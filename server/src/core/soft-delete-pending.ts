@@ -138,7 +138,7 @@ export const SOFT_DELETE_EXEMPT: Record<string, string> = {
     'Baca/tulis merk menurut id oleh pemanggil yang menilai `deletedAt` sendiri (hapus, pulihkan, status; rujukan merk item tetap sah walau terhapus).',
   'server/src/modules/brand/service.ts#brands@3#7a248a06':
     'Baca merk menurut id (hidup atau terhapus) untuk hapus/pulihkan/status; pemanggil menilai `deletedAt`.',
-  'server/src/modules/desktop/catalog.ts#brands@1#660f4b52':
+  'server/src/modules/desktop/catalog.ts#brands@1#1d7ab4a7':
     'Nama merk untuk tampilan/rujukan: merk terhapus tetap memberi nama pada item yang memakainya (keputusan T1, rujukan tersimpan tetap sah).',
   'server/src/modules/item/repo.ts#items@2#ebd0f806':
     'Baca menurut id yang SUDAH lolos penyaring hidup di pemanggil (daftar/detail) atau perencana hapus/pulihkan yang menilai `deletedAt` sendiri; JOIN merk = nama untuk tampilan.',
@@ -666,7 +666,7 @@ export const SOFT_DELETE_EXEMPT: Record<string, string> = {
     'Pemulihan unit pair memeriksa serial_count item apa adanya, juga bila item terhapus (rujukan tersimpan tetap sah)',
   'server/src/modules/qcform/repo.ts#qc_forms@1#480cf097':
     'Pemuat per id untuk rute get/hapus/pulihkan/simpan: sengaja membaca form hidup MAUPUN terhapus; pemanggil (readableForm, loadForAction, saveQcForm) menilai deleted_at dan hak (terhapus hanya untuk qcform: manage).',
-  'server/src/modules/qcform/repo.ts#brands@1#e27fcd0c':
+  'server/src/modules/qcform/repo.ts#brands@1#aea925e2':
     'Penampil rujukan: LEFT JOIN merk hanya untuk menampilkan nama merk Tipe tertaut walau merk terhapus; tak ada keputusan hak atau aturan.',
   'server/src/modules/qcform/service.ts#brands@1#d75067e9':
     'Penampil rujukan: pemilih Tipe menampilkan nama merk walau merk terhapus (LEFT JOIN dari item hidup); tak ada keputusan hak atau aturan.',
@@ -674,4 +674,6 @@ export const SOFT_DELETE_EXEMPT: Record<string, string> = {
     'Nama form tetap tampil pada hasil lama walau form-nya kemudian dihapus (hasil Tipe tetap terbaca); hanya label, tanpa efek aturan',
   'server/src/modules/item/repo.ts#qc_forms@1#6fdd8497':
     'Penampil rujukan: nama Form QC tertaut pada item tetap tampil walau form terhapus (qcFormDeleted menandainya); hanya label, bukan keputusan hak atau aturan.',
+  'server/src/modules/serial/qc-pdf/repo.ts#business_units@1#c047d343':
+    'Penampil rujukan: memuat kode/nama BU asal atau tujuan kejadian hasil QC walau BU sudah dihapus lunak (soft delete 9); hanya label tampilan, bukan hak atau pilihan.',
 };

@@ -3,7 +3,8 @@ import { screen } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
 import { mockMatchMedia } from '@/test/match-media';
 import { renderInRouter } from '@/test/render-in-router';
-import { QcFormView } from './qc-form-view';
+import { toQcFormSummary } from '../queries';
+import { QcFormView, qcFormDeleteUsage } from './qc-form-view';
 
 const form: QcFormDto = {
   id: 'f1',
@@ -67,4 +68,22 @@ test('hanya qcform: view: tidak ada Ubah, Aktifkan, atau Hapus', async () => {
 test('form tidak ada: pesan tidak ditemukan', async () => {
   await renderInRouter(<QcFormView form={undefined} onBack={vi.fn()} />);
   expect(screen.getByText('Form QC tidak ditemukan')).toBeInTheDocument();
+});
+
+test('G14(f): teks konfirmasi hapus dan ringkasan memakai form.itemCount (semua Tipe hidup), bukan hanya form.items.length', () => {
+  // Pembaca hanya melihat 1 Tipe di BU-nya, tetapi total Tipe hidup tertaut = 4.
+  const partialVisible: QcFormDto = { ...form, itemCount: 4 };
+  expect(qcFormDeleteUsage(partialVisible)).toBe(
+    'Dipakai 4 Tipe; Tipe itu akan dilepas dari form ini',
+  );
+  expect(toQcFormSummary(partialVisible).itemCount).toBe(4);
+  // Item di luar BU semua (items kosong) tetapi itemCount > 0 tetap memperingatkan.
+  expect(qcFormDeleteUsage({ ...form, items: [], itemCount: 2 })).toBe(
+    'Dipakai 2 Tipe; Tipe itu akan dilepas dari form ini',
+  );
+  // Tanpa itemCount (server lama): jatuh ke items.length.
+  expect(qcFormDeleteUsage({ ...form, itemCount: undefined })).toBe(
+    'Dipakai 1 Tipe; Tipe itu akan dilepas dari form ini',
+  );
+  expect(qcFormDeleteUsage({ ...form, items: [], itemCount: 0 })).toBeUndefined();
 });

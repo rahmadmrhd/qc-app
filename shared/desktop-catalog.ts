@@ -6,6 +6,7 @@
 import type { BusinessUnitRefDto, ItemStickerPhotoDto } from './contract';
 import { BRAND_ID_MAX, FIRMWARE_CODE_MAX } from './countrylock-bundle';
 import { QC_FORM_LIMITS, type QcFieldType, type QcFormField, validateQcFields } from './qc-form';
+import { SERIAL_PROOF_LIMITS } from './serials';
 import type { StickerRule, StickerStatus, StickerSystemKind } from './stickers';
 
 export const DESKTOP_CATALOG_VERSION = 1;
@@ -64,6 +65,10 @@ export interface CatalogItemDto {
    * form aktif tidak memilikinya.
    */
   qcFormId?: string;
+  /** Tipe wajib foto bukti QC (opsional: server lama tidak mengirimnya, dibaca false). */
+  proofRequired?: boolean;
+  /** Jumlah minimum foto bukti QC (1..5; opsional: server lama tidak mengirimnya, dibaca 1). */
+  proofMin?: number;
   businessUnits: BusinessUnitRefDto[];
   /** Stiker yang berlaku bagi item menurut aturan jenis (stiker aktif; urut nama), sudah diselesaikan server. */
   stickerIds: string[];
@@ -114,8 +119,8 @@ export const CATALOG_LIMITS = {
   files: 20000,
   /** BU dan lokasi aktif (jauh di bawah ini dalam praktik). */
   targets: 1000,
-  /** Definisi Form QC aktif yang dipakai item katalog. */
-  qcForms: 200,
+  /** Definisi Form QC aktif yang dipakai item katalog (sejajar items; ukuran total dijaga batas byte). */
+  qcForms: 5000,
 } as const;
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
@@ -248,6 +253,12 @@ function validItem(entry: unknown): boolean {
       (isString(entry.brandId) && entry.brandId !== '' && entry.brandId.length <= BRAND_ID_MAX)) &&
     (entry.qcFormId === undefined ||
       (isString(entry.qcFormId) && entry.qcFormId !== '' && entry.qcFormId.length <= 100)) &&
+    (entry.proofRequired === undefined || typeof entry.proofRequired === 'boolean') &&
+    (entry.proofMin === undefined ||
+      (typeof entry.proofMin === 'number' &&
+        Number.isInteger(entry.proofMin) &&
+        entry.proofMin >= 1 &&
+        entry.proofMin <= SERIAL_PROOF_LIMITS.perEntryMax)) &&
     isArrayOf(entry.businessUnits, CATALOG_LIMITS.targets, validRef) &&
     isArrayOf(entry.stickerIds, CATALOG_LIMITS.stickers, isString) &&
     isArrayOf(entry.stickerPhotos, 100, validPhoto)

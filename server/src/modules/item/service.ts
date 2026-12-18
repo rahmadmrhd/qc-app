@@ -709,11 +709,17 @@ async function resolveItemQcForm(
   env: Env,
   input: SaveItemInput,
   existing: ItemRecord | undefined,
+  actor: UserContext,
 ): Promise<string> {
   const kept = existing?.qcFormId ?? '';
   if (input.qcFormId === undefined) return kept;
   const wanted = input.qcFormId ?? '';
-  if (wanted === '' || wanted === kept) return wanted;
+  if (wanted === kept) return kept;
+  // Memasang, mengganti, atau melepas tautan Form QC wajib `qcform: edit` selain `item: edit` (keputusan 2026-12-18).
+  if (!hasLevel(actor.permissions.qcform, 'edit')) {
+    throw appError('FORBIDDEN', 'Anda tidak berhak mengubah tautan Form QC pada Tipe');
+  }
+  if (wanted === '') return '';
   if (!(await isUsableQcForm(env.DB, wanted))) {
     const message = 'Form QC tidak ditemukan';
     throw appError('VALIDATION', message, { qcFormId: message });
@@ -1081,7 +1087,7 @@ export async function planItemWrite(
   }
   const key = itemKey(brand.name, input.model);
   const firmware = await resolveItemFirmware(env, input, brand.id, existing);
-  const qcFormId = await resolveItemQcForm(env, input, existing);
+  const qcFormId = await resolveItemQcForm(env, input, existing, actor);
   const qcForm = await qcFormRefOf(env.DB, qcFormId);
   const parallelInject = resolveParallelInject(input, existing);
   const proof = resolveItemProof(input, existing);

@@ -20,12 +20,14 @@ import { ScanStep, type StrictInfo, type StrictScanResult } from './strict-scan-
 
 /** Konteks Tipe berform bagi pemindaian: definisi form terbaru serta item dan BU yang dipakai memuat stiker. */
 export interface QcScanContext {
-  definition: SerialItemQcFormDto;
+  /** Definisi form aktif terbaru dari `serials.itemOptions`; bila tak ada, `lookupMany` (`match.qcForm`) dipakai sebagai cadangan. */
+  definition?: SerialItemQcFormDto | undefined;
   itemId: string;
   buId: string;
-  /** Pilihan stiker bawaan rombongan (jumlah per stiker); 
-ull = belum diubah (semua yang berlaku). */
+  /** Pilihan stiker bawaan rombongan (jumlah per stiker); `null` = belum diubah (semua yang berlaku). */
   stickerChoice?: ReadonlyMap<string, number> | null;
+  /** Nama stiker bawaan (cadangan bila daftar stiker belum termuat/gagal). */
+  stickerNames?: ReadonlyMap<string, string>;
 }
 
 export interface QcScanDialogProps {
@@ -96,8 +98,10 @@ export function QcScanDialog({
   });
 
   if (serials !== null && !full) {
-    if (lookup.isPending) return null;
+    if (lookup.isPending && lookup.fetchStatus !== 'paused') return null;
     const match = lookup.data?.found.find((entry) => entry.itemId === qc.itemId);
+    const definition = qc.definition ?? match?.qcForm;
+    if (!definition) return null;
     return (
       <QcFormDialog
         item={{
@@ -108,10 +112,11 @@ export function QcScanDialog({
           locationLabel: info.locationLabel,
         }}
         serials={serials}
-        definition={qc.definition}
+        definition={definition}
         recheckSeed={match?.qcResult}
         proofMin={info.proofMin}
         initialStickers={match ? new Map() : (qc.stickerChoice ?? null)}
+        initialStickerNames={match ? undefined : qc.stickerNames}
         proof={proof}
         ownerId={ownerId}
         stamp={info.stamp}

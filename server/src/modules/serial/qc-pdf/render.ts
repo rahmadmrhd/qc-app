@@ -29,6 +29,8 @@ export interface QcPdfInput {
   actor: string;
   publicUrl: string;
   photos: QcPdfPhoto[];
+  /** Jumlah foto bukti yang gagal diproses atau berkasnya hilang dari penyimpanan (dicatat di lampiran). */
+  unavailablePhotoCount?: number;
 }
 
 const PAGE_W = 595;
@@ -67,34 +69,117 @@ function makeSanitizer(font: PDFFont): (text: string) => string {
   };
 }
 
+const widthCaches = new WeakMap<PDFFont, Map<number, Map<string, number>>>();
+
+function charWidthOf(font: PDFFont, size: number, ch: string): number {
+  let bySize = widthCaches.get(font);
+  if (!bySize) {
+    bySize = new Map();
+    widthCaches.set(font, bySize);
+  }
+  let byChar = bySize.get(size);
+  if (!byChar) {
+    byChar = new Map();
+    bySize.set(size, byChar);
+  }
+  let w = byChar.get(ch);
+  if (w === undefined) {
+    w = font.widthOfTextAtSize(ch, size);
+    byChar.set(ch, w);
+  }
+  return w;
+}
+
+/**
+ * Pemecah kata panjang sekali jalan (O(L)): menjumlahkan lebar per karakter ter-cache lalu mencocokkan tepat sekali
+ * dengan `widthOfTextAtSize` per baris agar akurat terhadap kerning tanpa beban O(L^3).
+ */
+function splitLongWord(
+  word: string,
+  font: PDFFont,
+  size: number,
+  width: number,
+  lines: string[],
+): string {
+  let start = 0;
+  while (start < word.length) {
+    let acc = 0;
+    let end = start;
+    while (end < word.length) {
+      const cw = charWidthOf(font, size, word.charAt(end));
+      if (end > start && acc + cw > width) break;
+      acc += cw;
+      end++;
+    }
+    let len = Math.max(1, end - start);
+    while (len > 1 && font.widthOfTextAtSize(word.slice(start, start + len), size) > width) {
+      len--;
+    }
+    while (
+      start + len < word.length &&
+      font.widthOfTextAtSize(word.slice(start, start + len + 1), size) <= width
+    ) {
+      len++;
+    }
+    if (start + len >= word.length) return word.slice(start);
+    lines.push(word.slice(start, start + len));
+    start += len;
+  }
+  return '';
+}
+
 function wrap(text: string, font: PDFFont, size: number, width: number): string[] {
   const lines: string[] = [];
   for (const paragraph of text.split('\n')) {
     let current = '';
     for (const word of paragraph.split(/ +/)) {
       if (!word) continue;
-      let w = word;
-      const candidate = current ? `${current} ${w}` : w;
+      const candidate = current ? `${current} ${word}` : word;
       if (font.widthOfTextAtSize(candidate, size) <= width) {
         current = candidate;
         continue;
       }
       if (current) lines.push(current);
       current = '';
-      while (font.widthOfTextAtSize(w, size) > width && w.length > 1) {
-        let cut = w.length - 1;
-        while (cut > 1 && font.widthOfTextAtSize(w.slice(0, cut), size) > width) cut--;
-        lines.push(w.slice(0, cut));
-        w = w.slice(cut);
+      if (font.widthOfTextAtSize(word, size) <= width) {
+        current = word;
+      } else {
+        current = splitLongWord(word, font, size, width, lines);
       }
-      current = w;
     }
     lines.push(current);
   }
   return lines;
 }
 
+/** Judul maks. `maxLines` baris: bila terlalu panjang, nama dipotong dengan "..." agar "versi N" selalu tampil. */
+function fitTitleLines(
+  formName: string,
+  version: number,
+  font: PDFFont,
+  size: number,
+  maxWidth: number,
+  maxLines = 3,
+): string[] {
+  const suffix = ` · versi ${version}`;
+  const fullLines = wrap(`${formName}${suffix}`, font, size, maxWidth);
+  if (fullLines.length <= maxLines) return fullLines;
+  let lo = 0;
+  let hi = formName.length;
+  while (lo < hi) {
+    const mid = (lo + hi + 1) >> 1;
+    const prefix = formName.slice(0, mid).trimEnd();
+    const candidate = prefix === '' ? `...${suffix}` : `${prefix}...${suffix}`;
+    if (wrap(candidate, font, size, maxWidth).length <= maxLines) lo = mid;
+    else hi = mid - 1;
+  }
+  const prefix = formName.slice(0, lo).trimEnd();
+  const fitted = prefix === '' ? `...${suffix}` : `${prefix}...${suffix}`;
+  return wrap(fitted, font, size, maxWidth).slice(0, maxLines);
+}
+
 function answerText(field: QcFormField, answers: QcAnswers): string {
+  if (!Object.hasOwn(answers, field.key)) return '-';
   const v = answers[field.key];
   if (v === undefined || (Array.isArray(v) ? v.length === 0 : v.trim() === '')) return '-';
   if (Array.isArray(v)) return v.join(', ');
@@ -133,11 +218,18 @@ export async function renderQcPdf(input: QcPdfInput): Promise<Uint8Array> {
 
   const text = (t: string, x: number, yy: number, size: number, f: PDFFont, color: RGB = BLACK) =>
     page.drawText(t, { x, y: yy, size, font: f, color });
+  const newPage = () => {
+    page = doc.addPage([PAGE_W, PAGE_H]);
+    y = PAGE_H - MARGIN;
+  };
+  const ensure = (h: number) => {
+    if (y - h < BOTTOM) newPage();
+  };
 
   // Header
-  const title = clean(`${input.formName} · versi ${input.version}`).replace(/\n/g, ' ');
+  const cleanFormName = clean(input.formName).replace(/\n/g, ' ').trim();
   drawQr(page, clean(input.publicUrl).replace(/\n/g, ''), PAGE_W - MARGIN - QR_SIZE, y, QR_SIZE);
-  const titleLines = wrap(title, bold, 16, LEFT_W).slice(0, 3);
+  const titleLines = fitTitleLines(cleanFormName, input.version, bold, 16, LEFT_W, 3);
   for (const l of titleLines) {
     y -= 18;
     text(l, MARGIN, y, 16, bold);
@@ -150,31 +242,70 @@ export async function renderQcPdf(input: QcPdfInput): Promise<Uint8Array> {
     color: LINE,
   });
 
-  // Verdict box
+  // Verdict box (`failNote` tidak dipotong diam-diam; mengalir ke halaman berikutnya bila panjang)
   const pass = input.verdict === 'pass';
   const color = pass ? GREEN : RED;
+  const fill = pass ? rgb(0.9, 0.97, 0.92) : rgb(0.99, 0.91, 0.91);
   const noteLines =
-    !pass && input.failNote.trim()
-      ? wrap(clean(input.failNote), font, 10, LEFT_W - 20).slice(0, 12)
-      : [];
-  const boxH = 34 + (noteLines.length ? noteLines.length * 12 + 6 : 0);
+    !pass && input.failNote.trim() ? wrap(clean(input.failNote), font, 10, LEFT_W - 20) : [];
   y -= 12;
-  page.drawRectangle({
-    x: MARGIN,
-    y: y - boxH,
-    width: LEFT_W,
-    height: boxH,
-    color: pass ? rgb(0.9, 0.97, 0.92) : rgb(0.99, 0.91, 0.91),
-    borderColor: color,
-    borderWidth: 1.2,
-  });
-  text(pass ? 'LOLOS' : 'TIDAK LOLOS', MARGIN + 10, y - 24, 18, bold, color);
-  let ny = y - 40;
-  for (const l of noteLines) {
-    text(l, MARGIN + 10, ny, 10, font, BLACK);
-    ny -= 12;
+  if (noteLines.length === 0) {
+    const boxH = 34;
+    page.drawRectangle({
+      x: MARGIN,
+      y: y - boxH,
+      width: LEFT_W,
+      height: boxH,
+      color: fill,
+      borderColor: color,
+      borderWidth: 1.2,
+    });
+    text(pass ? 'LOLOS' : 'TIDAK LOLOS', MARGIN + 10, y - 24, 18, bold, color);
+    y -= boxH + 14;
+  } else {
+    const firstCap = Math.max(1, Math.floor((y - BOTTOM - 40) / 12));
+    const firstChunk = noteLines.slice(0, firstCap);
+    const firstH = 34 + firstChunk.length * 12 + 6;
+    page.drawRectangle({
+      x: MARGIN,
+      y: y - firstH,
+      width: LEFT_W,
+      height: firstH,
+      color: fill,
+      borderColor: color,
+      borderWidth: 1.2,
+    });
+    text('TIDAK LOLOS', MARGIN + 10, y - 24, 18, bold, color);
+    let ny = y - 40;
+    for (const l of firstChunk) {
+      text(l, MARGIN + 10, ny, 10, font, BLACK);
+      ny -= 12;
+    }
+    y -= firstH + 14;
+    let idx = firstChunk.length;
+    while (idx < noteLines.length) {
+      newPage();
+      const cap = Math.max(1, Math.floor((y - BOTTOM - 18) / 12));
+      const chunk = noteLines.slice(idx, idx + cap);
+      const contH = chunk.length * 12 + 16;
+      page.drawRectangle({
+        x: MARGIN,
+        y: y - contH,
+        width: LEFT_W,
+        height: contH,
+        color: fill,
+        borderColor: color,
+        borderWidth: 1.2,
+      });
+      let cy = y - 16;
+      for (const l of chunk) {
+        text(l, MARGIN + 10, cy, 10, font, BLACK);
+        cy -= 12;
+      }
+      y -= contH + 14;
+      idx += chunk.length;
+    }
   }
-  y -= boxH + 14;
 
   // Summary
   const buText =
@@ -194,26 +325,24 @@ export async function renderQcPdf(input: QcPdfInput): Promise<Uint8Array> {
   ];
   for (const [k, v] of summary) {
     const lines = wrap(v, bold, 10, LEFT_W - 110);
+    ensure(14);
     text(k, MARGIN, y - 10, 10, font, GREY);
     for (const l of lines) {
+      ensure(14);
       text(l, MARGIN + 110, y - 10, 10, bold);
       y -= 14;
     }
   }
-  y = Math.min(y, PAGE_H - MARGIN - QR_SIZE - 6) - 10;
+  if (doc.getPageCount() === 1) {
+    y = Math.min(y, PAGE_H - MARGIN - QR_SIZE - 6);
+  }
+  y -= 10;
 
   // Answer table
   const LABEL_W = 190;
   const ANSWER_X = MARGIN + LABEL_W + 10;
   const ANSWER_W = CONTENT_W - LABEL_W - 10;
   const LH = 12;
-  const newPage = () => {
-    page = doc.addPage([PAGE_W, PAGE_H]);
-    y = PAGE_H - MARGIN;
-  };
-  const ensure = (h: number) => {
-    if (y - h < BOTTOM) newPage();
-  };
 
   for (const field of input.fields) {
     if (field.type === 'section') {
@@ -262,6 +391,7 @@ export async function renderQcPdf(input: QcPdfInput): Promise<Uint8Array> {
   }
 
   // Photo attachments
+  const unavailableCount = Math.max(0, Math.trunc(input.unavailablePhotoCount ?? 0));
   if (input.photos.length > 0) {
     const GAP = 16;
     const CELL_W = (CONTENT_W - GAP) / 2;
@@ -270,6 +400,10 @@ export async function renderQcPdf(input: QcPdfInput): Promise<Uint8Array> {
     newPage();
     text('Lampiran foto', MARGIN, y - 14, 14, bold);
     y -= 32;
+    if (unavailableCount > 0) {
+      text(`${unavailableCount} foto bukti tidak tersedia`, MARGIN, y, 9.5, font, GREY);
+      y -= 18;
+    }
     let col = 0;
     for (const photo of input.photos) {
       let image: Awaited<ReturnType<typeof doc.embedJpg>> | null = null;
@@ -325,6 +459,13 @@ export async function renderQcPdf(input: QcPdfInput): Promise<Uint8Array> {
         col = 1;
       }
     }
+  } else if (unavailableCount > 0) {
+    ensure(46);
+    y -= 14;
+    text('Lampiran foto', MARGIN, y - 12, 11, bold);
+    y -= 26;
+    text(`${unavailableCount} foto bukti tidak tersedia`, MARGIN, y, 9.5, font, GREY);
+    y -= 14;
   }
 
   // Footers

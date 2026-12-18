@@ -221,8 +221,9 @@ export async function loadQcResultView(
   const toCode = typeof rawBu?.toCode === 'string' ? rawBu.toCode.trim() : '';
   let buMove: { from: string; to: string } | undefined;
   let buLabel = formatBuLabel({ code: serial.bu_code, name: serial.bu_name });
-  if ((fromId !== '' || fromCode !== '') && (toId !== '' || toCode !== '')) {
-    // Riwayat BU memuat kode & nama BU asal maupun tujuan (tahan versi walau nama tak disimpan di `data.bu` atau serial pindah lagi).
+  if (fromId !== '' || fromCode !== '' || toId !== '' || toCode !== '') {
+    // Riwayat BU dan tabel BU memuat kode & nama BU asal maupun tujuan dari BU yang SAMA; bila BU tak dapat dimuat
+    // (atau hanya kode yang tersimpan), tampilkan kode saja agar tidak mencampur kode dengan nama BU lain.
     const history = live ? await loadBuHistory(env.DB, record.serialId) : [];
     const byId = new Map(
       history.map((entry) => [
@@ -230,8 +231,28 @@ export async function loadQcResultView(
         { code: entry.bu_code.trim(), name: entry.bu_name.trim() },
       ]),
     );
-    const fromLabel = formatBuLabel(byId.get(fromId) ?? { code: fromCode });
-    const toLabel = formatBuLabel(byId.get(toId) ?? { code: toCode });
+    const serialBuId = serial.bu_id.trim();
+    if (serialBuId !== '' && !byId.has(serialBuId)) {
+      byId.set(serialBuId, { code: serial.bu_code.trim(), name: serial.bu_name.trim() });
+    }
+    const missingIds = [...new Set([fromId, toId].filter((id) => id !== '' && !byId.has(id)))];
+    if (missingIds.length > 0) {
+      const extra = await env.DB.prepare(
+        `SELECT id, code, name FROM business_units WHERE id IN (${missingIds.map(() => '?').join(', ')})`,
+      )
+        .bind(...missingIds)
+        .all<{ id: string; code: string; name: string }>();
+      for (const row of extra.results) {
+        byId.set(row.id.trim(), { code: row.code.trim(), name: row.name.trim() });
+      }
+    }
+    const labelOf = (id: string, code: string): string => {
+      const found = id !== '' ? byId.get(id) : undefined;
+      if (found) return formatBuLabel({ code: found.code || code, name: found.name });
+      return formatBuLabel({ code });
+    };
+    const fromLabel = labelOf(fromId, fromCode);
+    const toLabel = labelOf(toId, toCode);
     if (toLabel !== '') buLabel = toLabel;
     if (fromLabel !== '' && toLabel !== '' && fromLabel !== toLabel) {
       buMove = { from: fromLabel, to: toLabel };

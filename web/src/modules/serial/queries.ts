@@ -123,6 +123,8 @@ export function serialLookupManyQueryOptions(serials: readonly string[]) {
   return queryOptions({
     queryKey: serialKeys.lookupMany(serials),
     queryFn: () => api('serials.lookupMany', { serials: [...serials] }),
+    // Selalu jalankan juga saat onlineManager offline agar gagal jaringan langsung ke error (tidak paused/pending).
+    networkMode: 'always',
     staleTime: 0,
     gcTime: 0,
     retry: false,
@@ -198,7 +200,7 @@ function refreshQcResult(queryClient: QueryClient, result: SerialQcResultDto): v
   markStale(queryClient, serialKeys.history(result.serialId), accessKeys.audit);
 }
 
-/** Membuat ulang PDF hasil QC (`serial: edit`); status kembali `pending` dan tautan publik tetap sama. */
+/** Membuat ulang PDF hasil QC (`serial: manage`); status kembali `pending` dan tautan publik tetap sama. */
 export function useRegenerateQcPdf() {
   const queryClient = useQueryClient();
   return useMutation({

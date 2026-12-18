@@ -39,6 +39,7 @@ import { canonicalFieldsJson, parseQcFieldsJson, type QcFormRecord } from './mod
 import {
   claimItemsForFormStmts,
   findLiveFormByName,
+  findLiveFormUpdatedAts,
   findLiveItemStates,
   findQcFormAny,
   findQcFormVersion,
@@ -49,6 +50,7 @@ import {
   loadFormCounts,
   releaseAllItemsStmt,
   releaseItemsFromFormStmt,
+  touchQcFormsStmt,
   updateQcFormStmt,
 } from './repo';
 import { QC_FORM_LIST_DEFAULT_LIMIT, QC_FORM_OPTIONS_DEFAULT_LIMIT } from './validate';
@@ -95,11 +97,15 @@ function formSnapshot(
   };
 }
 
-/** Waktu tulis baru yang SELALU lebih besar dari `previous` (agar penjaga `updated_at` tak terkecoh jam yang sama). */
-function nextUpdatedAt(env: Env, previous: string): string {
+/** Waktu tulis baru yang SELALU lebih besar dari semua `previous` (agar penjaga `updated_at` tak terkecoh jam yang sama). */
+function nextUpdatedAt(env: Env, ...previous: string[]): string {
   const now = nowIso(env);
-  if (previous === '' || now > previous) return now;
-  return new Date(Date.parse(previous) + 1).toISOString();
+  let latest = '';
+  for (const stamp of previous) {
+    if (stamp !== '' && stamp > latest) latest = stamp;
+  }
+  if (latest === '' || now > latest) return now;
+  return new Date(Date.parse(latest) + 1).toISOString();
 }
 
 interface FormParts {
@@ -146,6 +152,7 @@ function toDto(record: QcFormRecord, parts: FormParts): QcFormDto {
     versionId: parts.versionId,
     fields: parts.fields,
     items: parts.items,
+    itemCount: parts.itemTotal,
     resultCount: parts.resultCount,
     createdAt: record.createdAt,
     createdBy: record.createdBy,
@@ -297,8 +304,23 @@ export async function saveQcForm(
     .filter((item) => manageable(item.id) && !input.itemIds.includes(item.id))
     .map((item) => item.id);
   const finalItemCount = owned.length - toRemove.length + toAdd.length;
+  const lostFormIds = [
+    ...new Set(
+      toAdd
+        .map((id) => states.get(id)?.qcFormId ?? '')
+        .filter((prevId) => prevId !== '' && prevId !== formId),
+    ),
+  ].sort();
+  const lostUpdatedAts =
+    lostFormIds.length > 0 ? await findLiveFormUpdatedAts(env.DB, lostFormIds) : [];
 
-  const now = nextUpdatedAt(env, existing?.updatedAt ?? '');
+  const now = nextUpdatedAt(
+    env,
+    existing?.updatedAt ?? '',
+    ...toAdd.map((id) => states.get(id)?.updatedAt ?? ''),
+    ...toRemove.map((id) => states.get(id)?.updatedAt ?? ''),
+    ...lostUpdatedAts,
+  );
   const status: QcFormStatus = input.status ?? existing?.status ?? 'active';
   const record: QcFormRecord = {
     id: formId,
@@ -350,8 +372,9 @@ export async function saveQcForm(
     );
   }
   stmts.push(
-    ...claimItemsForFormStmts(env.DB, formId, toAdd),
-    ...releaseItemsFromFormStmt(env.DB, formId, toRemove),
+    ...claimItemsForFormStmts(env.DB, formId, toAdd, now, user.email),
+    ...releaseItemsFromFormStmt(env.DB, formId, toRemove, now, user.email),
+    ...touchQcFormsStmt(env.DB, lostFormIds, now, user.email),
     writeAudit(env.DB, {
       ts: now,
       actor: user.email,
@@ -434,15 +457,15 @@ async function planRemove(
   if (record.status !== 'inactive') {
     throw appError('CONFLICT', 'Nonaktifkan form dulu sebelum dihapus');
   }
-  const now = nextUpdatedAt(env, record.updatedAt);
   const linked = await listLinkedItems(env.DB, record.id);
+  const now = nextUpdatedAt(env, record.updatedAt, ...linked.map((item) => item.updatedAt));
   return {
     dto: { id: record.id },
     stmts: [
       versionGuardStmt(env.DB, 'qc_forms', record.id, record.updatedAt, 'live'),
       softDeleteStmt(env.DB, 'qc_forms', record.id, user.email, now),
       stampStmt(env.DB, 'qc_forms', record.id, now, user.email),
-      releaseAllItemsStmt(env.DB, record.id),
+      releaseAllItemsStmt(env.DB, record.id, now, user.email),
       writeAudit(env.DB, {
         ts: now,
         actor: user.email,

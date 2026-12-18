@@ -299,3 +299,82 @@ test('tombol Unduh PDF tampil hanya saat pdfAvailable dan mengunduh lewat rute p
   );
   click.mockRestore();
 });
+
+test('G14(a): tombol Cetak tampil hanya saat pdfAvailable dan mencetak PDF publik lewat iframe', async () => {
+  const createUrl = vi.fn(() => 'blob:public-print-pdf');
+  const revokeUrl = vi.fn();
+  vi.stubGlobal(
+    'URL',
+    Object.assign(URL, { createObjectURL: createUrl, revokeObjectURL: revokeUrl }),
+  );
+  fetchMock
+    .mockResolvedValueOnce(jsonResponse({ ...DTO, pdfAvailable: true }))
+    .mockResolvedValueOnce(
+      new Response(new Uint8Array([37, 80, 68, 70]), {
+        status: 200,
+        headers: { 'content-type': 'application/pdf' },
+      }),
+    );
+
+  const first = renderPage();
+  const printBtn = await screen.findByRole('button', { name: 'Cetak' });
+  await userEvent.click(printBtn);
+  await waitFor(() => expect(createUrl).toHaveBeenCalledTimes(1));
+  const iframe = document.querySelector('iframe[src="blob:public-print-pdf"]') as HTMLIFrameElement;
+  expect(iframe).not.toBeNull();
+  const printSpy = vi.fn();
+  Object.defineProperty(iframe, 'contentWindow', {
+    configurable: true,
+    value: {
+      focus: vi.fn(),
+      print: printSpy,
+      addEventListener: vi.fn(),
+    },
+  });
+  iframe.dispatchEvent(new Event('load'));
+  expect(printSpy).toHaveBeenCalledTimes(1);
+  const [pdfUrl, pdfInit] = fetchMock.mock.calls[1] as [string, RequestInit];
+  expect(pdfUrl).toBe(`/api/public/qc-results/${TOKEN}/pdf`);
+  expect(pdfInit.credentials).toBe('omit');
+  expect(pdfInit.referrerPolicy).toBe('no-referrer');
+  iframe.remove();
+  first.unmount();
+
+  // Bila pdfAvailable false: tombol Cetak tidak tampil.
+  fetchMock.mockResolvedValueOnce(jsonResponse({ ...DTO, pdfAvailable: false }));
+  const second = renderPage();
+  await screen.findByRole('heading', { name: 'ZX30P-00418' });
+  expect(screen.queryByRole('button', { name: 'Cetak' })).toBeNull();
+  second.unmount();
+
+  // Bila gagal mengambil PDF: tampil pesan galat.
+  fetchMock
+    .mockResolvedValueOnce(jsonResponse({ ...DTO, pdfAvailable: true }))
+    .mockResolvedValueOnce(jsonResponse({ code: 'NOT_FOUND' }, 404));
+  renderPage();
+  await userEvent.click(await screen.findByRole('button', { name: 'Cetak' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent(
+    'PDF tidak tersedia atau tautan sudah tidak berlaku.',
+  );
+});
+
+test('K2: menampilkan BU (buLabel) dan lokasi (locationLabel) di ringkasan, dan menyembunyikannya bila kosong', async () => {
+  fetchMock.mockResolvedValueOnce(
+    jsonResponse({
+      ...DTO,
+      buLabel: 'NET - Networking',
+      locationLabel: 'Gudang Jakarta',
+    }),
+  );
+  const first = renderPage();
+  await screen.findByRole('heading', { name: 'ZX30P-00418' });
+  expect(screen.getByText('NET - Networking')).toBeInTheDocument();
+  expect(screen.getByText('Gudang Jakarta')).toBeInTheDocument();
+  first.unmount();
+
+  fetchMock.mockResolvedValueOnce(jsonResponse({ ...DTO, buLabel: '', locationLabel: '' }));
+  renderPage();
+  await screen.findByRole('heading', { name: 'ZX30P-00418' });
+  expect(screen.queryByText('BU:')).toBeNull();
+  expect(screen.queryByText('Lokasi:')).toBeNull();
+});

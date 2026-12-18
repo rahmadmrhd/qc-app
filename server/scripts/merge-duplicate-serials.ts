@@ -254,6 +254,10 @@ async function foldLoser(tx: DbTx, winner: DupRow, loser: DupRow, now: string): 
     .bind(to, from)
     .run();
   await tx
+    .prepare('UPDATE serial_qc_results SET serial_id = ? WHERE serial_id = ?')
+    .bind(to, from)
+    .run();
+  await tx
     .prepare('UPDATE notifications SET serial_id = ? WHERE serial_id = ?')
     .bind(to, from)
     .run();

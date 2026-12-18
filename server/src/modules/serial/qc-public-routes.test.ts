@@ -174,9 +174,11 @@ describe('GET /api/public/qc-results/:token', () => {
     expect(Object.keys(body).sort()).toEqual([
       'actorName',
       'answers',
+      'buLabel',
       'fields',
       'formName',
       'itemLabel',
+      'locationLabel',
       'pdfAvailable',
       'photos',
       'resultId',
@@ -192,6 +194,8 @@ describe('GET /api/public/qc-results/:token', () => {
       verdict: 'pass',
       serials: ['QC1'],
       itemLabel: 'Merk Alfa',
+      buLabel: 'A - A',
+      locationLabel: 'Surabaya',
       testDate: '2026-11-01',
       actorName: 'Wati Pencatat',
       answers: { a: 'baik' },
@@ -448,6 +452,21 @@ describe('GET /api/public/qc-results/:token/pdf', () => {
     expect(await rows('SELECT 1 FROM rate_limits WHERE `key` = ?', `qc-result:${IP}`)).toHaveLength(
       0,
     );
+  });
+
+  test('PDF lama tetap tersedia (pdfAvailable true dan /pdf 200) walau pdf_state kembali pending atau failed', async () => {
+    const result = await saveResult('QC-KEEP-PUB');
+    await runPendingJobs(env);
+    for (const state of ['pending', 'failed'] as const) {
+      await env.DB.prepare('UPDATE serial_qc_results SET pdf_state = ? WHERE id = ?')
+        .bind(state, result.id)
+        .run();
+      const dto = (await (await page(result.public_token)).json()) as Json;
+      expect(dto.pdfAvailable).toBe(true);
+      const res = await pdf(result.public_token);
+      expect(res.status).toBe(200);
+      expect(res.headers.get('content-type')).toBe('application/pdf');
+    }
   });
 
   test('token salah/cacat/dicabut/terhapus = 404 seragam dan ikut batas laju; berkas asing/hilang = 404 tanpa batas laju', async () => {

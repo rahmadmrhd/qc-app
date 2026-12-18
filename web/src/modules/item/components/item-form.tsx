@@ -109,8 +109,10 @@ export interface ItemFormProps {
   /** Tautan ke halaman lihat merk/BU (tab baru); tidak disediakan bila user tak berhak melihatnya, sehingga tombolnya hilang. */
   openBrandHref?: (id: string) => string | null;
   openBusinessUnitHref?: (id: string) => string | null;
-  /** Pemegang `qcform: view`: field "Form QC" tampil; tanpa ini field disembunyikan (dan `qcFormId` tidak dikirim). */
-  canPickQcForm?: boolean;
+  /** Pemegang `qcform: view`: field "Form QC" tampil (nonaktif bila tanpa `qcform: edit`). */
+  canViewQcForm?: boolean;
+  /** Pemegang `qcform: edit`: field "Form QC" dapat diubah (memasang, mengganti, melepas tautan). */
+  canEditQcForm?: boolean;
   /** Tautan Buka ke halaman lihat Form QC; tidak disediakan bila user tak berhak. */
   openQcFormHref?: (id: string) => string | null;
   /** Form QC yang kini tertaut pada item yang diubah (untuk label bila tak ada di daftar aktif, mis. terhapus/nonaktif). */
@@ -162,7 +164,8 @@ export function ItemForm({
   onCreateBusinessUnit,
   openBrandHref,
   openBusinessUnitHref,
-  canPickQcForm = false,
+  canViewQcForm = false,
+  canEditQcForm = false,
   openQcFormHref,
   currentQcForm,
   stickers = [],
@@ -196,11 +199,16 @@ export function ItemForm({
     cleared.has(key) ? undefined : fieldErrors?.[key];
   const clear = (key: keyof ItemFieldErrors) =>
     setCleared((previous) => (previous.has(key) ? previous : new Set(previous).add(key)));
+  const showQcForm = canViewQcForm || canEditQcForm;
+  const qcFormEditable = canEditQcForm;
   const form = useForm({
     defaultValues,
     validators: { onSubmit: itemFormSchema },
     onSubmit: async ({ value }) => {
-      await onSubmit(itemFormSchema.parse(value));
+      const parsed = itemFormSchema.parse(value);
+      await onSubmit(
+        qcFormEditable ? parsed : { ...parsed, qcFormId: defaultValues.qcFormId ?? '' },
+      );
     },
   });
   useUnsavedChanges(useStore(form.store, (state) => state.isDirty && !state.isSubmitSuccessful));
@@ -214,9 +222,9 @@ export function ItemForm({
   const selectedBrandId = useStore(form.store, (state) => state.values.brandId);
   // Pilihan firmware milik Merk terpilih (daftar dinamis server, satu query per id Merk).
   const firmwareOptions = useFirmwareOptions(selectedBrandId);
-  // Pilihan Form QC aktif (pencarian di server); tanpa izin `qcform: view` tidak ada panggilan sama sekali.
+  // Pilihan Form QC aktif (pencarian di server); hanya dimuat bila pengguna boleh mengubah tautan (`qcform: edit`).
   const [qcFormTerm, setQcFormTerm] = useState('');
-  const qcFormChoices = useQcFormOptions(qcFormTerm, canPickQcForm);
+  const qcFormChoices = useQcFormOptions(qcFormTerm, qcFormEditable);
   const qcFormLabel = (id: string) => {
     const listed = qcFormChoices.find((choice) => choice.id === id);
     if (listed) return listed.name;
@@ -660,7 +668,7 @@ export function ItemForm({
             ) : null
           }
         </form.Subscribe>
-        {canPickQcForm ? (
+        {showQcForm ? (
           <form.Field name="qcFormId">
             {(field) => (
               <div className="space-y-1.5">
@@ -668,12 +676,14 @@ export function ItemForm({
                   id="item-qc-form"
                   label="Form QC"
                   placeholder="Pilih Form QC (opsional)"
+                  disabled={!qcFormEditable}
                   value={field.state.value ? field.state.value : null}
                   labelOf={qcFormLabel}
                   options={qcFormChoices.map((choice) => ({ id: choice.id, label: choice.name }))}
                   hasMore={qcFormChoices.length >= QC_FORM_OPTION_LIMIT}
                   onSearchChange={setQcFormTerm}
                   onChange={(id) => {
+                    if (!qcFormEditable) return;
                     field.handleChange(id ?? '');
                     clear('qcFormId');
                   }}
@@ -681,7 +691,9 @@ export function ItemForm({
                   error={errorText([...field.state.meta.errors, serverError('qcFormId')])}
                 />
                 <p className="text-xs text-muted-foreground">
-                  Form isian QC yang dipakai saat mencatat Serial Number tipe ini.
+                  {qcFormEditable
+                    ? 'Form isian QC yang dipakai saat mencatat Serial Number tipe ini.'
+                    : 'Form isian QC untuk tipe ini. Butuh izin ubah Form QC untuk menggantinya.'}
                 </p>
               </div>
             )}

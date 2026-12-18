@@ -1,4 +1,5 @@
 // Model dan validasi form QC kustom (murni; dipakai server dan web).
+import { hasBidiControls, hasControlChars } from './text';
 
 export const QC_FORM_LIMITS = {
   fieldsMax: 60,
@@ -6,6 +7,7 @@ export const QC_FORM_LIMITS = {
   labelMax: 200,
   helpMax: 500,
   textareaMax: 2000,
+  numberMax: 64,
   failNoteMax: 1000,
 } as const;
 
@@ -33,6 +35,21 @@ export type QcAnswers = Record<string, string | string[]>;
 
 const NUMBER_RE = /^-?\d+(\.\d+)?$/;
 
+/** Bentuk key isian aman (identifier ringkas tanpa spasi/simbol dan bukan properti bawaan Object). */
+export const QC_FIELD_KEY_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
+export const FORBIDDEN_QC_FIELD_KEYS: ReadonlySet<string> = new Set([
+  '__proto__',
+  'constructor',
+  'prototype',
+  'toString',
+  'valueOf',
+  'hasOwnProperty',
+]);
+
+export function isSafeQcFieldKey(key: string): boolean {
+  return QC_FIELD_KEY_PATTERN.test(key) && !FORBIDDEN_QC_FIELD_KEYS.has(key);
+}
+
 function isIsoDate(v: string): boolean {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(v);
   if (!m) return false;
@@ -57,6 +74,16 @@ function isIsoDate(v: string): boolean {
   return d <= (days[mo - 1] ?? 0);
 }
 
+/** Bantuan boleh multibaris: tolak karakter kontrol selain baris baru dan tab, serta pengatur arah teks. */
+function hasBadHelpChars(help: string): boolean {
+  if (hasBidiControls(help)) return true;
+  for (let i = 0; i < help.length; i++) {
+    const c = help.charCodeAt(i);
+    if ((c < 32 && c !== 9 && c !== 10) || c === 127) return true;
+  }
+  return false;
+}
+
 export function validateQcFields(fields: readonly QcFormField[]): string | null {
   if (fields.length > QC_FORM_LIMITS.fieldsMax) {
     return `Maksimal ${QC_FORM_LIMITS.fieldsMax} isian per form`;
@@ -65,9 +92,15 @@ export function validateQcFields(fields: readonly QcFormField[]): string | null 
   for (const [i, f] of fields.entries()) {
     const n = i + 1;
     if (!f.key.trim()) return `Isian ${n}: key wajib diisi`;
+    if (!isSafeQcFieldKey(f.key)) {
+      return `Isian ${n}: key hanya boleh huruf, angka, garis bawah, atau strip (maks. 64 karakter)`;
+    }
     if (keys.has(f.key)) return `Isian ${n}: key "${f.key}" dipakai ganda`;
     keys.add(f.key);
     if (!f.label.trim()) return `Isian ${n}: label wajib diisi`;
+    if (hasControlChars(f.label)) return `Isian ${n}: label memuat karakter kontrol`;
+    if (hasBadHelpChars(f.help)) return `Isian ${n}: bantuan memuat karakter kontrol`;
+    if (hasControlChars(f.unit)) return `Isian ${n}: satuan memuat karakter kontrol`;
     if (f.label.length > QC_FORM_LIMITS.labelMax) {
       return `Isian ${n}: label maksimal ${QC_FORM_LIMITS.labelMax} karakter`;
     }
@@ -85,8 +118,13 @@ export function validateQcFields(fields: readonly QcFormField[]): string | null 
         return `Isian ${n}: maksimal ${QC_FORM_LIMITS.optionsMax} pilihan`;
       }
       const seen = new Set<string>();
-      for (const o of f.options) {
-        if (!o.trim()) return `Isian ${n}: pilihan tidak boleh kosong`;
+      for (const rawOption of f.options) {
+        const o = rawOption.trim();
+        if (!o) return `Isian ${n}: pilihan tidak boleh kosong`;
+        if (hasControlChars(o)) return `Isian ${n}: pilihan memuat karakter kontrol`;
+        if (o.length > QC_FORM_LIMITS.labelMax) {
+          return `Isian ${n}: pilihan maksimal ${QC_FORM_LIMITS.labelMax} karakter`;
+        }
         if (seen.has(o)) return `Isian ${n}: pilihan "${o}" ganda`;
         seen.add(o);
       }
@@ -116,7 +154,7 @@ export function validateQcAnswers(
   }
   for (const f of fields) {
     if (f.type === 'section') continue;
-    const v = answers[f.key];
+    const v = Object.hasOwn(answers, f.key) ? answers[f.key] : undefined;
     if (isEmpty(v)) {
       if (f.required) return `"${f.label}" wajib diisi`;
       continue;
@@ -125,11 +163,15 @@ export function validateQcAnswers(
       if (!Array.isArray(v)) return `"${f.label}" harus berupa daftar pilihan`;
       if (v.some((x) => !f.options.includes(x)))
         return `"${f.label}" memuat pilihan yang tidak dikenal`;
+      if (new Set(v).size !== v.length) return `"${f.label}" memuat pilihan ganda`;
       continue;
     }
     if (typeof v !== 'string') return `"${f.label}" harus berupa teks`;
     switch (f.type) {
       case 'number':
+        if (v.length > QC_FORM_LIMITS.numberMax) {
+          return `"${f.label}" maksimal ${QC_FORM_LIMITS.numberMax} karakter`;
+        }
         if (!NUMBER_RE.test(v.trim())) return `"${f.label}" harus berupa angka`;
         break;
       case 'select':
@@ -160,7 +202,7 @@ export function carryAnswers(
   const answers: QcAnswers = {};
   const dropped: string[] = [];
   for (const [key, value] of Object.entries(previous)) {
-    if (isEmpty(value)) continue;
+    if (key === '__proto__' || isEmpty(value)) continue;
     const prev = prevByKey.get(key);
     const next = nextByKey.get(key);
     if (!prev || !next || prev.type !== next.type) {

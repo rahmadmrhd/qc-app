@@ -56,6 +56,14 @@ const FIELD_COLUMNS: DataColumn<QcFormField>[] = [
   },
 ];
 
+/** Teks peringatan hapus Form QC: memakai total semua Tipe hidup tertaut (`itemCount`), bukan hanya yang terlihat di BU pembaca. */
+export function qcFormDeleteUsage(
+  form: Pick<QcFormDto, 'items' | 'itemCount'>,
+): string | undefined {
+  const count = form.itemCount ?? form.items.length;
+  return count > 0 ? `Dipakai ${count} Tipe; Tipe itu akan dilepas dari form ini` : undefined;
+}
+
 /** Halaman baca satu Form QC (kit `ViewPage`): ringkasan, tabel isian, dan Tipe terhubung. */
 export function QcFormView({
   form,

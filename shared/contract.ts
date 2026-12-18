@@ -572,6 +572,8 @@ export interface QcFormDto {
   fields: QcFormField[];
   /** Tipe tertaut yang terlihat bagi pembaca (BU); Tipe di luar BU pembaca tidak disebut. */
   items: QcFormItemDto[];
+  /** Jumlah SEMUA Tipe (item hidup) yang tertaut ke form ini, tanpa memandang BU pembaca. */
+  itemCount?: number;
   resultCount: number;
   createdAt: string;
   createdBy: string;
@@ -3578,6 +3580,11 @@ export interface SerialExistingDto {
     fields: QcFormField[];
     verdict: 'pass' | 'fail';
   };
+  /**
+   * Definisi Form QC AKTIF terbaru milik Tipe serial ini (tidak bergantung pada status/BU item di `serials.itemOptions`).
+   * Hanya bila BU saat ini serial terbaca pengguna (gerbang yang sama dengan `qcResult`/`unitLocationId`).
+   */
+  qcForm?: SerialItemQcFormDto;
 }
 export interface SerialLookupManyOutput {
   found: SerialExistingDto[];

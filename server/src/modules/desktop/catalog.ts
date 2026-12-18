@@ -29,6 +29,7 @@ import {
 } from '@shared/desktop-catalog';
 import { type MatchItem, parseItemFilter } from '@shared/item-match';
 import { validateQcFields } from '@shared/qc-form';
+import { SERIAL_PROOF_LIMITS } from '@shared/serials';
 import {
   type MatchSticker,
   type StickerRule,
@@ -57,6 +58,8 @@ interface ItemRow {
   parallel_inject: number | string;
   serial_count: number | string;
   qc_form_id: string | null;
+  proof_required: number | string;
+  proof_min: number | string;
 }
 
 interface QcFormCatalogRow {
@@ -191,7 +194,7 @@ export async function buildDesktopCatalog(env: Env): Promise<DesktopCatalogDto> 
   const itemRows = (
     await db
       .prepare(
-        `SELECT i.id, i.brand_id, b.name AS brand, i.model, i.aliases, i.firmware, i.parallel_inject, i.serial_count, i.qc_form_id FROM items i JOIN brands b ON b.id = i.brand_id WHERE ${liveWhere('i')} AND i.is_country_lock = 'true' AND i.status = 'active' AND EXISTS (SELECT 1 FROM item_business_units ibu WHERE ibu.item_id = i.id) ORDER BY b.name, i.model, i.id`,
+        `SELECT i.id, i.brand_id, b.name AS brand, i.model, i.aliases, i.firmware, i.parallel_inject, i.serial_count, i.qc_form_id, i.proof_required, i.proof_min FROM items i JOIN brands b ON b.id = i.brand_id WHERE ${liveWhere('i')} AND i.is_country_lock = 'true' AND i.status = 'active' AND EXISTS (SELECT 1 FROM item_business_units ibu WHERE ibu.item_id = i.id) ORDER BY b.name, i.model, i.id`,
       )
       .all<ItemRow>()
   ).results;
@@ -295,6 +298,11 @@ export async function buildDesktopCatalog(env: Env): Promise<DesktopCatalogDto> 
     const buIds = itemBusinessUnits.map((unit) => unit.id);
     const rawFormId = (row.qc_form_id ?? '').trim();
     const qcFormId = rawFormId !== '' && activeFormIds.has(rawFormId) ? rawFormId : undefined;
+    const rawProofMin = Math.trunc(Number(row.proof_min));
+    const proofMin = Math.min(
+      SERIAL_PROOF_LIMITS.perEntryMax,
+      Math.max(1, Number.isFinite(rawProofMin) ? rawProofMin : 1),
+    );
     return {
       id,
       brand: row.brand,
@@ -305,6 +313,8 @@ export async function buildDesktopCatalog(env: Env): Promise<DesktopCatalogDto> 
       parallelInject: Number(row.parallel_inject) === 1,
       serialCount: Number(row.serial_count) === 2 ? 2 : 1,
       ...(qcFormId !== undefined ? { qcFormId } : {}),
+      proofRequired: Number(row.proof_required) === 1,
+      proofMin,
       businessUnits,
       stickerIds: applicableTo(id, buIds, {
         brand: row.brand,

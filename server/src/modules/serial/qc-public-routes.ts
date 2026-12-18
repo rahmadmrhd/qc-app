@@ -136,10 +136,12 @@ function toPublicDto(view: QcResultView): SerialQcPublicDto {
     ...(record.verdict === 'fail' ? { failNote } : {}),
     serials: view.serials.map(oneLine),
     itemLabel: oneLine(view.itemLabel),
+    buLabel: oneLine(view.buLabel),
+    locationLabel: oneLine(view.locationLabel),
     testDate: oneLine(view.testDate),
     actorName: oneLine(view.actorName),
     photos: shownPhotos(view.photos).map(({ id, label }) => ({ id, label })),
-    pdfAvailable: record.pdfState === 'ready' && record.pdfFileId !== '',
+    pdfAvailable: record.pdfFileId !== '',
   };
 }
 
@@ -187,7 +189,7 @@ publicQcResultApp.get('/qc-results/:token/pdf', async (c) => {
   try {
     const view = await resolveTarget(c, c.req.param('token'));
     if (!view) return await rejectToken(c);
-    if (view.record.pdfState !== 'ready') return notFound();
+    if (view.record.pdfFileId === '') return notFound();
     const pdf = await loadQcResultPdfFile(c.env, view.record, view.serial.serial);
     if (!pdf) return notFound();
     return secured(

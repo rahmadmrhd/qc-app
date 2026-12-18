@@ -118,7 +118,8 @@ export async function downloadQcResultPdf(
   input: GetSerialQcResultInput,
 ): Promise<SerialQcResultPdfDto> {
   const { record, serial } = await loadReadable(env, user, input.id);
-  if (record.pdfState !== 'ready' || record.pdfFileId === '') {
+  // Selama berkas PDF lama masih terpasang (`pdfFileId` ada), unduhan tetap diizinkan walau `pdfState` pending/failed.
+  if (record.pdfFileId === '') {
     throw appError('CONFLICT', PDF_NOT_READY_MESSAGE);
   }
   const pdf = await loadQcResultPdfFile(env, record, serial.serial);
@@ -128,7 +129,8 @@ export async function downloadQcResultPdf(
 
 /**
  * Buat ulang PDF: `serial: manage` pada BU SAAT INI serial. Menaruh job baru dan mengembalikan `pdfState` ke `pending`;
- * token publik TIDAK berubah (barcode tercetak tak boleh mati). PDF lama tetap ada sampai yang baru jadi.
+ * token publik TIDAK berubah (barcode tercetak tak boleh mati). PDF lama tetap ada sampai yang baru jadi. Bila status
+ * sudah `pending`, kembalikan DTO tanpa menumpuk job baru.
  */
 export async function regenerateQcResultPdf(
   env: Env,
@@ -138,10 +140,13 @@ export async function regenerateQcResultPdf(
   const { record, serial } = await loadReadable(env, user, input.id);
   if (serial.deleted_at !== '') throw appError('NOT_FOUND', NOT_FOUND_MESSAGE);
   if (!canManageSerial(user, [serial.bu_id.trim()])) throw appError('FORBIDDEN', NO_RIGHT_MESSAGE);
+  if (record.pdfState === 'pending') return dtoOf(env, record);
   try {
     await env.DB.batch([
+      // Syarat `pdf_state <> 'pending'` di WHERE memastikan `ROW_COUNT()` = 0 walau `CLIENT_FOUND_ROWS` aktif,
+      // sehingga dua permintaan serentak tidak menumpuk job atau audit ganda.
       env.DB.prepare(
-        `UPDATE serial_qc_results SET pdf_state = 'pending', pdf_error = '' WHERE id = ? AND ${liveWhere()}`,
+        `UPDATE serial_qc_results SET pdf_state = 'pending', pdf_error = '' WHERE id = ? AND pdf_state <> 'pending' AND ${liveWhere()}`,
       ).bind(record.id),
       previousChangedRowGuard(env.DB),
       serialQcPdfJobStmt(env, record.id),
@@ -156,7 +161,11 @@ export async function regenerateQcResultPdf(
       }),
     ]);
   } catch (error) {
-    if (isGuardFailure(error)) throw appError('NOT_FOUND', NOT_FOUND_MESSAGE);
+    if (isGuardFailure(error)) {
+      const fresh = await findQcResult(env.DB, record.id);
+      if (!fresh) throw appError('NOT_FOUND', NOT_FOUND_MESSAGE);
+      return dtoOf(env, fresh);
+    }
     throw error;
   }
   return dtoOf(env, record);

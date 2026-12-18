@@ -51,9 +51,34 @@ describe('model JSON kanonik', () => {
     expect(canonicalFieldsJson([a])).toBe(canonicalFieldsJson([shuffled]));
   });
 
-  test('data tersimpan rusak dibaca sebagai kosong', () => {
+  test('data tersimpan rusak dibaca sebagai kosong; form lama dengan key/opsi tak ketat tetap terbaca', () => {
     expect(parseQcFieldsJson('bukan json')).toEqual([]);
     expect(parseQcFieldsJson('{"a":1}')).toEqual([]);
+    const legacy = JSON.stringify([
+      {
+        key: 'spasi key',
+        type: 'select',
+        label: 'Lama',
+        help: '',
+        required: false,
+        unit: '',
+        options: [' A ', 'B'],
+      },
+      {
+        key: 'toString',
+        type: 'text',
+        label: 'Prototipe',
+        help: '',
+        required: false,
+        unit: '',
+        options: [],
+      },
+    ]);
+    const parsed = parseQcFieldsJson(legacy);
+    expect(parsed).toHaveLength(2);
+    expect(parsed[0]?.key).toBe('spasi key');
+    expect(parsed[0]?.options).toEqual([' A ', 'B']);
+    expect(parsed[1]?.key).toBe('toString');
   });
 });
 
