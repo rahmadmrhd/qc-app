@@ -2654,6 +2654,17 @@ export interface ApiContract {
     input: UpdateWarehouseDispatchInput;
     output: WarehouseDispatchDetailDto;
   };
+  'arrivals.list': { input: ListArrivalsInput; output: ArrivalsPageDto };
+  'arrivals.get': { input: GetArrivalInput; output: ArrivalDto };
+  'arrivals.rows': { input: ListArrivalRowsInput; output: ArrivalRowsPageDto };
+  'arrivals.checkSkus': { input: CheckArrivalSkusInput; output: ArrivalSkuCheckDto[] };
+  'arrivals.itemOptions': { input: ListArrivalItemOptionsInput; output: ArrivalItemOptionsPageDto };
+  'arrivals.importStart': { input: ImportArrivalStartInput; output: ImportArrivalStartOutput };
+  'arrivals.importRows': { input: ImportArrivalRowsInput; output: ImportArrivalRowsOutput };
+  'arrivals.importFinish': { input: ImportArrivalFinishInput; output: ArrivalDto };
+  'arrivals.update': { input: UpdateArrivalInput; output: ArrivalDto };
+  'arrivals.remove': { input: RemoveArrivalInput; output: { id: string } };
+  'arrivals.restore': { input: RestoreArrivalInput; output: ArrivalDto };
   'serialProofs.upload': { input: UploadSerialProofInput; output: SerialProofPhotoDto };
   'serialProofs.get': { input: GetSerialProofInput; output: SerialProofContentDto };
   'serialProofs.remove': { input: RemoveSerialProofInput; output: { id: string } };
@@ -3050,6 +3061,8 @@ export interface SerialDto extends SerialSummaryDto {
   openCase: SerialCaseDto | null;
   /** Semua kasus serial ini, terbaru dulu. */
   cases: SerialCaseDto[];
+  /** Keterangan Barang Masuk (kedatangan terbaru yang memuat serial ini), bila ada. */
+  arrival?: SerialArrivalDto | null;
   createdBy: string;
   updatedAt: string;
   updatedBy: string;
@@ -3920,4 +3933,223 @@ export interface DesktopReleaseDto {
 export interface DesktopReleasesDto {
   enabled: boolean;
   releases: DesktopReleaseDto[];
+}
+
+/** Status entry Barang Masuk: `draft` (impor belum selesai) atau `active` (aktif/selesai). */
+export type ArrivalEntryStatus = 'draft' | 'active';
+
+/** Ringkasan satu entry Barang Masuk (daftar dan dasar detail). */
+export interface ArrivalSummaryDto {
+  id: string;
+  /** Nomor entry `BM/<kode BU>/<YYMM>-<NNNN>`. */
+  number: string;
+  status: ArrivalEntryStatus;
+  /** Tanggal kedatangan WIB (`YYYY-MM-DD`). */
+  arrivedOn: string;
+  poNumber: string;
+  brandId: string;
+  brandName: string;
+  buId: string;
+  buCode: string;
+  buName: string;
+  fileName: string;
+  rowCount: number;
+  itemCount: number;
+  cartonCount: number;
+  createdAt: string;
+  createdBy: string;
+  updatedAt: string;
+  updatedBy: string;
+  /** Ada hanya pada entry terhapus (soft delete). */
+  deleted?: SoftDeleteInfo;
+}
+
+/** Ringkasan satu tipe di detail entry Barang Masuk (urut `itemName`). */
+export interface ArrivalGroupDto {
+  itemId: string;
+  itemName: string;
+  count: number;
+  /** Jumlah baris serial yang sudah tercatat hidup DAN boleh dibaca pemanggil (`readableSerialSql`). */
+  recordedCount: number;
+}
+
+/** Detail entry Barang Masuk. */
+export interface ArrivalDto extends ArrivalSummaryDto {
+  note: string;
+  groups: ArrivalGroupDto[];
+  /** `arrival: edit` pada BU entry (isyarat tampilan; server tetap berwenang). */
+  canEdit: boolean;
+}
+
+/** Satu baris serial pada detail entry Barang Masuk. */
+export interface ArrivalRowDto {
+  id: string;
+  serial: string;
+  sku: string;
+  itemId: string;
+  itemName: string;
+  cartonId: string;
+  /** Id serial hidup bernomor sama yang boleh dibaca pemanggil; `null` berarti belum tercatat atau tak terbaca pemanggil. */
+  serialId: string | null;
+}
+
+export type ArrivalSkuStatus = 'match' | 'warn' | 'mapped' | 'missing';
+
+/** Hasil pemeriksaan satu SKU unik terhadap Item Brand dan BU entry. */
+export interface ArrivalSkuCheckDto {
+  sku: string;
+  key: string;
+  status: ArrivalSkuStatus;
+  itemId: string | null;
+  itemName: string | null;
+  suggestions: Array<{ itemId: string; name: string }>;
+}
+
+/** Keterangan kedatangan pada detail Serial Number (`SerialDto.arrival`). */
+export interface SerialArrivalDto {
+  entryId: string;
+  number: string;
+  arrivedOn: string;
+  poNumber: string;
+  brandName: string;
+  buLabel: string;
+  cartonId: string;
+  sku: string;
+  /** Id tipe rujukan pada entry kedatangan terbaru. */
+  itemId: string;
+  /** Nama tipe rujukan pada entry kedatangan terbaru (cadangan `sku` bila model kosong). */
+  itemName: string;
+  /** `true` bila pemanggil punya `arrival: view` pada BU entry ini. */
+  canOpen: boolean;
+  /** Entry lain yang juga memuat serial ini, terbaru dulu (maks. 10). */
+  others: Array<{
+    entryId: string;
+    number: string;
+    arrivedOn: string;
+    itemName: string;
+  }>;
+}
+
+export interface ListArrivalsInput {
+  q?: string;
+  brandIds?: string[];
+  buIds?: string[];
+  status?: 'live' | 'deleted';
+  cursor?: string;
+  limit?: number;
+}
+
+export interface ArrivalsPageDto {
+  items: ArrivalSummaryDto[];
+  nextCursor: string | null;
+}
+
+export interface GetArrivalInput {
+  id: string;
+}
+
+export interface ListArrivalRowsInput {
+  id: string;
+  itemId?: string;
+  q?: string;
+  cursor?: string;
+  limit?: number;
+}
+
+export interface ArrivalRowsPageDto {
+  items: ArrivalRowDto[];
+  nextCursor: string | null;
+}
+
+/** Pemetaan manual sementara satu SKU ke Item untuk satu sesi impor (tidak disimpan antar impor; keputusan pemilik 2026-12-18). */
+export interface ArrivalSkuMapEntry {
+  sku: string;
+  itemId: string;
+}
+
+export interface CheckArrivalSkusInput {
+  brandId: string;
+  buId: string;
+  skus: string[];
+  skuMap?: ArrivalSkuMapEntry[];
+}
+
+export interface ListArrivalItemOptionsInput {
+  brandId: string;
+  buId: string;
+  query?: string;
+  /** Maks. 20 id: meresolusi label item terpilih (`query`/`cursor`/`limit` diabaikan). */
+  ids?: string[];
+  cursor?: string;
+  /** 1-50, bawaan 50. */
+  limit?: number;
+}
+
+export interface ArrivalItemOptionDto {
+  id: string;
+  model: string;
+  brandName: string;
+  active: boolean;
+  /** Pemanggil boleh mengubah Item ini (level edit pada SEMUA BU Item); dihitung server. */
+  canEdit: boolean;
+}
+
+export interface ArrivalItemOptionsPageDto {
+  items: ArrivalItemOptionDto[];
+  nextCursor: string | null;
+}
+
+export interface ImportArrivalStartInput {
+  clientId: string;
+  arrivedOn: string;
+  poNumber: string;
+  brandId: string;
+  buId: string;
+  note: string;
+  fileName: string;
+}
+
+export interface ImportArrivalStartOutput {
+  entryId: string;
+}
+
+export interface ImportArrivalRowInput {
+  serial: string;
+  serial2?: string;
+  sku: string;
+  cartonId: string;
+}
+
+export interface ImportArrivalRowsInput {
+  id: string;
+  chunkIndex: number;
+  rows: ImportArrivalRowInput[];
+  skuMap?: ArrivalSkuMapEntry[];
+}
+
+export interface ImportArrivalRowsOutput {
+  accepted: number;
+  duplicates: number;
+  invalid: number;
+}
+
+export interface ImportArrivalFinishInput {
+  id: string;
+  rowCount: number;
+}
+
+export interface UpdateArrivalInput {
+  id: string;
+  expectedUpdatedAt: string;
+  arrivedOn: string;
+  poNumber: string;
+  note: string;
+}
+
+export interface RemoveArrivalInput {
+  id: string;
+}
+
+export interface RestoreArrivalInput {
+  id: string;
 }

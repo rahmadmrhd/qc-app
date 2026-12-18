@@ -20,14 +20,15 @@ const roles = new Map<string, PartialPermissionMap>([
 ]);
 
 describe('konstanta', () => {
-  test('modul ber-BU: item, serial, serialservice; kunci Semua BU = bintang', () => {
-    expect([...BU_MODULES]).toEqual(['item', 'serial', 'serialservice', 'serialwh']);
+  test('modul ber-BU: item, serial, serialservice, serialwh, arrival; kunci Semua BU = bintang', () => {
+    expect([...BU_MODULES]).toEqual(['item', 'serial', 'serialservice', 'serialwh', 'arrival']);
     expect(ALL_BU_KEY).toBe('*');
     expect(fullBuPermissions()).toEqual({
       item: 'manage',
       serial: 'manage',
       serialservice: 'edit',
       serialwh: 'edit',
+      arrival: 'edit',
     });
   });
 });
@@ -84,14 +85,20 @@ describe('resolveBuAccess', () => {
       ['A', 'B'],
     );
     expect(result).toEqual({
-      A: { item: 'edit', serial: 'none', serialservice: 'none', serialwh: 'none' },
-      B: { item: 'view', serial: 'none', serialservice: 'none', serialwh: 'none' },
+      A: { item: 'edit', serial: 'none', serialservice: 'none', serialwh: 'none', arrival: 'none' },
+      B: { item: 'view', serial: 'none', serialservice: 'none', serialwh: 'none', arrival: 'none' },
     });
   });
 
   test('penugasan hanya untuk satu BU tidak memberi hak di BU lain', () => {
     expect(resolveBuAccess([{ buId: 'A', roleIds: ['manage'] }], roles, ['A', 'B'])).toEqual({
-      A: { item: 'manage', serial: 'none', serialservice: 'none', serialwh: 'none' },
+      A: {
+        item: 'manage',
+        serial: 'none',
+        serialservice: 'none',
+        serialwh: 'none',
+        arrival: 'none',
+      },
     });
   });
 
@@ -110,14 +117,14 @@ describe('resolveBuAccess', () => {
       ['A', 'B', 'C'],
     );
     expect(result).toEqual({
-      C: { item: 'view', serial: 'none', serialservice: 'none', serialwh: 'none' },
+      C: { item: 'view', serial: 'none', serialservice: 'none', serialwh: 'none', arrival: 'none' },
     });
   });
 
   test('hanya modul ber-BU yang dibaca: role access/handover tidak memberi apa pun di BU', () => {
     const result = resolveBuAccess([{ buId: null, roleIds: ['handover', 'access'] }], roles, ['A']);
     expect(result).toEqual({
-      A: { item: 'view', serial: 'none', serialservice: 'none', serialwh: 'none' },
+      A: { item: 'view', serial: 'none', serialservice: 'none', serialwh: 'none', arrival: 'none' },
     });
   });
 });
@@ -149,6 +156,7 @@ describe('buIdsWithLevel dan canActOnAllBus', () => {
       serial: 'none',
       serialservice: 'none',
       serialwh: 'none',
+      arrival: 'none',
       countrylock: 'none',
     },
     B: {
@@ -156,6 +164,7 @@ describe('buIdsWithLevel dan canActOnAllBus', () => {
       serial: 'none',
       serialservice: 'none',
       serialwh: 'none',
+      arrival: 'none',
       countrylock: 'none',
     },
     C: {
@@ -163,6 +172,7 @@ describe('buIdsWithLevel dan canActOnAllBus', () => {
       serial: 'none',
       serialservice: 'none',
       serialwh: 'none',
+      arrival: 'none',
       countrylock: 'none',
     },
   } as const;

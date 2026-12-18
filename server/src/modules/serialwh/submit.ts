@@ -8,6 +8,7 @@ import { statementsFor } from '@server/core/events';
 import { newId } from '@server/core/id';
 import { liveWhere } from '@server/core/soft-delete';
 import type { UserContext } from '@server/modules/access/context';
+import { findArrivalMismatches, itemModelAny } from '@server/modules/arrival/gate';
 import { planCustomerByName } from '@server/modules/customer/service';
 import { applicableStickersOf } from '@server/modules/serial/applicable';
 import { newSerialStatements } from '@server/modules/serial/new-serial';
@@ -16,6 +17,7 @@ import {
   insertNextEventStmt,
   upsertSerialStickerStmt,
 } from '@server/modules/serial/repo';
+import { arrivalMismatchMessage } from '@shared/arrival';
 import type {
   ApplicableStickerDto,
   SerialChangeDto,
@@ -188,7 +190,13 @@ const SKIP_REASONS = {
   inOtherPending: 'Sudah ada di pengeluaran lain yang belum selesai',
   splitPair: 'Dua nomor ini milik unit berbeda',
   pairMismatch: 'Nomor tidak cocok dengan unit yang sudah ada',
+  // Tidak ditulis lagi (pesan kini penuh); dipertahankan hanya agar baris `skipped_json` lama tetap dikenali.
+  arrivalMismatch: 'Ditolak karena tipe berbeda (Barang Masuk)',
 } as const;
+
+const isArrivalMismatchReason = (reason: string): boolean =>
+  reason === SKIP_REASONS.arrivalMismatch ||
+  (reason.startsWith('Serial ') && reason.includes(' tercatat datang sebagai '));
 
 function parseSkipped(json: string | undefined): WarehouseSkippedRowDto[] {
   if (!json) return [];
@@ -241,11 +249,23 @@ async function outputOf(
   };
 }
 
-/** Pesan penolakan bila tak ada serial yang dapat dicatat: ringkasan alasan generik (tanpa data lintas BU). */
+/**
+ * Pesan penolakan bila tak ada serial yang dapat dicatat: ringkasan alasan generik (tanpa data lintas BU).
+ * Alasan gerbang tipe Barang Masuk selalu ditulis penuh (tanpa ringkasan).
+ */
 function noRecordableMessage(skipped: readonly WarehouseSkippedRowDto[]): string {
   const counts = new Map<string, number>();
-  for (const row of skipped) counts.set(row.reason, (counts.get(row.reason) ?? 0) + 1);
-  const summary = [...counts].map(([reason, count]) => `${reason} (${count})`).join('; ');
+  const arrivalFull: string[] = [];
+  for (const row of skipped) {
+    if (isArrivalMismatchReason(row.reason)) {
+      arrivalFull.push(row.reason);
+    } else {
+      counts.set(row.reason, (counts.get(row.reason) ?? 0) + 1);
+    }
+  }
+  const parts: string[] = [...counts].map(([reason, count]) => `${reason} (${count})`);
+  parts.push(...arrivalFull);
+  const summary = parts.join('; ');
   return `Tidak ada serial yang dapat dicatat${summary === '' ? '' : `. Dilewati: ${summary}`}`;
 }
 
@@ -458,10 +478,10 @@ async function submitOnce(
   // Jumlah nomor per unit item ini: unit BARU dari item pair wajib membawa kedua nomor (klien lama tanpa `serial2` ditolak
   // jelas, bukan tersimpan sebagai unit satu nomor). Pesan memakai id baris (`rows.<n>`), bukan pencocokan teks nomor.
   const itemRow = await env.DB.prepare(
-    `SELECT serial_count FROM items WHERE id = ? AND ${liveWhere()}`,
+    `SELECT model, serial_count FROM items WHERE id = ? AND ${liveWhere()}`,
   )
     .bind(header.itemId)
-    .first<{ serial_count: number | string }>();
+    .first<{ model: string; serial_count: number | string }>();
   const pairItem = Number(itemRow?.serial_count ?? 1) === 2;
   for (const [index, row] of rows.entries()) {
     if (row.kind !== 'new') continue;
@@ -675,9 +695,42 @@ async function submitOnce(
       skip(plan.serial, SKIP_REASONS.noLocation);
       return false;
     });
-    if (explicitStickers === undefined && plans.some((plan) => plan.createdNew)) {
-      stickers = await applicableStickersOf(env, header.itemId, buId);
+  }
+  // Gerbang tipe Barang Masuk: serial (nomor 1 maupun 2) yang rujukan kedatangannya berbeda dari item header
+  // dilewati tanpa membatalkan potongan. Pesan SELALU penuh (tipe seharusnya,
+  // nomor entry, Carton ID; spek keputusan 13); `skipped_json` berkolom MEDIUMTEXT.
+  if (plans.length > 0) {
+    const arrivalChecks = plans.flatMap((plan) =>
+      plan.serial2 !== ''
+        ? [
+            { serial: plan.serial, itemId: header.itemId },
+            { serial: plan.serial2, itemId: header.itemId },
+          ]
+        : [{ serial: plan.serial, itemId: header.itemId }],
+    );
+    const mismatches = await findArrivalMismatches(env.DB, arrivalChecks);
+    if (mismatches.size > 0) {
+      // Pada jalur serial `existing`, item header bisa sudah soft-delete: baca model tanpa `liveWhere` untuk pesan.
+      const chosenModel = itemRow
+        ? itemRow.model.trim()
+        : ((await itemModelAny(env.DB, header.itemId)) ?? '');
+      plans = plans.filter((plan) => {
+        const firstMismatch = mismatches.get(plan.serial);
+        const secondMismatch =
+          !firstMismatch && plan.serial2 !== '' ? mismatches.get(plan.serial2) : undefined;
+        const hit = firstMismatch
+          ? { serial: plan.serial, mismatch: firstMismatch }
+          : secondMismatch
+            ? { serial: plan.serial2, mismatch: secondMismatch }
+            : null;
+        if (!hit) return true;
+        skip(plan.serial, arrivalMismatchMessage(hit.serial, chosenModel, hit.mismatch));
+        return false;
+      });
     }
+  }
+  if (explicitStickers === undefined && plans.some((plan) => plan.createdNew)) {
+    stickers = await applicableStickersOf(env, header.itemId, buId);
   }
 
   // Tanpa serial yang dapat dicatat tidak boleh ada riwayat gudang (aturan pemilik 2026-11-28): pengeluaran satu potongan

@@ -3,6 +3,7 @@ import type { Level } from '@shared/permissions';
 import { expect, test } from 'vitest';
 import { makeMe } from '@/test/make-me';
 import {
+  arrivalLinkAccess,
   brandLinkAccess,
   businessUnitLinkAccess,
   customerHandoversLinkAccess,
@@ -154,7 +155,13 @@ test('itemLinkAccess.canCreate: item edit pada BU aktif; view saja, BU nonaktif,
             code: 'OLD',
             name: 'Lama',
             status: 'inactive',
-            permissions: { item: 'edit', serial: 'none', serialservice: 'none', serialwh: 'none' },
+            permissions: {
+              item: 'edit',
+              serial: 'none',
+              serialservice: 'none',
+              serialwh: 'none',
+              arrival: 'none',
+            },
           },
         ],
       }),
@@ -176,7 +183,7 @@ function bu(
     name: id,
     status: extra.status ?? 'active',
     ...(extra.deleted ? { deleted: true } : {}),
-    permissions: { item, serial, serialservice: 'none', serialwh: 'none' },
+    permissions: { item, serial, serialservice: 'none', serialwh: 'none', arrival: 'none' },
   } as MeDto['businessUnits'][number];
 }
 
@@ -216,10 +223,23 @@ test('customerHandoversLinkAccess: hanya pemegang handover: view', () => {
   expect(customerHandoversLinkAccess(null).canViewHandovers).toBe(false);
 });
 
+test('arrivalLinkAccess: tautan ke detail Barang Masuk hanya bagi pemegang arrival view', () => {
+  expect(
+    arrivalLinkAccess(makeMe({ permissions: { arrival: 'none' } })).openArrivalHref,
+  ).toBeUndefined();
+  expect(
+    arrivalLinkAccess(makeMe({ permissions: { arrival: 'view' } })).openArrivalHref?.('e 1'),
+  ).toBe('/serial/barang-masuk/e%201');
+  expect(
+    arrivalLinkAccess(makeMe({ permissions: { arrival: 'edit' } })).openArrivalHref?.('e1'),
+  ).toBe('/serial/barang-masuk/e1');
+  expect(arrivalLinkAccess(null).openArrivalHref).toBeUndefined();
+});
+
 test('di aplikasi desktop semua tautan Buka tidak tersedia (jendela baru ditolak cangkang); Tambah tak terpengaruh; peramban tetap', () => {
   const me = makeMe({
     itemLevel: 'manage',
-    permissions: { access: 'manage', sticker: 'manage', qrcode: 'manage' },
+    permissions: { access: 'manage', sticker: 'manage', qrcode: 'manage', arrival: 'view' },
   });
   const links = () => ({
     ...itemFormLinkAccess(me),
@@ -227,6 +247,7 @@ test('di aplikasi desktop semua tautan Buka tidak tersedia (jendela baru ditolak
     ...manualBookLinkAccess(me),
     ...qrPresetLinkAccess(me),
     ...postelLinkAccess(me),
+    ...arrivalLinkAccess(me),
     ...locationLinkAccess(me),
     ...roleLinkAccess(me),
     ...customerLinkAccess(me),

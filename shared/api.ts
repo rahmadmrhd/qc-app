@@ -768,6 +768,59 @@ export const API_ROUTES: { [M in ApiId]: ApiRouteDef } = {
   },
   'serialWarehouse.dispatchGet': { verb: 'GET', path: '/serial-warehouse/dispatches/{id}' },
   'serialWarehouse.dispatchUpdate': { verb: 'PUT', path: '/serial-warehouse/dispatches/{id}' },
+  // Barang Masuk (gerbang tipe Serial Number). Jalur statis SEBELUM `/arrivals/{id}`.
+  'arrivals.list': {
+    verb: 'GET',
+    path: '/arrivals',
+    query: {
+      q: 'string',
+      brandIds: 'list',
+      buIds: 'list',
+      status: 'string',
+      cursor: 'string',
+      limit: 'number',
+    },
+  },
+  'arrivals.checkSkus': { verb: 'POST', path: '/arrivals/check-skus', status: 200 },
+  'arrivals.itemOptions': {
+    verb: 'GET',
+    path: '/arrivals/item-options',
+    query: {
+      brandId: 'string',
+      buId: 'string',
+      query: 'string',
+      ids: 'list',
+      cursor: 'string',
+      limit: 'number',
+    },
+  },
+  'arrivals.importStart': { verb: 'POST', path: '/arrivals/imports', status: 201 },
+  'arrivals.importRows': { verb: 'POST', path: '/arrivals/imports/{id}/rows', status: 200 },
+  'arrivals.importFinish': {
+    verb: 'POST',
+    path: '/arrivals/imports/{id}/finish',
+    status: 200,
+    etag: 'updatedAt',
+  },
+  'arrivals.rows': {
+    verb: 'GET',
+    path: '/arrivals/{id}/rows',
+    query: { itemId: 'string', q: 'string', cursor: 'string', limit: 'number' },
+  },
+  'arrivals.restore': {
+    verb: 'POST',
+    path: '/arrivals/{id}/restore',
+    status: 200,
+    etag: 'updatedAt',
+  },
+  'arrivals.get': { verb: 'GET', path: '/arrivals/{id}', etag: 'updatedAt' },
+  'arrivals.update': {
+    verb: 'PUT',
+    path: '/arrivals/{id}',
+    ifMatch: 'expectedUpdatedAt',
+    etag: 'updatedAt',
+  },
+  'arrivals.remove': { verb: 'DELETE', path: '/arrivals/{id}' },
   // Bukti foto QC Serial Number. `serialProofs.get` TANPA `etag` dan memakai `cache: 'revalidate'` (`private, no-cache`): isi pada
   // id yang sama berubah dari foto asli (draft/antre) menjadi hasil bercap (selesai), jadi ETag `id` atau `immutable`
   // akan menyajikan foto basi; tanpa validator, tiap tampilan mengunduh ulang berkasnya.

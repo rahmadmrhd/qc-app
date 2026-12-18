@@ -109,6 +109,10 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   'serialwh.ready_create': 'Ready Stock dicatat',
   'serialwh.ready_done': 'Ready Stock selesai',
   'serialwh.links_update': 'Tautan task SO diubah',
+  'arrival.import': 'Barang Masuk diimpor',
+  'arrival.update': 'Barang Masuk diubah',
+  'arrival.delete': 'Barang Masuk dihapus',
+  'arrival.restore': 'Barang Masuk dipulihkan',
   'countrylock.folder_create': 'Folder Country Lock dibuat',
   'countrylock.folder_move': 'Folder Country Lock dipindah',
   'countrylock.folder_remove': 'Folder Country Lock dihapus',
@@ -218,6 +222,11 @@ const AUDIT_FIELD_LABELS: Record<string, string> = {
   createdCount: 'Serial baru',
   skippedCount: 'Serial dilewati',
   newOrder: 'SO baru',
+  arrivedOn: 'Tanggal kedatangan',
+  poNumber: 'No PO',
+  brandId: 'Merk',
+  fileName: 'Nama file',
+  rowCount: 'Jumlah baris',
 };
 
 export function auditFieldLabel(key: string): string {

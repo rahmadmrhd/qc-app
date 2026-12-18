@@ -23,7 +23,8 @@ export type AuditTargetKind =
   | 'serialReport'
   | 'handover'
   | 'warehouseOrder'
-  | 'warehouseReady';
+  | 'warehouseReady'
+  | 'arrival';
 
 /**
  * Jenis entitas yang riwayatnya dibaca lewat `activity.list` (panel aktivitas View). Serial dan LP TIDAK termasuk:
@@ -47,6 +48,7 @@ export const ACTIVITY_KINDS: readonly ActivityKind[] = [
   'handover',
   'warehouseOrder',
   'warehouseReady',
+  'arrival',
   'dashboardShare',
   'dashboardReport',
 ];
@@ -80,6 +82,10 @@ const ACTION_KINDS: Readonly<Record<string, AuditTargetKind>> = {
   // dan diterima log ready lewat `activity.list` (id target berbeda, jadi tak bercampur).
   'serialwh.ready_create': 'warehouseReady',
   'serialwh.ready_done': 'warehouseReady',
+  'arrival.import': 'arrival',
+  'arrival.update': 'arrival',
+  'arrival.delete': 'arrival',
+  'arrival.restore': 'arrival',
   'dashboard.share_create': 'dashboardShare',
   'dashboard.share_update': 'dashboardShare',
   'dashboard.share_revoke': 'dashboardShare',

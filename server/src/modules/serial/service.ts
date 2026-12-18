@@ -6,10 +6,17 @@ import { appError, isAppError, staleError } from '@server/core/errors';
 import { deletedWhere, liveWhere } from '@server/core/soft-delete';
 import type { UserContext } from '@server/modules/access/context';
 import { mapDuplicateError } from '@server/modules/access/repo';
+import {
+  findArrivalMismatches,
+  itemForArrivalGate,
+  itemModelAny,
+} from '@server/modules/arrival/gate';
+import { loadSerialArrival } from '@server/modules/arrival/serial-arrival';
 // Impor efek-samping: mendaftarkan pendengar stok bus event (`core/events.ts`). Kode di berkas ini tidak memakai
 // apa pun dari modul stiker; pemotongan stok hanya datang lewat `statementsFor`.
 import '@server/modules/sticker/serial-listener';
 import { newId } from '@server/core/id';
+import { type ArrivalMismatch, arrivalMismatchMessage } from '@shared/arrival';
 import { buIdsWithLevel } from '@shared/business-units';
 import type {
   GetSerialInput,
@@ -17,6 +24,7 @@ import type {
   ListSerialItemOptionsInput,
   SaveSerialBatchInput,
   SaveSerialBatchOutput,
+  SerialArrivalDto,
   SerialBuHistoryDto,
   SerialBuOptionsDto,
   SerialCaseDto,
@@ -72,7 +80,11 @@ import { canManageProof } from './proof/access';
 import { loadStampItemInfo, planProofAttach } from './proof/attach';
 import { listFailedProofsBySerial, listProofsByEvents } from './proof/repo';
 import { loadReadableSerialRow, loadSerialRowForReply } from './readable';
-import { recheckExistingSerial, recheckStickerTargetAllowed } from './recheck-entry';
+import {
+  findRecheckReplay,
+  recheckExistingSerial,
+  recheckStickerTargetAllowed,
+} from './recheck-entry';
 import {
   activeItemWritableForBu,
   activeLocationName,
@@ -85,6 +97,7 @@ import {
   loadBuHistory,
   loadSerialEvents,
   loadSerialRow,
+  loadSerialRowByNumber,
   loadSerialStickers,
   pairItemGuardStmt,
   SERIAL_PER_BU_ARMS_MAX,
@@ -393,6 +406,11 @@ export class SerialLookupMemo {
   private readonly locations = new Map<string, Promise<string | null>>();
   private readonly serialCounts = new Map<string, Promise<1 | 2>>();
   private readonly stickers = new Map<string, Promise<Map<string, Applicable[number]>>>();
+  private readonly arrivalItems = new Map<
+    string,
+    Promise<{ model: string; writable: boolean } | null>
+  >();
+  private readonly arrivalMismatches = new Map<string, ArrivalMismatch | null>();
   /**
    * Unit yang sudah ditulis baris lain dalam permintaan ini (dibuat atau dicek ulang), beserta tanda nomor (himpunan nomor
    * baris penulisnya). Baris dengan himpunan nomor yang sama diulang tetap cek ulang berulang yang sah (perilaku lama);
@@ -479,6 +497,70 @@ export class SerialLookupMemo {
     }
     return found;
   }
+
+  /** Nama model item dan penanda hak tulis BU pemanggil, dibaca sekali per item untuk pesan gerbang Barang Masuk. */
+  itemForArrivalGate(
+    itemId: string,
+    user: UserContext,
+  ): Promise<{ model: string; writable: boolean } | null> {
+    let found = this.arrivalItems.get(itemId);
+    if (!found) {
+      found = itemForArrivalGate(this.env.DB, itemId, writableBuIds(user));
+      this.arrivalItems.set(itemId, found);
+    }
+    return found;
+  }
+
+  /** Memuat lebih dulu hasil gerbang Barang Masuk untuk seluruh batch agar tidak memicu kueri per baris. */
+  async preloadArrivals(checks: readonly { serial: string; itemId: string }[]): Promise<void> {
+    const byItem = new Map<string, Set<string>>();
+    for (const check of checks) {
+      const key = `${check.serial}\u0000${check.itemId}`;
+      if (this.arrivalMismatches.has(key)) continue;
+      let set = byItem.get(check.itemId);
+      if (!set) {
+        set = new Set<string>();
+        byItem.set(check.itemId, set);
+      }
+      set.add(check.serial);
+    }
+    for (const [itemId, serials] of byItem) {
+      const list = [...serials];
+      const found = await findArrivalMismatches(
+        this.env.DB,
+        list.map((serial) => ({ serial, itemId })),
+      );
+      for (const serial of list) {
+        this.arrivalMismatches.set(`${serial}\u0000${itemId}`, found.get(serial) ?? null);
+      }
+    }
+  }
+
+  /** Gerbang Barang Masuk untuk satu baris (`serial` dan `serial2` sekaligus dalam satu kueri bila belum di-preload). */
+  async arrivalMismatchFor(row: {
+    serial: string;
+    serial2?: string;
+    itemId: string;
+  }): Promise<{ serial: string; mismatch: ArrivalMismatch } | null> {
+    const numbers = row.serial2 !== undefined ? [row.serial, row.serial2] : [row.serial];
+    const missing = numbers.filter(
+      (serial) => !this.arrivalMismatches.has(`${serial}\u0000${row.itemId}`),
+    );
+    if (missing.length > 0) {
+      const found = await findArrivalMismatches(
+        this.env.DB,
+        missing.map((serial) => ({ serial, itemId: row.itemId })),
+      );
+      for (const serial of missing) {
+        this.arrivalMismatches.set(`${serial}\u0000${row.itemId}`, found.get(serial) ?? null);
+      }
+    }
+    for (const serial of numbers) {
+      const mismatch = this.arrivalMismatches.get(`${serial}\u0000${row.itemId}`);
+      if (mismatch) return { serial, mismatch };
+    }
+    return null;
+  }
 }
 
 /**
@@ -511,6 +593,28 @@ export async function createSerialOnce(
     // Kiriman ulang menandai unitnya: baris lain untuk unit yang sama dalam permintaan ini tak boleh ikut menulis.
     memo.markUnitWritten(existing.id.trim(), row);
     return idempotent(row, existing.id);
+  }
+  // Kiriman ulang Cek ulang (`serial_events.client_id` milik unit yang SAMA dengan nomor baris) dikenali SEBELUM
+  // gerbang Barang Masuk agar replay tetap mengembalikan `rechecked` walau entry baru masuk belakangan.
+  const recheckReplay = await findRecheckReplay(env, row, memo);
+  if (recheckReplay) return recheckReplay;
+  // Gerbang tipe Barang Masuk: diperiksa untuk nomor 1 dan nomor 2 SETELAH replay clientId (baru/cek ulang) dan SEBELUM cek ulang.
+  const arrivalHit = await memo.arrivalMismatchFor(row);
+  if (arrivalHit !== null) {
+    const itemInfo = await memo.itemForArrivalGate(row.itemId, user);
+    if (itemInfo !== null) {
+      let allowed = itemInfo.writable;
+      if (!allowed) {
+        const existingSerial = await loadSerialRowByNumber(env.DB, arrivalHit.serial);
+        allowed = existingSerial !== null && existingSerial.item_id.trim() === row.itemId;
+      }
+      if (allowed) {
+        return failRow(
+          row,
+          arrivalMismatchMessage(arrivalHit.serial, itemInfo.model, arrivalHit.mismatch),
+        );
+      }
+    }
   }
   // Serial yang sudah ada (unik se-sistem) menjadi cek ulang lolos pada catatan itu (spek serial unik se-sistem §5.1);
   // syarat item aktif/terlihat di bawah TIDAK berlaku di jalur itu.
@@ -678,6 +782,22 @@ export async function saveSerialBatch(
   const today = wibDateIso(nowOf(env));
   const results: SerialRowResult[] = [];
   const memo = new SerialLookupMemo(env);
+  const preload: { serial: string; itemId: string }[] = [];
+  for (const raw of input.rows) {
+    if (typeof raw !== 'object' || raw === null) continue;
+    const source = raw as unknown as Record<string, unknown>;
+    if (typeof source.itemId !== 'string' || source.itemId.trim() === '') continue;
+    const itemId = source.itemId.trim();
+    if (typeof source.serial === 'string') {
+      const serial = normalizeSerial(source.serial);
+      if (serial !== '') preload.push({ serial, itemId });
+    }
+    if (typeof source.serial2 === 'string' && source.serial2 !== '') {
+      const serial2 = normalizeSerial(source.serial2);
+      if (serial2 !== '') preload.push({ serial: serial2, itemId });
+    }
+  }
+  await memo.preloadArrivals(preload);
   for (const [index, row] of input.rows.entries()) {
     results.push(await createSerialOnce(env, row, user, today, memo, index + 1));
   }
@@ -778,6 +898,7 @@ export function toDto(
   stickers: SerialStickerRow[],
   caseRows: SerialCaseRow[],
   buHistory: SerialBuHistoryRow[],
+  arrival?: SerialArrivalDto | null,
 ): SerialDto {
   const cases = caseRows.map(toCase);
   const openCaseId = orNull(row.open_case_id);
@@ -798,6 +919,7 @@ export function toDto(
     transitFromLocationName: orNull(row.transit_from_name ?? ''),
     openCase: openCaseId === null ? null : (cases.find((c) => c.id === openCaseId) ?? null),
     cases,
+    ...(arrival !== undefined ? { arrival } : {}),
     createdBy: row.created_by,
     updatedAt: row.updated_at,
     updatedBy: row.updated_by,
@@ -863,16 +985,17 @@ export async function toEventsWithProofs(
 /** Serial lengkap dengan stiker (nama) untuk DTO; BU di luar hak baca = `NOT_FOUND`. */
 export async function loadSerialDto(env: Env, user: UserContext, id: string): Promise<SerialDto> {
   // Baca: BU saat ini ATAU BU di riwayat (spek serial unik se-sistem §5.3); serial terhapus hanya bagi pemulih.
-  return serialDtoOfRow(env, await loadReadableSerialRow(env, user, id));
+  return serialDtoOfRow(env, user, await loadReadableSerialRow(env, user, id));
 }
 
-async function serialDtoOfRow(env: Env, row: SerialRow): Promise<SerialDto> {
-  const [stickers, cases, buHistory] = await Promise.all([
+async function serialDtoOfRow(env: Env, user: UserContext, row: SerialRow): Promise<SerialDto> {
+  const [stickers, cases, buHistory, arrival] = await Promise.all([
     loadSerialStickers(env.DB, row.id.trim()),
     loadCases(env.DB, row.id.trim()),
     loadBuHistory(env.DB, row.id.trim()),
+    loadSerialArrival(env.DB, user, { serial: row.serial, serial2: row.serial2 }),
   ]);
-  return toDto(row, stickers, cases, buHistory);
+  return toDto(row, stickers, cases, buHistory, arrival);
 }
 
 /** Cap tulisan pelaku: `updated_at` dan `updated_by` yang berlaku sesudah tulisannya. */
@@ -894,7 +1017,7 @@ export async function loadSerialDtoAfterWrite(
   written: SerialWriteStamp,
 ): Promise<SerialDto> {
   const { row, hideDeletion } = await loadSerialRowForReply(env, user, id);
-  const dto = await serialDtoOfRow(env, row);
+  const dto = await serialDtoOfRow(env, user, row);
   if (!hideDeletion) return dto;
   const { deleted: _deleted, ...live } = dto;
   return { ...live, ...written };
@@ -1184,6 +1307,41 @@ async function updateOnce(
       from: currentItemLabel,
       to: (await itemLabelOf(env.DB, fields.itemId)) ?? '',
     });
+  }
+  // Gerbang tipe Barang Masuk (keputusan pemilik 2026-12-18): hanya diperiksa bila itemId, serial, atau serial2
+  // berubah dibanding data tersimpan; menyunting catatan/tanggal/lokasi saja tidak diperiksa.
+  const serialChanged = set.serial !== undefined;
+  const serial2Changed = nextSerial2 !== undefined;
+  const itemChanged = set.item_id !== undefined;
+  if (serialChanged || serial2Changed || itemChanged) {
+    const checks =
+      finalSerial2 !== ''
+        ? [
+            { serial: finalSerial, itemId: finalItemId },
+            { serial: finalSerial2, itemId: finalItemId },
+          ]
+        : [{ serial: finalSerial, itemId: finalItemId }];
+    const mismatches = await findArrivalMismatches(env.DB, checks);
+    const firstHit = mismatches.get(finalSerial);
+    const secondHit = !firstHit && finalSerial2 !== '' ? mismatches.get(finalSerial2) : undefined;
+    const hit = firstHit
+      ? { serial: finalSerial, mismatch: firstHit, field: itemChanged ? 'itemId' : 'serial' }
+      : secondHit
+        ? {
+            serial: finalSerial2,
+            mismatch: secondHit,
+            field: itemChanged ? 'itemId' : 'serial2',
+          }
+        : null;
+    if (hit !== null) {
+      const chosenModel = itemChanged
+        ? ((await itemModelAny(env.DB, finalItemId)) ?? '')
+        : (row.model ?? '').trim() || ((await itemModelAny(env.DB, finalItemId)) ?? '');
+      throw validationError(
+        hit.field,
+        arrivalMismatchMessage(hit.serial, chosenModel, hit.mismatch),
+      );
+    }
   }
   if (fields.testDate !== undefined && fields.testDate !== row.test_date) {
     set.test_date = fields.testDate;

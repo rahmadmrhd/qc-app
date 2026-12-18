@@ -127,7 +127,7 @@ Field form yang merujuk record model lain (merk, BU, jenis, role, lokasi pada pe
 
 ## Modul ber-BU (izin per Business Unit)
 
-Modul ber-BU diizinkan per Business Unit, bukan per lokasi. Daftarnya `BU_MODULES` di `shared/business-units.ts`; saat ini `item`, `serial`, `serialservice` (Serial Number), dan `serialwh` (Keluar Gudang). Izinnya dihitung dari penugasan BU user (`users.bu_assignments`, `null` = Semua BU), bukan dari penugasan lokasi. Spek: `docs/superpowers/specs/2026-11-08-business-unit-design.md`.
+Modul ber-BU diizinkan per Business Unit, bukan per lokasi. Daftarnya `BU_MODULES` di `shared/business-units.ts`; saat ini `item`, `serial`, `serialservice` (Serial Number), `serialwh` (Keluar Gudang), dan `arrival` (Barang Masuk). Izinnya dihitung dari penugasan BU user (`users.bu_assignments`, `null` = Semua BU), bukan dari penugasan lokasi. Spek: `docs/superpowers/specs/2026-11-08-business-unit-design.md`.
 
 Yang sudah otomatis ikut setelah modul masuk `BU_MODULES`:
 - `resolveBuAccess` menghitung level per BU (`UserContext.businessUnits`; `MeDto.businessUnits` untuk klien).

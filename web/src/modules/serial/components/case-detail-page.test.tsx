@@ -165,6 +165,7 @@ function meFull(): MeDto {
       serial: 'edit',
       serialservice: 'edit',
       serialwh: 'none',
+      arrival: 'none',
       countrylock: 'none',
       dashboard: 'none',
     },
@@ -174,7 +175,13 @@ function meFull(): MeDto {
         code: 'SBY',
         name: 'Surabaya',
         status: 'active',
-        permissions: { item: 'none', serial: 'edit', serialservice: 'edit', serialwh: 'none' },
+        permissions: {
+          item: 'none',
+          serial: 'edit',
+          serialservice: 'edit',
+          serialwh: 'none',
+          arrival: 'none',
+        },
       },
     ],
     locations: [

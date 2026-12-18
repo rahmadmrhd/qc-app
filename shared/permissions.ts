@@ -10,6 +10,7 @@ export const MODULES = [
   'serial',
   'serialservice',
   'serialwh',
+  'arrival',
   'countrylock',
   'dashboard',
 ] as const;
@@ -27,6 +28,7 @@ export const MODULE_LABELS: Record<ModuleKey, string> = {
   serial: 'Serial Number',
   serialservice: 'Servis Serial Number',
   serialwh: 'Gudang Serial Number',
+  arrival: 'Barang Masuk',
   countrylock: 'Country Lock',
   dashboard: 'Dashboard',
 };
@@ -57,6 +59,7 @@ export const MODULE_LEVELS: Record<ModuleKey, readonly Level[]> = {
   serial: ['none', 'view', 'edit', 'manage'],
   serialservice: ['none', 'view', 'edit'],
   serialwh: ['none', 'view', 'edit'],
+  arrival: ['none', 'view', 'edit'],
   countrylock: ['none', 'view', 'edit', 'manage'],
   dashboard: ['none', 'view', 'edit', 'manage'],
 };
@@ -121,6 +124,10 @@ export const MODULE_LEVEL_HINTS: Partial<Record<ModuleKey, Partial<Record<Level,
   serialwh: {
     view: 'Melihat Riwayat Keluar Gudang (catatan SO) pada BU penugasan dan menyalin ulang daftar Serial Number.',
     edit: 'Melihat serta mencatat Keluar Gudang: memilih atau membuat Serial Number untuk sebuah SO dan menautkan task Serah Terima.',
+  },
+  arrival: {
+    view: 'Melihat Barang Masuk pada BU penugasan.',
+    edit: 'Mengimpor, mengubah, menghapus, dan memulihkan entry Barang Masuk serta pemetaan SKU.',
   },
   countrylock: {
     view: 'Memakai Country Lock: melihat menu dan membukanya di aplikasi desktop dari peramban (dengan akun yang sama). Halaman Country Lock di aplikasi desktop tetap dapat dibuka tanpa login.',
