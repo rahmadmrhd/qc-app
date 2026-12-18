@@ -99,11 +99,11 @@ export function CaseListPage({ search, onSearchChange, onReport }: CaseListPageP
     },
     {
       id: 'units',
-      header: 'Unit',
+      header: 'Serial Number',
       cell: (entry) => (
         <div className="space-y-0.5 text-sm">
           <div className="font-medium tabular-nums">
-            {Math.max(0, entry.totalUnitCount - entry.removedUnitCount)} unit
+            {Math.max(0, entry.totalUnitCount - entry.removedUnitCount)} Serial Number
           </div>
           {entry.removedUnitCount > 0 ? (
             <div className="text-xs text-muted-foreground tabular-nums">
@@ -180,8 +180,12 @@ export function CaseListPage({ search, onSearchChange, onReport }: CaseListPageP
     {
       id: 'summary',
       header: 'Ringkasan',
-      className: 'max-w-72 truncate',
-      cell: (entry) => <span title={entry.summary}>{entry.summary || '—'}</span>,
+      className: 'max-w-80',
+      cell: (entry) => (
+        <span title={entry.summary} className="line-clamp-4 whitespace-pre-line break-words">
+          {entry.summary || '—'}
+        </span>
+      ),
     },
   ];
 
@@ -267,7 +271,7 @@ export function CaseListPage({ search, onSearchChange, onReport }: CaseListPageP
       title="Laporan"
       count={
         activeQuery.isSuccess && (shownCount > 0 || filtered)
-          ? `${shownCount}${activeQuery.hasNextPage ? '+' : ''} ${view === 'units' ? 'unit' : 'laporan'}`
+          ? `${shownCount}${activeQuery.hasNextPage ? '+' : ''} ${view === 'units' ? 'Serial Number' : 'laporan'}`
           : undefined
       }
       createAction={
@@ -350,16 +354,16 @@ export function CaseListPage({ search, onSearchChange, onReport }: CaseListPageP
               />
             </FilterChip>
             <FilterChip
-              label="Status unit"
+              label="Status Serial Number"
               display={multiFilterDisplay(unitStatuses.map((s) => STATUS_LABEL[s] ?? s))}
               onClear={() => onSearchChange({ statuses: undefined })}
             >
               <LinkMultiField
                 maxSelected={FILTER_LIST_MAX}
                 id="case-filter-unit-statuses"
-                label="Filter status unit"
+                label="Filter status Serial Number"
                 hideLabel
-                placeholder="Semua status unit"
+                placeholder="Semua status Serial Number"
                 localFilter
                 highlight
                 value={unitStatuses}

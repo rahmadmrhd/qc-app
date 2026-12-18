@@ -84,7 +84,7 @@ export function ReportRemoveUnitsDialog({
         serialIds: selectedUnits.map((u) => u.serialId),
       });
       setClientId(newUuid());
-      toast.success(`${selectedUnits.length} unit dikeluarkan dari laporan`);
+      toast.success(`${selectedUnits.length} Serial Number dikeluarkan dari laporan`);
       onOpenChange(false);
       onDone?.();
     } catch (caught) {
@@ -101,15 +101,15 @@ export function ReportRemoveUnitsDialog({
       }}
       formId={FORM_ID}
       size="lg"
-      title={`Keluarkan unit (${selectedUnits.length})`}
-      description="Unit terdaftar akan kembali berstatus Lolos. Unit yang belum pernah dikirim saja yang boleh dikeluarkan."
+      title={`Keluarkan Serial Number (${selectedUnits.length})`}
+      description="Serial Number akan kembali berstatus Lolos. Hanya yang belum pernah dikirim yang boleh dikeluarkan."
       submitting={removeUnits.isPending}
-      submitLabel="Keluarkan unit"
+      submitLabel="Keluarkan"
       submitDisabled={submitDisabled}
     >
       <form id={FORM_ID} onSubmit={(e) => void handleSubmit(e)} className="space-y-4">
         <div className="space-y-1.5">
-          <Label>Unit yang dikeluarkan</Label>
+          <Label>Serial Number yang dikeluarkan</Label>
           <UnitChipsList
             units={selectedUnits.map((u) => ({
               serialId: u.serialId,
@@ -194,7 +194,7 @@ export function ReportRemoveUnitsDialog({
             maxLength={SERIAL_REPORT_LIMITS.removeReasonMax}
             value={reason}
             disabled={removeUnits.isPending}
-            placeholder="Misal: salah scan atau unit tidak jadi bermasalah"
+            placeholder="Misal: salah scan atau Serial Number tidak jadi bermasalah"
             onChange={(e) => setReason(e.target.value)}
           />
           <FieldError errors={[fieldErrors.reason]} />

@@ -98,6 +98,10 @@ describe('serialReports.create & get & list', () => {
     expect(dto.isOpen).toBe(true);
     expect(dto.activeUnitCount).toBe(2);
     expect(dto.photoIds).toEqual([globalPhoto]);
+    // Ringkasan daftar menampilkan kedua nomor untuk unit berpasangan.
+    const pairList = await call(W, 'serialReports.list', { status: 'active' });
+    const pairRow = pairList.data.items.find((r: { id: string }) => r.id === dto.id);
+    expect(pairRow?.summary).toContain('NEW-PAIR / NEW-PAIR-2: Adaptor mati');
     expect(dto.units).toHaveLength(2);
     expect(dto.units[0]).toMatchObject({
       serial: 'OK-001',
@@ -250,6 +254,17 @@ describe('edit, catatan, tambah, dan keluarkan unit', () => {
       message: 'Cek komponen',
     });
     expect(noted.ok).toBe(true);
+    // Catatan tambahan ikut tertuang di catatan laporan, dan ringkasan daftar memuat "<SN>: <catatan>" per baris.
+    const afterNote = await call(SVC, 'serialReports.get', { id: lp.id });
+    expect(afterNote.data.note).toContain('Cek komponen');
+    expect(afterNote.data.note.startsWith('Diperbarui servis @[OK-001]')).toBe(true);
+    // Atribusi: penulis, tim, dan tanggal kejadian ikut tertulis pada catatan yang ditambahkan.
+    expect(afterNote.data.note).toMatch(/\*\*[^*]+\*\* \(Servis, 2026-11-12\):\nCek komponen$/);
+    const listedAfter = await call(SVC, 'serialReports.list', { status: 'active' });
+    const summary =
+      listedAfter.data.items.find((r: { id: string }) => r.id === lp.id)?.summary ?? '';
+    expect(summary.split('\n')[0]).toContain('Diperbarui servis');
+    expect(summary).toContain('Cek komponen');
     const noteAudit = await env.DB.prepare(
       "SELECT action, target_id FROM audit_log WHERE target_id = ? AND action = 'serialreport.note'",
     )
@@ -334,6 +349,79 @@ describe('edit, catatan, tambah, dan keluarkan unit', () => {
     // `serialCases.list` default (tanpa status='closed') menyembunyikan unit yang dikeluarkan.
     const caseListDefault = await call(W, 'serialCases.list', {});
     expect(caseListDefault.data.items.map((c: Json) => c.serialId)).toEqual(['sn-ok-2']);
+  });
+});
+
+describe('catatan tambahan dan ringkasan daftar (revisi 2026-12-17)', () => {
+  const createLp = async (note: string, unitNote: string) =>
+    (
+      await call(W, 'serialReports.create', {
+        clientId: crypto.randomUUID(),
+        buId: 'bu-a',
+        openedOn: TODAY,
+        note,
+        photoIds: [],
+        units: [
+          { kind: 'existing', serialId: 'sn-ok-1', serial: 'OK-001', unitNote, unitPhotoIds: [] },
+          {
+            kind: 'existing',
+            serialId: 'sn-ok-2',
+            serial: 'OK-002',
+            unitNote: '',
+            unitPhotoIds: [],
+          },
+        ],
+      })
+    ).data;
+
+  test('catatan tambahan yang membuat catatan laporan melebihi batas ditolak (penjaga di SQL), catatan tak berubah', async () => {
+    const lp = await createLp('a'.repeat(4990), '');
+    const over = await call(W, 'serialReports.note', {
+      id: lp.id,
+      clientId: crypto.randomUUID(),
+      occurredOn: TODAY,
+      message: 'b'.repeat(20),
+    });
+    expect(over.ok).toBe(false);
+    expect(over.error.code).toBe('VALIDATION');
+    expect((await call(W, 'serialReports.get', { id: lp.id })).data.note).toBe('a'.repeat(4990));
+  });
+
+  test('laporan tertutup tepat setelah dimuat: catatan tambahan ditolak CONFLICT (bukan pesan batas panjang) dan catatan tak berubah', async () => {
+    const lp = await createLp('Catatan awal', '');
+    // Menutup semua unit tepat sebelum batch catatan berjalan (setelah pemeriksaan "laporan masih terbuka" lolos).
+    const realBatch = env.DB.batch.bind(env.DB);
+    env.DB.batch = (async (statements: Parameters<typeof realBatch>[0]) => {
+      env.DB.batch = realBatch;
+      await env.DB.prepare('UPDATE serial_cases SET closed_on = ? WHERE report_id = ?')
+        .bind(TODAY, lp.id)
+        .run();
+      return realBatch(statements);
+    }) as typeof env.DB.batch;
+    const res = await call(W, 'serialReports.note', {
+      id: lp.id,
+      clientId: crypto.randomUUID(),
+      occurredOn: TODAY,
+      message: 'Terlambat',
+    });
+    env.DB.batch = realBatch;
+    expect(res.ok).toBe(false);
+    expect(res.error.code).toBe('CONFLICT');
+    const row = await env.DB.prepare('SELECT note FROM serial_reports WHERE id = ?')
+      .bind(lp.id)
+      .first<{ note: string }>();
+    expect(row?.note).toBe('Catatan awal');
+  });
+
+  test('ringkasan daftar: catatan laporan dulu, lalu <SN>: <catatan> yang dipotong per baris', async () => {
+    const lp = await createLp('Catatan laporan', `Port mati ${'x'.repeat(400)}`);
+    const listed = await call(W, 'serialReports.list', { status: 'active' });
+    const row = listed.data.items.find((r: { id: string }) => r.id === lp.id);
+    const lines = (row.summary as string).split('\n');
+    expect(lines[0]).toBe('Catatan laporan');
+    expect(lines[1]?.startsWith('OK-001: Port mati')).toBe(true);
+    expect([...(lines[1] as string)].length).toBeLessThanOrEqual(122);
+    expect(lines).toHaveLength(2);
   });
 });
 

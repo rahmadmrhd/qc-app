@@ -70,16 +70,16 @@ export interface ReportQcBatchDialogProps {
 
 const ACTION_TITLE: Record<QcBatchAction, string> = {
   send: 'Kirim ke servis',
-  receive: 'Terima unit kembali di QC',
+  receive: 'Terima Serial Number kembali di QC',
   recheck_pass: 'Cek ulang — Lolos',
   recheck_fail: 'Cek ulang — Tidak lolos',
 };
 
 const ACTION_DESC: Record<QcBatchAction, string> = {
-  send: 'Unit terpilih dikirim ke tim servis (Dalam pengiriman sampai diterima).',
-  receive: 'Konfirmasi unit terpilih sudah kembali ke QC.',
-  recheck_pass: 'Unit terpilih dinyatakan Lolos dan kasusnya ditutup.',
-  recheck_fail: 'Unit tetap berstatus Dilaporkan dan siap dikirim ulang ke servis.',
+  send: 'Serial Number terpilih dikirim ke tim servis (Dalam pengiriman sampai diterima).',
+  receive: 'Konfirmasi Serial Number terpilih sudah kembali ke QC.',
+  recheck_pass: 'Serial Number terpilih dinyatakan Lolos dan kasusnya ditutup.',
+  recheck_fail: 'Serial Number tetap berstatus Dilaporkan dan siap dikirim ulang ke servis.',
 };
 
 const FORM_ID = 'serial-report-qc-batch-form';
@@ -154,8 +154,7 @@ function ItemStickerSection({
       className="space-y-2 rounded-lg border bg-muted/20 p-3"
     >
       <p className="text-xs font-medium">
-        {group.itemLabel}{' '}
-        <span className="text-muted-foreground">({group.serials.length} unit)</span>
+        {group.itemLabel} <span className="text-muted-foreground">({group.serials.length})</span>
       </p>
       <RecheckStickerList
         idPrefix={`qc-batch-st-${group.itemId}`}
@@ -668,7 +667,7 @@ export function ReportQcBatchDialog({
         lastSubmitRef.current = null;
         setClientId(newUuid());
         toast.success(
-          `${ACTION_TITLE[action]} berhasil (${ambiguousLock.payload.rows.length} unit)`,
+          `${ACTION_TITLE[action]} berhasil (${ambiguousLock.payload.rows.length} Serial Number)`,
         );
         onOpenChange(false);
         onDone?.();
@@ -726,7 +725,7 @@ export function ReportQcBatchDialog({
       submittedRef.current = true;
       lastSubmitRef.current = null;
       setClientId(newUuid());
-      toast.success(`${ACTION_TITLE[action]} berhasil (${selectedUnits.length} unit)`);
+      toast.success(`${ACTION_TITLE[action]} berhasil (${selectedUnits.length} Serial Number)`);
       onOpenChange(false);
       onDone?.();
     } catch (caught) {
@@ -770,7 +769,7 @@ export function ReportQcBatchDialog({
       >
         <form id={FORM_ID} onSubmit={(e) => void handleSubmit(e)} className="space-y-4">
           <div className="space-y-1.5">
-            <Label>Unit terpilih ({selectedUnits.length})</Label>
+            <Label>Serial Number terpilih ({selectedUnits.length})</Label>
             <UnitChipsList
               units={selectedUnits.map((u) => ({
                 serialId: u.serialId,

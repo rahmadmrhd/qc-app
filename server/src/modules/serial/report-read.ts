@@ -16,12 +16,14 @@ import type {
   SerialReportTimelineUnitDto,
   SerialReportUnitDto,
 } from '@shared/contract';
+import { markdownToPlain } from '@shared/markdown-plain';
 import { wibDateIso } from '@shared/postel';
 import {
   normalizeSerial,
   publicActorName,
   SERIAL_CUSTODIES,
   SERIAL_EVENT_TYPES,
+  SERIAL_LIMITS,
   SERIAL_STATUSES,
   type SerialCustody,
   type SerialEventType,
@@ -76,6 +78,39 @@ interface ReportCaseAggRow {
   outcome: string;
   removed_at: string;
   unit_photo_ids: string;
+  unit_note: string;
+  serial: string | null;
+  serial2: string | null;
+}
+
+/** Batas ringkasan daftar (UI hanya menampilkan beberapa baris): per baris dan jumlah baris, sisanya "+N lainnya". */
+const SUMMARY_LINE_MAX = SERIAL_LIMITS.reportSummaryMax;
+const SUMMARY_LINES_MAX = 6;
+
+/** Ringkasan kolom daftar: catatan laporan di atas, lalu satu baris "<SN>: <catatan>" per Serial Number yang punya catatan. */
+function composeReportSummary(reportNote: string, cases: readonly ReportCaseAggRow[]): string {
+  const lines: string[] = [];
+  const clip = (text: string): string =>
+    [...text].length > SUMMARY_LINE_MAX
+      ? `${[...text].slice(0, SUMMARY_LINE_MAX).join('')}…`
+      : text;
+  const head = markdownToPlain(reportNote).text.trim();
+  if (head !== '') lines.push(clip(head.replace(/\s*\n\s*/g, ' ')));
+  let hidden = 0;
+  for (const c of cases) {
+    if (c.removed_at !== '') continue;
+    const text = markdownToPlain(c.unit_note)
+      .text.trim()
+      .replace(/\s*\n\s*/g, ' ');
+    if (text === '') continue;
+    if (lines.length >= SUMMARY_LINES_MAX) hidden += 1;
+    else
+      lines.push(
+        clip(`${c.serial2 ? `${c.serial ?? ''} / ${c.serial2}` : (c.serial ?? '')}: ${text}`),
+      );
+  }
+  if (hidden > 0) lines.push(`+${hidden} lainnya`);
+  return lines.join('\n');
 }
 
 const LAST_REPORT_ACTIVITY_SQL =
@@ -152,7 +187,7 @@ export async function listSerialReports(
   const aggByReport = new Map<string, ReportCaseAggRow[]>();
   if (reportIds.length > 0) {
     const caseRows = await env.DB.prepare(
-      `SELECT c.report_id, s.status AS serial_status, c.closed_on, c.outcome, c.removed_at, c.unit_photo_ids FROM serial_cases c LEFT JOIN serials s ON s.id = c.serial_id WHERE c.report_id IN (${placeholders(reportIds.length)}) AND (c.removed_at <> '' OR s.deleted_at = '')`,
+      `SELECT c.report_id, s.status AS serial_status, c.closed_on, c.outcome, c.removed_at, c.unit_photo_ids, c.unit_note, s.serial, (SELECT n2.serial FROM serial_numbers n2 WHERE n2.serial_id = s.id AND n2.slot = 2 AND n2.deleted_at = s.deleted_at) AS serial2 FROM serial_cases c LEFT JOIN serials s ON s.id = c.serial_id WHERE c.report_id IN (${placeholders(reportIds.length)}) AND (c.removed_at <> '' OR s.deleted_at = '') ORDER BY c.created_at ASC, c.number ASC`,
     )
       .bind(...reportIds)
       .all<ReportCaseAggRow>();
@@ -242,7 +277,7 @@ function buildReportSummary(
     durationDays: daysBetween(row.opened_on.trim(), closedOn ?? today) ?? 0,
     reporter: row.created_by,
     reporterName: publicActorName(row.reporter_name ?? row.created_by),
-    summary: caseSummary(row.note),
+    summary: composeReportSummary(row.note, cases),
     activeUnitCount,
     totalUnitCount: cases.length,
     removedUnitCount,
@@ -486,6 +521,9 @@ export async function getSerialReport(
     outcome: u.outcome,
     removed_at: u.removed_at,
     unit_photo_ids: u.unit_photo_ids,
+    unit_note: u.unit_note,
+    serial: u.serial,
+    serial2: u.serial2 === '' ? null : u.serial2,
   }));
   const summary = buildReportSummary(
     {

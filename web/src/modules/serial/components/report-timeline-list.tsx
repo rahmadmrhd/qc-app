@@ -36,7 +36,7 @@ function EventPhotoThumbFrame({
     <button
       type="button"
       onClick={onOpen}
-      className="size-16 overflow-hidden rounded-md border bg-muted/30 transition hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      className="size-14 overflow-hidden rounded-md border bg-muted/30 transition hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
     >
       {isLoading ? (
         <span className="block size-full animate-pulse bg-muted" />
@@ -101,7 +101,10 @@ export function ReportTimelineList({ items, mentions, publicFileUrl }: ReportTim
 
   return (
     <>
-      <ol aria-label="Linimasa laporan" className="space-y-3">
+      <ol
+        aria-label="Linimasa laporan"
+        className="relative space-y-4 border-l-2 border-border pl-5"
+      >
         {items.map((item, idx) => {
           const isLatest = idx === items.length - 1;
           const teamLabel = item.actorTeam === 'system' ? 'Sistem' : TEAM_LABEL[item.actorTeam];
@@ -114,14 +117,20 @@ export function ReportTimelineList({ items, mentions, publicFileUrl }: ReportTim
           const stageValue = typeof item.data.stage === 'string' ? item.data.stage : '';
 
           return (
-            <li key={item.id} className="rounded-lg border bg-card p-4">
-              <div className="flex flex-wrap items-start justify-between gap-2">
+            <li key={item.id} className="relative rounded-lg border bg-card p-3 sm:p-4">
+              <span
+                aria-hidden="true"
+                className={`absolute top-5 -left-[1.72rem] size-3 rounded-full border-2 border-background ${
+                  isLatest ? 'bg-primary' : 'bg-muted-foreground/50'
+                }`}
+              />
+              <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1">
                 <div className="space-y-1">
                   <div className="flex flex-wrap items-center gap-1.5">
                     <span className="text-sm font-semibold">{timelineTitle(item)}</span>
                     {item.kind === 'batch' && item.units.length > 1 ? (
                       <Badge variant="outline" color="primary" className="text-[11px]">
-                        {item.units.length} unit
+                        {item.units.length} Serial Number
                       </Badge>
                     ) : null}
                     {stageValue &&
@@ -143,7 +152,7 @@ export function ReportTimelineList({ items, mentions, publicFileUrl }: ReportTim
                     </Badge>
                   </p>
                 </div>
-                <div className="text-right">
+                <div className="text-left sm:text-right">
                   <p className="text-sm font-semibold tabular-nums">{formatDay(item.occurredOn)}</p>
                   {item.createdAt !== '' ? (
                     <p className="text-xs text-muted-foreground">
@@ -165,7 +174,7 @@ export function ReportTimelineList({ items, mentions, publicFileUrl }: ReportTim
               ) : null}
 
               {item.units.length > 0 ? (
-                <ul className="mt-2.5 space-y-1.5" aria-label="Unit terkait">
+                <ul className="mt-2.5 space-y-1.5" aria-label="Serial Number terkait">
                   {item.units.map((u) => {
                     const rowStageLabel = u.stage
                       ? (SERVICE_STAGE_LABEL[u.stage as keyof typeof SERVICE_STAGE_LABEL] ??

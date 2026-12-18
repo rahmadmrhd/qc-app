@@ -188,7 +188,7 @@ test('merender kolom laporan banyak unit (1 baris per LP) dengan jumlah unit, se
 
   const rows = screen.getAllByRole('row');
   const first = rows[1] as HTMLElement;
-  expect(within(first).getByText('3 unit')).toBeInTheDocument();
+  expect(within(first).getByText('3 Serial Number')).toBeInTheDocument();
   expect(within(first).getByText('2 foto')).toBeInTheDocument();
   expect(within(first).getByText('BU1 - Satu')).toBeInTheDocument();
   expect(within(first).getByText('Laporan aktif')).toBeInTheDocument();
@@ -197,12 +197,20 @@ test('merender kolom laporan banyak unit (1 baris per LP) dengan jumlah unit, se
   expect(within(first).getByText('Port 3 mati')).toBeInTheDocument();
 
   const second = rows[2] as HTMLElement;
-  expect(within(second).getByText('2 unit')).toBeInTheDocument();
+  expect(within(second).getByText('2 Serial Number')).toBeInTheDocument();
   expect(within(second).getByText('1 dikeluarkan')).toBeInTheDocument();
   expect(within(second).getByText('Selesai (1 Lolos · 1 Rusak)')).toBeInTheDocument();
   expect(within(second).getByText('Selesai dalam 4 hari')).toBeInTheDocument();
 
-  for (const header of ['Nomor LP', 'Unit', 'BU', 'Status', 'Durasi', 'Pelapor', 'Ringkasan']) {
+  for (const header of [
+    'Nomor LP',
+    'Serial Number',
+    'BU',
+    'Status',
+    'Durasi',
+    'Pelapor',
+    'Ringkasan',
+  ]) {
     expect(screen.getByRole('columnheader', { name: header })).toBeInTheDocument();
   }
 });
@@ -221,8 +229,8 @@ test('pencarian q, filter Status, filter BU, dan filter Status unit mengirim par
   closeFilterChip();
   await waitFor(() => expect(lastInput()).toEqual({ status: 'active', buIds: ['b2'] }));
 
-  await openChip('Status unit');
-  await pickLink(screen, 'Filter status unit', 'Di servis');
+  await openChip('Status Serial Number');
+  await pickLink(screen, 'Filter status Serial Number', 'Di servis');
   closeFilterChip();
   await waitFor(() =>
     expect(lastInput()).toEqual({ status: 'active', buIds: ['b2'], statuses: ['at_service'] }),
