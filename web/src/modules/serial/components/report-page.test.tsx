@@ -80,6 +80,7 @@ function makeMe(multiBu = false): MeDto {
       serialwh: 'none',
       countrylock: 'none',
       dashboard: 'none',
+      qcform: 'none',
     },
     businessUnits: bus,
     locations: [

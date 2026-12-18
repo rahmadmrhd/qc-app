@@ -130,6 +130,7 @@ beforeEach(() => {
       serialwh: 'none',
       countrylock: 'none',
       dashboard: 'none',
+      qcform: 'none',
     },
     businessUnits: [],
     locations: [
@@ -444,6 +445,7 @@ test('pembaca serialservice: view juga tidak memanggil serials.locationOptions',
       serialwh: 'none',
       countrylock: 'none',
       dashboard: 'none',
+      qcform: 'none',
     },
   };
   await renderPage();
@@ -511,6 +513,7 @@ test('filter item berfungsi bagi pembaca (serial: view): item dimuat dari serial
       serialwh: 'none',
       countrylock: 'none',
       dashboard: 'none',
+      qcform: 'none',
     },
   };
   await renderPage();

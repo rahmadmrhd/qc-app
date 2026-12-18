@@ -48,6 +48,7 @@ beforeEach(() => {
       serialwh: 'none',
       countrylock: 'none',
       dashboard: 'none',
+      qcform: 'none',
     },
     businessUnits: [],
     locations: [],

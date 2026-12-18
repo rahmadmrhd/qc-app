@@ -72,6 +72,7 @@ function meWith(): MeDto {
       serialwh: 'none',
       countrylock: 'none',
       dashboard: 'none',
+      qcform: 'none',
     },
     businessUnits: [bu('b1', 'BU1'), bu('b2', 'BU2'), bu('b3', 'BU3')],
     locations: [],

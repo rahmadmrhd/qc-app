@@ -24,6 +24,7 @@ function me(levels: Record<string, 'view' | 'edit'>): MeDto {
       serialwh: 'none',
       countrylock: 'none',
       dashboard: 'none',
+      qcform: 'none',
     },
     locations: [],
     businessUnits: Object.entries(levels).map(([id, level]) => ({
@@ -38,6 +39,7 @@ function me(levels: Record<string, 'view' | 'edit'>): MeDto {
         serialwh: 'none',
         countrylock: 'none',
         dashboard: 'none',
+        qcform: 'none',
       },
     })),
   };
