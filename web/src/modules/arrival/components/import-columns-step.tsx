@@ -181,7 +181,12 @@ export function ImportColumnsStep({
             </Alert>
           ) : null}
 
-          {extracted && extracted.rows.length === 0 ? (
+          {extracted?.unsafeNumericError ? (
+            <Alert color="destructive">
+              <AlertTitle>Kolom serial memuat angka terlalu panjang</AlertTitle>
+              <AlertDescription>{extracted.unsafeNumericError}</AlertDescription>
+            </Alert>
+          ) : extracted && extracted.rows.length === 0 ? (
             <Alert color="destructive">
               <AlertTitle>Tidak ada baris yang bisa diimpor</AlertTitle>
               <AlertDescription>

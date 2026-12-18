@@ -1,16 +1,32 @@
 import { stripControlChars } from '@shared/text';
 
+/** Koordinat sel angka >= 16 digit yang kehilangan presisi di Excel/IEEE-754. */
+export interface UnsafeNumericCell {
+  /** Indeks baris pada `ParsedSheet.rows` (mulai 0). */
+  rowIndex: number;
+  /** Indeks kolom pada `ParsedSheet.header` / `rows[i]` (mulai 0). */
+  colIndex: number;
+  /** Nomor baris 1-berbasis pada lembar Excel asal (termasuk header). */
+  excelRow: number;
+  /** Alamat sel Excel (mis. `A2`, `D15`). */
+  address: string;
+}
+
 /** Hasil pembacaan satu lembar spreadsheet/CSV untuk impor Barang Masuk. */
 export interface ParsedSheet {
   sheetName: string;
   header: string[];
   rows: string[][];
+  /** Sel angka >= 16 digit (hanya ditolak bila kolomnya dipilih sebagai Serial atau Serial 2). */
+  unsafeNumericCells?: UnsafeNumericCell[];
 }
 
 const SUPPORTED_EXT_RE = /\.(xlsx?|csv)$/i;
 const SCI_NOTATION_RE = /[eE][+-]?\d+/;
-const TOO_LARGE_NUMBER_ERROR =
-  'Sel angka terlalu besar untuk dibaca dengan benar, ubah kolom itu menjadi teks di Excel.';
+/** Teks tampilan bilangan bulat berformat ribuan (mis. `#,##0` -> `1,234,567`). */
+const THOUSANDS_INT_RE = /^-?\d{1,3}(?:,\d{3})+$/;
+/** Excel hanya menyimpan 15 digit signifikan; bilangan >= 10^15 (16+ digit) bisa sudah berubah presisinya. */
+const EXCEL_MAX_SAFE_INT_EXCLUSIVE = 1e15;
 
 export const ARRIVAL_FILE_NAME_MAX = 255;
 
@@ -19,32 +35,28 @@ export function isSupportedSheetFile(file: { name: string }): boolean {
   return SUPPORTED_EXT_RE.test(file.name.trim());
 }
 
-function sliceUtf16Safe(text: string, maxUnits: number): string {
-  if (maxUnits <= 0) return '';
-  if (text.length <= maxUnits) return text;
-  let out = '';
-  for (const ch of text) {
-    if (out.length + ch.length > maxUnits) break;
-    out += ch;
-  }
-  return out;
+function sliceCodePoints(text: string, maxCodePoints: number): string {
+  if (maxCodePoints <= 0) return '';
+  const chars = [...text];
+  return chars.length <= maxCodePoints ? text : chars.slice(0, maxCodePoints).join('');
 }
 
 /**
- * Membersihkan karakter kontrol dan memotong nama berkas ke batas server (255 karakter)
+ * Membersihkan karakter kontrol dan memotong nama berkas ke batas server (255 code point)
  * dengan mengambil dari awal nama sambil mempertahankan ekstensinya.
  */
 export function normalizeArrivalFileName(raw: string, max = ARRIVAL_FILE_NAME_MAX): string {
   const clean = stripControlChars(raw);
-  if (clean.length <= max) return clean;
+  if ([...clean].length <= max) return clean;
   const lastDot = clean.lastIndexOf('.');
   const hasExt = lastDot > 0 && lastDot < clean.length - 1;
   const ext = hasExt ? clean.slice(lastDot) : '';
-  if (ext.length >= max) {
-    return sliceUtf16Safe(clean, max);
+  const extLen = [...ext].length;
+  if (extLen >= max) {
+    return sliceCodePoints(clean, max);
   }
   const stem = hasExt ? clean.slice(0, lastDot) : clean;
-  return `${sliceUtf16Safe(stem, max - ext.length)}${ext}`;
+  return `${sliceCodePoints(stem, max - extLen)}${ext}`;
 }
 
 function toTrimmedRow(raw: unknown[], width: number): string[] {
@@ -56,28 +68,48 @@ function toTrimmedRow(raw: unknown[], width: number): string[] {
   return row;
 }
 
+type MatrixUnsafeCell = Omit<UnsafeNumericCell, 'rowIndex'>;
+
 /**
- * Menormalkan sel angka pada lembar SheetJS:
- * - angka melebihi `MAX_SAFE_INTEGER` (atau tak berhingga) ditolak karena presisinya hilang di Excel/IEEE-754;
- * - bilangan bulat aman yang teks tampilannya berbentuk notasi ilmiah (mis. 12+ digit General) diganti `String(v)`
- *   agar serial/Carton numerik tetap utuh;
- * - angka berformat khusus (mis. nol di depan `00000123`) tetap mengikuti teks tampilan (`cell.w`).
+ * Menormalkan sel angka pada lembar SheetJS dan mencatat koordinat sel angka >= 16 digit (tak aman di Excel):
+ * - angka >= 10^15 (16+ digit) atau tak berhingga dicatat koordinatnya (ditolak hanya bila kolom dipilih Serial/Serial 2);
+ * - bilangan bulat aman <= 15 digit yang teks tampilannya berbentuk eksponen (`7.88E+11`) atau berformat ribuan
+ *   (`#,##0` -> `1,234,567`) diganti `String(v)` agar serial/Carton numerik utuh tanpa koma;
+ * - angka berformat khusus lain (mis. nol di depan `00000123`) tetap mengikuti teks tampilan (`cell.w`).
  */
-function normalizeNumericCells(XLSX: typeof import('xlsx'), sheet: import('xlsx').WorkSheet): void {
-  for (const key of Object.keys(sheet)) {
-    if (key.startsWith('!')) continue;
-    const cell = sheet[key] as import('xlsx').CellObject | undefined;
-    if (cell?.t !== 'n' || typeof cell.v !== 'number') continue;
-    if (!Number.isFinite(cell.v) || Math.abs(cell.v) > Number.MAX_SAFE_INTEGER) {
-      throw new Error(TOO_LARGE_NUMBER_ERROR);
-    }
-    if (Number.isSafeInteger(cell.v)) {
-      const displayed = cell.w ?? XLSX.utils.format_cell(cell);
-      if (SCI_NOTATION_RE.test(displayed)) {
-        cell.w = String(cell.v);
+function normalizeNumericCells(
+  XLSX: typeof import('xlsx'),
+  sheet: import('xlsx').WorkSheet,
+): Map<number, MatrixUnsafeCell[]> {
+  const unsafeByMatrixRow = new Map<number, MatrixUnsafeCell[]>();
+  const ref = sheet['!ref'];
+  if (!ref) return unsafeByMatrixRow;
+  const range = XLSX.utils.decode_range(ref);
+
+  for (let r = range.s.r; r <= range.e.r; r++) {
+    for (let c = range.s.c; c <= range.e.c; c++) {
+      const address = XLSX.utils.encode_cell({ r, c });
+      const cell = sheet[address] as import('xlsx').CellObject | undefined;
+      if (cell?.t !== 'n' || typeof cell.v !== 'number') continue;
+
+      if (!Number.isFinite(cell.v) || Math.abs(cell.v) >= EXCEL_MAX_SAFE_INT_EXCLUSIVE) {
+        const matrixRow = r - range.s.r;
+        const list = unsafeByMatrixRow.get(matrixRow) ?? [];
+        list.push({ colIndex: c - range.s.c, excelRow: r + 1, address });
+        unsafeByMatrixRow.set(matrixRow, list);
+        continue;
+      }
+
+      if (Number.isSafeInteger(cell.v)) {
+        const displayed = cell.w ?? XLSX.utils.format_cell(cell);
+        if (SCI_NOTATION_RE.test(displayed) || THOUSANDS_INT_RE.test(displayed.trim())) {
+          cell.w = String(cell.v);
+        }
       }
     }
   }
+
+  return unsafeByMatrixRow;
 }
 
 /**
@@ -116,14 +148,15 @@ export async function readSheet(file: File): Promise<ParsedSheet> {
     throw new Error('Lembar data di file tidak terbaca.');
   }
 
-  if (!isCsv) {
-    normalizeNumericCells(XLSX, sheet);
-  }
+  const unsafeByMatrixRow = isCsv
+    ? new Map<number, MatrixUnsafeCell[]>()
+    : normalizeNumericCells(XLSX, sheet);
 
   const matrix = XLSX.utils.sheet_to_json<unknown[]>(sheet, {
     header: 1,
     defval: '',
     raw: false,
+    blankrows: true,
   });
 
   const firstNonEmptyIndex = matrix.findIndex(
@@ -141,18 +174,29 @@ export async function readSheet(file: File): Promise<ParsedSheet> {
   }
 
   const header = toTrimmedRow(rawHeader, width);
-  // Buang kolom kosong paling kanan bila header dan semua data di kolom itu kosong.
-  const bodyRaw = matrix.slice(firstNonEmptyIndex + 1);
   const rows: string[][] = [];
-  for (const rawRow of bodyRaw) {
+  const unsafeNumericCells: UnsafeNumericCell[] = [];
+  for (let i = firstNonEmptyIndex + 1; i < matrix.length; i++) {
+    const rawRow = matrix[i];
     if (!Array.isArray(rawRow)) continue;
     const cells = toTrimmedRow(rawRow, width);
-    if (cells.some((cell) => cell !== '')) rows.push(cells);
+    if (cells.some((cell) => cell !== '')) {
+      const rowIndex = rows.length;
+      rows.push(cells);
+      const rowUnsafe = unsafeByMatrixRow.get(i);
+      if (rowUnsafe) {
+        for (const entry of rowUnsafe) {
+          unsafeNumericCells.push({ ...entry, rowIndex });
+        }
+      }
+    }
   }
 
   if (rows.length === 0) {
     throw new Error('File hanya berisi header tanpa baris data.');
   }
 
-  return { sheetName, header, rows };
+  return unsafeNumericCells.length > 0
+    ? { sheetName, header, rows, unsafeNumericCells }
+    : { sheetName, header, rows };
 }

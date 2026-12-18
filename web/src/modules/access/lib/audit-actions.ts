@@ -216,9 +216,6 @@ const AUDIT_FIELD_LABELS: Record<string, string> = {
   brandId: 'Merk',
   fileName: 'Nama file',
   rowCount: 'Jumlah baris',
-  sku: 'SKU',
-  skuKey: 'Kunci SKU',
-  itemName: 'Nama tipe',
 };
 
 export function auditFieldLabel(key: string): string {

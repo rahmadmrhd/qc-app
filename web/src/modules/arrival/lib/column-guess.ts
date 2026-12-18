@@ -1,4 +1,4 @@
-import { ARRIVAL_LIMITS, skuKeyOf, stripCountryCode } from '@shared/arrival';
+import { ARRIVAL_LIMITS, isEmptySerial2, skuKeyOf, stripCountryCode } from '@shared/arrival';
 import type { ImportArrivalRowInput } from '@shared/contract';
 import { normalizeSerial, serialProblem } from '@shared/serials';
 import { stripControlChars } from '@shared/text';
@@ -113,13 +113,30 @@ export interface ExtractedArrivalData {
   duplicateCount: number;
   /** Jumlah baris yang dilewati karena serial/SKU tidak sah. */
   invalidCount: number;
+  /** Pesan error bila kolom Serial/Serial 2 terpilih memuat angka >= 16 digit yang kehilangan presisi di Excel. */
+  unsafeNumericError: string | null;
 }
 
-const SERIAL2_EMPTY_PLACEHOLDERS = new Set(['-', '--', '—', '–', 'n/a', 'na', 'null', 'none']);
-
-function isEmptySerial2(raw: string): boolean {
-  const trimmed = raw.trim();
-  return trimmed === '' || SERIAL2_EMPTY_PLACEHOLDERS.has(trimmed.toLowerCase());
+/**
+ * Memeriksa apakah kolom yang dipilih sebagai Serial atau Serial 2 memuat sel angka >= 16 digit
+ * yang presisinya bisa berubah di Excel. Kolom lain (Abaikan, SKU, Carton) tidak ditolak.
+ */
+export function unsafeNumericSerialProblem(
+  sheet: ParsedSheet,
+  roles: readonly ColumnRole[],
+): string | null {
+  const unsafe = sheet.unsafeNumericCells;
+  if (!unsafe || unsafe.length === 0) return null;
+  const matches = unsafe.filter((cell) => {
+    const role = roles[cell.colIndex];
+    return role === 'serial' || role === 'serial2';
+  });
+  const first = matches[0];
+  if (!first) return null;
+  const rawHeader = sheet.header[first.colIndex]?.trim() ?? '';
+  const colName = rawHeader !== '' ? rawHeader : `Kolom ${first.colIndex + 1}`;
+  const extra = matches.length > 1 ? ` (dan ${matches.length - 1} sel lain)` : '';
+  return `Kolom "${colName}" baris ${first.excelRow} (sel ${first.address}) memuat angka 16 digit atau lebih yang presisinya bisa berubah di Excel${extra}. Ubah kolom itu menjadi teks di Excel lalu impor ulang.`;
 }
 
 /**
@@ -127,6 +144,7 @@ function isEmptySerial2(raw: string): boolean {
  * Serial dan Serial 2 diproses secara independen dengan `normalizeSerial` (menyamai server);
  * placeholder kosong pada Serial 2 diabaikan; karakter kontrol/bidi pada SKU dan Carton ID dibersihkan
  * lewat `stripControlChars`, lalu kode negara dibuang dari SKU (`stripCountryCode`).
+ * Panjang SKU dan Carton ID dihitung dalam code point (`[...text].length`) menyamai server.
  */
 export function extractArrivalRows(
   sheet: ParsedSheet,
@@ -145,6 +163,20 @@ export function extractArrivalRows(
       cartonCount: 0,
       duplicateCount: 0,
       invalidCount: 0,
+      unsafeNumericError: null,
+    };
+  }
+
+  const unsafeNumericError = unsafeNumericSerialProblem(sheet, roles);
+  if (unsafeNumericError !== null) {
+    return {
+      rows: [],
+      serialCount: 0,
+      skuCounts: [],
+      cartonCount: 0,
+      duplicateCount: 0,
+      invalidCount: 0,
+      unsafeNumericError,
     };
   }
 
@@ -164,13 +196,13 @@ export function extractArrivalRows(
 
     const sku = stripCountryCode(stripControlChars(rawSku));
     const key = skuKeyOf(sku);
-    if (sku === '' || key === '' || sku.length > ARRIVAL_LIMITS.skuMax) {
+    if (sku === '' || key === '' || [...sku].length > ARRIVAL_LIMITS.skuMax) {
       invalidCount++;
       continue;
     }
 
     const cartonId = stripControlChars(rawCarton);
-    if (cartonId.length > ARRIVAL_LIMITS.cartonMax) {
+    if ([...cartonId].length > ARRIVAL_LIMITS.cartonMax) {
       invalidCount++;
       continue;
     }
@@ -225,5 +257,6 @@ export function extractArrivalRows(
     cartonCount: cartons.size,
     duplicateCount,
     invalidCount,
+    unsafeNumericError: null,
   };
 }

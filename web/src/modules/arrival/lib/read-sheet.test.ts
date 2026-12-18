@@ -141,19 +141,48 @@ describe('readSheet', () => {
   );
 
   test.each(['xlsx', 'biff8'] as const)(
-    'menolak sel angka di atas MAX_SAFE_INTEGER pada %s dengan pesan jelas',
+    'menghapus koma pemisah ribuan (#,##0) pada angka bulat aman <= 15 digit pada %s',
     async (bookType) => {
       const file = makeWorkbookFile(
         [
           ['MAC_ID', 'SKU_NO', 'CARTON_ID'],
-          [1e16, 'U-PoE-EU', 'CTN-1'],
+          [788112233445, 'U-PoE-EU', 1234567],
+        ],
+        {
+          bookType,
+          decorateSheet: (sheet) => {
+            const serialCell = sheet.A2 as XLSX.CellObject | undefined;
+            if (serialCell) serialCell.z = '#,##0';
+            const cartonCell = sheet.C2 as XLSX.CellObject | undefined;
+            if (cartonCell) cartonCell.z = '#,##0';
+          },
+        },
+      );
+
+      const result = await readSheet(file);
+      expect(result.rows).toEqual([['788112233445', 'U-PoE-EU', '1234567']]);
+      expect(result.unsafeNumericCells).toBeUndefined();
+    },
+  );
+
+  test.each(['xlsx', 'biff8'] as const)(
+    'mencatat koordinat sel angka >= 16 digit (tanpa menolak seluruh file) dan menerima 15 digit pada %s',
+    async (bookType) => {
+      const file = makeWorkbookFile(
+        [
+          ['MAC_ID', 'SKU_NO', 'CARTON_ID', 'REF_NO'],
+          [999999999999999, 'U-PoE-EU', 'CTN-1', 1000000000000000], // 15 digit aman; 16 digit (< MAX_SAFE_INTEGER) dicatat
+          ['SN-OK', 'U-PoE-EU', 'CTN-2', 1e16], // > MAX_SAFE_INTEGER dicatat
         ],
         { bookType },
       );
 
-      await expect(readSheet(file)).rejects.toThrow(
-        'Sel angka terlalu besar untuk dibaca dengan benar, ubah kolom itu menjadi teks di Excel',
-      );
+      const result = await readSheet(file);
+      expect(result.rows[0]?.[0]).toBe('999999999999999');
+      expect(result.unsafeNumericCells).toEqual([
+        { rowIndex: 0, colIndex: 3, excelRow: 2, address: 'D2' },
+        { rowIndex: 1, colIndex: 3, excelRow: 3, address: 'D3' },
+      ]);
     },
   );
 });

@@ -53,6 +53,7 @@ vi.mock('@/modules/markdown/wysiwyg-editor', () => ({
 }));
 
 import { hasUnsavedChanges, resetUnsavedChangesForTests } from '@/app/pwa/unsaved-changes';
+import { ApiError } from '@/lib/api/api-error';
 import { meQueryKey } from '@/modules/auth/queries';
 import { pickLink } from '@/test/link-field';
 import { makeMe } from '@/test/make-me';
@@ -671,5 +672,185 @@ describe('ImportEntryStep', () => {
     );
     expect(calledRoutes).toContain('arrivals.itemOptions');
     expect(calledRoutes.some((route) => route.startsWith('items.'))).toBe(false);
+  });
+
+  test.each([
+    ['NOT_FOUND', 'Entry Barang Masuk tidak ditemukan'],
+    ['CONFLICT', 'Serial tersimpan sebagai dua tipe berbeda, ulangi impor'],
+  ] as const)(
+    'Coba lagi setelah galat %s mereset attempt dan memulai entry baru dari awal',
+    async (code, detail) => {
+      const checkResult: ArrivalSkuCheckDto[] = [
+        {
+          sku: 'RD-5G30-LW',
+          key: 'rd5g30lw',
+          status: 'match',
+          itemId: 'i1',
+          itemName: 'RD-5G30-LW',
+          suggestions: [],
+        },
+        {
+          sku: 'U-PoE+',
+          key: 'upoe+',
+          status: 'match',
+          itemId: 'i2',
+          itemName: 'U-PoE+',
+          suggestions: [],
+        },
+      ];
+      const startClientIds: string[] = [];
+      const rowCalls: Array<{ id: string; chunkIndex: number }> = [];
+      let failOnce = true;
+
+      apiMock.mockImplementation(async (id: string, input: unknown) => {
+        if (id === 'brands.list') return brands;
+        if (id === 'businessUnits.options') return businessUnits;
+        if (id === 'arrivals.checkSkus') return checkResult;
+        if (id === 'arrivals.importStart') {
+          startClientIds.push((input as { clientId: string }).clientId);
+          return { entryId: `arr-${startClientIds.length}` };
+        }
+        if (id === 'arrivals.importRows') {
+          const req = input as { id: string; chunkIndex: number; rows: unknown[] };
+          rowCalls.push({ id: req.id, chunkIndex: req.chunkIndex });
+          if (failOnce) {
+            failOnce = false;
+            throw new ApiError(code, detail, '-');
+          }
+          return { accepted: req.rows.length, duplicates: 0, invalid: 0 };
+        }
+        if (id === 'arrivals.importFinish') {
+          return { ...savedEntry, id: (input as { id: string }).id };
+        }
+        throw new Error(`unexpected api: ${id}`);
+      });
+
+      const client = makeClient();
+      await act(async () => {
+        render(
+          <QueryClientProvider client={client}>
+            <Suspense fallback={<p>memuat</p>}>
+              <ImportEntryStep
+                fileName="BK91608.xls"
+                sheet={sheet}
+                roles={['serial', 'sku', 'carton']}
+                onBack={vi.fn()}
+                onCancel={vi.fn()}
+              />
+            </Suspense>
+          </QueryClientProvider>,
+        );
+      });
+
+      await pickLink(screen, 'Brand', 'Ubiquiti');
+      await pickLink(screen, 'BU', 'UNF - Ubiquiti');
+
+      const saveBtn = screen.getByRole('button', { name: 'Simpan' });
+      await waitFor(() => expect(saveBtn).toBeEnabled());
+      await userEvent.click(saveBtn);
+
+      await screen.findByText('Impor gagal');
+      expect(startClientIds).toHaveLength(1);
+
+      // Tekan "Coba lagi": wajib membuat clientId baru & entryId baru dari chunk 0.
+      await userEvent.click(screen.getByRole('button', { name: 'Coba lagi' }));
+
+      await waitFor(() =>
+        expect(replaceMock).toHaveBeenCalledWith({
+          to: '/serial/barang-masuk/$entryId',
+          params: { entryId: 'arr-2' },
+        }),
+      );
+      expect(startClientIds).toHaveLength(2);
+      expect(startClientIds[1]).not.toBe(startClientIds[0]);
+      expect(rowCalls).toEqual([
+        { id: 'arr-1', chunkIndex: 0 },
+        { id: 'arr-2', chunkIndex: 0 },
+      ]);
+    },
+  );
+
+  test('pemetaan lokal dibuang otomatis bila server mengembalikan SKU itu sebagai missing (Item tujuan tidak lagi valid)', async () => {
+    const checkCalls: Array<{ skuMap?: Array<{ sku: string; itemId: string }> }> = [];
+
+    apiMock.mockImplementation(async (id: string, input: unknown) => {
+      if (id === 'brands.list') return brands;
+      if (id === 'businessUnits.options') return businessUnits;
+      if (id === 'arrivals.checkSkus') {
+        const req = input as { skuMap?: Array<{ sku: string; itemId: string }> };
+        checkCalls.push({ skuMap: req.skuMap });
+        const mappedRd = req.skuMap?.find((entry) => entry.sku === 'RD-5G30-LW');
+        return [
+          mappedRd
+            ? {
+                sku: 'RD-5G30-LW',
+                key: 'rd5g30lw',
+                status: 'mapped',
+                itemId: mappedRd.itemId,
+                itemName: 'RD-5G30',
+                suggestions: [],
+              }
+            : {
+                sku: 'RD-5G30-LW',
+                key: 'rd5g30lw',
+                status: 'missing',
+                itemId: null,
+                itemName: null,
+                suggestions: [{ itemId: 'item-rd', name: 'RD-5G30' }],
+              },
+          // Server selalu mengembalikan U-PoE+ sebagai missing (Item tujuan pemetaan tidak lagi valid).
+          {
+            sku: 'U-PoE+',
+            key: 'upoe+',
+            status: 'missing',
+            itemId: null,
+            itemName: null,
+            suggestions: [{ itemId: 'item-upoe', name: 'U-PoE' }],
+          },
+        ] satisfies ArrivalSkuCheckDto[];
+      }
+      throw new Error(`unexpected api: ${id}`);
+    });
+
+    const client = makeClient();
+    await act(async () => {
+      render(
+        <QueryClientProvider client={client}>
+          <Suspense fallback={<p>memuat</p>}>
+            <ImportEntryStep
+              fileName="BK91608.xls"
+              sheet={sheet}
+              roles={['serial', 'sku', 'carton']}
+              onBack={vi.fn()}
+              onCancel={vi.fn()}
+            />
+          </Suspense>
+        </QueryClientProvider>,
+      );
+    });
+
+    await pickLink(screen, 'Brand', 'Ubiquiti');
+    await pickLink(screen, 'BU', 'UNF - Ubiquiti');
+
+    await screen.findByText('Selesaikan 2 SKU yang belum ada tipenya');
+
+    // Petakan U-PoE+ ke item yang ternyata sudah tidak valid -> server mengembalikan missing.
+    await userEvent.click(screen.getByRole('button', { name: 'U-PoE' }));
+    await waitFor(() =>
+      expect(checkCalls.some((c) => c.skuMap?.some((e) => e.sku === 'U-PoE+'))).toBe(true),
+    );
+    expect(await screen.findByText('Selesaikan 2 SKU yang belum ada tipenya')).toBeInTheDocument();
+    expect(screen.queryByText('Dipetakan ke U-PoE')).toBeNull();
+
+    // Saat user memetakan SKU lain (RD-5G30-LW), entri basi U-PoE+ sudah otomatis dibuang dari skuMap.
+    await userEvent.click(screen.getByRole('button', { name: 'RD-5G30' }));
+    await screen.findByText('Dipetakan ke RD-5G30');
+    await waitFor(() =>
+      expect(checkCalls[checkCalls.length - 1]?.skuMap).toEqual([
+        { sku: 'RD-5G30-LW', itemId: 'item-rd' },
+      ]),
+    );
+    expect(screen.getByText('Selesaikan 1 SKU yang belum ada tipenya')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Simpan' })).toBeDisabled();
   });
 });

@@ -17,6 +17,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { useStackNavigation } from '@/hooks/use-stack-navigation';
+import { ApiError } from '@/lib/api/api-error';
 import { describeError } from '@/lib/api/describe-error';
 import { brandLinkAccess, businessUnitLinkAccess } from '@/lib/link-access';
 import { businessUnitOptionsQueryOptions } from '@/modules/access/queries';
@@ -146,6 +147,24 @@ export function ImportEntryStep({
     [skuCheck.results],
   );
 
+  // Buang otomatis pemetaan lokal untuk SKU yang dikembalikan server sebagai `missing`
+  // (mis. Item tujuan sudah dihapus atau tidak lagi sah untuk Brand+BU entry).
+  useEffect(() => {
+    if (skuCheck.isFetching || skuCheck.results.length === 0) return;
+    const missingKeys = new Set<string>();
+    for (const row of skuCheck.results) {
+      if (row.status === 'missing') {
+        missingKeys.add(row.key);
+        missingKeys.add(skuKeyOf(row.sku));
+      }
+    }
+    if (missingKeys.size === 0) return;
+    setSkuMap((prev) => {
+      const next = prev.filter((entry) => !missingKeys.has(skuKeyOf(entry.sku)));
+      return next.length === prev.length ? prev : next;
+    });
+  }, [skuCheck.isFetching, skuCheck.results]);
+
   // Reset attempt idempoten bila data kepala, file/baris, pemetaan lokal, atau hasil pemeriksaan SKU berubah.
   // biome-ignore lint/correctness/useExhaustiveDependencies: sengaja dipicu ulang saat identitas impor berubah
   useEffect(() => {
@@ -221,12 +240,13 @@ export function ImportEntryStep({
   const arrivedOnError = !isIsoDate(arrivedOn) ? 'Tanggal kedatangan wajib diisi' : undefined;
 
   const submitBlockReason = useMemo<string | null>(() => {
+    if (extracted.unsafeNumericError) return extracted.unsafeNumericError;
     if (extracted.rows.length === 0) return 'Tidak ada baris serial yang valid untuk disimpan.';
     if (arrivedOnError) return arrivedOnError;
-    if (poNumber.trim().length > ARRIVAL_LIMITS.poMax) {
+    if ([...poNumber.trim()].length > ARRIVAL_LIMITS.poMax) {
       return `No PO maksimal ${ARRIVAL_LIMITS.poMax} karakter.`;
     }
-    if (note.length > ARRIVAL_LIMITS.noteMax) {
+    if ([...note].length > ARRIVAL_LIMITS.noteMax) {
       return `Catatan maksimal ${ARRIVAL_LIMITS.noteMax} karakter.`;
     }
     if (brandId === '') return 'Pilih Brand lebih dulu.';
@@ -241,8 +261,9 @@ export function ImportEntryStep({
     brandId,
     buId,
     extracted.rows.length,
+    extracted.unsafeNumericError,
     missingCount,
-    note.length,
+    note,
     poNumber,
     skuCheck.error,
     skuCheck.isFetching,
@@ -297,6 +318,14 @@ export function ImportEntryStep({
       if (isAbortError(error)) {
         setImportError('Pengiriman dihentikan. Tekan Simpan atau Coba lagi untuk melanjutkan.');
       } else {
+        // Draf hilang (`NOT_FOUND`, mis. disapu) atau bentrok isi (`CONFLICT`, mis. serial beda tipe):
+        // buang percobaan lama agar "Coba lagi" memulai entry baru dari awal.
+        if (
+          error instanceof ApiError &&
+          (error.code === 'NOT_FOUND' || error.code === 'CONFLICT')
+        ) {
+          attemptRef.current = null;
+        }
         setImportError(describeError(error));
       }
     } finally {

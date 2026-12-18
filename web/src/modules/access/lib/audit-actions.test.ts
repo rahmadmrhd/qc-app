@@ -140,5 +140,4 @@ test('label aksi dan field audit Barang Masuk (arrival)', () => {
   expect(auditFieldLabel('buId')).toBe('Business Unit');
   expect(auditFieldLabel('fileName')).toBe('Nama file');
   expect(auditFieldLabel('rowCount')).toBe('Jumlah baris');
-  expect(auditFieldLabel('sku')).toBe('SKU');
 });

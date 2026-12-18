@@ -11,7 +11,7 @@ import type { ArrivalsSearch } from '../lib/list-filter';
 export interface ArrivalsFiltersProps {
   search: ArrivalsSearch;
   onChange: (patch: Partial<ArrivalsSearch>) => void;
-  /** Daftar merk dari `brands.list` (bila pengguna punya `item: view`). */
+  /** Daftar merk dari `brands.list` (bila pengguna punya `item: view` atau `arrival: view`). */
   brands?: readonly BrandDto[] | undefined;
   /** Baris yang sedang tampil, dipakai melengkapi opsi merk bila pengguna tak punya `item: view`. */
   rows?: readonly ArrivalSummaryDto[] | undefined;

@@ -39,8 +39,8 @@ export function ArrivalsPage({ search, onSearchChange }: ArrivalsPageProps) {
   const filter = arrivalFilterOfSearch(search, canEditAny);
   const list = useInfiniteQuery(arrivalsQueryOptions(filter));
   const entries = list.data?.pages.flatMap((page) => page.items) ?? [];
-  // Daftar merk hanya dimuat bila pengguna punya `item: view`; tanpa itu opsi merk diturunkan dari baris yang dimuat.
-  const canReadBrands = can(me, 'item', 'view');
+  // Daftar merk dimuat bagi pemegang `item: view` atau `arrival: view` (`brands.list` terbuka bagi keduanya).
+  const canReadBrands = can(me, 'item', 'view') || can(me, 'arrival', 'view');
   const brands = useQuery({ ...brandsQueryOptions(), enabled: canReadBrands, retry: false });
   const businessUnits = arrivalFilterBus(me);
 

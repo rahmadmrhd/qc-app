@@ -1,5 +1,11 @@
 import { describe, expect, test } from 'vitest';
-import { type ColumnRole, extractArrivalRows, guessColumns, mappingProblem } from './column-guess';
+import {
+  type ColumnRole,
+  extractArrivalRows,
+  guessColumns,
+  mappingProblem,
+  unsafeNumericSerialProblem,
+} from './column-guess';
 
 describe('guessColumns', () => {
   test('menebak MAC_ID, SKU_NO, CARTON_ID, dan mengabaikan sisanya', () => {
@@ -144,10 +150,12 @@ describe('extractArrivalRows', () => {
     expect(result.invalidCount).toBe(0);
   });
 
-  test('membersihkan karakter kontrol/newline/bidi pada SKU dan Carton ID dan menghitung panjang UTF-16', () => {
-    // 32 emoji = 64 kode unit UTF-16 (pas batas cartonMax=64); 33 emoji = 66 (> 64, ditolak).
-    const exactCarton = '📦'.repeat(32);
-    const overCarton = '📦'.repeat(33);
+  test('membersihkan karakter kontrol/newline/bidi pada SKU dan Carton ID dan menghitung panjang dalam code point', () => {
+    // Emoji non-BMP (2 kode unit UTF-16 = 1 code point): 64 emoji = pas cartonMax (64), 65 emoji ditolak.
+    const exactCarton = '📦'.repeat(64);
+    const overCarton = '📦'.repeat(65);
+    const exactSku = `U${'📦'.repeat(99)}`; // 100 code point = pas skuMax
+    const overSku = `U${'📦'.repeat(100)}`; // 101 code point -> ditolak
 
     const result = extractArrivalRows(
       {
@@ -157,8 +165,9 @@ describe('extractArrivalRows', () => {
           ['SN-1', 'U-PoE\r\n  (EU)\u202E', 'CTN-1\n  BOX-A\u200E'],
           ['SN-2', 'U-PoE', '\n\t\u202E  '], // carton hanya kontrol -> kosong (tetap sah)
           ['SN-3', '  \n\u202E ', 'CTN-3'], // SKU hanya kontrol -> invalid
-          ['SN-4', 'U-PoE', exactCarton], // pas 64 UTF-16 -> sah
-          ['SN-5', 'U-PoE', overCarton], // 66 UTF-16 -> invalid
+          ['SN-4', exactSku, exactCarton], // pas batas code point -> sah
+          ['SN-5', 'U-PoE', overCarton], // 65 code point carton -> invalid
+          ['SN-6', overSku, 'CTN-6'], // 101 code point SKU -> invalid
         ],
       },
       ['serial', 'sku', 'carton'],
@@ -167,9 +176,41 @@ describe('extractArrivalRows', () => {
     expect(result.rows).toEqual([
       { serial: 'SN-1', sku: 'U-PoE', cartonId: 'CTN-1 BOX-A' },
       { serial: 'SN-2', sku: 'U-PoE', cartonId: '' },
-      { serial: 'SN-4', sku: 'U-PoE', cartonId: exactCarton },
+      { serial: 'SN-4', sku: exactSku, cartonId: exactCarton },
     ]);
     expect(result.cartonCount).toBe(2);
-    expect(result.invalidCount).toBe(2);
+    expect(result.invalidCount).toBe(3);
+  });
+
+  test('menolak sel angka >= 16 digit HANYA bila kolomnya dipilih sebagai Serial atau Serial 2', () => {
+    const sheet = {
+      sheetName: 'Sheet1',
+      header: ['MAC_ID', 'SKU_NO', 'CARTON_ID', 'REF_BIG'],
+      rows: [
+        ['SN-001', 'U-PoE', 'CTN-1', '1E+16'],
+        ['SN-002', 'U-PoE', 'CTN-2', '1E+16'],
+      ],
+      unsafeNumericCells: [
+        { rowIndex: 0, colIndex: 3, excelRow: 2, address: 'D2' },
+        { rowIndex: 1, colIndex: 3, excelRow: 3, address: 'D3' },
+      ],
+    };
+
+    // Kolom REF_BIG diabaikan -> tetap aman dan semua baris terekstrak.
+    expect(unsafeNumericSerialProblem(sheet, ['serial', 'sku', 'carton', 'ignore'])).toBeNull();
+    const ok = extractArrivalRows(sheet, ['serial', 'sku', 'carton', 'ignore']);
+    expect(ok.unsafeNumericError).toBeNull();
+    expect(ok.rows).toHaveLength(2);
+
+    // Kolom REF_BIG dipilih sebagai Serial 2 -> ditolak dengan menyebut nama kolom, baris, dan sel.
+    const err = unsafeNumericSerialProblem(sheet, ['serial', 'sku', 'carton', 'serial2']);
+    expect(err).toContain('REF_BIG');
+    expect(err).toContain('baris 2');
+    expect(err).toContain('D2');
+    expect(err).toContain('1 sel lain');
+
+    const blocked = extractArrivalRows(sheet, ['serial', 'sku', 'carton', 'serial2']);
+    expect(blocked.unsafeNumericError).toBe(err);
+    expect(blocked.rows).toEqual([]);
   });
 });
