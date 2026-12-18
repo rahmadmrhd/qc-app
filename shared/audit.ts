@@ -19,6 +19,7 @@ export type AuditTargetKind =
   | 'businessUnit'
   | 'dashboardShare'
   | 'dashboardReport'
+  | 'qcForm'
   | 'serial'
   | 'serialReport'
   | 'handover'
@@ -49,6 +50,7 @@ export const ACTIVITY_KINDS: readonly ActivityKind[] = [
   'warehouseReady',
   'dashboardShare',
   'dashboardReport',
+  'qcForm',
 ];
 
 /** Awalan aksi (sebelum titik pertama) -> jenis entitas. Awalan BU memang `businessunit` (huruf kecil semua). */
@@ -69,6 +71,7 @@ const PREFIX_KINDS: Readonly<Record<string, AuditTargetKind>> = {
   handover: 'handover',
   // Keluar Gudang: semua aksi `serialwh.*` bertarget id catatan SO (panel aktivitas detail SO di Riwayat).
   serialwh: 'warehouseOrder',
+  qcform: 'qcForm',
 };
 
 /**

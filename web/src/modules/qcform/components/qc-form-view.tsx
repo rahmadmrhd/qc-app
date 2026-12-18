@@ -7,6 +7,7 @@ import { DeletedBadge } from '@/components/soft-delete/deleted-badge';
 import { DeletedBanner } from '@/components/soft-delete/deleted-banner';
 import { ActiveStatusBadge } from '@/components/status-badge';
 import { Badge } from '@/components/ui/badge';
+import { ActivityLog } from '@/modules/activity/components/activity-log';
 import { fieldTypeLabel } from '../lib/fields';
 
 export interface QcFormViewProps {
@@ -142,11 +143,14 @@ export function QcFormView({
             ]
       }
       aside={
-        <ViewMeta
-          createdAt={form.createdAt}
-          updatedBy={form.updatedBy}
-          updatedAt={form.updatedAt}
-        />
+        <>
+          <ViewMeta
+            createdAt={form.createdAt}
+            updatedBy={form.updatedBy}
+            updatedAt={form.updatedAt}
+          />
+          <ActivityLog kind="qcForm" id={form.id} createdAt={form.createdAt} />
+        </>
       }
     >
       <div className="space-y-6">

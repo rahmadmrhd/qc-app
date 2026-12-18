@@ -80,6 +80,7 @@ test('matriks level per modul dikirim lengkap', async () => {
         serialwh: 'none',
         countrylock: 'none',
         dashboard: 'none',
+        qcform: 'none',
       },
     }),
   );

@@ -11,6 +11,7 @@ import { loadReadableShare } from '@server/modules/dashboard/share-service';
 import { assertHandoverReadable } from '@server/modules/handover/service';
 import { assertItemReadable } from '@server/modules/item/service';
 import { readablePostel } from '@server/modules/postel/service';
+import { assertQcFormReadable } from '@server/modules/qcform/service';
 import { readableQrDesign, readableQrPreset } from '@server/modules/qrcode/service';
 import { assertReadableOrderTarget } from '@server/modules/serialwh/orders';
 import { loadReadableReady } from '@server/modules/serialwh/ready';
@@ -45,6 +46,7 @@ const STICKER_VIEW: Alternatives = [['sticker', 'view']];
 const QR_VIEW: Alternatives = [['qrcode', 'view']];
 const ACCESS_VIEW: Alternatives = [['access', 'view']];
 const DASHBOARD_ACCESS: Alternatives = [['dashboard', 'edit']];
+const QCFORM_VIEW: Alternatives = [['qcform', 'view']];
 
 function requireModule(user: UserContext, alternatives: Alternatives): void {
   if (!alternatives.some(([module, level]) => hasLevel(user.permissions[module], level))) {
@@ -125,6 +127,11 @@ const GATES: Record<ActivityKind, Gate> = {
   dashboardReport: async (env, user, id) => {
     requireModule(user, DASHBOARD_ACCESS);
     await loadAccessibleReport(env, user, id);
+  },
+  // Form QC: gerbang yang sama dengan `qcForms.get` (log hanya memuat NAMA field, tanpa nilai).
+  qcForm: async (env, user, id) => {
+    requireModule(user, QCFORM_VIEW);
+    await assertQcFormReadable(env, id, user);
   },
 };
 
