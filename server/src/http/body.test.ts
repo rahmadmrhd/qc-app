@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { QC_FORM_ITEMS_MAX } from '@server/modules/qcform/validate';
 import { API_ROUTES, toRequestParts } from '@shared/api';
+import { ARRIVAL_LIMITS } from '@shared/arrival';
 import { BATCH_MAX } from '@shared/batch';
 import type { ApiId, ApiInput } from '@shared/contract';
 import {
@@ -32,6 +33,7 @@ const text = (chars: number) => WORST_CHAR.repeat(chars);
 /** Teks 3-byte terburuk yang lolos validator (karakter kontrol 6-byte ditolak di label, bantuan, dan pilihan form QC). */
 const kanji = (chars: number) => '\u6f22'.repeat(chars);
 const UUID = '123e4567-e89b-12d3-a456-426614174000';
+const ULID = '01j9z8x7w6v5t4s3r2q1p0n9m8';
 const STAMP = '2026-11-06T00:00:00.000Z';
 /** Batch terbesar yang sah: `BATCH_MAX` id (panjang id maksimum 100). */
 const BATCH_IDS = Array.from({ length: BATCH_MAX }, (_, index) => `${'i'.repeat(90)}-${index}`);
@@ -853,6 +855,42 @@ const WORST: Inputs = {
   'qcForms.restore': { id: UUID },
   'serialQcResults.regenerate': { id: UUID },
   'serialQcResults.revoke': { id: UUID },
+  'arrivals.checkSkus': {
+    brandId: UUID,
+    buId: UUID,
+    skus: longList(500, () => '\u6f22'.repeat(ARRIVAL_LIMITS.skuMax)),
+    skuMap: longList(500, () => ({ sku: '\u6f22'.repeat(ARRIVAL_LIMITS.skuMax), itemId: ULID })),
+  },
+  'arrivals.importStart': {
+    clientId: UUID,
+    arrivedOn: '2026-12-18',
+    poNumber: '\u6f22'.repeat(ARRIVAL_LIMITS.poMax),
+    brandId: UUID,
+    buId: UUID,
+    note: '\u{1F600}'.repeat(ARRIVAL_LIMITS.noteMax),
+    fileName: '\u6f22'.repeat(255),
+  },
+  // Potongan impor Barang Masuk: 500 baris + 500 pasang skuMap (karakter kontrol ditolak validator).
+  'arrivals.importRows': {
+    id: UUID,
+    chunkIndex: 999,
+    rows: longList(ARRIVAL_LIMITS.chunkRows, () => ({
+      serial: 'S'.repeat(SERIAL_LIMITS.serialMax),
+      serial2: 'T'.repeat(SERIAL_LIMITS.serialMax),
+      sku: '\u6f22'.repeat(ARRIVAL_LIMITS.skuMax),
+      cartonId: '\u6f22'.repeat(ARRIVAL_LIMITS.cartonMax),
+    })),
+    skuMap: longList(500, () => ({ sku: '\u6f22'.repeat(ARRIVAL_LIMITS.skuMax), itemId: ULID })),
+  },
+  'arrivals.importFinish': { id: UUID, rowCount: 999_999 },
+  'arrivals.update': {
+    id: UUID,
+    expectedUpdatedAt: STAMP,
+    arrivedOn: '2026-12-18',
+    poNumber: '\u6f22'.repeat(ARRIVAL_LIMITS.poMax),
+    note: '\u{1F600}'.repeat(ARRIVAL_LIMITS.noteMax),
+  },
+  'arrivals.restore': { id: UUID },
 };
 
 const BODY_VERBS = new Set(['POST', 'PUT', 'PATCH']);

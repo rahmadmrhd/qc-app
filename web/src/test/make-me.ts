@@ -31,6 +31,7 @@ export function makeMe({
     serial: 'none',
     serialservice: 'none',
     serialwh: 'none',
+    arrival: 'none',
   };
   return {
     email: 'a@x.com',

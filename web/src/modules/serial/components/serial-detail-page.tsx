@@ -24,6 +24,7 @@ import { mergeQcActions, useQcResultActions } from '../lib/use-qc-result-actions
 import { useSerialActions } from '../lib/use-serial-actions';
 import { useSerialLocations } from '../lib/use-serial-locations';
 import { serialDetailQueryOptions, useRemoveSerials, useRestoreSerials } from '../queries';
+import { ArrivalSection } from './arrival-section';
 import { CustodyPanel } from './custody-panel';
 import { EditSerialDialog } from './edit-serial-dialog';
 import { ProofBadge, ProofProblemBadge } from './proof-badge';
@@ -257,6 +258,7 @@ export function SerialDetailPage({ serialId, onBack, tab, onTabChange }: SerialD
         <Summary serial={serial} events={events} />
       </ViewSection>
       <QcResultSection serial={serial} regenerate={qcActions.regenerate} />
+      <ArrivalSection arrival={serial.arrival} serialItemId={serial.itemId} />
     </div>
   );
 

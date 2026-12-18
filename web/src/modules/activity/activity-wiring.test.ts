@@ -33,6 +33,7 @@ const VIEWS: readonly [file: string, kind: string][] = [
   ['sticker/components/sticker-view.tsx', 'sticker'],
   ['serialwh/components/order-detail-page.tsx', 'warehouseOrder'],
   ['serialwh/components/dispatch-detail-page.tsx', 'warehouseReady'],
+  ['arrival/components/arrival-detail-view.tsx', 'arrival'],
 ];
 
 /**

@@ -61,7 +61,13 @@ function makeMe(level: 'view' | 'edit' | 'manage', buId = 'b1'): MeDto {
         code: 'BU1',
         name: 'Satu',
         status: 'active',
-        permissions: { item: 'none', serial: level, serialservice: 'none', serialwh: 'none' },
+        permissions: {
+          item: 'none',
+          serial: level,
+          serialservice: 'none',
+          serialwh: 'none',
+          arrival: 'none',
+        },
       },
     ],
   };

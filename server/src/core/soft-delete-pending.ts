@@ -428,11 +428,11 @@ export const SOFT_DELETE_EXEMPT: Record<string, string> = {
     'Otorisasi berkas halaman publik memeriksa rujukan berkas pada kejadian milik unit hidup non-dikeluarkan yang sudah lolos pemeriksaan.',
   'server/src/modules/serial/recheck-entry.ts#business_units@2#71a9e696':
     'Penampil rujukan atau pembaca kode BU menurut id yang sudah divalidasi hidup oleh jalur tulis (`activeItemWritableForBu`, `liveWhere` pada BU target); BU terhapus tetap memberi nama dan hak (soft delete 9).',
-  'server/src/modules/serial/recheck-entry.ts#serial_events@1#cb0debcf':
-    'Anak serial (kejadian, laporan, foto, stiker) dimuat atau ditulis menurut id serial atau laporan yang sudah lolos pemeriksaan hidup dan hak di pemanggil (`loadReadableSerialRow`, `loadSerialRow`, token laporan publik yang memeriksa serial hidup); tidak ada daftar lintas serial yang tak tersaring.',
-  'server/src/modules/serial/recheck-entry.ts#serial_events@2#e923616f':
+  'server/src/modules/serial/recheck-entry.ts#serial_events@2#cb0debcf':
     'Anak serial (kejadian, laporan, foto, stiker) dimuat atau ditulis menurut id serial atau laporan yang sudah lolos pemeriksaan hidup dan hak di pemanggil (`loadReadableSerialRow`, `loadSerialRow`, token laporan publik yang memeriksa serial hidup); tidak ada daftar lintas serial yang tak tersaring.',
   'server/src/modules/serial/recheck-entry.ts#serial_events@3#e923616f':
+    'Anak serial (kejadian, laporan, foto, stiker) dimuat atau ditulis menurut id serial atau laporan yang sudah lolos pemeriksaan hidup dan hak di pemanggil (`loadReadableSerialRow`, `loadSerialRow`, token laporan publik yang memeriksa serial hidup); tidak ada daftar lintas serial yang tak tersaring.',
+  'server/src/modules/serial/recheck-entry.ts#serial_events@4#e923616f':
     'Anak serial (kejadian, laporan, foto, stiker) dimuat atau ditulis menurut id serial atau laporan yang sudah lolos pemeriksaan hidup dan hak di pemanggil (`loadReadableSerialRow`, `loadSerialRow`, token laporan publik yang memeriksa serial hidup); tidak ada daftar lintas serial yang tak tersaring.',
   'server/src/modules/serial/recheck-entry.ts#business_units@4#9394bcd2':
     'Penampil rujukan atau pembaca kode BU menurut id yang sudah divalidasi hidup oleh jalur tulis (`activeItemWritableForBu`, `liveWhere` pada BU target); BU terhapus tetap memberi nama dan hak (soft delete 9).',
@@ -660,6 +660,42 @@ export const SOFT_DELETE_EXEMPT: Record<string, string> = {
     'Skrip operator: dibatasi serial_id pemenang; hanya memeriksa apakah slot 2 pemenang sudah terisi sebelum memindahkan nomor.',
   'server/scripts/merge-duplicate-serials.ts#items@1#c6bf669d':
     'Skrip operator: dibatasi id item pemenang yang sudah dimuat; hanya membaca serial_count, dan item pemenang yang terhapus tetap menentukan apakah nomor ke-2 boleh dipindah.',
+  'server/src/modules/arrival/import.ts#business_units@2#71a9e696':
+    'Penomoran entry Barang Masuk saat finish: membaca kode BU entry untuk format BM/<kode BU>/<YYMM>-<NNNN>; BU sudah dicek hidup saat importStart dan BU terhapus tetap memberi kode serta hak (soft delete butir 9).',
+  'server/src/modules/arrival/number.ts#arrival_entries@1#0f75633d':
+    'Penghitung nomor entry Barang Masuk: membaca MAX nomor dari SEMUA entry (hidup dan terhapus) agar nomor BM/<kode BU>/<YYMM>-<NNNN> tidak pernah dipakai ulang.',
+  'server/src/modules/arrival/repo.ts#arrival_entries@1#061b2db1':
+    'findArrivalEntryAny membaca entry menurut id (hidup maupun terhapus) untuk detail, ubah, hapus, dan pulihkan; pemanggil menilai status, deleted_at, dan hak BU sendiri.',
+  'server/src/modules/arrival/repo.ts#brands@1#061b2db1':
+    'Penampil rujukan: nama merk pada detail/aksi entry Barang Masuk tetap tampil walau merk terhapus (rujukan tersimpan tetap sah, soft delete T1).',
+  'server/src/modules/arrival/repo.ts#business_units@1#061b2db1':
+    'Penampil rujukan: kode/nama BU pada detail/aksi entry Barang Masuk tetap tampil walau BU terhapus (BU terhapus tetap memberi nama dan hak, soft delete butir 9).',
+  'server/src/modules/arrival/repo.ts#brands@2#eb54d8ff':
+    'Penampil rujukan: nama merk pada daftar entry Barang Masuk terhapus tetap tampil walau merk terhapus; entry sendiri disaring deletedWhere dan dibatasi BU hak edit.',
+  'server/src/modules/arrival/repo.ts#business_units@2#eb54d8ff':
+    'Penampil rujukan: kode/nama BU pada daftar entry Barang Masuk terhapus tetap tampil walau BU terhapus; entry sendiri disaring deletedWhere dan dibatasi BU hak edit.',
+  'server/src/modules/arrival/repo.ts#brands@3#7deb7de6':
+    'Penampil rujukan: nama merk pada daftar entry Barang Masuk hidup tetap tampil walau merk terhapus; entry sendiri disaring liveWhere dan dibatasi BU hak view.',
+  'server/src/modules/arrival/repo.ts#business_units@3#7deb7de6':
+    'Penampil rujukan: kode/nama BU pada daftar entry Barang Masuk hidup tetap tampil walau BU terhapus; entry sendiri disaring liveWhere dan dibatasi BU hak view.',
+  'server/src/modules/arrival/gate.ts#items@3#0145e432':
+    'itemModelAny: membaca `items.model` tanpa penyaring hidup khusus untuk pesan penolakan gerbang tipe pada Cek ulang atau jalur serial `existing` Gudang yang Item-nya sudah soft-delete; tidak membuka pilihan tulis baru.',
+  'server/src/modules/arrival/options.ts#brands@1#438840ce':
+    'Penampil rujukan: `arrivals.itemOptions` menampilkan nama merk walau merk terhapus (LEFT JOIN dari item hidup yang sudah disaring `liveWhere`); bukan keputusan hak atau aturan.',
+  'server/src/modules/arrival/repo.ts#items@1#7aaede49':
+    'Penampil rujukan: ringkasan grup per tipe pada detail entry Barang Masuk (dengan serial terbaca) tetap menampilkan nama model walau item terhapus (LEFT JOIN); catatan historis, bukan pilihan tulis.',
+  'server/src/modules/arrival/repo.ts#items@2#874ac98b':
+    'Penampil rujukan: ringkasan grup per tipe pada detail entry Barang Masuk (tanpa hak baca serial) tetap menampilkan nama model walau item terhapus (LEFT JOIN); catatan historis, bukan pilihan tulis.',
+  'server/src/modules/arrival/repo.ts#items@3#18120ab8':
+    'Penampil rujukan: daftar baris serial pada detail entry Barang Masuk tetap menampilkan nama model walau item terhapus (LEFT JOIN); catatan historis, bukan pilihan tulis.',
+  'server/src/modules/arrival/serial-arrival.ts#brands@1#4037ea2d':
+    'Penampil rujukan: kartu Kedatangan pada detail serial tetap menampilkan nama merk entry walau merk terhapus (LEFT JOIN dari entry aktif hidup, aturan tampilan soft delete).',
+  'server/src/modules/arrival/serial-arrival.ts#business_units@1#4037ea2d':
+    'Penampil rujukan: kartu Kedatangan pada detail serial tetap menampilkan kode/nama BU entry walau BU terhapus (BU terhapus tetap memberi nama dan hak, soft delete butir 9).',
+  'server/src/modules/arrival/serial-arrival.ts#items@1#4037ea2d':
+    'Penampil rujukan: kartu Kedatangan pada detail serial tetap menampilkan nama tipe rujukan walau item terhapus (LEFT JOIN, cadangan `sku` bila kosong); catatan historis, bukan pilihan tulis.',
+  'server/src/modules/arrival/gate.ts#items@1#35af3762':
+    'Rujukan historis: nama tipe entry tetap dibaca walau Item sudah terhapus (konsisten dengan kartu Kedatangan)',
   'server/src/modules/serial/soft-delete.ts#serial_numbers@3#3b4af089':
     'Pulihkan unit pair: nomor ke-2 unit ini dicari termasuk yang terhapus bersama induknya (itulah yang dipulihkan)',
   'server/src/modules/serial/soft-delete.ts#items@1#c6bf669d':

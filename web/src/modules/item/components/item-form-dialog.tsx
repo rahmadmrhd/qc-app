@@ -4,7 +4,7 @@ import { FormDialogShell } from '@/components/form-dialog-shell';
 import { businessUnitOptionsQueryOptions } from '@/modules/access/queries';
 import { brandsQueryOptions } from '@/modules/brand/queries';
 import { stickersQuery, stickerTypesQuery } from '@/modules/sticker/queries';
-import { useItemFormController } from '../lib/use-item-form-controller';
+import { type ItemFormInitialValues, useItemFormController } from '../lib/use-item-form-controller';
 import { ItemForm } from './item-form';
 
 export const ITEM_FORM_DIALOG_ID = 'item-form-dialog';
@@ -15,9 +15,17 @@ interface ItemFormDialogProps {
   onCreated: (item: ItemDto) => void;
   /** Membatasi BU dialog (mis. irisan hak modul lain, `serialItemCreateAccess`); kosong = semua BU yang boleh diedit. */
   allowedBuIds?: readonly string[] | undefined;
+  /** Nilai awal untuk pembuatan cepat (Brand dan BU dikunci ke nilai ini, tipe tetap dapat diubah). */
+  initialValues?: ItemFormInitialValues | undefined;
 }
 
-function OpenItemFormDialog({ open, onOpenChange, onCreated, allowedBuIds }: ItemFormDialogProps) {
+function OpenItemFormDialog({
+  open,
+  onOpenChange,
+  onCreated,
+  allowedBuIds,
+  initialValues,
+}: ItemFormDialogProps) {
   const brands = useQuery(brandsQueryOptions());
   const businessUnits = useQuery(businessUnitOptionsQueryOptions());
   const stickers = useQuery(stickersQuery());
@@ -25,6 +33,7 @@ function OpenItemFormDialog({ open, onOpenChange, onCreated, allowedBuIds }: Ite
   const ready = brands.data && businessUnits.data && stickers.data && stickerTypes.data;
   const { formProps, submitting, blocking } = useItemFormController({
     allowedBusinessUnitIds: allowedBuIds,
+    initialValues,
     lists: {
       brands: brands.data ?? [],
       businessUnits: businessUnits.data ?? [],

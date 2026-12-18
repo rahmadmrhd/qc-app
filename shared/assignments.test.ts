@@ -203,8 +203,8 @@ describe('item dihitung dari penugasan BU, bukan penugasan lokasi', () => {
     });
     expect(result.global.item).toBe('edit');
     expect(result.byBu).toEqual({
-      X: { item: 'view', serial: 'none', serialservice: 'none', serialwh: 'none' },
-      Y: { item: 'edit', serial: 'none', serialservice: 'none', serialwh: 'none' },
+      X: { item: 'view', serial: 'none', serialservice: 'none', serialwh: 'none', arrival: 'none' },
+      Y: { item: 'edit', serial: 'none', serialservice: 'none', serialwh: 'none', arrival: 'none' },
     });
   });
 
@@ -215,7 +215,7 @@ describe('item dihitung dari penugasan BU, bukan penugasan lokasi', () => {
     });
     expect(everywhere.global.serial).toBe('edit');
     expect(everywhere.byBu).toEqual({
-      X: { item: 'none', serial: 'edit', serialservice: 'none', serialwh: 'none' },
+      X: { item: 'none', serial: 'edit', serialservice: 'none', serialwh: 'none', arrival: 'none' },
     });
 
     const specific = resolveAccess([], roles, [], {
@@ -224,7 +224,7 @@ describe('item dihitung dari penugasan BU, bukan penugasan lokasi', () => {
     });
     expect(specific.global.serial).toBe('edit');
     expect(specific.byBu).toEqual({
-      X: { item: 'none', serial: 'edit', serialservice: 'none', serialwh: 'none' },
+      X: { item: 'none', serial: 'edit', serialservice: 'none', serialwh: 'none', arrival: 'none' },
     });
 
     const onlyLocation = resolveAccess(
@@ -244,7 +244,7 @@ describe('item dihitung dari penugasan BU, bukan penugasan lokasi', () => {
     });
     expect(result.global.item).toBe('view');
     expect(result.byBu).toEqual({
-      X: { item: 'view', serial: 'none', serialservice: 'none', serialwh: 'none' },
+      X: { item: 'view', serial: 'none', serialservice: 'none', serialwh: 'none', arrival: 'none' },
     });
   });
 

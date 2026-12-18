@@ -26,6 +26,7 @@ import {
   Lock,
   MapPin,
   Package,
+  PackagePlus,
   QrCode,
   Router,
   Settings,
@@ -156,11 +157,23 @@ export const NAV_GROUPS: NavGroup[] = [
             label: 'Daftar',
             to: '/serial',
             icon: ListChecks,
-            excludes: ['/serial/settings', '/serial/report', '/serial/reports', '/serial/gudang'],
+            excludes: [
+              '/serial/settings',
+              '/serial/report',
+              '/serial/reports',
+              '/serial/gudang',
+              '/serial/barang-masuk',
+            ],
             permission: [
               { module: 'serial', level: 'view' },
               { module: 'serialservice', level: 'view' },
             ],
+          },
+          {
+            label: 'Barang Masuk',
+            to: '/serial/barang-masuk',
+            icon: PackagePlus,
+            permission: { module: 'arrival', level: 'view' },
           },
           {
             label: 'Laporan',

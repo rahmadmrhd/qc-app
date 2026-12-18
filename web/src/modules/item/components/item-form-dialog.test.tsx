@@ -19,12 +19,21 @@ vi.mock('@/modules/files/queries', () => ({
 
 import { meQueryKey } from '@/modules/auth/queries';
 import { makeMe } from '@/test/make-me';
+import type { ItemFormInitialValues } from '../lib/use-item-form-controller';
 import { ItemFormDialog } from './item-form-dialog';
 
 const brands: BrandDto[] = [
   {
     id: 'b1',
     name: 'Ubiquiti',
+    status: 'active',
+    itemCount: 0,
+    updatedAt: '',
+    businessUnitIds: [],
+  },
+  {
+    id: 'b2',
+    name: 'MikroTik',
     status: 'active',
     itemCount: 0,
     updatedAt: '',
@@ -96,6 +105,7 @@ async function mount(
   onOpenChange = vi.fn(),
   allowedBuIds?: readonly string[],
   qcformLevel: 'none' | 'view' | 'edit' | 'manage' = 'none',
+  initialValues?: ItemFormInitialValues,
 ) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   // Hanya bu-a yang boleh diedit; bu-x tidak punya level item.
@@ -110,21 +120,39 @@ async function mount(
           code: 'RTL',
           name: 'Retail',
           status: 'active',
-          permissions: { item: 'edit', serial: 'none', serialservice: 'none', serialwh: 'none' },
+          permissions: {
+            item: 'edit',
+            serial: 'none',
+            serialservice: 'none',
+            serialwh: 'none',
+            arrival: 'none',
+          },
         },
         {
           id: 'bu-b',
           code: 'WHL',
           name: 'Wholesale',
           status: 'active',
-          permissions: { item: 'edit', serial: 'none', serialservice: 'none', serialwh: 'none' },
+          permissions: {
+            item: 'edit',
+            serial: 'none',
+            serialservice: 'none',
+            serialwh: 'none',
+            arrival: 'none',
+          },
         },
         {
           id: 'bu-x',
           code: 'XTR',
           name: 'Xtra',
           status: 'active',
-          permissions: { item: 'view', serial: 'none', serialservice: 'none', serialwh: 'none' },
+          permissions: {
+            item: 'view',
+            serial: 'none',
+            serialservice: 'none',
+            serialwh: 'none',
+            arrival: 'none',
+          },
         },
       ],
     }),
@@ -138,6 +166,7 @@ async function mount(
             onOpenChange={onOpenChange}
             onCreated={onCreated}
             allowedBuIds={allowedBuIds}
+            initialValues={initialValues}
           />
         </Suspense>
       </QueryClientProvider>,
@@ -205,4 +234,37 @@ test('K1: pemegang qcform: view melihat field Form QC nonaktif dan tidak mengiri
   await waitFor(() => expect(onCreated).toHaveBeenCalledWith(saved));
   const saveCall = calls.find((call) => call.id === 'items.save')?.input as Record<string, unknown>;
   expect('qcFormId' in saveCall).toBe(false);
+});
+
+test('initialValues mengisi Merk, BU, dan Tipe, mengunci pilihan Merk/BU, dan tipe tetap bisa diubah', async () => {
+  const { onCreated } = await mount(vi.fn(), vi.fn(), undefined, 'none', {
+    brandId: 'b1',
+    model: 'U-PoE+',
+    businessUnitIds: ['bu-a'],
+  });
+  const modelInput = screen.getByLabelText('Tipe');
+  expect(modelInput).toHaveValue('U-PoE+');
+
+  // Pilihan Merk hanya berisi Merk terkunci (MikroTik tidak ditawarkan).
+  await userEvent.click(screen.getByRole('combobox', { name: 'Merk' }));
+  const brandOptions = (await screen.findAllByRole('option')).map((o) => o.textContent);
+  expect(brandOptions).toEqual(['Ubiquiti']);
+  await userEvent.keyboard('{Escape}');
+
+  // BU sudah terisi RTL - Retail dan tidak menawarkan BU lain (WHL tidak muncul).
+  expect(screen.getByText('RTL - Retail')).toBeInTheDocument();
+  await userEvent.click(screen.getByRole('combobox', { name: 'BU' }));
+  expect(screen.queryByRole('option', { name: 'WHL - Wholesale' })).toBeNull();
+  await userEvent.keyboard('{Escape}');
+
+  // Tipe tetap dapat diubah dan disimpan.
+  await userEvent.clear(modelInput);
+  await userEvent.type(modelInput, 'U-PoE++');
+  await userEvent.click(screen.getByRole('button', { name: 'Simpan' }));
+  await waitFor(() => expect(onCreated).toHaveBeenCalledWith(saved));
+  expect(calls.find((call) => call.id === 'items.save')?.input).toMatchObject({
+    brandId: 'b1',
+    model: 'U-PoE++',
+    businessUnitIds: ['bu-a'],
+  });
 });

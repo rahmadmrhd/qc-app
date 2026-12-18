@@ -183,6 +183,7 @@ function meWith(serial: 'view' | 'edit'): MeDto {
       serial,
       serialservice: 'none',
       serialwh: 'none',
+      arrival: 'none',
       countrylock: 'none',
       dashboard: 'none',
       qcform: 'none',
@@ -193,7 +194,13 @@ function meWith(serial: 'view' | 'edit'): MeDto {
         code: 'BU1',
         name: 'Satu',
         status: 'active',
-        permissions: { item: 'none', serial, serialservice: 'none', serialwh: 'none' },
+        permissions: {
+          item: 'none',
+          serial,
+          serialservice: 'none',
+          serialwh: 'none',
+          arrival: 'none',
+        },
       },
     ],
     locations: [
@@ -1469,10 +1476,10 @@ function adminMe(): MeDto {
   const base = meWith('edit');
   return {
     ...base,
-    permissions: { ...base.permissions, serialservice: 'edit', serialwh: 'none' },
+    permissions: { ...base.permissions, serialservice: 'edit', serialwh: 'none', arrival: 'none' },
     businessUnits: base.businessUnits.map((bu) => ({
       ...bu,
-      permissions: { ...bu.permissions, serialservice: 'edit', serialwh: 'none' },
+      permissions: { ...bu.permissions, serialservice: 'edit', serialwh: 'none', arrival: 'none' },
     })),
   };
 }
@@ -1482,10 +1489,10 @@ function serviceMe(): MeDto {
   const base = meWith('view');
   return {
     ...base,
-    permissions: { ...base.permissions, serialservice: 'edit', serialwh: 'none' },
+    permissions: { ...base.permissions, serialservice: 'edit', serialwh: 'none', arrival: 'none' },
     businessUnits: base.businessUnits.map((bu) => ({
       ...bu,
-      permissions: { ...bu.permissions, serialservice: 'edit', serialwh: 'none' },
+      permissions: { ...bu.permissions, serialservice: 'edit', serialwh: 'none', arrival: 'none' },
     })),
   };
 }

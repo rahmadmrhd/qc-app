@@ -5,7 +5,9 @@ import { appError } from '@server/core/errors';
 import { newId } from '@server/core/id';
 import type { UserContext } from '@server/modules/access/context';
 import { mapDuplicateError } from '@server/modules/access/repo';
+import { findArrivalMismatches, itemModelOf } from '@server/modules/arrival/gate';
 import { planAttachFiles } from '@server/modules/files/service';
+import { arrivalMismatchMessage } from '@shared/arrival';
 import type {
   SerialDto,
   SerialLookupInput,
@@ -112,6 +114,19 @@ export async function reportNewSerial(
   }
   if (serialCount === 1 && input.serial2 !== undefined) {
     throw validationError('serial2', PAIR_NOT_ALLOWED_MESSAGE);
+  }
+  const numbers = serialsOf(input);
+  const mismatches = await findArrivalMismatches(
+    env.DB,
+    numbers.map((serial) => ({ serial, itemId: input.itemId })),
+  );
+  for (const number of numbers) {
+    const normalized = normalizeSerial(number);
+    const mismatch = mismatches.get(normalized);
+    if (mismatch) {
+      const chosenModel = (await itemModelOf(env.DB, input.itemId)) ?? '';
+      throw validationError('itemId', arrivalMismatchMessage(normalized, chosenModel, mismatch));
+    }
   }
   const locationName = await activeLocationName(env.DB, input.locationId);
   if (locationName === null) throw validationError('locationId', LOCATION_MESSAGE);

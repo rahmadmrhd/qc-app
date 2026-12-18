@@ -1,0 +1,451 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mockup Barang Masuk</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* Token disalin dari web/src/styles.css (terang dan gelap), supaya mockup sama dengan aplikasi. */
+.qc {
+  --background: oklch(1 0 0); --foreground: oklch(0.145 0 0);
+  --card: oklch(1 0 0); --popover: oklch(1 0 0);
+  --primary: #18181b; --primary-foreground: #fafafa;
+  --secondary: #475569; --secondary-text: #334155;
+  --success: #15803d; --success-text: #166534;
+  --warning: #f59e0b; --warning-text: #92400e;
+  --info: #2563eb; --info-text: #1d4ed8;
+  --destructive: #dc2626; --destructive-text: #b91c1c;
+  --muted: oklch(0.97 0 0); --muted-foreground: oklch(0.53 0 0);
+  --accent: oklch(0.97 0 0);
+  --border: oklch(0.922 0 0); --input: oklch(0.922 0 0); --ring: oklch(0.708 0 0);
+  --primary-disabled: #e4e4e7; --primary-disabled-foreground: #6b6b75;
+  --sidebar: oklch(0.985 0 0);
+  --radius: 0.625rem;
+  font-family: "Geist", var(--font-sans, system-ui, sans-serif);
+  font-size: 14px; line-height: 1.45; color: var(--foreground);
+}
+.qc.dark {
+  --background: oklch(0.145 0 0); --foreground: oklch(0.985 0 0);
+  --card: oklch(0.205 0 0); --popover: oklch(0.205 0 0);
+  --primary: #fafafa; --primary-foreground: #18181b;
+  --secondary: #64748b; --secondary-text: #e2e8f0;
+  --success: #15803d; --success-text: #22c55e;
+  --warning: #b45309; --warning-text: #f59e0b;
+  --info: #2563eb; --info-text: #60a5fa;
+  --destructive: #dc2626; --destructive-text: #f87171;
+  --muted: oklch(0.269 0 0); --muted-foreground: oklch(0.708 0 0);
+  --accent: oklch(0.269 0 0);
+  --border: oklch(1 0 0 / 10%); --input: oklch(1 0 0 / 15%); --ring: oklch(0.556 0 0);
+  --primary-disabled: #3f3f46; --primary-disabled-foreground: #9a9aa4;
+  --sidebar: oklch(0.205 0 0);
+}
+.qc *, .qc *::before, .qc *::after { box-sizing: border-box; }
+.qc svg.i { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+.qc svg.i.s { width: 14px; height: 14px; }
+
+/* Rangka mockup (bukan bagian aplikasi) */
+.chrome { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-bottom: 10px; }
+.chrome .tab { height: 28px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--input); background: transparent; color: inherit; font: inherit; font-size: 12px; cursor: pointer; }
+.chrome .tab[aria-selected="true"] { background: var(--primary); color: var(--primary-foreground); border-color: var(--primary); }
+.chrome .spacer { flex: 1; }
+.frame { border: 1px solid var(--border); border-radius: var(--radius); background: var(--background); overflow: hidden; }
+.screen { display: none; }
+.screen.on { display: block; }
+.note { font-size: 12px; color: var(--muted-foreground); margin-top: 8px; }
+
+/* Cangkang aplikasi */
+.hdr { height: 48px; display: flex; align-items: center; gap: 10px; padding: 0 12px; border-bottom: 1px solid var(--border); background: var(--background); }
+.hdr .crumb { display: flex; align-items: center; gap: 6px; color: var(--muted-foreground); font-size: 13px; min-width: 0; white-space: nowrap; }
+.hdr .crumb b { color: var(--foreground); font-weight: 500; }
+.hdr .grow { flex: 1; }
+.avatar { width: 28px; height: 28px; border-radius: 50%; background: var(--muted); display: grid; place-items: center; font-size: 12px; font-weight: 500; }
+.page { padding: 16px; display: flex; flex-direction: column; gap: 12px; }
+.ptitle { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.ptitle h1 { margin: 0; font-size: 20px; font-weight: 600; letter-spacing: -0.01em; }
+.ptitle .grow { flex: 1; }
+
+/* Tombol (h-8, rounded-lg, gap-1.5) */
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 32px; padding: 0 10px; border-radius: 8px; border: 1px solid transparent; font: inherit; font-size: 14px; font-weight: 500; white-space: nowrap; cursor: pointer; background: var(--primary); color: var(--primary-foreground); }
+.btn.outline { background: transparent; border-color: var(--input); color: var(--foreground); }
+.btn.ghost { background: transparent; color: var(--foreground); }
+.btn.sm { height: 28px; font-size: 12.5px; padding: 0 8px; border-radius: 7px; }
+.btn.icon { width: 32px; padding: 0; }
+.btn.info { background: transparent; border-color: color-mix(in oklab, var(--info-text) 50%, transparent); color: var(--info-text); }
+.btn.warning { background: transparent; border-color: color-mix(in oklab, var(--warning-text) 50%, transparent); color: var(--warning-text); }
+.btn.destructive-o { background: transparent; border-color: color-mix(in oklab, var(--destructive-text) 50%, transparent); color: var(--destructive-text); }
+.btn:disabled { background: var(--primary-disabled); color: var(--primary-disabled-foreground); border-color: transparent; cursor: not-allowed; }
+.btn.outline:disabled, .btn.info:disabled { background: transparent; border-color: color-mix(in oklab, var(--primary-disabled-foreground) 40%, transparent); color: var(--primary-disabled-foreground); }
+
+/* Lencana (h-5, pil) */
+.badge { display: inline-flex; align-items: center; gap: 4px; height: 20px; padding: 0 8px; border-radius: 999px; font-size: 12px; font-weight: 500; white-space: nowrap; background: var(--primary); color: var(--primary-foreground); }
+.badge.success { background: color-mix(in oklab, var(--success-text) 15%, transparent); color: var(--success-text); }
+.badge.warning { background: color-mix(in oklab, var(--warning-text) 15%, transparent); color: var(--warning-text); }
+.badge.destructive { background: color-mix(in oklab, var(--destructive-text) 15%, transparent); color: var(--destructive-text); }
+.badge.info { background: color-mix(in oklab, var(--info-text) 15%, transparent); color: var(--info-text); }
+.badge.secondary { background: color-mix(in oklab, var(--secondary-text) 15%, transparent); color: var(--secondary-text); }
+
+/* Isian */
+.input { height: 32px; width: 100%; border: 1px solid var(--input); border-radius: 8px; background: transparent; padding: 0 10px; font: inherit; font-size: 14px; color: inherit; display: flex; align-items: center; gap: 6px; }
+.input.ph { color: var(--muted-foreground); }
+.field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.field > label { font-size: 13px; font-weight: 500; }
+.field > label.req::after { content: " *"; color: var(--destructive-text); }
+.hint { font-size: 12px; color: var(--muted-foreground); }
+.grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+@media (max-width: 560px) { .grid2 { grid-template-columns: 1fr; } }
+.linkchip { display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 8px; border-radius: 6px; background: var(--muted); font-size: 12.5px; }
+.input.link { justify-content: space-between; }
+.input.link .l { display: flex; gap: 6px; align-items: center; min-width: 0; }
+
+/* Filter bar */
+.filters { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.filters .search { flex: 1 1 200px; min-width: 160px; }
+.fchip { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border: 1px dashed var(--input); border-radius: 999px; font-size: 12.5px; color: var(--muted-foreground); background: transparent; }
+.fchip.on { border-style: solid; color: var(--foreground); }
+.fchip b { font-weight: 500; }
+
+/* Tabel (DataTable) */
+.tw { border: 1px solid var(--border); border-radius: var(--radius); overflow: auto; background: var(--card); }
+table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 13.5px; }
+th { text-align: left; font-weight: 500; font-size: 12.5px; color: var(--muted-foreground); background: var(--muted); padding: 8px 10px; white-space: nowrap; position: sticky; top: 0; }
+td { padding: 9px 10px; border-top: 1px solid var(--border); vertical-align: middle; white-space: nowrap; }
+tbody tr:hover td { background: color-mix(in oklab, var(--muted) 60%, transparent); }
+td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+.mono { font-family: ui-monospace, "Geist Mono", Menlo, monospace; font-size: 12.5px; }
+a.lnk { color: var(--info-text); text-decoration: none; font-weight: 500; cursor: pointer; }
+a.lnk:hover { text-decoration: underline; }
+td.chk, th.chk { width: 36px; padding-right: 0; }
+.cb { width: 16px; height: 16px; border: 1px solid var(--input); border-radius: 4px; display: inline-block; vertical-align: middle; }
+.cb.on { background: var(--primary); border-color: var(--primary); }
+tr.rowerr td { background: color-mix(in oklab, var(--destructive-text) 8%, transparent); }
+tr.rowwarn td { background: color-mix(in oklab, var(--warning-text) 8%, transparent); }
+.muted { color: var(--muted-foreground); }
+.tfoot { display: flex; align-items: center; justify-content: space-between; padding: 8px 10px; border-top: 1px solid var(--border); font-size: 12.5px; color: var(--muted-foreground); }
+
+/* Alert */
+.alert { display: flex; gap: 10px; padding: 10px 12px; border-radius: var(--radius); border: 1px solid; font-size: 13.5px; }
+.alert .t { font-weight: 600; margin-bottom: 2px; }
+.alert .d { color: var(--foreground); }
+.alert.destructive { border-color: color-mix(in oklab, var(--destructive-text) 35%, transparent); background: color-mix(in oklab, var(--destructive-text) 10%, transparent); color: var(--destructive-text); }
+.alert.warning { border-color: color-mix(in oklab, var(--warning-text) 35%, transparent); background: color-mix(in oklab, var(--warning-text) 10%, transparent); color: var(--warning-text); }
+.alert.info { border-color: color-mix(in oklab, var(--info-text) 35%, transparent); background: color-mix(in oklab, var(--info-text) 10%, transparent); color: var(--info-text); }
+.alert.success { border-color: color-mix(in oklab, var(--success-text) 35%, transparent); background: color-mix(in oklab, var(--success-text) 10%, transparent); color: var(--success-text); }
+
+/* Langkah */
+.steps { display: flex; gap: 8px; flex-wrap: wrap; font-size: 13px; }
+.step { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border: 1px solid var(--border); border-radius: 999px; color: var(--muted-foreground); }
+.step .n { width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; font-size: 12px; background: var(--muted); }
+.step.on { color: var(--foreground); border-color: var(--foreground); }
+.step.on .n { background: var(--primary); color: var(--primary-foreground); }
+.step.done .n { background: var(--success); color: #fff; }
+
+/* Kartu dan daftar detail */
+.card { border: 1px solid var(--border); border-radius: var(--radius); background: var(--card); }
+.card > .h { padding: 10px 12px; border-bottom: 1px solid var(--border); font-weight: 600; font-size: 14px; display: flex; align-items: center; gap: 8px; }
+.card > .b { padding: 12px; }
+.dl { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 16px; }
+@media (max-width: 560px) { .dl { grid-template-columns: 1fr; } }
+.dl dt { font-size: 12px; color: var(--muted-foreground); margin: 0 0 2px; }
+.dl dd { margin: 0; font-size: 14px; }
+.drop { border: 1px dashed var(--input); border-radius: var(--radius); padding: 12px; display: flex; align-items: center; gap: 12px; }
+.drop .ico { width: 36px; height: 36px; border-radius: 8px; background: color-mix(in oklab, var(--success-text) 15%, transparent); color: var(--success-text); display: grid; place-items: center; }
+.stat { display: flex; gap: 6px; flex-wrap: wrap; }
+.sel { display: inline-flex; align-items: center; justify-content: space-between; gap: 6px; height: 28px; min-width: 128px; padding: 0 8px; border: 1px solid var(--input); border-radius: 7px; font-size: 12.5px; font-weight: 500; color: var(--foreground); background: var(--background); }
+.sel.set { border-color: var(--info-text); color: var(--info-text); background: color-mix(in oklab, var(--info-text) 8%, transparent); }
+.sel.off { color: var(--muted-foreground); font-weight: 400; }
+
+/* Editor catatan */
+.editor { border: 1px solid var(--input); border-radius: 8px; overflow: hidden; }
+.editor .tb { display: flex; gap: 2px; padding: 4px; border-bottom: 1px solid var(--border); background: var(--muted); }
+.editor .tb span { width: 28px; height: 26px; display: grid; place-items: center; border-radius: 6px; font-size: 13px; }
+.editor .tb span.on { background: var(--background); }
+.editor .bd { padding: 10px 12px; min-height: 76px; font-size: 14px; }
+.editor .bd ul { margin: 4px 0 0; padding-left: 18px; }
+
+/* Dialog */
+.scrim { background: color-mix(in oklab, #000 45%, transparent); padding: 20px; display: flex; flex-direction: column; gap: 16px; align-items: center; }
+.dlg { width: 100%; max-width: 440px; background: var(--popover); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: 0 10px 30px rgb(0 0 0 / 0.25); overflow: hidden; }
+.dlg .h { padding: 14px 16px 4px; font-size: 16px; font-weight: 600; }
+.dlg .b { padding: 6px 16px 14px; font-size: 13.5px; display: flex; flex-direction: column; gap: 10px; }
+.dlg .f { display: flex; justify-content: flex-end; gap: 8px; padding: 10px 16px; border-top: 1px solid var(--border); background: color-mix(in oklab, var(--muted) 50%, transparent); }
+.diff { display: grid; grid-template-columns: 1fr auto 1fr; gap: 8px; align-items: center; }
+.diff .box { border: 1px solid var(--border); border-radius: 8px; padding: 6px 8px; font-size: 13px; }
+.diff .box small { display: block; font-size: 11px; color: var(--muted-foreground); }
+
+/* Grup tipe di detail entry */
+.grp { border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; background: var(--card); }
+.grp + .grp { margin-top: 8px; }
+.grp > .gh { display: flex; align-items: center; gap: 8px; padding: 8px 10px; cursor: pointer; }
+.grp > .gh .tt { font-weight: 600; }
+.grp > .gh .grow { flex: 1; }
+.grp.open > .gh { background: var(--muted); border-bottom: 1px solid var(--border); }
+.rot { transform: rotate(-90deg); }
+.legend { display: flex; gap: 12px; flex-wrap: wrap; font-size: 12.5px; color: var(--muted-foreground); }
+.legend .badge { margin-right: 4px; }
+.aside { display: flex; flex-direction: column; gap: 6px; font-size: 12.5px; color: var(--muted-foreground); }
+.log { display: flex; flex-direction: column; gap: 8px; font-size: 12.5px; }
+.log div b { color: var(--foreground); font-weight: 500; }
+</style>
+</head>
+<body>
+<div class="qc" id="qc">
+
+<div class="chrome" role="tablist" aria-label="Layar mockup">
+  <button class="tab" role="tab" data-s="s1" aria-selected="true">1 Daftar</button>
+  <button class="tab" role="tab" data-s="s2" aria-selected="false">2 Impor: kolom</button>
+  <button class="tab" role="tab" data-s="s3" aria-selected="false">3 Impor: entry &amp; SKU</button>
+  <button class="tab" role="tab" data-s="s4" aria-selected="false">4 Dialog tombol cepat</button>
+  <button class="tab" role="tab" data-s="s5" aria-selected="false">5 Detail entry</button>
+  <button class="tab" role="tab" data-s="s6" aria-selected="false">6 Detail serial</button>
+  <button class="tab" role="tab" data-s="s7" aria-selected="false">7 Gerbang tipe</button>
+  <span class="spacer"></span>
+  <button class="tab" id="theme" aria-pressed="false">Mode gelap</button>
+</div>
+
+<div class="frame">
+
+<!-- 1. DAFTAR -->
+<section class="screen on" id="s1">
+  <div class="hdr"><svg class="i"><use href="#i-menu"/></svg><div class="crumb"><span>Serial Number</span><svg class="i s"><use href="#i-chev-r"/></svg><b>Barang Masuk</b></div><span class="grow"></span><svg class="i"><use href="#i-bell"/></svg><div class="avatar">RM</div></div>
+  <div class="page">
+    <div class="ptitle"><h1>Barang Masuk</h1><span class="grow"></span>
+      <button class="btn"><svg class="i"><use href="#i-upload"/></svg>Impor Barang Masuk</button></div>
+    <div class="filters">
+      <div class="input search ph"><svg class="i s"><use href="#i-search"/></svg>Cari nomor entry, No PO, atau serial</div>
+      <span class="fchip on"><svg class="i s"><use href="#i-filter"/></svg>Brand: <b>Ubiquiti</b></span>
+      <span class="fchip"><svg class="i s"><use href="#i-filter"/></svg>BU</span>
+      <span class="fchip"><svg class="i s"><use href="#i-filter"/></svg>Tanggal kedatangan</span>
+      <span class="fchip"><svg class="i s"><use href="#i-filter"/></svg>Status</span>
+    </div>
+    <div class="tw"><table>
+      <thead><tr><th>No Entry</th><th>Tanggal</th><th>No PO</th><th>Brand</th><th>BU</th><th class="num">Serial</th><th class="num">Tipe</th><th>Dibuat oleh</th><th></th></tr></thead>
+      <tbody>
+        <tr><td><a class="lnk">BM/UNF/2612-0003</a></td><td>18 Des 2026</td><td>CO1021215</td><td>Ubiquiti</td><td>UNF - Ubiquiti</td><td class="num">641</td><td class="num">24</td><td>Rahmad</td><td><button class="btn ghost icon sm"><svg class="i"><use href="#i-more"/></svg></button></td></tr>
+        <tr><td><a class="lnk">BM/UNF/2612-0002</a></td><td>11 Des 2026</td><td class="muted">—</td><td>Ubiquiti</td><td>UNF - Ubiquiti</td><td class="num">120</td><td class="num">5</td><td>Rahmad</td><td><button class="btn ghost icon sm"><svg class="i"><use href="#i-more"/></svg></button></td></tr>
+        <tr><td><a class="lnk">BM/UNF/2611-0004</a></td><td>12 Nov 2026</td><td>CO1019977</td><td>Ubiquiti</td><td>UNF - Ubiquiti</td><td class="num">85</td><td class="num">3</td><td>Dewi</td><td><button class="btn ghost icon sm"><svg class="i"><use href="#i-more"/></svg></button></td></tr>
+        <tr><td><a class="lnk">BM/UNF/2611-0001</a> <span class="badge secondary">Dihapus</span></td><td>2 Nov 2026</td><td>CO1018840</td><td>Ubiquiti</td><td>UNF - Ubiquiti</td><td class="num">40</td><td class="num">2</td><td>Dewi</td><td><button class="btn ghost icon sm"><svg class="i"><use href="#i-more"/></svg></button></td></tr>
+      </tbody></table>
+      <div class="tfoot"><span>4 entry</span><span>Klik baris untuk membuka detail</span></div>
+    </div>
+  </div>
+</section>
+
+<!-- 2. IMPOR: KOLOM -->
+<section class="screen" id="s2">
+  <div class="hdr"><svg class="i"><use href="#i-menu"/></svg><div class="crumb"><span>Barang Masuk</span><svg class="i s"><use href="#i-chev-r"/></svg><b>Impor</b></div><span class="grow"></span><svg class="i"><use href="#i-bell"/></svg><div class="avatar">RM</div></div>
+  <div class="page">
+    <div class="ptitle"><h1>Impor Barang Masuk</h1><span class="grow"></span>
+      <button class="btn outline">Batal</button><button class="btn">Lanjut</button></div>
+    <div class="steps"><div class="step on"><span class="n">1</span>File dan kolom</div><div class="step"><span class="n">2</span>Data entry dan tipe</div></div>
+    <div class="drop"><div class="ico"><svg class="i"><use href="#i-sheet"/></svg></div>
+      <div style="flex:1;min-width:0"><div style="font-weight:500">BK91608 mac id ok.xls</div><div class="hint">Lembar “MacIDReport” · 641 baris data · baris pertama dibaca sebagai header</div></div>
+      <button class="btn outline sm">Ganti file</button></div>
+    <div class="alert info"><svg class="i"><use href="#i-info"/></svg><div><div class="t">Pilih kolom yang dipakai</div><div class="d">Tampil 5 baris pertama. Setiap vendor bisa berbeda format, jadi tentukan kolom Serial, Tipe (SKU), dan Carton ID. Kolom lain diabaikan.</div></div></div>
+    <div class="tw"><table>
+      <thead><tr>
+        <th><div class="sel set">Serial <svg class="i s"><use href="#i-chev-d"/></svg></div></th>
+        <th><div class="sel set">Tipe (SKU) <svg class="i s"><use href="#i-chev-d"/></svg></div></th>
+        <th><div class="sel set">Carton ID <svg class="i s"><use href="#i-chev-d"/></svg></div></th>
+        <th><div class="sel off">Serial 2 (opsional) <svg class="i s"><use href="#i-chev-d"/></svg></div></th>
+        <th><div class="sel off">Abaikan <svg class="i s"><use href="#i-chev-d"/></svg></div></th>
+        <th><div class="sel off">Abaikan <svg class="i s"><use href="#i-chev-d"/></svg></div></th>
+      </tr><tr>
+        <th>MAC_ID</th><th>SKU_NO</th><th>CARTON_ID</th><th>CUSTOMER_ORDER_ID</th><th>CUSTOMER</th><th>SHIPMENT_DATE</th>
+      </tr></thead>
+      <tbody>
+        <tr><td class="mono">BP26060403945</td><td>RD-5G30-LW</td><td class="mono">CZ2607901218</td><td class="muted">BK91608</td><td class="muted">DWP</td><td class="muted">2026-11-04 11:30:20</td></tr>
+        <tr><td class="mono">BP26060403915</td><td>RD-5G30-LW</td><td class="mono">CZ2607901212</td><td class="muted">BK91608</td><td class="muted">DWP</td><td class="muted">2026-11-04 11:30:20</td></tr>
+        <tr><td class="mono">BP26060403951</td><td>RD-5G30-LW</td><td class="mono">CZ2607901213</td><td class="muted">BK91608</td><td class="muted">DWP</td><td class="muted">2026-11-04 11:30:20</td></tr>
+        <tr><td class="mono">BP26060403873</td><td>RD-5G30-LW</td><td class="mono">CZ2607901219</td><td class="muted">BK91608</td><td class="muted">DWP</td><td class="muted">2026-11-04 11:30:20</td></tr>
+        <tr><td class="mono">BP26060403909</td><td>RD-5G30-LW</td><td class="mono">CZ2607901209</td><td class="muted">BK91608</td><td class="muted">DWP</td><td class="muted">2026-11-04 11:30:20</td></tr>
+      </tbody></table></div>
+    <div class="stat"><span class="badge success"><svg class="i s"><use href="#i-check"/></svg>641 baris dibaca</span><span class="badge info">24 SKU</span><span class="badge info">183 karton</span><span class="badge secondary">0 serial ganda</span><span class="badge secondary">0 baris ditolak</span></div>
+    <div class="note">Kolom ditebak dari nama header (MAC_ID, SKU_NO, CARTON_ID) sebagai saran awal; tetap bisa diubah. “Lanjut” aktif bila Serial, Tipe, dan Carton ID sudah dipilih.</div>
+  </div>
+</section>
+
+<!-- 3. IMPOR: ENTRY & SKU -->
+<section class="screen" id="s3">
+  <div class="hdr"><svg class="i"><use href="#i-menu"/></svg><div class="crumb"><span>Barang Masuk</span><svg class="i s"><use href="#i-chev-r"/></svg><b>Impor</b></div><span class="grow"></span><svg class="i"><use href="#i-bell"/></svg><div class="avatar">RM</div></div>
+  <div class="page">
+    <div class="ptitle"><h1>Impor Barang Masuk</h1><span class="grow"></span>
+      <button class="btn outline">Kembali</button><button class="btn" disabled>Simpan</button></div>
+    <div class="steps"><div class="step done"><span class="n"><svg class="i s"><use href="#i-check"/></svg></span>File dan kolom</div><div class="step on"><span class="n">2</span>Data entry dan tipe</div></div>
+    <div class="card"><div class="h">Data entry</div><div class="b" style="display:flex;flex-direction:column;gap:12px">
+      <div class="grid2">
+        <div class="field"><label class="req">Tanggal kedatangan</label><div class="input">18 Des 2026</div></div>
+        <div class="field"><label>No PO</label><div class="input">CO1021215</div><span class="hint">Diisi manual, bukan dari kolom file.</span></div>
+        <div class="field"><label class="req">Brand</label><div class="input link"><span class="l"><span class="linkchip">Ubiquiti</span></span><svg class="i s"><use href="#i-chev-d"/></svg></div></div>
+        <div class="field"><label class="req">BU</label><div class="input link"><span class="l"><span class="linkchip">UNF - Ubiquiti</span></span><svg class="i s"><use href="#i-chev-d"/></svg></div></div>
+      </div>
+      <div class="field"><label>Catatan</label>
+        <div class="editor"><div class="tb"><span><b>B</b></span><span><i>I</i></span><span class="on">•</span><span>1.</span><span>❝</span></div>
+          <div class="bd">Kedatangan gelombang 2 dari distributor.<ul><li>Karton CZ2607901218 penyok, isi sudah dicek</li><li>RMA #RMA20260804 ikut dalam pengiriman</li></ul></div></div></div>
+    </div></div>
+
+    <div class="card"><div class="h">Pemeriksaan tipe <span class="badge success">19 cocok</span><span class="badge warning">2 peringatan</span><span class="badge destructive">3 error</span></div>
+      <div class="b" style="display:flex;flex-direction:column;gap:10px">
+        <div class="alert destructive"><svg class="i"><use href="#i-xc"/></svg><div><div class="t">3 SKU belum ada sebagai tipe</div><div class="d">Impor belum bisa disimpan. Buat tipe yang belum ada lebih dulu lewat tombol “Buat tipe”.</div></div></div>
+        <div class="alert warning"><svg class="i"><use href="#i-warn"/></svg><div><div class="t">2 SKU berbeda penulisan dengan tipe di sistem</div><div class="d">Tetap bisa disimpan. Gunakan “Samakan nama” agar penulisan tipe mengikuti SKU dari brand.</div></div></div>
+        <div class="tw"><table>
+          <thead><tr><th>SKU di file</th><th class="num">Serial</th><th>Tipe di sistem</th><th>Status</th><th></th></tr></thead>
+          <tbody>
+            <tr class="rowerr"><td>U-PoE+</td><td class="num">5</td><td class="muted">Tidak ada</td><td><span class="badge destructive"><svg class="i s"><use href="#i-xc"/></svg>Belum ada</span></td><td><button class="btn info sm"><svg class="i s"><use href="#i-plus"/></svg>Buat tipe</button></td></tr>
+            <tr class="rowerr"><td>U-POE++</td><td class="num">3</td><td class="muted">Tidak ada</td><td><span class="badge destructive"><svg class="i s"><use href="#i-xc"/></svg>Belum ada</span></td><td><button class="btn info sm"><svg class="i s"><use href="#i-plus"/></svg>Buat tipe</button></td></tr>
+            <tr class="rowerr"><td>UACC-PoE+++-10G</td><td class="num">1</td><td class="muted">Tidak ada</td><td><span class="badge destructive"><svg class="i s"><use href="#i-xc"/></svg>Belum ada</span></td><td><button class="btn info sm"><svg class="i s"><use href="#i-plus"/></svg>Buat tipe</button></td></tr>
+            <tr class="rowwarn"><td>USW-Pro-Max-16</td><td class="num">8</td><td>USW PRO MAX 16</td><td><span class="badge warning"><svg class="i s"><use href="#i-warn"/></svg>Beda penulisan</span></td><td><button class="btn warning sm"><svg class="i s"><use href="#i-pencil"/></svg>Samakan nama</button></td></tr>
+            <tr class="rowwarn"><td>U7-Outdoor</td><td class="num">72</td><td>U7 Outdoor</td><td><span class="badge warning"><svg class="i s"><use href="#i-warn"/></svg>Beda penulisan</span></td><td><button class="btn warning sm"><svg class="i s"><use href="#i-pencil"/></svg>Samakan nama</button></td></tr>
+            <tr><td>RD-5G30-LW</td><td class="num">50</td><td>RD-5G30-LW</td><td><span class="badge success"><svg class="i s"><use href="#i-check"/></svg>Cocok</span></td><td></td></tr>
+            <tr><td>U7-Pro-XG</td><td class="num">60</td><td>U7-Pro-XG</td><td><span class="badge success"><svg class="i s"><use href="#i-check"/></svg>Cocok</span></td><td></td></tr>
+            <tr><td>LBE-5AC-Gen2</td><td class="num">200</td><td>LBE-5AC-Gen2</td><td><span class="badge success"><svg class="i s"><use href="#i-check"/></svg>Cocok</span></td><td></td></tr>
+          </tbody></table>
+          <div class="tfoot"><span>Menampilkan 8 dari 24 SKU · yang bermasalah di atas</span><a class="lnk">Tampilkan semua</a></div></div>
+      </div></div>
+    <div class="note">Tombol Simpan nonaktif (warna nonaktif dari token) selama masih ada SKU berstatus “Belum ada”. Tombol “Buat tipe” dan “Samakan nama” nonaktif dengan alasan terlihat bila pengguna tak berhak mengubah Item.</div>
+  </div>
+</section>
+
+<!-- 4. DIALOG TOMBOL CEPAT -->
+<section class="screen" id="s4">
+  <div class="scrim">
+    <div class="dlg"><div class="h">Samakan nama tipe?</div><div class="b">
+      <div>Nama tipe di sistem akan diubah mengikuti penulisan SKU dari brand.</div>
+      <div class="diff"><div class="box"><small>Sekarang</small>USW PRO MAX 16</div><svg class="i"><use href="#i-chev-r"/></svg><div class="box"><small>Menjadi</small><b>USW-Pro-Max-16</b></div></div>
+      <div class="alert warning"><svg class="i"><use href="#i-warn"/></svg><div class="d">Nama berubah di seluruh aplikasi: daftar Item, catatan Serah Terima, stiker, dan serial yang memakai tipe ini.</div></div>
+    </div><div class="f"><button class="btn outline">Batal</button><button class="btn">Samakan nama</button></div></div>
+
+    <div class="dlg"><div class="h">Tambah Item</div><div class="b">
+      <div class="hint">Terisi dari SKU di file. Lengkapi bagian lain bila perlu, lalu simpan.</div>
+      <div class="field"><label class="req">Merk</label><div class="input link"><span class="l"><span class="linkchip">Ubiquiti</span></span><svg class="i s"><use href="#i-chev-d"/></svg></div></div>
+      <div class="field"><label class="req">Tipe</label><div class="input">U-PoE+</div></div>
+      <div class="field"><label class="req">Business Unit</label><div class="input link"><span class="l"><span class="linkchip">UNF - Ubiquiti</span></span><svg class="i s"><use href="#i-chev-d"/></svg></div></div>
+    </div><div class="f"><button class="btn outline">Batal</button><button class="btn">Simpan</button></div></div>
+  </div>
+</section>
+
+<!-- 5. DETAIL ENTRY -->
+<section class="screen" id="s5">
+  <div class="hdr"><svg class="i"><use href="#i-menu"/></svg><div class="crumb"><span>Barang Masuk</span><svg class="i s"><use href="#i-chev-r"/></svg><b>BM/UNF/2612-0003</b></div><span class="grow"></span><svg class="i"><use href="#i-bell"/></svg><div class="avatar">RM</div></div>
+  <div class="page">
+    <div class="ptitle"><h1>BM/UNF/2612-0003</h1><span class="badge info">Rujukan terbaru</span><span class="grow"></span>
+      <button class="btn"><svg class="i"><use href="#i-pencil"/></svg>Ubah</button><button class="btn outline icon"><svg class="i"><use href="#i-more"/></svg></button></div>
+    <div class="card"><div class="h">Ringkasan</div><div class="b"><dl class="dl" style="margin:0">
+      <div><dt>Tanggal kedatangan</dt><dd>18 Des 2026</dd></div><div><dt>No PO</dt><dd>CO1021215</dd></div>
+      <div><dt>Brand</dt><dd><a class="lnk">Ubiquiti</a></dd></div><div><dt>BU</dt><dd><a class="lnk">UNF - Ubiquiti</a></dd></div>
+      <div><dt>Isi</dt><dd>641 serial · 24 tipe · 183 karton</dd></div><div><dt>File asal</dt><dd>BK91608 mac id ok.xls</dd></div>
+    </dl></div></div>
+    <div class="card"><div class="h">Catatan</div><div class="b">Kedatangan gelombang 2 dari distributor.<ul style="margin:6px 0 0;padding-left:18px"><li>Karton CZ2607901218 penyok, isi sudah dicek</li><li>RMA #RMA20260804 ikut dalam pengiriman</li></ul></div></div>
+
+    <div style="display:flex;flex-direction:column;gap:8px">
+      <div class="ptitle"><h2 style="margin:0;font-size:16px;font-weight:600">Daftar serial</h2><span class="grow"></span>
+        <div class="input ph" style="width:220px"><svg class="i s"><use href="#i-search"/></svg>Cari serial atau karton</div></div>
+      <div class="legend"><span><span class="badge success"><svg class="i s"><use href="#i-check"/></svg>Tercatat</span>sudah ada di modul Serial, bisa dibuka</span><span><span class="badge secondary">Belum dicatat</span>belum dicatat QC</span><span>Diurutkan menurut tipe</span></div>
+      <div>
+        <div class="grp"><div class="gh"><svg class="i rot"><use href="#i-chev-d"/></svg><span class="tt">AF-5G30-S45</span><span class="grow"></span><span class="muted">26 serial · 9 tercatat</span></div></div>
+        <div class="grp"><div class="gh"><svg class="i rot"><use href="#i-chev-d"/></svg><span class="tt">AMO-5G13</span><span class="grow"></span><span class="muted">10 serial · 0 tercatat</span></div></div>
+        <div class="grp open"><div class="gh"><svg class="i"><use href="#i-chev-d"/></svg><span class="tt">LBE-M5-23</span><span class="grow"></span><span class="muted">80 serial · 31 tercatat</span></div>
+          <div class="tw" style="border:0;border-radius:0"><table>
+            <thead><tr><th>Serial</th><th>Carton ID</th><th>Pencatatan</th></tr></thead>
+            <tbody>
+              <tr><td><a class="lnk mono">58D61FE6DE6C</a></td><td class="mono">CK2609103DDC</td><td><span class="badge success"><svg class="i s"><use href="#i-check"/></svg>Tercatat</span> <span class="muted">· 5 Des 2026</span></td></tr>
+              <tr><td><a class="lnk mono">58D61FEA6466</a></td><td class="mono">CK2609103DC3</td><td><span class="badge success"><svg class="i s"><use href="#i-check"/></svg>Tercatat</span> <span class="muted">· 5 Des 2026</span></td></tr>
+              <tr><td class="mono">58D61FEA6AF7</td><td class="mono">CK2609103DCA</td><td><span class="badge secondary">Belum dicatat</span></td></tr>
+              <tr><td><a class="lnk mono">58D61FEA651B</a></td><td class="mono">CK2609103DB3</td><td><span class="badge success"><svg class="i s"><use href="#i-check"/></svg>Tercatat</span> <span class="muted">· 9 Des 2026</span></td></tr>
+            </tbody></table>
+            <div class="tfoot"><span>Menampilkan 4 dari 80</span><button class="btn outline sm">Muat lebih banyak</button></div></div></div>
+        <div class="grp"><div class="gh"><svg class="i rot"><use href="#i-chev-d"/></svg><span class="tt">U7-Pro-XG</span><span class="grow"></span><span class="muted">60 serial · 12 tercatat</span></div></div>
+        <div class="grp"><div class="gh"><svg class="i rot"><use href="#i-chev-d"/></svg><span class="tt">USW-Pro-Max-16</span><span class="grow"></span><span class="muted">8 serial · 8 tercatat</span></div></div>
+      </div>
+    </div>
+    <div class="card"><div class="h">Riwayat</div><div class="b"><div class="log">
+      <div><b>Rahmad</b> mengimpor entry (641 serial) · 18 Des 2026 14:02</div>
+      <div><b>Rahmad</b> mengubah No PO · 18 Des 2026 14:20</div></div></div></div>
+  </div>
+</section>
+
+<!-- 6. DETAIL SERIAL -->
+<section class="screen" id="s6">
+  <div class="hdr"><svg class="i"><use href="#i-menu"/></svg><div class="crumb"><span>Serial Number</span><svg class="i s"><use href="#i-chev-r"/></svg><b>58D61FEA6466</b></div><span class="grow"></span><svg class="i"><use href="#i-bell"/></svg><div class="avatar">RM</div></div>
+  <div class="page">
+    <div class="ptitle"><h1 class="mono" style="font-size:19px">58D61FEA6466</h1><span class="badge success">Lolos</span><span class="grow"></span>
+      <button class="btn"><svg class="i"><use href="#i-pencil"/></svg>Ubah data</button><button class="btn outline">Lapor rusak</button><button class="btn outline icon"><svg class="i"><use href="#i-more"/></svg></button></div>
+    <div class="card"><div class="h">Ringkasan</div><div class="b"><dl class="dl" style="margin:0">
+      <div><dt>Item</dt><dd><a class="lnk">LBE-M5-23</a></dd></div><div><dt>BU</dt><dd>UNF - Ubiquiti</dd></div>
+      <div><dt>Lokasi</dt><dd>Gudang QC</dd></div><div><dt>Tanggal uji</dt><dd>5 Des 2026</dd></div>
+    </dl></div></div>
+    <div class="card"><div class="h">Kedatangan <span class="badge info">Barang Masuk</span></div><div class="b">
+      <dl class="dl" style="margin:0">
+        <div><dt>Entry</dt><dd><a class="lnk">BM/UNF/2612-0003</a></dd></div><div><dt>Tanggal kedatangan</dt><dd>18 Des 2026</dd></div>
+        <div><dt>No PO</dt><dd>CO1021215</dd></div><div><dt>Carton ID</dt><dd class="mono">CK2609103DC3</dd></div>
+        <div><dt>Brand</dt><dd>Ubiquiti</dd></div><div><dt>BU</dt><dd>UNF - Ubiquiti</dd></div>
+        <div><dt>SKU dari vendor</dt><dd>LBE-M5-23</dd></div><div><dt>Tipe saat dicatat</dt><dd><span class="badge success"><svg class="i s"><use href="#i-check"/></svg>Sesuai kedatangan</span></dd></div>
+      </dl>
+      <div style="margin-top:12px;border-top:1px solid var(--border);padding-top:10px" class="aside">
+        <div style="display:flex;align-items:center;gap:6px;cursor:pointer"><svg class="i s rot"><use href="#i-chev-d"/></svg>Juga tercatat di 1 entry lebih lama</div></div>
+    </div></div>
+    <div class="note">Bagian “Kedatangan” hanya muncul bila serial ini ada di Barang Masuk. Bila ada di beberapa entry, yang terbaru tampil dan sisanya masuk riwayat. Serial yang belum ada di entry mana pun tidak menampilkan bagian ini.</div>
+  </div>
+</section>
+
+<!-- 7. GERBANG TIPE -->
+<section class="screen" id="s7">
+  <div class="hdr"><svg class="i"><use href="#i-menu"/></svg><div class="crumb"><span>Serial Number</span><svg class="i s"><use href="#i-chev-r"/></svg><b>Catat Serial Number</b></div><span class="grow"></span><svg class="i"><use href="#i-bell"/></svg><div class="avatar">RM</div></div>
+  <div class="page">
+    <div class="ptitle"><h1>Catat Serial Number</h1><span class="grow"></span><button class="btn outline">Batal</button><button class="btn">Simpan</button></div>
+    <div class="alert destructive"><svg class="i"><use href="#i-xc"/></svg><div>
+      <div class="t">1 baris ditolak: tipe tidak sesuai Barang Masuk</div>
+      <div class="d">Baris 2: serial <b class="mono">BP26060403945</b> tercatat datang sebagai <b>RD-5G30-LW</b> (Barang Masuk <b>BM/UNF/2612-0003</b>, karton <b class="mono">CZ2607901218</b>), sedangkan yang dipilih <b>U7-Pro-XG</b>. Periksa kembali tipe yang dipilih.</div></div></div>
+    <div class="tw"><table>
+      <thead><tr><th class="chk"></th><th>#</th><th>Serial</th><th>Item</th><th>Lokasi</th><th>Status</th></tr></thead>
+      <tbody>
+        <tr><td class="chk"><span class="cb"></span></td><td>1</td><td class="mono">58D61FEA6466</td><td>LBE-M5-23</td><td>Gudang QC</td><td><span class="badge success"><svg class="i s"><use href="#i-check"/></svg>Sesuai kedatangan</span></td></tr>
+        <tr class="rowerr"><td class="chk"><span class="cb"></span></td><td>2</td><td class="mono">BP26060403945</td><td><span style="color:var(--destructive-text);font-weight:500">U7-Pro-XG</span></td><td>Gudang QC</td><td><span class="badge destructive"><svg class="i s"><use href="#i-xc"/></svg>Tipe tidak sesuai</span></td></tr>
+        <tr><td class="chk"><span class="cb"></span></td><td>3</td><td class="mono">A4F8FF6A9911</td><td>U7-Pro-XG</td><td>Gudang QC</td><td><span class="badge secondary">Belum ada di Barang Masuk</span> <span class="muted">· tetap bisa disimpan</span></td></tr>
+      </tbody></table></div>
+    <div class="note">Gerbang berjalan di server pada Catat Serial (termasuk Cek ulang), Lapor Rusak serial baru, dan Catat Serial Gudang. Pesan selalu menyebut tipe seharusnya, nomor entry, dan Carton ID. Serial yang belum ada di entry mana pun lolos.</div>
+  </div>
+</section>
+
+</div><!-- /frame -->
+<p class="note">Mockup rancangan <code>2026-12-18-barang-masuk-design.md</code>. Nomor entry (<code>BM/UNF/YYMM-NNNN</code>), teks, dan tata letak detail adalah contoh; penamaan final ditentukan di rencana implementasi.</p>
+</div>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 12h16M4 6h16M4 18h16"/></symbol>
+  <symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10.3 21a1.94 1.94 0 0 0 3.4 0"/></symbol>
+  <symbol id="i-chev-r" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></symbol>
+  <symbol id="i-chev-d" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></symbol>
+  <symbol id="i-filter" viewBox="0 0 24 24"><path d="M3 6h18M7 12h10M10 18h4"/></symbol>
+  <symbol id="i-more" viewBox="0 0 24 24"><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/></symbol>
+  <symbol id="i-upload" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M17 8l-5-5-5 5M12 3v12"/></symbol>
+  <symbol id="i-sheet" viewBox="0 0 24 24"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7ZM14 2v4a2 2 0 0 0 2 2h4M8 13h2M14 13h2M8 17h2M14 17h2"/></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+  <symbol id="i-xc" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="m15 9-6 6M9 9l6 6"/></symbol>
+  <symbol id="i-warn" viewBox="0 0 24 24"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3M12 9v4M12 17h.01"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></symbol>
+  <symbol id="i-pencil" viewBox="0 0 24 24"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/></symbol>
+</svg>
+
+<script>
+(function () {
+  var root = document.getElementById('qc');
+  var tabs = document.querySelectorAll('.tab[data-s]');
+  function show(id) {
+    document.querySelectorAll('.screen').forEach(function (s) { s.classList.toggle('on', s.id === id); });
+    tabs.forEach(function (t) { t.setAttribute('aria-selected', String(t.dataset.s === id)); });
+  }
+  tabs.forEach(function (t) { t.addEventListener('click', function () { show(t.dataset.s); }); });
+  var themeBtn = document.getElementById('theme');
+  // Ikuti mode tampilan penampil; tombol dapat membaliknya.
+  var dark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+  function apply() { root.classList.toggle('dark', dark); themeBtn.textContent = dark ? 'Mode terang' : 'Mode gelap'; }
+  themeBtn.addEventListener('click', function () { dark = !dark; apply(); });
+  apply();
+})();
+</script>
+</body>
+</html>

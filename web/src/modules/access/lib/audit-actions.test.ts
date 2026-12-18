@@ -127,6 +127,21 @@ test('label field audit item: boleh inject paralel', () => {
   expect(auditFieldLabel('parallelInject')).toBe('Boleh inject paralel');
 });
 
+test('label aksi dan field audit Barang Masuk (arrival)', () => {
+  expect(auditActionLabel('arrival.import')).toBe('Barang Masuk diimpor');
+  expect(auditActionLabel('arrival.update')).toBe('Barang Masuk diubah');
+  expect(auditActionLabel('arrival.delete')).toBe('Barang Masuk dihapus');
+  expect(auditActionLabel('arrival.restore')).toBe('Barang Masuk dipulihkan');
+
+  expect(auditFieldLabel('arrivedOn')).toBe('Tanggal kedatangan');
+  expect(auditFieldLabel('poNumber')).toBe('No PO');
+  expect(auditFieldLabel('note')).toBe('Catatan');
+  expect(auditFieldLabel('brandId')).toBe('Merk');
+  expect(auditFieldLabel('buId')).toBe('Business Unit');
+  expect(auditFieldLabel('fileName')).toBe('Nama file');
+  expect(auditFieldLabel('rowCount')).toBe('Jumlah baris');
+});
+
 test('aksi audit laporan rusak banyak unit berlabel Indonesia', () => {
   for (const action of [
     'serialreport.create',

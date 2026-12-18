@@ -285,7 +285,12 @@ test('validator', () => {
 
 test('izin rute merk: list view, save edit, setStatus manage (modul item)', () => {
   const routes = getRoutes();
-  expect(routes['brands.list'].permission).toEqual({ module: 'item', level: 'view' });
+  expect(routes['brands.list'].permission).toEqual({
+    anyOf: [
+      { module: 'item', level: 'view' },
+      { module: 'arrival', level: 'view' },
+    ],
+  });
   expect(routes['brands.save'].permission).toEqual({ module: 'item', level: 'edit' });
   expect(routes['brands.setStatus'].permission).toEqual({ module: 'item', level: 'manage' });
 });

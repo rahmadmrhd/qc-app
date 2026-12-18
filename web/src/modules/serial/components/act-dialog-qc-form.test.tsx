@@ -57,6 +57,7 @@ function makeMe(): MeDto {
       serial: 'edit' as const,
       serialservice: 'none' as const,
       serialwh: 'none' as const,
+      arrival: 'none' as const,
     },
   });
   return {
@@ -80,6 +81,7 @@ function makeMe(): MeDto {
       countrylock: 'none',
       dashboard: 'none',
       qcform: 'none',
+      arrival: 'none',
     },
     businessUnits: [bu('b1', 'BU1', 'Satu'), bu('b2', 'BU2', 'Dua')],
     locations: [],

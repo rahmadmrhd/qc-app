@@ -41,6 +41,7 @@ function makeMe(multiBu = false): MeDto {
         serial: 'edit' as const,
         serialservice: 'none' as const,
         serialwh: 'none' as const,
+        arrival: 'none' as const,
       },
     },
     ...(multiBu
@@ -55,6 +56,7 @@ function makeMe(multiBu = false): MeDto {
               serial: 'edit' as const,
               serialservice: 'none' as const,
               serialwh: 'none' as const,
+              arrival: 'none' as const,
             },
           },
         ]
@@ -78,6 +80,7 @@ function makeMe(multiBu = false): MeDto {
       serial: 'edit',
       serialservice: 'none',
       serialwh: 'none',
+      arrival: 'none',
       countrylock: 'none',
       dashboard: 'none',
       qcform: 'none',

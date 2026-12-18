@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { SHARED_MODULES } from './assignments';
+import { BU_MODULES } from './business-units';
 import {
   emptyPermissions,
   fullPermissions,
@@ -39,6 +40,7 @@ describe('mergePermissions', () => {
       serial: 'none',
       serialservice: 'none',
       serialwh: 'none',
+      arrival: 'none',
       countrylock: 'none',
       dashboard: 'none',
       qcform: 'none',
@@ -69,6 +71,7 @@ describe('mergePermissions', () => {
       serial: 'none',
       serialservice: 'none',
       serialwh: 'none',
+      arrival: 'none',
       countrylock: 'none',
       dashboard: 'none',
       qcform: 'none',
@@ -90,6 +93,7 @@ describe('fullPermissions', () => {
       serial: 'manage',
       serialservice: 'manage',
       serialwh: 'manage',
+      arrival: 'manage',
       countrylock: 'manage',
       dashboard: 'manage',
       qcform: 'manage',
@@ -208,4 +212,13 @@ test('qcform mengenal level none/view/edit/manage dan terdaftar sebagai modul be
   expect(sanitizePermissions({ qcform: 'edit' })).toEqual({ qcform: 'edit' });
   expect(levelHint('qcform', 'manage')).toContain('menghapus');
   expect((SHARED_MODULES as readonly string[]).includes('qcform')).toBe(true);
+});
+
+test('modul arrival: ber-BU, label Barang Masuk, level none/view/edit, dan petunjuk khusus', () => {
+  expect(MODULES).toContain('arrival');
+  expect(BU_MODULES).toContain('arrival');
+  expect(MODULE_LABELS.arrival).toBe('Barang Masuk');
+  expect(MODULE_LEVELS.arrival).toEqual(['none', 'view', 'edit']);
+  expect(levelHint('arrival', 'view')).toContain('Barang Masuk');
+  expect(levelHint('arrival', 'edit')).toContain('SKU');
 });

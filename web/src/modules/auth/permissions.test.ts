@@ -37,6 +37,7 @@ const me: MeDto = {
     serial: 'none',
     serialservice: 'none',
     serialwh: 'none',
+    arrival: 'none',
     countrylock: 'none',
     dashboard: 'none',
     qcform: 'none',
@@ -108,6 +109,7 @@ function bu(
       serial: 'none' as const,
       serialservice: 'none' as const,
       serialwh: 'none' as const,
+      arrival: 'none' as const,
     },
   };
 }
@@ -167,6 +169,7 @@ function serialBu(id: string, level: 'none' | 'view' | 'edit' | 'manage') {
       serial: level,
       serialservice: 'none' as const,
       serialwh: 'none' as const,
+      arrival: 'none' as const,
     },
   };
 }
@@ -213,6 +216,7 @@ function serviceBu(id: string, level: 'none' | 'view' | 'edit' | 'manage') {
       serial: 'none' as const,
       serialservice: level,
       serialwh: 'none' as const,
+      arrival: 'none' as const,
     },
   };
 }
@@ -221,7 +225,13 @@ test('serialActorModules: modul yang dipegang pada level edit di BU itu (campura
   const user = meWithBus([
     {
       ...serialBu('a', 'edit'),
-      permissions: { item: 'none', serial: 'edit', serialservice: 'view', serialwh: 'none' },
+      permissions: {
+        item: 'none',
+        serial: 'edit',
+        serialservice: 'view',
+        serialwh: 'none',
+        arrival: 'none',
+      },
     },
     serviceBu('b', 'edit'),
     serialBu('c', 'view'),
@@ -274,7 +284,13 @@ test('serialActorModules dan canReportSerials: BU serial terhapus tetap memberi 
   const user = meWithBus([
     {
       ...deletedBu('s', 'view'),
-      permissions: { item: 'none', serial: 'edit', serialservice: 'none', serialwh: 'none' },
+      permissions: {
+        item: 'none',
+        serial: 'edit',
+        serialservice: 'none',
+        serialwh: 'none',
+        arrival: 'none',
+      },
     },
   ]);
   expect(serialActorModules(user, 's').serial).toBe(true);

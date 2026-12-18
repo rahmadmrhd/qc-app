@@ -36,7 +36,12 @@ type BrandMethod =
 export function brandRoutes(): Pick<RouteTable, BrandMethod> {
   return {
     'brands.list': {
-      permission: { module: 'item', level: 'view' },
+      permission: {
+        anyOf: [
+          { module: 'item', level: 'view' },
+          { module: 'arrival', level: 'view' },
+        ],
+      },
       validate: validateListBrands,
       handler: (input, ctx) => listBrandDtos(ctx.env, input, ctx.user),
     },

@@ -18,6 +18,7 @@ const me: MeDto = {
     serial: 'manage',
     serialservice: 'manage',
     serialwh: 'none',
+    arrival: 'none',
     countrylock: 'none',
     dashboard: 'none',
     qcform: 'none',

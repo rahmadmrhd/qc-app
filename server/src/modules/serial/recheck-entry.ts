@@ -277,6 +277,34 @@ const rechecked = (row: SerialRowInput, id: string): SerialRowResult => ({
 });
 
 /**
+ * Mengenali kiriman ulang baris Cek ulang (`serial_events.client_id` milik unit hidup yang SAMA dengan nomor baris)
+ * SEBELUM gerbang tipe Barang Masuk. Mengembalikan `rechecked` hanya bila `client_id` benar-benar milik unit yang
+ * sama (nomor 1 dan, bila diisi, nomor 2); `client_id` bekas serial lain mengembalikan `null` sehingga baris tetap
+ * melewati gerbang tipe dan pemeriksaan lanjutan.
+ */
+export async function findRecheckReplay(
+  env: Env,
+  row: SerialRowInput,
+  memo: SerialLookupMemo,
+): Promise<SerialRowResult | null> {
+  const done = await env.DB.prepare(
+    `SELECT e.serial_id FROM serial_events e JOIN serials s ON s.id = e.serial_id WHERE ${liveWhere('s')} AND e.client_id = ?`,
+  )
+    .bind(row.clientId)
+    .first<{ serial_id: string }>();
+  if (!done) return null;
+  const eventSerialId = done.serial_id.trim();
+  const existing = await loadSerialRowByNumber(env.DB, row.serial);
+  if (!existing || existing.id.trim() !== eventSerialId) return null;
+  if (row.serial2 !== undefined) {
+    const other = await loadSerialRowByNumber(env.DB, row.serial2);
+    if (!other || other.id.trim() !== eventSerialId) return null;
+  }
+  memo.markUnitWritten(eventSerialId, row);
+  return rechecked(row, eventSerialId);
+}
+
+/**
  * Cek ulang untuk baris Catat bila serialnya sudah ada (global); `null` bila belum ada (pemanggil membuat serial baru).
  * Dinilai ulang dari awal bila batch dibatalkan penjaga CAS (serial berubah di sela) atau BU target direbut penulis lain;
  * kirim ulang baris yang sama dikenali dari `client_id` kejadian (tanpa kejadian dan potongan stok ganda).

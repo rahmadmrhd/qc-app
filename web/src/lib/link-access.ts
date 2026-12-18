@@ -189,6 +189,17 @@ export function postelLinkAccess(me: MeDto | null | undefined) {
   };
 }
 
+/** Halaman lihat entry Barang Masuk (`/serial/barang-masuk/$entryId`): butuh `arrival: view`. */
+export function arrivalLinkAccess(me: MeDto | null | undefined) {
+  return {
+    openArrivalHref: openable(
+      can(me, 'arrival', 'view')
+        ? (id: string) => `/serial/barang-masuk/${encodeURIComponent(id)}`
+        : undefined,
+    ),
+  };
+}
+
 /** Field Merk, BU, serta stiker dan jenis stiker (editor instruksi) di form item. */
 export function itemFormLinkAccess(me: MeDto | null | undefined) {
   return {
