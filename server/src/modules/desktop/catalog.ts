@@ -8,6 +8,7 @@ import {
   parseStrings,
   postelStickerIdsOf,
 } from '@server/modules/item/repo';
+import { parseQcFieldsJson } from '@server/modules/qcform/model';
 import { loadItemInstructions } from '@server/modules/sticker/instruction-repo';
 import {
   loadInstructionContext,
@@ -19,6 +20,7 @@ import {
   type CatalogFileDto,
   type CatalogItemDto,
   type CatalogLocationDto,
+  type CatalogQcFormDto,
   type CatalogStickerDto,
   type CatalogStickerTypeDto,
   catalogFileIds,
@@ -26,6 +28,8 @@ import {
   type DesktopCatalogDto,
 } from '@shared/desktop-catalog';
 import { type MatchItem, parseItemFilter } from '@shared/item-match';
+import { validateQcFields } from '@shared/qc-form';
+import { SERIAL_PROOF_LIMITS } from '@shared/serials';
 import {
   type MatchSticker,
   type StickerRule,
@@ -53,6 +57,17 @@ interface ItemRow {
   firmware: string;
   parallel_inject: number | string;
   serial_count: number | string;
+  qc_form_id: string | null;
+  proof_required: number | string;
+  proof_min: number | string;
+}
+
+interface QcFormCatalogRow {
+  id: string;
+  name: string;
+  version_id: string;
+  version: number | string;
+  fields_json: string;
 }
 
 interface StickerRow {
@@ -97,6 +112,36 @@ async function filesOf(db: Db, ids: readonly string[]): Promise<CatalogFileDto[]
       .all<{ id: string; mime: string; size: number | string }>();
     for (const row of rows.results) {
       result.push({ id: row.id.trim(), mime: row.mime.trim(), size: Number(row.size) || 0 });
+    }
+  }
+  return result.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+}
+
+/**
+ * Form QC hidup dan aktif (versi terbaru) yang dipakai item katalog; urut id agar keluaran deterministik (ETag stabil).
+ */
+async function qcFormsOf(db: Db, ids: readonly string[]): Promise<CatalogQcFormDto[]> {
+  const result: CatalogQcFormDto[] = [];
+  const unique = [...new Set(ids)];
+  for (let from = 0; from < unique.length; from += IN_CHUNK) {
+    const chunk = unique.slice(from, from + IN_CHUNK);
+    const rows = await db
+      .prepare(
+        `SELECT f.id, f.name, v.id AS version_id, v.version, v.fields_json FROM qc_forms f JOIN qc_form_versions v ON v.id = f.current_version_id AND v.form_id = f.id WHERE ${liveWhere('f')} AND f.status = 'active' AND f.id IN (${placeholders(chunk.length)})`,
+      )
+      .bind(...chunk)
+      .all<QcFormCatalogRow>();
+    for (const row of rows.results) {
+      const fields = parseQcFieldsJson(row.fields_json);
+      const version = Number(row.version);
+      if (!Number.isInteger(version) || version < 1 || validateQcFields(fields) !== null) continue;
+      result.push({
+        id: row.id.trim(),
+        name: row.name,
+        versionId: row.version_id.trim(),
+        version,
+        fields,
+      });
     }
   }
   return result.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
@@ -149,34 +194,47 @@ export async function buildDesktopCatalog(env: Env): Promise<DesktopCatalogDto> 
   const itemRows = (
     await db
       .prepare(
-        `SELECT i.id, i.brand_id, b.name AS brand, i.model, i.aliases, i.firmware, i.parallel_inject, i.serial_count FROM items i JOIN brands b ON b.id = i.brand_id WHERE ${liveWhere('i')} AND i.is_country_lock = 'true' AND i.status = 'active' AND EXISTS (SELECT 1 FROM item_business_units ibu WHERE ibu.item_id = i.id) ORDER BY b.name, i.model, i.id`,
+        `SELECT i.id, i.brand_id, b.name AS brand, i.model, i.aliases, i.firmware, i.parallel_inject, i.serial_count, i.qc_form_id, i.proof_required, i.proof_min FROM items i JOIN brands b ON b.id = i.brand_id WHERE ${liveWhere('i')} AND i.is_country_lock = 'true' AND i.status = 'active' AND EXISTS (SELECT 1 FROM item_business_units ibu WHERE ibu.item_id = i.id) ORDER BY b.name, i.model, i.id`,
       )
       .all<ItemRow>()
   ).results;
   const itemIds = itemRows.map((row) => row.id.trim());
+  const wantedFormIds = itemRows
+    .map((row) => (row.qc_form_id ?? '').trim())
+    .filter((id) => id !== '');
   // Pilihan BU di form inject: hanya BU hidup DAN aktif (sama dengan pemilih BU di web yang menyaring yang terhapus).
   const selectableBuIds = new Set(buRows.results.map((row) => row.id.trim()));
 
-  const [typeRows, stickerRows, stickerBuRows, itemBus, instructions, designIds, postelStickers] =
-    await Promise.all([
-      db
-        .prepare(
-          `SELECT id, name, rule, system_kind, item_filter FROM sticker_types WHERE ${liveWhere()} ORDER BY name, id`,
-        )
-        .all<TypeRow>(),
-      db
-        .prepare(
-          `SELECT s.id, s.type_id, s.name, s.alias, s.file_id, s.status FROM stickers s JOIN sticker_types t ON t.id = s.type_id WHERE ${liveWhere('s')} AND ${liveWhere('t')} ORDER BY s.name, s.id`,
-        )
-        .all<StickerRow>(),
-      db
-        .prepare('SELECT sticker_id, bu_id FROM sticker_business_units')
-        .all<{ sticker_id: string; bu_id: string }>(),
-      itemBusinessUnitsOf(db, itemIds),
-      loadItemInstructions(db, itemIds),
-      manualBookDesignIdsOf(db, itemIds),
-      postelStickerIdsOf(db, itemIds),
-    ]);
+  const [
+    typeRows,
+    stickerRows,
+    stickerBuRows,
+    itemBus,
+    instructions,
+    designIds,
+    postelStickers,
+    qcForms,
+  ] = await Promise.all([
+    db
+      .prepare(
+        `SELECT id, name, rule, system_kind, item_filter FROM sticker_types WHERE ${liveWhere()} ORDER BY name, id`,
+      )
+      .all<TypeRow>(),
+    db
+      .prepare(
+        `SELECT s.id, s.type_id, s.name, s.alias, s.file_id, s.status FROM stickers s JOIN sticker_types t ON t.id = s.type_id WHERE ${liveWhere('s')} AND ${liveWhere('t')} ORDER BY s.name, s.id`,
+      )
+      .all<StickerRow>(),
+    db
+      .prepare('SELECT sticker_id, bu_id FROM sticker_business_units')
+      .all<{ sticker_id: string; bu_id: string }>(),
+    itemBusinessUnitsOf(db, itemIds),
+    loadItemInstructions(db, itemIds),
+    manualBookDesignIdsOf(db, itemIds),
+    postelStickerIdsOf(db, itemIds),
+    qcFormsOf(db, wantedFormIds),
+  ]);
+  const activeFormIds = new Set(qcForms.map((form) => form.id));
   const latestManualBook = await latestManualBookStickerIds(db, [...designIds.values()]);
 
   const buIdsOfSticker = new Map<string, string[]>();
@@ -238,6 +296,13 @@ export async function buildDesktopCatalog(env: Env): Promise<DesktopCatalogDto> 
     const itemBusinessUnits = itemBus.get(id) ?? [];
     const businessUnits = itemBusinessUnits.filter((unit) => selectableBuIds.has(unit.id));
     const buIds = itemBusinessUnits.map((unit) => unit.id);
+    const rawFormId = (row.qc_form_id ?? '').trim();
+    const qcFormId = rawFormId !== '' && activeFormIds.has(rawFormId) ? rawFormId : undefined;
+    const rawProofMin = Math.trunc(Number(row.proof_min));
+    const proofMin = Math.min(
+      SERIAL_PROOF_LIMITS.perEntryMax,
+      Math.max(1, Number.isFinite(rawProofMin) ? rawProofMin : 1),
+    );
     return {
       id,
       brand: row.brand,
@@ -247,6 +312,9 @@ export async function buildDesktopCatalog(env: Env): Promise<DesktopCatalogDto> 
       firmware: row.firmware.trim(),
       parallelInject: Number(row.parallel_inject) === 1,
       serialCount: Number(row.serial_count) === 2 ? 2 : 1,
+      ...(qcFormId !== undefined ? { qcFormId } : {}),
+      proofRequired: Number(row.proof_required) === 1,
+      proofMin,
       businessUnits,
       stickerIds: applicableTo(id, buIds, {
         brand: row.brand,
@@ -305,6 +373,7 @@ export async function buildDesktopCatalog(env: Env): Promise<DesktopCatalogDto> 
     items,
     businessUnits: buRows.results.map(toRef),
     locations: locationRows.results.map(toRef),
+    qcForms,
     stickerTypes,
     stickers,
     files,

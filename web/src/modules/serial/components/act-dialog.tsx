@@ -1,9 +1,11 @@
 import { formatBuLabel } from '@shared/business-units';
-import type { SerialActInput, SerialDto } from '@shared/contract';
+import type { SerialActInput, SerialDto, SerialItemQcFormDto } from '@shared/contract';
 import { MAX_IMAGE_BYTES } from '@shared/files';
 import { extractFileRefs } from '@shared/items';
+import { QC_FORM_LIMITS, type QcAnswers } from '@shared/qc-form';
 import { availableActions, resolveAction } from '@shared/serial-flow';
 import {
+  proofMinimumOf,
   recheckBuCandidates,
   SERIAL_LIMITS,
   SERIAL_PROOF_LIMITS,
@@ -12,7 +14,7 @@ import {
   type ServiceDiagnosisStage,
 } from '@shared/serials';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ImagePlus, Trash2 } from 'lucide-react';
+import { Check, ImagePlus, Trash2, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { FieldError } from '@/components/field-error';
@@ -25,6 +27,7 @@ import {
 import { useBackgroundUploads } from '@/components/file-dialog/use-background-uploads';
 import { Select } from '@/components/select';
 import { BusyLabel } from '@/components/spinner';
+import { Alert, AlertDescription } from '@/components/ui/alert';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -46,23 +49,34 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { Textarea } from '@/components/ui/textarea';
 import { ApiError } from '@/lib/api/api-error';
 import { describeError } from '@/lib/api/describe-error';
 import { serialActorModules } from '@/modules/auth/permissions';
 import { useMe } from '@/modules/auth/use-me';
 import { createImageFileSource } from '@/modules/files/file-source';
 import { useFileUrl } from '@/modules/files/queries';
+import { QcFieldInput } from '@/modules/qcform/components/field-input';
 import { isStaleSaveError, STALE_SAVE_MESSAGE } from '@/modules/sticker/lib/stale';
 import { serialKeys } from '../keys';
 import { isProofRejection } from '../lib/draft';
 import { serialLabel } from '../lib/labels';
 import { todayWib } from '../lib/locations';
 import type { ProofPhotoRef } from '../lib/proof-source';
+import {
+  answersProblem,
+  carryRecheckSeed,
+  failNoteProblem,
+  photosProblem,
+  type QcVerdict,
+  VERDICT_LABEL,
+} from '../lib/qc-form';
 import type { StampPreviewInput } from '../lib/stamp-preview';
 import { useProofUploads } from '../lib/use-proof-uploads';
 import { useSerialLocations } from '../lib/use-serial-locations';
 import {
   discardProofPhotos,
+  serialLookupManyQueryOptions,
   serialServiceLocationsQueryOptions,
   serialStickerOptionsQueryOptions,
   useActSerial,
@@ -127,7 +141,8 @@ type FieldKey =
   | 'stickerIds'
   | 'shipmentNote'
   | 'proofPhotoIds'
-  | 'buId';
+  | 'buId'
+  | 'qcForm';
 type FieldErrors = Partial<Record<FieldKey, string>>;
 
 type Stage = ServiceDiagnosisStage | 'broken';
@@ -290,9 +305,82 @@ export function ActDialog({ serial, kind, onClose }: ActDialogProps) {
     ...serialServiceLocationsQueryOptions(),
     enabled: kind === 'send',
   });
+  // Cek ulang: muat definisi Form QC aktif terbaru dan aturan wajib foto lewat `serials.lookupMany` (bukan
+  // `serials.itemOptions`) agar Tipe nonaktif atau di luar cakupan BU item tetap memuat Form QC; dibekukan setelah
+  // termuat supaya pemuatan ulang latar tidak menghapus ketikan pengguna.
+  const serialLookup = useQuery({
+    ...serialLookupManyQueryOptions([serial.serial]),
+    enabled: kind === 'recheck' && serial.serial !== '',
+  });
+  const lookupMatch = serialLookup.data?.found.find(
+    (entry) => entry.id === serial.id || entry.serial === serial.serial,
+  );
+  const recheckSeed = serial.qcResult ?? lookupMatch?.qcResult;
+  const initialForm =
+    kind === 'recheck' && lookupMatch?.qcForm
+      ? {
+          definition: lookupMatch.qcForm,
+          proofMin: proofMinimumOf(lookupMatch),
+          carried: recheckSeed ? carryRecheckSeed(recheckSeed, lookupMatch.qcForm.fields) : null,
+        }
+      : null;
+  const [frozenForm, setFrozenForm] = useState<{
+    definition: SerialItemQcFormDto;
+    proofMin: number;
+  } | null>(() =>
+    initialForm ? { definition: initialForm.definition, proofMin: initialForm.proofMin } : null,
+  );
+  const [qcAnswers, setQcAnswers] = useState<QcAnswers>(() =>
+    initialForm?.carried ? { ...initialForm.carried.answers } : {},
+  );
+  const [qcCarriedKeys, setQcCarriedKeys] = useState<ReadonlySet<string>>(() =>
+    initialForm?.carried ? new Set(initialForm.carried.carriedKeys) : new Set(),
+  );
+  const [qcDroppedLabels, setQcDroppedLabels] = useState<string[]>(
+    () => initialForm?.carried?.droppedLabels ?? [],
+  );
+  // Item berform: verdict menggantikan pilihan "Hasil cek ulang"; nilai bawaan "Lolos" (keputusan pemilik 2026-12-18).
+  const [qcVerdict, setQcVerdict] = useState<QcVerdict>('pass');
+  const [qcFailNote, setQcFailNote] = useState('');
+
+  useEffect(() => {
+    if (kind !== 'recheck' || frozenForm !== null || !lookupMatch?.qcForm) return;
+    const definition = lookupMatch.qcForm;
+    setFrozenForm({ definition, proofMin: proofMinimumOf(lookupMatch) });
+    const seed = serial.qcResult ?? lookupMatch.qcResult;
+    if (seed) {
+      const carried = carryRecheckSeed(seed, definition.fields);
+      setQcAnswers({ ...carried.answers });
+      setQcCarriedKeys(new Set(carried.carriedKeys));
+      setQcDroppedLabels(carried.droppedLabels);
+    }
+  }, [kind, frozenForm, lookupMatch, serial.qcResult]);
+
+  const qcFormDef = kind === 'recheck' ? frozenForm?.definition : undefined;
+  const proofMin = qcFormDef ? (frozenForm?.proofMin ?? 0) : 0;
+  const itemLoading = kind === 'recheck' && frozenForm === null && serialLookup.isPending;
+  const itemFailed = kind === 'recheck' && frozenForm === null && serialLookup.isError;
+  const effectiveResult: 'pass' | 'fail' = qcFormDef ? qcVerdict : result;
+
+  function setQcAnswer(key: string, value: string | string[]) {
+    setQcCarriedKeys((current) => {
+      if (!current.has(key)) return current;
+      const next = new Set(current);
+      next.delete(key);
+      return next;
+    });
+    setQcAnswers((current) => {
+      const next = { ...current };
+      if (value === '' || (Array.isArray(value) && value.length === 0)) delete next[key];
+      else next[key] = value;
+      return next;
+    });
+  }
+
   const { locations: activeLocations } = useSerialLocations();
   // Stiker yang berlaku mengikuti BU tujuan (hasil lolos boleh memindahkan BU).
-  const stickerBuId = kind === 'recheck' && result === 'pass' ? targetBu.buId : serial.buId;
+  const stickerBuId =
+    kind === 'recheck' && effectiveResult === 'pass' ? targetBu.buId : serial.buId;
   const withStickers = kind === 'recheck' || kind === 'stickers';
   const stickerOptions = useQuery({
     ...serialStickerOptionsQueryOptions(serial.itemId, stickerBuId, serial.id),
@@ -313,7 +401,7 @@ export function ActDialog({ serial, kind, onClose }: ActDialogProps) {
         : kind === 'recheck'
           ? hasRecheckRow
             ? 'recheck'
-            : result === 'pass'
+            : effectiveResult === 'pass'
               ? 'recheck_pass'
               : 'recheck_fail'
           : kind === 'stickers'
@@ -323,12 +411,12 @@ export function ActDialog({ serial, kind, onClose }: ActDialogProps) {
     action,
     state,
     actor,
-    kind === 'recheck' ? result : undefined,
+    kind === 'recheck' ? effectiveResult : undefined,
     action === 'service_diagnosis' && stage !== '' && stage !== 'broken' ? stage : undefined,
   );
   const messageRequired = 'row' in resolved && resolved.row.required.includes('message');
   // Pindah BU hanya pada hasil lolos (`recheck` lolos dan `recheck_pass`); gagal tak menerima `buId`.
-  const showBuField = kind === 'recheck' && result === 'pass';
+  const showBuField = kind === 'recheck' && effectiveResult === 'pass';
   const buChoices = useMemo(
     () =>
       choicesFor(
@@ -378,15 +466,25 @@ export function ActDialog({ serial, kind, onClose }: ActDialogProps) {
   };
   const errorOf = (key: FieldKey) => clientErrors[key] ?? fieldErrors[key];
 
+  const qcAnswersErr = qcFormDef ? answersProblem(qcFormDef.fields, qcAnswers) : null;
+  const qcProofErr = qcFormDef && proofMin > 0 ? photosProblem(proofMin, proofPhotos.length) : null;
+  const qcFailNoteErr = qcFormDef ? failNoteProblem(qcVerdict, qcFailNote) : null;
+  const qcProblem = qcAnswersErr ?? qcProofErr ?? qcFailNoteErr;
+  const hideMessageField = qcFormDef !== undefined && qcVerdict === 'fail';
+
   const submitDisabled =
     act.isPending ||
     // Foto bukti belum beres: masih diunggah atau gagal (diulang atau dibuang dulu).
     proofUploadsBlocked ||
     (separateUnitPhotos && ownUnitUploads.blocking) ||
     messageBusy ||
+    // Cek ulang: tunggu aturan Tipe (apakah berform / wajib foto) sebelum mengizinkan simpan.
+    itemLoading ||
+    itemFailed ||
     // Kirim: pilihan lokasi servis belum dimuat (field-nya baru tampil bila ada lebih dari satu).
     (kind === 'send' && serviceLocations.isPending) ||
-    (messageRequired && message.trim() === '') ||
+    (!qcFormDef && messageRequired && message.trim() === '') ||
+    qcProblem !== null ||
     // Diagnosis: status wajib dipilih (tidak ada nilai bawaan).
     (kind === 'diagnosis' && stage === '') ||
     // Tempel stiker: minimal satu stiker dicentang.
@@ -435,11 +533,22 @@ export function ActDialog({ serial, kind, onClose }: ActDialogProps) {
     : [];
 
   function buildInput(): SerialActInput {
+    const qcFormPart = qcFormDef
+      ? {
+          qcForm: {
+            versionId: qcFormDef.versionId,
+            answers: qcAnswers,
+            verdict: qcVerdict,
+            failNote: qcVerdict === 'fail' ? qcFailNote.trim() : '',
+          },
+        }
+      : {};
+    const effectiveMessage = qcFormDef && qcVerdict === 'fail' ? qcFailNote.trim() : message;
     const common = {
       id: serial.id,
       expectedUpdatedAt: serial.updatedAt,
       occurredOn,
-      message,
+      message: effectiveMessage,
     };
     const stickerIds = stickerRows
       .map((row) => row.stickerId)
@@ -471,15 +580,16 @@ export function ActDialog({ serial, kind, onClose }: ActDialogProps) {
         return {
           ...common,
           action,
-          result,
+          result: effectiveResult,
           ...stickerPart,
           ...proofPart,
-          ...(result === 'pass' ? buPart : {}),
+          ...qcFormPart,
+          ...(effectiveResult === 'pass' ? buPart : {}),
         };
       case 'recheck_pass':
-        return { ...common, action, ...stickerPart, ...proofPart, ...buPart };
+        return { ...common, action, ...stickerPart, ...proofPart, ...qcFormPart, ...buPart };
       case 'recheck_fail':
-        return { ...common, action, ...stickerPart, ...proofPart };
+        return { ...common, action, ...stickerPart, ...proofPart, ...qcFormPart };
       case 'apply_stickers':
         // Tombol kirim nonaktif tanpa centang; `stickerIds` wajib di tipe, jadi daftar kosong tak pernah terkirim.
         return { ...common, action, stickerIds };
@@ -511,7 +621,7 @@ export function ActDialog({ serial, kind, onClose }: ActDialogProps) {
       if (separateUnitPhotos) visible.push('photoIds');
       if (kind === 'send' || kind === 'receive') visible.push('toLocationId');
       if (kind === 'send') visible.push('shipmentNote');
-      if (kind === 'recheck') visible.push('stickerIds', 'proofPhotoIds', 'buId');
+      if (kind === 'recheck') visible.push('stickerIds', 'proofPhotoIds', 'buId', 'qcForm');
       if (kind === 'stickers') visible.push('stickerIds');
       const split = splitError(caught, visible);
       setFieldErrors(split.fields);
@@ -551,7 +661,7 @@ export function ActDialog({ serial, kind, onClose }: ActDialogProps) {
 
   return (
     <Dialog open onOpenChange={(open) => !open && cancel()}>
-      <DialogContent size="full-on-phone">
+      <DialogContent size="full-on-phone" className={qcFormDef ? 'sm:max-w-2xl' : undefined}>
         <DialogHeader>
           <DialogTitle>{TITLE[kind]}</DialogTitle>
           <DialogDescription>{descriptionOf(kind, isReceiveAtQc, hasRecheckRow)}</DialogDescription>
@@ -654,14 +764,76 @@ export function ActDialog({ serial, kind, onClose }: ActDialogProps) {
           ) : null}
           {kind === 'recheck' ? (
             <>
-              <Select
-                id="act-result"
-                label="Hasil cek ulang"
-                value={result}
-                options={RESULT_OPTIONS}
-                onValueChange={(next) => setResult(next === 'fail' ? 'fail' : 'pass')}
-              />
-              {showBuField ? (
+              {itemLoading ? (
+                <p role="status" className="text-sm text-muted-foreground">
+                  Memuat detail tipe dan Form QC…
+                </p>
+              ) : null}
+              {itemFailed ? (
+                <Alert color="destructive">
+                  <AlertDescription className="flex flex-wrap items-center justify-between gap-2">
+                    <span>{describeError(serialLookup.error)}</span>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      color="destructive"
+                      onClick={() => void serialLookup.refetch()}
+                    >
+                      Coba lagi
+                    </Button>
+                  </AlertDescription>
+                </Alert>
+              ) : null}
+              {qcFormDef ? (
+                <section aria-label="Form QC" className="space-y-4 rounded-xl border p-4">
+                  <div className="space-y-1">
+                    <h3 className="text-sm font-semibold">
+                      Form QC: {qcFormDef.name}{' '}
+                      <span className="font-normal text-muted-foreground">
+                        · versi {qcFormDef.version}
+                      </span>
+                    </h3>
+                    {serial.serial2 ? (
+                      <p className="text-xs text-muted-foreground">
+                        Tipe pair: satu form untuk satu pasangan ({serialLabel(serial)}).
+                      </p>
+                    ) : null}
+                  </div>
+                  {qcDroppedLabels.length > 0 ? (
+                    <Alert color="info">
+                      <AlertDescription>
+                        Sebagian isian dari cek terakhir tidak terbawa karena form berubah:{' '}
+                        {qcDroppedLabels.join(', ')}.
+                      </AlertDescription>
+                    </Alert>
+                  ) : null}
+                  {qcFormDef.fields.length === 0 ? (
+                    <p className="text-sm text-muted-foreground">Form ini belum punya isian.</p>
+                  ) : (
+                    qcFormDef.fields.map((field) => (
+                      <QcFieldInput
+                        key={field.key}
+                        field={field}
+                        value={qcAnswers[field.key]}
+                        carried={qcCarriedKeys.has(field.key)}
+                        disabled={act.isPending}
+                        idPrefix="act-qc"
+                        onChange={(value) => setQcAnswer(field.key, value)}
+                      />
+                    ))
+                  )}
+                </section>
+              ) : (
+                <Select
+                  id="act-result"
+                  label="Hasil cek ulang"
+                  value={result}
+                  options={RESULT_OPTIONS}
+                  onValueChange={(next) => setResult(next === 'fail' ? 'fail' : 'pass')}
+                />
+              )}
+              {!qcFormDef && showBuField ? (
                 <div className="space-y-1.5">
                   <RecheckBuField
                     id="act-bu"
@@ -694,6 +866,7 @@ export function ActDialog({ serial, kind, onClose }: ActDialogProps) {
                 error={errorOf('stickerIds')}
                 disabled={act.isPending}
               />
+              {!qcFormDef ? <FieldError errors={[errorOf('qcForm')]} /> : null}
             </>
           ) : null}
           {kind === 'stickers' ? (
@@ -726,7 +899,9 @@ export function ActDialog({ serial, kind, onClose }: ActDialogProps) {
           ) : null}
           {kind === 'recheck' ? (
             <div className="space-y-1.5">
-              <Label id="act-proof-label">Bukti foto (opsional)</Label>
+              <Label id="act-proof-label" required={proofMin > 0}>
+                {proofMin > 0 ? `Bukti foto (minimal ${proofMin})` : 'Bukti foto (opsional)'}
+              </Label>
               <ProofPhotoField
                 value={proofPhotos}
                 uploads={ownProofUploads}
@@ -742,16 +917,92 @@ export function ActDialog({ serial, kind, onClose }: ActDialogProps) {
               <FieldError errors={[errorOf('proofPhotoIds')]} />
             </div>
           ) : null}
-          <MessageField
-            id="act-message"
-            required={messageRequired}
-            allowImages={!separateUnitPhotos}
-            value={message}
-            onChange={setMessage}
-            error={errorOf('message')}
-            disabled={act.isPending}
-            onBusyChange={setMessageBusy}
-          />
+          {qcFormDef ? (
+            <>
+              <div className="space-y-3 rounded-xl border p-4">
+                <div className="space-y-1">
+                  <p className="text-sm font-semibold">Hasil pemeriksaan</p>
+                  <p className="text-xs text-muted-foreground">
+                    Hasil ini tidak otomatis mengikuti jawaban form; penguji yang memutuskan.
+                  </p>
+                </div>
+                <div className="flex gap-2">
+                  <Button
+                    type="button"
+                    color="success"
+                    variant={qcVerdict === 'pass' ? 'solid' : 'outline'}
+                    aria-pressed={qcVerdict === 'pass'}
+                    disabled={act.isPending}
+                    onClick={() => setQcVerdict('pass')}
+                  >
+                    <Check aria-hidden="true" /> {VERDICT_LABEL.pass}
+                  </Button>
+                  <Button
+                    type="button"
+                    color="destructive"
+                    variant={qcVerdict === 'fail' ? 'solid' : 'outline'}
+                    aria-pressed={qcVerdict === 'fail'}
+                    disabled={act.isPending}
+                    onClick={() => setQcVerdict('fail')}
+                  >
+                    <X aria-hidden="true" /> {VERDICT_LABEL.fail}
+                  </Button>
+                </div>
+                {qcVerdict === 'fail' ? (
+                  <div className="space-y-1.5">
+                    <Label htmlFor="act-qc-fail-note" required>
+                      Catatan tidak lolos
+                    </Label>
+                    <Textarea
+                      id="act-qc-fail-note"
+                      rows={3}
+                      value={qcFailNote}
+                      maxLength={QC_FORM_LIMITS.failNoteMax}
+                      aria-required="true"
+                      aria-invalid={errorOf('message') || errorOf('qcForm') ? true : undefined}
+                      disabled={act.isPending}
+                      onChange={(event) => setQcFailNote(event.target.value)}
+                    />
+                    <FieldError errors={[errorOf('message')]} />
+                  </div>
+                ) : null}
+                <FieldError errors={[errorOf('qcForm')]} />
+              </div>
+              {showBuField ? (
+                <div className="space-y-1.5">
+                  <RecheckBuField
+                    id="act-bu"
+                    required
+                    label="Business Unit"
+                    choices={buChoices}
+                    value={targetBu}
+                    loading={bus === null && busLoading}
+                    disabled={act.isPending}
+                    error={errorOf('buId')}
+                    onChange={setTargetBu}
+                  />
+                  <p className="text-xs text-muted-foreground">
+                    Bawaannya BU saat ini (
+                    {formatBuLabel({ code: serial.buCode, name: serial.buName })}). Pilih BU lain
+                    untuk sekalian memindahkan serial ini; BU yang pernah ditinggalkan tidak bisa
+                    dipilih lagi.
+                  </p>
+                </div>
+              ) : null}
+            </>
+          ) : null}
+          {!hideMessageField ? (
+            <MessageField
+              id="act-message"
+              required={messageRequired}
+              allowImages={!separateUnitPhotos}
+              value={message}
+              onChange={setMessage}
+              error={errorOf('message')}
+              disabled={act.isPending}
+              onBusyChange={setMessageBusy}
+            />
+          ) : null}
           {separateUnitPhotos ? (
             <div className="space-y-2">
               <div className="flex items-center justify-between gap-2">
@@ -804,6 +1055,10 @@ export function ActDialog({ serial, kind, onClose }: ActDialogProps) {
             <p role="status" className="text-xs text-muted-foreground">
               {ownProofUploads.entries.length} foto masih diunggah atau gagal; selesaikan, ulangi,
               atau buang dulu sebelum menyimpan.
+            </p>
+          ) : qcFormDef && qcProblem !== null ? (
+            <p role="status" className="text-xs text-warning-text">
+              {qcProblem}
             </p>
           ) : null}
         </div>

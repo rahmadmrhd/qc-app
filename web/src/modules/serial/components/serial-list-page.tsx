@@ -224,7 +224,8 @@ export function SerialListPage({ search, onSearchChange, onNew }: SerialListPage
           {serial.hasProofPhotos ||
           serial.proofProblemCount > 0 ||
           serial.whRecorded ||
-          serial.needsProof ? (
+          serial.needsProof ||
+          serial.needsQcForm ? (
             <div className="mt-1 flex flex-wrap gap-1">
               {serial.whRecorded ? (
                 <Badge color="info" variant="soft">
@@ -234,6 +235,11 @@ export function SerialListPage({ search, onSearchChange, onNew }: SerialListPage
               {serial.needsProof ? (
                 <Badge color="warning" variant="soft">
                   Butuh foto
+                </Badge>
+              ) : null}
+              {serial.needsQcForm ? (
+                <Badge color="warning" variant="soft">
+                  Butuh form QC
                 </Badge>
               ) : null}
               {serial.hasProofPhotos ? <ProofBadge /> : null}
@@ -379,6 +385,7 @@ export function SerialListPage({ search, onSearchChange, onNew }: SerialListPage
     filter.to !== undefined ||
     filter.whRecorded !== undefined ||
     filter.needsProof !== undefined ||
+    filter.needsQcForm !== undefined ||
     deletedView;
   const countLabel =
     list.isSuccess && (items.length > 0 || filtered)
@@ -534,6 +541,7 @@ const CLEAR_FILTERS: Partial<SerialSearch> = {
   deleted: undefined,
   whRecorded: undefined,
   needsProof: undefined,
+  needsQcForm: undefined,
   from: undefined,
   to: undefined,
 };

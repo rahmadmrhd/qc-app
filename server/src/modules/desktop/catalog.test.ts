@@ -3,12 +3,14 @@ import { app } from '@server/app';
 import { loadUserContext } from '@server/modules/access/context';
 import { uploadFile } from '@server/modules/files/service';
 import { getItemDto } from '@server/modules/item/service';
+import { removeQcForm, saveQcForm, setQcFormStatus } from '@server/modules/qcform/service';
 import { seedLocation, seedRole, seedUser } from '@server-test/access-fixtures';
 import { bytesOfBase64 } from '@server-test/bytes';
 import { brandIdOf, seedBrand, seedItem } from '@server-test/item-fixtures';
 import { seedGuideImage, seedSticker, seedStickerType } from '@server-test/sticker-fixtures';
 import { createTestEnv, type TestEnv } from '@server-test/test-env';
 import { parseDesktopCatalog } from '@shared/desktop-catalog';
+import type { QcFormField } from '@shared/qc-form';
 import { replaceItemInstructionStmts } from '../sticker/instruction-repo';
 import { CATALOG_TTL_MS, resetDesktopCatalogCache } from './catalog';
 
@@ -89,6 +91,9 @@ describe('katalog desktop: isi', () => {
     // Firmware dibawa apa adanya (validasi kode ada di jalur simpan item, bukan di penyusun katalog).
     await env.DB.prepare("UPDATE items SET firmware = 'af5xhd' WHERE id = 'i1'").run();
     await env.DB.prepare("UPDATE items SET parallel_inject = 1 WHERE id = 'i1'").run();
+    await env.DB.prepare(
+      "UPDATE items SET proof_required = 1, proof_min = 3 WHERE id = 'i1'",
+    ).run();
     await env.DB.prepare("UPDATE items SET serial_count = 2 WHERE id = 'i2'").run();
 
     await seedGuideImage(env, { id: 'g1', name: 'Depan' });
@@ -144,6 +149,11 @@ describe('katalog desktop: isi', () => {
     // Jumlah nomor per unit: item bernomor satu = 1 (bawaan), tipe berpasangan = 2.
     expect(i1?.serialCount).toBe(1);
     expect(catalog.items[1]?.serialCount).toBe(2);
+    // Wajib foto bukti ikut di katalog offline.
+    expect(i1?.proofRequired).toBe(true);
+    expect(i1?.proofMin).toBe(3);
+    expect(catalog.items[1]?.proofRequired).toBe(false);
+    expect(catalog.items[1]?.proofMin).toBe(1);
     expect(catalog.items[1]?.brandId).toBe(brandIdOf('Acme'));
     expect(i1?.businessUnits.map((unit) => unit.code)).toEqual(['DEF']);
     // Aturan jenis -> stiker: bu = hanya BU item; none = semua aktif; nonaktif tak berlaku. Urut nama stiker.
@@ -296,11 +306,182 @@ describe('katalog desktop: isi', () => {
       version: 1,
       items: [],
       locations: [],
+      qcForms: [],
       stickerTypes: [],
       stickers: [],
       files: [],
     });
     expect(catalog?.businessUnits?.map((unit) => unit.code)).toContain('BBB');
+  });
+});
+
+describe('katalog desktop: Form QC offline', () => {
+  const field = (key: string, extra: Partial<QcFormField> = {}): QcFormField => ({
+    key,
+    type: 'text',
+    label: `Isian ${key}`,
+    help: '',
+    required: true,
+    unit: '',
+    options: [],
+    ...extra,
+  });
+
+  async function admin() {
+    const user = await loadUserContext(env, 'admin@gmail.com');
+    if (!user) throw new Error('konteks admin tidak ada');
+    return user;
+  }
+
+  test('form hidup aktif dipakai item katalog masuk; nonaktif, terhapus, dan tak dipakai tidak ikut', async () => {
+    await seedItem(env, { id: 'i-live', brand: 'Acme', model: 'CL-Live' });
+    await seedItem(env, { id: 'i-off', brand: 'Acme', model: 'CL-Off' });
+    await seedItem(env, { id: 'i-del', brand: 'Acme', model: 'CL-Del' });
+    await seedItem(env, { id: 'i-noncl', brand: 'Acme', model: 'Bukan-CL' });
+    for (const id of ['i-live', 'i-off', 'i-del']) await setLock(id);
+
+    const actor = await admin();
+    const formLive = await saveQcForm(
+      env,
+      {
+        name: 'Form Hidup',
+        description: '',
+        fields: [field('k1', { label: 'Sinyal' })],
+        itemIds: ['i-live'],
+      },
+      actor,
+    );
+    const formOff = await saveQcForm(
+      env,
+      {
+        name: 'Form Nonaktif',
+        description: '',
+        fields: [field('k2')],
+        itemIds: ['i-off'],
+      },
+      actor,
+    );
+    await setQcFormStatus(env, { id: formOff.id, status: 'inactive' }, actor);
+
+    const formDel = await saveQcForm(
+      env,
+      {
+        name: 'Form Terhapus',
+        description: '',
+        fields: [field('k3')],
+        itemIds: ['i-del'],
+      },
+      actor,
+    );
+    await setQcFormStatus(env, { id: formDel.id, status: 'inactive' }, actor);
+    await removeQcForm(env, { id: formDel.id }, actor);
+    // Simulasi rujukan lama yang belum dilepas di tabel items: form terhapus tetap tidak boleh bocor ke katalog.
+    await env.DB.prepare('UPDATE items SET qc_form_id = ? WHERE id = ?')
+      .bind(formDel.id, 'i-del')
+      .run();
+
+    // Form hidup aktif tetapi hanya dipakai item non-CountryLock (tidak masuk katalog).
+    await saveQcForm(
+      env,
+      {
+        name: 'Form Non CL',
+        description: '',
+        fields: [field('k4')],
+        itemIds: ['i-noncl'],
+      },
+      actor,
+    );
+    // Form hidup aktif tanpa item sama sekali.
+    await saveQcForm(
+      env,
+      {
+        name: 'Form Kosong',
+        description: '',
+        fields: [field('k5')],
+        itemIds: [],
+      },
+      actor,
+    );
+
+    const res = await get('', auth);
+    expect(res.status).toBe(200);
+    const catalog = parseDesktopCatalog(await res.json());
+    expect(catalog).not.toBeNull();
+    if (!catalog) return;
+
+    expect(catalog.qcForms).toEqual([
+      {
+        id: formLive.id,
+        name: 'Form Hidup',
+        versionId: formLive.versionId,
+        version: 1,
+        fields: [field('k1', { label: 'Sinyal' })],
+      },
+    ]);
+    const byId = new Map(catalog.items.map((entry) => [entry.id, entry]));
+    expect(byId.get('i-live')?.qcFormId).toBe(formLive.id);
+    // Item dengan form nonaktif/terhapus tetap ada di katalog, tanpa qcFormId.
+    expect(byId.get('i-off')).toBeDefined();
+    expect(byId.get('i-off')?.qcFormId).toBeUndefined();
+    expect(byId.get('i-del')).toBeDefined();
+    expect(byId.get('i-del')?.qcFormId).toBeUndefined();
+  });
+
+  test('ETag berubah saat form naik versi dan membawa definisi versi terbaru', async () => {
+    await seedItem(env, { id: 'i1', brand: 'Acme', model: 'CL-1' });
+    await setLock('i1');
+    const actor = await admin();
+    const v1 = await saveQcForm(
+      env,
+      {
+        name: 'Form Versi',
+        description: '',
+        fields: [field('k1', { label: 'Cek port' })],
+        itemIds: ['i1'],
+      },
+      actor,
+    );
+
+    const first = await get('', auth);
+    const etag1 = first.headers.get('etag');
+    expect(etag1).toBeTruthy();
+
+    const v2 = await saveQcForm(
+      env,
+      {
+        id: v1.id,
+        expectedUpdatedAt: v1.updatedAt,
+        name: 'Form Versi',
+        description: '',
+        fields: [field('k1', { label: 'Cek port' }), field('k2', { label: 'Cek LED' })],
+        itemIds: ['i1'],
+      },
+      actor,
+    );
+    expect(v2.version).toBe(2);
+
+    env.clock.advance(CATALOG_TTL_MS + 1);
+    const second = await get('', { ...auth, 'if-none-match': etag1 ?? '' });
+    expect(second.status).toBe(200);
+    expect(second.headers.get('etag')).not.toBe(etag1);
+    const catalog = parseDesktopCatalog(await second.json());
+    expect(catalog?.qcForms).toEqual([
+      {
+        id: v2.id,
+        name: 'Form Versi',
+        versionId: v2.versionId,
+        version: 2,
+        fields: [field('k1', { label: 'Cek port' }), field('k2', { label: 'Cek LED' })],
+      },
+    ]);
+  });
+
+  test('katalog lama tanpa qcForms tetap sah di parseDesktopCatalog', async () => {
+    await seedItem(env, { id: 'i1', brand: 'Acme', model: 'CL-1' });
+    await setLock('i1');
+    const raw = (await (await get('', auth)).json()) as Record<string, unknown>;
+    delete raw.qcForms;
+    expect(parseDesktopCatalog(raw)).not.toBeNull();
   });
 });
 

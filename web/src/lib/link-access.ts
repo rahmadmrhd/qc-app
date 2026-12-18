@@ -209,3 +209,21 @@ export function itemFormLinkAccess(me: MeDto | null | undefined) {
     ...stickerTypeLinkAccess(me),
   };
 }
+
+/**
+ * Form QC pada field relasi (form Tipe; keputusan pemilik 2026-12-18):
+ * - `canViewQcForm` (`qcform: view`): field tampil dan tautan Buka ke halaman lihat (`/qcform/$formId`) tersedia.
+ * - `canEditQcForm` (`qcform: edit`): field dapat diubah (memasang, mengganti, atau melepas tautan).
+ * Tanpa `edit`, pemegang `view` melihatnya nonaktif; tanpa `view`, field tersembunyi.
+ */
+export function qcFormLinkAccess(me: MeDto | null | undefined) {
+  const canView = can(me, 'qcform', 'view');
+  const canEdit = can(me, 'qcform', 'edit');
+  return {
+    canViewQcForm: canView,
+    canEditQcForm: canEdit,
+    openQcFormHref: openable(
+      canView ? (id: string) => `/qcform/${encodeURIComponent(id)}` : undefined,
+    ),
+  };
+}

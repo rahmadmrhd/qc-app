@@ -1,6 +1,8 @@
 import { describe, expect, test } from 'bun:test';
 import { isAppError } from '@server/core/errors';
+import type { SerialChangeDto } from '@shared/contract';
 import { SERIAL_LIMITS, SERIAL_REPORT_LIMITS } from '@shared/serials';
+import { splitBatchChanges } from './report-read';
 import {
   validateAddSerialReportNote,
   validateAddSerialReportUnits,
@@ -306,5 +308,340 @@ describe('report-validate', () => {
         unitPhotoIds: ['f-1'],
       }).unitPhotoIds,
     ).toEqual(['f-1']);
+  });
+
+  test('createSerialReport: unit baru menerima field opsional catat (clientId, testDate, sample, serialNote, stickers, proofPhotoIds, qcForm fail)', () => {
+    const out = validateCreateSerialReport({
+      clientId: UUID,
+      buId: 'bu-a',
+      openedOn: '2026-12-18',
+      note: 'Batch QC gagal',
+      photoIds: [],
+      units: [
+        {
+          kind: 'new',
+          clientId: 'row-cid-0001',
+          serial: 'qc-fail-1',
+          itemId: 'i-a1',
+          locationId: 'loc-sby',
+          testDate: '2026-12-17',
+          sample: true,
+          serialNote: 'Catatan unit',
+          stickers: [{ stickerId: 's1', qty: 2 }],
+          proofPhotoIds: ['proof-1'],
+          qcForm: {
+            versionId: 'v1',
+            answers: { a: 'buruk' },
+            verdict: 'fail',
+            failNote: 'Port LAN rusak',
+          },
+          unitNote: 'Port LAN rusak',
+          unitPhotoIds: [],
+        },
+      ],
+    });
+    expect(out.units[0]).toMatchObject({
+      kind: 'new',
+      clientId: 'row-cid-0001',
+      serial: 'QC-FAIL-1',
+      testDate: '2026-12-17',
+      sample: true,
+      serialNote: 'Catatan unit',
+      stickers: [{ stickerId: 's1', qty: 2 }],
+      proofPhotoIds: ['proof-1'],
+      qcForm: {
+        versionId: 'v1',
+        answers: { a: 'buruk' },
+        verdict: 'fail',
+        failNote: 'Port LAN rusak',
+      },
+    });
+  });
+
+  test('createSerialReport: menolak qcForm pass, clientId/proofPhotoIds ganda, dan bentuk field baru yang rusak', () => {
+    const baseUnit = {
+      kind: 'new' as const,
+      serial: 'SN-F1',
+      itemId: 'i1',
+      locationId: 'l1',
+      unitNote: 'rusak',
+      unitPhotoIds: [],
+    };
+    const basePayload = (units: unknown[]) => ({
+      clientId: UUID,
+      buId: 'bu-a',
+      openedOn: '2026-12-18',
+      note: 'Laporan gagal QC',
+      photoIds: [],
+      units,
+    });
+
+    // qcForm dengan verdict pass ditolak
+    expect(
+      validationFields(() =>
+        validateCreateSerialReport(
+          basePayload([
+            {
+              ...baseUnit,
+              qcForm: { versionId: 'v1', answers: { a: 'ok' }, verdict: 'pass', failNote: '' },
+            },
+          ]),
+        ),
+      ),
+    ).toHaveProperty('units');
+
+    // clientId baris terlalu pendek / ganda antar unit
+    expect(
+      validationFields(() =>
+        validateCreateSerialReport(basePayload([{ ...baseUnit, clientId: 'pendek' }])),
+      ),
+    ).toHaveProperty('units');
+    expect(
+      validationFields(() =>
+        validateCreateSerialReport(
+          basePayload([
+            { ...baseUnit, serial: 'SN-1', clientId: 'row-dup-0001' },
+            { ...baseUnit, serial: 'SN-2', clientId: 'row-dup-0001' },
+          ]),
+        ),
+      ),
+    ).toHaveProperty('units');
+
+    // proofPhotoIds ganda lintas unit dalam satu laporan
+    expect(
+      validationFields(() =>
+        validateCreateSerialReport(
+          basePayload([
+            { ...baseUnit, serial: 'SN-1', proofPhotoIds: ['p-same'] },
+            { ...baseUnit, serial: 'SN-2', proofPhotoIds: ['p-same'] },
+          ]),
+        ),
+      ),
+    ).toHaveProperty('units');
+
+    // testDate tidak valid atau serialNote memuat gambar inline
+    expect(
+      validationFields(() =>
+        validateCreateSerialReport(basePayload([{ ...baseUnit, testDate: 'bukan-tanggal' }])),
+      ),
+    ).toHaveProperty('units');
+    expect(
+      validationFields(() =>
+        validateCreateSerialReport(
+          basePayload([{ ...baseUnit, serialNote: 'foto ![x](qcfile:f1)' }]),
+        ),
+      ),
+    ).toHaveProperty('units');
+
+    // F3 & G2: unit existing menerima testDate, locationId, stickerIds, note opsional; menolak bentuk tak sah.
+    const existingOk = validateCreateSerialReport({
+      clientId: UUID,
+      buId: 'bu-a',
+      openedOn: '2026-12-18',
+      note: 'Laporan gagal',
+      photoIds: [],
+      units: [
+        {
+          kind: 'existing',
+          serialId: 's-1',
+          serial: 'SN-1',
+          testDate: '2026-12-17',
+          locationId: 'loc-jkt',
+          stickerIds: ['st-1', 'st-2'],
+          note: 'Catatan cek ulang',
+          unitNote: 'Port rusak',
+          unitPhotoIds: [],
+        },
+      ],
+    });
+    expect(existingOk.units[0]).toMatchObject({
+      kind: 'existing',
+      testDate: '2026-12-17',
+      locationId: 'loc-jkt',
+      stickerIds: ['st-1', 'st-2'],
+      note: 'Catatan cek ulang',
+    });
+
+    expect(
+      validationFields(() =>
+        validateCreateSerialReport({
+          clientId: UUID,
+          buId: 'bu-a',
+          openedOn: '2026-12-18',
+          note: 'Laporan gagal',
+          photoIds: [],
+          units: [
+            {
+              kind: 'existing',
+              serialId: 's-1',
+              serial: 'SN-1',
+              testDate: 'bukan-tanggal',
+              unitNote: '',
+              unitPhotoIds: [],
+            },
+          ],
+        }),
+      ),
+    ).toHaveProperty('units');
+
+    expect(
+      validationFields(() =>
+        validateCreateSerialReport({
+          clientId: UUID,
+          buId: 'bu-a',
+          openedOn: '2026-12-18',
+          note: 'Laporan gagal',
+          photoIds: [],
+          units: [
+            {
+              kind: 'existing',
+              serialId: 's-1',
+              serial: 'SN-1',
+              stickerIds: ['st-1', 'st-1'],
+              unitNote: '',
+              unitPhotoIds: [],
+            },
+          ],
+        }),
+      ),
+    ).toHaveProperty('units');
+
+    expect(
+      validationFields(() =>
+        validateCreateSerialReport({
+          clientId: UUID,
+          buId: 'bu-a',
+          openedOn: '2026-12-18',
+          note: 'Laporan gagal',
+          photoIds: [],
+          units: [
+            {
+              kind: 'existing',
+              serialId: 's-1',
+              serial: 'SN-1',
+              note: 'Ada ![g](qcfile:f1)',
+              unitNote: '',
+              unitPhotoIds: [],
+            },
+          ],
+        }),
+      ),
+    ).toHaveProperty('units');
+  });
+
+  test('F2: actBatch menerima rows[].proofPhotoIds untuk cek ulang; menolak di send, > batas, dan duplikat lintas baris', () => {
+    const ok = validateSerialReportActBatch({
+      id: 'rep-1',
+      clientId: UUID,
+      action: 'recheck_pass',
+      occurredOn: '2026-12-18',
+      message: '',
+      rows: [
+        { serialId: 's1', proofPhotoIds: ['p1', 'p2'] },
+        { serialId: 's2', proofPhotoIds: ['p3'] },
+      ],
+    });
+    expect(ok.rows).toEqual([
+      { serialId: 's1', proofPhotoIds: ['p1', 'p2'] },
+      { serialId: 's2', proofPhotoIds: ['p3'] },
+    ]);
+
+    // Aksi non-recheck menolak proofPhotoIds
+    expect(
+      validationFields(() =>
+        validateSerialReportActBatch({
+          id: 'rep-1',
+          clientId: UUID,
+          action: 'send',
+          occurredOn: '2026-12-18',
+          message: '',
+          rows: [{ serialId: 's1', proofPhotoIds: ['p1'] }],
+        }),
+      ),
+    ).toHaveProperty('rows');
+
+    // Duplikat lintas baris ditolak
+    expect(
+      validationFields(() =>
+        validateSerialReportActBatch({
+          id: 'rep-1',
+          clientId: UUID,
+          action: 'recheck_fail',
+          occurredOn: '2026-12-18',
+          message: 'gagal',
+          rows: [
+            { serialId: 's1', proofPhotoIds: ['p-dup'] },
+            { serialId: 's2', proofPhotoIds: ['p-dup'] },
+          ],
+        }),
+      ),
+    ).toHaveProperty('rows');
+
+    // Melebihi perEntryMax (6 foto) ditolak
+    expect(
+      validationFields(() =>
+        validateSerialReportActBatch({
+          id: 'rep-1',
+          clientId: UUID,
+          action: 'recheck_pass',
+          occurredOn: '2026-12-18',
+          message: '',
+          rows: [{ serialId: 's1', proofPhotoIds: ['p1', 'p2', 'p3', 'p4', 'p5', 'p6'] }],
+        }),
+      ),
+    ).toHaveProperty('rows');
+  });
+
+  test('G6: splitBatchChanges memisahkan perubahan identik ke group dan perubahan berbeda per unit ke units[].changes', () => {
+    // 1 unit -> semua tetap di group, unit.changes dibuang agar tidak ganda.
+    const singleGroup = {
+      changes: [
+        { field: 'status', from: 'Menunggu cek ulang', to: 'Lolos' },
+        { field: 'sticker', from: 'Stiker A 1', to: 'Stiker A 2' },
+      ],
+    };
+    const singleUnits: { serial: string; changes?: SerialChangeDto[] }[] = [
+      { serial: 'SN-1', changes: [...singleGroup.changes] },
+    ];
+    splitBatchChanges(singleGroup, singleUnits);
+    expect(singleGroup.changes).toEqual([
+      { field: 'status', from: 'Menunggu cek ulang', to: 'Lolos' },
+      { field: 'sticker', from: 'Stiker A 1', to: 'Stiker A 2' },
+    ]);
+    expect(singleUnits[0]?.changes).toBeUndefined();
+
+    // >1 unit -> perubahan identik di semua unit masuk group.changes, sisanya menempel di unit masing-masing.
+    const multiGroup = {
+      changes: [
+        { field: 'status', from: 'Menunggu cek ulang', to: 'Lolos' },
+        { field: 'sticker', from: 'Stiker A 1', to: 'Stiker A 2' },
+      ],
+    };
+    const multiUnits: { serial: string; changes?: SerialChangeDto[] }[] = [
+      {
+        serial: 'SN-1',
+        changes: [
+          { field: 'status', from: 'Menunggu cek ulang', to: 'Lolos' },
+          { field: 'sticker', from: 'Stiker A 1', to: 'Stiker A 2' },
+        ],
+      },
+      {
+        serial: 'SN-2',
+        changes: [
+          { field: 'status', from: 'Menunggu cek ulang', to: 'Lolos' },
+          { field: 'sticker', from: 'Stiker B 0', to: 'Stiker B 1' },
+        ],
+      },
+    ];
+    splitBatchChanges(multiGroup, multiUnits);
+    expect(multiGroup.changes).toEqual([
+      { field: 'status', from: 'Menunggu cek ulang', to: 'Lolos' },
+    ]);
+    expect(multiUnits[0]?.changes).toEqual([
+      { field: 'sticker', from: 'Stiker A 1', to: 'Stiker A 2' },
+    ]);
+    expect(multiUnits[1]?.changes).toEqual([
+      { field: 'sticker', from: 'Stiker B 0', to: 'Stiker B 1' },
+    ]);
   });
 });

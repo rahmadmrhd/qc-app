@@ -10,6 +10,7 @@ import type {
   SerialReportServiceBatchInput,
   SerialReportServiceBatchRowInput,
   SerialReportUnitInput,
+  SerialRowQcForm,
   UpdateSerialReportInput,
   UpdateSerialReportUnitInput,
 } from '@shared/contract';
@@ -20,6 +21,7 @@ import {
   isIsoDate,
   normalizeSerial,
   SERIAL_LIMITS,
+  SERIAL_PROOF_LIMITS,
   SERIAL_REPORT_LIMITS,
   SERIAL_STATUSES,
   SERVICE_BATCH_STAGES,
@@ -27,7 +29,15 @@ import {
   type ServiceBatchStage,
   serialProblem,
 } from '@shared/serials';
-import { SAME_SERIAL_MESSAGE, SERIAL_LIST_MAX_LIMIT, SERIAL_PICKS_MAX } from './validate';
+import {
+  ROW_CLIENT_ID,
+  readQcFormShape,
+  readStickerPicks,
+  readUnitPhotoIds,
+  SAME_SERIAL_MESSAGE,
+  SERIAL_LIST_MAX_LIMIT,
+  SERIAL_PICKS_MAX,
+} from './validate';
 
 const REPORT_BATCH_ACTIONS = ['send', 'receive', 'recheck_pass', 'recheck_fail'] as const;
 const LIST_STATUS: readonly string[] = SERIAL_STATUSES;
@@ -120,6 +130,8 @@ function readReportUnits(
   }
   const seenSerials = new Set<string>();
   const seenSerialIds = new Set<string>();
+  const seenClientIds = new Set<string>();
+  const seenProofIds = new Set<string>();
   const units: SerialReportUnitInput[] = [];
 
   for (let i = 0; i < rawValue.length; i++) {
@@ -192,11 +204,95 @@ function readReportUnits(
         return [];
       }
       seenSerialIds.add(serialId);
+      let testDate: string | undefined;
+      if (obj.testDate !== undefined && obj.testDate !== null && obj.testDate !== '') {
+        if (typeof obj.testDate !== 'string' || !isIsoDate(obj.testDate)) {
+          reader.fail('units', `Tanggal uji baris #${i + 1} tidak valid`);
+          return [];
+        }
+        testDate = obj.testDate;
+      }
+      let locationId: string | undefined;
+      if (obj.locationId !== undefined && obj.locationId !== null && obj.locationId !== '') {
+        if (!isText(obj.locationId, 100)) {
+          reader.fail('units', `Lokasi baris #${i + 1} tidak valid`);
+          return [];
+        }
+        locationId = obj.locationId.trim();
+      }
+      let stickerIds: string[] | undefined;
+      if (obj.stickerIds !== undefined && obj.stickerIds !== null) {
+        if (
+          !Array.isArray(obj.stickerIds) ||
+          obj.stickerIds.length > SERIAL_PICKS_MAX ||
+          !obj.stickerIds.every((s) => isText(s, 100))
+        ) {
+          reader.fail('units', `Daftar stiker baris #${i + 1} tidak valid`);
+          return [];
+        }
+        const trimmed = (obj.stickerIds as string[]).map((s) => s.trim());
+        if (new Set(trimmed).size !== trimmed.length) {
+          reader.fail('units', `Daftar stiker baris #${i + 1} tidak valid`);
+          return [];
+        }
+        if (trimmed.length > 0) stickerIds = trimmed;
+      }
+      let note: string | undefined;
+      if (obj.note !== undefined && obj.note !== null) {
+        if (
+          typeof obj.note !== 'string' ||
+          [...obj.note].length > SERIAL_LIMITS.noteMax ||
+          hasControlChars(obj.note)
+        ) {
+          reader.fail('units', `Catatan baris #${i + 1} tidak valid`);
+          return [];
+        }
+        if (extractFileRefs(obj.note).length > 0) {
+          reader.fail('units', `Catatan baris #${i + 1} tidak boleh memuat gambar.`);
+          return [];
+        }
+        if (obj.note !== '') note = obj.note;
+      }
+      let proofPhotoIds: string[] | undefined;
+      if (obj.proofPhotoIds !== undefined && obj.proofPhotoIds !== null) {
+        const parsedProofs = readUnitPhotoIds(obj.proofPhotoIds, SERIAL_PROOF_LIMITS.perEntryMax);
+        if (parsedProofs === null) {
+          reader.fail('units', `Daftar foto bukti baris #${i + 1} tidak valid`);
+          return [];
+        }
+        for (const proofId of parsedProofs) {
+          if (seenProofIds.has(proofId)) {
+            reader.fail('units', `Foto bukti ganda pada baris #${i + 1}`);
+            return [];
+          }
+          seenProofIds.add(proofId);
+        }
+        if (parsedProofs.length > 0) proofPhotoIds = parsedProofs;
+      }
+      let qcForm: Extract<SerialReportUnitInput, { kind: 'existing' }>['qcForm'];
+      if (obj.qcForm !== undefined && obj.qcForm !== null) {
+        const parsedQc = readQcFormShape(obj.qcForm);
+        if (!parsedQc) {
+          reader.fail('units', `Form QC baris #${i + 1} tidak valid`);
+          return [];
+        }
+        if (parsedQc.verdict !== 'fail') {
+          reader.fail('units', `Hasil Form QC baris #${i + 1} harus Tidak lolos`);
+          return [];
+        }
+        qcForm = parsedQc;
+      }
       units.push({
         kind: 'existing',
         serialId,
         serial,
         ...(serial2 === undefined ? {} : { serial2 }),
+        ...(testDate === undefined ? {} : { testDate }),
+        ...(locationId === undefined ? {} : { locationId }),
+        ...(stickerIds === undefined ? {} : { stickerIds }),
+        ...(note === undefined ? {} : { note }),
+        ...(proofPhotoIds === undefined ? {} : { proofPhotoIds }),
+        ...(qcForm === undefined ? {} : { qcForm }),
         unitNote,
         unitPhotoIds,
       });
@@ -205,12 +301,102 @@ function readReportUnits(
         reader.fail('units', `Item dan lokasi wajib diisi untuk unit baru #${i + 1}`);
         return [];
       }
+      let clientId: string | undefined;
+      if (obj.clientId !== undefined && obj.clientId !== null && obj.clientId !== '') {
+        if (typeof obj.clientId !== 'string' || !ROW_CLIENT_ID.test(obj.clientId)) {
+          reader.fail('units', `clientId baris #${i + 1} tidak valid`);
+          return [];
+        }
+        if (seenClientIds.has(obj.clientId)) {
+          reader.fail('units', `clientId ganda pada baris #${i + 1}`);
+          return [];
+        }
+        seenClientIds.add(obj.clientId);
+        clientId = obj.clientId;
+      }
+      let testDate: string | undefined;
+      if (obj.testDate !== undefined && obj.testDate !== null && obj.testDate !== '') {
+        if (typeof obj.testDate !== 'string' || !isIsoDate(obj.testDate)) {
+          reader.fail('units', `Tanggal uji baris #${i + 1} tidak valid`);
+          return [];
+        }
+        testDate = obj.testDate;
+      }
+      let sample: boolean | undefined;
+      if (obj.sample !== undefined && obj.sample !== null) {
+        if (typeof obj.sample !== 'boolean') {
+          reader.fail('units', `Sample baris #${i + 1} harus true atau false`);
+          return [];
+        }
+        sample = obj.sample;
+      }
+      let serialNote: string | undefined;
+      if (obj.serialNote !== undefined && obj.serialNote !== null) {
+        if (
+          typeof obj.serialNote !== 'string' ||
+          [...obj.serialNote].length > SERIAL_LIMITS.noteMax ||
+          hasControlChars(obj.serialNote)
+        ) {
+          reader.fail('units', `Catatan serial baris #${i + 1} tidak valid`);
+          return [];
+        }
+        if (extractFileRefs(obj.serialNote).length > 0) {
+          reader.fail('units', `Catatan serial baris #${i + 1} tidak boleh memuat gambar.`);
+          return [];
+        }
+        if (obj.serialNote !== '') serialNote = obj.serialNote;
+      }
+      let stickers: Extract<SerialReportUnitInput, { kind: 'new' }>['stickers'];
+      if (obj.stickers !== undefined && obj.stickers !== null) {
+        const parsedStickers = readStickerPicks(obj.stickers);
+        if (parsedStickers === null) {
+          reader.fail('units', `Daftar stiker baris #${i + 1} tidak valid`);
+          return [];
+        }
+        stickers = parsedStickers;
+      }
+      let proofPhotoIds: string[] | undefined;
+      if (obj.proofPhotoIds !== undefined && obj.proofPhotoIds !== null) {
+        const parsedProofs = readUnitPhotoIds(obj.proofPhotoIds, SERIAL_PROOF_LIMITS.perEntryMax);
+        if (parsedProofs === null) {
+          reader.fail('units', `Daftar foto bukti baris #${i + 1} tidak valid`);
+          return [];
+        }
+        for (const proofId of parsedProofs) {
+          if (seenProofIds.has(proofId)) {
+            reader.fail('units', `Foto bukti ganda pada baris #${i + 1}`);
+            return [];
+          }
+          seenProofIds.add(proofId);
+        }
+        if (parsedProofs.length > 0) proofPhotoIds = parsedProofs;
+      }
+      let qcForm: Extract<SerialReportUnitInput, { kind: 'new' }>['qcForm'];
+      if (obj.qcForm !== undefined && obj.qcForm !== null) {
+        const parsedQc = readQcFormShape(obj.qcForm);
+        if (!parsedQc) {
+          reader.fail('units', `Form QC baris #${i + 1} tidak valid`);
+          return [];
+        }
+        if (parsedQc.verdict !== 'fail') {
+          reader.fail('units', `Hasil Form QC baris #${i + 1} harus Tidak lolos`);
+          return [];
+        }
+        qcForm = parsedQc;
+      }
       units.push({
         kind: 'new',
+        ...(clientId === undefined ? {} : { clientId }),
         serial,
         ...(serial2 === undefined ? {} : { serial2 }),
         itemId: obj.itemId.trim(),
         locationId: obj.locationId.trim(),
+        ...(testDate === undefined ? {} : { testDate }),
+        ...(sample === undefined ? {} : { sample }),
+        ...(serialNote === undefined ? {} : { serialNote }),
+        ...(stickers === undefined ? {} : { stickers }),
+        ...(proofPhotoIds === undefined ? {} : { proofPhotoIds }),
+        ...(qcForm === undefined ? {} : { qcForm }),
         unitNote,
         unitPhotoIds,
       });
@@ -428,6 +614,7 @@ export function validateSerialReportActBatch(raw: unknown): SerialReportActBatch
     reader.fail('rows', `Maksimal ${SERIAL_REPORT_LIMITS.unitsMax} unit`);
   } else {
     const seen = new Set<string>();
+    const seenProofIds = new Set<string>();
     const allowStickers = action === 'recheck_pass' || action === 'recheck_fail';
     for (const entry of rowsRaw) {
       if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) {
@@ -458,7 +645,48 @@ export function validateSerialReportActBatch(raw: unknown): SerialReportActBatch
         }
         if (obj.stickerIds.length > 0) stickerIds = obj.stickerIds as string[];
       }
-      rows.push({ serialId, ...(stickerIds === undefined ? {} : { stickerIds }) });
+      let qcForm: SerialRowQcForm | undefined;
+      if (obj.qcForm !== undefined && obj.qcForm !== null) {
+        if (!allowStickers) {
+          reader.fail('rows', 'Form QC hanya untuk cek ulang');
+          break;
+        }
+        const parsedQc = readQcFormShape(obj.qcForm);
+        if (!parsedQc) {
+          reader.fail('rows', 'Form QC tidak valid');
+          break;
+        }
+        qcForm = parsedQc;
+      }
+      let proofPhotoIds: string[] | undefined;
+      if (obj.proofPhotoIds !== undefined && obj.proofPhotoIds !== null) {
+        if (!allowStickers) {
+          reader.fail('rows', 'Foto bukti hanya untuk cek ulang');
+          break;
+        }
+        const parsedProofs = readUnitPhotoIds(obj.proofPhotoIds, SERIAL_PROOF_LIMITS.perEntryMax);
+        if (parsedProofs === null) {
+          reader.fail('rows', 'Daftar foto bukti tidak valid');
+          break;
+        }
+        let dupProof = false;
+        for (const proofId of parsedProofs) {
+          if (seenProofIds.has(proofId)) {
+            reader.fail('rows', 'Foto bukti ganda pada daftar unit');
+            dupProof = true;
+            break;
+          }
+          seenProofIds.add(proofId);
+        }
+        if (dupProof) break;
+        if (parsedProofs.length > 0) proofPhotoIds = parsedProofs;
+      }
+      rows.push({
+        serialId,
+        ...(stickerIds === undefined ? {} : { stickerIds }),
+        ...(qcForm === undefined ? {} : { qcForm }),
+        ...(proofPhotoIds === undefined ? {} : { proofPhotoIds }),
+      });
     }
   }
 

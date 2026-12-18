@@ -89,6 +89,7 @@ beforeEach(() => {
       arrival: 'none',
       countrylock: 'none',
       dashboard: 'none',
+      qcform: 'none',
     },
     businessUnits: [
       { id: 'b1', code: 'BU1', name: 'Satu', status: 'active', permissions: perms },

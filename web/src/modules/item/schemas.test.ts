@@ -281,6 +281,7 @@ test('toItemFormDefaults: kosong tanpa item; dari item menggabungkan nama lain p
     model: '',
     isCountryLock: false,
     firmware: '',
+    qcFormId: '',
     parallelInject: false,
     proofRequired: false,
     proofMin: 1,
@@ -352,6 +353,7 @@ test('toSaveItemInput menyertakan expectedUpdatedAt hanya untuk ubah', () => {
     model: 'ES',
     isCountryLock: false,
     firmware: '',
+    qcFormId: '',
     parallelInject: false,
     proofRequired: false,
     proofMin: 1,
@@ -430,4 +432,21 @@ test('boleh inject paralel: dikirim hanya untuk item Country lock; default dari 
     parallelInject: true,
   });
   expect(messages({ parallelInject: 'ya' }).length).toBeGreaterThan(0);
+});
+
+test('Form QC: qcFormId hanya dikirim bila user boleh mengaturnya; kosong dikirim sebagai null (dilepas)', () => {
+  const linked = itemFormSchema.parse({ ...valid, qcFormId: 'qf1' });
+  expect(toSaveItemInput(linked, 'i1', undefined, { qcForm: true })).toMatchObject({
+    qcFormId: 'qf1',
+  });
+  expect(toSaveItemInput(linked, 'i1', undefined, { qcForm: true })).toMatchObject({ id: 'i1' });
+  // Tanpa izin: tidak dikirim sama sekali (tautan yang ada tak terlepas).
+  expect('qcFormId' in toSaveItemInput(linked)).toBe(false);
+  expect('qcFormId' in toSaveItemInput(linked, 'i1', undefined, { qcForm: false })).toBe(false);
+  const empty = itemFormSchema.parse({ ...valid, qcFormId: '' });
+  expect(toSaveItemInput(empty, 'i1', undefined, { qcForm: true }).qcFormId).toBeNull();
+  expect(toItemFormDefaults()).toMatchObject({ qcFormId: '' });
+  expect(toItemFormDefaults({ ...baseItem, qcFormId: 'qf1', qcFormName: 'F' })).toMatchObject({
+    qcFormId: 'qf1',
+  });
 });

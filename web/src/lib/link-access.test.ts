@@ -13,6 +13,7 @@ import {
   locationLinkAccess,
   manualBookLinkAccess,
   postelLinkAccess,
+  qcFormLinkAccess,
   qrPresetLinkAccess,
   roleLinkAccess,
   serialItemCreateAccess,
@@ -223,6 +224,28 @@ test('customerHandoversLinkAccess: hanya pemegang handover: view', () => {
   expect(customerHandoversLinkAccess(null).canViewHandovers).toBe(false);
 });
 
+test('K1: qcFormLinkAccess memisahkan view (tampil/buka) dan edit (ubah tautan)', () => {
+  expect(qcFormLinkAccess(null)).toEqual({
+    canViewQcForm: false,
+    canEditQcForm: false,
+    openQcFormHref: undefined,
+  });
+  const none = qcFormLinkAccess(makeMe({ permissions: { qcform: 'none' } }));
+  expect(none).toEqual({
+    canViewQcForm: false,
+    canEditQcForm: false,
+    openQcFormHref: undefined,
+  });
+  const view = qcFormLinkAccess(makeMe({ permissions: { qcform: 'view' } }));
+  expect(view.canViewQcForm).toBe(true);
+  expect(view.canEditQcForm).toBe(false);
+  expect(view.openQcFormHref?.('qf 1')).toBe('/qcform/qf%201');
+  const edit = qcFormLinkAccess(makeMe({ permissions: { qcform: 'edit' } }));
+  expect(edit.canViewQcForm).toBe(true);
+  expect(edit.canEditQcForm).toBe(true);
+  expect(edit.openQcFormHref?.('qf1')).toBe('/qcform/qf1');
+});
+
 test('arrivalLinkAccess: tautan ke detail Barang Masuk hanya bagi pemegang arrival view', () => {
   expect(
     arrivalLinkAccess(makeMe({ permissions: { arrival: 'none' } })).openArrivalHref,
@@ -239,7 +262,13 @@ test('arrivalLinkAccess: tautan ke detail Barang Masuk hanya bagi pemegang arriv
 test('di aplikasi desktop semua tautan Buka tidak tersedia (jendela baru ditolak cangkang); Tambah tak terpengaruh; peramban tetap', () => {
   const me = makeMe({
     itemLevel: 'manage',
-    permissions: { access: 'manage', sticker: 'manage', qrcode: 'manage', arrival: 'view' },
+    permissions: {
+      access: 'manage',
+      sticker: 'manage',
+      qrcode: 'manage',
+      qcform: 'manage',
+      arrival: 'view',
+    },
   });
   const links = () => ({
     ...itemFormLinkAccess(me),
@@ -251,6 +280,7 @@ test('di aplikasi desktop semua tautan Buka tidak tersedia (jendela baru ditolak
     ...locationLinkAccess(me),
     ...roleLinkAccess(me),
     ...customerLinkAccess(me),
+    ...qcFormLinkAccess(me),
   });
   // Peramban: tautan ada.
   expect(links().openItemHref?.('i1')).toBe('/item/i1');

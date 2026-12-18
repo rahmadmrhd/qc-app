@@ -13,6 +13,7 @@ export const MODULES = [
   'arrival',
   'countrylock',
   'dashboard',
+  'qcform',
 ] as const;
 export type ModuleKey = (typeof MODULES)[number];
 
@@ -31,6 +32,7 @@ export const MODULE_LABELS: Record<ModuleKey, string> = {
   arrival: 'Barang Masuk',
   countrylock: 'Country Lock',
   dashboard: 'Dashboard',
+  qcform: 'Form QC',
 };
 
 export const LEVELS = ['none', 'view', 'edit', 'manage'] as const;
@@ -62,6 +64,7 @@ export const MODULE_LEVELS: Record<ModuleKey, readonly Level[]> = {
   arrival: ['none', 'view', 'edit'],
   countrylock: ['none', 'view', 'edit', 'manage'],
   dashboard: ['none', 'view', 'edit', 'manage'],
+  qcform: ['none', 'view', 'edit', 'manage'],
 };
 
 /** Arti umum tiap level (PRD §4.2); `MODULE_LEVEL_HINTS` menimpanya bila modul punya makna khusus. */
@@ -140,6 +143,11 @@ export const MODULE_LEVEL_HINTS: Partial<Record<ModuleKey, Partial<Record<Level,
     edit: 'Melihat dashboard, membagikan dashboard secara publik dan mengelola tautan serta laporan terjadwal MILIK SENDIRI (penuh: lihat, ubah, jeda, kirim uji, hapus, cabut).',
     manage:
       'Semua akses Kelola milik sendiri, ditambah mengelola milik SEMUA pengguna, termasuk melihat penerima, pratinjau, dan tautan terbitan laporan orang lain.',
+  },
+  qcform: {
+    view: 'Melihat daftar dan definisi form QC.',
+    edit: 'Melihat serta membuat dan mengubah form QC, termasuk menautkannya ke Tipe.',
+    manage: 'Semua akses Ubah, ditambah menghapus dan memulihkan form QC.',
   },
 };
 

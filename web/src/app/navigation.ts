@@ -8,6 +8,7 @@ import {
   BookOpen,
   Building2,
   CalendarClock,
+  ClipboardCheck,
   ClipboardList,
   Contact,
   Cpu,
@@ -184,6 +185,12 @@ export const NAV_GROUPS: NavGroup[] = [
               { module: 'serial', level: 'view' },
               { module: 'serialservice', level: 'view' },
             ],
+          },
+          {
+            label: 'Form QC',
+            to: '/qcform',
+            icon: ClipboardCheck,
+            permission: { module: 'qcform', level: 'view' },
           },
           {
             label: 'Riwayat Gudang',

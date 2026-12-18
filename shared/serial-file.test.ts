@@ -247,3 +247,138 @@ describe('parseQcsn serial2 (serial pair)', () => {
     expect(result.problems.map((p) => p.row)).toEqual([1, 2, 3]);
   });
 });
+
+function qcForm(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    formId: 'form-1',
+    versionId: 'ver-2',
+    versionNumber: 2,
+    answers: { k1: 'baik', k2: ['x', 'y'], k3: '12.5' },
+    verdict: 'pass',
+    failNote: '',
+    ...overrides,
+  };
+}
+
+describe('parseQcsn qcForm (form QC custom)', () => {
+  test('berkas lama tanpa qcForm tetap sah dan kanonisnya tidak berubah', () => {
+    const result = parseQcsn(file([row()]));
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.problems).toEqual([]);
+    expect(result.rows[0]?.qcForm).toBeUndefined();
+    expect(qcsnCanonical(result.rows)).not.toContain('qcForm');
+  });
+
+  test('qcForm sah dibaca apa adanya', () => {
+    const result = parseQcsn(
+      file([row({ qcForm: qcForm({ verdict: 'fail', failNote: 'retak\ndalam' }) })]),
+    );
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.problems).toEqual([]);
+    expect(result.rows[0]?.qcForm).toEqual({
+      formId: 'form-1',
+      versionId: 'ver-2',
+      versionNumber: 2,
+      answers: { k1: 'baik', k2: ['x', 'y'], k3: '12.5' },
+      verdict: 'fail',
+      failNote: 'retak\ndalam',
+    });
+  });
+
+  test('checksum kanonis mencakup qcForm dengan urutan kunci tetap', () => {
+    const a = parseQcsn(file([row({ qcForm: qcForm() })]));
+    const reordered = {
+      verdict: 'pass',
+      failNote: '',
+      answers: { k1: 'baik', k2: ['x', 'y'], k3: '12.5' },
+      versionNumber: 2,
+      versionId: 'ver-2',
+      formId: 'form-1',
+    };
+    const b = parseQcsn(file([row({ qcForm: reordered })]));
+    if (!a.ok || !b.ok) throw new Error('berkas harus sah');
+    expect(qcsnCanonical(a.rows)).toBe(qcsnCanonical(b.rows));
+    expect(qcsnCanonical(a.rows)).toContain(
+      '"qcForm":{"formId":"form-1","versionId":"ver-2","versionNumber":2,"answers":{"k1":"baik","k2":["x","y"],"k3":"12.5"},"verdict":"pass","failNote":""}',
+    );
+    // Mengubah satu jawaban mengubah kanonis (dan karenanya checksum).
+    const c = parseQcsn(file([row({ qcForm: qcForm({ answers: { k1: 'lain' } }) })]));
+    if (!c.ok) throw new Error('berkas harus sah');
+    expect(qcsnCanonical(c.rows)).not.toBe(qcsnCanonical(a.rows));
+  });
+
+  test('bentuk rusak per baris = baris bermasalah, baris lain tetap', () => {
+    const bad = [
+      qcForm({ verdict: 'maybe' }),
+      qcForm({ answers: { k1: 5 } }),
+      qcForm({ answers: { k1: ['x', 7] } }),
+      qcForm({ answers: [] }),
+      qcForm({ answers: 'x' }),
+      qcForm({ formId: '' }),
+      qcForm({ versionId: 5 }),
+      qcForm({ versionNumber: 0 }),
+      qcForm({ versionNumber: 1.5 }),
+      qcForm({ failNote: 7 }),
+      qcForm({ answers: { k1: 'a‮b' } }),
+      'bukan objek',
+    ];
+    const rows = bad.map((value, i) =>
+      row({ clientId: `bad-row-0000${String(i).padStart(2, '0')}`, qcForm: value }),
+    );
+    rows.push(row({ clientId: 'good-row-000001', qcForm: qcForm() }));
+    const result = parseQcsn(file(rows));
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.rows).toHaveLength(1);
+    expect(result.problems.map((p) => p.row)).toEqual(bad.map((_, i) => i + 1));
+  });
+
+  test('batas ukuran: terlalu banyak jawaban, nilai terlalu panjang, terlalu banyak pilihan, catatan panjang', () => {
+    const many = Object.fromEntries(Array.from({ length: 61 }, (_, i) => [`k${i}`, 'x']));
+    const longValue = { k1: 'x'.repeat(2001) };
+    const manyOptions = { k1: Array.from({ length: 31 }, (_, i) => `o${i}`) };
+    const rows = [
+      row({ clientId: 'lim-row-0000001', qcForm: qcForm({ answers: many }) }),
+      row({ clientId: 'lim-row-0000002', qcForm: qcForm({ answers: longValue }) }),
+      row({ clientId: 'lim-row-0000003', qcForm: qcForm({ answers: manyOptions }) }),
+      row({ clientId: 'lim-row-0000004', qcForm: qcForm({ failNote: 'x'.repeat(1001) }) }),
+      row({ clientId: 'lim-row-0000005', qcForm: qcForm({ answers: { ['k'.repeat(101)]: 'x' } }) }),
+      row({
+        clientId: 'lim-row-0000006',
+        qcForm: qcForm({
+          answers: Object.fromEntries(Array.from({ length: 60 }, (_, i) => [`k${i}`, 'x'])),
+        }),
+      }),
+    ];
+    const result = parseQcsn(file(rows));
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.problems.map((p) => p.row)).toEqual([1, 2, 3, 4, 5]);
+    expect(result.rows).toHaveLength(1);
+  });
+
+  test('kunci __proto__ pada jawaban ditolak (tanpa polusi prototipe)', () => {
+    const text = file([row({ qcForm: qcForm({ answers: {} }) })]).replace(
+      '"answers":{}',
+      '"answers":{"__proto__":["x"]}',
+    );
+    const result = parseQcsn(text);
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.rows).toHaveLength(0);
+    expect(result.problems).toHaveLength(1);
+    expect(({} as Record<string, unknown>).x).toBeUndefined();
+  });
+
+  test('jawaban kosong dan verdict fail dengan catatan diterima', () => {
+    const result = parseQcsn(
+      file([row({ qcForm: qcForm({ answers: {}, verdict: 'fail', failNote: 'rusak' }) })]),
+    );
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.problems).toEqual([]);
+    expect(result.rows[0]?.qcForm?.answers).toEqual({});
+  });
+});

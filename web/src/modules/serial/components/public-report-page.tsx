@@ -50,6 +50,7 @@ function toTimelineItem(event: SerialPublicEventDto): SerialReportTimelineItemDt
       ...(un.stage ? { stage: un.stage } : {}),
       ...(un.message ? { message: un.message } : {}),
       ...(un.photoIds.length > 0 ? { photoIds: un.photoIds } : {}),
+      ...(un.changes && un.changes.length > 0 ? { changes: un.changes } : {}),
     })),
     photoIds: event.photoIds ?? [],
     proofPhotos: [],

@@ -43,6 +43,8 @@ export interface SerialPublicReportUnitNoteDto {
   stage?: string;
   message: string;
   photoIds: string[];
+  /** Perubahan khusus unit ini pada kartu batch multi-unit (hanya `{ field, from, to }`). */
+  changes?: SerialChangeDto[];
 }
 
 export interface SerialPublicEventDto {

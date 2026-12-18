@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import { SHARED_MODULES } from './assignments';
 import { BU_MODULES } from './business-units';
 import {
   emptyPermissions,
@@ -42,6 +43,7 @@ describe('mergePermissions', () => {
       arrival: 'none',
       countrylock: 'none',
       dashboard: 'none',
+      qcform: 'none',
     });
   });
 
@@ -72,6 +74,7 @@ describe('mergePermissions', () => {
       arrival: 'none',
       countrylock: 'none',
       dashboard: 'none',
+      qcform: 'none',
     });
   });
 });
@@ -93,6 +96,7 @@ describe('fullPermissions', () => {
       arrival: 'manage',
       countrylock: 'manage',
       dashboard: 'manage',
+      qcform: 'manage',
     });
   });
 });
@@ -200,6 +204,14 @@ test('countrylock mengenal level none/view/edit/manage dan peran lama (view) tet
   expect(sanitizePermissions({ countrylock: 'manage' })).toEqual({ countrylock: 'manage' });
   expect(levelHint('countrylock', 'edit')).toContain('draf');
   expect(levelHint('countrylock', 'manage')).toContain('menerbitkan');
+});
+
+test('qcform mengenal level none/view/edit/manage dan terdaftar sebagai modul bersama', () => {
+  expect(levelsFor('qcform')).toEqual(['none', 'view', 'edit', 'manage']);
+  expect(isLevelAllowed('qcform', 'manage')).toBe(true);
+  expect(sanitizePermissions({ qcform: 'edit' })).toEqual({ qcform: 'edit' });
+  expect(levelHint('qcform', 'manage')).toContain('menghapus');
+  expect((SHARED_MODULES as readonly string[]).includes('qcform')).toBe(true);
 });
 
 test('modul arrival: ber-BU, label Barang Masuk, level none/view/edit, dan petunjuk khusus', () => {

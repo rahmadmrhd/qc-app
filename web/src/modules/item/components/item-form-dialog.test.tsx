@@ -104,6 +104,7 @@ async function mount(
   onCreated = vi.fn(),
   onOpenChange = vi.fn(),
   allowedBuIds?: readonly string[],
+  qcformLevel: 'none' | 'view' | 'edit' | 'manage' = 'none',
   initialValues?: ItemFormInitialValues,
 ) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -112,6 +113,7 @@ async function mount(
     meQueryKey,
     makeMe({
       itemLevel: 'edit',
+      permissions: { qcform: qcformLevel },
       businessUnits: [
         {
           id: 'bu-a',
@@ -218,8 +220,24 @@ test('dialog tertutup tidak memuat apa pun', async () => {
   expect(apiMock).not.toHaveBeenCalled();
 });
 
+test('K1: pemegang qcform: view melihat field Form QC nonaktif dan tidak mengirim qcFormId saat Simpan', async () => {
+  const { onCreated } = await mount(vi.fn(), vi.fn(), undefined, 'view');
+  expect(screen.getByRole('combobox', { name: 'Form QC' })).toBeDisabled();
+  expect(calls.some((call) => call.id === 'qcForms.list')).toBe(false);
+  await userEvent.click(screen.getByRole('combobox', { name: 'Merk' }));
+  await userEvent.click(await screen.findByRole('option', { name: 'Ubiquiti' }));
+  await userEvent.click(screen.getByRole('combobox', { name: 'BU' }));
+  await userEvent.click(await screen.findByRole('option', { name: 'RTL - Retail' }));
+  await userEvent.keyboard('{Escape}');
+  await userEvent.type(screen.getByLabelText('Tipe'), 'AF 5XHD');
+  await userEvent.click(screen.getByRole('button', { name: 'Simpan' }));
+  await waitFor(() => expect(onCreated).toHaveBeenCalledWith(saved));
+  const saveCall = calls.find((call) => call.id === 'items.save')?.input as Record<string, unknown>;
+  expect('qcFormId' in saveCall).toBe(false);
+});
+
 test('initialValues mengisi Merk, BU, dan Tipe, mengunci pilihan Merk/BU, dan tipe tetap bisa diubah', async () => {
-  const { onCreated } = await mount(vi.fn(), vi.fn(), undefined, {
+  const { onCreated } = await mount(vi.fn(), vi.fn(), undefined, 'none', {
     brandId: 'b1',
     model: 'U-PoE+',
     businessUnitIds: ['bu-a'],

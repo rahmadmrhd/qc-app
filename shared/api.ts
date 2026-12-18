@@ -521,6 +521,7 @@ export const API_ROUTES: { [M in ApiId]: ApiRouteDef } = {
       deleted: 'boolean',
       whRecorded: 'string',
       needsProof: 'boolean',
+      needsQcForm: 'boolean',
       cursor: 'string',
       limit: 'number',
     },
@@ -552,6 +553,32 @@ export const API_ROUTES: { [M in ApiId]: ApiRouteDef } = {
     etag: 'updatedAt',
     status: 200,
   },
+  // Form QC kustom: `/qc-forms/item-options` SEBELUM `/qc-forms/{id}` agar jalur statis tidak tertangkap parameter id.
+  'qcForms.itemOptions': {
+    verb: 'GET',
+    path: '/qc-forms/item-options',
+    query: { query: 'string', ids: 'list', cursor: 'string', limit: 'number' },
+  },
+  'qcForms.list': {
+    verb: 'GET',
+    path: '/qc-forms',
+    query: { status: 'string', query: 'string', cursor: 'string', limit: 'number' },
+  },
+  'qcForms.get': { verb: 'GET', path: '/qc-forms/{id}', etag: 'updatedAt' },
+  'qcForms.save': {
+    verb: 'PUT',
+    path: '/qc-forms/{id}',
+    create: { verb: 'POST', path: '/qc-forms', status: 201 },
+    ifMatch: 'expectedUpdatedAt',
+    etag: 'updatedAt',
+  },
+  'qcForms.setStatus': {
+    verb: 'POST',
+    path: '/qc-forms/{id}/status',
+    etag: 'updatedAt',
+  },
+  'qcForms.remove': { verb: 'DELETE', path: '/qc-forms/{id}' },
+  'qcForms.restore': { verb: 'POST', path: '/qc-forms/{id}/restore', etag: 'updatedAt' },
   'postels.get': { verb: 'GET', path: '/postels/{id}', etag: 'updatedAt' },
   'postels.save': {
     verb: 'PUT',
@@ -853,6 +880,27 @@ export const API_ROUTES: { [M in ApiId]: ApiRouteDef } = {
   'serialProofs.remove': { verb: 'DELETE', path: '/serial-proofs/{id}' },
   'serialProofs.retry': { verb: 'POST', path: '/serial-proofs/{id}/retry', status: 200 },
   'serialProofs.replace': { verb: 'POST', path: '/serial-proofs/{photoId}/replace', status: 200 },
+  // Hasil Form QC (PDF, tautan publik): tanpa rute statis yang bertabrakan dengan `/serial-qc-results/{id}`. `pdf` TANPA `etag`
+  // dan `cache: 'revalidate'` (`private, no-cache`): berkas diganti saat "Buat ulang PDF", jadi tak boleh `immutable`.
+  'serialQcResults.get': { verb: 'GET', path: '/serial-qc-results/{id}' },
+  'serialQcResults.pdf': {
+    verb: 'GET',
+    path: '/serial-qc-results/{id}/pdf',
+    binary: 'response',
+    download: {
+      bytesField: 'bytes',
+      mimeField: 'mime',
+      filenameField: 'filename',
+      echo: ['id'],
+      cache: 'revalidate',
+    },
+  },
+  'serialQcResults.regenerate': {
+    verb: 'POST',
+    path: '/serial-qc-results/{id}/regenerate',
+    status: 200,
+  },
+  'serialQcResults.revoke': { verb: 'POST', path: '/serial-qc-results/{id}/revoke', status: 200 },
   'postelSettings.get': { verb: 'GET', path: '/postel-settings', etag: 'updatedAt' },
   'postelSettings.save': {
     verb: 'PUT',

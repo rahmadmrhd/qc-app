@@ -20,12 +20,19 @@ vi.mock('@/modules/files/queries', () => ({
 const firmwareByBrand = vi.hoisted(
   () => ({ current: {} }) as { current: Record<string, { code: string; label: string }[]> },
 );
+// Form QC aktif yang ditawarkan `qcForms.list` (hanya untuk pemegang `qcform: view`).
+const QC_FORMS = vi.hoisted(() => [
+  { id: 'qf1', name: 'Form Router' },
+  { id: 'qf2', name: 'Form Switch' },
+]);
 vi.mock('../queries', async () => ({
   ...(await vi.importActual<object>('../queries')),
   useFirmwareOptions: (brandId: string) => firmwareByBrand.current[brandId] ?? [],
+  // Form QC aktif: tanpa izin (`enabled` salah) tak ada pilihan, seperti query yang dimatikan.
+  useQcFormOptions: (_term: string, enabled: boolean) => (enabled ? QC_FORMS : []),
 }));
 
-import { linkOptionNames, pickSelect } from '@/test/link-field';
+import { linkOptionNames, pickLink, pickSelect } from '@/test/link-field';
 import { toItemFormDefaults } from '../schemas';
 import { ItemForm, type ItemFormProps } from './item-form';
 
@@ -184,6 +191,7 @@ test('mengirim brandId, businessUnitIds, dan nilai lengkap lainnya', async () =>
       model: 'ES 24 250W',
       isCountryLock: true,
       firmware: '',
+      qcFormId: '',
       parallelInject: false,
       proofRequired: false,
       proofMin: 1,
@@ -672,6 +680,76 @@ test('firmware: kolom hanya muncul saat Country lock dicentang; pilihan menurut 
     expect(onSubmit).toHaveBeenCalledWith(
       expect.objectContaining({ brandId: 'b1', isCountryLock: true, firmware: 'af5xhd' }),
     ),
+  );
+});
+
+test('K1: Form QC hanya dapat diubah bagi pemegang qcform: edit; opsional; dipilih lalu ikut terkirim; Buka hanya bila berhak', async () => {
+  const { onSubmit } = renderForm({
+    canViewQcForm: true,
+    canEditQcForm: true,
+    openQcFormHref: (id) => `/qcform/${id}`,
+  });
+  expect(screen.getByRole('combobox', { name: 'Form QC' })).toHaveValue('');
+  await pickBrand('Ubiquiti');
+  await userEvent.type(screen.getByLabelText('Tipe'), 'AF-5XHD');
+  const names = await linkOptionNames(screen, 'Form QC');
+  expect(names).toEqual(['Form Router', 'Form Switch']);
+  await userEvent.keyboard('{Escape}');
+  await pickLink(screen, 'Form QC', 'Form Switch');
+  expect(screen.getByRole('link', { name: /Buka/ })).toHaveAttribute('href', '/qcform/qf2');
+  await userEvent.click(screen.getByRole('button', { name: 'Simpan' }));
+  await waitFor(() =>
+    expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ qcFormId: 'qf2' })),
+  );
+});
+
+test('K1: pemegang qcform: view saja melihat field Form QC nonaktif dengan nilai saat ini dan tetap mengirim nilai tersimpan apa adanya', async () => {
+  const { onSubmit } = renderForm({
+    canViewQcForm: true,
+    canEditQcForm: false,
+    openQcFormHref: (id) => `/qcform/${id}`,
+    currentQcForm: { id: 'qf1', name: 'Form Router', deleted: false },
+    defaultValues: {
+      ...toItemFormDefaults(),
+      brandId: 'b3',
+      businessUnitIds: ['bu-b'],
+      model: 'ES',
+      qcFormId: 'qf1',
+    },
+  });
+  const combo = screen.getByRole('combobox', { name: 'Form QC' });
+  expect(combo).toBeDisabled();
+  expect(combo).toHaveValue('Form Router');
+  expect(screen.queryByRole('button', { name: 'Kosongkan Form QC' })).toBeNull();
+  expect(screen.getByRole('link', { name: /Buka/ })).toHaveAttribute('href', '/qcform/qf1');
+  await userEvent.click(screen.getByRole('button', { name: 'Simpan' }));
+  await waitFor(() =>
+    expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ qcFormId: 'qf1' })),
+  );
+});
+
+test('Form QC: tanpa izin qcform field tersembunyi', async () => {
+  renderForm();
+  expect(screen.queryByRole('combobox', { name: 'Form QC' })).not.toBeInTheDocument();
+});
+
+test('Form QC: form tertaut yang sudah terhapus tetap berlabel nama + Terhapus dan terkirim apa adanya', async () => {
+  const { onSubmit } = renderForm({
+    canViewQcForm: true,
+    canEditQcForm: true,
+    currentQcForm: { id: 'qf-lama', name: 'Form Lama', deleted: true },
+    defaultValues: {
+      ...toItemFormDefaults(),
+      brandId: 'b3',
+      businessUnitIds: ['bu-b'],
+      model: 'ES',
+      qcFormId: 'qf-lama',
+    },
+  });
+  expect(screen.getByRole('combobox', { name: 'Form QC' })).toHaveValue('Form Lama — Terhapus');
+  await userEvent.click(screen.getByRole('button', { name: 'Simpan' }));
+  await waitFor(() =>
+    expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ qcFormId: 'qf-lama' })),
   );
 });
 

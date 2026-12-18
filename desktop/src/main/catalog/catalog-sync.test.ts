@@ -255,4 +255,66 @@ describe('createCatalogSync', () => {
     expect(store.read()).toBeNull();
     expect(store.readFile('../x')).toBeNull();
   });
+
+  test('menyimpan dan membaca qcForms serta qcFormId tanpa merusak katalog lama di disk', async () => {
+    const store = createCatalogStore(dir);
+    // Katalog lama di disk (tanpa qcForms dan tanpa qcFormId) tetap terbaca sah.
+    const legacy = catalogOf([]);
+    writeFileSync(
+      join(dir, 'catalog.json'),
+      JSON.stringify({ catalog: legacy, etag: 'old', syncedAt: '2026-11-16T00:00:00.000Z' }),
+    );
+    expect(store.read()?.catalog.qcForms).toBeUndefined();
+
+    const withForms: DesktopCatalogDto = {
+      ...catalogOf([]),
+      items: [
+        {
+          id: 'i0',
+          brand: 'Acme',
+          model: 'AP-0',
+          aliases: [],
+          qcFormId: 'form-1',
+          businessUnits: [],
+          stickerIds: [],
+          stickerPhotos: [],
+        },
+      ],
+      qcForms: [
+        {
+          id: 'form-1',
+          name: 'Form Uji AP',
+          versionId: 'ver-1',
+          version: 1,
+          fields: [
+            {
+              key: 'k1',
+              type: 'text',
+              label: 'Hasil cek',
+              help: '',
+              required: true,
+              unit: '',
+              options: [],
+            },
+          ],
+        },
+      ],
+    };
+    const { sync } = setup(() => json(withForms, 'with-forms'));
+    const status = await sync.refresh();
+    expect(status.state).toBe('ok');
+    const saved = store.read();
+    expect(saved?.catalog.qcForms).toEqual(withForms.qcForms);
+    expect(saved?.catalog.items[0]?.qcFormId).toBe('form-1');
+
+    // Respons dengan qcFormId menggantung ditolak dan tidak menimpa katalog baik sebelumnya.
+    const broken = {
+      ...catalogOf([]),
+      items: [{ ...withForms.items[0], qcFormId: 'form-hilang' }],
+      qcForms: [],
+    };
+    const next = setup(() => json(broken as DesktopCatalogDto, 'broken'));
+    expect((await next.sync.refresh()).state).toBe('error');
+    expect(store.read()?.etag).toBe('with-forms');
+  });
 });

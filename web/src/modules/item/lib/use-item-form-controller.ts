@@ -8,7 +8,7 @@ import type {
 import { useState } from 'react';
 import { toast } from 'sonner';
 import { describeError } from '@/lib/api/describe-error';
-import { itemFormLinkAccess } from '@/lib/link-access';
+import { itemFormLinkAccess, qcFormLinkAccess } from '@/lib/link-access';
 import { pickFieldErrors } from '@/modules/access/lib/field-errors';
 import { useSaveBusinessUnit } from '@/modules/access/queries';
 import { can, liveBuIdsWithLevelOf, locationsWith } from '@/modules/auth/permissions';
@@ -84,6 +84,7 @@ export function useItemFormController({
   const saveStickerType = useSaveStickerType();
   // Tanpa tombol "Buka untuk ekspor": pindah halaman akan membuang isian form item.
   const links = itemFormLinkAccess(me);
+  const qcLinks = qcFormLinkAccess(me);
   const [submitError, setSubmitError] = useState<string | null>(null);
   // Gambar yang masih diunggah di form: pembungkus menahan Simpan selama true (`blocking`).
   const [blocking, setBlocking] = useState(false);
@@ -94,7 +95,9 @@ export function useItemFormController({
     setFieldErrors({});
     try {
       const saved = await saveItem.mutateAsync(
-        item ? toSaveItemInput(values, item.id, item.updatedAt) : toSaveItemInput(values),
+        item
+          ? toSaveItemInput(values, item.id, item.updatedAt, { qcForm: qcLinks.canEditQcForm })
+          : toSaveItemInput(values, undefined, undefined, { qcForm: qcLinks.canEditQcForm }),
       );
       toast.success('Item disimpan');
       await onSaved(saved);
@@ -140,6 +143,18 @@ export function useItemFormController({
         : undefined,
     openBrandHref: links.openBrandHref,
     openBusinessUnitHref: links.openBusinessUnitHref,
+    canViewQcForm: qcLinks.canViewQcForm,
+    canEditQcForm: qcLinks.canEditQcForm,
+    openQcFormHref: qcLinks.openQcFormHref,
+    ...(item?.qcFormId
+      ? {
+          currentQcForm: {
+            id: item.qcFormId,
+            name: item.qcFormName ?? item.qcFormId,
+            deleted: item.qcFormDeleted === true,
+          },
+        }
+      : {}),
     stickers: lists.stickers,
     stickerTypes: lists.stickerTypes,
     onCreateSticker: links.canCreateSticker ? (input) => saveSticker.mutateAsync(input) : undefined,

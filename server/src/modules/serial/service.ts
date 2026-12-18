@@ -12,6 +12,7 @@ import {
   itemModelAny,
 } from '@server/modules/arrival/gate';
 import { loadSerialArrival } from '@server/modules/arrival/serial-arrival';
+import { parseQcFieldsJson } from '@server/modules/qcform/model';
 // Impor efek-samping: mendaftarkan pendengar stok bus event (`core/events.ts`). Kode di berkas ini tidak memakai
 // apa pun dari modul stiker; pemotongan stok hanya datang lewat `statementsFor`.
 import '@server/modules/sticker/serial-listener';
@@ -34,6 +35,7 @@ import type {
   SerialEventDto,
   SerialItemOptionDto,
   SerialItemOptionsPageDto,
+  SerialItemQcFormDto,
   SerialListInput,
   SerialListOutput,
   SerialLocationOptionsDto,
@@ -79,6 +81,8 @@ import { newSerialStatements } from './new-serial';
 import { canManageProof } from './proof/access';
 import { loadStampItemInfo, planProofAttach } from './proof/attach';
 import { listFailedProofsBySerial, listProofsByEvents } from './proof/repo';
+import { qcResultStmts, resolveQcResult } from './qc-result';
+import { loadLatestQcResult } from './qc-result-read';
 import { loadReadableSerialRow, loadSerialRowForReply } from './readable';
 import {
   findRecheckReplay,
@@ -125,6 +129,15 @@ interface OptionRow {
   proof_required: number | string;
   proof_min: number | string;
   serial_count: number | string;
+  qc_form_id: string | null;
+}
+
+interface OptionFormRow {
+  id: string;
+  name: string;
+  version_id: string;
+  version: number | string;
+  fields_json: string;
 }
 
 const placeholders = (count: number): string => Array.from({ length: count }, () => '?').join(',');
@@ -170,7 +183,7 @@ export async function queryItemOptions(
   }
   const effectiveLimit = byIds ? (input.itemIds?.length ?? 0) : limit;
   const rows = await env.DB.prepare(
-    `SELECT i.id, b.name AS brand_name, i.model, i.\`key\`, i.proof_required, i.proof_min, i.serial_count FROM items i LEFT JOIN brands b ON b.id = i.brand_id WHERE ${liveWhere('i')} AND ${where.join(' AND ')} ORDER BY i.\`key\` LIMIT ?`,
+    `SELECT i.id, b.name AS brand_name, i.model, i.\`key\`, i.proof_required, i.proof_min, i.serial_count, i.qc_form_id FROM items i LEFT JOIN brands b ON b.id = i.brand_id WHERE ${liveWhere('i')} AND ${where.join(' AND ')} ORDER BY i.\`key\` LIMIT ?`,
   )
     .bind(...binds, effectiveLimit + 1)
     .all<OptionRow>();
@@ -189,8 +202,30 @@ export async function queryItemOptions(
       links.set(row.item_id.trim(), list);
     }
   }
+  // Form QC tertaut: hanya form HIDUP dan aktif, versi TERBARU (`current_version_id`).
+  const formIds = [
+    ...new Set(page.map((row) => (row.qc_form_id ?? '').trim()).filter((formId) => formId !== '')),
+  ];
+  const forms = new Map<string, SerialItemQcFormDto>();
+  if (formIds.length > 0) {
+    const formRows = await env.DB.prepare(
+      `SELECT f.id, f.name, v.id AS version_id, v.version, v.fields_json FROM qc_forms f JOIN qc_form_versions v ON v.id = f.current_version_id WHERE ${liveWhere('f')} AND f.status = 'active' AND f.id IN (${placeholders(formIds.length)})`,
+    )
+      .bind(...formIds)
+      .all<OptionFormRow>();
+    for (const form of formRows.results) {
+      forms.set(form.id.trim(), {
+        formId: form.id.trim(),
+        name: form.name,
+        versionId: form.version_id.trim(),
+        version: Number(form.version),
+        fields: parseQcFieldsJson(form.fields_json),
+      });
+    }
+  }
   const items = page.map((row): SerialItemOptionDto => {
     const buOptions = links.get(row.id.trim()) ?? [];
+    const qcForm = forms.get((row.qc_form_id ?? '').trim());
     return {
       id: row.id.trim(),
       label: `${row.brand_name ?? ''} ${row.model.trim()}`.trim(),
@@ -200,6 +235,7 @@ export async function queryItemOptions(
       proofMin: Number(row.proof_min),
       // Item berpasangan: pemilih di Catat Serial memakainya untuk menampilkan field SN 2 (tiada = 1).
       ...(Number(row.serial_count) === 2 ? { serialCount: 2 as const } : {}),
+      ...(qcForm ? { qcForm } : {}),
     };
   });
   return {
@@ -292,7 +328,9 @@ export const ITEM_MESSAGE = 'Item tidak ditemukan atau tidak bisa dipakai';
 export const LOCATION_MESSAGE = 'Lokasi tidak ditemukan';
 const LOCATION_LOCKED_MESSAGE =
   'Lokasi tidak bisa diubah selama Serial Number masih dalam pengiriman atau di servis';
-const STICKER_MESSAGE = 'Stiker tidak berlaku bagi item ini';
+export const STICKER_MESSAGE = 'Stiker tidak berlaku bagi item ini';
+export const QC_FAIL_REPORT_REQUIRED_MESSAGE =
+  'Unit Tidak lolos wajib dibuatkan laporan rusak sebelum disimpan';
 export const SERIAL_CONFLICTS = {
   serials_bu_serial: { message: DUPLICATE_MESSAGE, field: 'serial' },
   // Keunikan se-sistem: `serials_serial_live` (nama dasar `serials_serial`) setelah migrasi contract 0030. `serials_serial`
@@ -637,6 +675,14 @@ export async function createSerialOnce(
   if (proofMin > (row.proofPhotoIds?.length ?? 0)) {
     return failRow(row, `Item ini wajib foto bukti minimal ${proofMin}`);
   }
+  // Form QC (item berform wajib, item tanpa form menolak); divalidasi sebelum menulis apa pun.
+  const qc = await resolveQcResult(env, row.itemId, row.qcForm);
+  if (!qc.ok) return failRow(row, qc.message);
+  // Keputusan pemilik 2026-12-18: serial baru Tidak lolos wajib lahir `reported` bersama laporan rusak (lewat
+  // `serialReports.create`), tidak boleh lahir berstatus `good` lewat `saveBatch`.
+  if (qc.plan !== null && qc.plan.verdict === 'fail') {
+    return failRow(row, QC_FAIL_REPORT_REQUIRED_MESSAGE);
+  }
   const locationName = await memo.activeLocationName(row.locationId);
   if (locationName === null) {
     const deletedRef = await deletedReferenceOf(env, user, row, 'location');
@@ -685,6 +731,10 @@ export async function createSerialOnce(
     }
     throw error;
   }
+  const qcStatements: DbStatement[] =
+    qc.plan === null
+      ? []
+      : qcResultStmts(env, { serialId, eventId, plan: qc.plan, actorEmail, now }).stmts;
   // Menyusun SELURUH batch satu baris (baris `saveBatch` selalu `good`; yang bermasalah lewat Lapor Rusak).
   const buildStatements = async (): Promise<DbStatement[]> => [
     ...(await newSerialStatements(env, {
@@ -705,10 +755,14 @@ export async function createSerialOnce(
       stickerNames: new Map(
         picked.map(({ pick, sticker }) => [pick.stickerId, sticker?.name ?? '']),
       ),
-      eventData: row.source === undefined ? {} : { source: row.source },
+      eventData: {
+        ...(row.source === undefined ? {} : { source: row.source }),
+        ...(qc.plan === null ? {} : { qcResultId: qc.plan.resultId }),
+      },
       occurredOn: today,
       now,
     })),
+    ...qcStatements,
     ...proofStatements,
   ];
   try {
@@ -956,15 +1010,19 @@ export function toEvent(
     changes: Array.isArray(changes) ? changes : [],
     data: typeof data === 'object' && data !== null && !Array.isArray(data) ? data : {},
     proofPhotos,
+    ...(typeof data.qcResultId === 'string' && data.qcResultId !== ''
+      ? { qcResultId: data.qcResultId }
+      : {}),
   };
 }
 
-/** Jenis kejadian yang boleh membawa foto bukti (Tambah dan Cek ulang). */
+/** Jenis kejadian yang boleh membawa foto bukti (Tambah, Cek ulang, dan Lapor Rusak berform QC). */
 const PROOF_EVENT_TYPES: readonly string[] = [
   'recorded',
   'recheck',
   'recheck_pass',
   'recheck_fail',
+  'report_failure',
 ];
 
 /** `toEvent` untuk banyak baris dengan foto bukti kejadian (SATU kueri bagi seluruh halaman). */
@@ -1036,8 +1094,9 @@ export async function getSerial(
         canManageProof(user, proof.createdBy, serial.buId),
       )
     : [];
+  const qcResult = await loadLatestQcResult(env, serial.id);
   return {
-    serial,
+    serial: qcResult === null ? serial : { ...serial, qcResult },
     events: await toEventsWithProofs(env, events, { user, buId: serial.buId }),
     eventsTruncated: truncated,
     problemPhotos,
@@ -1085,6 +1144,7 @@ export async function listSerials(
   if (restorable !== null) filter.deleted = restorable;
   if (input.whRecorded !== undefined) filter.whRecorded = input.whRecorded;
   if (input.needsProof === true) filter.needsProof = true;
+  if (input.needsQcForm === true) filter.needsQcForm = true;
   const query = normalizeSerial(input.query ?? '');
   if (query !== '') {
     const stripped = query.replace(/[:.-]/g, '');
@@ -1136,6 +1196,7 @@ export async function listSerials(
       whCreated: Number(row.wh_created) === 1,
       whRecorded: Number(row.wh_recorded) === 1,
       needsProof: Number(row.needs_proof) === 1,
+      needsQcForm: Number(row.needs_qc_form) === 1,
       canManage:
         mayManage && canManageSerial(user, involved.get(row.id.trim()) ?? [row.bu_id.trim()]),
     })),

@@ -1,3 +1,4 @@
+import type { SerialItemQcFormDto } from '@shared/contract';
 import { useState } from 'react';
 import { Select } from '@/components/select';
 import { Button } from '@/components/ui/button';
@@ -25,7 +26,7 @@ export interface BulkEditDialogProps {
   recheckCount?: number;
   /** Banyak baris terpilih (bukan Cek ulang) yang SN 2-nya terisi; mengganti ke item bernomor satu meminta konfirmasi. */
   serial2Count?: number;
-  onApply(patch: BulkPatch): void;
+  onApply(patch: BulkPatch, itemQcForm?: SerialItemQcFormDto): void;
   onClose(): void;
 }
 
@@ -93,6 +94,7 @@ function BulkEditBody({
       patch.itemLabel = item.itemLabel;
       patch.proofMin = item.proofMin;
       patch.serialCount = item.serialCount ?? 1;
+      patch.qcFormRequired = item.qcForm !== undefined;
     }
     if (item.buId !== '') {
       patch.buId = item.buId;
@@ -110,7 +112,8 @@ function BulkEditBody({
       setConfirmClear(patch);
       return;
     }
-    onApply(patch);
+    if (item.itemId !== '' && item.qcForm !== undefined) onApply(patch, item.qcForm);
+    else onApply(patch);
   }
 
   return (
@@ -119,7 +122,13 @@ function BulkEditBody({
         open={confirmClear !== null}
         count={serial2Count}
         onConfirm={() => {
-          if (confirmClear) onApply(confirmClear);
+          if (confirmClear) {
+            if (item.itemId !== '' && item.qcForm !== undefined) {
+              onApply(confirmClear, item.qcForm);
+            } else {
+              onApply(confirmClear);
+            }
+          }
           setConfirmClear(null);
         }}
         onCancel={() => setConfirmClear(null)}

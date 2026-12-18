@@ -83,6 +83,7 @@ function makeMe(multiBu = false): MeDto {
       arrival: 'none',
       countrylock: 'none',
       dashboard: 'none',
+      qcform: 'none',
     },
     businessUnits: bus,
     locations: [

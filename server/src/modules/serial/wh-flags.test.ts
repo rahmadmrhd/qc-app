@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { needsProofSql, whRecordedSql } from './wh-flags';
+import { needsProofSql, needsQcFormSql, whRecordedSql } from './wh-flags';
 
 describe('fragmen SQL Keluar Gudang', () => {
   test('memakai alias serial pemanggil dan hanya pengeluaran selesai', () => {
@@ -14,5 +14,16 @@ describe('fragmen SQL Keluar Gudang', () => {
     expect(sql).toContain("np_i.deleted_at = ''");
     expect(sql).toContain("NOT IN ('draft', 'failed')");
     expect(sql).toContain('GREATEST(np_i.proof_min, 1)');
+  });
+
+  test('needsQcForm: hanya serial hidup dari WH, item berform QC hidup aktif, dan belum punya hasil hidup', () => {
+    const sql = needsQcFormSql('x');
+    expect(sql).toContain('x.wh_created = 1');
+    expect(sql).toContain("x.deleted_at = ''");
+    expect(sql).toContain("nq_i.deleted_at = ''");
+    expect(sql).toContain("nq_f.deleted_at = ''");
+    expect(sql).toContain("nq_f.status = 'active'");
+    expect(sql).toContain("nq_r.deleted_at = ''");
+    expect(sql).toContain('NOT EXISTS');
   });
 });

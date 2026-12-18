@@ -318,7 +318,9 @@ export async function planAttachFiles(
       (file.ownerType === 'serialreport' &&
         (ownerType !== 'serialreport' || file.ownerId !== ownerId)) ||
       // Foto bukti QC dibuat langsung berpemilik oleh job `serial_proof`; tak pernah dipasang lewat jalur mana pun.
-      file.ownerType === 'serialproof'
+      // PDF hasil Form QC (`serialqc`) dibuat job `serial_qc_pdf` langsung berpemilik: juga tak pernah dipasang lewat jalur mana pun.
+      file.ownerType === 'serialproof' ||
+      file.ownerType === 'serialqc'
     ) {
       // Berkas item, Postel, atau serial/LP yang dikirim ke jalur lain (logo QR, stiker): jawab seperti berkas tak dikenal,
       // tanpa membuka keberadaannya (pemilik Postel hanya terlihat bagi pembaca modul Postel).

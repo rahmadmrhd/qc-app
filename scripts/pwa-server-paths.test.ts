@@ -13,7 +13,7 @@ const HINT: GuardHint = {
   summary: 'Daftar rute server (static.ts) dan denylist service worker tidak sepakat',
   fix: [
     'samakan keduanya: awalan rute server di server/src/http/static.ts (isServerPath/SERVER_PREFIXES) dan SERVER_PATH_DENYLIST di web/src/app/pwa/server-paths.ts harus berubah BERSAMA',
-    'rute klien bertoken yang bertitik (mis. /laporan/<token>, /dashboard-publik/<token>) dikecualikan di kedua tempat agar dijawab cangkang SPA, bukan 404 berkas',
+    'rute klien bertoken yang bertitik (mis. /laporan/<token>, /dashboard-publik/<token>, /hasil-qc/<token>) dikecualikan di kedua tempat agar dijawab cangkang SPA, bukan 404 berkas',
     'jangan menambah cache service worker untuk /api, /auth, /sync, atau isi berkas',
   ],
   id: 'pwa-server-paths',
@@ -98,6 +98,21 @@ test('/dashboard-publik/<token> bertitik adalah rute klien: server dan service w
     '/dashboard-publik.js',
     '/foo/dashboard-publik/a.b',
   ]) {
+    problems.push(...mismatch(route, true));
+  }
+  expectNoViolations(problems, HINT);
+});
+
+test('/hasil-qc/<token> adalah rute klien bertoken: server dan service worker sepakat (cangkang SPA)', () => {
+  const problems: string[] = [];
+  for (const route of [
+    '/hasil-qc/AbCdEfGhIjKlMnOpQrStUv',
+    '/hasil-qc/Ab_dEfGh-jKlMnOpQrSt.v',
+    '/hasil-qc/a.b?x=1',
+  ]) {
+    problems.push(...mismatch(route, false));
+  }
+  for (const route of ['/hasil-qcx/a.b', '/hasil-qc.js', '/foo/hasil-qc/a.b']) {
     problems.push(...mismatch(route, true));
   }
   expectNoViolations(problems, HINT);

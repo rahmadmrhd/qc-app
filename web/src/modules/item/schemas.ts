@@ -13,6 +13,7 @@ export const ITEM_FIELD_KEYS = [
   'businessUnitIds',
   'model',
   'firmware',
+  'qcFormId',
   'parallelInject',
   'proofMin',
   'boxSize',
@@ -85,6 +86,8 @@ export const itemFormSchema = z
       ),
     isCountryLock: z.boolean(),
     firmware: z.string(),
+    /** Form QC tertaut (opsional; '' = tanpa form). Hanya dikirim bila user memegang `qcform: edit` (`toSaveItemInput`). */
+    qcFormId: z.string().optional(),
     /** Boleh inject paralel (Multi-Device desktop); hanya bermakna bila `isCountryLock`. */
     parallelInject: z.boolean(),
     proofRequired: z.boolean(),
@@ -203,6 +206,7 @@ export function toItemFormDefaults(item?: ItemDto): ItemFormInput {
     model: item?.model ?? '',
     isCountryLock: item?.isCountryLock ?? false,
     firmware: item?.firmware ?? '',
+    qcFormId: item?.qcFormId ?? '',
     parallelInject: item?.parallelInject ?? false,
     proofRequired: item?.proofRequired ?? false,
     proofMin: item?.proofMin ?? 1,
@@ -232,6 +236,11 @@ export function toSaveItemInput(
   values: ItemFormOutput,
   id?: string,
   expectedUpdatedAt?: string,
+  /**
+   * `qcForm` benar = user boleh mengatur Form QC (`qcform: edit`): `qcFormId` ikut dikirim ('' = dilepas, dikirim null).
+   * Salah = tidak dikirim sama sekali agar tautan yang ada tak terlepas oleh form yang menyembunyikan/menonaktifkan field itu.
+   */
+  options: { qcForm?: boolean } = {},
 ): SaveItemInput {
   const input: SaveItemInput = {
     brandId: values.brandId,
@@ -268,6 +277,7 @@ export function toSaveItemInput(
     })),
     attachments: [...values.attachments],
     detail: values.detail,
+    ...(options.qcForm ? { qcFormId: values.qcFormId ? values.qcFormId : null } : {}),
   };
   return id ? { id, ...(expectedUpdatedAt ? { expectedUpdatedAt } : {}), ...input } : input;
 }

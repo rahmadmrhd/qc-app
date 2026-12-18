@@ -43,6 +43,7 @@ const meWith = (access: 'none' | 'view'): MeDto => ({
     arrival: 'none',
     countrylock: 'none',
     dashboard: 'none',
+    qcform: 'none',
   },
   businessUnits: [],
   locations: [],

@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import { QC_FORM_ITEMS_MAX } from '@server/modules/qcform/validate';
 import { API_ROUTES, toRequestParts } from '@shared/api';
 import { ARRIVAL_LIMITS } from '@shared/arrival';
 import { BATCH_MAX } from '@shared/batch';
@@ -17,6 +18,7 @@ import { HANDOVER_LIMITS } from '@shared/handover';
 import { ITEM_FILTER_LIMITS, type ItemFilter } from '@shared/item-match';
 import { ITEM_LIMITS } from '@shared/items';
 import { POSTEL_LIMITS } from '@shared/postel';
+import { QC_FORM_LIMITS } from '@shared/qc-form';
 import { DEFAULT_QR_LAYOUT, DEFAULT_QR_STYLE, QR_LIMITS } from '@shared/qrcode';
 import { WAREHOUSE_BOX_LIMITS, WAREHOUSE_LIMITS } from '@shared/serial-warehouse';
 import { SERIAL_LIMITS, SERIAL_PROOF_LIMITS, SERIAL_REPORT_LIMITS } from '@shared/serials';
@@ -28,6 +30,8 @@ import { MAX_JSON_BODY_BYTES, MAX_REQUEST_BODY_BYTES } from './body';
 
 const WORST_CHAR = String.fromCharCode(1);
 const text = (chars: number) => WORST_CHAR.repeat(chars);
+/** Teks 3-byte terburuk yang lolos validator (karakter kontrol 6-byte ditolak di label, bantuan, dan pilihan form QC). */
+const kanji = (chars: number) => '\u6f22'.repeat(chars);
 const UUID = '123e4567-e89b-12d3-a456-426614174000';
 const ULID = '01j9z8x7w6v5t4s3r2q1p0n9m8';
 const STAMP = '2026-11-06T00:00:00.000Z';
@@ -68,6 +72,19 @@ const importProfile = (brandId: string, driver: 'mikrotik' | 'ubiquiti') => ({
 
 const longList = <T>(count: number, make: (index: number) => T): T[] =>
   Array.from({ length: count }, (_, index) => make(index));
+
+/** Form QC terisi terbesar: 60 jawaban x 2.000 karakter 3-byte (validator menghitung `.length` UTF-16) + failNote 1.000 karakter 4-byte. */
+const WORST_QC_FORM = {
+  versionId: UUID,
+  answers: Object.fromEntries(
+    longList(QC_FORM_LIMITS.fieldsMax, (index) => [
+      `k${String(index).padStart(2, '0')}_${'a'.repeat(58)}`,
+      '\u6f22'.repeat(QC_FORM_LIMITS.textareaMax),
+    ]),
+  ),
+  verdict: 'fail' as const,
+  failNote: '\u{1F600}'.repeat(QC_FORM_LIMITS.failNoteMax),
+};
 
 /** Operasi Country Lock terbesar yang diterima validator: 400 pilihan bentrok dan 50 folder baru. */
 function worstClOperation(): ApiInput<'clOps.preview'> {
@@ -472,6 +489,7 @@ const WORST: Inputs = {
     message: '\u{1F600}'.repeat(SERIAL_LIMITS.messageMax),
     stickerIds: longList(SERIAL_LIMITS.picksMax, () => UUID),
     proofPhotoIds: longList(SERIAL_PROOF_LIMITS.perEntryMax, () => UUID),
+    qcForm: WORST_QC_FORM,
   },
   'serials.applyStickersBatch': {
     clientId: UUID,
@@ -813,6 +831,30 @@ const WORST: Inputs = {
   'stickers.restore': { id: UUID },
   'stickerTypes.restore': { id: UUID },
   'qrcodes.restorePreset': { id: UUID },
+  'qcForms.save': {
+    id: UUID,
+    expectedUpdatedAt: STAMP,
+    name: text(200),
+    description: text(2000),
+    fields: longList(QC_FORM_LIMITS.fieldsMax, (index) => ({
+      key: `k${String(index).padStart(2, '0')}_${'a'.repeat(58)}`,
+      type: 'multi' as const,
+      label: kanji(QC_FORM_LIMITS.labelMax),
+      help: kanji(QC_FORM_LIMITS.helpMax),
+      required: true,
+      unit: '',
+      options: longList(
+        QC_FORM_LIMITS.optionsMax,
+        (opt) => `${kanji(QC_FORM_LIMITS.labelMax - 3)}-${String(opt).padStart(2, '0')}`,
+      ),
+    })),
+    itemIds: longList(QC_FORM_ITEMS_MAX, (index) => `${UUID}-${index}`),
+    status: 'active',
+  },
+  'qcForms.setStatus': { id: UUID, status: 'inactive' },
+  'qcForms.restore': { id: UUID },
+  'serialQcResults.regenerate': { id: UUID },
+  'serialQcResults.revoke': { id: UUID },
   'arrivals.checkSkus': {
     brandId: UUID,
     buId: UUID,
@@ -877,7 +919,10 @@ describe('batas badan', () => {
     }
     // Invarian ruang minimal 2x berlaku untuk semua rute KECUALI `serials.saveBatch`.
     const SAVE_BATCH = 'serials.saveBatch';
-    const max = Math.max(...sizes.filter(([id]) => id !== SAVE_BATCH).map(([, bytes]) => bytes));
+    const QC_FORM_SAVE = 'qcForms.save';
+    const max = Math.max(
+      ...sizes.filter(([id]) => id !== SAVE_BATCH && id !== QC_FORM_SAVE).map(([, bytes]) => bytes),
+    );
     expect(max * 2).toBeLessThan(MAX_JSON_BODY_BYTES);
     // Pengecualian (keputusan pemilik 2026-11-13): 200 baris x catatan dan kerusakan sepenuhnya emoji 4-byte
     // (~1,29 MB, 61% batas) bukan skenario nyata, jadi margin 2x tidak dipaksakan. Batas atas konkret ~1,3 MB tetap
@@ -885,6 +930,24 @@ describe('batas badan', () => {
     const saveBatchBytes = sizes.find(([id]) => id === SAVE_BATCH)?.[1] ?? 0;
     expect(saveBatchBytes).toBeGreaterThan(0);
     expect(saveBatchBytes).toBeLessThanOrEqual(1_300_000);
+    // `qcForms.save` (form QC terbesar: 60 isian x 30 pilihan x 200 karakter 3-byte, admin saja) ~1,3 MB: bukan form nyata,
+    // batas atas konkret tetap menjaga regresi ukuran.
+    const qcFormSaveBytes = sizes.find(([id]) => id === QC_FORM_SAVE)?.[1] ?? 0;
+    expect(qcFormSaveBytes).toBeGreaterThan(0);
+    expect(qcFormSaveBytes).toBeLessThanOrEqual(1_500_000);
+  });
+
+  test('form QC terisi terbesar: satu form muat jauh di bawah 2 MB; rute banyak-baris dibatasi 413 dan klien memecah', () => {
+    // `WORST_QC_FORM` (60 jawaban x 2.000 karakter 3-byte + failNote emoji) ~360 KB per form. Rute banyak-baris yang
+    // membawa `qcForm` per baris (`serials.saveBatch` 200, `serialReports.create`/`addUnits` 100) secara teoretis
+    // melewati 2 MB bila SEMUA baris memuat form terbesar. Itu bukan skenario nyata dan tetap aman: kernel menjawab 413
+    // (tak ada tulis separuh jalan) dan klien `saveBatch` memecah kiriman menurut ukuran (`toBatches`). Batas ini
+    // dicatat di spek Form QC bagian 10 (batas diketahui) dan sengaja tidak dijaga dengan batas byte baru di validator.
+    const single = new TextEncoder().encode(JSON.stringify(WORST_QC_FORM)).length;
+    expect(single * 2).toBeLessThan(MAX_JSON_BODY_BYTES);
+    const act = toRequestParts('serials.act', WORST['serials.act'] as never);
+    const actBytes = new TextEncoder().encode(JSON.stringify(act.body ?? null)).length;
+    expect(actBytes * 2).toBeLessThan(MAX_JSON_BODY_BYTES);
   });
 
   test('batas JSON 2 MB; batas global Bun.serve diturunkan dari tabel rute biner', () => {

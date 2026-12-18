@@ -14,11 +14,161 @@ import { caseNumberPeriod } from '@shared/serials';
 import { canWriteBu } from './access';
 import { reserveCaseNumber, runWithCaseNumber } from './case-repo';
 import { getSerialReport } from './report-read';
-import { insertReportStmt, loadReportByClientId } from './report-repo';
+import { insertReportStmt, loadReportByClientId, type SerialReportRow } from './report-repo';
 import { prepareReportUnits } from './report-units';
 import { SERIAL_CONFLICTS, validationError } from './service';
 
 const REPLAY_CONFLICT = 'Permintaan ini sudah dipakai';
+
+/**
+ * Memastikan kiriman ulang ber-`clientId` sama benar-benar milik pelaku, BU, dan serial yang pernah menjadi unit
+ * laporan itu: membaca `serial_cases + serials + serial_numbers` TANPA saringan hidup agar serial terhapus lunak,
+ * unit yang dikeluarkan, tambahan unit (`addUnits`), dan perubahan nomor (`serials.update`) tidak menimbulkan CONFLICT
+ * palsu, sambil tetap menolak pemakaian ulang `clientId` untuk serial berbeda.
+ */
+async function assertReportReplayMatches(
+  env: Env,
+  existing: SerialReportRow,
+  user: UserContext,
+  input: CreateSerialReportInput,
+): Promise<void> {
+  if (existing.created_by !== user.email || existing.bu_id.trim() !== input.buId) {
+    throw appError('CONFLICT', REPLAY_CONFLICT);
+  }
+  const stored = await env.DB.prepare(
+    `SELECT c.serial_id, s.client_id, s.serial, COALESCE(sn2.serial, '') AS serial2 FROM serial_cases c JOIN serials s ON s.id = c.serial_id LEFT JOIN serial_numbers sn2 ON sn2.serial_id = s.id AND sn2.slot = 2 WHERE c.report_id = ?`,
+  )
+    .bind(existing.id.trim())
+    .all<{ serial_id: string; client_id: string; serial: string; serial2: string }>();
+
+  interface StoredUnit {
+    serialId: string;
+    clientId: string;
+    serial: string;
+    serial2: string;
+    knownSerials: Set<string>;
+    hadSerial2Later: boolean;
+  }
+  const unitsById = new Map<string, StoredUnit>();
+  for (const row of stored.results) {
+    const sid = row.serial_id.trim();
+    if (unitsById.has(sid)) continue;
+    const sn1 = row.serial.trim();
+    const sn2 = row.serial2.trim();
+    const knownSerials = new Set<string>([sn1]);
+    if (sn2 !== '') knownSerials.add(sn2);
+    unitsById.set(sid, {
+      serialId: sid,
+      clientId: row.client_id.trim(),
+      serial: sn1,
+      serial2: sn2,
+      knownSerials,
+      hadSerial2Later: false,
+    });
+  }
+  if (unitsById.size === 0) {
+    throw appError('CONFLICT', REPLAY_CONFLICT);
+  }
+
+  const tryMatch = (
+    unit: CreateSerialReportInput['units'][number],
+    claimed: Set<string>,
+    useHistory: boolean,
+  ): string | null => {
+    const matchesNumbers = (candidate: StoredUnit): boolean => {
+      if (!useHistory) {
+        if (candidate.serial !== unit.serial) return false;
+        if (unit.serial2 !== undefined && candidate.serial2 !== unit.serial2) return false;
+        if (unit.kind === 'new' && unit.serial2 === undefined && candidate.serial2 !== '') {
+          return false;
+        }
+        return true;
+      }
+      if (!candidate.knownSerials.has(unit.serial)) return false;
+      if (unit.serial2 !== undefined && !candidate.knownSerials.has(unit.serial2)) return false;
+      if (
+        unit.kind === 'new' &&
+        unit.serial2 === undefined &&
+        candidate.serial2 !== '' &&
+        !candidate.hadSerial2Later
+      ) {
+        return false;
+      }
+      return true;
+    };
+
+    if (unit.kind === 'existing') {
+      const candidate = unitsById.get(unit.serialId);
+      if (!candidate || claimed.has(candidate.serialId)) return null;
+      return matchesNumbers(candidate) ? candidate.serialId : null;
+    }
+
+    // Unit `new`: cocokkan lewat `client_id` unit lebih dulu bila dikirim (terutama bila nomor diganti sesudahnya).
+    if (unit.clientId !== undefined) {
+      for (const candidate of unitsById.values()) {
+        if (claimed.has(candidate.serialId)) continue;
+        if (candidate.clientId === unit.clientId) {
+          return matchesNumbers(candidate) ? candidate.serialId : null;
+        }
+      }
+      return null;
+    }
+
+    for (const candidate of unitsById.values()) {
+      if (claimed.has(candidate.serialId)) continue;
+      if (matchesNumbers(candidate)) return candidate.serialId;
+    }
+    return null;
+  };
+
+  let claimed = new Set<string>();
+  let allMatched = true;
+  for (const unit of input.units) {
+    const matchedId = tryMatch(unit, claimed, false);
+    if (matchedId === null) {
+      allMatched = false;
+      break;
+    }
+    claimed.add(matchedId);
+  }
+  if (allMatched) return;
+
+  // Tahap cadangan (hanya bila nomor tak cocok keadaan kini, mis. sesudah ganti nomor lewat `serials.update`):
+  // kumpulkan riwayat nomor dari `data_changed` agar replay sah tidak ditolak, sementara nomor asing tetap CONFLICT.
+  const ids = [...unitsById.keys()];
+  const changes = await env.DB.prepare(
+    `SELECT serial_id, changes_json FROM serial_events WHERE serial_id IN (${ids.map(() => '?').join(', ')}) AND type = 'data_changed'`,
+  )
+    .bind(...ids)
+    .all<{ serial_id: string; changes_json: string }>();
+  for (const ev of changes.results) {
+    const target = unitsById.get(ev.serial_id.trim());
+    if (!target) continue;
+    try {
+      const list: unknown = JSON.parse(ev.changes_json);
+      if (!Array.isArray(list)) continue;
+      for (const entry of list) {
+        if (!entry || typeof entry !== 'object') continue;
+        const { field, from, to } = entry as { field?: unknown; from?: unknown; to?: unknown };
+        if (field !== 'serial' && field !== 'serial2') continue;
+        if (typeof from === 'string' && from.trim() !== '') target.knownSerials.add(from.trim());
+        if (typeof to === 'string' && to.trim() !== '') target.knownSerials.add(to.trim());
+        if (field === 'serial2' && (from === null || from === '')) target.hadSerial2Later = true;
+      }
+    } catch {
+      // Abaikan JSON rusak.
+    }
+  }
+
+  claimed = new Set<string>();
+  for (const unit of input.units) {
+    const matchedId = tryMatch(unit, claimed, true);
+    if (matchedId === null) {
+      throw appError('CONFLICT', REPLAY_CONFLICT);
+    }
+    claimed.add(matchedId);
+  }
+}
 
 /**
  * Membuat Laporan Rusak banyak unit (`serialReports.create`): satu baris induk `serial_reports` beserta 1..100
@@ -31,9 +181,7 @@ export async function createSerialReport(
 ): Promise<SerialReportDetailDto> {
   const preExisting = await loadReportByClientId(env.DB, input.clientId);
   if (preExisting) {
-    if (preExisting.created_by !== user.email) {
-      throw appError('CONFLICT', REPLAY_CONFLICT);
-    }
+    await assertReportReplayMatches(env, preExisting, user, input);
     return getSerialReport(env, user, { id: preExisting.id.trim() });
   }
 
@@ -59,9 +207,7 @@ export async function createSerialReport(
   const attempt = async (): Promise<void> => {
     const insideExisting = await loadReportByClientId(env.DB, input.clientId);
     if (insideExisting) {
-      if (insideExisting.created_by !== user.email) {
-        throw appError('CONFLICT', REPLAY_CONFLICT);
-      }
+      await assertReportReplayMatches(env, insideExisting, user, input);
       createdReportId = insideExisting.id.trim();
       return;
     }
@@ -135,18 +281,14 @@ export async function createSerialReport(
       'Laporan sedang dibuat secara bersamaan; coba lagi',
     );
   } catch (error) {
-    if (
-      error instanceof DbError &&
-      error.kind === 'duplicate' &&
-      error.key === 'serial_reports_client_id'
-    ) {
+    if (error instanceof DbError && error.kind === 'duplicate') {
+      // Balapan retry serentak: pada duplikat APA PUN (bisa serial_reports_client_id, serials_client_id, atau
+      // serial_numbers), baca ulang client_id laporan dulu agar kiriman ulang tetap idempoten.
       const raced = await loadReportByClientId(env.DB, input.clientId);
-      if (raced && raced.created_by === user.email) {
+      if (raced) {
+        await assertReportReplayMatches(env, raced, user, input);
         return getSerialReport(env, user, { id: raced.id.trim() });
       }
-      throw appError('CONFLICT', REPLAY_CONFLICT);
-    }
-    if (error instanceof DbError && error.kind === 'duplicate') {
       throw mapDuplicateError(error, SERIAL_CONFLICTS);
     }
     throw error;

@@ -3,7 +3,7 @@ import { isGuardFailure } from '@server/core/cas';
 import { DbError, type DbStatement } from '@server/core/db';
 import type { Env } from '@server/core/env';
 import { nowIso, nowOf } from '@server/core/env';
-import { appError } from '@server/core/errors';
+import { appError, isAppError } from '@server/core/errors';
 import { statementsFor } from '@server/core/events';
 import { newId } from '@server/core/id';
 import type { UserContext } from '@server/modules/access/context';
@@ -24,12 +24,15 @@ import {
   type SerialCustody,
   type SerialEventType,
   type SerialStatus,
+  serialsOf,
 } from '@shared/serials';
 import { modulesOn, readableBuIds } from './access';
 import { resolveBuTarget, stickerRaise } from './act';
 import { moveBuStatements } from './bu-history';
 import { closeCaseStmt, loadCasesByReport, setCaseOriginStmt } from './case-repo';
 import { daysBetween } from './dates';
+import { planProofAttach } from './proof/attach';
+import { qcResultStmts, resolveQcResult } from './qc-result';
 import {
   activeLocationName,
   escapeLike,
@@ -41,7 +44,7 @@ import {
 } from './repo';
 import { getSerialReport } from './report-read';
 import { loadReportRow, touchReportStmt } from './report-repo';
-import { LOCATION_MESSAGE, nextStamp, validationError } from './service';
+import { LOCATION_MESSAGE, nextStamp, SerialLookupMemo, validationError } from './service';
 import { effectiveServiceLocations } from './service-locations';
 
 const REPORT_NOT_FOUND = 'Laporan tidak ditemukan';
@@ -170,9 +173,11 @@ export async function actSerialReportBatch(
 
   const baseNow = nowIso(env);
   const batchId = newId();
+  const memo = new SerialLookupMemo(env);
   const touchedStickers = new Set<string>();
   const stmts: DbStatement[] = [];
   const affectedSerials: string[] = [];
+  const proofChecks: (() => Promise<void>)[] = [];
 
   for (const item of input.rows) {
     const activeCase = activeBySerial.get(item.serialId);
@@ -358,6 +363,36 @@ export async function actSerialReportBatch(
         daysInTransit: daysBetween(row.transit_on, input.occurredOn),
       };
     } else if (input.action === 'recheck_pass' || input.action === 'recheck_fail') {
+      const expectedVerdict = input.action === 'recheck_pass' ? 'pass' : 'fail';
+      if (item.qcForm !== undefined && item.qcForm.verdict !== expectedVerdict) {
+        throw validationError(
+          'rows',
+          `Unit ${row.serial}: Hasil Form QC tidak cocok dengan hasil cek ulang`,
+        );
+      }
+      const qc = await resolveQcResult(env, row.item_id.trim(), item.qcForm);
+      if (!qc.ok) {
+        throw validationError('rows', `Unit ${row.serial}: ${qc.message}`);
+      }
+      let qcResultId = '';
+      if (qc.plan !== null) {
+        const proofMin = await memo.proofMinOf(row.item_id.trim());
+        if (proofMin > (item.proofPhotoIds?.length ?? 0)) {
+          throw validationError(
+            'rows',
+            `Unit ${row.serial}: Item ini wajib foto bukti minimal ${proofMin}`,
+          );
+        }
+        const planned = qcResultStmts(env, {
+          serialId,
+          eventId: mainId,
+          plan: qc.plan,
+          actorEmail: user.email,
+          now,
+        });
+        tail.push(...planned.stmts);
+        qcResultId = planned.resultId;
+      }
       const unitBuId = row.bu_id.trim();
       const wantedBuId = input.buId ?? '';
       if (wantedBuId !== '' && wantedBuId !== unitBuId) {
@@ -365,6 +400,37 @@ export async function actSerialReportBatch(
           toBuId: wantedBuId,
           toCode: await resolveBuTarget(env, user, serialId, unitBuId, wantedBuId),
         };
+      }
+      if (item.proofPhotoIds && item.proofPhotoIds.length > 0) {
+        const attachProofs = async (): Promise<DbStatement[]> => {
+          try {
+            return await planProofAttach(env, item.proofPhotoIds, {
+              user,
+              serialId,
+              eventId: mainId,
+              snapshot: {
+                serial: serialsOf({ serial: row.serial, serial2: row.serial2 }).join(' / '),
+                brand: row.brand_name ?? '',
+                model: (row.model ?? '').trim(),
+                buCode: buMove?.toCode ?? row.bu_code.trim(),
+                locationName: currentLocName,
+                actorName: user.name,
+                actorTeam: 'qc',
+              },
+              now,
+            });
+          } catch (error) {
+            if (isAppError(error) && error.code === 'VALIDATION') {
+              throw validationError('rows', `Unit ${row.serial}: ${error.message}`);
+            }
+            throw error;
+          }
+        };
+        const proofStatements = await attachProofs();
+        proofChecks.push(async () => {
+          await attachProofs();
+        });
+        tail.push(...proofStatements);
       }
       const stickerIds = item.stickerIds ?? [];
       const raise = await stickerRaise(
@@ -395,8 +461,22 @@ export async function actSerialReportBatch(
         batchId,
         ...(input.message !== '' ? { batchMessage: input.message } : {}),
         result: input.action === 'recheck_pass' ? 'pass' : 'fail',
+        locationId: currentLocId,
+        locationName: currentLocName,
         stickers: raise.raised,
-        ...(buMove ? { toBuId: buMove.toBuId, toBuCode: buMove.toCode } : {}),
+        ...(buMove
+          ? {
+              toBuId: buMove.toBuId,
+              toBuCode: buMove.toCode,
+              bu: {
+                fromId: unitBuId,
+                fromCode: row.bu_code.trim(),
+                toId: buMove.toBuId,
+                toCode: buMove.toCode,
+              },
+            }
+          : {}),
+        ...(qcResultId !== '' ? { qcResultId } : {}),
       };
       if (input.action === 'recheck_pass') {
         caseStmts.push(closeCaseStmt(env.DB, caseId, 'good', input.occurredOn, now));
@@ -497,6 +577,9 @@ export async function actSerialReportBatch(
       throw appError('CONFLICT', REPLAY_CONFLICT);
     }
     if (isGuardFailure(error)) {
+      // Penjaga gagal: bisa karena unit berubah (stale) ATAU foto bukti diklaim/disapu di sela validasi & komit.
+      // Validasi ulang foto menghasilkan pesan foto yang tepat (seperti `act.ts`); bila semua foto masih sah, unit usang.
+      for (const check of proofChecks) await check();
       throw appError('CONFLICT', 'Ada unit yang berubah di sela proses; muat ulang dan coba lagi');
     }
     throw error;

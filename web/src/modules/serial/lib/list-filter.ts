@@ -57,6 +57,8 @@ export const serialSearchSchema = z.object({
   whRecorded: z.enum(['yes', 'no']).optional().catch(undefined),
   /** Hanya serial "Butuh foto". */
   needsProof: z.literal(true).optional().catch(undefined),
+  /** Hanya serial "Butuh form QC". */
+  needsQcForm: z.literal(true).optional().catch(undefined),
   from: isoDate,
   to: isoDate,
 });
@@ -218,6 +220,7 @@ export function filterOfSearch(
     ...(deletedView ? { deleted: true } : {}),
     ...(search.whRecorded ? { whRecorded: search.whRecorded } : {}),
     ...(search.needsProof ? { needsProof: true } : {}),
+    ...(search.needsQcForm ? { needsQcForm: true } : {}),
     ...(search.from ? { from: search.from } : {}),
     ...(search.to ? { to: search.to } : {}),
   };

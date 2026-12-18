@@ -137,6 +137,7 @@ export const EXPORT_TABLES: readonly ExportTableSpec[] = [
     'proof_min',
     'box_size',
     'serial_count',
+    'qc_form_id',
     'status',
     'created_at',
     'updated_at',
@@ -252,6 +253,7 @@ export const EXPORT_FILE_OWNERS: Readonly<Record<string, string>> = {
   postel: 'postels',
   serial: 'serials',
   serialproof: 'serials',
+  serialqc: 'serial_qc_results',
 };
 
 function childLive(table: string): string {

@@ -56,6 +56,7 @@ const me: MeDto = {
     arrival: 'none',
     countrylock: 'view',
     dashboard: 'none',
+    qcform: 'none',
   },
   businessUnits: [],
   canManageSerialSettings: true,

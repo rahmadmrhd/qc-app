@@ -30,6 +30,7 @@ export type FileOwnerType =
   | 'postel'
   | 'serial'
   | 'serialproof'
+  | 'serialqc'
   | 'serialreport';
 
 /** Lampiran Postel (stiker 4b): gambar dan PDF. */

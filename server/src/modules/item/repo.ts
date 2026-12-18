@@ -24,6 +24,8 @@ export interface ItemRecord {
   key: string;
   isCountryLock: boolean;
   firmware: string;
+  /** Form QC tertaut (`items.qc_form_id`); '' = tanpa form. Hidup/aktifnya form dinilai pemanggil. */
+  qcFormId: string;
   parallelInject: boolean;
   proofRequired: boolean;
   proofMin: number;
@@ -50,6 +52,7 @@ export interface ItemRow {
   key: string;
   is_country_lock: string;
   firmware: string;
+  qc_form_id: string | null;
   parallel_inject: number | string;
   proof_required: number | string;
   proof_min: number | string;
@@ -75,6 +78,7 @@ const ITEM_COLUMN_LIST = [
   '`key`',
   'is_country_lock',
   'firmware',
+  'qc_form_id',
   'parallel_inject',
   'proof_required',
   'proof_min',
@@ -139,6 +143,7 @@ export function toItem(row: ItemRow): ItemRecord {
     key: row.key.trim(),
     isCountryLock: row.is_country_lock.trim() === 'true',
     firmware: row.firmware.trim(),
+    qcFormId: (row.qc_form_id ?? '').trim(),
     parallelInject: Number(row.parallel_inject) === 1,
     proofRequired: Number(row.proof_required) === 1,
     proofMin: Number(row.proof_min),
@@ -629,11 +634,12 @@ export function insertItemStmts(db: Db, item: ItemRecord): DbStatement[] {
     item.updatedBy,
     compactItemField('model', item.model),
     compactItemField('firmware', item.firmware),
+    item.qcFormId === '' ? null : item.qcFormId,
   ];
   statements.push(
     db
       .prepare(
-        `INSERT INTO items (id, brand_id, model, \`key\`, is_country_lock, firmware, parallel_inject, proof_required, proof_min, box_size, serial_count, aliases, alias_keys, accessories, attachments, detail_md, status, created_at, updated_at, updated_by, model_compact, firmware_compact) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO items (id, brand_id, model, \`key\`, is_country_lock, firmware, parallel_inject, proof_required, proof_min, box_size, serial_count, aliases, alias_keys, accessories, attachments, detail_md, status, created_at, updated_at, updated_by, model_compact, firmware_compact, qc_form_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .bind(...binds),
   );
@@ -658,7 +664,7 @@ export function updateItemStmts(
   statements.push(
     db
       .prepare(
-        `UPDATE items SET brand_id = ?, model = ?, \`key\` = ?, is_country_lock = ?, firmware = ?, parallel_inject = ?, proof_required = ?, proof_min = ?, box_size = ?, serial_count = ?, aliases = ?, alias_keys = ?, accessories = ?, attachments = ?, detail_md = ?, status = ?, ${CAS_UPDATED_AT_SET}, updated_by = ?, model_compact = ?, firmware_compact = ? WHERE id = ?`,
+        `UPDATE items SET brand_id = ?, model = ?, \`key\` = ?, is_country_lock = ?, firmware = ?, parallel_inject = ?, proof_required = ?, proof_min = ?, box_size = ?, serial_count = ?, aliases = ?, alias_keys = ?, accessories = ?, attachments = ?, detail_md = ?, status = ?, ${CAS_UPDATED_AT_SET}, updated_by = ?, model_compact = ?, firmware_compact = ?, qc_form_id = ? WHERE id = ?`,
       )
       .bind(
         item.brandId,
@@ -682,6 +688,7 @@ export function updateItemStmts(
         item.updatedBy,
         compactItemField('model', item.model),
         compactItemField('firmware', item.firmware),
+        item.qcFormId === '' ? null : item.qcFormId,
         item.id,
       ),
   );
@@ -711,4 +718,35 @@ export function updateItemStmts(
     );
   }
   return statements;
+}
+
+/** Nama form QC tertaut + penanda terhapusnya (tanpa menyaring terhapus: penampil rujukan, nama tetap tampil). */
+export async function qcFormRefOf(
+  db: Preparer,
+  formId: string,
+): Promise<{ name: string; deleted: boolean } | null> {
+  if (formId === '') return null;
+  const row = await db
+    .prepare('SELECT name, deleted_at FROM qc_forms WHERE id = ?')
+    .bind(formId)
+    .first<{ name: string; deleted_at: string }>();
+  return row ? { name: row.name.trim(), deleted: (row.deleted_at ?? '') !== '' } : null;
+}
+
+/** Form QC HIDUP dan aktif menurut id (syarat penautan baru dari Tipe). */
+export async function isUsableQcForm(db: Preparer, formId: string): Promise<boolean> {
+  const row = await db
+    .prepare(`SELECT id FROM qc_forms WHERE id = ? AND status = 'active' AND ${liveWhere()}`)
+    .bind(formId)
+    .first<{ id: string }>();
+  return row !== null;
+}
+
+/** Penjaga dalam batch: form yang baru ditautkan harus masih hidup dan aktif saat komit (kalau tidak, CAS gagal). */
+export function qcFormGuardStmt(db: Db, formId: string): DbStatement {
+  return db
+    .prepare(
+      `SELECT CASE WHEN EXISTS (SELECT 1 FROM qc_forms WHERE id = ? AND status = 'active' AND ${liveWhere()}) THEN 1 ELSE ${CAS_FAIL_SQL} END AS guard_ok`,
+    )
+    .bind(formId);
 }

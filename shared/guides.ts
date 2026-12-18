@@ -15,6 +15,7 @@ export const GUIDE_IDS = [
   'serial-daftar',
   'serial-detail',
   'serial-catat',
+  'serial-catat-form-qc',
   'serial-laporan-daftar',
   'serial-laporan',
 ] as const;
@@ -37,6 +38,7 @@ export const GUIDE_VERSIONS: Record<GuideId, number> = {
   'serial-daftar': 1,
   'serial-detail': 1,
   'serial-catat': 3,
+  'serial-catat-form-qc': 1,
   'serial-laporan-daftar': 1,
   'serial-laporan': 1,
 };

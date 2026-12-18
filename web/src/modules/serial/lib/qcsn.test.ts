@@ -163,3 +163,33 @@ test('foto bukti tidak ikut ekspor .qcsn dan impor menghasilkan baris tanpa foto
   expect(result.fatal).toBeNull();
   expect(result.rows[0]).not.toHaveProperty('proofPhotos');
 });
+
+test('ekspor menyertakan qcForm dan checksum mencakupnya; impor mengembalikannya utuh', async () => {
+  const data = rows(['SN-QC']).map((row) => ({
+    ...row,
+    qcForm: {
+      formId: 'f1',
+      versionId: 'v3',
+      version: 3,
+      formName: 'QC Router',
+      answers: { k1: 'baik', k2: ['A', 'B'] },
+      verdict: 'fail' as const,
+      failNote: 'Port 2 mati',
+    },
+  }));
+  const text = await exportQcsn(data, APP, NOW);
+  const parsed = await importQcsn(text);
+  expect(parsed.fatal).toBeNull();
+  expect(parsed.problems).toEqual([]);
+  expect(parsed.rows[0]?.qcForm).toEqual({
+    formId: 'f1',
+    versionId: 'v3',
+    versionNumber: 3,
+    answers: { k1: 'baik', k2: ['A', 'B'] },
+    verdict: 'fail',
+    failNote: 'Port 2 mati',
+  });
+  // Mengubah satu jawaban di berkas tanpa memperbarui checksum ditolak sebagai fatal.
+  const tampered = await importQcsn(text.replace('"baik"', '"buruk"'));
+  expect(tampered.fatal).toMatch(/checksum/i);
+});

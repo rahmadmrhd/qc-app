@@ -56,6 +56,8 @@ const NON_LIVE_UNIQUE: Record<string, string> = {
     'penjaga lama per BU; hanya ada bila data lama masih punya serial ganda lintas BU',
   serials_client_id: 'kunci idempoten simpan ulang (client_id) berlaku juga atas serial terhapus',
   handovers_client_id: 'kunci idempoten simpan ulang (client_id) berlaku juga atas task terhapus',
+  serial_qc_results_token:
+    'token tautan publik hasil form QC harus unik di seluruh sistem, juga atas hasil terhapus',
 };
 
 /**

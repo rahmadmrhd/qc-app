@@ -18,7 +18,9 @@ import { jobsRoutes } from '@server/modules/jobs/routes';
 import { pushRoutes } from '@server/modules/notification/push-routes';
 import { notificationRoutes } from '@server/modules/notification/routes';
 import { postelRoutes } from '@server/modules/postel/routes';
+import { qcFormRoutes } from '@server/modules/qcform/routes';
 import { qrcodeRoutes } from '@server/modules/qrcode/routes';
+import { serialQcResultRoutes } from '@server/modules/serial/qc-result-routes';
 import { serialRoutes } from '@server/modules/serial/routes';
 import { serialwhRoutes } from '@server/modules/serialwh/routes';
 import { stickerRoutes } from '@server/modules/sticker/routes';
@@ -45,10 +47,12 @@ function realRoutes(): RouteTable {
     ...handoverRoutes(),
     ...qrcodeRoutes(),
     ...postelRoutes(),
+    ...qcFormRoutes(),
     ...notificationRoutes(),
     ...desktopApiRoutes(),
     ...guideRoutes(),
     ...pushRoutes(),
+    ...serialQcResultRoutes(),
     ...serialRoutes(),
     ...serialwhRoutes(),
     ...arrivalRoutes(),

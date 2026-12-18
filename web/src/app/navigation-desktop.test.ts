@@ -21,6 +21,7 @@ const me: MeDto = {
     arrival: 'none',
     countrylock: 'none',
     dashboard: 'none',
+    qcform: 'none',
   },
   businessUnits: [],
   canManageSerialSettings: true,
@@ -37,6 +38,7 @@ const noPermissions = (isSuperAdmin: boolean, countrylock: 'none' | 'view'): MeD
     ) as MeDto['permissions']),
     countrylock,
     dashboard: 'none',
+    qcform: 'none',
   },
 });
 

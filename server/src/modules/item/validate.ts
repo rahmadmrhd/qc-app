@@ -389,6 +389,19 @@ function readOptionalFirmware(
   return value;
 }
 
+/** `qcFormId` opsional: tak dikirim = undefined (tak diubah); null atau teks (boleh '' = lepas) bila ada. */
+function readOptionalQcFormId(
+  value: unknown,
+  reader: { fail(key: string, message: string): void },
+): string | null | undefined {
+  if (value === undefined || value === null) return value;
+  if (typeof value !== 'string' || value.length > 100) {
+    reader.fail('qcFormId', 'Form QC tidak valid');
+    return undefined;
+  }
+  return value.trim();
+}
+
 /** `parallelInject` opsional: tak dikirim = undefined (tak diubah); bila ada harus boolean. */
 function readOptionalParallelInject(
   value: unknown,
@@ -476,6 +489,7 @@ export function validateSaveItem(raw: unknown): SaveItemInput {
   const lock = reader.raw('isCountryLock');
   if (typeof lock !== 'boolean') reader.fail('isCountryLock', 'Harus true atau false');
   const firmware = readOptionalFirmware(reader.raw('firmware'), reader);
+  const qcFormId = readOptionalQcFormId(reader.raw('qcFormId'), reader);
   const parallelInject = readOptionalParallelInject(reader.raw('parallelInject'), reader);
   const proofRequired = readOptionalProofRequired(reader.raw('proofRequired'), reader);
   const proofMin = readOptionalProofMin(reader.raw('proofMin'), reader);
@@ -497,6 +511,7 @@ export function validateSaveItem(raw: unknown): SaveItemInput {
     model,
     isCountryLock: lock === true,
     ...(firmware !== undefined ? { firmware } : {}),
+    ...(qcFormId !== undefined ? { qcFormId } : {}),
     ...(parallelInject !== undefined ? { parallelInject } : {}),
     ...(proofRequired !== undefined ? { proofRequired } : {}),
     ...(proofMin !== undefined ? { proofMin } : {}),

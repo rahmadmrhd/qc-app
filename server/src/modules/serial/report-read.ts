@@ -416,7 +416,11 @@ export async function getSerialReport(
     visibleRows.map((row) => [row.serial_id.trim(), row.serial_bu_id.trim()] as const),
   );
   const proofEventIds = eventRows
-    .filter((e) => ['recorded', 'recheck', 'recheck_pass', 'recheck_fail'].includes(e.type.trim()))
+    .filter((e) =>
+      ['recorded', 'recheck', 'recheck_pass', 'recheck_fail', 'report_failure'].includes(
+        e.type.trim(),
+      ),
+    )
     .map((e) => e.id.trim());
   const proofsByEvent = await listProofsByEvents(env.DB, proofEventIds, (proof) =>
     canManageProof(user, proof.createdBy, buBySerialId.get(proof.serialId) ?? reportBuId),
@@ -647,6 +651,17 @@ function buildTimeline(
         : '';
     const unitMessage =
       batchId !== null && batchMsg !== '' && ev.message === batchMsg ? '' : ev.message;
+    // G5: catatan baris cek ulang (`data.note`) hanya ditampilkan di linimasa internal, bukan di `message` publik.
+    const internalNote =
+      evType === 'report_failure' && typeof data.note === 'string' ? data.note.trim() : '';
+    const displayUnitMessage =
+      internalNote === ''
+        ? unitMessage
+        : unitMessage === ''
+          ? internalNote
+          : internalNote === unitMessage.trim()
+            ? unitMessage
+            : `${unitMessage}\n${internalNote}`;
     const timelineUnit: SerialReportTimelineUnitDto = {
       caseId: cid,
       serialId: ev.serial_id.trim(),
@@ -654,8 +669,9 @@ function buildTimeline(
       ...(unit?.serial2 ? { serial2: unit.serial2 } : {}),
       itemLabel: unit?.itemLabel ?? '',
       ...(stage ? { stage } : {}),
-      ...(unitMessage !== '' ? { message: unitMessage } : {}),
+      ...(displayUnitMessage !== '' ? { message: displayUnitMessage } : {}),
       ...(evPhotoIds.length > 0 ? { photoIds: evPhotoIds } : {}),
+      ...(batchId !== null && changes.length > 0 ? { changes } : {}),
     };
 
     if (batchId !== null) {
@@ -697,7 +713,7 @@ function buildTimeline(
         createdAt: ev.created_at,
         actorName: ev.actor_name,
         actorTeam: asTeam(ev.actor_team),
-        message: ev.message,
+        message: displayUnitMessage,
         changes,
         units: [timelineUnit],
         photoIds: evPhotoIds,
@@ -705,6 +721,10 @@ function buildTimeline(
         data,
       });
     }
+  }
+
+  for (const group of batchGroups.values()) {
+    splitBatchChanges(group, group.units);
   }
 
   // Filter keluar batch `report_failure` awal saat `createSerialReport` hanya jika redundant? Tidak: tampilkan kronologi lengkap;
@@ -741,5 +761,45 @@ function safeParseChanges(raw: string): SerialChangeDto[] {
     return Array.isArray(parsed) ? (parsed as SerialChangeDto[]) : [];
   } catch {
     return [];
+  }
+}
+
+const changeKey = (c: SerialChangeDto): string =>
+  `${c.field}\u0000${c.from ?? ''}\u0000${c.to ?? ''}`;
+
+/**
+ * Memisahkan perubahan yang identik di seluruh unit batch (tetap di kartu batch) dari perubahan khusus per serial
+ * (lokasi/stiker berbeda antar unit) agar linimasa batch tidak hanya menampilkan perubahan unit pertama.
+ */
+export function splitBatchChanges<T extends { changes?: SerialChangeDto[] }>(
+  group: { changes: SerialChangeDto[] },
+  units: T[],
+): void {
+  if (units.length <= 1) {
+    if (units[0]) delete units[0].changes;
+    return;
+  }
+  const unitLists = units.map((u) => u.changes ?? []);
+  const commonKeys = new Set((unitLists[0] ?? []).map(changeKey));
+  for (let i = 1; i < unitLists.length; i++) {
+    const keys = new Set((unitLists[i] ?? []).map(changeKey));
+    for (const key of commonKeys) {
+      if (!keys.has(key)) commonKeys.delete(key);
+    }
+  }
+  const seenCommon = new Set<string>();
+  const common: SerialChangeDto[] = [];
+  for (const ch of unitLists[0] ?? []) {
+    const key = changeKey(ch);
+    if (commonKeys.has(key) && !seenCommon.has(key)) {
+      seenCommon.add(key);
+      common.push(ch);
+    }
+  }
+  group.changes = common;
+  for (const unit of units) {
+    const own = (unit.changes ?? []).filter((ch) => !commonKeys.has(changeKey(ch)));
+    if (own.length > 0) unit.changes = own;
+    else delete unit.changes;
   }
 }

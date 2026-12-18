@@ -179,10 +179,13 @@ describe('penyatuan ke MariaDB', () => {
       "INSERT INTO serial_proof_photos (id, serial_id, event_id, state, created_by) VALUES ('p1', 'sn-a', 'sn-a-e2', 'done', 'x@gmail.com')",
     ).run();
     await env.DB.prepare(
+      "INSERT INTO serial_qc_results (id, serial_id, event_id, form_id, version_id, answers_json, verdict, fail_note, public_token, pdf_state, created_at, created_by) VALUES ('qcr-a1', 'sn-a', 'sn-a-e2', 'form-1', 'ver-1', '{}', 'pass', '', 'tok1234567890123456789', 'ready', '2026-11-03T00:00:00.000Z', 'x@gmail.com')",
+    ).run();
+    await env.DB.prepare(
       "INSERT INTO notifications (id, recipient, kind, serial_id) VALUES ('n1', 'x@gmail.com', 'serialProofFailed', 'sn-a')",
     ).run();
     await env.DB.prepare(
-      "INSERT INTO files (id, owner_type, owner_id, status) VALUES ('f1', 'serial', 'sn-a', 'active'), ('f2', 'serialproof', 'sn-a', 'active')",
+      "INSERT INTO files (id, owner_type, owner_id, status) VALUES ('f1', 'serial', 'sn-a', 'active'), ('f2', 'serialproof', 'sn-a', 'active'), ('f3', 'serialqc', 'qcr-a1', 'active')",
     ).run();
     await env.DB.prepare(
       "INSERT INTO serial_cases (id, number, serial_id, bu_id, opened_on, closed_on, outcome) VALUES ('case-a-old', 'LP/A/2610-0001', 'sn-a', 'bu-a', '2026-10-10', '2026-10-11', 'good')",
@@ -233,15 +236,16 @@ describe('penyatuan ke MariaDB', () => {
     for (const [table, column] of [
       ['sticker_stock_entries', 'serial_id'],
       ['serial_proof_photos', 'serial_id'],
+      ['serial_qc_results', 'serial_id'],
       ['notifications', 'serial_id'],
     ]) {
       expect((await one<Json>(`SELECT ${column} AS v FROM ${table}`))?.v).toBe('sn-b');
     }
     expect(
-      (await all<Json>("SELECT owner_id FROM files WHERE id IN ('f1', 'f2') ORDER BY id")).map(
-        (f) => f.owner_id,
-      ),
-    ).toEqual(['sn-b', 'sn-b']);
+      (
+        await all<Json>("SELECT owner_id FROM files WHERE id IN ('f1', 'f2', 'f3') ORDER BY id")
+      ).map((f) => f.owner_id),
+    ).toEqual(['sn-b', 'sn-b', 'qcr-a1']);
     // Riwayat BU: BU catatan yang kalah ditinggalkan; BU pemenang tetap saat ini.
     const history = await all<Json>(
       'SELECT serial_id, bu_id, left_at FROM serial_business_units ORDER BY bu_id',

@@ -751,6 +751,60 @@ describe('tautan v2 LP banyak unit', () => {
     expect((await file(tokenV2, activeImg)).status).toBe(200);
     expect((await file(tokenV2, oldImg)).status).toBe(404);
   });
+
+  test('G5 & G6: catatan internal unit existing tidak tampil di DTO publik; batch menampilkan perubahan khusus per serial pada unitNotes[].changes', async () => {
+    await env.DB.prepare(
+      "INSERT INTO serials (id, client_id, bu_id, serial, item_id, test_date, sample, note, location_id, recorded_location_id, status, custody, created_at, created_by, updated_at, updated_by) VALUES ('sn-g5a', 'cg5a', 'bu-a', 'G5-A', 'i-a1', '2026-11-01', 0, '', 'loc-sby', 'loc-sby', 'good', 'qc', '2026-11-01T00:00:00.000Z', ?, '2026-11-01T00:00:00.000Z', ?), ('sn-g5b', 'cg5b', 'bu-a', 'G5-B', 'i-a1', '2026-11-01', 0, '', 'loc-sby', 'loc-sby', 'good', 'qc', '2026-11-01T00:00:00.000Z', ?, '2026-11-01T00:00:00.000Z', ?)",
+    )
+      .bind(W, W, W, W)
+      .run();
+    await env.DB.prepare(
+      "INSERT INTO serial_numbers (serial_id, slot, serial) VALUES ('sn-g5a', 1, 'G5-A'), ('sn-g5b', 1, 'G5-B')",
+    ).run();
+
+    const created = await call(W, 'serialReports.create', {
+      clientId: crypto.randomUUID(),
+      buId: 'bu-a',
+      openedOn: TODAY,
+      note: 'Batch G5 G6',
+      photoIds: [],
+      units: [
+        {
+          kind: 'existing',
+          serialId: 'sn-g5a',
+          serial: 'G5-A',
+          locationId: 'loc-jkt',
+          note: 'RAHASIA-INTERNAL-QC-MEJA-3',
+          unitNote: 'Layar mati',
+          unitPhotoIds: [],
+        },
+        {
+          kind: 'existing',
+          serialId: 'sn-g5b',
+          serial: 'G5-B',
+          stickerIds: ['s1'],
+          unitNote: 'Adaptor rusak',
+          unitPhotoIds: [],
+        },
+      ],
+    });
+    expect(created.ok).toBe(true);
+    const lpId = created.data.id as string;
+
+    const tokenV2 = await signReportTokenV2(env.SESSION_SECRET, lpId);
+    const res = await report(tokenV2);
+    expect(res.status).toBe(200);
+    const text = await res.text();
+    expect(text).not.toContain('RAHASIA-INTERNAL-QC-MEJA-3');
+    const dto = JSON.parse(text) as Json;
+    const batchEv = dto.events.find((e: Json) => e.type === 'report_failure');
+    expect(batchEv.changes).toEqual([{ field: 'status', from: 'Lolos', to: 'Dilaporkan' }]);
+    const noteA = batchEv.unitNotes.find((un: Json) => un.serial === 'G5-A');
+    const noteB = batchEv.unitNotes.find((un: Json) => un.serial === 'G5-B');
+    expect(noteA.message).toBe('Layar mati');
+    expect(noteA.changes).toEqual([{ field: 'location', from: 'Surabaya', to: 'Jakarta' }]);
+    expect(noteB.changes).toEqual([{ field: 'stickers', from: null, to: 'Segel A ×1' }]);
+  });
 });
 
 describe('indeks serial_events_case (K1)', () => {

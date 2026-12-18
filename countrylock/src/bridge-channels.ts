@@ -166,9 +166,14 @@ export const NOTIFICATIONS_BRIDGE_VERSION = 4;
  * bersama, 2026-11-18). UI yang dibangun dari repo ini memakainya, jadi `UI_MIN_BRIDGE_VERSION` mengikutinya.
  */
 export const DRAFT_BRIDGE_VERSION = 8;
-/** Batas baris snapshot draft (sama dengan `SERIAL_LIMITS.tableRows`; dijaga tes web) dan ukuran JSON-nya. */
+/**
+ * Batas baris snapshot draft (sama dengan `SERIAL_LIMITS.tableRows`; dijaga tes web) dan ukuran JSON-nya.
+ * 32 MiB (naik dari 8 MiB untuk Form QC): menampung satu batch penuh (200 baris) jawaban form batas maksimum
+ * (60 isian x 2000 karakter + catatan tidak lolos) maupun 1000 baris berform ukuran wajar, sambil tetap membatasi
+ * memori IPC dari renderer.
+ */
 export const DRAFT_MAX_ROWS = 1000;
-export const DRAFT_MAX_BYTES = 8 * 1024 * 1024;
+export const DRAFT_MAX_BYTES = 32 * 1024 * 1024;
 /**
  * Status sinkron bundel Country Lock berubah (proses utama -> renderer); isinya hanya `BundleStatus`, tanpa token.
  * Diperkenalkan di jembatan v12.

@@ -36,6 +36,7 @@ function meWith(serial: Level, serialservice: Level): MeDto {
       arrival: 'none',
       countrylock: 'none',
       dashboard: 'none',
+      qcform: 'none',
     },
     businessUnits: [
       {

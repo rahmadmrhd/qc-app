@@ -952,6 +952,15 @@ export function DispatchPage({ handoverId, onCancel }: DispatchPageProps) {
             }
           />
 
+          {item?.hasQcForm ? (
+            <Alert color="warning">
+              <AlertDescription>
+                Tipe ini punya Form QC aktif. Dari Gudang tidak wajib isi form, tapi ingatkan tim QC
+                untuk melengkapinya lewat cek ulang.
+              </AlertDescription>
+            </Alert>
+          ) : null}
+
           {frozen && submission ? (
             <Alert color="info">
               <AlertDescription className="flex flex-wrap items-center justify-between gap-2">

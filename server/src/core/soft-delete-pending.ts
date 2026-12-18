@@ -48,7 +48,7 @@ export const SOFT_DELETE_EXEMPT: Record<string, string> = {
     'Pagar hapus Merk (`brandRemoveGuardStmts`): `SELECT ... FOR UPDATE` sengaja mengunci baris Merk tanpa melihat `deleted_at` agar menunggu penulis firmware/profil yang sedang berjalan sebelum penghapusan-lunak dikomit; hanya pengunci, tak ada keputusan hak atau aturan.',
   'server/src/modules/serialwh/stock.ts#business_units@1#8c10bf2f':
     'Stok Ready menampilkan kode/nama BU pemilik kardus walau BU terhapus (BU terhapus tetap memberi hak); kardus dibatasi `bu_id` hak pemanggil.',
-  'server/src/modules/serialwh/options.ts#brands@1#6f6b0d2b':
+  'server/src/modules/serialwh/options.ts#brands@1#7bb02d8d':
     'Penampil rujukan: opsi Item menampilkan nama merk walau merk terhapus (LEFT JOIN dari item hidup aktif); tak ada keputusan hak atau aturan.',
   'server/src/modules/serialwh/options.ts#item_business_units@1#a82e00c6':
     'Anak dari item yang SUDAH tersaring (daftar id berasal dari kueri item hidup di atasnya); hanya mengambil BU tertaut item untuk label opsi.',
@@ -138,7 +138,7 @@ export const SOFT_DELETE_EXEMPT: Record<string, string> = {
     'Baca/tulis merk menurut id oleh pemanggil yang menilai `deletedAt` sendiri (hapus, pulihkan, status; rujukan merk item tetap sah walau terhapus).',
   'server/src/modules/brand/service.ts#brands@3#7a248a06':
     'Baca merk menurut id (hidup atau terhapus) untuk hapus/pulihkan/status; pemanggil menilai `deletedAt`.',
-  'server/src/modules/desktop/catalog.ts#brands@1#af3aaa4c':
+  'server/src/modules/desktop/catalog.ts#brands@1#1d7ab4a7':
     'Nama merk untuk tampilan/rujukan: merk terhapus tetap memberi nama pada item yang memakainya (keputusan T1, rujukan tersimpan tetap sah).',
   'server/src/modules/item/repo.ts#items@2#ebd0f806':
     'Baca menurut id yang SUDAH lolos penyaring hidup di pemanggil (daftar/detail) atau perencana hapus/pulihkan yang menilai `deletedAt` sendiri; JOIN merk = nama untuk tampilan.',
@@ -160,7 +160,7 @@ export const SOFT_DELETE_EXEMPT: Record<string, string> = {
     'JOIN merk untuk nama tampilan/penjaga: item disaring `liveWhere` di kueri yang sama; merk terhapus tetap memberi nama (T1).',
   'server/src/modules/item/service.ts#brands@5#1d26e0dc':
     'JOIN merk untuk nama tampilan/penjaga: item disaring `liveWhere` di kueri yang sama; merk terhapus tetap memberi nama (T1).',
-  'server/src/modules/serial/service.ts#brands@1#6019107b':
+  'server/src/modules/serial/service.ts#brands@1#375e12c5':
     'Nama merk untuk tampilan/rujukan: merk terhapus tetap memberi nama pada item yang memakainya (keputusan T1, rujukan tersimpan tetap sah).',
   'server/src/modules/brand/service.ts#items@1#b51020fe':
     'Ganti nama merk: mengunci (FOR UPDATE) dan menurunkan ulang `items.key` SEMUA item merk itu, termasuk yang terhapus (T4: kunci item terhapus ikut berubah agar tetap konsisten saat dipulihkan).',
@@ -700,4 +700,24 @@ export const SOFT_DELETE_EXEMPT: Record<string, string> = {
     'Pulihkan unit pair: nomor ke-2 unit ini dicari termasuk yang terhapus bersama induknya (itulah yang dipulihkan)',
   'server/src/modules/serial/soft-delete.ts#items@1#c6bf669d':
     'Pemulihan unit pair memeriksa serial_count item apa adanya, juga bila item terhapus (rujukan tersimpan tetap sah)',
+  'server/src/modules/qcform/repo.ts#qc_forms@1#480cf097':
+    'Pemuat per id untuk rute get/hapus/pulihkan/simpan: sengaja membaca form hidup MAUPUN terhapus; pemanggil (readableForm, loadForAction, saveQcForm) menilai deleted_at dan hak (terhapus hanya untuk qcform: manage).',
+  'server/src/modules/qcform/repo.ts#brands@1#aea925e2':
+    'Penampil rujukan: LEFT JOIN merk hanya untuk menampilkan nama merk Tipe tertaut walau merk terhapus; tak ada keputusan hak atau aturan.',
+  'server/src/modules/qcform/service.ts#brands@1#d75067e9':
+    'Penampil rujukan: pemilih Tipe menampilkan nama merk walau merk terhapus (LEFT JOIN dari item hidup); tak ada keputusan hak atau aturan.',
+  'server/src/modules/serial/qc-result-read.ts#qc_forms@1#1fcba4c2':
+    'Nama form tetap tampil pada hasil lama walau form-nya kemudian dihapus (hasil Tipe tetap terbaca); hanya label, tanpa efek aturan',
+  'server/src/modules/item/repo.ts#qc_forms@1#6fdd8497':
+    'Penampil rujukan: nama Form QC tertaut pada item tetap tampil walau form terhapus (qcFormDeleted menandainya); hanya label, bukan keputusan hak atau aturan.',
+  'server/src/modules/serial/qc-pdf/repo.ts#business_units@1#c047d343':
+    'Penampil rujukan: memuat kode/nama BU asal atau tujuan kejadian hasil QC walau BU sudah dihapus lunak (soft delete 9); hanya label tampilan, bukan hak atau pilihan.',
+  'server/src/modules/serial/report-create.ts#serial_cases@1#ffb4f5ed':
+    'Pemeriksaan idempotensi replay `serialReports.create` (`assertReportReplayMatches`): sengaja membaca seluruh unit yang pernah masuk laporan tanpa saringan hidup agar replay sah setelah hapus lunak / removeUnits tidak ditolak CONFLICT palsu (keputusan pemilik 2026-11-23).',
+  'server/src/modules/serial/report-create.ts#serials@1#ffb4f5ed':
+    'Pemeriksaan idempotensi replay `serialReports.create` (`assertReportReplayMatches`): sengaja membaca `serials` tanpa `liveWhere` agar replay sah atas serial yang kemudian dihapus lunak tetap cocok; hak baca tetap diperiksa oleh `getSerialReport`.',
+  'server/src/modules/serial/report-create.ts#serial_numbers@1#ffb4f5ed':
+    'Pemeriksaan idempotensi replay `serialReports.create` (`assertReportReplayMatches`): sengaja membaca slot 2 `serial_numbers` tanpa `liveWhere` agar unit berpasangan yang kemudian dihapus lunak tetap cocok pada replay.',
+  'server/src/modules/serial/report-create.ts#serial_events@1#18182b92':
+    'Pemeriksaan idempotensi replay `serialReports.create` (`assertReportReplayMatches`): membaca riwayat ganti nomor `data_changed` milik serial anggota laporan (termasuk yang terhapus lunak) agar replay setelah `serials.update` tetap cocok.',
 };

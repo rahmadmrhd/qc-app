@@ -810,6 +810,45 @@ test('ponsel: satu bar bawah berisi ✕, kotak centang, N dipilih, Batal, dan Si
   expect(screen.getByRole('button', { name: /Simpan \(1\)/ })).toBeInTheDocument();
 });
 
+test('W7: Item dengan hasQcForm menampilkan Alert warning tetapi tetap bisa disimpan tanpa mengisi Form QC', async () => {
+  const base = apiMock.getMockImplementation();
+  apiMock.mockImplementation((id: string, input: Record<string, unknown>) => {
+    if (id === 'serialWarehouse.itemOptions') {
+      const ids = input.ids as string[] | undefined;
+      const items = [
+        whItem({ hasQcForm: true }),
+        whItem({
+          id: 'item2',
+          label: 'Tenda SG8',
+          brandName: 'Tenda',
+          model: 'SG8',
+          hasQcForm: false,
+        }),
+      ];
+      return Promise.resolve({
+        items: ids ? items.filter((entry) => ids.includes(entry.id)) : items,
+        nextCursor: null,
+      });
+    }
+    return base ? base(id, input) : Promise.resolve(null);
+  });
+
+  await renderPage();
+  // Pilih Item tanpa Form QC -> tanpa peringatan Form QC.
+  await pickLink(screen, 'Item', 'Tenda SG8');
+  expect(screen.queryByText(/Tipe ini punya Form QC aktif/)).toBeNull();
+
+  // Ganti ke Item berform QC -> peringatan warning muncul, Simpan tetap bisa dijalankan.
+  await pickLink(screen, 'Item', 'Tenda AX300');
+  const alert = await screen.findByRole('alert');
+  expect(alert).toHaveTextContent(/Tipe ini punya Form QC aktif/);
+  expect(alert).toHaveTextContent(/cek ulang/i);
+
+  await scan('WHQC01');
+  const saveBtn = await screen.findByRole('button', { name: /Simpan \(1\)/ });
+  expect(saveBtn).toBeEnabled();
+});
+
 /** Klik Simpan & salin, lalu konfirmasi ringkasan (langkah kedua) bila tampil. */
 async function clickSave() {
   await userEvent.click(await screen.findByRole('button', { name: 'Simpan & salin' }));

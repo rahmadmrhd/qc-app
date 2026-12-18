@@ -1,3 +1,5 @@
+import type { SerialExistingDto, SerialItemQcFormDto } from '@shared/contract';
+import type { QcAnswers, QcFieldType, QcFormField } from '@shared/qc-form';
 import {
   SERIAL_LIMITS,
   SERIAL_PROOF_LIMITS,
@@ -6,6 +8,7 @@ import {
 } from '@shared/serials';
 import type { StagingExisting, StagingRow, StagingSticker } from './draft';
 import { type ProofPhotoRef, proofThumbUrl } from './proof-source';
+import { parseStagingQcForm } from './qc-form';
 
 const PREFIX = 'qc.serial.draft:';
 
@@ -83,6 +86,91 @@ function isSerialStatus(value: unknown): value is SerialStatus {
  * Penanda Cek ulang tersimpan (`existing`). Draf lama tidak punya field ini (= baris biasa); bentuk yang rusak
  * dibuang seluruhnya (baris dipulihkan sebagai baris biasa dan dicek ulang ke server saat halaman dibuka).
  */
+const QC_FIELD_TYPES: readonly string[] = [
+  'section',
+  'text',
+  'textarea',
+  'number',
+  'select',
+  'multi',
+  'passfail',
+  'date',
+];
+
+function readQcFields(rawFields: unknown): QcFormField[] | undefined {
+  if (!Array.isArray(rawFields)) return undefined;
+  const fields: QcFormField[] = [];
+  for (const entry of rawFields) {
+    if (!isRecord(entry)) return undefined;
+    const key = text(entry, 'key');
+    const type = text(entry, 'type');
+    const label = text(entry, 'label');
+    const help = text(entry, 'help');
+    const unit = text(entry, 'unit');
+    const required = Object.hasOwn(entry, 'required') ? entry.required : undefined;
+    const options = Object.hasOwn(entry, 'options') ? entry.options : undefined;
+    if (
+      key === null ||
+      type === null ||
+      !QC_FIELD_TYPES.includes(type) ||
+      label === null ||
+      help === null ||
+      unit === null ||
+      typeof required !== 'boolean' ||
+      !Array.isArray(options) ||
+      !options.every((option) => typeof option === 'string')
+    ) {
+      return undefined;
+    }
+    fields.push({
+      key,
+      type: type as QcFieldType,
+      label,
+      help,
+      required,
+      unit,
+      options: [...(options as string[])],
+    });
+  }
+  return fields;
+}
+
+function readQcFormDef(value: unknown): SerialItemQcFormDto | undefined {
+  if (!isRecord(value)) return undefined;
+  const formId = text(value, 'formId');
+  const name = text(value, 'name');
+  const versionId = text(value, 'versionId');
+  const version = Object.hasOwn(value, 'version') ? value.version : undefined;
+  const fields = readQcFields(Object.hasOwn(value, 'fields') ? value.fields : undefined);
+  if (formId === null || formId === '' || name === null || versionId === null || versionId === '') {
+    return undefined;
+  }
+  if (typeof version !== 'number' || !Number.isInteger(version) || version < 0) return undefined;
+  if (!fields) return undefined;
+  return { formId, name, versionId, version, fields };
+}
+
+function readQcResultSeed(value: unknown): SerialExistingDto['qcResult'] | undefined {
+  if (!isRecord(value)) return undefined;
+  const versionId = text(value, 'versionId');
+  const version = Object.hasOwn(value, 'version') ? value.version : undefined;
+  const verdict = Object.hasOwn(value, 'verdict') ? value.verdict : undefined;
+  const rawAnswers = Object.hasOwn(value, 'answers') ? value.answers : undefined;
+  const fields = readQcFields(Object.hasOwn(value, 'fields') ? value.fields : undefined);
+  if (versionId === null || versionId === '') return undefined;
+  if (typeof version !== 'number' || !Number.isInteger(version) || version < 0) return undefined;
+  if (verdict !== 'pass' && verdict !== 'fail') return undefined;
+  if (!isRecord(rawAnswers) || !fields) return undefined;
+  const answers: QcAnswers = {};
+  for (const [k, v] of Object.entries(rawAnswers)) {
+    if (typeof v === 'string') answers[k] = v;
+    else if (Array.isArray(v) && v.every((entry) => typeof entry === 'string')) {
+      answers[k] = [...(v as string[])];
+    } else return undefined;
+  }
+  return { versionId, version, answers, fields, verdict };
+}
+
 function readExisting(value: unknown): StagingExisting | undefined {
   if (!isRecord(value)) return undefined;
   const id = text(value, 'id');
@@ -118,6 +206,16 @@ function readExisting(value: unknown): StagingExisting | undefined {
     ...(Array.isArray(value.serials) && value.serials.every((entry) => typeof entry === 'string')
       ? { serials: [...(value.serials as string[])] }
       : {}),
+    ...(() => {
+      const qcResult = readQcResultSeed(
+        Object.hasOwn(value, 'qcResult') ? value.qcResult : undefined,
+      );
+      return qcResult ? { qcResult } : {};
+    })(),
+    ...(() => {
+      const qcForm = readQcFormDef(Object.hasOwn(value, 'qcForm') ? value.qcForm : undefined);
+      return qcForm ? { qcForm } : {};
+    })(),
   };
 }
 
@@ -184,6 +282,15 @@ function readRow(raw: unknown): StagingRow | null {
   if (raw.serialCount === 2) row.serialCount = 2;
   const existing = readExisting(Object.hasOwn(raw, 'existing') ? raw.existing : undefined);
   if (existing) row.existing = existing;
+  // Hasil Form QC: draf lama tanpa field = baris biasa; bentuk rusak dibuang (baris diisi ulang).
+  const qcForm = parseStagingQcForm(Object.hasOwn(raw, 'qcForm') ? raw.qcForm : undefined);
+  if (qcForm) row.qcForm = qcForm;
+  if (Object.hasOwn(raw, 'needsFormRefill') && raw.needsFormRefill === true) {
+    row.needsFormRefill = true;
+  }
+  if (Object.hasOwn(raw, 'qcFormRequired') && raw.qcFormRequired === true) {
+    row.qcFormRequired = true;
+  }
   const result = text(raw, 'result');
   if (notGood) {
     row.result = 'invalid';

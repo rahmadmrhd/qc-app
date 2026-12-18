@@ -6,15 +6,13 @@ import type { IsKnown } from '../lib/scan-table';
 import { cameraSupported } from '../lib/use-camera-scanner';
 import type { ProofSession } from '../lib/use-proof-uploads';
 import type { CameraScanDialogProps } from './camera-scan-dialog';
+import type { QcScanContext } from './qc-scan-dialog';
 import type { StrictInfo, StrictScanDialogProps } from './strict-scan-dialog';
+import { StrictScanHost } from './strict-scan-host';
 
 // Dialog kamera (dan mesin pembacanya) dimuat malas: tidak membesarkan potongan halaman sebelum dipakai.
 const CameraScanDialog = lazy(() =>
   import('./camera-scan-dialog').then((module) => ({ default: module.CameraScanDialog })),
-);
-
-const StrictScanDialog = lazy(() =>
-  import('./strict-scan-dialog').then((module) => ({ default: module.StrictScanDialog })),
 );
 
 /** Konteks item wajib foto: tombol membuka dialog dua langkah (scan satu serial lalu konfirmasi + foto). */
@@ -28,6 +26,8 @@ export interface StrictScan {
   proof: ProofSession;
   /** Sisa kapasitas draft; habis = dialog hanya memberi tahu batas (lihat `StrictScanDialogProps.capacity`). */
   capacity?: () => number;
+  /** Tipe berform: scan lalu dialog Form QC (menggantikan dialog konfirmasi wajib foto biasa). */
+  qc?: QcScanContext | undefined;
 }
 
 export interface CameraScanButtonProps {
@@ -90,18 +90,7 @@ export function CameraScanButton({
         <ScanBarcode aria-hidden />
       </Button>
       {open && strict ? (
-        <Suspense fallback={null}>
-          <StrictScanDialog
-            open={open}
-            onOpenChange={setOpen}
-            info={strict.info}
-            ownerId={ownerId}
-            proof={strict.proof}
-            isKnown={strict.isKnown}
-            onConfirm={strict.onConfirm}
-            capacity={strict.capacity}
-          />
-        </Suspense>
+        <StrictScanHost strict={strict} ownerId={ownerId} onClose={() => setOpen(false)} />
       ) : null}
       {open && !strict ? (
         <Suspense fallback={null}>

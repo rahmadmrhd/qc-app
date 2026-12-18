@@ -1,3 +1,4 @@
+import { formatBuLabel } from '@shared/business-units';
 import type { StagingRow } from './draft';
 
 /** Satu kartu ringkasan: kombinasi unik BU, Item, Lokasi, dan Tanggal uji, beserta jumlah serialnya. */
@@ -15,6 +16,8 @@ export interface SaveConfirmGroup {
 export interface SaveConfirmSummary {
   total: number;
   newCount: number;
+  /** Baris Form QC "Tidak lolos" (baru maupun cek ulang): wajib dibuatkan laporan rusak sebelum disimpan (tidak ada = 0). */
+  failCount?: number;
   groups: SaveConfirmGroup[];
 }
 
@@ -22,11 +25,17 @@ export interface SaveConfirmSummary {
 export function saveConfirmSummaryOf(rows: readonly StagingRow[]): SaveConfirmSummary {
   const groups = new Map<string, SaveConfirmGroup>();
   for (const row of rows) {
+    const existingFail = row.existing !== undefined && row.qcForm?.verdict === 'fail';
+    // Cek ulang Tidak lolos tidak memindahkan BU: selalu tampilkan BU serial saat ini, bukan BU tujuan lain.
+    const bu =
+      existingFail && row.existing?.buCode
+        ? formatBuLabel({ code: row.existing.buCode, name: row.existing.buName })
+        : row.buLabel;
     const stickers = (row.stickers ?? [])
       .filter((sticker) => sticker.qty > 0)
-      .map((sticker) => ({ name: sticker.name, qty: sticker.qty }));
+      .map((sticker) => ({ name: sticker.name, qty: existingFail ? 1 : sticker.qty }));
     const key = JSON.stringify([
-      row.buLabel,
+      bu,
       row.itemLabel,
       row.locationLabel,
       row.testDate,
@@ -37,7 +46,7 @@ export function saveConfirmSummaryOf(rows: readonly StagingRow[]): SaveConfirmSu
       found.count++;
     } else {
       groups.set(key, {
-        bu: row.buLabel,
+        bu,
         item: row.itemLabel,
         location: row.locationLabel,
         testDate: row.testDate,
@@ -46,9 +55,11 @@ export function saveConfirmSummaryOf(rows: readonly StagingRow[]): SaveConfirmSu
       });
     }
   }
+  const failCount = rows.filter((row) => row.qcForm?.verdict === 'fail').length;
   return {
     total: rows.length,
     newCount: rows.filter((row) => row.existing === undefined).length,
+    ...(failCount > 0 ? { failCount } : {}),
     groups: [...groups.values()],
   };
 }

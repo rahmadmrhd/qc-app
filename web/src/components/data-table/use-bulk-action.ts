@@ -16,6 +16,11 @@ export interface BulkActionOptions<T> {
   /** Memuat ulang data; dipanggil bila ada tahap gagal atau id hilang (`NOT_FOUND`). */
   reload?: () => void;
   /**
+   * Ukuran potongan per panggilan `send` (bawaan `BATCH_MAX` = 100); isi `1` untuk modul tanpa rute batch server agar
+   * tiap id berjalan berurutan dan kegagalan sebagian tetap melaporkan hasil yang sudah selesai.
+   */
+  chunkSize?: number;
+  /**
    * Apakah aksi ini berlaku bagi baris `id` (mis. Aktifkan hanya bagi yang Nonaktif, Hapus hanya bagi yang dapat
    * dihapus). Hanya id yang lolos yang dikirim (id lain tetap terpilih, tak disentuh), dan `eligibleCount` dipakai bar
    * massal: tombol aksi tampil bila minimal satu baris terpilih memenuhi syaratnya (keputusan pemilik 2026-11-23).
@@ -56,14 +61,16 @@ export function useBulkAction<T>(options: BulkActionOptions<T>): {
 
   const run = useCallback(async () => {
     if (running.current) return;
-    const { selection, send, verb, subject, onResults, reload, undo, eligible } = latest.current;
+    const { selection, send, verb, subject, onResults, reload, undo, eligible, chunkSize } =
+      latest.current;
     const ids = [...selection.selected].filter((id) => eligible?.(id) ?? true);
     if (ids.length === 0) return;
     const undoable = undo ? new Set(undo.changed ? undo.changed(ids) : ids) : null;
+    const batchOptions = chunkSize !== undefined ? { size: chunkSize } : undefined;
     running.current = true;
     setBusy(true);
     try {
-      const outcome = await runChunkedBatch(ids, send);
+      const outcome = await runChunkedBatch(ids, send, batchOptions);
       if (outcome.results.length > 0) onResults?.(outcome.results);
       if (outcome.doneIds.length > 0) selection.remove(outcome.doneIds);
       const summary = batchSummary(outcome, verb, subject);
@@ -78,7 +85,7 @@ export function useBulkAction<T>(options: BulkActionOptions<T>): {
               onClick: () => {
                 if (undoing || pending.length === 0) return;
                 undoing = true;
-                void runChunkedBatch(pending, undo.run)
+                void runChunkedBatch(pending, undo.run, batchOptions)
                   .then((result) => {
                     pending = result.failedIds;
                     const note = batchSummary(result, 'dikembalikan', subject);

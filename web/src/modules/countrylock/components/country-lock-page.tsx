@@ -827,6 +827,7 @@ export function CountryLockPage({
           open={recordOpen}
           onOpenChange={setRecordOpen}
           draft={{ rows: draft.rows, replace: draft.replace, saveFailed: draft.saveFailed }}
+          catalog={catalog.snapshot?.catalog ?? null}
         />
       ) : null}
 

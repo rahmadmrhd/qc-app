@@ -181,6 +181,7 @@ export function ReportTimelineList({ items, mentions, publicFileUrl }: ReportTim
                         u.stage)
                       : null;
                     const rowPhotos = u.photoIds ?? [];
+                    const rowChanges = u.changes ?? [];
                     return (
                       <li
                         key={`${item.id}-${u.caseId}-${u.serialId}`}
@@ -203,6 +204,32 @@ export function ReportTimelineList({ items, mentions, publicFileUrl }: ReportTim
                             className="mt-1 text-xs"
                             {...(mentions ? { mentions } : {})}
                           />
+                        ) : null}
+                        {rowChanges.length > 0 ? (
+                          <ul
+                            className="mt-1.5 flex flex-wrap gap-1"
+                            aria-label={`Perubahan ${serialLabel(u)}`}
+                          >
+                            {rowChanges.map((c) => (
+                              <li key={`${c.field}|${c.from}|${c.to}`}>
+                                <Badge
+                                  variant="soft"
+                                  color="secondary"
+                                  className="h-auto whitespace-normal py-0.5 text-[11px]"
+                                >
+                                  {`${FIELD_LABEL[c.field] ?? c.field}: ${
+                                    c.field === 'note' && c.from !== null
+                                      ? noteSummary(c.from)
+                                      : c.from || '—'
+                                  } → ${
+                                    c.field === 'note' && c.to !== null
+                                      ? noteSummary(c.to)
+                                      : c.to || '—'
+                                  }`}
+                                </Badge>
+                              </li>
+                            ))}
+                          </ul>
                         ) : null}
                         {rowPhotos.length > 0 ? (
                           <div className="mt-1.5 flex flex-wrap gap-1.5">

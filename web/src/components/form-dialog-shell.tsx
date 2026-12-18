@@ -33,6 +33,7 @@ export function FormDialogShell({
   submitting,
   submitDisabled,
   submitLabel = 'Simpan',
+  cancelLabel,
   size = 'md',
   autoFocusField = true,
   children,
@@ -46,6 +47,8 @@ export function FormDialogShell({
   /** Menonaktifkan Simpan tanpa tampil sibuk (mis. gambar masih diunggah). */
   submitDisabled?: boolean;
   submitLabel?: string;
+  /** Label tombol batal/tutup; bawaan mengikuti `ACTIONS.cancel` ("Batal"). */
+  cancelLabel?: string;
   size?: FormDialogSize;
   /** Fokus otomatis field pertama di desktop non-sentuh (pasang `false` pada form edit). */
   autoFocusField?: boolean;
@@ -60,7 +63,12 @@ export function FormDialogShell({
         </FormDialogHeader>
         {children}
         <FormDialogFooter>
-          <ActionButton action="cancel" onClick={() => onOpenChange(false)} disabled={submitting} />
+          <ActionButton
+            action="cancel"
+            {...(cancelLabel !== undefined ? { label: cancelLabel } : {})}
+            onClick={() => onOpenChange(false)}
+            disabled={submitting}
+          />
           <ActionButton
             action="save"
             type="submit"

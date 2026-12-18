@@ -43,6 +43,7 @@ test('item tanpa izin disembunyikan dan grup kosong dibuang', () => {
       arrival: 'none',
       countrylock: 'none',
       dashboard: 'none',
+      qcform: 'none',
     },
     businessUnits: [],
     locations: [],
@@ -90,6 +91,7 @@ test('item berlingkup lokasi mengikuti lokasi aktif yang dipilih', () => {
       arrival: 'none',
       countrylock: 'none',
       dashboard: 'none',
+      qcform: 'none',
     },
     businessUnits: [],
     locations: [
@@ -164,6 +166,7 @@ test('item dengan daftar izin tampil bila salah satu terpenuhi; tidak bila tak s
         arrival: 'none',
         countrylock: 'none',
         dashboard: 'none',
+        qcform: 'none',
       },
       businessUnits: [],
       locations: [location(perms)],
@@ -315,6 +318,7 @@ function stickerMe(permissions: Partial<MeDto['permissions']>): MeDto {
       arrival: 'none',
       countrylock: 'none',
       dashboard: 'none',
+      qcform: 'none',
       ...permissions,
     },
     businessUnits: [],
@@ -434,6 +438,18 @@ test('Postel (sticker view): tampil dengan izin, hilang tanpa izin, aktif di sem
   expect(visibleLabels(stickerMe({ sticker: 'none' }))).not.toContain('Postel');
   for (const path of ['/postel', '/postel/new', '/postel/p1', '/postel/p1/edit'])
     expect(isNavItemActive(postel, at(path))).toBe(true);
+});
+
+test('Form QC (qcform view): tampil dengan izin, aktif di semua rute /qcform', () => {
+  const form = itemTo('/qcform');
+  expect(form).toMatchObject({
+    label: 'Form QC',
+    permission: { module: 'qcform', level: 'view' },
+  });
+  expect(visibleLabels(stickerMe({ qcform: 'view' }))).toContain('Form QC');
+  expect(visibleLabels(stickerMe({ qcform: 'none' }))).not.toContain('Form QC');
+  for (const path of ['/qcform', '/qcform/new', '/qcform/f1', '/qcform/f1/edit'])
+    expect(isNavItemActive(form, at(path))).toBe(true);
 });
 
 function meWithSerial(
