@@ -72,7 +72,7 @@ export async function listArrivalItemOptions(
   const buIdsByItem = new Map<string, string[]>();
   if (page.length > 0) {
     const links = await env.DB.prepare(
-      `SELECT item_id, bu_id FROM item_business_units WHERE item_id IN (${placeholders(page.length)})`,
+      `SELECT l.item_id, l.bu_id FROM item_business_units l JOIN items i ON i.id = l.item_id WHERE ${liveWhere('i')} AND l.item_id IN (${placeholders(page.length)})`,
     )
       .bind(...page.map((row) => row.id))
       .all<{ item_id: string; bu_id: string }>();

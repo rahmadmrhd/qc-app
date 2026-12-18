@@ -358,19 +358,24 @@ describe('rute REST /arrivals', () => {
       skus: ['VENDOR-NEW'],
       skuMap: [{ sku: 'VENDOR-NEW', itemId: ulidOtherBu }],
     });
-    expect(wrongBuMap.ok).toBe(false);
-    if (!wrongBuMap.ok) {
-      expect(wrongBuMap.error.code).toBe('VALIDATION');
-      expect(wrongBuMap.error.message).toBe('Tipe tidak ditemukan');
+    // Pemeriksaan bersikap lunak: pemetaan yang Itemnya tidak valid dilewati (SKU jadi missing), bukan galat
+    // yang membuat seluruh tabel pemeriksaan buntu. Penyimpanan (importRows) tetap menolak.
+    expect(wrongBuMap.ok).toBe(true);
+    if (wrongBuMap.ok) {
+      const list = wrongBuMap.data as unknown as Array<{ status: string; itemId: string | null }>;
+      expect(list[0]).toMatchObject({ status: 'missing', itemId: null });
     }
 
+    // itemId non-ULID (mis. data seed dev) diterima selama Item-nya valid
     const nonUlidMap = await restCall(env, 'edit@gmail.com', 'arrivals.checkSkus', {
       brandId,
       buId: 'bu-a',
       skus: ['VENDOR-NEW'],
       skuMap: [{ sku: 'VENDOR-NEW', itemId: 'i-poe' }],
     });
-    expect(nonUlidMap.ok).toBe(false);
-    if (!nonUlidMap.ok) expect(nonUlidMap.error.code).toBe('VALIDATION');
+    expect(nonUlidMap.ok).toBe(true);
+    if (nonUlidMap.ok) {
+      expect((nonUlidMap.data as unknown as Array<{ status: string }>)[0]?.status).toBe('mapped');
+    }
   });
 });

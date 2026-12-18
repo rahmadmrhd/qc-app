@@ -16,7 +16,6 @@ import type {
   RestoreArrivalInput,
   UpdateArrivalInput,
 } from '@shared/contract';
-import { isUlid } from '@shared/ids';
 import { hasControlChars } from '@shared/postel';
 import { isIsoDate } from '@shared/serials';
 
@@ -191,7 +190,12 @@ function readSkuMap(reader: ReturnType<typeof readObject>): ArrivalSkuMapEntry[]
       reader.fail('skuMap', 'Pemetaan SKU memuat SKU tidak valid');
       return undefined;
     }
-    if (!isUlid(obj.itemId)) {
+    if (
+      typeof obj.itemId !== 'string' ||
+      obj.itemId.trim() === '' ||
+      obj.itemId.length > 100 ||
+      hasControlChars(obj.itemId)
+    ) {
       reader.fail('skuMap', 'Pemetaan SKU memuat itemId tidak valid');
       return undefined;
     }

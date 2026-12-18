@@ -193,9 +193,6 @@ const SKIP_REASONS = {
   arrivalMismatch: 'Ditolak karena tipe berbeda (Barang Masuk)',
 } as const;
 
-/** Jumlah maksimum serial bermasalah gerbang Barang Masuk yang ditulis lengkap sebelum sisanya diringkas. */
-const ARRIVAL_SKIP_FULL_MAX = 20;
-
 const isArrivalMismatchReason = (reason: string): boolean =>
   reason === SKIP_REASONS.arrivalMismatch ||
   (reason.startsWith('Serial ') && reason.includes(' tercatat datang sebagai '));
@@ -253,35 +250,20 @@ async function outputOf(
 
 /**
  * Pesan penolakan bila tak ada serial yang dapat dicatat: ringkasan alasan generik (tanpa data lintas BU).
- * Alasan gerbang tipe Barang Masuk dibatasi `ARRIVAL_SKIP_FULL_MAX` pesan penuh pertama, sisanya diringkas
- * "dan M serial lain ditolak karena tipe berbeda" agar panjang pesan tetap terkendali.
+ * Alasan gerbang tipe Barang Masuk selalu ditulis penuh (tanpa ringkasan).
  */
 function noRecordableMessage(skipped: readonly WarehouseSkippedRowDto[]): string {
   const counts = new Map<string, number>();
   const arrivalFull: string[] = [];
-  let arrivalOverflow = 0;
   for (const row of skipped) {
-    if (row.reason === SKIP_REASONS.arrivalMismatch) {
-      arrivalOverflow += 1;
-    } else if (isArrivalMismatchReason(row.reason)) {
-      if (arrivalFull.length < ARRIVAL_SKIP_FULL_MAX) {
-        arrivalFull.push(row.reason);
-      } else {
-        arrivalOverflow += 1;
-      }
+    if (isArrivalMismatchReason(row.reason)) {
+      arrivalFull.push(row.reason);
     } else {
       counts.set(row.reason, (counts.get(row.reason) ?? 0) + 1);
     }
   }
   const parts: string[] = [...counts].map(([reason, count]) => `${reason} (${count})`);
   parts.push(...arrivalFull);
-  if (arrivalOverflow > 0) {
-    parts.push(
-      arrivalFull.length > 0
-        ? `dan ${arrivalOverflow} serial lain ditolak karena tipe berbeda`
-        : `${arrivalOverflow} serial ditolak karena tipe berbeda`,
-    );
-  }
   const summary = parts.join('; ');
   return `Tidak ada serial yang dapat dicatat${summary === '' ? '' : `. Dilewati: ${summary}`}`;
 }
@@ -714,8 +696,8 @@ async function submitOnce(
     });
   }
   // Gerbang tipe Barang Masuk: serial (nomor 1 maupun 2) yang rujukan kedatangannya berbeda dari item header
-  // dilewati tanpa membatalkan potongan. Pesan penuh ditulis untuk `ARRIVAL_SKIP_FULL_MAX` pertama; selebihnya
-  // memakai alasan ringkas agar ukuran `skipped_json` terkendali (serial tetap tercatat di daftar `skipped`).
+  // dilewati tanpa membatalkan potongan. Pesan SELALU penuh (tipe seharusnya,
+  // nomor entry, Carton ID; spek keputusan 13); `skipped_json` berkolom MEDIUMTEXT.
   if (plans.length > 0) {
     const arrivalChecks = plans.flatMap((plan) =>
       plan.serial2 !== ''
@@ -731,7 +713,6 @@ async function submitOnce(
       const chosenModel = itemRow
         ? itemRow.model.trim()
         : ((await itemModelAny(env.DB, header.itemId)) ?? '');
-      let arrivalFullCount = 0;
       plans = plans.filter((plan) => {
         const firstMismatch = mismatches.get(plan.serial);
         const secondMismatch =
@@ -742,12 +723,7 @@ async function submitOnce(
             ? { serial: plan.serial2, mismatch: secondMismatch }
             : null;
         if (!hit) return true;
-        if (arrivalFullCount < ARRIVAL_SKIP_FULL_MAX) {
-          arrivalFullCount += 1;
-          skip(plan.serial, arrivalMismatchMessage(hit.serial, chosenModel, hit.mismatch));
-        } else {
-          skip(plan.serial, SKIP_REASONS.arrivalMismatch);
-        }
+        skip(plan.serial, arrivalMismatchMessage(hit.serial, chosenModel, hit.mismatch));
         return false;
       });
     }

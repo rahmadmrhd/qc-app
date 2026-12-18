@@ -158,6 +158,33 @@ describe('protokol impor bertahap Barang Masuk', () => {
     expect(done2.number).toBe('BM/UNF/2612-0002');
   });
 
+  test('Serial 2 berisi penanda kosong (-, N/A, none, null) dianggap kosong di server', async () => {
+    const user = await userOf('user1@gmail.com');
+    const started = await importStart(env, user, {
+      clientId: '33333333-3333-3333-3333-333333333333',
+      arrivedOn: '2026-12-18',
+      poNumber: '',
+      brandId,
+      buId: 'bu-unf',
+      note: '',
+      fileName: 'placeholder.xlsx',
+    });
+    const result = await importRows(env, user, started.entryId, {
+      chunkIndex: 0,
+      rows: ['-', '--', 'N/A', 'na', 'none', 'NULL', '   '].map((serial2, i) => ({
+        serial: `SN-PH-${i}`,
+        serial2,
+        sku: 'U-PoE',
+        cartonId: 'C-PH',
+      })),
+    });
+    expect(result).toEqual({ accepted: 7, duplicates: 0, invalid: 0 });
+    const rows = await env.DB.prepare('SELECT COUNT(*) AS n FROM arrival_rows WHERE entry_id = ?')
+      .bind(started.entryId)
+      .first<{ n: number | string }>();
+    expect(Number(rows?.n)).toBe(7);
+  });
+
   test('duplikat dalam/lintas potongan, serial invalid, dan kirim ulang potongan yang sama', async () => {
     const user = await userOf('user1@gmail.com');
     const { entryId } = await importStart(env, user, {
@@ -510,13 +537,13 @@ describe('protokol impor bertahap Barang Masuk', () => {
     });
     expect(okCheck.skuMap).toEqual([{ sku: 'VENDOR-X-EU', itemId: validUlid }]);
 
-    // itemId bukan ULID ditolak
+    // itemId kosong ditolak
     expect(() =>
       validateCheckArrivalSkus({
         brandId: 'b1',
         buId: 'bu1',
         skus: ['VENDOR-X'],
-        skuMap: [{ sku: 'VENDOR-X', itemId: 'bukan-ulid' }],
+        skuMap: [{ sku: 'VENDOR-X', itemId: '' }],
       }),
     ).toThrow();
 

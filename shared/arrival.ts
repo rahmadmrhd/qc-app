@@ -60,3 +60,11 @@ export function arrivalEntryNumber(buCode: string, now: Date, seq: number): stri
   const mm = String(month).padStart(2, '0');
   return `BM/${buCode}/${yy}${mm}-${String(seq).padStart(4, '0')}`;
 }
+
+const SERIAL2_EMPTY_PLACEHOLDERS = new Set(['-', '--', '—', '–', 'n/a', 'na', 'null', 'none']);
+
+/** Isi Serial 2 yang dianggap kosong: spasi saja atau penanda kosong umum (`-`, `N/A`, `none`, ...). Dipakai klien dan server. */
+export function isEmptySerial2(raw: string): boolean {
+  const trimmed = raw.trim();
+  return trimmed === '' || SERIAL2_EMPTY_PLACEHOLDERS.has(trimmed.toLowerCase());
+}

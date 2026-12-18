@@ -45,7 +45,7 @@ export async function findArrivalMismatches(
     const slice = uniqueSerials.slice(start, start + ARRIVAL_LIMITS.chunkRows);
     const result = await db
       .prepare(
-        `SELECT r.serial, r.item_id, r.sku, r.carton_id, e.number AS entry_number, i.model AS item_model FROM arrival_rows r JOIN arrival_entries e ON e.id = r.entry_id LEFT JOIN items i ON i.id = r.item_id AND ${liveWhere('i')} WHERE ${liveWhere('e')} AND e.status = 'active' AND r.serial IN (${placeholders(slice.length)}) ORDER BY e.arrived_on DESC, e.created_at DESC, e.id DESC`,
+        `SELECT r.serial, r.item_id, r.sku, r.carton_id, e.number AS entry_number, i.model AS item_model FROM arrival_rows r JOIN arrival_entries e ON e.id = r.entry_id LEFT JOIN items i ON i.id = r.item_id WHERE ${liveWhere('e')} AND e.status = 'active' AND r.serial IN (${placeholders(slice.length)}) ORDER BY e.arrived_on DESC, e.created_at DESC, e.id DESC`,
       )
       .bind(...slice)
       .all<GateRow>();

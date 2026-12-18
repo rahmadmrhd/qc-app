@@ -89,6 +89,8 @@ export async function resolveSkus(
     buId: string;
     skus: readonly string[];
     skuMap?: readonly ArrivalSkuMapEntry[];
+    /** Pemeriksaan (bukan simpan): pemetaan yang Itemnya sudah tidak valid dilewati (SKU jadi `missing`), bukan menggagalkan seluruh daftar. */
+    skipInvalidMap?: boolean;
   },
 ): Promise<ArrivalSkuCheckDto[]> {
   const unique: Array<{ sku: string; key: string }> = [];
@@ -150,6 +152,7 @@ export async function resolveSkus(
       // `assertArrivalBu` edit pemanggil). Tidak membedakan FORBIDDEN agar keberadaan item lain tidak bocor.
       const target = candidatesById.get(entry.itemId.trim());
       if (!target) {
+        if (input.skipInvalidMap) continue;
         throw appError('VALIDATION', 'Tipe tidak ditemukan', { skuMap: 'Tipe tidak ditemukan' });
       }
       byMappedKey.set(key, { id: target.id, model: target.model });
@@ -211,5 +214,5 @@ export async function checkArrivalSkus(
   input: CheckArrivalSkusInput,
 ): Promise<ArrivalSkuCheckDto[]> {
   assertArrivalBu(user, input.buId, 'edit');
-  return resolveSkus(env, input);
+  return resolveSkus(env, { ...input, skipInvalidMap: true });
 }

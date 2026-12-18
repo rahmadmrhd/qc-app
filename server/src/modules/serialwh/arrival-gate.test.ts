@@ -215,7 +215,7 @@ describe('serialwh submit: gerbang tipe Barang Masuk', () => {
     expect(Number(dispatches?.n)).toBe(0);
   });
 
-  test('S6b: >20 serial salah tipe diringkas di noRecordableMessage dan di skipped_json', async () => {
+  test('S6b: 25 serial salah tipe semuanya bermesan penuh di noRecordableMessage dan di skipped_json', async () => {
     const badSerials = Array.from(
       { length: 25 },
       (_, i) => `WH-CAP-${String(i + 1).padStart(2, '0')}`,
@@ -231,24 +231,23 @@ describe('serialwh submit: gerbang tipe Barang Masuk', () => {
       })),
     });
 
-    // Semua 25 salah tipe -> noRecordableMessage memuat 20 pesan penuh lalu ringkasan sisa 5.
+    // Semua 25 salah tipe -> noRecordableMessage memuat 25 pesan penuh (tanpa ringkasan).
     const allBad = await submit(badSerials.map((serial) => fresh(serial)));
     expect(allBad.ok).toBe(false);
     expect(allBad.error.code).toBe('VALIDATION');
     expect(allBad.error.message).toContain('WH-CAP-01');
-    expect(allBad.error.message).toContain('WH-CAP-20');
-    expect(allBad.error.message).not.toContain('WH-CAP-21');
-    expect(allBad.error.message).toContain('dan 5 serial lain ditolak karena tipe berbeda');
+    expect(allBad.error.message).toContain('WH-CAP-25');
+    expect(allBad.error.message).toContain('K-25');
+    expect(allBad.error.message).not.toContain('lain ditolak karena tipe berbeda');
 
-    // 25 salah tipe + 1 sah -> tersimpan; 20 pertama di skipped memakai pesan penuh, 5 sisanya ringkas.
+    // 25 salah tipe + 1 sah -> tersimpan; semua 25 di skipped memakai pesan penuh.
     const mixed = await submit([...badSerials.map((serial) => fresh(serial)), fresh('WH-CAP-OK')]);
     expect(mixed.ok).toBe(true);
     expect(mixed.data.created).toBe(1);
     expect(mixed.data.skipped).toHaveLength(25);
     expect(mixed.data.skipped[0]?.reason).toContain('BM/A/2611-0025');
-    expect(mixed.data.skipped[19]?.reason).toContain('BM/A/2611-0025');
-    expect(mixed.data.skipped[20]?.reason).toBe('Ditolak karena tipe berbeda (Barang Masuk)');
-    expect(mixed.data.skipped[24]?.reason).toBe('Ditolak karena tipe berbeda (Barang Masuk)');
+    expect(mixed.data.skipped[24]?.reason).toContain('BM/A/2611-0025');
+    expect(mixed.data.skipped[24]?.reason).toContain('K-25');
   });
 
   test('S6c: jalur serial existing dengan Item terhapus tetap menyebut nama model item terpilih di pesan', async () => {

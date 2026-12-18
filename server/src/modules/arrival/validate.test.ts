@@ -120,7 +120,7 @@ describe('arrival/validate (S4, D1, D2, S11)', () => {
         brandId: 'b1',
         buId: 'bu1',
         skus: ['VENDOR-X'],
-        skuMap: [{ sku: 'VENDOR-X', itemId: 'bukan-ulid' }],
+        skuMap: [{ sku: 'VENDOR-X', itemId: '' }],
       }),
     );
     catchValidation(() =>

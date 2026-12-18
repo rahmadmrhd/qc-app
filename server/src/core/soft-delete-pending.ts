@@ -616,4 +616,6 @@ export const SOFT_DELETE_EXEMPT: Record<string, string> = {
     'Penampil rujukan: kartu Kedatangan pada detail serial tetap menampilkan kode/nama BU entry walau BU terhapus (BU terhapus tetap memberi nama dan hak, soft delete butir 9).',
   'server/src/modules/arrival/serial-arrival.ts#items@1#4037ea2d':
     'Penampil rujukan: kartu Kedatangan pada detail serial tetap menampilkan nama tipe rujukan walau item terhapus (LEFT JOIN, cadangan `sku` bila kosong); catatan historis, bukan pilihan tulis.',
+  'server/src/modules/arrival/gate.ts#items@1#35af3762':
+    'Rujukan historis: nama tipe entry tetap dibaca walau Item sudah terhapus (konsisten dengan kartu Kedatangan)',
 };

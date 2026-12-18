@@ -144,8 +144,9 @@ Anti-tujuan (dianggap gagal walau secara teknis jalan):
 ### 5.3 Pencocokan SKU ke Item
 
 Nama dinormalisasi dengan fungsi kunci tipe yang sudah ada (`normalizeModelKey`, membedakan `+`, `++`, desimal).
-Urutan penentuan Item untuk satu SKU: (1) pemetaan manual `skuMap` dari klien bila SKU tidak cocok otomatis (Item divalidasi ulang di server); (2) lewat kunci tipe
-`model` atau kunci alias Item hidup (tidak terhapus; Item nonaktif tetap dihitung) milik Brand entry dan BU entry;
+Urutan penentuan Item untuk satu SKU: (1) lewat kunci tipe
+`model` atau kunci alias Item hidup (tidak terhapus; Item nonaktif tetap dihitung) milik Brand entry dan BU entry (cocok otomatis SELALU menang);
+(2) bila tidak cocok, pemetaan manual `skuMap` dari klien (Item divalidasi ulang di server; pada pemeriksaan pemetaan yang Itemnya sudah tidak valid dilewati sehingga SKU menjadi `missing`, pada penyimpanan ditolak);
 (3) tidak ada = error dengan saran tipe mirip (kemiripan memakai kunci tanpa pemisah, awalan sama, dan jarak
 edit kecil; ranking diserahkan ke pembangun). Kecocokan lewat alias dianggap cocok tanpa peringatan. Peringatan
 muncul hanya bila yang cocok adalah `model` dan penulisannya berbeda dari SKU.

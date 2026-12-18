@@ -7,7 +7,7 @@ import { newId } from '@server/core/id';
 import { baseIndexName } from '@server/core/index-names';
 import { liveWhere } from '@server/core/soft-delete';
 import type { UserContext } from '@server/modules/access/context';
-import { skuKeyOf, stripCountryCode } from '@shared/arrival';
+import { isEmptySerial2, skuKeyOf, stripCountryCode } from '@shared/arrival';
 import type {
   ArrivalDto,
   ImportArrivalFinishInput,
@@ -220,12 +220,8 @@ export async function importRows(
     }
     const cartonId = row.cartonId.trim();
     pushSerial(row.serial, resolved.cleanSku, resolved.itemId, cartonId);
-    if (row.serial2 !== undefined && row.serial2 !== '') {
-      // Spasi kosong tanpa karakter kontrol dianggap tidak ada serial2; teks berisi karakter kontrol tetap invalid.
-      const onlySpaces = row.serial2.trim() === '' && serialProblem(row.serial2) === 'empty';
-      if (!onlySpaces) {
-        pushSerial(row.serial2, resolved.cleanSku, resolved.itemId, cartonId);
-      }
+    if (row.serial2 !== undefined && !isEmptySerial2(row.serial2)) {
+      pushSerial(row.serial2, resolved.cleanSku, resolved.itemId, cartonId);
     }
   }
 
