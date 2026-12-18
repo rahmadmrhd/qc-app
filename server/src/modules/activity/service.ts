@@ -4,6 +4,7 @@ import { appError } from '@server/core/errors';
 import type { UserContext } from '@server/modules/access/context';
 import { assertAccessRecordReadable } from '@server/modules/access/service';
 import { parseAuditCursor } from '@server/modules/access/validate';
+import { assertArrivalReadable } from '@server/modules/arrival/service';
 import { assertBrandReadable } from '@server/modules/brand/service';
 import { assertCustomerReadable } from '@server/modules/customer/service';
 import { loadAccessibleReport } from '@server/modules/dashboard/report/service';
@@ -45,6 +46,7 @@ const STICKER_VIEW: Alternatives = [['sticker', 'view']];
 const QR_VIEW: Alternatives = [['qrcode', 'view']];
 const ACCESS_VIEW: Alternatives = [['access', 'view']];
 const DASHBOARD_ACCESS: Alternatives = [['dashboard', 'edit']];
+const ARRIVAL_VIEW: Alternatives = [['arrival', 'view']];
 
 function requireModule(user: UserContext, alternatives: Alternatives): void {
   if (!alternatives.some(([module, level]) => hasLevel(user.permissions[module], level))) {
@@ -115,9 +117,10 @@ const GATES: Record<ActivityKind, Gate> = {
   warehouseReady: async (env, user, id) => {
     await loadReadableReady(env, user, id);
   },
-  // Stub sementara untuk typecheck kontrak Task 2; diganti implementasi nyata di Task 5.
-  arrival: async () => {
-    throw appError('NOT_FOUND', 'Data tidak ditemukan');
+  // Barang Masuk: gerbang yang sama dengan `arrivals.get` (entry `active` pada BU ber-`arrival: view`; terhapus butuh `edit`).
+  arrival: async (env, user, id) => {
+    requireModule(user, ARRIVAL_VIEW);
+    await assertArrivalReadable(env, id, user);
   },
   // Tautan dashboard: baris diriwayatkan sama dengan rute `dashboardShares.get` (milik sendiri bagi `edit`, semua bagi
   // `manage`/super admin; selain itu `NOT_FOUND`).

@@ -582,4 +582,26 @@ export const SOFT_DELETE_EXEMPT: Record<string, string> = {
     'Skrip operator: dibatasi serial_id pemenang; hanya memeriksa apakah slot 2 pemenang sudah terisi sebelum memindahkan nomor.',
   'server/scripts/merge-duplicate-serials.ts#items@1#c6bf669d':
     'Skrip operator: dibatasi id item pemenang yang sudah dimuat; hanya membaca serial_count, dan item pemenang yang terhapus tetap menentukan apakah nomor ke-2 boleh dipindah.',
+  'server/src/modules/arrival/import.ts#business_units@2#71a9e696':
+    'Penomoran entry Barang Masuk saat finish: membaca kode BU entry untuk format BM/<kode BU>/<YYMM>-<NNNN>; BU sudah dicek hidup saat importStart dan BU terhapus tetap memberi kode serta hak (soft delete butir 9).',
+  'server/src/modules/arrival/number.ts#arrival_entries@1#0f75633d':
+    'Penghitung nomor entry Barang Masuk: membaca MAX nomor dari SEMUA entry (hidup dan terhapus) agar nomor BM/<kode BU>/<YYMM>-<NNNN> tidak pernah dipakai ulang.',
+  'server/src/modules/arrival/repo.ts#arrival_entries@1#061b2db1':
+    'findArrivalEntryAny membaca entry menurut id (hidup maupun terhapus) untuk detail, ubah, hapus, dan pulihkan; pemanggil menilai status, deleted_at, dan hak BU sendiri.',
+  'server/src/modules/arrival/repo.ts#brands@1#061b2db1':
+    'Penampil rujukan: nama merk pada detail/aksi entry Barang Masuk tetap tampil walau merk terhapus (rujukan tersimpan tetap sah, soft delete T1).',
+  'server/src/modules/arrival/repo.ts#business_units@1#061b2db1':
+    'Penampil rujukan: kode/nama BU pada detail/aksi entry Barang Masuk tetap tampil walau BU terhapus (BU terhapus tetap memberi nama dan hak, soft delete butir 9).',
+  'server/src/modules/arrival/repo.ts#brands@2#eb54d8ff':
+    'Penampil rujukan: nama merk pada daftar entry Barang Masuk terhapus tetap tampil walau merk terhapus; entry sendiri disaring deletedWhere dan dibatasi BU hak edit.',
+  'server/src/modules/arrival/repo.ts#business_units@2#eb54d8ff':
+    'Penampil rujukan: kode/nama BU pada daftar entry Barang Masuk terhapus tetap tampil walau BU terhapus; entry sendiri disaring deletedWhere dan dibatasi BU hak edit.',
+  'server/src/modules/arrival/repo.ts#brands@3#7deb7de6':
+    'Penampil rujukan: nama merk pada daftar entry Barang Masuk hidup tetap tampil walau merk terhapus; entry sendiri disaring liveWhere dan dibatasi BU hak view.',
+  'server/src/modules/arrival/repo.ts#business_units@3#7deb7de6':
+    'Penampil rujukan: kode/nama BU pada daftar entry Barang Masuk hidup tetap tampil walau BU terhapus; entry sendiri disaring liveWhere dan dibatasi BU hak view.',
+  'server/src/modules/arrival/repo.ts#items@1#ba07937c':
+    'Penampil rujukan: ringkasan grup per tipe pada detail entry Barang Masuk tetap menampilkan nama model walau item terhapus (LEFT JOIN); catatan historis, bukan pilihan tulis.',
+  'server/src/modules/arrival/repo.ts#items@2#18120ab8':
+    'Penampil rujukan: daftar baris serial pada detail entry Barang Masuk tetap menampilkan nama model walau item terhapus (LEFT JOIN); catatan historis, bukan pilihan tulis.',
 };

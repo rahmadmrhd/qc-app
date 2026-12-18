@@ -1,5 +1,29 @@
-import { appError } from '@server/core/errors';
 import type { RouteTable } from '@server/core/router';
+import { importFinish, importRows, importStart } from './import';
+import { mapSku, unmapSku } from './map';
+import { checkArrivalSkus } from './resolve';
+import {
+  getArrival,
+  listArrivalRows,
+  listArrivals,
+  removeArrival,
+  restoreArrival,
+  updateArrival,
+} from './service';
+import {
+  validateCheckArrivalSkus,
+  validateGetArrival,
+  validateImportArrivalFinish,
+  validateImportArrivalRows,
+  validateImportArrivalStart,
+  validateListArrivalRows,
+  validateListArrivals,
+  validateMapArrivalSku,
+  validateRemoveArrival,
+  validateRestoreArrival,
+  validateUnmapArrivalSku,
+  validateUpdateArrival,
+} from './validate';
 
 type ArrivalMethod =
   | 'arrivals.list'
@@ -15,74 +39,78 @@ type ArrivalMethod =
   | 'arrivals.remove'
   | 'arrivals.restore';
 
-const notImplemented = (): never => {
-  throw appError('NOT_FOUND', 'Rute Barang Masuk belum tersedia');
-};
+const VIEW = { module: 'arrival', level: 'view' } as const;
+const EDIT = { module: 'arrival', level: 'edit' } as const;
 
-const pass = <T>(raw: unknown): T => raw as T;
-
-/** Stub sementara untuk typecheck kontrak Task 2; diganti implementasi nyata di Task 5. */
+/**
+ * Barang Masuk (modul ber-BU `arrival`): izin rute memakai level global `arrival` (tertinggi dari penugasan BU);
+ * pembatasan per BU dilakukan handler (di luar hak = `NOT_FOUND` seragam).
+ */
 export function arrivalRoutes(): Pick<RouteTable, ArrivalMethod> {
   return {
     'arrivals.list': {
-      permission: { module: 'arrival', level: 'view' },
-      validate: pass,
-      handler: notImplemented,
+      permission: VIEW,
+      validate: validateListArrivals,
+      handler: (input, ctx) => listArrivals(ctx.env, ctx.user, input),
     },
     'arrivals.get': {
-      permission: { module: 'arrival', level: 'view' },
-      validate: pass,
-      handler: notImplemented,
+      permission: VIEW,
+      validate: validateGetArrival,
+      handler: (input, ctx) => getArrival(ctx.env, ctx.user, input.id),
     },
     'arrivals.rows': {
-      permission: { module: 'arrival', level: 'view' },
-      validate: pass,
-      handler: notImplemented,
+      permission: VIEW,
+      validate: validateListArrivalRows,
+      handler: (input, ctx) => listArrivalRows(ctx.env, ctx.user, input.id, input),
     },
     'arrivals.checkSkus': {
-      permission: { module: 'arrival', level: 'edit' },
-      validate: pass,
-      handler: notImplemented,
+      permission: EDIT,
+      validate: validateCheckArrivalSkus,
+      handler: (input, ctx) => checkArrivalSkus(ctx.env, ctx.user, input),
     },
     'arrivals.mapSku': {
-      permission: { module: 'arrival', level: 'edit' },
-      validate: pass,
-      handler: notImplemented,
+      permission: EDIT,
+      validate: validateMapArrivalSku,
+      handler: (input, ctx) => mapSku(ctx.env, ctx.user, input),
     },
     'arrivals.unmapSku': {
-      permission: { module: 'arrival', level: 'edit' },
-      validate: pass,
-      handler: notImplemented,
+      permission: EDIT,
+      validate: validateUnmapArrivalSku,
+      handler: async (input, ctx) => {
+        await unmapSku(ctx.env, ctx.user, input);
+        return { ok: true as const };
+      },
     },
     'arrivals.importStart': {
-      permission: { module: 'arrival', level: 'edit' },
-      validate: pass,
-      handler: notImplemented,
+      permission: EDIT,
+      validate: validateImportArrivalStart,
+      handler: (input, ctx) => importStart(ctx.env, ctx.user, input),
     },
     'arrivals.importRows': {
-      permission: { module: 'arrival', level: 'edit' },
-      validate: pass,
-      handler: notImplemented,
+      permission: EDIT,
+      validate: validateImportArrivalRows,
+      handler: (input, ctx) => importRows(ctx.env, ctx.user, input.id, input),
     },
     'arrivals.importFinish': {
-      permission: { module: 'arrival', level: 'edit' },
-      validate: pass,
-      handler: notImplemented,
+      permission: EDIT,
+      validate: validateImportArrivalFinish,
+      handler: (input, ctx) => importFinish(ctx.env, ctx.user, input.id, input),
     },
     'arrivals.update': {
-      permission: { module: 'arrival', level: 'edit' },
-      validate: pass,
-      handler: notImplemented,
+      permission: EDIT,
+      validate: validateUpdateArrival,
+      handler: (input, ctx) =>
+        updateArrival(ctx.env, ctx.user, input.id, input, input.expectedUpdatedAt),
     },
     'arrivals.remove': {
-      permission: { module: 'arrival', level: 'edit' },
-      validate: pass,
-      handler: notImplemented,
+      permission: EDIT,
+      validate: validateRemoveArrival,
+      handler: (input, ctx) => removeArrival(ctx.env, ctx.user, input.id),
     },
     'arrivals.restore': {
-      permission: { module: 'arrival', level: 'edit' },
-      validate: pass,
-      handler: notImplemented,
+      permission: EDIT,
+      validate: validateRestoreArrival,
+      handler: (input, ctx) => restoreArrival(ctx.env, ctx.user, input.id),
     },
   };
 }

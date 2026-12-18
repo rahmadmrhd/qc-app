@@ -1,5 +1,6 @@
 import type { Env } from '@server/core/env';
 import { nowOf } from '@server/core/env';
+import { sweepDraftArrivals } from '@server/modules/arrival/sweep';
 import { checkBackupAlerts } from '@server/modules/backup/alert';
 import { scheduleBackupJob } from '@server/modules/backup/service';
 import { checkBackupVerifyAlerts } from '@server/modules/backup/verify-alert';
@@ -175,6 +176,7 @@ async function schedulerTick(env: Env): Promise<void> {
     sweepExpiredShares,
     sweepReportShares,
     sweepStaleDispatches,
+    sweepDraftArrivals,
     sweepCountryLockUploads,
     sweepOrphanBlobs,
     upgradeClTextFiles,

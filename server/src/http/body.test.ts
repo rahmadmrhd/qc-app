@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { API_ROUTES, toRequestParts } from '@shared/api';
+import { ARRIVAL_LIMITS } from '@shared/arrival';
 import { BATCH_MAX } from '@shared/batch';
 import type { ApiId, ApiInput } from '@shared/contract';
 import {
@@ -726,6 +727,45 @@ const WORST: Inputs = {
   'stickers.restore': { id: UUID },
   'stickerTypes.restore': { id: UUID },
   'qrcodes.restorePreset': { id: UUID },
+  'arrivals.checkSkus': {
+    brandId: UUID,
+    buId: UUID,
+    skus: longList(500, () => '\u6f22'.repeat(ARRIVAL_LIMITS.skuMax)),
+  },
+  'arrivals.mapSku': {
+    brandId: UUID,
+    sku: '\u6f22'.repeat(ARRIVAL_LIMITS.skuMax),
+    itemId: UUID,
+  },
+  'arrivals.importStart': {
+    clientId: UUID,
+    arrivedOn: '2026-12-18',
+    poNumber: '\u6f22'.repeat(ARRIVAL_LIMITS.poMax),
+    brandId: UUID,
+    buId: UUID,
+    note: '\u{1F600}'.repeat(ARRIVAL_LIMITS.noteMax),
+    fileName: '\u6f22'.repeat(255),
+  },
+  // Potongan impor Barang Masuk: 500 baris ber-serial/serial2/SKU/karton panjang (karakter kontrol ditolak validator).
+  'arrivals.importRows': {
+    id: UUID,
+    chunkIndex: 999,
+    rows: longList(ARRIVAL_LIMITS.chunkRows, () => ({
+      serial: 'S'.repeat(SERIAL_LIMITS.serialMax),
+      serial2: 'T'.repeat(SERIAL_LIMITS.serialMax),
+      sku: '\u6f22'.repeat(ARRIVAL_LIMITS.skuMax),
+      cartonId: '\u6f22'.repeat(ARRIVAL_LIMITS.cartonMax),
+    })),
+  },
+  'arrivals.importFinish': { id: UUID, rowCount: 999_999 },
+  'arrivals.update': {
+    id: UUID,
+    expectedUpdatedAt: STAMP,
+    arrivedOn: '2026-12-18',
+    poNumber: '\u6f22'.repeat(ARRIVAL_LIMITS.poMax),
+    note: '\u{1F600}'.repeat(ARRIVAL_LIMITS.noteMax),
+  },
+  'arrivals.restore': { id: UUID },
 };
 
 const BODY_VERBS = new Set(['POST', 'PUT', 'PATCH']);
