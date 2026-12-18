@@ -36,6 +36,7 @@ import { caseSummary } from './case-list';
 import { loadCase, type SerialCaseRow } from './case-repo';
 import { verifyAnyReportToken } from './public-link';
 import type { SerialEventRow } from './repo';
+import { splitBatchChanges } from './report-read';
 import {
   loadReportEvents,
   loadReportRow,
@@ -436,6 +437,7 @@ publicSerialApp.get('/serial-reports/:token', async (c) => {
           ...(stage ? { stage } : {}),
           message: unitMessage,
           photoIds: evPhotos,
+          ...(changes.length > 0 ? { changes } : {}),
         };
         if (existing) {
           existing.serials = [...(existing.serials ?? []), u?.serial ?? ''].filter(Boolean);
@@ -481,6 +483,10 @@ publicSerialApp.get('/serial-reports/:token', async (c) => {
           ...contextData,
         });
       }
+    }
+
+    for (const group of batchGroups.values()) {
+      splitBatchChanges(group, group.unitNotes ?? []);
     }
 
     for (const re of reportEvents) {

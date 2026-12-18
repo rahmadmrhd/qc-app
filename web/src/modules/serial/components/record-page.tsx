@@ -434,7 +434,7 @@ function RecordPageInner({
    * Simpan): SEMUA baris ditanyakan ulang, karena orang lain bisa mencatat serial itu sejak terakhir ditanyakan.
    */
   const runLookup = useCallback(
-    (all = false): Promise<LookupOutcome> => {
+    (all = false, excludeClientIds?: ReadonlySet<string>): Promise<LookupOutcome> => {
       // Serial yang SEDANG ditanyakan pencarian lain saat ini dipanggil: jawabannya (diterima setelah pemanggilan ini)
       // sama segarnya dengan pertanyaan baru, jadi `all` tidak menanyakannya lagi sesudah pencarian itu selesai.
       const covered = all ? new Set(askingRef.current) : null;
@@ -449,6 +449,7 @@ function RecordPageInner({
         const pendingRows = all
           ? rowsRef.current.filter(
               (row) =>
+                !excludeClientIds?.has(row.clientId) &&
                 serialsOf(row).length > 0 &&
                 !(
                   covered?.size &&
@@ -1263,6 +1264,7 @@ function RecordPageInner({
       skipped: 0,
     };
     let priorReports = 0;
+    const replayFailedIds = new Set<string>();
     const presentIds = new Set(rowsRef.current.map((row) => row.clientId));
     const toReplay = [...ambiguousReportChunksRef.current.values()].filter((chunk) =>
       chunk.rows.every((row) => presentIds.has(row.clientId)),
@@ -1304,7 +1306,23 @@ function RecordPageInner({
               }
             }
             const message = describeError(error);
-            const remaining = new Set(rowsRef.current.map((row) => row.clientId));
+            if (isChunkScopedReportError(error)) {
+              const failedChunkIds = new Set(chunk.rows.map((row) => row.clientId));
+              for (const id of failedChunkIds) replayFailedIds.add(id);
+              setAllRows(
+                rowsRef.current.map((row) =>
+                  failedChunkIds.has(row.clientId) ? { ...row, result: 'invalid', message } : row,
+                ),
+              );
+              priorTally.failed += chunk.rows.length;
+              sentRows += chunk.rows.length;
+              continue;
+            }
+            const remaining = new Set(
+              rowsRef.current
+                .filter((row) => !replayFailedIds.has(row.clientId))
+                .map((row) => row.clientId),
+            );
             setAllRows(
               rowsRef.current.map((row) =>
                 remaining.has(row.clientId) ? { ...row, result: 'error', message } : row,
@@ -1325,7 +1343,10 @@ function RecordPageInner({
       if (collectPendingFailedRows(rowsRef.current).length === 0) {
         lastReportDraftRef.current = null;
       }
-      if (rowsRef.current.length === 0) {
+      const remainingAfterReplay = rowsRef.current.filter(
+        (row) => !replayFailedIds.has(row.clientId),
+      );
+      if (remainingAfterReplay.length === 0) {
         setSummary(priorTally);
         return finalizeAllSaved(external, priorTally, priorReports);
       }
@@ -1337,8 +1358,8 @@ function RecordPageInner({
     try {
       // Orang lain bisa mencatat serial yang sama sejak terakhir ditanyakan: SEMUA baris ditanyakan ulang sekarang.
       // Baris yang ternyata sudah ada menjadi Cek ulang (stiker bawaan kosong), supaya bawaan "semua stiker" tidak
-      // memotong stok pada cek ulang.
-      outcome = await runLookup(true);
+      // memotong stok pada cek ulang. Baris chunk replay yang baru gagal chunk-scoped dikecualikan agar pesannya utuh.
+      outcome = await runLookup(true, replayFailedIds.size > 0 ? replayFailedIds : undefined);
     } finally {
       preparingRef.current = false;
     }
@@ -1361,9 +1382,12 @@ function RecordPageInner({
       return false;
     }
     if (rowsRef.current.length === 0) return false;
+    const hasPrior = priorReports > 0 || replayFailedIds.size > 0;
     return saveRows(
       external,
-      priorReports > 0 ? { tally: priorTally, reportsCreated: priorReports } : undefined,
+      hasPrior
+        ? { tally: priorTally, reportsCreated: priorReports, skipIds: replayFailedIds }
+        : undefined,
     );
   }
 
@@ -1496,9 +1520,9 @@ function RecordPageInner({
 
   async function saveRows(
     external: boolean,
-    prior?: { tally: SaveSummary; reportsCreated: number },
+    prior?: { tally: SaveSummary; reportsCreated: number; skipIds?: ReadonlySet<string> },
   ): Promise<boolean> {
-    const current = rowsRef.current;
+    const current = rowsRef.current.filter((row) => !prior?.skipIds?.has(row.clientId));
     // F6: baris Cek ulang Tidak lolos di BU yang tak bisa ditulis / nonaktif ditandai sendiri tanpa menahan baris lain.
     const unreportableReasons = new Map<string, string>();
     for (const row of current) {
@@ -1514,6 +1538,12 @@ function RecordPageInner({
         }),
       );
       if (eligible.length === 0) {
+        if (prior) {
+          setSummary({
+            ...prior.tally,
+            failed: prior.tally.failed + unreportableReasons.size,
+          });
+        }
         const text =
           unreportableReasons.size === 1
             ? ([...unreportableReasons.values()][0] ?? '')

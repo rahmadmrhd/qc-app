@@ -204,6 +204,14 @@ function readReportUnits(
         return [];
       }
       seenSerialIds.add(serialId);
+      let testDate: string | undefined;
+      if (obj.testDate !== undefined && obj.testDate !== null && obj.testDate !== '') {
+        if (typeof obj.testDate !== 'string' || !isIsoDate(obj.testDate)) {
+          reader.fail('units', `Tanggal uji baris #${i + 1} tidak valid`);
+          return [];
+        }
+        testDate = obj.testDate;
+      }
       let locationId: string | undefined;
       if (obj.locationId !== undefined && obj.locationId !== null && obj.locationId !== '') {
         if (!isText(obj.locationId, 100)) {
@@ -279,6 +287,7 @@ function readReportUnits(
         serialId,
         serial,
         ...(serial2 === undefined ? {} : { serial2 }),
+        ...(testDate === undefined ? {} : { testDate }),
         ...(locationId === undefined ? {} : { locationId }),
         ...(stickerIds === undefined ? {} : { stickerIds }),
         ...(note === undefined ? {} : { note }),

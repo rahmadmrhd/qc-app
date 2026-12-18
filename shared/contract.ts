@@ -3701,6 +3701,8 @@ export type SerialReportUnitInput =
       serialId: string;
       serial: string;
       serial2?: string;
+      /** Tanggal uji cek ulang (YYYY-MM-DD, <= hari ini WIB); menjadi `occurred_on` kejadian & tanggal di PDF/publik (bawaan: tanggal laporan). */
+      testDate?: string;
       /** Lokasi cek ulang (menjadi lokasi unit dan lokasi asal laporan; tanpa ini memakai lokasi unit saat ini). */
       locationId?: string;
       /** Id stiker yang ditempel pada cek ulang (+1 per stiker, memotong stok 1 di lokasi cek ulang). */
@@ -3831,6 +3833,8 @@ export interface SerialReportTimelineUnitDto {
   stage?: string;
   message?: string;
   photoIds?: string[];
+  /** Perubahan khusus unit ini pada kartu batch multi-unit (mis. lokasi/stiker berbeda antar unit). */
+  changes?: SerialChangeDto[];
 }
 
 export interface SerialReportTimelineItemDto {

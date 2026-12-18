@@ -577,23 +577,17 @@ describe('serialReports.actBatch & serviceBatch', () => {
       0,
     );
 
-    // Kurang foto bukti pada unit TANPA form yang Tipenya wajib foto (u4 butuh 1, kirim 0) -> ditolak juga.
+    // G1: unit TANPA form pada Tipe wajib foto (u4, i-a2 proofMin=1) -> foto OPSIONAL (0 foto tidak ditolak; jika dikirim tetap dilampirkan).
     await seedDraftProof('pf-2', SERIAL_USERS.both);
-    const tooFewPlain = await call(SERIAL_USERS.both, 'serialReports.actBatch', {
+    const plainNoPhoto = await call(SERIAL_USERS.both, 'serialReports.actBatch', {
       id: lpId,
       clientId: crypto.randomUUID(),
-      action: 'recheck_pass',
+      action: 'recheck_fail',
       occurredOn: TODAY,
-      message: '',
-      rows: [
-        { serialId: 'u1', qcForm: qcPayload, proofPhotoIds: ['pf-1', 'pf-2'] },
-        { serialId: 'u4' },
-      ],
+      message: 'Cek ulang gagal unit tanpa form tanpa foto',
+      rows: [{ serialId: 'u4' }],
     });
-    expect(tooFewPlain.ok).toBe(false);
-    expect(tooFewPlain.error.code).toBe('VALIDATION');
-    expect(tooFewPlain.error.fields.rows).toContain('UNIT-4');
-    expect(tooFewPlain.error.fields.rows).toContain('minimal 1');
+    expect(plainNoPhoto.ok).toBe(true);
 
     // Foto milik orang lain ditolak VALIDATION.
     await seedDraftProof('pf-other', W);
@@ -687,5 +681,158 @@ describe('serialReports.actBatch & serviceBatch', () => {
       }
     }
     expect(pdfParts.join('\n')).toContain('A - Alfa -> B - Beta');
+  });
+
+  test('G6, G9(b), G10: replay actBatch ber-proofPhotoIds+stickerIds, recheck_fail ber-proofPhotoIds, changes per-unit batch, dan pesan foto pada race klaim', async () => {
+    const admin = await loadUserContext(env, 'admin@gmail.com');
+    if (!admin) throw new Error('admin tidak termuat');
+    await env.DB.prepare(
+      "UPDATE items SET proof_required = 1, proof_min = 1 WHERE id = 'i-a1'",
+    ).run();
+    const field: QcFormField = {
+      key: 'visual',
+      type: 'text',
+      label: 'Kondisi fisik',
+      help: '',
+      required: true,
+      unit: '',
+      options: [],
+    };
+    const form = await saveQcForm(
+      env,
+      { name: 'Form G10', description: '', fields: [field], itemIds: ['i-a1'] },
+      admin,
+    );
+    const seedDraftProof = async (id: string, owner: string) => {
+      const rgba = new Uint8Array(8 * 8 * 4).fill(150);
+      const png = await encodePngRgba({ width: 8, height: 8, rgba });
+      const stagedName = newStagedName();
+      if (!env.PROOF_STORE) throw new Error('PROOF_STORE belum siap');
+      await env.PROOF_STORE.write(stagedName, png);
+      await env.DB.prepare(
+        "INSERT INTO serial_proof_photos (id, state, staged_name, mime, size, width, height, created_by, created_at, updated_at) VALUES (?, 'draft', ?, 'image/png', ?, 8, 8, ?, ?, ?)",
+      )
+        .bind(
+          id,
+          stagedName,
+          png.length,
+          owner,
+          '2026-11-12T03:00:00.000Z',
+          '2026-11-12T03:00:00.000Z',
+        )
+        .run();
+    };
+
+    const created = await call(W, 'serialReports.create', {
+      clientId: crypto.randomUUID(),
+      buId: 'bu-a',
+      openedOn: TODAY,
+      note: 'Batch G10',
+      photoIds: [],
+      units: [
+        { kind: 'existing', serialId: 'u1', serial: 'UNIT-1', unitNote: '', unitPhotoIds: [] },
+        { kind: 'existing', serialId: 'u2', serial: 'UNIT-2', unitNote: '', unitPhotoIds: [] },
+      ],
+    });
+    expect(created.ok).toBe(true);
+    const lpId = created.data.id as string;
+
+    // 1. recheck_fail dengan proofPhotoIds + stickerIds + replay clientId sama: tidak gagal walau foto sudah queued & stok hanya terpotong sekali.
+    await seedDraftProof('pf-fail-1', W);
+    await seedDraftProof('pf-fail-2', W);
+    const failCid = crypto.randomUUID();
+    const failBody = {
+      id: lpId,
+      clientId: failCid,
+      action: 'recheck_fail',
+      occurredOn: TODAY,
+      message: 'Masih gagal dengan foto bukti',
+      rows: [
+        {
+          serialId: 'u1',
+          stickerIds: ['s1'],
+          proofPhotoIds: ['pf-fail-1'],
+          qcForm: {
+            versionId: form.versionId,
+            answers: { visual: 'retak' },
+            verdict: 'fail',
+            failNote: 'Casing retak',
+          },
+        },
+        {
+          serialId: 'u2',
+          proofPhotoIds: ['pf-fail-2'],
+          qcForm: {
+            versionId: form.versionId,
+            answers: { visual: 'baret' },
+            verdict: 'fail',
+            failNote: 'Layar baret',
+          },
+        },
+      ],
+    };
+    const firstFail = await call(W, 'serialReports.actBatch', failBody);
+    expect(firstFail.ok).toBe(true);
+    // G6: kartu batch recheck_fail menampilkan perubahan stiker khusus pada UNIT-1 saja (tidak menempel pada UNIT-2).
+    const failTimeline = firstFail.data.timeline.find(
+      (ev: Json) => ev.kind === 'batch' && ev.type === 'recheck_fail',
+    );
+    expect(failTimeline?.changes).toEqual([]);
+    const tlU1 = failTimeline?.units.find((u: Json) => u.serialId === 'u1');
+    const tlU2 = failTimeline?.units.find((u: Json) => u.serialId === 'u2');
+    expect(tlU1?.changes?.map((c: Json) => c.field)).toEqual(['stickers']);
+    expect(tlU2?.changes).toBeUndefined();
+
+    // Replay clientId sama setelah foto sudah queued: sukses, stok s1 tetap 9 (bukan 8), hasil QC tetap 2.
+    const replayFail = await call(W, 'serialReports.actBatch', failBody);
+    expect(replayFail.ok).toBe(true);
+    const stockS1 = await env.DB.prepare(
+      "SELECT qty FROM sticker_stock WHERE sticker_id = 's1' AND location_id = 'loc-sby'",
+    ).first<{ qty: number }>();
+    expect(Number(stockS1?.qty)).toBe(9);
+    expect((await env.DB.prepare('SELECT id FROM serial_qc_results').all()).results).toHaveLength(
+      2,
+    );
+
+    // 2. G9(b): race klaim foto (guard failure saat foto sudah diklaim di sela validasi & batch) -> VALIDATION field `rows` dengan pesan foto jelas.
+    await seedDraftProof('pf-race', W);
+    const realBatch = env.DB.batch.bind(env.DB);
+    let intercepted = false;
+    env.DB.batch = async (statements) => {
+      if (!intercepted) {
+        intercepted = true;
+        await env.DB.prepare(
+          "UPDATE serial_proof_photos SET state = 'queued' WHERE id = 'pf-race'",
+        ).run();
+      }
+      return realBatch(statements);
+    };
+    try {
+      const raced = await call(W, 'serialReports.actBatch', {
+        id: lpId,
+        clientId: crypto.randomUUID(),
+        action: 'recheck_pass',
+        occurredOn: TODAY,
+        message: '',
+        rows: [
+          {
+            serialId: 'u1',
+            proofPhotoIds: ['pf-race'],
+            qcForm: {
+              versionId: form.versionId,
+              answers: { visual: 'oke' },
+              verdict: 'pass',
+              failNote: '',
+            },
+          },
+        ],
+      });
+      expect(raced.ok).toBe(false);
+      expect(raced.error.code).toBe('VALIDATION');
+      expect(raced.error.fields.rows).toContain('UNIT-1');
+      expect(raced.error.fields.rows).toContain('foto');
+    } finally {
+      env.DB.batch = realBatch;
+    }
   });
 });

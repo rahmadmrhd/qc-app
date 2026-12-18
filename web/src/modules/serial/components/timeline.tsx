@@ -91,9 +91,15 @@ function eventDetails(event: SerialEventDto): string[] {
         details.push(`Dicatat langsung sebagai Tidak lolos${damage ? `: ${damage}` : ''}`);
       }
       break;
-    case 'report_failure':
+    case 'report_failure': {
       details.push(`Laporan ${caseNumber || '—'} dibuka${damage ? `: ${damage}` : ''}`);
+      // G5: catatan baris cek ulang disimpan di `data.note` (internal saja, tidak masuk `message` publik).
+      const rowNote = text(data.note).trim();
+      if (rowNote !== '' && rowNote !== event.message.trim()) {
+        details.push(`Catatan cek ulang: ${rowNote}`);
+      }
       break;
+    }
     case 'identify_damage':
     case 'service_diagnosis': {
       const stage = DIAGNOSIS_STAGE_LABEL[text(data.stage)];

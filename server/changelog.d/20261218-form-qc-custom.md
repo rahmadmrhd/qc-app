@@ -11,3 +11,6 @@ feat(serial): cek ulang massal Laporan (actBatch) wajib Form QC per unit berform
 fix(serial): tolak versi form nonaktif/terhapus lain pada Tipe berform aktif, tolak cek ulang fail di saveBatch, pulihkan pdf_state job dilewati, pertahankan BU historis PDF/publik, dan tambah pdfAvailable
 fix(qcform): majukan updated_at form lama dan baru saat items.save mengubah tautan, izinkan CRLF serta tolak kontrol C1/U+2028-2029 pada bantuan, dan perkuat parse jawaban kebal prototype
 fix(serial): tampilkan BU asal->tujuan di halaman publik, wajib foto cek ulang massal, simpan lokasi/stiker Tidak lolos, tolak replay clientId beda unit, dan buat updated_at form monotonik
+fix(serial): batasi wajib foto cek ulang massal ke unit berform, teruskan testDate cek ulang gagal ke PDF, dan jaga catatan baris tak tampil publik
+fix(serial): perbaiki replay laporan pasca ubah/hapus unit, tampilkan perubahan per unit di linimasa batch, dan perjelas galat race foto
+fix(item): buat stempel updated_at item monotonik saat simpan/status/hapus agar ETag tidak mundur setelah klaim Form QC

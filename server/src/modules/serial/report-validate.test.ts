@@ -1,6 +1,8 @@
 import { describe, expect, test } from 'bun:test';
 import { isAppError } from '@server/core/errors';
+import type { SerialChangeDto } from '@shared/contract';
 import { SERIAL_LIMITS, SERIAL_REPORT_LIMITS } from '@shared/serials';
+import { splitBatchChanges } from './report-read';
 import {
   validateAddSerialReportNote,
   validateAddSerialReportUnits,
@@ -431,7 +433,7 @@ describe('report-validate', () => {
       ),
     ).toHaveProperty('units');
 
-    // F3: unit existing menerima locationId, stickerIds, note opsional; menolak bentuk tak sah.
+    // F3 & G2: unit existing menerima testDate, locationId, stickerIds, note opsional; menolak bentuk tak sah.
     const existingOk = validateCreateSerialReport({
       clientId: UUID,
       buId: 'bu-a',
@@ -443,6 +445,7 @@ describe('report-validate', () => {
           kind: 'existing',
           serialId: 's-1',
           serial: 'SN-1',
+          testDate: '2026-12-17',
           locationId: 'loc-jkt',
           stickerIds: ['st-1', 'st-2'],
           note: 'Catatan cek ulang',
@@ -453,10 +456,33 @@ describe('report-validate', () => {
     });
     expect(existingOk.units[0]).toMatchObject({
       kind: 'existing',
+      testDate: '2026-12-17',
       locationId: 'loc-jkt',
       stickerIds: ['st-1', 'st-2'],
       note: 'Catatan cek ulang',
     });
+
+    expect(
+      validationFields(() =>
+        validateCreateSerialReport({
+          clientId: UUID,
+          buId: 'bu-a',
+          openedOn: '2026-12-18',
+          note: 'Laporan gagal',
+          photoIds: [],
+          units: [
+            {
+              kind: 'existing',
+              serialId: 's-1',
+              serial: 'SN-1',
+              testDate: 'bukan-tanggal',
+              unitNote: '',
+              unitPhotoIds: [],
+            },
+          ],
+        }),
+      ),
+    ).toHaveProperty('units');
 
     expect(
       validationFields(() =>
@@ -564,5 +590,58 @@ describe('report-validate', () => {
         }),
       ),
     ).toHaveProperty('rows');
+  });
+
+  test('G6: splitBatchChanges memisahkan perubahan identik ke group dan perubahan berbeda per unit ke units[].changes', () => {
+    // 1 unit -> semua tetap di group, unit.changes dibuang agar tidak ganda.
+    const singleGroup = {
+      changes: [
+        { field: 'status', from: 'Menunggu cek ulang', to: 'Lolos' },
+        { field: 'sticker', from: 'Stiker A 1', to: 'Stiker A 2' },
+      ],
+    };
+    const singleUnits: { serial: string; changes?: SerialChangeDto[] }[] = [
+      { serial: 'SN-1', changes: [...singleGroup.changes] },
+    ];
+    splitBatchChanges(singleGroup, singleUnits);
+    expect(singleGroup.changes).toEqual([
+      { field: 'status', from: 'Menunggu cek ulang', to: 'Lolos' },
+      { field: 'sticker', from: 'Stiker A 1', to: 'Stiker A 2' },
+    ]);
+    expect(singleUnits[0]?.changes).toBeUndefined();
+
+    // >1 unit -> perubahan identik di semua unit masuk group.changes, sisanya menempel di unit masing-masing.
+    const multiGroup = {
+      changes: [
+        { field: 'status', from: 'Menunggu cek ulang', to: 'Lolos' },
+        { field: 'sticker', from: 'Stiker A 1', to: 'Stiker A 2' },
+      ],
+    };
+    const multiUnits: { serial: string; changes?: SerialChangeDto[] }[] = [
+      {
+        serial: 'SN-1',
+        changes: [
+          { field: 'status', from: 'Menunggu cek ulang', to: 'Lolos' },
+          { field: 'sticker', from: 'Stiker A 1', to: 'Stiker A 2' },
+        ],
+      },
+      {
+        serial: 'SN-2',
+        changes: [
+          { field: 'status', from: 'Menunggu cek ulang', to: 'Lolos' },
+          { field: 'sticker', from: 'Stiker B 0', to: 'Stiker B 1' },
+        ],
+      },
+    ];
+    splitBatchChanges(multiGroup, multiUnits);
+    expect(multiGroup.changes).toEqual([
+      { field: 'status', from: 'Menunggu cek ulang', to: 'Lolos' },
+    ]);
+    expect(multiUnits[0]?.changes).toEqual([
+      { field: 'sticker', from: 'Stiker A 1', to: 'Stiker A 2' },
+    ]);
+    expect(multiUnits[1]?.changes).toEqual([
+      { field: 'sticker', from: 'Stiker B 0', to: 'Stiker B 1' },
+    ]);
   });
 });

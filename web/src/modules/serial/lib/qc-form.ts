@@ -215,7 +215,7 @@ export interface PendingFailedUnit {
   buId: string;
   buLabel: string;
   itemLabel: string;
-  /** Tanggal uji baris baru (`''` untuk cek ulang: batas tanggal uji diperiksa server dari data tersimpan). */
+  /** Tanggal uji baris (baru maupun cek ulang; dipakai menjaga tanggal laporan >= tanggal uji). */
   testDate: string;
   failNote: string;
   /** True bila unit berasal dari baris Cek ulang (serial sudah tercatat). */
@@ -254,7 +254,7 @@ export function toPendingFailedUnits(rows: readonly StagingRow[]): PendingFailed
         ? formatBuLabel({ code: existing.buCode, name: existing.buName })
         : row.buLabel,
       itemLabel: row.itemLabel,
-      testDate: existing ? '' : row.testDate,
+      testDate: row.testDate,
       failNote: row.qcForm.failNote,
       ...(existing ? { isExisting: true } : {}),
       ...(ignoredTargetBuLabel ? { ignoredTargetBuLabel } : {}),
@@ -330,6 +330,7 @@ export function buildNewReportChunks(
                 serialId: existing.id,
                 serial,
                 ...(serial2 !== undefined && serial2 !== '' ? { serial2 } : {}),
+                ...(row.testDate !== '' ? { testDate: row.testDate } : {}),
                 ...(row.locationId !== '' ? { locationId: row.locationId } : {}),
                 ...(stickerIds.length > 0 ? { stickerIds } : {}),
                 ...(note !== '' ? { note } : {}),

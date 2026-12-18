@@ -698,4 +698,87 @@ describe('validasi ketat simpan, itemCount, resultCount serial hidup, dan cap wa
     });
     expect(staleSave.status).toBe(412);
   });
+
+  test('G4: setelah klaim/lepas oleh qcForms.save pada milidetik yang sama, items.save dan status/hapus/pulihkan item menghasilkan updatedAt monotonik naik dan tab basi ditolak 412', async () => {
+    // Atur jam tetap (tidak dimajukan): `items.updated_at` sama dengan jam, lalu `qcForms.save` memajukannya +1 ms.
+    const baseIso = '2026-12-18T03:00:00.000Z';
+    env.clock.set(Date.parse(baseIso));
+    await env.DB.prepare("UPDATE items SET updated_at = ? WHERE id = 'i1'").bind(baseIso).run();
+
+    // Klaim i1 lewat `qcForms.save` pada milidetik yang sama -> `items.updated_at` maju ke +1 ms.
+    const form = await create({ name: 'Form G4', itemIds: ['i1'] });
+    const afterClaim = (await call(ADMIN, 'items.get', { id: 'i1' })).data as Json;
+    expect(afterClaim.updatedAt > baseIso).toBe(true);
+
+    // `items.save` pada milidetik yang SAMA (clock masih di baseIso) harus memajukan `updatedAt` lebih besar lagi (tidak mundur ke baseIso).
+    const saved = await rest.put('/items/i1', {
+      headers: { 'if-match': formatEtag(afterClaim.updatedAt) },
+      body: {
+        brandId: brandIdOf('PBE'),
+        businessUnitIds: ['bu-a'],
+        model: 'M5-400',
+        isCountryLock: false,
+        aliases: [],
+        stickerPhotos: [],
+        accessories: [],
+        attachments: [],
+        detail: 'ubah di ms sama',
+        qcFormId: form.id,
+      },
+    });
+    expect(saved.status).toBe(200);
+    const afterSave = (await jsonOf(saved)) as Json;
+    expect(afterSave.updatedAt > afterClaim.updatedAt).toBe(true);
+
+    // Tab basi membawa ETag lama (`baseIso` maupun `afterClaim.updatedAt`) ditolak 412!
+    for (const staleStamp of [baseIso, afterClaim.updatedAt as string]) {
+      const stale = await rest.put('/items/i1', {
+        headers: { 'if-match': formatEtag(staleStamp) },
+        body: {
+          brandId: brandIdOf('PBE'),
+          businessUnitIds: ['bu-a'],
+          model: 'M5-400',
+          isCountryLock: false,
+          aliases: [],
+          stickerPhotos: [],
+          accessories: [],
+          attachments: [],
+          detail: 'tab basi',
+          qcFormId: form.id,
+        },
+      });
+      expect(stale.status).toBe(412);
+    }
+
+    // Lepas i1 lewat `qcForms.save` pada milidetik yang sama, lalu setStatus -> remove -> restore pada milidetik yang sama:
+    // semuanya harus menghasilkan `updatedAt` yang monotonik naik.
+    const released = await call(ADMIN, 'qcForms.save', {
+      id: form.id,
+      expectedUpdatedAt: form.updatedAt,
+      name: 'Form G4',
+      description: '',
+      fields: form.fields,
+      itemIds: [],
+    });
+    expect(released.ok).toBe(true);
+    const afterRelease = (await call(ADMIN, 'items.get', { id: 'i1' })).data as Json;
+    expect(afterRelease.updatedAt > afterSave.updatedAt).toBe(true);
+
+    const deactivated = await call(ADMIN, 'items.setStatusBatch', {
+      ids: ['i1'],
+      status: 'inactive',
+    });
+    expect(deactivated.ok).toBe(true);
+    const afterDeactivate = deactivated.data.items[0].updatedAt as string;
+    expect(afterDeactivate > afterRelease.updatedAt).toBe(true);
+
+    const removed = await call(ADMIN, 'items.remove', { id: 'i1' });
+    expect(removed.ok).toBe(true);
+    const [afterRemoveRow] = await rows("SELECT updated_at FROM items WHERE id = 'i1'");
+    expect(afterRemoveRow.updated_at > afterDeactivate).toBe(true);
+
+    const restored = await call(ADMIN, 'items.restore', { id: 'i1' });
+    expect(restored.ok).toBe(true);
+    expect(restored.data.updatedAt > afterRemoveRow.updated_at).toBe(true);
+  });
 });

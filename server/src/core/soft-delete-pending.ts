@@ -676,4 +676,12 @@ export const SOFT_DELETE_EXEMPT: Record<string, string> = {
     'Penampil rujukan: nama Form QC tertaut pada item tetap tampil walau form terhapus (qcFormDeleted menandainya); hanya label, bukan keputusan hak atau aturan.',
   'server/src/modules/serial/qc-pdf/repo.ts#business_units@1#c047d343':
     'Penampil rujukan: memuat kode/nama BU asal atau tujuan kejadian hasil QC walau BU sudah dihapus lunak (soft delete 9); hanya label tampilan, bukan hak atau pilihan.',
+  'server/src/modules/serial/report-create.ts#serial_cases@1#ffb4f5ed':
+    'Pemeriksaan idempotensi replay `serialReports.create` (`assertReportReplayMatches`): sengaja membaca seluruh unit yang pernah masuk laporan tanpa saringan hidup agar replay sah setelah hapus lunak / removeUnits tidak ditolak CONFLICT palsu (keputusan pemilik 2026-11-23).',
+  'server/src/modules/serial/report-create.ts#serials@1#ffb4f5ed':
+    'Pemeriksaan idempotensi replay `serialReports.create` (`assertReportReplayMatches`): sengaja membaca `serials` tanpa `liveWhere` agar replay sah atas serial yang kemudian dihapus lunak tetap cocok; hak baca tetap diperiksa oleh `getSerialReport`.',
+  'server/src/modules/serial/report-create.ts#serial_numbers@1#ffb4f5ed':
+    'Pemeriksaan idempotensi replay `serialReports.create` (`assertReportReplayMatches`): sengaja membaca slot 2 `serial_numbers` tanpa `liveWhere` agar unit berpasangan yang kemudian dihapus lunak tetap cocok pada replay.',
+  'server/src/modules/serial/report-create.ts#serial_events@1#18182b92':
+    'Pemeriksaan idempotensi replay `serialReports.create` (`assertReportReplayMatches`): membaca riwayat ganti nomor `data_changed` milik serial anggota laporan (termasuk yang terhapus lunak) agar replay setelah `serials.update` tetap cocok.',
 };

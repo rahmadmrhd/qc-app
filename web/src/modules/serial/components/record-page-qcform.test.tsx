@@ -666,7 +666,7 @@ test('F3: baris Cek ulang Tidak lolos mengirim locationId, stickerIds, dan note 
         itemLabel: 'Zyra Berform',
         buId: 'b2',
         buLabel: 'BU2 - Beta',
-        testDate: '2026-12-18',
+        testDate: '2026-12-15',
         locationId: 'l2',
         locationLabel: 'Surabaya (SBY)',
         sample: false,
@@ -735,6 +735,7 @@ test('F3: baris Cek ulang Tidak lolos mengirim locationId, stickerIds, dan note 
         kind: 'existing',
         serialId: 'ser-f3',
         serial: 'EX-F3',
+        testDate: '2026-12-15',
         locationId: 'l2',
         stickerIds: ['st1'],
         note: 'Cek ulang di meja 2',
@@ -1043,4 +1044,59 @@ test('F6 (isolasi galat server): FORBIDDEN pada satu chunk laporan hanya menanda
   expect(screen.getByText('Kamu tidak punya hak Lapor Rusak pada BU ini')).toBeInTheDocument();
   expect(screen.getByRole('textbox', { name: 'Serial S-FORBID' })).toBeInTheDocument();
   expect(screen.queryByRole('textbox', { name: 'Serial S-LOLOS' })).not.toBeInTheDocument();
+});
+
+test('G8: kirim ulang chunk laporan tak pasti yang gagal chunk-scoped (FORBIDDEN/CONFLICT/VALIDATION units) hanya menandai baris chunk itu dan tetap menyimpan baris lain', async () => {
+  let reportAttempt = 0;
+  const baseImpl = apiMock.getMockImplementation();
+  apiMock.mockImplementation((id: string, input: Record<string, unknown>) => {
+    if (id === 'serialReports.create') {
+      reports.push(input);
+      reportAttempt += 1;
+      if (reportAttempt === 1) {
+        return Promise.reject(new ApiError('UNAVAILABLE', 'Tidak ada koneksi', '-'));
+      }
+      return Promise.reject(
+        new ApiError('VALIDATION', 'Baris #1 (S-BAD): Foto sudah kedaluwarsa, unggah ulang', '-', {
+          units: 'Baris #1 (S-BAD): Foto sudah kedaluwarsa, unggah ulang',
+        }),
+      );
+    }
+    return baseImpl ? baseImpl(id, input) : Promise.reject(new Error(`api tak dikenal: ${id}`));
+  });
+
+  renderPage();
+  await pickFormDefaults();
+  await typeSerial('S-GOOD');
+  await completeForm('Lolos');
+  await typeSerial('S-BAD');
+  await completeForm('Tidak lolos', 'Rusak');
+
+  // Percobaan 1: chunk S-BAD gagal tak pasti (UNAVAILABLE) -> masuk antrean replay, S-GOOD belum dikirim.
+  await clickSave(/^Simpan 2 serial/);
+  const report = await screen.findByRole('dialog', { name: 'Laporan rusak wajib untuk 1 unit' });
+  await userEvent.type(within(report).getByLabelText(/Catatan laporan/), 'Laporan G8');
+  await userEvent.click(within(report).getByRole('button', { name: 'Buat laporan & simpan' }));
+  await waitFor(() => expect(screen.getByText(/Penyimpanan terhenti/)).toBeInTheDocument());
+  expect(reports).toHaveLength(1);
+  expect(saved).toHaveLength(0);
+
+  // Percobaan 2 (Coba lagi): replay S-BAD mendapat galat chunk-scoped (VALIDATION field `units`) -> hanya S-BAD ditandai gagal,
+  // S-GOOD tetap lanjut konfirmasi dan tersimpan via `saveBatch` tanpa berhenti!
+  await userEvent.click(await screen.findByRole('button', { name: /^Coba lagi$/ }));
+  await waitFor(() => expect(reports).toHaveLength(2));
+  expect(reports[1]?.clientId).toBe(reports[0]?.clientId);
+  const confirmGood = await screen.findByRole('alertdialog');
+  await userEvent.click(
+    within(confirmGood).getByRole('button', { name: /^(Simpan|Lanjut menyimpan)$/ }),
+  );
+  await waitFor(() => expect(saved).toHaveLength(1));
+  expect(saved[0]?.rows).toHaveLength(1);
+  expect(saved[0]?.rows[0]).toMatchObject({ serial: 'S-GOOD' });
+  await waitFor(() =>
+    expect(screen.getByText(/Dibuat 1, duplikat 0, gagal 1/)).toBeInTheDocument(),
+  );
+  expect(screen.getByText(/Foto sudah kedaluwarsa/)).toBeInTheDocument();
+  expect(screen.getByRole('textbox', { name: 'Serial S-BAD' })).toBeInTheDocument();
+  expect(screen.queryByRole('textbox', { name: 'Serial S-GOOD' })).not.toBeInTheDocument();
 });

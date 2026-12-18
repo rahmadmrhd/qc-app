@@ -1,5 +1,10 @@
 import { formatBuLabel } from '@shared/business-units';
-import type { SerialExistingDto, SerialItemQcFormDto, SerialReportUnitDto } from '@shared/contract';
+import type {
+  SerialExistingDto,
+  SerialItemQcFormDto,
+  SerialReportActBatchInput,
+  SerialReportUnitDto,
+} from '@shared/contract';
 import {
   extractMentionTokens,
   findUnknownMentions,
@@ -78,6 +83,16 @@ const ACTION_DESC: Record<QcBatchAction, string> = {
 };
 
 const FORM_ID = 'serial-report-qc-batch-form';
+const AMBIGUOUS_LOCK_MESSAGE =
+  'Belum diketahui apakah terkirim. Kirim ulang dengan isian yang sama, atau tutup dan buka lagi setelah memuat ulang laporan';
+
+/** Galat tak pasti (jaringan/timeout/5xx): server mungkin sudah menyimpan, sehingga isian dikunci agar retry memakai payload & clientId sama. */
+function isAmbiguousBatchError(error: unknown): boolean {
+  if (error instanceof ApiError) {
+    return error.code === 'UNAVAILABLE' || error.code === 'INTERNAL';
+  }
+  return true;
+}
 
 interface FrozenLookup {
   byId: Map<string, SerialExistingDto>;
@@ -216,12 +231,17 @@ export function ReportQcBatchDialog({
   const editSeqRef = useRef(0);
   const committedOwnersRef = useRef(new Map<string, string>());
   const submittedRef = useRef(false);
-  // Jejak kiriman terakhir: kirim ulang tanpa perubahan memakai `clientId` sama; mengubah jawaban/foto/isi -> `clientId` baru.
+  // Jejak kiriman terakhir sesudah galat PASTI (validasi/konflik): kirim ulang isi sama memakai `clientId` sama;
+  // mengubah isi merotasi `clientId`. Pada galat TAK PASTI, `ambiguousLock` mengunci isian dan payload+clientId.
   const lastSubmitRef = useRef<{ clientId: string; fingerprint: string } | null>(null);
+  const [ambiguousLock, setAmbiguousLock] = useState<{
+    clientId: string;
+    payload: Omit<SerialReportActBatchInput, 'clientId'>;
+  } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
 
-  // Antrean unggah latar foto bukti milik dialog ini: melayani langkah foto `QcFormDialog` dan unit wajib foto tanpa form.
+  // Antrean unggah latar foto bukti milik dialog ini: melayani langkah foto `QcFormDialog` dan foto opsional unit tanpa form.
   const proofSinks = useProofSinks();
   const proofUploads = useProofUploads({
     onAdd: (owner, photo) => {
@@ -230,13 +250,18 @@ export function ReportQcBatchDialog({
       const serialId = committedOwnersRef.current.get(owner) ?? owner;
       if (!selectedUnitsRef.current.some((u) => u.serialId === serialId)) return false;
       const current = proofPhotosRef.current[serialId] ?? [];
+      if (current.some((item) => item.id === photo.id)) return true;
       if (current.length >= SERIAL_PROOF_LIMITS.perEntryMax) return false;
       const updated = [...current, photo];
       proofPhotosRef.current = { ...proofPhotosRef.current, [serialId]: updated };
-      setProofPhotosBySerial((prev) => ({
-        ...prev,
-        [serialId]: [...(prev[serialId] ?? []), photo],
-      }));
+      setProofPhotosBySerial((prev) => {
+        const list = prev[serialId] ?? [];
+        if (list.some((item) => item.id === photo.id)) return prev;
+        return {
+          ...prev,
+          [serialId]: [...list, photo],
+        };
+      });
       return true;
     },
   });
@@ -272,28 +297,10 @@ export function ReportQcBatchDialog({
     };
   }, [discardAllDraftProofs]);
 
-  // Reset saat dialog baru dibuka ATAU saat prop `action` berganti walau `open` tetap true; pembaruan latar `report`
-  // tiap 30 dtk (prop `units` baru dengan `open`/`action` sama) tidak boleh menghapus isian Form QC atau foto.
-  const prevSessionRef = useRef<{ open: boolean; action: QcBatchAction }>({ open: false, action });
-  useEffect(() => {
-    const prev = prevSessionRef.current;
-    if (!open) {
-      if (prev.open) {
-        discardAllDraftProofs();
-        setProofPhotosBySerial({});
-        setFrozenLookup(null);
-        setEditingUnit(null);
-      }
-      prevSessionRef.current = { open: false, action };
-      return;
-    }
-    if (prev.open && prev.action === action) return;
-    if (prev.open) {
-      discardAllDraftProofs();
-    }
+  const resetSessionState = useCallback(() => {
     submittedRef.current = false;
-    prevSessionRef.current = { open: true, action };
     lastSubmitRef.current = null;
+    setAmbiguousLock(null);
     setClientId(newUuid());
     setSelectedUnits([...units]);
     setOccurredOn(todayWib());
@@ -303,12 +310,39 @@ export function ReportQcBatchDialog({
     setTargetBu({ buId, buLabel: formatBuLabel({ code: buCode, name: buName }) });
     setStickersByItem({});
     setQcFormsBySerial({});
+    proofPhotosRef.current = {};
     setProofPhotosBySerial({});
     setFrozenLookup(null);
     setEditingUnit(null);
     setError(null);
     setFieldErrors({});
-  }, [open, action, units, buId, buCode, buName, discardAllDraftProofs]);
+  }, [units, buId, buCode, buName]);
+
+  // Reset saat dialog baru dibuka ATAU saat prop `action` berganti walau `open` tetap true; pembaruan latar `report`
+  // tiap 30 dtk (prop `units` baru dengan `open`/`action` sama) tidak boleh menghapus isian Form QC atau foto.
+  const prevSessionRef = useRef<{ open: boolean; action: QcBatchAction }>({ open: false, action });
+  useEffect(() => {
+    const prev = prevSessionRef.current;
+    if (!open) {
+      if (prev.open) {
+        discardAllDraftProofs();
+        proofPhotosRef.current = {};
+        setProofPhotosBySerial({});
+        setFrozenLookup(null);
+        setEditingUnit(null);
+        setAmbiguousLock(null);
+        lastSubmitRef.current = null;
+      }
+      prevSessionRef.current = { open: false, action };
+      return;
+    }
+    if (prev.open && prev.action === action) return;
+    if (prev.open) {
+      discardAllDraftProofs();
+    }
+    prevSessionRef.current = { open: true, action };
+    resetSessionState();
+  }, [open, action, discardAllDraftProofs, resetSessionState]);
 
   // Cek ulang massal: muat definisi Form QC aktif terbaru + wajib foto + hasil terakhir tiap unit lewat `serials.lookupMany`.
   const lookupSerials = useMemo(
@@ -402,16 +436,12 @@ export function ReportQcBatchDialog({
     return list;
   }, [isRecheck, selectedUnits, frozenLookup, lookupOf]);
 
-  const proofRequiredUnits = useMemo(() => {
-    if (!isRecheck || frozenLookup === null) return [];
-    const list: { unit: SerialReportUnitDto; proofMin: number }[] = [];
-    for (const unit of selectedUnits) {
-      const found = lookupOf(unit);
-      const min = found ? proofMinimumOf(found) : 0;
-      if (min > 0) list.push({ unit, proofMin: min });
-    }
-    return list;
-  }, [isRecheck, selectedUnits, frozenLookup, lookupOf]);
+  // G1: foto bukti hanya WAJIB untuk unit yang Tipenya berform QC aktif (selaras dengan `serials.act` & `act-dialog.tsx`);
+  // unit tanpa form boleh melampirkan foto opsional atau tanpa foto tanpa menahan tombol kirim.
+  const proofRequiredUnits = useMemo(
+    () => formUnits.filter((entry) => entry.proofMin > 0),
+    [formUnits],
+  );
 
   const filledFormCount = formUnits.filter(({ unit, definition }) =>
     matchesDefinition(qcFormsBySerial[unit.serialId], definition),
@@ -535,27 +565,31 @@ export function ReportQcBatchDialog({
           ? `Tanggal tidak boleh sebelum tanggal kirim (${minDate})`
           : undefined;
 
+  const locked = actBatch.isPending || ambiguousLock !== null;
   const noteRequired = action === 'recheck_fail';
   const submitDisabled =
-    actBatch.isPending ||
-    selectedUnits.length === 0 ||
-    Boolean(dateError) ||
-    (noteRequired && message.trim() === '') ||
-    [...message].length > SERIAL_LIMITS.messageMax ||
-    unknownMentions.length > 0 ||
-    (action === 'send' && serviceLocations.isPending) ||
-    ((needsServiceChoice || originInactive) && toLocation.id === '') ||
-    (action === 'recheck_pass' && targetBu.buId === '') ||
-    recheckLookupLoading ||
-    recheckLookupError ||
-    proofUploadsBlocked ||
-    (isRecheck && (unfilledFormCount > 0 || missingProofCount > 0));
+    ambiguousLock !== null
+      ? actBatch.isPending
+      : actBatch.isPending ||
+        selectedUnits.length === 0 ||
+        Boolean(dateError) ||
+        (noteRequired && message.trim() === '') ||
+        [...message].length > SERIAL_LIMITS.messageMax ||
+        unknownMentions.length > 0 ||
+        (action === 'send' && serviceLocations.isPending) ||
+        ((needsServiceChoice || originInactive) && toLocation.id === '') ||
+        (action === 'recheck_pass' && targetBu.buId === '') ||
+        recheckLookupLoading ||
+        recheckLookupError ||
+        proofUploadsBlocked ||
+        (isRecheck && (unfilledFormCount > 0 || missingProofCount > 0));
 
   const stickerBuId = action === 'recheck_pass' ? targetBu.buId : buId;
   const effectiveBuLabel =
     action === 'recheck_pass' ? targetBu.buLabel : formatBuLabel({ code: buCode, name: buName });
 
   function removeUnit(serialId: string) {
+    if (locked) return;
     // Batalkan unggahan latar & buang foto draft unit yang dilepas dari daftar.
     proofUploadsRef.current.cancelOwner(serialId);
     for (const [owner, target] of committedOwnersRef.current.entries()) {
@@ -584,6 +618,7 @@ export function ReportQcBatchDialog({
   }
 
   function copyAnswersToPeers(sourceSerialId: string, definition: SerialItemQcFormDto) {
+    if (locked) return;
     const source = qcFormsBySerial[sourceSerialId];
     if (!matchesDefinition(source, definition)) return;
     const peers = formUnits.filter(
@@ -608,6 +643,7 @@ export function ReportQcBatchDialog({
   }
 
   function toggleSticker(itemId: string, stickerId: string, on: boolean) {
+    if (locked) return;
     setStickersByItem((prev) => {
       const next = new Set(prev[itemId] ?? []);
       if (on) next.add(stickerId);
@@ -621,7 +657,38 @@ export function ReportQcBatchDialog({
     if (submitDisabled) return;
     setError(null);
     setFieldErrors({});
-    const body = {
+    if (ambiguousLock !== null) {
+      try {
+        await actBatch.mutateAsync({
+          ...ambiguousLock.payload,
+          clientId: ambiguousLock.clientId,
+        });
+        submittedRef.current = true;
+        setAmbiguousLock(null);
+        lastSubmitRef.current = null;
+        setClientId(newUuid());
+        toast.success(
+          `${ACTION_TITLE[action]} berhasil (${ambiguousLock.payload.rows.length} unit)`,
+        );
+        onOpenChange(false);
+        onDone?.();
+      } catch (caught) {
+        if (!isAmbiguousBatchError(caught)) {
+          setAmbiguousLock(null);
+          lastSubmitRef.current = {
+            clientId: ambiguousLock.clientId,
+            fingerprint: JSON.stringify(ambiguousLock.payload),
+          };
+          if (caught instanceof ApiError && caught.fields) {
+            setFieldErrors(caught.fields);
+          }
+        }
+        setError(describeError(caught));
+      }
+      return;
+    }
+
+    const body: Omit<SerialReportActBatchInput, 'clientId'> = {
       id: reportId,
       action,
       occurredOn,
@@ -634,7 +701,7 @@ export function ReportQcBatchDialog({
         ? { buId: targetBu.buId }
         : {}),
       rows: selectedUnits.map((u) => {
-        const picked = [...(stickersByItem[u.itemId] ?? [])];
+        const picked = [...(stickersByItem[u.itemId] ?? [])].sort();
         const def = isRecheck ? lookupOf(u)?.qcForm : undefined;
         const filled = def ? qcFormsBySerial[u.serialId] : undefined;
         const validFilled = def && matchesDefinition(filled, def) ? filled : undefined;
@@ -649,11 +716,11 @@ export function ReportQcBatchDialog({
     };
     const fingerprint = JSON.stringify(body);
     let effectiveClientId = clientId;
+    // Rotasi clientId HANYA setelah galat PASTI dari server bila isi berubah; galat tak pasti ditangani oleh `ambiguousLock`.
     if (lastSubmitRef.current !== null && lastSubmitRef.current.fingerprint !== fingerprint) {
       effectiveClientId = newUuid();
       setClientId(effectiveClientId);
     }
-    lastSubmitRef.current = { clientId: effectiveClientId, fingerprint };
     try {
       await actBatch.mutateAsync({ ...body, clientId: effectiveClientId });
       submittedRef.current = true;
@@ -663,25 +730,34 @@ export function ReportQcBatchDialog({
       onOpenChange(false);
       onDone?.();
     } catch (caught) {
-      if (caught instanceof ApiError && caught.fields) {
-        setFieldErrors(caught.fields);
+      if (isAmbiguousBatchError(caught)) {
+        setAmbiguousLock({ clientId: effectiveClientId, payload: body });
+        lastSubmitRef.current = null;
+        setEditingUnit(null);
+      } else {
+        lastSubmitRef.current = { clientId: effectiveClientId, fingerprint };
+        if (caught instanceof ApiError && caught.fields) {
+          setFieldErrors(caught.fields);
+        }
       }
       setError(describeError(caught));
     }
   }
 
   const showUnitSection =
-    isRecheck &&
-    !recheckLookupLoading &&
-    !recheckLookupError &&
-    (formUnits.length > 0 || proofRequiredUnits.length > 0);
+    isRecheck && !recheckLookupLoading && !recheckLookupError && selectedUnits.length > 0;
 
   return (
     <>
       <FormDialogShell
         open={open}
         onOpenChange={(next) => {
-          if (!actBatch.isPending && editingUnit === null) onOpenChange(next);
+          if (actBatch.isPending || editingUnit !== null) return;
+          if (!next && ambiguousLock !== null) {
+            discardAllDraftProofs();
+            resetSessionState();
+          }
+          onOpenChange(next);
         }}
         formId={FORM_ID}
         size="lg"
@@ -689,6 +765,7 @@ export function ReportQcBatchDialog({
         description={ACTION_DESC[action]}
         submitting={actBatch.isPending}
         submitLabel={ACTION_TITLE[action]}
+        {...(ambiguousLock !== null ? { cancelLabel: 'Tutup' } : {})}
         submitDisabled={submitDisabled}
       >
         <form id={FORM_ID} onSubmit={(e) => void handleSubmit(e)} className="space-y-4">
@@ -702,7 +779,7 @@ export function ReportQcBatchDialog({
                 itemLabel: u.itemLabel,
               }))}
               minRemaining={0}
-              disabled={actBatch.isPending}
+              disabled={locked}
               onRemove={removeUnit}
             />
             {selectedUnits.length === 0 ? (
@@ -740,7 +817,9 @@ export function ReportQcBatchDialog({
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <p className="text-sm font-medium">
-                  {formUnits.length > 0 ? 'Form QC wajib per unit' : 'Foto bukti wajib per unit'}
+                  {formUnits.length > 0
+                    ? 'Form QC wajib per unit'
+                    : 'Foto bukti per unit (opsional)'}
                 </p>
                 {formUnits.length > 0 ? (
                   <span className="text-xs text-muted-foreground tabular-nums">
@@ -752,7 +831,7 @@ export function ReportQcBatchDialog({
                 {selectedUnits.map((unit) => {
                   const found = lookupOf(unit);
                   const def = found?.qcForm;
-                  const unitProofMin = found ? proofMinimumOf(found) : 0;
+                  const unitProofMin = def && found ? proofMinimumOf(found) : 0;
                   const filled =
                     def && matchesDefinition(qcFormsBySerial[unit.serialId], def)
                       ? qcFormsBySerial[unit.serialId]
@@ -821,7 +900,7 @@ export function ReportQcBatchDialog({
                                 size="sm"
                                 variant="ghost"
                                 color="secondary"
-                                disabled={actBatch.isPending}
+                                disabled={locked}
                                 title="Pakai jawaban unit ini untuk unit lain berform sama"
                                 onClick={() => copyAnswersToPeers(unit.serialId, def)}
                               >
@@ -833,7 +912,7 @@ export function ReportQcBatchDialog({
                               size="sm"
                               variant={filled ? 'outline' : 'solid'}
                               color={filled ? 'secondary' : 'primary'}
-                              disabled={actBatch.isPending}
+                              disabled={locked}
                               aria-label={`${filled ? 'Ubah form' : 'Isi form'} ${serialLabel(unit)}`}
                               onClick={() => {
                                 editSeqRef.current += 1;
@@ -854,23 +933,27 @@ export function ReportQcBatchDialog({
                           pending={unitPending}
                           layout="grid"
                           label={serialLabel(unit)}
-                          disabled={actBatch.isPending}
+                          disabled={locked}
                           onRetry={retryUpload}
                           onCancel={cancelUpload}
                         />
                       ) : null}
-                      {!def && unitProofMin > 0 ? (
+                      {!def ? (
                         <ProofPhotoField
                           value={photos}
-                          onChange={(nextPhotos) =>
+                          onChange={(nextPhotos) => {
+                            proofPhotosRef.current = {
+                              ...proofPhotosRef.current,
+                              [unit.serialId]: nextPhotos,
+                            };
                             setProofPhotosBySerial((prev) => ({
                               ...prev,
                               [unit.serialId]: nextPhotos,
-                            }))
-                          }
+                            }));
+                          }}
                           uploads={proofUploads.forOwner(unit.serialId)}
                           max={SERIAL_PROOF_LIMITS.perEntryMax}
-                          disabled={actBatch.isPending}
+                          disabled={locked}
                           label={serialLabel(unit)}
                           stamp={
                             me.name
@@ -922,7 +1005,7 @@ export function ReportQcBatchDialog({
               max={today}
               {...(minDate !== undefined ? { min: minDate } : {})}
               value={occurredOn}
-              disabled={actBatch.isPending}
+              disabled={locked}
               onChange={(e) => setOccurredOn(e.target.value)}
             />
             <FieldError errors={[dateError ?? fieldErrors.occurredOn]} />
@@ -944,7 +1027,7 @@ export function ReportQcBatchDialog({
               valueLabel={toLocation.label}
               onChange={(id, label) => setToLocation({ id, label })}
               error={fieldErrors.toLocationId}
-              disabled={actBatch.isPending}
+              disabled={locked}
               {...(needsServiceChoice ? { locations: serviceList } : {})}
             />
           ) : null}
@@ -957,7 +1040,7 @@ export function ReportQcBatchDialog({
                 value={shipmentNote}
                 maxLength={SERIAL_LIMITS.shipmentNoteMax}
                 placeholder="Kurir, nomor resi, atau pengantar"
-                disabled={actBatch.isPending}
+                disabled={locked}
                 onChange={(e) => setShipmentNote(e.target.value.replace(/[\r\n]+/g, ' '))}
               />
               <FieldError errors={[fieldErrors.shipmentNote]} />
@@ -972,7 +1055,7 @@ export function ReportQcBatchDialog({
               choices={buChoices}
               value={targetBu}
               loading={bus === null && busLoading}
-              disabled={actBatch.isPending}
+              disabled={locked}
               error={fieldErrors.buId}
               onChange={(next) => {
                 setTargetBu(next);
@@ -987,7 +1070,7 @@ export function ReportQcBatchDialog({
               group={group}
               buId={stickerBuId}
               checked={stickersByItem[group.itemId] ?? new Set()}
-              disabled={actBatch.isPending}
+              disabled={locked}
               onToggle={(stickerId, on) => toggleSticker(group.itemId, stickerId, on)}
             />
           ))}
@@ -1006,7 +1089,7 @@ export function ReportQcBatchDialog({
               maxLength={SERIAL_LIMITS.messageMax}
               maxImages={0}
               extraExtensions={[mentionExt]}
-              disabled={actBatch.isPending}
+              disabled={locked}
               editorClassName="min-h-24"
             />
             {unknownMentions.length > 0 ? (
@@ -1017,6 +1100,12 @@ export function ReportQcBatchDialog({
             ) : null}
             <FieldError errors={[fieldErrors.message]} />
           </div>
+
+          {ambiguousLock !== null ? (
+            <Alert color="warning">
+              <AlertDescription>{AMBIGUOUS_LOCK_MESSAGE}</AlertDescription>
+            </Alert>
+          ) : null}
 
           {error ? (
             <p role="alert" className="text-sm text-destructive-text">
@@ -1079,10 +1168,23 @@ export function ReportQcBatchDialog({
               ...prev,
               [editingEntry.unit.serialId]: result.qcForm,
             }));
-            setProofPhotosBySerial((prev) => ({
-              ...prev,
-              [editingEntry.unit.serialId]: result.photos,
-            }));
+            // G9(d): gabungkan (union) foto yang baru selesai di latar dengan hasil `onDone` (kecuali foto yang sengaja dihapus).
+            const removed = new Set(result.removedPhotoIds ?? []);
+            const serialId = editingEntry.unit.serialId;
+            setProofPhotosBySerial((prev) => {
+              const kept = (prev[serialId] ?? []).filter((p) => !removed.has(p.id));
+              const seen = new Set(kept.map((p) => p.id));
+              const merged = [...kept];
+              for (const photo of result.photos) {
+                if (!removed.has(photo.id) && !seen.has(photo.id)) {
+                  seen.add(photo.id);
+                  merged.push(photo);
+                }
+              }
+              const capped = merged.slice(0, SERIAL_PROOF_LIMITS.perEntryMax);
+              proofPhotosRef.current = { ...proofPhotosRef.current, [serialId]: capped };
+              return { ...prev, [serialId]: capped };
+            });
             setEditingUnit(null);
           }}
         />

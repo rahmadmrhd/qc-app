@@ -320,3 +320,20 @@ test('kejadian dengan qcResultId menampilkan tombol Lihat hasil hanya bila onOpe
   renderWithClient(<Timeline events={events} foldPrevious={false} />);
   expect(screen.queryByRole('button', { name: 'Lihat hasil' })).toBeNull();
 });
+
+test('G5: kejadian report_failure menampilkan data.note internal sebagai Catatan cek ulang', () => {
+  renderWithClient(
+    <Timeline
+      events={[
+        event(1, {
+          type: 'report_failure',
+          message: 'Port mati',
+          data: { caseNumber: 'LP/SBY/2612-0001#1', note: 'Catatan internal gudang' },
+        }),
+      ]}
+      foldPrevious={false}
+    />,
+  );
+  expect(screen.getByText('Port mati')).toBeInTheDocument();
+  expect(screen.getByText('Catatan cek ulang: Catatan internal gudang')).toBeInTheDocument();
+});

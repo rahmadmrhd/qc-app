@@ -109,6 +109,21 @@ export async function prepareReportUnits(
           `Tanggal laporan tidak boleh sebelum tanggal uji ${serialRow.serial} (${serialRow.test_date.trim()})`,
         );
       }
+      const eventOccurredOn = unit.testDate ?? args.occurredOn;
+      if (unit.testDate !== undefined) {
+        if (unit.testDate > today) {
+          throw validationError(
+            'units',
+            `Baris #${i + 1} (${serialRow.serial}): Tanggal uji tidak boleh di masa depan`,
+          );
+        }
+        if (args.occurredOn < unit.testDate) {
+          throw validationError(
+            'occurredOn',
+            `Tanggal laporan tidak boleh sebelum tanggal uji ${serialRow.serial} (${unit.testDate})`,
+          );
+        }
+      }
       claimBatchSerial(serialRow.serial, i + 1);
       if (serialRow.serial2 !== '') claimBatchSerial(serialRow.serial2, i + 1);
       if (
@@ -189,15 +204,9 @@ export async function prepareReportUnits(
         for (const sid of stickerIds) touchedStickers.add(sid);
       }
       const effectiveUnitNote = unit.unitNote !== '' ? unit.unitNote : (qcPlan?.failNote ?? '');
+      // Catatan baris cek ulang (`unit.note`) bersifat internal: JANGAN digabung ke `message` kejadian yang dikirim
+      // apa adanya ke halaman publik laporan; simpan di `data.note` dan tampilkan hanya lewat jalur internal.
       const rowNote = unit.note?.trim() ?? '';
-      const eventMessage =
-        rowNote === ''
-          ? effectiveUnitNote
-          : effectiveUnitNote === ''
-            ? rowNote
-            : rowNote === effectiveUnitNote.trim()
-              ? effectiveUnitNote
-              : `${effectiveUnitNote}\n${rowNote}`;
       const attach = await planAttachFiles(
         env,
         unit.unitPhotoIds,
@@ -206,24 +215,34 @@ export async function prepareReportUnits(
         undefined,
         user.email,
       );
-      const proofStatements: DbStatement[] =
-        unit.proofPhotoIds && unit.proofPhotoIds.length > 0
-          ? await planProofAttach(env, unit.proofPhotoIds, {
-              user,
-              serialId,
-              eventId,
-              snapshot: {
-                serial: serialsOf({ serial: serialRow.serial, serial2: serialRow.serial2 }).join(
-                  ' / ',
-                ),
-                ...(await loadStampItemInfo(env.DB, existingItemId, args.buId)),
-                locationName: effectiveLocationName,
-                actorName: user.name,
-                actorTeam: 'qc',
-              },
-              now: rowNow,
-            })
-          : [];
+      let proofStatements: DbStatement[] = [];
+      if (unit.proofPhotoIds && unit.proofPhotoIds.length > 0) {
+        try {
+          proofStatements = await planProofAttach(env, unit.proofPhotoIds, {
+            user,
+            serialId,
+            eventId,
+            snapshot: {
+              serial: serialsOf({ serial: serialRow.serial, serial2: serialRow.serial2 }).join(
+                ' / ',
+              ),
+              ...(await loadStampItemInfo(env.DB, existingItemId, args.buId)),
+              locationName: effectiveLocationName,
+              actorName: user.name,
+              actorTeam: 'qc',
+            },
+            now: rowNow,
+          });
+        } catch (error) {
+          if (isAppError(error) && error.code === 'VALIDATION') {
+            throw validationError(
+              'units',
+              `Baris #${i + 1} (${serialRow.serial}): ${error.message}`,
+            );
+          }
+          throw error;
+        }
+      }
       const qcStatements: DbStatement[] =
         qcPlan === null
           ? []
@@ -279,12 +298,12 @@ export async function prepareReportUnits(
           serialId,
           caseId,
           type: 'report_failure',
-          occurredOn: args.occurredOn,
+          occurredOn: eventOccurredOn,
           now: rowNow,
           actorId: user.userId ?? '',
           actorName: user.name,
           actorTeam: 'qc',
-          message: eventMessage,
+          message: effectiveUnitNote,
           changes,
           data: {
             reportId: args.reportId,
@@ -292,6 +311,7 @@ export async function prepareReportUnits(
             caseNumber,
             batchId: args.batchId,
             ...(args.sharedNote !== '' ? { batchMessage: args.sharedNote } : {}),
+            ...(rowNote !== '' ? { note: rowNote } : {}),
             ...(unit.unitPhotoIds.length > 0 ? { photoIds: unit.unitPhotoIds } : {}),
             ...(raise && raise.raised.length > 0 ? { stickers: raise.raised } : {}),
             ...(qcPlan !== null || locationChanged || (raise !== null && raise.raised.length > 0)
@@ -408,22 +428,29 @@ export async function prepareReportUnits(
       undefined,
       user.email,
     );
-    const proofStatements: DbStatement[] =
-      unit.proofPhotoIds && unit.proofPhotoIds.length > 0
-        ? await planProofAttach(env, unit.proofPhotoIds, {
-            user,
-            serialId,
-            eventId: recordedEventId,
-            snapshot: {
-              serial: serialsOf(unit).join(' / '),
-              ...(await loadStampItemInfo(env.DB, unit.itemId, args.buId)),
-              locationName,
-              actorName: user.name,
-              actorTeam: 'qc',
-            },
-            now: args.now,
-          })
-        : [];
+    let proofStatements: DbStatement[] = [];
+    if (unit.proofPhotoIds && unit.proofPhotoIds.length > 0) {
+      try {
+        proofStatements = await planProofAttach(env, unit.proofPhotoIds, {
+          user,
+          serialId,
+          eventId: recordedEventId,
+          snapshot: {
+            serial: serialsOf(unit).join(' / '),
+            ...(await loadStampItemInfo(env.DB, unit.itemId, args.buId)),
+            locationName,
+            actorName: user.name,
+            actorTeam: 'qc',
+          },
+          now: args.now,
+        });
+      } catch (error) {
+        if (isAppError(error) && error.code === 'VALIDATION') {
+          throw validationError('units', `Baris #${i + 1} (${unit.serial}): ${error.message}`);
+        }
+        throw error;
+      }
+    }
     const stockStatements: DbStatement[] =
       stickerPicks.length > 0
         ? await statementsFor(env, 'serial.recorded', {

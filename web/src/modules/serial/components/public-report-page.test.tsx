@@ -266,3 +266,44 @@ test('laporan masih terbuka menampilkan informasi masa berlaku selama terbuka hi
     screen.getByText(/tetap berlaku selama laporan terbuka hingga 60 hari/i),
   ).toBeInTheDocument();
 });
+
+test('G6: kartu batch menampilkan perubahan per unit dari unitNotes[].changes di bawah masing-masing serial', async () => {
+  fetchMock.mockResolvedValue(
+    jsonResponse({
+      ...REPORT,
+      events: [
+        {
+          id: 'ev-batch-1',
+          kind: 'batch',
+          seq: 10,
+          type: 'recheck_pass',
+          occurredOn: '2026-11-14',
+          actorName: 'Budi',
+          actorTeam: 'qc',
+          message: 'Lolos bersama',
+          changes: [{ field: 'status', from: 'Menunggu cek ulang', to: 'Lolos' }],
+          unitNotes: [
+            {
+              serial: 'ABC123',
+              itemLabel: 'Cisco C9200',
+              message: '',
+              photoIds: [],
+              changes: [{ field: 'sticker', from: 'Stiker A 1', to: 'Stiker A 2' }],
+            },
+            {
+              serial: 'DEF456',
+              itemLabel: 'Cisco C9200',
+              message: '',
+              photoIds: [],
+              changes: [{ field: 'sticker', from: 'Stiker B 0', to: 'Stiker B 1' }],
+            },
+          ],
+        },
+      ],
+    }),
+  );
+  renderPage();
+  const timelineRegion = await screen.findByRole('region', { name: 'Linimasa laporan' });
+  expect(within(timelineRegion).getByText(/Stiker A 1 → Stiker A 2/)).toBeInTheDocument();
+  expect(within(timelineRegion).getByText(/Stiker B 0 → Stiker B 1/)).toBeInTheDocument();
+});

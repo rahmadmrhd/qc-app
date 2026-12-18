@@ -1044,6 +1044,14 @@ async function loadWriteContext(
  * diubah user yang berhak `edit` pada SEMUA BU item itu (item di luar BU terlihat = NOT_FOUND); BU yang ditambah
  * harus aktif dan berhak `edit`; BU lama boleh dilepas/dipertahankan.
  */
+/** Waktu tulis baru yang SELALU lebih besar dari `previous` agar `items.updated_at` tak pernah mundur atau sama. */
+function nextItemUpdatedAt(env: Env, previous?: string): string {
+  const now = nowIso(env);
+  if (previous === undefined || previous === '' || now > previous) return now;
+  const parsed = Date.parse(previous);
+  return Number.isNaN(parsed) ? now : new Date(parsed + 1).toISOString();
+}
+
 export async function planItemWrite(
   env: Env,
   input: SaveItemInput,
@@ -1106,7 +1114,7 @@ export async function planItemWrite(
     usableFiles,
     actor.email,
   );
-  const now = nowIso(env);
+  const now = nextItemUpdatedAt(env, existing?.updatedAt);
   const status = existing?.status ?? 'active';
   const fields = {
     brandId: brand.id,
@@ -1440,7 +1448,7 @@ export function planItemStatus(
 ): PlanOutcome<ItemDto> {
   const { item, brandKey } = loaded.found;
   if (item.status === status) return { unchanged: dtoOfLoaded(loaded) };
-  const now = nowIso(env);
+  const now = nextItemUpdatedAt(env, item.updatedAt);
   const updated: ItemRecord = { ...item, status, updatedAt: now, updatedBy: actor.email };
   return {
     dto: dtoOfLoaded(loaded, updated),
@@ -1477,7 +1485,7 @@ export function planItemRemove(
   if (item.status !== 'inactive') {
     throw appError('CONFLICT', 'Nonaktifkan item dulu sebelum dihapus');
   }
-  const now = nowIso(env);
+  const now = nextItemUpdatedAt(env, item.updatedAt);
   return {
     dto: { id: item.id },
     stmts: [
@@ -1523,7 +1531,7 @@ export async function planItemRestore(
   const aliasKeys = aliasKeyList(item.aliases);
   const hit = await nameCheckStatement(env, [item.key, ...aliasKeys], item.id).first();
   if (hit) throw appError('CONFLICT', RESTORE_COLLISION_MESSAGE);
-  const now = nowIso(env);
+  const now = nextItemUpdatedAt(env, item.updatedAt);
   const firmwareLive =
     item.firmware !== '' &&
     item.isCountryLock &&

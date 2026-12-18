@@ -7,3 +7,4 @@ feat(desktop): katalog offline membawa proofRequired/proofMin per Tipe untuk pen
 feat(serial): wajibkan Form QC saat cek ulang massal di detail Laporan serta tambah lencana, filter, dan peringatan "Butuh form QC" untuk serial Gudang
 fix(serial): alihkan cek ulang gagal ke dialog laporan wajib dengan retry idempoten, muat Form QC Tipe nonaktif, buka PDF selama pdfAvailable, dan jadikan Lolos bawaan
 fix(serial): tambah langkah foto cek ulang massal, bekukan form di dialog laporan, simpan lokasi/stiker pada Tidak lolos, isolasi baris lintas BU, dan segarkan clientId saat baris diubah
+fix(serial): jadikan foto unit tanpa form opsional di cek ulang massal, kunci isian pasca galat tak pasti, teruskan testDate gagal, dan isolasi galat retry

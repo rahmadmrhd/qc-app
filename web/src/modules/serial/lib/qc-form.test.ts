@@ -262,14 +262,14 @@ describe('collectPendingFailedRows & toPendingFailedUnits', () => {
       failNote: 'port LAN mati',
     });
     expect(units[1]?.serial2).toBe('S2');
-    // Cek ulang memakai BU serial saat ini, menandai isExisting, dan mencatat BU tujuan yang diabaikan.
+    // Cek ulang memakai BU serial saat ini, menandai isExisting, membawa testDate baris, dan mencatat BU tujuan yang diabaikan.
     expect(units[2]).toEqual({
       clientId: 'd',
       serial: 'SN-d',
       buId: 'bu1',
       buLabel: 'NET - Networking',
       itemLabel: 'Zyra AX3000',
-      testDate: '',
+      testDate: '2026-12-18',
       failNote: 'cek ulang gagal',
       isExisting: true,
       ignoredTargetBuLabel: 'OTH - Other',
@@ -303,6 +303,7 @@ describe('buildNewReportChunks', () => {
         serial: 'EX2',
         buId: 'b2',
         buLabel: 'B2',
+        testDate: '2026-12-15',
         locationId: 'loc-jkt',
         note: 'catatan cek ulang',
         stickers: [
@@ -384,6 +385,7 @@ describe('buildNewReportChunks', () => {
           serialId: 'ser-ex',
           serial: 'EX1',
           serial2: 'EX2',
+          testDate: '2026-12-15',
           locationId: 'loc-jkt',
           stickerIds: ['st1'],
           note: 'catatan cek ulang',

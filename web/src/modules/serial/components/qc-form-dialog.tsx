@@ -63,6 +63,8 @@ export interface QcFormDialogResult {
   qcForm: StagingQcForm;
   /** Foto bukti yang SUDAH selesai (yang masih berjalan menyusul ke baris lewat antrean halaman). Kosong pada mode ubah. */
   photos: ProofPhotoRef[];
+  /** Id foto awal yang sengaja dihapus pengguna di sesi dialog ini (agar penggabungan state induk tidak menghidupkannya lagi). */
+  removedPhotoIds?: string[];
   /** `null` = bawaan semua stiker yang berlaku (diselesaikan saat Simpan). Selalu `null` pada mode ubah (tak dipakai). */
   stickers: StagingSticker[] | null;
 }
@@ -236,6 +238,7 @@ function useSessionPhotos(
     photos,
     photosRef,
     addedRef,
+    removedRef,
     remove,
     commit: () => {
       committedRef.current = true;
@@ -391,6 +394,7 @@ export function QcFormDialog(props: QcFormDialogProps) {
             qty,
           }));
     }
+    const removedPhotoIds = [...session.removedRef.current];
     onDone({
       qcForm: {
         formId: definition.formId,
@@ -402,6 +406,7 @@ export function QcFormDialog(props: QcFormDialogProps) {
         failNote: verdict === 'fail' ? failNote.trim() : '',
       },
       photos: session.photosRef.current,
+      ...(removedPhotoIds.length > 0 ? { removedPhotoIds } : {}),
       stickers,
     });
   }

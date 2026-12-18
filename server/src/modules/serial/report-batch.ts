@@ -177,6 +177,7 @@ export async function actSerialReportBatch(
   const touchedStickers = new Set<string>();
   const stmts: DbStatement[] = [];
   const affectedSerials: string[] = [];
+  const proofChecks: (() => Promise<void>)[] = [];
 
   for (const item of input.rows) {
     const activeCase = activeBySerial.get(item.serialId);
@@ -373,15 +374,15 @@ export async function actSerialReportBatch(
       if (!qc.ok) {
         throw validationError('rows', `Unit ${row.serial}: ${qc.message}`);
       }
-      const proofMin = await memo.proofMinOf(row.item_id.trim());
-      if (proofMin > (item.proofPhotoIds?.length ?? 0)) {
-        throw validationError(
-          'rows',
-          `Unit ${row.serial}: Item ini wajib foto bukti minimal ${proofMin}`,
-        );
-      }
       let qcResultId = '';
       if (qc.plan !== null) {
+        const proofMin = await memo.proofMinOf(row.item_id.trim());
+        if (proofMin > (item.proofPhotoIds?.length ?? 0)) {
+          throw validationError(
+            'rows',
+            `Unit ${row.serial}: Item ini wajib foto bukti minimal ${proofMin}`,
+          );
+        }
         const planned = qcResultStmts(env, {
           serialId,
           eventId: mainId,
@@ -401,29 +402,35 @@ export async function actSerialReportBatch(
         };
       }
       if (item.proofPhotoIds && item.proofPhotoIds.length > 0) {
-        try {
-          const proofStatements = await planProofAttach(env, item.proofPhotoIds, {
-            user,
-            serialId,
-            eventId: mainId,
-            snapshot: {
-              serial: serialsOf({ serial: row.serial, serial2: row.serial2 }).join(' / '),
-              brand: row.brand_name ?? '',
-              model: (row.model ?? '').trim(),
-              buCode: buMove?.toCode ?? row.bu_code.trim(),
-              locationName: currentLocName,
-              actorName: user.name,
-              actorTeam: 'qc',
-            },
-            now,
-          });
-          tail.push(...proofStatements);
-        } catch (error) {
-          if (isAppError(error) && error.code === 'VALIDATION') {
-            throw validationError('rows', `Unit ${row.serial}: ${error.message}`);
+        const attachProofs = async (): Promise<DbStatement[]> => {
+          try {
+            return await planProofAttach(env, item.proofPhotoIds, {
+              user,
+              serialId,
+              eventId: mainId,
+              snapshot: {
+                serial: serialsOf({ serial: row.serial, serial2: row.serial2 }).join(' / '),
+                brand: row.brand_name ?? '',
+                model: (row.model ?? '').trim(),
+                buCode: buMove?.toCode ?? row.bu_code.trim(),
+                locationName: currentLocName,
+                actorName: user.name,
+                actorTeam: 'qc',
+              },
+              now,
+            });
+          } catch (error) {
+            if (isAppError(error) && error.code === 'VALIDATION') {
+              throw validationError('rows', `Unit ${row.serial}: ${error.message}`);
+            }
+            throw error;
           }
-          throw error;
-        }
+        };
+        const proofStatements = await attachProofs();
+        proofChecks.push(async () => {
+          await attachProofs();
+        });
+        tail.push(...proofStatements);
       }
       const stickerIds = item.stickerIds ?? [];
       const raise = await stickerRaise(
@@ -570,6 +577,9 @@ export async function actSerialReportBatch(
       throw appError('CONFLICT', REPLAY_CONFLICT);
     }
     if (isGuardFailure(error)) {
+      // Penjaga gagal: bisa karena unit berubah (stale) ATAU foto bukti diklaim/disapu di sela validasi & komit.
+      // Validasi ulang foto menghasilkan pesan foto yang tepat (seperti `act.ts`); bila semua foto masih sah, unit usang.
+      for (const check of proofChecks) await check();
       throw appError('CONFLICT', 'Ada unit yang berubah di sela proses; muat ulang dan coba lagi');
     }
     throw error;

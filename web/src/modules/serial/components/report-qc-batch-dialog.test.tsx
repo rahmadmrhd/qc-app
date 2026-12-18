@@ -23,11 +23,13 @@ vi.mock('@/modules/markdown/wysiwyg-editor', () => ({
     value: string;
     onChange: (value: string) => void;
     labelledBy?: string;
+    disabled?: boolean;
   }) => (
     <textarea
       id={props.id}
       aria-labelledby={props.labelledBy}
       value={props.value}
+      disabled={props.disabled}
       onChange={(event) => props.onChange(event.target.value)}
     />
   ),
@@ -681,7 +683,7 @@ test('F7(a,b): definisi form dibekukan dari refetch versi baru, tetapi jika form
   expect(payload.rows).toEqual([{ serialId: 's1' }]);
 });
 
-test('F7(c,d): ganti action saat open tetap true mereset state+clientId; retry tak berubah memakai clientId sama, ubah jawaban memakai clientId baru', async () => {
+test('F7(c,d): ganti action saat open tetap true mereset state+clientId; setelah galat pasti retry tak berubah memakai clientId sama, ubah jawaban memakai clientId baru', async () => {
   let attempt = 0;
   const sentPayloads: { clientId: string; action: string; rows: unknown[] }[] = [];
   const base = apiMock.getMockImplementation();
@@ -697,7 +699,7 @@ test('F7(c,d): ganti action saat open tetap true mereset state+clientId; retry t
       attempt += 1;
       sentPayloads.push(input as { clientId: string; action: string; rows: unknown[] });
       if (attempt <= 2) {
-        return Promise.reject(new ApiError('UNAVAILABLE', 'Tidak ada koneksi', '-'));
+        return Promise.reject(new ApiError('VALIDATION', 'Isian ditolak sementara', '-'));
       }
       return Promise.resolve({ id: 'rep1' });
     }
@@ -733,7 +735,7 @@ test('F7(c,d): ganti action saat open tetap true mereset state+clientId; retry t
   await userEvent.click(within(qcDialog).getByRole('button', { name: 'Simpan isian' }));
   await waitFor(() => expect(within(section).getByText('1/1 sudah diisi')).toBeInTheDocument());
 
-  // F7(d): kirim 1 gagal UNAVAILABLE -> retry tanpa perubahan memakai clientId SAMA.
+  // F7(d): kirim 1 gagal VALIDATION (galat pasti) -> retry tanpa perubahan memakai clientId SAMA.
   const submit = screen.getByRole('button', { name: 'Cek ulang — Lolos' });
   await userEvent.click(submit);
   await waitFor(() => expect(sentPayloads).toHaveLength(1));
@@ -741,7 +743,7 @@ test('F7(c,d): ganti action saat open tetap true mereset state+clientId; retry t
   await waitFor(() => expect(sentPayloads).toHaveLength(2));
   expect(sentPayloads[1]?.clientId).toBe(sentPayloads[0]?.clientId);
 
-  // Ubah jawaban form -> kirim ulang memakai clientId BARU!
+  // Ubah jawaban form sesudah galat pasti -> kirim ulang memakai clientId BARU!
   await userEvent.click(within(section).getByRole('button', { name: 'Ubah form SN-1' }));
   qcDialog = (await screen.findAllByRole('dialog')).find((el) =>
     el.textContent?.includes('Cek ulang lolos · SN-1'),
@@ -774,4 +776,446 @@ test('F7(c,d): ganti action saat open tetap true mereset state+clientId; retry t
   const failSection = await screen.findByRole('region', { name: 'Form QC per unit' });
   expect(within(failSection).getByText('0/1 sudah diisi')).toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Cek ulang — Tidak lolos' })).toBeDisabled();
+});
+
+async function uploadOptionalProofForPlainUnit(serial: string, count = 1) {
+  await userEvent.click(
+    screen.getByRole('button', { name: new RegExp(`^Foto \\(\\d+\\), ${serial}$`) }),
+  );
+  const files = Array.from(
+    { length: count },
+    (_, i) => new File([new Uint8Array(4)], `opt-${i + 1}.jpg`, { type: 'image/jpeg' }),
+  );
+  const input = document.body.querySelector('input[type="file"]') as HTMLInputElement;
+  fireEvent.change(input, { target: { files } });
+  const fileDialog = await screen.findByRole('alertdialog', { name: 'Foto bukti' });
+  await userEvent.click(within(fileDialog).getByRole('button', { name: `Tambahkan (${count})` }));
+  await waitFor(() => expect(screen.queryByRole('alertdialog', { name: 'Foto bukti' })).toBeNull());
+}
+
+test('G1/G10: unit wajib foto TANPA Form QC tetap foto opsional (tidak menahan kirim, tetap bisa melampirkan foto)', async () => {
+  const base = apiMock.getMockImplementation();
+  apiMock.mockImplementation((id: string, input?: unknown) => {
+    if (id === 'serials.lookupMany') {
+      return Promise.resolve({
+        found: [
+          existingFound('s1', 'SN-1', {
+            itemId: 'i-plain-foto',
+            itemLabel: 'Switch Wajib Foto Polos',
+            proofRequired: true,
+            proofMin: 2,
+          }),
+        ],
+      });
+    }
+    if (id === 'serials.stickerOptions') return Promise.resolve({ stickers: [] });
+    if (id === 'serials.buOptions') {
+      return Promise.resolve({ businessUnits: [{ id: 'b1', code: 'SBY', name: 'Surabaya' }] });
+    }
+    return base?.(id, input);
+  });
+
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const unit = {
+    ...u('s1', 'SN-1'),
+    status: 'recheck' as const,
+    itemId: 'i-plain-foto',
+    itemLabel: 'Switch Wajib Foto Polos',
+  };
+  const first = render(
+    <QueryClientProvider client={client}>
+      <ReportQcBatchDialog
+        open
+        onOpenChange={() => undefined}
+        reportId="rep1"
+        buId="b1"
+        buCode="SBY"
+        buName="Surabaya"
+        action="recheck_pass"
+        units={[unit]}
+      />
+    </QueryClientProvider>,
+  );
+
+  const section = await screen.findByRole('region', { name: 'Foto bukti per unit' });
+  expect(within(section).getByText('Foto bukti per unit (opsional)')).toBeInTheDocument();
+  expect(within(section).queryByText(/wajib foto min\./i)).toBeNull();
+  expect(within(section).queryByText(/Foto 0\/2/)).toBeNull();
+
+  // Kirim tanpa foto langsung aktif dan berhasil.
+  const submit = screen.getByRole('button', { name: 'Cek ulang — Lolos' });
+  expect(submit).toBeEnabled();
+  await userEvent.click(submit);
+  await waitFor(() =>
+    expect(apiMock.mock.calls.filter((c) => c[0] === 'serialReports.actBatch')).toHaveLength(1),
+  );
+  const firstPayload = apiMock.mock.calls.find((c) => c[0] === 'serialReports.actBatch')?.[1] as {
+    rows: { serialId: string; proofPhotoIds?: string[] }[];
+  };
+  expect(firstPayload.rows).toEqual([{ serialId: 's1' }]);
+  first.unmount();
+
+  // Sesi baru: tetap boleh melampirkan 1 foto opsional (< proofMin=2) dan mengirimkannya.
+  apiMock.mockClear();
+  render(
+    <QueryClientProvider client={client}>
+      <ReportQcBatchDialog
+        open
+        onOpenChange={() => undefined}
+        reportId="rep1"
+        buId="b1"
+        buCode="SBY"
+        buName="Surabaya"
+        action="recheck_pass"
+        units={[unit]}
+      />
+    </QueryClientProvider>,
+  );
+  await screen.findByRole('region', { name: 'Foto bukti per unit' });
+  await uploadOptionalProofForPlainUnit('SN-1', 1);
+  await waitFor(() => expect(screen.getByText('Foto 1')).toBeInTheDocument());
+  await userEvent.click(screen.getByRole('button', { name: 'Cek ulang — Lolos' }));
+  await waitFor(() =>
+    expect(apiMock.mock.calls.filter((c) => c[0] === 'serialReports.actBatch')).toHaveLength(1),
+  );
+  const secondPayload = apiMock.mock.calls.find((c) => c[0] === 'serialReports.actBatch')?.[1] as {
+    rows: { serialId: string; proofPhotoIds?: string[] }[];
+  };
+  expect(secondPayload.rows).toEqual([{ serialId: 's1', proofPhotoIds: ['p1'] }]);
+});
+
+test('G10: foto draft dibuang saat unit dilepas lewat chip dan saat dialog dibatalkan', async () => {
+  const base = apiMock.getMockImplementation();
+  apiMock.mockImplementation((id: string, input?: unknown) => {
+    if (id === 'serials.lookupMany') {
+      return Promise.resolve({
+        found: [existingFound('s1', 'SN-1'), existingFound('s2', 'SN-2')],
+      });
+    }
+    if (id === 'serials.stickerOptions') return Promise.resolve({ stickers: [] });
+    if (id === 'serials.buOptions') {
+      return Promise.resolve({ businessUnits: [{ id: 'b1', code: 'SBY', name: 'Surabaya' }] });
+    }
+    return base?.(id, input);
+  });
+
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const units = [
+    { ...u('s1', 'SN-1'), status: 'recheck' as const },
+    { ...u('s2', 'SN-2'), status: 'recheck' as const },
+  ];
+  const { rerender } = render(
+    <QueryClientProvider client={client}>
+      <ReportQcBatchDialog
+        open
+        onOpenChange={() => undefined}
+        reportId="rep1"
+        buId="b1"
+        buCode="SBY"
+        buName="Surabaya"
+        action="recheck_pass"
+        units={units}
+      />
+    </QueryClientProvider>,
+  );
+
+  await screen.findByRole('region', { name: 'Foto bukti per unit' });
+  await uploadOptionalProofForPlainUnit('SN-1', 1);
+  await uploadOptionalProofForPlainUnit('SN-2', 1);
+  await waitFor(() => expect(screen.getAllByText('Foto 1')).toHaveLength(2));
+
+  // Lepas SN-1 -> foto p1 dibuang.
+  await userEvent.click(screen.getByRole('button', { name: 'Lepas SN-1' }));
+  await waitFor(() => expect(apiMock).toHaveBeenCalledWith('serialProofs.remove', { id: 'p1' }));
+
+  // Tutup/batal dialog -> foto p2 yang belum terkirim ikut dibuang.
+  rerender(
+    <QueryClientProvider client={client}>
+      <ReportQcBatchDialog
+        open={false}
+        onOpenChange={() => undefined}
+        reportId="rep1"
+        buId="b1"
+        buCode="SBY"
+        buName="Surabaya"
+        action="recheck_pass"
+        units={units}
+      />
+    </QueryClientProvider>,
+  );
+  await waitFor(() => expect(apiMock).toHaveBeenCalledWith('serialProofs.remove', { id: 'p2' }));
+});
+
+test('G7/G10: setelah galat tak pasti (UNAVAILABLE), isian dikunci, retry mengirim payload+clientId sama, dan Tutup mereset kunci', async () => {
+  let attempt = 0;
+  const sentPayloads: {
+    clientId: string;
+    action: string;
+    message: string;
+    rows: unknown[];
+  }[] = [];
+  const onOpenChange = vi.fn();
+  const base = apiMock.getMockImplementation();
+  apiMock.mockImplementation((id: string, input?: unknown) => {
+    if (id === 'serials.lookupMany') {
+      return Promise.resolve({ found: [existingFound('s1', 'SN-1', { qcForm: FORM_DEF })] });
+    }
+    if (id === 'serials.stickerOptions') {
+      return Promise.resolve({
+        stickers: [{ id: 'st1', name: 'Stiker QC', defaultQty: 1 }],
+      });
+    }
+    if (id === 'serialReports.actBatch') {
+      attempt += 1;
+      sentPayloads.push(
+        input as { clientId: string; action: string; message: string; rows: unknown[] },
+      );
+      if (attempt <= 2) {
+        return Promise.reject(new ApiError('UNAVAILABLE', 'Koneksi terputus', '-'));
+      }
+      return Promise.resolve({ id: 'rep1' });
+    }
+    return base?.(id, input);
+  });
+
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <QueryClientProvider client={client}>
+      <ReportQcBatchDialog
+        open
+        onOpenChange={onOpenChange}
+        reportId="rep1"
+        buId="b1"
+        buCode="SBY"
+        buName="Surabaya"
+        action="recheck_fail"
+        units={[{ ...u('s1', 'SN-1'), status: 'recheck' }]}
+      />
+    </QueryClientProvider>,
+  );
+
+  const section = await screen.findByRole('region', { name: 'Form QC per unit' });
+  await userEvent.click(within(section).getByRole('button', { name: 'Isi form SN-1' }));
+  const qcDialog = (await screen.findAllByRole('dialog')).find((el) =>
+    el.textContent?.includes('Cek ulang tidak lolos · SN-1'),
+  ) as HTMLElement;
+  await userEvent.type(within(qcDialog).getByLabelText(/Kondisi fisik/), 'Port rusak');
+  await userEvent.click(within(qcDialog).getByRole('button', { name: 'Lanjut' }));
+  await userEvent.click(within(qcDialog).getByRole('button', { name: 'Lanjut' }));
+  await userEvent.type(within(qcDialog).getByLabelText(/Catatan tidak lolos/), 'Mati total');
+  await userEvent.click(within(qcDialog).getByRole('button', { name: 'Simpan isian' }));
+
+  const stickerBox = await screen.findByRole('checkbox', { name: /Stiker QC/ });
+  await userEvent.click(stickerBox);
+  const noteInput = screen.getByRole('textbox', { name: /Catatan/ });
+  await userEvent.type(noteInput, 'Masih rusak');
+
+  // Kiriman pertama gagal UNAVAILABLE -> isian dikunci & pesan peringatan muncul.
+  const submit = screen.getByRole('button', { name: 'Cek ulang — Tidak lolos' });
+  await userEvent.click(submit);
+  await waitFor(() => expect(sentPayloads).toHaveLength(1));
+
+  expect(
+    await screen.findByText(
+      'Belum diketahui apakah terkirim. Kirim ulang dengan isian yang sama, atau tutup dan buka lagi setelah memuat ulang laporan',
+    ),
+  ).toBeInTheDocument();
+  expect(within(section).getByRole('button', { name: 'Ubah form SN-1' })).toBeDisabled();
+  expect(screen.getByLabelText(/Tanggal/)).toBeDisabled();
+  expect(noteInput).toBeDisabled();
+  expect(stickerBox).toBeDisabled();
+  expect(screen.queryByRole('button', { name: 'Lepas SN-1' })).toBeNull();
+  expect(submit).toBeEnabled();
+
+  // Kirim ulang -> payload dan clientId IDENTIK!
+  await userEvent.click(submit);
+  await waitFor(() => expect(sentPayloads).toHaveLength(2));
+  expect(sentPayloads[1]).toEqual(sentPayloads[0]);
+
+  // Klik tombol Tutup di footer -> memanggil onOpenChange(false), melepas kunci, dan mereset state.
+  const closeBtn = screen
+    .getAllByRole('button', { name: 'Tutup' })
+    .find((btn) => btn.textContent?.includes('Tutup')) as HTMLElement;
+  expect(closeBtn).toBeDefined();
+  await userEvent.click(closeBtn);
+  expect(onOpenChange).toHaveBeenCalledWith(false);
+  await waitFor(() =>
+    expect(
+      screen.queryByText(
+        'Belum diketahui apakah terkirim. Kirim ulang dengan isian yang sama, atau tutup dan buka lagi setelah memuat ulang laporan',
+      ),
+    ).toBeNull(),
+  );
+  expect(screen.getByRole('textbox', { name: /Catatan/ })).toBeEnabled();
+  expect(screen.getByRole('textbox', { name: /Catatan/ })).toHaveValue('');
+});
+
+test('G9(c): membatalkan lalu mencentang ulang stiker dalam urutan berbeda tidak merotasi clientId', async () => {
+  const sentPayloads: { clientId: string; rows: { stickerIds?: string[] }[] }[] = [];
+  let attempt = 0;
+  const base = apiMock.getMockImplementation();
+  apiMock.mockImplementation((id: string, input?: unknown) => {
+    if (id === 'serials.lookupMany') {
+      return Promise.resolve({ found: [existingFound('s1', 'SN-1')] });
+    }
+    if (id === 'serials.stickerOptions') {
+      return Promise.resolve({
+        stickers: [
+          { id: 'st-b', name: 'Stiker Beta', defaultQty: 1 },
+          { id: 'st-a', name: 'Stiker Alfa', defaultQty: 1 },
+        ],
+      });
+    }
+    if (id === 'serials.buOptions') {
+      return Promise.resolve({ businessUnits: [{ id: 'b1', code: 'SBY', name: 'Surabaya' }] });
+    }
+    if (id === 'serialReports.actBatch') {
+      attempt += 1;
+      sentPayloads.push(input as { clientId: string; rows: { stickerIds?: string[] }[] });
+      if (attempt === 1) {
+        return Promise.reject(new ApiError('VALIDATION', 'Stiker ditolak sementara', '-'));
+      }
+      return Promise.resolve({ id: 'rep1' });
+    }
+    return base?.(id, input);
+  });
+
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <QueryClientProvider client={client}>
+      <ReportQcBatchDialog
+        open
+        onOpenChange={() => undefined}
+        reportId="rep1"
+        buId="b1"
+        buCode="SBY"
+        buName="Surabaya"
+        action="recheck_pass"
+        units={[{ ...u('s1', 'SN-1'), status: 'recheck' }]}
+      />
+    </QueryClientProvider>,
+  );
+
+  const stB = await screen.findByRole('checkbox', { name: /Stiker Beta/ });
+  const stA = screen.getByRole('checkbox', { name: /Stiker Alfa/ });
+  await userEvent.click(stB);
+  await userEvent.click(stA);
+
+  const submit = screen.getByRole('button', { name: 'Cek ulang — Lolos' });
+  await userEvent.click(submit);
+  await waitFor(() => expect(sentPayloads).toHaveLength(1));
+  expect(sentPayloads[0]?.rows[0]?.stickerIds).toEqual(['st-a', 'st-b']);
+
+  // Lepas keduanya lalu centang balik dengan urutan terbalik (Alfa dulu, lalu Beta).
+  await userEvent.click(stB);
+  await userEvent.click(stA);
+  await userEvent.click(stA);
+  await userEvent.click(stB);
+
+  await userEvent.click(submit);
+  await waitFor(() => expect(sentPayloads).toHaveLength(2));
+  expect(sentPayloads[1]?.rows[0]?.stickerIds).toEqual(['st-a', 'st-b']);
+  expect(sentPayloads[1]?.clientId).toBe(sentPayloads[0]?.clientId);
+});
+
+test('G9(d): micro-race unggahan latar saat Simpan isian QcFormDialog digabung (union) tanpa menimpa foto selesai', async () => {
+  const upload1: { resolve: ((val: unknown) => void) | null } = { resolve: null };
+  let uploadCalls = 0;
+  const base = apiMock.getMockImplementation();
+  apiMock.mockImplementation((id: string, input?: unknown) => {
+    if (id === 'serials.lookupMany') {
+      return Promise.resolve({
+        found: [existingFound('s1', 'SN-1', { qcForm: FORM_DEF })],
+      });
+    }
+    if (id === 'serials.stickerOptions') return Promise.resolve({ stickers: [] });
+    if (id === 'serials.buOptions') {
+      return Promise.resolve({ businessUnits: [{ id: 'b1', code: 'SBY', name: 'Surabaya' }] });
+    }
+    if (id === 'serialProofs.upload') {
+      uploadCalls += 1;
+      const num = uploadCalls;
+      if (num === 1) {
+        return new Promise((resolve) => {
+          upload1.resolve = resolve;
+        });
+      }
+      return Promise.resolve({
+        id: `p${num}`,
+        state: 'draft',
+        mime: 'image/webp',
+        size: 100,
+        width: 10,
+        height: 10,
+        filename: `bukti-p${num}.webp`,
+        error: null,
+      });
+    }
+    return base?.(id, input);
+  });
+
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <QueryClientProvider client={client}>
+      <ReportQcBatchDialog
+        open
+        onOpenChange={() => undefined}
+        reportId="rep1"
+        buId="b1"
+        buCode="SBY"
+        buName="Surabaya"
+        action="recheck_pass"
+        units={[{ ...u('s1', 'SN-1'), status: 'recheck' }]}
+      />
+    </QueryClientProvider>,
+  );
+
+  const section = await screen.findByRole('region', { name: 'Form QC per unit' });
+  await userEvent.click(within(section).getByRole('button', { name: 'Isi form SN-1' }));
+  let qcDialog = (await screen.findAllByRole('dialog')).find((el) =>
+    el.textContent?.includes('Cek ulang lolos · SN-1'),
+  ) as HTMLElement;
+  await userEvent.type(within(qcDialog).getByLabelText(/Kondisi fisik/), 'Bagus');
+  await userEvent.click(within(qcDialog).getByRole('button', { name: 'Lanjut' }));
+  // Unggah 1 foto yang masih pending di latar, lalu simpan isian.
+  await uploadPhotoInActiveDialog(1);
+  await waitFor(() => expect(uploadCalls).toBe(1));
+  await userEvent.click(within(qcDialog).getByRole('button', { name: 'Lanjut' }));
+  await userEvent.click(within(qcDialog).getByRole('button', { name: 'Simpan isian' }));
+
+  // Buka lagi Ubah form sementara foto #1 MASIH pending, tambah foto #2 (langsung selesai).
+  await userEvent.click(within(section).getByRole('button', { name: 'Ubah form SN-1' }));
+  qcDialog = (await screen.findAllByRole('dialog')).find((el) =>
+    el.textContent?.includes('Cek ulang lolos · SN-1'),
+  ) as HTMLElement;
+  await userEvent.click(within(qcDialog).getByRole('button', { name: 'Lanjut' }));
+  await uploadPhotoInActiveDialog(1);
+  await waitFor(() => expect(uploadCalls).toBe(2));
+
+  // Foto #1 (owner sesi pertama) selesai di latar SEBELUM tombol Simpan isian sesi kedua ditekan!
+  upload1.resolve?.({
+    id: 'p1',
+    state: 'draft',
+    mime: 'image/webp',
+    size: 100,
+    width: 10,
+    height: 10,
+    filename: 'bukti-p1.webp',
+    error: null,
+  });
+  await waitFor(() => expect(within(section).getByText('Foto 1')).toBeInTheDocument());
+
+  // Simpan isian sesi kedua (yang hanya memegang p2 di state lokalnya) -> union menjaga p1 DAN p2!
+  await userEvent.click(within(qcDialog).getByRole('button', { name: 'Lanjut' }));
+  await userEvent.click(within(qcDialog).getByRole('button', { name: 'Simpan isian' }));
+  await waitFor(() => expect(within(section).getByText('Foto 2')).toBeInTheDocument());
+
+  await userEvent.click(screen.getByRole('button', { name: 'Cek ulang — Lolos' }));
+  await waitFor(() =>
+    expect(apiMock.mock.calls.filter((c) => c[0] === 'serialReports.actBatch')).toHaveLength(1),
+  );
+  const payload = apiMock.mock.calls.find((c) => c[0] === 'serialReports.actBatch')?.[1] as {
+    rows: { serialId: string; proofPhotoIds?: string[] }[];
+  };
+  expect(payload.rows[0]?.proofPhotoIds).toEqual(['p1', 'p2']);
 });
