@@ -82,6 +82,7 @@ export function toResultDto(env: Env, view: QcResultView): SerialQcResultDto {
     answers: record.answers,
     fields: view.fields,
     pdfState: record.pdfState,
+    pdfAvailable: record.pdfFileId !== '',
     ...(publicUrl === null ? {} : { publicUrl }),
     createdAt: record.createdAt,
     createdBy: record.createdBy,

@@ -10,6 +10,7 @@ import type {
   SerialReportServiceBatchInput,
   SerialReportServiceBatchRowInput,
   SerialReportUnitInput,
+  SerialRowQcForm,
   UpdateSerialReportInput,
   UpdateSerialReportUnitInput,
 } from '@shared/contract';
@@ -203,11 +204,42 @@ function readReportUnits(
         return [];
       }
       seenSerialIds.add(serialId);
+      let proofPhotoIds: string[] | undefined;
+      if (obj.proofPhotoIds !== undefined && obj.proofPhotoIds !== null) {
+        const parsedProofs = readUnitPhotoIds(obj.proofPhotoIds, SERIAL_PROOF_LIMITS.perEntryMax);
+        if (parsedProofs === null) {
+          reader.fail('units', `Daftar foto bukti baris #${i + 1} tidak valid`);
+          return [];
+        }
+        for (const proofId of parsedProofs) {
+          if (seenProofIds.has(proofId)) {
+            reader.fail('units', `Foto bukti ganda pada baris #${i + 1}`);
+            return [];
+          }
+          seenProofIds.add(proofId);
+        }
+        if (parsedProofs.length > 0) proofPhotoIds = parsedProofs;
+      }
+      let qcForm: Extract<SerialReportUnitInput, { kind: 'existing' }>['qcForm'];
+      if (obj.qcForm !== undefined && obj.qcForm !== null) {
+        const parsedQc = readQcFormShape(obj.qcForm);
+        if (!parsedQc) {
+          reader.fail('units', `Form QC baris #${i + 1} tidak valid`);
+          return [];
+        }
+        if (parsedQc.verdict !== 'fail') {
+          reader.fail('units', `Hasil Form QC baris #${i + 1} harus Tidak lolos`);
+          return [];
+        }
+        qcForm = parsedQc;
+      }
       units.push({
         kind: 'existing',
         serialId,
         serial,
         ...(serial2 === undefined ? {} : { serial2 }),
+        ...(proofPhotoIds === undefined ? {} : { proofPhotoIds }),
+        ...(qcForm === undefined ? {} : { qcForm }),
         unitNote,
         unitPhotoIds,
       });
@@ -559,7 +591,24 @@ export function validateSerialReportActBatch(raw: unknown): SerialReportActBatch
         }
         if (obj.stickerIds.length > 0) stickerIds = obj.stickerIds as string[];
       }
-      rows.push({ serialId, ...(stickerIds === undefined ? {} : { stickerIds }) });
+      let qcForm: SerialRowQcForm | undefined;
+      if (obj.qcForm !== undefined && obj.qcForm !== null) {
+        if (!allowStickers) {
+          reader.fail('rows', 'Form QC hanya untuk cek ulang');
+          break;
+        }
+        const parsedQc = readQcFormShape(obj.qcForm);
+        if (!parsedQc) {
+          reader.fail('rows', 'Form QC tidak valid');
+          break;
+        }
+        qcForm = parsedQc;
+      }
+      rows.push({
+        serialId,
+        ...(stickerIds === undefined ? {} : { stickerIds }),
+        ...(qcForm === undefined ? {} : { qcForm }),
+      });
     }
   }
 

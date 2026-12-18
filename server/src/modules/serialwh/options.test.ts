@@ -1,7 +1,10 @@
 import { beforeEach, describe, expect, setDefaultTimeout, test } from 'bun:test';
+import { loadUserContext } from '@server/modules/access/context';
+import { removeQcForm, saveQcForm, setQcFormStatus } from '@server/modules/qcform/service';
 import { restCall } from '@server-test/rest-call';
 import { createTestEnv, type TestEnv } from '@server-test/test-env';
 import { seedWarehouseWorld, submitDispatch, WH_USERS } from '@server-test/warehouse-fixtures';
+import type { QcFormField } from '@shared/qc-form';
 
 setDefaultTimeout(60_000);
 
@@ -59,6 +62,38 @@ describe('pilihan Keluar Gudang', () => {
     const size = (id: string) => out.data.items.find((i: Json) => i.id === id).boxSize;
     expect(size('i-a1')).toBe(12);
     expect(size('i-a2')).toBe(0);
+  });
+
+  test('S9: itemOptions membawa hasQcForm true hanya bila item tertaut Form QC hidup aktif', async () => {
+    const admin = await loadUserContext(env, 'admin@gmail.com');
+    if (!admin) throw new Error('admin tidak termuat');
+    const field: QcFormField = {
+      key: 'cek',
+      type: 'text',
+      label: 'Cek',
+      help: '',
+      required: true,
+      unit: '',
+      options: [],
+    };
+    const form = await saveQcForm(
+      env,
+      { name: 'Form WH Option', description: '', fields: [field], itemIds: ['i-a1'] },
+      admin,
+    );
+    const hasOf = async (id: string) => {
+      const out = await call(WH_USERS.edit, 'serialWarehouse.itemOptions', {});
+      return out.data.items.find((i: Json) => i.id === id)?.hasQcForm;
+    };
+    expect(await hasOf('i-a1')).toBe(true);
+    expect(await hasOf('i-a2')).toBe(false);
+
+    // Nonaktif atau terhapus -> false.
+    await setQcFormStatus(env, { id: form.id, status: 'inactive' }, admin);
+    expect(await hasOf('i-a1')).toBe(false);
+    env.clock.advance(1000);
+    await removeQcForm(env, { id: form.id }, admin);
+    expect(await hasOf('i-a1')).toBe(false);
   });
 
   test('orderOptions: kecocokan persis No SO paling depan; kursor liar dijepit', async () => {

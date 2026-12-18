@@ -71,9 +71,14 @@ function cleanAnswers(answers: QcAnswers, fields: readonly QcFormField[]): QcAns
     ...Object.keys(answers).filter((k) => !known.has(k)),
   ]) {
     if (!Object.hasOwn(answers, key)) continue;
-    const value = answers[key];
+    const value: unknown = answers[key];
     if (value === undefined) continue;
-    cleaned[key] = Array.isArray(value) ? value.map(cleanQcText) : cleanQcText(value);
+    if (typeof value === 'string') cleaned[key] = cleanQcText(value);
+    else if (Array.isArray(value)) {
+      cleaned[key] = value
+        .filter((item): item is string => typeof item === 'string')
+        .map(cleanQcText);
+    }
   }
   return cleaned;
 }
@@ -107,9 +112,11 @@ function newToken(): string {
 /**
  * Memvalidasi `qcForm` satu baris terhadap item:
  * - `qcForm` WAJIB hanya bila Tipe tertaut ke form HIDUP dan AKTIF (selaras `serials.itemOptions` & katalog);
- * - bila `qcForm` dikirim: diterima bila versi ada dan form pemilik versi itu adalah form tertaut Tipe itu ATAU form
- *   tersebut tidak aktif/terhapus (draf yang sudah terisi sebelum form dinonaktifkan/dihapus tetap diterima, spek §8.7);
- * - ditolak bila versi milik form lain yang hidup dan aktif tetapi bukan tautan Tipe ini (mencegah mass assignment).
+ * - bila Tipe tertaut ke form HIDUP dan AKTIF: hanya versi milik form itu yang diterima (`isLinked`); versi milik form
+ *   lain (aktif, nonaktif, maupun terhapus) ditolak (`QC_VERSION_MESSAGE`);
+ * - bila Tipe tidak punya form hidup aktif: terima hanya bila versi milik form tertaut (`isLinked`, mis. form nonaktif)
+ *   ATAU form pemilik versi sudah tidak hidup-aktif (draf basi sebelum form dinonaktifkan/dihapus, spek §8.7); tolak
+ *   versi milik form lain yang masih hidup dan aktif (mencegah mass assignment).
  * Tanpa efek; penolakan = `{ ok: false, message }`.
  */
 export async function resolveQcResult(
@@ -129,6 +136,9 @@ export async function resolveQcResult(
   if (!ownerForm) return { ok: false, message: QC_VERSION_MESSAGE };
   const ownerLiveActive = ownerForm.deletedAt === '' && ownerForm.status === 'active';
   const isLinked = state !== null && version.formId === state.formId;
+  if (state?.active && !isLinked) {
+    return { ok: false, message: QC_VERSION_MESSAGE };
+  }
   if (!isLinked && ownerLiveActive) {
     return {
       ok: false,

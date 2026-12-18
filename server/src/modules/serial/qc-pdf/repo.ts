@@ -4,7 +4,7 @@ import { liveWhere } from '@server/core/soft-delete';
 import { parseQcFieldsJson } from '@server/modules/qcform/model';
 import { findQcFormAny, findQcFormVersion } from '@server/modules/qcform/repo';
 import { formatBuLabel } from '@shared/business-units';
-import type { QcAnswers, QcFormField } from '@shared/qc-form';
+import { parseQcAnswersJson, type QcAnswers, type QcFormField } from '@shared/qc-form';
 import { publicActorName } from '@shared/serials';
 import { loadBuHistory, loadSerialRowAny, type SerialRow } from '../repo';
 
@@ -54,20 +54,7 @@ const RESULT_COLUMNS =
 
 /** Jawaban tersimpan -> `QcAnswers`; data rusak dibaca sebagai kosong (tampilan tak boleh gagal). */
 export function parseAnswersJson(text: string): QcAnswers {
-  try {
-    const parsed: unknown = JSON.parse(text);
-    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return {};
-    const answers: QcAnswers = {};
-    for (const [key, value] of Object.entries(parsed)) {
-      if (typeof value === 'string') answers[key] = value;
-      else if (Array.isArray(value) && value.every((v) => typeof v === 'string')) {
-        answers[key] = value as string[];
-      }
-    }
-    return answers;
-  } catch {
-    return {};
-  }
+  return parseQcAnswersJson(text);
 }
 
 function toRecord(row: ResultRow): QcResultRecord {
@@ -158,18 +145,24 @@ export interface QcResultView {
 interface EventRow {
   type: string;
   occurred_on: string;
+  created_at: string;
   actor_name: string;
   data_json: string;
 }
 
 function parseData(text: string): Record<string, unknown> {
+  const out = Object.create(null) as Record<string, unknown>;
   try {
     const parsed: unknown = JSON.parse(text);
-    return typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed)
-      ? (parsed as Record<string, unknown>)
-      : {};
+    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return out;
+    const record = parsed as Record<string, unknown>;
+    for (const key of Object.keys(record)) {
+      if (!Object.hasOwn(record, key) || key === '__proto__') continue;
+      out[key] = record[key];
+    }
+    return out;
   } catch {
-    return {};
+    return out;
   }
 }
 
@@ -205,7 +198,7 @@ export async function loadQcResultView(
   const live = serial.deleted_at === '';
   const event = live
     ? await env.DB.prepare(
-        `SELECT e.type, e.occurred_on, e.actor_name, e.data_json FROM serial_events e JOIN serials s ON s.id = e.serial_id AND ${liveWhere('s')} WHERE e.id = ? AND e.serial_id = ?`,
+        `SELECT e.type, e.occurred_on, e.created_at, e.actor_name, e.data_json FROM serial_events e JOIN serials s ON s.id = e.serial_id AND ${liveWhere('s')} WHERE e.id = ? AND e.serial_id = ?`,
       )
         .bind(record.eventId, record.serialId)
         .first<EventRow>()
@@ -257,13 +250,29 @@ export async function loadQcResultView(
     if (fromLabel !== '' && toLabel !== '' && fromLabel !== toLabel) {
       buMove = { from: fromLabel, to: toLabel };
     }
+  } else if (live) {
+    // Kejadian tak membawa `data.bu`: turunkan BU pada waktu kejadian dari `serial_business_units`
+    // (`first_at <= ts` dan `left_at = ''` atau `left_at > ts`); bila tak ada yang cocok jatuh ke BU saat ini.
+    const eventTs = (event?.created_at ?? '').trim() || record.createdAt.trim();
+    if (eventTs !== '') {
+      const history = await loadBuHistory(env.DB, record.serialId);
+      const matched = history.find(
+        (entry) => entry.first_at <= eventTs && (entry.left_at === '' || entry.left_at > eventTs),
+      );
+      if (matched) {
+        buLabel = formatBuLabel({ code: matched.bu_code, name: matched.bu_name });
+      }
+    }
   }
   const eventLocation = typeof data.locationName === 'string' ? data.locationName : '';
   const serials = [serial.serial, ...(serial.serial2 === '' ? [] : [serial.serial2])];
   const actor = event?.actor_name ?? '';
   const eventType = event?.type.trim() ?? '';
-  const isRecheck =
-    eventType === 'recheck' || eventType === 'recheck_pass' || eventType === 'recheck_fail';
+  const useEventDate =
+    eventType === 'recheck' ||
+    eventType === 'recheck_pass' ||
+    eventType === 'recheck_fail' ||
+    eventType === 'report_failure';
   return {
     record,
     serial,
@@ -276,7 +285,7 @@ export async function loadQcResultView(
     ...(buMove ? { buMove } : {}),
     locationLabel: eventLocation !== '' ? eventLocation : (serial.location_name ?? ''),
     testDate:
-      isRecheck && event && event.occurred_on.trim() !== ''
+      useEventDate && event && event.occurred_on.trim() !== ''
         ? event.occurred_on.trim()
         : serial.test_date.trim(),
     actorName: publicActorName(actor !== '' ? actor : record.createdBy),

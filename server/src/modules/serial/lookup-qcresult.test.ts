@@ -122,13 +122,36 @@ describe('serials.lookupMany: qcResult', () => {
     ]);
   });
 
-  test('cek ulang berikutnya menjadi hasil terbaru', async () => {
-    await record('LK1', { answers: { a: 'pertama' } });
+  test('cek ulang berikutnya (lolos via saveBatch maupun gagal via serialReports.create) menjadi hasil terbaru', async () => {
+    const serialId = await record('LK1', { answers: { a: 'pertama' } });
     env.clock.advance(5000);
-    await record('LK1', { answers: { a: 'kedua' }, verdict: 'fail', failNote: 'retak' });
-    const [found] = await lookup(W, ['LK1']);
-    expect(found.qcResult.answers).toEqual({ a: 'kedua' });
-    expect(found.qcResult.verdict).toBe('fail');
+    await record('LK1', { answers: { a: 'kedua' } });
+    const [afterPass] = await lookup(W, ['LK1']);
+    expect(afterPass.qcResult.answers).toEqual({ a: 'kedua' });
+    expect(afterPass.qcResult.verdict).toBe('pass');
+
+    env.clock.advance(5000);
+    const rep = await call(W, 'serialReports.create', {
+      clientId: crypto.randomUUID(),
+      buId: 'bu-a',
+      openedOn: '2026-11-14',
+      note: 'Gagal saat cek ulang',
+      photoIds: [],
+      units: [
+        {
+          kind: 'existing',
+          serialId,
+          serial: 'LK1',
+          qcForm: qc(versionId, { answers: { a: 'ketiga' }, verdict: 'fail', failNote: 'retak' }),
+          unitNote: 'retak',
+          unitPhotoIds: [],
+        },
+      ],
+    });
+    expect(rep.ok).toBe(true);
+    const [afterFail] = await lookup(W, ['LK1']);
+    expect(afterFail.qcResult.answers).toEqual({ a: 'ketiga' });
+    expect(afterFail.qcResult.verdict).toBe('fail');
   });
 
   test('serial tanpa hasil form tidak punya qcResult', async () => {

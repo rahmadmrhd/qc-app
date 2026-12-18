@@ -30,6 +30,7 @@ import { resolveBuTarget, stickerRaise } from './act';
 import { moveBuStatements } from './bu-history';
 import { closeCaseStmt, loadCasesByReport, setCaseOriginStmt } from './case-repo';
 import { daysBetween } from './dates';
+import { qcResultStmts, resolveQcResult } from './qc-result';
 import {
   activeLocationName,
   escapeLike,
@@ -358,6 +359,29 @@ export async function actSerialReportBatch(
         daysInTransit: daysBetween(row.transit_on, input.occurredOn),
       };
     } else if (input.action === 'recheck_pass' || input.action === 'recheck_fail') {
+      const expectedVerdict = input.action === 'recheck_pass' ? 'pass' : 'fail';
+      if (item.qcForm !== undefined && item.qcForm.verdict !== expectedVerdict) {
+        throw validationError(
+          'rows',
+          `Unit ${row.serial}: Hasil Form QC tidak cocok dengan hasil cek ulang`,
+        );
+      }
+      const qc = await resolveQcResult(env, row.item_id.trim(), item.qcForm);
+      if (!qc.ok) {
+        throw validationError('rows', `Unit ${row.serial}: ${qc.message}`);
+      }
+      let qcResultId = '';
+      if (qc.plan !== null) {
+        const planned = qcResultStmts(env, {
+          serialId,
+          eventId: mainId,
+          plan: qc.plan,
+          actorEmail: user.email,
+          now,
+        });
+        tail.push(...planned.stmts);
+        qcResultId = planned.resultId;
+      }
       const unitBuId = row.bu_id.trim();
       const wantedBuId = input.buId ?? '';
       if (wantedBuId !== '' && wantedBuId !== unitBuId) {
@@ -395,8 +419,22 @@ export async function actSerialReportBatch(
         batchId,
         ...(input.message !== '' ? { batchMessage: input.message } : {}),
         result: input.action === 'recheck_pass' ? 'pass' : 'fail',
+        locationId: currentLocId,
+        locationName: currentLocName,
         stickers: raise.raised,
-        ...(buMove ? { toBuId: buMove.toBuId, toBuCode: buMove.toCode } : {}),
+        ...(buMove
+          ? {
+              toBuId: buMove.toBuId,
+              toBuCode: buMove.toCode,
+              bu: {
+                fromId: unitBuId,
+                fromCode: row.bu_code.trim(),
+                toId: buMove.toBuId,
+                toCode: buMove.toCode,
+              },
+            }
+          : {}),
+        ...(qcResultId !== '' ? { qcResultId } : {}),
       };
       if (input.action === 'recheck_pass') {
         caseStmts.push(closeCaseStmt(env.DB, caseId, 'good', input.occurredOn, now));

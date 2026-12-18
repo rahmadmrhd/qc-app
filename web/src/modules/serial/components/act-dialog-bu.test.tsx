@@ -171,6 +171,7 @@ beforeEach(() => {
     }
     if (id === 'serials.stickerOptions') return Promise.resolve({ stickers: [] });
     if (id === 'serials.locationOptions') return Promise.resolve({ locations: [] });
+    if (id === 'serials.lookupMany') return Promise.resolve({ found: [] });
     if (id === 'serials.itemOptions') {
       return Promise.resolve({
         items: [

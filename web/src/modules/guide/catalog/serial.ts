@@ -194,12 +194,12 @@ export const SERIAL_CATAT_FORM_QC: GuideEntry = {
     {
       target: 'serial-scan',
       route: '/serial/new',
-      text: 'Tipe yang punya Form QC memakai alur khusus saat dipindai. Begitu scan atau ketik SN (atau dua SN untuk Tipe berpasangan), dialog Form QC langsung terbuka dengan 4 langkah: isi form, foto bukti (wajib kalau Tipenya wajib foto, selain itu opsional), stiker, lalu pilih hasil Lolos atau Tidak lolos (wajib catatan kalau Tidak lolos). Saat cek ulang, jawaban lama yang masih cocok otomatis terbawa sebagai nilai awal.',
+      text: 'Tipe yang punya Form QC memakai alur khusus saat dipindai. Begitu scan atau ketik SN (atau dua SN untuk Tipe berpasangan), dialog Form QC langsung terbuka dengan 4 langkah: isi form, foto bukti (wajib kalau Tipenya wajib foto, selain itu opsional), stiker, lalu tentukan hasil (bawaannya Lolos; kalau Tidak lolos wajib isi catatan). Saat cek ulang, jawaban lama yang masih cocok otomatis terbawa sebagai nilai awal.',
       advance: 'next',
     },
     {
       target: 'serial-draft',
-      text: 'Di draft, baris berform menampilkan hasil Form QC-nya dan tetap bisa diubah lewat dialog Ubah baris. Berkas .qcsn juga membawa jawaban form; kalau versi form berubah saat impor, baris ditandai perlu isi ulang dan menahan Simpan sampai dikonfirmasi. Setelah Simpan, baris yang Tidak lolos membuka dialog buat laporan rusak, dan hasil tiap unit otomatis dibuatkan PDF ber-QR di detail Serial.',
+      text: 'Di draft, baris berform menampilkan hasil Form QC-nya dan tetap bisa diubah lewat dialog Ubah baris. Berkas .qcsn juga membawa jawaban form; kalau versi form berubah saat impor, baris ditandai perlu isi ulang dan menahan Simpan sampai dikonfirmasi. Saat menekan Simpan, baris yang Tidak lolos (baik baru maupun cek ulang) langsung membuka dialog laporan rusak wajib sebelum data dikirim, dan hasil tiap unit otomatis dibuatkan PDF ber-QR di detail Serial.',
       advance: 'next',
     },
   ],

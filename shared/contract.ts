@@ -1705,6 +1705,8 @@ export interface WarehouseItemOptionDto {
   boxSize: number;
   /** Nomor per unit (`items.serial_count`): 2 = item berpasangan; tiada = 1. */
   serialCount?: 1 | 2;
+  /** Item tertaut ke Form QC hidup aktif (peringatan di Catat Serial Gudang agar tim QC melengkapi form). */
+  hasQcForm?: boolean;
 }
 export interface ListWarehouseItemOptionsInput {
   query?: string;
@@ -3152,6 +3154,8 @@ export interface SerialSummaryDto {
   whRecorded?: boolean;
   /** Hanya pada daftar: dibuat dari Keluar Gudang, Item wajib foto, dan foto bukti belum cukup ("Butuh foto"). */
   needsProof?: boolean;
+  /** Hanya pada daftar: serial hidup dibuat dari Keluar Gudang, Item berform QC hidup aktif, dan belum punya hasil Form QC ("Butuh form QC"). */
+  needsQcForm?: boolean;
 }
 /** Laporan rusak (`serial_cases`): satu episode kegagalan. */
 export interface SerialCaseDto {
@@ -3197,6 +3201,8 @@ export interface SerialQcResultSummaryDto {
   answers: QcAnswers;
   fields: QcFormField[];
   pdfState: 'pending' | 'ready' | 'failed';
+  /** Berkas PDF tersedia untuk diunduh (`pdf_file_id <> ''`; tetap `true` saat dibuat ulang bila PDF lama masih ada). */
+  pdfAvailable: boolean;
   /** `APP_ORIGIN/hasil-qc/<token>`; tiada bila tautan dicabut. */
   publicUrl?: string;
   createdAt: string;
@@ -3218,7 +3224,7 @@ export interface SerialQcResultDto extends SerialQcResultSummaryDto {
 export interface GetSerialQcResultInput {
   id: string;
 }
-/** Unduhan PDF hasil Form QC (`serialQcResults.pdf`; hanya bila `pdfState` = `ready`). */
+/** Unduhan PDF hasil Form QC (`serialQcResults.pdf`; tersedia selama `pdfAvailable` = `true`, termasuk saat dibuat ulang bila PDF lama masih ada). */
 export interface SerialQcResultPdfDto {
   id: string;
   mime: string;
@@ -3324,6 +3330,8 @@ export interface SerialListInput {
   whRecorded?: 'yes' | 'no';
   /** `true` = hanya serial "Butuh foto". */
   needsProof?: boolean;
+  /** `true` = hanya serial "Butuh form QC". */
+  needsQcForm?: boolean;
   cursor?: string;
   limit?: number;
 }
@@ -3693,6 +3701,10 @@ export type SerialReportUnitInput =
       serialId: string;
       serial: string;
       serial2?: string;
+      /** Id foto bukti QC `draft` milik pengunggah (maks. `SERIAL_PROOF_LIMITS.perEntryMax`). */
+      proofPhotoIds?: string[];
+      /** Hasil Form QC dengan verdict `'fail'`; tersimpan atomik bersama laporan, kejadian, dan job PDF. */
+      qcForm?: SerialRowQcForm;
       unitNote: string;
       unitPhotoIds: string[];
     }
@@ -3896,7 +3908,7 @@ export interface SerialReportActBatchInput {
   toLocationId?: string;
   shipmentNote?: string;
   buId?: string;
-  rows: { serialId: string; stickerIds?: string[] }[];
+  rows: { serialId: string; stickerIds?: string[]; qcForm?: SerialRowQcForm }[];
 }
 
 export interface SerialReportServiceBatchRowInput {

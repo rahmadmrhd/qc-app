@@ -1,4 +1,4 @@
-import type { MeDto, SerialDto, SerialItemOptionDto, SerialItemQcFormDto } from '@shared/contract';
+import type { MeDto, SerialDto, SerialExistingDto, SerialItemQcFormDto } from '@shared/contract';
 import type { QcFormField } from '@shared/qc-form';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
@@ -42,8 +42,9 @@ vi.mock('@/modules/markdown/wysiwyg-editor', () => ({
 import { ActDialog } from './act-dialog';
 
 // Cek ulang Tipe berform QC lewat ActDialog (detail Serial & detail Laporan):
-// definisi terbaru via serials.itemOptions, carryAnswers dari serial.qcResult, satu kontrol verdict menggantikan
-// dropdown Hasil cek ulang, wajib foto bila Tipe wajib foto, catatan wajib saat Tidak lolos, dan pindah BU saat Lolos.
+// definisi terbaru via serials.lookupMany (termasuk Tipe nonaktif/di luar BU), carryAnswers dari serial.qcResult,
+// verdict bawaan Lolos menggantikan dropdown Hasil cek ulang, wajib foto bila Tipe wajib foto, catatan wajib saat
+// Tidak lolos, dan pindah BU saat Lolos.
 
 function makeMe(): MeDto {
   const bu = (id: string, code: string, name: string) => ({
@@ -159,6 +160,7 @@ const SERIAL: SerialDto = {
     answers: { visual: 'Mulus', old: 'Nilai lama' },
     fields: V1_FIELDS,
     pdfState: 'ready',
+    pdfAvailable: true,
     createdAt: '2026-11-10T03:00:00.000Z',
     createdBy: 'budi@x.com',
   },
@@ -187,7 +189,7 @@ const REPORTED: SerialDto = {
   ],
 };
 
-let itemOption: SerialItemOptionDto;
+let existingEntry: SerialExistingDto;
 let uploaded = 0;
 const onClose = vi.fn();
 
@@ -225,22 +227,24 @@ beforeEach(() => {
   apiMock.mockReset();
   onClose.mockReset();
   me = makeMe();
-  itemOption = {
-    id: 'i1',
-    label: 'Cisco C9200',
-    buIds: ['b1', 'b2'],
-    buOptions: [
-      { id: 'b1', code: 'BU1', name: 'Satu' },
-      { id: 'b2', code: 'BU2', name: 'Dua' },
-    ],
+  existingEntry = {
+    serial: 'ABC123',
+    id: 's1',
+    itemId: 'i1',
+    itemLabel: 'Cisco C9200',
+    buId: 'b1',
+    buCode: 'BU1',
+    buName: 'Satu',
+    status: 'good',
+    hasOpenCase: false,
     proofRequired: false,
     proofMin: 1,
+    recheckBuIds: ['b1', 'b2'],
     qcForm: V2_DEF,
   };
   apiMock.mockImplementation((id: string) => {
     if (id === 'serials.act') return Promise.resolve({ ...SERIAL, updatedAt: 'baru' });
-    if (id === 'serials.itemOptions')
-      return Promise.resolve({ items: [itemOption], nextCursor: null });
+    if (id === 'serials.lookupMany') return Promise.resolve({ found: [existingEntry] });
     if (id === 'serials.buOptions') {
       return Promise.resolve({
         businessUnits: [
@@ -269,12 +273,20 @@ beforeEach(() => {
   });
 });
 
-test('item berform: memuat form terbaru, membawa nilai cocok-key bertanda carried, mengganti dropdown hasil dengan verdict', async () => {
+test('item berform: memuat form terbaru via lookupMany, membawa nilai cocok-key bertanda carried, verdict bawaan Lolos', async () => {
   renderDialog(SERIAL);
   expect(await screen.findByRole('region', { name: 'Form QC' })).toBeInTheDocument();
-  expect(apiMock).toHaveBeenCalledWith('serials.itemOptions', { itemIds: ['i1'] });
+  expect(apiMock).toHaveBeenCalledWith('serials.lookupMany', { serials: ['ABC123'] });
+  expect(apiMock).not.toHaveBeenCalledWith('serials.itemOptions', expect.anything());
   // Dropdown Hasil cek ulang lama TIDAK muncul: satu sumber kebenaran lewat verdict form.
   expect(screen.queryByRole('combobox', { name: 'Hasil cek ulang' })).toBeNull();
+  // Nilai bawaan verdict adalah "Lolos" (W5), jadi field pindah BU sudah langsung tampil.
+  expect(screen.getByRole('button', { name: 'Lolos' })).toHaveAttribute('aria-pressed', 'true');
+  expect(screen.getByRole('button', { name: 'Tidak lolos' })).toHaveAttribute(
+    'aria-pressed',
+    'false',
+  );
+  expect(screen.getByRole('combobox', { name: 'Business Unit' })).toBeInTheDocument();
 
   // Jawaban cocok-key terbawa dan diberi tanda "dari cek terakhir"; isian terhapus diumumkan.
   const visual = screen.getByLabelText(/Kondisi fisik/);
@@ -287,17 +299,11 @@ test('item berform: memuat form terbaru, membawa nilai cocok-key bertanda carrie
   await userEvent.type(visual, 'Sangat mulus');
   expect(screen.queryByText('dari cek terakhir')).toBeNull();
 
-  // Simpan masih tertahan karena isian wajib baru kosong dan verdict belum dipilih.
+  // Simpan masih tertahan selama isian wajib baru kosong; begitu diisi, langsung aktif karena verdict bawaan Lolos.
   const submit = screen.getByRole('button', { name: 'Simpan cek ulang' });
   expect(submit).toBeDisabled();
-  expect(screen.queryByRole('combobox', { name: 'Business Unit' })).toBeNull();
 
   await userEvent.type(screen.getByLabelText(/Kecepatan/), '940');
-  expect(submit).toBeDisabled();
-  expect(screen.getByRole('status')).toHaveTextContent('Pilih hasil pemeriksaan');
-
-  // Memilih Lolos membuka opsi pindah BU dan mengaktifkan Simpan.
-  await userEvent.click(screen.getByRole('button', { name: 'Lolos' }));
   expect(submit).toBeEnabled();
   await pickLink(screen, 'Business Unit', 'BU2 - Dua');
 
@@ -348,13 +354,12 @@ test('item berform pada serial Dilaporkan: Tidak lolos wajib catatan dan mengiri
 });
 
 test('item berform + wajib foto: menahan Simpan sampai foto mencapai minimum', async () => {
-  itemOption = { ...itemOption, proofRequired: true, proofMin: 2 };
+  existingEntry = { ...existingEntry, proofRequired: true, proofMin: 2 };
   renderDialog(SERIAL);
   await screen.findByRole('region', { name: 'Form QC' });
   expect(screen.getByText('Bukti foto (minimal 2)')).toBeInTheDocument();
 
   await userEvent.type(screen.getByLabelText(/Kecepatan/), '500');
-  await userEvent.click(screen.getByRole('button', { name: 'Lolos' }));
   const submit = screen.getByRole('button', { name: 'Simpan cek ulang' });
   expect(submit).toBeDisabled();
   expect(screen.getByRole('status')).toHaveTextContent('Butuh 2 foto lagi');
@@ -371,11 +376,48 @@ test('item berform + wajib foto: menahan Simpan sampai foto mencapai minimum', a
   });
 });
 
+test('W2: Tipe nonaktif (tidak dikembalikan serials.itemOptions) tetap memuat Form QC via serials.lookupMany', async () => {
+  const base = apiMock.getMockImplementation();
+  apiMock.mockImplementation((id: string, input?: unknown) => {
+    if (id === 'serials.itemOptions') return Promise.resolve({ items: [], nextCursor: null });
+    return base?.(id, input);
+  });
+  const serialInactiveItem: SerialDto = { ...SERIAL, itemId: 'i-nonaktif', qcResult: undefined };
+  existingEntry = {
+    ...existingEntry,
+    itemId: 'i-nonaktif',
+    itemLabel: 'Router Lama (Nonaktif)',
+    qcForm: V2_DEF,
+    qcResult: {
+      versionId: 'v1',
+      version: 1,
+      answers: { visual: 'Utuh' },
+      fields: V1_FIELDS,
+      verdict: 'pass',
+    },
+  };
+  renderDialog(serialInactiveItem);
+  expect(await screen.findByRole('region', { name: 'Form QC' })).toBeInTheDocument();
+  expect(screen.getByLabelText(/Kondisi fisik/)).toHaveValue('Utuh');
+  await userEvent.type(screen.getByLabelText(/Kecepatan/), '880');
+  await userEvent.click(screen.getByRole('button', { name: 'Simpan cek ulang' }));
+  await waitFor(() => expect(lastAct()).toBeDefined());
+  expect(lastAct()).toMatchObject({
+    action: 'recheck',
+    result: 'pass',
+    qcForm: {
+      versionId: 'v2',
+      answers: { visual: 'Utuh', speed: '880' },
+      verdict: 'pass',
+      failNote: '',
+    },
+  });
+});
+
 test('item berform pada serial Dilaporkan: Lolos mengirim recheck_pass dan mendukung pindah BU', async () => {
   renderDialog(REPORTED);
   await screen.findByRole('region', { name: 'Form QC' });
   await userEvent.type(screen.getByLabelText(/Kecepatan/), '900');
-  await userEvent.click(screen.getByRole('button', { name: 'Lolos' }));
   await pickLink(screen, 'Business Unit', 'BU2 - Dua');
   await userEvent.click(screen.getByRole('button', { name: 'Simpan cek ulang' }));
   await waitFor(() => expect(lastAct()).toBeDefined());
@@ -395,7 +437,7 @@ test('item berform gagal memuat definisi tipe: tampil pesan galat dengan tombol 
   let fail = true;
   const base = apiMock.getMockImplementation();
   apiMock.mockImplementation((id: string, input?: unknown) =>
-    id === 'serials.itemOptions' && fail
+    id === 'serials.lookupMany' && fail
       ? Promise.reject(new ApiError('UNAVAILABLE', 'Server tidak terjangkau', '-'))
       : base?.(id, input),
   );

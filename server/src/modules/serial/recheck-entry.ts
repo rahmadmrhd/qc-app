@@ -40,7 +40,12 @@ import {
   type SerialRow,
   updateSerialStmt,
 } from './repo';
-import { LOCATION_MESSAGE, nextStamp, type SerialLookupMemo } from './service';
+import {
+  LOCATION_MESSAGE,
+  nextStamp,
+  QC_FAIL_REPORT_REQUIRED_MESSAGE,
+  type SerialLookupMemo,
+} from './service';
 
 /**
  * Mencatat serial yang SUDAH ADA lewat Catat = cek ulang lolos pada catatan itu (keputusan pemilik 2026-11-18; spek serial
@@ -123,6 +128,11 @@ export async function planRecheckFromRow(
   }
   const qc = await resolveQcResult(env, existingItemId, row.qcForm);
   if (!qc.ok) return fail(qc.message);
+  // Keputusan pemilik 2026-12-18: cek ulang serial yang sudah ada dengan verdict Tidak lolos wajib dilaporkan lewat
+  // Lapor Rusak (`serialReports.create` `kind: 'existing'`), tidak boleh disimpan sebagai cek ulang lolos (`good`).
+  if (qc.plan !== null && qc.plan.verdict === 'fail') {
+    return fail(QC_FAIL_REPORT_REQUIRED_MESSAGE);
+  }
   const locationName = await memo.activeLocationName(row.locationId);
   if (locationName === null) return fail(LOCATION_MESSAGE);
 

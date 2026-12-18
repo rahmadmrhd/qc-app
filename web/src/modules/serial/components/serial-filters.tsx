@@ -74,6 +74,10 @@ const PROOF_FILTER_OPTIONS = [
   { value: '', label: 'Semua' },
   { value: 'yes', label: 'Butuh foto' },
 ];
+const QC_FORM_FILTER_OPTIONS = [
+  { value: '', label: 'Semua' },
+  { value: 'yes', label: 'Butuh form QC' },
+];
 
 const CUSTODY_FILTER_OPTIONS = (Object.keys(CUSTODY_LABEL) as (keyof typeof CUSTODY_LABEL)[]).map(
   (value) => ({ value, label: CUSTODY_LABEL[value] }),
@@ -412,6 +416,21 @@ export function SerialFilters({ search, onChange, canSeeDeleted = false }: Seria
             options={PROOF_FILTER_OPTIONS}
             value={search.needsProof ? 'yes' : ''}
             onValueChange={(next) => onChange({ needsProof: next === 'yes' ? true : undefined })}
+          />
+        </FilterChip>
+        <FilterChip
+          label="Butuh form QC"
+          display={search.needsQcForm ? 'Butuh form QC' : ''}
+          onClear={() => onChange({ needsQcForm: undefined })}
+        >
+          <Select
+            id="serial-filter-needs-qc-form"
+            label="Filter butuh form QC"
+            hideLabel
+            placeholder="Semua"
+            options={QC_FORM_FILTER_OPTIONS}
+            value={search.needsQcForm ? 'yes' : ''}
+            onValueChange={(next) => onChange({ needsQcForm: next === 'yes' ? true : undefined })}
           />
         </FilterChip>
         <FilterChip

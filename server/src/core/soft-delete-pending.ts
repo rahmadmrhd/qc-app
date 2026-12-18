@@ -48,7 +48,7 @@ export const SOFT_DELETE_EXEMPT: Record<string, string> = {
     'Pagar hapus Merk (`brandRemoveGuardStmts`): `SELECT ... FOR UPDATE` sengaja mengunci baris Merk tanpa melihat `deleted_at` agar menunggu penulis firmware/profil yang sedang berjalan sebelum penghapusan-lunak dikomit; hanya pengunci, tak ada keputusan hak atau aturan.',
   'server/src/modules/serialwh/stock.ts#business_units@1#8c10bf2f':
     'Stok Ready menampilkan kode/nama BU pemilik kardus walau BU terhapus (BU terhapus tetap memberi hak); kardus dibatasi `bu_id` hak pemanggil.',
-  'server/src/modules/serialwh/options.ts#brands@1#6f6b0d2b':
+  'server/src/modules/serialwh/options.ts#brands@1#7bb02d8d':
     'Penampil rujukan: opsi Item menampilkan nama merk walau merk terhapus (LEFT JOIN dari item hidup aktif); tak ada keputusan hak atau aturan.',
   'server/src/modules/serialwh/options.ts#item_business_units@1#a82e00c6':
     'Anak dari item yang SUDAH tersaring (daftar id berasal dari kueri item hidup di atasnya); hanya mengambil BU tertaut item untuk label opsi.',
@@ -670,7 +670,7 @@ export const SOFT_DELETE_EXEMPT: Record<string, string> = {
     'Penampil rujukan: LEFT JOIN merk hanya untuk menampilkan nama merk Tipe tertaut walau merk terhapus; tak ada keputusan hak atau aturan.',
   'server/src/modules/qcform/service.ts#brands@1#d75067e9':
     'Penampil rujukan: pemilih Tipe menampilkan nama merk walau merk terhapus (LEFT JOIN dari item hidup); tak ada keputusan hak atau aturan.',
-  'server/src/modules/serial/qc-result-read.ts#qc_forms@1#9ae6ad41':
+  'server/src/modules/serial/qc-result-read.ts#qc_forms@1#1fcba4c2':
     'Nama form tetap tampil pada hasil lama walau form-nya kemudian dihapus (hasil Tipe tetap terbaca); hanya label, tanpa efek aturan',
   'server/src/modules/item/repo.ts#qc_forms@1#6fdd8497':
     'Penampil rujukan: nama Form QC tertaut pada item tetap tampil walau form terhapus (qcFormDeleted menandainya); hanya label, bukan keputusan hak atau aturan.',

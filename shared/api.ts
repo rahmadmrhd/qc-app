@@ -521,6 +521,7 @@ export const API_ROUTES: { [M in ApiId]: ApiRouteDef } = {
       deleted: 'boolean',
       whRecorded: 'string',
       needsProof: 'boolean',
+      needsQcForm: 'boolean',
       cursor: 'string',
       limit: 'number',
     },

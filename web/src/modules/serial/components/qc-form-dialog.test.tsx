@@ -324,7 +324,7 @@ test('Batal setelah menambah foto meminta konfirmasi, lalu membuang foto di serv
   expect(onCancel).toHaveBeenCalledTimes(1);
 });
 
-test('cek ulang (recheckSeed): jawaban terbawa diberi penanda "dari cek terakhir", isian gugur diumumkan lewat Alert, dan hasil/catatan wajib diisi ulang', async () => {
+test('cek ulang (recheckSeed): jawaban terbawa diberi penanda "dari cek terakhir", isian gugur diumumkan lewat Alert, dan nilai bawaan verdict adalah Lolos', async () => {
   const { onDone } = setup({
     mode: 'edit',
     recheckSeed: {
@@ -345,18 +345,15 @@ test('cek ulang (recheckSeed): jawaban terbawa diberi penanda "dari cek terakhir
   await userEvent.type(screen.getByLabelText(/Kondisi fisik/), ' ok');
   expect(screen.queryByText('dari cek terakhir')).not.toBeInTheDocument();
 
-  // Langkah Hasil: verdict tidak dibawa dari cek terakhir (walau sebelumnya fail), harus dipilih ulang.
+  // Langkah Hasil: verdict bawaan adalah "Lolos" (tidak membawa "Tidak lolos" dari hasil lama).
   await userEvent.click(next());
-  expect(screen.getByRole('button', { name: 'Lolos' })).toHaveAttribute('aria-pressed', 'false');
+  expect(screen.getByRole('button', { name: 'Lolos' })).toHaveAttribute('aria-pressed', 'true');
   expect(screen.getByRole('button', { name: 'Tidak lolos' })).toHaveAttribute(
     'aria-pressed',
     'false',
   );
-  expect(next()).toBeDisabled();
-  expect(screen.getByRole('status')).toHaveTextContent('Pilih hasil pemeriksaan');
-
-  await userEvent.click(screen.getByRole('button', { name: 'Lolos' }));
   expect(next()).toBeEnabled();
+
   await userEvent.click(next());
   expect(onDone).toHaveBeenCalledTimes(1);
   expect(onDone.mock.calls[0]?.[0]?.qcForm).toMatchObject({
@@ -364,6 +361,70 @@ test('cek ulang (recheckSeed): jawaban terbawa diberi penanda "dari cek terakhir
     answers: { a: 'mulus ok' },
     verdict: 'pass',
     failNote: '',
+  });
+});
+
+test('lockedVerdict mengunci hasil sesuai aksi cek ulang (pass tanpa catatan; fail wajib catatan tanpa pesan draft)', async () => {
+  const onDonePass = vi.fn();
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const first = render(
+    <QueryClientProvider client={client}>
+      <QcFormDialog
+        mode="edit"
+        item={ITEM}
+        serials={['ZX-001']}
+        definition={DEFINITION}
+        lockedVerdict="pass"
+        titlePrefix="Cek ulang"
+        proofMin={0}
+        onDone={onDonePass}
+        onCancel={() => undefined}
+      />
+    </QueryClientProvider>,
+  );
+  expect(screen.getByRole('dialog')).toHaveTextContent('Cek ulang · ZX-001');
+  await fillRequired();
+  await userEvent.click(next());
+  expect(screen.getByRole('button', { name: 'Lolos' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'Lolos' })).toHaveAttribute('aria-pressed', 'true');
+  expect(screen.getByRole('button', { name: 'Tidak lolos' })).toBeDisabled();
+  await userEvent.click(next());
+  expect(onDonePass).toHaveBeenCalledTimes(1);
+  expect(onDonePass.mock.calls[0]?.[0]?.qcForm).toMatchObject({ verdict: 'pass', failNote: '' });
+  first.unmount();
+
+  const onDoneFail = vi.fn();
+  render(
+    <QueryClientProvider client={client}>
+      <QcFormDialog
+        mode="edit"
+        item={ITEM}
+        serials={['ZX-002']}
+        definition={DEFINITION}
+        lockedVerdict="fail"
+        titlePrefix="Cek ulang"
+        proofMin={0}
+        onDone={onDoneFail}
+        onCancel={() => undefined}
+      />
+    </QueryClientProvider>,
+  );
+  await fillRequired();
+  await userEvent.click(next());
+  expect(screen.getByRole('button', { name: 'Tidak lolos' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'Tidak lolos' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  expect(screen.queryByText(/menyimpan seluruh draft/)).toBeNull();
+  expect(next()).toBeDisabled();
+  await userEvent.type(screen.getByLabelText(/Catatan tidak lolos/), 'Port 1 mati');
+  expect(next()).toBeEnabled();
+  await userEvent.click(next());
+  expect(onDoneFail).toHaveBeenCalledTimes(1);
+  expect(onDoneFail.mock.calls[0]?.[0]?.qcForm).toMatchObject({
+    verdict: 'fail',
+    failNote: 'Port 1 mati',
   });
 });
 

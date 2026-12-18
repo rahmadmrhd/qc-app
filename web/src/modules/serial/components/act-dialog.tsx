@@ -76,7 +76,7 @@ import { useProofUploads } from '../lib/use-proof-uploads';
 import { useSerialLocations } from '../lib/use-serial-locations';
 import {
   discardProofPhotos,
-  serialItemsByIdQueryOptions,
+  serialLookupManyQueryOptions,
   serialServiceLocationsQueryOptions,
   serialStickerOptionsQueryOptions,
   useActSerial,
@@ -305,21 +305,23 @@ export function ActDialog({ serial, kind, onClose }: ActDialogProps) {
     ...serialServiceLocationsQueryOptions(),
     enabled: kind === 'send',
   });
-  // Cek ulang: muat definisi Form QC terbaru dan aturan wajib foto milik Tipe serial ini; dibekukan setelah termuat
-  // agar pemuatan ulang latar tidak menghapus ketikan pengguna.
-  const itemLookup = useQuery({
-    ...serialItemsByIdQueryOptions([serial.itemId]),
-    enabled: kind === 'recheck' && serial.itemId !== '',
+  // Cek ulang: muat definisi Form QC aktif terbaru dan aturan wajib foto lewat `serials.lookupMany` (bukan
+  // `serials.itemOptions`) agar Tipe nonaktif atau di luar cakupan BU item tetap memuat Form QC; dibekukan setelah
+  // termuat supaya pemuatan ulang latar tidak menghapus ketikan pengguna.
+  const serialLookup = useQuery({
+    ...serialLookupManyQueryOptions([serial.serial]),
+    enabled: kind === 'recheck' && serial.serial !== '',
   });
-  const itemOption = itemLookup.data?.items.find((entry) => entry.id === serial.itemId);
+  const lookupMatch = serialLookup.data?.found.find(
+    (entry) => entry.id === serial.id || entry.serial === serial.serial,
+  );
+  const recheckSeed = serial.qcResult ?? lookupMatch?.qcResult;
   const initialForm =
-    kind === 'recheck' && itemOption?.qcForm
+    kind === 'recheck' && lookupMatch?.qcForm
       ? {
-          definition: itemOption.qcForm,
-          proofMin: proofMinimumOf(itemOption),
-          carried: serial.qcResult
-            ? carryRecheckSeed(serial.qcResult, itemOption.qcForm.fields)
-            : null,
+          definition: lookupMatch.qcForm,
+          proofMin: proofMinimumOf(lookupMatch),
+          carried: recheckSeed ? carryRecheckSeed(recheckSeed, lookupMatch.qcForm.fields) : null,
         }
       : null;
   const [frozenForm, setFrozenForm] = useState<{
@@ -337,28 +339,28 @@ export function ActDialog({ serial, kind, onClose }: ActDialogProps) {
   const [qcDroppedLabels, setQcDroppedLabels] = useState<string[]>(
     () => initialForm?.carried?.droppedLabels ?? [],
   );
-  // Item berform: verdict menggantikan pilihan "Hasil cek ulang" (satu sumber kebenaran; wajib dipilih sadar).
-  const [qcVerdict, setQcVerdict] = useState<QcVerdict | null>(null);
+  // Item berform: verdict menggantikan pilihan "Hasil cek ulang"; nilai bawaan "Lolos" (keputusan pemilik 2026-12-18).
+  const [qcVerdict, setQcVerdict] = useState<QcVerdict>('pass');
   const [qcFailNote, setQcFailNote] = useState('');
 
   useEffect(() => {
-    if (kind !== 'recheck' || frozenForm !== null || !itemOption?.qcForm) return;
-    const definition = itemOption.qcForm;
-    setFrozenForm({ definition, proofMin: proofMinimumOf(itemOption) });
-    if (serial.qcResult) {
-      const carried = carryRecheckSeed(serial.qcResult, definition.fields);
+    if (kind !== 'recheck' || frozenForm !== null || !lookupMatch?.qcForm) return;
+    const definition = lookupMatch.qcForm;
+    setFrozenForm({ definition, proofMin: proofMinimumOf(lookupMatch) });
+    const seed = serial.qcResult ?? lookupMatch.qcResult;
+    if (seed) {
+      const carried = carryRecheckSeed(seed, definition.fields);
       setQcAnswers({ ...carried.answers });
       setQcCarriedKeys(new Set(carried.carriedKeys));
       setQcDroppedLabels(carried.droppedLabels);
     }
-  }, [kind, frozenForm, itemOption, serial.qcResult]);
+  }, [kind, frozenForm, lookupMatch, serial.qcResult]);
 
   const qcFormDef = kind === 'recheck' ? frozenForm?.definition : undefined;
   const proofMin = qcFormDef ? (frozenForm?.proofMin ?? 0) : 0;
-  const itemLoading = kind === 'recheck' && frozenForm === null && itemLookup.isPending;
-  const itemFailed = kind === 'recheck' && frozenForm === null && itemLookup.isError;
-  const effectiveResult: 'pass' | 'fail' = qcFormDef ? (qcVerdict ?? 'pass') : result;
-  const resultPicked = qcFormDef ? qcVerdict !== null : true;
+  const itemLoading = kind === 'recheck' && frozenForm === null && serialLookup.isPending;
+  const itemFailed = kind === 'recheck' && frozenForm === null && serialLookup.isError;
+  const effectiveResult: 'pass' | 'fail' = qcFormDef ? qcVerdict : result;
 
   function setQcAnswer(key: string, value: string | string[]) {
     setQcCarriedKeys((current) => {
@@ -378,7 +380,7 @@ export function ActDialog({ serial, kind, onClose }: ActDialogProps) {
   const { locations: activeLocations } = useSerialLocations();
   // Stiker yang berlaku mengikuti BU tujuan (hasil lolos boleh memindahkan BU).
   const stickerBuId =
-    kind === 'recheck' && resultPicked && effectiveResult === 'pass' ? targetBu.buId : serial.buId;
+    kind === 'recheck' && effectiveResult === 'pass' ? targetBu.buId : serial.buId;
   const withStickers = kind === 'recheck' || kind === 'stickers';
   const stickerOptions = useQuery({
     ...serialStickerOptionsQueryOptions(serial.itemId, stickerBuId, serial.id),
@@ -414,7 +416,7 @@ export function ActDialog({ serial, kind, onClose }: ActDialogProps) {
   );
   const messageRequired = 'row' in resolved && resolved.row.required.includes('message');
   // Pindah BU hanya pada hasil lolos (`recheck` lolos dan `recheck_pass`); gagal tak menerima `buId`.
-  const showBuField = kind === 'recheck' && resultPicked && effectiveResult === 'pass';
+  const showBuField = kind === 'recheck' && effectiveResult === 'pass';
   const buChoices = useMemo(
     () =>
       choicesFor(
@@ -466,10 +468,8 @@ export function ActDialog({ serial, kind, onClose }: ActDialogProps) {
 
   const qcAnswersErr = qcFormDef ? answersProblem(qcFormDef.fields, qcAnswers) : null;
   const qcProofErr = qcFormDef && proofMin > 0 ? photosProblem(proofMin, proofPhotos.length) : null;
-  const qcVerdictErr = qcFormDef && qcVerdict === null ? 'Pilih hasil pemeriksaan' : null;
-  const qcFailNoteErr =
-    qcFormDef && qcVerdict !== null ? failNoteProblem(qcVerdict, qcFailNote) : null;
-  const qcProblem = qcAnswersErr ?? qcProofErr ?? qcVerdictErr ?? qcFailNoteErr;
+  const qcFailNoteErr = qcFormDef ? failNoteProblem(qcVerdict, qcFailNote) : null;
+  const qcProblem = qcAnswersErr ?? qcProofErr ?? qcFailNoteErr;
   const hideMessageField = qcFormDef !== undefined && qcVerdict === 'fail';
 
   const submitDisabled =
@@ -533,17 +533,16 @@ export function ActDialog({ serial, kind, onClose }: ActDialogProps) {
     : [];
 
   function buildInput(): SerialActInput {
-    const qcFormPart =
-      qcFormDef && qcVerdict !== null
-        ? {
-            qcForm: {
-              versionId: qcFormDef.versionId,
-              answers: qcAnswers,
-              verdict: qcVerdict,
-              failNote: qcVerdict === 'fail' ? qcFailNote.trim() : '',
-            },
-          }
-        : {};
+    const qcFormPart = qcFormDef
+      ? {
+          qcForm: {
+            versionId: qcFormDef.versionId,
+            answers: qcAnswers,
+            verdict: qcVerdict,
+            failNote: qcVerdict === 'fail' ? qcFailNote.trim() : '',
+          },
+        }
+      : {};
     const effectiveMessage = qcFormDef && qcVerdict === 'fail' ? qcFailNote.trim() : message;
     const common = {
       id: serial.id,
@@ -766,18 +765,20 @@ export function ActDialog({ serial, kind, onClose }: ActDialogProps) {
           {kind === 'recheck' ? (
             <>
               {itemLoading ? (
-                <p className="text-sm text-muted-foreground">Memuat detail tipe…</p>
+                <p role="status" className="text-sm text-muted-foreground">
+                  Memuat detail tipe dan Form QC…
+                </p>
               ) : null}
               {itemFailed ? (
                 <Alert color="destructive">
                   <AlertDescription className="flex flex-wrap items-center justify-between gap-2">
-                    <span>{describeError(itemLookup.error)}</span>
+                    <span>{describeError(serialLookup.error)}</span>
                     <Button
                       type="button"
                       size="sm"
                       variant="outline"
                       color="destructive"
-                      onClick={() => void itemLookup.refetch()}
+                      onClick={() => void serialLookup.refetch()}
                     >
                       Coba lagi
                     </Button>

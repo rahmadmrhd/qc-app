@@ -381,7 +381,11 @@ export async function getSerialReport(
     visibleRows.map((row) => [row.serial_id.trim(), row.serial_bu_id.trim()] as const),
   );
   const proofEventIds = eventRows
-    .filter((e) => ['recorded', 'recheck', 'recheck_pass', 'recheck_fail'].includes(e.type.trim()))
+    .filter((e) =>
+      ['recorded', 'recheck', 'recheck_pass', 'recheck_fail', 'report_failure'].includes(
+        e.type.trim(),
+      ),
+    )
     .map((e) => e.id.trim());
   const proofsByEvent = await listProofsByEvents(env.DB, proofEventIds, (proof) =>
     canManageProof(user, proof.createdBy, buBySerialId.get(proof.serialId) ?? reportBuId),

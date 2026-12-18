@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import {
   carryAnswers,
+  parseQcAnswersJson,
   QC_FORM_LIMITS,
   type QcFormField,
   validateQcAnswers,
@@ -34,7 +35,14 @@ describe('validateQcFields', () => {
       validateQcFields([field({ key: 'a', type: 'select', options: ['ok', 'bad\u0007'] })]),
     ).toContain('karakter kontrol');
     expect(validateQcFields([field({ key: 'a', help: 'x\u0001' })])).toContain('karakter kontrol');
+    expect(validateQcFields([field({ key: 'a', help: 'x\u0085y' })])).toContain('karakter kontrol');
+    expect(validateQcFields([field({ key: 'a', help: 'x\u009fy' })])).toContain('karakter kontrol');
+    expect(validateQcFields([field({ key: 'a', help: 'x\u2028y' })])).toContain('karakter kontrol');
+    expect(validateQcFields([field({ key: 'a', help: 'x\u2029y' })])).toContain('karakter kontrol');
     expect(validateQcFields([field({ key: 'a', help: 'baris satu\nbaris dua' })])).toBeNull();
+    expect(
+      validateQcFields([field({ key: 'a', help: 'baris satu\r\nbaris dua\takhir' })]),
+    ).toBeNull();
   });
 
   test('form valid', () => {
@@ -197,5 +205,20 @@ describe('carryAnswers', () => {
   test('key tanpa jawaban tidak masuk dropped', () => {
     const r = carryAnswers({}, [field({ key: 'a' })], []);
     expect(r.dropped).toEqual([]);
+  });
+});
+
+describe('parseQcAnswersJson (S8 prototype hardening)', () => {
+  test('mengabaikan kunci prototype (__proto__, constructor, prototype, toString) dan nilai non-string/array tanpa TypeError', () => {
+    const raw =
+      '{"__proto__":{"polluted":true},"constructor":"c","prototype":"p","toString":"x","valueOf":"v","hasOwnProperty":"h","num":42,"obj":{"a":1},"badArr":["ok",1],"ok":"baik","list":["a","b"]}';
+    const parsed = parseQcAnswersJson(raw);
+    expect(Object.getPrototypeOf(parsed)).toBeNull();
+    expect(Object.keys(parsed).sort()).toEqual(['list', 'ok']);
+    expect(parsed.ok).toBe('baik');
+    expect(parsed.list).toEqual(['a', 'b']);
+    expect(({} as Record<string, unknown>).polluted).toBeUndefined();
+    expect(parseQcAnswersJson('bukan-json')).toEqual(Object.create(null));
+    expect(parseQcAnswersJson('[]')).toEqual(Object.create(null));
   });
 });

@@ -366,6 +366,15 @@ describe('jalur sukses', () => {
     expect(after.pdf_state).toBe('ready');
     const movedText = await pdfTextOf(after.pdf_file_id);
     expect(movedText).toContain('A - Alfa -> B - Beta');
+
+    // S7: hasil lama (dicatat saat di BU A, tanpa data.bu) tetap menampilkan BU A setelah serial pindah ke B,
+    // juga bila PDF hasil lama dibuat ulang sesudah serial pindah BU.
+    env.clock.advance(5000);
+    await env.DB.batch([serialQcPdfJobStmt(env, first.id)]);
+    await runPendingJobs(env);
+    const regeneratedFirstText = await pdfTextOf((await resultOf(first.id)).pdf_file_id);
+    expect(regeneratedFirstText).toContain('A - Alfa');
+    expect(regeneratedFirstText).not.toContain('B - Beta');
   });
 
   test('cek ulang pindah BU lewat serials.act (recheck dan recheck_pass): PDF memuat BU asal -> BU tujuan dan tanggal aksi', async () => {
@@ -670,6 +679,53 @@ describe('kegagalan', () => {
       .run();
     await runPendingJobs(env);
     expect((await jobOf(second.id)).result).toBe('dilewati');
+    expect((await resultOf(second.id)).pdf_state).toBe('failed');
     expect(drivePdfs()).toHaveLength(0);
+  });
+
+  test('S4: simpan -> hapus serial -> job dilewati -> pulihkan -> regenerate memasang job baru dan membuat PDF', async () => {
+    const first = await saveResult({}, 'QC-DEL-RES');
+    // Hapus serial sebelum job PDF sempat selesai.
+    const removed = (await restCall(env, 'admin@gmail.com', 'serials.remove', {
+      id: first.serial_id,
+    })) as Json;
+    expect(removed.ok).toBe(true);
+    await runPendingJobs(env);
+    expect((await jobOf(first.id)).result).toBe('dilewati');
+    expect((await resultOf(first.id)).pdf_state).toBe('failed');
+
+    // Pulihkan serial -> Buat ulang PDF tidak tertahan di pending, memasang job baru dan jadi ready.
+    env.clock.advance(1000);
+    const restored = (await restCall(env, 'admin@gmail.com', 'serials.restore', {
+      id: first.serial_id,
+    })) as Json;
+    expect(restored.ok).toBe(true);
+    const jobsBefore = (await pdfJobs()).length;
+    const regen = (await restCall(env, 'admin@gmail.com', 'serialQcResults.regenerate', {
+      id: first.id,
+    })) as Json;
+    expect(regen.ok).toBe(true);
+    expect(regen.data.pdfState).toBe('pending');
+    expect(regen.data.pdfAvailable).toBe(false);
+    expect((await pdfJobs()).length).toBe(jobsBefore + 1);
+    await runPendingJobs(env);
+    const done = await resultOf(first.id);
+    expect(done.pdf_state).toBe('ready');
+    expect(done.pdf_file_id).not.toBe('');
+
+    // Kasus berkas PDF lama sudah ada: regenerate -> hapus serial -> job dilewati -> kembali 'ready' (bukan stuck pending).
+    env.clock.advance(1000);
+    const regen2 = (await restCall(env, 'admin@gmail.com', 'serialQcResults.regenerate', {
+      id: first.id,
+    })) as Json;
+    expect(regen2.ok).toBe(true);
+    expect(regen2.data.pdfState).toBe('pending');
+    expect(regen2.data.pdfAvailable).toBe(true);
+    await restCall(env, 'admin@gmail.com', 'serials.remove', { id: first.serial_id });
+    await runPendingJobs(env);
+    const settled = await resultOf(first.id);
+    expect(settled.pdf_state).toBe('ready');
+    expect(settled.pdf_error).toBe('');
+    expect(settled.pdf_file_id).toBe(done.pdf_file_id);
   });
 });

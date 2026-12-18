@@ -42,6 +42,7 @@ const FIELDS: QcFormField[] = [
 ];
 
 function summary(over: Partial<SerialQcResultSummaryDto> = {}): SerialQcResultSummaryDto {
+  const pdfState = over.pdfState ?? 'ready';
   return {
     id: 'r1',
     versionId: 'v1',
@@ -58,7 +59,8 @@ function summary(over: Partial<SerialQcResultSummaryDto> = {}): SerialQcResultSu
       when: '2026-12-17',
     },
     fields: FIELDS,
-    pdfState: 'ready',
+    pdfState,
+    pdfAvailable: over.pdfAvailable ?? pdfState === 'ready',
     publicUrl: 'https://qc.test/hasil-qc/Vx3k9Qm2pZ7aLw0Rbn4HsT',
     createdAt: '2026-12-17T07:02:00.000Z',
     createdBy: 'Rina',
@@ -260,8 +262,28 @@ test('dialog hasil lama memuat serialQcResults.get lewat id hasil itu dan mengun
   vi.unstubAllGlobals();
 });
 
-test('dialog: Cetak dan Unduh nonaktif dengan alasan terlihat selama PDF belum siap', async () => {
-  apiMock.mockResolvedValue(fullResult({ pdfState: 'pending' }));
+test('PDF pending dengan pdfAvailable true menampilkan "Sedang dibuat ulang" dan Cetak/Unduh di dialog tetap aktif', async () => {
+  apiMock.mockResolvedValue({});
+  const section = renderSection(summary({ pdfState: 'pending', pdfAvailable: true }));
+  expect(screen.getByRole('status')).toHaveTextContent('Sedang dibuat ulang');
+  expect(screen.getByText(/PDF sebelumnya masih bisa dicetak dan diunduh/)).toBeInTheDocument();
+  section.unmount();
+
+  apiMock.mockResolvedValue(fullResult({ pdfState: 'pending', pdfAvailable: true }));
+  const Wrapper = wrap(client);
+  render(
+    <Wrapper>
+      <QcResultDialog serial={serialWith(undefined)} resultId="old" onClose={() => undefined} />
+    </Wrapper>,
+  );
+  await screen.findByText('Form Lama');
+  expect(screen.getByRole('button', { name: 'Cetak hasil QC' })).toBeEnabled();
+  expect(screen.getByRole('button', { name: 'Unduh PDF' })).toBeEnabled();
+  expect(screen.getByRole('status')).toHaveTextContent('Sedang dibuat ulang');
+});
+
+test('dialog: Cetak dan Unduh nonaktif dengan alasan terlihat selama PDF belum tersedia', async () => {
+  apiMock.mockResolvedValue(fullResult({ pdfState: 'pending', pdfAvailable: false }));
   const Wrapper = wrap(client);
   render(
     <Wrapper>

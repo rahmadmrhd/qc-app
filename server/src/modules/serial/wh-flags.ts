@@ -17,3 +17,11 @@ export function whRecordedSql(alias: string): string {
 export function needsProofSql(alias: string): string {
   return `(${alias}.wh_created = 1 AND EXISTS (SELECT 1 FROM items np_i WHERE ${liveWhere('np_i')} AND np_i.id = ${alias}.item_id AND np_i.proof_required = 1 AND (SELECT COUNT(*) FROM serial_proof_photos np_p WHERE np_p.serial_id = ${alias}.id AND np_p.state NOT IN ('draft', 'failed')) < GREATEST(np_i.proof_min, 1)))`;
 }
+
+/**
+ * Serial hidup yang dibuat dari Keluar Gudang untuk item tertaut form QC hidup AKTIF dan belum punya hasil
+ * `serial_qc_results` hidup ("Butuh form QC"). Serial terhapus, item terhapus, atau form nonaktif/terhapus = false.
+ */
+export function needsQcFormSql(alias: string): string {
+  return `(${alias}.wh_created = 1 AND ${liveWhere(alias)} AND EXISTS (SELECT 1 FROM items nq_i JOIN qc_forms nq_f ON nq_f.id = nq_i.qc_form_id WHERE ${liveWhere('nq_i')} AND ${liveWhere('nq_f')} AND nq_f.status = 'active' AND nq_i.id = ${alias}.item_id) AND NOT EXISTS (SELECT 1 FROM serial_qc_results nq_r WHERE ${liveWhere('nq_r')} AND nq_r.serial_id = ${alias}.id))`;
+}

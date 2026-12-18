@@ -28,6 +28,7 @@ import type { FileRecord } from '@server/modules/files/repo';
 import { activeFilesFromResults, activeFilesStatements } from '@server/modules/files/repo';
 import { planAttachFiles } from '@server/modules/files/service';
 import { postelSoonDays } from '@server/modules/postel/service';
+import { findLiveFormUpdatedAts, touchQcFormsStmt } from '@server/modules/qcform/repo';
 import { automaticStickersOf, groupStickersOf } from '@server/modules/sticker/automatic';
 import {
   hasInstructionsOf,
@@ -1164,9 +1165,28 @@ export async function planItemWrite(
     statements.push(firmwareKeyGuardStmt(env.DB, brand.id, firmware));
   }
   // Form QC yang BARU ditautkan harus masih hidup dan aktif saat komit (hapus/nonaktif yang menyela membatalkan batch).
-  if (qcFormId !== '' && qcFormId !== (existing?.qcFormId ?? '')) {
+  const previousQcFormId = existing?.qcFormId ?? '';
+  const qcFormChanged = qcFormId !== previousQcFormId;
+  if (qcFormId !== '' && qcFormChanged) {
     statements.push(qcFormGuardStmt(env.DB, qcFormId));
   }
+  // Setiap pasang/ganti/lepas tautan Form QC ikut memajukan `qc_forms.updated_at` (+ `updated_by`) form lama dan form
+  // baru dalam `batch()` yang sama agar tab edit Form QC yang usang ditolak 412 dan tidak diam-diam melepas tautan baru.
+  const touchedQcFormIds = qcFormChanged
+    ? [previousQcFormId, qcFormId].filter((fid) => fid !== '')
+    : [];
+  let qcFormTouchNow = now;
+  if (touchedQcFormIds.length > 0) {
+    const stamps = await findLiveFormUpdatedAts(env.DB, touchedQcFormIds);
+    let latest = '';
+    for (const stamp of stamps) {
+      if (stamp !== '' && stamp > latest) latest = stamp;
+    }
+    if (latest !== '' && qcFormTouchNow <= latest) {
+      qcFormTouchNow = new Date(Date.parse(latest) + 1).toISOString();
+    }
+  }
+  const touchQcForms = touchQcFormsStmt(env.DB, touchedQcFormIds, qcFormTouchNow, actor.email);
 
   if (existing) {
     const merged: ItemRecord = { ...existing, ...fields, status };
@@ -1196,6 +1216,7 @@ export async function planItemWrite(
       ...replaceItemInstructionStmts(env.DB, id, input.stickerPhotos, false),
       ...updateItemStmts(env.DB, merged, existing),
       ...replaceItemBusinessUnitsStmts(env.DB, id, input.businessUnitIds, false),
+      ...touchQcForms,
     );
     statements.push(
       writeAudit(env.DB, {
@@ -1235,6 +1256,7 @@ export async function planItemWrite(
     ...replaceItemInstructionStmts(env.DB, id, input.stickerPhotos, true),
     ...insertItemStmts(env.DB, created),
     ...replaceItemBusinessUnitsStmts(env.DB, id, input.businessUnitIds, true),
+    ...touchQcForms,
   );
   statements.push(
     writeAudit(env.DB, {

@@ -222,7 +222,7 @@ describe('qcFormSummary', () => {
 });
 
 describe('collectPendingFailedRows & toPendingFailedUnits', () => {
-  it('hanya mengumpulkan baris BARU dengan verdict fail (bukan Lolos, bukan Cek ulang, bukan tanpa form)', () => {
+  it('mengumpulkan baris BARU maupun CEK ULANG dengan verdict fail (bukan Lolos, bukan tanpa form)', () => {
     const rows = [
       row('a', { qcForm: qc({ verdict: 'fail', failNote: 'port LAN mati' }) }),
       row('b', { qcForm: qc() }),
@@ -232,6 +232,8 @@ describe('collectPendingFailedRows & toPendingFailedUnits', () => {
         serialCount: 2,
       }),
       row('d', {
+        buId: 'bu-other',
+        buLabel: 'OTH - Other',
         qcForm: qc({ verdict: 'fail', failNote: 'cek ulang gagal' }),
         existing: {
           id: 'ex-d',
@@ -239,16 +241,17 @@ describe('collectPendingFailedRows & toPendingFailedUnits', () => {
           itemLabel: 'Zyra AX3000',
           buId: 'bu1',
           buCode: 'NET',
+          buName: 'Networking',
           status: 'good',
           hasOpenCase: false,
-          recheckBuIds: ['bu1'],
+          recheckBuIds: ['bu1', 'bu-other'],
           proofMin: 0,
         },
       }),
       row('e'),
     ];
     const pending = collectPendingFailedRows(rows);
-    expect(pending.map((r) => r.clientId)).toEqual(['a', 'c']);
+    expect(pending.map((r) => r.clientId)).toEqual(['a', 'c', 'd']);
     const units = toPendingFailedUnits(pending);
     expect(units[0]).toMatchObject({
       clientId: 'a',
@@ -259,11 +262,22 @@ describe('collectPendingFailedRows & toPendingFailedUnits', () => {
       failNote: 'port LAN mati',
     });
     expect(units[1]?.serial2).toBe('S2');
+    // Cek ulang memakai BU serial saat ini dan menandai isExisting (tanpa batas testDate lokal).
+    expect(units[2]).toEqual({
+      clientId: 'd',
+      serial: 'SN-d',
+      buId: 'bu1',
+      buLabel: 'NET - Networking',
+      itemLabel: 'Zyra AX3000',
+      testDate: '',
+      failNote: 'cek ulang gagal',
+      isExisting: true,
+    });
   });
 });
 
 describe('buildNewReportChunks', () => {
-  it('mengelompokkan per Business Unit menjadi unit kind=new lengkap dengan clientId, stiker, foto bukti, dan qcForm; foto tambahan hanya di laporan pertama', () => {
+  it('mengelompokkan per Business Unit menjadi unit kind=new dan kind=existing lengkap dengan proofPhotoIds dan qcForm; foto tambahan hanya di laporan pertama', () => {
     const rows = [
       row('cid-a', {
         serial: 'A',
@@ -284,6 +298,26 @@ describe('buildNewReportChunks', () => {
         stickers: [],
         qcForm: qc({ verdict: 'fail', failNote: 'rusak B' }),
       }),
+      row('cid-ex', {
+        serial: 'EX2',
+        buId: 'b2',
+        buLabel: 'B2',
+        stickers: [],
+        proofPhotos: [{ id: 'pr-ex', mime: 'image/jpeg', size: 100, thumbUrl: '' }],
+        qcForm: qc({ verdict: 'fail', failNote: 'cek ulang mati' }),
+        existing: {
+          id: 'ser-ex',
+          itemId: 'i1',
+          itemLabel: 'Zyra AX3000',
+          buId: 'b1',
+          buCode: 'B1',
+          status: 'good',
+          hasOpenCase: false,
+          recheckBuIds: ['b1', 'b2'],
+          proofMin: 1,
+          serials: ['EX1', 'EX2'],
+        },
+      }),
       row('cid-c', {
         serial: 'C',
         buId: 'b2',
@@ -302,7 +336,7 @@ describe('buildNewReportChunks', () => {
       },
     );
     expect(chunks).toHaveLength(2);
-    expect(chunks[0]?.key).toBe('cid-a|cid-b');
+    expect(chunks[0]?.key).toBe('cid-a|cid-b|cid-ex');
     expect(chunks[0]?.input).toEqual({
       clientId: 'rep-1',
       buId: 'b1',
@@ -337,6 +371,21 @@ describe('buildNewReportChunks', () => {
           stickers: [],
           qcForm: { versionId: 'v1', answers: { a: 'baik' }, verdict: 'fail', failNote: 'rusak B' },
           unitNote: 'rusak B',
+          unitPhotoIds: [],
+        },
+        {
+          kind: 'existing',
+          serialId: 'ser-ex',
+          serial: 'EX1',
+          serial2: 'EX2',
+          proofPhotoIds: ['pr-ex'],
+          qcForm: {
+            versionId: 'v1',
+            answers: { a: 'baik' },
+            verdict: 'fail',
+            failNote: 'cek ulang mati',
+          },
+          unitNote: 'cek ulang mati',
           unitPhotoIds: [],
         },
       ],

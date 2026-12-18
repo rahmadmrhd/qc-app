@@ -1,7 +1,9 @@
+import { formatBuLabel } from '@shared/business-units';
 import type {
   CreateSerialReportInput,
   SerialExistingDto,
   SerialItemQcFormDto,
+  SerialReportUnitInput,
   SerialRowQcForm,
 } from '@shared/contract';
 import {
@@ -200,7 +202,7 @@ export function adaptAnswers(qcForm: StagingQcForm, definition: SerialItemQcForm
   return carryImportedAnswers(qcForm.answers, definition.fields).answers;
 }
 
-/** Satu baris draf baru "Tidak lolos" yang wajib dibuatkan laporan rusak sebelum disimpan. */
+/** Satu baris draf "Tidak lolos" (baru maupun cek ulang) yang wajib dibuatkan laporan rusak sebelum disimpan. */
 export interface PendingFailedUnit {
   clientId: string;
   serial: string;
@@ -208,29 +210,42 @@ export interface PendingFailedUnit {
   buId: string;
   buLabel: string;
   itemLabel: string;
+  /** Tanggal uji baris baru (`''` untuk cek ulang: batas tanggal uji diperiksa server dari data tersimpan). */
   testDate: string;
   failNote: string;
+  /** True bila unit berasal dari baris Cek ulang (serial sudah tercatat). */
+  isExisting?: boolean;
 }
 
-/** Baris draf BARU dengan verdict Form QC "Tidak lolos" (cek ulang tidak termasuk jalur pembuatan baru ini). */
+/** Baris draf (baru maupun cek ulang) dengan verdict Form QC "Tidak lolos" yang wajib dibuatkan laporan rusak. */
 export function collectPendingFailedRows(rows: readonly StagingRow[]): StagingRow[] {
-  return rows.filter((row) => row.existing === undefined && row.qcForm?.verdict === 'fail');
+  return rows.filter((row) => row.qcForm?.verdict === 'fail');
 }
 
 /** Ringkasan tampilan unit "Tidak lolos" untuk dialog laporan wajib sebelum kirim. */
 export function toPendingFailedUnits(rows: readonly StagingRow[]): PendingFailedUnit[] {
   const units: PendingFailedUnit[] = [];
   for (const row of rows) {
-    if (row.existing !== undefined || row.qcForm?.verdict !== 'fail') continue;
+    if (row.qcForm?.verdict !== 'fail') continue;
+    const existing = row.existing;
+    const serial = existing?.serials?.[0] ?? row.serial;
+    const serial2 = existing
+      ? existing.serials?.[1]
+      : row.serial2 !== undefined && row.serial2 !== ''
+        ? row.serial2
+        : undefined;
     units.push({
       clientId: row.clientId,
-      serial: row.serial,
-      ...(row.serial2 !== undefined && row.serial2 !== '' ? { serial2: row.serial2 } : {}),
-      buId: row.buId,
-      buLabel: row.buLabel,
+      serial,
+      ...(serial2 !== undefined && serial2 !== '' ? { serial2 } : {}),
+      buId: existing ? existing.buId : row.buId,
+      buLabel: existing
+        ? formatBuLabel({ code: existing.buCode, name: existing.buName })
+        : row.buLabel,
       itemLabel: row.itemLabel,
-      testDate: row.testDate,
+      testDate: existing ? '' : row.testDate,
       failNote: row.qcForm.failNote,
+      ...(existing ? { isExisting: true } : {}),
     });
   }
   return units;
@@ -251,9 +266,10 @@ export interface NewReportChunk {
 }
 
 /**
- * Mengelompokkan baris draf baru "Tidak lolos" per Business Unit dan memecahnya per batas unit laporan
- * (`SERIAL_REPORT_LIMITS.unitsMax` = 100) menjadi kiriman `serialReports.create` (`kind: 'new'`) yang membawa
- * `clientId`, stiker, foto bukti, dan `qcForm` secara atomik. Foto tambahan hanya menempel pada laporan pertama.
+ * Mengelompokkan baris draf "Tidak lolos" (baru maupun cek ulang) per Business Unit dan memecahnya per batas unit
+ * laporan (`SERIAL_REPORT_LIMITS.unitsMax` = 100) menjadi kiriman `serialReports.create`: baris baru sebagai
+ * `kind: 'new'` dan baris cek ulang sebagai `kind: 'existing'` (keduanya membawa `qcForm` dan `proofPhotoIds` secara
+ * atomik). Foto tambahan hanya menempel pada laporan pertama.
  */
 export function buildNewReportChunks(
   rows: readonly StagingRow[],
@@ -262,10 +278,12 @@ export function buildNewReportChunks(
 ): NewReportChunk[] {
   const byBu = new Map<string, StagingRow[]>();
   for (const row of rows) {
-    if (row.existing !== undefined || row.qcForm?.verdict !== 'fail') continue;
-    const list = byBu.get(row.buId);
+    if (row.qcForm?.verdict !== 'fail') continue;
+    // Baris cek ulang selalu memakai BU serial saat ini (laporan rusak tidak memindahkan BU).
+    const buId = row.existing ? row.existing.buId : row.buId;
+    const list = byBu.get(buId);
     if (list) list.push(row);
-    else byBu.set(row.buId, [row]);
+    else byBu.set(buId, [row]);
   }
   const chunks: NewReportChunk[] = [];
   let chunkIndex = 0;
@@ -285,10 +303,27 @@ export function buildNewReportChunks(
           openedOn: data.openedOn,
           note: data.note,
           photoIds: chunkIndex === 0 ? data.photoIds : [],
-          units: slice.map((row) => {
+          units: slice.map((row): SerialReportUnitInput => {
             const qcForm = row.qcForm as StagingQcForm;
+            if (row.existing !== undefined) {
+              const existing = row.existing;
+              const serial = existing.serials?.[0] ?? row.serial;
+              const serial2 = existing.serials?.[1];
+              return {
+                kind: 'existing',
+                serialId: existing.id,
+                serial,
+                ...(serial2 !== undefined && serial2 !== '' ? { serial2 } : {}),
+                ...(row.proofPhotos.length > 0
+                  ? { proofPhotoIds: row.proofPhotos.map((photo) => photo.id) }
+                  : {}),
+                qcForm: toRowQcForm(qcForm),
+                unitNote: qcForm.failNote,
+                unitPhotoIds: [],
+              };
+            }
             return {
-              kind: 'new' as const,
+              kind: 'new',
               clientId: row.clientId,
               serial: row.serial,
               ...(row.serial2 !== undefined && row.serial2 !== '' ? { serial2: row.serial2 } : {}),

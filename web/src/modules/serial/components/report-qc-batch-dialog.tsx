@@ -1,5 +1,5 @@
 import { formatBuLabel } from '@shared/business-units';
-import type { SerialReportUnitDto } from '@shared/contract';
+import type { SerialExistingDto, SerialReportUnitDto } from '@shared/contract';
 import {
   extractMentionTokens,
   findUnknownMentions,
@@ -11,14 +11,21 @@ import { type FormEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { FieldError } from '@/components/field-error';
 import { FormDialogShell } from '@/components/form-dialog-shell';
+import { Alert, AlertDescription } from '@/components/ui/alert';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { api } from '@/lib/api';
 import { ApiError } from '@/lib/api/api-error';
 import { describeError } from '@/lib/api/describe-error';
 import { newUuid } from '@/lib/uuid';
 import { WysiwygEditor } from '@/modules/markdown/wysiwyg-editor';
+import { serialKeys } from '../keys';
+import { serialLabel } from '../lib/labels';
 import { todayWib } from '../lib/locations';
 import { createSerialMentionExtension } from '../lib/mention-extension';
+import { type QcVerdict, type StagingQcForm, toRowQcForm } from '../lib/qc-form';
 import { useSerialLocations } from '../lib/use-serial-locations';
 import {
   serialServiceLocationsQueryOptions,
@@ -26,6 +33,7 @@ import {
   useActSerialReportBatch,
 } from '../queries';
 import { RecheckStickerList } from './act-fields';
+import { QcFormDialog } from './qc-form-dialog';
 import { choicesFor, RecheckBuField, useWritableBus } from './recheck-bu-field';
 import { SerialLocationField } from './serial-location-field';
 import { UnitChipsList } from './unit-chips-list';
@@ -139,8 +147,13 @@ export function ReportQcBatchDialog({
   });
   const { bus, loading: busLoading } = useWritableBus(open && action === 'recheck_pass');
 
+  const isRecheck = action === 'recheck_pass' || action === 'recheck_fail';
+  const lockedVerdict: QcVerdict = action === 'recheck_pass' ? 'pass' : 'fail';
+
   const [clientId, setClientId] = useState(() => newUuid());
-  const [selectedUnits, setSelectedUnits] = useState<SerialReportUnitDto[]>([]);
+  const [selectedUnits, setSelectedUnits] = useState<SerialReportUnitDto[]>(() =>
+    open ? [...units] : [],
+  );
   const [occurredOn, setOccurredOn] = useState(today);
   const [message, setMessage] = useState('');
   const [toLocation, setToLocation] = useState({ id: '', label: '' });
@@ -150,11 +163,20 @@ export function ReportQcBatchDialog({
     buLabel: formatBuLabel({ code: buCode, name: buName }),
   });
   const [stickersByItem, setStickersByItem] = useState<Record<string, Set<string>>>({});
+  const [qcFormsBySerial, setQcFormsBySerial] = useState<Record<string, StagingQcForm>>({});
+  const [editingUnitId, setEditingUnitId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
 
+  // Hanya reset saat dialog baru dibuka: pembaruan latar `report` tiap 30 dtk tidak boleh menghapus isian Form QC.
+  const wasOpenRef = useRef(false);
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      wasOpenRef.current = false;
+      return;
+    }
+    if (wasOpenRef.current) return;
+    wasOpenRef.current = true;
     setClientId(newUuid());
     setSelectedUnits([...units]);
     setOccurredOn(todayWib());
@@ -163,9 +185,68 @@ export function ReportQcBatchDialog({
     setShipmentNote('');
     setTargetBu({ buId, buLabel: formatBuLabel({ code: buCode, name: buName }) });
     setStickersByItem({});
+    setQcFormsBySerial({});
+    setEditingUnitId(null);
     setError(null);
     setFieldErrors({});
   }, [open, units, buId, buCode, buName]);
+
+  // Cek ulang massal: muat definisi Form QC aktif terbaru + hasil terakhir tiap unit lewat `serials.lookupMany`
+  // (tanpa saringan status/BU item; di-cache query menurut daftar serial terurut).
+  const lookupSerials = useMemo(
+    () =>
+      isRecheck ? [...new Set(units.map((u) => u.serial).filter((s) => s !== ''))].sort() : [],
+    [isRecheck, units],
+  );
+  const lookupQuery = useQuery({
+    queryKey: serialKeys.lookupMany(lookupSerials),
+    queryFn: async () => {
+      const found: SerialExistingDto[] = [];
+      for (let at = 0; at < lookupSerials.length; at += SERIAL_LIMITS.batchRows) {
+        const chunk = lookupSerials.slice(at, at + SERIAL_LIMITS.batchRows);
+        const res = await api('serials.lookupMany', { serials: chunk });
+        found.push(...res.found);
+      }
+      return { found };
+    },
+    enabled: open && isRecheck && lookupSerials.length > 0,
+    staleTime: 30_000,
+    retry: false,
+  });
+  const lookupMap = useMemo(() => {
+    const byId = new Map<string, SerialExistingDto>();
+    const bySerial = new Map<string, SerialExistingDto>();
+    for (const entry of lookupQuery.data?.found ?? []) {
+      byId.set(entry.id, entry);
+      bySerial.set(entry.serial, entry);
+    }
+    return { byId, bySerial };
+  }, [lookupQuery.data]);
+  const lookupOf = (unit: SerialReportUnitDto): SerialExistingDto | undefined =>
+    lookupMap.byId.get(unit.serialId) ?? lookupMap.bySerial.get(unit.serial);
+  const formUnits = useMemo(() => {
+    if (!isRecheck) return [];
+    const list: {
+      unit: SerialReportUnitDto;
+      found: SerialExistingDto;
+      definition: NonNullable<SerialExistingDto['qcForm']>;
+    }[] = [];
+    for (const unit of selectedUnits) {
+      const found = lookupMap.byId.get(unit.serialId) ?? lookupMap.bySerial.get(unit.serial);
+      if (found?.qcForm) list.push({ unit, found, definition: found.qcForm });
+    }
+    return list;
+  }, [isRecheck, selectedUnits, lookupMap]);
+  const filledFormCount = formUnits.filter(
+    ({ unit }) => qcFormsBySerial[unit.serialId] !== undefined,
+  ).length;
+  const unfilledFormCount = formUnits.length - filledFormCount;
+  const editingEntry =
+    editingUnitId === null
+      ? undefined
+      : formUnits.find(({ unit }) => unit.serialId === editingUnitId);
+  const recheckLookupLoading = isRecheck && lookupSerials.length > 0 && lookupQuery.isPending;
+  const recheckLookupError = isRecheck && lookupSerials.length > 0 && lookupQuery.isError;
 
   const serviceList = serviceLocations.data?.locations ?? [];
   const needsServiceChoice = action === 'send' && serviceList.length > 1;
@@ -253,17 +334,45 @@ export function ReportQcBatchDialog({
           ? `Tanggal tidak boleh sebelum tanggal kirim (${minDate})`
           : undefined;
 
+  const noteRequired = action === 'recheck_fail';
   const submitDisabled =
     actBatch.isPending ||
     selectedUnits.length === 0 ||
     Boolean(dateError) ||
+    (noteRequired && message.trim() === '') ||
     [...message].length > SERIAL_LIMITS.messageMax ||
     unknownMentions.length > 0 ||
     (action === 'send' && serviceLocations.isPending) ||
     ((needsServiceChoice || originInactive) && toLocation.id === '') ||
-    (action === 'recheck_pass' && targetBu.buId === '');
+    (action === 'recheck_pass' && targetBu.buId === '') ||
+    recheckLookupLoading ||
+    recheckLookupError ||
+    (isRecheck && unfilledFormCount > 0);
 
   const stickerBuId = action === 'recheck_pass' ? targetBu.buId : buId;
+
+  function copyAnswersToPeers(sourceSerialId: string, versionId: string) {
+    const source = qcFormsBySerial[sourceSerialId];
+    if (!source) return;
+    const peers = formUnits.filter(
+      ({ unit, definition }) =>
+        unit.serialId !== sourceSerialId &&
+        definition.versionId === versionId &&
+        qcFormsBySerial[unit.serialId] === undefined,
+    );
+    if (peers.length === 0) return;
+    setQcFormsBySerial((prev) => {
+      const next = { ...prev };
+      for (const { unit } of peers) {
+        next[unit.serialId] = {
+          ...source,
+          answers: { ...source.answers },
+        };
+      }
+      return next;
+    });
+    toast.success(`Jawaban dipakai untuk ${peers.length} unit lain berform sama`);
+  }
 
   function toggleSticker(itemId: string, stickerId: string, on: boolean) {
     setStickersByItem((prev) => {
@@ -295,9 +404,12 @@ export function ReportQcBatchDialog({
           : {}),
         rows: selectedUnits.map((u) => {
           const picked = [...(stickersByItem[u.itemId] ?? [])];
-          return picked.length > 0
-            ? { serialId: u.serialId, stickerIds: picked }
-            : { serialId: u.serialId };
+          const filled = isRecheck ? qcFormsBySerial[u.serialId] : undefined;
+          return {
+            serialId: u.serialId,
+            ...(picked.length > 0 ? { stickerIds: picked } : {}),
+            ...(filled ? { qcForm: toRowQcForm(filled) } : {}),
+          };
         }),
       });
       setClientId(newUuid());
@@ -313,154 +425,308 @@ export function ReportQcBatchDialog({
   }
 
   return (
-    <FormDialogShell
-      open={open}
-      onOpenChange={(next) => {
-        if (!actBatch.isPending) onOpenChange(next);
-      }}
-      formId={FORM_ID}
-      size="lg"
-      title={ACTION_TITLE[action]}
-      description={ACTION_DESC[action]}
-      submitting={actBatch.isPending}
-      submitLabel={ACTION_TITLE[action]}
-      submitDisabled={submitDisabled}
-    >
-      <form id={FORM_ID} onSubmit={(e) => void handleSubmit(e)} className="space-y-4">
-        <div className="space-y-1.5">
-          <Label>Unit terpilih ({selectedUnits.length})</Label>
-          <UnitChipsList
-            units={selectedUnits.map((u) => ({
-              serialId: u.serialId,
-              serial: u.serial,
-              serial2: u.serial2 ?? null,
-              itemLabel: u.itemLabel,
-            }))}
-            minRemaining={0}
-            disabled={actBatch.isPending}
-            onRemove={(serialId) =>
-              setSelectedUnits((prev) => prev.filter((u) => u.serialId !== serialId))
-            }
-          />
-          {selectedUnits.length === 0 ? (
-            <p role="alert" className="text-xs text-destructive-text">
-              Pilih minimal satu unit untuk melanjutkan.
-            </p>
-          ) : null}
-        </div>
-
-        <div className="space-y-1.5">
-          <Label htmlFor="qc-batch-date" required>
-            Tanggal
-          </Label>
-          <Input
-            id="qc-batch-date"
-            type="date"
-            required
-            aria-required="true"
-            max={today}
-            {...(minDate !== undefined ? { min: minDate } : {})}
-            value={occurredOn}
-            disabled={actBatch.isPending}
-            onChange={(e) => setOccurredOn(e.target.value)}
-          />
-          <FieldError errors={[dateError ?? fieldErrors.occurredOn]} />
-        </div>
-
-        {onlyService ? (
-          <p className="text-sm">
-            Dikirim ke <span className="font-medium">{onlyService.name}</span>.
-          </p>
-        ) : null}
-
-        {showLocationField ? (
-          <SerialLocationField
-            id="qc-batch-to-location"
-            required
-            label={needsServiceChoice ? 'Lokasi servis' : 'Lokasi penerimaan'}
-            placeholder={needsServiceChoice ? 'Pilih lokasi servis…' : 'Pilih lokasi…'}
-            value={toLocation.id}
-            valueLabel={toLocation.label}
-            onChange={(id, label) => setToLocation({ id, label })}
-            error={fieldErrors.toLocationId}
-            disabled={actBatch.isPending}
-            {...(needsServiceChoice ? { locations: serviceList } : {})}
-          />
-        ) : null}
-
-        {action === 'send' ? (
+    <>
+      <FormDialogShell
+        open={open}
+        onOpenChange={(next) => {
+          if (!actBatch.isPending && editingUnitId === null) onOpenChange(next);
+        }}
+        formId={FORM_ID}
+        size="lg"
+        title={ACTION_TITLE[action]}
+        description={ACTION_DESC[action]}
+        submitting={actBatch.isPending}
+        submitLabel={ACTION_TITLE[action]}
+        submitDisabled={submitDisabled}
+      >
+        <form id={FORM_ID} onSubmit={(e) => void handleSubmit(e)} className="space-y-4">
           <div className="space-y-1.5">
-            <Label htmlFor="qc-batch-shipment">Catatan pengiriman (opsional)</Label>
-            <Input
-              id="qc-batch-shipment"
-              value={shipmentNote}
-              maxLength={SERIAL_LIMITS.shipmentNoteMax}
-              placeholder="Kurir, nomor resi, atau pengantar"
+            <Label>Unit terpilih ({selectedUnits.length})</Label>
+            <UnitChipsList
+              units={selectedUnits.map((u) => ({
+                serialId: u.serialId,
+                serial: u.serial,
+                serial2: u.serial2 ?? null,
+                itemLabel: u.itemLabel,
+              }))}
+              minRemaining={0}
               disabled={actBatch.isPending}
-              onChange={(e) => setShipmentNote(e.target.value.replace(/[\r\n]+/g, ' '))}
+              onRemove={(serialId) =>
+                setSelectedUnits((prev) => prev.filter((u) => u.serialId !== serialId))
+              }
             />
-            <FieldError errors={[fieldErrors.shipmentNote]} />
+            {selectedUnits.length === 0 ? (
+              <p role="alert" className="text-xs text-destructive-text">
+                Pilih minimal satu unit untuk melanjutkan.
+              </p>
+            ) : null}
           </div>
-        ) : null}
 
-        {action === 'recheck_pass' ? (
-          <RecheckBuField
-            id="qc-batch-bu"
-            required
-            label="Business Unit"
-            choices={buChoices}
-            value={targetBu}
-            loading={bus === null && busLoading}
-            disabled={actBatch.isPending}
-            error={fieldErrors.buId}
-            onChange={(next) => {
-              setTargetBu(next);
-              setStickersByItem({});
-            }}
-          />
-        ) : null}
-
-        {itemGroups.map((group) => (
-          <ItemStickerSection
-            key={`${group.itemId}-${stickerBuId}`}
-            group={group}
-            buId={stickerBuId}
-            checked={stickersByItem[group.itemId] ?? new Set()}
-            disabled={actBatch.isPending}
-            onToggle={(stickerId, on) => toggleSticker(group.itemId, stickerId, on)}
-          />
-        ))}
-
-        <div className="space-y-1.5">
-          <Label id="qc-batch-note-label">Catatan (opsional)</Label>
-          <WysiwygEditor
-            id="qc-batch-note"
-            labelledBy="qc-batch-note-label"
-            mode="message"
-            allowImages={false}
-            value={message}
-            onChange={setMessage}
-            maxLength={SERIAL_LIMITS.messageMax}
-            maxImages={0}
-            extraExtensions={[mentionExt]}
-            disabled={actBatch.isPending}
-            editorClassName="min-h-24"
-          />
-          {unknownMentions.length > 0 ? (
-            <p role="alert" className="text-xs text-warning-text">
-              Sebutan tidak ada dalam unit terpilih:{' '}
-              {unknownMentions.map((m) => `@${m}`).join(', ')}
+          {recheckLookupLoading ? (
+            <p role="status" className="text-sm text-muted-foreground">
+              Memuat daftar Form QC unit…
             </p>
           ) : null}
-          <FieldError errors={[fieldErrors.message]} />
-        </div>
+          {recheckLookupError ? (
+            <Alert color="destructive">
+              <AlertDescription className="flex flex-wrap items-center justify-between gap-2">
+                <span>{describeError(lookupQuery.error)}</span>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  color="destructive"
+                  onClick={() => void lookupQuery.refetch()}
+                >
+                  Coba lagi
+                </Button>
+              </AlertDescription>
+            </Alert>
+          ) : null}
+          {isRecheck && !recheckLookupLoading && !recheckLookupError && formUnits.length > 0 ? (
+            <section aria-label="Form QC per unit" className="space-y-2 rounded-lg border p-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-sm font-medium">Form QC wajib per unit</p>
+                <span className="text-xs text-muted-foreground tabular-nums">
+                  {filledFormCount}/{formUnits.length} sudah diisi
+                </span>
+              </div>
+              <ul className="space-y-2">
+                {selectedUnits.map((unit) => {
+                  const found = lookupOf(unit);
+                  const def = found?.qcForm;
+                  const filled = qcFormsBySerial[unit.serialId];
+                  const unfilledPeerCount =
+                    def && filled
+                      ? formUnits.filter(
+                          (entry) =>
+                            entry.unit.serialId !== unit.serialId &&
+                            entry.definition.versionId === def.versionId &&
+                            qcFormsBySerial[entry.unit.serialId] === undefined,
+                        ).length
+                      : 0;
+                  return (
+                    <li
+                      key={unit.serialId}
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-md border bg-card px-3 py-2 text-sm"
+                    >
+                      <div className="min-w-0 space-y-0.5">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="font-mono font-medium">{serialLabel(unit)}</span>
+                          {def ? (
+                            filled ? (
+                              <Badge variant="soft" color="success">
+                                Sudah diisi
+                              </Badge>
+                            ) : (
+                              <Badge variant="soft" color="warning">
+                                Belum diisi
+                              </Badge>
+                            )
+                          ) : (
+                            <span className="text-xs text-muted-foreground">Tanpa Form QC</span>
+                          )}
+                        </div>
+                        <p className="text-xs text-muted-foreground">
+                          {unit.itemLabel}
+                          {def ? ` · ${def.name} v${def.version}` : ''}
+                        </p>
+                      </div>
+                      {def ? (
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {unfilledPeerCount > 0 ? (
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="ghost"
+                              color="secondary"
+                              disabled={actBatch.isPending}
+                              title="Pakai jawaban unit ini untuk unit lain berform sama"
+                              onClick={() => copyAnswersToPeers(unit.serialId, def.versionId)}
+                            >
+                              Pakai untuk {unfilledPeerCount} unit lain
+                            </Button>
+                          ) : null}
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant={filled ? 'outline' : 'solid'}
+                            color={filled ? 'secondary' : 'primary'}
+                            disabled={actBatch.isPending}
+                            aria-label={`${filled ? 'Ubah form' : 'Isi form'} ${serialLabel(unit)}`}
+                            onClick={() => setEditingUnitId(unit.serialId)}
+                          >
+                            {filled ? 'Ubah form' : 'Isi form'}
+                          </Button>
+                        </div>
+                      ) : null}
+                    </li>
+                  );
+                })}
+              </ul>
+              {unfilledFormCount > 0 ? (
+                <p role="status" className="text-xs text-warning-text">
+                  Lengkapi Form QC untuk {unfilledFormCount} unit lagi sebelum mengirim.
+                </p>
+              ) : null}
+              <FieldError errors={[fieldErrors.rows]} />
+            </section>
+          ) : null}
 
-        {error ? (
-          <p role="alert" className="text-sm text-destructive-text">
-            {error}
-          </p>
-        ) : null}
-      </form>
-    </FormDialogShell>
+          <div className="space-y-1.5">
+            <Label htmlFor="qc-batch-date" required>
+              Tanggal
+            </Label>
+            <Input
+              id="qc-batch-date"
+              type="date"
+              required
+              aria-required="true"
+              max={today}
+              {...(minDate !== undefined ? { min: minDate } : {})}
+              value={occurredOn}
+              disabled={actBatch.isPending}
+              onChange={(e) => setOccurredOn(e.target.value)}
+            />
+            <FieldError errors={[dateError ?? fieldErrors.occurredOn]} />
+          </div>
+
+          {onlyService ? (
+            <p className="text-sm">
+              Dikirim ke <span className="font-medium">{onlyService.name}</span>.
+            </p>
+          ) : null}
+
+          {showLocationField ? (
+            <SerialLocationField
+              id="qc-batch-to-location"
+              required
+              label={needsServiceChoice ? 'Lokasi servis' : 'Lokasi penerimaan'}
+              placeholder={needsServiceChoice ? 'Pilih lokasi servis…' : 'Pilih lokasi…'}
+              value={toLocation.id}
+              valueLabel={toLocation.label}
+              onChange={(id, label) => setToLocation({ id, label })}
+              error={fieldErrors.toLocationId}
+              disabled={actBatch.isPending}
+              {...(needsServiceChoice ? { locations: serviceList } : {})}
+            />
+          ) : null}
+
+          {action === 'send' ? (
+            <div className="space-y-1.5">
+              <Label htmlFor="qc-batch-shipment">Catatan pengiriman (opsional)</Label>
+              <Input
+                id="qc-batch-shipment"
+                value={shipmentNote}
+                maxLength={SERIAL_LIMITS.shipmentNoteMax}
+                placeholder="Kurir, nomor resi, atau pengantar"
+                disabled={actBatch.isPending}
+                onChange={(e) => setShipmentNote(e.target.value.replace(/[\r\n]+/g, ' '))}
+              />
+              <FieldError errors={[fieldErrors.shipmentNote]} />
+            </div>
+          ) : null}
+
+          {action === 'recheck_pass' ? (
+            <RecheckBuField
+              id="qc-batch-bu"
+              required
+              label="Business Unit"
+              choices={buChoices}
+              value={targetBu}
+              loading={bus === null && busLoading}
+              disabled={actBatch.isPending}
+              error={fieldErrors.buId}
+              onChange={(next) => {
+                setTargetBu(next);
+                setStickersByItem({});
+              }}
+            />
+          ) : null}
+
+          {itemGroups.map((group) => (
+            <ItemStickerSection
+              key={`${group.itemId}-${stickerBuId}`}
+              group={group}
+              buId={stickerBuId}
+              checked={stickersByItem[group.itemId] ?? new Set()}
+              disabled={actBatch.isPending}
+              onToggle={(stickerId, on) => toggleSticker(group.itemId, stickerId, on)}
+            />
+          ))}
+
+          <div className="space-y-1.5">
+            <Label id="qc-batch-note-label" required={noteRequired}>
+              {noteRequired ? 'Catatan' : 'Catatan (opsional)'}
+            </Label>
+            <WysiwygEditor
+              id="qc-batch-note"
+              labelledBy="qc-batch-note-label"
+              mode="message"
+              allowImages={false}
+              value={message}
+              onChange={setMessage}
+              maxLength={SERIAL_LIMITS.messageMax}
+              maxImages={0}
+              extraExtensions={[mentionExt]}
+              disabled={actBatch.isPending}
+              editorClassName="min-h-24"
+            />
+            {unknownMentions.length > 0 ? (
+              <p role="alert" className="text-xs text-warning-text">
+                Sebutan tidak ada dalam unit terpilih:{' '}
+                {unknownMentions.map((m) => `@${m}`).join(', ')}
+              </p>
+            ) : null}
+            <FieldError errors={[fieldErrors.message]} />
+          </div>
+
+          {error ? (
+            <p role="alert" className="text-sm text-destructive-text">
+              {error}
+            </p>
+          ) : null}
+        </form>
+      </FormDialogShell>
+      {editingEntry ? (
+        <QcFormDialog
+          key={`${editingEntry.unit.serialId}|${editingEntry.definition.versionId}|${lockedVerdict}`}
+          mode="edit"
+          titlePrefix={action === 'recheck_pass' ? 'Cek ulang lolos' : 'Cek ulang tidak lolos'}
+          item={{
+            itemId: editingEntry.unit.itemId,
+            itemLabel: editingEntry.unit.itemLabel,
+            buId: action === 'recheck_pass' ? targetBu.buId : buId,
+            buLabel:
+              action === 'recheck_pass'
+                ? targetBu.buLabel
+                : formatBuLabel({ code: buCode, name: buName }),
+            locationLabel: editingEntry.unit.locationName,
+          }}
+          serials={
+            editingEntry.unit.serial2
+              ? [editingEntry.unit.serial, editingEntry.unit.serial2]
+              : [editingEntry.unit.serial]
+          }
+          definition={editingEntry.definition}
+          initial={qcFormsBySerial[editingEntry.unit.serialId]}
+          recheckSeed={
+            qcFormsBySerial[editingEntry.unit.serialId] === undefined
+              ? editingEntry.found.qcResult
+              : undefined
+          }
+          lockedVerdict={lockedVerdict}
+          proofMin={0}
+          onCancel={() => setEditingUnitId(null)}
+          onDone={(result) => {
+            setQcFormsBySerial((prev) => ({
+              ...prev,
+              [editingEntry.unit.serialId]: result.qcForm,
+            }));
+            setEditingUnitId(null);
+          }}
+        />
+      ) : null}
+    </>
   );
 }

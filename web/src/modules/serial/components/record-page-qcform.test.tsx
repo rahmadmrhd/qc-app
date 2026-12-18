@@ -3,6 +3,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { ApiError } from '@/lib/api/api-error';
 import { expectLinkValue, pickLink } from '@/test/link-field';
 import { loadDraft } from '../lib/draft-store';
 
@@ -302,14 +303,16 @@ test('Batal dialog laporan wajib: tidak ada yang dikirim sama sekali dan seluruh
   expect(loadDraft('a@gmail.com').map((r) => r.clientId)).toEqual(beforeClientIds);
 });
 
-test('Gagal kirim laporan rusak: batch dihentikan sebelum saveBatch, draft tetap utuh, dan coba lagi memakai clientId laporan yang sama', async () => {
+test('Gagal kirim laporan rusak (penolakan server): batch dihentikan sebelum saveBatch, draft utuh, coba lagi membuka dialog dengan catatan lama dan clientId sama', async () => {
   let reportAttempt = 0;
   const baseImpl = apiMock.getMockImplementation();
   apiMock.mockImplementation((id: string, input: Record<string, unknown>) => {
     if (id === 'serialReports.create') {
       reports.push(input);
       reportAttempt += 1;
-      if (reportAttempt === 1) return Promise.reject(new Error('Koneksi terputus'));
+      if (reportAttempt === 1) {
+        return Promise.reject(new ApiError('VALIDATION', 'Tanggal laporan tidak valid', '-'));
+      }
       return Promise.resolve({
         id: 'r1',
         number: 'LP-001',
@@ -327,7 +330,7 @@ test('Gagal kirim laporan rusak: batch dihentikan sebelum saveBatch, draft tetap
   await typeSerial('s2');
   await completeForm('Tidak lolos', 'Layar retak');
 
-  // Percobaan pertama gagal di serialReports.create -> saveBatch tidak dipanggil, draft tetap utuh.
+  // Percobaan pertama ditolak server -> saveBatch tidak dipanggil, draft tetap utuh.
   await clickSave(/^Simpan 2 serial/);
   const report1 = await screen.findByRole('dialog', { name: 'Laporan rusak wajib untuk 1 unit' });
   await userEvent.type(within(report1).getByLabelText(/Catatan laporan/), 'Batch pagi');
@@ -344,6 +347,166 @@ test('Gagal kirim laporan rusak: batch dihentikan sebelum saveBatch, draft tetap
   await waitFor(() => expect(reports).toHaveLength(2));
   await waitFor(() => expect(saved).toHaveLength(1));
   expect(reports[1]?.clientId).toBe(reports[0]?.clientId);
+});
+
+test('W6: jaringan putus SETELAH server menulis laporan — Coba lagi mengirim ulang chunk dengan clientId sama sebelum lookupMany sehingga baris tidak menyangkut', async () => {
+  let committedOnServer = false;
+  let reportAttempt = 0;
+  const baseImpl = apiMock.getMockImplementation();
+  apiMock.mockImplementation((id: string, input: Record<string, unknown>) => {
+    if (id === 'serials.lookupMany') {
+      const serials = (input.serials as string[]) ?? [];
+      // Begitu server sudah menulis laporan, lookupMany melaporkan S2 sudah punya laporan aktif!
+      if (committedOnServer && serials.includes('S2')) {
+        return Promise.resolve({
+          found: [
+            {
+              serial: 'S2',
+              id: 'sid-S2',
+              itemId: 'i7',
+              itemLabel: 'Zyra Berform',
+              buId: 'b1',
+              buCode: 'BU1',
+              status: 'reported',
+              hasOpenCase: true,
+              proofRequired: false,
+              proofMin: 1,
+              recheckBuIds: ['b1'],
+              qcForm: FORM,
+            },
+          ],
+        });
+      }
+      return Promise.resolve({ found: [] });
+    }
+    if (id === 'serialReports.create') {
+      reports.push(input);
+      reportAttempt += 1;
+      if (reportAttempt === 1) {
+        // Server berhasil commit tetapi respons hilang (jaringan putus).
+        committedOnServer = true;
+        return Promise.reject(new ApiError('UNAVAILABLE', 'Tidak ada koneksi', '-'));
+      }
+      // Server idempoten: clientId sama mengembalikan laporan yang sudah dibuat.
+      expect(input.clientId).toBe(reports[0]?.clientId);
+      return Promise.resolve({
+        id: 'r1',
+        number: 'LP-001',
+        activeUnitCount: 1,
+        units: [{ serialId: 'sid-S2' }],
+      });
+    }
+    return baseImpl ? baseImpl(id, input) : Promise.reject(new Error(`api tak dikenal: ${id}`));
+  });
+
+  renderPage();
+  await pickFormDefaults();
+  await typeSerial('s1');
+  await completeForm('Lolos');
+  await typeSerial('s2');
+  await completeForm('Tidak lolos', 'Layar retak');
+
+  await clickSave(/^Simpan 2 serial/);
+  const report1 = await screen.findByRole('dialog', { name: 'Laporan rusak wajib untuk 1 unit' });
+  await userEvent.type(within(report1).getByLabelText(/Catatan laporan/), 'Batch pagi');
+  await userEvent.click(within(report1).getByRole('button', { name: 'Buat laporan & simpan' }));
+  await waitFor(() => expect(screen.getByText(/Penyimpanan terhenti/)).toBeInTheDocument());
+  expect(reports).toHaveLength(1);
+  expect(saved).toHaveLength(0);
+
+  // Coba lagi: chunk S2 dikirim ulang dulu dengan clientId sama (tanpa terblokir lookupMany laporan aktif),
+  // lalu S1 lanjut konfirmasi dan tersimpan lewat saveBatch.
+  await userEvent.click(await screen.findByRole('button', { name: /^Coba lagi$/ }));
+  await waitFor(() => expect(reports).toHaveLength(2));
+  expect(reports[1]?.clientId).toBe(reports[0]?.clientId);
+  const confirmS1 = await screen.findByRole('alertdialog');
+  await userEvent.click(
+    within(confirmS1).getByRole('button', { name: /^(Simpan|Lanjut menyimpan)$/ }),
+  );
+  await waitFor(() => expect(saved).toHaveLength(1));
+  expect(saved[0]?.rows).toHaveLength(1);
+  expect(saved[0]?.rows[0]).toMatchObject({ serial: 'S1' });
+  await waitFor(() => expect(screen.getByText(/Dibuat 2/)).toBeInTheDocument());
+  expect(screen.getByText(/Belum ada serial/)).toBeInTheDocument();
+  await waitFor(() => expect(loadDraft('a@gmail.com')).toHaveLength(0));
+});
+
+test('W1: baris Cek ulang (existing) ber-verdict Tidak lolos ikut dialog laporan wajib dan dikirim sebagai kind=existing bersama qcForm, bukan lewat saveBatch', async () => {
+  const baseImpl = apiMock.getMockImplementation();
+  apiMock.mockImplementation((id: string, input: Record<string, unknown>) => {
+    if (id === 'serials.lookupMany') {
+      const serials = (input.serials as string[]) ?? [];
+      if (serials.includes('EX1')) {
+        return Promise.resolve({
+          found: [
+            {
+              serial: 'EX1',
+              id: 'ser-ex1',
+              itemId: 'i7',
+              itemLabel: 'Zyra Berform',
+              buId: 'b1',
+              buCode: 'BU1',
+              status: 'good',
+              hasOpenCase: false,
+              proofRequired: false,
+              proofMin: 1,
+              recheckBuIds: ['b1'],
+              qcForm: FORM,
+            },
+          ],
+        });
+      }
+      return Promise.resolve({ found: [] });
+    }
+    return baseImpl ? baseImpl(id, input) : Promise.reject(new Error(`api tak dikenal: ${id}`));
+  });
+
+  renderPage();
+  await pickFormDefaults();
+  await typeSerial('EX1');
+  await completeForm('Tidak lolos', 'Wi-Fi mati saat cek ulang');
+  expect(await screen.findByText('Cek ulang')).toBeInTheDocument();
+
+  // Konfirmasi simpan menyebut hitungan Tidak lolos = 1.
+  await userEvent.click(await screen.findByRole('button', { name: /^Simpan 1 serial/ }));
+  const confirm = await screen.findByRole('alertdialog');
+  expect(confirm).toHaveTextContent('1 (wajib dibuatkan laporan rusak sebelum disimpan)');
+  await userEvent.click(
+    within(confirm).getByRole('button', { name: /^(Simpan|Lanjut menyimpan)$/ }),
+  );
+
+  // Dialog laporan wajib muncul untuk unit cek ulang tanpa tombol Lewati.
+  const report = await screen.findByRole('dialog', { name: 'Laporan rusak wajib untuk 1 unit' });
+  expect(within(report).queryByRole('button', { name: /Lewati/i })).toBeNull();
+  expect(within(report).getByText('EX1')).toBeInTheDocument();
+  expect(within(report).getByText('Cek ulang')).toBeInTheDocument();
+  await userEvent.type(within(report).getByLabelText(/Catatan laporan/), 'Gagal saat cek ulang');
+  await userEvent.click(within(report).getByRole('button', { name: 'Buat laporan & simpan' }));
+
+  await waitFor(() => expect(reports).toHaveLength(1));
+  expect(saved).toHaveLength(0);
+  expect(reports[0]).toMatchObject({
+    buId: 'b1',
+    note: 'Gagal saat cek ulang',
+    units: [
+      {
+        kind: 'existing',
+        serialId: 'ser-ex1',
+        serial: 'EX1',
+        unitNote: 'Wi-Fi mati saat cek ulang',
+        unitPhotoIds: [],
+        qcForm: {
+          versionId: 'v3',
+          answers: { a: 'baik' },
+          verdict: 'fail',
+          failNote: 'Wi-Fi mati saat cek ulang',
+        },
+      },
+    ],
+  });
+  await waitFor(() => expect(screen.getByText(/1 dicek ulang/)).toBeInTheDocument());
+  expect(screen.getByText(/Belum ada serial/)).toBeInTheDocument();
+  await waitFor(() => expect(loadDraft('a@gmail.com')).toHaveLength(0));
 });
 
 test('Ubah baris: mengubah isian dan hasil form; Tipe tanpa form tidak punya bagian Form QC', async () => {

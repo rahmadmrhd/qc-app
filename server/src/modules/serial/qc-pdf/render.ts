@@ -1,4 +1,4 @@
-import type { QcAnswers, QcFormField } from '@shared/qc-form';
+import { FORBIDDEN_QC_FIELD_KEYS, type QcAnswers, type QcFormField } from '@shared/qc-form';
 import { PDFDocument, type PDFFont, type PDFPage, type RGB, rgb, StandardFonts } from 'pdf-lib';
 import { encode } from 'uqr';
 
@@ -179,10 +179,15 @@ function fitTitleLines(
 }
 
 function answerText(field: QcFormField, answers: QcAnswers): string {
-  if (!Object.hasOwn(answers, field.key)) return '-';
-  const v = answers[field.key];
-  if (v === undefined || (Array.isArray(v) ? v.length === 0 : v.trim() === '')) return '-';
-  if (Array.isArray(v)) return v.join(', ');
+  if (FORBIDDEN_QC_FIELD_KEYS.has(field.key) || !Object.hasOwn(answers, field.key)) return '-';
+  const v: unknown = answers[field.key];
+  if (Array.isArray(v)) {
+    const items = v.filter(
+      (item): item is string => typeof item === 'string' && item.trim() !== '',
+    );
+    return items.length === 0 ? '-' : items.join(', ');
+  }
+  if (typeof v !== 'string' || v.trim() === '') return '-';
   if (field.type === 'number' && field.unit) return `${v} ${field.unit}`;
   return v;
 }

@@ -15,7 +15,7 @@ export interface SaveConfirmGroup {
 export interface SaveConfirmSummary {
   total: number;
   newCount: number;
-  /** Baris baru Form QC "Tidak lolos": wajib dibuatkan laporan rusak sebelum disimpan (tidak ada = 0). */
+  /** Baris Form QC "Tidak lolos" (baru maupun cek ulang): wajib dibuatkan laporan rusak sebelum disimpan (tidak ada = 0). */
   failCount?: number;
   groups: SaveConfirmGroup[];
 }
@@ -48,9 +48,7 @@ export function saveConfirmSummaryOf(rows: readonly StagingRow[]): SaveConfirmSu
       });
     }
   }
-  const failCount = rows.filter(
-    (row) => row.existing === undefined && row.qcForm?.verdict === 'fail',
-  ).length;
+  const failCount = rows.filter((row) => row.qcForm?.verdict === 'fail').length;
   return {
     total: rows.length,
     newCount: rows.filter((row) => row.existing === undefined).length,

@@ -19,7 +19,7 @@ import type { PendingFailedUnit, QcReportFormData } from '../lib/qc-form';
 import { ReportPhotoGallery } from './report-photo-gallery';
 
 export interface QcReportDialogProps {
-  /** Baris draf baru "Tidak lolos" yang wajib dibuatkan laporan sebelum disimpan. */
+  /** Baris draf "Tidak lolos" (baru maupun cek ulang) yang wajib dibuatkan laporan sebelum disimpan. */
   units: readonly PendingFailedUnit[];
   /** Nilai awal (mis. saat mengulang kirim sesudah gangguan jaringan). */
   initial?: QcReportFormData | null;
@@ -82,9 +82,16 @@ export function QcReportDialog({ units, initial, onConfirm, onCancel }: QcReport
                   <span className="font-mono font-medium">
                     {unit.serial2 ? `${unit.serial} / ${unit.serial2}` : unit.serial}
                   </span>
-                  <Badge variant="soft" color="destructive">
-                    Tidak lolos
-                  </Badge>
+                  <div className="flex items-center gap-1.5">
+                    {unit.isExisting ? (
+                      <Badge variant="outline" color="primary">
+                        Cek ulang
+                      </Badge>
+                    ) : null}
+                    <Badge variant="soft" color="destructive">
+                      Tidak lolos
+                    </Badge>
+                  </div>
                 </div>
                 <p className="text-xs text-muted-foreground">
                   {[unit.itemLabel, unit.buLabel].filter((part) => part !== '').join(' · ')}

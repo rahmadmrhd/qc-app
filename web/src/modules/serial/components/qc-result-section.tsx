@@ -107,18 +107,28 @@ export function QcVerdictBadge({ verdict }: { verdict: 'pass' | 'fail' }) {
 
 function PdfStatus({
   state,
+  available,
   regenerate,
 }: {
   state: SerialQcResultSummaryDto['pdfState'];
+  available: boolean;
   regenerate: QcResultActions['regenerate'] | undefined;
 }) {
   return (
     <div className="rounded-lg border p-3 text-sm">
       <p className="mb-1 font-medium">Berkas PDF</p>
       {state === 'pending' ? (
-        <p role="status" className="flex items-center gap-1.5 text-muted-foreground">
-          <LoaderCircle aria-hidden className="size-3.5 animate-spin" /> Sedang dibuat
-        </p>
+        <div className="space-y-1">
+          <p role="status" className="flex items-center gap-1.5 text-muted-foreground">
+            <LoaderCircle aria-hidden className="size-3.5 animate-spin" />{' '}
+            {available ? 'Sedang dibuat ulang' : 'Sedang dibuat'}
+          </p>
+          {available ? (
+            <p className="text-xs text-muted-foreground">
+              PDF sebelumnya masih bisa dicetak dan diunduh.
+            </p>
+          ) : null}
+        </div>
       ) : null}
       {state === 'ready' ? (
         <p className="flex items-center gap-1.5 text-success-text">
@@ -129,7 +139,9 @@ function PdfStatus({
         <div className="space-y-2">
           <p role="alert" className="flex items-start gap-1.5 text-destructive-text">
             <TriangleAlert aria-hidden className="mt-0.5 size-4 shrink-0" />
-            PDF gagal dibuat. Hasil di atas tetap tersimpan; coba buat ulang PDF-nya.
+            {available
+              ? 'PDF gagal dibuat ulang. PDF sebelumnya masih bisa dicetak dan diunduh; coba buat ulang lagi.'
+              : 'PDF gagal dibuat. Hasil di atas tetap tersimpan; coba buat ulang PDF-nya.'}
           </p>
           {regenerate?.available ? (
             <ActionButton
@@ -207,7 +219,11 @@ export function QcResultCard({
       ) : null}
       <QcAnswerTable fields={result.fields} answers={result.answers} />
       <div className="grid gap-3 sm:grid-cols-2">
-        <PdfStatus state={result.pdfState} regenerate={regenerate} />
+        <PdfStatus
+          state={result.pdfState}
+          available={result.pdfAvailable}
+          regenerate={regenerate}
+        />
         {result.publicUrl ? <PublicLinkRow url={result.publicUrl} /> : null}
       </div>
       {extra}

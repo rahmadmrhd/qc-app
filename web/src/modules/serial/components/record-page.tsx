@@ -22,6 +22,7 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { useIsDesktop } from '@/hooks/use-is-desktop';
+import { ApiError } from '@/lib/api/api-error';
 import { describeError } from '@/lib/api/describe-error';
 import { cn } from '@/lib/utils';
 import { newUuid } from '@/lib/uuid';
@@ -69,6 +70,7 @@ import { applyProofMins, fetchProofMins, uniqueItemIds } from '../lib/proof-refr
 import {
   buildNewReportChunks,
   collectPendingFailedRows,
+  type NewReportChunk,
   type PendingFailedUnit,
   type QcReportFormData,
   toPendingFailedUnits,
@@ -190,6 +192,27 @@ const nowIso = () => new Date().toISOString();
 function clearOutcome(row: StagingRow): StagingRow {
   const { result: _result, message: _message, ...rest } = row;
   return rest;
+}
+
+/**
+ * Galat kirim laporan yang hasilnya tak pasti di server (jaringan putus, timeout, 5xx): server mungkin sudah menulis
+ * laporan dengan `clientId` itu, sehingga percobaan ulang harus mengulang chunk yang sama sebelum `runLookup`.
+ */
+function isAmbiguousReportError(error: unknown): boolean {
+  if (error instanceof ApiError) {
+    return error.code === 'UNAVAILABLE' || error.code === 'INTERNAL';
+  }
+  return true;
+}
+
+function countReportChunkRows(chunk: NewReportChunk): { created: number; rechecked: number } {
+  let created = 0;
+  let rechecked = 0;
+  for (const row of chunk.rows) {
+    if (row.existing === undefined) created += 1;
+    else rechecked += 1;
+  }
+  return { created, rechecked };
 }
 
 /** Elemen field Default yang menerima fokus awal menurut label field kosong (`missingDefaults`). */
@@ -879,10 +902,24 @@ function RecordPageInner({
     },
     [setAllRows],
   );
+  // Chunk laporan yang gagal karena galat jaringan/server tak pasti (mungkin sudah tersimpan di server):
+  // saat "Coba lagi" dikirim ulang dengan `clientId` yang sama SEBELUM `runLookup` agar baris tidak menyangkut.
+  const ambiguousReportChunksRef = useRef(new Map<string, NewReportChunk>());
+  const dropAmbiguousFor = useCallback((clientIds: ReadonlySet<string>) => {
+    if (ambiguousReportChunksRef.current.size === 0) return;
+    for (const [key, chunk] of ambiguousReportChunksRef.current.entries()) {
+      if (chunk.rows.some((row) => clientIds.has(row.clientId))) {
+        ambiguousReportChunksRef.current.delete(key);
+      }
+    }
+  }, []);
+
   const edit = useCallback(
-    (clientId: string, patch: Partial<StagingRow>) =>
-      patchRow(clientId, (row) => ({ ...clearOutcome(row), ...patch })),
-    [patchRow],
+    (clientId: string, patch: Partial<StagingRow>) => {
+      dropAmbiguousFor(new Set([clientId]));
+      patchRow(clientId, (row) => ({ ...clearOutcome(row), ...patch }));
+    },
+    [patchRow, dropAmbiguousFor],
   );
   const commitSerial = useCallback(
     (clientId: string, serial: string, serial2?: string): string | null => {
@@ -891,6 +928,7 @@ function RecordPageInner({
       if (taken(serial) || (serial2 !== undefined && serial2 !== '' && taken(serial2))) {
         return 'Serial sudah ada di tabel';
       }
+      dropAmbiguousFor(new Set([clientId]));
       // Serial diganti: penanda Cek ulang milik serial lama dibuang; serial baru ditanyakan ulang ke server.
       patchRow(clientId, (row) => {
         const { existing: _old, ...rest } = clearOutcome(row);
@@ -904,7 +942,7 @@ function RecordPageInner({
       });
       return null;
     },
-    [patchRow],
+    [patchRow, dropAmbiguousFor],
   );
   // Dua nomor unit berpasangan diubah di tabel: slot yang tak berubah tak diperiksa terhadap dirinya sendiri.
   const commitPair = useCallback(
@@ -913,6 +951,7 @@ function RecordPageInner({
         number !== '' &&
         rowsRef.current.some((row) => row.clientId !== clientId && serialsOf(row).includes(number));
       if (taken(next.serial) || taken(next.serial2)) return 'Serial sudah ada di tabel';
+      dropAmbiguousFor(new Set([clientId]));
       patchRow(clientId, (row) => {
         const { existing: _old, ...rest } = clearOutcome(row);
         // SN 1 baris hasil inject Country Lock terkunci (perangkat sudah ter-inject): hanya SN 2 yang boleh berubah.
@@ -921,17 +960,18 @@ function RecordPageInner({
       });
       return null;
     },
-    [patchRow],
+    [patchRow, dropAmbiguousFor],
   );
   // Membuang baris = foto draft barisnya ikut dibuang di server (upaya terbaik; sisanya disapu penjadwal).
   const dropRows = useCallback(
     (ids: ReadonlySet<string>) => {
+      dropAmbiguousFor(ids);
       const dropped = rowsRef.current.filter((row) => ids.has(row.clientId));
       cancelRowUploads(ids);
       void discardProofPhotos(proofIdsOf(dropped));
       setAllRows(removeRows(rowsRef.current, ids));
     },
-    [setAllRows, cancelRowUploads],
+    [setAllRows, cancelRowUploads, dropAmbiguousFor],
   );
   const removeOne = useCallback((clientId: string) => dropRows(new Set([clientId])), [dropRows]);
   // Baris Tipe berform yang belum mengisi form atau perlu isi ulang langsung membuka `QcFormDialog` (bila tidak ada
@@ -968,11 +1008,13 @@ function RecordPageInner({
   }
 
   function applyBulkEdit(patch: BulkPatch, itemQcForm?: SerialItemQcFormDto) {
+    const ids = selectedIds();
+    dropAmbiguousFor(ids);
     if (patch.itemId !== undefined) {
       attemptedItemIdsRef.current.add(patch.itemId);
       mergeItemQcForms([{ id: patch.itemId, qcForm: itemQcForm }]);
     }
-    setAllRows(applyBulk(rowsRef.current, selectedIds(), patch).map(clearSelectedOutcome));
+    setAllRows(applyBulk(rowsRef.current, ids, patch).map(clearSelectedOutcome));
     setNotice({ tone: 'info', text: `${selectedCount} baris diubah` });
     setBulkOpen(false);
   }
@@ -984,6 +1026,7 @@ function RecordPageInner({
 
   function applyDetail(result: RowEditResult) {
     if (detailId === null) return;
+    dropAmbiguousFor(new Set([detailId]));
     if (result.item.itemId !== '' && result.item.qcForm !== undefined) {
       attemptedItemIdsRef.current.add(result.item.itemId);
       mergeItemQcForms([{ id: result.item.itemId, qcForm: result.item.qcForm }]);
@@ -1144,11 +1187,122 @@ function RecordPageInner({
     });
     return true;
   }
+  function finalizeAllSaved(
+    external: boolean,
+    tally: SaveSummary,
+    reportsCreated: number,
+  ): boolean {
+    const savedCount = tally.created + tally.rechecked;
+    const recheckedCount = tally.rechecked;
+    const allSaved =
+      tally.failed === 0 &&
+      tally.duplicate === 0 &&
+      tally.skipped === 0 &&
+      rowsRef.current.length === 0;
+    if (!mountedRef.current) {
+      // Halaman sudah ditinggalkan: draf yang ditulis saat unlock masih memuat baris yang kini tersimpan; sinkronkan.
+      if (!draftRef.current) saveDraft(ownerKey, rowsRef.current);
+      return allSaved;
+    }
+    if (allSaved && (external || onAllSaved)) {
+      if (!draftRef.current) clearDraft(ownerKey);
+      toast.success(
+        reportsCreated > 0
+          ? recheckedCount > 0
+            ? `Serial Number berhasil disimpan dan laporan rusak dibuat (${savedCount - recheckedCount} dibuat, ${recheckedCount} dicek ulang)`
+            : 'Serial Number berhasil disimpan dan laporan rusak dibuat'
+          : recheckedCount > 0
+            ? `Serial Number berhasil disimpan (${savedCount - recheckedCount} dibuat, ${recheckedCount} dicek ulang)`
+            : 'Serial Number berhasil disimpan',
+      );
+      if (!external) onAllSaved?.(savedCount);
+    }
+    return allSaved;
+  }
+
   /** `external` = dipicu penjaga keluar halaman: pemanggil yang melanjutkan navigasi, jadi `onAllSaved` tak dipanggil. */
   async function handleSave(external = false): Promise<boolean> {
     if (saving || importing || preparingRef.current || rowsRef.current.length === 0) return false;
     // Dipicu penjaga keluar halaman: unggahan yang belum beres tidak boleh terlewat.
     if (rejectPendingUploads()) return false;
+
+    // Kirim ulang dulu chunk laporan yang sebelumnya putus dengan galat tak pasti (menggunakan clientId idempoten
+    // yang sama) SEBELUM `runLookup(true)`: jika server sebenarnya sudah menulis laporan, server mengembalikan laporan
+    // yang sama secara idempoten dan barisnya bersih keluar dari draft tanpa tersangkut oleh cek "laporan aktif".
+    const priorTally: SaveSummary = {
+      created: 0,
+      rechecked: 0,
+      duplicate: 0,
+      failed: 0,
+      skipped: 0,
+    };
+    let priorReports = 0;
+    const presentIds = new Set(rowsRef.current.map((row) => row.clientId));
+    const toReplay = [...ambiguousReportChunksRef.current.values()].filter((chunk) =>
+      chunk.rows.every((row) => presentIds.has(row.clientId)),
+    );
+    if (toReplay.length > 0) {
+      setSaving(true);
+      setNotice(null);
+      setSummary(null);
+      let replayStopped = false;
+      const totalRows = toReplay.reduce((sum, chunk) => sum + chunk.rows.length, 0);
+      let sentRows = 0;
+      try {
+        for (const [index, chunk] of toReplay.entries()) {
+          setSaveProgress({
+            done: sentRows,
+            total: totalRows,
+            batch: index + 1,
+            batches: toReplay.length,
+          });
+          try {
+            await createReport.mutateAsync(chunk.input);
+            ambiguousReportChunksRef.current.delete(chunk.key);
+            reportClientIdsRef.current.delete(chunk.key);
+            if (chunk.input.photoIds.length > 0 && lastReportDraftRef.current) {
+              lastReportDraftRef.current = { ...lastReportDraftRef.current, photoIds: [] };
+            }
+            const counted = countReportChunkRows(chunk);
+            sentRows += chunk.rows.length;
+            priorTally.created += counted.created;
+            priorTally.rechecked += counted.rechecked;
+            priorReports += 1;
+            const savedIds = new Set(chunk.rows.map((row) => row.clientId));
+            setAllRows(rowsRef.current.filter((row) => !savedIds.has(row.clientId)));
+          } catch (error) {
+            if (!isAmbiguousReportError(error)) {
+              ambiguousReportChunksRef.current.delete(chunk.key);
+            }
+            const message = describeError(error);
+            const remaining = new Set(rowsRef.current.map((row) => row.clientId));
+            setAllRows(
+              rowsRef.current.map((row) =>
+                remaining.has(row.clientId) ? { ...row, result: 'error', message } : row,
+              ),
+            );
+            priorTally.failed += remaining.size;
+            setSummary(priorTally);
+            setNotice({ tone: 'error', text: `Penyimpanan terhenti: ${message}` });
+            replayStopped = true;
+            break;
+          }
+        }
+      } finally {
+        setSaving(false);
+        setSaveProgress(null);
+      }
+      if (replayStopped) return false;
+      if (collectPendingFailedRows(rowsRef.current).length === 0) {
+        lastReportDraftRef.current = null;
+      }
+      if (rowsRef.current.length === 0) {
+        setSummary(priorTally);
+        return finalizeAllSaved(external, priorTally, priorReports);
+      }
+      setSummary(priorTally);
+    }
+
     preparingRef.current = true;
     let outcome: { failure: string | null; changed: number };
     try {
@@ -1178,7 +1332,10 @@ function RecordPageInner({
       return false;
     }
     if (rowsRef.current.length === 0) return false;
-    return saveRows(external);
+    return saveRows(
+      external,
+      priorReports > 0 ? { tally: priorTally, reportsCreated: priorReports } : undefined,
+    );
   }
 
   // Peringatan scan ulang (hanya saat Simpan): resolver menunggu pilihan pengguna di dialog.
@@ -1309,7 +1466,10 @@ function RecordPageInner({
     return { sendIds, skipped };
   }
 
-  async function saveRows(external: boolean): Promise<boolean> {
+  async function saveRows(
+    external: boolean,
+    prior?: { tally: SaveSummary; reportsCreated: number },
+  ): Promise<boolean> {
     const current = rowsRef.current;
     const blocked = current.filter(
       (row) =>
@@ -1356,15 +1516,15 @@ function RecordPageInner({
     }
     const { sendIds, skipped } = prepared;
     const rowsToSend = rowsRef.current.filter((row) => sendIds.has(row.clientId));
-    const newFailRows = collectPendingFailedRows(rowsToSend);
-    const failIds = new Set(newFailRows.map((row) => row.clientId));
+    const failedRows = collectPendingFailedRows(rowsToSend);
+    const failIds = new Set(failedRows.map((row) => row.clientId));
     const batchRows = rowsToSend.filter((row) => !failIds.has(row.clientId));
-    // Baris baru "Tidak lolos": dialog laporan rusak WAJIB sebelum mengirim apa pun. Batal = batal seluruh kiriman.
+    // Baris "Tidak lolos" (baru maupun cek ulang): dialog laporan rusak WAJIB sebelum mengirim apa pun. Batal = batal seluruh kiriman.
     let reportData: QcReportFormData | null = null;
-    if (newFailRows.length > 0) {
+    if (failedRows.length > 0) {
       preparingRef.current = true;
       try {
-        reportData = await askReport(toPendingFailedUnits(newFailRows), lastReportDraftRef.current);
+        reportData = await askReport(toPendingFailedUnits(failedRows), lastReportDraftRef.current);
       } finally {
         preparingRef.current = false;
       }
@@ -1375,15 +1535,19 @@ function RecordPageInner({
     setSaving(true);
     setNotice(null);
     setSummary(null);
-    let allSaved = false;
-    let savedCount = 0;
-    let recheckedCount = 0;
-    let reportsCreated = 0;
+    let reportsCreated = prior?.reportsCreated ?? 0;
+    const tally: SaveSummary = {
+      created: prior?.tally.created ?? 0,
+      rechecked: prior?.tally.rechecked ?? 0,
+      duplicate: prior?.tally.duplicate ?? 0,
+      failed: prior?.tally.failed ?? 0,
+      skipped: (prior?.tally.skipped ?? 0) + skipped,
+    };
     try {
       const reportChunks =
         reportData === null
           ? []
-          : buildNewReportChunks(newFailRows, reportData, (key) => {
+          : buildNewReportChunks(failedRows, reportData, (key) => {
               const known = reportClientIdsRef.current.get(key);
               if (known !== undefined) return known;
               const fresh = newUuid();
@@ -1396,8 +1560,7 @@ function RecordPageInner({
         SAVE_BATCH_MAX_BYTES,
         toRowInput,
       );
-      const tally: SaveSummary = { created: 0, rechecked: 0, duplicate: 0, failed: 0, skipped };
-      const totalRows = newFailRows.length + batchRows.length;
+      const totalRows = failedRows.length + batchRows.length;
       const totalSteps = reportChunks.length + batches.length;
       let step = 0;
       let sentRows = 0;
@@ -1409,16 +1572,24 @@ function RecordPageInner({
         setSaveProgress({ done: sentRows, total: totalRows, batch: step, batches: totalSteps });
         try {
           await createReport.mutateAsync(chunk.input);
+          ambiguousReportChunksRef.current.delete(chunk.key);
           reportClientIdsRef.current.delete(chunk.key);
           if (chunk.input.photoIds.length > 0 && lastReportDraftRef.current) {
             lastReportDraftRef.current = { ...lastReportDraftRef.current, photoIds: [] };
           }
+          const counted = countReportChunkRows(chunk);
           sentRows += chunk.rows.length;
-          tally.created += chunk.rows.length;
+          tally.created += counted.created;
+          tally.rechecked += counted.rechecked;
           reportsCreated += 1;
           const savedIds = new Set(chunk.rows.map((row) => row.clientId));
           setAllRows(rowsRef.current.filter((row) => !savedIds.has(row.clientId)));
         } catch (error) {
+          if (isAmbiguousReportError(error)) {
+            ambiguousReportChunksRef.current.set(chunk.key, chunk);
+          } else {
+            ambiguousReportChunksRef.current.delete(chunk.key);
+          }
           const message = describeError(error);
           const remaining = new Set([
             ...reportChunks.slice(index).flatMap((rest) => rest.rows.map((row) => row.clientId)),
@@ -1469,38 +1640,11 @@ function RecordPageInner({
       }
 
       setSummary(tally);
-      // Baris `created` (termasuk simpan ulang `clientId` yang sama) sudah keluar dari draft; semuanya sukses bila tak ada
-      // yang gagal, ganda, atau tak terkirim, dan tidak ada baris baru yang masuk selama menyimpan.
-      savedCount = tally.created + tally.rechecked;
-      recheckedCount = tally.rechecked;
-      allSaved =
-        tally.failed === 0 &&
-        tally.duplicate === 0 &&
-        tally.skipped === 0 &&
-        rowsRef.current.length === 0;
     } finally {
       setSaving(false);
       setSaveProgress(null);
     }
-    if (!mountedRef.current) {
-      // Halaman sudah ditinggalkan: draf yang ditulis saat unlock masih memuat baris yang kini tersimpan; sinkronkan.
-      if (!draftRef.current) saveDraft(ownerKey, rowsRef.current);
-      return allSaved;
-    }
-    if (allSaved && (external || onAllSaved)) {
-      if (!draftRef.current) clearDraft(ownerKey);
-      toast.success(
-        reportsCreated > 0
-          ? recheckedCount > 0
-            ? `Serial Number berhasil disimpan dan laporan rusak dibuat (${savedCount - recheckedCount} dibuat, ${recheckedCount} dicek ulang)`
-            : 'Serial Number berhasil disimpan dan laporan rusak dibuat'
-          : recheckedCount > 0
-            ? `Serial Number berhasil disimpan (${savedCount - recheckedCount} dibuat, ${recheckedCount} dicek ulang)`
-            : 'Serial Number berhasil disimpan',
-      );
-      if (!external) onAllSaved?.(savedCount);
-    }
-    return allSaved;
+    return finalizeAllSaved(external, tally, reportsCreated);
   }
   if (handleRef) handleRef.current = { save: () => handleSave(true) };
 
@@ -1524,6 +1668,7 @@ function RecordPageInner({
     cancelRowUploads(rowsRef.current.map((row) => row.clientId));
     void discardProofPhotos(proofIdsOf(rowsRef.current));
     reportClientIdsRef.current.clear();
+    ambiguousReportChunksRef.current.clear();
     lastReportDraftRef.current = null;
     setAllRows([]);
     if (!draftRef.current) clearDraft(ownerKey);
@@ -2008,6 +2153,7 @@ function RecordPageInner({
           proofMin={qcRow.proofMin ?? 0}
           onCancel={() => setQcRowId(null)}
           onDone={(result) => {
+            dropAmbiguousFor(new Set([qcRow.clientId]));
             patchRow(qcRow.clientId, (row) => {
               const { needsFormRefill: _done, ...cleared } = clearOutcome(row);
               return { ...cleared, qcForm: result.qcForm, qcFormRequired: true };

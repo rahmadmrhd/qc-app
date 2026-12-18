@@ -436,6 +436,10 @@ export function validateSerialList(raw: unknown): SerialListInput {
   if (needsProof !== undefined && needsProof !== null && typeof needsProof !== 'boolean') {
     reader.fail('needsProof', 'Harus berupa true atau false');
   }
+  const needsQcForm = reader.raw('needsQcForm');
+  if (needsQcForm !== undefined && needsQcForm !== null && typeof needsQcForm !== 'boolean') {
+    reader.fail('needsQcForm', 'Harus berupa true atau false');
+  }
   const serialsRaw = reader.raw('serials');
   let serials = '';
   if (serialsRaw !== undefined && serialsRaw !== null) {
@@ -484,6 +488,7 @@ export function validateSerialList(raw: unknown): SerialListInput {
     ...(deleted === true ? { deleted: true } : {}),
     ...(whRecorded === 'yes' || whRecorded === 'no' ? { whRecorded } : {}),
     ...(needsProof === true ? { needsProof: true } : {}),
+    ...(needsQcForm === true ? { needsQcForm: true } : {}),
     ...(cursor !== '' ? { cursor } : {}),
     ...(typeof limit === 'number' ? { limit } : {}),
   };

@@ -7,3 +7,6 @@ fix(serial): dialog laporan rusak wajib sebelum simpan baris Form QC Tidak lolos
 fix(serial): perbaiki render PDF O(L), catatan foto tak tersedia, alir failNote, idempotensi job PDF, unduh berkas lama saat pending/failed, dan penerimaan draft form nonaktif/terhapus
 fix(qcform): perketat validasi key/opsi, wajib qcform: edit saat ubah tautan di item, naikkan updated_at item/form asal saat pindah/hapus, hitung resultCount serial hidup, dan tambah label audit
 feat(serial): tambah itemCount di QcFormDto, qcForm aktif pada lookupMany (termasuk item nonaktif), BU dan lokasi di halaman publik hasil QC, serta proofRequired/proofMin di katalog desktop
+feat(serial): cek ulang massal Laporan (actBatch) wajib Form QC per unit berform, laporan existing mendukung qcForm fail atomik, serta penanda/filter needsQcForm dan hasQcForm Gudang
+fix(serial): tolak versi form nonaktif/terhapus lain pada Tipe berform aktif, tolak cek ulang fail di saveBatch, pulihkan pdf_state job dilewati, pertahankan BU historis PDF/publik, dan tambah pdfAvailable
+fix(qcform): majukan updated_at form lama dan baru saat items.save mengubah tautan, izinkan CRLF serta tolak kontrol C1/U+2028-2029 pada bantuan, dan perkuat parse jawaban kebal prototype

@@ -220,6 +220,7 @@ beforeEach(() => {
     }
     if (id === 'serials.locationOptions') return Promise.resolve({ locations: activeLocations });
     if (id === 'serials.serviceLocations') return Promise.resolve({ locations: serviceLocations });
+    if (id === 'serials.lookupMany') return Promise.resolve({ found: [] });
     if (id === 'serials.itemOptions') {
       return Promise.resolve({
         items: [
@@ -723,6 +724,7 @@ test('galat server per field tampil di bawah field-nya; sisanya pesan umum', asy
       );
     }
     if (id === 'serials.buOptions') return Promise.resolve({ businessUnits: [] });
+    if (id === 'serials.lookupMany') return Promise.resolve({ found: [] });
     if (id === 'serials.itemOptions') return Promise.resolve({ items: [], nextCursor: null });
     return id === 'serials.stickerOptions'
       ? Promise.resolve({ stickers: [] })
@@ -845,6 +847,7 @@ test('foto kedaluwarsa: galat tampil di bawah field Bukti foto, foto dibuang dar
       });
     }
     if (id === 'serials.buOptions') return Promise.resolve({ businessUnits: [] });
+    if (id === 'serials.lookupMany') return Promise.resolve({ found: [] });
     if (id === 'serials.itemOptions') return Promise.resolve({ items: [], nextCursor: null });
     return id === 'serials.stickerOptions'
       ? Promise.resolve({ stickers: [] })

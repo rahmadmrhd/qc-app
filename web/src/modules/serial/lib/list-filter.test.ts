@@ -237,4 +237,13 @@ test('filter BU, posisi, dan "Dicatat oleh saya" masuk masukan serials.list; sch
     custody: 'service',
     mine: true,
   });
+  expect(serialSearchSchema.parse({ needsProof: true, needsQcForm: true })).toEqual({
+    needsProof: true,
+    needsQcForm: true,
+  });
+  expect(serialSearchSchema.parse({ needsQcForm: 'ya' })).toEqual({});
+  expect(filterOfSearch({ needsProof: true, needsQcForm: true })).toEqual({
+    needsProof: true,
+    needsQcForm: true,
+  });
 });

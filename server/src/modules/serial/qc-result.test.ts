@@ -189,6 +189,50 @@ describe('saveBatch: hasil Form QC', () => {
     expect(await resultRows()).toHaveLength(0);
   });
 
+  test('S1: Tipe berform A aktif menolak versi form B nonaktif/terhapus; Tipe tanpa form tetap menerima versi form B nonaktif (draf basi)', async () => {
+    const user = await admin();
+    const formB = await saveQcForm(
+      env,
+      {
+        name: 'Form B Cadangan',
+        description: '',
+        fields: [field('a', { required: true })],
+        itemIds: [],
+      },
+      user,
+    );
+    await setQcFormStatus(env, { id: formB.id, status: 'inactive' }, user);
+
+    // Tipe i-a1 tertaut form A aktif: versi form B nonaktif HARUS ditolak.
+    const [inactiveCross] = await save([
+      row({ serial: 'S1-INACT', itemId: 'i-a1', qcForm: qc(formB.versionId) }),
+    ]);
+    expect(inactiveCross.result).toBe('invalid');
+    expect(inactiveCross.message).toContain('Versi Form QC');
+    expect(await resultRows()).toHaveLength(0);
+
+    // Tipe i-a2 tanpa form aktif: versi form B nonaktif tetap diterima (draf basi, spek §8.7).
+    const [staleDraft] = await save([
+      row({ serial: 'S1-STALE', itemId: 'i-a2', qcForm: qc(formB.versionId) }),
+    ]);
+    expect(staleDraft.result).toBe('created');
+    expect(await resultRows()).toHaveLength(1);
+
+    // Hapus form B: Tipe i-a1 (masih tertaut form A aktif) tetap menolak versi form B terhapus.
+    env.clock.advance(1000);
+    await removeQcForm(env, { id: formB.id }, user);
+    const [deletedCross] = await save([
+      row({ serial: 'S1-DEL', itemId: 'i-a1', qcForm: qc(formB.versionId) }),
+    ]);
+    expect(deletedCross.result).toBe('invalid');
+    expect(deletedCross.message).toContain('Versi Form QC');
+
+    // Tipe i-a1 dengan versi form A tetap diterima.
+    const [validA] = await save([row({ serial: 'S1-OK', itemId: 'i-a1', qcForm: qc(form.v1) })]);
+    expect(validA.result).toBe('created');
+    expect(await resultRows()).toHaveLength(2);
+  });
+
   test('form nonaktif: tanpa qcForm diterima, dan dengan qcForm versi lama miliknya diterima', async () => {
     await setQcFormStatus(env, { id: form.formId, status: 'inactive' }, await admin());
     const [without] = await save([row({ serial: 'OFF-1' })]);
@@ -312,13 +356,13 @@ describe('saveBatch: hasil Form QC', () => {
 });
 
 describe('cek ulang: hasil baru', () => {
-  test('cek ulang membuat hasil kedua, hasil lama utuh, idempoten lewat clientId', async () => {
+  test('cek ulang lolos membuat hasil kedua, hasil lama utuh, idempoten lewat clientId', async () => {
     const [first] = await save([row({ qcForm: qc(form.v1) })]);
     expect(first.result).toBe('created');
     const before = (await resultRows())[0];
     env.clock.advance(5000);
     const recheck = row({
-      qcForm: qc(form.v1, { answers: { a: 'baru' }, verdict: 'fail', failNote: 'retak' }),
+      qcForm: qc(form.v1, { answers: { a: 'baru' }, verdict: 'pass' }),
     });
     const [second] = await save([recheck]);
     expect(second.result).toBe('rechecked');
@@ -330,18 +374,40 @@ describe('cek ulang: hasil baru', () => {
     expect(old?.answers_json).toBe(before.answers_json);
     expect(old?.verdict).toBe('pass');
     const fresh = rows.find((r) => r.id !== before.id);
-    expect(fresh?.verdict).toBe('fail');
+    expect(fresh?.verdict).toBe('pass');
+    expect(JSON.parse(fresh?.answers_json ?? '{}')).toEqual({ a: 'baru' });
     const event = await env.DB.prepare(
       "SELECT data_json FROM serial_events WHERE type = 'recheck'",
     ).first<{
       data_json: string;
     }>();
     expect(JSON.parse(event?.data_json ?? '{}').qcResultId).toBe(fresh?.id);
-    // Serial tidak berubah status walau hasil terbaru fail.
     const serial = await env.DB.prepare('SELECT status FROM serials WHERE id = ?')
       .bind(first.id)
       .first<{ status: string }>();
     expect(serial?.status).toBe('good');
+  });
+
+  test('S2: cek ulang serial yang sudah ada dengan verdict fail ditolak saveBatch (tidak tersimpan sebagai good)', async () => {
+    const [first] = await save([row({ qcForm: qc(form.v1) })]);
+    expect(first.result).toBe('created');
+    env.clock.advance(5000);
+    const [rejected] = await save([
+      row({
+        qcForm: qc(form.v1, { answers: { a: 'retak' }, verdict: 'fail', failNote: 'retak parah' }),
+      }),
+    ]);
+    expect(rejected.result).toBe('invalid');
+    expect(rejected.message).toContain('laporan');
+    // Hanya hasil pertama yang ada; tidak ada kejadian recheck baru dan tidak ada job PDF kedua.
+    expect(await resultRows()).toHaveLength(1);
+    const rechecks = (
+      await env.DB.prepare("SELECT id FROM serial_events WHERE type = 'recheck'").all()
+    ).results;
+    expect(rechecks).toHaveLength(0);
+    const pdfJobs = (await env.DB.prepare("SELECT id FROM jobs WHERE kind = 'serial_qc_pdf'").all())
+      .results;
+    expect(pdfJobs).toHaveLength(1);
   });
 
   test('cek ulang item berform tanpa qcForm = invalid', async () => {
@@ -753,5 +819,191 @@ describe('serialReports.create: serial baru Tidak lolos + Form QC atomik', () =>
     expect(
       (await env.DB.prepare("SELECT id FROM jobs WHERE kind = 'serial_qc_pdf'").all()).results,
     ).toHaveLength(1);
+  });
+});
+
+describe('S2: serialReports.create unit existing + Form QC atomik', () => {
+  test('unit existing dengan qcForm fail: LP + status reported + hasil QC baru + job PDF + foto bukti atomik & idempoten', async () => {
+    await env.DB.prepare(
+      "UPDATE items SET proof_required = 1, proof_min = 1 WHERE id = 'i-a1'",
+    ).run();
+    await seedDraftProof('proof-init', W);
+    const [first] = await save([
+      row({ serial: 'EX-FAIL-1', proofPhotoIds: ['proof-init'], qcForm: qc(form.v1) }),
+    ]);
+    expect(first.result).toBe('created');
+    env.clock.advance(5000);
+
+    await seedDraftProof('proof-recheck-fail', W);
+    const reportCid = crypto.randomUUID();
+    const payload = {
+      clientId: reportCid,
+      buId: 'bu-a',
+      openedOn: '2026-11-14',
+      note: 'Cek ulang ditemukan rusak',
+      photoIds: [],
+      units: [
+        {
+          kind: 'existing',
+          serialId: first.id,
+          serial: 'EX-FAIL-1',
+          proofPhotoIds: ['proof-recheck-fail'],
+          qcForm: qc(form.v1, {
+            answers: { a: 'casing retak' },
+            verdict: 'fail',
+            failNote: 'Casing retak setelah uji',
+          }),
+          unitNote: '',
+          unitPhotoIds: [],
+        },
+      ],
+    };
+
+    const created = await call('serialReports.create', payload);
+    expect(created.ok).toBe(true);
+    expect(created.data.units[0]).toMatchObject({
+      serialId: first.id,
+      serial: 'EX-FAIL-1',
+      status: 'reported',
+      unitNote: 'Casing retak setelah uji',
+    });
+
+    // Hasil QC kedua + job PDF kedua menempel pada kejadian `report_failure`.
+    const results = await resultRows();
+    expect(results).toHaveLength(2);
+    const secondResult = results.find((r) => r.verdict === 'fail');
+    expect(secondResult).toBeDefined();
+    expect(secondResult?.fail_note).toBe('Casing retak setelah uji');
+    const reportEvent = await env.DB.prepare(
+      "SELECT id, data_json FROM serial_events WHERE serial_id = ? AND type = 'report_failure'",
+    )
+      .bind(first.id)
+      .first<{ id: string; data_json: string }>();
+    expect(secondResult?.event_id).toBe(reportEvent?.id);
+    expect(JSON.parse(reportEvent?.data_json ?? '{}').qcResultId).toBe(secondResult?.id);
+    expect(
+      (await env.DB.prepare("SELECT id FROM jobs WHERE kind = 'serial_qc_pdf'").all()).results,
+    ).toHaveLength(2);
+    const proofRow = await env.DB.prepare(
+      "SELECT state, event_id FROM serial_proof_photos WHERE id = 'proof-recheck-fail'",
+    ).first<{ state: string; event_id: string }>();
+    expect(proofRow).toEqual({ state: 'queued', event_id: reportEvent?.id ?? '' });
+
+    // Idempoten lewat clientId: kiriman ulang tidak menggandakan hasil atau job PDF.
+    const replay = await call('serialReports.create', payload);
+    expect(replay.ok).toBe(true);
+    expect(replay.data.id).toBe(created.data.id);
+    expect(await resultRows()).toHaveLength(2);
+    expect(
+      (await env.DB.prepare("SELECT id FROM jobs WHERE kind = 'serial_qc_pdf'").all()).results,
+    ).toHaveLength(2);
+  });
+
+  test('unit existing: verdict pass ditolak, hak akses tetap diperiksa, gagal atomik membatalkan seluruh batch, dan tanpa qcForm tetap boleh', async () => {
+    const [s1] = await save([row({ serial: 'EX-V1', qcForm: qc(form.v1) })]);
+    const [s2] = await save([row({ serial: 'EX-V2', qcForm: qc(form.v1) })]);
+    expect(s1.result).toBe('created');
+    expect(s2.result).toBe('created');
+
+    // Verdict pass ditolak.
+    const badVerdict = await call('serialReports.create', {
+      clientId: crypto.randomUUID(),
+      buId: 'bu-a',
+      openedOn: '2026-11-14',
+      note: 'Verdict salah',
+      photoIds: [],
+      units: [
+        {
+          kind: 'existing',
+          serialId: s1.id,
+          serial: 'EX-V1',
+          qcForm: qc(form.v1, { verdict: 'pass' }),
+          unitNote: 'x',
+          unitPhotoIds: [],
+        },
+      ],
+    });
+    expect(badVerdict.ok).toBe(false);
+    expect(badVerdict.error.code).toBe('VALIDATION');
+
+    // Tanpa hak tulis BU -> FORBIDDEN.
+    const forbidden = await call(
+      'serialReports.create',
+      {
+        clientId: crypto.randomUUID(),
+        buId: 'bu-a',
+        openedOn: '2026-11-14',
+        note: 'Tak berhak',
+        photoIds: [],
+        units: [
+          {
+            kind: 'existing',
+            serialId: s1.id,
+            serial: 'EX-V1',
+            qcForm: qc(form.v1, { verdict: 'fail', failNote: 'Rusak' }),
+            unitNote: 'Rusak',
+            unitPhotoIds: [],
+          },
+        ],
+      },
+      SERIAL_USERS.viewer,
+    );
+    expect(forbidden.ok).toBe(false);
+    expect(forbidden.error.code).toBe('FORBIDDEN');
+
+    // Atomik: unit ke-2 gagal validasi qcForm -> unit ke-1 tetap good dan tak ada hasil baru.
+    const atomicFail = await call('serialReports.create', {
+      clientId: crypto.randomUUID(),
+      buId: 'bu-a',
+      openedOn: '2026-11-14',
+      note: 'Atomik batal',
+      photoIds: [],
+      units: [
+        {
+          kind: 'existing',
+          serialId: s1.id,
+          serial: 'EX-V1',
+          qcForm: qc(form.v1, { verdict: 'fail', failNote: 'Cacat 1' }),
+          unitNote: 'Cacat 1',
+          unitPhotoIds: [],
+        },
+        {
+          kind: 'existing',
+          serialId: s2.id,
+          serial: 'EX-V2',
+          qcForm: qc(form.v1, { answers: {}, verdict: 'fail', failNote: 'Cacat 2' }),
+          unitNote: 'Cacat 2',
+          unitPhotoIds: [],
+        },
+      ],
+    });
+    expect(atomicFail.ok).toBe(false);
+    expect(atomicFail.error.code).toBe('VALIDATION');
+    expect(await resultRows()).toHaveLength(2);
+    const s1Status = await env.DB.prepare('SELECT status FROM serials WHERE id = ?')
+      .bind(s1.id)
+      .first<{ status: string }>();
+    expect(s1Status?.status).toBe('good');
+
+    // Lapor Rusak biasa untuk unit existing TANPA qcForm tetap diizinkan.
+    const plainReport = await call('serialReports.create', {
+      clientId: crypto.randomUUID(),
+      buId: 'bu-a',
+      openedOn: '2026-11-14',
+      note: 'Lapor tanpa form',
+      photoIds: [],
+      units: [
+        {
+          kind: 'existing',
+          serialId: s2.id,
+          serial: 'EX-V2',
+          unitNote: 'Rusak biasa',
+          unitPhotoIds: [],
+        },
+      ],
+    });
+    expect(plainReport.ok).toBe(true);
+    expect(plainReport.data.units[0].status).toBe('reported');
+    expect(await resultRows()).toHaveLength(2);
   });
 });

@@ -120,6 +120,20 @@ function remember(ctx: StepContext, error: unknown): never {
 
 const SKIPPED: StepOutcome = { progress: 100, done: { result: 'dilewati' } };
 
+/**
+ * Saat job dilewati (mis. serial terhapus selagi job di antrean/berjalan): jangan biarkan `pdf_state` tertahan
+ * `'pending'` selamanya (jika serial nanti dipulihkan, "Buat ulang PDF" mengabaikan status `pending`). Kembalikan ke
+ * `'ready'` bila berkas lama masih terpasang (`pdf_file_id <> ''`), selain itu `'failed'`; hanya menyentuh baris hidup
+ * yang masih `pdf_state = 'pending'`.
+ */
+async function settleSkippedPdfState(env: Env, resultId: string): Promise<void> {
+  await env.DB.prepare(
+    `UPDATE serial_qc_results SET pdf_state = CASE WHEN pdf_file_id <> '' THEN 'ready' ELSE 'failed' END, pdf_error = CASE WHEN pdf_file_id <> '' THEN '' ELSE 'Serial terhapus saat PDF dibuat' END WHERE id = ? AND pdf_state = 'pending' AND ${liveWhere()}`,
+  )
+    .bind(resultId)
+    .run();
+}
+
 /** Hasil hidup beserta serialnya yang hidup; selain itu job tak perlu mengerjakan apa pun. */
 async function loadLiveView(ctx: StepContext): Promise<QcResultView | null> {
   const record = await findQcResult(ctx.env.DB, resultIdOf(ctx));
@@ -148,7 +162,10 @@ function waitForPhotos(ctx: StepContext, view: QcResultView): StepOutcome | null
 
 async function waitStep(ctx: StepContext): Promise<StepOutcome> {
   const view = await loadLiveView(ctx);
-  if (!view) return SKIPPED;
+  if (!view) {
+    await settleSkippedPdfState(ctx.env, resultIdOf(ctx));
+    return SKIPPED;
+  }
   return waitForPhotos(ctx, view) ?? { progress: 20 };
 }
 
@@ -156,7 +173,11 @@ async function renderAndUploadStep(ctx: StepContext): Promise<StepOutcome> {
   const { env } = ctx;
   const state = stateOf(ctx);
   const view = await loadLiveView(ctx);
-  if (!view) return SKIPPED;
+  if (!view) {
+    await dropUnattachedDriveFile(env, state);
+    await settleSkippedPdfState(env, resultIdOf(ctx));
+    return SKIPPED;
+  }
   if (state.driveId) return { progress: 66 };
   // Foto dicoba ulang di antara dua langkah: tunggu lagi, jangan membuat PDF tanpa foto itu.
   const waiting = waitForPhotos(ctx, view);
@@ -238,6 +259,7 @@ async function finishStep(ctx: StepContext): Promise<StepOutcome> {
   if (!record || !liveSerial) {
     // Hasil atau serial terhapus selagi job berjalan: berkas yang sudah terunggah tak dipakai siapa pun.
     await dropUnattachedDriveFile(env, state);
+    await settleSkippedPdfState(env, resultId);
     return SKIPPED;
   }
   if (!state.driveId || !state.size) throw appError('INTERNAL', 'Hasil unggah PDF tidak lengkap');

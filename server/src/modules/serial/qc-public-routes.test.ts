@@ -252,6 +252,53 @@ describe('GET /api/public/qc-results/:token', () => {
     expect(response.headers.get('content-type')).toContain('application/json');
   });
 
+  test('S7: label BU hasil lama pada halaman publik tetap BU pada waktu kejadian setelah serial pindah BU', async () => {
+    await env.DB.prepare("UPDATE business_units SET name = 'Alfa' WHERE id = 'bu-a'").run();
+    await env.DB.prepare("UPDATE business_units SET name = 'Beta' WHERE id = 'bu-b'").run();
+    const first = await saveResult('QC-HIST-BU');
+    env.clock.advance(5000);
+    const moved = (await restCall(env, SERIAL_USERS.both, 'serials.saveBatch', {
+      rows: [
+        {
+          clientId: cid(),
+          serial: 'QC-HIST-BU',
+          itemId: 'i-a1',
+          buId: 'bu-b',
+          testDate: '2026-11-12',
+          locationId: 'loc-sby',
+          sample: false,
+          note: '',
+          stickers: [],
+          qcForm: {
+            versionId: first.version_id,
+            answers: { a: 'pindah' },
+            verdict: 'pass',
+            failNote: '',
+          },
+        },
+      ],
+    })) as Json;
+    expect(moved.data.results[0].result).toBe('rechecked');
+    const res = await page(first.public_token);
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as Json;
+    expect(body.buLabel).toBe('A - Alfa');
+  });
+
+  test('S8: jawaban DB dengan kunci prototype (__proto__/toString) & nilai bukan string tidak menimbulkan error atau bocor', async () => {
+    const result = await saveResult('QC-PROTO');
+    await env.DB.prepare('UPDATE serial_qc_results SET answers_json = ? WHERE id = ?')
+      .bind(
+        '{"__proto__":{"polluted":true},"constructor":"c","toString":"x","num":123,"a":"tetap-baik"}',
+        result.id,
+      )
+      .run();
+    const res = await page(result.public_token);
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as Json;
+    expect(body.answers).toEqual({ a: 'tetap-baik' });
+  });
+
   test('unit pair: kedua SN tampil', async () => {
     await env.DB.prepare("UPDATE items SET serial_count = 2 WHERE id = 'i-a1'").run();
     const result = await saveResult('QC4', { serial2: 'QC4B' });

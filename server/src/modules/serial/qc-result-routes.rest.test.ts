@@ -170,6 +170,7 @@ describe('serialQcResults.get', () => {
       itemLabel: 'Merk Alfa',
       testDate: '2026-11-01',
       pdfState: 'pending',
+      pdfAvailable: false,
       revoked: false,
       photos: [],
       publicUrl: `https://qc.test/hasil-qc/${result.public_token}`,
@@ -299,7 +300,12 @@ describe('serialQcResults.regenerate', () => {
     const out = await call(MGR_A, 'serialQcResults.regenerate', { id: result.id });
     expect(out.ok).toBe(true);
     expect(out.data.pdfState).toBe('pending');
+    expect(out.data.pdfAvailable).toBe(true);
     expect(out.data.publicUrl).toBe(`https://qc.test/hasil-qc/${result.public_token}`);
+    // `serials.get` (SerialQcResultSummaryDto) juga melaporkan pdfAvailable = true walau sedang pending dibuat ulang.
+    const serialGet = await call(VIEWER, 'serials.get', { id: result.serial_id });
+    expect(serialGet.data.serial.qcResult.pdfState).toBe('pending');
+    expect(serialGet.data.serial.qcResult.pdfAvailable).toBe(true);
     expect((await pdfJobs()).length).toBe(jobsBefore + 1);
     const mid = await resultOf(result.id);
     expect(mid.public_token).toBe(result.public_token);

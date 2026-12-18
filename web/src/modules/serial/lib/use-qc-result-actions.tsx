@@ -19,11 +19,17 @@ import { saveFileDownload } from '@/modules/qrcode/lib/download';
 import { useRegenerateQcPdf, useRevokeQcLink } from '../queries';
 
 /** Bagian hasil QC yang dibutuhkan aksi (ringkasan terbaru di `SerialDto` maupun hasil lama dari `serialQcResults.get`). */
-export type QcActionTarget = Pick<SerialQcResultSummaryDto, 'id' | 'pdfState' | 'publicUrl'>;
+export type QcActionTarget = Pick<
+  SerialQcResultSummaryDto,
+  'id' | 'pdfState' | 'pdfAvailable' | 'publicUrl'
+>;
 
-/** Alasan Cetak dan Unduh PDF nonaktif (terlihat di tombol); `undefined` = PDF siap dipakai. */
-export function pdfBlockReason(state: QcActionTarget['pdfState']): string | undefined {
-  if (state === 'ready') return undefined;
+/** Alasan Cetak dan Unduh PDF nonaktif (terlihat di tombol); `undefined` = berkas PDF tersedia untuk dipakai. */
+export function pdfBlockReason(
+  state: QcActionTarget['pdfState'],
+  available: boolean,
+): string | undefined {
+  if (available) return undefined;
   return state === 'pending'
     ? 'PDF masih dibuat, tunggu sebentar'
     : 'PDF gagal dibuat, buat ulang dulu';
@@ -169,7 +175,8 @@ export interface QcResultActions {
 
 /**
  * Aksi hasil Form QC (satu sumber untuk header detail Serial dan dialog hasil lama): Cetak, Unduh PDF, Buat ulang PDF,
- * dan Cabut tautan publik. Cetak/Unduh nonaktif dengan alasan terlihat bila PDF belum `ready`; Buat ulang hanya bagi
+ * dan Cabut tautan publik. Cetak/Unduh aktif selama `pdfAvailable` true (termasuk saat PDF lama masih ada ketika
+ * sedang dibuat ulang); nonaktif dengan alasan terlihat bila berkas PDF belum ada; Buat ulang hanya bagi
  * `serial: manage` pada BU saat ini serial; Cabut hanya bagi `serial: manage` semua BU riwayat dan selama tautan masih ada.
  */
 export function useQcResultActions({
@@ -183,7 +190,7 @@ export function useQcResultActions({
   const [confirmRevoke, setConfirmRevoke] = useState(false);
   const access = serial ? qcResultAccess(me, serial) : { canRegenerate: false, canRevoke: false };
   const none = result === undefined || serial === undefined;
-  const reason = result ? pdfBlockReason(result.pdfState) : undefined;
+  const reason = result ? pdfBlockReason(result.pdfState, result.pdfAvailable) : undefined;
 
   async function work(kind: 'print' | 'download', job: () => Promise<void>): Promise<void> {
     if (working !== null) return;

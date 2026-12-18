@@ -6,7 +6,7 @@ import type {
   SerialItemQcFormDto,
   SerialQcResultSummaryDto,
 } from '@shared/contract';
-import type { QcAnswers } from '@shared/qc-form';
+import { parseQcAnswersJson } from '@shared/qc-form';
 
 interface ResultRow {
   id: string;
@@ -16,29 +16,13 @@ interface ResultRow {
   fail_note: string;
   public_token: string;
   pdf_state: string;
+  pdf_file_id: string;
   revoked_at: string;
   created_at: string;
   created_by: string;
   form_name: string | null;
   version: number | string | null;
   fields_json: string | null;
-}
-
-function parseAnswers(text: string): QcAnswers {
-  try {
-    const parsed: unknown = JSON.parse(text);
-    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return {};
-    const answers: QcAnswers = {};
-    for (const [key, value] of Object.entries(parsed)) {
-      if (typeof value === 'string') answers[key] = value;
-      else if (Array.isArray(value) && value.every((v) => typeof v === 'string')) {
-        answers[key] = value as string[];
-      }
-    }
-    return answers;
-  } catch {
-    return {};
-  }
 }
 
 /**
@@ -50,7 +34,7 @@ export async function loadLatestQcResult(
   serialId: string,
 ): Promise<SerialQcResultSummaryDto | null> {
   const row = await env.DB.prepare(
-    "SELECT r.id, r.version_id, r.answers_json, r.verdict, r.fail_note, r.public_token, r.pdf_state, r.revoked_at, r.created_at, r.created_by, f.name AS form_name, v.version, v.fields_json FROM serial_qc_results r LEFT JOIN qc_forms f ON f.id = r.form_id LEFT JOIN qc_form_versions v ON v.id = r.version_id WHERE r.serial_id = ? AND r.deleted_at = '' ORDER BY r.created_at DESC, r.id DESC LIMIT 1",
+    "SELECT r.id, r.version_id, r.answers_json, r.verdict, r.fail_note, r.public_token, r.pdf_state, r.pdf_file_id, r.revoked_at, r.created_at, r.created_by, f.name AS form_name, v.version, v.fields_json FROM serial_qc_results r LEFT JOIN qc_forms f ON f.id = r.form_id LEFT JOIN qc_form_versions v ON v.id = r.version_id WHERE r.serial_id = ? AND r.deleted_at = '' ORDER BY r.created_at DESC, r.id DESC LIMIT 1",
   )
     .bind(serialId)
     .first<ResultRow>();
@@ -64,9 +48,10 @@ export async function loadLatestQcResult(
     version: Number(row.version ?? 0),
     verdict: row.verdict.trim() === 'fail' ? 'fail' : 'pass',
     failNote: row.fail_note,
-    answers: parseAnswers(row.answers_json),
+    answers: parseQcAnswersJson(row.answers_json),
     fields: parseQcFieldsJson(row.fields_json ?? ''),
     pdfState: pdfState === 'ready' || pdfState === 'failed' ? pdfState : 'pending',
+    pdfAvailable: row.pdf_file_id.trim() !== '',
     ...(row.revoked_at.trim() === '' && origin !== ''
       ? { publicUrl: `${origin}/hasil-qc/${row.public_token.trim()}` }
       : {}),
@@ -104,7 +89,7 @@ export async function loadLatestQcResultSeeds(
     seeds.set(row.serial_id.trim(), {
       versionId: row.version_id.trim(),
       version: Number(row.version ?? 0),
-      answers: parseAnswers(row.answers_json),
+      answers: parseQcAnswersJson(row.answers_json),
       fields: parseQcFieldsJson(row.fields_json ?? ''),
       verdict: row.verdict.trim() === 'fail' ? 'fail' : 'pass',
     });

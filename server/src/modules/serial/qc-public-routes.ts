@@ -4,7 +4,7 @@ import { problemResponse, toProblem } from '@server/http/problem';
 import { limiterAddress } from '@server/http/proxy';
 import { type AppBindings, newRequestId } from '@server/http/security';
 import { isImageMime } from '@shared/files';
-import type { QcAnswers, QcFormField } from '@shared/qc-form';
+import { FORBIDDEN_QC_FIELD_KEYS, type QcAnswers, type QcFormField } from '@shared/qc-form';
 import { isQcResultToken, type SerialQcPublicDto } from '@shared/serial-qc-public';
 import { stripControlChars } from '@shared/text';
 import { Hono } from 'hono/tiny';
@@ -116,9 +116,14 @@ function cleanFields(fields: readonly QcFormField[]): QcFormField[] {
 }
 
 function cleanAnswers(answers: QcAnswers): QcAnswers {
-  const out: QcAnswers = {};
-  for (const [key, value] of Object.entries(answers)) {
-    out[key] = Array.isArray(value) ? value.map(cleanQcText) : cleanQcText(value);
+  const out: QcAnswers = Object.create(null) as QcAnswers;
+  for (const key of Object.keys(answers)) {
+    if (!Object.hasOwn(answers, key) || FORBIDDEN_QC_FIELD_KEYS.has(key)) continue;
+    const value: unknown = answers[key];
+    if (typeof value === 'string') out[key] = cleanQcText(value);
+    else if (Array.isArray(value)) {
+      out[key] = value.filter((item): item is string => typeof item === 'string').map(cleanQcText);
+    }
   }
   return out;
 }

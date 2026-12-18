@@ -246,4 +246,74 @@ describe('Form QC pada Tipe', () => {
     expect(released.response.status).toBe(200);
     expect(released.json.qcFormId).toBeUndefined();
   });
+
+  test('S6: items.save yang memasang/mengganti/melepas qcFormId memajukan updated_at form lama & baru sehingga qcForms.save usang ditolak 412', async () => {
+    const field = {
+      key: 'cek',
+      type: 'text',
+      label: 'Cek',
+      help: '',
+      required: false,
+      unit: '',
+      options: [],
+    };
+    const makeForm = async (name: string) => {
+      const res = await rest.post('/qc-forms', {
+        body: { name, description: '', fields: [field], itemIds: [] },
+      });
+      expect(res.status).toBe(201);
+      return await jsonOf(res);
+    };
+    const formA = await makeForm('Form CAS A');
+    const formB = await makeForm('Form CAS B');
+
+    // 1. Pasang lewat buat item baru (walau pada milidetik yang sama): updated_at Form A naik -> simpan Form A pakai updatedAt lama => 412.
+    const item1 = await create({ model: 'CAS-1', qcFormId: formA.id });
+    expect(item1.response.status).toBe(201);
+    const staleA = await rest.put(`/qc-forms/${formA.id as string}`, {
+      headers: { 'if-match': `"${formA.updatedAt as string}"` },
+      body: { name: 'Form CAS A', description: 'basi', fields: [field], itemIds: [] },
+    });
+    expect(staleA.status).toBe(412);
+    expect((await jsonOf(staleA)).code).toBe('CONFLICT');
+
+    // Muat ulang Form A: item1 ikut tertaut dan updatedAt sudah maju.
+    const freshA1 = await jsonOf(await rest.get(`/qc-forms/${formA.id as string}`));
+    expect((freshA1.updatedAt as string) > (formA.updatedAt as string)).toBe(true);
+    expect((freshA1.items as { id: string }[]).map((x) => x.id)).toEqual([item1.json.id as string]);
+
+    // 2. Ganti dari Form A ke Form B lewat items.save -> kedua form (lama A dan baru B) maju updated_at-nya.
+    const swapped = await update(item1.json, { model: 'CAS-1', qcFormId: formB.id });
+    expect(swapped.response.status).toBe(200);
+    const staleA2 = await rest.put(`/qc-forms/${formA.id as string}`, {
+      headers: { 'if-match': `"${freshA1.updatedAt as string}"` },
+      body: { name: 'Form CAS A', description: 'basi 2', fields: [field], itemIds: [] },
+    });
+    expect(staleA2.status).toBe(412);
+    const staleB1 = await rest.put(`/qc-forms/${formB.id as string}`, {
+      headers: { 'if-match': `"${formB.updatedAt as string}"` },
+      body: { name: 'Form CAS B', description: 'basi B', fields: [field], itemIds: [] },
+    });
+    expect(staleB1.status).toBe(412);
+
+    // 3. Simpan tanpa mengubah qcFormId: updated_at Form B TIDAK berubah.
+    const freshB1 = await jsonOf(await rest.get(`/qc-forms/${formB.id as string}`));
+    const unchanged = await update(swapped.json, {
+      model: 'CAS-1',
+      qcFormId: formB.id,
+      detail: 'hanya ubah detail',
+    });
+    expect(unchanged.response.status).toBe(200);
+    const freshB2 = await jsonOf(await rest.get(`/qc-forms/${formB.id as string}`));
+    expect(freshB2.updatedAt).toBe(freshB1.updatedAt);
+
+    // 4. Lepas Form B -> updated_at Form B maju sehingga simpan Form B pakai freshB2.updatedAt => 412.
+    const released = await update(unchanged.json, { model: 'CAS-1', qcFormId: null });
+    expect(released.response.status).toBe(200);
+    const staleB2 = await rest.put(`/qc-forms/${formB.id as string}`, {
+      headers: { 'if-match': `"${freshB2.updatedAt as string}"` },
+      body: { name: 'Form CAS B', description: 'basi lepas', fields: [field], itemIds: [] },
+    });
+    expect(staleB2.status).toBe(412);
+  });
 });

@@ -2,10 +2,13 @@ import { beforeEach, describe, expect, setDefaultTimeout, test } from 'bun:test'
 import type { MailMessage } from '@server/core/mail';
 import { putSetting } from '@server/core/settings';
 import { runPendingJobs } from '@server/jobs/runner';
+import { loadUserContext } from '@server/modules/access/context';
+import { saveQcForm } from '@server/modules/qcform/service';
 import { restCall } from '@server-test/rest-call';
 import { jsonOf, restClient } from '@server-test/rest-client';
 import { SERIAL_USERS, seedSerial, seedSerialWorld } from '@server-test/serial-fixtures';
 import { createTestEnv, type TestEnv } from '@server-test/test-env';
+import type { QcFormField } from '@shared/qc-form';
 import { SETTING_SERIAL_ALERT } from './alert';
 import { SETTING_SERIAL_SERVICE_LOCATIONS } from './service-locations';
 
@@ -217,5 +220,241 @@ describe('serialReports.actBatch & serviceBatch', () => {
     );
     expect(recheckTimeline?.message).toBe('Semua lolos kembali');
     expect(recheckTimeline?.units.every((u: Json) => (u.message ?? '') === '')).toBe(true);
+  });
+
+  test('S3: actBatch recheck_pass/recheck_fail dengan Form QC per baris (wajib, verdict cocok, campuran berform+tanpa form, atomik, idempoten)', async () => {
+    const admin = await loadUserContext(env, 'admin@gmail.com');
+    if (!admin) throw new Error('admin tidak termuat');
+    const field: QcFormField = {
+      key: 'visual',
+      type: 'text',
+      label: 'Kondisi fisik',
+      help: '',
+      required: true,
+      unit: '',
+      options: [],
+    };
+    // Tautkan form aktif HANYA ke i-a1 (u1, u2), sedangkan i-a2 (u4) tanpa form.
+    const form = await saveQcForm(
+      env,
+      { name: 'Form Batch', description: '', fields: [field], itemIds: ['i-a1'] },
+      admin,
+    );
+    await seedSerial(env, { id: 'u4', serial: 'UNIT-4', itemId: 'i-a2', locationId: 'loc-sby' });
+
+    const created = await call(W, 'serialReports.create', {
+      clientId: crypto.randomUUID(),
+      buId: 'bu-a',
+      openedOn: TODAY,
+      note: 'Batch berform + tanpa form',
+      photoIds: [],
+      units: [
+        { kind: 'existing', serialId: 'u1', serial: 'UNIT-1', unitNote: '', unitPhotoIds: [] },
+        { kind: 'existing', serialId: 'u2', serial: 'UNIT-2', unitNote: '', unitPhotoIds: [] },
+        { kind: 'existing', serialId: 'u4', serial: 'UNIT-4', unitNote: '', unitPhotoIds: [] },
+      ],
+    });
+    expect(created.ok).toBe(true);
+    const lpId = created.data.id as string;
+
+    const qcResults = async () =>
+      (await env.DB.prepare('SELECT * FROM serial_qc_results ORDER BY id').all()).results as Json[];
+    const pdfJobs = async () =>
+      (await env.DB.prepare("SELECT * FROM jobs WHERE kind = 'serial_qc_pdf'").all()).results;
+
+    // 1. Unit berform tanpa qcForm -> ditolak VALIDATION dengan pesan menyebut nomor serial (atomik: tidak ada yang berubah).
+    const missing = await call(W, 'serialReports.actBatch', {
+      id: lpId,
+      clientId: crypto.randomUUID(),
+      action: 'recheck_pass',
+      occurredOn: TODAY,
+      message: '',
+      rows: [
+        {
+          serialId: 'u1',
+          qcForm: {
+            versionId: form.versionId,
+            answers: { visual: 'ok' },
+            verdict: 'pass',
+            failNote: '',
+          },
+        },
+        { serialId: 'u2' },
+      ],
+    });
+    expect(missing.ok).toBe(false);
+    expect(missing.error.code).toBe('VALIDATION');
+    expect(missing.error.fields.rows).toContain('UNIT-2');
+    expect(await qcResults()).toHaveLength(0);
+    expect(await pdfJobs()).toHaveLength(0);
+
+    // 2. Verdict tidak cocok dengan aksi -> ditolak VALIDATION menyebut serial.
+    const mismatchPass = await call(W, 'serialReports.actBatch', {
+      id: lpId,
+      clientId: crypto.randomUUID(),
+      action: 'recheck_pass',
+      occurredOn: TODAY,
+      message: '',
+      rows: [
+        {
+          serialId: 'u1',
+          qcForm: {
+            versionId: form.versionId,
+            answers: { visual: 'retak' },
+            verdict: 'fail',
+            failNote: 'retak',
+          },
+        },
+      ],
+    });
+    expect(mismatchPass.ok).toBe(false);
+    expect(mismatchPass.error.code).toBe('VALIDATION');
+    expect(mismatchPass.error.fields.rows).toContain('UNIT-1');
+
+    const mismatchFail = await call(W, 'serialReports.actBatch', {
+      id: lpId,
+      clientId: crypto.randomUUID(),
+      action: 'recheck_fail',
+      occurredOn: TODAY,
+      message: 'Masih gagal',
+      rows: [
+        {
+          serialId: 'u1',
+          qcForm: {
+            versionId: form.versionId,
+            answers: { visual: 'ok' },
+            verdict: 'pass',
+            failNote: '',
+          },
+        },
+      ],
+    });
+    expect(mismatchFail.ok).toBe(false);
+    expect(mismatchFail.error.code).toBe('VALIDATION');
+    expect(mismatchFail.error.fields.rows).toContain('UNIT-1');
+
+    // 3. Unit tanpa form (u4) mengirim qcForm -> ditolak VALIDATION (konsisten dengan serials.act).
+    const extraForm = await call(W, 'serialReports.actBatch', {
+      id: lpId,
+      clientId: crypto.randomUUID(),
+      action: 'recheck_pass',
+      occurredOn: TODAY,
+      message: '',
+      rows: [
+        {
+          serialId: 'u4',
+          qcForm: {
+            versionId: form.versionId,
+            answers: { visual: 'ok' },
+            verdict: 'pass',
+            failNote: '',
+          },
+        },
+      ],
+    });
+    expect(extraForm.ok).toBe(false);
+    expect(extraForm.error.code).toBe('VALIDATION');
+    expect(extraForm.error.fields.rows).toContain('UNIT-4');
+    expect(await qcResults()).toHaveLength(0);
+
+    // 4. Aksi non-recheck (send) menolak qcForm.
+    const sendWithForm = await call(W, 'serialReports.actBatch', {
+      id: lpId,
+      clientId: crypto.randomUUID(),
+      action: 'send',
+      occurredOn: TODAY,
+      message: '',
+      rows: [
+        {
+          serialId: 'u1',
+          qcForm: {
+            versionId: form.versionId,
+            answers: { visual: 'ok' },
+            verdict: 'pass',
+            failNote: '',
+          },
+        },
+      ],
+    });
+    expect(sendWithForm.ok).toBe(false);
+    expect(sendWithForm.error.code).toBe('VALIDATION');
+
+    // 5. recheck_fail campuran: u1 (berform + qcForm fail) + u4 (tanpa form, tanpa qcForm) -> sukses, 1 hasil + 1 PDF job.
+    const failCid = crypto.randomUUID();
+    const failPayload = {
+      id: lpId,
+      clientId: failCid,
+      action: 'recheck_fail',
+      occurredOn: TODAY,
+      message: 'Masih ada cacat',
+      rows: [
+        {
+          serialId: 'u1',
+          qcForm: {
+            versionId: form.versionId,
+            answers: { visual: 'baret' },
+            verdict: 'fail',
+            failNote: 'Baret di port',
+          },
+        },
+        { serialId: 'u4' },
+      ],
+    };
+    const failed = await call(W, 'serialReports.actBatch', failPayload);
+    expect(failed.ok).toBe(true);
+    expect(await qcResults()).toHaveLength(1);
+    expect(await pdfJobs()).toHaveLength(1);
+    expect((await qcResults())[0]).toMatchObject({
+      serial_id: 'u1',
+      verdict: 'fail',
+      fail_note: 'Baret di port',
+    });
+
+    // Idempoten lewat clientId: kiriman ulang tidak menggandakan hasil atau job PDF.
+    const failReplay = await call(W, 'serialReports.actBatch', failPayload);
+    expect(failReplay.ok).toBe(true);
+    expect(await qcResults()).toHaveLength(1);
+    expect(await pdfJobs()).toHaveLength(1);
+
+    // 6. recheck_pass campuran semua 3 unit (u1+u2 berform, u4 tanpa form) -> tutup LP, tambah 2 hasil QC + 2 PDF job.
+    const passCid = crypto.randomUUID();
+    const passed = await call(W, 'serialReports.actBatch', {
+      id: lpId,
+      clientId: passCid,
+      action: 'recheck_pass',
+      occurredOn: TODAY,
+      message: 'Semua sudah oke',
+      rows: [
+        {
+          serialId: 'u1',
+          qcForm: {
+            versionId: form.versionId,
+            answers: { visual: 'mulus 1' },
+            verdict: 'pass',
+            failNote: '',
+          },
+        },
+        {
+          serialId: 'u2',
+          qcForm: {
+            versionId: form.versionId,
+            answers: { visual: 'mulus 2' },
+            verdict: 'pass',
+            failNote: '',
+          },
+        },
+        { serialId: 'u4' },
+      ],
+    });
+    expect(passed.ok).toBe(true);
+    expect(passed.data.isOpen).toBe(false);
+    expect(await qcResults()).toHaveLength(3);
+    expect(await pdfJobs()).toHaveLength(3);
+    const u2Event = await env.DB.prepare(
+      "SELECT id, data_json FROM serial_events WHERE serial_id = 'u2' AND type = 'recheck_pass'",
+    ).first<{ id: string; data_json: string }>();
+    const u2Res = (await qcResults()).find((r) => r.serial_id === 'u2');
+    expect(u2Res?.event_id).toBe(u2Event?.id);
+    expect(JSON.parse(u2Event?.data_json ?? '{}').qcResultId).toBe(u2Res?.id);
   });
 });

@@ -243,14 +243,26 @@ describe('renderQcPdf', () => {
     expect(withPhotoText).toContain('Foto 1');
   });
 
-  test('answerText memakai Object.hasOwn (tidak mengambil properti prototype seperti toString)', async () => {
+  test('answerText memakai Object.hasOwn, kebal prototype, dan tidak melempar TypeError untuk nilai non-string', async () => {
+    const corrupted = JSON.parse(
+      '{"__proto__":{"polluted":true},"toString":"x","num":123,"obj":{"k":1},"arr":[1,"ok"],"baik":"bagus"}',
+    );
     const bytes = await renderQcPdf(
       base({
-        fields: [field('toString', 'text', 'Kolom Prototipe')],
-        answers: {},
+        fields: [
+          field('toString', 'text', 'Kolom Prototipe'),
+          field('__proto__', 'text', 'Kolom Proto'),
+          field('num', 'text', 'Kolom Angka Rusak'),
+          field('obj', 'text', 'Kolom Objek Rusak'),
+          field('arr', 'multi', 'Kolom Larik Campur'),
+          field('baik', 'text', 'Kolom Baik'),
+        ],
+        answers: corrupted,
       }),
     );
     const text = await extractPdfText(bytes);
     expect(text).not.toContain('function toString');
+    expect(text).toContain('bagus');
+    expect(text).toContain('ok');
   });
 });

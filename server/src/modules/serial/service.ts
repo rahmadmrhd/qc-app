@@ -894,12 +894,13 @@ export function toEvent(
   };
 }
 
-/** Jenis kejadian yang boleh membawa foto bukti (Tambah dan Cek ulang). */
+/** Jenis kejadian yang boleh membawa foto bukti (Tambah, Cek ulang, dan Lapor Rusak berform QC). */
 const PROOF_EVENT_TYPES: readonly string[] = [
   'recorded',
   'recheck',
   'recheck_pass',
   'recheck_fail',
+  'report_failure',
 ];
 
 /** `toEvent` untuk banyak baris dengan foto bukti kejadian (SATU kueri bagi seluruh halaman). */
@@ -1020,6 +1021,7 @@ export async function listSerials(
   if (restorable !== null) filter.deleted = restorable;
   if (input.whRecorded !== undefined) filter.whRecorded = input.whRecorded;
   if (input.needsProof === true) filter.needsProof = true;
+  if (input.needsQcForm === true) filter.needsQcForm = true;
   const query = normalizeSerial(input.query ?? '');
   if (query !== '') {
     const stripped = query.replace(/[:.-]/g, '');
@@ -1071,6 +1073,7 @@ export async function listSerials(
       whCreated: Number(row.wh_created) === 1,
       whRecorded: Number(row.wh_recorded) === 1,
       needsProof: Number(row.needs_proof) === 1,
+      needsQcForm: Number(row.needs_qc_form) === 1,
       canManage:
         mayManage && canManageSerial(user, involved.get(row.id.trim()) ?? [row.bu_id.trim()]),
     })),

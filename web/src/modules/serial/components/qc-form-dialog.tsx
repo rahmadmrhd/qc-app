@@ -81,6 +81,10 @@ interface CommonProps {
   recheckSeed?: SerialExistingDto['qcResult'] | undefined;
   /** Peringatan ringan bahwa versi form berubah (mis. impor `.qcsn` versi berbeda) dan perlu dikonfirmasi ulang. */
   formChangedNotice?: string | undefined;
+  /** Kunci verdict ke satu hasil (dipakai cek ulang massal Laporan: lolos => 'pass', tidak lolos => 'fail'). */
+  lockedVerdict?: QcVerdict | undefined;
+  /** Awalan judul dialog (bawaan: "Catat Serial Number"). */
+  titlePrefix?: string | undefined;
   /** Minimum foto bukti; 0 = foto opsional (Tipe yang tidak wajib foto). */
   proofMin: number;
   onDone: (result: QcFormDialogResult) => void;
@@ -204,6 +208,8 @@ export function QcFormDialog(props: QcFormDialogProps) {
     initial,
     recheckSeed,
     formChangedNotice,
+    lockedVerdict,
+    titlePrefix,
     proofMin,
     onDone,
     onCancel,
@@ -230,11 +236,14 @@ export function QcFormDialog(props: QcFormDialogProps) {
   const [carriedKeys, setCarriedKeys] = useState<ReadonlySet<string>>(() =>
     carriedSeed ? new Set(carriedSeed.carriedKeys) : new Set(),
   );
-  // Cek ulang: hasil Lolos/Tidak lolos dan catatan tidak lolos selalu diisi ulang (tidak dibawa dari hasil sebelumnya).
-  const [verdict, setVerdict] = useState<QcVerdict | null>(() =>
-    carriedSeed ? null : (initial?.verdict ?? 'pass'),
+  // Nilai bawaan verdict selalu "Lolos" (keputusan pemilik 2026-12-18), kecuali aksi yang verdict-nya terkunci atau ubah isian.
+  // Pada cek ulang, hasil/catatan tidak lolos dari hasil lama tidak terbawa.
+  const [verdict, setVerdict] = useState<QcVerdict>(
+    () => lockedVerdict ?? (carriedSeed ? 'pass' : (initial?.verdict ?? 'pass')),
   );
-  const [failNote, setFailNote] = useState(() => (carriedSeed ? '' : (initial?.failNote ?? '')));
+  const [failNote, setFailNote] = useState(() =>
+    lockedVerdict === 'pass' ? '' : carriedSeed ? '' : (initial?.failNote ?? ''),
+  );
   const [confirmCancel, setConfirmCancel] = useState(false);
 
   const session = useSessionPhotos(proof, ownerId);
@@ -243,8 +252,11 @@ export function QcFormDialog(props: QcFormDialogProps) {
   const max = SERIAL_PROOF_LIMITS.perEntryMax;
   const room = Math.max(0, max - session.photos.length - running);
 
-  // Stiker: pilihan eksplisit hanya terbentuk setelah daftar termuat; belum dimuat = bawaan (`null`).
-  const applicable = useApplicableStickers(item.itemId, item.buId);
+  // Stiker: pilihan eksplisit hanya terbentuk setelah daftar termuat; mode edit tak punya langkah stiker.
+  const applicable = useApplicableStickers(
+    mode === 'edit' ? '' : item.itemId,
+    mode === 'edit' ? '' : item.buId,
+  );
   const initialStickers = props.mode === 'edit' ? null : (props.initialStickers ?? null);
   const initialStickerNames = props.mode === 'edit' ? undefined : props.initialStickerNames;
   const [chosen, setChosen] = useState<Map<string, number> | null>(() =>
@@ -258,8 +270,7 @@ export function QcFormDialog(props: QcFormDialogProps) {
   const formProblem = answersProblem(definition.fields, answers);
   const photoProblem =
     mode === 'full' ? photosProblem(proofMin, session.photos.length + running) : null;
-  const resultProblem =
-    verdict === null ? 'Pilih hasil pemeriksaan' : failNoteProblem(verdict, failNote);
+  const resultProblem = failNoteProblem(verdict, failNote);
   const problem =
     step === 'form'
       ? formProblem
@@ -301,7 +312,7 @@ export function QcFormDialog(props: QcFormDialogProps) {
   }
 
   function finish() {
-    if (problem !== null || verdict === null) return;
+    if (problem !== null) return;
     session.commit();
     let stickers: StagingSticker[] | null = null;
     if ((stickersTouched || initialStickers !== null) && chosen !== null) {
@@ -448,6 +459,7 @@ export function QcFormDialog(props: QcFormDialogProps) {
               color="success"
               variant={verdict === 'pass' ? 'solid' : 'outline'}
               aria-pressed={verdict === 'pass'}
+              disabled={lockedVerdict !== undefined}
               onClick={() => setVerdict('pass')}
             >
               <Check aria-hidden /> {VERDICT_LABEL.pass}
@@ -457,13 +469,16 @@ export function QcFormDialog(props: QcFormDialogProps) {
               color="destructive"
               variant={verdict === 'fail' ? 'solid' : 'outline'}
               aria-pressed={verdict === 'fail'}
+              disabled={lockedVerdict !== undefined}
               onClick={() => setVerdict('fail')}
             >
               <X aria-hidden /> {VERDICT_LABEL.fail}
             </Button>
           </div>
           <p className="mt-2 text-xs text-muted-foreground">
-            Hasil ini tidak otomatis mengikuti jawaban form; penguji yang memutuskan.
+            {lockedVerdict
+              ? `Hasil terkunci ke ${VERDICT_LABEL[lockedVerdict]} mengikuti aksi cek ulang.`
+              : 'Hasil ini tidak otomatis mengikuti jawaban form; penguji yang memutuskan.'}
           </p>
         </div>
         {verdict === 'fail' ? (
@@ -479,11 +494,13 @@ export function QcFormDialog(props: QcFormDialogProps) {
               aria-required="true"
               onChange={(event) => setFailNote(event.target.value)}
             />
-            <Alert color="warning">
-              <AlertDescription>
-                Laporan rusak dibuat saat Anda menyimpan seluruh draft.
-              </AlertDescription>
-            </Alert>
+            {lockedVerdict === undefined ? (
+              <Alert color="warning">
+                <AlertDescription>
+                  Laporan rusak dibuat saat Anda menyimpan seluruh draft.
+                </AlertDescription>
+              </Alert>
+            ) : null}
           </div>
         ) : null}
       </div>
@@ -501,7 +518,9 @@ export function QcFormDialog(props: QcFormDialogProps) {
         }}
       >
         <DialogHeader>
-          <DialogTitle>Catat Serial Number · {serials.join(' + ')}</DialogTitle>
+          <DialogTitle>
+            {titlePrefix ?? 'Catat Serial Number'} · {serials.join(' + ')}
+          </DialogTitle>
           <DialogDescription>
             {[item.itemLabel, item.buLabel, item.locationLabel]
               .filter((part) => part !== '')

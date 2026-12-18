@@ -200,7 +200,7 @@ const existingBerform = (): SerialExistingDto => ({
   },
 });
 
-test('A1: baris Cek ulang pada Tipe berform menahan Simpan, membuka QcFormDialog versi terbaru dengan nilai awal terbawa, penanda "dari cek terakhir", Alert isian gugur, dan verdict wajib diisi ulang', async () => {
+test('A1: baris Cek ulang pada Tipe berform menahan Simpan, membuka QcFormDialog versi terbaru dengan nilai awal terbawa, penanda "dari cek terakhir", Alert isian gugur, dan verdict bawaan Lolos', async () => {
   found = [existingBerform()];
   renderPage();
   await pickLink(screen, 'Item', 'Cisco Polos');
@@ -226,10 +226,12 @@ test('A1: baris Cek ulang pada Tipe berform menahan Simpan, membuka QcFormDialog
   expect(within(dialog).getByLabelText(/Versi firmware/)).toHaveValue('');
 
   await userEvent.click(within(dialog).getByRole('button', { name: 'Lanjut' }));
-  // Verdict tidak terbawa dari hasil lama ('fail'): tombol Simpan isian tertahan sampai dipilih.
+  // Verdict bawaan adalah Lolos (tidak membawa 'fail' dari hasil lama); langsung bisa disimpan.
   const finishBtn = within(dialog).getByRole('button', { name: 'Simpan isian' });
-  expect(finishBtn).toBeDisabled();
-  await userEvent.click(within(dialog).getByRole('button', { name: 'Lolos' }));
+  expect(within(dialog).getByRole('button', { name: 'Lolos' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
   expect(finishBtn).toBeEnabled();
   await userEvent.click(finishBtn);
   await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());

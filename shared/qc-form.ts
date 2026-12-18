@@ -74,12 +74,16 @@ function isIsoDate(v: string): boolean {
   return d <= (days[mo - 1] ?? 0);
 }
 
-/** Bantuan boleh multibaris: tolak karakter kontrol selain baris baru dan tab, serta pengatur arah teks. */
+/**
+ * Bantuan boleh multibaris: izinkan tab (`\t`), `\n`, dan `\r` (CRLF hasil tempel dari Windows), tolak karakter
+ * kontrol C0 lain, DEL (0x7f), C1 (0x80-0x9f), pemisah baris/paragraf Unicode (U+2028/U+2029), dan pengatur arah teks.
+ */
 function hasBadHelpChars(help: string): boolean {
   if (hasBidiControls(help)) return true;
   for (let i = 0; i < help.length; i++) {
     const c = help.charCodeAt(i);
-    if ((c < 32 && c !== 9 && c !== 10) || c === 127) return true;
+    if (c === 9 || c === 10 || c === 13) continue;
+    if (c < 32 || (c >= 0x7f && c <= 0x9f) || c === 0x2028 || c === 0x2029) return true;
   }
   return false;
 }
@@ -136,10 +140,38 @@ export function validateQcFields(fields: readonly QcFormField[]): string | null 
   return null;
 }
 
-function isEmpty(v: string | string[] | undefined): boolean {
-  if (v === undefined) return true;
+function isEmpty(v: unknown): boolean {
+  if (v === undefined || v === null) return true;
   if (Array.isArray(v)) return v.length === 0;
+  if (typeof v !== 'string') return true;
   return v.trim() === '';
+}
+
+/**
+ * Mengurai JSON jawaban Form QC dari DB/penyimpanan lama dengan aman terhadap polusi prototype: mengembalikan objek
+ * tanpa prototype (`Object.create(null)`), hanya membaca properti milik sendiri, mengabaikan kunci terlarang
+ * (`__proto__`, `constructor`, `prototype`, `toString`, dll.), dan mengabaikan nilai yang bukan string atau larik string
+ * tanpa melempar `TypeError`.
+ */
+export function parseQcAnswersJson(text: string): QcAnswers {
+  const answers: QcAnswers = Object.create(null) as QcAnswers;
+  try {
+    const parsed: unknown = JSON.parse(text);
+    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return answers;
+    const record = parsed as Record<string, unknown>;
+    for (const key of Object.keys(record)) {
+      if (!Object.hasOwn(record, key) || FORBIDDEN_QC_FIELD_KEYS.has(key)) continue;
+      const value = record[key];
+      if (typeof value === 'string') {
+        answers[key] = value;
+      } else if (Array.isArray(value) && value.every((v) => typeof v === 'string')) {
+        answers[key] = value as string[];
+      }
+    }
+    return answers;
+  } catch {
+    return answers;
+  }
 }
 
 export function validateQcAnswers(
@@ -199,10 +231,12 @@ export function carryAnswers(
 ): { answers: QcAnswers; dropped: string[] } {
   const prevByKey = new Map(previousFields.map((f) => [f.key, f]));
   const nextByKey = new Map(nextFields.map((f) => [f.key, f]));
-  const answers: QcAnswers = {};
+  const answers: QcAnswers = Object.create(null) as QcAnswers;
   const dropped: string[] = [];
-  for (const [key, value] of Object.entries(previous)) {
-    if (key === '__proto__' || isEmpty(value)) continue;
+  for (const key of Object.keys(previous)) {
+    if (!Object.hasOwn(previous, key) || FORBIDDEN_QC_FIELD_KEYS.has(key)) continue;
+    const value: unknown = previous[key];
+    if (isEmpty(value)) continue;
     const prev = prevByKey.get(key);
     const next = nextByKey.get(key);
     if (!prev || !next || prev.type !== next.type) {
@@ -213,12 +247,16 @@ export function carryAnswers(
       if (typeof value === 'string' && next.options.includes(value)) answers[key] = value;
       else dropped.push(key);
     } else if (next.type === 'multi') {
-      const list = Array.isArray(value) ? value : [];
+      const list = Array.isArray(value)
+        ? value.filter((x): x is string => typeof x === 'string')
+        : [];
       const kept = list.filter((x) => next.options.includes(x));
       if (kept.length > 0) answers[key] = kept;
-      if (kept.length !== list.length) dropped.push(key);
-    } else {
+      if (kept.length !== list.length || !Array.isArray(value)) dropped.push(key);
+    } else if (typeof value === 'string') {
       answers[key] = value;
+    } else {
+      dropped.push(key);
     }
   }
   return { answers, dropped };

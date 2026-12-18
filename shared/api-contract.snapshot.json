@@ -1843,6 +1843,7 @@
       "locationId": "string",
       "locationIds": "list",
       "needsProof": "boolean",
+      "needsQcForm": "boolean",
       "query": "string",
       "serials": "string",
       "status": "string",

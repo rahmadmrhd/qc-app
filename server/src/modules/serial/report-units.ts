@@ -118,7 +118,30 @@ export async function prepareReportUnits(
         );
       }
       const serialId = serialRow.id.trim();
+      const existingItemId = serialRow.item_id.trim();
+      let qcPlan: QcResultPlan | null = null;
+      if (unit.qcForm !== undefined) {
+        const proofMin = await memo.proofMinOf(existingItemId);
+        if (proofMin > (unit.proofPhotoIds?.length ?? 0)) {
+          throw validationError(
+            'units',
+            `Baris #${i + 1} (${serialRow.serial}): Item ini wajib foto bukti minimal ${proofMin}`,
+          );
+        }
+        const qc = await resolveQcResult(env, existingItemId, unit.qcForm);
+        if (!qc.ok) {
+          throw validationError('units', `Baris #${i + 1} (${serialRow.serial}): ${qc.message}`);
+        }
+        if (qc.plan !== null && qc.plan.verdict !== 'fail') {
+          throw validationError(
+            'units',
+            `Baris #${i + 1} (${serialRow.serial}): Hasil Form QC pada laporan rusak harus Tidak lolos`,
+          );
+        }
+        qcPlan = qc.plan;
+      }
       const eventId = newId();
+      const effectiveUnitNote = unit.unitNote !== '' ? unit.unitNote : (qcPlan?.failNote ?? '');
       const attach = await planAttachFiles(
         env,
         unit.unitPhotoIds,
@@ -127,6 +150,34 @@ export async function prepareReportUnits(
         undefined,
         user.email,
       );
+      const proofStatements: DbStatement[] =
+        unit.proofPhotoIds && unit.proofPhotoIds.length > 0
+          ? await planProofAttach(env, unit.proofPhotoIds, {
+              user,
+              serialId,
+              eventId,
+              snapshot: {
+                serial: serialsOf({ serial: serialRow.serial, serial2: serialRow.serial2 }).join(
+                  ' / ',
+                ),
+                ...(await loadStampItemInfo(env.DB, existingItemId, args.buId)),
+                locationName: serialRow.location_name ?? '',
+                actorName: user.name,
+                actorTeam: 'qc',
+              },
+              now: args.now,
+            })
+          : [];
+      const qcStatements: DbStatement[] =
+        qcPlan === null
+          ? []
+          : qcResultStmts(env, {
+              serialId,
+              eventId,
+              plan: qcPlan,
+              actorEmail: user.email,
+              now: args.now,
+            }).stmts;
       statements.push(
         updateSerialStmt(env.DB, {
           id: serialId,
@@ -143,7 +194,7 @@ export async function prepareReportUnits(
           buId: args.buId,
           openedOn: args.occurredOn,
           originLocationId: serialRow.location_id.trim(),
-          unitNote: unit.unitNote,
+          unitNote: effectiveUnitNote,
           unitPhotoIds: unit.unitPhotoIds,
           now: args.now,
           actorEmail: user.email,
@@ -158,7 +209,7 @@ export async function prepareReportUnits(
           actorId: user.userId ?? '',
           actorName: user.name,
           actorTeam: 'qc',
-          message: unit.unitNote,
+          message: effectiveUnitNote,
           changes: [
             { field: 'status', from: SERIAL_STATUS_LABELS.good, to: SERIAL_STATUS_LABELS.reported },
           ],
@@ -169,8 +220,17 @@ export async function prepareReportUnits(
             batchId: args.batchId,
             ...(args.sharedNote !== '' ? { batchMessage: args.sharedNote } : {}),
             ...(unit.unitPhotoIds.length > 0 ? { photoIds: unit.unitPhotoIds } : {}),
+            ...(qcPlan === null
+              ? {}
+              : {
+                  locationId: serialRow.location_id.trim(),
+                  locationName: serialRow.location_name ?? '',
+                  qcResultId: qcPlan.resultId,
+                }),
           },
         }),
+        ...qcStatements,
+        ...proofStatements,
         ...attach,
       );
       affectedSerials.push(serialRow.serial);

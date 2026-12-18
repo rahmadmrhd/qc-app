@@ -287,6 +287,7 @@ beforeEach(() => {
         ],
       });
     }
+    if (id === 'serials.lookupMany') return Promise.resolve({ found: [] });
     if (id === 'serials.itemOptions') {
       return Promise.resolve({
         items: [
@@ -1565,6 +1566,7 @@ test('detail Serial dengan qcResult: tampil bagian Hasil QC, maks. 3 aksi utama 
       },
     ],
     pdfState: 'ready' as const,
+    pdfAvailable: true,
     publicUrl: 'https://qc.test/hasil-qc/Vx3k9Qm2pZ7aLw0Rbn4HsT',
     createdAt: '2026-11-12T03:00:00.000Z',
     createdBy: 'budi@x.com',
@@ -1648,6 +1650,7 @@ test('detail Serial dengan qcResult untuk serial: edit (bukan manage): tanpa Bua
         answers: {},
         fields: [],
         pdfState: 'failed',
+        pdfAvailable: false,
         publicUrl: 'https://qc.test/hasil-qc/Vx3k9Qm2pZ7aLw0Rbn4HsT',
         createdAt: '2026-11-12T03:00:00.000Z',
         createdBy: 'budi@x.com',

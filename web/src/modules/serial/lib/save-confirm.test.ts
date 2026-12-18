@@ -102,4 +102,25 @@ describe('saveConfirmSummaryOf', () => {
       },
     ]);
   });
+
+  test('failCount menghitung baris Tidak lolos baik baru maupun cek ulang', () => {
+    const failForm = {
+      versionId: 'v1',
+      version: 1,
+      formName: 'Form A',
+      answers: {},
+      verdict: 'fail' as const,
+      failNote: 'rusak',
+    };
+    const passForm = { ...failForm, verdict: 'pass' as const, failNote: '' };
+    const summary = saveConfirmSummaryOf([
+      row({ serial: 'N1', qcForm: failForm }),
+      row({ serial: 'E1', existing: { id: 'x1' } as never, qcForm: failForm }),
+      row({ serial: 'E2', existing: { id: 'x2' } as never, qcForm: passForm }),
+      row({ serial: 'N2', qcForm: passForm }),
+    ]);
+    expect(summary.total).toBe(4);
+    expect(summary.newCount).toBe(2);
+    expect(summary.failCount).toBe(2);
+  });
 });

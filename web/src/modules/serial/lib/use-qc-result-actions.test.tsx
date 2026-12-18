@@ -31,6 +31,7 @@ function makeSerial(over: Partial<SerialDto> = {}): SerialDto {
 }
 
 function makeResult(over: Partial<SerialQcResultSummaryDto> = {}): SerialQcResultSummaryDto {
+  const pdfState = over.pdfState ?? 'ready';
   return {
     id: 'res-1',
     versionId: 'v1',
@@ -40,7 +41,8 @@ function makeResult(over: Partial<SerialQcResultSummaryDto> = {}): SerialQcResul
     failNote: '',
     answers: {},
     fields: [],
-    pdfState: 'ready',
+    pdfState,
+    pdfAvailable: over.pdfAvailable ?? pdfState === 'ready',
     publicUrl: 'https://qc.test/hasil-qc/Vx3k9Qm2pZ7aLw0Rbn4HsT',
     createdAt: '2026-12-17T07:02:00.000Z',
     createdBy: 'Rina',
@@ -273,15 +275,41 @@ test('hak akses: view dan edit hanya Cetak/Unduh; manage BU kini boleh Buat ulan
   expect(screen.queryByRole('button', { name: 'Cabut tautan publik' })).toBeNull();
 });
 
-test('pdfState bukan ready menonaktifkan Cetak dan Unduh dengan alasan terlihat', () => {
-  expect(pdfBlockReason('ready')).toBeUndefined();
-  expect(pdfBlockReason('pending')).toBe('PDF masih dibuat, tunggu sebentar');
-  expect(pdfBlockReason('failed')).toBe('PDF gagal dibuat, buat ulang dulu');
+test('pdfAvailable menentukan aktifnya Cetak dan Unduh; pending/failed tetap aktif bila PDF lama masih tersedia', () => {
+  expect(pdfBlockReason('ready', true)).toBeUndefined();
+  expect(pdfBlockReason('pending', true)).toBeUndefined();
+  expect(pdfBlockReason('failed', true)).toBeUndefined();
+  expect(pdfBlockReason('pending', false)).toBe('PDF masih dibuat, tunggu sebentar');
+  expect(pdfBlockReason('failed', false)).toBe('PDF gagal dibuat, buat ulang dulu');
 
-  renderHarness(makeMe('view'), makeSerial(), makeResult({ pdfState: 'failed' }));
+  const unavailable = renderHarness(
+    makeMe('view'),
+    makeSerial(),
+    makeResult({ pdfState: 'failed', pdfAvailable: false }),
+  );
   expect(screen.getByRole('button', { name: 'Cetak hasil QC' })).toBeDisabled();
   expect(screen.getByRole('button', { name: 'Unduh PDF' })).toBeDisabled();
   expect(screen.getAllByText('PDF gagal dibuat, buat ulang dulu')).toHaveLength(2);
+  unavailable.unmount();
+
+  // Sedang dibuat ulang tetapi PDF lama masih ada (pdfAvailable: true): Cetak & Unduh tetap aktif.
+  const regenerating = renderHarness(
+    makeMe('view'),
+    makeSerial(),
+    makeResult({ pdfState: 'pending', pdfAvailable: true }),
+  );
+  expect(screen.getByRole('button', { name: 'Cetak hasil QC' })).toBeEnabled();
+  expect(screen.getByRole('button', { name: 'Unduh PDF' })).toBeEnabled();
+  regenerating.unmount();
+
+  // Gagal dibuat ulang tetapi PDF lama masih ada (pdfAvailable: true): Cetak & Unduh tetap aktif.
+  renderHarness(
+    makeMe('view'),
+    makeSerial(),
+    makeResult({ pdfState: 'failed', pdfAvailable: true }),
+  );
+  expect(screen.getByRole('button', { name: 'Cetak hasil QC' })).toBeEnabled();
+  expect(screen.getByRole('button', { name: 'Unduh PDF' })).toBeEnabled();
 });
 
 test('mergeQcActions menjaga maksimal 3 aksi utama dan menyisakan Buat ulang/Cabut di menu', () => {
