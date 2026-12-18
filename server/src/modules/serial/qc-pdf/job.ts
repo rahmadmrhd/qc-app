@@ -61,6 +61,20 @@ export function serialQcPdfJobStmt(env: Env, resultId: string): DbStatement {
   });
 }
 
+/**
+ * Mengembalikan `pdf_state` ke `pending` (token publik tetap) lalu memasang job `serial_qc_pdf` baru dalam `batch()`
+ * yang sama. Dipakai saat foto bukti entri berform QC diunggah ulang (`replace`) atau dicoba ulang (`retry`); job PDF
+ * menunggu semua foto entri itu `done` atau `failed` sebelum menggambar PDF baru dan membuang yang lama.
+ */
+export function requeueQcPdfStmts(env: Env, resultId: string): DbStatement[] {
+  return [
+    env.DB.prepare(
+      `UPDATE serial_qc_results SET pdf_state = 'pending', pdf_error = '' WHERE id = ? AND ${liveWhere()}`,
+    ).bind(resultId),
+    serialQcPdfJobStmt(env, resultId),
+  ];
+}
+
 interface PdfJobState extends Record<string, unknown> {
   /** Epoch ms saat mulai menunggu foto (batas `QC_PDF_WAIT_MAX_MS`). */
   waitingSince?: number;

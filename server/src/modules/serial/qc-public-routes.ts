@@ -14,7 +14,7 @@ import {
   type QcResultView,
   shownPhotos,
 } from './qc-pdf/repo';
-import { readProofFileBytes } from './qc-pdf/store';
+import { loadQcResultPdfFile, readProofFileBytes } from './qc-pdf/store';
 import { cleanQcText } from './qc-result';
 
 /**
@@ -139,6 +139,7 @@ function toPublicDto(view: QcResultView): SerialQcPublicDto {
     testDate: oneLine(view.testDate),
     actorName: oneLine(view.actorName),
     photos: shownPhotos(view.photos).map(({ id, label }) => ({ id, label })),
+    pdfAvailable: record.pdfState === 'ready' && record.pdfFileId !== '',
   };
 }
 
@@ -173,6 +174,28 @@ publicQcResultApp.get('/qc-results/:token/files/:fileId', async (c) => {
         headers: {
           'Content-Type': file.mime,
           'Content-Disposition': 'inline',
+          'X-Content-Type-Options': 'nosniff',
+        },
+      }),
+    );
+  } catch (error) {
+    return secured(problemResponse(toProblem(error, newRequestId())));
+  }
+});
+
+publicQcResultApp.get('/qc-results/:token/pdf', async (c) => {
+  try {
+    const view = await resolveTarget(c, c.req.param('token'));
+    if (!view) return await rejectToken(c);
+    if (view.record.pdfState !== 'ready') return notFound();
+    const pdf = await loadQcResultPdfFile(c.env, view.record, view.serial.serial);
+    if (!pdf) return notFound();
+    return secured(
+      new Response(pdf.bytes, {
+        status: 200,
+        headers: {
+          'Content-Type': pdf.mime,
+          'Content-Disposition': `attachment; filename="${pdf.filename}"`,
           'X-Content-Type-Options': 'nosniff',
         },
       }),

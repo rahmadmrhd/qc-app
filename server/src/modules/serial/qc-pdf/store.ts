@@ -21,6 +21,15 @@ export function ensureQcFormsFolder(env: Env): Promise<string> {
   return ensureNamedFolder(env, QC_FORMS_FOLDER_SETTING, QC_FORMS_FOLDER_NAME);
 }
 
+/** Nama unduhan `qc-<SN>.pdf`: hanya huruf, angka, titik, garis bawah, dan strip; selain itu menjadi `_`. */
+export function qcPdfFilename(serial: string): string {
+  const clean = serial
+    .replace(/[^A-Za-z0-9._-]+/g, '_')
+    .replace(/^[._]+|_+$/g, '')
+    .slice(0, 80);
+  return `qc-${clean === '' ? 'hasil' : clean}.pdf`;
+}
+
 /** Isi PDF di Drive; `null` bila folder belum dibuat atau berkasnya tak ada. Pemeriksaan hak dilakukan pemanggil. */
 export async function readQcPdfBytes(env: Env, driveId: string): Promise<Uint8Array | null> {
   const folderId = await folderIdOf(env, QC_FORMS_FOLDER_SETTING);
@@ -31,6 +40,23 @@ export async function readQcPdfBytes(env: Env, driveId: string): Promise<Uint8Ar
     return read ? { mime: QC_PDF_MIME, base64: read.base64 } : null;
   });
   return content ? base64ToBytes(content.base64) : null;
+}
+
+/**
+ * Memuat isi PDF milik satu hasil Form QC dari Drive: memeriksa baris `files` aktif milik `serialqc/<resultId>` lalu
+ * membaca byte-nya lewat cache/Drive. Satu jalur bersama untuk rute berizin `serialQcResults.pdf` dan rute publik.
+ */
+export async function loadQcResultPdfFile(
+  env: Env,
+  record: { id: string; pdfFileId: string },
+  serialNumber: string,
+): Promise<{ bytes: Uint8Array; mime: typeof QC_PDF_MIME; filename: string } | null> {
+  if (record.pdfFileId === '') return null;
+  const file = await findActiveFile(env, record.pdfFileId);
+  if (file?.ownerType !== 'serialqc' || file.ownerId !== record.id) return null;
+  const bytes = await readQcPdfBytes(env, file.driveId);
+  if (!bytes) return null;
+  return { bytes, mime: QC_PDF_MIME, filename: qcPdfFilename(serialNumber.trim()) };
 }
 
 /** Foto bukti (berkas `serialproof` milik serial ini) dari Drive; `null` bila tak tercatat atau isinya tak ada. */

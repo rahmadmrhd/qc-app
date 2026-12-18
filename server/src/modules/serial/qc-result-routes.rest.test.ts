@@ -27,6 +27,7 @@ const MIXED = SERIAL_USERS.mixed;
 const NOBU = SERIAL_USERS.nobu;
 const ADMIN = 'admin@gmail.com';
 const MGR_A = 'mgr-a@gmail.com';
+const MGR_B = 'mgr-b@gmail.com';
 const MGR_AB = 'mgr-ab@gmail.com';
 const VIEW_B = 'lihat-b@gmail.com';
 
@@ -131,6 +132,11 @@ beforeEach(async () => {
     id: 'u-mgr-a',
     email: MGR_A,
     buAssignments: [{ buId: 'bu-a', roleIds: ['r-manage'] }],
+  });
+  await seedUser(env, {
+    id: 'u-mgr-b',
+    email: MGR_B,
+    buAssignments: [{ buId: 'bu-b', roleIds: ['r-manage'] }],
   });
   await seedUser(env, {
     id: 'u-mgr-ab',
@@ -272,14 +278,14 @@ describe('serialQcResults.pdf', () => {
 });
 
 describe('serialQcResults.regenerate', () => {
-  test('pemegang serial: edit di BU saat ini: job baru, pending, token TETAP, PDF baru menggantikan yang lama, audit', async () => {
+  test('pemegang serial: manage di BU saat ini: job baru, pending, token TETAP, PDF baru menggantikan yang lama, audit', async () => {
     const result = await saveResult();
     await runPendingJobs(env);
     const before = await resultOf(result.id);
     expect(before.pdf_state).toBe('ready');
     const jobsBefore = (await pdfJobs()).length;
     env.clock.advance(1000);
-    const out = await call(W, 'serialQcResults.regenerate', { id: result.id });
+    const out = await call(MGR_A, 'serialQcResults.regenerate', { id: result.id });
     expect(out.ok).toBe(true);
     expect(out.data.pdfState).toBe('pending');
     expect(out.data.publicUrl).toBe(`https://qc.test/hasil-qc/${result.public_token}`);
@@ -290,7 +296,7 @@ describe('serialQcResults.regenerate', () => {
     const audit = await auditActions('serial.qc_pdf_regenerate');
     expect(audit).toEqual([
       {
-        actor: W,
+        actor: MGR_A,
         action: 'serial.qc_pdf_regenerate',
         target: `serial:${result.serial_id}`,
         target_id: result.serial_id,
@@ -311,7 +317,8 @@ describe('serialQcResults.regenerate', () => {
     )
       .bind(result.id)
       .run();
-    await call(W, 'serialQcResults.regenerate', { id: result.id });
+    const out = await call(MGR_A, 'serialQcResults.regenerate', { id: result.id });
+    expect(out.ok).toBe(true);
     const mid = await resultOf(result.id);
     expect(mid.pdf_state).toBe('pending');
     expect(mid.pdf_error).toBe('');
@@ -319,21 +326,33 @@ describe('serialQcResults.regenerate', () => {
     expect((await resultOf(result.id)).pdf_state).toBe('ready');
   });
 
-  test('hak: serial: view saja, edit hanya di BU lain, atau di luar BU = ditolak; tak ada job/audit tertulis', async () => {
+  test('hak: serial: edit/view saja, manage hanya di BU lain, atau di luar BU = ditolak; manage pada BU saat ini lolos', async () => {
     const result = await saveResult();
     const jobsBefore = (await pdfJobs()).length;
+    expect((await call(W, 'serialQcResults.regenerate', { id: result.id })).error.code).toBe(
+      'FORBIDDEN',
+    );
     expect((await call(VIEWER, 'serialQcResults.regenerate', { id: result.id })).error.code).toBe(
       'FORBIDDEN',
     );
     expect((await call(SERVICE, 'serialQcResults.regenerate', { id: result.id })).ok).toBe(false);
     expect((await call(VIEW_B, 'serialQcResults.regenerate', { id: result.id })).ok).toBe(false);
-    // `mixed` edit di A tetapi serial kini di BU B (riwayat A): terbaca, tetapi tak boleh menulis di BU saat ini.
+    expect((await call(MGR_B, 'serialQcResults.regenerate', { id: result.id })).error.code).toBe(
+      'NOT_FOUND',
+    );
+    // Serial pindah ke BU B (riwayat A+B): MGR_A (manage A saja) ditolak FORBIDDEN, MIXED ditolak, MGR_B (manage BU kini) boleh.
     await moveToB(result.serial_id);
-    const mixed = await call(MIXED, 'serialQcResults.regenerate', { id: result.id });
-    expect(mixed.error.code).toBe('FORBIDDEN');
+    expect((await call(MIXED, 'serialQcResults.regenerate', { id: result.id })).error.code).toBe(
+      'FORBIDDEN',
+    );
+    expect((await call(MGR_A, 'serialQcResults.regenerate', { id: result.id })).error.code).toBe(
+      'FORBIDDEN',
+    );
     expect((await pdfJobs()).length).toBe(jobsBefore);
     expect(await auditActions('serial.qc_pdf_regenerate')).toHaveLength(0);
-    expect((await call(W, 'serialQcResults.regenerate', { id: 'tidak-ada' })).error.code).toBe(
+    expect((await call(MGR_B, 'serialQcResults.regenerate', { id: result.id })).ok).toBe(true);
+    expect((await pdfJobs()).length).toBe(jobsBefore + 1);
+    expect((await call(MGR_A, 'serialQcResults.regenerate', { id: 'tidak-ada' })).error.code).toBe(
       'NOT_FOUND',
     );
   });
@@ -371,7 +390,7 @@ describe('serialQcResults.revoke', () => {
       },
     ]);
     // Membuat ulang PDF tidak menghidupkan kembali tautan, dan token tak berubah.
-    await call(W, 'serialQcResults.regenerate', { id: result.id });
+    await call(MGR_A, 'serialQcResults.regenerate', { id: result.id });
     expect((await resultOf(result.id)).revoked_at).toBe(revokedAt);
     expect((await page()).status).toBe(404);
   });

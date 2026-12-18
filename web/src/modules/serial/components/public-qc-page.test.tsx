@@ -80,6 +80,7 @@ const DTO: SerialQcPublicDto = {
     { id: 'ph-1', label: 'Tampak depan' },
     { id: 'ph-2', label: 'Label SN' },
   ],
+  pdfAvailable: true,
 };
 
 let fetchMock: ReturnType<typeof vi.fn>;
@@ -241,3 +242,60 @@ test.each([
     expect(screen.queryByRole('link', { name: 'Masuk untuk detail lengkap' })).toBeNull();
   },
 );
+
+test('tombol Unduh PDF tampil hanya saat pdfAvailable dan mengunduh lewat rute publik tanpa kredensial', async () => {
+  const createUrl = vi.fn(() => 'blob:public-pdf');
+  const revokeUrl = vi.fn();
+  vi.stubGlobal(
+    'URL',
+    Object.assign(URL, { createObjectURL: createUrl, revokeObjectURL: revokeUrl }),
+  );
+  const downloads: string[] = [];
+  const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (
+    this: HTMLAnchorElement,
+  ) {
+    downloads.push(this.download);
+  });
+  fetchMock
+    .mockResolvedValueOnce(jsonResponse({ ...DTO, pdfAvailable: true }))
+    .mockResolvedValueOnce(
+      new Response(new Uint8Array([37, 80, 68, 70]), {
+        status: 200,
+        headers: {
+          'content-type': 'application/pdf',
+          'content-disposition': 'attachment; filename="qc-ZX30P-00418.pdf"',
+        },
+      }),
+    );
+
+  const first = renderPage();
+  const button = await screen.findByRole('button', { name: 'Unduh PDF' });
+  await userEvent.click(button);
+  await waitFor(() => expect(downloads).toEqual(['qc-ZX30P-00418.pdf']));
+  expect(fetchMock).toHaveBeenCalledTimes(2);
+  const [pdfUrl, pdfInit] = fetchMock.mock.calls[1] as [string, RequestInit];
+  expect(pdfUrl).toBe(`/api/public/qc-results/${TOKEN}/pdf`);
+  expect(pdfInit.cache).toBe('no-store');
+  expect(pdfInit.credentials).toBe('omit');
+  expect(pdfInit.referrerPolicy).toBe('no-referrer');
+  expect(revokeUrl).toHaveBeenCalledWith('blob:public-pdf');
+  first.unmount();
+
+  // Bila pdfAvailable false: tombol Unduh PDF tidak tampil.
+  fetchMock.mockResolvedValueOnce(jsonResponse({ ...DTO, pdfAvailable: false }));
+  const second = renderPage();
+  await screen.findByRole('heading', { name: 'ZX30P-00418' });
+  expect(screen.queryByRole('button', { name: 'Unduh PDF' })).toBeNull();
+  second.unmount();
+
+  // Bila unduhan PDF gagal (404): tampil pesan galat tanpa mengarahkan halaman.
+  fetchMock
+    .mockResolvedValueOnce(jsonResponse({ ...DTO, pdfAvailable: true }))
+    .mockResolvedValueOnce(jsonResponse({ code: 'NOT_FOUND' }, 404));
+  renderPage();
+  await userEvent.click(await screen.findByRole('button', { name: 'Unduh PDF' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent(
+    'PDF tidak tersedia atau tautan sudah tidak berlaku.',
+  );
+  click.mockRestore();
+});

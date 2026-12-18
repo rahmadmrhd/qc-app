@@ -105,14 +105,14 @@ export async function downloadQcPdf(id: string, serialNumber: string): Promise<v
   });
 }
 
-/** Siapa yang boleh apa pada hasil QC satu serial (server tetap menegakkan: `serial: edit` BU kini, `serial: manage` semua BU). */
+/** Siapa yang boleh apa pada hasil QC satu serial (server tetap menegakkan: `serial: manage` BU kini, `serial: manage` semua BU). */
 export function qcResultAccess(
   me: MeDto,
   serial: SerialDto,
 ): { canRegenerate: boolean; canRevoke: boolean } {
   const deleted = serial.deleted !== undefined;
   return {
-    canRegenerate: !deleted && buIdsWithLevelOf(me, 'serial', 'edit').includes(serial.buId),
+    canRegenerate: !deleted && buIdsWithLevelOf(me, 'serial', 'manage').includes(serial.buId),
     canRevoke:
       !deleted &&
       canManageSerial(me, [serial.buId, ...serial.buHistory.map((entry) => entry.buId)]),
@@ -170,7 +170,7 @@ export interface QcResultActions {
 /**
  * Aksi hasil Form QC (satu sumber untuk header detail Serial dan dialog hasil lama): Cetak, Unduh PDF, Buat ulang PDF,
  * dan Cabut tautan publik. Cetak/Unduh nonaktif dengan alasan terlihat bila PDF belum `ready`; Buat ulang hanya bagi
- * `serial: edit` pada BU serial; Cabut hanya bagi `serial: manage` dan hanya selama tautan masih ada.
+ * `serial: manage` pada BU saat ini serial; Cabut hanya bagi `serial: manage` semua BU riwayat dan selama tautan masih ada.
  */
 export function useQcResultActions({
   me,

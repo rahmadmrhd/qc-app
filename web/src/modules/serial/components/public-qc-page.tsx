@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { ShieldCheck } from 'lucide-react';
 import { type ReactNode, useEffect, useState } from 'react';
+import { ActionButton } from '@/components/action-button';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -11,8 +12,14 @@ import {
 } from '@/components/ui/dialog';
 import { api } from '@/lib/api';
 import { isAuthenticated } from '@/modules/auth/session';
+import { saveFileDownload } from '@/modules/qrcode/lib/download';
 import { formatDay } from '../lib/labels';
-import { fetchPublicQcResult, PublicQcError, publicQcFileUrl } from '../lib/public-api';
+import {
+  fetchPublicQcPdf,
+  fetchPublicQcResult,
+  PublicQcError,
+  publicQcFileUrl,
+} from '../lib/public-api';
 import { QcAnswerTable, QcVerdictBadge } from './qc-result-section';
 
 export interface PublicQcPageProps {
@@ -110,6 +117,8 @@ export function PublicQcPage({ token, onOpenSerial }: PublicQcPageProps) {
   const signedIn = isAuthenticated();
   // Menyimpan `resultId` yang pemeriksaan izinnya gagal/ditolak agar pergantian `token` langsung memeriksa ulang tanpa kilasan isi.
   const [stayedForId, setStayedForId] = useState<string | null>(null);
+  const [downloading, setDownloading] = useState(false);
+  const [downloadError, setDownloadError] = useState<string | null>(null);
 
   const result = useQuery({
     queryKey: ['serial', 'public-qc', token],
@@ -176,19 +185,56 @@ export function PublicQcPage({ token, onOpenSerial }: PublicQcPageProps) {
     );
   }
 
+  async function handleDownloadPdf(): Promise<void> {
+    if (downloading || !data) return;
+    setDownloading(true);
+    setDownloadError(null);
+    try {
+      const file = await fetchPublicQcPdf(token, data.serials[0] ?? '');
+      saveFileDownload(file);
+    } catch (error) {
+      setDownloadError(
+        error instanceof PublicQcError && error.isInvalidLink
+          ? 'PDF tidak tersedia atau tautan sudah tidak berlaku.'
+          : 'PDF belum bisa diunduh. Coba lagi sebentar lagi.',
+      );
+    } finally {
+      setDownloading(false);
+    }
+  }
+
   return (
     <Shell>
       <header className="space-y-2">
         <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
           <ShieldCheck className="size-3.5" aria-hidden /> Hasil inspeksi QC resmi
         </p>
-        <div className="flex flex-wrap items-center gap-2">
-          <h1 className="break-all font-mono text-xl font-semibold">{data.serials.join(' / ')}</h1>
-          <QcVerdictBadge verdict={data.verdict} />
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <h1 className="break-all font-mono text-xl font-semibold">
+              {data.serials.join(' / ')}
+            </h1>
+            <QcVerdictBadge verdict={data.verdict} />
+          </div>
+          {data.pdfAvailable ? (
+            <ActionButton
+              action="download"
+              label="Unduh PDF"
+              size="sm"
+              busy={downloading}
+              busyLabel="Mengunduh…"
+              onClick={handleDownloadPdf}
+            />
+          ) : null}
         </div>
         <p className="text-sm text-muted-foreground">
           {data.itemLabel} · diperiksa {formatDay(data.testDate)} oleh {data.actorName}
         </p>
+        {downloadError ? (
+          <p role="alert" className="text-sm text-destructive-text">
+            {downloadError}
+          </p>
+        ) : null}
       </header>
 
       <section aria-label="Hasil form QC" className="rounded-xl border bg-card p-4">

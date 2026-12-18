@@ -33,6 +33,8 @@ export interface SerialQcPublicDto {
   /** Nama versi publik (`publicActorName`), bukan surel. */
   actorName: string;
   photos: SerialQcPhotoDto[];
+  /** True bila berkas PDF sudah siap diunduh lewat rute publik `.../pdf` (bukan URL). */
+  pdfAvailable: boolean;
 }
 
 /** Bentuk token publik: 16 byte acak, base64url tanpa padding. Diperiksa SEBELUM kueri basis data. */

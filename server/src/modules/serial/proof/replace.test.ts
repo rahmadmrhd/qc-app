@@ -1,11 +1,15 @@
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from 'bun:test';
 import { runPendingJobs } from '@server/jobs/runner';
+import { loadUserContext } from '@server/modules/access/context';
+import { saveQcForm } from '@server/modules/qcform/service';
 import { seedRole, seedUser } from '@server-test/access-fixtures';
 import { restCall } from '@server-test/rest-call';
 import { jsonOf, restClient } from '@server-test/rest-client';
 import { SERIAL_USERS, seedSerial, seedSerialWorld } from '@server-test/serial-fixtures';
 import { createTestEnv, type TestEnv } from '@server-test/test-env';
+import type { QcFormField } from '@shared/qc-form';
 import { SERIAL_PROOF_LIMITS } from '@shared/serials';
+import { PDFDocument } from 'pdf-lib';
 import { encodePngRgba } from './png';
 import { claimDraftStmts, findProof, insertDraftStmt, setProofState, toProofDto } from './repo';
 import {
@@ -704,5 +708,190 @@ describe('rute REST', () => {
     });
     expect(extra.ok).toBe(false);
     expect(extra.error?.code).toBe('VALIDATION');
+  });
+});
+
+describe('pembuatan ulang PDF Form QC otomatis', () => {
+  const qcField = (key: string): QcFormField => ({
+    key,
+    type: 'text',
+    label: 'Catatan visual',
+    help: '',
+    required: true,
+    unit: '',
+    options: [],
+  });
+
+  async function saveWithQcForm(photoId: string, serial: string): Promise<Json> {
+    const admin = await loadUserContext(env, 'admin@gmail.com');
+    if (!admin) throw new Error('admin tidak termuat');
+    const form = await saveQcForm(
+      env,
+      { name: `Form ${serial}`, description: '', fields: [qcField('a')], itemIds: ['i-a1'] },
+      admin,
+    );
+    const saved = await call(W, 'serials.saveBatch', {
+      rows: [
+        {
+          clientId: `cid-qc-${serial.toLowerCase()}`,
+          serial,
+          itemId: 'i-a1',
+          buId: 'bu-a',
+          testDate: '2026-11-20',
+          locationId: 'loc-sby',
+          sample: false,
+          note: '',
+          stickers: [],
+          proofPhotoIds: [photoId],
+          qcForm: {
+            versionId: form.versionId,
+            answers: { a: 'baik' },
+            verdict: 'pass',
+            failNote: '',
+          },
+        },
+      ],
+    });
+    expect(saved.ok).toBe(true);
+    const serialId = saved.data.results[0].id as string;
+    return (await rows('SELECT * FROM serial_qc_results WHERE serial_id = ?', serialId))[0];
+  }
+
+  const pdfJobs = () => rows("SELECT id, input, status FROM jobs WHERE kind = 'serial_qc_pdf'");
+  const resultOf = async (id: string): Promise<Json> =>
+    (await rows('SELECT * FROM serial_qc_results WHERE id = ?', id))[0];
+  const drivePdfs = () =>
+    [...env.BRIDGE.state.files.values()].filter(
+      (file) => file.name.startsWith('qc-') && file.name.endsWith('.pdf') && !file.trashed,
+    );
+  async function pdfPageCount(fileId: string): Promise<number> {
+    const [file] = await rows('SELECT drive_id FROM files WHERE id = ?', fileId);
+    const stored = env.BRIDGE.state.files.get(file.drive_id);
+    if (!stored) throw new Error('berkas Drive tidak ada');
+    const bytes = new Uint8Array(Buffer.from(stored.base64, 'base64'));
+    return (await PDFDocument.load(bytes)).getPageCount();
+  }
+
+  test('foto gagal -> replace sukses: job PDF baru terpasang, PDF ready memuat foto pengganti, token TETAP', async () => {
+    const badId = await upload(W, headerOnlyPng());
+    const initial = await saveWithQcForm(badId, 'SN-QCREP1');
+    await runPendingJobs(env);
+    expect((await findProof(env.DB, badId))?.state).toBe('failed');
+    const first = await resultOf(initial.id);
+    expect(first.pdf_state).toBe('ready');
+    expect(await pdfPageCount(first.pdf_file_id)).toBe(1);
+    const jobsBefore = (await pdfJobs()).length;
+
+    env.clock.advance(60_000);
+    const goodId = await upload(W, await realPng());
+    const replaced = await call(W, 'serialProofs.replace', { photoId: badId, newPhotoId: goodId });
+    expect(replaced.ok).toBe(true);
+    const mid = await resultOf(initial.id);
+    expect(mid.pdf_state).toBe('pending');
+    expect(mid.public_token).toBe(initial.public_token);
+    expect((await pdfJobs()).length).toBe(jobsBefore + 1);
+
+    await runPendingJobs(env);
+    expect((await findProof(env.DB, goodId))?.state).toBe('done');
+    const after = await resultOf(initial.id);
+    expect(after.pdf_state).toBe('ready');
+    expect(after.pdf_file_id).not.toBe(first.pdf_file_id);
+    expect(after.public_token).toBe(initial.public_token);
+    expect(drivePdfs()).toHaveLength(1);
+    expect(await pdfPageCount(after.pdf_file_id)).toBe(2);
+  });
+
+  test('foto gagal -> replace dengan foto rusak lagi: PDF kembali ready (tidak macet pending), token TETAP', async () => {
+    const bad1 = await upload(W, headerOnlyPng());
+    const initial = await saveWithQcForm(bad1, 'SN-QCREP2');
+    await runPendingJobs(env);
+    const first = await resultOf(initial.id);
+    expect(first.pdf_state).toBe('ready');
+
+    env.clock.advance(60_000);
+    const bad2 = await upload(W, headerOnlyPng());
+    const replaced = await call(W, 'serialProofs.replace', { photoId: bad1, newPhotoId: bad2 });
+    expect(replaced.ok).toBe(true);
+    expect((await resultOf(initial.id)).pdf_state).toBe('pending');
+
+    await runPendingJobs(env);
+    expect((await findProof(env.DB, bad2))?.state).toBe('failed');
+    const after = await resultOf(initial.id);
+    expect(after.pdf_state).toBe('ready');
+    expect(after.public_token).toBe(initial.public_token);
+    expect(drivePdfs()).toHaveLength(1);
+    expect(await pdfPageCount(after.pdf_file_id)).toBe(1);
+  });
+
+  test('foto gagal -> retry sukses: job PDF baru terpasang dan PDF ready memuat foto dengan token TETAP', async () => {
+    const photoId = await upload(W, await realPng());
+    const initial = await saveWithQcForm(photoId, 'SN-QCRETRY');
+    const originalUpload = env.BRIDGE.uploadFile.bind(env.BRIDGE);
+    env.BRIDGE.uploadFile = async (folderId, name, mime, bytes) => {
+      if (name.startsWith('proof-')) throw new Error('Drive sementara putus');
+      return originalUpload(folderId, name, mime, bytes);
+    };
+    for (let i = 0; i < 6; i++) {
+      await runPendingJobs(env);
+      env.clock.advance(5 * 60_000);
+    }
+    env.BRIDGE.uploadFile = originalUpload;
+    expect((await findProof(env.DB, photoId))?.state).toBe('failed');
+    const first = await resultOf(initial.id);
+    expect(first.pdf_state).toBe('ready');
+    expect(await pdfPageCount(first.pdf_file_id)).toBe(1);
+    const jobsBefore = (await pdfJobs()).length;
+
+    env.clock.advance(60_000);
+    const retried = await call(W, 'serialProofs.retry', { id: photoId });
+    expect(retried.ok).toBe(true);
+    expect((await resultOf(initial.id)).pdf_state).toBe('pending');
+    expect((await pdfJobs()).length).toBe(jobsBefore + 1);
+
+    await runPendingJobs(env);
+    expect((await findProof(env.DB, photoId))?.state).toBe('done');
+    const after = await resultOf(initial.id);
+    expect(after.pdf_state).toBe('ready');
+    expect(after.pdf_file_id).not.toBe(first.pdf_file_id);
+    expect(after.public_token).toBe(initial.public_token);
+    expect(drivePdfs()).toHaveLength(1);
+    expect(await pdfPageCount(after.pdf_file_id)).toBe(2);
+  });
+
+  test('tanpa hasil Form QC: replace dan retry tidak memasang job serial_qc_pdf', async () => {
+    await seedFailed('noqc-1');
+    const repId = await upload(W, await realPng());
+    expect(
+      (await call(W, 'serialProofs.replace', { photoId: 'noqc-1', newPhotoId: repId })).ok,
+    ).toBe(true);
+    await seedFailed('noqc-2');
+    expect((await call(W, 'serialProofs.retry', { id: 'noqc-2' })).ok).toBe(true);
+    expect(await pdfJobs()).toHaveLength(0);
+  });
+
+  test('replace kalah balapan: batch dibatalkan sehingga pdf_state tetap dan tidak ada job PDF baru', async () => {
+    const badId = await upload(W, headerOnlyPng());
+    const initial = await saveWithQcForm(badId, 'SN-QCRACE');
+    await runPendingJobs(env);
+    const before = await resultOf(initial.id);
+    expect(before.pdf_state).toBe('ready');
+    const jobsBefore = (await pdfJobs()).length;
+    const goodId = await upload(W, await realPng());
+
+    const db = env.DB as unknown as { batch: (statements: unknown[]) => Promise<unknown> };
+    const original = db.batch.bind(env.DB);
+    let fired = false;
+    db.batch = async (statements: unknown[]) => {
+      if (!fired) {
+        fired = true;
+        await setProofState(env.DB, badId, { state: 'queued', now: T0 }).run();
+      }
+      return original(statements);
+    };
+    const out = await call(W, 'serialProofs.replace', { photoId: badId, newPhotoId: goodId });
+    expect(out.ok).toBe(false);
+    expect(out.error?.code).toBe('CONFLICT');
+    expect((await resultOf(initial.id)).pdf_state).toBe('ready');
+    expect((await pdfJobs()).length).toBe(jobsBefore);
   });
 });

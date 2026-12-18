@@ -72,6 +72,58 @@ export function publicQcFileUrl(token: string, fileId: string): string {
   return `${PUBLIC_QC_BASE}/${encodeURIComponent(token)}/files/${encodeURIComponent(fileId)}`;
 }
 
+/** URL unduhan PDF hasil Form QC lewat rute bertoken. */
+export function publicQcPdfUrl(token: string): string {
+  return `${PUBLIC_QC_BASE}/${encodeURIComponent(token)}/pdf`;
+}
+
+function pdfFilenameFromDisposition(header: string | null, fallbackSerial: string): string {
+  const match = header?.match(/filename="([^"]+)"/i);
+  const raw = match?.[1]?.trim() ?? '';
+  if (raw !== '' && !raw.includes('/') && !raw.includes('\\')) return raw;
+  const clean = fallbackSerial
+    .trim()
+    .replace(/[^A-Za-z0-9._-]+/g, '_')
+    .replace(/^[._]+|_+$/g, '')
+    .slice(0, 80);
+  return `qc-${clean === '' ? 'hasil' : clean}.pdf`;
+}
+
+/**
+ * Mengunduh berkas PDF hasil Form QC lewat rute publik bertoken tanpa kredensial, tanpa cache, dan tanpa Referer.
+ */
+export async function fetchPublicQcPdf(
+  token: string,
+  fallbackSerial = '',
+  fetchImpl: typeof fetch = fetch,
+): Promise<{ bytes: Uint8Array; mime: string; filename: string }> {
+  let response: Response;
+  try {
+    response = await fetchImpl(publicQcPdfUrl(token), {
+      cache: 'no-store',
+      credentials: 'omit',
+      referrerPolicy: 'no-referrer',
+      headers: { Accept: 'application/pdf' },
+    });
+  } catch {
+    throw new PublicQcError(0);
+  }
+  if (!response.ok) throw new PublicQcError(response.status);
+  try {
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    return {
+      bytes,
+      mime: 'application/pdf',
+      filename: pdfFilenameFromDisposition(
+        response.headers.get('content-disposition'),
+        fallbackSerial,
+      ),
+    };
+  } catch {
+    throw new PublicQcError(0);
+  }
+}
+
 /**
  * Memuat hasil Form QC lewat tautan bertoken. `fetch` biasa (bukan `api()`), tanpa kredensial: tanpa cookie, tanpa
  * header kustom, tanpa cache, dan tanpa Referer (token ada di URL halaman). Token tidak pernah memberi izin.

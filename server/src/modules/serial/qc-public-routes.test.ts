@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { app } from '@server/app';
 import { newId } from '@server/core/id';
 import { serveStatic } from '@server/http/static';
+import { runPendingJobs } from '@server/jobs/runner';
 import { loadUserContext } from '@server/modules/access/context';
 import { insertFileStmt } from '@server/modules/files/repo';
 import { ensureDriveFolder } from '@server/modules/files/service';
@@ -130,6 +131,7 @@ async function fetchPublic(path: string, ip = IP): Promise<Response> {
 const page = (token: string, ip?: string) => fetchPublic(`/qc-results/${token}`, ip);
 const photo = (token: string, fileId: string, ip?: string) =>
   fetchPublic(`/qc-results/${token}/files/${fileId}`, ip);
+const pdf = (token: string, ip?: string) => fetchPublic(`/qc-results/${token}/pdf`, ip);
 
 const problemShape = async (response: Response) => {
   const body = (await response.json()) as Json;
@@ -175,6 +177,7 @@ describe('GET /api/public/qc-results/:token', () => {
       'fields',
       'formName',
       'itemLabel',
+      'pdfAvailable',
       'photos',
       'resultId',
       'serials',
@@ -193,6 +196,7 @@ describe('GET /api/public/qc-results/:token', () => {
       actorName: 'Wati Pencatat',
       answers: { a: 'baik' },
       photos: [],
+      pdfAvailable: false,
     });
     expect(body.fields).toHaveLength(2);
     expect(body.fields[0]).toMatchObject({ label: 'Catatan visual', required: true });
@@ -200,7 +204,15 @@ describe('GET /api/public/qc-results/:token', () => {
     for (const secret of [W, result.serial_id, result.event_id, result.public_token]) {
       expect(text).not.toContain(secret);
     }
-    expect(text).not.toMatch(/stock|stok|qty|email|createdBy/i);
+    expect(text).not.toMatch(/stock|stok|qty|email|createdBy|pdfFileId|pdfUrl/i);
+
+    // Setelah PDF selesai dibuat: `pdfAvailable` true, id berkas internal tetap tak bocor.
+    await runPendingJobs(env);
+    const [fresh] = await rows('SELECT pdf_file_id FROM serial_qc_results WHERE id = ?', result.id);
+    const readyText = await (await page(result.public_token)).text();
+    const readyBody = JSON.parse(readyText) as Json;
+    expect(readyBody.pdfAvailable).toBe(true);
+    expect(readyText).not.toContain(fresh.pdf_file_id);
   });
 
   test('verdict fail memuat failNote; teks dibersihkan dari karakter kontrol dan pengatur arah; markup tetap teks', async () => {
@@ -333,6 +345,8 @@ describe('GET /api/public/qc-results/:token', () => {
       await page(result.public_token);
       await page(randomToken());
       await photo(result.public_token, 'tidak-ada');
+      await pdf(result.public_token);
+      await pdf(randomToken());
     } finally {
       for (const name of names) console[name] = originals[name];
     }
@@ -391,6 +405,85 @@ describe('GET /api/public/qc-results/:token/files/:fileId', () => {
       expect((await photo(result.public_token, fileId)).status).toBe(404);
     expect((await page(result.public_token)).status).toBe(200);
     expect(await rows("SELECT 1 FROM rate_limits WHERE `key` LIKE 'qc-result:%'")).toHaveLength(0);
+  });
+});
+
+describe('GET /api/public/qc-results/:token/pdf', () => {
+  test('PDF ready: 200 application/pdf, attachment qc-<SN>.pdf dibersihkan, header aman', async () => {
+    const result = await saveResult('SN 01/A');
+    await runPendingJobs(env);
+    const response = await pdf(result.public_token);
+    expect(response.status).toBe(200);
+    expect(response.headers.get('content-type')).toBe('application/pdf');
+    expect(response.headers.get('content-disposition')).toBe(
+      'attachment; filename="qc-SN_01_A.pdf"',
+    );
+    expect(response.headers.get('x-content-type-options')).toBe('nosniff');
+    expectSecurityHeaders(response);
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    expect(Buffer.from(bytes.slice(0, 5)).toString()).toBe('%PDF-');
+  });
+
+  test('PDF belum siap (pending/failed) = 404 seragam dan tidak menambah pembatas laju', async () => {
+    const result = await saveResult('QC-PEND');
+    const pendingRes = await pdf(result.public_token);
+    expect(pendingRes.status).toBe(404);
+    expectSecurityHeaders(pendingRes);
+    const pendingShape = await problemShape(pendingRes);
+
+    await env.DB.prepare("UPDATE serial_qc_results SET pdf_state = 'failed' WHERE id = ?")
+      .bind(result.id)
+      .run();
+    const failedRes = await pdf(result.public_token);
+    expect(failedRes.status).toBe(404);
+    expectSecurityHeaders(failedRes);
+    const failedShape = await problemShape(failedRes);
+
+    const unknownRes = await pdf(randomToken(), '198.51.100.40');
+    expect(unknownRes.status).toBe(404);
+    const unknownShape = await problemShape(unknownRes);
+
+    expect(pendingShape).toEqual(unknownShape);
+    expect(failedShape).toEqual(unknownShape);
+    expect(await rows('SELECT 1 FROM rate_limits WHERE `key` = ?', `qc-result:${IP}`)).toHaveLength(
+      0,
+    );
+  });
+
+  test('token salah/cacat/dicabut/terhapus = 404 seragam dan ikut batas laju; berkas asing/hilang = 404 tanpa batas laju', async () => {
+    const first = await saveResult('QC-P1');
+    const second = await saveResult('QC-P2');
+    await runPendingJobs(env);
+
+    // Berkas milik hasil lain ditolak 404 tanpa batas laju.
+    const [other] = await rows('SELECT pdf_file_id FROM serial_qc_results WHERE id = ?', second.id);
+    await env.DB.prepare('UPDATE serial_qc_results SET pdf_file_id = ? WHERE id = ?')
+      .bind(other.pdf_file_id, first.id)
+      .run();
+    expect((await pdf(first.public_token)).status).toBe(404);
+    expect(await rows('SELECT 1 FROM rate_limits WHERE `key` = ?', `qc-result:${IP}`)).toHaveLength(
+      0,
+    );
+
+    // Dicabut / hasil terhapus / serial terhapus -> 404 seragam.
+    await env.DB.prepare('UPDATE serial_qc_results SET revoked_at = ? WHERE id = ?')
+      .bind(NOW, second.id)
+      .run();
+    const revokedRes = await pdf(second.public_token, '198.51.100.41');
+    expect(revokedRes.status).toBe(404);
+    expectSecurityHeaders(revokedRes);
+    const badRes = await pdf('abc', '198.51.100.42');
+    expect(await problemShape(revokedRes)).toEqual(await problemShape(badRes));
+
+    // 20 kegagalan -> ke-21 dibatasi 429; tautan sah yang siap tetap 200.
+    const live = await saveResult('QC-P3');
+    await runPendingJobs(env);
+    for (let i = 0; i < 20; i++)
+      expect((await pdf(randomToken(), '198.51.100.55')).status).toBe(404);
+    const blocked = await pdf(randomToken(), '198.51.100.55');
+    expect(blocked.status).toBe(429);
+    expectSecurityHeaders(blocked);
+    expect((await pdf(live.public_token, '198.51.100.55')).status).toBe(200);
   });
 });
 

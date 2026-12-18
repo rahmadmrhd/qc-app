@@ -110,6 +110,22 @@ export async function findQcResultByToken(db: Db, token: string): Promise<QcResu
   return row ? toRecord(row) : null;
 }
 
+/** Id hasil Form QC HIDUP (milik serial HIDUP) pada kejadian `eventId`; `null` bila entri tanpa form QC. */
+export async function findQcResultIdByEvent(
+  db: Db,
+  serialId: string,
+  eventId: string,
+): Promise<string | null> {
+  if (serialId === '' || eventId === '') return null;
+  const row = await db
+    .prepare(
+      `SELECT r.id FROM serial_qc_results r JOIN serials s ON s.id = r.serial_id AND ${liveWhere('s')} WHERE r.serial_id = ? AND r.event_id = ? AND ${liveWhere('r')} LIMIT 1`,
+    )
+    .bind(serialId, eventId)
+    .first<{ id: string }>();
+  return row ? row.id.trim() : null;
+}
+
 /** Foto bukti entri hasil (urut unggah). `pending` = belum `done` dan belum `failed` (masih dikerjakan job foto). */
 export interface QcResultPhoto {
   proofId: string;

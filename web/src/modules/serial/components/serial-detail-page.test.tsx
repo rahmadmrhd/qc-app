@@ -1631,3 +1631,34 @@ test('detail Serial dengan qcResult: tampil bagian Hasil QC, maks. 3 aksi utama 
   expect(await screen.findByText('QC Router Lama')).toBeInTheDocument();
   expect(calls('serialQcResults.get')[0]?.[1]).toEqual({ id: 'res-old' });
 });
+
+test('detail Serial dengan qcResult untuk serial: edit (bukan manage): tanpa Buat ulang PDF dan tanpa Cabut tautan publik', async () => {
+  me = meWith('edit');
+  state = {
+    ...state,
+    serial: {
+      ...SERIAL,
+      qcResult: {
+        id: 'res-new',
+        versionId: 'v2',
+        formName: 'QC Router Wi-Fi',
+        version: 2,
+        verdict: 'pass',
+        failNote: '',
+        answers: {},
+        fields: [],
+        pdfState: 'failed',
+        publicUrl: 'https://qc.test/hasil-qc/Vx3k9Qm2pZ7aLw0Rbn4HsT',
+        createdAt: '2026-11-12T03:00:00.000Z',
+        createdBy: 'budi@x.com',
+      },
+    },
+  };
+  await renderPage({ tab: undefined });
+  expect(await screen.findByRole('heading', { name: 'Hasil QC' })).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Buat ulang PDF' })).toBeNull();
+  const menu = await moreActionNames();
+  expect(menu.some((label) => label.startsWith('Unduh PDF'))).toBe(true);
+  expect(menu.some((label) => label.includes('Buat ulang PDF'))).toBe(false);
+  expect(menu.some((label) => label.includes('Cabut tautan publik'))).toBe(false);
+});

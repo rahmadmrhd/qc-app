@@ -7,13 +7,12 @@ import type { RouteTable } from '@server/core/router';
 import { liveWhere } from '@server/core/soft-delete';
 import { readObject } from '@server/core/validate';
 import type { UserContext } from '@server/modules/access/context';
-import { findActiveFile } from '@server/modules/files/repo';
 import type {
   GetSerialQcResultInput,
   SerialQcResultDto,
   SerialQcResultPdfDto,
 } from '@shared/contract';
-import { canManageSerial, canWriteBu } from './access';
+import { canManageSerial } from './access';
 import { involvedBuIds } from './bu-history';
 import { previousChangedRowGuard } from './proof/repo';
 import { serialQcPdfJobStmt } from './qc-pdf/job';
@@ -24,7 +23,7 @@ import {
   type QcResultView,
   shownPhotos,
 } from './qc-pdf/repo';
-import { readQcPdfBytes } from './qc-pdf/store';
+import { loadQcResultPdfFile, qcPdfFilename } from './qc-pdf/store';
 import { loadReadableSerialRow } from './readable';
 
 /**
@@ -111,14 +110,7 @@ export async function getQcResult(
   return dtoOf(env, record);
 }
 
-/** Nama unduhan `qc-<SN>.pdf`: hanya huruf, angka, titik, garis bawah, dan strip; selain itu menjadi `_`. */
-export function pdfFilename(serial: string): string {
-  const clean = serial
-    .replace(/[^A-Za-z0-9._-]+/g, '_')
-    .replace(/^[._]+|_+$/g, '')
-    .slice(0, 80);
-  return `qc-${clean === '' ? 'hasil' : clean}.pdf`;
-}
+export { qcPdfFilename as pdfFilename };
 
 export async function downloadQcResultPdf(
   env: Env,
@@ -129,22 +121,13 @@ export async function downloadQcResultPdf(
   if (record.pdfState !== 'ready' || record.pdfFileId === '') {
     throw appError('CONFLICT', PDF_NOT_READY_MESSAGE);
   }
-  const file = await findActiveFile(env, record.pdfFileId);
-  if (file?.ownerType !== 'serialqc' || file.ownerId !== record.id) {
-    throw appError('NOT_FOUND', 'PDF tidak ditemukan');
-  }
-  const bytes = await readQcPdfBytes(env, file.driveId);
-  if (!bytes) throw appError('NOT_FOUND', 'PDF tidak ditemukan');
-  return {
-    id: record.id,
-    mime: 'application/pdf',
-    bytes,
-    filename: pdfFilename(serial.serial.trim()),
-  };
+  const pdf = await loadQcResultPdfFile(env, record, serial.serial);
+  if (!pdf) throw appError('NOT_FOUND', 'PDF tidak ditemukan');
+  return { id: record.id, ...pdf };
 }
 
 /**
- * Buat ulang PDF: `serial: edit` pada BU SAAT INI serial. Menaruh job baru dan mengembalikan `pdfState` ke `pending`;
+ * Buat ulang PDF: `serial: manage` pada BU SAAT INI serial. Menaruh job baru dan mengembalikan `pdfState` ke `pending`;
  * token publik TIDAK berubah (barcode tercetak tak boleh mati). PDF lama tetap ada sampai yang baru jadi.
  */
 export async function regenerateQcResultPdf(
@@ -154,7 +137,7 @@ export async function regenerateQcResultPdf(
 ): Promise<SerialQcResultDto> {
   const { record, serial } = await loadReadable(env, user, input.id);
   if (serial.deleted_at !== '') throw appError('NOT_FOUND', NOT_FOUND_MESSAGE);
-  if (!canWriteBu(user, serial.bu_id.trim())) throw appError('FORBIDDEN', NO_RIGHT_MESSAGE);
+  if (!canManageSerial(user, [serial.bu_id.trim()])) throw appError('FORBIDDEN', NO_RIGHT_MESSAGE);
   try {
     await env.DB.batch([
       env.DB.prepare(
@@ -244,9 +227,9 @@ export function serialQcResultRoutes(): Pick<RouteTable, QcResultMethod> {
       validate: validateGetSerialQcResult,
       handler: (input, ctx) => downloadQcResultPdf(ctx.env, ctx.user, input),
     },
-    // Gerbang kasar `serial: edit`; hak pada BU saat ini dinilai handler.
+    // Gerbang kasar `serial: manage`; hak pada BU saat ini dinilai handler.
     'serialQcResults.regenerate': {
-      permission: { module: 'serial', level: 'edit' },
+      permission: { module: 'serial', level: 'manage' },
       validate: validateGetSerialQcResult,
       handler: (input, ctx) => regenerateQcResultPdf(ctx.env, ctx.user, input),
     },

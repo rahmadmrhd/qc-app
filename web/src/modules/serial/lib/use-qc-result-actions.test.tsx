@@ -211,7 +211,7 @@ test('downloadQcPdf memakai nama server atau cadangan qc-<SN>.pdf dan membebaska
   expect(revokeUrl).toHaveBeenCalledWith('blob:dl');
 });
 
-test('hak akses: view hanya Cetak/Unduh; edit BU sama boleh Buat ulang; manage boleh Cabut dengan konfirmasi', async () => {
+test('hak akses: view dan edit hanya Cetak/Unduh; manage BU kini boleh Buat ulang; manage semua BU boleh Cabut dengan konfirmasi', async () => {
   // serial: view
   const first = renderHarness(makeMe('view'));
   expect(screen.getByRole('button', { name: 'Cetak hasil QC' })).toBeEnabled();
@@ -220,14 +220,29 @@ test('hak akses: view hanya Cetak/Unduh; edit BU sama boleh Buat ulang; manage b
   expect(screen.queryByRole('button', { name: 'Cabut tautan publik' })).toBeNull();
   first.unmount();
 
-  // serial: edit pada BU berbeda -> tanpa Buat ulang
-  const otherBu = renderHarness(makeMe('edit', 'b2'));
+  // serial: edit pada BU yang sama -> tanpa Buat ulang dan tanpa Cabut
+  const editor = renderHarness(makeMe('edit', 'b1'));
+  expect(screen.getByRole('button', { name: 'Cetak hasil QC' })).toBeEnabled();
+  expect(screen.getByRole('button', { name: 'Unduh PDF' })).toBeEnabled();
+  expect(screen.queryByRole('button', { name: 'Buat ulang PDF' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Cabut tautan publik' })).toBeNull();
+  editor.unmount();
+
+  // serial: manage pada BU berbeda -> tanpa Buat ulang
+  const otherBu = renderHarness(makeMe('manage', 'b2'));
   expect(screen.queryByRole('button', { name: 'Buat ulang PDF' })).toBeNull();
   otherBu.unmount();
 
-  // serial: edit pada BU serial -> Buat ulang memanggil regenerate + toast; tanpa Cabut
+  // serial: manage pada BU saat ini saja (riwayat ada BU lain b2) -> boleh Buat ulang, tanpa Cabut
   apiMock.mockResolvedValue({ id: 'res-1', serialId: 's1' });
-  const editor = renderHarness(makeMe('edit', 'b1'));
+  const movedSerial = makeSerial({
+    buId: 'b1',
+    buHistory: [
+      { buId: 'b2', buCode: 'BU2', firstAt: '2026-10-01', leftAt: '2026-11-01' },
+      { buId: 'b1', buCode: 'BU1', firstAt: '2026-11-01', leftAt: '' },
+    ],
+  });
+  const currentMgr = renderHarness(makeMe('manage', 'b1'), movedSerial);
   expect(screen.queryByRole('button', { name: 'Cabut tautan publik' })).toBeNull();
   await userEvent.click(screen.getByRole('button', { name: 'Buat ulang PDF' }));
   await waitFor(() =>
@@ -236,11 +251,12 @@ test('hak akses: view hanya Cetak/Unduh; edit BU sama boleh Buat ulang; manage b
   expect(toast.success).toHaveBeenCalledWith(
     'PDF sedang dibuat ulang. Tautan dan QR yang sama tetap berlaku.',
   );
-  editor.unmount();
+  currentMgr.unmount();
 
-  // serial: manage -> Cabut tautan membuka konfirmasi yang menyebut tautan lama tak berfungsi lagi
+  // serial: manage pada semua BU riwayat -> Cabut tautan membuka konfirmasi yang menyebut tautan lama tak berfungsi lagi
   apiMock.mockResolvedValue({ id: 'res-1', serialId: 's1' });
   const manager = renderHarness(makeMe('manage', 'b1'));
+  expect(screen.getByRole('button', { name: 'Buat ulang PDF' })).toBeEnabled();
   await userEvent.click(screen.getByRole('button', { name: 'Cabut tautan publik' }));
   const dialog = await screen.findByRole('alertdialog');
   expect(dialog).toHaveTextContent(/Tautan lama.*tidak akan berfungsi lagi/);
