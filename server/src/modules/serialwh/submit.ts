@@ -190,6 +190,7 @@ const SKIP_REASONS = {
   inOtherPending: 'Sudah ada di pengeluaran lain yang belum selesai',
   splitPair: 'Dua nomor ini milik unit berbeda',
   pairMismatch: 'Nomor tidak cocok dengan unit yang sudah ada',
+  // Tidak ditulis lagi (pesan kini penuh); dipertahankan hanya agar baris `skipped_json` lama tetap dikenali.
   arrivalMismatch: 'Ditolak karena tipe berbeda (Barang Masuk)',
 } as const;
 

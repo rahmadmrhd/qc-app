@@ -148,6 +148,9 @@ export async function resolveSkus(
           skuMap: 'Pemetaan SKU tidak valid',
         });
       }
+      // Cocok otomatis SELALU menang: pemetaan untuk kunci yang sudah cocok tak dipakai dan tak divalidasi,
+      // sehingga pemetaan basi (Item dihapus setelah tipe bernama sama dibuat) tak menggagalkan penyimpanan.
+      if (byModelKey.has(key) || byAliasKey.has(key)) continue;
       // Validasi seragam: item wajib hidup, milik Brand entry, dan terhubung ke BU entry (yang sudah lolos
       // `assertArrivalBu` edit pemanggil). Tidak membedakan FORBIDDEN agar keberadaan item lain tidak bocor.
       const target = candidatesById.get(entry.itemId.trim());

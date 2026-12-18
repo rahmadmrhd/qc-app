@@ -228,6 +228,17 @@ describe('resolveSkus', () => {
     }
   });
 
+  test('skuMap basi untuk SKU yang sudah cocok otomatis tidak divalidasi (mode ketat tak menolak)', async () => {
+    // U-PoE cocok otomatis ke i-poe; pemetaan lamanya menunjuk Item terhapus dan tak boleh menggagalkan simpan.
+    const res = await resolveSkus(env, {
+      brandId: ubntBrandId,
+      buId: 'bu-unf',
+      skus: ['U-PoE'],
+      skuMap: [{ sku: 'U-PoE', itemId: 'i-old' }],
+    });
+    expect(res[0]).toMatchObject({ status: 'match', itemId: 'i-poe' });
+  });
+
   test('SKU duplikat setelah dibersihkan digabung dan urutan kemunculan pertama dijaga', async () => {
     const res = await resolveSkus(env, {
       brandId: ubntBrandId,
