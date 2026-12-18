@@ -48,7 +48,7 @@ export function NumberTableField({
     onChange(value.map((row, i) => (i === index ? { ...row, ...patch } : row)));
   return (
     <div className="space-y-3">
-      <div className="overflow-x-auto rounded-md border">
+      <div className="rounded-md border">
         <Table>
           <TableHeader>
             <TableRow>

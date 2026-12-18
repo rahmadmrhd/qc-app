@@ -159,20 +159,16 @@ async function typeSerial(text: string) {
 }
 
 let fileCounter = 0;
-function pickFiles(count: number) {
+
+async function addPhotos(count: number) {
+  // Tombol Upload membuka dialog berkas sistem langsung (input tersembunyi); berkas pilihan masuk ke dialog Foto bukti.
+  await userEvent.click(screen.getByRole('button', { name: 'Upload' }));
   const files = Array.from({ length: count }, () => {
     fileCounter += 1;
     return new File([new Uint8Array(4)], `foto-${fileCounter}.jpg`, { type: 'image/jpeg' });
   });
-  const dialog = screen.getByRole('alertdialog', { name: 'Foto bukti' });
-  const input = dialog.querySelector('input[type="file"]:not([capture])');
-  fireEvent.change(input as HTMLInputElement, { target: { files } });
-}
-
-async function addPhotos(count: number) {
-  await userEvent.click(screen.getByRole('button', { name: 'Tambah foto' }));
+  fireEvent.change(screen.getByTestId('proof-upload-input'), { target: { files } });
   await screen.findByRole('alertdialog', { name: 'Foto bukti' });
-  pickFiles(count);
   await userEvent.click(await screen.findByRole('button', { name: `Tambahkan (${count})` }));
   await waitFor(() => expect(screen.queryByRole('alertdialog', { name: 'Foto bukti' })).toBeNull());
 }

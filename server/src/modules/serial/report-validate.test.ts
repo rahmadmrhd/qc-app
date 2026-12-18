@@ -1,0 +1,310 @@
+import { describe, expect, test } from 'bun:test';
+import { isAppError } from '@server/core/errors';
+import { SERIAL_LIMITS, SERIAL_REPORT_LIMITS } from '@shared/serials';
+import {
+  validateAddSerialReportNote,
+  validateAddSerialReportUnits,
+  validateCreateSerialReport,
+  validateGetSerialReport,
+  validateRemoveSerialReportUnits,
+  validateSerialReportActBatch,
+  validateSerialReportList,
+  validateSerialReportServiceBatch,
+  validateUpdateSerialReport,
+  validateUpdateSerialReportUnit,
+} from './report-validate';
+import { SERIAL_PICKS_MAX } from './validate';
+
+const UUID = '123e4567-e89b-12d3-a456-426614174000';
+
+function validationFields(fn: () => unknown): Record<string, string> {
+  try {
+    fn();
+  } catch (error) {
+    expect(isAppError(error)).toBe(true);
+    if (!isAppError(error)) throw error;
+    expect(error.code).toBe('VALIDATION');
+    return error.fields ?? {};
+  }
+  throw new Error('Diharapkan melempar VALIDATION');
+}
+
+describe('report-validate', () => {
+  test('createSerialReport: menerima campuran unit baru & terdaftar + foto, menormalkan serial', () => {
+    const out = validateCreateSerialReport({
+      clientId: UUID,
+      buId: 'bu-a',
+      openedOn: '2026-12-16',
+      note: 'Kendala batch @[SN-1] dan @AA:BB:CC:DD:EE:FF',
+      photoIds: ['f-1'],
+      units: [
+        {
+          kind: 'existing',
+          serialId: 's-1',
+          serial: '  sn-1  ',
+          unitNote: 'Port mati',
+          unitPhotoIds: ['f-2'],
+        },
+        {
+          kind: 'new',
+          serial: 'aa-bb-cc-dd-ee-ff',
+          serial2: '11-22-33-44-55-66',
+          itemId: 'item-1',
+          locationId: 'loc-1',
+          unitNote: '',
+          unitPhotoIds: [],
+        },
+      ],
+    });
+    expect(out.units).toHaveLength(2);
+    expect(out.units[0]?.serial).toBe('SN-1');
+    expect(out.units[1]?.serial).toBe('AABBCCDDEEFF');
+    expect(out.units[1]?.serial2).toBe('112233445566');
+  });
+
+  test('createSerialReport: menolak gambar inline qcfile di note dan unitNote', () => {
+    expect(
+      validationFields(() =>
+        validateCreateSerialReport({
+          clientId: UUID,
+          buId: 'bu-a',
+          openedOn: '2026-12-16',
+          note: 'Rusak ![g](qcfile:abc)',
+          photoIds: [],
+          units: [
+            { kind: 'existing', serialId: 's-1', serial: 'SN-1', unitNote: '', unitPhotoIds: [] },
+          ],
+        }),
+      ),
+    ).toHaveProperty('note');
+
+    expect(
+      validationFields(() =>
+        validateCreateSerialReport({
+          clientId: UUID,
+          buId: 'bu-a',
+          openedOn: '2026-12-16',
+          note: 'Rusak',
+          photoIds: [],
+          units: [
+            {
+              kind: 'existing',
+              serialId: 's-1',
+              serial: 'SN-1',
+              unitNote: 'Ini ![f](qcfile:f-1)',
+              unitPhotoIds: [],
+            },
+          ],
+        }),
+      ),
+    ).toHaveProperty('units');
+  });
+
+  test('createSerialReport: menolak serial ganda setelah normalisasi, unit > 100, foto > batas', () => {
+    expect(
+      validationFields(() =>
+        validateCreateSerialReport({
+          clientId: UUID,
+          buId: 'bu-a',
+          openedOn: '2026-12-16',
+          note: 'Ok',
+          photoIds: [],
+          units: [
+            {
+              kind: 'existing',
+              serialId: 's-1',
+              serial: 'AA:BB:CC:DD:EE:FF',
+              unitNote: '',
+              unitPhotoIds: [],
+            },
+            {
+              kind: 'new',
+              serial: 'aa-bb-cc-dd-ee-ff',
+              itemId: 'i1',
+              locationId: 'l1',
+              unitNote: '',
+              unitPhotoIds: [],
+            },
+          ],
+        }),
+      ),
+    ).toHaveProperty('units');
+
+    expect(
+      validationFields(() =>
+        validateCreateSerialReport({
+          clientId: UUID,
+          buId: 'bu-a',
+          openedOn: '2026-12-16',
+          note: 'Ok',
+          photoIds: Array.from(
+            { length: SERIAL_REPORT_LIMITS.reportPhotosMax + 1 },
+            (_, i) => `f-${i}`,
+          ),
+          units: [
+            { kind: 'existing', serialId: 's-1', serial: 'SN-1', unitNote: '', unitPhotoIds: [] },
+          ],
+        }),
+      ),
+    ).toHaveProperty('photoIds');
+
+    expect(
+      validationFields(() =>
+        validateCreateSerialReport({
+          clientId: UUID,
+          buId: 'bu-a',
+          openedOn: '2026-12-16',
+          note: 'Ok',
+          photoIds: [],
+          units: Array.from({ length: SERIAL_REPORT_LIMITS.unitsMax + 1 }, (_, i) => ({
+            kind: 'new' as const,
+            serial: `SN-${i}`,
+            itemId: 'i1',
+            locationId: 'l1',
+            unitNote: '',
+            unitPhotoIds: [],
+          })),
+        }),
+      ),
+    ).toHaveProperty('units');
+  });
+
+  test('serviceBatch: menolak stage broken jika catatan baris dan catatan bersama keduanya kosong', () => {
+    expect(
+      validationFields(() =>
+        validateSerialReportServiceBatch({
+          id: 'rep-1',
+          clientId: UUID,
+          occurredOn: '2026-12-16',
+          message: '   ',
+          rows: [{ serialId: 's-1', stage: 'broken', message: '', photoIds: [] }],
+        }),
+      ),
+    ).toHaveProperty('rows');
+
+    const okWithGlobal = validateSerialReportServiceBatch({
+      id: 'rep-1',
+      clientId: UUID,
+      occurredOn: '2026-12-16',
+      message: 'Batch terbakar',
+      rows: [{ serialId: 's-1', stage: 'broken', message: '', photoIds: [] }],
+    });
+    expect(okWithGlobal.rows).toHaveLength(1);
+  });
+
+  test('actBatch: menolak shipmentNote pada receive, menolak buId pada recheck_fail, memeriksa stiker maks', () => {
+    expect(
+      validationFields(() =>
+        validateSerialReportActBatch({
+          id: 'rep-1',
+          clientId: UUID,
+          action: 'receive',
+          occurredOn: '2026-12-16',
+          message: '',
+          shipmentNote: 'Resi 123',
+          rows: [{ serialId: 's-1' }],
+        }),
+      ),
+    ).toHaveProperty('shipmentNote');
+
+    expect(
+      validationFields(() =>
+        validateSerialReportActBatch({
+          id: 'rep-1',
+          clientId: UUID,
+          action: 'recheck_fail',
+          occurredOn: '2026-12-16',
+          message: 'Gagal lagi',
+          buId: 'bu-b',
+          rows: [{ serialId: 's-1' }],
+        }),
+      ),
+    ).toHaveProperty('buId');
+
+    expect(
+      validationFields(() =>
+        validateSerialReportActBatch({
+          id: 'rep-1',
+          clientId: UUID,
+          action: 'send',
+          occurredOn: '2026-12-16',
+          message: '',
+          rows: [{ serialId: 's-1', stickerIds: ['st-1'] }],
+        }),
+      ),
+    ).toHaveProperty('rows');
+
+    expect(
+      validationFields(() =>
+        validateSerialReportActBatch({
+          id: 'rep-1',
+          clientId: UUID,
+          action: 'recheck_pass',
+          occurredOn: '2026-12-16',
+          message: '',
+          rows: [
+            {
+              serialId: 's-1',
+              stickerIds: Array.from({ length: SERIAL_LIMITS.picksMax + 1 }, (_, i) => `st-${i}`),
+            },
+          ],
+        }),
+      ),
+    ).toHaveProperty('rows');
+    expect(SERIAL_PICKS_MAX).toBe(SERIAL_LIMITS.picksMax);
+  });
+
+  test('validator lain: list, get, update, note, addUnits, removeUnits, updateUnit', () => {
+    const listed = validateSerialReportList({
+      status: 'active',
+      statuses: ['reported', 'diagnosis'],
+    });
+    expect(listed.statuses).toEqual(['reported', 'diagnosis']);
+    expect(validateGetSerialReport({ id: 'rep-1' })).toEqual({ id: 'rep-1' });
+    expect(
+      validateUpdateSerialReport({
+        id: 'rep-1',
+        expectedUpdatedAt: '2026-12-16T00:00:00.000Z',
+        note: 'Baru',
+        photoIds: [],
+      }).note,
+    ).toBe('Baru');
+    expect(
+      validateAddSerialReportNote({
+        id: 'rep-1',
+        clientId: UUID,
+        occurredOn: '2026-12-16',
+        message: 'Catatan progres',
+      }).message,
+    ).toBe('Catatan progres');
+    expect(
+      validateAddSerialReportUnits({
+        id: 'rep-1',
+        clientId: UUID,
+        occurredOn: '2026-12-16',
+        note: '',
+        units: [
+          { kind: 'existing', serialId: 's-2', serial: 'SN-2', unitNote: '', unitPhotoIds: [] },
+        ],
+      }).units,
+    ).toHaveLength(1);
+    expect(
+      validateRemoveSerialReportUnits({
+        id: 'rep-1',
+        clientId: UUID,
+        occurredOn: '2026-12-16',
+        reason: 'Salah input',
+        serialIds: ['s-1'],
+      }).serialIds,
+    ).toEqual(['s-1']);
+    expect(
+      validateUpdateSerialReportUnit({
+        id: 'rep-1',
+        caseId: 'c-1',
+        expectedUpdatedAt: '2026-12-16T00:00:00.000Z',
+        unitNote: 'Catatan unit',
+        unitPhotoIds: ['f-1'],
+      }).unitPhotoIds,
+    ).toEqual(['f-1']);
+  });
+});

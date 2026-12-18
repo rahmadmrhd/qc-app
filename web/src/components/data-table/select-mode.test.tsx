@@ -134,4 +134,18 @@ test('desktop: bar aksi massal di ATAS tabel dengan urutan Batalkan pilihan, jum
   );
   expect(order).toEqual(['Batalkan pilihan', '1 dipilih', 'Aktifkan', 'Hapus']);
   expect(bar.className).not.toContain('fixed');
+  // Di dalam ListPage, HeadroomBar sudah sticky dan pinned sehingga BulkBar tidak menempel sendiri.
+  expect(bar.className).not.toContain('sticky');
+});
+
+test('desktop: BulkBar di luar ListPage menempel di bawah --headroom-offset', () => {
+  media = mockMatchMedia(true);
+  render(
+    <BulkBar count={2} onClear={() => undefined}>
+      <button type="button">Salin terpilih</button>
+    </BulkBar>,
+  );
+  const bar = screen.getByRole('region', { name: 'Aksi massal' });
+  expect(bar.className).toContain('sticky');
+  expect(bar.className).toContain('top-[var(--headroom-offset,0px)]');
 });

@@ -4,7 +4,9 @@ import {
   type SerialAction,
   type SerialCustody,
   type SerialEventType,
+  type SerialReportEventType,
   type SerialStatus,
+  type ServiceBatchStage,
 } from '@shared/serials';
 
 export const STATUS_LABEL: Record<SerialStatus, string> = SERIAL_STATUS_LABELS;
@@ -32,6 +34,21 @@ export const EVENT_LABEL: Record<SerialEventType, string> = {
   recheck_pass: 'Cek ulang lolos',
   recheck_fail: 'Cek ulang tidak lolos',
   stickers_applied: 'Stiker ditempel',
+  removed_from_report: 'Dikeluarkan dari laporan',
+};
+
+export const REPORT_EVENT_LABEL: Record<SerialReportEventType, string> = {
+  note: 'Catatan laporan',
+  units_added: 'Unit ditambahkan',
+  units_removed: 'Unit dikeluarkan',
+  report_updated: 'Laporan diperbarui',
+};
+
+export const SERVICE_STAGE_LABEL: Record<ServiceBatchStage, string> = {
+  diagnosis: 'Diagnosis',
+  repairing: 'Sedang diperbaiki',
+  done: 'Selesai (kembali ke QC)',
+  broken: 'Rusak (final)',
 };
 
 /** Nama field pada chip perubahan (`SerialChangeDto.field`). */

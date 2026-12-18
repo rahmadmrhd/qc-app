@@ -19,8 +19,9 @@ export interface SelectionBarProps {
  * butir terpilih (aksi baru tampil setelah memilih). Tanpa tombol "Batalkan pilihan": keluar lewat kosongkan kotak
  * centang, tombol/gestur kembali, atau Escape (`SelectModeSummary`).
  *
- * Tabel draft (layar lebar, tanpa mode pilih): ikut alur halaman dengan tombol di KIRI (dekat kotak centang tabel),
- * lalu Batalkan pilihan dan teks "n dipilih"; "Pilih semua" dari kotak centang header tabel. `narrow:m-0`: pembungkus
+ * Tabel draft (layar lebar, tanpa mode pilih): menempel di bawah bar headroom
+ * (`wide:sticky wide:top-[var(--headroom-offset,0px)]`) dengan tombol di KIRI (dekat kotak centang tabel), lalu
+ * Batalkan pilihan dan teks "n dipilih"; "Pilih semua" dari kotak centang header tabel. `narrow:m-0`: pembungkus
  * halaman memakai `space-y-*` yang memberi margin-bawah pada anak non-terakhir, dan margin itu mengangkat bar `fixed
  * bottom-0` dari tepi layar (celah di bawah bar).
  */
@@ -60,7 +61,7 @@ export function SelectionBar({ count, onEdit, onRemove, onClear }: SelectionBarP
     <section
       aria-label="Aksi baris terpilih"
       data-tour="serial-bulk"
-      className="fixed inset-x-0 bottom-0 z-40 narrow:m-0 flex flex-wrap items-center gap-2 border-t bg-background px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] shadow-[0_-4px_12px_rgba(0,0,0,0.08)] wide:static wide:z-auto wide:rounded-lg wide:border wide:bg-muted/30 wide:p-3 wide:shadow-none"
+      className="fixed inset-x-0 bottom-0 z-40 narrow:m-0 flex flex-wrap items-center gap-2 border-t bg-background px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] shadow-[0_-4px_12px_rgba(0,0,0,0.08)] wide:sticky wide:inset-x-auto wide:top-[var(--headroom-offset,0px)] wide:bottom-auto wide:z-20 wide:rounded-lg wide:border wide:bg-[color-mix(in_oklab,var(--muted)_40%,var(--background))] wide:p-3 wide:shadow-sm"
     >
       <Button type="button" size="sm" onClick={onEdit}>
         Edit

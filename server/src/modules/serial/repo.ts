@@ -1,4 +1,4 @@
-import { CAS_UPDATED_AT_SET } from '@server/core/cas';
+import { CAS_FAIL_SQL, CAS_UPDATED_AT_SET } from '@server/core/cas';
 import type { DbStatement, Preparer } from '@server/core/db';
 import { deletedWhere, liveWhere } from '@server/core/soft-delete';
 import type { UserContext } from '@server/modules/access/context';
@@ -165,8 +165,23 @@ export function insertSerialStmt(db: Preparer, serial: NewSerial): DbStatement {
  * `batch()`: unit tak pernah tersimpan setengah jadi. Nomor yang bentrok dengan catatan hidup lain menggagalkan batch
  * lewat indeks unik (`DbError` duplikat, dipetakan `SERIAL_CONFLICTS`).
  */
+/**
+ * Penjaga nomor ke-2: item harus masih berserial dua saat komit. Kunci baca bersama pada baris `items` membuat
+ * penurunan `serial_count` 2 ke 1 (yang mengunci baris itu FOR UPDATE) menunggu batch ini, atau sebaliknya batch ini
+ * gagal (`CAS_FAIL_SQL`) bila penurunan lebih dulu komit. Item yang tak ada tak menghasilkan baris, jadi tak menggagalkan.
+ */
+export function pairItemGuardStmt(db: Preparer, itemId: string): DbStatement {
+  return db
+    .prepare(
+      `SELECT CASE WHEN serial_count = 2 THEN 1 ELSE ${CAS_FAIL_SQL} END AS guard_ok FROM items WHERE ${liveWhere()} AND id = ? LOCK IN SHARE MODE`,
+    )
+    .bind(itemId);
+}
+
 export function insertSerialStmts(db: Preparer, serial: NewSerial): DbStatement[] {
+  const pair = serial.serial2 !== undefined && serial.serial2 !== '';
   const stmts = [
+    ...(pair ? [pairItemGuardStmt(db, serial.itemId)] : []),
     insertSerialStmt(db, serial),
     insertSerialNumberStmt(db, serial.id, 1, serial.serial),
   ];
@@ -236,6 +251,7 @@ export interface SerialRow {
   transit_from_name: string | null;
   transit_to_name: string | null;
   open_case_number: string | null;
+  open_report_id: string | null;
   /** 1 bila serial punya foto bukti QC (sudah tersimpan, apa pun statusnya). */
   has_proof: number | string;
   /** Jumlah foto bukti QC `failed` pada serial ini. */
@@ -255,13 +271,13 @@ export interface SerialRow {
   deleted_by: string;
 }
 
-const SERIAL_COLUMNS = `s.id, s.client_id, s.bu_id, bu.code AS bu_code, bu.name AS bu_name, s.serial, COALESCE((SELECT n2.serial FROM serial_numbers n2 WHERE n2.serial_id = s.id AND n2.slot = 2 AND n2.deleted_at = s.deleted_at), '') AS serial2, s.item_id, b.name AS brand_name, i.model, s.test_date, s.sample, s.note, s.location_id, l.name AS location_name, s.recorded_location_id, s.status, s.custody, s.open_case_id, s.transit_from_location_id, s.transit_to_location_id, s.transit_on, lf.name AS transit_from_name, lt.name AS transit_to_name, c.number AS open_case_number, EXISTS(SELECT 1 FROM serial_proof_photos pp WHERE pp.serial_id = s.id) AS has_proof, (SELECT COUNT(*) FROM serial_proof_photos pf WHERE pf.serial_id = s.id AND pf.state = 'failed') AS proof_problem, s.wh_created, s.created_at, s.created_by, s.updated_at, s.updated_by, s.deleted_at, s.deleted_by`;
+const SERIAL_COLUMNS = `s.id, s.client_id, s.bu_id, bu.code AS bu_code, bu.name AS bu_name, s.serial, COALESCE((SELECT n2.serial FROM serial_numbers n2 WHERE n2.serial_id = s.id AND n2.slot = 2 AND n2.deleted_at = s.deleted_at), '') AS serial2, s.item_id, b.name AS brand_name, i.model, s.test_date, s.sample, s.note, s.location_id, l.name AS location_name, s.recorded_location_id, s.status, s.custody, s.open_case_id, s.transit_from_location_id, s.transit_to_location_id, s.transit_on, lf.name AS transit_from_name, lt.name AS transit_to_name, COALESCE(NULLIF(r.number, ''), c.number) AS open_case_number, c.report_id AS open_report_id, EXISTS(SELECT 1 FROM serial_proof_photos pp WHERE pp.serial_id = s.id) AS has_proof, (SELECT COUNT(*) FROM serial_proof_photos pf WHERE pf.serial_id = s.id AND pf.state = 'failed') AS proof_problem, s.wh_created, s.created_at, s.created_by, s.updated_at, s.updated_by, s.deleted_at, s.deleted_by`;
 
 /** Kolom khusus daftar: penanda Keluar Gudang (subkueri berat) tidak ikut pembacaan tunggal/aksi. */
 const SERIAL_LIST_COLUMNS = `${SERIAL_COLUMNS}, ${whRecordedSql('s')} AS wh_recorded, ${needsProofSql('s')} AS needs_proof`;
 
 const SERIAL_FROM =
-  'FROM serials s JOIN business_units bu ON bu.id = s.bu_id LEFT JOIN items i ON i.id = s.item_id LEFT JOIN brands b ON b.id = i.brand_id LEFT JOIN locations l ON l.id = s.location_id LEFT JOIN locations lf ON lf.id = s.transit_from_location_id LEFT JOIN locations lt ON lt.id = s.transit_to_location_id LEFT JOIN serial_cases c ON c.id = s.open_case_id';
+  'FROM serials s JOIN business_units bu ON bu.id = s.bu_id LEFT JOIN items i ON i.id = s.item_id LEFT JOIN brands b ON b.id = i.brand_id LEFT JOIN locations l ON l.id = s.location_id LEFT JOIN locations lf ON lf.id = s.transit_from_location_id LEFT JOIN locations lt ON lt.id = s.transit_to_location_id LEFT JOIN serial_cases c ON c.id = s.open_case_id LEFT JOIN serial_reports r ON r.id = c.report_id';
 
 /**
  * Serial HIDUP menurut id (bawaan semua jalur tulis dan baca: serial terhapus = tak ada). Pembaca yang harus melihat

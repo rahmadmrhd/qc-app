@@ -1,3 +1,4 @@
+import { SERIAL_PROOF_LIMITS } from '@shared/serials';
 import { memo, useMemo } from 'react';
 import {
   LongPressHint,
@@ -11,17 +12,30 @@ import type { UploadEntry } from '@/components/file-dialog/use-background-upload
 import { MobileCard } from '@/components/mobile/mobile-card';
 import { useRegisterSelectMode } from '@/components/page/select-mode';
 import { cn } from '@/lib/utils';
-import type { StagingRow } from '../lib/draft';
+import type { StagingRow, StagingSticker } from '../lib/draft';
+import { serialLabel } from '../lib/labels';
+import type { StampPreviewInput } from '../lib/stamp-preview';
+import { PhotoAddMenu, ProofPhotoAdder } from './proof-photo-adder';
 import { RowBadges, rowStatus, type StagingTableProps, TONE_CLASS } from './staging-table';
 
 export type StagingCardsProps = Pick<
   StagingTableProps,
-  'rows' | 'onSelect' | 'onSelectAll' | 'onSelectMany' | 'onOpenDetail' | 'disabled'
+  | 'rows'
+  | 'onSelect'
+  | 'onSelectAll'
+  | 'onSelectMany'
+  | 'onOpenDetail'
+  | 'disabled'
+  | 'defaultStickers'
 > & {
   /** Unggahan foto bukti yang berjalan/gagal; tiap kartu menampilkan milik barisnya dengan Ulangi/Buang/Batalkan. */
   uploadEntries?: readonly UploadEntry[];
   onRetryUpload?: (key: string) => void;
   onCancelUpload?: (key: string) => void;
+  /** Mengantrekan berkas foto bukti untuk satu baris; ada = tiap kartu punya tombol Tambah foto (Ambil/Upload). */
+  onUploadFiles?: StagingTableProps['onUploadFiles'];
+  /** Nama pelaku untuk pratinjau cap di kamera foto; kosong = tanpa pratinjau cap. */
+  actorName?: string;
 };
 
 const NO_UPLOADS: readonly UploadEntry[] = [];
@@ -38,6 +52,9 @@ interface CardViewProps {
   uploads: readonly UploadEntry[];
   onRetryUpload: ((key: string) => void) | undefined;
   onCancelUpload: ((key: string) => void) | undefined;
+  onUploadFiles: StagingTableProps['onUploadFiles'] | undefined;
+  actorName: string;
+  defaultStickers: readonly StagingSticker[] | undefined;
 }
 
 const CardView = memo(function CardView({
@@ -51,8 +68,29 @@ const CardView = memo(function CardView({
   uploads,
   onRetryUpload,
   onCancelUpload,
+  onUploadFiles,
+  actorName,
+  defaultStickers,
 }: CardViewProps) {
   const status = rowStatus(row);
+  const stampSerial = serialLabel(row);
+  const stamp = useMemo<StampPreviewInput | undefined>(
+    () =>
+      actorName === ''
+        ? undefined
+        : {
+            serial: stampSerial,
+            itemLabel: row.itemLabel,
+            buLabel: row.buLabel,
+            locationLabel: row.locationLabel,
+            actorName,
+            actorTeam: 'QC',
+          },
+    [stampSerial, row.itemLabel, row.buLabel, row.locationLabel, actorName],
+  );
+  // Foto selesai + unggahan yang berjalan sudah mengisi kuota; yang gagal tidak.
+  const reserved = uploads.filter((entry) => entry.phase !== 'failed').length;
+  const room = Math.max(0, SERIAL_PROOF_LIMITS.perEntryMax - row.proofPhotos.length - reserved);
   const place = [row.locationLabel, row.testDate].filter((part) => part !== '').join(' · ');
   const itemLine = [row.itemLabel, row.buLabel].filter((part) => part !== '').join(' · ');
   return (
@@ -136,21 +174,42 @@ const CardView = memo(function CardView({
               ) : null}
             </span>
           ) : null}
-          <RowBadges row={row} />
+          <RowBadges row={row} defaultStickers={defaultStickers} />
         </button>
       }
       footer={
-        // Di luar tombol (tombol tak boleh bersarang): unggahan baris ini dapat diulang/dibuang/dibatalkan.
-        uploads.length > 0 ? (
-          <AttachmentView
-            items={[]}
-            pending={uploads}
-            layout="list"
-            label={`foto ${row.serial}`}
-            disabled={disabled}
-            onRetry={onRetryUpload}
-            onCancel={onCancelUpload}
-          />
+        // Di luar tombol (tombol tak boleh bersarang): tambah foto langsung dari kartu, dan unggahan baris ini dapat
+        // diulang/dibuang/dibatalkan.
+        onUploadFiles || uploads.length > 0 ? (
+          <div className="space-y-2">
+            {onUploadFiles ? (
+              <ProofPhotoAdder
+                room={room}
+                disabled={disabled || selecting}
+                stamp={stamp}
+                onAdd={(files) => onUploadFiles(row.clientId, files)}
+              >
+                {(triggers) => (
+                  <PhotoAddMenu
+                    triggers={triggers}
+                    size="sm"
+                    label={`Foto (${row.proofPhotos.length + reserved})`}
+                  />
+                )}
+              </ProofPhotoAdder>
+            ) : null}
+            {uploads.length > 0 ? (
+              <AttachmentView
+                items={[]}
+                pending={uploads}
+                layout="list"
+                label={`foto ${row.serial}`}
+                disabled={disabled}
+                onRetry={onRetryUpload}
+                onCancel={onCancelUpload}
+              />
+            ) : null}
+          </div>
         ) : undefined
       }
     />
@@ -172,6 +231,9 @@ export function StagingCards({
   uploadEntries,
   onRetryUpload,
   onCancelUpload,
+  onUploadFiles,
+  actorName = '',
+  defaultStickers,
 }: StagingCardsProps) {
   // Adaptor ke `RowSelection` agar mode pilih tahan-lama kit dipakai ulang (pilihan sebenarnya tetap di baris draft).
   const selection = useMemo<RowSelection>(() => {
@@ -232,6 +294,9 @@ export function StagingCards({
             uploads={uploadsByRow.get(row.clientId) ?? NO_UPLOADS}
             onRetryUpload={onRetryUpload}
             onCancelUpload={onCancelUpload}
+            onUploadFiles={onUploadFiles}
+            actorName={actorName}
+            defaultStickers={defaultStickers?.get(`${row.itemId}|${row.buId}`)}
           />
         ))}
       </ul>

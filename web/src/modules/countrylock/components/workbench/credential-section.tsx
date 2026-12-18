@@ -209,7 +209,7 @@ export function CredentialSection({
           if (!next) setDialog(null);
         }}
       >
-        <FormDialogContent>
+        <FormDialogContent autoFocusField={dialog?.kind !== 'edit'}>
           <FormDialogHeader>
             <FormDialogTitle>
               {dialog?.kind === 'edit' ? 'Ubah kredensial' : 'Tambah kredensial'}

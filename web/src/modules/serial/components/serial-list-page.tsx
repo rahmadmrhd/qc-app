@@ -480,7 +480,20 @@ export function SerialListPage({ search, onSearchChange, onNew }: SerialListPage
         }}
         count={deleteTarget?.kind === 'bulk' ? remove.eligibleCount : 1}
         subject="Serial Number"
-        usage={DELETE_USAGE}
+        usage={(() => {
+          const targets =
+            deleteTarget?.kind === 'bulk'
+              ? selectedRows.filter(manageable)
+              : deleteTarget
+                ? [deleteTarget.serial]
+                : [];
+          const activeInLp = targets.filter((s) => s.openCaseNumber !== null);
+          if (activeInLp.length === 0) return DELETE_USAGE;
+          const labels = activeInLp
+            .map((s) => `${serialLabel(s)} (${s.openCaseNumber})`)
+            .join(', ');
+          return `Perhatian: ${labels} masih aktif di laporan terbuka; keluarkan dari laporan atau selesaikan dulu sebelum menghapus. ${DELETE_USAGE}`;
+        })()}
         onConfirm={confirmDelete}
         busy={remove.busy || removeSerials.isPending}
       />

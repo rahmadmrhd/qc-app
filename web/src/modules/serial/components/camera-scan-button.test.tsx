@@ -38,6 +38,9 @@ test('tombol kamera tampil primary (menonjol), bukan outline', () => {
   const button = screen.getByRole('button', { name: 'Scan dengan kamera' });
   expect(button).toHaveAttribute('data-variant', 'solid');
   expect(button.className).toContain('bg-primary');
+  const icon = button.querySelector('svg');
+  expect(icon?.getAttribute('class')).toContain('lucide-scan-barcode');
+  expect(icon?.getAttribute('class')).not.toContain('lucide-camera');
 });
 
 test('tombol dinonaktifkan mengikuti disabled dan membuka dialog (dimuat malas) bila diklik', async () => {

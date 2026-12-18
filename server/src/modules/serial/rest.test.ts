@@ -111,6 +111,17 @@ describe('serials.itemOptions', () => {
     expect(flags(byIds.items)).toEqual({ 'i-a1': [false, 1], 'i-a2': [true, 3] });
   });
 
+  test('item berpasangan membawa serialCount 2 (mode query dan itemIds); item satu nomor tak membawanya', async () => {
+    await env.DB.prepare("UPDATE items SET serial_count = 2 WHERE id = 'i-a2'").run();
+    const listed = (await call(WRITER, 'serials.itemOptions', {})).data as Json;
+    const counts = (items: Json[]) =>
+      Object.fromEntries(items.map((i: Json) => [i.id, i.serialCount ?? null]));
+    expect(counts(listed.items)).toEqual({ 'i-a1': null, 'i-a2': 2 });
+    const byIds = (await call(WRITER, 'serials.itemOptions', { itemIds: ['i-a2', 'i-a1'] }))
+      .data as Json;
+    expect(counts(byIds.items)).toEqual({ 'i-a1': null, 'i-a2': 2 });
+  });
+
   test('pengguna dengan dua BU melihat item kedua BU dan kedua buOptions', async () => {
     const data = (await call(BOTH, 'serials.itemOptions', {})).data as Json;
     expect(data.items.map((i: Json) => i.id)).toEqual(['i-a1', 'i-a2', 'i-b']);

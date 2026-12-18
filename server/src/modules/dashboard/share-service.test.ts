@@ -207,10 +207,10 @@ describe('freezeScope', () => {
       input({ title: '   ' }),
       input({ title: 'x'.repeat(SHARE_LIMITS.titleMax + 1) }),
       input({
-        widgets: Array.from({ length: SHARE_LIMITS.widgetsMax + 1 }, () => ({
-          id: 'sn.status' as const,
-          filters: {},
-        })),
+        widgets: [
+          { id: 'sn.status' as const, filters: {} },
+          { id: 'sn.status' as const, filters: {} }, // widget ganda
+        ],
       }),
     ];
     for (const [index, value] of cases.entries()) {

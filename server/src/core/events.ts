@@ -31,6 +31,10 @@ export interface SerialBrokenPayload {
   caseId: string;
   eventId: string;
   now: string;
+  /** Diisi pada batch servis LP banyak unit: satu surel merangkum semua unit Rusak. */
+  reportId?: string;
+  items?: readonly { serialId: string; caseId: string; eventId: string }[];
+  batchMessage?: string;
 }
 
 /** Akhir batch tempel stiker banyak serial: stiker yang tersentuh diselesaikan sekali (mis. penonaktifan otomatis). */

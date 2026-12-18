@@ -34,6 +34,7 @@ export function FormDialogShell({
   submitDisabled,
   submitLabel = 'Simpan',
   size = 'md',
+  autoFocusField = true,
   children,
 }: {
   open: boolean;
@@ -46,11 +47,13 @@ export function FormDialogShell({
   submitDisabled?: boolean;
   submitLabel?: string;
   size?: FormDialogSize;
+  /** Fokus otomatis field pertama di desktop non-sentuh (pasang `false` pada form edit). */
+  autoFocusField?: boolean;
   children: ReactNode;
 }) {
   return (
     <FormDialog open={open} onOpenChange={onOpenChange}>
-      <FormDialogContent className={SIZE_CLASS[size]}>
+      <FormDialogContent autoFocusField={autoFocusField} className={SIZE_CLASS[size]}>
         <FormDialogHeader className="pr-10 max-md:pr-12">
           <FormDialogTitle>{title}</FormDialogTitle>
           {description ? <FormDialogDescription>{description}</FormDialogDescription> : null}

@@ -19,8 +19,6 @@ import {
   widgetMeta,
 } from '@shared/dashboard';
 
-/** Batas widget per permintaan `dashboard.query`. */
-export const QUERY_WIDGETS_MAX = 30;
 const MAX_ID_LENGTH = 100;
 
 export type Fields = Record<string, string>;
@@ -126,8 +124,14 @@ export function readWidget(
   return request;
 }
 
+/** Daftar widget tak mungkin sah bila lebih panjang dari semua `WIDGET_IDS` (id ganda ditolak): ditolak dini dengan SATU pesan, bukan satu galat per entri (menghindari amplifikasi respons). */
+export const WIDGETS_TOO_MANY_MESSAGE = 'Terlalu banyak widget';
+export function widgetListTooLong(list: readonly unknown[]): boolean {
+  return list.length > WIDGET_IDS.length;
+}
+
 /**
- * Validasi `dashboard.query`: maks. `QUERY_WIDGETS_MAX` widget berid dikenal tanpa ganda; kunci filter harus terdaftar
+ * Validasi `dashboard.query`: widget berid dikenal tanpa ganda (tanpa batas jumlah; maks. praktis = semua `WIDGET_IDS`); kunci filter harus terdaftar
  * di `GROUP_FILTERS` grup widget itu (kunci global `bu`/`location`/`date` tak pernah terdaftar); nilai enum anggota
  * `options`; maks. 20 nilai per filter; rentang tanggal lolos `validateDashboardRange`. Filter global `[]` sah.
  */
@@ -140,8 +144,8 @@ export function validateDashboardQuery(raw: unknown): DashboardQueryInput {
   const widgets: DashboardWidgetRequest[] = [];
   if (!Array.isArray(raw.widgets)) {
     fields.widgets = 'Wajib berupa daftar';
-  } else if (raw.widgets.length > QUERY_WIDGETS_MAX) {
-    fields.widgets = `Maksimal ${QUERY_WIDGETS_MAX} widget`;
+  } else if (widgetListTooLong(raw.widgets)) {
+    fields.widgets = WIDGETS_TOO_MANY_MESSAGE;
   } else {
     const seen = new Set<string>();
     for (const [index, entry] of raw.widgets.entries()) {

@@ -3,7 +3,7 @@ import type { SerialStatus } from '@shared/serials';
 import { Link } from '@tanstack/react-router';
 import { ChevronRight } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
-import { formatDay, STATUS_LABEL, TEAM_LABEL } from '../lib/labels';
+import { formatDay, formatStamp, STATUS_LABEL, TEAM_LABEL } from '../lib/labels';
 
 /** Kejadian yang menutup laporan: dinyatakan rusak, atau cek ulang lolos. */
 const CLOSING_TYPES = new Set(['declare_broken', 'recheck_pass']);
@@ -53,7 +53,7 @@ export function CaseCard({
           <p className="text-sm font-semibold">
             <Link
               to="/serial/reports/$caseId"
-              params={{ caseId: caseInfo.id }}
+              params={{ caseId: caseInfo.reportId || caseInfo.id }}
               aria-label={`Buka laporan ${caseInfo.number}`}
               className="font-mono text-info-text underline-offset-4 outline-none after:absolute after:inset-0 after:rounded-lg hover:underline focus-visible:after:ring-2 focus-visible:after:ring-ring"
             >
@@ -79,7 +79,20 @@ export function CaseCard({
         </div>
       </div>
       <ul aria-label="Ringkasan laporan" className="mt-3 space-y-0.5 text-sm">
-        {closed && caseInfo.outcome ? (
+        {caseInfo.removedAt ? (
+          <>
+            <li>
+              Status unit:{' '}
+              <Badge variant="soft" color="secondary">
+                Dikeluarkan
+              </Badge>
+            </li>
+            <li>
+              Dikeluarkan {formatStamp(caseInfo.removedAt)}
+              {caseInfo.removedReason ? ` · Alasan: ${caseInfo.removedReason}` : ''}
+            </li>
+          </>
+        ) : closed && caseInfo.outcome ? (
           <>
             <li>
               Hasil:{' '}

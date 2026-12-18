@@ -99,6 +99,7 @@ import {
   loadSerialRow,
   loadSerialRowByNumber,
   loadSerialStickers,
+  pairItemGuardStmt,
   SERIAL_PER_BU_ARMS_MAX,
   type SerialBuHistoryRow,
   type SerialColumn,
@@ -123,6 +124,7 @@ interface OptionRow {
   key: string;
   proof_required: number | string;
   proof_min: number | string;
+  serial_count: number | string;
 }
 
 const placeholders = (count: number): string => Array.from({ length: count }, () => '?').join(',');
@@ -168,7 +170,7 @@ export async function queryItemOptions(
   }
   const effectiveLimit = byIds ? (input.itemIds?.length ?? 0) : limit;
   const rows = await env.DB.prepare(
-    `SELECT i.id, b.name AS brand_name, i.model, i.\`key\`, i.proof_required, i.proof_min FROM items i LEFT JOIN brands b ON b.id = i.brand_id WHERE ${liveWhere('i')} AND ${where.join(' AND ')} ORDER BY i.\`key\` LIMIT ?`,
+    `SELECT i.id, b.name AS brand_name, i.model, i.\`key\`, i.proof_required, i.proof_min, i.serial_count FROM items i LEFT JOIN brands b ON b.id = i.brand_id WHERE ${liveWhere('i')} AND ${where.join(' AND ')} ORDER BY i.\`key\` LIMIT ?`,
   )
     .bind(...binds, effectiveLimit + 1)
     .all<OptionRow>();
@@ -196,6 +198,8 @@ export async function queryItemOptions(
       buOptions,
       proofRequired: Number(row.proof_required) === 1,
       proofMin: Number(row.proof_min),
+      // Item berpasangan: pemilih di Catat Serial memakainya untuk menampilkan field SN 2 (tiada = 1).
+      ...(Number(row.serial_count) === 2 ? { serialCount: 2 as const } : {}),
     };
   });
   return {
@@ -812,12 +816,18 @@ function orNull(value: string): string | null {
 
 function toCase(row: SerialCaseRow): SerialCaseDto {
   const outcome = row.outcome.trim();
+  const reportId = row.report_id.trim();
+  const removedAt = row.removed_at.trim();
+  const hash = row.number.indexOf('#');
+  const displayNumber = hash === -1 ? row.number : row.number.slice(0, hash);
   return {
     id: row.id.trim(),
-    number: row.number,
+    number: displayNumber,
     openedOn: row.opened_on,
     closedOn: orNull(row.closed_on),
     outcome: outcome === 'good' || outcome === 'broken' ? outcome : null,
+    ...(reportId === '' ? {} : { reportId }),
+    ...(removedAt === '' ? {} : { removedAt, removedReason: row.removed_reason }),
   };
 }
 
@@ -843,6 +853,7 @@ export function toSummary(row: SerialRow): SerialSummaryDto {
     transitToLocationName: orNull(row.transit_to_name ?? ''),
     transitOn: orNull(row.transit_on),
     openCaseNumber: orNull(row.open_case_number ?? ''),
+    openReportId: orNull(row.open_report_id ?? ''),
     hasProofPhotos: Number(row.has_proof) === 1,
     proofProblemCount: Number(row.proof_problem),
     createdAt: row.created_at,
@@ -1163,6 +1174,7 @@ export async function loadWritableRow(
 function numberStatements(
   env: Env,
   serialId: string,
+  itemId: string,
   change: {
     serial: string | undefined;
     currentSerial: string;
@@ -1194,11 +1206,13 @@ function numberStatements(
   return [
     ...(change.serial !== undefined ? [slotUpdate(1, change.serial)] : []),
     ...(change.serial2 !== undefined
-      ? [
-          change.currentSerial2 === ''
-            ? insertSerialNumberStmt(env.DB, serialId, 2, change.serial2)
-            : slotUpdate(2, change.serial2),
-        ]
+      ? change.currentSerial2 === ''
+        ? [
+            // Nomor ke-2 BARU: item harus masih berserial dua saat komit (lihat `pairItemGuardStmt`).
+            pairItemGuardStmt(env.DB, itemId),
+            insertSerialNumberStmt(env.DB, serialId, 2, change.serial2),
+          ]
+        : [slotUpdate(2, change.serial2)]
       : []),
   ];
 }
@@ -1373,7 +1387,7 @@ async function updateOnce(
       }),
       // Slot 1 (`serial_numbers`) mencerminkan `serials.serial`; nomor ke-2 ditulis di slot 2. Menukar kedua nomor lewat
       // satu nomor sementara (unik per unit) agar indeks unik tidak menolak langkah di tengah.
-      ...numberStatements(env, row.id.trim(), {
+      ...numberStatements(env, row.id.trim(), row.item_id.trim(), {
         serial: set.serial === undefined ? undefined : String(set.serial),
         currentSerial: row.serial,
         serial2: nextSerial2,

@@ -29,7 +29,8 @@ export type FileOwnerType =
   | 'stickerguide'
   | 'postel'
   | 'serial'
-  | 'serialproof';
+  | 'serialproof'
+  | 'serialreport';
 
 /** Lampiran Postel (stiker 4b): gambar dan PDF. */
 export const POSTEL_FILE_MIME_TYPES = [

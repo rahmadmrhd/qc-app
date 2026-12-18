@@ -35,9 +35,13 @@ function FormDialogContent({
   className,
   children,
   onOpenAutoFocus,
+  autoFocusField = true,
   'aria-describedby': describedBy,
   ...props
-}: React.ComponentProps<typeof AlertDialogContent>) {
+}: React.ComponentProps<typeof AlertDialogContent> & {
+  /** Fokus otomatis field pertama di desktop non-sentuh (nonaktifkan pada form edit). */
+  autoFocusField?: boolean;
+}) {
   const contentRef = useRef<HTMLDivElement | null>(null);
   const stopObserving = useRef<(() => void) | null>(null);
   // Isi dialog dipasang di portal setelah efek pertama, jadi pengukuran lewat ref callback (bukan useEffect).
@@ -71,22 +75,27 @@ function FormDialogContent({
     <AlertDialogContent
       ref={attach}
       className={`data-[size=default]:max-w-[calc(100%-2rem)] data-[size=default]:sm:max-w-sm ${FULL_ON_PHONE} ${className ?? ''}`}
-      // Bawaan AlertDialog memfokuskan tombol Batal; form lebih baik memfokus isian pertama.
+      // Bawaan AlertDialog memfokuskan tombol Batal; dialog tambah di desktop memfokus isian pertama, sedangkan
+      // form edit, ponsel (< 768 px), dan perangkat sentuh memfokus kontainer dialog agar tak memicu keyboard.
       onOpenAutoFocus={(event) => {
         onOpenAutoFocus?.(event);
         if (event.defaultPrevented) return;
         event.preventDefault();
-        // Ponsel: jangan langsung memunculkan papan ketik layar (menutup separuh form); fokus ke dialog saja.
-        if (
+        const narrow =
           typeof window.matchMedia === 'function' &&
-          !window.matchMedia(WIDE_VIEWPORT_QUERY).matches
-        ) {
-          contentRef.current?.focus();
+          !window.matchMedia(WIDE_VIEWPORT_QUERY).matches;
+        const touchOnly =
+          typeof navigator !== 'undefined' &&
+          navigator.maxTouchPoints > 0 &&
+          typeof window.matchMedia === 'function' &&
+          window.matchMedia('(pointer: coarse)').matches;
+        if (!autoFocusField || narrow || touchOnly) {
+          contentRef.current?.focus({ preventScroll: true });
           return;
         }
         contentRef.current
           ?.querySelector<HTMLElement>(
-            'input:not([type=hidden]), textarea, select, [role=combobox]',
+            'input:not([type=hidden]):not([disabled]), textarea:not([disabled]), select:not([disabled]), [role=combobox]:not([aria-disabled=true])',
           )
           ?.focus();
       }}

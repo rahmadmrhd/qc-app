@@ -1,22 +1,31 @@
 import { act, renderHook } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { expect, test, vi } from 'vitest';
-import { type FilterDraftApi, FilterDraftContext, useChipDraft } from './filter-draft';
+import {
+  type FilterDraftApi,
+  FilterDraftContext,
+  type FilterDraftEntry,
+  useChipDraft,
+} from './filter-draft';
 
 function makeChip() {
-  let flush: (() => void) | null = null;
+  let registered: FilterDraftEntry | null = null;
   const api: FilterDraftApi = {
-    register(fn) {
-      flush = fn;
+    register(entry) {
+      registered = entry;
       return () => {
-        if (flush === fn) flush = null;
+        if (registered === entry) registered = null;
       };
     },
   };
   const wrapper = ({ children }: { children: ReactNode }) => (
     <FilterDraftContext.Provider value={api}>{children}</FilterDraftContext.Provider>
   );
-  return { wrapper, close: () => act(() => flush?.()) };
+  return {
+    wrapper,
+    close: () => act(() => registered?.flush()),
+    cancel: () => act(() => registered?.discard()),
+  };
 }
 
 test('tanpa chip: nilai dan komit apa adanya', () => {
@@ -87,4 +96,17 @@ test('pilih lalu batal pilih (draf sama dengan value) tanpa komit dan tanpa draf
   close();
   expect(commit).not.toHaveBeenCalled();
   expect(result.current[0]).toBe('a');
+});
+
+test('discard membuang draf ke nilai lama tanpa komit dan flush sesudahnya tak mengomit', () => {
+  const { wrapper, close, cancel } = makeChip();
+  const commit = vi.fn();
+  const { result } = renderHook(() => useChipDraft<string>('a', commit), { wrapper });
+  act(() => result.current[1]('b'));
+  expect(result.current[0]).toBe('b');
+  cancel();
+  expect(commit).not.toHaveBeenCalled();
+  expect(result.current[0]).toBe('a');
+  close();
+  expect(commit).not.toHaveBeenCalled();
 });

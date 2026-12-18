@@ -9,7 +9,6 @@ const DAY_MS = 86_400_000;
 const WIB_OFFSET_MS = 7 * 3_600_000;
 
 export const REPORT_LIMITS = {
-  widgetsMax: 12,
   perOwner: 20,
   recipientsMax: 20,
   nameMax: 120,

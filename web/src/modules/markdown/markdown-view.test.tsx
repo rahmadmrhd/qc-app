@@ -78,3 +78,17 @@ test('rujukan qcfile: yang tidak sah tidak dirender sebagai gambar', () => {
   );
   expect(container.querySelector('img')).toBeNull();
 });
+
+test('mention @SERIAL di dalam tautan tidak menjadi tombol (tanpa elemen interaktif bersarang)', () => {
+  const { container } = render(
+    <MarkdownView
+      source={'lihat [tiket @SN1](https://contoh.id) dan @SN1 biasa'}
+      mentions={{ serials: new Set(['SN1']) }}
+    />,
+  );
+  const link = container.querySelector('a');
+  expect(link).not.toBeNull();
+  expect(link?.querySelector('button')).toBeNull();
+  // Di luar tautan, mention tetap menjadi tombol.
+  expect(screen.getAllByRole('button', { name: '@SN1' })).toHaveLength(1);
+});

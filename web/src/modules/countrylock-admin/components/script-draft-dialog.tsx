@@ -209,6 +209,7 @@ export function ScriptDraftDialog({
         isStaged ? (draftName === undefined ? 'Tambahkan ke daftar' : 'Perbarui') : 'Simpan'
       }
       size="xl"
+      autoFocusField={draftName === undefined}
     >
       <form ref={form} id={FORM_ID} onSubmit={submit} className="min-w-0 space-y-4">
         {chooseArea && !isStaged ? (

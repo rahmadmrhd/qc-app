@@ -66,6 +66,8 @@ export const RESET_TABLES = [
   'serial_events',
   'serial_stickers',
   'serial_cases',
+  'serial_report_events',
+  'serial_reports',
   'serial_business_units',
   'serial_numbers',
   'serials',

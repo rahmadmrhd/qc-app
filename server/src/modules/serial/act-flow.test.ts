@@ -210,7 +210,11 @@ describe('report_failure (baris 1)', () => {
     expect(JSON.parse(last?.changes_json ?? '[]')).toEqual([
       { field: 'status', from: 'Lolos', to: 'Dilaporkan' },
     ]);
-    expect(JSON.parse(last?.data_json ?? '{}')).toEqual({ caseNumber: CASE_1 });
+    expect(JSON.parse(last?.data_json ?? '{}')).toEqual({
+      caseNumber: CASE_1,
+      reportId: expect.any(String),
+      reportNumber: CASE_1,
+    });
     expect((await casesOf())[0]).toMatchObject({ number: CASE_1, closed_on: '', outcome: '' });
   });
 

@@ -5,7 +5,7 @@ import { restCall } from '@server-test/rest-call';
 import { jsonOf, restClient } from '@server-test/rest-client';
 import { seedSticker, seedStickerType } from '@server-test/sticker-fixtures';
 import { createTestEnv, type TestEnv } from '@server-test/test-env';
-import type { WidgetId } from '@shared/dashboard';
+import { WIDGET_IDS, type WidgetId } from '@shared/dashboard';
 import { WIDGET_IMPLS, type WidgetImpl } from './registry';
 
 setDefaultTimeout(60_000);
@@ -106,9 +106,11 @@ describe('dashboard.query', () => {
     expect(good.status).toBe(200);
   });
 
-  test('31 widget = VALIDATION', async () => {
-    const response = await query(Array.from({ length: 31 }, () => ({ id: 'hs.created' })));
-    expect(response.status).toBe(422);
+  test('widget ganda = VALIDATION; tanpa batas jumlah (semua WIDGET_IDS sah)', async () => {
+    const duplicate = await query([{ id: 'hs.created' }, { id: 'hs.created' }]);
+    expect(duplicate.status).toBe(422);
+    const all = await query(WIDGET_IDS.map((id) => ({ id })));
+    expect(all.status).toBe(200);
   });
 
   test('rentang tak sah atau filter global lebih dari 20 nilai = VALIDATION', async () => {

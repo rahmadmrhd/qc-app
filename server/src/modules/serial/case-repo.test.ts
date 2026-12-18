@@ -13,6 +13,7 @@ import {
   setCaseOriginStmt,
 } from './case-repo';
 import { insertEventStmt, insertNextEventStmt } from './repo';
+import { backfillSerialReports, loadReportRow } from './report-repo';
 
 setDefaultTimeout(60_000);
 
@@ -311,5 +312,58 @@ describe('kejadian membawa case_id', () => {
       ['e-none', '', 3],
       ['sn1-e1', '', 1],
     ]);
+  });
+});
+
+describe('penomoran banyak unit dan backfillSerialReports', () => {
+  test('reserveCaseNumber mengenali akhiran #n sehingga nomor berikut tidak bentrok', async () => {
+    await env.DB.batch([
+      insertCaseStmt(env.DB, {
+        id: 'c-hash',
+        number: 'LP/SBY/2611-0005#3',
+        serialId: 'sn1',
+        buId: 'bu-a',
+        openedOn: '2026-11-20',
+        now: NOW,
+        actorEmail: 'a@x.com',
+      }),
+    ]);
+    expect((await reserveCaseNumber(env, BU, PERIOD)).number).toBe('LP/SBY/2611-0006');
+  });
+
+  test('backfillSerialReports idempoten menautkan kasus yatim dan menyalin catatan report_failure', async () => {
+    await env.DB.batch([
+      insertCaseStmt(env.DB, {
+        id: 'c-legacy',
+        number: 'LP/SBY/2611-0010',
+        serialId: 'sn1',
+        buId: 'bu-a',
+        openedOn: '2026-11-20',
+        now: NOW,
+        actorEmail: 'pelapor@x.com',
+      }),
+      insertNextEventStmt(env.DB, {
+        id: 'ev-leg',
+        serialId: 'sn1',
+        caseId: 'c-legacy',
+        type: 'report_failure',
+        occurredOn: '2026-11-20',
+        now: NOW,
+        actorId: 'u',
+        actorName: 'Pelapor',
+        actorTeam: 'qc',
+        message: 'Rusak warisan',
+        changes: [],
+        data: {},
+      }),
+    ]);
+    expect(await backfillSerialReports(env.DB)).toBe(1);
+    expect(await backfillSerialReports(env.DB)).toBe(0);
+    const linked = await env.DB.prepare('SELECT report_id FROM serial_cases WHERE id = ?')
+      .bind('c-legacy')
+      .first<{ report_id: string }>();
+    expect(linked?.report_id).not.toBe('');
+    const parent = linked ? await loadReportRow(env.DB, linked.report_id) : null;
+    expect(parent).toMatchObject({ number: 'LP/SBY/2611-0010', note: 'Rusak warisan' });
   });
 });

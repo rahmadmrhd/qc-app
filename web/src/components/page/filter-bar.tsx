@@ -1,13 +1,15 @@
 import { ListFilter, Search, X } from 'lucide-react';
 import { type ReactNode, useCallback, useMemo, useRef, useState } from 'react';
 import { ComboboxInlineContext } from '@/components/combobox';
-import { FilterDraftContext } from '@/components/page/filter-draft';
+import { FilterDraftContext, type FilterDraftEntry } from '@/components/page/filter-draft';
+import { Button } from '@/components/ui/button';
 import { InputGroup, InputGroupAddon, InputGroupInput } from '@/components/ui/input-group';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import {
   Sheet,
   SheetContent,
   SheetDescription,
+  SheetFooter,
   SheetHeader,
   SheetTitle,
   SheetTrigger,
@@ -76,8 +78,10 @@ export function multiFilterDisplay(labels: readonly string[]): string | null {
  * (< 768 px) SELALU lembar bawah, di desktop popover. Combobox di dalamnya (`ComboboxInlineContext`) merender
  * daftarnya di tempat, jadi hanya ada SATU lapisan terbuka (tanpa popover/dropdown bersarang; B2, B2c). Memilih satu
  * nilai menutup chip dan langsung diterapkan; kontrol banyak pilihan, tanggal, dan centang menahan perubahannya sebagai
- * draf (`useChipDraft`) dan menerapkannya SEKALI saat chip menutup, lewat jalan apa pun (Esc, klik luar, tombol
- * kembali, seret turun, X; R8, R9). Tombol chip menampilkan nilai lama sampai draf diterapkan.
+ * draf (`useChipDraft`) dan menerapkannya SEKALI saat chip menutup lewat Terapkan atau penutupan biasa (Esc, klik
+ * luar, tombol kembali, seret turun, X; R8, R9), sedangkan tombol Batal membuang draf tanpa komit dan menutup chip.
+ * Tombol Terapkan & Batal tampil bila chip memuat kontrol berdraf; tombol chip menampilkan nilai lama sampai draf
+ * diterapkan.
  */
 export function FilterChip({
   label,
@@ -96,20 +100,27 @@ export function FilterChip({
   const filled = display !== undefined && display !== null && display !== '';
   const phone = useIsMobile();
   const [open, setOpen] = useState(false);
-  const drafts = useRef(new Set<() => void>());
-  // Menutup = tutup dulu, lalu terapkan semua draf (tiap penguras mengosongkan drafnya sebelum memanggil komit, jadi
+  const drafts = useRef(new Set<FilterDraftEntry>());
+  const [hasDraft, setHasDraft] = useState(false);
+  // Menerapkan = tutup dulu, lalu kuras semua draf (tiap penguras mengosongkan drafnya sebelum memanggil komit, jadi
   // penutupan ulang oleh navigasi ponsel lewat `runAfterOverlays` tidak mengomit dua kali).
-  const close = useCallback(() => {
+  const apply = useCallback(() => {
     setOpen(false);
-    for (const flush of [...drafts.current]) flush();
+    for (const entry of [...drafts.current]) entry.flush();
   }, []);
-  const inline = useMemo(() => ({ onPicked: close }), [close]);
+  const cancel = useCallback(() => {
+    for (const entry of [...drafts.current]) entry.discard();
+    setOpen(false);
+  }, []);
+  const inline = useMemo(() => ({ onPicked: apply }), [apply]);
   const draftApi = useMemo(
     () => ({
-      register: (flush: () => void) => {
-        drafts.current.add(flush);
+      register: (entry: FilterDraftEntry) => {
+        drafts.current.add(entry);
+        setHasDraft(true);
         return () => {
-          drafts.current.delete(flush);
+          drafts.current.delete(entry);
+          setHasDraft(drafts.current.size > 0);
         };
       },
     }),
@@ -118,9 +129,9 @@ export function FilterChip({
   const onOpenChange = useCallback(
     (next: boolean) => {
       if (next) setOpen(true);
-      else close();
+      else apply();
     },
-    [close],
+    [apply],
   );
   const trigger = (
     <button
@@ -164,6 +175,28 @@ export function FilterChip({
               <SheetDescription className="sr-only">Atur filter {label}.</SheetDescription>
             </SheetHeader>
             <div className="min-h-0 flex-1 space-y-2 overflow-y-auto px-4 pb-4">{body}</div>
+            {hasDraft ? (
+              <SheetFooter className="flex-row border-t pt-3 pb-[calc(1rem+env(safe-area-inset-bottom))]">
+                <Button
+                  type="button"
+                  variant="outline"
+                  color="primary"
+                  className="flex-1"
+                  onClick={cancel}
+                >
+                  Batal
+                </Button>
+                <Button
+                  type="button"
+                  variant="solid"
+                  color="primary"
+                  className="flex-1"
+                  onClick={apply}
+                >
+                  Terapkan
+                </Button>
+              </SheetFooter>
+            ) : null}
           </SheetContent>
         </Sheet>
       ) : (
@@ -171,6 +204,19 @@ export function FilterChip({
           <PopoverTrigger asChild>{trigger}</PopoverTrigger>
           <PopoverContent align="start" className="w-72 max-w-[calc(100vw-2rem)]">
             {body}
+            {hasDraft ? (
+              <div
+                data-slot="filter-chip-actions"
+                className="flex items-center justify-end gap-2 border-t pt-2.5"
+              >
+                <Button type="button" size="sm" variant="outline" color="primary" onClick={cancel}>
+                  Batal
+                </Button>
+                <Button type="button" size="sm" variant="solid" color="primary" onClick={apply}>
+                  Terapkan
+                </Button>
+              </div>
+            ) : null}
           </PopoverContent>
         </Popover>
       )}

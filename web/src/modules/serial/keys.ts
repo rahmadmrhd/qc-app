@@ -1,4 +1,4 @@
-import type { SerialCaseListInput, SerialListInput } from '@shared/contract';
+import type { SerialCaseListInput, SerialListInput, SerialReportListInput } from '@shared/contract';
 
 export const serialKeys = {
   all: ['serial'] as const,
@@ -21,6 +21,11 @@ export const serialKeys = {
   casePage: (filter: Omit<SerialCaseListInput, 'cursor'>) => ['serial', 'cases', filter] as const,
   /** Detail satu laporan: di bawah awalan `cases` agar ikut ditandai/dimuat ulang bersama daftar laporan. */
   caseOne: (id: string) => ['serial', 'cases', 'one', id] as const,
+  /** Daftar Laporan Rusak banyak unit (satu baris per LP induk). */
+  reports: ['serial', 'reports'] as const,
+  reportPage: (filter: Omit<SerialReportListInput, 'cursor'>) =>
+    ['serial', 'reports', filter] as const,
+  reportOne: (id: string) => ['serial', 'reports', 'one', id] as const,
   itemOptions: (query: string) => ['serial', 'itemOptions', query] as const,
   itemsById: (ids: readonly string[]) => ['serial', 'itemsById', [...ids].sort()] as const,
   creatorOptions: (query: string) => ['serial', 'creatorOptions', query] as const,

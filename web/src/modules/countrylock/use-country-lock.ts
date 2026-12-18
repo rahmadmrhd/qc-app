@@ -227,13 +227,24 @@ export function blockerOf(
   bundleStatus: BundleStatus | null,
   networkStatus: NetworkStatus | null = null,
   routerStatus: RouterStatus | null = null,
+  rotationDrift: 'none' | 'half' | 'diverged' | null = null,
 ): string | null {
   return (
     bundleBlockerOf(bundleStatus) ??
     networkStatus?.held ??
     routerSyncBlockerOf(routerStatus) ??
+    rotationDriftBlockerOf(rotationDrift) ??
     draftBlockerOf(draft)
   );
+}
+
+/** Pesan blokir drift rotasi interface (review PR 217-221): `half`/`diverged` = port router tak sesuai rencana. */
+export const ROTATION_DRIFT_BLOCK =
+  'Interface router belum konsisten, selesaikan rotasi interface dulu';
+
+/** Drift `half`/`diverged` (mis. dua port perangkat aktif sekaligus) memblokir inject: perangkat salah bisa terinject. */
+function rotationDriftBlockerOf(drift: 'none' | 'half' | 'diverged' | null): string | null {
+  return drift === 'half' || drift === 'diverged' ? ROTATION_DRIFT_BLOCK : null;
 }
 
 /** Id inject: hanya huruf, angka, `_` dan `-` (skema kontrak jembatan). */
@@ -300,7 +311,13 @@ export function useCountryLock(
   const targetRef = useRef<PendingTarget>({});
   const draftRef = useRef(draft);
   draftRef.current = draft;
-  const injectBlocker = blockerOf(draft, bundleStatus, networkStatus, routerStatus);
+  const injectBlocker = blockerOf(
+    draft,
+    bundleStatus,
+    networkStatus,
+    routerStatus,
+    routerRotation.status?.drift ?? null,
+  );
   const injectBlockerRef = useRef<string | null>(injectBlocker);
   injectBlockerRef.current = injectBlocker;
   const formCompleteRef = useRef(true);

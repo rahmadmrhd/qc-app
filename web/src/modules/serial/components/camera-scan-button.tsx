@@ -1,4 +1,4 @@
-import { Camera } from 'lucide-react';
+import { ScanBarcode } from 'lucide-react';
 import { lazy, Suspense, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { type ScanFeedback, unlockScanAudio } from '../lib/scan-feedback';
@@ -87,7 +87,7 @@ export function CameraScanButton({
           setOpen(true);
         }}
       >
-        <Camera aria-hidden />
+        <ScanBarcode aria-hidden />
       </Button>
       {open && strict ? (
         <Suspense fallback={null}>

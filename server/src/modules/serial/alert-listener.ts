@@ -5,7 +5,7 @@ import { serialAlertJobStmt } from './alert-job';
 
 /**
  * Pendengar `serial.declared_broken`: memasang satu baris job surel ke `batch()` aksi (atomik dengan aksinya; aksi yang
- * gagal atau stale tidak meninggalkan job). Dipasang lewat impor efek-samping dari `act.ts`.
+ * gagal atau stale tidak meninggalkan job). Mendukung aksi tunggal maupun batch banyak unit sekaligus dalam satu surel.
  */
 function brokenListener(env: Env, payload: SerialBrokenPayload): DbStatement[] {
   return [
@@ -13,6 +13,9 @@ function brokenListener(env: Env, payload: SerialBrokenPayload): DbStatement[] {
       serialId: payload.serialId,
       caseId: payload.caseId,
       eventId: payload.eventId,
+      ...(payload.reportId ? { reportId: payload.reportId } : {}),
+      ...(payload.items ? { items: payload.items } : {}),
+      ...(payload.batchMessage !== undefined ? { batchMessage: payload.batchMessage } : {}),
     }),
   ];
 }

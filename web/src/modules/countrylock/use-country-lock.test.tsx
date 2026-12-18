@@ -83,6 +83,17 @@ describe('blockerOf (gerbang inject router, langkah 4)', () => {
     );
   });
 
+  test('drift rotasi interface half/diverged memblokir inject; none tidak', () => {
+    const inSync = routerStatusWith('in-sync');
+    for (const drift of ['half', 'diverged'] as const) {
+      expect(blockerOf(draftOk, bundleStatusReady, null, inSync, drift)).toBe(
+        'Interface router belum konsisten, selesaikan rotasi interface dulu',
+      );
+    }
+    expect(blockerOf(draftOk, bundleStatusReady, null, inSync, 'none')).toBeNull();
+    expect(blockerOf(draftOk, bundleStatusReady, null, inSync, null)).toBeNull();
+  });
+
   test('router in-sync -> tidak diblokir karenanya (hasil akhir mengikuti draft seperti sebelumnya)', () => {
     const reason = blockerOf(draftOk, bundleStatusReady, null, routerStatusWith('in-sync'));
     expect(reason).toBeNull();

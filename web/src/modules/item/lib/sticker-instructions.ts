@@ -150,18 +150,30 @@ export function rotatedDimensions(
   return rotation === 90 || rotation === 270 ? { width: height, height: width } : { width, height };
 }
 
-/** Gaya CSS `<img>` di dalam bingkai ber-`container-type: size` agar gambar terputar pas mengisi bingkai. */
-export function rotatedImageStyle(rotation: PhotoRotation): CSSProperties | undefined {
+/**
+ * Gaya CSS `<img>` di dalam bingkai ber-`aspect-ratio` sesuai `rotatedDimensions(width, height, rotation)`.
+ * Memakai persentase eksak terhadap dimensi bingkai tanpa `container-type: size` (yang mengganggu `aspect-ratio`
+ * dan flex di peramban).
+ */
+export function rotatedImageStyle(
+  rotation: PhotoRotation,
+  width?: number,
+  height?: number,
+): CSSProperties | undefined {
   if (rotation === 0) return undefined;
   if (rotation === 180) return { transform: 'rotate(180deg)' };
+  const hasDimensions = Boolean(width && width > 0 && height && height > 0);
+  const w = hasDimensions ? (width as number) : 4;
+  const h = hasDimensions ? (height as number) : 3;
   return {
     top: '50%',
     left: '50%',
     right: 'auto',
     bottom: 'auto',
-    width: '100cqh',
-    height: '100cqw',
+    width: `${(w / h) * 100}%`,
+    height: `${(h / w) * 100}%`,
     maxWidth: 'none',
+    maxHeight: 'none',
     transform: `translate(-50%, -50%) rotate(${rotation}deg)`,
   };
 }

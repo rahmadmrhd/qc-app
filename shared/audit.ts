@@ -20,16 +20,17 @@ export type AuditTargetKind =
   | 'dashboardShare'
   | 'dashboardReport'
   | 'serial'
+  | 'serialReport'
   | 'handover'
   | 'warehouseOrder'
   | 'warehouseReady'
   | 'arrival';
 
 /**
- * Jenis entitas yang riwayatnya dibaca lewat `activity.list` (panel aktivitas View). Serial TIDAK termasuk: riwayatnya
- * `serial_events` (`serials.history`).
+ * Jenis entitas yang riwayatnya dibaca lewat `activity.list` (panel aktivitas View). Serial dan LP TIDAK termasuk:
+ * riwayatnya dibaca dari `serial_events` / `serial_report_events`.
  */
-export type ActivityKind = Exclude<AuditTargetKind, 'serial'>;
+export type ActivityKind = Exclude<AuditTargetKind, 'serial' | 'serialReport'>;
 
 export const ACTIVITY_KINDS: readonly ActivityKind[] = [
   'item',
@@ -66,6 +67,7 @@ const PREFIX_KINDS: Readonly<Record<string, AuditTargetKind>> = {
   location: 'location',
   businessunit: 'businessUnit',
   serial: 'serial',
+  serialreport: 'serialReport',
   handover: 'handover',
   // Keluar Gudang: semua aksi `serialwh.*` bertarget id catatan SO (panel aktivitas detail SO di Riwayat).
   serialwh: 'warehouseOrder',

@@ -413,6 +413,7 @@ interface ExistingRow {
   bu_code: string;
   bu_name: string;
   status: string;
+  custody: string;
   open_case_id: string;
   brand_name: string | null;
   model: string | null;
@@ -439,7 +440,7 @@ export async function lookupSerialsMany(
   if (serials.length === 0) return { found: [] };
   const marks = serials.map(() => '?').join(', ');
   const rows = await env.DB.prepare(
-    `SELECT s.id, s.serial, s.item_id, s.bu_id, s.location_id, bu.code AS bu_code, bu.name AS bu_name, s.status, s.open_case_id, b.name AS brand_name, i.model, i.proof_required, i.proof_min FROM serials s JOIN business_units bu ON bu.id = s.bu_id LEFT JOIN items i ON i.id = s.item_id LEFT JOIN brands b ON b.id = i.brand_id WHERE ${liveWhere('s')} AND s.id IN (SELECT sn.serial_id FROM serial_numbers sn WHERE sn.serial IN (${marks}) AND sn.deleted_at = '') ORDER BY ${SERIAL_PICK_ORDER_SQL}`,
+    `SELECT s.id, s.serial, s.item_id, s.bu_id, s.location_id, bu.code AS bu_code, bu.name AS bu_name, s.status, s.custody, s.open_case_id, b.name AS brand_name, i.model, i.proof_required, i.proof_min FROM serials s JOIN business_units bu ON bu.id = s.bu_id LEFT JOIN items i ON i.id = s.item_id LEFT JOIN brands b ON b.id = i.brand_id WHERE ${liveWhere('s')} AND s.id IN (SELECT sn.serial_id FROM serial_numbers sn WHERE sn.serial IN (${marks}) AND sn.deleted_at = '') ORDER BY ${SERIAL_PICK_ORDER_SQL}`,
   )
     .bind(...serials)
     .all<ExistingRow>();
@@ -499,6 +500,7 @@ export async function lookupSerialsMany(
   const visible = chosen.filter((entry) => readable.has(entry.bu_id.trim()));
   const latest = new Map<string, { at: string; actor: string }>();
   const locationNames = new Map<string, string>();
+  const openCases = new Map<string, { caseId: string; reportId: string; number: string }>();
   if (visible.length > 0) {
     const visibleIds = visible.map((entry) => entry.id.trim());
     const events = await env.DB.prepare(
@@ -521,6 +523,25 @@ export async function lookupSerialsMany(
       for (const location of locations.results)
         locationNames.set(location.id.trim(), location.name);
     }
+    const openCaseIds = [
+      ...new Set(visible.map((entry) => entry.open_case_id.trim()).filter((v) => v !== '')),
+    ];
+    if (openCaseIds.length > 0) {
+      const caseRows = await env.DB.prepare(
+        `SELECT c.id, c.report_id, COALESCE(NULLIF(r.number, ''), c.number) AS lp_number FROM serial_cases c LEFT JOIN serial_reports r ON r.id = c.report_id WHERE c.id IN (${openCaseIds.map(() => '?').join(', ')})`,
+      )
+        .bind(...openCaseIds)
+        .all<{ id: string; report_id: string; lp_number: string }>();
+      for (const c of caseRows.results) {
+        const raw = c.lp_number.trim();
+        const hash = raw.indexOf('#');
+        openCases.set(c.id.trim(), {
+          caseId: c.id.trim(),
+          reportId: c.report_id.trim(),
+          number: hash === -1 ? raw : raw.slice(0, hash),
+        });
+      }
+    }
   }
   const found = chosen.map((entry): SerialExistingDto => {
     const id = entry.id.trim();
@@ -531,10 +552,16 @@ export async function lookupSerialsMany(
     const unitLocationId = entry.location_id.trim();
     const unitLocationLabel = reveal ? locationNames.get(unitLocationId) : undefined;
     const status = entry.status.trim();
+    const custody = entry.custody.trim();
+    const openCaseId = entry.open_case_id.trim();
+    const openCaseInfo = reveal && openCaseId !== '' ? openCases.get(openCaseId) : undefined;
     const required = Number(entry.proof_required ?? 0) === 1;
-    const numbers = numbersOfUnit.get(id) ?? [entry.serial];
+    const allNumbers = numbersOfUnit.get(id) ?? [entry.serial];
+    // Pengungkapan lintas BU minimal (review PR 217-221): unit di BU yang tak terbaca hanya mengembalikan nomor yang
+    // dikirim pengguna sendiri, bukan nomor pasangannya.
+    const numbers = reveal ? allNumbers : allNumbers.filter((number) => serials.includes(number));
     return {
-      serial: entry.serial,
+      serial: reveal ? entry.serial : (numbers[0] ?? entry.serial),
       ...(numbers.length > 1 ? { serials: numbers } : {}),
       id,
       itemId: entry.item_id.trim(),
@@ -543,7 +570,17 @@ export async function lookupSerialsMany(
       buCode: entry.bu_code.trim(),
       ...(reveal ? { buName: entry.bu_name.trim() } : {}),
       status: (SERIAL_STATUS_SET.includes(status) ? status : 'good') as SerialStatus,
-      hasOpenCase: entry.open_case_id.trim() !== '',
+      ...(reveal
+        ? { custody: custody === 'transit' || custody === 'service' ? custody : 'qc' }
+        : {}),
+      hasOpenCase: openCaseId !== '',
+      ...(openCaseInfo
+        ? {
+            openCaseId: openCaseInfo.caseId,
+            ...(openCaseInfo.reportId !== '' ? { openReportId: openCaseInfo.reportId } : {}),
+            openReportNumber: openCaseInfo.number,
+          }
+        : {}),
       proofRequired: required,
       proofMin: Number(entry.proof_min ?? 1),
       ...(reveal && unitLocationId !== '' ? { unitLocationId } : {}),

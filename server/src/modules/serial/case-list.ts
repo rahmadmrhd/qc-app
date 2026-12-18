@@ -38,12 +38,17 @@ import { SERIAL_LIST_DEFAULT_LIMIT } from './validate';
  */
 interface CaseListRow {
   id: string;
+  report_id: string;
+  report_number: string;
   number: string;
   serial_id: string;
   bu_id: string;
   opened_on: string;
   closed_on: string;
   outcome: string;
+  unit_note: string;
+  removed_at: string;
+  removed_reason: string;
   created_at: string;
   created_by: string;
   serial: string;
@@ -56,6 +61,7 @@ interface CaseListRow {
   model: string | null;
   status_changed_on: string | null;
   report_message: string | null;
+  report_note: string | null;
   location_name: string | null;
   /** Aktivitas terakhir laporan (ISO UTC): dasar urutan dan kursor daftar. */
   last_activity: string;
@@ -87,17 +93,21 @@ export function caseSummary(message: string): string {
  * tak pernah berbeda bentuk.
  */
 function caseRowsSql(tail: string): string {
-  return `SELECT c.id, c.number, c.serial_id, c.bu_id, c.opened_on, c.closed_on, c.outcome, c.created_at, c.created_by, s.serial, COALESCE((SELECT n2.serial FROM serial_numbers n2 WHERE n2.serial_id = s.id AND n2.slot = 2 AND n2.deleted_at = s.deleted_at), '') AS serial2, s.status, s.custody, bu.code AS bu_code, bu.name AS bu_name, b.name AS brand_name, i.model, (SELECT e.occurred_on FROM serial_events e WHERE e.serial_id = c.serial_id AND e.changes_json LIKE '%"field":"status"%' ORDER BY e.seq DESC LIMIT 1) AS status_changed_on, (SELECT e.message FROM serial_events e WHERE e.serial_id = c.serial_id AND e.case_id = c.id AND e.type = 'report_failure' ORDER BY e.seq LIMIT 1) AS report_message, l.name AS location_name, ${LAST_ACTIVITY_SQL} AS last_activity FROM serial_cases c JOIN serials s ON s.id = c.serial_id LEFT JOIN locations l ON l.id = s.location_id JOIN business_units bu ON bu.id = c.bu_id LEFT JOIN items i ON i.id = s.item_id LEFT JOIN brands b ON b.id = i.brand_id WHERE ${liveWhere('s')} AND ${tail}`;
+  return `SELECT c.id, c.report_id, COALESCE(NULLIF(r.number, ''), c.number) AS report_number, c.number, c.serial_id, c.bu_id, c.opened_on, c.closed_on, c.outcome, c.unit_note, c.removed_at, c.removed_reason, c.created_at, c.created_by, s.serial, COALESCE((SELECT n2.serial FROM serial_numbers n2 WHERE n2.serial_id = s.id AND n2.slot = 2 AND n2.deleted_at = s.deleted_at), '') AS serial2, s.status, s.custody, bu.code AS bu_code, bu.name AS bu_name, b.name AS brand_name, i.model, (SELECT e.occurred_on FROM serial_events e WHERE e.serial_id = c.serial_id AND e.changes_json LIKE '%"field":"status"%' ORDER BY e.seq DESC LIMIT 1) AS status_changed_on, (SELECT e.message FROM serial_events e WHERE e.serial_id = c.serial_id AND e.case_id = c.id AND e.type = 'report_failure' ORDER BY e.seq LIMIT 1) AS report_message, r.note AS report_note, l.name AS location_name, ${LAST_ACTIVITY_SQL} AS last_activity FROM serial_cases c JOIN serials s ON s.id = c.serial_id LEFT JOIN serial_reports r ON r.id = c.report_id LEFT JOIN locations l ON l.id = s.location_id JOIN business_units bu ON bu.id = c.bu_id LEFT JOIN items i ON i.id = s.item_id LEFT JOIN brands b ON b.id = i.brand_id WHERE ${liveWhere('s')} AND ${tail}`;
 }
 
 function toCaseRowDto(row: CaseListRow, today: string): SerialCaseRowDto {
   const status = row.status.trim();
   const custody = row.custody.trim();
   const outcome = row.outcome.trim();
+  const reportId = row.report_id.trim();
+  const unitNote = caseSummary(row.unit_note);
   const since =
     row.status_changed_on && row.status_changed_on !== '' ? row.status_changed_on : row.opened_on;
   return {
     id: row.id.trim(),
+    ...(reportId === '' ? {} : { reportId }),
+    reportNumber: row.report_number,
     number: row.number,
     serialId: row.serial_id.trim(),
     serial: row.serial,
@@ -111,12 +121,15 @@ function toCaseRowDto(row: CaseListRow, today: string): SerialCaseRowDto {
     openedOn: row.opened_on,
     closedOn: row.closed_on.trim() === '' ? null : row.closed_on,
     outcome: outcome === 'good' || outcome === 'broken' ? outcome : null,
+    ...(unitNote === '' ? {} : { unitNote }),
+    removedAt: row.removed_at === '' ? null : row.removed_at,
+    ...(row.removed_reason === '' ? {} : { removedReason: row.removed_reason }),
     daysInStatus: daysBetween(since, today) ?? 0,
     locationName: row.location_name ?? '',
     durationDays:
       daysBetween(row.opened_on, row.closed_on.trim() === '' ? today : row.closed_on) ?? 0,
     reporter: row.created_by,
-    summary: caseSummary(row.report_message ?? ''),
+    summary: caseSummary(row.report_message || row.report_note || ''),
   };
 }
 
@@ -132,6 +145,12 @@ export async function listSerialCases(
   const binds: unknown[] = [...buIds];
   if (input.status === 'active') where.push("c.closed_on = ''");
   if (input.status === 'closed') where.push("c.closed_on <> ''");
+  // Unit yang dikeluarkan dari LP hanya tampil bila filter eksplisit `closed` (selesai/dikeluarkan).
+  if (input.status !== 'closed') where.push("c.removed_at = ''");
+  if (input.statuses && input.statuses.length > 0) {
+    where.push(`s.status IN (${placeholders(input.statuses.length)})`);
+    binds.push(...input.statuses);
+  }
   // Filter jamak menang atas yang tunggal; keduanya hanya menyempit (irisan dengan BU terbaca di atas tetap berlaku).
   const buFilter = input.buIds ?? (input.buId !== undefined ? [input.buId] : undefined);
   if (buFilter) {
@@ -140,11 +159,11 @@ export async function listSerialCases(
   }
   const query = normalizeSerial(input.query ?? '');
   if (query !== '') {
-    // Awalan nomor MANA PUN unit (nomor ke-1 atau ke-2), bukan hanya `s.serial`.
+    // Awalan nomor MANA PUN unit (nomor ke-1 atau ke-2) maupun nomor LP induk.
     where.push(
-      "(c.number LIKE ? ESCAPE '!' OR s.id IN (SELECT sn.serial_id FROM serial_numbers sn WHERE sn.serial LIKE ? ESCAPE '!'))",
+      "(c.number LIKE ? ESCAPE '!' OR r.number LIKE ? ESCAPE '!' OR s.id IN (SELECT sn.serial_id FROM serial_numbers sn WHERE sn.serial LIKE ? ESCAPE '!'))",
     );
-    binds.push(`${escapeLike(query)}%`, `${escapeLike(query)}%`);
+    binds.push(`${escapeLike(query)}%`, `${escapeLike(query)}%`, `${escapeLike(query)}%`);
   }
   if (input.cursor !== undefined) {
     const match = /^([01])\|([^|]+)\|([^|]+)$/.exec(input.cursor);

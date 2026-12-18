@@ -57,6 +57,8 @@ export interface WysiwygEditorProps {
    * ringkas + gambar, centang dapat diubah (pesan kejadian Serial Number; gambar memakai pemilik berkas `serial`).
    */
   mode?: 'item' | 'note' | 'message';
+  /** Izinkan menyisipkan/menempel/drop gambar `qcfile:` ke editor (bawaan: true pada `item` dan `message`). */
+  allowImages?: boolean;
   /** Maks. gambar pada isi (mis. pesan Serial Number); sisipan melebihi batas ditolak dengan pesan. Bawaan: tanpa batas. */
   maxImages?: number;
   /** Dipanggil saat ada unggahan gambar berjalan (true) dan saat semuanya selesai/dibuang (false); form induk menahan Simpan. */
@@ -106,13 +108,14 @@ export function WysiwygEditor({
   required = false,
   labelledBy,
   mode = 'item',
+  allowImages,
   maxImages,
   onBusyChange,
   extraExtensions,
   editorClassName,
   onReady,
 }: WysiwygEditorProps) {
-  const imagesEnabled = mode === 'item' || mode === 'message';
+  const imagesEnabled = allowImages ?? (mode === 'item' || mode === 'message');
   // Berkas yang ditolak saat masuk (jenis/ukuran) dan pesan batas jumlah gambar.
   const [rejected, setRejected] = useState<RejectedFile[]>([]);
   const [maxMessage, setMaxMessage] = useState<string | null>(null);
@@ -386,7 +389,13 @@ export function WysiwygEditor({
 
   return (
     <div ref={rootRef} className="space-y-2">
-      <WysiwygToolbar editor={editor} mode={mode} disabled={disabled} onPickImage={pickImages} />
+      <WysiwygToolbar
+        editor={editor}
+        mode={mode}
+        allowImages={imagesEnabled}
+        disabled={disabled}
+        onPickImage={pickImages}
+      />
       <EditorContent editor={editor} />
       <div className="flex items-center justify-between gap-2 text-xs">
         <span aria-live="polite" className="text-muted-foreground">

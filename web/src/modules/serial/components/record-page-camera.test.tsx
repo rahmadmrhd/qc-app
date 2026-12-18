@@ -175,7 +175,7 @@ test('ringkasan Simpan dialog kamera yang murni sukses memakai toast yang sama (
   expect(screen.queryByText('2 serial ditambahkan')).toBeNull();
 });
 
-test('Lapor Rusak: pemindai kamera memakai mode satu-serial (tanpa tabel dan tanpa Simpan)', async () => {
+test('Lapor Rusak: pemindai kamera mendukung banyak unit sesuai kuota LP (tanpa mode satu-serial)', async () => {
   const { ReportPage } = await import('./report-page');
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
@@ -183,8 +183,8 @@ test('Lapor Rusak: pemindai kamera memakai mode satu-serial (tanpa tabel dan tan
       <ReportPage onOpenSerial={() => undefined} onCancel={() => undefined} />
     </QueryClientProvider>,
   );
-  expect(captured.props?.single).toBe(true);
-  expect(captured.props?.onSaved).toBeUndefined();
+  expect(captured.props?.single).toBeUndefined();
+  expect(captured.props?.draftCapacity?.()).toBe(100);
 });
 
 test('kapasitas draft diberikan ke pemindai kamera (sisa baris) dan Simpan yang terbentur batas diringkas jujur', async () => {

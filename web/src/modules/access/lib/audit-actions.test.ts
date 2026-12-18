@@ -141,3 +141,21 @@ test('label aksi dan field audit Barang Masuk (arrival)', () => {
   expect(auditFieldLabel('fileName')).toBe('Nama file');
   expect(auditFieldLabel('rowCount')).toBe('Jumlah baris');
 });
+
+test('aksi audit laporan rusak banyak unit berlabel Indonesia', () => {
+  for (const action of [
+    'serialreport.create',
+    'serialreport.update',
+    'serialreport.update_unit',
+    'serialreport.note',
+    'serialreport.add_units',
+    'serialreport.remove_units',
+    'serialreport.service_batch',
+    'serialreport.act_send',
+    'serialreport.act_receive',
+    'serialreport.act_recheck_pass',
+    'serialreport.act_recheck_fail',
+  ]) {
+    expect(auditActionLabel(action), action).not.toBe(action);
+  }
+});

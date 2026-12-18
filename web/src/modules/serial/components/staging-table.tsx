@@ -12,7 +12,13 @@ import type { UploadEntry } from '@/components/file-dialog/use-background-upload
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
-import { existingBuProblem, existingProblem, isIncomplete, type StagingRow } from '../lib/draft';
+import {
+  existingBuProblem,
+  existingProblem,
+  isIncomplete,
+  type StagingRow,
+  type StagingSticker,
+} from '../lib/draft';
 import { serialLabel } from '../lib/labels';
 import { noteSummary } from '../lib/note-summary';
 import type { StampPreviewInput } from '../lib/stamp-preview';
@@ -41,6 +47,11 @@ export interface StagingTableProps {
   actorName?: string;
   /** Unggahan foto bukti yang berjalan/gagal (semua baris; dikelompokkan per `clientId` baris di sini). */
   uploadEntries: readonly UploadEntry[];
+  /**
+   * Daftar stiker bawaan per pasangan `"<itemId>|<buId>"` untuk baris yang pilihan stikernya belum diubah
+   * (`stickers: null`); tanpa entri = tak ada lencana stiker bagi baris itu.
+   */
+  defaultStickers?: ReadonlyMap<string, readonly StagingSticker[]>;
   /** Mengantrekan berkas foto bukti untuk satu baris (hook unggah dipegang halaman). */
   onUploadFiles: (clientId: string, files: Parameters<ProofFieldUploads['add']>[0]) => void;
   onRetryUpload: (key: string) => void;
@@ -173,15 +184,32 @@ function SerialCell({ clientId, serial, onCommitSerial, disabled, locked }: Seri
  * Lencana kecil untuk kolom yang tidak punya sel sendiri: Cek ulang (serial sudah tercatat; plus perpindahan BU bila
  * BU baris beda dari BU saat ini), Sample, pilihan stiker eksplisit, dan catatan.
  */
-export function RowBadges({ row }: { row: StagingRow }) {
-  const stickers = stickerSummary(row);
+export function RowBadges({
+  row,
+  defaultStickers,
+}: {
+  row: StagingRow;
+  /** Daftar stiker bawaan baris ini (hanya dipakai saat pilihan stiker belum diubah). */
+  defaultStickers?: readonly StagingSticker[] | undefined;
+}) {
+  const stickerList = row.stickers ?? defaultStickers;
+  const noSticker = row.stickers !== null && row.stickers.length === 0;
+  const stickerChips =
+    stickerList && stickerList.length > 0
+      ? stickerList.map((sticker) => ({
+          key: sticker.stickerId,
+          label: `${sticker.name} ×${sticker.qty}`,
+        }))
+      : [];
   // Catatan berbentuk Markdown: tabel dan kartu hanya menampilkan ringkasan teks polosnya.
   const note = noteSummary(row.note);
   const existing = row.existing;
-  if (!existing && !row.sample && stickers === null && note === '') return null;
+  if (!existing && !row.sample && !noSticker && stickerChips.length === 0 && note === '') {
+    return null;
+  }
   const moving = existing && row.buId !== '' && row.buId !== existing.buId;
   return (
-    <span className="mt-0.5 flex flex-wrap gap-1 text-xs text-muted-foreground">
+    <span className="mt-1 flex flex-wrap gap-1 text-xs text-muted-foreground">
       {existing ? (
         <span
           className="rounded-full border border-primary/50 bg-primary/10 px-1.5 py-px font-medium text-foreground"
@@ -199,9 +227,16 @@ export function RowBadges({ row }: { row: StagingRow }) {
       {row.sample ? (
         <span className="rounded-full border px-1.5 py-px text-foreground">Sample</span>
       ) : null}
-      {stickers !== null ? (
-        <span className="rounded-full border px-1.5 py-px">{stickers}</span>
-      ) : null}
+      {noSticker ? <span className="rounded-full border px-1.5 py-px">Tanpa stiker</span> : null}
+      {stickerChips.map((chip) => (
+        <span
+          key={chip.key}
+          title={chip.label}
+          className="inline-flex max-w-full items-center truncate rounded-md border bg-muted/40 px-1.5 py-0.5 text-[11px] leading-tight text-foreground"
+        >
+          {chip.label}
+        </span>
+      ))}
       {note !== '' ? (
         <span className="max-w-full truncate rounded-full border px-1.5 py-px" title={note}>
           Catatan: {note}
@@ -249,6 +284,7 @@ const RowView = memo(function RowView({
   onUploadFiles,
   onRetryUpload,
   onCancelUpload,
+  defaultStickers,
 }: RowViewProps) {
   const status = rowStatus(row);
   const clientId = row.clientId;
@@ -287,7 +323,7 @@ const RowView = memo(function RowView({
       data-tour="serial-row"
       data-result={row.result ?? (status.tone === 'ok' ? 'ok' : 'incomplete')}
       className={cn(
-        'border-b align-top',
+        'align-top',
         status.tone === 'error' && 'bg-destructive/5',
         status.tone === 'warn' && 'bg-warning-text/5',
         row.selected && 'bg-muted/50',
@@ -356,12 +392,12 @@ const RowView = memo(function RowView({
           />
         )}
       </td>
-      <td className="max-w-44 px-2 py-1.5 text-sm">
+      <td className="max-w-56 px-2 py-1.5 text-sm">
         <span className="block truncate" title={row.itemLabel}>
           {row.itemLabel || '—'}
         </span>
         {row.buLabel ? <span className="text-xs text-muted-foreground">{row.buLabel}</span> : null}
-        <RowBadges row={row} />
+        <RowBadges row={row} defaultStickers={defaultStickers?.get(`${row.itemId}|${row.buId}`)} />
       </td>
       <td className="max-w-44 px-2 py-1">
         <span className="block truncate text-sm" title={row.locationLabel}>
@@ -434,6 +470,7 @@ export function StagingTable({
   onUploadFiles,
   onRetryUpload,
   onCancelUpload,
+  defaultStickers,
 }: StagingTableProps) {
   const allSelected = rows.length > 0 && rows.every((row) => row.selected);
   const ids = useMemo(() => rows.map((row) => row.clientId), [rows]);
@@ -459,10 +496,10 @@ export function StagingTable({
     return grouped;
   }, [uploadEntries]);
   return (
-    <div className="relative overflow-x-auto rounded-md border">
-      <table className="w-full text-left">
+    <div className="relative isolate max-h-[max(16rem,min(70dvh,calc(100dvh-var(--headroom-offset,3.5rem)-7rem)))] overflow-x-auto overflow-y-auto rounded-md border">
+      <table className="w-full border-separate border-spacing-0 text-left [&_td]:border-b [&_th]:border-b [&_tbody_tr:last-child_td]:border-b-0">
         <caption className="sr-only">Draft serial yang akan disimpan</caption>
-        <thead className="border-b bg-muted/40 text-xs text-muted-foreground">
+        <thead className="text-xs text-muted-foreground [&_th]:sticky [&_th]:top-0 [&_th]:z-10 [&_th]:bg-muted">
           <tr>
             <th scope="col" className="px-2 py-2">
               <input
@@ -517,6 +554,7 @@ export function StagingTable({
               onUploadFiles={onUploadFiles}
               onRetryUpload={onRetryUpload}
               onCancelUpload={onCancelUpload}
+              {...(defaultStickers ? { defaultStickers } : {})}
             />
           ))}
         </tbody>

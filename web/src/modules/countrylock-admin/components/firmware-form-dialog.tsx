@@ -117,6 +117,7 @@ export function FirmwareFormDialog({ open, onOpenChange, firmware }: FirmwareFor
       description="Firmware yang terdaftar muncul sebagai pilihan di form Item; perubahan masuk draf dan baru dipakai desktop setelah bundel diterbitkan."
       submitting={save.isPending}
       submitLabel="Simpan"
+      autoFocusField={!firmware}
     >
       <form id={FORM_ID} onSubmit={submit} className="space-y-4">
         <BrandField

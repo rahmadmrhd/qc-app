@@ -1,0 +1,765 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mockup Laporan Rusak banyak unit &amp; Email</title>
+<style>
+/* Token aplikasi (web/src/styles.css), dicakup ke .qc agar tak bentrok dengan tema penampil. */
+.qc{
+  --bg:#fff;--fg:#0a0a0a;--card:#fff;--muted:#f5f5f5;--mfg:#737373;--border:#e5e5e5;--input:#e5e5e5;
+  --primary:#18181b;--pfg:#fafafa;--sidebar:#fafafa;
+  --success:#15803d;--success-t:#166534;--warning:#f59e0b;--warning-t:#92400e;--info:#2563eb;--info-t:#1d4ed8;--destr:#dc2626;--destr-t:#b91c1c;
+  --radius:10px;
+}
+@media (prefers-color-scheme:dark){.qc{
+  --bg:#0a0a0a;--fg:#fafafa;--card:#171717;--muted:#262626;--mfg:#a3a3a3;--border:#ffffff1a;--input:#ffffff26;
+  --primary:#fafafa;--pfg:#18181b;--sidebar:#171717;--success-t:#22c55e;--warning-t:#f59e0b;--info-t:#60a5fa;--destr-t:#f87171;
+}}
+*{box-sizing:border-box}
+body{margin:0;font:14px/1.45 "Geist Variable",ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+.wrap{max-width:1240px;margin:0 auto;padding:4px 0 40px}
+h2.sec{font-size:17px;margin:32px 0 4px}
+h2.sec:first-of-type{margin-top:8px}
+p.note{opacity:.75;margin:0 0 12px;max-width:860px;font-size:13px}
+nav.jump{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 8px}
+nav.jump a{padding:4px 10px;border:1px solid #8884;border-radius:999px;color:inherit;text-decoration:none;font-size:12px}
+svg.i{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}
+svg.i.xs{width:13px;height:13px}
+/* primitif aplikasi */
+.qc{color:var(--fg)}
+.btn{display:inline-flex;align-items:center;gap:6px;height:36px;padding:0 14px;border-radius:8px;border:1px solid var(--input);background:var(--card);color:var(--fg);font:inherit;font-weight:500;white-space:nowrap}
+.btn.p{background:var(--primary);color:var(--pfg);border-color:var(--primary)}
+.btn.g{border-color:transparent;background:transparent}
+.btn.sm{height:30px;padding:0 10px;font-size:13px}
+.btn.xs{height:26px;padding:0 8px;font-size:12px;border-radius:6px}
+.btn.d{color:var(--destr-t)}
+.btn.dis{opacity:.5}
+.btn.lg{height:44px;flex:1;justify-content:center}
+.pill{display:inline-flex;align-items:center;justify-content:center;min-width:20px;height:20px;padding:0 6px;border-radius:999px;background:#ffffff33;font-size:12px}
+.badge{display:inline-flex;align-items:center;gap:4px;height:22px;padding:0 8px;border-radius:999px;font-size:12px;font-weight:500;white-space:nowrap}
+.b-succ{background:#15803d26;color:var(--success-t)}.b-warn{background:#f59e0b26;color:var(--warning-t)}
+.b-info{background:#2563eb26;color:var(--info-t)}.b-dest{background:#dc262626;color:var(--destr-t)}.b-mut{background:var(--muted);color:var(--mfg)}
+.chip{display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 10px;border:1px dashed var(--input);border-radius:999px;background:var(--card);font-size:13px;white-space:nowrap}
+.chip b{font-weight:600}.chip.on{border-style:solid}
+.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:13px}
+.mfg{color:var(--mfg)}
+.alert{display:flex;gap:10px;padding:10px 12px;border-radius:var(--radius);font-size:13px;border:1px solid;align-items:flex-start}
+.alert.w{background:#f59e0b1a;border-color:#f59e0b66}.alert.w svg{color:var(--warning-t)}
+.alert.i{background:#2563eb14;border-color:#2563eb55}.alert.i svg{color:var(--info-t)}
+.alert.e{background:#dc262614;border-color:#dc262655}.alert.e svg{color:var(--destr-t)}
+.f{width:100%;min-height:38px;border:1px solid var(--input);border-radius:8px;background:var(--card);color:var(--fg);padding:0 12px;font:inherit;display:flex;align-items:center;gap:8px}
+.f.ph{color:var(--mfg)}
+.f.sm{min-height:32px;padding:0 8px;font-size:13px}
+.f.lock{background:var(--muted);color:var(--mfg)}
+.lbl{font-size:13px;font-weight:500;margin-bottom:6px}.lbl i{color:var(--destr-t);font-style:normal}
+.hint{font-size:11.5px;color:var(--mfg);margin-top:4px;line-height:1.35}
+.cbx{width:16px;height:16px;border:1px solid var(--input);border-radius:4px;display:inline-flex;align-items:center;justify-content:center;flex:none;background:var(--card)}
+.cbx.on{background:var(--primary);border-color:var(--primary);color:var(--pfg)}.cbx.on svg{width:12px;height:12px;stroke-width:3}
+.cbx.off{opacity:.35}
+/* jendela desktop */
+.win{background:var(--bg);border:1px solid var(--border);border-radius:12px;overflow:hidden;box-shadow:0 8px 30px #0000001a;container-type:inline-size}
+.win .chrome{display:flex;gap:6px;align-items:center;padding:8px 12px;background:var(--muted);border-bottom:1px solid var(--border);font-size:12px;color:var(--mfg)}
+.dot{width:10px;height:10px;border-radius:50%;background:#bbb}.chrome .url{margin-left:12px;background:var(--bg);border-radius:6px;padding:2px 10px;flex:1;max-width:420px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.app{display:flex}
+.side{width:200px;background:var(--sidebar);border-right:1px solid var(--border);padding:12px 10px;font-size:13px;flex:none}
+@container (max-width:1000px){.side{display:none}}
+.side .brand{font-weight:700;padding:4px 8px 12px;font-size:15px}
+.side .it{padding:7px 10px;border-radius:8px;color:var(--fg)}
+.side .it.sub{padding-left:24px;color:var(--mfg)}.side .it.act{background:var(--muted);font-weight:600;color:var(--fg)}
+.main{flex:1;min-width:0;padding:14px 18px 20px}
+.crumb{font-size:12px;color:var(--mfg);margin-bottom:6px}
+.titlebar{display:flex;align-items:center;gap:8px;padding:0 18px 10px;border-bottom:1px solid var(--border);margin:0 -18px 14px;flex-wrap:wrap}
+.titlebar h1{font-size:20px;margin:0;flex:1;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.row{display:flex;gap:12px;flex-wrap:wrap;align-items:flex-start}
+.grow{flex:1;min-width:0}
+.scan{display:flex;gap:10px;align-items:center;border:2px solid var(--primary);border-radius:12px;padding:8px 12px;background:var(--card)}
+.scan .ph{color:var(--mfg);flex:1}
+.tblw{border:1px solid var(--border);border-radius:12px;overflow:auto}
+table{width:100%;border-collapse:separate;border-spacing:0;font-size:13px}
+th{text-align:left;font-weight:500;color:var(--mfg);padding:8px 10px;border-bottom:1px solid var(--border);background:var(--muted);white-space:nowrap}
+td{padding:8px 10px;border-bottom:1px solid var(--border);vertical-align:middle}
+tr:last-child td{border-bottom:none}
+tr.bad td{background:#dc26260d}
+tr.new td{background:#2563eb0a}
+tr.sel td{background:#2563eb14}
+tr.out td{opacity:.55}
+tr.hl td{background:#f59e0b1a}
+.tfoot{display:flex;justify-content:space-between;padding:8px 12px;color:var(--mfg);font-size:12px;border-top:1px solid var(--border);background:var(--card)}
+.reason{font-size:12px;display:flex;gap:6px;align-items:flex-start;line-height:1.35}
+.reason svg{width:14px;height:14px;margin-top:1px}
+.reason.e{color:var(--destr-t)}.reason.w{color:var(--warning-t)}.reason.i{color:var(--info-t)}
+.reason a{text-decoration:underline;font-weight:600;color:inherit}
+/* sel catatan markdown + tombol foto per baris */
+.mdcell{display:flex;align-items:center;gap:6px;padding:4px 8px;border:1px solid var(--input);border-radius:7px;background:var(--card);font-size:12.5px;min-width:145px;max-width:210px}
+.mdcell .tx{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mdcell.empty{border-style:dashed;color:var(--mfg);justify-content:center}
+.phbtn{display:inline-flex;align-items:center;gap:5px;height:28px;padding:0 9px;border:1px solid var(--input);border-radius:7px;background:var(--card);font-size:12px;font-weight:500;white-space:nowrap}
+.phbtn.has{border-color:#2563eb55;background:#2563eb14;color:var(--info-t)}
+table.tight th,table.tight td{padding:6px 6px;font-size:12px}
+table.tight .f.sm{min-height:28px;padding:0 6px;font-size:12px;white-space:nowrap}
+@container (max-width:860px){
+  table{font-size:11px}
+  th,td{padding:5px 4px}
+  .mono{font-size:11px}
+  .mdcell{min-width:72px;max-width:96px;padding:3px 5px;font-size:11px}
+  .phbtn{padding:0 5px;font-size:11px;height:24px}
+  .badge{font-size:10.5px;padding:0 5px;height:19px}
+  .btn.xs{height:24px;padding:0 6px;font-size:11px}
+}
+/* field lampiran foto gabungan (laporan + baris ber-badge) */
+.photobox{border:1px solid var(--input);border-radius:10px;background:var(--card);padding:10px 12px;display:flex;flex-direction:column;gap:10px}
+.thumbs{display:flex;gap:8px;flex-wrap:wrap;align-items:stretch}
+.thumb{display:flex;align-items:center;gap:8px;padding:6px 8px;border:1px solid var(--border);border-radius:8px;background:var(--muted);font-size:12px}
+.thumb .pic{width:34px;height:34px;border-radius:6px;background:linear-gradient(135deg,#2563eb33,#0891b233);border:1px solid var(--border);display:flex;align-items:center;justify-content:center;color:var(--info-t);flex:none}
+.thumb .nm{font-weight:500;max-width:125px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.thumb .sz{font-size:11px;color:var(--mfg)}
+.pbadge{display:inline-flex;align-items:center;gap:4px;padding:1px 6px;border-radius:5px;font-size:11px;font-weight:500;margin-top:2px;white-space:nowrap}
+.pbadge.lp{background:var(--card);border:1px solid var(--border);color:var(--mfg)}
+.pbadge.unit{background:#2563eb1a;color:var(--info-t);font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+/* editor tiptap, mention ke atas, & bilah catatan menempel di bawah */
+.sticky-note{margin:14px -18px -20px;padding:12px 18px 14px;border-top:2px solid var(--border);background:var(--card);box-shadow:0 -8px 24px #00000018}
+.sticky-hd{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;flex-wrap:wrap}
+.editor{border:1px solid var(--input);border-radius:10px;background:var(--card)}
+.editor .tb{display:flex;gap:2px;padding:4px 6px;border-bottom:1px solid var(--border);color:var(--mfg);align-items:center}
+.editor .tb span{width:28px;height:28px;display:inline-flex;align-items:center;justify-content:center;border-radius:6px;font-size:13px;font-weight:600}
+.editor .tb .tag{margin-left:auto;width:auto;padding:0 8px;font-size:11.5px;font-weight:400}
+.editor .ct{padding:8px 12px;min-height:84px;line-height:1.55}
+.editor.compact .ct{min-height:54px;max-height:76px;overflow:auto}
+.editor .ct ul{margin:4px 0 0;padding-left:18px}
+.mention{display:inline-flex;align-items:center;padding:0 6px;border-radius:6px;background:#2563eb1f;color:var(--info-t);font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12.5px;font-weight:600}
+.caret{display:inline-block;width:1px;height:16px;background:var(--fg);vertical-align:-3px;margin-left:1px}
+/* popover mention membuka ke atas di atas editor catatan menempel */
+.sugg{width:360px;max-width:100%;margin:0 0 6px 24px;border:1px solid var(--input);border-radius:10px;background:var(--card);box-shadow:0 -8px 26px #0002;overflow:hidden;font-size:13px}
+.sugg .h{padding:6px 12px;color:var(--mfg);font-size:12px;background:var(--muted);display:flex;justify-content:space-between;gap:8px}
+.sugg div.o{padding:7px 12px;display:flex;justify-content:space-between;gap:8px;align-items:center}.sugg div.o.on{background:var(--muted)}
+/* chip unit di dialog dengan tombol x */
+.uchips{display:flex;flex-wrap:wrap;gap:6px}
+.uchip{display:inline-flex;align-items:center;gap:6px;padding:5px 8px 5px 10px;border:1px solid var(--border);border-radius:8px;background:var(--muted);font-size:12.5px}
+.uchip .sn{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-weight:600}
+.uchip .tp{color:var(--mfg)}
+.uchip .rm{width:18px;height:18px;border-radius:999px;display:inline-flex;align-items:center;justify-content:center;color:var(--mfg);border:1px solid var(--input);background:var(--card)}
+.card{border:1px solid var(--border);border-radius:12px;background:var(--card);padding:14px}
+.dl{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+@container (max-width:760px){.dl{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.dl dt{font-size:12px;color:var(--mfg)}.dl dd{margin:2px 0 0;font-size:13px}
+.split{display:grid;grid-template-columns:minmax(0,1fr) 230px;gap:16px}
+@container (max-width:900px){.split{grid-template-columns:1fr}.meta{display:none}}
+.meta{font-size:12px;color:var(--mfg);display:flex;flex-direction:column;gap:10px}
+.meta b{display:block;color:var(--fg);font-weight:500;font-size:13px}
+.sumbar{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.seg{display:inline-flex;border:1px solid var(--input);border-radius:9px;padding:2px;background:var(--muted)}
+.seg span{padding:4px 12px;border-radius:7px;font-size:13px;color:var(--mfg)}
+.seg span.on{background:var(--card);color:var(--fg);font-weight:600;box-shadow:0 1px 2px #0002}
+.bulk{display:flex;align-items:center;gap:8px;padding:8px 10px;border:1px solid var(--border);border-radius:10px;background:var(--muted);margin-bottom:8px;flex-wrap:wrap}
+.bulk .n{font-weight:600;margin-right:4px}
+.tl{display:flex;flex-direction:column;gap:0}
+.tl .e{display:flex;gap:10px;padding:10px 0;border-bottom:1px solid var(--border);font-size:13px}
+.tl .e:last-child{border-bottom:none}
+.tl .dt{width:6px;height:6px;border-radius:50%;background:var(--mfg);margin-top:7px;flex:none}
+.tl .who{color:var(--mfg);font-size:12px}
+.sns{display:flex;flex-wrap:wrap;gap:4px;margin:4px 0}
+.sns span{padding:1px 6px;border-radius:5px;background:var(--muted);font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px}
+.mini{display:flex;gap:6px;align-items:center;font-size:12px}
+.bar2{height:6px;border-radius:99px;background:var(--muted);overflow:hidden;display:flex;width:120px}
+.bar2 i{display:block;height:100%}
+/* dialog */
+.overlay{background:#00000066;padding:24px 14px;display:flex;justify-content:center;border-radius:12px}
+.dlg{background:var(--card);border-radius:14px;width:560px;max-width:100%;box-shadow:0 20px 60px #0004;display:flex;flex-direction:column}
+.dlg .hd{padding:16px 20px 8px}.dlg .hd h3{margin:0;font-size:17px}.dlg .hd p{margin:4px 0 0;color:var(--mfg);font-size:13px}
+.dlg .bd{padding:8px 20px 12px;display:flex;flex-direction:column;gap:12px}
+.dlg .ft{padding:12px 20px;border-top:1px solid var(--border);display:flex;justify-content:flex-end;gap:8px}
+.dlgs{display:flex;gap:16px;flex-wrap:wrap;align-items:flex-start}
+.dlgs .overlay{flex:1;min-width:300px}
+/* ponsel */
+.phones{display:flex;flex-wrap:wrap;gap:20px;align-items:flex-start}
+.pf{width:340px;height:780px;border:9px solid #111;border-radius:38px;background:var(--bg);overflow:hidden;position:relative;display:flex;flex-direction:column;box-shadow:0 10px 30px #0003;flex:none}
+.pf .sb{height:26px;display:flex;align-items:flex-end;justify-content:space-between;padding:0 20px 2px;font-size:11px;font-weight:600;flex:none}
+.pf .hdr{display:flex;align-items:center;gap:8px;padding:6px 10px;border-bottom:1px solid var(--border);flex:none}
+.pf .hdr .t{flex:1;font-weight:600;font-size:15px}
+.ibtn{width:40px;height:40px;display:inline-flex;align-items:center;justify-content:center;border-radius:10px;color:var(--fg)}
+.pf .body{flex:1;overflow:hidden;padding:10px 10px 124px;display:flex;flex-direction:column;gap:8px}
+.mc{display:flex;gap:10px;padding:10px;border:1px solid var(--border);border-radius:12px;background:var(--card);align-items:flex-start;font-size:13px}
+.mc.bad{background:#dc26260d;border-color:#dc262655}.mc.new{background:#2563eb0a}.mc.sel{background:#2563eb14;border-color:#2563eb66}.mc.out{opacity:.55}
+.mc .ct{flex:1;min-width:0}.mc .ti{font-weight:600}.mc .su{color:var(--mfg);font-size:12px;margin:2px 0 6px}
+.mc .acts{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
+.psticky{position:absolute;left:0;right:0;bottom:62px;background:var(--card);border-top:1px solid var(--border);padding:8px 10px;box-shadow:0 -4px 14px #00000018;display:flex;flex-direction:column;gap:3px}
+.pbar{position:absolute;left:0;right:0;bottom:0;background:var(--bg);border-top:1px solid var(--border);padding:8px 10px 18px;display:flex;gap:8px}
+.cap{font-size:12px;opacity:.7;margin:6px 0 0;max-width:340px}
+/* email laporan rusak (server/src/core/email-layout.ts) */
+.mail-shell{border:1px solid var(--border);border-radius:12px;overflow:hidden;background:var(--card);box-shadow:0 8px 30px #0000001a}
+.mail-env{padding:10px 14px;border-bottom:1px solid var(--border);background:var(--muted);font-size:12.5px;display:flex;flex-direction:column;gap:2px}
+.mail-bg{background:#f4f5f7;padding:18px 10px;font-family:Arial,Helvetica,sans-serif;color:#20242e}
+.mail-card{width:600px;max-width:100%;margin:0 auto;background:#fbfbfd;border:1px solid #d9dce3;border-radius:8px;overflow:hidden}
+.mail-hd{padding:20px 24px 8px}
+.mail-bd{padding:8px 24px 16px;font-size:14px;line-height:20px}
+.mail-ft{padding:12px 24px 20px;border-top:1px solid #d9dce3;font-size:12px;color:#5b6170}
+.mail-badge{display:inline-block;padding:2px 8px;border-radius:9px;border:1px solid #e3a3a3;background:#fde8e8;color:#8a1c1c;font-size:12px;font-weight:700;margin-top:6px}
+.mail-sec{display:flex;align-items:center;gap:10px;margin:16px 0 8px}
+.mail-sec i{width:4px;height:20px;display:block;flex:none}
+.mail-sec span{font-size:15px;font-weight:700;color:#20242e}
+.mail-sec small{color:#5b6170;font-weight:400}
+.mail-kv{width:100%;border-collapse:collapse}
+.mail-kv td{padding:4px 8px 4px 0;border:none;vertical-align:top;font-size:13.5px;line-height:19px}
+.mail-kv td.k{width:136px;color:#5b6170}
+.mail-dt{width:100%;border-collapse:collapse;font-size:13px;line-height:18px}
+.mail-dt th{background:transparent;color:#5b6170;font-size:12px;font-weight:600;padding:7px 8px;border-bottom:1px solid #d9dce3}
+.mail-dt td{padding:7px 8px;border-bottom:1px solid #d9dce3;color:#20242e;vertical-align:top}
+.mail-cta{display:block;width:max-content;margin:16px auto 6px;padding:11px 26px;border-radius:6px;background:#1d4ed8;color:#fff;font-size:14px;font-weight:700;text-decoration:none}
+.mail-mob{width:340px;max-width:100%}
+.mail-mob .mail-card{width:316px}
+.mail-mob .mail-hd,.mail-mob .mail-bd,.mail-mob .mail-ft{padding-left:16px;padding-right:16px}
+.mail-mrow{padding:8px 0;border-bottom:1px solid #d9dce3;font-size:13px;line-height:18px}
+.mail-mrow:last-child{border-bottom:none}
+.mail-mob .mail-cta{width:100%;text-align:center}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute"><defs>
+<symbol id="scan" viewBox="0 0 24 24"><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><path d="M8 7v10"/><path d="M12 7v10"/><path d="M16 7v10"/></symbol>
+<symbol id="cam" viewBox="0 0 24 24"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/></symbol>
+<symbol id="chk" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+<symbol id="warn" viewBox="0 0 24 24"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/></symbol>
+<symbol id="inf" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></symbol>
+<symbol id="x" viewBox="0 0 24 24"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></symbol>
+<symbol id="flt" viewBox="0 0 24 24"><path d="M3 6h18"/><path d="M7 12h10"/><path d="M10 18h4"/></symbol>
+<symbol id="menu" viewBox="0 0 24 24"><line x1="4" x2="20" y1="12" y2="12"/><line x1="4" x2="20" y1="6" y2="6"/><line x1="4" x2="20" y1="18" y2="18"/></symbol>
+<symbol id="more" viewBox="0 0 24 24"><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/></symbol>
+<symbol id="plus" viewBox="0 0 24 24"><path d="M5 12h14"/><path d="M12 5v14"/></symbol>
+<symbol id="send" viewBox="0 0 24 24"><path d="M14.536 21.686a.5.5 0 0 0 .937-.024l6.5-19a.496.496 0 0 0-.635-.635l-19 6.5a.5.5 0 0 0-.024.937l7.93 3.18a2 2 0 0 1 1.112 1.11z"/><path d="m21.854 2.147-10.94 10.939"/></symbol>
+<symbol id="out" viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/></symbol>
+<symbol id="back" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></symbol>
+<symbol id="down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+<symbol id="up" viewBox="0 0 24 24"><path d="m18 15-6-6-6 6"/></symbol>
+<symbol id="link" viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></symbol>
+<symbol id="note" viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.376 3.622a1 1 0 0 1 3.002 3.002L7.368 18.635a2 2 0 0 1-.855.506l-2.872.838a.5.5 0 0 1-.62-.62l.838-2.872a2 2 0 0 1 .506-.854z"/></symbol>
+<symbol id="img" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/></symbol>
+<symbol id="lock" viewBox="0 0 24 24"><rect width="18" height="11" x="3" y="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></symbol>
+</defs></svg>
+
+<div class="wrap">
+<p class="note">Mockup statis dengan token warna aplikasi (terang/gelap mengikuti sistem). Data contoh: retur PT Maju Jaya, BU <b>SBY</b>, nomor <b>LP/SBY/2612-0007</b>. Bukan kode aplikasi; hanya menunjukkan susunan, urutan, dan perilaku sesuai revisi terbaru.</p>
+<nav class="jump">
+<a href="#d1">1 Form Lapor Rusak</a><a href="#d2">2 Halaman LP</a><a href="#d3">3 Aksi massal (Servis &amp; QC)</a><a href="#d4">4 Catatan unit, Tambah &amp; Keluarkan</a><a href="#d5">5 Daftar per laporan</a><a href="#d6">6 Daftar per unit</a><a href="#m1">7 Ponsel</a><a href="#d8">8 Email laporan rusak</a>
+</nav>
+
+<!-- ================= D1 FORM ================= -->
+<h2 class="sec" id="d1">1 · Form Lapor Rusak (banyak unit)</h2>
+<p class="note">Kerangka <b>FormPage</b>. <b>BU</b> terisi otomatis dan <b>dikunci</b> begitu sudah ada entri serial di tabel (kosongkan daftar untuk mengganti). Lokasi unit baru diisi per baris. <b>Lampiran foto laporan</b> mengumpulkan foto global LP dan semua foto dari tiap baris dengan badge <b>Tipe · Serial</b>. <b>Catatan laporan</b> menempel di bawah layar dengan tinggi dibatasi agar tak terbawa scroll dan tak menutupi setengah layar; mention <span class="mono">@</span> membuka ke atas.</p>
+<div class="qc"><div class="win">
+ <div class="chrome"><span class="dot"></span><span class="dot"></span><span class="dot"></span><span class="url">qc.rhd.my.id/serial/report</span></div>
+ <div class="app">
+  <aside class="side">
+   <div class="brand">QC App</div>
+   <div class="it">Beranda</div><div class="it">Dashboard</div><div class="it">Serial Number</div>
+   <div class="it sub">Daftar</div><div class="it sub act">Laporan</div><div class="it sub">Riwayat Gudang</div>
+   <div class="it">Serah Terima</div><div class="it">Stiker</div>
+  </aside>
+  <section class="main">
+   <div class="crumb">Serial Number / Laporan / Lapor Rusak</div>
+   <div class="titlebar">
+    <h1>Lapor Rusak</h1>
+    <button class="btn g">Batal</button>
+    <button class="btn p dis">Lapor rusak <span class="pill">4</span></button>
+   </div>
+   <div class="row" style="margin-bottom:12px">
+    <div style="width:260px">
+     <div class="lbl">Business Unit <i>*</i></div>
+     <div class="f lock"><svg class="i xs"><use href="#lock"/></svg><b style="color:var(--fg)">SBY - Surabaya</b></div>
+     <div class="hint">Terkunci karena ada entri serial. Kosongkan daftar untuk mengganti BU.</div>
+    </div>
+    <div style="width:160px"><div class="lbl">Tanggal</div><div class="f">16/12/2026</div></div>
+   </div>
+   <div class="row" style="margin-bottom:10px;align-items:center">
+    <div class="scan grow"><svg class="i"><use href="#scan"/></svg><span class="ph">Ketik atau scan Serial Number, Enter untuk menambah. Tempel banyak baris dari Excel juga bisa.</span></div>
+    <button class="btn"><svg class="i"><use href="#cam"/></svg>Kamera</button>
+   </div>
+   <div class="tblw">
+    <table>
+     <thead><tr><th>#</th><th>Serial Number</th><th>Item</th><th>Lokasi</th><th>Catatan</th><th>Foto</th><th>Keterangan</th><th></th></tr></thead>
+     <tbody>
+      <tr><td class="mfg">1</td><td class="mono">TD2412A00981</td><td>Tenda AX300</td><td class="mfg">QC Sby</td><td><div class="mdcell"><span class="tx"><b>Port LAN 3</b> mati…</span><svg class="i xs mfg"><use href="#note"/></svg></div></td><td><span class="phbtn has"><svg class="i xs"><use href="#img"/></svg>2</span></td><td><span class="badge b-succ">Lolos · siap</span></td><td><svg class="i mfg"><use href="#x"/></svg></td></tr>
+      <tr><td class="mfg">2</td><td class="mono">TD2412A00982</td><td>Tenda AX300</td><td class="mfg">QC Sby</td><td><div class="mdcell empty"><svg class="i xs"><use href="#plus"/></svg>Catatan</div></td><td><span class="phbtn"><svg class="i xs"><use href="#img"/></svg>+ Foto</span></td><td><span class="badge b-succ">Lolos · siap</span></td><td><svg class="i mfg"><use href="#x"/></svg></td></tr>
+      <tr><td class="mfg">3</td><td class="mono">RG5G0C11240<br><span class="mfg" style="font-size:11px">SN 2: 3C4D11240AFE</span></td><td>Ruijie RG-ES205GC</td><td class="mfg">QC Sby</td><td><div class="mdcell"><span class="tx"><b>Adaptor</b> gosong</span><svg class="i xs mfg"><use href="#note"/></svg></div></td><td><span class="phbtn has"><svg class="i xs"><use href="#img"/></svg>1</span></td><td><span class="badge b-succ">Lolos · siap</span></td><td><svg class="i mfg"><use href="#x"/></svg></td></tr>
+      <tr class="new"><td class="mfg">4</td><td class="mono">TD2412A01207</td><td><div class="f sm">Tenda AX300<svg class="i" style="margin-left:auto"><use href="#down"/></svg></div></td><td><div class="f sm">QC Sby<svg class="i" style="margin-left:auto"><use href="#down"/></svg></div><div class="hint">Otomatis (lokasi aktif)</div></td><td><div class="mdcell empty"><svg class="i xs"><use href="#plus"/></svg>Catatan</div></td><td><span class="phbtn"><svg class="i xs"><use href="#img"/></svg>+ Foto</span></td><td><div class="reason i"><svg class="i"><use href="#inf"/></svg><span>Belum tercatat: dicatat sebagai Dilaporkan</span></div></td><td><svg class="i mfg"><use href="#x"/></svg></td></tr>
+      <tr class="bad"><td class="mfg">5</td><td class="mono">TD2411B00410</td><td>Tenda AX300</td><td class="mfg">QC Sby</td><td class="mfg">—</td><td class="mfg">—</td><td><div class="reason e"><svg class="i"><use href="#warn"/></svg><span>Laporan aktif <a>LP/SBY/2612-0003</a>. Hapus baris ini.</span></div></td><td><svg class="i mfg"><use href="#x"/></svg></td></tr>
+      <tr class="bad"><td class="mfg">6</td><td class="mono">TD2412A00999</td><td class="mfg">—</td><td class="mfg">—</td><td class="mfg">—</td><td class="mfg">—</td><td><div class="reason e"><svg class="i"><use href="#warn"/></svg><span>Ada di BU JKT; tak ada akses.</span></div></td><td><svg class="i mfg"><use href="#x"/></svg></td></tr>
+     </tbody>
+    </table>
+    <div class="tfoot"><span>6 baris · <b style="color:var(--fg)">4 siap</b> · 2 harus dihapus</span><span>Maks. 100 unit per laporan</span></div>
+   </div>
+
+   <div style="margin-top:14px">
+    <div class="lbl">Lampiran foto laporan <span class="mfg" style="font-weight:400">(opsional · total 5 foto: 2 foto laporan + 3 dari baris serial)</span></div>
+    <div class="photobox">
+     <div class="thumbs">
+      <div class="thumb"><span class="pic"><svg class="i"><use href="#img"/></svg></span><div><div class="nm">retur-dus-1.jpg</div><div class="pbadge lp">Laporan</div></div><svg class="i xs mfg"><use href="#x"/></svg></div>
+      <div class="thumb"><span class="pic"><svg class="i"><use href="#img"/></svg></span><div><div class="nm">surat-jalan.jpg</div><div class="pbadge lp">Laporan</div></div><svg class="i xs mfg"><use href="#x"/></svg></div>
+      <div class="thumb"><span class="pic"><svg class="i"><use href="#img"/></svg></span><div><div class="nm">lan3-mati.jpg</div><div class="pbadge unit">Tenda AX300 · TD2412A00981</div></div><svg class="i xs mfg"><use href="#x"/></svg></div>
+      <div class="thumb"><span class="pic"><svg class="i"><use href="#img"/></svg></span><div><div class="nm">pin-hitam.jpg</div><div class="pbadge unit">Tenda AX300 · TD2412A00981</div></div><svg class="i xs mfg"><use href="#x"/></svg></div>
+      <div class="thumb"><span class="pic"><svg class="i"><use href="#img"/></svg></span><div><div class="nm">adaptor-gosong.jpg</div><div class="pbadge unit">Ruijie RG-ES205GC · RG5G0C11240</div></div><svg class="i xs mfg"><use href="#x"/></svg></div>
+      <button class="btn sm"><svg class="i xs"><use href="#plus"/></svg>Tambah foto LP · 2/10</button>
+     </div>
+     <div class="hint" style="margin-top:0">Semua foto dari baris otomatis terkumpul di sini agar tak perlu dicek satu per satu; menghapus di sini juga menghapus dari barisnya.</div>
+    </div>
+   </div>
+
+   <div class="alert e" style="margin-top:12px"><svg class="i"><use href="#warn"/></svg><span><b>Belum bisa dilaporkan:</b> hapus 2 baris bertanda merah. Laporan disimpan sekaligus: semua unit atau tidak sama sekali.</span></div>
+
+   <div class="sticky-note">
+    <div class="sticky-hd">
+     <div class="lbl" style="margin:0">Catatan laporan <i>*</i> <span class="mfg" style="font-weight:400">· ketik @ untuk mencari serial atau tipe (spasi didukung)</span></div>
+     <span class="badge b-mut">Menempel di bawah · tinggi dibatasi</span>
+    </div>
+    <div class="sugg">
+     <div class="h"><span>Cari serial atau tipe · spasi didukung</span><span>buka ke atas</span></div>
+     <div class="o on"><span class="mono">TD2412A00981</span><span class="mfg">Tenda AX300</span></div>
+     <div class="o"><span class="mono">TD2412A00982</span><span class="mfg">Tenda AX300</span></div>
+     <div class="o"><span class="mono">TD2412A01207</span><span class="mfg">Tenda AX300 · baru</span></div>
+    </div>
+    <div class="editor compact">
+     <div class="tb"><span>B</span><span><i>I</i></span><span>•</span><span>1.</span><span class="tag">Markdown · tanpa gambar · scroll di dalam</span></div>
+     <div class="ct">Retur dari PT Maju Jaya (DO 2612-118), semua unit mati total setelah pemadaman listrik di gudang customer. <span class="mention">@TD2412A00981</span> port LAN 3 tidak menyala, <span class="mention">@RG5G0C11240</span> berbau gosong di adaptor. Cek ulang juga <span class="mono">@Tenda AX</span><span class="caret"></span></div>
+    </div>
+   </div>
+  </section>
+ </div>
+</div></div>
+
+<!-- ================= D2 LP PAGE ================= -->
+<h2 class="sec" id="d2">2 · Halaman Laporan (satu LP, banyak unit)</h2>
+<p class="note">Kerangka <b>ViewPage</b>. Catatan laporan dan lampiran foto global tetap bisa <b>diubah selama LP terbuka</b> oleh QC maupun tim servis (tercatat di riwayat laporan). Area foto mengumpulkan foto laporan dan foto tiap unit dengan badge <b>Tipe · Serial</b>. Setiap baris punya <b>tombol aksi cepat per baris</b> dan progress terakhir servis; memilih unit (unit servis boleh campur antar <i>Di servis</i>, <i>Diagnosis</i>, <i>Diperbaiki</i>) memunculkan <b>BulkBar</b>.</p>
+<div class="qc"><div class="win">
+ <div class="chrome"><span class="dot"></span><span class="dot"></span><span class="dot"></span><span class="url">qc.rhd.my.id/serial/reports/01JF…</span></div>
+ <div class="app">
+  <aside class="side">
+   <div class="brand">QC App</div>
+   <div class="it">Beranda</div><div class="it">Dashboard</div><div class="it">Serial Number</div>
+   <div class="it sub">Daftar</div><div class="it sub act">Laporan</div><div class="it sub">Riwayat Gudang</div>
+   <div class="it">Serah Terima</div><div class="it">Stiker</div>
+  </aside>
+  <section class="main">
+   <div class="crumb">Serial Number / Laporan / LP/SBY/2612-0007</div>
+   <div class="titlebar">
+    <h1>LP/SBY/2612-0007 <span class="badge b-warn">Terbuka</span></h1>
+    <button class="btn"><svg class="i"><use href="#plus"/></svg>Tambah unit</button>
+    <button class="btn"><svg class="i"><use href="#note"/></svg>Catatan</button>
+    <button class="btn g"><svg class="i"><use href="#link"/></svg>Salin tautan publik</button>
+   </div>
+   <div class="split">
+    <div style="display:flex;flex-direction:column;gap:14px;min-width:0">
+     <div class="card">
+      <dl class="dl" style="margin:0">
+       <div><dt>Business Unit</dt><dd>SBY - Surabaya</dd></div>
+       <div><dt>Pelapor</dt><dd>rina · 16/12/2026</dd></div>
+       <div><dt>Durasi penanganan</dt><dd>Berjalan 4 hari</dd></div>
+       <div><dt>Unit</dt><dd>6 unit · 1 dikeluarkan</dd></div>
+      </dl>
+      <div class="sumbar" style="margin-top:12px">
+       <span class="badge b-warn">2 Dilaporkan</span><span class="badge b-info">1 Di servis</span><span class="badge b-info">1 Diagnosis</span><span class="badge b-succ">1 Lolos</span><span class="badge b-dest">1 Rusak</span><span class="badge b-mut">1 Dikeluarkan</span>
+      </div>
+     </div>
+     <div class="card">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px">
+       <div class="lbl" style="margin:0">Catatan laporan</div>
+       <button class="btn xs"><svg class="i xs"><use href="#note"/></svg>Ubah</button>
+      </div>
+      <div style="line-height:1.6">Retur dari PT Maju Jaya (DO 2612-118), semua unit mati total setelah pemadaman listrik di gudang customer. <span class="mention">@TD2412A00981</span> port LAN 3 tidak menyala, <span class="mention">@RG5G0C11240</span> berbau gosong di adaptor. Unit lain belum dicek fisik.</div>
+      <div style="margin-top:10px;padding-top:10px;border-top:1px solid var(--border)">
+       <div class="mfg" style="font-size:12px;margin-bottom:6px">Lampiran foto laporan (6 · 2 laporan, 4 dari baris unit)</div>
+       <div class="thumbs">
+        <div class="thumb"><span class="pic"><svg class="i"><use href="#img"/></svg></span><div><div class="nm">retur-dus-1.jpg</div><div class="pbadge lp">Laporan</div></div></div>
+        <div class="thumb"><span class="pic"><svg class="i"><use href="#img"/></svg></span><div><div class="nm">surat-jalan.jpg</div><div class="pbadge lp">Laporan</div></div></div>
+        <div class="thumb"><span class="pic"><svg class="i"><use href="#img"/></svg></span><div><div class="nm">lan3-mati.jpg</div><div class="pbadge unit">Tenda AX300 · TD2412A00981</div></div></div>
+        <div class="thumb"><span class="pic"><svg class="i"><use href="#img"/></svg></span><div><div class="nm">pin-hitam.jpg</div><div class="pbadge unit">Tenda AX300 · TD2412A00981</div></div></div>
+        <div class="thumb"><span class="pic"><svg class="i"><use href="#img"/></svg></span><div><div class="nm">adaptor-gosong.jpg</div><div class="pbadge unit">Ruijie RG-ES205GC · RG5G0C11240</div></div></div>
+        <div class="thumb"><span class="pic"><svg class="i"><use href="#img"/></svg></span><div><div class="nm">board-hangus.jpg</div><div class="pbadge unit">Tenda AX300 · TD2412A00975</div></div></div>
+       </div>
+      </div>
+     </div>
+     <div>
+      <div class="bulk"><span class="n">2 dipilih</span><button class="btn sm p"><svg class="i"><use href="#send"/></svg>Kirim ke servis</button><button class="btn sm">Cek ulang</button><button class="btn sm"><svg class="i"><use href="#out"/></svg>Keluarkan</button><span style="flex:1"></span><button class="btn sm g">Batalkan pilihan</button></div>
+      <div class="tblw">
+       <table>
+        <thead><tr><th style="width:26px"><span class="cbx"></span></th><th>Serial Number</th><th>Item</th><th>Status</th><th>Posisi</th><th>Catatan</th><th>Foto</th><th>Hasil</th><th>Aksi</th></tr></thead>
+        <tbody>
+         <tr class="sel"><td><span class="cbx on"><svg class="i"><use href="#chk"/></svg></span></td><td class="mono">TD2412A00982</td><td>Tenda AX300</td><td><span class="badge b-warn">Dilaporkan</span><div class="mfg" style="font-size:11px">4 hari</div></td><td class="mfg">QC Sby</td><td><div class="mdcell empty"><svg class="i xs"><use href="#plus"/></svg>Catatan</div></td><td><span class="phbtn"><svg class="i xs"><use href="#img"/></svg>+ Foto</span></td><td class="mfg">—</td><td><div style="display:flex;gap:2px;align-items:center"><button class="btn xs">Kirim</button><span class="btn xs g" style="padding:0 3px"><svg class="i xs"><use href="#more"/></svg></span></div></td></tr>
+         <tr class="sel"><td><span class="cbx on"><svg class="i"><use href="#chk"/></svg></span></td><td class="mono">TD2412A01207 <span class="badge b-mut">baru</span></td><td>Tenda AX300</td><td><span class="badge b-warn">Dilaporkan</span><div class="mfg" style="font-size:11px">4 hari</div></td><td class="mfg">QC Sby</td><td><div class="mdcell empty"><svg class="i xs"><use href="#plus"/></svg>Catatan</div></td><td><span class="phbtn"><svg class="i xs"><use href="#img"/></svg>+ Foto</span></td><td class="mfg">—</td><td><div style="display:flex;gap:2px;align-items:center"><button class="btn xs">Kirim</button><span class="btn xs g" style="padding:0 3px"><svg class="i xs"><use href="#more"/></svg></span></div></td></tr>
+         <tr class="hl"><td><span class="cbx off"></span></td><td class="mono">TD2412A00981</td><td>Tenda AX300</td><td><span class="badge b-info">Diagnosis</span><div class="mfg" style="font-size:11px">1 hari · tunggu IC</div></td><td class="mfg">SC Sby</td><td><div class="mdcell"><span class="tx"><b>Port LAN 3</b> mati…</span><svg class="i xs mfg"><use href="#note"/></svg></div></td><td><span class="phbtn has"><svg class="i xs"><use href="#img"/></svg>2</span></td><td class="mfg">—</td><td><div style="display:flex;gap:2px;align-items:center"><button class="btn xs p">Diagnosis</button><span class="btn xs g" style="padding:0 3px"><svg class="i xs"><use href="#more"/></svg></span></div></td></tr>
+         <tr><td><span class="cbx off"></span></td><td class="mono">RG5G0C11240<div class="mfg" style="font-size:10.5px">SN 2: 3C4D11240AFE</div></td><td>Ruijie RG-ES205GC</td><td><span class="badge b-info">Di servis</span><div class="mfg" style="font-size:11px">kirim 2 hari</div></td><td class="mfg">→ SC Sby</td><td><div class="mdcell"><span class="tx"><b>Adaptor</b> gosong</span><svg class="i xs mfg"><use href="#note"/></svg></div></td><td><span class="phbtn has"><svg class="i xs"><use href="#img"/></svg>1</span></td><td class="mfg">—</td><td><div style="display:flex;gap:2px;align-items:center"><button class="btn xs">Diagnosis</button><span class="btn xs g" style="padding:0 3px"><svg class="i xs"><use href="#more"/></svg></span></div></td></tr>
+         <tr><td><span class="cbx off"></span></td><td class="mono">TD2412A00977</td><td>Tenda AX300</td><td><span class="badge b-succ">Lolos</span></td><td class="mfg">QC Sby</td><td class="mfg">—</td><td class="mfg">—</td><td><span class="badge b-succ">Lolos · 19/12</span></td><td><span class="btn xs g" style="padding:0 3px"><svg class="i xs"><use href="#more"/></svg></span></td></tr>
+         <tr><td><span class="cbx off"></span></td><td class="mono">TD2412A00975</td><td>Tenda AX300</td><td><span class="badge b-dest">Rusak</span></td><td class="mfg">QC Sby</td><td><b>Board</b> terbakar</td><td><span class="phbtn has"><svg class="i xs"><use href="#img"/></svg>1</span></td><td><span class="badge b-dest">Rusak · 19/12</span></td><td><span class="btn xs g" style="padding:0 3px"><svg class="i xs"><use href="#more"/></svg></span></td></tr>
+         <tr class="out"><td><span class="cbx off"></span></td><td class="mono">TD2412A00983</td><td>Tenda AX300</td><td><span class="badge b-mut">Dikeluarkan</span></td><td class="mfg">QC Sby</td><td colspan="4" class="mfg">Alasan: salah scan, tidak ikut retur · 17/12 oleh rina</td></tr>
+        </tbody>
+       </table>
+      </div>
+      <p class="cap" style="max-width:none">Baris kuning = unit yang di-mention dan sedang disorot (klik mention di catatan). Kotak centang redup = status di luar pilihan saat ini (atau di luar hak aksi pengguna).</p>
+     </div>
+     <div class="card">
+      <div style="display:flex;align-items:center;gap:8px;margin-bottom:6px"><b style="font-size:14px">Riwayat laporan</b><span class="mfg" style="font-size:12px">· semua unit</span></div>
+      <div class="tl">
+       <div class="e"><span class="dt"></span><div><div><b>Dilaporkan</b> · 6 unit</div><div class="sns"><span>TD2412A00981</span><span>TD2412A00982</span><span>RG5G0C11240</span><span>TD2412A01207</span><span>TD2412A00983</span><span>TD2412A00975</span></div><div class="who">rina · QC · 16/12/2026</div></div></div>
+       <div class="e"><span class="dt"></span><div><div><b>Catatan laporan diubah</b></div><div class="mfg">koreksi nomor DO: 2612-118</div><div class="who">rina · QC · 16/12/2026</div></div></div>
+       <div class="e"><span class="dt"></span><div><div><b>Dikeluarkan dari laporan</b> · <span class="mono">TD2412A00983</span></div><div class="mfg">salah scan, tidak ikut retur</div><div class="who">rina · QC · 17/12/2026</div></div></div>
+       <div class="e"><span class="dt"></span><div><div><b>Unit ditambahkan</b> · <span class="mono">TD2412A00977</span></div><div class="mfg">ketinggalan di troli</div><div class="who">rina · QC · 17/12/2026</div></div></div>
+       <div class="e"><span class="dt"></span><div><div><b>Dikirim ke servis</b> · 2 unit → Servis Center Sby</div><div class="sns"><span>TD2412A00981</span><span>RG5G0C11240</span></div><div class="who">rina · QC · 17/12/2026</div></div></div>
+       <div class="e"><span class="dt"></span><div><div><b>Diagnosis</b> · <span class="mono">TD2412A00981</span></div><div class="mfg">Chip switch port 3 rusak, menunggu suku cadang.</div><div class="who">budi · Servis · 18/12/2026</div></div></div>
+      </div>
+     </div>
+    </div>
+    <aside class="meta">
+     <div>Dibuat<b>16/12/2026 09.12</b>rina</div>
+     <div>Diperbarui<b>19/12/2026 14.40</b>budi</div>
+     <div>Tautan publik<b>Aktif selama LP terbuka sampai 60 hari setelah selesai</b></div>
+    </aside>
+   </div>
+  </section>
+ </div>
+</div></div>
+
+<!-- ================= D3 BULK ACTION ================= -->
+<h2 class="sec" id="d3">3 · Aksi massal: 3A Update Servis bertabel &amp; 3B Kirim ke servis</h2>
+<p class="note"><b>3A · Tim Servis (bertabel):</b> memilih unit berstatus servis (meski campur <i>Di servis</i>, <i>Diagnosis</i>, <i>Sedang diperbaiki</i>) membuka tabel aksi — tiap baris boleh memilih <b>tahap berbeda</b> (atau isi cepat dari atas), mengisi <b>catatan per baris</b> (Tiptap Markdown tanpa gambar), melampirkan <b>foto per baris</b> (maks. 5 foto), dan menghapus baris dengan <b>×</b>, ditambah <b>catatan global aksi</b> di bawah tabel.<br><b>3B · Tim QC:</b> aksi seperti <i>Kirim ke servis</i> menampilkan unit terpilih sebagai <b>chip/badge Tipe · Serial + tombol ×</b>.</p>
+<div class="qc" style="display:flex;flex-direction:column;gap:14px">
+ <div class="overlay"><div class="dlg" style="width:700px">
+  <div class="hd"><h3>3A · Update Servis · 3 unit</h3><p>LP/SBY/2612-0007 · unit status Di servis, Diagnosis, Sedang diperbaiki boleh dicampur</p></div>
+  <div class="bd">
+   <div class="row">
+    <div style="width:170px"><div class="lbl">Tanggal <i>*</i></div><div class="f">20/12/2026</div></div>
+    <div class="grow">
+     <div class="lbl">Terapkan tahap ke semua <span class="mfg" style="font-weight:400">(opsional)</span></div>
+     <div class="f ph">Pilih tahap…<svg class="i" style="margin-left:auto"><use href="#down"/></svg></div>
+     <div class="hint">Isi cepat semua baris, tetap bisa diubah per baris di tabel.</div>
+    </div>
+   </div>
+   <div class="tblw"><table class="tight">
+    <thead><tr><th>Serial Number &amp; Item</th><th>Status</th><th>Tahap / Hasil <i>*</i></th><th>Catatan per baris</th><th>Foto</th><th></th></tr></thead>
+    <tbody>
+     <tr>
+      <td><div class="mono" style="font-weight:600">TD2412A00981</div><div class="mfg" style="font-size:11.5px">Tenda AX300</div></td>
+      <td><span class="badge b-info">Diagnosis</span></td>
+      <td><div class="f sm">Diperbaiki<svg class="i" style="margin-left:auto"><use href="#down"/></svg></div></td>
+      <td><div class="mdcell" style="min-width:95px;max-width:128px"><span class="tx">Ganti IC switch port 3…</span><svg class="i xs mfg"><use href="#note"/></svg></div></td>
+      <td><span class="phbtn has"><svg class="i xs"><use href="#img"/></svg>2</span></td>
+      <td><span class="uchip" style="padding:0;border:none;background:none"><span class="rm" title="Hapus dari daftar"><svg class="i xs"><use href="#x"/></svg></span></span></td>
+     </tr>
+     <tr>
+      <td><div class="mono" style="font-weight:600">RG5G0C11240</div><div class="mfg" style="font-size:10.5px">SN 2: 3C4D11240AFE</div><div class="mfg" style="font-size:11.5px">Ruijie RG-ES205GC</div></td>
+      <td><span class="badge b-info">Di servis</span><div class="mfg" style="font-size:10.5px">kirim</div></td>
+      <td><div class="f sm" style="border-color:#15803d66;color:var(--success-t)"><b>Selesai → QC</b><svg class="i" style="margin-left:auto"><use href="#down"/></svg></div></td>
+      <td><div class="mdcell" style="min-width:95px;max-width:128px"><span class="tx">Ganti adaptor, uji beban</span><svg class="i xs mfg"><use href="#note"/></svg></div></td>
+      <td><span class="phbtn"><svg class="i xs"><use href="#img"/></svg>+ Foto</span></td>
+      <td><span class="uchip" style="padding:0;border:none;background:none"><span class="rm" title="Hapus dari daftar"><svg class="i xs"><use href="#x"/></svg></span></span></td>
+     </tr>
+     <tr class="bad">
+      <td><div class="mono" style="font-weight:600">TD2412A00975</div><div class="mfg" style="font-size:11.5px">Tenda AX300</div></td>
+      <td><span class="badge b-info">Diperbaiki</span></td>
+      <td><div class="f sm" style="border-color:#dc262666;color:var(--destr-t)"><b>Rusak</b><svg class="i" style="margin-left:auto"><use href="#down"/></svg></div></td>
+      <td><div class="mdcell" style="min-width:95px;max-width:128px"><span class="tx">Jalur PCB hangus parah</span><svg class="i xs mfg"><use href="#note"/></svg></div></td>
+      <td><span class="phbtn has"><svg class="i xs"><use href="#img"/></svg>1</span></td>
+      <td><span class="uchip" style="padding:0;border:none;background:none"><span class="rm" title="Hapus dari daftar"><svg class="i xs"><use href="#x"/></svg></span></span></td>
+     </tr>
+    </tbody>
+   </table>
+   <div class="tfoot"><span>3 unit dipilih · tahap berbeda per baris diizinkan</span><span>Foto maks. 5 per baris</span></div></div>
+   <div class="alert i"><svg class="i"><use href="#inf"/></svg><span><b>1 unit dipilih Rusak</b> → mengirim 1 email "Serial Number rusak". Unit <i>Di servis (kirim)</i> otomatis tercatat diterima.</span></div>
+   <div>
+    <div class="lbl">Catatan aksi global <span class="mfg" style="font-weight:400">(opsional · berlaku untuk batch ini · ketik @ untuk mention)</span></div>
+    <div class="editor">
+     <div class="tb"><span>B</span><span><i>I</i></span><span>•</span><span>1.</span><span class="tag">Markdown · tanpa gambar</span></div>
+     <div class="ct" style="min-height:54px">Update pengecekan batch 20/12 oleh tim servis Sby. <span class="mention">@TD2412A00975</span> tidak bisa diperbaiki.</div>
+    </div>
+   </div>
+  </div>
+  <div class="ft"><button class="btn g">Batal</button><button class="btn p"><svg class="i"><use href="#chk"/></svg>Simpan 3 unit</button></div>
+ </div></div>
+
+ <div class="overlay"><div class="dlg">
+  <div class="hd"><h3>3B · Kirim ke servis · 2 unit</h3><p>Aksi QC · LP/SBY/2612-0007</p></div>
+  <div class="bd">
+   <div>
+    <div class="lbl">Unit terpilih (2)</div>
+    <div class="uchips">
+     <span class="uchip"><span class="tp">Tenda AX300 ·</span><span class="sn">TD2412A00982</span><span class="rm" title="Hapus dari daftar"><svg class="i xs"><use href="#x"/></svg></span></span>
+     <span class="uchip"><span class="tp">Tenda AX300 ·</span><span class="sn">TD2412A01207</span><span class="badge b-mut" style="height:18px;font-size:10.5px">baru</span><span class="rm" title="Hapus dari daftar"><svg class="i xs"><use href="#x"/></svg></span></span>
+    </div>
+    <div class="hint">Klik × untuk menghapus unit dari daftar aksi ini.</div>
+   </div>
+   <div class="row"><div class="grow"><div class="lbl">Tanggal <i>*</i></div><div class="f">20/12/2026</div></div><div class="grow"><div class="lbl">Tujuan servis</div><div class="f">Servis Center Sby<svg class="i" style="margin-left:auto"><use href="#down"/></svg></div></div></div>
+   <div>
+    <div class="lbl">Catatan <span class="mfg" style="font-weight:400">(opsional · ketik @ untuk mention)</span></div>
+    <div class="editor">
+     <div class="tb"><span>B</span><span><i>I</i></span><span>•</span><span>1.</span><span class="tag">Markdown · tanpa gambar</span></div>
+     <div class="ct" style="min-height:60px">Dikirim lewat kurir internal, <span class="mention">@TD2412A01207</span> tanpa dus.</div>
+    </div>
+   </div>
+  </div>
+  <div class="ft"><button class="btn g">Batal</button><button class="btn p"><svg class="i"><use href="#send"/></svg>Kirim 2 unit</button></div>
+ </div></div>
+</div>
+
+<!-- ================= D4 UNIT NOTE, ADD, REMOVE ================= -->
+<h2 class="sec" id="d4">4 · Dialog Catatan unit (Tiptap), Tambah unit, dan Keluarkan unit</h2>
+<p class="note">Sel tabel <b>Catatan unit</b> membuka dialog editor Tiptap (Markdown tanpa gambar). Dialog <b>Tambah unit</b> memakai tabel yang sama (lokasi unit baru per baris). Dialog <b>Keluarkan</b> menampilkan unit terpilih sebagai <b>chip Tipe · Serial + tombol ×</b> beserta status akibatnya.</p>
+<div class="qc dlgs">
+ <div class="overlay"><div class="dlg">
+  <div class="hd"><h3>Catatan unit</h3><p>Tenda AX300 · <span class="mono">TD2412A00981</span></p></div>
+  <div class="bd">
+   <div class="editor">
+    <div class="tb"><span>B</span><span><i>I</i></span><span>•</span><span>1.</span><span class="tag">Markdown · tanpa gambar</span></div>
+    <div class="ct" style="min-height:96px"><b>Port LAN 3</b> mati total saat diuji:<ul><li>Lampu indikator port padam</li><li>Pin konektor agak menghitam</li></ul></div>
+   </div>
+  </div>
+  <div class="ft"><button class="btn g">Batal</button><button class="btn p">Simpan catatan</button></div>
+ </div></div>
+
+ <div class="overlay"><div class="dlg" style="width:680px">
+  <div class="hd"><h3>Tambah unit ke LP/SBY/2612-0007</h3><p>Hanya unit BU SBY tanpa laporan aktif. Lokasi unit baru diisi per baris.</p></div>
+  <div class="bd">
+   <div class="scan"><svg class="i"><use href="#scan"/></svg><span class="ph">Scan atau ketik Serial Number</span><svg class="i"><use href="#cam"/></svg></div>
+   <div class="tblw"><table>
+    <thead><tr><th>Serial Number</th><th>Item</th><th>Lokasi</th><th>Catatan</th><th>Foto</th><th>Keterangan</th></tr></thead>
+    <tbody>
+     <tr class="new"><td class="mono">TD2412A01215</td><td><div class="f sm">Tenda AX300<svg class="i" style="margin-left:auto"><use href="#down"/></svg></div></td><td><div class="f sm">QC Sby</div><div class="hint">Otomatis (lokasi aktif)</div></td><td><div class="mdcell empty" style="min-width:82px">+ Catatan</div></td><td><span class="phbtn">+ Foto</span></td><td><span class="badge b-info">Baru</span></td></tr>
+     <tr><td class="mono">TD2412A00977</td><td>Tenda AX300</td><td class="mfg">QC Sby</td><td><div class="mdcell" style="min-width:88px"><span class="tx"><b>Adaptor</b> putus</span></div></td><td><span class="phbtn has">1</span></td><td><span class="badge b-succ">Siap</span></td></tr>
+     <tr class="bad"><td class="mono">TD2412A00975</td><td>Tenda AX300</td><td class="mfg">—</td><td class="mfg">—</td><td class="mfg">—</td><td><div class="reason e"><svg class="i"><use href="#warn"/></svg><span>Sudah di LP ini</span></div></td></tr>
+    </tbody>
+   </table></div>
+   <div><div class="lbl">Catatan penambahan <span class="mfg" style="font-weight:400">(opsional)</span></div><div class="f ph">Mis. ketinggalan di troli, ketik @ untuk mention</div></div>
+  </div>
+  <div class="ft"><button class="btn g">Batal</button><button class="btn p dis">Tambah 2 unit</button></div>
+ </div></div>
+
+ <div class="overlay"><div class="dlg">
+  <div class="hd"><h3>Keluarkan dari laporan?</h3><p>2 unit dari LP/SBY/2612-0007</p></div>
+  <div class="bd">
+   <div>
+    <div class="lbl">Unit yang dikeluarkan (2)</div>
+    <div class="uchips">
+     <span class="uchip"><span class="tp">Tenda AX300 ·</span><span class="sn">TD2412A00982</span><span class="badge b-succ" style="height:18px;font-size:10.5px">→ Lolos</span><span class="rm" title="Hapus dari daftar"><svg class="i xs"><use href="#x"/></svg></span></span>
+     <span class="uchip"><span class="tp">Tenda AX300 ·</span><span class="sn">TD2412A01207</span><span class="badge b-dest" style="height:18px;font-size:10.5px">→ Dihapus</span><span class="rm" title="Hapus dari daftar"><svg class="i xs"><use href="#x"/></svg></span></span>
+    </div>
+    <div class="hint">Klik × untuk membatalkan pengeluaran unit dari daftar ini.</div>
+   </div>
+   <div class="alert w"><svg class="i"><use href="#warn"/></svg><span><b>TD2412A01207</b> (Tenda AX300) belum pernah diperiksa QC, jadi tidak dijadikan Lolos tetapi dihapus. Serial ini tidak dapat dipulihkan; catat atau laporkan ulang bila perlu.</span></div>
+   <div><div class="lbl">Alasan <i>*</i></div><div class="f" style="min-height:60px;align-items:flex-start;padding-top:8px">Salah scan, dua unit ini tidak ikut retur.</div></div>
+  </div>
+  <div class="ft"><button class="btn g">Batal</button><button class="btn p"><svg class="i"><use href="#out"/></svg>Keluarkan 2 unit</button></div>
+ </div></div>
+</div>
+
+<!-- ================= D5 LIST PER LP ================= -->
+<h2 class="sec" id="d5">5 · Daftar Laporan · Per laporan (bawaan)</h2>
+<p class="note">Kerangka <b>ListPage</b> dengan sakelar <b>Per laporan / Per unit</b>. Satu baris per LP dengan ringkasan status unit aktif dan hasil. Pencarian menerima nomor LP atau Serial Number.</p>
+<div class="qc"><div class="win">
+ <div class="chrome"><span class="dot"></span><span class="dot"></span><span class="dot"></span><span class="url">qc.rhd.my.id/serial/reports?view=laporan</span></div>
+ <div class="app">
+  <aside class="side">
+   <div class="brand">QC App</div>
+   <div class="it">Beranda</div><div class="it">Dashboard</div><div class="it">Serial Number</div>
+   <div class="it sub">Daftar</div><div class="it sub act">Laporan</div><div class="it sub">Riwayat Gudang</div>
+   <div class="it">Serah Terima</div><div class="it">Stiker</div>
+  </aside>
+  <section class="main">
+   <div class="titlebar"><h1>Laporan</h1><button class="btn p"><svg class="i"><use href="#plus"/></svg>Lapor Rusak</button></div>
+   <div class="row" style="margin-bottom:12px;align-items:center">
+    <span class="seg"><span class="on">Per laporan</span><span>Per unit</span></span>
+    <div class="f ph" style="width:230px">Cari nomor LP atau Serial Number</div>
+    <span class="chip on"><svg class="i"><use href="#flt"/></svg>Status: <b>Aktif</b></span>
+    <span class="chip"><svg class="i"><use href="#flt"/></svg>BU</span>
+    <span class="chip"><svg class="i"><use href="#flt"/></svg>Status unit</span>
+   </div>
+   <div class="tblw"><table>
+    <thead><tr><th>Nomor</th><th>BU</th><th>Unit</th><th>Status unit aktif</th><th>Hasil</th><th>Dibuka</th><th>Durasi</th></tr></thead>
+    <tbody>
+     <tr><td><a class="mono" style="color:var(--info-t)">LP/SBY/2612-0007</a></td><td>SBY</td><td>5 <span class="mfg">(+1 keluar)</span></td><td><div class="sumbar"><span class="badge b-warn">2 Dilaporkan</span><span class="badge b-info">2 Di servis</span></div></td><td><div class="mini"><div class="bar2"><i style="width:20%;background:var(--success)"></i><i style="width:20%;background:var(--destr)"></i></div><span class="mfg">1 Lolos · 1 Rusak</span></div></td><td>16/12</td><td>4 hari</td></tr>
+     <tr><td><a class="mono" style="color:var(--info-t)">LP/SBY/2612-0005</a></td><td>SBY</td><td>12</td><td><div class="sumbar"><span class="badge b-info">12 Diagnosis</span></div></td><td class="mfg">—</td><td>12/12</td><td>8 hari</td></tr>
+     <tr><td><a class="mono" style="color:var(--info-t)">LP/SBY/2612-0003</a></td><td>SBY</td><td>1</td><td><div class="sumbar"><span class="badge b-warn">1 Menunggu cek ulang</span></div></td><td class="mfg">—</td><td>05/12</td><td>15 hari</td></tr>
+     <tr><td><a class="mono" style="color:var(--info-t)">LP/JKT/2611-0021</a></td><td>JKT</td><td>3</td><td><div class="sumbar"><span class="badge b-warn">1 Dilaporkan</span><span class="badge b-info">1 Diperbaiki</span></div></td><td><div class="mini"><div class="bar2"><i style="width:33%;background:var(--success)"></i></div><span class="mfg">1 Lolos</span></div></td><td>28/11</td><td>22 hari</td></tr>
+    </tbody>
+   </table>
+   <div class="tfoot"><span>4 laporan aktif</span><span>Muat lebih banyak</span></div></div>
+  </section>
+ </div>
+</div></div>
+
+<!-- ================= D6 LIST PER UNIT ================= -->
+<h2 class="sec" id="d6">6 · Daftar Laporan · Per unit (untuk tim servis)</h2>
+<p class="note">Daftar per unit seperti sekarang, ditambah kolom LP. Tim servis menyaring unit yang sedang ia pegang. Ketuk baris membuka halaman LP dengan unit itu disorot.</p>
+<div class="qc"><div class="win">
+ <div class="chrome"><span class="dot"></span><span class="dot"></span><span class="dot"></span><span class="url">qc.rhd.my.id/serial/reports?view=unit&amp;statuses=at_service,diagnosis</span></div>
+ <div class="app">
+  <aside class="side">
+   <div class="brand">QC App</div>
+   <div class="it">Beranda</div><div class="it">Dashboard</div><div class="it">Serial Number</div>
+   <div class="it sub">Daftar</div><div class="it sub act">Laporan</div><div class="it sub">Riwayat Gudang</div>
+   <div class="it">Serah Terima</div><div class="it">Stiker</div>
+  </aside>
+  <section class="main">
+   <div class="titlebar"><h1>Laporan</h1><button class="btn p"><svg class="i"><use href="#plus"/></svg>Lapor Rusak</button></div>
+   <div class="row" style="margin-bottom:12px;align-items:center">
+    <span class="seg"><span>Per laporan</span><span class="on">Per unit</span></span>
+    <div class="f ph" style="width:230px">Cari nomor LP atau Serial Number</div>
+    <span class="chip on"><svg class="i"><use href="#flt"/></svg>Status: <b>Aktif</b></span>
+    <span class="chip on"><svg class="i"><use href="#flt"/></svg>Status unit: <b>Di servis, Diagnosis</b></span>
+   </div>
+   <div class="tblw"><table>
+    <thead><tr><th>Serial Number</th><th>LP</th><th>Item</th><th>Status</th><th>Posisi</th><th>Durasi</th><th>Catatan unit</th></tr></thead>
+    <tbody>
+     <tr><td class="mono">TD2412A00981</td><td><a class="mono" style="color:var(--info-t)">LP/SBY/2612-0007</a></td><td>Tenda AX300</td><td><span class="badge b-info">Diagnosis</span></td><td class="mfg">Servis Center Sby</td><td>1 hari</td><td><b>Port LAN 3</b> mati…</td></tr>
+     <tr><td class="mono">RG5G0C11240</td><td><a class="mono" style="color:var(--info-t)">LP/SBY/2612-0007</a></td><td>Ruijie RG-ES205GC</td><td><span class="badge b-info">Di servis</span></td><td class="mfg">Perjalanan · 2 hari</td><td>2 hari</td><td><b>Adaptor</b> gosong</td></tr>
+     <tr><td class="mono">TD2411C00102</td><td><a class="mono" style="color:var(--info-t)">LP/SBY/2612-0005</a></td><td>Tenda AX300</td><td><span class="badge b-info">Diagnosis</span></td><td class="mfg">Servis Center Sby</td><td>3 hari</td><td class="mfg">—</td></tr>
+     <tr><td class="mono">TD2412A00982</td><td><a class="mono" style="color:var(--info-t)">LP/SBY/2612-0007</a></td><td>Tenda AX300</td><td><span class="badge b-warn">Dilaporkan</span></td><td class="mfg">Gudang QC Sby</td><td>4 hari</td><td class="mfg">—</td></tr>
+    </tbody>
+   </table>
+   <div class="tfoot"><span>14 unit</span><span>Muat lebih banyak</span></div></div>
+  </section>
+ </div>
+</div></div>
+
+<!-- ================= MOBILE ================= -->
+<h2 class="sec" id="m1">7 · Ponsel: form, halaman LP, daftar</h2>
+<p class="note">Di ponsel: BU terkunci setelah ada entri serial, foto laporan mengumpulkan foto baris ber-badge, dan catatan laporan memakai bar menempel ringkas di atas bar bawah yang dapat dibuka/dilipat agar tak bertumpuk dengan papan ketik.</p>
+<div class="qc phones">
+ <div>
+  <div class="pf">
+   <div class="sb"><span>09.41</span><span>5G</span></div>
+   <div class="hdr"><span class="ibtn"><svg class="i"><use href="#back"/></svg></span><span class="t">Lapor Rusak</span><span class="ibtn"><svg class="i"><use href="#more"/></svg></span></div>
+   <div class="body">
+    <div style="display:flex;gap:6px;flex-wrap:wrap"><span class="chip on" style="background:var(--muted)"><svg class="i xs"><use href="#lock"/></svg>BU: <b>SBY</b></span><span class="chip on">16/12/2026</span></div>
+    <div class="scan" style="padding:10px"><svg class="i"><use href="#scan"/></svg><span class="ph">Scan Serial Number</span></div>
+    <div class="mfg" style="font-size:12px">5 baris · <b style="color:var(--fg)">4 siap</b> · 1 harus dihapus</div>
+    <div class="mc"><div class="ct"><div class="ti mono">TD2412A00981</div><div class="su">Tenda AX300 · Lolos</div><div class="acts"><span class="mdcell" style="min-width:0;max-width:190px"><span class="tx"><b>Port LAN 3</b> mati…</span><svg class="i xs mfg"><use href="#note"/></svg></span><span class="phbtn has"><svg class="i xs"><use href="#img"/></svg>2</span></div></div><svg class="i mfg"><use href="#x"/></svg></div>
+    <div class="mc new"><div class="ct"><div class="ti mono">TD2412A01207</div><div class="su" style="color:var(--info-t)">Belum tercatat · isi Item &amp; Lokasi</div><div class="f sm" style="margin-bottom:4px">Tenda AX300<svg class="i" style="margin-left:auto"><use href="#down"/></svg></div><div class="f sm">QC Sby <span class="mfg" style="font-size:11px;margin-left:auto">otomatis</span></div><div class="acts"><span class="mdcell empty" style="min-width:95px">+ Catatan</span><span class="phbtn"><svg class="i xs"><use href="#img"/></svg>+ Foto</span></div></div><svg class="i mfg"><use href="#x"/></svg></div>
+    <div class="mc bad"><div class="ct"><div class="ti mono">TD2411B00410</div><div class="su">Tenda AX300</div><div class="reason e"><svg class="i"><use href="#warn"/></svg><span>Laporan aktif LP/SBY/2612-0003. Hapus untuk lanjut.</span></div></div><svg class="i mfg"><use href="#x"/></svg></div>
+    <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap"><span class="phbtn has"><svg class="i xs"><use href="#img"/></svg>5 foto (2 LP · 3 baris ber-badge)</span><button class="btn xs"><svg class="i xs"><use href="#plus"/></svg>Foto LP</button></div>
+   </div>
+   <div class="psticky">
+    <div style="display:flex;justify-content:space-between;align-items:center;font-size:12px"><b>Catatan laporan <span style="color:var(--destr-t)">*</span></b><span class="mfg" style="display:inline-flex;align-items:center;gap:3px">Buka editor <svg class="i xs"><use href="#up"/></svg></span></div>
+    <div class="mfg" style="font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">Retur PT Maju Jaya… <span class="mention">@TD2412A00981</span> port 3</div>
+   </div>
+   <div class="pbar"><button class="btn">Batal</button><button class="btn"><svg class="i"><use href="#cam"/></svg></button><button class="btn p lg dis">Lapor rusak · 4</button></div>
+  </div>
+  <p class="cap">Form di ponsel: catatan menempel ringkas, ketuk untuk buka editor.</p>
+ </div>
+ <div>
+  <div class="pf">
+   <div class="sb"><span>09.41</span><span>5G</span></div>
+   <div class="hdr"><span class="ibtn"><svg class="i"><use href="#x"/></svg></span><span class="t">2 dipilih</span><span class="ibtn"><svg class="i"><use href="#more"/></svg></span></div>
+   <div class="body" style="padding-bottom:76px">
+    <div><div class="mono" style="font-weight:600">LP/SBY/2612-0007 <span class="badge b-warn">Terbuka</span></div><div class="sumbar" style="margin-top:6px"><span class="badge b-warn">2 Dilaporkan</span><span class="badge b-info">2 Di servis</span><span class="badge b-succ">1 Lolos</span><span class="badge b-dest">1 Rusak</span></div></div>
+    <div class="mc sel"><span class="cbx on"><svg class="i"><use href="#chk"/></svg></span><div class="ct"><div class="ti mono">TD2412A00982</div><div class="su">Tenda AX300 · QC</div><span class="badge b-warn">Dilaporkan · 4 hari</span></div></div>
+    <div class="mc sel"><span class="cbx on"><svg class="i"><use href="#chk"/></svg></span><div class="ct"><div class="ti mono">TD2412A01207</div><div class="su">Tenda AX300 · QC · baru</div><span class="badge b-warn">Dilaporkan · 4 hari</span></div></div>
+    <div class="mc"><span class="cbx off"></span><div class="ct"><div class="ti mono">TD2412A00981</div><div class="su">Tenda AX300 · <b>Port LAN 3</b> mati</div><div style="display:flex;gap:6px;align-items:center"><span class="badge b-info">Diagnosis</span><span class="phbtn has" style="height:22px;padding:0 6px"><svg class="i xs"><use href="#img"/></svg>2</span></div></div></div>
+    <div class="mc"><span class="cbx off"></span><div class="ct"><div class="ti mono">RG5G0C11240</div><div class="su">Ruijie RG-ES205GC · <b>Adaptor</b> gosong</div><div style="display:flex;gap:6px;align-items:center"><span class="badge b-info">Di servis</span><span class="phbtn has" style="height:22px;padding:0 6px"><svg class="i xs"><use href="#img"/></svg>1</span></div></div></div>
+    <div class="mc out"><span class="cbx off"></span><div class="ct"><div class="ti mono">TD2412A00983</div><div class="su">Tenda AX300 · Dikeluarkan: salah scan</div></div></div>
+   </div>
+   <div class="pbar"><button class="btn p lg"><svg class="i"><use href="#send"/></svg>Kirim ke servis</button><button class="btn"><svg class="i"><use href="#more"/></svg></button></div>
+  </div>
+  <p class="cap">Halaman LP dalam mode pilih; Cek ulang, Rusak, Keluarkan di menu ⋯.</p>
+ </div>
+ <div>
+  <div class="pf">
+   <div class="sb"><span>09.41</span><span>5G</span></div>
+   <div class="hdr"><span class="ibtn"><svg class="i"><use href="#menu"/></svg></span><span class="t">Laporan</span><span class="ibtn"><svg class="i"><use href="#plus"/></svg></span></div>
+   <div class="body" style="padding-bottom:16px">
+    <span class="seg" style="align-self:flex-start"><span class="on">Per laporan</span><span>Per unit</span></span>
+    <div style="display:flex;gap:6px;overflow:hidden"><span class="chip on"><svg class="i"><use href="#flt"/></svg>Aktif</span><span class="chip"><svg class="i"><use href="#flt"/></svg>BU</span><span class="chip"><svg class="i"><use href="#flt"/></svg>Status unit</span></div>
+    <div class="mc"><div class="ct"><div class="ti mono">LP/SBY/2612-0007</div><div class="su">SBY · 5 unit · 4 hari</div><div class="sumbar"><span class="badge b-warn">2 Dilaporkan</span><span class="badge b-info">2 Di servis</span></div><div class="mini" style="margin-top:6px"><div class="bar2"><i style="width:20%;background:var(--success)"></i><i style="width:20%;background:var(--destr)"></i></div><span class="mfg">1 Lolos · 1 Rusak</span></div></div></div>
+    <div class="mc"><div class="ct"><div class="ti mono">LP/SBY/2612-0005</div><div class="su">SBY · 12 unit · 8 hari</div><div class="sumbar"><span class="badge b-info">12 Diagnosis</span></div></div></div>
+    <div class="mc"><div class="ct"><div class="ti mono">LP/SBY/2612-0003</div><div class="su">SBY · 1 unit · 15 hari</div><div class="sumbar"><span class="badge b-warn">1 Menunggu cek ulang</span></div></div></div>
+    <div class="mc"><div class="ct"><div class="ti mono">LP/JKT/2611-0021</div><div class="su">JKT · 3 unit · 22 hari</div><div class="sumbar"><span class="badge b-warn">1 Dilaporkan</span><span class="badge b-info">1 Diperbaiki</span></div></div></div>
+   </div>
+  </div>
+  <p class="cap">Daftar Laporan per laporan.</p>
+ </div>
+</div>
+
+<!-- ================= D8 EMAIL ================= -->
+<h2 class="sec" id="d8">8 · Email "Serial Number rusak" (berbasis email-layout.ts)</h2>
+<p class="note">Mengikuti tata letak surel repo (<span class="mono">renderEmailDocument</span>, <span class="mono">kvTable</span>, <span class="mono">sectionHeading</span>, <span class="mono">dataTable</span>, tombol CTA, dan aturan responsif ponsel). Dikirim satu kali per batch aksi Rusak. Tanpa gambar inline dan tanpa alamat email pengguna. Untuk 1 unit rusak, subjek tetap <span class="mono">Serial Number rusak: TD2412A00981 (Tenda AX300, SBY)</span>.</p>
+<div class="qc" style="display:flex;gap:20px;flex-wrap:wrap;align-items:flex-start">
+ <div class="mail-shell" style="flex:1;min-width:min(560px,100%)">
+  <div class="mail-env">
+   <div><span class="mfg">Dari:</span> QC App &lt;noreply@…&gt;</div>
+   <div><span class="mfg">Subjek:</span> <b>3 Serial Number rusak: LP/SBY/2612-0007 (SBY)</b></div>
+  </div>
+  <div class="mail-bg">
+   <div class="mail-card">
+    <div class="mail-hd">
+     <div style="font-size:12px;letter-spacing:1px;color:#5b6170">QC APP</div>
+     <div style="font-size:21px;font-weight:700;line-height:26px;color:#20242e;margin-top:2px">Serial Number rusak</div>
+     <span class="mail-badge">Rusak · 3 unit</span>
+    </div>
+    <div class="mail-bd">
+     <div>Ada 3 Serial Number yang dinyatakan rusak pada laporan <b>LP/SBY/2612-0007</b>.</div>
+     <div style="height:10px"></div>
+     <table class="mail-kv">
+      <tr><td class="k">Nomor LP</td><td>LP/SBY/2612-0007</td></tr>
+      <tr><td class="k">BU</td><td>SBY - Surabaya</td></tr>
+      <tr><td class="k">Dilaporkan</td><td>2026-12-16</td></tr>
+      <tr><td class="k">Dinyatakan rusak</td><td>2026-12-20</td></tr>
+      <tr><td class="k">Oleh</td><td>Budi Santoso</td></tr>
+      <tr><td class="k">Status laporan</td><td>Masih terbuka · 2 unit masih diproses</td></tr>
+     </table>
+
+     <div class="mail-sec"><i style="background:#b91c1c"></i><span>Unit dinyatakan rusak <small>(3)</small></span></div>
+     <div class="tblw" style="border-color:#d9dce3;border-radius:6px">
+      <table class="mail-dt">
+       <thead><tr><th>Serial Number</th><th>Item</th><th>Lokasi</th><th>Catatan kerusakan unit</th></tr></thead>
+       <tbody>
+        <tr><td style="font-weight:700;font-family:ui-monospace,Consolas,monospace;font-size:12.5px">TD2412A00981</td><td>Tenda AX300</td><td>Gudang QC Sby</td><td>Port LAN 3 mati total, pin menghitam (2 foto)</td></tr>
+        <tr><td style="font-weight:700;font-family:ui-monospace,Consolas,monospace;font-size:12.5px">RG5G0C11240 / 3C4D11240AFE</td><td>Ruijie RG-ES205GC</td><td>Gudang QC Sby</td><td>Adaptor bau gosong (1 foto)</td></tr>
+        <tr><td style="font-weight:700;font-family:ui-monospace,Consolas,monospace;font-size:12.5px">TD2412A00975</td><td>Tenda AX300</td><td>Gudang QC Sby</td><td>Board terbakar (1 foto)</td></tr>
+       </tbody>
+      </table>
+     </div>
+
+     <div class="mail-sec"><i style="background:#5b6170"></i><span>Catatan pernyataan rusak</span></div>
+     <div>Hasil pengecekan servis: komponen utama rusak tidak dapat diperbaiki. @TD2412A00981 jalur PCB hangus.</div>
+
+     <div class="mail-sec"><i style="background:#5b6170"></i><span>Catatan laporan</span></div>
+     <div>Retur dari PT Maju Jaya (DO 2612-118), semua unit mati total setelah pemadaman listrik di gudang customer.</div>
+     <div style="color:#5b6170;font-size:12.5px;margin-top:4px">(Total 6 foto terlampir: 2 foto laporan, 4 foto unit — lihat di tautan)</div>
+
+     <a class="mail-cta" href="#d8">Buka laporan</a>
+     <div style="text-align:center;color:#5b6170;font-size:12px">Tautan berlaku selama laporan masih terbuka sampai 60 hari setelah laporan selesai.</div>
+    </div>
+    <div class="mail-ft">Surel otomatis dari QC App.</div>
+   </div>
+  </div>
+ </div>
+
+ <div class="mail-shell mail-mob">
+  <div class="mail-env"><div><b>Pratinjau ponsel</b> <span class="mfg">(&lt; 480 px)</span></div></div>
+  <div class="mail-bg" style="padding:12px 8px">
+   <div class="mail-card">
+    <div class="mail-hd">
+     <div style="font-size:11px;letter-spacing:1px;color:#5b6170">QC APP</div>
+     <div style="font-size:19px;font-weight:700;color:#20242e">Serial Number rusak</div>
+     <span class="mail-badge">Rusak · 3 unit</span>
+    </div>
+    <div class="mail-bd" style="font-size:13.5px">
+     <div style="margin-bottom:8px">Ada 3 Serial Number yang dinyatakan rusak pada laporan <b>LP/SBY/2612-0007</b>.</div>
+     <div style="font-size:13px;line-height:18px">
+      <div><span style="color:#5b6170">Nomor LP</span><br>LP/SBY/2612-0007</div>
+      <div style="margin-top:4px"><span style="color:#5b6170">BU</span><br>SBY - Surabaya</div>
+      <div style="margin-top:4px"><span style="color:#5b6170">Oleh · Tanggal</span><br>Budi Santoso · 2026-12-20</div>
+      <div style="margin-top:4px"><span style="color:#5b6170">Status laporan</span><br>Masih terbuka · 2 unit diproses</div>
+     </div>
+     <div class="mail-sec"><i style="background:#b91c1c"></i><span>Unit dinyatakan rusak <small>(3)</small></span></div>
+     <div class="mail-mrow"><b>TD2412A00981</b><br><span style="color:#5b6170">Item:</span> Tenda AX300<br><span style="color:#5b6170">Lokasi:</span> Gudang QC Sby<br><span style="color:#5b6170">Catatan:</span> Port LAN 3 mati total (2 foto)</div>
+     <div class="mail-mrow"><b>RG5G0C11240 / 3C4D11240AFE</b><br><span style="color:#5b6170">Item:</span> Ruijie RG-ES205GC<br><span style="color:#5b6170">Lokasi:</span> Gudang QC Sby<br><span style="color:#5b6170">Catatan:</span> Adaptor bau gosong (1 foto)</div>
+     <div class="mail-mrow"><b>TD2412A00975</b><br><span style="color:#5b6170">Item:</span> Tenda AX300<br><span style="color:#5b6170">Lokasi:</span> Gudang QC Sby<br><span style="color:#5b6170">Catatan:</span> Board terbakar (1 foto)</div>
+     <a class="mail-cta" href="#d8">Buka laporan</a>
+     <div style="text-align:center;color:#5b6170;font-size:11.5px">Aktif selama laporan terbuka + 60 hari setelah selesai.</div>
+    </div>
+    <div class="mail-ft">Surel otomatis dari QC App.</div>
+   </div>
+  </div>
+ </div>
+</div>
+
+</div>
+</body>
+</html>

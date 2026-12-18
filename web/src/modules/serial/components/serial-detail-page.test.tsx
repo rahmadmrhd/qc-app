@@ -1522,66 +1522,29 @@ test('tim servis ponsel: bar bawah memuat Terima di servis + Diagnosis dan ⋯ (
   window.innerWidth = 1024;
 });
 
-test('tab Detail menampilkan kartu Kedatangan (sesuai maupun berbeda tipe) dan menyembunyikannya bila null', async () => {
+test('dialog Hapus memberi peringatan eksplisit bila serial masih aktif di laporan terbuka', async () => {
+  me = manageMe();
   state = {
     ...state,
     serial: {
       ...SERIAL,
-      arrival: {
-        entryId: 'arr-1',
-        number: 'BM/UNF/2612-0003',
-        arrivedOn: '2026-12-18',
-        poNumber: 'CO1021215',
-        brandName: 'Ubiquiti',
-        buLabel: 'UNF - Ubiquiti',
-        cartonId: 'CK2609103DC3',
-        sku: 'LBE-M5-23',
-        itemId: SERIAL.itemId,
-        itemName: 'Cisco C9200',
-        canOpen: true,
-        others: [],
+      status: 'reported',
+      openCaseId: 'c1',
+      openCaseNumber: 'LP/BU1/2611-0009',
+      openCase: {
+        id: 'c1',
+        number: 'LP/BU1/2611-0009',
+        openedOn: '2026-11-12',
+        closedOn: null,
+        outcome: null,
       },
     },
   };
-  const first = await renderPage({ tab: 'detail' });
-  const arrival = await screen.findByRole('region', { name: 'Kedatangan' });
-  expect(within(arrival).getByRole('link', { name: 'BM/UNF/2612-0003' })).toHaveAttribute(
-    'href',
-    '/serial/barang-masuk/arr-1',
-  );
-  expect(within(arrival).getByText('Sesuai kedatangan')).toBeInTheDocument();
-  expect(within(arrival).queryByText('Tipe berbeda dari kedatangan')).toBeNull();
-  first.unmount();
-
-  state = {
-    ...state,
-    serial: {
-      ...SERIAL,
-      arrival: {
-        entryId: 'arr-2',
-        number: 'BM/UNF/2612-0004',
-        arrivedOn: '2026-12-18',
-        poNumber: 'CO1021216',
-        brandName: 'Ubiquiti',
-        buLabel: 'UNF - Ubiquiti',
-        cartonId: 'CK2609103DC4',
-        sku: 'RD-5G30-LW',
-        itemId: 'i-berbeda',
-        itemName: 'RD-5G30-LW',
-        canOpen: true,
-        others: [],
-      },
-    },
-  };
-  const second = await renderPage({ tab: 'detail' });
-  const mismatch = await screen.findByRole('region', { name: 'Kedatangan' });
-  expect(within(mismatch).queryByText('Sesuai kedatangan')).toBeNull();
-  expect(within(mismatch).getByText('Tipe berbeda dari kedatangan')).toBeInTheDocument();
-  expect(within(mismatch).getByText('Kedatangan mencatat: RD-5G30-LW')).toBeInTheDocument();
-  second.unmount();
-
-  state = { ...state, serial: { ...SERIAL, arrival: null } };
   await renderPage({ tab: 'detail' });
-  await screen.findByRole('region', { name: 'Ringkasan' });
-  expect(screen.queryByRole('region', { name: 'Kedatangan' })).toBeNull();
+  await screen.findByRole('heading', { name: 'ABC123' });
+  await clickMoreAction('Hapus');
+  const dialog = await screen.findByRole('alertdialog');
+  expect(dialog).toHaveTextContent(
+    'Perhatian: ABC123 masih aktif di laporan LP/BU1/2611-0009; keluarkan dari laporan atau selesaikan dulu sebelum menghapus.',
+  );
 });
