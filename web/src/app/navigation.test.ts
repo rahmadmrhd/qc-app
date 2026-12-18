@@ -436,6 +436,18 @@ test('Postel (sticker view): tampil dengan izin, hilang tanpa izin, aktif di sem
     expect(isNavItemActive(postel, at(path))).toBe(true);
 });
 
+test('Form QC (qcform view): tampil dengan izin, aktif di semua rute /qcform', () => {
+  const form = itemTo('/qcform');
+  expect(form).toMatchObject({
+    label: 'Form QC',
+    permission: { module: 'qcform', level: 'view' },
+  });
+  expect(visibleLabels(stickerMe({ qcform: 'view' }))).toContain('Form QC');
+  expect(visibleLabels(stickerMe({ qcform: 'none' }))).not.toContain('Form QC');
+  for (const path of ['/qcform', '/qcform/new', '/qcform/f1', '/qcform/f1/edit'])
+    expect(isNavItemActive(form, at(path))).toBe(true);
+});
+
 function meWithSerial(
   serial: 'none' | 'view' | 'edit',
   serialservice: 'none' | 'view' = 'none',

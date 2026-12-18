@@ -31,6 +31,8 @@ import { Route as AppItemIndexRouteImport } from './routes/_app/item/index'
 import { Route as AppItemNewRouteImport } from './routes/_app/item/new'
 import { Route as AppPostelIndexRouteImport } from './routes/_app/postel/index'
 import { Route as AppPostelNewRouteImport } from './routes/_app/postel/new'
+import { Route as AppQcformIndexRouteImport } from './routes/_app/qcform/index'
+import { Route as AppQcformNewRouteImport } from './routes/_app/qcform/new'
 import { Route as AppQrcodeIndexRouteImport } from './routes/_app/qrcode/index'
 import { Route as AppQrcodeNewRouteImport } from './routes/_app/qrcode/new'
 import { Route as AppSerialIndexRouteImport } from './routes/_app/serial/index'
@@ -69,6 +71,8 @@ import { Route as AppItemBrandsIndexRouteImport } from './routes/_app/item/brand
 import { Route as AppItemBrandsBrandIdRouteImport } from './routes/_app/item/brands/$brandId'
 import { Route as AppPostelPostelIdIndexRouteImport } from './routes/_app/postel/$postelId/index'
 import { Route as AppPostelPostelIdEditRouteImport } from './routes/_app/postel/$postelId/edit'
+import { Route as AppQcformFormIdIndexRouteImport } from './routes/_app/qcform/$formId/index'
+import { Route as AppQcformFormIdEditRouteImport } from './routes/_app/qcform/$formId/edit'
 import { Route as AppQrcodeDesignIdIndexRouteImport } from './routes/_app/qrcode/$designId/index'
 import { Route as AppQrcodeDesignIdEditRouteImport } from './routes/_app/qrcode/$designId/edit'
 import { Route as AppQrcodeDefaultIndexRouteImport } from './routes/_app/qrcode/default/index'
@@ -197,6 +201,16 @@ const AppPostelIndexRoute = AppPostelIndexRouteImport.update({
 const AppPostelNewRoute = AppPostelNewRouteImport.update({
   id: '/postel/new',
   path: '/postel/new',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppQcformIndexRoute = AppQcformIndexRouteImport.update({
+  id: '/qcform/',
+  path: '/qcform/',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppQcformNewRoute = AppQcformNewRouteImport.update({
+  id: '/qcform/new',
+  path: '/qcform/new',
   getParentRoute: () => AppRoute,
 } as any)
 const AppQrcodeIndexRoute = AppQrcodeIndexRouteImport.update({
@@ -401,6 +415,16 @@ const AppPostelPostelIdEditRoute = AppPostelPostelIdEditRouteImport.update({
   path: '/postel/$postelId/edit',
   getParentRoute: () => AppRoute,
 } as any)
+const AppQcformFormIdIndexRoute = AppQcformFormIdIndexRouteImport.update({
+  id: '/qcform/$formId/',
+  path: '/qcform/$formId/',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppQcformFormIdEditRoute = AppQcformFormIdEditRouteImport.update({
+  id: '/qcform/$formId/edit',
+  path: '/qcform/$formId/edit',
+  getParentRoute: () => AppRoute,
+} as any)
 const AppQrcodeDesignIdIndexRoute = AppQrcodeDesignIdIndexRouteImport.update({
   id: '/qrcode/$designId/',
   path: '/qrcode/$designId/',
@@ -529,6 +553,7 @@ export interface FileRoutesByFullPath {
   '/handover/new': typeof AppHandoverNewRoute
   '/item/new': typeof AppItemNewRoute
   '/postel/new': typeof AppPostelNewRoute
+  '/qcform/new': typeof AppQcformNewRoute
   '/qrcode/new': typeof AppQrcodeNewRoute
   '/serial/new': typeof AppSerialNewRoute
   '/serial/report': typeof AppSerialReportRoute
@@ -544,6 +569,7 @@ export interface FileRoutesByFullPath {
   '/handover/': typeof AppHandoverIndexRoute
   '/item/': typeof AppItemIndexRoute
   '/postel/': typeof AppPostelIndexRoute
+  '/qcform/': typeof AppQcformIndexRoute
   '/qrcode/': typeof AppQrcodeIndexRoute
   '/serial/': typeof AppSerialIndexRoute
   '/sticker/': typeof AppStickerIndexRoute
@@ -559,6 +585,7 @@ export interface FileRoutesByFullPath {
   '/item/$itemId/edit': typeof AppItemItemIdEditRoute
   '/item/brands/$brandId': typeof AppItemBrandsBrandIdRoute
   '/postel/$postelId/edit': typeof AppPostelPostelIdEditRoute
+  '/qcform/$formId/edit': typeof AppQcformFormIdEditRoute
   '/qrcode/$designId/edit': typeof AppQrcodeDesignIdEditRoute
   '/qrcode/default/new': typeof AppQrcodeDefaultNewRoute
   '/serial/reports/$caseId': typeof AppSerialReportsCaseIdRoute
@@ -576,6 +603,7 @@ export interface FileRoutesByFullPath {
   '/item/$itemId/': typeof AppItemItemIdIndexRoute
   '/item/brands/': typeof AppItemBrandsIndexRoute
   '/postel/$postelId/': typeof AppPostelPostelIdIndexRoute
+  '/qcform/$formId/': typeof AppQcformFormIdIndexRoute
   '/qrcode/$designId/': typeof AppQrcodeDesignIdIndexRoute
   '/qrcode/default/': typeof AppQrcodeDefaultIndexRoute
   '/serial/$serialId/': typeof AppSerialSerialIdIndexRoute
@@ -610,6 +638,7 @@ export interface FileRoutesByTo {
   '/handover/new': typeof AppHandoverNewRoute
   '/item/new': typeof AppItemNewRoute
   '/postel/new': typeof AppPostelNewRoute
+  '/qcform/new': typeof AppQcformNewRoute
   '/qrcode/new': typeof AppQrcodeNewRoute
   '/serial/new': typeof AppSerialNewRoute
   '/serial/report': typeof AppSerialReportRoute
@@ -625,6 +654,7 @@ export interface FileRoutesByTo {
   '/handover': typeof AppHandoverIndexRoute
   '/item': typeof AppItemIndexRoute
   '/postel': typeof AppPostelIndexRoute
+  '/qcform': typeof AppQcformIndexRoute
   '/qrcode': typeof AppQrcodeIndexRoute
   '/serial': typeof AppSerialIndexRoute
   '/sticker': typeof AppStickerIndexRoute
@@ -640,6 +670,7 @@ export interface FileRoutesByTo {
   '/item/$itemId/edit': typeof AppItemItemIdEditRoute
   '/item/brands/$brandId': typeof AppItemBrandsBrandIdRoute
   '/postel/$postelId/edit': typeof AppPostelPostelIdEditRoute
+  '/qcform/$formId/edit': typeof AppQcformFormIdEditRoute
   '/qrcode/$designId/edit': typeof AppQrcodeDesignIdEditRoute
   '/qrcode/default/new': typeof AppQrcodeDefaultNewRoute
   '/serial/reports/$caseId': typeof AppSerialReportsCaseIdRoute
@@ -657,6 +688,7 @@ export interface FileRoutesByTo {
   '/item/$itemId': typeof AppItemItemIdIndexRoute
   '/item/brands': typeof AppItemBrandsIndexRoute
   '/postel/$postelId': typeof AppPostelPostelIdIndexRoute
+  '/qcform/$formId': typeof AppQcformFormIdIndexRoute
   '/qrcode/$designId': typeof AppQrcodeDesignIdIndexRoute
   '/qrcode/default': typeof AppQrcodeDefaultIndexRoute
   '/serial/$serialId': typeof AppSerialSerialIdIndexRoute
@@ -693,6 +725,7 @@ export interface FileRoutesById {
   '/_app/handover/new': typeof AppHandoverNewRoute
   '/_app/item/new': typeof AppItemNewRoute
   '/_app/postel/new': typeof AppPostelNewRoute
+  '/_app/qcform/new': typeof AppQcformNewRoute
   '/_app/qrcode/new': typeof AppQrcodeNewRoute
   '/_app/serial/new': typeof AppSerialNewRoute
   '/_app/serial/report': typeof AppSerialReportRoute
@@ -708,6 +741,7 @@ export interface FileRoutesById {
   '/_app/handover/': typeof AppHandoverIndexRoute
   '/_app/item/': typeof AppItemIndexRoute
   '/_app/postel/': typeof AppPostelIndexRoute
+  '/_app/qcform/': typeof AppQcformIndexRoute
   '/_app/qrcode/': typeof AppQrcodeIndexRoute
   '/_app/serial/': typeof AppSerialIndexRoute
   '/_app/sticker/': typeof AppStickerIndexRoute
@@ -723,6 +757,7 @@ export interface FileRoutesById {
   '/_app/item/$itemId/edit': typeof AppItemItemIdEditRoute
   '/_app/item/brands/$brandId': typeof AppItemBrandsBrandIdRoute
   '/_app/postel/$postelId/edit': typeof AppPostelPostelIdEditRoute
+  '/_app/qcform/$formId/edit': typeof AppQcformFormIdEditRoute
   '/_app/qrcode/$designId/edit': typeof AppQrcodeDesignIdEditRoute
   '/_app/qrcode/default/new': typeof AppQrcodeDefaultNewRoute
   '/_app/serial/reports/$caseId': typeof AppSerialReportsCaseIdRoute
@@ -740,6 +775,7 @@ export interface FileRoutesById {
   '/_app/item/$itemId/': typeof AppItemItemIdIndexRoute
   '/_app/item/brands/': typeof AppItemBrandsIndexRoute
   '/_app/postel/$postelId/': typeof AppPostelPostelIdIndexRoute
+  '/_app/qcform/$formId/': typeof AppQcformFormIdIndexRoute
   '/_app/qrcode/$designId/': typeof AppQrcodeDesignIdIndexRoute
   '/_app/qrcode/default/': typeof AppQrcodeDefaultIndexRoute
   '/_app/serial/$serialId/': typeof AppSerialSerialIdIndexRoute
@@ -776,6 +812,7 @@ export interface FileRouteTypes {
     | '/handover/new'
     | '/item/new'
     | '/postel/new'
+    | '/qcform/new'
     | '/qrcode/new'
     | '/serial/new'
     | '/serial/report'
@@ -791,6 +828,7 @@ export interface FileRouteTypes {
     | '/handover/'
     | '/item/'
     | '/postel/'
+    | '/qcform/'
     | '/qrcode/'
     | '/serial/'
     | '/sticker/'
@@ -806,6 +844,7 @@ export interface FileRouteTypes {
     | '/item/$itemId/edit'
     | '/item/brands/$brandId'
     | '/postel/$postelId/edit'
+    | '/qcform/$formId/edit'
     | '/qrcode/$designId/edit'
     | '/qrcode/default/new'
     | '/serial/reports/$caseId'
@@ -823,6 +862,7 @@ export interface FileRouteTypes {
     | '/item/$itemId/'
     | '/item/brands/'
     | '/postel/$postelId/'
+    | '/qcform/$formId/'
     | '/qrcode/$designId/'
     | '/qrcode/default/'
     | '/serial/$serialId/'
@@ -857,6 +897,7 @@ export interface FileRouteTypes {
     | '/handover/new'
     | '/item/new'
     | '/postel/new'
+    | '/qcform/new'
     | '/qrcode/new'
     | '/serial/new'
     | '/serial/report'
@@ -872,6 +913,7 @@ export interface FileRouteTypes {
     | '/handover'
     | '/item'
     | '/postel'
+    | '/qcform'
     | '/qrcode'
     | '/serial'
     | '/sticker'
@@ -887,6 +929,7 @@ export interface FileRouteTypes {
     | '/item/$itemId/edit'
     | '/item/brands/$brandId'
     | '/postel/$postelId/edit'
+    | '/qcform/$formId/edit'
     | '/qrcode/$designId/edit'
     | '/qrcode/default/new'
     | '/serial/reports/$caseId'
@@ -904,6 +947,7 @@ export interface FileRouteTypes {
     | '/item/$itemId'
     | '/item/brands'
     | '/postel/$postelId'
+    | '/qcform/$formId'
     | '/qrcode/$designId'
     | '/qrcode/default'
     | '/serial/$serialId'
@@ -939,6 +983,7 @@ export interface FileRouteTypes {
     | '/_app/handover/new'
     | '/_app/item/new'
     | '/_app/postel/new'
+    | '/_app/qcform/new'
     | '/_app/qrcode/new'
     | '/_app/serial/new'
     | '/_app/serial/report'
@@ -954,6 +999,7 @@ export interface FileRouteTypes {
     | '/_app/handover/'
     | '/_app/item/'
     | '/_app/postel/'
+    | '/_app/qcform/'
     | '/_app/qrcode/'
     | '/_app/serial/'
     | '/_app/sticker/'
@@ -969,6 +1015,7 @@ export interface FileRouteTypes {
     | '/_app/item/$itemId/edit'
     | '/_app/item/brands/$brandId'
     | '/_app/postel/$postelId/edit'
+    | '/_app/qcform/$formId/edit'
     | '/_app/qrcode/$designId/edit'
     | '/_app/qrcode/default/new'
     | '/_app/serial/reports/$caseId'
@@ -986,6 +1033,7 @@ export interface FileRouteTypes {
     | '/_app/item/$itemId/'
     | '/_app/item/brands/'
     | '/_app/postel/$postelId/'
+    | '/_app/qcform/$formId/'
     | '/_app/qrcode/$designId/'
     | '/_app/qrcode/default/'
     | '/_app/serial/$serialId/'
@@ -1166,6 +1214,20 @@ declare module '@tanstack/react-router' {
       path: '/postel/new'
       fullPath: '/postel/new'
       preLoaderRoute: typeof AppPostelNewRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/qcform/': {
+      id: '/_app/qcform/'
+      path: '/qcform'
+      fullPath: '/qcform/'
+      preLoaderRoute: typeof AppQcformIndexRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/qcform/new': {
+      id: '/_app/qcform/new'
+      path: '/qcform/new'
+      fullPath: '/qcform/new'
+      preLoaderRoute: typeof AppQcformNewRouteImport
       parentRoute: typeof AppRoute
     }
     '/_app/qrcode/': {
@@ -1434,6 +1496,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppPostelPostelIdEditRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/qcform/$formId/': {
+      id: '/_app/qcform/$formId/'
+      path: '/qcform/$formId'
+      fullPath: '/qcform/$formId/'
+      preLoaderRoute: typeof AppQcformFormIdIndexRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/qcform/$formId/edit': {
+      id: '/_app/qcform/$formId/edit'
+      path: '/qcform/$formId/edit'
+      fullPath: '/qcform/$formId/edit'
+      preLoaderRoute: typeof AppQcformFormIdEditRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/qrcode/$designId/': {
       id: '/_app/qrcode/$designId/'
       path: '/qrcode/$designId'
@@ -1590,6 +1666,7 @@ interface AppRouteChildren {
   AppHandoverNewRoute: typeof AppHandoverNewRoute
   AppItemNewRoute: typeof AppItemNewRoute
   AppPostelNewRoute: typeof AppPostelNewRoute
+  AppQcformNewRoute: typeof AppQcformNewRoute
   AppQrcodeNewRoute: typeof AppQrcodeNewRoute
   AppSerialNewRoute: typeof AppSerialNewRoute
   AppSerialReportRoute: typeof AppSerialReportRoute
@@ -1605,6 +1682,7 @@ interface AppRouteChildren {
   AppHandoverIndexRoute: typeof AppHandoverIndexRoute
   AppItemIndexRoute: typeof AppItemIndexRoute
   AppPostelIndexRoute: typeof AppPostelIndexRoute
+  AppQcformIndexRoute: typeof AppQcformIndexRoute
   AppQrcodeIndexRoute: typeof AppQrcodeIndexRoute
   AppSerialIndexRoute: typeof AppSerialIndexRoute
   AppStickerIndexRoute: typeof AppStickerIndexRoute
@@ -1620,6 +1698,7 @@ interface AppRouteChildren {
   AppItemItemIdEditRoute: typeof AppItemItemIdEditRoute
   AppItemBrandsBrandIdRoute: typeof AppItemBrandsBrandIdRoute
   AppPostelPostelIdEditRoute: typeof AppPostelPostelIdEditRoute
+  AppQcformFormIdEditRoute: typeof AppQcformFormIdEditRoute
   AppQrcodeDesignIdEditRoute: typeof AppQrcodeDesignIdEditRoute
   AppQrcodeDefaultNewRoute: typeof AppQrcodeDefaultNewRoute
   AppSerialReportsCaseIdRoute: typeof AppSerialReportsCaseIdRoute
@@ -1637,6 +1716,7 @@ interface AppRouteChildren {
   AppItemItemIdIndexRoute: typeof AppItemItemIdIndexRoute
   AppItemBrandsIndexRoute: typeof AppItemBrandsIndexRoute
   AppPostelPostelIdIndexRoute: typeof AppPostelPostelIdIndexRoute
+  AppQcformFormIdIndexRoute: typeof AppQcformFormIdIndexRoute
   AppQrcodeDesignIdIndexRoute: typeof AppQrcodeDesignIdIndexRoute
   AppQrcodeDefaultIndexRoute: typeof AppQrcodeDefaultIndexRoute
   AppSerialSerialIdIndexRoute: typeof AppSerialSerialIdIndexRoute
@@ -1668,6 +1748,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppHandoverNewRoute: AppHandoverNewRoute,
   AppItemNewRoute: AppItemNewRoute,
   AppPostelNewRoute: AppPostelNewRoute,
+  AppQcformNewRoute: AppQcformNewRoute,
   AppQrcodeNewRoute: AppQrcodeNewRoute,
   AppSerialNewRoute: AppSerialNewRoute,
   AppSerialReportRoute: AppSerialReportRoute,
@@ -1683,6 +1764,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppHandoverIndexRoute: AppHandoverIndexRoute,
   AppItemIndexRoute: AppItemIndexRoute,
   AppPostelIndexRoute: AppPostelIndexRoute,
+  AppQcformIndexRoute: AppQcformIndexRoute,
   AppQrcodeIndexRoute: AppQrcodeIndexRoute,
   AppSerialIndexRoute: AppSerialIndexRoute,
   AppStickerIndexRoute: AppStickerIndexRoute,
@@ -1699,6 +1781,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppItemItemIdEditRoute: AppItemItemIdEditRoute,
   AppItemBrandsBrandIdRoute: AppItemBrandsBrandIdRoute,
   AppPostelPostelIdEditRoute: AppPostelPostelIdEditRoute,
+  AppQcformFormIdEditRoute: AppQcformFormIdEditRoute,
   AppQrcodeDesignIdEditRoute: AppQrcodeDesignIdEditRoute,
   AppQrcodeDefaultNewRoute: AppQrcodeDefaultNewRoute,
   AppSerialReportsCaseIdRoute: AppSerialReportsCaseIdRoute,
@@ -1716,6 +1799,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppItemItemIdIndexRoute: AppItemItemIdIndexRoute,
   AppItemBrandsIndexRoute: AppItemBrandsIndexRoute,
   AppPostelPostelIdIndexRoute: AppPostelPostelIdIndexRoute,
+  AppQcformFormIdIndexRoute: AppQcformFormIdIndexRoute,
   AppQrcodeDesignIdIndexRoute: AppQrcodeDesignIdIndexRoute,
   AppQrcodeDefaultIndexRoute: AppQrcodeDefaultIndexRoute,
   AppSerialSerialIdIndexRoute: AppSerialSerialIdIndexRoute,
