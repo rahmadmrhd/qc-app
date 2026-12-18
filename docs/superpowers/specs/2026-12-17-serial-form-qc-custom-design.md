@@ -1,6 +1,6 @@
 # Form QC custom per Tipe (Serial Number)
 
-Status: rancangan, menunggu persetujuan pemilik produk. Tanggal: 2026-12-17.
+Status: Disetujui pemilik produk 2026-12-18 (diimplementasikan di cabang `feat/serial-custom-form`). Tanggal: 2026-12-17.
 Basis kode: `origin/dev` `f132cf51`. Cabang kerja: `feat/serial-custom-form` (worktree `D:\Project\qc-wt\serial-custom-form`).
 
 ## 1. Maksud dan alasan
@@ -152,3 +152,28 @@ Modul izin global baru `qcform` (di `SHARED_MODULES`; `none/view/edit/manage`): 
 - Impor `.qcsn`: bila `versionId` baris sama dengan versi terbaru form Tipe itu, nilai masuk apa adanya. Bila berbeda (atau form sudah dilepas/diganti), nilai yang cocok menurut `fieldKey` dibawa sebagai nilai awal, baris diberi penanda "Form berubah, isi ulang" dan TIDAK dapat disimpan sebelum pengguna membuka dan mengonfirmasi/mengisi ulang formnya (seperti perilaku nilai awal cek ulang pada 5.5).
 - Inject Country Lock: baris yang dibuat inject pada Tipe berform masuk draft tanpa jawaban form dan harus melengkapi form sebelum Simpan (alur sama dengan baris draft lain pada Tipe berform).
 - Keluar Gudang (`serialwh`) TIDAK memakai form QC: serial dicatat gudang bukan hasil inspeksi QC (pilihan perancang, belum dikonfirmasi pemilik; kalau mau, jadikan tugas terpisah).
+
+## 10. Log keputusan pemilik
+
+- **Keputusan 1–11 (2026-12-17):** lihat bagian 3 (terimplementasi di `feat/serial-custom-form`, dengan catatan penyesuaian di bagian 11).
+- **Keputusan 12–14 (2026-12-17):** lihat bagian 9 — desktop offline katalog Form QC, impor/ekspor `.qcsn` membawa form dengan isi ulang saat beda versi, dan foto bukti di halaman publik (terimplementasi di `feat/serial-custom-form`).
+- **Persetujuan desain mockup (2026-12-18):** pemilik produk menyetujui desain visual mockup dan implementasi dikerjakan di cabang `feat/serial-custom-form`.
+- **Pertanyaan terbuka — Keluar Gudang (`serialwh`):** implementasi tidak memakai Form QC pada alur Keluar Gudang (pilihan perancang di bagian 5.9). **Konfirmasi pemilik masih tertunda** apakah Keluar Gudang memang permanen tanpa Form QC atau perlu ditangani pada tugas terpisah.
+- **Pertanyaan terbuka — Butir D (aksi cek ulang di detail Serial):** aksi `serials.act` (`recheck`, `recheck_pass`, `recheck_fail`) pada halaman detail Serial saat ini **belum** membawa Form QC (bagian 8 butir 2 menyiratkan form hanya menambah hasil pada alur cek ulang, sedangkan implementasi saat ini baru membawa Form QC pada alur Catat Serial `/serial/new` termasuk cek ulang di sana). Menunggu keputusan pemilik:
+  - **Opsi 1:** Tipe berform wajib dicatat dan dicek ulang lewat Catat Serial (`/serial/new`), sedangkan aksi cek ulang di detail Serial ditolak dengan petunjuk ke halaman tersebut.
+  - **Opsi 2:** Dialog aksi cek ulang di detail Serial ikut membawa pengisian Form QC.
+
+## 11. Catatan selisih rancangan terhadap implementasi (`feat/serial-custom-form`)
+
+Beberapa detail berubah saat implementasi dibandingkan rancangan awal di bagian 5 dan 8 (rute lama tidak berubah; kontrak API aditif, potret `shared/api-contract.snapshot.json` menjadi 281 rute):
+
+- **Batas draft desktop & versi jembatan (`countrylock/src/bridge-channels.ts`):** `DRAFT_MAX_BYTES` dinaikkan dari 8 MiB menjadi **32 MiB** untuk menampung baris berform QC; `BRIDGE_VERSION` (19) dan `UI_MIN_BRIDGE_VERSION` (12) **tidak naik** karena tidak ada kanal jembatan baru (data form dibawa lewat payload katalog yang ada).
+- **Versi berkas `.qcsn` (`shared/serial-file.ts`):** `QCSN_VERSION` tetap `1` (tidak naik versi); field opsional aditif `qcForm` (`formId`, `versionId`, `versionNumber`, `answers`, `verdict`, `failNote`) ditambahkan per baris dan dicakup dalam `qcsnCanonical`/checksum sehingga berkas lama tetap sah.
+- **Nama kolom & status PDF (`server/migrations/20261218090000_qc_form.sql`):** kolom definisi di `qc_form_versions` bernama `fields_json` (bukan `definition_json`); `serial_qc_results` menyimpan `form_id` dan `version_id` (bukan `form_version_id`), `pdf_state` bernilai `pending | ready | failed` dengan `pdf_error` (bukan `queued|processing|done|failed`, `pdf_attempts`, `last_error`), serta tambahan kolom `revoked_at`, `deleted_at`, dan `deleted_by`.
+- **Jenis isian builder (`shared/qc-form.ts`):** isian angka (`number`) mendukung satuan (`unit`) tanpa batas `min`/`max`; isian Lulus/Gagal per butir (`passfail`) hanya bernilai `Lulus` atau `Gagal` tanpa catatan opsional per butir.
+- **Font & dependensi PDF (`server/package.json`, `server/src/modules/serial/qc-pdf/render.ts`):** server memakai `pdf-lib` dengan font bawaan Helvetica (WinAnsi; karakter kontrol/bidi dibuang dan karakter di luar WinAnsi diganti `?`) dan `uqr` untuk QR; `@pdf-lib/fontkit` beserta font Unicode ter-bundle tidak dipasang.
+- **Izin "Buat ulang PDF" (`server/src/modules/serial/qc-result-routes.ts`):** rute `serialQcResults.regenerate` memakai `serial: edit` pada BU saat ini serial (bagian 5.6 menulis `serial: manage`); "Cabut tautan" (`serialQcResults.revoke`) tetap `serial: manage` pada semua BU riwayat serial.
+- **Pembuatan ulang PDF sesudah foto bukti diunggah ulang:** belum dipicu otomatis saat foto bukti yang gagal diunggah ulang (pengguna memakai tombol "Buat ulang PDF" di detail Serial).
+- **Halaman publik (`/hasil-qc/$token`, `web/src/modules/serial/components/public-qc-page.tsx`):** hanya menampilkan ringkasan, tabel jawaban, catatan tidak lolos, foto bukti, dan tombol masuk bagi pengunjung tanpa sesi; tombol Cetak/Unduh PDF hanya ada di detail Serial (dan dialog "Lihat hasil") melalui rute berizin `serialQcResults.pdf`.
+- **Alur laporan rusak untuk baris Tidak lolos (`web/src/modules/serial/components/qc-report-dialog.tsx`):** `serials.saveBatch` menyimpan serial lebih dulu (status tetap `good`, hasil Form QC `fail`), lalu `QcReportDialog` muncul untuk membuat LP banyak unit (`serialReports.create`, satu laporan per BU) dengan tombol "Lewati" (unit tetap tersimpan dan dapat dilaporkan kemudian; bagian 8 butir 2 semula menulis serial langsung `reported` dan dialog tidak dapat dilewati).
+- **Penautan Form QC dari form Data Item (`server/src/modules/item/service.ts`, `web/src/modules/item/components/item-form.tsx`):** di web field "Form QC" tampil bagi pemegang `qcform: view` (pilihan dari `qcForms.list`), dan `items.save` memvalidasi `qcFormId` sebagai form hidup aktif di bawah izin `item: edit` (tanpa syarat terpisah `qcform: edit` di server).

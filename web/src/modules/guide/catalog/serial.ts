@@ -180,6 +180,31 @@ export const SERIAL_CATAT: GuideEntry = {
   ],
 };
 
+export const SERIAL_CATAT_FORM_QC: GuideEntry = {
+  id: 'serial-catat-form-qc',
+  kind: 'baru',
+  status: 'disimpan',
+  version: 1,
+  title: 'Mengisi Form QC saat mencatat Serial Number',
+  grup: 'Serial Number',
+  izin: SERIAL_EDIT,
+  halaman: '/serial/new',
+  dasar: 'serial-catat',
+  steps: [
+    {
+      target: 'serial-scan',
+      route: '/serial/new',
+      text: 'Tipe yang punya Form QC memakai alur khusus saat dipindai. Begitu scan atau ketik SN (atau dua SN untuk Tipe berpasangan), dialog Form QC langsung terbuka dengan 4 langkah: isi form, foto bukti (wajib kalau Tipenya wajib foto, selain itu opsional), stiker, lalu pilih hasil Lolos atau Tidak lolos (wajib catatan kalau Tidak lolos). Saat cek ulang, jawaban lama yang masih cocok otomatis terbawa sebagai nilai awal.',
+      advance: 'next',
+    },
+    {
+      target: 'serial-draft',
+      text: 'Di draft, baris berform menampilkan hasil Form QC-nya dan tetap bisa diubah lewat dialog Ubah baris. Berkas .qcsn juga membawa jawaban form; kalau versi form berubah saat impor, baris ditandai perlu isi ulang dan menahan Simpan sampai dikonfirmasi. Setelah Simpan, baris yang Tidak lolos membuka dialog buat laporan rusak, dan hasil tiap unit otomatis dibuatkan PDF ber-QR di detail Serial.',
+      advance: 'next',
+    },
+  ],
+};
+
 /** Daftar Laporan. Target: `case-table`, `case-filters`, `case-report` (`case-list-page.tsx`). */
 export const SERIAL_LAPORAN_DAFTAR: GuideEntry = {
   id: 'serial-laporan-daftar',
@@ -261,6 +286,7 @@ export const SERIAL_GUIDES: readonly GuideEntry[] = [
   SERIAL_DAFTAR,
   SERIAL_DETAIL,
   SERIAL_CATAT,
+  SERIAL_CATAT_FORM_QC,
   SERIAL_LAPORAN_DAFTAR,
   SERIAL_LAPORAN,
 ];
