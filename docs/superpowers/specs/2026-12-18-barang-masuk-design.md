@@ -73,10 +73,15 @@ Anti-tujuan (dianggap gagal walau secara teknis jalan):
     nomor serial (keputusan pemilik 2026-12-18). Serial 1 dan Serial 2 diproses sendiri-sendiri: masalah pada
     satu nomor tidak membuang nomor lainnya. Pelengkap (implementasi, dicatat 2026-12-18): tanda pisah panjang
     `—` dan `–` ikut dianggap kosong (`isEmptySerial2`, `shared/arrival.ts`).
-17a. Sel angka Excel berdigit >= 16 (di atas ketelitian 15 digit Excel) tampil sebagai notasi ilmiah dan tak dapat
-    dipulihkan, jadi bila kolomnya dipilih sebagai Serial, Serial 2, Carton, atau SKU file ditolak dengan pesan
-    yang menyebut kolom, baris Excel, dan alamat sel; kolom yang diabaikan tidak memengaruhi (implementasi
-    pencegahan data rusak, dicatat 2026-12-18; belum ada keputusan pemilik yang berbeda).
+17a. Sel angka panjang TIDAK ditolak (keputusan pemilik 2026-12-18; menggantikan versi awal butir ini yang
+    menolak angka >= 16 digit). Alasan: Excel menyimpan nilai aslinya walau tampil sebagai notasi ilmiah
+    (mis. `1,24097E+11` padahal isinya `124097124897`). Pembaca file memakai NILAI MENTAH sel (`cell.v`) sebagai
+    teks, bukan teks tampilan, bila tampilannya notasi ilmiah. Bila tetap berisiko, yaitu angka bulat >= 1e15
+    (di atas ketelitian 15 digit Excel, digit belakang mungkin sudah berubah) atau teks CSV yang sudah berbentuk
+    notasi ilmiah (digit sudah hilang, dipakai apa adanya), pengguna diberi PERINGATAN sebelum menyimpan
+    (jumlah sel, kolom, contoh). Peringatan hanya untuk kolom bertugas Serial, Serial 2, Carton ID, atau SKU
+    dan TIDAK memblokir Lanjut atau Simpan. Penghapusan akhiran desimal nol (`5.0` menjadi `5`) tidak berlaku
+    untuk kolom SKU.
 18. Kartu Kedatangan di detail serial tetap tampil penuh (No PO, label BU, entry lain) bagi siapa pun yang boleh
     membaca serial (keputusan pemilik 2026-12-18; tidak dibatasi hak `arrival: view`).
 

@@ -151,8 +151,16 @@ export function ImportEntryStep({
 
   // Buang otomatis pemetaan lokal untuk semua SKU yang hasil servernya bukan `mapped`
   // (`match`/`warn` sudah cocok otomatis; `missing` berarti Item tujuan tidak lagi sah).
+  // Jangan berjalan saat pemeriksaan sedang dimuat ulang atau gagal (jaringan) agar hasil basi tak membuang pemetaan.
   useEffect(() => {
-    if (skuCheck.isFetching || skuCheck.results.length === 0 || skuMap.length === 0) return;
+    if (
+      skuCheck.isFetching ||
+      skuCheck.error ||
+      skuCheck.results.length === 0 ||
+      skuMap.length === 0
+    ) {
+      return;
+    }
     const nonMappedKeys = new Set<string>();
     const missingKeys = new Set<string>();
     for (const row of skuCheck.results) {
@@ -179,7 +187,7 @@ export function ImportEntryStep({
       const next = prev.filter((entry) => !nonMappedKeys.has(skuKeyOf(entry.sku)));
       return next.length === prev.length ? prev : next;
     });
-  }, [skuCheck.isFetching, skuCheck.results, skuMap]);
+  }, [skuCheck.isFetching, skuCheck.error, skuCheck.results, skuMap]);
 
   // Reset attempt idempoten bila data kepala, file/baris, pemetaan lokal, atau hasil pemeriksaan SKU berubah.
   // biome-ignore lint/correctness/useExhaustiveDependencies: sengaja dipicu ulang saat identitas impor berubah
@@ -265,7 +273,6 @@ export function ImportEntryStep({
   const arrivedOnError = !isIsoDate(arrivedOn) ? 'Tanggal kedatangan wajib diisi' : undefined;
 
   const submitBlockReason = useMemo<string | null>(() => {
-    if (extracted.unsafeNumericError) return extracted.unsafeNumericError;
     if (extracted.rows.length === 0) return 'Tidak ada baris serial yang valid untuk disimpan.';
     if (arrivedOnError) return arrivedOnError;
     if ([...poNumber.trim()].length > ARRIVAL_LIMITS.poMax) {
@@ -286,7 +293,6 @@ export function ImportEntryStep({
     brandId,
     buId,
     extracted.rows.length,
-    extracted.unsafeNumericError,
     missingCount,
     note,
     poNumber,
@@ -295,6 +301,11 @@ export function ImportEntryStep({
     skuCheck.isLoading,
     skuCheck.results.length,
   ]);
+
+  const longNumberWarningColumns = useMemo(() => {
+    if (extracted.longNumberWarnings.length === 0) return '';
+    return [...new Set(extracted.longNumberWarnings.map((w) => w.columnName))].join(', ');
+  }, [extracted.longNumberWarnings]);
 
   const dirty = !completed && (importing || extracted.rows.length > 0);
   useUnsavedChanges(dirty);
@@ -497,6 +508,17 @@ export function ImportEntryStep({
           onUnmapSku={handleUnmapSku}
           disabled={importing}
         />
+
+        {extracted.longNumberWarnings.length > 0 ? (
+          <Alert color="warning">
+            <AlertTitle>Periksa nilai angka panjang</AlertTitle>
+            <AlertDescription>
+              Ada {extracted.longNumberWarnings.length} nilai angka panjang di kolom{' '}
+              {longNumberWarningColumns} yang presisinya mungkin sudah berubah di Excel. Periksa
+              sebelum menyimpan.
+            </AlertDescription>
+          </Alert>
+        ) : null}
 
         {importing && progress ? (
           <Alert color="info">

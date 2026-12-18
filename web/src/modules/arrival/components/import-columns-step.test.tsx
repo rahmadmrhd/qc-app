@@ -99,12 +99,24 @@ describe('ImportColumnsStep', () => {
     expect(screen.getByText(/Format file tidak didukung/i)).toBeInTheDocument();
   });
 
-  test('menolak lanjut bila kolom berisi angka >= 16 digit dipilih sebagai Serial 2 atau Carton ID, tetapi mengizinkan bila diabaikan', async () => {
+  test('menampilkan peringatan (tanpa memblokir Lanjut) bila kolom aktif memuat angka >= 1e15, maksimal 3 contoh sel, dan tidak memperingatkan bila diabaikan', async () => {
+    const big18 = 123456789012345680;
     const sheetWithBigNum: ParsedSheet = {
       sheetName: 'Sheet1',
       header: ['MAC_ID', 'SKU_NO', 'CARTON_ID', 'BIG_COL'],
-      rows: [['BP26060403945', 'RD-5G30-LW', 'CZ2607901218', '1.23457E+17']],
-      unsafeNumericCells: [{ rowIndex: 0, colIndex: 3, excelRow: 2, address: 'D2' }],
+      rows: [
+        ['BP26060403945', 'RD-5G30-LW', 'CZ2607901218', '123456789012345680'],
+        ['BP26060403946', 'RD-5G30-LW', 'CZ2607901219', '123456789012345680'],
+        ['BP26060403947', 'RD-5G30-LW', 'CZ2607901220', '123456789012345680'],
+        ['BP26060403948', 'RD-5G30-LW', 'CZ2607901221', '123456789012345680'],
+      ],
+      rowExcelNumbers: [2, 3, 4, 5],
+      numericMeta: [
+        [undefined, undefined, undefined, { v: big18, w: '1.23457E+17', z: 'General' }],
+        [undefined, undefined, undefined, { v: big18, w: '1.23457E+17', z: 'General' }],
+        [undefined, undefined, undefined, { v: big18, w: '1.23457E+17', z: 'General' }],
+        [undefined, undefined, undefined, { v: big18, w: '1.23457E+17', z: 'General' }],
+      ],
     };
 
     function BigNumHarness() {
@@ -123,18 +135,22 @@ describe('ImportColumnsStep', () => {
     render(<BigNumHarness />);
     const nextBtn = screen.getByRole('button', { name: 'Lanjut' });
     expect(nextBtn).toBeEnabled();
+    expect(screen.queryByText('Periksa nilai angka panjang')).toBeNull();
 
-    await pickSelect(screen, 'Peran kolom BIG_COL', 'Serial 2 (opsional)');
-    expect(nextBtn).toBeDisabled();
-    expect(screen.getByText(/Kolom "BIG_COL" baris 2 \(sel D2\)/)).toBeInTheDocument();
-
-    // Pindahkan ke Carton ID: tetap ditolak.
+    // Pilih sebagai Carton ID: muncul Alert warning (4 sel, 3 contoh + 1 sel lain) dan Lanjut TETAP aktif.
     await pickSelect(screen, 'Peran kolom BIG_COL', 'Carton ID');
-    expect(nextBtn).toBeDisabled();
-    expect(screen.getByText(/Kolom "BIG_COL" baris 2 \(sel D2\)/)).toBeInTheDocument();
+    expect(nextBtn).toBeEnabled();
+    expect(screen.getByText('Periksa nilai angka panjang')).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        /Ada 4 nilai angka panjang.*Kolom "BIG_COL" baris 2 \(D2\).*baris 3 \(D3\).*baris 4 \(D4\), dan 1 sel lain/,
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/baris 5 \(D5\)/)).toBeNull();
 
-    // Kembalikan ke Abaikan dan kembalikan CARTON_ID: kembali lolos.
+    // Kembalikan ke Abaikan: peringatan hilang.
     await pickSelect(screen, 'Peran kolom CARTON_ID', 'Carton ID');
     expect(nextBtn).toBeEnabled();
+    expect(screen.queryByText('Periksa nilai angka panjang')).toBeNull();
   });
 });

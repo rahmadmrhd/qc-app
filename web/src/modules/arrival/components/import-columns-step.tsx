@@ -11,12 +11,23 @@ import {
   COLUMN_ROLE_OPTIONS,
   type ColumnRole,
   extractArrivalRows,
+  type LongNumberWarning,
   mappingProblem,
 } from '../lib/column-guess';
-import { isSupportedSheetFile, type ParsedSheet } from '../lib/read-sheet';
+import { isSupportedSheetFile, type ParsedSheet, resolveSheetCellText } from '../lib/read-sheet';
 
 const PREVIEW_ROWS = 5;
 const PHONE_SAMPLE_ROWS = 2;
+const MAX_WARNING_EXAMPLES = 3;
+
+function formatLongNumberExamples(warnings: readonly LongNumberWarning[]): string {
+  const examples = warnings
+    .slice(0, MAX_WARNING_EXAMPLES)
+    .map((w) => `Kolom "${w.columnName}" baris ${w.excelRow} (${w.address})`)
+    .join(', ');
+  const remaining = warnings.length - MAX_WARNING_EXAMPLES;
+  return remaining > 0 ? `${examples}, dan ${remaining} sel lain` : examples;
+}
 
 export interface ImportColumnsStepProps {
   /** Nama file asal yang dibaca (untuk keterangan). */
@@ -181,12 +192,18 @@ export function ImportColumnsStep({
             </Alert>
           ) : null}
 
-          {extracted?.unsafeNumericError ? (
-            <Alert color="destructive">
-              <AlertTitle>Kolom terpilih memuat angka terlalu panjang</AlertTitle>
-              <AlertDescription>{extracted.unsafeNumericError}</AlertDescription>
+          {extracted && extracted.longNumberWarnings.length > 0 ? (
+            <Alert color="warning">
+              <AlertTitle>Periksa nilai angka panjang</AlertTitle>
+              <AlertDescription>
+                Ada {extracted.longNumberWarnings.length} nilai angka panjang yang presisinya
+                mungkin sudah berubah ({formatLongNumberExamples(extracted.longNumberWarnings)}).
+                Anda tetap bisa melanjutkan, tetapi periksa datanya sebelum menyimpan.
+              </AlertDescription>
             </Alert>
-          ) : extracted && extracted.rows.length === 0 ? (
+          ) : null}
+
+          {extracted && extracted.rows.length === 0 ? (
             <Alert color="destructive">
               <AlertTitle>Tidak ada baris yang bisa diimpor</AlertTitle>
               <AlertDescription>
@@ -234,7 +251,7 @@ export function ImportColumnsStep({
                   </tr>
                 </thead>
                 <tbody>
-                  {previewRows.map((row, rowIdx) => (
+                  {previewRows.map((_, rowIdx) => (
                     <tr
                       // biome-ignore lint/suspicious/noArrayIndexKey: indeks baris pratinjau tetap
                       key={`row-${rowIdx}`}
@@ -243,6 +260,7 @@ export function ImportColumnsStep({
                       {sheet.header.map((_, colIdx) => {
                         const role = roles[colIdx] ?? 'ignore';
                         const isMono = role === 'serial' || role === 'serial2' || role === 'carton';
+                        const cellText = resolveSheetCellText(sheet, rowIdx, colIdx, isMono);
                         return (
                           <td
                             // biome-ignore lint/suspicious/noArrayIndexKey: koordinat sel pratinjau tetap
@@ -253,7 +271,7 @@ export function ImportColumnsStep({
                               isMono && 'font-mono text-xs',
                             )}
                           >
-                            {row[colIdx] || <span className="text-muted-foreground">—</span>}
+                            {cellText || <span className="text-muted-foreground">—</span>}
                           </td>
                         );
                       })}
@@ -269,7 +287,7 @@ export function ImportColumnsStep({
                 const isMono = role === 'serial' || role === 'serial2' || role === 'carton';
                 const samples = previewRows
                   .slice(0, PHONE_SAMPLE_ROWS)
-                  .map((row) => row[idx] ?? '')
+                  .map((_, sampleRowIdx) => resolveSheetCellText(sheet, sampleRowIdx, idx, isMono))
                   .filter((value) => value !== '');
                 const extraCount = Math.max(0, previewRows.length - PHONE_SAMPLE_ROWS);
                 return (

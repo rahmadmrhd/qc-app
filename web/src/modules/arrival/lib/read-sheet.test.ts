@@ -5,6 +5,8 @@ import {
   normalizeArrivalFileName,
   normalizeNumericCells,
   readSheet,
+  resolveSheetCellText,
+  sheetCellLocation,
 } from './read-sheet';
 
 function makeWorkbookFile(
@@ -107,8 +109,16 @@ describe('readSheet', () => {
           [788112233445, 'U-PoE-EU', 202612180001],
           [788112233446, 'U-PoE-EU', 202612180002],
           [123456789012345, 'U-PoE+-EU', 999888777666555],
+          [124097124897, 'U-PoE+-EU', 124097124898],
         ],
-        { bookType },
+        {
+          bookType,
+          decorateSheet: (sheet) => {
+            // Format ilmiah eksplisit pada baris terakhir.
+            const sciCell = sheet.A5 as XLSX.CellObject | undefined;
+            if (sciCell) sciCell.z = '0.00E+00';
+          },
+        },
       );
 
       const result = await readSheet(file);
@@ -116,142 +126,191 @@ describe('readSheet', () => {
         ['788112233445', 'U-PoE-EU', '202612180001'],
         ['788112233446', 'U-PoE-EU', '202612180002'],
         ['123456789012345', 'U-PoE+-EU', '999888777666555'],
+        ['124097124897', 'U-PoE+-EU', '124097124898'],
       ]);
       expect(result.rows[0]?.[0]).not.toBe(result.rows[1]?.[0]);
     },
   );
 
   test.each(['xlsx', 'biff8'] as const)(
-    'mempertahankan format nol di depan (mis. 00000123) pada %s',
+    'mempertahankan nol di depan dan format kustom (00000123, 000,123, 0,000, POE24, SN-E0042, 12E34, 1E0042, 1,042, 523.00) pada %s',
     async (bookType) => {
       const file = makeWorkbookFile(
         [
-          ['MAC_ID', 'SKU_NO', 'CARTON_ID'],
-          [123, 'U-PoE-EU', 45],
+          ['C1', 'C2', 'C3', 'C4', 'C5', 'C6', 'C7', 'C8', 'C9'],
+          [123, 123, 0, 24, 42, 1234, 42, 42, 23],
         ],
         {
           bookType,
           decorateSheet: (sheet) => {
-            const serialCell = sheet.A2 as XLSX.CellObject | undefined;
-            if (serialCell) serialCell.z = '00000000';
-            const cartonCell = sheet.C2 as XLSX.CellObject | undefined;
-            if (cartonCell) cartonCell.z = '0000';
+            const formats: Record<string, string> = {
+              A2: '00000000', // 00000123
+              B2: '000","000', // 000,123 (SSF tidak memformat `000,000` mentah; diuji juga lewat normalizeNumericCells)
+              C2: '0","000', // 0,000
+              D2: '"POE"00', // POE24
+              E2: '"SN-E"0000', // SN-E0042
+              F2: '0"E"00', // 12E34
+              G2: '"1E"0000', // 1E0042
+              H2: '"1,"000', // 1,042
+              I2: '"5"00.00', // 523.00
+            };
+            for (const [addr, fmt] of Object.entries(formats)) {
+              const cell = sheet[addr] as XLSX.CellObject | undefined;
+              if (cell) cell.z = fmt;
+            }
           },
         },
       );
 
       const result = await readSheet(file);
-      expect(result.rows).toEqual([['00000123', 'U-PoE-EU', '0045']]);
+      const expected = [
+        '00000123',
+        '000,123',
+        '0,000',
+        'POE24',
+        'SN-E0042',
+        '12E34',
+        '1E0042',
+        '1,042',
+        '523.00',
+      ];
+      expect(result.rows[0]).toEqual(expected);
+      // Bahkan dengan stripTrailingZeroDecimals=true (Serial/Carton), semua format kustom ini tetap utuh.
+      const resolvedForSerial = expected.map((_, colIdx) =>
+        resolveSheetCellText(result, 0, colIdx, true),
+      );
+      expect(resolvedForSerial).toEqual(expected);
     },
   );
 
   test.each(['xlsx', 'biff8'] as const)(
-    'menghapus pemisah ribuan dan akhiran desimal nol (#,##0, #,##0.00, 0.00) pada angka bulat aman <= 15 digit pada %s',
+    'memperbaiki 1,234,567 dan menerapkan penghapusan desimal nol (#,##0.00, 0.00, 0.0) hanya untuk Serial/Carton (bukan SKU) pada %s',
     async (bookType) => {
       const file = makeWorkbookFile(
         [
-          ['MAC_ID', 'SKU_NO', 'CARTON_ID', 'EXTRA'],
-          [788123456789, 'U-PoE-EU', 788123456780, 1234567],
-          [123, 'U-PoE-EU', 45, 0],
+          ['MAC_ID', 'SKU_NO', 'CARTON_ID', 'PLAIN_THOUSANDS'],
+          [788123456780, 5, 788123456789, 1234567],
         ],
         {
           bookType,
           decorateSheet: (sheet) => {
             const cA2 = sheet.A2 as XLSX.CellObject | undefined;
-            if (cA2) cA2.z = '#,##0.00';
+            if (cA2) cA2.z = '0.00';
+            const cB2 = sheet.B2 as XLSX.CellObject | undefined;
+            if (cB2) cB2.z = '0.0';
             const cC2 = sheet.C2 as XLSX.CellObject | undefined;
-            if (cC2) cC2.z = '0.00';
+            if (cC2) cC2.z = '#,##0.00';
             const cD2 = sheet.D2 as XLSX.CellObject | undefined;
             if (cD2) cD2.z = '#,##0';
-            const cA3 = sheet.A3 as XLSX.CellObject | undefined;
-            if (cA3) cA3.z = '00000000';
-            const cD3 = sheet.D3 as XLSX.CellObject | undefined;
-            if (cD3) cD3.z = '0.00';
           },
         },
       );
 
       const result = await readSheet(file);
-      expect(result.rows).toEqual([
-        ['788123456789', 'U-PoE-EU', '788123456780', '1234567'],
-        ['00000123', 'U-PoE-EU', '45', '0'],
-      ]);
-      expect(result.unsafeNumericCells).toBeUndefined();
+      // Pemisah ribuan tanpa desimal langsung bersih; desimal nol disimpan mentah dan diputuskan berbasis peran.
+      expect(result.rows[0]?.[3]).toBe('1234567');
+      expect(resolveSheetCellText(result, 0, 0, true)).toBe('788123456780');
+      expect(resolveSheetCellText(result, 0, 2, true)).toBe('788123456789');
+      // SKU mempertahankan '5.0'.
+      expect(resolveSheetCellText(result, 0, 1, false)).toBe('5.0');
     },
   );
 
-  test.each(['xlsx', 'biff8'] as const)(
-    'mempertahankan format kustom dengan huruf E di teks seperti "POE"00 dan "SN-E"0000 pada %s',
-    async (bookType) => {
-      const file = makeWorkbookFile(
-        [
-          ['MAC_ID', 'SKU_NO', 'CARTON_ID'],
-          [42, 24, 'CTN-1'],
-        ],
-        {
-          bookType,
-          decorateSheet: (sheet) => {
-            const serialCell = sheet.A2 as XLSX.CellObject | undefined;
-            if (serialCell) serialCell.z = '"SN-E"0000';
-            const skuCell = sheet.B2 as XLSX.CellObject | undefined;
-            if (skuCell) skuCell.z = '"POE"00';
-          },
-        },
-      );
-
-      const result = await readSheet(file);
-      expect(result.rows).toEqual([['SN-E0042', 'POE24', 'CTN-1']]);
-      expect(result.unsafeNumericCells).toBeUndefined();
-    },
-  );
-
-  test('normalizeNumericCells memproses sheet sparse ber-!ref lebar (A1:XFD5000) dengan cepat dan hasil deterministik', () => {
-    const sparseSheet: XLSX.WorkSheet = {
-      '!ref': 'A1:XFD5000',
-      A1: { t: 's', v: 'MAC_ID' },
-      B1: { t: 's', v: 'SKU_NO' },
-      // Sengaja menaruh kolom akhir sebelum kolom awal agar pengurutan colIndex teruji.
-      XFD2: { t: 'n', v: 1e17, w: '1E+17' },
-      B2: { t: 'n', v: 1e16, w: '1E+16' },
-      A2: { t: 'n', v: 788112233445, w: '7.88112E+11' },
-      C2: { t: 'n', v: 24, z: '"POE"00', w: 'POE24' },
-      XFD5000: { t: 'n', v: 788123456789, z: '#,##0.00', w: '788,123,456,789.00' },
+  test('normalizeNumericCells memulihkan 1,24097E+11 (124097124897) dan menjaga tampilan 000,123 / 0,000 dari Excel', () => {
+    const sheet: XLSX.WorkSheet = {
+      '!ref': 'A1:D2',
+      A1: { t: 's', v: 'SCI' },
+      B1: { t: 's', v: 'Z1' },
+      C1: { t: 's', v: 'Z2' },
+      D1: { t: 's', v: 'SKU' },
+      A2: { t: 'n', v: 124097124897, z: 'General', w: '1,24097E+11' },
+      B2: { t: 'n', v: 123, z: '000,000', w: '000,123' },
+      C2: { t: 'n', v: 0, z: '0,000', w: '0,000' },
+      D2: { t: 's', v: 'U-PoE' },
     };
 
-    const startedAt = performance.now();
-    const unsafe = normalizeNumericCells(XLSX, sparseSheet);
-    const elapsedMs = performance.now() - startedAt;
-
-    expect(elapsedMs).toBeLessThan(200);
-    expect((sparseSheet.A2 as XLSX.CellObject).w).toBe('788112233445');
-    expect((sparseSheet.C2 as XLSX.CellObject).w).toBe('POE24');
-    expect((sparseSheet.XFD5000 as XLSX.CellObject).w).toBe('788123456789');
-    expect(unsafe.get(1)).toEqual([
-      { colIndex: 1, excelRow: 2, address: 'B2' },
-      { colIndex: 16383, excelRow: 2, address: 'XFD2' },
-    ]);
+    const meta = normalizeNumericCells(XLSX, sheet);
+    expect((sheet.A2 as XLSX.CellObject).w).toBe('124097124897');
+    expect((sheet.B2 as XLSX.CellObject).w).toBe('000,123');
+    expect((sheet.C2 as XLSX.CellObject).w).toBe('0,000');
+    const rowMeta = meta.get(1);
+    expect(rowMeta?.get(1)).toEqual({ v: 123, w: '000,123', z: '000,000' });
+    expect(rowMeta?.get(2)).toEqual({ v: 0, w: '0,000', z: '0,000' });
   });
 
   test.each(['xlsx', 'biff8'] as const)(
-    'mencatat koordinat sel angka >= 16 digit (tanpa menolak seluruh file) dan menerima 15 digit pada %s',
+    'sel angka bulat >= 1e15 memakai digit eksak BigInt (bukan notasi ilmiah) dan mencatat numericMeta pada %s',
     async (bookType) => {
+      const big16 = 1000000000000000;
+      const big18 = 123456789012345680;
       const file = makeWorkbookFile(
         [
-          ['MAC_ID', 'SKU_NO', 'CARTON_ID', 'REF_NO'],
-          [999999999999999, 'U-PoE-EU', 'CTN-1', 1000000000000000], // 15 digit aman; 16 digit (< MAX_SAFE_INTEGER) dicatat
-          ['SN-OK', 'U-PoE-EU', 'CTN-2', 1e16], // > MAX_SAFE_INTEGER dicatat
+          ['MAC_ID', 'SKU_NO', 'CARTON_ID'],
+          [big16, 'U-PoE-EU', big18],
         ],
         { bookType },
       );
 
       const result = await readSheet(file);
-      expect(result.rows[0]?.[0]).toBe('999999999999999');
-      expect(result.unsafeNumericCells).toEqual([
-        { rowIndex: 0, colIndex: 3, excelRow: 2, address: 'D2' },
-        { rowIndex: 1, colIndex: 3, excelRow: 3, address: 'D3' },
-      ]);
+      expect(result.rows[0]?.[0]).toBe(BigInt(Math.trunc(big16)).toString());
+      expect(result.rows[0]?.[2]).toBe(BigInt(Math.trunc(big18)).toString());
+      expect(result.rows[0]?.[0]).not.toMatch(/[eE]/);
+      expect(result.rows[0]?.[2]).not.toMatch(/[eE]/);
+      expect(result.numericMeta?.[0]?.[0]?.v).toBe(big16);
+      expect(result.numericMeta?.[0]?.[2]?.v).toBe(big18);
     },
   );
+
+  test('readSheet menyelesaikan sheet sparse ber-!ref A1:XFD5000 dengan cepat (< 500ms) serta hasil dan alamat sel akurat', async () => {
+    // Bangun file xlsx nyata ber-offset B3:D5, lalu ubah `<dimension ref="..."/>` di sheet1.xml menjadi `A1:XFD5000`
+    // agar file benar-benar sparse tanpa membuat XLSX.write mengiterasi 81 juta sel kosong saat persiapan tes.
+    const sheet: XLSX.WorkSheet = {
+      '!ref': 'B3:D5',
+      B3: { t: 's', v: 'MAC_ID' },
+      C3: { t: 's', v: 'SKU_NO' },
+      D3: { t: 's', v: 'CARTON_ID' },
+      B4: { t: 'n', v: 788112233445 },
+      C4: { t: 's', v: 'U-PoE-EU' },
+      D4: { t: 's', v: 'CTN-1' },
+      B5: { t: 'n', v: 123456789012345680 },
+      C5: { t: 's', v: 'U-PoE+-EU' },
+      D5: { t: 's', v: 'CTN-2' },
+    };
+    const workbook = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(workbook, sheet, 'Sparse');
+    const baseBuffer = XLSX.write(workbook, { type: 'array', bookType: 'xlsx' }) as ArrayBuffer;
+    const zip = XLSX.CFB.read(new Uint8Array(baseBuffer), { type: 'array' });
+    const sheetEntry = XLSX.CFB.find(zip, '/xl/worksheets/sheet1.xml');
+    expect(sheetEntry).not.toBeNull();
+    if (sheetEntry) {
+      const xml = new TextDecoder().decode(new Uint8Array(sheetEntry.content));
+      const patchedXml = xml.replace(/<dimension ref="[^"]*"\/>/, '<dimension ref="A1:XFD5000"/>');
+      expect(patchedXml).toContain('<dimension ref="A1:XFD5000"/>');
+      sheetEntry.content = Array.from(new TextEncoder().encode(patchedXml));
+    }
+    const sparseBytes = XLSX.CFB.write(zip, { type: 'array', fileType: 'zip' }) as number[];
+    // Pastikan XLSX.read memang melihat !ref = 'A1:XFD5000' pada file uji.
+    const rawWb = XLSX.read(new Uint8Array(sparseBytes), { type: 'array' });
+    expect(rawWb.Sheets.Sparse?.['!ref']).toBe('A1:XFD5000');
+
+    const file = new File([new Uint8Array(sparseBytes)], 'sparse.xlsx', {
+      type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    });
+
+    const startedAt = performance.now();
+    const result = await readSheet(file);
+    const elapsedMs = performance.now() - startedAt;
+
+    expect(elapsedMs).toBeLessThan(500);
+    expect(result.header).toEqual(['MAC_ID', 'SKU_NO', 'CARTON_ID']);
+    expect(result.rows).toEqual([
+      ['788112233445', 'U-PoE-EU', 'CTN-1'],
+      ['123456789012345680', 'U-PoE+-EU', 'CTN-2'],
+    ]);
+    expect(sheetCellLocation(result, 0, 0)).toEqual({ excelRow: 4, address: 'B4' });
+    expect(sheetCellLocation(result, 1, 0)).toEqual({ excelRow: 5, address: 'B5' });
+    expect(sheetCellLocation(result, 1, 2)).toEqual({ excelRow: 5, address: 'D5' });
+  });
 });
 
 describe('normalizeArrivalFileName', () => {

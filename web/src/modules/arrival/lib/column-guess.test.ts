@@ -1,11 +1,6 @@
 import { describe, expect, test } from 'vitest';
-import {
-  type ColumnRole,
-  extractArrivalRows,
-  guessColumns,
-  mappingProblem,
-  unsafeNumericSerialProblem,
-} from './column-guess';
+import { type ColumnRole, extractArrivalRows, guessColumns, mappingProblem } from './column-guess';
+import type { ParsedSheet } from './read-sheet';
 
 describe('guessColumns', () => {
   test('menebak MAC_ID, SKU_NO, CARTON_ID, dan mengabaikan sisanya', () => {
@@ -182,53 +177,101 @@ describe('extractArrivalRows', () => {
     expect(result.invalidCount).toBe(3);
   });
 
-  test('menolak sel angka >= 16 digit pada kolom Serial, Serial 2, Carton, dan SKU tetapi mengizinkan kolom Abaikan', () => {
-    const sheet = {
+  test('sel angka >= 1e15 memakai digit eksak BigInt dengan peringatan precision (tidak memblokir), dan kolom Abaikan tidak memunculkan peringatan', () => {
+    const big18 = 123456789012345680;
+    const sheet: ParsedSheet = {
       sheetName: 'Sheet1',
       header: ['MAC_ID', 'SKU_NO', 'CARTON_ID', 'REF_BIG'],
       rows: [
-        ['SN-001', 'U-PoE', 'CTN-1', '1.23457E+17'],
-        ['SN-002', 'U-PoE', 'CTN-2', '1.23457E+17'],
+        ['SN-001', 'U-PoE', 'CTN-1', '123456789012345680'],
+        ['SN-002', 'U-PoE', 'CTN-2', '123456789012345680'],
       ],
-      unsafeNumericCells: [
-        { rowIndex: 0, colIndex: 3, excelRow: 2, address: 'D2' },
-        { rowIndex: 1, colIndex: 3, excelRow: 3, address: 'D3' },
+      rowExcelNumbers: [2, 3],
+      numericMeta: [
+        [undefined, undefined, undefined, { v: big18, w: '1.23457E+17', z: 'General' }],
+        [undefined, undefined, undefined, { v: big18, w: '1.23457E+17', z: 'General' }],
       ],
     };
 
-    // Kolom REF_BIG diabaikan -> tetap aman dan semua baris terekstrak.
-    expect(unsafeNumericSerialProblem(sheet, ['serial', 'sku', 'carton', 'ignore'])).toBeNull();
-    const ok = extractArrivalRows(sheet, ['serial', 'sku', 'carton', 'ignore']);
-    expect(ok.unsafeNumericError).toBeNull();
-    expect(ok.rows).toHaveLength(2);
+    // Kolom REF_BIG diabaikan -> tanpa peringatan dan semua baris tetap terekstrak.
+    const ignored = extractArrivalRows(sheet, ['serial', 'sku', 'carton', 'ignore']);
+    expect(ignored.longNumberWarnings).toEqual([]);
+    expect(ignored.rows).toHaveLength(2);
 
-    // Kolom REF_BIG dipilih sebagai Serial 2 -> ditolak.
-    const errSerial2 = unsafeNumericSerialProblem(sheet, ['serial', 'sku', 'carton', 'serial2']);
-    expect(errSerial2).toContain('REF_BIG');
-    expect(errSerial2).toContain('baris 2');
-    expect(errSerial2).toContain('D2');
-    expect(errSerial2).toContain('1 sel lain');
+    // Dipilih sebagai Serial 2 -> tetap terekstrak memakai digit eksak BigInt + peringatan precision.
+    const asSerial2 = extractArrivalRows(sheet, ['serial', 'sku', 'carton', 'serial2']);
+    expect(asSerial2.rows).toHaveLength(2);
+    expect(asSerial2.rows[0]?.serial2).toBe('123456789012345680');
+    expect(asSerial2.longNumberWarnings).toEqual([
+      { role: 'serial2', columnName: 'REF_BIG', excelRow: 2, address: 'D2', kind: 'precision' },
+      { role: 'serial2', columnName: 'REF_BIG', excelRow: 3, address: 'D3', kind: 'precision' },
+    ]);
 
-    const blockedSerial2 = extractArrivalRows(sheet, ['serial', 'sku', 'carton', 'serial2']);
-    expect(blockedSerial2.unsafeNumericError).toBe(errSerial2);
-    expect(blockedSerial2.rows).toEqual([]);
+    // Dipilih sebagai Carton ID -> tetap terekstrak + peringatan precision.
+    const asCarton = extractArrivalRows(sheet, ['serial', 'sku', 'ignore', 'carton']);
+    expect(asCarton.rows).toHaveLength(2);
+    expect(asCarton.rows[0]?.cartonId).toBe('123456789012345680');
+    expect(asCarton.longNumberWarnings).toEqual([
+      { role: 'carton', columnName: 'REF_BIG', excelRow: 2, address: 'D2', kind: 'precision' },
+      { role: 'carton', columnName: 'REF_BIG', excelRow: 3, address: 'D3', kind: 'precision' },
+    ]);
 
-    // Carton 18 digit -> ditolak.
-    const errCarton = unsafeNumericSerialProblem(sheet, ['serial', 'sku', 'ignore', 'carton']);
-    expect(errCarton).toContain('REF_BIG');
-    expect(errCarton).toContain('baris 2');
-    expect(errCarton).toContain('D2');
-    const blockedCarton = extractArrivalRows(sheet, ['serial', 'sku', 'ignore', 'carton']);
-    expect(blockedCarton.unsafeNumericError).toBe(errCarton);
-    expect(blockedCarton.rows).toEqual([]);
+    // Dipilih sebagai SKU -> tetap terekstrak + peringatan precision.
+    const asSku = extractArrivalRows(sheet, ['serial', 'ignore', 'carton', 'sku']);
+    expect(asSku.rows).toHaveLength(2);
+    expect(asSku.rows[0]?.sku).toBe('123456789012345680');
+    expect(asSku.longNumberWarnings).toEqual([
+      { role: 'sku', columnName: 'REF_BIG', excelRow: 2, address: 'D2', kind: 'precision' },
+      { role: 'sku', columnName: 'REF_BIG', excelRow: 3, address: 'D3', kind: 'precision' },
+    ]);
+  });
 
-    // SKU 18 digit -> ditolak.
-    const errSku = unsafeNumericSerialProblem(sheet, ['serial', 'ignore', 'carton', 'sku']);
-    expect(errSku).toContain('REF_BIG');
-    expect(errSku).toContain('baris 2');
-    expect(errSku).toContain('D2');
-    const blockedSku = extractArrivalRows(sheet, ['serial', 'ignore', 'carton', 'sku']);
-    expect(blockedSku.unsafeNumericError).toBe(errSku);
-    expect(blockedSku.rows).toEqual([]);
+  test('sel CSV/teks berbentuk notasi ilmiah utuh dipakai apa adanya dengan peringatan scientific-text (kecuali kolom Abaikan)', () => {
+    const sheet: ParsedSheet = {
+      sheetName: 'csv',
+      header: ['MAC_ID', 'SKU_NO', 'CARTON_ID', 'NOTE_SCI'],
+      rows: [['7.88112E+11', 'U-PoE', '1,24097E+11', '9.99E+15']],
+      rowExcelNumbers: [2],
+    };
+
+    const result = extractArrivalRows(sheet, ['serial', 'sku', 'carton', 'ignore']);
+    expect(result.rows).toEqual([{ serial: '7.88112E+11', sku: 'U-PoE', cartonId: '1,24097E+11' }]);
+    expect(result.longNumberWarnings).toEqual([
+      { role: 'serial', columnName: 'MAC_ID', excelRow: 2, address: 'A2', kind: 'scientific-text' },
+      {
+        role: 'carton',
+        columnName: 'CARTON_ID',
+        excelRow: 2,
+        address: 'C2',
+        kind: 'scientific-text',
+      },
+    ]);
+  });
+
+  test('penghapusan desimal nol hanya berlaku untuk Serial/Serial 2/Carton: SKU "5.0" tetap "5.0", Serial "788123456780.00" menjadi "788123456780"', () => {
+    const sheet: ParsedSheet = {
+      sheetName: 'Sheet1',
+      header: ['MAC_ID', 'SKU_NO', 'CARTON_ID'],
+      rows: [
+        ['788123456780.00', '5.0', '788,123,456,789.00'],
+        ['SN-002', '124097124897', 'CTN-2'],
+      ],
+      rowExcelNumbers: [2, 3],
+      numericMeta: [
+        [
+          { v: 788123456780, w: '788123456780.00', z: '0.00' },
+          { v: 5, w: '5.0', z: '0.0' },
+          { v: 788123456789, w: '788,123,456,789.00', z: '#,##0.00' },
+        ],
+        [undefined, { v: 124097124897, w: '1,24097E+11', z: 'General' }, undefined],
+      ],
+    };
+
+    const result = extractArrivalRows(sheet, ['serial', 'sku', 'carton']);
+    expect(result.rows).toEqual([
+      { serial: '788123456780', sku: '5.0', cartonId: '788123456789' },
+      { serial: 'SN-002', sku: '124097124897', cartonId: 'CTN-2' },
+    ]);
+    expect(result.longNumberWarnings).toEqual([]);
   });
 });

@@ -2,9 +2,15 @@ import { ARRIVAL_LIMITS, isEmptySerial2, skuKeyOf, stripCountryCode } from '@sha
 import type { ImportArrivalRowInput } from '@shared/contract';
 import { normalizeSerial, serialProblem } from '@shared/serials';
 import { stripControlChars } from '@shared/text';
-import type { ParsedSheet } from './read-sheet';
+import {
+  isScientificNotationText,
+  type ParsedSheet,
+  resolveNumericMeta,
+  sheetCellLocation,
+} from './read-sheet';
 
 export type ColumnRole = 'serial' | 'sku' | 'carton' | 'serial2' | 'ignore';
+export type ActiveColumnRole = Exclude<ColumnRole, 'ignore'>;
 
 export const COLUMN_ROLE_LABELS: Record<ColumnRole, string> = {
   serial: 'Serial',
@@ -22,12 +28,7 @@ export const COLUMN_ROLE_OPTIONS: ReadonlyArray<{ value: ColumnRole; label: stri
   { value: 'ignore', label: COLUMN_ROLE_LABELS.ignore },
 ];
 
-const UNIQUE_ROLES: readonly Exclude<ColumnRole, 'ignore'>[] = [
-  'serial',
-  'sku',
-  'carton',
-  'serial2',
-];
+const UNIQUE_ROLES: readonly ActiveColumnRole[] = ['serial', 'sku', 'carton', 'serial2'];
 const REQUIRED_ROLES: readonly ('serial' | 'sku' | 'carton')[] = ['serial', 'sku', 'carton'];
 
 /**
@@ -101,6 +102,17 @@ export interface SkuRowCount {
   count: number;
 }
 
+export type LongNumberWarningKind = 'precision' | 'scientific-text';
+
+/** Peringatan non-pemblokir untuk sel angka panjang (>= 1e15) atau teks notasi ilmiah (mis. CSV) pada kolom terpilih. */
+export interface LongNumberWarning {
+  role: ActiveColumnRole;
+  columnName: string;
+  excelRow: number;
+  address: string;
+  kind: LongNumberWarningKind;
+}
+
 export interface ExtractedArrivalData {
   rows: ParsedImportRow[];
   /** Jumlah total serial (baris dengan `serial2` dihitung 2). */
@@ -113,38 +125,23 @@ export interface ExtractedArrivalData {
   duplicateCount: number;
   /** Jumlah baris yang dilewati karena serial/SKU tidak sah. */
   invalidCount: number;
-  /** Pesan error bila kolom terpilih (Serial, Serial 2, SKU, atau Carton ID) memuat angka >= 16 digit yang kehilangan presisi di Excel. */
-  unsafeNumericError: string | null;
+  /** Peringatan sel angka >= 1e15 atau teks notasi ilmiah pada kolom aktif (tidak memblokir impor). */
+  longNumberWarnings: LongNumberWarning[];
 }
 
-/**
- * Memeriksa apakah kolom yang dipilih untuk impor (Serial, Serial 2, SKU, atau Carton ID)
- * memuat sel angka >= 16 digit yang presisinya bisa berubah di Excel. Kolom yang diabaikan tetap boleh.
- */
-export function unsafeNumericSerialProblem(
-  sheet: ParsedSheet,
-  roles: readonly ColumnRole[],
-): string | null {
-  const unsafe = sheet.unsafeNumericCells;
-  if (!unsafe || unsafe.length === 0) return null;
-  const matches = unsafe.filter((cell) => {
-    const role = roles[cell.colIndex];
-    return role !== undefined && role !== 'ignore';
-  });
-  const first = matches[0];
-  if (!first) return null;
-  const rawHeader = sheet.header[first.colIndex]?.trim() ?? '';
-  const colName = rawHeader !== '' ? rawHeader : `Kolom ${first.colIndex + 1}`;
-  const extra = matches.length > 1 ? ` (dan ${matches.length - 1} sel lain)` : '';
-  return `Kolom "${colName}" baris ${first.excelRow} (sel ${first.address}) memuat angka 16 digit atau lebih yang presisinya bisa berubah di Excel${extra}. Ubah kolom itu menjadi teks di Excel lalu impor ulang.`;
+function columnDisplayName(sheet: ParsedSheet, colIndex: number): string {
+  const raw = sheet.header[colIndex]?.trim() ?? '';
+  return raw !== '' ? raw : `Kolom ${colIndex + 1}`;
 }
 
 /**
  * Mengekstrak baris impor bersih dari lembar dan pemetaan kolom yang valid.
- * Serial dan Serial 2 diproses secara independen dengan `normalizeSerial` (menyamai server);
- * placeholder kosong pada Serial 2 diabaikan; karakter kontrol/bidi pada SKU dan Carton ID dibersihkan
- * lewat `stripControlChars`, lalu kode negara dibuang dari SKU (`stripCountryCode`).
- * Panjang SKU dan Carton ID dihitung dalam code point (`[...text].length`) menyamai server.
+ * - Normalisasi sel angka mempertimbangkan peran kolom: akhiran desimal nol (`5.0` -> `5`, `788123456780.00` -> `788123456780`)
+ *   hanya dihapus pada kolom Serial/Serial 2/Carton dan dipertahankan pada kolom SKU.
+ * - Sel angka `>= 1e15` memakai digit eksak `BigInt(Math.trunc(v)).toString()` dengan peringatan `precision` (tidak memblokir).
+ * - Sel teks/CSV berbentuk notasi ilmiah utuh dipakai apa adanya dengan peringatan `scientific-text` (tidak memblokir).
+ * - Serial dan Serial 2 diproses secara independen dengan `normalizeSerial`; placeholder kosong pada Serial 2 diabaikan.
+ * - Panjang SKU dan Carton ID dihitung dalam code point (`[...text].length`) menyamai server.
  */
 export function extractArrivalRows(
   sheet: ParsedSheet,
@@ -163,36 +160,71 @@ export function extractArrivalRows(
       cartonCount: 0,
       duplicateCount: 0,
       invalidCount: 0,
-      unsafeNumericError: null,
+      longNumberWarnings: [],
     };
   }
 
-  const unsafeNumericError = unsafeNumericSerialProblem(sheet, roles);
-  if (unsafeNumericError !== null) {
-    return {
-      rows: [],
-      serialCount: 0,
-      skuCounts: [],
-      cartonCount: 0,
-      duplicateCount: 0,
-      invalidCount: 0,
-      unsafeNumericError,
-    };
-  }
+  const activeCols: Array<{ colIndex: number; role: ActiveColumnRole }> = [
+    { colIndex: serialIdx, role: 'serial' as const },
+    { colIndex: skuIdx, role: 'sku' as const },
+    { colIndex: cartonIdx, role: 'carton' as const },
+    ...(serial2Idx >= 0 ? [{ colIndex: serial2Idx, role: 'serial2' as const }] : []),
+  ].sort((a, b) => a.colIndex - b.colIndex);
 
   const rows: ParsedImportRow[] = [];
   const seenSerials = new Set<string>();
   const cartons = new Set<string>();
   const skuMap = new Map<string, SkuRowCount>();
+  const longNumberWarnings: LongNumberWarning[] = [];
   let serialCount = 0;
   let duplicateCount = 0;
   let invalidCount = 0;
 
-  for (const cells of sheet.rows) {
-    const rawSerial = cells[serialIdx] ?? '';
-    const rawSku = cells[skuIdx] ?? '';
-    const rawCarton = cells[cartonIdx] ?? '';
-    const rawSerial2 = serial2Idx >= 0 ? (cells[serial2Idx] ?? '') : '';
+  for (let rowIndex = 0; rowIndex < sheet.rows.length; rowIndex++) {
+    const cells = sheet.rows[rowIndex] ?? [];
+    const rowMeta = sheet.numericMeta?.[rowIndex];
+
+    let rawSerial = '';
+    let rawSku = '';
+    let rawCarton = '';
+    let rawSerial2 = '';
+
+    for (const { colIndex, role } of activeCols) {
+      const meta = rowMeta?.[colIndex];
+      let text: string;
+
+      if (meta) {
+        const resolved = resolveNumericMeta(meta, { stripTrailingZeroDecimals: role !== 'sku' });
+        text = resolved.text;
+        if (resolved.precisionRisk) {
+          const { excelRow, address } = sheetCellLocation(sheet, rowIndex, colIndex);
+          longNumberWarnings.push({
+            role,
+            columnName: columnDisplayName(sheet, colIndex),
+            excelRow,
+            address,
+            kind: 'precision',
+          });
+        }
+      } else {
+        text = cells[colIndex] ?? '';
+        if (text !== '' && isScientificNotationText(text)) {
+          const { excelRow, address } = sheetCellLocation(sheet, rowIndex, colIndex);
+          longNumberWarnings.push({
+            role,
+            columnName: columnDisplayName(sheet, colIndex),
+            excelRow,
+            address,
+            kind: 'scientific-text',
+          });
+        }
+      }
+
+      if (role === 'serial') rawSerial = text;
+      else if (role === 'sku') rawSku = text;
+      else if (role === 'carton') rawCarton = text;
+      else rawSerial2 = text;
+    }
 
     const sku = stripCountryCode(stripControlChars(rawSku));
     const key = skuKeyOf(sku);
@@ -253,10 +285,10 @@ export function extractArrivalRows(
   return {
     rows,
     serialCount,
-    skuCounts: Array.from(skuMap.values()),
+    skuCounts: [...skuMap.values()],
     cartonCount: cartons.size,
     duplicateCount,
     invalidCount,
-    unsafeNumericError: null,
+    longNumberWarnings,
   };
 }
