@@ -8,6 +8,7 @@ import { statementsFor } from '@server/core/events';
 import { newId } from '@server/core/id';
 import { liveWhere } from '@server/core/soft-delete';
 import type { UserContext } from '@server/modules/access/context';
+import { findArrivalMismatches } from '@server/modules/arrival/gate';
 import { planCustomerByName } from '@server/modules/customer/service';
 import { applicableStickersOf } from '@server/modules/serial/applicable';
 import { newSerialStatements } from '@server/modules/serial/new-serial';
@@ -16,6 +17,7 @@ import {
   insertNextEventStmt,
   upsertSerialStickerStmt,
 } from '@server/modules/serial/repo';
+import { arrivalMismatchMessage } from '@shared/arrival';
 import type {
   ApplicableStickerDto,
   SerialChangeDto,
@@ -458,10 +460,10 @@ async function submitOnce(
   // Jumlah nomor per unit item ini: unit BARU dari item pair wajib membawa kedua nomor (klien lama tanpa `serial2` ditolak
   // jelas, bukan tersimpan sebagai unit satu nomor). Pesan memakai id baris (`rows.<n>`), bukan pencocokan teks nomor.
   const itemRow = await env.DB.prepare(
-    `SELECT serial_count FROM items WHERE id = ? AND ${liveWhere()}`,
+    `SELECT model, serial_count FROM items WHERE id = ? AND ${liveWhere()}`,
   )
     .bind(header.itemId)
-    .first<{ serial_count: number | string }>();
+    .first<{ model: string; serial_count: number | string }>();
   const pairItem = Number(itemRow?.serial_count ?? 1) === 2;
   for (const [index, row] of rows.entries()) {
     if (row.kind !== 'new') continue;
@@ -675,9 +677,38 @@ async function submitOnce(
       skip(plan.serial, SKIP_REASONS.noLocation);
       return false;
     });
-    if (explicitStickers === undefined && plans.some((plan) => plan.createdNew)) {
-      stickers = await applicableStickersOf(env, header.itemId, buId);
+  }
+  // Gerbang tipe Barang Masuk: serial (nomor 1 maupun 2) yang rujukan kedatangannya berbeda dari item header
+  // dilewati dengan pesan penuh tanpa membatalkan potongan.
+  if (plans.length > 0) {
+    const arrivalChecks = plans.flatMap((plan) =>
+      plan.serial2 !== ''
+        ? [
+            { serial: plan.serial, itemId: header.itemId },
+            { serial: plan.serial2, itemId: header.itemId },
+          ]
+        : [{ serial: plan.serial, itemId: header.itemId }],
+    );
+    const mismatches = await findArrivalMismatches(env.DB, arrivalChecks);
+    if (mismatches.size > 0) {
+      const chosenModel = itemRow ? itemRow.model.trim() : '';
+      plans = plans.filter((plan) => {
+        const firstMismatch = mismatches.get(plan.serial);
+        if (firstMismatch) {
+          skip(plan.serial, arrivalMismatchMessage(plan.serial, chosenModel, firstMismatch));
+          return false;
+        }
+        const secondMismatch = plan.serial2 !== '' ? mismatches.get(plan.serial2) : undefined;
+        if (secondMismatch) {
+          skip(plan.serial, arrivalMismatchMessage(plan.serial2, chosenModel, secondMismatch));
+          return false;
+        }
+        return true;
+      });
     }
+  }
+  if (explicitStickers === undefined && plans.some((plan) => plan.createdNew)) {
+    stickers = await applicableStickersOf(env, header.itemId, buId);
   }
 
   // Tanpa serial yang dapat dicatat tidak boleh ada riwayat gudang (aturan pemilik 2026-11-28): pengeluaran satu potongan
