@@ -151,6 +151,8 @@ function makeClient() {
 beforeEach(() => {
   apiMock.mockReset();
   toast.success.mockReset();
+  toast.error.mockReset();
+  toast.warning.mockReset();
   replaceMock.mockReset();
   isDesktopMock.mockReturnValue(true);
   isMobileMock.mockReturnValue(false);
@@ -841,6 +843,11 @@ describe('ImportEntryStep', () => {
     );
     expect(await screen.findByText('Selesaikan 2 SKU yang belum ada tipenya')).toBeInTheDocument();
     expect(screen.queryByText('Dipetakan ke U-PoE')).toBeNull();
+    // Toast peringatan muncul sekali (tidak dibuang diam-diam).
+    expect(toast.warning).toHaveBeenCalledTimes(1);
+    expect(toast.warning).toHaveBeenCalledWith(
+      'Pemetaan U-PoE+ tidak berlaku lagi, pilih tipe lain',
+    );
 
     // Saat user memetakan SKU lain (RD-5G30-LW), entri basi U-PoE+ sudah otomatis dibuang dari skuMap.
     await userEvent.click(screen.getByRole('button', { name: 'RD-5G30' }));
@@ -850,7 +857,184 @@ describe('ImportEntryStep', () => {
         { sku: 'RD-5G30-LW', itemId: 'item-rd' },
       ]),
     );
+    expect(toast.warning).toHaveBeenCalledTimes(1);
     expect(screen.getByText('Selesaikan 1 SKU yang belum ada tipenya')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Simpan' })).toBeDisabled();
+  });
+
+  test('pemetaan lokal ke SKU yang dikembalikan server berstatus match dibuang otomatis dan tidak ikut terkirim ke importRows', async () => {
+    const rowCalls: Array<{ skuMap?: Array<{ sku: string; itemId: string }> }> = [];
+    let upoeAutoMatched = false;
+
+    apiMock.mockImplementation(async (id: string, input: unknown) => {
+      if (id === 'brands.list') return brands;
+      if (id === 'businessUnits.options') return businessUnits;
+      if (id === 'arrivals.checkSkus') {
+        const req = input as { skuMap?: Array<{ sku: string; itemId: string }> };
+        const mappedUpoe = req.skuMap?.find((entry) => entry.sku === 'U-PoE+');
+        // Saat skuMap pertama kali dikirim, server sudah menemukan tipe cocok otomatis (`match`)
+        // sehingga mengembalikan `match` (mengabaikan skuMap basi).
+        if (mappedUpoe) upoeAutoMatched = true;
+        return [
+          {
+            sku: 'RD-5G30-LW',
+            key: 'rd5g30lw',
+            status: 'match',
+            itemId: 'i1',
+            itemName: 'RD-5G30-LW',
+            suggestions: [],
+          },
+          upoeAutoMatched
+            ? {
+                sku: 'U-PoE+',
+                key: 'upoe+',
+                status: 'match',
+                itemId: 'i-upoe-auto',
+                itemName: 'U-PoE+',
+                suggestions: [],
+              }
+            : {
+                sku: 'U-PoE+',
+                key: 'upoe+',
+                status: 'missing',
+                itemId: null,
+                itemName: null,
+                suggestions: [{ itemId: 'item-upoe-old', name: 'U-PoE' }],
+              },
+        ] satisfies ArrivalSkuCheckDto[];
+      }
+      if (id === 'arrivals.importStart') return { entryId: 'arr-pruned-match' };
+      if (id === 'arrivals.importRows') {
+        const req = input as {
+          rows: unknown[];
+          skuMap?: Array<{ sku: string; itemId: string }>;
+        };
+        rowCalls.push({ skuMap: req.skuMap });
+        return { accepted: req.rows.length, duplicates: 0, invalid: 0 };
+      }
+      if (id === 'arrivals.importFinish') return { ...savedEntry, id: 'arr-pruned-match' };
+      throw new Error(`unexpected api: ${id}`);
+    });
+
+    const client = makeClient();
+    await act(async () => {
+      render(
+        <QueryClientProvider client={client}>
+          <Suspense fallback={<p>memuat</p>}>
+            <ImportEntryStep
+              fileName="BK91608.xls"
+              sheet={sheet}
+              roles={['serial', 'sku', 'carton']}
+              onBack={vi.fn()}
+              onCancel={vi.fn()}
+            />
+          </Suspense>
+        </QueryClientProvider>,
+      );
+    });
+
+    await pickLink(screen, 'Brand', 'Ubiquiti');
+    await pickLink(screen, 'BU', 'UNF - Ubiquiti');
+
+    await screen.findByText('Selesaikan 1 SKU yang belum ada tipenya');
+    await userEvent.click(screen.getByRole('button', { name: 'U-PoE' }));
+
+    const saveBtn = screen.getByRole('button', { name: 'Simpan' });
+    await waitFor(() => expect(saveBtn).toBeEnabled());
+    // Karena statusnya `match` (bukan `missing`), tidak keluar toast peringatan.
+    expect(toast.warning).not.toHaveBeenCalled();
+
+    await userEvent.click(saveBtn);
+
+    await waitFor(() => expect(rowCalls).toHaveLength(1));
+    expect(rowCalls[0]?.skuMap).toBeUndefined();
+  });
+
+  test('galat VALIDATION saat importRows memanggil ulang checkSkus, membuang pemetaan basi, dan tetap menampilkan pesan galat server', async () => {
+    let checkCount = 0;
+    let itemDeletedOnServer = false;
+
+    apiMock.mockImplementation(async (id: string, input: unknown) => {
+      if (id === 'brands.list') return brands;
+      if (id === 'businessUnits.options') return businessUnits;
+      if (id === 'arrivals.checkSkus') {
+        checkCount++;
+        const req = input as { skuMap?: Array<{ sku: string; itemId: string }> };
+        const mappedUpoe = req.skuMap?.find((entry) => entry.sku === 'U-PoE+');
+        return [
+          {
+            sku: 'RD-5G30-LW',
+            key: 'rd5g30lw',
+            status: 'match',
+            itemId: 'i1',
+            itemName: 'RD-5G30-LW',
+            suggestions: [],
+          },
+          mappedUpoe && !itemDeletedOnServer
+            ? {
+                sku: 'U-PoE+',
+                key: 'upoe+',
+                status: 'mapped',
+                itemId: mappedUpoe.itemId,
+                itemName: 'U-PoE',
+                suggestions: [],
+              }
+            : {
+                sku: 'U-PoE+',
+                key: 'upoe+',
+                status: 'missing',
+                itemId: null,
+                itemName: null,
+                suggestions: [{ itemId: 'item-upoe', name: 'U-PoE' }],
+              },
+        ] satisfies ArrivalSkuCheckDto[];
+      }
+      if (id === 'arrivals.importStart') return { entryId: 'arr-val' };
+      if (id === 'arrivals.importRows') {
+        itemDeletedOnServer = true;
+        throw new ApiError('VALIDATION', 'Tipe pemetaan U-PoE+ sudah tidak aktif', '-');
+      }
+      throw new Error(`unexpected api: ${id}`);
+    });
+
+    const client = makeClient();
+    await act(async () => {
+      render(
+        <QueryClientProvider client={client}>
+          <Suspense fallback={<p>memuat</p>}>
+            <ImportEntryStep
+              fileName="BK91608.xls"
+              sheet={sheet}
+              roles={['serial', 'sku', 'carton']}
+              onBack={vi.fn()}
+              onCancel={vi.fn()}
+            />
+          </Suspense>
+        </QueryClientProvider>,
+      );
+    });
+
+    await pickLink(screen, 'Brand', 'Ubiquiti');
+    await pickLink(screen, 'BU', 'UNF - Ubiquiti');
+
+    await screen.findByText('Selesaikan 1 SKU yang belum ada tipenya');
+    await userEvent.click(screen.getByRole('button', { name: 'U-PoE' }));
+    const saveBtn = screen.getByRole('button', { name: 'Simpan' });
+    await waitFor(() => expect(saveBtn).toBeEnabled());
+    const checksBeforeSave = checkCount;
+
+    await userEvent.click(saveBtn);
+
+    // Pesan galat server tampil dan tidak terhapus oleh auto-refresh checkSkus.
+    await screen.findByText('Tipe pemetaan U-PoE+ sudah tidak aktif');
+    // checkSkus dipanggil ulang dan status U-PoE+ kembali missing + toast peringatan keluar sekali.
+    await waitFor(() => expect(checkCount).toBeGreaterThan(checksBeforeSave));
+    await screen.findByText('Selesaikan 1 SKU yang belum ada tipenya');
+    expect(screen.getByText('Tipe pemetaan U-PoE+ sudah tidak aktif')).toBeInTheDocument();
+    expect(toast.warning).toHaveBeenCalledTimes(1);
+    expect(toast.warning).toHaveBeenCalledWith(
+      'Pemetaan U-PoE+ tidak berlaku lagi, pilih tipe lain',
+    );
+    expect(saveBtn).toBeDisabled();
   });
 });

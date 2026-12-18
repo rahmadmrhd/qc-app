@@ -99,11 +99,11 @@ describe('ImportColumnsStep', () => {
     expect(screen.getByText(/Format file tidak didukung/i)).toBeInTheDocument();
   });
 
-  test('menolak lanjut bila kolom berisi angka >= 16 digit dipilih sebagai Serial, tetapi mengizinkan bila diabaikan', async () => {
+  test('menolak lanjut bila kolom berisi angka >= 16 digit dipilih sebagai Serial 2 atau Carton ID, tetapi mengizinkan bila diabaikan', async () => {
     const sheetWithBigNum: ParsedSheet = {
       sheetName: 'Sheet1',
       header: ['MAC_ID', 'SKU_NO', 'CARTON_ID', 'BIG_COL'],
-      rows: [['BP26060403945', 'RD-5G30-LW', 'CZ2607901218', '1E+16']],
+      rows: [['BP26060403945', 'RD-5G30-LW', 'CZ2607901218', '1.23457E+17']],
       unsafeNumericCells: [{ rowIndex: 0, colIndex: 3, excelRow: 2, address: 'D2' }],
     };
 
@@ -127,5 +127,14 @@ describe('ImportColumnsStep', () => {
     await pickSelect(screen, 'Peran kolom BIG_COL', 'Serial 2 (opsional)');
     expect(nextBtn).toBeDisabled();
     expect(screen.getByText(/Kolom "BIG_COL" baris 2 \(sel D2\)/)).toBeInTheDocument();
+
+    // Pindahkan ke Carton ID: tetap ditolak.
+    await pickSelect(screen, 'Peran kolom BIG_COL', 'Carton ID');
+    expect(nextBtn).toBeDisabled();
+    expect(screen.getByText(/Kolom "BIG_COL" baris 2 \(sel D2\)/)).toBeInTheDocument();
+
+    // Kembalikan ke Abaikan dan kembalikan CARTON_ID: kembali lolos.
+    await pickSelect(screen, 'Peran kolom CARTON_ID', 'Carton ID');
+    expect(nextBtn).toBeEnabled();
   });
 });

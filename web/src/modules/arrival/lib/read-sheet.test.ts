@@ -1,6 +1,11 @@
 import { describe, expect, test } from 'vitest';
 import * as XLSX from 'xlsx';
-import { isSupportedSheetFile, normalizeArrivalFileName, readSheet } from './read-sheet';
+import {
+  isSupportedSheetFile,
+  normalizeArrivalFileName,
+  normalizeNumericCells,
+  readSheet,
+} from './read-sheet';
 
 function makeWorkbookFile(
   aoa: unknown[][],
@@ -141,29 +146,91 @@ describe('readSheet', () => {
   );
 
   test.each(['xlsx', 'biff8'] as const)(
-    'menghapus koma pemisah ribuan (#,##0) pada angka bulat aman <= 15 digit pada %s',
+    'menghapus pemisah ribuan dan akhiran desimal nol (#,##0, #,##0.00, 0.00) pada angka bulat aman <= 15 digit pada %s',
     async (bookType) => {
       const file = makeWorkbookFile(
         [
-          ['MAC_ID', 'SKU_NO', 'CARTON_ID'],
-          [788112233445, 'U-PoE-EU', 1234567],
+          ['MAC_ID', 'SKU_NO', 'CARTON_ID', 'EXTRA'],
+          [788123456789, 'U-PoE-EU', 788123456780, 1234567],
+          [123, 'U-PoE-EU', 45, 0],
         ],
         {
           bookType,
           decorateSheet: (sheet) => {
-            const serialCell = sheet.A2 as XLSX.CellObject | undefined;
-            if (serialCell) serialCell.z = '#,##0';
-            const cartonCell = sheet.C2 as XLSX.CellObject | undefined;
-            if (cartonCell) cartonCell.z = '#,##0';
+            const cA2 = sheet.A2 as XLSX.CellObject | undefined;
+            if (cA2) cA2.z = '#,##0.00';
+            const cC2 = sheet.C2 as XLSX.CellObject | undefined;
+            if (cC2) cC2.z = '0.00';
+            const cD2 = sheet.D2 as XLSX.CellObject | undefined;
+            if (cD2) cD2.z = '#,##0';
+            const cA3 = sheet.A3 as XLSX.CellObject | undefined;
+            if (cA3) cA3.z = '00000000';
+            const cD3 = sheet.D3 as XLSX.CellObject | undefined;
+            if (cD3) cD3.z = '0.00';
           },
         },
       );
 
       const result = await readSheet(file);
-      expect(result.rows).toEqual([['788112233445', 'U-PoE-EU', '1234567']]);
+      expect(result.rows).toEqual([
+        ['788123456789', 'U-PoE-EU', '788123456780', '1234567'],
+        ['00000123', 'U-PoE-EU', '45', '0'],
+      ]);
       expect(result.unsafeNumericCells).toBeUndefined();
     },
   );
+
+  test.each(['xlsx', 'biff8'] as const)(
+    'mempertahankan format kustom dengan huruf E di teks seperti "POE"00 dan "SN-E"0000 pada %s',
+    async (bookType) => {
+      const file = makeWorkbookFile(
+        [
+          ['MAC_ID', 'SKU_NO', 'CARTON_ID'],
+          [42, 24, 'CTN-1'],
+        ],
+        {
+          bookType,
+          decorateSheet: (sheet) => {
+            const serialCell = sheet.A2 as XLSX.CellObject | undefined;
+            if (serialCell) serialCell.z = '"SN-E"0000';
+            const skuCell = sheet.B2 as XLSX.CellObject | undefined;
+            if (skuCell) skuCell.z = '"POE"00';
+          },
+        },
+      );
+
+      const result = await readSheet(file);
+      expect(result.rows).toEqual([['SN-E0042', 'POE24', 'CTN-1']]);
+      expect(result.unsafeNumericCells).toBeUndefined();
+    },
+  );
+
+  test('normalizeNumericCells memproses sheet sparse ber-!ref lebar (A1:XFD5000) dengan cepat dan hasil deterministik', () => {
+    const sparseSheet: XLSX.WorkSheet = {
+      '!ref': 'A1:XFD5000',
+      A1: { t: 's', v: 'MAC_ID' },
+      B1: { t: 's', v: 'SKU_NO' },
+      // Sengaja menaruh kolom akhir sebelum kolom awal agar pengurutan colIndex teruji.
+      XFD2: { t: 'n', v: 1e17, w: '1E+17' },
+      B2: { t: 'n', v: 1e16, w: '1E+16' },
+      A2: { t: 'n', v: 788112233445, w: '7.88112E+11' },
+      C2: { t: 'n', v: 24, z: '"POE"00', w: 'POE24' },
+      XFD5000: { t: 'n', v: 788123456789, z: '#,##0.00', w: '788,123,456,789.00' },
+    };
+
+    const startedAt = performance.now();
+    const unsafe = normalizeNumericCells(XLSX, sparseSheet);
+    const elapsedMs = performance.now() - startedAt;
+
+    expect(elapsedMs).toBeLessThan(200);
+    expect((sparseSheet.A2 as XLSX.CellObject).w).toBe('788112233445');
+    expect((sparseSheet.C2 as XLSX.CellObject).w).toBe('POE24');
+    expect((sparseSheet.XFD5000 as XLSX.CellObject).w).toBe('788123456789');
+    expect(unsafe.get(1)).toEqual([
+      { colIndex: 1, excelRow: 2, address: 'B2' },
+      { colIndex: 16383, excelRow: 2, address: 'XFD2' },
+    ]);
+  });
 
   test.each(['xlsx', 'biff8'] as const)(
     'mencatat koordinat sel angka >= 16 digit (tanpa menolak seluruh file) dan menerima 15 digit pada %s',

@@ -106,6 +106,7 @@ export function ImportEntryStep({
 
   const attemptRef = useRef<ImportAttemptState | null>(null);
   const abortRef = useRef<AbortController | null>(null);
+  const warnedMissingMapKeysRef = useRef<Set<string>>(new Set());
 
   // Pilih otomatis BU bila pengguna hanya memiliki satu BU aktif yang dapat diimpor.
   useEffect(() => {
@@ -135,6 +136,7 @@ export function ImportEntryStep({
   // Kosongkan pemetaan SKU lokal bila Brand atau BU berganti (Item pemetaan terikat Brand+BU).
   // biome-ignore lint/correctness/useExhaustiveDependencies: sengaja dipicu saat Brand/BU berganti
   useEffect(() => {
+    warnedMissingMapKeysRef.current.clear();
     setSkuMap((prev) => (prev.length === 0 ? prev : []));
   }, [brandId, buId]);
 
@@ -147,29 +149,42 @@ export function ImportEntryStep({
     [skuCheck.results],
   );
 
-  // Buang otomatis pemetaan lokal untuk SKU yang dikembalikan server sebagai `missing`
-  // (mis. Item tujuan sudah dihapus atau tidak lagi sah untuk Brand+BU entry).
+  // Buang otomatis pemetaan lokal untuk semua SKU yang hasil servernya bukan `mapped`
+  // (`match`/`warn` sudah cocok otomatis; `missing` berarti Item tujuan tidak lagi sah).
   useEffect(() => {
-    if (skuCheck.isFetching || skuCheck.results.length === 0) return;
+    if (skuCheck.isFetching || skuCheck.results.length === 0 || skuMap.length === 0) return;
+    const nonMappedKeys = new Set<string>();
     const missingKeys = new Set<string>();
     for (const row of skuCheck.results) {
+      if (row.status !== 'mapped') {
+        nonMappedKeys.add(row.key);
+        nonMappedKeys.add(skuKeyOf(row.sku));
+      }
       if (row.status === 'missing') {
         missingKeys.add(row.key);
         missingKeys.add(skuKeyOf(row.sku));
       }
     }
-    if (missingKeys.size === 0) return;
+    if (nonMappedKeys.size === 0) return;
+    const removed = skuMap.filter((entry) => nonMappedKeys.has(skuKeyOf(entry.sku)));
+    if (removed.length === 0) return;
+    for (const entry of removed) {
+      const key = skuKeyOf(entry.sku);
+      if (missingKeys.has(key) && !warnedMissingMapKeysRef.current.has(key)) {
+        warnedMissingMapKeysRef.current.add(key);
+        toast.warning(`Pemetaan ${entry.sku} tidak berlaku lagi, pilih tipe lain`);
+      }
+    }
     setSkuMap((prev) => {
-      const next = prev.filter((entry) => !missingKeys.has(skuKeyOf(entry.sku)));
+      const next = prev.filter((entry) => !nonMappedKeys.has(skuKeyOf(entry.sku)));
       return next.length === prev.length ? prev : next;
     });
-  }, [skuCheck.isFetching, skuCheck.results]);
+  }, [skuCheck.isFetching, skuCheck.results, skuMap]);
 
   // Reset attempt idempoten bila data kepala, file/baris, pemetaan lokal, atau hasil pemeriksaan SKU berubah.
   // biome-ignore lint/correctness/useExhaustiveDependencies: sengaja dipicu ulang saat identitas impor berubah
   useEffect(() => {
     attemptRef.current = null;
-    setImportError(null);
   }, [
     arrivedOn,
     poNumber,
@@ -182,6 +197,12 @@ export function ImportEntryStep({
     skuCheckSignature,
   ]);
 
+  // Bersihkan pesan galat impor hanya saat input pengguna berubah (bukan saat auto-refresh/pruning setelah galat VALIDATION).
+  // biome-ignore lint/correctness/useExhaustiveDependencies: sengaja dipicu ulang saat input pengguna berubah
+  useEffect(() => {
+    setImportError(null);
+  }, [arrivedOn, poNumber, note, brandId, buId, safeFileName, extracted.rows]);
+
   function handleSkuChanged() {
     attemptRef.current = null;
     setImportError(null);
@@ -190,11 +211,15 @@ export function ImportEntryStep({
 
   function handleMapSku(sku: string, itemId: string) {
     const key = skuKeyOf(sku);
+    warnedMissingMapKeysRef.current.delete(key);
+    setImportError(null);
     setSkuMap((prev) => [...prev.filter((entry) => skuKeyOf(entry.sku) !== key), { sku, itemId }]);
   }
 
   function handleUnmapSku(sku: string) {
     const key = skuKeyOf(sku);
+    warnedMissingMapKeysRef.current.delete(key);
+    setImportError(null);
     setSkuMap((prev) => prev.filter((entry) => skuKeyOf(entry.sku) !== key));
   }
 
@@ -320,11 +345,13 @@ export function ImportEntryStep({
       } else {
         // Draf hilang (`NOT_FOUND`, mis. disapu) atau bentrok isi (`CONFLICT`, mis. serial beda tipe):
         // buang percobaan lama agar "Coba lagi" memulai entry baru dari awal.
-        if (
-          error instanceof ApiError &&
-          (error.code === 'NOT_FOUND' || error.code === 'CONFLICT')
-        ) {
-          attemptRef.current = null;
+        // Pada `VALIDATION`, muat ulang pemeriksaan SKU agar status terbaru & pruning pemetaan basi berjalan.
+        if (error instanceof ApiError) {
+          if (error.code === 'NOT_FOUND' || error.code === 'CONFLICT') {
+            attemptRef.current = null;
+          } else if (error.code === 'VALIDATION') {
+            skuCheck.refresh();
+          }
         }
         setImportError(describeError(error));
       }

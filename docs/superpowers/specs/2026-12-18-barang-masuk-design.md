@@ -71,7 +71,12 @@ Anti-tujuan (dianggap gagal walau secara teknis jalan):
     tanggalnya diubah atau entry dihapus.
 17. Isi Serial 2 yang berupa penanda kosong (`-`, `--`, `N/A`, `NA`, `none`, `null`) dianggap kosong, bukan
     nomor serial (keputusan pemilik 2026-12-18). Serial 1 dan Serial 2 diproses sendiri-sendiri: masalah pada
-    satu nomor tidak membuang nomor lainnya.
+    satu nomor tidak membuang nomor lainnya. Pelengkap (implementasi, dicatat 2026-12-18): tanda pisah panjang
+    `—` dan `–` ikut dianggap kosong (`isEmptySerial2`, `shared/arrival.ts`).
+17a. Sel angka Excel berdigit >= 16 (di atas ketelitian 15 digit Excel) tampil sebagai notasi ilmiah dan tak dapat
+    dipulihkan, jadi bila kolomnya dipilih sebagai Serial, Serial 2, Carton, atau SKU file ditolak dengan pesan
+    yang menyebut kolom, baris Excel, dan alamat sel; kolom yang diabaikan tidak memengaruhi (implementasi
+    pencegahan data rusak, dicatat 2026-12-18; belum ada keputusan pemilik yang berbeda).
 18. Kartu Kedatangan di detail serial tetap tampil penuh (No PO, label BU, entry lain) bagi siapa pun yang boleh
     membaca serial (keputusan pemilik 2026-12-18; tidak dibatasi hak `arrival: view`).
 

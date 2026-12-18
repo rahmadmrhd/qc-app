@@ -113,13 +113,13 @@ export interface ExtractedArrivalData {
   duplicateCount: number;
   /** Jumlah baris yang dilewati karena serial/SKU tidak sah. */
   invalidCount: number;
-  /** Pesan error bila kolom Serial/Serial 2 terpilih memuat angka >= 16 digit yang kehilangan presisi di Excel. */
+  /** Pesan error bila kolom terpilih (Serial, Serial 2, SKU, atau Carton ID) memuat angka >= 16 digit yang kehilangan presisi di Excel. */
   unsafeNumericError: string | null;
 }
 
 /**
- * Memeriksa apakah kolom yang dipilih sebagai Serial atau Serial 2 memuat sel angka >= 16 digit
- * yang presisinya bisa berubah di Excel. Kolom lain (Abaikan, SKU, Carton) tidak ditolak.
+ * Memeriksa apakah kolom yang dipilih untuk impor (Serial, Serial 2, SKU, atau Carton ID)
+ * memuat sel angka >= 16 digit yang presisinya bisa berubah di Excel. Kolom yang diabaikan tetap boleh.
  */
 export function unsafeNumericSerialProblem(
   sheet: ParsedSheet,
@@ -129,7 +129,7 @@ export function unsafeNumericSerialProblem(
   if (!unsafe || unsafe.length === 0) return null;
   const matches = unsafe.filter((cell) => {
     const role = roles[cell.colIndex];
-    return role === 'serial' || role === 'serial2';
+    return role !== undefined && role !== 'ignore';
   });
   const first = matches[0];
   if (!first) return null;

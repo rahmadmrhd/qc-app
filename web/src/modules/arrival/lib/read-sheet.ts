@@ -17,14 +17,17 @@ export interface ParsedSheet {
   sheetName: string;
   header: string[];
   rows: string[][];
-  /** Sel angka >= 16 digit (hanya ditolak bila kolomnya dipilih sebagai Serial atau Serial 2). */
+  /** Sel angka >= 16 digit (ditolak bila kolomnya dipakai untuk impor, selain Abaikan). */
   unsafeNumericCells?: UnsafeNumericCell[];
 }
 
 const SUPPORTED_EXT_RE = /\.(xlsx?|csv)$/i;
-const SCI_NOTATION_RE = /[eE][+-]?\d+/;
-/** Teks tampilan bilangan bulat berformat ribuan (mis. `#,##0` -> `1,234,567`). */
-const THOUSANDS_INT_RE = /^-?\d{1,3}(?:,\d{3})+$/;
+/** Notasi ilmiah utuh (mis. `7.88112E+11`, `-1,23e+14`); dijangkar agar format kustom seperti `"POE"00` tak cocok. */
+const SCI_NOTATION_RE = /^[+-]?\d+(?:[.,]\d+)?[eE][+-]?\d+$/;
+/** Bilangan bulat berformat ribuan (mis. `#,##0` -> `1,234,567`, `#,##0.00` -> `788,123,456,789.00`). */
+const THOUSANDS_INT_RE = /^-?\d{1,3}(?:,\d{3})+(?:\.0+)?$/;
+/** Bilangan bulat berformat desimal nol tanpa nol di depan (mis. `0.00` -> `788123456780.00`, `0.00`). */
+const TRAILING_ZERO_DECIMAL_RE = /^-?(?:0|[1-9]\d*)\.0+$/;
 /** Excel hanya menyimpan 15 digit signifikan; bilangan >= 10^15 (16+ digit) bisa sudah berubah presisinya. */
 const EXCEL_MAX_SAFE_INT_EXCLUSIVE = 1e15;
 
@@ -72,12 +75,13 @@ type MatrixUnsafeCell = Omit<UnsafeNumericCell, 'rowIndex'>;
 
 /**
  * Menormalkan sel angka pada lembar SheetJS dan mencatat koordinat sel angka >= 16 digit (tak aman di Excel):
- * - angka >= 10^15 (16+ digit) atau tak berhingga dicatat koordinatnya (ditolak hanya bila kolom dipilih Serial/Serial 2);
- * - bilangan bulat aman <= 15 digit yang teks tampilannya berbentuk eksponen (`7.88E+11`) atau berformat ribuan
- *   (`#,##0` -> `1,234,567`) diganti `String(v)` agar serial/Carton numerik utuh tanpa koma;
- * - angka berformat khusus lain (mis. nol di depan `00000123`) tetap mengikuti teks tampilan (`cell.w`).
+ * - mengiterasi `Object.keys(sheet)` (melewati kunci `'!'`) agar file sparse ber-`!ref` lebar tidak membekukan tab;
+ * - angka >= 10^15 (16+ digit) atau tak berhingga dicatat koordinatnya (ditolak bila kolomnya dipakai selain Abaikan);
+ * - bilangan bulat aman <= 15 digit yang teks tampilannya berbentuk notasi ilmiah utuh (`7.88E+11`), berformat ribuan
+ *   (`#,##0`, `#,##0.00`), atau desimal nol (`0.00`) diganti `String(v)` agar serial/Carton numerik utuh;
+ * - angka berformat khusus lain (mis. nol di depan `00000123`, atau prefiks `"POE"00`/`"SN-E"0000`) tetap mengikuti teks tampilan (`cell.w`).
  */
-function normalizeNumericCells(
+export function normalizeNumericCells(
   XLSX: typeof import('xlsx'),
   sheet: import('xlsx').WorkSheet,
 ): Map<number, MatrixUnsafeCell[]> {
@@ -86,26 +90,36 @@ function normalizeNumericCells(
   if (!ref) return unsafeByMatrixRow;
   const range = XLSX.utils.decode_range(ref);
 
-  for (let r = range.s.r; r <= range.e.r; r++) {
-    for (let c = range.s.c; c <= range.e.c; c++) {
-      const address = XLSX.utils.encode_cell({ r, c });
-      const cell = sheet[address] as import('xlsx').CellObject | undefined;
-      if (cell?.t !== 'n' || typeof cell.v !== 'number') continue;
+  for (const address of Object.keys(sheet)) {
+    if (address.startsWith('!')) continue;
+    const cell = sheet[address] as import('xlsx').CellObject | undefined;
+    if (cell?.t !== 'n' || typeof cell.v !== 'number') continue;
 
-      if (!Number.isFinite(cell.v) || Math.abs(cell.v) >= EXCEL_MAX_SAFE_INT_EXCLUSIVE) {
-        const matrixRow = r - range.s.r;
-        const list = unsafeByMatrixRow.get(matrixRow) ?? [];
-        list.push({ colIndex: c - range.s.c, excelRow: r + 1, address });
-        unsafeByMatrixRow.set(matrixRow, list);
-        continue;
-      }
+    if (!Number.isFinite(cell.v) || Math.abs(cell.v) >= EXCEL_MAX_SAFE_INT_EXCLUSIVE) {
+      const { r, c } = XLSX.utils.decode_cell(address);
+      if (r < range.s.r || r > range.e.r || c < range.s.c || c > range.e.c) continue;
+      const matrixRow = r - range.s.r;
+      const list = unsafeByMatrixRow.get(matrixRow) ?? [];
+      list.push({ colIndex: c - range.s.c, excelRow: r + 1, address });
+      unsafeByMatrixRow.set(matrixRow, list);
+      continue;
+    }
 
-      if (Number.isSafeInteger(cell.v)) {
-        const displayed = cell.w ?? XLSX.utils.format_cell(cell);
-        if (SCI_NOTATION_RE.test(displayed) || THOUSANDS_INT_RE.test(displayed.trim())) {
-          cell.w = String(cell.v);
-        }
+    if (Number.isSafeInteger(cell.v)) {
+      const displayed = (cell.w ?? XLSX.utils.format_cell(cell)).trim();
+      if (
+        SCI_NOTATION_RE.test(displayed) ||
+        THOUSANDS_INT_RE.test(displayed) ||
+        TRAILING_ZERO_DECIMAL_RE.test(displayed)
+      ) {
+        cell.w = String(cell.v);
       }
+    }
+  }
+
+  for (const list of unsafeByMatrixRow.values()) {
+    if (list.length > 1) {
+      list.sort((a, b) => a.colIndex - b.colIndex);
     }
   }
 

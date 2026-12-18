@@ -183,7 +183,7 @@ export function ImportColumnsStep({
 
           {extracted?.unsafeNumericError ? (
             <Alert color="destructive">
-              <AlertTitle>Kolom serial memuat angka terlalu panjang</AlertTitle>
+              <AlertTitle>Kolom terpilih memuat angka terlalu panjang</AlertTitle>
               <AlertDescription>{extracted.unsafeNumericError}</AlertDescription>
             </Alert>
           ) : extracted && extracted.rows.length === 0 ? (
