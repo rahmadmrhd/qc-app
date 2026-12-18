@@ -81,9 +81,19 @@ export async function itemModelOf(db: Preparer, itemId: string): Promise<string 
   return row ? row.model.trim() : null;
 }
 
+/** Nama tipe (`items.model`) sebuah item termasuk yang terhapus, khusus untuk pesan gerbang tipe. */
+export async function itemModelAny(db: Preparer, itemId: string): Promise<string | null> {
+  const row = await db
+    .prepare('SELECT model FROM items WHERE id = ?')
+    .bind(itemId)
+    .first<{ model: string }>();
+  return row ? row.model.trim() : null;
+}
+
 /**
- * Nama tipe item hidup sekaligus penanda apakah item itu tertaut ke salah satu BU tulis pemanggil (dipakai
- * `SerialLookupMemo` di `serial/service.ts` agar gerbang tidak membocorkan nama item BU lain pada baris baru).
+ * Nama tipe item (termasuk yang terhapus, agar Cek ulang serial ber-Item terhapus tetap dijaga gerbang) sekaligus
+ * penanda apakah item itu HIDUP dan tertaut ke salah satu BU tulis pemanggil (dipakai `SerialLookupMemo` di
+ * `serial/service.ts` agar gerbang tidak membocorkan nama item BU lain atau item terhapus pada baris baru).
  */
 export async function itemForArrivalGate(
   db: Preparer,
@@ -91,12 +101,12 @@ export async function itemForArrivalGate(
   writableBuIds: readonly string[],
 ): Promise<{ model: string; writable: boolean } | null> {
   if (writableBuIds.length === 0) {
-    const model = await itemModelOf(db, itemId);
+    const model = await itemModelAny(db, itemId);
     return model === null ? null : { model, writable: false };
   }
   const row = await db
     .prepare(
-      `SELECT i.model, EXISTS (SELECT 1 FROM item_business_units l WHERE l.item_id = i.id AND l.bu_id IN (${placeholders(writableBuIds.length)})) AS writable FROM items i WHERE ${liveWhere('i')} AND i.id = ?`,
+      `SELECT i.model, (i.deleted_at = '' AND EXISTS (SELECT 1 FROM item_business_units l WHERE l.item_id = i.id AND l.bu_id IN (${placeholders(writableBuIds.length)}))) AS writable FROM items i WHERE i.id = ?`,
     )
     .bind(...writableBuIds, itemId)
     .first<{ model: string; writable: number | string }>();

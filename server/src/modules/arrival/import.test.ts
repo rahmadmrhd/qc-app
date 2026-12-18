@@ -5,6 +5,14 @@ import { seedBusinessUnit, seedRole, seedUser } from '@server-test/access-fixtur
 import { seedBrand, seedItem } from '@server-test/item-fixtures';
 import { createTestEnv, type TestEnv } from '@server-test/test-env';
 import { importFinish, importRows, importStart } from './import';
+import { sweepDraftArrivals } from './sweep';
+import {
+  validateCheckArrivalSkus,
+  validateImportArrivalFinish,
+  validateImportArrivalRows,
+  validateImportArrivalStart,
+  validateListArrivalRows,
+} from './validate';
 
 setDefaultTimeout(60_000);
 
@@ -322,5 +330,310 @@ describe('protokol impor bertahap Barang Masuk', () => {
     const done = await importFinish(env, user, entryId, { rowCount: 5000 });
     expect(done.rowCount).toBe(5000);
     expect(done.cartonCount).toBe(10);
+  });
+
+  test('S1: draf yang disapu menolak importRows/importFinish (langsung maupun balapan saat batch) tanpa baris yatim, counter, atau audit', async () => {
+    const user = await userOf('user1@gmail.com');
+
+    // Kasus A: disapu sebelum dipanggil
+    const { entryId: idA } = await importStart(env, user, {
+      clientId: '99999999-1111-1111-1111-111111111111',
+      arrivedOn: '2026-12-18',
+      poNumber: '',
+      brandId,
+      buId: 'bu-unf',
+      note: '',
+      fileName: 'swept-a.xlsx',
+    });
+    env.clock.advance(25 * 60 * 60 * 1000);
+    expect(await sweepDraftArrivals(env)).toBe(1);
+
+    await expectError(
+      importRows(env, user, idA, {
+        chunkIndex: 0,
+        rows: [{ serial: 'ORPHAN-A', sku: 'U-PoE', cartonId: 'C1' }],
+      }),
+      'NOT_FOUND',
+    );
+    await expectError(importFinish(env, user, idA, { rowCount: 0 }), 'NOT_FOUND');
+
+    // Kasus B: balapan — draf disapu tepat sebelum `DB.batch` pada importRows
+    const { entryId: idB } = await importStart(env, user, {
+      clientId: '99999999-2222-2222-2222-222222222222',
+      arrivedOn: '2026-12-18',
+      poNumber: '',
+      brandId,
+      buId: 'bu-unf',
+      note: '',
+      fileName: 'swept-b.xlsx',
+    });
+    env.clock.advance(25 * 60 * 60 * 1000);
+    const origBatch = env.DB.batch.bind(env.DB);
+    let intercepted = false;
+    env.DB.batch = async (stmts) => {
+      if (!intercepted) {
+        intercepted = true;
+        env.DB.batch = origBatch;
+        await sweepDraftArrivals(env);
+      }
+      return origBatch(stmts);
+    };
+    await expectError(
+      importRows(env, user, idB, {
+        chunkIndex: 0,
+        rows: [{ serial: 'ORPHAN-B', sku: 'U-PoE', cartonId: 'C1' }],
+      }),
+      'NOT_FOUND',
+    );
+
+    // Kasus C: balapan — draf disapu tepat sebelum `DB.batch` pada importFinish
+    const { entryId: idC } = await importStart(env, user, {
+      clientId: '99999999-3333-3333-3333-333333333333',
+      arrivedOn: '2026-12-18',
+      poNumber: '',
+      brandId,
+      buId: 'bu-unf',
+      note: '',
+      fileName: 'swept-c.xlsx',
+    });
+    await importRows(env, user, idC, {
+      chunkIndex: 0,
+      rows: [{ serial: 'SN-C1', sku: 'U-PoE', cartonId: 'C1' }],
+    });
+    env.clock.advance(25 * 60 * 60 * 1000);
+    let interceptedFinish = false;
+    env.DB.batch = async (stmts) => {
+      if (!interceptedFinish) {
+        interceptedFinish = true;
+        env.DB.batch = origBatch;
+        await sweepDraftArrivals(env);
+      }
+      return origBatch(stmts);
+    };
+    await expectError(importFinish(env, user, idC, { rowCount: 1 }), 'NOT_FOUND');
+
+    // Tidak ada baris yatim, tidak ada counter yang naik, dan tidak ada audit tertulis.
+    const orphanRows = await env.DB.prepare('SELECT COUNT(*) AS c FROM arrival_rows').first<{
+      c: number | string;
+    }>();
+    const counters = await env.DB.prepare(
+      "SELECT COUNT(*) AS c FROM counters WHERE `key` LIKE 'arr:%'",
+    ).first<{ c: number | string }>();
+    const audits = await env.DB.prepare(
+      "SELECT COUNT(*) AS c FROM audit_log WHERE action = 'arrival.import'",
+    ).first<{ c: number | string }>();
+    expect(Number(orphanRows?.c)).toBe(0);
+    expect(Number(counters?.c)).toBe(0);
+    expect(Number(audits?.c)).toBe(0);
+  });
+
+  test('S2: dua potongan serentak lewat Promise.all menghasilkan seq unik dan berurutan 1..N', async () => {
+    const user = await userOf('user1@gmail.com');
+    const { entryId } = await importStart(env, user, {
+      clientId: '99999999-4444-4444-4444-444444444444',
+      arrivedOn: '2026-12-18',
+      poNumber: '',
+      brandId,
+      buId: 'bu-unf',
+      note: '',
+      fileName: 'concurrent.xlsx',
+    });
+
+    const [r0, r1] = await Promise.all([
+      importRows(env, user, entryId, {
+        chunkIndex: 0,
+        rows: [
+          { serial: 'CONC-A1', sku: 'U-PoE', cartonId: 'C1' },
+          { serial: 'CONC-A2', sku: 'U-PoE', cartonId: 'C1' },
+          { serial: 'CONC-A3', sku: 'U-PoE', cartonId: 'C1' },
+        ],
+      }),
+      importRows(env, user, entryId, {
+        chunkIndex: 1,
+        rows: [
+          { serial: 'CONC-B1', sku: 'LBE-5AC-Gen2', cartonId: 'C2' },
+          { serial: 'CONC-B2', sku: 'LBE-5AC-Gen2', cartonId: 'C2' },
+          { serial: 'CONC-B3', sku: 'LBE-5AC-Gen2', cartonId: 'C2' },
+        ],
+      }),
+    ]);
+    expect(r0.accepted).toBe(3);
+    expect(r1.accepted).toBe(3);
+
+    const rows = await env.DB.prepare(
+      'SELECT seq FROM arrival_rows WHERE entry_id = ? ORDER BY seq ASC',
+    )
+      .bind(entryId)
+      .all<{ seq: number | string }>();
+    expect(rows.results.map((r) => Number(r.seq))).toEqual([1, 2, 3, 4, 5, 6]);
+  });
+
+  test('S3: satu kunci SKU tersimpan sebagai dua item_id berbeda (skuMap berubah antar potongan) ditolak CONFLICT saat finish', async () => {
+    const user = await userOf('user1@gmail.com');
+    const { entryId } = await importStart(env, user, {
+      clientId: '99999999-5555-5555-5555-555555555555',
+      arrivedOn: '2026-12-18',
+      poNumber: '',
+      brandId,
+      buId: 'bu-unf',
+      note: '',
+      fileName: 'remap-mid.xlsx',
+    });
+
+    await importRows(env, user, entryId, {
+      chunkIndex: 0,
+      rows: [{ serial: 'SN-M1', sku: 'VENDOR-X-EU', cartonId: 'C1' }],
+      skuMap: [{ sku: 'VENDOR-X', itemId: 'i-poe' }],
+    });
+
+    // Pemetaan berbeda di potongan ke-2 untuk kunci SKU yang sama.
+    await importRows(env, user, entryId, {
+      chunkIndex: 1,
+      rows: [{ serial: 'SN-M2', sku: 'VENDOR-X-US', cartonId: 'C2' }],
+      skuMap: [{ sku: 'VENDOR-X', itemId: 'i-lbe' }],
+    });
+
+    await expectError(importFinish(env, user, entryId, { rowCount: 2 }), 'CONFLICT', (err) => {
+      expect(err.message).toBe(
+        'SKU VENDOR-X tersimpan sebagai dua tipe karena pemetaan diubah di tengah impor; ulangi impor',
+      );
+    });
+  });
+
+  test('D1 & D2: validasi skuMap (ULID, duplikat skuKeyOf, maks 500) dan tanggal kedatangan masa depan diizinkan', async () => {
+    const validUlid = '01j9z8x7w6v5t4s3r2q1p0n9m8';
+    const okCheck = validateCheckArrivalSkus({
+      brandId: 'b1',
+      buId: 'bu1',
+      skus: ['VENDOR-X'],
+      skuMap: [{ sku: 'VENDOR-X-EU', itemId: validUlid }],
+    });
+    expect(okCheck.skuMap).toEqual([{ sku: 'VENDOR-X-EU', itemId: validUlid }]);
+
+    // itemId bukan ULID ditolak
+    expect(() =>
+      validateCheckArrivalSkus({
+        brandId: 'b1',
+        buId: 'bu1',
+        skus: ['VENDOR-X'],
+        skuMap: [{ sku: 'VENDOR-X', itemId: 'bukan-ulid' }],
+      }),
+    ).toThrow();
+
+    // SKU ganda menurut skuKeyOf (mis. -EU dan -US) ditolak
+    expect(() =>
+      validateImportArrivalRows({
+        id: 'e1',
+        chunkIndex: 0,
+        rows: [{ serial: 'S1', sku: 'VENDOR-X', cartonId: '' }],
+        skuMap: [
+          { sku: 'VENDOR-X-EU', itemId: validUlid },
+          { sku: 'vendor-x US', itemId: validUlid },
+        ],
+      }),
+    ).toThrow();
+
+    // > 500 pasang ditolak
+    expect(() =>
+      validateCheckArrivalSkus({
+        brandId: 'b1',
+        buId: 'bu1',
+        skus: [],
+        skuMap: Array.from({ length: 501 }, (_, i) => ({
+          sku: `SKU-${i}`,
+          itemId: validUlid,
+        })),
+      }),
+    ).toThrow();
+
+    // D2: tanggal kedatangan di masa depan diizinkan di validateImportArrivalStart dan importStart
+    const parsedFuture = validateImportArrivalStart({
+      clientId: '99999999-6666-6666-6666-666666666666',
+      arrivedOn: '2099-05-01',
+      poNumber: '',
+      brandId,
+      buId: 'bu-unf',
+      note: '',
+      fileName: 'future.xlsx',
+    });
+    expect(parsedFuture.arrivedOn).toBe('2099-05-01');
+
+    const user = await userOf('user1@gmail.com');
+    const startedFuture = await importStart(env, user, parsedFuture);
+    expect(startedFuture.entryId).toBeTruthy();
+  });
+
+  test('S4: validasi chunkIndex/rowCount INT32, cursor, pesan Potongan+baris, dan panjang code point', () => {
+    expect(() =>
+      validateImportArrivalRows({
+        id: 'e1',
+        chunkIndex: 2_147_483_648,
+        rows: [{ serial: 'S1', sku: 'U-PoE', cartonId: '' }],
+      }),
+    ).toThrow();
+
+    expect(() => validateImportArrivalFinish({ id: 'e1', rowCount: 2_147_483_648 })).toThrow();
+
+    expect(() => validateListArrivalRows({ id: 'e1', cursor: '9999999999' })).toThrow();
+    expect(() => validateListArrivalRows({ id: 'e1', cursor: '12345678901' })).toThrow();
+    expect(validateListArrivalRows({ id: 'e1', cursor: '2147483647' }).cursor).toBe('2147483647');
+
+    // Pesan galat per baris menyebut Potongan <chunkIndex+1>, baris <N>
+    try {
+      validateImportArrivalRows({
+        id: 'e1',
+        chunkIndex: 2,
+        rows: [
+          { serial: 'S1', sku: 'U-PoE', cartonId: 'C1' },
+          { serial: 'S2', sku: 'BAD\u0007SKU', cartonId: 'C1' },
+        ],
+      });
+      throw new Error('Diharapkan gagal');
+    } catch (error) {
+      expect(isAppError(error)).toBe(true);
+      if (isAppError(error)) {
+        expect(error.fields?.rows).toBe('Potongan 3, baris 2: SKU tidak valid');
+      }
+    }
+
+    // Karakter kontrol pada Carton ID tetap ditolak
+    try {
+      validateImportArrivalRows({
+        id: 'e1',
+        chunkIndex: 0,
+        rows: [{ serial: 'S1', sku: 'U-PoE', cartonId: 'C\u00071' }],
+      });
+      throw new Error('Diharapkan gagal');
+    } catch (error) {
+      expect(isAppError(error)).toBe(true);
+      if (isAppError(error)) {
+        expect(error.fields?.rows).toBe('Potongan 1, baris 1: Carton ID tidak valid');
+      }
+    }
+
+    // Panjang dihitung menurut code point (100 emoji = 200 UTF-16 unit -> sah; 101 -> ditolak)
+    const sku100 = '😀'.repeat(100);
+    const carton64 = '😀'.repeat(64);
+    const ok = validateImportArrivalRows({
+      id: 'e1',
+      chunkIndex: 0,
+      rows: [{ serial: 'S1', sku: sku100, cartonId: carton64 }],
+    });
+    expect(ok.rows[0]?.sku).toBe(sku100);
+    expect(ok.rows[0]?.cartonId).toBe(carton64);
+    expect(() =>
+      validateImportArrivalRows({
+        id: 'e1',
+        chunkIndex: 0,
+        rows: [{ serial: 'S1', sku: `${sku100}x`, cartonId: '' }],
+      }),
+    ).toThrow();
+    expect(() =>
+      validateImportArrivalRows({
+        id: 'e1',
+        chunkIndex: 0,
+        rows: [{ serial: 'S1', sku: 'U-PoE', cartonId: `${carton64}x` }],
+      }),
+    ).toThrow();
   });
 });

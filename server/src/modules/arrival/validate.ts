@@ -2,20 +2,21 @@ import { appError } from '@server/core/errors';
 import { readFilterList, readObject } from '@server/core/validate';
 import { ARRIVAL_LIMITS, skuKeyOf } from '@shared/arrival';
 import type {
+  ArrivalSkuMapEntry,
   CheckArrivalSkusInput,
   GetArrivalInput,
   ImportArrivalFinishInput,
   ImportArrivalRowInput,
   ImportArrivalRowsInput,
   ImportArrivalStartInput,
+  ListArrivalItemOptionsInput,
   ListArrivalRowsInput,
   ListArrivalsInput,
-  MapArrivalSkuInput,
   RemoveArrivalInput,
   RestoreArrivalInput,
-  UnmapArrivalSkuInput,
   UpdateArrivalInput,
 } from '@shared/contract';
+import { isUlid } from '@shared/ids';
 import { hasControlChars } from '@shared/postel';
 import { isIsoDate } from '@shared/serials';
 
@@ -23,10 +24,22 @@ export const ARRIVAL_LIST_DEFAULT_LIMIT = 50;
 export const ARRIVAL_LIST_MAX_LIMIT = 100;
 export const ARRIVAL_ROWS_DEFAULT_LIMIT = 100;
 export const ARRIVAL_ROWS_MAX_LIMIT = 200;
+export const ARRIVAL_ITEM_OPTIONS_DEFAULT_LIMIT = 50;
+export const ARRIVAL_ITEM_OPTIONS_MAX_LIMIT = 50;
 export const ARRIVAL_CHECK_SKUS_MAX = 500;
+export const ARRIVAL_SKU_MAP_MAX = 500;
+/** Batas atas kolom `INT` bertanda MariaDB (`chunk_index`, `row_count`, `seq`): melampauinya ditolak 400 bukan 500. */
+const MAX_INT32 = 2_147_483_647;
 /** Batas aman panjang string serial mentah per baris (di atas 64 tetap dihitung `invalid`, bukan meledakkan JSON). */
 const RAW_SERIAL_MAX = 256;
 const CLIENT_ID_RE = /^[A-Za-z0-9-]{8,40}$/;
+
+/**
+ * Hitung panjang dalam titik kode Unicode (code point), BUKAN satuan UTF-16 `.length`.
+ * Selaras dengan pemeriksa pratinjau klien (`web/src/modules/arrival/lib/column-guess.ts`) dan `VARCHAR(N)` MariaDB
+ * (`CHAR_LENGTH` utf8mb4 menghitung code point), sehingga SKU/Carton/PO/catatan berkarakter di luar BMP dinilai sama.
+ */
+const codePointLength = (text: string): number => [...text].length;
 
 /** Karakter kontrol selain tab/LF/CR atau pengatur arah teks (bidi) pada catatan Markdown. */
 function hasNoteControlChars(text: string): boolean {
@@ -63,7 +76,7 @@ function readOptionalText(
     return '';
   }
   const value = options.allowMultiline ? raw : raw.trim();
-  if ([...value].length > max) {
+  if (codePointLength(value) > max) {
     reader.fail(key, `Maksimal ${max} karakter`);
     return value;
   }
@@ -109,8 +122,9 @@ export function validateListArrivalRows(raw: unknown): ListArrivalRowsInput {
   const id = reader.str('id', { required: true, max: 100 });
   const itemId = reader.str('itemId', { max: 100 });
   const q = reader.str('q', { max: 100 });
-  const cursor = reader.str('cursor', { max: 40 });
-  if (cursor !== '' && !/^\d+$/.test(cursor)) {
+  // Kursor = nilai `seq` terakhir (INT32 0..2147483647, maks. 10 digit).
+  const cursor = reader.str('cursor', { max: 10 });
+  if (cursor !== '' && (!/^\d+$/.test(cursor) || Number(cursor) > MAX_INT32)) {
     reader.fail('cursor', 'Kursor tidak valid');
   }
   const limit = readLimit(reader, ARRIVAL_ROWS_MAX_LIMIT);
@@ -122,6 +136,73 @@ export function validateListArrivalRows(raw: unknown): ListArrivalRowsInput {
     ...(cursor !== '' ? { cursor } : {}),
     ...(limit !== undefined ? { limit } : {}),
   };
+}
+
+export function validateListArrivalItemOptions(raw: unknown): ListArrivalItemOptionsInput {
+  const reader = readObject(raw ?? {});
+  const brandId = reader.str('brandId', { required: true, max: 100 });
+  const buId = reader.str('buId', { required: true, max: 100 });
+  const query = reader.str('query', { max: 100 });
+  const ids = readFilterList(reader, 'ids');
+  const cursor = reader.str('cursor', { max: 200 });
+  const limit = readLimit(reader, ARRIVAL_ITEM_OPTIONS_MAX_LIMIT);
+  reader.done();
+  return {
+    brandId,
+    buId,
+    ...(query !== '' ? { query } : {}),
+    ...(ids ? { ids } : {}),
+    ...(cursor !== '' ? { cursor } : {}),
+    ...(limit !== undefined ? { limit } : {}),
+  };
+}
+
+function readSkuMap(reader: ReturnType<typeof readObject>): ArrivalSkuMapEntry[] | undefined {
+  const raw = reader.raw('skuMap');
+  if (raw === undefined || raw === null) return undefined;
+  if (!Array.isArray(raw)) {
+    reader.fail('skuMap', 'Pemetaan SKU tidak valid');
+    return undefined;
+  }
+  if (raw.length > ARRIVAL_SKU_MAP_MAX) {
+    reader.fail('skuMap', `Maksimal ${ARRIVAL_SKU_MAP_MAX} pemetaan SKU`);
+    return undefined;
+  }
+  const seenKeys = new Set<string>();
+  const out: ArrivalSkuMapEntry[] = [];
+  for (const entry of raw) {
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
+      reader.fail('skuMap', 'Pemetaan SKU tidak valid');
+      return undefined;
+    }
+    const obj = entry as Record<string, unknown>;
+    if (typeof obj.sku !== 'string') {
+      reader.fail('skuMap', 'Setiap SKU pemetaan wajib diisi');
+      return undefined;
+    }
+    const sku = obj.sku.trim();
+    const key = skuKeyOf(sku);
+    if (
+      sku === '' ||
+      key === '' ||
+      codePointLength(sku) > ARRIVAL_LIMITS.skuMax ||
+      hasControlChars(sku)
+    ) {
+      reader.fail('skuMap', 'Pemetaan SKU memuat SKU tidak valid');
+      return undefined;
+    }
+    if (!isUlid(obj.itemId)) {
+      reader.fail('skuMap', 'Pemetaan SKU memuat itemId tidak valid');
+      return undefined;
+    }
+    if (seenKeys.has(key)) {
+      reader.fail('skuMap', 'Pemetaan SKU tidak boleh memuat SKU ganda');
+      return undefined;
+    }
+    seenKeys.add(key);
+    out.push({ sku, itemId: obj.itemId });
+  }
+  return out.length > 0 ? out : undefined;
 }
 
 export function validateCheckArrivalSkus(raw: unknown): CheckArrivalSkusInput {
@@ -141,38 +222,20 @@ export function validateCheckArrivalSkus(raw: unknown): CheckArrivalSkusInput {
         break;
       }
       const trimmed = entry.trim();
-      if (trimmed === '' || trimmed.length > ARRIVAL_LIMITS.skuMax || hasControlChars(trimmed)) {
+      if (
+        trimmed === '' ||
+        codePointLength(trimmed) > ARRIVAL_LIMITS.skuMax ||
+        hasControlChars(trimmed)
+      ) {
         reader.fail('skus', `Setiap SKU harus 1-${ARRIVAL_LIMITS.skuMax} karakter yang valid`);
         break;
       }
       skus.push(trimmed);
     }
   }
+  const skuMap = readSkuMap(reader);
   reader.done();
-  return { brandId, buId, skus };
-}
-
-export function validateMapArrivalSku(raw: unknown): MapArrivalSkuInput {
-  const reader = readObject(raw);
-  const brandId = reader.str('brandId', { required: true, max: 100 });
-  const sku = reader.str('sku', { required: true, max: ARRIVAL_LIMITS.skuMax });
-  if (sku !== '' && (hasControlChars(sku) || skuKeyOf(sku) === '')) {
-    reader.fail('sku', 'SKU tidak valid');
-  }
-  const itemId = reader.str('itemId', { required: true, max: 100 });
-  reader.done();
-  return { brandId, sku, itemId };
-}
-
-export function validateUnmapArrivalSku(raw: unknown): UnmapArrivalSkuInput {
-  const reader = readObject(raw);
-  const brandId = reader.str('brandId', { required: true, max: 100 });
-  const sku = reader.str('sku', { required: true, max: ARRIVAL_LIMITS.skuMax });
-  if (sku !== '' && (hasControlChars(sku) || skuKeyOf(sku) === '')) {
-    reader.fail('sku', 'SKU tidak valid');
-  }
-  reader.done();
-  return { brandId, sku };
+  return { brandId, buId, skus, ...(skuMap ? { skuMap } : {}) };
 }
 
 export function validateImportArrivalStart(raw: unknown): ImportArrivalStartInput {
@@ -199,11 +262,17 @@ export function validateImportArrivalRows(raw: unknown): ImportArrivalRowsInput 
   const id = reader.str('id', { required: true, max: 100 });
   const chunkIndexRaw = reader.raw('chunkIndex');
   let chunkIndex = 0;
-  if (typeof chunkIndexRaw !== 'number' || !Number.isInteger(chunkIndexRaw) || chunkIndexRaw < 0) {
+  if (
+    typeof chunkIndexRaw !== 'number' ||
+    !Number.isInteger(chunkIndexRaw) ||
+    chunkIndexRaw < 0 ||
+    chunkIndexRaw > MAX_INT32
+  ) {
     reader.fail('chunkIndex', 'Indeks potongan tidak valid');
   } else {
     chunkIndex = chunkIndexRaw;
   }
+  const rowLabel = (index: number) => `Potongan ${chunkIndex + 1}, baris ${index + 1}`;
   const rowsRaw = reader.raw('rows');
   const rows: ImportArrivalRowInput[] = [];
   if (!Array.isArray(rowsRaw) || rowsRaw.length === 0) {
@@ -214,12 +283,12 @@ export function validateImportArrivalRows(raw: unknown): ImportArrivalRowsInput 
     for (let i = 0; i < rowsRaw.length; i++) {
       const entry = rowsRaw[i];
       if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
-        reader.fail('rows', `Baris ${i + 1} tidak valid`);
+        reader.fail('rows', `${rowLabel(i)} tidak valid`);
         break;
       }
       const obj = entry as Record<string, unknown>;
       if (typeof obj.serial !== 'string' || obj.serial.length > RAW_SERIAL_MAX) {
-        reader.fail('rows', `Baris ${i + 1}: serial tidak valid`);
+        reader.fail('rows', `${rowLabel(i)}: serial tidak valid`);
         break;
       }
       if (
@@ -227,25 +296,25 @@ export function validateImportArrivalRows(raw: unknown): ImportArrivalRowsInput 
         obj.serial2 !== null &&
         (typeof obj.serial2 !== 'string' || obj.serial2.length > RAW_SERIAL_MAX)
       ) {
-        reader.fail('rows', `Baris ${i + 1}: serial 2 tidak valid`);
+        reader.fail('rows', `${rowLabel(i)}: serial 2 tidak valid`);
         break;
       }
       if (typeof obj.sku !== 'string') {
-        reader.fail('rows', `Baris ${i + 1}: SKU wajib diisi`);
+        reader.fail('rows', `${rowLabel(i)}: SKU wajib diisi`);
         break;
       }
       const sku = obj.sku.trim();
-      if (sku === '' || sku.length > ARRIVAL_LIMITS.skuMax || hasControlChars(sku)) {
-        reader.fail('rows', `Baris ${i + 1}: SKU tidak valid`);
+      if (sku === '' || codePointLength(sku) > ARRIVAL_LIMITS.skuMax || hasControlChars(sku)) {
+        reader.fail('rows', `${rowLabel(i)}: SKU tidak valid`);
         break;
       }
       if (obj.cartonId !== undefined && obj.cartonId !== null && typeof obj.cartonId !== 'string') {
-        reader.fail('rows', `Baris ${i + 1}: Carton ID harus berupa teks`);
+        reader.fail('rows', `${rowLabel(i)}: Carton ID harus berupa teks`);
         break;
       }
       const cartonId = typeof obj.cartonId === 'string' ? obj.cartonId.trim() : '';
-      if (cartonId.length > ARRIVAL_LIMITS.cartonMax || hasControlChars(cartonId)) {
-        reader.fail('rows', `Baris ${i + 1}: Carton ID tidak valid`);
+      if (codePointLength(cartonId) > ARRIVAL_LIMITS.cartonMax || hasControlChars(cartonId)) {
+        reader.fail('rows', `${rowLabel(i)}: Carton ID tidak valid`);
         break;
       }
       rows.push({
@@ -256,8 +325,9 @@ export function validateImportArrivalRows(raw: unknown): ImportArrivalRowsInput 
       });
     }
   }
+  const skuMap = readSkuMap(reader);
   reader.done();
-  return { id, chunkIndex, rows };
+  return { id, chunkIndex, rows, ...(skuMap ? { skuMap } : {}) };
 }
 
 export function validateImportArrivalFinish(raw: unknown): ImportArrivalFinishInput {
@@ -265,7 +335,12 @@ export function validateImportArrivalFinish(raw: unknown): ImportArrivalFinishIn
   const id = reader.str('id', { required: true, max: 100 });
   const rowCountRaw = reader.raw('rowCount');
   let rowCount = 0;
-  if (typeof rowCountRaw !== 'number' || !Number.isInteger(rowCountRaw) || rowCountRaw < 0) {
+  if (
+    typeof rowCountRaw !== 'number' ||
+    !Number.isInteger(rowCountRaw) ||
+    rowCountRaw < 0 ||
+    rowCountRaw > MAX_INT32
+  ) {
     reader.fail('rowCount', 'Jumlah baris tidak valid');
   } else {
     rowCount = rowCountRaw;

@@ -214,4 +214,64 @@ describe('serialwh submit: gerbang tipe Barang Masuk', () => {
     }>();
     expect(Number(dispatches?.n)).toBe(0);
   });
+
+  test('S6b: >20 serial salah tipe diringkas di noRecordableMessage dan di skipped_json', async () => {
+    const badSerials = Array.from(
+      { length: 25 },
+      (_, i) => `WH-CAP-${String(i + 1).padStart(2, '0')}`,
+    );
+    await seedArrival({
+      id: 'arr-wh-cap',
+      number: 'BM/A/2611-0025',
+      buId: 'bu-a',
+      rows: badSerials.map((serial, i) => ({
+        serial,
+        itemId: 'i-a2',
+        cartonId: `K-${i + 1}`,
+      })),
+    });
+
+    // Semua 25 salah tipe -> noRecordableMessage memuat 20 pesan penuh lalu ringkasan sisa 5.
+    const allBad = await submit(badSerials.map((serial) => fresh(serial)));
+    expect(allBad.ok).toBe(false);
+    expect(allBad.error.code).toBe('VALIDATION');
+    expect(allBad.error.message).toContain('WH-CAP-01');
+    expect(allBad.error.message).toContain('WH-CAP-20');
+    expect(allBad.error.message).not.toContain('WH-CAP-21');
+    expect(allBad.error.message).toContain('dan 5 serial lain ditolak karena tipe berbeda');
+
+    // 25 salah tipe + 1 sah -> tersimpan; 20 pertama di skipped memakai pesan penuh, 5 sisanya ringkas.
+    const mixed = await submit([...badSerials.map((serial) => fresh(serial)), fresh('WH-CAP-OK')]);
+    expect(mixed.ok).toBe(true);
+    expect(mixed.data.created).toBe(1);
+    expect(mixed.data.skipped).toHaveLength(25);
+    expect(mixed.data.skipped[0]?.reason).toContain('BM/A/2611-0025');
+    expect(mixed.data.skipped[19]?.reason).toContain('BM/A/2611-0025');
+    expect(mixed.data.skipped[20]?.reason).toBe('Ditolak karena tipe berbeda (Barang Masuk)');
+    expect(mixed.data.skipped[24]?.reason).toBe('Ditolak karena tipe berbeda (Barang Masuk)');
+  });
+
+  test('S6c: jalur serial existing dengan Item terhapus tetap menyebut nama model item terpilih di pesan', async () => {
+    await seedSerial(env, { id: 'sn-wh-del', serial: 'WH-DEL-ITEM', itemId: 'i-a1', buId: 'bu-a' });
+    await env.DB.prepare(
+      "UPDATE items SET deleted_at = '2026-11-11T00:00:00.000Z', deleted_by = 'admin@gmail.com' WHERE id = 'i-a1'",
+    ).run();
+    await seedArrival({
+      id: 'arr-wh-del',
+      number: 'BM/A/2611-0026',
+      buId: 'bu-a',
+      rows: [{ serial: 'WH-DEL-ITEM', itemId: 'i-a2', cartonId: 'K-DEL' }],
+    });
+
+    const out = await submit([{ kind: 'existing', serialId: 'sn-wh-del', serial: 'WH-DEL-ITEM' }]);
+    expect(out.ok).toBe(false);
+    expect(out.error.code).toBe('VALIDATION');
+    expect(out.error.message).toContain(
+      arrivalMismatchMessage('WH-DEL-ITEM', 'Alfa', {
+        itemName: 'Beta',
+        entryNumber: 'BM/A/2611-0026',
+        cartonId: 'K-DEL',
+      }),
+    );
+  });
 });

@@ -1,9 +1,8 @@
 import { beforeEach, describe, expect, setDefaultTimeout, test } from 'bun:test';
-import { loadUserContext } from '@server/modules/access/context';
+import { isAppError } from '@server/core/errors';
 import { seedBusinessUnit, seedRole, seedUser } from '@server-test/access-fixtures';
 import { seedBrand, seedItem } from '@server-test/item-fixtures';
 import { createTestEnv, type TestEnv } from '@server-test/test-env';
-import { mapSku } from './map';
 import { resolveSkus } from './resolve';
 
 setDefaultTimeout(60_000);
@@ -143,7 +142,7 @@ describe('resolveSkus', () => {
     expect(otherBrandId).toBeTruthy();
   });
 
-  test('tipe mirip (+ dibedakan) -> missing dengan saran memuat tipe dekat; setelah mapSku -> mapped', async () => {
+  test('D1: skuMap sementara memetakan SKU missing, tidak tersimpan antar panggilan, dan diabaikan bila SKU cocok otomatis', async () => {
     const before = await resolveSkus(env, {
       brandId: ubntBrandId,
       buId: 'bu-unf',
@@ -153,16 +152,19 @@ describe('resolveSkus', () => {
     expect(before[0]?.sku).toBe('U-PoE+');
     expect(before[0]?.suggestions.map((s) => s.name)).toContain('U-PoE');
 
-    const user = await loadUserContext(env, 'impor@gmail.com');
-    if (!user) throw new Error('user tidak ada');
-    await mapSku(env, user, { brandId: ubntBrandId, sku: 'U-PoE+', itemId: 'i-poe' });
-
-    const after = await resolveSkus(env, {
+    // Dengan skuMap sementara -> status `mapped`; pemetaan untuk SKU yang cocok otomatis (match/warn/alias) diabaikan.
+    const mapped = await resolveSkus(env, {
       brandId: ubntBrandId,
       buId: 'bu-unf',
-      skus: ['U-PoE+-EU'],
+      skus: ['U-PoE+-EU', 'LBE-5AC-Gen2-EU', 'USW-Pro-Max-16-EU', 'LiteBeam-5AC-Gen2'],
+      skuMap: [
+        { sku: 'U-PoE+-US', itemId: 'i-poe' },
+        { sku: 'LBE-5AC-Gen2', itemId: 'i-poe' },
+        { sku: 'USW-Pro-Max-16', itemId: 'i-poe' },
+        { sku: 'LiteBeam-5AC-Gen2', itemId: 'i-poe' },
+      ],
     });
-    expect(after).toEqual([
+    expect(mapped).toEqual([
       {
         sku: 'U-PoE+',
         key: 'u poe+',
@@ -171,7 +173,59 @@ describe('resolveSkus', () => {
         itemName: 'U-PoE',
         suggestions: [],
       },
+      {
+        sku: 'LBE-5AC-Gen2',
+        key: 'lbe 5ac gen2',
+        status: 'match',
+        itemId: 'i-lbe',
+        itemName: 'LBE-5AC-Gen2',
+        suggestions: [],
+      },
+      {
+        sku: 'USW-Pro-Max-16',
+        key: 'usw pro max 16',
+        status: 'warn',
+        itemId: 'i-usw',
+        itemName: 'USW PRO MAX 16',
+        suggestions: [],
+      },
+      {
+        sku: 'LiteBeam-5AC-Gen2',
+        key: 'litebeam 5ac gen2',
+        status: 'match',
+        itemId: 'i-lbe',
+        itemName: 'LBE-5AC-Gen2',
+        suggestions: [],
+      },
     ]);
+
+    // Panggilan berikutnya tanpa skuMap kembali `missing` (tidak diingat antar impor).
+    const after = await resolveSkus(env, {
+      brandId: ubntBrandId,
+      buId: 'bu-unf',
+      skus: ['U-PoE+-EU'],
+    });
+    expect(after[0]?.status).toBe('missing');
+  });
+
+  test('D1: itemId di skuMap milik Brand lain, BU lain, terhapus, atau tak ada ditolak VALIDATION generik', async () => {
+    for (const badItemId of ['i-other-brand', 'i-other-bu', 'i-old', 'tidak-ada']) {
+      try {
+        await resolveSkus(env, {
+          brandId: ubntBrandId,
+          buId: 'bu-unf',
+          skus: ['UNKNOWN-SKU'],
+          skuMap: [{ sku: 'UNKNOWN-SKU', itemId: badItemId }],
+        });
+        throw new Error(`Diharapkan gagal untuk ${badItemId}`);
+      } catch (error) {
+        expect(isAppError(error)).toBe(true);
+        if (isAppError(error)) {
+          expect(error.code).toBe('VALIDATION');
+          expect(error.message).toBe('Tipe tidak ditemukan');
+        }
+      }
+    }
   });
 
   test('SKU duplikat setelah dibersihkan digabung dan urutan kemunculan pertama dijaga', async () => {

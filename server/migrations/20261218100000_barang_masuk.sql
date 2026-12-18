@@ -37,12 +37,3 @@ CREATE TABLE IF NOT EXISTS arrival_rows (
   UNIQUE KEY arrival_rows_entry_serial (entry_id, serial),
   KEY arrival_rows_entry_item (entry_id, item_id, seq)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_nopad_bin;
-
-CREATE TABLE IF NOT EXISTS arrival_sku_map (
-  brand_id VARCHAR(100) NOT NULL,
-  sku_key VARCHAR(100) NOT NULL,
-  item_id VARCHAR(100) NOT NULL,
-  created_at VARCHAR(30) NOT NULL,
-  created_by VARCHAR(254) NOT NULL,
-  PRIMARY KEY (brand_id, sku_key)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_nopad_bin;

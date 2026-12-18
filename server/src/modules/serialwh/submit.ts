@@ -8,7 +8,7 @@ import { statementsFor } from '@server/core/events';
 import { newId } from '@server/core/id';
 import { liveWhere } from '@server/core/soft-delete';
 import type { UserContext } from '@server/modules/access/context';
-import { findArrivalMismatches } from '@server/modules/arrival/gate';
+import { findArrivalMismatches, itemModelAny } from '@server/modules/arrival/gate';
 import { planCustomerByName } from '@server/modules/customer/service';
 import { applicableStickersOf } from '@server/modules/serial/applicable';
 import { newSerialStatements } from '@server/modules/serial/new-serial';
@@ -190,7 +190,15 @@ const SKIP_REASONS = {
   inOtherPending: 'Sudah ada di pengeluaran lain yang belum selesai',
   splitPair: 'Dua nomor ini milik unit berbeda',
   pairMismatch: 'Nomor tidak cocok dengan unit yang sudah ada',
+  arrivalMismatch: 'Ditolak karena tipe berbeda (Barang Masuk)',
 } as const;
+
+/** Jumlah maksimum serial bermasalah gerbang Barang Masuk yang ditulis lengkap sebelum sisanya diringkas. */
+const ARRIVAL_SKIP_FULL_MAX = 20;
+
+const isArrivalMismatchReason = (reason: string): boolean =>
+  reason === SKIP_REASONS.arrivalMismatch ||
+  (reason.startsWith('Serial ') && reason.includes(' tercatat datang sebagai '));
 
 function parseSkipped(json: string | undefined): WarehouseSkippedRowDto[] {
   if (!json) return [];
@@ -243,11 +251,38 @@ async function outputOf(
   };
 }
 
-/** Pesan penolakan bila tak ada serial yang dapat dicatat: ringkasan alasan generik (tanpa data lintas BU). */
+/**
+ * Pesan penolakan bila tak ada serial yang dapat dicatat: ringkasan alasan generik (tanpa data lintas BU).
+ * Alasan gerbang tipe Barang Masuk dibatasi `ARRIVAL_SKIP_FULL_MAX` pesan penuh pertama, sisanya diringkas
+ * "dan M serial lain ditolak karena tipe berbeda" agar panjang pesan tetap terkendali.
+ */
 function noRecordableMessage(skipped: readonly WarehouseSkippedRowDto[]): string {
   const counts = new Map<string, number>();
-  for (const row of skipped) counts.set(row.reason, (counts.get(row.reason) ?? 0) + 1);
-  const summary = [...counts].map(([reason, count]) => `${reason} (${count})`).join('; ');
+  const arrivalFull: string[] = [];
+  let arrivalOverflow = 0;
+  for (const row of skipped) {
+    if (row.reason === SKIP_REASONS.arrivalMismatch) {
+      arrivalOverflow += 1;
+    } else if (isArrivalMismatchReason(row.reason)) {
+      if (arrivalFull.length < ARRIVAL_SKIP_FULL_MAX) {
+        arrivalFull.push(row.reason);
+      } else {
+        arrivalOverflow += 1;
+      }
+    } else {
+      counts.set(row.reason, (counts.get(row.reason) ?? 0) + 1);
+    }
+  }
+  const parts: string[] = [...counts].map(([reason, count]) => `${reason} (${count})`);
+  parts.push(...arrivalFull);
+  if (arrivalOverflow > 0) {
+    parts.push(
+      arrivalFull.length > 0
+        ? `dan ${arrivalOverflow} serial lain ditolak karena tipe berbeda`
+        : `${arrivalOverflow} serial ditolak karena tipe berbeda`,
+    );
+  }
+  const summary = parts.join('; ');
   return `Tidak ada serial yang dapat dicatat${summary === '' ? '' : `. Dilewati: ${summary}`}`;
 }
 
@@ -679,7 +714,8 @@ async function submitOnce(
     });
   }
   // Gerbang tipe Barang Masuk: serial (nomor 1 maupun 2) yang rujukan kedatangannya berbeda dari item header
-  // dilewati dengan pesan penuh tanpa membatalkan potongan.
+  // dilewati tanpa membatalkan potongan. Pesan penuh ditulis untuk `ARRIVAL_SKIP_FULL_MAX` pertama; selebihnya
+  // memakai alasan ringkas agar ukuran `skipped_json` terkendali (serial tetap tercatat di daftar `skipped`).
   if (plans.length > 0) {
     const arrivalChecks = plans.flatMap((plan) =>
       plan.serial2 !== ''
@@ -691,19 +727,28 @@ async function submitOnce(
     );
     const mismatches = await findArrivalMismatches(env.DB, arrivalChecks);
     if (mismatches.size > 0) {
-      const chosenModel = itemRow ? itemRow.model.trim() : '';
+      // Pada jalur serial `existing`, item header bisa sudah soft-delete: baca model tanpa `liveWhere` untuk pesan.
+      const chosenModel = itemRow
+        ? itemRow.model.trim()
+        : ((await itemModelAny(env.DB, header.itemId)) ?? '');
+      let arrivalFullCount = 0;
       plans = plans.filter((plan) => {
         const firstMismatch = mismatches.get(plan.serial);
-        if (firstMismatch) {
-          skip(plan.serial, arrivalMismatchMessage(plan.serial, chosenModel, firstMismatch));
-          return false;
+        const secondMismatch =
+          !firstMismatch && plan.serial2 !== '' ? mismatches.get(plan.serial2) : undefined;
+        const hit = firstMismatch
+          ? { serial: plan.serial, mismatch: firstMismatch }
+          : secondMismatch
+            ? { serial: plan.serial2, mismatch: secondMismatch }
+            : null;
+        if (!hit) return true;
+        if (arrivalFullCount < ARRIVAL_SKIP_FULL_MAX) {
+          arrivalFullCount += 1;
+          skip(plan.serial, arrivalMismatchMessage(hit.serial, chosenModel, hit.mismatch));
+        } else {
+          skip(plan.serial, SKIP_REASONS.arrivalMismatch);
         }
-        const secondMismatch = plan.serial2 !== '' ? mismatches.get(plan.serial2) : undefined;
-        if (secondMismatch) {
-          skip(plan.serial, arrivalMismatchMessage(plan.serial2, chosenModel, secondMismatch));
-          return false;
-        }
-        return true;
+        return false;
       });
     }
   }

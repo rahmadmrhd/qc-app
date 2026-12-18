@@ -25,7 +25,10 @@ export async function sweepDraftArrivals(env: Env): Promise<number> {
     try {
       await env.DB.batch([
         env.DB.prepare(
-          `SELECT CASE WHEN status = 'draft' AND ${liveWhere()} THEN 1 ELSE ${CAS_FAIL_SQL} END AS guard_ok FROM arrival_entries WHERE id = ? FOR UPDATE`,
+          `SELECT id FROM arrival_entries WHERE id = ? AND status = 'draft' AND ${liveWhere()} FOR UPDATE`,
+        ).bind(id),
+        env.DB.prepare(
+          `SELECT CASE WHEN EXISTS (SELECT 1 FROM arrival_entries WHERE id = ? AND status = 'draft' AND ${liveWhere()}) THEN 1 ELSE ${CAS_FAIL_SQL} END AS guard_ok`,
         ).bind(id),
         env.DB.prepare('DELETE FROM arrival_rows WHERE entry_id = ?').bind(id),
         env.DB.prepare("DELETE FROM arrival_entries WHERE id = ? AND status = 'draft'").bind(id),

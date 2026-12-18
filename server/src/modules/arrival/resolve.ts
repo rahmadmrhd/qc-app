@@ -1,8 +1,13 @@
 import type { Env } from '@server/core/env';
+import { appError } from '@server/core/errors';
 import { liveWhere } from '@server/core/soft-delete';
 import type { UserContext } from '@server/modules/access/context';
 import { skuKeyOf, stripCountryCode } from '@shared/arrival';
-import type { ArrivalSkuCheckDto, CheckArrivalSkusInput } from '@shared/contract';
+import type {
+  ArrivalSkuCheckDto,
+  ArrivalSkuMapEntry,
+  CheckArrivalSkusInput,
+} from '@shared/contract';
 import { normalizeModelKey } from '@shared/items';
 import { editDistance } from '@shared/suggest';
 import { assertArrivalBu } from './access';
@@ -66,14 +71,25 @@ function suggestItems(
 }
 
 /**
- * Satu-satunya penentu `item_id` dari SKU (dipakai `arrivals.checkSkus` DAN `arrivals.importRows`, spek §5.3).
- * Urutan hasil mengikuti kemunculan pertama di `skus`; SKU duplikat setelah kode negara dibuang dan dinormalisasi
- * digabung (`key` unik). Urutan penentuan: (1) `arrival_sku_map` Brand itu, (2) kunci `model` atau alias
- * (`item_alias_keys`) Item hidup milik Brand & BU itu (nonaktif ikut), (3) `missing` + saran tipe mirip maks. 5.
+ * Satu-satunya penentu `item_id` dari SKU (dipakai `arrivals.checkSkus` DAN `arrivals.importRows`, spek §5.3 +
+ * keputusan pemilik 2026-12-18). Urutan hasil mengikuti kemunculan pertama di `skus`; SKU duplikat setelah kode
+ * negara dibuang dan dinormalisasi digabung (`key` unik).
+ *
+ * Urutan penentuan:
+ * (1) cocok otomatis lewat kunci `model` (`match`/`warn`) atau alias (`item_alias_keys`, `match`) Item hidup
+ *     milik Brand & BU entry (nonaktif ikut); cocok otomatis SELALU menang atas `skuMap`;
+ * (2) pemetaan manual sementara `skuMap` (status `mapped`), dengan tiap `itemId` divalidasi hidup, milik Brand
+ *     entry, dan terhubung ke BU entry (galat generik `VALIDATION` "Tipe tidak ditemukan" bila tidak sah);
+ * (3) `missing` + saran tipe mirip maks. 5.
  */
 export async function resolveSkus(
   env: Env,
-  input: { brandId: string; buId: string; skus: readonly string[] },
+  input: {
+    brandId: string;
+    buId: string;
+    skus: readonly string[];
+    skuMap?: readonly ArrivalSkuMapEntry[];
+  },
 ): Promise<ArrivalSkuCheckDto[]> {
   const unique: Array<{ sku: string; key: string }> = [];
   const seenKeys = new Set<string>();
@@ -84,9 +100,10 @@ export async function resolveSkus(
     seenKeys.add(key);
     unique.push({ sku: clean, key });
   }
-  if (unique.length === 0) return [];
+  const hasSkuMap = input.skuMap !== undefined && input.skuMap.length > 0;
+  if (unique.length === 0 && !hasSkuMap) return [];
 
-  const [itemsRes, aliasRes, mapRes] = await Promise.all([
+  const [itemsRes, aliasRes] = await Promise.all([
     env.DB.prepare(
       `SELECT i.id, i.model FROM items i WHERE ${liveWhere('i')} AND i.brand_id = ? AND EXISTS (SELECT 1 FROM item_business_units l WHERE l.item_id = i.id AND l.bu_id = ?)`,
     )
@@ -97,11 +114,6 @@ export async function resolveSkus(
     )
       .bind(input.brandId, input.buId)
       .all<{ key: string; id: string; model: string }>(),
-    env.DB.prepare(
-      `SELECT m.sku_key, i.id, i.model FROM arrival_sku_map m JOIN items i ON i.id = m.item_id AND ${liveWhere('i')} WHERE m.brand_id = ? AND i.brand_id = ? AND EXISTS (SELECT 1 FROM item_business_units l WHERE l.item_id = i.id AND l.bu_id = ?)`,
-    )
-      .bind(input.brandId, input.brandId, input.buId)
-      .all<{ sku_key: string; id: string; model: string }>(),
   ]);
 
   const candidates: CandidateItem[] = itemsRes.results.map((row) => {
@@ -110,8 +122,10 @@ export async function resolveSkus(
     return { id: row.id.trim(), model, key, compact: compactOf(key) };
   });
 
+  const candidatesById = new Map<string, CandidateItem>();
   const byModelKey = new Map<string, CandidateItem>();
   for (const item of candidates) {
+    candidatesById.set(item.id, item);
     if (item.key !== '' && !byModelKey.has(item.key)) byModelKey.set(item.key, item);
   }
 
@@ -124,26 +138,25 @@ export async function resolveSkus(
   }
 
   const byMappedKey = new Map<string, { id: string; model: string }>();
-  for (const row of mapRes.results) {
-    const key = row.sku_key.trim();
-    if (key !== '' && !byMappedKey.has(key)) {
-      byMappedKey.set(key, { id: row.id.trim(), model: row.model.trim() });
+  if (input.skuMap) {
+    for (const entry of input.skuMap) {
+      const key = skuKeyOf(entry.sku);
+      if (key === '' || byMappedKey.has(key)) {
+        throw appError('VALIDATION', 'Pemetaan SKU tidak valid', {
+          skuMap: 'Pemetaan SKU tidak valid',
+        });
+      }
+      // Validasi seragam: item wajib hidup, milik Brand entry, dan terhubung ke BU entry (yang sudah lolos
+      // `assertArrivalBu` edit pemanggil). Tidak membedakan FORBIDDEN agar keberadaan item lain tidak bocor.
+      const target = candidatesById.get(entry.itemId.trim());
+      if (!target) {
+        throw appError('VALIDATION', 'Tipe tidak ditemukan', { skuMap: 'Tipe tidak ditemukan' });
+      }
+      byMappedKey.set(key, { id: target.id, model: target.model });
     }
   }
 
   return unique.map(({ sku, key }): ArrivalSkuCheckDto => {
-    const mapped = byMappedKey.get(key);
-    if (mapped) {
-      return {
-        sku,
-        key,
-        status: 'mapped',
-        itemId: mapped.id,
-        itemName: mapped.model,
-        suggestions: [],
-      };
-    }
-
     const byModel = byModelKey.get(key);
     if (byModel) {
       return {
@@ -164,6 +177,18 @@ export async function resolveSkus(
         status: 'match',
         itemId: byAlias.id,
         itemName: byAlias.model,
+        suggestions: [],
+      };
+    }
+
+    const mapped = byMappedKey.get(key);
+    if (mapped) {
+      return {
+        sku,
+        key,
+        status: 'mapped',
+        itemId: mapped.id,
+        itemName: mapped.model,
         suggestions: [],
       };
     }

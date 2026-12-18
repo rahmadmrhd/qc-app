@@ -18,6 +18,7 @@ export interface SerialArrivalRow {
   brand_name: string | null;
   carton_id: string;
   sku: string;
+  item_id: string;
   item_model: string | null;
 }
 
@@ -38,7 +39,7 @@ export async function latestArrivalOfSerial(
   const rowLimit = (1 + MAX_OTHERS) * unique.length;
   const result = await db
     .prepare(
-      `SELECT e.id AS entry_id, e.number, e.arrived_on, e.po_number, e.bu_id, bu.code AS bu_code, bu.name AS bu_name, b.name AS brand_name, r.carton_id, r.sku, i.model AS item_model FROM arrival_rows r JOIN arrival_entries e ON e.id = r.entry_id LEFT JOIN brands b ON b.id = e.brand_id AND ${liveWhere('b')} LEFT JOIN business_units bu ON bu.id = e.bu_id AND ${liveWhere('bu')} LEFT JOIN items i ON i.id = r.item_id AND ${liveWhere('i')} WHERE ${liveWhere('e')} AND e.status = 'active' AND r.serial IN (${placeholders(unique.length)}) ORDER BY e.arrived_on DESC, e.created_at DESC, e.id DESC, (r.serial = ?) DESC, r.seq ASC LIMIT ?`,
+      `SELECT e.id AS entry_id, e.number, e.arrived_on, e.po_number, e.bu_id, bu.code AS bu_code, bu.name AS bu_name, b.name AS brand_name, r.carton_id, r.sku, r.item_id, i.model AS item_model FROM arrival_rows r JOIN arrival_entries e ON e.id = r.entry_id LEFT JOIN brands b ON b.id = e.brand_id LEFT JOIN business_units bu ON bu.id = e.bu_id LEFT JOIN items i ON i.id = r.item_id WHERE ${liveWhere('e')} AND e.status = 'active' AND r.serial IN (${placeholders(unique.length)}) ORDER BY e.arrived_on DESC, e.created_at DESC, e.id DESC, (r.serial = ?) DESC, r.seq ASC LIMIT ?`,
     )
     .bind(...unique, primary, rowLimit)
     .all<SerialArrivalRow>();
@@ -72,6 +73,8 @@ export function toSerialArrivalDto(
     buLabel: formatBuLabel({ code: latest.bu_code, name: latest.bu_name }),
     cartonId: latest.carton_id.trim(),
     sku: latest.sku.trim(),
+    itemId: latest.item_id.trim(),
+    itemName: (latest.item_model ?? '').trim() || latest.sku.trim(),
     canOpen,
     others: rows.slice(1, 1 + MAX_OTHERS).map((entry) => ({
       entryId: entry.entry_id.trim(),

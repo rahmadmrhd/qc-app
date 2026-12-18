@@ -463,9 +463,20 @@ const EXAMPLES: { [M in ApiId]: ApiInput<M> } = {
   },
   'arrivals.get': { id: 'a1' },
   'arrivals.rows': { id: 'a1', itemId: 'i1', q: 'BP26', cursor: '10', limit: 100 },
-  'arrivals.checkSkus': { brandId: 'b1', buId: 'bu1', skus: ['U-PoE-EU', 'RD-5G30-LW'] },
-  'arrivals.mapSku': { brandId: 'b1', sku: 'U-PoE+', itemId: 'i1' },
-  'arrivals.unmapSku': { brandId: 'b1', sku: 'U-PoE+' },
+  'arrivals.checkSkus': {
+    brandId: 'b1',
+    buId: 'bu1',
+    skus: ['U-PoE-EU', 'RD-5G30-LW'],
+    skuMap: [{ sku: 'U-PoE+', itemId: '01j9z8x7w6v5t4s3r2q1p0n9m8' }],
+  },
+  'arrivals.itemOptions': {
+    brandId: 'b1',
+    buId: 'bu1',
+    query: 'poe',
+    ids: ['i1', 'i2'],
+    cursor: 'k',
+    limit: 20,
+  },
   'arrivals.importStart': {
     clientId: '123e4567-e89b-12d3-a456-426614174000',
     arrivedOn: '2026-12-18',
@@ -479,6 +490,7 @@ const EXAMPLES: { [M in ApiId]: ApiInput<M> } = {
     id: 'a1',
     chunkIndex: 0,
     rows: [{ serial: 'BP26060403945', serial2: 'BP26060403946', sku: 'U-PoE-EU', cartonId: 'C1' }],
+    skuMap: [{ sku: 'U-PoE+', itemId: '01j9z8x7w6v5t4s3r2q1p0n9m8' }],
   },
   'arrivals.importFinish': { id: 'a1', rowCount: 1 },
   'arrivals.update': {

@@ -39,13 +39,18 @@ export interface ArrivalMismatch {
   cartonId: string;
 }
 
-/** Kalimat penolakan gerbang tipe (spek 2026-12-18 §5.4 dan §6): selalu menyebut tipe, nomor entry, dan Carton ID. */
+/** Kalimat penolakan gerbang tipe (spek 2026-12-18 §5.4 dan §6): selalu menyebut tipe, nomor entry, dan Carton ID (bila ada). */
 export function arrivalMismatchMessage(
   serial: string,
   chosenItemName: string,
   mismatch: ArrivalMismatch,
 ): string {
-  return `Serial ${serial} tercatat datang sebagai ${mismatch.itemName} (Barang Masuk ${mismatch.entryNumber}, karton ${mismatch.cartonId}), sedangkan yang dipilih ${chosenItemName}. Periksa kembali tipe yang dipilih.`;
+  const carton = mismatch.cartonId.trim();
+  const detail =
+    carton !== ''
+      ? `Barang Masuk ${mismatch.entryNumber}, karton ${carton}`
+      : `Barang Masuk ${mismatch.entryNumber}`;
+  return `Serial ${serial} tercatat datang sebagai ${mismatch.itemName} (${detail}), sedangkan yang dipilih ${chosenItemName}. Periksa kembali tipe yang dipilih.`;
 }
 
 /** Nomor entry Barang Masuk: `BM/<kode>/<YYMM>-<NNNN>` menurut zona waktu WIB (UTC+7). */

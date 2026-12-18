@@ -28,6 +28,7 @@ import { MAX_JSON_BODY_BYTES, MAX_REQUEST_BODY_BYTES } from './body';
 const WORST_CHAR = String.fromCharCode(1);
 const text = (chars: number) => WORST_CHAR.repeat(chars);
 const UUID = '123e4567-e89b-12d3-a456-426614174000';
+const ULID = '01j9z8x7w6v5t4s3r2q1p0n9m8';
 const STAMP = '2026-11-06T00:00:00.000Z';
 /** Batch terbesar yang sah: `BATCH_MAX` id (panjang id maksimum 100). */
 const BATCH_IDS = Array.from({ length: BATCH_MAX }, (_, index) => `${'i'.repeat(90)}-${index}`);
@@ -731,11 +732,7 @@ const WORST: Inputs = {
     brandId: UUID,
     buId: UUID,
     skus: longList(500, () => '\u6f22'.repeat(ARRIVAL_LIMITS.skuMax)),
-  },
-  'arrivals.mapSku': {
-    brandId: UUID,
-    sku: '\u6f22'.repeat(ARRIVAL_LIMITS.skuMax),
-    itemId: UUID,
+    skuMap: longList(500, () => ({ sku: '\u6f22'.repeat(ARRIVAL_LIMITS.skuMax), itemId: ULID })),
   },
   'arrivals.importStart': {
     clientId: UUID,
@@ -746,7 +743,7 @@ const WORST: Inputs = {
     note: '\u{1F600}'.repeat(ARRIVAL_LIMITS.noteMax),
     fileName: '\u6f22'.repeat(255),
   },
-  // Potongan impor Barang Masuk: 500 baris ber-serial/serial2/SKU/karton panjang (karakter kontrol ditolak validator).
+  // Potongan impor Barang Masuk: 500 baris + 500 pasang skuMap (karakter kontrol ditolak validator).
   'arrivals.importRows': {
     id: UUID,
     chunkIndex: 999,
@@ -756,6 +753,7 @@ const WORST: Inputs = {
       sku: '\u6f22'.repeat(ARRIVAL_LIMITS.skuMax),
       cartonId: '\u6f22'.repeat(ARRIVAL_LIMITS.cartonMax),
     })),
+    skuMap: longList(500, () => ({ sku: '\u6f22'.repeat(ARRIVAL_LIMITS.skuMax), itemId: ULID })),
   },
   'arrivals.importFinish': { id: UUID, rowCount: 999_999 },
   'arrivals.update': {

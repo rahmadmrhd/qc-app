@@ -6,7 +6,11 @@ import { appError, isAppError, staleError } from '@server/core/errors';
 import { deletedWhere, liveWhere } from '@server/core/soft-delete';
 import type { UserContext } from '@server/modules/access/context';
 import { mapDuplicateError } from '@server/modules/access/repo';
-import { findArrivalMismatches, itemForArrivalGate } from '@server/modules/arrival/gate';
+import {
+  findArrivalMismatches,
+  itemForArrivalGate,
+  itemModelAny,
+} from '@server/modules/arrival/gate';
 import { loadSerialArrival } from '@server/modules/arrival/serial-arrival';
 // Impor efek-samping: mendaftarkan pendengar stok bus event (`core/events.ts`). Kode di berkas ini tidak memakai
 // apa pun dari modul stiker; pemotongan stok hanya datang lewat `statementsFor`.
@@ -76,7 +80,11 @@ import { canManageProof } from './proof/access';
 import { loadStampItemInfo, planProofAttach } from './proof/attach';
 import { listFailedProofsBySerial, listProofsByEvents } from './proof/repo';
 import { loadReadableSerialRow, loadSerialRowForReply } from './readable';
-import { recheckExistingSerial, recheckStickerTargetAllowed } from './recheck-entry';
+import {
+  findRecheckReplay,
+  recheckExistingSerial,
+  recheckStickerTargetAllowed,
+} from './recheck-entry';
 import {
   activeItemWritableForBu,
   activeLocationName,
@@ -582,7 +590,11 @@ export async function createSerialOnce(
     memo.markUnitWritten(existing.id.trim(), row);
     return idempotent(row, existing.id);
   }
-  // Gerbang tipe Barang Masuk: diperiksa untuk nomor 1 dan nomor 2 SETELAH replay clientId dan SEBELUM cek ulang.
+  // Kiriman ulang Cek ulang (`serial_events.client_id` milik unit yang SAMA dengan nomor baris) dikenali SEBELUM
+  // gerbang Barang Masuk agar replay tetap mengembalikan `rechecked` walau entry baru masuk belakangan.
+  const recheckReplay = await findRecheckReplay(env, row, memo);
+  if (recheckReplay) return recheckReplay;
+  // Gerbang tipe Barang Masuk: diperiksa untuk nomor 1 dan nomor 2 SETELAH replay clientId (baru/cek ulang) dan SEBELUM cek ulang.
   const arrivalHit = await memo.arrivalMismatchFor(row);
   if (arrivalHit !== null) {
     const itemInfo = await memo.itemForArrivalGate(row.itemId, user);
@@ -1281,6 +1293,41 @@ async function updateOnce(
       from: currentItemLabel,
       to: (await itemLabelOf(env.DB, fields.itemId)) ?? '',
     });
+  }
+  // Gerbang tipe Barang Masuk (keputusan pemilik 2026-12-18): hanya diperiksa bila itemId, serial, atau serial2
+  // berubah dibanding data tersimpan; menyunting catatan/tanggal/lokasi saja tidak diperiksa.
+  const serialChanged = set.serial !== undefined;
+  const serial2Changed = nextSerial2 !== undefined;
+  const itemChanged = set.item_id !== undefined;
+  if (serialChanged || serial2Changed || itemChanged) {
+    const checks =
+      finalSerial2 !== ''
+        ? [
+            { serial: finalSerial, itemId: finalItemId },
+            { serial: finalSerial2, itemId: finalItemId },
+          ]
+        : [{ serial: finalSerial, itemId: finalItemId }];
+    const mismatches = await findArrivalMismatches(env.DB, checks);
+    const firstHit = mismatches.get(finalSerial);
+    const secondHit = !firstHit && finalSerial2 !== '' ? mismatches.get(finalSerial2) : undefined;
+    const hit = firstHit
+      ? { serial: finalSerial, mismatch: firstHit, field: itemChanged ? 'itemId' : 'serial' }
+      : secondHit
+        ? {
+            serial: finalSerial2,
+            mismatch: secondHit,
+            field: itemChanged ? 'itemId' : 'serial2',
+          }
+        : null;
+    if (hit !== null) {
+      const chosenModel = itemChanged
+        ? ((await itemModelAny(env.DB, finalItemId)) ?? '')
+        : (row.model ?? '').trim() || ((await itemModelAny(env.DB, finalItemId)) ?? '');
+      throw validationError(
+        hit.field,
+        arrivalMismatchMessage(hit.serial, chosenModel, hit.mismatch),
+      );
+    }
   }
   if (fields.testDate !== undefined && fields.testDate !== row.test_date) {
     set.test_date = fields.testDate;

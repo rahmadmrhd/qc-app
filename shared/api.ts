@@ -735,11 +735,17 @@ export const API_ROUTES: { [M in ApiId]: ApiRouteDef } = {
     },
   },
   'arrivals.checkSkus': { verb: 'POST', path: '/arrivals/check-skus', status: 200 },
-  'arrivals.mapSku': { verb: 'PUT', path: '/arrivals/sku-map' },
-  'arrivals.unmapSku': {
-    verb: 'DELETE',
-    path: '/arrivals/sku-map',
-    query: { brandId: 'string', sku: 'string' },
+  'arrivals.itemOptions': {
+    verb: 'GET',
+    path: '/arrivals/item-options',
+    query: {
+      brandId: 'string',
+      buId: 'string',
+      query: 'string',
+      ids: 'list',
+      cursor: 'string',
+      limit: 'number',
+    },
   },
   'arrivals.importStart': { verb: 'POST', path: '/arrivals/imports', status: 201 },
   'arrivals.importRows': { verb: 'POST', path: '/arrivals/imports/{id}/rows', status: 200 },

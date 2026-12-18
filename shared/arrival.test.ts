@@ -64,6 +64,27 @@ describe('arrivalMismatchMessage', () => {
       'Serial BP26060403945 tercatat datang sebagai RD-5G30-LW (Barang Masuk BM/UNF/2612-0003, karton CZ2607901218), sedangkan yang dipilih U7-Pro-XG. Periksa kembali tipe yang dipilih.',
     );
   });
+
+  test('bila cartonId kosong atau hanya spasi, tulis tanpa bagian karton', () => {
+    expect(
+      arrivalMismatchMessage('BP26060403945', 'U7-Pro-XG', {
+        itemName: 'RD-5G30-LW',
+        entryNumber: 'BM/UNF/2612-0003',
+        cartonId: '',
+      }),
+    ).toBe(
+      'Serial BP26060403945 tercatat datang sebagai RD-5G30-LW (Barang Masuk BM/UNF/2612-0003), sedangkan yang dipilih U7-Pro-XG. Periksa kembali tipe yang dipilih.',
+    );
+    expect(
+      arrivalMismatchMessage('BP26060403945', 'U7-Pro-XG', {
+        itemName: 'RD-5G30-LW',
+        entryNumber: 'BM/UNF/2612-0003',
+        cartonId: '   ',
+      }),
+    ).toBe(
+      'Serial BP26060403945 tercatat datang sebagai RD-5G30-LW (Barang Masuk BM/UNF/2612-0003), sedangkan yang dipilih U7-Pro-XG. Periksa kembali tipe yang dipilih.',
+    );
+  });
 });
 
 describe('arrivalEntryNumber', () => {

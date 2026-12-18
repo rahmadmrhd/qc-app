@@ -141,7 +141,7 @@ export async function listArrivals(
 /** Detail satu entry Barang Masuk beserta grup per tipe (urut `itemName`). */
 export async function getArrival(env: Env, user: UserContext, id: string): Promise<ArrivalDto> {
   const row = await loadReadableArrival(env, id, user);
-  const groups = await listArrivalGroups(env.DB, row.id.trim());
+  const groups = await listArrivalGroups(env.DB, row.id.trim(), readableBuIds(user));
   return {
     ...toArrivalSummary(row),
     note: row.note,

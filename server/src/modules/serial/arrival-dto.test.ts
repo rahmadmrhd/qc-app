@@ -157,6 +157,8 @@ describe('serials.get: keterangan Kedatangan (SerialDto.arrival)', () => {
       buLabel: 'UNF - UniFi',
       cartonId: 'CZ2607901218',
       sku: 'RD-5G30-LW',
+      itemId: 'item-rd',
+      itemName: 'RD-5G30-LW',
       canOpen: true,
       others: [],
     });
@@ -173,6 +175,8 @@ describe('serials.get: keterangan Kedatangan (SerialDto.arrival)', () => {
       buLabel: 'UNF - UniFi',
       cartonId: 'CZ2607901218',
       sku: 'RD-5G30-LW',
+      itemId: 'item-rd',
+      itemName: 'RD-5G30-LW',
       canOpen: false,
       others: [],
     });
@@ -285,6 +289,50 @@ describe('serials.get: keterangan Kedatangan (SerialDto.arrival)', () => {
       number: 'BM/UNF/2612-0031',
       cartonId: 'CP-2',
       others: [],
+    });
+  });
+
+  test('S8: Brand, BU, dan Item entry yang sudah soft-delete tetap menampilkan namanya pada SerialArrivalDto', async () => {
+    await seedSerial(env, {
+      id: 'sn-delref',
+      serial: 'SN-DELREF',
+      itemId: 'item-rd',
+      buId: 'bu-a',
+    });
+    await seedArrival({
+      id: 'arr-delref',
+      number: 'BM/UNF/2612-0040',
+      arrivedOn: '2026-12-18',
+      buId: 'bu-unf',
+      rows: [
+        {
+          serial: 'SN-DELREF',
+          itemId: 'item-u7',
+          sku: 'VENDOR-SKU-X',
+          cartonId: 'C-DEL',
+        },
+      ],
+    });
+    const delTs = '2026-12-19T00:00:00.000Z';
+    await env.DB.prepare('UPDATE brands SET deleted_at = ?, deleted_by = ? WHERE id = ?')
+      .bind(delTs, 'admin@gmail.com', brandIdOf('Ubiquiti'))
+      .run();
+    await env.DB.prepare('UPDATE business_units SET deleted_at = ?, deleted_by = ? WHERE id = ?')
+      .bind(delTs, 'admin@gmail.com', 'bu-unf')
+      .run();
+    await env.DB.prepare('UPDATE items SET deleted_at = ?, deleted_by = ? WHERE id = ?')
+      .bind(delTs, 'admin@gmail.com', 'item-u7')
+      .run();
+
+    const out = await getSerial(ARRIVAL_VIEWER, 'sn-delref');
+    expect(out.ok).toBe(true);
+    expect(out.data.serial.arrival).toMatchObject({
+      entryId: 'arr-delref',
+      brandName: 'Ubiquiti',
+      buLabel: 'UNF - UniFi',
+      itemId: 'item-u7',
+      itemName: 'U7-Pro-XG',
+      sku: 'VENDOR-SKU-X',
     });
   });
 });

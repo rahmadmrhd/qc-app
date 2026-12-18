@@ -1,6 +1,6 @@
 import type { RouteTable } from '@server/core/router';
 import { importFinish, importRows, importStart } from './import';
-import { mapSku, unmapSku } from './map';
+import { listArrivalItemOptions } from './options';
 import { checkArrivalSkus } from './resolve';
 import {
   getArrival,
@@ -16,12 +16,11 @@ import {
   validateImportArrivalFinish,
   validateImportArrivalRows,
   validateImportArrivalStart,
+  validateListArrivalItemOptions,
   validateListArrivalRows,
   validateListArrivals,
-  validateMapArrivalSku,
   validateRemoveArrival,
   validateRestoreArrival,
-  validateUnmapArrivalSku,
   validateUpdateArrival,
 } from './validate';
 
@@ -30,8 +29,7 @@ type ArrivalMethod =
   | 'arrivals.get'
   | 'arrivals.rows'
   | 'arrivals.checkSkus'
-  | 'arrivals.mapSku'
-  | 'arrivals.unmapSku'
+  | 'arrivals.itemOptions'
   | 'arrivals.importStart'
   | 'arrivals.importRows'
   | 'arrivals.importFinish'
@@ -68,18 +66,10 @@ export function arrivalRoutes(): Pick<RouteTable, ArrivalMethod> {
       validate: validateCheckArrivalSkus,
       handler: (input, ctx) => checkArrivalSkus(ctx.env, ctx.user, input),
     },
-    'arrivals.mapSku': {
+    'arrivals.itemOptions': {
       permission: EDIT,
-      validate: validateMapArrivalSku,
-      handler: (input, ctx) => mapSku(ctx.env, ctx.user, input),
-    },
-    'arrivals.unmapSku': {
-      permission: EDIT,
-      validate: validateUnmapArrivalSku,
-      handler: async (input, ctx) => {
-        await unmapSku(ctx.env, ctx.user, input);
-        return { ok: true as const };
-      },
+      validate: validateListArrivalItemOptions,
+      handler: (input, ctx) => listArrivalItemOptions(ctx.env, ctx.user, input),
     },
     'arrivals.importStart': {
       permission: EDIT,

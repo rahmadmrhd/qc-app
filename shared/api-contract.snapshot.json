@@ -308,6 +308,20 @@
     "status": 201
   },
   {
+    "id": "arrivals.itemOptions",
+    "verb": "GET",
+    "path": "/arrivals/item-options",
+    "query": {
+      "brandId": "string",
+      "buId": "string",
+      "cursor": "string",
+      "ids": "list",
+      "limit": "number",
+      "query": "string"
+    },
+    "status": 200
+  },
+  {
     "id": "arrivals.list",
     "verb": "GET",
     "path": "/arrivals",
@@ -319,12 +333,6 @@
       "q": "string",
       "status": "string"
     },
-    "status": 200
-  },
-  {
-    "id": "arrivals.mapSku",
-    "verb": "PUT",
-    "path": "/arrivals/sku-map",
     "status": 200
   },
   {
@@ -349,16 +357,6 @@
       "itemId": "string",
       "limit": "number",
       "q": "string"
-    },
-    "status": 200
-  },
-  {
-    "id": "arrivals.unmapSku",
-    "verb": "DELETE",
-    "path": "/arrivals/sku-map",
-    "query": {
-      "brandId": "string",
-      "sku": "string"
     },
     "status": 200
   },

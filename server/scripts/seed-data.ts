@@ -51,7 +51,6 @@ export const RESET_TABLES = [
   'warehouse_orders',
   'arrival_rows',
   'arrival_entries',
-  'arrival_sku_map',
   'item_sticker_marks',
   'item_sticker_photos',
   'sticker_guide_images',

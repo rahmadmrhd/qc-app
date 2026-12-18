@@ -1,5 +1,6 @@
 import type { Preparer } from '@server/core/db';
 import { deletedWhere, liveWhere } from '@server/core/soft-delete';
+import { readableSerialSql } from '@server/modules/serial/bu-history';
 import type { ArrivalEntryStatus, ArrivalGroupDto, ArrivalSummaryDto } from '@shared/contract';
 
 export interface ArrivalEntryRow {
@@ -96,19 +97,35 @@ export async function listArrivalEntries(
   return res.results;
 }
 
-/** Grup baris per tipe pada satu entry (urut `itemName`), beserta jumlah baris yang sudah tercatat di modul Serial. */
-export async function listArrivalGroups(db: Preparer, entryId: string): Promise<ArrivalGroupDto[]> {
-  const res = await db
-    .prepare(
-      `SELECT r.item_id, COALESCE(i.model, '') AS item_name, COUNT(*) AS row_count, COUNT(DISTINCT CASE WHEN EXISTS (SELECT 1 FROM serial_numbers sn JOIN serials s ON s.id = sn.serial_id AND ${liveWhere('s')} WHERE sn.serial = r.serial AND ${liveWhere('sn')}) THEN r.id ELSE NULL END) AS recorded_count FROM arrival_rows r LEFT JOIN items i ON i.id = r.item_id WHERE r.entry_id = ? GROUP BY r.item_id, i.model`,
-    )
-    .bind(entryId)
-    .all<{
-      item_id: string;
-      item_name: string;
-      row_count: number | string;
-      recorded_count: number | string;
-    }>();
+/**
+ * Grup baris per tipe pada satu entry (urut `itemName`), beserta jumlah baris yang sudah tercatat di modul Serial
+ * DAN boleh dibaca pemanggil (`readableSerialSql`, selaras dengan `listArrivalRows`).
+ */
+export async function listArrivalGroups(
+  db: Preparer,
+  entryId: string,
+  readableBus: readonly string[],
+): Promise<ArrivalGroupDto[]> {
+  type GroupRow = {
+    item_id: string;
+    item_name: string;
+    row_count: number | string;
+    recorded_count: number | string;
+  };
+  const res =
+    readableBus.length > 0
+      ? await db
+          .prepare(
+            `SELECT r.item_id, COALESCE(i.model, '') AS item_name, COUNT(*) AS row_count, COUNT(DISTINCT CASE WHEN EXISTS (SELECT 1 FROM serial_numbers sn JOIN serials s ON s.id = sn.serial_id AND ${liveWhere('s')} WHERE sn.serial = r.serial AND ${liveWhere('sn')} AND ${readableSerialSql('s', readableBus.length)}) THEN r.id ELSE NULL END) AS recorded_count FROM arrival_rows r LEFT JOIN items i ON i.id = r.item_id WHERE r.entry_id = ? GROUP BY r.item_id, i.model`,
+          )
+          .bind(...readableBus, ...readableBus, entryId)
+          .all<GroupRow>()
+      : await db
+          .prepare(
+            "SELECT r.item_id, COALESCE(i.model, '') AS item_name, COUNT(*) AS row_count, 0 AS recorded_count FROM arrival_rows r LEFT JOIN items i ON i.id = r.item_id WHERE r.entry_id = ? GROUP BY r.item_id, i.model",
+          )
+          .bind(entryId)
+          .all<GroupRow>();
   return res.results
     .map((row) => ({
       itemId: row.item_id.trim(),

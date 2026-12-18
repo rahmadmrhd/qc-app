@@ -266,6 +266,83 @@ describe('saveBatch: gerbang tipe Barang Masuk', () => {
     const [afterDelete] = resultsOf(await save([row({ serial: 'SN-HIST', itemId: 'i-a2' })]));
     expect(afterDelete.result).toBe('created');
   });
+
+  test('S5a: replay Cek ulang mengembalikan rechecked walau entry baru beda tipe; clientId serial lain tidak melewati gerbang', async () => {
+    await seedSerial(env, { id: 'sn-rc-1', serial: 'SN-RC-REP', itemId: 'i-a1', buId: 'bu-a' });
+    const recheckCid = cid();
+    const recheckRow = row({ clientId: recheckCid, serial: 'SN-RC-REP', itemId: 'i-a1' });
+
+    const [first] = resultsOf(await save([recheckRow]));
+    expect(first.result).toBe('rechecked');
+    expect(first.id).toBe('sn-rc-1');
+
+    // Entry kedatangan baru masuk belakangan dengan tipe berbeda: replay Cek ulang tetap `rechecked`.
+    await seedArrival({
+      id: 'arr-rc-late',
+      number: 'BM/A/2611-0020',
+      rows: [
+        { serial: 'SN-RC-REP', itemId: 'i-a2', cartonId: 'K-RC' },
+        { serial: 'SN-NEW-STOLEN', itemId: 'i-a2', cartonId: 'K-STOLEN' },
+      ],
+    });
+
+    const [replay] = resultsOf(await save([recheckRow]));
+    expect(replay.result).toBe('rechecked');
+    expect(replay.id).toBe('sn-rc-1');
+
+    // Memakai ulang clientId bekas Cek ulang serial lain pada serial baru tetap tertangkap gerbang!
+    const [stolen] = resultsOf(
+      await save([row({ clientId: recheckCid, serial: 'SN-NEW-STOLEN', itemId: 'i-a1' })]),
+    );
+    expect(stolen.result).toBe('invalid');
+    expect(stolen.message).toBe(
+      arrivalMismatchMessage('SN-NEW-STOLEN', 'Alfa', {
+        itemName: 'Beta',
+        entryNumber: 'BM/A/2611-0020',
+        cartonId: 'K-STOLEN',
+      }),
+    );
+  });
+
+  test('S5b: Cek ulang serial dengan Item terhapus tetap tertangkap gerbang; baris baru dengan Item terhapus tidak bocor', async () => {
+    await seedSerial(env, {
+      id: 'sn-del-item',
+      serial: 'SN-DEL-ITEM',
+      itemId: 'i-a1',
+      buId: 'bu-a',
+    });
+    await env.DB.prepare(
+      "UPDATE items SET deleted_at = '2026-11-13T00:00:00.000Z', deleted_by = 'admin@gmail.com' WHERE id = 'i-a1'",
+    ).run();
+    await seedArrival({
+      id: 'arr-del-item',
+      number: 'BM/A/2611-0021',
+      rows: [
+        { serial: 'SN-DEL-ITEM', itemId: 'i-a2', cartonId: 'K-DEL' },
+        { serial: 'SN-NEW-DEL-ITEM', itemId: 'i-a2', cartonId: 'K-DEL2' },
+      ],
+    });
+
+    // Cek ulang serial yang sudah tercatat dengan i-a1 (terhapus) tetap ditolak gerbang menyebut Alfa.
+    const [recheckBlocked] = resultsOf(
+      await save([row({ serial: 'SN-DEL-ITEM', itemId: 'i-a1' })]),
+    );
+    expect(recheckBlocked.result).toBe('invalid');
+    expect(recheckBlocked.message).toBe(
+      arrivalMismatchMessage('SN-DEL-ITEM', 'Alfa', {
+        itemName: 'Beta',
+        entryNumber: 'BM/A/2611-0021',
+        cartonId: 'K-DEL',
+      }),
+    );
+
+    // Serial baru dengan Item terhapus tetap jatuh ke penolakan Item terhapus, bukan gerbang.
+    const [newWithDeleted] = resultsOf(
+      await save([row({ serial: 'SN-NEW-DEL-ITEM', itemId: 'i-a1' })]),
+    );
+    expect(newWithDeleted.result).toBe('invalid');
+    expect(newWithDeleted.message).not.toContain('BM/A/2611-0021');
+  });
 });
 
 describe('reportNew: gerbang tipe Barang Masuk', () => {
@@ -335,5 +412,158 @@ describe('reportNew: gerbang tipe Barang Masuk', () => {
     });
     expect(good.ok).toBe(true);
     expect(await countSerials()).toBe(1);
+  });
+});
+
+describe('D4: update & updateBatch: gerbang tipe Barang Masuk', () => {
+  test('ganti Item ke tipe salah ditolak VALIDATION; ganti hanya catatan lolos; ganti ke tipe sesuai rujukan lolos', async () => {
+    await seedSerial(env, {
+      id: 'sn-upd-1',
+      serial: 'SN-UPD-1',
+      itemId: 'i-a1',
+      buId: 'bu-a',
+    });
+    const initial = await env.DB.prepare('SELECT updated_at FROM serials WHERE id = ?')
+      .bind('sn-upd-1')
+      .first<{ updated_at: string }>();
+    const stamp1 = initial?.updated_at ?? '';
+
+    await seedArrival({
+      id: 'arr-upd',
+      number: 'BM/A/2611-0030',
+      rows: [
+        { serial: 'SN-UPD-1', itemId: 'i-a2', cartonId: 'K-UPD' },
+        { serial: 'SN-REF-BETA', itemId: 'i-a2', cartonId: 'K-BETA' },
+      ],
+    });
+
+    const baseUpdate = {
+      serial: 'SN-UPD-1',
+      itemId: 'i-a1',
+      testDate: '2026-11-12',
+      sample: false,
+      note: '',
+      locationId: 'loc-sby',
+    };
+
+    // Sunting catatan SAJA (itemId/serial/serial2 tak berubah): gerbang tidak dijalankan -> lolos!
+    const noteOnly = await call('serials.update', {
+      ...baseUpdate,
+      id: 'sn-upd-1',
+      expectedUpdatedAt: stamp1,
+      note: 'Catatan diperbarui tanpa mengubah tipe',
+    });
+    expect(noteOnly.ok).toBe(true);
+    const stamp2 = (noteOnly.data as Json).updatedAt as string;
+
+    // Ubah tipe ke i-a2 (sesuai rujukan kedatangan) -> lolos!
+    const fixType = await call('serials.update', {
+      ...baseUpdate,
+      id: 'sn-upd-1',
+      expectedUpdatedAt: stamp2,
+      itemId: 'i-a2',
+    });
+    expect(fixType.ok).toBe(true);
+    const stamp3 = (fixType.data as Json).updatedAt as string;
+
+    // Ubah kembali tipe ke i-a1 (bertentangan dengan rujukan i-a2) -> ditolak VALIDATION!
+    const wrongType = await call('serials.update', {
+      ...baseUpdate,
+      id: 'sn-upd-1',
+      expectedUpdatedAt: stamp3,
+      itemId: 'i-a1',
+    });
+    expect(wrongType.ok).toBe(false);
+    const expectedMsg = arrivalMismatchMessage('SN-UPD-1', 'Alfa', {
+      itemName: 'Beta',
+      entryNumber: 'BM/A/2611-0030',
+      cartonId: 'K-UPD',
+    });
+    expect(wrongType.error.code).toBe('VALIDATION');
+    expect(wrongType.error.message).toBe(expectedMsg);
+    expect(wrongType.error.fields).toEqual({ itemId: expectedMsg });
+
+    // Ganti nomor serial ke nomor yang rujukannya beda tipe -> ditolak VALIDATION pada serial!
+    await seedSerial(env, {
+      id: 'sn-upd-2',
+      serial: 'SN-FREE-UPD',
+      itemId: 'i-a1',
+      buId: 'bu-a',
+    });
+    const stampFree =
+      (
+        await env.DB.prepare('SELECT updated_at FROM serials WHERE id = ?')
+          .bind('sn-upd-2')
+          .first<{ updated_at: string }>()
+      )?.updated_at ?? '';
+
+    const renameBad = await call('serials.update', {
+      ...baseUpdate,
+      id: 'sn-upd-2',
+      expectedUpdatedAt: stampFree,
+      serial: 'SN-REF-BETA',
+    });
+    expect(renameBad.ok).toBe(false);
+    const expectedRename = arrivalMismatchMessage('SN-REF-BETA', 'Alfa', {
+      itemName: 'Beta',
+      entryNumber: 'BM/A/2611-0030',
+      cartonId: 'K-BETA',
+    });
+    expect(renameBad.error.code).toBe('VALIDATION');
+    expect(renameBad.error.fields).toEqual({ serial: expectedRename });
+  });
+
+  test('updateBatch: baris ganti tipe salah dilaporkan invalid, baris ganti catatan saja tetap updated', async () => {
+    await seedSerial(env, {
+      id: 'sn-ub-1',
+      serial: 'SN-UB-1',
+      itemId: 'i-a2',
+      buId: 'bu-a',
+    });
+    await seedSerial(env, {
+      id: 'sn-ub-2',
+      serial: 'SN-UB-2',
+      itemId: 'i-a1',
+      buId: 'bu-a',
+    });
+    const s1 =
+      (
+        await env.DB.prepare('SELECT updated_at FROM serials WHERE id = ?')
+          .bind('sn-ub-1')
+          .first<{ updated_at: string }>()
+      )?.updated_at ?? '';
+    const s2 =
+      (
+        await env.DB.prepare('SELECT updated_at FROM serials WHERE id = ?')
+          .bind('sn-ub-2')
+          .first<{ updated_at: string }>()
+      )?.updated_at ?? '';
+
+    await seedArrival({
+      id: 'arr-ub',
+      number: 'BM/A/2611-0031',
+      rows: [
+        { serial: 'SN-UB-1', itemId: 'i-a2', cartonId: 'K-UB1' },
+        { serial: 'SN-UB-2', itemId: 'i-a2', cartonId: 'K-UB2' },
+      ],
+    });
+
+    const batch = await call('serials.updateBatch', {
+      rows: [
+        { id: 'sn-ub-1', expectedUpdatedAt: s1, fields: { itemId: 'i-a1' } },
+        { id: 'sn-ub-2', expectedUpdatedAt: s2, fields: { note: 'Hanya catatan' } },
+      ],
+    });
+    expect(batch.ok).toBe(true);
+    const [r1, r2] = (batch.data as Json).results;
+    expect(r1.result).toBe('invalid');
+    expect(r1.message).toBe(
+      arrivalMismatchMessage('SN-UB-1', 'Alfa', {
+        itemName: 'Beta',
+        entryNumber: 'BM/A/2611-0031',
+        cartonId: 'K-UB1',
+      }),
+    );
+    expect(r2.result).toBe('updated');
   });
 });

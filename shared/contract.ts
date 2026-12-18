@@ -2634,8 +2634,7 @@ export interface ApiContract {
   'arrivals.get': { input: GetArrivalInput; output: ArrivalDto };
   'arrivals.rows': { input: ListArrivalRowsInput; output: ArrivalRowsPageDto };
   'arrivals.checkSkus': { input: CheckArrivalSkusInput; output: ArrivalSkuCheckDto[] };
-  'arrivals.mapSku': { input: MapArrivalSkuInput; output: ArrivalSkuCheckDto };
-  'arrivals.unmapSku': { input: UnmapArrivalSkuInput; output: { ok: true } };
+  'arrivals.itemOptions': { input: ListArrivalItemOptionsInput; output: ArrivalItemOptionsPageDto };
   'arrivals.importStart': { input: ImportArrivalStartInput; output: ImportArrivalStartOutput };
   'arrivals.importRows': { input: ImportArrivalRowsInput; output: ImportArrivalRowsOutput };
   'arrivals.importFinish': { input: ImportArrivalFinishInput; output: ArrivalDto };
@@ -3696,6 +3695,7 @@ export interface ArrivalGroupDto {
   itemId: string;
   itemName: string;
   count: number;
+  /** Jumlah baris serial yang sudah tercatat hidup DAN boleh dibaca pemanggil (`readableSerialSql`). */
   recordedCount: number;
 }
 
@@ -3715,7 +3715,7 @@ export interface ArrivalRowDto {
   itemId: string;
   itemName: string;
   cartonId: string;
-  /** Id serial hidup bernomor sama yang boleh dibaca pemanggil; selain itu `null`. */
+  /** Id serial hidup bernomor sama yang boleh dibaca pemanggil; `null` berarti belum tercatat atau tak terbaca pemanggil. */
   serialId: string | null;
 }
 
@@ -3741,6 +3741,10 @@ export interface SerialArrivalDto {
   buLabel: string;
   cartonId: string;
   sku: string;
+  /** Id tipe rujukan pada entry kedatangan terbaru. */
+  itemId: string;
+  /** Nama tipe rujukan pada entry kedatangan terbaru (cadangan `sku` bila model kosong). */
+  itemName: string;
   /** `true` bila pemanggil punya `arrival: view` pada BU entry ini. */
   canOpen: boolean;
   /** Entry lain yang juga memuat serial ini, terbaru dulu (maks. 10). */
@@ -3783,21 +3787,42 @@ export interface ArrivalRowsPageDto {
   nextCursor: string | null;
 }
 
-export interface CheckArrivalSkusInput {
-  brandId: string;
-  buId: string;
-  skus: string[];
-}
-
-export interface MapArrivalSkuInput {
-  brandId: string;
+/** Pemetaan manual sementara satu SKU ke Item untuk satu sesi impor (tidak disimpan antar impor; keputusan pemilik 2026-12-18). */
+export interface ArrivalSkuMapEntry {
   sku: string;
   itemId: string;
 }
 
-export interface UnmapArrivalSkuInput {
+export interface CheckArrivalSkusInput {
   brandId: string;
-  sku: string;
+  buId: string;
+  skus: string[];
+  skuMap?: ArrivalSkuMapEntry[];
+}
+
+export interface ListArrivalItemOptionsInput {
+  brandId: string;
+  buId: string;
+  query?: string;
+  /** Maks. 20 id: meresolusi label item terpilih (`query`/`cursor`/`limit` diabaikan). */
+  ids?: string[];
+  cursor?: string;
+  /** 1-50, bawaan 50. */
+  limit?: number;
+}
+
+export interface ArrivalItemOptionDto {
+  id: string;
+  model: string;
+  brandName: string;
+  active: boolean;
+  /** Pemanggil boleh mengubah Item ini (level edit pada SEMUA BU Item); dihitung server. */
+  canEdit: boolean;
+}
+
+export interface ArrivalItemOptionsPageDto {
+  items: ArrivalItemOptionDto[];
+  nextCursor: string | null;
 }
 
 export interface ImportArrivalStartInput {
@@ -3825,6 +3850,7 @@ export interface ImportArrivalRowsInput {
   id: string;
   chunkIndex: number;
   rows: ImportArrivalRowInput[];
+  skuMap?: ArrivalSkuMapEntry[];
 }
 
 export interface ImportArrivalRowsOutput {

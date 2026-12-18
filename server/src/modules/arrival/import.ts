@@ -1,4 +1,4 @@
-import { CAS_FAIL_SQL, isGuardFailure, runCas } from '@server/core/cas';
+import { CAS_FAIL_SQL, runCas } from '@server/core/cas';
 import { DbError, type DbStatement } from '@server/core/db';
 import type { Env } from '@server/core/env';
 import { nowIso, nowOf } from '@server/core/env';
@@ -177,6 +177,7 @@ export async function importRows(
     brandId: entry.brand_id.trim(),
     buId: entry.bu_id.trim(),
     skus: input.rows.map((row) => row.sku),
+    skuMap: input.skuMap,
   });
   const missingSkus = checked.filter((item) => item.status === 'missing' || !item.itemId);
   if (missingSkus.length > 0) {
@@ -232,99 +233,118 @@ export async function importRows(
     return { accepted: 0, duplicates: chunkDuplicates, invalid };
   }
 
-  return runCas(async () => {
-    const serials = candidates.map((c) => c.serial);
-    const [existingRows, maxSeqRow] = await Promise.all([
-      env.DB.prepare(
-        `SELECT serial, chunk_index FROM arrival_rows WHERE entry_id = ? AND serial IN (${placeholders(serials.length)})`,
+  return runCas(
+    async () => {
+      const fresh = await env.DB.prepare(
+        `SELECT status FROM arrival_entries WHERE id = ? AND ${liveWhere()}`,
       )
-        .bind(entryId, ...serials)
-        .all<{ serial: string; chunk_index: number | string }>(),
-      env.DB.prepare('SELECT COALESCE(MAX(seq), 0) AS max_seq FROM arrival_rows WHERE entry_id = ?')
         .bind(entryId)
-        .first<{ max_seq: number | string }>(),
-    ]);
-
-    const existingMap = new Map(existingRows.results.map((r) => [r.serial, Number(r.chunk_index)]));
-    let nextSeq = Number(maxSeqRow?.max_seq ?? 0);
-    let accepted = 0;
-    let duplicates = chunkDuplicates;
-    const toInsert: Array<CandidateRow & { seq: number }> = [];
-
-    for (const cand of candidates) {
-      const existingChunk = existingMap.get(cand.serial);
-      if (existingChunk !== undefined) {
-        if (existingChunk === input.chunkIndex) accepted += 1;
-        else duplicates += 1;
-      } else {
-        nextSeq += 1;
-        toInsert.push({ ...cand, seq: nextSeq });
-        accepted += 1;
+        .first<{ status: string }>();
+      if (!fresh) throw appError('NOT_FOUND', 'Entry Barang Masuk tidak ditemukan');
+      if (fresh.status.trim() !== 'draft') {
+        throw appError('CONFLICT', 'Entry Barang Masuk sudah selesai diimpor');
       }
-    }
 
-    if (toInsert.length > 0) {
-      const now = nowIso(env);
-      const stmts: DbStatement[] = [
+      const serials = candidates.map((c) => c.serial);
+      const [existingRows, maxSeqRow] = await Promise.all([
         env.DB.prepare(
-          `SELECT CASE WHEN status = 'draft' AND deleted_at = '' THEN 1 ELSE ${CAS_FAIL_SQL} END AS guard_ok FROM arrival_entries WHERE id = ? FOR UPDATE`,
-        ).bind(entryId),
-      ];
-      for (let from = 0; from < toInsert.length; from += INSERT_ROWS_PER_STMT) {
-        const slice = toInsert.slice(from, from + INSERT_ROWS_PER_STMT);
-        const values = slice.map(() => '(?, ?, ?, ?, ?, ?, ?, ?)').join(', ');
-        const binds: unknown[] = [];
-        for (const item of slice) {
-          binds.push(
-            newId(),
-            entryId,
-            item.serial,
-            item.sku,
-            item.itemId,
-            item.cartonId,
-            item.seq,
-            input.chunkIndex,
+          `SELECT serial, chunk_index FROM arrival_rows WHERE entry_id = ? AND serial IN (${placeholders(serials.length)})`,
+        )
+          .bind(entryId, ...serials)
+          .all<{ serial: string; chunk_index: number | string }>(),
+        env.DB.prepare(
+          'SELECT COALESCE(MAX(seq), 0) AS max_seq FROM arrival_rows WHERE entry_id = ?',
+        )
+          .bind(entryId)
+          .first<{ max_seq: number | string }>(),
+      ]);
+
+      const existingMap = new Map(
+        existingRows.results.map((r) => [r.serial, Number(r.chunk_index)]),
+      );
+      const readMaxSeq = Number(maxSeqRow?.max_seq ?? 0);
+      let nextSeq = readMaxSeq;
+      let accepted = 0;
+      let duplicates = chunkDuplicates;
+      const toInsert: Array<CandidateRow & { seq: number }> = [];
+
+      for (const cand of candidates) {
+        const existingChunk = existingMap.get(cand.serial);
+        if (existingChunk !== undefined) {
+          if (existingChunk === input.chunkIndex) accepted += 1;
+          else duplicates += 1;
+        } else {
+          nextSeq += 1;
+          toInsert.push({ ...cand, seq: nextSeq });
+          accepted += 1;
+        }
+      }
+
+      if (toInsert.length > 0) {
+        const now = nowIso(env);
+        const stmts: DbStatement[] = [
+          // Kunci baris entry (FOR UPDATE) agar serentak dengan sweep/finish/potongan lain;
+          // penjaga tanpa FROM luar selalu menghasilkan 1 baris sehingga draf yang sudah disapu
+          // (0 baris pada FOR UPDATE) tetap memicu CAS_FAIL_SQL dan membatalkan batch.
+          env.DB.prepare(
+            `SELECT id FROM arrival_entries WHERE id = ? AND status = 'draft' AND ${liveWhere()} FOR UPDATE`,
+          ).bind(entryId),
+          env.DB.prepare(
+            `SELECT CASE WHEN EXISTS (SELECT 1 FROM arrival_entries WHERE id = ? AND status = 'draft' AND ${liveWhere()}) AND COALESCE((SELECT MAX(seq) FROM arrival_rows WHERE entry_id = ?), 0) = ? THEN 1 ELSE ${CAS_FAIL_SQL} END AS guard_ok`,
+          ).bind(entryId, entryId, readMaxSeq),
+        ];
+        for (let from = 0; from < toInsert.length; from += INSERT_ROWS_PER_STMT) {
+          const slice = toInsert.slice(from, from + INSERT_ROWS_PER_STMT);
+          const values = slice.map(() => '(?, ?, ?, ?, ?, ?, ?, ?)').join(', ');
+          const binds: unknown[] = [];
+          for (const item of slice) {
+            binds.push(
+              newId(),
+              entryId,
+              item.serial,
+              item.sku,
+              item.itemId,
+              item.cartonId,
+              item.seq,
+              input.chunkIndex,
+            );
+          }
+          stmts.push(
+            env.DB.prepare(
+              `INSERT INTO arrival_rows (id, entry_id, serial, sku, item_id, carton_id, seq, chunk_index) VALUES ${values}`,
+            ).bind(...binds),
           );
         }
         stmts.push(
           env.DB.prepare(
-            `INSERT INTO arrival_rows (id, entry_id, serial, sku, item_id, carton_id, seq, chunk_index) VALUES ${values}`,
-          ).bind(...binds),
+            'UPDATE arrival_entries SET row_count = (SELECT COUNT(*) FROM arrival_rows WHERE entry_id = ?), updated_at = ?, updated_by = ? WHERE id = ?',
+          ).bind(entryId, now, user.email, entryId),
         );
-      }
-      stmts.push(
-        env.DB.prepare(
-          'UPDATE arrival_entries SET row_count = (SELECT COUNT(*) FROM arrival_rows WHERE entry_id = ?), updated_at = ?, updated_by = ? WHERE id = ?',
-        ).bind(entryId, now, user.email, entryId),
-      );
-      try {
-        await env.DB.batch(stmts);
-      } catch (error) {
-        if (isGuardFailure(error)) {
-          throw appError(
-            'CONFLICT',
-            'Entry Barang Masuk sudah selesai diimpor atau tidak tersedia',
-          );
+        try {
+          await env.DB.batch(stmts);
+        } catch (error) {
+          if (
+            error instanceof DbError &&
+            error.kind === 'duplicate' &&
+            error.key !== undefined &&
+            baseIndexName(error.key) === 'arrival_rows_entry_serial'
+          ) {
+            // Potongan lain atau kiriman ulang serentak menyisipkan serial sama: muat ulang dan hitung ulang.
+            throw new DbError('Ulangi penyisipan potongan impor', {
+              errno: 1213,
+              kind: 'deadlock',
+              cause: error,
+            });
+          }
+          throw error;
         }
-        if (
-          error instanceof DbError &&
-          error.kind === 'duplicate' &&
-          error.key !== undefined &&
-          baseIndexName(error.key) === 'arrival_rows_entry_serial'
-        ) {
-          // Potongan lain atau kiriman ulang serentak menyisipkan serial sama: muat ulang dan hitung ulang.
-          throw new DbError('Ulangi penyisipan potongan impor', {
-            errno: 1213,
-            kind: 'deadlock',
-            cause: error,
-          });
-        }
-        throw error;
       }
-    }
 
-    return { accepted, duplicates, invalid };
-  }, 'Potongan impor bentrok dengan permintaan lain, silakan coba ulang');
+      return { accepted, duplicates, invalid };
+    },
+    'Potongan impor bentrok dengan permintaan lain, silakan coba ulang',
+    5,
+  );
 }
 
 /**
@@ -359,15 +379,31 @@ export async function importFinish(
       return;
     }
 
-    const [countRow, buRow] = await Promise.all([
-      env.DB.prepare('SELECT COUNT(*) AS cnt FROM arrival_rows WHERE entry_id = ?')
+    const [skuGroupsRes, buRow] = await Promise.all([
+      env.DB.prepare(
+        'SELECT sku, item_id, COUNT(*) AS cnt FROM arrival_rows WHERE entry_id = ? GROUP BY sku, item_id',
+      )
         .bind(entryId)
-        .first<{ cnt: number | string }>(),
+        .all<{ sku: string; item_id: string; cnt: number | string }>(),
       env.DB.prepare('SELECT code FROM business_units WHERE id = ?')
         .bind(entry.bu_id.trim())
         .first<{ code: string }>(),
     ]);
-    const storedCount = Number(countRow?.cnt ?? 0);
+    let storedCount = 0;
+    const itemBySkuKey = new Map<string, { sku: string; itemId: string }>();
+    for (const group of skuGroupsRes.results) {
+      storedCount += Number(group.cnt);
+      const key = skuKeyOf(group.sku);
+      const itemId = group.item_id.trim();
+      const prev = itemBySkuKey.get(key);
+      if (prev && prev.itemId !== itemId) {
+        throw appError(
+          'CONFLICT',
+          `SKU ${prev.sku} tersimpan sebagai dua tipe karena pemetaan diubah di tengah impor; ulangi impor`,
+        );
+      }
+      if (!prev) itemBySkuKey.set(key, { sku: group.sku.trim(), itemId });
+    }
     if (storedCount !== input.rowCount) {
       throw appError(
         'CONFLICT',
@@ -382,9 +418,14 @@ export async function importFinish(
     const now = nextArrivalStamp(nowIso(env), entry.updated_at);
 
     await env.DB.batch([
+      // Kunci baris entry (FOR UPDATE) lalu penjaga tanpa FROM luar (selalu 1 baris) agar draf yang
+      // sudah disapu tetap memicu CAS_FAIL_SQL sebelum counter naik atau audit ditulis.
       env.DB.prepare(
-        `SELECT CASE WHEN status = 'draft' AND deleted_at = '' AND (SELECT COUNT(*) FROM arrival_rows WHERE entry_id = ?) = ? THEN 1 ELSE ${CAS_FAIL_SQL} END AS guard_ok FROM arrival_entries WHERE id = ? FOR UPDATE`,
-      ).bind(entryId, storedCount, entryId),
+        `SELECT id FROM arrival_entries WHERE id = ? AND status = 'draft' AND ${liveWhere()} FOR UPDATE`,
+      ).bind(entryId),
+      env.DB.prepare(
+        `SELECT CASE WHEN EXISTS (SELECT 1 FROM arrival_entries WHERE id = ? AND status = 'draft' AND ${liveWhere()}) AND (SELECT COUNT(*) FROM arrival_rows WHERE entry_id = ?) = ? THEN 1 ELSE ${CAS_FAIL_SQL} END AS guard_ok`,
+      ).bind(entryId, entryId, storedCount),
       ...reserved.statements,
       env.DB.prepare(
         "UPDATE arrival_entries SET status = 'active', number = ?, row_count = ?, updated_at = ?, updated_by = ? WHERE id = ?",

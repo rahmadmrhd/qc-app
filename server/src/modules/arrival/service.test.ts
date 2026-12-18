@@ -191,10 +191,21 @@ describe('service Barang Masuk', () => {
 
     const reader = await userOf('reader@gmail.com');
     const detail = await getArrival(env, reader, entry.id);
+    // SN-AF-2 tercatat di BU B (tak terbaca oleh reader): recordedCount hanya menghitung serial yang terbaca.
     expect(detail.groups).toEqual([
-      { itemId: 'i-af', itemName: 'AF-5G30-S45', count: 3, recordedCount: 2 },
+      { itemId: 'i-af', itemName: 'AF-5G30-S45', count: 3, recordedCount: 1 },
       { itemId: 'i-lbe', itemName: 'LBE-M5-23', count: 1, recordedCount: 0 },
     ]);
+
+    // Pengguna tanpa izin `serial: view` sama sekali: recordedCount = 0 dan seluruh serialId = null.
+    const viewOnly = await userOf('view-a@gmail.com');
+    const detailViewOnly = await getArrival(env, viewOnly, entry.id);
+    expect(detailViewOnly.groups).toEqual([
+      { itemId: 'i-af', itemName: 'AF-5G30-S45', count: 3, recordedCount: 0 },
+      { itemId: 'i-lbe', itemName: 'LBE-M5-23', count: 1, recordedCount: 0 },
+    ]);
+    const rowsViewOnly = await listArrivalRows(env, viewOnly, entry.id, { itemId: 'i-af' });
+    expect(rowsViewOnly.items.every((r) => r.serialId === null)).toBe(true);
 
     // Paginasi stabil dengan itemId + limit 2
     const page1 = await listArrivalRows(env, reader, entry.id, { itemId: 'i-af', limit: 2 });
@@ -244,6 +255,16 @@ describe('service Barang Masuk', () => {
     expect(updated.note).toBe('Diubah');
     expect(updated.updatedAt).not.toBe(created.updatedAt);
 
+    // D2: tanggal kedatangan di masa depan diizinkan saat updateArrival
+    const updatedFuture = await updateArrival(
+      env,
+      editA,
+      created.id,
+      { arrivedOn: '2099-06-15', poNumber: 'PO-NEW', note: 'Diubah' },
+      updated.updatedAt,
+    );
+    expect(updatedFuture.arrivedOn).toBe('2099-06-15');
+
     // Versi usang -> staleError (CONFLICT dengan stale: true -> 412 di REST)
     try {
       await updateArrival(
@@ -262,11 +283,12 @@ describe('service Barang Masuk', () => {
     const restored = await restoreArrival(env, editA, created.id);
     expect(restored.deleted).toBeUndefined();
 
-    // Semua 4 audit terbaca lewat activity.list kind 'arrival'
+    // Semua 5 audit terbaca lewat activity.list kind 'arrival'
     const act = await listActivity(env, viewA, { kind: 'arrival', id: created.id, limit: 20 });
     expect(act.entries.map((e) => e.action)).toEqual([
       'arrival.restore',
       'arrival.delete',
+      'arrival.update',
       'arrival.update',
       'arrival.import',
     ]);
