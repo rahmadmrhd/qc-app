@@ -7,6 +7,7 @@ import { jsonOf, restClient } from '@server-test/rest-client';
 import { SERIAL_USERS, seedSerialWorld } from '@server-test/serial-fixtures';
 import { createTestEnv, type TestEnv } from '@server-test/test-env';
 import type { QcFormField } from '@shared/qc-form';
+import { findQcResult, loadQcResultView } from './qc-pdf/repo';
 
 setDefaultTimeout(60_000);
 
@@ -1005,5 +1006,236 @@ describe('S2: serialReports.create unit existing + Form QC atomik', () => {
     expect(plainReport.ok).toBe(true);
     expect(plainReport.data.units[0].status).toBe('reported');
     expect(await resultRows()).toHaveLength(2);
+  });
+
+  test('F3: unit existing membawa locationId, stickerIds (+1 & potong stok lokasi baru), note, cap foto, dan lokasi PDF/publik', async () => {
+    await env.DB.prepare(
+      "UPDATE items SET proof_required = 1, proof_min = 1 WHERE id = 'i-a1'",
+    ).run();
+    await env.DB.prepare(
+      "INSERT INTO sticker_stock (sticker_id, location_id, qty, updated_at) VALUES ('s1', 'loc-sby', 10, ''), ('s1', 'loc-jkt', 8, ''), ('s2', 'loc-jkt', 5, '')",
+    ).run();
+    await seedDraftProof('proof-f3-init', W);
+    const [first] = await save([
+      row({
+        serial: 'EX-F3-1',
+        locationId: 'loc-sby',
+        stickers: [{ stickerId: 's1', qty: 1 }],
+        proofPhotoIds: ['proof-f3-init'],
+        qcForm: qc(form.v1),
+      }),
+    ]);
+    expect(first.result).toBe('created');
+    env.clock.advance(5000);
+
+    // Lokasi tak aktif/tak dikenal ditolak.
+    await seedDraftProof('proof-f3-fail', W);
+    const badLoc = await call('serialReports.create', {
+      clientId: crypto.randomUUID(),
+      buId: 'bu-a',
+      openedOn: '2026-11-14',
+      note: 'Lokasi salah',
+      photoIds: [],
+      units: [
+        {
+          kind: 'existing',
+          serialId: first.id,
+          serial: 'EX-F3-1',
+          locationId: 'loc-ghost',
+          stickerIds: ['s1'],
+          proofPhotoIds: ['proof-f3-fail'],
+          qcForm: qc(form.v1, { verdict: 'fail', failNote: 'Mati total' }),
+          unitNote: 'Mati total',
+          unitPhotoIds: [],
+        },
+      ],
+    });
+    expect(badLoc.ok).toBe(false);
+    expect(badLoc.error.code).toBe('VALIDATION');
+
+    // Stiker nonaktif ditolak dan tidak memotong stok atau mengubah lokasi.
+    await env.DB.prepare("UPDATE stickers SET status = 'inactive' WHERE id = 's2'").run();
+    const badSticker = await call('serialReports.create', {
+      clientId: crypto.randomUUID(),
+      buId: 'bu-a',
+      openedOn: '2026-11-14',
+      note: 'Stiker nonaktif',
+      photoIds: [],
+      units: [
+        {
+          kind: 'existing',
+          serialId: first.id,
+          serial: 'EX-F3-1',
+          locationId: 'loc-jkt',
+          stickerIds: ['s2'],
+          proofPhotoIds: ['proof-f3-fail'],
+          qcForm: qc(form.v1, { verdict: 'fail', failNote: 'Mati total' }),
+          unitNote: 'Mati total',
+          unitPhotoIds: [],
+        },
+      ],
+    });
+    expect(badSticker.ok).toBe(false);
+    expect(badSticker.error.code).toBe('VALIDATION');
+    const stockBefore = await env.DB.prepare(
+      "SELECT qty FROM sticker_stock WHERE sticker_id = 's1' AND location_id = 'loc-jkt'",
+    ).first<{ qty: number }>();
+    expect(stockBefore?.qty).toBe(8);
+
+    // Kiriman sah: lokasi pindah ke loc-jkt, stiker s1 +1 (1 -> 2), stok dipotong di loc-jkt (8 -> 7), catatan tersimpan.
+    const created = await call('serialReports.create', {
+      clientId: crypto.randomUUID(),
+      buId: 'bu-a',
+      openedOn: '2026-11-14',
+      note: 'Laporan cek ulang gagal di Jakarta',
+      photoIds: [],
+      units: [
+        {
+          kind: 'existing',
+          serialId: first.id,
+          serial: 'EX-F3-1',
+          locationId: 'loc-jkt',
+          stickerIds: ['s1'],
+          note: 'Cek ulang di meja B',
+          proofPhotoIds: ['proof-f3-fail'],
+          qcForm: qc(form.v1, { verdict: 'fail', failNote: 'LCD bergaris' }),
+          unitNote: 'LCD bergaris',
+          unitPhotoIds: [],
+        },
+      ],
+    });
+    expect(created.ok).toBe(true);
+
+    // Serial berpindah ke loc-jkt, status reported, asal kasus = loc-jkt.
+    const serialRow = await env.DB.prepare(
+      'SELECT status, location_id, bu_id FROM serials WHERE id = ?',
+    )
+      .bind(first.id)
+      .first<{ status: string; location_id: string; bu_id: string }>();
+    expect(serialRow).toEqual({ status: 'reported', location_id: 'loc-jkt', bu_id: 'bu-a' });
+    const caseRow = await env.DB.prepare(
+      'SELECT origin_location_id FROM serial_cases WHERE serial_id = ?',
+    )
+      .bind(first.id)
+      .first<{ origin_location_id: string }>();
+    expect(caseRow?.origin_location_id).toBe('loc-jkt');
+
+    // Stiker s1 bertambah 1 (1 -> 2) dan stok terpotong 1 di loc-jkt (bukan loc-sby yang tetap 9).
+    const ss = await env.DB.prepare(
+      "SELECT qty FROM serial_stickers WHERE serial_id = ? AND sticker_id = 's1'",
+    )
+      .bind(first.id)
+      .first<{ qty: number }>();
+    expect(ss?.qty).toBe(2);
+    const jktStock = await env.DB.prepare(
+      "SELECT qty FROM sticker_stock WHERE sticker_id = 's1' AND location_id = 'loc-jkt'",
+    ).first<{ qty: number }>();
+    const sbyStock = await env.DB.prepare(
+      "SELECT qty FROM sticker_stock WHERE sticker_id = 's1' AND location_id = 'loc-sby'",
+    ).first<{ qty: number }>();
+    expect(jktStock?.qty).toBe(7);
+    expect(sbyStock?.qty).toBe(9);
+
+    // Kejadian report_failure mencatat perubahan lokasi + stiker, data lokasi/stiker, dan catatan baris.
+    const ev = await env.DB.prepare(
+      "SELECT message, changes_json, data_json FROM serial_events WHERE serial_id = ? AND type = 'report_failure'",
+    )
+      .bind(first.id)
+      .first<{ message: string; changes_json: string; data_json: string }>();
+    expect(ev?.message).toContain('LCD bergaris');
+    expect(ev?.message).toContain('Cek ulang di meja B');
+    const changes = JSON.parse(ev?.changes_json ?? '[]') as { field: string }[];
+    expect(changes.map((c) => c.field)).toEqual(['status', 'location', 'stickers']);
+    const data = JSON.parse(ev?.data_json ?? '{}');
+    expect(data).toMatchObject({
+      locationId: 'loc-jkt',
+      locationName: 'Jakarta',
+      stickers: [{ stickerId: 's1', name: 'Segel A', qtyFrom: 1, qtyTo: 2 }],
+    });
+
+    // Cap foto bukti memakai lokasi baru (Jakarta), bukan lokasi lama (Surabaya).
+    const proof = await env.DB.prepare(
+      "SELECT snapshot_json FROM serial_proof_photos WHERE id = 'proof-f3-fail'",
+    ).first<{ snapshot_json: string }>();
+    expect(JSON.parse(proof?.snapshot_json ?? '{}').locationName).toBe('Jakarta');
+
+    // View hasil QC (PDF & halaman publik) memakai lokasi baru (Jakarta).
+    const rec = await findQcResult(env.DB, data.qcResultId as string);
+    expect(rec).not.toBeNull();
+    const view = rec ? await loadQcResultView(env, rec) : null;
+    expect(view?.locationLabel).toBe('Jakarta');
+  });
+
+  test('F4: replay clientId sama dengan serial/unit berbeda ditolak CONFLICT generik (bukan sukses palsu)', async () => {
+    const reportCid = crypto.randomUUID();
+    const firstPayload = {
+      clientId: reportCid,
+      buId: 'bu-a',
+      openedOn: '2026-11-14',
+      note: 'Laporan awal',
+      photoIds: [],
+      units: [
+        {
+          kind: 'new',
+          clientId: cid(),
+          serial: 'F4-UNIT-A',
+          itemId: 'i-a1',
+          locationId: 'loc-sby',
+          testDate: '2026-11-14',
+          qcForm: qc(form.v1, { verdict: 'fail', failNote: 'Gagal A' }),
+          unitNote: 'Gagal A',
+          unitPhotoIds: [],
+        },
+      ],
+    };
+    const created = await call('serialReports.create', firstPayload);
+    expect(created.ok).toBe(true);
+
+    // Replay identik tetap sukses dan mengembalikan laporan yang sama.
+    const sameReplay = await call('serialReports.create', firstPayload);
+    expect(sameReplay.ok).toBe(true);
+    expect(sameReplay.data.id).toBe(created.data.id);
+
+    // clientId sama tetapi serial diganti -> CONFLICT generik (tidak dianggap sukses).
+    const diffSerial = await call('serialReports.create', {
+      ...firstPayload,
+      units: [
+        {
+          ...firstPayload.units[0],
+          serial: 'F4-UNIT-B',
+        },
+      ],
+    });
+    expect(diffSerial.ok).toBe(false);
+    expect(diffSerial.error.code).toBe('CONFLICT');
+
+    // clientId sama tetapi jumlah unit berbeda -> CONFLICT generik.
+    const diffCount = await call('serialReports.create', {
+      ...firstPayload,
+      units: [
+        firstPayload.units[0],
+        {
+          kind: 'new',
+          clientId: cid(),
+          serial: 'F4-UNIT-C',
+          itemId: 'i-a1',
+          locationId: 'loc-sby',
+          testDate: '2026-11-14',
+          qcForm: qc(form.v1, { verdict: 'fail', failNote: 'Gagal C' }),
+          unitNote: 'Gagal C',
+          unitPhotoIds: [],
+        },
+      ],
+    });
+    expect(diffCount.ok).toBe(false);
+    expect(diffCount.error.code).toBe('CONFLICT');
+
+    // Pastikan F4-UNIT-B dan F4-UNIT-C tidak pernah dibuat.
+    const extras = (
+      await env.DB.prepare(
+        "SELECT serial FROM serials WHERE serial IN ('F4-UNIT-B', 'F4-UNIT-C')",
+      ).all()
+    ).results;
+    expect(extras).toHaveLength(0);
   });
 });

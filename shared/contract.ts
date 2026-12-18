@@ -3701,6 +3701,12 @@ export type SerialReportUnitInput =
       serialId: string;
       serial: string;
       serial2?: string;
+      /** Lokasi cek ulang (menjadi lokasi unit dan lokasi asal laporan; tanpa ini memakai lokasi unit saat ini). */
+      locationId?: string;
+      /** Id stiker yang ditempel pada cek ulang (+1 per stiker, memotong stok 1 di lokasi cek ulang). */
+      stickerIds?: string[];
+      /** Catatan baris/kejadian cek ulang (opsional; tidak memuat gambar). */
+      note?: string;
       /** Id foto bukti QC `draft` milik pengunggah (maks. `SERIAL_PROOF_LIMITS.perEntryMax`). */
       proofPhotoIds?: string[];
       /** Hasil Form QC dengan verdict `'fail'`; tersimpan atomik bersama laporan, kejadian, dan job PDF. */
@@ -3908,7 +3914,12 @@ export interface SerialReportActBatchInput {
   toLocationId?: string;
   shipmentNote?: string;
   buId?: string;
-  rows: { serialId: string; stickerIds?: string[]; qcForm?: SerialRowQcForm }[];
+  rows: {
+    serialId: string;
+    stickerIds?: string[];
+    qcForm?: SerialRowQcForm;
+    proofPhotoIds?: string[];
+  }[];
 }
 
 export interface SerialReportServiceBatchRowInput {

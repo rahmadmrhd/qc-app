@@ -10,3 +10,4 @@ feat(serial): tambah itemCount di QcFormDto, qcForm aktif pada lookupMany (terma
 feat(serial): cek ulang massal Laporan (actBatch) wajib Form QC per unit berform, laporan existing mendukung qcForm fail atomik, serta penanda/filter needsQcForm dan hasQcForm Gudang
 fix(serial): tolak versi form nonaktif/terhapus lain pada Tipe berform aktif, tolak cek ulang fail di saveBatch, pulihkan pdf_state job dilewati, pertahankan BU historis PDF/publik, dan tambah pdfAvailable
 fix(qcform): majukan updated_at form lama dan baru saat items.save mengubah tautan, izinkan CRLF serta tolak kontrol C1/U+2028-2029 pada bantuan, dan perkuat parse jawaban kebal prototype
+fix(serial): tampilkan BU asal->tujuan di halaman publik, wajib foto cek ulang massal, simpan lokasi/stiker Tidak lolos, tolak replay clientId beda unit, dan buat updated_at form monotonik

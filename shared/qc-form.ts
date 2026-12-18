@@ -247,12 +247,20 @@ export function carryAnswers(
       if (typeof value === 'string' && next.options.includes(value)) answers[key] = value;
       else dropped.push(key);
     } else if (next.type === 'multi') {
-      const list = Array.isArray(value)
-        ? value.filter((x): x is string => typeof x === 'string')
-        : [];
-      const kept = list.filter((x) => next.options.includes(x));
-      if (kept.length > 0) answers[key] = kept;
-      if (kept.length !== list.length || !Array.isArray(value)) dropped.push(key);
+      if (!Array.isArray(value)) {
+        dropped.push(key);
+      } else {
+        const seen = new Set<string>();
+        const kept: string[] = [];
+        for (const entry of value) {
+          if (typeof entry === 'string' && next.options.includes(entry) && !seen.has(entry)) {
+            seen.add(entry);
+            kept.push(entry);
+          }
+        }
+        if (kept.length > 0) answers[key] = kept;
+        if (kept.length !== value.length) dropped.push(key);
+      }
     } else if (typeof value === 'string') {
       answers[key] = value;
     } else {

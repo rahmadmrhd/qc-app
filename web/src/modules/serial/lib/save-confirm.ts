@@ -1,3 +1,4 @@
+import { formatBuLabel } from '@shared/business-units';
 import type { StagingRow } from './draft';
 
 /** Satu kartu ringkasan: kombinasi unik BU, Item, Lokasi, dan Tanggal uji, beserta jumlah serialnya. */
@@ -24,11 +25,17 @@ export interface SaveConfirmSummary {
 export function saveConfirmSummaryOf(rows: readonly StagingRow[]): SaveConfirmSummary {
   const groups = new Map<string, SaveConfirmGroup>();
   for (const row of rows) {
+    const existingFail = row.existing !== undefined && row.qcForm?.verdict === 'fail';
+    // Cek ulang Tidak lolos tidak memindahkan BU: selalu tampilkan BU serial saat ini, bukan BU tujuan lain.
+    const bu =
+      existingFail && row.existing?.buCode
+        ? formatBuLabel({ code: row.existing.buCode, name: row.existing.buName })
+        : row.buLabel;
     const stickers = (row.stickers ?? [])
       .filter((sticker) => sticker.qty > 0)
-      .map((sticker) => ({ name: sticker.name, qty: sticker.qty }));
+      .map((sticker) => ({ name: sticker.name, qty: existingFail ? 1 : sticker.qty }));
     const key = JSON.stringify([
-      row.buLabel,
+      bu,
       row.itemLabel,
       row.locationLabel,
       row.testDate,
@@ -39,7 +46,7 @@ export function saveConfirmSummaryOf(rows: readonly StagingRow[]): SaveConfirmSu
       found.count++;
     } else {
       groups.set(key, {
-        bu: row.buLabel,
+        bu,
         item: row.itemLabel,
         location: row.locationLabel,
         testDate: row.testDate,

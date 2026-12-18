@@ -1,3 +1,4 @@
+import { formatBuLabel } from '@shared/business-units';
 import type { SerialItemQcFormDto } from '@shared/contract';
 import {
   isIsoDate,
@@ -38,6 +39,7 @@ import {
   type BulkPatch,
   type Defaults,
   type DraftControl,
+  existingFailReportProblem,
   existingProblem,
   fromQcsnRows,
   incompleteCount,
@@ -205,6 +207,22 @@ function isAmbiguousReportError(error: unknown): boolean {
   return true;
 }
 
+/**
+ * Galat kirim laporan yang pasti terbatas pada chunk ini (izin BU, BU nonaktif, serial/unit konflik/tidak sah):
+ * hanya baris chunk ini yang ditandai gagal sementara chunk laporan lain dan baris Lolos tetap lanjut disimpan.
+ */
+function isChunkScopedReportError(error: unknown): boolean {
+  if (!(error instanceof ApiError)) return false;
+  if (error.code === 'FORBIDDEN' || error.code === 'NOT_FOUND' || error.code === 'CONFLICT') {
+    return true;
+  }
+  if (error.code === 'VALIDATION' && error.fields) {
+    const keys = Object.keys(error.fields);
+    return keys.length > 0 && keys.every((key) => key === 'buId' || key === 'units');
+  }
+  return false;
+}
+
 function countReportChunkRows(chunk: NewReportChunk): { created: number; rechecked: number } {
   let created = 0;
   let rechecked = 0;
@@ -308,6 +326,24 @@ function RecordPageInner({
     else setOwnRows(next);
   }, []);
 
+  // Chunk laporan yang gagal karena galat jaringan/server tak pasti (mungkin sudah tersimpan di server) &
+  // `clientId` laporan per kelompok baris Tidak lolos: dibuang setiap kali isi baris diubah (F4 & F5) agar
+  // payload usang atau `clientId` lama tidak dikirim ulang untuk serial/foto/jawaban yang sudah berubah.
+  const ambiguousReportChunksRef = useRef(new Map<string, NewReportChunk>());
+  const reportClientIdsRef = useRef(new Map<string, string>());
+  const dropAmbiguousFor = useCallback((clientIds: ReadonlySet<string>) => {
+    for (const [key, chunk] of ambiguousReportChunksRef.current.entries()) {
+      if (chunk.rows.some((row) => clientIds.has(row.clientId))) {
+        ambiguousReportChunksRef.current.delete(key);
+      }
+    }
+    for (const key of reportClientIdsRef.current.keys()) {
+      if (key.split('|').some((id) => clientIds.has(id))) {
+        reportClientIdsRef.current.delete(key);
+      }
+    }
+  }, []);
+
   // Unggah latar foto bukti: dipegang halaman (bukan baris/sel) dan dikunci ke `clientId` baris, sehingga beralih
   // tabel/kartu tidak menghentikannya. Draf hanya menyimpan foto yang sudah selesai (menempel pada `proofPhotos`).
   // Pemilik yang belum menjadi baris (dialog scan wajib foto, Ubah baris) memasang penerima sendiri di sini.
@@ -318,6 +354,7 @@ function RecordPageInner({
       if (!target) return proofSinks.deliver(owner, photo) ?? false;
       // Baris penuh: hasil dibuang di server oleh hook.
       if (target.proofPhotos.length >= SERIAL_PROOF_LIMITS.perEntryMax) return false;
+      dropAmbiguousFor(new Set([owner]));
       setAllRows(
         rowsRef.current.map((row) =>
           row.clientId === owner
@@ -902,17 +939,6 @@ function RecordPageInner({
     },
     [setAllRows],
   );
-  // Chunk laporan yang gagal karena galat jaringan/server tak pasti (mungkin sudah tersimpan di server):
-  // saat "Coba lagi" dikirim ulang dengan `clientId` yang sama SEBELUM `runLookup` agar baris tidak menyangkut.
-  const ambiguousReportChunksRef = useRef(new Map<string, NewReportChunk>());
-  const dropAmbiguousFor = useCallback((clientIds: ReadonlySet<string>) => {
-    if (ambiguousReportChunksRef.current.size === 0) return;
-    for (const [key, chunk] of ambiguousReportChunksRef.current.entries()) {
-      if (chunk.rows.some((row) => clientIds.has(row.clientId))) {
-        ambiguousReportChunksRef.current.delete(key);
-      }
-    }
-  }, []);
 
   const edit = useCallback(
     (clientId: string, patch: Partial<StagingRow>) => {
@@ -1273,6 +1299,9 @@ function RecordPageInner({
           } catch (error) {
             if (!isAmbiguousReportError(error)) {
               ambiguousReportChunksRef.current.delete(chunk.key);
+              if (error instanceof ApiError && error.code === 'CONFLICT') {
+                reportClientIdsRef.current.delete(chunk.key);
+              }
             }
             const message = describeError(error);
             const remaining = new Set(rowsRef.current.map((row) => row.clientId));
@@ -1363,8 +1392,7 @@ function RecordPageInner({
     initial: QcReportFormData | null;
   } | null>(null);
   const reportResolveRef = useRef<((data: QcReportFormData | null) => void) | null>(null);
-  // clientId laporan per kelompok baris Tidak lolos & nilai terakhir form laporan dipertahankan selama retry agar idempoten.
-  const reportClientIdsRef = useRef(new Map<string, string>());
+  // Nilai terakhir form laporan dipertahankan selama retry agar pengguna tak perlu mengetik ulang.
   const lastReportDraftRef = useRef<QcReportFormData | null>(null);
   function askReport(
     units: PendingFailedUnit[],
@@ -1471,7 +1499,30 @@ function RecordPageInner({
     prior?: { tally: SaveSummary; reportsCreated: number },
   ): Promise<boolean> {
     const current = rowsRef.current;
-    const blocked = current.filter(
+    // F6: baris Cek ulang Tidak lolos di BU yang tak bisa ditulis / nonaktif ditandai sendiri tanpa menahan baris lain.
+    const unreportableReasons = new Map<string, string>();
+    for (const row of current) {
+      const problem = existingFailReportProblem(row, me);
+      if (problem !== null) unreportableReasons.set(row.clientId, problem);
+    }
+    const eligible = current.filter((row) => !unreportableReasons.has(row.clientId));
+    if (unreportableReasons.size > 0) {
+      setAllRows(
+        rowsRef.current.map((row) => {
+          const problem = unreportableReasons.get(row.clientId);
+          return problem !== undefined ? { ...row, result: 'invalid', message: problem } : row;
+        }),
+      );
+      if (eligible.length === 0) {
+        const text =
+          unreportableReasons.size === 1
+            ? ([...unreportableReasons.values()][0] ?? '')
+            : `${unreportableReasons.size} baris Tidak lolos tidak bisa dilaporkan dari sini karena BU unit tak bisa ditulis atau tidak aktif; lihat kolom Hasil.`;
+        setNotice({ tone: 'error', text });
+        return false;
+      }
+    }
+    const blocked = eligible.filter(
       (row) =>
         (row.unresolved?.length ?? 0) > 0 ||
         row.itemId === '' ||
@@ -1496,11 +1547,11 @@ function RecordPageInner({
       return false;
     }
     // Default stiker dimuat sebelum konfirmasi agar ringkasan memuat stiker yang akan tertempel.
-    const prepared = await prepareSave(current);
+    const prepared = await prepareSave(eligible);
     if (!prepared) return false;
     const sendRows = rowsRef.current.filter((row) => prepared.sendIds.has(row.clientId));
     if (sendRows.length === 0) return false;
-    const rescans = findRescanWarnings(current);
+    const rescans = findRescanWarnings(eligible);
     // Konfirmasi selalu muncul sebelum kirim; cek ulang (bila ada) digabung di dialog yang sama.
     {
       preparingRef.current = true;
@@ -1540,7 +1591,7 @@ function RecordPageInner({
       created: prior?.tally.created ?? 0,
       rechecked: prior?.tally.rechecked ?? 0,
       duplicate: prior?.tally.duplicate ?? 0,
-      failed: prior?.tally.failed ?? 0,
+      failed: (prior?.tally.failed ?? 0) + unreportableReasons.size,
       skipped: (prior?.tally.skipped ?? 0) + skipped,
     };
     try {
@@ -1565,8 +1616,10 @@ function RecordPageInner({
       let step = 0;
       let sentRows = 0;
       let stopped = false;
+      let chunkFailures = 0;
 
-      // Kirim kelompok laporan rusak lebih dulu (atomik per LP): bila gagal, hentikan sebelum mengirim `saveBatch`.
+      // Kirim kelompok laporan rusak lebih dulu (atomik per LP): galat terbatas pada satu chunk tidak menghentikan
+      // chunk laporan lain maupun baris Lolos (`saveBatch`), sedangkan galat umum/jaringan menghentikan batch.
       for (const [index, chunk] of reportChunks.entries()) {
         step += 1;
         setSaveProgress({ done: sentRows, total: totalRows, batch: step, batches: totalSteps });
@@ -1589,8 +1642,23 @@ function RecordPageInner({
             ambiguousReportChunksRef.current.set(chunk.key, chunk);
           } else {
             ambiguousReportChunksRef.current.delete(chunk.key);
+            if (error instanceof ApiError && error.code === 'CONFLICT') {
+              reportClientIdsRef.current.delete(chunk.key);
+            }
           }
           const message = describeError(error);
+          if (isChunkScopedReportError(error)) {
+            const failedChunkIds = new Set(chunk.rows.map((row) => row.clientId));
+            setAllRows(
+              rowsRef.current.map((row) =>
+                failedChunkIds.has(row.clientId) ? { ...row, result: 'invalid', message } : row,
+              ),
+            );
+            tally.failed += chunk.rows.length;
+            sentRows += chunk.rows.length;
+            chunkFailures += 1;
+            continue;
+          }
           const remaining = new Set([
             ...reportChunks.slice(index).flatMap((rest) => rest.rows.map((row) => row.clientId)),
             ...batchRows.map((row) => row.clientId),
@@ -1608,7 +1676,7 @@ function RecordPageInner({
       }
 
       if (!stopped) {
-        lastReportDraftRef.current = null;
+        if (chunkFailures === 0) lastReportDraftRef.current = null;
         for (const [index, batch] of batches.entries()) {
           step += 1;
           setSaveProgress({ done: sentRows, total: totalRows, batch: step, batches: totalSteps });
@@ -1693,8 +1761,20 @@ function RecordPageInner({
   ) : (
     `Simpan ${rows.length} serial`
   );
+  const failReportProblems = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const row of rows) {
+      const problem = existingFailReportProblem(row, me);
+      if (problem !== null) map.set(row.clientId, problem);
+    }
+    return map;
+  }, [rows, me]);
   const blockedCount = rows.filter(
-    (row) => rowStatus(row, { formRequired: effectiveQcForms.has(row.itemId) }).tone !== 'ok',
+    (row) =>
+      rowStatus(row, {
+        formRequired: effectiveQcForms.has(row.itemId),
+        failReportProblem: failReportProblems.get(row.clientId) ?? null,
+      }).tone !== 'ok',
   ).length;
   const formRefillCount = rows.filter((row) => row.needsFormRefill === true).length;
   const formMissingCount = rows.filter(
@@ -1980,6 +2060,7 @@ function RecordPageInner({
             actorName={me.name}
             defaultStickers={defaultStickers}
             qcFormByItem={effectiveQcForms}
+            failReportProblems={failReportProblems}
             uploadEntries={proofUploads.entries}
             onUploadFiles={uploadFiles}
             onRetryUpload={retryUpload}
@@ -1996,6 +2077,7 @@ function RecordPageInner({
             actorName={me.name}
             defaultStickers={defaultStickers}
             qcFormByItem={effectiveQcForms}
+            failReportProblems={failReportProblems}
             uploadEntries={proofUploads.entries}
             onUploadFiles={uploadFiles}
             onRetryUpload={retryUpload}
@@ -2156,7 +2238,27 @@ function RecordPageInner({
             dropAmbiguousFor(new Set([qcRow.clientId]));
             patchRow(qcRow.clientId, (row) => {
               const { needsFormRefill: _done, ...cleared } = clearOutcome(row);
-              return { ...cleared, qcForm: result.qcForm, qcFormRequired: true };
+              const revertBu =
+                row.existing !== undefined &&
+                result.qcForm.verdict === 'fail' &&
+                row.buId !== row.existing.buId;
+              return {
+                ...cleared,
+                ...(revertBu && row.existing?.recheckBuIds.includes(row.existing.buId)
+                  ? {
+                      buId: row.existing.buId,
+                      buLabel: formatBuLabel({
+                        code: row.existing.buCode,
+                        name: row.existing.buName,
+                      }),
+                      stickers: [],
+                    }
+                  : revertBu
+                    ? { stickers: [] }
+                    : {}),
+                qcForm: result.qcForm,
+                qcFormRequired: true,
+              };
             });
             setQcRowId(null);
           }}

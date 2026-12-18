@@ -96,6 +96,12 @@ export function QcReportDialog({ units, initial, onConfirm, onCancel }: QcReport
                 <p className="text-xs text-muted-foreground">
                   {[unit.itemLabel, unit.buLabel].filter((part) => part !== '').join(' · ')}
                 </p>
+                {unit.ignoredTargetBuLabel ? (
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    Pindah BU ke {unit.ignoredTargetBuLabel} diabaikan karena hasil Tidak lolos
+                    tetap di BU saat ini.
+                  </p>
+                ) : null}
                 <p className="mt-1 text-muted-foreground">{unit.failNote}</p>
               </li>
             ))}

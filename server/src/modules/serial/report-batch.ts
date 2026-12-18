@@ -3,7 +3,7 @@ import { isGuardFailure } from '@server/core/cas';
 import { DbError, type DbStatement } from '@server/core/db';
 import type { Env } from '@server/core/env';
 import { nowIso, nowOf } from '@server/core/env';
-import { appError } from '@server/core/errors';
+import { appError, isAppError } from '@server/core/errors';
 import { statementsFor } from '@server/core/events';
 import { newId } from '@server/core/id';
 import type { UserContext } from '@server/modules/access/context';
@@ -24,12 +24,14 @@ import {
   type SerialCustody,
   type SerialEventType,
   type SerialStatus,
+  serialsOf,
 } from '@shared/serials';
 import { modulesOn, readableBuIds } from './access';
 import { resolveBuTarget, stickerRaise } from './act';
 import { moveBuStatements } from './bu-history';
 import { closeCaseStmt, loadCasesByReport, setCaseOriginStmt } from './case-repo';
 import { daysBetween } from './dates';
+import { planProofAttach } from './proof/attach';
 import { qcResultStmts, resolveQcResult } from './qc-result';
 import {
   activeLocationName,
@@ -42,7 +44,7 @@ import {
 } from './repo';
 import { getSerialReport } from './report-read';
 import { loadReportRow, touchReportStmt } from './report-repo';
-import { LOCATION_MESSAGE, nextStamp, validationError } from './service';
+import { LOCATION_MESSAGE, nextStamp, SerialLookupMemo, validationError } from './service';
 import { effectiveServiceLocations } from './service-locations';
 
 const REPORT_NOT_FOUND = 'Laporan tidak ditemukan';
@@ -171,6 +173,7 @@ export async function actSerialReportBatch(
 
   const baseNow = nowIso(env);
   const batchId = newId();
+  const memo = new SerialLookupMemo(env);
   const touchedStickers = new Set<string>();
   const stmts: DbStatement[] = [];
   const affectedSerials: string[] = [];
@@ -370,6 +373,13 @@ export async function actSerialReportBatch(
       if (!qc.ok) {
         throw validationError('rows', `Unit ${row.serial}: ${qc.message}`);
       }
+      const proofMin = await memo.proofMinOf(row.item_id.trim());
+      if (proofMin > (item.proofPhotoIds?.length ?? 0)) {
+        throw validationError(
+          'rows',
+          `Unit ${row.serial}: Item ini wajib foto bukti minimal ${proofMin}`,
+        );
+      }
       let qcResultId = '';
       if (qc.plan !== null) {
         const planned = qcResultStmts(env, {
@@ -389,6 +399,31 @@ export async function actSerialReportBatch(
           toBuId: wantedBuId,
           toCode: await resolveBuTarget(env, user, serialId, unitBuId, wantedBuId),
         };
+      }
+      if (item.proofPhotoIds && item.proofPhotoIds.length > 0) {
+        try {
+          const proofStatements = await planProofAttach(env, item.proofPhotoIds, {
+            user,
+            serialId,
+            eventId: mainId,
+            snapshot: {
+              serial: serialsOf({ serial: row.serial, serial2: row.serial2 }).join(' / '),
+              brand: row.brand_name ?? '',
+              model: (row.model ?? '').trim(),
+              buCode: buMove?.toCode ?? row.bu_code.trim(),
+              locationName: currentLocName,
+              actorName: user.name,
+              actorTeam: 'qc',
+            },
+            now,
+          });
+          tail.push(...proofStatements);
+        } catch (error) {
+          if (isAppError(error) && error.code === 'VALIDATION') {
+            throw validationError('rows', `Unit ${row.serial}: ${error.message}`);
+          }
+          throw error;
+        }
       }
       const stickerIds = item.stickerIds ?? [];
       const raise = await stickerRaise(

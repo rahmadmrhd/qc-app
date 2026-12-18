@@ -1,5 +1,6 @@
 import { formatBuLabel } from '@shared/business-units';
 import type {
+  MeDto,
   SerialExistingDto,
   SerialItemQcFormDto,
   SerialRowInput,
@@ -554,6 +555,38 @@ export function existingBuProblem(row: StagingRow): string | null {
   }
   if (row.buId !== '' && !existing.recheckBuIds.includes(row.buId)) {
     return 'Business Unit ini tidak bisa dipakai untuk cek ulang serial ini';
+  }
+  return null;
+}
+
+/**
+ * Alasan baris Cek ulang ber-verdict "Tidak lolos" tidak bisa dilaporkan dari halaman Catat (pengguna tak punya hak
+ * tulis `serial: edit` di BU serial saat ini, atau BU itu nonaktif/terhapus); `null` = boleh dilaporkan.
+ */
+export function existingFailReportProblem(
+  row: StagingRow,
+  me?: Pick<MeDto, 'isSuperAdmin' | 'businessUnits' | 'deletedBusinessUnitIds'>,
+): string | null {
+  const existing = row.existing;
+  if (!existing || row.qcForm?.verdict !== 'fail') return null;
+  const buId = existing.buId;
+  const buLabel = formatBuLabel({ code: existing.buCode, name: existing.buName }) || buId;
+  const buInfo = me?.businessUnits.find((bu) => bu.id === buId);
+  const buDeleted =
+    buInfo?.deleted === true || (me?.deletedBusinessUnitIds?.includes(buId) ?? false);
+  const buInactive = buInfo !== undefined && buInfo.status !== 'active';
+  if (buDeleted || buInactive) {
+    return `Unit ini di BU ${buLabel} yang tidak aktif, jadi hasil Tidak lolos tidak bisa dilaporkan dari sini; minta tim BU itu atau lapor lewat detail Serial`;
+  }
+  const canWrite =
+    existing.recheckBuIds.includes(buId) &&
+    (me === undefined ||
+      me.isSuperAdmin ||
+      me.businessUnits.length === 0 ||
+      (buInfo !== undefined &&
+        (buInfo.permissions.serial === 'edit' || buInfo.permissions.serial === 'manage')));
+  if (!canWrite) {
+    return `Unit ini di BU ${buLabel} yang tak bisa kamu tulis, jadi hasil Tidak lolos tidak bisa dilaporkan dari sini; minta tim BU itu atau lapor lewat detail Serial`;
   }
   return null;
 }

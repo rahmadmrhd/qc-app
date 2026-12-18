@@ -42,11 +42,16 @@ export const QC_STEPS: readonly { id: QcStepId; label: string }[] = [
   { id: 'result', label: 'Hasil' },
 ];
 
-/** Dialog penuh = empat langkah; mode ubah (dari "Ubah baris") hanya Form QC dan Hasil (foto dan stiker diubah di dialog itu). */
-export function stepsFor(mode: 'full' | 'edit'): readonly { id: QcStepId; label: string }[] {
-  return mode === 'full'
-    ? QC_STEPS
-    : QC_STEPS.filter((step) => step.id === 'form' || step.id === 'result');
+/**
+ * Dialog penuh = empat langkah; mode cek ulang massal (`recheck`) = Form QC, Foto bukti, dan Hasil (stiker ada di
+ * dialog induk); mode ubah (`edit`, dari "Ubah baris") hanya Form QC dan Hasil.
+ */
+export function stepsFor(
+  mode: 'full' | 'recheck' | 'edit',
+): readonly { id: QcStepId; label: string }[] {
+  if (mode === 'full') return QC_STEPS;
+  if (mode === 'recheck') return QC_STEPS.filter((step) => step.id !== 'stickers');
+  return QC_STEPS.filter((step) => step.id === 'form' || step.id === 'result');
 }
 
 /** Pesan isian yang belum beres (isian wajib kosong atau nilai tak sah); `null` = Lanjut boleh. */
@@ -215,6 +220,8 @@ export interface PendingFailedUnit {
   failNote: string;
   /** True bila unit berasal dari baris Cek ulang (serial sudah tercatat). */
   isExisting?: boolean;
+  /** Label BU tujuan yang sempat dipilih pengguna tetapi diabaikan karena hasil Tidak lolos tetap di BU saat ini. */
+  ignoredTargetBuLabel?: string;
 }
 
 /** Baris draf (baru maupun cek ulang) dengan verdict Form QC "Tidak lolos" yang wajib dibuatkan laporan rusak. */
@@ -234,6 +241,10 @@ export function toPendingFailedUnits(rows: readonly StagingRow[]): PendingFailed
       : row.serial2 !== undefined && row.serial2 !== ''
         ? row.serial2
         : undefined;
+    const ignoredTargetBuLabel =
+      existing && row.buId !== '' && row.buId !== existing.buId && row.buLabel !== ''
+        ? row.buLabel
+        : undefined;
     units.push({
       clientId: row.clientId,
       serial,
@@ -246,6 +257,7 @@ export function toPendingFailedUnits(rows: readonly StagingRow[]): PendingFailed
       testDate: existing ? '' : row.testDate,
       failNote: row.qcForm.failNote,
       ...(existing ? { isExisting: true } : {}),
+      ...(ignoredTargetBuLabel ? { ignoredTargetBuLabel } : {}),
     });
   }
   return units;
@@ -309,11 +321,18 @@ export function buildNewReportChunks(
               const existing = row.existing;
               const serial = existing.serials?.[0] ?? row.serial;
               const serial2 = existing.serials?.[1];
+              const stickerIds = (row.stickers ?? [])
+                .filter((sticker) => sticker.qty > 0)
+                .map((sticker) => sticker.stickerId);
+              const note = row.note.trim();
               return {
                 kind: 'existing',
                 serialId: existing.id,
                 serial,
                 ...(serial2 !== undefined && serial2 !== '' ? { serial2 } : {}),
+                ...(row.locationId !== '' ? { locationId: row.locationId } : {}),
+                ...(stickerIds.length > 0 ? { stickerIds } : {}),
+                ...(note !== '' ? { note } : {}),
                 ...(row.proofPhotos.length > 0
                   ? { proofPhotoIds: row.proofPhotos.map((photo) => photo.id) }
                   : {}),

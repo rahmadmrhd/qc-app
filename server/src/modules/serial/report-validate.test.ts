@@ -430,5 +430,139 @@ describe('report-validate', () => {
         ),
       ),
     ).toHaveProperty('units');
+
+    // F3: unit existing menerima locationId, stickerIds, note opsional; menolak bentuk tak sah.
+    const existingOk = validateCreateSerialReport({
+      clientId: UUID,
+      buId: 'bu-a',
+      openedOn: '2026-12-18',
+      note: 'Laporan gagal',
+      photoIds: [],
+      units: [
+        {
+          kind: 'existing',
+          serialId: 's-1',
+          serial: 'SN-1',
+          locationId: 'loc-jkt',
+          stickerIds: ['st-1', 'st-2'],
+          note: 'Catatan cek ulang',
+          unitNote: 'Port rusak',
+          unitPhotoIds: [],
+        },
+      ],
+    });
+    expect(existingOk.units[0]).toMatchObject({
+      kind: 'existing',
+      locationId: 'loc-jkt',
+      stickerIds: ['st-1', 'st-2'],
+      note: 'Catatan cek ulang',
+    });
+
+    expect(
+      validationFields(() =>
+        validateCreateSerialReport({
+          clientId: UUID,
+          buId: 'bu-a',
+          openedOn: '2026-12-18',
+          note: 'Laporan gagal',
+          photoIds: [],
+          units: [
+            {
+              kind: 'existing',
+              serialId: 's-1',
+              serial: 'SN-1',
+              stickerIds: ['st-1', 'st-1'],
+              unitNote: '',
+              unitPhotoIds: [],
+            },
+          ],
+        }),
+      ),
+    ).toHaveProperty('units');
+
+    expect(
+      validationFields(() =>
+        validateCreateSerialReport({
+          clientId: UUID,
+          buId: 'bu-a',
+          openedOn: '2026-12-18',
+          note: 'Laporan gagal',
+          photoIds: [],
+          units: [
+            {
+              kind: 'existing',
+              serialId: 's-1',
+              serial: 'SN-1',
+              note: 'Ada ![g](qcfile:f1)',
+              unitNote: '',
+              unitPhotoIds: [],
+            },
+          ],
+        }),
+      ),
+    ).toHaveProperty('units');
+  });
+
+  test('F2: actBatch menerima rows[].proofPhotoIds untuk cek ulang; menolak di send, > batas, dan duplikat lintas baris', () => {
+    const ok = validateSerialReportActBatch({
+      id: 'rep-1',
+      clientId: UUID,
+      action: 'recheck_pass',
+      occurredOn: '2026-12-18',
+      message: '',
+      rows: [
+        { serialId: 's1', proofPhotoIds: ['p1', 'p2'] },
+        { serialId: 's2', proofPhotoIds: ['p3'] },
+      ],
+    });
+    expect(ok.rows).toEqual([
+      { serialId: 's1', proofPhotoIds: ['p1', 'p2'] },
+      { serialId: 's2', proofPhotoIds: ['p3'] },
+    ]);
+
+    // Aksi non-recheck menolak proofPhotoIds
+    expect(
+      validationFields(() =>
+        validateSerialReportActBatch({
+          id: 'rep-1',
+          clientId: UUID,
+          action: 'send',
+          occurredOn: '2026-12-18',
+          message: '',
+          rows: [{ serialId: 's1', proofPhotoIds: ['p1'] }],
+        }),
+      ),
+    ).toHaveProperty('rows');
+
+    // Duplikat lintas baris ditolak
+    expect(
+      validationFields(() =>
+        validateSerialReportActBatch({
+          id: 'rep-1',
+          clientId: UUID,
+          action: 'recheck_fail',
+          occurredOn: '2026-12-18',
+          message: 'gagal',
+          rows: [
+            { serialId: 's1', proofPhotoIds: ['p-dup'] },
+            { serialId: 's2', proofPhotoIds: ['p-dup'] },
+          ],
+        }),
+      ),
+    ).toHaveProperty('rows');
+
+    // Melebihi perEntryMax (6 foto) ditolak
+    expect(
+      validationFields(() =>
+        validateSerialReportActBatch({
+          id: 'rep-1',
+          clientId: UUID,
+          action: 'recheck_pass',
+          occurredOn: '2026-12-18',
+          message: '',
+          rows: [{ serialId: 's1', proofPhotoIds: ['p1', 'p2', 'p3', 'p4', 'p5', 'p6'] }],
+        }),
+      ),
+    ).toHaveProperty('rows');
   });
 });

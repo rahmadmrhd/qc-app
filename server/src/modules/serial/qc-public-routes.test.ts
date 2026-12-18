@@ -283,6 +283,19 @@ describe('GET /api/public/qc-results/:token', () => {
     expect(res.status).toBe(200);
     const body = (await res.json()) as Json;
     expect(body.buLabel).toBe('A - Alfa');
+    expect(body.buMove).toBeUndefined();
+
+    // F1: hasil cek ulang yang memindahkan BU membawa `buMove` (asal -> tujuan) di samping `buLabel` tujuan.
+    const movedResults = await rows(
+      'SELECT * FROM serial_qc_results WHERE serial_id = ? ORDER BY created_at ASC, id ASC',
+      first.serial_id,
+    );
+    expect(movedResults).toHaveLength(2);
+    const movedRes = await page(movedResults[1].public_token);
+    expect(movedRes.status).toBe(200);
+    const movedBody = (await movedRes.json()) as Json;
+    expect(movedBody.buLabel).toBe('B - Beta');
+    expect(movedBody.buMove).toEqual({ from: 'A - Alfa', to: 'B - Beta' });
   });
 
   test('S8: jawaban DB dengan kunci prototype (__proto__/toString) & nilai bukan string tidak menimbulkan error atau bocor', async () => {

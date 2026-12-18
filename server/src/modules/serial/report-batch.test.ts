@@ -1,15 +1,21 @@
 import { beforeEach, describe, expect, setDefaultTimeout, test } from 'bun:test';
+import { inflateSync } from 'node:zlib';
 import type { MailMessage } from '@server/core/mail';
 import { putSetting } from '@server/core/settings';
 import { runPendingJobs } from '@server/jobs/runner';
 import { loadUserContext } from '@server/modules/access/context';
 import { saveQcForm } from '@server/modules/qcform/service';
+import { seedUser } from '@server-test/access-fixtures';
 import { restCall } from '@server-test/rest-call';
 import { jsonOf, restClient } from '@server-test/rest-client';
 import { SERIAL_USERS, seedSerial, seedSerialWorld } from '@server-test/serial-fixtures';
 import { createTestEnv, type TestEnv } from '@server-test/test-env';
 import type { QcFormField } from '@shared/qc-form';
+import { PDFDocument, PDFName, PDFRawStream } from 'pdf-lib';
 import { SETTING_SERIAL_ALERT } from './alert';
+import { encodePngRgba } from './proof/png';
+import { newStagedName } from './proof/store';
+import { findQcResult, loadQcResultView } from './qc-pdf/repo';
 import { SETTING_SERIAL_SERVICE_LOCATIONS } from './service-locations';
 
 setDefaultTimeout(60_000);
@@ -456,5 +462,230 @@ describe('serialReports.actBatch & serviceBatch', () => {
     const u2Res = (await qcResults()).find((r) => r.serial_id === 'u2');
     expect(u2Res?.event_id).toBe(u2Event?.id);
     expect(JSON.parse(u2Event?.data_json ?? '{}').qcResultId).toBe(u2Res?.id);
+  });
+
+  test('F2 & F10(c): actBatch wajib foto bukti (proofMin, draft milik sendiri), pindah BU + PDF from->to, dan otorisasi negatif', async () => {
+    const admin = await loadUserContext(env, 'admin@gmail.com');
+    if (!admin) throw new Error('admin tidak termuat');
+    await env.DB.prepare("UPDATE business_units SET name = 'Alfa' WHERE id = 'bu-a'").run();
+    await env.DB.prepare("UPDATE business_units SET name = 'Beta' WHERE id = 'bu-b'").run();
+    await env.DB.prepare(
+      "UPDATE items SET proof_required = 1, proof_min = 2 WHERE id = 'i-a1'",
+    ).run();
+    await env.DB.prepare(
+      "UPDATE items SET proof_required = 1, proof_min = 1 WHERE id = 'i-a2'",
+    ).run();
+    const field: QcFormField = {
+      key: 'visual',
+      type: 'text',
+      label: 'Kondisi fisik',
+      help: '',
+      required: true,
+      unit: '',
+      options: [],
+    };
+    const form = await saveQcForm(
+      env,
+      { name: 'Form Wajib Foto', description: '', fields: [field], itemIds: ['i-a1'] },
+      admin,
+    );
+    await seedSerial(env, { id: 'u4', serial: 'UNIT-4', itemId: 'i-a2', locationId: 'loc-sby' });
+
+    const seedDraftProof = async (id: string, owner: string) => {
+      const rgba = new Uint8Array(16 * 16 * 4).fill(180);
+      const png = await encodePngRgba({ width: 16, height: 16, rgba });
+      const stagedName = newStagedName();
+      if (!env.PROOF_STORE) throw new Error('PROOF_STORE belum siap');
+      await env.PROOF_STORE.write(stagedName, png);
+      await env.DB.prepare(
+        "INSERT INTO serial_proof_photos (id, state, staged_name, mime, size, width, height, created_by, created_at, updated_at) VALUES (?, 'draft', ?, 'image/png', ?, 16, 16, ?, ?, ?)",
+      )
+        .bind(
+          id,
+          stagedName,
+          png.length,
+          owner,
+          '2026-11-12T03:00:00.000Z',
+          '2026-11-12T03:00:00.000Z',
+        )
+        .run();
+    };
+
+    const created = await call(W, 'serialReports.create', {
+      clientId: crypto.randomUUID(),
+      buId: 'bu-a',
+      openedOn: TODAY,
+      note: 'Batch wajib foto',
+      photoIds: [],
+      units: [
+        { kind: 'existing', serialId: 'u1', serial: 'UNIT-1', unitNote: '', unitPhotoIds: [] },
+        { kind: 'existing', serialId: 'u4', serial: 'UNIT-4', unitNote: '', unitPhotoIds: [] },
+      ],
+    });
+    expect(created.ok).toBe(true);
+    const lpId = created.data.id as string;
+
+    const qcPayload = {
+      versionId: form.versionId,
+      answers: { visual: 'mulus' },
+      verdict: 'pass' as const,
+      failNote: '',
+    };
+
+    // Otorisasi negatif dengan qcForm: pengguna BU lain (NOT_FOUND), tim servis (FORBIDDEN), viewer (FORBIDDEN).
+    const writerB = 'pencatat-b@gmail.com';
+    await seedUser(env, {
+      id: 'u-wb',
+      email: writerB,
+      buAssignments: [{ buId: 'bu-b', roleIds: ['r-edit'] }],
+    });
+    for (const [email, code] of [
+      [writerB, 'NOT_FOUND'],
+      [SVC, 'FORBIDDEN'],
+      [SERIAL_USERS.viewer, 'FORBIDDEN'],
+    ] as const) {
+      const denied = await call(email, 'serialReports.actBatch', {
+        id: lpId,
+        clientId: crypto.randomUUID(),
+        action: 'recheck_pass',
+        occurredOn: TODAY,
+        message: '',
+        rows: [{ serialId: 'u1', qcForm: qcPayload }],
+      });
+      expect(denied.ok).toBe(false);
+      expect(denied.error.code).toBe(code);
+    }
+    expect((await env.DB.prepare('SELECT id FROM serial_qc_results').all()).results).toHaveLength(
+      0,
+    );
+
+    // Kurang foto bukti pada unit berform (butuh 2, kirim 1) -> VALIDATION menyebut serial + minimal 2, atomik batal.
+    await seedDraftProof('pf-1', SERIAL_USERS.both);
+    const tooFewForm = await call(SERIAL_USERS.both, 'serialReports.actBatch', {
+      id: lpId,
+      clientId: crypto.randomUUID(),
+      action: 'recheck_pass',
+      occurredOn: TODAY,
+      message: '',
+      rows: [{ serialId: 'u1', qcForm: qcPayload, proofPhotoIds: ['pf-1'] }],
+    });
+    expect(tooFewForm.ok).toBe(false);
+    expect(tooFewForm.error.code).toBe('VALIDATION');
+    expect(tooFewForm.error.fields.rows).toContain('UNIT-1');
+    expect(tooFewForm.error.fields.rows).toContain('minimal 2');
+    expect((await env.DB.prepare('SELECT id FROM serial_qc_results').all()).results).toHaveLength(
+      0,
+    );
+
+    // Kurang foto bukti pada unit TANPA form yang Tipenya wajib foto (u4 butuh 1, kirim 0) -> ditolak juga.
+    await seedDraftProof('pf-2', SERIAL_USERS.both);
+    const tooFewPlain = await call(SERIAL_USERS.both, 'serialReports.actBatch', {
+      id: lpId,
+      clientId: crypto.randomUUID(),
+      action: 'recheck_pass',
+      occurredOn: TODAY,
+      message: '',
+      rows: [
+        { serialId: 'u1', qcForm: qcPayload, proofPhotoIds: ['pf-1', 'pf-2'] },
+        { serialId: 'u4' },
+      ],
+    });
+    expect(tooFewPlain.ok).toBe(false);
+    expect(tooFewPlain.error.code).toBe('VALIDATION');
+    expect(tooFewPlain.error.fields.rows).toContain('UNIT-4');
+    expect(tooFewPlain.error.fields.rows).toContain('minimal 1');
+
+    // Foto milik orang lain ditolak VALIDATION.
+    await seedDraftProof('pf-other', W);
+    const foreignPhoto = await call(SERIAL_USERS.both, 'serialReports.actBatch', {
+      id: lpId,
+      clientId: crypto.randomUUID(),
+      action: 'recheck_pass',
+      occurredOn: TODAY,
+      message: '',
+      rows: [{ serialId: 'u1', qcForm: qcPayload, proofPhotoIds: ['pf-1', 'pf-other'] }],
+    });
+    expect(foreignPhoto.ok).toBe(false);
+    expect(foreignPhoto.error.code).toBe('VALIDATION');
+
+    // Lengkap: u1 (2 foto + qcForm + pindah BU ke bu-b) dan u4 (1 foto, tanpa form) -> sukses + PDF menampilkan A - Alfa -> B - Beta.
+    await seedDraftProof('pf-3', SERIAL_USERS.both);
+    const passed = await call(SERIAL_USERS.both, 'serialReports.actBatch', {
+      id: lpId,
+      clientId: crypto.randomUUID(),
+      action: 'recheck_pass',
+      occurredOn: TODAY,
+      message: 'Lolos pindah BU',
+      buId: 'bu-b',
+      rows: [
+        { serialId: 'u1', qcForm: qcPayload, proofPhotoIds: ['pf-1', 'pf-2'] },
+        { serialId: 'u4', proofPhotoIds: ['pf-3'] },
+      ],
+    });
+    expect(passed.ok).toBe(true);
+    expect(passed.data.isOpen).toBe(false);
+
+    // Verifikasi event data.bu, foto menempel pada kejadian recheck, dan job PDF selesai dengan buMove from -> to.
+    const u1Event = await env.DB.prepare(
+      "SELECT id, data_json FROM serial_events WHERE serial_id = 'u1' AND type = 'recheck_pass'",
+    ).first<{ id: string; data_json: string }>();
+    const u1Data = JSON.parse(u1Event?.data_json ?? '{}');
+    expect(u1Data.bu).toEqual({ fromId: 'bu-a', fromCode: 'A', toId: 'bu-b', toCode: 'B' });
+
+    const attached = (
+      await env.DB.prepare(
+        "SELECT id, serial_id, event_id, state FROM serial_proof_photos WHERE id IN ('pf-1', 'pf-2', 'pf-3') ORDER BY id",
+      ).all<{ id: string; serial_id: string; event_id: string; state: string }>()
+    ).results;
+    expect(attached.map((p) => ({ id: p.id, serial_id: p.serial_id, state: p.state }))).toEqual([
+      { id: 'pf-1', serial_id: 'u1', state: 'queued' },
+      { id: 'pf-2', serial_id: 'u1', state: 'queued' },
+      { id: 'pf-3', serial_id: 'u4', state: 'queued' },
+    ]);
+    expect(attached[0]?.event_id).toBe(u1Event?.id);
+
+    // Jalankan job foto bukti dulu, lalu majukan jam melewati tunda tunggu PDF, lalu jalankan job PDF.
+    await runPendingJobs(env);
+    env.clock.advance(60_000);
+    await runPendingJobs(env);
+    const rec = await findQcResult(env.DB, u1Data.qcResultId as string);
+    expect(rec?.pdfState).toBe('ready');
+    expect(rec?.pdfFileId).not.toBe('');
+    const view = rec ? await loadQcResultView(env, rec) : null;
+    expect(view?.buMove).toEqual({ from: 'A - Alfa', to: 'B - Beta' });
+    expect(view?.photos.filter((p) => p.state === 'done')).toHaveLength(2);
+    // Verifikasi isi PDF memuat perpindahan BU asal -> tujuan.
+    const pdfFile = await env.DB.prepare('SELECT drive_id FROM files WHERE id = ?')
+      .bind(rec?.pdfFileId ?? '')
+      .first<{ drive_id: string }>();
+    const storedPdf = pdfFile ? env.BRIDGE.state.files.get(pdfFile.drive_id) : undefined;
+    expect(storedPdf).toBeDefined();
+    const pdfBytes = new Uint8Array(Buffer.from(storedPdf?.base64 ?? '', 'base64'));
+    const pdfDoc = await PDFDocument.load(pdfBytes);
+    const pdfParts: string[] = [];
+    for (const page of pdfDoc.getPages()) {
+      const contents = page.node.Contents();
+      if (!contents) continue;
+      const streams =
+        contents instanceof PDFRawStream
+          ? [contents]
+          : 'asArray' in contents
+            ? contents
+                .asArray()
+                .map((ref) => pdfDoc.context.lookup(ref))
+                .filter((obj): obj is PDFRawStream => obj instanceof PDFRawStream)
+            : [];
+      for (const stream of streams) {
+        const filter = stream.dict.get(PDFName.of('Filter'));
+        const raw =
+          filter?.toString() === '/FlateDecode' ? inflateSync(stream.contents) : stream.contents;
+        const body = Buffer.from(raw).toString('latin1');
+        for (const match of body.matchAll(/<([0-9A-Fa-f]+)>\s*Tj|\(([^)]*)\)\s*Tj/g)) {
+          if (match[1]) pdfParts.push(Buffer.from(match[1], 'hex').toString('latin1'));
+          else if (match[2] !== undefined) pdfParts.push(match[2]);
+        }
+      }
+    }
+    expect(pdfParts.join('\n')).toContain('A - Alfa -> B - Beta');
   });
 });

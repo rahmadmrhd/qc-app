@@ -373,8 +373,23 @@ test('K2: menampilkan BU (buLabel) dan lokasi (locationLabel) di ringkasan, dan 
   first.unmount();
 
   fetchMock.mockResolvedValueOnce(jsonResponse({ ...DTO, buLabel: '', locationLabel: '' }));
-  renderPage();
+  const second = renderPage();
   await screen.findByRole('heading', { name: 'ZX30P-00418' });
   expect(screen.queryByText('BU:')).toBeNull();
   expect(screen.queryByText('Lokasi:')).toBeNull();
+  second.unmount();
+
+  // F1: cek ulang yang memindahkan BU menampilkan BU asal → tujuan.
+  fetchMock.mockResolvedValueOnce(
+    jsonResponse({
+      ...DTO,
+      buLabel: 'B - Beta',
+      buMove: { from: 'A - Alfa', to: 'B - Beta' },
+      locationLabel: 'Gudang Surabaya',
+    }),
+  );
+  renderPage();
+  await screen.findByRole('heading', { name: 'ZX30P-00418' });
+  expect(screen.getByText('A - Alfa → B - Beta')).toBeInTheDocument();
+  expect(screen.getByText('Gudang Surabaya')).toBeInTheDocument();
 });

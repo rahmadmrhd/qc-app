@@ -123,4 +123,35 @@ describe('saveConfirmSummaryOf', () => {
     expect(summary.newCount).toBe(2);
     expect(summary.failCount).toBe(2);
   });
+
+  test('F3: cek ulang Tidak lolos menampilkan BU serial saat ini (tidak menjanjikan pindah BU) dan stiker ×1', () => {
+    const failForm = {
+      versionId: 'v1',
+      version: 1,
+      formName: 'Form A',
+      answers: {},
+      verdict: 'fail' as const,
+      failNote: 'rusak',
+    };
+    const summary = saveConfirmSummaryOf([
+      row({
+        serial: 'E1',
+        buId: 'b2',
+        buLabel: 'B - Beta',
+        stickers: [{ stickerId: 'st1', name: 'Segel A', qty: 3 }],
+        existing: { id: 'x1', buId: 'b1', buCode: 'A', buName: 'Alfa' } as never,
+        qcForm: failForm,
+      }),
+    ]);
+    expect(summary.groups).toEqual([
+      {
+        bu: 'A - Alfa',
+        item: 'Item A',
+        location: 'Gudang',
+        testDate: '2026-11-01',
+        stickers: [{ name: 'Segel A', qty: 1 }],
+        count: 1,
+      },
+    ]);
+  });
 });

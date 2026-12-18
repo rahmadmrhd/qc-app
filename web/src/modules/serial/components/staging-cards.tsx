@@ -30,6 +30,7 @@ export type StagingCardsProps = Pick<
   | 'disabled'
   | 'defaultStickers'
   | 'qcFormByItem'
+  | 'failReportProblems'
 > & {
   /** Unggahan foto bukti yang berjalan/gagal; tiap kartu menampilkan milik barisnya dengan Ulangi/Buang/Batalkan. */
   uploadEntries?: readonly UploadEntry[];
@@ -59,6 +60,7 @@ interface CardViewProps {
   actorName: string;
   defaultStickers: readonly StagingSticker[] | undefined;
   formRequired: boolean;
+  failReportProblem: string | null;
 }
 
 const CardView = memo(function CardView({
@@ -76,8 +78,9 @@ const CardView = memo(function CardView({
   actorName,
   defaultStickers,
   formRequired,
+  failReportProblem,
 }: CardViewProps) {
-  const status = rowStatus(row, { formRequired });
+  const status = rowStatus(row, { formRequired, failReportProblem });
   const stampSerial = serialLabel(row);
   const stamp = useMemo<StampPreviewInput | undefined>(
     () =>
@@ -257,6 +260,7 @@ export function StagingCards({
   actorName = '',
   defaultStickers,
   qcFormByItem,
+  failReportProblems,
 }: StagingCardsProps) {
   // Adaptor ke `RowSelection` agar mode pilih tahan-lama kit dipakai ulang (pilihan sebenarnya tetap di baris draft).
   const selection = useMemo<RowSelection>(() => {
@@ -321,6 +325,7 @@ export function StagingCards({
             actorName={actorName}
             defaultStickers={defaultStickers?.get(`${row.itemId}|${row.buId}`)}
             formRequired={row.qcFormRequired === true || qcFormByItem?.has(row.itemId) === true}
+            failReportProblem={failReportProblems?.get(row.clientId) ?? null}
           />
         ))}
       </ul>

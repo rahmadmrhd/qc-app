@@ -14,11 +14,52 @@ import { caseNumberPeriod } from '@shared/serials';
 import { canWriteBu } from './access';
 import { reserveCaseNumber, runWithCaseNumber } from './case-repo';
 import { getSerialReport } from './report-read';
-import { insertReportStmt, loadReportByClientId } from './report-repo';
+import { insertReportStmt, loadReportByClientId, type SerialReportRow } from './report-repo';
 import { prepareReportUnits } from './report-units';
 import { SERIAL_CONFLICTS, validationError } from './service';
 
 const REPLAY_CONFLICT = 'Permintaan ini sudah dipakai';
+
+/**
+ * Memastikan kiriman ulang ber-`clientId` sama benar-benar milik pelaku, BU, dan himpunan serial/unit yang sama;
+ * bila berbeda (mis. `clientId` lama dipakai ulang untuk serial lain) ditolak `CONFLICT` generik, bukan sukses palsu.
+ */
+async function assertReportReplayMatches(
+  env: Env,
+  existing: SerialReportRow,
+  user: UserContext,
+  input: CreateSerialReportInput,
+): Promise<void> {
+  if (existing.created_by !== user.email || existing.bu_id.trim() !== input.buId) {
+    throw appError('CONFLICT', REPLAY_CONFLICT);
+  }
+  const stored = await env.DB.prepare(
+    `SELECT c.serial_id, s.serial, COALESCE(sn2.serial, '') AS serial2 FROM serial_cases c JOIN serials s ON s.id = c.serial_id LEFT JOIN serial_numbers sn2 ON sn2.serial_id = s.id AND sn2.slot = 2 AND ${liveWhere('sn2')} WHERE c.report_id = ? AND ${liveWhere('s')}`,
+  )
+    .bind(existing.id.trim())
+    .all<{ serial_id: string; serial: string; serial2: string }>();
+  if (stored.results.length !== input.units.length) {
+    throw appError('CONFLICT', REPLAY_CONFLICT);
+  }
+  const bySerial = new Map(stored.results.map((r) => [r.serial.trim(), r]));
+  for (const unit of input.units) {
+    const match = bySerial.get(unit.serial);
+    if (!match) throw appError('CONFLICT', REPLAY_CONFLICT);
+    if (unit.kind === 'existing' && match.serial_id.trim() !== unit.serialId) {
+      throw appError('CONFLICT', REPLAY_CONFLICT);
+    }
+    if (unit.serial2 !== undefined && match.serial2.trim() !== unit.serial2) {
+      throw appError('CONFLICT', REPLAY_CONFLICT);
+    }
+    if (unit.kind === 'new' && unit.serial2 === undefined && match.serial2.trim() !== '') {
+      throw appError('CONFLICT', REPLAY_CONFLICT);
+    }
+    bySerial.delete(unit.serial);
+  }
+  if (bySerial.size !== 0) {
+    throw appError('CONFLICT', REPLAY_CONFLICT);
+  }
+}
 
 /**
  * Membuat Laporan Rusak banyak unit (`serialReports.create`): satu baris induk `serial_reports` beserta 1..100
@@ -31,9 +72,7 @@ export async function createSerialReport(
 ): Promise<SerialReportDetailDto> {
   const preExisting = await loadReportByClientId(env.DB, input.clientId);
   if (preExisting) {
-    if (preExisting.created_by !== user.email) {
-      throw appError('CONFLICT', REPLAY_CONFLICT);
-    }
+    await assertReportReplayMatches(env, preExisting, user, input);
     return getSerialReport(env, user, { id: preExisting.id.trim() });
   }
 
@@ -59,9 +98,7 @@ export async function createSerialReport(
   const attempt = async (): Promise<void> => {
     const insideExisting = await loadReportByClientId(env.DB, input.clientId);
     if (insideExisting) {
-      if (insideExisting.created_by !== user.email) {
-        throw appError('CONFLICT', REPLAY_CONFLICT);
-      }
+      await assertReportReplayMatches(env, insideExisting, user, input);
       createdReportId = insideExisting.id.trim();
       return;
     }
@@ -140,10 +177,8 @@ export async function createSerialReport(
       // serial_numbers), baca ulang client_id laporan dulu agar kiriman ulang tetap idempoten.
       const raced = await loadReportByClientId(env.DB, input.clientId);
       if (raced) {
-        if (raced.created_by === user.email) {
-          return getSerialReport(env, user, { id: raced.id.trim() });
-        }
-        throw appError('CONFLICT', REPLAY_CONFLICT);
+        await assertReportReplayMatches(env, raced, user, input);
+        return getSerialReport(env, user, { id: raced.id.trim() });
       }
       throw mapDuplicateError(error, SERIAL_CONFLICTS);
     }

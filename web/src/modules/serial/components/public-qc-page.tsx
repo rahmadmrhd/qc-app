@@ -222,6 +222,11 @@ export function PublicQcPage({ token, onOpenSerial }: PublicQcPageProps) {
     }
   }
 
+  const buDisplay =
+    data.buMove && data.buMove.from !== '' && data.buMove.to !== ''
+      ? `${data.buMove.from} → ${data.buMove.to}`
+      : data.buLabel;
+
   return (
     <Shell>
       <header className="space-y-2">
@@ -261,12 +266,12 @@ export function PublicQcPage({ token, onOpenSerial }: PublicQcPageProps) {
         <p className="text-sm text-muted-foreground">
           {data.itemLabel} · diperiksa {formatDay(data.testDate)} oleh {data.actorName}
         </p>
-        {data.buLabel || data.locationLabel ? (
+        {buDisplay || data.locationLabel ? (
           <dl className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
-            {data.buLabel ? (
+            {buDisplay ? (
               <div className="flex items-center gap-1">
                 <dt className="font-medium text-foreground">BU:</dt>
-                <dd>{data.buLabel}</dd>
+                <dd>{buDisplay}</dd>
               </div>
             ) : null}
             {data.locationLabel ? (

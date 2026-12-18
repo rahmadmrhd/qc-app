@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import { touchQcFormsStmt } from '@server/modules/qcform/repo';
 import { seedBusinessUnit, seedRole, seedUser } from '@server-test/access-fixtures';
 import { brandIdOf, seedBrand, seedItem } from '@server-test/item-fixtures';
 import { restCall } from '@server-test/rest-call';
@@ -648,5 +649,53 @@ describe('validasi ketat simpan, itemCount, resultCount serial hidup, dan cap wa
     expect(got.resultCount).toBe(1);
     const list = (await call(ADMIN, 'qcForms.list', null)).data as Json;
     expect(list.items.find((f: Json) => f.id === form.id)?.resultCount).toBe(1);
+  });
+
+  test('F8: touchQcFormsStmt monotonik — tidak pernah memundurkan atau menyamai updated_at yang lebih baru (termasuk rollover .999Z)', async () => {
+    const form = await create({ name: 'Form Monotonik', itemIds: [] });
+    // Simulasikan transaksi lain baru menulis updated_at yang lebih baru (di ujung detik .999Z).
+    const concurrentAt = '2026-12-18T23:59:59.999Z';
+    await env.DB.prepare('UPDATE qc_forms SET updated_at = ? WHERE id = ?')
+      .bind(concurrentAt, form.id)
+      .run();
+
+    // Sentuh dengan waktu LEBIH LAMA dari nilai tersimpan (race dengan qcForms.save): harus maju +1ms, bukan mundur.
+    const olderNow = '2026-12-18T03:00:00.500Z';
+    await env.DB.batch(touchQcFormsStmt(env.DB, [form.id], olderNow, EDITOR));
+    const [afterOlder] = await rows(
+      'SELECT updated_at, updated_by FROM qc_forms WHERE id = ?',
+      form.id,
+    );
+    expect(afterOlder.updated_at).toBe('2026-12-19T00:00:00.000Z');
+    expect(afterOlder.updated_at > concurrentAt).toBe(true);
+    expect(afterOlder.updated_by).toBe(EDITOR);
+
+    // Sentuh dengan waktu SAMA persis dengan nilai tersimpan: harus tetap maju +1ms (ETag berubah).
+    await env.DB.batch(touchQcFormsStmt(env.DB, [form.id], afterOlder.updated_at, ADMIN));
+    const [afterEqual] = await rows(
+      'SELECT updated_at, updated_by FROM qc_forms WHERE id = ?',
+      form.id,
+    );
+    expect(afterEqual.updated_at).toBe('2026-12-19T00:00:00.001Z');
+    expect(afterEqual.updated_at > afterOlder.updated_at).toBe(true);
+
+    // Sentuh dengan waktu LEBIH BARU: memakai nilai baru itu langsung.
+    const newerNow = '2026-12-19T05:00:00.250Z';
+    await env.DB.batch(touchQcFormsStmt(env.DB, [form.id], newerNow, ADMIN));
+    const [afterNewer] = await rows('SELECT updated_at FROM qc_forms WHERE id = ?', form.id);
+    expect(afterNewer.updated_at).toBe(newerNow);
+
+    // Simpan basi yang masih membawa cap waktu `concurrentAt` ditolak 412.
+    const staleSave = await rest.put(`/qc-forms/${form.id}`, {
+      headers: { 'if-match': formatEtag(concurrentAt) },
+      body: {
+        id: form.id,
+        name: 'Form Monotonik Basi',
+        description: '',
+        fields: form.fields,
+        itemIds: [],
+      },
+    });
+    expect(staleSave.status).toBe(412);
   });
 });

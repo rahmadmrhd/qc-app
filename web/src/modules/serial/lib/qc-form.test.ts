@@ -262,7 +262,7 @@ describe('collectPendingFailedRows & toPendingFailedUnits', () => {
       failNote: 'port LAN mati',
     });
     expect(units[1]?.serial2).toBe('S2');
-    // Cek ulang memakai BU serial saat ini dan menandai isExisting (tanpa batas testDate lokal).
+    // Cek ulang memakai BU serial saat ini, menandai isExisting, dan mencatat BU tujuan yang diabaikan.
     expect(units[2]).toEqual({
       clientId: 'd',
       serial: 'SN-d',
@@ -272,6 +272,7 @@ describe('collectPendingFailedRows & toPendingFailedUnits', () => {
       testDate: '',
       failNote: 'cek ulang gagal',
       isExisting: true,
+      ignoredTargetBuLabel: 'OTH - Other',
     });
   });
 });
@@ -302,7 +303,12 @@ describe('buildNewReportChunks', () => {
         serial: 'EX2',
         buId: 'b2',
         buLabel: 'B2',
-        stickers: [],
+        locationId: 'loc-jkt',
+        note: 'catatan cek ulang',
+        stickers: [
+          { stickerId: 'st1', name: 'Segel A', qty: 1 },
+          { stickerId: 'st2', name: 'Segel B', qty: 0 },
+        ],
         proofPhotos: [{ id: 'pr-ex', mime: 'image/jpeg', size: 100, thumbUrl: '' }],
         qcForm: qc({ verdict: 'fail', failNote: 'cek ulang mati' }),
         existing: {
@@ -378,6 +384,9 @@ describe('buildNewReportChunks', () => {
           serialId: 'ser-ex',
           serial: 'EX1',
           serial2: 'EX2',
+          locationId: 'loc-jkt',
+          stickerIds: ['st1'],
+          note: 'catatan cek ulang',
           proofPhotoIds: ['pr-ex'],
           qcForm: {
             versionId: 'v1',

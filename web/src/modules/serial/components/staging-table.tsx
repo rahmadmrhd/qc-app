@@ -57,6 +57,8 @@ export interface StagingTableProps {
   defaultStickers?: ReadonlyMap<string, readonly StagingSticker[]>;
   /** Definisi Form QC per `itemId` untuk baris yang Tipenya berform (menandai baris yang belum mengisi form). */
   qcFormByItem?: ReadonlyMap<string, SerialItemQcFormDto>;
+  /** Pesan per `clientId` bagi baris Cek ulang Tidak lolos yang BU-nya tak bisa ditulis / nonaktif (tidak menahan baris lain). */
+  failReportProblems?: ReadonlyMap<string, string>;
   /** Mengantrekan berkas foto bukti untuk satu baris (hook unggah dipegang halaman). */
   onUploadFiles: (clientId: string, files: Parameters<ProofFieldUploads['add']>[0]) => void;
   onRetryUpload: (key: string) => void;
@@ -68,7 +70,7 @@ const NO_UPLOADS: readonly UploadEntry[] = [];
 /** Penanda sebuah baris: hasil dari server, rujukan yang harus dipilih ulang, atau kolom wajib yang kosong. */
 export function rowStatus(
   row: StagingRow,
-  options?: { formRequired?: boolean },
+  options?: { formRequired?: boolean; failReportProblem?: string | null },
 ): { tone: 'error' | 'warn' | 'ok'; text: string } {
   if (row.unresolved && row.unresolved.length > 0) {
     const names = row.unresolved.map((key) =>
@@ -79,6 +81,9 @@ export function rowStatus(
   // Baris Cek ulang yang serialnya punya laporan aktif atau sudah Rusak: tidak dapat disimpan dari Catat.
   const blocked = existingProblem(row);
   if (blocked !== null) return { tone: 'error', text: blocked };
+  if (options?.failReportProblem) {
+    return { tone: 'error', text: options.failReportProblem };
+  }
   if (row.result === 'duplicate') {
     return { tone: 'warn', text: row.message || 'Serial sudah terdaftar' };
   }
@@ -281,6 +286,8 @@ interface RowViewProps
   showQc: boolean;
   /** Tipe baris ini memerlukan Form QC. */
   formRequired: boolean;
+  /** Pesan baris Cek ulang Tidak lolos yang BU-nya tak bisa ditulis / nonaktif. */
+  failReportProblem: string | null;
   /** Unggahan baris ini saja (identitas tetap bila tak berubah, agar `memo` tidak menggambar ulang baris lain). */
   uploads: readonly UploadEntry[];
 }
@@ -305,8 +312,9 @@ const RowView = memo(function RowView({
   defaultStickers,
   showQc,
   formRequired,
+  failReportProblem,
 }: RowViewProps) {
-  const status = rowStatus(row, { formRequired });
+  const status = rowStatus(row, { formRequired, failReportProblem });
   const clientId = row.clientId;
   const rangeProps = checkboxProps(clientId);
   const selectedRef = useRef(row.selected);
@@ -509,6 +517,7 @@ export function StagingTable({
   onCancelUpload,
   defaultStickers,
   qcFormByItem,
+  failReportProblems,
 }: StagingTableProps) {
   const allSelected = rows.length > 0 && rows.every((row) => row.selected);
   const showQc = useMemo(
@@ -596,6 +605,7 @@ export function StagingTable({
               index={index}
               showQc={showQc}
               formRequired={row.qcFormRequired === true || qcFormByItem?.has(row.itemId) === true}
+              failReportProblem={failReportProblems?.get(row.clientId) ?? null}
               onSelect={onSelect}
               checkboxProps={checkboxProps}
               onEdit={onEdit}

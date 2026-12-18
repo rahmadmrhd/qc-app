@@ -324,6 +324,15 @@ export async function findLiveFormUpdatedAts(db: Db, ids: readonly string[]): Pr
 }
 
 /**
+ * Klausa SET `updated_at` monotonik naik untuk kolom ISO UTC `YYYY-MM-DDTHH:MM:SS.sssZ`: bila `updated_at` tersimpan
+ * lebih kecil dari `now`, tulis `now`; bila `updated_at >= now` (mis. transaksi lain baru menaikkan `updated_at`
+ * sebelum UPDATE ini berjalan), majukan 1 ms dari nilai tersimpan sambil menjaga format ISO UTC agar tidak pernah
+ * mundur atau menyamai versi serentak tersebut. Membutuhkan 4 bind berturut-turut: `(now, now, now, now)`.
+ */
+const MONOTONIC_ISO_UPDATED_AT_SET =
+  "updated_at = CASE WHEN updated_at < ? THEN ? WHEN updated_at LIKE '____-__-__T__:__:__.___Z' THEN COALESCE(CONCAT(LEFT(DATE_FORMAT(DATE_ADD(STR_TO_DATE(CONCAT(LEFT(updated_at, 23), '000'), '%Y-%m-%dT%H:%i:%s.%f'), INTERVAL 1000 MICROSECOND), '%Y-%m-%dT%H:%i:%s.%f'), 23), 'Z'), GREATEST(updated_at, ?)) ELSE GREATEST(updated_at, ?) END";
+
+/**
  * Memasang `ids` (Tipe hidup) ke form `formId` di dalam `batch()`: Tipe milik form lain DIPINDAHKAN. Hanya Tipe yang
  * tautannya benar-benar berubah yang dinaikkan `updated_at`/`updated_by`-nya agar tab Item lama ditolak 412. Penjaga
  * sesudahnya membatalkan batch (`CAS_FAIL_SQL`) bila ada yang tak terpasang (mis. Tipe terhapus pada saat yang sama).
@@ -342,9 +351,9 @@ export function claimItemsForFormStmts(
   return [
     db
       .prepare(
-        `UPDATE items SET qc_form_id = ?, updated_at = ?, updated_by = ? WHERE id IN (${marks}) AND deleted_at = '' AND (qc_form_id IS NULL OR qc_form_id <> ?)`,
+        `UPDATE items SET qc_form_id = ?, ${MONOTONIC_ISO_UPDATED_AT_SET}, updated_by = ? WHERE id IN (${marks}) AND deleted_at = '' AND (qc_form_id IS NULL OR qc_form_id <> ?)`,
       )
-      .bind(formId, now, actor, ...sorted, formId),
+      .bind(formId, now, now, now, now, actor, ...sorted, formId),
     db
       .prepare(
         `SELECT CASE WHEN (SELECT COUNT(*) FROM items WHERE id IN (${marks}) AND qc_form_id = ? AND deleted_at = '') <> ? THEN ${CAS_FAIL_SQL} ELSE 0 END AS guard_ok`,
@@ -353,7 +362,7 @@ export function claimItemsForFormStmts(
   ];
 }
 
-/** Melepas `ids` dari form `formId` (hanya yang memang miliknya) dan menaikkan `updated_at`/`updated_by`-nya. */
+/** Melepas `ids` dari form `formId` (hanya yang memang miliknya) dan menaikkan `updated_at`/`updated_by`-nya secara monotonik. */
 export function releaseItemsFromFormStmt(
   db: Db,
   formId: string,
@@ -366,9 +375,9 @@ export function releaseItemsFromFormStmt(
   return [
     db
       .prepare(
-        `UPDATE items SET qc_form_id = NULL, updated_at = ?, updated_by = ? WHERE qc_form_id = ? AND id IN (${sorted.map(() => '?').join(',')})`,
+        `UPDATE items SET qc_form_id = NULL, ${MONOTONIC_ISO_UPDATED_AT_SET}, updated_by = ? WHERE qc_form_id = ? AND id IN (${sorted.map(() => '?').join(',')})`,
       )
-      .bind(now, actor, formId, ...sorted),
+      .bind(now, now, now, now, actor, formId, ...sorted),
   ];
 }
 
@@ -381,12 +390,15 @@ export function releaseAllItemsStmt(
 ): DbStatement {
   return db
     .prepare(
-      'UPDATE items SET qc_form_id = NULL, updated_at = ?, updated_by = ? WHERE qc_form_id = ?',
+      `UPDATE items SET qc_form_id = NULL, ${MONOTONIC_ISO_UPDATED_AT_SET}, updated_by = ? WHERE qc_form_id = ?`,
     )
-    .bind(now, actor, formId);
+    .bind(now, now, now, now, actor, formId);
 }
 
-/** Menaikkan `updated_at`/`updated_by` form asal yang kehilangan Tipe karena dipindahkan ke form lain. */
+/**
+ * Menaikkan `updated_at`/`updated_by` form secara monotonik (tidak pernah memundurkan atau menyamai `updated_at` yang
+ * baru ditulis transaksi lain); dipakai saat Tipe dipindahkan/dilepas lewat `qcForms.save` atau `items.save`.
+ */
 export function touchQcFormsStmt(
   db: Db,
   formIds: readonly string[],
@@ -398,8 +410,8 @@ export function touchQcFormsStmt(
   return [
     db
       .prepare(
-        `UPDATE qc_forms SET updated_at = ?, updated_by = ? WHERE ${liveWhere()} AND id IN (${sorted.map(() => '?').join(',')})`,
+        `UPDATE qc_forms SET ${MONOTONIC_ISO_UPDATED_AT_SET}, updated_by = ? WHERE ${liveWhere()} AND id IN (${sorted.map(() => '?').join(',')})`,
       )
-      .bind(now, actor, ...sorted),
+      .bind(now, now, now, now, actor, ...sorted),
   ];
 }

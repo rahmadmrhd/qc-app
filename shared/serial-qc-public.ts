@@ -30,6 +30,8 @@ export interface SerialQcPublicDto {
   itemLabel: string;
   /** Label BU (`formatBuLabel`), mis. `CODE - Nama`. */
   buLabel?: string;
+  /** Perpindahan BU pada cek ulang yang memindahkan BU (`from` → `to`); hanya ada bila BU berpindah. */
+  buMove?: { from: string; to: string };
   /** Nama lokasi pengujian/unit. */
   locationLabel?: string;
   /** `YYYY-MM-DD`. */

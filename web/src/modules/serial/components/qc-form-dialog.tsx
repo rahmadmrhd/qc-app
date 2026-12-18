@@ -3,8 +3,9 @@ import type { QcAnswers } from '@shared/qc-form';
 import { QC_FORM_LIMITS } from '@shared/qc-form';
 import { SERIAL_PROOF_LIMITS } from '@shared/serials';
 import { Check, X } from 'lucide-react';
-import { type ReactNode, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { AttachmentView, FileDropZone } from '@/components/file-dialog';
+import type { UploadEntry } from '@/components/file-dialog/use-background-uploads';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import {
   AlertDialog,
@@ -106,6 +107,19 @@ export type QcFormDialogProps =
       stamp?: Omit<StampPreviewInput, 'serial'>;
     })
   | (CommonProps & {
+      /** Tiga langkah (Form QC, Foto bukti, Hasil): dipakai cek ulang massal Laporan (stiker ada di dialog induk). */
+      mode: 'recheck';
+      /** Antrean unggah milik dialog induk dan kunci pemilik sesi edit ini. */
+      proof: ProofSession;
+      ownerId: string;
+      /** Foto bukti yang sudah menempel pada unit sebelumnya (saat "Ubah form"). */
+      initialPhotos?: readonly ProofPhotoRef[];
+      /** Unggahan latar milik unit yang masih berjalan/gagal dari pembukaan sebelumnya (ikut dihitung ke kuota). */
+      extraPendingEntries?: readonly UploadEntry[];
+      /** Data cap foto kamera (tanpa serial; serial diambil dari `serials`). */
+      stamp?: Omit<StampPreviewInput, 'serial'>;
+    })
+  | (CommonProps & {
       /** Dua langkah (Form QC, Hasil): dipakai "Ubah baris", yang sudah punya foto dan stiker sendiri. */
       mode: 'edit';
     });
@@ -147,17 +161,45 @@ function Stepper({
   );
 }
 
-/** Foto bukti milik sesi dialog (bukan baris, yang belum ada): foto selesai masuk ke sini; ditutup tanpa Simpan = dibuang. */
-function useSessionPhotos(proof: ProofSession | undefined, ownerId: string | undefined) {
-  const [photos, setPhotos] = useState<ProofPhotoRef[]>([]);
-  const photosRef = useRef<ProofPhotoRef[]>([]);
+/**
+ * Foto bukti milik sesi dialog: memuat `initialPhotos` (jika mengubah isian yang sudah punya foto); foto baru selesai
+ * masuk ke sini, dan ditutup tanpa Simpan hanya membuang foto baru (bukan `initialPhotos`). Foto lama yang dihapus baru
+ * dibuang di server saat Simpan (`commit`).
+ */
+function useSessionPhotos(
+  proof: ProofSession | undefined,
+  ownerId: string | undefined,
+  initialPhotos: readonly ProofPhotoRef[] | undefined,
+) {
+  const [photos, setPhotos] = useState<ProofPhotoRef[]>(() => [...(initialPhotos ?? [])]);
+  const photosRef = useRef<ProofPhotoRef[]>(photos);
+  photosRef.current = photos;
+  const knownRef = useRef(new Set((initialPhotos ?? []).map((photo) => photo.id)));
+  const addedRef = useRef(new Set<string>());
+  const removedRef = useRef(new Set<string>());
   const committedRef = useRef(false);
   const proofRef = useRef(proof);
   proofRef.current = proof;
+
+  // Foto latar milik unit (dari pembukaan sebelumnya) yang baru selesai selagi dialog terbuka ikut masuk daftar.
+  useEffect(() => {
+    if (!initialPhotos || initialPhotos.length === 0) return;
+    const fresh = initialPhotos.filter((photo) => !knownRef.current.has(photo.id));
+    if (fresh.length === 0) return;
+    for (const photo of fresh) knownRef.current.add(photo.id);
+    setPhotos((list) => {
+      const next = [...list, ...fresh.filter((photo) => !list.some((x) => x.id === photo.id))];
+      photosRef.current = next;
+      return next;
+    });
+  }, [initialPhotos]);
+
   useLayoutEffect(() => {
     if (!ownerId) return;
     return proofRef.current?.attach(ownerId, (photo) => {
       if (photosRef.current.length >= SERIAL_PROOF_LIMITS.perEntryMax) return false;
+      addedRef.current.add(photo.id);
+      knownRef.current.add(photo.id);
       const next = [...photosRef.current, photo];
       photosRef.current = next;
       setPhotos(next);
@@ -165,20 +207,26 @@ function useSessionPhotos(proof: ProofSession | undefined, ownerId: string | und
     });
   }, [ownerId]);
 
-  // Ditutup dengan cara apa pun selain Simpan: unggahan dibatalkan, foto selesai yang belum dikonfirmasi dibuang.
+  // Ditutup dengan cara apa pun selain Simpan: unggahan sesi ini dibatalkan, foto BARU yang belum dikonfirmasi dibuang.
   useLayoutEffect(() => {
     if (!ownerId) return;
+    committedRef.current = false;
     return () => {
       if (committedRef.current) return;
       proofRef.current?.uploads.cancelOwner(ownerId);
-      if (photosRef.current.length > 0) {
-        void discardProofPhotos(photosRef.current.map((photo) => photo.id));
+      if (addedRef.current.size > 0) {
+        void discardProofPhotos([...addedRef.current]);
       }
     };
   }, [ownerId]);
 
   function remove(id: string) {
-    void discardProofPhotos([id]);
+    if (addedRef.current.has(id)) {
+      addedRef.current.delete(id);
+      void discardProofPhotos([id]);
+    } else {
+      removedRef.current.add(id);
+    }
     const next = photosRef.current.filter((photo) => photo.id !== id);
     photosRef.current = next;
     setPhotos(next);
@@ -187,9 +235,13 @@ function useSessionPhotos(proof: ProofSession | undefined, ownerId: string | und
   return {
     photos,
     photosRef,
+    addedRef,
     remove,
     commit: () => {
       committedRef.current = true;
+      if (removedRef.current.size > 0) {
+        void discardProofPhotos([...removedRef.current]);
+      }
     },
   };
 }
@@ -215,9 +267,13 @@ export function QcFormDialog(props: QcFormDialogProps) {
     onCancel,
   } = props;
   const mode = props.mode ?? 'full';
+  const hasPhotosStep = mode === 'full' || mode === 'recheck';
+  const hasStickersStep = mode === 'full';
   const proof = props.mode === 'edit' ? undefined : props.proof;
   const ownerId = props.mode === 'edit' ? undefined : props.ownerId;
   const stampBase = props.mode === 'edit' ? undefined : props.stamp;
+  const initialPhotos = props.mode === 'recheck' ? props.initialPhotos : undefined;
+  const extraPendingEntries = props.mode === 'recheck' ? (props.extraPendingEntries ?? []) : [];
   const steps = stepsFor(mode);
   const isPair = serials.length === 2;
 
@@ -246,19 +302,25 @@ export function QcFormDialog(props: QcFormDialogProps) {
   );
   const [confirmCancel, setConfirmCancel] = useState(false);
 
-  const session = useSessionPhotos(proof, ownerId);
+  const session = useSessionPhotos(proof, ownerId, initialPhotos);
   const own = proof && ownerId ? proof.uploads.forOwner(ownerId) : undefined;
-  const running = own ? own.entries.filter((entry) => entry.phase !== 'failed').length : 0;
+  const pendingEntries = useMemo(
+    () => [...extraPendingEntries, ...(own?.entries ?? [])],
+    [extraPendingEntries, own?.entries],
+  );
+  const running = pendingEntries.filter((entry) => entry.phase !== 'failed').length;
   const max = SERIAL_PROOF_LIMITS.perEntryMax;
   const room = Math.max(0, max - session.photos.length - running);
 
-  // Stiker: pilihan eksplisit hanya terbentuk setelah daftar termuat; mode edit tak punya langkah stiker.
+  // Stiker: pilihan eksplisit hanya terbentuk setelah daftar termuat; mode edit/recheck tak punya langkah stiker.
   const applicable = useApplicableStickers(
-    mode === 'edit' ? '' : item.itemId,
-    mode === 'edit' ? '' : item.buId,
+    hasStickersStep ? item.itemId : '',
+    hasStickersStep ? item.buId : '',
   );
-  const initialStickers = props.mode === 'edit' ? null : (props.initialStickers ?? null);
-  const initialStickerNames = props.mode === 'edit' ? undefined : props.initialStickerNames;
+  const initialStickers =
+    props.mode === 'full' || props.mode === undefined ? (props.initialStickers ?? null) : null;
+  const initialStickerNames =
+    props.mode === 'full' || props.mode === undefined ? props.initialStickerNames : undefined;
   const [chosen, setChosen] = useState<Map<string, number> | null>(() =>
     initialStickers ? new Map(initialStickers) : null,
   );
@@ -268,8 +330,9 @@ export function QcFormDialog(props: QcFormDialogProps) {
 
   const step = steps[index]?.id ?? 'form';
   const formProblem = answersProblem(definition.fields, answers);
-  const photoProblem =
-    mode === 'full' ? photosProblem(proofMin, session.photos.length + running) : null;
+  const photoProblem = hasPhotosStep
+    ? photosProblem(proofMin, session.photos.length + running)
+    : null;
   const resultProblem = failNoteProblem(verdict, failNote);
   const problem =
     step === 'form'
@@ -280,7 +343,7 @@ export function QcFormDialog(props: QcFormDialogProps) {
           ? resultProblem
           : null;
   const last = index === steps.length - 1;
-  const hasWork = session.photos.length > 0 || (own?.entries.length ?? 0) > 0;
+  const hasWork = session.addedRef.current.size > 0 || (own?.entries.length ?? 0) > 0;
 
   const stamp = useMemo<StampPreviewInput | undefined>(
     () => (stampBase ? { ...stampBase, serial: serials.join(' / ') } : undefined),
@@ -418,7 +481,7 @@ export function QcFormDialog(props: QcFormDialogProps) {
               <PhotoAddButtons triggers={triggers} />
               <AttachmentView
                 items={photoItems}
-                pending={own.entries}
+                pending={pendingEntries}
                 layout="grid"
                 label={serials.join(' / ')}
                 onRemove={session.remove}
@@ -554,7 +617,7 @@ export function QcFormDialog(props: QcFormDialogProps) {
             {index === 0 ? 'Batal' : 'Kembali'}
           </Button>
           <Button type="button" color="primary" disabled={problem !== null} onClick={next}>
-            {last ? (mode === 'edit' ? 'Simpan isian' : 'Tambahkan ke draft') : 'Lanjut'}
+            {last ? (mode === 'full' ? 'Tambahkan ke draft' : 'Simpan isian') : 'Lanjut'}
           </Button>
         </DialogFooter>
 

@@ -86,7 +86,7 @@ interface EventDraft {
   team?: 'qc' | 'service';
 }
 
-interface StickerRaise {
+export interface StickerRaise {
   /** `serial_stickers` upsert dan pendengar stok (`serial.stickers_added`), dipasang ke batch aksi. */
   statements: DbStatement[];
   changes: SerialChangeDto[];

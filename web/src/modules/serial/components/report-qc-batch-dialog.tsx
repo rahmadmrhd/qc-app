@@ -1,15 +1,21 @@
 import { formatBuLabel } from '@shared/business-units';
-import type { SerialExistingDto, SerialReportUnitDto } from '@shared/contract';
+import type { SerialExistingDto, SerialItemQcFormDto, SerialReportUnitDto } from '@shared/contract';
 import {
   extractMentionTokens,
   findUnknownMentions,
   type SerialMentionCandidate,
 } from '@shared/serial-mentions';
-import { normalizeSerial, SERIAL_LIMITS } from '@shared/serials';
+import {
+  normalizeSerial,
+  proofMinimumOf,
+  SERIAL_LIMITS,
+  SERIAL_PROOF_LIMITS,
+} from '@shared/serials';
 import { useQuery } from '@tanstack/react-query';
-import { type FormEvent, useEffect, useMemo, useRef, useState } from 'react';
+import { type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { FieldError } from '@/components/field-error';
+import { AttachmentView } from '@/components/file-dialog';
 import { FormDialogShell } from '@/components/form-dialog-shell';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
@@ -20,19 +26,24 @@ import { api } from '@/lib/api';
 import { ApiError } from '@/lib/api/api-error';
 import { describeError } from '@/lib/api/describe-error';
 import { newUuid } from '@/lib/uuid';
+import { useMe } from '@/modules/auth/use-me';
 import { WysiwygEditor } from '@/modules/markdown/wysiwyg-editor';
 import { serialKeys } from '../keys';
 import { serialLabel } from '../lib/labels';
 import { todayWib } from '../lib/locations';
 import { createSerialMentionExtension } from '../lib/mention-extension';
+import type { ProofPhotoRef } from '../lib/proof-source';
 import { type QcVerdict, type StagingQcForm, toRowQcForm } from '../lib/qc-form';
+import { type ProofSession, useProofSinks, useProofUploads } from '../lib/use-proof-uploads';
 import { useSerialLocations } from '../lib/use-serial-locations';
 import {
+  discardProofPhotos,
   serialServiceLocationsQueryOptions,
   serialStickerOptionsQueryOptions,
   useActSerialReportBatch,
 } from '../queries';
 import { RecheckStickerList } from './act-fields';
+import { ProofPhotoField } from './proof-photo-field';
 import { QcFormDialog } from './qc-form-dialog';
 import { choicesFor, RecheckBuField, useWritableBus } from './recheck-bu-field';
 import { SerialLocationField } from './serial-location-field';
@@ -68,11 +79,36 @@ const ACTION_DESC: Record<QcBatchAction, string> = {
 
 const FORM_ID = 'serial-report-qc-batch-form';
 
+interface FrozenLookup {
+  byId: Map<string, SerialExistingDto>;
+  bySerial: Map<string, SerialExistingDto>;
+}
+
 interface ItemGroup {
   itemId: string;
   itemLabel: string;
   sampleSerialId: string;
   serials: string[];
+}
+
+function matchesDefinition(
+  filled: StagingQcForm | undefined,
+  def: SerialItemQcFormDto,
+): filled is StagingQcForm {
+  if (filled === undefined) return false;
+  if (filled.versionId !== def.versionId) return false;
+  if (filled.formId !== undefined && filled.formId !== def.formId) return false;
+  return true;
+}
+
+function buildLookupIndex(found: readonly SerialExistingDto[]): FrozenLookup {
+  const byId = new Map<string, SerialExistingDto>();
+  const bySerial = new Map<string, SerialExistingDto>();
+  for (const entry of found) {
+    byId.set(entry.id, entry);
+    bySerial.set(entry.serial, entry);
+  }
+  return { byId, bySerial };
 }
 
 function ItemStickerSection({
@@ -125,7 +161,8 @@ function ItemStickerSection({
 
 /**
  * Dialog Aksi Massal QC (`serial: edit`): menampilkan chip `Tipe · Serial` dengan tombol `×`, tanggal, tujuan/stiker
- * per tipe item, catatan opsional, dan submit atomik lewat `serialReports.actBatch`.
+ * per tipe item, Form QC & foto bukti wajib per unit pada cek ulang, catatan opsional, dan submit atomik lewat
+ * `serialReports.actBatch`.
  */
 export function ReportQcBatchDialog({
   open,
@@ -138,6 +175,7 @@ export function ReportQcBatchDialog({
   units,
   onDone,
 }: ReportQcBatchDialogProps) {
+  const me = useMe();
   const today = todayWib();
   const actBatch = useActSerialReportBatch();
   const { locations: activeLocations } = useSerialLocations();
@@ -154,6 +192,8 @@ export function ReportQcBatchDialog({
   const [selectedUnits, setSelectedUnits] = useState<SerialReportUnitDto[]>(() =>
     open ? [...units] : [],
   );
+  const selectedUnitsRef = useRef(selectedUnits);
+  selectedUnitsRef.current = selectedUnits;
   const [occurredOn, setOccurredOn] = useState(today);
   const [message, setMessage] = useState('');
   const [toLocation, setToLocation] = useState({ id: '', label: '' });
@@ -164,19 +204,96 @@ export function ReportQcBatchDialog({
   });
   const [stickersByItem, setStickersByItem] = useState<Record<string, Set<string>>>({});
   const [qcFormsBySerial, setQcFormsBySerial] = useState<Record<string, StagingQcForm>>({});
-  const [editingUnitId, setEditingUnitId] = useState<string | null>(null);
+  const [proofPhotosBySerial, setProofPhotosBySerial] = useState<Record<string, ProofPhotoRef[]>>(
+    {},
+  );
+  const proofPhotosRef = useRef(proofPhotosBySerial);
+  proofPhotosRef.current = proofPhotosBySerial;
+  const [frozenLookup, setFrozenLookup] = useState<FrozenLookup | null>(null);
+  const [editingUnit, setEditingUnit] = useState<{ serialId: string; ownerId: string } | null>(
+    null,
+  );
+  const editSeqRef = useRef(0);
+  const committedOwnersRef = useRef(new Map<string, string>());
+  const submittedRef = useRef(false);
+  // Jejak kiriman terakhir: kirim ulang tanpa perubahan memakai `clientId` sama; mengubah jawaban/foto/isi -> `clientId` baru.
+  const lastSubmitRef = useRef<{ clientId: string; fingerprint: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
 
-  // Hanya reset saat dialog baru dibuka: pembaruan latar `report` tiap 30 dtk tidak boleh menghapus isian Form QC.
-  const wasOpenRef = useRef(false);
+  // Antrean unggah latar foto bukti milik dialog ini: melayani langkah foto `QcFormDialog` dan unit wajib foto tanpa form.
+  const proofSinks = useProofSinks();
+  const proofUploads = useProofUploads({
+    onAdd: (owner, photo) => {
+      const delivered = proofSinks.deliver(owner, photo);
+      if (delivered !== undefined) return delivered;
+      const serialId = committedOwnersRef.current.get(owner) ?? owner;
+      if (!selectedUnitsRef.current.some((u) => u.serialId === serialId)) return false;
+      const current = proofPhotosRef.current[serialId] ?? [];
+      if (current.length >= SERIAL_PROOF_LIMITS.perEntryMax) return false;
+      const updated = [...current, photo];
+      proofPhotosRef.current = { ...proofPhotosRef.current, [serialId]: updated };
+      setProofPhotosBySerial((prev) => ({
+        ...prev,
+        [serialId]: [...(prev[serialId] ?? []), photo],
+      }));
+      return true;
+    },
+  });
+  const proofUploadsRef = useRef(proofUploads);
+  proofUploadsRef.current = proofUploads;
+  const proofSession = useMemo<ProofSession>(
+    () => ({ uploads: proofUploads, attach: proofSinks.attach }),
+    [proofUploads, proofSinks],
+  );
+  const retryUpload = useCallback(
+    (key: string) => proofUploadsRef.current.forOwner('').retry(key),
+    [],
+  );
+  const cancelUpload = useCallback(
+    (key: string) => proofUploadsRef.current.forOwner('').remove(key),
+    [],
+  );
+
+  const discardAllDraftProofs = useCallback(() => {
+    const owners = new Set(proofUploadsRef.current.entries.map((entry) => entry.owner));
+    for (const owner of owners) proofUploadsRef.current.cancelOwner(owner);
+    committedOwnersRef.current.clear();
+    if (submittedRef.current) return;
+    const ids = Object.values(proofPhotosRef.current).flatMap((list) => list.map((p) => p.id));
+    if (ids.length > 0) void discardProofPhotos(ids);
+  }, []);
+
+  // Unmount (mis. halaman ditinggalkan): batalkan unggahan dan buang foto draft yang belum terkirim.
   useEffect(() => {
+    submittedRef.current = false;
+    return () => {
+      discardAllDraftProofs();
+    };
+  }, [discardAllDraftProofs]);
+
+  // Reset saat dialog baru dibuka ATAU saat prop `action` berganti walau `open` tetap true; pembaruan latar `report`
+  // tiap 30 dtk (prop `units` baru dengan `open`/`action` sama) tidak boleh menghapus isian Form QC atau foto.
+  const prevSessionRef = useRef<{ open: boolean; action: QcBatchAction }>({ open: false, action });
+  useEffect(() => {
+    const prev = prevSessionRef.current;
     if (!open) {
-      wasOpenRef.current = false;
+      if (prev.open) {
+        discardAllDraftProofs();
+        setProofPhotosBySerial({});
+        setFrozenLookup(null);
+        setEditingUnit(null);
+      }
+      prevSessionRef.current = { open: false, action };
       return;
     }
-    if (wasOpenRef.current) return;
-    wasOpenRef.current = true;
+    if (prev.open && prev.action === action) return;
+    if (prev.open) {
+      discardAllDraftProofs();
+    }
+    submittedRef.current = false;
+    prevSessionRef.current = { open: true, action };
+    lastSubmitRef.current = null;
     setClientId(newUuid());
     setSelectedUnits([...units]);
     setOccurredOn(todayWib());
@@ -186,13 +303,14 @@ export function ReportQcBatchDialog({
     setTargetBu({ buId, buLabel: formatBuLabel({ code: buCode, name: buName }) });
     setStickersByItem({});
     setQcFormsBySerial({});
-    setEditingUnitId(null);
+    setProofPhotosBySerial({});
+    setFrozenLookup(null);
+    setEditingUnit(null);
     setError(null);
     setFieldErrors({});
-  }, [open, units, buId, buCode, buName]);
+  }, [open, action, units, buId, buCode, buName, discardAllDraftProofs]);
 
-  // Cek ulang massal: muat definisi Form QC aktif terbaru + hasil terakhir tiap unit lewat `serials.lookupMany`
-  // (tanpa saringan status/BU item; di-cache query menurut daftar serial terurut).
+  // Cek ulang massal: muat definisi Form QC aktif terbaru + wajib foto + hasil terakhir tiap unit lewat `serials.lookupMany`.
   const lookupSerials = useMemo(
     () =>
       isRecheck ? [...new Set(units.map((u) => u.serial).filter((s) => s !== ''))].sort() : [],
@@ -213,40 +331,123 @@ export function ReportQcBatchDialog({
     staleTime: 30_000,
     retry: false,
   });
-  const lookupMap = useMemo(() => {
-    const byId = new Map<string, SerialExistingDto>();
-    const bySerial = new Map<string, SerialExistingDto>();
-    for (const entry of lookupQuery.data?.found ?? []) {
-      byId.set(entry.id, entry);
-      bySerial.set(entry.serial, entry);
+
+  // Bekukan definisi form per unit saat dialog dibuka (seperti `ActDialog`): refetch 30 dtk dengan versi baru tidak
+  // membongkar isian atau mengganti key dialog. Namun jika form suatu unit benar-benar DILEPAS (`qcForm` hilang),
+  // cabut definisi formnya dari peta beku sehingga isian lamanya ikut dibuang dan tidak dikirim.
+  useEffect(() => {
+    if (!open || !isRecheck || !lookupQuery.isSuccess || !lookupQuery.data) return;
+    const liveFound = lookupQuery.data.found;
+    if (frozenLookup === null) {
+      setFrozenLookup(buildLookupIndex(liveFound));
+      return;
     }
-    return { byId, bySerial };
-  }, [lookupQuery.data]);
-  const lookupOf = (unit: SerialReportUnitDto): SerialExistingDto | undefined =>
-    lookupMap.byId.get(unit.serialId) ?? lookupMap.bySerial.get(unit.serial);
+    const liveIndex = buildLookupIndex(liveFound);
+    let changed = false;
+    const nextById = new Map(frozenLookup.byId);
+    const nextBySerial = new Map(frozenLookup.bySerial);
+    for (const [id, entry] of frozenLookup.byId) {
+      if (!entry.qcForm) continue;
+      const fresh = liveIndex.byId.get(id) ?? liveIndex.bySerial.get(entry.serial);
+      if (fresh && fresh.qcForm === undefined) {
+        const { qcForm: _detached, ...stripped } = entry;
+        nextById.set(id, stripped);
+        nextBySerial.set(entry.serial, stripped);
+        changed = true;
+      }
+    }
+    if (changed) setFrozenLookup({ byId: nextById, bySerial: nextBySerial });
+  }, [open, isRecheck, frozenLookup, lookupQuery.isSuccess, lookupQuery.data]);
+
+  const lookupOf = useCallback(
+    (unit: SerialReportUnitDto): SerialExistingDto | undefined =>
+      frozenLookup?.byId.get(unit.serialId) ?? frozenLookup?.bySerial.get(unit.serial),
+    [frozenLookup],
+  );
+
+  // Buang isian form unit yang tidak lagi terpilih, formnya dilepas, atau versi/formId-nya tak cocok definisi beku.
+  useEffect(() => {
+    if (!open || !isRecheck || frozenLookup === null) return;
+    const activeById = new Map(selectedUnits.map((u) => [u.serialId, u]));
+    setQcFormsBySerial((prev) => {
+      let changed = false;
+      const next: Record<string, StagingQcForm> = {};
+      for (const [serialId, filled] of Object.entries(prev)) {
+        const unit = activeById.get(serialId);
+        const def = unit ? lookupOf(unit)?.qcForm : undefined;
+        if (def && matchesDefinition(filled, def)) {
+          next[serialId] = filled;
+        } else {
+          changed = true;
+        }
+      }
+      return changed ? next : prev;
+    });
+  }, [open, isRecheck, selectedUnits, frozenLookup, lookupOf]);
+
   const formUnits = useMemo(() => {
-    if (!isRecheck) return [];
+    if (!isRecheck || frozenLookup === null) return [];
     const list: {
       unit: SerialReportUnitDto;
       found: SerialExistingDto;
       definition: NonNullable<SerialExistingDto['qcForm']>;
+      proofMin: number;
     }[] = [];
     for (const unit of selectedUnits) {
-      const found = lookupMap.byId.get(unit.serialId) ?? lookupMap.bySerial.get(unit.serial);
-      if (found?.qcForm) list.push({ unit, found, definition: found.qcForm });
+      const found = lookupOf(unit);
+      if (found?.qcForm) {
+        list.push({ unit, found, definition: found.qcForm, proofMin: proofMinimumOf(found) });
+      }
     }
     return list;
-  }, [isRecheck, selectedUnits, lookupMap]);
-  const filledFormCount = formUnits.filter(
-    ({ unit }) => qcFormsBySerial[unit.serialId] !== undefined,
+  }, [isRecheck, selectedUnits, frozenLookup, lookupOf]);
+
+  const proofRequiredUnits = useMemo(() => {
+    if (!isRecheck || frozenLookup === null) return [];
+    const list: { unit: SerialReportUnitDto; proofMin: number }[] = [];
+    for (const unit of selectedUnits) {
+      const found = lookupOf(unit);
+      const min = found ? proofMinimumOf(found) : 0;
+      if (min > 0) list.push({ unit, proofMin: min });
+    }
+    return list;
+  }, [isRecheck, selectedUnits, frozenLookup, lookupOf]);
+
+  const filledFormCount = formUnits.filter(({ unit, definition }) =>
+    matchesDefinition(qcFormsBySerial[unit.serialId], definition),
   ).length;
   const unfilledFormCount = formUnits.length - filledFormCount;
+
+  const missingProofCount = proofRequiredUnits.filter(
+    ({ unit, proofMin }) => (proofPhotosBySerial[unit.serialId]?.length ?? 0) < proofMin,
+  ).length;
+
   const editingEntry =
-    editingUnitId === null
+    editingUnit === null
       ? undefined
-      : formUnits.find(({ unit }) => unit.serialId === editingUnitId);
-  const recheckLookupLoading = isRecheck && lookupSerials.length > 0 && lookupQuery.isPending;
-  const recheckLookupError = isRecheck && lookupSerials.length > 0 && lookupQuery.isError;
+      : formUnits.find(({ unit }) => unit.serialId === editingUnit.serialId);
+
+  // Tutup sub-dialog jika form unit yang sedang dibuka ternyata dilepas.
+  useEffect(() => {
+    if (editingUnit !== null && editingEntry === undefined) {
+      setEditingUnit(null);
+    }
+  }, [editingUnit, editingEntry]);
+
+  const recheckLookupLoading =
+    isRecheck && lookupSerials.length > 0 && frozenLookup === null && lookupQuery.isPending;
+  const recheckLookupError =
+    isRecheck && lookupSerials.length > 0 && frozenLookup === null && lookupQuery.isError;
+  const proofUploadsBlocked = isRecheck && proofUploads.blocking;
+
+  const entriesForSerial = useCallback(
+    (serialId: string) =>
+      proofUploads.entries.filter(
+        (entry) =>
+          entry.owner === serialId || committedOwnersRef.current.get(entry.owner) === serialId,
+      ),
+    [proofUploads.entries],
+  );
 
   const serviceList = serviceLocations.data?.locations ?? [];
   const needsServiceChoice = action === 'send' && serviceList.length > 1;
@@ -347,18 +548,50 @@ export function ReportQcBatchDialog({
     (action === 'recheck_pass' && targetBu.buId === '') ||
     recheckLookupLoading ||
     recheckLookupError ||
-    (isRecheck && unfilledFormCount > 0);
+    proofUploadsBlocked ||
+    (isRecheck && (unfilledFormCount > 0 || missingProofCount > 0));
 
   const stickerBuId = action === 'recheck_pass' ? targetBu.buId : buId;
+  const effectiveBuLabel =
+    action === 'recheck_pass' ? targetBu.buLabel : formatBuLabel({ code: buCode, name: buName });
 
-  function copyAnswersToPeers(sourceSerialId: string, versionId: string) {
+  function removeUnit(serialId: string) {
+    // Batalkan unggahan latar & buang foto draft unit yang dilepas dari daftar.
+    proofUploadsRef.current.cancelOwner(serialId);
+    for (const [owner, target] of committedOwnersRef.current.entries()) {
+      if (target === serialId) {
+        proofUploadsRef.current.cancelOwner(owner);
+        committedOwnersRef.current.delete(owner);
+      }
+    }
+    const droppedPhotos = proofPhotosRef.current[serialId] ?? [];
+    if (droppedPhotos.length > 0) {
+      void discardProofPhotos(droppedPhotos.map((p) => p.id));
+    }
+    setSelectedUnits((prev) => prev.filter((u) => u.serialId !== serialId));
+    setQcFormsBySerial((prev) => {
+      if (!(serialId in prev)) return prev;
+      const next = { ...prev };
+      delete next[serialId];
+      return next;
+    });
+    setProofPhotosBySerial((prev) => {
+      if (!(serialId in prev)) return prev;
+      const next = { ...prev };
+      delete next[serialId];
+      return next;
+    });
+  }
+
+  function copyAnswersToPeers(sourceSerialId: string, definition: SerialItemQcFormDto) {
     const source = qcFormsBySerial[sourceSerialId];
-    if (!source) return;
+    if (!matchesDefinition(source, definition)) return;
     const peers = formUnits.filter(
-      ({ unit, definition }) =>
+      ({ unit, definition: peerDef }) =>
         unit.serialId !== sourceSerialId &&
-        definition.versionId === versionId &&
-        qcFormsBySerial[unit.serialId] === undefined,
+        peerDef.versionId === definition.versionId &&
+        peerDef.formId === definition.formId &&
+        !matchesDefinition(qcFormsBySerial[unit.serialId], peerDef),
     );
     if (peers.length === 0) return;
     setQcFormsBySerial((prev) => {
@@ -388,30 +621,43 @@ export function ReportQcBatchDialog({
     if (submitDisabled) return;
     setError(null);
     setFieldErrors({});
+    const body = {
+      id: reportId,
+      action,
+      occurredOn,
+      message,
+      ...(showLocationField && toLocation.id !== '' ? { toLocationId: toLocation.id } : {}),
+      ...(action === 'send' && shipmentNote.trim() !== ''
+        ? { shipmentNote: shipmentNote.trim() }
+        : {}),
+      ...(action === 'recheck_pass' && targetBu.buId !== '' && targetBu.buId !== buId
+        ? { buId: targetBu.buId }
+        : {}),
+      rows: selectedUnits.map((u) => {
+        const picked = [...(stickersByItem[u.itemId] ?? [])];
+        const def = isRecheck ? lookupOf(u)?.qcForm : undefined;
+        const filled = def ? qcFormsBySerial[u.serialId] : undefined;
+        const validFilled = def && matchesDefinition(filled, def) ? filled : undefined;
+        const photos = isRecheck ? (proofPhotosBySerial[u.serialId] ?? []) : [];
+        return {
+          serialId: u.serialId,
+          ...(picked.length > 0 ? { stickerIds: picked } : {}),
+          ...(validFilled ? { qcForm: toRowQcForm(validFilled) } : {}),
+          ...(photos.length > 0 ? { proofPhotoIds: photos.map((p) => p.id) } : {}),
+        };
+      }),
+    };
+    const fingerprint = JSON.stringify(body);
+    let effectiveClientId = clientId;
+    if (lastSubmitRef.current !== null && lastSubmitRef.current.fingerprint !== fingerprint) {
+      effectiveClientId = newUuid();
+      setClientId(effectiveClientId);
+    }
+    lastSubmitRef.current = { clientId: effectiveClientId, fingerprint };
     try {
-      await actBatch.mutateAsync({
-        id: reportId,
-        clientId,
-        action,
-        occurredOn,
-        message,
-        ...(showLocationField && toLocation.id !== '' ? { toLocationId: toLocation.id } : {}),
-        ...(action === 'send' && shipmentNote.trim() !== ''
-          ? { shipmentNote: shipmentNote.trim() }
-          : {}),
-        ...(action === 'recheck_pass' && targetBu.buId !== '' && targetBu.buId !== buId
-          ? { buId: targetBu.buId }
-          : {}),
-        rows: selectedUnits.map((u) => {
-          const picked = [...(stickersByItem[u.itemId] ?? [])];
-          const filled = isRecheck ? qcFormsBySerial[u.serialId] : undefined;
-          return {
-            serialId: u.serialId,
-            ...(picked.length > 0 ? { stickerIds: picked } : {}),
-            ...(filled ? { qcForm: toRowQcForm(filled) } : {}),
-          };
-        }),
-      });
+      await actBatch.mutateAsync({ ...body, clientId: effectiveClientId });
+      submittedRef.current = true;
+      lastSubmitRef.current = null;
       setClientId(newUuid());
       toast.success(`${ACTION_TITLE[action]} berhasil (${selectedUnits.length} unit)`);
       onOpenChange(false);
@@ -424,12 +670,18 @@ export function ReportQcBatchDialog({
     }
   }
 
+  const showUnitSection =
+    isRecheck &&
+    !recheckLookupLoading &&
+    !recheckLookupError &&
+    (formUnits.length > 0 || proofRequiredUnits.length > 0);
+
   return (
     <>
       <FormDialogShell
         open={open}
         onOpenChange={(next) => {
-          if (!actBatch.isPending && editingUnitId === null) onOpenChange(next);
+          if (!actBatch.isPending && editingUnit === null) onOpenChange(next);
         }}
         formId={FORM_ID}
         size="lg"
@@ -451,9 +703,7 @@ export function ReportQcBatchDialog({
               }))}
               minRemaining={0}
               disabled={actBatch.isPending}
-              onRemove={(serialId) =>
-                setSelectedUnits((prev) => prev.filter((u) => u.serialId !== serialId))
-              }
+              onRemove={removeUnit}
             />
             {selectedUnits.length === 0 ? (
               <p role="alert" className="text-xs text-destructive-text">
@@ -483,82 +733,158 @@ export function ReportQcBatchDialog({
               </AlertDescription>
             </Alert>
           ) : null}
-          {isRecheck && !recheckLookupLoading && !recheckLookupError && formUnits.length > 0 ? (
-            <section aria-label="Form QC per unit" className="space-y-2 rounded-lg border p-3">
+          {showUnitSection ? (
+            <section
+              aria-label={formUnits.length > 0 ? 'Form QC per unit' : 'Foto bukti per unit'}
+              className="space-y-2 rounded-lg border p-3"
+            >
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <p className="text-sm font-medium">Form QC wajib per unit</p>
-                <span className="text-xs text-muted-foreground tabular-nums">
-                  {filledFormCount}/{formUnits.length} sudah diisi
-                </span>
+                <p className="text-sm font-medium">
+                  {formUnits.length > 0 ? 'Form QC wajib per unit' : 'Foto bukti wajib per unit'}
+                </p>
+                {formUnits.length > 0 ? (
+                  <span className="text-xs text-muted-foreground tabular-nums">
+                    {filledFormCount}/{formUnits.length} sudah diisi
+                  </span>
+                ) : null}
               </div>
               <ul className="space-y-2">
                 {selectedUnits.map((unit) => {
                   const found = lookupOf(unit);
                   const def = found?.qcForm;
-                  const filled = qcFormsBySerial[unit.serialId];
+                  const unitProofMin = found ? proofMinimumOf(found) : 0;
+                  const filled =
+                    def && matchesDefinition(qcFormsBySerial[unit.serialId], def)
+                      ? qcFormsBySerial[unit.serialId]
+                      : undefined;
+                  const photos = proofPhotosBySerial[unit.serialId] ?? [];
+                  const unitPending = entriesForSerial(unit.serialId);
                   const unfilledPeerCount =
                     def && filled
                       ? formUnits.filter(
                           (entry) =>
                             entry.unit.serialId !== unit.serialId &&
                             entry.definition.versionId === def.versionId &&
-                            qcFormsBySerial[entry.unit.serialId] === undefined,
+                            entry.definition.formId === def.formId &&
+                            !matchesDefinition(
+                              qcFormsBySerial[entry.unit.serialId],
+                              entry.definition,
+                            ),
                         ).length
                       : 0;
                   return (
                     <li
                       key={unit.serialId}
-                      className="flex flex-wrap items-center justify-between gap-2 rounded-md border bg-card px-3 py-2 text-sm"
+                      className="space-y-2 rounded-md border bg-card px-3 py-2 text-sm"
                     >
-                      <div className="min-w-0 space-y-0.5">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <span className="font-mono font-medium">{serialLabel(unit)}</span>
-                          {def ? (
-                            filled ? (
-                              <Badge variant="soft" color="success">
-                                Sudah diisi
-                              </Badge>
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="min-w-0 space-y-0.5">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="font-mono font-medium">{serialLabel(unit)}</span>
+                            {def ? (
+                              filled ? (
+                                <Badge variant="soft" color="success">
+                                  Sudah diisi
+                                </Badge>
+                              ) : (
+                                <Badge variant="soft" color="warning">
+                                  Belum diisi
+                                </Badge>
+                              )
                             ) : (
-                              <Badge variant="soft" color="warning">
-                                Belum diisi
+                              <span className="text-xs text-muted-foreground">Tanpa Form QC</span>
+                            )}
+                            {unitProofMin > 0 ? (
+                              <Badge
+                                variant="soft"
+                                color={photos.length >= unitProofMin ? 'success' : 'warning'}
+                              >
+                                Foto {photos.length}/{unitProofMin}
                               </Badge>
-                            )
-                          ) : (
-                            <span className="text-xs text-muted-foreground">Tanpa Form QC</span>
-                          )}
+                            ) : photos.length > 0 ? (
+                              <Badge variant="soft" color="secondary">
+                                Foto {photos.length}
+                              </Badge>
+                            ) : null}
+                          </div>
+                          <p className="text-xs text-muted-foreground">
+                            {unit.itemLabel}
+                            {def ? ` · ${def.name} v${def.version}` : ''}
+                            {unitProofMin > 0 ? ` · wajib foto min. ${unitProofMin}` : ''}
+                          </p>
                         </div>
-                        <p className="text-xs text-muted-foreground">
-                          {unit.itemLabel}
-                          {def ? ` · ${def.name} v${def.version}` : ''}
-                        </p>
-                      </div>
-                      {def ? (
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          {unfilledPeerCount > 0 ? (
+                        {def ? (
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            {unfilledPeerCount > 0 ? (
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="ghost"
+                                color="secondary"
+                                disabled={actBatch.isPending}
+                                title="Pakai jawaban unit ini untuk unit lain berform sama"
+                                onClick={() => copyAnswersToPeers(unit.serialId, def)}
+                              >
+                                Pakai untuk {unfilledPeerCount} unit lain
+                              </Button>
+                            ) : null}
                             <Button
                               type="button"
                               size="sm"
-                              variant="ghost"
-                              color="secondary"
+                              variant={filled ? 'outline' : 'solid'}
+                              color={filled ? 'secondary' : 'primary'}
                               disabled={actBatch.isPending}
-                              title="Pakai jawaban unit ini untuk unit lain berform sama"
-                              onClick={() => copyAnswersToPeers(unit.serialId, def.versionId)}
+                              aria-label={`${filled ? 'Ubah form' : 'Isi form'} ${serialLabel(unit)}`}
+                              onClick={() => {
+                                editSeqRef.current += 1;
+                                setEditingUnit({
+                                  serialId: unit.serialId,
+                                  ownerId: `qc:${unit.serialId}:${editSeqRef.current}`,
+                                });
+                              }}
                             >
-                              Pakai untuk {unfilledPeerCount} unit lain
+                              {filled ? 'Ubah form' : 'Isi form'}
                             </Button>
-                          ) : null}
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant={filled ? 'outline' : 'solid'}
-                            color={filled ? 'secondary' : 'primary'}
-                            disabled={actBatch.isPending}
-                            aria-label={`${filled ? 'Ubah form' : 'Isi form'} ${serialLabel(unit)}`}
-                            onClick={() => setEditingUnitId(unit.serialId)}
-                          >
-                            {filled ? 'Ubah form' : 'Isi form'}
-                          </Button>
-                        </div>
+                          </div>
+                        ) : null}
+                      </div>
+                      {def && unitPending.length > 0 ? (
+                        <AttachmentView
+                          items={[]}
+                          pending={unitPending}
+                          layout="grid"
+                          label={serialLabel(unit)}
+                          disabled={actBatch.isPending}
+                          onRetry={retryUpload}
+                          onCancel={cancelUpload}
+                        />
+                      ) : null}
+                      {!def && unitProofMin > 0 ? (
+                        <ProofPhotoField
+                          value={photos}
+                          onChange={(nextPhotos) =>
+                            setProofPhotosBySerial((prev) => ({
+                              ...prev,
+                              [unit.serialId]: nextPhotos,
+                            }))
+                          }
+                          uploads={proofUploads.forOwner(unit.serialId)}
+                          max={SERIAL_PROOF_LIMITS.perEntryMax}
+                          disabled={actBatch.isPending}
+                          label={serialLabel(unit)}
+                          stamp={
+                            me.name
+                              ? {
+                                  serial: serialLabel(unit),
+                                  itemLabel: unit.itemLabel,
+                                  buLabel: effectiveBuLabel,
+                                  locationLabel: unit.locationName,
+                                  actorName: me.name,
+                                  actorTeam: 'QC',
+                                }
+                              : undefined
+                          }
+                        />
                       ) : null}
                     </li>
                   );
@@ -567,6 +893,17 @@ export function ReportQcBatchDialog({
               {unfilledFormCount > 0 ? (
                 <p role="status" className="text-xs text-warning-text">
                   Lengkapi Form QC untuk {unfilledFormCount} unit lagi sebelum mengirim.
+                </p>
+              ) : null}
+              {missingProofCount > 0 ? (
+                <p role="status" className="text-xs text-warning-text">
+                  Lengkapi foto bukti wajib untuk {missingProofCount} unit lagi sebelum mengirim.
+                </p>
+              ) : null}
+              {proofUploadsBlocked ? (
+                <p role="status" className="text-xs text-warning-text">
+                  Masih ada foto bukti yang diunggah atau gagal; tunggu selesai, ulangi, atau buang
+                  dulu.
                 </p>
               ) : null}
               <FieldError errors={[fieldErrors.rows]} />
@@ -688,19 +1025,33 @@ export function ReportQcBatchDialog({
           ) : null}
         </form>
       </FormDialogShell>
-      {editingEntry ? (
+      {editingUnit && editingEntry ? (
         <QcFormDialog
-          key={`${editingEntry.unit.serialId}|${editingEntry.definition.versionId}|${lockedVerdict}`}
-          mode="edit"
+          key={`${editingUnit.ownerId}|${editingEntry.definition.versionId}|${lockedVerdict}`}
+          mode="recheck"
+          proof={proofSession}
+          ownerId={editingUnit.ownerId}
+          initialPhotos={proofPhotosBySerial[editingEntry.unit.serialId] ?? []}
+          extraPendingEntries={entriesForSerial(editingEntry.unit.serialId).filter(
+            (entry) => entry.owner !== editingUnit.ownerId,
+          )}
+          stamp={
+            me.name
+              ? {
+                  itemLabel: editingEntry.unit.itemLabel,
+                  buLabel: effectiveBuLabel,
+                  locationLabel: editingEntry.unit.locationName,
+                  actorName: me.name,
+                  actorTeam: 'QC',
+                }
+              : undefined
+          }
           titlePrefix={action === 'recheck_pass' ? 'Cek ulang lolos' : 'Cek ulang tidak lolos'}
           item={{
             itemId: editingEntry.unit.itemId,
             itemLabel: editingEntry.unit.itemLabel,
             buId: action === 'recheck_pass' ? targetBu.buId : buId,
-            buLabel:
-              action === 'recheck_pass'
-                ? targetBu.buLabel
-                : formatBuLabel({ code: buCode, name: buName }),
+            buLabel: effectiveBuLabel,
             locationLabel: editingEntry.unit.locationName,
           }}
           serials={
@@ -709,21 +1060,30 @@ export function ReportQcBatchDialog({
               : [editingEntry.unit.serial]
           }
           definition={editingEntry.definition}
-          initial={qcFormsBySerial[editingEntry.unit.serialId]}
+          initial={
+            matchesDefinition(qcFormsBySerial[editingEntry.unit.serialId], editingEntry.definition)
+              ? qcFormsBySerial[editingEntry.unit.serialId]
+              : undefined
+          }
           recheckSeed={
-            qcFormsBySerial[editingEntry.unit.serialId] === undefined
+            !matchesDefinition(qcFormsBySerial[editingEntry.unit.serialId], editingEntry.definition)
               ? editingEntry.found.qcResult
               : undefined
           }
           lockedVerdict={lockedVerdict}
-          proofMin={0}
-          onCancel={() => setEditingUnitId(null)}
+          proofMin={editingEntry.proofMin}
+          onCancel={() => setEditingUnit(null)}
           onDone={(result) => {
+            committedOwnersRef.current.set(editingUnit.ownerId, editingEntry.unit.serialId);
             setQcFormsBySerial((prev) => ({
               ...prev,
               [editingEntry.unit.serialId]: result.qcForm,
             }));
-            setEditingUnitId(null);
+            setProofPhotosBySerial((prev) => ({
+              ...prev,
+              [editingEntry.unit.serialId]: result.photos,
+            }));
+            setEditingUnit(null);
           }}
         />
       ) : null}

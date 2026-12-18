@@ -206,6 +206,24 @@ describe('carryAnswers', () => {
     const r = carryAnswers({}, [field({ key: 'a' })], []);
     expect(r.dropped).toEqual([]);
   });
+  test('F9: multi bercampur string valid dan non-string atau duplikat tetap tercatat di dropped', () => {
+    const defs = [field({ key: 'm', type: 'multi', options: ['a', 'b'] })];
+    const mixed = carryAnswers({ m: ['a', 123 as unknown as string] }, defs, defs);
+    expect(mixed.answers).toEqual({ m: ['a'] });
+    expect(mixed.dropped).toEqual(['m']);
+
+    const onlyBad = carryAnswers(
+      { m: [123 as unknown as string, null as unknown as string] },
+      defs,
+      defs,
+    );
+    expect(onlyBad.answers).toEqual({});
+    expect(onlyBad.dropped).toEqual(['m']);
+
+    const dup = carryAnswers({ m: ['a', 'a'] }, defs, defs);
+    expect(dup.answers).toEqual({ m: ['a'] });
+    expect(dup.dropped).toEqual(['m']);
+  });
 });
 
 describe('parseQcAnswersJson (S8 prototype hardening)', () => {

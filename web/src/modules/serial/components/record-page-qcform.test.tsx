@@ -1,6 +1,6 @@
 import type { MeDto } from '@shared/contract';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { ApiError } from '@/lib/api/api-error';
@@ -8,6 +8,7 @@ import { expectLinkValue, pickLink } from '@/test/link-field';
 import { loadDraft } from '../lib/draft-store';
 
 const apiMock = vi.hoisted(() => vi.fn());
+const prepareImageMock = vi.hoisted(() => vi.fn());
 const toastMock = vi.hoisted(() => ({
   success: vi.fn(),
   error: vi.fn(),
@@ -15,6 +16,7 @@ const toastMock = vi.hoisted(() => ({
   warning: vi.fn(),
 }));
 vi.mock('@/lib/api', () => ({ api: apiMock }));
+vi.mock('@/modules/files/image', () => ({ prepareImage: prepareImageMock }));
 vi.mock('sonner', () => ({ toast: toastMock }));
 
 let me: MeDto;
@@ -67,6 +69,13 @@ beforeEach(() => {
   localStorage.clear();
   saved = [];
   reports = [];
+  prepareImageMock.mockReset();
+  prepareImageMock.mockResolvedValue({
+    mime: 'image/webp',
+    bytes: new Uint8Array(3),
+    width: 10,
+    height: 10,
+  });
   Object.values(toastMock).forEach((fn) => {
     fn.mockReset();
   });
@@ -592,4 +601,446 @@ test('G14(d): gangguan jaringan sesaat saat fetchProofMins tidak memblokir defin
   await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   expect(await screen.findByText('Form belum diisi')).toBeInTheDocument();
   expect(screen.getByRole('button', { name: /^Simpan 1 serial/ })).toBeDisabled();
+});
+
+test('F3: baris Cek ulang Tidak lolos mengirim locationId, stickerIds, dan note ke serialReports.create serta tidak memindahkan BU', async () => {
+  const baseImpl = apiMock.getMockImplementation();
+  apiMock.mockImplementation((id: string, input: Record<string, unknown>) => {
+    if (id === 'serials.locationOptions') {
+      return Promise.resolve({
+        locations: [
+          { id: 'l1', code: 'JKT', name: 'Jakarta' },
+          { id: 'l2', code: 'SBY', name: 'Surabaya' },
+        ],
+      });
+    }
+    if (id === 'serials.buOptions') {
+      return Promise.resolve({
+        businessUnits: [
+          { id: 'b1', code: 'BU1', name: 'Alfa', status: 'active' },
+          { id: 'b2', code: 'BU2', name: 'Beta', status: 'active' },
+        ],
+      });
+    }
+    if (id === 'serials.stickerOptions') {
+      return Promise.resolve({
+        stickers: [{ id: 'st1', name: 'Segel A', defaultQty: 1, stock: 5, status: 'active' }],
+      });
+    }
+    if (id === 'serials.lookupMany') {
+      const serials = (input.serials as string[]) ?? [];
+      if (serials.includes('EX-F3')) {
+        return Promise.resolve({
+          found: [
+            {
+              serial: 'EX-F3',
+              id: 'ser-f3',
+              itemId: 'i7',
+              itemLabel: 'Zyra Berform',
+              buId: 'b1',
+              buCode: 'BU1',
+              buName: 'Alfa',
+              status: 'good',
+              hasOpenCase: false,
+              proofRequired: false,
+              proofMin: 1,
+              recheckBuIds: ['b1', 'b2'],
+              qcForm: FORM,
+            },
+          ],
+        });
+      }
+      return Promise.resolve({ found: [] });
+    }
+    return baseImpl ? baseImpl(id, input) : Promise.reject(new Error(`api tak dikenal: ${id}`));
+  });
+
+  // Draf sudah memuat baris Cek ulang Tidak lolos dengan lokasi l2, stiker st1, catatan, dan BU pilihan b2 (harus diabaikan).
+  localStorage.setItem(
+    'qc.serial.draft:a@gmail.com',
+    JSON.stringify([
+      {
+        clientId: 'cid-ex-f3',
+        serial: 'EX-F3',
+        itemId: 'i7',
+        itemLabel: 'Zyra Berform',
+        buId: 'b2',
+        buLabel: 'BU2 - Beta',
+        testDate: '2026-12-18',
+        locationId: 'l2',
+        locationLabel: 'Surabaya (SBY)',
+        sample: false,
+        note: 'Cek ulang di meja 2',
+        capturedAt: '2026-12-18T00:00:00.000Z',
+        source: 'manual',
+        stickers: [{ stickerId: 'st1', name: 'Segel A', qty: 1 }],
+        proofPhotos: [],
+        qcForm: {
+          formId: 'f1',
+          versionId: 'v3',
+          version: 3,
+          formName: 'QC Router',
+          answers: { a: 'retak' },
+          verdict: 'fail',
+          failNote: 'Port rusak',
+        },
+        existing: {
+          id: 'ser-f3',
+          itemId: 'i7',
+          itemLabel: 'Zyra Berform',
+          buId: 'b1',
+          buCode: 'BU1',
+          buName: 'Alfa',
+          status: 'good',
+          hasOpenCase: false,
+          recheckBuIds: ['b1', 'b2'],
+          proofMin: 0,
+        },
+        selected: false,
+      },
+    ]),
+  );
+
+  renderPage();
+  await screen.findByText('Cek ulang');
+
+  // Buka Detail baris: BU terkunci di BU saat ini (BU1 - Alfa), tidak menawarkan pindah BU saat Tidak lolos.
+  await userEvent.click(screen.getByRole('button', { name: 'Detail EX-F3' }));
+  const edit = await screen.findByRole('dialog', { name: /Ubah baris EX-F3/ });
+  expect(within(edit).getByLabelText('Business Unit baris')).toHaveValue('BU1 - Alfa');
+  expect(within(edit).getByLabelText('Business Unit baris')).toHaveAttribute('readonly');
+  expect(within(edit).getByText(/Pindah BU hanya berlaku untuk hasil Lolos/)).toBeInTheDocument();
+  await userEvent.click(within(edit).getByRole('button', { name: 'Batal' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+
+  // Simpan: konfirmasi menampilkan BU saat ini (bukan BU2 - Beta), dan dialog laporan menyebut pindah BU diabaikan.
+  await userEvent.click(screen.getByRole('button', { name: /^Simpan 1 serial/ }));
+  const confirm = await screen.findByRole('alertdialog');
+  expect(confirm).toHaveTextContent('BU1 - Alfa');
+  expect(confirm).not.toHaveTextContent('BU2 - Beta');
+  await userEvent.click(
+    within(confirm).getByRole('button', { name: /^(Simpan|Lanjut menyimpan)$/ }),
+  );
+
+  const report = await screen.findByRole('dialog', { name: 'Laporan rusak wajib untuk 1 unit' });
+  expect(within(report).getByText(/Pindah BU ke BU2 - Beta diabaikan/)).toBeInTheDocument();
+  await userEvent.type(within(report).getByLabelText(/Catatan laporan/), 'Gagal cek ulang');
+  await userEvent.click(within(report).getByRole('button', { name: 'Buat laporan & simpan' }));
+
+  await waitFor(() => expect(reports).toHaveLength(1));
+  expect(reports[0]).toMatchObject({
+    buId: 'b1',
+    units: [
+      {
+        kind: 'existing',
+        serialId: 'ser-f3',
+        serial: 'EX-F3',
+        locationId: 'l2',
+        stickerIds: ['st1'],
+        note: 'Cek ulang di meja 2',
+      },
+    ],
+  });
+});
+
+test('F4: galat tak pasti lalu serial baris diganti -> Simpan memakai clientId laporan BARU dan baris tidak dibuang sebagai sukses palsu', async () => {
+  let attempt = 0;
+  const baseImpl = apiMock.getMockImplementation();
+  apiMock.mockImplementation((id: string, input: Record<string, unknown>) => {
+    if (id === 'serialReports.create') {
+      reports.push(input);
+      attempt += 1;
+      if (attempt === 1) {
+        return Promise.reject(new ApiError('UNAVAILABLE', 'Koneksi terputus', '-'));
+      }
+      // Server menolak jika clientId lama dipakai untuk serial berbeda.
+      if (input.clientId === reports[0]?.clientId) {
+        return Promise.reject(new ApiError('CONFLICT', 'Permintaan ini sudah dipakai', '-'));
+      }
+      return Promise.resolve({
+        id: 'r2',
+        number: 'LP-002',
+        activeUnitCount: 1,
+        units: [{ serialId: 'sid-S2-BARU' }],
+      });
+    }
+    return baseImpl ? baseImpl(id, input) : Promise.reject(new Error(`api tak dikenal: ${id}`));
+  });
+
+  renderPage();
+  await pickFormDefaults();
+  await typeSerial('S2-LAMA');
+  await completeForm('Tidak lolos', 'Layar retak');
+
+  await clickSave(/^Simpan 1 serial/);
+  const report1 = await screen.findByRole('dialog', { name: 'Laporan rusak wajib untuk 1 unit' });
+  await userEvent.type(within(report1).getByLabelText(/Catatan laporan/), 'Batch F4');
+  await userEvent.click(within(report1).getByRole('button', { name: 'Buat laporan & simpan' }));
+  await waitFor(() => expect(screen.getByText(/Penyimpanan terhenti/)).toBeInTheDocument());
+  expect(reports).toHaveLength(1);
+
+  // Ganti serial pada baris yang gagal tak pasti.
+  const serialInput = screen.getByRole('textbox', { name: 'Serial S2-LAMA' });
+  await userEvent.clear(serialInput);
+  await userEvent.type(serialInput, 'S2-BARU');
+  serialInput.blur();
+  await waitFor(() =>
+    expect(screen.getByRole('textbox', { name: 'Serial S2-BARU' })).toBeInTheDocument(),
+  );
+
+  // Simpan lagi: harus lewat konfirmasi + dialog laporan (bukan replay payload lama) dan memakai clientId BARU.
+  await clickSave(/^Simpan 1 serial/);
+  const report2 = await screen.findByRole('dialog', { name: 'Laporan rusak wajib untuk 1 unit' });
+  await userEvent.click(within(report2).getByRole('button', { name: 'Buat laporan & simpan' }));
+  await waitFor(() => expect(reports).toHaveLength(2));
+  expect(reports[1]?.clientId).not.toBe(reports[0]?.clientId);
+  expect((reports[1]?.units as { serial: string }[] | undefined)?.[0]?.serial).toBe('S2-BARU');
+  await waitFor(() => expect(screen.getByText(/Dibuat 1/)).toBeInTheDocument());
+});
+
+test('F5: galat tak pasti lalu tambah foto ke baris lewat proofUploads.onAdd -> tidak me-replay payload usang dan mengirim foto baru dengan clientId baru', async () => {
+  let attempt = 0;
+  const baseImpl = apiMock.getMockImplementation();
+  apiMock.mockImplementation((id: string, input: Record<string, unknown>) => {
+    if (id === 'serialProofs.upload') {
+      return Promise.resolve({
+        id: 'pf-baru-1',
+        state: 'draft',
+        mime: 'image/webp',
+        size: 100,
+        width: 10,
+        height: 10,
+        filename: 'bukti.webp',
+        error: null,
+      });
+    }
+    if (id === 'serialReports.create') {
+      reports.push(input);
+      attempt += 1;
+      if (attempt === 1) {
+        return Promise.reject(new ApiError('UNAVAILABLE', 'Koneksi terputus', '-'));
+      }
+      return Promise.resolve({
+        id: 'r-f5',
+        number: 'LP-005',
+        activeUnitCount: 1,
+        units: [{ serialId: 'sid-S5' }],
+      });
+    }
+    return baseImpl ? baseImpl(id, input) : Promise.reject(new Error(`api tak dikenal: ${id}`));
+  });
+
+  renderPage();
+  await pickFormDefaults();
+  await typeSerial('S5');
+  await completeForm('Tidak lolos', 'Casing penyok');
+
+  await clickSave(/^Simpan 1 serial/);
+  const report1 = await screen.findByRole('dialog', { name: 'Laporan rusak wajib untuk 1 unit' });
+  await userEvent.type(within(report1).getByLabelText(/Catatan laporan/), 'Batch F5');
+  await userEvent.click(within(report1).getByRole('button', { name: 'Buat laporan & simpan' }));
+  await waitFor(() => expect(screen.getByText(/Penyimpanan terhenti/)).toBeInTheDocument());
+  expect(reports).toHaveLength(1);
+  expect(
+    (reports[0]?.units as { proofPhotoIds?: string[] }[] | undefined)?.[0]?.proofPhotoIds,
+  ).toBeUndefined();
+
+  // Tambah foto bukti langsung pada baris di tabel (jalur proofUploads.onAdd).
+  await userEvent.click(screen.getByRole('button', { name: 'Foto (0), S5' }));
+  const photoDialog = await screen.findByRole('alertdialog', { name: 'Foto bukti' });
+  const fileInput = photoDialog.querySelector('input[type="file"]') as HTMLInputElement;
+  expect(fileInput).not.toBeNull();
+  fireEvent.change(fileInput, {
+    target: { files: [new File([new Uint8Array([1, 2, 3])], 'bukti.jpg', { type: 'image/jpeg' })] },
+  });
+  await userEvent.click(within(photoDialog).getByRole('button', { name: /Tambahkan \(1\)/ }));
+  await waitFor(() => expect(loadDraft('a@gmail.com')[0]?.proofPhotos).toHaveLength(1));
+
+  // Simpan ulang: tidak boleh me-replay payload usang tanpa foto; harus kirim payload segar berisi pf-baru-1 dan clientId baru.
+  await clickSave(/^Simpan 1 serial/);
+  const report2 = await screen.findByRole('dialog', { name: 'Laporan rusak wajib untuk 1 unit' });
+  await userEvent.click(within(report2).getByRole('button', { name: 'Buat laporan & simpan' }));
+  await waitFor(() => expect(reports).toHaveLength(2));
+  expect(reports[1]?.clientId).not.toBe(reports[0]?.clientId);
+  expect(
+    (reports[1]?.units as { proofPhotoIds?: string[] }[] | undefined)?.[0]?.proofPhotoIds,
+  ).toEqual(['pf-baru-1']);
+});
+
+test('F6: cek ulang Tidak lolos pada BU yang tak bisa ditulis ditandai per baris tanpa menahan baris sah lain, dan galat FORBIDDEN satu chunk tidak menggagalkan baris sah lain', async () => {
+  me = {
+    ...me,
+    businessUnits: [
+      {
+        id: 'b2',
+        code: 'B',
+        name: 'Beta',
+        status: 'active',
+        permissions: {
+          item: 'none',
+          serial: 'edit',
+          serialservice: 'none',
+          serialwh: 'none',
+        },
+      },
+    ],
+  };
+
+  const baseImpl = apiMock.getMockImplementation();
+  apiMock.mockImplementation((id: string, input: Record<string, unknown>) => {
+    if (id === 'serials.lookupMany') {
+      const serials = (input.serials as string[]) ?? [];
+      if (serials.includes('EX-BU-A')) {
+        return Promise.resolve({
+          found: [
+            {
+              serial: 'EX-BU-A',
+              id: 'ser-bu-a',
+              itemId: 'i7',
+              itemLabel: 'Zyra Berform',
+              buId: 'b1',
+              buCode: 'A',
+              buName: 'Alfa',
+              status: 'good',
+              hasOpenCase: false,
+              proofRequired: false,
+              proofMin: 1,
+              recheckBuIds: ['b2'],
+              qcForm: FORM,
+            },
+          ],
+        });
+      }
+      return Promise.resolve({ found: [] });
+    }
+    return baseImpl ? baseImpl(id, input) : Promise.reject(new Error(`api tak dikenal: ${id}`));
+  });
+
+  localStorage.setItem(
+    'qc.serial.draft:a@gmail.com',
+    JSON.stringify([
+      {
+        clientId: 'cid-unwritable',
+        serial: 'EX-BU-A',
+        itemId: 'i7',
+        itemLabel: 'Zyra Berform',
+        buId: 'b2',
+        buLabel: 'B - Beta',
+        testDate: '2026-12-18',
+        locationId: 'l1',
+        locationLabel: 'Jakarta (JKT)',
+        sample: false,
+        note: '',
+        capturedAt: '2026-12-18T00:00:00.000Z',
+        source: 'manual',
+        stickers: [],
+        proofPhotos: [],
+        qcForm: {
+          formId: 'f1',
+          versionId: 'v3',
+          version: 3,
+          formName: 'QC Router',
+          answers: { a: 'rusak' },
+          verdict: 'fail',
+          failNote: 'Port rusak',
+        },
+        existing: {
+          id: 'ser-bu-a',
+          itemId: 'i7',
+          itemLabel: 'Zyra Berform',
+          buId: 'b1',
+          buCode: 'A',
+          buName: 'Alfa',
+          status: 'good',
+          hasOpenCase: false,
+          recheckBuIds: ['b2'],
+          proofMin: 0,
+        },
+        selected: false,
+      },
+      {
+        clientId: 'cid-ok-b',
+        serial: 'OK-BU-B',
+        itemId: 'i7',
+        itemLabel: 'Zyra Berform',
+        buId: 'b2',
+        buLabel: 'B - Beta',
+        testDate: '2026-12-18',
+        locationId: 'l1',
+        locationLabel: 'Jakarta (JKT)',
+        sample: false,
+        note: '',
+        capturedAt: '2026-12-18T00:00:00.000Z',
+        source: 'manual',
+        stickers: [],
+        proofPhotos: [],
+        qcForm: {
+          formId: 'f1',
+          versionId: 'v3',
+          version: 3,
+          formName: 'QC Router',
+          answers: { a: 'baik' },
+          verdict: 'pass',
+          failNote: '',
+        },
+        selected: false,
+      },
+    ]),
+  );
+
+  renderPage();
+  // Pesan jelas langsung tampil di baris EX-BU-A sebelum Simpan.
+  expect(
+    await screen.findByText(
+      /Unit ini di BU A - Alfa yang tak bisa kamu tulis, jadi hasil Tidak lolos tidak bisa dilaporkan dari sini/,
+    ),
+  ).toBeInTheDocument();
+
+  // Simpan: baris EX-BU-A tidak dikirim & tetap di draft, sementara OK-BU-B berhasil disimpan!
+  await clickSave(/^Simpan 2 serial/);
+  await waitFor(() => expect(saved).toHaveLength(1));
+  expect(reports).toHaveLength(0);
+  expect(saved[0]?.rows).toHaveLength(1);
+  expect(saved[0]?.rows[0]).toMatchObject({ serial: 'OK-BU-B' });
+  await waitFor(() =>
+    expect(screen.getByText(/Dibuat 1, duplikat 0, gagal 1/)).toBeInTheDocument(),
+  );
+  expect(screen.getByRole('textbox', { name: 'Serial EX-BU-A' })).toBeInTheDocument();
+  expect(screen.queryByRole('textbox', { name: 'Serial OK-BU-B' })).not.toBeInTheDocument();
+});
+
+test('F6 (isolasi galat server): FORBIDDEN pada satu chunk laporan hanya menandai baris chunk itu dan tetap menyimpan baris Lolos', async () => {
+  const baseImpl = apiMock.getMockImplementation();
+  apiMock.mockImplementation((id: string, input: Record<string, unknown>) => {
+    if (id === 'serialReports.create') {
+      reports.push(input);
+      return Promise.reject(
+        new ApiError('FORBIDDEN', 'Kamu tidak punya hak Lapor Rusak pada BU ini', '-'),
+      );
+    }
+    return baseImpl ? baseImpl(id, input) : Promise.reject(new Error(`api tak dikenal: ${id}`));
+  });
+
+  renderPage();
+  await pickFormDefaults();
+  await typeSerial('S-LOLOS');
+  await completeForm('Lolos');
+  await typeSerial('S-FORBID');
+  await completeForm('Tidak lolos', 'Rusak');
+
+  await clickSave(/^Simpan 2 serial/);
+  const report = await screen.findByRole('dialog', { name: 'Laporan rusak wajib untuk 1 unit' });
+  await userEvent.type(within(report).getByLabelText(/Catatan laporan/), 'Coba kirim');
+  await userEvent.click(within(report).getByRole('button', { name: 'Buat laporan & simpan' }));
+
+  await waitFor(() => expect(reports).toHaveLength(1));
+  await waitFor(() => expect(saved).toHaveLength(1));
+  expect(saved[0]?.rows).toHaveLength(1);
+  expect(saved[0]?.rows[0]).toMatchObject({ serial: 'S-LOLOS' });
+  await waitFor(() =>
+    expect(screen.getByText(/Dibuat 1, duplikat 0, gagal 1/)).toBeInTheDocument(),
+  );
+  expect(screen.getByText('Kamu tidak punya hak Lapor Rusak pada BU ini')).toBeInTheDocument();
+  expect(screen.getByRole('textbox', { name: 'Serial S-FORBID' })).toBeInTheDocument();
+  expect(screen.queryByRole('textbox', { name: 'Serial S-LOLOS' })).not.toBeInTheDocument();
 });

@@ -204,6 +204,47 @@ function readReportUnits(
         return [];
       }
       seenSerialIds.add(serialId);
+      let locationId: string | undefined;
+      if (obj.locationId !== undefined && obj.locationId !== null && obj.locationId !== '') {
+        if (!isText(obj.locationId, 100)) {
+          reader.fail('units', `Lokasi baris #${i + 1} tidak valid`);
+          return [];
+        }
+        locationId = obj.locationId.trim();
+      }
+      let stickerIds: string[] | undefined;
+      if (obj.stickerIds !== undefined && obj.stickerIds !== null) {
+        if (
+          !Array.isArray(obj.stickerIds) ||
+          obj.stickerIds.length > SERIAL_PICKS_MAX ||
+          !obj.stickerIds.every((s) => isText(s, 100))
+        ) {
+          reader.fail('units', `Daftar stiker baris #${i + 1} tidak valid`);
+          return [];
+        }
+        const trimmed = (obj.stickerIds as string[]).map((s) => s.trim());
+        if (new Set(trimmed).size !== trimmed.length) {
+          reader.fail('units', `Daftar stiker baris #${i + 1} tidak valid`);
+          return [];
+        }
+        if (trimmed.length > 0) stickerIds = trimmed;
+      }
+      let note: string | undefined;
+      if (obj.note !== undefined && obj.note !== null) {
+        if (
+          typeof obj.note !== 'string' ||
+          [...obj.note].length > SERIAL_LIMITS.noteMax ||
+          hasControlChars(obj.note)
+        ) {
+          reader.fail('units', `Catatan baris #${i + 1} tidak valid`);
+          return [];
+        }
+        if (extractFileRefs(obj.note).length > 0) {
+          reader.fail('units', `Catatan baris #${i + 1} tidak boleh memuat gambar.`);
+          return [];
+        }
+        if (obj.note !== '') note = obj.note;
+      }
       let proofPhotoIds: string[] | undefined;
       if (obj.proofPhotoIds !== undefined && obj.proofPhotoIds !== null) {
         const parsedProofs = readUnitPhotoIds(obj.proofPhotoIds, SERIAL_PROOF_LIMITS.perEntryMax);
@@ -238,6 +279,9 @@ function readReportUnits(
         serialId,
         serial,
         ...(serial2 === undefined ? {} : { serial2 }),
+        ...(locationId === undefined ? {} : { locationId }),
+        ...(stickerIds === undefined ? {} : { stickerIds }),
+        ...(note === undefined ? {} : { note }),
         ...(proofPhotoIds === undefined ? {} : { proofPhotoIds }),
         ...(qcForm === undefined ? {} : { qcForm }),
         unitNote,
@@ -561,6 +605,7 @@ export function validateSerialReportActBatch(raw: unknown): SerialReportActBatch
     reader.fail('rows', `Maksimal ${SERIAL_REPORT_LIMITS.unitsMax} unit`);
   } else {
     const seen = new Set<string>();
+    const seenProofIds = new Set<string>();
     const allowStickers = action === 'recheck_pass' || action === 'recheck_fail';
     for (const entry of rowsRaw) {
       if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) {
@@ -604,10 +649,34 @@ export function validateSerialReportActBatch(raw: unknown): SerialReportActBatch
         }
         qcForm = parsedQc;
       }
+      let proofPhotoIds: string[] | undefined;
+      if (obj.proofPhotoIds !== undefined && obj.proofPhotoIds !== null) {
+        if (!allowStickers) {
+          reader.fail('rows', 'Foto bukti hanya untuk cek ulang');
+          break;
+        }
+        const parsedProofs = readUnitPhotoIds(obj.proofPhotoIds, SERIAL_PROOF_LIMITS.perEntryMax);
+        if (parsedProofs === null) {
+          reader.fail('rows', 'Daftar foto bukti tidak valid');
+          break;
+        }
+        let dupProof = false;
+        for (const proofId of parsedProofs) {
+          if (seenProofIds.has(proofId)) {
+            reader.fail('rows', 'Foto bukti ganda pada daftar unit');
+            dupProof = true;
+            break;
+          }
+          seenProofIds.add(proofId);
+        }
+        if (dupProof) break;
+        if (parsedProofs.length > 0) proofPhotoIds = parsedProofs;
+      }
       rows.push({
         serialId,
         ...(stickerIds === undefined ? {} : { stickerIds }),
         ...(qcForm === undefined ? {} : { qcForm }),
+        ...(proofPhotoIds === undefined ? {} : { proofPhotoIds }),
       });
     }
   }

@@ -131,6 +131,12 @@ function cleanAnswers(answers: QcAnswers): QcAnswers {
 function toPublicDto(view: QcResultView): SerialQcPublicDto {
   const { record } = view;
   const failNote = cleanQcText(record.failNote);
+  const moveFrom = view.buMove ? oneLine(view.buMove.from) : '';
+  const moveTo = view.buMove ? oneLine(view.buMove.to) : '';
+  const buMove =
+    moveFrom !== '' && moveTo !== '' && moveFrom !== moveTo
+      ? { from: moveFrom, to: moveTo }
+      : undefined;
   return {
     resultId: record.id,
     formName: oneLine(view.formName),
@@ -142,6 +148,7 @@ function toPublicDto(view: QcResultView): SerialQcPublicDto {
     serials: view.serials.map(oneLine),
     itemLabel: oneLine(view.itemLabel),
     buLabel: oneLine(view.buLabel),
+    ...(buMove ? { buMove } : {}),
     locationLabel: oneLine(view.locationLabel),
     testDate: oneLine(view.testDate),
     actorName: oneLine(view.actorName),
