@@ -293,7 +293,6 @@ export function buildSeedStatements(email: string, nowMs: number): SeedStatement
     alias?: string;
     minQty: number;
     bus: string[];
-    inactive?: boolean;
   }> = [
     {
       id: 'sticker-qc-hijau',
@@ -343,7 +342,7 @@ export function buildSeedStatements(email: string, nowMs: number): SeedStatement
         alias: sticker.alias ?? '',
         file_id: '',
         min_qty: sticker.minQty,
-        status: sticker.inactive ? 'inactive' : 'active',
+        status: 'active',
         ...meta,
       }),
     );
