@@ -40,7 +40,7 @@ import {
 import type { StickerTypeSaveInput } from '@/modules/sticker/components/sticker-type-form-dialog';
 import { defaultBusinessUnitIds } from '../lib/default-business-units';
 import { errorText, errorTexts } from '../lib/row-error';
-import { useFirmwareOptions } from '../queries';
+import { QC_FORM_OPTION_LIMIT, useFirmwareOptions, useQcFormOptions } from '../queries';
 import type { ItemFieldErrors, ItemFormInput, ItemFormOutput } from '../schemas';
 import { itemFormSchema } from '../schemas';
 import { AccessoryListField } from './accessory-list-field';
@@ -64,6 +64,7 @@ const TAB_FIELDS: Record<ItemFormTab, readonly (keyof ItemFieldErrors)[]> = {
     'businessUnitIds',
     'model',
     'firmware',
+    'qcFormId',
     'parallelInject',
     'proofMin',
     'boxSize',
@@ -108,6 +109,12 @@ export interface ItemFormProps {
   /** Tautan ke halaman lihat merk/BU (tab baru); tidak disediakan bila user tak berhak melihatnya, sehingga tombolnya hilang. */
   openBrandHref?: (id: string) => string | null;
   openBusinessUnitHref?: (id: string) => string | null;
+  /** Pemegang `qcform: view`: field "Form QC" tampil; tanpa ini field disembunyikan (dan `qcFormId` tidak dikirim). */
+  canPickQcForm?: boolean;
+  /** Tautan Buka ke halaman lihat Form QC; tidak disediakan bila user tak berhak. */
+  openQcFormHref?: (id: string) => string | null;
+  /** Form QC yang kini tertaut pada item yang diubah (untuk label bila tak ada di daftar aktif, mis. terhapus/nonaktif). */
+  currentQcForm?: { id: string; name: string; deleted: boolean };
   /** Katalog stiker dan jenis (pilihan sasaran penanda instruksi stiker). */
   stickers?: readonly StickerDto[];
   stickerTypes?: readonly StickerTypeDto[];
@@ -155,6 +162,9 @@ export function ItemForm({
   onCreateBusinessUnit,
   openBrandHref,
   openBusinessUnitHref,
+  canPickQcForm = false,
+  openQcFormHref,
+  currentQcForm,
   stickers = [],
   stickerTypes = [],
   guides,
@@ -204,6 +214,17 @@ export function ItemForm({
   const selectedBrandId = useStore(form.store, (state) => state.values.brandId);
   // Pilihan firmware milik Merk terpilih (daftar dinamis server, satu query per id Merk).
   const firmwareOptions = useFirmwareOptions(selectedBrandId);
+  // Pilihan Form QC aktif (pencarian di server); tanpa izin `qcform: view` tidak ada panggilan sama sekali.
+  const [qcFormTerm, setQcFormTerm] = useState('');
+  const qcFormChoices = useQcFormOptions(qcFormTerm, canPickQcForm);
+  const qcFormLabel = (id: string) => {
+    const listed = qcFormChoices.find((choice) => choice.id === id);
+    if (listed) return listed.name;
+    if (currentQcForm?.id === id) {
+      return currentQcForm.deleted ? `${currentQcForm.name} — Terhapus` : currentQcForm.name;
+    }
+    return undefined;
+  };
   const brandLabel = (id: string) => {
     const brand = brandById(id);
     if (!brand) return undefined;
@@ -639,6 +660,33 @@ export function ItemForm({
             ) : null
           }
         </form.Subscribe>
+        {canPickQcForm ? (
+          <form.Field name="qcFormId">
+            {(field) => (
+              <div className="space-y-1.5">
+                <LinkField
+                  id="item-qc-form"
+                  label="Form QC"
+                  placeholder="Pilih Form QC (opsional)"
+                  value={field.state.value ? field.state.value : null}
+                  labelOf={qcFormLabel}
+                  options={qcFormChoices.map((choice) => ({ id: choice.id, label: choice.name }))}
+                  hasMore={qcFormChoices.length >= QC_FORM_OPTION_LIMIT}
+                  onSearchChange={setQcFormTerm}
+                  onChange={(id) => {
+                    field.handleChange(id ?? '');
+                    clear('qcFormId');
+                  }}
+                  openHref={openQcFormHref}
+                  error={errorText([...field.state.meta.errors, serverError('qcFormId')])}
+                />
+                <p className="text-xs text-muted-foreground">
+                  Form isian QC yang dipakai saat mencatat Serial Number tipe ini.
+                </p>
+              </div>
+            )}
+          </form.Field>
+        ) : null}
         <form.Field name="aliasesText">
           {(field) => (
             <div className="space-y-1.5">

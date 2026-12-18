@@ -27,6 +27,7 @@ import { canWriteBu, readableBuIds, writableBuIds } from './access';
 import { stickerRaise } from './act';
 import { involvedBuIds, moveBuStatements } from './bu-history';
 import { loadStampItemInfo, planProofAttach } from './proof/attach';
+import { qcResultStmts, resolveQcResult } from './qc-result';
 import {
   insertNextEventStmt,
   itemLabelOf,
@@ -118,6 +119,8 @@ export async function planRecheckFromRow(
   if (proofMin > (row.proofPhotoIds?.length ?? 0)) {
     return fail(`Item ini wajib foto bukti minimal ${proofMin}`);
   }
+  const qc = await resolveQcResult(env, existingItemId, row.qcForm);
+  if (!qc.ok) return fail(qc.message);
   const locationName = await memo.activeLocationName(row.locationId);
   if (locationName === null) return fail(LOCATION_MESSAGE);
 
@@ -179,6 +182,7 @@ export async function planRecheckFromRow(
       };
     }
     if (row.source !== undefined) data.source = row.source;
+    if (qc.plan !== null) data.qcResultId = qc.plan.resultId;
 
     const statements: DbStatement[] = [
       updateSerialStmt(env.DB, {
@@ -207,6 +211,10 @@ export async function planRecheckFromRow(
         clientId: row.clientId,
       }),
       ...raise.statements,
+      ...(qc.plan === null
+        ? []
+        : qcResultStmts(env, { serialId, eventId, plan: qc.plan, actorEmail: user.email, now })
+            .stmts),
       ...proofStatements,
     ];
     return { ok: true, statements, serialId };

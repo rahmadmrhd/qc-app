@@ -47,7 +47,7 @@ import type { ItemFilter } from './item-match';
 import type { NotificationDto } from './notifications';
 import type { PartialPermissionMap, PermissionMap } from './permissions';
 import type { PostelCondition, PostelRole } from './postel';
-import type { QcFormField } from './qc-form';
+import type { QcAnswers, QcFormField } from './qc-form';
 import type { QrExportStatus, QrLayout, QrLinkSource, QrNamePlacement, QrStyle } from './qrcode';
 import type {
   WarehouseDispatchKind,
@@ -1089,6 +1089,12 @@ export interface ItemDto extends ItemSummaryDto {
   detail: string;
   /** Kode firmware Country Lock (daftar dinamis `cl_firmwares`); '' = belum diisi atau bukan item Country lock. */
   firmware: string;
+  /** Form QC tertaut (modul Form QC); tidak ada = tanpa form. Hanya dari `items.get`/`items.save`. */
+  qcFormId?: string;
+  /** Nama form tertaut (tetap diisi walau form terhapus; lihat `qcFormDeleted`). */
+  qcFormName?: string;
+  /** Form tertaut sudah dihapus (soft delete); nama tetap tampil. */
+  qcFormDeleted?: true;
   /** Tipe boleh di-inject paralel di aplikasi desktop (Multi-Device); hanya bermakna bila `isCountryLock`, selain itu false. */
   parallelInject: boolean;
   /** Item wajib foto bukti pada Catat Serial (spek 2026-11-18); `proofMin` selalu 1 bila tidak wajib. */
@@ -1117,6 +1123,11 @@ export interface SaveItemInput {
    * lock atau kodenya tak berlaku bagi merk baru.
    */
   firmware?: string;
+  /**
+   * Form QC tertaut: tidak dikirim = tak diubah; null atau '' = dilepas; selain itu harus id form HIDUP dan aktif
+   * (VALIDATION "Form QC tidak ditemukan" pada `qcFormId`). Id yang sama dengan yang sudah tersimpan selalu diterima.
+   */
+  qcFormId?: string | null;
   /**
    * Boleh inject paralel (Multi-Device desktop); tidak dikirim = tak diubah (klien lama), item baru = false. Selalu
    * disimpan false bila item bukan Country lock (nilai dikirim diabaikan, bukan galat).
@@ -3033,6 +3044,8 @@ export interface SerialEventDto {
   data: Record<string, unknown>;
   /** Bukti foto QC kejadian ini (hanya `recorded`/`recheck*`; kosong pada jenis lain). */
   proofPhotos: SerialProofPhotoDto[];
+  /** Hasil Form QC yang dibuat bersama kejadian ini (`recorded`/`recheck`); tiada bila tanpa form. */
+  qcResultId?: string;
 }
 /** Satu foto bukti QC (tanpa nama berkas sementara dan data cap). */
 export interface SerialProofPhotoDto {
@@ -3163,6 +3176,24 @@ export interface SerialDto extends SerialSummaryDto {
   createdBy: string;
   updatedAt: string;
   updatedBy: string;
+  /** Hasil Form QC TERBARU (hidup) serial ini; hanya dari `serials.get`. */
+  qcResult?: SerialQcResultSummaryDto;
+}
+/** Hasil Form QC satu unit serial (jawaban beserta definisi versi yang dipakai). */
+export interface SerialQcResultSummaryDto {
+  id: string;
+  versionId: string;
+  formName: string;
+  version: number;
+  verdict: 'pass' | 'fail';
+  failNote: string;
+  answers: QcAnswers;
+  fields: QcFormField[];
+  pdfState: 'pending' | 'ready' | 'failed';
+  /** `APP_ORIGIN/hasil-qc/<token>`; tiada bila tautan dicabut. */
+  publicUrl?: string;
+  createdAt: string;
+  createdBy: string;
 }
 /** Satu baris pada `serials.saveBatch`; `clientId` = kunci idempoten per baris. */
 export interface SerialRowInput {
@@ -3185,6 +3216,15 @@ export interface SerialRowInput {
   stickers?: SerialStickerPick[];
   /** Id foto bukti `draft` milik pengunggah (maks. `SERIAL_PROOF_LIMITS.perEntryMax`). */
   proofPhotoIds?: string[];
+  /** Hasil Form QC: WAJIB pada item berform, ditolak pada item tanpa form. Satu hasil per unit (pair = satu baris). */
+  qcForm?: SerialRowQcForm;
+}
+/** Jawaban Form QC satu baris; `versionId` boleh versi lama (versi usang diterima). */
+export interface SerialRowQcForm {
+  versionId: string;
+  answers: QcAnswers;
+  verdict: 'pass' | 'fail';
+  failNote: string;
 }
 export type SerialRowResult = {
   clientId: string;

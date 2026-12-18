@@ -90,6 +90,7 @@ import {
   type ItemWithBrand,
   insertAliasKeyStmts,
   insertItemStmts,
+  isUsableQcForm,
   itemBusinessUnitIdsStmt,
   itemBusinessUnitsOf,
   itemIdsVisibleIn,
@@ -99,6 +100,8 @@ import {
   lockItemRowStmt,
   pairedUnitsGuardStmt,
   parseStrings,
+  qcFormGuardStmt,
+  qcFormRefOf,
   replaceItemBusinessUnitsStmts,
   toItem,
   updateItemStmts,
@@ -112,7 +115,13 @@ export type ItemView = ItemRecord & {
   brandDeleted?: boolean;
   businessUnits: BusinessUnitRefDto[];
   instructions: StoredPhoto[];
+  /** Nama form QC tertaut (`qcFormId` terisi) dan penanda form terhapus; tak dimuat = ''/hidup. */
+  qcFormName?: string;
+  qcFormDeleted?: boolean;
 };
+
+/** Nama + status hapus form QC tertaut; `null` = tanpa form (atau baris form tak ada). */
+type QcFormRef = { name: string; deleted: boolean } | null;
 
 /** Ada minimal satu penanda instruksi stiker (foto tanpa penanda tidak dihitung). */
 function hasMarks(instructions: readonly StoredPhoto[]): boolean {
@@ -169,6 +178,13 @@ export function toItemDto(
     attachments: [...item.attachments],
     detail: item.detail,
     firmware: item.firmware,
+    ...(item.qcFormId === ''
+      ? {}
+      : {
+          qcFormId: item.qcFormId,
+          qcFormName: item.qcFormName ?? '',
+          ...(item.qcFormDeleted ? { qcFormDeleted: true as const } : {}),
+        }),
     parallelInject: item.parallelInject,
     proofRequired: item.proofRequired,
     proofMin: item.proofMin,
@@ -190,6 +206,7 @@ export function itemSnapshot(item: ItemView, detailHash?: string): Record<string
     model: item.model,
     isCountryLock: item.isCountryLock,
     firmware: item.firmware,
+    qcFormId: item.qcFormId,
     parallelInject: item.parallelInject,
     proofRequired: item.proofRequired,
     proofMin: item.proofMin,
@@ -222,11 +239,17 @@ async function brandInfoOf(env: Env, brandId: string): Promise<{ name: string; d
   return { name: row?.name ?? '', deleted: (row?.deleted_at ?? '') !== '' };
 }
 
+/** Bidang tampilan form QC untuk `ItemView` (tanpa form = kosong). */
+function qcFormView(ref: QcFormRef): { qcFormName?: string; qcFormDeleted?: boolean } {
+  return ref ? { qcFormName: ref.name, ...(ref.deleted ? { qcFormDeleted: true } : {}) } : {};
+}
+
 async function viewOf(env: Env, item: ItemRecord): Promise<ItemView> {
-  const [brand, businessUnits, instructions] = await Promise.all([
+  const [brand, businessUnits, instructions, qcForm] = await Promise.all([
     brandInfoOf(env, item.brandId),
     itemBusinessUnitsOf(env.DB, [item.id]),
     loadItemInstructions(env.DB, [item.id]),
+    qcFormRefOf(env.DB, item.qcFormId),
   ]);
   return {
     ...item,
@@ -234,6 +257,7 @@ async function viewOf(env: Env, item: ItemRecord): Promise<ItemView> {
     brandDeleted: brand.deleted,
     businessUnits: businessUnits.get(item.id) ?? [],
     instructions: instructions.get(item.id) ?? [],
+    ...qcFormView(qcForm),
   };
 }
 
@@ -677,6 +701,27 @@ async function resolveItemFirmware(
 }
 
 /**
+ * Form QC yang akan disimpan: tidak dikirim = tak diubah; null/'' = dilepas; id lain harus form HIDUP dan aktif
+ * (VALIDATION pada `qcFormId`). Id yang sama dengan yang sudah tersimpan diterima apa adanya (item tetap dapat
+ * disimpan walau form-nya kemudian dinonaktifkan/dihapus; komit baru dijaga `qcFormGuardStmt`).
+ */
+async function resolveItemQcForm(
+  env: Env,
+  input: SaveItemInput,
+  existing: ItemRecord | undefined,
+): Promise<string> {
+  const kept = existing?.qcFormId ?? '';
+  if (input.qcFormId === undefined) return kept;
+  const wanted = input.qcFormId ?? '';
+  if (wanted === '' || wanted === kept) return wanted;
+  if (!(await isUsableQcForm(env.DB, wanted))) {
+    const message = 'Form QC tidak ditemukan';
+    throw appError('VALIDATION', message, { qcFormId: message });
+  }
+  return wanted;
+}
+
+/**
  * Bendera boleh inject paralel yang akan disimpan: hanya bermakna untuk item Country lock (selalu false bila bukan).
  * Tidak dikirim (klien lama) = pertahankan nilai tersimpan (item baru: false).
  */
@@ -704,6 +749,7 @@ type ComparableItem = {
   model: string;
   isCountryLock: boolean;
   firmware: string;
+  qcFormId?: string;
   parallelInject: boolean;
   proofRequired: boolean;
   proofMin: number;
@@ -725,6 +771,7 @@ export function itemContentEquals(a: ComparableItem, b: ComparableItem): boolean
     a.model !== b.model ||
     a.isCountryLock !== b.isCountryLock ||
     a.firmware !== b.firmware ||
+    (a.qcFormId ?? '') !== (b.qcFormId ?? '') ||
     a.parallelInject !== b.parallelInject ||
     a.proofRequired !== b.proofRequired ||
     a.proofMin !== b.proofMin ||
@@ -999,6 +1046,7 @@ export async function planItemWrite(
   brandName: string;
   brandDeleted: boolean;
   businessUnits: BusinessUnitRefDto[];
+  qcForm: QcFormRef;
   statements: DbStatement[];
 }> {
   const { actor } = options;
@@ -1033,6 +1081,8 @@ export async function planItemWrite(
   }
   const key = itemKey(brand.name, input.model);
   const firmware = await resolveItemFirmware(env, input, brand.id, existing);
+  const qcFormId = await resolveItemQcForm(env, input, existing);
+  const qcForm = await qcFormRefOf(env.DB, qcFormId);
   const parallelInject = resolveParallelInject(input, existing);
   const proof = resolveItemProof(input, existing);
   const id = existing?.id ?? options.id ?? newId();
@@ -1057,6 +1107,7 @@ export async function planItemWrite(
     key,
     isCountryLock: input.isCountryLock,
     firmware,
+    qcFormId,
     parallelInject,
     proofRequired: proof.proofRequired,
     proofMin: proof.proofMin,
@@ -1091,6 +1142,7 @@ export async function planItemWrite(
     brandDeleted,
     businessUnits,
     instructions: afterInstructions,
+    ...qcFormView(qcForm),
   });
   // Penjaga merk (ganti nama merk yang menyela membatalkan batch, I1) selalu PERTAMA: merk selalu sudah ada.
   const statements: DbStatement[] = [
@@ -1104,6 +1156,10 @@ export async function planItemWrite(
     (existing !== undefined && existing.brandId !== brand.id);
   if (firmware !== '' && firmwareChanged) {
     statements.push(firmwareKeyGuardStmt(env.DB, brand.id, firmware));
+  }
+  // Form QC yang BARU ditautkan harus masih hidup dan aktif saat komit (hapus/nonaktif yang menyela membatalkan batch).
+  if (qcFormId !== '' && qcFormId !== (existing?.qcFormId ?? '')) {
+    statements.push(qcFormGuardStmt(env.DB, qcFormId));
   }
 
   if (existing) {
@@ -1150,7 +1206,14 @@ export async function planItemWrite(
         after: afterSnapshot,
       }),
     );
-    return { record: merged, brandName: brand.name, brandDeleted, businessUnits, statements };
+    return {
+      record: merged,
+      brandName: brand.name,
+      brandDeleted,
+      businessUnits,
+      qcForm,
+      statements,
+    };
   }
 
   const created: ItemRecord = {
@@ -1178,7 +1241,14 @@ export async function planItemWrite(
       after: itemSnapshot(afterView(created)),
     }),
   );
-  return { record: created, brandName: brand.name, brandDeleted, businessUnits, statements };
+  return {
+    record: created,
+    brandName: brand.name,
+    brandDeleted,
+    businessUnits,
+    qcForm,
+    statements,
+  };
 }
 
 /**
@@ -1240,6 +1310,7 @@ async function saveItemOnce(
       brandDeleted: plan.brandDeleted,
       businessUnits: plan.businessUnits,
       instructions: stored,
+      ...qcFormView(plan.qcForm),
     },
     await instructionViewsOf(env, id, plan.businessUnits, stored),
     (await loadItemManualBooks(env.DB, [id])).get(id) ?? null,
@@ -1257,6 +1328,7 @@ export interface LoadedItem {
   views: ItemStickerPhotoDto[];
   manualBook: ItemManualBookDto | null;
   postel: ItemPostelState;
+  qcForm: QcFormRef;
 }
 
 const ITEM_BATCH = { conflicts: ITEM_CONFLICTS, stale: STALE_MESSAGE };
@@ -1302,6 +1374,7 @@ export async function loadItemForAction(
       views: [],
       manualBook: null,
       postel: EMPTY_POSTEL,
+      qcForm: null,
     };
   }
   return {
@@ -1311,6 +1384,7 @@ export async function loadItemForAction(
     views: await instructionViewsOf(env, item.id, businessUnits, instructions),
     manualBook: (await loadItemManualBooks(env.DB, [item.id])).get(item.id) ?? null,
     postel: await postelStateOf(env, actor, item.id),
+    qcForm: await qcFormRefOf(env.DB, item.qcFormId),
   };
 }
 
@@ -1321,6 +1395,7 @@ function viewOfLoaded(loaded: LoadedItem, record: ItemRecord = loaded.found.item
     brandDeleted: loaded.found.brandDeleted,
     businessUnits: loaded.businessUnits,
     instructions: loaded.instructions,
+    ...qcFormView(loaded.qcForm),
   };
 }
 

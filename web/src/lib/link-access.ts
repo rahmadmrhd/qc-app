@@ -198,3 +198,16 @@ export function itemFormLinkAccess(me: MeDto | null | undefined) {
     ...stickerTypeLinkAccess(me),
   };
 }
+
+/**
+ * Form QC pada field relasi (form Tipe): memilih dan membuka halaman lihat (`/qcform/$formId`) sama-sama butuh
+ * `qcform: view` (`qcForms.list`/`qcForms.get`); tanpa Tambah (form dibuat di modul Form QC).
+ */
+export function qcFormLinkAccess(me: MeDto | null | undefined) {
+  return {
+    canPickQcForm: can(me, 'qcform', 'view'),
+    openQcFormHref: openable(
+      can(me, 'qcform', 'view') ? (id: string) => `/qcform/${encodeURIComponent(id)}` : undefined,
+    ),
+  };
+}

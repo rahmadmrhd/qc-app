@@ -28,6 +28,7 @@ import type {
 import { extractFileRefs } from '@shared/items';
 import type { MailLists } from '@shared/mail-lists';
 import { hasBidiControls, hasControlChars, isPostelRecipient } from '@shared/postel';
+import { QC_FORM_LIMITS, type QcAnswers } from '@shared/qc-form';
 import {
   isApplyStickersClientId,
   isIsoDate,
@@ -266,6 +267,11 @@ export function parseSerialRow(raw: unknown, today: string): ParsedSerialRow {
     if (ids === null) return fail('Daftar foto tidak valid');
     if (ids.length > 0) proofPhotoIds = ids;
   }
+  let qcForm: SerialRowInput['qcForm'];
+  if (source.qcForm !== undefined && source.qcForm !== null) {
+    qcForm = readQcFormShape(source.qcForm) ?? undefined;
+    if (qcForm === undefined) return fail('Form QC tidak valid');
+  }
   return {
     ok: true,
     row: {
@@ -281,8 +287,41 @@ export function parseSerialRow(raw: unknown, today: string): ParsedSerialRow {
       ...(source.source === undefined ? {} : { source: source.source }),
       ...(source.stickers === undefined ? {} : { stickers }),
       ...(proofPhotoIds === undefined ? {} : { proofPhotoIds }),
+      ...(qcForm === undefined ? {} : { qcForm }),
     },
   };
+}
+
+/** Bentuk `qcForm` saja (batas ukuran); isi dinilai terhadap versi form di `resolveQcResult`. */
+function readQcFormShape(value: unknown): SerialRowInput['qcForm'] | null {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return null;
+  const source = value as Record<string, unknown>;
+  if (!isText(source.versionId, 100)) return null;
+  if (source.verdict !== 'pass' && source.verdict !== 'fail') return null;
+  const failNote = source.failNote === undefined || source.failNote === null ? '' : source.failNote;
+  if (typeof failNote !== 'string' || failNote.length > QC_FORM_LIMITS.failNoteMax * 4) return null;
+  const rawAnswers = source.answers;
+  if (typeof rawAnswers !== 'object' || rawAnswers === null || Array.isArray(rawAnswers)) {
+    return null;
+  }
+  const entries = Object.entries(rawAnswers as Record<string, unknown>);
+  if (entries.length > QC_FORM_LIMITS.fieldsMax) return null;
+  const textMax = QC_FORM_LIMITS.textareaMax * 4;
+  const answers: QcAnswers = {};
+  for (const [key, answer] of entries) {
+    if (key.length > 100) return null;
+    if (typeof answer === 'string') {
+      if (answer.length > textMax) return null;
+      answers[key] = answer;
+    } else if (Array.isArray(answer)) {
+      if (answer.length > QC_FORM_LIMITS.optionsMax) return null;
+      if (answer.some((item) => typeof item !== 'string' || item.length > 400)) return null;
+      answers[key] = answer as string[];
+    } else {
+      return null;
+    }
+  }
+  return { versionId: source.versionId, answers, verdict: source.verdict, failNote };
 }
 
 /** Riwayat per serial: `limit` 1-100 (bawaan 50); kursor = `seq` terakhir (bilangan bulat tak negatif). */

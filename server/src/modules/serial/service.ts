@@ -71,6 +71,8 @@ import { newSerialStatements } from './new-serial';
 import { canManageProof } from './proof/access';
 import { loadStampItemInfo, planProofAttach } from './proof/attach';
 import { listFailedProofsBySerial, listProofsByEvents } from './proof/repo';
+import { qcResultStmts, resolveQcResult } from './qc-result';
+import { loadLatestQcResult } from './qc-result-read';
 import { loadReadableSerialRow, loadSerialRowForReply } from './readable';
 import { recheckExistingSerial, recheckStickerTargetAllowed } from './recheck-entry';
 import {
@@ -533,6 +535,9 @@ export async function createSerialOnce(
   if (proofMin > (row.proofPhotoIds?.length ?? 0)) {
     return failRow(row, `Item ini wajib foto bukti minimal ${proofMin}`);
   }
+  // Form QC (item berform wajib, item tanpa form menolak); divalidasi sebelum menulis apa pun.
+  const qc = await resolveQcResult(env, row.itemId, row.qcForm);
+  if (!qc.ok) return failRow(row, qc.message);
   const locationName = await memo.activeLocationName(row.locationId);
   if (locationName === null) {
     const deletedRef = await deletedReferenceOf(env, user, row, 'location');
@@ -581,6 +586,10 @@ export async function createSerialOnce(
     }
     throw error;
   }
+  const qcStatements: DbStatement[] =
+    qc.plan === null
+      ? []
+      : qcResultStmts(env, { serialId, eventId, plan: qc.plan, actorEmail, now }).stmts;
   // Menyusun SELURUH batch satu baris (baris `saveBatch` selalu `good`; yang bermasalah lewat Lapor Rusak).
   const buildStatements = async (): Promise<DbStatement[]> => [
     ...(await newSerialStatements(env, {
@@ -601,10 +610,14 @@ export async function createSerialOnce(
       stickerNames: new Map(
         picked.map(({ pick, sticker }) => [pick.stickerId, sticker?.name ?? '']),
       ),
-      eventData: row.source === undefined ? {} : { source: row.source },
+      eventData: {
+        ...(row.source === undefined ? {} : { source: row.source }),
+        ...(qc.plan === null ? {} : { qcResultId: qc.plan.resultId }),
+      },
       occurredOn: today,
       now,
     })),
+    ...qcStatements,
     ...proofStatements,
   ];
   try {
@@ -834,6 +847,9 @@ export function toEvent(
     changes: Array.isArray(changes) ? changes : [],
     data: typeof data === 'object' && data !== null && !Array.isArray(data) ? data : {},
     proofPhotos,
+    ...(typeof data.qcResultId === 'string' && data.qcResultId !== ''
+      ? { qcResultId: data.qcResultId }
+      : {}),
   };
 }
 
@@ -913,8 +929,9 @@ export async function getSerial(
         canManageProof(user, proof.createdBy, serial.buId),
       )
     : [];
+  const qcResult = await loadLatestQcResult(env, serial.id);
   return {
-    serial,
+    serial: qcResult === null ? serial : { ...serial, qcResult },
     events: await toEventsWithProofs(env, events, { user, buId: serial.buId }),
     eventsTruncated: truncated,
     problemPhotos,

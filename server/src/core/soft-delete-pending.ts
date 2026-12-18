@@ -670,4 +670,8 @@ export const SOFT_DELETE_EXEMPT: Record<string, string> = {
     'Penampil rujukan: LEFT JOIN merk hanya untuk menampilkan nama merk Tipe tertaut walau merk terhapus; tak ada keputusan hak atau aturan.',
   'server/src/modules/qcform/service.ts#brands@1#d75067e9':
     'Penampil rujukan: pemilih Tipe menampilkan nama merk walau merk terhapus (LEFT JOIN dari item hidup); tak ada keputusan hak atau aturan.',
+  'server/src/modules/serial/qc-result-read.ts#qc_forms@1#9ae6ad41':
+    'Nama form tetap tampil pada hasil lama walau form-nya kemudian dihapus (hasil Tipe tetap terbaca); hanya label, tanpa efek aturan',
+  'server/src/modules/item/repo.ts#qc_forms@1#6fdd8497':
+    'Penampil rujukan: nama Form QC tertaut pada item tetap tampil walau form terhapus (qcFormDeleted menandainya); hanya label, bukan keputusan hak atau aturan.',
 };
