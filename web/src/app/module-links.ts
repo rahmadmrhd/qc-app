@@ -13,5 +13,6 @@ export const MODULE_LINKS: Partial<Record<ModuleKey, LinkProps['to']>> = {
   serial: '/serial',
   serialservice: '/serial',
   serialwh: '/serial/gudang/riwayat',
+  arrival: '/serial/barang-masuk',
   dashboard: '/dashboard',
 };

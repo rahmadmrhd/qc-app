@@ -23,6 +23,7 @@ import { hasPendingProof, PROOF_POLL_MS } from '../lib/proof-state';
 import { useSerialActions } from '../lib/use-serial-actions';
 import { useSerialLocations } from '../lib/use-serial-locations';
 import { serialDetailQueryOptions, useRemoveSerials, useRestoreSerials } from '../queries';
+import { ArrivalSection } from './arrival-section';
 import { CustodyPanel } from './custody-panel';
 import { EditSerialDialog } from './edit-serial-dialog';
 import { ProofBadge, ProofProblemBadge } from './proof-badge';
@@ -248,6 +249,7 @@ export function SerialDetailPage({ serialId, onBack, tab, onTabChange }: SerialD
       <ViewSection title="Ringkasan">
         <Summary serial={serial} events={events} />
       </ViewSection>
+      <ArrivalSection arrival={serial.arrival} />
     </div>
   );
 

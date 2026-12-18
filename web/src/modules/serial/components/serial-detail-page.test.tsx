@@ -1521,3 +1521,37 @@ test('tim servis ponsel: bar bawah memuat Terima di servis + Diagnosis dan ⋯ (
   media.restore();
   window.innerWidth = 1024;
 });
+
+test('tab Detail menampilkan kartu Kedatangan bila serial.arrival terisi dan menyembunyikannya bila null', async () => {
+  state = {
+    ...state,
+    serial: {
+      ...SERIAL,
+      arrival: {
+        entryId: 'arr-1',
+        number: 'BM/UNF/2612-0003',
+        arrivedOn: '2026-12-18',
+        poNumber: 'CO1021215',
+        brandName: 'Ubiquiti',
+        buLabel: 'UNF - Ubiquiti',
+        cartonId: 'CK2609103DC3',
+        sku: 'LBE-M5-23',
+        canOpen: true,
+        others: [],
+      },
+    },
+  };
+  const { unmount } = await renderPage({ tab: 'detail' });
+  const arrival = await screen.findByRole('region', { name: 'Kedatangan' });
+  expect(within(arrival).getByRole('link', { name: 'BM/UNF/2612-0003' })).toHaveAttribute(
+    'href',
+    '/serial/barang-masuk/arr-1',
+  );
+  expect(within(arrival).getByText('Sesuai kedatangan')).toBeInTheDocument();
+  unmount();
+
+  state = { ...state, serial: { ...SERIAL, arrival: null } };
+  await renderPage({ tab: 'detail' });
+  await screen.findByRole('region', { name: 'Ringkasan' });
+  expect(screen.queryByRole('region', { name: 'Kedatangan' })).toBeNull();
+});

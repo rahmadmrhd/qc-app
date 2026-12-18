@@ -74,6 +74,8 @@ import { Route as AppQrcodeDesignIdEditRouteImport } from './routes/_app/qrcode/
 import { Route as AppQrcodeDefaultIndexRouteImport } from './routes/_app/qrcode/default/index'
 import { Route as AppQrcodeDefaultNewRouteImport } from './routes/_app/qrcode/default/new'
 import { Route as AppSerialSerialIdIndexRouteImport } from './routes/_app/serial/$serialId/index'
+import { Route as AppSerialBarangMasukIndexRouteImport } from './routes/_app/serial/barang-masuk/index'
+import { Route as AppSerialBarangMasukImportRouteImport } from './routes/_app/serial/barang-masuk/import'
 import { Route as AppSerialGudangIndexRouteImport } from './routes/_app/serial/gudang/index'
 import { Route as AppSerialReportsIndexRouteImport } from './routes/_app/serial/reports/index'
 import { Route as AppSerialReportsCaseIdRouteImport } from './routes/_app/serial/reports/$caseId'
@@ -86,6 +88,7 @@ import { Route as AppDashboardLaporanReportIdIndexRouteImport } from './routes/_
 import { Route as AppDashboardLaporanReportIdEditRouteImport } from './routes/_app/dashboard/laporan/$reportId/edit'
 import { Route as AppQrcodeDefaultPresetIdIndexRouteImport } from './routes/_app/qrcode/default/$presetId/index'
 import { Route as AppQrcodeDefaultPresetIdEditRouteImport } from './routes/_app/qrcode/default/$presetId/edit'
+import { Route as AppSerialBarangMasukEntryIdIndexRouteImport } from './routes/_app/serial/barang-masuk/$entryId/index'
 import { Route as AppSerialGudangRiwayatIndexRouteImport } from './routes/_app/serial/gudang/riwayat/index'
 import { Route as AppSerialGudangRiwayatDispatchIdRouteImport } from './routes/_app/serial/gudang/riwayat/$dispatchId'
 import { Route as AppSerialGudangRiwayatSoOrderIdRouteImport } from './routes/_app/serial/gudang/riwayat/so/$orderId'
@@ -426,6 +429,18 @@ const AppSerialSerialIdIndexRoute = AppSerialSerialIdIndexRouteImport.update({
   path: '/serial/$serialId/',
   getParentRoute: () => AppRoute,
 } as any)
+const AppSerialBarangMasukIndexRoute =
+  AppSerialBarangMasukIndexRouteImport.update({
+    id: '/serial/barang-masuk/',
+    path: '/serial/barang-masuk/',
+    getParentRoute: () => AppRoute,
+  } as any)
+const AppSerialBarangMasukImportRoute =
+  AppSerialBarangMasukImportRouteImport.update({
+    id: '/serial/barang-masuk/import',
+    path: '/serial/barang-masuk/import',
+    getParentRoute: () => AppRoute,
+  } as any)
 const AppSerialGudangIndexRoute = AppSerialGudangIndexRouteImport.update({
   id: '/serial/gudang/',
   path: '/serial/gudang/',
@@ -491,6 +506,12 @@ const AppQrcodeDefaultPresetIdEditRoute =
   AppQrcodeDefaultPresetIdEditRouteImport.update({
     id: '/qrcode/default/$presetId/edit',
     path: '/qrcode/default/$presetId/edit',
+    getParentRoute: () => AppRoute,
+  } as any)
+const AppSerialBarangMasukEntryIdIndexRoute =
+  AppSerialBarangMasukEntryIdIndexRouteImport.update({
+    id: '/serial/barang-masuk/$entryId/',
+    path: '/serial/barang-masuk/$entryId/',
     getParentRoute: () => AppRoute,
   } as any)
 const AppSerialGudangRiwayatIndexRoute =
@@ -561,6 +582,7 @@ export interface FileRoutesByFullPath {
   '/postel/$postelId/edit': typeof AppPostelPostelIdEditRoute
   '/qrcode/$designId/edit': typeof AppQrcodeDesignIdEditRoute
   '/qrcode/default/new': typeof AppQrcodeDefaultNewRoute
+  '/serial/barang-masuk/import': typeof AppSerialBarangMasukImportRoute
   '/serial/reports/$caseId': typeof AppSerialReportsCaseIdRoute
   '/sticker/types/$typeId': typeof AppStickerTypesTypeIdRoute
   '/access/business-units/': typeof AppAccessBusinessUnitsIndexRoute
@@ -579,6 +601,7 @@ export interface FileRoutesByFullPath {
   '/qrcode/$designId/': typeof AppQrcodeDesignIdIndexRoute
   '/qrcode/default/': typeof AppQrcodeDefaultIndexRoute
   '/serial/$serialId/': typeof AppSerialSerialIdIndexRoute
+  '/serial/barang-masuk/': typeof AppSerialBarangMasukIndexRoute
   '/serial/gudang/': typeof AppSerialGudangIndexRoute
   '/serial/reports/': typeof AppSerialReportsIndexRoute
   '/sticker/types/': typeof AppStickerTypesIndexRoute
@@ -590,6 +613,7 @@ export interface FileRoutesByFullPath {
   '/countrylock/profiles/$brandId/': typeof AppCountrylockProfilesBrandIdIndexRoute
   '/dashboard/laporan/$reportId/': typeof AppDashboardLaporanReportIdIndexRoute
   '/qrcode/default/$presetId/': typeof AppQrcodeDefaultPresetIdIndexRoute
+  '/serial/barang-masuk/$entryId/': typeof AppSerialBarangMasukEntryIdIndexRoute
   '/serial/gudang/riwayat/': typeof AppSerialGudangRiwayatIndexRoute
   '/serial/gudang/riwayat/so/$orderId': typeof AppSerialGudangRiwayatSoOrderIdRoute
 }
@@ -642,6 +666,7 @@ export interface FileRoutesByTo {
   '/postel/$postelId/edit': typeof AppPostelPostelIdEditRoute
   '/qrcode/$designId/edit': typeof AppQrcodeDesignIdEditRoute
   '/qrcode/default/new': typeof AppQrcodeDefaultNewRoute
+  '/serial/barang-masuk/import': typeof AppSerialBarangMasukImportRoute
   '/serial/reports/$caseId': typeof AppSerialReportsCaseIdRoute
   '/sticker/types/$typeId': typeof AppStickerTypesTypeIdRoute
   '/access/business-units': typeof AppAccessBusinessUnitsIndexRoute
@@ -660,6 +685,7 @@ export interface FileRoutesByTo {
   '/qrcode/$designId': typeof AppQrcodeDesignIdIndexRoute
   '/qrcode/default': typeof AppQrcodeDefaultIndexRoute
   '/serial/$serialId': typeof AppSerialSerialIdIndexRoute
+  '/serial/barang-masuk': typeof AppSerialBarangMasukIndexRoute
   '/serial/gudang': typeof AppSerialGudangIndexRoute
   '/serial/reports': typeof AppSerialReportsIndexRoute
   '/sticker/types': typeof AppStickerTypesIndexRoute
@@ -671,6 +697,7 @@ export interface FileRoutesByTo {
   '/countrylock/profiles/$brandId': typeof AppCountrylockProfilesBrandIdIndexRoute
   '/dashboard/laporan/$reportId': typeof AppDashboardLaporanReportIdIndexRoute
   '/qrcode/default/$presetId': typeof AppQrcodeDefaultPresetIdIndexRoute
+  '/serial/barang-masuk/$entryId': typeof AppSerialBarangMasukEntryIdIndexRoute
   '/serial/gudang/riwayat': typeof AppSerialGudangRiwayatIndexRoute
   '/serial/gudang/riwayat/so/$orderId': typeof AppSerialGudangRiwayatSoOrderIdRoute
 }
@@ -725,6 +752,7 @@ export interface FileRoutesById {
   '/_app/postel/$postelId/edit': typeof AppPostelPostelIdEditRoute
   '/_app/qrcode/$designId/edit': typeof AppQrcodeDesignIdEditRoute
   '/_app/qrcode/default/new': typeof AppQrcodeDefaultNewRoute
+  '/_app/serial/barang-masuk/import': typeof AppSerialBarangMasukImportRoute
   '/_app/serial/reports/$caseId': typeof AppSerialReportsCaseIdRoute
   '/_app/sticker/types/$typeId': typeof AppStickerTypesTypeIdRoute
   '/_app/access/business-units/': typeof AppAccessBusinessUnitsIndexRoute
@@ -743,6 +771,7 @@ export interface FileRoutesById {
   '/_app/qrcode/$designId/': typeof AppQrcodeDesignIdIndexRoute
   '/_app/qrcode/default/': typeof AppQrcodeDefaultIndexRoute
   '/_app/serial/$serialId/': typeof AppSerialSerialIdIndexRoute
+  '/_app/serial/barang-masuk/': typeof AppSerialBarangMasukIndexRoute
   '/_app/serial/gudang/': typeof AppSerialGudangIndexRoute
   '/_app/serial/reports/': typeof AppSerialReportsIndexRoute
   '/_app/sticker/types/': typeof AppStickerTypesIndexRoute
@@ -754,6 +783,7 @@ export interface FileRoutesById {
   '/_app/countrylock/profiles/$brandId/': typeof AppCountrylockProfilesBrandIdIndexRoute
   '/_app/dashboard/laporan/$reportId/': typeof AppDashboardLaporanReportIdIndexRoute
   '/_app/qrcode/default/$presetId/': typeof AppQrcodeDefaultPresetIdIndexRoute
+  '/_app/serial/barang-masuk/$entryId/': typeof AppSerialBarangMasukEntryIdIndexRoute
   '/_app/serial/gudang/riwayat/': typeof AppSerialGudangRiwayatIndexRoute
   '/_app/serial/gudang/riwayat/so/$orderId': typeof AppSerialGudangRiwayatSoOrderIdRoute
 }
@@ -808,6 +838,7 @@ export interface FileRouteTypes {
     | '/postel/$postelId/edit'
     | '/qrcode/$designId/edit'
     | '/qrcode/default/new'
+    | '/serial/barang-masuk/import'
     | '/serial/reports/$caseId'
     | '/sticker/types/$typeId'
     | '/access/business-units/'
@@ -826,6 +857,7 @@ export interface FileRouteTypes {
     | '/qrcode/$designId/'
     | '/qrcode/default/'
     | '/serial/$serialId/'
+    | '/serial/barang-masuk/'
     | '/serial/gudang/'
     | '/serial/reports/'
     | '/sticker/types/'
@@ -837,6 +869,7 @@ export interface FileRouteTypes {
     | '/countrylock/profiles/$brandId/'
     | '/dashboard/laporan/$reportId/'
     | '/qrcode/default/$presetId/'
+    | '/serial/barang-masuk/$entryId/'
     | '/serial/gudang/riwayat/'
     | '/serial/gudang/riwayat/so/$orderId'
   fileRoutesByTo: FileRoutesByTo
@@ -889,6 +922,7 @@ export interface FileRouteTypes {
     | '/postel/$postelId/edit'
     | '/qrcode/$designId/edit'
     | '/qrcode/default/new'
+    | '/serial/barang-masuk/import'
     | '/serial/reports/$caseId'
     | '/sticker/types/$typeId'
     | '/access/business-units'
@@ -907,6 +941,7 @@ export interface FileRouteTypes {
     | '/qrcode/$designId'
     | '/qrcode/default'
     | '/serial/$serialId'
+    | '/serial/barang-masuk'
     | '/serial/gudang'
     | '/serial/reports'
     | '/sticker/types'
@@ -918,6 +953,7 @@ export interface FileRouteTypes {
     | '/countrylock/profiles/$brandId'
     | '/dashboard/laporan/$reportId'
     | '/qrcode/default/$presetId'
+    | '/serial/barang-masuk/$entryId'
     | '/serial/gudang/riwayat'
     | '/serial/gudang/riwayat/so/$orderId'
   id:
@@ -971,6 +1007,7 @@ export interface FileRouteTypes {
     | '/_app/postel/$postelId/edit'
     | '/_app/qrcode/$designId/edit'
     | '/_app/qrcode/default/new'
+    | '/_app/serial/barang-masuk/import'
     | '/_app/serial/reports/$caseId'
     | '/_app/sticker/types/$typeId'
     | '/_app/access/business-units/'
@@ -989,6 +1026,7 @@ export interface FileRouteTypes {
     | '/_app/qrcode/$designId/'
     | '/_app/qrcode/default/'
     | '/_app/serial/$serialId/'
+    | '/_app/serial/barang-masuk/'
     | '/_app/serial/gudang/'
     | '/_app/serial/reports/'
     | '/_app/sticker/types/'
@@ -1000,6 +1038,7 @@ export interface FileRouteTypes {
     | '/_app/countrylock/profiles/$brandId/'
     | '/_app/dashboard/laporan/$reportId/'
     | '/_app/qrcode/default/$presetId/'
+    | '/_app/serial/barang-masuk/$entryId/'
     | '/_app/serial/gudang/riwayat/'
     | '/_app/serial/gudang/riwayat/so/$orderId'
   fileRoutesById: FileRoutesById
@@ -1469,6 +1508,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppSerialSerialIdIndexRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/serial/barang-masuk/': {
+      id: '/_app/serial/barang-masuk/'
+      path: '/serial/barang-masuk'
+      fullPath: '/serial/barang-masuk/'
+      preLoaderRoute: typeof AppSerialBarangMasukIndexRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/serial/barang-masuk/import': {
+      id: '/_app/serial/barang-masuk/import'
+      path: '/serial/barang-masuk/import'
+      fullPath: '/serial/barang-masuk/import'
+      preLoaderRoute: typeof AppSerialBarangMasukImportRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/serial/gudang/': {
       id: '/_app/serial/gudang/'
       path: '/serial/gudang'
@@ -1553,6 +1606,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppQrcodeDefaultPresetIdEditRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/serial/barang-masuk/$entryId/': {
+      id: '/_app/serial/barang-masuk/$entryId/'
+      path: '/serial/barang-masuk/$entryId'
+      fullPath: '/serial/barang-masuk/$entryId/'
+      preLoaderRoute: typeof AppSerialBarangMasukEntryIdIndexRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/serial/gudang/riwayat/': {
       id: '/_app/serial/gudang/riwayat/'
       path: '/serial/gudang/riwayat'
@@ -1622,6 +1682,7 @@ interface AppRouteChildren {
   AppPostelPostelIdEditRoute: typeof AppPostelPostelIdEditRoute
   AppQrcodeDesignIdEditRoute: typeof AppQrcodeDesignIdEditRoute
   AppQrcodeDefaultNewRoute: typeof AppQrcodeDefaultNewRoute
+  AppSerialBarangMasukImportRoute: typeof AppSerialBarangMasukImportRoute
   AppSerialReportsCaseIdRoute: typeof AppSerialReportsCaseIdRoute
   AppStickerTypesTypeIdRoute: typeof AppStickerTypesTypeIdRoute
   AppAccessBusinessUnitsIndexRoute: typeof AppAccessBusinessUnitsIndexRoute
@@ -1640,6 +1701,7 @@ interface AppRouteChildren {
   AppQrcodeDesignIdIndexRoute: typeof AppQrcodeDesignIdIndexRoute
   AppQrcodeDefaultIndexRoute: typeof AppQrcodeDefaultIndexRoute
   AppSerialSerialIdIndexRoute: typeof AppSerialSerialIdIndexRoute
+  AppSerialBarangMasukIndexRoute: typeof AppSerialBarangMasukIndexRoute
   AppSerialGudangIndexRoute: typeof AppSerialGudangIndexRoute
   AppSerialReportsIndexRoute: typeof AppSerialReportsIndexRoute
   AppStickerTypesIndexRoute: typeof AppStickerTypesIndexRoute
@@ -1651,6 +1713,7 @@ interface AppRouteChildren {
   AppCountrylockProfilesBrandIdIndexRoute: typeof AppCountrylockProfilesBrandIdIndexRoute
   AppDashboardLaporanReportIdIndexRoute: typeof AppDashboardLaporanReportIdIndexRoute
   AppQrcodeDefaultPresetIdIndexRoute: typeof AppQrcodeDefaultPresetIdIndexRoute
+  AppSerialBarangMasukEntryIdIndexRoute: typeof AppSerialBarangMasukEntryIdIndexRoute
   AppSerialGudangRiwayatIndexRoute: typeof AppSerialGudangRiwayatIndexRoute
   AppSerialGudangRiwayatSoOrderIdRoute: typeof AppSerialGudangRiwayatSoOrderIdRoute
 }
@@ -1701,6 +1764,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppPostelPostelIdEditRoute: AppPostelPostelIdEditRoute,
   AppQrcodeDesignIdEditRoute: AppQrcodeDesignIdEditRoute,
   AppQrcodeDefaultNewRoute: AppQrcodeDefaultNewRoute,
+  AppSerialBarangMasukImportRoute: AppSerialBarangMasukImportRoute,
   AppSerialReportsCaseIdRoute: AppSerialReportsCaseIdRoute,
   AppStickerTypesTypeIdRoute: AppStickerTypesTypeIdRoute,
   AppAccessBusinessUnitsIndexRoute: AppAccessBusinessUnitsIndexRoute,
@@ -1719,6 +1783,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppQrcodeDesignIdIndexRoute: AppQrcodeDesignIdIndexRoute,
   AppQrcodeDefaultIndexRoute: AppQrcodeDefaultIndexRoute,
   AppSerialSerialIdIndexRoute: AppSerialSerialIdIndexRoute,
+  AppSerialBarangMasukIndexRoute: AppSerialBarangMasukIndexRoute,
   AppSerialGudangIndexRoute: AppSerialGudangIndexRoute,
   AppSerialReportsIndexRoute: AppSerialReportsIndexRoute,
   AppStickerTypesIndexRoute: AppStickerTypesIndexRoute,
@@ -1732,6 +1797,7 @@ const AppRouteChildren: AppRouteChildren = {
     AppCountrylockProfilesBrandIdIndexRoute,
   AppDashboardLaporanReportIdIndexRoute: AppDashboardLaporanReportIdIndexRoute,
   AppQrcodeDefaultPresetIdIndexRoute: AppQrcodeDefaultPresetIdIndexRoute,
+  AppSerialBarangMasukEntryIdIndexRoute: AppSerialBarangMasukEntryIdIndexRoute,
   AppSerialGudangRiwayatIndexRoute: AppSerialGudangRiwayatIndexRoute,
   AppSerialGudangRiwayatSoOrderIdRoute: AppSerialGudangRiwayatSoOrderIdRoute,
 }

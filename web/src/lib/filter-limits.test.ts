@@ -37,6 +37,7 @@ test('FILTER_LIST_MAX sama dengan batas filter jamak di server', () => {
 
 /** Skema search param jamak: wajib memakai konstanta, bukan angka literal. */
 const FILTER_SCHEMA_FILES = [
+  'modules/arrival/lib/list-filter.ts',
   'modules/dashboard/lib/search.ts',
   'modules/handover/lib/search.ts',
   'modules/item/lib/list-filter.ts',
@@ -67,6 +68,7 @@ test('semua skema search param jamak memakai konstanta, bukan angka literal', ()
  * filter jamak harus didaftarkan di sini.
  */
 const FILTER_COMPONENT_FILES = [
+  'modules/arrival/components/arrivals-filters.tsx',
   'modules/dashboard/components/global-filters.tsx',
   'modules/dashboard/components/group-section.tsx',
   'modules/dashboard/components/relation-field.tsx',
