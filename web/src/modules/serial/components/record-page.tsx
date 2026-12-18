@@ -60,7 +60,13 @@ import { hasProofPhotos } from '../lib/leave-guard';
 import { lockedLocationOf, todayWib, toLocationOptions } from '../lib/locations';
 import { usePairMode } from '../lib/pair-mode';
 import { applyProofMins, fetchProofMins, uniqueItemIds } from '../lib/proof-refresh';
-import { collectFailedUnits, type FailedUnit } from '../lib/qc-form';
+import {
+  buildNewReportChunks,
+  collectPendingFailedRows,
+  type PendingFailedUnit,
+  type QcReportFormData,
+  toPendingFailedUnits,
+} from '../lib/qc-form';
 import type { QcsnImport } from '../lib/qcsn';
 import { findRescanWarnings, type RescanWarning } from '../lib/rescan';
 import { type SaveConfirmSummary, saveConfirmSummaryOf } from '../lib/save-confirm';
@@ -73,6 +79,7 @@ import {
   serialLocationOptionsQueryOptions,
   serialLookupManyQueryOptions,
   serialStickerOptionsQueryOptions,
+  useCreateSerialReport,
   useSaveSerialBatch,
 } from '../queries';
 import { BulkEditDialog } from './bulk-edit-dialog';
@@ -248,6 +255,7 @@ function RecordPageInner({
   const me = useMe();
   const queryClient = useQueryClient();
   const saveBatch = useSaveSerialBatch();
+  const createReport = useCreateSerialReport();
   const ownerKey = me.email;
   // Pengguna dapat meninggalkan halaman saat simpan berjalan: hasil simpan tidak boleh membajak navigasi.
   const mountedRef = useRef(true);
@@ -1116,24 +1124,33 @@ function RecordPageInner({
     setSaveConfirm(null);
     resolve?.(proceed);
   }
-  // Laporan rusak untuk unit "Tidak lolos": dialog tampil setelah simpan; resolver menunggu pengguna selesai.
-  const [reportAsk, setReportAsk] = useState<{ units: FailedUnit[] } | null>(null);
-  const reportResolveRef = useRef<((created: number) => void) | null>(null);
-  function askReport(units: FailedUnit[]): Promise<number> {
+  // Laporan rusak wajib untuk baris baru "Tidak lolos": dialog tampil SEBELUM mengirim apa pun; batal = batal semua.
+  const [reportAsk, setReportAsk] = useState<{
+    units: PendingFailedUnit[];
+    initial: QcReportFormData | null;
+  } | null>(null);
+  const reportResolveRef = useRef<((data: QcReportFormData | null) => void) | null>(null);
+  // clientId laporan per kelompok baris Tidak lolos & nilai terakhir form laporan dipertahankan selama retry agar idempoten.
+  const reportClientIdsRef = useRef(new Map<string, string>());
+  const lastReportDraftRef = useRef<QcReportFormData | null>(null);
+  function askReport(
+    units: PendingFailedUnit[],
+    initial: QcReportFormData | null,
+  ): Promise<QcReportFormData | null> {
     return new Promise((resolve) => {
       reportResolveRef.current = resolve;
-      setReportAsk({ units });
+      setReportAsk({ units, initial });
     });
   }
-  function answerReport(created: number) {
+  function answerReport(data: QcReportFormData | null) {
     const resolve = reportResolveRef.current;
     reportResolveRef.current = null;
     setReportAsk(null);
-    resolve?.(created);
+    resolve?.(data);
   }
   useEffect(
     () => () => {
-      reportResolveRef.current?.(0);
+      reportResolveRef.current?.(null);
       reportResolveRef.current = null;
     },
     [],
@@ -1261,43 +1278,71 @@ function RecordPageInner({
       // Pengguna bisa menyunting/menunggu foto selama dialog terbuka (modal, jadi tak lazim): periksa ulang unggahan.
       if (rejectPendingUploads()) return false;
     }
+    const { sendIds, skipped } = prepared;
+    const rowsToSend = rowsRef.current.filter((row) => sendIds.has(row.clientId));
+    const newFailRows = collectPendingFailedRows(rowsToSend);
+    const failIds = new Set(newFailRows.map((row) => row.clientId));
+    const batchRows = rowsToSend.filter((row) => !failIds.has(row.clientId));
+    // Baris baru "Tidak lolos": dialog laporan rusak WAJIB sebelum mengirim apa pun. Batal = batal seluruh kiriman.
+    let reportData: QcReportFormData | null = null;
+    if (newFailRows.length > 0) {
+      preparingRef.current = true;
+      try {
+        reportData = await askReport(toPendingFailedUnits(newFailRows), lastReportDraftRef.current);
+      } finally {
+        preparingRef.current = false;
+      }
+      if (!reportData || !mountedRef.current) return false;
+      if (rejectPendingUploads()) return false;
+      lastReportDraftRef.current = reportData;
+    }
     setSaving(true);
     setNotice(null);
     setSummary(null);
     let allSaved = false;
     let savedCount = 0;
     let recheckedCount = 0;
-    const failedUnits: FailedUnit[] = [];
+    let reportsCreated = 0;
     try {
-      const { sendIds, skipped } = prepared;
-
-      const batches = toBatches(rowsRef.current.filter((row) => sendIds.has(row.clientId)));
+      const reportChunks =
+        reportData === null
+          ? []
+          : buildNewReportChunks(newFailRows, reportData, (key) => {
+              const known = reportClientIdsRef.current.get(key);
+              if (known !== undefined) return known;
+              const fresh = newUuid();
+              reportClientIdsRef.current.set(key, fresh);
+              return fresh;
+            });
+      const batches = toBatches(batchRows);
       const tally: SaveSummary = { created: 0, rechecked: 0, duplicate: 0, failed: 0, skipped };
-      const totalRows = batches.reduce((count, batch) => count + batch.length, 0);
+      const totalRows = newFailRows.length + batchRows.length;
+      const totalSteps = reportChunks.length + batches.length;
+      let step = 0;
       let sentRows = 0;
-      for (const [index, batch] of batches.entries()) {
-        setSaveProgress({
-          done: sentRows,
-          total: totalRows,
-          batch: index + 1,
-          batches: batches.length,
-        });
+      let stopped = false;
+
+      // Kirim kelompok laporan rusak lebih dulu (atomik per LP): bila gagal, hentikan sebelum mengirim `saveBatch`.
+      for (const [index, chunk] of reportChunks.entries()) {
+        step += 1;
+        setSaveProgress({ done: sentRows, total: totalRows, batch: step, batches: totalSteps });
         try {
-          const output = await saveBatch.mutateAsync({ rows: batch.map(toRowInput) });
-          sentRows += batch.length;
-          for (const result of output.results) {
-            if (result.result === 'created') tally.created++;
-            else if (result.result === 'rechecked') tally.rechecked++;
-            else if (result.result === 'duplicate') tally.duplicate++;
-            else tally.failed++;
+          await createReport.mutateAsync(chunk.input);
+          reportClientIdsRef.current.delete(chunk.key);
+          if (chunk.input.photoIds.length > 0 && lastReportDraftRef.current) {
+            lastReportDraftRef.current = { ...lastReportDraftRef.current, photoIds: [] };
           }
-          failedUnits.push(...collectFailedUnits(batch, output.results));
-          setAllRows(applyResults(rowsRef.current, output.results));
+          sentRows += chunk.rows.length;
+          tally.created += chunk.rows.length;
+          reportsCreated += 1;
+          const savedIds = new Set(chunk.rows.map((row) => row.clientId));
+          setAllRows(rowsRef.current.filter((row) => !savedIds.has(row.clientId)));
         } catch (error) {
           const message = describeError(error);
-          const remaining = new Set(
-            batches.slice(index).flatMap((rest) => rest.map((row) => row.clientId)),
-          );
+          const remaining = new Set([
+            ...reportChunks.slice(index).flatMap((rest) => rest.rows.map((row) => row.clientId)),
+            ...batchRows.map((row) => row.clientId),
+          ]);
           setAllRows(
             rowsRef.current.map((row) =>
               remaining.has(row.clientId) ? { ...row, result: 'error', message } : row,
@@ -1305,9 +1350,43 @@ function RecordPageInner({
           );
           tally.failed += remaining.size;
           setNotice({ tone: 'error', text: `Penyimpanan terhenti: ${message}` });
+          stopped = true;
           break;
         }
       }
+
+      if (!stopped) {
+        lastReportDraftRef.current = null;
+        for (const [index, batch] of batches.entries()) {
+          step += 1;
+          setSaveProgress({ done: sentRows, total: totalRows, batch: step, batches: totalSteps });
+          try {
+            const output = await saveBatch.mutateAsync({ rows: batch.map(toRowInput) });
+            sentRows += batch.length;
+            for (const result of output.results) {
+              if (result.result === 'created') tally.created++;
+              else if (result.result === 'rechecked') tally.rechecked++;
+              else if (result.result === 'duplicate') tally.duplicate++;
+              else tally.failed++;
+            }
+            setAllRows(applyResults(rowsRef.current, output.results));
+          } catch (error) {
+            const message = describeError(error);
+            const remaining = new Set(
+              batches.slice(index).flatMap((rest) => rest.map((row) => row.clientId)),
+            );
+            setAllRows(
+              rowsRef.current.map((row) =>
+                remaining.has(row.clientId) ? { ...row, result: 'error', message } : row,
+              ),
+            );
+            tally.failed += remaining.size;
+            setNotice({ tone: 'error', text: `Penyimpanan terhenti: ${message}` });
+            break;
+          }
+        }
+      }
+
       setSummary(tally);
       // Baris `created` (termasuk simpan ulang `clientId` yang sama) sudah keluar dari draft; semuanya sukses bila tak ada
       // yang gagal, ganda, atau tak terkirim, dan tidak ada baris baru yang masuk selama menyimpan.
@@ -1322,15 +1401,6 @@ function RecordPageInner({
       setSaving(false);
       setSaveProgress(null);
     }
-    // Unit "Tidak lolos" yang tersimpan: satu dialog laporan rusak untuk semuanya (rute laporan banyak unit yang ada).
-    if (failedUnits.length > 0 && mountedRef.current) {
-      const created = await askReport(failedUnits);
-      if (created === 0) {
-        toast.warning(
-          `${failedUnits.length} unit Tidak lolos belum dilaporkan. Laporkan lewat Lapor Rusak.`,
-        );
-      }
-    }
     if (!mountedRef.current) {
       // Halaman sudah ditinggalkan: draf yang ditulis saat unlock masih memuat baris yang kini tersimpan; sinkronkan.
       if (!draftRef.current) saveDraft(ownerKey, rowsRef.current);
@@ -1339,9 +1409,13 @@ function RecordPageInner({
     if (allSaved && (external || onAllSaved)) {
       if (!draftRef.current) clearDraft(ownerKey);
       toast.success(
-        recheckedCount > 0
-          ? `Serial Number berhasil disimpan (${savedCount - recheckedCount} dibuat, ${recheckedCount} dicek ulang)`
-          : 'Serial Number berhasil disimpan',
+        reportsCreated > 0
+          ? recheckedCount > 0
+            ? `Serial Number berhasil disimpan dan laporan rusak dibuat (${savedCount - recheckedCount} dibuat, ${recheckedCount} dicek ulang)`
+            : 'Serial Number berhasil disimpan dan laporan rusak dibuat'
+          : recheckedCount > 0
+            ? `Serial Number berhasil disimpan (${savedCount - recheckedCount} dibuat, ${recheckedCount} dicek ulang)`
+            : 'Serial Number berhasil disimpan',
       );
       if (!external) onAllSaved?.(savedCount);
     }
@@ -1368,6 +1442,8 @@ function RecordPageInner({
     setClearOpen(false);
     cancelRowUploads(rowsRef.current.map((row) => row.clientId));
     void discardProofPhotos(proofIdsOf(rowsRef.current));
+    reportClientIdsRef.current.clear();
+    lastReportDraftRef.current = null;
     setAllRows([]);
     if (!draftRef.current) clearDraft(ownerKey);
     setNotice(null);
@@ -1872,7 +1948,14 @@ function RecordPageInner({
           onClose={() => setBulkOpen(false)}
         />
       ) : null}
-      {reportAsk ? <QcReportDialog units={reportAsk.units} onClose={answerReport} /> : null}
+      {reportAsk ? (
+        <QcReportDialog
+          units={reportAsk.units}
+          initial={reportAsk.initial}
+          onConfirm={(data) => answerReport(data)}
+          onCancel={() => answerReport(null)}
+        />
+      ) : null}
       <RescanWarningDialog
         open={saveConfirm !== null}
         warnings={saveConfirm?.warnings ?? []}

@@ -307,4 +307,128 @@ describe('report-validate', () => {
       }).unitPhotoIds,
     ).toEqual(['f-1']);
   });
+
+  test('createSerialReport: unit baru menerima field opsional catat (clientId, testDate, sample, serialNote, stickers, proofPhotoIds, qcForm fail)', () => {
+    const out = validateCreateSerialReport({
+      clientId: UUID,
+      buId: 'bu-a',
+      openedOn: '2026-12-18',
+      note: 'Batch QC gagal',
+      photoIds: [],
+      units: [
+        {
+          kind: 'new',
+          clientId: 'row-cid-0001',
+          serial: 'qc-fail-1',
+          itemId: 'i-a1',
+          locationId: 'loc-sby',
+          testDate: '2026-12-17',
+          sample: true,
+          serialNote: 'Catatan unit',
+          stickers: [{ stickerId: 's1', qty: 2 }],
+          proofPhotoIds: ['proof-1'],
+          qcForm: {
+            versionId: 'v1',
+            answers: { a: 'buruk' },
+            verdict: 'fail',
+            failNote: 'Port LAN rusak',
+          },
+          unitNote: 'Port LAN rusak',
+          unitPhotoIds: [],
+        },
+      ],
+    });
+    expect(out.units[0]).toMatchObject({
+      kind: 'new',
+      clientId: 'row-cid-0001',
+      serial: 'QC-FAIL-1',
+      testDate: '2026-12-17',
+      sample: true,
+      serialNote: 'Catatan unit',
+      stickers: [{ stickerId: 's1', qty: 2 }],
+      proofPhotoIds: ['proof-1'],
+      qcForm: {
+        versionId: 'v1',
+        answers: { a: 'buruk' },
+        verdict: 'fail',
+        failNote: 'Port LAN rusak',
+      },
+    });
+  });
+
+  test('createSerialReport: menolak qcForm pass, clientId/proofPhotoIds ganda, dan bentuk field baru yang rusak', () => {
+    const baseUnit = {
+      kind: 'new' as const,
+      serial: 'SN-F1',
+      itemId: 'i1',
+      locationId: 'l1',
+      unitNote: 'rusak',
+      unitPhotoIds: [],
+    };
+    const basePayload = (units: unknown[]) => ({
+      clientId: UUID,
+      buId: 'bu-a',
+      openedOn: '2026-12-18',
+      note: 'Laporan gagal QC',
+      photoIds: [],
+      units,
+    });
+
+    // qcForm dengan verdict pass ditolak
+    expect(
+      validationFields(() =>
+        validateCreateSerialReport(
+          basePayload([
+            {
+              ...baseUnit,
+              qcForm: { versionId: 'v1', answers: { a: 'ok' }, verdict: 'pass', failNote: '' },
+            },
+          ]),
+        ),
+      ),
+    ).toHaveProperty('units');
+
+    // clientId baris terlalu pendek / ganda antar unit
+    expect(
+      validationFields(() =>
+        validateCreateSerialReport(basePayload([{ ...baseUnit, clientId: 'pendek' }])),
+      ),
+    ).toHaveProperty('units');
+    expect(
+      validationFields(() =>
+        validateCreateSerialReport(
+          basePayload([
+            { ...baseUnit, serial: 'SN-1', clientId: 'row-dup-0001' },
+            { ...baseUnit, serial: 'SN-2', clientId: 'row-dup-0001' },
+          ]),
+        ),
+      ),
+    ).toHaveProperty('units');
+
+    // proofPhotoIds ganda lintas unit dalam satu laporan
+    expect(
+      validationFields(() =>
+        validateCreateSerialReport(
+          basePayload([
+            { ...baseUnit, serial: 'SN-1', proofPhotoIds: ['p-same'] },
+            { ...baseUnit, serial: 'SN-2', proofPhotoIds: ['p-same'] },
+          ]),
+        ),
+      ),
+    ).toHaveProperty('units');
+
+    // testDate tidak valid atau serialNote memuat gambar inline
+    expect(
+      validationFields(() =>
+        validateCreateSerialReport(basePayload([{ ...baseUnit, testDate: 'bukan-tanggal' }])),
+      ),
+    ).toHaveProperty('units');
+    expect(
+      validationFields(() =>
+        validateCreateSerialReport(
+          basePayload([{ ...baseUnit, serialNote: 'foto ![x](qcfile:f1)' }]),
+        ),
+      ),
+    ).toHaveProperty('units');
+  });
 });

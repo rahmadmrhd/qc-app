@@ -1,19 +1,19 @@
-import type { SerialRowResult } from '@shared/contract';
 import type { QcFormField } from '@shared/qc-form';
 import { describe, expect, it } from 'vitest';
 import type { StagingRow } from './draft';
 import {
   adaptAnswers,
   answersProblem,
-  buildReportInputs,
+  buildNewReportChunks,
   carryImportedAnswers,
   carryRecheckSeed,
-  collectFailedUnits,
+  collectPendingFailedRows,
   failNoteProblem,
   parseStagingQcForm,
   photosProblem,
   qcFormSummary,
   type StagingQcForm,
+  toPendingFailedUnits,
   toRowQcForm,
 } from './qc-form';
 
@@ -221,8 +221,8 @@ describe('qcFormSummary', () => {
   });
 });
 
-describe('collectFailedUnits', () => {
-  it('hanya baris Tidak lolos yang tersimpan (created/rechecked) dengan id serial hasil simpan', () => {
+describe('collectPendingFailedRows & toPendingFailedUnits', () => {
+  it('hanya mengumpulkan baris BARU dengan verdict fail (bukan Lolos, bukan Cek ulang, bukan tanpa form)', () => {
     const rows = [
       row('a', { qcForm: qc({ verdict: 'fail', failNote: 'port LAN mati' }) }),
       row('b', { qcForm: qc() }),
@@ -231,78 +231,118 @@ describe('collectFailedUnits', () => {
         serial2: 'S2',
         serialCount: 2,
       }),
-      row('d', { qcForm: qc({ verdict: 'fail', failNote: 'gagal simpan' }) }),
+      row('d', {
+        qcForm: qc({ verdict: 'fail', failNote: 'cek ulang gagal' }),
+        existing: {
+          id: 'ex-d',
+          itemId: 'i1',
+          itemLabel: 'Zyra AX3000',
+          buId: 'bu1',
+          buCode: 'NET',
+          status: 'good',
+          hasOpenCase: false,
+          recheckBuIds: ['bu1'],
+          proofMin: 0,
+        },
+      }),
       row('e'),
     ];
-    const results: SerialRowResult[] = [
-      { clientId: 'a', result: 'created', message: '', id: 'id-a', serial: 'SN-a' },
-      { clientId: 'b', result: 'created', message: '', id: 'id-b', serial: 'SN-b' },
-      { clientId: 'c', result: 'rechecked', message: '', id: 'id-c', serial: 'SN-c' },
-      { clientId: 'd', result: 'invalid', message: 'x' },
-      { clientId: 'e', result: 'created', message: '', id: 'id-e', serial: 'SN-e' },
-    ];
-    const units = collectFailedUnits(rows, results);
-    expect(units.map((unit) => unit.serialId)).toEqual(['id-a', 'id-c']);
+    const pending = collectPendingFailedRows(rows);
+    expect(pending.map((r) => r.clientId)).toEqual(['a', 'c']);
+    const units = toPendingFailedUnits(pending);
     expect(units[0]).toMatchObject({
+      clientId: 'a',
       serial: 'SN-a',
       buId: 'bu1',
       itemLabel: 'Zyra AX3000',
+      testDate: '2026-12-18',
       failNote: 'port LAN mati',
     });
     expect(units[1]?.serial2).toBe('S2');
   });
-
-  it('hasil tanpa id dilewati', () => {
-    const rows = [row('a', { qcForm: qc({ verdict: 'fail', failNote: 'x' }) })];
-    expect(collectFailedUnits(rows, [{ clientId: 'a', result: 'created', message: '' }])).toEqual(
-      [],
-    );
-  });
 });
 
-describe('buildReportInputs', () => {
-  const units = [
-    { serialId: 'i1', serial: 'A', buId: 'b1', buLabel: 'B1', itemLabel: 'T', failNote: 'rusak A' },
-    {
-      serialId: 'i2',
-      serial: 'B',
-      serial2: 'B2',
+describe('buildNewReportChunks', () => {
+  it('mengelompokkan per Business Unit menjadi unit kind=new lengkap dengan clientId, stiker, foto bukti, dan qcForm; foto tambahan hanya di laporan pertama', () => {
+    const rows = [
+      row('cid-a', {
+        serial: 'A',
+        buId: 'b1',
+        buLabel: 'B1',
+        sample: true,
+        note: 'catatan serial A',
+        stickers: [{ stickerId: 'st1', name: 'Segel', qty: 2 }],
+        proofPhotos: [{ id: 'pr1', mime: 'image/jpeg', size: 100, thumbUrl: '' }],
+        qcForm: qc({ verdict: 'fail', failNote: 'rusak A' }),
+      }),
+      row('cid-b', {
+        serial: 'B',
+        serial2: 'B2',
+        serialCount: 2,
+        buId: 'b1',
+        buLabel: 'B1',
+        stickers: [],
+        qcForm: qc({ verdict: 'fail', failNote: 'rusak B' }),
+      }),
+      row('cid-c', {
+        serial: 'C',
+        buId: 'b2',
+        buLabel: 'B2',
+        stickers: [],
+        qcForm: qc({ verdict: 'fail', failNote: 'rusak C' }),
+      }),
+    ];
+    const seenKeys: string[] = [];
+    const chunks = buildNewReportChunks(
+      rows,
+      { note: 'Dari batch 18 Des', openedOn: '2026-12-18', photoIds: ['p1'] },
+      (key) => {
+        seenKeys.push(key);
+        return `rep-${seenKeys.length}`;
+      },
+    );
+    expect(chunks).toHaveLength(2);
+    expect(chunks[0]?.key).toBe('cid-a|cid-b');
+    expect(chunks[0]?.input).toEqual({
+      clientId: 'rep-1',
       buId: 'b1',
-      buLabel: 'B1',
-      itemLabel: 'T',
-      failNote: 'rusak B',
-    },
-    { serialId: 'i3', serial: 'C', buId: 'b2', buLabel: 'B2', itemLabel: 'T', failNote: 'rusak C' },
-  ];
-  it('satu laporan per Business Unit, catatan unit = catatan tidak lolos, foto tambahan hanya di laporan pertama', () => {
-    let n = 0;
-    const inputs = buildReportInputs(units, {
-      note: 'Dari batch 11 Des',
       openedOn: '2026-12-18',
-      photoIds: ['p1'],
-      newClientId: () => `cid-${++n}`,
-    });
-    expect(inputs).toHaveLength(2);
-    expect(inputs[0]).toEqual({
-      clientId: 'cid-1',
-      buId: 'b1',
-      openedOn: '2026-12-18',
-      note: 'Dari batch 11 Des',
+      note: 'Dari batch 18 Des',
       photoIds: ['p1'],
       units: [
-        { kind: 'existing', serialId: 'i1', serial: 'A', unitNote: 'rusak A', unitPhotoIds: [] },
         {
-          kind: 'existing',
-          serialId: 'i2',
+          kind: 'new',
+          clientId: 'cid-a',
+          serial: 'A',
+          itemId: 'i1',
+          locationId: 'loc',
+          testDate: '2026-12-18',
+          sample: true,
+          serialNote: 'catatan serial A',
+          stickers: [{ stickerId: 'st1', qty: 2 }],
+          proofPhotoIds: ['pr1'],
+          qcForm: { versionId: 'v1', answers: { a: 'baik' }, verdict: 'fail', failNote: 'rusak A' },
+          unitNote: 'rusak A',
+          unitPhotoIds: [],
+        },
+        {
+          kind: 'new',
+          clientId: 'cid-b',
           serial: 'B',
           serial2: 'B2',
+          itemId: 'i1',
+          locationId: 'loc',
+          testDate: '2026-12-18',
+          sample: false,
+          stickers: [],
+          qcForm: { versionId: 'v1', answers: { a: 'baik' }, verdict: 'fail', failNote: 'rusak B' },
           unitNote: 'rusak B',
           unitPhotoIds: [],
         },
       ],
     });
-    expect(inputs[1]?.photoIds).toEqual([]);
-    expect(inputs[1]?.buId).toBe('b2');
-    expect(inputs[1]?.clientId).toBe('cid-2');
+    expect(chunks[1]?.input.photoIds).toEqual([]);
+    expect(chunks[1]?.input.buId).toBe('b2');
+    expect(chunks[1]?.input.clientId).toBe('rep-2');
   });
 });

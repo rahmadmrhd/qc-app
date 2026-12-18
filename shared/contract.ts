@@ -3413,6 +3413,8 @@ export type SerialActInput =
       stickerIds?: string[];
       /** Id foto bukti `draft` milik pengunggah (maks. `SERIAL_PROOF_LIMITS.perEntryMax`). */
       proofPhotoIds?: string[];
+      /** Hasil Form QC: wajib pada item berform aktif, ditolak pada item tanpa form; verdict harus cocok dengan hasil. */
+      qcForm?: SerialRowQcForm;
     })
   | (SerialActBase & {
       action: 'recheck_pass' | 'recheck_fail';
@@ -3420,6 +3422,8 @@ export type SerialActInput =
       buId?: string;
       stickerIds?: string[];
       proofPhotoIds?: string[];
+      /** Hasil Form QC: wajib pada item berform aktif, ditolak pada item tanpa form; verdict harus cocok dengan aksi. */
+      qcForm?: SerialRowQcForm;
     })
   | (SerialActBase & {
       action: 'apply_stickers';
@@ -3687,10 +3691,23 @@ export type SerialReportUnitInput =
     }
   | {
       kind: 'new';
+      /** Kunci idempoten baris serial (`serials.client_id`); tanpa ini server memakai `lapor-<serialId>`. */
+      clientId?: string;
       serial: string;
       serial2?: string;
       itemId: string;
       locationId: string;
+      /** Tanggal uji (YYYY-MM-DD, <= hari ini dan <= `openedOn`); bawaan `openedOn`. */
+      testDate?: string;
+      sample?: boolean;
+      /** Catatan serial (berbeda dari `unitNote` yang menjadi catatan kerusakan pada LP). */
+      serialNote?: string;
+      /** Stiker yang ditempel pada pencatatan awal (opsional; tanpa ini = tanpa stiker). */
+      stickers?: SerialStickerPick[];
+      /** Id foto bukti QC `draft` milik pengunggah (maks. `SERIAL_PROOF_LIMITS.perEntryMax`). */
+      proofPhotoIds?: string[];
+      /** Hasil Form QC dengan verdict `'fail'`; tersimpan atomik bersama serial, LP, dan job PDF. */
+      qcForm?: SerialRowQcForm;
       unitNote: string;
       unitPhotoIds: string[];
     };

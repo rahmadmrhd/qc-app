@@ -21,6 +21,8 @@ export interface QcPdfInput {
   serials: string[];
   itemLabel: string;
   buLabel: string;
+  /** Perpindahan BU pada cek ulang: bila terisi, baris BU menampilkan `<from> -> <to>`. */
+  buMove?: { from: string; to: string };
   locationLabel: string;
   /** YYYY-MM-DD */
   testDate: string;
@@ -175,13 +177,17 @@ export async function renderQcPdf(input: QcPdfInput): Promise<Uint8Array> {
   y -= boxH + 14;
 
   // Summary
+  const buText =
+    input.buMove && input.buMove.from.trim() !== '' && input.buMove.to.trim() !== ''
+      ? `${input.buMove.from} -> ${input.buMove.to}`
+      : input.buLabel;
   const summary: [string, string][] = [
     ...input.serials.map((s, i): [string, string] => [
       input.serials.length > 1 ? `Serial Number ${i + 1}` : 'Serial Number',
       clean(s),
     ]),
     ['Tipe', clean(input.itemLabel)],
-    ['BU', clean(input.buLabel)],
+    ['BU', clean(buText)],
     ['Lokasi', clean(input.locationLabel)],
     ['Tanggal uji', clean(input.testDate)],
     ['Diperiksa oleh', clean(input.actor)],

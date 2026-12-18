@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from 'bun:test';
+import { inflateSync } from 'node:zlib';
 import { appError } from '@server/core/errors';
 import { newId } from '@server/core/id';
 import { runPendingJobs } from '@server/jobs/runner';
@@ -12,7 +13,7 @@ import { restCall } from '@server-test/rest-call';
 import { SERIAL_USERS, seedSerialWorld } from '@server-test/serial-fixtures';
 import { createTestEnv, type TestEnv } from '@server-test/test-env';
 import type { QcFormField } from '@shared/qc-form';
-import { PDFDocument } from 'pdf-lib';
+import { PDFDocument, PDFName, PDFRawStream } from 'pdf-lib';
 import { encodePngRgba } from '../proof/png';
 import { QC_PDF_ERROR_MAX, QC_PDF_WAIT_MAX_MS, serialQcPdfJobStmt } from './job';
 
@@ -192,6 +193,36 @@ async function pageCount(pdfFileRowId: string): Promise<{ pages: number; bytes: 
   return { pages: (await PDFDocument.load(bytes)).getPageCount(), bytes };
 }
 
+async function pdfTextOf(pdfFileRowId: string): Promise<string> {
+  const { bytes } = await pageCount(pdfFileRowId);
+  const doc = await PDFDocument.load(bytes);
+  const parts: string[] = [];
+  for (const page of doc.getPages()) {
+    const contents = page.node.Contents();
+    if (!contents) continue;
+    const streams =
+      contents instanceof PDFRawStream
+        ? [contents]
+        : 'asArray' in contents
+          ? contents
+              .asArray()
+              .map((ref) => doc.context.lookup(ref))
+              .filter((obj): obj is PDFRawStream => obj instanceof PDFRawStream)
+          : [];
+    for (const stream of streams) {
+      const filter = stream.dict.get(PDFName.of('Filter'));
+      const raw =
+        filter?.toString() === '/FlateDecode' ? inflateSync(stream.contents) : stream.contents;
+      const body = Buffer.from(raw).toString('latin1');
+      for (const match of body.matchAll(/<([0-9A-Fa-f]+)>\s*Tj|\(([^)]*)\)\s*Tj/g)) {
+        if (match[1]) parts.push(Buffer.from(match[1], 'hex').toString('latin1'));
+        else if (match[2] !== undefined) parts.push(match[2]);
+      }
+    }
+  }
+  return parts.join('\n');
+}
+
 beforeEach(async () => {
   env = await createTestEnv();
   env.clock.set(Date.parse(NOW));
@@ -286,6 +317,99 @@ describe('jalur sukses', () => {
       result.id,
     );
     expect(live.map((row) => row.id)).toEqual([second.pdf_file_id]);
+  });
+
+  test('cek ulang pindah BU lewat saveBatch: PDF memuat label BU asal -> BU tujuan (formatBuLabel)', async () => {
+    await env.DB.prepare("UPDATE business_units SET name = 'Alfa' WHERE id = 'bu-a'").run();
+    await env.DB.prepare("UPDATE business_units SET name = 'Beta' WHERE id = 'bu-b'").run();
+    const first = await saveResult({}, 'QC-MOVE-1');
+    await runPendingJobs(env);
+    const firstText = await pdfTextOf((await resultOf(first.id)).pdf_file_id);
+    expect(firstText).toContain('A - Alfa');
+    expect(firstText).not.toContain('->');
+
+    env.clock.advance(5000);
+    const out = (await restCall(env, SERIAL_USERS.both, 'serials.saveBatch', {
+      rows: [
+        {
+          clientId: cid(),
+          serial: 'QC-MOVE-1',
+          itemId: 'i-a1',
+          buId: 'bu-b',
+          testDate: '2026-11-12',
+          locationId: 'loc-sby',
+          sample: false,
+          note: '',
+          stickers: [],
+          qcForm: {
+            versionId: first.version_id,
+            answers: { a: 'pindah lewat catat' },
+            verdict: 'pass',
+            failNote: '',
+          },
+        },
+      ],
+    })) as Json;
+    expect(out.data.results[0].result).toBe('rechecked');
+    const [latest] = await rows(
+      'SELECT * FROM serial_qc_results WHERE serial_id = ? ORDER BY created_at DESC, id DESC LIMIT 1',
+      first.serial_id,
+    );
+    expect(latest.id).not.toBe(first.id);
+    await runPendingJobs(env);
+    const after = await resultOf(latest.id);
+    expect(after.pdf_state).toBe('ready');
+    const movedText = await pdfTextOf(after.pdf_file_id);
+    expect(movedText).toContain('A - Alfa -> B - Beta');
+  });
+
+  test('cek ulang pindah BU lewat serials.act (recheck dan recheck_pass): PDF memuat BU asal -> BU tujuan dan tanggal aksi', async () => {
+    await env.DB.prepare("UPDATE business_units SET name = 'Alfa' WHERE id = 'bu-a'").run();
+    await env.DB.prepare("UPDATE business_units SET name = 'Beta' WHERE id = 'bu-b'").run();
+    const first = await saveResult({}, 'QC-ACT-MOVE');
+    await runPendingJobs(env);
+
+    // Laporkan dulu agar kita menguji jalur recheck_pass (menutup laporan + pindah BU).
+    const serialBefore = (
+      await rows('SELECT updated_at FROM serials WHERE id = ?', first.serial_id)
+    )[0];
+    env.clock.advance(5000);
+    const reported = (await restCall(env, SERIAL_USERS.both, 'serials.act', {
+      id: first.serial_id,
+      expectedUpdatedAt: serialBefore.updated_at,
+      action: 'report_failure',
+      occurredOn: '2026-11-10',
+      message: 'Port bermasalah',
+    })) as Json;
+    expect(reported.ok).toBe(true);
+
+    env.clock.advance(5000);
+    const acted = (await restCall(env, SERIAL_USERS.both, 'serials.act', {
+      id: first.serial_id,
+      expectedUpdatedAt: reported.data.updatedAt,
+      action: 'recheck_pass',
+      occurredOn: '2026-11-13',
+      message: 'Sudah beres',
+      buId: 'bu-b',
+      qcForm: {
+        versionId: first.version_id,
+        answers: { a: 'lolos setelah perbaikan' },
+        verdict: 'pass',
+        failNote: '',
+      },
+    })) as Json;
+    expect(acted.ok).toBe(true);
+    const [latest] = await rows(
+      'SELECT * FROM serial_qc_results WHERE serial_id = ? ORDER BY created_at DESC, id DESC LIMIT 1',
+      first.serial_id,
+    );
+    expect(latest.id).not.toBe(first.id);
+    await runPendingJobs(env);
+    const after = await resultOf(latest.id);
+    expect(after.pdf_state).toBe('ready');
+    const movedText = await pdfTextOf(after.pdf_file_id);
+    expect(movedText).toContain('A - Alfa -> B - Beta');
+    expect(movedText).toContain('2026-11-13');
   });
 });
 

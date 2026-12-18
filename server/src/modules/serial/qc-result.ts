@@ -14,7 +14,7 @@ import {
 import { BIDI_RANGES } from '@shared/text';
 import { serialQcPdfJobStmt } from './qc-pdf/job';
 
-export const QC_FORM_REQUIRED_MESSAGE = 'Item ini memakai Form QC: isi form-nya lebih dulu';
+export const QC_FORM_REQUIRED_MESSAGE = 'Isi Form QC dulu';
 export const QC_FORM_NOT_ALLOWED_MESSAGE = 'Item ini tidak memakai Form QC';
 export const QC_VERSION_MESSAGE = 'Versi Form QC tidak dikenal';
 export const QC_FAIL_NOTE_MESSAGE = 'Catatan wajib diisi bila hasilnya Tidak lolos';
@@ -77,15 +77,25 @@ function cleanAnswers(answers: QcAnswers, fields: readonly QcFormField[]): QcAns
   return cleaned;
 }
 
-/** Form QC hidup yang ditautkan ke item; `''` bila item tanpa form (atau formnya terhapus). */
-export async function itemQcFormId(db: Preparer, itemId: string): Promise<string> {
+async function itemQcFormState(
+  db: Preparer,
+  itemId: string,
+): Promise<{ formId: string; active: boolean } | null> {
   const row = await db
     .prepare(
-      `SELECT i.qc_form_id AS form_id FROM items i JOIN qc_forms f ON f.id = i.qc_form_id WHERE i.id = ? AND ${liveWhere('i')} AND ${liveWhere('f')}`,
+      `SELECT i.qc_form_id AS form_id, f.status FROM items i JOIN qc_forms f ON f.id = i.qc_form_id WHERE i.id = ? AND ${liveWhere('i')} AND ${liveWhere('f')}`,
     )
     .bind(itemId)
-    .first<{ form_id: string | null }>();
-  return (row?.form_id ?? '').trim();
+    .first<{ form_id: string | null; status: string | null }>();
+  const formId = (row?.form_id ?? '').trim();
+  if (formId === '') return null;
+  return { formId, active: (row?.status ?? '').trim() === 'active' };
+}
+
+/** Form QC hidup aktif yang ditautkan ke item; `''` bila item tanpa form, nonaktif, atau terhapus. */
+export async function itemQcFormId(db: Preparer, itemId: string): Promise<string> {
+  const state = await itemQcFormState(db, itemId);
+  return state?.active ? state.formId : '';
 }
 
 function newToken(): string {
@@ -94,24 +104,30 @@ function newToken(): string {
 }
 
 /**
- * Memvalidasi `qcForm` satu baris terhadap item: item berform wajib membawanya, item tanpa form menolaknya, versi harus
- * milik form item itu (versi lama diterima), jawaban sah menurut versi itu, dan hasil "Tidak lolos" wajib bercatatan.
- * Tanpa efek; penolakan = `{ ok: false, message }`.
+ * Memvalidasi `qcForm` satu baris terhadap item: item berform aktif wajib membawanya, item berform nonaktif boleh
+ * tanpa `qcForm` namun tetap menerima versi miliknya yang sudah sempat diisi (spek §8.7), item tanpa form menolaknya,
+ * versi harus milik form item itu (versi lama diterima), jawaban sah menurut versi itu, dan hasil "Tidak lolos" wajib
+ * bercatatan. Tanpa efek; penolakan = `{ ok: false, message }`.
  */
 export async function resolveQcResult(
   env: Env,
   itemId: string,
   qcForm: SerialRowQcForm | undefined,
 ): Promise<QcResolve> {
-  const formId = await itemQcFormId(env.DB, itemId);
-  if (formId === '') {
+  const state = await itemQcFormState(env.DB, itemId);
+  if (state === null) {
     return qcForm === undefined
       ? { ok: true, plan: null }
       : { ok: false, message: QC_FORM_NOT_ALLOWED_MESSAGE };
   }
-  if (qcForm === undefined) return { ok: false, message: QC_FORM_REQUIRED_MESSAGE };
+  if (qcForm === undefined) {
+    return state.active
+      ? { ok: false, message: QC_FORM_REQUIRED_MESSAGE }
+      : { ok: true, plan: null };
+  }
   const version = await findQcFormVersion(env.DB, qcForm.versionId);
-  if (!version || version.formId !== formId) return { ok: false, message: QC_VERSION_MESSAGE };
+  if (!version || version.formId !== state.formId)
+    return { ok: false, message: QC_VERSION_MESSAGE };
   const fields = parseQcFieldsJson(version.fieldsJson);
   const answers = cleanAnswers(qcForm.answers, fields);
   const problem = validateQcAnswers(fields, answers, qcForm.verdict);
@@ -131,7 +147,7 @@ export async function resolveQcResult(
     plan: {
       resultId: newId(),
       token: newToken(),
-      formId,
+      formId: state.formId,
       versionId: version.id,
       answersJson: JSON.stringify(answers),
       verdict: qcForm.verdict,

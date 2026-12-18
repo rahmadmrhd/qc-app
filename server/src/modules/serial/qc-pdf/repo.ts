@@ -3,9 +3,10 @@ import type { Env } from '@server/core/env';
 import { liveWhere } from '@server/core/soft-delete';
 import { parseQcFieldsJson } from '@server/modules/qcform/model';
 import { findQcFormAny, findQcFormVersion } from '@server/modules/qcform/repo';
+import { formatBuLabel } from '@shared/business-units';
 import type { QcAnswers, QcFormField } from '@shared/qc-form';
 import { publicActorName } from '@shared/serials';
-import { loadSerialRowAny, type SerialRow } from '../repo';
+import { loadBuHistory, loadSerialRowAny, type SerialRow } from '../repo';
 
 /**
  * Pemuat bersama hasil Form QC (job PDF, halaman publik, dan rute REST): satu tempat yang tahu cara merangkai hasil,
@@ -144,6 +145,8 @@ export interface QcResultView {
   serials: string[];
   itemLabel: string;
   buLabel: string;
+  /** Perpindahan BU pada cek ulang (`data.bu` di kejadian); hanya ada bila BU berpindah. */
+  buMove?: { from: string; to: string };
   locationLabel: string;
   /** `YYYY-MM-DD`. */
   testDate: string;
@@ -208,12 +211,38 @@ export async function loadQcResultView(
         .first<EventRow>()
     : null;
   const data = parseData(event?.data_json ?? '{}');
-  const bu = (data.bu as { toCode?: unknown } | undefined)?.toCode;
-  const buCode = typeof bu === 'string' && bu !== '' ? bu : serial.bu_code.trim();
-  const buName = serial.bu_name.trim();
+  const rawBu =
+    typeof data.bu === 'object' && data.bu !== null && !Array.isArray(data.bu)
+      ? (data.bu as { fromId?: unknown; fromCode?: unknown; toId?: unknown; toCode?: unknown })
+      : undefined;
+  const fromId = typeof rawBu?.fromId === 'string' ? rawBu.fromId.trim() : '';
+  const fromCode = typeof rawBu?.fromCode === 'string' ? rawBu.fromCode.trim() : '';
+  const toId = typeof rawBu?.toId === 'string' ? rawBu.toId.trim() : '';
+  const toCode = typeof rawBu?.toCode === 'string' ? rawBu.toCode.trim() : '';
+  let buMove: { from: string; to: string } | undefined;
+  let buLabel = formatBuLabel({ code: serial.bu_code, name: serial.bu_name });
+  if ((fromId !== '' || fromCode !== '') && (toId !== '' || toCode !== '')) {
+    // Riwayat BU memuat kode & nama BU asal maupun tujuan (tahan versi walau nama tak disimpan di `data.bu` atau serial pindah lagi).
+    const history = live ? await loadBuHistory(env.DB, record.serialId) : [];
+    const byId = new Map(
+      history.map((entry) => [
+        entry.bu_id.trim(),
+        { code: entry.bu_code.trim(), name: entry.bu_name.trim() },
+      ]),
+    );
+    const fromLabel = formatBuLabel(byId.get(fromId) ?? { code: fromCode });
+    const toLabel = formatBuLabel(byId.get(toId) ?? { code: toCode });
+    if (toLabel !== '') buLabel = toLabel;
+    if (fromLabel !== '' && toLabel !== '' && fromLabel !== toLabel) {
+      buMove = { from: fromLabel, to: toLabel };
+    }
+  }
   const eventLocation = typeof data.locationName === 'string' ? data.locationName : '';
   const serials = [serial.serial, ...(serial.serial2 === '' ? [] : [serial.serial2])];
   const actor = event?.actor_name ?? '';
+  const eventType = event?.type.trim() ?? '';
+  const isRecheck =
+    eventType === 'recheck' || eventType === 'recheck_pass' || eventType === 'recheck_fail';
   return {
     record,
     serial,
@@ -222,10 +251,11 @@ export async function loadQcResultView(
     fields: version ? parseQcFieldsJson(version.fieldsJson) : [],
     serials,
     itemLabel: `${serial.brand_name ?? ''} ${(serial.model ?? '').trim()}`.trim(),
-    buLabel: buName !== '' && buName !== buCode ? `${buCode} (${buName})` : buCode,
+    buLabel,
+    ...(buMove ? { buMove } : {}),
     locationLabel: eventLocation !== '' ? eventLocation : (serial.location_name ?? ''),
     testDate:
-      event?.type.trim() === 'recheck' && event.occurred_on.trim() !== ''
+      isRecheck && event && event.occurred_on.trim() !== ''
         ? event.occurred_on.trim()
         : serial.test_date.trim(),
     actorName: publicActorName(actor !== '' ? actor : record.createdBy),

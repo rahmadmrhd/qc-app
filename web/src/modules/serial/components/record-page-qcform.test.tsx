@@ -220,7 +220,7 @@ test('Simpan mengirim qcForm (tanpa keterangan tampilan) dan Lolos tidak memicu 
   expect(screen.queryByText(/Buat laporan rusak/)).not.toBeInTheDocument();
 });
 
-test('Tidak lolos: setelah simpan muncul SATU dialog laporan; catatan wajib; memanggil laporan banyak unit dengan id serial hasil simpan', async () => {
+test('Tidak lolos: dialog laporan wajib muncul SEBELUM kirim (tanpa Lewati); unit Tidak lolos dikirim via serialReports.create (kind=new + qcForm) dan unit Lolos via saveBatch', async () => {
   renderPage();
   await pickFormDefaults();
   await typeSerial('s1');
@@ -229,45 +229,121 @@ test('Tidak lolos: setelah simpan muncul SATU dialog laporan; catatan wajib; mem
   await completeForm('Tidak lolos', 'Port LAN 3 mati');
   expect(screen.getByRole('table').textContent).toContain('Tidak lolos');
   await clickSave(/^Simpan 2 serial/);
-  const report = await screen.findByRole('dialog', { name: 'Buat laporan rusak untuk 1 unit' });
+  const report = await screen.findByRole('dialog', { name: 'Laporan rusak wajib untuk 1 unit' });
+  // Dialog muncul SEBELUM ada panggilan simpan ke server.
+  expect(saved).toHaveLength(0);
+  expect(reports).toHaveLength(0);
+  // Tanpa tombol Lewati; hanya Batal dan Buat laporan & simpan.
+  expect(within(report).queryByRole('button', { name: /Lewati/i })).toBeNull();
+  expect(within(report).getByRole('button', { name: 'Batal' })).toBeInTheDocument();
   // Hanya unit Tidak lolos yang tampil.
   expect(within(report).getByText('S2')).toBeInTheDocument();
   expect(within(report).queryByText('S1')).not.toBeInTheDocument();
   expect(within(report).getByText('Port LAN 3 mati')).toBeInTheDocument();
-  const submit = within(report).getByRole('button', { name: 'Buat laporan' });
+  const submit = within(report).getByRole('button', { name: 'Buat laporan & simpan' });
   expect(submit).toBeDisabled();
   await userEvent.type(within(report).getByLabelText(/Catatan laporan/), 'Unit dari batch 11 Des');
   expect(submit).toBeEnabled();
   await userEvent.click(submit);
   await waitFor(() => expect(reports).toHaveLength(1));
+  await waitFor(() => expect(saved).toHaveLength(1));
   expect(reports[0]).toMatchObject({
     buId: 'b1',
     note: 'Unit dari batch 11 Des',
     photoIds: [],
     units: [
       {
-        kind: 'existing',
-        serialId: 'sid-S2',
+        kind: 'new',
         serial: 'S2',
+        itemId: 'i7',
+        locationId: 'l1',
         unitNote: 'Port LAN 3 mati',
         unitPhotoIds: [],
+        qcForm: {
+          versionId: 'v3',
+          answers: { a: 'baik' },
+          verdict: 'fail',
+          failNote: 'Port LAN 3 mati',
+        },
       },
     ],
   });
+  const sentUnits = (reports[0]?.units ?? []) as { clientId?: string }[];
+  expect(sentUnits[0]?.clientId).toBeTruthy();
+  // `saveBatch` hanya mengirim baris Lolos (S1), bukan S2.
+  expect(saved[0]?.rows).toHaveLength(1);
+  expect(saved[0]?.rows[0]).toMatchObject({ serial: 'S1' });
   await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  await waitFor(() => expect(screen.getByText(/Dibuat 2/)).toBeInTheDocument());
 });
 
-test('Lewati dialog laporan: tidak ada laporan dibuat dan pengguna diberi tahu', async () => {
+test('Batal dialog laporan wajib: tidak ada yang dikirim sama sekali dan seluruh draft tetap utuh dengan clientId stabil', async () => {
   renderPage();
   await pickFormDefaults();
+  await typeSerial('s1');
+  await completeForm('Lolos');
   await typeSerial('s2');
   await completeForm('Tidak lolos', 'Layar retak');
-  await clickSave(/^Simpan 1 serial/);
-  const report = await screen.findByRole('dialog', { name: 'Buat laporan rusak untuk 1 unit' });
-  await userEvent.click(within(report).getByRole('button', { name: 'Lewati' }));
-  await waitFor(() => expect(toastMock.warning).toHaveBeenCalled());
-  expect(toastMock.warning.mock.calls[0]?.[0]).toContain('1 unit Tidak lolos belum dilaporkan');
+  await waitFor(() => expect(loadDraft('a@gmail.com')).toHaveLength(2));
+  const beforeClientIds = loadDraft('a@gmail.com').map((r) => r.clientId);
+
+  await clickSave(/^Simpan 2 serial/);
+  const report = await screen.findByRole('dialog', { name: 'Laporan rusak wajib untuk 1 unit' });
+  await userEvent.click(within(report).getByRole('button', { name: 'Batal' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+
+  // Tidak ada kiriman ke server dan tidak ada warning "belum dilaporkan".
+  expect(saved).toHaveLength(0);
   expect(reports).toHaveLength(0);
+  expect(toastMock.warning).not.toHaveBeenCalled();
+  // Kedua baris masih utuh di tabel dan clientId tetap stabil.
+  expect(screen.getByRole('textbox', { name: 'Serial S1' })).toBeInTheDocument();
+  expect(screen.getByRole('textbox', { name: 'Serial S2' })).toBeInTheDocument();
+  expect(loadDraft('a@gmail.com').map((r) => r.clientId)).toEqual(beforeClientIds);
+});
+
+test('Gagal kirim laporan rusak: batch dihentikan sebelum saveBatch, draft tetap utuh, dan coba lagi memakai clientId laporan yang sama', async () => {
+  let reportAttempt = 0;
+  const baseImpl = apiMock.getMockImplementation();
+  apiMock.mockImplementation((id: string, input: Record<string, unknown>) => {
+    if (id === 'serialReports.create') {
+      reports.push(input);
+      reportAttempt += 1;
+      if (reportAttempt === 1) return Promise.reject(new Error('Koneksi terputus'));
+      return Promise.resolve({
+        id: 'r1',
+        number: 'LP-001',
+        activeUnitCount: 1,
+        units: [{ serialId: 'sid-S2' }],
+      });
+    }
+    return baseImpl ? baseImpl(id, input) : Promise.reject(new Error(`api tak dikenal: ${id}`));
+  });
+
+  renderPage();
+  await pickFormDefaults();
+  await typeSerial('s1');
+  await completeForm('Lolos');
+  await typeSerial('s2');
+  await completeForm('Tidak lolos', 'Layar retak');
+
+  // Percobaan pertama gagal di serialReports.create -> saveBatch tidak dipanggil, draft tetap utuh.
+  await clickSave(/^Simpan 2 serial/);
+  const report1 = await screen.findByRole('dialog', { name: 'Laporan rusak wajib untuk 1 unit' });
+  await userEvent.type(within(report1).getByLabelText(/Catatan laporan/), 'Batch pagi');
+  await userEvent.click(within(report1).getByRole('button', { name: 'Buat laporan & simpan' }));
+  await waitFor(() => expect(screen.getByText(/Penyimpanan terhenti/)).toBeInTheDocument());
+  expect(reports).toHaveLength(1);
+  expect(saved).toHaveLength(0);
+
+  // Coba lagi: catatan sebelumnya terbawa dan clientId laporan tetap sama (idempoten).
+  await clickSave(/^Coba lagi$/);
+  const report2 = await screen.findByRole('dialog', { name: 'Laporan rusak wajib untuk 1 unit' });
+  expect(within(report2).getByLabelText(/Catatan laporan/)).toHaveValue('Batch pagi');
+  await userEvent.click(within(report2).getByRole('button', { name: 'Buat laporan & simpan' }));
+  await waitFor(() => expect(reports).toHaveLength(2));
+  await waitFor(() => expect(saved).toHaveLength(1));
+  expect(reports[1]?.clientId).toBe(reports[0]?.clientId);
 });
 
 test('Ubah baris: mengubah isian dan hasil form; Tipe tanpa form tidak punya bagian Form QC', async () => {

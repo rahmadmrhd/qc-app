@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, setDefaultTimeout, test } from 'bun:test'
 import { loadUserContext } from '@server/modules/access/context';
 import { saveQcForm } from '@server/modules/qcform/service';
 import { restCall } from '@server-test/rest-call';
+import { jsonOf, restClient } from '@server-test/rest-client';
 import { SERIAL_USERS, seedSerialWorld } from '@server-test/serial-fixtures';
 import { createTestEnv, type TestEnv } from '@server-test/test-env';
 import type { QcFormField } from '@shared/qc-form';
@@ -15,8 +16,30 @@ type CallOut = { ok: boolean; data?: Json; error?: Json };
 
 let env: TestEnv;
 const W = SERIAL_USERS.writer;
-const call = async (id: string, input: unknown): Promise<CallOut> =>
-  (await restCall(env, W, id, input)) as CallOut;
+const call = async (id: string, input: unknown, email: string = W): Promise<CallOut> =>
+  (await restCall(env, email, id, input)) as CallOut;
+
+const PNG_HEAD = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+async function uploadReportPhoto(email: string = W, marker = 1): Promise<string> {
+  const bytes = new Uint8Array(16);
+  bytes.set(PNG_HEAD, 0);
+  bytes[8] = marker;
+  const response = await restClient(env).post('/files?width=2&height=2', {
+    email,
+    raw: bytes,
+    headers: { 'content-type': 'image/png' },
+  });
+  expect(response.status).toBe(201);
+  return (await jsonOf(response)).id as string;
+}
+
+async function seedDraftProof(id: string, email: string = W): Promise<void> {
+  await env.DB.prepare(
+    "INSERT INTO serial_proof_photos (id, state, created_by, created_at, mime, width, height, size, staged_name, updated_at) VALUES (?, 'draft', ?, '2026-11-14T03:00:00.000Z', 'image/jpeg', 10, 10, 100, 'x.jpg', '2026-11-14T03:00:00.000Z')",
+  )
+    .bind(id, email)
+    .run();
+}
 
 let counter = 0;
 const cid = () => `cid${String(++counter).padStart(8, '0')}-0000-4000-8000-000000000000`;
@@ -153,23 +176,23 @@ describe('saveBatch: hasil Form QC', () => {
     expect(r.result).toBe('invalid');
   });
 
-  test('fail tanpa failNote = invalid; dengan catatan tersimpan dan status tetap good', async () => {
+  test('fail tanpa failNote atau fail pada serial baru tanpa laporan = invalid (tidak lahir good)', async () => {
     const [bad] = await save([row({ qcForm: qc(form.v1, { verdict: 'fail' }) })]);
     expect(bad.result).toBe('invalid');
-    const [ok] = await save([
+    const [noReport] = await save([
       row({
         serial: 'QC2',
-        qcForm: qc(form.v1, { verdict: 'fail', failNote: 'goresan‮ dalam\nbaris' }),
+        qcForm: qc(form.v1, { verdict: 'fail', failNote: 'Port LAN 3 mati' }),
       }),
     ]);
-    expect(ok.result).toBe('created');
-    const rows = await resultRows();
-    expect(rows[0].verdict).toBe('fail');
-    expect(rows[0].fail_note).toBe('goresan dalam\nbaris');
-    const serial = await env.DB.prepare('SELECT status FROM serials WHERE id = ?')
-      .bind(ok.id)
-      .first<{ status: string }>();
-    expect(serial?.status).toBe('good');
+    expect(noReport.result).toBe('invalid');
+    expect(noReport.message).toContain('laporan');
+    expect(await resultRows()).toHaveLength(0);
+    const serial = await env.DB.prepare("SELECT id FROM serials WHERE serial = 'QC2'").first();
+    expect(serial).toBeNull();
+    const pdfJobs = (await env.DB.prepare("SELECT id FROM jobs WHERE kind = 'serial_qc_pdf'").all())
+      .results;
+    expect(pdfJobs).toHaveLength(0);
   });
 
   test('jawaban dengan key tak dikenal atau wajib kosong = invalid', async () => {
@@ -262,5 +285,390 @@ describe('serials.get', () => {
     expect(data.serial.qcResult.pdfState).toBe('pending');
     const withResult = (data.events as Json[]).filter((e) => e.qcResultId !== undefined);
     expect(withResult).toHaveLength(2);
+  });
+});
+
+describe('serialReports.create: serial baru Tidak lolos + Form QC atomik', () => {
+  test('membuat LP banyak unit + serial langsung reported + hasil Form QC + job PDF + stiker + foto bukti dalam satu batch', async () => {
+    await env.DB.prepare(
+      "UPDATE items SET proof_required = 1, proof_min = 1 WHERE id = 'i-a1'",
+    ).run();
+    const reportPhoto = await uploadReportPhoto(W, 11);
+    await seedDraftProof('proof-f1', W);
+    await seedDraftProof('proof-f2', W);
+    const reportCid = crypto.randomUUID();
+    const unit1Cid = cid();
+    const unit2Cid = cid();
+
+    // Naikkan form ke v2 agar juga memastikan versi lama (v1) diterima di jalur laporan.
+    const user = await admin();
+    await saveQcForm(
+      env,
+      {
+        id: form.formId,
+        expectedUpdatedAt: (
+          await env.DB.prepare('SELECT updated_at FROM qc_forms WHERE id = ?')
+            .bind(form.formId)
+            .first<{ updated_at: string }>()
+        )?.updated_at,
+        name: 'Form A',
+        description: '',
+        fields: [field('a', { required: true }), field('z')],
+        itemIds: ['i-a1'],
+      },
+      user,
+    );
+
+    const out = await call('serialReports.create', {
+      clientId: reportCid,
+      buId: 'bu-a',
+      openedOn: '2026-11-14',
+      note: 'Batch pagi ditemukan 2 unit rusak',
+      photoIds: [reportPhoto],
+      units: [
+        {
+          kind: 'new',
+          clientId: unit1Cid,
+          serial: 'FAIL-1',
+          itemId: 'i-a1',
+          locationId: 'loc-sby',
+          testDate: '2026-11-13',
+          sample: true,
+          serialNote: 'Unit sampel',
+          stickers: [{ stickerId: 's1', qty: 2 }],
+          proofPhotoIds: ['proof-f1'],
+          qcForm: qc(form.v1, { verdict: 'fail', failNote: 'goresan\u202e dalam\nbaris' }),
+          unitNote: '',
+          unitPhotoIds: [],
+        },
+        {
+          kind: 'new',
+          clientId: unit2Cid,
+          serial: 'FAIL-2',
+          itemId: 'i-a1',
+          locationId: 'loc-jkt',
+          testDate: '2026-11-14',
+          sample: false,
+          serialNote: '',
+          stickers: [],
+          proofPhotoIds: ['proof-f2'],
+          qcForm: qc(form.v1, { verdict: 'fail', failNote: 'Port LAN 3 mati' }),
+          unitNote: 'Port LAN 3 mati',
+          unitPhotoIds: [],
+        },
+      ],
+    });
+
+    expect(out.ok).toBe(true);
+    const lp = out.data;
+    expect(lp.number).toMatch(/^LP\/A\/2611-\d{4}$/);
+    expect(lp.photoIds).toEqual([reportPhoto]);
+    expect(lp.units).toHaveLength(2);
+    expect(lp.units[0]).toMatchObject({
+      serial: 'FAIL-1',
+      status: 'reported',
+      bornFromReport: true,
+      unitNote: 'goresan dalam\nbaris',
+    });
+    expect(lp.units[1]).toMatchObject({
+      serial: 'FAIL-2',
+      status: 'reported',
+      bornFromReport: true,
+      unitNote: 'Port LAN 3 mati',
+    });
+
+    // Kedua serial lahir langsung `reported` dengan client_id, test_date, sample, dan note sesuai baris.
+    const s1 = await env.DB.prepare(
+      'SELECT id, client_id, status, test_date, sample, note, open_case_id FROM serials WHERE id = ?',
+    )
+      .bind(lp.units[0].serialId)
+      .first<Json>();
+    expect(s1).toMatchObject({
+      client_id: unit1Cid,
+      status: 'reported',
+      test_date: '2026-11-13',
+      sample: 1,
+      note: 'Unit sampel',
+      open_case_id: lp.units[0].caseId,
+    });
+
+    // Hasil Form QC dan job PDF terpasang ke kejadian `recorded` masing-masing.
+    const results = await resultRows();
+    expect(results).toHaveLength(2);
+    const res1 = results.find((r) => r.serial_id === lp.units[0].serialId);
+    expect(res1?.verdict).toBe('fail');
+    expect(res1?.version_id).toBe(form.v1);
+    expect(res1?.fail_note).toBe('goresan dalam\nbaris');
+    expect(res1?.public_token).toMatch(/^[A-Za-z0-9_-]{22}$/);
+    expect(res1?.pdf_state).toBe('pending');
+
+    const recEvent = await env.DB.prepare(
+      "SELECT id, data_json FROM serial_events WHERE serial_id = ? AND type = 'recorded'",
+    )
+      .bind(lp.units[0].serialId)
+      .first<{ id: string; data_json: string }>();
+    expect(res1?.event_id).toBe(recEvent?.id);
+    expect(JSON.parse(recEvent?.data_json ?? '{}').qcResultId).toBe(res1?.id);
+
+    const pdfJobs = (await env.DB.prepare("SELECT id FROM jobs WHERE kind = 'serial_qc_pdf'").all())
+      .results;
+    expect(pdfJobs).toHaveLength(2);
+
+    // Stiker unit 1 tercatat dan stok terpotong di loc-sby.
+    const stickerRow = await env.DB.prepare(
+      "SELECT qty FROM serial_stickers WHERE serial_id = ? AND sticker_id = 's1'",
+    )
+      .bind(lp.units[0].serialId)
+      .first<{ qty: number }>();
+    expect(Number(stickerRow?.qty)).toBe(2);
+    const stockRow = await env.DB.prepare(
+      "SELECT qty FROM sticker_stock WHERE sticker_id = 's1' AND location_id = 'loc-sby'",
+    ).first<{ qty: number }>();
+    expect(Number(stockRow?.qty)).toBe(-2);
+
+    // Foto bukti diklaim ke kejadian `recorded` dan job `serial_proof` terpasang.
+    const proof1 = await env.DB.prepare(
+      "SELECT state, serial_id, event_id FROM serial_proof_photos WHERE id = 'proof-f1'",
+    ).first<Json>();
+    expect(proof1).toMatchObject({
+      state: 'queued',
+      serial_id: lp.units[0].serialId,
+      event_id: recEvent?.id,
+    });
+    const proofJobs = (
+      await env.DB.prepare("SELECT id FROM jobs WHERE kind = 'serial_proof'").all()
+    ).results;
+    expect(proofJobs).toHaveLength(2);
+
+    // Mengeluarkan FAIL-2 dari LP (unit lahir dari gagal QC) men-soft-delete serial, BUKAN menjadikannya `good`.
+    const removed = await call('serialReports.removeUnits', {
+      id: lp.id,
+      clientId: crypto.randomUUID(),
+      occurredOn: '2026-11-14',
+      reason: 'Salah pindai',
+      serialIds: [lp.units[1].serialId],
+    });
+    expect(removed.ok).toBe(true);
+    const s2After = await env.DB.prepare('SELECT status, deleted_at FROM serials WHERE id = ?')
+      .bind(lp.units[1].serialId)
+      .first<{ status: string; deleted_at: string }>();
+    expect(s2After?.deleted_at).not.toBe('');
+    expect(s2After?.status).toBe('reported');
+  });
+
+  test('idempoten lewat clientId: kiriman ulang (berurutan dan serentak) tidak menggandakan serial, laporan, hasil, stok, atau job', async () => {
+    const payload = {
+      clientId: crypto.randomUUID(),
+      buId: 'bu-a',
+      openedOn: '2026-11-14',
+      note: 'Uji idempoten',
+      photoIds: [],
+      units: [
+        {
+          kind: 'new',
+          clientId: cid(),
+          serial: 'IDEM-1',
+          itemId: 'i-a1',
+          locationId: 'loc-sby',
+          testDate: '2026-11-14',
+          stickers: [{ stickerId: 's1', qty: 1 }],
+          qcForm: qc(form.v1, { verdict: 'fail', failNote: 'Mati total' }),
+          unitNote: 'Mati total',
+          unitPhotoIds: [],
+        },
+      ],
+    };
+
+    const [a, b] = await Promise.all([
+      call('serialReports.create', payload),
+      call('serialReports.create', payload),
+    ]);
+    expect(a.ok).toBe(true);
+    expect(b.ok).toBe(true);
+    expect(a.data.id).toBe(b.data.id);
+
+    const replay = await call('serialReports.create', payload);
+    expect(replay.ok).toBe(true);
+    expect(replay.data.id).toBe(a.data.id);
+
+    // Pengguna lain memakai clientId yang sama ditolak CONFLICT.
+    const otherUser = await call('serialReports.create', payload, SERIAL_USERS.both);
+    expect(otherUser.ok).toBe(false);
+    expect(otherUser.error.code).toBe('CONFLICT');
+
+    expect((await env.DB.prepare('SELECT id FROM serials').all()).results).toHaveLength(1);
+    expect((await env.DB.prepare('SELECT id FROM serial_reports').all()).results).toHaveLength(1);
+    expect(await resultRows()).toHaveLength(1);
+    expect(
+      (await env.DB.prepare("SELECT id FROM jobs WHERE kind = 'serial_qc_pdf'").all()).results,
+    ).toHaveLength(1);
+    const stock = await env.DB.prepare(
+      "SELECT qty FROM sticker_stock WHERE sticker_id = 's1' AND location_id = 'loc-sby'",
+    ).first<{ qty: number }>();
+    expect(Number(stock?.qty)).toBe(-1);
+  });
+
+  test('atomik: unit kedua gagal validasi membatalkan unit pertama (tak ada serial, LP, hasil, stok, atau klaim foto)', async () => {
+    await seedDraftProof('proof-atom-1', W);
+    const out = await call('serialReports.create', {
+      clientId: crypto.randomUUID(),
+      buId: 'bu-a',
+      openedOn: '2026-11-14',
+      note: 'Harus batal semua',
+      photoIds: [],
+      units: [
+        {
+          kind: 'new',
+          clientId: cid(),
+          serial: 'ATOM-1',
+          itemId: 'i-a1',
+          locationId: 'loc-sby',
+          testDate: '2026-11-14',
+          stickers: [{ stickerId: 's1', qty: 1 }],
+          proofPhotoIds: ['proof-atom-1'],
+          qcForm: qc(form.v1, { verdict: 'fail', failNote: 'Cacat 1' }),
+          unitNote: 'Cacat 1',
+          unitPhotoIds: [],
+        },
+        {
+          kind: 'new',
+          clientId: cid(),
+          serial: 'ATOM-2',
+          itemId: 'i-a1',
+          locationId: 'loc-sby',
+          testDate: '2026-11-14',
+          // Jawaban wajib `a` kosong -> gagal validasi Form QC.
+          qcForm: qc(form.v1, { answers: {}, verdict: 'fail', failNote: 'Cacat 2' }),
+          unitNote: 'Cacat 2',
+          unitPhotoIds: [],
+        },
+      ],
+    });
+    expect(out.ok).toBe(false);
+    expect(out.error.code).toBe('VALIDATION');
+    expect((await env.DB.prepare('SELECT id FROM serials').all()).results).toHaveLength(0);
+    expect((await env.DB.prepare('SELECT id FROM serial_reports').all()).results).toHaveLength(0);
+    expect(await resultRows()).toHaveLength(0);
+    expect((await env.DB.prepare('SELECT id FROM jobs').all()).results).toHaveLength(0);
+    const proof = await env.DB.prepare(
+      "SELECT state FROM serial_proof_photos WHERE id = 'proof-atom-1'",
+    ).first<{ state: string }>();
+    expect(proof?.state).toBe('draft');
+  });
+
+  test('pair + hak akses BU + validasi proofMin dan testDate pada serialReports.create', async () => {
+    await env.DB.prepare(
+      "UPDATE items SET serial_count = 2, proof_required = 1, proof_min = 1 WHERE id = 'i-a1'",
+    ).run();
+
+    // Tanpa hak edit di BU target -> FORBIDDEN.
+    const forbidden = await call(
+      'serialReports.create',
+      {
+        clientId: crypto.randomUUID(),
+        buId: 'bu-a',
+        openedOn: '2026-11-14',
+        note: 'Tak berhak',
+        photoIds: [],
+        units: [
+          {
+            kind: 'new',
+            serial: 'P-1',
+            serial2: 'P-2',
+            itemId: 'i-a1',
+            locationId: 'loc-sby',
+            qcForm: qc(form.v1, { verdict: 'fail', failNote: 'Rusak' }),
+            unitNote: 'Rusak',
+            unitPhotoIds: [],
+          },
+        ],
+      },
+      SERIAL_USERS.viewer,
+    );
+    expect(forbidden.ok).toBe(false);
+    expect(forbidden.error.code).toBe('FORBIDDEN');
+
+    // Kurang foto bukti wajib -> VALIDATION.
+    const noProof = await call('serialReports.create', {
+      clientId: crypto.randomUUID(),
+      buId: 'bu-a',
+      openedOn: '2026-11-14',
+      note: 'Tanpa foto',
+      photoIds: [],
+      units: [
+        {
+          kind: 'new',
+          serial: 'P-1',
+          serial2: 'P-2',
+          itemId: 'i-a1',
+          locationId: 'loc-sby',
+          qcForm: qc(form.v1, { verdict: 'fail', failNote: 'Rusak' }),
+          unitNote: 'Rusak',
+          unitPhotoIds: [],
+        },
+      ],
+    });
+    expect(noProof.ok).toBe(false);
+    expect(noProof.error.code).toBe('VALIDATION');
+
+    // Tanggal laporan sebelum tanggal uji -> VALIDATION.
+    await seedDraftProof('proof-pair', W);
+    const earlyReport = await call('serialReports.create', {
+      clientId: crypto.randomUUID(),
+      buId: 'bu-a',
+      openedOn: '2026-11-12',
+      note: 'Mundur',
+      photoIds: [],
+      units: [
+        {
+          kind: 'new',
+          serial: 'P-1',
+          serial2: 'P-2',
+          itemId: 'i-a1',
+          locationId: 'loc-sby',
+          testDate: '2026-11-13',
+          proofPhotoIds: ['proof-pair'],
+          qcForm: qc(form.v1, { verdict: 'fail', failNote: 'Rusak' }),
+          unitNote: 'Rusak',
+          unitPhotoIds: [],
+        },
+      ],
+    });
+    expect(earlyReport.ok).toBe(false);
+    expect(earlyReport.error.code).toBe('VALIDATION');
+
+    // Pair lengkap dengan foto bukti -> satu serial, satu hasil, satu PDF job.
+    const pairOk = await call('serialReports.create', {
+      clientId: crypto.randomUUID(),
+      buId: 'bu-a',
+      openedOn: '2026-11-14',
+      note: 'Pair gagal QC',
+      photoIds: [],
+      units: [
+        {
+          kind: 'new',
+          clientId: cid(),
+          serial: 'P-1',
+          serial2: 'P-2',
+          itemId: 'i-a1',
+          locationId: 'loc-sby',
+          testDate: '2026-11-14',
+          proofPhotoIds: ['proof-pair'],
+          qcForm: qc(form.v1, { verdict: 'fail', failNote: 'Layar mati' }),
+          unitNote: 'Layar mati',
+          unitPhotoIds: [],
+        },
+      ],
+    });
+    expect(pairOk.ok).toBe(true);
+    expect(pairOk.data.units[0]).toMatchObject({
+      serial: 'P-1',
+      serial2: 'P-2',
+      status: 'reported',
+    });
+    expect(await resultRows()).toHaveLength(1);
+    expect(
+      (await env.DB.prepare("SELECT id FROM jobs WHERE kind = 'serial_qc_pdf'").all()).results,
+    ).toHaveLength(1);
   });
 });

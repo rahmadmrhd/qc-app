@@ -31,7 +31,7 @@ function summaryText(summary: SaveConfirmSummary): { label: string; value: strin
       ? [
           {
             label: 'Tidak lolos',
-            value: `${summary.failCount} (setelah tersimpan, dibuatkan laporan rusak)`,
+            value: `${summary.failCount} (wajib dibuatkan laporan rusak sebelum disimpan)`,
           },
         ]
       : []),

@@ -1,5 +1,5 @@
 import { SERIAL_LIMITS, SERIAL_REPORT_LIMITS } from '@shared/serials';
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import { FieldError } from '@/components/field-error';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -14,97 +14,70 @@ import {
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
-import { describeError } from '@/lib/api/describe-error';
-import { newUuid } from '@/lib/uuid';
 import { todayWib } from '../lib/locations';
-import { buildReportInputs, type FailedUnit } from '../lib/qc-form';
-import { discardProofPhotos, useCreateSerialReport } from '../queries';
+import type { PendingFailedUnit, QcReportFormData } from '../lib/qc-form';
 import { ReportPhotoGallery } from './report-photo-gallery';
 
 export interface QcReportDialogProps {
-  /** Unit "Tidak lolos" yang baru saja tersimpan (id serial hasil `saveBatch`). */
-  units: readonly FailedUnit[];
-  /** Selesai (laporan dibuat atau dilewati): pemanggil melanjutkan alur Simpan. `created` = jumlah laporan yang dibuat. */
-  onClose: (created: number) => void;
+  /** Baris draf baru "Tidak lolos" yang wajib dibuatkan laporan sebelum disimpan. */
+  units: readonly PendingFailedUnit[];
+  /** Nilai awal (mis. saat mengulang kirim sesudah gangguan jaringan). */
+  initial?: QcReportFormData | null;
+  /** Pengguna melengkapi laporan dan melanjutkan proses Simpan. */
+  onConfirm: (data: QcReportFormData) => void;
+  /** Batal/tutup: tidak ada serial yang disimpan dan draft tetap utuh. */
+  onCancel: () => void;
 }
 
 /**
- * Dialog laporan rusak untuk semua unit "Tidak lolos" pada satu simpanan: satu catatan laporan (wajib) dan foto
- * tambahan (opsional), lalu memakai rute laporan banyak unit yang sudah ada (`serialReports.create`; satu laporan per
- * Business Unit, catatan tiap unit = catatan tidak lolos dari form). Gagal = tetap terbuka agar bisa diulang;
- * "Lewati" menutup tanpa laporan (unit tetap tersimpan, dapat dilaporkan lewat Lapor Rusak).
+ * Dialog laporan rusak wajib sebelum menyimpan baris baru Form QC "Tidak lolos" (keputusan pemilik 2026-12-18).
+ * Tanpa tombol Lewati: membatalkan atau menutup dialog membatalkan Simpan dan menjaga seluruh draft tetap utuh.
  */
-export function QcReportDialog({ units, onClose }: QcReportDialogProps) {
-  const create = useCreateSerialReport();
+export function QcReportDialog({ units, initial, onConfirm, onCancel }: QcReportDialogProps) {
   const today = todayWib();
-  const [note, setNote] = useState('');
-  const [openedOn, setOpenedOn] = useState(today);
-  const [photoIds, setPhotoIds] = useState<string[]>([]);
+  const minDate = units.reduce((max, unit) => (unit.testDate > max ? unit.testDate : max), '');
+  const [note, setNote] = useState(initial?.note ?? '');
+  const [openedOn, setOpenedOn] = useState(initial?.openedOn ?? today);
+  const [photoIds, setPhotoIds] = useState<string[]>(initial?.photoIds ?? []);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  // clientId per laporan dibuat sekali per pembukaan (ulang setelah gagal = idempoten di server).
-  const clientIds = useRef<string[]>([]);
-  const newClientId = (() => {
-    let at = 0;
-    return () => {
-      const known = clientIds.current[at];
-      at += 1;
-      if (known !== undefined) return known;
-      const fresh = newUuid();
-      clientIds.current.push(fresh);
-      return fresh;
-    };
-  })();
 
   const noteTooLong = [...note].length > SERIAL_LIMITS.messageMax;
-  const dateInvalid = openedOn === '' || openedOn > today;
-  const canSubmit =
-    !create.isPending && !busy && note.trim() !== '' && !noteTooLong && !dateInvalid;
+  const dateInFuture = openedOn > today;
+  const dateBeforeTest = minDate !== '' && openedOn !== '' && openedOn < minDate;
+  const dateInvalid = openedOn === '' || dateInFuture || dateBeforeTest;
+  const canSubmit = !busy && note.trim() !== '' && !noteTooLong && !dateInvalid;
 
-  async function submit() {
+  function submit() {
     if (!canSubmit) return;
-    setError(null);
-    const inputs = buildReportInputs(units, { note: note.trim(), openedOn, photoIds, newClientId });
-    let created = 0;
-    try {
-      for (const input of inputs) {
-        await create.mutateAsync(input);
-        created += 1;
-      }
-    } catch (caught) {
-      setError(
-        created > 0
-          ? `${created} laporan sudah dibuat, sisanya gagal: ${describeError(caught)}`
-          : describeError(caught),
-      );
-      return;
-    }
-    onClose(created);
+    onConfirm({ note: note.trim(), openedOn, photoIds });
   }
 
-  function skip() {
-    if (photoIds.length > 0) void discardProofPhotos(photoIds);
-    onClose(0);
-  }
+  const dateError = dateInFuture
+    ? 'Tanggal tidak boleh di masa depan'
+    : dateBeforeTest
+      ? `Tanggal laporan tidak boleh sebelum tanggal uji (${minDate})`
+      : undefined;
 
   return (
-    <Dialog open onOpenChange={(open) => !open && !create.isPending && skip()}>
+    <Dialog open onOpenChange={(open) => !open && onCancel()}>
       <DialogContent size="full-on-phone" className="sm:max-w-xl">
         <DialogHeader>
           <DialogTitle>
             {units.length === 1
-              ? 'Buat laporan rusak untuk 1 unit'
-              : `Buat laporan rusak untuk ${units.length} unit`}
+              ? 'Laporan rusak wajib untuk 1 unit'
+              : `Laporan rusak wajib untuk ${units.length} unit`}
           </DialogTitle>
           <DialogDescription>
-            Unit berikut dinyatakan Tidak lolos pada Form QC dan sudah tersimpan. Satu laporan dapat
-            mencakup hingga {SERIAL_REPORT_LIMITS.unitsMax} unit dalam satu Business Unit.
+            Unit berikut dinyatakan Tidak lolos pada Form QC dan wajib dibuatkan laporan rusak
+            sebelum disimpan. Jika dibatalkan, tidak ada serial yang disimpan dan draft tetap utuh.
+            Satu laporan mencakup hingga {SERIAL_REPORT_LIMITS.unitsMax} unit dalam satu Business
+            Unit.
           </DialogDescription>
         </DialogHeader>
-        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto">
+        <div className="space-y-4">
           <ul className="space-y-2" aria-label="Unit Tidak lolos">
             {units.map((unit) => (
-              <li key={unit.serialId} className="rounded-lg border p-3 text-sm">
+              <li key={unit.clientId} className="rounded-lg border p-3 text-sm">
                 <div className="flex items-center justify-between gap-2">
                   <span className="font-mono font-medium">
                     {unit.serial2 ? `${unit.serial} / ${unit.serial2}` : unit.serial}
@@ -130,7 +103,6 @@ export function QcReportDialog({ units, onClose }: QcReportDialogProps) {
               value={note}
               aria-required="true"
               aria-invalid={noteTooLong ? true : undefined}
-              disabled={create.isPending}
               onChange={(event) => setNote(event.target.value)}
             />
             <FieldError
@@ -140,7 +112,7 @@ export function QcReportDialog({ units, onClose }: QcReportDialogProps) {
           <ReportPhotoGallery
             reportPhotoIds={photoIds}
             unitPhotos={[]}
-            canEditGlobal={!create.isPending}
+            canEditGlobal
             onReportPhotoIdsChange={setPhotoIds}
             onBusyChange={setBusy}
           />
@@ -151,35 +123,22 @@ export function QcReportDialog({ units, onClose }: QcReportDialogProps) {
             <Input
               id="qc-report-date"
               type="date"
+              min={minDate || undefined}
               max={today}
               value={openedOn}
-              disabled={create.isPending}
               className="max-w-44"
               aria-invalid={dateInvalid ? true : undefined}
               onChange={(event) => setOpenedOn(event.target.value)}
             />
-            <FieldError
-              errors={[openedOn > today ? 'Tanggal tidak boleh di masa depan' : undefined]}
-            />
+            <FieldError errors={[dateError]} />
           </div>
-          {error ? (
-            <p role="alert" className="text-sm text-destructive-text">
-              {error}
-            </p>
-          ) : null}
         </div>
         <DialogFooter>
-          <Button
-            type="button"
-            variant="outline"
-            color="secondary"
-            disabled={create.isPending || busy}
-            onClick={skip}
-          >
-            Lewati
+          <Button type="button" variant="outline" color="secondary" onClick={onCancel}>
+            Batal
           </Button>
-          <Button type="button" color="primary" disabled={!canSubmit} onClick={() => void submit()}>
-            {create.isPending ? 'Membuat laporan…' : 'Buat laporan'}
+          <Button type="button" color="primary" disabled={!canSubmit} onClick={submit}>
+            Buat laporan & simpan
           </Button>
         </DialogFooter>
       </DialogContent>

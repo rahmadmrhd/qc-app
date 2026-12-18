@@ -171,6 +171,21 @@ beforeEach(() => {
     }
     if (id === 'serials.stickerOptions') return Promise.resolve({ stickers: [] });
     if (id === 'serials.locationOptions') return Promise.resolve({ locations: [] });
+    if (id === 'serials.itemOptions') {
+      return Promise.resolve({
+        items: [
+          {
+            id: 'i1',
+            label: 'Cisco C9200',
+            buIds: ['b2'],
+            buOptions: [{ id: 'b2', code: 'BU2' }],
+            proofRequired: false,
+            proofMin: 1,
+          },
+        ],
+        nextCursor: null,
+      });
+    }
     return Promise.reject(new Error(`api tak dikenal: ${id}`));
   });
 });

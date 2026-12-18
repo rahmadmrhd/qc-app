@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
+import { inflateSync } from 'node:zlib';
 import type { QcAnswers, QcFormField } from '@shared/qc-form';
-import { PDFDocument } from 'pdf-lib';
+import { PDFDocument, PDFName, PDFRawStream } from 'pdf-lib';
 import { type QcPdfInput, renderQcPdf } from './render';
 
 function field(
@@ -58,6 +59,36 @@ function base(over: Partial<QcPdfInput> = {}): QcPdfInput {
 
 async function pageCount(bytes: Uint8Array): Promise<number> {
   return (await PDFDocument.load(bytes)).getPageCount();
+}
+
+/** Membaca seluruh teks yang digambar `pdf-lib` (hex `<...>` maupun literal `(...)` sebelum `Tj`) dari semua halaman. */
+async function extractPdfText(bytes: Uint8Array): Promise<string> {
+  const doc = await PDFDocument.load(bytes);
+  const parts: string[] = [];
+  for (const page of doc.getPages()) {
+    const contents = page.node.Contents();
+    if (!contents) continue;
+    const streams =
+      contents instanceof PDFRawStream
+        ? [contents]
+        : 'asArray' in contents
+          ? contents
+              .asArray()
+              .map((ref) => doc.context.lookup(ref))
+              .filter((obj): obj is PDFRawStream => obj instanceof PDFRawStream)
+          : [];
+    for (const stream of streams) {
+      const filter = stream.dict.get(PDFName.of('Filter'));
+      const raw =
+        filter?.toString() === '/FlateDecode' ? inflateSync(stream.contents) : stream.contents;
+      const body = Buffer.from(raw).toString('latin1');
+      for (const match of body.matchAll(/<([0-9A-Fa-f]+)>\s*Tj|\(([^)]*)\)\s*Tj/g)) {
+        if (match[1]) parts.push(Buffer.from(match[1], 'hex').toString('latin1'));
+        else if (match[2] !== undefined) parts.push(match[2]);
+      }
+    }
+  }
+  return parts.join('\n');
 }
 
 async function tinyJpeg(): Promise<Uint8Array> {
@@ -131,5 +162,21 @@ describe('renderQcPdf', () => {
       { bytes: new Uint8Array([1, 2, 3]), mime: 'image/webp' as const, label: 'Samping' },
     ];
     expect(await pageCount(await renderQcPdf(base({ photos })))).toBeGreaterThanOrEqual(1);
+  });
+
+  test('buMove menampilkan BU asal -> BU tujuan; tanpa buMove menampilkan buLabel biasa', async () => {
+    const moved = await renderQcPdf(
+      base({
+        buLabel: 'B - Beta',
+        buMove: { from: 'A - Alfa', to: 'B - Beta' },
+      }),
+    );
+    const movedText = await extractPdfText(moved);
+    expect(movedText).toContain('A - Alfa -> B - Beta');
+
+    const plain = await renderQcPdf(base({ buLabel: 'A - Alfa' }));
+    const plainText = await extractPdfText(plain);
+    expect(plainText).toContain('A - Alfa');
+    expect(plainText).not.toContain('->');
   });
 });

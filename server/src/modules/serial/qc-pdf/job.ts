@@ -182,6 +182,7 @@ async function renderAndUploadStep(ctx: StepContext): Promise<StepOutcome> {
     serials: view.serials,
     itemLabel: view.itemLabel,
     buLabel: view.buLabel,
+    ...(view.buMove ? { buMove: view.buMove } : {}),
     locationLabel: view.locationLabel,
     testDate: view.testDate,
     actor: view.actorName,

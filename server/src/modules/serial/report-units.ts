@@ -1,17 +1,22 @@
 import type { DbStatement } from '@server/core/db';
 import type { Env } from '@server/core/env';
+import { nowOf } from '@server/core/env';
 import { appError } from '@server/core/errors';
+import { statementsFor } from '@server/core/events';
 import { newId } from '@server/core/id';
 import type { UserContext } from '@server/modules/access/context';
 import { planAttachFiles } from '@server/modules/files/service';
-import type { SerialReportUnitInput } from '@shared/contract';
+import type { SerialReportUnitInput, SerialStickerPick } from '@shared/contract';
+import { wibDateIso } from '@shared/postel';
 import { SERIAL_STATUS_LABELS, serialReportUnitNumber, serialsOf } from '@shared/serials';
 import { insertCaseStmt } from './case-repo';
+import { loadStampItemInfo, planProofAttach } from './proof/attach';
+import { type QcResultPlan, qcResultStmts, resolveQcResult } from './qc-result';
 import {
-  activeItemWritableForBu,
-  activeLocationName,
+  findSerialByClientId,
   insertEventStmt,
   insertNextEventStmt,
+  insertSerialStickerStmt,
   insertSerialStmts,
   loadSerialRow,
   updateSerialStmt,
@@ -21,7 +26,8 @@ import {
   LOCATION_MESSAGE,
   PAIR_NOT_ALLOWED_MESSAGE,
   PAIR_REQUIRED_MESSAGE,
-  serialCountOfItem,
+  SerialLookupMemo,
+  STICKER_MESSAGE,
   validationError,
 } from './service';
 
@@ -57,6 +63,8 @@ export async function prepareReportUnits(
   const affectedSerials: string[] = [];
   const affectedCaseIds: string[] = [];
   const seenSerials = new Set<string>();
+  const memo = new SerialLookupMemo(env);
+  const today = wibDateIso(nowOf(env));
 
   const claimBatchSerial = (serial: string, rowNum: number) => {
     if (seenSerials.has(serial)) {
@@ -170,10 +178,10 @@ export async function prepareReportUnits(
     }
 
     // Unit belum tercatat (`kind === 'new'`)
-    if (!(await activeItemWritableForBu(env.DB, unit.itemId, args.buId, user))) {
+    if (!(await memo.activeItemWritableForBu(unit.itemId, args.buId, user))) {
       throw validationError('units', `Baris #${i + 1} (${unit.serial}): ${ITEM_MESSAGE}`);
     }
-    const serialCount = await serialCountOfItem(env.DB, unit.itemId);
+    const serialCount = await memo.serialCountOf(unit.itemId);
     if (serialCount === 2 && unit.serial2 === undefined) {
       throw validationError('units', `Baris #${i + 1} (${unit.serial}): ${PAIR_REQUIRED_MESSAGE}`);
     }
@@ -183,9 +191,28 @@ export async function prepareReportUnits(
         `Baris #${i + 1} (${unit.serial}): ${PAIR_NOT_ALLOWED_MESSAGE}`,
       );
     }
-    const locationName = await activeLocationName(env.DB, unit.locationId);
+    const locationName = await memo.activeLocationName(unit.locationId);
     if (locationName === null) {
       throw validationError('units', `Baris #${i + 1} (${unit.serial}): ${LOCATION_MESSAGE}`);
+    }
+    const testDate = unit.testDate ?? args.occurredOn;
+    if (testDate > today) {
+      throw validationError(
+        'units',
+        `Baris #${i + 1} (${unit.serial}): Tanggal uji tidak boleh di masa depan`,
+      );
+    }
+    if (args.occurredOn < testDate) {
+      throw validationError(
+        'occurredOn',
+        `Tanggal laporan tidak boleh sebelum tanggal uji ${unit.serial} (${testDate})`,
+      );
+    }
+    if (unit.clientId !== undefined) {
+      const existingByClient = await findSerialByClientId(env.DB, unit.clientId);
+      if (existingByClient) {
+        throw appError('CONFLICT', `${DUPLICATE_SERIAL_MESSAGE}: ${unit.serial}`);
+      }
     }
     for (const num of serialsOf(unit)) {
       claimBatchSerial(num, i + 1);
@@ -199,7 +226,45 @@ export async function prepareReportUnits(
       }
     }
 
+    // Form QC (jalur Catat Serial Tidak lolos): validasi jawaban + minimum foto bukti sebelum menulis apa pun.
+    let qcPlan: QcResultPlan | null = null;
+    if (unit.qcForm !== undefined) {
+      const proofMin = await memo.proofMinOf(unit.itemId);
+      if (proofMin > (unit.proofPhotoIds?.length ?? 0)) {
+        throw validationError(
+          'units',
+          `Baris #${i + 1} (${unit.serial}): Item ini wajib foto bukti minimal ${proofMin}`,
+        );
+      }
+      const qc = await resolveQcResult(env, unit.itemId, unit.qcForm);
+      if (!qc.ok) {
+        throw validationError('units', `Baris #${i + 1} (${unit.serial}): ${qc.message}`);
+      }
+      if (qc.plan !== null && qc.plan.verdict !== 'fail') {
+        throw validationError(
+          'units',
+          `Baris #${i + 1} (${unit.serial}): Hasil Form QC pada laporan rusak harus Tidak lolos`,
+        );
+      }
+      qcPlan = qc.plan;
+    }
+
+    const stickerPicks: SerialStickerPick[] = unit.stickers ?? [];
+    let pickedStickers: { pick: SerialStickerPick; name: string }[] = [];
+    if (stickerPicks.length > 0) {
+      const applicable = await memo.applicable(unit.itemId, args.buId);
+      pickedStickers = stickerPicks.map((pick) => {
+        const sticker = applicable.get(pick.stickerId);
+        if (!sticker) {
+          throw validationError('units', `Baris #${i + 1} (${unit.serial}): ${STICKER_MESSAGE}`);
+        }
+        return { pick, name: sticker.name };
+      });
+    }
+
     const serialId = newId();
+    const recordedEventId = newId();
+    const effectiveUnitNote = unit.unitNote !== '' ? unit.unitNote : (qcPlan?.failNote ?? '');
     const attach = await planAttachFiles(
       env,
       unit.unitPhotoIds,
@@ -208,23 +273,64 @@ export async function prepareReportUnits(
       undefined,
       user.email,
     );
+    const proofStatements: DbStatement[] =
+      unit.proofPhotoIds && unit.proofPhotoIds.length > 0
+        ? await planProofAttach(env, unit.proofPhotoIds, {
+            user,
+            serialId,
+            eventId: recordedEventId,
+            snapshot: {
+              serial: serialsOf(unit).join(' / '),
+              ...(await loadStampItemInfo(env.DB, unit.itemId, args.buId)),
+              locationName,
+              actorName: user.name,
+              actorTeam: 'qc',
+            },
+            now: args.now,
+          })
+        : [];
+    const stockStatements: DbStatement[] =
+      stickerPicks.length > 0
+        ? await statementsFor(env, 'serial.recorded', {
+            serialId,
+            eventId: recordedEventId,
+            locationId: unit.locationId,
+            picks: stickerPicks,
+            actor: user.email,
+            now: args.now,
+          })
+        : [];
+    const qcStatements: DbStatement[] =
+      qcPlan === null
+        ? []
+        : qcResultStmts(env, {
+            serialId,
+            eventId: recordedEventId,
+            plan: qcPlan,
+            actorEmail: user.email,
+            now: args.now,
+          }).stmts;
+
     statements.push(
       ...insertSerialStmts(env.DB, {
         id: serialId,
-        clientId: `lapor-${serialId}`,
+        clientId: unit.clientId ?? `lapor-${serialId}`,
         buId: args.buId,
         serial: unit.serial,
         ...(unit.serial2 === undefined ? {} : { serial2: unit.serial2 }),
         itemId: unit.itemId,
-        testDate: args.occurredOn,
-        sample: false,
-        note: '',
+        testDate,
+        sample: unit.sample ?? false,
+        note: unit.serialNote ?? '',
         locationId: unit.locationId,
         status: 'reported',
         openCaseId: caseId,
         now: args.now,
         actorEmail: user.email,
       }),
+      ...pickedStickers.map(({ pick }) =>
+        insertSerialStickerStmt(env.DB, serialId, pick.stickerId, pick.qty),
+      ),
       insertCaseStmt(env.DB, {
         id: caseId,
         reportId: args.reportId,
@@ -233,18 +339,18 @@ export async function prepareReportUnits(
         buId: args.buId,
         openedOn: args.occurredOn,
         originLocationId: unit.locationId,
-        unitNote: unit.unitNote,
+        unitNote: effectiveUnitNote,
         unitPhotoIds: unit.unitPhotoIds,
         now: args.now,
         actorEmail: user.email,
       }),
       insertEventStmt(env.DB, {
-        id: newId(),
+        id: recordedEventId,
         serialId,
         caseId: '',
         seq: 1,
         type: 'recorded',
-        occurredOn: args.occurredOn,
+        occurredOn: testDate,
         now: args.now,
         actorId: user.userId ?? '',
         actorName: user.name,
@@ -252,10 +358,15 @@ export async function prepareReportUnits(
         message: '',
         changes: [],
         data: {
-          stickers: [],
+          stickers: pickedStickers.map(({ pick, name }) => ({
+            stickerId: pick.stickerId,
+            name,
+            qty: pick.qty,
+          })),
           locationId: unit.locationId,
           locationName,
           source: 'report',
+          ...(qcPlan === null ? {} : { qcResultId: qcPlan.resultId }),
         },
       }),
       insertEventStmt(env.DB, {
@@ -269,7 +380,7 @@ export async function prepareReportUnits(
         actorId: user.userId ?? '',
         actorName: user.name,
         actorTeam: 'qc',
-        message: unit.unitNote,
+        message: effectiveUnitNote,
         changes: [{ field: 'status', from: null, to: SERIAL_STATUS_LABELS.reported }],
         data: {
           reportId: args.reportId,
@@ -280,6 +391,9 @@ export async function prepareReportUnits(
           ...(unit.unitPhotoIds.length > 0 ? { photoIds: unit.unitPhotoIds } : {}),
         },
       }),
+      ...stockStatements,
+      ...qcStatements,
+      ...proofStatements,
       ...attach,
     );
     affectedSerials.push(unit.serial);

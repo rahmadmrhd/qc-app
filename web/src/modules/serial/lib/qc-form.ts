@@ -3,7 +3,6 @@ import type {
   SerialExistingDto,
   SerialItemQcFormDto,
   SerialRowQcForm,
-  SerialRowResult,
 } from '@shared/contract';
 import {
   carryAnswers,
@@ -12,7 +11,7 @@ import {
   type QcFormField,
   validateQcAnswers,
 } from '@shared/qc-form';
-import { isIsoDate } from '@shared/serials';
+import { isIsoDate, SERIAL_REPORT_LIMITS } from '@shared/serials';
 import type { StagingRow } from './draft';
 
 // Logika murni alur Catat Serial berform: bentuk draf, validasi tiap langkah dialog, dan bahan laporan rusak untuk
@@ -179,7 +178,7 @@ export function carryImportedAnswers(
  * diumumkan lewat Alert. Verdict dan catatan tidak lolos sengaja tidak dikembalikan (selalu diisi ulang).
  */
 export function carryRecheckSeed(
-  seed: NonNullable<SerialExistingDto['qcResult']>,
+  seed: Pick<NonNullable<SerialExistingDto['qcResult']>, 'answers' | 'fields'>,
   nextFields: readonly QcFormField[],
 ): { answers: QcAnswers; carriedKeys: Set<string>; droppedLabels: string[] } {
   const carried = carryAnswers(seed.answers, seed.fields, nextFields);
@@ -201,78 +200,123 @@ export function adaptAnswers(qcForm: StagingQcForm, definition: SerialItemQcForm
   return carryImportedAnswers(qcForm.answers, definition.fields).answers;
 }
 
-/** Satu unit "Tidak lolos" yang sudah tersimpan (id serial dari hasil `saveBatch`), bahan laporan rusak. */
-export interface FailedUnit {
-  serialId: string;
+/** Satu baris draf baru "Tidak lolos" yang wajib dibuatkan laporan rusak sebelum disimpan. */
+export interface PendingFailedUnit {
+  clientId: string;
   serial: string;
   serial2?: string;
   buId: string;
   buLabel: string;
   itemLabel: string;
+  testDate: string;
   failNote: string;
 }
 
-/** Baris "Tidak lolos" yang berhasil disimpan (`created` atau `rechecked`) pada satu batch hasil `saveBatch`. */
-export function collectFailedUnits(
-  rows: readonly StagingRow[],
-  results: readonly SerialRowResult[],
-): FailedUnit[] {
-  const byClientId = new Map(results.map((entry) => [entry.clientId, entry]));
-  const units: FailedUnit[] = [];
+/** Baris draf BARU dengan verdict Form QC "Tidak lolos" (cek ulang tidak termasuk jalur pembuatan baru ini). */
+export function collectPendingFailedRows(rows: readonly StagingRow[]): StagingRow[] {
+  return rows.filter((row) => row.existing === undefined && row.qcForm?.verdict === 'fail');
+}
+
+/** Ringkasan tampilan unit "Tidak lolos" untuk dialog laporan wajib sebelum kirim. */
+export function toPendingFailedUnits(rows: readonly StagingRow[]): PendingFailedUnit[] {
+  const units: PendingFailedUnit[] = [];
   for (const row of rows) {
-    if (row.qcForm?.verdict !== 'fail') continue;
-    const entry = byClientId.get(row.clientId);
-    if (!entry || (entry.result !== 'created' && entry.result !== 'rechecked')) continue;
-    if (entry.id === undefined || entry.id === '') continue;
+    if (row.existing !== undefined || row.qcForm?.verdict !== 'fail') continue;
     units.push({
-      serialId: entry.id,
-      serial: entry.serial ?? row.serial,
+      clientId: row.clientId,
+      serial: row.serial,
       ...(row.serial2 !== undefined && row.serial2 !== '' ? { serial2: row.serial2 } : {}),
       buId: row.buId,
       buLabel: row.buLabel,
       itemLabel: row.itemLabel,
+      testDate: row.testDate,
       failNote: row.qcForm.failNote,
     });
   }
   return units;
 }
 
-export interface ReportDialogResult {
+export interface QcReportFormData {
   note: string;
   openedOn: string;
   /** Id foto tambahan (milik laporan, bukan unit); dilampirkan ke laporan pertama saja. */
   photoIds: string[];
-  newClientId: () => string;
+}
+
+export interface NewReportChunk {
+  /** Kunci stabil kelompok baris (`clientId` terurut) untuk mempertahankan `clientId` laporan saat coba lagi. */
+  key: string;
+  rows: StagingRow[];
+  input: CreateSerialReportInput;
 }
 
 /**
- * Kiriman `serialReports.create`: satu laporan per Business Unit (aturan laporan banyak unit: satu BU per laporan),
- * catatan unit = catatan tidak lolos form. Foto tambahan hanya menempel pada laporan pertama (satu foto tak boleh
- * dipakai dua laporan).
+ * Mengelompokkan baris draf baru "Tidak lolos" per Business Unit dan memecahnya per batas unit laporan
+ * (`SERIAL_REPORT_LIMITS.unitsMax` = 100) menjadi kiriman `serialReports.create` (`kind: 'new'`) yang membawa
+ * `clientId`, stiker, foto bukti, dan `qcForm` secara atomik. Foto tambahan hanya menempel pada laporan pertama.
  */
-export function buildReportInputs(
-  units: readonly FailedUnit[],
-  result: ReportDialogResult,
-): CreateSerialReportInput[] {
-  const byBu = new Map<string, FailedUnit[]>();
-  for (const unit of units) {
-    const list = byBu.get(unit.buId);
-    if (list) list.push(unit);
-    else byBu.set(unit.buId, [unit]);
+export function buildNewReportChunks(
+  rows: readonly StagingRow[],
+  data: QcReportFormData,
+  reportClientIdFor: (key: string) => string,
+): NewReportChunk[] {
+  const byBu = new Map<string, StagingRow[]>();
+  for (const row of rows) {
+    if (row.existing !== undefined || row.qcForm?.verdict !== 'fail') continue;
+    const list = byBu.get(row.buId);
+    if (list) list.push(row);
+    else byBu.set(row.buId, [row]);
   }
-  return [...byBu.entries()].map(([buId, list], index) => ({
-    clientId: result.newClientId(),
-    buId,
-    openedOn: result.openedOn,
-    note: result.note,
-    photoIds: index === 0 ? result.photoIds : [],
-    units: list.map((unit) => ({
-      kind: 'existing' as const,
-      serialId: unit.serialId,
-      serial: unit.serial,
-      ...(unit.serial2 !== undefined ? { serial2: unit.serial2 } : {}),
-      unitNote: unit.failNote,
-      unitPhotoIds: [],
-    })),
-  }));
+  const chunks: NewReportChunk[] = [];
+  let chunkIndex = 0;
+  for (const [buId, list] of byBu.entries()) {
+    for (let at = 0; at < list.length; at += SERIAL_REPORT_LIMITS.unitsMax) {
+      const slice = list.slice(at, at + SERIAL_REPORT_LIMITS.unitsMax);
+      const key = slice
+        .map((row) => row.clientId)
+        .sort()
+        .join('|');
+      chunks.push({
+        key,
+        rows: slice,
+        input: {
+          clientId: reportClientIdFor(key),
+          buId,
+          openedOn: data.openedOn,
+          note: data.note,
+          photoIds: chunkIndex === 0 ? data.photoIds : [],
+          units: slice.map((row) => {
+            const qcForm = row.qcForm as StagingQcForm;
+            return {
+              kind: 'new' as const,
+              clientId: row.clientId,
+              serial: row.serial,
+              ...(row.serial2 !== undefined && row.serial2 !== '' ? { serial2: row.serial2 } : {}),
+              itemId: row.itemId,
+              locationId: row.locationId,
+              testDate: row.testDate,
+              sample: row.sample,
+              ...(row.note !== '' ? { serialNote: row.note } : {}),
+              ...(row.stickers !== null
+                ? {
+                    stickers: row.stickers.map((sticker) => ({
+                      stickerId: sticker.stickerId,
+                      qty: sticker.qty,
+                    })),
+                  }
+                : {}),
+              ...(row.proofPhotos.length > 0
+                ? { proofPhotoIds: row.proofPhotos.map((photo) => photo.id) }
+                : {}),
+              qcForm: toRowQcForm(qcForm),
+              unitNote: qcForm.failNote,
+              unitPhotoIds: [],
+            };
+          }),
+        },
+      });
+      chunkIndex += 1;
+    }
+  }
+  return chunks;
 }

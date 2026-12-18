@@ -135,18 +135,16 @@ export async function createSerialReport(
       'Laporan sedang dibuat secara bersamaan; coba lagi',
     );
   } catch (error) {
-    if (
-      error instanceof DbError &&
-      error.kind === 'duplicate' &&
-      error.key === 'serial_reports_client_id'
-    ) {
-      const raced = await loadReportByClientId(env.DB, input.clientId);
-      if (raced && raced.created_by === user.email) {
-        return getSerialReport(env, user, { id: raced.id.trim() });
-      }
-      throw appError('CONFLICT', REPLAY_CONFLICT);
-    }
     if (error instanceof DbError && error.kind === 'duplicate') {
+      // Balapan retry serentak: pada duplikat APA PUN (bisa serial_reports_client_id, serials_client_id, atau
+      // serial_numbers), baca ulang client_id laporan dulu agar kiriman ulang tetap idempoten.
+      const raced = await loadReportByClientId(env.DB, input.clientId);
+      if (raced) {
+        if (raced.created_by === user.email) {
+          return getSerialReport(env, user, { id: raced.id.trim() });
+        }
+        throw appError('CONFLICT', REPLAY_CONFLICT);
+      }
       throw mapDuplicateError(error, SERIAL_CONFLICTS);
     }
     throw error;

@@ -315,7 +315,9 @@ export const ITEM_MESSAGE = 'Item tidak ditemukan atau tidak bisa dipakai';
 export const LOCATION_MESSAGE = 'Lokasi tidak ditemukan';
 const LOCATION_LOCKED_MESSAGE =
   'Lokasi tidak bisa diubah selama Serial Number masih dalam pengiriman atau di servis';
-const STICKER_MESSAGE = 'Stiker tidak berlaku bagi item ini';
+export const STICKER_MESSAGE = 'Stiker tidak berlaku bagi item ini';
+export const QC_FAIL_REPORT_REQUIRED_MESSAGE =
+  'Unit Tidak lolos wajib dibuatkan laporan rusak sebelum disimpan';
 export const SERIAL_CONFLICTS = {
   serials_bu_serial: { message: DUPLICATE_MESSAGE, field: 'serial' },
   // Keunikan se-sistem: `serials_serial_live` (nama dasar `serials_serial`) setelah migrasi contract 0030. `serials_serial`
@@ -572,6 +574,11 @@ export async function createSerialOnce(
   // Form QC (item berform wajib, item tanpa form menolak); divalidasi sebelum menulis apa pun.
   const qc = await resolveQcResult(env, row.itemId, row.qcForm);
   if (!qc.ok) return failRow(row, qc.message);
+  // Keputusan pemilik 2026-12-18: serial baru Tidak lolos wajib lahir `reported` bersama laporan rusak (lewat
+  // `serialReports.create`), tidak boleh lahir berstatus `good` lewat `saveBatch`.
+  if (qc.plan !== null && qc.plan.verdict === 'fail') {
+    return failRow(row, QC_FAIL_REPORT_REQUIRED_MESSAGE);
+  }
   const locationName = await memo.activeLocationName(row.locationId);
   if (locationName === null) {
     const deletedRef = await deletedReferenceOf(env, user, row, 'location');
