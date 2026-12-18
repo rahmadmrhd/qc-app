@@ -1,3 +1,4 @@
+import type { SerialItemQcFormDto } from '@shared/contract';
 import {
   isIsoDate,
   normalizeSerial,
@@ -36,6 +37,7 @@ import {
   type BulkPatch,
   type Defaults,
   type DraftControl,
+  existingProblem,
   fromQcsnRows,
   incompleteCount,
   isExistingBlocked,
@@ -79,6 +81,7 @@ import { ConfirmClearDraftDialog } from './confirm-clear-draft-dialog';
 import { ConfirmRemoveDialog } from './confirm-remove-dialog';
 import { ImportExportBar } from './import-export-bar';
 import { EMPTY_ITEM_BU, ItemBuField, type ItemBuValue } from './item-bu-field';
+import { QcFormDialog } from './qc-form-dialog';
 import { QcReportDialog } from './qc-report-dialog';
 import { RescanWarningDialog } from './rescan-warning-dialog';
 import { RowEditDialog, type RowEditResult } from './row-edit-dialog';
@@ -396,31 +399,67 @@ function RecordPageInner({
     return () => clearTimeout(timer);
   }, [serialsKey, runLookup]);
 
+  // Definisi Form QC terbaru per `itemId` (dari penyegaran item, verifikasi impor `.qcsn`, Default, atau Ubah massal).
+  const [itemQcForms, setItemQcForms] = useState<Map<string, SerialItemQcFormDto>>(() => new Map());
+  const itemQcFormsRef = useRef(itemQcForms);
+  itemQcFormsRef.current = itemQcForms;
+  const attemptedItemIdsRef = useRef(new Set<string>());
+  const mergeItemQcForms = useCallback(
+    (entries: readonly { id: string; qcForm?: SerialItemQcFormDto | undefined }[]) => {
+      if (entries.length === 0) return;
+      setItemQcForms((prev) => {
+        let next: Map<string, SerialItemQcFormDto> | null = null;
+        for (const entry of entries) {
+          const current = prev.get(entry.id);
+          if (entry.qcForm !== undefined) {
+            if (current?.versionId !== entry.qcForm.versionId) {
+              next ??= new Map(prev);
+              next.set(entry.id, entry.qcForm);
+            }
+          } else if (current !== undefined) {
+            next ??= new Map(prev);
+            next.delete(entry.id);
+          }
+        }
+        return next ?? prev;
+      });
+    },
+    [],
+  );
+
   // Item menurut id (verifikasi impor dan penyegaran draft): hanya item yang ada dan terlihat bagi pengguna.
   const findItemLookups = useCallback(
     async (itemIds: readonly string[]) => {
+      for (const id of itemIds) attemptedItemIdsRef.current.add(id);
       const page = await queryClient.fetchQuery(serialItemsByIdQueryOptions(itemIds));
+      if (mountedRef.current) mergeItemQcForms(page.items);
       return page.items.map((entry) => ({
         id: entry.id,
         label: entry.label,
         buOptions: entry.buOptions,
         proofMin: proofMinimumOf(entry),
+        ...(entry.qcForm ? { qcForm: entry.qcForm } : {}),
       }));
     },
-    [queryClient],
+    [queryClient, mergeItemQcForms],
   );
-  // Draft lama tidak membawa `proofMin` (dibuat sebelum item wajib foto): segarkan sekali saat halaman dibuka, satu
-  // permintaan per kumpulan item unik. Gagal = baris tetap seperti semula; server tetap menegakkan aturan saat Simpan.
+  // Draft lama, baris inject Country Lock, atau baris yang baru menjadi Cek ulang: segarkan `proofMin` dan definisi
+  // Form QC untuk item yang belum pernah ditanyakan di sesi ini (satu permintaan per kumpulan item unik).
+  const rowItemIdsKey = useMemo(() => uniqueItemIds(rows).join(','), [rows]);
   useEffect(() => {
-    const ids = uniqueItemIds(rowsRef.current);
-    if (ids.length === 0) return;
-    void fetchProofMins(ids, findItemLookups).then((mins) => {
+    if (rowItemIdsKey === '') return;
+    const missing = uniqueItemIds(rowsRef.current).filter(
+      (id) => !attemptedItemIdsRef.current.has(id),
+    );
+    if (missing.length === 0) return;
+    for (const id of missing) attemptedItemIdsRef.current.add(id);
+    void fetchProofMins(missing, findItemLookups).then((mins) => {
       if (!mountedRef.current) return;
       const latest = rowsRef.current;
       const next = applyProofMins(latest, mins);
       if (next !== latest) setAllRows(next);
     });
-  }, [findItemLookups, setAllRows]);
+  }, [rowItemIdsKey, findItemLookups, setAllRows]);
 
   const [item, setItem] = useState<ItemBuValue>(EMPTY_ITEM_BU);
   const pair = usePairMode(ownerKey);
@@ -447,6 +486,7 @@ function RecordPageInner({
   const [importing, setImporting] = useState(false);
   const [draftFailed, setDraftFailed] = useState(false);
   const [detailId, setDetailId] = useState<string | null>(null);
+  const [qcRowId, setQcRowId] = useState<string | null>(null);
   const [bulkOpen, setBulkOpen] = useState(false);
   const [removeOpen, setRemoveOpen] = useState(false);
   const [clearOpen, setClearOpen] = useState(false);
@@ -491,6 +531,8 @@ function RecordPageInner({
     0,
   );
   const detailRow = detailId === null ? undefined : rows.find((row) => row.clientId === detailId);
+  const qcRow = qcRowId === null ? undefined : rows.find((row) => row.clientId === qcRowId);
+  const qcRowDef = qcRow ? itemQcForms.get(qcRow.itemId) : undefined;
 
   // Baris yang pilihan stikernya belum diubah (`stickers: null`) menampilkan stiker bawaan yang akan ditempel saat
   // Simpan; daftarnya dimuat per pasangan (item, BU) lewat cache query yang sama dengan `prepareSave`.
@@ -815,7 +857,23 @@ function RecordPageInner({
     [setAllRows, cancelRowUploads],
   );
   const removeOne = useCallback((clientId: string) => dropRows(new Set([clientId])), [dropRows]);
-  const openDetail = useCallback((clientId: string) => setDetailId(clientId), []);
+  // Baris Tipe berform yang belum mengisi form atau perlu isi ulang langsung membuka `QcFormDialog` (bila tidak ada
+  // rujukan bermasalah atau blokir status serial); sesudahnya membuka `RowEditDialog` biasa.
+  const openDetail = useCallback((clientId: string) => {
+    const row = rowsRef.current.find((entry) => entry.clientId === clientId);
+    const def = row ? itemQcFormsRef.current.get(row.itemId) : undefined;
+    if (
+      row &&
+      def !== undefined &&
+      (row.qcForm === undefined || row.needsFormRefill === true) &&
+      (row.unresolved?.length ?? 0) === 0 &&
+      existingProblem(row) === null
+    ) {
+      setQcRowId(clientId);
+      return;
+    }
+    setDetailId(clientId);
+  }, []);
 
   function selectedIds(): Set<string> {
     return new Set(rowsRef.current.filter((row) => row.selected).map((row) => row.clientId));
@@ -825,7 +883,11 @@ function RecordPageInner({
     return row.selected ? clearOutcome(row) : row;
   }
 
-  function applyBulkEdit(patch: BulkPatch) {
+  function applyBulkEdit(patch: BulkPatch, itemQcForm?: SerialItemQcFormDto) {
+    if (patch.itemId !== undefined) {
+      attemptedItemIdsRef.current.add(patch.itemId);
+      mergeItemQcForms([{ id: patch.itemId, qcForm: itemQcForm }]);
+    }
     setAllRows(applyBulk(rowsRef.current, selectedIds(), patch).map(clearSelectedOutcome));
     setNotice({ tone: 'info', text: `${selectedCount} baris diubah` });
     setBulkOpen(false);
@@ -838,8 +900,18 @@ function RecordPageInner({
 
   function applyDetail(result: RowEditResult) {
     if (detailId === null) return;
+    if (result.item.itemId !== '' && result.item.qcForm !== undefined) {
+      attemptedItemIdsRef.current.add(result.item.itemId);
+      mergeItemQcForms([{ id: result.item.itemId, qcForm: result.item.qcForm }]);
+    }
     patchRow(detailId, (row) => {
-      const { unresolved: _unresolved, qcForm: _oldQcForm, ...cleared } = clearOutcome(row);
+      const {
+        unresolved: _unresolved,
+        qcForm: _oldQcForm,
+        needsFormRefill: _oldRefill,
+        qcFormRequired: _oldReq,
+        ...cleared
+      } = clearOutcome(row);
       // Item bernomor satu: nomor ke-2 lama dibuang (pengguna sudah mengonfirmasi di dialog Ubah baris).
       const singleNow =
         row.existing === undefined && result.item.serialCount !== 2 && result.serial2 === undefined;
@@ -870,6 +942,7 @@ function RecordPageInner({
         proofPhotos: result.proofPhotos,
         // Hasil form: Tipe diganti = dibuang (hasil milik form lama); selain itu isian terbaru dari dialog.
         ...(result.qcForm ? { qcForm: result.qcForm } : {}),
+        ...(result.qcFormRequired ? { qcFormRequired: true as const } : {}),
       };
     });
     setDetailId(null);
@@ -951,6 +1024,12 @@ function RecordPageInner({
       if (verified.unverified > 0) {
         parts.push(`${verified.unverified} baris belum bisa diverifikasi (jaringan atau server)`);
       }
+      if (verified.formRefill > 0) {
+        parts.push(`${verified.formRefill} baris formnya berubah dan perlu diisi ulang`);
+      }
+      if (verified.formMissing > 0) {
+        parts.push(`${verified.formMissing} baris belum memiliki isian Form QC`);
+      }
       if (truncated) parts.push(`batas ${SERIAL_LIMITS.tableRows} baris draft tercapai`);
       if (result.warning) parts.push(result.warning);
       const warn =
@@ -958,6 +1037,8 @@ function RecordPageInner({
         result.problems.length > 0 ||
         verified.unresolved > 0 ||
         verified.unverified > 0 ||
+        verified.formRefill > 0 ||
+        verified.formMissing > 0 ||
         truncated ||
         result.warning !== null;
       setNotice({ tone: warn ? 'warn' : 'info', text: parts.join('; ') });
@@ -1149,12 +1230,15 @@ function RecordPageInner({
         // Dua baris untuk unit yang sama: satu-satunya konflik yang bisa menulis ganda bila lolos (server hanya
         // menjaganya dalam satu permintaan); konflik lain ditolak server, jadi cukup tanda visual.
         row.message === SAME_UNIT_MESSAGE ||
-        (row.existing === undefined && row.serialCount === 2 && (row.serial2 ?? '') === ''),
+        (row.existing === undefined && row.serialCount === 2 && (row.serial2 ?? '') === '') ||
+        row.needsFormRefill === true ||
+        ((row.qcFormRequired === true || itemQcFormsRef.current.has(row.itemId)) &&
+          row.qcForm === undefined),
     );
     if (blocked.length > 0) {
       setNotice({
         tone: 'error',
-        text: `${blocked.length} baris belum lengkap atau tidak bisa dicek ulang (item, lokasi, tanggal uji, foto bukti, atau status serial); lihat kolom Hasil.`,
+        text: `${blocked.length} baris belum lengkap atau tidak bisa dicek ulang (item, lokasi, tanggal uji, Form QC, foto bukti, atau status serial); lihat kolom Hasil.`,
       });
       return false;
     }
@@ -1307,7 +1391,17 @@ function RecordPageInner({
   ) : (
     `Simpan ${rows.length} serial`
   );
-  const blockedCount = rows.filter((row) => rowStatus(row).tone !== 'ok').length;
+  const blockedCount = rows.filter(
+    (row) => rowStatus(row, { formRequired: itemQcForms.has(row.itemId) }).tone !== 'ok',
+  ).length;
+  const formRefillCount = rows.filter((row) => row.needsFormRefill === true).length;
+  const formMissingCount = rows.filter(
+    (row) =>
+      row.needsFormRefill !== true &&
+      (row.qcFormRequired === true || itemQcForms.has(row.itemId)) &&
+      row.qcForm === undefined,
+  ).length;
+  const formBlockedCount = formRefillCount + formMissingCount;
   // Unit berpasangan yang SN ke-2-nya belum diisi menahan Simpan (server menolak unit tak lengkap).
   const incompletePairs = incompleteCount(rows);
   // Slot yang berikutnya diisi scan (hanya item pair terpilih): disorot di tabel dan ditulis di petunjuk.
@@ -1322,8 +1416,21 @@ function RecordPageInner({
       {uploadsPending} foto masih diunggah atau gagal; selesaikan, ulangi, atau buang dulu.
     </p>
   ) : null;
+  const formBlockedText =
+    formRefillCount > 0 && formMissingCount > 0
+      ? `${formMissingCount} baris Form QC belum diisi dan ${formRefillCount} baris perlu diisi ulang; buka baris untuk melengkapi.`
+      : formRefillCount > 0
+        ? `${formRefillCount} baris Form QC berubah; buka baris untuk mengisi ulang sebelum menyimpan.`
+        : formMissingCount > 0
+          ? `${formMissingCount} baris Form QC belum diisi; buka baris untuk melengkapi sebelum menyimpan.`
+          : null;
+  const formBlockedNote = formBlockedText ? (
+    <p role="status" className="text-xs text-warning-text">
+      {formBlockedText}
+    </p>
+  ) : null;
   const blockedNote =
-    blockedCount > 0 ? (
+    blockedCount > 0 && formBlockedText === null ? (
       <p className="text-xs text-muted-foreground">
         {blockedCount} baris perlu dilengkapi atau diperbaiki.
       </p>
@@ -1385,6 +1492,10 @@ function RecordPageInner({
             onChange={(next) => {
               // Item/BU bawaan diganti: pilihan stiker lama tidak berlaku, kembali ke semua tercentang.
               if (next.itemId !== item.itemId || next.buId !== item.buId) setStickerChoice(null);
+              if (next.itemId !== '') {
+                attemptedItemIdsRef.current.add(next.itemId);
+                mergeItemQcForms([{ id: next.itemId, qcForm: next.qcForm }]);
+              }
               setItem(next);
             }}
           />
@@ -1566,6 +1677,7 @@ function RecordPageInner({
             onRemove={removeOne}
             actorName={me.name}
             defaultStickers={defaultStickers}
+            qcFormByItem={itemQcForms}
             uploadEntries={proofUploads.entries}
             onUploadFiles={uploadFiles}
             onRetryUpload={retryUpload}
@@ -1581,6 +1693,7 @@ function RecordPageInner({
             onOpenDetail={openDetail}
             actorName={me.name}
             defaultStickers={defaultStickers}
+            qcFormByItem={itemQcForms}
             uploadEntries={proofUploads.entries}
             onUploadFiles={uploadFiles}
             onRetryUpload={retryUpload}
@@ -1605,6 +1718,7 @@ function RecordPageInner({
         // Simpan, Batal, kamera, dan Impor/Ekspor ada di bar `FormPage`; di sini hanya alasan Simpan ditahan.
         <>
           {uploadsNote}
+          {formBlockedNote}
           {blockedNote}
         </>
       ) : desktop ? (
@@ -1612,7 +1726,12 @@ function RecordPageInner({
           <Button
             type="button"
             disabled={
-              saving || importing || rows.length === 0 || uploadsBlocked || incompletePairs > 0
+              saving ||
+              importing ||
+              rows.length === 0 ||
+              uploadsBlocked ||
+              incompletePairs > 0 ||
+              formBlockedCount > 0
             }
             onClick={() => void handleSave()}
           >
@@ -1623,7 +1742,12 @@ function RecordPageInner({
               {uploadsPending} foto masih diunggah atau gagal; selesaikan, ulangi, atau buang dulu.
             </span>
           ) : null}
-          {blockedCount > 0 ? (
+          {formBlockedText ? (
+            <span role="status" className="text-xs text-warning-text">
+              {formBlockedText}
+            </span>
+          ) : null}
+          {blockedCount > 0 && formBlockedText === null ? (
             <span className="text-xs text-muted-foreground">
               {blockedCount} baris perlu dilengkapi atau diperbaiki.
             </span>
@@ -1644,6 +1768,7 @@ function RecordPageInner({
       ) : (
         <>
           {uploadsNote}
+          {formBlockedNote}
           {blockedNote}
           {/* Ponsel: Simpan selalu terlihat tanpa gulir. Saat mode pilih, bar aksi pilihan mengambil alih tepi bawah. */}
           {selectedCount === 0 && selectMode === null ? (
@@ -1657,7 +1782,8 @@ function RecordPageInner({
                     importing ||
                     rows.length === 0 ||
                     uploadsBlocked ||
-                    incompletePairs > 0
+                    incompletePairs > 0 ||
+                    formBlockedCount > 0
                   }
                   onClick={() => void handleSave()}
                 >
@@ -1692,9 +1818,45 @@ function RecordPageInner({
           row={detailRow}
           actorName={me.name}
           proof={proofSession}
+          qcDefinition={itemQcForms.get(detailRow.itemId)}
           commitSerial={(serial, serial2) => commitSerial(detailRow.clientId, serial, serial2)}
           onClose={() => setDetailId(null)}
           onApply={applyDetail}
+        />
+      ) : null}
+      {qcRow && qcRowDef && !saving ? (
+        <QcFormDialog
+          key={`${qcRow.clientId}|${qcRowDef.versionId}|${qcRow.existing?.qcResult?.versionId ?? ''}`}
+          mode="edit"
+          item={{
+            itemId: qcRow.itemId,
+            itemLabel: qcRow.itemLabel,
+            buId: qcRow.buId,
+            buLabel: qcRow.buLabel,
+            locationLabel: qcRow.locationLabel,
+          }}
+          serials={
+            qcRow.serialCount === 2 && (qcRow.serial2 ?? '') !== ''
+              ? [qcRow.serial, qcRow.serial2 ?? '']
+              : [qcRow.serial]
+          }
+          definition={qcRowDef}
+          initial={qcRow.qcForm}
+          recheckSeed={qcRow.qcForm === undefined ? qcRow.existing?.qcResult : undefined}
+          formChangedNotice={
+            qcRow.needsFormRefill
+              ? 'Form QC berubah sejak berkas dibuat. Periksa jawaban yang terbawa lalu simpan ulang.'
+              : undefined
+          }
+          proofMin={qcRow.proofMin ?? 0}
+          onCancel={() => setQcRowId(null)}
+          onDone={(result) => {
+            patchRow(qcRow.clientId, (row) => {
+              const { needsFormRefill: _done, ...cleared } = clearOutcome(row);
+              return { ...cleared, qcForm: result.qcForm, qcFormRequired: true };
+            });
+            setQcRowId(null);
+          }}
         />
       ) : null}
       {bulkOpen && selectedCount > 0 && !saving ? (
@@ -1761,7 +1923,13 @@ function RecordPageInner({
       submitting={saving}
       submitLabel={hasFailed ? 'Coba lagi' : `Simpan ${rows.length} serial`}
       busyText="Menyimpan…"
-      submitDisabled={importing || rows.length === 0 || uploadsBlocked || incompletePairs > 0}
+      submitDisabled={
+        importing ||
+        rows.length === 0 ||
+        uploadsBlocked ||
+        incompletePairs > 0 ||
+        formBlockedCount > 0
+      }
       saveTour="serial-save"
       extra={desktop ? undefined : mobileExtra}
       hideMobileBar={selectedCount > 0 || selectMode !== null}

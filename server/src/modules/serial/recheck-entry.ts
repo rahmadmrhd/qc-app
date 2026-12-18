@@ -28,6 +28,7 @@ import { stickerRaise } from './act';
 import { involvedBuIds, moveBuStatements } from './bu-history';
 import { loadStampItemInfo, planProofAttach } from './proof/attach';
 import { qcResultStmts, resolveQcResult } from './qc-result';
+import { loadLatestQcResultSeeds } from './qc-result-read';
 import {
   insertNextEventStmt,
   itemLabelOf,
@@ -481,8 +482,11 @@ export async function lookupSerialsMany(
   const latest = new Map<string, { at: string; actor: string }>();
   const locationNames = new Map<string, string>();
   const openCases = new Map<string, { caseId: string; reportId: string; number: string }>();
+  let qcResults = new Map<string, NonNullable<SerialExistingDto['qcResult']>>();
   if (visible.length > 0) {
     const visibleIds = visible.map((entry) => entry.id.trim());
+    // Hasil Form QC terbaru = nilai awal cek ulang; gerbang pengungkapannya sama dengan field tambahan lain.
+    qcResults = await loadLatestQcResultSeeds(env, visibleIds);
     const events = await env.DB.prepare(
       `SELECT e.serial_id, e.created_at, e.actor_name FROM serial_events e JOIN (SELECT serial_id, MAX(seq) AS seq FROM serial_events WHERE serial_id IN (${visibleIds.map(() => '?').join(', ')}) GROUP BY serial_id) m ON m.serial_id = e.serial_id AND m.seq = e.seq`,
     )
@@ -535,6 +539,7 @@ export async function lookupSerialsMany(
     const custody = entry.custody.trim();
     const openCaseId = entry.open_case_id.trim();
     const openCaseInfo = reveal && openCaseId !== '' ? openCases.get(openCaseId) : undefined;
+    const qcResult = reveal ? qcResults.get(id) : undefined;
     const required = Number(entry.proof_required ?? 0) === 1;
     const allNumbers = numbersOfUnit.get(id) ?? [entry.serial];
     // Pengungkapan lintas BU minimal (review PR 217-221): unit di BU yang tak terbaca hanya mengembalikan nomor yang
@@ -566,6 +571,7 @@ export async function lookupSerialsMany(
       ...(reveal && unitLocationId !== '' ? { unitLocationId } : {}),
       ...(unitLocationLabel !== undefined ? { unitLocationLabel } : {}),
       ...(last ? { lastEventAt: last.at, lastActorName: publicActorName(last.actor) } : {}),
+      ...(qcResult ? { qcResult } : {}),
       recheckBuIds: recheckBuCandidates({
         currentBuId: buId,
         involvedBuIds: [...(involved.get(id) ?? []), buId],

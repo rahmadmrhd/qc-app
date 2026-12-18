@@ -3563,6 +3563,17 @@ export interface SerialExistingDto {
   unitLocationLabel?: string;
   lastEventAt?: string;
   lastActorName?: string;
+  /**
+   * Hasil Form QC TERBARU unit ini (nilai awal cek ulang; versi + jawaban + isian versi itu). Hanya bila BU saat ini
+   * serial terbaca pengguna (gerbang yang sama dengan `unitLocationId`) dan unit pernah punya hasil form.
+   */
+  qcResult?: {
+    versionId: string;
+    version: number;
+    answers: QcAnswers;
+    fields: QcFormField[];
+    verdict: 'pass' | 'fail';
+  };
 }
 export interface SerialLookupManyOutput {
   found: SerialExistingDto[];

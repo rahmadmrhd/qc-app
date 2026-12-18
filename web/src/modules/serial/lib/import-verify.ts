@@ -1,5 +1,7 @@
+import type { SerialItemQcFormDto } from '@shared/contract';
 import { ApiError } from '@/lib/api/api-error';
 import type { StagingRow } from './draft';
+import { carryImportedAnswers } from './qc-form';
 
 export interface ItemLookup {
   id: string;
@@ -7,6 +9,8 @@ export interface ItemLookup {
   buOptions: { id: string; code: string }[];
   /** Minimum foto bukti item (0 atau tidak ada = tidak wajib foto). */
   proofMin?: number;
+  /** Definisi Form QC terbaru milik Tipe ini; tiada = Tipe tanpa form. */
+  qcForm?: SerialItemQcFormDto;
 }
 
 /** Banyak id item per permintaan `serials.itemOptions` (batas server) dan jumlah permintaan verifikasi serentak. */
@@ -52,6 +56,10 @@ export interface VerifyReport {
   unresolved: number;
   /** Baris yang rujukannya tak dapat diverifikasi karena galat jaringan atau server. */
   unverified: number;
+  /** Baris `.qcsn` yang versi Form QC-nya berbeda dari versi terbaru atau formnya dilepas/diganti (perlu isi ulang). */
+  formRefill: number;
+  /** Baris `.qcsn` lama tanpa Form QC yang Tipenya kini berform (perlu dilengkapi sebelum Simpan). */
+  formMissing: number;
 }
 
 /** Menjalankan `fn` atas `items` dengan paling banyak `limit` pekerjaan serentak (urutan hasil = urutan masukan). */
@@ -142,6 +150,8 @@ export async function verifyImported(
     : null;
   let unresolved = 0;
   let unverified = 0;
+  let formRefill = 0;
+  let formMissing = 0;
   const next = rows.map((row, index): StagingRow => {
     const info = resolved[index];
     const flags: ('item' | 'location' | 'stickers')[] = [];
@@ -154,10 +164,61 @@ export async function verifyImported(
     } else if (lookup === null || info === undefined || info.buId === '') {
       flags.push('item');
     } else {
-      const { proofMin: _stale, ...withoutProof } = result;
+      const {
+        proofMin: _stale,
+        qcForm: oldQcForm,
+        needsFormRefill: _oldRefill,
+        qcFormRequired: _oldRequired,
+        ...withoutProof
+      } = result;
       const proofMin = lookup.proofMin ?? 0;
+      const formDef = lookup.qcForm;
+      let qcPatch: Pick<StagingRow, 'qcForm' | 'needsFormRefill' | 'qcFormRequired'> = {};
+      if (formDef !== undefined) {
+        if (oldQcForm === undefined) {
+          // Berkas `.qcsn` lama tanpa Form QC pada Tipe berform: tandai belum diisi.
+          qcPatch = { qcFormRequired: true };
+          formMissing++;
+        } else if (
+          oldQcForm.versionId === formDef.versionId &&
+          (oldQcForm.formId === undefined || oldQcForm.formId === formDef.formId)
+        ) {
+          // Versi persis sama dengan versi terbaru Tipe ini: nilai masuk apa adanya.
+          qcPatch = {
+            qcFormRequired: true,
+            qcForm: {
+              ...oldQcForm,
+              formId: formDef.formId,
+              formName: formDef.name,
+              version: formDef.version,
+            },
+          };
+        } else {
+          // Versi berbeda atau form diganti: bawa nilai cocok-key sebagai nilai awal, wajib konfirmasi ulang.
+          const carried = carryImportedAnswers(oldQcForm.answers, formDef.fields);
+          qcPatch = {
+            qcFormRequired: true,
+            needsFormRefill: true,
+            qcForm: {
+              formId: formDef.formId,
+              versionId: formDef.versionId,
+              version: formDef.version,
+              formName: formDef.name,
+              answers: carried.answers,
+              verdict: oldQcForm.verdict,
+              failNote: oldQcForm.failNote,
+            },
+          };
+          formRefill++;
+        }
+      } else if (oldQcForm !== undefined) {
+        // Form pada Tipe ini sudah dilepas atau dinonaktifkan: buang jawaban lama dan minta tinjau ulang.
+        qcPatch = { needsFormRefill: true };
+        formRefill++;
+      }
       result = {
         ...withoutProof,
+        ...qcPatch,
         itemLabel: lookup.label,
         buId: info.buId,
         buLabel: info.buLabel,
@@ -202,5 +263,5 @@ export async function verifyImported(
     }
     return result;
   });
-  return { rows: next, unresolved, unverified };
+  return { rows: next, unresolved, unverified, formRefill, formMissing };
 }

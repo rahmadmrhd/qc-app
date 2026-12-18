@@ -6,6 +6,8 @@ import {
   adaptAnswers,
   answersProblem,
   buildReportInputs,
+  carryImportedAnswers,
+  carryRecheckSeed,
   collectFailedUnits,
   failNoteProblem,
   parseStagingQcForm,
@@ -99,10 +101,11 @@ describe('toRowQcForm', () => {
 });
 
 describe('parseStagingQcForm', () => {
-  it('menerima bentuk sah', () => {
+  it('menerima bentuk sah (termasuk formId opsional)', () => {
     expect(parseStagingQcForm(qc({ answers: { a: 'x', b: ['1', '2'] } }))).toEqual(
       qc({ answers: { a: 'x', b: ['1', '2'] } }),
     );
+    expect(parseStagingQcForm(qc({ formId: 'f9' }))?.formId).toBe('f9');
   });
   it('menolak bentuk rusak (dibuang)', () => {
     expect(parseStagingQcForm(undefined)).toBeUndefined();
@@ -131,6 +134,79 @@ describe('adaptAnswers', () => {
     expect(adaptAnswers(qc({ answers: { a: 'baik', gone: 'x', s: 'zzz' } }), definition)).toEqual({
       a: 'baik',
     });
+  });
+});
+
+describe('carryImportedAnswers', () => {
+  const nextFields: QcFormField[] = [
+    field('sec', { type: 'section', label: 'Umum' }),
+    field('txt', { type: 'text', label: 'Teks' }),
+    field('num', { type: 'number', label: 'Tegangan' }),
+    field('pf', { type: 'passfail', label: 'Port' }),
+    field('dt', { type: 'date', label: 'Tanggal' }),
+    field('sel', { type: 'select', options: ['A', 'B'] }),
+    field('mul', { type: 'multi', options: ['X', 'Y'] }),
+  ];
+
+  it('membawa nilai cocok dan membuang nilai yang tak sesuai jenis atau pilihan terbaru', () => {
+    const out = carryImportedAnswers(
+      {
+        sec: 'x',
+        txt: ['bukan-teks'],
+        num: 'abc',
+        pf: 'Mungkin',
+        dt: '2026-02-30',
+        sel: 'A',
+        mul: ['X', 'Z'],
+        hilang: 'lama',
+      },
+      nextFields,
+    );
+    expect(out.answers).toEqual({ sel: 'A', mul: ['X'] });
+    expect(out.dropped).toEqual(
+      expect.arrayContaining(['sec', 'txt', 'num', 'pf', 'dt', 'mul', 'hilang']),
+    );
+  });
+
+  it('nilai valid untuk angka, passfail, tanggal, dan teks dipertahankan', () => {
+    const out = carryImportedAnswers(
+      { txt: 'ok', num: '12.5', pf: 'Lulus', dt: '2026-12-18', sel: 'B', mul: ['Y'] },
+      nextFields,
+    );
+    expect(out.answers).toEqual({
+      txt: 'ok',
+      num: '12.5',
+      pf: 'Lulus',
+      dt: '2026-12-18',
+      sel: 'B',
+      mul: ['Y'],
+    });
+    expect(out.dropped).toEqual([]);
+  });
+});
+
+describe('carryRecheckSeed', () => {
+  it('mencocokkan jawaban lewat carryAnswers, menandai carriedKeys, dan memetakan dropped ke label lama', () => {
+    const seed = {
+      versionId: 'v1',
+      version: 1,
+      answers: { a: 'baik', lama: '12', ubah: 'teks' },
+      fields: [
+        field('a', { label: 'Kondisi fisik' }),
+        field('lama', { label: 'Isian dihapus' }),
+        field('ubah', { type: 'text', label: 'Suhu' }),
+      ],
+      verdict: 'fail' as const,
+    };
+    const nextFields = [
+      field('a', { label: 'Kondisi fisik baru' }),
+      field('ubah', { type: 'number', label: 'Suhu' }),
+      field('baru', { label: 'Isian baru' }),
+    ];
+    const out = carryRecheckSeed(seed, nextFields);
+    expect(out.answers).toEqual({ a: 'baik' });
+    expect([...out.carriedKeys]).toEqual(['a']);
+    expect(out.droppedLabels).toEqual(['Isian dihapus', 'Suhu']);
   });
 });
 

@@ -1,4 +1,5 @@
 import type { SerialItemQcFormDto } from '@shared/contract';
+import { useQuery } from '@tanstack/react-query';
 import { type RefObject, useCallback, useRef, useState } from 'react';
 import {
   AlertDialog,
@@ -13,6 +14,7 @@ import { DRAFT_FULL_NOTE } from '../lib/draft';
 import { unlockScanAudio } from '../lib/scan-feedback';
 import type { IsKnown } from '../lib/scan-table';
 import type { ProofSession } from '../lib/use-proof-uploads';
+import { serialLookupManyQueryOptions } from '../queries';
 import { QcFormDialog } from './qc-form-dialog';
 import { ScanStep, type StrictInfo, type StrictScanResult } from './strict-scan-dialog';
 
@@ -86,7 +88,16 @@ export function QcScanDialog({
     setSerials([serial, ...(serial2 ? [serial2] : [])]);
   }, []);
 
+  // Cek ulang langsung saat scan: bila serial sudah tercatat untuk Tipe yang sama dan punya hasil Form QC, bawa
+  // jawabannya sebagai nilai awal (versi terbaru, verdict diisi ulang). Gagal jaringan = lanjut sebagai form kosong.
+  const lookup = useQuery({
+    ...serialLookupManyQueryOptions(serials ?? []),
+    enabled: serials !== null && !full,
+  });
+
   if (serials !== null && !full) {
+    if (lookup.isPending) return null;
+    const match = lookup.data?.found.find((entry) => entry.itemId === qc.itemId);
     return (
       <QcFormDialog
         item={{
@@ -98,8 +109,9 @@ export function QcScanDialog({
         }}
         serials={serials}
         definition={qc.definition}
+        recheckSeed={match?.qcResult}
         proofMin={info.proofMin}
-        initialStickers={qc.stickerChoice ?? null}
+        initialStickers={match ? new Map() : (qc.stickerChoice ?? null)}
         proof={proof}
         ownerId={ownerId}
         stamp={info.stamp}

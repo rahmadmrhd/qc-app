@@ -1,4 +1,5 @@
 import { formatBuLabel } from '@shared/business-units';
+import type { SerialItemQcFormDto } from '@shared/contract';
 import { MAX_IMAGE_BYTES } from '@shared/files';
 import {
   isIsoDate,
@@ -16,6 +17,8 @@ import {
   FileDropZone,
   type RejectedFile,
 } from '@/components/file-dialog';
+import { Alert, AlertDescription } from '@/components/ui/alert';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import {
@@ -59,6 +62,8 @@ export interface RowEditResult {
   proofPhotos: ProofPhotoRef[];
   /** Hasil Form QC baris ini setelah diubah; tiada = baris tanpa form (atau Tipe berganti ke Tipe tanpa form). */
   qcForm?: StagingQcForm;
+  /** Tipe terpilih mewajibkan Form QC. */
+  qcFormRequired?: boolean;
 }
 
 export interface RowEditDialogProps {
@@ -74,6 +79,8 @@ export interface RowEditDialogProps {
   proof: ProofSession;
   /** Nama pelaku untuk pratinjau cap di kamera foto; kosong = tanpa pratinjau cap. */
   actorName?: string;
+  /** Definisi Form QC terbaru milik Tipe baris (sudah dimuat halaman); menghindari permintaan ulang. */
+  qcDefinition?: SerialItemQcFormDto | undefined;
 }
 
 /**
@@ -89,6 +96,7 @@ export function RowEditDialog({
   onApply,
   proof,
   actorName = '',
+  qcDefinition,
 }: RowEditDialogProps) {
   const [serial, setSerial] = useState(row.serial);
   const [serial2, setSerial2] = useState(row.serial2 ?? '');
@@ -113,6 +121,7 @@ export function RowEditDialog({
   const [note, setNote] = useState(row.note);
   // Hasil Form QC baris (Tipe berform): jawaban diubah lewat dialog Form QC; Tipe diganti = hasil lama dibuang.
   const [qcForm, setQcForm] = useState<StagingQcForm | null>(row.qcForm ?? null);
+  const [needsFormRefill, setNeedsFormRefill] = useState(row.needsFormRefill === true);
   const [qcOpen, setQcOpen] = useState(false);
   // Jumlah per stiker yang tercentang; stiker yang tak ada di peta = tak dicentang.
   const [chosen, setChosen] = useState<Map<string, number> | null>(() =>
@@ -137,16 +146,18 @@ export function RowEditDialog({
   );
   const blocked = existingProblem(row);
 
-  // Definisi Form QC Tipe baris ini: dari pilihan Tipe di dialog, atau (Tipe awal baris yang sudah berhasil) dari server.
+  // Definisi Form QC Tipe baris ini: dari pilihan Tipe di dialog, dari cache halaman, atau dari server.
   const sameItem = item.itemId === row.itemId;
   const definitionQuery = useQuery({
     ...serialItemsByIdQueryOptions([item.itemId]),
-    enabled: row.qcForm !== undefined && sameItem && item.qcForm === undefined,
+    enabled:
+      sameItem && item.itemId !== '' && item.qcForm === undefined && qcDefinition === undefined,
   });
   const definition =
     item.qcForm ??
-    (row.qcForm !== undefined && sameItem
-      ? definitionQuery.data?.items.find((entry) => entry.id === item.itemId)?.qcForm
+    (sameItem
+      ? (qcDefinition ??
+        definitionQuery.data?.items.find((entry) => entry.id === item.itemId)?.qcForm)
       : undefined);
   const [photos, setPhotos] = useState<ProofPhotoRef[]>(row.proofPhotos);
   const photosRef = useRef(photos);
@@ -249,7 +260,10 @@ export function RowEditDialog({
 
   function applyItem(next: ItemBuValue) {
     if (next.serialCount === 2 || next.itemId !== '') pairBeforeClear.current = false;
-    if (next.itemId !== item.itemId) setQcForm(null);
+    if (next.itemId !== item.itemId) {
+      setQcForm(null);
+      setNeedsFormRefill(false);
+    }
     if (next.itemId !== item.itemId || next.buId !== item.buId) {
       setChosen(existing ? new Map() : null);
     }
@@ -297,8 +311,8 @@ export function RowEditDialog({
     normalizedSerial !== '' &&
     blocked === null &&
     !uploadsHeld &&
-    // Tipe berform: hasil form wajib ada (isi lewat tombol Form QC).
-    (definition === undefined || qcForm !== null);
+    // Tipe berform: hasil form wajib ada dan sudah dikonfirmasi bila versinya berubah.
+    (definition === undefined || (qcForm !== null && !needsFormRefill));
   const room = Math.max(0, SERIAL_PROOF_LIMITS.perEntryMax - photos.length - running);
   const items = useMemo(() => proofAttachmentItems(photos, row.serial), [photos, row.serial]);
 
@@ -362,7 +376,8 @@ export function RowEditDialog({
       note: note === row.note ? row.note : note.trim(),
       stickers,
       proofPhotos: photos,
-      ...(qcForm !== null ? { qcForm } : {}),
+      ...(definition !== undefined && qcForm !== null ? { qcForm } : {}),
+      qcFormRequired: definition !== undefined,
     });
   }
 
@@ -544,15 +559,25 @@ export function RowEditDialog({
                     size="sm"
                     onClick={() => setQcOpen(true)}
                   >
-                    {qcForm ? 'Ubah isian' : 'Isi Form QC'}
+                    {needsFormRefill ? 'Isi ulang Form QC' : qcForm ? 'Ubah isian' : 'Isi Form QC'}
                   </Button>
                 </div>
-                {qcForm ? (
+                {needsFormRefill ? (
+                  <Badge variant="soft" color="warning">
+                    Form berubah, isi ulang
+                  </Badge>
+                ) : qcForm ? (
                   <QcFormBadge qcForm={qcForm} />
                 ) : (
-                  <p className="text-xs text-warning-text">Form QC belum diisi.</p>
+                  <p className="text-xs text-warning-text">Form belum diisi.</p>
                 )}
               </section>
+            ) : needsFormRefill ? (
+              <Alert color="warning">
+                <AlertDescription>
+                  Tipe ini tidak lagi memakai Form QC. Klik Terapkan untuk melanjutkan tanpa form.
+                </AlertDescription>
+              </Alert>
             ) : null}
             <StickerChecklist
               idPrefix="detail"
@@ -637,10 +662,17 @@ export function RowEditDialog({
           }
           definition={definition}
           initial={qcForm ?? undefined}
+          recheckSeed={qcForm === null && sameItem ? existing?.qcResult : undefined}
+          formChangedNotice={
+            needsFormRefill
+              ? 'Form QC berubah sejak berkas dibuat. Periksa jawaban yang terbawa lalu simpan ulang.'
+              : undefined
+          }
           proofMin={item.proofMin}
           onCancel={() => setQcOpen(false)}
           onDone={(result) => {
             setQcForm(result.qcForm);
+            setNeedsFormRefill(false);
             setQcOpen(false);
           }}
         />

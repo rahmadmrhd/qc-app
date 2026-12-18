@@ -1,5 +1,6 @@
 import type {
   CreateSerialReportInput,
+  SerialExistingDto,
   SerialItemQcFormDto,
   SerialRowQcForm,
   SerialRowResult,
@@ -11,6 +12,7 @@ import {
   type QcFormField,
   validateQcAnswers,
 } from '@shared/qc-form';
+import { isIsoDate } from '@shared/serials';
 import type { StagingRow } from './draft';
 
 // Logika murni alur Catat Serial berform: bentuk draf, validasi tiap langkah dialog, dan bahan laporan rusak untuk
@@ -20,6 +22,8 @@ export type QcVerdict = 'pass' | 'fail';
 
 /** Hasil form QC satu baris draf: kiriman server (`SerialRowQcForm`) + keterangan tampilan (nama dan nomor versi). */
 export interface StagingQcForm extends SerialRowQcForm {
+  /** ID form (opsional di draf lama; ikut ekspor `.qcsn` agar asal form terlacak). */
+  formId?: string;
   /** Nama form saat diisi (tampilan; tidak dikirim ke server). */
   formName: string;
   /** Nomor versi form saat diisi (tampilan; tidak dikirim ke server). */
@@ -97,7 +101,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
  */
 export function parseStagingQcForm(raw: unknown): StagingQcForm | undefined {
   if (!isRecord(raw)) return undefined;
-  const { versionId, version, formName, answers, verdict, failNote } = raw;
+  const { formId, versionId, version, formName, answers, verdict, failNote } = raw;
   if (typeof versionId !== 'string' || versionId === '') return undefined;
   if (typeof version !== 'number' || !Number.isInteger(version) || version < 0) return undefined;
   if (typeof formName !== 'string') return undefined;
@@ -112,16 +116,89 @@ export function parseStagingQcForm(raw: unknown): StagingQcForm | undefined {
       kept[key] = [...(value as string[])];
     } else return undefined;
   }
-  return { versionId, version, formName, answers: kept, verdict, failNote };
+  return {
+    ...(typeof formId === 'string' && formId !== '' ? { formId } : {}),
+    versionId,
+    version,
+    formName,
+    answers: kept,
+    verdict,
+    failNote,
+  };
+}
+
+const NUMBER_RE = /^-?\d+(\.\d+)?$/;
+
+/**
+ * Membawa jawaban dari sumber tanpa definisi versi lama (mis. impor `.qcsn` versi berbeda atau ubah draf): memakai
+ * `carryAnswers` untuk kecocokan `key`/pilihan, lalu menyaring nilai yang tak sesuai jenis isian terbaru (mis. angka
+ * non-numerik, tanggal tak sah, atau daftar pilihan ke isian teks) agar tak pernah salah-isi.
+ */
+export function carryImportedAnswers(
+  previous: QcAnswers,
+  nextFields: readonly QcFormField[],
+): { answers: QcAnswers; dropped: string[] } {
+  const base = carryAnswers(previous, nextFields, nextFields);
+  const byKey = new Map(nextFields.map((field) => [field.key, field]));
+  const answers: QcAnswers = {};
+  const dropped = [...base.dropped];
+  for (const [key, value] of Object.entries(base.answers)) {
+    const field = byKey.get(key);
+    if (!field || field.type === 'section') {
+      dropped.push(key);
+      continue;
+    }
+    if (field.type === 'multi') {
+      answers[key] = value;
+      continue;
+    }
+    if (typeof value !== 'string') {
+      dropped.push(key);
+      continue;
+    }
+    if (field.type === 'number' && !NUMBER_RE.test(value.trim())) {
+      dropped.push(key);
+      continue;
+    }
+    if (field.type === 'passfail' && value !== 'Lulus' && value !== 'Gagal') {
+      dropped.push(key);
+      continue;
+    }
+    if (field.type === 'date' && !isIsoDate(value)) {
+      dropped.push(key);
+      continue;
+    }
+    answers[key] = value;
+  }
+  return { answers, dropped };
+}
+
+/**
+ * Menurunkan nilai awal cek ulang dari hasil terakhir serial (`SerialExistingDto.qcResult`) terhadap definisi form
+ * TERBARU: jawaban cocok-`key` + tipe sama terbawa (ditandai `carriedKeys`), sisanya masuk `droppedLabels` untuk
+ * diumumkan lewat Alert. Verdict dan catatan tidak lolos sengaja tidak dikembalikan (selalu diisi ulang).
+ */
+export function carryRecheckSeed(
+  seed: NonNullable<SerialExistingDto['qcResult']>,
+  nextFields: readonly QcFormField[],
+): { answers: QcAnswers; carriedKeys: Set<string>; droppedLabels: string[] } {
+  const carried = carryAnswers(seed.answers, seed.fields, nextFields);
+  const labelByKey = new Map(seed.fields.map((field) => [field.key, field.label]));
+  return {
+    answers: carried.answers,
+    carriedKeys: new Set(Object.keys(carried.answers)),
+    droppedLabels: carried.dropped.map((key) => labelByKey.get(key)?.trim() || key),
+  };
 }
 
 /**
  * Jawaban awal untuk mengubah hasil lama terhadap definisi TERBARU: bila versinya sudah berganti, jawaban untuk isian
- * yang tak ada lagi atau pilihan yang tak dikenal dibuang diam-diam (tak pernah salah-isi); versi sama = apa adanya.
+ * yang tak ada lagi, jenisnya berubah, atau pilihan yang tak dikenal dibuang diam-diam (tak pernah salah-isi); versi
+ * sama = apa adanya.
  */
 export function adaptAnswers(qcForm: StagingQcForm, definition: SerialItemQcFormDto): QcAnswers {
   if (qcForm.versionId === definition.versionId) return qcForm.answers;
-  return carryAnswers(qcForm.answers, definition.fields, definition.fields).answers;
+  return carryImportedAnswers(qcForm.answers, definition.fields).answers;
 }
 
 /** Satu unit "Tidak lolos" yang sudah tersimpan (id serial dari hasil `saveBatch`), bahan laporan rusak. */

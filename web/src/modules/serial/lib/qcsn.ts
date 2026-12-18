@@ -36,6 +36,21 @@ function toQcsnRow(row: StagingRow): QcsnRow {
           })),
         }
       : {}),
+    ...(row.qcForm !== undefined
+      ? {
+          qcForm: {
+            formId:
+              row.qcForm.formId !== undefined && row.qcForm.formId.trim() !== ''
+                ? row.qcForm.formId
+                : row.qcForm.versionId,
+            versionId: row.qcForm.versionId,
+            versionNumber: row.qcForm.version > 0 ? row.qcForm.version : 1,
+            answers: row.qcForm.answers,
+            verdict: row.qcForm.verdict,
+            failNote: row.qcForm.failNote,
+          },
+        }
+      : {}),
   };
 }
 

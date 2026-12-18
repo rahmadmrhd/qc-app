@@ -11,6 +11,7 @@ import { AttachmentView } from '@/components/file-dialog';
 import type { UploadEntry } from '@/components/file-dialog/use-background-uploads';
 import { MobileCard } from '@/components/mobile/mobile-card';
 import { useRegisterSelectMode } from '@/components/page/select-mode';
+import { Badge } from '@/components/ui/badge';
 import { cn } from '@/lib/utils';
 import type { StagingRow, StagingSticker } from '../lib/draft';
 import { serialLabel } from '../lib/labels';
@@ -28,6 +29,7 @@ export type StagingCardsProps = Pick<
   | 'onOpenDetail'
   | 'disabled'
   | 'defaultStickers'
+  | 'qcFormByItem'
 > & {
   /** Unggahan foto bukti yang berjalan/gagal; tiap kartu menampilkan milik barisnya dengan Ulangi/Buang/Batalkan. */
   uploadEntries?: readonly UploadEntry[];
@@ -56,6 +58,7 @@ interface CardViewProps {
   onUploadFiles: StagingTableProps['onUploadFiles'] | undefined;
   actorName: string;
   defaultStickers: readonly StagingSticker[] | undefined;
+  formRequired: boolean;
 }
 
 const CardView = memo(function CardView({
@@ -72,8 +75,9 @@ const CardView = memo(function CardView({
   onUploadFiles,
   actorName,
   defaultStickers,
+  formRequired,
 }: CardViewProps) {
-  const status = rowStatus(row);
+  const status = rowStatus(row, { formRequired });
   const stampSerial = serialLabel(row);
   const stamp = useMemo<StampPreviewInput | undefined>(
     () =>
@@ -175,7 +179,19 @@ const CardView = memo(function CardView({
               ) : null}
             </span>
           ) : null}
-          {row.qcForm ? (
+          {row.needsFormRefill === true ? (
+            <span className="block pt-0.5" data-testid="row-qc-form">
+              <Badge variant="soft" color="warning">
+                Form berubah, isi ulang
+              </Badge>
+            </span>
+          ) : formRequired && row.qcForm === undefined ? (
+            <span className="block pt-0.5" data-testid="row-qc-form">
+              <Badge variant="soft" color="warning">
+                Form belum diisi
+              </Badge>
+            </span>
+          ) : row.qcForm ? (
             <span className="block pt-0.5" data-testid="row-qc-form">
               <QcFormBadge qcForm={row.qcForm} />
             </span>
@@ -240,6 +256,7 @@ export function StagingCards({
   onUploadFiles,
   actorName = '',
   defaultStickers,
+  qcFormByItem,
 }: StagingCardsProps) {
   // Adaptor ke `RowSelection` agar mode pilih tahan-lama kit dipakai ulang (pilihan sebenarnya tetap di baris draft).
   const selection = useMemo<RowSelection>(() => {
@@ -303,6 +320,7 @@ export function StagingCards({
             onUploadFiles={onUploadFiles}
             actorName={actorName}
             defaultStickers={defaultStickers?.get(`${row.itemId}|${row.buId}`)}
+            formRequired={row.qcFormRequired === true || qcFormByItem?.has(row.itemId) === true}
           />
         ))}
       </ul>

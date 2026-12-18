@@ -1,4 +1,4 @@
-import type { SerialItemQcFormDto } from '@shared/contract';
+import type { SerialExistingDto, SerialItemQcFormDto } from '@shared/contract';
 import type { QcAnswers } from '@shared/qc-form';
 import { QC_FORM_LIMITS } from '@shared/qc-form';
 import { SERIAL_PROOF_LIMITS } from '@shared/serials';
@@ -33,6 +33,7 @@ import { type ProofPhotoRef, proofSource } from '../lib/proof-source';
 import {
   adaptAnswers,
   answersProblem,
+  carryRecheckSeed,
   failNoteProblem,
   photosProblem,
   type QcStepId,
@@ -73,6 +74,13 @@ interface CommonProps {
   definition: SerialItemQcFormDto;
   /** Hasil sebelumnya (mengubah isian baris draf); jawaban disesuaikan dengan definisi terbaru. */
   initial?: StagingQcForm | undefined;
+  /**
+   * Hasil cek terakhir (cek ulang): jawaban dicocokkan lewat `carryAnswers`, isian terbawa diberi penanda
+   * "dari cek terakhir", isian yang tak terbawa diumumkan lewat Alert, dan hasil/catatan selalu diisi ulang.
+   */
+  recheckSeed?: SerialExistingDto['qcResult'] | undefined;
+  /** Peringatan ringan bahwa versi form berubah (mis. impor `.qcsn` versi berbeda) dan perlu dikonfirmasi ulang. */
+  formChangedNotice?: string | undefined;
   /** Minimum foto bukti; 0 = foto opsional (Tipe yang tidak wajib foto). */
   proofMin: number;
   onDone: (result: QcFormDialogResult) => void;
@@ -188,7 +196,17 @@ function useSessionPhotos(proof: ProofSession | undefined, ownerId: string | und
  * Foto yang belum dikonfirmasi dibuang di server bila dialog ditutup tanpa menyimpan.
  */
 export function QcFormDialog(props: QcFormDialogProps) {
-  const { item, serials, definition, initial, proofMin, onDone, onCancel } = props;
+  const {
+    item,
+    serials,
+    definition,
+    initial,
+    recheckSeed,
+    formChangedNotice,
+    proofMin,
+    onDone,
+    onCancel,
+  } = props;
   const mode = props.mode ?? 'full';
   const proof = props.mode === 'edit' ? undefined : props.proof;
   const ownerId = props.mode === 'edit' ? undefined : props.ownerId;
@@ -196,12 +214,26 @@ export function QcFormDialog(props: QcFormDialogProps) {
   const steps = stepsFor(mode);
   const isPair = serials.length === 2;
 
+  const carriedSeed = useMemo(
+    () =>
+      initial === undefined && recheckSeed
+        ? carryRecheckSeed(recheckSeed, definition.fields)
+        : null,
+    [initial, recheckSeed, definition.fields],
+  );
+
   const [index, setIndex] = useState(0);
   const [answers, setAnswers] = useState<QcAnswers>(() =>
-    initial ? adaptAnswers(initial, definition) : {},
+    initial ? adaptAnswers(initial, definition) : carriedSeed ? { ...carriedSeed.answers } : {},
   );
-  const [verdict, setVerdict] = useState<QcVerdict>(initial?.verdict ?? 'pass');
-  const [failNote, setFailNote] = useState(initial?.failNote ?? '');
+  const [carriedKeys, setCarriedKeys] = useState<ReadonlySet<string>>(() =>
+    carriedSeed ? new Set(carriedSeed.carriedKeys) : new Set(),
+  );
+  // Cek ulang: hasil Lolos/Tidak lolos dan catatan tidak lolos selalu diisi ulang (tidak dibawa dari hasil sebelumnya).
+  const [verdict, setVerdict] = useState<QcVerdict | null>(() =>
+    carriedSeed ? null : (initial?.verdict ?? 'pass'),
+  );
+  const [failNote, setFailNote] = useState(() => (carriedSeed ? '' : (initial?.failNote ?? '')));
   const [confirmCancel, setConfirmCancel] = useState(false);
 
   const session = useSessionPhotos(proof, ownerId);
@@ -224,7 +256,8 @@ export function QcFormDialog(props: QcFormDialogProps) {
   const formProblem = answersProblem(definition.fields, answers);
   const photoProblem =
     mode === 'full' ? photosProblem(proofMin, session.photos.length + running) : null;
-  const resultProblem = failNoteProblem(verdict, failNote);
+  const resultProblem =
+    verdict === null ? 'Pilih hasil pemeriksaan' : failNoteProblem(verdict, failNote);
   const problem =
     step === 'form'
       ? formProblem
@@ -251,6 +284,12 @@ export function QcFormDialog(props: QcFormDialogProps) {
   }
 
   function setAnswer(key: string, value: string | string[]) {
+    setCarriedKeys((current) => {
+      if (!current.has(key)) return current;
+      const next = new Set(current);
+      next.delete(key);
+      return next;
+    });
     setAnswers((current) => {
       const next = { ...current };
       if (value === '' || (Array.isArray(value) && value.length === 0)) delete next[key];
@@ -260,7 +299,7 @@ export function QcFormDialog(props: QcFormDialogProps) {
   }
 
   function finish() {
-    if (problem !== null) return;
+    if (problem !== null || verdict === null) return;
     session.commit();
     const stickers =
       (stickersTouched || initialStickers !== null) && chosen !== null
@@ -271,6 +310,7 @@ export function QcFormDialog(props: QcFormDialogProps) {
         : null;
     onDone({
       qcForm: {
+        formId: definition.formId,
         versionId: definition.versionId,
         version: definition.version,
         formName: definition.name,
@@ -302,6 +342,19 @@ export function QcFormDialog(props: QcFormDialogProps) {
             </AlertDescription>
           </Alert>
         ) : null}
+        {formChangedNotice ? (
+          <Alert color="warning">
+            <AlertDescription>{formChangedNotice}</AlertDescription>
+          </Alert>
+        ) : null}
+        {carriedSeed && carriedSeed.droppedLabels.length > 0 ? (
+          <Alert color="info">
+            <AlertDescription>
+              Sebagian isian dari cek terakhir tidak terbawa karena form berubah:{' '}
+              {carriedSeed.droppedLabels.join(', ')}.
+            </AlertDescription>
+          </Alert>
+        ) : null}
         {definition.fields.length === 0 ? (
           <p className="text-sm text-muted-foreground">Form ini belum punya isian.</p>
         ) : (
@@ -310,6 +363,7 @@ export function QcFormDialog(props: QcFormDialogProps) {
               key={field.key}
               field={field}
               value={answers[field.key]}
+              carried={carriedKeys.has(field.key)}
               idPrefix={idPrefix}
               onChange={(value) => setAnswer(field.key, value)}
             />

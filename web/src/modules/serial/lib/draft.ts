@@ -58,6 +58,11 @@ export interface StagingExisting {
    * terhitung duplikat (bukan baris Cek ulang kedua untuk unit yang sama). Metadata: tak membuat Simpan dibatalkan.
    */
   serials?: string[] | undefined;
+  /**
+   * Hasil Form QC terbaru serial ini (nilai awal cek ulang: versi, jawaban, isian versi itu, verdict). Hanya ada bila
+   * server mengungkapkannya dan unit pernah punya hasil form. Metadata: tak membuat Simpan dibatalkan.
+   */
+  qcResult?: SerialExistingDto['qcResult'] | undefined;
 }
 
 export interface StagingRow {
@@ -98,6 +103,16 @@ export interface StagingRow {
    * baris biasa. Ikut dikirim `saveBatch`; baris "Tidak lolos" memicu dialog laporan rusak saat Simpan semua.
    */
   qcForm?: StagingQcForm;
+  /**
+   * Form QC berubah sejak berkas `.qcsn` diekspor (versi berbeda atau form diganti/dilepas): baris menahan Simpan
+   * semua sampai pengguna membuka dan mengonfirmasi ulang isian formnya.
+   */
+  needsFormRefill?: boolean;
+  /**
+   * Tipe baris ini mewajibkan Form QC (diketahui saat impor `.qcsn`, Ubah massal, atau penyegaran item). Baris tanpa
+   * `qcForm` ditandai "Form belum diisi" dan menahan Simpan semua.
+   */
+  qcFormRequired?: boolean;
   result?: 'duplicate' | 'invalid' | 'error';
   message?: string;
   selected: boolean;
@@ -172,6 +187,7 @@ export type BulkPatch = Partial<
     | 'note'
     | 'proofMin'
     | 'serialCount'
+    | 'qcFormRequired'
   >
 >;
 
@@ -436,6 +452,7 @@ export function applyBulk(
     proofMin: _proof,
     serialCount: _count,
     sample: _sample,
+    qcFormRequired: _qcRequired,
     ...recheckPatch
   } = patch;
   return rows.map((row) => {
@@ -453,17 +470,32 @@ export function applyBulk(
           (key === 'stickers' && resetStickers)
         ),
     );
-    const { unresolved: _drop, serial2: oldSerial2, qcForm: oldQcForm, ...withoutSerial2 } = row;
-    // Hasil form milik Tipe lamanya: Tipe diganti = hasil dibuang (jawaban tak berlaku bagi form lain).
+    const {
+      unresolved: _drop,
+      serial2: oldSerial2,
+      qcForm: oldQcForm,
+      needsFormRefill: oldNeedsFormRefill,
+      qcFormRequired: oldQcFormRequired,
+      ...withoutSerial2
+    } = row;
+    // Hasil form milik Tipe lamanya: Tipe diganti = hasil & tanda isi-ulang dibuang (jawaban tak berlaku bagi form lain).
     const itemChanged = effective.itemId !== undefined && effective.itemId !== row.itemId;
     const keptQcForm = oldQcForm !== undefined && !itemChanged ? { qcForm: oldQcForm } : {};
+    const keptRefill =
+      oldNeedsFormRefill === true && !itemChanged ? { needsFormRefill: true as const } : {};
+    const nextRequired =
+      effective.itemId !== undefined
+        ? effective.qcFormRequired === true
+        : oldQcFormRequired === true;
+    const { qcFormRequired: _effReq, ...effectiveRest } = effective;
     const rest =
       dropSerial2 || oldSerial2 === undefined
-        ? { ...withoutSerial2, ...keptQcForm }
-        : { ...withoutSerial2, ...keptQcForm, serial2: oldSerial2 };
+        ? { ...withoutSerial2, ...keptQcForm, ...keptRefill }
+        : { ...withoutSerial2, ...keptQcForm, ...keptRefill, serial2: oldSerial2 };
     return {
       ...rest,
-      ...effective,
+      ...effectiveRest,
+      ...(nextRequired ? { qcFormRequired: true as const } : {}),
       ...(resetStickers ? { stickers: recheck ? [] : null } : {}),
       ...(unresolved && unresolved.length > 0 ? { unresolved } : {}),
     };
@@ -489,6 +521,7 @@ export function toExisting(dto: SerialExistingDto): StagingExisting {
     ...(dto.serials !== undefined && dto.serials.length > 1
       ? { serials: dto.serials.map(normalizeSerial) }
       : {}),
+    ...(dto.qcResult !== undefined ? { qcResult: dto.qcResult } : {}),
   };
 }
 
@@ -548,7 +581,18 @@ function sameExisting(a: StagingExisting, b: StagingExisting): boolean {
  */
 function becomeRecheck(row: StagingRow, existing: StagingExisting): StagingRow {
   const refresh = row.existing !== undefined;
-  const { unresolved, proofMin: _stale, existing: _old, result, message, ...rest } = row;
+  const itemChanged = row.itemId !== existing.itemId;
+  const {
+    unresolved,
+    proofMin: _stale,
+    existing: _old,
+    result,
+    message,
+    qcForm: oldQcForm,
+    needsFormRefill: oldRefill,
+    qcFormRequired: oldRequired,
+    ...rest
+  } = row;
   const keepsBu = refresh && row.buId !== '' && existing.recheckBuIds.includes(row.buId);
   const defaultBu = existing.recheckBuIds.includes(existing.buId);
   const kept = unresolved?.filter((key) => key === 'location');
@@ -556,6 +600,9 @@ function becomeRecheck(row: StagingRow, existing: StagingExisting): StagingRow {
     ...rest,
     ...(refresh && result ? { result } : {}),
     ...(refresh && message !== undefined ? { message } : {}),
+    ...(!itemChanged && oldQcForm !== undefined ? { qcForm: oldQcForm } : {}),
+    ...(!itemChanged && oldRefill === true ? { needsFormRefill: true as const } : {}),
+    ...(!itemChanged && oldRequired === true ? { qcFormRequired: true as const } : {}),
     existing,
     itemId: existing.itemId,
     itemLabel: existing.itemLabel,
@@ -689,12 +736,13 @@ export function applyLookupCounted(
       return { ...rest, stickers: null };
     }
     if (base.existing && sameExisting(base.existing, existing)) {
-      // Struktur sama: segarkan metadata peringatan saja (tanpa menghitung sebagai perubahan).
+      // Struktur sama: segarkan metadata peringatan & nilai awal cek ulang saja (tanpa menghitung sebagai perubahan).
       if (
         base.existing.unitLocationId === existing.unitLocationId &&
         base.existing.lastEventAt === existing.lastEventAt &&
         base.existing.lastActorName === existing.lastActorName &&
-        sameNumbers(base.existing.serials, existing.serials)
+        sameNumbers(base.existing.serials, existing.serials) &&
+        sameQcResultSeed(base.existing.qcResult, existing.qcResult)
       ) {
         return base;
       }
@@ -719,6 +767,21 @@ function sameNumbers(a: readonly string[] | undefined, b: readonly string[] | un
   const left = a ?? [];
   const right = b ?? [];
   return left.length === right.length && left.every((entry, index) => entry === right[index]);
+}
+
+function sameQcResultSeed(
+  a: SerialExistingDto['qcResult'],
+  b: SerialExistingDto['qcResult'],
+): boolean {
+  if (a === undefined && b === undefined) return true;
+  if (a === undefined || b === undefined) return false;
+  return (
+    a.versionId === b.versionId &&
+    a.version === b.version &&
+    a.verdict === b.verdict &&
+    JSON.stringify(a.answers) === JSON.stringify(b.answers) &&
+    a.fields.length === b.fields.length
+  );
 }
 
 /** Seperti `applyLookupCounted`, hanya mengembalikan barisnya. */
@@ -866,6 +929,19 @@ export function fromQcsnRows(
           }))
         : null,
       proofPhotos: [],
+      ...(entry.qcForm
+        ? {
+            qcForm: {
+              formId: entry.qcForm.formId,
+              versionId: entry.qcForm.versionId,
+              version: entry.qcForm.versionNumber,
+              formName: '',
+              answers: entry.qcForm.answers,
+              verdict: entry.qcForm.verdict,
+              failNote: entry.qcForm.failNote,
+            },
+          }
+        : {}),
       selected: false,
     });
     added++;

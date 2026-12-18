@@ -1,4 +1,5 @@
 import { formatBuLabel } from '@shared/business-units';
+import type { SerialItemQcFormDto } from '@shared/contract';
 import {
   isIsoDate,
   normalizeSerial,
@@ -9,6 +10,7 @@ import {
 import { type KeyboardEvent, type MouseEvent, memo, useMemo, useRef, useState } from 'react';
 import { useRangeSelect } from '@/components/data-table';
 import type { UploadEntry } from '@/components/file-dialog/use-background-uploads';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
@@ -53,6 +55,8 @@ export interface StagingTableProps {
    * (`stickers: null`); tanpa entri = tak ada lencana stiker bagi baris itu.
    */
   defaultStickers?: ReadonlyMap<string, readonly StagingSticker[]>;
+  /** Definisi Form QC per `itemId` untuk baris yang Tipenya berform (menandai baris yang belum mengisi form). */
+  qcFormByItem?: ReadonlyMap<string, SerialItemQcFormDto>;
   /** Mengantrekan berkas foto bukti untuk satu baris (hook unggah dipegang halaman). */
   onUploadFiles: (clientId: string, files: Parameters<ProofFieldUploads['add']>[0]) => void;
   onRetryUpload: (key: string) => void;
@@ -62,7 +66,10 @@ export interface StagingTableProps {
 const NO_UPLOADS: readonly UploadEntry[] = [];
 
 /** Penanda sebuah baris: hasil dari server, rujukan yang harus dipilih ulang, atau kolom wajib yang kosong. */
-export function rowStatus(row: StagingRow): { tone: 'error' | 'warn' | 'ok'; text: string } {
+export function rowStatus(
+  row: StagingRow,
+  options?: { formRequired?: boolean },
+): { tone: 'error' | 'warn' | 'ok'; text: string } {
   if (row.unresolved && row.unresolved.length > 0) {
     const names = row.unresolved.map((key) =>
       key === 'item' ? 'item' : key === 'location' ? 'lokasi' : 'stiker',
@@ -88,6 +95,12 @@ export function rowStatus(row: StagingRow): { tone: 'error' | 'warn' | 'ok'; tex
   if (row.buId === '') return { tone: 'warn', text: 'Business Unit belum dipilih' };
   if (row.locationId === '') return { tone: 'warn', text: 'Lokasi belum dipilih' };
   if (!isIsoDate(row.testDate)) return { tone: 'warn', text: 'Tanggal uji belum diisi' };
+  if (row.needsFormRefill === true) {
+    return { tone: 'error', text: 'Perlu isi ulang Form QC' };
+  }
+  if ((options?.formRequired || row.qcFormRequired === true) && row.qcForm === undefined) {
+    return { tone: 'error', text: 'Lengkapi Form QC' };
+  }
   const needed = (row.proofMin ?? 0) - row.proofPhotos.length;
   if (needed > 0) return { tone: 'error', text: `Butuh ${needed} foto lagi` };
   return { tone: 'ok', text: '' };
@@ -266,6 +279,8 @@ interface RowViewProps
   index: number;
   /** Kolom "Form QC" tampil (ada baris berform di draft). */
   showQc: boolean;
+  /** Tipe baris ini memerlukan Form QC. */
+  formRequired: boolean;
   /** Unggahan baris ini saja (identitas tetap bila tak berubah, agar `memo` tidak menggambar ulang baris lain). */
   uploads: readonly UploadEntry[];
 }
@@ -289,8 +304,9 @@ const RowView = memo(function RowView({
   onCancelUpload,
   defaultStickers,
   showQc,
+  formRequired,
 }: RowViewProps) {
-  const status = rowStatus(row);
+  const status = rowStatus(row, { formRequired });
   const clientId = row.clientId;
   const rangeProps = checkboxProps(clientId);
   const selectedRef = useRef(row.selected);
@@ -405,7 +421,15 @@ const RowView = memo(function RowView({
       </td>
       {showQc ? (
         <td className="max-w-56 px-2 py-1.5">
-          {row.qcForm ? (
+          {row.needsFormRefill === true ? (
+            <Badge variant="soft" color="warning">
+              Form berubah, isi ulang
+            </Badge>
+          ) : formRequired && row.qcForm === undefined ? (
+            <Badge variant="soft" color="warning">
+              Form belum diisi
+            </Badge>
+          ) : row.qcForm ? (
             <QcFormBadge qcForm={row.qcForm} />
           ) : (
             <span className="text-xs text-muted-foreground">-</span>
@@ -484,9 +508,20 @@ export function StagingTable({
   onRetryUpload,
   onCancelUpload,
   defaultStickers,
+  qcFormByItem,
 }: StagingTableProps) {
   const allSelected = rows.length > 0 && rows.every((row) => row.selected);
-  const showQc = useMemo(() => rows.some((row) => row.qcForm !== undefined), [rows]);
+  const showQc = useMemo(
+    () =>
+      rows.some(
+        (row) =>
+          row.qcForm !== undefined ||
+          row.needsFormRefill === true ||
+          row.qcFormRequired === true ||
+          qcFormByItem?.has(row.itemId) === true,
+      ),
+    [rows, qcFormByItem],
+  );
   const ids = useMemo(() => rows.map((row) => row.clientId), [rows]);
   const selectedIds = useMemo(
     () => new Set(rows.filter((row) => row.selected).map((row) => row.clientId)),
@@ -560,6 +595,7 @@ export function StagingTable({
               row={row}
               index={index}
               showQc={showQc}
+              formRequired={row.qcFormRequired === true || qcFormByItem?.has(row.itemId) === true}
               onSelect={onSelect}
               checkboxProps={checkboxProps}
               onEdit={onEdit}

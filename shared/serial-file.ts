@@ -1,3 +1,4 @@
+import { QC_FORM_LIMITS, type QcAnswers } from './qc-form';
 import { isIsoDate, normalizeSerial, SERIAL_LIMITS, serialProblem } from './serials';
 import { hasControlChars } from './text';
 
@@ -15,6 +16,15 @@ export interface QcsnSticker {
   stickerId: string;
   stickerLabel: string;
   qty: number;
+}
+
+export interface QcsnQcForm {
+  formId: string;
+  versionId: string;
+  versionNumber: number;
+  answers: QcAnswers;
+  verdict: 'pass' | 'fail';
+  failNote: string;
 }
 
 export interface QcsnRow {
@@ -38,6 +48,8 @@ export interface QcsnRow {
   capturedAt: string;
   reinjectedAt?: string;
   stickers?: QcsnSticker[];
+  /** Hasil Form QC (opsional; berkas lama tanpa field ini tetap terbaca). */
+  qcForm?: QcsnQcForm;
 }
 
 export interface QcsnFile {
@@ -120,6 +132,85 @@ function readSticker(raw: unknown): QcsnSticker | Fail {
     return { error: `jumlah stiker harus bilangan bulat 1 sampai ${SERIAL_LIMITS.stickerQtyMax}` };
   }
   return { stickerId, stickerLabel, qty };
+}
+
+const FORBIDDEN_ANSWER_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
+function hasMultilineControlChars(value: string): boolean {
+  return hasControlChars(value.replace(/[\r\n\t]/g, ''));
+}
+
+function readQcForm(raw: unknown): QcsnQcForm | Fail {
+  if (!isPlainObject(raw)) return { error: 'qcForm harus berupa objek' };
+  const formId = readText(raw, 'formId', ID_MAX);
+  if (isFail(formId)) return formId;
+  const versionId = readText(raw, 'versionId', ID_MAX);
+  if (isFail(versionId)) return versionId;
+  const versionNumber = own(raw, 'versionNumber');
+  if (typeof versionNumber !== 'number' || !Number.isInteger(versionNumber) || versionNumber < 1) {
+    return { error: 'versionNumber harus bilangan bulat minimal 1' };
+  }
+  const verdict = own(raw, 'verdict');
+  if (verdict !== 'pass' && verdict !== 'fail') {
+    return { error: 'verdict harus pass atau fail' };
+  }
+  const failNoteRaw = own(raw, 'failNote');
+  const failNote = failNoteRaw === undefined ? '' : failNoteRaw;
+  if (typeof failNote !== 'string') return { error: 'failNote harus berupa teks' };
+  if ([...failNote].length > QC_FORM_LIMITS.failNoteMax) {
+    return { error: 'failNote terlalu panjang' };
+  }
+  if (hasMultilineControlChars(failNote)) {
+    return { error: 'failNote memuat karakter yang tidak diizinkan' };
+  }
+  const rawAnswers = own(raw, 'answers');
+  if (!isPlainObject(rawAnswers)) return { error: 'answers harus berupa objek' };
+  const keys = Object.keys(rawAnswers);
+  if (keys.length > QC_FORM_LIMITS.fieldsMax) {
+    return { error: `answers maksimal ${QC_FORM_LIMITS.fieldsMax} isian` };
+  }
+  const answers: QcAnswers = {};
+  for (const key of keys) {
+    if (
+      key.trim() === '' ||
+      FORBIDDEN_ANSWER_KEYS.has(key) ||
+      [...key].length > ID_MAX ||
+      hasControlChars(key)
+    ) {
+      return { error: 'kunci jawaban form QC tidak valid' };
+    }
+    const value = rawAnswers[key];
+    if (typeof value === 'string') {
+      if ([...value].length > QC_FORM_LIMITS.textareaMax) {
+        return { error: 'jawaban form QC terlalu panjang' };
+      }
+      if (hasMultilineControlChars(value)) {
+        return { error: 'jawaban form QC memuat karakter yang tidak diizinkan' };
+      }
+      answers[key] = value;
+    } else if (Array.isArray(value)) {
+      if (value.length > QC_FORM_LIMITS.optionsMax) {
+        return { error: `pilihan jawaban form QC maksimal ${QC_FORM_LIMITS.optionsMax}` };
+      }
+      const list: string[] = [];
+      for (const item of value) {
+        if (typeof item !== 'string') {
+          return { error: 'pilihan jawaban form QC harus berupa teks' };
+        }
+        if ([...item].length > QC_FORM_LIMITS.textareaMax) {
+          return { error: 'pilihan jawaban form QC terlalu panjang' };
+        }
+        if (hasMultilineControlChars(item)) {
+          return { error: 'pilihan jawaban form QC memuat karakter yang tidak diizinkan' };
+        }
+        list.push(item);
+      }
+      answers[key] = list;
+    } else {
+      return { error: 'nilai jawaban form QC harus teks atau daftar teks' };
+    }
+  }
+  return { formId, versionId, versionNumber, answers, verdict, failNote };
 }
 
 function readRow(raw: unknown): QcsnRow | Fail {
@@ -213,6 +304,13 @@ function readRow(raw: unknown): QcsnRow | Fail {
       list.push(sticker);
     }
     result.stickers = list;
+  }
+
+  const qcFormRaw = own(raw, 'qcForm');
+  if (qcFormRaw !== undefined) {
+    const qcForm = readQcForm(qcFormRaw);
+    if (isFail(qcForm)) return qcForm;
+    result.qcForm = qcForm;
   }
   return result;
 }
@@ -315,6 +413,22 @@ export function qcsnCanonical(rows: readonly QcsnRow[]): string {
               stickerLabel: s.stickerLabel,
               qty: s.qty,
             })),
+          }
+        : {}),
+      ...(row.qcForm !== undefined
+        ? {
+            qcForm: {
+              formId: row.qcForm.formId,
+              versionId: row.qcForm.versionId,
+              versionNumber: row.qcForm.versionNumber,
+              answers: Object.fromEntries(
+                Object.keys(row.qcForm.answers)
+                  .sort()
+                  .map((key) => [key, row.qcForm?.answers[key]]),
+              ),
+              verdict: row.qcForm.verdict,
+              failNote: row.qcForm.failNote,
+            },
           }
         : {}),
     })),

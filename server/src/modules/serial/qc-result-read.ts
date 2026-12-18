@@ -1,6 +1,7 @@
 import type { Env } from '@server/core/env';
+import { liveWhere } from '@server/core/soft-delete';
 import { parseQcFieldsJson } from '@server/modules/qcform/model';
-import type { SerialQcResultSummaryDto } from '@shared/contract';
+import type { SerialExistingDto, SerialQcResultSummaryDto } from '@shared/contract';
 import type { QcAnswers } from '@shared/qc-form';
 
 interface ResultRow {
@@ -68,4 +69,41 @@ export async function loadLatestQcResult(
     createdAt: row.created_at,
     createdBy: row.created_by,
   };
+}
+
+interface SeedRow {
+  serial_id: string;
+  version_id: string;
+  answers_json: string;
+  verdict: string;
+  version: number | string | null;
+  fields_json: string | null;
+}
+
+/**
+ * Hasil terbaru yang hidup untuk BANYAK serial sekaligus (satu kueri), sebagai nilai awal cek ulang di Catat
+ * (`serials.lookupMany`). Hanya yang dibutuhkan pembawa jawaban: versi, jawaban, isian versi itu, dan verdict (tanpa
+ * token, catatan tidak lolos, atau tautan). Pemanggil sudah memastikan pengguna boleh membaca serial-serial itu.
+ */
+export async function loadLatestQcResultSeeds(
+  env: Env,
+  serialIds: readonly string[],
+): Promise<Map<string, NonNullable<SerialExistingDto['qcResult']>>> {
+  const seeds = new Map<string, NonNullable<SerialExistingDto['qcResult']>>();
+  if (serialIds.length === 0) return seeds;
+  const rows = await env.DB.prepare(
+    `SELECT t.serial_id, t.version_id, t.answers_json, t.verdict, v.version, v.fields_json FROM (SELECT r.serial_id, r.version_id, r.answers_json, r.verdict, ROW_NUMBER() OVER (PARTITION BY r.serial_id ORDER BY r.created_at DESC, r.id DESC) AS rn FROM serial_qc_results r WHERE ${liveWhere('r')} AND r.serial_id IN (${serialIds.map(() => '?').join(', ')})) t LEFT JOIN qc_form_versions v ON v.id = t.version_id WHERE t.rn = 1`,
+  )
+    .bind(...serialIds)
+    .all<SeedRow>();
+  for (const row of rows.results) {
+    seeds.set(row.serial_id.trim(), {
+      versionId: row.version_id.trim(),
+      version: Number(row.version ?? 0),
+      answers: parseAnswers(row.answers_json),
+      fields: parseQcFieldsJson(row.fields_json ?? ''),
+      verdict: row.verdict.trim() === 'fail' ? 'fail' : 'pass',
+    });
+  }
+  return seeds;
 }

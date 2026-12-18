@@ -1,4 +1,4 @@
-import type { SerialItemQcFormDto } from '@shared/contract';
+import type { SerialExistingDto, SerialItemQcFormDto } from '@shared/contract';
 import type { QcFormField } from '@shared/qc-form';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -101,6 +101,8 @@ interface SetupOptions {
   proofMin?: number;
   mode?: 'full' | 'edit';
   initial?: StagingQcForm;
+  recheckSeed?: SerialExistingDto['qcResult'];
+  formChangedNotice?: string;
   definition?: SerialItemQcFormDto;
 }
 
@@ -113,6 +115,8 @@ function setup(options: SetupOptions = {}) {
     serials: options.serials ?? ['ZX-001'],
     definition: options.definition ?? DEFINITION,
     initial: options.initial,
+    recheckSeed: options.recheckSeed,
+    formChangedNotice: options.formChangedNotice,
     proofMin: options.proofMin ?? 0,
     onDone,
     onCancel,
@@ -216,6 +220,7 @@ test('Tidak lolos wajib catatan; Tambahkan ke draft membawa form, foto, dan stik
   expect(onDone).toHaveBeenCalledTimes(1);
   const result = onDone.mock.calls[0]?.[0] as QcFormDialogResult;
   expect(result.qcForm).toEqual({
+    formId: 'f1',
     versionId: 'v5',
     version: 5,
     formName: 'QC Router',
@@ -309,4 +314,64 @@ test('Batal setelah menambah foto meminta konfirmasi, lalu membuang foto di serv
   const confirm = await screen.findByRole('alertdialog', { name: 'Buang foto?' });
   await userEvent.click(within(confirm).getByRole('button', { name: 'Buang' }));
   expect(onCancel).toHaveBeenCalledTimes(1);
+});
+
+test('cek ulang (recheckSeed): jawaban terbawa diberi penanda "dari cek terakhir", isian gugur diumumkan lewat Alert, dan hasil/catatan wajib diisi ulang', async () => {
+  const { onDone } = setup({
+    mode: 'edit',
+    recheckSeed: {
+      versionId: 'v4',
+      version: 4,
+      answers: { a: 'mulus', lama: 'hilang' },
+      fields: [
+        field('a', { label: 'Kondisi fisik', required: true }),
+        field('lama', { label: 'Cek antena lama' }),
+      ],
+      verdict: 'fail',
+    },
+  });
+  expect(screen.getByLabelText(/Kondisi fisik/)).toHaveValue('mulus');
+  expect(screen.getByText('dari cek terakhir')).toBeInTheDocument();
+  expect(screen.getByRole('alert')).toHaveTextContent(/Cek antena lama/);
+  // Mengubah nilai menghapus penanda "dari cek terakhir" pada field itu.
+  await userEvent.type(screen.getByLabelText(/Kondisi fisik/), ' ok');
+  expect(screen.queryByText('dari cek terakhir')).not.toBeInTheDocument();
+
+  // Langkah Hasil: verdict tidak dibawa dari cek terakhir (walau sebelumnya fail), harus dipilih ulang.
+  await userEvent.click(next());
+  expect(screen.getByRole('button', { name: 'Lolos' })).toHaveAttribute('aria-pressed', 'false');
+  expect(screen.getByRole('button', { name: 'Tidak lolos' })).toHaveAttribute(
+    'aria-pressed',
+    'false',
+  );
+  expect(next()).toBeDisabled();
+  expect(screen.getByRole('status')).toHaveTextContent('Pilih hasil pemeriksaan');
+
+  await userEvent.click(screen.getByRole('button', { name: 'Lolos' }));
+  expect(next()).toBeEnabled();
+  await userEvent.click(next());
+  expect(onDone).toHaveBeenCalledTimes(1);
+  expect(onDone.mock.calls[0]?.[0]?.qcForm).toMatchObject({
+    versionId: 'v5',
+    answers: { a: 'mulus ok' },
+    verdict: 'pass',
+    failNote: '',
+  });
+});
+
+test('formChangedNotice menampilkan peringatan perubahan form di langkah Form QC', () => {
+  setup({
+    mode: 'edit',
+    formChangedNotice: 'Form QC berubah sejak berkas dibuat.',
+    initial: {
+      formId: 'f1',
+      versionId: 'v5',
+      version: 5,
+      formName: 'QC Router',
+      answers: { a: 'baik' },
+      verdict: 'pass',
+      failNote: '',
+    },
+  });
+  expect(screen.getByRole('alert')).toHaveTextContent('Form QC berubah sejak berkas dibuat.');
 });
