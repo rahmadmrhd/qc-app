@@ -1519,7 +1519,7 @@ describe('S2: serialReports.create unit existing + Form QC atomik', () => {
     ).run();
     // Stiker khusus BU B (tidak berlaku di BU A) dan stiker deprecated sisa 1 di loc-sby.
     await env.DB.prepare(
-      "INSERT INTO stickers (id, type_id, name, aliases, status, min_qty, created_at, created_by, updated_at, updated_by) VALUES ('st-bu-b', 't-bu', 'Stiker BU B', '[]', 'active', 0, '', '', '', ''), ('st-dep', 't-all', 'Stiker Lama', '[]', 'deprecated', 0, '', '', '', '')",
+      "INSERT INTO stickers (id, type_id, name, alias, status, min_qty, created_at, updated_at, updated_by) VALUES ('st-bu-b', 't-bu', 'Stiker BU B', '', 'active', 0, '', '', ''), ('st-dep', 't-all', 'Stiker Lama', '', 'deprecated', 0, '', '', '')",
     ).run();
     await env.DB.prepare(
       "INSERT INTO sticker_business_units (sticker_id, bu_id) VALUES ('st-bu-b', 'bu-b')",
@@ -1647,6 +1647,12 @@ describe('S2: serialReports.create unit existing + Form QC atomik', () => {
     expect(Number(ssEx1?.qty)).toBe(1);
 
     // 4. G10: dua unit existing satu laporan memakai stiker `deprecated` bersisa 1 (`deferInactivate` + `stickers_settled`).
+    // Stiker `deprecated` hanya boleh ditempel bila SUDAH menempel di serial itu (bukan lagi 'berlaku' bagi item).
+    await env.DB.prepare(
+      'INSERT INTO serial_stickers (serial_id, sticker_id, qty) VALUES (?, ?, 1), (?, ?, 1)',
+    )
+      .bind(ex2.id, 'st-dep', ex3.id, 'st-dep')
+      .run();
     const depReport = await call('serialReports.create', {
       clientId: crypto.randomUUID(),
       buId: 'bu-a',
