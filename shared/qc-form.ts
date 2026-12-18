@@ -1,0 +1,183 @@
+// Model dan validasi form QC kustom (murni; dipakai server dan web).
+
+export const QC_FORM_LIMITS = {
+  fieldsMax: 60,
+  optionsMax: 30,
+  labelMax: 200,
+  helpMax: 500,
+  textareaMax: 2000,
+  failNoteMax: 1000,
+} as const;
+
+export type QcFieldType =
+  | 'section'
+  | 'text'
+  | 'textarea'
+  | 'number'
+  | 'select'
+  | 'multi'
+  | 'passfail'
+  | 'date';
+
+export interface QcFormField {
+  key: string;
+  type: QcFieldType;
+  label: string;
+  help: string;
+  required: boolean;
+  unit: string;
+  options: string[];
+}
+
+export type QcAnswers = Record<string, string | string[]>;
+
+const NUMBER_RE = /^-?\d+(\.\d+)?$/;
+
+function isIsoDate(v: string): boolean {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(v);
+  if (!m) return false;
+  const y = Number(m[1]);
+  const mo = Number(m[2]);
+  const d = Number(m[3]);
+  if (mo < 1 || mo > 12 || d < 1) return false;
+  const days = [
+    31,
+    y % 4 === 0 && (y % 100 !== 0 || y % 400 === 0) ? 29 : 28,
+    31,
+    30,
+    31,
+    30,
+    31,
+    31,
+    30,
+    31,
+    30,
+    31,
+  ];
+  return d <= (days[mo - 1] ?? 0);
+}
+
+export function validateQcFields(fields: readonly QcFormField[]): string | null {
+  if (fields.length > QC_FORM_LIMITS.fieldsMax) {
+    return `Maksimal ${QC_FORM_LIMITS.fieldsMax} isian per form`;
+  }
+  const keys = new Set<string>();
+  for (const [i, f] of fields.entries()) {
+    const n = i + 1;
+    if (!f.key.trim()) return `Isian ${n}: key wajib diisi`;
+    if (keys.has(f.key)) return `Isian ${n}: key "${f.key}" dipakai ganda`;
+    keys.add(f.key);
+    if (!f.label.trim()) return `Isian ${n}: label wajib diisi`;
+    if (f.label.length > QC_FORM_LIMITS.labelMax) {
+      return `Isian ${n}: label maksimal ${QC_FORM_LIMITS.labelMax} karakter`;
+    }
+    if (f.help.length > QC_FORM_LIMITS.helpMax) {
+      return `Isian ${n}: bantuan maksimal ${QC_FORM_LIMITS.helpMax} karakter`;
+    }
+    if (f.type === 'section') {
+      if (f.required) return `Isian ${n}: seksi tidak boleh wajib diisi`;
+      if (f.options.length > 0) return `Isian ${n}: seksi tidak punya pilihan`;
+    }
+    const hasOptions = f.type === 'select' || f.type === 'multi';
+    if (hasOptions) {
+      if (f.options.length < 1) return `Isian ${n}: minimal 1 pilihan`;
+      if (f.options.length > QC_FORM_LIMITS.optionsMax) {
+        return `Isian ${n}: maksimal ${QC_FORM_LIMITS.optionsMax} pilihan`;
+      }
+      const seen = new Set<string>();
+      for (const o of f.options) {
+        if (!o.trim()) return `Isian ${n}: pilihan tidak boleh kosong`;
+        if (seen.has(o)) return `Isian ${n}: pilihan "${o}" ganda`;
+        seen.add(o);
+      }
+    } else if (f.options.length > 0) {
+      return `Isian ${n}: hanya pilihan tunggal atau ganda yang punya pilihan`;
+    }
+    if (f.unit && f.type !== 'number') return `Isian ${n}: satuan hanya untuk isian angka`;
+  }
+  return null;
+}
+
+function isEmpty(v: string | string[] | undefined): boolean {
+  if (v === undefined) return true;
+  if (Array.isArray(v)) return v.length === 0;
+  return v.trim() === '';
+}
+
+export function validateQcAnswers(
+  fields: readonly QcFormField[],
+  answers: QcAnswers,
+  _verdict: 'pass' | 'fail',
+): string | null {
+  const byKey = new Map(fields.map((f) => [f.key, f]));
+  for (const key of Object.keys(answers)) {
+    const f = byKey.get(key);
+    if (!f || f.type === 'section') return `Jawaban untuk isian tak dikenal: ${key}`;
+  }
+  for (const f of fields) {
+    if (f.type === 'section') continue;
+    const v = answers[f.key];
+    if (isEmpty(v)) {
+      if (f.required) return `"${f.label}" wajib diisi`;
+      continue;
+    }
+    if (f.type === 'multi') {
+      if (!Array.isArray(v)) return `"${f.label}" harus berupa daftar pilihan`;
+      if (v.some((x) => !f.options.includes(x)))
+        return `"${f.label}" memuat pilihan yang tidak dikenal`;
+      continue;
+    }
+    if (typeof v !== 'string') return `"${f.label}" harus berupa teks`;
+    switch (f.type) {
+      case 'number':
+        if (!NUMBER_RE.test(v.trim())) return `"${f.label}" harus berupa angka`;
+        break;
+      case 'select':
+        if (!f.options.includes(v)) return `"${f.label}" memuat pilihan yang tidak dikenal`;
+        break;
+      case 'passfail':
+        if (v !== 'Lulus' && v !== 'Gagal') return `"${f.label}" harus Lulus atau Gagal`;
+        break;
+      case 'date':
+        if (!isIsoDate(v)) return `"${f.label}" harus tanggal valid (YYYY-MM-DD)`;
+        break;
+      default:
+        if (v.length > QC_FORM_LIMITS.textareaMax) {
+          return `"${f.label}" maksimal ${QC_FORM_LIMITS.textareaMax} karakter`;
+        }
+    }
+  }
+  return null;
+}
+
+export function carryAnswers(
+  previous: QcAnswers,
+  previousFields: readonly QcFormField[],
+  nextFields: readonly QcFormField[],
+): { answers: QcAnswers; dropped: string[] } {
+  const prevByKey = new Map(previousFields.map((f) => [f.key, f]));
+  const nextByKey = new Map(nextFields.map((f) => [f.key, f]));
+  const answers: QcAnswers = {};
+  const dropped: string[] = [];
+  for (const [key, value] of Object.entries(previous)) {
+    if (isEmpty(value)) continue;
+    const prev = prevByKey.get(key);
+    const next = nextByKey.get(key);
+    if (!prev || !next || prev.type !== next.type) {
+      dropped.push(key);
+      continue;
+    }
+    if (next.type === 'select') {
+      if (typeof value === 'string' && next.options.includes(value)) answers[key] = value;
+      else dropped.push(key);
+    } else if (next.type === 'multi') {
+      const list = Array.isArray(value) ? value : [];
+      const kept = list.filter((x) => next.options.includes(x));
+      if (kept.length > 0) answers[key] = kept;
+      if (kept.length !== list.length) dropped.push(key);
+    } else {
+      answers[key] = value;
+    }
+  }
+  return { answers, dropped };
+}
