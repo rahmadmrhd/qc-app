@@ -112,7 +112,7 @@ Anti-tujuan (dianggap gagal walau secara teknis jalan):
    header; kolom bernama mirip ditebak sebagai saran awal, tetap dipilih user.
 3. Kepala entry: tanggal kedatangan, No PO (opsional), Brand, BU, catatan (`WysiwygEditor` mode `note`, seperti catatan Serah
    Terima).
-4. Pemeriksaan SKU. Tiap SKU unik di file dicocokkan ke Item milik Brand dan BU entry (5.3) dan tampil di
+4. Pemeriksaan SKU (dihitung server lewat `arrivals.checkSkus`, resolver yang sama dengan saat menyimpan; keputusan implementasi 2026-12-18 agar hasil layar tak bisa berbeda dari data tersimpan). Tiap SKU unik di file dicocokkan ke Item milik Brand dan BU entry (5.3) dan tampil di
    daftar hasil dengan tiga kemungkinan:
    - **Cocok** (penulisan sama persis): tanpa tanda.
    - **Peringatan**: cocok setelah normalisasi tetapi penulisan nama tipe di sistem berbeda dari SKU
