@@ -47,6 +47,7 @@ import type { ItemFilter } from './item-match';
 import type { NotificationDto } from './notifications';
 import type { PartialPermissionMap, PermissionMap } from './permissions';
 import type { PostelCondition, PostelRole } from './postel';
+import type { QcFormField } from './qc-form';
 import type { QrExportStatus, QrLayout, QrLinkSource, QrNamePlacement, QrStyle } from './qrcode';
 import type {
   WarehouseDispatchKind,
@@ -532,6 +533,108 @@ export interface ItemAccessoryDto {
   name: string;
   /** Jumlah per unit. */
   qty: number;
+}
+
+/** Form QC kustom (modul `qcform`; spek serial-form-qc-custom §5). Status form = `ItemStatus`. */
+export type QcFormStatus = 'active' | 'inactive';
+
+export interface QcFormSummaryDto {
+  id: string;
+  name: string;
+  status: QcFormStatus;
+  /** Nomor versi terbaru (mulai 1). */
+  version: number;
+  fieldCount: number;
+  /** Jumlah Tipe (item hidup) yang tertaut ke form ini, semua BU. */
+  itemCount: number;
+  /** Jumlah hasil pengisian (`serial_qc_results` hidup) milik form ini. */
+  resultCount: number;
+  updatedAt: string;
+  /** Ada hanya pada form terhapus (soft delete). */
+  deleted?: SoftDeleteInfo;
+}
+
+export interface QcFormItemDto {
+  id: string;
+  /** `<merk> <tipe>`. */
+  label: string;
+}
+
+export interface QcFormDto {
+  id: string;
+  name: string;
+  description: string;
+  status: QcFormStatus;
+  version: number;
+  /** Id versi terbaru (`qc_form_versions.id`). */
+  versionId: string;
+  fields: QcFormField[];
+  /** Tipe tertaut yang terlihat bagi pembaca (BU); Tipe di luar BU pembaca tidak disebut. */
+  items: QcFormItemDto[];
+  resultCount: number;
+  createdAt: string;
+  createdBy: string;
+  updatedAt: string;
+  updatedBy: string;
+  deleted?: SoftDeleteInfo;
+}
+
+export interface ListQcFormsInput {
+  /** Bawaan = hidup (aktif + nonaktif). `deleted` hanya bagi `qcform: manage`; selain itu `FORBIDDEN`. */
+  status?: ListStatusFilter;
+  /** Cari menurut nama (bagian kata, tanpa beda huruf besar). */
+  query?: string;
+  cursor?: string;
+  limit?: number;
+}
+
+export interface QcFormListDto {
+  items: QcFormSummaryDto[];
+  nextCursor: string | null;
+}
+
+export interface GetQcFormInput {
+  id: string;
+}
+
+export interface SaveQcFormInput {
+  /** Kosong = buat baru. */
+  id?: string;
+  /** Wajib saat mengubah (If-Match); versi usang = konflik. */
+  expectedUpdatedAt?: string;
+  name: string;
+  description: string;
+  fields: QcFormField[];
+  /** Tipe yang tertaut ke form ini (maks. 200); Tipe milik form lain dipindahkan, Tipe terlihat yang tak disebut dilepas. */
+  itemIds: string[];
+  /** Tak dikirim = tak berubah (form baru = `active`). */
+  status?: QcFormStatus;
+}
+
+export interface SetQcFormStatusInput {
+  id: string;
+  status: QcFormStatus;
+}
+
+export interface ListQcFormItemOptionsInput {
+  query?: string;
+  /** Mengembalikan tepat Tipe ini (mengabaikan `query`/`cursor`/`limit`); maks. 50. */
+  ids?: string[];
+  cursor?: string;
+  limit?: number;
+}
+
+export interface QcFormItemOptionDto {
+  id: string;
+  label: string;
+  /** Form yang kini menaut Tipe ini; `''` = belum berform. Dasar peringatan pemindahan. */
+  qcFormId: string;
+  qcFormName: string;
+}
+
+export interface QcFormItemOptionsPageDto {
+  items: QcFormItemOptionDto[];
+  nextCursor: string | null;
 }
 
 export interface BrandDto {
@@ -2432,6 +2535,13 @@ export interface ApiContract {
   'stickerGuides.removeBatch': { input: IdBatchInput; output: RemoveBatchResult };
   'stickerGuides.thumbnail': { input: GetStickerGuideThumbInput; output: FileContentDto };
   'stickerGuides.usages': { input: ListGuideUsagesInput; output: GuideUsageDto[] };
+  'qcForms.itemOptions': { input: ListQcFormItemOptionsInput; output: QcFormItemOptionsPageDto };
+  'qcForms.list': { input: ListQcFormsInput | null; output: QcFormListDto };
+  'qcForms.get': { input: GetQcFormInput; output: QcFormDto };
+  'qcForms.save': { input: SaveQcFormInput; output: QcFormDto };
+  'qcForms.setStatus': { input: SetQcFormStatusInput; output: QcFormDto };
+  'qcForms.remove': { input: GetQcFormInput; output: RemoveResult };
+  'qcForms.restore': { input: GetQcFormInput; output: QcFormDto };
   'brands.list': { input: ListBrandsInput | null; output: BrandDto[] };
   /** Merk terhapus hanya bagi `item: manage`; selain itu `NOT_FOUND`. */
   'brands.get': { input: GetBrandInput; output: BrandDto };

@@ -1125,6 +1125,69 @@
     "status": 200
   },
   {
+    "id": "qcForms.get",
+    "verb": "GET",
+    "path": "/qc-forms/{id}",
+    "status": 200,
+    "etag": "updatedAt"
+  },
+  {
+    "id": "qcForms.itemOptions",
+    "verb": "GET",
+    "path": "/qc-forms/item-options",
+    "query": {
+      "cursor": "string",
+      "ids": "list",
+      "limit": "number",
+      "query": "string"
+    },
+    "status": 200
+  },
+  {
+    "id": "qcForms.list",
+    "verb": "GET",
+    "path": "/qc-forms",
+    "query": {
+      "cursor": "string",
+      "limit": "number",
+      "query": "string",
+      "status": "string"
+    },
+    "status": 200
+  },
+  {
+    "id": "qcForms.remove",
+    "verb": "DELETE",
+    "path": "/qc-forms/{id}",
+    "status": 200
+  },
+  {
+    "id": "qcForms.restore",
+    "verb": "POST",
+    "path": "/qc-forms/{id}/restore",
+    "status": 200,
+    "etag": "updatedAt"
+  },
+  {
+    "id": "qcForms.save",
+    "verb": "PUT",
+    "path": "/qc-forms/{id}",
+    "create": {
+      "verb": "POST",
+      "path": "/qc-forms"
+    },
+    "status": 200,
+    "etag": "updatedAt",
+    "ifMatch": "expectedUpdatedAt"
+  },
+  {
+    "id": "qcForms.setStatus",
+    "verb": "POST",
+    "path": "/qc-forms/{id}/status",
+    "status": 200,
+    "etag": "updatedAt"
+  },
+  {
     "id": "qrcodes.cloneFromDrive",
     "verb": "POST",
     "path": "/qrcode-documents/clone",

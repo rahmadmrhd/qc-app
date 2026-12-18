@@ -664,4 +664,10 @@ export const SOFT_DELETE_EXEMPT: Record<string, string> = {
     'Pulihkan unit pair: nomor ke-2 unit ini dicari termasuk yang terhapus bersama induknya (itulah yang dipulihkan)',
   'server/src/modules/serial/soft-delete.ts#items@1#c6bf669d':
     'Pemulihan unit pair memeriksa serial_count item apa adanya, juga bila item terhapus (rujukan tersimpan tetap sah)',
+  'server/src/modules/qcform/repo.ts#qc_forms@1#480cf097':
+    'Pemuat per id untuk rute get/hapus/pulihkan/simpan: sengaja membaca form hidup MAUPUN terhapus; pemanggil (readableForm, loadForAction, saveQcForm) menilai deleted_at dan hak (terhapus hanya untuk qcform: manage).',
+  'server/src/modules/qcform/repo.ts#brands@1#e27fcd0c':
+    'Penampil rujukan: LEFT JOIN merk hanya untuk menampilkan nama merk Tipe tertaut walau merk terhapus; tak ada keputusan hak atau aturan.',
+  'server/src/modules/qcform/service.ts#brands@1#d75067e9':
+    'Penampil rujukan: pemilih Tipe menampilkan nama merk walau merk terhapus (LEFT JOIN dari item hidup); tak ada keputusan hak atau aturan.',
 };

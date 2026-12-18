@@ -552,6 +552,32 @@ export const API_ROUTES: { [M in ApiId]: ApiRouteDef } = {
     etag: 'updatedAt',
     status: 200,
   },
+  // Form QC kustom: `/qc-forms/item-options` SEBELUM `/qc-forms/{id}` agar jalur statis tidak tertangkap parameter id.
+  'qcForms.itemOptions': {
+    verb: 'GET',
+    path: '/qc-forms/item-options',
+    query: { query: 'string', ids: 'list', cursor: 'string', limit: 'number' },
+  },
+  'qcForms.list': {
+    verb: 'GET',
+    path: '/qc-forms',
+    query: { status: 'string', query: 'string', cursor: 'string', limit: 'number' },
+  },
+  'qcForms.get': { verb: 'GET', path: '/qc-forms/{id}', etag: 'updatedAt' },
+  'qcForms.save': {
+    verb: 'PUT',
+    path: '/qc-forms/{id}',
+    create: { verb: 'POST', path: '/qc-forms', status: 201 },
+    ifMatch: 'expectedUpdatedAt',
+    etag: 'updatedAt',
+  },
+  'qcForms.setStatus': {
+    verb: 'POST',
+    path: '/qc-forms/{id}/status',
+    etag: 'updatedAt',
+  },
+  'qcForms.remove': { verb: 'DELETE', path: '/qc-forms/{id}' },
+  'qcForms.restore': { verb: 'POST', path: '/qc-forms/{id}/restore', etag: 'updatedAt' },
   'postels.get': { verb: 'GET', path: '/postels/{id}', etag: 'updatedAt' },
   'postels.save': {
     verb: 'PUT',
