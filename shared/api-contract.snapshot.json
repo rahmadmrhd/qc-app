@@ -276,6 +276,101 @@
     "status": 200
   },
   {
+    "id": "arrivals.checkSkus",
+    "verb": "POST",
+    "path": "/arrivals/check-skus",
+    "status": 200
+  },
+  {
+    "id": "arrivals.get",
+    "verb": "GET",
+    "path": "/arrivals/{id}",
+    "status": 200,
+    "etag": "updatedAt"
+  },
+  {
+    "id": "arrivals.importFinish",
+    "verb": "POST",
+    "path": "/arrivals/imports/{id}/finish",
+    "status": 200,
+    "etag": "updatedAt"
+  },
+  {
+    "id": "arrivals.importRows",
+    "verb": "POST",
+    "path": "/arrivals/imports/{id}/rows",
+    "status": 200
+  },
+  {
+    "id": "arrivals.importStart",
+    "verb": "POST",
+    "path": "/arrivals/imports",
+    "status": 201
+  },
+  {
+    "id": "arrivals.list",
+    "verb": "GET",
+    "path": "/arrivals",
+    "query": {
+      "brandIds": "list",
+      "buIds": "list",
+      "cursor": "string",
+      "limit": "number",
+      "q": "string",
+      "status": "string"
+    },
+    "status": 200
+  },
+  {
+    "id": "arrivals.mapSku",
+    "verb": "PUT",
+    "path": "/arrivals/sku-map",
+    "status": 200
+  },
+  {
+    "id": "arrivals.remove",
+    "verb": "DELETE",
+    "path": "/arrivals/{id}",
+    "status": 200
+  },
+  {
+    "id": "arrivals.restore",
+    "verb": "POST",
+    "path": "/arrivals/{id}/restore",
+    "status": 200,
+    "etag": "updatedAt"
+  },
+  {
+    "id": "arrivals.rows",
+    "verb": "GET",
+    "path": "/arrivals/{id}/rows",
+    "query": {
+      "cursor": "string",
+      "itemId": "string",
+      "limit": "number",
+      "q": "string"
+    },
+    "status": 200
+  },
+  {
+    "id": "arrivals.unmapSku",
+    "verb": "DELETE",
+    "path": "/arrivals/sku-map",
+    "query": {
+      "brandId": "string",
+      "sku": "string"
+    },
+    "status": 200
+  },
+  {
+    "id": "arrivals.update",
+    "verb": "PUT",
+    "path": "/arrivals/{id}",
+    "status": 200,
+    "etag": "updatedAt",
+    "ifMatch": "expectedUpdatedAt"
+  },
+  {
     "id": "auth.me",
     "verb": "GET",
     "path": "/me",

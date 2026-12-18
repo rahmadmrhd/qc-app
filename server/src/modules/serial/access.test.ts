@@ -10,6 +10,7 @@ const none = {
   serial: 'none',
   serialservice: 'none',
   serialwh: 'none',
+  arrival: 'none',
   countrylock: 'none',
 } as const;
 
@@ -60,6 +61,7 @@ describe('akses BU serial', () => {
       serial: 'manage',
       serialservice: 'edit',
       serialwh: 'none',
+      arrival: 'none',
     } as const;
     const ctx = user({ A: all, B: all }, true);
     expect(readableBuIds(ctx).sort()).toEqual(['A', 'B']);

@@ -50,6 +50,7 @@ export function testMe(): MeDto {
       serial: 'edit',
       serialservice: 'none',
       serialwh: 'none',
+      arrival: 'none',
       countrylock: 'none',
       dashboard: 'none',
     },

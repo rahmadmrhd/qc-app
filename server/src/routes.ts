@@ -1,6 +1,7 @@
 import type { RouteTable } from '@server/core/router';
 import { accessRoutes } from '@server/modules/access/routes';
 import { activityRoutes } from '@server/modules/activity/routes';
+import { arrivalRoutes } from '@server/modules/arrival/routes';
 import { authApiRoutes } from '@server/modules/auth/api';
 import { brandRoutes } from '@server/modules/brand/routes';
 import { countryLockRoutes } from '@server/modules/countrylock/routes';
@@ -50,6 +51,7 @@ function realRoutes(): RouteTable {
     ...pushRoutes(),
     ...serialRoutes(),
     ...serialwhRoutes(),
+    ...arrivalRoutes(),
     ...jobsRoutes(),
     ...stickerRoutes(),
   };

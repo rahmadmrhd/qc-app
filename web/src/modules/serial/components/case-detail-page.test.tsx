@@ -110,6 +110,7 @@ function meWith(serial: 'none' | 'view' | 'edit'): MeDto {
       serial,
       serialservice: 'none',
       serialwh: 'none',
+      arrival: 'none',
       countrylock: 'none',
       dashboard: 'none',
     },
@@ -119,7 +120,13 @@ function meWith(serial: 'none' | 'view' | 'edit'): MeDto {
         code: 'SBY',
         name: 'Surabaya',
         status: 'active',
-        permissions: { item: 'none', serial, serialservice: 'none', serialwh: 'none' },
+        permissions: {
+          item: 'none',
+          serial,
+          serialservice: 'none',
+          serialwh: 'none',
+          arrival: 'none',
+        },
       },
     ],
     locations: [],
@@ -131,10 +138,10 @@ function serviceMe(): MeDto {
   const base = meWith('view');
   return {
     ...base,
-    permissions: { ...base.permissions, serialservice: 'edit', serialwh: 'none' },
+    permissions: { ...base.permissions, serialservice: 'edit', serialwh: 'none', arrival: 'none' },
     businessUnits: base.businessUnits.map((bu) => ({
       ...bu,
-      permissions: { ...bu.permissions, serialservice: 'edit', serialwh: 'none' },
+      permissions: { ...bu.permissions, serialservice: 'edit', serialwh: 'none', arrival: 'none' },
     })),
   };
 }

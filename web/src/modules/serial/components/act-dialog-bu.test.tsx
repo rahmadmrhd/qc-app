@@ -50,6 +50,7 @@ function meWith(): MeDto {
       serial: 'edit' as const,
       serialservice: 'none' as const,
       serialwh: 'none' as const,
+      arrival: 'none' as const,
     },
   });
   return {
@@ -70,6 +71,7 @@ function meWith(): MeDto {
       serial: 'edit',
       serialservice: 'none',
       serialwh: 'none',
+      arrival: 'none',
       countrylock: 'none',
       dashboard: 'none',
     },

@@ -245,6 +245,7 @@ describe('canActOnAllBus dengan BU terhapus', () => {
     serial: 'none',
     serialservice: 'none',
     serialwh: 'none',
+    arrival: 'none',
     countrylock: 'none',
   } as const;
   const edit = { ...none, item: 'edit' } as const;

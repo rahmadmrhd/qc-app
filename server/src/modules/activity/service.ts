@@ -115,6 +115,10 @@ const GATES: Record<ActivityKind, Gate> = {
   warehouseReady: async (env, user, id) => {
     await loadReadableReady(env, user, id);
   },
+  // Stub sementara untuk typecheck kontrak Task 2; diganti implementasi nyata di Task 5.
+  arrival: async () => {
+    throw appError('NOT_FOUND', 'Data tidak ditemukan');
+  },
   // Tautan dashboard: baris diriwayatkan sama dengan rute `dashboardShares.get` (milik sendiri bagi `edit`, semua bagi
   // `manage`/super admin; selain itu `NOT_FOUND`).
   dashboardShare: async (env, user, id) => {

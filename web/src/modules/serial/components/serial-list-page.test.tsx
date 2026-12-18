@@ -128,6 +128,7 @@ beforeEach(() => {
       serial: 'view',
       serialservice: 'none',
       serialwh: 'none',
+      arrival: 'none',
       countrylock: 'none',
       dashboard: 'none',
     },
@@ -442,6 +443,7 @@ test('pembaca serialservice: view juga tidak memanggil serials.locationOptions',
       serial: 'none',
       serialservice: 'view',
       serialwh: 'none',
+      arrival: 'none',
       countrylock: 'none',
       dashboard: 'none',
     },
@@ -509,6 +511,7 @@ test('filter item berfungsi bagi pembaca (serial: view): item dimuat dari serial
       serial: 'none',
       serialservice: 'view',
       serialwh: 'none',
+      arrival: 'none',
       countrylock: 'none',
       dashboard: 'none',
     },
@@ -529,7 +532,13 @@ function withBus(
     code: id.toUpperCase(),
     name: `Unit ${id}`,
     status: 'active' as const,
-    permissions: { item: 'none' as const, serial, serialservice, serialwh: 'none' as const },
+    permissions: {
+      item: 'none' as const,
+      serial,
+      serialservice,
+      serialwh: 'none' as const,
+      arrival: 'none' as const,
+    },
   }));
 }
 
@@ -779,7 +788,13 @@ function manageMe(level: 'edit' | 'manage' = 'manage'): MeDto {
         code: 'BU1',
         name: 'Satu',
         status: 'active',
-        permissions: { item: 'none', serial: level, serialservice: 'none', serialwh: 'none' },
+        permissions: {
+          item: 'none',
+          serial: level,
+          serialservice: 'none',
+          serialwh: 'none',
+          arrival: 'none',
+        },
       },
     ],
   };

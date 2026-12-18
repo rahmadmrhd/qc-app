@@ -40,6 +40,7 @@ const meWith = (access: 'none' | 'view'): MeDto => ({
     serial: 'manage',
     serialservice: 'none',
     serialwh: 'none',
+    arrival: 'none',
     countrylock: 'none',
     dashboard: 'none',
   },

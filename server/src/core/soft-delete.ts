@@ -27,6 +27,7 @@ export const SOFT_DELETE_TABLES = [
   'serials',
   'serial_numbers',
   'handovers',
+  'arrival_entries',
 ] as const;
 
 export type SoftDeleteTable = (typeof SOFT_DELETE_TABLES)[number];

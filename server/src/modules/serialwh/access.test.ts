@@ -9,6 +9,7 @@ const perm = (serialwh: BuPermissionMap['serialwh']): BuPermissionMap => ({
   serial: 'none',
   serialservice: 'none',
   serialwh,
+  arrival: 'none',
 });
 
 function user(over: Partial<UserContext>): UserContext {
