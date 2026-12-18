@@ -53,7 +53,9 @@ export const pwaOptions: Partial<VitePWAOptions> = {
   },
   workbox: {
     globPatterns: ['**/*.{js,css,html,png,svg,woff2}'],
-    globIgnores: ['push-sw.js', 'sync-sw.js'],
+    // `assets/xlsx-*.js` = pembaca spreadsheet impor Barang Masuk (~490 KB, dimuat malas): tidak dipra-cache agar
+    // anggaran pra-cache tak terlampaui; tersimpan oleh `runtimeCaching` di bawah saat pertama dipakai.
+    globIgnores: ['push-sw.js', 'sync-sw.js', 'assets/xlsx-*.js'],
     importScripts: ['push-sw.js', 'sync-sw.js'],
     maximumFileSizeToCacheInBytes: PRECACHE_MAX_FILE_BYTES,
     navigateFallback: '/index.html',

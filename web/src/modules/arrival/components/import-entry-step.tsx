@@ -1,0 +1,438 @@
+import { ARRIVAL_LIMITS, skuKeyOf } from '@shared/arrival';
+import { formatBuLabel } from '@shared/business-units';
+import type { ArrivalDto } from '@shared/contract';
+import { normalizeKey } from '@shared/items';
+import { wibDateIso } from '@shared/postel';
+import { isIsoDate } from '@shared/serials';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { type FormEvent, type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
+import { toast } from 'sonner';
+import { beginBusy } from '@/app/pwa/busy';
+import { useUnsavedChanges } from '@/app/pwa/unsaved-changes';
+import { LinkField, type LinkOption } from '@/components/link-field';
+import { FormPage } from '@/components/page/form-page';
+import { FormSection } from '@/components/page/form-section';
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { useStackNavigation } from '@/hooks/use-stack-navigation';
+import { describeError } from '@/lib/api/describe-error';
+import { brandLinkAccess, businessUnitLinkAccess } from '@/lib/link-access';
+import { businessUnitOptionsQueryOptions } from '@/modules/access/queries';
+import { liveBuIdsWithLevelOf } from '@/modules/auth/permissions';
+import { useMe } from '@/modules/auth/use-me';
+import { brandsQueryOptions } from '@/modules/brand/queries';
+import { WysiwygEditor } from '@/modules/markdown/wysiwyg-editor';
+import { applyImportedArrivalToCache } from '../import-queries';
+import { type ColumnRole, extractArrivalRows } from '../lib/column-guess';
+import type { ParsedSheet } from '../lib/read-sheet';
+import {
+  createImportAttempt,
+  type ImportAttemptState,
+  isAbortError,
+  runImport,
+} from '../lib/run-import';
+import { useSkuCheck } from '../lib/use-sku-check';
+import { SkuCheckTable } from './sku-check-table';
+
+export const IMPORT_ENTRY_FORM_ID = 'arrival-import-entry-form';
+
+export interface ImportEntryStepProps {
+  fileName: string;
+  sheet: ParsedSheet;
+  roles: readonly ColumnRole[];
+  onBack: () => void;
+  onCancel: () => void;
+  /** Dipanggil sesaat sebelum berpindah halaman setelah impor sukses. */
+  onImported?: (entry: ArrivalDto) => void;
+  /** Melaporkan apakah halaman punya draf/impor aktif yang perlu dikonfirmasi saat keluar. */
+  onGuardChange?: (blocked: boolean) => void;
+  /** Indikator langkah opsional di atas form. */
+  stepper?: ReactNode;
+}
+
+/**
+ * Langkah 2 impor Barang Masuk: data kepala entry (tanggal, No PO opsional, Brand, BU, catatan Markdown),
+ * pemeriksaan SKU terhadap Item di server, serta pengiriman bertahap ke server.
+ */
+export function ImportEntryStep({
+  fileName,
+  sheet,
+  roles,
+  onBack,
+  onCancel,
+  onImported,
+  onGuardChange,
+  stepper,
+}: ImportEntryStepProps) {
+  const me = useMe();
+  const queryClient = useQueryClient();
+  const stack = useStackNavigation();
+
+  const brandsQuery = useQuery(brandsQueryOptions());
+  const businessUnitsQuery = useQuery(businessUnitOptionsQueryOptions());
+
+  const editableArrivalBuIds = useMemo(
+    () => new Set(liveBuIdsWithLevelOf(me, 'arrival', 'edit')),
+    [me],
+  );
+  const activeBrands = useMemo(
+    () => (brandsQuery.data ?? []).filter((brand) => brand.status === 'active' && !brand.deleted),
+    [brandsQuery.data],
+  );
+  const availableBus = useMemo(
+    () =>
+      (businessUnitsQuery.data ?? []).filter(
+        (bu) => bu.status === 'active' && editableArrivalBuIds.has(bu.id),
+      ),
+    [businessUnitsQuery.data, editableArrivalBuIds],
+  );
+
+  const [arrivedOn, setArrivedOn] = useState(() => wibDateIso(Date.now()));
+  const [poNumber, setPoNumber] = useState('');
+  const [brandId, setBrandId] = useState('');
+  const [buId, setBuId] = useState('');
+  const [note, setNote] = useState('');
+  const [brandTerm, setBrandTerm] = useState('');
+  const [buTerm, setBuTerm] = useState('');
+
+  const [importing, setImporting] = useState(false);
+  const [completed, setCompleted] = useState(false);
+  const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
+  const [importError, setImportError] = useState<string | null>(null);
+
+  const attemptRef = useRef<ImportAttemptState | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
+
+  // Pilih otomatis BU bila pengguna hanya memiliki satu BU aktif yang dapat diimpor.
+  useEffect(() => {
+    const onlyBu = availableBus[0];
+    if (buId === '' && availableBus.length === 1 && onlyBu) {
+      setBuId(onlyBu.id);
+    }
+  }, [availableBus, buId]);
+
+  const extracted = useMemo(() => extractArrivalRows(sheet, roles), [sheet, roles]);
+  const uniqueSkus = useMemo(
+    () => extracted.skuCounts.map((entry) => entry.sku),
+    [extracted.skuCounts],
+  );
+  const serialCountBySku = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const entry of extracted.skuCounts) {
+      map.set(skuKeyOf(entry.sku), entry.count);
+      map.set(entry.sku, entry.count);
+    }
+    return map;
+  }, [extracted.skuCounts]);
+
+  const skuCheck = useSkuCheck({ brandId, buId, skus: uniqueSkus });
+
+  // Reset attempt idempoten bila identitas isi atau Brand/BU berganti.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: sengaja dipicu ulang saat identitas impor berubah
+  useEffect(() => {
+    attemptRef.current = null;
+    setImportError(null);
+  }, [brandId, buId, fileName, extracted.rows]);
+
+  // Batalkan pengiriman yang masih berjalan saat komponen dilepas.
+  useEffect(() => () => abortRef.current?.abort(), []);
+
+  const missingCount = useMemo(
+    () => skuCheck.results.filter((row) => row.status === 'missing').length,
+    [skuCheck.results],
+  );
+
+  const brandTermKey = normalizeKey(brandTerm);
+  const brandOptions: LinkOption[] = useMemo(
+    () =>
+      activeBrands
+        .filter((b) => brandTermKey === '' || normalizeKey(b.name).includes(brandTermKey))
+        .map((b) => ({ id: b.id, label: b.name })),
+    [activeBrands, brandTermKey],
+  );
+  const brandLabelOf = (id: string) => activeBrands.find((b) => b.id === id)?.name;
+
+  const buTermKey = normalizeKey(buTerm);
+  const buOptions: LinkOption[] = useMemo(
+    () =>
+      availableBus
+        .filter(
+          (bu) =>
+            buTermKey === '' ||
+            normalizeKey(bu.name).includes(buTermKey) ||
+            normalizeKey(bu.code).includes(buTermKey),
+        )
+        .map((bu) => ({ id: bu.id, label: formatBuLabel(bu) })),
+    [availableBus, buTermKey],
+  );
+  const buLabelOf = (id: string) => {
+    const found = availableBus.find((bu) => bu.id === id);
+    return found ? formatBuLabel(found) : undefined;
+  };
+
+  const brandAccess = brandLinkAccess(me);
+  const buAccess = businessUnitLinkAccess(me);
+
+  const submitBlockReason = useMemo<string | null>(() => {
+    if (extracted.rows.length === 0) return 'Tidak ada baris serial yang valid untuk disimpan.';
+    if (!isIsoDate(arrivedOn)) return 'Isi tanggal kedatangan yang sah.';
+    if (poNumber.trim().length > ARRIVAL_LIMITS.poMax) {
+      return `No PO maksimal ${ARRIVAL_LIMITS.poMax} karakter.`;
+    }
+    if (note.length > ARRIVAL_LIMITS.noteMax) {
+      return `Catatan maksimal ${ARRIVAL_LIMITS.noteMax} karakter.`;
+    }
+    if (brandId === '') return 'Pilih Brand lebih dulu.';
+    if (buId === '') return 'Pilih BU lebih dulu.';
+    if (skuCheck.isLoading || skuCheck.isFetching) return 'Sedang memeriksa SKU…';
+    if (skuCheck.error) return 'Pemeriksaan SKU gagal. Muat ulang sebelum menyimpan.';
+    if (missingCount > 0) return `Selesaikan ${missingCount} SKU yang belum ada tipenya`;
+    if (skuCheck.results.length === 0) return 'Hasil pemeriksaan SKU belum tersedia.';
+    return null;
+  }, [
+    arrivedOn,
+    brandId,
+    buId,
+    extracted.rows.length,
+    missingCount,
+    note.length,
+    poNumber,
+    skuCheck.error,
+    skuCheck.isFetching,
+    skuCheck.isLoading,
+    skuCheck.results.length,
+  ]);
+
+  const dirty = !completed && (importing || extracted.rows.length > 0);
+  useUnsavedChanges(dirty);
+  useEffect(() => {
+    onGuardChange?.(dirty);
+  }, [dirty, onGuardChange]);
+
+  async function startImport() {
+    if (importing || submitBlockReason !== null) return;
+    setImportError(null);
+    setImporting(true);
+    setProgress({ done: 0, total: extracted.rows.length });
+    const attempt = attemptRef.current ?? createImportAttempt();
+    attemptRef.current = attempt;
+    const controller = new AbortController();
+    abortRef.current = controller;
+    const endBusy = beginBusy();
+
+    try {
+      const saved = await runImport({
+        header: {
+          arrivedOn,
+          poNumber: poNumber.trim(),
+          brandId,
+          buId,
+          note,
+          fileName,
+        },
+        rows: extracted.rows,
+        attempt,
+        signal: controller.signal,
+        onProgress: (done, total) => setProgress({ done, total }),
+      });
+      attemptRef.current = null;
+      setCompleted(true);
+      onGuardChange?.(false);
+      applyImportedArrivalToCache(queryClient, saved);
+      toast.success(`Barang Masuk ${saved.number} disimpan`);
+      onImported?.(saved);
+      stack.replace({
+        to: '/serial/barang-masuk/$entryId',
+        params: { entryId: saved.id },
+      });
+    } catch (error) {
+      if (isAbortError(error)) {
+        setImportError('Pengiriman dihentikan. Tekan Simpan atau Coba lagi untuk melanjutkan.');
+      } else {
+        setImportError(describeError(error));
+      }
+    } finally {
+      endBusy();
+      abortRef.current = null;
+      setImporting(false);
+    }
+  }
+
+  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    void startImport();
+  }
+
+  const submitDisabled = importing || submitBlockReason !== null;
+
+  return (
+    <FormPage
+      formId={IMPORT_ENTRY_FORM_ID}
+      title="Impor Barang Masuk"
+      onCancel={onCancel}
+      submitting={importing}
+      submitLabel="Simpan"
+      busyText="Mengimpor…"
+      submitDisabled={submitDisabled}
+      extra={
+        <Button
+          type="button"
+          variant="outline"
+          color="primary"
+          disabled={importing}
+          onClick={onBack}
+        >
+          Kembali
+        </Button>
+      }
+    >
+      <div className="space-y-4">
+        {stepper}
+
+        <form id={IMPORT_ENTRY_FORM_ID} onSubmit={handleSubmit} noValidate>
+          <section className="rounded-lg border bg-card">
+            <header className="border-b px-3 py-2.5">
+              <h2 className="text-sm font-semibold">Data entry</h2>
+            </header>
+            <div className="space-y-4 p-3">
+              <FormSection columns={2}>
+                <div className="space-y-1.5">
+                  <Label htmlFor="arrival-arrived-on" required>
+                    Tanggal kedatangan
+                  </Label>
+                  <Input
+                    id="arrival-arrived-on"
+                    type="date"
+                    aria-required="true"
+                    disabled={importing}
+                    value={arrivedOn}
+                    onChange={(event) => setArrivedOn(event.target.value)}
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="arrival-po-number">No PO</Label>
+                  <Input
+                    id="arrival-po-number"
+                    disabled={importing}
+                    maxLength={ARRIVAL_LIMITS.poMax}
+                    placeholder="Opsional"
+                    value={poNumber}
+                    onChange={(event) => setPoNumber(event.target.value)}
+                  />
+                  <p className="text-xs text-muted-foreground">
+                    Diisi manual, bukan dari kolom file.
+                  </p>
+                </div>
+                <LinkField
+                  id="arrival-brand"
+                  label="Brand"
+                  required
+                  placeholder="Pilih brand"
+                  disabled={importing}
+                  value={brandId === '' ? null : brandId}
+                  labelOf={brandLabelOf}
+                  options={brandOptions}
+                  loading={brandsQuery.isLoading}
+                  onSearchChange={setBrandTerm}
+                  searchDebounceMs={0}
+                  openHref={brandAccess.openBrandHref}
+                  onChange={(id) => setBrandId(id ?? '')}
+                />
+                <LinkField
+                  id="arrival-bu"
+                  label="BU"
+                  required
+                  placeholder="Pilih BU"
+                  disabled={importing}
+                  value={buId === '' ? null : buId}
+                  labelOf={buLabelOf}
+                  options={buOptions}
+                  loading={businessUnitsQuery.isLoading}
+                  onSearchChange={setBuTerm}
+                  searchDebounceMs={0}
+                  openHref={buAccess.openBusinessUnitHref}
+                  onChange={(id) => setBuId(id ?? '')}
+                />
+              </FormSection>
+
+              <div className="space-y-1.5">
+                <Label id="arrival-note-label" htmlFor="arrival-note">
+                  Catatan
+                </Label>
+                <WysiwygEditor
+                  id="arrival-note"
+                  labelledBy="arrival-note-label"
+                  mode="note"
+                  maxLength={ARRIVAL_LIMITS.noteMax}
+                  disabled={importing}
+                  value={note}
+                  onChange={setNote}
+                  editorClassName="min-h-24"
+                />
+              </div>
+            </div>
+          </section>
+        </form>
+
+        {/* Tabel pemeriksaan SKU berada di luar `<form>` agar aksi & dialog bersarang tak men-submit form induk. */}
+        <SkuCheckTable
+          brandId={brandId}
+          buId={buId}
+          results={skuCheck.results}
+          serialCountBySku={serialCountBySku}
+          isLoading={skuCheck.isLoading}
+          error={skuCheck.error}
+          onChanged={skuCheck.refresh}
+          disabled={importing}
+        />
+
+        {importing && progress ? (
+          <Alert color="info">
+            <AlertTitle>Mengirim data ke server…</AlertTitle>
+            <AlertDescription className="flex flex-wrap items-center justify-between gap-2">
+              <span>
+                {progress.done} dari {progress.total} baris terkirim. Jangan tutup halaman ini.
+              </span>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                color="destructive"
+                onClick={() => abortRef.current?.abort()}
+              >
+                Hentikan
+              </Button>
+            </AlertDescription>
+          </Alert>
+        ) : null}
+
+        {importError ? (
+          <Alert color="destructive">
+            <AlertTitle>Impor gagal</AlertTitle>
+            <AlertDescription className="flex flex-wrap items-center justify-between gap-2">
+              <span>{importError}</span>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                color="primary"
+                disabled={submitDisabled}
+                onClick={() => void startImport()}
+              >
+                Coba lagi
+              </Button>
+            </AlertDescription>
+          </Alert>
+        ) : null}
+
+        {submitBlockReason && !importing ? (
+          <p className="text-sm text-muted-foreground" role="status">
+            {submitBlockReason}
+          </p>
+        ) : null}
+      </div>
+    </FormPage>
+  );
+}
