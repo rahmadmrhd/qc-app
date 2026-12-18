@@ -277,7 +277,8 @@ export function buildSeedStatements(email: string, nowMs: number): SeedStatement
     );
   }
 
-  // Katalog stiker contoh (tahap 3a): enam jenis, beberapa stiker bertaut BU, dan stok per lokasi dengan riwayat.
+  // Katalog stiker contoh (tahap 3a): lima jenis, beberapa stiker bertaut BU, dan stok per lokasi dengan riwayat.
+  // Jenis sistem Manual Book dan Postel TIDAK di-seed: dijamin ada oleh ensureSystemStickerTypes saat server start (keputusan pemilik 2026-11-25).
   // Riwayat ditulis konsisten: qty_after = stok sesudah setiap catatan; stok sisa = jumlah baris stok.
   const stickerTypes = [
     { id: 'type-qc', name: 'QC', rule: 'bu' },
@@ -285,7 +286,6 @@ export function buildSeedStatements(email: string, nowMs: number): SeedStatement
     { id: 'type-country-lock', name: 'Country Lock', rule: 'none' },
     { id: 'type-warning-frekuensi', name: 'Warning Frekuensi', rule: 'none' },
     { id: 'type-warning-unifi', name: 'Warning Unifi', rule: 'none' },
-    { id: 'type-manual-book', name: 'Manual Book', rule: 'none' },
   ];
   for (const type of stickerTypes) {
     sql.push(insert('sticker_types', { ...type, status: 'active', ...meta }));
@@ -298,7 +298,6 @@ export function buildSeedStatements(email: string, nowMs: number): SeedStatement
     alias?: string;
     minQty: number;
     bus: string[];
-    inactive?: boolean;
   }> = [
     {
       id: 'sticker-qc-hijau',
@@ -338,14 +337,6 @@ export function buildSeedStatements(email: string, nowMs: number): SeedStatement
       minQty: 0,
       bus: [],
     },
-    {
-      id: 'sticker-manual-book-lama',
-      type: 'type-manual-book',
-      name: 'Manual Book Lama',
-      minQty: 0,
-      bus: [],
-      inactive: true,
-    },
   ];
   for (const sticker of stickers) {
     sql.push(
@@ -356,7 +347,7 @@ export function buildSeedStatements(email: string, nowMs: number): SeedStatement
         alias: sticker.alias ?? '',
         file_id: '',
         min_qty: sticker.minQty,
-        status: sticker.inactive ? 'inactive' : 'active',
+        status: 'active',
         ...meta,
       }),
     );

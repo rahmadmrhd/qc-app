@@ -4,6 +4,7 @@ import { signSessionToken } from '@server/core/session';
 import { loadUserContext } from '@server/modules/access/context';
 import { COUNTRYLOCK_FIRMWARE_SEEDED_KEY } from '@server/modules/countrylock/seed';
 import { derivedColumns, parseChecks } from '@server/modules/handover/repo';
+import { ensureSystemStickerTypes } from '@server/modules/sticker/system-types';
 import { getRoutes } from '@server/routes';
 import { callRoute } from '@server-test/call-route';
 import { createTestEnv } from '@server-test/test-env';
@@ -127,6 +128,15 @@ describe('seed data contoh', () => {
       value: number;
     }>();
     expect(counter?.value).toBe(6);
+  });
+
+  test('seed tidak membuat jenis Manual Book/Postel biasa, jadi ensureSystemStickerTypes saat start dapat membuat jenis sistemnya', async () => {
+    const env = await seeded();
+    await ensureSystemStickerTypes(env);
+    const rows = await env.DB.prepare(
+      "SELECT system_kind AS kind FROM sticker_types WHERE name IN ('Manual Book', 'Postel') AND deleted_at = ''",
+    ).all<{ kind: string }>();
+    expect(rows.results.map((r) => r.kind).sort()).toEqual(['manual_book', 'postel']);
   });
 
   test('dapat dijalankan ulang (idempoten) dan aplikasi dapat memakainya lewat REST', async () => {
