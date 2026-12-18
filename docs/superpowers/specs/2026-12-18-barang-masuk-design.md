@@ -1,6 +1,6 @@
 # Barang Masuk (import kedatangan) sebagai gerbang tipe Serial Number
 
-Tanggal: 2026-12-18. Status: rancangan, menunggu persetujuan pemilik produk.
+Tanggal: 2026-12-18. Status: disetujui pemilik produk; direvisi 2026-12-18 setelah review akhir (keputusan 2, 15-18).
 
 ## 1. Maksud dan alasan
 
@@ -25,7 +25,7 @@ Tujuan:
 Bukan tujuan:
 - Bukan monitoring stok. Tidak ada hitungan sisa barang, tidak ada pengurangan saat serial dicatat.
 - Tidak mengubah tabel `serials` dan fitur serial yang ada (bagian ini berdiri sendiri; hanya ditambah
-  pemeriksaan di tiga jalur tulis dan satu bagian tampilan di detail serial).
+  pemeriksaan di empat jalur tulis dan satu bagian tampilan di detail serial).
 
 Anti-tujuan (dianggap gagal walau secara teknis jalan):
 - Serial yang belum ada di rujukan malah ditolak.
@@ -35,8 +35,9 @@ Anti-tujuan (dianggap gagal walau secara teknis jalan):
 ## 3. Keputusan pemilik (2026-12-18)
 
 1. Pendekatan A: file dibaca di browser; server menyimpan baris hasil pemetaan; pengecekan dijaga server.
-2. Pengecekan dipasang di tiga jalur: Catat Serial (termasuk Cek ulang), Lapor Rusak serial baru, Catat Serial
-   Gudang.
+2. Pengecekan dipasang di empat jalur: Catat Serial (termasuk Cek ulang), Lapor Rusak serial baru, Catat Serial
+   Gudang, dan Ubah data serial (hanya bila Item atau nomor serial berubah; keputusan pemilik 2026-12-18 setelah
+   review akhir, menutup pertentangan dengan anti-tujuan di bagian 2).
 3. Satu file kedatangan = satu entry Barang Masuk, membawa tanggal kedatangan, Brand, BU, dan catatan
    (editor Markdown/Tiptap).
 4. Kolom file dipilih user lewat pratinjau 5 baris teratas: Serial, Tipe (SKU), Carton ID. Format vendor
@@ -59,10 +60,20 @@ Anti-tujuan (dianggap gagal walau secara teknis jalan):
     penyimpanan, karena nama tipe di perusahaan tidak memuat kode negara (aturan rinci di 5.3). Ini menggantikan
     anggapan awal bahwa `U-PoE-EU` dan `U-PoE` adalah dua tipe berbeda.
 15. Jaring pengaman untuk format vendor yang berbeda-beda (pilihan B): SKU yang tidak cocok otomatis dapat
-    dipetakan ke tipe yang sudah ada lewat "Pilih tipe yang ada" dengan saran tipe mirip. Pemetaan diingat per
-    Brand di `arrival_sku_map` dan dapat dilepas lewat tombol "Lepas" pada barisnya. Daftar kode negara cukup
-    seperti di 5.3.
+    dipetakan ke tipe yang sudah ada lewat "Pilih tipe yang ada" dengan saran tipe mirip. Pemetaan TIDAK
+    disimpan di server (keputusan pemilik 2026-12-18 setelah review akhir, mengubah keputusan awal "diingat per
+    Brand": penimpaan lintas BU dan pembajakan SKU yang cocok otomatis ditutup dengan tidak menyimpan apa pun):
+    pemetaan hanya berlaku di sesi impor itu dan diulang pada impor berikutnya bila SKU tidak cocok. Tombol
+    "Lepas" membatalkan pemetaan di sesi itu. Daftar kode negara cukup seperti di 5.3.
 13. Pesan penolakan gerbang selalu menyebut tipe seharusnya, nomor entry, dan Carton ID, tanpa melihat BU entry.
+16. Tanggal kedatangan di masa depan DIIZINKAN (keputusan pemilik 2026-12-18: daftar dapat dikirim duluan
+    sebelum barang datang). Konsekuensi diterima: entry bertanggal ke depan menjadi rujukan gerbang sampai
+    tanggalnya diubah atau entry dihapus.
+17. Isi Serial 2 yang berupa penanda kosong (`-`, `--`, `N/A`, `NA`, `none`, `null`) dianggap kosong, bukan
+    nomor serial (keputusan pemilik 2026-12-18). Serial 1 dan Serial 2 diproses sendiri-sendiri: masalah pada
+    satu nomor tidak membuang nomor lainnya.
+18. Kartu Kedatangan di detail serial tetap tampil penuh (No PO, label BU, entry lain) bagi siapa pun yang boleh
+    membaca serial (keputusan pemilik 2026-12-18; tidak dibatasi hak `arrival: view`).
 
 ## 4. Pendekatan yang dipertimbangkan
 
@@ -87,11 +98,11 @@ Anti-tujuan (dianggap gagal walau secara teknis jalan):
   `created_at`, lalu id). Entry lama tidak dihapus.
 - Satu entry tidak boleh memuat serial yang sama dua kali. Baris ganda dalam file dilewati (yang pertama dipakai)
   dan jumlahnya ditampilkan di pratinjau; impor tidak diblokir (keputusan pembangun, belum dikonfirmasi).
-- `arrival_sku_map`: pemetaan SKU (setelah kode negara dibuang) ke Item, diingat per Brand (keputusan pemilik
-  2026-12-18, jaring pengaman untuk format vendor yang berbeda-beda). Kunci unik `(brand_id, sku_key)` dengan
-  `sku_key` hasil `normalizeModelKey`, kolom `item_id`, `created_at`, `created_by`. Tabel terpisah, BUKAN alias
-  Item (tidak menyentuh `items.save`, kunci nama Item, atau deteksi catatan Serah Terima; cukup izin
-  `arrival: edit`). Hanya SKU yang tidak cocok otomatis yang dipetakan manual.
+- Pemetaan SKU manual (jaring pengaman untuk format vendor yang berbeda-beda) TIDAK disimpan: klien
+  membawanya sebagai `skuMap: [{ sku, itemId }]` (maks. 500 pasang) pada `arrivals.checkSkus` dan
+  `arrivals.importRows`. Tabel `arrival_sku_map` dan rute `mapSku`/`unmapSku` tidak ada (keputusan pemilik
+  2026-12-18). Hanya SKU yang tidak cocok otomatis yang dipetakan manual; cocok otomatis selalu menang atas
+  `skuMap`.
 - Server MENENTUKAN `item_id` sendiri saat impor disimpan (urutan di 5.3), tidak mempercayai `item_id` kiriman
   klien; satu-satunya masukan klien tentang tipe adalah pilihan `item_id` pemetaan manual, yang diperiksa ulang
   (Item hidup, milik Brand dan BU entry). Impor ditolak seluruhnya bila ada SKU yang tidak terselesaikan.
@@ -118,12 +129,12 @@ Anti-tujuan (dianggap gagal walau secara teknis jalan):
    - **Peringatan**: cocok setelah normalisasi tetapi penulisan nama tipe di sistem berbeda dari SKU
      (contoh: SKU `USW-Pro-Max-16`, tipe di sistem `USW PRO MAX 16`). Impor tetap bisa disimpan. Ada tombol
      cepat "Samakan nama" yang mengubah nama tipe di sistem menjadi penulisan SKU (standar penulisan brand).
-   - **Dipetakan**: SKU sudah punya pemetaan tersimpan (`arrival_sku_map`) atau dipetakan manual di impor ini;
+   - **Dipetakan**: SKU dipetakan manual di impor ini (tidak diingat untuk impor berikutnya);
      lencana "Dipetakan ke <tipe>" dengan tombol "Lepas" untuk membatalkan pemetaan yang salah.
    - **Error** ("Belum ada"): tidak ada tipe yang cocok dan tidak ada pemetaan. Impor TIDAK bisa disimpan
      sampai semua SKU berstatus cocok, peringatan, atau dipetakan. Tiap baris menawarkan tipe yang namanya
      mirip (paling atas) dan dua tombol cepat: "Pilih tipe yang ada" (satu klik pada saran, atau cari tipe
-     lain milik Brand dan BU itu; pilihan diingat per Brand) dan "Buat tipe" yang membuka dialog Tambah Item
+     lain milik Brand dan BU itu; pilihan hanya berlaku di impor ini) dan "Buat tipe" yang membuka dialog Tambah Item
      dengan Brand, BU, dan nama tipe terisi dari SKU. Begitu selesai, hasil pemeriksaan diperbarui otomatis.
    Tombol hanya aktif bagi pengguna yang berhak `item: edit` pada semua BU Item terkait; selain itu tombol
    dinonaktifkan dengan alasan terlihat.
@@ -133,7 +144,7 @@ Anti-tujuan (dianggap gagal walau secara teknis jalan):
 ### 5.3 Pencocokan SKU ke Item
 
 Nama dinormalisasi dengan fungsi kunci tipe yang sudah ada (`normalizeModelKey`, membedakan `+`, `++`, desimal).
-Urutan penentuan Item untuk satu SKU: (1) pemetaan `arrival_sku_map` Brand itu bila ada; (2) lewat kunci tipe
+Urutan penentuan Item untuk satu SKU: (1) pemetaan manual `skuMap` dari klien bila SKU tidak cocok otomatis (Item divalidasi ulang di server); (2) lewat kunci tipe
 `model` atau kunci alias Item hidup (tidak terhapus; Item nonaktif tetap dihitung) milik Brand entry dan BU entry;
 (3) tidak ada = error dengan saran tipe mirip (kemiripan memakai kunci tanpa pemisah, awalan sama, dan jarak
 edit kecil; ranking diserahkan ke pembangun). Kecocokan lewat alias dianggap cocok tanpa peringatan. Peringatan
@@ -154,7 +165,9 @@ tipe baru oleh tombol "Buat tipe". Tombol "Samakan nama" juga memakai nama tanpa
 Aturan yang sama dihitung ulang oleh server saat impor disimpan, sehingga klien yang diubah tidak bisa
 menyimpan SKU yang tidak ditemukan. "Samakan nama" mengubah `model` Item lewat jalur simpan Item yang ada
 (penjaga versi, hak per BU, dan audit tetap berlaku), dengan konfirmasi bahwa nama tipe berubah di seluruh
-aplikasi.
+aplikasi. Tombol aktif hanya bila pengguna berhak `item: edit` pada SEMUA BU Item; hak itu dihitung server
+(`ArrivalItemOptionDto.canEdit` dari `arrivals.itemOptions`, aturan `canActOnAllBus` yang sama dengan jalur tulis
+Item) sehingga id BU lain tidak dikirim ke klien dan pengguna tanpa `item: view` tetap dapat memakainya.
 
 Gerbang hanya membandingkan `item_id`; BU entry tidak ikut membandingkan (serial dapat berpindah BU lewat Cek
 ulang), BU entry hanya menentukan siapa yang berhak membaca dan mengubah entry itu.
@@ -168,8 +181,9 @@ mengembalikan rujukan ke entry hidup berikutnya, atau tanpa rujukan bila tidak a
 
 ### 5.4 Gerbang di server
 
-Satu fungsi pengecekan dipakai tiga jalur: `serials.saveBatch` (baris baru dan Cek ulang), `serials.reportNew`,
-dan `serialWarehouse.submit`. Untuk tiap serial: cari rujukan (5.1). Tidak ada rujukan = lolos. Ada rujukan dan
+Satu fungsi pengecekan dipakai empat jalur: `serials.saveBatch` (baris baru dan Cek ulang), `serials.reportNew`,
+`serialWarehouse.submit`, dan `serials.update`/`updateBatch` (hanya bila `itemId`, `serial`, atau `serial2`
+berubah). Untuk tiap serial: cari rujukan (5.1). Tidak ada rujukan = lolos. Ada rujukan dan
 `item_id` rujukan sama dengan Item yang dipilih = lolos. Berbeda = baris ditolak (`invalid` atau `VALIDATION`
 sesuai bentuk respons jalur itu) dengan pesan yang menyebut tipe seharusnya menurut kedatangan, nomor entry, dan
 Carton ID, serta meminta user mengecek kembali. Pada serial berpasangan (dua nomor), kedua nomor diperiksa.

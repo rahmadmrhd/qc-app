@@ -1,5 +1,7 @@
 # Barang Masuk (gerbang tipe Serial Number) Implementation Plan
 
+> **Catatan revisi 2026-12-18 (setelah review akhir, keputusan pemilik):** rencana ini ditulis sebelum revisi. Yang berubah: pemetaan SKU manual TIDAK disimpan (tabel `arrival_sku_map` dan rute `mapSku`/`unmapSku` dihapus; klien membawa `skuMap` pada `checkSkus`/`importRows`), gerbang dipasang di EMPAT jalur (ditambah `serials.update/updateBatch` bila Item/nomor berubah), tanggal kedatangan masa depan diizinkan, Serial 2 placeholder (`-`, `N/A`) dianggap kosong, kartu Kedatangan tetap tampil penuh, dan rute baru `arrivals.itemOptions` (membawa `canEdit` hasil server). Sumber kebenaran: spek, bukan rencana ini.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Impor file kedatangan barang menjadi entry "Barang Masuk" yang dipakai server sebagai gerbang tipe pada pencatatan serial (Catat Serial, Lapor Rusak serial baru, Catat Serial Gudang), plus tampilan entry dan keterangan "Kedatangan" di detail serial.

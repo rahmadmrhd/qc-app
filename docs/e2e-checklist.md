@@ -472,7 +472,7 @@ Spek: `docs/superpowers/specs/2026-12-18-barang-masuk-design.md`. Uji di staging
 | BM1 | Impor file `.xls`, pilih kolom Serial, SKU, Carton ID | Pratinjau 5 baris; tombol Lanjut aktif hanya bila tiga kolom terpilih |
 | BM2 | SKU berakhiran `-EU` atau `(EU)` | Kode negara hilang di tampilan dan data tersimpan |
 | BM3 | SKU yang penulisannya beda dari tipe di sistem | Status Peringatan; Simpan tetap bisa; "Samakan nama" mengubah nama tipe |
-| BM4 | SKU yang belum punya tipe | Error; Simpan nonaktif; "Buat tipe" membuka dialog terisi; "Pilih tipe yang ada" memetakan dan muncul lencana "Dipetakan" dengan tombol Lepas |
+| BM4 | SKU yang belum punya tipe | Error; Simpan nonaktif; "Buat tipe" membuka dialog terisi; "Pilih tipe yang ada" memetakan dan muncul lencana "Dipetakan" dengan tombol Lepas; pemetaan tidak diingat: impor berikutnya dengan SKU sama harus dipetakan lagi |
 | BM5 | Impor file sangat besar (5.000+ baris) | Progres naik per potongan; entry jadi aktif dengan nomor `BM/...`; putus di tengah lalu ulang tidak menggandakan baris |
 | BM6 | Catat Serial dengan Item berbeda dari data kedatangan | Baris ditolak dengan pesan berisi tipe seharusnya, nomor entry, dan Carton ID; pencatat tanpa izin `arrival` mendapat pesan sama |
 | BM7 | Catat serial yang belum ada di entry mana pun | Tersimpan seperti biasa |
@@ -481,3 +481,9 @@ Spek: `docs/superpowers/specs/2026-12-18-barang-masuk-design.md`. Uji di staging
 | BM10 | Detail entry | Serial dikelompokkan per tipe terurut; serial yang sudah dicatat menjadi tautan ke detailnya |
 | BM11 | Detail serial yang ada di entry | Kartu Kedatangan menampilkan entry, PO, Brand, BU, Carton ID, dan entry lebih lama |
 | BM12 | Semua halaman di ponsel 375 px | Kartu, FAB Impor, tanpa scroll horizontal |
+| BM13 | File Excel dengan serial/Carton ID angka 12+ digit (format General) | Nilai tetap utuh dan berbeda (bukan `7.88112E+11`); angka terlalu besar ditolak dengan pesan jelas |
+| BM14 | Kolom Serial 2 berisi `-`/`N/A`, sama dengan Serial 1, atau sel berisi baris baru | Placeholder dianggap kosong; Serial 1 tetap tersimpan; sel kotor dibersihkan |
+| BM15 | Tanggal kedatangan di masa depan (impor dan Ubah) | Diterima; entry itu menjadi rujukan gerbang |
+| BM16 | Ubah data serial: ganti Item ke tipe berbeda dari kedatangan; ganti hanya catatan | Ganti Item ditolak dengan pesan gerbang; ganti catatan lolos |
+| BM17 | Akun hanya `arrival: edit` (tanpa `item: view`) membuka Impor | Halaman terbuka; pilihan Brand/BU dan "Pilih tipe yang ada" bekerja |
+| BM18 | Detail serial yang tipenya beda dari rujukan kedatangan | Lencana "Tipe berbeda dari kedatangan" dengan keterangan tipe dari kedatangan |
