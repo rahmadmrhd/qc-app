@@ -86,7 +86,8 @@ Anti-tujuan (dianggap gagal walau secara teknis jalan):
     apa adanya (nol di depan, awalan, format kustom tetap utuh). Notasi tanpa tanda (`12E34`, MAC `18E829041235`)
     bukan notasi ilmiah. Berkas berekstensi `.xls`/`.xlsx` yang isinya HTML atau TSV dibaca seperti CSV
     (teks asli tak diubah menjadi angka). Peringatan memuat jumlah sel, kolom, dan maks. 3 contoh, tampil di
-    langkah 1 dan di atas formulir langkah 2.
+    langkah 1 dan di atas formulir langkah 2. Pemilik produk menyetujui perluasan `.xls` HTML/TSV dan
+    memutuskan TIDAK ada batas jumlah kolom (2026-12-19; sama seperti baris, tanpa batasan).
 18. Kartu Kedatangan di detail serial tetap tampil penuh (No PO, label BU, entry lain) bagi siapa pun yang boleh
     membaca serial (keputusan pemilik 2026-12-18; tidak dibatasi hak `arrival: view`).
 
