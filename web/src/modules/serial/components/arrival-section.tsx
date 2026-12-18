@@ -8,16 +8,20 @@ import { formatDay } from '../lib/labels';
 
 export interface ArrivalSectionProps {
   arrival: SerialArrivalDto | null | undefined;
+  /** Id tipe yang tercatat pada serial ini, dibandingkan dengan `arrival.itemId`. */
+  serialItemId: string;
 }
 
 /**
  * Kartu "Kedatangan" pada halaman detail Serial Number (spek 2026-12-18 §5.5).
  * Tidak dirender bila serial tidak ada di entry Barang Masuk mana pun (`arrival == null`).
  */
-export function ArrivalSection({ arrival }: ArrivalSectionProps) {
+export function ArrivalSection({ arrival, serialItemId }: ArrivalSectionProps) {
   const [showOthers, setShowOthers] = useState(false);
 
   if (!arrival) return null;
+
+  const matchesArrival = arrival.itemId === serialItemId;
 
   return (
     <section aria-label="Kedatangan" className="rounded-lg border bg-card">
@@ -71,10 +75,21 @@ export function ArrivalSection({ arrival }: ArrivalSectionProps) {
           </div>
           <div>
             <dt className="text-xs text-muted-foreground">Tipe saat dicatat</dt>
-            <dd className="mt-0.5">
-              <Badge variant="soft" color="success">
-                Sesuai kedatangan
-              </Badge>
+            <dd className="mt-0.5 space-y-1">
+              {matchesArrival ? (
+                <Badge variant="soft" color="success">
+                  Sesuai kedatangan
+                </Badge>
+              ) : (
+                <>
+                  <Badge variant="soft" color="warning">
+                    Tipe berbeda dari kedatangan
+                  </Badge>
+                  <p className="text-xs text-muted-foreground">
+                    Kedatangan mencatat: {arrival.itemName}
+                  </p>
+                </>
+              )}
             </dd>
           </div>
         </dl>

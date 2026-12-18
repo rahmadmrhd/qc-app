@@ -1,6 +1,6 @@
 import { ARRIVAL_LIMITS, skuKeyOf } from '@shared/arrival';
 import { formatBuLabel } from '@shared/business-units';
-import type { ArrivalDto } from '@shared/contract';
+import type { ArrivalDto, ArrivalSkuMapEntry } from '@shared/contract';
 import { normalizeKey } from '@shared/items';
 import { wibDateIso } from '@shared/postel';
 import { isIsoDate } from '@shared/serials';
@@ -24,9 +24,9 @@ import { liveBuIdsWithLevelOf } from '@/modules/auth/permissions';
 import { useMe } from '@/modules/auth/use-me';
 import { brandsQueryOptions } from '@/modules/brand/queries';
 import { WysiwygEditor } from '@/modules/markdown/wysiwyg-editor';
-import { applyImportedArrivalToCache } from '../import-queries';
+import { applyImportedArrivalToCache, serializeSkuMap } from '../import-queries';
 import { type ColumnRole, extractArrivalRows } from '../lib/column-guess';
-import type { ParsedSheet } from '../lib/read-sheet';
+import { normalizeArrivalFileName, type ParsedSheet } from '../lib/read-sheet';
 import {
   createImportAttempt,
   type ImportAttemptState,
@@ -96,6 +96,7 @@ export function ImportEntryStep({
   const [note, setNote] = useState('');
   const [brandTerm, setBrandTerm] = useState('');
   const [buTerm, setBuTerm] = useState('');
+  const [skuMap, setSkuMap] = useState<ArrivalSkuMapEntry[]>([]);
 
   const [importing, setImporting] = useState(false);
   const [completed, setCompleted] = useState(false);
@@ -127,14 +128,56 @@ export function ImportEntryStep({
     return map;
   }, [extracted.skuCounts]);
 
-  const skuCheck = useSkuCheck({ brandId, buId, skus: uniqueSkus });
+  const safeFileName = useMemo(() => normalizeArrivalFileName(fileName), [fileName]);
+  const skuMapSignature = useMemo(() => serializeSkuMap(skuMap), [skuMap]);
 
-  // Reset attempt idempoten bila identitas isi atau Brand/BU berganti.
+  // Kosongkan pemetaan SKU lokal bila Brand atau BU berganti (Item pemetaan terikat Brand+BU).
+  // biome-ignore lint/correctness/useExhaustiveDependencies: sengaja dipicu saat Brand/BU berganti
+  useEffect(() => {
+    setSkuMap((prev) => (prev.length === 0 ? prev : []));
+  }, [brandId, buId]);
+
+  const skuCheck = useSkuCheck({ brandId, buId, skus: uniqueSkus, skuMap });
+  const skuCheckSignature = useMemo(
+    () =>
+      skuCheck.results
+        .map((row) => `${row.key}:${row.status}:${row.itemId ?? ''}:${row.itemName ?? ''}`)
+        .join('\x1f'),
+    [skuCheck.results],
+  );
+
+  // Reset attempt idempoten bila data kepala, file/baris, pemetaan lokal, atau hasil pemeriksaan SKU berubah.
   // biome-ignore lint/correctness/useExhaustiveDependencies: sengaja dipicu ulang saat identitas impor berubah
   useEffect(() => {
     attemptRef.current = null;
     setImportError(null);
-  }, [brandId, buId, fileName, extracted.rows]);
+  }, [
+    arrivedOn,
+    poNumber,
+    note,
+    brandId,
+    buId,
+    safeFileName,
+    extracted.rows,
+    skuMapSignature,
+    skuCheckSignature,
+  ]);
+
+  function handleSkuChanged() {
+    attemptRef.current = null;
+    setImportError(null);
+    skuCheck.refresh();
+  }
+
+  function handleMapSku(sku: string, itemId: string) {
+    const key = skuKeyOf(sku);
+    setSkuMap((prev) => [...prev.filter((entry) => skuKeyOf(entry.sku) !== key), { sku, itemId }]);
+  }
+
+  function handleUnmapSku(sku: string) {
+    const key = skuKeyOf(sku);
+    setSkuMap((prev) => prev.filter((entry) => skuKeyOf(entry.sku) !== key));
+  }
 
   // Batalkan pengiriman yang masih berjalan saat komponen dilepas.
   useEffect(() => () => abortRef.current?.abort(), []);
@@ -175,9 +218,11 @@ export function ImportEntryStep({
   const brandAccess = brandLinkAccess(me);
   const buAccess = businessUnitLinkAccess(me);
 
+  const arrivedOnError = !isIsoDate(arrivedOn) ? 'Tanggal kedatangan wajib diisi' : undefined;
+
   const submitBlockReason = useMemo<string | null>(() => {
     if (extracted.rows.length === 0) return 'Tidak ada baris serial yang valid untuk disimpan.';
-    if (!isIsoDate(arrivedOn)) return 'Isi tanggal kedatangan yang sah.';
+    if (arrivedOnError) return arrivedOnError;
     if (poNumber.trim().length > ARRIVAL_LIMITS.poMax) {
       return `No PO maksimal ${ARRIVAL_LIMITS.poMax} karakter.`;
     }
@@ -192,7 +237,7 @@ export function ImportEntryStep({
     if (skuCheck.results.length === 0) return 'Hasil pemeriksaan SKU belum tersedia.';
     return null;
   }, [
-    arrivedOn,
+    arrivedOnError,
     brandId,
     buId,
     extracted.rows.length,
@@ -230,9 +275,10 @@ export function ImportEntryStep({
           brandId,
           buId,
           note,
-          fileName,
+          fileName: safeFileName,
         },
         rows: extracted.rows,
+        skuMap,
         attempt,
         signal: controller.signal,
         onProgress: (done, total) => setProgress({ done, total }),
@@ -306,10 +352,16 @@ export function ImportEntryStep({
                     id="arrival-arrived-on"
                     type="date"
                     aria-required="true"
+                    aria-invalid={arrivedOnError ? true : undefined}
                     disabled={importing}
                     value={arrivedOn}
                     onChange={(event) => setArrivedOn(event.target.value)}
                   />
+                  {arrivedOnError ? (
+                    <p role="alert" className="text-xs text-destructive-text">
+                      {arrivedOnError}
+                    </p>
+                  ) : null}
                 </div>
                 <div className="space-y-1.5">
                   <Label htmlFor="arrival-po-number">No PO</Label>
@@ -384,7 +436,9 @@ export function ImportEntryStep({
           serialCountBySku={serialCountBySku}
           isLoading={skuCheck.isLoading}
           error={skuCheck.error}
-          onChanged={skuCheck.refresh}
+          onChanged={handleSkuChanged}
+          onMapSku={handleMapSku}
+          onUnmapSku={handleUnmapSku}
           disabled={importing}
         />
 

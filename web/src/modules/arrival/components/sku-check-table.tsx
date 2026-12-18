@@ -1,4 +1,4 @@
-import type { ArrivalSkuCheckDto, ArrivalSkuStatus, ItemSummaryDto } from '@shared/contract';
+import type { ArrivalSkuCheckDto, ArrivalSkuStatus } from '@shared/contract';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link2, Pencil, Plus, Unlink } from 'lucide-react';
 import { useMemo, useState } from 'react';
@@ -28,14 +28,10 @@ import {
 import { useIsDesktop } from '@/hooks/use-is-desktop';
 import { describeError } from '@/lib/api/describe-error';
 import { cn } from '@/lib/utils';
-import { canEditItem, liveBuIdsWithLevelOf } from '@/modules/auth/permissions';
+import { liveBuIdsWithLevelOf } from '@/modules/auth/permissions';
 import { useMe } from '@/modules/auth/use-me';
 import { ItemFormDialog } from '@/modules/item/components/item-form-dialog';
-import {
-  arrivalMapItemSearchQueryOptions,
-  useMapArrivalSku,
-  useUnmapArrivalSku,
-} from '../import-queries';
+import { arrivalMapItemSearchQueryOptions, arrivalWarnItemsQueryOptions } from '../import-queries';
 import { renameItemModel } from '../lib/rename-item';
 
 const STATUS_ORDER: Record<ArrivalSkuStatus, number> = {
@@ -55,8 +51,12 @@ export interface SkuCheckTableProps {
   serialCountBySku?: ReadonlyMap<string, number>;
   isLoading?: boolean;
   error?: unknown;
-  /** Dipanggil setelah petakan, lepas, samakan nama, atau buat tipe agar hasil pemeriksaan diperbarui. */
+  /** Dipanggil setelah samakan nama atau buat tipe agar hasil pemeriksaan diperbarui dari server. */
   onChanged: () => void;
+  /** Memetakan SKU secara lokal selama sesi impor ini (keputusan pemilik D1). */
+  onMapSku: (sku: string, itemId: string) => void;
+  /** Melepas pemetaan lokal satu SKU. */
+  onUnmapSku: (sku: string) => void;
   /** Nonaktifkan semua tombol aksi saat impor sedang berlangsung. */
   disabled?: boolean;
 }
@@ -67,19 +67,17 @@ function MapExistingItemDialog({
   brandId,
   buId,
   target,
-  onMapped,
+  onMap,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   brandId: string;
   buId: string;
   target: ArrivalSkuCheckDto | null;
-  onMapped: () => void;
+  onMap: (sku: string, itemId: string) => void;
 }) {
   const [search, setSearch] = useState('');
   const [selectedItemId, setSelectedItemId] = useState<string | null>(null);
-  const [errorText, setErrorText] = useState<string | null>(null);
-  const mapSku = useMapArrivalSku();
 
   const itemsQuery = useQuery({
     ...arrivalMapItemSearchQueryOptions(brandId, buId, search),
@@ -106,25 +104,19 @@ function MapExistingItemDialog({
       out.push({
         id: item.id,
         label: item.model,
-        ...(item.status === 'inactive' ? { description: 'Nonaktif' } : {}),
+        ...(!item.active ? { description: 'Nonaktif' } : {}),
       });
     }
     return out;
   }, [itemsQuery.data?.items, search, target]);
 
-  async function handleConfirm() {
+  function handleConfirm() {
     if (!target || !selectedItemId) return;
-    setErrorText(null);
-    try {
-      await mapSku.mutateAsync({ brandId, sku: target.sku, itemId: selectedItemId });
-      toast.success(`SKU ${target.sku} dipetakan`);
-      onOpenChange(false);
-      setSelectedItemId(null);
-      setSearch('');
-      onMapped();
-    } catch (error) {
-      setErrorText(describeError(error));
-    }
+    onMap(target.sku, selectedItemId);
+    toast.success(`SKU ${target.sku} dipetakan`);
+    onOpenChange(false);
+    setSelectedItemId(null);
+    setSearch('');
   }
 
   return (
@@ -135,7 +127,6 @@ function MapExistingItemDialog({
         if (!next) {
           setSelectedItemId(null);
           setSearch('');
-          setErrorText(null);
         }
       }}
     >
@@ -144,15 +135,10 @@ function MapExistingItemDialog({
           <DialogTitle>Pilih tipe yang ada</DialogTitle>
           <DialogDescription>
             Petakan SKU <span className="font-mono font-medium text-foreground">{target?.sku}</span>{' '}
-            ke tipe yang sudah ada di sistem. Pemetaan diingat untuk Brand ini.
+            ke tipe yang sudah ada di sistem. Pemetaan berlaku untuk impor ini.
           </DialogDescription>
         </DialogHeader>
         <div className="space-y-3">
-          {errorText ? (
-            <Alert color="destructive">
-              <AlertDescription>{errorText}</AlertDescription>
-            </Alert>
-          ) : null}
           <LinkField
             id="arrival-map-sku-item"
             label="Tipe di sistem"
@@ -171,7 +157,6 @@ function MapExistingItemDialog({
             type="button"
             variant="outline"
             color="primary"
-            disabled={mapSku.isPending}
             onClick={() => onOpenChange(false)}
           >
             Batal
@@ -180,10 +165,10 @@ function MapExistingItemDialog({
             type="button"
             variant="solid"
             color="primary"
-            disabled={!selectedItemId || mapSku.isPending}
-            onClick={() => void handleConfirm()}
+            disabled={!selectedItemId}
+            onClick={handleConfirm}
           >
-            {mapSku.isPending ? 'Menyimpan…' : 'Petakan'}
+            Petakan
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -203,44 +188,60 @@ export function SkuCheckTable({
   isLoading = false,
   error = null,
   onChanged,
+  onMapSku,
+  onUnmapSku,
   disabled = false,
 }: SkuCheckTableProps) {
   const desktop = useIsDesktop();
   const me = useMe();
   const queryClient = useQueryClient();
-  const mapSku = useMapArrivalSku();
-  const unmapSku = useUnmapArrivalSku();
 
   const [showAll, setShowAll] = useState(false);
-  const [busySku, setBusySku] = useState<string | null>(null);
   const [createTarget, setCreateTarget] = useState<ArrivalSkuCheckDto | null>(null);
   const [mapTarget, setMapTarget] = useState<ArrivalSkuCheckDto | null>(null);
   const [renameTarget, setRenameTarget] = useState<ArrivalSkuCheckDto | null>(null);
   const [renameError, setRenameError] = useState<string | null>(null);
   const [renaming, setRenaming] = useState(false);
 
-  const hasWarn = results.some((row) => row.status === 'warn');
+  const warnItemIds = useMemo(() => {
+    const ids = new Set<string>();
+    for (const row of results) {
+      if (row.status === 'warn' && row.itemId) ids.add(row.itemId);
+    }
+    return [...ids].sort();
+  }, [results]);
   const editableBuIds = useMemo(() => liveBuIdsWithLevelOf(me, 'item', 'edit'), [me]);
   const canEditEntryBu = buId !== '' && editableBuIds.includes(buId);
 
-  // Muat ringkasan Item milik Brand+BU saat ada status `warn` untuk mengecek hak `item: edit` pada SEMUA BU Item.
-  const brandItemsQuery = useQuery({
-    ...arrivalMapItemSearchQueryOptions(brandId, buId, ''),
-    enabled: hasWarn && canEditEntryBu && brandId !== '' && buId !== '',
+  // Muat ringkasan Item yang dirujuk baris `warn` untuk mengecek hak `item: edit` pada SEMUA BU Item (fail-closed).
+  const warnItemsQuery = useQuery({
+    ...arrivalWarnItemsQueryOptions(brandId, buId, warnItemIds),
+    enabled: canEditEntryBu && brandId !== '' && buId !== '' && warnItemIds.length > 0,
   });
-  const itemSummaryById = useMemo(() => {
-    const map = new Map<string, ItemSummaryDto>();
-    for (const item of brandItemsQuery.data?.items ?? []) {
-      map.set(item.id, item);
-    }
-    return map;
-  }, [brandItemsQuery.data?.items]);
 
-  const canRenameItem = (itemId: string | null): boolean => {
-    if (!canEditEntryBu || !itemId) return false;
-    const summary = itemSummaryById.get(itemId);
-    if (!summary) return true;
-    return canEditItem(me, summary);
+  const renameStateOf = (
+    itemId: string | null,
+  ): { allowed: true } | { allowed: false; reason: string } => {
+    if (!canEditEntryBu || !itemId) {
+      return { allowed: false, reason: 'Anda tidak berhak mengubah tipe ini' };
+    }
+    if (warnItemsQuery.isPending) {
+      return { allowed: false, reason: 'Memeriksa hak ubah tipe…' };
+    }
+    if (warnItemsQuery.isError) {
+      return { allowed: false, reason: 'Gagal memeriksa hak ubah tipe ini' };
+    }
+    const summary = warnItemsQuery.data?.[itemId];
+    if (!summary) {
+      if (warnItemsQuery.isFetching) {
+        return { allowed: false, reason: 'Memeriksa hak ubah tipe…' };
+      }
+      return { allowed: false, reason: 'Anda tidak berhak mengubah tipe ini' };
+    }
+    if (!summary.canEdit) {
+      return { allowed: false, reason: 'Anda tidak berhak mengubah tipe ini' };
+    }
+    return { allowed: true };
   };
 
   const sorted = useMemo(
@@ -272,30 +273,14 @@ export function SkuCheckTable({
     return serialCountBySku.get(row.key) ?? serialCountBySku.get(row.sku) ?? null;
   };
 
-  async function handleQuickSuggestion(row: ArrivalSkuCheckDto, itemId: string, itemName: string) {
-    setBusySku(row.sku);
-    try {
-      await mapSku.mutateAsync({ brandId, sku: row.sku, itemId });
-      toast.success(`SKU ${row.sku} dipetakan ke ${itemName}`);
-      onChanged();
-    } catch (err) {
-      toast.error(describeError(err));
-    } finally {
-      setBusySku(null);
-    }
+  function handleQuickSuggestion(row: ArrivalSkuCheckDto, itemId: string, itemName: string) {
+    onMapSku(row.sku, itemId);
+    toast.success(`SKU ${row.sku} dipetakan ke ${itemName}`);
   }
 
-  async function handleUnmap(row: ArrivalSkuCheckDto) {
-    setBusySku(row.sku);
-    try {
-      await unmapSku.mutateAsync({ brandId, sku: row.sku });
-      toast.success(`Pemetaan SKU ${row.sku} dilepas`);
-      onChanged();
-    } catch (err) {
-      toast.error(describeError(err));
-    } finally {
-      setBusySku(null);
-    }
+  function handleUnmap(row: ArrivalSkuCheckDto) {
+    onUnmapSku(row.sku);
+    toast.success(`Pemetaan SKU ${row.sku} dilepas`);
   }
 
   async function handleConfirmRename() {
@@ -346,7 +331,7 @@ export function SkuCheckTable({
   }
 
   function renderActions(row: ArrivalSkuCheckDto, fullWidth = false) {
-    const rowBusy = disabled || busySku === row.sku;
+    const rowBusy = disabled;
     if (row.status === 'missing') {
       const createDisabled = rowBusy || !canEditEntryBu;
       return (
@@ -362,9 +347,7 @@ export function SkuCheckTable({
                   variant="soft"
                   color="info"
                   disabled={rowBusy}
-                  onClick={() =>
-                    void handleQuickSuggestion(row, suggestion.itemId, suggestion.name)
-                  }
+                  onClick={() => handleQuickSuggestion(row, suggestion.itemId, suggestion.name)}
                 >
                   {suggestion.name}
                 </Button>
@@ -410,7 +393,7 @@ export function SkuCheckTable({
     }
 
     if (row.status === 'warn') {
-      const allowed = canRenameItem(row.itemId);
+      const state = renameStateOf(row.itemId);
       return (
         <div className="space-y-1">
           <Button
@@ -419,7 +402,7 @@ export function SkuCheckTable({
             variant="outline"
             color="warning"
             className={fullWidth ? 'w-full' : undefined}
-            disabled={rowBusy || !allowed}
+            disabled={rowBusy || !state.allowed}
             onClick={() => {
               setRenameError(null);
               setRenameTarget(row);
@@ -428,11 +411,7 @@ export function SkuCheckTable({
             <Pencil className="size-3.5" aria-hidden />
             Samakan nama
           </Button>
-          {!allowed ? (
-            <p className="text-xs text-muted-foreground">
-              Butuh izin ubah Item pada semua BU tipe ini untuk menyamakan nama.
-            </p>
-          ) : null}
+          {!state.allowed ? <p className="text-xs text-muted-foreground">{state.reason}</p> : null}
         </div>
       );
     }
@@ -446,7 +425,7 @@ export function SkuCheckTable({
           color="secondary"
           className={fullWidth ? 'w-full' : undefined}
           disabled={rowBusy}
-          onClick={() => void handleUnmap(row)}
+          onClick={() => handleUnmap(row)}
         >
           <Unlink className="size-3.5" aria-hidden />
           Lepas
@@ -684,7 +663,7 @@ export function SkuCheckTable({
         brandId={brandId}
         buId={buId}
         target={mapTarget}
-        onMapped={onChanged}
+        onMap={onMapSku}
       />
 
       {/* Dialog Buat tipe (ItemFormDialog dengan initialValues Brand & BU terkunci) */}

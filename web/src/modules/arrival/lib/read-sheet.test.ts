@@ -1,15 +1,34 @@
 import { describe, expect, test } from 'vitest';
 import * as XLSX from 'xlsx';
-import { isSupportedSheetFile, readSheet } from './read-sheet';
+import { isSupportedSheetFile, normalizeArrivalFileName, readSheet } from './read-sheet';
 
-function makeXlsxFile(aoa: unknown[][], name = 'arrival.xlsx', sheetName = 'MacIDReport'): File {
+function makeWorkbookFile(
+  aoa: unknown[][],
+  options: {
+    bookType?: 'xlsx' | 'biff8';
+    name?: string;
+    sheetName?: string;
+    decorateSheet?: (sheet: XLSX.WorkSheet) => void;
+  } = {},
+): File {
+  const bookType = options.bookType ?? 'xlsx';
+  const name = options.name ?? (bookType === 'biff8' ? 'arrival.xls' : 'arrival.xlsx');
+  const sheetName = options.sheetName ?? 'MacIDReport';
   const sheet = XLSX.utils.aoa_to_sheet(aoa);
+  options.decorateSheet?.(sheet);
   const workbook = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(workbook, sheet, sheetName);
-  const buffer = XLSX.write(workbook, { type: 'array', bookType: 'xlsx' }) as ArrayBuffer;
+  const buffer = XLSX.write(workbook, { type: 'array', bookType }) as ArrayBuffer;
   return new File([buffer], name, {
-    type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    type:
+      bookType === 'biff8'
+        ? 'application/vnd.ms-excel'
+        : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
   });
+}
+
+function makeXlsxFile(aoa: unknown[][], name = 'arrival.xlsx', sheetName = 'MacIDReport'): File {
+  return makeWorkbookFile(aoa, { bookType: 'xlsx', name, sheetName });
 }
 
 describe('isSupportedSheetFile', () => {
@@ -72,5 +91,83 @@ describe('readSheet', () => {
   test('menolak ekstensi yang tidak didukung', async () => {
     const file = new File(['hello'], 'catatan.txt', { type: 'text/plain' });
     await expect(readSheet(file)).rejects.toThrow(/\.xls|\.xlsx|\.csv/i);
+  });
+
+  test.each(['xlsx', 'biff8'] as const)(
+    'menjaga angka 12-15 digit (serial & Carton ID numerik) tetap utuh tanpa notasi ilmiah pada %s',
+    async (bookType) => {
+      const file = makeWorkbookFile(
+        [
+          ['MAC_ID', 'SKU_NO', 'CARTON_ID'],
+          [788112233445, 'U-PoE-EU', 202612180001],
+          [788112233446, 'U-PoE-EU', 202612180002],
+          [123456789012345, 'U-PoE+-EU', 999888777666555],
+        ],
+        { bookType },
+      );
+
+      const result = await readSheet(file);
+      expect(result.rows).toEqual([
+        ['788112233445', 'U-PoE-EU', '202612180001'],
+        ['788112233446', 'U-PoE-EU', '202612180002'],
+        ['123456789012345', 'U-PoE+-EU', '999888777666555'],
+      ]);
+      expect(result.rows[0]?.[0]).not.toBe(result.rows[1]?.[0]);
+    },
+  );
+
+  test.each(['xlsx', 'biff8'] as const)(
+    'mempertahankan format nol di depan (mis. 00000123) pada %s',
+    async (bookType) => {
+      const file = makeWorkbookFile(
+        [
+          ['MAC_ID', 'SKU_NO', 'CARTON_ID'],
+          [123, 'U-PoE-EU', 45],
+        ],
+        {
+          bookType,
+          decorateSheet: (sheet) => {
+            const serialCell = sheet.A2 as XLSX.CellObject | undefined;
+            if (serialCell) serialCell.z = '00000000';
+            const cartonCell = sheet.C2 as XLSX.CellObject | undefined;
+            if (cartonCell) cartonCell.z = '0000';
+          },
+        },
+      );
+
+      const result = await readSheet(file);
+      expect(result.rows).toEqual([['00000123', 'U-PoE-EU', '0045']]);
+    },
+  );
+
+  test.each(['xlsx', 'biff8'] as const)(
+    'menolak sel angka di atas MAX_SAFE_INTEGER pada %s dengan pesan jelas',
+    async (bookType) => {
+      const file = makeWorkbookFile(
+        [
+          ['MAC_ID', 'SKU_NO', 'CARTON_ID'],
+          [1e16, 'U-PoE-EU', 'CTN-1'],
+        ],
+        { bookType },
+      );
+
+      await expect(readSheet(file)).rejects.toThrow(
+        'Sel angka terlalu besar untuk dibaca dengan benar, ubah kolom itu menjadi teks di Excel',
+      );
+    },
+  );
+});
+
+describe('normalizeArrivalFileName', () => {
+  test('memotong nama berkas > 255 karakter dari awal nama sambil mempertahankan ekstensi', () => {
+    const longStem = `AWAL_${'x'.repeat(280)}_AKHIR`;
+    const normalized = normalizeArrivalFileName(`${longStem}.xlsx`);
+    expect(normalized.length).toBe(255);
+    expect(normalized.startsWith('AWAL_')).toBe(true);
+    expect(normalized.endsWith('.xlsx')).toBe(true);
+  });
+
+  test('membersihkan karakter kontrol dari nama berkas', () => {
+    expect(normalizeArrivalFileName('BK91608\n\u202Eok.xls')).toBe('BK91608 ok.xls');
   });
 });

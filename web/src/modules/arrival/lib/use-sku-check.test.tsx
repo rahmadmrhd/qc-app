@@ -66,4 +66,53 @@ describe('useSkuCheck', () => {
     await waitFor(() => expect(result.current.results).toEqual(second));
     expect(apiMock).toHaveBeenCalledTimes(2);
   });
+
+  test('meneruskan skuMap lokal ke arrivals.checkSkus dan memuat ulang bila skuMap berubah', async () => {
+    const missing: ArrivalSkuCheckDto[] = [
+      {
+        sku: 'U-PoE+',
+        key: 'upoe+',
+        status: 'missing',
+        itemId: null,
+        itemName: null,
+        suggestions: [{ itemId: 'i1', name: 'U-PoE' }],
+      },
+    ];
+    const mapped: ArrivalSkuCheckDto[] = [
+      {
+        sku: 'U-PoE+',
+        key: 'upoe+',
+        status: 'mapped',
+        itemId: 'i1',
+        itemName: 'U-PoE',
+        suggestions: [],
+      },
+    ];
+    apiMock.mockResolvedValueOnce(missing).mockResolvedValueOnce(mapped);
+
+    const { result, rerender } = renderHook(
+      ({ skuMap }: { skuMap: Array<{ sku: string; itemId: string }> }) =>
+        useSkuCheck({ brandId: 'b1', buId: 'bu-1', skus: ['U-PoE+'], skuMap }),
+      {
+        initialProps: { skuMap: [] as Array<{ sku: string; itemId: string }> },
+        wrapper: makeWrapper(),
+      },
+    );
+
+    await waitFor(() => expect(result.current.results).toEqual(missing));
+    expect(apiMock).toHaveBeenNthCalledWith(1, 'arrivals.checkSkus', {
+      brandId: 'b1',
+      buId: 'bu-1',
+      skus: ['U-PoE+'],
+    });
+
+    rerender({ skuMap: [{ sku: 'U-PoE+', itemId: 'i1' }] });
+    await waitFor(() => expect(result.current.results).toEqual(mapped));
+    expect(apiMock).toHaveBeenNthCalledWith(2, 'arrivals.checkSkus', {
+      brandId: 'b1',
+      buId: 'bu-1',
+      skus: ['U-PoE+'],
+      skuMap: [{ sku: 'U-PoE+', itemId: 'i1' }],
+    });
+  });
 });

@@ -10,10 +10,10 @@ import { FormDialogShell } from '@/components/form-dialog-shell';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { useFrozen } from '@/hooks/use-frozen';
 import { describeError } from '@/lib/api/describe-error';
 import { pickFieldErrors } from '@/modules/access/lib/field-errors';
 import { WysiwygEditor } from '@/modules/markdown/wysiwyg-editor';
-import { todayWib } from '@/modules/serial/lib/locations';
 import { isStaleSaveError, STALE_SAVE_MESSAGE } from '@/modules/sticker/lib/stale';
 import { arrivalKeys } from '../keys';
 import { useUpdateArrival } from '../queries';
@@ -41,7 +41,7 @@ export function ArrivalFormDialog({ open, onOpenChange, entry }: ArrivalFormDial
     >
       {open ? (
         <ArrivalEditForm
-          key={`${entry.id}:${entry.updatedAt}`}
+          key={entry.id}
           entry={entry}
           onClose={() => onOpenChange(false)}
           onBusyChange={setBusy}
@@ -52,7 +52,7 @@ export function ArrivalFormDialog({ open, onOpenChange, entry }: ArrivalFormDial
 }
 
 function ArrivalEditForm({
-  entry,
+  entry: liveEntry,
   onClose,
   onBusyChange,
 }: {
@@ -60,9 +60,12 @@ function ArrivalEditForm({
   onClose: () => void;
   onBusyChange: (busy: boolean) => void;
 }) {
+  // Rekaman dibekukan saat badan dialog terpasang (hanya saat dialog terbuka): isi form dan versi (`updatedAt`)
+  // yang dikirim sebagai `expectedUpdatedAt` selalu pasangan yang sama, walau query record dimuat ulang
+  // (polling 30 dtk, invalidasi setelah 412). Buka-tutup-buka = rekaman segar.
+  const entry = useFrozen(liveEntry);
   const queryClient = useQueryClient();
   const update = useUpdateArrival();
-  const today = todayWib();
 
   const [arrivedOn, setArrivedOn] = useState(entry.arrivedOn);
   const [poNumber, setPoNumber] = useState(entry.poNumber);
@@ -78,11 +81,7 @@ function ArrivalEditForm({
   useUnsavedChanges(dirty);
 
   const clientErrors = {
-    arrivedOn: !isIsoDate(arrivedOn)
-      ? 'Tanggal kedatangan wajib diisi'
-      : arrivedOn > today
-        ? 'Tanggal kedatangan tidak boleh setelah hari ini'
-        : undefined,
+    arrivedOn: !isIsoDate(arrivedOn) ? 'Tanggal kedatangan wajib diisi' : undefined,
     poNumber:
       [...poNumber.trim()].length > ARRIVAL_LIMITS.poMax
         ? `No PO maksimal ${ARRIVAL_LIMITS.poMax} karakter`
@@ -159,7 +158,6 @@ function ArrivalEditForm({
         <Input
           id="arrival-edit-date"
           type="date"
-          max={today}
           aria-required="true"
           aria-invalid={arrivedOnError ? true : undefined}
           value={arrivedOn}

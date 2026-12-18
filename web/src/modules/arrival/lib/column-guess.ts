@@ -1,6 +1,7 @@
 import { ARRIVAL_LIMITS, skuKeyOf, stripCountryCode } from '@shared/arrival';
 import type { ImportArrivalRowInput } from '@shared/contract';
 import { normalizeSerial, serialProblem } from '@shared/serials';
+import { stripControlChars } from '@shared/text';
 import type { ParsedSheet } from './read-sheet';
 
 export type ColumnRole = 'serial' | 'sku' | 'carton' | 'serial2' | 'ignore';
@@ -114,10 +115,18 @@ export interface ExtractedArrivalData {
   invalidCount: number;
 }
 
+const SERIAL2_EMPTY_PLACEHOLDERS = new Set(['-', '--', '—', '–', 'n/a', 'na', 'null', 'none']);
+
+function isEmptySerial2(raw: string): boolean {
+  const trimmed = raw.trim();
+  return trimmed === '' || SERIAL2_EMPTY_PLACEHOLDERS.has(trimmed.toLowerCase());
+}
+
 /**
  * Mengekstrak baris impor bersih dari lembar dan pemetaan kolom yang valid.
- * Serial dinormalisasi dengan `normalizeSerial`, kode negara dibuang dari SKU (`stripCountryCode`),
- * duplikat dan baris tidak sah dilewati lalu dilaporkan jumlahnya untuk pratinjau.
+ * Serial dan Serial 2 diproses secara independen dengan `normalizeSerial` (menyamai server);
+ * placeholder kosong pada Serial 2 diabaikan; karakter kontrol/bidi pada SKU dan Carton ID dibersihkan
+ * lewat `stripControlChars`, lalu kode negara dibuang dari SKU (`stripCountryCode`).
  */
 export function extractArrivalRows(
   sheet: ParsedSheet,
@@ -153,49 +162,49 @@ export function extractArrivalRows(
     const rawCarton = cells[cartonIdx] ?? '';
     const rawSerial2 = serial2Idx >= 0 ? (cells[serial2Idx] ?? '') : '';
 
-    const serial = normalizeSerial(rawSerial);
-    if (serialProblem(serial) !== null) {
-      invalidCount++;
-      continue;
-    }
-
-    const sku = stripCountryCode(rawSku);
+    const sku = stripCountryCode(stripControlChars(rawSku));
     const key = skuKeyOf(sku);
-    if (sku === '' || key === '' || [...sku].length > ARRIVAL_LIMITS.skuMax) {
+    if (sku === '' || key === '' || sku.length > ARRIVAL_LIMITS.skuMax) {
       invalidCount++;
       continue;
     }
 
-    const cartonId = rawCarton.trim();
-    if ([...cartonId].length > ARRIVAL_LIMITS.cartonMax) {
+    const cartonId = stripControlChars(rawCarton);
+    if (cartonId.length > ARRIVAL_LIMITS.cartonMax) {
       invalidCount++;
       continue;
     }
 
-    let serial2: string | undefined;
-    if (rawSerial2.trim() !== '') {
+    const validSerials: string[] = [];
+
+    const norm1 = normalizeSerial(rawSerial);
+    if (serialProblem(norm1) !== null) {
+      invalidCount++;
+    } else if (seenSerials.has(norm1)) {
+      duplicateCount++;
+    } else {
+      seenSerials.add(norm1);
+      validSerials.push(norm1);
+    }
+
+    if (!isEmptySerial2(rawSerial2)) {
       const norm2 = normalizeSerial(rawSerial2);
       if (serialProblem(norm2) !== null) {
         invalidCount++;
-        continue;
-      }
-      if (norm2 === serial) {
+      } else if (seenSerials.has(norm2)) {
         duplicateCount++;
-        continue;
+      } else {
+        seenSerials.add(norm2);
+        validSerials.push(norm2);
       }
-      serial2 = norm2;
     }
 
-    if (seenSerials.has(serial) || (serial2 !== undefined && seenSerials.has(serial2))) {
-      duplicateCount++;
-      continue;
-    }
+    if (validSerials.length === 0) continue;
 
-    seenSerials.add(serial);
-    if (serial2 !== undefined) seenSerials.add(serial2);
     if (cartonId !== '') cartons.add(cartonId);
 
-    const addedSerials = serial2 !== undefined ? 2 : 1;
+    const [firstSerial, secondSerial] = validSerials as [string, string | undefined];
+    const addedSerials = validSerials.length;
     serialCount += addedSerials;
 
     const existingSku = skuMap.get(key);
@@ -203,7 +212,9 @@ export function extractArrivalRows(
     else skuMap.set(key, { sku, count: addedSerials });
 
     rows.push(
-      serial2 !== undefined ? { serial, serial2, sku, cartonId } : { serial, sku, cartonId },
+      secondSerial !== undefined
+        ? { serial: firstSerial, serial2: secondSerial, sku, cartonId }
+        : { serial: firstSerial, sku, cartonId },
     );
   }
 

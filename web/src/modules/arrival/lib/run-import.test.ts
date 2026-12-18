@@ -168,4 +168,158 @@ describe('runImport', () => {
     expect(isAbortError(caught)).toBe(true);
     expect(sentChunks).toEqual([0]);
   });
+
+  test('mengubah tanggal kedatangan saat retry mereset attempt (clientId baru, entryId baru, mulai dari chunk 0)', async () => {
+    let startSeq = 0;
+    let failOnce = true;
+    const starts: Array<{ clientId: string; arrivedOn: string }> = [];
+    const chunkCalls: Array<{ id: string; chunkIndex: number }> = [];
+
+    apiMock.mockImplementation(async (id: string, input: unknown) => {
+      if (id === 'arrivals.importStart') {
+        const req = input as { clientId: string; arrivedOn: string };
+        starts.push({ clientId: req.clientId, arrivedOn: req.arrivedOn });
+        startSeq++;
+        return { entryId: `arr-${startSeq}` };
+      }
+      if (id === 'arrivals.importRows') {
+        const req = input as { id: string; chunkIndex: number; rows: unknown[] };
+        chunkCalls.push({ id: req.id, chunkIndex: req.chunkIndex });
+        if (req.chunkIndex === 1 && failOnce) {
+          failOnce = false;
+          throw new Error('Koneksi terputus');
+        }
+        return { accepted: req.rows.length, duplicates: 0, invalid: 0 };
+      }
+      if (id === 'arrivals.importFinish') return finishedDto;
+      throw new Error(`unexpected api: ${id}`);
+    });
+
+    const attempt = createImportAttempt();
+    const firstClientId = attempt.clientId;
+    const rows = makeRows(1250);
+
+    await expect(runImport({ header, rows, attempt })).rejects.toThrow('Koneksi terputus');
+    expect(attempt.entryId).toBe('arr-1');
+    expect(attempt.nextChunkIndex).toBe(1);
+
+    const updatedHeader = { ...header, arrivedOn: '2026-12-17' };
+    await runImport({ header: updatedHeader, rows, attempt });
+
+    expect(starts).toHaveLength(2);
+    expect(starts[0]).toEqual({ clientId: firstClientId, arrivedOn: '2026-12-18' });
+    expect(starts[1]?.arrivedOn).toBe('2026-12-17');
+    expect(starts[1]?.clientId).not.toBe(firstClientId);
+    expect(chunkCalls).toEqual([
+      { id: 'arr-1', chunkIndex: 0 },
+      { id: 'arr-1', chunkIndex: 1 },
+      { id: 'arr-2', chunkIndex: 0 },
+      { id: 'arr-2', chunkIndex: 1 },
+      { id: 'arr-2', chunkIndex: 2 },
+    ]);
+  });
+
+  test('memotong fileName > 255 karakter sambil mempertahankan ekstensi sebelum mengirim importStart', async () => {
+    let sentFileName = '';
+    apiMock.mockImplementation(async (id: string, input: unknown) => {
+      if (id === 'arrivals.importStart') {
+        sentFileName = (input as { fileName: string }).fileName;
+        return { entryId: 'arr-long-name' };
+      }
+      if (id === 'arrivals.importRows') {
+        const req = input as { rows: unknown[] };
+        return { accepted: req.rows.length, duplicates: 0, invalid: 0 };
+      }
+      if (id === 'arrivals.importFinish') return finishedDto;
+      throw new Error(`unexpected api: ${id}`);
+    });
+
+    const longName = `KEDATANGAN_${'A'.repeat(270)}.xlsx`;
+    await runImport({
+      header: { ...header, fileName: longName },
+      rows: makeRows(2),
+    });
+
+    expect(sentFileName.length).toBe(255);
+    expect(sentFileName.startsWith('KEDATANGAN_')).toBe(true);
+    expect(sentFileName.endsWith('.xlsx')).toBe(true);
+  });
+
+  test('mengirim skuMap lokal per potongan importRows dan mereset attempt bila skuMap berubah', async () => {
+    let startSeq = 0;
+    let failChunk1 = true;
+    const starts: Array<{ clientId: string }> = [];
+    const sentRowMaps: Array<{
+      id: string;
+      chunkIndex: number;
+      skuMap?: Array<{ sku: string; itemId: string }>;
+    }> = [];
+
+    apiMock.mockImplementation(async (id: string, input: unknown) => {
+      if (id === 'arrivals.importStart') {
+        starts.push({ clientId: (input as { clientId: string }).clientId });
+        startSeq++;
+        return { entryId: `arr-map-${startSeq}` };
+      }
+      if (id === 'arrivals.importRows') {
+        const req = input as {
+          id: string;
+          chunkIndex: number;
+          rows: unknown[];
+          skuMap?: Array<{ sku: string; itemId: string }>;
+        };
+        sentRowMaps.push({ id: req.id, chunkIndex: req.chunkIndex, skuMap: req.skuMap });
+        if (req.chunkIndex === 1 && failChunk1) {
+          failChunk1 = false;
+          throw new Error('Gagal sementara');
+        }
+        return { accepted: req.rows.length, duplicates: 0, invalid: 0 };
+      }
+      if (id === 'arrivals.importFinish') return finishedDto;
+      throw new Error(`unexpected api: ${id}`);
+    });
+
+    const rows: ParsedImportRow[] = [
+      ...makeRows(500),
+      { serial: 'SN-EXTRA-1', sku: 'SKU-ALT', cartonId: 'CTN-2' },
+    ];
+    const attempt = createImportAttempt();
+    const firstClientId = attempt.clientId;
+
+    await expect(
+      runImport({
+        header,
+        rows,
+        skuMap: [{ sku: 'SKU-ALT', itemId: 'item-alt-1' }],
+        attempt,
+      }),
+    ).rejects.toThrow('Gagal sementara');
+
+    // Potongan 0 tidak memuat SKU-ALT sehingga skuMap dihilangkan; potongan 1 memuat SKU-ALT.
+    expect(sentRowMaps[0]).toEqual({ id: 'arr-map-1', chunkIndex: 0, skuMap: undefined });
+    expect(sentRowMaps[1]).toEqual({
+      id: 'arr-map-1',
+      chunkIndex: 1,
+      skuMap: [{ sku: 'SKU-ALT', itemId: 'item-alt-1' }],
+    });
+
+    // Ubah skuMap lalu retry: harus membuat clientId & entryId baru dari chunk 0.
+    await runImport({
+      header,
+      rows,
+      skuMap: [{ sku: 'SKU-ALT', itemId: 'item-alt-2' }],
+      attempt,
+    });
+
+    expect(starts).toHaveLength(2);
+    expect(starts[1]?.clientId).not.toBe(firstClientId);
+    expect(sentRowMaps.slice(2)).toEqual([
+      { id: 'arr-map-2', chunkIndex: 0, skuMap: undefined },
+      {
+        id: 'arr-map-2',
+        chunkIndex: 1,
+        skuMap: [{ sku: 'SKU-ALT', itemId: 'item-alt-2' }],
+      },
+    ]);
+  });
 });

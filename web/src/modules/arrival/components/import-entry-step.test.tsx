@@ -5,7 +5,7 @@ import type {
   BusinessUnitOptionDto,
 } from '@shared/contract';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Suspense } from 'react';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
@@ -289,5 +289,387 @@ describe('ImportEntryStep', () => {
     );
     expect(onGuardChange).toHaveBeenLastCalledWith(false);
     expect(hasUnsavedChanges()).toBe(false);
+  });
+
+  test('retry setelah mengubah tanggal kedatangan memulai percobaan baru (clientId & entryId baru) bukan memakai kepala lama', async () => {
+    const checkResult: ArrivalSkuCheckDto[] = [
+      {
+        sku: 'RD-5G30-LW',
+        key: 'rd5g30lw',
+        status: 'match',
+        itemId: 'i1',
+        itemName: 'RD-5G30-LW',
+        suggestions: [],
+      },
+      {
+        sku: 'U-PoE+',
+        key: 'upoe+',
+        status: 'match',
+        itemId: 'i2',
+        itemName: 'U-PoE+',
+        suggestions: [],
+      },
+    ];
+
+    const startCalls: Array<{ clientId: string; arrivedOn: string }> = [];
+    const rowEntryIds: string[] = [];
+    let failFirstRows = true;
+
+    apiMock.mockImplementation(async (id: string, input: unknown) => {
+      if (id === 'brands.list') return brands;
+      if (id === 'businessUnits.options') return businessUnits;
+      if (id === 'arrivals.checkSkus') return checkResult;
+      if (id === 'arrivals.importStart') {
+        const req = input as { clientId: string; arrivedOn: string };
+        startCalls.push({ clientId: req.clientId, arrivedOn: req.arrivedOn });
+        return { entryId: `arr-${startCalls.length}` };
+      }
+      if (id === 'arrivals.importRows') {
+        const req = input as { id: string; rows: unknown[] };
+        rowEntryIds.push(req.id);
+        if (failFirstRows) {
+          failFirstRows = false;
+          throw new Error('Koneksi terputus');
+        }
+        return { accepted: req.rows.length, duplicates: 0, invalid: 0 };
+      }
+      if (id === 'arrivals.importFinish') {
+        return { ...savedEntry, id: (input as { id: string }).id };
+      }
+      throw new Error(`unexpected api: ${id}`);
+    });
+
+    const client = makeClient();
+    await act(async () => {
+      render(
+        <QueryClientProvider client={client}>
+          <Suspense fallback={<p>memuat</p>}>
+            <ImportEntryStep
+              fileName="BK91608.xls"
+              sheet={sheet}
+              roles={['serial', 'sku', 'carton']}
+              onBack={vi.fn()}
+              onCancel={vi.fn()}
+            />
+          </Suspense>
+        </QueryClientProvider>,
+      );
+    });
+
+    await pickLink(screen, 'Brand', 'Ubiquiti');
+    await pickLink(screen, 'BU', 'UNF - Ubiquiti');
+
+    const dateInput = screen.getByLabelText(/Tanggal kedatangan/i);
+    await userEvent.clear(dateInput);
+    await userEvent.type(dateInput, '2026-12-10');
+
+    const saveBtn = screen.getByRole('button', { name: 'Simpan' });
+    await waitFor(() => expect(saveBtn).toBeEnabled());
+    await userEvent.click(saveBtn);
+
+    await screen.findByText('Impor gagal');
+    expect(startCalls).toHaveLength(1);
+    expect(startCalls[0]?.arrivedOn).toBe('2026-12-10');
+
+    // Ubah tanggal lalu simpan ulang: wajib membuat percobaan baru (clientId baru & entryId baru).
+    await userEvent.clear(dateInput);
+    await userEvent.type(dateInput, '2026-12-12');
+    await userEvent.click(saveBtn);
+
+    await waitFor(() =>
+      expect(replaceMock).toHaveBeenCalledWith({
+        to: '/serial/barang-masuk/$entryId',
+        params: { entryId: 'arr-2' },
+      }),
+    );
+    expect(startCalls).toHaveLength(2);
+    expect(startCalls[1]?.arrivedOn).toBe('2026-12-12');
+    expect(startCalls[1]?.clientId).not.toBe(startCalls[0]?.clientId);
+    expect(rowEntryIds).toEqual(['arr-1', 'arr-2']);
+  });
+
+  test('tanggal kedatangan di masa depan diizinkan (tanpa max dan bisa disimpan)', async () => {
+    const checkResult: ArrivalSkuCheckDto[] = [
+      {
+        sku: 'RD-5G30-LW',
+        key: 'rd5g30lw',
+        status: 'match',
+        itemId: 'i1',
+        itemName: 'RD-5G30-LW',
+        suggestions: [],
+      },
+      {
+        sku: 'U-PoE+',
+        key: 'upoe+',
+        status: 'match',
+        itemId: 'i2',
+        itemName: 'U-PoE+',
+        suggestions: [],
+      },
+    ];
+    const startDates: string[] = [];
+
+    apiMock.mockImplementation(async (id: string, input: unknown) => {
+      if (id === 'brands.list') return brands;
+      if (id === 'businessUnits.options') return businessUnits;
+      if (id === 'arrivals.checkSkus') return checkResult;
+      if (id === 'arrivals.importStart') {
+        startDates.push((input as { arrivedOn: string }).arrivedOn);
+        return { entryId: 'arr-future' };
+      }
+      if (id === 'arrivals.importRows') {
+        return { accepted: (input as { rows: unknown[] }).rows.length, duplicates: 0, invalid: 0 };
+      }
+      if (id === 'arrivals.importFinish') return { ...savedEntry, id: 'arr-future' };
+      throw new Error(`unexpected api: ${id}`);
+    });
+
+    const client = makeClient();
+    await act(async () => {
+      render(
+        <QueryClientProvider client={client}>
+          <Suspense fallback={<p>memuat</p>}>
+            <ImportEntryStep
+              fileName="BK91608.xls"
+              sheet={sheet}
+              roles={['serial', 'sku', 'carton']}
+              onBack={vi.fn()}
+              onCancel={vi.fn()}
+            />
+          </Suspense>
+        </QueryClientProvider>,
+      );
+    });
+
+    await pickLink(screen, 'Brand', 'Ubiquiti');
+    await pickLink(screen, 'BU', 'UNF - Ubiquiti');
+
+    const dateInput = screen.getByLabelText(/Tanggal kedatangan/i);
+    expect(dateInput).not.toHaveAttribute('max');
+
+    await userEvent.clear(dateInput);
+    await userEvent.type(dateInput, '2099-01-01');
+
+    const saveBtn = screen.getByRole('button', { name: 'Simpan' });
+    await waitFor(() => expect(saveBtn).toBeEnabled());
+    await userEvent.click(saveBtn);
+
+    await waitFor(() => expect(startDates).toEqual(['2099-01-01']));
+  });
+
+  test('pemetaan SKU lokal (saran & Lepas) dikirim sebagai skuMap pada checkSkus dan importRows', async () => {
+    const checkCalls: Array<{ skuMap?: Array<{ sku: string; itemId: string }> }> = [];
+    const rowCalls: Array<{ skuMap?: Array<{ sku: string; itemId: string }> }> = [];
+
+    apiMock.mockImplementation(async (id: string, input: unknown) => {
+      if (id === 'brands.list') return brands;
+      if (id === 'businessUnits.options') return businessUnits;
+      if (id === 'arrivals.checkSkus') {
+        const req = input as { skuMap?: Array<{ sku: string; itemId: string }> };
+        checkCalls.push({ skuMap: req.skuMap });
+        const mappedUpoe = req.skuMap?.find((entry) => entry.sku === 'U-PoE+');
+        return [
+          {
+            sku: 'RD-5G30-LW',
+            key: 'rd5g30lw',
+            status: 'match',
+            itemId: 'i1',
+            itemName: 'RD-5G30-LW',
+            suggestions: [],
+          },
+          mappedUpoe
+            ? {
+                sku: 'U-PoE+',
+                key: 'upoe+',
+                status: 'mapped',
+                itemId: mappedUpoe.itemId,
+                itemName: 'U-PoE',
+                suggestions: [],
+              }
+            : {
+                sku: 'U-PoE+',
+                key: 'upoe+',
+                status: 'missing',
+                itemId: null,
+                itemName: null,
+                suggestions: [{ itemId: 'item-upoe', name: 'U-PoE' }],
+              },
+        ] satisfies ArrivalSkuCheckDto[];
+      }
+      if (id === 'arrivals.importStart') return { entryId: 'arr-mapped' };
+      if (id === 'arrivals.importRows') {
+        const req = input as {
+          rows: unknown[];
+          skuMap?: Array<{ sku: string; itemId: string }>;
+        };
+        rowCalls.push({ skuMap: req.skuMap });
+        return { accepted: req.rows.length, duplicates: 0, invalid: 0 };
+      }
+      if (id === 'arrivals.importFinish') return { ...savedEntry, id: 'arr-mapped' };
+      throw new Error(`unexpected api: ${id}`);
+    });
+
+    const client = makeClient();
+    await act(async () => {
+      render(
+        <QueryClientProvider client={client}>
+          <Suspense fallback={<p>memuat</p>}>
+            <ImportEntryStep
+              fileName="BK91608.xls"
+              sheet={sheet}
+              roles={['serial', 'sku', 'carton']}
+              onBack={vi.fn()}
+              onCancel={vi.fn()}
+            />
+          </Suspense>
+        </QueryClientProvider>,
+      );
+    });
+
+    await pickLink(screen, 'Brand', 'Ubiquiti');
+    await pickLink(screen, 'BU', 'UNF - Ubiquiti');
+
+    await screen.findByText('Selesaikan 1 SKU yang belum ada tipenya');
+    expect(screen.getByRole('button', { name: 'Simpan' })).toBeDisabled();
+
+    // Klik saran: pemetaan disimpan di state lokal, checkSkus dipanggil ulang membawa skuMap.
+    await userEvent.click(screen.getByRole('button', { name: 'U-PoE' }));
+    await screen.findByText('Dipetakan ke U-PoE');
+    expect(checkCalls[checkCalls.length - 1]?.skuMap).toEqual([
+      { sku: 'U-PoE+', itemId: 'item-upoe' },
+    ]);
+
+    // Lepas lalu petakan lagi: Lepas menghapus dari state lokal dan kembali missing.
+    await userEvent.click(screen.getByRole('button', { name: 'Lepas' }));
+    await screen.findByText('Selesaikan 1 SKU yang belum ada tipenya');
+    expect(checkCalls[checkCalls.length - 1]?.skuMap).toBeUndefined();
+
+    // Petakan ulang lalu simpan: importRows menerima skuMap yang sama.
+    await userEvent.click(screen.getByRole('button', { name: 'U-PoE' }));
+    const saveBtn = screen.getByRole('button', { name: 'Simpan' });
+    await waitFor(() => expect(saveBtn).toBeEnabled());
+    await userEvent.click(saveBtn);
+
+    await waitFor(() => expect(rowCalls).toHaveLength(1));
+    expect(rowCalls[0]?.skuMap).toEqual([{ sku: 'U-PoE+', itemId: 'item-upoe' }]);
+  });
+
+  test('pengguna hanya arrival:edit (tanpa item:view) dapat memetakan SKU lewat arrivals.itemOptions dan menyimpan impor tanpa memanggil rute item:*', async () => {
+    const calledRoutes: string[] = [];
+
+    apiMock.mockImplementation(async (id: string, input: unknown) => {
+      calledRoutes.push(id);
+      if (id === 'brands.list') return brands;
+      if (id === 'businessUnits.options') return businessUnits;
+      if (id === 'arrivals.itemOptions') {
+        return {
+          items: [
+            { id: 'item-upoe', model: 'U-PoE', brandName: 'Ubiquiti', active: true, canEdit: true },
+          ],
+          nextCursor: null,
+        };
+      }
+      if (id === 'arrivals.checkSkus') {
+        const req = input as { skuMap?: Array<{ sku: string; itemId: string }> };
+        const mappedUpoe = req.skuMap?.find((entry) => entry.sku === 'U-PoE+');
+        return [
+          {
+            sku: 'RD-5G30-LW',
+            key: 'rd5g30lw',
+            status: 'match',
+            itemId: 'i1',
+            itemName: 'RD-5G30-LW',
+            suggestions: [],
+          },
+          mappedUpoe
+            ? {
+                sku: 'U-PoE+',
+                key: 'upoe+',
+                status: 'mapped',
+                itemId: mappedUpoe.itemId,
+                itemName: 'U-PoE',
+                suggestions: [],
+              }
+            : {
+                sku: 'U-PoE+',
+                key: 'upoe+',
+                status: 'missing',
+                itemId: null,
+                itemName: null,
+                suggestions: [],
+              },
+        ] satisfies ArrivalSkuCheckDto[];
+      }
+      if (id === 'arrivals.importStart') return { entryId: 'arr-arrival-only' };
+      if (id === 'arrivals.importRows') {
+        return { accepted: (input as { rows: unknown[] }).rows.length, duplicates: 0, invalid: 0 };
+      }
+      if (id === 'arrivals.importFinish') return { ...savedEntry, id: 'arr-arrival-only' };
+      throw new Error(`unexpected api: ${id}`);
+    });
+
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    client.setQueryData(
+      meQueryKey,
+      makeMe({
+        itemLevel: 'none',
+        businessUnits: [
+          {
+            id: 'bu-a',
+            code: 'UNF',
+            name: 'Ubiquiti',
+            status: 'active',
+            permissions: {
+              item: 'none',
+              serial: 'none',
+              serialservice: 'none',
+              serialwh: 'none',
+              arrival: 'edit',
+            },
+          },
+        ],
+      }),
+    );
+
+    await act(async () => {
+      render(
+        <QueryClientProvider client={client}>
+          <Suspense fallback={<p>memuat</p>}>
+            <ImportEntryStep
+              fileName="BK91608.xls"
+              sheet={sheet}
+              roles={['serial', 'sku', 'carton']}
+              onBack={vi.fn()}
+              onCancel={vi.fn()}
+            />
+          </Suspense>
+        </QueryClientProvider>,
+      );
+    });
+
+    await pickLink(screen, 'Brand', 'Ubiquiti');
+
+    // BU otomatis terpilih (hanya 1 BU aktif); SKU U-PoE+ missing, Buat tipe nonaktif.
+    await screen.findByText('Selesaikan 1 SKU yang belum ada tipenya');
+    expect(screen.getByRole('button', { name: 'Buat tipe' })).toBeDisabled();
+
+    // Pilih tipe yang ada lewat dialog -> memakai arrivals.itemOptions.
+    await userEvent.click(screen.getByRole('button', { name: 'Pilih tipe yang ada' }));
+    const dialog = await screen.findByRole('dialog');
+    await pickLink(screen, 'Tipe di sistem', 'U-PoE');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Petakan' }));
+
+    const saveBtn = screen.getByRole('button', { name: 'Simpan' });
+    await waitFor(() => expect(saveBtn).toBeEnabled());
+    await userEvent.click(saveBtn);
+
+    await waitFor(() =>
+      expect(replaceMock).toHaveBeenCalledWith({
+        to: '/serial/barang-masuk/$entryId',
+        params: { entryId: 'arr-arrival-only' },
+      }),
+    );
+    expect(calledRoutes).toContain('arrivals.itemOptions');
+    expect(calledRoutes.some((route) => route.startsWith('items.'))).toBe(false);
   });
 });

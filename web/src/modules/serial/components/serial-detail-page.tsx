@@ -249,7 +249,7 @@ export function SerialDetailPage({ serialId, onBack, tab, onTabChange }: SerialD
       <ViewSection title="Ringkasan">
         <Summary serial={serial} events={events} />
       </ViewSection>
-      <ArrivalSection arrival={serial.arrival} />
+      <ArrivalSection arrival={serial.arrival} serialItemId={serial.itemId} />
     </div>
   );
 

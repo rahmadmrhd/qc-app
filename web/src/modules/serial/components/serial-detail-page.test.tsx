@@ -1522,7 +1522,7 @@ test('tim servis ponsel: bar bawah memuat Terima di servis + Diagnosis dan ⋯ (
   window.innerWidth = 1024;
 });
 
-test('tab Detail menampilkan kartu Kedatangan bila serial.arrival terisi dan menyembunyikannya bila null', async () => {
+test('tab Detail menampilkan kartu Kedatangan (sesuai maupun berbeda tipe) dan menyembunyikannya bila null', async () => {
   state = {
     ...state,
     serial: {
@@ -1536,19 +1536,49 @@ test('tab Detail menampilkan kartu Kedatangan bila serial.arrival terisi dan men
         buLabel: 'UNF - Ubiquiti',
         cartonId: 'CK2609103DC3',
         sku: 'LBE-M5-23',
+        itemId: SERIAL.itemId,
+        itemName: 'Cisco C9200',
         canOpen: true,
         others: [],
       },
     },
   };
-  const { unmount } = await renderPage({ tab: 'detail' });
+  const first = await renderPage({ tab: 'detail' });
   const arrival = await screen.findByRole('region', { name: 'Kedatangan' });
   expect(within(arrival).getByRole('link', { name: 'BM/UNF/2612-0003' })).toHaveAttribute(
     'href',
     '/serial/barang-masuk/arr-1',
   );
   expect(within(arrival).getByText('Sesuai kedatangan')).toBeInTheDocument();
-  unmount();
+  expect(within(arrival).queryByText('Tipe berbeda dari kedatangan')).toBeNull();
+  first.unmount();
+
+  state = {
+    ...state,
+    serial: {
+      ...SERIAL,
+      arrival: {
+        entryId: 'arr-2',
+        number: 'BM/UNF/2612-0004',
+        arrivedOn: '2026-12-18',
+        poNumber: 'CO1021216',
+        brandName: 'Ubiquiti',
+        buLabel: 'UNF - Ubiquiti',
+        cartonId: 'CK2609103DC4',
+        sku: 'RD-5G30-LW',
+        itemId: 'i-berbeda',
+        itemName: 'RD-5G30-LW',
+        canOpen: true,
+        others: [],
+      },
+    },
+  };
+  const second = await renderPage({ tab: 'detail' });
+  const mismatch = await screen.findByRole('region', { name: 'Kedatangan' });
+  expect(within(mismatch).queryByText('Sesuai kedatangan')).toBeNull();
+  expect(within(mismatch).getByText('Tipe berbeda dari kedatangan')).toBeInTheDocument();
+  expect(within(mismatch).getByText('Kedatangan mencatat: RD-5G30-LW')).toBeInTheDocument();
+  second.unmount();
 
   state = { ...state, serial: { ...SERIAL, arrival: null } };
   await renderPage({ tab: 'detail' });

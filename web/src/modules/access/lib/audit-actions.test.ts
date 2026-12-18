@@ -126,3 +126,19 @@ test('pembatalan otomatis berlabel ready di log ready dan Log Audit bertarget Re
 test('label field audit item: boleh inject paralel', () => {
   expect(auditFieldLabel('parallelInject')).toBe('Boleh inject paralel');
 });
+
+test('label aksi dan field audit Barang Masuk (arrival)', () => {
+  expect(auditActionLabel('arrival.import')).toBe('Barang Masuk diimpor');
+  expect(auditActionLabel('arrival.update')).toBe('Barang Masuk diubah');
+  expect(auditActionLabel('arrival.delete')).toBe('Barang Masuk dihapus');
+  expect(auditActionLabel('arrival.restore')).toBe('Barang Masuk dipulihkan');
+
+  expect(auditFieldLabel('arrivedOn')).toBe('Tanggal kedatangan');
+  expect(auditFieldLabel('poNumber')).toBe('No PO');
+  expect(auditFieldLabel('note')).toBe('Catatan');
+  expect(auditFieldLabel('brandId')).toBe('Merk');
+  expect(auditFieldLabel('buId')).toBe('Business Unit');
+  expect(auditFieldLabel('fileName')).toBe('Nama file');
+  expect(auditFieldLabel('rowCount')).toBe('Jumlah baris');
+  expect(auditFieldLabel('sku')).toBe('SKU');
+});

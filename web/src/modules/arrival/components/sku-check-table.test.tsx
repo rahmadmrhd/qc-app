@@ -1,9 +1,10 @@
 import type {
+  ArrivalItemOptionDto,
+  ArrivalItemOptionsPageDto,
   ArrivalSkuCheckDto,
   BrandDto,
   BusinessUnitOptionDto,
   ItemDto,
-  ItemPageDto,
 } from '@shared/contract';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, render, screen, waitFor, within } from '@testing-library/react';
@@ -26,6 +27,7 @@ vi.mock('@/modules/files/queries', () => ({
 }));
 
 import { meQueryKey } from '@/modules/auth/queries';
+import { pickLink } from '@/test/link-field';
 import { makeMe } from '@/test/make-me';
 import { SkuCheckTable } from './sku-check-table';
 
@@ -112,7 +114,7 @@ const sampleResults: ArrivalSkuCheckDto[] = [
 
 let calls: Array<{ id: string; input: unknown }> = [];
 
-function setupApi(itemPageOverride?: ItemPageDto) {
+function setupApi(itemOptionsOverride?: ArrivalItemOptionsPageDto) {
   calls = [];
   apiMock.mockImplementation(async (id: string, input: unknown) => {
     calls.push({ id, input });
@@ -124,24 +126,23 @@ function setupApi(itemPageOverride?: ItemPageDto) {
       case 'stickers.list':
       case 'stickerTypes.list':
         return [];
-      case 'items.list':
+      case 'arrivals.itemOptions':
         return (
-          itemPageOverride ?? {
+          itemOptionsOverride ?? {
             items: [
               {
                 id: 'item-warn',
-                brandId: 'b1',
-                brand: 'Ubiquiti',
                 model: 'USW PRO MAX 16',
-                isCountryLock: false,
-                status: 'active',
-                aliases: [],
-                imageCount: 0,
-                hasInstructions: false,
-                hasManualBook: false,
-                hasPostel: false,
-                businessUnits: [{ id: 'bu-a', code: 'UNF', name: 'Ubiquiti' }],
-                updatedAt: '2026-12-18T00:00:00.000Z',
+                brandName: 'Ubiquiti',
+                active: true,
+                canEdit: true,
+              },
+              {
+                id: 'item-inactive',
+                model: 'U6-Legacy',
+                brandName: 'Ubiquiti',
+                active: false,
+                canEdit: false,
               },
             ],
             nextCursor: null,
@@ -151,17 +152,6 @@ function setupApi(itemPageOverride?: ItemPageDto) {
         return sampleItem;
       case 'items.save':
         return { ...sampleItem, model: (input as { model: string }).model };
-      case 'arrivals.mapSku':
-        return {
-          sku: (input as { sku: string }).sku,
-          key: 'upoe+',
-          status: 'mapped',
-          itemId: (input as { itemId: string }).itemId,
-          itemName: 'U-PoE',
-          suggestions: [],
-        };
-      case 'arrivals.unmapSku':
-        return { ok: true };
       default:
         throw new Error(`unexpected api: ${id}`);
     }
@@ -219,8 +209,10 @@ beforeEach(() => {
 });
 
 describe('SkuCheckTable', () => {
-  test('menampilkan status missing/warn/mapped/match dan aksi satu klik saran memanggil mapSku serta Lepas memanggil unmapSku', async () => {
+  test('menampilkan status missing/warn/mapped/match dan aksi saran serta Lepas mengubah state lokal tanpa memanggil server', async () => {
     const onChanged = vi.fn();
+    const onMapSku = vi.fn();
+    const onUnmapSku = vi.fn();
     const client = makeQueryClient({ buA: 'edit', buB: 'edit' });
 
     await act(async () => {
@@ -238,6 +230,8 @@ describe('SkuCheckTable', () => {
                 ])
               }
               onChanged={onChanged}
+              onMapSku={onMapSku}
+              onUnmapSku={onUnmapSku}
             />
           </Suspense>
         </QueryClientProvider>,
@@ -249,54 +243,48 @@ describe('SkuCheckTable', () => {
     expect(screen.getByText('Dipetakan ke U7-Pro-XG')).toBeInTheDocument();
     expect(screen.getByText('Cocok')).toBeInTheDocument();
 
-    // Klik saran tipe mirip langsung memanggil mapSku.
+    // Klik saran tipe mirip langsung memanggil callback lokal onMapSku (tanpa mutation server).
     await userEvent.click(screen.getByRole('button', { name: 'U-PoE' }));
-    await waitFor(() =>
-      expect(calls.find((c) => c.id === 'arrivals.mapSku')?.input).toEqual({
-        brandId: 'b1',
-        sku: 'U-PoE+',
-        itemId: 'item-upoe',
-      }),
-    );
-    expect(onChanged).toHaveBeenCalledTimes(1);
+    expect(onMapSku).toHaveBeenCalledWith('U-PoE+', 'item-upoe');
 
-    // Klik Lepas pada baris mapped memanggil unmapSku.
+    // Klik Lepas pada baris mapped langsung memanggil callback lokal onUnmapSku.
     await userEvent.click(screen.getByRole('button', { name: 'Lepas' }));
-    await waitFor(() =>
-      expect(calls.find((c) => c.id === 'arrivals.unmapSku')?.input).toEqual({
-        brandId: 'b1',
-        sku: 'U7-EXT-MAP',
-      }),
+    expect(onUnmapSku).toHaveBeenCalledWith('U7-EXT-MAP');
+
+    expect(calls.some((c) => c.id === 'arrivals.mapSku' || c.id === 'arrivals.unmapSku')).toBe(
+      false,
     );
-    expect(onChanged).toHaveBeenCalledTimes(2);
+    expect(onChanged).not.toHaveBeenCalled();
   });
 
-  test('Samakan nama meminta konfirmasi yang memuat "seluruh aplikasi" sebelum memanggil items.save', async () => {
-    const onChanged = vi.fn();
-    const client = makeQueryClient({ buA: 'edit', buB: 'edit' });
+  test('dialog Pilih tipe yang ada memakai arrivals.itemOptions bagi pengguna hanya arrival:edit (tanpa item:view)', async () => {
+    const onMapSku = vi.fn();
+    const client = makeQueryClient({ buA: 'none', buB: 'none' });
 
-    await act(async () => {
-      render(
-        <QueryClientProvider client={client}>
-          <Suspense fallback={<p>memuat</p>}>
-            <SkuCheckTable brandId="b1" buId="bu-a" results={sampleResults} onChanged={onChanged} />
-          </Suspense>
-        </QueryClientProvider>,
-      );
-    });
-
-    await userEvent.click(screen.getByRole('button', { name: 'Samakan nama' }));
-    const dialog = await screen.findByRole('alertdialog');
-    expect(within(dialog).getByText(/seluruh aplikasi/i)).toBeInTheDocument();
-
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Samakan nama' }));
-    await waitFor(() =>
-      expect(calls.find((c) => c.id === 'items.save')?.input).toMatchObject({
-        id: 'item-warn',
-        model: 'USW-Pro-Max-16',
-      }),
+    render(
+      <QueryClientProvider client={client}>
+        <SkuCheckTable
+          brandId="b1"
+          buId="bu-a"
+          results={sampleResults}
+          onChanged={vi.fn()}
+          onMapSku={onMapSku}
+          onUnmapSku={vi.fn()}
+        />
+      </QueryClientProvider>,
     );
-    expect(onChanged).toHaveBeenCalledTimes(1);
+
+    // Tidak ada panggilan items.list atau items.get.
+    expect(calls.some((c) => c.id === 'items.list' || c.id === 'items.get')).toBe(false);
+
+    await userEvent.click(screen.getByRole('button', { name: 'Pilih tipe yang ada' }));
+    const dialog = await screen.findByRole('dialog');
+    await waitFor(() => expect(calls.some((c) => c.id === 'arrivals.itemOptions')).toBe(true));
+    expect(calls.some((c) => c.id === 'items.list')).toBe(false);
+
+    await pickLink(screen, 'Tipe di sistem', /U6-Legacy/);
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Petakan' }));
+    expect(onMapSku).toHaveBeenCalledWith('U-PoE+', 'item-inactive');
   });
 
   test('Buat tipe membuka ItemFormDialog terisi Brand, BU, dan nama SKU bersih', async () => {
@@ -307,7 +295,14 @@ describe('SkuCheckTable', () => {
       render(
         <QueryClientProvider client={client}>
           <Suspense fallback={<p>memuat</p>}>
-            <SkuCheckTable brandId="b1" buId="bu-a" results={sampleResults} onChanged={onChanged} />
+            <SkuCheckTable
+              brandId="b1"
+              buId="bu-a"
+              results={sampleResults}
+              onChanged={onChanged}
+              onMapSku={vi.fn()}
+              onUnmapSku={vi.fn()}
+            />
           </Suspense>
         </QueryClientProvider>,
       );
@@ -320,56 +315,108 @@ describe('SkuCheckTable', () => {
     expect(within(dialog).getByText('UNF - Ubiquiti')).toBeInTheDocument();
   });
 
-  test('tombol Buat tipe dan Samakan nama nonaktif dengan alasan terlihat bila tanpa item:edit pada semua BU Item', async () => {
-    // Item warn ada di bu-a DAN bu-b, sedangkan user hanya punya item:edit di bu-a (tidak di bu-b).
-    setupApi({
-      items: [
-        {
-          id: 'item-warn',
-          brandId: 'b1',
-          brand: 'Ubiquiti',
-          model: 'USW PRO MAX 16',
-          isCountryLock: false,
-          status: 'active',
-          aliases: [],
-          imageCount: 0,
-          hasInstructions: false,
-          hasManualBook: false,
-          hasPostel: false,
-          businessUnits: [
-            { id: 'bu-a', code: 'UNF', name: 'Ubiquiti' },
-            { id: 'bu-b', code: 'WHL', name: 'Wholesale' },
-          ],
-          updatedAt: '2026-12-18T00:00:00.000Z',
-        },
-      ],
+  test('Samakan nama memuat ringkasan lewat arrivals.itemOptions (pecah maks. 20 ids) dan mengaktifkan tombol sesuai canEdit dari server', async () => {
+    let resolveFirst!: (page: ArrivalItemOptionsPageDto) => void;
+    const firstPromise = new Promise<ArrivalItemOptionsPageDto>((resolve) => {
+      resolveFirst = resolve;
+    });
+    const optionBatches: string[][] = [];
+
+    apiMock.mockImplementation(async (id: string, input: unknown) => {
+      if (id === 'arrivals.itemOptions') {
+        const req = input as { brandId: string; buId: string; ids?: string[] };
+        const ids = req.ids ?? [];
+        optionBatches.push(ids);
+        if (optionBatches.length === 1) return firstPromise;
+        return {
+          items: ids.map(
+            (itemId): ArrivalItemOptionDto => ({
+              id: itemId,
+              model: `MODEL-${itemId}`,
+              brandName: 'Ubiquiti',
+              active: true,
+              canEdit: true,
+            }),
+          ),
+          nextCursor: null,
+        } satisfies ArrivalItemOptionsPageDto;
+      }
+      throw new Error(`unexpected api: ${id}`);
+    });
+
+    // 25 baris warn -> harus dipecah menjadi 2 panggilan arrivals.itemOptions (20 + 5).
+    const manyWarns: ArrivalSkuCheckDto[] = Array.from({ length: 25 }, (_, i) => {
+      const id = `item-${String(i + 1).padStart(2, '0')}`;
+      return {
+        sku: `SKU-${i + 1}`,
+        key: `sku${i + 1}`,
+        status: 'warn',
+        itemId: id,
+        itemName: `MODEL-${id}`,
+        suggestions: [],
+      };
+    });
+
+    const client = makeQueryClient({ buA: 'edit', buB: 'edit' });
+    render(
+      <QueryClientProvider client={client}>
+        <SkuCheckTable
+          brandId="b1"
+          buId="bu-a"
+          results={manyWarns}
+          onChanged={vi.fn()}
+          onMapSku={vi.fn()}
+          onUnmapSku={vi.fn()}
+        />
+      </QueryClientProvider>,
+    );
+
+    // Saat masih memuat: fail-closed dengan alasan terlihat.
+    expect(screen.getAllByRole('button', { name: 'Samakan nama' })[0]).toBeDisabled();
+    expect(screen.getAllByText('Memeriksa hak ubah tipe…')[0]).toBeInTheDocument();
+
+    resolveFirst({
+      items: (optionBatches[0] ?? []).map(
+        (itemId): ArrivalItemOptionDto => ({
+          id: itemId,
+          model: `MODEL-${itemId}`,
+          brandName: 'Ubiquiti',
+          active: true,
+          canEdit: true,
+        }),
+      ),
       nextCursor: null,
     });
 
-    // Kasus 1: user tidak punya item:edit di BU entry sama sekali.
-    const clientNoEdit = makeQueryClient({ buA: 'view', buB: 'none' });
-    const { unmount } = render(
+    // Setelah termuat: hak ubah mengikuti canEdit dari server (semua true di sini -> tombol aktif).
+    await waitFor(() =>
+      expect(screen.getAllByRole('button', { name: 'Samakan nama' })[0]).toBeEnabled(),
+    );
+    expect(optionBatches).toHaveLength(2);
+    expect(optionBatches[0]).toHaveLength(20);
+    expect(optionBatches[1]).toHaveLength(5);
+    expect(screen.queryByText(/Anda tidak berhak mengubah tipe ini/i)).not.toBeInTheDocument();
+  });
+
+  test('tanpa item:edit pada BU entry, tombol Buat tipe dan Samakan nama nonaktif tanpa memanggil itemOptions', () => {
+    const clientNoEdit = makeQueryClient({ buA: 'none', buB: 'none' });
+    render(
       <QueryClientProvider client={clientNoEdit}>
-        <SkuCheckTable brandId="b1" buId="bu-a" results={sampleResults} onChanged={vi.fn()} />
+        <SkuCheckTable
+          brandId="b1"
+          buId="bu-a"
+          results={sampleResults}
+          onChanged={vi.fn()}
+          onMapSku={vi.fn()}
+          onUnmapSku={vi.fn()}
+        />
       </QueryClientProvider>,
     );
     expect(screen.getByRole('button', { name: 'Buat tipe' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Samakan nama' })).toBeDisabled();
     expect(screen.getByText(/Butuh izin ubah Item pada BU ini/i)).toBeInTheDocument();
-    expect(screen.getByText(/Butuh izin ubah Item pada semua BU tipe ini/i)).toBeInTheDocument();
-    unmount();
-
-    // Kasus 2: user punya item:edit di bu-a, tapi item-warn juga terpasang di bu-b (tanpa edit).
-    const clientPartial = makeQueryClient({ buA: 'edit', buB: 'view' });
-    render(
-      <QueryClientProvider client={clientPartial}>
-        <SkuCheckTable brandId="b1" buId="bu-a" results={sampleResults} onChanged={vi.fn()} />
-      </QueryClientProvider>,
-    );
-    await waitFor(() =>
-      expect(screen.getByRole('button', { name: 'Samakan nama' })).toBeDisabled(),
-    );
-    expect(screen.getByText(/Butuh izin ubah Item pada semua BU tipe ini/i)).toBeInTheDocument();
+    expect(screen.getByText(/Anda tidak berhak mengubah tipe ini/i)).toBeInTheDocument();
+    expect(calls).toHaveLength(0);
   });
 
   test('di ponsel merender kartu MobileCard', () => {
@@ -378,7 +425,14 @@ describe('SkuCheckTable', () => {
 
     const { container } = render(
       <QueryClientProvider client={client}>
-        <SkuCheckTable brandId="b1" buId="bu-a" results={sampleResults} onChanged={vi.fn()} />
+        <SkuCheckTable
+          brandId="b1"
+          buId="bu-a"
+          results={sampleResults}
+          onChanged={vi.fn()}
+          onMapSku={vi.fn()}
+          onUnmapSku={vi.fn()}
+        />
       </QueryClientProvider>,
     );
 

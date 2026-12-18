@@ -67,7 +67,7 @@ export function ArrivalsFilters({
       search={{
         value: text,
         onChange: setText,
-        placeholder: 'Cari nomor entry, No PO, atau serial',
+        placeholder: 'Cari nomor entry, No PO, atau nama Brand',
         label: 'Cari Barang Masuk',
       }}
     >

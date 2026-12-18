@@ -20,6 +20,8 @@ const ARRIVAL: SerialArrivalDto = {
   buLabel: 'UNF - Ubiquiti',
   cartonId: 'CK2609103DC3',
   sku: 'LBE-M5-23',
+  itemId: 'i1',
+  itemName: 'LBE-M5-23',
   canOpen: true,
   others: [
     {
@@ -32,13 +34,13 @@ const ARRIVAL: SerialArrivalDto = {
 };
 
 test('arrival null atau undefined tidak merender kartu Kedatangan', async () => {
-  const { container } = await renderInRouter(<ArrivalSection arrival={null} />);
+  const { container } = await renderInRouter(<ArrivalSection arrival={null} serialItemId="i1" />);
   expect(container.querySelector('section')).toBeNull();
   expect(screen.queryByRole('region', { name: 'Kedatangan' })).toBeNull();
 });
 
-test('arrival terisi: nomor entry tautan saat canOpen true, info lengkap, lencana Sesuai kedatangan, dan riwayat lipat', async () => {
-  await renderInRouter(<ArrivalSection arrival={ARRIVAL} />);
+test('arrival terisi dengan tipe sama: nomor entry tautan saat canOpen true, info lengkap, lencana Sesuai kedatangan, dan riwayat lipat', async () => {
+  await renderInRouter(<ArrivalSection arrival={ARRIVAL} serialItemId="i1" />);
   const section = screen.getByRole('region', { name: 'Kedatangan' });
   expect(within(section).getByRole('link', { name: 'BM/UNF/2612-0003' })).toHaveAttribute(
     'href',
@@ -51,6 +53,7 @@ test('arrival terisi: nomor entry tautan saat canOpen true, info lengkap, lencan
   expect(within(section).getByText('CK2609103DC3')).toBeInTheDocument();
   expect(within(section).getByText('LBE-M5-23')).toBeInTheDocument();
   expect(within(section).getByText('Sesuai kedatangan')).toBeInTheDocument();
+  expect(within(section).queryByText('Tipe berbeda dari kedatangan')).toBeNull();
 
   // Tata letak 1 kolom di ponsel (`grid-cols-1`), 2 kolom di layar lebih lebar (`sm:grid-cols-2`).
   const dl = section.querySelector('dl');
@@ -69,9 +72,20 @@ test('arrival terisi: nomor entry tautan saat canOpen true, info lengkap, lencan
   expect(within(section).getByText('2 Nov 2026')).toBeInTheDocument();
 });
 
+test('arrival dengan itemId berbeda dari serial menampilkan lencana peringatan dan keterangan tipe kedatangan', async () => {
+  await renderInRouter(<ArrivalSection arrival={ARRIVAL} serialItemId="i-lain" />);
+  const section = screen.getByRole('region', { name: 'Kedatangan' });
+  expect(within(section).queryByText('Sesuai kedatangan')).toBeNull();
+  expect(within(section).getByText('Tipe berbeda dari kedatangan')).toBeInTheDocument();
+  expect(within(section).getByText('Kedatangan mencatat: LBE-M5-23')).toBeInTheDocument();
+});
+
 test('arrival dengan canOpen false menampilkan nomor entry sebagai teks biasa tanpa tautan dan No PO kosong sebagai "—"', async () => {
   await renderInRouter(
-    <ArrivalSection arrival={{ ...ARRIVAL, canOpen: false, poNumber: '', others: [] }} />,
+    <ArrivalSection
+      arrival={{ ...ARRIVAL, canOpen: false, poNumber: '', others: [] }}
+      serialItemId="i1"
+    />,
   );
   const section = screen.getByRole('region', { name: 'Kedatangan' });
   expect(within(section).getByText('BM/UNF/2612-0003')).toBeInTheDocument();
