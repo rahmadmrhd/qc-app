@@ -5,6 +5,7 @@
 
 import type { BusinessUnitRefDto, ItemStickerPhotoDto } from './contract';
 import { BRAND_ID_MAX, FIRMWARE_CODE_MAX } from './countrylock-bundle';
+import { QC_FORM_LIMITS, type QcFieldType, type QcFormField, validateQcFields } from './qc-form';
 import type { StickerRule, StickerStatus, StickerSystemKind } from './stickers';
 
 export const DESKTOP_CATALOG_VERSION = 1;
@@ -58,6 +59,11 @@ export interface CatalogItemDto {
   brandId?: string;
   /** Tipe boleh di-inject paralel (Multi-Device). Opsional: server lama tidak mengirimnya (dibaca false). */
   parallelInject?: boolean;
+  /**
+   * Id Form QC aktif milik item (merujuk `qcForms[].id`). Opsional: server lama tidak mengirimnya, dan item tanpa
+   * form aktif tidak memilikinya.
+   */
+  qcFormId?: string;
   businessUnits: BusinessUnitRefDto[];
   /** Stiker yang berlaku bagi item menurut aturan jenis (stiker aktif; urut nama), sudah diselesaikan server. */
   stickerIds: string[];
@@ -71,6 +77,15 @@ export interface CatalogLocationDto {
   name: string;
 }
 
+/** Definisi Form QC (versi terbaru dari form hidup dan aktif) untuk pencatatan offline di desktop. */
+export interface CatalogQcFormDto {
+  id: string;
+  name: string;
+  versionId: string;
+  version: number;
+  fields: QcFormField[];
+}
+
 export interface DesktopCatalogDto {
   version: typeof DESKTOP_CATALOG_VERSION;
   items: CatalogItemDto[];
@@ -81,6 +96,11 @@ export interface DesktopCatalogDto {
    */
   businessUnits?: BusinessUnitRefDto[];
   locations?: CatalogLocationDto[];
+  /**
+   * Definisi Form QC hidup dan aktif (versi terbaru) yang dipakai item katalog. Opsional agar server lama dan cache
+   * lama tetap terbaca.
+   */
+  qcForms?: CatalogQcFormDto[];
   stickerTypes: CatalogStickerTypeDto[];
   stickers: CatalogStickerDto[];
   /** Semua berkas yang dirujuk katalog (hanya ini yang boleh diunduh lewat rute berkas). */
@@ -94,6 +114,8 @@ export const CATALOG_LIMITS = {
   files: 20000,
   /** BU dan lokasi aktif (jauh di bawah ini dalam praktik). */
   targets: 1000,
+  /** Definisi Form QC aktif yang dipakai item katalog. */
+  qcForms: 200,
 } as const;
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
@@ -162,6 +184,55 @@ function validRef(entry: unknown): boolean {
   );
 }
 
+const QC_FIELD_TYPES: ReadonlySet<string> = new Set<QcFieldType>([
+  'section',
+  'text',
+  'textarea',
+  'number',
+  'select',
+  'multi',
+  'passfail',
+  'date',
+]);
+
+function validQcField(entry: unknown): boolean {
+  return (
+    isObject(entry) &&
+    isString(entry.key) &&
+    entry.key.length <= 64 &&
+    isString(entry.type) &&
+    QC_FIELD_TYPES.has(entry.type) &&
+    isString(entry.label) &&
+    isString(entry.help) &&
+    typeof entry.required === 'boolean' &&
+    isString(entry.unit) &&
+    entry.unit.length <= 30 &&
+    isArrayOf(entry.options, QC_FORM_LIMITS.optionsMax, isString)
+  );
+}
+
+function validQcForm(entry: unknown): boolean {
+  if (
+    !isObject(entry) ||
+    !isString(entry.id) ||
+    entry.id === '' ||
+    entry.id.length > 100 ||
+    !isString(entry.name) ||
+    entry.name.trim() === '' ||
+    entry.name.length > 200 ||
+    !isString(entry.versionId) ||
+    entry.versionId === '' ||
+    entry.versionId.length > 100 ||
+    typeof entry.version !== 'number' ||
+    !Number.isInteger(entry.version) ||
+    entry.version < 1 ||
+    !isArrayOf(entry.fields, QC_FORM_LIMITS.fieldsMax, validQcField)
+  ) {
+    return false;
+  }
+  return validateQcFields(entry.fields as QcFormField[]) === null;
+}
+
 function validItem(entry: unknown): boolean {
   return (
     isObject(entry) &&
@@ -175,6 +246,8 @@ function validItem(entry: unknown): boolean {
     (entry.serialCount === undefined || entry.serialCount === 1 || entry.serialCount === 2) &&
     (entry.brandId === undefined ||
       (isString(entry.brandId) && entry.brandId !== '' && entry.brandId.length <= BRAND_ID_MAX)) &&
+    (entry.qcFormId === undefined ||
+      (isString(entry.qcFormId) && entry.qcFormId !== '' && entry.qcFormId.length <= 100)) &&
     isArrayOf(entry.businessUnits, CATALOG_LIMITS.targets, validRef) &&
     isArrayOf(entry.stickerIds, CATALOG_LIMITS.stickers, isString) &&
     isArrayOf(entry.stickerPhotos, 100, validPhoto)
@@ -183,8 +256,10 @@ function validItem(entry: unknown): boolean {
 
 /**
  * Memeriksa bentuk katalog dari server (atau cache lokal) dan mengembalikannya, atau `null` bila rusak. Yang dijaga:
- * versi, jenis tiap bidang, batas jumlah, dan id berkas yang aman dipakai sebagai nama berkas; isi `marks` foto
- * diteruskan apa adanya (hanya ditampilkan, tak pernah dipakai sebagai jalur).
+ * versi, jenis tiap bidang, batas jumlah, id berkas yang aman dipakai sebagai nama berkas, validitas definisi Form QC
+ * (`validateQcFields`), dan konsistensi rujukan `item.qcFormId` (merujuk form yang tak ada di `qcForms` ditolak agar
+ * potret tak konsisten tak pernah diam-diam menghapus kewajiban form); isi `marks` foto diteruskan apa adanya (hanya
+ * ditampilkan, tak pernah dipakai sebagai jalur).
  */
 export function parseDesktopCatalog(value: unknown): DesktopCatalogDto | null {
   if (!isObject(value) || value.version !== DESKTOP_CATALOG_VERSION) return null;
@@ -195,9 +270,21 @@ export function parseDesktopCatalog(value: unknown): DesktopCatalogDto | null {
     !isArrayOf(value.files, CATALOG_LIMITS.files, validFile) ||
     (value.businessUnits !== undefined &&
       !isArrayOf(value.businessUnits, CATALOG_LIMITS.targets, validRef)) ||
-    (value.locations !== undefined && !isArrayOf(value.locations, CATALOG_LIMITS.targets, validRef))
+    (value.locations !== undefined &&
+      !isArrayOf(value.locations, CATALOG_LIMITS.targets, validRef)) ||
+    (value.qcForms !== undefined && !isArrayOf(value.qcForms, CATALOG_LIMITS.qcForms, validQcForm))
   ) {
     return null;
+  }
+  const formIds = new Set<string>();
+  if (value.qcForms !== undefined) {
+    for (const form of value.qcForms as CatalogQcFormDto[]) {
+      if (formIds.has(form.id)) return null;
+      formIds.add(form.id);
+    }
+  }
+  for (const item of value.items as CatalogItemDto[]) {
+    if (item.qcFormId !== undefined && !formIds.has(item.qcFormId)) return null;
   }
   return value as unknown as DesktopCatalogDto;
 }

@@ -398,6 +398,18 @@ Uji dengan perangkat dari Tipe yang "Serial per unit" = 2 di katalog, dan satu T
 | R2 | Isi SN 2 di tabel draf, lalu Simpan ke Catat Serial Number | Unit tersimpan dua nomor; SN 1 tetap dari perangkat; tidak ada baris ganda | |
 | R3 | Inject perangkat dari Tipe biasa | Baris lengkap tanpa kolom SN 2 yang wajib; Simpan tidak tertahan | |
 
+## S. Form QC offline (2026-12-18; spek `2026-12-17-serial-form-qc-custom-design.md` bagian 5.9, keputusan 12)
+
+Prasyarat: minimal satu Tipe `isCountryLock` aktif terhubung ke Form QC aktif di server, dan akun desktop punya izin `serial: edit`.
+
+| # | Langkah | Hasil yang diharapkan | Hasil |
+|---|---|---|---|
+| S1 | Tekan tombol sinkron Data Item (katalog) saat server terjangkau | Katalog terunduh; `<userData>/catalog/catalog.json` memuat `qcForms` dan `qcFormId` pada Tipe berform aktif, sedangkan form nonaktif atau terhapus tidak ikut | |
+| S2 | Matikan jaringan, buka dialog "Catat Serial Number", pilih Tipe berform dan Lokasi, lalu ketik atau pindai SN | Dialog Form QC terbuka memakai definisi dari katalog offline; tombol Lanjut tertahan sampai isian wajib terisi; selesai mengisi, baris masuk ke draft beserta jawaban dan hasilnya | |
+| S3 | Masih tanpa jaringan: tutup dialog, tutup aplikasi sepenuhnya, lalu buka lagi; juga uji inject Country Lock pada Tipe berform | Baris berform bertahan utuh di draft SQLite; baris hasil inject pada Tipe berform masuk draft tanpa jawaban form | |
+| S4 | Nyalakan jaringan kembali, buka dialog "Catat Serial Number", lalu tekan Simpan | Serial dan hasil Form QC tersimpan ke server; detail Serial menampilkan hasil form dan PDF mulai dibuat | |
+| S5 | Di web, ubah isian Form QC sehingga naik versi sementara draft desktop masih menyimpan hasil versi lama; simpan draft ke server, lalu sinkron ulang katalog di desktop dan catat SN baru | Draft versi lama tetap diterima server dan tersimpan dengan versi saat diisi; setelah sinkron ulang katalog, pengisian baru memakai definisi versi terbaru | |
+
 ## Pengisian hasil
 
 - Penguji dan tanggal: 

@@ -331,6 +331,25 @@ describe('kanal draft (jembatan v8)', () => {
     const big = { note: 'x'.repeat(DRAFT_MAX_BYTES + 1) };
     expect(BRIDGE_ARGS.draftSave.safeParse([[big]]).success).toBe(false);
   });
+
+  test('draftSave menerima baris dengan qcForm berukuran maksimum (60 isian x 2000 karakter)', () => {
+    const answers = Object.fromEntries(
+      Array.from({ length: 60 }, (_, i) => [`f${i}`, 'a'.repeat(2000)]),
+    );
+    const row = {
+      clientId: 'cid-1',
+      serial: 'SN001',
+      qcForm: {
+        versionId: 'v1',
+        version: 1,
+        formName: 'Form Penuh',
+        answers,
+        verdict: 'fail',
+        failNote: 'b'.repeat(1000),
+      },
+    };
+    expect(BRIDGE_ARGS.draftSave.safeParse([[row]]).success).toBe(true);
+  });
 });
 
 describe('kanal multi (jembatan v9)', () => {
