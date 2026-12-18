@@ -1,0 +1,236 @@
+import type { Db } from '@server/core/db';
+import type { Env } from '@server/core/env';
+import { liveWhere } from '@server/core/soft-delete';
+import { parseQcFieldsJson } from '@server/modules/qcform/model';
+import { findQcFormAny, findQcFormVersion } from '@server/modules/qcform/repo';
+import type { QcAnswers, QcFormField } from '@shared/qc-form';
+import { publicActorName } from '@shared/serials';
+import { loadSerialRowAny, type SerialRow } from '../repo';
+
+/**
+ * Pemuat bersama hasil Form QC (job PDF, halaman publik, dan rute REST): satu tempat yang tahu cara merangkai hasil,
+ * versi form, nomor unit, label Tipe/BU/lokasi, tanggal uji, pelaku, dan foto bukti entri itu. Hanya membaca.
+ */
+
+export interface QcResultRecord {
+  id: string;
+  serialId: string;
+  eventId: string;
+  formId: string;
+  versionId: string;
+  answers: QcAnswers;
+  verdict: 'pass' | 'fail';
+  failNote: string;
+  publicToken: string;
+  pdfState: 'pending' | 'ready' | 'failed';
+  pdfFileId: string;
+  pdfError: string;
+  revokedAt: string;
+  createdAt: string;
+  createdBy: string;
+}
+
+interface ResultRow {
+  id: string;
+  serial_id: string;
+  event_id: string;
+  form_id: string;
+  version_id: string;
+  answers_json: string;
+  verdict: string;
+  fail_note: string;
+  public_token: string;
+  pdf_state: string;
+  pdf_file_id: string;
+  pdf_error: string;
+  revoked_at: string;
+  created_at: string;
+  created_by: string;
+}
+
+const RESULT_COLUMNS =
+  'id, serial_id, event_id, form_id, version_id, answers_json, verdict, fail_note, public_token, pdf_state, pdf_file_id, pdf_error, revoked_at, created_at, created_by';
+
+/** Jawaban tersimpan -> `QcAnswers`; data rusak dibaca sebagai kosong (tampilan tak boleh gagal). */
+export function parseAnswersJson(text: string): QcAnswers {
+  try {
+    const parsed: unknown = JSON.parse(text);
+    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return {};
+    const answers: QcAnswers = {};
+    for (const [key, value] of Object.entries(parsed)) {
+      if (typeof value === 'string') answers[key] = value;
+      else if (Array.isArray(value) && value.every((v) => typeof v === 'string')) {
+        answers[key] = value as string[];
+      }
+    }
+    return answers;
+  } catch {
+    return {};
+  }
+}
+
+function toRecord(row: ResultRow): QcResultRecord {
+  const pdfState = row.pdf_state.trim();
+  return {
+    id: row.id.trim(),
+    serialId: row.serial_id.trim(),
+    eventId: row.event_id.trim(),
+    formId: row.form_id.trim(),
+    versionId: row.version_id.trim(),
+    answers: parseAnswersJson(row.answers_json),
+    verdict: row.verdict.trim() === 'fail' ? 'fail' : 'pass',
+    failNote: row.fail_note,
+    publicToken: row.public_token.trim(),
+    pdfState: pdfState === 'ready' || pdfState === 'failed' ? pdfState : 'pending',
+    pdfFileId: row.pdf_file_id.trim(),
+    pdfError: row.pdf_error,
+    revokedAt: row.revoked_at.trim(),
+    createdAt: row.created_at,
+    createdBy: row.created_by,
+  };
+}
+
+/** Hasil HIDUP menurut id (terhapus lunak = `null`). */
+export async function findQcResult(db: Db, id: string): Promise<QcResultRecord | null> {
+  const row = await db
+    .prepare(`SELECT ${RESULT_COLUMNS} FROM serial_qc_results WHERE id = ? AND ${liveWhere()}`)
+    .bind(id)
+    .first<ResultRow>();
+  return row ? toRecord(row) : null;
+}
+
+/** Hasil HIDUP menurut token publik (bentuk token sudah diperiksa pemanggil SEBELUM memanggil ini). */
+export async function findQcResultByToken(db: Db, token: string): Promise<QcResultRecord | null> {
+  const row = await db
+    .prepare(
+      `SELECT ${RESULT_COLUMNS} FROM serial_qc_results WHERE public_token = ? AND ${liveWhere()}`,
+    )
+    .bind(token)
+    .first<ResultRow>();
+  return row ? toRecord(row) : null;
+}
+
+/** Foto bukti entri hasil (urut unggah). `pending` = belum `done` dan belum `failed` (masih dikerjakan job foto). */
+export interface QcResultPhoto {
+  proofId: string;
+  state: string;
+  /** Id berkas (`files.id`) bila `done`, selain itu `''`. */
+  fileId: string;
+}
+
+export interface QcResultView {
+  record: QcResultRecord;
+  serial: SerialRow;
+  formName: string;
+  version: number;
+  fields: QcFormField[];
+  /** Satu nomor, atau dua nomor pada unit berpasangan. */
+  serials: string[];
+  itemLabel: string;
+  buLabel: string;
+  locationLabel: string;
+  /** `YYYY-MM-DD`. */
+  testDate: string;
+  /** Nama pelaku versi aman (tanpa surel). */
+  actorName: string;
+  photos: QcResultPhoto[];
+}
+
+interface EventRow {
+  type: string;
+  occurred_on: string;
+  actor_name: string;
+  data_json: string;
+}
+
+function parseData(text: string): Record<string, unknown> {
+  try {
+    const parsed: unknown = JSON.parse(text);
+    return typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)
+      : {};
+  } catch {
+    return {};
+  }
+}
+
+/** Foto bukti entri ini: hanya untuk serial hidup (tabel anak diperiksa lewat induknya). */
+async function loadPhotos(db: Db, serialId: string, eventId: string): Promise<QcResultPhoto[]> {
+  const rows = await db
+    .prepare(
+      `SELECT p.id, p.state, p.file_id FROM serial_proof_photos p JOIN serials s ON s.id = p.serial_id AND ${liveWhere('s')} WHERE p.serial_id = ? AND p.event_id = ? ORDER BY p.created_at ASC, p.id ASC`,
+    )
+    .bind(serialId, eventId)
+    .all<{ id: string; state: string; file_id: string }>();
+  return rows.results.map((row) => ({
+    proofId: row.id.trim(),
+    state: row.state.trim(),
+    fileId: row.file_id.trim(),
+  }));
+}
+
+/**
+ * Merangkai pandangan lengkap satu hasil. `null` bila serialnya tak ada. Serial TERHAPUS tetap dimuat (`serial.deleted_at`
+ * terisi; pemanggil yang menolaknya) tetapi tanpa foto dan pelaku kejadian (tabel anak hanya dibaca untuk serial hidup).
+ */
+export async function loadQcResultView(
+  env: Env,
+  record: QcResultRecord,
+): Promise<QcResultView | null> {
+  const serial = await loadSerialRowAny(env.DB, record.serialId);
+  if (!serial) return null;
+  const [form, version] = await Promise.all([
+    findQcFormAny(env.DB, record.formId),
+    findQcFormVersion(env.DB, record.versionId),
+  ]);
+  const live = serial.deleted_at === '';
+  const event = live
+    ? await env.DB.prepare(
+        `SELECT e.type, e.occurred_on, e.actor_name, e.data_json FROM serial_events e JOIN serials s ON s.id = e.serial_id AND ${liveWhere('s')} WHERE e.id = ? AND e.serial_id = ?`,
+      )
+        .bind(record.eventId, record.serialId)
+        .first<EventRow>()
+    : null;
+  const data = parseData(event?.data_json ?? '{}');
+  const bu = (data.bu as { toCode?: unknown } | undefined)?.toCode;
+  const buCode = typeof bu === 'string' && bu !== '' ? bu : serial.bu_code.trim();
+  const buName = serial.bu_name.trim();
+  const eventLocation = typeof data.locationName === 'string' ? data.locationName : '';
+  const serials = [serial.serial, ...(serial.serial2 === '' ? [] : [serial.serial2])];
+  const actor = event?.actor_name ?? '';
+  return {
+    record,
+    serial,
+    formName: form?.name ?? '',
+    version: version?.version ?? 0,
+    fields: version ? parseQcFieldsJson(version.fieldsJson) : [],
+    serials,
+    itemLabel: `${serial.brand_name ?? ''} ${(serial.model ?? '').trim()}`.trim(),
+    buLabel: buName !== '' && buName !== buCode ? `${buCode} (${buName})` : buCode,
+    locationLabel: eventLocation !== '' ? eventLocation : (serial.location_name ?? ''),
+    testDate:
+      event?.type.trim() === 'recheck' && event.occurred_on.trim() !== ''
+        ? event.occurred_on.trim()
+        : serial.test_date.trim(),
+    actorName: publicActorName(actor !== '' ? actor : record.createdBy),
+    photos: live ? await loadPhotos(env.DB, record.serialId, record.eventId) : [],
+  };
+}
+
+/** Foto yang MASIH dikerjakan (belum `done`, belum `failed`): PDF belum boleh dibuat selama ada. */
+export function hasPendingPhotos(photos: readonly QcResultPhoto[]): boolean {
+  return photos.some((photo) => photo.state !== 'done' && photo.state !== 'failed');
+}
+
+/** Foto yang ikut tampil (selesai dan berkas ada), urut unggah; label `Foto <n>` menghitung hanya yang tampil. */
+export function shownPhotos(
+  photos: readonly QcResultPhoto[],
+): { id: string; label: string; proofId: string }[] {
+  return photos
+    .filter((photo) => photo.state === 'done' && photo.fileId !== '')
+    .map((photo, index) => ({
+      id: photo.fileId,
+      proofId: photo.proofId,
+      label: `Foto ${index + 1}`,
+    }));
+}

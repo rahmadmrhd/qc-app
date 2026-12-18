@@ -7,9 +7,18 @@ import { backupVerifyHandler } from '../backup/verify-job';
 import { qrExportHandler } from '../qrcode/export';
 import { serialAlertHandler } from '../serial/alert-job';
 import { serialProofHandler } from '../serial/proof/job';
+import { serialQcPdfHandler } from '../serial/qc-pdf/job';
 import { cleanupHandler } from './cleanup';
 import type { JobRecord } from './repo';
-import { claimStep, completeStep, failJob, findJob, releaseLease, saveState } from './repo';
+import {
+  claimStep,
+  completeStep,
+  delayLease,
+  failJob,
+  findJob,
+  releaseLease,
+  saveState,
+} from './repo';
 import { sheetsExportHandler } from './sheets-job';
 
 /** Percobaan maksimum per langkah untuk galat sementara (jaringan, jembatan) sebelum job ditandai gagal. */
@@ -35,6 +44,11 @@ export interface StepOutcome {
   progress: number;
   /** Ada = job selesai dengan hasil ini. */
   done?: { result: string };
+  /**
+   * Ada = langkah ini BELUM dapat dikerjakan (menunggu pihak lain, mis. foto bukti yang masih diproses): langkah tidak
+   * maju dan tidak menghabiskan percobaan; job ditunda sebanyak ini lalu langkah yang sama dijalankan lagi.
+   */
+  wait?: { delaySeconds: number };
 }
 
 export interface JobHandler {
@@ -60,19 +74,23 @@ function handlerOf(kind: JobKind): JobHandler {
       return serialAlertHandler;
     case 'serial_proof':
       return serialProofHandler;
+    case 'serial_qc_pdf':
+      return serialQcPdfHandler;
   }
 }
 
 /**
  * Hasil satu langkah: `skipped` = tidak ada yang dikerjakan (job hilang/selesai atau langkah dipegang pengolah
  * lain); `advanced` = langkah tersimpan dan masih ada langkah berikutnya; `finished`/`failed` = job berakhir;
- * `retry` = galat sementara, lease dilepas dan pemanggil menunda sebelum mencoba lagi.
+ * `retry` = galat sementara, lease dilepas dan pemanggil menunda sebelum mencoba lagi; `waiting` = langkah menunggu
+ * pihak lain (`StepOutcome.wait`): job sudah ditunda lewat lease (bukan percobaan ulang), pemanggil tak perlu berbuat apa pun.
  */
 export type StepResult =
   | { kind: 'skipped' }
   | { kind: 'advanced' }
   | { kind: 'finished' }
   | { kind: 'failed' }
+  | { kind: 'waiting' }
   | { kind: 'retry'; delaySeconds: number };
 
 function parseState(text: string): JobState {
@@ -133,6 +151,12 @@ export async function runJobStep(env: Env, jobId: string, attempts: number): Pro
     }
     await failJob(env, job, text, state, nowIso(env));
     return { kind: 'failed' };
+  }
+  if (outcome.wait) {
+    // Tunda tanpa memajukan langkah: lease dipakai sebagai jeda (job muncul lagi di runner sesudah jedanya lewat).
+    await saveState(env, job.id, state);
+    await delayLease(env, job.id, nowOf(env) + outcome.wait.delaySeconds * 1000);
+    return { kind: 'waiting' };
   }
   const saved = await completeStep(
     env,

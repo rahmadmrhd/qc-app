@@ -13,7 +13,7 @@ export const SERVER_PATH_DENYLIST: RegExp[] = [
   /^\/auth(?:[/?]|$)/,
   /^\/sync(?:[/?]|$)/,
   // Hanya pada PATH (sebelum `?`): titik di dalam query, mis. `/handover?q=a/b.c`, bukan berkas.
-  // Kecuali `/laporan/<token>` dan `/dashboard-publik/<token>`: token tautan publik memuat titik tetapi itu rute
-  // klien (cangkang SPA).
-  /^(?!\/(?:laporan|dashboard-publik)\/)[^?]*\/[^/?]+\.[^/?]+(?:\?|$)/,
+  // Kecuali `/laporan/<token>`, `/dashboard-publik/<token>`, dan `/hasil-qc/<token>`: token tautan publik memuat titik
+  // (atau, pada hasil Form QC, diperlakukan sama) tetapi itu rute klien (cangkang SPA).
+  /^(?!\/(?:laporan|dashboard-publik|hasil-qc)\/)[^?]*\/[^/?]+\.[^/?]+(?:\?|$)/,
 ];

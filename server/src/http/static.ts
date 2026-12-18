@@ -3,8 +3,8 @@ import { resolve, sep } from 'node:path';
 
 /** Aset berhash (Vite menaruhnya di `/assets/`): isi tak berubah untuk nama yang sama. */
 const IMMUTABLE_PREFIX = '/assets/';
-/** Rute klien yang segmen terakhirnya boleh memuat titik (token tautan laporan rusak dan dashboard publik). */
-const CLIENT_TOKEN_PREFIXES = ['/laporan/', '/dashboard-publik/'];
+/** Rute klien yang segmen terakhirnya boleh memuat titik (token tautan laporan rusak, dashboard publik, dan hasil Form QC). */
+const CLIENT_TOKEN_PREFIXES = ['/laporan/', '/dashboard-publik/', '/hasil-qc/'];
 const IMMUTABLE_CACHE = 'public, max-age=31536000, immutable';
 /** Berkas lain (terutama `index.html`) selalu divalidasi ulang agar rilis baru langsung terlihat. */
 const REVALIDATE_CACHE = 'no-cache';
@@ -58,8 +58,8 @@ export function serveStatic(staticDir: string, method: string, pathname: string)
     );
   }
   const last = decoded.split('/').pop() ?? '';
-  // `/laporan/<token>` (tautan surel laporan rusak) dan `/dashboard-publik/<token>` memuat titik di tokennya
-  // (`v1.<id>.<exp>.<sig>`): itu rute klien, bukan berkas, jadi tetap dijawab cangkang SPA.
+  // `/laporan/<token>` (tautan surel laporan rusak), `/dashboard-publik/<token>`, dan `/hasil-qc/<token>` (hasil Form QC)
+  // adalah rute klien bertoken, bukan berkas: tokennya dapat memuat titik, jadi tetap dijawab cangkang SPA.
   const clientRoute = CLIENT_TOKEN_PREFIXES.some((prefix) => decoded.startsWith(prefix));
   if (last.includes('.') && decoded !== '/' && !clientRoute) {
     return new Response('Not Found', { status: 404 });
@@ -68,7 +68,7 @@ export function serveStatic(staticDir: string, method: string, pathname: string)
   if (index === null) {
     return new Response('Aplikasi web belum dibangun: jalankan `bun run build`.', { status: 404 });
   }
-  // Cangkang halaman bertoken (`/laporan/`, `/dashboard-publik/`): tak boleh diindeks, juga sebelum JavaScript jalan
+  // Cangkang halaman bertoken (`/laporan/`, `/dashboard-publik/`, `/hasil-qc/`): tak boleh diindeks, juga sebelum JavaScript jalan
   // (meta `robots` dipasang klien lewat efek, terlalu lambat bagi perayap yang tak menjalankan skrip).
   return fileResponse(index, REVALIDATE_CACHE, clientRoute ? { 'x-robots-tag': 'noindex' } : {});
 }

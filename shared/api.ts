@@ -826,6 +826,27 @@ export const API_ROUTES: { [M in ApiId]: ApiRouteDef } = {
   'serialProofs.remove': { verb: 'DELETE', path: '/serial-proofs/{id}' },
   'serialProofs.retry': { verb: 'POST', path: '/serial-proofs/{id}/retry', status: 200 },
   'serialProofs.replace': { verb: 'POST', path: '/serial-proofs/{photoId}/replace', status: 200 },
+  // Hasil Form QC (PDF, tautan publik): tanpa rute statis yang bertabrakan dengan `/serial-qc-results/{id}`. `pdf` TANPA `etag`
+  // dan `cache: 'revalidate'` (`private, no-cache`): berkas diganti saat "Buat ulang PDF", jadi tak boleh `immutable`.
+  'serialQcResults.get': { verb: 'GET', path: '/serial-qc-results/{id}' },
+  'serialQcResults.pdf': {
+    verb: 'GET',
+    path: '/serial-qc-results/{id}/pdf',
+    binary: 'response',
+    download: {
+      bytesField: 'bytes',
+      mimeField: 'mime',
+      filenameField: 'filename',
+      echo: ['id'],
+      cache: 'revalidate',
+    },
+  },
+  'serialQcResults.regenerate': {
+    verb: 'POST',
+    path: '/serial-qc-results/{id}/regenerate',
+    status: 200,
+  },
+  'serialQcResults.revoke': { verb: 'POST', path: '/serial-qc-results/{id}/revoke', status: 200 },
   'postelSettings.get': { verb: 'GET', path: '/postel-settings', etag: 'updatedAt' },
   'postelSettings.save': {
     verb: 'PUT',

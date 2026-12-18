@@ -49,6 +49,7 @@ import type { PartialPermissionMap, PermissionMap } from './permissions';
 import type { PostelCondition, PostelRole } from './postel';
 import type { QcAnswers, QcFormField } from './qc-form';
 import type { QrExportStatus, QrLayout, QrLinkSource, QrNamePlacement, QrStyle } from './qrcode';
+import type { SerialQcPhotoDto } from './serial-qc-public';
 import type {
   WarehouseDispatchKind,
   WarehouseDispatchMode,
@@ -2780,6 +2781,10 @@ export interface ApiContract {
   'serialProofs.remove': { input: RemoveSerialProofInput; output: { id: string } };
   'serialProofs.retry': { input: RetrySerialProofInput; output: SerialProofPhotoDto };
   'serialProofs.replace': { input: ReplaceSerialProofInput; output: SerialProofPhotoDto };
+  'serialQcResults.get': { input: GetSerialQcResultInput; output: SerialQcResultDto };
+  'serialQcResults.pdf': { input: GetSerialQcResultInput; output: SerialQcResultPdfDto };
+  'serialQcResults.regenerate': { input: GetSerialQcResultInput; output: SerialQcResultDto };
+  'serialQcResults.revoke': { input: GetSerialQcResultInput; output: SerialQcResultDto };
   'postelFiles.upload': { input: UploadPostelFileInput; output: PostelAttachmentDto };
   'postelFiles.get': { input: GetPostelFileInput; output: PostelFileContentDto };
   'notifications.list': { input: ListNotificationsInput; output: NotificationListDto };
@@ -3194,6 +3199,30 @@ export interface SerialQcResultSummaryDto {
   publicUrl?: string;
   createdAt: string;
   createdBy: string;
+}
+/** Hasil Form QC lengkap (`serialQcResults.*`): ringkasan + nomor unit, label Tipe, tanggal uji, dan foto bukti. */
+export interface SerialQcResultDto extends SerialQcResultSummaryDto {
+  serialId: string;
+  /** Satu nomor, atau dua nomor pada unit berpasangan. */
+  serials: string[];
+  itemLabel: string;
+  /** `YYYY-MM-DD`. */
+  testDate: string;
+  /** Tautan publik sudah dicabut (`publicUrl` tiada). */
+  revoked: boolean;
+  /** Foto bukti entri ini (`done`); `id` = id berkas, dibaca lewat `files.get`. */
+  photos: SerialQcPhotoDto[];
+}
+export interface GetSerialQcResultInput {
+  id: string;
+}
+/** Unduhan PDF hasil Form QC (`serialQcResults.pdf`; hanya bila `pdfState` = `ready`). */
+export interface SerialQcResultPdfDto {
+  id: string;
+  mime: string;
+  bytes: Uint8Array;
+  /** Nama unduhan: `qc-<SN>.pdf`, dibersihkan. */
+  filename: string;
 }
 /** Satu baris pada `serials.saveBatch`; `clientId` = kunci idempoten per baris. */
 export interface SerialRowInput {
@@ -3862,6 +3891,19 @@ export interface SerialItemOptionDto {
   proofMin: number;
   /** Serial per unit (1 atau 2); tidak ada = 1. */
   serialCount?: 1 | 2;
+  /**
+   * Form QC tertaut: hanya bila `items.qc_form_id` menunjuk form HIDUP dan aktif; isian = versi TERBARU form itu.
+   * Tiada = Tipe tanpa form (alur Catat lama).
+   */
+  qcForm?: SerialItemQcFormDto;
+}
+/** Definisi Form QC (versi terbaru) yang dibutuhkan dialog Catat. */
+export interface SerialItemQcFormDto {
+  formId: string;
+  name: string;
+  versionId: string;
+  version: number;
+  fields: QcFormField[];
 }
 export interface ListSerialItemOptionsInput {
   query?: string;
@@ -3949,7 +3991,8 @@ export type JobKind =
   | 'db_backup'
   | 'backup_verify'
   | 'serial_alert'
-  | 'serial_proof';
+  | 'serial_proof'
+  | 'serial_qc_pdf';
 export type JobStatus = 'queued' | 'running' | 'done' | 'failed';
 
 export interface GetJobInput {

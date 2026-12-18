@@ -12,6 +12,7 @@ import {
   validateQcAnswers,
 } from '@shared/qc-form';
 import { BIDI_RANGES } from '@shared/text';
+import { serialQcPdfJobStmt } from './qc-pdf/job';
 
 export const QC_FORM_REQUIRED_MESSAGE = 'Item ini memakai Form QC: isi form-nya lebih dulu';
 export const QC_FORM_NOT_ALLOWED_MESSAGE = 'Item ini tidak memakai Form QC';
@@ -141,7 +142,7 @@ export async function resolveQcResult(
 
 /**
  * Pernyataan penyimpan hasil, menempel pada `eventId` (kejadian `recorded`/`recheck` dalam `batch()` yang sama). Tak
- * mengubah status serial: verdict hanya catatan.
+ * mengubah status serial: verdict hanya catatan. Job `serial_qc_pdf` ikut di batch yang sama (tak ada hasil tanpa job).
  */
 export function qcResultStmts(
   env: Env,
@@ -173,6 +174,7 @@ export function qcResultStmts(
         ctx.now,
         ctx.actorEmail,
       ),
+      serialQcPdfJobStmt(env, plan.resultId),
     ],
   };
 }

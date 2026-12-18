@@ -6,6 +6,7 @@ import { appError, isAppError, staleError } from '@server/core/errors';
 import { deletedWhere, liveWhere } from '@server/core/soft-delete';
 import type { UserContext } from '@server/modules/access/context';
 import { mapDuplicateError } from '@server/modules/access/repo';
+import { parseQcFieldsJson } from '@server/modules/qcform/model';
 // Impor efek-samping: mendaftarkan pendengar stok bus event (`core/events.ts`). Kode di berkas ini tidak memakai
 // apa pun dari modul stiker; pemotongan stok hanya datang lewat `statementsFor`.
 import '@server/modules/sticker/serial-listener';
@@ -26,6 +27,7 @@ import type {
   SerialEventDto,
   SerialItemOptionDto,
   SerialItemOptionsPageDto,
+  SerialItemQcFormDto,
   SerialListInput,
   SerialListOutput,
   SerialLocationOptionsDto,
@@ -114,6 +116,15 @@ interface OptionRow {
   proof_required: number | string;
   proof_min: number | string;
   serial_count: number | string;
+  qc_form_id: string | null;
+}
+
+interface OptionFormRow {
+  id: string;
+  name: string;
+  version_id: string;
+  version: number | string;
+  fields_json: string;
 }
 
 const placeholders = (count: number): string => Array.from({ length: count }, () => '?').join(',');
@@ -159,7 +170,7 @@ export async function queryItemOptions(
   }
   const effectiveLimit = byIds ? (input.itemIds?.length ?? 0) : limit;
   const rows = await env.DB.prepare(
-    `SELECT i.id, b.name AS brand_name, i.model, i.\`key\`, i.proof_required, i.proof_min, i.serial_count FROM items i LEFT JOIN brands b ON b.id = i.brand_id WHERE ${liveWhere('i')} AND ${where.join(' AND ')} ORDER BY i.\`key\` LIMIT ?`,
+    `SELECT i.id, b.name AS brand_name, i.model, i.\`key\`, i.proof_required, i.proof_min, i.serial_count, i.qc_form_id FROM items i LEFT JOIN brands b ON b.id = i.brand_id WHERE ${liveWhere('i')} AND ${where.join(' AND ')} ORDER BY i.\`key\` LIMIT ?`,
   )
     .bind(...binds, effectiveLimit + 1)
     .all<OptionRow>();
@@ -178,8 +189,30 @@ export async function queryItemOptions(
       links.set(row.item_id.trim(), list);
     }
   }
+  // Form QC tertaut: hanya form HIDUP dan aktif, versi TERBARU (`current_version_id`).
+  const formIds = [
+    ...new Set(page.map((row) => (row.qc_form_id ?? '').trim()).filter((formId) => formId !== '')),
+  ];
+  const forms = new Map<string, SerialItemQcFormDto>();
+  if (formIds.length > 0) {
+    const formRows = await env.DB.prepare(
+      `SELECT f.id, f.name, v.id AS version_id, v.version, v.fields_json FROM qc_forms f JOIN qc_form_versions v ON v.id = f.current_version_id WHERE ${liveWhere('f')} AND f.status = 'active' AND f.id IN (${placeholders(formIds.length)})`,
+    )
+      .bind(...formIds)
+      .all<OptionFormRow>();
+    for (const form of formRows.results) {
+      forms.set(form.id.trim(), {
+        formId: form.id.trim(),
+        name: form.name,
+        versionId: form.version_id.trim(),
+        version: Number(form.version),
+        fields: parseQcFieldsJson(form.fields_json),
+      });
+    }
+  }
   const items = page.map((row): SerialItemOptionDto => {
     const buOptions = links.get(row.id.trim()) ?? [];
+    const qcForm = forms.get((row.qc_form_id ?? '').trim());
     return {
       id: row.id.trim(),
       label: `${row.brand_name ?? ''} ${row.model.trim()}`.trim(),
@@ -189,6 +222,7 @@ export async function queryItemOptions(
       proofMin: Number(row.proof_min),
       // Item berpasangan: pemilih di Catat Serial memakainya untuk menampilkan field SN 2 (tiada = 1).
       ...(Number(row.serial_count) === 2 ? { serialCount: 2 as const } : {}),
+      ...(qcForm ? { qcForm } : {}),
     };
   });
   return {

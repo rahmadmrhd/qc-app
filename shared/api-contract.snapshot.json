@@ -1434,6 +1434,35 @@
     }
   },
   {
+    "id": "serialQcResults.get",
+    "verb": "GET",
+    "path": "/serial-qc-results/{id}",
+    "status": 200
+  },
+  {
+    "id": "serialQcResults.pdf",
+    "verb": "GET",
+    "path": "/serial-qc-results/{id}/pdf",
+    "status": 200,
+    "download": {
+      "bytesField": "bytes",
+      "mimeField": "mime",
+      "filenameField": "filename"
+    }
+  },
+  {
+    "id": "serialQcResults.regenerate",
+    "verb": "POST",
+    "path": "/serial-qc-results/{id}/regenerate",
+    "status": 200
+  },
+  {
+    "id": "serialQcResults.revoke",
+    "verb": "POST",
+    "path": "/serial-qc-results/{id}/revoke",
+    "status": 200
+  },
+  {
     "id": "serialReports.actBatch",
     "verb": "POST",
     "path": "/serial-reports/{id}/act-batch",

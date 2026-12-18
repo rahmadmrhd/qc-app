@@ -18,6 +18,7 @@ import { publicDashboardApp } from '@server/modules/dashboard/public-routes';
 import { desktopApp } from '@server/modules/desktop/routes';
 import { notificationStreamApp } from '@server/modules/notification/stream-routes';
 import { publicSerialApp } from '@server/modules/serial/public-routes';
+import { publicQcResultApp } from '@server/modules/serial/qc-public-routes';
 import { getRoutes } from '@server/routes';
 import { API_ROUTES } from '@shared/api';
 import { announcedApis, apiVersionsInUse, MIN_CLIENT, restBase } from '@shared/api-versions';
@@ -54,6 +55,8 @@ export function createApp(routes: RouteTable): Hono<AppBindings> {
   // Halaman publik laporan rusak (tautan bertanda tangan, tanpa sesi): di luar `API_ROUTES` dan OpenAPI; dipasang SEBELUM
   // catch-all statis di bawah.
   app.route('/api/public', publicSerialApp);
+  // Halaman publik hasil Form QC (token acak, tanpa sesi): aturan sama; sub-aplikasi sendiri agar pembatas dan token terpisah.
+  app.route('/api/public', publicQcResultApp);
   // Halaman publik dashboard (tautan bertanda tangan, tanpa sesi): aturan sama dengan di atas, di luar `API_ROUTES`.
   app.route('/api/public', publicDashboardApp);
   // Data awal klien = `GET /api/v1/me` (id `auth.me`, tabel REST).
