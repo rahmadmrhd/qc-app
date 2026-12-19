@@ -42,6 +42,7 @@ import { WysiwygEditor } from '@/modules/markdown/wysiwyg-editor';
 import { lockedLocationOf, todayWib } from '../lib/locations';
 import { createSerialMentionExtension } from '../lib/mention-extension';
 import { usePairMode } from '../lib/pair-mode';
+import { loadReportPrefill } from '../lib/report-prefill';
 import { useSerialLocations } from '../lib/use-serial-locations';
 import { discardProofPhotos, serialBuOptionsQueryOptions, useCreateSerialReport } from '../queries';
 import { ReportPhotoGallery } from './report-photo-gallery';
@@ -66,6 +67,8 @@ export interface ReportPageProps {
   onCancel: () => void;
   /** Beri tahu rute induk agar penjaga navigasi (`useBlocker`) tahu form punya isi belum disimpan. */
   onDirtyChange?: (dirty: boolean) => void;
+  /** Id serial terpilih dari daftar (aksi massal "Buat laporan"); nomornya diambil dari `report-prefill`. */
+  prefillIds?: string[];
 }
 
 const FEEDBACK_TEXT = {
@@ -88,6 +91,7 @@ export function ReportPage({
   onOpenSerial,
   onCancel,
   onDirtyChange,
+  prefillIds,
 }: ReportPageProps) {
   const me = useMe();
   const desktop = useIsDesktop();
@@ -318,6 +322,15 @@ export function ReportPage({
 
     return 'added';
   }, []);
+
+  // Isian awal dari daftar Serial (aksi massal): dijalankan sekali setelah daftar BU tulis termuat.
+  const prefilledRef = useRef(false);
+  useEffect(() => {
+    if (prefilledRef.current || buPending || !prefillIds || prefillIds.length === 0) return;
+    prefilledRef.current = true;
+    const serials = loadReportPrefill(prefillIds);
+    if (serials.length > 0) handleScanSubmit(serials.join('\n'));
+  }, [buPending, prefillIds, handleScanSubmit]);
 
   function updateRow(key: string, patch: Partial<DraftReportUnit>) {
     setRows((prev) => {

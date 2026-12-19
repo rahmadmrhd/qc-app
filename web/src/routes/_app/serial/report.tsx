@@ -1,3 +1,4 @@
+import { SERIAL_REPORT_LIMITS } from '@shared/serials';
 import { createFileRoute, useBlocker } from '@tanstack/react-router';
 import { useRef } from 'react';
 import { useStackNavigation } from '@/hooks/use-stack-navigation';
@@ -6,6 +7,15 @@ import { requirePermission } from '@/modules/auth/permissions';
 import { ReportPage } from '@/modules/serial/components/report-page';
 
 export const Route = createFileRoute('/_app/serial/report')({
+  validateSearch: (search: Record<string, unknown>): { ids?: string[] } => {
+    const ids = Array.isArray(search.ids)
+      ? [...new Set(search.ids.filter((id): id is string => typeof id === 'string'))].slice(
+          0,
+          SERIAL_REPORT_LIMITS.unitsMax,
+        )
+      : [];
+    return ids.length > 0 ? { ids } : {};
+  },
   staticData: { crumb: 'Lapor Rusak', locationAware: true },
   beforeLoad: ({ context }) => requirePermission(context.queryClient, 'serial', 'edit'),
   component: ReportRoute,
@@ -16,6 +26,7 @@ const LEAVE_MESSAGE =
 
 function ReportRoute() {
   const stack = useStackNavigation();
+  const { ids } = Route.useSearch();
   const dirty = useRef(false);
 
   useBlocker({
@@ -25,6 +36,7 @@ function ReportRoute() {
 
   return (
     <ReportPage
+      {...(ids ? { prefillIds: ids } : {})}
       onCancel={() => stack.pop({ to: '/serial' })}
       onDirtyChange={(next) => {
         dirty.current = next;

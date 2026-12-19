@@ -1,3 +1,4 @@
+import { formatBuLabel } from '@shared/business-units';
 import type { SerialItemQcFormDto } from '@shared/contract';
 import { useQuery } from '@tanstack/react-query';
 import { type RefObject, useCallback, useRef, useState } from 'react';
@@ -102,15 +103,38 @@ export function QcScanDialog({
     const match = lookup.data?.found.find((entry) => entry.itemId === qc.itemId);
     const definition = qc.definition ?? match?.qcForm;
     if (!definition) return null;
+    // Serial yang sudah tercatat = cek ulang: BU dibatasi `recheckBuIds` (bawaan BU saat ini bila termasuk).
+    const keepsDefaultBu = match === undefined || match.recheckBuIds.includes(qc.buId);
+    const recheckBu =
+      match && !keepsDefaultBu
+        ? match.recheckBuIds.includes(match.buId)
+          ? { id: match.buId, label: formatBuLabel({ code: match.buCode, name: match.buName }) }
+          : { id: '', label: '' }
+        : { id: qc.buId, label: info.buLabel };
     return (
       <QcFormDialog
         item={{
           itemId: qc.itemId,
           itemLabel: info.itemLabel,
-          buId: qc.buId,
-          buLabel: info.buLabel,
+          buId: recheckBu.id,
+          buLabel: recheckBu.label,
           locationLabel: info.locationLabel,
         }}
+        verify={{
+          testDate: info.testDate,
+          locationId: info.locationId ?? '',
+          locationLabel: info.locationLabel,
+          sample: info.sample ?? false,
+          note: info.note ?? '',
+          ...(match
+            ? {
+                recheckSerialId: match.id,
+                recheckBuIds: match.recheckBuIds,
+                currentBu: { id: match.buId, code: match.buCode, name: match.buName },
+              }
+            : {}),
+        }}
+        isKnown={isKnown}
         serials={serials}
         definition={definition}
         recheckSeed={match?.qcResult}
@@ -122,16 +146,18 @@ export function QcScanDialog({
         stamp={info.stamp}
         onCancel={onClose}
         onDone={(result) => {
-          const [serial, serial2] = serials;
+          const [serial, serial2] = result.serials ?? serials;
+          const edited = result.info;
           onConfirm({
             clientId: ownerId,
             serial: serial ?? '',
             ...(serial2 !== undefined ? { serial2 } : {}),
-            testDate: info.testDate,
-            locationId: info.locationId ?? '',
-            locationLabel: info.locationLabel,
-            sample: info.sample ?? false,
-            note: info.note ?? '',
+            testDate: edited?.testDate ?? info.testDate,
+            locationId: edited?.locationId ?? info.locationId ?? '',
+            locationLabel: edited?.locationLabel ?? info.locationLabel,
+            sample: edited?.sample ?? info.sample ?? false,
+            note: edited?.note ?? info.note ?? '',
+            ...(edited ? { buId: edited.buId, buLabel: edited.buLabel } : {}),
             photos: result.photos,
             qcForm: result.qcForm,
             stickers: result.stickers,
@@ -147,6 +173,7 @@ export function QcScanDialog({
       <ScanShell
         full={full}
         pair={isPair}
+        itemId={qc.itemId}
         isKnownRef={isKnownRef}
         onScanned={onScanned}
         onClose={onClose}
@@ -160,6 +187,7 @@ export function QcScanDialog({
 function ScanShell({
   full,
   pair,
+  itemId,
   isKnownRef,
   onScanned,
   onClose,
@@ -168,6 +196,7 @@ function ScanShell({
 }: {
   full: boolean;
   pair: boolean;
+  itemId: string;
   isKnownRef: RefObject<IsKnown>;
   onScanned: (serial: string, serial2?: string) => void;
   onClose: () => void;
@@ -214,6 +243,7 @@ function ScanShell({
           </AlertDialogDescription>
           <ScanStep
             pair={pair}
+            itemId={itemId}
             isKnownRef={isKnownRef}
             onScanned={onScanned}
             onCancel={onClose}

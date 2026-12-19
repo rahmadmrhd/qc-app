@@ -6,7 +6,7 @@ import {
   serialProblem,
   splitSerialInput,
 } from '@shared/serials';
-import { Camera, FileText, Trash2 } from 'lucide-react';
+import { Camera, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -25,6 +25,7 @@ import { PairSerialField } from './pair-serial-field';
 import { SerialItemPicker } from './serial-item-picker';
 import { SerialLocationField } from './serial-location-field';
 import { UnitNoteDialog } from './unit-note-dialog';
+import { UnitNotePreview } from './unit-note-preview';
 import { UnitPhotoDialog } from './unit-photo-dialog';
 
 export interface DraftReportUnit {
@@ -332,7 +333,8 @@ export function ReportUnitsDraftList({
                 <TableHead>Serial Number</TableHead>
                 <TableHead className="min-w-48">Item</TableHead>
                 <TableHead className="min-w-44">Lokasi</TableHead>
-                <TableHead className="w-48 text-right">Catatan & Foto</TableHead>
+                <TableHead className="min-w-56">Catatan</TableHead>
+                <TableHead className="w-40 text-right">Foto</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -417,20 +419,17 @@ export function ReportUnitsDraftList({
                         />
                       )}
                     </TableCell>
+                    <TableCell className="min-w-56 max-w-80 align-top">
+                      <UnitNotePreview
+                        note={row.unitNote}
+                        disabled={disabled}
+                        onEdit={() => setNoteKey(row.key)}
+                        editLabel={`${row.unitNote.trim() !== '' ? 'Ubah catatan' : 'Tambah catatan'} ${serialLabel(row)}`}
+                        emptyText="Belum ada catatan"
+                      />
+                    </TableCell>
                     <TableCell className="align-top text-right">
                       <div className="flex items-center justify-end gap-1">
-                        <Button
-                          type="button"
-                          size="sm"
-                          color={row.unitNote.trim() !== '' ? 'primary' : 'secondary'}
-                          variant={row.unitNote.trim() !== '' ? 'soft' : 'outline'}
-                          disabled={disabled}
-                          onClick={() => setNoteKey(row.key)}
-                          aria-label={`Catatan ${serialLabel(row)}`}
-                        >
-                          <FileText className="mr-1 size-3.5" aria-hidden="true" />
-                          {row.unitNote.trim() !== '' ? 'Catatan ✓' : 'Catatan'}
-                        </Button>
                         <Button
                           type="button"
                           size="sm"
@@ -550,18 +549,16 @@ export function ReportUnitsDraftList({
 
                 {rowErr ? <p className="text-xs text-destructive-text">{rowErr}</p> : null}
 
-                <div className="flex flex-wrap gap-2">
-                  <Button
-                    type="button"
-                    size="sm"
-                    color={row.unitNote.trim() !== '' ? 'primary' : 'secondary'}
-                    variant={row.unitNote.trim() !== '' ? 'soft' : 'outline'}
+                <div className="rounded-md border bg-muted/30 p-2">
+                  <UnitNotePreview
+                    note={row.unitNote}
                     disabled={disabled}
-                    onClick={() => setNoteKey(row.key)}
-                  >
-                    <FileText className="mr-1.5 size-3.5" aria-hidden="true" />
-                    {row.unitNote.trim() !== '' ? 'Ubah catatan' : 'Catatan'}
-                  </Button>
+                    onEdit={() => setNoteKey(row.key)}
+                    editLabel={`${row.unitNote.trim() !== '' ? 'Ubah catatan' : 'Tambah catatan'} ${serialLabel(row)}`}
+                    emptyText="Belum ada catatan"
+                  />
+                </div>
+                <div className="flex flex-wrap gap-2">
                   <Button
                     type="button"
                     size="sm"

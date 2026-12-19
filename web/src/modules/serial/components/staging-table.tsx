@@ -23,10 +23,12 @@ import {
 } from '../lib/draft';
 import { serialLabel } from '../lib/labels';
 import { noteSummary } from '../lib/note-summary';
+import { type QcVerdict, rowFailNoteMissing } from '../lib/qc-form';
 import type { StampPreviewInput } from '../lib/stamp-preview';
 import { PairSerialField, type PairSerialValue } from './pair-serial-field';
 import { type ProofFieldUploads, ProofPhotoField } from './proof-photo-field';
 import { QcFormBadge } from './qc-form-badge';
+import { RowVerdictControl } from './row-verdict';
 
 export interface StagingTableProps {
   rows: readonly StagingRow[];
@@ -43,6 +45,8 @@ export interface StagingTableProps {
   /** Slot yang berikutnya diisi scan: baris dan nomor slot (hanya untuk menyorot field). */
   activeSlot?: { clientId: string; slot: 1 | 2 } | null;
   onOpenDetail: (clientId: string) => void;
+  /** Mengubah hasil baris (Lolos / Tidak lolos + catatan); baris berform ikut mengubah verdict Form QC-nya. */
+  onVerdict?: (clientId: string, verdict: QcVerdict, failNote: string) => void;
   onRemove: (clientId: string) => void;
   /** Penyimpanan berjalan: seluruh sel dikunci agar suntingan tidak hilang saat baris dihapus oleh hasil `created`. */
   disabled?: boolean;
@@ -106,6 +110,7 @@ export function rowStatus(
   if ((options?.formRequired || row.qcFormRequired === true) && row.qcForm === undefined) {
     return { tone: 'error', text: 'Lengkapi Form QC' };
   }
+  if (rowFailNoteMissing(row)) return { tone: 'error', text: 'Catatan Tidak lolos belum diisi' };
   const needed = (row.proofMin ?? 0) - row.proofPhotos.length;
   if (needed > 0) return { tone: 'error', text: `Butuh ${needed} foto lagi` };
   return { tone: 'ok', text: '' };
@@ -302,6 +307,7 @@ const RowView = memo(function RowView({
   onCommitPair,
   activeSlot,
   onOpenDetail,
+  onVerdict,
   onRemove,
   disabled,
   actorName,
@@ -444,6 +450,16 @@ const RowView = memo(function RowView({
           )}
         </td>
       ) : null}
+      {onVerdict ? (
+        <td className="px-2 py-1.5">
+          <RowVerdictControl
+            row={row}
+            formPending={formRequired && row.qcForm === undefined}
+            disabled={disabled}
+            onChange={(verdict, failNote) => onVerdict(row.clientId, verdict, failNote)}
+          />
+        </td>
+      ) : null}
       <td className="max-w-44 px-2 py-1">
         <span className="block truncate text-sm" title={row.locationLabel}>
           {row.locationLabel || '—'}
@@ -508,6 +524,7 @@ export function StagingTable({
   onCommitPair,
   activeSlot,
   onOpenDetail,
+  onVerdict,
   onRemove,
   disabled = false,
   actorName = '',
@@ -583,6 +600,11 @@ export function StagingTable({
                 Form QC
               </th>
             ) : null}
+            {onVerdict ? (
+              <th scope="col" className="px-2 py-2 font-medium">
+                Lolos QC
+              </th>
+            ) : null}
             <th scope="col" className="px-2 py-2 font-medium">
               Lokasi dan tanggal uji
             </th>
@@ -613,6 +635,7 @@ export function StagingTable({
               {...(onCommitPair ? { onCommitPair } : {})}
               activeSlot={activeSlot?.clientId === row.clientId ? activeSlot : null}
               onOpenDetail={onOpenDetail}
+              {...(onVerdict ? { onVerdict } : {})}
               onRemove={onRemove}
               disabled={disabled}
               actorName={actorName}

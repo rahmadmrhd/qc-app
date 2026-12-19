@@ -56,7 +56,7 @@ function QcFormDetailRoute() {
   function restore() {
     restoreMutation
       .mutateAsync({ id: formId })
-      .then(() => toast.success('Form QC dipulihkan'))
+      .then(() => toast.success('Template Form QC dipulihkan'))
       .catch((error: unknown) => toast.error(describeError(error)));
   }
   const afterDelete = useAfterDelete({
@@ -99,7 +99,7 @@ function QcFormDetailRoute() {
           open={confirmDelete}
           onOpenChange={setConfirmDelete}
           count={1}
-          subject="Form QC"
+          subject="Template Form QC"
           {...(qcFormDeleteUsage(form) ? { usage: qcFormDeleteUsage(form) } : {})}
           onConfirm={() =>
             remove.mutate(

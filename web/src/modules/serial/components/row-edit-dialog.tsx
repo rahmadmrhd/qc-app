@@ -31,19 +31,22 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { useArrivalSerialCheck } from '@/modules/arrival/lib/use-arrival-serial-check';
 import { existingProblem, type StagingRow, type StagingSticker } from '../lib/draft';
 import { serialLabel } from '../lib/labels';
 import { type ProofPhotoRef, proofSource } from '../lib/proof-source';
-import type { StagingQcForm } from '../lib/qc-form';
+import type { QcVerdict, StagingQcForm } from '../lib/qc-form';
 import type { StampPreviewInput } from '../lib/stamp-preview';
 import type { ProofSession } from '../lib/use-proof-uploads';
 import { discardProofPhotos, serialItemsByIdQueryOptions } from '../queries';
+import { ArrivalGateAlert, firstArrivalMessage } from './arrival-gate-alert';
 import { ClearSerial2Dialog } from './clear-serial2-dialog';
 import { ItemBuField, type ItemBuValue } from './item-bu-field';
 import { proofAttachmentItems } from './proof-photo-field';
 import { QcFormBadge } from './qc-form-badge';
 import { QcFormDialog } from './qc-form-dialog';
 import { choicesFor, RecheckBuField, useWritableBus } from './recheck-bu-field';
+import { FAIL_REPORT_HINT, RowVerdictControl } from './row-verdict';
 import { SerialLocationField } from './serial-location-field';
 import { SerialNoteField } from './serial-note-field';
 import { proofCameraStamp } from './stamp-preview';
@@ -64,6 +67,9 @@ export interface RowEditResult {
   qcForm?: StagingQcForm;
   /** Tipe terpilih mewajibkan Form QC. */
   qcFormRequired?: boolean;
+  /** Hasil baris tanpa Form QC (`fail` = laporan rusak saat Simpan; Lolos = bawaan). */
+  verdict?: QcVerdict;
+  failNote?: string;
 }
 
 export interface RowEditDialogProps {
@@ -123,10 +129,16 @@ export function RowEditDialog({
   const [qcForm, setQcForm] = useState<StagingQcForm | null>(row.qcForm ?? null);
   const [needsFormRefill, setNeedsFormRefill] = useState(row.needsFormRefill === true);
   const [qcOpen, setQcOpen] = useState(false);
+  // Hasil baris TANPA Form QC (tombol Lolos/Tidak lolos); baris berform memakai `qcForm.verdict` (sumber tunggal).
+  const [rowResult, setRowResult] = useState<{ verdict: QcVerdict; failNote: string }>({
+    verdict: row.verdict ?? 'pass',
+    failNote: row.failNote ?? '',
+  });
+  const effectiveVerdict: QcVerdict = qcForm ? qcForm.verdict : rowResult.verdict;
   // Baris Cek ulang (serial sudah tercatat): item dikunci ke catatan, BU dibatasi, Sample tidak berlaku.
   const existing = row.existing;
   // Cek ulang Tidak lolos tidak memindahkan BU: BU terkunci di BU serial saat ini dan stiker mengikuti BU itu.
-  const recheckFailLock = existing !== undefined && qcForm?.verdict === 'fail';
+  const recheckFailLock = existing !== undefined && effectiveVerdict === 'fail';
   const effectiveBuId = recheckFailLock ? existing.buId : item.buId;
   const effectiveBuLabel = recheckFailLock
     ? formatBuLabel({ code: existing.buCode, name: existing.buName })
@@ -326,8 +338,24 @@ export function RowEditDialog({
     !isIsoDate(testDate);
   // Baris Cek ulang tidak menunggu daftar stiker: item catatan bisa saja tak terlihat/nonaktif bagi pengguna (daftar
   // stiker gagal dimuat), padahal cek ulang tetap sah; stiker bawaan kosong dan dapat dibiarkan.
+  const arrivalTargets = useMemo(
+    () =>
+      item.itemId === ''
+        ? []
+        : [serial, ...(pair ? [serial2] : [])]
+            .filter((value) => value.trim() !== '')
+            .map((value) => ({ serial: value, itemId: item.itemId })),
+    [item.itemId, serial, serial2, pair],
+  );
+  const arrival = useArrivalSerialCheck(arrivalTargets);
+  const arrivalMessage = firstArrivalMessage(
+    arrival.messageOf,
+    [serial, ...(pair ? [serial2] : [])],
+    item.itemId,
+  );
   const ready =
     !incomplete &&
+    arrivalMessage === null &&
     (loaded || existing !== undefined) &&
     chosen !== null &&
     normalizedSerial !== '' &&
@@ -418,6 +446,9 @@ export function RowEditDialog({
       proofPhotos: photos,
       ...(nextQcForm !== null ? { qcForm: nextQcForm } : {}),
       qcFormRequired: nextQcFormRequired,
+      ...(nextQcForm === null && rowResult.verdict === 'fail'
+        ? { verdict: 'fail' as const, failNote: rowResult.failNote }
+        : {}),
     });
   }
 
@@ -482,6 +513,7 @@ export function RowEditDialog({
                 </p>
               ) : null}
             </div>
+            <ArrivalGateAlert message={arrivalMessage} />
             {pair ? (
               <div className="space-y-1.5">
                 <Label htmlFor="edit-serial2">Serial ke-2</Label>
@@ -598,6 +630,38 @@ export function RowEditDialog({
               </div>
             )}
             <SerialNoteField id="edit-note" label="Catatan baris" value={note} onChange={setNote} />
+            <section aria-label="Hasil pemeriksaan" className="space-y-2 rounded-lg border p-3">
+              <p className="text-sm font-medium">Hasil pemeriksaan</p>
+              <RowVerdictControl
+                row={{
+                  ...row,
+                  ...(qcForm ? { qcForm } : {}),
+                  verdict: rowResult.verdict,
+                  failNote: rowResult.failNote,
+                }}
+                size="default"
+                formPending={definition !== undefined && qcForm === null}
+                onChange={(verdict, failNote) => {
+                  if (qcForm) setQcForm({ ...qcForm, verdict, failNote });
+                  else setRowResult({ verdict, failNote });
+                  if (verdict === 'fail' && existing && item.buId !== existing.buId) {
+                    setChosen(new Map());
+                    if (existing.recheckBuIds.includes(existing.buId)) {
+                      setItem((prev) => ({
+                        ...prev,
+                        buId: existing.buId,
+                        buLabel: formatBuLabel({ code: existing.buCode, name: existing.buName }),
+                      }));
+                    }
+                  }
+                }}
+              />
+              <p className="text-xs text-muted-foreground">
+                {effectiveVerdict === 'fail'
+                  ? `${FAIL_REPORT_HINT} Catatan: ${qcForm ? qcForm.failNote : rowResult.failNote}`
+                  : FAIL_REPORT_HINT}
+              </p>
+            </section>
             {definition ? (
               <section aria-label="Form QC" className="space-y-2 rounded-lg border p-3">
                 <div className="flex items-center justify-between gap-2">

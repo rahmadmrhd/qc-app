@@ -66,6 +66,13 @@ function AuthLightboxImage({ id }: { id: string }) {
 
 function timelineTitle(item: SerialReportTimelineItemDto): string {
   if (item.kind === 'report') {
+    if (item.type === 'report_updated' && item.data.kind === 'report_updated') {
+      const note = item.data.noteChanged === true;
+      const photos = item.data.photosChanged === true;
+      if (note && photos) return 'Catatan dan foto laporan diubah';
+      if (note) return 'Catatan diubah';
+      if (photos) return 'Foto laporan diubah';
+    }
     return REPORT_EVENT_LABEL[item.type as keyof typeof REPORT_EVENT_LABEL] ?? item.type;
   }
   if (item.type === 'send' || item.type === 'receive') {
@@ -86,13 +93,20 @@ export interface ReportTimelineListProps {
   };
   /** Mode publik: pakai URL foto bertoken alih-alih `/api/v1/files`. */
   publicFileUrl?: (fileId: string) => string;
+  /** Terbaru di atas (bawaan: terlama di atas, seperti sebelumnya). Penanda "Terbaru" tetap pada entri terakhir. */
+  newestFirst?: boolean;
 }
 
 /**
  * Daftar linimasa terpadu pada Detail LP & Halaman Publik: menggabungkan kejadian tingkat LP, aksi batch QC/servis,
  * dan kejadian per unit beserta foto lampiran dan sebutan `@SN` yang dapat diklik.
  */
-export function ReportTimelineList({ items, mentions, publicFileUrl }: ReportTimelineListProps) {
+export function ReportTimelineList({
+  items,
+  mentions,
+  publicFileUrl,
+  newestFirst = false,
+}: ReportTimelineListProps) {
   const [lightboxId, setLightboxId] = useState<string | null>(null);
 
   if (items.length === 0) {
@@ -105,8 +119,8 @@ export function ReportTimelineList({ items, mentions, publicFileUrl }: ReportTim
         aria-label="Linimasa laporan"
         className="relative space-y-4 border-l-2 border-border pl-5"
       >
-        {items.map((item, idx) => {
-          const isLatest = idx === items.length - 1;
+        {(newestFirst ? [...items].reverse() : items).map((item) => {
+          const isLatest = item.id === items[items.length - 1]?.id;
           const teamLabel = item.actorTeam === 'system' ? 'Sistem' : TEAM_LABEL[item.actorTeam];
           const fromLoc =
             typeof item.data.fromLocationName === 'string' ? item.data.fromLocationName : '';

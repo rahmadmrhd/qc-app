@@ -1,11 +1,10 @@
 import type { SerialExistingDto, SerialItemQcFormDto } from '@shared/contract';
 import type { QcAnswers } from '@shared/qc-form';
-import { QC_FORM_LIMITS } from '@shared/qc-form';
 import { SERIAL_PROOF_LIMITS } from '@shared/serials';
-import { Check, X } from 'lucide-react';
+import { Check } from 'lucide-react';
 import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { AttachmentView, FileDropZone } from '@/components/file-dialog';
 import type { UploadEntry } from '@/components/file-dialog/use-background-uploads';
+import { StickyActionBar } from '@/components/page/sticky-action-bar';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import {
   AlertDialog,
@@ -25,12 +24,12 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
-import { Label } from '@/components/ui/label';
-import { Textarea } from '@/components/ui/textarea';
+import { useIsMobile } from '@/hooks/use-mobile';
 import { cn } from '@/lib/utils';
-import { QcFieldInput } from '@/modules/qcform/components/field-input';
+import { useArrivalSerialCheck } from '@/modules/arrival/lib/use-arrival-serial-check';
+import { QcFieldList } from '@/modules/qcform/components/field-input';
 import type { StagingSticker } from '../lib/draft';
-import { type ProofPhotoRef, proofSource } from '../lib/proof-source';
+import type { ProofPhotoRef } from '../lib/proof-source';
 import {
   adaptAnswers,
   answersProblem,
@@ -41,14 +40,21 @@ import {
   type QcVerdict,
   type StagingQcForm,
   stepsFor,
-  VERDICT_LABEL,
 } from '../lib/qc-form';
+import type { IsKnown } from '../lib/scan-table';
+import { serialFieldProblems } from '../lib/serial-fields';
 import type { StampPreviewInput } from '../lib/stamp-preview';
 import type { ProofSession } from '../lib/use-proof-uploads';
 import { discardProofPhotos } from '../queries';
-import { PhotoAddButtons, ProofPhotoAdder } from './proof-photo-adder';
+import { ArrivalGateAlert, firstArrivalMessage } from './arrival-gate-alert';
+import { type PhotoAddTriggers, ProofPhotoAdder } from './proof-photo-adder';
 import { proofAttachmentItems } from './proof-photo-field';
-import { defaultStickerChoice, StickerChecklist, useApplicableStickers } from './sticker-checklist';
+import {
+  useVerifyInfo,
+  VerdictSection,
+  VerificationSummary,
+  type VerifyInfoInit,
+} from './verification-summary';
 
 /** Informasi Tipe untuk judul dialog dan untuk memuat stiker yang berlaku. */
 export interface QcFormItemInfo {
@@ -67,6 +73,17 @@ export interface QcFormDialogResult {
   removedPhotoIds?: string[];
   /** `null` = bawaan semua stiker yang berlaku (diselesaikan saat Simpan). Selalu `null` pada mode ubah (tak dipakai). */
   stickers: StagingSticker[] | null;
+  /** Hanya mode penuh: nomor serial hasil Verifikasi (dapat diedit) dan isian informasi baris. */
+  serials?: string[];
+  info?: {
+    buId: string;
+    buLabel: string;
+    testDate: string;
+    locationId: string;
+    locationLabel: string;
+    sample: boolean;
+    note: string;
+  };
 }
 
 interface CommonProps {
@@ -96,8 +113,22 @@ interface CommonProps {
 
 export type QcFormDialogProps =
   | (CommonProps & {
-      /** Empat langkah: Form QC, Foto bukti, Stiker, Hasil. */
+      /** Dua langkah: Isi Form QC, lalu Verifikasi (informasi, stiker, serial, foto bukti, hasil akhir). */
       mode?: 'full';
+      /** Isian awal informasi baris di langkah Verifikasi (tanggal uji, lokasi, Sample, catatan; BU dari `item`). */
+      verify?: Pick<
+        VerifyInfoInit,
+        | 'testDate'
+        | 'locationId'
+        | 'locationLabel'
+        | 'sample'
+        | 'note'
+        | 'recheckBuIds'
+        | 'currentBu'
+        | 'recheckSerialId'
+      >;
+      /** Serial yang sudah ada di draft (SN yang diedit di Verifikasi tidak boleh bentrok). */
+      isKnown?: IsKnown;
       /** Antrean unggah milik halaman dan kunci pemilik unggahan sesi ini (kelak `clientId` baris). */
       proof: ProofSession;
       ownerId: string;
@@ -109,7 +140,7 @@ export type QcFormDialogProps =
       stamp?: Omit<StampPreviewInput, 'serial'>;
     })
   | (CommonProps & {
-      /** Tiga langkah (Form QC, Foto bukti, Hasil): dipakai cek ulang massal Laporan (stiker ada di dialog induk). */
+      /** Dua langkah (Isi Form QC, Verifikasi berisi foto bukti dan hasil): dipakai cek ulang massal Laporan (stiker ada di dialog induk). */
       mode: 'recheck';
       /** Antrean unggah milik dialog induk dan kunci pemilik sesi edit ini. */
       proof: ProofSession;
@@ -122,7 +153,7 @@ export type QcFormDialogProps =
       stamp?: Omit<StampPreviewInput, 'serial'>;
     })
   | (CommonProps & {
-      /** Dua langkah (Form QC, Hasil): dipakai "Ubah baris", yang sudah punya foto dan stiker sendiri. */
+      /** Dua langkah (Isi Form QC, Verifikasi berisi hasil saja): dipakai "Ubah baris", yang sudah punya foto dan stiker sendiri. */
       mode: 'edit';
     });
 
@@ -250,8 +281,9 @@ function useSessionPhotos(
 }
 
 /**
- * Dialog isian Form QC satu unit (pair = dua nomor dalam satu dialog): Form QC, Foto bukti, Stiker, lalu Hasil
- * (Lolos / Tidak lolos). Tombol Lanjut ditahan sampai langkah itu beres (isian wajib terisi; foto mencapai minimum
+ * Dialog isian Form QC satu unit (pair = dua nomor dalam satu dialog), dua langkah: (1) Isi Form QC, (2) Verifikasi
+ * (ringkasan bersama `VerificationSummary`: informasi baris, stiker, serial yang dapat diedit, foto bukti, dan keputusan
+ * akhir Lolos / Tidak lolos). Tombol Lanjut ditahan sampai langkah itu beres (isian wajib terisi; foto mencapai minimum
  * bila Tipe wajib foto; catatan tidak lolos terisi). Hasil tidak otomatis mengikuti jawaban: penguji yang memutuskan.
  * Foto yang belum dikonfirmasi dibuang di server bila dialog ditutup tanpa menyimpan.
  */
@@ -270,15 +302,23 @@ export function QcFormDialog(props: QcFormDialogProps) {
     onCancel,
   } = props;
   const mode = props.mode ?? 'full';
+  const isFull = mode === 'full';
   const hasPhotosStep = mode === 'full' || mode === 'recheck';
-  const hasStickersStep = mode === 'full';
   const proof = props.mode === 'edit' ? undefined : props.proof;
   const ownerId = props.mode === 'edit' ? undefined : props.ownerId;
   const stampBase = props.mode === 'edit' ? undefined : props.stamp;
   const initialPhotos = props.mode === 'recheck' ? props.initialPhotos : undefined;
   const extraPendingEntries = props.mode === 'recheck' ? (props.extraPendingEntries ?? []) : [];
-  const steps = stepsFor(mode);
+  const verifyProps = props.mode === undefined || props.mode === 'full' ? props.verify : undefined;
+  const isKnown: IsKnown =
+    props.mode === undefined || props.mode === 'full'
+      ? (props.isKnown ?? (() => false))
+      : () => false;
+  // Informasi baris (BU, lokasi, tanggal uji, Sample, catatan, stiker) dan serial hanya bila pemanggil memberi isian awalnya.
+  const showInfo = isFull && verifyProps !== undefined;
+  const steps = stepsFor();
   const isPair = serials.length === 2;
+  const phone = useIsMobile();
 
   const carriedSeed = useMemo(
     () =>
@@ -304,6 +344,8 @@ export function QcFormDialog(props: QcFormDialogProps) {
     lockedVerdict === 'pass' ? '' : carriedSeed ? '' : (initial?.failNote ?? ''),
   );
   const [confirmCancel, setConfirmCancel] = useState(false);
+  const [sn1, setSn1] = useState(serials[0] ?? '');
+  const [sn2, setSn2] = useState(serials[1] ?? '');
 
   const session = useSessionPhotos(proof, ownerId, initialPhotos);
   const own = proof && ownerId ? proof.uploads.forOwner(ownerId) : undefined;
@@ -315,42 +357,79 @@ export function QcFormDialog(props: QcFormDialogProps) {
   const max = SERIAL_PROOF_LIMITS.perEntryMax;
   const room = Math.max(0, max - session.photos.length - running);
 
-  // Stiker: pilihan eksplisit hanya terbentuk setelah daftar termuat; mode edit/recheck tak punya langkah stiker.
-  const applicable = useApplicableStickers(
-    hasStickersStep ? item.itemId : '',
-    hasStickersStep ? item.buId : '',
-  );
+  // Informasi baris: stiker/BU hanya dimuat bila ditampilkan (mode ubah dan cek ulang massal tak punya bagian ini).
   const initialStickers =
-    props.mode === 'full' || props.mode === undefined ? (props.initialStickers ?? null) : null;
+    props.mode === undefined || props.mode === 'full' ? (props.initialStickers ?? null) : null;
   const initialStickerNames =
-    props.mode === 'full' || props.mode === undefined ? props.initialStickerNames : undefined;
-  const [chosen, setChosen] = useState<Map<string, number> | null>(() =>
-    initialStickers ? new Map(initialStickers) : null,
-  );
-  const [stickersTouched, setStickersTouched] = useState(false);
-  const shownChoice =
-    chosen ?? (applicable.loaded ? defaultStickerChoice(applicable.options) : new Map());
+    props.mode === undefined || props.mode === 'full' ? props.initialStickerNames : undefined;
+  const verify = useVerifyInfo({
+    itemId: showInfo ? item.itemId : '',
+    buId: item.buId,
+    buLabel: item.buLabel,
+    locationId: verifyProps?.locationId ?? '',
+    locationLabel: verifyProps?.locationLabel ?? item.locationLabel,
+    testDate: verifyProps?.testDate ?? '',
+    sample: verifyProps?.sample ?? false,
+    note: verifyProps?.note ?? '',
+    stickerChoice: initialStickers,
+    stickerNames: initialStickerNames,
+    recheckSerialId: verifyProps?.recheckSerialId,
+    recheckBuIds: verifyProps?.recheckBuIds,
+    currentBu: verifyProps?.currentBu,
+    disabled: !showInfo,
+  });
+  const serialProblems = showInfo ? serialFieldProblems(sn1, sn2, isPair, isKnown) : null;
 
+  const arrivalNumbers = [sn1, ...(isPair ? [sn2] : [])];
+  const arrival = useArrivalSerialCheck(
+    showInfo && item.itemId
+      ? arrivalNumbers
+          .filter((value) => value.trim() !== '')
+          .map((value) => ({ serial: value, itemId: item.itemId }))
+      : [],
+  );
+  const arrivalMessage = showInfo
+    ? firstArrivalMessage(arrival.messageOf, arrivalNumbers, item.itemId)
+    : null;
   const step = steps[index]?.id ?? 'form';
   const formProblem = answersProblem(definition.fields, answers);
   const photoProblem = hasPhotosStep
     ? photosProblem(proofMin, session.photos.length + running)
     : null;
   const resultProblem = failNoteProblem(verdict, failNote);
-  const problem =
-    step === 'form'
-      ? formProblem
-      : step === 'photos'
-        ? photoProblem
-        : step === 'result'
-          ? resultProblem
-          : null;
+  const infoProblem = !showInfo
+    ? null
+    : (serialProblems?.error ??
+      serialProblems?.error2 ??
+      arrivalMessage ??
+      (!verify.locationOk
+        ? 'Pilih lokasi dulu.'
+        : !verify.dateOk
+          ? 'Isi tanggal uji dulu.'
+          : verify.bu.id === ''
+            ? 'Pilih Business Unit dulu.'
+            : null));
+  const problem = step === 'form' ? formProblem : (infoProblem ?? photoProblem ?? resultProblem);
   const last = index === steps.length - 1;
   const hasWork = session.addedRef.current.size > 0 || (own?.entries.length ?? 0) > 0;
 
   const stamp = useMemo<StampPreviewInput | undefined>(
-    () => (stampBase ? { ...stampBase, serial: serials.join(' / ') } : undefined),
-    [stampBase, serials],
+    () =>
+      stampBase
+        ? {
+            ...stampBase,
+            ...(showInfo
+              ? {
+                  buLabel: verify.bu.label || stampBase.buLabel,
+                  locationLabel: verify.location.label,
+                }
+              : {}),
+            serial: showInfo
+              ? [sn1, sn2].filter((value) => value.trim() !== '').join(' / ')
+              : serials.join(' / '),
+          }
+        : undefined,
+    [stampBase, serials, showInfo, verify.bu.label, verify.location.label, sn1, sn2],
   );
   const photoItems = useMemo(
     () => proofAttachmentItems(session.photos, serials.join(' / ')),
@@ -380,20 +459,7 @@ export function QcFormDialog(props: QcFormDialogProps) {
   function finish() {
     if (problem !== null) return;
     session.commit();
-    let stickers: StagingSticker[] | null = null;
-    if ((stickersTouched || initialStickers !== null) && chosen !== null) {
-      stickers = applicable.loaded
-        ? applicable.options.flatMap((sticker) => {
-            const qty = chosen.get(sticker.id);
-            return qty === undefined ? [] : [{ stickerId: sticker.id, name: sticker.name, qty }];
-          })
-        : // Daftar stiker belum termuat/gagal: pertahankan pilihan awal (jangan jatuhkan ke []).
-          [...chosen.entries()].map(([stickerId, qty]) => ({
-            stickerId,
-            name: initialStickerNames?.get(stickerId) ?? stickerId,
-            qty,
-          }));
-    }
+    const stickers = showInfo ? verify.resolveStickers() : null;
     const removedPhotoIds = [...session.removedRef.current];
     onDone({
       qcForm: {
@@ -408,6 +474,20 @@ export function QcFormDialog(props: QcFormDialogProps) {
       photos: session.photosRef.current,
       ...(removedPhotoIds.length > 0 ? { removedPhotoIds } : {}),
       stickers,
+      ...(showInfo && serialProblems
+        ? {
+            serials: [serialProblems.serial, ...(isPair ? [serialProblems.serial2] : [])],
+            info: {
+              buId: verify.bu.id,
+              buLabel: verify.bu.label,
+              testDate: verify.testDate,
+              locationId: verify.location.id,
+              locationLabel: verify.location.label,
+              sample: verify.sample,
+              note: verify.note.trim(),
+            },
+          }
+        : {}),
     });
   }
 
@@ -418,160 +498,164 @@ export function QcFormDialog(props: QcFormDialogProps) {
   }
 
   const idPrefix = 'qcdlg';
-  let body: ReactNode;
-  if (step === 'form') {
-    body = (
-      <div className="space-y-4">
-        {isPair ? (
-          <Alert color="info">
-            <AlertDescription>
-              Tipe pair: <strong>satu form untuk satu pasangan</strong>. Hasilnya memuat kedua
-              Serial Number.
-            </AlertDescription>
-          </Alert>
-        ) : null}
-        {formChangedNotice ? (
-          <Alert color="warning">
-            <AlertDescription>{formChangedNotice}</AlertDescription>
-          </Alert>
-        ) : null}
-        {carriedSeed && carriedSeed.droppedLabels.length > 0 ? (
-          <Alert color="info">
-            <AlertDescription>
-              Sebagian isian dari cek terakhir tidak terbawa karena form berubah:{' '}
-              {carriedSeed.droppedLabels.join(', ')}.
-            </AlertDescription>
-          </Alert>
-        ) : null}
-        {definition.fields.length === 0 ? (
-          <p className="text-sm text-muted-foreground">Form ini belum punya isian.</p>
-        ) : (
-          definition.fields.map((field) => (
-            <QcFieldInput
-              key={field.key}
-              field={field}
-              value={answers[field.key]}
-              carried={carriedKeys.has(field.key)}
+  const status = problem ?? (last ? 'Siap ditambahkan' : '');
+  const backLabel = index === 0 ? 'Batal' : 'Kembali';
+  const nextLabel = last ? (mode === 'full' ? 'Tambahkan ke draft' : 'Simpan isian') : 'Lanjut';
+  const goBack = () => (index === 0 ? requestCancel() : setIndex(index - 1));
+
+  function renderBody(triggers: PhotoAddTriggers | null): ReactNode {
+    if (step === 'form') {
+      return (
+        <div className="space-y-4">
+          {isPair ? (
+            <Alert color="info">
+              <AlertDescription>
+                Tipe pair: <strong>satu form untuk satu pasangan</strong>. Hasilnya memuat kedua
+                Serial Number.
+              </AlertDescription>
+            </Alert>
+          ) : null}
+          {formChangedNotice ? (
+            <Alert color="warning">
+              <AlertDescription>{formChangedNotice}</AlertDescription>
+            </Alert>
+          ) : null}
+          {carriedSeed && carriedSeed.droppedLabels.length > 0 ? (
+            <Alert color="info">
+              <AlertDescription>
+                Sebagian isian dari cek terakhir tidak terbawa karena form berubah:{' '}
+                {carriedSeed.droppedLabels.join(', ')}.
+              </AlertDescription>
+            </Alert>
+          ) : null}
+          {definition.fields.length === 0 ? (
+            <p className="text-sm text-muted-foreground">Form ini belum punya isian.</p>
+          ) : (
+            <QcFieldList
+              fields={definition.fields}
+              answers={answers}
+              carriedKeys={carriedKeys}
               idPrefix={idPrefix}
-              onChange={(value) => setAnswer(field.key, value)}
+              onAnswer={setAnswer}
             />
-          ))
-        )}
-      </div>
-    );
-  } else if (step === 'photos' && proof && ownerId && own) {
-    body = (
-      <ProofPhotoAdder room={room} stamp={stamp} onAdd={(files) => own.add(files)}>
-        {(triggers) => (
-          <FileDropZone
-            accept={proofSource.mimeTypes}
-            disabled={triggers.disabled}
-            className="space-y-3"
-            onFiles={(files, rejected) => triggers.openFiles(files, rejected)}
-          >
-            <section aria-label="Foto bukti" className="space-y-3">
-              <p
-                className={cn(
-                  'text-sm font-medium',
-                  proofMin > 0 ? 'text-warning-text' : 'text-muted-foreground',
-                )}
-              >
-                {proofMin > 0
-                  ? `Wajib foto minimal ${proofMin}${isPair ? ' per pasangan serial' : ''}`
-                  : 'Foto bukti opsional untuk Tipe ini'}
-              </p>
-              <p className="text-xs text-muted-foreground">
-                {session.photos.length + running} foto (maks. {max})
-              </p>
-              <PhotoAddButtons triggers={triggers} />
-              <AttachmentView
-                items={photoItems}
-                pending={pendingEntries}
-                layout="grid"
-                label={serials.join(' / ')}
-                onRemove={session.remove}
-                onRetry={own.retry}
-                onCancel={own.remove}
-              />
-            </section>
-          </FileDropZone>
-        )}
-      </ProofPhotoAdder>
-    );
-  } else if (step === 'stickers') {
-    body = (
-      <div className="space-y-2">
-        <p className="text-sm text-muted-foreground">
-          Stiker yang ditempel pada unit ini (jumlahnya memotong stok lokasi saat disimpan).
-        </p>
-        <StickerChecklist
-          idPrefix={idPrefix}
-          state={applicable.state}
-          options={applicable.options}
-          chosen={shownChoice}
-          onChange={(next) => {
-            setChosen(next);
-            setStickersTouched(true);
-          }}
-        />
-      </div>
-    );
-  } else {
-    body = (
-      <div className="space-y-4">
-        <div className="rounded-xl border p-4">
-          <p className="mb-2 text-sm font-semibold">Hasil pemeriksaan</p>
-          <div className="flex gap-2">
-            <Button
-              type="button"
-              color="success"
-              variant={verdict === 'pass' ? 'solid' : 'outline'}
-              aria-pressed={verdict === 'pass'}
-              disabled={lockedVerdict !== undefined}
-              onClick={() => setVerdict('pass')}
-            >
-              <Check aria-hidden /> {VERDICT_LABEL.pass}
-            </Button>
-            <Button
-              type="button"
-              color="destructive"
-              variant={verdict === 'fail' ? 'solid' : 'outline'}
-              aria-pressed={verdict === 'fail'}
-              disabled={lockedVerdict !== undefined}
-              onClick={() => setVerdict('fail')}
-            >
-              <X aria-hidden /> {VERDICT_LABEL.fail}
-            </Button>
-          </div>
-          <p className="mt-2 text-xs text-muted-foreground">
-            {lockedVerdict
-              ? `Hasil terkunci ke ${VERDICT_LABEL[lockedVerdict]} mengikuti aksi cek ulang.`
-              : 'Hasil ini tidak otomatis mengikuti jawaban form; penguji yang memutuskan.'}
-          </p>
+          )}
         </div>
-        {verdict === 'fail' ? (
-          <div className="space-y-1.5">
-            <Label htmlFor={`${idPrefix}-fail-note`} required>
-              Catatan tidak lolos
-            </Label>
-            <Textarea
-              id={`${idPrefix}-fail-note`}
-              rows={3}
-              value={failNote}
-              maxLength={QC_FORM_LIMITS.failNoteMax}
-              aria-required="true"
-              onChange={(event) => setFailNote(event.target.value)}
-            />
-            {lockedVerdict === undefined ? (
-              <Alert color="warning">
-                <AlertDescription>
-                  Laporan rusak dibuat saat Anda menyimpan seluruh draft.
-                </AlertDescription>
-              </Alert>
-            ) : null}
-          </div>
-        ) : null}
-      </div>
+      );
+    }
+    const verdictState = {
+      value: verdict,
+      onChange: setVerdict,
+      failNote,
+      onFailNote: setFailNote,
+      locked: lockedVerdict,
+    };
+    // Mode ubah (Ubah baris): foto dan stiker dikelola dialog induk, jadi Verifikasi hanya memuat keputusan akhir.
+    if (!hasPhotosStep || !triggers || !own) {
+      return <VerdictSection idPrefix={idPrefix} verdict={verdictState} />;
+    }
+    return (
+      <>
+        <ArrivalGateAlert message={arrivalMessage} />
+        <VerificationSummary
+          idPrefix={idPrefix}
+          itemLabel={item.itemLabel}
+          isPair={isPair}
+          proofMin={proofMin}
+          info={showInfo ? verify : undefined}
+          serials={
+            showInfo && serialProblems
+              ? {
+                  value: sn1,
+                  onChange: setSn1,
+                  error: serialProblems.error,
+                  ...(isPair
+                    ? { value2: sn2, onChange2: setSn2, error2: serialProblems.error2 }
+                    : {}),
+                }
+              : undefined
+          }
+          photos={{
+            triggers,
+            items: photoItems,
+            pending: pendingEntries,
+            count: session.photos.length + running,
+            max,
+            label: serials.join(' / '),
+            onRemove: session.remove,
+            onRetry: own.retry,
+            onCancel: own.remove,
+          }}
+          verdict={verdictState}
+        />
+      </>
+    );
+  }
+
+  function renderContent(triggers: PhotoAddTriggers | null): ReactNode {
+    return (
+      <>
+        <div className="space-y-4">
+          <Stepper steps={steps} index={index} onStep={setIndex} />
+          {renderBody(triggers)}
+        </div>
+        {phone ? (
+          <StickyActionBar
+            label="Aksi dialog Form QC"
+            placement="inline"
+            className="flex-col items-stretch"
+          >
+            <p
+              role="status"
+              className={cn(
+                'text-xs',
+                problem === null ? 'text-muted-foreground' : 'text-warning-text',
+              )}
+            >
+              {status}
+            </p>
+            <div className="grid w-full grid-cols-2 gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                color="secondary"
+                size="lg"
+                className="h-11"
+                onClick={goBack}
+              >
+                {backLabel}
+              </Button>
+              <Button
+                type="button"
+                color="primary"
+                size="lg"
+                className="h-11"
+                disabled={problem !== null}
+                onClick={next}
+              >
+                {nextLabel}
+              </Button>
+            </div>
+          </StickyActionBar>
+        ) : (
+          <DialogFooter className="items-center">
+            <p
+              role="status"
+              className={cn(
+                'mr-auto text-xs',
+                problem === null ? 'text-muted-foreground' : 'text-warning-text',
+              )}
+            >
+              {status}
+            </p>
+            <Button type="button" variant="outline" color="secondary" onClick={goBack}>
+              {backLabel}
+            </Button>
+            <Button type="button" color="primary" disabled={problem !== null} onClick={next}>
+              {nextLabel}
+            </Button>
+          </DialogFooter>
+        )}
+      </>
     );
   }
 
@@ -599,32 +683,13 @@ export function QcFormDialog(props: QcFormDialogProps) {
             </strong>
           </DialogDescription>
         </DialogHeader>
-        <div className="space-y-4">
-          <Stepper steps={steps} index={index} onStep={setIndex} />
-          {body}
-        </div>
-        <DialogFooter className="items-center">
-          <p
-            role="status"
-            className={cn(
-              'mr-auto text-xs',
-              problem === null ? 'text-muted-foreground' : 'text-warning-text',
-            )}
-          >
-            {problem ?? (last ? 'Siap ditambahkan' : '')}
-          </p>
-          <Button
-            type="button"
-            variant="outline"
-            color="secondary"
-            onClick={() => (index === 0 ? requestCancel() : setIndex(index - 1))}
-          >
-            {index === 0 ? 'Batal' : 'Kembali'}
-          </Button>
-          <Button type="button" color="primary" disabled={problem !== null} onClick={next}>
-            {last ? (mode === 'full' ? 'Tambahkan ke draft' : 'Simpan isian') : 'Lanjut'}
-          </Button>
-        </DialogFooter>
+        {proof && ownerId && own && hasPhotosStep ? (
+          <ProofPhotoAdder room={room} stamp={stamp} onAdd={(files) => own.add(files)}>
+            {(triggers) => renderContent(triggers)}
+          </ProofPhotoAdder>
+        ) : (
+          renderContent(null)
+        )}
 
         <AlertDialog open={confirmCancel} onOpenChange={(open) => !open && setConfirmCancel(false)}>
           <AlertDialogContent size="sm">

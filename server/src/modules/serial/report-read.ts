@@ -440,6 +440,7 @@ export async function getSerialReport(
       stage: t === 'declare_broken' ? 'broken' : typeof data.stage === 'string' ? data.stage : '',
       actorName: ev.actor_name,
       messageSummary: caseSummary(ev.message),
+      message: ev.message,
       photoCount: evPhotoIds.length,
     });
   }

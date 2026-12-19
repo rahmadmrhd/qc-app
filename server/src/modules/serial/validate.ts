@@ -330,7 +330,8 @@ export function readQcFormShape(value: unknown): SerialRowInput['qcForm'] | null
     return null;
   }
   const entries = Object.entries(rawAnswers as Record<string, unknown>);
-  if (entries.length > QC_FORM_LIMITS.fieldsMax) return null;
+  // Isian Yes/No dapat membawa satu catatan (`<key>__note`): kunci jawaban maksimal dua kali jumlah isian.
+  if (entries.length > QC_FORM_LIMITS.fieldsMax * 2) return null;
   const textMax = QC_FORM_LIMITS.textareaMax * 4;
   const answers: QcAnswers = Object.create(null) as QcAnswers;
   for (const [key, answer] of entries) {

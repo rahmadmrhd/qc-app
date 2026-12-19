@@ -27,6 +27,7 @@ import { ApiError } from '@/lib/api/api-error';
 import { describeError } from '@/lib/api/describe-error';
 import { cn } from '@/lib/utils';
 import { newUuid } from '@/lib/uuid';
+import { useArrivalSerialCheck } from '@/modules/arrival/lib/use-arrival-serial-check';
 import { useMe } from '@/modules/auth/use-me';
 import { useOptionalActiveLocations } from '@/modules/location/active-locations-context';
 import {
@@ -70,11 +71,14 @@ import { lockedLocationOf, todayWib, toLocationOptions } from '../lib/locations'
 import { usePairMode } from '../lib/pair-mode';
 import { applyProofMins, fetchProofMins, uniqueItemIds } from '../lib/proof-refresh';
 import {
+  applyRowVerdict,
   buildNewReportChunks,
   collectPendingFailedRows,
   type NewReportChunk,
   type PendingFailedUnit,
   type QcReportFormData,
+  type QcVerdict,
+  rowFailNoteMissing,
   toPendingFailedUnits,
 } from '../lib/qc-form';
 import type { QcsnImport } from '../lib/qcsn';
@@ -92,6 +96,7 @@ import {
   useCreateSerialReport,
   useSaveSerialBatch,
 } from '../queries';
+import { firstArrivalMessage } from './arrival-gate-alert';
 import { BulkEditDialog } from './bulk-edit-dialog';
 import type { StrictScan } from './camera-scan-button';
 import { ConfirmClearDraftDialog } from './confirm-clear-draft-dialog';
@@ -788,7 +793,13 @@ function RecordPageInner({
         ? {
             info: {
               itemLabel: item.itemLabel,
+              itemId: item.itemId,
+              buId: item.buId,
               buLabel: item.buLabel,
+              stickerChoice,
+              stickerNames: new Map(
+                applicable.options.map((sticker) => [sticker.id, sticker.name]),
+              ),
               locationLabel: location.label,
               locationId: location.id,
               testDate,
@@ -861,6 +872,8 @@ function RecordPageInner({
       locationLabel: result.locationLabel,
       sample: result.sample,
       note: result.note,
+      // BU dapat diganti di langkah Verifikasi dialog scan (hanya berlaku untuk baris ini).
+      ...(result.buId !== undefined ? { buId: result.buId, buLabel: result.buLabel ?? '' } : {}),
     };
     const { rows: next, report } =
       item.serialCount === 2 && result.serial2 !== undefined
@@ -887,6 +900,10 @@ function RecordPageInner({
       ...(item.serialCount === 2 ? { serialCount: 2 as const } : {}),
       proofPhotos: result.photos,
       ...(result.qcForm ? { qcForm: result.qcForm } : {}),
+      // Hasil baris tanpa Form QC (tombol Lolos/Tidak lolos di dialog); berform memakai `qcForm.verdict`.
+      ...(!result.qcForm && result.verdict === 'fail'
+        ? { verdict: 'fail' as const, failNote: result.failNote ?? '' }
+        : {}),
       // Pilihan stiker dari dialog Form QC; `null` = bawaan semua yang berlaku (diselesaikan saat Simpan).
       ...(result.stickers !== undefined ? { stickers: result.stickers } : {}),
     };
@@ -945,6 +962,13 @@ function RecordPageInner({
     (clientId: string, patch: Partial<StagingRow>) => {
       dropAmbiguousFor(new Set([clientId]));
       patchRow(clientId, (row) => ({ ...clearOutcome(row), ...patch }));
+    },
+    [patchRow, dropAmbiguousFor],
+  );
+  const changeVerdict = useCallback(
+    (clientId: string, verdict: QcVerdict, failNote: string) => {
+      dropAmbiguousFor(new Set([clientId]));
+      patchRow(clientId, (row) => clearOutcome(applyRowVerdict(row, verdict, failNote)));
     },
     [patchRow, dropAmbiguousFor],
   );
@@ -1064,6 +1088,8 @@ function RecordPageInner({
         qcForm: _oldQcForm,
         needsFormRefill: _oldRefill,
         qcFormRequired: _oldReq,
+        verdict: _oldVerdict,
+        failNote: _oldFailNote,
         ...cleared
       } = clearOutcome(row);
       // Item bernomor satu: nomor ke-2 lama dibuang (pengguna sudah mengonfirmasi di dialog Ubah baris).
@@ -1097,6 +1123,10 @@ function RecordPageInner({
         // Hasil form: Tipe diganti = dibuang (hasil milik form lama); selain itu isian terbaru dari dialog.
         ...(result.qcForm ? { qcForm: result.qcForm } : {}),
         ...(result.qcFormRequired ? { qcFormRequired: true as const } : {}),
+        // Hasil baris tanpa Form QC (Lolos = bawaan, tanpa field).
+        ...(!result.qcForm && result.verdict === 'fail'
+          ? { verdict: 'fail' as const, failNote: result.failNote ?? '' }
+          : {}),
       };
     });
     setDetailId(null);
@@ -1566,6 +1596,7 @@ function RecordPageInner({
         row.message === SAME_UNIT_MESSAGE ||
         (row.existing === undefined && row.serialCount === 2 && (row.serial2 ?? '') === '') ||
         row.needsFormRefill === true ||
+        rowFailNoteMissing(row) ||
         ((row.qcFormRequired === true || effectiveQcFormsRef.current.has(row.itemId)) &&
           row.qcForm === undefined),
     );
@@ -1791,14 +1822,34 @@ function RecordPageInner({
   ) : (
     `Simpan ${rows.length} serial`
   );
+  const arrivalTargets = useMemo(
+    () =>
+      rows.flatMap((row) =>
+        row.itemId === ''
+          ? []
+          : [row.serial, row.serial2 ?? '']
+              .filter((serial) => serial.trim() !== '')
+              .map((serial) => ({ serial, itemId: row.itemId })),
+      ),
+    [rows],
+  );
+  const arrival = useArrivalSerialCheck(arrivalTargets);
+  const { messageOf: arrivalMessageOf } = arrival;
   const failReportProblems = useMemo(() => {
     const map = new Map<string, string>();
     for (const row of rows) {
-      const problem = existingFailReportProblem(row, me);
+      const problem =
+        existingFailReportProblem(row, me) ??
+        firstArrivalMessage(arrivalMessageOf, [row.serial, row.serial2 ?? ''], row.itemId);
       if (problem !== null) map.set(row.clientId, problem);
     }
     return map;
-  }, [rows, me]);
+  }, [rows, me, arrivalMessageOf]);
+  const arrivalBlockedCount = rows.filter(
+    (row) =>
+      row.itemId !== '' &&
+      firstArrivalMessage(arrivalMessageOf, [row.serial, row.serial2 ?? ''], row.itemId) !== null,
+  ).length;
   const blockedCount = rows.filter(
     (row) =>
       rowStatus(row, {
@@ -1813,7 +1864,8 @@ function RecordPageInner({
       (row.qcFormRequired === true || effectiveQcForms.has(row.itemId)) &&
       row.qcForm === undefined,
   ).length;
-  const formBlockedCount = formRefillCount + formMissingCount;
+  const failNoteMissingCount = rows.filter(rowFailNoteMissing).length;
+  const formBlockedCount = formRefillCount + formMissingCount + failNoteMissingCount;
   // Unit berpasangan yang SN ke-2-nya belum diisi menahan Simpan (server menolak unit tak lengkap).
   const incompletePairs = incompleteCount(rows);
   // Slot yang berikutnya diisi scan (hanya item pair terpilih): disorot di tabel dan ditulis di petunjuk.
@@ -2082,6 +2134,7 @@ function RecordPageInner({
             onSelectAll={selectAll}
             onSelectMany={selectMany}
             onEdit={edit}
+            onVerdict={changeVerdict}
             onCommitSerial={commitSerial}
             onCommitPair={commitPair}
             activeSlot={activeSlot}
@@ -2104,6 +2157,7 @@ function RecordPageInner({
             onSelectAll={selectAll}
             onSelectMany={selectMany}
             onOpenDetail={openDetail}
+            onVerdict={changeVerdict}
             actorName={me.name}
             defaultStickers={defaultStickers}
             qcFormByItem={effectiveQcForms}
@@ -2267,7 +2321,12 @@ function RecordPageInner({
           onDone={(result) => {
             dropAmbiguousFor(new Set([qcRow.clientId]));
             patchRow(qcRow.clientId, (row) => {
-              const { needsFormRefill: _done, ...cleared } = clearOutcome(row);
+              const {
+                needsFormRefill: _done,
+                verdict: _rowVerdict,
+                failNote: _rowFailNote,
+                ...cleared
+              } = clearOutcome(row);
               const revertBu =
                 row.existing !== undefined &&
                 result.qcForm.verdict === 'fail' &&
@@ -2370,6 +2429,7 @@ function RecordPageInner({
         rows.length === 0 ||
         uploadsBlocked ||
         incompletePairs > 0 ||
+        arrivalBlockedCount > 0 ||
         formBlockedCount > 0
       }
       saveTour="serial-save"

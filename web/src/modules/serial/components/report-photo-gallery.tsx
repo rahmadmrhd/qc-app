@@ -12,6 +12,7 @@ import { useBackgroundUploads } from '@/components/file-dialog/use-background-up
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { createImageFileSource } from '@/modules/files/file-source';
 import { useFileUrl } from '@/modules/files/queries';
 
@@ -43,19 +44,25 @@ interface GalleryItem {
   id: string;
   scope: 'global' | 'unit';
   badge: string;
+  /** Isi tooltip: Tipe + SN (foto unit) atau "Foto laporan" (foto global). */
+  tip: PhotoTip;
   unitKey?: string;
   removable: boolean;
 }
 
+type PhotoTip = { kind: 'report' } | { kind: 'unit'; itemLabel: string; serial: string };
+
 function AuthenticatedThumb({
   id,
   badge,
+  tip,
   removable,
   onOpen,
   onRemove,
 }: {
   id: string;
   badge: string;
+  tip: PhotoTip;
   removable: boolean;
   onOpen: () => void;
   onRemove?: () => void;
@@ -66,6 +73,7 @@ function AuthenticatedThumb({
       url={url}
       isLoading={isLoading}
       badge={badge}
+      tip={tip}
       removable={removable}
       onOpen={onOpen}
       onRemove={onRemove}
@@ -73,14 +81,34 @@ function AuthenticatedThumb({
   );
 }
 
-function PublicThumb({ url, badge, onOpen }: { url: string; badge: string; onOpen: () => void }) {
-  return <ThumbFrame url={url} isLoading={false} badge={badge} removable={false} onOpen={onOpen} />;
+function PublicThumb({
+  url,
+  badge,
+  tip,
+  onOpen,
+}: {
+  url: string;
+  badge: string;
+  tip: PhotoTip;
+  onOpen: () => void;
+}) {
+  return (
+    <ThumbFrame
+      url={url}
+      isLoading={false}
+      badge={badge}
+      tip={tip}
+      removable={false}
+      onOpen={onOpen}
+    />
+  );
 }
 
 function ThumbFrame({
   url,
   isLoading,
   badge,
+  tip,
   removable,
   onOpen,
   onRemove,
@@ -88,32 +116,45 @@ function ThumbFrame({
   url: string | null;
   isLoading: boolean;
   badge: string;
+  tip: PhotoTip;
   removable: boolean;
   onOpen: () => void;
   onRemove?: () => void;
 }) {
   return (
     <div className="group relative flex flex-col overflow-hidden rounded-lg border bg-card">
-      <button
-        type="button"
-        onClick={onOpen}
-        aria-label={`Lihat foto ${badge}`}
-        className="relative aspect-square w-full overflow-hidden bg-muted/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-      >
-        {isLoading ? (
-          <div className="h-full w-full animate-pulse bg-muted" />
-        ) : url ? (
-          <img src={url} alt={badge} className="h-full w-full object-cover" />
-        ) : (
-          <div className="flex h-full items-center justify-center text-xs text-muted-foreground">
-            Tidak tersedia
-          </div>
-        )}
-      </button>
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <button
+            type="button"
+            onClick={onOpen}
+            aria-label={`Lihat foto ${badge}`}
+            className="relative aspect-square w-full overflow-hidden bg-muted/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            {isLoading ? (
+              <div className="h-full w-full animate-pulse bg-muted" />
+            ) : url ? (
+              <img src={url} alt={badge} className="h-full w-full object-cover" />
+            ) : (
+              <div className="flex h-full items-center justify-center text-xs text-muted-foreground">
+                Tidak tersedia
+              </div>
+            )}
+          </button>
+        </TooltipTrigger>
+        <TooltipContent>
+          {tip.kind === 'report' ? (
+            'Foto laporan'
+          ) : (
+            <span className="block">
+              {tip.itemLabel ? <span className="block">Tipe: {tip.itemLabel}</span> : null}
+              <span className="block font-mono">SN: {tip.serial}</span>
+            </span>
+          )}
+        </TooltipContent>
+      </Tooltip>
       <div className="flex items-center justify-between gap-1 border-t px-2 py-1 text-[11px]">
-        <span className="truncate font-medium text-muted-foreground" title={badge}>
-          {badge}
-        </span>
+        <span className="truncate font-medium text-muted-foreground">{badge}</span>
         {removable ? (
           <button
             type="button"
@@ -200,6 +241,7 @@ export function ReportPhotoGallery({
         id,
         scope: 'global',
         badge: 'Laporan',
+        tip: { kind: 'report' },
         removable: canEditGlobal && Boolean(onReportPhotoIdsChange),
       }),
     ),
@@ -210,6 +252,7 @@ export function ReportPhotoGallery({
           id,
           scope: 'unit',
           badge: `${u.itemLabel ? `${u.itemLabel} · ` : ''}${u.serial}`,
+          tip: { kind: 'unit', itemLabel: u.itemLabel, serial: u.serial },
           unitKey: u.key,
           removable: Boolean(u.editable && onRemoveUnitPhoto),
         }),
@@ -257,6 +300,7 @@ export function ReportPhotoGallery({
                 key={item.key}
                 url={publicFileUrl(item.id)}
                 badge={item.badge}
+                tip={item.tip}
                 onOpen={() => setPreview(item)}
               />
             ) : (
@@ -264,6 +308,7 @@ export function ReportPhotoGallery({
                 key={item.key}
                 id={item.id}
                 badge={item.badge}
+                tip={item.tip}
                 removable={item.removable}
                 onOpen={() => setPreview(item)}
                 onRemove={() => {

@@ -1,5 +1,6 @@
 import { formatBuLabel } from '@shared/business-units';
 import type { StagingRow } from './draft';
+import { rowVerdict } from './qc-form';
 
 /** Satu kartu ringkasan: kombinasi unik BU, Item, Lokasi, dan Tanggal uji, beserta jumlah serialnya. */
 export interface SaveConfirmGroup {
@@ -25,7 +26,7 @@ export interface SaveConfirmSummary {
 export function saveConfirmSummaryOf(rows: readonly StagingRow[]): SaveConfirmSummary {
   const groups = new Map<string, SaveConfirmGroup>();
   for (const row of rows) {
-    const existingFail = row.existing !== undefined && row.qcForm?.verdict === 'fail';
+    const existingFail = row.existing !== undefined && rowVerdict(row) === 'fail';
     // Cek ulang Tidak lolos tidak memindahkan BU: selalu tampilkan BU serial saat ini, bukan BU tujuan lain.
     const bu =
       existingFail && row.existing?.buCode
@@ -55,7 +56,7 @@ export function saveConfirmSummaryOf(rows: readonly StagingRow[]): SaveConfirmSu
       });
     }
   }
-  const failCount = rows.filter((row) => row.qcForm?.verdict === 'fail').length;
+  const failCount = rows.filter((row) => rowVerdict(row) === 'fail').length;
   return {
     total: rows.length,
     newCount: rows.filter((row) => row.existing === undefined).length,

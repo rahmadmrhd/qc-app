@@ -298,8 +298,7 @@ test('W3 recheck_pass: unit berform wajib diisi dengan verdict terkunci Lolos, u
   expect(fisik).toHaveValue('Mulus lama');
   await userEvent.clear(fisik);
   await userEvent.type(fisik, 'Sudah normal');
-  await userEvent.click(within(qcDialog).getByRole('button', { name: 'Lanjut' })); // ke Foto bukti (opsional)
-  await userEvent.click(within(qcDialog).getByRole('button', { name: 'Lanjut' })); // ke Hasil
+  await userEvent.click(within(qcDialog).getByRole('button', { name: 'Lanjut' })); // ke Verifikasi
   expect(within(qcDialog).getByRole('button', { name: 'Lolos' })).toBeDisabled();
   expect(within(qcDialog).getByRole('button', { name: 'Lolos' })).toHaveAttribute(
     'aria-pressed',
@@ -380,8 +379,7 @@ test('W3 recheck_fail: verdict terkunci Tidak lolos (catatan wajib), tombol bant
     el.textContent?.includes('Cek ulang tidak lolos · SN-1'),
   ) as HTMLElement;
   await userEvent.type(within(qcDialog).getByLabelText(/Kondisi fisik/), 'Port rusak');
-  await userEvent.click(within(qcDialog).getByRole('button', { name: 'Lanjut' })); // ke Foto bukti (opsional)
-  await userEvent.click(within(qcDialog).getByRole('button', { name: 'Lanjut' })); // ke Hasil
+  await userEvent.click(within(qcDialog).getByRole('button', { name: 'Lanjut' })); // ke Verifikasi
   expect(within(qcDialog).getByRole('button', { name: 'Tidak lolos' })).toBeDisabled();
   expect(within(qcDialog).getByRole('button', { name: 'Tidak lolos' })).toHaveAttribute(
     'aria-pressed',
@@ -568,15 +566,14 @@ test('F2: unit berform wajib foto (proofMin=2) menahan Lanjut dan kirim sampai u
   await userEvent.type(within(qcDialog).getByLabelText(/Kondisi fisik/), 'Oke');
   await userEvent.click(within(qcDialog).getByRole('button', { name: 'Lanjut' }));
 
-  // Di langkah Foto bukti: wajib minimal 2 -> Lanjut nonaktif saat 0 foto.
-  const nextBtn = within(qcDialog).getByRole('button', { name: 'Lanjut' });
+  // Di langkah Verifikasi: foto wajib minimal 2 -> Simpan isian nonaktif saat 0 foto.
+  const nextBtn = within(qcDialog).getByRole('button', { name: 'Simpan isian' });
   expect(nextBtn).toBeDisabled();
   await uploadPhotoInActiveDialog(2);
   await waitFor(() => expect(uploadCalls).toBe(2));
   // 1 selesai + 1 masih berjalan -> langkah Lanjut boleh maju (unggahan latar lanjut), tetapi Simpan batch tertahan!
   expect(nextBtn).toBeEnabled();
   await userEvent.click(nextBtn);
-  await userEvent.click(within(qcDialog).getByRole('button', { name: 'Simpan isian' }));
 
   // Unggahan foto ke-2 masih berjalan: tombol kirim dialog induk TETAP nonaktif!
   await waitFor(() => expect(within(section).getByText('1/1 sudah diisi')).toBeInTheDocument());
@@ -650,7 +647,6 @@ test('F7(a,b): definisi form dibekukan dari refetch versi baru, tetapi jika form
     el.textContent?.includes('Cek ulang lolos · SN-1'),
   ) as HTMLElement;
   await userEvent.type(within(qcDialog).getByLabelText(/Kondisi fisik/), 'Isian v2');
-  await userEvent.click(within(qcDialog).getByRole('button', { name: 'Lanjut' }));
   await userEvent.click(within(qcDialog).getByRole('button', { name: 'Lanjut' }));
   await userEvent.click(within(qcDialog).getByRole('button', { name: 'Simpan isian' }));
   await waitFor(() => expect(within(section).getByText('1/1 sudah diisi')).toBeInTheDocument());
@@ -732,7 +728,6 @@ test('F7(c,d): ganti action saat open tetap true mereset state+clientId; setelah
   ) as HTMLElement;
   await userEvent.type(within(qcDialog).getByLabelText(/Kondisi fisik/), 'Awal');
   await userEvent.click(within(qcDialog).getByRole('button', { name: 'Lanjut' }));
-  await userEvent.click(within(qcDialog).getByRole('button', { name: 'Lanjut' }));
   await userEvent.click(within(qcDialog).getByRole('button', { name: 'Simpan isian' }));
   await waitFor(() => expect(within(section).getByText('1/1 sudah diisi')).toBeInTheDocument());
 
@@ -752,7 +747,6 @@ test('F7(c,d): ganti action saat open tetap true mereset state+clientId; setelah
   const field = within(qcDialog).getByLabelText(/Kondisi fisik/);
   await userEvent.clear(field);
   await userEvent.type(field, 'Diubah');
-  await userEvent.click(within(qcDialog).getByRole('button', { name: 'Lanjut' }));
   await userEvent.click(within(qcDialog).getByRole('button', { name: 'Lanjut' }));
   await userEvent.click(within(qcDialog).getByRole('button', { name: 'Simpan isian' }));
   await userEvent.click(submit);
@@ -1002,7 +996,6 @@ test('G7/G10: setelah galat tak pasti (UNAVAILABLE), isian dikunci, retry mengir
   ) as HTMLElement;
   await userEvent.type(within(qcDialog).getByLabelText(/Kondisi fisik/), 'Port rusak');
   await userEvent.click(within(qcDialog).getByRole('button', { name: 'Lanjut' }));
-  await userEvent.click(within(qcDialog).getByRole('button', { name: 'Lanjut' }));
   await userEvent.type(within(qcDialog).getByLabelText(/Catatan tidak lolos/), 'Mati total');
   await userEvent.click(within(qcDialog).getByRole('button', { name: 'Simpan isian' }));
 
@@ -1181,7 +1174,6 @@ test('G9(d): micro-race unggahan latar saat Simpan isian QcFormDialog digabung (
   // Unggah 1 foto yang masih pending di latar, lalu simpan isian.
   await uploadPhotoInActiveDialog(1);
   await waitFor(() => expect(uploadCalls).toBe(1));
-  await userEvent.click(within(qcDialog).getByRole('button', { name: 'Lanjut' }));
   await userEvent.click(within(qcDialog).getByRole('button', { name: 'Simpan isian' }));
 
   // Buka lagi Ubah form sementara foto #1 MASIH pending, tambah foto #2 (langsung selesai).
@@ -1207,7 +1199,6 @@ test('G9(d): micro-race unggahan latar saat Simpan isian QcFormDialog digabung (
   await waitFor(() => expect(within(section).getByText('Foto 1')).toBeInTheDocument());
 
   // Simpan isian sesi kedua (yang hanya memegang p2 di state lokalnya) -> union menjaga p1 DAN p2!
-  await userEvent.click(within(qcDialog).getByRole('button', { name: 'Lanjut' }));
   await userEvent.click(within(qcDialog).getByRole('button', { name: 'Simpan isian' }));
   await waitFor(() => expect(within(section).getByText('Foto 2')).toBeInTheDocument());
 

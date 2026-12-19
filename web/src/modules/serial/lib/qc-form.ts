@@ -8,7 +8,10 @@ import type {
 } from '@shared/contract';
 import {
   carryAnswers,
+  hasNote,
+  isQcNoteKey,
   QC_FORM_LIMITS,
+  QC_NOTE_SUFFIX,
   type QcAnswers,
   type QcFormField,
   validateQcAnswers,
@@ -33,25 +36,56 @@ export interface StagingQcForm extends SerialRowQcForm {
 
 export const VERDICT_LABEL: Record<QcVerdict, string> = { pass: 'Lolos', fail: 'Tidak lolos' };
 
-export type QcStepId = 'form' | 'photos' | 'stickers' | 'result';
+export type QcStepId = 'form' | 'verify';
 
+/** Dua langkah semua mode: (1) isi Form QC, (2) Verifikasi (foto bukti, stiker, serial, dan keputusan akhir Lolos/Tidak lolos). */
 export const QC_STEPS: readonly { id: QcStepId; label: string }[] = [
-  { id: 'form', label: 'Form QC' },
-  { id: 'photos', label: 'Foto bukti' },
-  { id: 'stickers', label: 'Stiker' },
-  { id: 'result', label: 'Hasil' },
+  { id: 'form', label: 'Isi Form QC' },
+  { id: 'verify', label: 'Verifikasi' },
 ];
 
+export function stepsFor(): readonly { id: QcStepId; label: string }[] {
+  return QC_STEPS;
+}
+
+/** Hasil baris draf: dari Form QC bila ada, selain itu dari tombol Lolos/Tidak lolos baris (bawaan Lolos). */
+export function rowVerdict(row: Pick<StagingRow, 'qcForm' | 'verdict'>): QcVerdict {
+  return row.qcForm?.verdict ?? row.verdict ?? 'pass';
+}
+
+/** Catatan "Tidak lolos" baris (kosong bila Lolos). */
+export function rowFailNote(row: Pick<StagingRow, 'qcForm' | 'verdict' | 'failNote'>): string {
+  if (rowVerdict(row) !== 'fail') return '';
+  return row.qcForm ? row.qcForm.failNote : (row.failNote ?? '');
+}
+
+/** Baris "Tidak lolos" tanpa catatan: menahan Simpan (catatan wajib). */
+export function rowFailNoteMissing(row: StagingRow): boolean {
+  return rowVerdict(row) === 'fail' && rowFailNote(row).trim() === '';
+}
+
 /**
- * Dialog penuh = empat langkah; mode cek ulang massal (`recheck`) = Form QC, Foto bukti, dan Hasil (stiker ada di
- * dialog induk); mode ubah (`edit`, dari "Ubah baris") hanya Form QC dan Hasil.
+ * Mengubah hasil satu baris. Baris berform: verdict Form QC ikut berubah (sumber tunggal); baris tanpa form: field
+ * `verdict`/`failNote` baris. Cek ulang Tidak lolos tidak memindahkan BU: BU dikembalikan ke BU serial saat ini.
  */
-export function stepsFor(
-  mode: 'full' | 'recheck' | 'edit',
-): readonly { id: QcStepId; label: string }[] {
-  if (mode === 'full') return QC_STEPS;
-  if (mode === 'recheck') return QC_STEPS.filter((step) => step.id !== 'stickers');
-  return QC_STEPS.filter((step) => step.id === 'form' || step.id === 'result');
+export function applyRowVerdict(row: StagingRow, verdict: QcVerdict, failNote: string): StagingRow {
+  const note = verdict === 'fail' ? failNote.trim() : '';
+  const { verdict: _v, failNote: _n, ...rest } = row;
+  const base: StagingRow = row.qcForm
+    ? { ...rest, qcForm: { ...row.qcForm, verdict, failNote: note } }
+    : { ...rest, ...(verdict === 'fail' ? { verdict, failNote: note } : {}) };
+  const existing = row.existing;
+  if (verdict === 'fail' && existing !== undefined && row.buId !== existing.buId) {
+    return existing.recheckBuIds.includes(existing.buId)
+      ? {
+          ...base,
+          buId: existing.buId,
+          buLabel: formatBuLabel({ code: existing.buCode, name: existing.buName }),
+          stickers: [],
+        }
+      : { ...base, stickers: [] };
+  }
+  return base;
 }
 
 /** Pesan isian yang belum beres (isian wajib kosong atau nilai tak sah); `null` = Lanjut boleh. */
@@ -149,6 +183,13 @@ export function carryImportedAnswers(
   const answers: QcAnswers = {};
   const dropped = [...base.dropped];
   for (const [key, value] of Object.entries(base.answers)) {
+    if (isQcNoteKey(key)) {
+      // Catatan Yes/No ikut isian induknya selama induk itu masih menyediakan catatan.
+      const owner = byKey.get(key.slice(0, -QC_NOTE_SUFFIX.length));
+      if (owner && hasNote(owner) && typeof value === 'string') answers[key] = value;
+      else dropped.push(key);
+      continue;
+    }
     const field = byKey.get(key);
     if (!field || field.type === 'section') {
       dropped.push(key);
@@ -226,14 +267,14 @@ export interface PendingFailedUnit {
 
 /** Baris draf (baru maupun cek ulang) dengan verdict Form QC "Tidak lolos" yang wajib dibuatkan laporan rusak. */
 export function collectPendingFailedRows(rows: readonly StagingRow[]): StagingRow[] {
-  return rows.filter((row) => row.qcForm?.verdict === 'fail');
+  return rows.filter((row) => rowVerdict(row) === 'fail');
 }
 
 /** Ringkasan tampilan unit "Tidak lolos" untuk dialog laporan wajib sebelum kirim. */
 export function toPendingFailedUnits(rows: readonly StagingRow[]): PendingFailedUnit[] {
   const units: PendingFailedUnit[] = [];
   for (const row of rows) {
-    if (row.qcForm?.verdict !== 'fail') continue;
+    if (rowVerdict(row) !== 'fail') continue;
     const existing = row.existing;
     const serial = existing?.serials?.[0] ?? row.serial;
     const serial2 = existing
@@ -255,7 +296,7 @@ export function toPendingFailedUnits(rows: readonly StagingRow[]): PendingFailed
         : row.buLabel,
       itemLabel: row.itemLabel,
       testDate: row.testDate,
-      failNote: row.qcForm.failNote,
+      failNote: rowFailNote(row),
       ...(existing ? { isExisting: true } : {}),
       ...(ignoredTargetBuLabel ? { ignoredTargetBuLabel } : {}),
     });
@@ -290,7 +331,7 @@ export function buildNewReportChunks(
 ): NewReportChunk[] {
   const byBu = new Map<string, StagingRow[]>();
   for (const row of rows) {
-    if (row.qcForm?.verdict !== 'fail') continue;
+    if (rowVerdict(row) !== 'fail') continue;
     // Baris cek ulang selalu memakai BU serial saat ini (laporan rusak tidak memindahkan BU).
     const buId = row.existing ? row.existing.buId : row.buId;
     const list = byBu.get(buId);
@@ -316,7 +357,9 @@ export function buildNewReportChunks(
           note: data.note,
           photoIds: chunkIndex === 0 ? data.photoIds : [],
           units: slice.map((row): SerialReportUnitInput => {
-            const qcForm = row.qcForm as StagingQcForm;
+            const qcForm = row.qcForm;
+            const failNote = rowFailNote(row);
+            const qcFormPart = qcForm ? { qcForm: toRowQcForm(qcForm) } : {};
             if (row.existing !== undefined) {
               const existing = row.existing;
               const serial = existing.serials?.[0] ?? row.serial;
@@ -337,8 +380,8 @@ export function buildNewReportChunks(
                 ...(row.proofPhotos.length > 0
                   ? { proofPhotoIds: row.proofPhotos.map((photo) => photo.id) }
                   : {}),
-                qcForm: toRowQcForm(qcForm),
-                unitNote: qcForm.failNote,
+                ...qcFormPart,
+                unitNote: failNote,
                 unitPhotoIds: [],
               };
             }
@@ -363,8 +406,8 @@ export function buildNewReportChunks(
               ...(row.proofPhotos.length > 0
                 ? { proofPhotoIds: row.proofPhotos.map((photo) => photo.id) }
                 : {}),
-              qcForm: toRowQcForm(qcForm),
-              unitNote: qcForm.failNote,
+              ...qcFormPart,
+              unitNote: failNote,
               unitPhotoIds: [],
             };
           }),

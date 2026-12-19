@@ -178,9 +178,7 @@ const next = () => screen.getByRole('button', { name: /^(Lanjut|Tambahkan ke dra
 async function completeForm(verdict: 'Lolos' | 'Tidak lolos', failNote = '') {
   const dialog = await screen.findByRole('dialog');
   await userEvent.type(within(dialog).getByLabelText(/Kondisi fisik/), 'baik');
-  await userEvent.click(next()); // Foto bukti (opsional)
-  await userEvent.click(next()); // Stiker
-  await userEvent.click(next()); // Hasil
+  await userEvent.click(next()); // Verifikasi
   if (verdict === 'Tidak lolos') {
     await userEvent.click(screen.getByRole('button', { name: 'Tidak lolos' }));
     await userEvent.type(screen.getByLabelText(/Catatan tidak lolos/), failNote);
@@ -210,7 +208,7 @@ test('Tipe berform: serial yang diketik membuka dialog Form QC (bukan dialog waj
   expect(await screen.findByRole('textbox', { name: 'Serial S1' })).toBeInTheDocument();
   expect(screen.getByRole('columnheader', { name: 'Form QC' })).toBeInTheDocument();
   expect(screen.getByText('QC Router v3')).toBeInTheDocument();
-  expect(screen.getByText('Lolos')).toBeInTheDocument();
+  expect(screen.getAllByText('Lolos').length).toBeGreaterThan(0);
   await waitFor(() => expect(loadDraft('a@gmail.com')[0]?.qcForm?.verdict).toBe('pass'));
 });
 
@@ -1101,4 +1099,30 @@ test('G8: kirim ulang chunk laporan tak pasti yang gagal chunk-scoped (FORBIDDEN
   expect(screen.getByText(/Foto sudah kedaluwarsa/)).toBeInTheDocument();
   expect(screen.getByRole('textbox', { name: 'Serial S-BAD' })).toBeInTheDocument();
   expect(screen.queryByRole('textbox', { name: 'Serial S-GOOD' })).not.toBeInTheDocument();
+});
+
+test('Tipe tanpa form: Tidak lolos per baris menuntut catatan dan masuk laporan rusak (tanpa qcForm); Lolos tetap lewat saveBatch', async () => {
+  renderPage();
+  await pickLink(screen, 'Item', 'Cisco C9200');
+  await expectLinkValue(screen, 'Lokasi', 'Jakarta (JKT)');
+  await waitFor(() => expect(scanField()).toBeEnabled());
+  await typeSerial('n1');
+  await typeSerial('n2');
+  const group = await screen.findByRole('group', { name: 'N2: Hasil' });
+  await userEvent.click(within(group).getByRole('button', { name: 'Tidak lolos' }));
+  const note = await screen.findByLabelText(/Catatan tidak lolos/);
+  await userEvent.type(note, 'Layar retak');
+  await userEvent.click(screen.getByRole('button', { name: 'Tandai Tidak lolos' }));
+  await clickSave(/^Simpan 2 serial/);
+  const report = await screen.findByRole('dialog', { name: 'Laporan rusak wajib untuk 1 unit' });
+  expect(saved).toHaveLength(0);
+  await userEvent.type(within(report).getByLabelText(/Catatan laporan/), 'Batch uji');
+  await userEvent.click(within(report).getByRole('button', { name: 'Buat laporan & simpan' }));
+  await waitFor(() => expect(reports).toHaveLength(1));
+  const unit = ((reports[0]?.units ?? []) as Record<string, unknown>[])[0] ?? {};
+  expect(unit).toMatchObject({ kind: 'new', serial: 'N2', unitNote: 'Layar retak' });
+  expect(unit.qcForm).toBeUndefined();
+  await waitFor(() => expect(saved).toHaveLength(1));
+  expect(saved[0]?.rows).toHaveLength(1);
+  expect(saved[0]?.rows[0]).toMatchObject({ serial: 'N1' });
 });
