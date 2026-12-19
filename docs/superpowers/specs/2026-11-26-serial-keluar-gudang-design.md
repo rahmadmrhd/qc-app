@@ -362,3 +362,7 @@ Tes server per aturan di 5.4 dan 5.7 (termasuk izin per BU, Tipe campur, serial 
 - Serial boleh keluar berkali-kali, jadi "Tercatat WH" tidak berarti "belum pernah keluar di BU lain"; warning dan info per kasus yang menjaganya.
 - Clipboard bergantung gestur peramban; ada dialog cadangan.
 - Pengeluaran tidak dapat diubah: salah catat harus ditangani di versi berikutnya (belum ada jalur koreksi).
+
+## Keputusan pemilik 2026-12-19 (revisi)
+
+Disetujui pemilik produk. Rinci dan ruang lingkup lengkap ada pada bullet "Revisi Form QC, scanner, Barang Masuk, Gudang, dan Laporan" di `CLAUDE.md`. Ringkas: fitur Form QC dinamai "Template Form QC"; field Tipe di tab Umum; Yes/No berlabel dan berkatatan; Deskripsi Markdown; dialog pengisian 2 langkah dengan komponen Verifikasi bersama scanner; Lolos/Tidak lolos eksplisit di Catat Serial untuk semua item; Carton ID opsional, impor tanpa header, Qty/Unit per carton ke `items.box_size`, tampilan Per Serial, dan pemeriksaan gerbang saat serial dimasukkan; Catat Riwayat Gudang boleh lintas BU (Item tertaut ke salah satu BU tulis pengguna); "Tambah catatan" laporan dihapus. Butir yang menyimpang dari teks spek di atas diganti oleh keputusan ini.

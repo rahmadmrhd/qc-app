@@ -276,6 +276,12 @@
     "status": 200
   },
   {
+    "id": "arrivals.checkSerials",
+    "verb": "POST",
+    "path": "/arrivals/check-serials",
+    "status": 200
+  },
+  {
     "id": "arrivals.checkSkus",
     "verb": "POST",
     "path": "/arrivals/check-skus",
@@ -355,6 +361,19 @@
     "query": {
       "cursor": "string",
       "itemId": "string",
+      "limit": "number",
+      "q": "string"
+    },
+    "status": 200
+  },
+  {
+    "id": "arrivals.serials",
+    "verb": "GET",
+    "path": "/arrivals/serials",
+    "query": {
+      "buIds": "list",
+      "cursor": "string",
+      "groupBy": "string",
       "limit": "number",
       "q": "string"
     },

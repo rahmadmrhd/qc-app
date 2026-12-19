@@ -187,7 +187,7 @@ export const NAV_GROUPS: NavGroup[] = [
             ],
           },
           {
-            label: 'Form QC',
+            label: 'Template Form QC',
             to: '/qcform',
             icon: ClipboardCheck,
             permission: { module: 'qcform', level: 'view' },

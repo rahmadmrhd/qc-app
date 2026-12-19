@@ -241,3 +241,7 @@ tata letak halaman, panduan interaktif, serta dokumen dan fragmen changelog.
 Tidak ada. Pertanyaan tentang pesan penolakan dijawab pemilik (keputusan 13). Jalur koreksi bila vendor salah
 tipe: hapus entry lalu impor ulang, atau impor file koreksi sebagai entry yang lebih baru (5.3a, keputusan
 pembangun; baris dalam entry tidak dapat diubah satu per satu).
+
+## Keputusan pemilik 2026-12-19 (revisi)
+
+Disetujui pemilik produk. Rinci dan ruang lingkup lengkap ada pada bullet "Revisi Form QC, scanner, Barang Masuk, Gudang, dan Laporan" di `CLAUDE.md`. Ringkas: fitur Form QC dinamai "Template Form QC"; field Tipe di tab Umum; Yes/No berlabel dan berkatatan; Deskripsi Markdown; dialog pengisian 2 langkah dengan komponen Verifikasi bersama scanner; Lolos/Tidak lolos eksplisit di Catat Serial untuk semua item; Carton ID opsional, impor tanpa header, Qty/Unit per carton ke `items.box_size`, tampilan Per Serial, dan pemeriksaan gerbang saat serial dimasukkan; Catat Riwayat Gudang boleh lintas BU (Item tertaut ke salah satu BU tulis pengguna); "Tambah catatan" laporan dihapus. Butir yang menyimpang dari teks spek di atas diganti oleh keputusan ini.
