@@ -53,6 +53,8 @@ export interface ItemFormInitialValues {
   brandId: string;
   model: string;
   businessUnitIds: readonly string[];
+  /** Pcs per kardus awal (mis. dari file Barang Masuk); bawaan 0 = belum diisi. */
+  boxSize?: number | undefined;
 }
 
 /**
@@ -118,6 +120,7 @@ export function useItemFormController({
           brandId: initialValues.brandId,
           model: initialValues.model,
           businessUnitIds: [...initialValues.businessUnitIds],
+          ...(initialValues.boxSize !== undefined ? { boxSize: initialValues.boxSize } : {}),
         }
       : baseDefaults;
 

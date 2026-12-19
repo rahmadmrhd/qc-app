@@ -1,4 +1,14 @@
-import type { QcFormField } from '@shared/qc-form';
+import {
+  hasNote,
+  PASSFAIL_NO,
+  PASSFAIL_YES,
+  passfailLabels,
+  QC_FORM_LIMITS,
+  type QcAnswers,
+  type QcFormField,
+  qcNoteKey,
+} from '@shared/qc-form';
+import { cn } from 'cn';
 import { Check, X } from 'lucide-react';
 import { Select } from '@/components/select';
 import { Button } from '@/components/ui/button';
@@ -6,6 +16,9 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
+import { MarkdownView } from '@/modules/markdown/markdown-view';
+import { WysiwygEditor } from '@/modules/markdown/wysiwyg-editor';
+import { indentedKeys } from '../lib/fields';
 
 export type QcFieldValue = string | string[] | undefined;
 
@@ -19,6 +32,22 @@ export interface QcFieldInputProps {
   carried?: boolean;
   /** Awalan id elemen (beberapa form dapat tampil bersamaan). */
   idPrefix?: string;
+  /** Catatan isian Yes/No (Markdown; hanya bila `field.allowNote`). */
+  note?: string | undefined;
+  onNoteChange?: ((note: string) => void) | undefined;
+  /** Isian di bawah sebuah section: diberi indentasi. */
+  indented?: boolean;
+}
+
+/** Deskripsi isian (Markdown) dalam gaya teks bantuan. */
+function Description({ source }: { source: string }) {
+  if (source.trim() === '') return null;
+  return (
+    <MarkdownView
+      source={source}
+      className="text-xs text-muted-foreground [&_p]:my-0.5 [&_ul]:my-0.5 [&_ol]:my-0.5"
+    />
+  );
 }
 
 /**
@@ -32,9 +61,20 @@ export function QcFieldInput({
   disabled = false,
   carried = false,
   idPrefix = 'qcf',
+  note,
+  onNoteChange,
+  indented = false,
 }: QcFieldInputProps) {
   if (field.type === 'section') {
-    return <h3 className="border-b pb-1 pt-3 text-sm font-semibold">{field.label}</h3>;
+    return (
+      <div
+        className="space-y-1 border-t pt-4 first:border-t-0 first:pt-0"
+        data-field-key={field.key}
+      >
+        <h3 className="border-b pb-1 text-sm font-semibold">{field.label}</h3>
+        <Description source={field.help} />
+      </div>
+    );
   }
   const id = `${idPrefix}-${field.key}`;
   const text = typeof value === 'string' ? value : '';
@@ -46,11 +86,12 @@ export function QcFieldInput({
         dari cek terakhir
       </span>
     ) : null;
-  const help = field.help ? <p className="text-xs text-muted-foreground">{field.help}</p> : null;
+  const help = <Description source={field.help} />;
+  const wrap = cn('space-y-1.5', indented && 'ml-3 border-l-2 border-muted pl-3');
   if (field.type === 'select') {
     // `Select` membawa label sendiri (tampak); label luar akan menggandakan nama aksesibelnya.
     return (
-      <div className="space-y-1.5" data-field-key={field.key}>
+      <div className={wrap} data-field-key={field.key}>
         <Select
           id={id}
           label={field.label}
@@ -68,7 +109,7 @@ export function QcFieldInput({
     );
   }
   return (
-    <div className="space-y-1.5" data-field-key={field.key}>
+    <div className={wrap} data-field-key={field.key}>
       <Label htmlFor={id} required={field.required}>
         {field.label}
         {carriedHint}
@@ -143,32 +184,99 @@ export function QcFieldInput({
         </fieldset>
       ) : null}
       {field.type === 'passfail' ? (
-        <fieldset id={id} className="m-0 flex min-w-0 gap-2 border-0 p-0">
-          <legend className="sr-only">{field.label}</legend>
-          <Button
-            type="button"
-            size="sm"
-            color="success"
-            variant={text === 'Lulus' ? 'solid' : 'outline'}
-            disabled={disabled}
-            aria-pressed={text === 'Lulus'}
-            onClick={() => onChange('Lulus')}
-          >
-            <Check aria-hidden /> Lulus
-          </Button>
-          <Button
-            type="button"
-            size="sm"
-            color="destructive"
-            variant={text === 'Gagal' ? 'solid' : 'outline'}
-            disabled={disabled}
-            aria-pressed={text === 'Gagal'}
-            onClick={() => onChange('Gagal')}
-          >
-            <X aria-hidden /> Gagal
-          </Button>
-        </fieldset>
+        <>
+          <fieldset id={id} className="m-0 flex min-w-0 gap-2 border-0 p-0">
+            <legend className="sr-only">{field.label}</legend>
+            <Button
+              type="button"
+              size="sm"
+              color="success"
+              variant={text === PASSFAIL_YES ? 'solid' : 'outline'}
+              disabled={disabled}
+              aria-pressed={text === PASSFAIL_YES}
+              onClick={() => onChange(PASSFAIL_YES)}
+            >
+              <Check aria-hidden /> {passfailLabels(field).yes}
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              color="destructive"
+              variant={text === PASSFAIL_NO ? 'solid' : 'outline'}
+              disabled={disabled}
+              aria-pressed={text === PASSFAIL_NO}
+              onClick={() => onChange(PASSFAIL_NO)}
+            >
+              <X aria-hidden /> {passfailLabels(field).no}
+            </Button>
+          </fieldset>
+          {hasNote(field) ? (
+            <div className="space-y-1.5 pt-1">
+              <Label id={`${id}-note-label`}>{field.noteLabel?.trim() || 'Catatan'}</Label>
+              {disabled ? (
+                <div className="min-h-20 whitespace-pre-line rounded-md border bg-muted/30 px-3 py-2 text-sm text-muted-foreground">
+                  {note ?? ''}
+                </div>
+              ) : (
+                <WysiwygEditor
+                  id={`${id}-note`}
+                  labelledBy={`${id}-note-label`}
+                  mode="note"
+                  allowImages={false}
+                  value={note ?? ''}
+                  onChange={(markdown) => onNoteChange?.(markdown)}
+                  maxLength={QC_FORM_LIMITS.noteMax}
+                  editorClassName="min-h-20"
+                />
+              )}
+            </div>
+          ) : null}
+        </>
       ) : null}
     </div>
+  );
+}
+
+export interface QcFieldListProps {
+  fields: readonly QcFormField[];
+  answers: QcAnswers;
+  /** Satu jawaban (atau catatan, kunci `<key>__note`) berubah. */
+  onAnswer: (key: string, value: string | string[]) => void;
+  disabled?: boolean;
+  carriedKeys?: ReadonlySet<string>;
+  idPrefix?: string;
+}
+
+/** Daftar isian terisi: indentasi di bawah section dan catatan Yes/No terhubung ke `answers[<key>__note]`. */
+export function QcFieldList({
+  fields,
+  answers,
+  onAnswer,
+  disabled = false,
+  carriedKeys,
+  idPrefix,
+}: QcFieldListProps) {
+  const indented = indentedKeys(fields);
+  return (
+    <>
+      {fields.map((field) => {
+        const noteKey = qcNoteKey(field.key);
+        const noteValue = answers[noteKey];
+        return (
+          <QcFieldInput
+            key={field.key}
+            field={field}
+            value={answers[field.key]}
+            disabled={disabled}
+            carried={carriedKeys?.has(field.key) ?? false}
+            indented={indented.has(field.key)}
+            note={typeof noteValue === 'string' ? noteValue : ''}
+            onChange={(value) => onAnswer(field.key, value)}
+            onNoteChange={(value) => onAnswer(noteKey, value)}
+            {...(idPrefix ? { idPrefix } : {})}
+          />
+        );
+      })}
+    </>
   );
 }

@@ -67,36 +67,63 @@ beforeEach(() => {
 test('tambah isian pilihan tunggal + opsi, pilih Tipe, simpan mengirim fields berurut dan itemIds', async () => {
   respond();
   const props = mount();
-  await userEvent.type(screen.getByLabelText('Nama form'), 'Form Router');
+  await userEvent.type(screen.getByLabelText('Nama template'), 'Form Router');
+  // Tipe dipilih di tab Umum (tab Tipe sudah dihapus).
+  await pickLink(screen, 'Tipe yang memakai template ini', /PBE M5-400/);
+  expect(screen.queryByRole('tab', { name: 'Tipe' })).toBeNull();
   await userEvent.click(screen.getByRole('tab', { name: 'Isian' }));
-  await pickSelect(screen, 'Jenis isian baru', 'Pilihan tunggal');
   await userEvent.click(screen.getByRole('button', { name: 'Tambah isian' }));
   await userEvent.type(screen.getByLabelText('Label'), 'Warna');
+  await pickSelect(screen, 'Jenis isian', 'Pilihan tunggal');
   await userEvent.click(screen.getByRole('button', { name: 'Tambah pilihan' }));
-  // Isian kedua: teks, lalu dinaikkan ke atas lewat tombol keyboard.
-  await pickSelect(screen, 'Jenis isian baru', 'Teks pendek');
+  // Isian kedua: teks (kartu pertama menjadi pratinjau).
   await userEvent.click(screen.getByRole('button', { name: 'Tambah isian' }));
   await userEvent.type(screen.getByLabelText('Label'), 'Seri');
-  await userEvent.click(screen.getByRole('button', { name: 'Naikkan Seri' }));
-  await userEvent.click(screen.getByRole('tab', { name: 'Tipe' }));
-  await pickLink(screen, 'Tipe yang memakai form ini', /PBE M5-400/);
   await userEvent.click(screen.getByRole('button', { name: 'Simpan' }));
   await waitFor(() => expect(props.onDone).toHaveBeenCalledWith('f-new'));
   const call = apiMock.mock.calls.find(([id]) => id === 'qcForms.save');
   const input = call?.[1];
   expect(input.name).toBe('Form Router');
   expect(input.itemIds).toEqual(['i1']);
-  expect(input.fields.map((f: { label: string }) => f.label)).toEqual(['Seri', 'Warna']);
-  expect(input.fields[1]).toMatchObject({ type: 'select', options: ['Pilihan 1', 'Pilihan 2'] });
+  expect(input.fields.map((f: { label: string }) => f.label)).toEqual(['Warna', 'Seri']);
+  expect(input.fields[0]).toMatchObject({ type: 'select', options: ['Pilihan 1', 'Pilihan 2'] });
   expect(input).not.toHaveProperty('id');
   expect(client.getQueryData(qcFormKeys.one('f-new'))).toEqual(saved);
+});
+
+test('jenis Yes/No: label kustom dan catatan terkirim; Tambah section diberi pemisah', async () => {
+  respond();
+  const props = mount();
+  await userEvent.type(screen.getByLabelText('Nama template'), 'Form Yes No');
+  await userEvent.click(screen.getByRole('tab', { name: 'Isian' }));
+  await userEvent.click(screen.getByRole('button', { name: 'Tambah isian' }));
+  await userEvent.type(screen.getByLabelText('Label'), 'Kondisi');
+  await pickSelect(screen, 'Jenis isian', 'Yes/No');
+  await userEvent.type(screen.getByLabelText('Label Yes'), 'Normal');
+  await userEvent.type(screen.getByLabelText('Label No'), 'Rusak');
+  await userEvent.click(screen.getByLabelText('Sediakan catatan'));
+  await userEvent.type(screen.getByLabelText('Label catatan'), 'Keterangan');
+  await userEvent.click(screen.getByRole('button', { name: 'Tambah section' }));
+  expect(screen.getAllByRole('separator', { name: 'Pemisah section' })).toHaveLength(1);
+  expect(screen.getByLabelText('Judul section')).toBeInTheDocument();
+  await userEvent.type(screen.getByLabelText('Judul section'), 'Bagian B');
+  await userEvent.click(screen.getByRole('button', { name: 'Simpan' }));
+  await waitFor(() => expect(props.onDone).toHaveBeenCalledWith('f-new'));
+  const input = apiMock.mock.calls.find(([id]) => id === 'qcForms.save')?.[1];
+  expect(input.fields[0]).toMatchObject({
+    type: 'passfail',
+    yesLabel: 'Normal',
+    noLabel: 'Rusak',
+    allowNote: true,
+    noteLabel: 'Keterangan',
+  });
+  expect(input.fields[1]).toMatchObject({ type: 'section', label: 'Bagian B' });
 });
 
 test('Tipe milik form lain menampilkan peringatan pemindahan', async () => {
   respond();
   mount();
-  await userEvent.click(screen.getByRole('tab', { name: 'Tipe' }));
-  await pickLink(screen, 'Tipe yang memakai form ini', /PBE M6-500/);
+  await pickLink(screen, 'Tipe yang memakai template ini', /PBE M6-500/);
   const alert = await screen.findByRole('alert');
   expect(alert).toHaveTextContent('Form Lama');
   expect(alert).toHaveTextContent('akan dipindahkan ke form ini');
@@ -105,7 +132,7 @@ test('Tipe milik form lain menampilkan peringatan pemindahan', async () => {
 test('validasi gagal menahan simpan dan menandai tab Isian', async () => {
   respond();
   mount();
-  await userEvent.type(screen.getByLabelText('Nama form'), 'Form');
+  await userEvent.type(screen.getByLabelText('Nama template'), 'Form');
   await userEvent.click(screen.getByRole('tab', { name: 'Isian' }));
   await userEvent.click(screen.getByRole('button', { name: 'Tambah isian' }));
   // Label isian kosong: validateQcFields gagal.
@@ -121,7 +148,7 @@ test('nama kosong menahan simpan dan menandai tab Umum', async () => {
   mount();
   await userEvent.click(screen.getByRole('button', { name: 'Simpan' }));
   expect(apiMock).not.toHaveBeenCalledWith('qcForms.save', expect.anything());
-  expect(await screen.findByText('Nama form wajib diisi')).toBeInTheDocument();
+  expect(await screen.findByText('Nama template wajib diisi')).toBeInTheDocument();
 });
 
 test('ubah form: kirim id + expectedUpdatedAt; 412 menampilkan pesan versi usang', async () => {

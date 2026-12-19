@@ -96,12 +96,12 @@ test('G14(b): hapus massal form Nonaktif lewat BulkBar + ConfirmDeleteDialog mem
   await userEvent.click(within(bar).getByRole('button', { name: 'Hapus' }));
 
   const dialog = await screen.findByRole('alertdialog');
-  expect(dialog).toHaveTextContent('Hapus 2 Form QC');
+  expect(dialog).toHaveTextContent('Hapus 2 Template Form QC');
   expect(dialog).toHaveTextContent('Dipakai 5 Tipe');
   await userEvent.click(within(dialog).getByRole('button', { name: 'Hapus' }));
 
   await waitFor(() => expect(removed).toEqual(['f1', 'f2']));
-  expect(toastMock.success).toHaveBeenCalledWith('2 Form QC dihapus', expect.anything());
+  expect(toastMock.success).toHaveBeenCalledWith('2 Template Form QC dihapus', expect.anything());
 });
 
 test('G14(b): hapus massal gagal sebagian melaporkan batchSummary sebagian dan memuat ulang', async () => {
@@ -177,7 +177,7 @@ test('G14(b): tampilan Terhapus memulihkan massal lewat BulkBar dan qcForms.rest
   await userEvent.click(within(bar).getByRole('button', { name: 'Pulihkan' }));
 
   await waitFor(() => expect(restored).toEqual(['f1', 'f2']));
-  expect(toastMock.success).toHaveBeenCalledWith('2 Form QC dipulihkan');
+  expect(toastMock.success).toHaveBeenCalledWith('2 Template Form QC dipulihkan');
 });
 
 test('G14(b): pengguna qcform: edit tanpa manage tidak melihat checkbox atau BulkBar', async () => {

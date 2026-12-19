@@ -18,6 +18,8 @@ export interface TipeFieldProps {
   onChange: (selected: PickedTipe[]) => void;
   /** Id form yang sedang diedit (kosong untuk form baru): Tipe milik form ini tidak dianggap dipindahkan. */
   formId: string;
+  /** Baris "Tambah" (membuka dialog tambah Tipe); tak diberikan = tanpa tombol Tambah. */
+  onCreate?: (() => void) | undefined;
 }
 
 const toPicked = (option: QcFormItemOptionDto): PickedTipe => ({
@@ -35,7 +37,7 @@ export const movedTipes = (selected: readonly PickedTipe[], formId: string) =>
  * Pemilih Tipe (item) yang memakai form ini: `LinkMultiField` dengan pencarian di server (`qcForms.itemOptions`).
  * Tipe yang kini dipakai form lain boleh dipilih, dengan peringatan bahwa Tipe itu akan dipindahkan.
  */
-export function TipeField({ selected, onChange, formId }: TipeFieldProps) {
+export function TipeField({ selected, onChange, formId, onCreate }: TipeFieldProps) {
   const [term, setTerm] = useState('');
   const { data, isFetching } = useQuery(qcFormItemOptionsQueryOptions(term.trim()));
   const known = new Map<string, PickedTipe>();
@@ -53,7 +55,7 @@ export function TipeField({ selected, onChange, formId }: TipeFieldProps) {
     <div className="space-y-3">
       <LinkMultiField
         id="qcform-tipe"
-        label="Tipe yang memakai form ini"
+        label="Tipe yang memakai template ini"
         placeholder="Cari merk atau tipe…"
         value={selected.map((tipe) => tipe.id)}
         labelOf={(id) => known.get(id)?.label ?? id}
@@ -62,6 +64,7 @@ export function TipeField({ selected, onChange, formId }: TipeFieldProps) {
         hasMore={data?.nextCursor != null}
         onSearchChange={setTerm}
         searchDebounceMs={200}
+        {...(onCreate ? { onCreate, createLabel: 'Tipe' } : {})}
         onChange={(ids) =>
           onChange(
             ids.flatMap((id) => {
