@@ -1,10 +1,13 @@
 import { describe, expect, test } from 'vitest';
 import * as XLSX from 'xlsx';
 import {
+  applyHeaderMode,
   isScientificNotationText,
   isSupportedSheetFile,
+  looksHeaderless,
   normalizeArrivalFileName,
   normalizeNumericCells,
+  type ParsedSheet,
   readSheet,
   resolveNumericMeta,
   resolveSheetCellText,
@@ -483,5 +486,29 @@ describe('normalizeArrivalFileName', () => {
 
   test('membersihkan karakter kontrol dari nama berkas', () => {
     expect(normalizeArrivalFileName('BK91608\n\u202Eok.xls')).toBe('BK91608 ok.xls');
+  });
+});
+
+describe('applyHeaderMode dan looksHeaderless', () => {
+  const sheet: ParsedSheet = {
+    sheetName: 's',
+    header: ['AABBCCDDEEFF', 'U-PoE', 'C1'],
+    rows: [['AABBCCDDEE00', 'U-PoE', 'C1']],
+    rowExcelNumbers: [2],
+    headerExcelRow: 1,
+  };
+
+  test('tanpa header: baris pertama jadi data, header "Kolom A..." dan nomor baris Excel benar', () => {
+    const out = applyHeaderMode(sheet, false);
+    expect(out.header).toEqual(['Kolom A', 'Kolom B', 'Kolom C']);
+    expect(out.rows).toEqual([sheet.header, ...sheet.rows]);
+    expect(out.rowExcelNumbers).toEqual([1, 2]);
+    expect(applyHeaderMode(sheet, true)).toBe(sheet);
+  });
+
+  test('looksHeaderless: header berkata kunci -> false; baris pertama tampak serial/MAC -> true', () => {
+    expect(looksHeaderless({ ...sheet, header: ['MAC_ID', 'SKU_NO', 'CARTON_ID'] })).toBe(false);
+    expect(looksHeaderless(sheet)).toBe(true);
+    expect(looksHeaderless({ ...sheet, header: ['No', 'Barang', 'Qty'] })).toBe(false);
   });
 });

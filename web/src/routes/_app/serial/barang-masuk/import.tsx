@@ -15,7 +15,12 @@ import {
   guessColumns,
   mappingProblem,
 } from '@/modules/arrival/lib/column-guess';
-import { type ParsedSheet, readSheet } from '@/modules/arrival/lib/read-sheet';
+import {
+  applyHeaderMode,
+  looksHeaderless,
+  type ParsedSheet,
+  readSheet,
+} from '@/modules/arrival/lib/read-sheet';
 import { requirePermission } from '@/modules/auth/permissions';
 import { brandsQueryOptions } from '@/modules/brand/queries';
 
@@ -79,10 +84,16 @@ function ImportArrivalPage() {
   const stack = useStackNavigation();
   const [step, setStep] = useState<1 | 2>(1);
   const [fileName, setFileName] = useState('');
-  const [sheet, setSheet] = useState<ParsedSheet | null>(null);
+  const [rawSheet, setRawSheet] = useState<ParsedSheet | null>(null);
+  const [hasHeader, setHasHeader] = useState(true);
   const [roles, setRoles] = useState<ColumnRole[]>([]);
   const [reading, setReading] = useState(false);
   const [readError, setReadError] = useState<string | null>(null);
+
+  const sheet = useMemo(
+    () => (rawSheet ? applyHeaderMode(rawSheet, hasHeader) : null),
+    [rawSheet, hasHeader],
+  );
 
   // Penjaga keluar halaman untuk kedua langkah (file sudah dibaca atau sedang di langkah 2/mengimpor).
   const guardRef = useRef(false);
@@ -111,13 +122,24 @@ function ImportArrivalPage() {
     try {
       const parsed = await readSheet(file);
       setFileName(file.name);
-      setSheet(parsed);
-      setRoles(guessColumns(parsed.header));
+      const withHeader = !looksHeaderless(parsed);
+      setRawSheet(parsed);
+      setHasHeader(withHeader);
+      setRoles(withHeader ? guessColumns(parsed.header) : parsed.header.map(() => 'ignore'));
     } catch (error) {
       setReadError(error instanceof Error ? error.message : 'File tidak bisa dibaca.');
     } finally {
       setReading(false);
     }
+  }
+
+  // Tanpa header peran kolom tidak ditebak (user memilih); dengan header ditebak dari nama kolom.
+  function handleHasHeaderChange(next: boolean) {
+    if (!rawSheet) return;
+    setHasHeader(next);
+    setRoles(
+      next ? guessColumns(rawSheet.header) : rawSheet.header.map((): ColumnRole => 'ignore'),
+    );
   }
 
   function handleStep1Submit(event: FormEvent<HTMLFormElement>) {
@@ -158,6 +180,8 @@ function ImportArrivalPage() {
           reading={reading}
           readError={readError}
           onFilePick={(file) => void handleFilePick(file)}
+          hasHeader={hasHeader}
+          onHasHeaderChange={handleHasHeaderChange}
           onRolesChange={setRoles}
           onNext={() => setStep(2)}
           hideNextButton

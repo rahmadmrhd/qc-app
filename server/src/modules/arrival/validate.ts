@@ -2,7 +2,9 @@ import { appError } from '@server/core/errors';
 import { readFilterList, readObject } from '@server/core/validate';
 import { ARRIVAL_LIMITS, skuKeyOf } from '@shared/arrival';
 import type {
+  ArrivalSerialGroupBy,
   ArrivalSkuMapEntry,
+  CheckArrivalSerialsInput,
   CheckArrivalSkusInput,
   GetArrivalInput,
   ImportArrivalFinishInput,
@@ -11,6 +13,7 @@ import type {
   ImportArrivalStartInput,
   ListArrivalItemOptionsInput,
   ListArrivalRowsInput,
+  ListArrivalSerialsInput,
   ListArrivalsInput,
   RemoveArrivalInput,
   RestoreArrivalInput,
@@ -26,6 +29,9 @@ export const ARRIVAL_ROWS_MAX_LIMIT = 200;
 export const ARRIVAL_ITEM_OPTIONS_DEFAULT_LIMIT = 50;
 export const ARRIVAL_ITEM_OPTIONS_MAX_LIMIT = 50;
 export const ARRIVAL_CHECK_SKUS_MAX = 500;
+export const ARRIVAL_CHECK_SERIALS_MAX = 100;
+export const ARRIVAL_SERIALS_DEFAULT_LIMIT = 50;
+export const ARRIVAL_SERIALS_MAX_LIMIT = 100;
 export const ARRIVAL_SKU_MAP_MAX = 500;
 /** Batas atas kolom `INT` bertanda MariaDB (`chunk_index`, `row_count`, `seq`): melampauinya ditolak 400 bukan 500. */
 const MAX_INT32 = 2_147_483_647;
@@ -387,4 +393,58 @@ export function assertValidRowCount(count: number): void {
       rowCount: 'Minimal satu baris',
     });
   }
+}
+
+export function validateCheckArrivalSerials(raw: unknown): CheckArrivalSerialsInput {
+  const reader = readObject(raw);
+  const itemsRaw = reader.raw('items');
+  const items: CheckArrivalSerialsInput['items'] = [];
+  if (!Array.isArray(itemsRaw) || itemsRaw.length === 0) {
+    reader.fail('items', 'Daftar serial tidak valid');
+  } else if (itemsRaw.length > ARRIVAL_CHECK_SERIALS_MAX) {
+    reader.fail('items', `Maksimal ${ARRIVAL_CHECK_SERIALS_MAX} serial per permintaan`);
+  } else {
+    for (const entry of itemsRaw) {
+      const serial = (entry as { serial?: unknown } | null)?.serial;
+      const itemId = (entry as { itemId?: unknown } | null)?.itemId;
+      if (
+        typeof serial !== 'string' ||
+        typeof itemId !== 'string' ||
+        serial.trim() === '' ||
+        serial.length > RAW_SERIAL_MAX ||
+        itemId.trim() === '' ||
+        itemId.length > 100
+      ) {
+        reader.fail('items', 'Serial atau tipe tidak valid');
+        break;
+      }
+      items.push({ serial, itemId: itemId.trim() });
+    }
+  }
+  reader.done();
+  return { items };
+}
+
+export function validateListArrivalSerials(raw: unknown): ListArrivalSerialsInput {
+  const reader = readObject(raw ?? {});
+  const q = reader.str('q', { max: 100 });
+  const groupBy = reader.str('groupBy', { max: 20 });
+  if (groupBy !== '' && groupBy !== 'entry-item' && groupBy !== 'item-entry') {
+    reader.fail('groupBy', 'Pengelompokan tidak valid');
+  }
+  const buIds = readFilterList(reader, 'buIds');
+  // Kursor = offset baris (INT32, maks. 10 digit).
+  const cursor = reader.str('cursor', { max: 10 });
+  if (cursor !== '' && (!/^\d+$/.test(cursor) || Number(cursor) > MAX_INT32)) {
+    reader.fail('cursor', 'Kursor tidak valid');
+  }
+  const limit = readLimit(reader, ARRIVAL_SERIALS_MAX_LIMIT);
+  reader.done();
+  return {
+    ...(q !== '' ? { q } : {}),
+    ...(groupBy !== '' ? { groupBy: groupBy as ArrivalSerialGroupBy } : {}),
+    ...(buIds ? { buIds } : {}),
+    ...(cursor !== '' ? { cursor } : {}),
+    ...(limit !== undefined ? { limit } : {}),
+  };
 }

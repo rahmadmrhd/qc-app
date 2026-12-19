@@ -59,7 +59,9 @@ export function ArrivalsFilters({
   const buIds = search.buIds ?? [];
   const buName = (id: string) => buOptions.find((option) => option.id === id)?.label;
 
-  const statusOptions = liveStatusFilterOptions(canEdit);
+  const view = search.view === 'serial' ? 'serial' : 'entry';
+  const groupBy = search.groupBy === 'item-entry' ? 'item-entry' : 'entry-item';
+  const statusOptions = view === 'serial' ? [] : liveStatusFilterOptions(canEdit);
   const status: 'live' | 'deleted' = search.status === 'deleted' && canEdit ? 'deleted' : 'live';
 
   return (
@@ -67,11 +69,54 @@ export function ArrivalsFilters({
       search={{
         value: text,
         onChange: setText,
-        placeholder: 'Cari nomor entry, No PO, atau nama Brand',
+        placeholder:
+          view === 'serial'
+            ? 'Cari nomor serial atau Carton ID'
+            : 'Cari nomor entry, No PO, atau nama Brand',
         label: 'Cari Barang Masuk',
       }}
     >
-      {brandOptions.length > 0 || brandIds.length > 0 ? (
+      <FilterChip
+        label="Tampilan"
+        display={view === 'serial' ? 'Per Serial' : null}
+        onClear={() => onChange({ view: undefined, groupBy: undefined })}
+      >
+        <Select
+          id="arrival-filter-view"
+          label="Tampilan daftar"
+          hideLabel
+          options={[
+            { value: 'entry', label: 'Per Kode Barang Masuk' },
+            { value: 'serial', label: 'Per Serial' },
+          ]}
+          value={view}
+          onValueChange={(next) =>
+            onChange({ view: next === 'serial' ? 'serial' : undefined, status: undefined })
+          }
+        />
+      </FilterChip>
+      {view === 'serial' ? (
+        <FilterChip
+          label="Kelompok"
+          display={groupBy === 'item-entry' ? 'Tipe → Kode BM' : null}
+          onClear={() => onChange({ groupBy: undefined })}
+        >
+          <Select
+            id="arrival-filter-group-by"
+            label="Urutan pengelompokan"
+            hideLabel
+            options={[
+              { value: 'entry-item', label: 'Kode BM → Tipe' },
+              { value: 'item-entry', label: 'Tipe → Kode BM' },
+            ]}
+            value={groupBy}
+            onValueChange={(next) =>
+              onChange({ groupBy: next === 'item-entry' ? 'item-entry' : undefined })
+            }
+          />
+        </FilterChip>
+      ) : null}
+      {view === 'entry' && (brandOptions.length > 0 || brandIds.length > 0) ? (
         <FilterChip
           label="Brand"
           display={multiFilterDisplay(brandIds.map((id) => brandName(id) ?? 'Brand tidak dikenal'))}

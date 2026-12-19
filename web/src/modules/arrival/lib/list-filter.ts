@@ -8,6 +8,10 @@ export const arrivalsSearchSchema = z.object({
   brandIds: z.array(z.string().max(100)).max(FILTER_LIST_MAX).optional().catch(undefined),
   buIds: z.array(z.string().max(100)).max(FILTER_LIST_MAX).optional().catch(undefined),
   status: z.enum(['live', 'deleted']).optional().catch(undefined),
+  /** Tampilan daftar: per entry (bawaan) atau per serial lintas entry. */
+  view: z.enum(['entry', 'serial']).optional().catch(undefined),
+  /** Urutan pengelompokan tampilan per serial. */
+  groupBy: z.enum(['entry-item', 'item-entry']).optional().catch(undefined),
 });
 
 export type ArrivalsSearch = z.infer<typeof arrivalsSearchSchema>;

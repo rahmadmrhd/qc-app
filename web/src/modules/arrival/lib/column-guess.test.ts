@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import {
+  boxSizeStat,
   type ColumnRole,
   describeLongNumberWarnings,
   extractArrivalRows,
@@ -37,22 +38,24 @@ describe('guessColumns', () => {
 });
 
 describe('mappingProblem', () => {
+  test('Carton ID opsional: serial dan sku saja sudah cukup', () => {
+    expect(mappingProblem(['serial', 'sku', 'ignore'])).toBeNull();
+  });
+
   test('mengembalikan null bila serial, sku, dan carton masing-masing tepat satu', () => {
     expect(mappingProblem(['serial', 'sku', 'carton', 'ignore'])).toBeNull();
     expect(mappingProblem(['serial', 'serial2', 'sku', 'carton'])).toBeNull();
   });
 
-  test('menyebutkan Carton ID bila belum dipilih', () => {
-    const problem = mappingProblem(['serial', 'sku', 'ignore']);
-    expect(problem).not.toBeNull();
-    expect(problem).toContain('Carton ID');
+  test('menyebutkan SKU bila belum dipilih', () => {
+    const problem = mappingProblem(['serial', 'carton', 'ignore']);
+    expect(problem).toContain('Tipe (SKU)');
   });
 
   test('menyebutkan peran yang hilang bila lebih dari satu', () => {
     const problem = mappingProblem(['ignore', 'ignore']);
     expect(problem).toContain('Serial');
     expect(problem).toContain('Tipe (SKU)');
-    expect(problem).toContain('Carton ID');
   });
 
   test('menolak peran yang dipilih lebih dari satu kali', () => {
@@ -489,5 +492,60 @@ describe('extractArrivalRows', () => {
       { serial: 'SN-002', sku: '124097124897', cartonId: 'CTN-2' },
     ]);
     expect(result.longNumberWarnings).toEqual([]);
+  });
+});
+
+describe('extractArrivalRows: baris bermasalah, carton opsional, unit per carton', () => {
+  const sheet: ParsedSheet = {
+    sheetName: 's',
+    header: ['MAC', 'SKU', 'CARTON'],
+    rows: [
+      ['AA0000000001', 'U-A', 'C1'],
+      ['AA0000000001', 'U-A', 'C1'],
+      ['', 'U-A', 'C1'],
+      ['AA0000000002', '', 'C1'],
+      ['AA0000000003', 'U-A', 'C2'],
+      ['AA0000000004', 'U-B', 'C2'],
+    ],
+    rowExcelNumbers: [2, 3, 4, 5, 6, 7],
+  };
+
+  test('menyimpan alasan dan nomor baris Excel, serial ganda menunjuk baris pertama', () => {
+    const out = extractArrivalRows(sheet, ['serial', 'sku', 'carton']);
+    expect(out.duplicateCount).toBe(1);
+    expect(out.invalidCount).toBe(2);
+    expect(out.problems).toEqual([
+      {
+        kind: 'duplicate',
+        excelRow: 3,
+        value: 'AA0000000001',
+        reason: 'Serial ganda, sudah ada di baris 2',
+      },
+      { kind: 'invalid', excelRow: 4, value: '', reason: 'Serial kosong' },
+      { kind: 'invalid', excelRow: 5, value: '', reason: 'SKU kosong' },
+    ]);
+  });
+
+  test('menghitung unit per carton per SKU; tanpa kolom carton tetap mengekstrak', () => {
+    const out = extractArrivalRows(sheet, ['serial', 'sku', 'carton']);
+    const ua = out.cartonUnits.find((entry) => entry.sku === 'U-A');
+    expect(ua?.units.slice().sort()).toEqual([1, 1]);
+    const noCarton = extractArrivalRows(sheet, ['serial', 'sku', 'ignore']);
+    expect(noCarton.rows).toHaveLength(3);
+    expect(noCarton.rows.every((row) => row.cartonId === '')).toBe(true);
+    expect(noCarton.cartonUnits).toEqual([]);
+  });
+
+  test('boxSizeStat: nilai dominan, seri ke nilai lebih besar, abaikan di luar 1..1000', () => {
+    expect(boxSizeStat([])).toBeNull();
+    expect(boxSizeStat([20, 20, 10])).toEqual({
+      dominant: 20,
+      candidates: [
+        { value: 20, cartons: 2 },
+        { value: 10, cartons: 1 },
+      ],
+    });
+    expect(boxSizeStat([10, 20])?.dominant).toBe(20);
+    expect(boxSizeStat([5000])).toBeNull();
   });
 });

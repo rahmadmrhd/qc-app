@@ -61,15 +61,15 @@ describe('ImportColumnsStep', () => {
     expect(screen.getByText(/3 SKU/i)).toBeInTheDocument();
   });
 
-  test('tombol Lanjut nonaktif sampai Serial, Tipe (SKU), dan Carton ID dipilih lewat Select kit', async () => {
+  test('Carton ID opsional: Lanjut aktif tanpa Carton ID, dan nonaktif sampai Serial dan SKU dipilih', async () => {
     const onNext = vi.fn();
-    render(<Harness initialRoles={['serial', 'sku', 'ignore', 'ignore']} onNext={onNext} />);
+    render(<Harness initialRoles={['serial', 'ignore', 'ignore', 'ignore']} onNext={onNext} />);
 
     const nextBtn = screen.getByRole('button', { name: 'Lanjut' });
     expect(nextBtn).toBeDisabled();
-    expect(screen.getByText(/Pilih kolom Carton ID/i)).toBeInTheDocument();
+    expect(screen.getByText(/Pilih kolom Tipe \(SKU\)/i)).toBeInTheDocument();
 
-    await pickSelect(screen, 'Peran kolom CARTON_ID', 'Carton ID');
+    await pickSelect(screen, 'Peran kolom SKU_NO', 'Tipe (SKU)');
 
     expect(nextBtn).toBeEnabled();
     await userEvent.click(nextBtn);
@@ -232,5 +232,34 @@ describe('ImportColumnsStep', () => {
     await pickSelect(screen, 'Kolom SKU_NO', 'Carton ID');
     expect(screen.queryByText('5.0')).toBeNull();
     expect(screen.getByText('5')).toBeInTheDocument();
+  });
+
+  test('toggle "Baris pertama adalah header" memanggil callback dan daftar masalah terbuka dari badge', async () => {
+    const onHasHeaderChange = vi.fn();
+    const sheet: ParsedSheet = {
+      sheetName: 'S',
+      header: ['Kolom A', 'Kolom B'],
+      rows: [
+        ['AA0000000001', 'U-A'],
+        ['AA0000000001', 'U-A'],
+        ['AA0000000002', ''],
+      ],
+      rowExcelNumbers: [1, 2, 3],
+    };
+    render(
+      <ImportColumnsStep
+        sheet={sheet}
+        roles={['serial', 'sku']}
+        hasHeader={false}
+        onHasHeaderChange={onHasHeaderChange}
+        onRolesChange={vi.fn()}
+      />,
+    );
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Baris pertama adalah header' }));
+    expect(onHasHeaderChange).toHaveBeenCalledWith(true);
+
+    await userEvent.click(screen.getByRole('button', { name: 'Lihat 1 serial ganda' }));
+    expect(await screen.findByText('Serial ganda, sudah ada di baris 1')).toBeInTheDocument();
+    expect(screen.getByText('2')).toBeInTheDocument();
   });
 });
