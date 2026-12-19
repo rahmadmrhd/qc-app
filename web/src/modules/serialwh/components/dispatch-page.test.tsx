@@ -35,7 +35,16 @@ vi.mock('@/modules/markdown/wysiwyg-editor', () => ({
     />
   ),
 }));
-vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn(), message: vi.fn() } }));
+vi.mock('sonner', () => ({
+  toast: {
+    success: vi.fn(),
+    error: vi.fn(),
+    message: vi.fn(),
+    loading: vi.fn(),
+    warning: vi.fn(),
+    dismiss: vi.fn(),
+  },
+}));
 
 let me: MeDto;
 vi.mock('@/modules/auth/use-me', () => ({ useMe: () => me }));
@@ -47,6 +56,8 @@ let lookupResult: WarehouseSerialDto[] = [];
 let serialsPage: WarehouseSerialDto[] = [];
 const submitCalls: WarehouseSubmitInput[] = [];
 let submitSkip: { serial: string; reason: string }[] = [];
+/** Serial (huruf besar) yang ditolak gerbang tipe Barang Masuk beserta pesannya. */
+let arrivalBad = new Map<string, string>();
 
 function api(id: string, input: Record<string, unknown>) {
   switch (id) {
@@ -74,6 +85,13 @@ function api(id: string, input: Record<string, unknown>) {
       return Promise.resolve({ items: serialsPage, nextCursor: null });
     case 'serialWarehouse.lookup':
       return Promise.resolve({ found: lookupResult });
+    case 'arrivals.checkSerials':
+      return Promise.resolve(
+        (input.items as { serial: string }[]).map((entry) => {
+          const message = arrivalBad.get(entry.serial);
+          return message ? { ok: false, message } : { ok: true };
+        }),
+      );
     case 'serialWarehouse.orderOptions':
       return Promise.resolve({ items: [], nextCursor: null });
     case 'serialWarehouse.handoverCandidates':
@@ -134,6 +152,7 @@ beforeEach(() => {
   enableWarehouseDraftWrites();
   submitCalls.length = 0;
   submitSkip = [];
+  arrivalBad = new Map();
   lookupResult = [];
   serialsPage = [];
   me = whMe(['bu1', 'bu2']);
@@ -346,6 +365,26 @@ test('header catatan: mode note tanpa SO, customer, dan orderId; kardus awal 1',
   const header = submitCalls[0]?.header;
   expect(header).toMatchObject({ mode: 'note', orderNumber: '', customerName: '', buId: 'bu1' });
   expect(header).not.toHaveProperty('orderId');
+});
+
+test('serial salah tipe di Barang Masuk ditandai di baris dan menahan Simpan', async () => {
+  arrivalBad = new Map([['BAD1', 'Serial BAD1 tercatat datang sebagai Tenda SG8']]);
+  seedDraft({
+    itemId: 'item1',
+    rows: [
+      makeNewRow({
+        serial: 'BAD1',
+        itemId: 'item1',
+        buId: 'bu1',
+        locationId: 'loc1',
+        testDate: '2026-11-20',
+      }),
+    ],
+  });
+  await renderPage();
+  expect(await screen.findByTestId('arrival-gate-alert')).toBeInTheDocument();
+  expect(await screen.findByText(/tercatat datang sebagai Tenda SG8/)).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: /Simpan \(1\)/ })).toBeDisabled();
 });
 
 test('serial baru tanpa lokasi dan tanggal uji: memakai Lokasi dialog dan tanggal keluar', async () => {

@@ -313,8 +313,6 @@ describe('Form QC offline di Country Lock', () => {
     expect(within(formDialog).getByText('Form QC RB v1')).toBeInTheDocument();
     await userEvent.type(within(formDialog).getByLabelText(/Tes port/), 'Semua aktif');
     await userEvent.click(within(formDialog).getByRole('button', { name: 'Lanjut' }));
-    await userEvent.click(within(formDialog).getByRole('button', { name: 'Lanjut' }));
-    await userEvent.click(within(formDialog).getByRole('button', { name: 'Lanjut' }));
     await userEvent.click(within(formDialog).getByRole('button', { name: 'Tambahkan ke draft' }));
 
     await waitFor(() =>

@@ -3,6 +3,7 @@ import { CL_TEXT_MAX_BYTES } from '@shared/countrylock-bundle';
 import { useQuery } from '@tanstack/react-query';
 import { X } from 'lucide-react';
 import { useMemo, useRef, useState } from 'react';
+import { toast } from 'sonner';
 import { ActionButton } from '@/components/action-button';
 import { formatBytes } from '@/components/file-dialog/accept';
 import { FilePicker } from '@/components/file-dialog/file-picker';
@@ -187,8 +188,10 @@ export function ImportPage({ onCancel }: ImportPageProps) {
         results.push(await runImport.mutateAsync(part));
       }
       setReport(mergeImportResults(results));
+      toast.success('Impor selesai');
     } catch (error) {
       const done = results.length;
+      toast.error(describeError(error));
       setFailure(
         `${describeError(error)}${
           done > 0

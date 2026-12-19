@@ -160,14 +160,16 @@ const handoverContext = (): WarehouseHandoverContextDto => ({
 const newRow = (serial: string, testDate = '2026-11-20') =>
   makeNewRow({ serial, itemId: 'item1', buId: 'bu1', locationId: 'loc1', testDate });
 
-test('serial baru pada Item yang bukan milik BU tujuan ditolak di dialog', async () => {
+test('serial baru pada Item yang bukan milik BU tujuan boleh disimpan (lintas BU)', async () => {
   const props = setup([newRow('N1')], {
     item: whItem({ buIds: ['bu2'] }),
     formBuId: 'bu1',
+    defaultLocationId: '',
   });
+  await pickLink(screen, 'Lokasi', 'Gudang QC');
   await clickSave();
-  expect(props.onConfirm).not.toHaveBeenCalled();
-  expect(await screen.findByText(/Item ini bukan milik BU tersebut/)).toBeInTheDocument();
+  await waitFor(() => expect(props.onConfirm).toHaveBeenCalled());
+  expect(screen.queryByText(/bukan milik BU tersebut/)).toBeNull();
 });
 
 test('banner foto muncul hanya bila ada serial baru milik item wajib foto', async () => {

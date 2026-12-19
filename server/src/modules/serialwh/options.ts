@@ -31,7 +31,7 @@ interface ItemOptionRow {
 
 /**
  * Item untuk field Item form Keluar Gudang: hanya item hidup AKTIF yang tertaut ke BU ber-`serialwh: edit` (BU hidup),
- * dipersempit `buId`; `buIds` pada hasil = BU item yang termasuk BU itu. `ids` meresolusi nama item terpilih (maks. 50).
+ * tidak dipersempit `buId` (lintas BU); `buIds` pada hasil = BU item yang termasuk BU itu. `ids` meresolusi nama item terpilih (maks. 50).
  */
 export async function warehouseItemOptions(
   env: Env,
@@ -39,7 +39,8 @@ export async function warehouseItemOptions(
   input: ListWarehouseItemOptionsInput,
 ): Promise<WarehouseItemOptionsPageDto> {
   const editable = whLiveBuIds(user, 'edit');
-  const scope = input.buId === undefined ? editable : editable.filter((id) => id === input.buId);
+  // Lintas BU: `buId` tidak lagi mempersempit pilihan Item (cakupan = semua BU tulis pengguna).
+  const scope = editable;
   if (scope.length === 0) return { items: [], nextCursor: null };
   const where = [
     "i.status = 'active'",

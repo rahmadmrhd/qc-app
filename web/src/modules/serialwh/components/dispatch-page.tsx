@@ -37,9 +37,11 @@ import { useIsDesktop } from '@/hooks/use-is-desktop';
 import { useIsMobile } from '@/hooks/use-mobile';
 import { useStackNavigation } from '@/hooks/use-stack-navigation';
 import { api } from '@/lib/api';
+import { useArrivalSerialCheck } from '@/modules/arrival/lib/use-arrival-serial-check';
 import { canReadWarehouse, warehouseBuIds } from '@/modules/auth/permissions';
 import { useMe } from '@/modules/auth/use-me';
 import { useOptionalActiveLocations } from '@/modules/location/active-locations-context';
+import { firstArrivalMessage } from '@/modules/serial/components/arrival-gate-alert';
 import { usePairMode } from '@/modules/serial/lib/pair-mode';
 import { useScanFeedback } from '@/modules/serial/lib/scan-feedback';
 import { beginWarehouseSubmit } from '../lib/active-submission';
@@ -112,6 +114,9 @@ function mergeSkipped(
 const BOX_TAKEN = /Nomor kardus sudah dipakai/;
 
 /** Form Keluar Gudang (spek 5.3-5.6, 5.11, 5.12, 5.14 pemakaian 1). */
+/** Id toast progres simpan catatan WH (loading -> sukses/galat memakai id sama). */
+const SUBMIT_TOAST_ID = 'wh-dispatch-submit';
+
 export function DispatchPage({ handoverId, onCancel }: DispatchPageProps) {
   const me = useMe();
   const email = me.email;
@@ -235,7 +240,6 @@ export function DispatchPage({ handoverId, onCancel }: DispatchPageProps) {
   const itemOptionsQuery = useInfiniteQuery(
     warehouseItemOptionsQueryOptions({
       ...(itemTerm.trim() !== '' ? { query: itemTerm.trim() } : {}),
-      ...(filters.buId !== '' ? { buId: filters.buId } : {}),
     }),
   );
   const itemList = useMemo(
@@ -269,7 +273,6 @@ export function DispatchPage({ handoverId, onCancel }: DispatchPageProps) {
   const serialsQuery = useInfiniteQuery(
     warehouseSerialsQueryOptions({
       itemId,
-      ...(filters.buId !== '' ? { buIds: [filters.buId] } : {}),
       ...(filters.locationId !== '' ? { locationId: filters.locationId } : {}),
       ...(filters.testDate !== '' ? { testDate: filters.testDate } : {}),
       ...(queryText !== '' ? { query: queryText } : {}),
@@ -640,6 +643,7 @@ export function DispatchPage({ handoverId, onCancel }: DispatchPageProps) {
       setProgress({ phase: 'sending', sent: sub.sentChunks, chunkCount });
       // Alur keluar aplikasi memperingatkan selama kiriman berjalan (draf dibuang saat keluar).
       const endSubmitting = beginWarehouseSubmit();
+      toast.loading('Menyimpan catatan WH...', { id: SUBMIT_TOAST_ID });
       const rowsAtStart = live.current.rows;
       void runSubmission({
         submission: sub,
@@ -696,6 +700,16 @@ export function DispatchPage({ handoverId, onCancel }: DispatchPageProps) {
             setLine(null);
             if (remaining.length === 0) clearWarehouseDraft(emailRef.current);
             else persistNow();
+            if (allSkipped.length > 0) {
+              toast.warning(
+                `Catatan WH tersimpan: ${okSerials.length} serial; ${allSkipped.length} dilewati.`,
+                { id: SUBMIT_TOAST_ID },
+              );
+            } else {
+              toast.success(`Catatan WH tersimpan (${okSerials.length} serial).`, {
+                id: SUBMIT_TOAST_ID,
+              });
+            }
             setResult({
               text,
               skipped: allSkipped,
@@ -708,6 +722,9 @@ export function DispatchPage({ handoverId, onCancel }: DispatchPageProps) {
           }
           rejectText(new Error('Catatan belum selesai'));
           if (outcome.status === 'paused') {
+            toast.warning('Pengiriman dijeda; lanjutkan dari dialog progres.', {
+              id: SUBMIT_TOAST_ID,
+            });
             setProgress({ phase: 'paused', sent: outcome.sentChunks, chunkCount });
             return;
           }
@@ -716,12 +733,14 @@ export function DispatchPage({ handoverId, onCancel }: DispatchPageProps) {
             live.current.submission = undefined;
             setSubmission(undefined);
             if (BOX_TAKEN.test(outcome.message)) {
+              toast.dismiss(SUBMIT_TOAST_ID);
               setBoxStartError(outcome.message);
               setProgress(null);
               setConfirmOpen(true);
               return;
             }
           }
+          toast.error(outcome.message, { id: SUBMIT_TOAST_ID });
           if (outcome.serial) setFailedSerial({ serial: outcome.serial, message: outcome.message });
           setProgress({
             phase: 'failed',
@@ -815,6 +834,23 @@ export function DispatchPage({ handoverId, onCancel }: DispatchPageProps) {
         .map((entry) => [entry.serial, entry.reason]),
     );
   }, [skipped, rows]);
+  // Gerbang tipe Barang Masuk langsung saat serial masuk pilihan (server tetap penegak saat simpan).
+  const arrivalTargets = useMemo(
+    () =>
+      itemId === ''
+        ? []
+        : rows.flatMap((row) => rowNumbers(row).map((serial) => ({ serial, itemId }))),
+    [rows, itemId],
+  );
+  const { messageOf: arrivalMessageOf } = useArrivalSerialCheck(arrivalTargets);
+  // Murah dihitung tiap render: hasil cek dibaca dari cache hook (render ulang dipicu hook saat hasil tiba).
+  const arrivalReasons = new Map<string, string>();
+  for (const row of rows) {
+    const message = firstArrivalMessage(arrivalMessageOf, rowNumbers(row), itemId);
+    if (message !== null) arrivalReasons.set(row.serial, message);
+  }
+  const rowReasons = new Map([...skippedReasons, ...arrivalReasons]);
+  const arrivalBlockedCount = arrivalReasons.size;
   const formBuId = filters.buId;
   const { counts, serials: warningSerials } = useMemo(
     () => countWarnings(rows, formBuId),
@@ -858,7 +894,9 @@ export function DispatchPage({ handoverId, onCancel }: DispatchPageProps) {
         title="Catat Serial WH"
         onCancel={onCancel}
         submitLabel={`Simpan (${selectedCount})`}
-        submitDisabled={selectedCount === 0 || frozen || incompleteCount > 0}
+        submitDisabled={
+          selectedCount === 0 || frozen || incompleteCount > 0 || arrivalBlockedCount > 0
+        }
         {...(phone && selectedCount > 0
           ? {
               selectionBar: (
@@ -878,7 +916,8 @@ export function DispatchPage({ handoverId, onCancel }: DispatchPageProps) {
           className="space-y-4"
           onSubmit={(event) => {
             event.preventDefault();
-            if (selectedCount > 0 && !frozen && incompleteCount === 0) setConfirmOpen(true);
+            if (selectedCount > 0 && !frozen && incompleteCount === 0 && arrivalBlockedCount === 0)
+              setConfirmOpen(true);
           }}
         >
           <DispatchHeader
@@ -1030,6 +1069,15 @@ export function DispatchPage({ handoverId, onCancel }: DispatchPageProps) {
             </Alert>
           ) : null}
 
+          {arrivalBlockedCount > 0 && !frozen ? (
+            <Alert color="destructive" data-testid="arrival-gate-alert">
+              <AlertDescription>
+                {arrivalBlockedCount} serial tidak cocok dengan tipe di Barang Masuk (ditandai di
+                tabel). Keluarkan dari pilihan atau ganti Item sebelum menyimpan.
+              </AlertDescription>
+            </Alert>
+          ) : null}
+
           {newCount > 0 ? (
             <p className="text-sm text-muted-foreground" aria-live="polite">
               {newCount} draf baru
@@ -1054,7 +1102,7 @@ export function DispatchPage({ handoverId, onCancel }: DispatchPageProps) {
               buCodeOf={resolvedBuCode}
               locationNameOf={locationNameOf}
               frozen={frozen}
-              skippedReasons={skippedReasons}
+              skippedReasons={rowReasons}
               highlighted={highlighted}
               onAdd={addDtos}
               onRemove={removeKeys}
