@@ -140,6 +140,19 @@ describe('serialReports.actBatch & serviceBatch', () => {
       closedOn: TODAY,
     });
 
+    // Catatan servis ikut masuk ke catatan laporan dan catatan unit (tanpa menelusuri linimasa).
+    const reportRow = await env.DB.prepare('SELECT note FROM serial_reports WHERE id = ?')
+      .bind(lp.id)
+      .first<{ note: string }>();
+    expect(reportRow?.note).toContain('UNIT-1 · Diagnosis:\nMasih dicek IC');
+    expect(reportRow?.note).toContain('UNIT-3 · Rusak:\nPCB terbakar');
+    const unitRow = await env.DB.prepare(
+      'SELECT unit_note FROM serial_cases WHERE report_id = ? AND serial_id = ?',
+    )
+      .bind(lp.id, 'u1')
+      .first<{ unit_note: string }>();
+    expect(unitRow?.unit_note).toContain('Diagnosis:\nMasih dicek IC');
+
     // Idempotensi serviceBatch mengembalikan data sama tanpa job dobel.
     const svcReplay = await call(SVC, 'serialReports.serviceBatch', {
       id: lp.id,

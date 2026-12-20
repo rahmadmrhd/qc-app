@@ -19,6 +19,8 @@ import { resolveAction, SERIAL_FLOW, sendLegOf } from '@shared/serial-flow';
 import {
   SERIAL_CUSTODIES,
   SERIAL_CUSTODY_LABELS,
+  SERIAL_LIMITS,
+  SERIAL_REPORT_LIMITS,
   SERIAL_STATUS_LABELS,
   SERIAL_STATUSES,
   type SerialCustody,
@@ -43,7 +45,7 @@ import {
   updateSerialStmt,
 } from './repo';
 import { getSerialReport } from './report-read';
-import { loadReportRow, touchReportStmt } from './report-repo';
+import { loadReportRow, touchReportStmt, updateReportStmt } from './report-repo';
 import { LOCATION_MESSAGE, nextStamp, SerialLookupMemo, validationError } from './service';
 import { effectiveServiceLocations } from './service-locations';
 
@@ -588,6 +590,33 @@ export async function actSerialReportBatch(
   return getSerialReport(env, user, { id: reportId });
 }
 
+const SERVICE_STAGE_NOTE_LABEL: Record<string, string> = {
+  diagnosis: 'Diagnosis',
+  repairing: 'Perbaikan',
+  done: 'Selesai, kembali ke QC',
+  broken: 'Rusak',
+};
+
+/** Satu entri catatan servis beratribusi (penulis, tim, tanggal, tahap) yang ditambahkan ke catatan laporan/unit. */
+function serviceNoteEntry(
+  user: UserContext,
+  occurredOn: string,
+  stage: string,
+  text: string,
+  serial?: string,
+): string {
+  const author = (user.name.trim() || user.email).replace(/[*_`[\]<>\\]/g, '');
+  const label = SERVICE_STAGE_NOTE_LABEL[stage] ?? stage;
+  const who = serial === undefined ? '' : `${serial} · `;
+  return `**${author}** (Servis, ${occurredOn}) ${who}${label}:\n${text}`;
+}
+
+/** Menempel `entry` ke catatan yang ada (paragraf baru); `null` bila hasilnya melewati `max` karakter. */
+function appendNote(current: string, entry: string, max: number): string | null {
+  const next = current === '' ? entry : `${current}\n\n${entry}`;
+  return [...next].length > max ? null : next;
+}
+
 /**
  * Update Servis massal pada LP banyak unit (`serialReports.serviceBatch`, khusus `serialservice: edit`): menerima campuran
  * unit berstatus servis (`at_service`, `diagnosis`, `service_repair`), melakukan Terima otomatis dari `transit`,
@@ -640,6 +669,10 @@ export async function serviceBatchSerialReport(
   const stmts: DbStatement[] = [];
   const brokenItems: { serialId: string; caseId: string; eventId: string }[] = [];
   const affectedSerials: string[] = [];
+  // Catatan servis (per baris, atau catatan bersama bila baris kosong) ikut dituang ke catatan laporan dan catatan
+  // unit agar pembaca tak perlu menelusuri linimasa. Melewati batas panjang = tidak ditambahkan (linimasa tetap memuat).
+  let reportNote = report.note;
+  let reportNoteChanged = false;
 
   for (const item of input.rows) {
     const activeCase = activeBySerial.get(item.serialId);
@@ -811,6 +844,33 @@ export async function serviceBatchSerialReport(
       }
     }
 
+    const noteText = (mainMessage.trim() !== '' ? mainMessage : input.message).trim();
+    if (noteText !== '') {
+      const nextReport = appendNote(
+        reportNote,
+        serviceNoteEntry(user, input.occurredOn, item.stage, noteText, row.serial),
+        SERIAL_LIMITS.messageMax,
+      );
+      if (nextReport !== null) {
+        reportNote = nextReport;
+        reportNoteChanged = true;
+      }
+      const nextUnit = appendNote(
+        activeCase.unit_note,
+        serviceNoteEntry(user, input.occurredOn, item.stage, noteText),
+        SERIAL_REPORT_LIMITS.unitNoteMax,
+      );
+      if (nextUnit !== null) {
+        caseStmts.push(
+          env.DB.prepare('UPDATE serial_cases SET unit_note = ?, updated_at = ? WHERE id = ?').bind(
+            nextUnit,
+            now,
+            caseId,
+          ),
+        );
+      }
+    }
+
     stmts.push(
       updateSerialStmt(env.DB, {
         id: serialId,
@@ -857,9 +917,22 @@ export async function serviceBatchSerialReport(
   }
 
   const firstBroken = brokenItems[0];
+  if (reportNoteChanged) {
+    stmts.push(
+      updateReportStmt(env.DB, {
+        id: reportId,
+        expectedUpdatedAt: report.updated_at,
+        now: nextStamp(baseNow, report.updated_at),
+        actorEmail: user.email,
+        note: reportNote,
+      }),
+    );
+  }
   if (firstBroken) {
     stmts.push(
-      touchReportStmt(env.DB, reportId, nextStamp(baseNow, report.updated_at), user.email),
+      ...(reportNoteChanged
+        ? []
+        : [touchReportStmt(env.DB, reportId, nextStamp(baseNow, report.updated_at), user.email)]),
       ...(await statementsFor(env, 'serial.declared_broken', {
         serialId: firstBroken.serialId,
         caseId: firstBroken.caseId,

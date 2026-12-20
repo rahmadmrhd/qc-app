@@ -1,9 +1,12 @@
 import type { ArrivalSerialGroupBy, ArrivalSerialRowDto } from '@shared/contract';
 import { Link } from '@tanstack/react-router';
-import { type ReactNode, useState } from 'react';
+import { ChevronDown, ChevronRight } from 'lucide-react';
+import { type ReactNode, useMemo, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { useIsMobile } from '@/hooks/use-mobile';
 import { describeError } from '@/lib/api/describe-error';
+import { TreeGuides } from '@/modules/countrylock-admin/components/tree-guides';
+import { treeGuides } from '@/modules/countrylock-admin/lib/file-tree';
 import { formatDay } from '@/modules/serial/lib/labels';
 
 export interface ArrivalSerialsViewProps {
@@ -62,6 +65,61 @@ export function ArrivalSerialsView({
   const [expanded, setExpanded] = useState(false);
   const showAll = !mobile || expanded;
   const [first, second] = levelsOf(groupBy);
+  // Kunci grup yang dilipat (tingkat 1: `k1`, tingkat 2: `k1\0k2`); bawaan semua terbuka.
+  const [closed, setClosed] = useState<ReadonlySet<string>>(new Set());
+  const toggle = (key: string) =>
+    setClosed((prev) => {
+      const next = new Set(prev);
+      if (!next.delete(key)) next.add(key);
+      return next;
+    });
+
+  const tree = useMemo(() => {
+    type Node =
+      | { kind: 'g1' | 'g2'; key: string; label: string; count: number; depth: number }
+      | { kind: 'row'; row: ArrivalSerialRowDto; depth: number };
+    const count1 = new Map<string, number>();
+    const count2 = new Map<string, number>();
+    for (const row of rows) {
+      const k1 = first.key(row);
+      const k2 = `${k1}\u0000${second.key(row)}`;
+      count1.set(k1, (count1.get(k1) ?? 0) + 1);
+      count2.set(k2, (count2.get(k2) ?? 0) + 1);
+    }
+    const nodes: Node[] = [];
+    let prev1 = '';
+    let prev2 = '';
+    for (const row of rows) {
+      const k1 = first.key(row);
+      const k2 = `${k1}\u0000${second.key(row)}`;
+      if (k1 !== prev1) {
+        nodes.push({
+          kind: 'g1',
+          key: k1,
+          label: first.label(row),
+          count: count1.get(k1) ?? 0,
+          depth: 0,
+        });
+        prev1 = k1;
+        prev2 = '';
+      }
+      if (closed.has(k1)) continue;
+      if (k2 !== prev2) {
+        nodes.push({
+          kind: 'g2',
+          key: k2,
+          label: second.label(row),
+          count: count2.get(k2) ?? 0,
+          depth: 1,
+        });
+        prev2 = k2;
+      }
+      if (closed.has(k2)) continue;
+      nodes.push({ kind: 'row', row, depth: 2 });
+    }
+    return nodes;
+  }, [rows, first, second, closed]);
+  const guides = useMemo(() => treeGuides(tree.map((n) => n.depth)), [tree]);
 
   if (isLoading) return <p className="p-4 text-sm text-muted-foreground">Memuat serial…</p>;
   if (isError && rows.length === 0) {
@@ -83,53 +141,59 @@ export function ArrivalSerialsView({
   }
 
   const columns = showAll ? 5 : 2;
-  let prevFirst = '';
-  let prevSecond = '';
-  const body: ReactNode[] = [];
-  for (const row of rows) {
-    const k1 = first.key(row);
-    const k2 = `${k1}\u0000${second.key(row)}`;
-    if (k1 !== prevFirst) {
-      body.push(
-        <tr key={`g1-${k1}-${row.id}`}>
+  const body: ReactNode[] = tree.map((node, index) => {
+    const lanes = <TreeGuides guides={guides[index] ?? []} />;
+    if (node.kind !== 'row') {
+      const isClosed = closed.has(node.key);
+      const Chevron = isClosed ? ChevronRight : ChevronDown;
+      return (
+        <tr key={`${node.kind}-${node.key}`}>
           <th
             colSpan={columns}
-            className="border-b bg-muted px-3 py-2 text-left text-sm font-semibold"
+            className={`border-b p-0 text-left ${node.kind === 'g1' ? 'bg-muted' : 'bg-muted/50'}`}
           >
-            {first.label(row)}
+            <div className="flex items-stretch">
+              {lanes}
+              <button
+                type="button"
+                aria-expanded={!isClosed}
+                aria-label={`${isClosed ? 'Buka' : 'Lipat'} ${node.label}`}
+                className="flex min-w-0 flex-1 items-center gap-1.5 px-3 py-2 text-left hover:bg-muted"
+                onClick={() => toggle(node.key)}
+              >
+                <Chevron className="size-4 shrink-0" aria-hidden="true" />
+                <span
+                  className={node.kind === 'g1' ? 'text-sm font-semibold' : 'text-xs font-medium'}
+                >
+                  {node.label}
+                </span>
+                <span className="text-xs font-normal text-muted-foreground">({node.count})</span>
+              </button>
+            </div>
           </th>
-        </tr>,
+        </tr>
       );
-      prevFirst = k1;
-      prevSecond = '';
     }
-    if (k2 !== prevSecond) {
-      body.push(
-        <tr key={`g2-${k2}-${row.id}`}>
-          <th
-            colSpan={columns}
-            className="border-b bg-muted/50 px-3 py-1.5 pl-6 text-left text-xs font-medium text-muted-foreground"
-          >
-            {second.label(row)}
-          </th>
-        </tr>,
-      );
-      prevSecond = k2;
-    }
-    body.push(
+    const { row } = node;
+    return (
       <tr key={row.id} className="hover:bg-muted/40">
-        <td className="border-b px-3 py-2 font-mono text-xs">
-          {row.serialId ? (
-            <Link
-              to="/serial/$serialId"
-              params={{ serialId: row.serialId }}
-              className="font-medium text-info-text underline-offset-4 hover:underline"
-            >
-              {row.serial}
-            </Link>
-          ) : (
-            row.serial
-          )}
+        <td className="border-b p-0 font-mono text-xs">
+          <div className="flex items-stretch">
+            {lanes}
+            <span className="px-3 py-2">
+              {row.serialId ? (
+                <Link
+                  to="/serial/$serialId"
+                  params={{ serialId: row.serialId }}
+                  className="font-medium text-info-text underline-offset-4 hover:underline"
+                >
+                  {row.serial}
+                </Link>
+              ) : (
+                row.serial
+              )}
+            </span>
+          </div>
         </td>
         <td className="border-b px-3 py-2 font-mono text-xs">
           {row.cartonId || <span className="text-muted-foreground">—</span>}
@@ -143,12 +207,32 @@ export function ArrivalSerialsView({
             </td>
           </>
         ) : null}
-      </tr>,
+      </tr>
     );
-  }
+  });
 
   return (
     <div className="space-y-2">
+      <div className="flex justify-end gap-2">
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          color="secondary"
+          onClick={() => setClosed(new Set())}
+        >
+          Buka semua
+        </Button>
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          color="secondary"
+          onClick={() => setClosed(new Set(rows.map((r) => first.key(r))))}
+        >
+          Lipat semua
+        </Button>
+      </div>
       {mobile ? (
         <div className="flex justify-end">
           <Button
