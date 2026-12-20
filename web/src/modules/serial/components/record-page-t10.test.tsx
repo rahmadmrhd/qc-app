@@ -14,6 +14,7 @@ const toastMock = vi.hoisted(() => ({
   success: vi.fn(),
   error: vi.fn(),
   dismiss: vi.fn(),
+  loading: vi.fn(),
   warning: vi.fn(),
 }));
 vi.mock('@/lib/api', () => ({ api: apiMock }));

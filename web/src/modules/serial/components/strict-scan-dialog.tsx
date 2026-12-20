@@ -619,18 +619,31 @@ export function ScanStep({
   );
   const arrivalMessageRef = useRef<string | null>(null);
   arrivalMessageRef.current = arrivalMessage;
+  // Menunggu cek Barang Masuk selesai sebelum pindah ke langkah 2 (serial terbaca kamera atau diketik lalu Lanjut).
+  const [waiting, setWaiting] = useState(false);
+  const waitingRef = useRef(false);
+  const arrivalRef = useRef(arrival);
+  arrivalRef.current = arrival;
   const canContinue =
-    problems.error === null && problems.error2 === null && arrivalMessage === null;
+    problems.error === null && problems.error2 === null && arrivalMessage === null && !waiting;
+
+  function setWait(value: boolean) {
+    waitingRef.current = value;
+    setWaiting(value);
+  }
 
   function proceed() {
     const now1 = serialFieldProblems(text1Ref.current, text2Ref.current, pair, known);
-    if (
-      now1.error !== null ||
-      now1.error2 !== null ||
-      arrivalMessageRef.current !== null ||
-      doneRef.current
-    )
+    if (now1.error !== null || now1.error2 !== null || doneRef.current) return false;
+    const numbers = [now1.serial, ...(pair ? [now1.serial2] : [])].filter(
+      (value): value is string => !!value && value.trim() !== '',
+    );
+    if (itemId && numbers.some((value) => !arrivalRef.current.settled(value, itemId))) {
+      setWait(true);
       return false;
+    }
+    setWait(false);
+    if (arrivalMessageRef.current !== null) return false;
     doneRef.current = true;
     onScannedRef.current(now1.serial, pair ? now1.serial2 : undefined);
     return true;
@@ -689,6 +702,11 @@ export function ScanStep({
       announce('added');
       proceed();
     },
+  });
+
+  // Setelah cek Barang Masuk selesai, lanjutkan yang tertahan (kena gerbang = tetap di langkah 1 dengan peringatan).
+  useEffect(() => {
+    if (waitingRef.current) proceed();
   });
 
   // Efek (bukan nilai awal): StrictMode memasang ulang efek.
@@ -789,7 +807,21 @@ export function ScanStep({
               {problems.error2}
             </p>
           ) : null}
+          {waiting ? (
+            <p
+              role="status"
+              data-testid="arrival-checking"
+              className="text-xs text-muted-foreground"
+            >
+              Memeriksa Barang Masuk...
+            </p>
+          ) : null}
           <ArrivalGateAlert message={arrivalMessage} />
+          {arrivalMessage !== null && !pair ? (
+            <Button type="button" variant="outline" color="primary" size="sm" onClick={clearPair}>
+              Scan ulang
+            </Button>
+          ) : null}
           {pair && (text1 !== '' || text2 !== '') ? (
             <Button type="button" variant="outline" color="primary" size="sm" onClick={clearPair}>
               Kosongkan SN 1 dan SN 2

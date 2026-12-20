@@ -25,9 +25,12 @@ export function useArrivalSerialCheck(targets: readonly ArrivalSerialCheckTarget
   messageOf: (serial: string, itemId: string) => string | null;
   /** `true` selama masih ada pasangan yang belum selesai dicek. */
   pending: boolean;
+  /** `true` bila pasangan ini sudah selesai dicek (hasil ada) atau percobaannya gagal (galat jaringan tak memblokir). */
+  settled: (serial: string, itemId: string) => boolean;
 } {
   const cache = useRef(new Map<string, string | null>());
   const inFlight = useRef(new Set<string>());
+  const failed = useRef(new Set<string>());
   const [version, setVersion] = useState(0);
   const [pending, setPending] = useState(false);
   const mounted = useRef(true);
@@ -51,6 +54,7 @@ export function useArrivalSerialCheck(targets: readonly ArrivalSerialCheckTarget
       if (serial === '' || itemId === '') continue;
       const key = keyOf(serial, itemId);
       if (cache.current.has(key) || inFlight.current.has(key)) continue;
+      failed.current.delete(key);
       wanted.set(key, { serial, itemId });
     }
     if (wanted.size === 0) {
@@ -70,12 +74,14 @@ export function useArrivalSerialCheck(targets: readonly ArrivalSerialCheckTarget
               items: slice.map(([, target]) => target),
             });
           } catch {
+            for (const [key] of slice) failed.current.add(key);
             continue;
           }
           for (const [index, [key]] of slice.entries()) {
             const result = results[index];
             if (result)
               cache.current.set(key, result.ok ? null : (result.message ?? 'Tipe tidak cocok'));
+            else failed.current.add(key);
           }
         }
       } finally {
@@ -94,5 +100,9 @@ export function useArrivalSerialCheck(targets: readonly ArrivalSerialCheckTarget
     messageOf: (serial, itemId) =>
       cache.current.get(keyOf(normalizeSerial(serial), itemId.trim())) ?? null,
     pending,
+    settled: (serial, itemId) => {
+      const key = keyOf(normalizeSerial(serial), itemId.trim());
+      return cache.current.has(key) || failed.current.has(key);
+    },
   };
 }

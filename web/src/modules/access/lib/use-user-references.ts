@@ -1,4 +1,5 @@
 import { useSuspenseQuery } from '@tanstack/react-query';
+import { toast } from 'sonner';
 import { businessUnitLinkAccess, locationLinkAccess, roleLinkAccess } from '@/lib/link-access';
 import type { UserFormReferenceProps } from '@/modules/access/components/user-form-dialog';
 import { can } from '@/modules/auth/permissions';
@@ -37,6 +38,12 @@ export function useUserReferences(): UserReferences {
   const saveRole = useSaveRole();
   const saveBusinessUnit = useSaveBusinessUnit();
   const locationAccess = locationLinkAccess(me);
+  const done =
+    (message: string) =>
+    <T>(result: T): T => {
+      toast.success(message);
+      return result;
+    };
   const roleAccess = roleLinkAccess(me);
   const businessUnitAccess = businessUnitLinkAccess(me);
   return {
@@ -49,11 +56,13 @@ export function useUserReferences(): UserReferences {
       openLocationHref: locationAccess.openLocationHref,
       openRoleHref: roleAccess.openRoleHref,
       onCreateLocation: locationAccess.canCreateLocation
-        ? (input) => saveLocation.mutateAsync(input)
+        ? (input) => saveLocation.mutateAsync(input).then(done('Lokasi ditambahkan'))
         : undefined,
-      onCreateRole: roleAccess.canCreateRole ? (input) => saveRole.mutateAsync(input) : undefined,
+      onCreateRole: roleAccess.canCreateRole
+        ? (input) => saveRole.mutateAsync(input).then(done('Role ditambahkan'))
+        : undefined,
       onCreateBusinessUnit: businessUnitAccess.canCreateBusinessUnit
-        ? (input) => saveBusinessUnit.mutateAsync(input)
+        ? (input) => saveBusinessUnit.mutateAsync(input).then(done('Business Unit ditambahkan'))
         : undefined,
     },
     labels: makeAssignmentLabels({ roles, locations, businessUnits, deleted: deletedNames }),

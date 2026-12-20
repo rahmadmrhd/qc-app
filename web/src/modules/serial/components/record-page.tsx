@@ -283,6 +283,8 @@ function describeAdd(
 
 /** Id toast hasil tambah: scan berturut-turut mengganti toast yang sama, bukan menumpuk. */
 const ADD_TOAST_ID = 'serial-add';
+/** Toast progres simpan Catat Serial (loading -> sukses memakai id sama). */
+const SAVE_TOAST_ID = 'serial-save';
 
 /** Halaman Catat Serial: bawaan rombongan, masukan pindai/tempel, tabel sementara, simpan per 200 baris. */
 export function RecordPage(props: RecordPageProps) {
@@ -1234,6 +1236,7 @@ function RecordPageInner({
 
   // Penjaga klik ganda selama menunggu pencarian serial yang sudah ada (sebelum `saving` menyala).
   const preparingRef = useRef(false);
+  const successToastRef = useRef(false);
   /** Simpan ditolak selagi ada unggahan foto berjalan atau gagal (pesan ditampilkan); true bila ditolak. */
   function rejectPendingUploads(): boolean {
     const current = proofUploadsRef.current;
@@ -1263,6 +1266,7 @@ function RecordPageInner({
     }
     if (allSaved && (external || onAllSaved)) {
       if (!draftRef.current) clearDraft(ownerKey);
+      successToastRef.current = true;
       toast.success(
         reportsCreated > 0
           ? recheckedCount > 0
@@ -1271,6 +1275,7 @@ function RecordPageInner({
           : recheckedCount > 0
             ? `Serial Number berhasil disimpan (${savedCount - recheckedCount} dibuat, ${recheckedCount} dicek ulang)`
             : 'Serial Number berhasil disimpan',
+        { id: SAVE_TOAST_ID },
       );
       if (!external) onAllSaved?.(savedCount);
     }
@@ -1279,6 +1284,18 @@ function RecordPageInner({
 
   /** `external` = dipicu penjaga keluar halaman: pemanggil yang melanjutkan navigasi, jadi `onAllSaved` tak dipanggil. */
   async function handleSave(external = false): Promise<boolean> {
+    if (saving || importing || preparingRef.current || rowsRef.current.length === 0) return false;
+    successToastRef.current = false;
+    toast.loading('Menyimpan Serial Number...', { id: SAVE_TOAST_ID });
+    try {
+      return await handleSaveInner(external);
+    } finally {
+      // Hasil sukses menimpa toast ini; selain itu (ada yang gagal/dilewati, notifikasi inline) toast progres ditutup.
+      if (!successToastRef.current) toast.dismiss(SAVE_TOAST_ID);
+    }
+  }
+
+  async function handleSaveInner(external: boolean): Promise<boolean> {
     if (saving || importing || preparingRef.current || rowsRef.current.length === 0) return false;
     // Dipicu penjaga keluar halaman: unggahan yang belum beres tidak boleh terlewat.
     if (rejectPendingUploads()) return false;

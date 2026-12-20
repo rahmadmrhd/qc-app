@@ -81,6 +81,7 @@ function ClosableDialog({
 }
 
 let uploadCounter = 0;
+let arrivalBad: string[] = [];
 /** Unggahan yang ditahan (saat `defer` menyala) dan jumlah yang dibatalkan lewat AbortSignal. */
 let defer = false;
 let held: Array<() => void> = [];
@@ -93,6 +94,7 @@ const removed = () =>
 
 beforeEach(() => {
   uploadCounter = 0;
+  arrivalBad = [];
   defer = false;
   held = [];
   aborted = 0;
@@ -109,7 +111,7 @@ beforeEach(() => {
     height: 10,
   });
   apiMock.mockReset();
-  apiMock.mockImplementation((id: string, _input: unknown, options?: { signal?: AbortSignal }) => {
+  apiMock.mockImplementation((id: string, input: unknown, options?: { signal?: AbortSignal }) => {
     if (id === 'serialProofs.upload') {
       uploadCounter += 1;
       const dto = {
@@ -130,6 +132,16 @@ beforeEach(() => {
         });
         held.push(() => resolve(dto));
       });
+    }
+    if (id === 'arrivals.checkSerials') {
+      const { items } = input as { items: Array<{ serial: string }> };
+      return Promise.resolve(
+        items.map((item) =>
+          arrivalBad.includes(item.serial)
+            ? { ok: false, message: 'Tipe seharusnya Y (BM/X)' }
+            : { ok: true },
+        ),
+      );
     }
     if (id === 'serials.stickerOptions') return Promise.resolve({ stickers: [] });
     if (id === 'serials.buOptions') return Promise.resolve({ businessUnits: [] });
@@ -731,4 +743,25 @@ test('Verifikasi: Edit memuat BU dan stiker; hasil Tidak lolos wajib catatan dan
     verdict: 'fail',
     failNote: 'LAN mati',
   });
+});
+
+test('langkah 1: serial terbaca menunggu cek Barang Masuk; bersih = lanjut ke langkah 2', async () => {
+  const ctx = setup({ info: { ...INFO, itemId: 'item-1' } });
+  await screen.findByLabelText('Pratinjau kamera');
+  ctx.state.current = ['ABC123'];
+  await waitFor(() => expect(serialField()).toHaveValue('ABC123'));
+  expect(apiMock).toHaveBeenCalledWith('arrivals.checkSerials', {
+    items: [{ serial: 'ABC123', itemId: 'item-1' }],
+  });
+});
+
+test('langkah 1: cek Barang Masuk gagal cocok = peringatan tampil, tetap di langkah 1, Scan ulang mengosongkan', async () => {
+  arrivalBad = ['BAD1'];
+  const ctx = setup({ info: { ...INFO, itemId: 'item-1' } });
+  await screen.findByLabelText('Pratinjau kamera');
+  ctx.state.current = ['BAD1'];
+  expect(await screen.findByTestId('arrival-gate-alert')).toHaveTextContent('Tipe seharusnya Y');
+  expect(screen.queryByRole('textbox', { name: 'Serial Number' })).not.toBeInTheDocument();
+  await userEvent.click(screen.getByRole('button', { name: 'Scan ulang' }));
+  expect(screen.queryByTestId('arrival-gate-alert')).not.toBeInTheDocument();
 });
