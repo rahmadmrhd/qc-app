@@ -368,7 +368,7 @@ test('header catatan: mode note tanpa SO, customer, dan orderId; kardus awal 1',
   expect(header).not.toHaveProperty('orderId');
 });
 
-test('serial salah tipe di Barang Masuk ditandai di baris dan menahan Simpan', async () => {
+test('serial salah tipe di Barang Masuk dibuang dari tabel dan hanya muncul sebagai toast', async () => {
   arrivalBad = new Map([['BAD1', 'Serial BAD1 tercatat datang sebagai Tenda SG8']]);
   seedDraft({
     itemId: 'item1',
@@ -383,15 +383,13 @@ test('serial salah tipe di Barang Masuk ditandai di baris dan menahan Simpan', a
     ],
   });
   await renderPage();
-  // Baris ditandai di tabel (alasan terlihat) dan toast ringkas muncul.
-  expect(await screen.findByText(/tercatat datang sebagai Tenda SG8/)).toBeInTheDocument();
   await waitFor(() =>
     expect(toast.error).toHaveBeenCalledWith(
-      expect.stringContaining('1 serial tidak cocok dengan tipe di Barang Masuk'),
+      expect.stringContaining('tercatat datang sebagai Tenda SG8'),
       expect.objectContaining({ id: 'arrival-gate-wh' }),
     ),
   );
-  expect(screen.getByRole('button', { name: /Simpan \(1\)/ })).toBeDisabled();
+  expect(screen.queryByRole('button', { name: /Simpan \(1\)/ })).not.toBeInTheDocument();
 });
 
 test('serial baru tanpa lokasi dan tanggal uji: memakai Lokasi dialog dan tanggal keluar', async () => {

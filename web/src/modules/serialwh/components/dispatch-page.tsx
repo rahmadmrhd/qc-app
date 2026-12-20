@@ -41,10 +41,7 @@ import { useArrivalSerialCheck } from '@/modules/arrival/lib/use-arrival-serial-
 import { canReadWarehouse, warehouseBuIds } from '@/modules/auth/permissions';
 import { useMe } from '@/modules/auth/use-me';
 import { useOptionalActiveLocations } from '@/modules/location/active-locations-context';
-import {
-  firstArrivalMessage,
-  useArrivalGateToast,
-} from '@/modules/serial/components/arrival-gate-alert';
+import { firstArrivalMessage } from '@/modules/serial/components/arrival-gate-alert';
 import { usePairMode } from '@/modules/serial/lib/pair-mode';
 import { useScanFeedback } from '@/modules/serial/lib/scan-feedback';
 import { beginWarehouseSubmit } from '../lib/active-submission';
@@ -851,20 +848,26 @@ export function DispatchPage({ handoverId, onCancel }: DispatchPageProps) {
     [rows, itemId],
   );
   const { messageOf: arrivalMessageOf } = useArrivalSerialCheck(arrivalTargets);
-  // Murah dihitung tiap render: hasil cek dibaca dari cache hook (render ulang dipicu hook saat hasil tiba).
-  const arrivalReasons = new Map<string, string>();
-  for (const row of rows) {
-    const message = firstArrivalMessage(arrivalMessageOf, rowNumbers(row), itemId);
-    if (message !== null) arrivalReasons.set(row.serial, message);
-  }
-  const rowReasons = new Map([...skippedReasons, ...arrivalReasons]);
-  const arrivalBlockedCount = arrivalReasons.size;
-  useArrivalGateToast(
-    arrivalBlockedCount > 0
-      ? `${arrivalBlockedCount} serial tidak cocok dengan tipe di Barang Masuk (ditandai di tabel). Keluarkan dari pilihan atau ganti Item sebelum menyimpan.`
-      : null,
-    'arrival-gate-wh',
-  );
+  // Serial yang tipenya tidak sesuai Barang Masuk TIDAK dimasukkan ke pilihan: begitu hasil cek tiba, barisnya dibuang
+  // dan alasannya tampil sebagai toast (server tetap penegak saat simpan).
+  useEffect(() => {
+    const keys: string[] = [];
+    let first: string | null = null;
+    for (const row of live.current.rows) {
+      const message = firstArrivalMessage(arrivalMessageOf, rowNumbers(row), itemId);
+      if (message === null) continue;
+      keys.push(rowKey(row));
+      first ??= message;
+    }
+    if (first === null) return;
+    removeKeys(keys);
+    toast.error(
+      keys.length > 1
+        ? `${first} (+${keys.length - 1} serial lain ditolak dan tidak dipilih)`
+        : `${first} Serial tidak ditambahkan.`,
+      { id: 'arrival-gate-wh', duration: 10_000 },
+    );
+  });
   const formBuId = filters.buId;
   const { counts, serials: warningSerials } = useMemo(
     () => countWarnings(rows, formBuId),
@@ -908,9 +911,7 @@ export function DispatchPage({ handoverId, onCancel }: DispatchPageProps) {
         title="Catat Serial WH"
         onCancel={onCancel}
         submitLabel={`Simpan (${selectedCount})`}
-        submitDisabled={
-          selectedCount === 0 || frozen || incompleteCount > 0 || arrivalBlockedCount > 0
-        }
+        submitDisabled={selectedCount === 0 || frozen || incompleteCount > 0}
         {...(phone && selectedCount > 0
           ? {
               selectionBar: (
@@ -930,8 +931,7 @@ export function DispatchPage({ handoverId, onCancel }: DispatchPageProps) {
           className="space-y-4"
           onSubmit={(event) => {
             event.preventDefault();
-            if (selectedCount > 0 && !frozen && incompleteCount === 0 && arrivalBlockedCount === 0)
-              setConfirmOpen(true);
+            if (selectedCount > 0 && !frozen && incompleteCount === 0) setConfirmOpen(true);
           }}
         >
           <DispatchHeader
@@ -1107,7 +1107,7 @@ export function DispatchPage({ handoverId, onCancel }: DispatchPageProps) {
               buCodeOf={resolvedBuCode}
               locationNameOf={locationNameOf}
               frozen={frozen}
-              skippedReasons={rowReasons}
+              skippedReasons={skippedReasons}
               highlighted={highlighted}
               onAdd={addDtos}
               onRemove={removeKeys}

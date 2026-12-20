@@ -12,7 +12,13 @@ const apiMock = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/api', () => ({ api: apiMock }));
 const toastSuccess = vi.hoisted(() => vi.fn());
 vi.mock('sonner', () => ({
-  toast: { success: toastSuccess, error: vi.fn(), dismiss: vi.fn(), loading: vi.fn() },
+  toast: {
+    success: toastSuccess,
+    error: vi.fn(),
+    warning: vi.fn(),
+    dismiss: vi.fn(),
+    loading: vi.fn(),
+  },
 }));
 
 let me: MeDto;

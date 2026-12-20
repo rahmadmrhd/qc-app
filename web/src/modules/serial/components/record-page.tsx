@@ -1885,6 +1885,32 @@ function RecordPageInner({
       row.itemId !== '' &&
       firstArrivalMessage(arrivalMessageOf, [row.serial, row.serial2 ?? ''], row.itemId) !== null,
   ).length;
+  // Serial yang tipenya tidak sesuai Barang Masuk TIDAK boleh masuk draft: begitu hasil cek tiba, barisnya dibuang dan
+  // alasannya ditampilkan sebagai toast (berlaku untuk semua jalur tambah: scan, ketik, tempel, kamera). Baris asal
+  // Country Lock (serial terkunci) dibiarkan dan tetap ditandai di tabel.
+  useEffect(() => {
+    const ids = new Set<string>();
+    let first: string | null = null;
+    for (const row of rowsRef.current) {
+      if (row.itemId === '' || row.source === 'countrylock') continue;
+      const message = firstArrivalMessage(
+        arrivalMessageOf,
+        [row.serial, row.serial2 ?? ''],
+        row.itemId,
+      );
+      if (message === null) continue;
+      ids.add(row.clientId);
+      first ??= message;
+    }
+    if (first === null) return;
+    dropRows(ids);
+    toast.error(
+      ids.size > 1
+        ? `${first} (+${ids.size - 1} serial lain ditolak dan tidak ditambahkan)`
+        : `${first} Serial tidak ditambahkan.`,
+      { id: 'arrival-gate-record', duration: 10_000 },
+    );
+  });
   const blockedCount = rows.filter(
     (row) =>
       rowStatus(row, {
