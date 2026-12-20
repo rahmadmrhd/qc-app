@@ -101,8 +101,11 @@ Tanpa migrasi massal saat rilis: berkas lama tetap `storage = 'drive'` dan terba
 - Penyapu: unggahan yatim 7 hari ditandai, yang ditautkan tidak; derived yatim dibuang.
 - Build image di Docker lokal dan `--smoke` yang memuat `sharp`.
 
-## 6. Pertanyaan terbuka
+## 6. Keputusan pemilik produk (2026-12-20)
 
-1. Preview Manual Book (`manual-book.ts`, baris `files` dengan `driveId`) ikut lokal atau tetap Drive? Usul: ikut lokal, karena hanya untuk tampilan di aplikasi.
-2. Bawaan `FILES_STORAGE_DEFAULT`: `local` sejak rilis ini, atau `drive` dulu sampai server kantor siap? Usul: `drive` sampai pindah, `local` dinyalakan lewat `.env`.
-3. Apakah skrip pemindah lama→lokal dibangun sekarang atau menunggu hari pindah server?
+1. Preview Manual Book ikut driver lokal (tampilan di aplikasi saja). Ekspor PDF/PNG dan PDF sumber QR tetap Drive.
+2. `FILES_STORAGE_DEFAULT` bawaan `drive`; `local` dinyalakan lewat `.env` saat server kantor siap. Pemilihan per berkas tetap lewat `files.storage`.
+3. Skrip pemindah `server/scripts/migrate-files-to-local.ts` dibangun di perubahan ini (bagian 3.8), bukan menunggu hari pindah.
+4. Lokasi penyimpanan lokal: bind mount ke folder nyata di host (`QC_FILES_DIR`), bukan named volume Docker (bagian 3.7).
+
+Tidak ada pertanyaan terbuka.
