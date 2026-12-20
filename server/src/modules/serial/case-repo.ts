@@ -129,12 +129,16 @@ export function updateCaseUnitContentStmt(
 export function setCaseUnitNoteStmt(
   db: Preparer,
   caseId: string,
+  expectedUnitNote: string,
   unitNote: string,
   now: string,
 ): DbStatement {
+  // CAS atas catatan lama: catatan unit yang diubah pihak lain di sela proses membatalkan batch, bukan ditimpa diam-diam.
   return db
-    .prepare('UPDATE serial_cases SET unit_note = ?, updated_at = ? WHERE id = ?')
-    .bind(unitNote, now, caseId);
+    .prepare(
+      `UPDATE serial_cases SET unit_note = CASE WHEN unit_note = ? THEN ? ELSE ${CAS_FAIL_SQL} END, updated_at = ? WHERE id = ?`,
+    )
+    .bind(expectedUnitNote, unitNote, now, caseId);
 }
 
 /**

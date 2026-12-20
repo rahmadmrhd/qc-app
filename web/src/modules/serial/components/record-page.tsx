@@ -23,6 +23,7 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { useIsDesktop } from '@/hooks/use-is-desktop';
+import { api } from '@/lib/api';
 import { ApiError } from '@/lib/api/api-error';
 import { describeError } from '@/lib/api/describe-error';
 import { cn } from '@/lib/utils';
@@ -1060,8 +1061,41 @@ function RecordPageInner({
     return row.selected ? clearOutcome(row) : row;
   }
 
-  function applyBulkEdit(patch: BulkPatch, itemQcForm?: SerialItemQcFormDto) {
+  /**
+   * Mengganti Item baris yang sudah ada di draft ke tipe yang tidak sesuai Barang Masuk ditolak (baris tetap utuh, foto
+   * dan isian form tidak hilang): pesan tampil sebagai toast dan perubahan tidak diterapkan. Galat jaringan tidak memblokir.
+   */
+  async function arrivalRejectsItemChange(
+    pairs: readonly { serial: string; itemId: string }[],
+  ): Promise<boolean> {
+    const items = pairs.filter((pair) => pair.serial.trim() !== '' && pair.itemId !== '');
+    if (items.length === 0) return false;
+    try {
+      const results = await api('arrivals.checkSerials', { items: items.slice(0, 100) });
+      const bad = results.find((result) => !result.ok);
+      if (!bad) return false;
+      toast.error(`${bad.message ?? 'Tipe tidak cocok'} Perubahan Item ditolak.`, {
+        id: 'arrival-gate-record',
+        duration: 10_000,
+      });
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  async function applyBulkEdit(patch: BulkPatch, itemQcForm?: SerialItemQcFormDto) {
     const ids = selectedIds();
+    const newItemId = patch.itemId;
+    if (newItemId !== undefined) {
+      const pairs = rowsRef.current
+        .filter((row) => ids.has(row.clientId) && row.itemId !== newItemId)
+        .flatMap((row) => [
+          { serial: row.serial, itemId: newItemId },
+          { serial: row.serial2 ?? '', itemId: newItemId },
+        ]);
+      if (await arrivalRejectsItemChange(pairs)) return;
+    }
     dropAmbiguousFor(ids);
     if (patch.itemId !== undefined) {
       attemptedItemIdsRef.current.add(patch.itemId);
@@ -1077,8 +1111,20 @@ function RecordPageInner({
     setRemoveOpen(false);
   }
 
-  function applyDetail(result: RowEditResult) {
+  async function applyDetail(result: RowEditResult) {
     if (detailId === null) return;
+    const current = rowsRef.current.find((row) => row.clientId === detailId);
+    if (
+      current &&
+      current.existing === undefined &&
+      current.itemId !== result.item.itemId &&
+      (await arrivalRejectsItemChange([
+        { serial: result.serial, itemId: result.item.itemId },
+        { serial: result.serial2 ?? '', itemId: result.item.itemId },
+      ]))
+    ) {
+      return;
+    }
     dropAmbiguousFor(new Set([detailId]));
     if (result.item.itemId !== '' && result.item.qcForm !== undefined) {
       attemptedItemIdsRef.current.add(result.item.itemId);

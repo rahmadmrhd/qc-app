@@ -433,9 +433,9 @@ export function validateListArrivalSerials(raw: unknown): ListArrivalSerialsInpu
     reader.fail('groupBy', 'Pengelompokan tidak valid');
   }
   const buIds = readFilterList(reader, 'buIds');
-  // Kursor = offset baris (INT32, maks. 10 digit).
-  const cursor = reader.str('cursor', { max: 10 });
-  if (cursor !== '' && (!/^\d+$/.test(cursor) || Number(cursor) > MAX_INT32)) {
+  // Kursor = offset baris, dibatasi agar tak memindai seluruh tabel (maks. 1.000.000).
+  const cursor = reader.str('cursor', { max: 7 });
+  if (cursor !== '' && (!/^\d+$/.test(cursor) || Number(cursor) > 1_000_000)) {
     reader.fail('cursor', 'Kursor tidak valid');
   }
   const limit = readLimit(reader, ARRIVAL_SERIALS_MAX_LIMIT);

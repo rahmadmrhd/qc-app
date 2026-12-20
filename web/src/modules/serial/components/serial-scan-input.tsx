@@ -1,7 +1,9 @@
 import { splitSerialPairInput } from '@shared/serials';
 import { useRef, useState } from 'react';
+import { toast } from 'sonner';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
+import { api } from '@/lib/api';
 import { cn } from '@/lib/utils';
 import { DRAFT_FULL_NOTE } from '../lib/draft';
 import {
@@ -129,9 +131,38 @@ export function SerialScanInput({
       return;
     }
     setStrictNote(null);
+    void openIfArrivalOk(context, pick.serial, serial2);
+  }
+
+  /**
+   * Gerbang tipe Barang Masuk SEBELUM dialog wajib foto/Form QC terbuka: serial salah tipe ditolak dengan toast saja,
+   * tanpa dialog (galat jaringan tidak memblokir; server tetap penegak saat simpan).
+   */
+  async function openIfArrivalOk(context: StrictScan, serial: string, serial2: string) {
+    const itemId = context.info.itemId;
+    const numbers = [serial, serial2].filter((entry) => entry.trim() !== '');
+    if (itemId !== '' && numbers.length > 0) {
+      try {
+        const results = await api('arrivals.checkSerials', {
+          items: numbers.map((entry) => ({ serial: entry, itemId })),
+        });
+        const bad = results.find((result) => !result.ok);
+        if (bad) {
+          toast.error(`${bad.message ?? 'Tipe tidak cocok'} Serial tidak ditambahkan.`, {
+            id: 'arrival-gate-scan',
+            duration: 10_000,
+          });
+          announce('rejected');
+          inputRef.current?.focus();
+          return;
+        }
+      } catch {
+        // Cek gagal (jaringan): lanjut, server menegakkan saat simpan.
+      }
+    }
     setStrictOwner(context.newOwnerId());
     setStrictSerial2(serial2);
-    setStrictSerial(pick.serial);
+    setStrictSerial(serial);
   }
 
   function submitTyped() {

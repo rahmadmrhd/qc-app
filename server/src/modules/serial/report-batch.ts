@@ -866,7 +866,7 @@ export async function serviceBatchSerialReport(
         SERIAL_REPORT_LIMITS.unitNoteMax,
       );
       if (nextUnit !== null) {
-        caseStmts.push(setCaseUnitNoteStmt(env.DB, caseId, nextUnit, now));
+        caseStmts.push(setCaseUnitNoteStmt(env.DB, caseId, activeCase.unit_note, nextUnit, now));
       }
     }
 
