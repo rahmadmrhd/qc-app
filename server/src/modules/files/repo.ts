@@ -1,5 +1,8 @@
 import type { Db, DbStatement } from '@server/core/db';
 import type { Env } from '@server/core/env';
+import type { FileStorage } from '@server/core/file-store/types';
+
+export type { FileStorage };
 
 export type FileStatus = 'active' | 'pending_delete';
 
@@ -15,6 +18,8 @@ export interface FileRecord {
   createdAt: string;
   createdBy: string;
   status: FileStatus;
+  /** Selalu diisi pembaca (`toFile`); kosong saat menyisipkan = `drive` (perilaku sebelum driver lokal). */
+  storage?: FileStorage;
 }
 
 interface FileRow {
@@ -29,10 +34,11 @@ interface FileRow {
   created_at: string;
   created_by: string;
   status: string;
+  storage: string;
 }
 
 export const FILE_COLUMNS =
-  'id, drive_id, mime, size, width, height, owner_type, owner_id, created_at, created_by, status';
+  'id, drive_id, mime, size, width, height, owner_type, owner_id, created_at, created_by, status, storage';
 
 export function toFile(row: FileRow): FileRecord {
   return {
@@ -47,6 +53,7 @@ export function toFile(row: FileRow): FileRecord {
     createdAt: row.created_at,
     createdBy: row.created_by,
     status: row.status === 'pending_delete' ? 'pending_delete' : 'active',
+    storage: row.storage === 'local' ? 'local' : 'drive',
   };
 }
 
@@ -57,7 +64,8 @@ export async function findActiveFile(env: Env, id: string): Promise<FileRecord |
   )
     .bind(id)
     .first<FileRow>();
-  return row && row.drive_id.trim() !== '' ? toFile(row) : null;
+  // Berkas Drive tanpa id Drive tak dapat dibaca; berkas lokal memang tak punya `drive_id` (lokasi diturunkan dari id).
+  return row && (row.storage === 'local' || row.drive_id.trim() !== '') ? toFile(row) : null;
 }
 
 /** Kueri berkas aktif menurut id (dipecah <= 90 parameter per kueri). */
@@ -107,7 +115,7 @@ export async function countUnattached(env: Env, createdBy: string): Promise<numb
 
 export function insertFileStmt(db: Db, file: FileRecord): DbStatement {
   return db
-    .prepare(`INSERT INTO files (${FILE_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+    .prepare(`INSERT INTO files (${FILE_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
     .bind(
       file.id,
       file.driveId,
@@ -120,5 +128,6 @@ export function insertFileStmt(db: Db, file: FileRecord): DbStatement {
       file.createdAt,
       file.createdBy,
       file.status,
+      file.storage ?? 'drive',
     );
 }
