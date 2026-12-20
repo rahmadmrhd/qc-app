@@ -1,4 +1,4 @@
-import { normalizeSerial, SERIAL_PROOF_LIMITS } from '@shared/serials';
+import { normalizeSerial } from '@shared/serials';
 import {
   type RefObject,
   useCallback,
@@ -25,20 +25,16 @@ import type { BarcodeEngine } from '../lib/barcode-engine';
 import { createPayloadGate } from '../lib/camera-payload';
 import { DRAFT_FULL_NOTE, type StagingSticker } from '../lib/draft';
 import type { ProofPhotoRef } from '../lib/proof-source';
-import { failNoteProblem, type QcVerdict, type StagingQcForm } from '../lib/qc-form';
+import type { QcVerdict, StagingQcForm } from '../lib/qc-form';
 import { type ScanFeedback, useScanFeedback } from '../lib/scan-feedback';
 import { type IsKnown, pickSingleSerial } from '../lib/scan-table';
 import { serialFieldProblems } from '../lib/serial-fields';
 import type { StampPreviewInput } from '../lib/stamp-preview';
 import { useCameraScanner } from '../lib/use-camera-scanner';
 import type { ProofSession } from '../lib/use-proof-uploads';
-import { discardProofPhotos } from '../queries';
 import { firstArrivalMessage, useArrivalGateToast } from './arrival-gate-alert';
-import { ProofPhotoAdder } from './proof-photo-adder';
-import { proofAttachmentItems } from './proof-photo-field';
 import { ScanCameraPane } from './scan-camera-pane';
-import { useVerifyInfo, VerificationSummary } from './verification-summary';
-import { VerifyFooterContent } from './verify-footer';
+import { useVerificationState, VerificationStep } from './verification-step';
 
 /** Informasi item (dari Default) yang ditampilkan di langkah konfirmasi dan dipakai pratinjau cap. */
 export interface StrictInfo {
@@ -188,130 +184,51 @@ function StrictBody({
 }) {
   const { unlock } = useScanFeedback();
   const [step, setStep] = useState<1 | 2>(initialSerial === undefined ? 1 : 2);
-  const [serialText, setSerialText] = useState(initialSerial ?? '');
-  const [serialText2, setSerialText2] = useState(initialSerial2 ?? '');
   const isPair = info.serialCount === 2;
-  const [photos, setPhotos] = useState<ProofPhotoRef[]>([]);
-  // Informasi baris yang dapat diubah di sini (tak mengubah Default halaman).
-  const verify = useVerifyInfo({
-    itemId: info.itemId ?? '',
-    buId: info.buId ?? '',
-    buLabel: info.buLabel,
-    locationId: info.locationId ?? '',
-    locationLabel: info.locationLabel,
-    testDate: info.testDate,
-    sample: info.sample ?? false,
-    note: info.note ?? '',
-    stickerChoice: info.stickerChoice,
-    stickerNames: info.stickerNames,
-    // Lokasi hanya diperiksa bila Default menyebut id-nya (kosong = isian tak dapat dikosongkan di sini).
-    locationOptional: info.locationId === undefined,
-  });
-  const [verdict, setVerdict] = useState<QcVerdict>('pass');
-  const [failNote, setFailNote] = useState('');
   const [confirm, setConfirm] = useState<'cancel' | 'rescan' | null>(null);
-  const photosRef = useRef<ProofPhotoRef[]>([]);
   const committedRef = useRef(false);
-  const proofRef = useRef(proof);
-  proofRef.current = proof;
-  const own = proof.uploads.forOwner(ownerId);
-  // Foto yang masih menunggu/berjalan sudah dihitung terhadap minimum dan batas; yang gagal tidak.
-  const running = own.entries.filter((entry) => entry.phase !== 'failed').length;
   const isKnownRef = useRef(isKnown);
   isKnownRef.current = isKnown;
   const capacityRef = useRef(capacity);
   capacityRef.current = capacity;
   const [full, setFull] = useState(() => capacity !== undefined && capacity() <= 0);
-
-  const max = SERIAL_PROOF_LIMITS.perEntryMax;
-  const {
-    serial: normalized,
-    serial2: normalized2,
-    error: serialError,
-    error2: serialError2,
-  } = serialFieldProblems(serialText, serialText2, isPair, isKnown);
-  const missingPhotos = Math.max(0, info.proofMin - photos.length - running);
-  const room = Math.max(0, max - photos.length - running);
-  const failProblem = failNoteProblem(verdict, failNote);
-  const arrival = useArrivalSerialCheck(
-    info.itemId
-      ? [serialText, ...(isPair ? [serialText2] : [])]
-          .filter((value) => value.trim() !== '')
-          .map((value) => ({ serial: value, itemId: info.itemId ?? '' }))
-      : [],
-  );
-  const arrivalMessage = firstArrivalMessage(
-    arrival.messageOf,
-    [serialText, ...(isPair ? [serialText2] : [])],
-    info.itemId ?? '',
-  );
-  useArrivalGateToast(arrivalMessage, 'arrival-gate-verify');
-  const canSave =
-    arrivalMessage === null &&
-    serialError === null &&
-    serialError2 === null &&
-    verify.dateOk &&
-    verify.locationOk &&
-    (verify.bu.id !== '' || info.buId === undefined) &&
-    failProblem === null &&
-    missingPhotos === 0;
-  const hint =
-    arrivalMessage !== null
-      ? arrivalMessage
-      : serialError !== null
-        ? serialError
-        : serialError2 !== null
-          ? serialError2
-          : !verify.locationOk
-            ? 'Pilih lokasi dulu.'
-            : !verify.dateOk
-              ? 'Isi tanggal uji dulu.'
-              : verify.bu.id === '' && info.buId !== undefined
-                ? 'Pilih Business Unit dulu.'
-                : missingPhotos > 0
-                  ? `Butuh ${missingPhotos} foto lagi`
-                  : failProblem !== null
-                    ? failProblem
-                    : 'Siap disimpan';
-
-  function setPhotoList(next: ProofPhotoRef[]) {
-    photosRef.current = next;
-    setPhotos(next);
-  }
-
-  // Foto selesai milik sesi ini masuk ke dialog (bukan ke baris, yang belum ada); penuh = ditolak dan dibuang.
-  useLayoutEffect(
-    () =>
-      proofRef.current.attach(ownerId, (photo) => {
-        if (photosRef.current.length >= max) return false;
-        const next = [...photosRef.current, photo];
-        photosRef.current = next;
-        setPhotos(next);
-        return true;
-      }),
-    [ownerId],
-  );
-
-  // Dialog ditutup dengan cara apa pun selain Simpan (Batal, Esc, unmount): unggahan dibatalkan dan foto yang sudah
-  // selesai tetapi belum dikonfirmasi dibuang di server.
-  useLayoutEffect(() => {
-    return () => {
-      if (committedRef.current) return;
-      proofRef.current.uploads.cancelOwner(ownerId);
-      if (photosRef.current.length > 0) {
-        void discardProofPhotos(photosRef.current.map((photo) => photo.id));
-      }
-    };
-  }, [ownerId]);
-
-  function discardAllPhotos() {
-    proofRef.current.uploads.cancelOwner(ownerId);
-    if (photosRef.current.length > 0) void discardProofPhotos(photosRef.current.map((p) => p.id));
-    setPhotoList([]);
-  }
+  // State langkah Verifikasi dipakai bersama dialog Form QC (`useVerificationState`).
+  const state = useVerificationState({
+    showInfo: true,
+    itemId: info.itemId ?? '',
+    verifyInit: {
+      itemId: info.itemId ?? '',
+      buId: info.buId ?? '',
+      buLabel: info.buLabel,
+      locationId: info.locationId ?? '',
+      locationLabel: info.locationLabel,
+      testDate: info.testDate,
+      sample: info.sample ?? false,
+      note: info.note ?? '',
+      stickerChoice: info.stickerChoice,
+      stickerNames: info.stickerNames,
+      // Lokasi hanya diperiksa bila Default menyebut id-nya (kosong = isian tak dapat dikosongkan di sini).
+      locationOptional: info.locationId === undefined,
+    },
+    buOptional: info.buId === undefined,
+    serials: [initialSerial ?? '', initialSerial2 ?? ''],
+    isPair,
+    isKnown,
+    proofMin: info.proofMin,
+    hasPhotos: true,
+    proof,
+    ownerId,
+    stampBase: info.stamp,
+    initialVerdict: 'pass',
+    initialFailNote: '',
+    photoLabel: 'serial ini',
+  });
+  const { verify, session, serialProblems } = state;
+  const canSave = state.problem === null;
+  const hint = state.problem ?? 'Siap disimpan';
 
   /** Ada yang akan hilang bila ditutup: foto selesai atau unggahan yang masih berjalan/gagal. */
-  const hasWork = () => photosRef.current.length > 0 || own.entries.length > 0;
+  const hasWork = () => session.photosRef.current.length > 0 || state.pendingEntries.length > 0;
 
   function requestCancel() {
     if (hasWork()) setConfirm('cancel');
@@ -327,9 +244,9 @@ function StrictBody({
   });
 
   function rescan() {
-    discardAllPhotos();
-    setSerialText('');
-    setSerialText2('');
+    session.discardAll();
+    state.setSn1('');
+    state.setSn2('');
     setConfirm(null);
     setStep(1);
   }
@@ -340,59 +257,42 @@ function StrictBody({
   }
 
   function save() {
-    if (!canSave) return;
+    if (!canSave || !serialProblems) return;
     committedRef.current = true;
+    session.commit();
     const stickers = verify.resolveStickers();
     onConfirm({
       clientId: ownerId,
-      serial: normalized,
-      ...(isPair ? { serial2: normalized2 } : {}),
+      serial: serialProblems.serial,
+      ...(isPair ? { serial2: serialProblems.serial2 } : {}),
       testDate: verify.testDate,
       locationId: verify.location.id,
       locationLabel: verify.location.label,
       sample: verify.sample,
       note: verify.note.trim(),
-      photos: photosRef.current,
+      photos: session.photosRef.current,
       buId: verify.bu.id,
       buLabel: verify.bu.label,
       stickers,
-      verdict,
-      failNote: verdict === 'fail' ? failNote.trim() : '',
+      verdict: state.verdict,
+      failNote: state.verdict === 'fail' ? state.failNote.trim() : '',
     });
     onClose();
   }
 
-  function removePhoto(id: string) {
-    void discardProofPhotos([id]);
-    setPhotoList(photosRef.current.filter((item) => item.id !== id));
-  }
-
-  const items = useMemo(() => proofAttachmentItems(photos, 'serial ini'), [photos]);
-
-  // Item pair: cap memuat kedua serial ("SN: A / B"); SN 2 yang belum terisi tidak ikut.
-  const stampSerial = isPair
-    ? [normalized, normalized2].filter((value) => value !== '').join(' / ')
-    : normalized;
-  const stamp = useMemo<StampPreviewInput>(
-    () => ({
-      ...info.stamp,
-      buLabel: verify.bu.label || info.stamp.buLabel,
-      locationLabel: verify.location.label,
-      serial: stampSerial,
-    }),
-    [info.stamp, verify.bu.label, verify.location.label, stampSerial],
+  const onScanned = useCallback(
+    (serial: string, serial2?: string) => {
+      // Draft penuh: tolak sebelum pengguna sempat memotret (foto yang dibuang setelahnya = usaha sia-sia).
+      if (capacityRef.current && capacityRef.current() <= 0) {
+        setFull(true);
+        return;
+      }
+      state.setSn1(serial);
+      state.setSn2(serial2 ?? '');
+      setStep(2);
+    },
+    [state.setSn1, state.setSn2],
   );
-
-  const onScanned = useCallback((serial: string, serial2?: string) => {
-    // Draft penuh: tolak sebelum pengguna sempat memotret (foto yang dibuang setelahnya = usaha sia-sia).
-    if (capacityRef.current && capacityRef.current() <= 0) {
-      setFull(true);
-      return;
-    }
-    setSerialText(serial);
-    setSerialText2(serial2 ?? '');
-    setStep(2);
-  }, []);
 
   if (full) {
     return (
@@ -434,59 +334,29 @@ function StrictBody({
           itemId={info.itemId ?? ''}
         />
       ) : (
-        <ProofPhotoAdder room={room} stamp={stamp} onAdd={(files) => own.add(files)}>
-          {(triggers) => (
-            <>
-              <div data-testid="strict-confirm" className="min-h-0 flex-1 overflow-y-auto p-4">
-                <VerificationSummary
-                  idPrefix="strict"
-                  itemLabel={info.itemLabel}
-                  isPair={isPair}
-                  proofMin={info.proofMin}
-                  info={verify}
-                  serials={{
-                    value: serialText,
-                    onChange: setSerialText,
-                    error: serialError,
-                    value2: serialText2,
-                    onChange2: setSerialText2,
-                    error2: serialError2,
-                    onRescan: requestRescan,
-                  }}
-                  photos={{
-                    triggers,
-                    items,
-                    pending: own.entries,
-                    count: photos.length + running,
-                    max,
-                    label: 'serial ini',
-                    onRemove: removePhoto,
-                    onRetry: own.retry,
-                    onCancel: own.remove,
-                  }}
-                  verdict={{
-                    value: verdict,
-                    onChange: setVerdict,
-                    failNote,
-                    onFailNote: setFailNote,
-                  }}
-                />
-              </div>
-
-              <AlertDialogFooter className="bottom-0 mx-0 mb-0 shrink-0 flex-col items-stretch rounded-none p-0 sm:flex-col">
-                <VerifyFooterContent
-                  status={hint}
-                  blocked={!canSave}
-                  backLabel="Batal"
-                  nextLabel="Simpan"
-                  onBack={requestCancel}
-                  onNext={save}
-                  photoTriggers={triggers}
-                />
-              </AlertDialogFooter>
-            </>
+        <VerificationStep
+          state={state}
+          idPrefix="strict"
+          itemLabel={info.itemLabel}
+          proofMin={info.proofMin}
+          showInfo
+          onRescan={requestRescan}
+          status={hint}
+          backLabel="Batal"
+          nextLabel="Simpan"
+          onBack={requestCancel}
+          onNext={save}
+          wrapBody={(summary) => (
+            <div data-testid="strict-confirm" className="min-h-0 flex-1 overflow-y-auto p-4">
+              {summary}
+            </div>
           )}
-        </ProofPhotoAdder>
+          wrapFooter={(footer) => (
+            <AlertDialogFooter className="bottom-0 mx-0 mb-0 shrink-0 flex-col items-stretch rounded-none p-0 sm:flex-col">
+              {footer}
+            </AlertDialogFooter>
+          )}
+        />
       )}
 
       {/* Konfirmasi bertumpuk: foto yang sudah ditambahkan tidak dibuang diam-diam. */}
@@ -495,7 +365,7 @@ function StrictBody({
           <AlertDialogTitle>
             {confirm === 'rescan'
               ? 'Scan ulang dan buang foto?'
-              : `Buang ${photos.length + own.entries.length} foto?`}
+              : `Buang ${session.photos.length + state.pendingEntries.length} foto?`}
           </AlertDialogTitle>
           <AlertDialogDescription>
             {confirm === 'rescan'
