@@ -1490,6 +1490,9 @@
     "id": "serialProofs.get",
     "verb": "GET",
     "path": "/serial-proofs/{id}",
+    "query": {
+      "size": "string"
+    },
     "status": 200,
     "download": {
       "bytesField": "bytes",

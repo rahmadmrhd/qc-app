@@ -70,7 +70,7 @@ test('hasil sukses diubah menjadi ProofPhotoRef dan diserahkan ke onAdd bersama 
     id: 'p1',
     mime: 'image/webp',
     size: 100,
-    thumbUrl: '/api/v1/serial-proofs/p1',
+    thumbUrl: '/api/v1/serial-proofs/p1?size=thumb',
   });
   await waitFor(() => expect(result.current.entries).toHaveLength(0));
 });

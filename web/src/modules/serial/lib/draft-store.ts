@@ -73,7 +73,7 @@ function readProofPhotos(value: unknown): ProofPhotoRef[] {
     if (id === null || id === '' || mime === null) continue;
     if (typeof size !== 'number' || !Number.isFinite(size)) continue;
     // `thumbUrl` tersimpan diabaikan: selalu diturunkan dari id (draf yang diubah tak boleh menunjuk ke URL lain).
-    photos.push({ id, mime, size, thumbUrl: proofThumbUrl(id) });
+    photos.push({ id, mime, size, thumbUrl: proofThumbUrl(id, 'thumb') });
   }
   return photos;
 }

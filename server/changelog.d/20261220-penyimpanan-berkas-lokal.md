@@ -4,3 +4,5 @@ feat(files): penyapu unggahan yatim 7 hari, hasil resize yatim, dan berkas semen
 feat(files): skrip migrate-files-to-local memindahkan berkas dan blob Country Lock dari Drive ke disk server (dry-run bawaan)
 feat(countrylock): blob bundel Country Lock memakai FileStore dan penyapu blob lokal yatim
 change(sticker): thumbnail pustaka gambar dari files.get?size=thumb; rute stickerGuides.thumbnail dipensiunkan (deprecated)
+feat(serial): serialProofs.get menerima ?size= untuk foto bukti selesai; galeri dan draf memakai thumbnail
+change(web): logo QR dan gambar sisip Markdown memakai files.get?size= (bukan berkas asli)

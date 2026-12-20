@@ -17,7 +17,7 @@ function urlTransform(url: string, key: string): string | null {
 }
 
 function MarkdownImage({ id, alt }: { id: string; alt: string }) {
-  const { url, isLoading, isError } = useFileUrl(id);
+  const { url, isLoading, isError } = useFileUrl(id, 1280);
   if (isLoading) {
     return (
       <span

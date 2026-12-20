@@ -877,6 +877,7 @@ export const API_ROUTES: { [M in ApiId]: ApiRouteDef } = {
   'serialProofs.get': {
     verb: 'GET',
     path: '/serial-proofs/{id}',
+    query: { size: 'string' },
     binary: 'response',
     download: {
       bytesField: 'bytes',

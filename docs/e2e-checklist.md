@@ -553,7 +553,7 @@ Spek: `docs/superpowers/specs/2026-12-20-penyimpanan-berkas-lokal-design.md`. Uj
 | PL1 | Unggah gambar di form Item (mode `local`), simpan | Gambar tampil; di folder host ada `objects/<2 karakter terakhir id>/<id>`; tidak ada berkas baru di Drive; `files.storage = 'local'` |
 | PL2 | Buka `/api/v1/files/<id>?size=thumb` dan `?size=640` (di tab baru, sesi masuk) | Gambar WebP berukuran <= 320 / 640 px; muncul `derived/<id>/320.webp` dan `640.webp`; muat ulang tidak membuat ulang; `?size=5000` dan `?size=abc` ditolak; `?size=` pada PDF ditolak |
 | PL3 | Buka berkas milik item BU lain dengan `?size=thumb` (akun tanpa hak) | `NOT_FOUND`, sama dengan tanpa `size` |
-| PL4 | Grid Pustaka Gambar stiker, galeri foto bukti, dan lampiran | Thumbnail tampil cepat (permintaan memakai `?size=`); tidak mengunduh berkas penuh |
+| PL4 | Grid Pustaka Gambar stiker, galeri foto bukti (foto selesai), logo QR, dan gambar sisip Markdown | Permintaan memakai `?size=`; tidak mengunduh berkas penuh (foto bukti belum selesai tetap asli) |
 | PL5 | Hapus berkas (mis. lepas gambar item lalu tunggu job pembersihan, atau hapus gambar pustaka) | Berkas di `objects/` dan folder `derived/<id>/` hilang |
 | PL6 | Unggah gambar lalu jangan simpan form; majukan jam 7 hari lebih (atau tunggu) | Unggahan yatim ditandai dan dibuang oleh penyapu; entri audit `files.sweep_unattached` |
 | PL7 | Unggah foto bukti Serial dan tunggu `done`; buat PDF Form QC | Hasil bercap dan PDF ada di `objects/`; unduh PDF dari detail serial dan halaman publik berfungsi |

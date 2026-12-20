@@ -61,7 +61,7 @@ test('upload mengecilkan gambar lalu mengunggah lewat serialProofs.upload', asyn
     size: 1234,
     width: 800,
     height: 600,
-    thumbUrl: '/api/v1/serial-proofs/p1',
+    thumbUrl: '/api/v1/serial-proofs/p1?size=thumb',
     previewUrl: '/api/v1/serial-proofs/p1',
     canRename: false,
     canRemove: false,
@@ -70,7 +70,7 @@ test('upload mengecilkan gambar lalu mengunggah lewat serialProofs.upload', asyn
     id: 'p1',
     mime: 'image/webp',
     size: 1234,
-    thumbUrl: '/api/v1/serial-proofs/p1',
+    thumbUrl: '/api/v1/serial-proofs/p1?size=thumb',
   });
 });
 

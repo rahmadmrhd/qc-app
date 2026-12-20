@@ -3111,6 +3111,8 @@ export interface UploadSerialProofInput {
 }
 export interface GetSerialProofInput {
   id: string;
+  /** `thumb`, `original`, atau lebar (lihat `GetFileInput.size`); hanya berlaku untuk foto `done` (hasil bercap). */
+  size?: string;
 }
 export interface SerialProofContentDto {
   id: string;
