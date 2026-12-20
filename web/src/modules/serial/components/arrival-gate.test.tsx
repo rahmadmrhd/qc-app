@@ -77,7 +77,7 @@ test('Ubah baris: pesan gerbang Barang Masuk tampil dan menahan Terapkan', async
   expect(within(dialog).getByRole('button', { name: 'Terapkan' })).toBeDisabled();
 });
 
-test('Scanner langkah 1: serial yang diketik ditolak gerbang menampilkan pesan dan menahan Lanjut', async () => {
+test('Scanner langkah 1: serial salah tipe langsung ditolak (toast, kolom dikosongkan, tidak lanjut)', async () => {
   const onScanned = vi.fn();
   render(
     wrap(
@@ -90,17 +90,16 @@ test('Scanner langkah 1: serial yang diketik ditolak gerbang menampilkan pesan d
       />,
     ),
   );
-  await userEvent.type(screen.getByTestId('pair-slot-1'), 'SN-1');
+  await userEvent.type(screen.getByTestId('pair-slot-1'), 'SN-1{Enter}');
   await waitFor(
     () =>
       expect(toast.error).toHaveBeenCalledWith(
-        MESSAGE,
-        expect.objectContaining({ id: 'arrival-gate-scan' }),
+        expect.stringContaining(MESSAGE),
+        expect.objectContaining({ id: 'arrival-gate-scan-rejected' }),
       ),
     { timeout: 3000 },
   );
-  expect(screen.getByRole('button', { name: 'Lanjut' })).toBeDisabled();
-  await userEvent.type(screen.getByTestId('pair-slot-1'), '{Enter}');
+  await waitFor(() => expect(screen.getByTestId('pair-slot-1')).toHaveValue(''));
   expect(onScanned).not.toHaveBeenCalled();
 });
 

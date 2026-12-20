@@ -21,6 +21,7 @@ function Harness({ initial = '', maxLength }: { initial?: string; maxLength?: nu
     <WysiwygEditor
       id="n"
       mode="note"
+      lockChecklist
       maxLength={maxLength}
       value={value}
       onChange={(next) => {

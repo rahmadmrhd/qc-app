@@ -259,6 +259,8 @@ export type VerificationState = ReturnType<typeof useVerificationState>;
 
 export interface VerificationStepProps {
   state: VerificationState;
+  /** Keputusan terkunci (cek ulang lolos/tidak lolos): tombol Lolos/Tidak lolos tak dapat diubah. */
+  lockedVerdict?: QcVerdict | undefined;
   idPrefix: string;
   itemLabel: string;
   proofMin: number;
@@ -284,6 +286,7 @@ export interface VerificationStepProps {
  */
 export function VerificationStep({
   state,
+  lockedVerdict,
   idPrefix,
   itemLabel,
   proofMin,
@@ -345,6 +348,7 @@ export function VerificationStep({
                 onChange: state.setVerdict,
                 failNote: state.failNote,
                 onFailNote: state.setFailNote,
+                locked: lockedVerdict,
               }}
             />,
           )}

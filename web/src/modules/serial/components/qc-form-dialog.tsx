@@ -477,6 +477,7 @@ export function QcFormContent(
     return (
       <VerificationStep
         state={state}
+        lockedVerdict={lockedVerdict}
         idPrefix={idPrefix}
         itemLabel={item.itemLabel}
         proofMin={proofMin}
