@@ -1,6 +1,6 @@
 # Penyimpanan berkas di server (driver lokal) dan ukuran gambar sesuai permintaan
 
-Status: rancangan, menunggu persetujuan pemilik produk. Dibuat 2026-12-20.
+Status: diterapkan di cabang `feat/local-server-storage` (belum di-merge). Dibuat 2026-12-20; keputusan pemilik di bagian 6 dan 7. Bagian 4 (dampak web, Task 8) dikerjakan terpisah mengikuti spek ini.
 
 ## 1. Latar belakang dan keputusan
 
@@ -32,13 +32,13 @@ Satu antarmuka di `server/src/core/file-store/`: `put(key, stream|bytes)`, `get(
 - `DriveFileStore`: membungkus `BridgeClient` yang sudah ada (tidak ada perubahan perilaku).
 - `LocalFileStore`: akar `FILES_DIR`.
 
-Pemilih driver per berkas dibaca dari kolom `files.storage`. Driver untuk unggahan BARU ditentukan konfigurasi per kategori `owner_type` (`FILES_STORAGE_DEFAULT`, bawaan `local`; kategori yang tetap Drive: lihat bagian 1 butir 2, yang memang tidak memakai `files`).
+Pemilih driver per berkas dibaca dari kolom `files.storage`. Driver untuk unggahan BARU ditentukan satu konfigurasi global `FILES_STORAGE_DEFAULT` (bawaan `drive`, keputusan pemilik bagian 6 butir 2; bukan per `owner_type`). Yang tetap Drive (bagian 1 butir 2) memang tidak memakai `files`.
 
 ### 3.2 Skema (migrasi baru, expand-only)
 
 - `files.storage VARCHAR(8) NOT NULL DEFAULT 'drive'` (berkas lama otomatis `drive`).
 - Berkas lokal: `drive_id` diisi kosong, lokasi diturunkan dari `id`.
-- `cl_blobs.storage VARCHAR(8) NOT NULL DEFAULT 'drive'`; blob lokal disimpan di `blobs/<2 huruf pertama sha256>/<sha256>`.
+- `cl_blobs.storage VARCHAR(8) NOT NULL DEFAULT 'drive'`; blob lokal disimpan di `blobs/<2 huruf pertama sha256>/<sha256>`. Migrasi: `20261220110332_files_storage.sql`. Skrip pemindah TIDAK mengosongkan `cl_blobs.drive_file_id` (berkas Drive blob tetap terlindung dari penyapu blob yatim sampai operator menghapusnya).
 - Kolom `sticker_guide_images.thumb` dan `thumb_mime`: dibuang oleh migrasi contract terpisah (`-- qc:contract`) di rilis berikutnya, setelah tak ada image yang membacanya.
 
 ### 3.3 Tata letak disk
@@ -63,14 +63,14 @@ $FILES_DIR/
 - angka: dibulatkan ke atas ke daftar tetap `FILE_SIZES = [160, 320, 640, 1280]`; lebih besar dari 1280 = 400.
 - Hanya gambar. PDF atau non-gambar dengan `size` = 400 `VALIDATION`.
 
-Perilaku: izin dan pemeriksaan pemilik SAMA dengan berkas asli dan dilakukan sebelum cache. Hasil resize ditulis ke `derived/<id>/<lebar>.webp` sekali (kunci per berkas+lebar agar permintaan serentak tidak menggandakan kerja), disajikan `image/webp`, `fit: inside`, `withoutEnlargement: true`, `limitInputPixels` 50 juta. ETag = `<id>-<lebar>`; `Cache-Control` `immutable` (berkas asli tak pernah berubah). Gambar yang lebih kecil dari lebar sasaran dikembalikan apa adanya (tanpa perbesaran).
+Perilaku: izin dan pemeriksaan pemilik SAMA dengan berkas asli dan dilakukan sebelum cache. Hasil resize ditulis ke `derived/<id>/<lebar>.webp` sekali (kunci per berkas+lebar agar permintaan serentak tidak menggandakan kerja), disajikan `image/webp`, `fit: inside`, `withoutEnlargement: true`, `limitInputPixels` 50 juta. ETag = `<id>-<lebar>`; `Cache-Control` `immutable` (berkas asli tak pernah berubah). Gambar yang lebih kecil dari lebar sasaran tidak diperbesar tetapi tetap di-encode WebP dan disimpan sebagai varian (ETag varian tetap `<id>-<lebar>` menurut lebar yang diminta setelah pembulatan). Berkas asli di Drive juga mendapat varian di `derived/` lokal bila `FILES_DIR` ada. Di atas 1280 = `VALIDATION` (bukan dijepit ke 1280).
 
 Dependensi baru: `sharp` di `server/package.json`. Batas keamanan: daftar ukuran tetap (tidak ada lebar bebas), batas piksel masukan, satu resize per kunci pada satu waktu, dan batas konkurensi resize global kecil (bawaan 2).
 
 ### 3.5 Penghapusan dan penyapu
 
 - `FileStore.delete` untuk berkas lokal menghapus `objects/.../<id>` DAN seluruh `derived/<id>/`. Semua jalur hapus yang ada (`purgePendingFiles`, `postel/attachments`, `guide-service`) otomatis ikut karena memakai satu fungsi pembuangan.
-- Penyapu baru `sweepUnattachedUploads` (di `schedulerTick`, jam-an): berkas `owner_type = ''`, `status = 'active'`, `created_at` lebih tua dari 7 hari ditandai `pending_delete` (lalu dibuang oleh `cleanup_qr`). Audit satu baris ringkasan. Masa tenggang 7 hari jauh di atas lama mengisi form.
+- Penyapu baru `sweepUnattachedUploads` (di `schedulerTick`, jam-an; audit `files.sweep_unattached`): berkas `owner_type = ''`, `status = 'active'`, `created_at` lebih tua dari 7 hari ditandai `pending_delete` (lalu dibuang oleh `cleanup_qr`). Audit satu baris ringkasan. Masa tenggang 7 hari jauh di atas lama mengisi form.
 - Penyapu `sweepOrphanDerived`: folder `derived/<id>` yang `id`-nya tak ada di `files` (jaring pengaman bila server mati di tengah hapus), dan `tmp/*.partial` lebih tua dari 1 jam.
 
 ### 3.6 Kuota dan cadangan
@@ -80,12 +80,12 @@ Dependensi baru: `sharp` di `server/package.json`. Batas keamanan: daftar ukuran
 
 ### 3.7 Docker dan konfigurasi
 
-- Compose: bind mount `${QC_FILES_DIR}:/app/files` pada `qc-app`; folder host dimiliki UID user `bun` di container.
+- Compose: bind mount `${QC_FILES_DIR:-./files}:/app/files` pada `qc-app` (`create_host_path: false`: compose gagal bila folder belum ada); folder host dimiliki UID 1000:1000 (user `bun` di container). Image membuat `/app/files` milik `bun` agar jalan tanpa mount.
 - Variabel baru di `config.ts`, `deploy/compose.yml`, `deploy/.env.example`: `FILES_DIR`, `FILES_STORAGE_DEFAULT`, `FILES_DISK_ALERT_PERCENT`. Dijaga `deploy-files.test.ts`. Harus diisi manual di `.env` server SEBELUM push yang men-deploy.
 
 ### 3.8 Migrasi berkas lama
 
-Tanpa migrasi massal saat rilis: berkas lama tetap `storage = 'drive'` dan terbaca seperti biasa; berkas baru masuk lokal. Skrip operator opsional `server/scripts/migrate-files-to-local.ts` (dry-run bawaan, `--apply`) memindahkan berkas Drive ke lokal satu per satu dengan verifikasi md5 lalu mengubah `storage`.
+Tanpa migrasi massal saat rilis: berkas lama tetap `storage = 'drive'` dan terbaca seperti biasa; berkas baru masuk lokal. Skrip operator opsional `server/scripts/migrate-files-to-local.ts` (dry-run bawaan, `--apply --confirm-database <skema>`, `--limit`, `--include-blobs`) memindahkan berkas Drive ke lokal satu per satu dengan verifikasi md5 lalu mengubah `storage`.
 
 ## 4. Dampak ke web
 
@@ -107,5 +107,12 @@ Tanpa migrasi massal saat rilis: berkas lama tetap `storage = 'drive'` dan terba
 2. `FILES_STORAGE_DEFAULT` bawaan `drive`; `local` dinyalakan lewat `.env` saat server kantor siap. Pemilihan per berkas tetap lewat `files.storage`.
 3. Skrip pemindah `server/scripts/migrate-files-to-local.ts` dibangun di perubahan ini (bagian 3.8), bukan menunggu hari pindah.
 4. Lokasi penyimpanan lokal: bind mount ke folder nyata di host (`QC_FILES_DIR`), bukan named volume Docker (bagian 3.7).
+
+## 7. Catatan penerapan (2026-12-20)
+
+- Bagian 3.3 diterapkan sebagaimana ditulis; nama berkas `.partial` memuat sufiks acak (`<key>.<uuid>.partial`) agar penulisan serentak tak bertabrakan.
+- Ekspor Sheets (`exports.sheets`) memuat kolom `storage` tabel `files`.
+- Keputusan pemilik 2026-12-20: TIDAK ada variabel `QC_UID`/`QC_GID`; folder host dimiliki UID 1000:1000 (user `bun`), dibuat manual lewat `install -d -o 1000 -g 1000`.
+- Bagian 4 (web): `stickerGuides.thumbnail` ditandai deprecated tanpa dihapus; `stickerGuides.upload` menerima thumbnail opsional dan mengabaikannya; kolom `thumb`/`thumb_mime` dibuang migrasi contract di rilis berikutnya (Task 8).
 
 Tidak ada pertanyaan terbuka.

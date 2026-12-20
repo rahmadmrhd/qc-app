@@ -55,6 +55,22 @@ install -d -m 700 /root/apps/qc-app/production /root/apps/qc-app/production/secr
 
 Pembatalan: `rmdir`/`rm -r` direktori baru itu saja (belum berisi data pada tahap ini).
 
+### Folder berkas aplikasi (penyimpanan berkas lokal, 2026-12-20)
+
+Berkas biasa (gambar, lampiran, foto bukti, PDF Form QC, blob Country Lock) dapat disimpan di disk server (`FILES_STORAGE_DEFAULT=local`). Foldernya NYATA di host (bind mount ke `/app/files` di `qc-app`, bukan named volume) dan harus dimiliki UID 1000:1000 (pengguna `bun` di image); compose gagal start bila folder belum ada:
+
+```bash
+install -d -o 1000 -g 1000 -m 750 /root/apps/qc-app/staging/files
+# production: /root/apps/qc-app/production/files
+```
+
+Isi `QC_FILES_DIR=/root/apps/qc-app/<env>/files` di `.env` lingkungan itu. Isi folder: `objects/`, `derived/`, `blobs/`, `tmp/` (jangan diubah manual).
+
+- **Cadangan:** berkas lokal TIDAK punya salinan Drive bila `FILES_STORAGE_DEFAULT=local` (berkas lama yang belum dipindah masih di Drive). Cadangkan folder ini dari host dengan `rsync` atau `restic` ke lokasi di luar server (mis. `rsync -a --delete-after /root/apps/qc-app/production/files/ <tujuan>/files/`, dijadwalkan cron), bersama dump DB (cadangan aplikasi ke Drive hanya memuat database). Folder `tmp/` dan `derived/` boleh dikecualikan (dapat dibuat ulang; `derived/` dibuat malas dari berkas asli).
+- **Peringatan disk:** aplikasi mengirim surel ke `ALERT_TO` bila sisa ruang filesystem folder itu < `FILES_DISK_ALERT_PERCENT` (bawaan 15%; maks. sekali per 12 jam; perlu SMTP). Pantau juga `df -h` di host.
+- **Pemindahan berkas lama dari Drive:** `server/scripts/migrate-files-to-local.ts` (prosedur di `docs/ci-cd.md`, "Perubahan berkas deploy").
+- Pembatalan: kembalikan `FILES_STORAGE_DEFAULT` ke kosong (unggahan baru ke Drive); berkas yang sudah di disk tetap dibaca selama folder ada.
+
 ## 4. Berkas dari repositori
 
 Dari mesin pengembang (repo `qc`, working tree bersih di komit yang akan dipasang):
