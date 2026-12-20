@@ -125,6 +125,18 @@ export function updateCaseUnitContentStmt(
     .bind(unitNote, JSON.stringify(unitPhotoIds), now, caseId);
 }
 
+/** Mengganti catatan unit (hasil penempelan catatan servis) tanpa menyentuh foto; tidak memeriksa status tutup. */
+export function setCaseUnitNoteStmt(
+  db: Preparer,
+  caseId: string,
+  unitNote: string,
+  now: string,
+): DbStatement {
+  return db
+    .prepare('UPDATE serial_cases SET unit_note = ?, updated_at = ? WHERE id = ?')
+    .bind(unitNote, now, caseId);
+}
+
 /**
  * Mengeluarkan unit dari laporan terbuka: mengisi `closed_on` = tanggal keluar, mengosongkan `outcome`, serta mencatat
  * jejak keluar (`removed_at`, `removed_by`, `removed_reason`). Penjaga CAS: sudah tertutup atau dikeluarkan = batal.

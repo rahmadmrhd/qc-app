@@ -31,7 +31,12 @@ import {
 import { modulesOn, readableBuIds } from './access';
 import { resolveBuTarget, stickerRaise } from './act';
 import { moveBuStatements } from './bu-history';
-import { closeCaseStmt, loadCasesByReport, setCaseOriginStmt } from './case-repo';
+import {
+  closeCaseStmt,
+  loadCasesByReport,
+  setCaseOriginStmt,
+  setCaseUnitNoteStmt,
+} from './case-repo';
 import { daysBetween } from './dates';
 import { planProofAttach } from './proof/attach';
 import { qcResultStmts, resolveQcResult } from './qc-result';
@@ -861,13 +866,7 @@ export async function serviceBatchSerialReport(
         SERIAL_REPORT_LIMITS.unitNoteMax,
       );
       if (nextUnit !== null) {
-        caseStmts.push(
-          env.DB.prepare('UPDATE serial_cases SET unit_note = ?, updated_at = ? WHERE id = ?').bind(
-            nextUnit,
-            now,
-            caseId,
-          ),
-        );
+        caseStmts.push(setCaseUnitNoteStmt(env.DB, caseId, nextUnit, now));
       }
     }
 
