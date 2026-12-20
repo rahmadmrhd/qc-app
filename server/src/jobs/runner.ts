@@ -10,6 +10,8 @@ import { upgradeClTextFiles } from '@server/modules/countrylock/text-upgrade';
 import { checkDashboardReports } from '@server/modules/dashboard/report/run';
 import { sweepReportShares } from '@server/modules/dashboard/report/sweep';
 import { sweepExpiredShares } from '@server/modules/dashboard/share-expiry';
+import { checkFilesDiskAlert } from '@server/modules/files/disk-alert';
+import { sweepOrphanDerived, sweepUnattachedUploads } from '@server/modules/files/sweep';
 import { runJobStep } from '@server/modules/jobs/consumer';
 import { delayLease, findActiveJob, listRunnableJobIds } from '@server/modules/jobs/repo';
 import { enqueueJob, JOB_SYSTEM_ACTOR } from '@server/modules/jobs/service';
@@ -180,6 +182,9 @@ async function schedulerTick(env: Env): Promise<void> {
     sweepCountryLockUploads,
     sweepOrphanBlobs,
     upgradeClTextFiles,
+    sweepUnattachedUploads,
+    sweepOrphanDerived,
+    checkFilesDiskAlert,
   ]) {
     try {
       await step(env);
