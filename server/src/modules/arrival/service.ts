@@ -17,8 +17,10 @@ import type {
   ArrivalDto,
   ArrivalRowDto,
   ArrivalRowsPageDto,
+  ArrivalSerialsPageDto,
   ArrivalsPageDto,
   ListArrivalRowsInput,
+  ListArrivalSerialsInput,
   ListArrivalsInput,
   UpdateArrivalInput,
 } from '@shared/contract';
@@ -32,10 +34,15 @@ import {
   listArrivalEntries,
   listArrivalGroups,
   listArrivalRowRecords,
+  listArrivalSerialRecords,
   placeholders,
   toArrivalSummary,
 } from './repo';
-import { ARRIVAL_LIST_DEFAULT_LIMIT, ARRIVAL_ROWS_DEFAULT_LIMIT } from './validate';
+import {
+  ARRIVAL_LIST_DEFAULT_LIMIT,
+  ARRIVAL_ROWS_DEFAULT_LIMIT,
+  ARRIVAL_SERIALS_DEFAULT_LIMIT,
+} from './validate';
 
 const ARRIVAL_CONFLICTS = {
   arrival_entries_import_live: {
@@ -150,6 +157,28 @@ export async function getArrival(env: Env, user: UserContext, id: string): Promi
   };
 }
 
+/** Id serial hidup bernomor sama yang boleh dibaca pemanggil (`readableSerialSql`), berkunci nomor serial. */
+async function readableSerialIds(
+  env: Env,
+  user: UserContext,
+  serials: readonly string[],
+): Promise<Map<string, string>> {
+  const serialIds = new Map<string, string>();
+  const readable = readableBuIds(user);
+  if (serials.length > 0 && readable.length > 0) {
+    const uniqueSerials = [...new Set(serials)];
+    const matched = await env.DB.prepare(
+      `SELECT sn.serial, s.id AS serial_id FROM serial_numbers sn JOIN serials s ON s.id = sn.serial_id AND ${liveWhere('s')} WHERE ${liveWhere('sn')} AND sn.serial IN (${placeholders(uniqueSerials.length)}) AND ${readableSerialSql('s', readable.length)}`,
+    )
+      .bind(...uniqueSerials, ...readable, ...readable)
+      .all<{ serial: string; serial_id: string }>();
+    for (const row of matched.results) {
+      if (!serialIds.has(row.serial)) serialIds.set(row.serial, row.serial_id.trim());
+    }
+  }
+  return serialIds;
+}
+
 /**
  * Daftar baris serial pada satu entry, berhalaman menurut `seq`.
  * `serialId` terisi id serial hidup bernomor sama HANYA bila pengguna berhak membaca serial itu (`readableSerialSql`).
@@ -178,19 +207,11 @@ export async function listArrivalRows(
   const page = rows.slice(0, limit);
   const last = page[page.length - 1];
 
-  const serialIds = new Map<string, string>();
-  const readable = readableBuIds(user);
-  if (page.length > 0 && readable.length > 0) {
-    const uniqueSerials = [...new Set(page.map((row) => row.serial))];
-    const matched = await env.DB.prepare(
-      `SELECT sn.serial, s.id AS serial_id FROM serial_numbers sn JOIN serials s ON s.id = sn.serial_id AND ${liveWhere('s')} WHERE ${liveWhere('sn')} AND sn.serial IN (${placeholders(uniqueSerials.length)}) AND ${readableSerialSql('s', readable.length)}`,
-    )
-      .bind(...uniqueSerials, ...readable, ...readable)
-      .all<{ serial: string; serial_id: string }>();
-    for (const row of matched.results) {
-      if (!serialIds.has(row.serial)) serialIds.set(row.serial, row.serial_id.trim());
-    }
-  }
+  const serialIds = await readableSerialIds(
+    env,
+    user,
+    page.map((row) => row.serial),
+  );
 
   const items: ArrivalRowDto[] = page.map((row) => ({
     id: row.id.trim(),
@@ -205,6 +226,50 @@ export async function listArrivalRows(
   return {
     items,
     nextCursor: rows.length > limit && last ? String(Number(last.seq)) : null,
+  };
+}
+
+/** Daftar serial lintas entry `active` hidup pada BU `arrival: view` pemanggil (berhalaman offset, urut menurut `groupBy`). */
+export async function listArrivalSerials(
+  env: Env,
+  user: UserContext,
+  input: ListArrivalSerialsInput,
+): Promise<ArrivalSerialsPageDto> {
+  const allowed = arrivalBuIds(user, 'view');
+  const buIds = input.buIds ? allowed.filter((id) => input.buIds?.includes(id)) : allowed;
+  if (buIds.length === 0) return { items: [], nextCursor: null };
+  const limit = input.limit ?? ARRIVAL_SERIALS_DEFAULT_LIMIT;
+  const offset = input.cursor !== undefined ? Number(input.cursor) : 0;
+  const qRaw = (input.q ?? '').trim();
+  const rows = await listArrivalSerialRecords(env.DB, {
+    buIds,
+    groupBy: input.groupBy ?? 'entry-item',
+    queryLower: qRaw.toLowerCase(),
+    queryNormalizedLower: qRaw === '' ? '' : normalizeSerial(qRaw).toLowerCase(),
+    offset,
+    limit,
+  });
+  const page = rows.slice(0, limit);
+  const serialIds = await readableSerialIds(
+    env,
+    user,
+    page.map((row) => row.serial),
+  );
+  return {
+    items: page.map((row) => ({
+      id: row.id.trim(),
+      serial: row.serial,
+      sku: row.sku,
+      itemId: row.item_id.trim(),
+      itemName: (row.item_name ?? '').trim(),
+      cartonId: row.carton_id,
+      serialId: serialIds.get(row.serial) ?? null,
+      entryId: row.entry_id.trim(),
+      entryNumber: row.entry_number,
+      arrivedOn: row.arrived_on,
+      buCode: (row.bu_code ?? '').trim(),
+    })),
+    nextCursor: rows.length > limit ? String(offset + limit) : null,
   };
 }
 

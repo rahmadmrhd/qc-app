@@ -61,6 +61,7 @@ function ProofGalleryBody({ photos }: ProofGalleryProps) {
   async function runRetry(photo: SerialProofPhotoDto) {
     try {
       await retry.mutateAsync(photo.id);
+      toast.success('Unggah ulang dijalankan');
     } catch (error) {
       toast.error(describeError(error));
     }
@@ -69,6 +70,7 @@ function ProofGalleryBody({ photos }: ProofGalleryProps) {
   async function runRemove(photo: SerialProofPhotoDto) {
     try {
       await remove.mutateAsync(photo.id);
+      toast.success('Foto dibuang');
     } catch (error) {
       toast.error(describeError(error));
     }

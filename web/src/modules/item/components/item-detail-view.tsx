@@ -150,7 +150,7 @@ export function ItemDetailView({
             { label: 'Country lock', value: item.isCountryLock ? 'Ya' : 'Tidak' },
             { label: 'Firmware', value: firmwareLabel, hidden: !item.isCountryLock },
             {
-              label: 'Form QC',
+              label: 'Template Form QC',
               hidden: !item.qcFormId,
               value: (
                 <span className="inline-flex flex-wrap items-center gap-2">

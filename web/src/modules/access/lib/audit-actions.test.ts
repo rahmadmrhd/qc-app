@@ -160,17 +160,17 @@ test('aksi audit laporan rusak banyak unit berlabel Indonesia', () => {
   }
 });
 
-test('aksi audit hasil Form QC berlabel Indonesia', () => {
+test('aksi audit hasil Template Form QC berlabel Indonesia', () => {
   expect(auditActionLabel('serial.qc_pdf_regenerate')).toBe('Membuat ulang PDF hasil QC');
   expect(auditActionLabel('serial.qc_revoke')).toBe('Mencabut tautan publik hasil QC');
 });
 
-test('aksi audit modul Form QC dan field qcFormId berlabel Indonesia', () => {
-  expect(auditActionLabel('qcform.create')).toBe('Form QC dibuat');
-  expect(auditActionLabel('qcform.update')).toBe('Form QC diubah');
-  expect(auditActionLabel('qcform.activate')).toBe('Form QC diaktifkan');
-  expect(auditActionLabel('qcform.deactivate')).toBe('Form QC dinonaktifkan');
-  expect(auditActionLabel('qcform.delete')).toBe('Form QC dihapus');
-  expect(auditActionLabel('qcform.restore')).toBe('Form QC dipulihkan');
-  expect(auditFieldLabel('qcFormId')).toBe('Form QC');
+test('aksi audit modul Template Form QC dan field qcFormId berlabel Indonesia', () => {
+  expect(auditActionLabel('qcform.create')).toBe('Template Form QC dibuat');
+  expect(auditActionLabel('qcform.update')).toBe('Template Form QC diubah');
+  expect(auditActionLabel('qcform.activate')).toBe('Template Form QC diaktifkan');
+  expect(auditActionLabel('qcform.deactivate')).toBe('Template Form QC dinonaktifkan');
+  expect(auditActionLabel('qcform.delete')).toBe('Template Form QC dihapus');
+  expect(auditActionLabel('qcform.restore')).toBe('Template Form QC dipulihkan');
+  expect(auditFieldLabel('qcFormId')).toBe('Template Form QC');
 });

@@ -176,3 +176,50 @@ export async function listArrivalRowRecords(
     .all<ArrivalRowRecord>();
   return res.results;
 }
+
+export interface ArrivalSerialRecord extends ArrivalRowRecord {
+  entry_id: string;
+  entry_number: string;
+  arrived_on: string;
+  bu_code: string | null;
+}
+
+/**
+ * Daftar baris serial lintas entry `active` hidup pada BU tertentu, berhalaman OFFSET (kursor = jumlah baris
+ * terlewati). Urutan mengikuti `groupBy` agar klien dapat mengelompokkan per Kode BM/Tipe tanpa mengurut ulang.
+ */
+export async function listArrivalSerialRecords(
+  db: Preparer,
+  options: {
+    buIds: readonly string[];
+    groupBy: 'entry-item' | 'item-entry';
+    queryLower?: string;
+    queryNormalizedLower?: string;
+    offset: number;
+    limit: number;
+  },
+): Promise<ArrivalSerialRecord[]> {
+  const where: string[] = [`e.bu_id IN (${placeholders(options.buIds.length)})`];
+  const binds: unknown[] = [...options.buIds];
+  const q = options.queryLower ?? '';
+  if (q !== '') {
+    const normalized = options.queryNormalizedLower ?? q;
+    where.push(
+      '(LOCATE(?, LOWER(r.serial)) > 0 OR LOCATE(?, LOWER(r.serial)) > 0 OR LOCATE(?, LOWER(r.carton_id)) > 0)',
+    );
+    binds.push(q, normalized, q);
+  }
+  const entryOrder = 'e.arrived_on DESC, e.number DESC, e.id ASC';
+  const itemOrder = 'COALESCE(i.model, r.sku) ASC, r.item_id ASC';
+  const order =
+    options.groupBy === 'item-entry'
+      ? `${itemOrder}, ${entryOrder}, r.seq ASC`
+      : `${entryOrder}, ${itemOrder}, r.seq ASC`;
+  const res = await db
+    .prepare(
+      `SELECT r.id, r.serial, r.sku, r.item_id, i.model AS item_name, r.carton_id, r.seq, e.id AS entry_id, e.number AS entry_number, e.arrived_on, bu.code AS bu_code FROM arrival_rows r JOIN arrival_entries e ON e.id = r.entry_id LEFT JOIN items i ON i.id = r.item_id LEFT JOIN business_units bu ON bu.id = e.bu_id WHERE e.status = 'active' AND ${liveWhere('e')} AND ${where.join(' AND ')} ORDER BY ${order} LIMIT ? OFFSET ?`,
+    )
+    .bind(...binds, options.limit + 1, options.offset)
+    .all<ArrivalSerialRecord>();
+  return res.results;
+}

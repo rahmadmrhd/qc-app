@@ -23,12 +23,13 @@ beforeEach(async () => {
 });
 
 describe('pilihan Keluar Gudang', () => {
-  test('itemOptions: hanya item aktif pada BU edit pemanggil; buId mempersempit; ids meresolusi nama', async () => {
+  test('itemOptions: hanya item aktif pada BU edit pemanggil; buId TIDAK mempersempit (lintas BU); ids meresolusi nama', async () => {
     const out = await call(WH_USERS.edit, 'serialWarehouse.itemOptions', {});
     expect(out.data.items.map((i: Json) => i.id).sort()).toEqual(['i-a1', 'i-a2']);
     expect(out.data.items.find((i: Json) => i.id === 'i-a2').buIds).toEqual(['bu-a']);
     const both = await call(WH_USERS.both, 'serialWarehouse.itemOptions', { buId: 'bu-b' });
-    expect(both.data.items.map((i: Json) => i.id).sort()).toEqual(['i-a2', 'i-b']);
+    // Lintas BU: buId tidak lagi mempersempit; semua item di BU tulis pengguna.
+    expect(both.data.items.map((i: Json) => i.id).sort()).toEqual(['i-a1', 'i-a2', 'i-b']);
     const byId = await call(WH_USERS.edit, 'serialWarehouse.itemOptions', { ids: ['i-a1'] });
     expect(byId.data.items[0]).toMatchObject({ id: 'i-a1', label: 'Merk Alfa' });
     const viewer = await call(WH_USERS.view, 'serialWarehouse.itemOptions', {});

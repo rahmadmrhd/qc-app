@@ -27,6 +27,8 @@ import { brandsQueryOptions } from '@/modules/brand/queries';
 import { WysiwygEditor } from '@/modules/markdown/wysiwyg-editor';
 import { applyImportedArrivalToCache, serializeSkuMap } from '../import-queries';
 import {
+  type BoxSizeStat,
+  boxSizeStat,
   type ColumnRole,
   describeLongNumberWarnings,
   extractArrivalRows,
@@ -39,6 +41,7 @@ import {
   runImport,
 } from '../lib/run-import';
 import { useSkuCheck } from '../lib/use-sku-check';
+import { ImportSerialsDialog } from './import-lists-dialogs';
 import { SkuCheckTable } from './sku-check-table';
 
 export const IMPORT_ENTRY_FORM_ID = 'arrival-import-entry-form';
@@ -102,6 +105,7 @@ export function ImportEntryStep({
   const [brandTerm, setBrandTerm] = useState('');
   const [buTerm, setBuTerm] = useState('');
   const [skuMap, setSkuMap] = useState<ArrivalSkuMapEntry[]>([]);
+  const [serialsOpen, setSerialsOpen] = useState(false);
 
   const [importing, setImporting] = useState(false);
   const [completed, setCompleted] = useState(false);
@@ -133,6 +137,15 @@ export function ImportEntryStep({
     }
     return map;
   }, [extracted.skuCounts]);
+
+  const boxStats = useMemo(() => {
+    const map = new Map<string, BoxSizeStat>();
+    for (const entry of extracted.cartonUnits) {
+      const stat = boxSizeStat(entry.units);
+      if (stat) map.set(entry.key, stat);
+    }
+    return map;
+  }, [extracted.cartonUnits]);
 
   const safeFileName = useMemo(() => normalizeArrivalFileName(fileName), [fileName]);
   const skuMapSignature = useMemo(() => serializeSkuMap(skuMap), [skuMap]);
@@ -431,8 +444,17 @@ export function ImportEntryStep({
 
         <form id={IMPORT_ENTRY_FORM_ID} onSubmit={handleSubmit} noValidate>
           <section className="rounded-lg border bg-card">
-            <header className="border-b px-3 py-2.5">
+            <header className="flex flex-wrap items-center justify-between gap-2 border-b px-3 py-2.5">
               <h2 className="text-sm font-semibold">Data entry</h2>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                color="primary"
+                onClick={() => setSerialsOpen(true)}
+              >
+                Pratinjau serial ({extracted.rows.length})
+              </Button>
             </header>
             <div className="space-y-4 p-3">
               <FormSection columns={2}>
@@ -520,12 +542,21 @@ export function ImportEntryStep({
           </section>
         </form>
 
+        <ImportSerialsDialog
+          open={serialsOpen}
+          onOpenChange={setSerialsOpen}
+          rows={extracted.rows}
+          duplicateCount={extracted.duplicateCount}
+          invalidCount={extracted.invalidCount}
+        />
+
         {/* Tabel pemeriksaan SKU berada di luar `<form>` agar aksi & dialog bersarang tak men-submit form induk. */}
         <SkuCheckTable
           brandId={brandId}
           buId={buId}
           results={skuCheck.results}
           serialCountBySku={serialCountBySku}
+          boxStats={boxStats}
           isLoading={skuCheck.isLoading}
           error={skuCheck.error}
           onRetry={skuCheck.refresh}

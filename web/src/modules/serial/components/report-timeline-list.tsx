@@ -1,4 +1,4 @@
-import type { SerialReportTimelineItemDto } from '@shared/contract';
+import type { SerialChangeDto, SerialReportTimelineItemDto } from '@shared/contract';
 import { useState } from 'react';
 import { Badge } from '@/components/ui/badge';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -18,12 +18,12 @@ import {
 import { noteSummary } from '../lib/note-summary';
 import { ProofGallery } from './proof-gallery';
 
-function AuthEventPhotoThumb({ id, onOpen }: { id: string; onOpen: (id: string) => void }) {
+export function AuthEventPhotoThumb({ id, onOpen }: { id: string; onOpen: (id: string) => void }) {
   const { url, isLoading } = useFileUrl(id);
   return <EventPhotoThumbFrame url={url} isLoading={isLoading} onOpen={() => onOpen(id)} />;
 }
 
-function EventPhotoThumbFrame({
+export function EventPhotoThumbFrame({
   url,
   isLoading,
   onOpen,
@@ -64,8 +64,53 @@ function AuthLightboxImage({ id }: { id: string }) {
   );
 }
 
-function timelineTitle(item: SerialReportTimelineItemDto): string {
+export function formatChange(c: SerialChangeDto): string {
+  const side = (v: string | null) => (c.field === 'note' && v !== null ? noteSummary(v) : v || '—');
+  return `${FIELD_LABEL[c.field] ?? c.field}: ${side(c.from)} → ${side(c.to)}`;
+}
+
+/** Lightbox foto lampiran (URL bertoken bila `publicFileUrl` diberikan). */
+export function PhotoLightbox({
+  id,
+  publicFileUrl,
+  onClose,
+}: {
+  id: string;
+  publicFileUrl?: (fileId: string) => string;
+  onClose: () => void;
+}) {
+  return (
+    <Dialog open onOpenChange={(next) => !next && onClose()}>
+      <DialogContent className="max-w-3xl">
+        <DialogHeader>
+          <DialogTitle>Lampiran Foto</DialogTitle>
+        </DialogHeader>
+        <div className="flex justify-center">
+          {publicFileUrl ? (
+            <img
+              src={publicFileUrl(id)}
+              alt="Lampiran foto"
+              referrerPolicy="no-referrer"
+              className="max-h-[75dvh] max-w-full rounded object-contain"
+            />
+          ) : (
+            <AuthLightboxImage id={id} />
+          )}
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+export function timelineTitle(item: SerialReportTimelineItemDto): string {
   if (item.kind === 'report') {
+    if (item.type === 'report_updated' && item.data.kind === 'report_updated') {
+      const note = item.data.noteChanged === true;
+      const photos = item.data.photosChanged === true;
+      if (note && photos) return 'Catatan dan foto laporan diubah';
+      if (note) return 'Catatan diubah';
+      if (photos) return 'Foto laporan diubah';
+    }
     return REPORT_EVENT_LABEL[item.type as keyof typeof REPORT_EVENT_LABEL] ?? item.type;
   }
   if (item.type === 'send' || item.type === 'receive') {
@@ -86,13 +131,20 @@ export interface ReportTimelineListProps {
   };
   /** Mode publik: pakai URL foto bertoken alih-alih `/api/v1/files`. */
   publicFileUrl?: (fileId: string) => string;
+  /** Terbaru di atas (bawaan: terlama di atas, seperti sebelumnya). Penanda "Terbaru" tetap pada entri terakhir. */
+  newestFirst?: boolean;
 }
 
 /**
  * Daftar linimasa terpadu pada Detail LP & Halaman Publik: menggabungkan kejadian tingkat LP, aksi batch QC/servis,
  * dan kejadian per unit beserta foto lampiran dan sebutan `@SN` yang dapat diklik.
  */
-export function ReportTimelineList({ items, mentions, publicFileUrl }: ReportTimelineListProps) {
+export function ReportTimelineList({
+  items,
+  mentions,
+  publicFileUrl,
+  newestFirst = false,
+}: ReportTimelineListProps) {
   const [lightboxId, setLightboxId] = useState<string | null>(null);
 
   if (items.length === 0) {
@@ -105,8 +157,8 @@ export function ReportTimelineList({ items, mentions, publicFileUrl }: ReportTim
         aria-label="Linimasa laporan"
         className="relative space-y-4 border-l-2 border-border pl-5"
       >
-        {items.map((item, idx) => {
-          const isLatest = idx === items.length - 1;
+        {(newestFirst ? [...items].reverse() : items).map((item) => {
+          const isLatest = item.id === items[items.length - 1]?.id;
           const teamLabel = item.actorTeam === 'system' ? 'Sistem' : TEAM_LABEL[item.actorTeam];
           const fromLoc =
             typeof item.data.fromLocationName === 'string' ? item.data.fromLocationName : '';
@@ -217,15 +269,7 @@ export function ReportTimelineList({ items, mentions, publicFileUrl }: ReportTim
                                   color="secondary"
                                   className="h-auto whitespace-normal py-0.5 text-[11px]"
                                 >
-                                  {`${FIELD_LABEL[c.field] ?? c.field}: ${
-                                    c.field === 'note' && c.from !== null
-                                      ? noteSummary(c.from)
-                                      : c.from || '—'
-                                  } → ${
-                                    c.field === 'note' && c.to !== null
-                                      ? noteSummary(c.to)
-                                      : c.to || '—'
-                                  }`}
+                                  {formatChange(c)}
                                 </Badge>
                               </li>
                             ))}
@@ -287,13 +331,7 @@ export function ReportTimelineList({ items, mentions, publicFileUrl }: ReportTim
                         color="secondary"
                         className="h-auto whitespace-normal py-0.5"
                       >
-                        {`${FIELD_LABEL[c.field] ?? c.field}: ${
-                          c.field === 'note' && c.from !== null
-                            ? noteSummary(c.from)
-                            : c.from || '—'
-                        } → ${
-                          c.field === 'note' && c.to !== null ? noteSummary(c.to) : c.to || '—'
-                        }`}
+                        {formatChange(c)}
                       </Badge>
                     </li>
                   ))}
@@ -309,25 +347,11 @@ export function ReportTimelineList({ items, mentions, publicFileUrl }: ReportTim
       </ol>
 
       {lightboxId ? (
-        <Dialog open onOpenChange={(next) => !next && setLightboxId(null)}>
-          <DialogContent className="max-w-3xl">
-            <DialogHeader>
-              <DialogTitle>Lampiran Foto</DialogTitle>
-            </DialogHeader>
-            <div className="flex justify-center">
-              {publicFileUrl ? (
-                <img
-                  src={publicFileUrl(lightboxId)}
-                  alt="Lampiran foto"
-                  referrerPolicy="no-referrer"
-                  className="max-h-[75dvh] max-w-full rounded object-contain"
-                />
-              ) : (
-                <AuthLightboxImage id={lightboxId} />
-              )}
-            </div>
-          </DialogContent>
-        </Dialog>
+        <PhotoLightbox
+          id={lightboxId}
+          onClose={() => setLightboxId(null)}
+          {...(publicFileUrl ? { publicFileUrl } : {})}
+        />
       ) : null}
     </>
   );

@@ -29,7 +29,7 @@ export interface QcFormsPageProps {
 
 type DeleteTarget = { kind: 'bulk' } | { kind: 'row'; form: QcFormSummaryDto };
 
-/** Halaman daftar Form QC (`ListPage` + `DataTable`); filter dipegang rute lewat search param. */
+/** Halaman daftar Template Form QC (`ListPage` + `DataTable`); filter dipegang rute lewat search param. */
 export function QcFormsPage({
   query,
   status,
@@ -59,7 +59,7 @@ export function QcFormsPage({
   // Rute batch server belum ada: kirim per id secara berurutan lewat `runChunkedBatch(..., { size: 1 })`.
   const bulkRemove = useBulkAction({
     selection,
-    subject: 'Form QC',
+    subject: 'Template Form QC',
     verb: 'dihapus',
     chunkSize: 1,
     send: async ([id]) => (id ? [await remove.mutateAsync({ id })] : []),
@@ -72,7 +72,7 @@ export function QcFormsPage({
   });
   const bulkRestore = useBulkAction({
     selection,
-    subject: 'Form QC',
+    subject: 'Template Form QC',
     verb: 'dipulihkan',
     chunkSize: 1,
     send: async ([id]) => (id ? [await restore.mutateAsync({ id })] : []),
@@ -108,7 +108,7 @@ export function QcFormsPage({
     remove.mutate(
       { id: target.form.id },
       {
-        onSuccess: () => toast.success('Form QC dihapus'),
+        onSuccess: () => toast.success('Template Form QC dihapus'),
         onError: (error) => toast.error(describeError(error)),
         onSettled: () => setDeleteTarget(null),
       },
@@ -118,16 +118,16 @@ export function QcFormsPage({
   return (
     <>
       <ListPage
-        title="Form QC"
+        title="Template Form QC"
         count={countLabel}
-        createAction={canEdit ? { label: 'Tambah Form QC', onClick: onCreate } : undefined}
+        createAction={canEdit ? { label: 'Tambah Template Form QC', onClick: onCreate } : undefined}
         filters={
           <FilterBar
             search={{
               value: query,
               onChange: onQueryChange,
               placeholder: 'Cari nama form',
-              label: 'Cari Form QC',
+              label: 'Cari Template Form QC',
             }}
           >
             <FilterChip
@@ -178,7 +178,7 @@ export function QcFormsPage({
             restore.mutate(
               { id: form.id },
               {
-                onSuccess: () => toast.success('Form QC dipulihkan'),
+                onSuccess: () => toast.success('Template Form QC dipulihkan'),
                 onError: (error) => toast.error(describeError(error)),
               },
             )
@@ -188,7 +188,7 @@ export function QcFormsPage({
           emptyAction={
             canEdit && !filtered ? (
               <Button type="button" onClick={onCreate}>
-                Tambah Form QC pertama
+                Tambah Template Form QC pertama
               </Button>
             ) : undefined
           }
@@ -207,7 +207,7 @@ export function QcFormsPage({
           if (!open) setDeleteTarget(null);
         }}
         count={deleteTarget?.kind === 'bulk' ? bulkRemove.eligibleCount : 1}
-        subject="Form QC"
+        subject="Template Form QC"
         {...(usedItems > 0
           ? { usage: `Dipakai ${usedItems} Tipe; Tipe itu akan dilepas dari form ini` }
           : {})}

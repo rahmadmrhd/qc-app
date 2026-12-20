@@ -246,7 +246,7 @@ test('dialog: maxFiles = sisa maxImages', async () => {
   expect(within(dialog).getByText(/hingga 2 berkas sekali unggah/)).toBeInTheDocument();
 });
 
-test('centang task list dapat diubah pada mode message, terkunci pada mode note', async () => {
+test('centang task list dapat diubah pada mode message dan note, terkunci hanya bila lockChecklist', async () => {
   const { unmount } = render(<Harness mode="message" initial="- [ ] satu" />);
   await waitFor(() => expect(editor).toBeDefined());
   const box = (await screen.findByRole('checkbox')) as HTMLInputElement;
@@ -254,7 +254,13 @@ test('centang task list dapat diubah pada mode message, terkunci pada mode note'
   await waitFor(() => expect(lastValue).toContain('- [x] satu'));
   unmount();
   lastValue = '';
-  render(<Harness mode="note" initial="- [ ] satu" />);
+  const note = render(<Harness mode="note" initial="- [ ] satu" />);
+  const free = (await screen.findByRole('checkbox')) as HTMLInputElement;
+  await userEvent.click(free);
+  await waitFor(() => expect(lastValue).toContain('- [x] satu'));
+  note.unmount();
+  lastValue = '';
+  render(<Harness mode="note" lockChecklist initial="- [ ] satu" />);
   const locked = (await screen.findByRole('checkbox')) as HTMLInputElement;
   await userEvent.click(locked);
   expect(lastValue).toBe('');

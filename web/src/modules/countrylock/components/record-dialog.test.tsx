@@ -18,7 +18,9 @@ vi.mock('@/lib/api', async (importOriginal) => ({
   api: apiMock,
 }));
 vi.mock('@/modules/files/image', () => ({ prepareImage: prepareImageMock }));
-vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn(), dismiss: vi.fn() } }));
+vi.mock('sonner', () => ({
+  toast: { success: vi.fn(), error: vi.fn(), dismiss: vi.fn(), loading: vi.fn() },
+}));
 
 let me: MeDto;
 vi.mock('@/modules/auth/use-me', () => ({ useMe: () => me }));
@@ -274,9 +276,7 @@ test('offline dengan katalog tersinkron: Tipe berform memakai QcFormDialog dan m
   const formDialog = await screen.findByRole('dialog', { name: /Catat Serial Number · OFFLINE01/ });
   expect(within(formDialog).getByText('Form Uji AF v3')).toBeInTheDocument();
   await userEvent.type(within(formDialog).getByLabelText(/Cek fisik/), 'Mulus');
-  // Langkah 1 (Form QC) -> 2 (Foto bukti) -> 3 (Stiker) -> 4 (Hasil)
-  await userEvent.click(within(formDialog).getByRole('button', { name: 'Lanjut' }));
-  await userEvent.click(within(formDialog).getByRole('button', { name: 'Lanjut' }));
+  // Langkah 1 (Form QC) -> 2 (Verifikasi: foto bukti, stiker, hasil)
   await userEvent.click(within(formDialog).getByRole('button', { name: 'Lanjut' }));
   await userEvent.click(within(formDialog).getByRole('button', { name: 'Tambahkan ke draft' }));
 
@@ -351,8 +351,6 @@ test('G3: onlineManager offline tidak menggantung lookupMany sehingga dialog For
   const formDialog = await screen.findByRole('dialog', { name: /Catat Serial Number · OFFNET01/ });
   expect(within(formDialog).getByText('Form Uji AF v3')).toBeInTheDocument();
   await userEvent.type(within(formDialog).getByLabelText(/Cek fisik/), 'Baik');
-  await userEvent.click(within(formDialog).getByRole('button', { name: 'Lanjut' }));
-  await userEvent.click(within(formDialog).getByRole('button', { name: 'Lanjut' }));
   await userEvent.click(within(formDialog).getByRole('button', { name: 'Lanjut' }));
   await userEvent.click(within(formDialog).getByRole('button', { name: 'Tambahkan ke draft' }));
 
@@ -434,5 +432,5 @@ test('K4: offline dengan Tipe wajib foto di katalog menerapkan proofMin (menahan
   await userEvent.type(within(formDialog).getByLabelText(/Cek fisik/), 'Baik');
   await userEvent.click(within(formDialog).getByRole('button', { name: 'Lanjut' }));
   expect(within(formDialog).getByText(/Wajib foto minimal 2/)).toBeInTheDocument();
-  expect(within(formDialog).getByRole('button', { name: 'Lanjut' })).toBeDisabled();
+  expect(within(formDialog).getByRole('button', { name: 'Tambahkan ke draft' })).toBeDisabled();
 });

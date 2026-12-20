@@ -15,9 +15,11 @@ import { Badge } from '@/components/ui/badge';
 import { cn } from '@/lib/utils';
 import type { StagingRow, StagingSticker } from '../lib/draft';
 import { serialLabel } from '../lib/labels';
+import { rowVerdict } from '../lib/qc-form';
 import type { StampPreviewInput } from '../lib/stamp-preview';
 import { PhotoAddMenu, ProofPhotoAdder } from './proof-photo-adder';
 import { QcFormBadge } from './qc-form-badge';
+import { FAIL_REPORT_HINT, RowVerdictControl } from './row-verdict';
 import { RowBadges, rowStatus, type StagingTableProps, TONE_CLASS } from './staging-table';
 
 export type StagingCardsProps = Pick<
@@ -32,6 +34,8 @@ export type StagingCardsProps = Pick<
   | 'qcFormByItem'
   | 'failReportProblems'
 > & {
+  /** Mengubah hasil baris; ada = tiap kartu punya tombol Lolos / Tidak lolos. */
+  onVerdict?: StagingTableProps['onVerdict'];
   /** Unggahan foto bukti yang berjalan/gagal; tiap kartu menampilkan milik barisnya dengan Ulangi/Buang/Batalkan. */
   uploadEntries?: readonly UploadEntry[];
   onRetryUpload?: (key: string) => void;
@@ -49,6 +53,7 @@ interface CardViewProps {
   index: number;
   onSelect: StagingTableProps['onSelect'];
   onOpenDetail: StagingTableProps['onOpenDetail'];
+  onVerdict?: StagingTableProps['onVerdict'];
   disabled: boolean;
   /** Mode pilih (tekan lama): kotak centang tampil dan ketukan kartu mengubah pilihan. */
   selecting: boolean;
@@ -68,6 +73,7 @@ const CardView = memo(function CardView({
   index,
   onSelect,
   onOpenDetail,
+  onVerdict,
   disabled,
   selecting,
   bind,
@@ -168,7 +174,7 @@ const CardView = memo(function CardView({
                 <span
                   id={`row-status-${row.clientId}`}
                   className={cn(
-                    'rounded-full border px-1.5 py-px font-medium',
+                    'max-w-full break-words rounded-lg border px-1.5 py-px font-medium',
                     TONE_CLASS[status.tone],
                   )}
                 >
@@ -205,8 +211,21 @@ const CardView = memo(function CardView({
       footer={
         // Di luar tombol (tombol tak boleh bersarang): tambah foto langsung dari kartu, dan unggahan baris ini dapat
         // diulang/dibuang/dibatalkan.
-        onUploadFiles || uploads.length > 0 ? (
+        onVerdict || onUploadFiles || uploads.length > 0 ? (
           <div className="space-y-2">
+            {onVerdict ? (
+              <div className="space-y-1">
+                <RowVerdictControl
+                  row={row}
+                  formPending={formRequired && row.qcForm === undefined}
+                  disabled={disabled || selecting}
+                  onChange={(verdict, failNote) => onVerdict(row.clientId, verdict, failNote)}
+                />
+                {rowVerdict(row) === 'fail' ? (
+                  <p className="text-xs text-warning-text">{FAIL_REPORT_HINT}</p>
+                ) : null}
+              </div>
+            ) : null}
             {onUploadFiles ? (
               <ProofPhotoAdder
                 room={room}
@@ -252,6 +271,7 @@ export function StagingCards({
   onSelectAll,
   onSelectMany,
   onOpenDetail,
+  onVerdict,
   disabled = false,
   uploadEntries,
   onRetryUpload,
@@ -315,6 +335,7 @@ export function StagingCards({
             index={index}
             onSelect={onSelect}
             onOpenDetail={onOpenDetail}
+            {...(onVerdict ? { onVerdict } : {})}
             disabled={disabled}
             selecting={selecting}
             bind={bind}

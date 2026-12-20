@@ -19,6 +19,7 @@ interface CandidateItem {
   model: string;
   key: string;
   compact: string;
+  boxSize: number;
 }
 
 const compactOf = (key: string): string => key.replace(/\s+/g, '');
@@ -107,21 +108,27 @@ export async function resolveSkus(
 
   const [itemsRes, aliasRes] = await Promise.all([
     env.DB.prepare(
-      `SELECT i.id, i.model FROM items i WHERE ${liveWhere('i')} AND i.brand_id = ? AND EXISTS (SELECT 1 FROM item_business_units l WHERE l.item_id = i.id AND l.bu_id = ?)`,
+      `SELECT i.id, i.model, i.box_size FROM items i WHERE ${liveWhere('i')} AND i.brand_id = ? AND EXISTS (SELECT 1 FROM item_business_units l WHERE l.item_id = i.id AND l.bu_id = ?)`,
     )
       .bind(input.brandId, input.buId)
-      .all<{ id: string; model: string }>(),
+      .all<{ id: string; model: string; box_size: number | string }>(),
     env.DB.prepare(
-      `SELECT a.\`key\`, i.id, i.model FROM item_alias_keys a JOIN items i ON i.id = a.item_id AND ${liveWhere('i')} WHERE i.brand_id = ? AND EXISTS (SELECT 1 FROM item_business_units l WHERE l.item_id = i.id AND l.bu_id = ?)`,
+      `SELECT a.\`key\`, i.id, i.model, i.box_size FROM item_alias_keys a JOIN items i ON i.id = a.item_id AND ${liveWhere('i')} WHERE i.brand_id = ? AND EXISTS (SELECT 1 FROM item_business_units l WHERE l.item_id = i.id AND l.bu_id = ?)`,
     )
       .bind(input.brandId, input.buId)
-      .all<{ key: string; id: string; model: string }>(),
+      .all<{ key: string; id: string; model: string; box_size: number | string }>(),
   ]);
 
   const candidates: CandidateItem[] = itemsRes.results.map((row) => {
     const model = row.model.trim();
     const key = normalizeModelKey(model);
-    return { id: row.id.trim(), model, key, compact: compactOf(key) };
+    return {
+      id: row.id.trim(),
+      model,
+      key,
+      compact: compactOf(key),
+      boxSize: Number(row.box_size),
+    };
   });
 
   const candidatesById = new Map<string, CandidateItem>();
@@ -131,15 +138,19 @@ export async function resolveSkus(
     if (item.key !== '' && !byModelKey.has(item.key)) byModelKey.set(item.key, item);
   }
 
-  const byAliasKey = new Map<string, { id: string; model: string }>();
+  const byAliasKey = new Map<string, { id: string; model: string; boxSize: number }>();
   for (const row of aliasRes.results) {
     const key = row.key.trim();
     if (key !== '' && !byAliasKey.has(key)) {
-      byAliasKey.set(key, { id: row.id.trim(), model: row.model.trim() });
+      byAliasKey.set(key, {
+        id: row.id.trim(),
+        model: row.model.trim(),
+        boxSize: Number(row.box_size),
+      });
     }
   }
 
-  const byMappedKey = new Map<string, { id: string; model: string }>();
+  const byMappedKey = new Map<string, { id: string; model: string; boxSize: number }>();
   const seenMapKeys = new Set<string>();
   if (input.skuMap) {
     for (const entry of input.skuMap) {
@@ -160,7 +171,7 @@ export async function resolveSkus(
         if (input.skipInvalidMap) continue;
         throw appError('VALIDATION', 'Tipe tidak ditemukan', { skuMap: 'Tipe tidak ditemukan' });
       }
-      byMappedKey.set(key, { id: target.id, model: target.model });
+      byMappedKey.set(key, { id: target.id, model: target.model, boxSize: target.boxSize });
     }
   }
 
@@ -173,6 +184,7 @@ export async function resolveSkus(
         status: byModel.model === sku ? 'match' : 'warn',
         itemId: byModel.id,
         itemName: byModel.model,
+        itemBoxSize: byModel.boxSize,
         suggestions: [],
       };
     }
@@ -185,6 +197,7 @@ export async function resolveSkus(
         status: 'match',
         itemId: byAlias.id,
         itemName: byAlias.model,
+        itemBoxSize: byAlias.boxSize,
         suggestions: [],
       };
     }
@@ -197,6 +210,7 @@ export async function resolveSkus(
         status: 'mapped',
         itemId: mapped.id,
         itemName: mapped.model,
+        itemBoxSize: mapped.boxSize,
         suggestions: [],
       };
     }

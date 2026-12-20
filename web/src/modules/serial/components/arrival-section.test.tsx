@@ -146,7 +146,8 @@ test('Catat Serial (tabel & kartu): pesan penolakan gerbang tampil utuh dan bari
   const tr = document.querySelector('tr[data-result="invalid"]') as HTMLElement;
   expect(tr).not.toBeNull();
   const cell = within(tr).getByText(message);
-  expect(cell.className).toContain('text-destructive-text');
+  // Warna destructive ada di sel tabel; teks dipotong 2 baris (line-clamp), isi penuh tetap di DOM + tooltip.
+  expect(cell.closest('td')?.className).toContain('text-destructive-text');
   expect(cell.className).not.toContain('truncate');
   unmount();
 

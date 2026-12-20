@@ -14,8 +14,10 @@ import {
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { type BulkPatch, losesSerial2 } from '../lib/draft';
+import { failNoteProblem, type QcVerdict } from '../lib/qc-form';
 import { ClearSerial2Dialog } from './clear-serial2-dialog';
 import { EMPTY_ITEM_BU, ItemBuField, type ItemBuValue } from './item-bu-field';
+import { FAIL_REPORT_HINT, FailNoteField } from './row-verdict';
 import { SerialLocationField } from './serial-location-field';
 import { SerialNoteField } from './serial-note-field';
 
@@ -29,6 +31,12 @@ export interface BulkEditDialogProps {
   onApply(patch: BulkPatch, itemQcForm?: SerialItemQcFormDto): void;
   onClose(): void;
 }
+
+const VERDICT_OPTIONS = [
+  { value: '', label: 'Tidak diubah' },
+  { value: 'pass', label: 'Lolos' },
+  { value: 'fail', label: 'Tidak lolos' },
+];
 
 const SAMPLE_OPTIONS = [
   { value: '', label: 'Tidak diubah' },
@@ -75,6 +83,9 @@ function BulkEditBody({
   const [sample, setSample] = useState('');
   const [note, setNote] = useState('');
   const [clearNote, setClearNote] = useState(false);
+  const [verdict, setVerdict] = useState<'' | QcVerdict>('');
+  const [failNote, setFailNote] = useState('');
+  const failProblem = failNoteProblem(verdict === 'fail' ? 'fail' : 'pass', failNote);
 
   // BU boleh diubah sendiri (tanpa item); item yang dipilih tetap menuntut BU (BU kosong = belum lengkap).
   const itemIncomplete = item.itemId !== '' && item.buId === '';
@@ -85,7 +96,8 @@ function BulkEditBody({
     location.id !== '' ||
     sample !== '' ||
     note.trim() !== '' ||
-    clearNote;
+    clearNote ||
+    verdict !== '';
 
   function apply() {
     const patch: BulkPatch = {};
@@ -106,6 +118,10 @@ function BulkEditBody({
       patch.locationLabel = location.label;
     }
     if (sample !== '') patch.sample = sample === 'yes';
+    if (verdict !== '') {
+      patch.verdict = verdict;
+      patch.failNote = verdict === 'fail' ? failNote.trim() : '';
+    }
     if (clearNote) patch.note = '';
     else if (note.trim() !== '') patch.note = note.trim();
     if (losesSerial2(patch) && serial2Count > 0) {
@@ -176,6 +192,21 @@ function BulkEditBody({
           onValueChange={setSample}
         />
         <div className="space-y-1.5">
+          <Select
+            id="bulk-verdict"
+            label="Hasil (ubah massal)"
+            value={verdict}
+            options={VERDICT_OPTIONS}
+            onValueChange={(next) => setVerdict(next === 'pass' || next === 'fail' ? next : '')}
+          />
+          {verdict === 'fail' ? (
+            <>
+              <FailNoteField id="bulk-fail-note" value={failNote} onChange={setFailNote} />
+              <p className="text-xs text-muted-foreground">{FAIL_REPORT_HINT}</p>
+            </>
+          ) : null}
+        </div>
+        <div className="space-y-1.5">
           <SerialNoteField
             id="bulk-note"
             label="Catatan (ubah massal)"
@@ -200,7 +231,11 @@ function BulkEditBody({
         <Button type="button" variant="outline" color="primary" onClick={onClose}>
           Batal
         </Button>
-        <Button type="button" disabled={!dirty || itemIncomplete} onClick={apply}>
+        <Button
+          type="button"
+          disabled={!dirty || itemIncomplete || failProblem !== null}
+          onClick={apply}
+        >
           Terapkan ke {count} baris
         </Button>
       </DialogFooter>

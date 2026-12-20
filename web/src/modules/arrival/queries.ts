@@ -9,9 +9,14 @@ import {
 import { api } from '@/lib/api';
 import { markStale } from '@/lib/query-cache';
 import { serialKeys } from '@/modules/serial/keys';
-import { type ArrivalListFilter, type ArrivalRowsFilter, arrivalKeys } from './keys';
+import {
+  type ArrivalListFilter,
+  type ArrivalRowsFilter,
+  type ArrivalSerialsFilter,
+  arrivalKeys,
+} from './keys';
 
-export type { ArrivalListFilter, ArrivalRowsFilter } from './keys';
+export type { ArrivalListFilter, ArrivalRowsFilter, ArrivalSerialsFilter } from './keys';
 
 /** Daftar entry Barang Masuk (berkursor; `status: 'deleted'` hanya untuk pemegang `arrival: edit`). */
 export function arrivalsQueryOptions(filter: ArrivalListFilter = {}) {
@@ -25,6 +30,22 @@ export function arrivalsQueryOptions(filter: ArrivalListFilter = {}) {
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (last) => last.nextCursor ?? undefined,
     placeholderData: keepPreviousData,
+  });
+}
+
+/** Daftar serial lintas entry Barang Masuk (berkursor offset; urutan mengikuti `groupBy`). */
+export function arrivalSerialsQueryOptions(filter: ArrivalSerialsFilter = {}, enabled = true) {
+  return infiniteQueryOptions({
+    queryKey: arrivalKeys.serials(filter),
+    queryFn: ({ pageParam }) =>
+      api('arrivals.serials', {
+        ...filter,
+        ...(pageParam ? { cursor: pageParam } : {}),
+      }),
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: (last) => last.nextCursor ?? undefined,
+    placeholderData: keepPreviousData,
+    enabled,
   });
 }
 

@@ -267,6 +267,7 @@ export function ViewPage({
   const hasAsideSheet = phone && Boolean(aside);
   const emptyTop = phone && !badge && !topActions && !hasAsideSheet;
   const [asideOpen, setAsideOpen] = useState(false);
+  const asideSize = useAsideWidth();
   useEffect(() => {
     if (!phone) setAsideOpen(false);
   }, [phone]);
@@ -410,7 +411,12 @@ export function ViewPage({
         {/* `min-h` memenuhi layar di bawah bar (garis panel samping sampai dasar); spanduk aplikasi di atas halaman ikut
             dikurangkan lewat `--banner-h` agar halaman tak dipaksa menggulir sejauh tinggi spanduk. */}
         <div
-          style={{ '--banner-h': `${bannerHeight}px` } as CSSProperties}
+          style={
+            {
+              '--banner-h': `${bannerHeight}px`,
+              ...(asideSize.width === null ? {} : { '--aside-w': `${asideSize.width}px` }),
+            } as CSSProperties
+          }
           className="grid gap-6 wide:min-h-[calc(100dvh_-_var(--headroom-offset,3.5rem)_-_var(--banner-h,0px)_-_2px)] wide:gap-0 @3xl/view:grid-cols-[minmax(0,1fr)_var(--aside-w)]"
         >
           <div className="min-w-0">
@@ -434,7 +440,7 @@ export function ViewPage({
             {tabsBody}
           </div>
           {!phone && aside ? (
-            <aside className="border-t text-sm @3xl/view:border-t-0 @3xl/view:border-l">
+            <aside className="relative border-t text-sm @3xl/view:border-t-0 @3xl/view:border-l">
               <div
                 className={cn(
                   'space-y-4 pt-4 wide:pt-[var(--main-pad)] wide:pb-[var(--main-pad)]',
@@ -444,6 +450,7 @@ export function ViewPage({
               >
                 {aside}
               </div>
+              <AsideResizeHandle controls={asideSize} />
             </aside>
           ) : null}
         </div>
@@ -613,5 +620,93 @@ export function ViewMeta({
         </ul>
       ) : null}
     </>
+  );
+}
+
+const ASIDE_WIDTH_KEY = 'qc.view.aside-width';
+const ASIDE_MIN_PX = 240;
+const ASIDE_MAX_PX = 720;
+const ASIDE_KEY_STEP_PX = 16;
+
+interface AsideWidthControls {
+  /** Lebar pilihan pengguna dalam px; `null` = bawaan kerangka (`--aside-w`). */
+  width: number | null;
+  set: (px: number | null) => void;
+}
+
+const clampAside = (px: number) => Math.min(ASIDE_MAX_PX, Math.max(ASIDE_MIN_PX, Math.round(px)));
+
+/** Lebar panel samping yang dapat diubah bebas pengguna dan diingat per perangkat (`localStorage`). */
+function useAsideWidth(): AsideWidthControls {
+  const [width, setWidth] = useState<number | null>(() => {
+    try {
+      const raw = window.localStorage.getItem(ASIDE_WIDTH_KEY);
+      const n = raw === null ? Number.NaN : Number(raw);
+      return Number.isFinite(n) ? clampAside(n) : null;
+    } catch {
+      return null;
+    }
+  });
+  const set = (px: number | null) => {
+    const next = px === null ? null : clampAside(px);
+    setWidth(next);
+    try {
+      if (next === null) window.localStorage.removeItem(ASIDE_WIDTH_KEY);
+      else window.localStorage.setItem(ASIDE_WIDTH_KEY, String(next));
+    } catch {
+      // Penyimpanan tak tersedia: lebar tetap berlaku selama halaman terbuka.
+    }
+  };
+  return { width, set };
+}
+
+/**
+ * Pegangan tarik di tepi kiri panel samping (hanya pada tata letak dua kolom): seret untuk melebarkan/menyempitkan,
+ * panah kiri/kanan untuk geser per langkah, klik ganda untuk kembali ke bawaan.
+ */
+function AsideResizeHandle({ controls }: { controls: AsideWidthControls }) {
+  const handleRef = useRef<HTMLDivElement>(null);
+  const current = () => handleRef.current?.parentElement?.getBoundingClientRect().width ?? 288;
+  return (
+    // biome-ignore lint/a11y/useSemanticElements: pegangan pemisah (separator interaktif) memang bukan <hr>
+    <div
+      ref={handleRef}
+      role="separator"
+      tabIndex={0}
+      aria-orientation="vertical"
+      aria-label="Ubah lebar panel samping"
+      aria-valuemin={ASIDE_MIN_PX}
+      aria-valuemax={ASIDE_MAX_PX}
+      aria-valuenow={controls.width ?? undefined}
+      title="Seret untuk mengubah lebar (klik ganda: bawaan)"
+      className="absolute inset-y-0 -left-1 z-10 hidden w-2 cursor-col-resize touch-none transition-colors hover:bg-primary/30 focus-visible:bg-primary/40 focus-visible:outline-none active:bg-primary/40 @3xl/view:block"
+      onDoubleClick={() => controls.set(null)}
+      onPointerDown={(event) => {
+        event.preventDefault();
+        const startX = event.clientX;
+        const startW = current();
+        const target = event.currentTarget;
+        target.focus();
+        target.setPointerCapture(event.pointerId);
+        const move = (e: PointerEvent) => controls.set(startW + (startX - e.clientX));
+        const up = () => {
+          target.removeEventListener('pointermove', move);
+          target.removeEventListener('pointerup', up);
+          target.removeEventListener('pointercancel', up);
+        };
+        target.addEventListener('pointermove', move);
+        target.addEventListener('pointerup', up);
+        target.addEventListener('pointercancel', up);
+      }}
+      onKeyDown={(event) => {
+        if (event.key === 'ArrowLeft') {
+          event.preventDefault();
+          controls.set(current() + ASIDE_KEY_STEP_PX);
+        } else if (event.key === 'ArrowRight') {
+          event.preventDefault();
+          controls.set(current() - ASIDE_KEY_STEP_PX);
+        }
+      }}
+    />
   );
 }

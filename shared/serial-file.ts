@@ -166,8 +166,9 @@ function readQcForm(raw: unknown): QcsnQcForm | Fail {
   const rawAnswers = own(raw, 'answers');
   if (!isPlainObject(rawAnswers)) return { error: 'answers harus berupa objek' };
   const keys = Object.keys(rawAnswers);
-  if (keys.length > QC_FORM_LIMITS.fieldsMax) {
-    return { error: `answers maksimal ${QC_FORM_LIMITS.fieldsMax} isian` };
+  // Setiap isian Yes/No dapat membawa satu catatan (`<key>__note`), jadi kunci jawaban maksimal dua kali jumlah isian.
+  if (keys.length > QC_FORM_LIMITS.fieldsMax * 2) {
+    return { error: `answers maksimal ${QC_FORM_LIMITS.fieldsMax * 2} isian` };
   }
   const answers: QcAnswers = {};
   for (const key of keys) {

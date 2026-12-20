@@ -47,14 +47,26 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 /** Bentuk satu isian dari JSON mentah; `string` = pesan galat. Aturan isi diserahkan ke `validateQcFields`. */
 function readField(value: unknown, n: number): QcFormField | string {
   if (!isRecord(value)) return `Isian ${n}: bentuk tidak valid`;
-  const { key, type, label, help, required, unit, options } = value;
+  const {
+    key,
+    type,
+    label,
+    help,
+    required,
+    unit,
+    options,
+    yesLabel,
+    noLabel,
+    allowNote,
+    noteLabel,
+  } = value;
   if (typeof key !== 'string' || key.length > KEY_MAX) return `Isian ${n}: key tidak valid`;
   if (typeof type !== 'string' || !FIELD_TYPES.includes(type as QcFieldType)) {
     return `Isian ${n}: jenis isian tidak dikenal`;
   }
   if (typeof label !== 'string') return `Isian ${n}: label harus berupa teks`;
   if (help !== undefined && typeof help !== 'string')
-    return `Isian ${n}: bantuan harus berupa teks`;
+    return `Isian ${n}: deskripsi harus berupa teks`;
   if (required !== undefined && typeof required !== 'boolean') {
     return `Isian ${n}: wajib harus benar atau salah`;
   }
@@ -70,6 +82,15 @@ function readField(value: unknown, n: number): QcFormField | string {
       return `Isian ${n}: pilihan harus berupa daftar teks`;
     }
   }
+  for (const extra of [yesLabel, noLabel, noteLabel]) {
+    if (extra !== undefined && typeof extra !== 'string') {
+      return `Isian ${n}: label harus berupa teks`;
+    }
+  }
+  if (allowNote !== undefined && typeof allowNote !== 'boolean') {
+    return `Isian ${n}: catatan harus benar atau salah`;
+  }
+  const trimmed = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
   return {
     key: key.trim(),
     type: type as QcFieldType,
@@ -78,6 +99,10 @@ function readField(value: unknown, n: number): QcFormField | string {
     required: required === true,
     unit: typeof unit === 'string' ? unit.trim() : '',
     options: Array.isArray(options) ? (options as string[]).map((o) => o.trim()) : [],
+    ...(trimmed(yesLabel) ? { yesLabel: trimmed(yesLabel) } : {}),
+    ...(trimmed(noLabel) ? { noLabel: trimmed(noLabel) } : {}),
+    ...(allowNote === true ? { allowNote: true } : {}),
+    ...(trimmed(noteLabel) ? { noteLabel: trimmed(noteLabel) } : {}),
   };
 }
 

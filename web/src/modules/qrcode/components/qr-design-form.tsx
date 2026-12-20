@@ -14,6 +14,7 @@ import {
 import { useForm, useStore } from '@tanstack/react-form';
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { toast } from 'sonner';
 import { useUnsavedChanges } from '@/app/pwa/unsaved-changes';
 import { FieldError } from '@/components/field-error';
 import { LinkField } from '@/components/link-field';
@@ -390,8 +391,11 @@ export function useQrDesignFormTabs({
     setLegacyCloning(true);
     try {
       applyDocument(await cloneQrPdf.mutateAsync({ source: link }));
+      toast.success('PDF disalin dari Drive');
     } catch (caught) {
-      setLegacyError(caught instanceof Error ? caught.message : 'Gagal menyalin PDF dari Drive');
+      const message = caught instanceof Error ? caught.message : 'Gagal menyalin PDF dari Drive';
+      setLegacyError(message);
+      toast.error(message);
     } finally {
       setLegacyCloning(false);
     }
@@ -630,8 +634,8 @@ export function useQrDesignFormTabs({
                   document={document}
                   onDocument={applyDocument}
                   onBusyChange={setPdfBusy}
-                  onUpload={async (file, replaceId, ctx) =>
-                    uploadPdf.mutateAsync({
+                  onUpload={async (file, replaceId, ctx) => {
+                    const uploaded = await uploadPdf.mutateAsync({
                       name: limitDocumentName(file.name),
                       bytes: new Uint8Array(await file.arrayBuffer()),
                       ...(replaceId ? { replaceDocumentId: replaceId } : {}),
@@ -641,14 +645,18 @@ export function useQrDesignFormTabs({
                               ctx.onProgress(total > 0 ? Math.min(1, loaded / total) : null),
                           }
                         : {}),
-                    })
-                  }
-                  onClone={(source, replaceId) =>
-                    cloneQrPdf.mutateAsync({
+                    });
+                    toast.success('PDF diunggah');
+                    return uploaded;
+                  }}
+                  onClone={async (source, replaceId) => {
+                    const cloned = await cloneQrPdf.mutateAsync({
                       source,
                       ...(replaceId ? { replaceDocumentId: replaceId } : {}),
-                    })
-                  }
+                    });
+                    toast.success('PDF disalin dari Drive');
+                    return cloned;
+                  }}
                 />
                 <FieldError errors={[...field.state.meta.errors, fieldErrors?.documentId]} />
                 <FieldError errors={[fieldErrors?.link]} />

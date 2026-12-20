@@ -5,6 +5,8 @@ import { Select } from '@/components/select';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
+import { Label } from '@/components/ui/label';
 import { useIsDesktop } from '@/hooks/use-is-desktop';
 import { cn } from '@/lib/utils';
 import {
@@ -15,6 +17,7 @@ import {
   mappingProblem,
 } from '../lib/column-guess';
 import { isSupportedSheetFile, type ParsedSheet, resolveSheetCellText } from '../lib/read-sheet';
+import { ImportProblemsDialog } from './import-lists-dialogs';
 
 const PREVIEW_ROWS = 5;
 const PHONE_SAMPLE_ROWS = 2;
@@ -27,10 +30,41 @@ export interface ImportColumnsStepProps {
   reading?: boolean;
   readError?: string | null;
   onFilePick?: (file: File) => void;
+  /** Baris pertama file dibaca sebagai header (bawaan true). */
+  hasHeader?: boolean;
+  onHasHeaderChange?: (hasHeader: boolean) => void;
   onRolesChange: (roles: ColumnRole[]) => void;
   onNext?: () => void;
   /** Sembunyikan tombol Lanjut internal saat tombol sudah ditaruh di bar `FormPage`. */
   hideNextButton?: boolean;
+}
+
+/** Lencana hitungan masalah; bila ada isinya menjadi tombol yang membuka daftar barisnya. */
+function ProblemBadge({
+  count,
+  label,
+  onOpen,
+}: {
+  count: number;
+  label: string;
+  onOpen: () => void;
+}) {
+  const badge = (
+    <Badge color={count > 0 ? 'warning' : 'secondary'} variant="soft">
+      {count} {label}
+    </Badge>
+  );
+  if (count === 0) return badge;
+  return (
+    <button
+      type="button"
+      className="rounded-full underline decoration-dotted underline-offset-2"
+      aria-label={`Lihat ${count} ${label}`}
+      onClick={onOpen}
+    >
+      {badge}
+    </button>
+  );
 }
 
 /**
@@ -44,12 +78,15 @@ export function ImportColumnsStep({
   reading = false,
   readError = null,
   onFilePick,
+  hasHeader = true,
+  onHasHeaderChange,
   onRolesChange,
   onNext,
   hideNextButton = false,
 }: ImportColumnsStepProps) {
   const desktop = useIsDesktop();
   const [dropError, setDropError] = useState<string | null>(null);
+  const [problemKind, setProblemKind] = useState<'invalid' | 'duplicate' | null>(null);
 
   const problem = useMemo(() => (sheet ? mappingProblem(roles) : null), [sheet, roles]);
   const extracted = useMemo(
@@ -109,8 +146,8 @@ export function ImportColumnsStep({
               <div className="min-w-0 flex-1">
                 <p className="truncate font-medium">{fileName || sheet.sheetName}</p>
                 <p className="text-xs text-muted-foreground">
-                  Lembar &ldquo;{sheet.sheetName}&rdquo; · {sheet.rows.length} baris data · baris
-                  pertama dibaca sebagai header
+                  Lembar &ldquo;{sheet.sheetName}&rdquo; · {sheet.rows.length} baris data ·{' '}
+                  {hasHeader ? 'baris pertama dibaca sebagai header' : 'tanpa header'}
                 </p>
               </div>
               <FilePicker
@@ -154,8 +191,8 @@ export function ImportColumnsStep({
           <div className="min-w-0 flex-1">
             <p className="truncate font-medium">{fileName || sheet.sheetName}</p>
             <p className="text-xs text-muted-foreground">
-              Lembar &ldquo;{sheet.sheetName}&rdquo; · {sheet.rows.length} baris data · baris
-              pertama dibaca sebagai header
+              Lembar &ldquo;{sheet.sheetName}&rdquo; · {sheet.rows.length} baris data ·{' '}
+              {hasHeader ? 'baris pertama dibaca sebagai header' : 'tanpa header'}
             </p>
           </div>
         </div>
@@ -170,12 +207,24 @@ export function ImportColumnsStep({
 
       {sheet ? (
         <>
+          {onHasHeaderChange ? (
+            <div className="flex items-center gap-2">
+              <Checkbox
+                id="arrival-has-header"
+                checked={hasHeader}
+                disabled={reading}
+                onCheckedChange={(checked) => onHasHeaderChange(checked === true)}
+              />
+              <Label htmlFor="arrival-has-header">Baris pertama adalah header</Label>
+            </div>
+          ) : null}
+
           <Alert color="info">
             <AlertTitle>Pilih kolom yang dipakai</AlertTitle>
             <AlertDescription>
               Tampil {previewRows.length} baris pertama dari {sheet.rows.length} baris. Setiap
-              vendor bisa berbeda format, jadi tentukan kolom Serial, Tipe (SKU), dan Carton ID.
-              Kolom lain diabaikan.
+              vendor bisa berbeda format, jadi tentukan kolom Serial dan Tipe (SKU); Carton ID dan
+              Serial 2 opsional. Kolom lain diabaikan.
             </AlertDescription>
           </Alert>
 
@@ -334,15 +383,16 @@ export function ImportColumnsStep({
                 <Badge color="info" variant="soft">
                   {extracted.cartonCount} karton
                 </Badge>
-                <Badge
-                  color={extracted.duplicateCount > 0 ? 'warning' : 'secondary'}
-                  variant="soft"
-                >
-                  {extracted.duplicateCount} serial ganda
-                </Badge>
-                <Badge color={extracted.invalidCount > 0 ? 'warning' : 'secondary'} variant="soft">
-                  {extracted.invalidCount} baris ditolak
-                </Badge>
+                <ProblemBadge
+                  count={extracted.duplicateCount}
+                  label="serial ganda"
+                  onOpen={() => setProblemKind('duplicate')}
+                />
+                <ProblemBadge
+                  count={extracted.invalidCount}
+                  label="baris ditolak"
+                  onOpen={() => setProblemKind('invalid')}
+                />
               </>
             ) : (
               <Badge color="secondary" variant="soft">
@@ -350,6 +400,17 @@ export function ImportColumnsStep({
               </Badge>
             )}
           </div>
+
+          {extracted ? (
+            <ImportProblemsDialog
+              open={problemKind !== null}
+              onOpenChange={(open) => {
+                if (!open) setProblemKind(null);
+              }}
+              kind={problemKind ?? 'invalid'}
+              problems={extracted.problems}
+            />
+          ) : null}
 
           {onNext && !hideNextButton ? (
             <div className="flex justify-end pt-2">

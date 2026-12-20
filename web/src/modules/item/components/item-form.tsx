@@ -30,6 +30,7 @@ import {
   brandSaveFailure,
 } from '@/modules/brand/components/brand-form-dialog';
 import { WysiwygEditor } from '@/modules/markdown/wysiwyg-editor';
+import { QcFormDialog } from '@/modules/qcform/components/qc-form-dialog';
 import {
   StickerFormDialog,
   type StickerFormDialogProps,
@@ -109,13 +110,13 @@ export interface ItemFormProps {
   /** Tautan ke halaman lihat merk/BU (tab baru); tidak disediakan bila user tak berhak melihatnya, sehingga tombolnya hilang. */
   openBrandHref?: (id: string) => string | null;
   openBusinessUnitHref?: (id: string) => string | null;
-  /** Pemegang `qcform: view`: field "Form QC" tampil (nonaktif bila tanpa `qcform: edit`). */
+  /** Pemegang `qcform: view`: field "Template Form QC" tampil (nonaktif bila tanpa `qcform: edit`). */
   canViewQcForm?: boolean;
-  /** Pemegang `qcform: edit`: field "Form QC" dapat diubah (memasang, mengganti, melepas tautan). */
+  /** Pemegang `qcform: edit`: field "Template Form QC" dapat diubah (memasang, mengganti, melepas tautan). */
   canEditQcForm?: boolean;
-  /** Tautan Buka ke halaman lihat Form QC; tidak disediakan bila user tak berhak. */
+  /** Tautan Buka ke halaman lihat Template Form QC; tidak disediakan bila user tak berhak. */
   openQcFormHref?: (id: string) => string | null;
-  /** Form QC yang kini tertaut pada item yang diubah (untuk label bila tak ada di daftar aktif, mis. terhapus/nonaktif). */
+  /** Template Form QC yang kini tertaut pada item yang diubah (untuk label bila tak ada di daftar aktif, mis. terhapus/nonaktif). */
   currentQcForm?: { id: string; name: string; deleted: boolean };
   /** Katalog stiker dan jenis (pilihan sasaran penanda instruksi stiker). */
   stickers?: readonly StickerDto[];
@@ -222,12 +223,16 @@ export function ItemForm({
   const selectedBrandId = useStore(form.store, (state) => state.values.brandId);
   // Pilihan firmware milik Merk terpilih (daftar dinamis server, satu query per id Merk).
   const firmwareOptions = useFirmwareOptions(selectedBrandId);
-  // Pilihan Form QC aktif (pencarian di server); hanya dimuat bila pengguna boleh mengubah tautan (`qcform: edit`).
+  // Pilihan Template Form QC aktif (pencarian di server); hanya dimuat bila pengguna boleh mengubah tautan (`qcform: edit`).
   const [qcFormTerm, setQcFormTerm] = useState('');
   const qcFormChoices = useQcFormOptions(qcFormTerm, qcFormEditable);
+  const [qcFormDialogOpen, setQcFormDialogOpen] = useState(false);
+  // Template yang baru dibuat lewat dialog: labelnya dikenal sebelum daftar pilihan dimuat ulang.
+  const [createdQcForm, setCreatedQcForm] = useState<{ id: string; name: string } | null>(null);
   const qcFormLabel = (id: string) => {
     const listed = qcFormChoices.find((choice) => choice.id === id);
     if (listed) return listed.name;
+    if (createdQcForm?.id === id) return createdQcForm.name;
     if (currentQcForm?.id === id) {
       return currentQcForm.deleted ? `${currentQcForm.name} — Terhapus` : currentQcForm.name;
     }
@@ -674,8 +679,8 @@ export function ItemForm({
               <div className="space-y-1.5">
                 <LinkField
                   id="item-qc-form"
-                  label="Form QC"
-                  placeholder="Pilih Form QC (opsional)"
+                  label="Template Form QC"
+                  placeholder="Pilih Template Form QC (opsional)"
                   disabled={!qcFormEditable}
                   value={field.state.value ? field.state.value : null}
                   labelOf={qcFormLabel}
@@ -688,12 +693,13 @@ export function ItemForm({
                     clear('qcFormId');
                   }}
                   openHref={openQcFormHref}
+                  {...(qcFormEditable ? { onCreate: () => setQcFormDialogOpen(true) } : {})}
                   error={errorText([...field.state.meta.errors, serverError('qcFormId')])}
                 />
                 <p className="text-xs text-muted-foreground">
                   {qcFormEditable
                     ? 'Form isian QC yang dipakai saat mencatat Serial Number tipe ini.'
-                    : 'Form isian QC untuk tipe ini. Butuh izin ubah Form QC untuk menggantinya.'}
+                    : 'Form isian QC untuk tipe ini. Butuh izin ubah Template Form QC untuk menggantinya.'}
                 </p>
               </div>
             )}
@@ -906,6 +912,17 @@ export function ItemForm({
           openStickerTypeHref={openStickerTypeHref}
           stockLocations={stockLocations}
           canSetTypeDefaultMin={canSetStickerTypeDefaultMin}
+        />
+      ) : null}
+      {qcFormEditable ? (
+        <QcFormDialog
+          open={qcFormDialogOpen}
+          onOpenChange={setQcFormDialogOpen}
+          onCreated={(created) => {
+            setCreatedQcForm({ id: created.id, name: created.name });
+            form.setFieldValue('qcFormId', created.id);
+            clear('qcFormId');
+          }}
         />
       ) : null}
       {onCreateBrand ? (

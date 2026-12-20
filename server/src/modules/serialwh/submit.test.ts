@@ -309,6 +309,27 @@ describe('submit Keluar Gudang', () => {
     expect(out.data.serials).toEqual(['OLD-1']);
   });
 
+  test('lintas BU: serial baru di BU B untuk Item yang hanya tertaut ke BU A (pengguna menulis di keduanya)', async () => {
+    const out = await submit(WH_USERS.both, [fresh('XBU-1')], {
+      header: { buId: 'bu-b', itemId: 'i-a1' },
+    });
+    expect(out.ok).toBe(true);
+    const row = await env.DB.prepare("SELECT bu_id FROM serials WHERE serial = 'XBU-1'").first<{
+      bu_id: string;
+    }>();
+    expect(row?.bu_id.trim()).toBe('bu-b');
+  });
+
+  test('lintas BU: Item di luar semua BU tulis pengguna tetap ditolak', async () => {
+    // WH_USERS.editB menulis hanya di BU B; i-a1 hanya tertaut ke BU A.
+    const out = await submit(WH_USERS.editB, [fresh('XBU-2')], {
+      header: { buId: 'bu-b', itemId: 'i-a1' },
+    });
+    expect(out.ok).toBe(false);
+    expect(out.error.fields.itemId).toBe('Item tidak ditemukan atau tidak bisa dipakai');
+    expect(await count("SELECT COUNT(*) AS n FROM serials WHERE serial = 'XBU-2'")).toBe(0);
+  });
+
   test('serial dua kali pada SO yang sama dilewati; SO lain boleh', async () => {
     await seedSerial(env, { id: 'd1', serial: 'TWICE-1' });
     expect((await submit(E, [existing('d1', 'TWICE-1')])).ok).toBe(true);

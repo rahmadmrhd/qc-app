@@ -36,12 +36,14 @@ import { ApiError } from '@/lib/api/api-error';
 import { describeError } from '@/lib/api/describe-error';
 import { businessUnitLinkAccess } from '@/lib/link-access';
 import { newUuid } from '@/lib/uuid';
+import { useArrivalSerialCheck } from '@/modules/arrival/lib/use-arrival-serial-check';
 import { useMe } from '@/modules/auth/use-me';
 import { useOptionalActiveLocations } from '@/modules/location/active-locations-context';
 import { WysiwygEditor } from '@/modules/markdown/wysiwyg-editor';
 import { lockedLocationOf, todayWib } from '../lib/locations';
 import { createSerialMentionExtension } from '../lib/mention-extension';
 import { usePairMode } from '../lib/pair-mode';
+import { loadReportPrefill } from '../lib/report-prefill';
 import { useSerialLocations } from '../lib/use-serial-locations';
 import { discardProofPhotos, serialBuOptionsQueryOptions, useCreateSerialReport } from '../queries';
 import { ReportPhotoGallery } from './report-photo-gallery';
@@ -66,6 +68,8 @@ export interface ReportPageProps {
   onCancel: () => void;
   /** Beri tahu rute induk agar penjaga navigasi (`useBlocker`) tahu form punya isi belum disimpan. */
   onDirtyChange?: (dirty: boolean) => void;
+  /** Id serial terpilih dari daftar (aksi massal "Buat laporan"); nomornya diambil dari `report-prefill`. */
+  prefillIds?: string[];
 }
 
 const FEEDBACK_TEXT = {
@@ -88,6 +92,7 @@ export function ReportPage({
   onOpenSerial,
   onCancel,
   onDirtyChange,
+  prefillIds,
 }: ReportPageProps) {
   const me = useMe();
   const desktop = useIsDesktop();
@@ -319,6 +324,15 @@ export function ReportPage({
     return 'added';
   }, []);
 
+  // Isian awal dari daftar Serial (aksi massal): dijalankan sekali setelah daftar BU tulis termuat.
+  const prefilledRef = useRef(false);
+  useEffect(() => {
+    if (prefilledRef.current || buPending || !prefillIds || prefillIds.length === 0) return;
+    prefilledRef.current = true;
+    const serials = loadReportPrefill(prefillIds);
+    if (serials.length > 0) handleScanSubmit(serials.join('\n'));
+  }, [buPending, prefillIds, handleScanSubmit]);
+
   function updateRow(key: string, patch: Partial<DraftReportUnit>) {
     setRows((prev) => {
       const next = prev.map((r) => (r.key === key ? { ...r, ...patch } : r));
@@ -350,14 +364,50 @@ export function ReportPage({
     [rows, create.isPending],
   );
 
-  const rowErrorsMap = useMemo(() => {
-    const map = new Map<number, string>();
-    for (const [k, msg] of Object.entries(fieldErrors)) {
-      const m = /^units\.(\d+)/.exec(k);
-      if (m) map.set(Number(m[1]), msg);
+  // Gerbang Barang Masuk langsung saat serial masuk: tipe harus sesuai rujukan entry aktif terbaru (server tetap penegak).
+  const arrivalTargets = useMemo(
+    () =>
+      rows.flatMap((r) =>
+        r.itemId === ''
+          ? []
+          : [
+              { serial: r.serial, itemId: r.itemId },
+              ...(r.serial2 !== '' ? [{ serial: r.serial2, itemId: r.itemId }] : []),
+            ],
+      ),
+    [rows],
+  );
+  const arrival = useArrivalSerialCheck(arrivalTargets);
+  const arrivalMessages = new Map<number, string>();
+  for (const [idx, r] of rows.entries()) {
+    if (r.itemId === '') continue;
+    const message =
+      arrival.messageOf(r.serial, r.itemId) ??
+      (r.serial2 !== '' ? arrival.messageOf(r.serial2, r.itemId) : null);
+    if (message) arrivalMessages.set(idx, message);
+  }
+  const arrivalSignature = [...arrivalMessages]
+    .map(([idx, m]) => `${rows[idx]?.key}:${m}`)
+    .join('|');
+  const toastedArrival = useRef(new Set<string>());
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `arrivalSignature` mewakili isi `arrivalMessages`
+  useEffect(() => {
+    for (const [idx, message] of arrivalMessages) {
+      const key = `${rows[idx]?.key}:${message}`;
+      if (toastedArrival.current.has(key)) continue;
+      toastedArrival.current.add(key);
+      toast.error(`${rows[idx]?.serial}: ${message}`, { id: `arrival-${rows[idx]?.key}` });
     }
-    return map;
-  }, [fieldErrors]);
+  }, [arrivalSignature]);
+
+  const rowErrorsMap = new Map<number, string>();
+  for (const [k, msg] of Object.entries(fieldErrors)) {
+    const m = /^units\.(\d+)/.exec(k);
+    if (m) rowErrorsMap.set(Number(m[1]), msg);
+  }
+  for (const idx of arrivalMessages.keys()) {
+    if (!rowErrorsMap.has(idx)) rowErrorsMap.set(idx, 'Tipe tidak sesuai Barang Masuk');
+  }
 
   const dateInvalid = openedOn === '' || openedOn > today;
   const hasIncompleteUnit = rows.some(isDraftUnitIncomplete);
@@ -370,6 +420,7 @@ export function ReportPage({
     rows.length === 0 ||
     rows.length > SERIAL_REPORT_LIMITS.unitsMax ||
     hasIncompleteUnit ||
+    arrivalMessages.size > 0 ||
     note.trim() === '' ||
     [...note].length > SERIAL_LIMITS.messageMax ||
     unknownMentions.length > 0;

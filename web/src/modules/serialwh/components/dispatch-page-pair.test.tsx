@@ -26,7 +26,16 @@ vi.mock('@/modules/markdown/wysiwyg-editor', () => ({
     />
   ),
 }));
-vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn(), message: vi.fn() } }));
+vi.mock('sonner', () => ({
+  toast: {
+    success: vi.fn(),
+    error: vi.fn(),
+    message: vi.fn(),
+    loading: vi.fn(),
+    warning: vi.fn(),
+    dismiss: vi.fn(),
+  },
+}));
 
 let me: MeDto;
 vi.mock('@/modules/auth/use-me', () => ({ useMe: () => me }));
@@ -80,6 +89,8 @@ function api(id: string, input: Record<string, unknown>) {
         skippedTotal: [],
       });
     }
+    case 'arrivals.checkSerials':
+      return Promise.resolve((input.items as unknown[]).map(() => ({ ok: true })));
     default:
       return Promise.resolve(null);
   }

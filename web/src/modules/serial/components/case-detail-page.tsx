@@ -10,7 +10,7 @@ import {
 } from '@shared/serials';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
-import { MoreHorizontal, Pencil, Plus, StickyNote } from 'lucide-react';
+import { Clock, MoreHorizontal, Pencil, Plus } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { BulkBar } from '@/components/data-table';
@@ -36,6 +36,13 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+} from '@/components/ui/sheet';
+import {
   Table,
   TableBody,
   TableCell,
@@ -44,6 +51,7 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { useIsDesktop } from '@/hooks/use-is-desktop';
+import { useIsMobile } from '@/hooks/use-mobile';
 import { ApiError } from '@/lib/api/api-error';
 import { describeError } from '@/lib/api/describe-error';
 import { cn } from '@/lib/utils';
@@ -64,14 +72,14 @@ import {
 } from '../queries';
 import { ReportAddUnitsDialog } from './report-add-units-dialog';
 import { ReportEditDialog } from './report-edit-dialog';
-import { ReportNoteDialog } from './report-note-dialog';
 import { ReportPhotoGallery } from './report-photo-gallery';
 import { type QcBatchAction, ReportQcBatchDialog } from './report-qc-batch-dialog';
 import { ReportRemoveUnitsDialog } from './report-remove-units-dialog';
 import { ReportServiceBatchDialog } from './report-service-batch-dialog';
-import { ReportTimelineList } from './report-timeline-list';
+import { ReportTimelineAside } from './report-timeline-aside';
 import { SerialStatusBadge } from './serial-status-badge';
 import { UnitNoteDialog } from './unit-note-dialog';
+import { UnitNotePreview } from './unit-note-preview';
 import { UnitPhotoDialog } from './unit-photo-dialog';
 
 function isMissing(error: unknown): boolean {
@@ -157,13 +165,16 @@ function UnitRowLocation({ unit }: { unit: SerialReportUnitDto }) {
 function UnitServiceSummary({ unit }: { unit: SerialReportUnitDto }) {
   const last = unit.lastServiceSummary;
   if (!last || unit.removedAt !== null) return null;
+  const message = last.message ?? last.messageSummary;
   return (
-    <p className="text-xs text-muted-foreground">
-      Servis ({formatDay(last.occurredOn)}):{' '}
-      {SERVICE_STAGE_LABEL[last.stage as keyof typeof SERVICE_STAGE_LABEL] ?? last.stage}
-      {last.messageSummary ? ` — ${last.messageSummary}` : ''}
-      {last.photoCount > 0 ? ` · ${last.photoCount} foto` : ''}
-    </p>
+    <div className="space-y-0.5 text-xs text-muted-foreground">
+      <p>
+        Servis ({formatDay(last.occurredOn)}):{' '}
+        {SERVICE_STAGE_LABEL[last.stage as keyof typeof SERVICE_STAGE_LABEL] ?? last.stage}
+        {last.photoCount > 0 ? ` · ${last.photoCount} foto` : ''}
+      </p>
+      {message.trim() !== '' ? <UnitNotePreview note={message} /> : null}
+    </div>
   );
 }
 
@@ -194,6 +205,8 @@ export function CaseDetailPage({
   onBack,
 }: CaseDetailPageProps) {
   const desktop = useIsDesktop();
+  const phone = useIsMobile();
+  const [timelineOpen, setTimelineOpen] = useState(false);
   const detail = useQuery(serialReportDetailQueryOptions(caseId));
   const updateReport = useUpdateSerialReport();
   const updateUnit = useUpdateSerialReportUnit();
@@ -230,7 +243,6 @@ export function CaseDetailPage({
   const [statusFilter, setStatusFilter] = useState<string>('all');
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
   const [editOpen, setEditOpen] = useState(false);
-  const [noteOpen, setNoteOpen] = useState(false);
   const [addUnitsOpen, setAddUnitsOpen] = useState(false);
   const [removeUnitsOpen, setRemoveUnitsOpen] = useState(false);
   const [serviceBatchOpen, setServiceBatchOpen] = useState(false);
@@ -514,16 +526,6 @@ export function CaseDetailPage({
           },
         ]
       : []),
-    ...(report.isOpen && report.canEditReport
-      ? [
-          {
-            id: 'add-note',
-            action: 'edit' as const,
-            label: 'Tambah catatan',
-            onSelect: () => setNoteOpen(true),
-          },
-        ]
-      : []),
   ];
 
   function saveGlobalPhotos(nextPhotoIds: string[], current: SerialReportDetailDto) {
@@ -698,7 +700,19 @@ export function CaseDetailPage({
         actionsTour="serial-actions"
         actionItems={actionItems}
         hideMobileBar={selectedUnits.length > 0 && report.isOpen}
-        aside={<ViewMeta createdBy={report.reporter} />}
+        aside={
+          <>
+            <ViewMeta createdBy={report.reporter} />
+            {phone ? null : (
+              <section className="space-y-2" aria-labelledby="report-timeline-title">
+                <h2 id="report-timeline-title" className="text-sm font-semibold">
+                  Linimasa
+                </h2>
+                <ReportTimelineAside items={report.timeline} mentions={mentionsConfig} />
+              </section>
+            )}
+          </>
+        }
       >
         <ViewSection title="Ringkasan">
           <div className="space-y-4">
@@ -754,28 +768,16 @@ export function CaseDetailPage({
           title="Catatan laporan"
           actions={
             report.isOpen && report.canEditReport ? (
-              <>
-                <Button
-                  type="button"
-                  size="sm"
-                  color="primary"
-                  variant="outline"
-                  onClick={() => setEditOpen(true)}
-                >
-                  <Pencil className="size-3.5 sm:mr-1.5" aria-hidden="true" />
-                  <span className="max-sm:sr-only">Ubah catatan</span>
-                </Button>
-                <Button
-                  type="button"
-                  size="sm"
-                  color="secondary"
-                  variant="outline"
-                  onClick={() => setNoteOpen(true)}
-                >
-                  <StickyNote className="size-3.5 sm:mr-1.5" aria-hidden="true" />
-                  <span className="max-sm:sr-only">Tambah catatan</span>
-                </Button>
-              </>
+              <Button
+                type="button"
+                size="sm"
+                color="primary"
+                variant="outline"
+                onClick={() => setEditOpen(true)}
+              >
+                <Pencil className="size-3.5 sm:mr-1.5" aria-hidden="true" />
+                <span className="max-sm:sr-only">Ubah catatan</span>
+              </Button>
             ) : undefined
           }
         >
@@ -1100,23 +1102,38 @@ export function CaseDetailPage({
           </div>
         </ViewSection>
 
-        <ViewSection title="Linimasa laporan">
-          <ReportTimelineList items={report.timeline} mentions={mentionsConfig} />
-        </ViewSection>
+        {phone ? (
+          <Button
+            type="button"
+            variant="outline"
+            color="primary"
+            className="w-full"
+            onClick={() => setTimelineOpen(true)}
+          >
+            <Clock aria-hidden="true" />
+            Linimasa ({report.timeline.length})
+          </Button>
+        ) : null}
       </ViewPage>
 
-      <ReportEditDialog open={editOpen} onOpenChange={setEditOpen} report={report} />
+      {phone ? (
+        <Sheet open={timelineOpen} onOpenChange={setTimelineOpen}>
+          <SheetContent
+            side="bottom"
+            className="max-h-[85dvh] gap-0 pb-[env(safe-area-inset-bottom)]"
+          >
+            <SheetHeader className="border-b px-4 py-3 pr-12">
+              <SheetTitle>Linimasa</SheetTitle>
+              <SheetDescription className="sr-only">Riwayat kejadian laporan</SheetDescription>
+            </SheetHeader>
+            <div className="min-h-0 flex-1 overflow-y-auto p-4 text-sm">
+              <ReportTimelineAside items={report.timeline} mentions={mentionsConfig} />
+            </div>
+          </SheetContent>
+        </Sheet>
+      ) : null}
 
-      <ReportNoteDialog
-        open={noteOpen}
-        onOpenChange={setNoteOpen}
-        reportId={report.id}
-        candidates={activeUnits.map((u) => ({
-          serial: u.serial,
-          ...(u.serial2 ? { serial2: u.serial2 } : {}),
-          itemLabel: u.itemLabel,
-        }))}
-      />
+      <ReportEditDialog open={editOpen} onOpenChange={setEditOpen} report={report} />
 
       <ReportAddUnitsDialog
         open={addUnitsOpen}

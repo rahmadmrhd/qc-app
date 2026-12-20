@@ -861,6 +861,9 @@ const WORST: Inputs = {
     skus: longList(500, () => '\u6f22'.repeat(ARRIVAL_LIMITS.skuMax)),
     skuMap: longList(500, () => ({ sku: '\u6f22'.repeat(ARRIVAL_LIMITS.skuMax), itemId: ULID })),
   },
+  'arrivals.checkSerials': {
+    items: longList(100, () => ({ serial: '\u6f22'.repeat(256), itemId: ULID })),
+  },
   'arrivals.importStart': {
     clientId: UUID,
     arrivedOn: '2026-12-18',

@@ -1,5 +1,5 @@
 import type { QcFormDto } from '@shared/contract';
-import type { QcFormField } from '@shared/qc-form';
+import { hasNote, passfailLabels, type QcFormField } from '@shared/qc-form';
 import { type DataColumn, DataTable, LinkCell } from '@/components/data-table';
 import { PageContent } from '@/components/page/page-container';
 import { DetailList, ViewMeta, ViewPage, ViewSection } from '@/components/page/view-page';
@@ -8,7 +8,8 @@ import { DeletedBanner } from '@/components/soft-delete/deleted-banner';
 import { ActiveStatusBadge } from '@/components/status-badge';
 import { Badge } from '@/components/ui/badge';
 import { ActivityLog } from '@/modules/activity/components/activity-log';
-import { fieldTypeLabel } from '../lib/fields';
+import { MarkdownView } from '@/modules/markdown/markdown-view';
+import { fieldTypeLabel, indentedKeys } from '../lib/fields';
 
 export interface QcFormViewProps {
   /** `undefined` = form tidak ada (id salah, atau terhapus bagi yang tak boleh melihatnya). */
@@ -28,36 +29,59 @@ export interface QcFormViewProps {
   onRestore?: () => void;
 }
 
-const FIELD_COLUMNS: DataColumn<QcFormField>[] = [
-  {
-    id: 'label',
-    header: 'Isian',
-    mobile: 'title',
-    cell: (field) => (
-      <span className={field.type === 'section' ? 'font-semibold' : undefined}>{field.label}</span>
-    ),
-  },
-  { id: 'type', header: 'Jenis', cell: (field) => fieldTypeLabel(field.type) },
-  {
-    id: 'required',
-    header: 'Wajib',
-    cell: (field) =>
-      field.type === 'section' ? null : field.required ? (
-        <Badge color="warning" variant="soft">
-          Wajib
-        </Badge>
-      ) : (
-        'Opsional'
-      ),
-  },
-  {
-    id: 'options',
-    header: 'Pilihan / satuan',
-    cell: (field) => (field.type === 'number' ? field.unit : field.options.join(', ')),
-  },
-];
+function optionsText(field: QcFormField): string {
+  if (field.type === 'number') return field.unit;
+  if (field.type === 'passfail') {
+    const { yes, no } = passfailLabels(field);
+    const note = hasNote(field) ? `; catatan: ${field.noteLabel?.trim() || 'Catatan'}` : '';
+    return `${yes} / ${no}${note}`;
+  }
+  return field.options.join(', ');
+}
 
-/** Teks peringatan hapus Form QC: memakai total semua Tipe hidup tertaut (`itemCount`), bukan hanya yang terlihat di BU pembaca. */
+/** Kolom tabel isian; isian di bawah sebuah section (`indented`) diberi indentasi, section sendiri tidak. */
+function fieldColumns(indented: ReadonlySet<string>): DataColumn<QcFormField>[] {
+  return [
+    {
+      id: 'label',
+      header: 'Isian',
+      mobile: 'title',
+      cell: (field) => (
+        <div className={indented.has(field.key) ? 'ml-5 border-l-2 border-muted pl-3' : undefined}>
+          <span className={field.type === 'section' ? 'font-semibold' : undefined}>
+            {field.label}
+          </span>
+          {field.help.trim() !== '' ? (
+            <MarkdownView
+              source={field.help}
+              className="text-xs text-muted-foreground [&_p]:my-0.5"
+            />
+          ) : null}
+        </div>
+      ),
+    },
+    { id: 'type', header: 'Jenis', cell: (field) => fieldTypeLabel(field.type) },
+    {
+      id: 'required',
+      header: 'Wajib',
+      cell: (field) =>
+        field.type === 'section' ? null : field.required ? (
+          <Badge color="warning" variant="soft">
+            Wajib
+          </Badge>
+        ) : (
+          'Opsional'
+        ),
+    },
+    {
+      id: 'options',
+      header: 'Pilihan / satuan',
+      cell: optionsText,
+    },
+  ];
+}
+
+/** Teks peringatan hapus Template Form QC: memakai total semua Tipe hidup tertaut (`itemCount`), bukan hanya yang terlihat di BU pembaca. */
 export function qcFormDeleteUsage(
   form: Pick<QcFormDto, 'items' | 'itemCount'>,
 ): string | undefined {
@@ -65,7 +89,7 @@ export function qcFormDeleteUsage(
   return count > 0 ? `Dipakai ${count} Tipe; Tipe itu akan dilepas dari form ini` : undefined;
 }
 
-/** Halaman baca satu Form QC (kit `ViewPage`): ringkasan, tabel isian, dan Tipe terhubung. */
+/** Halaman baca satu Template Form QC (kit `ViewPage`): ringkasan, tabel isian, dan Tipe terhubung. */
 export function QcFormView({
   form,
   canEdit = false,
@@ -82,7 +106,7 @@ export function QcFormView({
   if (!form) {
     return (
       <PageContent className="space-y-4">
-        <h1 className="text-2xl font-semibold">Form QC tidak ditemukan</h1>
+        <h1 className="text-2xl font-semibold">Template Form QC tidak ditemukan</h1>
         <button type="button" className="text-sm underline underline-offset-4" onClick={onBack}>
           Kembali ke daftar
         </button>
@@ -175,7 +199,7 @@ export function QcFormView({
           <DataTable
             rows={form.fields}
             rowKey={(field) => field.key}
-            columns={FIELD_COLUMNS}
+            columns={fieldColumns(indentedKeys(form.fields))}
             label="Isian form"
             fit="content"
             empty="Belum ada isian."

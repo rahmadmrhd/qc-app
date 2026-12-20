@@ -17,7 +17,13 @@ import {
   canImportArrival,
 } from '../lib/access';
 import { type ArrivalsSearch, arrivalFilterOfSearch } from '../lib/list-filter';
-import { arrivalsQueryOptions, useRemoveArrival, useRestoreArrival } from '../queries';
+import {
+  arrivalSerialsQueryOptions,
+  arrivalsQueryOptions,
+  useRemoveArrival,
+  useRestoreArrival,
+} from '../queries';
+import { ArrivalSerialsView } from './arrival-serials-view';
 import { ArrivalsFilters } from './arrivals-filters';
 import { ArrivalsTable } from './arrivals-table';
 
@@ -37,7 +43,20 @@ export function ArrivalsPage({ search, onSearchChange }: ArrivalsPageProps) {
   const canEditAny = canEditAnyArrival(me);
   const canImport = canImportArrival(me);
   const filter = arrivalFilterOfSearch(search, canEditAny);
-  const list = useInfiniteQuery(arrivalsQueryOptions(filter));
+  const serialView = search.view === 'serial';
+  const groupBy = search.groupBy === 'item-entry' ? 'item-entry' : 'entry-item';
+  const list = useInfiniteQuery({ ...arrivalsQueryOptions(filter), enabled: !serialView });
+  const serialList = useInfiniteQuery(
+    arrivalSerialsQueryOptions(
+      {
+        groupBy,
+        ...(filter.q ? { q: filter.q } : {}),
+        ...(filter.buIds ? { buIds: filter.buIds } : {}),
+      },
+      serialView,
+    ),
+  );
+  const serialRows = serialList.data?.pages.flatMap((page) => page.items) ?? [];
   const entries = list.data?.pages.flatMap((page) => page.items) ?? [];
   // Daftar merk dimuat bagi pemegang `item: view` atau `arrival: view` (`brands.list` terbuka bagi keduanya).
   const canReadBrands = can(me, 'item', 'view') || can(me, 'arrival', 'view');
@@ -97,9 +116,13 @@ export function ArrivalsPage({ search, onSearchChange }: ArrivalsPageProps) {
       <ListPage
         title="Barang Masuk"
         count={
-          list.isSuccess && (entries.length > 0 || filtered)
-            ? `${entries.length}${list.hasNextPage ? '+' : ''} entry`
-            : undefined
+          serialView
+            ? serialList.isSuccess
+              ? `${serialRows.length}${serialList.hasNextPage ? '+' : ''} serial`
+              : undefined
+            : list.isSuccess && (entries.length > 0 || filtered)
+              ? `${entries.length}${list.hasNextPage ? '+' : ''} entry`
+              : undefined
         }
         {...(canImport
           ? {
@@ -121,36 +144,51 @@ export function ArrivalsPage({ search, onSearchChange }: ArrivalsPageProps) {
           />
         }
       >
-        <ArrivalsTable
-          entries={entries}
-          canEdit={(entry) => canEditArrivalBu(me, entry.buId)}
-          onDelete={canEditAny ? (entry) => setDeleteTarget(entry) : undefined}
-          onRestore={canEditAny ? restore : undefined}
-          pendingId={pendingId}
-          filtered={filtered}
-          onClearFilters={() =>
-            onSearchChange({
-              q: undefined,
-              brandIds: undefined,
-              buIds: undefined,
-              status: undefined,
-            })
-          }
-          emptyAction={
-            canImport ? (
-              <Button type="button" onClick={openImport}>
-                Impor Barang Masuk
-              </Button>
-            ) : undefined
-          }
-          isLoading={list.isPending}
-          isError={list.isLoadingError}
-          onRetry={() => void list.refetch()}
-          hasMore={list.hasNextPage}
-          loadingMore={list.isFetchingNextPage}
-          loadMoreError={list.isFetchNextPageError}
-          onLoadMore={() => void list.fetchNextPage()}
-        />
+        {serialView ? (
+          <ArrivalSerialsView
+            rows={serialRows}
+            groupBy={groupBy}
+            isLoading={serialList.isPending}
+            isError={serialList.isError}
+            error={serialList.error}
+            filtered={Boolean(filter.q) || Boolean(filter.buIds && filter.buIds.length > 0)}
+            hasMore={serialList.hasNextPage}
+            loadingMore={serialList.isFetchingNextPage}
+            onRetry={() => void serialList.refetch()}
+            onLoadMore={() => void serialList.fetchNextPage()}
+          />
+        ) : (
+          <ArrivalsTable
+            entries={entries}
+            canEdit={(entry) => canEditArrivalBu(me, entry.buId)}
+            onDelete={canEditAny ? (entry) => setDeleteTarget(entry) : undefined}
+            onRestore={canEditAny ? restore : undefined}
+            pendingId={pendingId}
+            filtered={filtered}
+            onClearFilters={() =>
+              onSearchChange({
+                q: undefined,
+                brandIds: undefined,
+                buIds: undefined,
+                status: undefined,
+              })
+            }
+            emptyAction={
+              canImport ? (
+                <Button type="button" onClick={openImport}>
+                  Impor Barang Masuk
+                </Button>
+              ) : undefined
+            }
+            isLoading={list.isPending}
+            isError={list.isLoadingError}
+            onRetry={() => void list.refetch()}
+            hasMore={list.hasNextPage}
+            loadingMore={list.isFetchingNextPage}
+            loadMoreError={list.isFetchNextPageError}
+            onLoadMore={() => void list.fetchNextPage()}
+          />
+        )}
       </ListPage>
       <ConfirmDeleteDialog
         open={deleteTarget !== null}

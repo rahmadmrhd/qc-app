@@ -220,9 +220,9 @@ test('dialog tertutup tidak memuat apa pun', async () => {
   expect(apiMock).not.toHaveBeenCalled();
 });
 
-test('K1: pemegang qcform: view melihat field Form QC nonaktif dan tidak mengirim qcFormId saat Simpan', async () => {
+test('K1: pemegang qcform: view melihat field Template Form QC nonaktif dan tidak mengirim qcFormId saat Simpan', async () => {
   const { onCreated } = await mount(vi.fn(), vi.fn(), undefined, 'view');
-  expect(screen.getByRole('combobox', { name: 'Form QC' })).toBeDisabled();
+  expect(screen.getByRole('combobox', { name: 'Template Form QC' })).toBeDisabled();
   expect(calls.some((call) => call.id === 'qcForms.list')).toBe(false);
   await userEvent.click(screen.getByRole('combobox', { name: 'Merk' }));
   await userEvent.click(await screen.findByRole('option', { name: 'Ubiquiti' }));

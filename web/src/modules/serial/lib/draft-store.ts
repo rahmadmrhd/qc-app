@@ -1,5 +1,10 @@
 import type { SerialExistingDto, SerialItemQcFormDto } from '@shared/contract';
-import type { QcAnswers, QcFieldType, QcFormField } from '@shared/qc-form';
+import {
+  QC_FORM_LIMITS,
+  type QcAnswers,
+  type QcFieldType,
+  type QcFormField,
+} from '@shared/qc-form';
 import {
   SERIAL_LIMITS,
   SERIAL_PROOF_LIMITS,
@@ -285,6 +290,11 @@ function readRow(raw: unknown): StagingRow | null {
   // Hasil Form QC: draf lama tanpa field = baris biasa; bentuk rusak dibuang (baris diisi ulang).
   const qcForm = parseStagingQcForm(Object.hasOwn(raw, 'qcForm') ? raw.qcForm : undefined);
   if (qcForm) row.qcForm = qcForm;
+  if (!qcForm && raw.verdict === 'fail') {
+    row.verdict = 'fail';
+    const failNote = text(raw, 'failNote');
+    if (failNote !== null) row.failNote = failNote.slice(0, QC_FORM_LIMITS.failNoteMax);
+  }
   if (Object.hasOwn(raw, 'needsFormRefill') && raw.needsFormRefill === true) {
     row.needsFormRefill = true;
   }
