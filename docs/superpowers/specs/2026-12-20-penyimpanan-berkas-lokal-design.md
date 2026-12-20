@@ -107,6 +107,8 @@ Tanpa migrasi massal saat rilis: berkas lama tetap `storage = 'drive'` dan terba
 2. `FILES_STORAGE_DEFAULT` bawaan `drive`; `local` dinyalakan lewat `.env` saat server kantor siap. Pemilihan per berkas tetap lewat `files.storage`.
 3. Skrip pemindah `server/scripts/migrate-files-to-local.ts` dibangun di perubahan ini (bagian 3.8), bukan menunggu hari pindah.
 4. Lokasi penyimpanan lokal: bind mount ke folder nyata di host (`QC_FILES_DIR`), bukan named volume Docker (bagian 3.7).
+5. Gambar unggahan (`files.upload`) yang header dimensinya tidak terbaca DITOLAK (`VALIDATION` "Dimensi gambar tidak terbaca"), tidak lagi memakai klaim klien. Disetujui pemilik produk 2026-12-20. Alasan: selaras lampiran Postel dan pustaka gambar stiker; klaim klien tak boleh dipercaya. Mengubah butir lama di spek `2026-11-22-revisi-tampilan-lanjutan-2-design.md` (sudah diperbarui).
+6. Penyapu berkas yatim di `objects/` (berkas tertulis tapi komit DB gagal karena proses mati) TIDAK dibangun; kasus langka, penyapu penuh berisiko menghapus berkas yang baru ditulis. Ditunda atas persetujuan pemilik produk 2026-12-20; bila perlu kelak, hanya hapus berkas lebih tua dari 24 jam.
 
 ## 7. Catatan penerapan (2026-12-20)
 

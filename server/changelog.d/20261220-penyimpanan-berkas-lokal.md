@@ -6,3 +6,4 @@ feat(countrylock): blob bundel Country Lock memakai FileStore dan penyapu blob l
 change(sticker): thumbnail pustaka gambar dari files.get?size=thumb; rute stickerGuides.thumbnail dipensiunkan (deprecated)
 feat(serial): serialProofs.get menerima ?size= untuk foto bukti selesai; galeri dan draf memakai thumbnail
 change(web): logo QR dan gambar sisip Markdown memakai files.get?size= (bukan berkas asli)
+change(files): unggahan gambar yang header dimensinya tidak terbaca ditolak (sebelumnya memakai klaim klien)

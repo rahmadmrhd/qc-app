@@ -32,7 +32,7 @@ const call = (email: string, method: string, payload: unknown) =>
   qrCall(env, email, method, payload);
 const PNG1 = {
   mime: 'image/png',
-  bytes: bytesOfBase64('iVBORw0KGgoAAAANSUhEUg=='),
+  bytes: bytesOfBase64('iVBORw0KGgoAAAANSUhEUgAAAAoAAAAU'),
   width: 1,
   height: 1,
 };

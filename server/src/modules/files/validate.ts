@@ -35,12 +35,14 @@ export function validateUploadFile(raw: unknown): UploadFileInput {
   if (!isDimension(height)) reader.fail('height', 'Tinggi tidak valid');
   // Dimensi sebenarnya dibaca dari HEADER byte (tanpa mendekode piksel), bukan dipercaya dari klaim klien: gambar
   // raksasa berklaim kecil akan membuat peramban semua pengguna kehabisan memori saat menampilkannya. Header yang
-  // tak terbaca (jarang; varian format tak umum) memakai klaim yang sudah tervalidasi di atas.
+  // tak terbaca ditolak (keputusan pemilik 2026-12-20, selaras lampiran Postel dan pustaka gambar stiker).
   let actual: { width: number; height: number } | null = null;
   if (isImageMime(mime) && bytes instanceof Uint8Array && matchesImageBytesSignature(mime, bytes)) {
     actual = readImageDimensions(mime, bytes);
     if (actual !== null && (!isDimension(actual.width) || !isDimension(actual.height))) {
       reader.fail('bytes', `Dimensi gambar maksimal ${MAX_IMAGE_DIMENSION} px per sisi`);
+    } else if (actual === null) {
+      reader.fail('bytes', 'Dimensi gambar tidak terbaca');
     }
   }
   reader.done();

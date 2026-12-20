@@ -25,7 +25,7 @@ import {
 } from './service';
 import { validateSaveSticker, validateSetStickerStatus } from './validate';
 
-const PNG = 'iVBORw0KGgoAAAANSUhEUg==';
+const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAoAAAAU';
 
 let env: TestEnv;
 let admin: UserContext;

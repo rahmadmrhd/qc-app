@@ -12,9 +12,10 @@ import { planAttachFiles } from './service';
 setDefaultTimeout(60_000);
 
 const PNG_HEAD = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
-const png = (size = 16): Uint8Array => {
+const png = (size = 24): Uint8Array => {
   const bytes = new Uint8Array(size);
   bytes.set(PNG_HEAD, 0);
+  if (size >= 24) bytes.set([0, 0, 0, 10, 0, 0, 0, 20], 16);
   return bytes;
 };
 
