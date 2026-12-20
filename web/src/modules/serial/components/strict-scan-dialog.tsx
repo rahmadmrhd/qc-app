@@ -34,10 +34,11 @@ import { useCameraScanner } from '../lib/use-camera-scanner';
 import type { ProofSession } from '../lib/use-proof-uploads';
 import { discardProofPhotos } from '../queries';
 import { firstArrivalMessage, useArrivalGateToast } from './arrival-gate-alert';
-import { PhotoAddMenu, ProofPhotoAdder } from './proof-photo-adder';
+import { ProofPhotoAdder } from './proof-photo-adder';
 import { proofAttachmentItems } from './proof-photo-field';
 import { ScanCameraPane } from './scan-camera-pane';
 import { useVerifyInfo, VerificationSummary } from './verification-summary';
+import { VerifyFooterContent } from './verify-footer';
 
 /** Informasi item (dari Default) yang ditampilkan di langkah konfirmasi dan dipakai pratinjau cap. */
 export interface StrictInfo {
@@ -473,34 +474,15 @@ function StrictBody({
               </div>
 
               <AlertDialogFooter className="bottom-0 mx-0 mb-0 shrink-0 flex-col items-stretch rounded-none p-0 sm:flex-col">
-                <p
-                  role="status"
-                  className={`px-4 pt-3 text-xs ${canSave ? 'text-muted-foreground' : 'text-warning-text'}`}
-                >
-                  {hint}
-                </p>
-                <div className="grid w-full grid-cols-3 gap-2 p-4">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    color="primary"
-                    size="lg"
-                    className="h-11"
-                    onClick={requestCancel}
-                  >
-                    Batal
-                  </Button>
-                  <PhotoAddMenu triggers={triggers} size="lg" className="h-11 px-2" />
-                  <Button
-                    type="button"
-                    size="lg"
-                    className="h-11"
-                    disabled={!canSave}
-                    onClick={save}
-                  >
-                    Simpan
-                  </Button>
-                </div>
+                <VerifyFooterContent
+                  status={hint}
+                  blocked={!canSave}
+                  backLabel="Batal"
+                  nextLabel="Simpan"
+                  onBack={requestCancel}
+                  onNext={save}
+                  photoTriggers={triggers}
+                />
               </AlertDialogFooter>
             </>
           )}

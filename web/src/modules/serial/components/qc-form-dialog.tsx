@@ -23,7 +23,6 @@ import {
   AlertDialogFooter,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
-import { Button } from '@/components/ui/button';
 import {
   Dialog,
   DialogContent,
@@ -64,6 +63,7 @@ import {
   VerificationSummary,
   type VerifyInfoInit,
 } from './verification-summary';
+import { VerifyFooterContent, type VerifyFooterProps } from './verify-footer';
 
 /** Informasi Tipe untuk judul dialog dan untuk memuat stiker yang berlaku. */
 export interface QcFormItemInfo {
@@ -523,6 +523,18 @@ export function QcFormContent(
   const nextLabel = last ? (mode === 'full' ? 'Tambahkan ke draft' : 'Simpan isian') : 'Lanjut';
   const goBack = () => (index === 0 ? requestCancel() : setIndex(index - 1));
 
+  function footerProps(triggers: PhotoAddTriggers | null): VerifyFooterProps {
+    return {
+      status,
+      blocked: problem !== null,
+      backLabel,
+      nextLabel,
+      onBack: goBack,
+      onNext: next,
+      photoTriggers: step === 'form' ? undefined : triggers,
+    };
+  }
+
   function renderBody(triggers: PhotoAddTriggers | null): ReactNode {
     if (step === 'form') {
       return (
@@ -619,57 +631,13 @@ export function QcFormContent(
           <StickyActionBar
             label="Aksi dialog Form QC"
             placement="inline"
-            className="flex-col items-stretch"
+            className="flex-col items-stretch p-0"
           >
-            <p
-              role="status"
-              className={cn(
-                'text-xs',
-                problem === null ? 'text-muted-foreground' : 'text-warning-text',
-              )}
-            >
-              {status}
-            </p>
-            <div className="grid w-full grid-cols-2 gap-2">
-              <Button
-                type="button"
-                variant="outline"
-                color="secondary"
-                size="lg"
-                className="h-11"
-                onClick={goBack}
-              >
-                {backLabel}
-              </Button>
-              <Button
-                type="button"
-                color="primary"
-                size="lg"
-                className="h-11"
-                disabled={problem !== null}
-                onClick={next}
-              >
-                {nextLabel}
-              </Button>
-            </div>
+            <VerifyFooterContent {...footerProps(triggers)} />
           </StickyActionBar>
         ) : (
-          <DialogFooter className="items-center">
-            <p
-              role="status"
-              className={cn(
-                'mr-auto text-xs',
-                problem === null ? 'text-muted-foreground' : 'text-warning-text',
-              )}
-            >
-              {status}
-            </p>
-            <Button type="button" variant="outline" color="secondary" onClick={goBack}>
-              {backLabel}
-            </Button>
-            <Button type="button" color="primary" disabled={problem !== null} onClick={next}>
-              {nextLabel}
-            </Button>
+          <DialogFooter className="flex-col items-stretch p-0 sm:flex-col">
+            <VerifyFooterContent {...footerProps(triggers)} />
           </DialogFooter>
         )}
       </>
