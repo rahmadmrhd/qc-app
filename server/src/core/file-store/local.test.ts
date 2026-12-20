@@ -196,3 +196,44 @@ describe('LocalFileStore: baca dan hapus', () => {
     expect(space.freeBytes).toBeLessThanOrEqual(space.totalBytes);
   });
 });
+
+describe('LocalFileStore: turunan (derived)', () => {
+  test('putDerived/getDerived/deleteDerived: atomik, tanpa .partial tersisa, delete membuang semua lebar', async () => {
+    const store = createLocalFileStore(root);
+    const id = newId();
+    expect(await store.getDerived(id, 320)).toBeNull();
+    await store.putDerived(id, 320, bytes('a'));
+    await store.putDerived(id, 640, bytes('bb'));
+    await store.putDerived(id, 320, bytes('ccc'));
+    expect(await store.getDerived(id, 320)).toEqual(bytes('ccc'));
+    expect(await store.getDerived(id, 640)).toEqual(bytes('bb'));
+    expect(readdirSync(join(root, 'tmp'))).toEqual([]);
+    await store.deleteDerived(id);
+    expect(await store.getDerived(id, 320)).toBeNull();
+    await store.deleteDerived(id); // aman diulang
+  });
+
+  test('id dan lebar tak valid ditolak', async () => {
+    const store = createLocalFileStore(root);
+    await expect(store.putDerived('../x', 320, bytes('a'))).rejects.toThrow(
+      'Id berkas tidak valid',
+    );
+    await expect(store.getDerived(newId(), 0)).rejects.toThrow('Lebar tidak valid');
+    await expect(store.deleteDerived('../x')).rejects.toThrow('Id berkas tidak valid');
+  });
+});
+
+describe('LocalFileStore: listBlobs', () => {
+  test('mendaftar blob dengan waktu ubah; kosong bila belum ada folder; mengabaikan nama lain', async () => {
+    const store = createLocalFileStore(root);
+    expect(await store.listBlobs()).toEqual([]);
+    const blob = bytes('isi');
+    const sha = sha256(blob);
+    await store.put(sha, blob);
+    mkdirSync(join(root, 'blobs', 'zz'), { recursive: true });
+    writeFileSync(join(root, 'blobs', 'zz', 'bukan-sha'), 'x');
+    const list = await store.listBlobs();
+    expect(list.map((entry) => entry.sha256)).toEqual([sha]);
+    expect(Date.now() - (list[0]?.modifiedAt ?? 0)).toBeLessThan(60_000);
+  });
+});

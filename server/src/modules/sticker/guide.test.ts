@@ -1,5 +1,8 @@
 import { beforeEach, describe, expect, setDefaultTimeout, test } from 'bun:test';
+import { existsSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
 import { DbError } from '@server/core/db';
+import { createLocalFileStore } from '@server/core/file-store';
 import { loadUserContext } from '@server/modules/access/context';
 import { planAttachFiles } from '@server/modules/files/service';
 import { seedBusinessUnit, seedRole, seedUser } from '@server-test/access-fixtures';
@@ -1262,5 +1265,55 @@ describe('pemakaian nyata pustaka (3b-2)', () => {
       expect((await rest.get('/sticker-guides/g1/usages', { email })).status, email).toBe(403);
     }
     expect((await rest.get('/sticker-guides/g1/usages', { email: null })).status).toBe(401);
+  });
+});
+
+describe('penyimpanan lokal (FILES_STORAGE_DEFAULT=local)', () => {
+  beforeEach(() => {
+    env.FILES_STORAGE_DEFAULT = 'local';
+  });
+
+  const stored = () => createLocalFileStore(env.FILES_DIR as string);
+
+  test('unggah: berkas ke disk (kunci = id), baris files storage local tanpa id Drive; gambar terbaca dan terhapus bersama barisnya', async () => {
+    const guide = await uploadAs('ie@gmail.com', 'Lokal');
+    expect(driveLive()).toHaveLength(0);
+    expect(env.BRIDGE.calls.map((call) => call.action)).not.toContain('createFile');
+    const row = await env.DB.prepare('SELECT drive_id, storage, size FROM files WHERE id = ?')
+      .bind(guide.id)
+      .first<{ drive_id: string; storage: string; size: number }>();
+    expect(row).toMatchObject({ drive_id: '', storage: 'local', size: 2048 });
+    expect(await stored().exists(guide.id)).toBe(true);
+    // gambar penuh lewat files.get (pembaca pustaka) dan varian thumb
+    const full = await rest.get(`/files/${guide.id}`, { email: 'iv@gmail.com' });
+    expect(full.status).toBe(200);
+    expect((await full.arrayBuffer()).byteLength).toBe(2048);
+    // hapus: berkas dan derived dibuang dari disk, tanpa panggilan Drive
+    expect((await remove(guide.id)).status).toBe(200);
+    expect(await stored().exists(guide.id)).toBe(false);
+    expect(await counts()).toEqual({ files: 0, guides: 0 });
+    expect(env.BRIDGE.calls.map((call) => call.action)).not.toContain('trashFile');
+  });
+
+  test('pencatatan gagal setelah berkas ditulis: berkas lokal dibuang', async () => {
+    await seedGuide({ id: 'g-1' });
+    const realPrepare = env.DB.prepare.bind(env.DB);
+    env.DB.prepare = ((sql: string) => {
+      if (sql.startsWith('INSERT INTO sticker_guide_images')) throw new Error('database gagal');
+      return realPrepare(sql);
+    }) as typeof env.DB.prepare;
+    const realError = console.error;
+    console.error = () => undefined;
+    try {
+      expect((await uploadRequest()).status).toBe(500);
+    } finally {
+      console.error = realError;
+      env.DB.prepare = realPrepare as typeof env.DB.prepare;
+    }
+    const objects = join(env.FILES_DIR as string, 'objects');
+    const left = existsSync(objects)
+      ? readdirSync(objects).flatMap((dir) => readdirSync(join(objects, dir)))
+      : [];
+    expect(left).toEqual([]);
   });
 });

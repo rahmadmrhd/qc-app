@@ -6,6 +6,7 @@ import { type FileRecord, findActiveFile, findActiveFiles, insertFileStmt } from
 const base = (over: Partial<FileRecord> = {}): FileRecord => ({
   id: newId(),
   driveId: 'drive-1',
+  storage: 'drive',
   mime: 'image/png',
   size: 10,
   width: 1,

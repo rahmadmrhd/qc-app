@@ -67,7 +67,7 @@ export async function loadAttachmentDtos(
 
 /**
  * Unggah lampiran: tanda tangan byte sudah dicek validator; header gambar harus terbaca (tidak terbaca = ditolak), tanpa
- * batas dimensi; lebar dan tinggi disimpan 0 untuk semua lampiran. Drive dulu lalu baris database (lihat `uploadFile`).
+ * batas dimensi; lebar dan tinggi disimpan 0 untuk semua lampiran. penyimpanan dulu lalu baris database (lihat `uploadFile`).
  */
 export async function uploadPostelFile(
   env: Env,

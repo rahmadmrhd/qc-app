@@ -18,8 +18,8 @@ export interface FileRecord {
   createdAt: string;
   createdBy: string;
   status: FileStatus;
-  /** Selalu diisi pembaca (`toFile`); kosong saat menyisipkan = `drive` (perilaku sebelum driver lokal). */
-  storage?: FileStorage;
+  /** Penyimpanan isi: `drive` (id Drive di `driveId`) atau `local` (lokasi diturunkan dari `id`, `driveId` kosong). */
+  storage: FileStorage;
 }
 
 interface FileRow {
@@ -128,6 +128,6 @@ export function insertFileStmt(db: Db, file: FileRecord): DbStatement {
       file.createdAt,
       file.createdBy,
       file.status,
-      file.storage ?? 'drive',
+      file.storage,
     );
 }

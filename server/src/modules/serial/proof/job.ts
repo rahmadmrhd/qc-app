@@ -4,8 +4,10 @@ import type { Env } from '@server/core/env';
 import { nowIso } from '@server/core/env';
 import { appError, isAppError } from '@server/core/errors';
 import { dropCachedFile } from '@server/core/file-cache';
+import { defaultStorage, type FileStorage, storeFor } from '@server/core/file-store';
 import { newId } from '@server/core/id';
 import { folderIdOf, SETTING_DRIVE_FOLDER_ID } from '@server/core/settings';
+import { discardPlaced } from '@server/modules/files/placement';
 import { insertFileStmt } from '@server/modules/files/repo';
 import { ensureDriveFolder } from '@server/modules/files/service';
 import { insertJobStmt } from '@server/modules/jobs/repo';
@@ -65,6 +67,9 @@ interface ProofJobState extends Record<string, unknown> {
   /** Ditulis SEBELUM mengunggah: bila ada saat langkah unggah dimulai, langkah ini pengulangan (cek Drive dulu). */
   uploading?: boolean;
   driveId?: string;
+  /** Penyimpanan lokal: id baris `files` yang dialokasikan saat unggah (kunci berkas di disk) dan penanda isinya sudah tertulis. */
+  fileId?: string;
+  placed?: boolean;
   /** Alasan ringkas galat terakhir (dibaca `onFail`). */
   lastError?: string;
 }
@@ -176,10 +181,21 @@ async function uploadStep(ctx: StepContext): Promise<{ progress: number }> {
   const state = stateOf(ctx);
   const proof = await findProof(env.DB, photoIdOf(ctx));
   if (!inFlight(proof)) return { progress: 99 };
-  if (state.driveId) return { progress: 66 };
+  if (state.driveId || state.placed) return { progress: 66 };
   const store = storeOf(env);
   const bytes = state.stamped ? await store.read(state.stamped) : null;
   if (!bytes) throw appError('INTERNAL', 'Hasil cap foto hilang');
+  if (defaultStorage(env) === 'local') {
+    // Kunci lokal = id baris `files` (dialokasikan sekali); `put` atomik, jadi pengulangan cukup memeriksa `exists`.
+    const fileId = state.fileId ?? newId();
+    state.fileId = fileId;
+    await ctx.save(); // id tercatat sebelum menulis: crash di antara keduanya tak meninggalkan berkas tanpa rujukan
+    const local = storeFor(env, 'local');
+    if (!(await local.exists(fileId))) await local.put(fileId, bytes, { size: bytes.length });
+    state.placed = true;
+    await ctx.save();
+    return { progress: 66 };
+  }
   const folderId =
     (await folderIdOf(env, SETTING_DRIVE_FOLDER_ID)) || (await ensureDriveFolder(env));
   const name = `proof-${proof.id}.webp`;
@@ -210,15 +226,17 @@ async function finishStep(
   const state = stateOf(ctx);
   const proof = await findProof(env.DB, photoIdOf(ctx));
   if (!inFlight(proof)) return { progress: 100, done: { result: 'dilewati' } };
-  if (!state.driveId || !state.size || !state.width || !state.height) {
+  if (!(state.driveId || state.placed) || !state.size || !state.width || !state.height) {
     throw appError('INTERNAL', 'Hasil unggah foto tidak lengkap');
   }
   const now = nowIso(env);
-  const fileId = newId();
+  const storage: FileStorage = state.placed ? 'local' : 'drive';
+  const fileId = state.placed ? (state.fileId as string) : newId();
   await env.DB.batch([
     insertFileStmt(env.DB, {
       id: fileId,
-      driveId: state.driveId,
+      driveId: state.driveId ?? '',
+      storage,
       mime: DRIVE_MIME,
       size: state.size,
       width: state.width,
@@ -245,7 +263,7 @@ async function finishStep(
   for (const name of [state.stamped, proof.stagedName]) {
     if (name) await store.remove(name).catch(() => undefined);
   }
-  await dropCachedFile(env, state.driveId);
+  if (state.driveId) await dropCachedFile(env, state.driveId);
   return { progress: 100, done: { result: fileId } };
 }
 
@@ -275,11 +293,19 @@ export const serialProofHandler: JobHandler = {
         return null;
       }
     })();
-    // Berkas Drive yang sudah terunggah tapi tak jadi dipakai dibuang agar percobaan ulang tak menggandakannya.
+    // Berkas yang sudah terunggah tapi tak jadi dipakai dibuang agar percobaan ulang tak menggandakannya.
     if (state.driveId) {
-      await viaBridge(() => getBridge(env).deleteFile(state.driveId as string)).catch(
-        () => undefined,
-      );
+      await discardPlaced(
+        env,
+        { id: '', storage: 'drive', driveId: state.driveId },
+        { permanent: true },
+      ).catch(() => undefined);
+    } else if (state.placed && state.fileId) {
+      await discardPlaced(
+        env,
+        { id: state.fileId, storage: 'local', driveId: '' },
+        { permanent: true },
+      ).catch(() => undefined);
     }
     if (state.stamped && env.PROOF_STORE) {
       await env.PROOF_STORE.remove(state.stamped).catch(() => undefined);

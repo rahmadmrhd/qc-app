@@ -1,4 +1,6 @@
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from 'bun:test';
+import { existsSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
 import { bytesToBase64 } from '@server/core/bytes';
 import { DbError, type DbTx } from '@server/core/db';
 import { runPendingJobs } from '@server/jobs/runner';
@@ -1090,5 +1092,72 @@ describe('nama Manual Book unik antar konfigurasi (keputusan pemilik 2026-11-11)
       expect((await stickers()).map((row) => row.name)).toEqual(['MB - X v1', 'MB - Y v2']);
       expect(await versions(b.id)).toHaveLength(0);
     });
+  });
+});
+
+describe('penyimpanan lokal (FILES_STORAGE_DEFAULT=local): gambar contoh', () => {
+  beforeEach(() => {
+    env.FILES_STORAGE_DEFAULT = 'local';
+  });
+
+  const onDisk = () => {
+    const objects = join(env.FILES_DIR as string, 'objects');
+    return existsSync(objects)
+      ? readdirSync(objects).flatMap((dir) => readdirSync(join(objects, dir)))
+      : [];
+  };
+
+  test('gambar contoh ke disk (storage local, tanpa id Drive); ekspor PDF/PNG tetap di Drive', async () => {
+    const design = await makeDesign();
+    await exportOk(design);
+    const [sticker] = await stickers();
+    const file = await env.DB.prepare(
+      'SELECT drive_id, storage, mime, owner_type FROM files WHERE id = ?',
+    )
+      .bind(sticker?.file_id)
+      .first<{ drive_id: string; storage: string; mime: string; owner_type: string }>();
+    expect(file).toMatchObject({
+      drive_id: '',
+      storage: 'local',
+      mime: 'image/png',
+      owner_type: 'sticker',
+    });
+    expect(onDisk()).toEqual([sticker?.file_id ?? '']);
+    // Hanya PDF dan PNG ekspor (dan PDF sumber) yang di Drive; gambar contoh tidak.
+    const exports = driveNames().filter((name) => EXPORT_NAME.test(name));
+    expect(exports).toHaveLength(2);
+    expect(driveNames().some((name) => name.endsWith('.png') && !EXPORT_NAME.test(name))).toBe(
+      false,
+    );
+    const row = await env.DB.prepare(
+      'SELECT export_pdf_drive_id, export_png_drive_id FROM qr_designs WHERE id = ?',
+    )
+      .bind(design.id)
+      .first<{ export_pdf_drive_id: string; export_png_drive_id: string }>();
+    expect(row?.export_pdf_drive_id.trim()).not.toBe('');
+    expect(row?.export_png_drive_id.trim()).not.toBe('');
+  });
+
+  test('job gagal sebelum komit: gambar contoh lokal dibuang', async () => {
+    await seedStickerType(env, { id: 't-lama', name: 'Manual Book', rule: 'bu' });
+    await seedSticker(env, { id: 's-lama', typeId: 't-lama', name: 'Biasa' });
+    const design = await makeDesign();
+    const accepted = await exportDesign(await reload(design.id));
+    const { jobId } = (await jsonOf(accepted)) as { jobId: string };
+    await runPendingJobs(env);
+    const job = (await jsonOf(await rest.get(`/jobs/${jobId}`, { email: 'qredit@gmail.com' }))) as {
+      status: string;
+    };
+    expect(job.status).toBe('failed');
+    expect(onDisk()).toEqual([]);
+    expect(await versions(design.id)).toHaveLength(0);
+  });
+
+  test('ekspor ulang tanpa perubahan label: tanpa gambar contoh baru, disk tetap satu berkas', async () => {
+    const design = await makeDesign();
+    await exportOk(design);
+    await exportOk(design);
+    expect(await stickers()).toHaveLength(1);
+    expect(onDisk()).toHaveLength(1);
   });
 });

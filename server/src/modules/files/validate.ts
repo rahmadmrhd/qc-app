@@ -55,6 +55,8 @@ export function validateUploadFile(raw: unknown): UploadFileInput {
 export function validateGetFile(raw: unknown): GetFileInput {
   const reader = readObject(raw);
   const id = reader.str('id', { required: true, max: 100 });
+  // Nilai ukuran diuraikan `readFile` (setelah pemeriksaan akses); di sini hanya dijaga bentuk dan panjangnya.
+  const size = reader.str('size', { max: 20 });
   reader.done();
-  return { id };
+  return size === '' ? { id } : { id, size };
 }

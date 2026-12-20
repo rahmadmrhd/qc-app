@@ -68,6 +68,14 @@ export interface LocalFileStore extends FileStore {
   readonly root: string;
   /** Jalur hasil resize `derived/<id>/<lebar>.webp`; `id` harus ULID dan `width` bilangan bulat positif. */
   derivedPath(id: string, width: number): string;
+  /** Menulis hasil resize secara atomik (`.partial` lalu rename). Menimpa bila sudah ada. */
+  putDerived(id: string, width: number, bytes: Uint8Array): Promise<void>;
+  /** Hasil resize tersimpan; `null` bila belum dibuat. */
+  getDerived(id: string, width: number): Promise<Uint8Array | null>;
+  /** Membuang semua hasil resize satu berkas (tanpa menyentuh berkas aslinya); aman bila tak ada. */
+  deleteDerived(id: string): Promise<void>;
+  /** Semua blob (`blobs/<xx>/<sha256>`) beserta waktu ubah terakhirnya (epoch ms); untuk penyapu yatim. */
+  listBlobs(): Promise<{ sha256: string; modifiedAt: number }[]>;
   /** Sisa ruang filesystem tempat `root` berada (folder dibuat bila belum ada). */
   diskSpace(): Promise<DiskSpace>;
 }

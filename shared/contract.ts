@@ -448,6 +448,7 @@ export interface GetStickerGuideThumbInput {
 }
 
 export interface FileContentDto {
+  /** Id berkas; untuk varian ukuran (`files.get?size=`) berisi `<id>-<lebar>` agar ETag tiap varian berbeda. */
   id: string;
   mime: string;
   bytes: Uint8Array;
