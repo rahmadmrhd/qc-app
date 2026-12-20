@@ -453,7 +453,7 @@ export function ImportEntryStep({
                 color="primary"
                 onClick={() => setSerialsOpen(true)}
               >
-                Lihat daftar serial ({extracted.rows.length})
+                Pratinjau serial ({extracted.rows.length})
               </Button>
             </header>
             <div className="space-y-4 p-3">
@@ -546,6 +546,8 @@ export function ImportEntryStep({
           open={serialsOpen}
           onOpenChange={setSerialsOpen}
           rows={extracted.rows}
+          duplicateCount={extracted.duplicateCount}
+          invalidCount={extracted.invalidCount}
         />
 
         {/* Tabel pemeriksaan SKU berada di luar `<form>` agar aksi & dialog bersarang tak men-submit form induk. */}

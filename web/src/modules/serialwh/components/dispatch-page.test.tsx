@@ -2,6 +2,7 @@ import type { MeDto, WarehouseSerialDto, WarehouseSubmitInput } from '@shared/co
 import { QueryClient } from '@tanstack/react-query';
 import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { toast } from 'sonner';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { ApiError } from '@/lib/api/api-error';
 import { pickLink } from '@/test/link-field';
@@ -382,8 +383,14 @@ test('serial salah tipe di Barang Masuk ditandai di baris dan menahan Simpan', a
     ],
   });
   await renderPage();
-  expect(await screen.findByTestId('arrival-gate-alert')).toBeInTheDocument();
+  // Baris ditandai di tabel (alasan terlihat) dan toast ringkas muncul.
   expect(await screen.findByText(/tercatat datang sebagai Tenda SG8/)).toBeInTheDocument();
+  await waitFor(() =>
+    expect(toast.error).toHaveBeenCalledWith(
+      expect.stringContaining('1 serial tidak cocok dengan tipe di Barang Masuk'),
+      expect.objectContaining({ id: 'arrival-gate-wh' }),
+    ),
+  );
   expect(screen.getByRole('button', { name: /Simpan \(1\)/ })).toBeDisabled();
 });
 

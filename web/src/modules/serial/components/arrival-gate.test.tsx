@@ -1,6 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { toast } from 'sonner';
 import { beforeEach, expect, test, vi } from 'vitest';
 import { makeRow, optionsApi, testMe } from '../test-support';
 import { ProofSessionHost } from '../test-support-proof';
@@ -9,6 +10,9 @@ const apiMock = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api')>()),
   api: apiMock,
+}));
+vi.mock('sonner', () => ({
+  toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn(), dismiss: vi.fn(), loading: vi.fn() },
 }));
 vi.mock('@/modules/auth/use-me', () => ({ useMe: () => testMe() }));
 
@@ -20,6 +24,7 @@ let reject = true;
 
 beforeEach(() => {
   reject = true;
+  vi.mocked(toast.error).mockClear();
   apiMock.mockReset();
   apiMock.mockImplementation((id: string, input: Record<string, unknown>) => {
     if (id === 'arrivals.checkSerials') {
@@ -61,7 +66,14 @@ test('Ubah baris: pesan gerbang Barang Masuk tampil dan menahan Terapkan', async
     ),
   );
   const dialog = await screen.findByRole('dialog', { name: /^Ubah baris/ });
-  expect(await within(dialog).findByText(MESSAGE, {}, { timeout: 3000 })).toBeInTheDocument();
+  await waitFor(
+    () =>
+      expect(toast.error).toHaveBeenCalledWith(
+        MESSAGE,
+        expect.objectContaining({ id: 'arrival-gate-edit' }),
+      ),
+    { timeout: 3000 },
+  );
   expect(within(dialog).getByRole('button', { name: 'Terapkan' })).toBeDisabled();
 });
 
@@ -79,7 +91,14 @@ test('Scanner langkah 1: serial yang diketik ditolak gerbang menampilkan pesan d
     ),
   );
   await userEvent.type(screen.getByTestId('pair-slot-1'), 'SN-1');
-  expect(await screen.findByText(MESSAGE, {}, { timeout: 3000 })).toBeInTheDocument();
+  await waitFor(
+    () =>
+      expect(toast.error).toHaveBeenCalledWith(
+        MESSAGE,
+        expect.objectContaining({ id: 'arrival-gate-scan' }),
+      ),
+    { timeout: 3000 },
+  );
   expect(screen.getByRole('button', { name: 'Lanjut' })).toBeDisabled();
   await userEvent.type(screen.getByTestId('pair-slot-1'), '{Enter}');
   expect(onScanned).not.toHaveBeenCalled();

@@ -174,7 +174,7 @@ const CardView = memo(function CardView({
                 <span
                   id={`row-status-${row.clientId}`}
                   className={cn(
-                    'rounded-full border px-1.5 py-px font-medium',
+                    'max-w-full break-words rounded-lg border px-1.5 py-px font-medium',
                     TONE_CLASS[status.tone],
                   )}
                 >

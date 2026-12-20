@@ -1,22 +1,15 @@
 import { formatBuLabel } from '@shared/business-units';
-import type { SerialItemQcFormDto } from '@shared/contract';
+import type { SerialExistingDto, SerialItemQcFormDto } from '@shared/contract';
 import { useQuery } from '@tanstack/react-query';
-import { type RefObject, useCallback, useRef, useState } from 'react';
-import {
-  AlertDialog,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogTitle,
-} from '@/components/ui/alert-dialog';
+import { type RefObject, useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
+import { DialogDescription, DialogFooter, DialogTitle } from '@/components/ui/dialog';
 import type { BarcodeEngine } from '../lib/barcode-engine';
 import { DRAFT_FULL_NOTE } from '../lib/draft';
-import { unlockScanAudio } from '../lib/scan-feedback';
 import type { IsKnown } from '../lib/scan-table';
 import type { ProofSession } from '../lib/use-proof-uploads';
 import { serialLookupManyQueryOptions } from '../queries';
-import { QcFormDialog } from './qc-form-dialog';
+import { QcDialogShell, QcFormContent } from './qc-form-dialog';
 import { ScanStep, type StrictInfo, type StrictScanResult } from './strict-scan-dialog';
 
 /** Konteks Tipe berform bagi pemindaian: definisi form terbaru serta item dan BU yang dipakai memuat stiker. */
@@ -52,9 +45,10 @@ export interface QcScanDialogProps {
 }
 
 /**
- * Alur scan Tipe berform (menggantikan `StrictScanDialog` untuk Tipe ini): scan kamera satu serial (Tipe pair:
- * pasangan SN 1 lalu SN 2) lalu `QcFormDialog` (Form QC, Foto bukti, Stiker, Hasil). Serial yang sudah diketik atau
- * dipindai fisik langsung membuka dialog form.
+ * Alur scan Tipe berform (menggantikan `StrictScanDialog` untuk Tipe ini) dalam SATU dialog yang tidak pernah
+ * ditutup-dibuka antar langkah: Scan kamera (Tipe pair: pasangan SN 1 lalu SN 2) -> Isi Form QC -> Verifikasi. Serial
+ * yang sudah diketik atau dipindai fisik langsung masuk ke langkah Form QC. Sambil menunggu pencarian serial yang
+ * sudah ada, dialog menampilkan kerangka di cangkang yang sama (tanpa jeda kosong).
  */
 export function QcScanDialog({
   initialSerial,
@@ -81,6 +75,7 @@ export function QcScanDialog({
   isKnownRef.current = isKnown;
   const capacityRef = useRef(capacity);
   capacityRef.current = capacity;
+  const closeRef = useRef<(() => void) | null>(null);
 
   const onScanned = useCallback((serial: string, serial2?: string) => {
     // Draft penuh: tolak sebelum pengguna sempat mengisi form dan memotret.
@@ -98,152 +93,43 @@ export function QcScanDialog({
     enabled: serials !== null && !full,
   });
 
-  if (serials !== null && !full) {
-    if (lookup.isPending && lookup.fetchStatus !== 'paused') return null;
-    const match = lookup.data?.found.find((entry) => entry.itemId === qc.itemId);
-    const definition = qc.definition ?? match?.qcForm;
-    if (!definition) return null;
-    // Serial yang sudah tercatat = cek ulang: BU dibatasi `recheckBuIds` (bawaan BU saat ini bila termasuk).
-    const keepsDefaultBu = match === undefined || match.recheckBuIds.includes(qc.buId);
-    const recheckBu =
-      match && !keepsDefaultBu
-        ? match.recheckBuIds.includes(match.buId)
-          ? { id: match.buId, label: formatBuLabel({ code: match.buCode, name: match.buName }) }
-          : { id: '', label: '' }
-        : { id: qc.buId, label: info.buLabel };
-    return (
-      <QcFormDialog
-        item={{
-          itemId: qc.itemId,
-          itemLabel: info.itemLabel,
-          buId: recheckBu.id,
-          buLabel: recheckBu.label,
-          locationLabel: info.locationLabel,
-        }}
-        verify={{
-          testDate: info.testDate,
-          locationId: info.locationId ?? '',
-          locationLabel: info.locationLabel,
-          sample: info.sample ?? false,
-          note: info.note ?? '',
-          ...(match
-            ? {
-                recheckSerialId: match.id,
-                recheckBuIds: match.recheckBuIds,
-                currentBu: { id: match.buId, code: match.buCode, name: match.buName },
-              }
-            : {}),
-        }}
-        isKnown={isKnown}
-        serials={serials}
-        definition={definition}
-        recheckSeed={match?.qcResult}
-        proofMin={info.proofMin}
-        initialStickers={match ? new Map() : (qc.stickerChoice ?? null)}
-        initialStickerNames={match ? undefined : qc.stickerNames}
-        proof={proof}
-        ownerId={ownerId}
-        stamp={info.stamp}
-        onCancel={onClose}
-        onDone={(result) => {
-          const [serial, serial2] = result.serials ?? serials;
-          const edited = result.info;
-          onConfirm({
-            clientId: ownerId,
-            serial: serial ?? '',
-            ...(serial2 !== undefined ? { serial2 } : {}),
-            testDate: edited?.testDate ?? info.testDate,
-            locationId: edited?.locationId ?? info.locationId ?? '',
-            locationLabel: edited?.locationLabel ?? info.locationLabel,
-            sample: edited?.sample ?? info.sample ?? false,
-            note: edited?.note ?? info.note ?? '',
-            ...(edited ? { buId: edited.buId, buLabel: edited.buLabel } : {}),
-            photos: result.photos,
-            qcForm: result.qcForm,
-            stickers: result.stickers,
-          });
-          onClose();
-        }}
-      />
-    );
-  }
+  const loading = serials !== null && !full && lookup.isPending && lookup.fetchStatus !== 'paused';
+  const match =
+    serials !== null && !loading
+      ? lookup.data?.found.find((entry) => entry.itemId === qc.itemId)
+      : undefined;
+  const definition = qc.definition ?? match?.qcForm;
+  const formReady = serials !== null && !full && !loading && definition !== undefined;
+  const scanning = serials === null || full;
+
+  // Selama bukan langkah form, Esc/klik luar/X menutup dialog; langkah form mengambil alih lewat `QcFormContent`.
+  useLayoutEffect(() => {
+    if (!formReady) closeRef.current = onClose;
+  });
 
   return (
-    <AlertDialog open onOpenChange={(open) => !open && onClose()}>
-      <ScanShell
-        full={full}
-        pair={isPair}
-        itemId={qc.itemId}
-        isKnownRef={isKnownRef}
-        onScanned={onScanned}
-        onClose={onClose}
-        createEngine={createEngine}
-        now={now}
-      />
-    </AlertDialog>
-  );
-}
-
-function ScanShell({
-  full,
-  pair,
-  itemId,
-  isKnownRef,
-  onScanned,
-  onClose,
-  createEngine,
-  now,
-}: {
-  full: boolean;
-  pair: boolean;
-  itemId: string;
-  isKnownRef: RefObject<IsKnown>;
-  onScanned: (serial: string, serial2?: string) => void;
-  onClose: () => void;
-  createEngine?: (() => Promise<BarcodeEngine>) | undefined;
-  now?: (() => number) | undefined;
-}) {
-  const contentRef = useRef<HTMLDivElement>(null);
-  return (
-    <AlertDialogContent
-      ref={contentRef}
-      size="full"
-      // Fokus awal ke cangkang dialog: papan ketik ponsel tidak muncul dan fokus tetap di dalam dialog.
-      onOpenAutoFocus={(event) => {
-        event.preventDefault();
-        contentRef.current?.focus();
-      }}
-      onEscapeKeyDown={(event) => {
-        event.preventDefault();
-        onClose();
-      }}
-      onPointerDown={unlockScanAudio}
-      onClick={unlockScanAudio}
-      onTouchEnd={unlockScanAudio}
-    >
+    <QcDialogShell size={scanning ? 'full' : 'full-on-phone'} closeRef={closeRef}>
       {full ? (
         <>
           <div className="space-y-2 p-4">
-            <AlertDialogTitle>Draft penuh</AlertDialogTitle>
-            <AlertDialogDescription data-testid="qc-scan-full">
-              {DRAFT_FULL_NOTE}
-            </AlertDialogDescription>
+            <DialogTitle>Draft penuh</DialogTitle>
+            <DialogDescription data-testid="qc-scan-full">{DRAFT_FULL_NOTE}</DialogDescription>
           </div>
-          <AlertDialogFooter>
+          <DialogFooter className="mx-0 mb-0 shrink-0 rounded-none p-4">
             <Button type="button" onClick={onClose}>
               Tutup
             </Button>
-          </AlertDialogFooter>
+          </DialogFooter>
         </>
-      ) : (
+      ) : serials === null ? (
         <>
-          <AlertDialogTitle className="sr-only">Scan serial Tipe berform</AlertDialogTitle>
-          <AlertDialogDescription className="sr-only">
+          <DialogTitle className="sr-only">Scan serial Tipe berform</DialogTitle>
+          <DialogDescription className="sr-only">
             Arahkan kamera ke satu QR atau barcode. Setelah terbaca, lanjut mengisi Form QC.
-          </AlertDialogDescription>
+          </DialogDescription>
           <ScanStep
-            pair={pair}
-            itemId={itemId}
+            pair={isPair}
+            itemId={qc.itemId}
             isKnownRef={isKnownRef}
             onScanned={onScanned}
             onCancel={onClose}
@@ -251,7 +137,134 @@ function ScanShell({
             now={now}
           />
         </>
+      ) : formReady && definition ? (
+        <QcScanForm
+          serials={serials}
+          definition={definition}
+          match={match}
+          info={info}
+          qc={qc}
+          ownerId={ownerId}
+          proof={proof}
+          isKnown={isKnown}
+          onConfirm={onConfirm}
+          onClose={onClose}
+          closeRef={closeRef}
+        />
+      ) : (
+        <>
+          <DialogTitle className="sr-only">Memuat Form QC</DialogTitle>
+          <DialogDescription className="sr-only">
+            Memeriksa serial dan memuat Form QC.
+          </DialogDescription>
+          <div role="status" data-testid="qc-scan-loading" className="min-h-0 flex-1 space-y-3 p-4">
+            <div className="h-5 w-2/3 animate-pulse rounded bg-muted" />
+            <div className="h-4 w-1/2 animate-pulse rounded bg-muted" />
+            <div className="h-24 w-full animate-pulse rounded bg-muted" />
+            {loading ? null : (
+              <p className="text-sm text-destructive-text">
+                Form QC untuk Tipe ini tidak ditemukan.
+              </p>
+            )}
+          </div>
+          <DialogFooter className="mx-0 mb-0 shrink-0 rounded-none p-4">
+            <Button type="button" variant="outline" color="secondary" onClick={onClose}>
+              Batal
+            </Button>
+          </DialogFooter>
+        </>
       )}
-    </AlertDialogContent>
+    </QcDialogShell>
+  );
+}
+
+function QcScanForm({
+  serials,
+  definition,
+  match,
+  info,
+  qc,
+  ownerId,
+  proof,
+  isKnown,
+  onConfirm,
+  onClose,
+  closeRef,
+}: {
+  serials: string[];
+  definition: SerialItemQcFormDto;
+  match: SerialExistingDto | undefined;
+  info: StrictInfo;
+  qc: QcScanContext;
+  ownerId: string;
+  proof: ProofSession;
+  isKnown: IsKnown;
+  onConfirm: (result: StrictScanResult) => void;
+  onClose: () => void;
+  closeRef: RefObject<(() => void) | null>;
+}) {
+  // Serial yang sudah tercatat = cek ulang: BU dibatasi `recheckBuIds` (bawaan BU saat ini bila termasuk).
+  const keepsDefaultBu = match === undefined || match.recheckBuIds.includes(qc.buId);
+  const recheckBu =
+    match && !keepsDefaultBu
+      ? match.recheckBuIds.includes(match.buId)
+        ? { id: match.buId, label: formatBuLabel({ code: match.buCode, name: match.buName }) }
+        : { id: '', label: '' }
+      : { id: qc.buId, label: info.buLabel };
+  return (
+    <QcFormContent
+      closeRef={closeRef}
+      item={{
+        itemId: qc.itemId,
+        itemLabel: info.itemLabel,
+        buId: recheckBu.id,
+        buLabel: recheckBu.label,
+        locationLabel: info.locationLabel,
+      }}
+      verify={{
+        testDate: info.testDate,
+        locationId: info.locationId ?? '',
+        locationLabel: info.locationLabel,
+        sample: info.sample ?? false,
+        note: info.note ?? '',
+        ...(match
+          ? {
+              recheckSerialId: match.id,
+              recheckBuIds: match.recheckBuIds,
+              currentBu: { id: match.buId, code: match.buCode, name: match.buName },
+            }
+          : {}),
+      }}
+      isKnown={isKnown}
+      serials={serials}
+      definition={definition}
+      recheckSeed={match?.qcResult}
+      proofMin={info.proofMin}
+      initialStickers={match ? new Map() : (qc.stickerChoice ?? null)}
+      initialStickerNames={match ? undefined : qc.stickerNames}
+      proof={proof}
+      ownerId={ownerId}
+      stamp={info.stamp}
+      onCancel={onClose}
+      onDone={(result) => {
+        const [serial, serial2] = result.serials ?? serials;
+        const edited = result.info;
+        onConfirm({
+          clientId: ownerId,
+          serial: serial ?? '',
+          ...(serial2 !== undefined ? { serial2 } : {}),
+          testDate: edited?.testDate ?? info.testDate,
+          locationId: edited?.locationId ?? info.locationId ?? '',
+          locationLabel: edited?.locationLabel ?? info.locationLabel,
+          sample: edited?.sample ?? info.sample ?? false,
+          note: edited?.note ?? info.note ?? '',
+          ...(edited ? { buId: edited.buId, buLabel: edited.buLabel } : {}),
+          photos: result.photos,
+          qcForm: result.qcForm,
+          stickers: result.stickers,
+        });
+        onClose();
+      }}
+    />
   );
 }

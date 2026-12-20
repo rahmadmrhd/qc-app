@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { type ReactNode, useState } from 'react';
+import { toast } from 'sonner';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import type { BarcodeEngine } from '../lib/barcode-engine';
 import type { ProofPhotoRef } from '../lib/proof-source';
@@ -14,6 +15,9 @@ const prepareImageMock = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api')>()),
   api: apiMock,
+}));
+vi.mock('sonner', () => ({
+  toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn(), dismiss: vi.fn(), loading: vi.fn() },
 }));
 vi.mock('@/modules/files/image', () => ({ prepareImage: prepareImageMock }));
 // Pemilih lokasi memuat daftar lewat query (butuh QueryClient + akun); di sini cukup kotak yang menampilkan labelnya.
@@ -760,8 +764,14 @@ test('langkah 1: cek Barang Masuk gagal cocok = peringatan tampil, tetap di lang
   const ctx = setup({ info: { ...INFO, itemId: 'item-1' } });
   await screen.findByLabelText('Pratinjau kamera');
   ctx.state.current = ['BAD1'];
-  expect(await screen.findByTestId('arrival-gate-alert')).toHaveTextContent('Tipe seharusnya Y');
+  await waitFor(() =>
+    expect(toast.error).toHaveBeenCalledWith(
+      expect.stringContaining('Tipe seharusnya Y'),
+      expect.objectContaining({ id: 'arrival-gate-scan' }),
+    ),
+  );
+  // Tetap di langkah 1: belum ada kolom Serial Number langkah 2.
   expect(screen.queryByRole('textbox', { name: 'Serial Number' })).not.toBeInTheDocument();
   await userEvent.click(screen.getByRole('button', { name: 'Scan ulang' }));
-  expect(screen.queryByTestId('arrival-gate-alert')).not.toBeInTheDocument();
+  await waitFor(() => expect(toast.dismiss).toHaveBeenCalledWith('arrival-gate-scan'));
 });

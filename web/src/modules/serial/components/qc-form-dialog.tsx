@@ -2,7 +2,15 @@ import type { SerialExistingDto, SerialItemQcFormDto } from '@shared/contract';
 import type { QcAnswers } from '@shared/qc-form';
 import { SERIAL_PROOF_LIMITS } from '@shared/serials';
 import { Check } from 'lucide-react';
-import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import {
+  type ReactNode,
+  type RefObject,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import type { UploadEntry } from '@/components/file-dialog/use-background-uploads';
 import { StickyActionBar } from '@/components/page/sticky-action-bar';
 import { Alert, AlertDescription } from '@/components/ui/alert';
@@ -41,12 +49,13 @@ import {
   type StagingQcForm,
   stepsFor,
 } from '../lib/qc-form';
+import { unlockScanAudio } from '../lib/scan-feedback';
 import type { IsKnown } from '../lib/scan-table';
 import { serialFieldProblems } from '../lib/serial-fields';
 import type { StampPreviewInput } from '../lib/stamp-preview';
 import type { ProofSession } from '../lib/use-proof-uploads';
 import { discardProofPhotos } from '../queries';
-import { ArrivalGateAlert, firstArrivalMessage } from './arrival-gate-alert';
+import { firstArrivalMessage, useArrivalGateToast } from './arrival-gate-alert';
 import { type PhotoAddTriggers, ProofPhotoAdder } from './proof-photo-adder';
 import { proofAttachmentItems } from './proof-photo-field';
 import {
@@ -287,7 +296,9 @@ function useSessionPhotos(
  * bila Tipe wajib foto; catatan tidak lolos terisi). Hasil tidak otomatis mengikuti jawaban: penguji yang memutuskan.
  * Foto yang belum dikonfirmasi dibuang di server bila dialog ditutup tanpa menyimpan.
  */
-export function QcFormDialog(props: QcFormDialogProps) {
+export function QcFormContent(
+  props: QcFormDialogProps & { closeRef: RefObject<(() => void) | null> },
+) {
   const {
     item,
     serials,
@@ -391,6 +402,7 @@ export function QcFormDialog(props: QcFormDialogProps) {
   const arrivalMessage = showInfo
     ? firstArrivalMessage(arrival.messageOf, arrivalNumbers, item.itemId)
     : null;
+  useArrivalGateToast(arrivalMessage, 'arrival-gate-verify');
   const step = steps[index]?.id ?? 'form';
   const formProblem = answersProblem(definition.fields, answers);
   const photoProblem = hasPhotosStep
@@ -440,6 +452,14 @@ export function QcFormDialog(props: QcFormDialogProps) {
     if (hasWork) setConfirmCancel(true);
     else onCancel();
   }
+  const { closeRef } = props;
+  // Cangkang (Esc, klik luar, tombol X) meminta tutup lewat sini agar foto yang belum disimpan dikonfirmasi dulu.
+  useLayoutEffect(() => {
+    closeRef.current = requestCancel;
+    return () => {
+      closeRef.current = null;
+    };
+  });
 
   function setAnswer(key: string, value: string | string[]) {
     setCarriedKeys((current) => {
@@ -554,40 +574,37 @@ export function QcFormDialog(props: QcFormDialogProps) {
       return <VerdictSection idPrefix={idPrefix} verdict={verdictState} />;
     }
     return (
-      <>
-        <ArrivalGateAlert message={arrivalMessage} />
-        <VerificationSummary
-          idPrefix={idPrefix}
-          itemLabel={item.itemLabel}
-          isPair={isPair}
-          proofMin={proofMin}
-          info={showInfo ? verify : undefined}
-          serials={
-            showInfo && serialProblems
-              ? {
-                  value: sn1,
-                  onChange: setSn1,
-                  error: serialProblems.error,
-                  ...(isPair
-                    ? { value2: sn2, onChange2: setSn2, error2: serialProblems.error2 }
-                    : {}),
-                }
-              : undefined
-          }
-          photos={{
-            triggers,
-            items: photoItems,
-            pending: pendingEntries,
-            count: session.photos.length + running,
-            max,
-            label: serials.join(' / '),
-            onRemove: session.remove,
-            onRetry: own.retry,
-            onCancel: own.remove,
-          }}
-          verdict={verdictState}
-        />
-      </>
+      <VerificationSummary
+        idPrefix={idPrefix}
+        itemLabel={item.itemLabel}
+        isPair={isPair}
+        proofMin={proofMin}
+        info={showInfo ? verify : undefined}
+        serials={
+          showInfo && serialProblems
+            ? {
+                value: sn1,
+                onChange: setSn1,
+                error: serialProblems.error,
+                ...(isPair
+                  ? { value2: sn2, onChange2: setSn2, error2: serialProblems.error2 }
+                  : {}),
+              }
+            : undefined
+        }
+        photos={{
+          triggers,
+          items: photoItems,
+          pending: pendingEntries,
+          count: session.photos.length + running,
+          max,
+          label: serials.join(' / '),
+          onRemove: session.remove,
+          onRetry: own.retry,
+          onCancel: own.remove,
+        }}
+        verdict={verdictState}
+      />
     );
   }
 
@@ -660,52 +677,86 @@ export function QcFormDialog(props: QcFormDialogProps) {
   }
 
   return (
-    <Dialog open onOpenChange={(open) => !open && requestCancel()}>
+    <>
+      <DialogHeader>
+        <DialogTitle>
+          {titlePrefix ?? 'Catat Serial Number'} · {serials.join(' + ')}
+        </DialogTitle>
+        <DialogDescription>
+          {[item.itemLabel, item.buLabel, item.locationLabel]
+            .filter((part) => part !== '')
+            .join(' · ')}
+          {' · '}Form:{' '}
+          <strong>
+            {definition.name} v{definition.version}
+          </strong>
+        </DialogDescription>
+      </DialogHeader>
+      {proof && ownerId && own && hasPhotosStep ? (
+        <ProofPhotoAdder room={room} stamp={stamp} onAdd={(files) => own.add(files)}>
+          {(triggers) => renderContent(triggers)}
+        </ProofPhotoAdder>
+      ) : (
+        renderContent(null)
+      )}
+
+      <AlertDialog open={confirmCancel} onOpenChange={(open) => !open && setConfirmCancel(false)}>
+        <AlertDialogContent size="sm">
+          <AlertDialogTitle>Buang foto?</AlertDialogTitle>
+          <AlertDialogDescription>
+            Foto yang sudah ditambahkan belum disimpan dan akan hilang.
+          </AlertDialogDescription>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Kembali</AlertDialogCancel>
+            <AlertDialogAction variant="soft" color="destructive" onClick={onCancel}>
+              Buang
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </>
+  );
+}
+
+/**
+ * Cangkang dialog Form QC: satu `Dialog` yang tetap terpasang selama alur berganti langkah (Scan -> Isi Form QC ->
+ * Verifikasi), sehingga tidak ada tutup-buka dialog. `closeRef` diisi isi yang sedang tampil (Esc, klik luar, dan X
+ * memanggilnya); `size="full"` dipakai langkah kamera.
+ */
+export function QcDialogShell({
+  size,
+  closeRef,
+  children,
+}: {
+  size: 'full' | 'full-on-phone';
+  closeRef: RefObject<(() => void) | null>;
+  children: ReactNode;
+}) {
+  return (
+    <Dialog open onOpenChange={(open) => !open && closeRef.current?.()}>
       <DialogContent
-        size="full-on-phone"
+        size={size}
+        showCloseButton={size !== 'full'}
         className="sm:max-w-3xl"
+        onPointerDown={unlockScanAudio}
+        onClick={unlockScanAudio}
+        onTouchEnd={unlockScanAudio}
         onOpenAutoFocus={(event) => {
           event.preventDefault();
           (event.currentTarget as HTMLElement).focus({ preventScroll: true });
         }}
       >
-        <DialogHeader>
-          <DialogTitle>
-            {titlePrefix ?? 'Catat Serial Number'} · {serials.join(' + ')}
-          </DialogTitle>
-          <DialogDescription>
-            {[item.itemLabel, item.buLabel, item.locationLabel]
-              .filter((part) => part !== '')
-              .join(' · ')}
-            {' · '}Form:{' '}
-            <strong>
-              {definition.name} v{definition.version}
-            </strong>
-          </DialogDescription>
-        </DialogHeader>
-        {proof && ownerId && own && hasPhotosStep ? (
-          <ProofPhotoAdder room={room} stamp={stamp} onAdd={(files) => own.add(files)}>
-            {(triggers) => renderContent(triggers)}
-          </ProofPhotoAdder>
-        ) : (
-          renderContent(null)
-        )}
-
-        <AlertDialog open={confirmCancel} onOpenChange={(open) => !open && setConfirmCancel(false)}>
-          <AlertDialogContent size="sm">
-            <AlertDialogTitle>Buang foto?</AlertDialogTitle>
-            <AlertDialogDescription>
-              Foto yang sudah ditambahkan belum disimpan dan akan hilang.
-            </AlertDialogDescription>
-            <AlertDialogFooter>
-              <AlertDialogCancel>Kembali</AlertDialogCancel>
-              <AlertDialogAction variant="soft" color="destructive" onClick={onCancel}>
-                Buang
-              </AlertDialogAction>
-            </AlertDialogFooter>
-          </AlertDialogContent>
-        </AlertDialog>
+        {children}
       </DialogContent>
     </Dialog>
+  );
+}
+
+export function QcFormDialog(props: QcFormDialogProps) {
+  const closeRef = useRef<(() => void) | null>(null);
+  return (
+    <QcDialogShell size="full-on-phone" closeRef={closeRef}>
+      <QcFormContent {...props} closeRef={closeRef} />
+    </QcDialogShell>
   );
 }

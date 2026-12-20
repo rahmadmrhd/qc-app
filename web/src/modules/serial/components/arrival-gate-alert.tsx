@@ -1,4 +1,5 @@
-import { Alert, AlertDescription } from '@/components/ui/alert';
+import { useEffect } from 'react';
+import { toast } from 'sonner';
 
 /** Pesan pertama gerbang Barang Masuk untuk nomor-nomor satu unit (pair: kedua nomor diperiksa). */
 export function firstArrivalMessage(
@@ -14,12 +15,19 @@ export function firstArrivalMessage(
   return null;
 }
 
-/** Peringatan gerbang tipe Barang Masuk; server tetap penegak saat simpan. */
-export function ArrivalGateAlert({ message }: { message: string | null }) {
-  if (!message) return null;
-  return (
-    <Alert color="destructive" data-testid="arrival-gate-alert">
-      <AlertDescription>{message}</AlertDescription>
-    </Alert>
-  );
+/**
+ * Hasil gerbang tipe Barang Masuk sebagai toast mengambang (bukan blok inline yang merusak tata letak): muncul saat
+ * pesan ada/berganti, hilang saat pesan hilang atau komponen dilepas. Server tetap penegak saat simpan.
+ */
+export function useArrivalGateToast(message: string | null, id: string) {
+  useEffect(() => {
+    if (message === null) {
+      toast.dismiss(id);
+      return;
+    }
+    toast.error(message, { id, duration: 10_000 });
+    return () => {
+      toast.dismiss(id);
+    };
+  }, [message, id]);
 }

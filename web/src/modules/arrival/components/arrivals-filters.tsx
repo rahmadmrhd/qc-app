@@ -4,6 +4,7 @@ import { LinkMultiField, type LinkOption } from '@/components/link-field';
 import { FilterBar, FilterChip, multiFilterDisplay } from '@/components/page/filter-bar';
 import { Select } from '@/components/select';
 import { liveStatusFilterOptions } from '@/components/soft-delete/status-filter';
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { FILTER_LIST_MAX } from '@/lib/filter-limits';
 import { useUrlSyncedText } from '@/modules/access/lib/use-url-synced-text';
 import type { ArrivalsSearch } from '../lib/list-filter';
@@ -76,45 +77,29 @@ export function ArrivalsFilters({
         label: 'Cari Barang Masuk',
       }}
     >
-      <FilterChip
-        label="Tampilan"
-        display={view === 'serial' ? 'Per Serial' : null}
-        onClear={() => onChange({ view: undefined, groupBy: undefined })}
+      <Tabs
+        value={view}
+        onValueChange={(next) =>
+          onChange({ view: next === 'serial' ? 'serial' : undefined, status: undefined })
+        }
       >
-        <Select
-          id="arrival-filter-view"
-          label="Tampilan daftar"
-          hideLabel
-          options={[
-            { value: 'entry', label: 'Per Kode Barang Masuk' },
-            { value: 'serial', label: 'Per Serial' },
-          ]}
-          value={view}
-          onValueChange={(next) =>
-            onChange({ view: next === 'serial' ? 'serial' : undefined, status: undefined })
-          }
-        />
-      </FilterChip>
+        <TabsList aria-label="Tampilan daftar">
+          <TabsTrigger value="entry">Per Kode Barang Masuk</TabsTrigger>
+          <TabsTrigger value="serial">Per Serial</TabsTrigger>
+        </TabsList>
+      </Tabs>
       {view === 'serial' ? (
-        <FilterChip
-          label="Kelompok"
-          display={groupBy === 'item-entry' ? 'Tipe → Kode BM' : null}
-          onClear={() => onChange({ groupBy: undefined })}
+        <Tabs
+          value={groupBy}
+          onValueChange={(next) =>
+            onChange({ groupBy: next === 'item-entry' ? 'item-entry' : undefined })
+          }
         >
-          <Select
-            id="arrival-filter-group-by"
-            label="Urutan pengelompokan"
-            hideLabel
-            options={[
-              { value: 'entry-item', label: 'Kode BM → Tipe' },
-              { value: 'item-entry', label: 'Tipe → Kode BM' },
-            ]}
-            value={groupBy}
-            onValueChange={(next) =>
-              onChange({ groupBy: next === 'item-entry' ? 'item-entry' : undefined })
-            }
-          />
-        </FilterChip>
+          <TabsList aria-label="Urutan pengelompokan">
+            <TabsTrigger value="entry-item">Kode BM → Tipe</TabsTrigger>
+            <TabsTrigger value="item-entry">Tipe → Kode BM</TabsTrigger>
+          </TabsList>
+        </Tabs>
       ) : null}
       {view === 'entry' && (brandOptions.length > 0 || brandIds.length > 0) ? (
         <FilterChip

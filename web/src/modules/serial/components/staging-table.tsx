@@ -8,6 +8,7 @@ import {
   serialProblem,
 } from '@shared/serials';
 import { type KeyboardEvent, type MouseEvent, memo, useMemo, useRef, useState } from 'react';
+import { ClampedText } from '@/components/clamped-text';
 import { useRangeSelect } from '@/components/data-table';
 import type { UploadEntry } from '@/components/file-dialog/use-background-uploads';
 import { Badge } from '@/components/ui/badge';
@@ -484,7 +485,9 @@ const RowView = memo(function RowView({
           onChange={(proofPhotos) => onEdit(row.clientId, { proofPhotos })}
         />
       </td>
-      <td className={cn('min-w-28 px-2 py-1.5 text-xs', TONE_CLASS[status.tone])}>{status.text}</td>
+      <td className={cn('min-w-28 max-w-56 px-2 py-1.5 text-xs', TONE_CLASS[status.tone])}>
+        {status.text !== '' ? <ClampedText text={status.text} /> : null}
+      </td>
       <td className="whitespace-nowrap px-2 py-1 text-right" data-tour="serial-row-actions">
         <Button
           type="button"

@@ -39,7 +39,7 @@ import type { QcVerdict, StagingQcForm } from '../lib/qc-form';
 import type { StampPreviewInput } from '../lib/stamp-preview';
 import type { ProofSession } from '../lib/use-proof-uploads';
 import { discardProofPhotos, serialItemsByIdQueryOptions } from '../queries';
-import { ArrivalGateAlert, firstArrivalMessage } from './arrival-gate-alert';
+import { firstArrivalMessage, useArrivalGateToast } from './arrival-gate-alert';
 import { ClearSerial2Dialog } from './clear-serial2-dialog';
 import { ItemBuField, type ItemBuValue } from './item-bu-field';
 import { proofAttachmentItems } from './proof-photo-field';
@@ -353,6 +353,7 @@ export function RowEditDialog({
     [serial, ...(pair ? [serial2] : [])],
     item.itemId,
   );
+  useArrivalGateToast(arrivalMessage, 'arrival-gate-edit');
   const ready =
     !incomplete &&
     arrivalMessage === null &&
@@ -513,7 +514,6 @@ export function RowEditDialog({
                 </p>
               ) : null}
             </div>
-            <ArrivalGateAlert message={arrivalMessage} />
             {pair ? (
               <div className="space-y-1.5">
                 <Label htmlFor="edit-serial2">Serial ke-2</Label>

@@ -1278,6 +1278,24 @@ function RecordPageInner({
         { id: SAVE_TOAST_ID },
       );
       if (!external) onAllSaved?.(savedCount);
+    } else if (!allSaved) {
+      // Ada baris gagal/ditolak/duplikat/dilewati: jangan pernah menyatakan berhasil penuh.
+      const problems = tally.failed + tally.duplicate + tally.skipped;
+      if (problems > 0) {
+        successToastRef.current = true; // toast ini menggantikan toast progres
+        const done = savedCount + reportsCreated;
+        if (done === 0) {
+          toast.error(
+            `Tidak ada Serial Number yang tersimpan: ${problems} baris gagal atau ditolak (lihat kolom Hasil).`,
+            { id: SAVE_TOAST_ID },
+          );
+        } else {
+          toast.warning(
+            `${done} Serial Number tersimpan, ${problems} baris gagal atau ditolak (lihat kolom Hasil).`,
+            { id: SAVE_TOAST_ID },
+          );
+        }
+      }
     }
     return allSaved;
   }

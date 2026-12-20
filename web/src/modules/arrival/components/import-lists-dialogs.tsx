@@ -122,10 +122,14 @@ export function ImportSerialsDialog({
   open,
   onOpenChange,
   rows,
+  duplicateCount = 0,
+  invalidCount = 0,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   rows: readonly ParsedImportRow[];
+  duplicateCount?: number;
+  invalidCount?: number;
 }) {
   const [query, setQuery] = useState('');
   const [limit, setLimit] = useState(PAGE);
@@ -151,8 +155,12 @@ export function ImportSerialsDialog({
           setLimit(PAGE);
         }
       }}
-      title="Daftar serial dari file"
-      description={`${rows.length} unit akan diimpor (serial berpasangan dihitung satu unit).`}
+      title="Pratinjau serial"
+      description={`${rows.length} unit akan diimpor (serial berpasangan dihitung satu unit).${
+        duplicateCount + invalidCount > 0
+          ? ` Dilewati: ${duplicateCount} serial ganda, ${invalidCount} tidak valid (lihat daftar bermasalah di langkah 1).`
+          : ''
+      }`}
     >
       <Input
         aria-label="Cari serial, SKU, atau Carton ID"

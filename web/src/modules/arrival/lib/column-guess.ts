@@ -308,6 +308,7 @@ export function extractArrivalRows(
   const problems: ImportProblem[] = [];
   const firstExcelRowOfSerial = new Map<string, number>();
   const cartonUnitsBySku = new Map<string, { sku: string; byCarton: Map<string, number> }>();
+  const skusOfCarton = new Map<string, Set<string>>();
   const longNumberWarnings: LongNumberWarning[] = [];
   let serialCount = 0;
   let duplicateCount = 0;
@@ -430,6 +431,9 @@ export function extractArrivalRows(
         cartonUnitsBySku.set(key, entry);
       }
       entry.byCarton.set(cartonId, (entry.byCarton.get(cartonId) ?? 0) + 1);
+      const skusHere = skusOfCarton.get(cartonId) ?? new Set<string>();
+      skusHere.add(key);
+      skusOfCarton.set(cartonId, skusHere);
     }
 
     rows.push(
@@ -447,10 +451,13 @@ export function extractArrivalRows(
     duplicateCount,
     invalidCount,
     problems,
+    // Carton campuran (lebih dari satu SKU) tak dipakai sebagai dasar Qty/Unit per carton.
     cartonUnits: [...cartonUnitsBySku].map(([key, entry]) => ({
       key,
       sku: entry.sku,
-      units: [...entry.byCarton.values()],
+      units: [...entry.byCarton]
+        .filter(([cartonId]) => (skusOfCarton.get(cartonId)?.size ?? 0) <= 1)
+        .map(([, units]) => units),
     })),
     longNumberWarnings,
   };

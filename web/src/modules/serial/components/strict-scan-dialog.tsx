@@ -33,7 +33,7 @@ import type { StampPreviewInput } from '../lib/stamp-preview';
 import { useCameraScanner } from '../lib/use-camera-scanner';
 import type { ProofSession } from '../lib/use-proof-uploads';
 import { discardProofPhotos } from '../queries';
-import { ArrivalGateAlert, firstArrivalMessage } from './arrival-gate-alert';
+import { firstArrivalMessage, useArrivalGateToast } from './arrival-gate-alert';
 import { PhotoAddMenu, ProofPhotoAdder } from './proof-photo-adder';
 import { proofAttachmentItems } from './proof-photo-field';
 import { ScanCameraPane } from './scan-camera-pane';
@@ -244,6 +244,7 @@ function StrictBody({
     [serialText, ...(isPair ? [serialText2] : [])],
     info.itemId ?? '',
   );
+  useArrivalGateToast(arrivalMessage, 'arrival-gate-verify');
   const canSave =
     arrivalMessage === null &&
     serialError === null &&
@@ -436,7 +437,6 @@ function StrictBody({
           {(triggers) => (
             <>
               <div data-testid="strict-confirm" className="min-h-0 flex-1 overflow-y-auto p-4">
-                <ArrivalGateAlert message={arrivalMessage} />
                 <VerificationSummary
                   idPrefix="strict"
                   itemLabel={info.itemLabel}
@@ -617,6 +617,7 @@ export function ScanStep({
     [text1, ...(pair ? [text2] : [])],
     itemId,
   );
+  useArrivalGateToast(arrivalMessage, 'arrival-gate-scan');
   const arrivalMessageRef = useRef<string | null>(null);
   arrivalMessageRef.current = arrivalMessage;
   // Menunggu cek Barang Masuk selesai sebelum pindah ke langkah 2 (serial terbaca kamera atau diketik lalu Lanjut).
@@ -816,7 +817,6 @@ export function ScanStep({
               Memeriksa Barang Masuk...
             </p>
           ) : null}
-          <ArrivalGateAlert message={arrivalMessage} />
           {arrivalMessage !== null && !pair ? (
             <Button type="button" variant="outline" color="primary" size="sm" onClick={clearPair}>
               Scan ulang

@@ -529,11 +529,31 @@ describe('extractArrivalRows: baris bermasalah, carton opsional, unit per carton
   test('menghitung unit per carton per SKU; tanpa kolom carton tetap mengekstrak', () => {
     const out = extractArrivalRows(sheet, ['serial', 'sku', 'carton']);
     const ua = out.cartonUnits.find((entry) => entry.sku === 'U-A');
-    expect(ua?.units.slice().sort()).toEqual([1, 1]);
+    // C2 campuran (U-A + U-B) diabaikan; hanya C1 yang dihitung.
+    expect(ua?.units).toEqual([1]);
     const noCarton = extractArrivalRows(sheet, ['serial', 'sku', 'ignore']);
     expect(noCarton.rows).toHaveLength(3);
     expect(noCarton.rows.every((row) => row.cartonId === '')).toBe(true);
     expect(noCarton.cartonUnits).toEqual([]);
+  });
+
+  test('carton campuran tipe diabaikan dari perhitungan unit per carton', () => {
+    const mixed: ParsedSheet = {
+      sheetName: 's',
+      header: ['MAC', 'SKU', 'CARTON'],
+      rows: [
+        ['AA0000000001', 'U-A', 'C1'],
+        ['AA0000000002', 'U-B', 'C1'],
+        ['AA0000000003', 'U-A', 'C2'],
+        ['AA0000000004', 'U-A', 'C2'],
+      ],
+      rowExcelNumbers: [2, 3, 4, 5],
+    };
+    const out = extractArrivalRows(mixed, ['serial', 'sku', 'carton']);
+    const ua = out.cartonUnits.find((entry) => entry.sku === 'U-A');
+    const ub = out.cartonUnits.find((entry) => entry.sku === 'U-B');
+    expect(ua?.units).toEqual([2]);
+    expect(ub?.units).toEqual([]);
   });
 
   test('boxSizeStat: nilai dominan, seri ke nilai lebih besar, abaikan di luar 1..1000', () => {

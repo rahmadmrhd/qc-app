@@ -41,7 +41,10 @@ import { useArrivalSerialCheck } from '@/modules/arrival/lib/use-arrival-serial-
 import { canReadWarehouse, warehouseBuIds } from '@/modules/auth/permissions';
 import { useMe } from '@/modules/auth/use-me';
 import { useOptionalActiveLocations } from '@/modules/location/active-locations-context';
-import { firstArrivalMessage } from '@/modules/serial/components/arrival-gate-alert';
+import {
+  firstArrivalMessage,
+  useArrivalGateToast,
+} from '@/modules/serial/components/arrival-gate-alert';
 import { usePairMode } from '@/modules/serial/lib/pair-mode';
 import { useScanFeedback } from '@/modules/serial/lib/scan-feedback';
 import { beginWarehouseSubmit } from '../lib/active-submission';
@@ -700,7 +703,12 @@ export function DispatchPage({ handoverId, onCancel }: DispatchPageProps) {
             setLine(null);
             if (remaining.length === 0) clearWarehouseDraft(emailRef.current);
             else persistNow();
-            if (allSkipped.length > 0) {
+            if (allSkipped.length > 0 && okSerials.length === 0) {
+              toast.error(
+                `Tidak ada serial yang tersimpan: ${allSkipped.length} dilewati (lihat tabel).`,
+                { id: SUBMIT_TOAST_ID },
+              );
+            } else if (allSkipped.length > 0) {
               toast.warning(
                 `Catatan WH tersimpan: ${okSerials.length} serial; ${allSkipped.length} dilewati.`,
                 { id: SUBMIT_TOAST_ID },
@@ -851,6 +859,12 @@ export function DispatchPage({ handoverId, onCancel }: DispatchPageProps) {
   }
   const rowReasons = new Map([...skippedReasons, ...arrivalReasons]);
   const arrivalBlockedCount = arrivalReasons.size;
+  useArrivalGateToast(
+    arrivalBlockedCount > 0
+      ? `${arrivalBlockedCount} serial tidak cocok dengan tipe di Barang Masuk (ditandai di tabel). Keluarkan dari pilihan atau ganti Item sebelum menyimpan.`
+      : null,
+    'arrival-gate-wh',
+  );
   const formBuId = filters.buId;
   const { counts, serials: warningSerials } = useMemo(
     () => countWarnings(rows, formBuId),
@@ -1065,15 +1079,6 @@ export function DispatchPage({ handoverId, onCancel }: DispatchPageProps) {
               <AlertDescription>
                 {skippedReasons.size} serial dilewati server dan masih ada di pilihan (ditandai di
                 tabel). Perbaiki atau keluarkan, lalu kirim lagi.
-              </AlertDescription>
-            </Alert>
-          ) : null}
-
-          {arrivalBlockedCount > 0 && !frozen ? (
-            <Alert color="destructive" data-testid="arrival-gate-alert">
-              <AlertDescription>
-                {arrivalBlockedCount} serial tidak cocok dengan tipe di Barang Masuk (ditandai di
-                tabel). Keluarkan dari pilihan atau ganti Item sebelum menyimpan.
               </AlertDescription>
             </Alert>
           ) : null}

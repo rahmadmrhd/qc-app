@@ -307,6 +307,34 @@ describe('ImportEntryStep', () => {
     expect(hasUnsavedChanges()).toBe(false);
   });
 
+  test('tombol "Pratinjau serial" di data entry membuka dialog daftar serial dengan pencarian', async () => {
+    apiMock.mockImplementation(async (id: string) => {
+      if (id === 'brands.list') return brands;
+      if (id === 'businessUnits.options') return businessUnits;
+      if (id === 'arrivals.checkSkus') return [];
+      throw new Error(`unexpected api: ${id}`);
+    });
+    await act(async () => {
+      render(
+        <QueryClientProvider client={makeClient()}>
+          <Suspense fallback={<p>memuat</p>}>
+            <ImportEntryStep
+              fileName="BK91608.xls"
+              sheet={sheet}
+              roles={['serial', 'sku', 'carton']}
+              onBack={vi.fn()}
+              onCancel={vi.fn()}
+              onGuardChange={vi.fn()}
+            />
+          </Suspense>
+        </QueryClientProvider>,
+      );
+    });
+    await userEvent.click(screen.getByRole('button', { name: /Pratinjau serial/ }));
+    const dialog = await screen.findByRole('dialog', { name: 'Pratinjau serial' });
+    expect(within(dialog).getByLabelText('Cari serial, SKU, atau Carton ID')).toBeInTheDocument();
+  });
+
   test('retry setelah mengubah tanggal kedatangan memulai percobaan baru (clientId & entryId baru) bukan memakai kepala lama', async () => {
     const checkResult: ArrivalSkuCheckDto[] = [
       {
