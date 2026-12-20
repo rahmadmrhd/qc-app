@@ -139,7 +139,7 @@ export function SerialScanInput({
    * tanpa dialog (galat jaringan tidak memblokir; server tetap penegak saat simpan).
    */
   async function openIfArrivalOk(context: StrictScan, serial: string, serial2: string) {
-    const itemId = context.info.itemId;
+    const itemId = context.info.itemId ?? '';
     const numbers = [serial, serial2].filter((entry) => entry.trim() !== '');
     if (itemId !== '' && numbers.length > 0) {
       try {
