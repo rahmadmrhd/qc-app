@@ -9,20 +9,17 @@ import type {
   LibraryQuery,
 } from '@/components/file-dialog/types';
 import { api } from '@/lib/api';
-import { API_BASE } from '@/lib/api/client';
+import { fileUrl } from '@/lib/file-url';
 import { prepareImage } from '@/modules/files/image';
-import { prepareThumbnail } from '@/modules/files/thumbnail';
 import { throwIfAborted, uploadCallOptions } from '@/modules/files/upload-context';
 import { stickerKeys } from '../keys';
 
 /**
- * Thumbnail dan gambar penuh dimuat langsung lewat `<img src>`: sesi lewat cookie same-origin dan respons
- * `immutable` di-cache peramban.
+ * Thumbnail (`files.get?size=thumb`, dibuat server) dan gambar penuh dimuat langsung lewat `<img src>`: sesi lewat
+ * cookie same-origin dan respons `immutable` di-cache peramban.
  */
-export const guideThumbUrl = (id: string): string =>
-  `${API_BASE}/sticker-guides/${encodeURIComponent(id)}/thumbnail`;
-export const guidePreviewUrl = (id: string): string =>
-  `${API_BASE}/files/${encodeURIComponent(id)}`;
+export const guideThumbUrl = (id: string): string => fileUrl(id, 'thumb');
+export const guidePreviewUrl = (id: string): string => fileUrl(id);
 
 function toLibraryItem(dto: StickerGuideDto): LibraryItem {
   return {
@@ -61,9 +58,7 @@ export const stickerGuideSource: FileLibrarySource = {
     return runBusy(async () => {
       throwIfAborted(ctx?.signal);
       ctx?.onProgress?.('preparing', null);
-      // Berurutan (bukan paralel): dua decode gambar besar sekaligus memboroskan memori ponsel.
       const image = await prepareImage(file);
-      const thumbnail = await prepareThumbnail(file);
       throwIfAborted(ctx?.signal);
       ctx?.onProgress?.('uploading', 0);
       const dto = await api(
@@ -71,11 +66,9 @@ export const stickerGuideSource: FileLibrarySource = {
         {
           name,
           mime: image.mime,
-          thumbMime: thumbnail.mime,
           width: image.width,
           height: image.height,
           image: image.bytes,
-          thumbnail: thumbnail.bytes,
         },
         uploadCallOptions(ctx),
       );

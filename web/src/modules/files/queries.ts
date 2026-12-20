@@ -1,28 +1,38 @@
+import type { FileSize } from '@shared/files';
 import { queryOptions, type UseQueryResult, useQuery } from '@tanstack/react-query';
 import { useLayoutEffect, useState } from 'react';
 import { api } from '@/lib/api';
 
+export type FileVariant = 'thumb' | FileSize;
+
 export const fileKeys = {
-  one: (id: string) => ['files', id] as const,
+  one: (id: string, size?: FileVariant) =>
+    (size === undefined ? ['files', id] : ['files', id, size]) as readonly string[],
 };
 
-/** Isi berkas tidak pernah berubah untuk id yang sama, jadi di-cache lama. */
-export function fileQueryOptions(id: string) {
+/**
+ * Isi berkas tidak pernah berubah untuk id yang sama, jadi di-cache lama. `size` = varian kecil dari server
+ * (`files.get?size=`, hanya gambar); tanpa `size` = berkas asli.
+ */
+export function fileQueryOptions(id: string, size?: FileVariant) {
   return queryOptions({
-    queryKey: fileKeys.one(id),
-    queryFn: () => api('files.get', { id }),
+    queryKey: fileKeys.one(id, size),
+    queryFn: () => api('files.get', size === undefined ? { id } : { id, size: String(size) }),
     staleTime: Number.POSITIVE_INFINITY,
     gcTime: 30 * 60 * 1000,
   });
 }
 
-export function useFileUrl(id: string): {
+export function useFileUrl(
+  id: string,
+  size?: FileVariant,
+): {
   url: string | null;
   isLoading: boolean;
   isError: boolean;
 } {
   // Id kosong = tidak ada berkas (mis. konfigurasi tanpa logo): jangan memanggil server.
-  return useBlobUrl(useQuery({ ...fileQueryOptions(id), enabled: id !== '' }));
+  return useBlobUrl(useQuery({ ...fileQueryOptions(id, size), enabled: id !== '' }));
 }
 
 /** URL objek (Blob) dari query yang hasilnya berisi `bytes` + `mime` (mis. `files.get`, `postelFiles.get`). */

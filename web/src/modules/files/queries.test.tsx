@@ -120,3 +120,17 @@ test('useFileUrl dengan id kosong tidak memanggil server dan tidak memuat', () =
   expect(result.current).toEqual({ url: null, isLoading: false, isError: false });
   expect(apiMock).not.toHaveBeenCalled();
 });
+
+test('useFileUrl dengan size meminta varian kecil dan cache terpisah dari berkas asli', async () => {
+  apiMock.mockResolvedValue({ id: 'f1-160', mime: 'image/webp', bytes: new Uint8Array([1, 2]) });
+  const wrapper = makeWrapper();
+  const { result } = renderHook(() => useFileUrl('f1', 160), { wrapper });
+  await waitFor(() => expect(result.current.url).not.toBeNull());
+  expect(apiMock).toHaveBeenCalledWith('files.get', { id: 'f1', size: '160' });
+  const thumb = renderHook(() => useFileUrl('f1', 'thumb'), { wrapper });
+  await waitFor(() => expect(thumb.result.current.url).not.toBeNull());
+  expect(apiMock).toHaveBeenCalledWith('files.get', { id: 'f1', size: 'thumb' });
+  const original = renderHook(() => useFileUrl('f1'), { wrapper });
+  await waitFor(() => expect(original.result.current.url).not.toBeNull());
+  expect(apiMock).toHaveBeenLastCalledWith('files.get', { id: 'f1' });
+});

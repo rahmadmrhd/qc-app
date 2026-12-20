@@ -279,7 +279,12 @@ export function StickerView({
             {
               label: 'Gambar contoh',
               value: sticker.fileId ? (
-                <ImageThumb id={sticker.fileId} alt={`Contoh ${label}`} className="size-24" />
+                <ImageThumb
+                  id={sticker.fileId}
+                  alt={`Contoh ${label}`}
+                  className="size-24"
+                  size="thumb"
+                />
               ) : null,
             },
             {

@@ -231,7 +231,12 @@ export function ItemDetailView({
         <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-5">
           {item.attachments.map((id, index) => (
             <li key={id}>
-              <ImageThumb id={id} alt={`Gambar ${index + 1}`} className="aspect-square w-full" />
+              <ImageThumb
+                id={id}
+                alt={`Gambar ${index + 1}`}
+                className="aspect-square w-full"
+                size={640}
+              />
             </li>
           ))}
         </ul>

@@ -608,7 +608,12 @@ export function StickerForm({
         <p className="text-sm font-medium">Gambar contoh</p>
         {imageLocked ? (
           fileId ? (
-            <ImageThumb id={fileId} alt={`Contoh ${name.trim() || 'stiker'}`} className="size-12" />
+            <ImageThumb
+              id={fileId}
+              alt={`Contoh ${name.trim() || 'stiker'}`}
+              className="size-12"
+              size="thumb"
+            />
           ) : (
             <p className="text-sm text-muted-foreground">Tidak ada gambar contoh.</p>
           )

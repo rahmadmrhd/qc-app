@@ -390,7 +390,7 @@ export interface GetFileInput {
   size?: string;
 }
 
-/** Gambar pustaka stiker (tahap 3b-1): metadata; thumbnail diambil lewat `stickerGuides.thumbnail`. */
+/** Gambar pustaka stiker (tahap 3b-1): metadata; thumbnail diambil lewat `files.get?size=thumb`. */
 export interface StickerGuideDto {
   id: string;
   name: string;
@@ -423,15 +423,20 @@ export interface StickerGuidePageDto {
   nextCursor: string | null;
 }
 
-/** Unggah gambar pustaka: gambar penuh dan thumbnail sebagai bagian multipart `image` dan `thumbnail`. */
+/**
+ * Unggah gambar pustaka: gambar penuh sebagai bagian multipart `image`. `thumbMime` dan `thumbnail` hanya dikirim klien
+ * lama dan diabaikan server (thumbnail dibuat server lewat `files.get?size=thumb`).
+ */
 export interface UploadStickerGuideInput {
   name: string;
   mime: string;
-  thumbMime: string;
+  /** @deprecated Diabaikan server. */
+  thumbMime?: string;
   width: number;
   height: number;
   image: Uint8Array;
-  thumbnail: Uint8Array;
+  /** @deprecated Diabaikan server. */
+  thumbnail?: Uint8Array;
 }
 
 export interface RenameStickerGuideInput {

@@ -10,7 +10,7 @@ import { liveWhere } from '@server/core/soft-delete';
 import type { UserContext } from '@server/modules/access/context';
 import { discardPlaced, placeNewFile } from '@server/modules/files/placement';
 import { insertFileStmt } from '@server/modules/files/repo';
-import { EXTENSIONS, purgePendingFiles } from '@server/modules/files/service';
+import { EXTENSIONS, purgePendingFiles, readFile } from '@server/modules/files/service';
 import { visibleBuIds } from '@server/modules/item/access';
 import type { IdBatchInput, RemoveBatchResult } from '@shared/batch';
 import type {
@@ -102,7 +102,11 @@ export async function listGuides(
 
 const THUMB_MIMES: readonly string[] = ['image/webp', 'image/jpeg'];
 
-/** Thumbnail dengan tipe tetap hasil validasi unggah; bukan gambar pustaka aktif = `NOT_FOUND`. */
+/**
+ * Thumbnail gambar pustaka (rute `stickerGuides.thumbnail`, deprecated): baris lama masih memuat thumbnail BLOB hasil
+ * validasi unggah, disajikan apa adanya; baris baru (kolom kosong) disajikan dari varian `thumb` berkas aslinya
+ * (`readFile`, SATU jalur dengan `files.get?size=thumb`). Bukan gambar pustaka aktif = `NOT_FOUND`.
+ */
 export async function readGuideThumb(
   env: Env,
   input: GetStickerGuideThumbInput,
@@ -112,11 +116,17 @@ export async function readGuideThumb(
     thumb_mime: string;
     thumb: Uint8Array;
   }>();
-  const mime = row?.thumb_mime.trim() ?? '';
-  if (!row || !THUMB_MIMES.includes(mime)) {
-    throw appError('NOT_FOUND', 'Gambar tidak ditemukan');
+  if (!row) throw appError('NOT_FOUND', 'Gambar tidak ditemukan');
+  const mime = row.thumb_mime.trim();
+  if (THUMB_MIMES.includes(mime) && row.thumb.length > 0) {
+    return { id: row.id.trim(), mime, bytes: new Uint8Array(row.thumb) };
   }
-  return { id: row.id.trim(), mime, bytes: new Uint8Array(row.thumb) };
+  // Izin rute (`item: view` ATAU `sticker: view`) sudah lolos: pemilik `stickerguide` terbaca tanpa batas BU.
+  return readFile(
+    env,
+    { id: row.id.trim(), size: 'thumb' },
+    { email: '', itemBuIds: null, canReadStickerFiles: true },
+  );
 }
 
 /** Maksimum item yang ditampilkan `stickerGuides.usages` (bahan fitur salin penanda). */
@@ -345,8 +355,6 @@ export async function uploadGuide(
           insertGuideStmt(env.DB, {
             id,
             name: input.name,
-            thumbMime: input.thumbMime,
-            thumb: input.thumbnail,
             updatedAt: now,
           }),
         ]);

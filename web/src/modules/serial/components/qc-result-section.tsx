@@ -261,7 +261,7 @@ export function QcResultSection({
 }
 
 function QcPhoto({ id, label }: { id: string; label: string }) {
-  const { url, isLoading } = useFileUrl(id);
+  const { url, isLoading } = useFileUrl(id, 640);
   return (
     <figure className="relative aspect-[4/3] overflow-hidden rounded-lg border bg-muted/30">
       {isLoading ? (

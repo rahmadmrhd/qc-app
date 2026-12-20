@@ -161,7 +161,7 @@ const shownChange = (field: string, value: string | null) =>
   field === 'note' && value !== null ? noteSummary(value) : value;
 
 function EventPhotoThumb({ id, onOpen }: { id: string; onOpen: (id: string) => void }) {
-  const { url, isLoading } = useFileUrl(id);
+  const { url, isLoading } = useFileUrl(id, 160);
   return (
     <button
       type="button"
