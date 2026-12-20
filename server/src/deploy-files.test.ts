@@ -72,6 +72,7 @@ const NOT_IN_ENV_EXAMPLE = new Set([
   'DATABASE_URL',
   'RESTORE_DATABASE_URL', // disusun compose dari QC_RESTORE_DB_* (keputusan pemilik 2026-11-27)
   'BACKUP_LOCAL_DIR', // tetap /var/backups/qc (volume qc-backups); bukan pilihan operator
+  'FILES_DIR', // tetap /app/files (bind mount QC_FILES_DIR); folder host dipilih lewat QC_FILES_DIR
   'PROOF_STAGING_DIR', // tetap /var/lib/qc/proofs (volume qc-proofs); bukan pilihan operator
 ]);
 
@@ -308,6 +309,12 @@ describe('deploy: compose.yml qc-app', () => {
       'qc-proofs:/var/lib/qc/proofs',
       {
         type: 'bind',
+        source: '${QC_FILES_DIR:-./files}',
+        target: '/app/files',
+        bind: { create_host_path: false },
+      },
+      {
+        type: 'bind',
         source: '${QC_SECRETS_DIR:-./secrets}/google-sa.json',
         target: '/run/secrets/google-sa.json',
         read_only: true,
@@ -339,6 +346,28 @@ describe('deploy: compose.yml qc-app', () => {
     const beforeUser = dockerfile.slice(0, dockerfile.indexOf('USER bun'));
     expect(beforeUser).toContain('mkdir -p /var/lib/qc/proofs');
     expect(beforeUser).toContain('chown bun:bun /var/lib/qc/proofs');
+  });
+
+  test('berkas lokal: bind mount QC_FILES_DIR ke /app/files, FILES_DIR tetap, folder di image dimiliki bun', () => {
+    const environment = app.environment as Record<string, string>;
+    expect(environment.FILES_DIR).toBe('/app/files');
+    expect('FILES_STORAGE_DEFAULT' in environment).toBe(true);
+    expect('FILES_DISK_ALERT_PERCENT' in environment).toBe(true);
+    expect(envExample).toContain('QC_FILES_DIR=');
+    expect(envExample).toContain('FILES_STORAGE_DEFAULT=');
+    const files = (app.volumes as unknown[]).find(
+      (volume) =>
+        typeof volume === 'object' && (volume as { target?: string }).target === '/app/files',
+    );
+    expect(files).toEqual({
+      type: 'bind',
+      source: '${QC_FILES_DIR:-./files}',
+      target: '/app/files',
+      bind: { create_host_path: false },
+    });
+    const beforeUser = dockerfile.slice(0, dockerfile.indexOf('USER bun'));
+    expect(beforeUser).toContain('mkdir -p /app/files');
+    expect(beforeUser).toContain('chown bun:bun /app/files');
   });
 
   test('CLI pemulihan (T31) ikut di image agar dapat dijalankan lewat docker exec', () => {

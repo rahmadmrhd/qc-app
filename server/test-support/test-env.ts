@@ -21,6 +21,8 @@ export interface TestEnv extends Env {
 
 let proofRoot: string | null = null;
 let proofSeq = 0;
+let filesRoot: string | null = null;
+let filesSeq = 0;
 
 /**
  * Folder sementara foto bukti untuk SATU env uji: satu akar per proses `bun test` (dihapus saat proses selesai) dan
@@ -34,6 +36,17 @@ function newProofDir(): string {
   }
   proofSeq += 1;
   return join(proofRoot, String(proofSeq));
+}
+
+/** Akar penyimpanan berkas lokal untuk SATU env uji (pola sama dengan `newProofDir`; dibuat saat tulis pertama). */
+function newFilesDir(): string {
+  if (filesRoot === null) {
+    const root = mkdtempSync(join(tmpdir(), 'qc-test-files-'));
+    filesRoot = root;
+    process.on('exit', () => removeTempDirSync(root));
+  }
+  filesSeq += 1;
+  return join(filesRoot, String(filesSeq));
 }
 
 /** Env uji: skema MariaDB sementara per proses (dikloning dari templat, dikosongkan tiap panggilan), jembatan palsu, rahasia uji, jam terkendali. */
@@ -73,6 +86,8 @@ export async function createTestEnv(overrides: Partial<Env> = {}): Promise<TestE
     FILE_CACHE: createMemoryFileCache(),
     // Penyimpanan sementara foto bukti QC: folder sementara milik env ini (dibuat saat tulis pertama).
     PROOF_STORE: createProofStore(newProofDir()),
+    // Penyimpanan berkas lokal: folder sementara milik env ini; driver bawaan tetap drive (perilaku tak berubah).
+    FILES_DIR: newFilesDir(),
     ...overrides,
     BRIDGE: (overrides.BRIDGE as FakeBridge | undefined) ?? createFakeBridge(),
     clock,
