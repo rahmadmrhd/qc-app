@@ -144,14 +144,16 @@ describe('serialReports.actBatch & serviceBatch', () => {
     const reportRow = await env.DB.prepare('SELECT note FROM serial_reports WHERE id = ?')
       .bind(lp.id)
       .first<{ note: string }>();
-    expect(reportRow?.note).toContain('UNIT-1 · Diagnosis:\nMasih dicek IC');
-    expect(reportRow?.note).toContain('UNIT-3 · Rusak:\nPCB terbakar');
+    expect(reportRow?.note).toContain('UNIT-1 · Diagnosis (tanggal kejadian 2026-11-12):\nMasih dicek IC');
+    expect(reportRow?.note).toContain('UNIT-3 · Rusak (tanggal kejadian 2026-11-12):\nPCB terbakar')
+    // Antar update dipisah garis, tiap entri memuat pelaku dan waktu.
+    expect(reportRow?.note).toContain('\n\n---\n\n**servis-edit@gmail.com** · Servis · 2026-11-12 10:00 WIB');
     const unitRow = await env.DB.prepare(
       'SELECT unit_note FROM serial_cases WHERE report_id = ? AND serial_id = ?',
     )
       .bind(lp.id, 'u1')
       .first<{ unit_note: string }>();
-    expect(unitRow?.unit_note).toContain('Diagnosis:\nMasih dicek IC');
+    expect(unitRow?.unit_note).toContain('Diagnosis (tanggal kejadian 2026-11-12):\nMasih dicek IC');
 
     // Idempotensi serviceBatch mengembalikan data sama tanpa job dobel.
     const svcReplay = await call(SVC, 'serialReports.serviceBatch', {

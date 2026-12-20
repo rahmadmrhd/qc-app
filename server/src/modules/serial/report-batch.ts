@@ -28,6 +28,7 @@ import {
   type SerialStatus,
   serialsOf,
 } from '@shared/serials';
+import { wibParts } from '@shared/wib';
 import { modulesOn, readableBuIds } from './access';
 import { resolveBuTarget, stickerRaise } from './act';
 import { moveBuStatements } from './bu-history';
@@ -608,17 +609,26 @@ function serviceNoteEntry(
   occurredOn: string,
   stage: string,
   text: string,
+  actedAt: string,
   serial?: string,
 ): string {
   const author = (user.name.trim() || user.email).replace(/[*_`[\]<>\\]/g, '');
   const label = SERVICE_STAGE_NOTE_LABEL[stage] ?? stage;
   const who = serial === undefined ? '' : `${serial} · `;
-  return `**${author}** (Servis, ${occurredOn}) ${who}${label}:\n${text}`;
+  const at = Date.parse(actedAt);
+  const stamp = Number.isNaN(at)
+    ? occurredOn
+    : (() => {
+        const p = wibParts(at);
+        const two = (n: number) => String(n).padStart(2, '0');
+        return `${p.year}-${two(p.month)}-${two(p.day)} ${two(p.hour)}:${two(p.minute)} WIB`;
+      })();
+  return `**${author}** · Servis · ${stamp}\n${who}${label} (tanggal kejadian ${occurredOn}):\n${text}`;
 }
 
-/** Menempel `entry` ke catatan yang ada (paragraf baru); `null` bila hasilnya melewati `max` karakter. */
+/** Menempel `entry` ke catatan yang ada, dipisah garis (`---`) antar update; `null` bila hasilnya melewati `max` karakter. */
 function appendNote(current: string, entry: string, max: number): string | null {
-  const next = current === '' ? entry : `${current}\n\n${entry}`;
+  const next = current === '' ? entry : `${current}\n\n---\n\n${entry}`;
   return [...next].length > max ? null : next;
 }
 
@@ -853,7 +863,7 @@ export async function serviceBatchSerialReport(
     if (noteText !== '') {
       const nextReport = appendNote(
         reportNote,
-        serviceNoteEntry(user, input.occurredOn, item.stage, noteText, row.serial),
+        serviceNoteEntry(user, input.occurredOn, item.stage, noteText, now, row.serial),
         SERIAL_LIMITS.messageMax,
       );
       if (nextReport !== null) {
@@ -862,7 +872,7 @@ export async function serviceBatchSerialReport(
       }
       const nextUnit = appendNote(
         activeCase.unit_note,
-        serviceNoteEntry(user, input.occurredOn, item.stage, noteText),
+        serviceNoteEntry(user, input.occurredOn, item.stage, noteText, now),
         SERIAL_REPORT_LIMITS.unitNoteMax,
       );
       if (nextUnit !== null) {
