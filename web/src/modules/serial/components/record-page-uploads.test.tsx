@@ -187,7 +187,7 @@ test('foto selesai masuk ke proofPhotos baris dan draft; kartu progres hilang', 
   expect(screen.queryByTestId('attachment-pending')).not.toBeInTheDocument();
   expect(screen.getByRole('img', { name: 'Foto bukti 1, AAA111' })).toHaveAttribute(
     'src',
-    '/api/v1/serial-proofs/up1',
+    '/api/v1/serial-proofs/up1?size=thumb',
   );
   // Draf hanya menyimpan foto yang selesai.
   await waitFor(() =>
