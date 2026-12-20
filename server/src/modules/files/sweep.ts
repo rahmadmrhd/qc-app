@@ -35,7 +35,7 @@ export async function sweepUnattachedUploads(env: Env): Promise<number> {
       writeAudit(env.DB, {
         ts: nowIso(env),
         actor: JOB_SYSTEM_ACTOR,
-        action: SWEEP_UNATTACHED_ACTION,
+        action: 'files.sweep_unattached', // literal: penjaga audit-target membaca aksi dari teks sumber
         target: 'files',
         before: null,
         after: { marked, olderThanDays: UNATTACHED_UPLOAD_MAX_AGE_MS / DAY_MS },
