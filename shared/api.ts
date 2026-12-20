@@ -182,6 +182,7 @@ export const API_ROUTES: { [M in ApiId]: ApiRouteDef } = {
   'files.get': {
     verb: 'GET',
     path: '/files/{id}',
+    query: { size: 'string' },
     etag: 'id',
     binary: 'response',
     download: { bytesField: 'bytes', mimeField: 'mime', echo: ['id'], cache: 'immutable' },

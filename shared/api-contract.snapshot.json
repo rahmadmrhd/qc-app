@@ -807,6 +807,9 @@
     "id": "files.get",
     "verb": "GET",
     "path": "/files/{id}",
+    "query": {
+      "size": "string"
+    },
     "status": 200,
     "etag": "id",
     "download": {

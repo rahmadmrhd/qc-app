@@ -386,6 +386,8 @@ export interface UploadFileInput {
 
 export interface GetFileInput {
   id: string;
+  /** `thumb`, `original`, atau lebar (dibulatkan ke `FILE_SIZES`); hanya gambar. */
+  size?: string;
 }
 
 /** Gambar pustaka stiker (tahap 3b-1): metadata; thumbnail diambil lewat `stickerGuides.thumbnail`. */
