@@ -187,3 +187,7 @@ Beberapa detail berubah saat implementasi dibandingkan rancangan awal di bagian 
 ## Keputusan pemilik 2026-12-19 (revisi)
 
 Disetujui pemilik produk. Rinci dan ruang lingkup lengkap ada pada bullet "Revisi Form QC, scanner, Barang Masuk, Gudang, dan Laporan" di `CLAUDE.md`. Ringkas: fitur Form QC dinamai "Template Form QC"; field Tipe di tab Umum; Yes/No berlabel dan berkatatan; Deskripsi Markdown; dialog pengisian 2 langkah dengan komponen Verifikasi bersama scanner; Lolos/Tidak lolos eksplisit di Catat Serial untuk semua item; Carton ID opsional, impor tanpa header, Qty/Unit per carton ke `items.box_size`, tampilan Per Serial, dan pemeriksaan gerbang saat serial dimasukkan; Catat Riwayat Gudang boleh lintas BU (Item tertaut ke salah satu BU tulis pengguna); "Tambah catatan" laporan dihapus. Butir yang menyimpang dari teks spek di atas diganti oleh keputusan ini.
+
+## Keputusan pemilik 2026-12-20
+
+Mockup disetujui pemilik produk: linimasa laporan di halaman detail laporan dipindah dari badan halaman ke panel kanan (aside). Urutan terbaru di atas dengan badge "Terbaru"; tiap entri ringkas dan rincian (perubahan, foto, catatan penuh) dibuka di tempat lewat "Lihat rincian". Di ponsel diakses lewat tombol "Linimasa (N)" berupa lembar bawah. Menggantikan butir "penempatan linimasa masih dibahas" pada keputusan 2026-12-19. Halaman publik tak berubah.
