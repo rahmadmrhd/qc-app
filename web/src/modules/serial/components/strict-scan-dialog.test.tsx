@@ -759,7 +759,7 @@ test('langkah 1: serial terbaca menunggu cek Barang Masuk; bersih = lanjut ke la
   });
 });
 
-test('langkah 1: cek Barang Masuk gagal cocok = peringatan tampil, tetap di langkah 1, Scan ulang mengosongkan', async () => {
+test('langkah 1: serial salah tipe menurut Barang Masuk langsung ditolak (toast, kolom kosong), tak masuk langkah 2', async () => {
   arrivalBad = ['BAD1'];
   const ctx = setup({ info: { ...INFO, itemId: 'item-1' } });
   await screen.findByLabelText('Pratinjau kamera');
@@ -767,11 +767,11 @@ test('langkah 1: cek Barang Masuk gagal cocok = peringatan tampil, tetap di lang
   await waitFor(() =>
     expect(toast.error).toHaveBeenCalledWith(
       expect.stringContaining('Tipe seharusnya Y'),
-      expect.objectContaining({ id: 'arrival-gate-scan' }),
+      expect.objectContaining({ id: 'arrival-gate-scan-rejected' }),
     ),
   );
-  // Tetap di langkah 1: belum ada kolom Serial Number langkah 2.
+  expect(screen.getByLabelText('Pratinjau kamera')).toBeInTheDocument();
+  expect(screen.getByLabelText(/Serial \(ketik atau scan\)/)).toHaveValue('');
   expect(screen.queryByRole('textbox', { name: 'Serial Number' })).not.toBeInTheDocument();
-  await userEvent.click(screen.getByRole('button', { name: 'Scan ulang' }));
-  await waitFor(() => expect(toast.dismiss).toHaveBeenCalledWith('arrival-gate-scan'));
+  expect(ctx.onConfirm).not.toHaveBeenCalled();
 });

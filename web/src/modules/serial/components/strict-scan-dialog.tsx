@@ -8,6 +8,7 @@ import {
   useRef,
   useState,
 } from 'react';
+import { toast } from 'sonner';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -32,7 +33,7 @@ import { serialFieldProblems } from '../lib/serial-fields';
 import type { StampPreviewInput } from '../lib/stamp-preview';
 import { useCameraScanner } from '../lib/use-camera-scanner';
 import type { ProofSession } from '../lib/use-proof-uploads';
-import { firstArrivalMessage, useArrivalGateToast } from './arrival-gate-alert';
+import { firstArrivalMessage } from './arrival-gate-alert';
 import { ScanCameraPane } from './scan-camera-pane';
 import { useVerificationState, VerificationStep } from './verification-step';
 
@@ -469,7 +470,6 @@ export function ScanStep({
     [text1, ...(pair ? [text2] : [])],
     itemId,
   );
-  useArrivalGateToast(arrivalMessage, 'arrival-gate-scan');
   const arrivalMessageRef = useRef<string | null>(null);
   arrivalMessageRef.current = arrivalMessage;
   // Menunggu cek Barang Masuk selesai sebelum pindah ke langkah 2 (serial terbaca kamera atau diketik lalu Lanjut).
@@ -496,7 +496,31 @@ export function ScanStep({
       return false;
     }
     setWait(false);
-    if (arrivalMessageRef.current !== null) return false;
+    if (arrivalMessageRef.current !== null) {
+      // Salah tipe menurut Barang Masuk: tolak langsung (toast + kolom dikosongkan), tidak pernah masuk Verifikasi.
+      const rejected = numbers.find((value) => arrivalRef.current.messageOf(value, itemId));
+      const message = rejected ? arrivalRef.current.messageOf(rejected, itemId) : null;
+      if (message) {
+        toast.error(`${message} Serial tidak ditambahkan.`, {
+          id: 'arrival-gate-scan-rejected',
+          duration: 10_000,
+        });
+      }
+      announce('rejected');
+      if (
+        pair &&
+        rejected !== undefined &&
+        normalizeSerial(rejected) === normalizeSerial(text2Ref.current)
+      ) {
+        set2('');
+      } else if (pair && rejected !== undefined && normalizeSerial(text2Ref.current) !== '') {
+        set1('');
+      } else {
+        set1('');
+        if (pair) set2('');
+      }
+      return false;
+    }
     doneRef.current = true;
     onScannedRef.current(now1.serial, pair ? now1.serial2 : undefined);
     return true;

@@ -499,20 +499,32 @@ export function QcFormContent(
 
   return (
     <>
-      <DialogHeader>
-        <DialogTitle>
-          {titlePrefix ?? 'Catat Serial Number'} · {serials.join(' + ')}
-        </DialogTitle>
-        <DialogDescription>
-          {[item.itemLabel, item.buLabel, item.locationLabel]
-            .filter((part) => part !== '')
-            .join(' · ')}
-          {' · '}Form:{' '}
-          <strong>
-            {definition.name} v{definition.version}
-          </strong>
-        </DialogDescription>
-      </DialogHeader>
+      {/* Langkah Verifikasi berkartu ringkasan (item, BU, lokasi, serial) seperti dialog scanner: header cukup untuk pembaca layar. */}
+      {step !== 'form' && hasPhotosStep && proof && ownerId && own ? (
+        <>
+          <DialogTitle className="sr-only">
+            {titlePrefix ?? 'Catat Serial Number'} · {serials.join(' + ')}
+          </DialogTitle>
+          <DialogDescription className="sr-only">
+            Periksa informasi item dan serial, tambahkan foto bukti, lalu simpan.
+          </DialogDescription>
+        </>
+      ) : (
+        <DialogHeader>
+          <DialogTitle>
+            {titlePrefix ?? 'Catat Serial Number'} · {serials.join(' + ')}
+          </DialogTitle>
+          <DialogDescription>
+            {[item.itemLabel, item.buLabel, item.locationLabel]
+              .filter((part) => part !== '')
+              .join(' · ')}
+            {' · '}Form:{' '}
+            <strong>
+              {definition.name} v{definition.version}
+            </strong>
+          </DialogDescription>
+        </DialogHeader>
+      )}
       {renderStep()}
 
       <AlertDialog open={confirmCancel} onOpenChange={(open) => !open && setConfirmCancel(false)}>
