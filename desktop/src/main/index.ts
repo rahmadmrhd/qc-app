@@ -6,7 +6,7 @@
 //   (biasa)     : instans tunggal; qc://country-lock mengarahkan jendela yang sudah ada.
 
 import { execFile, spawn } from 'node:child_process';
-import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -29,6 +29,7 @@ import {
 // adaptor Ethernet AKTIF komputer (sudah dibaca `networkService`, JANGAN membaca ulang dari OS di sini) dengan
 // entri `listBridgeHosts`.
 import { macKey } from '@countrylock/network';
+import { BUILD_ID_FILE } from '@shared/build-id';
 import {
   app,
   type BrowserWindow,
@@ -433,8 +434,11 @@ function runApp(): void {
       onChange: emitAuth,
     });
     loginFlow = flow;
+    // Id build server beda dari id UI yang dipakai = periksa bundel UI baru segera (diisi setelah `runCheck` ada).
+    let onServerBuild: (id: string) => void = () => undefined;
     // /api dan /auth diteruskan proses utama ke server (net.fetch); token tak pernah ke renderer.
     const proxy = createApiProxy({
+      onServerBuild: (id) => onServerBuild(id),
       settings: () => settings.get(),
       tokens,
       fetchImpl: net.fetch as typeof fetch,
@@ -1210,6 +1214,22 @@ function runApp(): void {
       }
     };
     void runCheck(0);
+    // Setiap respons API membawa id build web server (`X-QC-Build`): bila beda dari id UI yang sedang dipakai
+    // (`build-id.txt` di akar aktif), server sudah punya versi baru, jadi periksa bundel UI sekarang, tanpa menunggu jam
+    // berikutnya. Sekali per id server (id yang sama tak memicu ulang walau bundel baru belum diterapkan); penerapannya
+    // tetap lewat spanduk "Muat ulang" dan tak pernah saat inject (`isBusy`).
+    let lastServerBuild = '';
+    onServerBuild = (id) => {
+      if (id === lastServerBuild) return;
+      lastServerBuild = id;
+      let current = '';
+      try {
+        current = readFileSync(join(bundles.activeRoot(), BUILD_ID_FILE), 'utf8').trim();
+      } catch {
+        // UI tanpa penanda (lebih lama dari fitur ini): anggap berbeda.
+      }
+      if (current !== id) void runCheck(0);
+    };
     mainWindow.on('focus', () => void runCheck(10 * 60 * 1000));
     setInterval(() => void runCheck(0), 60 * 60 * 1000).unref();
     // Sinkron katalog Tipe offline: saat dibuka, saat jendela fokus (jarak >= 10 menit), dan tiap jam. `refresh` tak
