@@ -251,6 +251,50 @@ describe('serialReports.actBatch & serviceBatch', () => {
     expect(recheckTimeline?.units.every((u: Json) => (u.message ?? '') === '')).toBe(true);
   });
 
+  test('catatan Update Servis melewati batas catatan unit: tak ditempel ke unit, tetap ke laporan, linimasa utuh', async () => {
+    const created = await call(W, 'serialReports.create', {
+      clientId: crypto.randomUUID(),
+      buId: 'bu-a',
+      openedOn: TODAY,
+      note: 'Laporan uji batas',
+      photoIds: [],
+      units: [
+        { kind: 'existing', serialId: 'u1', serial: 'UNIT-1', unitNote: '', unitPhotoIds: [] },
+      ],
+    });
+    expect(created.ok).toBe(true);
+    const lp = created.data;
+    const sentOut = await call(W, 'serialReports.actBatch', {
+      id: lp.id,
+      clientId: crypto.randomUUID(),
+      action: 'send',
+      occurredOn: TODAY,
+      message: '',
+      shipmentNote: 'JNE-9',
+      rows: [{ serialId: 'u1' }],
+    });
+    expect(sentOut.ok).toBe(true);
+    const longText = 'x'.repeat(1990);
+    const svc = await call(SVC, 'serialReports.serviceBatch', {
+      id: lp.id,
+      clientId: crypto.randomUUID(),
+      occurredOn: TODAY,
+      message: '',
+      rows: [{ serialId: 'u1', stage: 'diagnosis', message: longText, photoIds: [] }],
+    });
+    expect(svc.ok).toBe(true);
+    const unit = await env.DB.prepare(
+      'SELECT unit_note FROM serial_cases WHERE report_id = ? AND serial_id = ?',
+    )
+      .bind(lp.id, 'u1')
+      .first<{ unit_note: string }>();
+    expect(unit?.unit_note).toBe('');
+    const report = await env.DB.prepare('SELECT note FROM serial_reports WHERE id = ?')
+      .bind(lp.id)
+      .first<{ note: string }>();
+    expect(report?.note).toContain(longText);
+  });
+
   test('S3: actBatch recheck_pass/recheck_fail dengan Form QC per baris (wajib, verdict cocok, campuran berform+tanpa form, atomik, idempoten)', async () => {
     const admin = await loadUserContext(env, 'admin@gmail.com');
     if (!admin) throw new Error('admin tidak termuat');
