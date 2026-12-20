@@ -113,6 +113,6 @@ Tanpa migrasi massal saat rilis: berkas lama tetap `storage = 'drive'` dan terba
 - Bagian 3.3 diterapkan sebagaimana ditulis; nama berkas `.partial` memuat sufiks acak (`<key>.<uuid>.partial`) agar penulisan serentak tak bertabrakan.
 - Ekspor Sheets (`exports.sheets`) memuat kolom `storage` tabel `files`.
 - Keputusan pemilik 2026-12-20: TIDAK ada variabel `QC_UID`/`QC_GID`; folder host dimiliki UID 1000:1000 (user `bun`), dibuat manual lewat `install -d -o 1000 -g 1000`.
-- Bagian 4 (web): `stickerGuides.thumbnail` tetap hidup tanpa penanda deprecated (mekanisme deprecated hanya per kelompok; menunggu keputusan pemilik); `stickerGuides.upload` menerima thumbnail opsional dan mengabaikannya; kolom `thumb`/`thumb_mime` dibuang migrasi contract di rilis berikutnya (Task 8).
+- Bagian 4 (web): `stickerGuides.thumbnail` ditandai deprecated per rute lewat `DEPRECATED_ROUTES` (mekanisme baru di `shared/api-versions.ts` karena `API_GROUP_VERSIONS` hanya per kelompok; disetujui pemilik produk 2026-12-20); `stickerGuides.upload` menerima thumbnail opsional dan mengabaikannya; kolom `thumb`/`thumb_mime` dibuang migrasi contract di rilis berikutnya (Task 8).
 
 Tidak ada pertanyaan terbuka.

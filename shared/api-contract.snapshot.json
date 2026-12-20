@@ -2079,7 +2079,8 @@
     "download": {
       "bytesField": "bytes",
       "mimeField": "mime"
-    }
+    },
+    "deprecated": true
   },
   {
     "id": "stickerGuides.upload",

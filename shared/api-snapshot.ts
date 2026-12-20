@@ -2,6 +2,7 @@ import { API_ROUTES, type ApiRouteDef, type ApiVerb, type QueryKind } from './ap
 import {
   API_GROUP_VERSIONS,
   apiGroup,
+  DEPRECATED_ROUTES,
   type GroupVersions,
   parseApiId,
   type RetiredRoute,
@@ -41,6 +42,7 @@ export interface SnapshotEntry {
 export function contractSnapshot(
   table: Record<string, ApiRouteDef> = API_ROUTES,
   groups: Record<string, GroupVersions> = API_GROUP_VERSIONS,
+  deprecatedRoutes: readonly string[] = DEPRECATED_ROUTES,
 ): SnapshotEntry[] {
   return Object.keys(table)
     .sort()
@@ -72,8 +74,8 @@ export function contractSnapshot(
       }
       const group = apiGroup(id);
       if (
-        Object.hasOwn(groups, group) &&
-        groups[group]?.deprecated.includes(parseApiId(id).version)
+        deprecatedRoutes.includes(id) ||
+        (Object.hasOwn(groups, group) && groups[group]?.deprecated.includes(parseApiId(id).version))
       ) {
         entry.deprecated = true;
       }
