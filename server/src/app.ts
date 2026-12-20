@@ -1,5 +1,6 @@
 import { buildInfo } from '@server/core/build-info';
 import { httpStatusOf, type RouteTable, toErrorBody } from '@server/core/router';
+import { readBuildId } from '@server/http/build-id';
 import { openApiResponse } from '@server/http/openapi';
 import { problemResponse, toProblem } from '@server/http/problem';
 import { registerRest, restNotFound } from '@server/http/rest';
@@ -22,6 +23,7 @@ import { publicQcResultApp } from '@server/modules/serial/qc-public-routes';
 import { getRoutes } from '@server/routes';
 import { API_ROUTES } from '@shared/api';
 import { announcedApis, apiVersionsInUse, MIN_CLIENT, restBase } from '@shared/api-versions';
+import { BUILD_ID_HEADER } from '@shared/build-id';
 import { Hono } from 'hono/tiny';
 import type { ContentfulStatusCode } from 'hono/utils/http-status';
 
@@ -34,6 +36,17 @@ export function createApp(routes: RouteTable): Hono<AppBindings> {
 
   app.use('*', securityHeaders);
   app.use('/api/*', csrfGuard);
+  // Id build web di setiap respons REST: klien yang bundelnya lain langsung tahu ada versi baru (shared/build-id.ts).
+  app.use('/api/v1/*', async (c, next) => {
+    await next();
+    const id = readBuildId(c.env.staticDir);
+    if (id === null) return;
+    try {
+      c.res.headers.set(BUILD_ID_HEADER, id);
+    } catch {
+      // Header respons tak dapat diubah (mis. respons hasil fetch): lewati, klien menerimanya di respons berikutnya.
+    }
+  });
   app.use('/auth/*', csrfGuard);
 
   // `version`/`build` ditambahkan (rilis semver) dan `apis` (versi API per kelompok, dibaca klien untuk memilih id berversi):

@@ -4,6 +4,7 @@ import { tanstackRouter } from '@tanstack/router-plugin/vite';
 import react from '@vitejs/plugin-react';
 import { VitePWA } from 'vite-plugin-pwa';
 import { defineConfig } from 'vitest/config';
+import { BUILD_ID_FILE } from '../shared/build-id.ts';
 import { devProxy } from './src/app/dev-proxy.ts';
 import { pwaOptions } from './src/app/pwa/pwa-config.ts';
 
@@ -11,8 +12,18 @@ const fromHere = (relative: string) => fileURLToPath(new URL(relative, import.me
 
 const SERVER_DEV_URL = process.env.SERVER_DEV_URL ?? 'http://localhost:8788';
 
+// Id unik per build (shared/build-id.ts): ditanam di bundel dan ditulis ke `build-id.txt` untuk server.
+const BUILD_ID = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`.slice(0, 32);
+
 export default defineConfig({
+  define: { __QC_BUILD_ID__: JSON.stringify(BUILD_ID) },
   plugins: [
+    {
+      name: 'qc-build-id',
+      generateBundle() {
+        this.emitFile({ type: 'asset', fileName: BUILD_ID_FILE, source: BUILD_ID });
+      },
+    },
     tanstackRouter({ target: 'react', autoCodeSplitting: true }),
     react(),
     tailwindcss(),
