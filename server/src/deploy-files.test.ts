@@ -3,7 +3,7 @@
 // memeriksa KONSISTENSI statis Dockerfile, .dockerignore, compose.yml, dan .env.example dengan `config.ts`.
 // Build image dan jalannya kontainer diverifikasi di Actions (T28) dan VPS dev (T27), bukan di sini.
 import { describe, expect, test } from 'bun:test';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expectNoViolations, type GuardHint } from '../../scripts/guard-hints';
 import { MAX_REQUEST_BODY_BYTES } from './http/body';
@@ -373,6 +373,19 @@ describe('deploy: compose.yml qc-app', () => {
   test('CLI pemulihan (T31) ikut di image agar dapat dijalankan lewat docker exec', () => {
     expect(dockerfile).toContain('COPY scripts/restore-backup.ts scripts/restore-backup.ts');
     expect(dockerfile).toContain('COPY scripts/verify-backup.ts scripts/verify-backup.ts');
+  });
+
+  test('skrip pemindah berkas Drive ke lokal ikut di image (tidak dikecualikan .dockerignore)', () => {
+    expect(dockerfile).toContain(
+      'COPY server/scripts/migrate-files-to-local.ts server/scripts/migrate-files-to-local.ts',
+    );
+    const ignore = dockerignore.split('\n');
+    const excluded = ignore.indexOf('server/scripts');
+    const reIncluded = ignore.indexOf('!server/scripts/migrate-files-to-local.ts');
+    expect(excluded).toBeGreaterThanOrEqual(0);
+    // Pengecualian harus SESUDAH pola yang mengecualikan folder (aturan terakhir yang menang).
+    expect(reIncluded).toBeGreaterThan(excluded);
+    expect(existsSync(join(ROOT, 'server/scripts/migrate-files-to-local.ts'))).toBe(true);
   });
 
   test('subnet jaringan dipatok dari variabel (I5) dan tidak memakai kolam otomatis Docker', () => {

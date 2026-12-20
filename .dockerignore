@@ -42,5 +42,6 @@ deploy
 
 # Skrip dev/tes server tidak dibutuhkan runtime.
 server/scripts
+!server/scripts/migrate-files-to-local.ts
 server/test-support
 scripts/google-sa-check

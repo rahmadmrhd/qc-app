@@ -12,6 +12,8 @@ export interface PutOptions {
   mime?: string;
   /** Ukuran yang diharapkan; tidak sama dengan byte yang tertulis = galat dan tidak ada berkas tersisa (lokal). */
   size?: number;
+  /** Lokal: MD5 heksadesimal yang diharapkan dari byte yang tertulis; beda = galat SEBELUM berkas diberi nama akhir. */
+  md5?: string;
 }
 
 export interface StoredFile {

@@ -2,7 +2,7 @@ import { getBridge, viaBridge } from '@server/core/bridge-client';
 import type { Env } from '@server/core/env';
 import { nowOf } from '@server/core/env';
 import { storeFor } from '@server/core/file-store';
-import { BLOB_FOLDER_SETTING } from './blob-store';
+import { BLOB_FOLDER_SETTING, withBlobLock } from './blob-store';
 
 /** Sesi unggah biner yang tak disentuh selama ini dibuang (sesi `open` yang ditinggalkan, juga `done`/`aborted` lama). */
 export const UPLOAD_MAX_AGE_MS = 24 * 60 * 60 * 1000;
@@ -64,23 +64,30 @@ export async function sweepOrphanBlobs(
     .all<{ sha256: string; drive_file_id: string; storage: string }>();
   let localFiles = 0;
   for (const candidate of candidates.results) {
-    const deleted = await env.DB.prepare(
-      `DELETE FROM cl_blobs WHERE sha256 = ? AND created_at < ? AND ${UNREFERENCED_SQL.replaceAll('{sha}', 'cl_blobs.sha256')}`,
-    )
-      .bind(candidate.sha256, cutoff)
-      .run();
-    if (deleted.meta.changes !== 1) continue;
+    // Kunci per sha256 (dibagi dengan `storeBlob`): hapus baris DAN berkas lokal sebagai satu langkah tak terputus.
+    const deleted = await withBlobLock(candidate.sha256, async () => {
+      const result = await env.DB.prepare(
+        `DELETE FROM cl_blobs WHERE sha256 = ? AND created_at < ? AND ${UNREFERENCED_SQL.replaceAll('{sha}', 'cl_blobs.sha256')}`,
+      )
+        .bind(candidate.sha256, cutoff)
+        .run();
+      if (result.meta.changes !== 1) return false;
+      if (candidate.storage === 'local') {
+        try {
+          await storeFor(env, 'local').delete(candidate.sha256);
+          localFiles++;
+        } catch (error) {
+          // Berkas lokalnya jadi yatim tanpa baris: disapu tahap 2 (pemindaian folder lokal) putaran berikutnya.
+          console.error(
+            `penyapu biner Country Lock: berkas lokal ${candidate.sha256} gagal dibuang: ${String(error)}`,
+          );
+        }
+      }
+      return true;
+    });
+    if (!deleted) continue;
     blobs++;
     if (candidate.storage === 'local') {
-      try {
-        await storeFor(env, 'local').delete(candidate.sha256);
-        localFiles++;
-      } catch (error) {
-        // Berkas lokalnya jadi yatim tanpa baris: disapu tahap 2 (pemindaian folder lokal) putaran berikutnya.
-        console.error(
-          `penyapu biner Country Lock: berkas lokal ${candidate.sha256} gagal dibuang: ${String(error)}`,
-        );
-      }
       continue;
     }
     try {
@@ -163,17 +170,19 @@ async function sweepLocalOrphanBlobs(env: Env, cutoff: string): Promise<number> 
   let removed = 0;
   for (let from = 0; from < old.length; from += BLOB_LIST_PAGE) {
     const chunk = old.slice(from, from + BLOB_LIST_PAGE);
-    const rows = await env.DB.prepare(
-      `SELECT sha256 FROM cl_blobs WHERE sha256 IN (${chunk.map(() => '?').join(', ')})`,
-    )
-      .bind(...chunk.map((entry) => entry.sha256))
-      .all<{ sha256: string }>();
-    const referenced = new Set(rows.results.map((row) => row.sha256));
     for (const entry of chunk) {
-      if (referenced.has(entry.sha256)) continue;
       try {
-        await local.delete(entry.sha256);
-        removed++;
+        // Di bawah kunci yang sama dengan `storeBlob`: baris diperiksa ULANG tepat sebelum hapus, jadi unggah ulang yang
+        // baru menulis berkas + baris tak dapat kehilangan berkasnya.
+        const didRemove = await withBlobLock(entry.sha256, async () => {
+          const row = await env.DB.prepare('SELECT sha256 FROM cl_blobs WHERE sha256 = ?')
+            .bind(entry.sha256)
+            .first();
+          if (row !== null) return false;
+          await local.delete(entry.sha256);
+          return true;
+        });
+        if (didRemove) removed++;
       } catch (error) {
         console.error(
           `penyapu biner Country Lock: berkas lokal ${entry.sha256} gagal dibuang: ${String(error)}`,

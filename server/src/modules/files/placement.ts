@@ -70,7 +70,13 @@ export async function discardPlaced(
   // Hasil resize `?size=` berkas Drive disimpan di disk lokal; ikut dibuang agar tak yatim.
   // (`id` kosong = berkas yang belum punya baris `files`, jadi belum punya turunan.)
   if (env.FILES_DIR !== undefined && env.FILES_DIR !== '' && isUlid(file.id)) {
-    await storeFor(env, 'local').deleteDerived(file.id);
+    // Best-effort: galat I/O `FILES_DIR` (izin, disk) tidak boleh menggagalkan pembuangan berkas Drive yang sudah berhasil
+    // (pemanggil akan mengulang dan menghapus baris `files` yang berkas Drive-nya sudah hilang).
+    await storeFor(env, 'local')
+      .deleteDerived(file.id)
+      .catch((error: unknown) => {
+        console.error(`Varian berkas ${file.id} gagal dibuang: ${String(error)}`);
+      });
   }
 }
 
@@ -94,4 +100,46 @@ export async function readPlaced(
     return read ? { mime: file.mime, base64: read.base64 } : null;
   });
   return content ? base64ToBytes(content.base64) : null;
+}
+
+/**
+ * Membuang berkas hasil unggah sebuah job HANYA bila belum terpasang di baris `files` aktif mana pun (job yang gagal atau
+ * dilewati setelah komit tak boleh menghapus berkas yang sudah dipakai). `fileId` terisi = unggahan lokal (id dialokasikan
+ * dan dicatat job SEBELUM menulis, jadi dibuang walau penanda "sudah tertulis" belum sempat disimpan: `delete` aman bila
+ * berkasnya tak ada); selain itu `driveId`. Best-effort: tidak pernah melempar.
+ */
+export async function discardUnattachedPlaced(
+  env: Env,
+  state: { fileId?: string | undefined; driveId?: string | undefined },
+): Promise<void> {
+  try {
+    if (state.fileId) {
+      const attached = await env.DB.prepare(
+        "SELECT 1 AS present FROM files WHERE id = ? AND status = 'active' LIMIT 1",
+      )
+        .bind(state.fileId)
+        .first<{ present: number }>();
+      if (attached) return;
+      await discardPlaced(
+        env,
+        { id: state.fileId, storage: 'local', driveId: '' },
+        { permanent: true },
+      );
+      return;
+    }
+    if (!state.driveId) return;
+    const attached = await env.DB.prepare(
+      "SELECT 1 AS present FROM files WHERE drive_id = ? AND status = 'active' LIMIT 1",
+    )
+      .bind(state.driveId)
+      .first<{ present: number }>();
+    if (attached) return;
+    await discardPlaced(
+      env,
+      { id: '', storage: 'drive', driveId: state.driveId },
+      { permanent: true },
+    );
+  } catch (error) {
+    console.error(`Pembuangan berkas hasil unggah job gagal: ${String(error)}`);
+  }
 }

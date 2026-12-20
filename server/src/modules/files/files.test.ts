@@ -743,14 +743,16 @@ describe('attachFiles', () => {
     expect(others.message).toBe(unknown.message);
     expect((await files())[0]?.owner_type).toBe('');
     expect(
+      // satu UPDATE klaim + satu penjaga hitungan (berlaku untuk semua jenis pemilik)
       await planAttachFiles(env, [mine.id], 'item', 'item-1', undefined, 'admin@gmail.com'),
-    ).toHaveLength(1);
+    ).toHaveLength(2);
   });
 
   test('menerima id ganda; planAttachFiles menghasilkan pernyataan untuk batch pemanggil', async () => {
     const a = await up();
     const statements = await planAttachFiles(env, [a.id, a.id], 'item', 'item-1');
-    expect(statements).toHaveLength(1);
+    // satu UPDATE klaim (id ganda digabung) + satu penjaga hitungan
+    expect(statements).toHaveLength(2);
     expect((await files())[0]?.owner_id).toBe('');
     await env.DB.batch(statements);
     expect((await files())[0]?.owner_id).toBe('item-1');

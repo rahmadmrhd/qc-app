@@ -62,6 +62,8 @@ export interface MigrateItem {
   id: string;
   outcome: 'moved' | 'skipped' | 'failed';
   reason?: string;
+  /** Berhasil dipindah tetapi verifikasi tidak penuh (mis. Drive tak memberi MD5). */
+  warning?: string;
 }
 
 export interface MigrateReport {
@@ -70,6 +72,8 @@ export interface MigrateReport {
   moved: number;
   skipped: number;
   failed: number;
+  /** Jumlah yang terpindah dengan peringatan verifikasi. */
+  warnings: number;
   /** Total byte yang dipindah (dry-run: menurut ukuran di basis data). */
   bytes: number;
   items: MigrateItem[];
@@ -123,23 +127,6 @@ interface Candidate {
   target: MigrateTarget;
   /** MD5 yang diketahui dari basis data (blob); `undefined` = tanya Drive. */
   md5?: string;
-}
-
-/** Aliran yang meneruskan byte apa adanya sambil menghitung MD5-nya. */
-function withMd5(body: ReadableStream<Uint8Array>): {
-  stream: ReadableStream<Uint8Array>;
-  digest: () => string;
-} {
-  const hash = createHash('md5');
-  const stream = body.pipeThrough(
-    new TransformStream<Uint8Array, Uint8Array>({
-      transform(chunk, controller) {
-        hash.update(chunk);
-        controller.enqueue(chunk);
-      },
-    }),
-  );
-  return { stream, digest: () => hash.digest('hex') };
 }
 
 async function pageOfFiles(env: Env, afterId: string): Promise<Candidate[]> {
@@ -219,24 +206,45 @@ async function migrateOne(
     if (folderId === '') return skip('folder Drive tidak dapat ditentukan');
     if (!apply) return { item: { id: candidate.id, outcome: 'moved' }, bytes: candidate.size };
 
-    // Sudah ada di lokal dengan ukuran sama dengan catatan: tidak perlu mengunduh lagi, cukup ubah barisnya.
-    const existing = await store.get(candidate.id);
+    // MD5 yang diharapkan diambil SEBELUM menulis apa pun (blob: dari basis data, berkas: dari Drive).
+    const expectedMd5 = (candidate.md5 ?? (await source.md5Of(folderId, candidate.driveId)) ?? '')
+      .trim()
+      .toLowerCase();
+    let warning: string | undefined;
+    if (expectedMd5 === '') {
+      warning = 'MD5 Drive tidak tersedia: hanya ukuran yang diverifikasi';
+    }
+
+    // Sudah ada di lokal: dianggap selesai HANYA bila ukuran sama DAN (bila MD5 diketahui) isinya sama.
     let moved = candidate.size;
-    if (existing !== null) await existing.body.cancel();
-    if (existing === null || existing.size !== candidate.size) {
+    let present = false;
+    const existing = await store.get(candidate.id);
+    if (existing !== null) {
+      if (existing.size === candidate.size) {
+        if (expectedMd5 === '') {
+          await existing.body.cancel();
+          present = true;
+        } else {
+          const hash = createHash('md5');
+          for await (const chunk of existing.body as unknown as AsyncIterable<Uint8Array>) {
+            hash.update(chunk);
+          }
+          present = hash.digest('hex') === expectedMd5;
+        }
+      } else await existing.body.cancel();
+    }
+    if (!present) {
       const download = await source.download(candidate.driveId, folderId);
       if (download === null) return skip('berkas tidak ada di Drive');
-      const { stream, digest } = withMd5(download.body);
       let stored: { size: number };
       try {
-        stored = await store.put(candidate.id, stream, { size: download.size });
+        // MD5 dan ukuran diperiksa DI DALAM put, sebelum berkas diberi nama akhir: gagal = tak ada berkas tersisa.
+        stored = await store.put(candidate.id, download.body, {
+          size: download.size,
+          ...(expectedMd5 === '' ? {} : { md5: expectedMd5 }),
+        });
       } catch (error) {
         return fail(`tulis lokal gagal: ${error instanceof Error ? error.message : String(error)}`);
-      }
-      const expectedMd5 = candidate.md5 ?? (await source.md5Of(folderId, candidate.driveId));
-      if (expectedMd5 !== undefined && expectedMd5 !== '' && digest() !== expectedMd5) {
-        await store.delete(candidate.id);
-        return fail('MD5 hasil tulis tidak sama dengan MD5 Drive');
       }
       if (
         candidate.target.kind === 'blob' &&
@@ -254,7 +262,10 @@ async function migrateOne(
       if (!(await rowStillExists(env, candidate))) await store.delete(candidate.id);
       return skip('baris sudah berubah selama dipindah');
     }
-    return { item: { id: candidate.id, outcome: 'moved' }, bytes: moved };
+    return {
+      item: { id: candidate.id, outcome: 'moved', ...(warning === undefined ? {} : { warning }) },
+      bytes: moved,
+    };
   } catch (error) {
     return fail(error instanceof Error ? error.message : String(error));
   }
@@ -276,6 +287,7 @@ export async function migrateFilesToLocal(
     moved: 0,
     skipped: 0,
     failed: 0,
+    warnings: 0,
     bytes: 0,
     items: [],
   };
@@ -294,6 +306,7 @@ export async function migrateFilesToLocal(
         const { item, bytes } = await migrateOne(env, store, source, candidate, options.apply);
         report.items.push(item);
         report[item.outcome]++;
+        if (item.warning !== undefined) report.warnings++;
         report.bytes += bytes;
       }
       cursor = (page[page.length - 1] as Candidate).id;
@@ -337,9 +350,10 @@ export function formatReport(report: MigrateReport): string {
   const lines: string[] = [];
   for (const item of report.items) {
     if (item.outcome !== 'moved') lines.push(`${item.outcome} ${item.id}: ${item.reason ?? ''}`);
+    else if (item.warning !== undefined) lines.push(`peringatan ${item.id}: ${item.warning}`);
   }
   lines.push(
-    `${report.dryRun ? 'Akan dipindah' : 'Dipindah'}: ${report.moved}, dilewati: ${report.skipped}, gagal: ${report.failed}, total ${report.bytes} byte`,
+    `${report.dryRun ? 'Akan dipindah' : 'Dipindah'}: ${report.moved}, dilewati: ${report.skipped}, gagal: ${report.failed}, peringatan: ${report.warnings}, total ${report.bytes} byte`,
   );
   return lines.join('\n');
 }

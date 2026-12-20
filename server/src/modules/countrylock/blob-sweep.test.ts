@@ -3,7 +3,7 @@ import { utimesSync } from 'node:fs';
 import { join } from 'node:path';
 import { createLocalFileStore } from '@server/core/file-store';
 import { createTestEnv, type TestEnv } from '@server-test/test-env';
-import { ensureBlobFolder, getBlob, storeBlob } from './blob-store';
+import { ensureBlobFolder, getBlob, storeBlob, withBlobLock } from './blob-store';
 import { sha256Hex } from './hash';
 import { BLOB_ORPHAN_GRACE_MS, sweepOrphanBlobs } from './sweep';
 import {
@@ -277,6 +277,46 @@ describe('penyimpanan lokal (FILES_STORAGE_DEFAULT=local)', () => {
     const old = new Date(T0 - 2 * BLOB_ORPHAN_GRACE_MS);
     utimesSync(path, old, old);
     later(BLOB_ORPHAN_GRACE_MS + DAY);
+    expect(await sweepOrphanBlobs(env)).toEqual({ blobs: 0, driveFiles: 0 });
+    expect(await local().exists(sha)).toBe(true);
+  });
+
+  test('balapan penyapu vs unggah ulang: berkas dan baris selalu ada sesudahnya (kedua urutan)', async () => {
+    for (const order of ['sweep-first', 'store-first'] as const) {
+      const bytes = bytesOf(order === 'sweep-first' ? 60 : 70);
+      const sha = await sha256Hex(bytes);
+      await local().put(sha, bytes);
+      const path = join(env.FILES_DIR as string, 'blobs', sha.slice(0, 2), sha);
+      const old = new Date(T0 - 2 * BLOB_ORPHAN_GRACE_MS);
+      utimesSync(path, old, old);
+      later(BLOB_ORPHAN_GRACE_MS + DAY);
+      const sweep = () => sweepOrphanBlobs(env);
+      const store = () => storeBlob(env, { sha256: sha, bytes });
+      // Satu kunci menahan keduanya sehingga urutan antre dapat ditentukan.
+      await withBlobLock(sha, async () => {
+        if (order === 'sweep-first') void Promise.all([sweep(), store()]).then(() => undefined);
+        else void Promise.all([store(), sweep()]).then(() => undefined);
+      });
+      await withBlobLock(sha, async () => undefined);
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      expect(await local().exists(sha)).toBe(true);
+      expect(await blobRow(sha)).toMatchObject({ storage: 'local' });
+    }
+  });
+
+  test('storeBlob menulis ulang berkas lokal yang hilang walau barisnya ada', async () => {
+    const sha = await sha256Hex(bytesOf(80));
+    await storeBlob(env, { sha256: sha, bytes: bytesOf(80) });
+    await local().delete(sha);
+    await storeBlob(env, { sha256: sha, bytes: bytesOf(80) });
+    expect(await local().exists(sha)).toBe(true);
+  });
+
+  test('storeBlob pada baris yang ada menyegarkan created_at sehingga tak disapu', async () => {
+    const sha = await sha256Hex(bytesOf(90));
+    await storeBlob(env, { sha256: sha, bytes: bytesOf(90) });
+    later(BLOB_ORPHAN_GRACE_MS + DAY);
+    await storeBlob(env, { sha256: sha, bytes: bytesOf(90) });
     expect(await sweepOrphanBlobs(env)).toEqual({ blobs: 0, driveFiles: 0 });
     expect(await local().exists(sha)).toBe(true);
   });

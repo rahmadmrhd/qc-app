@@ -22,7 +22,7 @@ import {
   insertFileStmt,
   toFile,
 } from './repo';
-import { resizeImage } from './resize';
+import { resizeWith } from './resize';
 
 export const DRIVE_FOLDER_NAME = 'QC App Files';
 
@@ -71,7 +71,7 @@ function toFileDto(file: FileRecord): FileDto {
 
 /**
  * Unggah gambar. Urutan (Spek 8.2): penyimpanan (`FILES_STORAGE_DEFAULT`: lokal atau Drive) DULU, lalu baris database. Bila
- * database gagal setelah itu, berkas dibuang (best effort; yang tersisa dibersihkan cron) dan pengguna melihat galat jelas.
+ * database gagal setelah itu, berkas dibuang (best effort; bila pembuangan juga gagal, berkas yatim itu hanya tercatat di log dan perlu dibersihkan manual: tak ada penyapu `objects/` atau Drive untuk berkas tanpa baris) dan pengguna melihat galat jelas.
  * Bila penyimpanan gagal, tidak ada baris database sama sekali. Aman diulang.
  */
 export async function uploadFile(
@@ -292,15 +292,18 @@ async function sizedContent(
   readOriginal: () => Promise<Uint8Array | null>,
 ): Promise<{ bytes: Uint8Array; mime: string }> {
   const local = env.FILES_DIR ? storeFor(env, 'local') : null;
-  const cached = await local?.getDerived(record.id, width);
+  // Cache varian hanyalah akselerasi: galat I/O `FILES_DIR` (izin, disk) dianggap "tidak ada" dan tak boleh merusak
+  // berkas aslinya (mis. berkas Drive tetap dapat disajikan lewat resize tanpa cache).
+  const cached = await local?.getDerived(record.id, width).catch((error: unknown) => {
+    console.error(`Varian ${width} berkas ${record.id} tak terbaca: ${String(error)}`);
+    return null;
+  });
   if (cached) return { bytes: cached, mime: 'image/webp' };
   const key = `${local?.root ?? ''}:${record.id}:${width}`;
   const running = resizing.get(key);
   if (running) return running;
   const job = (async () => {
-    const original = await readOriginal();
-    if (!original) throw appError('NOT_FOUND', 'Isi berkas tidak ditemukan');
-    const out = await resizeImage(original, width);
+    const out = await resizeWith(readOriginal, width);
     await local?.putDerived(record.id, width, out.bytes).catch((error: unknown) => {
       console.error(`Varian ${width} berkas ${record.id} gagal disimpan: ${String(error)}`);
     });
@@ -376,7 +379,9 @@ export async function planAttachFiles(
   // Gambar serial / lampiran LP: dua aksi serentak oleh pengunggah yang sama tidak boleh memasang unggahan yang sama
   // ke dua entitas (BU berbeda). `UPDATE ... AND owner_type = ''` hanya membuat pemasang kedua tak mengubah baris;
   // penjaga hitungan ini membatalkan seluruh batch bila ada berkas yang tidak berakhir milik target ini.
-  if ((ownerType === 'serial' || ownerType === 'serialreport') && toClaim.length > 0) {
+  // Berlaku untuk SEMUA jenis pemilik (item, stiker, logo QR, ...): penyapu unggahan yatim dapat menandai berkas
+  // `pending_delete` tepat sebelum klaim; tanpa penjaga ini klaim 0 baris diam-diam dan entitas merujuk berkas yang segera dibuang.
+  if (toClaim.length > 0) {
     claims.push(
       env.DB.prepare(
         `SELECT CASE WHEN (SELECT COUNT(*) FROM files WHERE id IN (${toClaim

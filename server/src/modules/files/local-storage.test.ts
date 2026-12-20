@@ -187,7 +187,7 @@ describe('?size= (varian ukuran)', () => {
   test('permintaan serentak ke varian yang sama = satu resize dan hasil identik', async () => {
     const { saved } = await uploadPng(2000, 1000);
     await claimAsLogo(saved.id);
-    const spy = spyOn(resizeModule, 'resizeImage');
+    const spy = spyOn(resizeModule, 'resizeWith');
     try {
       const results = await Promise.all(
         Array.from({ length: 6 }, () => readFile(env, { id: saved.id, size: '640' }, VIEWER)),

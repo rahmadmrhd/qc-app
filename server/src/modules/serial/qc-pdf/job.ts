@@ -7,7 +7,7 @@ import { defaultStorage, type FileStorage, storeFor } from '@server/core/file-st
 import { newId } from '@server/core/id';
 import { redactSecrets } from '@server/core/redact';
 import { liveWhere } from '@server/core/soft-delete';
-import { discardPlaced } from '@server/modules/files/placement';
+import { discardUnattachedPlaced } from '@server/modules/files/placement';
 import { findActiveFile, insertFileStmt } from '@server/modules/files/repo';
 import { markFilesPendingDelete, purgePendingFilesById } from '@server/modules/files/service';
 import { insertJobStmt } from '@server/modules/jobs/repo';
@@ -349,33 +349,8 @@ async function discardSupersededPdfs(env: Env, resultId: string): Promise<void> 
 }
 
 /** Membuang berkas hasil unggah job ini HANYA bila belum terpasang di baris `files` aktif mana pun. */
-async function dropUnattachedFile(env: Env, state: PdfJobState): Promise<void> {
-  try {
-    if (state.placed && state.fileId) {
-      const attached = await env.DB.prepare(
-        "SELECT 1 AS present FROM files WHERE id = ? AND status = 'active' LIMIT 1",
-      )
-        .bind(state.fileId)
-        .first<{ present: number }>();
-      if (attached) return;
-      await discardPlaced(
-        env,
-        { id: state.fileId, storage: 'local', driveId: '' },
-        { permanent: true },
-      );
-      return;
-    }
-    if (!state.driveId) return;
-    const attached = await env.DB.prepare(
-      "SELECT 1 AS present FROM files WHERE drive_id = ? AND status = 'active' LIMIT 1",
-    )
-      .bind(state.driveId)
-      .first<{ present: number }>();
-    if (attached) return;
-    await viaBridge(() => getBridge(env).deleteFile(state.driveId as string));
-  } catch {
-    // pembersihan best-effort
-  }
+function dropUnattachedFile(env: Env, state: PdfJobState): Promise<void> {
+  return discardUnattachedPlaced(env, state);
 }
 
 export const serialQcPdfHandler: JobHandler = {

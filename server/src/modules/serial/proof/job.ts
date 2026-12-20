@@ -7,7 +7,7 @@ import { dropCachedFile } from '@server/core/file-cache';
 import { defaultStorage, type FileStorage, storeFor } from '@server/core/file-store';
 import { newId } from '@server/core/id';
 import { folderIdOf, SETTING_DRIVE_FOLDER_ID } from '@server/core/settings';
-import { discardPlaced } from '@server/modules/files/placement';
+import { discardUnattachedPlaced } from '@server/modules/files/placement';
 import { insertFileStmt } from '@server/modules/files/repo';
 import { ensureDriveFolder } from '@server/modules/files/service';
 import { insertJobStmt } from '@server/modules/jobs/repo';
@@ -294,19 +294,8 @@ export const serialProofHandler: JobHandler = {
       }
     })();
     // Berkas yang sudah terunggah tapi tak jadi dipakai dibuang agar percobaan ulang tak menggandakannya.
-    if (state.driveId) {
-      await discardPlaced(
-        env,
-        { id: '', storage: 'drive', driveId: state.driveId },
-        { permanent: true },
-      ).catch(() => undefined);
-    } else if (state.placed && state.fileId) {
-      await discardPlaced(
-        env,
-        { id: state.fileId, storage: 'local', driveId: '' },
-        { permanent: true },
-      ).catch(() => undefined);
-    }
+    // Hanya bila belum terpasang di baris `files` aktif (job yang sudah komit lalu gagal tak boleh membuang berkas pakai).
+    await discardUnattachedPlaced(env, state);
     if (state.stamped && env.PROOF_STORE) {
       await env.PROOF_STORE.remove(state.stamped).catch(() => undefined);
     }

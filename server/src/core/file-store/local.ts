@@ -64,6 +64,7 @@ export function createLocalFileStore(root: string): LocalFileStore {
     // Nama sementara unik per penulisan: dua `put` serentak ke kunci yang sama (blob beralamat isi) tak saling merusak.
     const partial = join(tmpDir, `${key}.${crypto.randomUUID()}.partial`);
     const hasher = SHA256_PATTERN.test(key) ? new Bun.CryptoHasher('sha256') : null;
+    const md5 = options.md5 === undefined ? null : new Bun.CryptoHasher('md5');
     let size = 0;
     const handle = await open(partial, 'wx');
     try {
@@ -74,6 +75,7 @@ export function createLocalFileStore(root: string): LocalFileStore {
           offset += bytesWritten;
         }
         hasher?.update(chunk);
+        md5?.update(chunk);
         size += chunk.length;
       };
       if (data instanceof Uint8Array) {
@@ -91,6 +93,9 @@ export function createLocalFileStore(root: string): LocalFileStore {
       }
       if (hasher !== null && hasher.digest('hex') !== key) {
         throw new Error('Isi blob tidak cocok dengan sha256-nya');
+      }
+      if (md5 !== null && md5.digest('hex') !== options.md5?.toLowerCase()) {
+        throw new Error('MD5 hasil tulis tidak sama dengan MD5 yang diharapkan');
       }
       await handle.sync();
     } catch (error) {

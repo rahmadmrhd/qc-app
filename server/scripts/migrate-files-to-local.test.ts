@@ -171,6 +171,53 @@ describe('migrateFilesToLocal: berkas', () => {
     expect(await rowOf(file.id)).toMatchObject({ storage: 'drive', drive_id: file.driveId });
   });
 
+  test('MD5 salah lalu dijalankan ulang dengan MD5 benar: berhasil, tanpa sisa berkas rusak', async () => {
+    const file = await seedDriveFile('isi-benar');
+    const source = createDriveSource(env);
+    const bad = await run(true, {
+      source: { ...source, md5Of: async () => createHash('md5').update('lain').digest('hex') },
+    });
+    expect(bad).toMatchObject({ moved: 0, failed: 1 });
+    expect(await localText(file.id)).toBeNull();
+    const again = await run(true);
+    expect(again).toMatchObject({ moved: 1, failed: 0, warnings: 0 });
+    expect(await localText(file.id)).toBe('isi-benar');
+  });
+
+  test('berkas lokal berukuran sama tetapi isi beda tidak dianggap selesai (MD5 dibandingkan)', async () => {
+    const file = await seedDriveFile('abcdef');
+    await store.put(file.id, text('ghijkl'));
+    const report = await run(true);
+    expect(report).toMatchObject({ moved: 1, failed: 0 });
+    expect(await localText(file.id)).toBe('abcdef');
+  });
+
+  test('berkas lokal berisi sama dianggap selesai tanpa mengunduh ulang', async () => {
+    const file = await seedDriveFile('abcdef');
+    await store.put(file.id, text('abcdef'));
+    const source = createDriveSource(env);
+    let downloads = 0;
+    const report = await run(true, {
+      source: {
+        ...source,
+        download: async (...args) => {
+          downloads++;
+          return source.download(...args);
+        },
+      },
+    });
+    expect(report.moved).toBe(1);
+    expect(downloads).toBe(0);
+  });
+
+  test('Drive tidak memberi MD5 = tetap pindah tetapi dilaporkan sebagai peringatan', async () => {
+    const file = await seedDriveFile('isi');
+    const source = createDriveSource(env);
+    const report = await run(true, { source: { ...source, md5Of: async () => undefined } });
+    expect(report).toMatchObject({ moved: 1, failed: 0, warnings: 1 });
+    expect(formatReport(report)).toContain(`peringatan ${file.id}`);
+  });
+
   test('ukuran dari Drive tidak sama dengan byte yang tertulis = gagal', async () => {
     const file = await seedDriveFile('isi-lengkap');
     const source = createDriveSource(env);
@@ -293,6 +340,7 @@ describe('antarmuka CLI', () => {
       moved: 1,
       skipped: 1,
       failed: 1,
+      warnings: 0,
       bytes: 7,
       items: [
         { id: 'a', outcome: 'moved' },
@@ -302,6 +350,6 @@ describe('antarmuka CLI', () => {
     });
     expect(text).toContain('skipped b: folder');
     expect(text).toContain('failed c: md5');
-    expect(text).toContain('Dipindah: 1, dilewati: 1, gagal: 1, total 7 byte');
+    expect(text).toContain('Dipindah: 1, dilewati: 1, gagal: 1, peringatan: 0, total 7 byte');
   });
 });
