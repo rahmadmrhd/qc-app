@@ -7,8 +7,10 @@ import { createTestEnv, type TestEnv } from '@server-test/test-env';
 import { insertFileStmt } from './repo';
 import {
   LOCAL_ORPHAN_GRACE_MS,
+  ORPHAN_OBJECT_GRACE_MS,
   SWEEP_UNATTACHED_ACTION,
   sweepOrphanDerived,
+  sweepOrphanObjects,
   sweepUnattachedUploads,
   UNATTACHED_UPLOAD_MAX_AGE_MS,
 } from './sweep';
@@ -181,5 +183,53 @@ describe('sweepOrphanDerived', () => {
   test('tanpa FILES_DIR atau folder belum ada = tidak melakukan apa-apa dan tidak melempar', async () => {
     expect(await sweepOrphanDerived(env)).toBe(0);
     expect(await sweepOrphanDerived({ ...env, FILES_DIR: undefined })).toBe(0);
+  });
+});
+
+describe('sweepOrphanObjects', () => {
+  const root = () => env.FILES_DIR as string;
+
+  async function seedObject(id: string, ageMs: number, bucket = id.slice(-2)): Promise<string> {
+    const dir = join(root(), 'objects', bucket);
+    await mkdir(dir, { recursive: true });
+    const path = join(dir, id);
+    await writeFile(path, 'x');
+    const at = new Date(env.clock.now() - ageMs);
+    await utimes(path, at, at);
+    return path;
+  }
+
+  test('berkas asli tanpa baris files dan lebih tua dari 24 jam dibuang', async () => {
+    const orphan = await seedObject(newId(), ORPHAN_OBJECT_GRACE_MS + 60_000);
+    expect(await sweepOrphanObjects(env)).toBe(1);
+    expect(existsSync(orphan)).toBe(false);
+  });
+
+  test('berkas dengan baris files (apa pun statusnya) dan berkas baru tidak dibuang', async () => {
+    const active = await seedFile('item', DAY);
+    const pending = await seedFile('', DAY, 'pending_delete');
+    const a = await seedObject(active, 5 * DAY);
+    const b = await seedObject(pending, 5 * DAY);
+    const fresh = await seedObject(newId(), 2 * HOUR);
+    expect(await sweepOrphanObjects(env)).toBe(0);
+    for (const path of [a, b, fresh]) expect(existsSync(path)).toBe(true);
+  });
+
+  test('nama bukan ULID atau folder bucket tak sesuai id diabaikan', async () => {
+    const odd = join(root(), 'objects', 'zz', 'catatan.txt');
+    await mkdir(join(root(), 'objects', 'zz'), { recursive: true });
+    await writeFile(odd, 'x');
+    const at = new Date(env.clock.now() - 5 * DAY);
+    await utimes(odd, at, at);
+    const id = newId();
+    const wrongBucket = await seedObject(id, 5 * DAY, id.slice(-2) === '00' ? '01' : '00');
+    expect(await sweepOrphanObjects(env)).toBe(0);
+    expect(existsSync(odd)).toBe(true);
+    expect(existsSync(wrongBucket)).toBe(true);
+  });
+
+  test('tanpa FILES_DIR atau folder belum ada = tidak melakukan apa-apa dan tidak melempar', async () => {
+    expect(await sweepOrphanObjects(env)).toBe(0);
+    expect(await sweepOrphanObjects({ ...env, FILES_DIR: undefined })).toBe(0);
   });
 });

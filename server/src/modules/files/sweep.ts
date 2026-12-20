@@ -13,6 +13,8 @@ const DAY_MS = 24 * HOUR_MS;
 export const UNATTACHED_UPLOAD_MAX_AGE_MS = 7 * DAY_MS;
 /** Hasil resize tanpa baris `files` dan `tmp/*.partial` baru tak disentuh: mungkin sedang ditulis. */
 export const LOCAL_ORPHAN_GRACE_MS = HOUR_MS;
+/** Berkas asli di `objects/` tanpa baris `files` baru dibuang setelah selang ini (jauh di atas jeda tulis berkas dan komit DB). */
+export const ORPHAN_OBJECT_GRACE_MS = DAY_MS;
 /** Aksi audit ringkasan penyapu unggahan yatim. */
 export const SWEEP_UNATTACHED_ACTION = 'files.sweep_unattached';
 
@@ -116,6 +118,42 @@ export async function sweepOrphanDerived(env: Env): Promise<number> {
     }
   } catch (error) {
     console.error(`penyapu berkas sementara .partial gagal: ${String(error)}`);
+  }
+  return removed;
+}
+
+/**
+ * Membuang berkas asli di `objects/<2 karakter>/<id>` yang tak punya baris `files` (proses mati di antara tulis berkas
+ * dan komit DB, atau penghapusan berhenti di tengah) dan terakhir berubah lebih dari 24 jam lalu. Baris dengan status
+ * apa pun dianggap ada (berkas `pending_delete` dibuang job pembersih, bukan di sini). Hanya menyentuh jalur
+ * `objects/<xx>/<ULID>` yang `xx`-nya sama dengan dua karakter terakhir id; selain itu diabaikan. Tidak pernah melempar.
+ * Mengembalikan jumlah berkas yang dibuang.
+ */
+export async function sweepOrphanObjects(env: Env): Promise<number> {
+  const root = env.FILES_DIR;
+  if (root === undefined || root === '') return 0;
+  const cutoff = nowOf(env) - ORPHAN_OBJECT_GRACE_MS;
+  let removed = 0;
+  try {
+    const objectsRoot = join(root, 'objects');
+    for (const bucket of await entriesOf(objectsRoot)) {
+      const bucketDir = join(objectsRoot, bucket);
+      const candidates: string[] = [];
+      for (const name of await entriesOf(bucketDir)) {
+        if (!isUlid(name) || name.slice(-2) !== bucket) continue;
+        const mtime = await modifiedAt(join(bucketDir, name));
+        if (mtime !== null && mtime < cutoff) candidates.push(name);
+      }
+      if (candidates.length === 0) continue;
+      const known = await existingIds(env, candidates);
+      for (const id of candidates) {
+        if (known.has(id)) continue;
+        await rm(join(bucketDir, id), { force: true });
+        removed++;
+      }
+    }
+  } catch (error) {
+    console.error(`penyapu berkas asli yatim gagal: ${String(error)}`);
   }
   return removed;
 }
