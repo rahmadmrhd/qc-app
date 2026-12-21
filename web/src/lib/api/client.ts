@@ -14,6 +14,7 @@ import {
   ERROR_CODES,
   type ErrorCode,
 } from '@shared/contract';
+import { observeServerBuild } from '@/app/pwa/build-id';
 import { beginBusy } from '@/app/pwa/busy';
 import { raiseOutdatedLevel } from '@/app/pwa/client-outdated';
 import { isDesktop } from '@/lib/platform';
@@ -241,6 +242,7 @@ export function createApiClient(options: ApiClientOptions = {}): ApiCall {
       if (error instanceof ApiError) throw error;
       throw new ApiError('UNAVAILABLE', 'Tidak ada koneksi', '-', undefined, { cause: error });
     }
+    observeServerBuild(responseHeaders);
     return finishResponse(
       id,
       input,

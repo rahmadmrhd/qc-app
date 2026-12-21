@@ -374,3 +374,44 @@ describe('perilaku', () => {
     expect(res.headers.get('content-length')).toBeNull();
   });
 });
+
+describe('id build web (X-QC-Build)', () => {
+  const serve = (build: string | null) => {
+    respond = (_s, res) => {
+      res.writeHead(200, {
+        'Content-Type': 'application/json',
+        ...(build === null ? {} : { 'X-QC-Build': build }),
+      });
+      res.end('{"ok":true}');
+    };
+  };
+
+  test('id sah dari server diteruskan ke onServerBuild; header tetap sampai ke renderer', async () => {
+    serve('abc123def456');
+    const seen: string[] = [];
+    const res = await proxy({ onServerBuild: (id) => seen.push(id) })(req('/api/v1/me'));
+    expect(res.status).toBe(200);
+    expect(seen).toEqual(['abc123def456']);
+    expect(res.headers.get('x-qc-build')).toBe('abc123def456');
+  });
+
+  test('header hilang atau tak sah tidak memanggil onServerBuild', async () => {
+    const seen: string[] = [];
+    const handler = proxy({ onServerBuild: (id) => seen.push(id) });
+    serve(null);
+    await handler(req('/api/v1/me'));
+    serve('BUKAN id!');
+    await handler(req('/api/v1/me'));
+    expect(seen).toEqual([]);
+  });
+
+  test('onServerBuild yang melempar tidak mengganggu respons', async () => {
+    serve('abc123def456');
+    const res = await proxy({
+      onServerBuild: () => {
+        throw new Error('gagal');
+      },
+    })(req('/api/v1/me'));
+    expect(res.status).toBe(200);
+  });
+});
