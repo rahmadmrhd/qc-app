@@ -58,7 +58,8 @@ services:
     # init: proses 1 kecil yang meneruskan sinyal dan menuai proses yatim; healthcheck ada di image.
     init: true
     restart: unless-stopped
-    mem_limit: 256m
+    # Batas memori qc-app per lingkungan lewat .env (keputusan pemilik 2026-12-21); resize gambar (sharp) butuh ruang lebih.
+    mem_limit: ${QC_APP_MEM_LIMIT:-256m}
     cap_drop:
       - ALL
     security_opt:

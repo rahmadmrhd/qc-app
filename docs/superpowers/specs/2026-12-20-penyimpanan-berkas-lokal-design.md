@@ -118,3 +118,5 @@ Tanpa migrasi massal saat rilis: berkas lama tetap `storage = 'drive'` dan terba
 - Bagian 4 (web): `stickerGuides.thumbnail` ditandai deprecated per rute lewat `DEPRECATED_ROUTES` (mekanisme baru di `shared/api-versions.ts` karena `API_GROUP_VERSIONS` hanya per kelompok; disetujui pemilik produk 2026-12-20); `stickerGuides.upload` menerima thumbnail opsional dan mengabaikannya; kolom `thumb`/`thumb_mime` dibuang migrasi contract di rilis berikutnya (Task 8).
 
 Tidak ada pertanyaan terbuka.
+
+- 2026-12-21 (disetujui pemilik produk): batas memori `qc-app` di `deploy/compose.yml` diatur lewat `QC_APP_MEM_LIMIT` (bawaan `256m`, sama seperti sebelumnya), karena resize gambar dengan `sharp` menambah kebutuhan memori.

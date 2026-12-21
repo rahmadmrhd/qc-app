@@ -8,3 +8,4 @@ feat(serial): serialProofs.get menerima ?size= untuk foto bukti selesai; galeri 
 change(web): logo QR dan gambar sisip Markdown memakai files.get?size= (bukan berkas asli)
 change(files): unggahan gambar yang header dimensinya tidak terbaca ditolak (sebelumnya memakai klaim klien)
 change(files): penyapu berkas asli yatim di disk (tanpa baris files, lebih tua dari 24 jam)
+chore(deploy): batas memori qc-app diatur lewat QC_APP_MEM_LIMIT di .env (bawaan 256m)

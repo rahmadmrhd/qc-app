@@ -292,7 +292,11 @@ describe('deploy: compose.yml qc-app', () => {
 
   test('port hanya ke loopback host, memori dibatasi, bergantung pada qc-db yang sehat', () => {
     expect(app.ports).toEqual(['127.0.0.1:${APP_PORT:?APP_PORT wajib diisi}:8788']);
-    expect(app.mem_limit).toBe('256m');
+    expect(app.mem_limit).toBe('${QC_APP_MEM_LIMIT:-256m}');
+    expectInEnvExample(
+      ['QC_APP_MEM_LIMIT'],
+      'Variabel memori qc-app yang dipakai compose belum tercantum di deploy/.env.example',
+    );
     expect(app.restart).toBe('unless-stopped');
     expect(app.depends_on).toEqual({ 'qc-db': { condition: 'service_healthy' } });
   });
