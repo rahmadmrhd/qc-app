@@ -785,7 +785,7 @@ describe('ruang kerja gaya editor (Task 9): struktur dasar', () => {
 });
 
 describe('gerbang inject router (G4, langkah 4, Task 4)', () => {
-  test('router out-of-sync: tombol Inject (Tunggal) dinonaktifkan dengan teks blokir G4, dan "Buka sinkron router" membuka RouterSyncDialog', async () => {
+  test('router out-of-sync: tombol Inject (Tunggal) dinonaktifkan dengan teks blokir G4; sinkron hanya dari segmen Router di bilah status, yang menjadi peringatan', async () => {
     const { bridge } = setup();
     await selectBrandAndFirmware();
     await waitFor(() => expect(injectButton()).toBeEnabled());
@@ -798,12 +798,15 @@ describe('gerbang inject router (G4, langkah 4, Task 4)', () => {
     await waitFor(() => expect(injectButton()).toBeDisabled());
     expect(screen.getByText('Router belum sinkron dengan konfigurasi terbaru')).toBeInTheDocument();
 
-    const openSync = screen.getByRole('button', { name: 'Buka sinkron router' });
-    await userEvent.click(openSync);
+    expect(screen.queryByRole('button', { name: 'Buka sinkron router' })).toBeNull();
+    const segment = screen.getByRole('button', { name: /^Router.*belum sinkron$/ });
+    expect(segment).toHaveClass('text-warning-text');
+    await userEvent.click(segment);
+    await userEvent.click(await screen.findByRole('button', { name: 'Terapkan konfigurasi…' }));
     expect(await screen.findByText(/Terapkan konfigurasi router/)).toBeInTheDocument();
   });
 
-  test('router in-sync: tombol "Buka sinkron router" tidak tampil, Inject tidak diblokir karenanya', async () => {
+  test('router in-sync: segmen Router di bilah status tanpa peringatan, Inject tidak diblokir karenanya', async () => {
     const { bridge } = setup();
     await selectBrandAndFirmware();
     await waitFor(() => expect(injectButton()).toBeEnabled());
@@ -814,7 +817,7 @@ describe('gerbang inject router (G4, langkah 4, Task 4)', () => {
     });
 
     expect(injectButton()).toBeEnabled();
-    expect(screen.queryByRole('button', { name: 'Buka sinkron router' })).toBeNull();
+    expect(screen.queryByText(/belum sinkron$/)).toBeNull();
   });
 
   test('mode Multi, router out-of-sync, draft kosong (tanpa blokir draft): pesan G4 didorong lewat setBlocked (mesin Multi, bukan hanya tampilan non-berjalan) DAN tampil di bar status, sama dengan mode Tunggal', async () => {
@@ -944,17 +947,17 @@ describe('penampil web perangkat (jembatan v16, mode tunggal)', () => {
     await pickSelect(screen, 'Merk', 'Mikrotik');
   };
 
-  test('Lihat perangkat membuka sasaran merk terpilih saja (tanpa URL atau IP) dan nonaktif tanpa Merk', async () => {
+  test('ping hijau: penampil terbuka sendiri dengan sasaran merk terpilih saja (tanpa URL atau IP); Lihat perangkat nonaktif tanpa Merk', async () => {
     const { bridge } = setup();
     await screen.findByRole('combobox', { name: 'Merk' });
     expect(screen.getByRole('button', { name: 'Lihat perangkat' })).toBeDisabled();
     await pickSelect(screen, 'Merk', 'Mikrotik');
     const button = screen.getByRole('button', { name: 'Lihat perangkat' });
     await waitFor(() => expect(button).toBeEnabled());
+    const call = { name: 'open', target: { kind: 'single', brandId: FAKE_MIKROTIK_BRAND_ID } };
+    await waitFor(() => expect(openCalls(bridge)).toEqual([call]));
     await userEvent.click(button);
-    expect(openCalls(bridge)).toEqual([
-      { name: 'open', target: { kind: 'single', brandId: FAKE_MIKROTIK_BRAND_ID } },
-    ]);
+    expect(openCalls(bridge)).toEqual([call, call]);
     expect(JSON.stringify(bridge.deviceWebCalls)).not.toMatch(/https?:|192\.168/);
   });
 
@@ -963,12 +966,13 @@ describe('penampil web perangkat (jembatan v16, mode tunggal)', () => {
     const { bridge } = setup({ inject: { run: () => gate.promise } });
     await selectBrandAndFirmware();
     await waitFor(() => expect(injectButton()).toBeEnabled());
+    const before = openCalls(bridge).length;
     await userEvent.click(injectButton());
     // Tanpa dialog modal lagi (Task 9): tombol tetap ada di DOM (bukan tersembunyi di balik overlay).
     await waitFor(() =>
       expect(screen.getByRole('button', { name: 'Lihat perangkat' })).toBeDisabled(),
     );
-    expect(openCalls(bridge)).toHaveLength(0);
+    expect(openCalls(bridge)).toHaveLength(before);
     gate.resolve({ ok: true, stage: 'completed', message: 'Selesai.' });
   });
 
@@ -990,12 +994,15 @@ describe('penampil web perangkat (jembatan v16, mode tunggal)', () => {
     );
     const [button] = screen.getAllByRole('button', { name: 'Lihat perangkat' });
     await waitFor(() => expect(button).toBeEnabled());
+    // Terbuka sendiri saat ping hijau, tetapi lipatan pilihan operator tidak diubah.
+    await waitFor(() => expect(openCalls(bridge)).toHaveLength(1));
+    expect(screen.getByRole('button', { name: 'Buka penampil' })).toBeInTheDocument();
     await userEvent.click(button as HTMLElement);
     expect(await screen.findByRole('button', { name: 'Lipat penampil' })).toHaveAttribute(
       'aria-expanded',
       'true',
     );
-    expect(openCalls(bridge)).toHaveLength(1);
+    expect(openCalls(bridge)).toHaveLength(2);
     expect(JSON.parse(localStorage.getItem('qc.countrylock.workbench') ?? 'null')).toEqual({
       viewerOpen: true,
     });

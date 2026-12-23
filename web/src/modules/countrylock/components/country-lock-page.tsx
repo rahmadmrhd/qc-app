@@ -29,7 +29,7 @@ import { Label } from '@/components/ui/label';
 import { useSidebar } from '@/components/ui/sidebar';
 import { getSession, isAuthenticated } from '@/modules/auth/session';
 import { AUTO_INJECT_WARNING } from '../lib/auto-inject';
-import { bundleErrorMessage } from '../lib/bundle-messages';
+import { bundleBarLabel, bundleErrorMessage } from '../lib/bundle-messages';
 import { driversOf, firmwaresOf, profileChoices } from '../lib/bundle-profile';
 import { describeDataItemSync } from '../lib/data-item-sync';
 import {
@@ -41,8 +41,9 @@ import {
 } from '../lib/layout-prefs';
 import { shiftCandidate } from '../lib/rotation-nav';
 import { tipeOptionsFor } from '../lib/type-firmware';
+import { useAutoDeviceWeb } from '../use-auto-device-web';
 import { useCatalog } from '../use-catalog';
-import { ROUTER_SYNC_BLOCK, routerSyncBlockerOf, useCountryLock } from '../use-country-lock';
+import { routerSyncBlockerOf, useCountryLock } from '../use-country-lock';
 import { useDeviceWeb } from '../use-device-web';
 import { useDraftRows } from '../use-draft-rows';
 import { useInjectTarget } from '../use-inject-target';
@@ -187,21 +188,28 @@ export function CountryLockPage({
   const [viewTarget, setViewTarget] = useState<DeviceWebTarget | null>(null);
   const [selectedMac, setSelectedMac] = useState<string | null>(null);
   const viewerFold = useViewerFold();
-  // Ping perangkat pulih (merah -> hijau): panel web dan Data perangkat masih menampilkan punya perangkat
-  // LAMA (bisa jadi fisiknya sudah berganti, mis. kabel dicabut-pasang atau serial dicatat ulang). Data
-  // perangkat (`info`) sudah dibaca ulang tiap tik ping sukses oleh `useCountryLock`; panel web TIDAK —
-  // ia tetap menampilkan halaman yang sama sampai diminta ulang secara eksplisit.
-  const wasDevicePingable = useRef(state.devicePingable);
-  useEffect(() => {
-    const was = wasDevicePingable.current;
-    wasDevicePingable.current = state.devicePingable;
-    if (was || !state.devicePingable) return;
-    if (viewTarget?.kind === 'single') deviceWeb.reload();
-  }, [state.devicePingable, viewTarget, deviceWeb.reload]);
   const multiAvailable =
     multi.supported && bundle !== null && driversOf(bundle).includes('ubiquiti');
   const activeMode = multiAvailable ? mode : 'single';
   const modeLocked = multiRunning || state.injecting;
+  const viewedDevice =
+    activeMode === 'multi' && viewTarget?.kind === 'multi'
+      ? multi.snapshot?.devices.find((device) => device.mac === viewTarget.mac)
+      : undefined;
+  // Mode tunggal: penampil terbuka sendiri begitu ping hijau. Kedua mode: dibuka ulang tiap ping merah lalu hijau lagi.
+  useAutoDeviceWeb({
+    device: deviceWeb,
+    target:
+      activeMode === 'multi' ? viewTarget : brandId === null ? null : { kind: 'single', brandId },
+    // Bundel baru menutup penampil di proses utama: nomornya ikut menentukan kapan dibuka lagi.
+    epoch: bundle?.number ?? null,
+    reachable:
+      activeMode === 'multi'
+        ? viewedDevice?.pingable === true && viewedDevice.status !== 'disconnected'
+        : state.devicePingable,
+    blocked: activeMode === 'multi' ? viewedDevice?.status === 'injecting' : state.injecting,
+    onOpen: setViewTarget,
+  });
   const multiBrand = useMultiBrand(
     bundle,
     catalog.snapshot?.catalog ?? null,
@@ -264,6 +272,12 @@ export function CountryLockPage({
     if (next === 'single') multiBrand.close();
     setMode(next);
     setSelectedMac(null);
+    setViewTarget(null);
+    deviceWeb.close();
+  }
+
+  /** Tombol Tutup: sasaran ikut dilepas agar perangkat Multi yang sengaja ditutup tak terbuka lagi sendiri. */
+  function closeViewer() {
     setViewTarget(null);
     deviceWeb.close();
   }
@@ -382,7 +396,7 @@ export function CountryLockPage({
         : undefined;
   const viewerPanel = deviceWeb.supported ? (
     <DeviceWebPanel
-      device={deviceWeb}
+      device={{ ...deviceWeb, close: closeViewer }}
       fold={viewerFold}
       blocked={viewerBlocked}
       activeMac={activeMac}
@@ -481,11 +495,6 @@ export function CountryLockPage({
         >
           Inject
         </Button>
-        {injectBlocker === ROUTER_SYNC_BLOCK ? (
-          <Button type="button" variant="outline" color="primary" onClick={() => setSyncOpen(true)}>
-            Buka sinkron router
-          </Button>
-        ) : null}
       </div>
     ) : (
       (multiParts?.footer ?? null)
@@ -666,7 +675,15 @@ export function CountryLockPage({
       : null;
   // Label pendek bar status bawaan ("Router", bukan "Router jump" — itu judul kartu RouterCard di dalam Popover,
   // berbeda teks agar tak bertabrakan saat dicari di test/pembaca layar).
-  const routerLabel = routerIdentity ? `Router ${routerIdentity}` : 'Router';
+  const routerOutOfSync = routerSyncBlockerOf(router.status) !== null;
+  const routerVerdictTone =
+    router.supported && router.status ? toneOfKind(router.status.verdict.kind) : 'info';
+  // Kegagalan tegas (konflik, sandi ditolak) tetap merah; selain itu belum sinkron = peringatan.
+  const routerTone: StatusTone =
+    routerOutOfSync && routerVerdictTone !== 'destructive' ? 'warning' : routerVerdictTone;
+  const routerLabel = `${routerIdentity ? `Router ${routerIdentity}` : 'Router'}${
+    routerOutOfSync ? ' · belum sinkron' : ''
+  }`;
   // Rincian (Popover) hanya ditawarkan bila benar-benar ada sesuatu untuk ditunjukkan: sama dengan aturan
   // `networkVisible`/`routerVisible` lama di `connection-card.tsx` (dihapus setelah pindah ke bilah status) —
   // "tidak didukung" ATAU belum ada bundel aktif (`verdict.kind === 'no-bundle'`) = tanpa Popover.
@@ -693,11 +710,7 @@ export function CountryLockPage({
         detail: networkDetail,
       }}
       router={{
-        tone: !router.supported
-          ? 'info'
-          : router.status
-            ? toneOfKind(router.status.verdict.kind)
-            : 'info',
+        tone: routerTone,
         label: routerLabel,
         detail: routerDetail,
       }}
@@ -705,7 +718,9 @@ export function CountryLockPage({
       layoutLabel={`Layout: ${layout.prefs.preset}`}
       multiCounts={activeMode === 'multi' ? multi.snapshot?.counts : undefined}
       dataItemLabel={dataItemSync?.text ?? 'Data Item: tidak didukung'}
-      bundleLabel={bundle ? `Bundel nomor ${bundle.number}` : undefined}
+      bundleLabel={bundle ? bundleBarLabel(bundleStatus, bundle.number) : undefined}
+      bundleBusy={bundleStatus?.state === 'syncing'}
+      onSyncBundle={actions.syncBundle}
       onSyncDataItem={() => void catalog.refresh()}
       onItem={statusItem}
     />

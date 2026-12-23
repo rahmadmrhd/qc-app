@@ -410,6 +410,18 @@ Prasyarat: minimal satu Tipe `isCountryLock` aktif terhubung ke Form QC aktif di
 | S4 | Nyalakan jaringan kembali, buka dialog "Catat Serial Number", lalu tekan Simpan | Serial dan hasil Form QC tersimpan ke server; detail Serial menampilkan hasil form dan PDF mulai dibuat | |
 | S5 | Di web, ubah isian Form QC sehingga naik versi sementara draft desktop masih menyimpan hasil versi lama; simpan draft ke server, lalu sinkron ulang katalog di desktop dan catat SN baru | Draft versi lama tetap diterima server dan tersimpan dengan versi saat diisi; setelah sinkron ulang katalog, pengisian baru memakai definisi versi terbaru | |
 
+## T. Perbaikan router, bundel, dan penampil (2026-12-23; BELUM diuji di perangkat nyata)
+
+| No | Langkah | Hasil yang diharapkan | Lulus? |
+|---|---|---|---|
+| T1 | Terbitkan bundel dengan NAT dan DHCP Server "Semua" tanpa DHCP Network, lalu terapkan ke router | Pemeriksaan draf memberi peringatan DHCP Network; NAT dan IP Pool tertulis di router | |
+| T2 | Terapkan dua DHCP Server baru di bridge yang sama | Keduanya tertulis; yang kedua nonaktif; penerapan tidak berhenti | |
+| T3 | Terbitkan bundel baru selagi aplikasi terbuka | Dalam sekitar 1 menit progres unduhan tampil di bilah status dan nomor bundel berganti tanpa membuka ulang aplikasi | |
+| T4 | Klik nomor bundel di bilah status | Pemeriksaan berjalan saat itu juga dan progresnya tampil | |
+| T5 | Mode Tunggal: pilih Merk, lalu pasang perangkat | Halaman perangkat tampil sendiri begitu ping hijau | |
+| T6 | Mode Tunggal dan Multi: cabut lalu pasang lagi perangkat yang dilihat | Halaman dibuka ulang begitu ping hijau lagi | |
+| T7 | Ubah pengaturan router di bundel sehingga router belum sinkron | Info Router di bilah status berwarna peringatan "belum sinkron"; tombol terapkan hanya ada di sana | |
+
 ## Pengisian hasil
 
 - Penguji dan tanggal: 
