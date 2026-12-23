@@ -9,6 +9,7 @@ import type { CatalogItemDto, DesktopCatalogDto } from '@shared/desktop-catalog'
 import { act, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { resetBusyForTests } from '@/app/pwa/busy';
 import { isSafeToReload } from '@/app/pwa/safe-reload';
 import { HeaderSlotProvider, HeaderSlotTarget } from '@/app/shell/header-slot';
 import { SidebarProvider } from '@/components/ui/sidebar';
@@ -27,7 +28,11 @@ import { useDraftRows } from '../use-draft-rows';
 import { CountryLockPage } from './country-lock-page';
 
 // Dibersihkan SEBELUM tes: catatan perangkat ditulis saat halaman dilepas, sesudah `afterEach` berkas ini.
-beforeEach(() => localStorage.clear());
+beforeEach(() => {
+  localStorage.clear();
+  // Sebagian tes sengaja membiarkan inject tak pernah selesai: penanda sibuknya tidak boleh terbawa.
+  resetBusyForTests();
+});
 
 afterEach(() => {
   vi.useRealTimers();
