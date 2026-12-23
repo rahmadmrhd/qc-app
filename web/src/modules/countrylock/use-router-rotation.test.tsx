@@ -244,3 +244,23 @@ describe('useRouterRotation', () => {
     }).not.toThrow();
   });
 });
+
+test.each([true, false])('moveTo (ok: %s) memuat ulang daftar interface', async (ok) => {
+  let loads = 0;
+  const bridge = createFakeBridge({
+    routerRotation: {
+      interfaces: async () => {
+        loads += 1;
+        return [];
+      },
+      moveTo: async (_from, _to, port) =>
+        ok ? { ok: true, active: port } : { ok: false, outcome: 'verify-failed' },
+    },
+  });
+  const { result } = renderHook(() => useRouterRotation(bridge, 'u'));
+  await waitFor(() => expect(loads).toBe(1));
+  await act(async () => {
+    await result.current.moveTo('m', 'ether3');
+  });
+  expect(loads).toBe(2);
+});

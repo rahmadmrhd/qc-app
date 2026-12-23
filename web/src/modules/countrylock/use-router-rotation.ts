@@ -73,7 +73,7 @@ export function useRouterRotation(bridge: QcBridge, brandId: string | null): Use
     };
   }, []);
 
-  useEffect(() => {
+  const loadInterfaces = useCallback(() => {
     if (!supported) return;
     bridge.routerRotation
       .interfaces()
@@ -82,6 +82,8 @@ export function useRouterRotation(bridge: QcBridge, brandId: string | null): Use
       })
       .catch(() => undefined);
   }, [bridge, supported]);
+
+  useEffect(loadInterfaces, [loadInterfaces]);
 
   const loadStatusAndCandidates = useCallback(() => {
     if (!supported || !brandId) return;
@@ -177,13 +179,15 @@ export function useRouterRotation(bridge: QcBridge, brandId: string | null): Use
           .catch((): RotationResult => ({ ok: false, outcome: 'unreachable' }));
         // Gagal bisa menyisakan port di luar bridge: baca ulang keadaan nyata untuk Merk yang tetap dipilih.
         if (!result.ok) loadStatusAndCandidates();
+        // Keanggotaan bridge berubah: tanpa ini dialog kandidat menganggap port masih milik bridge lama.
+        loadInterfaces();
         return result;
       } finally {
         switchingRef.current = false;
         if (aliveRef.current) setSwitching(false);
       }
     },
-    [bridge, brandId, loadStatusAndCandidates],
+    [bridge, brandId, loadStatusAndCandidates, loadInterfaces],
   );
 
   const setCandidates = useCallback(

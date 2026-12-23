@@ -916,6 +916,8 @@ export function useCountryLock(
       const next = profileOf(bundleRef.current, nextBrandId);
       if (!next) return;
       if (brandIdRef.current !== next.brandId) {
+        // Merk tak boleh berganti di tengah inject: baris draft dan rotasi sesudahnya memakai Merk ini.
+        if (stateRef.current.injecting) return;
         brandIdRef.current = next.brandId;
         setBrandId(next.brandId);
         forgetBrandState(next);

@@ -373,7 +373,7 @@ export function CountryLockPage({
     rotation: routerRotation,
     brandId,
     choices: brandChoices,
-    disabled: state.injecting,
+    disabled: state.injecting || activeMode !== 'single',
     select: (id) => actions.select(id, null),
   });
   if (loading) {
@@ -465,6 +465,7 @@ export function CountryLockPage({
       draftNotLoading={draft.status !== 'loading'}
       deviceWebSupported={deviceWeb.supported}
       brandMoveSupported={supportsBrandMove(bridge)}
+      brandChecking={brandSwitch.checking}
       onSelectBrand={(id) => void brandSwitch.request(id)}
       onSelectTipe={actions.selectTipe}
       onSelectFirmware={(code) => {

@@ -22,14 +22,15 @@ import {
   type RotationStatus,
   type RouterInterface,
 } from '@countrylock/router';
-import type {
-  addBridgePort,
-  clearArp,
-  listBridgeHosts,
-  listBridgePorts,
-  listInterfaces,
-  ProbeRouterOptions,
-  removeBridgePort,
+import {
+  type addBridgePort,
+  type clearArp,
+  type listBridgeHosts,
+  type listBridgePorts,
+  type listInterfaces,
+  type ProbeRouterOptions,
+  type removeBridgePort,
+  SAFE_INTERFACE_NAME,
 } from './rest-client';
 import type { RotationStore } from './rotation-store';
 
@@ -205,7 +206,10 @@ export function createRotationService(deps: RotationServiceDeps): RotationServic
     try {
       const computerPort = await deps.computerPort(options);
       if (computerPort === null) return { ok: false, outcome: 'unreachable' };
-      if (port === computerPort || toBridge === '' || fromBridge === toBridge) {
+      // Nama yang ditolak klien REST harus ketahuan di sini: sesudah port dihapus, penambahan dan pengembaliannya
+      // sama-sama akan ditolak dan port tertinggal di luar bridge.
+      const writable = [fromBridge, toBridge, port].every((name) => SAFE_INTERFACE_NAME.test(name));
+      if (!writable || port === computerPort || fromBridge === toBridge) {
         return { ok: false, outcome: 'verify-failed' };
       }
       const known = await deps.rest.listInterfaces(options);
@@ -236,16 +240,25 @@ export function createRotationService(deps: RotationServiceDeps): RotationServic
       });
 
       const removed = await deps.rest.removeBridgePort(options, source.id);
-      if (removed.ok) {
-        await deps.rest.addBridgePort(options, { bridge: toBridge, interface: port });
-      }
+      const added = removed.ok
+        ? await deps.rest.addBridgePort(options, { bridge: toBridge, interface: port })
+        : null;
 
-      const after = await deps.rest.listBridgePorts(options);
-      if (!after.ok) return { ok: false, outcome: 'unreachable' };
+      let after = await deps.rest.listBridgePorts(options);
+      if (!after.ok) after = await deps.rest.listBridgePorts(options);
+      if (!after.ok) {
+        // Buta, tetapi aman: bila port ternyata sudah masuk bridge baru, RouterOS menolak penambahan kedua ini.
+        if (added !== null && !added.ok) {
+          await deps.rest.addBridgePort(options, { bridge: fromBridge, interface: port });
+        }
+        return { ok: false, outcome: 'unreachable' };
+      }
       let bridge = after.ports.find((p) => p.interface === port)?.bridge ?? null;
       if (bridge === toBridge) {
         await deps.rest.clearArp(options);
         deps.store.journal.clear(key);
+        // Jurnal lama di bridge tujuan sudah tak berlaku; bila tersisa, `status()` melaporkan drift palsu.
+        deps.store.journal.clear(storeKey(routerKey, toBridge));
         return { ok: true, active: port };
       }
       if (bridge === null) {

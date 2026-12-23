@@ -2,7 +2,7 @@
 // perangkat dipindahkan ke bridge Merk baru sesudah operator setuju, karena langkah itu menulis ke router. Gagal = Merk tetap.
 
 import type { QcBridge, RotationResult } from '@countrylock/bridge-contract';
-import { type ReactNode, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import {
   AlertDialog,
@@ -43,19 +43,30 @@ export function useBrandSwitch({
   rotation: Pick<UseRouterRotation, 'moveTo'>;
   brandId: string | null;
   choices: readonly ProfileChoice[];
-  /** Inject berjalan: persetujuan yang masih terbuka tidak boleh dijalankan. */
+  /** Inject berjalan atau mode Multi: permintaan yang belum selesai dan dialog yang terbuka gugur. */
   disabled: boolean;
   select(brandId: string): void;
-}): { request(brandId: string): Promise<void>; dialog: ReactNode } {
+}): { request(brandId: string): Promise<void>; checking: boolean; dialog: ReactNode } {
   const [move, setMove] = useState<Move | null>(null);
-  // Hanya permintaan terakhir yang berlaku: operator dapat memilih Merk lain selagi router dibaca.
-  const latest = useRef(0);
+  /** Router sedang dibaca; field Merk dikunci supaya hanya ada satu permintaan pada satu waktu. */
+  const [checking, setChecking] = useState(false);
+  const disabledRef = useRef(disabled);
+  disabledRef.current = disabled;
+
+  // Yang disetujui operator harus sama dengan yang ditulis: bundel atau Merk yang berubah menutup dialog.
+  const same = (choice: ProfileChoice) =>
+    choices.some((c) => c.brandId === choice.brandId && c.bridge === choice.bridge);
+  const stale =
+    move !== null &&
+    (disabled || brandId !== move.from.brandId || !same(move.from) || !same(move.to));
+  useEffect(() => {
+    if (stale) setMove(null);
+  }, [stale]);
 
   const fail = (to: ProfileChoice, outcome: Failure) =>
     toast.error(`Merk belum diganti ke ${to.name}`, { description: FAILURE_REASON[outcome] });
 
   const request = async (nextId: string) => {
-    const ticket = ++latest.current;
     const from = choices.find((choice) => choice.brandId === brandId);
     const to = choices.find((choice) => choice.brandId === nextId);
     if (!from || !to || from.bridge === to.bridge || !supportsBrandMove(bridge)) {
@@ -63,9 +74,18 @@ export function useBrandSwitch({
       return;
     }
     const read = (id: string) => bridge.routerRotation.status(id).catch(() => null);
+    setChecking(true);
     const [source, target] = await Promise.all([read(from.brandId), read(to.brandId)]);
-    if (ticket !== latest.current) return;
+    setChecking(false);
+    // Auto Inject bisa mulai selagi router dibaca; Merk tidak boleh berganti di tengah inject.
+    if (disabledRef.current) return;
     if (!source?.activePort) {
+      // Bridge kosong terbaca 'diverged'; selain itu router atau port komputer tidak terbaca (`status()`).
+      if (source?.drift !== 'diverged') {
+        toast.warning('Port di router tidak dipindahkan', {
+          description: `Router tidak bisa dibaca. Kalau perangkat ${to.name} tidak terjangkau, cek baris Interface.`,
+        });
+      }
       select(nextId);
       return;
     }
@@ -82,7 +102,6 @@ export function useBrandSwitch({
       select(nextId);
       return;
     }
-    // Bridge kosong terbaca 'diverged'; 'none' tanpa port aktif berarti router tidak terbaca (`status()`).
     if (!target || target.drift === 'none') {
       fail(to, 'unreachable');
       return;
@@ -97,7 +116,7 @@ export function useBrandSwitch({
   };
 
   const dialog = (
-    <AlertDialog open={move !== null} onOpenChange={(open) => !open && setMove(null)}>
+    <AlertDialog open={move !== null && !stale} onOpenChange={(open) => !open && setMove(null)}>
       <AlertDialogContent>
         <AlertDialogHeader>
           <AlertDialogTitle>Ganti Merk ke {move?.to.name}?</AlertDialogTitle>
@@ -108,7 +127,7 @@ export function useBrandSwitch({
         </AlertDialogHeader>
         <AlertDialogFooter>
           <AlertDialogCancel>Batal</AlertDialogCancel>
-          <AlertDialogAction disabled={disabled} onClick={() => move && void confirm(move)}>
+          <AlertDialogAction onClick={() => move && void confirm(move)}>
             Pindahkan dan ganti Merk
           </AlertDialogAction>
         </AlertDialogFooter>
@@ -116,5 +135,5 @@ export function useBrandSwitch({
     </AlertDialog>
   );
 
-  return { request, dialog };
+  return { request, checking, dialog };
 }

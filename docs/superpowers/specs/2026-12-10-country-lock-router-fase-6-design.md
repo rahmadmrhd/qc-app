@@ -25,7 +25,7 @@ Operator mencolok beberapa perangkat fisik ke beberapa port ethernet router jump
 - N5. (Dicabut 2026-12-23: ganti Merk kini memindahkan port, lihat K2.)
 
 **Anti-tujuan**
-- A1. Router pernah berada tanpa SATU PUN port aktif selama transaksi (kecuali port komputer sendiri).
+- A1. Router pernah berada tanpa SATU PUN port aktif selama transaksi (kecuali port komputer sendiri). Pengecualian sejak 2026-12-23: ganti Merk beda bridge (K2), yang memang harus hapus dulu.
 - A2. Sandi router sampai ke renderer, log, atau pesan galat (aturan sama dengan fase 5a).
 - A3. Rotasi berjalan dua kali bersamaan atau menimpa transaksi yang belum selesai (pola `switchingBridgePort` dari legacy: panggilan baru diabaikan diam-diam selagi satu transaksi berjalan).
 - A4. Menulis marker yang mengklaim bundel tersinkron padahal tidak (lihat N2).
@@ -105,6 +105,7 @@ K2. **Diubah 2026-12-23 oleh pemilik produk: Merk selalu dapat dipilih.** Bila b
 - Urutan hapus lalu tambah (kebalikan K3), karena RouterOS hanya mengizinkan satu interface menjadi port satu bridge. Bila gagal ditambah, port dikembalikan ke bridge lama. Hasil ditentukan pembacaan ulang router; gagal = Merk tetap yang lama.
 - Port komputer tidak pernah dipindah, dan pemindahan memakai gerbang sibuk yang sama dengan rotasi (`canWriteRouter()`).
 - [Pilihan implementer] Bridge Merk baru yang sudah punya port perangkat: Merk langsung diganti tanpa mengubah router, dan operator diberi tahu port mana yang dipakai. Lebih dari satu port perangkat di bridge lama: operator diminta memilih satu Interface dulu.
+- [Pilihan implementer] Router atau port komputer tidak terbaca: Merk tetap berganti dengan peringatan bahwa port tidak dipindahkan, supaya operator tidak terkunci saat router mati.
 - Desktop berjembatan di bawah v21 tetap memakai blokir lama.
 
 Teks asli 2026-12-10: **Ganti Merk sambil Mode Tunggal aktif diblokir**, bukan transaksi otomatis pindah profil bridge/DHCP. Pilihan perancang 2026-12-10 (pemilik dapat mengubah) — §5.7 tidak membahas skenario ini secara eksplisit; diambil pilihan yang paling sederhana dan paling kecil risikonya untuk potongan pertama.

@@ -96,9 +96,11 @@ export interface SingleDeviceFormProps {
   /** `false` selama draft Serial Number BELUM termuat: pesan `injectBlocker` ditahan (sama dengan sebelum ekstraksi). */
   draftNotLoading: boolean;
   deviceWebSupported: boolean;
-  /** Ganti Merk; dipanggil hanya bila `id` baru DAN berbeda dari `brandId` (guard yang sama dipindahkan dari kartu asli). */
   /** Jembatan bisa memindahkan port ke bridge Merk lain (v21); Merk beda bridge tidak perlu dikunci. */
   brandMoveSupported?: boolean;
+  /** Router sedang dibaca untuk ganti Merk. */
+  brandChecking?: boolean;
+  /** Ganti Merk; dipanggil hanya bila `id` baru DAN berbeda dari `brandId` (guard yang sama dipindahkan dari kartu asli). */
   onSelectBrand(id: string): void;
   onSelectTipe(item: CatalogItemDto | null): void;
   onSelectFirmware(code: string): void;
@@ -140,6 +142,7 @@ export function SingleDeviceForm({
   draftNotLoading,
   deviceWebSupported,
   brandMoveSupported = false,
+  brandChecking = false,
   onSelectBrand,
   onSelectTipe,
   onSelectFirmware,
@@ -189,7 +192,9 @@ export function SingleDeviceForm({
           if (id !== null && id !== brandId) onSelectBrand(id);
         }}
         localFilter
-        disabled={state.injecting || routerRotation.switching || brandChoices.length === 0}
+        disabled={
+          state.injecting || routerRotation.switching || brandChecking || brandChoices.length === 0
+        }
       />
       <div className={showTipe ? 'grid grid-cols-2 gap-4' : ''}>
         {showTipe ? (

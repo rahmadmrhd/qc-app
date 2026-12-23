@@ -26,28 +26,40 @@ function rotation(patch: Partial<RotationStatus> = {}): RotationStatus {
 }
 const ACTIVE = rotation({ activePort: 'ether3', drift: 'none' });
 
+interface HarnessProps {
+  disabled?: boolean;
+  choices?: ProfileChoice[];
+}
+
 function setup(
   options: {
     from?: RotationStatus | null;
     to?: RotationStatus | null;
     result?: Awaited<ReturnType<ReturnType<typeof createFakeBridge>['routerRotation']['moveTo']>>;
     choices?: ProfileChoice[];
+    gate?: Promise<void>;
   } = {},
 ) {
   const { from = ACTIVE, to = rotation(), choices = [UBNT, MIKROTIK] } = options;
   const moveTo = vi.fn(async () => options.result ?? { ok: true as const, active: 'ether3' });
   const bridge = createFakeBridge({
-    routerRotation: { status: async (id) => (id === 'u' ? from : to), moveTo },
+    routerRotation: {
+      status: async (id) => {
+        await options.gate;
+        return id === 'u' ? from : to;
+      },
+      moveTo,
+    },
   });
   const select = vi.fn();
-  function Harness() {
+  function Harness({ disabled = false, choices: current = choices }: HarnessProps) {
     const routerRotation = useRouterRotation(bridge, 'u');
     const brandSwitch = useBrandSwitch({
       bridge,
       rotation: routerRotation,
       brandId: 'u',
-      choices,
-      disabled: false,
+      choices: current,
+      disabled,
       select,
     });
     return (
@@ -55,12 +67,14 @@ function setup(
         <button type="button" onClick={() => void brandSwitch.request('m')}>
           Ganti
         </button>
+        <output>{brandSwitch.checking ? 'memeriksa' : 'siap'}</output>
         {brandSwitch.dialog}
       </>
     );
   }
-  render(<Harness />);
-  return { moveTo, select };
+  const view = render(<Harness />);
+  const update = (props: HarnessProps) => view.rerender(<Harness {...props} />);
+  return { moveTo, select, update };
 }
 
 const request = () => userEvent.click(screen.getByRole('button', { name: 'Ganti' }));
@@ -141,6 +155,42 @@ describe('useBrandSwitch', () => {
     await request();
     await waitFor(() => expect(error).toHaveBeenCalled());
     expect(t.select).not.toHaveBeenCalled();
-    act(() => undefined);
+  });
+
+  test('port aktif tak terbaca sama sekali: Merk berganti dengan peringatan bahwa port tidak dipindah', async () => {
+    const warning = vi.spyOn(toast, 'warning');
+    const t = setup({ from: rotation({ drift: 'none' }), to: rotation({ drift: 'none' }) });
+    await request();
+    await waitFor(() => expect(t.select).toHaveBeenCalledWith('m'));
+    expect(warning).toHaveBeenCalledTimes(1);
+  });
+
+  test('inject mulai selagi router dibaca: permintaan gugur', async () => {
+    let open: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      open = resolve;
+    });
+    const t = setup({ from: rotation(), gate });
+    await request();
+    expect(screen.getByText('memeriksa')).toBeInTheDocument();
+    t.update({ disabled: true });
+    await act(async () => open());
+    expect(await screen.findByText('siap')).toBeInTheDocument();
+    expect(t.select).not.toHaveBeenCalled();
+  });
+
+  test('inject mulai atau bridge berubah selagi dialog terbuka: dialog tertutup dan tidak muncul lagi', async () => {
+    const t = setup();
+    await request();
+    await screen.findByRole('alertdialog');
+    t.update({ disabled: true });
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+    t.update({});
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    await request();
+    await screen.findByRole('alertdialog');
+    t.update({ choices: [UBNT, { ...MIKROTIK, bridge: 'BridgeLain' }] });
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+    expect(t.moveTo).not.toHaveBeenCalled();
   });
 });
