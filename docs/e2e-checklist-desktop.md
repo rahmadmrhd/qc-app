@@ -352,7 +352,7 @@ Jangan menandai hasil sebelum diuji di komputer Windows nyata dengan perangkat u
 | O15 | Tutup penampil atau dialog, lalu ketik dan pindai kode | Fokus papan ketik dan pemindai kembali ke halaman utama | |
 | O16 | F11 saat fokus di penampil | Jendela masuk dan keluar layar penuh; penampil mengikuti | |
 | O17 | Tekan Esc saat fokus di penampil | Esc sampai ke halaman perangkat (tidak ditelan aplikasi) dan tidak menutup apa pun di aplikasi | |
-| O18 | Isi alamat IP profil dengan IP publik (mis. 8.8.8.8) lalu tekan "Lihat perangkat" | Penampil tidak membuka halaman apa pun dan menampilkan "Perangkat tidak menjawab"/galat generik; "Buka di peramban" tetap dapat dipakai (keputusan 49) | |
+| O18 | Isi alamat IP profil dengan IP publik (mis. 8.8.8.8) lalu pilih Merk itu | Penampil tidak membuka halaman apa pun dan menampilkan "Perangkat tidak menjawab"/galat generik; "Buka di peramban" tetap dapat dipakai (keputusan 49) | |
 | O18 | Di aplikasi Electron terkemas, bandingkan tiga keadaan batas area terlihat (dibaca dari `--headroom-offset`, bukan elemen penanda): (a) dua kolom (≥ 1280 px): penampil terlihat di kolom kanan di bawah header; (b) satu kolom (< 1280 px), gulir halaman sampai badan penampil masuk ke bawah header: penampil bersembunyi di bawah header lalu tampil lagi saat digulir kembali; (c) gulir ke bawah sampai bilah judul bersembunyi (headroom), lalu naik: penampil mengikuti batas yang berubah tanpa menimpa header | Tidak pernah menimpa header atau bilah judul; tidak membeku; jendela sangat pendek menampilkan "Jendela terlalu pendek untuk penampil" (bukan "Gulir ke penampil") | |
 | O19 | Buka dan tutup penampil sekitar 200 kali (ganti perangkat berulang, Task Manager > Details, proses `QC App.exe` dan prosesnya anak) | Memori tidak tumbuh mengganggu setelah ~200 pembukaan; bila ya, ganti ke kolam partisi kecil (partisi sesi Electron tak dapat dibebaskan dari proses) | |
 
@@ -431,6 +431,20 @@ Prasyarat: minimal satu Tipe `isCountryLock` aktif terhubung ke Form QC aktif di
 | T16 | Putuskan router, ganti ke Merk beda bridge, lalu sambungkan router lagi | Merk langsung berganti dengan pemberitahuan; port berpindah sendiri ke bridge Merk di panel tanpa memilih ulang | |
 | T17 | Tutup aplikasi dengan port di bridge Merk A, buka lagi, langsung pilih Merk B | Konfirmasi pemindahan port dari bridge A muncul | |
 | T18 | Ulangi T16, tetapi sambungkan router lain dengan alamat dan sandi yang sama | Port tidak dipindah otomatis; dialog menyebut nomor seri router berbeda | |
+
+## U. Hasil inject, log, dan pembaruan tampilan (2026-12-24; BELUM diuji di perangkat nyata)
+
+| No | Langkah | Hasil yang diharapkan | Lulus |
+|---|---|---|---|
+| U1 | Inject satu perangkat sampai selesai | Toast "Proses inject" bisa ditutup dan diganti hasilnya; tab Hasil inject memuat log SSH selama berjalan; tab Log hanya peristiwa ringkas dan menyebut negara bila terbaca ulang | |
+| U2 | Cabut perangkat, buka tab Hasil inject, Log, dan Data perangkat | Data tetap ada dengan "Perangkat terputus, ini data terakhir" dan waktu pembaruannya | |
+| U3 | Pindah ke interface lain yang berisi perangkat berbeda, lalu kembali | Tiap interface menampilkan datanya sendiri; serial perangkat lama tidak terbawa ke interface baru | |
+| U4 | Ganti perangkat di interface yang sama | Tampilan berganti ke perangkat baru | |
+| U5 | Draft Serial: cari MAC dengan pemisah, ubah satu baris, hapus satu baris | Pencarian cocok; form ubah langsung terbuka dan menutup sendiri; hapus meminta konfirmasi | |
+| U6 | Simpan serial hasil inject ke Daftar Serial Number, buka riwayatnya | Rincian "Inject Country Lock berhasil: negara ..., firmware ..." tampil | |
+| U7 | Deploy server baru selagi aplikasi terbuka dan senggang | Tampilan berganti sendiri dalam sekitar 1 menit; Merk, Tipe, dan Firmware kembali terisi | |
+| U8 | Ulangi U7 selagi inject berjalan atau form terbuka | Tampilan baru berganti sesudah selesai | |
+| U9 | Batch Multi beberapa perangkat, salah satunya gagal | Satu toast batch dengan jumlah, satu toast untuk yang gagal; pilih baris untuk melihat log SSH-nya | |
 | T7 | Ubah pengaturan router di bundel sehingga router belum sinkron | Info Router di bilah status berwarna peringatan "belum sinkron"; tombol terapkan hanya ada di sana | |
 
 ## Pengisian hasil

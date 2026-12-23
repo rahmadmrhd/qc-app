@@ -225,3 +225,13 @@ Penyimpangan dari rancangan:
 
 Keputusan pemilik yang dicatat di sini: bagian 3 (2026-11-20). Pertanyaan terbuka bagian 10 butir 2 sampai 4 ditutup pada
 2026-11-20 oleh pemilik produk lewat keputusan fase 3 (lihat butir-butirnya di atas); butir 1 dan 5 tetap sebagaimana tertulis.
+
+## Keputusan pemilik produk 2026-12-24: tampilan baru dipasang saat itu juga
+
+Bundel UI yang lebih baru tidak lagi menunggu aplikasi ditutup atau tombol "Muat ulang". Alasan: server sudah berganti tetapi desktop tetap memakai tampilan lama. Aturannya:
+
+- Manifest diperiksa tiap menit selama jendela terlihat (ber-ETag), di samping saat dibuka, saat fokus, dan saat id build server berubah.
+- Bundel yang siap dipasang sendiri (`web/src/app/use-auto-ui-reload.ts`). Yang ditunggu hanya: inject atau penerapan router (proses utama), formulir belum disimpan, dialog terbuka, penulisan berjalan, dan ketikan atau klik dalam 2 detik terakhir.
+- Satu versi hanya dicoba otomatis sekali per jendela; bila gagal berganti, tombol "Muat ulang" tetap ada. UI dasar yang lebih baru tetap menang (tidak berubah).
+- Pilihan Merk, Tipe, dan Firmware Mode Tunggal dipulihkan sesudah muat ulang; Auto Inject sengaja tidak.
+- Desktop yang dibangun tanpa `UI_PUBLIC_KEY_PEM` tetap tidak bisa memperbarui tampilan (tidak ada kunci untuk memeriksa tanda tangan).

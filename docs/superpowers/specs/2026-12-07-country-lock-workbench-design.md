@@ -108,7 +108,7 @@ Tidak berubah dari draf pertama: tombol ganda di navbar, ditolak saat inject ber
 
 ### 5.4 Panel kontrol
 
-Bagian berlabel yang dapat dilipat: **Perangkat target** (Tunggal: Merk, Tipe, Firmware, BU, Lokasi) atau **Konfigurasi batch** (Multi: sama + "Bersamaan 1-32"), dan **Kredensial tambahan** (§5.10, kini daftar username bukan jumlah saja). Bagian **Koneksi** (kartu jaringan dan router) TETAP di panel kontrol seperti draf pertama — bukan dipindah ke bilah status; hanya ringkasan sinkron bundel/Data Item yang pindah ke bilah status (butir 61 hanya menyebut itu). Di dasar panel, selalu terlihat: tombol utama **Inject**/**Inject All** + **Cancel All**, dan kotak centang **Auto Inject**.
+Bagian berlabel yang dapat dilipat: **Perangkat target** (Tunggal: Merk, Tipe, Firmware, BU, Lokasi) atau **Konfigurasi batch** (Multi: sama + "Bersamaan 1-32"), dan **Kredensial** (§5.10, kini daftar username bukan jumlah saja). Bagian **Koneksi** (kartu jaringan dan router) TETAP di panel kontrol seperti draf pertama — bukan dipindah ke bilah status; hanya ringkasan sinkron bundel/Data Item yang pindah ke bilah status (butir 61 hanya menyebut itu). Di dasar panel, selalu terlihat: tombol utama **Inject**/**Inject All** + **Cancel All**, dan kotak centang **Auto Inject**.
 
 Letak **pengalih interface** di mockup (langsung di bawah "Pengaturan inject", di atas "Kredensial dinamis") dicatat sebagai rancangan maju saja — lihat §5.13. Tidak ada kode untuk itu di panel kontrol putaran ini.
 
@@ -123,6 +123,8 @@ Letak **pengalih interface** di mockup (langsung di bawah "Pengaturan inject", d
 ### 5.6 Panel bawah
 
 Empat tab (G1, G6): **Hasil inject**, **Log**, **Draft Serial**, **Data perangkat**.
+
+(Isi Hasil inject, Log, dan Data perangkat diubah keputusan pemilik 2026-12-24, lihat §9.)
 
 - **Hasil inject**:
   - Tunggal: progres inline bertahap — **Terhubung → Kirim skrip → Simpan ke SN → Verifikasi** (dari `InjectProgressDto.stage`: `connecting → sending → running → verifying → completed/failed/cancelled`; label UI "Simpan ke SN" dipasang pada SAAT transisi ke `verifying`, bukan tahap tersendiri di kontrak) lalu hasil akhir (`lastResult`: berhasil/gagal/dibatalkan, waktu, pesan, Model/Serial/Negara/Alamat) dengan tombol Batal selama berjalan.
@@ -153,7 +155,7 @@ Tidak berubah dari draf pertama (tiga rentang ≥1100/900-1099/<900; `window.ts`
 
 - Kolam kredensial (`CredentialStore`, sudah ada §3a) DIPERLUAS murni di `countrylock/src/credentials/pool.ts`: `remove(id): boolean` (membuang entri ber-id; `false` bila id tak ada atau sedang dipegang/`held`), `update(id, cred, now): boolean` (menimpa username/password entri ber-id yang MASIH ADA, menyegarkan `usedAt`; `false` bila id tak ada, sedang dipegang, atau `cred` kosong — ditolak seperti `add`). Keduanya TIDAK mengubah `nextId`/urutan entri lain (konsisten dengan komentar "membuang satu entri tidak menggeser perangkat lain ke password lain").
 - Jembatan v17 DIPERLUAS (bridge ini belum pernah dipush/dirilis — aman diperluas di tempat tanpa menaikkan nomor versi; `CREDENTIALS_BRIDGE_VERSION` tetap 17): kanal baru `credentialList(): { id: number; username: string; password: string }[]` (**sandi IKUT terkirim — A4 dibatalkan, butir 63 diubah 2026-12-07**), `credentialUpdate({ id, username, password }): boolean`, `credentialRemove(id): boolean`. Event `qc:credentials:changed` tetap tanpa muatan (renderer memanggil ulang `credentialList`/`credentialStatus`).
-- Web: bagian "Kredensial tambahan" di panel kontrol (§5.4) menampilkan DAFTAR baris `{username, password, id}` dengan **sandi tampil apa adanya** (bukan disamarkan), tombol Hapus per baris (`credentialRemove`), tombol "Tambah" membuka dialog kosong dan tombol "Ubah" per baris membuka dialog YANG SUDAH DIISI username dan password baris itu (operator dapat melihat dan menyunting nilai tersimpan); Simpan memanggil `credentialAdd` (baru) atau `credentialUpdate({id, ...})` (mengubah entri yang sudah ada).
+- Web: bagian "Kredensial" di panel kontrol (§5.4) menampilkan DAFTAR baris `{username, password, id}` dengan **sandi tampil apa adanya** (bukan disamarkan), tombol Hapus per baris (`credentialRemove`), tombol "Tambah" membuka dialog kosong dan tombol "Ubah" per baris membuka dialog YANG SUDAH DIISI username dan password baris itu (operator dapat melihat dan menyunting nilai tersimpan); Simpan memanggil `credentialAdd` (baru) atau `credentialUpdate({id, ...})` (mengubah entri yang sudah ada).
 - **Kredensial ditolak terlihat saat baca, bukan hanya setelah mencoba Inject** (fitur UI baru, dibangun di atas field yang SUDAH ADA): `MultiDeviceDto.credentialsExhausted` (sudah ada di §3a) ditampilkan di badge status baris tabel Multi sebagai "Ditolak" dengan tombol inline **"Isi kredensial…"** (§5.5) yang membuka dialog tambah kredensial (di atas) terfokus pada profil/Merk baris itu; menyimpan kredensial baru lalu memicu aksi "Ulangi" yang sudah ada untuk baris itu (perilaku Retry/`advanceCredential` di `engine.ts` tidak berubah, hanya dipicu otomatis dari dialog). Pada Tunggal, status serupa ditampilkan di bagian "Hasil inject" bila kredensial profil ditolak dan kolam kosong.
 - Di luar cakupan (tidak berubah dari draf pertama): membuang `username/password` profil dari `BundleDto` yang dikirim ke renderer — TIDAK diperlukan lagi sebagai mitigasi risiko (A4 dibatalkan), tetap di luar cakupan karena tidak ada alasan lain untuk mengubahnya.
 
@@ -212,6 +214,17 @@ Lihat `2026-11-28-country-lock-sync-bundel-design.md` §9 butir 50-67 (termasuk 
 Pilihan perancang yang dapat diubah pemilik (draf pertama, masih berlaku): (a) `react-resizable-panels`; (b) dialog progres inject diganti panel inline; (c) penampil disembunyikan selama pembatas diseret; (d) kolom Tipe dan Serial di tabel Multi; (e) kunci susunan memakai `anon` untuk sesi tanpa login; (f) mode tidak persisten.
 
 Pilihan perancang BARU (dapat diubah pemilik): (g) keadaan kosong Tunggal (Panel web + Panel bawah tersembunyi) ditampilkan sebagai status dengan dua tombol pulihkan, bukan diblokir (§5.3); (h) badge "Perlu dicek ulang" pada Draft Serial (warna dan posisi persis diserahkan ke builder).
+
+**Keputusan pemilik produk 2026-12-24 (sesudah mencoba aplikasi):**
+
+- **Log SSH pindah ke tab Hasil inject**, tampil selama inject dan sesudahnya. Tab **Log** hanya peristiwa ringkas (mis. "Proses inject dimulai", "Country berhasil Indonesia"). Negara hanya disebut bila perangkat berhasil dibaca ulang sesudah skrip. Mesin Multi memisahkan keduanya (`log`, `sshLog`).
+- **Hasil inject, Log, dan Data perangkat disimpan per interface router dan SN**, tetap tampil sesudah perangkat terputus dengan keterangan "Perangkat terputus, ini data terakhir" dan waktu pembaruannya. Yang tampil: perangkat yang terhubung, lalu yang terakhir di interface aktif, lalu yang terbaru. Perangkat baru di interface itu menggantikan tampilannya. [Pilihan implementer] Mode Tunggal: 20 perangkat terakhir di `localStorage` komputer (`qc.countrylock.devices`, log tersamar, **tanpa sandi**; dari kredensial hanya sumber dan username). Mode Multi: per MAC selama halaman terbuka, karena mesin Multi tidak tahu interface router.
+- **Interface aktif berpindah = serial yang terbaca dibuang dan perangkat dibaca ulang**, karena alamat perangkat sama di semua interface.
+- **Toast** yang dapat ditutup untuk proses inject (satu toast, diganti hasilnya; Multi satu toast per batch), pencatatan SN ke draft, ganti mode/bridge/interface, dan masalah yang tidak diketahui.
+- "Kredensial tambahan" menjadi **"Kredensial"**; "(lihat kartu ...)" dihapus dari pesan router.
+- **Tombol "Lihat perangkat" mode Tunggal dihapus**: penampil terbuka sendiri. Sesudah ditutup, "Muat ulang" di penampil membukanya lagi.
+- **Draft Serial**: cari, ubah (form yang sama dengan Catat Serial Number, butuh `serial: edit`), dan hapus dengan konfirmasi. 100 baris dirender dulu, pencarian mencakup semua.
+- **Hasil inject disimpan ke riwayat Serial Number** (`data.inject` kejadian `recorded`/`recheck`: hasil, waktu, model, negara, firmware, interface; tanpa log SSH). "Perlu dicek ulang" kini diturunkan dari hasil itu dan ikut tersimpan di draft. Mode Multi tidak membaca ulang perangkat, jadi negaranya tidak dicatat.
 
 ## 10. Diserahkan ke builder
 
