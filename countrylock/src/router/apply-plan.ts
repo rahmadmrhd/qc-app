@@ -462,13 +462,18 @@ export function buildApplyPlan(
     if (item.actual !== null && item.desired !== null) occupiedBridges.add(item.desired.bridge);
   }
   const dhcpServerSteps: ApplyStep[] = [];
-  const dhcpBridges = new Map<ApplyStep, { from?: string; to?: string }>();
+  const dhcpBridges = new Map<ApplyStep, { from?: string; to?: string; canReplace: boolean }>();
   for (const item of diff.dhcpServers) {
     const op = opFor(item.kind);
     if (op === null) continue;
     const step = buildDhcpServerStep(item, op, actual, reservedPoolNames, occupiedBridges);
     dhcpServerSteps.push(step);
-    dhcpBridges.set(step, { from: item.actual?.bridge, to: item.desired?.bridge });
+    dhcpBridges.set(step, {
+      from: item.actual?.bridge,
+      to: item.desired?.bridge,
+      // Tanpa rentang pool langkahnya pasti gagal: server lama tak boleh dihapus demi langkah itu.
+      canReplace: Boolean(item.desired?.poolRanges),
+    });
   }
 
   const dhcpNetworkSteps: ApplyStep[] = [];
@@ -524,12 +529,15 @@ export function buildApplyPlan(
         // Saling bertukar bridge: tak ada yang bebas, urutan asal dipakai.
         const [next] = waiting.splice(Math.max(0, waiting.findIndex(isFree)), 1);
         if (next === undefined) break;
-        const bridge = dhcpBridges.get(next)?.to;
+        const target = dhcpBridges.get(next);
         // Server lama dihapus tepat sebelum penggantinya, supaya kegagalan langkah lain tak meninggalkan bridge tanpa DHCP.
         steps.push(
           ...group.filter(
             (step) =>
-              isReplaced(step) && !steps.includes(step) && dhcpBridges.get(step)?.from === bridge,
+              target?.canReplace === true &&
+              isReplaced(step) &&
+              !steps.includes(step) &&
+              dhcpBridges.get(step)?.from === target.to,
           ),
           next,
         );

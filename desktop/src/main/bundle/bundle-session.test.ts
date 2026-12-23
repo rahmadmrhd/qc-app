@@ -147,7 +147,7 @@ describe('createBundleSession', () => {
       store.writeState({ active: 1, previous: null, ready: 2, etag: null, syncedAt: null });
       const s = createBundleSession({ store, isBusy: () => busy, isInjecting: () => busy });
       busy = true;
-      s.holdReady(2);
+      s.holdReady({ ready: 2, downloading: false });
       return s;
     };
 
@@ -166,19 +166,34 @@ describe('createBundleSession', () => {
       busy = false;
       makeBundle(store, { number: 3 });
       store.writeState({ ...store.readState(), ready: 3 });
-      s.holdReady(3);
+      s.holdReady({ ready: 3, downloading: false });
       expect(s.refresh()?.number).toBe(1);
       expect(s.apply()?.number).toBe(3);
+    });
+
+    test('unduhan mulai saat batch dan selesai sesudahnya: tetap menunggu apply()', () => {
+      makeBundle(store, { number: 1 });
+      store.writeState({ active: 1, previous: null, ready: null, etag: null, syncedAt: null });
+      const s = createBundleSession({ store, isBusy: () => busy, isInjecting: () => busy });
+      busy = true;
+      s.holdReady({ ready: null, downloading: true });
+      busy = false;
+      s.holdReady({ ready: null, downloading: true });
+      makeBundle(store, { number: 2 });
+      store.writeState({ ...store.readState(), ready: 2 });
+      s.holdReady({ ready: 2, downloading: false });
+      expect(s.refresh()?.number).toBe(1);
+      expect(s.apply()?.number).toBe(2);
     });
 
     test('bundel yang menunggu ditarik admin: bundel berikutnya saat senggang langsung dipakai', () => {
       const s = waiting();
       busy = false;
       store.writeState({ ...store.readState(), ready: null });
-      s.holdReady(null);
+      s.holdReady({ ready: null, downloading: false });
       makeBundle(store, { number: 3 });
       store.writeState({ ...store.readState(), ready: 3 });
-      s.holdReady(3);
+      s.holdReady({ ready: 3, downloading: false });
       expect(s.refresh()?.number).toBe(3);
     });
 
@@ -201,7 +216,7 @@ describe('createBundleSession', () => {
       store.writeState({ active: 1, previous: null, ready: 2, etag: null, syncedAt: null });
       const s = createBundleSession({ store, isBusy: () => busy, isInjecting: () => false });
       busy = true;
-      s.holdReady(2);
+      s.holdReady({ ready: 2, downloading: false });
       expect(s.refresh()?.number).toBe(1);
       busy = false;
       expect(s.refresh()?.number).toBe(2);

@@ -88,6 +88,8 @@ export function RouterCard({ router, onApply }: { router: UseRouter; onApply?: (
   const known = Object.hasOwn(COLOR_OF, verdict.kind);
   const color = known ? COLOR_OF[verdict.kind] : 'warning';
   const message = verdict.message === '' || !known ? UNKNOWN_MESSAGE : verdict.message;
+  // Sama dengan label bilah status: tampil apa pun verdict-nya, selama router terbaca.
+  const idleDhcpBridges = status.router?.idleDhcpBridges;
   const details = verdict.kind === 'ok' ? status.router : null;
 
   return (
@@ -115,12 +117,6 @@ export function RouterCard({ router, onApply }: { router: UseRouter; onApply?: (
                 <dd>{MARKER_LABEL[details.marker] ?? MARKER_LABEL.unreadable}</dd>
               </div>
             </dl>
-            {details.idleDhcpBridges?.length ? (
-              <p role="status" className="text-sm text-warning-text">
-                Semua DHCP Server di {details.idleDhcpBridges.join(', ')} nonaktif, jadi perangkat
-                di sana tidak mendapat IP. Aktifkan salah satunya di router.
-              </p>
-            ) : null}
             {details.flagged ? (
               <p role="status" className="text-sm text-warning-text">
                 Peringatan: device-mode router bertanda "flagged". Periksa pengaturan device-mode di
@@ -133,6 +129,13 @@ export function RouterCard({ router, onApply }: { router: UseRouter; onApply?: (
               </p>
             ) : null}
           </>
+        ) : null}
+
+        {idleDhcpBridges?.length ? (
+          <p role="status" className="text-sm text-warning-text">
+            Semua DHCP Server di {idleDhcpBridges.join(', ')} nonaktif, jadi perangkat di sana tidak
+            mendapat IP. Aktifkan salah satunya di router.
+          </p>
         ) : null}
 
         {verdict.kind === 'found-elsewhere' && status.found.length > 0 ? (

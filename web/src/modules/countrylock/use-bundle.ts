@@ -134,7 +134,7 @@ export function useBundle(bridge: QcBridge): UseBundle {
         .apply()
         .then((next) => {
           if (next) setBundle((old) => (old?.number === next.number ? old : next));
-          return next !== null && next.number === pendingNumber;
+          return next !== null && next.number >= (pendingNumber ?? 0);
         })
         .catch(() => false),
     [bridge, pendingNumber],

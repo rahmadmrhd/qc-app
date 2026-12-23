@@ -68,10 +68,10 @@ export interface BundleSession {
    */
   refresh(): LoadedBundle | null;
   /**
-   * Menerima nomor `ready` tiap status sinkron. Yang terlihat selama inject atau batch ditahan: sesudahnya hanya `apply`
-   * yang memakainya, dan bundel lebih baru yang menggantikannya ikut menunggu. `null` = tak ada yang menunggu lagi.
+   * Menerima tiap status sinkron. Bundel yang siap ATAU sedang diunduh selama inject atau batch ditahan: sesudahnya hanya
+   * `apply` yang memakainya, dan bundel lebih baru yang menggantikannya ikut menunggu. Tanpa keduanya = penahan lepas.
    */
-  holdReady(ready: number | null): void;
+  holdReady(sync: { ready: number | null; downloading: boolean }): void;
   /** Pengguna menekan Terapkan: seperti `refresh`, tetapi bundel yang ditandai `holdReady` ikut dipakai. */
   apply(): LoadedBundle | null;
 }
@@ -276,8 +276,8 @@ export function createBundleSession(deps: {
   }
 
   return {
-    holdReady(ready) {
-      if (ready === null) readyHeld = false;
+    holdReady({ ready, downloading }) {
+      if (ready === null && !downloading) readyHeld = false;
       else if (deps.isInjecting?.()) readyHeld = true;
     },
     apply() {

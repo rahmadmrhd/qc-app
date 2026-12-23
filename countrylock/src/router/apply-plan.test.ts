@@ -1249,6 +1249,15 @@ describe('buildApplyPlan: dua DHCP Server pada bridge yang sama', () => {
     ]);
   });
 
+  test('dua pengganti, yang pertama tanpa rentang pool: server lama tidak dihapus sebelum yang pasti gagal', () => {
+    const broken = { ...server('S1', 'br1'), poolLabel: 'mikrotik-only' as 'all' };
+    expect(stepsFor([broken, server('S2', 'br1')], [old('*1', 'lama', 'br1')], [BR1])).toEqual([
+      ['add', 'S1', 'false'],
+      ['remove', 'lama', undefined],
+      ['add', 'S2', 'true'],
+    ]);
+  });
+
   test('server yang pindah bridge diubah sebelum server baru mengisi bridge lamanya', () => {
     expect(
       stepsFor([server('B', 'br1'), server('A', 'br2')], [old('*1', 'A', 'br1')], [BR1, BR2]),

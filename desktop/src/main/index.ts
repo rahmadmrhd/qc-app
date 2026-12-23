@@ -624,7 +624,10 @@ function runApp(): void {
       fetchImpl: net.fetch as typeof fetch,
       onStatus: (status) => {
         holdMulti(status);
-        clBundles.holdReady(status.readyNumber);
+        clBundles.holdReady({
+          ready: status.readyNumber,
+          downloading: status.state === 'syncing' && status.phase !== 'manifest',
+        });
         // Bundel aktif berganti: IP komputer dan router yang diharapkan ikut berganti.
         if (status.activeNumber !== lastActiveBundle) {
           lastActiveBundle = status.activeNumber;

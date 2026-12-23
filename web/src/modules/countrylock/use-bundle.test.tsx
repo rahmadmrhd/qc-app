@@ -149,6 +149,21 @@ test('jembatan lama (v19) tak menawarkan bundel yang menunggu', async () => {
   expect(result.current.pendingNumber).toBeNull();
 });
 
+test('apply memakai bundel yang lebih baru daripada yang ditawarkan: tetap dianggap berhasil', async () => {
+  const bridge = createFakeBridge({
+    bundle: { apply: async () => ({ ...createFakeBundle(), number: 3 }) },
+  });
+  const { result } = renderHook(() => useBundle(bridge));
+  await waitFor(() => expect(result.current.loading).toBe(false));
+  act(() => bridge.emitBundle({ state: 'ok', activeNumber: 1, readyNumber: 2 }));
+  await waitFor(() => expect(result.current.pendingNumber).toBe(2));
+  let applied: boolean | undefined;
+  await act(async () => {
+    applied = await result.current.apply();
+  });
+  expect(applied).toBe(true);
+});
+
 test('apply yang belum bisa (masih sibuk) atau gagal membaca: false dan bundel lama tetap dipakai', async () => {
   for (const answer of [createFakeBundle(), null]) {
     const bridge = createFakeBridge({ bundle: { apply: async () => answer } });
