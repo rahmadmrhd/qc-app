@@ -603,9 +603,10 @@ function runApp(): void {
         // Galat tak terduga (galat berkas dilaporkan sesi lewat `onChange`): dicoba lagi pada pemakaian berikutnya.
       }
     };
-    // Unduhan bundel menahan inject mesin Multi dari status sinkron ini, tanpa bergantung pada renderer.
+    // Unduhan bundel menahan mesin Multi yang belum berjalan dari status sinkron ini, tanpa bergantung pada renderer.
     const holdMulti = forwardBundleHold({
       setBundleHold: (reason) => multiHost.setBundleHold(reason),
+      isRunning: () => multiHost.isRunning(),
     });
     // Layanan jaringan komputer (fase 3) dibuat setelah host Multi; sebelum itu pergantian bundel tak perlu diteruskan
     // karena layanan membaca bundel aktif dari `expected()` dan memeriksa saat `start()`.
@@ -623,7 +624,7 @@ function runApp(): void {
       fetchImpl: net.fetch as typeof fetch,
       onStatus: (status) => {
         holdMulti(status);
-        if (status.readyNumber !== null) clBundles.holdReady();
+        clBundles.holdReady(status.readyNumber);
         // Bundel aktif berganti: IP komputer dan router yang diharapkan ikut berganti.
         if (status.activeNumber !== lastActiveBundle) {
           lastActiveBundle = status.activeNumber;

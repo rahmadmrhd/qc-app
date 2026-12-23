@@ -115,6 +115,12 @@ export function RouterCard({ router, onApply }: { router: UseRouter; onApply?: (
                 <dd>{MARKER_LABEL[details.marker] ?? MARKER_LABEL.unreadable}</dd>
               </div>
             </dl>
+            {details.idleDhcpBridges?.length ? (
+              <p role="status" className="text-sm text-warning-text">
+                Semua DHCP Server di {details.idleDhcpBridges.join(', ')} nonaktif, jadi perangkat
+                di sana tidak mendapat IP. Aktifkan salah satunya di router.
+              </p>
+            ) : null}
             {details.flagged ? (
               <p role="status" className="text-sm text-warning-text">
                 Peringatan: device-mode router bertanda "flagged". Periksa pengaturan device-mode di

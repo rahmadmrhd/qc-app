@@ -422,6 +422,9 @@ Prasyarat: minimal satu Tipe `isCountryLock` aktif terhubung ke Form QC aktif di
 | T6 | Mode Tunggal dan Multi: cabut lalu pasang lagi perangkat yang dilihat | Halaman dibuka ulang begitu ping hijau lagi | |
 | T8 | Terbitkan bundel baru selagi inject atau batch Multi berjalan | Bundel diunduh, tetapi yang lama tetap dipakai, juga setelah inject selesai; pemberitahuan tampil dan tombol "Terapkan bundel" baru aktif setelah selesai; menekannya mengganti nomor bundel | |
 | T9 | Ulangi T8 tanpa menekan Terapkan, lalu tutup dan buka aplikasi | Bundel baru dipakai | |
+| T10 | Terbitkan bundel lain selagi pemberitahuan T8 masih tampil | Nomor di pemberitahuan berganti ke yang terbaru; bundel tidak berganti sendiri | |
+| T11 | Mulai batch Multi, lalu terbitkan bundel baru | Inject baru di batch itu tetap berjalan selama unduhan | |
+| T12 | Nonaktifkan semua DHCP Server di satu bridge router | Dalam sekitar 1 menit info Router memperingatkan "DHCP nonaktif"; inject tidak ditahan | |
 | T7 | Ubah pengaturan router di bundel sehingga router belum sinkron | Info Router di bilah status berwarna peringatan "belum sinkron"; tombol terapkan hanya ada di sana | |
 
 ## Pengisian hasil

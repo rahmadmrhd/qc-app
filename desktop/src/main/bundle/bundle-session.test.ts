@@ -147,7 +147,7 @@ describe('createBundleSession', () => {
       store.writeState({ active: 1, previous: null, ready: 2, etag: null, syncedAt: null });
       const s = createBundleSession({ store, isBusy: () => busy, isInjecting: () => busy });
       busy = true;
-      s.holdReady();
+      s.holdReady(2);
       return s;
     };
 
@@ -159,6 +159,27 @@ describe('createBundleSession', () => {
       expect(s.ensure().number).toBe(1);
       expect(s.apply()?.number).toBe(2);
       expect(store.readState()).toMatchObject({ active: 2, previous: 1, ready: null });
+    });
+
+    test('bundel lebih baru yang datang saat senggang ikut menunggu; apply() memakai yang terbaru', () => {
+      const s = waiting();
+      busy = false;
+      makeBundle(store, { number: 3 });
+      store.writeState({ ...store.readState(), ready: 3 });
+      s.holdReady(3);
+      expect(s.refresh()?.number).toBe(1);
+      expect(s.apply()?.number).toBe(3);
+    });
+
+    test('bundel yang menunggu ditarik admin: bundel berikutnya saat senggang langsung dipakai', () => {
+      const s = waiting();
+      busy = false;
+      store.writeState({ ...store.readState(), ready: null });
+      s.holdReady(null);
+      makeBundle(store, { number: 3 });
+      store.writeState({ ...store.readState(), ready: 3 });
+      s.holdReady(3);
+      expect(s.refresh()?.number).toBe(3);
     });
 
     test('aplikasi dibuka kembali (sesi baru): langsung dipakai', () => {
@@ -180,7 +201,7 @@ describe('createBundleSession', () => {
       store.writeState({ active: 1, previous: null, ready: 2, etag: null, syncedAt: null });
       const s = createBundleSession({ store, isBusy: () => busy, isInjecting: () => false });
       busy = true;
-      s.holdReady();
+      s.holdReady(2);
       expect(s.refresh()?.number).toBe(1);
       busy = false;
       expect(s.refresh()?.number).toBe(2);

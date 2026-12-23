@@ -22,6 +22,8 @@ export interface RouterFacts {
   deviceMode: Record<string, string> | null;
   /** `readable === false` = daftar skrip gagal dibaca; `readable` dengan `source === null` = objek qc-state tak ada. */
   marker: { readable: boolean; source: string | null };
+  /** Bridge yang punya DHCP Server tetapi semuanya nonaktif (perangkat tak mendapat IP); kosong bila tak terbaca. */
+  idleDhcpBridges?: string[];
 }
 
 export type RouterProbe =
@@ -104,6 +106,8 @@ export interface RouterStatus {
     marker: MarkerState;
     deviceModeKnown: boolean;
     flagged: boolean;
+    /** Lihat `RouterFacts.idleDhcpBridges`; `undefined` dari desktop lama. */
+    idleDhcpBridges?: string[];
   } | null;
   found: { identity: string; board: string; addresses: string[] }[];
   checkedAt: number | null;

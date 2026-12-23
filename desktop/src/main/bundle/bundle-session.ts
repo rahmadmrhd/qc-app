@@ -67,8 +67,11 @@ export interface BundleSession {
    * berkasnya tak dapat dibaca atau disimpan).
    */
   refresh(): LoadedBundle | null;
-  /** Menandai bundel `ready` yang datang selama inject atau batch: sesudahnya hanya `apply` yang memakainya. */
-  holdReady(): void;
+  /**
+   * Menerima nomor `ready` tiap status sinkron. Yang terlihat selama inject atau batch ditahan: sesudahnya hanya `apply`
+   * yang memakainya, dan bundel lebih baru yang menggantikannya ikut menunggu. `null` = tak ada yang menunggu lagi.
+   */
+  holdReady(ready: number | null): void;
   /** Pengguna menekan Terapkan: seperti `refresh`, tetapi bundel yang ditandai `holdReady` ikut dipakai. */
   apply(): LoadedBundle | null;
 }
@@ -180,7 +183,7 @@ export function createBundleSession(deps: {
 }): BundleSession {
   const { store } = deps;
   let held: LoadedBundle | null = null;
-  let heldReady: number | null = null;
+  let readyHeld = false;
   let wasCorrupt = false;
   let wasUnreadable = false;
 
@@ -238,9 +241,9 @@ export function createBundleSession(deps: {
     const before = JSON.stringify(store.readState());
     if (!deps.isBusy()) {
       const state = store.readState();
-      const waits =
-        state.ready === heldReady && state.active !== null && load(state.active) !== null;
+      const waits = readyHeld && state.active !== null && load(state.active) !== null;
       if (state.ready !== null && !waits) {
+        readyHeld = false;
         // Dibaca SEBELUM state diubah: bila tak terbaca, promosi tidak dicatat (dan bundel lama tak dipakai).
         const incoming = state.ready === state.active ? null : load(state.ready);
         const next =
@@ -272,20 +275,13 @@ export function createBundleSession(deps: {
     }
   }
 
-  /** Dipanggil tiap status sinkron memuat `ready`: yang terlihat selama inject ditandai menunggu pengguna. */
-  function holdReady(): void {
-    if (!deps.isInjecting?.()) return;
-    try {
-      heldReady = store.readState().ready ?? heldReady;
-    } catch (error) {
-      if (!(error instanceof BundleReadError)) throw error;
-    }
-  }
-
   return {
-    holdReady,
+    holdReady(ready) {
+      if (ready === null) readyHeld = false;
+      else if (deps.isInjecting?.()) readyHeld = true;
+    },
     apply() {
-      if (!deps.isBusy()) heldReady = null;
+      if (!deps.isBusy()) readyHeld = false;
       return attempt().bundle;
     },
     peek() {

@@ -678,12 +678,15 @@ export function CountryLockPage({
   const routerOutOfSync = routerSyncBlockerOf(router.status) !== null;
   const routerVerdictTone =
     router.supported && router.status ? toneOfKind(router.status.verdict.kind) : 'info';
-  // Kegagalan tegas (konflik, sandi ditolak) tetap merah; selain itu belum sinkron = peringatan.
+  const routerWarning = routerOutOfSync
+    ? ' · belum sinkron'
+    : router.status?.router?.idleDhcpBridges?.length
+      ? ' · DHCP nonaktif'
+      : '';
+  // Kegagalan tegas (konflik, sandi ditolak) tetap merah; selain itu belum sinkron atau DHCP nonaktif = peringatan.
   const routerTone: StatusTone =
-    routerOutOfSync && routerVerdictTone !== 'destructive' ? 'warning' : routerVerdictTone;
-  const routerLabel = `${routerIdentity ? `Router ${routerIdentity}` : 'Router'}${
-    routerOutOfSync ? ' · belum sinkron' : ''
-  }`;
+    routerWarning !== '' && routerVerdictTone !== 'destructive' ? 'warning' : routerVerdictTone;
+  const routerLabel = `${routerIdentity ? `Router ${routerIdentity}` : 'Router'}${routerWarning}`;
   // Rincian (Popover) hanya ditawarkan bila benar-benar ada sesuatu untuk ditunjukkan: sama dengan aturan
   // `networkVisible`/`routerVisible` lama di `connection-card.tsx` (dihapus setelah pindah ke bilah status) —
   // "tidak didukung" ATAU belum ada bundel aktif (`verdict.kind === 'no-bundle'`) = tanpa Popover.
@@ -793,15 +796,17 @@ export function CountryLockPage({
           <Alert color="info" role="status">
             <AlertTitle>Bundel nomor {pendingBundle} sudah diunduh</AlertTitle>
             <AlertDescription>
-              {modeLocked
-                ? 'Bisa diterapkan setelah inject atau batch selesai.'
-                : 'Terapkan sekarang, atau otomatis dipakai saat aplikasi dibuka kembali.'}
+              {bundleBlockerOf(bundleStatus) !== null
+                ? 'Bundel yang lebih baru sedang diunduh.'
+                : modeLocked
+                  ? 'Bisa diterapkan setelah inject atau batch selesai.'
+                  : 'Terapkan sekarang, atau otomatis dipakai saat aplikasi dibuka kembali.'}
             </AlertDescription>
             <div className="col-start-2 pt-2">
               <Button
                 type="button"
                 size="sm"
-                disabled={modeLocked}
+                disabled={modeLocked || bundleBlockerOf(bundleStatus) !== null}
                 onClick={() =>
                   void actions.applyBundle().then((applied) => {
                     if (!applied)
@@ -848,7 +853,7 @@ export function CountryLockPage({
         )}
       </div>
 
-      <BundleSyncDialog status={bundleStatus} network={network.status} />
+      <BundleSyncDialog status={bundleStatus} network={network.status} quiet={modeLocked} />
 
       <RouterSyncDialog open={syncOpen} onOpenChange={setSyncOpen} bridge={bridge} />
 

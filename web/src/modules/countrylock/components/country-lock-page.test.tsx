@@ -820,6 +820,23 @@ describe('gerbang inject router (G4, langkah 4, Task 4)', () => {
     expect(screen.queryByText(/belum sinkron$/)).toBeNull();
   });
 
+  test('router in-sync tetapi DHCP di satu bridge nonaktif semua: bilah status memperingatkan, Inject tetap bisa', async () => {
+    const { bridge } = setup();
+    await selectBrandAndFirmware();
+    await waitFor(() => expect(injectButton()).toBeEnabled());
+    act(() => {
+      const current = bridge.routerState.router;
+      if (current)
+        bridge.emitRouter({
+          router: { ...current, marker: 'in-sync', idleDhcpBridges: ['BridgeAll'] },
+        });
+    });
+    expect(screen.getByRole('button', { name: /^Router.*DHCP nonaktif$/ })).toHaveClass(
+      'text-warning-text',
+    );
+    expect(injectButton()).toBeEnabled();
+  });
+
   test('mode Multi, router out-of-sync, draft kosong (tanpa blokir draft): pesan G4 didorong lewat setBlocked (mesin Multi, bukan hanya tampilan non-berjalan) DAN tampil di bar status, sama dengan mode Tunggal', async () => {
     const { bridge } = setup();
     await screen.findByRole('combobox', { name: 'Merk' });
@@ -946,11 +963,20 @@ describe('bundel baru saat inject berjalan', () => {
     await selectBrandAndFirmware();
     await waitFor(() => expect(injectButton()).toBeEnabled());
     await userEvent.click(injectButton());
-    act(() => bridge.emitBundle({ state: 'ok', activeNumber: 1, readyNumber: 2 }));
+    act(() => bridge.emitBundle({ state: 'syncing', phase: 'download' }));
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    act(() => bridge.emitBundle({ state: 'ok', phase: null, activeNumber: 1, readyNumber: 2 }));
+    expect(screen.queryByRole('alertdialog')).toBeNull();
     const apply = await screen.findByRole('button', { name: 'Terapkan bundel' });
     expect(screen.getByText('Bundel nomor 2 sudah diunduh')).toBeInTheDocument();
     expect(apply).toBeDisabled();
     await act(async () => gate.resolve({ ok: true, stage: 'completed', message: 'Selesai.' }));
+    await waitFor(() => expect(apply).toBeEnabled());
+    // Yang lebih baru sedang diunduh: tawaran menunggu sampai yang terbaru siap.
+    act(() => bridge.emitBundle({ state: 'syncing', phase: 'download' }));
+    expect(apply).toBeDisabled();
+    act(() => bridge.emitBundle({ state: 'ok', phase: null, readyNumber: 3 }));
+    expect(await screen.findByText('Bundel nomor 3 sudah diunduh')).toBeInTheDocument();
     await waitFor(() => expect(apply).toBeEnabled());
     await userEvent.click(apply);
     expect(bridge.bundleCalls.apply).toBe(1);
