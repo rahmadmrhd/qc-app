@@ -11,6 +11,7 @@ import { Ban, Check, CircleCheck, CircleX, Loader2 } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { Button } from '@/components/ui/button';
 import { formatStamp } from '@/lib/format-stamp';
+import { countryLabel } from '../../lib/device-records';
 import type { InjectLastResult, InjectProgress } from '../../use-country-lock';
 import { LogPanel } from './log-panel';
 import type { LogLine } from './merge-logs';
@@ -117,7 +118,7 @@ export function ResultPanel(p: {
   // (`progress.running`), bukan untuk sekadar `progress !== null`, kalau tidak hasil akhir tak pernah tampil.
   const running = p.progress?.running ?? false;
   const status = p.last ? OUTCOME_STATUS[p.last.outcome] : null;
-  const needsRecheck = p.last?.outcome === 'failed' && p.last.info !== undefined;
+  const needsRecheck = p.last !== null && p.last.outcome !== 'success' && p.last.info !== undefined;
 
   return (
     <section
@@ -164,9 +165,12 @@ export function ResultPanel(p: {
           ) : null}
           {p.last.outcome === 'success' && p.last.device ? (
             <dl className="grid grid-cols-2 gap-3 rounded-md border p-3">
-              <Fact label="Model" value={p.last.device.model} />
+              <Fact label="Model" value={p.last.info?.model || p.last.device.model} />
               <Fact label="Serial" value={p.last.device.serial} />
-              <Fact label="Negara" value={p.last.device.country} />
+              <Fact
+                label="Negara"
+                value={countryLabel(p.last.info?.country ?? p.last.device.country)}
+              />
               <Fact label="Alamat" value={p.last.device.address} />
             </dl>
           ) : null}

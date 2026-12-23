@@ -376,6 +376,22 @@ describe('BU dan Lokasi -> form inject', () => {
     expect(screen.getByRole('checkbox', { name: 'Auto Inject' })).not.toBeChecked();
   });
 
+  test('tampilan dimuat ulang: firmware pilihan manual ikut kembali', async () => {
+    const first = render(<CountryLockPage bridge={setupBridge(CATALOG)} />);
+    await pickBrand();
+    await pickTipe('Tanpa Firmware');
+    await pickSelect(screen, 'Firmware', 'AC 6.x');
+    await waitFor(() =>
+      expect(sessionStorage.getItem('qc.countrylock.selection')).toContain('"firmwareCode":"AC"'),
+    );
+    first.unmount();
+    render(<CountryLockPage bridge={setupBridge(CATALOG)} />);
+    await waitFor(() =>
+      expect(screen.getByRole('combobox', { name: 'Firmware' })).toHaveValue('AC 6.x'),
+    );
+    expect(screen.getByRole('combobox', { name: 'Tipe' })).toHaveValue('Tanpa Firmware');
+  });
+
   test('hanya ada satu lokasi aktif: terisi sendiri', async () => {
     const single: DesktopCatalogDto = {
       ...CATALOG,

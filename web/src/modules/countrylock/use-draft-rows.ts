@@ -2,6 +2,7 @@ import type { QcBridge } from '@countrylock/bridge-contract';
 import type { PendingEntry } from '@countrylock/pending';
 import { normalizeSerial, SERIAL_LIMITS, type SerialInject } from '@shared/serials';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { beginBusy } from '@/app/pwa/busy';
 import type { StagingRow } from '@/modules/serial/lib/draft';
 import { parseDraftRows } from '@/modules/serial/lib/draft-store';
 import { newClientId } from './lib/client-id';
@@ -49,8 +50,8 @@ export interface DraftRows {
    * sukses. Diturunkan dari `row.inject`, jadi bertahan sesudah tampilan dimuat ulang.
    */
   needsRecheck: ReadonlySet<string>;
-  /** Menempelkan hasil inject ke baris serial itu dan menyimpannya seketika; serial di luar draft diabaikan. */
-  recordInject(serial: string, inject: SerialInject): Promise<void>;
+  /** Menempelkan hasil inject ke baris serial itu dan menyimpannya seketika; `false` = belum tersimpan. Serial di luar draft diabaikan. */
+  recordInject(serial: string, inject: SerialInject): Promise<boolean>;
 }
 
 /**
@@ -86,6 +87,7 @@ export function useDraftRows(bridge: QcBridge): DraftRows {
       timerRef.current = null;
     }
     dirtyRef.current = false;
+    const release = beginBusy();
     const run = chainRef.current.then(async () => {
       // Snapshot dibaca saat gilirannya tiba: penyimpanan yang mengantre di belakang yang lambat selalu menulis keadaan
       // terbaru, bukan keadaan saat dipanggil.
@@ -101,6 +103,7 @@ export function useDraftRows(bridge: QcBridge): DraftRows {
       }
     });
     chainRef.current = run;
+    void run.finally(release);
     return run;
   }, [bridge]);
 
@@ -178,6 +181,16 @@ export function useDraftRows(bridge: QcBridge): DraftRows {
     return rowsRef.current.some((row) => row.serial === key);
   }, []);
 
+  const recordInject = useCallback(
+    async (serial: string, inject: SerialInject): Promise<boolean> => {
+      const key = normalizeSerial(serial);
+      if (!readyRef.current || !rowsRef.current.some((row) => row.serial === key)) return true;
+      setNow(rowsRef.current.map((row) => (row.serial === key ? { ...row, inject } : row)));
+      return persist();
+    },
+    [persist, setNow],
+  );
+
   const addInjected = useCallback(
     async (input: InjectedRowInput): Promise<AddInjectedResult> => {
       if (!readyRef.current) throw new Error('Draft belum siap');
@@ -190,7 +203,14 @@ export function useDraftRows(bridge: QcBridge): DraftRows {
         }
         return 'duplicate';
       }
-      if (isRegistered(input.serial)) return 'duplicate';
+      if (isRegistered(input.serial)) {
+        // Inject ulang serial yang sudah ada di draft: hasil terbarunya tetap dicatat pada baris itu.
+        const key = normalizeSerial(input.serial);
+        const known = current.find((row) => row.serial === key)?.inject;
+        const { inject } = input;
+        if (!inject || (known && Date.parse(known.at) >= Date.parse(inject.at))) return 'duplicate';
+        return (await recordInject(input.serial, inject)) ? 'duplicate' : 'unsaved';
+      }
       if (current.length >= SERIAL_LIMITS.tableRows) return 'full';
       const row = buildInjectedRow(input, {
         clientId: input.clientId ?? newClientId(),
@@ -200,18 +220,11 @@ export function useDraftRows(bridge: QcBridge): DraftRows {
       setNow([...current, row]);
       return (await persist()) ? 'added' : 'unsaved';
     },
-    [isRegistered, persist, setNow],
+    [isRegistered, persist, recordInject, setNow],
   );
 
-  const recordInject = useCallback(
-    async (serial: string, inject: SerialInject): Promise<void> => {
-      const key = normalizeSerial(serial);
-      if (!readyRef.current || !rowsRef.current.some((row) => row.serial === key)) return;
-      setNow(rowsRef.current.map((row) => (row.serial === key ? { ...row, inject } : row)));
-      await persist();
-    },
-    [persist, setNow],
-  );
+  // Baris yang gagal tersimpan hanya ada di memori: tampilan tidak boleh dimuat ulang sendiri sampai berhasil.
+  useEffect(() => (saveFailed ? beginBusy() : undefined), [saveFailed]);
 
   const needsRecheck = useMemo(
     () =>

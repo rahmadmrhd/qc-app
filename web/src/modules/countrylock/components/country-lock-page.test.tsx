@@ -9,6 +9,7 @@ import type { CatalogItemDto, DesktopCatalogDto } from '@shared/desktop-catalog'
 import { act, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { isSafeToReload } from '@/app/pwa/safe-reload';
 import { HeaderSlotProvider, HeaderSlotTarget } from '@/app/shell/header-slot';
 import { SidebarProvider } from '@/components/ui/sidebar';
 import { linkOptionNames, pickLink, pickSelect } from '@/test/link-field';
@@ -1039,6 +1040,16 @@ describe('penampil web perangkat (jembatan v16, mode tunggal)', () => {
       'aria-expanded',
       'false',
     );
+  });
+
+  test('halaman dipasang ulang selagi batch Multi hidup: kembali ke Multi dan menahan muat ulang otomatis', async () => {
+    const bridge = createFakeBridge();
+    bridge.emitMulti({ running: true });
+    const view = renderPage(bridge);
+    expect(await screen.findByText('Konfigurasi batch')).toBeInTheDocument();
+    expect(isSafeToReload()).toBe(false);
+    view.unmount();
+    expect(isSafeToReload()).toBe(true);
   });
 
   test('Multi: merah lalu hijau membuka ulang perangkat yang dilihat; sesudah Tutup tidak lagi', async () => {

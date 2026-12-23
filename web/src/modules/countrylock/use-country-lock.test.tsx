@@ -7,6 +7,7 @@ import type {
 import { bundleBlockerOf } from '@countrylock/bundle-hold';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, test } from 'vitest';
+import { isSafeToReload } from '@/app/pwa/safe-reload';
 import {
   createFakeBridge,
   createFakeBundleStatus,
@@ -36,7 +37,7 @@ const draftOk: DraftRows = {
   replace: () => undefined,
   addInjected: async () => 'added',
   needsRecheck: new Set(),
-  recordInject: async () => undefined,
+  recordInject: async () => true,
 };
 
 /** `BundleStatus` yang tidak memblokir (`bundleBlockerOf` mengembalikan `null`): bundel sudah siap, tidak sedang sinkron. */
@@ -398,6 +399,11 @@ describe('Task 9: SN-lebih-awal (butir 64)', () => {
     expect(result.current.draft.rows).toHaveLength(1);
     expect(result.current.draft.rows[0]).toMatchObject({ serial: 'XYZ999' });
     expect(result.current.draft.needsRecheck.has('XYZ999')).toBe(true);
+    // Pencatatannya tetap diberitahukan, dan negara sebelum inject tidak diklaim sebagai hasil.
+    expect(result.current.lock.device?.log.map((line) => line.text)).toContain(
+      'Serial tercatat di draft',
+    );
+    expect(result.current.draft.rows[0]?.inject).toMatchObject({ outcome: 'failed', country: '' });
     expect(result.current.lock.lastResult?.info).toEqual(VERIFIED_INFO);
   });
 
@@ -664,6 +670,37 @@ describe('data perangkat per interface dan serial (keputusan pemilik 2026-12-24)
     expect(result.current.lastResult?.outcome).toBe('success');
     expect(logOf(result).at(-1)).toBe('Perangkat terputus');
   }, 15_000);
+
+  test('interface baru diketahui di tengah inject: hasil tetap di catatan perangkat itu; muat ulang ditahan', async () => {
+    let port: string | null = null;
+    let finish: (value: InjectResult) => void = () => undefined;
+    const gate = new Promise<InjectResult>((resolve) => {
+      finish = resolve;
+    });
+    const { result } = await readyToInject({
+      inject: { run: () => gate },
+      routerRotation: { status: async () => ({ ...portStatus('ether3'), activePort: port }) },
+    });
+    act(() => result.current.actions.inject());
+    await waitFor(() => expect(result.current.state.injecting).toBe(true));
+    expect(isSafeToReload()).toBe(false);
+    port = 'ether3';
+    act(() => {
+      window.dispatchEvent(new Event('focus'));
+    });
+    await waitFor(() => expect(result.current.device?.interface).toBe('ether3'));
+    await act(async () =>
+      finish({ ok: true, stage: 'completed', message: 'Selesai.', info: DEVICE }),
+    );
+    await waitFor(() => expect(result.current.lastResult?.outcome).toBe('success'));
+    expect(result.current.device?.interface).toBe('ether3');
+    await waitFor(() => expect(isSafeToReload()).toBe(true));
+    act(() => {
+      window.dispatchEvent(new Event('pagehide'));
+    });
+    const saved = JSON.parse(localStorage.getItem('qc.countrylock.devices') ?? '[]');
+    expect(saved.map((record: { key: string }) => record.key)).toEqual(['ether3|ABC123']);
+  });
 
   test('pindah interface: serial lama tidak terbawa dan data tiap interface terpisah', async () => {
     let port = 'ether2';

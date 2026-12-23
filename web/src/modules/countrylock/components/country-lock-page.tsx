@@ -11,6 +11,7 @@ import { normalizeSerial } from '@shared/serials';
 import { TriangleAlert } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
+import { beginBusy } from '@/app/pwa/busy';
 import { HeaderSlot } from '@/app/shell/header-slot';
 import { useRowSelection } from '@/components/data-table';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
@@ -32,7 +33,7 @@ import { getSession, isAuthenticated } from '@/modules/auth/session';
 import { discardProofPhotos } from '@/modules/serial/queries';
 import { AUTO_INJECT_WARNING } from '../lib/auto-inject';
 import { bundleBarLabel, bundleErrorMessage } from '../lib/bundle-messages';
-import { driversOf, firmwaresOf, profileChoices } from '../lib/bundle-profile';
+import { driversOf, firmwaresOf, profileChoices, profileOf } from '../lib/bundle-profile';
 import { describeDataItemSync } from '../lib/data-item-sync';
 import {
   type BottomTab,
@@ -42,12 +43,16 @@ import {
   SIZE_LIMITS,
 } from '../lib/layout-prefs';
 import { shiftCandidate } from '../lib/rotation-nav';
-import { tipeOptionsFor } from '../lib/type-firmware';
+import { resolveTypeApplication, tipeOptionsFor } from '../lib/type-firmware';
 import { useAutoDeviceWeb } from '../use-auto-device-web';
 import { followHeld, useBrandSwitch } from '../use-brand-switch';
 import { useCatalog } from '../use-catalog';
 import { routerSyncBlockerOf, useCountryLock } from '../use-country-lock';
-import { useMultiToasts, useUnknownProblemToast } from '../use-country-lock-toasts';
+import {
+  useDismissMultiToast,
+  useMultiToasts,
+  useUnknownProblemToast,
+} from '../use-country-lock-toasts';
 import { useDeviceWeb } from '../use-device-web';
 import { useDraftRows } from '../use-draft-rows';
 import { useInjectTarget } from '../use-inject-target';
@@ -197,6 +202,7 @@ export function CountryLockPage({
   const [viewTarget, setViewTarget] = useState<DeviceWebTarget | null>(null);
   const [selectedMac, setSelectedMac] = useState<string | null>(null);
   useMultiToasts(multi.snapshot);
+  useDismissMultiToast();
   useUnknownProblemToast();
   // Perangkat Multi yang sudah hilang dari mesin (batch berhenti) tetap dapat dilihat datanya; `at` = terakhir terhubung.
   const multiSeen = useRef(new Map<string, { device: MultiDeviceDto; at: number }>());
@@ -214,6 +220,11 @@ export function CountryLockPage({
     multi.supported && bundle !== null && driversOf(bundle).includes('ubiquiti');
   const activeMode = multiAvailable ? mode : 'single';
   const modeLocked = multiRunning || state.injecting;
+  // Batch hidup di proses utama: halaman yang dipasang ulang (muat ulang tampilan, pindah halaman) harus kembali ke Multi,
+  // kalau tidak operator terkunci di mode Tunggal tanpa cara menghentikannya.
+  useEffect(() => {
+    if (multiRunning) setMode('multi');
+  }, [multiRunning]);
   const viewedDevice =
     activeMode === 'multi' && viewTarget?.kind === 'multi'
       ? multi.snapshot?.devices.find((device) => device.mac === viewTarget.mac)
@@ -245,7 +256,15 @@ export function CountryLockPage({
     restore: (saved) => {
       actions.select(saved.brandId, saved.firmwareCode);
       const item = catalog.snapshot?.catalog.items.find((entry) => entry.id === saved.tipeId);
-      if (item) actions.selectTipe(item);
+      if (!item) return;
+      actions.selectTipe(item);
+      // Tipe tanpa firmware sendiri mengosongkan Firmware: kembalikan pilihan manualnya bila masih ada di bundel.
+      const brand = profileOf(bundle, saved.brandId);
+      const manual =
+        brand !== null &&
+        !resolveTypeApplication(item, bundle, saved.brandId).ok &&
+        firmwaresOf(bundle, brand.driver, saved.brandId).some((f) => f.code === saved.firmwareCode);
+      if (manual) actions.select(saved.brandId, saved.firmwareCode);
     },
   });
   const missing = [
@@ -421,6 +440,9 @@ export function CountryLockPage({
       })),
     [draft.rows, draft.needsRecheck],
   );
+  // Tampilan baru menunggu batch Multi dan port yang masih harus menyusul.
+  const holdReload = multiRunning || brandSwitch.following;
+  useEffect(() => (holdReload ? beginBusy() : undefined), [holdReload]);
   if (loading) {
     return <p className="p-4 text-sm text-muted-foreground">Memuat bundel Country Lock...</p>;
   }

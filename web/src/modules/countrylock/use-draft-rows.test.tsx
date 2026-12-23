@@ -2,6 +2,7 @@ import type { PendingEntry } from '@countrylock/pending';
 import { SERIAL_LIMITS } from '@shared/serials';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
+import { isSafeToReload } from '@/app/pwa/safe-reload';
 import { createFakeBridge } from './fake-bridge';
 import type { InjectedRowInput } from './lib/injected-row';
 import { AUTOSAVE_DELAY_MS, useDraftRows } from './use-draft-rows';
@@ -320,6 +321,48 @@ describe('useDraftRows', () => {
       );
       expect(result.current.needsRecheck.size).toBe(0);
       expect(bridge.draftRows).toHaveLength(1);
+    });
+
+    test('inject ulang lewat Multi (serial sudah ada) memperbarui hasilnya; hasil lama tidak menimpa yang baru', async () => {
+      const { result } = await ready();
+      await act(async () => {
+        await result.current.addInjected(input('ab12'));
+        await result.current.recordInject('ab12', INJECT);
+      });
+      const newer = { ...INJECT, outcome: 'success' as const, at: '2026-12-24T04:00:00.000Z' };
+      await act(async () => {
+        expect(
+          await result.current.addInjected({ ...input('ab12'), clientId: 'm1', inject: newer }),
+        ).toBe('duplicate');
+      });
+      expect(result.current.rows).toHaveLength(1);
+      expect(result.current.rows[0]?.inject).toEqual(newer);
+      await act(async () => {
+        await result.current.addInjected({ ...input('ab12'), clientId: 'm2', inject: INJECT });
+      });
+      expect(result.current.rows[0]?.inject).toEqual(newer);
+    });
+
+    test('penyimpanan gagal menahan muat ulang otomatis sampai berhasil', async () => {
+      let broken = true;
+      const bridge = createFakeBridge({
+        draft: {
+          load: async () => [],
+          save: async () => {
+            if (broken) throw new Error('disk');
+          },
+        },
+      });
+      const { result } = renderHook(() => useDraftRows(bridge));
+      await waitFor(() => expect(result.current.status).toBe('ready'));
+      expect(isSafeToReload()).toBe(true);
+      await act(async () => {
+        expect(await result.current.addInjected(input('ab12'))).toBe('unsaved');
+      });
+      expect(isSafeToReload()).toBe(false);
+      broken = false;
+      await act(() => result.current.recordInject('ab12', INJECT));
+      await waitFor(() => expect(isSafeToReload()).toBe(true));
     });
 
     test('serial yang tidak ada di draft diabaikan', async () => {

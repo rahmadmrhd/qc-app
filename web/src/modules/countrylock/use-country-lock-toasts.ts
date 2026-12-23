@@ -54,6 +54,11 @@ export function useMultiToasts(snapshot: MultiSnapshot | null): void {
   }, [snapshot]);
 }
 
+/** Halaman ditinggalkan: tak ada lagi yang memperbarui toast tanpa batas waktu itu. */
+export function useDismissMultiToast(): void {
+  useEffect(() => () => void toast.dismiss(MULTI_TOAST), []);
+}
+
 /** Galat yang tak ditangani siapa pun selama halaman terbuka: operator diberi tahu, bukan dibiarkan tanpa tanda. */
 export function useUnknownProblemToast(): void {
   useEffect(() => {

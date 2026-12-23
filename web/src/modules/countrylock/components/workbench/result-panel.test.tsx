@@ -190,3 +190,23 @@ test('log SSH tampil selama inject berjalan dan tetap ada sesudah selesai', () =
   );
   expect(screen.getByLabelText('Log SSH')).toHaveTextContent('> /system identity print');
 });
+
+test('hasil sukses menampilkan negara SESUDAH inject, bukan bacaan sebelumnya', () => {
+  render(
+    <ResultPanel
+      mode="single"
+      progress={null}
+      last={{
+        outcome: 'success',
+        at: 1,
+        message: '',
+        device: { model: 'M', serial: 'S', country: 'united states', address: '10.0.0.1' },
+        info: { model: 'M', serial: 'S', country: 'indonesia' },
+      }}
+      ssh={[]}
+      onCancel={vi.fn()}
+    />,
+  );
+  expect(screen.getByText('Indonesia')).toBeInTheDocument();
+  expect(screen.queryByText(/united states/i)).toBeNull();
+});

@@ -134,10 +134,16 @@ export function useBrandSwitch({
   /** Lihat `followHeld`. */
   held: boolean;
   select(brandId: string): void;
-}): { request(brandId: string): Promise<void>; checking: boolean; dialog: ReactNode } {
+}): {
+  request(brandId: string): Promise<void>;
+  checking: boolean;
+  following: boolean;
+  dialog: ReactNode;
+} {
   const [move, setMove] = useState<Move | null>(null);
   /** Router sedang dibaca; field Merk dikunci supaya hanya ada satu permintaan pada satu waktu. */
   const [checking, setChecking] = useState(false);
+  /** Terbuka lewat `following`: port masih menunggu router, jangan muat ulang tampilan. */
   const [pending, setPending] = useState<Pending | null>(null);
   /** SN router terakhir yang terbaca; status router yang terputus kosong, jadi nilainya disimpan di sini. */
   const seenKeyRef = useRef<string | null>(null);
@@ -332,5 +338,5 @@ export function useBrandSwitch({
     </AlertDialog>
   );
 
-  return { request, checking, dialog };
+  return { request, checking, following: pending !== null, dialog };
 }

@@ -34,6 +34,7 @@ import type { CatalogItemDto } from '@shared/desktop-catalog';
 import { injectText, normalizeSerial, SERIAL_LIMITS } from '@shared/serials';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
+import { runBusy } from '@/app/pwa/busy';
 import { firmwaresOf, profileOf } from './lib/bundle-profile';
 import { countryLabel, type DeviceRecord, pickRecord, recordKey } from './lib/device-records';
 import { safeErrorMessage, safeLine } from './lib/safe-text';
@@ -581,7 +582,9 @@ export function useCountryLock(
         current.injecting ||
         current.serial !== '' ||
         deniedRef.current ||
-        readingInfoRef.current
+        readingInfoRef.current ||
+        // Port sedang berpindah: perangkat yang menjawab belum tentu milik interface yang tercatat aktif.
+        routerRotationRef.current.switching
       ) {
         return;
       }
@@ -700,6 +703,13 @@ export function useCountryLock(
       const known = { ...device, interface: activePort };
       renameDevice(device, known);
       selectDevice(known);
+      if (
+        injectDeviceRef.current?.interface === '' &&
+        injectDeviceRef.current.serial === device.serial
+      ) {
+        injectDeviceRef.current = known;
+        setInjectDevice(known);
+      }
       return;
     }
     if (device.interface === activePort) return;
@@ -804,13 +814,15 @@ export function useCountryLock(
         )
       : [credentials.password];
     if (closeTimerRef.current) clearTimeout(closeTimerRef.current);
-    const deviceRef = currentDeviceRef.current ?? {
+    const startedOn = currentDeviceRef.current ?? {
       interface: routerRotationRef.current.status?.activePort ?? '',
       serial,
     };
-    injectDeviceRef.current = deviceRef;
-    setInjectDevice(deviceRef);
-    updateDevice(deviceRef, (record) => ({
+    injectDeviceRef.current = startedOn;
+    setInjectDevice(startedOn);
+    // Dibaca tiap kali dipakai: kuncinya dipindah bila interface baru diketahui di tengah inject.
+    const deviceRef = () => injectDeviceRef.current ?? startedOn;
+    updateDevice(startedOn, (record) => ({
       address: host,
       firmware: start.firmwareCode ?? '',
       ssh: [],
@@ -825,7 +837,7 @@ export function useCountryLock(
     });
     const reportDraft = (added: AddInjectedResult | null) => {
       if (added === 'added') {
-        noteDevice(deviceRef, 'Serial tercatat di draft');
+        noteDevice(deviceRef(), 'Serial tercatat di draft');
         toast.success(`SN ${normalizeSerial(serial)} tercatat di draft`);
         return;
       }
@@ -835,7 +847,7 @@ export function useCountryLock(
           : added === 'full'
             ? 'Draft penuh, serial tidak dicatat'
             : 'Serial belum tersimpan ke draft (penyimpanan gagal)';
-      noteDevice(deviceRef, text);
+      noteDevice(deviceRef(), text);
       if (added === 'duplicate') toast.info(`SN ${normalizeSerial(serial)} sudah ada di draft`);
       else toast.error(text, { description: `SN ${normalizeSerial(serial)}`, duration: 10_000 });
     };
@@ -933,12 +945,14 @@ export function useCountryLock(
             // (port mungkin sudah berpindah, hanya verifikasi yang gagal) dan `busy` (bukan soal posisi port
             // sama sekali) -- pesan netral, arahkan periksa status alih-alih mengklaim keadaan port secara pasti.
             noteDevice(
-              deviceRef,
+              deviceRef(),
               'Rotasi otomatis gagal. Cek interface aktif, pindah manual lewat tombol panah bila perlu.',
             );
           }
         }
       }
+    } else if (verifyingAdd) {
+      reportDraft(added);
     }
     apply({ type: 'inject-done', outcome });
     if (outcome === 'success') setInfo(null); // dibaca ulang pada ping berikutnya
@@ -967,13 +981,13 @@ export function useCountryLock(
           outcome,
           at: new Date().toISOString(),
           model: injectText(info?.model || device.model),
-          country: injectText(countryLabel(info?.country ?? '')),
+          country: injectText(country),
           firmware: injectText(label || (start.firmwareCode ?? '')),
-          interface: injectText(deviceRef.interface),
+          interface: injectText(deviceRef().interface),
         })
         .catch(() => undefined);
     }
-    updateDevice(deviceRef, (record) => ({
+    updateDevice(deviceRef(), (record) => ({
       last: { outcome, at: Date.now(), message, device, info },
       info: info ?? record.info,
       log: [...record.log, logLine(summary)],
@@ -1029,6 +1043,9 @@ export function useCountryLock(
     noteDevice,
   ]);
 
+  /** Tampilan tidak boleh dimuat ulang sendiri sampai hasilnya selesai dicatat, bukan hanya sampai SSH selesai. */
+  const injectSafely = useCallback(() => runBusy(runInject), [runInject]);
+
   // --- Auto inject ------------------------------------------------------------------------
   useEffect(() => {
     // Keadaan sudah diubah efek lain pada render ini (mis. bundel berganti): tunggu render berikutnya.
@@ -1050,8 +1067,8 @@ export function useCountryLock(
     const key = normalizeSerial(state.serial);
     if (injectedSerialsRef.current.has(key) || lastAutoSerialRef.current === key) return;
     lastAutoSerialRef.current = key;
-    void runInject();
-  }, [state, draft, injectBlocker, formComplete, runInject, routerRotation.switching]);
+    void injectSafely();
+  }, [state, draft, injectBlocker, formComplete, injectSafely, routerRotation.switching]);
 
   // --- Aksi -------------------------------------------------------------------------------
   const select = useCallback(
@@ -1158,9 +1175,7 @@ export function useCountryLock(
       select,
       selectTipe,
       setForm,
-      inject: () => {
-        void runInject();
-      },
+      inject: () => void injectSafely(),
       cancel,
       toggleAuto,
       submitCredentials,

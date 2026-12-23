@@ -5,3 +5,4 @@ feat(countrylock): cari, ubah, dan hapus serial di tabel draft
 change(countrylock): tombol Lihat perangkat dihapus karena halaman perangkat terbuka sendiri
 fix(countrylock): serial perangkat lama tidak terbawa saat interface aktif berpindah
 change(ui): tampilan baru dipasang sendiri begitu siap tanpa menutup aplikasi
+fix(countrylock): halaman kembali ke mode Multi bila batch masih berjalan sesudah tampilan dimuat ulang
