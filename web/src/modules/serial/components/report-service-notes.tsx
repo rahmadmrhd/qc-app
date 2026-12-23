@@ -40,17 +40,21 @@ export function ReportServiceNotes({
             </p>
           </div>
           {note.message !== '' ? <MarkdownView source={note.message} mentions={mentions} /> : null}
-          {note.rows.map((row) => (
-            <div key={`${row.stage}|${row.serials.join()}`} className="space-y-1">
-              <p className="flex flex-wrap items-center gap-1.5">
-                <span className="font-mono text-xs font-medium">{row.serials.join(', ')}</span>
-                <StageBadge stage={row.stage} />
-              </p>
-              {row.message !== '' ? (
-                <MarkdownView source={row.message} mentions={mentions} />
-              ) : null}
-            </div>
-          ))}
+          {note.rows.length > 0 ? (
+            <ul className="space-y-3 border-l-2 pl-3">
+              {note.rows.map((row) => (
+                <li key={`${row.stage}|${row.serials.join()}`} className="space-y-0.5">
+                  <p className="flex flex-wrap items-center gap-1.5">
+                    <span className="font-mono text-xs font-medium">{row.serials.join(', ')}</span>
+                    <StageBadge stage={row.stage} />
+                  </p>
+                  {row.message !== '' ? (
+                    <MarkdownView source={row.message} mentions={mentions} />
+                  ) : null}
+                </li>
+              ))}
+            </ul>
+          ) : null}
         </li>
       ))}
     </ul>
