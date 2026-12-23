@@ -8,7 +8,7 @@ import { bundleBlockerOf } from '@countrylock/bundle-hold';
 import { canInject } from '@countrylock/session-machine';
 import { normalizeSerial } from '@shared/serials';
 import { TriangleAlert } from 'lucide-react';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { HeaderSlot } from '@/app/shell/header-slot';
 import { useRowSelection } from '@/components/data-table';
@@ -28,6 +28,7 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Label } from '@/components/ui/label';
 import { useSidebar } from '@/components/ui/sidebar';
 import { getSession, isAuthenticated } from '@/modules/auth/session';
+import { discardProofPhotos } from '@/modules/serial/queries';
 import { AUTO_INJECT_WARNING } from '../lib/auto-inject';
 import { bundleBarLabel, bundleErrorMessage } from '../lib/bundle-messages';
 import { driversOf, firmwaresOf, profileChoices } from '../lib/bundle-profile';
@@ -162,6 +163,8 @@ export function CountryLockPage({
   } = useCountryLock(bridge, draft, network.status, router.status);
   const [confirmAuto, setConfirmAuto] = useState(false);
   const [recordOpen, setRecordOpen] = useState(false);
+  /** Baris draft yang langsung dibuka form ubahnya; dialog Catat menutup sendiri sesudahnya. */
+  const [editDraftId, setEditDraftId] = useState<string | null>(null);
   // Langkah 3 (terapkan selisih router jump): dimiliki di sini, BUKAN di dalam `RouterCard` -- kartu itu hanya
   // dirender di dalam Popover bilah status, dan membuka dialog sebagai anaknya berisiko ikut tertutup saat Popover
   // menutup diri sendiri (lihat komentar `RouterCard.onApply`). `RouterSyncDialog` dirender sebagai saudara di bawah.
@@ -283,11 +286,11 @@ export function CountryLockPage({
     deviceWeb.close();
   }
 
-  function viewSingle() {
+  /** Mode tunggal: membuka lagi penampil yang ditutup operator (tanpa ini harus menunggu ping merah lalu hijau). */
+  function reopenViewer() {
     if (brandId === null) return;
     const t: DeviceWebTarget = { kind: 'single', brandId };
     setViewTarget(t);
-    viewerFold.setOpen(true);
     void deviceWeb.open(t);
   }
 
@@ -303,7 +306,7 @@ export function CountryLockPage({
     viewMulti(mac);
   }
 
-  /** Membuka bagian "Kredensial tambahan" terfokus (Task 13): dibuka lipatannya DAN panel kontrolnya sendiri
+  /** Membuka bagian "Kredensial" terfokus (Task 13): dibuka lipatannya DAN panel kontrolnya sendiri
    *  ditampilkan bila sedang tersembunyi — tombol "Isi kredensial…" di baris Multi yang kredensialnya habis harus
    *  benar-benar membawa operator ke sana, bukan hanya membuka lipatan di balik panel yang tak terlihat.
    *  Jembatan TANPA kolam kredensial (Task 15; `credentialQueue.supported === false`) tak punya bagian "Kredensial
@@ -377,6 +380,20 @@ export function CountryLockPage({
     held: followHeld(network.status, router.status?.verdict.kind ?? null),
     select: (id) => actions.select(id, null),
   });
+  const draftRows = useMemo<DraftRow[]>(
+    () =>
+      draft.rows.map((row) => ({
+        id: row.clientId,
+        serial: row.serial,
+        type: row.itemLabel,
+        bu: row.buLabel,
+        location: row.locationLabel,
+        source: row.source === 'countrylock' ? 'Country Lock' : 'Manual',
+        photoCount: row.proofPhotos.length,
+        needsRecheck: draft.needsRecheck.has(normalizeSerial(row.serial)),
+      })),
+    [draft.rows, draft.needsRecheck],
+  );
   if (loading) {
     return <p className="p-4 text-sm text-muted-foreground">Memuat bundel Country Lock...</p>;
   }
@@ -413,6 +430,11 @@ export function CountryLockPage({
       forcedHidden={forcedHidden}
       onOpenInBrowser={(mac) => void multi.actions.openWeb(mac)}
       onRetry={() => viewTarget && void deviceWeb.open(viewTarget)}
+      onReopen={
+        activeMode === 'single' && state.devicePingable && !state.injecting
+          ? reopenViewer
+          : undefined
+      }
     />
   ) : null;
 
@@ -464,7 +486,6 @@ export function CountryLockPage({
       missing={missing}
       injectBlocker={injectBlocker}
       draftNotLoading={draft.status !== 'loading'}
-      deviceWebSupported={deviceWeb.supported}
       brandMoveSupported={supportsBrandMove(bridge)}
       brandChecking={brandSwitch.checking}
       onSelectBrand={(id) => void brandSwitch.request(id)}
@@ -478,7 +499,6 @@ export function CountryLockPage({
       }}
       onInject={actions.inject}
       onOpenCredentials={openCredentials}
-      onViewSingle={viewSingle}
       // Auto Inject + Inject pindah ke footer panel kontrol (selalu terlihat, sejajar dengan Inject All Multi):
       // tanpa ini kartu dan footer akan menampilkan DUA tombol "Inject" sekaligus.
       hideInjectRow
@@ -592,15 +612,6 @@ export function CountryLockPage({
     activeMode === 'single'
       ? log.map((text) => ({ time: '', source: deviceIp, text }))
       : mergeDeviceLogs(selectedMultiDevice ? [selectedMultiDevice] : []);
-  const draftRows: DraftRow[] = draft.rows.map((row) => ({
-    id: row.clientId,
-    serial: row.serial,
-    type: row.itemLabel,
-    bu: row.buLabel,
-    location: row.locationLabel,
-    source: row.source === 'countrylock' ? 'Country Lock' : 'Manual',
-    needsRecheck: draft.needsRecheck.has(normalizeSerial(row.serial)),
-  }));
   // Alasan ditampilkan HANYA saat `!canRecord` (lihat `DraftTable`): membedakan belum masuk dari sudah masuk tanpa
   // izin `serial: edit` (regresi yang ditemukan dan diperbaiki saat menulis ulang `country-lock-page.test.tsx`;
   // `DraftSummary` lama di HEAD punya teks yang sama, lihat `git show HEAD:.../draft-summary.tsx`).
@@ -611,6 +622,13 @@ export function CountryLockPage({
           ? 'Akun ini tidak punya izin mencatat Serial Number'
           : 'Masuk dulu untuk mencatat ke Daftar Serial Number'
       }. Hasil inject disimpan di komputer ini.`;
+  function removeDraftRow(id: string) {
+    const row = draft.rows.find((r) => r.clientId === id);
+    if (!row) return;
+    void discardProofPhotos(row.proofPhotos.map((photo) => photo.id));
+    draft.replace(draft.rows.filter((r) => r.clientId !== id));
+    toast.success(`Serial ${row.serial} dihapus dari draft`);
+  }
   const singleInDraft =
     state.serial !== '' &&
     draft.rows.some((row) => normalizeSerial(row.serial) === normalizeSerial(state.serial));
@@ -654,6 +672,11 @@ export function CountryLockPage({
           canRecord={canRecord}
           note={draftNote}
           onRecord={() => setRecordOpen(true)}
+          onEdit={(id) => {
+            setEditDraftId(id);
+            setRecordOpen(true);
+          }}
+          onRemove={removeDraftRow}
         />
       }
       data={<DeviceDataPanel rows={dataRows} />}
@@ -885,7 +908,11 @@ export function CountryLockPage({
       {canRecord && draft.status === 'ready' ? (
         <RecordDialog
           open={recordOpen}
-          onOpenChange={setRecordOpen}
+          onOpenChange={(open) => {
+            setRecordOpen(open);
+            if (!open) setEditDraftId(null);
+          }}
+          editId={editDraftId}
           draft={{ rows: draft.rows, replace: draft.replace, saveFailed: draft.saveFailed }}
           catalog={catalog.snapshot?.catalog ?? null}
         />

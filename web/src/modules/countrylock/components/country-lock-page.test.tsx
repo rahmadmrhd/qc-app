@@ -518,13 +518,13 @@ describe('CountryLockPage', () => {
 });
 
 describe('ruang kerja gaya editor (Task 9): struktur dasar', () => {
-  test('panel kontrol mode Tunggal: "Perangkat target" dan "Kredensial tambahan" sebagai daftar, bukan jumlah', async () => {
+  test('panel kontrol mode Tunggal: "Perangkat target" dan "Kredensial" sebagai daftar, bukan jumlah', async () => {
     setup();
     await screen.findByRole('combobox', { name: 'Merk' });
     expect(screen.getByText('Perangkat target')).toBeInTheDocument();
-    expect(screen.getByText('Kredensial tambahan')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Kredensial \(/ })).toBeInTheDocument();
     // Daftar kosong (bukan hanya angka "0"): pesan hampa menyebut "kredensial", bukan sekadar hitungan.
-    expect(screen.getByText('Belum ada kredensial tambahan.')).toBeInTheDocument();
+    expect(screen.getByText('Belum ada kredensial.')).toBeInTheDocument();
   });
 
   test('menu Layout memuat 4 centang (termasuk "Panel web") dan tombol palet perintah ada di navbar', async () => {
@@ -663,9 +663,6 @@ describe('ruang kerja gaya editor (Task 9): struktur dasar', () => {
       // bundel selesai dimuat dulu (placeholder "Memuat bundel Country Lock..." tanpa combobox apa pun).
       await screen.findByRole('combobox', { name: 'Merk' });
       await pickSelect(screen, 'Merk', 'Mikrotik');
-      const [viewButton] = screen.getAllByRole('button', { name: 'Lihat perangkat' });
-      await waitFor(() => expect(viewButton).toBeEnabled());
-      await userEvent.click(viewButton as HTMLElement);
       // Perulangan pengukuran (`sync`/`setBounds`) ikut berjalan di `requestAnimationFrame` dan dapat menambah
       // panggilan SETELAH `setVisible`, jadi dicek lewat panggilan `setVisible` TERAKHIR (bukan `.at(-1)` mentah).
       const lastVisible = () =>
@@ -709,9 +706,6 @@ describe('ruang kerja gaya editor (Task 9): struktur dasar', () => {
       const { bridge } = setup();
       await screen.findByRole('combobox', { name: 'Merk' });
       await pickSelect(screen, 'Merk', 'Mikrotik');
-      const [viewButton] = screen.getAllByRole('button', { name: 'Lihat perangkat' });
-      await waitFor(() => expect(viewButton).toBeEnabled());
-      await userEvent.click(viewButton as HTMLElement);
       const lastVisible = () =>
         bridge.deviceWebCalls.filter((call) => call.name === 'setVisible').at(-1);
       await waitFor(() => expect(lastVisible()).toEqual({ name: 'setVisible', visible: true }));
@@ -991,65 +985,54 @@ describe('penampil web perangkat (jembatan v16, mode tunggal)', () => {
     await pickSelect(screen, 'Merk', 'Mikrotik');
   };
 
-  test('ping hijau: penampil terbuka sendiri dengan sasaran merk terpilih saja (tanpa URL atau IP); Lihat perangkat nonaktif tanpa Merk', async () => {
+  test('ping hijau: penampil terbuka sendiri dengan sasaran merk terpilih saja (tanpa URL atau IP)', async () => {
     const { bridge } = setup();
-    await screen.findByRole('combobox', { name: 'Merk' });
-    expect(screen.getByRole('button', { name: 'Lihat perangkat' })).toBeDisabled();
-    await pickSelect(screen, 'Merk', 'Mikrotik');
-    const button = screen.getByRole('button', { name: 'Lihat perangkat' });
-    await waitFor(() => expect(button).toBeEnabled());
+    await pickMikrotik();
     const call = { name: 'open', target: { kind: 'single', brandId: FAKE_MIKROTIK_BRAND_ID } };
     await waitFor(() => expect(openCalls(bridge)).toEqual([call]));
-    await userEvent.click(button);
-    expect(openCalls(bridge)).toEqual([call, call]);
+    expect(screen.queryByRole('button', { name: 'Lihat perangkat' })).toBeNull();
     expect(JSON.stringify(bridge.deviceWebCalls)).not.toMatch(/https?:|192\.168/);
   });
 
-  test('selama inject tunggal berjalan tombol Lihat nonaktif dan penampil tak dibuka', async () => {
+  test('sesudah Tutup, Muat ulang penampil membukanya lagi (tak ada tombol Lihat perangkat)', async () => {
+    const { bridge } = setup();
+    await pickMikrotik();
+    await waitFor(() => expect(openCalls(bridge)).toHaveLength(1));
+    const close = screen.getByRole('button', { name: 'Tutup' });
+    await waitFor(() => expect(close).toBeEnabled());
+    await userEvent.click(close);
+    await waitFor(() => expect(close).toBeDisabled());
+    await userEvent.click(screen.getByRole('button', { name: 'Muat ulang penampil' }));
+    await waitFor(() => expect(openCalls(bridge)).toHaveLength(2));
+  });
+
+  test('selama inject tunggal berjalan penampil tak dibuka', async () => {
     const gate = deferred<InjectResult>();
     const { bridge } = setup({ inject: { run: () => gate.promise } });
     await selectBrandAndFirmware();
     await waitFor(() => expect(injectButton()).toBeEnabled());
     const before = openCalls(bridge).length;
     await userEvent.click(injectButton());
-    // Tanpa dialog modal lagi (Task 9): tombol tetap ada di DOM (bukan tersembunyi di balik overlay).
-    await waitFor(() =>
-      expect(screen.getByRole('button', { name: 'Lihat perangkat' })).toBeDisabled(),
-    );
     expect(openCalls(bridge)).toHaveLength(before);
     gate.resolve({ ok: true, stage: 'completed', message: 'Selesai.' });
   });
 
-  test('jembatan lama (v15): tanpa panel dan tanpa tombol Lihat perangkat', async () => {
+  test('jembatan lama (v15): tanpa panel penampil', async () => {
     const { bridge } = setup({ version: 15 });
     await screen.findByRole('combobox', { name: 'Merk' });
     expect(screen.queryByRole('region', { name: 'Penampil perangkat' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Lihat perangkat' })).toBeNull();
     expect(bridge.deviceWebCalls).toEqual([]);
   });
 
-  test('Lihat perangkat saat panel dilipat membuka lipatan lalu membuka perangkat', async () => {
+  test('terbuka sendiri saat ping hijau tidak mengubah lipatan pilihan operator', async () => {
     localStorage.setItem('qc.countrylock.workbench', JSON.stringify({ viewerOpen: false }));
     const { bridge } = setup();
     await pickMikrotik();
+    await waitFor(() => expect(openCalls(bridge)).toHaveLength(1));
     expect(screen.getByRole('button', { name: 'Buka penampil' })).toHaveAttribute(
       'aria-expanded',
       'false',
     );
-    const [button] = screen.getAllByRole('button', { name: 'Lihat perangkat' });
-    await waitFor(() => expect(button).toBeEnabled());
-    // Terbuka sendiri saat ping hijau, tetapi lipatan pilihan operator tidak diubah.
-    await waitFor(() => expect(openCalls(bridge)).toHaveLength(1));
-    expect(screen.getByRole('button', { name: 'Buka penampil' })).toBeInTheDocument();
-    await userEvent.click(button as HTMLElement);
-    expect(await screen.findByRole('button', { name: 'Lipat penampil' })).toHaveAttribute(
-      'aria-expanded',
-      'true',
-    );
-    expect(openCalls(bridge)).toHaveLength(2);
-    expect(JSON.parse(localStorage.getItem('qc.countrylock.workbench') ?? 'null')).toEqual({
-      viewerOpen: true,
-    });
   });
 
   test('Multi: merah lalu hijau membuka ulang perangkat yang dilihat; sesudah Tutup tidak lagi', async () => {

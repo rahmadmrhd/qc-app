@@ -82,10 +82,10 @@ export interface CredentialPrompt {
 /**
  * Pesan saat kolam kredensial tambahan (Task 13/15) kehabisan kandidat untuk perangkat mode Tunggal. Dialog
  * kredensial LAMA (`CredentialDialog`) tidak dibuka lagi pada jembatan yang punya kolam ini (`credentialQueue.supported`);
- * membuka bagian "Kredensial tambahan" yang terfokus adalah tugas halaman (Task 9), bukan hook ini.
+ * membuka bagian "Kredensial" yang terfokus adalah tugas halaman (Task 9), bukan hook ini.
  */
 export const CREDENTIALS_EXHAUSTED_MESSAGE =
-  'Kredensial ditolak. Tambah kredensial tambahan di panel kontrol.';
+  'Kredensial ditolak. Tambah kredensial di panel kontrol.';
 
 /**
  * Tipe katalog yang dipilih di form inject (spek desktop §6.6, alur aplikasi lama: Merk -> Tipe -> Firmware). `name`

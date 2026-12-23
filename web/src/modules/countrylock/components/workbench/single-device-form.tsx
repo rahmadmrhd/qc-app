@@ -1,13 +1,13 @@
 // Kartu pilihan perangkat mode Tunggal (kolom kontrol), diekstrak dari `country-lock-page.tsx` (Task 5) TANPA ubah
 // perilaku: Merk -> Tipe -> Firmware, BU/Lokasi, status ping, info terbaca, Auto Inject, dan tombol Inject/
-// Kredensial/Lihat perangkat. Presentasional murni: semua data dan aksi lewat props, tidak memanggil hook sendiri
+// Kredensial. Presentasional murni: semua data dan aksi lewat props, tidak memanggil hook sendiri
 // (pemanggil, untuk saat ini `country-lock-page.tsx`, tetap memegang `useCountryLock`/`useInjectTarget`).
 
 import type { DeviceInfo } from '@countrylock/device-info';
 import { canInject, type SessionState } from '@countrylock/session-machine';
 import type { ClProfile } from '@shared/countrylock-bundle';
 import type { CatalogItemDto } from '@shared/desktop-catalog';
-import { ChevronLeft, ChevronRight, Eye, KeyRound, Settings2 } from 'lucide-react';
+import { ChevronLeft, ChevronRight, KeyRound, Settings2 } from 'lucide-react';
 import { useState } from 'react';
 import { LinkField } from '@/components/link-field';
 import { Select } from '@/components/select';
@@ -95,7 +95,6 @@ export interface SingleDeviceFormProps {
   injectBlocker: string | null;
   /** `false` selama draft Serial Number BELUM termuat: pesan `injectBlocker` ditahan (sama dengan sebelum ekstraksi). */
   draftNotLoading: boolean;
-  deviceWebSupported: boolean;
   /** Jembatan bisa memindahkan port ke bridge Merk lain (v21); Merk beda bridge tidak perlu dikunci. */
   brandMoveSupported?: boolean;
   /** Router sedang dibaca untuk ganti Merk. */
@@ -107,7 +106,6 @@ export interface SingleDeviceFormProps {
   onToggleAutoInject(checked: boolean): void;
   onInject(): void;
   onOpenCredentials(): void;
-  onViewSingle(): void;
   /**
    * `true` menyembunyikan kotak centang Auto Inject dan tombol Inject dari kartu ini (Task 9: ruang kerja menaruhnya
    * di footer panel kontrol, selalu terlihat, bersama tombol Inject All Multi — lihat `ControlPanelProps.footer`,
@@ -140,7 +138,6 @@ export function SingleDeviceForm({
   missing,
   injectBlocker,
   draftNotLoading,
-  deviceWebSupported,
   brandMoveSupported = false,
   brandChecking = false,
   onSelectBrand,
@@ -149,7 +146,6 @@ export function SingleDeviceForm({
   onToggleAutoInject,
   onInject,
   onOpenCredentials,
-  onViewSingle,
   hideInjectRow = false,
 }: SingleDeviceFormProps) {
   // Firmware dikunci hanya bila Tipe terpilih punya firmware yang ada di bundel (aplikasi lama).
@@ -438,18 +434,6 @@ export function SingleDeviceForm({
           <KeyRound />
           Kredensial
         </Button>
-        {deviceWebSupported ? (
-          <Button
-            type="button"
-            variant="outline"
-            color="primary"
-            onClick={onViewSingle}
-            disabled={brandId === null || missingDeviceIp || state.injecting}
-          >
-            <Eye />
-            Lihat perangkat
-          </Button>
-        ) : null}
       </div>
       {injectBlocker !== null && draftNotLoading ? (
         <p role="status" className="text-sm text-warning-text">

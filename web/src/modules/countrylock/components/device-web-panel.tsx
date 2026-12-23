@@ -82,6 +82,7 @@ export function DeviceWebPanel({
   forcedHidden,
   onOpenInBrowser,
   onRetry,
+  onReopen,
 }: {
   device: UseDeviceWeb;
   /** Terbuka atau dilipat; dipegang halaman agar tombol "Lihat" dapat membuka lipatan. */
@@ -96,6 +97,8 @@ export function DeviceWebPanel({
   onOpenInBrowser?: (mac: string) => void;
   /** "Coba lagi" saat pembukaan ditolak (belum ada tampilan untuk dimuat ulang); bawaan memuat ulang tampilan yang ada. */
   onRetry?: () => void;
+  /** Mode tunggal: membuka lagi penampil yang sudah ditutup lewat tombol "Muat ulang". */
+  onReopen?: () => void;
 }) {
   const { status, setBounds, setVisible, reload, close } = device;
   const { open, setOpen } = fold;
@@ -239,10 +242,10 @@ export function DeviceWebPanel({
           size="sm"
           variant="ghost"
           color="primary"
-          disabled={!hasView}
+          disabled={!hasView && onReopen === undefined}
           // Nama aksesibel dibedakan dari "Muat ulang" spanduk pembaruan UI di halaman yang sama.
           aria-label="Muat ulang penampil"
-          onClick={reload}
+          onClick={hasView ? reload : onReopen}
         >
           <RefreshCw />
           Muat ulang

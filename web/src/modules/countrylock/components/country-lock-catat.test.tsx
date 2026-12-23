@@ -132,6 +132,30 @@ describe('canRecord (masuk dan berizin serial: edit)', () => {
     expect(within(dialog).queryByRole('textbox', { name: 'Serial AB12' })).toBeNull();
   });
 
+  test('Ubah dari ringkasan langsung membuka form baris itu; Batal menutup semuanya', async () => {
+    const bridge = createFakeBridge();
+    bridge.draftRows.push(savedRow('AB12'));
+    renderPage(bridge, { canRecord: true });
+    await openDraftTab();
+    await userEvent.click(await screen.findByRole('button', { name: 'Ubah AB12' }));
+    const form = await screen.findByRole('dialog', { name: /Ubah baris/ });
+    expect(form).toHaveTextContent('AB12');
+    await userEvent.click(within(form).getByRole('button', { name: 'Batal' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+
+  test('Hapus dari ringkasan membuang barisnya dari draft tersimpan', async () => {
+    const bridge = createFakeBridge();
+    bridge.draftRows.push(savedRow('AB12'), savedRow('CD34'));
+    renderPage(bridge, { canRecord: true });
+    await openDraftTab();
+    await userEvent.click(await screen.findByRole('button', { name: 'Hapus AB12' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Hapus 1 baris' }));
+    await waitFor(() =>
+      expect(bridge.draftRows.map((row) => (row as { serial: string }).serial)).toEqual(['CD34']),
+    );
+  });
+
   test('inject sukses menambah baris ke ringkasan, menyimpannya ke draft, dan terkunci di dialog', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const bridge = renderPage(createFakeBridge(), { canRecord: true });

@@ -83,7 +83,7 @@ export interface ControlPanelProps {
   onHide(): void;
 }
 
-/** Panel kontrol: Perangkat target/Konfigurasi batch (dapat dilipat), Kredensial tambahan (dapat dilipat, bagian
+/** Panel kontrol: Perangkat target/Konfigurasi batch (dapat dilipat), Kredensial (dapat dilipat, bagian
  *  sendiri), lalu footer yang selalu terlihat. */
 export function ControlPanel({ sections, footer, onHide }: ControlPanelProps) {
   const [targetOpen, setTargetOpen] = useState(true);
