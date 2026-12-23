@@ -54,6 +54,7 @@ import { useInjectTarget } from '../use-inject-target';
 import { useMulti } from '../use-multi';
 import { useMultiBrand } from '../use-multi-brand';
 import { useNetwork } from '../use-network';
+import { useRestoreSelection } from '../use-restore-selection';
 import { useRouter } from '../use-router';
 import { supportsBrandMove, supportsRouterRotation } from '../use-router-rotation';
 import { useViewerFold } from '../use-viewer-fold';
@@ -238,6 +239,15 @@ export function CountryLockPage({
   const target = useInjectTarget(catalog.snapshot?.catalog ?? null, tipe?.id ?? null);
   const showTipe = catalog.supported && catalog.status?.state !== 'disabled';
   const showTarget = showTipe;
+  useRestoreSelection({
+    ready: bundle !== null && (!showTipe || catalog.snapshot !== null),
+    selection: { brandId, tipeId: tipe?.id ?? null, firmwareCode: state.firmwareCode },
+    restore: (saved) => {
+      actions.select(saved.brandId, saved.firmwareCode);
+      const item = catalog.snapshot?.catalog.items.find((entry) => entry.id === saved.tipeId);
+      if (item) actions.selectTipe(item);
+    },
+  });
   const missing = [
     brandId === null ? 'Merk' : null,
     showTipe && tipe === null ? 'Tipe' : null,

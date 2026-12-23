@@ -133,6 +133,8 @@ protocol.registerSchemesAsPrivileged([
 
 /** Jarak pemeriksaan bundel Country Lock selama jendela terlihat. */
 const BUNDLE_POLL_MS = 60 * 1000;
+/** Jarak pemeriksaan bundel tampilan (UI) selama jendela terlihat. */
+const UI_POLL_MS = 60 * 1000;
 
 function uiRoot(): string {
   // Terkemas: UI dasar di samping asar. Pengembangan: hasil `bun run build:web` (atau `bun run build`).
@@ -1213,7 +1215,7 @@ function runApp(): void {
       recover();
     });
 
-    // Pemeriksaan pembaruan UI: saat dibuka, saat jendela fokus (jarak >= 10 menit), dan tiap jam.
+    // Pemeriksaan pembaruan UI: saat dibuka, saat jendela fokus (jarak >= 10 menit), dan tiap menit selama terlihat.
     let lastCheck = 0;
     const runCheck = async (minGapMs: number): Promise<void> => {
       if (Date.now() - lastCheck < minGapMs) return;
@@ -1228,8 +1230,8 @@ function runApp(): void {
     void runCheck(0);
     // Setiap respons API membawa id build web server (`X-QC-Build`): bila beda dari id UI yang sedang dipakai
     // (`build-id.txt` di akar aktif), server sudah punya versi baru, jadi periksa bundel UI sekarang, tanpa menunggu jam
-    // berikutnya. Sekali per id server (id yang sama tak memicu ulang walau bundel baru belum diterapkan); penerapannya
-    // tetap lewat spanduk "Muat ulang" dan tak pernah saat inject (`isBusy`).
+    // berikutnya. Sekali per id server (id yang sama tak memicu ulang walau bundel baru belum diterapkan); renderer
+    // memasangnya sendiri begitu aman (`useAutoUiReload`), tak pernah saat inject (`isBusy`).
     let lastServerBuild = '';
     onServerBuild = (id) => {
       if (id === lastServerBuild) return;
@@ -1243,7 +1245,11 @@ function runApp(): void {
       if (current !== id) void runCheck(0);
     };
     mainWindow.on('focus', () => void runCheck(10 * 60 * 1000));
-    setInterval(() => void runCheck(0), 60 * 60 * 1000).unref();
+    // Manifest ber-ETag (304 bila sama): cukup murah untuk diperiksa tiap menit selama jendela terlihat, supaya tampilan
+    // baru terpasang segera sesudah server berganti (keputusan pemilik 2026-12-24).
+    setInterval(() => {
+      if (mainWindow?.isVisible() && !mainWindow.isMinimized()) void runCheck(0);
+    }, UI_POLL_MS).unref();
     // Sinkron katalog Tipe offline: saat dibuka, saat jendela fokus (jarak >= 10 menit), dan tiap jam. `refresh` tak
     // pernah melempar dan tanpa token (build tanpa katalog) tak menyentuh jaringan.
     let lastCatalog = 0;

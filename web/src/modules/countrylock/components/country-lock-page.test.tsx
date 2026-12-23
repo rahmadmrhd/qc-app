@@ -1766,7 +1766,10 @@ describe('pilihan Merk mengikuti profil bundel', () => {
     // `CredentialDialog` LAMA lewat tombol "Kredensial" (regresi ditemukan lewat advisor saat menulis ulang berkas
     // ini, Task 9: `openCredentials()` di `country-lock-page.tsx` sempat kehilangan cabang cadangan ini, lihat
     // komentarnya di sana). Dialog terisi kredensial bawaan Router B ("op2"), bukan lagi "admin".
-    await userEvent.click(screen.getByRole('button', { name: 'Kredensial' }));
+    const opener = screen
+      .getAllByRole('button', { name: 'Kredensial' })
+      .find((button) => !button.hasAttribute('aria-expanded'));
+    await userEvent.click(opener as HTMLElement);
     // `FormDialog` (dipakai `CredentialDialog`) dibangun di atas `AlertDialog` Radix (`form-dialog.tsx`), bukan
     // `Dialog`: perannya `alertdialog`, bukan `dialog`.
     const dialog = await screen.findByRole('alertdialog', { name: 'Kredensial perangkat' });

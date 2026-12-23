@@ -1,12 +1,15 @@
 import type { UiUpdateInfo } from '@countrylock/bridge-contract';
 import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, expect, test, vi } from 'vitest';
+import { afterEach, describe, expect, test, vi } from 'vitest';
+import { useUnsavedChanges } from '@/app/pwa/unsaved-changes';
 import { resetUiUpdateStore, startUiUpdateWatch } from '@/app/ui-update-store';
 import { createFakeBridge } from '@/modules/countrylock/fake-bridge';
 import { UiUpdateBanner } from './ui-update-banner';
 
 afterEach(() => {
+  vi.useRealTimers();
+  sessionStorage.clear();
   delete (window as unknown as { qcBridge?: unknown }).qcBridge;
   resetUiUpdateStore();
 });
@@ -97,4 +100,68 @@ test('N6: versi 3 tetapi bridge.ui tak lengkap diabaikan', () => {
   (window as unknown as { qcBridge?: unknown }).qcBridge = bridge;
   const { container } = render(<UiUpdateBanner />);
   expect(container).toBeEmptyDOMElement();
+});
+
+describe('dipasang otomatis (keputusan pemilik 2026-12-24)', () => {
+  const pass = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+
+  function setupAuto(reload = vi.fn(async () => undefined)) {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const { emit } = setBridge({ ui: { reload } });
+    const view = render(<UiUpdateBanner />);
+    emit({ uiVersion: 'v2' });
+    return { reload, emit, view };
+  }
+
+  test('tanpa pekerjaan yang berjalan: dimuat ulang sendiri dalam beberapa detik', async () => {
+    const { reload } = setupAuto();
+    await pass(4_000);
+    expect(reload).toHaveBeenCalled();
+  });
+
+  test('menunggu formulir yang belum disimpan, dialog terbuka, dan ketikan terakhir', async () => {
+    function DirtyForm() {
+      useUnsavedChanges(true);
+      return null;
+    }
+    const form = render(<DirtyForm />);
+    const { reload } = setupAuto();
+    await pass(5_000);
+    expect(reload).not.toHaveBeenCalled();
+    form.unmount();
+    const dialog = document.createElement('div');
+    dialog.setAttribute('role', 'dialog');
+    document.body.append(dialog);
+    await pass(5_000);
+    expect(reload).not.toHaveBeenCalled();
+    dialog.remove();
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'a' }));
+    await pass(1_000);
+    expect(reload).not.toHaveBeenCalled();
+    await pass(3_000);
+    expect(reload).toHaveBeenCalled();
+  });
+
+  test('versi yang sudah pernah dicoba tidak dimuat ulang berulang-ulang; tombol tetap ada', async () => {
+    const first = setupAuto();
+    await pass(4_000);
+    expect(first.reload).toHaveBeenCalled();
+    window.dispatchEvent(new Event('pagehide'));
+    first.view.unmount();
+    resetUiUpdateStore();
+    // Halaman dimuat ulang tetapi versi yang sama diumumkan lagi.
+    const second = setupAuto();
+    await pass(10_000);
+    expect(second.reload).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Muat ulang' })).toBeEnabled();
+    second.emit({ uiVersion: 'v3' });
+    await pass(4_000);
+    expect(second.reload).toHaveBeenCalled();
+  });
+
+  test('ditunda proses utama (inject berjalan): dicoba lagi', async () => {
+    const { reload } = setupAuto();
+    await pass(12_000);
+    expect(reload.mock.calls.length).toBeGreaterThan(1);
+  });
 });

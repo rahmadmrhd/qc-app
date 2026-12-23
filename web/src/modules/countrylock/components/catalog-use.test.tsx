@@ -362,6 +362,20 @@ describe('BU dan Lokasi -> form inject', () => {
     await waitFor(() => expect(location()).toHaveValue('WH-B - Gudang B'));
   });
 
+  test('tampilan dimuat ulang: Merk, Tipe, dan Firmware kembali sendiri; Auto Inject tidak', async () => {
+    const first = render(<CountryLockPage bridge={setupBridge(CATALOG)} />);
+    await pickBrand('Ubiquiti');
+    await pickTipe('AF-5XHD');
+    await waitFor(() => expect(sessionStorage.getItem('qc.countrylock.selection')).toContain('i2'));
+    first.unmount();
+    render(<CountryLockPage bridge={setupBridge(CATALOG)} />);
+    await waitFor(() =>
+      expect(screen.getByRole('combobox', { name: 'Tipe' })).toHaveValue('AF-5XHD'),
+    );
+    expect(screen.getByRole('combobox', { name: 'Merk' })).toHaveValue('Ubiquiti');
+    expect(screen.getByRole('checkbox', { name: 'Auto Inject' })).not.toBeChecked();
+  });
+
   test('hanya ada satu lokasi aktif: terisi sendiri', async () => {
     const single: DesktopCatalogDto = {
       ...CATALOG,

@@ -24,6 +24,8 @@ afterEach(() => {
   resetUiUpdateStore();
   // Penanda "kamera tak dapat dipakai" bersifat tingkat modul; jangan bocor antar tes.
   resetCameraBlocked();
+  // Pilihan Country Lock dan penanda muat ulang UI hidup selama jendela; satu berkas tes = satu jendela.
+  if (typeof sessionStorage !== 'undefined') sessionStorage.clear();
 });
 
 // Radix (Checkbox, dsb.) membutuhkan ResizeObserver yang tidak ada di jsdom.
