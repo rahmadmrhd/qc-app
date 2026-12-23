@@ -212,4 +212,6 @@ export interface RotationStatus {
   switching: boolean;
   drift: 'none' | 'half' | 'diverged';
   journal: RotationJournal | null;
+  /** Kunci router yang dibaca (`sn:<serial>`, cadangan `ib:…`); diisi `ipc.ts` agar router yang ditukar ketahuan. */
+  routerKey?: string;
 }

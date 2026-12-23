@@ -380,9 +380,15 @@ export interface QcBridge {
     switchTo(brandId: string, target: string): Promise<RotationResult>;
     /**
      * Jembatan v21 (`ROUTER_BRAND_MOVE_BRIDGE_VERSION`): memindahkan `port` dari bridge Mode Tunggal Merk
-     * `fromBrandId` ke bridge Merk `toBrandId`. Kedua nama bridge diresolusi proses utama dari bundel.
+     * `fromBrandId` ke bridge Merk `toBrandId`. Kedua nama bridge diresolusi proses utama dari bundel. `routerKey` =
+     * `RotationStatus.routerKey` router yang dilihat operator; router lain di alamat itu tidak ditulis (`unreachable`).
      */
-    moveTo(fromBrandId: string, toBrandId: string, port: string): Promise<RotationResult>;
+    moveTo(
+      fromBrandId: string,
+      toBrandId: string,
+      port: string,
+      routerKey: string,
+    ): Promise<RotationResult>;
     /** `null` = tak ada bundel/`brandId` aktif (BUKAN status drift palsu). */
     status(brandId: string): Promise<RotationStatus | null>;
   };
@@ -832,7 +838,12 @@ export const BRIDGE_ARGS = {
   // 64 adalah pilihan implementer: router jump wajar punya puluhan port fisik maksimal, bukan ratusan.
   routerRotationSetCandidates: z.tuple([BrandIdSchema, z.array(InterfaceNameSchema).max(64)]),
   routerRotationSwitchTo: z.tuple([BrandIdSchema, InterfaceNameSchema]),
-  routerRotationMoveTo: z.tuple([BrandIdSchema, BrandIdSchema, InterfaceNameSchema]),
+  routerRotationMoveTo: z.tuple([
+    BrandIdSchema,
+    BrandIdSchema,
+    InterfaceNameSchema,
+    z.string().min(1).max(300),
+  ]),
   routerRotationStatus: z.tuple([BrandIdSchema]),
   deviceWebOpen: z.tuple([DeviceWebTargetSchema]),
   deviceWebReload: z.tuple([]),

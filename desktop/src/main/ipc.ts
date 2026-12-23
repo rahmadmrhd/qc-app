@@ -815,11 +815,14 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
   );
 
   handle(BRIDGE_CHANNELS.routerRotationMoveTo, async (_event, ...args): Promise<RotationResult> => {
-    const [fromBrandId, toBrandId, port] = parseArgs(BRIDGE_ARGS.routerRotationMoveTo, args);
+    const [fromBrandId, toBrandId, port, routerKey] = parseArgs(
+      BRIDGE_ARGS.routerRotationMoveTo,
+      args,
+    );
     const from = await deps.currentBundleOptions(fromBrandId);
     const to = await deps.currentBundleOptions(toBrandId);
-    // Router atau bundel berganti di antara dua pembacaan: jangan menulis apa pun.
-    if (!from || !to || from.routerKey !== to.routerKey) {
+    // Router ditukar sejak operator melihatnya, atau di antara dua pembacaan: jangan menulis apa pun.
+    if (!from || !to || from.routerKey !== routerKey || to.routerKey !== routerKey) {
       return { ok: false, outcome: 'unreachable' };
     }
     return deps.rotationService.moveBridge(
@@ -838,7 +841,9 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
     async (_event, ...args): Promise<RotationStatus | null> => {
       const [brandId] = parseArgs(BRIDGE_ARGS.routerRotationStatus, args);
       const ctx = await deps.currentBundleOptions(brandId);
-      return ctx ? deps.rotationService.status(ctx.options, ctx.routerKey, ctx.bridgeName) : null;
+      if (!ctx) return null;
+      const status = await deps.rotationService.status(ctx.options, ctx.routerKey, ctx.bridgeName);
+      return { ...status, routerKey: ctx.routerKey };
     },
   );
 

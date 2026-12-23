@@ -430,6 +430,7 @@ Prasyarat: minimal satu Tipe `isCountryLock` aktif terhubung ke Form QC aktif di
 | T15 | Ganti ke Merk yang bridge-nya sudah punya port perangkat | Merk langsung berganti, port yang dipakai disebut, router tidak berubah | |
 | T16 | Putuskan router, ganti ke Merk beda bridge, lalu sambungkan router lagi | Merk langsung berganti dengan pemberitahuan; port berpindah sendiri ke bridge Merk di panel tanpa memilih ulang | |
 | T17 | Tutup aplikasi dengan port di bridge Merk A, buka lagi, langsung pilih Merk B | Konfirmasi pemindahan port dari bridge A muncul | |
+| T18 | Ulangi T16, tetapi sambungkan router lain dengan alamat dan sandi yang sama | Port tidak dipindah otomatis; dialog menyebut nomor seri router berbeda | |
 | T7 | Ubah pengaturan router di bundel sehingga router belum sinkron | Info Router di bilah status berwarna peringatan "belum sinkron"; tombol terapkan hanya ada di sana | |
 
 ## Pengisian hasil

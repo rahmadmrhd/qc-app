@@ -43,7 +43,12 @@ export interface UseRouterRotation {
   /** Baca ulang status, kandidat, dan daftar interface. */
   reload(): void;
   /** Pindahkan `port` dari bridge Merk `fromBrandId` ke bridge Merk `toBrandId`. */
-  moveTo(fromBrandId: string, toBrandId: string, port: string): Promise<RotationResult>;
+  moveTo(
+    fromBrandId: string,
+    toBrandId: string,
+    port: string,
+    routerKey: string,
+  ): Promise<RotationResult>;
   setCandidates(selected: string[]): void;
   switching: boolean;
 }
@@ -175,14 +180,19 @@ export function useRouterRotation(bridge: QcBridge, brandId: string | null): Use
   );
 
   const moveTo = useCallback(
-    async (fromBrandId: string, toBrandId: string, port: string): Promise<RotationResult> => {
+    async (
+      fromBrandId: string,
+      toBrandId: string,
+      port: string,
+      routerKey: string,
+    ): Promise<RotationResult> => {
       if (switchingRef.current) return { ok: false, outcome: 'busy' };
       if (!supportsBrandMove(bridge)) return { ok: false, outcome: 'unreachable' };
       switchingRef.current = true;
       setSwitching(true);
       try {
         const result = await bridge.routerRotation
-          .moveTo(fromBrandId, toBrandId, port)
+          .moveTo(fromBrandId, toBrandId, port, routerKey)
           .catch((): RotationResult => ({ ok: false, outcome: 'unreachable' }));
         // Gagal bisa menyisakan port di luar bridge: baca ulang keadaan nyata untuk Merk yang tetap dipilih.
         if (!result.ok) loadStatusAndCandidates();

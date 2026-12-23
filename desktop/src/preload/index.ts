@@ -92,8 +92,8 @@ const bridge: QcBridge = {
     setCandidates: (brandId, selected) =>
       invoke(BRIDGE_CHANNELS.routerRotationSetCandidates, brandId, selected),
     switchTo: (brandId, target) => invoke(BRIDGE_CHANNELS.routerRotationSwitchTo, brandId, target),
-    moveTo: (fromBrandId, toBrandId, port) =>
-      invoke(BRIDGE_CHANNELS.routerRotationMoveTo, fromBrandId, toBrandId, port),
+    moveTo: (fromBrandId, toBrandId, port, routerKey) =>
+      invoke(BRIDGE_CHANNELS.routerRotationMoveTo, fromBrandId, toBrandId, port, routerKey),
     status: (brandId) => invoke(BRIDGE_CHANNELS.routerRotationStatus, brandId),
   },
   deviceWeb: {

@@ -2863,6 +2863,35 @@ describe('kanal routerSync (jembatan v18, terapkan selisih router jump)', () => 
 });
 
 describe('kanal routerRotation (jembatan v19, rotasi interface Mode Tunggal)', () => {
+  test('routerRotationStatus menyertakan kunci router (SN) agar router yang ditukar ketahuan', async () => {
+    const status = {
+      activePort: 'ether3',
+      switching: false,
+      drift: 'none' as const,
+      journal: null,
+    };
+    const { call, store } = setup({
+      rotationService: {
+        interfaces: vi.fn(async () => []),
+        switchTo: vi.fn(),
+        moveBridge: vi.fn(),
+        status: vi.fn(async () => status),
+        candidates: vi.fn(),
+        setCandidates: vi.fn(),
+      },
+      currentBundleOptions: vi.fn(async () => ({
+        options: { host: '192.168.88.1', username: 'admin', password: 'rahasia' },
+        routerKey: 'sn:A',
+        bridgeName: 'BridgeAll',
+      })),
+    });
+    expect(await call(BRIDGE_CHANNELS.routerRotationStatus, 'a')).toEqual({
+      ...status,
+      routerKey: 'sn:A',
+    });
+    store.close();
+  });
+
   test('routerRotationMoveTo: bridge asal dan tujuan dari bundel, bukan dari renderer; Merk tak dikenal ditolak', async () => {
     const moveBridge = vi.fn(async () => ({ ok: true as const, active: 'ether3' }));
     const options = { host: '192.168.88.1', username: 'admin', password: 'rahasia' };
@@ -2881,18 +2910,27 @@ describe('kanal routerRotation (jembatan v19, rotasi interface Mode Tunggal)', (
           : { options, routerKey: 'sn:A', bridgeName: `bridge-${brandId}` },
       ),
     });
-    expect(await call(BRIDGE_CHANNELS.routerRotationMoveTo, 'a', 'b', 'ether3')).toEqual({
+    expect(await call(BRIDGE_CHANNELS.routerRotationMoveTo, 'a', 'b', 'ether3', 'sn:A')).toEqual({
       ok: true,
       active: 'ether3',
     });
     expect(moveBridge).toHaveBeenCalledWith(options, 'sn:A', 'bridge-a', 'bridge-b', 'ether3');
-    expect(await call(BRIDGE_CHANNELS.routerRotationMoveTo, 'a', 'tak-dikenal', 'ether3')).toEqual({
+    expect(
+      await call(BRIDGE_CHANNELS.routerRotationMoveTo, 'a', 'tak-dikenal', 'ether3', 'sn:A'),
+    ).toEqual({
       ok: false,
       outcome: 'unreachable',
     });
     await expect(
-      call(BRIDGE_CHANNELS.routerRotationMoveTo, 'a', 'b', 'ether3; DROP'),
+      call(BRIDGE_CHANNELS.routerRotationMoveTo, 'a', 'b', 'ether3; DROP', 'sn:A'),
     ).rejects.toThrow();
+    // Router ditukar sejak operator melihatnya: tidak menulis.
+    expect(await call(BRIDGE_CHANNELS.routerRotationMoveTo, 'a', 'b', 'ether3', 'sn:LAIN')).toEqual(
+      {
+        ok: false,
+        outcome: 'unreachable',
+      },
+    );
     expect(moveBridge).toHaveBeenCalledTimes(1);
     store.close();
   });

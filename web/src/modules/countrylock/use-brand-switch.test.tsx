@@ -24,10 +24,11 @@ const status = (patch: Partial<RotationStatus>): RotationStatus => ({
   switching: false,
   drift: 'none',
   journal: null,
+  routerKey: 'sn:A',
   ...patch,
 });
 const EMPTY = status({ drift: 'diverged' });
-const UNREADABLE = status({});
+const UNREADABLE = status({ routerKey: undefined });
 const at = (activePort: string) => status({ activePort });
 
 interface HarnessProps {
@@ -120,7 +121,7 @@ describe('useBrandSwitch: router terbaca', () => {
     expect(t.moveTo).not.toHaveBeenCalled();
     await confirm();
     await waitFor(() => expect(t.select).toHaveBeenCalledWith('m'));
-    expect(t.moveTo).toHaveBeenCalledWith('u', 'm', 'ether3');
+    expect(t.moveTo).toHaveBeenCalledWith('u', 'm', 'ether3', 'sn:A');
   });
 
   test('Merk pertama sesudah aplikasi dibuka: port dicari di bridge Merk lain', async () => {
@@ -132,7 +133,7 @@ describe('useBrandSwitch: router terbaca', () => {
     await pick();
     await confirm();
     await waitFor(() => expect(t.select).toHaveBeenCalledWith('m'));
-    expect(t.moveTo).toHaveBeenCalledWith('u', 'm', 'ether3');
+    expect(t.moveTo).toHaveBeenCalledWith('u', 'm', 'ether3', 'sn:A');
   });
 
   test('Batal: router dan Merk tidak berubah', async () => {
@@ -219,9 +220,15 @@ describe('useBrandSwitch: router terputus saat Merk diganti', () => {
   const tick = () => act(() => vi.advanceTimersByTimeAsync(5_000));
 
   /** Ganti ke Mikrotik selagi router tak terbaca; Merk berganti dan pemindahan menunggu. */
-  async function offline(options: Parameters<typeof setup>[0] = {}) {
+  async function offline(options: Parameters<typeof setup>[0] = {}, seen: string | null = 'sn:A') {
     vi.useFakeTimers({ shouldAdvanceTime: true });
-    const t = setup({ ports: { u: UNREADABLE, m: UNREADABLE }, ...options });
+    const t = setup({
+      ports: { u: seen ? status({ activePort: 'ether3', routerKey: seen }) : UNREADABLE, m: EMPTY },
+      ...options,
+    });
+    // Router sempat terbaca di Merk lama (SN-nya dikenal), lalu terputus.
+    await act(() => vi.advanceTimersByTimeAsync(50));
+    Object.assign(t.ports, { u: UNREADABLE, m: UNREADABLE });
     act(() => screen.getByRole('button', { name: 'Pilih Mikrotik' }).click());
     await waitFor(() => expect(t.select).toHaveBeenCalledWith('m'));
     await tick();
@@ -233,7 +240,7 @@ describe('useBrandSwitch: router terputus saat Merk diganti', () => {
     const t = await offline();
     Object.assign(t.ports, { u: at('ether3'), m: EMPTY });
     await tick();
-    expect(t.moveTo).toHaveBeenCalledWith('u', 'm', 'ether3');
+    expect(t.moveTo).toHaveBeenCalledWith('u', 'm', 'ether3', 'sn:A');
     await tick();
     expect(t.moveTo).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole('alertdialog')).toBeNull();
@@ -260,10 +267,24 @@ describe('useBrandSwitch: router terputus saat Merk diganti', () => {
     expect(await screen.findByRole('alertdialog')).toHaveTextContent('BridgeLain');
     act(() => screen.getByRole('button', { name: 'Pindahkan port' }).click());
     t.reads.length = 0;
-    await waitFor(() => expect(t.moveTo).toHaveBeenCalledWith('x', 'm', 'ether4'));
+    await waitFor(() => expect(t.moveTo).toHaveBeenCalledWith('x', 'm', 'ether4', 'sn:A'));
     // Status Merk di panel dibaca ulang (tanpa itu inject tertahan), dan pilihan panel tidak direset.
     await waitFor(() => expect(t.reads).toContain('m'));
     expect(t.select).toHaveBeenCalledTimes(1);
+  });
+
+  test.each([
+    ['router lain (SN berbeda)', 'sn:LAMA', true],
+    ['SN belum pernah terbaca', null, false],
+  ])('%s: tidak dipindah otomatis, operator ditanya', async (_name, seen, mentions) => {
+    const t = await offline({}, seen);
+    Object.assign(t.ports, { u: at('ether3'), m: EMPTY });
+    await tick();
+    expect(t.moveTo).not.toHaveBeenCalled();
+    const dialog = await screen.findByRole('alertdialog');
+    expect((dialog.textContent ?? '').includes('nomor serinya berbeda')).toBe(mentions);
+    act(() => screen.getByRole('button', { name: 'Pindahkan port' }).click());
+    await waitFor(() => expect(t.moveTo).toHaveBeenCalledWith('u', 'm', 'ether3', 'sn:A'));
   });
 
   test('Merk diganti dua kali selagi terputus: port dari Merk paling awal yang menyusul', async () => {
@@ -272,7 +293,7 @@ describe('useBrandSwitch: router terputus saat Merk diganti', () => {
     await waitFor(() => expect(t.select).toHaveBeenLastCalledWith('x'));
     Object.assign(t.ports, { u: at('ether3'), m: EMPTY, x: EMPTY });
     await tick();
-    expect(t.moveTo).toHaveBeenCalledWith('u', 'x', 'ether3');
+    expect(t.moveTo).toHaveBeenCalledWith('u', 'x', 'ether3', 'sn:A');
   });
 
   test('halaman ditutup selagi router dibaca: tidak menulis', async () => {
