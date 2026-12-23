@@ -722,7 +722,7 @@ describe('dhcpServerPoolRanges', () => {
     expect(dhcpServerPoolRanges(settings, noMatch)).toBeNull();
   });
 
-  // Keputusan pemilik 2026-12-23: pool dihitung dari alamat bridge saja; DHCP Network yang belum diisi dulu membuat
+  // K5 spek keadaan router (2026-12-23): pool dihitung dari alamat bridge saja; DHCP Network yang belum diisi dulu membuat
   // pool kosong, langkah DHCP gagal, dan NAT di belakangnya tak pernah diterapkan.
   test('all: tanpa DHCP Network pool tetap terhitung dari alamat bridge', () => {
     const routerDesired = { ...REAL_ROUTER_DESIRED, dhcpNetworks: [] };
@@ -1318,6 +1318,13 @@ describe('validateDraft', () => {
       const found = issuesOf('192.168.88.1', []);
       expect(found.map((i) => [i.code, i.severity])).toEqual([['DHCP_POOL_EMPTY', 'error']]);
       expect(found[0]?.message).toContain('All');
+      expect(found[0]?.message).toContain('prefix');
+    });
+
+    test('subnet tanpa alamat tersisa: pesannya menyebut subnet terlalu kecil', () => {
+      const found = issuesOf('192.168.88.1/32', []);
+      expect(found.map((i) => i.code)).toEqual(['DHCP_POOL_EMPTY']);
+      expect(found[0]?.message).toContain('terlalu kecil');
     });
 
     test('subnet belum punya DHCP Network = peringatan; lengkap = tanpa temuan', () => {

@@ -1067,7 +1067,7 @@ describe('buildApplyPlan: konvergen setelah hitung ulang diff pasca kegagalan se
     const desired = {
       routerDesired: {
         bridges: [{ name: 'bridge1' }],
-        // `dhcpServerPoolRanges` (`shared/countrylock-bundle.ts`) butuh address+dhcpNetwork yang cocok dengan
+        // `dhcpServerPoolRanges` (`shared/countrylock-bundle.ts`) butuh address yang cocok dengan
         // bridge server supaya `poolRanges` desired terhitung (bukan `null`) -- tanpa ini poolRanges selalu
         // `null` di KEDUA sisi dan tes ini tak membuktikan apa-apa soal konvergensi.
         addresses: [{ address: '10.0.0.1/24', bridge: 'bridge1' }],
@@ -1200,6 +1200,35 @@ describe('buildApplyPlan: dua DHCP Server pada bridge yang sama', () => {
     ]);
   });
 
+  test('ganti nama di bridge yang sama: server lama dihapus dulu, lalu yang baru dibuat aktif', () => {
+    const actual = {
+      ...EMPTY_ACTUAL,
+      dhcpServers: [
+        { id: '*1', name: 'lama', bridge: 'br1', pool: 'p', leaseTime: '1m' },
+        { id: '*2', name: 'lain', bridge: 'br9', pool: 'p', leaseTime: '1m' },
+      ],
+    };
+    const diff = diffRouter(
+      {
+        routerDesired: {
+          bridges: [],
+          addresses: [],
+          dhcpServers: [server('baru', 'br1')],
+          dhcpNetworks: [],
+        },
+        nat: [],
+        network: { computerIp: '192.168.88.3', prefixLength: 24 },
+      },
+      actual,
+    );
+    const steps = buildApplyPlan(diff, actual, CONNECTED_HOST).steps;
+    expect(steps.map((step) => [step.op, step.key, step.payload.disabled])).toEqual([
+      ['remove', 'lama', undefined],
+      ['add', 'baru', 'false'],
+      ['remove', 'lain', undefined],
+    ]);
+  });
+
   test('bridge sudah punya DHCP Server yang dipertahankan: yang baru dibuat nonaktif', () => {
     const existing = [{ id: '*1', name: 'A', bridge: 'br1', pool: 'p', leaseTime: '1m' }];
     expect(planFor([server('B', 'br1'), server('A', 'br1')], existing)).toEqual([['B', 'true']]);
@@ -1253,7 +1282,7 @@ describe('buildApplyPlan: urutan tetap tambah/ubah vs hapus (G2)', () => {
           kind: 'extra-unknown',
           key: 'Dhcp2',
           desired: null,
-          actual: dhcpServerActual,
+          actual: { ...dhcpServerActual, name: 'Dhcp2', bridge: 'bridgeRemove' },
           actualId: 'id-dhcp-remove',
         },
       ],

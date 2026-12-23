@@ -201,8 +201,7 @@ export function CountryLockPage({
     device: deviceWeb,
     target:
       activeMode === 'multi' ? viewTarget : brandId === null ? null : { kind: 'single', brandId },
-    // Bundel baru menutup penampil di proses utama: nomornya ikut menentukan kapan dibuka lagi.
-    epoch: bundle?.number ?? null,
+    epoch: activeMode === 'multi' ? (viewedDevice?.ip ?? null) : (bundle?.number ?? null),
     reachable:
       activeMode === 'multi'
         ? viewedDevice?.pingable === true && viewedDevice.status !== 'disconnected'

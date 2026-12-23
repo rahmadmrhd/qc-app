@@ -19,7 +19,8 @@ export function useAutoDeviceWeb({
 }: {
   device: Pick<UseDeviceWeb, 'supported' | 'status' | 'open' | 'reload'>;
   target: DeviceWebTarget | null;
-  epoch: number | null;
+  /** Berubah saat proses utama menutup penampil sasaran yang sama (bundel baru, IP perangkat Multi berganti). */
+  epoch: string | number | null;
   reachable: boolean;
   /** Inject berjalan pada perangkat itu: pembukaan ditunda sampai selesai, bukan dibuang. */
   blocked: boolean;
@@ -28,8 +29,10 @@ export function useAutoDeviceWeb({
   const { supported, status, open, reload } = device;
   const id = target === null ? null : target.kind === 'single' ? target.brandId : target.mac;
   const kind = target?.kind ?? null;
-  const key = id === null ? null : `${kind}|${id}|${epoch}`;
+  const targetKey = id === null ? null : `${kind}|${id}`;
+  const key = targetKey === null ? null : `${targetKey}|${epoch}`;
   const lastKey = useRef<string | null>(null);
+  const lastTarget = useRef<string | null>(null);
   const pending = useRef(false);
   const latest = useRef({ target, onOpen });
   latest.current = { target, onOpen };
@@ -38,7 +41,8 @@ export function useAutoDeviceWeb({
     if (key !== lastKey.current) {
       lastKey.current = key;
       // Sasaran Multi dibuka oleh klik barisnya sendiri; hanya mode tunggal yang terbuka tanpa diminta.
-      pending.current = kind === 'single';
+      pending.current = kind === 'single' || targetKey === lastTarget.current;
+      lastTarget.current = targetKey;
     }
     const { target: next, onOpen: opened } = latest.current;
     if (!supported || next === null) return;
@@ -50,7 +54,7 @@ export function useAutoDeviceWeb({
     pending.current = false;
     opened(next);
     void open(next);
-  }, [key, kind, supported, reachable, blocked, open]);
+  }, [key, targetKey, kind, supported, reachable, blocked, open]);
 
   // `host` kosong = pembukaan ditolak proses utama (tak ada tampilan untuk dimuat ulang).
   const retry =

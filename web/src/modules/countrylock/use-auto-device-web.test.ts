@@ -54,6 +54,14 @@ describe('useAutoDeviceWeb', () => {
     expect(open.mock.calls).toEqual([[MULTI]]);
   });
 
+  test('multi: IP perangkat yang sama berubah tanpa sempat merah = dibuka ulang; ganti baris tidak', () => {
+    const { open, update } = setup(MULTI, true);
+    update({ epoch: 2 });
+    expect(open.mock.calls).toEqual([[MULTI]]);
+    update({ target: { kind: 'multi', mac: 'AA:BB:CC:DD:EE:02' }, epoch: 3 });
+    expect(open).toHaveBeenCalledTimes(1);
+  });
+
   test('hijau lagi selagi inject: ditunda sampai inject selesai', () => {
     const { open, update } = setup(SINGLE, false);
     update({ reachable: true, blocked: true });

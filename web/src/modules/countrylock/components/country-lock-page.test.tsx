@@ -1008,6 +1008,33 @@ describe('penampil web perangkat (jembatan v16, mode tunggal)', () => {
     });
   });
 
+  test('Multi: merah lalu hijau membuka ulang perangkat yang dilihat; sesudah Tutup tidak lagi', async () => {
+    const { bridge } = setup();
+    await screen.findByRole('combobox', { name: 'Merk' });
+    await userEvent.click(screen.getByRole('button', { name: 'Multi' }));
+    await screen.findByText('Konfigurasi batch');
+    const mac = 'AA:BB:CC:DD:EE:01';
+    const ping = (pingable: boolean) =>
+      act(() =>
+        bridge.emitMulti({
+          running: true,
+          devices: [createFakeMultiDevice({ mac, ip: '192.168.88.11', status: 'ready', pingable })],
+        }),
+      );
+    ping(true);
+    await userEvent.click(screen.getByText('192.168.88.11').closest('tr') as HTMLElement);
+    const call = { name: 'open', target: { kind: 'multi', mac } };
+    await waitFor(() => expect(openCalls(bridge)).toEqual([call]));
+    ping(false);
+    ping(true);
+    await waitFor(() => expect(openCalls(bridge)).toEqual([call, call]));
+    await userEvent.click(screen.getByRole('button', { name: 'Tutup' }));
+    ping(false);
+    ping(true);
+    await act(async () => undefined);
+    expect(openCalls(bridge)).toHaveLength(2);
+  });
+
   test('halaman dilepas menutup penampil', async () => {
     const { bridge, unmount } = setup();
     await screen.findByRole('combobox', { name: 'Merk' });

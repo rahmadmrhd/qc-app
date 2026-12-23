@@ -892,7 +892,10 @@ function runApp(): void {
         return { width: width ?? 0, height: height ?? 0 };
       },
       focusMain: () => {
-        if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.focus();
+        // Hanya bila jendela ini sedang dipakai: penampil dibuka ulang otomatis dan tak boleh merebut fokus aplikasi lain.
+        if (mainWindow && !mainWindow.isDestroyed() && mainWindow.isFocused()) {
+          mainWindow.webContents.focus();
+        }
       },
       emit: (status) => {
         if (mainWindow && !mainWindow.isDestroyed()) {
@@ -1246,11 +1249,11 @@ function runApp(): void {
     runCatalog(0);
     mainWindow.on('focus', () => runCatalog(10 * 60 * 1000));
     setInterval(() => runCatalog(0), 60 * 60 * 1000).unref();
-    // Bundel Country Lock: diperiksa saat dibuka, saat jendela fokus, dan tiap menit selama jendela terlihat (keputusan
-    // pemilik 2026-12-23: bundel baru harus sampai tanpa membuka ulang aplikasi). Server menjawab 304 bila tak ada yang
-    // baru; batas 600 permintaan per 10 menit per IP cukup untuk sekitar 50 komputer di satu jaringan. "Halaman dibuka" ditangani renderer lewat `bundle.sync()` tanpa `force`, sehingga jarak minimum 30 dtk mesin sinkron berlaku;
-    // hanya tombol manual yang memakai `force`. `refresh` tak pernah melempar; tanpa token (build tanpa katalog) tak
-    // menyentuh jaringan.
+    // Bundel Country Lock: diperiksa saat dibuka, saat jendela fokus, dan tiap menit selama jendela terlihat, supaya
+    // bundel baru sampai tanpa membuka ulang aplikasi. Manifest (juga 304) dan unduhan berbagi batas 600 permintaan per
+    // 10 menit per IP: 30 komputer di satu jaringan memakai sekitar 300, sisanya untuk unduhan. "Halaman dibuka"
+    // ditangani renderer lewat `bundle.sync()` tanpa `force`, sehingga jarak minimum 30 dtk mesin sinkron berlaku; hanya
+    // tombol manual yang memakai `force`. `refresh` tak pernah melempar; tanpa token tak menyentuh jaringan.
     void clSync.refresh();
     mainWindow.on('focus', () => void clSync.refresh({ quiet: true }));
     setInterval(() => {

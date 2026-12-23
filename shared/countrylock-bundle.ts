@@ -681,7 +681,7 @@ function bridgeSubnet(routerDesired: ClRouterDesired, bridge: string): string | 
  * alamat atau rentang bergaris-hubung, sama seperti pool `ALL`); `null` bila `lockedAddress` tak ada atau tak sah.
  * `poolLabel === 'all'`: subnet = `address` pertama di `routerDesired.addresses` yang `bridge`-nya = `server.bridge`, lalu
  * `computeIpPool` dengan `exclude` = semua `routerDesired.addresses[].address` (tanpa prefix) + `computerIp`. `null` bila
- * tak ada address yang cocok atau alamatnya tanpa prefix. DHCP Network TIDAK disyaratkan (keputusan pemilik 2026-12-23):
+ * tak ada address yang cocok atau alamatnya tanpa prefix. DHCP Network TIDAK disyaratkan (K5 spek keadaan router):
  * ketiadaannya dilaporkan `validateDraft`, bukan mengosongkan pool.
  */
 export function dhcpServerPoolRanges(
@@ -1388,12 +1388,18 @@ export function validateDraft(
       const { routerDesired } = parsed.settings;
       for (const item of routerDesired.dhcpServers) {
         if (!desiredBridgeNames.has(item.bridge)) continue; // sudah dilaporkan di atas
-        if (!dhcpServerPoolRanges(parsed.settings, item)) {
+        const ranges = dhcpServerPoolRanges(parsed.settings, item);
+        if (!ranges) {
           issues.push({
             severity: 'error',
             code: 'DHCP_POOL_EMPTY',
             path: settings.path,
-            message: `IP Pool DHCP Server "${item.name}" kosong; isi alamat IP bridge "${item.bridge}" lengkap dengan prefix, mis. 192.168.88.2/24`,
+            message:
+              ranges === ''
+                ? `IP Pool DHCP Server "${item.name}" kosong; subnet bridge "${item.bridge}" terlalu kecil, tidak ada alamat tersisa untuk perangkat`
+                : item.poolLabel === 'mikrotik-only'
+                  ? `IP Pool DHCP Server "${item.name}" kosong; isi Alamat IP terkuncinya`
+                  : `IP Pool DHCP Server "${item.name}" kosong; isi alamat IP bridge "${item.bridge}" lengkap dengan prefix, mis. 192.168.88.2/24`,
           });
           continue;
         }

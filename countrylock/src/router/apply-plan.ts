@@ -394,8 +394,8 @@ function addressHost(address: string): string {
   return slash === -1 ? address : address.slice(0, slash);
 }
 
-/** Urutan TETAP: tambah/ubah mengikuti ketergantungan RouterOS, hapus kebalikannya, pool yatim (K8) paling
- *  akhir karena tak ada objek lain yang bergantung padanya (G2). */
+/** Urutan TETAP: tambah/ubah mengikuti ketergantungan RouterOS, hapus dari yang merujuk ke yang dirujuk, pool yatim
+ *  (K8) paling akhir karena tak ada objek lain yang bergantung padanya (G2). */
 export function buildApplyPlan(
   diff: RouterDiff,
   actual: RouterInventory,
@@ -490,19 +490,33 @@ export function buildApplyPlan(
   }
 
   // G2: tambah/ubah -- bridge -> address -> nat -> dhcpServer -> dhcpNetwork (NAT hanya bergantung pada bridge dan
-  // address; didahulukan agar DHCP yang gagal tak menahannya, keputusan pemilik 2026-12-23). Hapus
+  // address; didahulukan agar DHCP yang gagal tak menahannya, K16). DHCP Server yang dihapus di bridge yang akan diisi
+  // server lain dihapus lebih dulu, supaya tak pernah ada dua server aktif di satu bridge (K16). Hapus sisanya
   // (nat -> dhcpNetwork -> dhcpServer -> address -> bridge), pool yatim (K8) paling akhir (tak ada yang
   // bergantung padanya). Di dalam satu grup jenis+op, urutan larik `RouterDiff` asal dipertahankan (filter
   // `Array.prototype.filter`-gaya `for` di bawah stabil, tidak menyortir ulang).
+  const incomingBridges = new Set(
+    diff.dhcpServers
+      .filter((item) => item.kind === 'missing' || item.kind === 'differs')
+      .map((item) => item.desired?.bridge),
+  );
+  const replacedIds = new Set(
+    diff.dhcpServers
+      .filter((item) => item.desired === null && incomingBridges.has(item.actual?.bridge))
+      .map((item) => item.actualId),
+  );
+  const isReplaced = (step: ApplyStep): boolean =>
+    step.type === 'dhcpServer' && step.op === 'remove' && replacedIds.has(step.actualId);
   const steps: ApplyStep[] = [];
   for (const group of [bridgeSteps, addressSteps, natSteps, dhcpServerSteps, dhcpNetworkSteps]) {
+    if (group === dhcpServerSteps) steps.push(...dhcpServerSteps.filter(isReplaced));
     for (const step of group) {
       if (step.op === 'add' || step.op === 'update') steps.push(step);
     }
   }
   for (const group of [natSteps, dhcpNetworkSteps, dhcpServerSteps, addressSteps, bridgeSteps]) {
     for (const step of group) {
-      if (step.op === 'remove') steps.push(step);
+      if (step.op === 'remove' && !isReplaced(step)) steps.push(step);
     }
   }
   for (const step of poolSteps) steps.push(step);

@@ -19,6 +19,7 @@ describe('electron-view.ts: isolasi', () => {
     expect(code).toContain('sandbox: true');
     expect(code).toContain('contextIsolation: true');
     expect(code).toContain('nodeIntegration: false');
+    expect(code).toContain('focusOnNavigation: false');
     expect(code).toContain('session: ses');
   });
 

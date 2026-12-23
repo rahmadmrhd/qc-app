@@ -52,6 +52,20 @@ describe('useBundle', () => {
     expect(result.current.status?.state).toBe('ok');
   });
 
+  test('bundel bernomor sama yang dimuat ulang tidak mengganti objeknya', async () => {
+    const bridge = createFakeBridge();
+    const { result } = renderHook(() => useBundle(bridge));
+    await waitFor(() => expect(result.current.bundle?.number).toBe(1));
+    const before = result.current.bundle;
+    const loads = bridge.bundleCalls.get;
+    bridge.setBundle(createFakeBundle());
+    act(() => bridge.emitBundle({ state: 'syncing' }));
+    act(() => bridge.emitBundle({ state: 'ok' }));
+    await waitFor(() => expect(bridge.bundleCalls.get).toBeGreaterThan(loads));
+    await act(async () => undefined);
+    expect(result.current.bundle).toBe(before);
+  });
+
   test('penanda rusak berubah: bundel dimuat ulang', async () => {
     const bridge = createFakeBridge();
     const { result } = renderHook(() => useBundle(bridge));
