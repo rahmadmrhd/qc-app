@@ -78,7 +78,8 @@ export function useRouterRotation(bridge: QcBridge, brandId: string | null): Use
     bridge.routerRotation
       .interfaces()
       .then((next) => {
-        if (aliveRef.current) setInterfaces(next);
+        // Router tak terbaca juga menghasilkan daftar kosong; jangan menimpa daftar yang sudah baik.
+        if (aliveRef.current && next.length > 0) setInterfaces(next);
       })
       .catch(() => undefined);
   }, [bridge, supported]);
@@ -118,10 +119,13 @@ export function useRouterRotation(bridge: QcBridge, brandId: string | null): Use
     // I-4a (review akhir): operator bisa berpindah tab/aplikasi lama (mis. WinBox) dan mengubah router di luar
     // sepengetahuan aplikasi ini; tanpa ini status/candidates bisa tampil basi sampai `brandId` berganti.
     if (!supported || !brandId) return;
-    const onFocus = () => loadStatusAndCandidates();
+    const onFocus = () => {
+      loadStatusAndCandidates();
+      loadInterfaces();
+    };
     window.addEventListener('focus', onFocus);
     return () => window.removeEventListener('focus', onFocus);
-  }, [supported, brandId, loadStatusAndCandidates]);
+  }, [supported, brandId, loadStatusAndCandidates, loadInterfaces]);
 
   const switchTo = useCallback(
     async (target: string): Promise<RotationResult> => {

@@ -33,6 +33,8 @@ interface FakeRotationRestOptions {
   loseAddReply?: boolean;
   /** Pembacaan port ke-N (mulai 1) yang gagal. */
   failListCalls?: number[];
+  /** Hapus berhasil di router tetapi jawabannya hilang. */
+  loseRemoveReply?: boolean;
   failClearArp?: boolean;
   failListBridgePorts?: boolean;
 }
@@ -85,6 +87,7 @@ function createFakeRotationRest(opts: FakeRotationRestOptions = {}) {
       removeCalls += 1;
       if (opts.failRemove) return { ok: false as const, outcome: 'unreachable' as const };
       ports = ports.filter((p) => p.id !== id);
+      if (opts.loseRemoveReply) return { ok: false as const, outcome: 'unreachable' as const };
       return { ok: true as const };
     },
     clearArp: async () => {
@@ -546,6 +549,13 @@ describe('createRotationService: moveBridge (ganti Merk beda bridge)', () => {
 
   test('tambah gagal dan router tak terbaca lagi: port tetap dikembalikan', async () => {
     const t = setupMove({ failAddTo: 'BridgeMikrotik', failListCalls: [2, 3] });
+    expect(await t.move()).toEqual({ ok: false, outcome: 'unreachable' });
+    expect(t.rest.snapshot()).toEqual(START);
+    t.store.close();
+  });
+
+  test('jawaban hapus hilang dan router tak terbaca lagi: port tetap dikembalikan', async () => {
+    const t = setupMove({ loseRemoveReply: true, failListCalls: [2, 3] });
     expect(await t.move()).toEqual({ ok: false, outcome: 'unreachable' });
     expect(t.rest.snapshot()).toEqual(START);
     t.store.close();

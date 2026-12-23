@@ -248,7 +248,8 @@ export function createRotationService(deps: RotationServiceDeps): RotationServic
       if (!after.ok) after = await deps.rest.listBridgePorts(options);
       if (!after.ok) {
         // Buta, tetapi aman: bila port ternyata sudah masuk bridge baru, RouterOS menolak penambahan kedua ini.
-        if (added !== null && !added.ok) {
+        // Hapus yang "gagal" ikut dikembalikan: jawabannya bisa hilang walau router sudah menghapus.
+        if (!added?.ok) {
           await deps.rest.addBridgePort(options, { bridge: fromBridge, interface: port });
         }
         return { ok: false, outcome: 'unreachable' };

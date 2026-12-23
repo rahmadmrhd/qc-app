@@ -105,7 +105,7 @@ K2. **Diubah 2026-12-23 oleh pemilik produk: Merk selalu dapat dipilih.** Bila b
 - Urutan hapus lalu tambah (kebalikan K3), karena RouterOS hanya mengizinkan satu interface menjadi port satu bridge. Bila gagal ditambah, port dikembalikan ke bridge lama. Hasil ditentukan pembacaan ulang router; gagal = Merk tetap yang lama.
 - Port komputer tidak pernah dipindah, dan pemindahan memakai gerbang sibuk yang sama dengan rotasi (`canWriteRouter()`).
 - [Pilihan implementer] Bridge Merk baru yang sudah punya port perangkat: Merk langsung diganti tanpa mengubah router, dan operator diberi tahu port mana yang dipakai. Lebih dari satu port perangkat di bridge lama: operator diminta memilih satu Interface dulu.
-- [Pilihan implementer] Router atau port komputer tidak terbaca: Merk tetap berganti dengan peringatan bahwa port tidak dipindahkan, supaya operator tidak terkunci saat router mati.
+- [Pilihan implementer] Router atau port komputer tidak terbaca: Merk tetap berganti dengan peringatan bahwa port tidak dipindahkan, supaya operator tidak terkunci saat router mati. Bila port Merk lama terbaca tetapi bridge Merk baru tidak, Merk tetap yang lama karena port itu diketahui masih aktif dan cukup dicoba lagi.
 - Desktop berjembatan di bawah v21 tetap memakai blokir lama.
 
 Teks asli 2026-12-10: **Ganti Merk sambil Mode Tunggal aktif diblokir**, bukan transaksi otomatis pindah profil bridge/DHCP. Pilihan perancang 2026-12-10 (pemilik dapat mengubah) — §5.7 tidak membahas skenario ini secara eksplisit; diambil pilihan yang paling sederhana dan paling kecil risikonya untuk potongan pertama.

@@ -83,7 +83,7 @@ export function useBrandSwitch({
       // Bridge kosong terbaca 'diverged'; selain itu router atau port komputer tidak terbaca (`status()`).
       if (source?.drift !== 'diverged') {
         toast.warning('Port di router tidak dipindahkan', {
-          description: `Router tidak bisa dibaca. Kalau perangkat ${to.name} tidak terjangkau, cek baris Interface.`,
+          description: `Router tidak bisa dibaca. Setelah router terhubung, pilih ${from.name} lalu ${to.name} lagi.`,
         });
       }
       select(nextId);
