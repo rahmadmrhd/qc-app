@@ -232,6 +232,49 @@ test('menampilkan LP banyak unit, unit dikeluarkan redup, dan klik @SN menyorot 
   expect(document.getElementById('report-unit-s2')).toHaveClass('ring-2');
 });
 
+test('catatan Update Servis tampil di kartu catatan laporan dan baris Serial Number, tetapi tak masuk dialog Ubah', async () => {
+  currentReport = {
+    ...REPORT,
+    timeline: [
+      ...REPORT.timeline,
+      {
+        id: 'tl2',
+        kind: 'batch',
+        seq: 2,
+        type: 'service_diagnosis',
+        occurredOn: '2026-11-14',
+        createdAt: '2026-11-14T03:00:00.000Z',
+        actorName: 'Sari',
+        actorTeam: 'service',
+        message: '',
+        changes: [],
+        units: [
+          {
+            caseId: 'c2',
+            serialId: 's2',
+            serial: 'DEF456',
+            itemLabel: 'Cisco C9200',
+            stage: 'diagnosis',
+            message: 'IC power panas',
+          },
+        ],
+        photoIds: [],
+        proofPhotos: [],
+        data: { batchId: 'b1' },
+      },
+    ],
+  };
+  await renderInRouter(<CaseDetailPage caseId="rep1" onBack={() => undefined} />);
+  const services = await screen.findByRole('list', { name: 'Catatan servis' });
+  expect(within(services).getByText('Sari')).toBeInTheDocument();
+  expect(within(services).getByText('IC power panas')).toBeInTheDocument();
+  const row = document.getElementById('report-unit-s2') as HTMLElement;
+  expect(within(row).getByText('IC power panas')).toBeInTheDocument();
+
+  await userEvent.click(screen.getByRole('button', { name: 'Ubah catatan' }));
+  expect(await screen.findByRole('textbox')).toHaveValue(REPORT.note);
+});
+
 test('mengalihkan bila server mengembalikan redirectedFromCaseId dari caseId anak lama', async () => {
   const onRedirect = vi.fn();
   currentReport = { ...REPORT, redirectedFromCaseId: 'c2', highlightSerialId: 's2' };
