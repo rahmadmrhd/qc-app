@@ -12,7 +12,7 @@ import type {
   MultiStartDto,
   QcBridge,
 } from '@countrylock/bridge-contract';
-import { normalizeSerial } from '@shared/serials';
+import { injectText, normalizeSerial } from '@shared/serials';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { safeLine } from './lib/safe-text';
@@ -204,6 +204,15 @@ export function useMulti(
               locationLabel: event.target.locationLabel,
               clientId: multiClientId(event.eventId),
               injectedAt: event.injectedAt,
+              // Mesin Multi tidak membaca ulang perangkat sesudah skrip, jadi negaranya tidak diklaim di sini.
+              inject: {
+                outcome: 'success',
+                at: event.injectedAt,
+                model: injectText(event.model),
+                country: '',
+                firmware: '',
+                interface: '',
+              },
             });
             // `duplicate` = baris sudah ada dan tersimpan (kiriman ulang): aman di-ack. `full` = belum tercatat dan
             // `unsaved` = baris di memori tetapi gagal tersimpan: tetap di proses utama (`unsaved` dicoba lagi).

@@ -15,6 +15,7 @@ import {
   FAKE_MIKROTIK_BRAND_ID,
   type FakeOverrides,
 } from './fake-bridge';
+import { countryLabel } from './lib/device-records';
 import { blockerOf, type UseCountryLock, useCountryLock } from './use-country-lock';
 import type { DraftRows } from './use-draft-rows';
 import { useDraftRows } from './use-draft-rows';
@@ -35,7 +36,7 @@ const draftOk: DraftRows = {
   replace: () => undefined,
   addInjected: async () => 'added',
   needsRecheck: new Set(),
-  markNeedsRecheck: () => undefined,
+  recordInject: async () => undefined,
 };
 
 /** `BundleStatus` yang tidak memblokir (`bundleBlockerOf` mengembalikan `null`): bundel sudah siap, tidak sedang sinkron. */
@@ -356,6 +357,13 @@ describe('Task 9: SN-lebih-awal (butir 64)', () => {
     expect(result.current.draft.rows[0]).toMatchObject({ serial: 'XYZ999' });
     expect(result.current.lock.lastResult?.info).toEqual(VERIFIED_INFO);
     expect(result.current.draft.needsRecheck.size).toBe(0);
+    // Hasil inject menempel di baris draft: ikut ke data Serial Number saat disimpan.
+    expect(result.current.draft.rows[0]?.inject).toMatchObject({
+      outcome: 'success',
+      model: VERIFIED_INFO.model,
+      country: countryLabel(VERIFIED_INFO.country),
+    });
+    expect(bridge.draftRows[0]).toHaveProperty('inject.outcome', 'success');
   });
 
   test('gagal setelah verifying ber-info: baris draft TIDAK hilang, ditandai perlu dicek ulang', async () => {

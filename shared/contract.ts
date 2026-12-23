@@ -59,6 +59,7 @@ import type {
 import type {
   SerialCustody,
   SerialEventType,
+  SerialInject,
   SerialProofState,
   SerialReportEventType,
   SerialStatus,
@@ -3261,6 +3262,8 @@ export interface SerialRowInput {
   serial2?: string;
   /** Asal catatan; disimpan di `data` kejadian `recorded`. Bawaan `manual`. */
   source?: 'manual' | 'countrylock';
+  /** Hasil inject Country Lock perangkat ini; disimpan di `data.inject` kejadian `recorded`/`recheck`. */
+  inject?: SerialInject;
   /**
    * Stiker yang ditempel. TIDAK dikirim (undefined) = SEMUA stiker yang berlaku bagi (item, BU) dengan `defaultQty`
    * (sama dengan bawaan web dan `.qcsn`); `[]` eksplisit = tanpa stiker. Maks. 20 pilihan eksplisit.

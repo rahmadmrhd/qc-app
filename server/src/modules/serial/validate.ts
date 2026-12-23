@@ -34,6 +34,7 @@ import {
   isIsoDate,
   listSerialsTooLong,
   normalizeSerial,
+  readSerialInject,
   SERIAL_ACTIONS,
   SERIAL_CUSTODIES,
   SERIAL_LIMITS,
@@ -237,6 +238,11 @@ export function parseSerialRow(raw: unknown, today: string): ParsedSerialRow {
   ) {
     return fail('Asal catatan tidak valid');
   }
+  let inject: SerialRowInput['inject'];
+  if (source.inject !== undefined && source.inject !== null) {
+    inject = readSerialInject(source.inject) ?? undefined;
+    if (inject === undefined) return fail('Hasil inject tidak valid');
+  }
   // `stickers` tidak dikirim = semua stiker yang berlaku (diselesaikan service); `[]` = sengaja tanpa stiker.
   const stickersRaw = source.stickers === undefined ? [] : source.stickers;
   if (!Array.isArray(stickersRaw) || stickersRaw.length > SERIAL_PICKS_MAX) {
@@ -285,6 +291,7 @@ export function parseSerialRow(raw: unknown, today: string): ParsedSerialRow {
       sample: source.sample,
       note,
       ...(source.source === undefined ? {} : { source: source.source }),
+      ...(inject === undefined ? {} : { inject }),
       ...(source.stickers === undefined ? {} : { stickers }),
       ...(proofPhotoIds === undefined ? {} : { proofPhotoIds }),
       ...(qcForm === undefined ? {} : { qcForm }),

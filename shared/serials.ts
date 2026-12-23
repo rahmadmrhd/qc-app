@@ -1,4 +1,4 @@
-import { hasControlChars } from './text';
+import { hasBidiControls, hasControlChars } from './text';
 import { WIB_OFFSET_MS } from './wib';
 
 export const SERIAL_STATUSES = [
@@ -466,4 +466,43 @@ export function recheckBuCandidates(input: {
     if (buId === input.currentBuId || !involved.has(buId)) out.push(buId);
   }
   return out;
+}
+
+/** Hasil inject Country Lock terakhir satu perangkat, disimpan di `data.inject` kejadian `recorded`/`recheck`. */
+export interface SerialInject {
+  outcome: 'success' | 'failed' | 'cancelled';
+  /** Waktu hasil diterima (ISO UTC). */
+  at: string;
+  model: string;
+  /** Negara yang terbaca dari perangkat; '' = tidak terbaca. */
+  country: string;
+  firmware: string;
+  /** Port router jump; '' = tidak diketahui (mode Multi). */
+  interface: string;
+}
+
+const INJECT_TEXT_MAX = 100;
+
+/** Bentuk yang tak sah = `null`; kunci asing dibuang. Dipakai server, draft, dan riwayat. */
+export function readSerialInject(value: unknown): SerialInject | null {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return null;
+  const { outcome, at, ...rest } = value as Record<string, unknown>;
+  if (outcome !== 'success' && outcome !== 'failed' && outcome !== 'cancelled') return null;
+  if (typeof at !== 'string' || at.length > 40 || Number.isNaN(Date.parse(at))) return null;
+  const { model, country, firmware, interface: port } = rest;
+  const valid = (entry: unknown): entry is string =>
+    typeof entry === 'string' &&
+    entry.length <= INJECT_TEXT_MAX &&
+    !hasControlChars(entry) &&
+    !hasBidiControls(entry);
+  if (!valid(model) || !valid(country) || !valid(firmware) || !valid(port)) return null;
+  return { outcome, at, model, country, firmware, interface: port };
+}
+
+/** Memotong nilai dari perangkat agar selalu lolos `readSerialInject`. */
+export function injectText(value: string): string {
+  return [...value]
+    .filter((char) => !hasControlChars(char) && !hasBidiControls(char))
+    .join('')
+    .slice(0, INJECT_TEXT_MAX);
 }

@@ -297,42 +297,35 @@ describe('useDraftRows', () => {
     });
   });
 
-  describe('markNeedsRecheck (Task 9, SN-lebih-awal)', () => {
-    test('menandai serial (dinormalisasi) tanpa mengubah atau menghapus baris draft', async () => {
-      const { result } = await ready();
-      await act(async () => {
-        await result.current.addInjected(input('aa:bb:cc:dd:ee:ff'));
-      });
-      act(() => {
-        result.current.markNeedsRecheck('AA:BB:CC:DD:EE:FF');
-      });
-      expect(result.current.needsRecheck.has('AABBCCDDEEFF')).toBe(true);
-      // Baris drafnya tidak terhapus atau berubah.
-      expect(result.current.rows).toHaveLength(1);
-      expect(result.current.rows[0]).toMatchObject({ serial: 'AABBCCDDEEFF' });
-    });
+  describe('recordInject: hasil inject menempel pada baris draft', () => {
+    const INJECT = {
+      outcome: 'failed' as const,
+      at: '2026-12-24T03:00:00.000Z',
+      model: 'RB941',
+      country: 'Indonesia',
+      firmware: 'AC',
+      interface: 'ether3',
+    };
 
-    test('menandai serial yang sama dua kali tidak melempar dan tidak mengganti referensi set tanpa alasan', async () => {
-      const { result } = await ready();
-      act(() => {
-        result.current.markNeedsRecheck('ab12');
-      });
-      const first = result.current.needsRecheck;
-      act(() => {
-        result.current.markNeedsRecheck('AB12');
-      });
-      expect(result.current.needsRecheck).toBe(first);
-    });
-
-    test('tidak disimpan ke bridge.draft.save: hanya di memori', async () => {
+    test('hasil gagal menandai perlu dicek ulang dan tersimpan; inject ulang yang sukses menghapus tandanya', async () => {
       const { bridge, result } = await ready();
       await act(async () => {
-        await result.current.addInjected(input('ab12'));
+        await result.current.addInjected(input('aa:bb:cc:dd:ee:ff'));
+        await result.current.recordInject('AA:BB:CC:DD:EE:FF', INJECT);
       });
-      act(() => {
-        result.current.markNeedsRecheck('ab12');
-      });
-      expect(bridge.draftRows[0]).not.toHaveProperty('needsRecheck');
+      expect(result.current.needsRecheck.has('AABBCCDDEEFF')).toBe(true);
+      expect(bridge.draftRows[0]).toMatchObject({ inject: INJECT });
+      await act(() =>
+        result.current.recordInject('aabbccddeeff', { ...INJECT, outcome: 'success' }),
+      );
+      expect(result.current.needsRecheck.size).toBe(0);
+      expect(bridge.draftRows).toHaveLength(1);
+    });
+
+    test('serial yang tidak ada di draft diabaikan', async () => {
+      const { result } = await ready();
+      await act(() => result.current.recordInject('XX', INJECT));
+      expect(result.current.rows).toEqual([]);
     });
   });
 });

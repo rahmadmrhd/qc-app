@@ -8,6 +8,7 @@ import {
   normalizeSerial,
   proofMinimumOf,
   publicActorName,
+  readSerialInject,
   recheckBuCandidates,
   reportLinkExpiresAt,
   SERIAL_ACTIONS,
@@ -410,5 +411,38 @@ describe('nextPairSlot', () => {
         2,
       ),
     ).toBeNull();
+  });
+});
+
+describe('readSerialInject', () => {
+  const VALID = {
+    outcome: 'success',
+    at: '2026-12-24T03:00:00.000Z',
+    model: 'RB941',
+    country: 'Indonesia',
+    firmware: 'AC 6.x',
+    interface: 'ether3',
+  };
+
+  test('hasil sah diterima; kunci asing dibuang', () => {
+    expect(readSerialInject({ ...VALID, log: 'rahasia' })).toEqual(VALID as never);
+  });
+
+  test('bidang teks boleh kosong', () => {
+    const empty = { ...VALID, model: '', country: '', firmware: '', interface: '' };
+    expect(readSerialInject(empty)).toEqual(empty as never);
+  });
+
+  test.each([
+    ['bukan objek', null],
+    ['larik', [VALID]],
+    ['hasil asing', { ...VALID, outcome: 'ok' }],
+    ['waktu rusak', { ...VALID, at: 'kemarin' }],
+    ['teks terlalu panjang', { ...VALID, model: 'x'.repeat(101) }],
+    ['karakter kontrol', { ...VALID, country: 'Indo\nnesia' }],
+    ['pengatur arah teks', { ...VALID, country: 'Indo\u202Enesia' }],
+    ['bidang hilang', { ...VALID, firmware: undefined }],
+  ])('%s ditolak', (_name, value) => {
+    expect(readSerialInject(value)).toBeNull();
   });
 });

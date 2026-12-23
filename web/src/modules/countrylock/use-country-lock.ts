@@ -31,7 +31,7 @@ import {
 } from '@countrylock/session-machine';
 import type { ClProfile } from '@shared/countrylock-bundle';
 import type { CatalogItemDto } from '@shared/desktop-catalog';
-import { normalizeSerial, SERIAL_LIMITS } from '@shared/serials';
+import { injectText, normalizeSerial, SERIAL_LIMITS } from '@shared/serials';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { firmwaresOf, profileOf } from './lib/bundle-profile';
@@ -939,12 +939,6 @@ export function useCountryLock(
           }
         }
       }
-    } else if (verifyingAdd) {
-      // Hasil akhir TIDAK sukses walau SN sudah sempat terbaca dan tercatat (Review Focus 8, butir 64): baris
-      // draft TIDAK dihapus, hanya ditandai perlu dicek ulang. Diperlakukan sama untuk `failed` maupun
-      // `cancelled` (keduanya berarti transaksi ini tak benar-benar tuntas walau SN sudah diketahui) —
-      // keputusan implementer, lihat laporan Task 9.
-      draftRef.current.markNeedsRecheck(verifyingAdd.info.serial);
     }
     apply({ type: 'inject-done', outcome });
     if (outcome === 'success') setInfo(null); // dibaca ulang pada ping berikutnya
@@ -962,6 +956,23 @@ export function useCountryLock(
         : outcome === 'cancelled'
           ? 'Inject dibatalkan'
           : `Inject gagal: ${message}`;
+    // Hasil ikut ke data Serial Number lewat baris draftnya. SN yang sudah tercatat lebih awal (tahap `verifying`) tetap
+    // ada walau inject akhirnya gagal atau dibatalkan; hasilnya itulah yang menandainya "perlu dicek ulang".
+    if (outcome === 'success' || verifyingAdd) {
+      const label = firmwaresOf(bundleRef.current, brandName, config.brandId).find(
+        (firmware) => firmware.code === start.firmwareCode,
+      )?.label;
+      await draftRef.current
+        .recordInject(verifyingAdd?.info.serial ?? serial, {
+          outcome,
+          at: new Date().toISOString(),
+          model: injectText(info?.model || device.model),
+          country: injectText(countryLabel(info?.country ?? '')),
+          firmware: injectText(label || (start.firmwareCode ?? '')),
+          interface: injectText(deviceRef.interface),
+        })
+        .catch(() => undefined);
+    }
     updateDevice(deviceRef, (record) => ({
       last: { outcome, at: Date.now(), message, device, info },
       info: info ?? record.info,
