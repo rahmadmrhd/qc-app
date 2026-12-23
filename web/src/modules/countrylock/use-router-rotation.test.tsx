@@ -260,7 +260,7 @@ test.each([true, false])('moveTo (ok: %s) memuat ulang daftar interface', async 
   const { result } = renderHook(() => useRouterRotation(bridge, 'u'));
   await waitFor(() => expect(loads).toBe(1));
   await act(async () => {
-    await result.current.moveTo('m', 'ether3');
+    await result.current.moveTo('u', 'm', 'ether3');
   });
   expect(loads).toBe(2);
 });
@@ -273,7 +273,7 @@ test('daftar interface kosong (router putus) tidak menimpa yang sudah ada; fokus
   await waitFor(() => expect(result.current.interfaces).toHaveLength(1));
   next = [];
   await act(async () => {
-    await result.current.moveTo('m', 'ether3');
+    await result.current.moveTo('u', 'm', 'ether3');
   });
   expect(result.current.interfaces).toHaveLength(1);
   next = [port('ether3'), port('ether4')];

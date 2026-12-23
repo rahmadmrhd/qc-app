@@ -428,7 +428,8 @@ Prasyarat: minimal satu Tipe `isCountryLock` aktif terhubung ke Form QC aktif di
 | T13 | Mode Tunggal: ganti Merk ke Merk yang bridge-nya berbeda dan kosong, lalu setujui | Dialog menyebut port dan kedua bridge; port berpindah di router, port komputer tidak berubah, Merk berganti | |
 | T14 | Ulangi T13 dengan bridge Merk baru yang tidak ada di router | Port kembali ke bridge lama, Merk tetap, alasan tampil | |
 | T15 | Ganti ke Merk yang bridge-nya sudah punya port perangkat | Merk langsung berganti, port yang dipakai disebut, router tidak berubah | |
-| T16 | Putuskan router, ganti ke Merk beda bridge, sambungkan lagi, lalu pilih Merk lama dan Merk baru lagi | Penggantian pertama memberi peringatan port tidak dipindahkan; penggantian ulang menawarkan pemindahan port | |
+| T16 | Putuskan router, ganti ke Merk beda bridge, lalu sambungkan router lagi | Merk langsung berganti dengan pemberitahuan; port berpindah sendiri ke bridge Merk di panel tanpa memilih ulang | |
+| T17 | Tutup aplikasi dengan port di bridge Merk A, buka lagi, langsung pilih Merk B | Konfirmasi pemindahan port dari bridge A muncul | |
 | T7 | Ubah pengaturan router di bundel sehingga router belum sinkron | Info Router di bilah status berwarna peringatan "belum sinkron"; tombol terapkan hanya ada di sana | |
 
 ## Pengisian hasil

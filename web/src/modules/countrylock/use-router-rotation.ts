@@ -40,8 +40,10 @@ export interface UseRouterRotation {
    */
   computerPort: string | null;
   switchTo(target: string): Promise<RotationResult>;
-  /** Pindahkan `port` ke bridge Merk `toBrandId` (ganti Merk beda bridge). */
-  moveTo(toBrandId: string, port: string): Promise<RotationResult>;
+  /** Baca ulang status dan kandidat Merk yang dipilih. */
+  reload(): void;
+  /** Pindahkan `port` dari bridge Merk `fromBrandId` ke bridge Merk `toBrandId`. */
+  moveTo(fromBrandId: string, toBrandId: string, port: string): Promise<RotationResult>;
   setCandidates(selected: string[]): void;
   switching: boolean;
 }
@@ -172,14 +174,14 @@ export function useRouterRotation(bridge: QcBridge, brandId: string | null): Use
   );
 
   const moveTo = useCallback(
-    async (toBrandId: string, port: string): Promise<RotationResult> => {
+    async (fromBrandId: string, toBrandId: string, port: string): Promise<RotationResult> => {
       if (switchingRef.current) return { ok: false, outcome: 'busy' };
-      if (!supportsBrandMove(bridge) || !brandId) return { ok: false, outcome: 'unreachable' };
+      if (!supportsBrandMove(bridge)) return { ok: false, outcome: 'unreachable' };
       switchingRef.current = true;
       setSwitching(true);
       try {
         const result = await bridge.routerRotation
-          .moveTo(brandId, toBrandId, port)
+          .moveTo(fromBrandId, toBrandId, port)
           .catch((): RotationResult => ({ ok: false, outcome: 'unreachable' }));
         // Gagal bisa menyisakan port di luar bridge: baca ulang keadaan nyata untuk Merk yang tetap dipilih.
         if (!result.ok) loadStatusAndCandidates();
@@ -191,7 +193,7 @@ export function useRouterRotation(bridge: QcBridge, brandId: string | null): Use
         if (aliveRef.current) setSwitching(false);
       }
     },
-    [bridge, brandId, loadStatusAndCandidates, loadInterfaces],
+    [bridge, loadStatusAndCandidates, loadInterfaces],
   );
 
   const setCandidates = useCallback(
@@ -213,6 +215,7 @@ export function useRouterRotation(bridge: QcBridge, brandId: string | null): Use
     computerPort,
     switchTo,
     moveTo,
+    reload: loadStatusAndCandidates,
     setCandidates,
     switching,
   };

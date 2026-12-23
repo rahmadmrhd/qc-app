@@ -374,6 +374,7 @@ export function CountryLockPage({
     brandId,
     choices: brandChoices,
     disabled: state.injecting || activeMode !== 'single',
+    held: ['conflict', 'auth-failed'].includes(router.status?.verdict.kind ?? ''),
     select: (id) => actions.select(id, null),
   });
   if (loading) {

@@ -6,3 +6,4 @@ feat(countrylock): bundel baru selama inject atau batch hanya diunduh lalu menun
 change(countrylock): unduhan bundel tidak lagi menahan inject di batch Multi yang sedang berjalan
 feat(countrylock): info Router memperingatkan bila semua DHCP Server di satu bridge nonaktif
 feat(countrylock): ganti Merk beda bridge memindahkan port perangkat di router setelah konfirmasi
+feat(countrylock): port perangkat menyusul otomatis ke bridge Merk di panel begitu router terhubung lagi
