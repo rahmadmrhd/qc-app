@@ -1200,32 +1200,61 @@ describe('buildApplyPlan: dua DHCP Server pada bridge yang sama', () => {
     ]);
   });
 
-  test('ganti nama di bridge yang sama: server lama dihapus dulu, lalu yang baru dibuat aktif', () => {
-    const actual = {
-      ...EMPTY_ACTUAL,
-      dhcpServers: [
-        { id: '*1', name: 'lama', bridge: 'br1', pool: 'p', leaseTime: '1m' },
-        { id: '*2', name: 'lain', bridge: 'br9', pool: 'p', leaseTime: '1m' },
-      ],
-    };
+  const stepsFor = (
+    servers: ReturnType<typeof server>[],
+    existing: RouterInventory['dhcpServers'],
+    addresses: { address: string; bridge: string }[],
+  ) => {
+    const actual = { ...EMPTY_ACTUAL, dhcpServers: existing };
     const diff = diffRouter(
       {
-        routerDesired: {
-          bridges: [],
-          addresses: [],
-          dhcpServers: [server('baru', 'br1')],
-          dhcpNetworks: [],
-        },
+        routerDesired: { bridges: [], addresses, dhcpServers: servers, dhcpNetworks: [] },
         nat: [],
         network: { computerIp: '192.168.88.3', prefixLength: 24 },
       },
       actual,
     );
-    const steps = buildApplyPlan(diff, actual, CONNECTED_HOST).steps;
-    expect(steps.map((step) => [step.op, step.key, step.payload.disabled])).toEqual([
+    return buildApplyPlan(diff, actual, CONNECTED_HOST)
+      .steps.filter((step) => step.type === 'dhcpServer')
+      .map((step) => [step.op, step.key, step.payload.disabled]);
+  };
+  const BR1 = { address: '192.168.88.2/24', bridge: 'br1' };
+  const BR2 = { address: '10.0.0.1/24', bridge: 'br2' };
+  const old = (id: string, name: string, bridge: string) => ({
+    id,
+    name,
+    bridge,
+    pool: 'p',
+    leaseTime: '1m',
+  });
+
+  test('ganti nama di bridge yang sama: server lama dihapus dulu, lalu yang baru dibuat aktif', () => {
+    expect(
+      stepsFor(
+        [server('baru', 'br1')],
+        [old('*1', 'lama', 'br1'), old('*2', 'lain', 'br9')],
+        [BR1],
+      ),
+    ).toEqual([
       ['remove', 'lama', undefined],
       ['add', 'baru', 'false'],
       ['remove', 'lain', undefined],
+    ]);
+  });
+
+  test('pengganti tanpa rentang pool pasti gagal dibuat: server lama tidak dihapus lebih dulu', () => {
+    expect(stepsFor([server('baru', 'br1')], [old('*1', 'lama', 'br1')], [])).toEqual([
+      ['add', 'baru', 'false'],
+      ['remove', 'lama', undefined],
+    ]);
+  });
+
+  test('server yang pindah bridge diubah sebelum server baru mengisi bridge lamanya', () => {
+    expect(
+      stepsFor([server('B', 'br1'), server('A', 'br2')], [old('*1', 'A', 'br1')], [BR1, BR2]),
+    ).toEqual([
+      ['update', 'A', undefined],
+      ['add', 'B', 'false'],
     ]);
   });
 

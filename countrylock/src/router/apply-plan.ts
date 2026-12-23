@@ -491,13 +491,14 @@ export function buildApplyPlan(
 
   // G2: tambah/ubah -- bridge -> address -> nat -> dhcpServer -> dhcpNetwork (NAT hanya bergantung pada bridge dan
   // address; didahulukan agar DHCP yang gagal tak menahannya, K16). DHCP Server yang dihapus di bridge yang akan diisi
-  // server lain dihapus lebih dulu, supaya tak pernah ada dua server aktif di satu bridge (K16). Hapus sisanya
+  // server lain dihapus lebih dulu, supaya tak ada dua server aktif di satu bridge (K16; dua server yang saling bertukar bridge tidak tertangani). Hapus sisanya
   // (nat -> dhcpNetwork -> dhcpServer -> address -> bridge), pool yatim (K8) paling akhir (tak ada yang
   // bergantung padanya). Di dalam satu grup jenis+op, urutan larik `RouterDiff` asal dipertahankan (filter
   // `Array.prototype.filter`-gaya `for` di bawah stabil, tidak menyortir ulang).
   const incomingBridges = new Set(
     diff.dhcpServers
-      .filter((item) => item.kind === 'missing' || item.kind === 'differs')
+      // Pengganti tanpa rentang pool pasti gagal dibuat: server lama tetap hidup, bridge tak kehilangan DHCP.
+      .filter((item) => opFor(item.kind) !== null && item.desired?.poolRanges)
       .map((item) => item.desired?.bridge),
   );
   const replacedIds = new Set(
@@ -509,7 +510,15 @@ export function buildApplyPlan(
     step.type === 'dhcpServer' && step.op === 'remove' && replacedIds.has(step.actualId);
   const steps: ApplyStep[] = [];
   for (const group of [bridgeSteps, addressSteps, natSteps, dhcpServerSteps, dhcpNetworkSteps]) {
-    if (group === dhcpServerSteps) steps.push(...dhcpServerSteps.filter(isReplaced));
+    if (group === dhcpServerSteps) {
+      // Yang pindah bridge diubah dulu, supaya bridge lamanya kosong saat server baru dibuat.
+      steps.push(
+        ...group.filter(isReplaced),
+        ...group.filter((step) => step.op === 'update'),
+        ...group.filter((step) => step.op === 'add'),
+      );
+      continue;
+    }
     for (const step of group) {
       if (step.op === 'add' || step.op === 'update') steps.push(step);
     }

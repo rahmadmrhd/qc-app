@@ -1397,9 +1397,7 @@ export function validateDraft(
             message:
               ranges === ''
                 ? `IP Pool DHCP Server "${item.name}" kosong; subnet bridge "${item.bridge}" terlalu kecil, tidak ada alamat tersisa untuk perangkat`
-                : item.poolLabel === 'mikrotik-only'
-                  ? `IP Pool DHCP Server "${item.name}" kosong; isi Alamat IP terkuncinya`
-                  : `IP Pool DHCP Server "${item.name}" kosong; isi alamat IP bridge "${item.bridge}" lengkap dengan prefix, mis. 192.168.88.2/24`,
+                : `IP Pool DHCP Server "${item.name}" kosong; isi alamat IP bridge "${item.bridge}" lengkap dengan prefix, mis. 192.168.88.2/24`,
           });
           continue;
         }
