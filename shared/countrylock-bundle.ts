@@ -668,16 +668,21 @@ function parseRouterDesired(root: Json, where: string): ClRouterDesired {
   };
 }
 
+/** Subnet kanonik alamat pertama pada `bridge`; `null` bila tak ada alamat atau alamatnya tanpa prefix. */
+function bridgeSubnet(routerDesired: ClRouterDesired, bridge: string): string | null {
+  const address = routerDesired.addresses.find((item) => item.bridge === bridge);
+  return address === undefined ? null : networkAddressOf(address.address);
+}
+
 /**
  * Rentang pool satu DHCP Server, dipakai pratinjau IP Pool read-only (Task 4). `poolLabel === 'mikrotik-only'`: pool
  * terkunci ke `lockedAddress` APA ADANYA, alamat TELANJANG tanpa notasi CIDR (BUKAN hasil hitungan — spek induk
  * §5.6, "mengunci Mikrotik ke 192.168.88.1 (terkunci)"; RouterOS `ranges=` tidak pernah memakai `/N`, selalu satu
  * alamat atau rentang bergaris-hubung, sama seperti pool `ALL`); `null` bila `lockedAddress` tak ada atau tak sah.
- * `poolLabel === 'all'`: cari `address` di `routerDesired.addresses` yang `bridge`-nya = `server.bridge`, turunkan
- * subnetnya (network dari prefix alamat itu), cocokkan ke `routerDesired.dhcpNetworks` berdasar `network` yang SAMA
- * persis (dibandingkan setelah dinormalisasi ke bentuk network kanonik di kedua sisi); bila ketemu, panggil
- * `computeIpPool` atas subnet itu dengan `exclude` = semua `routerDesired.addresses[].address` (tanpa prefix) +
- * `computerIp`. `null` bila tak ada address atau dhcpNetwork yang cocok.
+ * `poolLabel === 'all'`: subnet = `address` pertama di `routerDesired.addresses` yang `bridge`-nya = `server.bridge`, lalu
+ * `computeIpPool` dengan `exclude` = semua `routerDesired.addresses[].address` (tanpa prefix) + `computerIp`. `null` bila
+ * tak ada address yang cocok atau alamatnya tanpa prefix. DHCP Network TIDAK disyaratkan (keputusan pemilik 2026-12-23):
+ * ketiadaannya dilaporkan `validateDraft`, bukan mengosongkan pool.
  */
 export function dhcpServerPoolRanges(
   settings: Pick<ClSettings, 'routerDesired' | 'network'>,
@@ -688,14 +693,8 @@ export function dhcpServerPoolRanges(
     return locked !== undefined && isIpv4(locked) ? locked : null;
   }
   const { routerDesired, network } = settings;
-  const address = routerDesired.addresses.find((item) => item.bridge === server.bridge);
-  if (address === undefined) return null;
-  const subnet = networkAddressOf(address.address);
+  const subnet = bridgeSubnet(routerDesired, server.bridge);
   if (subnet === null) return null;
-  const dhcpNetwork = routerDesired.dhcpNetworks.find(
-    (item) => networkAddressOf(item.network) === subnet,
-  );
-  if (dhcpNetwork === undefined) return null;
   const exclude = [
     ...routerDesired.addresses.map((item) => bareAddress(item.address)),
     network.computerIp,
@@ -1205,7 +1204,9 @@ export function bundleMembership(
  * `ROUTER_IP_NOT_IN_ADDRESSES` (`router.ip` tak cocok satu pun `routerDesired.addresses`),
  * `ROUTER_DESIRED_BRIDGE_UNKNOWN` (`addresses[].bridge`/`dhcpServers[].bridge` merujuk nama yang tak ada di
  * `routerDesired.bridges`), dan `NAT_DST_ADDRESS_DUPLICATE` (`nat.srcNat.dstAddress`/`nat.dstNat.dstAddress` dipakai
- * lebih dari satu profil; dua alamat sama di SATU profil bukan duplikat).
+ * lebih dari satu profil; dua alamat sama di SATU profil bukan duplikat). `DHCP_POOL_EMPTY` (error: IP Pool sebuah DHCP
+ * Server tak terhitung atau habis, jadi penerapannya pasti gagal) dan `DHCP_NETWORK_MISSING` (peringatan: subnet bridge
+ * DHCP Server belum punya DHCP Network, jadi perangkat tak menerima gateway).
  */
 export function validateDraft(
   files: ClDraftFile[],
@@ -1382,6 +1383,32 @@ export function validateDraft(
           path: settings.path,
           message: `DHCP Server "${item.name}" merujuk bridge "${item.bridge}" yang tidak ada di routerDesired.bridges`,
         });
+      }
+
+      const { routerDesired } = parsed.settings;
+      for (const item of routerDesired.dhcpServers) {
+        if (!desiredBridgeNames.has(item.bridge)) continue; // sudah dilaporkan di atas
+        if (!dhcpServerPoolRanges(parsed.settings, item)) {
+          issues.push({
+            severity: 'error',
+            code: 'DHCP_POOL_EMPTY',
+            path: settings.path,
+            message: `IP Pool DHCP Server "${item.name}" kosong; isi alamat IP bridge "${item.bridge}" lengkap dengan prefix, mis. 192.168.88.2/24`,
+          });
+          continue;
+        }
+        const subnet = bridgeSubnet(routerDesired, item.bridge);
+        if (
+          subnet !== null &&
+          !routerDesired.dhcpNetworks.some((row) => networkAddressOf(row.network) === subnet)
+        ) {
+          issues.push({
+            severity: 'warning',
+            code: 'DHCP_NETWORK_MISSING',
+            path: settings.path,
+            message: `DHCP Server "${item.name}" belum punya DHCP Network untuk subnet ${subnet}; perangkat tidak akan menerima gateway`,
+          });
+        }
       }
 
       // `dstNat.dstAddress`/`srcNat.dstAddress` tak boleh dipakai lebih dari satu profil: akan jadi konflik nyata di

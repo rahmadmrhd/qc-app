@@ -280,6 +280,18 @@ function resolvePoolName(
   }
 }
 
+/** Payload `add` DHCP Server: `dhcpServerFields` + `disabled` awal. Dua server aktif di satu bridge ditolak RouterOS, jadi
+ *  hanya yang pertama per bridge dibuat aktif; sesudah itu status aktif tetap runtime dan tak direkonsiliasi (K5b). */
+function dhcpServerAddFields(
+  value: DhcpServerDiffFields,
+  poolName: string,
+  occupiedBridges: Set<string>,
+): Record<string, string> {
+  const disabled = occupiedBridges.has(value.bridge);
+  occupiedBridges.add(value.bridge);
+  return { ...dhcpServerFields(value, poolName), disabled: disabled ? 'true' : 'false' };
+}
+
 function dhcpServerFields(value: DhcpServerDiffFields, poolName: string): Record<string, string> {
   return {
     name: value.name,
@@ -325,6 +337,7 @@ function buildDhcpServerStep(
   op: ApplyOp,
   actual: RouterInventory,
   reservedPoolNames: Set<string>,
+  occupiedBridges: Set<string>,
 ): ApplyStep {
   if (op === 'remove') {
     // biome-ignore lint/style/noNonNullAssertion: kind extra-* selalu membawa `actual` non-null (kontrak DiffItem).
@@ -356,7 +369,7 @@ function buildDhcpServerStep(
       op,
       type: 'dhcpServer',
       key: item.key,
-      payload: dhcpServerFields(desiredVal, poolName),
+      payload: dhcpServerAddFields(desiredVal, poolName, occupiedBridges),
       pool,
     };
   }
@@ -444,11 +457,15 @@ export function buildApplyPlan(
   // kosong di sini (bukan di luar/sebelum fungsi ini), jadi tiap pemanggilan `buildApplyPlan` mulai bersih,
   // tanpa bocoran antar pemanggilan (mis. operator menghitung ulang diff setelah apply sebagian gagal, G5).
   const reservedPoolNames = new Set<string>();
+  const occupiedBridges = new Set<string>();
+  for (const item of diff.dhcpServers) {
+    if (item.actual !== null && item.desired !== null) occupiedBridges.add(item.desired.bridge);
+  }
   const dhcpServerSteps: ApplyStep[] = [];
   for (const item of diff.dhcpServers) {
     const op = opFor(item.kind);
     if (op === null) continue;
-    dhcpServerSteps.push(buildDhcpServerStep(item, op, actual, reservedPoolNames));
+    dhcpServerSteps.push(buildDhcpServerStep(item, op, actual, reservedPoolNames, occupiedBridges));
   }
 
   const dhcpNetworkSteps: ApplyStep[] = [];
@@ -472,12 +489,13 @@ export function buildApplyPlan(
     poolSteps.push(buildFlatStep(item, op, 'pool', poolFields));
   }
 
-  // G2: tambah/ubah -- bridge -> address -> dhcpServer -> dhcpNetwork -> nat. Hapus -- urutan KEBALIKANNYA
+  // G2: tambah/ubah -- bridge -> address -> nat -> dhcpServer -> dhcpNetwork (NAT hanya bergantung pada bridge dan
+  // address; didahulukan agar DHCP yang gagal tak menahannya, keputusan pemilik 2026-12-23). Hapus
   // (nat -> dhcpNetwork -> dhcpServer -> address -> bridge), pool yatim (K8) paling akhir (tak ada yang
   // bergantung padanya). Di dalam satu grup jenis+op, urutan larik `RouterDiff` asal dipertahankan (filter
   // `Array.prototype.filter`-gaya `for` di bawah stabil, tidak menyortir ulang).
   const steps: ApplyStep[] = [];
-  for (const group of [bridgeSteps, addressSteps, dhcpServerSteps, dhcpNetworkSteps, natSteps]) {
+  for (const group of [bridgeSteps, addressSteps, natSteps, dhcpServerSteps, dhcpNetworkSteps]) {
     for (const step of group) {
       if (step.op === 'add' || step.op === 'update') steps.push(step);
     }
