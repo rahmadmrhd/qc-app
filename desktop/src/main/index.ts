@@ -591,10 +591,11 @@ function runApp(): void {
         (ipcHandle?.isInjecting() ?? false) ||
         multiHost.isRunning() ||
         (ipcHandle?.isRouterApplying() ?? false),
+      isInjecting: () => (ipcHandle?.isInjecting() ?? false) || multiHost.isRunning(),
       // Promosi, pemulihan, dan temuan rusak diteruskan ke renderer lewat status sinkron.
       onChange: (change) => clSync.sessionChanged(change),
     });
-    // Begitu tak ada lagi inject/Multi, bundel `ready` yang tertahan langsung dipakai (dan diumumkan).
+    // Sesudah sibuk, bundel `ready` yang tertahan dipakai, kecuali yang datang selama inject/Multi (menunggu Terapkan).
     const promoteIdleBundle = (): void => {
       try {
         clBundles.refresh();
@@ -622,6 +623,7 @@ function runApp(): void {
       fetchImpl: net.fetch as typeof fetch,
       onStatus: (status) => {
         holdMulti(status);
+        if (status.readyNumber !== null) clBundles.holdReady();
         // Bundel aktif berganti: IP komputer dan router yang diharapkan ikut berganti.
         if (status.activeNumber !== lastActiveBundle) {
           lastActiveBundle = status.activeNumber;

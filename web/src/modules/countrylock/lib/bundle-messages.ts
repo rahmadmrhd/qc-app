@@ -37,7 +37,7 @@ export function bundleSyncResult(
   if (status.readyNumber !== null) {
     return {
       title,
-      description: `Bundel nomor ${status.readyNumber} sudah diunduh dan dipakai setelah inject yang berjalan selesai.`,
+      description: `Bundel nomor ${status.readyNumber} sudah diunduh dan menunggu diterapkan.`,
     };
   }
   return {
@@ -84,7 +84,7 @@ export function bundleBarLabel(status: BundleStatus | null, activeNumber: number
   const label = `Bundel nomor ${activeNumber}`;
   return waiting === null || waiting === activeNumber
     ? label
-    : `${label} · nomor ${waiting} menunggu inject selesai`;
+    : `${label} · nomor ${waiting} siap diterapkan`;
 }
 
 /** Persentase satu berkas yang sedang diunduh. */

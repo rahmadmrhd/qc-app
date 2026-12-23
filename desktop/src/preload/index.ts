@@ -28,6 +28,7 @@ const bridge: QcBridge = {
   version: BRIDGE_VERSION,
   bundle: {
     get: () => invoke(BRIDGE_CHANNELS.bundleGet),
+    apply: () => invoke(BRIDGE_CHANNELS.bundleApply),
     sync: (options) => invoke(BRIDGE_CHANNELS.bundleSync, { force: options?.force === true }),
     status: () => invoke(BRIDGE_CHANNELS.bundleStatus),
     onChange: (cb) => {

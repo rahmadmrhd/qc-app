@@ -420,6 +420,8 @@ Prasyarat: minimal satu Tipe `isCountryLock` aktif terhubung ke Form QC aktif di
 | T4 | Klik nomor bundel di bilah status | Pemeriksaan berjalan saat itu juga dan progresnya tampil | |
 | T5 | Mode Tunggal: pilih Merk, lalu pasang perangkat | Halaman perangkat tampil sendiri begitu ping hijau | |
 | T6 | Mode Tunggal dan Multi: cabut lalu pasang lagi perangkat yang dilihat | Halaman dibuka ulang begitu ping hijau lagi | |
+| T8 | Terbitkan bundel baru selagi inject atau batch Multi berjalan | Bundel diunduh, tetapi yang lama tetap dipakai, juga setelah inject selesai; pemberitahuan tampil dan tombol "Terapkan bundel" baru aktif setelah selesai; menekannya mengganti nomor bundel | |
+| T9 | Ulangi T8 tanpa menekan Terapkan, lalu tutup dan buka aplikasi | Bundel baru dipakai | |
 | T7 | Ubah pengaturan router di bundel sehingga router belum sinkron | Info Router di bilah status berwarna peringatan "belum sinkron"; tombol terapkan hanya ada di sana | |
 
 ## Pengisian hasil

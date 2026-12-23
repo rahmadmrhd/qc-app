@@ -82,7 +82,7 @@ export interface FakeBridge extends QcBridge {
   readonly credentialEntries: Array<{ id: number; username: string; password: string }>;
   setCredentialEntries(entries: Array<{ id: number; username: string; password: string }>): void;
   /** Berapa kali `bundle.get` dan `bundle.sync` dipanggil (tes memeriksa pemicu sinkron dan muat ulang). */
-  readonly bundleCalls: { get: number; sync: number; status: number };
+  readonly bundleCalls: { get: number; apply: number; sync: number; status: number };
   /** Nilai `force` tiap panggilan `bundle.sync` menurut urutan (tombol manual = true, halaman dibuka = false). */
   readonly bundleSyncForced: boolean[];
   /** Bundel yang dikembalikan `bundle.get` (tes dapat menggantinya; `null` = belum ada bundel). */
@@ -356,7 +356,7 @@ export function createFakeBridge(overrides: FakeOverrides = {}): FakeBridge {
   let currentBundle: BundleDto | null = createFakeBundle();
   let bundleStatus = createFakeBundleStatus();
   const bundleListeners = new Set<(s: BundleStatus) => void>();
-  const bundleCalls = { get: 0, sync: 0, status: 0 };
+  const bundleCalls = { get: 0, apply: 0, sync: 0, status: 0 };
   const bundleSyncForced: boolean[] = [];
   let networkState = createFakeNetworkStatus();
   const networkListeners = new Set<(s: NetworkStatus) => void>();
@@ -410,6 +410,10 @@ export function createFakeBridge(overrides: FakeOverrides = {}): FakeBridge {
     bundle: {
       get: async () => {
         bundleCalls.get += 1;
+        return currentBundle;
+      },
+      apply: async () => {
+        bundleCalls.apply += 1;
         return currentBundle;
       },
       sync: async (options) => {

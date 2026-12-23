@@ -140,6 +140,53 @@ describe('createBundleSession', () => {
     expect(store.readState()).toMatchObject({ active: 2, previous: 1, ready: null, etag: '2-x' });
   });
 
+  describe('bundel yang siap selama inject atau batch menunggu keputusan pengguna', () => {
+    const waiting = () => {
+      makeBundle(store, { number: 1 });
+      makeBundle(store, { number: 2 });
+      store.writeState({ active: 1, previous: null, ready: 2, etag: null, syncedAt: null });
+      const s = createBundleSession({ store, isBusy: () => busy, isInjecting: () => busy });
+      busy = true;
+      s.holdReady();
+      return s;
+    };
+
+    test('sesudah inject selesai tetap bundel lama sampai apply()', () => {
+      const s = waiting();
+      expect(s.apply()?.number).toBe(1);
+      busy = false;
+      expect(s.refresh()?.number).toBe(1);
+      expect(s.ensure().number).toBe(1);
+      expect(s.apply()?.number).toBe(2);
+      expect(store.readState()).toMatchObject({ active: 2, previous: 1, ready: null });
+    });
+
+    test('aplikasi dibuka kembali (sesi baru): langsung dipakai', () => {
+      waiting();
+      busy = false;
+      expect(session().ensure().number).toBe(2);
+    });
+
+    test('bundel aktif tak dapat dimuat: bundel yang menunggu dipakai tanpa apply()', () => {
+      const s = waiting();
+      busy = false;
+      store.writeState({ ...store.readState(), active: 9 });
+      expect(s.ensure().number).toBe(2);
+    });
+
+    test('bundel yang siap saat senggang, atau hanya tertahan penerapan router, dipakai tanpa apply()', () => {
+      makeBundle(store, { number: 1 });
+      makeBundle(store, { number: 2 });
+      store.writeState({ active: 1, previous: null, ready: 2, etag: null, syncedAt: null });
+      const s = createBundleSession({ store, isBusy: () => busy, isInjecting: () => false });
+      busy = true;
+      s.holdReady();
+      expect(s.refresh()?.number).toBe(1);
+      busy = false;
+      expect(s.refresh()?.number).toBe(2);
+    });
+  });
+
   test('bundel pertama (ready tanpa active) dipromosikan', () => {
     makeBundle(store);
     store.writeState({ active: null, previous: null, ready: 1, etag: null, syncedAt: null });

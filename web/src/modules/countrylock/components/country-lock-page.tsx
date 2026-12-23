@@ -143,6 +143,7 @@ export function CountryLockPage({
     state,
     bundle,
     bundleStatus,
+    pendingBundle,
     brandId,
     profile,
     info,
@@ -783,6 +784,29 @@ export function CountryLockPage({
                 <UpdateAppButton bridge={bridge} size="sm" />
               </div>
             ) : null}
+          </Alert>
+        </div>
+      ) : null}
+
+      {pendingBundle !== null && bundle ? (
+        <div data-app-banner className="px-2 pt-2">
+          <Alert color="info" role="status">
+            <AlertTitle>Bundel nomor {pendingBundle} sudah diunduh</AlertTitle>
+            <AlertDescription>
+              {modeLocked
+                ? 'Bisa diterapkan setelah inject atau batch selesai.'
+                : 'Terapkan sekarang, atau otomatis dipakai saat aplikasi dibuka kembali.'}
+            </AlertDescription>
+            <div className="col-start-2 pt-2">
+              <Button
+                type="button"
+                size="sm"
+                disabled={modeLocked}
+                onClick={() => void actions.applyBundle()}
+              >
+                Terapkan bundel
+              </Button>
+            </div>
           </Alert>
         </div>
       ) : null}

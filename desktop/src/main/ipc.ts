@@ -487,6 +487,13 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
     return bundle ? toBundleDto(bundle) : null;
   });
 
+  // Tombol Terapkan: bundel yang diunduh selama inject/batch dipakai sekarang (ditolak diam-diam selama masih sibuk).
+  handle(BRIDGE_CHANNELS.bundleApply, async (_event, ...args): Promise<BundleDto | null> => {
+    parseArgs(BRIDGE_ARGS.bundleApply, args);
+    const bundle = deps.bundles.apply();
+    return bundle ? toBundleDto(bundle) : null;
+  });
+
   handle(BRIDGE_CHANNELS.bundleSync, async (_event, ...args): Promise<BundleStatus> => {
     const [{ force }] = parseArgs(BRIDGE_ARGS.bundleSync, args);
     return deps.bundleSync.refresh({ force });

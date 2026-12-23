@@ -2,7 +2,7 @@
 // (`BUNDLE_BRIDGE_VERSION`). Jembatan lama tidak punya `bundle`: hook mengembalikan bundel kosong dan tak memanggil apa pun.
 // Isi skrip dan sandi router tidak pernah sampai ke renderer (`BundleDto`).
 
-import { BUNDLE_BRIDGE_VERSION } from '@countrylock/bridge-channels';
+import { BUNDLE_APPLY_BRIDGE_VERSION, BUNDLE_BRIDGE_VERSION } from '@countrylock/bridge-channels';
 import type { BundleDto, BundleStatus, QcBridge } from '@countrylock/bridge-contract';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
@@ -23,6 +23,10 @@ export interface UseBundle {
   loading: boolean;
   /** Menyinkronkan sekarang (tombol manual, memaksa); status akhir datang lewat `status`. */
   sync(): void;
+  /** Bundel yang sudah diunduh dan menunggu pengguna menerapkannya (datang selama inject/batch); `null` bila tak ada. */
+  pendingNumber: number | null;
+  /** Memakai bundel `pendingNumber` sekarang. */
+  apply(): Promise<void>;
 }
 
 /**
@@ -36,6 +40,7 @@ export function useBundle(bridge: QcBridge): UseBundle {
   const [bundle, setBundle] = useState<BundleDto | null>(null);
   const [status, setStatus] = useState<BundleStatus | null>(null);
   const [loading, setLoading] = useState(supported);
+  const [pendingNumber, setPendingNumber] = useState<number | null>(null);
   /** Pemicu sinkron manual milik pemasangan yang sedang hidup. */
   const manualRef = useRef<() => void>(() => undefined);
 
@@ -45,6 +50,16 @@ export function useBundle(bridge: QcBridge): UseBundle {
       return;
     }
     let cancelled = false;
+    let seen: BundleStatus | null = null;
+    // Dinilai sesudah `get`: di sanalah proses utama memakai bundel siap bila boleh, jadi sisanya memang menunggu.
+    const settlePending = (): void => {
+      const ready = seen?.readyNumber ?? null;
+      setPendingNumber(
+        bridge.version >= BUNDLE_APPLY_BRIDGE_VERSION && ready !== seen?.activeNumber
+          ? ready
+          : null,
+      );
+    };
     const loadBundle = (): Promise<void> =>
       bridge.bundle
         .get()
@@ -52,12 +67,12 @@ export function useBundle(bridge: QcBridge): UseBundle {
           // Bundel terbit tak pernah berubah isinya: nomor sama = objek lama dipertahankan, agar pemeriksaan berkala tak
           // memicu ulang efek halaman yang bergantung pada bundel.
           if (!cancelled) setBundle((old) => (old && next?.number === old.number ? old : next));
+          if (!cancelled) settlePending();
         })
         .catch(() => {
           if (!cancelled) setBundle(null);
         });
 
-    let seen: BundleStatus | null = null;
     /** Berapa status yang lebih baru daripada status() awal sudah diterima (pengumuman atau hasil sync). */
     let fresh = 0;
     const accept = (next: BundleStatus): void => {
@@ -67,6 +82,7 @@ export function useBundle(bridge: QcBridge): UseBundle {
       seen = next;
       fresh += 1;
       setStatus(next);
+      if (next.readyNumber === null) setPendingNumber(null);
       if (changed || next.state === 'ok') void loadBundle();
     };
 
@@ -79,6 +95,8 @@ export function useBundle(bridge: QcBridge): UseBundle {
           if (cancelled || fresh > 0) return;
           seen = next;
           setStatus(next);
+          // `get` awal dapat selesai sebelum status ini: nilai ulang sesudah satu `get` lagi.
+          if (next.readyNumber !== null) void loadBundle();
         })
         .catch(() => undefined),
     ]).then(() => {
@@ -109,5 +127,15 @@ export function useBundle(bridge: QcBridge): UseBundle {
 
   const sync = useCallback(() => manualRef.current(), []);
 
-  return { supported, bundle, status, loading, sync };
+  // Tak pernah melempar; bila gagal, bundel tetap menunggu dan tombolnya tetap ada.
+  const apply = useCallback(
+    () =>
+      bridge.bundle
+        .apply()
+        .then((next) => setBundle((old) => (old && next?.number === old.number ? old : next)))
+        .catch(() => undefined),
+    [bridge],
+  );
+
+  return { supported, bundle, status, loading, sync, pendingNumber, apply };
 }

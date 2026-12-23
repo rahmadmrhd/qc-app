@@ -118,6 +118,7 @@ export interface CountryLockActions {
   submitCredentials(username: string, password: string): void;
   /** Menyinkronkan bundel dari server sekarang. */
   syncBundle(): void;
+  applyBundle(): Promise<void>;
   closeProgress(): void;
   openCredentials(): void;
   dismissCredentials(): void;
@@ -129,6 +130,8 @@ export interface UseCountryLock {
   bundle: BundleDto | null;
   /** Status sinkron bundel dari server (null = belum diketahui). */
   bundleStatus: BundleStatus | null;
+  /** Bundel yang diunduh selama inject/batch dan menunggu `actions.applyBundle`; `null` bila tak ada. */
+  pendingBundle: number | null;
   /** Merk terpilih operator (null = belum dipilih, atau tak punya profil lagi di bundel). */
   brandId: string | null;
   /** Profil Merk terpilih, dipakai inject. */
@@ -270,7 +273,14 @@ export function useCountryLock(
   networkStatus: NetworkStatus | null = null,
   routerStatus: RouterStatus | null = null,
 ): UseCountryLock {
-  const { bundle, status: bundleStatus, loading, sync: syncBundle } = useBundle(bridge);
+  const {
+    bundle,
+    status: bundleStatus,
+    loading,
+    sync: syncBundle,
+    pendingNumber: pendingBundle,
+    apply: applyBundle,
+  } = useBundle(bridge);
   // Antrean kredensial tambahan (Task 13): SATU instance di sini, diteruskan apa adanya di `return` (Task 5/9 tidak
   // memanggil `useCredentials` sendiri, lihat dok `UseCountryLock.credentialQueue`).
   const credentialQueue = useCredentials(bridge);
@@ -979,6 +989,7 @@ export function useCountryLock(
     state,
     bundle,
     bundleStatus,
+    pendingBundle,
     brandId,
     profile,
     info,
@@ -1004,6 +1015,7 @@ export function useCountryLock(
       toggleAuto,
       submitCredentials,
       syncBundle,
+      applyBundle,
       closeProgress,
       openCredentials,
       dismissCredentials,

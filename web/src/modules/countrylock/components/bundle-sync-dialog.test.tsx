@@ -100,13 +100,13 @@ describe('BundleSyncDialog', () => {
     expect(dialog).not.toHaveTextContent('Jaringan komputer:');
   });
 
-  test('hasil menyebut bundel yang menunggu inject selesai', async () => {
+  test('hasil menyebut bundel yang menunggu diterapkan', async () => {
     render(<Harness bridge={bridge} />);
     act(() => bridge.emitBundle(DOWNLOAD));
     await screen.findByRole('alertdialog');
     act(() => bridge.emitBundle({ state: 'ok', phase: null, progress: null, readyNumber: 3 }));
     expect(await screen.findByRole('alertdialog', { name: 'Sinkron selesai' })).toHaveTextContent(
-      'Bundel nomor 3 sudah diunduh dan dipakai setelah inject yang berjalan selesai',
+      'Bundel nomor 3 sudah diunduh dan menunggu diterapkan',
     );
   });
 

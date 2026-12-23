@@ -939,6 +939,24 @@ describe('mode Multi (Task 9)', () => {
   });
 });
 
+describe('bundel baru saat inject berjalan', () => {
+  test('pemberitahuan tampil, Terapkan nonaktif selama inject lalu memakai bundel baru', async () => {
+    const gate = deferred<InjectResult>();
+    const { bridge } = setup({ inject: { run: () => gate.promise } });
+    await selectBrandAndFirmware();
+    await waitFor(() => expect(injectButton()).toBeEnabled());
+    await userEvent.click(injectButton());
+    act(() => bridge.emitBundle({ state: 'ok', activeNumber: 1, readyNumber: 2 }));
+    const apply = await screen.findByRole('button', { name: 'Terapkan bundel' });
+    expect(screen.getByText('Bundel nomor 2 sudah diunduh')).toBeInTheDocument();
+    expect(apply).toBeDisabled();
+    await act(async () => gate.resolve({ ok: true, stage: 'completed', message: 'Selesai.' }));
+    await waitFor(() => expect(apply).toBeEnabled());
+    await userEvent.click(apply);
+    expect(bridge.bundleCalls.apply).toBe(1);
+  });
+});
+
 describe('penampil web perangkat (jembatan v16, mode tunggal)', () => {
   const openCalls = (bridge: ReturnType<typeof createFakeBridge>) =>
     bridge.deviceWebCalls.filter((call) => call.name === 'open');

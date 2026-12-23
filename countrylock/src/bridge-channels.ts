@@ -14,9 +14,10 @@
  * `backupAndApply` mencadangkan keadaan aktual lalu menjalankan rencana yang sudah ditinjau operator; di jembatan
  * lama UI tak menawarkan dialog Terapkan, `UI_MIN_BRIDGE_VERSION` tidak naik. v19: `routerRotation` (rotasi
  * interface Mode Tunggal, fase 6 potongan): pindah port aktif ke router jump tanpa colok-cabut kabel; di
- * jembatan lama baris Interface tidak tampil, `UI_MIN_BRIDGE_VERSION` tidak naik.
+ * jembatan lama baris Interface tidak tampil, `UI_MIN_BRIDGE_VERSION` tidak naik. v20: `bundle.apply` (tombol Terapkan
+ * untuk bundel yang diunduh selama inject); jembatan lama mengganti bundel sendiri, `UI_MIN_BRIDGE_VERSION` tidak naik.
  */
-export const BRIDGE_VERSION = 19;
+export const BRIDGE_VERSION = 20;
 export const MIN_BRIDGE_VERSION = 2;
 
 /** Kanal `ipcMain.handle` (permintaan-jawaban): `qc:<grup>:<aksi>`. */
@@ -40,6 +41,7 @@ export const BRIDGE_CHANNELS = {
   catalogStatus: 'qc:catalog:status',
   // Bundel Country Lock dari server (jembatan v12, `BUNDLE_BRIDGE_VERSION`).
   bundleGet: 'qc:bundle:get',
+  bundleApply: 'qc:bundle:apply',
   bundleSync: 'qc:bundle:sync',
   bundleStatus: 'qc:bundle:status',
   // Jaringan komputer (jembatan v14, `NETWORK_BRIDGE_VERSION`): adapter Ethernet QC dan IP bundel.
@@ -185,6 +187,8 @@ export const BUNDLE_CHANGE_EVENT = 'qc:bundle:changed';
  * (`UI_MIN_BRIDGE_VERSION`).
  */
 export const BUNDLE_BRIDGE_VERSION = 12;
+/** Jembatan paling rendah yang punya `bundle.apply`; `UI_MIN_BRIDGE_VERSION` TIDAK dinaikkan. */
+export const BUNDLE_APPLY_BRIDGE_VERSION = 20;
 /** Status jaringan komputer berubah (proses utama -> renderer); isinya hanya `NetworkStatus`. Diperkenalkan di jembatan v14. */
 export const NETWORK_CHANGE_EVENT = 'qc:network:changed';
 /**
