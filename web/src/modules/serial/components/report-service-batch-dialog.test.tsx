@@ -125,3 +125,30 @@ test('Update Servis: melepas seluruh baris menampilkan peringatan kosong dan men
   expect(screen.getByRole('alert')).toHaveTextContent('Minimal satu unit harus ada di daftar');
   expect(screen.getByRole('button', { name: 'Simpan update servis' })).toBeDisabled();
 });
+
+test('catatan servis sebelumnya tampil hanya-baca di baris Serial Number', () => {
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <ReportServiceBatchDialog
+        open
+        onOpenChange={() => undefined}
+        reportId="rep1"
+        units={[
+          {
+            ...u('s1', 'SN-1', 'diagnosis', 'service'),
+            lastServiceSummary: {
+              occurredOn: '2026-11-13',
+              stage: 'diagnosis',
+              actorName: 'Sari',
+              messageSummary: 'IC panas',
+              message: 'IC panas',
+              photoCount: 0,
+            },
+          },
+        ]}
+      />
+    </QueryClientProvider>,
+  );
+  expect(screen.getByText('Servis sebelumnya')).toBeInTheDocument();
+  expect(screen.getByText('IC panas')).toBeInTheDocument();
+});

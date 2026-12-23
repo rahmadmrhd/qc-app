@@ -73,6 +73,18 @@ const STAGE_OPTIONS = SERVICE_BATCH_STAGES.map((value) => ({
   label: SERVICE_STAGE_LABEL[value],
 }));
 
+/** Catatan servis sebelumnya (hanya baca) agar teknisi tak perlu menutup dialog untuk membacanya. */
+function LastServiceNote({ unit }: { unit: SerialReportUnitDto }) {
+  const message = unit.lastServiceSummary?.message ?? '';
+  if (message.trim() === '') return null;
+  return (
+    <div>
+      <p className="text-[10px] font-medium uppercase text-muted-foreground">Servis sebelumnya</p>
+      <UnitNotePreview note={message} />
+    </div>
+  );
+}
+
 /**
  * Dialog "Update Servis" terpadu (`serialservice: edit`): menerima campuran status servis (unit `transit` otomatis
  * dicatat diterima), pilihan tahap massal maupun per baris, catatan + foto per baris, dan konfirmasi satu email untuk
@@ -338,6 +350,7 @@ export function ReportServiceBatchDialog({
                               <UnitNotePreview note={row.unit.unitNote} />
                             </div>
                           ) : null}
+                          <LastServiceNote unit={row.unit} />
                           <div>
                             <p className="text-[10px] font-medium uppercase text-muted-foreground">
                               Catatan servis
@@ -428,6 +441,7 @@ export function ReportServiceBatchDialog({
                         <UnitNotePreview note={row.unit.unitNote} />
                       </div>
                     ) : null}
+                    <LastServiceNote unit={row.unit} />
                     <div>
                       <p className="text-[10px] font-medium uppercase text-muted-foreground">
                         Catatan servis

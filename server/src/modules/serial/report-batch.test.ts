@@ -206,10 +206,14 @@ describe('serialReports.actBatch & serviceBatch', () => {
       id: lp.id,
       clientId: crypto.randomUUID(),
       occurredOn: TODAY,
-      message: '',
-      rows: [{ serialId: 'u1', stage: 'done', message: 'Selesai susulan', photoIds: [] }],
+      message: 'Selesai susulan',
+      rows: [{ serialId: 'u1', stage: 'done', message: '', photoIds: [] }],
     });
     expect(svc2.ok).toBe(true);
+    // Catatan baris kosong: ringkasan servis terakhir memakai catatan bersama.
+    expect(svc2.data.units.find((u: Json) => u.serialId === 'u1').lastServiceSummary.message).toBe(
+      'Selesai susulan',
+    );
 
     // 4. QC Terima massal (u1, u2), lalu Cek ulang Lolos (u1+stiker s1, u2) -> menutup LP otomatis!
     const received = await call(W, 'serialReports.actBatch', {
