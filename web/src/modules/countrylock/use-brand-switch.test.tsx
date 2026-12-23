@@ -6,7 +6,7 @@ import { toast } from 'sonner';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { createFakeBridge } from './fake-bridge';
 import type { ProfileChoice } from './lib/bundle-profile';
-import { useBrandSwitch } from './use-brand-switch';
+import { followHeld, useBrandSwitch } from './use-brand-switch';
 import { useRouterRotation } from './use-router-rotation';
 
 const choice = (brandId: string, name: string, bridge: string): ProfileChoice => ({
@@ -52,10 +52,13 @@ function setup(
     async (_from: string, _to: string, port: string): Promise<RotationResult> =>
       results.shift() ?? { ok: true, active: port },
   );
+  let gate = options.gate;
+  const reads: string[] = [];
   const bridge = createFakeBridge({
     routerRotation: {
       status: async (id) => {
-        await options.gate;
+        reads.push(id);
+        await gate;
         return ports[id] ?? null;
       },
       moveTo,
@@ -90,8 +93,11 @@ function setup(
     );
   }
   const view = render(<Harness />);
+  const gateNext = (next: Promise<void>) => {
+    gate = next;
+  };
   const update = (props: HarnessProps) => view.rerender(<Harness {...props} />);
-  return { moveTo, select, update, ports };
+  return { moveTo, select, update, ports, reads, unmount: view.unmount, gateNext };
 }
 
 const pick = (name = 'Mikrotik') =>
@@ -137,7 +143,7 @@ describe('useBrandSwitch: router terbaca', () => {
     expect(t.select).not.toHaveBeenCalled();
   });
 
-  test.each(['busy', 'unreachable', 'verify-failed'] as const)(
+  test.each(['busy', 'verify-failed'] as const)(
     'pindah gagal (%s): Merk tetap dan alasannya tampil',
     async (outcome) => {
       const error = vi.spyOn(toast, 'error');
@@ -233,6 +239,58 @@ describe('useBrandSwitch: router terputus saat Merk diganti', () => {
     expect(screen.queryByRole('alertdialog')).toBeNull();
   });
 
+  test('terputus sesudah operator setuju: Merk tetap berganti dan port menyusul', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const t = setup({ results: [{ ok: false, outcome: 'unreachable' }] });
+    act(() => screen.getByRole('button', { name: 'Pilih Mikrotik' }).click());
+    const button = await screen.findByRole('button', { name: 'Pindahkan dan ganti Merk' });
+    act(() => button.click());
+    await waitFor(() => expect(t.select).toHaveBeenCalledWith('m'));
+    await tick();
+    expect(t.moveTo).toHaveBeenCalledTimes(2);
+  });
+
+  test('port ternyata di bridge Merk lain: tidak dipindah otomatis, operator ditanya', async () => {
+    const t = await offline({ choices: [LAIN, UBNT, MIKROTIK] });
+    Object.assign(t.ports, { u: EMPTY, m: EMPTY, x: at('ether4') });
+    await tick();
+    expect(t.moveTo).not.toHaveBeenCalled();
+    expect(await screen.findByRole('alertdialog')).toHaveTextContent('BridgeLain');
+    act(() => screen.getByRole('button', { name: 'Pindahkan port' }).click());
+    await waitFor(() => expect(t.moveTo).toHaveBeenCalledWith('x', 'm', 'ether4'));
+  });
+
+  test('Merk diganti dua kali selagi terputus: port dari Merk paling awal yang menyusul', async () => {
+    const t = await offline({ choices: [LAIN, UBNT, MIKROTIK] });
+    act(() => screen.getByRole('button', { name: 'Pilih Lain' }).click());
+    await waitFor(() => expect(t.select).toHaveBeenLastCalledWith('x'));
+    Object.assign(t.ports, { u: at('ether3'), m: EMPTY, x: EMPTY });
+    await tick();
+    expect(t.moveTo).toHaveBeenCalledWith('u', 'x', 'ether3');
+  });
+
+  test('halaman ditutup selagi router dibaca: tidak menulis', async () => {
+    let open: () => void = () => undefined;
+    const t = await offline();
+    t.gateNext(
+      new Promise<void>((resolve) => {
+        open = resolve;
+      }),
+    );
+    Object.assign(t.ports, { u: at('ether3'), m: EMPTY });
+    await tick();
+    t.unmount();
+    await act(async () => open());
+    expect(t.moveTo).not.toHaveBeenCalled();
+  });
+
+  test('router tak terbaca: hanya satu bridge yang dibaca tiap percobaan', async () => {
+    const t = await offline({ choices: [LAIN, UBNT, MIKROTIK] });
+    t.reads.length = 0;
+    await tick();
+    expect(t.reads).toEqual(['m']);
+  });
+
   test('operator kembali ke Merk lama sebelum terhubung: tidak ada yang dipindah', async () => {
     const t = await offline();
     act(() => screen.getByRole('button', { name: 'Pilih Ubiquiti' }).click());
@@ -289,3 +347,15 @@ describe('useBrandSwitch: router terputus saat Merk diganti', () => {
     expect(error.mock.calls[0]?.[0]).toContain('ether3');
   });
 });
+
+test.each([
+  [{ held: 'Jaringan komputer belum sesuai' }, 'waiting-network', true],
+  [{ held: null }, 'auth-failed', true],
+  [{ held: null }, 'searching', false],
+  [null, null, false],
+] as const)(
+  'followHeld(%o, %s) = %s: sandi router tidak dikirim di jaringan lain',
+  (network, router, expected) => {
+    expect(followHeld(network, router)).toBe(expected);
+  },
+);

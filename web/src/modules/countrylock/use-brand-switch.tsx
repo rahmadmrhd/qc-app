@@ -2,7 +2,13 @@
 // dan port perangkat di router mengikuti Merk-nya. Router terbaca: operator menyetujui dulu, dan gagal = Merk tetap. Router
 // tidak terbaca: Merk langsung berganti dan port dipindahkan otomatis begitu router terbaca lagi.
 
-import type { QcBridge, RotationResult, RotationStatus } from '@countrylock/bridge-contract';
+import type {
+  NetworkStatus,
+  QcBridge,
+  RotationResult,
+  RotationStatus,
+  RouterStatus,
+} from '@countrylock/bridge-contract';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import {
@@ -28,6 +34,17 @@ const FAILURE_REASON: Record<Failure, string> = {
   'verify-failed': 'Port gagal dipindahkan. Cek baris Interface sebelum lanjut.',
 };
 
+/**
+ * Percobaan berkala mengirim sandi router ke alamatnya, jadi ditahan selama jaringan komputer belum sesuai (perangkat
+ * lain bisa memakai alamat itu, termasuk konflik) atau sandinya ditolak.
+ */
+export function followHeld(
+  network: Pick<NetworkStatus, 'held'> | null,
+  routerVerdict: RouterStatus['verdict']['kind'] | null,
+): boolean {
+  return (network !== null && network.held !== null) || routerVerdict === 'auth-failed';
+}
+
 /** Letak port perangkat saat ini, dilihat dari Merk tujuan. */
 type Survey =
   | { kind: 'unreadable' }
@@ -51,12 +68,15 @@ async function survey(
       choices.findIndex((o) => o.bridge === c.bridge) === i,
   );
   const read = (id: string) => bridge.routerRotation.status(id).catch(() => null);
-  const [target, ...rest] = await Promise.all([to, ...others].map((c) => read(c.brandId)));
+  // Tujuan dibaca sendiri dulu: router yang tidak menjawab cukup dicoba sekali, bukan sekali per bridge.
+  const target = await read(to.brandId);
   if (target?.activePort) return { kind: 'occupied', port: target.activePort };
   // Bridge kosong terbaca 'diverged'; selain itu router atau port komputer tidak terbaca (`status()`).
   const unreadable = (s: RotationStatus | null | undefined) =>
     !s || (s.activePort === null && s.drift !== 'diverged');
-  if (unreadable(target) || rest.some(unreadable)) return { kind: 'unreadable' };
+  if (unreadable(target)) return { kind: 'unreadable' };
+  const rest = await Promise.all(others.map((c) => read(c.brandId)));
+  if (rest.some(unreadable)) return { kind: 'unreadable' };
 
   const holders = others.flatMap((from, i) => {
     const port = rest[i]?.activePort;
@@ -103,7 +123,7 @@ export function useBrandSwitch({
   choices: readonly ProfileChoice[];
   /** Inject berjalan atau mode Multi: permintaan dan dialog gugur, pemindahan yang menunggu ditunda. */
   disabled: boolean;
-  /** Alamat router dipakai perangkat lain atau sandinya ditolak: jangan terus mencoba. */
+  /** Lihat `followHeld`. */
   held: boolean;
   select(brandId: string): void;
 }): { request(brandId: string): Promise<void>; checking: boolean; dialog: ReactNode } {
@@ -125,13 +145,18 @@ export function useBrandSwitch({
 
   const fail = (title: string, outcome: Failure) =>
     toast.error(title, { description: FAILURE_REASON[outcome] });
-  const askInterface = (from: ProfileChoice) =>
+  const askInterface = (from: ProfileChoice, to: ProfileChoice) =>
     toast.error(`Pilih satu Interface dulu untuk ${from.name}`, {
-      description: `Ada lebih dari satu port perangkat di bridge ${from.bridge}.`,
+      description: `Bridge ${from.bridge} punya lebih dari satu port perangkat. Pilih Merk ${from.name}, satu Interface, lalu Merk ${to.name}.`,
     });
   const warnAmbiguous = () =>
     toast.warning('Port di router tidak dipindahkan', {
       description: 'Lebih dari satu bridge punya port perangkat. Atur portnya di router.',
+    });
+
+  const warnLost = (port: string) =>
+    toast.error(`Port ${port} terlepas dari bridge router`, {
+      description: `Centang ${port} di daftar kandidat pada baris Interface, lalu pilih port itu.`,
     });
 
   const request = async (nextId: string) => {
@@ -141,13 +166,18 @@ export function useBrandSwitch({
       select(nextId);
       return;
     }
+    // Merk diganti lagi sebelum port sempat menyusul: port masih di bridge Merk yang paling awal.
+    const preferred =
+      (pending !== null && pending.bridge === from?.bridge ? pending.preferred : null) ??
+      from?.bridge ??
+      null;
     setChecking(true);
-    const found = await survey(bridge, choices, to, from?.bridge ?? null);
+    const found = await survey(bridge, choices, to, preferred);
     setChecking(false);
     // Auto Inject bisa mulai selagi router dibaca; Merk tidak boleh berganti di tengah inject.
     if (disabledRef.current) return;
     if (found.kind === 'half') {
-      askInterface(found.from);
+      askInterface(found.from, to);
       return;
     }
     if (found.kind === 'found') {
@@ -155,8 +185,8 @@ export function useBrandSwitch({
       return;
     }
     if (found.kind === 'unreadable') {
-      toast.info('Router belum terhubung', {
-        description: `Port perangkat dipindahkan otomatis ke bridge ${to.name} begitu router terhubung.`,
+      toast.info('Router belum terbaca', {
+        description: `Port perangkat dipindahkan otomatis ke bridge ${to.name} begitu router terbaca.`,
       });
     } else if (found.kind === 'occupied') {
       toast.info(`Pasang perangkat ${to.name} di port ${found.port}`, {
@@ -164,12 +194,10 @@ export function useBrandSwitch({
       });
     } else if (found.kind === 'ambiguous') {
       warnAmbiguous();
+    } else if (found.lost) {
+      warnLost(found.lost);
     }
-    setPending(
-      found.kind === 'unreadable'
-        ? { bridge: to.bridge, preferred: from?.bridge ?? pending?.preferred ?? null }
-        : null,
-    );
+    setPending(found.kind === 'unreadable' ? { bridge: to.bridge, preferred } : null);
     select(nextId);
   };
 
@@ -178,7 +206,11 @@ export function useBrandSwitch({
     if (result.ok) {
       setPending(null);
       select(to.brandId);
-    } else fail(`Merk belum diganti ke ${to.name}`, result.outcome);
+    } else if (result.outcome === 'unreachable') {
+      // Terputus di tengah jalan sama dengan terputus sebelum ditanya: panel berganti, port menyusul.
+      setPending({ bridge: to.bridge, preferred: from.bridge });
+      select(to.brandId);
+    } else fail(`Port ${port} belum pindah ke bridge ${to.name}`, result.outcome);
   };
 
   // --- Pemindahan yang menunggu router ----------------------------------------------------------
@@ -195,25 +227,31 @@ export function useBrandSwitch({
       : null;
   const waitingRef = useRef(waiting);
   waitingRef.current = waiting;
+  // Halaman ditutup selagi router dibaca: percobaan yang tersisa tidak boleh menulis.
+  useEffect(
+    () => () => {
+      waitingRef.current = null;
+    },
+    [],
+  );
 
   const follow = async () => {
     const now = waitingRef.current;
     if (!now) return;
     const found = await survey(bridge, choices, now.target, now.pending.preferred);
     if (waitingRef.current?.pending !== now.pending || found.kind === 'unreadable') return;
-    if (found.kind === 'found') {
+    if (found.kind === 'found' && found.from.bridge !== now.pending.preferred) {
+      // Bukan port yang ditinggalkan operator: jangan dipindah tanpa bertanya.
+      setMove({ current: now.target.brandId, from: found.from, to: now.target, port: found.port });
+    } else if (found.kind === 'found') {
       const result = await rotation.moveTo(found.from.brandId, now.target.brandId, found.port);
       // Sibuk atau terputus lagi: percobaan berikutnya membaca ulang router dari awal.
       if (!result.ok && result.outcome !== 'verify-failed') return;
       if (result.ok) toast.success(`Port ${found.port} dipindahkan ke bridge ${now.target.name}`);
       else fail(`Port ${found.port} belum pindah ke bridge ${now.target.name}`, result.outcome);
-    } else if (found.kind === 'half') askInterface(found.from);
+    } else if (found.kind === 'half') askInterface(found.from, now.target);
     else if (found.kind === 'ambiguous') warnAmbiguous();
-    else if (found.kind === 'none' && found.lost) {
-      toast.error(`Port ${found.lost} terlepas dari bridge router`, {
-        description: `Pilih ${found.lost} di baris Interface untuk memasangnya lagi.`,
-      });
-    }
+    else if (found.kind === 'none' && found.lost) warnLost(found.lost);
     setPending((latest) => (latest === now.pending ? null : latest));
     rotation.reload();
   };
@@ -234,11 +272,17 @@ export function useBrandSwitch({
     return () => clearInterval(timer);
   }, [isWaiting]);
 
+  /** Merk di panel sudah benar; yang ditanyakan hanya portnya. */
+  const followsPanel = move !== null && move.current === move.to.brandId;
   const dialog = (
     <AlertDialog open={move !== null && !stale} onOpenChange={(open) => !open && setMove(null)}>
       <AlertDialogContent>
         <AlertDialogHeader>
-          <AlertDialogTitle>Ganti Merk ke {move?.to.name}?</AlertDialogTitle>
+          <AlertDialogTitle>
+            {followsPanel
+              ? `Pindahkan port ke bridge ${move?.to.name}?`
+              : `Ganti Merk ke ${move?.to.name}?`}
+          </AlertDialogTitle>
           <AlertDialogDescription>
             Port {move?.port} di router akan dipindahkan dari bridge {move?.from.bridge} ke{' '}
             {move?.to.bridge}. Koneksi perangkat di port itu terputus sebentar.
@@ -247,7 +291,7 @@ export function useBrandSwitch({
         <AlertDialogFooter>
           <AlertDialogCancel>Batal</AlertDialogCancel>
           <AlertDialogAction onClick={() => move && void confirm(move)}>
-            Pindahkan dan ganti Merk
+            {followsPanel ? 'Pindahkan port' : 'Pindahkan dan ganti Merk'}
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>

@@ -42,7 +42,7 @@ import {
 import { shiftCandidate } from '../lib/rotation-nav';
 import { tipeOptionsFor } from '../lib/type-firmware';
 import { useAutoDeviceWeb } from '../use-auto-device-web';
-import { useBrandSwitch } from '../use-brand-switch';
+import { followHeld, useBrandSwitch } from '../use-brand-switch';
 import { useCatalog } from '../use-catalog';
 import { routerSyncBlockerOf, useCountryLock } from '../use-country-lock';
 import { useDeviceWeb } from '../use-device-web';
@@ -374,7 +374,7 @@ export function CountryLockPage({
     brandId,
     choices: brandChoices,
     disabled: state.injecting || activeMode !== 'single',
-    held: ['conflict', 'auth-failed'].includes(router.status?.verdict.kind ?? ''),
+    held: followHeld(network.status, router.status?.verdict.kind ?? null),
     select: (id) => actions.select(id, null),
   });
   if (loading) {
