@@ -274,17 +274,23 @@ describe('useBrandSwitch: router terputus saat Merk diganti', () => {
   });
 
   test.each([
-    ['router lain (SN berbeda)', 'sn:LAMA', true],
-    ['SN belum pernah terbaca', null, false],
-  ])('%s: tidak dipindah otomatis, operator ditanya', async (_name, seen, mentions) => {
+    ['router lain (SN berbeda)', 'sn:LAMA', 'sn:A', true],
+    ['SN belum pernah terbaca', null, 'sn:A', false],
+    // Kunci cadangan (nama + model) bisa sama di dua router, jadi tidak membuktikan router yang sama atau berbeda.
+    ['kunci tanpa SN yang sama', 'ib:MikroTik::RB750', 'ib:MikroTik::RB750', false],
+    ['SN gagal terbaca saat kembali', 'sn:A', 'ib:MikroTik::RB750', false],
+  ])('%s: tidak dipindah otomatis, operator ditanya', async (_name, seen, now, mentions) => {
     const t = await offline({}, seen);
-    Object.assign(t.ports, { u: at('ether3'), m: EMPTY });
+    Object.assign(t.ports, {
+      u: status({ activePort: 'ether3', routerKey: now }),
+      m: { ...EMPTY, routerKey: now },
+    });
     await tick();
     expect(t.moveTo).not.toHaveBeenCalled();
     const dialog = await screen.findByRole('alertdialog');
     expect((dialog.textContent ?? '').includes('nomor serinya berbeda')).toBe(mentions);
     act(() => screen.getByRole('button', { name: 'Pindahkan port' }).click());
-    await waitFor(() => expect(t.moveTo).toHaveBeenCalledWith('u', 'm', 'ether3', 'sn:A'));
+    await waitFor(() => expect(t.moveTo).toHaveBeenCalledWith('u', 'm', 'ether3', now));
   });
 
   test('Merk diganti dua kali selagi terputus: port dari Merk paling awal yang menyusul', async () => {

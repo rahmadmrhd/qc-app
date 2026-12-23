@@ -45,6 +45,9 @@ export function followHeld(
   return (network !== null && network.held !== null) || routerVerdict === 'auth-failed';
 }
 
+/** Hanya nomor seri yang membuktikan router yang sama; kunci cadangan (`ib:` nama + model) bisa kembar. */
+const hasSerial = (routerKey: string | null) => routerKey?.startsWith('sn:') === true;
+
 /** Letak port perangkat saat ini, dilihat dari Merk tujuan. */
 type Survey =
   | { kind: 'unreadable' }
@@ -259,10 +262,11 @@ export function useBrandSwitch({
     const { preferred, routerKey } = now.pending;
     if (
       found.kind === 'found' &&
-      (found.from.bridge !== preferred || found.routerKey !== routerKey)
+      (found.from.bridge !== preferred || !hasSerial(routerKey) || found.routerKey !== routerKey)
     ) {
       // Bukan port atau bukan router yang ditinggalkan operator: jangan dipindah tanpa bertanya.
-      const otherRouter = routerKey !== null && found.routerKey !== routerKey;
+      const otherRouter =
+        hasSerial(routerKey) && hasSerial(found.routerKey) && found.routerKey !== routerKey;
       setMove({ current: now.target.brandId, to: now.target, otherRouter, ...found });
     } else if (found.kind === 'found') {
       const result = await rotation.moveTo(
