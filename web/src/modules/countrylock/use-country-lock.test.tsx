@@ -702,6 +702,35 @@ describe('data perangkat per interface dan serial (keputusan pemilik 2026-12-24)
     expect(saved.map((record: { key: string }) => record.key)).toEqual(['ether3|ABC123']);
   });
 
+  test('pindah interface saat interface asal belum diketahui: serial lama tetap dibuang', async () => {
+    let serial = 'ABC123';
+    const { result } = await readyToInject({
+      device: { readInfo: async () => ({ ok: true as const, info: { ...DEVICE, serial } }) },
+      routerRotation: {
+        status: async () => ({ ...portStatus('ether4'), activePort: null }),
+        switchTo: async (_brandId, target) => {
+          serial = 'XYZ789';
+          return { ok: true, active: target };
+        },
+      },
+    });
+    expect(result.current.device?.interface).toBe('');
+    await act(async () => {
+      await result.current.routerRotation.switchTo('ether4');
+    });
+    expect(result.current.state.serial).not.toBe('ABC123');
+    await waitFor(() => expect(result.current.state.serial).toBe('XYZ789'), { timeout: 8000 });
+    expect(result.current.device).toMatchObject({ interface: 'ether4', serial: 'XYZ789' });
+    act(() => {
+      window.dispatchEvent(new Event('pagehide'));
+    });
+    const saved = JSON.parse(localStorage.getItem('qc.countrylock.devices') ?? '[]');
+    expect(saved.map((record: { key: string }) => record.key).sort()).toEqual([
+      'ether4|XYZ789',
+      '|ABC123',
+    ]);
+  }, 15_000);
+
   test('pindah interface: serial lama tidak terbawa dan data tiap interface terpisah', async () => {
     let port = 'ether2';
     const { result } = await readyToInject({

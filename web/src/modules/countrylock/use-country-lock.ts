@@ -693,32 +693,37 @@ export function useCountryLock(
 
   // --- Interface aktif berpindah ----------------------------------------------------------
   const activePort = routerRotation.status?.activePort ?? '';
+  const { movedTo } = routerRotation;
   const previousPortRef = useRef(activePort);
   useEffect(() => {
     const previous = previousPortRef.current;
     previousPortRef.current = activePort;
+    if (previous === activePort || activePort === '') return;
     const device = currentDeviceRef.current;
-    if (previous === activePort || activePort === '' || !device) return;
-    if (device.interface === '') {
-      const known = { ...device, interface: activePort };
-      renameDevice(device, known);
-      selectDevice(known);
-      if (
-        injectDeviceRef.current?.interface === '' &&
-        injectDeviceRef.current.serial === device.serial
-      ) {
+    if (movedTo !== activePort) {
+      // Port akhirnya TERBACA (bukan dipindah): perangkat yang sudah terbaca memang ada di port ini. Perangkat yang sedang
+      // di-inject diperiksa tersendiri karena bisa sudah terputus (reboot).
+      const injecting = injectDeviceRef.current;
+      if (injecting?.interface === '') {
+        const known = { ...injecting, interface: activePort };
+        renameDevice(injecting, known);
         injectDeviceRef.current = known;
         setInjectDevice(known);
       }
-      return;
+      if (device?.interface === '') {
+        const known = { ...device, interface: activePort };
+        renameDevice(device, known);
+        selectDevice(known);
+        return;
+      }
     }
-    if (device.interface === activePort) return;
+    if (!device || device.interface === activePort) return;
     // Alamat perangkat sama di semua interface: tanpa ini serial perangkat lama tetap dipakai bila perangkat di interface
     // baru langsung menjawab ping.
     apply({ type: 'ping-device', ok: false, serial: '' });
     setInfo(null);
     selectDevice(null);
-  }, [activePort, apply, renameDevice, selectDevice]);
+  }, [activePort, movedTo, apply, renameDevice, selectDevice]);
 
   // --- Percobaan ulang readInfo setelah kredensial ditambah/diubah (Task 13) --------------
   // `credentialQueue.rows` berganti identitas setiap `onChange` (juga saat isinya kebetulan sama): dipakai hanya

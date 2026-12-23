@@ -365,6 +365,29 @@ describe('useDraftRows', () => {
       await waitFor(() => expect(isSafeToReload()).toBe(true));
     });
 
+    test('hasil Multi yang gagal tersimpan dicoba simpan lagi, bukan dianggap selesai', async () => {
+      let broken = false;
+      const save = vi.fn(async () => {
+        if (broken) throw new Error('disk');
+      });
+      const bridge = createFakeBridge({ draft: { load: async () => [], save } });
+      const { result } = await ready(bridge);
+      await act(async () => {
+        await result.current.addInjected(input('ab12'));
+      });
+      broken = true;
+      const event = { ...input('ab12'), clientId: 'm1', inject: INJECT };
+      await act(async () => {
+        expect(await result.current.addInjected(event)).toBe('unsaved');
+        expect(await result.current.addInjected(event)).toBe('unsaved');
+      });
+      broken = false;
+      await act(async () => {
+        expect(await result.current.addInjected(event)).toBe('duplicate');
+      });
+      expect(save).toHaveBeenCalledTimes(4);
+    });
+
     test('serial yang tidak ada di draft diabaikan', async () => {
       const { result } = await ready();
       await act(() => result.current.recordInject('XX', INJECT));

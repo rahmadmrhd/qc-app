@@ -41,6 +41,8 @@ export interface UseRouterRotation {
    */
   computerPort: string | null;
   switchTo(target: string): Promise<RotationResult>;
+  /** Port tujuan `switchTo` terakhir yang sukses: membedakan "port dipindah" dari "port akhirnya terbaca". */
+  movedTo: string | null;
   /** Baca ulang status, kandidat, dan daftar interface. */
   reload(): void;
   /** Pindahkan `port` dari bridge Merk `fromBrandId` ke bridge Merk `toBrandId`. */
@@ -67,6 +69,7 @@ export function useRouterRotation(bridge: QcBridge, brandId: string | null): Use
   const [candidates, setCandidatesState] = useState<string[]>([]);
   const [computerPort, setComputerPort] = useState<string | null>(null);
   const [switching, setSwitching] = useState(false);
+  const [movedTo, setMovedTo] = useState<string | null>(null);
   const aliveRef = useRef(true);
   // I-3 (review akhir): `switching` STATE React tidak sinkron -- dua klik sangat cepat (sebelum React sempat
   // me-render ulang closure `switchTo` setelah `setSwitching(true)` yang pertama) berdua membaca closure LAMA
@@ -158,6 +161,7 @@ export function useRouterRotation(bridge: QcBridge, brandId: string | null): Use
         // sama tiap kali inject sukses alih-alih maju ke kandidat berikutnya.
         if (result.ok) {
           toast.success(`Interface aktif: ${result.active}`);
+          if (aliveRef.current) setMovedTo(result.active);
           if (aliveRef.current)
             setStatus((prev) => (prev ? { ...prev, activePort: result.active } : prev));
         } else {
@@ -234,6 +238,7 @@ export function useRouterRotation(bridge: QcBridge, brandId: string | null): Use
     computerPort,
     switchTo,
     moveTo,
+    movedTo,
     reload,
     setCandidates,
     switching,

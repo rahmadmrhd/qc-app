@@ -338,5 +338,10 @@ export function useBrandSwitch({
     </AlertDialog>
   );
 
-  return { request, checking, following: pending !== null, dialog };
+  return {
+    request,
+    checking,
+    following: pending !== null && target?.bridge === pending.bridge,
+    dialog,
+  };
 }

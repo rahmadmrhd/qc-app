@@ -208,7 +208,8 @@ export function useDraftRows(bridge: QcBridge): DraftRows {
         const key = normalizeSerial(input.serial);
         const known = current.find((row) => row.serial === key)?.inject;
         const { inject } = input;
-        if (!inject || (known && Date.parse(known.at) >= Date.parse(inject.at))) return 'duplicate';
+        // Waktu yang sama = percobaan ulang peristiwa yang tadi gagal tersimpan: harus benar-benar disimpan dulu.
+        if (!inject || (known && Date.parse(known.at) > Date.parse(inject.at))) return 'duplicate';
         return (await recordInject(input.serial, inject)) ? 'duplicate' : 'unsaved';
       }
       if (current.length >= SERIAL_LIMITS.tableRows) return 'full';
