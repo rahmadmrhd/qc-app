@@ -718,7 +718,7 @@ export function CountryLockPage({
       layoutLabel={`Layout: ${layout.prefs.preset}`}
       multiCounts={activeMode === 'multi' ? multi.snapshot?.counts : undefined}
       dataItemLabel={dataItemSync?.text ?? 'Data Item: tidak didukung'}
-      bundleLabel={bundle ? bundleBarLabel(bundleStatus, bundle.number) : undefined}
+      bundleLabel={bundle ? bundleBarLabel(bundleStatus, bundle.number, pendingBundle) : undefined}
       bundleBusy={bundleStatus?.state === 'syncing'}
       onSyncBundle={actions.syncBundle}
       onSyncDataItem={() => void catalog.refresh()}
@@ -802,7 +802,12 @@ export function CountryLockPage({
                 type="button"
                 size="sm"
                 disabled={modeLocked}
-                onClick={() => void actions.applyBundle()}
+                onClick={() =>
+                  void actions.applyBundle().then((applied) => {
+                    if (!applied)
+                      toast.warning('Bundel belum bisa diterapkan. Coba lagi sebentar lagi.');
+                  })
+                }
               >
                 Terapkan bundel
               </Button>

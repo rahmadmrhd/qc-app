@@ -129,7 +129,11 @@ test('bundel yang tetap menunggu sesudah dimuat = pendingNumber; apply memakainy
   act(() => bridge.emitBundle({ state: 'ok', activeNumber: 1, readyNumber: 2 }));
   await waitFor(() => expect(result.current.pendingNumber).toBe(2));
   bridge.setBundle({ ...createFakeBundle(), number: 2 });
-  await act(async () => result.current.apply());
+  let applied: boolean | undefined;
+  await act(async () => {
+    applied = await result.current.apply();
+  });
+  expect(applied).toBe(true);
   expect(bridge.bundleCalls.apply).toBe(1);
   expect(result.current.bundle?.number).toBe(2);
   act(() => bridge.emitBundle({ state: 'ok', activeNumber: 2, readyNumber: null }));
@@ -143,4 +147,21 @@ test('jembatan lama (v19) tak menawarkan bundel yang menunggu', async () => {
   act(() => bridge.emitBundle({ state: 'ok', activeNumber: 1, readyNumber: 2 }));
   await act(async () => undefined);
   expect(result.current.pendingNumber).toBeNull();
+});
+
+test('apply yang belum bisa (masih sibuk) atau gagal membaca: false dan bundel lama tetap dipakai', async () => {
+  for (const answer of [createFakeBundle(), null]) {
+    const bridge = createFakeBridge({ bundle: { apply: async () => answer } });
+    const { result, unmount } = renderHook(() => useBundle(bridge));
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    act(() => bridge.emitBundle({ state: 'ok', activeNumber: 1, readyNumber: 2 }));
+    await waitFor(() => expect(result.current.pendingNumber).toBe(2));
+    let applied: boolean | undefined;
+    await act(async () => {
+      applied = await result.current.apply();
+    });
+    expect(applied).toBe(false);
+    expect(result.current.bundle?.number).toBe(1);
+    unmount();
+  }
 });

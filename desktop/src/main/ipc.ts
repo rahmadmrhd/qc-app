@@ -480,7 +480,7 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
   });
 
   // Bundel Country Lock dari server. `bundleGet` tak pernah melempar: tak ada bundel = `null` (halaman menawarkan sinkron).
-  // Promosi bundel `ready` terjadi di sini bila tak ada inject/Multi (lihat `BundleSession.refresh`).
+  // Promosi bundel `ready` terjadi di sini bila senggang dan bundelnya tak menunggu Terapkan (lihat `BundleSession.refresh`).
   handle(BRIDGE_CHANNELS.bundleGet, async (_event, ...args): Promise<BundleDto | null> => {
     parseArgs(BRIDGE_ARGS.bundleGet, args);
     const bundle = deps.bundles.refresh();

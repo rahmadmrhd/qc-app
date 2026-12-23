@@ -37,7 +37,7 @@ export function bundleSyncResult(
   if (status.readyNumber !== null) {
     return {
       title,
-      description: `Bundel nomor ${status.readyNumber} sudah diunduh dan menunggu diterapkan.`,
+      description: `Bundel nomor ${status.readyNumber} sudah diunduh, tetapi belum dipakai.`,
     };
   }
   return {
@@ -74,8 +74,15 @@ export function bundleProgressDetail(status: BundleStatus): string {
   return `${label} · ${bundleProgressPercent(status)}% (${sizes})`;
 }
 
-/** Label segmen bundel di bilah status: progres selama sinkron, selain itu nomor aktif dan nomor yang masih menunggu. */
-export function bundleBarLabel(status: BundleStatus | null, activeNumber: number): string {
+/**
+ * Label segmen bundel di bilah status: progres selama sinkron, selain itu nomor aktif dan nomor yang masih menunggu.
+ * `pendingNumber` = menunggu tombol Terapkan; bundel siap lainnya dipakai sendiri begitu proses yang berjalan selesai.
+ */
+export function bundleBarLabel(
+  status: BundleStatus | null,
+  activeNumber: number,
+  pendingNumber: number | null,
+): string {
   if (status?.state === 'syncing') {
     const percent = status.phase === 'download' ? bundleProgressPercent(status) : null;
     return percent === null ? `${bundlePhaseLabel(status)}…` : `Mengunduh bundel ${percent}%`;
@@ -84,7 +91,7 @@ export function bundleBarLabel(status: BundleStatus | null, activeNumber: number
   const label = `Bundel nomor ${activeNumber}`;
   return waiting === null || waiting === activeNumber
     ? label
-    : `${label} · nomor ${waiting} siap diterapkan`;
+    : `${label} · nomor ${waiting} ${waiting === pendingNumber ? 'siap diterapkan' : 'menunggu proses selesai'}`;
 }
 
 /** Persentase satu berkas yang sedang diunduh. */

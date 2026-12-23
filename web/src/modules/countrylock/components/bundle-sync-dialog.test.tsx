@@ -106,7 +106,7 @@ describe('BundleSyncDialog', () => {
     await screen.findByRole('alertdialog');
     act(() => bridge.emitBundle({ state: 'ok', phase: null, progress: null, readyNumber: 3 }));
     expect(await screen.findByRole('alertdialog', { name: 'Sinkron selesai' })).toHaveTextContent(
-      'Bundel nomor 3 sudah diunduh dan menunggu diterapkan',
+      'Bundel nomor 3 sudah diunduh, tetapi belum dipakai',
     );
   });
 

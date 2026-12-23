@@ -25,15 +25,15 @@ export interface UseBundle {
   sync(): void;
   /** Bundel yang sudah diunduh dan menunggu pengguna menerapkannya (datang selama inject/batch); `null` bila tak ada. */
   pendingNumber: number | null;
-  /** Memakai bundel `pendingNumber` sekarang. */
-  apply(): Promise<void>;
+  /** Memakai bundel `pendingNumber` sekarang; `false` = belum terpakai (proses utama masih sibuk, atau gagal dibaca). */
+  apply(): Promise<boolean>;
 }
 
 /**
  * Memuat bundel aktif dan status sinkron, berlangganan perubahan status, dan memicu SATU sinkron saat dipasang. Sinkron
  * saat halaman dibuka TIDAK memaksa (jarak minimum dijaga mesin di proses utama); hanya tombol manual yang memaksa.
  * Bundel dimuat ulang tiap nomor aktif atau penanda rusak berubah dan tiap sinkron selesai: `get` di proses utama yang
- * mempromosikan bundel siap saat tak ada inject/Multi berjalan.
+ * mempromosikan bundel siap, kecuali yang datang selama inject/Multi (lihat `pendingNumber`).
  */
 export function useBundle(bridge: QcBridge): UseBundle {
   const supported = supportsBundle(bridge);
@@ -127,14 +127,17 @@ export function useBundle(bridge: QcBridge): UseBundle {
 
   const sync = useCallback(() => manualRef.current(), []);
 
-  // Tak pernah melempar; bila gagal, bundel tetap menunggu dan tombolnya tetap ada.
+  // Tak pernah melempar. Bila tak ada bundel yang kembali, yang lama dipertahankan; galatnya datang lewat `status`.
   const apply = useCallback(
     () =>
       bridge.bundle
         .apply()
-        .then((next) => setBundle((old) => (old && next?.number === old.number ? old : next)))
-        .catch(() => undefined),
-    [bridge],
+        .then((next) => {
+          if (next) setBundle((old) => (old?.number === next.number ? old : next));
+          return next !== null && next.number === pendingNumber;
+        })
+        .catch(() => false),
+    [bridge, pendingNumber],
   );
 
   return { supported, bundle, status, loading, sync, pendingNumber, apply };

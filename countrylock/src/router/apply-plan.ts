@@ -462,10 +462,13 @@ export function buildApplyPlan(
     if (item.actual !== null && item.desired !== null) occupiedBridges.add(item.desired.bridge);
   }
   const dhcpServerSteps: ApplyStep[] = [];
+  const dhcpBridges = new Map<ApplyStep, { from?: string; to?: string }>();
   for (const item of diff.dhcpServers) {
     const op = opFor(item.kind);
     if (op === null) continue;
-    dhcpServerSteps.push(buildDhcpServerStep(item, op, actual, reservedPoolNames, occupiedBridges));
+    const step = buildDhcpServerStep(item, op, actual, reservedPoolNames, occupiedBridges);
+    dhcpServerSteps.push(step);
+    dhcpBridges.set(step, { from: item.actual?.bridge, to: item.desired?.bridge });
   }
 
   const dhcpNetworkSteps: ApplyStep[] = [];
@@ -511,12 +514,26 @@ export function buildApplyPlan(
   const steps: ApplyStep[] = [];
   for (const group of [bridgeSteps, addressSteps, natSteps, dhcpServerSteps, dhcpNetworkSteps]) {
     if (group === dhcpServerSteps) {
-      // Yang pindah bridge diubah dulu, supaya bridge lamanya kosong saat server baru dibuat.
-      steps.push(
-        ...group.filter(isReplaced),
-        ...group.filter((step) => step.op === 'update'),
-        ...group.filter((step) => step.op === 'add'),
-      );
+      // Perubahan dulu, lalu yang baru; yang bridge tujuannya masih ditempati server yang akan pindah menunggu giliran.
+      const waiting = ['update', 'add'].flatMap((op) => group.filter((step) => step.op === op));
+      while (waiting.length > 0) {
+        const isFree = (step: ApplyStep): boolean =>
+          !waiting.some(
+            (other) => other !== step && dhcpBridges.get(other)?.from === dhcpBridges.get(step)?.to,
+          );
+        // Saling bertukar bridge: tak ada yang bebas, urutan asal dipakai.
+        const [next] = waiting.splice(Math.max(0, waiting.findIndex(isFree)), 1);
+        if (next === undefined) break;
+        const bridge = dhcpBridges.get(next)?.to;
+        // Server lama dihapus tepat sebelum penggantinya, supaya kegagalan langkah lain tak meninggalkan bridge tanpa DHCP.
+        steps.push(
+          ...group.filter(
+            (step) =>
+              isReplaced(step) && !steps.includes(step) && dhcpBridges.get(step)?.from === bridge,
+          ),
+          next,
+        );
+      }
       continue;
     }
     for (const step of group) {

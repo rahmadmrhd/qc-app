@@ -118,7 +118,7 @@ export interface CountryLockActions {
   submitCredentials(username: string, password: string): void;
   /** Menyinkronkan bundel dari server sekarang. */
   syncBundle(): void;
-  applyBundle(): Promise<void>;
+  applyBundle(): Promise<boolean>;
   closeProgress(): void;
   openCredentials(): void;
   dismissCredentials(): void;

@@ -577,7 +577,7 @@ function runApp(): void {
     });
 
     // Bundel Country Lock dari server (pengaturan, firmware, skrip): satu sesi aktif dibagi IPC, runner Multi, dan host Multi.
-    // Bundel `ready` hasil sinkron baru dipromosikan saat tak ada inject tunggal maupun Multi yang berjalan. Token bersama
+    // Bundel `ready` hasil sinkron dipromosikan saat senggang; yang datang selama inject/Multi menunggu Terapkan. Token bersama
     // (`CATALOG_TOKEN`) hanya di proses utama; renderer hanya menerima `BundleStatus`/`BundleDto`.
     const clStore = createBundleStore(join(userData, 'countrylock'));
     const clBundles = createBundleSession({
@@ -1258,6 +1258,15 @@ function runApp(): void {
     // tombol manual yang memakai `force`. `refresh` tak pernah melempar; tanpa token tak menyentuh jaringan.
     void clSync.refresh();
     mainWindow.on('focus', () => void clSync.refresh({ quiet: true }));
+    // Jendela yang ditutup hanya sembunyi ke tray: menampilkannya lagi = aplikasi dibuka kembali, jadi bundel yang menunggu
+    // dipakai (selama masih sibuk tetap menunggu).
+    mainWindow.on('show', () => {
+      try {
+        clBundles.apply();
+      } catch {
+        // Dicoba lagi pada pemakaian berikutnya.
+      }
+    });
     setInterval(() => {
       if (mainWindow?.isVisible() && !mainWindow.isMinimized()) {
         void clSync.refresh({ quiet: true });

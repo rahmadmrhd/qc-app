@@ -1258,6 +1258,33 @@ describe('buildApplyPlan: dua DHCP Server pada bridge yang sama', () => {
     ]);
   });
 
+  test('pindah bridge berantai: bridge tujuan dikosongkan dulu', () => {
+    expect(
+      stepsFor(
+        [server('A', 'br2'), server('B', 'br3')],
+        [old('*1', 'A', 'br1'), old('*2', 'B', 'br2')],
+        [BR1, BR2, { address: '10.0.1.1/24', bridge: 'br3' }],
+      ),
+    ).toEqual([
+      ['update', 'B', undefined],
+      ['update', 'A', undefined],
+    ]);
+  });
+
+  test('server lama dihapus tepat sebelum penggantinya, sesudah perubahan server lain', () => {
+    expect(
+      stepsFor(
+        [server('baru', 'br1'), { ...server('X', 'br2'), leaseTime: '5m' }],
+        [old('*1', 'lama', 'br1'), old('*2', 'X', 'br2')],
+        [BR1, BR2],
+      ),
+    ).toEqual([
+      ['update', 'X', undefined],
+      ['remove', 'lama', undefined],
+      ['add', 'baru', 'false'],
+    ]);
+  });
+
   test('bridge sudah punya DHCP Server yang dipertahankan: yang baru dibuat nonaktif', () => {
     const existing = [{ id: '*1', name: 'A', bridge: 'br1', pool: 'p', leaseTime: '1m' }];
     expect(planFor([server('B', 'br1'), server('A', 'br1')], existing)).toEqual([['B', 'true']]);

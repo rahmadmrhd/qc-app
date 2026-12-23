@@ -272,7 +272,7 @@ export function createBundleSession(deps: {
     }
   }
 
-  /** Dipanggil sebelum tiap pemakaian: `ready` yang terlihat selama inject ditandai menunggu pengguna. */
+  /** Dipanggil tiap status sinkron memuat `ready`: yang terlihat selama inject ditandai menunggu pengguna. */
   function holdReady(): void {
     if (!deps.isInjecting?.()) return;
     try {
