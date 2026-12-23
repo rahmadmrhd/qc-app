@@ -1,0 +1,171 @@
+// Data perangkat Mode Tunggal per interface router dan serial (keputusan pemilik 2026-12-24): hasil inject, log, dan info
+// tetap dapat dilihat sesudah perangkat dicabut, lengkap dengan waktu pembaruannya. Disimpan di komputer ini agar selamat
+// dari muat ulang tampilan. Tidak pernah memuat sandi: baris log sudah disamarkan `safeLine` sebelum sampai ke sini.
+
+import type { DeviceInfo } from '@countrylock/device-info';
+import { normalizeSerial } from '@shared/serials';
+import type { InjectLastResult } from '../use-country-lock';
+
+export interface DeviceLogLine {
+  /** `Date.now()` saat baris ditulis. */
+  at: number;
+  text: string;
+}
+
+export interface DeviceRecord {
+  key: string;
+  /** Port router jump tempat perangkat terbaca; '' = tidak diketahui (router tidak terbaca atau jembatan lama). */
+  interface: string;
+  serial: string;
+  address: string;
+  info: DeviceInfo | null;
+  firmware: string;
+  /** Sumber kredensial yang diterima perangkat (nama saja, tanpa sandi). */
+  credential: string;
+  last: InjectLastResult | null;
+  /** Peristiwa ringkas ("Proses inject dimulai", "Country berhasil Indonesia"). */
+  log: DeviceLogLine[];
+  /** Komunikasi SSH inject terakhir. */
+  ssh: DeviceLogLine[];
+  updatedAt: number;
+}
+
+export type DeviceRecords = readonly DeviceRecord[];
+
+const STORAGE_KEY = 'qc.countrylock.devices';
+export const RECORDS_MAX = 20;
+const LOG_MAX = 100;
+export const SSH_MAX = 300;
+
+export function recordKey(iface: string, serial: string): string {
+  return `${iface}|${normalizeSerial(serial)}`;
+}
+
+export function newRecord(iface: string, serial: string): DeviceRecord {
+  return {
+    key: recordKey(iface, serial),
+    interface: iface,
+    serial,
+    address: '',
+    info: null,
+    firmware: '',
+    credential: '',
+    last: null,
+    log: [],
+    ssh: [],
+    updatedAt: 0,
+  };
+}
+
+function tail<T>(items: readonly T[], max: number): T[] {
+  return items.length > max ? items.slice(items.length - max) : [...items];
+}
+
+/** Mengubah satu catatan (dibuat bila belum ada) dan menaruhnya paling depan; catatan tertua di luar batas dibuang. */
+export function patchRecord(
+  records: DeviceRecords,
+  base: Pick<DeviceRecord, 'interface' | 'serial'>,
+  now: number,
+  change: (record: DeviceRecord) => Partial<DeviceRecord>,
+): DeviceRecords {
+  const key = recordKey(base.interface, base.serial);
+  const current =
+    records.find((record) => record.key === key) ?? newRecord(base.interface, base.serial);
+  const next = { ...current, ...change(current), key, updatedAt: now };
+  next.log = tail(next.log, LOG_MAX);
+  next.ssh = tail(next.ssh, SSH_MAX);
+  return [next, ...records.filter((record) => record.key !== key)].slice(0, RECORDS_MAX);
+}
+
+/** Catatan yang ditampilkan: perangkat yang sedang terbaca, lalu yang terakhir di interface aktif, lalu yang terbaru. */
+export function pickRecord(
+  records: DeviceRecords,
+  currentKey: string | null,
+  iface: string,
+): DeviceRecord | null {
+  return (
+    records.find((record) => record.key === currentKey) ??
+    (iface === '' ? undefined : records.find((record) => record.interface === iface)) ??
+    records[0] ??
+    null
+  );
+}
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+const text = (value: unknown): string => (typeof value === 'string' ? value : '');
+
+function readLines(value: unknown): DeviceLogLine[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((line) =>
+    isRecord(line) && typeof line.at === 'number' && typeof line.text === 'string'
+      ? [{ at: line.at, text: line.text }]
+      : [],
+  );
+}
+
+function readInfo(value: unknown): DeviceInfo | null {
+  return isRecord(value)
+    ? { model: text(value.model), serial: text(value.serial), country: text(value.country) }
+    : null;
+}
+
+function readLast(value: unknown): InjectLastResult | null {
+  if (!isRecord(value) || typeof value.at !== 'number') return null;
+  const { outcome } = value;
+  if (outcome !== 'success' && outcome !== 'failed' && outcome !== 'cancelled') return null;
+  const device = readInfo(value.device);
+  const info = readInfo(value.info);
+  return {
+    outcome,
+    at: value.at,
+    message: text(value.message),
+    ...(device && isRecord(value.device)
+      ? { device: { ...device, address: text(value.device.address) } }
+      : {}),
+    ...(info ? { info } : {}),
+  };
+}
+
+/** Isi tersimpan tidak dipercaya bentuknya (versi lama, disunting tangan): yang rusak dilewati. */
+export function loadRecords(): DeviceRecords {
+  try {
+    const parsed: unknown = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? '[]');
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .flatMap((value) => {
+        if (!isRecord(value) || text(value.serial) === '' || typeof value.updatedAt !== 'number') {
+          return [];
+        }
+        return [
+          {
+            ...newRecord(text(value.interface), text(value.serial)),
+            address: text(value.address),
+            info: readInfo(value.info),
+            firmware: text(value.firmware),
+            credential: text(value.credential),
+            last: readLast(value.last),
+            log: readLines(value.log),
+            ssh: readLines(value.ssh),
+            updatedAt: value.updatedAt,
+          },
+        ];
+      })
+      .slice(0, RECORDS_MAX);
+  } catch {
+    return [];
+  }
+}
+
+export function saveRecords(records: DeviceRecords): void {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(records));
+  } catch {
+    // Penyimpanan penuh atau diblokir: data tetap ada di memori sampai halaman ditutup.
+  }
+}
+
+/** Nama negara dari perangkat ("indonesia", "united states") untuk ditampilkan. */
+export function countryLabel(country: string): string {
+  return country.replace(/(^|[\s-])\p{L}/gu, (match) => match.toUpperCase());
+}

@@ -183,7 +183,12 @@ export interface InjectProgressDto {
 }
 
 export type DeviceInfoResult =
-  | { ok: true; info: DeviceInfo }
+  | {
+      ok: true;
+      info: DeviceInfo;
+      /** Kredensial yang diterima perangkat, tanpa sandi: `id` 0 = bawaan Merk, selain itu entri antrean. */
+      credential?: { id: number; username: string };
+    }
   | { ok: false; error: 'PERMISSION_DENIED' | 'UNAVAILABLE' };
 
 export type RouterInfoResult =

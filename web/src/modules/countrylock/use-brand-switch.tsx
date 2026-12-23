@@ -223,6 +223,7 @@ export function useBrandSwitch({
     const apply = () => (current === to.brandId ? rotation.reload() : select(to.brandId));
     if (result.ok) {
       setPending(null);
+      toast.success(`Port ${port} dipindahkan ke bridge ${to.name}`);
       apply();
     } else if (result.outcome === 'unreachable') {
       // Terputus di tengah jalan sama dengan terputus sebelum ditanya: panel berganti, port menyusul.

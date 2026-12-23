@@ -33,11 +33,14 @@ import type { ClProfile } from '@shared/countrylock-bundle';
 import type { CatalogItemDto } from '@shared/desktop-catalog';
 import { normalizeSerial, SERIAL_LIMITS } from '@shared/serials';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { toast } from 'sonner';
 import { firmwaresOf, profileOf } from './lib/bundle-profile';
-import { appendLog, safeErrorMessage, safeLine } from './lib/safe-text';
+import { countryLabel, type DeviceRecord, pickRecord, recordKey } from './lib/device-records';
+import { safeErrorMessage, safeLine } from './lib/safe-text';
 import { resolveTypeApplication, type TypeApplication, tipeOptionsFor } from './lib/type-firmware';
 import { useBundle } from './use-bundle';
 import { type UseCredentials, useCredentials } from './use-credentials';
+import { type DeviceRef, logLine, useDeviceRecords } from './use-device-records';
 import type { AddInjectedResult, DraftRows } from './use-draft-rows';
 import type { PendingTarget } from './use-inject-target';
 import { type UseRouterRotation, useRouterRotation } from './use-router-rotation';
@@ -139,8 +142,13 @@ export interface UseCountryLock {
   info: DeviceInfo | null;
   /** Tipe katalog terpilih (null = belum dipilih atau dipilih manual tanpa katalog). */
   tipe: TipeSelection | null;
-  /** Log baca-saja inject terakhir (sudah disamarkan dan tanpa karakter kontrol). */
-  log: string[];
+  /**
+   * Catatan perangkat yang ditampilkan (info, hasil inject, log ringkas, log SSH), per interface dan serial; tetap ada
+   * sesudah perangkat terputus. `null` = belum pernah ada perangkat.
+   */
+  device: DeviceRecord | null;
+  /** `device` adalah perangkat yang sedang terhubung; `false` = data terakhir sebelum terputus. */
+  deviceConnected: boolean;
   loading: boolean;
   progress: InjectProgress | null;
   /** Hasil inject terakhir sejak halaman dibuka (null = belum ada inject). Tetap ada setelah dialog progres ditutup. */
@@ -183,6 +191,9 @@ interface Credentials {
   username: string;
   password: string;
 }
+
+/** Satu toast untuk satu proses inject: memuat, lalu diganti hasilnya. */
+const INJECT_TOAST = 'country-lock-inject';
 
 let injectCounter = 0;
 /** Alasan draft memblokir inject (`null` = tidak diblokir). */
@@ -306,9 +317,23 @@ export function useCountryLock(
     () => new Set(),
   );
   const [tipe, setTipe] = useState<TipeSelection | null>(null);
-  const [log, setLog] = useState<string[]>([]);
+  const {
+    records,
+    update: updateDevice,
+    note: noteDevice,
+    rename: renameDevice,
+  } = useDeviceRecords();
+  /** Perangkat yang sedang terbaca; dilepas saat ping putus, interface berpindah, atau Merk berganti. */
+  const [currentDevice, setCurrentDevice] = useState<DeviceRef | null>(null);
+  const currentDeviceRef = useRef<DeviceRef | null>(null);
+  const selectDevice = useCallback((next: DeviceRef | null) => {
+    currentDeviceRef.current = next;
+    setCurrentDevice(next);
+  }, []);
+  /** Perangkat yang sedang di-inject: progres SSH ditulis ke catatannya walau interface aktif sudah berpindah. */
+  const injectDeviceRef = useRef<DeviceRef | null>(null);
+  const [injectDevice, setInjectDevice] = useState<DeviceRef | null>(null);
   const [progress, setProgress] = useState<InjectProgress | null>(null);
-  const [lastResult, setLastResult] = useState<InjectLastResult | null>(null);
   const [credentialPrompt, setCredentialPrompt] = useState<CredentialPrompt | null>(null);
   const [credentialsExhausted, setCredentialsExhausted] = useState(false);
 
@@ -388,7 +413,10 @@ export function useCountryLock(
         if (event.id !== injectIdRef.current) return;
         // Teks dari shell perangkat: dibersihkan lagi di sini dan hanya dirender sebagai teks.
         const line = safeLine(event.message, secretsRef.current);
-        if (line !== '') setLog((previous) => appendLog(previous, line));
+        const target = injectDeviceRef.current;
+        if (line !== '' && target) {
+          updateDevice(target, (record) => ({ ssh: [...record.ssh, logLine(line)] }));
+        }
         // Tahap `sending` tidak mengubah judul (perilaku lama).
         if (event.stage !== 'sending') {
           const stage = event.stage;
@@ -419,7 +447,7 @@ export function useCountryLock(
           };
         }
       }),
-    [bridge],
+    [bridge, updateDevice],
   );
 
   const brand = state.brand;
@@ -443,9 +471,10 @@ export function useCountryLock(
       setCredentialPrompt(null);
       setCredentialsExhausted(false);
       setInfo(null);
+      selectDevice(null);
       apply({ type: 'ping-device', ok: false, serial: '' });
     },
-    [apply, clearTipe],
+    [apply, clearTipe, selectDevice],
   );
 
   // --- Bundel berganti --------------------------------------------------------------------
@@ -521,8 +550,30 @@ export function useCountryLock(
     // Perangkat/merk baru: mulai dari keadaan bersih.
     apply({ type: 'ping-device', ok: false, serial: '' });
     setInfo(null);
+    selectDevice(null);
     deniedRef.current = false;
     setCredentialsExhausted(false);
+
+    const deviceRead = (read: DeviceInfo, credential: string) => {
+      setInfo(read);
+      const ref = {
+        interface: routerRotationRef.current.status?.activePort ?? '',
+        serial: read.serial,
+      };
+      // Perangkat yang sama dibaca ulang sesudah inject: bukan sambungan baru.
+      const same = currentDeviceRef.current;
+      const known = same !== null && same.interface === ref.interface && same.serial === ref.serial;
+      selectDevice(ref);
+      const country = read.country === '' ? '' : `, negara ${countryLabel(read.country)}`;
+      updateDevice(ref, (record) => ({
+        info: read,
+        address: host,
+        credential,
+        log: known
+          ? record.log
+          : [...record.log, logLine(`Perangkat terbaca: ${read.model}${country}`)],
+      }));
+    };
 
     const readInfo = async () => {
       const current = stateRef.current;
@@ -548,7 +599,11 @@ export function useCountryLock(
           if (!alive) return;
           if (result.ok) {
             setCredentialsExhausted(false);
-            setInfo(result.info);
+            const used = result.credential;
+            deviceRead(
+              result.info,
+              used ? `${used.id === 0 ? 'Bawaan Merk' : 'Antrean'} (${used.username})` : '',
+            );
             apply({ type: 'ping-device', ok: true, serial: result.info.serial });
           } else if (result.error === 'PERMISSION_DENIED') {
             // Semua kandidat sudah dicoba habis: berhenti sampai kredensial ditambah/diubah (effect percobaan
@@ -572,7 +627,7 @@ export function useCountryLock(
         }
         if (!alive) return;
         if (result.ok) {
-          setInfo(result.info);
+          deviceRead(result.info, username);
           apply({ type: 'ping-device', ok: true, serial: result.info.serial });
         } else if (result.error === 'PERMISSION_DENIED') {
           requestCredentials('Perangkat menolak username atau password.');
@@ -607,6 +662,8 @@ export function useCountryLock(
         } else if (stateRef.current.devicePingable || stateRef.current.serial !== '') {
           apply({ type: 'ping-device', ok: false, serial: '' });
           setInfo(null);
+          if (currentDeviceRef.current) noteDevice(currentDeviceRef.current, 'Perangkat terputus');
+          selectDevice(null);
           deniedRef.current = false;
           setCredentialsExhausted(false);
         }
@@ -618,7 +675,40 @@ export function useCountryLock(
       alive = false;
       if (timer) clearTimeout(timer);
     };
-  }, [bridge, brand, brandId, deviceHost, apply, requestCredentials, credentialQueue.supported]);
+  }, [
+    bridge,
+    brand,
+    brandId,
+    deviceHost,
+    apply,
+    requestCredentials,
+    credentialQueue.supported,
+    selectDevice,
+    updateDevice,
+    noteDevice,
+  ]);
+
+  // --- Interface aktif berpindah ----------------------------------------------------------
+  const activePort = routerRotation.status?.activePort ?? '';
+  const previousPortRef = useRef(activePort);
+  useEffect(() => {
+    const previous = previousPortRef.current;
+    previousPortRef.current = activePort;
+    const device = currentDeviceRef.current;
+    if (previous === activePort || activePort === '' || !device) return;
+    if (device.interface === '') {
+      const known = { ...device, interface: activePort };
+      renameDevice(device, known);
+      selectDevice(known);
+      return;
+    }
+    if (device.interface === activePort) return;
+    // Alamat perangkat sama di semua interface: tanpa ini serial perangkat lama tetap dipakai bila perangkat di interface
+    // baru langsung menjawab ping.
+    apply({ type: 'ping-device', ok: false, serial: '' });
+    setInfo(null);
+    selectDevice(null);
+  }, [activePort, apply, renameDevice, selectDevice]);
 
   // --- Percobaan ulang readInfo setelah kredensial ditambah/diubah (Task 13) --------------
   // `credentialQueue.rows` berganti identitas setiap `onChange` (juga saat isinya kebetulan sama): dipakai hanya
@@ -714,7 +804,41 @@ export function useCountryLock(
         )
       : [credentials.password];
     if (closeTimerRef.current) clearTimeout(closeTimerRef.current);
-    setLog([]);
+    const deviceRef = currentDeviceRef.current ?? {
+      interface: routerRotationRef.current.status?.activePort ?? '',
+      serial,
+    };
+    injectDeviceRef.current = deviceRef;
+    setInjectDevice(deviceRef);
+    updateDevice(deviceRef, (record) => ({
+      address: host,
+      firmware: start.firmwareCode ?? '',
+      ssh: [],
+      log: [...record.log, logLine('Proses inject dimulai')],
+    }));
+    const about = [device.model, serial].filter((part) => part !== '').join(' · ');
+    toast.loading('Proses inject', {
+      id: INJECT_TOAST,
+      description: about,
+      duration: Number.POSITIVE_INFINITY,
+      closeButton: true,
+    });
+    const reportDraft = (added: AddInjectedResult | null) => {
+      if (added === 'added') {
+        noteDevice(deviceRef, 'Serial tercatat di draft');
+        toast.success(`SN ${normalizeSerial(serial)} tercatat di draft`);
+        return;
+      }
+      const text =
+        added === 'duplicate'
+          ? 'Serial sudah ada di draft'
+          : added === 'full'
+            ? 'Draft penuh, serial tidak dicatat'
+            : 'Serial belum tersimpan ke draft (penyimpanan gagal)';
+      noteDevice(deviceRef, text);
+      if (added === 'duplicate') toast.info(`SN ${normalizeSerial(serial)} sudah ada di draft`);
+      else toast.error(text, { description: `SN ${normalizeSerial(serial)}`, duration: 10_000 });
+    };
     setProgress({ id, stage: 'connecting', message: '', running: true, outcome: null });
 
     let result: InjectResult;
@@ -765,19 +889,11 @@ export function useCountryLock(
         // Sudah dicatat lebih awal (tahap verifying): jangan mencatat ulang (addInjected sendiri aman dipanggil
         // dua kali karena menolak duplikat, tetapi memanggilnya di sini hanya akan menambah log "sudah ada" yang
         // membingungkan, seolah ada masalah).
-        if (added === 'full') {
-          setLog((previous) =>
-            appendLog(previous, 'Peringatan: draft penuh, serial tidak dicatat.'),
-          );
-        } else if (added === 'unsaved' || added === null) {
-          setLog((previous) =>
-            appendLog(previous, 'Peringatan: serial belum tersimpan ke draft (penyimpanan gagal).'),
-          );
-        }
+        reportDraft(added);
       } else {
         // Jalur lama (jembatan tanpa tahap `verifying`+`info`, mis. fake bridge di tes): catat sekarang seperti semula.
         try {
-          const result2 = await draftRef.current.addInjected({
+          const recorded = await draftRef.current.addInjected({
             serial,
             itemId: picked?.id ?? '',
             itemLabel: picked?.name ?? '',
@@ -787,22 +903,9 @@ export function useCountryLock(
             locationId: target.locationId ?? '',
             locationLabel: target.locationLabel ?? '',
           });
-          if (result2 === 'duplicate') {
-            setLog((previous) => appendLog(previous, 'Serial sudah ada di draft.'));
-          } else if (result2 === 'full') {
-            setLog((previous) =>
-              appendLog(previous, 'Peringatan: draft penuh, serial tidak dicatat.'),
-            );
-          } else if (result2 === 'unsaved') {
-            setLog((previous) =>
-              appendLog(
-                previous,
-                'Peringatan: serial belum tersimpan ke draft (penyimpanan gagal).',
-              ),
-            );
-          }
+          reportDraft(recorded);
         } catch {
-          setLog((previous) => appendLog(previous, 'Peringatan: serial gagal dicatat ke draft.'));
+          reportDraft(null);
         }
       }
 
@@ -829,11 +932,9 @@ export function useCountryLock(
             // Minor (review akhir): "interface tetap di posisi semula" bisa SALAH untuk outcome `verify-failed`
             // (port mungkin sudah berpindah, hanya verifikasi yang gagal) dan `busy` (bukan soal posisi port
             // sama sekali) -- pesan netral, arahkan periksa status alih-alih mengklaim keadaan port secara pasti.
-            setLog((previous) =>
-              appendLog(
-                previous,
-                'Rotasi otomatis gagal — periksa interface aktif, pindah manual lewat tombol panah bila perlu.',
-              ),
+            noteDevice(
+              deviceRef,
+              'Rotasi otomatis gagal. Cek interface aktif, pindah manual lewat tombol panah bila perlu.',
             );
           }
         }
@@ -850,13 +951,36 @@ export function useCountryLock(
     // Dicatat untuk semua hasil, juga kredensial ditolak (dialog progres ditutup, tetapi percobaannya tetap gagal).
     // `info`: hasil baca-ulang verifikasi (butir 64), dari `result` (jembatan baru) atau dari tahap `verifying`
     // yang sudah terlihat (jaring pengaman bila `result.info` entah mengapa tak ikut pada hasil akhir).
-    setLastResult({
-      outcome,
-      at: Date.now(),
-      message,
-      device,
-      info: result.info ?? verifyingAdd?.info,
-    });
+    const info = result.info ?? verifyingAdd?.info;
+    // Hasil sukses selalu membawa bacaan baru sesudah skrip; hasil gagal bisa berisi bacaan sebelum inject.
+    const country = outcome === 'success' ? countryLabel(info?.country ?? '') : '';
+    const summary =
+      outcome === 'success'
+        ? country === ''
+          ? 'Inject berhasil'
+          : `Country berhasil ${country}`
+        : outcome === 'cancelled'
+          ? 'Inject dibatalkan'
+          : `Inject gagal: ${message}`;
+    updateDevice(deviceRef, (record) => ({
+      last: { outcome, at: Date.now(), message, device, info },
+      info: info ?? record.info,
+      log: [...record.log, logLine(summary)],
+    }));
+    injectDeviceRef.current = null;
+    setInjectDevice(null);
+    const ended = { id: INJECT_TOAST, closeButton: true };
+    if (outcome === 'success') {
+      toast.success(summary, { ...ended, description: about, duration: 5_000 });
+    } else if (outcome === 'cancelled') {
+      toast.warning(summary, { ...ended, description: about, duration: 5_000 });
+    } else {
+      toast.error('Inject gagal', {
+        ...ended,
+        description: `${about}: ${message}`,
+        duration: 10_000,
+      });
+    }
 
     if (outcome === 'failed' && isCredentialFailure(result.message)) {
       // Kredensial ditolak: dialog progres ditutup.
@@ -884,7 +1008,15 @@ export function useCountryLock(
         setProgress((current) => (current?.id === id ? null : current));
       }, AUTO_CLOSE_MS);
     }
-  }, [bridge, apply, requestCredentials, credentialQueue.supported, credentialQueue.rows]);
+  }, [
+    bridge,
+    apply,
+    requestCredentials,
+    credentialQueue.supported,
+    credentialQueue.rows,
+    updateDevice,
+    noteDevice,
+  ]);
 
   // --- Auto inject ------------------------------------------------------------------------
   useEffect(() => {
@@ -987,6 +1119,10 @@ export function useCountryLock(
 
   const dismissCredentials = useCallback(() => setCredentialPrompt(null), []);
 
+  const shownRef = injectDevice ?? currentDevice;
+  const currentKey = shownRef ? recordKey(shownRef.interface, shownRef.serial) : null;
+  const device = pickRecord(records, currentKey, activePort);
+
   return {
     state,
     bundle,
@@ -996,10 +1132,11 @@ export function useCountryLock(
     profile,
     info,
     tipe,
-    log,
+    device,
+    deviceConnected: device !== null && currentDevice !== null && device.key === currentKey,
     loading,
     progress,
-    lastResult,
+    lastResult: device?.last ?? null,
     credentialPrompt,
     credentialQueue,
     credentialsExhausted,

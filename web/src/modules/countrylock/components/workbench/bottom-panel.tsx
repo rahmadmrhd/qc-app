@@ -35,6 +35,8 @@ export function BottomPanel(p: {
   maximized: boolean;
   onToggleMax(): void;
   onClose(): void;
+  /** Asal data tab Hasil inject, Log, dan Data perangkat (`DeviceStamp`). */
+  stamp?: ReactNode;
   result: ReactNode;
   log: ReactNode;
   draft: ReactNode;
@@ -107,6 +109,7 @@ export function BottomPanel(p: {
           </Tip>
         </div>
       </div>
+      {p.tab === 'draft' ? null : p.stamp}
       <div className="min-h-0 flex-1 overflow-hidden">
         <div
           role="tabpanel"

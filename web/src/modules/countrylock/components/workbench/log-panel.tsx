@@ -4,7 +4,15 @@
 import { useEffect, useRef } from 'react';
 import type { LogLine } from './merge-logs';
 
-export function LogPanel({ lines }: { lines: readonly LogLine[] }) {
+export function LogPanel({
+  lines,
+  label = 'Log perangkat',
+  empty = 'Belum ada log.',
+}: {
+  lines: readonly LogLine[];
+  label?: string;
+  empty?: string;
+}) {
   const logRef = useRef<HTMLPreElement>(null);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: menggulir ke bawah setiap baris log bertambah
@@ -14,14 +22,14 @@ export function LogPanel({ lines }: { lines: readonly LogLine[] }) {
   }, [lines.length]);
 
   if (lines.length === 0) {
-    return <p className="p-3 text-sm text-muted-foreground">Belum ada log.</p>;
+    return <p className="p-3 text-sm text-muted-foreground">{empty}</p>;
   }
 
   return (
     <pre
       ref={logRef}
       role="log"
-      aria-label="Log perangkat"
+      aria-label={label}
       className="h-full min-h-0 overflow-auto p-3 font-mono text-xs whitespace-pre-wrap break-all"
     >
       {lines.map((line, index) => (

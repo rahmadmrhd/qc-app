@@ -6,7 +6,7 @@ import type {
 } from '@countrylock/bridge-contract';
 import { bundleBlockerOf } from '@countrylock/bundle-hold';
 import { act, renderHook, waitFor } from '@testing-library/react';
-import { describe, expect, test } from 'vitest';
+import { beforeEach, describe, expect, test } from 'vitest';
 import {
   createFakeBridge,
   createFakeBundleStatus,
@@ -15,7 +15,7 @@ import {
   FAKE_MIKROTIK_BRAND_ID,
   type FakeOverrides,
 } from './fake-bridge';
-import { blockerOf, useCountryLock } from './use-country-lock';
+import { blockerOf, type UseCountryLock, useCountryLock } from './use-country-lock';
 import type { DraftRows } from './use-draft-rows';
 import { useDraftRows } from './use-draft-rows';
 
@@ -59,6 +59,8 @@ function routerStatusWith(marker: NonNullable<RouterStatus['router']>['marker'])
     paused: false,
   };
 }
+
+beforeEach(() => localStorage.clear());
 
 describe('blockerOf (gerbang inject router, langkah 4)', () => {
   const downloading = createFakeBundleStatus({ state: 'syncing', phase: 'download' });
@@ -495,7 +497,9 @@ describe('Task 8: rotasi otomatis pasca-inject sukses (G6, fase 6 potongan)', ()
     await waitFor(() => expect(result.current.routerRotation.status?.activePort).toBe('ether2'));
     await injectOnce(result);
     expect(result.current.lastResult?.outcome).toBe('success');
-    expect(result.current.log.some((line) => line.includes('Rotasi otomatis gagal'))).toBe(true);
+    expect(
+      result.current.device?.log.some(({ text: line }) => line.includes('Rotasi otomatis gagal')),
+    ).toBe(true);
   });
 
   test('dua inject tunggal sukses berurutan maju ke kandidat BERBEDA tiap kali (bukan menargetkan ulang interface yang sama)', async () => {
@@ -584,4 +588,101 @@ describe('Task 8: rotasi otomatis pasca-inject sukses (G6, fase 6 potongan)', ()
     await waitFor(() => expect(result.current.routerRotation.switching).toBe(false));
     await waitFor(() => expect(result.current.lastResult?.outcome).toBe('success'));
   });
+});
+
+describe('data perangkat per interface dan serial (keputusan pemilik 2026-12-24)', () => {
+  const DEVICE = { model: 'RB941', serial: 'ABC123', country: 'united states' };
+  const portStatus = (activePort: string) => ({
+    activePort,
+    switching: false,
+    drift: 'none' as const,
+    journal: null,
+  });
+  const logOf = (result: { current: UseCountryLock }) =>
+    (result.current.device?.log ?? []).map((line) => line.text);
+
+  test('log ringkas menyebut negara hasil inject; baris SSH hanya di log SSH; sandi tak tersimpan', async () => {
+    const holder: { bridge?: ReturnType<typeof createFakeBridge> } = {};
+    const { bridge, result } = await readyToInject({
+      inject: {
+        run: async (req) => {
+          holder.bridge?.emitProgress(
+            { stage: 'running', message: `> /user set password=${FAKE_BRAND_PASSWORD}` },
+            req.id,
+          );
+          return {
+            ok: true,
+            stage: 'completed',
+            message: 'Selesai.',
+            info: { ...DEVICE, country: 'indonesia' },
+          };
+        },
+      },
+    });
+    holder.bridge = bridge;
+    await injectOnce(result);
+    expect(logOf(result)).toContain('Proses inject dimulai');
+    expect(logOf(result)).toContain('Country berhasil Indonesia');
+    expect(logOf(result).join()).not.toContain('/user set');
+    expect(result.current.device?.ssh.map((line) => line.text)).toEqual([
+      '> /user set password=***',
+    ]);
+    act(() => {
+      window.dispatchEvent(new Event('pagehide'));
+    });
+    const saved = localStorage.getItem('qc.countrylock.devices') ?? '';
+    expect(saved).toContain('Country berhasil Indonesia');
+    expect(saved).not.toContain(FAKE_BRAND_PASSWORD);
+  });
+
+  test('perangkat dicabut: datanya tetap ada dan ditandai terputus', async () => {
+    let up = true;
+    const { result } = await readyToInject({
+      device: {
+        ping: async () => ({ ok: up, kind: up ? ('success' as const) : ('timeout' as const) }),
+        readInfo: async () => ({
+          ok: true as const,
+          info: DEVICE,
+          credential: { id: 0, username: 'admin' },
+        }),
+      },
+    });
+    expect(result.current.deviceConnected).toBe(true);
+    expect(result.current.device?.credential).toBe('Bawaan Merk (admin)');
+    await injectOnce(result);
+    up = false;
+    await waitFor(() => expect(result.current.deviceConnected).toBe(false), { timeout: 8000 });
+    expect(result.current.device?.serial).toBe('ABC123');
+    expect(result.current.lastResult?.outcome).toBe('success');
+    expect(logOf(result).at(-1)).toBe('Perangkat terputus');
+  }, 15_000);
+
+  test('pindah interface: serial lama tidak terbawa dan data tiap interface terpisah', async () => {
+    let port = 'ether2';
+    const { result } = await readyToInject({
+      device: {
+        readInfo: async () => ({
+          ok: true as const,
+          info: { ...DEVICE, serial: port === 'ether2' ? 'ABC123' : 'XYZ789' },
+        }),
+      },
+      routerRotation: {
+        status: async () => portStatus(port),
+        switchTo: async (_brandId, target) => {
+          port = target;
+          return { ok: true, active: target };
+        },
+      },
+    });
+    await waitFor(() => expect(result.current.device?.interface).toBe('ether2'));
+    await act(async () => {
+      await result.current.routerRotation.switchTo('ether3');
+    });
+    await waitFor(() => expect(result.current.state.serial).toBe('XYZ789'), { timeout: 8000 });
+    expect(result.current.device).toMatchObject({ interface: 'ether3', serial: 'XYZ789' });
+    await act(async () => {
+      await result.current.routerRotation.switchTo('ether2');
+    });
+    expect(result.current.device).toMatchObject({ interface: 'ether2', serial: 'ABC123' });
+  }, 20_000);
 });

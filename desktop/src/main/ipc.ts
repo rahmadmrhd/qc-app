@@ -959,7 +959,9 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
       });
       if (result.ok || result.error !== 'PERMISSION_DENIED') {
         deps.credentials.touch(attempt.id);
-        return result;
+        return result.ok
+          ? { ...result, credential: { id: attempt.id, username: attempt.username } }
+          : result;
       }
     }
     // Semua ditolak, atau tak ada kandidat sama sekali: galat kredensial seperti sebelumnya.

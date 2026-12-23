@@ -14,6 +14,7 @@ import type {
   RouterInterface,
 } from '@countrylock/bridge-contract';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { toast } from 'sonner';
 
 export function supportsRouterRotation(bridge: QcBridge | null): bridge is QcBridge {
   return (
@@ -156,9 +157,16 @@ export function useRouterRotation(bridge: QcBridge, brandId: string | null): Use
         // menunjuk posisi LAMA sampai dipanggil ulang, dan task 8 (G6) akan menargetkan ULANG interface yang
         // sama tiap kali inject sukses alih-alih maju ke kandidat berikutnya.
         if (result.ok) {
+          toast.success(`Interface aktif: ${result.active}`);
           if (aliveRef.current)
             setStatus((prev) => (prev ? { ...prev, activePort: result.active } : prev));
         } else {
+          toast.error(`Interface belum pindah ke ${target}`, {
+            description:
+              result.outcome === 'busy'
+                ? 'Router sedang dipakai proses lain. Coba lagi setelah selesai.'
+                : 'Cek koneksi router dan interface aktif.',
+          });
           // I-4a (review akhir): transaksi gagal bisa menyisakan drift NYATA di router (mis. 'half' -- port
           // lama dan baru sama-sama aktif, lihat `switchTo` layanan task 4) yang tidak bisa ditebak dari hasil
           // `{ok:false}` saja. Baca ulang `status()` dari router, bukan membiarkan state lama (yang sudah basi)

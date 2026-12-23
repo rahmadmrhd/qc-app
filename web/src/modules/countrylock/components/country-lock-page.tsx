@@ -5,6 +5,7 @@
 
 import type { DeviceWebTarget, QcBridge } from '@countrylock/bridge-contract';
 import { bundleBlockerOf } from '@countrylock/bundle-hold';
+import type { MultiDeviceDto } from '@countrylock/multi/snapshot';
 import { canInject } from '@countrylock/session-machine';
 import { normalizeSerial } from '@shared/serials';
 import { TriangleAlert } from 'lucide-react';
@@ -46,6 +47,7 @@ import { useAutoDeviceWeb } from '../use-auto-device-web';
 import { followHeld, useBrandSwitch } from '../use-brand-switch';
 import { useCatalog } from '../use-catalog';
 import { routerSyncBlockerOf, useCountryLock } from '../use-country-lock';
+import { useMultiToasts, useUnknownProblemToast } from '../use-country-lock-toasts';
 import { useDeviceWeb } from '../use-device-web';
 import { useDraftRows } from '../use-draft-rows';
 import { useInjectTarget } from '../use-inject-target';
@@ -72,14 +74,15 @@ import { CommandPalette } from './workbench/command-palette';
 import { buildCommands, type WorkbenchCommand } from './workbench/commands';
 import { ControlPanel } from './workbench/control-panel';
 import { CredentialSection } from './workbench/credential-section';
-import { deviceDataFromMulti, deviceDataFromSingle } from './workbench/device-data';
+import { deviceDataFromMulti, deviceDataFromRecord } from './workbench/device-data';
 import { DeviceDataPanel } from './workbench/device-data-panel';
+import { DeviceStamp } from './workbench/device-stamp';
 import type { DraftRow } from './workbench/draft-table';
 import { DraftTable } from './workbench/draft-table';
 import { EditorArea } from './workbench/editor-area';
 import { EmptyWorkbench } from './workbench/empty-workbench';
 import { LogPanel } from './workbench/log-panel';
-import { mergeDeviceLogs } from './workbench/merge-logs';
+import { deviceLogLines, mergeDeviceLogs } from './workbench/merge-logs';
 import { NavControls } from './workbench/nav-controls';
 import { ResultPanel } from './workbench/result-panel';
 import { SingleDeviceForm } from './workbench/single-device-form';
@@ -150,10 +153,10 @@ export function CountryLockPage({
     profile,
     info,
     tipe,
-    log,
+    device,
+    deviceConnected,
     loading,
     progress,
-    lastResult,
     credentialPrompt,
     credentialQueue,
     injectBlocker,
@@ -192,6 +195,19 @@ export function CountryLockPage({
   const deviceWeb = useDeviceWeb(bridge);
   const [viewTarget, setViewTarget] = useState<DeviceWebTarget | null>(null);
   const [selectedMac, setSelectedMac] = useState<string | null>(null);
+  useMultiToasts(multi.snapshot);
+  useUnknownProblemToast();
+  // Perangkat Multi yang sudah hilang dari mesin (batch berhenti) tetap dapat dilihat datanya; `at` = terakhir terhubung.
+  const multiSeen = useRef(new Map<string, { device: MultiDeviceDto; at: number }>());
+  for (const item of multi.snapshot?.devices ?? []) {
+    const seen = multiSeen.current.get(item.mac);
+    if (seen?.device === item) continue;
+    const connected = item.status !== 'disconnected';
+    multiSeen.current.set(item.mac, {
+      device: item,
+      at: connected || !seen ? Date.now() : seen.at,
+    });
+  }
   const viewerFold = useViewerFold();
   const multiAvailable =
     multi.supported && bundle !== null && driversOf(bundle).includes('ubiquiti');
@@ -272,6 +288,7 @@ export function CountryLockPage({
       toast.warning(LOCKED_MESSAGE);
       return;
     }
+    if (next !== activeMode) toast.success(`Mode ${next === 'multi' ? 'Multi' : 'Tunggal'} aktif`);
     if (next === 'multi' && state.autoInject) actions.toggleAuto(false);
     if (next === 'single') multiBrand.close();
     setMode(next);
@@ -589,11 +606,44 @@ export function CountryLockPage({
   // --- Panel bawah -------------------------------------------------------------------------------
   const selectedMultiDevice =
     activeMode === 'multi' && selectedMac !== null
-      ? (multi.snapshot?.devices.find((d) => d.mac === selectedMac) ?? null)
+      ? (multi.snapshot?.devices.find((d) => d.mac === selectedMac) ??
+        multiSeen.current.get(selectedMac)?.device ??
+        null)
       : null;
+  const selectedMultiConnected =
+    selectedMultiDevice !== null &&
+    selectedMultiDevice.status !== 'disconnected' &&
+    multi.snapshot?.devices.some((d) => d.mac === selectedMac) === true;
+  const stamp =
+    activeMode === 'single' ? (
+      device ? (
+        <DeviceStamp
+          name={[device.interface, `SN ${device.serial}`].filter((part) => part !== '').join(' · ')}
+          connected={deviceConnected}
+          updatedAt={device.updatedAt}
+        />
+      ) : null
+    ) : selectedMultiDevice ? (
+      <DeviceStamp
+        name={[
+          selectedMultiDevice.ip,
+          selectedMultiDevice.serial && `SN ${selectedMultiDevice.serial}`,
+        ]
+          .filter(Boolean)
+          .join(' · ')}
+        connected={selectedMultiConnected}
+        updatedAt={multiSeen.current.get(selectedMultiDevice.mac)?.at ?? Date.now()}
+      />
+    ) : null;
   const resultNode =
     activeMode === 'single' ? (
-      <ResultPanel mode="single" progress={progress} last={lastResult} onCancel={actions.cancel} />
+      <ResultPanel
+        mode="single"
+        progress={progress}
+        last={device?.last ?? null}
+        ssh={deviceLogLines(device?.ssh ?? [], device?.address ?? '')}
+        onCancel={actions.cancel}
+      />
     ) : (
       <ResultPanel
         mode="multi"
@@ -601,6 +651,13 @@ export function CountryLockPage({
         last={null}
         counts={multi.snapshot?.counts}
         message={multi.snapshot?.message}
+        ssh={
+          selectedMultiDevice
+            ? mergeDeviceLogs([
+                { ip: selectedMultiDevice.ip, log: selectedMultiDevice.sshLog ?? [] },
+              ])
+            : []
+        }
         onCancel={() => multi.actions.cancelAll()}
       />
     );
@@ -610,7 +667,7 @@ export function CountryLockPage({
   // kosong bila belum ada baris terpilih); `mergeDeviceLogs` tetap dipakai sebagai pengurai `[HH:MM:SS]` -> `LogLine`.
   const logLines =
     activeMode === 'single'
-      ? log.map((text) => ({ time: '', source: deviceIp, text }))
+      ? deviceLogLines(device?.log ?? [], device?.interface || (device?.address ?? ''))
       : mergeDeviceLogs(selectedMultiDevice ? [selectedMultiDevice] : []);
   // Alasan ditampilkan HANYA saat `!canRecord` (lihat `DraftTable`): membedakan belum masuk dari sudah masuk tanpa
   // izin `serial: edit` (regresi yang ditemukan dan diperbaiki saat menulis ulang `country-lock-page.test.tsx`;
@@ -630,8 +687,8 @@ export function CountryLockPage({
     toast.success(`Serial ${row.serial} dihapus dari draft`);
   }
   const singleInDraft =
-    state.serial !== '' &&
-    draft.rows.some((row) => normalizeSerial(row.serial) === normalizeSerial(state.serial));
+    device !== null &&
+    draft.rows.some((row) => normalizeSerial(row.serial) === normalizeSerial(device.serial));
   // Fix item 9 (putaran perbaikan review, investigasi Review Focus 5): `status` sebelumnya SELALU `''`, dan
   // `country`/`credentialSource` tak pernah dikirim sama sekali — PADAHAL `MultiDeviceDto` (snapshot engine)
   // SUDAH memuat ketiganya (`status`, `country`, `credentialSource`; lihat `countrylock/src/multi/snapshot.ts`).
@@ -642,7 +699,9 @@ export function CountryLockPage({
   // tidak ada di snapshot engine Multi) — dilaporkan sebagai temuan, bukan diperbaiki di sini (N2: mesin tak disentuh).
   const dataRows =
     activeMode === 'single'
-      ? deviceDataFromSingle(info, lastResult, deviceIp, singleInDraft)
+      ? device
+        ? deviceDataFromRecord(device, singleInDraft)
+        : []
       : selectedMultiDevice
         ? deviceDataFromMulti({
             mac: selectedMultiDevice.mac,
@@ -664,6 +723,7 @@ export function CountryLockPage({
       maximized={bottomMaxed}
       onToggleMax={toggleBottomMax}
       onClose={() => layout.setFlag('showBottom', false)}
+      stamp={stamp}
       result={resultNode}
       log={<LogPanel lines={logLines} />}
       draft={

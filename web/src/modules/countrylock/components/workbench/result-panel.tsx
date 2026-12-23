@@ -12,6 +12,8 @@ import type { ReactNode } from 'react';
 import { Button } from '@/components/ui/button';
 import { formatStamp } from '@/lib/format-stamp';
 import type { InjectLastResult, InjectProgress } from '../../use-country-lock';
+import { LogPanel } from './log-panel';
+import type { LogLine } from './merge-logs';
 
 type RunningStage = Exclude<InjectProgressDto['stage'], 'completed' | 'failed' | 'cancelled'>;
 
@@ -106,6 +108,8 @@ export function ResultPanel(p: {
   last: InjectLastResult | null;
   counts?: MultiCounts;
   message?: string;
+  /** Komunikasi SSH inject yang berjalan atau yang terakhir. */
+  ssh: readonly LogLine[];
   onCancel: () => void;
 }) {
   // `progress` TETAP terisi (bukan `null`) pada hasil akhir (lihat `use-country-lock.ts`: sukses ditahan sampai
@@ -168,7 +172,12 @@ export function ResultPanel(p: {
           ) : null}
         </div>
       ) : p.mode === 'single' ? (
-        <p className="text-sm text-muted-foreground">Belum ada inject pada sesi ini.</p>
+        <p className="text-sm text-muted-foreground">Belum ada inject.</p>
+      ) : null}
+      {p.ssh.length > 0 ? (
+        <div className="min-h-32 flex-1 rounded-md border">
+          <LogPanel lines={p.ssh} label="Log SSH" />
+        </div>
       ) : null}
     </section>
   );

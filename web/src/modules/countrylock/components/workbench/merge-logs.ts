@@ -4,6 +4,8 @@
 // sebelumnya pada perangkat yang sama.
 
 import type { MultiDeviceDto } from '@countrylock/multi/snapshot';
+import { wibParts } from '@shared/wib';
+import type { DeviceLogLine } from '../../lib/device-records';
 
 export interface LogLine {
   time: string;
@@ -38,4 +40,14 @@ export function mergeDeviceLogs(
     return lines.slice(lines.length - limit);
   }
   return lines;
+}
+
+/** Baris log yang waktunya sudah diketahui (catatan Mode Tunggal). */
+export function deviceLogLines(lines: readonly DeviceLogLine[], source: string): LogLine[] {
+  return lines.map(({ at, text }) => ({ time: clock(at), source, text }));
+}
+
+function clock(at: number): string {
+  const { hour, minute, second } = wibParts(at);
+  return [hour, minute, second].map((part) => String(part).padStart(2, '0')).join(':');
 }

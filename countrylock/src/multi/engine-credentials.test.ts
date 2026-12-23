@@ -981,7 +981,7 @@ describe('entri dipegang sesi inject', () => {
       engine.injectDevice(MAC2);
       await f.advance(MIN);
       f.pendingInject(IP2)?.progress(`keluaran ${Q1_PW}`);
-      const log = deviceOf(engine, MAC2)?.log.join('\n') ?? '';
+      const log = deviceOf(engine, MAC2)?.sshLog?.join('\n') ?? '';
       expect(log).toContain('keluaran ***');
       expect(log).not.toContain(Q1_PW);
       f.finishInject(IP2);

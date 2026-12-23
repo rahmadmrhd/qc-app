@@ -8,7 +8,7 @@ import type { ClProfile } from '@shared/countrylock-bundle';
 import type { CatalogItemDto, DesktopCatalogDto } from '@shared/desktop-catalog';
 import { act, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { HeaderSlotProvider, HeaderSlotTarget } from '@/app/shell/header-slot';
 import { SidebarProvider } from '@/components/ui/sidebar';
 import { linkOptionNames, pickLink, pickSelect } from '@/test/link-field';
@@ -24,6 +24,9 @@ import {
 import { useCountryLock } from '../use-country-lock';
 import { useDraftRows } from '../use-draft-rows';
 import { CountryLockPage } from './country-lock-page';
+
+// Dibersihkan SEBELUM tes: catatan perangkat ditulis saat halaman dilepas, sesudah `afterEach` berkas ini.
+beforeEach(() => localStorage.clear());
 
 afterEach(() => {
   vi.useRealTimers();
@@ -341,12 +344,15 @@ describe('CountryLockPage', () => {
     // Pesan bawaan jembatan palsu: "Inject selesai" (lihat `fake-bridge.ts`).
     expect(await screen.findByText('Inject selesai')).toBeInTheDocument();
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    // Komunikasi SSH ada di tab Hasil inject; tab Log hanya peristiwa ringkas.
+    expect(screen.getByLabelText('Log SSH')).toHaveTextContent('Skrip berjalan');
     await openBottomTab('Log');
     // Baris log satu `<div>` berisi "[jam] host: pesan" sebagai SATU blok teks (bukan elemen terpisah per bagian),
     // jadi dicocokkan lewat substring, bukan teks persis.
     expect(
-      within(screen.getByRole('tabpanel', { name: 'Log' })).getByText(/Skrip berjalan/),
+      within(screen.getByRole('tabpanel', { name: 'Log' })).getByText(/Inject berhasil/),
     ).toBeInTheDocument();
+    expect(screen.getByRole('tabpanel', { name: 'Log' })).not.toHaveTextContent('Skrip berjalan');
 
     // Draft tercatat hanya setelah inject sukses (serial huruf besar, baris hasil inject Country Lock).
     await waitFor(() => expect(bridge.draftRows).toHaveLength(1));
@@ -447,7 +453,7 @@ describe('CountryLockPage', () => {
     expect(calls.at(-1)).toMatchObject({ username: 'admin', password: 'sandi-baru' });
   });
 
-  test('kata sandi tidak tampil di tab Log (jembatan tanpa kolam kredensial, Task 15)', async () => {
+  test('kata sandi tidak tampil di log SSH (jembatan tanpa kolam kredensial, Task 15)', async () => {
     const gate = deferred<InjectResult>();
     const bridgeRef: { current?: ReturnType<typeof createFakeBridge> } = {};
     const run = (req: InjectRequest) => {
@@ -467,8 +473,8 @@ describe('CountryLockPage', () => {
     await waitFor(() => expect(injectButton()).toBeEnabled());
 
     await userEvent.click(injectButton());
-    await openBottomTab('Log');
-    const log = screen.getByRole('tabpanel', { name: 'Log' });
+    await openBottomTab('Hasil inject');
+    const log = await screen.findByLabelText('Log SSH');
     expect(await within(log).findByText(/login password=\*\*\* berhasil/)).toBeInTheDocument();
     expect(log.textContent).not.toContain(FAKE_BRAND_PASSWORD);
 
@@ -502,8 +508,8 @@ describe('CountryLockPage', () => {
     await selectBrandAndFirmware();
     await waitFor(() => expect(injectButton()).toBeEnabled());
     await userEvent.click(injectButton());
-    await openBottomTab('Log');
-    const log = screen.getByRole('tabpanel', { name: 'Log' });
+    await openBottomTab('Hasil inject');
+    const log = await screen.findByLabelText('Log SSH');
     expect(await within(log).findByText(/<img src=x/)).toBeInTheDocument();
     expect(document.querySelector('img')).toBeNull();
   });
@@ -522,7 +528,7 @@ describe('ruang kerja gaya editor (Task 9): struktur dasar', () => {
     setup();
     await screen.findByRole('combobox', { name: 'Merk' });
     expect(screen.getByText('Perangkat target')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /^Kredensial \(/ })).toBeInTheDocument();
+    expect(screen.getAllByText('Kredensial').length).toBeGreaterThan(0);
     // Daftar kosong (bukan hanya angka "0"): pesan hampa menyebut "kredensial", bukan sekadar hitungan.
     expect(screen.getByText('Belum ada kredensial.')).toBeInTheDocument();
   });
@@ -1736,15 +1742,18 @@ describe('pilihan Merk mengikuti profil bundel', () => {
     await pick('Merk', 'Router A');
     await pick('Tipe', 'RB-1');
     expect(combo('Firmware')).toHaveValue('AC 6.x');
-    // "LAMA1" juga tampil di tab "Data perangkat" (selalu terpasang): memeriksa semua kemunculan.
-    expect((await screen.findAllByText('LAMA1')).length).toBeGreaterThan(0);
+    // Tab "Data perangkat" sengaja tetap memuat data terakhir; yang harus kosong adalah bacaan di panel kontrol.
+    const reading = screen.getByRole('region', { name: 'Perangkat terbaca' });
+    expect(await within(reading).findByText('LAMA1')).toBeInTheDocument();
     expect(calls.at(-1)).toMatchObject({ username: 'admin' });
 
     await pick('Merk', 'Router B');
     expect(merk()).toHaveValue('Router B');
     expect(combo('Tipe')).toHaveValue('');
     expect(combo('Firmware')).toHaveValue('');
-    expect(screen.queryAllByText('LAMA1')).toHaveLength(0);
+    expect(
+      within(screen.getByRole('region', { name: 'Perangkat terbaca' })).queryByText('LAMA1'),
+    ).toBeNull();
     expect(await linkOptionNames(screen, 'Tipe')).toEqual(['RB-2']);
     await userEvent.keyboard('{Escape}');
 
