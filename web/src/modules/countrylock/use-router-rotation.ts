@@ -40,7 +40,7 @@ export interface UseRouterRotation {
    */
   computerPort: string | null;
   switchTo(target: string): Promise<RotationResult>;
-  /** Baca ulang status dan kandidat Merk yang dipilih. */
+  /** Baca ulang status, kandidat, dan daftar interface. */
   reload(): void;
   /** Pindahkan `port` dari bridge Merk `fromBrandId` ke bridge Merk `toBrandId`. */
   moveTo(fromBrandId: string, toBrandId: string, port: string): Promise<RotationResult>;
@@ -117,17 +117,18 @@ export function useRouterRotation(bridge: QcBridge, brandId: string | null): Use
     loadStatusAndCandidates();
   }, [supported, brandId, loadStatusAndCandidates]);
 
+  const reload = useCallback(() => {
+    loadStatusAndCandidates();
+    loadInterfaces();
+  }, [loadStatusAndCandidates, loadInterfaces]);
+
   useEffect(() => {
     // I-4a (review akhir): operator bisa berpindah tab/aplikasi lama (mis. WinBox) dan mengubah router di luar
     // sepengetahuan aplikasi ini; tanpa ini status/candidates bisa tampil basi sampai `brandId` berganti.
     if (!supported || !brandId) return;
-    const onFocus = () => {
-      loadStatusAndCandidates();
-      loadInterfaces();
-    };
-    window.addEventListener('focus', onFocus);
-    return () => window.removeEventListener('focus', onFocus);
-  }, [supported, brandId, loadStatusAndCandidates, loadInterfaces]);
+    window.addEventListener('focus', reload);
+    return () => window.removeEventListener('focus', reload);
+  }, [supported, brandId, reload]);
 
   const switchTo = useCallback(
     async (target: string): Promise<RotationResult> => {
@@ -215,7 +216,7 @@ export function useRouterRotation(bridge: QcBridge, brandId: string | null): Use
     computerPort,
     switchTo,
     moveTo,
-    reload: loadStatusAndCandidates,
+    reload,
     setCandidates,
     switching,
   };

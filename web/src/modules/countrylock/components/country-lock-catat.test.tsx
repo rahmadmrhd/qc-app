@@ -18,7 +18,7 @@ vi.mock('@/lib/api', async (importOriginal) => ({
   api: apiMock,
 }));
 vi.mock('sonner', () => ({
-  toast: { success: vi.fn(), error: vi.fn(), dismiss: vi.fn(), loading: vi.fn() },
+  toast: { info: vi.fn(), success: vi.fn(), error: vi.fn(), dismiss: vi.fn(), loading: vi.fn() },
 }));
 
 let me: MeDto;

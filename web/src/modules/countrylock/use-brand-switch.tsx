@@ -159,6 +159,11 @@ export function useBrandSwitch({
       description: `Centang ${port} di daftar kandidat pada baris Interface, lalu pilih port itu.`,
     });
 
+  const announceFollow = (to: ProfileChoice) =>
+    toast.info('Router belum terbaca', {
+      description: `Port perangkat dipindahkan otomatis ke bridge ${to.name} begitu router terbaca.`,
+    });
+
   const request = async (nextId: string) => {
     const from = choices.find((choice) => choice.brandId === brandId);
     const to = choices.find((choice) => choice.brandId === nextId);
@@ -185,9 +190,7 @@ export function useBrandSwitch({
       return;
     }
     if (found.kind === 'unreadable') {
-      toast.info('Router belum terbaca', {
-        description: `Port perangkat dipindahkan otomatis ke bridge ${to.name} begitu router terbaca.`,
-      });
+      announceFollow(to);
     } else if (found.kind === 'occupied') {
       toast.info(`Pasang perangkat ${to.name} di port ${found.port}`, {
         description: `Bridge ${to.bridge} sudah punya port sendiri, jadi router tidak diubah.`,
@@ -201,15 +204,18 @@ export function useBrandSwitch({
     select(nextId);
   };
 
-  const confirm = async ({ from, to, port }: Move) => {
+  const confirm = async ({ current, from, to, port }: Move) => {
     const result = await rotation.moveTo(from.brandId, to.brandId, port);
+    // Merk di panel sudah benar: memilihnya lagi akan mengosongkan Firmware, jadi cukup baca ulang statusnya.
+    const apply = () => (current === to.brandId ? rotation.reload() : select(to.brandId));
     if (result.ok) {
       setPending(null);
-      select(to.brandId);
+      apply();
     } else if (result.outcome === 'unreachable') {
       // Terputus di tengah jalan sama dengan terputus sebelum ditanya: panel berganti, port menyusul.
       setPending({ bridge: to.bridge, preferred: from.bridge });
-      select(to.brandId);
+      announceFollow(to);
+      apply();
     } else fail(`Port ${port} belum pindah ke bridge ${to.name}`, result.outcome);
   };
 

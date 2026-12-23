@@ -281,4 +281,7 @@ test('daftar interface kosong (router putus) tidak menimpa yang sudah ada; fokus
     window.dispatchEvent(new Event('focus'));
   });
   await waitFor(() => expect(result.current.interfaces).toHaveLength(2));
+  next = [port('ether3')];
+  act(() => result.current.reload());
+  await waitFor(() => expect(result.current.interfaces).toHaveLength(1));
 });

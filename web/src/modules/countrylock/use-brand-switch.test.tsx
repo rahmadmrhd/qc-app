@@ -240,12 +240,14 @@ describe('useBrandSwitch: router terputus saat Merk diganti', () => {
   });
 
   test('terputus sesudah operator setuju: Merk tetap berganti dan port menyusul', async () => {
+    const info = vi.spyOn(toast, 'info');
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const t = setup({ results: [{ ok: false, outcome: 'unreachable' }] });
     act(() => screen.getByRole('button', { name: 'Pilih Mikrotik' }).click());
     const button = await screen.findByRole('button', { name: 'Pindahkan dan ganti Merk' });
     act(() => button.click());
     await waitFor(() => expect(t.select).toHaveBeenCalledWith('m'));
+    expect(info).toHaveBeenCalledTimes(1);
     await tick();
     expect(t.moveTo).toHaveBeenCalledTimes(2);
   });
@@ -257,7 +259,11 @@ describe('useBrandSwitch: router terputus saat Merk diganti', () => {
     expect(t.moveTo).not.toHaveBeenCalled();
     expect(await screen.findByRole('alertdialog')).toHaveTextContent('BridgeLain');
     act(() => screen.getByRole('button', { name: 'Pindahkan port' }).click());
+    t.reads.length = 0;
     await waitFor(() => expect(t.moveTo).toHaveBeenCalledWith('x', 'm', 'ether4'));
+    // Status Merk di panel dibaca ulang (tanpa itu inject tertahan), dan pilihan panel tidak direset.
+    await waitFor(() => expect(t.reads).toContain('m'));
+    expect(t.select).toHaveBeenCalledTimes(1);
   });
 
   test('Merk diganti dua kali selagi terputus: port dari Merk paling awal yang menyusul', async () => {
