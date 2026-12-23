@@ -251,6 +251,7 @@ function setup(overrides: Partial<IpcDeps> = {}, withBundle = true) {
     rotationService: {
       interfaces: vi.fn(async () => []),
       switchTo: vi.fn(async () => ({ ok: false as const, outcome: 'unreachable' as const })),
+      moveBridge: vi.fn(),
       status: vi.fn(async () => ({
         activePort: null,
         switching: false,
@@ -2862,6 +2863,40 @@ describe('kanal routerSync (jembatan v18, terapkan selisih router jump)', () => 
 });
 
 describe('kanal routerRotation (jembatan v19, rotasi interface Mode Tunggal)', () => {
+  test('routerRotationMoveTo: bridge asal dan tujuan dari bundel, bukan dari renderer; Merk tak dikenal ditolak', async () => {
+    const moveBridge = vi.fn(async () => ({ ok: true as const, active: 'ether3' }));
+    const options = { host: '192.168.88.1', username: 'admin', password: 'rahasia' };
+    const { call, store } = setup({
+      rotationService: {
+        interfaces: vi.fn(async () => []),
+        switchTo: vi.fn(),
+        moveBridge,
+        status: vi.fn(),
+        candidates: vi.fn(),
+        setCandidates: vi.fn(),
+      },
+      currentBundleOptions: vi.fn(async (brandId: string) =>
+        brandId === 'tak-dikenal'
+          ? null
+          : { options, routerKey: 'sn:A', bridgeName: `bridge-${brandId}` },
+      ),
+    });
+    expect(await call(BRIDGE_CHANNELS.routerRotationMoveTo, 'a', 'b', 'ether3')).toEqual({
+      ok: true,
+      active: 'ether3',
+    });
+    expect(moveBridge).toHaveBeenCalledWith(options, 'sn:A', 'bridge-a', 'bridge-b', 'ether3');
+    expect(await call(BRIDGE_CHANNELS.routerRotationMoveTo, 'a', 'tak-dikenal', 'ether3')).toEqual({
+      ok: false,
+      outcome: 'unreachable',
+    });
+    await expect(
+      call(BRIDGE_CHANNELS.routerRotationMoveTo, 'a', 'b', 'ether3; DROP'),
+    ).rejects.toThrow();
+    expect(moveBridge).toHaveBeenCalledTimes(1);
+    store.close();
+  });
+
   test('routerRotationSwitchTo: meresolusi options/routerKey/bridgeName dari bundel + brandId, meneruskan hasil switchTo', async () => {
     const switchTo = vi.fn(async () => ({ ok: true as const, active: 'ether3' }));
     const currentBundleOptions = vi.fn(async () => ({
@@ -2874,6 +2909,7 @@ describe('kanal routerRotation (jembatan v19, rotasi interface Mode Tunggal)', (
       rotationService: {
         interfaces: vi.fn(async () => []),
         switchTo,
+        moveBridge: vi.fn(),
         status: vi.fn(),
         candidates: vi.fn(),
         setCandidates: vi.fn(),
@@ -2898,6 +2934,7 @@ describe('kanal routerRotation (jembatan v19, rotasi interface Mode Tunggal)', (
       rotationService: {
         interfaces: vi.fn(async () => []),
         switchTo,
+        moveBridge: vi.fn(),
         status: vi.fn(),
         candidates: vi.fn(),
         setCandidates: vi.fn(),
@@ -2916,6 +2953,7 @@ describe('kanal routerRotation (jembatan v19, rotasi interface Mode Tunggal)', (
       rotationService: {
         interfaces: vi.fn(async () => []),
         switchTo: vi.fn(),
+        moveBridge: vi.fn(),
         status,
         candidates: vi.fn(),
         setCandidates: vi.fn(),
@@ -2941,6 +2979,7 @@ describe('kanal routerRotation (jembatan v19, rotasi interface Mode Tunggal)', (
       rotationService: {
         interfaces,
         switchTo: vi.fn(),
+        moveBridge: vi.fn(),
         status: vi.fn(),
         candidates: vi.fn(),
         setCandidates: vi.fn(),
@@ -2972,6 +3011,7 @@ describe('kanal routerRotation (jembatan v19, rotasi interface Mode Tunggal)', (
       rotationService: {
         interfaces: vi.fn(async () => []),
         switchTo: vi.fn(),
+        moveBridge: vi.fn(),
         status: vi.fn(),
         candidates: vi.fn(),
         setCandidates,
@@ -2996,6 +3036,7 @@ describe('kanal routerRotation (jembatan v19, rotasi interface Mode Tunggal)', (
       rotationService: {
         interfaces: vi.fn(async () => []),
         switchTo,
+        moveBridge: vi.fn(),
         status: vi.fn(),
         candidates: vi.fn(),
         setCandidates: vi.fn(),

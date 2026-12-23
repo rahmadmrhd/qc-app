@@ -97,6 +97,8 @@ export interface SingleDeviceFormProps {
   draftNotLoading: boolean;
   deviceWebSupported: boolean;
   /** Ganti Merk; dipanggil hanya bila `id` baru DAN berbeda dari `brandId` (guard yang sama dipindahkan dari kartu asli). */
+  /** Jembatan bisa memindahkan port ke bridge Merk lain (v21); Merk beda bridge tidak perlu dikunci. */
+  brandMoveSupported?: boolean;
   onSelectBrand(id: string): void;
   onSelectTipe(item: CatalogItemDto | null): void;
   onSelectFirmware(code: string): void;
@@ -137,6 +139,7 @@ export function SingleDeviceForm({
   injectBlocker,
   draftNotLoading,
   deviceWebSupported,
+  brandMoveSupported = false,
   onSelectBrand,
   onSelectTipe,
   onSelectFirmware,
@@ -165,10 +168,12 @@ export function SingleDeviceForm({
         placeholder={brandChoices.length === 0 ? 'Belum ada profil Merk' : 'Pilih merk'}
         value={brandId}
         options={brandChoices.map((choice) => {
-          // Gerbang K2 (keputusan pemilik 2026-12-13): ganti Merk diblokir HANYA bila Merk kandidat berbeda
+          // Sejak jembatan v21 port ikut dipindahkan saat Merk diganti (`use-brand-switch.tsx`), jadi gerbang ini hanya
+          // untuk desktop lama. Gerbang K2 (keputusan pemilik 2026-12-13): ganti Merk diblokir HANYA bila Merk kandidat berbeda
           // bridge Mode Tunggal dari Merk AKTIF, DAN rotasi sudah pernah terjadi (`activePort` terisi) -- belum
           // pernah rotasi berarti belum ada bridge yang perlu dilindungi, jadi Merk bebas diganti.
           const blocked =
+            !brandMoveSupported &&
             routerRotation.status?.activePort != null &&
             currentBridgeName !== '' &&
             choice.bridge !== currentBridgeName;
@@ -176,7 +181,7 @@ export function SingleDeviceForm({
             id: choice.brandId,
             label: choice.name,
             disabled: blocked,
-            description: blocked ? 'Rotasi interface sedang berjalan di bridge lain' : undefined,
+            description: blocked ? 'Port perangkat masih di bridge lain' : undefined,
           };
         })}
         // Mengosongkan field tidak membuang pilihan: Merk hanya diganti, tak dilepas.
@@ -184,7 +189,7 @@ export function SingleDeviceForm({
           if (id !== null && id !== brandId) onSelectBrand(id);
         }}
         localFilter
-        disabled={state.injecting || brandChoices.length === 0}
+        disabled={state.injecting || routerRotation.switching || brandChoices.length === 0}
       />
       <div className={showTipe ? 'grid grid-cols-2 gap-4' : ''}>
         {showTipe ? (

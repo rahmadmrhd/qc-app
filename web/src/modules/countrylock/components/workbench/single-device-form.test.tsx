@@ -583,6 +583,24 @@ describe('SingleDeviceForm', () => {
       bridge: 'BridgeAll',
     };
 
+    test('jembatan yang bisa memindahkan port: Merk beda bridge tetap dapat dipilih', async () => {
+      const onSelectBrand = vi.fn();
+      render(
+        <SingleDeviceForm
+          {...propsWithRotation({
+            currentBridge: 'BridgeAll',
+            activePort: 'ether2',
+            brandChoices: [BRAND_CHOICE, otherBridgeChoice],
+            brandMoveSupported: true,
+            onSelectBrand,
+          })}
+        />,
+      );
+      await userEvent.click(screen.getByRole('combobox', { name: 'Merk' }));
+      await userEvent.click(await screen.findByRole('option', { name: 'Ubiquiti Lain' }));
+      expect(onSelectBrand).toHaveBeenCalledWith('brand-2');
+    });
+
     test('Merk beda bridge dinonaktifkan HANYA bila activePort sudah terisi', async () => {
       render(
         <SingleDeviceForm

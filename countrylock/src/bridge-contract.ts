@@ -378,6 +378,11 @@ export interface QcBridge {
     candidates(brandId: string): Promise<{ computerPort: string | null; selected: string[] }>;
     setCandidates(brandId: string, selected: string[]): Promise<void>;
     switchTo(brandId: string, target: string): Promise<RotationResult>;
+    /**
+     * Jembatan v21 (`ROUTER_BRAND_MOVE_BRIDGE_VERSION`): memindahkan `port` dari bridge Mode Tunggal Merk
+     * `fromBrandId` ke bridge Merk `toBrandId`. Kedua nama bridge diresolusi proses utama dari bundel.
+     */
+    moveTo(fromBrandId: string, toBrandId: string, port: string): Promise<RotationResult>;
     /** `null` = tak ada bundel/`brandId` aktif (BUKAN status drift palsu). */
     status(brandId: string): Promise<RotationStatus | null>;
   };
@@ -827,6 +832,7 @@ export const BRIDGE_ARGS = {
   // 64 adalah pilihan implementer: router jump wajar punya puluhan port fisik maksimal, bukan ratusan.
   routerRotationSetCandidates: z.tuple([BrandIdSchema, z.array(InterfaceNameSchema).max(64)]),
   routerRotationSwitchTo: z.tuple([BrandIdSchema, InterfaceNameSchema]),
+  routerRotationMoveTo: z.tuple([BrandIdSchema, BrandIdSchema, InterfaceNameSchema]),
   routerRotationStatus: z.tuple([BrandIdSchema]),
   deviceWebOpen: z.tuple([DeviceWebTargetSchema]),
   deviceWebReload: z.tuple([]),

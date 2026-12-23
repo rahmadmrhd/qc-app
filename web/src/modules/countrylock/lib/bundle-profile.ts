@@ -19,8 +19,8 @@ export interface ProfileChoice {
   brandId: string;
   driver: Brand;
   name: string;
-  /** Bridge Mode Tunggal profil (`modes.single.interfaceBridge`); dipakai gerbang K2 (Task 7 Ruling, rotasi
-   *  interface): opsi Merk berbeda bridge dinonaktifkan di `LinkField` saat rotasi sudah pernah terjadi. */
+  /** Bridge Mode Tunggal profil (`modes.single.interfaceBridge`); ganti Merk beda bridge memindahkan port
+   *  perangkat (`use-brand-switch.tsx`), di desktop lama opsinya dinonaktifkan selama ada port aktif. */
   bridge: string;
 }
 

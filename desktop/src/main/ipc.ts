@@ -814,6 +814,23 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
     },
   );
 
+  handle(BRIDGE_CHANNELS.routerRotationMoveTo, async (_event, ...args): Promise<RotationResult> => {
+    const [fromBrandId, toBrandId, port] = parseArgs(BRIDGE_ARGS.routerRotationMoveTo, args);
+    const from = await deps.currentBundleOptions(fromBrandId);
+    const to = await deps.currentBundleOptions(toBrandId);
+    // Router atau bundel berganti di antara dua pembacaan: jangan menulis apa pun.
+    if (!from || !to || from.routerKey !== to.routerKey) {
+      return { ok: false, outcome: 'unreachable' };
+    }
+    return deps.rotationService.moveBridge(
+      to.options,
+      to.routerKey,
+      from.bridgeName,
+      to.bridgeName,
+      port,
+    );
+  });
+
   // `RotationStatus | null` (BUKAN status drift palsu) saat tak ada bundel/brandId aktif -- tipe balik
   // `QcBridgeRouterRotation.status` sudah mendeklarasikan `| null` sejak task 5.
   handle(

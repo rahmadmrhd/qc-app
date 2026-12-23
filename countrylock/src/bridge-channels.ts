@@ -16,8 +16,10 @@
  * interface Mode Tunggal, fase 6 potongan): pindah port aktif ke router jump tanpa colok-cabut kabel; di
  * jembatan lama baris Interface tidak tampil, `UI_MIN_BRIDGE_VERSION` tidak naik. v20: `bundle.apply` (tombol Terapkan
  * untuk bundel yang diunduh selama inject); jembatan lama mengganti bundel sendiri, `UI_MIN_BRIDGE_VERSION` tidak naik.
+ * v21: `routerRotation.moveTo` (ganti Merk beda bridge memindahkan port perangkat); di jembatan lama Merk beda bridge
+ * tetap nonaktif selama ada port aktif, `UI_MIN_BRIDGE_VERSION` tidak naik.
  */
-export const BRIDGE_VERSION = 20;
+export const BRIDGE_VERSION = 21;
 export const MIN_BRIDGE_VERSION = 2;
 
 /** Kanal `ipcMain.handle` (permintaan-jawaban): `qc:<grup>:<aksi>`. */
@@ -103,6 +105,7 @@ export const BRIDGE_CHANNELS = {
   routerRotationCandidates: 'qc:routerrotation:candidates',
   routerRotationSetCandidates: 'qc:routerrotation:setCandidates',
   routerRotationSwitchTo: 'qc:routerrotation:switchTo',
+  routerRotationMoveTo: 'qc:routerrotation:moveTo',
   routerRotationStatus: 'qc:routerrotation:status',
 } as const satisfies Record<string, string>;
 
@@ -235,3 +238,5 @@ export const ROUTER_SYNC_BRIDGE_VERSION = 18;
  * dinaikkan.
  */
 export const ROUTER_ROTATION_BRIDGE_VERSION = 19;
+/** Jembatan paling rendah yang punya `routerRotation.moveTo` (pindah port perangkat ke bridge Merk lain). */
+export const ROUTER_BRAND_MOVE_BRIDGE_VERSION = 21;

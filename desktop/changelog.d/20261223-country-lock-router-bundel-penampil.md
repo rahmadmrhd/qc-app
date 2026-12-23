@@ -5,3 +5,4 @@ change(countrylock): sinkron router hanya dari info Router di bilah status, berw
 feat(countrylock): bundel baru selama inject atau batch hanya diunduh lalu menunggu tombol Terapkan bundel atau aplikasi dibuka kembali
 change(countrylock): unduhan bundel tidak lagi menahan inject di batch Multi yang sedang berjalan
 feat(countrylock): info Router memperingatkan bila semua DHCP Server di satu bridge nonaktif
+feat(countrylock): ganti Merk beda bridge memindahkan port perangkat di router setelah konfirmasi

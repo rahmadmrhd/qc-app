@@ -425,6 +425,9 @@ Prasyarat: minimal satu Tipe `isCountryLock` aktif terhubung ke Form QC aktif di
 | T10 | Terbitkan bundel lain selagi pemberitahuan T8 masih tampil | Nomor di pemberitahuan berganti ke yang terbaru; bundel tidak berganti sendiri | |
 | T11 | Mulai batch Multi, lalu terbitkan bundel baru | Inject baru di batch itu tetap berjalan selama unduhan | |
 | T12 | Nonaktifkan semua DHCP Server di satu bridge router | Dalam sekitar 1 menit info Router memperingatkan "DHCP nonaktif"; inject tidak ditahan | |
+| T13 | Mode Tunggal: ganti Merk ke Merk yang bridge-nya berbeda dan kosong, lalu setujui | Dialog menyebut port dan kedua bridge; port berpindah di router, port komputer tidak berubah, Merk berganti | |
+| T14 | Ulangi T13 dengan bridge Merk baru yang tidak ada di router | Port kembali ke bridge lama, Merk tetap, alasan tampil | |
+| T15 | Ganti ke Merk yang bridge-nya sudah punya port perangkat | Merk langsung berganti, port yang dipakai disebut, router tidak berubah | |
 | T7 | Ubah pengaturan router di bundel sehingga router belum sinkron | Info Router di bilah status berwarna peringatan "belum sinkron"; tombol terapkan hanya ada di sana | |
 
 ## Pengisian hasil

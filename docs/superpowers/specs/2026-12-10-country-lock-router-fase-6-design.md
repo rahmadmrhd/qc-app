@@ -22,7 +22,7 @@ Operator mencolok beberapa perangkat fisik ke beberapa port ethernet router jump
 - N2. Menulis penanda `qc-state` di router (lihat §5, keputusan K1) — menunggu fase 5b yang benar-benar menyinkronkan bundel.
 - N3. Gerbang inject berbasis `routerHash`/pemeriksaan sebelum-inject penuh (§5.7 spek induk) — itu fase 5b/6 lanjutan.
 - N4. Setup router dari pabrik, paralel Mikrotik wireless-only, jalur darurat lapis 2.
-- N5. Ganti Merk sambil Mode Tunggal aktif (lihat §5, keputusan K2: diblokir, bukan transaksi pindah profil).
+- N5. (Dicabut 2026-12-23: ganti Merk kini memindahkan port, lihat K2.)
 
 **Anti-tujuan**
 - A1. Router pernah berada tanpa SATU PUN port aktif selama transaksi (kecuali port komputer sendiri).
@@ -46,7 +46,7 @@ Operator mencolok beberapa perangkat fisik ke beberapa port ethernet router jump
 | Penanda router | Tidak menulis `qc-state` di fase 6 ini | Menulis `mode` ke marker yang sama dengan fase 5a membaca `routerHash`: risiko sinyal palsu "sinkron" sebelum fase 5b benar-benar ada (N2) |
 | Sumber kebenaran mode saat ini | Dibaca ulang dari router (hitung port aktif) tiap kali dibutuhkan, TIDAK disimpan sebagai state tepercaya di komputer (prinsip §5.7) | Menyimpan `currentIndex` di komputer sebagai kebenaran: menyimpang dari prinsip "router satu-satunya sumber kebenaran" yang sudah disetujui pemilik |
 | Pilihan kandidat interface | Lokal (`localStorage`/SQLite proses utama, pola `draft-store.ts`), dikunci ke identitas router (MAC bridge atau `identity`+`board` sebagai cadangan, sama dengan pengenal MNDP fase 5a) | Di server/bundel: spek induk B3 eksplisit melarang ("kecuali dua pilihan lokal... §5.7 interface router yang aktif") |
-| Ganti Merk saat Mode Tunggal aktif | Diblokir dengan pesan (K2) | Transaksi otomatis pindah profil: menambah kombinasi kasus gagal-sebagian yang signifikan untuk potongan pertama ini |
+| Ganti Merk saat Mode Tunggal aktif | Port perangkat dipindahkan ke bridge Merk baru setelah konfirmasi (K2, diubah 2026-12-23) | Diblokir dengan pesan (berlaku 2026-12-10 sampai 2026-12-23): praktis selalu terkunci karena `activePort` terisi selama ada port di bridge |
 
 ## 5. Rancangan
 
@@ -101,9 +101,15 @@ Spek induk `2026-11-28-country-lock-sync-bundel-design.md` §5.7: tambahkan cata
 
 K1. **Fase 6 potongan ini TIDAK menulis penanda `qc-state` di router.** Diusulkan perancang 2026-12-10, disetujui pemilik produk 2026-12-10 (pemilik: "ikuti urutan sesuai spek saja" — dibaca sebagai: jalankan urutan transaksi §5.7 apa adanya; marker tetap menunggu fase 5b karena spek sendiri menjadikan `routerHash` bagian dari proses SINKRON, bukan rotasi). Alasan: tanpa sinkron penuh, menulis `routerHash` ke marker akan membuat kartu Router (fase 5a) salah melaporkan "sinkron". Ditinjau ulang saat fase 5b dibangun.
 
-K2. **Ganti Merk sambil Mode Tunggal aktif diblokir**, bukan transaksi otomatis pindah profil bridge/DHCP. Pilihan perancang 2026-12-10 (pemilik dapat mengubah) — §5.7 tidak membahas skenario ini secara eksplisit; diambil pilihan yang paling sederhana dan paling kecil risikonya untuk potongan pertama.
+K2. **Diubah 2026-12-23 oleh pemilik produk: Merk selalu dapat dipilih.** Bila bridge Mode Tunggal Merk baru berbeda dan bridge lama masih punya port perangkat, aplikasi meminta konfirmasi lalu memindahkan port itu ke bridge Merk baru (`routerRotation.moveTo`, jembatan v21). Alasan: blokir lama praktis selalu aktif, karena `activePort` terisi selama ada port di bridge, bukan hanya sesudah rotasi, sehingga operator tidak dapat berganti Merk. Aturannya:
+- Urutan hapus lalu tambah (kebalikan K3), karena RouterOS hanya mengizinkan satu interface menjadi port satu bridge. Bila gagal ditambah, port dikembalikan ke bridge lama. Hasil ditentukan pembacaan ulang router; gagal = Merk tetap yang lama.
+- Port komputer tidak pernah dipindah, dan pemindahan memakai gerbang sibuk yang sama dengan rotasi (`canWriteRouter()`).
+- [Pilihan implementer] Bridge Merk baru yang sudah punya port perangkat: Merk langsung diganti tanpa mengubah router, dan operator diberi tahu port mana yang dipakai. Lebih dari satu port perangkat di bridge lama: operator diminta memilih satu Interface dulu.
+- Desktop berjembatan di bawah v21 tetap memakai blokir lama.
 
-**Keputusan pemilik 2026-12-13 (menutup pertanyaan terbuka di atas, ditemukan saat review rencana implementasi): kapan tepatnya blokir berlaku.** K2 di atas tidak menjelaskan KAPAN blokir berlaku — apakah begitu rotasi pertama terjadi (mengunci Merk permanen sepanjang sesi), sepanjang form berada di Mode Tunggal (terlepas dari bridge/rotasi), atau hanya bila bridge benar-benar beda. Pemilik produk memilih: **blokir Merk HANYA bila Merk kandidat punya `modes.single.interfaceBridge` yang BERBEDA dari bridge Merk yang sedang dipilih, DAN `status.activePort` router ini sudah terisi** (belum pernah rotasi = tak ada bridge yang sedang dipakai untuk dilindungi, Merk bebas diganti; Merk kandidat SE-BRIDGE dengan Merk saat ini tetap dapat dipilih kapan saja). Alasan: mencegah port menjadi yatim di bridge lain (bahaya nyata yang dimaksud K2) tanpa mengunci operator dari workflow normal "ganti Merk untuk device berikutnya" ketika Merk-Merk itu kebetulan berbagi bridge yang sama. Diimplementasikan sebagai gerbang UI per-opsi pada field Merk (opsi beda-bridge dinonaktifkan dengan keterangan), bukan penolakan di layanan rotasi.
+Teks asli 2026-12-10: **Ganti Merk sambil Mode Tunggal aktif diblokir**, bukan transaksi otomatis pindah profil bridge/DHCP. Pilihan perancang 2026-12-10 (pemilik dapat mengubah) — §5.7 tidak membahas skenario ini secara eksplisit; diambil pilihan yang paling sederhana dan paling kecil risikonya untuk potongan pertama.
+
+**Keputusan pemilik 2026-12-13, digantikan keputusan 2026-12-23 di atas (menutup pertanyaan terbuka di atas, ditemukan saat review rencana implementasi): kapan tepatnya blokir berlaku.** K2 di atas tidak menjelaskan KAPAN blokir berlaku — apakah begitu rotasi pertama terjadi (mengunci Merk permanen sepanjang sesi), sepanjang form berada di Mode Tunggal (terlepas dari bridge/rotasi), atau hanya bila bridge benar-benar beda. Pemilik produk memilih: **blokir Merk HANYA bila Merk kandidat punya `modes.single.interfaceBridge` yang BERBEDA dari bridge Merk yang sedang dipilih, DAN `status.activePort` router ini sudah terisi** (belum pernah rotasi = tak ada bridge yang sedang dipakai untuk dilindungi, Merk bebas diganti; Merk kandidat SE-BRIDGE dengan Merk saat ini tetap dapat dipilih kapan saja). Alasan: mencegah port menjadi yatim di bridge lain (bahaya nyata yang dimaksud K2) tanpa mengunci operator dari workflow normal "ganti Merk untuk device berikutnya" ketika Merk-Merk itu kebetulan berbagi bridge yang sama. Diimplementasikan sebagai gerbang UI per-opsi pada field Merk (opsi beda-bridge dinonaktifkan dengan keterangan), bukan penolakan di layanan rotasi.
 
 K3. **Urutan transaksi (tambah dulu, baru hapus) diambil persis dari §5.7**, membalik urutan legacy `SwitchBridgePort` (hapus dulu). Disetujui pemilik produk 2026-12-10 ("ikuti urutan sesuai spek saja").
 

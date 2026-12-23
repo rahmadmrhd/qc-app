@@ -3,7 +3,10 @@
 // punya `onChange` (task 5) -- status hanya dimuat saat `brandId` berubah, atau diperbarui OPTIMISTIK setelah
 // `switchTo` sukses (lihat di bawah), tanpa polling latar (operator memicu sendiri lewat tombol/dropdown).
 
-import { ROUTER_ROTATION_BRIDGE_VERSION } from '@countrylock/bridge-channels';
+import {
+  ROUTER_BRAND_MOVE_BRIDGE_VERSION,
+  ROUTER_ROTATION_BRIDGE_VERSION,
+} from '@countrylock/bridge-channels';
 import type {
   QcBridge,
   RotationResult,
@@ -21,6 +24,11 @@ export function supportsRouterRotation(bridge: QcBridge | null): bridge is QcBri
   );
 }
 
+/** Jembatan bisa memindahkan port ke bridge Merk lain (v21); tanpa itu Merk beda bridge tetap dikunci. */
+export function supportsBrandMove(bridge: QcBridge | null): bridge is QcBridge {
+  return supportsRouterRotation(bridge) && bridge.version >= ROUTER_BRAND_MOVE_BRIDGE_VERSION;
+}
+
 export interface UseRouterRotation {
   status: RotationStatus | null;
   interfaces: RouterInterface[];
@@ -32,6 +40,8 @@ export interface UseRouterRotation {
    */
   computerPort: string | null;
   switchTo(target: string): Promise<RotationResult>;
+  /** Pindahkan `port` ke bridge Merk `toBrandId` (ganti Merk beda bridge). */
+  moveTo(toBrandId: string, port: string): Promise<RotationResult>;
   setCandidates(selected: string[]): void;
   switching: boolean;
 }
@@ -155,6 +165,27 @@ export function useRouterRotation(bridge: QcBridge, brandId: string | null): Use
     [bridge, supported, brandId],
   );
 
+  const moveTo = useCallback(
+    async (toBrandId: string, port: string): Promise<RotationResult> => {
+      if (switchingRef.current) return { ok: false, outcome: 'busy' };
+      if (!supportsBrandMove(bridge) || !brandId) return { ok: false, outcome: 'unreachable' };
+      switchingRef.current = true;
+      setSwitching(true);
+      try {
+        const result = await bridge.routerRotation
+          .moveTo(brandId, toBrandId, port)
+          .catch((): RotationResult => ({ ok: false, outcome: 'unreachable' }));
+        // Gagal bisa menyisakan port di luar bridge: baca ulang keadaan nyata untuk Merk yang tetap dipilih.
+        if (!result.ok) loadStatusAndCandidates();
+        return result;
+      } finally {
+        switchingRef.current = false;
+        if (aliveRef.current) setSwitching(false);
+      }
+    },
+    [bridge, brandId, loadStatusAndCandidates],
+  );
+
   const setCandidates = useCallback(
     (selected: string[]) => {
       setCandidatesState(selected);
@@ -167,5 +198,14 @@ export function useRouterRotation(bridge: QcBridge, brandId: string | null): Use
     [bridge, supported, brandId],
   );
 
-  return { status, interfaces, candidates, computerPort, switchTo, setCandidates, switching };
+  return {
+    status,
+    interfaces,
+    candidates,
+    computerPort,
+    switchTo,
+    moveTo,
+    setCandidates,
+    switching,
+  };
 }

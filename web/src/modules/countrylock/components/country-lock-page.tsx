@@ -42,6 +42,7 @@ import {
 import { shiftCandidate } from '../lib/rotation-nav';
 import { tipeOptionsFor } from '../lib/type-firmware';
 import { useAutoDeviceWeb } from '../use-auto-device-web';
+import { useBrandSwitch } from '../use-brand-switch';
 import { useCatalog } from '../use-catalog';
 import { routerSyncBlockerOf, useCountryLock } from '../use-country-lock';
 import { useDeviceWeb } from '../use-device-web';
@@ -51,7 +52,7 @@ import { useMulti } from '../use-multi';
 import { useMultiBrand } from '../use-multi-brand';
 import { useNetwork } from '../use-network';
 import { useRouter } from '../use-router';
-import { supportsRouterRotation } from '../use-router-rotation';
+import { supportsBrandMove, supportsRouterRotation } from '../use-router-rotation';
 import { useViewerFold } from '../use-viewer-fold';
 import { useWorkbenchHeight } from '../use-workbench-height';
 import { useWorkbenchLayout } from '../use-workbench-layout';
@@ -366,6 +367,15 @@ export function CountryLockPage({
     !paletteOpen,
   );
 
+  const brandChoices = profileChoices(bundle, catalog.snapshot?.catalog.items ?? []);
+  const brandSwitch = useBrandSwitch({
+    bridge,
+    rotation: routerRotation,
+    brandId,
+    choices: brandChoices,
+    disabled: state.injecting,
+    select: (id) => actions.select(id, null),
+  });
   if (loading) {
     return <p className="p-4 text-sm text-muted-foreground">Memuat bundel Country Lock...</p>;
   }
@@ -374,7 +384,6 @@ export function CountryLockPage({
   const missingDeviceIp = profile !== null && deviceIp === '';
   const syncError = bundleStatus && bundle ? bundleErrorMessage(bundleStatus) : null;
   const catalogItems = catalog.snapshot?.catalog.items ?? [];
-  const brandChoices = profileChoices(bundle, catalogItems);
   const tipeItems = tipeOptionsFor(catalogItems, profile);
   const firmwareChoices = profile ? firmwaresOf(bundle, profile.driver, profile.brandId) : [];
   const catalogReady = catalog.snapshot !== null;
@@ -455,7 +464,8 @@ export function CountryLockPage({
       injectBlocker={injectBlocker}
       draftNotLoading={draft.status !== 'loading'}
       deviceWebSupported={deviceWeb.supported}
-      onSelectBrand={(id) => actions.select(id, null)}
+      brandMoveSupported={supportsBrandMove(bridge)}
+      onSelectBrand={(id) => void brandSwitch.request(id)}
       onSelectTipe={actions.selectTipe}
       onSelectFirmware={(code) => {
         if (brandId) actions.select(brandId, code);
@@ -884,6 +894,8 @@ export function CountryLockPage({
         onSubmit={actions.submitCredentials}
         onCancel={actions.dismissCredentials}
       />
+
+      {brandSwitch.dialog}
 
       <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} commands={commands} />
     </>

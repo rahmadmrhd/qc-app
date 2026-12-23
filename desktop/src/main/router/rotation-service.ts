@@ -56,6 +56,14 @@ export interface RotationService {
     bridgeName: string,
     target: string,
   ): Promise<RotationResult>;
+  /** Ganti Merk beda bridge: pindahkan `port` dari `fromBridge` ke `toBridge` (keputusan pemilik 2026-12-23). */
+  moveBridge(
+    options: ProbeRouterOptions,
+    routerKey: string,
+    fromBridge: string,
+    toBridge: string,
+    port: string,
+  ): Promise<RotationResult>;
   status(
     options: ProbeRouterOptions,
     routerKey: string,
@@ -178,6 +186,83 @@ export function createRotationService(deps: RotationServiceDeps): RotationServic
     }
   }
 
+  /**
+   * Berbeda dari `switchTo`, urutannya hapus dulu baru tambah: RouterOS hanya mengizinkan satu interface menjadi port
+   * satu bridge. Karena itu kegagalan menambah dikembalikan ke `fromBridge`. Hasil ditentukan pembacaan ulang router,
+   * bukan jawaban tiap perintah (jawaban dapat hilang walau router sudah berubah). Jurnal ada di kunci `fromBridge`
+   * karena Merk tetap yang lama bila gagal: baris Interface-nya yang memperlihatkan sisa kegagalan.
+   */
+  async function moveBridge(
+    options: ProbeRouterOptions,
+    routerKey: string,
+    fromBridge: string,
+    toBridge: string,
+    port: string,
+  ): Promise<RotationResult> {
+    if (!deps.tryAcquire()) return { ok: false, outcome: 'busy' };
+    const key = storeKey(routerKey, fromBridge);
+    inFlightKeys.add(key);
+    try {
+      const computerPort = await deps.computerPort(options);
+      if (computerPort === null) return { ok: false, outcome: 'unreachable' };
+      if (port === computerPort || toBridge === '' || fromBridge === toBridge) {
+        return { ok: false, outcome: 'verify-failed' };
+      }
+      const known = await deps.rest.listInterfaces(options);
+      const before = await deps.rest.listBridgePorts(options);
+      if (!known.ok || !before.ok) return { ok: false, outcome: 'unreachable' };
+
+      // Renderer tak tepercaya: hanya satu-satunya port perangkat fisik di bridge lama yang boleh pindah, dan hanya ke
+      // bridge yang belum punya port perangkat (dua port aktif = drift 'half').
+      const devicePorts = (bridge: string) =>
+        before.ports.filter((p) => p.bridge === bridge && p.interface !== computerPort);
+      const sources = devicePorts(fromBridge);
+      const source = sources[0];
+      if (
+        source === undefined ||
+        sources.length > 1 ||
+        source.interface !== port ||
+        devicePorts(toBridge).length > 0 ||
+        !known.interfaces.some((iface) => iface.name === port && iface.type === 'ether')
+      ) {
+        return { ok: false, outcome: 'verify-failed' };
+      }
+
+      deps.store.journal.set(key, {
+        from: port,
+        to: port,
+        bridge: fromBridge,
+        startedAt: new Date().toISOString(),
+      });
+
+      const removed = await deps.rest.removeBridgePort(options, source.id);
+      if (removed.ok) {
+        await deps.rest.addBridgePort(options, { bridge: toBridge, interface: port });
+      }
+
+      const after = await deps.rest.listBridgePorts(options);
+      if (!after.ok) return { ok: false, outcome: 'unreachable' };
+      let bridge = after.ports.find((p) => p.interface === port)?.bridge ?? null;
+      if (bridge === toBridge) {
+        await deps.rest.clearArp(options);
+        deps.store.journal.clear(key);
+        return { ok: true, active: port };
+      }
+      if (bridge === null) {
+        const restored = await deps.rest.addBridgePort(options, {
+          bridge: fromBridge,
+          interface: port,
+        });
+        if (restored.ok) bridge = fromBridge;
+      }
+      if (bridge === fromBridge) deps.store.journal.clear(key);
+      return { ok: false, outcome: 'verify-failed' };
+    } finally {
+      inFlightKeys.delete(key);
+      deps.release();
+    }
+  }
+
   async function status(
     options: ProbeRouterOptions,
     routerKey: string,
@@ -244,5 +329,5 @@ export function createRotationService(deps: RotationServiceDeps): RotationServic
     deps.store.candidates.set(storeKey(routerKey, bridgeName), selected);
   }
 
-  return { interfaces, switchTo, status, candidates, setCandidates };
+  return { interfaces, switchTo, moveBridge, status, candidates, setCandidates };
 }
