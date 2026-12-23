@@ -49,7 +49,9 @@ export function useBundle(bridge: QcBridge): UseBundle {
       bridge.bundle
         .get()
         .then((next) => {
-          if (!cancelled) setBundle(next);
+          // Bundel terbit tak pernah berubah isinya: nomor sama = objek lama dipertahankan, agar pemeriksaan berkala tak
+          // memicu ulang efek halaman yang bergantung pada bundel.
+          if (!cancelled) setBundle((old) => (old && next?.number === old.number ? old : next));
         })
         .catch(() => {
           if (!cancelled) setBundle(null);

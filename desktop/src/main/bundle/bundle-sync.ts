@@ -37,7 +37,8 @@ export interface BundleSyncDeps {
 
 export interface BundleSync {
   /** Sinkron sekarang; panggilan serentak berbagi satu proses. Tidak pernah melempar. */
-  refresh(options?: { force?: boolean }): Promise<BundleStatus>;
+  /** `quiet` = pemeriksaan berkala: tahap "Memeriksa" tidak diterbitkan, jadi status dan galat terakhir tak berkedip. */
+  refresh(options?: { force?: boolean; quiet?: boolean }): Promise<BundleStatus>;
   status(): BundleStatus;
   /** Dipanggil `BundleSession`: terbitkan nomor aktif/siap terbaru dan tanda bundel lokal rusak atau tak terbaca. */
   sessionChanged(change: BundleSessionChange): void;
@@ -529,10 +530,10 @@ export function createBundleSync(deps: BundleSyncDeps): BundleSync {
     });
   }
 
-  async function run(): Promise<BundleStatus> {
+  async function run(quiet: boolean): Promise<BundleStatus> {
     const token = deps.token;
     if (token === null) return publish({ ...current, state: 'disabled', error: null });
-    progressTo('manifest');
+    if (!quiet) progressTo('manifest');
     try {
       const state = store.readState();
       const latest = state.ready ?? state.active;
@@ -678,7 +679,7 @@ export function createBundleSync(deps: BundleSyncDeps): BundleSync {
         return Promise.resolve(this.status());
       }
       lastStartedAt = now();
-      running = run().finally(() => {
+      running = run(options?.quiet === true).finally(() => {
         running = null;
       });
       return running;

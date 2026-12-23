@@ -74,6 +74,19 @@ export function bundleProgressDetail(status: BundleStatus): string {
   return `${label} · ${bundleProgressPercent(status)}% (${sizes})`;
 }
 
+/** Label segmen bundel di bilah status: progres selama sinkron, selain itu nomor aktif dan nomor yang masih menunggu. */
+export function bundleBarLabel(status: BundleStatus | null, activeNumber: number): string {
+  if (status?.state === 'syncing') {
+    const percent = status.phase === 'download' ? bundleProgressPercent(status) : null;
+    return percent === null ? `${bundlePhaseLabel(status)}…` : `Mengunduh bundel ${percent}%`;
+  }
+  const waiting = status?.readyNumber ?? null;
+  const label = `Bundel nomor ${activeNumber}`;
+  return waiting === null || waiting === activeNumber
+    ? label
+    : `${label} · nomor ${waiting} menunggu inject selesai`;
+}
+
 /** Persentase satu berkas yang sedang diunduh. */
 export function bundleFilePercent(file: BundleActiveDownload): number {
   return bytePercent(file.received, file.size);

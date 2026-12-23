@@ -131,6 +131,9 @@ protocol.registerSchemesAsPrivileged([
   { scheme: APP_SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true } },
 ]);
 
+/** Jarak pemeriksaan bundel Country Lock selama jendela terlihat. */
+const BUNDLE_POLL_MS = 60 * 1000;
+
 function uiRoot(): string {
   // Terkemas: UI dasar di samping asar. Pengembangan: hasil `bun run build:web` (atau `bun run build`).
   return app.isPackaged
@@ -1243,19 +1246,18 @@ function runApp(): void {
     runCatalog(0);
     mainWindow.on('focus', () => runCatalog(10 * 60 * 1000));
     setInterval(() => runCatalog(0), 60 * 60 * 1000).unref();
-    // Sinkron bundel Country Lock dengan pola yang sama (saat dibuka, fokus dengan jarak >= 10 menit, tiap jam). "Halaman
-    // dibuka" ditangani renderer lewat `bundle.sync()` tanpa `force`, sehingga jarak minimum 30 dtk mesin sinkron berlaku;
+    // Bundel Country Lock: diperiksa saat dibuka, saat jendela fokus, dan tiap menit selama jendela terlihat (keputusan
+    // pemilik 2026-12-23: bundel baru harus sampai tanpa membuka ulang aplikasi). Server menjawab 304 bila tak ada yang
+    // baru; batas 600 permintaan per 10 menit per IP cukup untuk sekitar 50 komputer di satu jaringan. "Halaman dibuka" ditangani renderer lewat `bundle.sync()` tanpa `force`, sehingga jarak minimum 30 dtk mesin sinkron berlaku;
     // hanya tombol manual yang memakai `force`. `refresh` tak pernah melempar; tanpa token (build tanpa katalog) tak
     // menyentuh jaringan.
-    let lastBundleSync = 0;
-    const runBundleSync = (minGapMs: number): void => {
-      if (Date.now() - lastBundleSync < minGapMs) return;
-      lastBundleSync = Date.now();
-      void clSync.refresh();
-    };
-    runBundleSync(0);
-    mainWindow.on('focus', () => runBundleSync(10 * 60 * 1000));
-    setInterval(() => runBundleSync(0), 60 * 60 * 1000).unref();
+    void clSync.refresh();
+    mainWindow.on('focus', () => void clSync.refresh({ quiet: true }));
+    setInterval(() => {
+      if (mainWindow?.isVisible() && !mainWindow.isMinimized()) {
+        void clSync.refresh({ quiet: true });
+      }
+    }, BUNDLE_POLL_MS).unref();
     // Pembaruan otomatis aplikasi (spek desktop 5.5, rencana bagian 4): hanya aplikasi terkemas (bukan smoke) dengan kunci
     // rilis tertanam dan alamat server sah. Alamat server yang diubah pengguna berlaku setelah aplikasi dimulai ulang.
     const updateServerUrl = settings.get().serverUrl;
