@@ -18,6 +18,8 @@ export interface MultiDeviceDto {
   alreadyRegistered: boolean;
   injectedThisSession: boolean;
   log: string[];
+  /** Komunikasi SSH inject terakhir; tiada dari desktop lama (barisnya masih di `log`). */
+  sshLog?: string[];
   /** "Default" atau "Antrian #N"; hanya penanda sumber, bukan kredensialnya. */
   credentialSource: string;
 }
@@ -64,6 +66,7 @@ export function toDeviceDto(d: DeviceRecord): MultiDeviceDto {
     alreadyRegistered: d.alreadyRegistered,
     injectedThisSession: d.injectedThisSession,
     log: [...d.log],
+    sshLog: [...d.sshLog],
     credentialSource: credentialSource(d.credentialId),
   };
 }

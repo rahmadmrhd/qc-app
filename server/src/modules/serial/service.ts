@@ -759,6 +759,7 @@ export async function createSerialOnce(
       ),
       eventData: {
         ...(row.source === undefined ? {} : { source: row.source }),
+        ...(row.inject === undefined ? {} : { inject: row.inject }),
         ...(qc.plan === null ? {} : { qcResultId: qc.plan.resultId }),
       },
       occurredOn: today,

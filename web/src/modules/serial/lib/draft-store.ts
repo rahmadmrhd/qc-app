@@ -6,6 +6,7 @@ import {
   type QcFormField,
 } from '@shared/qc-form';
 import {
+  readSerialInject,
   SERIAL_LIMITS,
   SERIAL_PROOF_LIMITS,
   SERIAL_STATUSES,
@@ -278,6 +279,8 @@ function readRow(raw: unknown): StagingRow | null {
     proofPhotos: readProofPhotos(Object.hasOwn(raw, 'proofPhotos') ? raw.proofPhotos : undefined),
     selected: false,
   };
+  const inject = readSerialInject(raw.inject);
+  if (inject) row.inject = inject;
   const proofMin = Object.hasOwn(raw, 'proofMin') ? raw.proofMin : undefined;
   if (typeof proofMin === 'number' && Number.isInteger(proofMin) && proofMin > 0 && proofMin <= 5) {
     row.proofMin = proofMin;

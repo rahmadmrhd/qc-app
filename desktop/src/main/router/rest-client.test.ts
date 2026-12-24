@@ -69,7 +69,7 @@ function expectNoSecret(result: unknown, password = SENTINEL): void {
 }
 
 describe('probeRouter: sukses', () => {
-  test('membaca fakta penuh dengan lima GET dan header Basic yang benar', async () => {
+  test('membaca fakta penuh dengan enam GET dan header Basic yang benar', async () => {
     const server = await start({}, { scripts: [{ name: 'lain', source: 'x' }] });
     const result = await probe(server, { password: 'rahasia' });
     expect(result).toEqual({
@@ -81,9 +81,11 @@ describe('probeRouter: sukses', () => {
         serialNumber: 'AB1234567890',
         deviceMode: { mode: 'enterprise', fetch: 'true', flagged: 'false' },
         marker: { readable: true, source: null },
+        idleDhcpBridges: [],
       },
     });
     expect(server.requests.map((r) => `${r.method} ${r.path}`).sort()).toEqual([
+      'GET /rest/ip/dhcp-server',
       'GET /rest/system/device-mode',
       'GET /rest/system/identity',
       'GET /rest/system/resource',
@@ -316,6 +318,34 @@ describe('probeRouter: kegagalan parsial', () => {
       expect(result.facts.identity).toBeNull();
       expect(result.facts.deviceMode).not.toBeNull();
     }
+  });
+
+  test('bridge yang semua DHCP Server-nya nonaktif dilaporkan; satu yang aktif cukup', async () => {
+    const dhcp = (name: string, bridge: string, disabled: unknown) => ({
+      '.id': `*${name}`,
+      name,
+      interface: bridge,
+      disabled,
+    });
+    const server = await start(
+      {},
+      {
+        dhcpServers: [
+          dhcp('a', 'mati', 'true'),
+          dhcp('b', 'mati', true),
+          dhcp('c', 'hidup', 'false'),
+          dhcp('d', 'hidup', 'true'),
+        ],
+      },
+    );
+    const result = await probe(server);
+    expect(result.ok && result.facts.idleDhcpBridges).toEqual(['mati']);
+  });
+
+  test('daftar DHCP Server gagal dibaca = tanpa peringatan, probe tetap berhasil', async () => {
+    const server = await start({ '/rest/ip/dhcp-server': 'html' });
+    const result = await probe(server);
+    expect(result.ok && result.facts.idleDhcpBridges).toEqual([]);
   });
 
   test('device-mode gagal = deviceMode null', async () => {

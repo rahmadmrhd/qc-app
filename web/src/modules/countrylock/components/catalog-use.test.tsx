@@ -362,6 +362,36 @@ describe('BU dan Lokasi -> form inject', () => {
     await waitFor(() => expect(location()).toHaveValue('WH-B - Gudang B'));
   });
 
+  test('tampilan dimuat ulang: Merk, Tipe, dan Firmware kembali sendiri; Auto Inject tidak', async () => {
+    const first = render(<CountryLockPage bridge={setupBridge(CATALOG)} />);
+    await pickBrand('Ubiquiti');
+    await pickTipe('AF-5XHD');
+    await waitFor(() => expect(sessionStorage.getItem('qc.countrylock.selection')).toContain('i2'));
+    first.unmount();
+    render(<CountryLockPage bridge={setupBridge(CATALOG)} />);
+    await waitFor(() =>
+      expect(screen.getByRole('combobox', { name: 'Tipe' })).toHaveValue('AF-5XHD'),
+    );
+    expect(screen.getByRole('combobox', { name: 'Merk' })).toHaveValue('Ubiquiti');
+    expect(screen.getByRole('checkbox', { name: 'Auto Inject' })).not.toBeChecked();
+  });
+
+  test('tampilan dimuat ulang: firmware pilihan manual ikut kembali', async () => {
+    const first = render(<CountryLockPage bridge={setupBridge(CATALOG)} />);
+    await pickBrand();
+    await pickTipe('Tanpa Firmware');
+    await pickSelect(screen, 'Firmware', 'AC 6.x');
+    await waitFor(() =>
+      expect(sessionStorage.getItem('qc.countrylock.selection')).toContain('"firmwareCode":"AC"'),
+    );
+    first.unmount();
+    render(<CountryLockPage bridge={setupBridge(CATALOG)} />);
+    await waitFor(() =>
+      expect(screen.getByRole('combobox', { name: 'Firmware' })).toHaveValue('AC 6.x'),
+    );
+    expect(screen.getByRole('combobox', { name: 'Tipe' })).toHaveValue('Tanpa Firmware');
+  });
+
   test('hanya ada satu lokasi aktif: terisi sendiri', async () => {
     const single: DesktopCatalogDto = {
       ...CATALOG,

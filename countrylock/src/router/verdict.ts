@@ -126,7 +126,7 @@ export function judgeRouter(input: JudgeRouterInput): RouterVerdictResult {
     return result('no-bundle', 'Belum ada bundel aktif, jadi router belum diperiksa');
   }
   if (!input.networkReady) {
-    return result('waiting-network', 'Menunggu jaringan komputer sesuai (lihat kartu Jaringan)');
+    return result('waiting-network', 'Menunggu jaringan komputer sesuai');
   }
   if (input.pending || (input.probe === null && !input.searching)) {
     return result('checking', 'Memeriksa router…');

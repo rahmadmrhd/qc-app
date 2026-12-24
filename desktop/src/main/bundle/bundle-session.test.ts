@@ -140,6 +140,89 @@ describe('createBundleSession', () => {
     expect(store.readState()).toMatchObject({ active: 2, previous: 1, ready: null, etag: '2-x' });
   });
 
+  describe('bundel yang siap selama inject atau batch menunggu keputusan pengguna', () => {
+    const waiting = () => {
+      makeBundle(store, { number: 1 });
+      makeBundle(store, { number: 2 });
+      store.writeState({ active: 1, previous: null, ready: 2, etag: null, syncedAt: null });
+      const s = createBundleSession({ store, isBusy: () => busy, isInjecting: () => busy });
+      busy = true;
+      s.holdReady({ ready: 2, downloading: false });
+      return s;
+    };
+
+    test('sesudah inject selesai tetap bundel lama sampai apply()', () => {
+      const s = waiting();
+      expect(s.apply()?.number).toBe(1);
+      busy = false;
+      expect(s.refresh()?.number).toBe(1);
+      expect(s.ensure().number).toBe(1);
+      expect(s.apply()?.number).toBe(2);
+      expect(store.readState()).toMatchObject({ active: 2, previous: 1, ready: null });
+    });
+
+    test('bundel lebih baru yang datang saat senggang ikut menunggu; apply() memakai yang terbaru', () => {
+      const s = waiting();
+      busy = false;
+      makeBundle(store, { number: 3 });
+      store.writeState({ ...store.readState(), ready: 3 });
+      s.holdReady({ ready: 3, downloading: false });
+      expect(s.refresh()?.number).toBe(1);
+      expect(s.apply()?.number).toBe(3);
+    });
+
+    test('unduhan mulai saat batch dan selesai sesudahnya: tetap menunggu apply()', () => {
+      makeBundle(store, { number: 1 });
+      store.writeState({ active: 1, previous: null, ready: null, etag: null, syncedAt: null });
+      const s = createBundleSession({ store, isBusy: () => busy, isInjecting: () => busy });
+      busy = true;
+      s.holdReady({ ready: null, downloading: true });
+      busy = false;
+      s.holdReady({ ready: null, downloading: true });
+      makeBundle(store, { number: 2 });
+      store.writeState({ ...store.readState(), ready: 2 });
+      s.holdReady({ ready: 2, downloading: false });
+      expect(s.refresh()?.number).toBe(1);
+      expect(s.apply()?.number).toBe(2);
+    });
+
+    test('bundel yang menunggu ditarik admin: bundel berikutnya saat senggang langsung dipakai', () => {
+      const s = waiting();
+      busy = false;
+      store.writeState({ ...store.readState(), ready: null });
+      s.holdReady({ ready: null, downloading: false });
+      makeBundle(store, { number: 3 });
+      store.writeState({ ...store.readState(), ready: 3 });
+      s.holdReady({ ready: 3, downloading: false });
+      expect(s.refresh()?.number).toBe(3);
+    });
+
+    test('aplikasi dibuka kembali (sesi baru): langsung dipakai', () => {
+      waiting();
+      busy = false;
+      expect(session().ensure().number).toBe(2);
+    });
+
+    test('bundel aktif tak dapat dimuat: bundel yang menunggu dipakai tanpa apply()', () => {
+      const s = waiting();
+      busy = false;
+      store.writeState({ ...store.readState(), active: 9 });
+      expect(s.ensure().number).toBe(2);
+    });
+
+    test('bundel yang siap saat senggang, atau hanya tertahan penerapan router, dipakai tanpa apply()', () => {
+      makeBundle(store, { number: 1 });
+      makeBundle(store, { number: 2 });
+      store.writeState({ active: 1, previous: null, ready: 2, etag: null, syncedAt: null });
+      const s = createBundleSession({ store, isBusy: () => busy, isInjecting: () => false });
+      busy = true;
+      s.holdReady({ ready: 2, downloading: false });
+      expect(s.refresh()?.number).toBe(1);
+      busy = false;
+      expect(s.refresh()?.number).toBe(2);
+    });
+  });
+
   test('bundel pertama (ready tanpa active) dipromosikan', () => {
     makeBundle(store);
     store.writeState({ active: null, previous: null, ready: 1, etag: null, syncedAt: null });

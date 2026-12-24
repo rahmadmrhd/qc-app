@@ -722,19 +722,10 @@ describe('dhcpServerPoolRanges', () => {
     expect(dhcpServerPoolRanges(settings, noMatch)).toBeNull();
   });
 
-  test('all: address cocok tapi tak ada dhcpNetwork dengan subnet yang sama -> null', () => {
+  // K5 spek keadaan router (2026-12-23): pool dihitung dari alamat bridge saja; DHCP Network yang belum diisi dulu membuat
+  // pool kosong, langkah DHCP gagal, dan NAT di belakangnya tak pernah diterapkan.
+  test('all: tanpa DHCP Network pool tetap terhitung dari alamat bridge', () => {
     const routerDesired = { ...REAL_ROUTER_DESIRED, dhcpNetworks: [] };
-    const settings = { routerDesired, network: { computerIp: '10.0.0.5', prefixLength: 24 } };
-    expect(dhcpServerPoolRanges(settings, dhcp1)).toBeNull();
-  });
-
-  test('all: dhcpNetworks.network dinormalisasi ke network kanonik sebelum dibandingkan', () => {
-    // network tersimpan sebagai alamat host (bukan network address) dengan prefix sama -- tetap cocok setelah
-    // kedua sisi dinormalisasi ke bentuk network kanonik.
-    const routerDesired = {
-      ...REAL_ROUTER_DESIRED,
-      dhcpNetworks: [{ network: '192.168.88.77/24', gateway: '192.168.88.2' }],
-    };
     const settings = { routerDesired, network: { computerIp: '10.0.0.5', prefixLength: 24 } };
     expect(dhcpServerPoolRanges(settings, dhcp1)).toBe(
       '192.168.88.1,192.168.88.3-192.168.88.49,192.168.88.51-192.168.88.254',
@@ -1303,6 +1294,48 @@ describe('validateDraft', () => {
     const messages = found.map((i) => i.message).join(' ');
     expect(messages).toContain('BridgeTypo');
     expect(messages).toContain('BridgeLain');
+  });
+
+  describe('DHCP Server tanpa pool atau DHCP Network', () => {
+    const issuesOf = (address: string, dhcpNetworks: { network: string; gateway: string }[]) => {
+      const files = healthy();
+      files[0] = settingsFile(
+        JSON.stringify({
+          ...DRAFT_SETTINGS,
+          router: { ...DRAFT_SETTINGS.router, ip: '192.168.88.1' },
+          routerDesired: {
+            bridges: [{ name: 'BridgeAll' }],
+            addresses: [{ address, bridge: 'BridgeAll' }],
+            dhcpServers: [{ name: 'All', bridge: 'BridgeAll', poolLabel: 'all', leaseTime: '1m' }],
+            dhcpNetworks,
+          },
+        }),
+      );
+      return validateDraft(files, [FIRMWARE]).filter((i) => i.code.startsWith('DHCP_'));
+    };
+
+    test('alamat bridge tanpa prefix: pool tak terhitung = error', () => {
+      const found = issuesOf('192.168.88.1', []);
+      expect(found.map((i) => [i.code, i.severity])).toEqual([['DHCP_POOL_EMPTY', 'error']]);
+      expect(found[0]?.message).toContain('All');
+      expect(found[0]?.message).toContain('prefix');
+    });
+
+    test('subnet tanpa alamat tersisa: pesannya menyebut subnet terlalu kecil', () => {
+      const found = issuesOf('192.168.88.1/32', []);
+      expect(found.map((i) => i.code)).toEqual(['DHCP_POOL_EMPTY']);
+      expect(found[0]?.message).toContain('terlalu kecil');
+    });
+
+    test('subnet belum punya DHCP Network = peringatan; lengkap = tanpa temuan', () => {
+      expect(issuesOf('192.168.88.1/24', []).map((i) => [i.code, i.severity])).toEqual([
+        ['DHCP_NETWORK_MISSING', 'warning'],
+      ]);
+      // Subnet ditulis sebagai alamat host tetap dianggap subnet yang sama.
+      expect(
+        issuesOf('192.168.88.1/24', [{ network: '192.168.88.77/24', gateway: '192.168.88.1' }]),
+      ).toEqual([]);
+    });
   });
 });
 

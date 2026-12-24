@@ -254,3 +254,5 @@ Rute (id di `ApiContract`, entri di `API_ROUTES`, validator dan handler di `serv
 - "Dicatat oleh" tetap pembuat catatan pertama serial. Pengeluaran gudang juga membuat catatan pertama untuk serial baru.
 - Peringatan scan ulang QC saat Simpan (Bagian B) dan filter "Dicatat oleh" banyak pilihan (Bagian C) disetujui pemilik produk tanggal 2026-11-26; lihat butir 40(l) dan 42(b).
 - Pertanyaan terbuka: tidak ada.
+
+**Keputusan pemilik produk 2026-12-24: hasil inject Country Lock tercatat di Serial Number.** `serials.saveBatch` menerima `rows[].inject` opsional (`SerialInject`, divalidasi `readSerialInject` di `shared/serials.ts`; bentuk rusak = baris `invalid`), disimpan di `data.inject` kejadian `recorded` atau `recheck`, dan tampil sebagai rincian di Riwayat. Tanpa migrasi dan tanpa log SSH; tidak ikut halaman publik laporan maupun berkas `.qcsn`.

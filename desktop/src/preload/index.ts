@@ -28,6 +28,7 @@ const bridge: QcBridge = {
   version: BRIDGE_VERSION,
   bundle: {
     get: () => invoke(BRIDGE_CHANNELS.bundleGet),
+    apply: () => invoke(BRIDGE_CHANNELS.bundleApply),
     sync: (options) => invoke(BRIDGE_CHANNELS.bundleSync, { force: options?.force === true }),
     status: () => invoke(BRIDGE_CHANNELS.bundleStatus),
     onChange: (cb) => {
@@ -91,6 +92,8 @@ const bridge: QcBridge = {
     setCandidates: (brandId, selected) =>
       invoke(BRIDGE_CHANNELS.routerRotationSetCandidates, brandId, selected),
     switchTo: (brandId, target) => invoke(BRIDGE_CHANNELS.routerRotationSwitchTo, brandId, target),
+    moveTo: (fromBrandId, toBrandId, port, routerKey) =>
+      invoke(BRIDGE_CHANNELS.routerRotationMoveTo, fromBrandId, toBrandId, port, routerKey),
     status: (brandId) => invoke(BRIDGE_CHANNELS.routerRotationStatus, brandId),
   },
   deviceWeb: {

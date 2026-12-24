@@ -167,6 +167,9 @@ export interface RecordPageProps {
    * Tanpa ini (dialog Country Lock) `RecordPage` memakai bar Simpannya sendiri.
    */
   frame?: RecordPageFrame;
+  /** Baris yang form ubahnya langsung dibuka saat halaman dipasang; `onInitialEditDone` dipanggil sesudah form itu ditutup. */
+  initialEditId?: string;
+  onInitialEditDone?: () => void;
 }
 
 export interface RecordPageFrame {
@@ -306,6 +309,8 @@ function RecordPageInner({
   draft,
   hideTitle,
   frame,
+  initialEditId,
+  onInitialEditDone,
 }: RecordPageProps) {
   const me = useMe();
   const queryClient = useQueryClient();
@@ -1052,6 +1057,23 @@ function RecordPageInner({
     },
     [refreshItemIds],
   );
+
+  // Ubah satu baris dari ringkasan draft (Country Lock): sekali saat dipasang, bukan tiap baris berubah.
+  const initialEditRef = useRef(initialEditId ?? null);
+  const initialEditOpenRef = useRef(false);
+  const rowFormOpen = detailId !== null || qcRowId !== null;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: hanya saat halaman dipasang
+  useEffect(() => {
+    if (initialEditRef.current !== null) openDetail(initialEditRef.current);
+  }, []);
+  useEffect(() => {
+    if (initialEditRef.current === null) return;
+    if (rowFormOpen) initialEditOpenRef.current = true;
+    else if (initialEditOpenRef.current) {
+      initialEditRef.current = null;
+      onInitialEditDone?.();
+    }
+  }, [rowFormOpen, onInitialEditDone]);
 
   function selectedIds(): Set<string> {
     return new Set(rowsRef.current.filter((row) => row.selected).map((row) => row.clientId));

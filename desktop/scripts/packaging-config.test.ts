@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, test } from 'vitest';
 
@@ -12,6 +12,12 @@ const verifyPack = read('scripts/verify-pack.ts');
 describe('pengemasan installer (rencana bagian 4, Task 7)', () => {
   test('target NSIS untuk x64 dan arm64', () => {
     expect(builder).toMatch(/target: nsis\s+arch:\s+- x64\s+- arm64/);
+  });
+
+  test('memakai ikon desktop sendiri, bukan ikon bawaan Electron', () => {
+    const icon = /^ {2}icon: (\S+)$/m.exec(builder)?.[1];
+    expect(icon).toBe('assets/icon.ico');
+    expect(existsSync(fileURLToPath(new URL(`../${icon}`, import.meta.url)))).toBe(true);
   });
 
   test('nama installer tetap: QC-App-Setup-<versi>-<arch>.<ext> (dipakai manifest rilis)', () => {

@@ -137,6 +137,28 @@ describe('baris saveBatch hanya good', () => {
 });
 
 describe('source', () => {
+  test('hasil inject tersimpan di data kejadian recorded; bentuk rusak ditolak per baris', async () => {
+    const inject = {
+      outcome: 'success',
+      at: '2026-12-24T03:00:00.000Z',
+      model: 'RB941',
+      country: 'Indonesia',
+      firmware: 'AC',
+      interface: 'ether3',
+    };
+    const out = await save(W, [
+      row({ serial: 'INJ-1', source: 'countrylock', inject }),
+      row({ serial: 'INJ-2', inject: { ...inject, outcome: 'asing' } }),
+    ]);
+    expect(out.data.results.map((r: Json) => r.result)).toEqual(['created', 'invalid']);
+    const event = await env.DB.prepare(
+      "SELECT data_json FROM serial_events WHERE serial_id = ? AND type = 'recorded'",
+    )
+      .bind(out.data.results[0].id)
+      .first<{ data_json: string }>();
+    expect(JSON.parse(event?.data_json ?? '{}').inject).toEqual(inject);
+  });
+
   test('countrylock dan manual tersimpan di data kejadian recorded; tanpa source tak ada kuncinya', async () => {
     const out = await save(W, [
       row({ serial: 'SRC-1', source: 'countrylock' }),

@@ -51,6 +51,7 @@ export const PATH_SCRIPT = '/rest/system/script';
 // membuat impor sirkular rest-client.ts <-> inventory-client.ts. `inventory-client.ts` kini mengimpor BALIK
 // dan meneruskannya (re-export) supaya `apply-client.ts` yang sudah mengimpornya dari sana tak perlu diubah --
 // tetap SATU sumber literal, hanya lapisan pemiliknya berpindah ke lapisan dasar).
+export const PATH_DHCP_SERVERS = '/rest/ip/dhcp-server';
 export const PATH_INTERFACES = '/rest/interface';
 export const PATH_BRIDGE_PORTS = '/rest/interface/bridge/port';
 export const PATH_BRIDGE_HOST = '/rest/interface/bridge/host';
@@ -303,6 +304,18 @@ function readMarker(result: Fetched): RouterFacts['marker'] {
   return { readable: true, source: null };
 }
 
+/** Bridge yang semua DHCP Server-nya nonaktif. Status aktif tak direkonsiliasi (K5b), jadi hanya diperingatkan. */
+function readIdleDhcpBridges(result: Fetched): string[] {
+  if (!result.ok || !Array.isArray(result.json)) return [];
+  const active = new Map<string, boolean>();
+  for (const entry of result.json) {
+    if (!isRecord(entry) || typeof entry.interface !== 'string') continue;
+    const enabled = entry.disabled !== true && entry.disabled !== 'true';
+    active.set(entry.interface, active.get(entry.interface) === true || enabled);
+  }
+  return [...active].filter(([, enabled]) => !enabled).map(([bridge]) => clip(bridge));
+}
+
 /** Memeriksa router: keterjangkauan, kredensial, versi, lalu identitas, device-mode, dan penanda. Tidak pernah melempar. */
 export async function probeRouter(options: ProbeRouterOptions): Promise<RouterProbe> {
   try {
@@ -329,15 +342,16 @@ export async function probeRouter(options: ProbeRouterOptions): Promise<RouterPr
       return { ok: false, outcome: 'bad-response' };
     }
 
-    // Dibatalkan selagi `resource` berjalan: jangan kirim tiga permintaan lanjutan.
+    // Dibatalkan selagi `resource` berjalan: jangan kirim permintaan lanjutan.
     if (signal?.aborted) return { ok: false, outcome: 'cancelled' };
 
     // Kegagalan sendiri-sendiri setelah `resource` sukses bersifat parsial, bukan galat.
-    const [identity, deviceMode, script, routerboard] = await Promise.all([
+    const [identity, deviceMode, script, routerboard, dhcpServers] = await Promise.all([
       get(PATH_IDENTITY),
       get(PATH_DEVICE_MODE),
       get(PATH_SCRIPT),
       get(PATH_ROUTERBOARD),
+      get(PATH_DHCP_SERVERS),
     ]);
     if (signal?.aborted) return { ok: false, outcome: 'cancelled' };
     return {
@@ -349,6 +363,7 @@ export async function probeRouter(options: ProbeRouterOptions): Promise<RouterPr
         serialNumber: readSerialNumber(routerboard),
         deviceMode: readDeviceMode(deviceMode),
         marker: readMarker(script),
+        idleDhcpBridges: readIdleDhcpBridges(dhcpServers),
       },
     };
   } catch {

@@ -6,20 +6,24 @@
 
 import { isIpv4 } from '@countrylock/multi/lease';
 import type { RouterInventory } from '@countrylock/router';
-import { fetchRouterJson, type Outcome, type ProbeRouterOptions } from './rest-client';
+import {
+  fetchRouterJson,
+  type Outcome,
+  PATH_DHCP_SERVERS,
+  type ProbeRouterOptions,
+} from './rest-client';
 
 // Diekspor: `apply-client.ts` (langkah 3, terapkan) memakai jalur koleksi yang SAMA untuk tulis -- satu sumber,
 // bukan salinan literal, supaya kedua berkas tak pernah menyimpang diam-diam.
 export const PATH_BRIDGES = '/rest/interface/bridge';
 export const PATH_ADDRESSES = '/rest/ip/address';
 export const PATH_POOLS = '/rest/ip/pool';
-export const PATH_DHCP_SERVERS = '/rest/ip/dhcp-server';
 export const PATH_DHCP_NETWORKS = '/rest/ip/dhcp-server/network';
 export const PATH_NAT = '/rest/ip/firewall/nat';
 // Fase 6 (rotasi interface Mode Tunggal): PINDAH ke `rest-client.ts` (ruling implementer, lihat komentar di
 // sana) -- diteruskan (re-export) di sini supaya `apply-client.ts` yang sudah mengimpornya dari BERKAS INI
 // (`readBridgePortBridges`, mode-detection sebelum menulis penanda `qc-state`) tak perlu diubah.
-export { PATH_BRIDGE_PORTS } from './rest-client';
+export { PATH_BRIDGE_PORTS, PATH_DHCP_SERVERS } from './rest-client';
 
 const DEFAULT_TIMEOUT_MS = 4000;
 

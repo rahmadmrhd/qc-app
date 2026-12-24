@@ -390,6 +390,28 @@ describe('createBundleSync', () => {
     expect((await sync.refresh()).retryAfterSeconds).toBe(600);
   });
 
+  test('pemeriksaan berkala (quiet): tanpa status "memeriksa", galat yang sama tak berkedip, bundel baru tetap terunduh', async () => {
+    const served = simple();
+    let online = false;
+    const respond = server(served);
+    const { sync, statuses } = setup(
+      (url, call) => {
+        if (!online) throw new Error('luring');
+        return respond(url, call);
+      },
+      { minIntervalMs: 0 },
+    );
+    await sync.refresh({ quiet: true });
+    await sync.refresh({ quiet: true });
+    expect(statuses.map((status) => status.state)).toEqual(['error', 'error']);
+    online = true;
+    await sync.refresh({ quiet: true });
+    expect(statuses.some((status) => status.phase === 'manifest')).toBe(false);
+    expect(statuses.some((status) => status.phase === 'download')).toBe(true);
+    expect(sync.status().state).toBe('ok');
+    expect(sync.status().readyNumber).not.toBeNull();
+  });
+
   test('(h) jarak minimum: dua refresh dalam 30 dtk = satu panggilan; force melewatinya', async () => {
     const served = simple();
     const { sync, calls } = setup(server(served));

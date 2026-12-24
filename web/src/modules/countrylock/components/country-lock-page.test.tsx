@@ -8,7 +8,9 @@ import type { ClProfile } from '@shared/countrylock-bundle';
 import type { CatalogItemDto, DesktopCatalogDto } from '@shared/desktop-catalog';
 import { act, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { resetBusyForTests } from '@/app/pwa/busy';
+import { isSafeToReload } from '@/app/pwa/safe-reload';
 import { HeaderSlotProvider, HeaderSlotTarget } from '@/app/shell/header-slot';
 import { SidebarProvider } from '@/components/ui/sidebar';
 import { linkOptionNames, pickLink, pickSelect } from '@/test/link-field';
@@ -24,6 +26,13 @@ import {
 import { useCountryLock } from '../use-country-lock';
 import { useDraftRows } from '../use-draft-rows';
 import { CountryLockPage } from './country-lock-page';
+
+// Dibersihkan SEBELUM tes: catatan perangkat ditulis saat halaman dilepas, sesudah `afterEach` berkas ini.
+beforeEach(() => {
+  localStorage.clear();
+  // Sebagian tes sengaja membiarkan inject tak pernah selesai: penanda sibuknya tidak boleh terbawa.
+  resetBusyForTests();
+});
 
 afterEach(() => {
   vi.useRealTimers();
@@ -341,12 +350,15 @@ describe('CountryLockPage', () => {
     // Pesan bawaan jembatan palsu: "Inject selesai" (lihat `fake-bridge.ts`).
     expect(await screen.findByText('Inject selesai')).toBeInTheDocument();
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    // Komunikasi SSH ada di tab Hasil inject; tab Log hanya peristiwa ringkas.
+    expect(screen.getByLabelText('Log SSH')).toHaveTextContent('Skrip berjalan');
     await openBottomTab('Log');
     // Baris log satu `<div>` berisi "[jam] host: pesan" sebagai SATU blok teks (bukan elemen terpisah per bagian),
     // jadi dicocokkan lewat substring, bukan teks persis.
     expect(
-      within(screen.getByRole('tabpanel', { name: 'Log' })).getByText(/Skrip berjalan/),
+      within(screen.getByRole('tabpanel', { name: 'Log' })).getByText(/Inject berhasil/),
     ).toBeInTheDocument();
+    expect(screen.getByRole('tabpanel', { name: 'Log' })).not.toHaveTextContent('Skrip berjalan');
 
     // Draft tercatat hanya setelah inject sukses (serial huruf besar, baris hasil inject Country Lock).
     await waitFor(() => expect(bridge.draftRows).toHaveLength(1));
@@ -447,7 +459,7 @@ describe('CountryLockPage', () => {
     expect(calls.at(-1)).toMatchObject({ username: 'admin', password: 'sandi-baru' });
   });
 
-  test('kata sandi tidak tampil di tab Log (jembatan tanpa kolam kredensial, Task 15)', async () => {
+  test('kata sandi tidak tampil di log SSH (jembatan tanpa kolam kredensial, Task 15)', async () => {
     const gate = deferred<InjectResult>();
     const bridgeRef: { current?: ReturnType<typeof createFakeBridge> } = {};
     const run = (req: InjectRequest) => {
@@ -467,8 +479,8 @@ describe('CountryLockPage', () => {
     await waitFor(() => expect(injectButton()).toBeEnabled());
 
     await userEvent.click(injectButton());
-    await openBottomTab('Log');
-    const log = screen.getByRole('tabpanel', { name: 'Log' });
+    await openBottomTab('Hasil inject');
+    const log = await screen.findByLabelText('Log SSH');
     expect(await within(log).findByText(/login password=\*\*\* berhasil/)).toBeInTheDocument();
     expect(log.textContent).not.toContain(FAKE_BRAND_PASSWORD);
 
@@ -502,8 +514,8 @@ describe('CountryLockPage', () => {
     await selectBrandAndFirmware();
     await waitFor(() => expect(injectButton()).toBeEnabled());
     await userEvent.click(injectButton());
-    await openBottomTab('Log');
-    const log = screen.getByRole('tabpanel', { name: 'Log' });
+    await openBottomTab('Hasil inject');
+    const log = await screen.findByLabelText('Log SSH');
     expect(await within(log).findByText(/<img src=x/)).toBeInTheDocument();
     expect(document.querySelector('img')).toBeNull();
   });
@@ -518,13 +530,13 @@ describe('CountryLockPage', () => {
 });
 
 describe('ruang kerja gaya editor (Task 9): struktur dasar', () => {
-  test('panel kontrol mode Tunggal: "Perangkat target" dan "Kredensial tambahan" sebagai daftar, bukan jumlah', async () => {
+  test('panel kontrol mode Tunggal: "Perangkat target" dan "Kredensial" sebagai daftar, bukan jumlah', async () => {
     setup();
     await screen.findByRole('combobox', { name: 'Merk' });
     expect(screen.getByText('Perangkat target')).toBeInTheDocument();
-    expect(screen.getByText('Kredensial tambahan')).toBeInTheDocument();
+    expect(screen.getAllByText('Kredensial').length).toBeGreaterThan(0);
     // Daftar kosong (bukan hanya angka "0"): pesan hampa menyebut "kredensial", bukan sekadar hitungan.
-    expect(screen.getByText('Belum ada kredensial tambahan.')).toBeInTheDocument();
+    expect(screen.getByText('Belum ada kredensial.')).toBeInTheDocument();
   });
 
   test('menu Layout memuat 4 centang (termasuk "Panel web") dan tombol palet perintah ada di navbar', async () => {
@@ -663,9 +675,6 @@ describe('ruang kerja gaya editor (Task 9): struktur dasar', () => {
       // bundel selesai dimuat dulu (placeholder "Memuat bundel Country Lock..." tanpa combobox apa pun).
       await screen.findByRole('combobox', { name: 'Merk' });
       await pickSelect(screen, 'Merk', 'Mikrotik');
-      const [viewButton] = screen.getAllByRole('button', { name: 'Lihat perangkat' });
-      await waitFor(() => expect(viewButton).toBeEnabled());
-      await userEvent.click(viewButton as HTMLElement);
       // Perulangan pengukuran (`sync`/`setBounds`) ikut berjalan di `requestAnimationFrame` dan dapat menambah
       // panggilan SETELAH `setVisible`, jadi dicek lewat panggilan `setVisible` TERAKHIR (bukan `.at(-1)` mentah).
       const lastVisible = () =>
@@ -709,9 +718,6 @@ describe('ruang kerja gaya editor (Task 9): struktur dasar', () => {
       const { bridge } = setup();
       await screen.findByRole('combobox', { name: 'Merk' });
       await pickSelect(screen, 'Merk', 'Mikrotik');
-      const [viewButton] = screen.getAllByRole('button', { name: 'Lihat perangkat' });
-      await waitFor(() => expect(viewButton).toBeEnabled());
-      await userEvent.click(viewButton as HTMLElement);
       const lastVisible = () =>
         bridge.deviceWebCalls.filter((call) => call.name === 'setVisible').at(-1);
       await waitFor(() => expect(lastVisible()).toEqual({ name: 'setVisible', visible: true }));
@@ -785,7 +791,7 @@ describe('ruang kerja gaya editor (Task 9): struktur dasar', () => {
 });
 
 describe('gerbang inject router (G4, langkah 4, Task 4)', () => {
-  test('router out-of-sync: tombol Inject (Tunggal) dinonaktifkan dengan teks blokir G4, dan "Buka sinkron router" membuka RouterSyncDialog', async () => {
+  test('router out-of-sync: tombol Inject (Tunggal) dinonaktifkan dengan teks blokir G4; sinkron hanya dari segmen Router di bilah status, yang menjadi peringatan', async () => {
     const { bridge } = setup();
     await selectBrandAndFirmware();
     await waitFor(() => expect(injectButton()).toBeEnabled());
@@ -798,12 +804,15 @@ describe('gerbang inject router (G4, langkah 4, Task 4)', () => {
     await waitFor(() => expect(injectButton()).toBeDisabled());
     expect(screen.getByText('Router belum sinkron dengan konfigurasi terbaru')).toBeInTheDocument();
 
-    const openSync = screen.getByRole('button', { name: 'Buka sinkron router' });
-    await userEvent.click(openSync);
+    expect(screen.queryByRole('button', { name: 'Buka sinkron router' })).toBeNull();
+    const segment = screen.getByRole('button', { name: /^Router.*belum sinkron$/ });
+    expect(segment).toHaveClass('text-warning-text');
+    await userEvent.click(segment);
+    await userEvent.click(await screen.findByRole('button', { name: 'Terapkan konfigurasi…' }));
     expect(await screen.findByText(/Terapkan konfigurasi router/)).toBeInTheDocument();
   });
 
-  test('router in-sync: tombol "Buka sinkron router" tidak tampil, Inject tidak diblokir karenanya', async () => {
+  test('router in-sync: segmen Router di bilah status tanpa peringatan, Inject tidak diblokir karenanya', async () => {
     const { bridge } = setup();
     await selectBrandAndFirmware();
     await waitFor(() => expect(injectButton()).toBeEnabled());
@@ -814,7 +823,24 @@ describe('gerbang inject router (G4, langkah 4, Task 4)', () => {
     });
 
     expect(injectButton()).toBeEnabled();
-    expect(screen.queryByRole('button', { name: 'Buka sinkron router' })).toBeNull();
+    expect(screen.queryByText(/belum sinkron$/)).toBeNull();
+  });
+
+  test('router in-sync tetapi DHCP di satu bridge nonaktif semua: bilah status memperingatkan, Inject tetap bisa', async () => {
+    const { bridge } = setup();
+    await selectBrandAndFirmware();
+    await waitFor(() => expect(injectButton()).toBeEnabled());
+    act(() => {
+      const current = bridge.routerState.router;
+      if (current)
+        bridge.emitRouter({
+          router: { ...current, marker: 'in-sync', idleDhcpBridges: ['BridgeAll'] },
+        });
+    });
+    expect(screen.getByRole('button', { name: /^Router.*DHCP nonaktif$/ })).toHaveClass(
+      'text-warning-text',
+    );
+    expect(injectButton()).toBeEnabled();
   });
 
   test('mode Multi, router out-of-sync, draft kosong (tanpa blokir draft): pesan G4 didorong lewat setBlocked (mesin Multi, bukan hanya tampilan non-berjalan) DAN tampil di bar status, sama dengan mode Tunggal', async () => {
@@ -936,6 +962,33 @@ describe('mode Multi (Task 9)', () => {
   });
 });
 
+describe('bundel baru saat inject berjalan', () => {
+  test('pemberitahuan tampil, Terapkan nonaktif selama inject lalu memakai bundel baru', async () => {
+    const gate = deferred<InjectResult>();
+    const { bridge } = setup({ inject: { run: () => gate.promise } });
+    await selectBrandAndFirmware();
+    await waitFor(() => expect(injectButton()).toBeEnabled());
+    await userEvent.click(injectButton());
+    act(() => bridge.emitBundle({ state: 'syncing', phase: 'download' }));
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    act(() => bridge.emitBundle({ state: 'ok', phase: null, activeNumber: 1, readyNumber: 2 }));
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    const apply = await screen.findByRole('button', { name: 'Terapkan bundel' });
+    expect(screen.getByText('Bundel nomor 2 sudah diunduh')).toBeInTheDocument();
+    expect(apply).toBeDisabled();
+    await act(async () => gate.resolve({ ok: true, stage: 'completed', message: 'Selesai.' }));
+    await waitFor(() => expect(apply).toBeEnabled());
+    // Yang lebih baru sedang diunduh: tawaran menunggu sampai yang terbaru siap.
+    act(() => bridge.emitBundle({ state: 'syncing', phase: 'download' }));
+    expect(apply).toBeDisabled();
+    act(() => bridge.emitBundle({ state: 'ok', phase: null, readyNumber: 3 }));
+    expect(await screen.findByText('Bundel nomor 3 sudah diunduh')).toBeInTheDocument();
+    await waitFor(() => expect(apply).toBeEnabled());
+    await userEvent.click(apply);
+    expect(bridge.bundleCalls.apply).toBe(1);
+  });
+});
+
 describe('penampil web perangkat (jembatan v16, mode tunggal)', () => {
   const openCalls = (bridge: ReturnType<typeof createFakeBridge>) =>
     bridge.deviceWebCalls.filter((call) => call.name === 'open');
@@ -944,61 +997,91 @@ describe('penampil web perangkat (jembatan v16, mode tunggal)', () => {
     await pickSelect(screen, 'Merk', 'Mikrotik');
   };
 
-  test('Lihat perangkat membuka sasaran merk terpilih saja (tanpa URL atau IP) dan nonaktif tanpa Merk', async () => {
+  test('ping hijau: penampil terbuka sendiri dengan sasaran merk terpilih saja (tanpa URL atau IP)', async () => {
     const { bridge } = setup();
-    await screen.findByRole('combobox', { name: 'Merk' });
-    expect(screen.getByRole('button', { name: 'Lihat perangkat' })).toBeDisabled();
-    await pickSelect(screen, 'Merk', 'Mikrotik');
-    const button = screen.getByRole('button', { name: 'Lihat perangkat' });
-    await waitFor(() => expect(button).toBeEnabled());
-    await userEvent.click(button);
-    expect(openCalls(bridge)).toEqual([
-      { name: 'open', target: { kind: 'single', brandId: FAKE_MIKROTIK_BRAND_ID } },
-    ]);
+    await pickMikrotik();
+    const call = { name: 'open', target: { kind: 'single', brandId: FAKE_MIKROTIK_BRAND_ID } };
+    await waitFor(() => expect(openCalls(bridge)).toEqual([call]));
+    expect(screen.queryByRole('button', { name: 'Lihat perangkat' })).toBeNull();
     expect(JSON.stringify(bridge.deviceWebCalls)).not.toMatch(/https?:|192\.168/);
   });
 
-  test('selama inject tunggal berjalan tombol Lihat nonaktif dan penampil tak dibuka', async () => {
+  test('sesudah Tutup, Muat ulang penampil membukanya lagi (tak ada tombol Lihat perangkat)', async () => {
+    const { bridge } = setup();
+    await pickMikrotik();
+    await waitFor(() => expect(openCalls(bridge)).toHaveLength(1));
+    const close = screen.getByRole('button', { name: 'Tutup' });
+    await waitFor(() => expect(close).toBeEnabled());
+    await userEvent.click(close);
+    await waitFor(() => expect(close).toBeDisabled());
+    await userEvent.click(screen.getByRole('button', { name: 'Muat ulang penampil' }));
+    await waitFor(() => expect(openCalls(bridge)).toHaveLength(2));
+  });
+
+  test('selama inject tunggal berjalan penampil tak dibuka', async () => {
     const gate = deferred<InjectResult>();
     const { bridge } = setup({ inject: { run: () => gate.promise } });
     await selectBrandAndFirmware();
     await waitFor(() => expect(injectButton()).toBeEnabled());
+    const before = openCalls(bridge).length;
     await userEvent.click(injectButton());
-    // Tanpa dialog modal lagi (Task 9): tombol tetap ada di DOM (bukan tersembunyi di balik overlay).
-    await waitFor(() =>
-      expect(screen.getByRole('button', { name: 'Lihat perangkat' })).toBeDisabled(),
-    );
-    expect(openCalls(bridge)).toHaveLength(0);
+    expect(openCalls(bridge)).toHaveLength(before);
     gate.resolve({ ok: true, stage: 'completed', message: 'Selesai.' });
   });
 
-  test('jembatan lama (v15): tanpa panel dan tanpa tombol Lihat perangkat', async () => {
+  test('jembatan lama (v15): tanpa panel penampil', async () => {
     const { bridge } = setup({ version: 15 });
     await screen.findByRole('combobox', { name: 'Merk' });
     expect(screen.queryByRole('region', { name: 'Penampil perangkat' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Lihat perangkat' })).toBeNull();
     expect(bridge.deviceWebCalls).toEqual([]);
   });
 
-  test('Lihat perangkat saat panel dilipat membuka lipatan lalu membuka perangkat', async () => {
+  test('terbuka sendiri saat ping hijau tidak mengubah lipatan pilihan operator', async () => {
     localStorage.setItem('qc.countrylock.workbench', JSON.stringify({ viewerOpen: false }));
     const { bridge } = setup();
     await pickMikrotik();
+    await waitFor(() => expect(openCalls(bridge)).toHaveLength(1));
     expect(screen.getByRole('button', { name: 'Buka penampil' })).toHaveAttribute(
       'aria-expanded',
       'false',
     );
-    const [button] = screen.getAllByRole('button', { name: 'Lihat perangkat' });
-    await waitFor(() => expect(button).toBeEnabled());
-    await userEvent.click(button as HTMLElement);
-    expect(await screen.findByRole('button', { name: 'Lipat penampil' })).toHaveAttribute(
-      'aria-expanded',
-      'true',
-    );
-    expect(openCalls(bridge)).toHaveLength(1);
-    expect(JSON.parse(localStorage.getItem('qc.countrylock.workbench') ?? 'null')).toEqual({
-      viewerOpen: true,
-    });
+  });
+
+  test('halaman dipasang ulang selagi batch Multi hidup: kembali ke Multi dan menahan muat ulang otomatis', async () => {
+    const bridge = createFakeBridge();
+    bridge.emitMulti({ running: true });
+    const view = renderPage(bridge);
+    expect(await screen.findByText('Konfigurasi batch')).toBeInTheDocument();
+    expect(isSafeToReload()).toBe(false);
+    view.unmount();
+    expect(isSafeToReload()).toBe(true);
+  });
+
+  test('Multi: merah lalu hijau membuka ulang perangkat yang dilihat; sesudah Tutup tidak lagi', async () => {
+    const { bridge } = setup();
+    await screen.findByRole('combobox', { name: 'Merk' });
+    await userEvent.click(screen.getByRole('button', { name: 'Multi' }));
+    await screen.findByText('Konfigurasi batch');
+    const mac = 'AA:BB:CC:DD:EE:01';
+    const ping = (pingable: boolean) =>
+      act(() =>
+        bridge.emitMulti({
+          running: true,
+          devices: [createFakeMultiDevice({ mac, ip: '192.168.88.11', status: 'ready', pingable })],
+        }),
+      );
+    ping(true);
+    await userEvent.click(screen.getByText('192.168.88.11').closest('tr') as HTMLElement);
+    const call = { name: 'open', target: { kind: 'multi', mac } };
+    await waitFor(() => expect(openCalls(bridge)).toEqual([call]));
+    ping(false);
+    ping(true);
+    await waitFor(() => expect(openCalls(bridge)).toEqual([call, call]));
+    await userEvent.click(screen.getByRole('button', { name: 'Tutup' }));
+    ping(false);
+    ping(true);
+    await act(async () => undefined);
+    expect(openCalls(bridge)).toHaveLength(2);
   });
 
   test('halaman dilepas menutup penampil', async () => {
@@ -1066,7 +1149,9 @@ describe('SN lebih awal saat verifying (butir 64, Task 9)', () => {
   test('baris draft muncul SEBELUM hasil akhir diterima; gagal sesudahnya menandai "Perlu dicek ulang" tanpa menghapusnya', async () => {
     const gate = deferred<InjectResult>();
     const bridgeRef: { current?: ReturnType<typeof createFakeBridge> } = {};
+    let up = true;
     const run = (req: InjectRequest) => {
+      up = false; // memulai ulang; bila terbaca lagi, hasilnya menjadi berhasil
       bridgeRef.current?.emitProgress(
         {
           stage: 'verifying',
@@ -1077,7 +1162,10 @@ describe('SN lebih awal saat verifying (butir 64, Task 9)', () => {
       );
       return gate.promise;
     };
-    const bridge = createFakeBridge({ inject: { run } });
+    const bridge = createFakeBridge({
+      inject: { run },
+      device: { ping: async () => ({ ok: up, kind: up ? 'success' : 'timeout' }) },
+    });
     bridgeRef.current = bridge;
     renderPage(bridge);
     await selectBrandAndFirmware();
@@ -1675,15 +1763,18 @@ describe('pilihan Merk mengikuti profil bundel', () => {
     await pick('Merk', 'Router A');
     await pick('Tipe', 'RB-1');
     expect(combo('Firmware')).toHaveValue('AC 6.x');
-    // "LAMA1" juga tampil di tab "Data perangkat" (selalu terpasang): memeriksa semua kemunculan.
-    expect((await screen.findAllByText('LAMA1')).length).toBeGreaterThan(0);
+    // Tab "Data perangkat" sengaja tetap memuat data terakhir; yang harus kosong adalah bacaan di panel kontrol.
+    const reading = screen.getByRole('region', { name: 'Perangkat terbaca' });
+    expect(await within(reading).findByText('LAMA1')).toBeInTheDocument();
     expect(calls.at(-1)).toMatchObject({ username: 'admin' });
 
     await pick('Merk', 'Router B');
     expect(merk()).toHaveValue('Router B');
     expect(combo('Tipe')).toHaveValue('');
     expect(combo('Firmware')).toHaveValue('');
-    expect(screen.queryAllByText('LAMA1')).toHaveLength(0);
+    expect(
+      within(screen.getByRole('region', { name: 'Perangkat terbaca' })).queryByText('LAMA1'),
+    ).toBeNull();
     expect(await linkOptionNames(screen, 'Tipe')).toEqual(['RB-2']);
     await userEvent.keyboard('{Escape}');
 
@@ -1696,7 +1787,10 @@ describe('pilihan Merk mengikuti profil bundel', () => {
     // `CredentialDialog` LAMA lewat tombol "Kredensial" (regresi ditemukan lewat advisor saat menulis ulang berkas
     // ini, Task 9: `openCredentials()` di `country-lock-page.tsx` sempat kehilangan cabang cadangan ini, lihat
     // komentarnya di sana). Dialog terisi kredensial bawaan Router B ("op2"), bukan lagi "admin".
-    await userEvent.click(screen.getByRole('button', { name: 'Kredensial' }));
+    const opener = screen
+      .getAllByRole('button', { name: 'Kredensial' })
+      .find((button) => !button.hasAttribute('aria-expanded'));
+    await userEvent.click(opener as HTMLElement);
     // `FormDialog` (dipakai `CredentialDialog`) dibangun di atas `AlertDialog` Radix (`form-dialog.tsx`), bukan
     // `Dialog`: perannya `alertdialog`, bukan `dialog`.
     const dialog = await screen.findByRole('alertdialog', { name: 'Kredensial perangkat' });

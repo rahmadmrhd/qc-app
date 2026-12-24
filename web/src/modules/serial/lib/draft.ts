@@ -11,6 +11,7 @@ import {
   nextPairSlot,
   normalizeSerial,
   SERIAL_LIMITS,
+  type SerialInject,
   type SerialPairMode,
   type SerialStatus,
   serialsOf,
@@ -95,6 +96,8 @@ export interface StagingRow {
   /** Waktu baris ditambahkan (ISO); ikut ke berkas `.qcsn`. */
   capturedAt: string;
   source: 'manual' | 'countrylock';
+  /** Hasil inject Country Lock terakhir perangkat ini; ikut disimpan ke riwayat Serial Number. */
+  inject?: SerialInject;
   /** `null` = bawaan semua stiker yang berlaku; diisi klien saat opsi stiker dimuat. */
   stickers: StagingSticker[] | null;
   /**
@@ -941,6 +944,7 @@ export function toRowInput(row: StagingRow): SerialRowInput {
     note: row.note,
     // `countrylock` ikut dicatat (bawaan `manual` tak perlu dikirim).
     ...(row.source === 'countrylock' ? { source: 'countrylock' as const } : {}),
+    ...(row.inject ? { inject: row.inject } : {}),
     stickers: row.stickers.map((sticker) => ({ stickerId: sticker.stickerId, qty: sticker.qty })),
     ...(row.proofPhotos.length > 0
       ? { proofPhotoIds: row.proofPhotos.map((photo) => photo.id) }

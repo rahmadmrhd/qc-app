@@ -3,7 +3,7 @@
 // Antrean/Cancel All) + pesan status untuk footer panel kontrol yang selalu terlihat, dan tabel perangkat
 // (`workbench/multi-device-table.tsx`, kit `DataTable`) untuk `EditorArea.deviceTable`/`editorLeft`.
 //
-// Kredensial tambahan TIDAK lagi lewat `MultiCredentialPanel`/`multi.actions.addCredential`: proses utama berbagi
+// Kredensial TIDAK lagi lewat `MultiCredentialPanel`/`multi.actions.addCredential`: proses utama berbagi
 // SATU kolam kredensial untuk Multi dan Tunggal (Task 12, `credentialStore` yang sama disuntik ke `createMultiPorts`
 // di `desktop/src/main/index.ts`, lihat komentar "Kolam kredensial tambahan: SATU untuk mesin Multi dan jalur
 // Tunggal"), jadi pemanggil (halaman) memakai `CredentialSection`/`credentialQueue` yang SAMA dengan mode Tunggal;
@@ -163,7 +163,7 @@ export function MultiPanel({
   selectedMac: string | null;
   onSelectRow(mac: string): void;
   selection: RowSelection;
-  /** Membuka bagian "Kredensial tambahan" di panel kontrol (tombol inline "Isi kredensial…" pada baris ditolak). */
+  /** Membuka bagian "Kredensial" di panel kontrol (tombol inline "Isi kredensial…" pada baris ditolak). */
   onOpenCredentials(): void;
 }): MultiPanelParts {
   const { snapshot, actions } = multi;

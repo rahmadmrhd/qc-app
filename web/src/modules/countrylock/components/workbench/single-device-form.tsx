@@ -1,13 +1,13 @@
 // Kartu pilihan perangkat mode Tunggal (kolom kontrol), diekstrak dari `country-lock-page.tsx` (Task 5) TANPA ubah
 // perilaku: Merk -> Tipe -> Firmware, BU/Lokasi, status ping, info terbaca, Auto Inject, dan tombol Inject/
-// Kredensial/Lihat perangkat. Presentasional murni: semua data dan aksi lewat props, tidak memanggil hook sendiri
+// Kredensial. Presentasional murni: semua data dan aksi lewat props, tidak memanggil hook sendiri
 // (pemanggil, untuk saat ini `country-lock-page.tsx`, tetap memegang `useCountryLock`/`useInjectTarget`).
 
 import type { DeviceInfo } from '@countrylock/device-info';
 import { canInject, type SessionState } from '@countrylock/session-machine';
 import type { ClProfile } from '@shared/countrylock-bundle';
 import type { CatalogItemDto } from '@shared/desktop-catalog';
-import { ChevronLeft, ChevronRight, Eye, KeyRound, Settings2 } from 'lucide-react';
+import { ChevronLeft, ChevronRight, KeyRound, Settings2 } from 'lucide-react';
 import { useState } from 'react';
 import { LinkField } from '@/components/link-field';
 import { Select } from '@/components/select';
@@ -95,7 +95,10 @@ export interface SingleDeviceFormProps {
   injectBlocker: string | null;
   /** `false` selama draft Serial Number BELUM termuat: pesan `injectBlocker` ditahan (sama dengan sebelum ekstraksi). */
   draftNotLoading: boolean;
-  deviceWebSupported: boolean;
+  /** Jembatan bisa memindahkan port ke bridge Merk lain (v21); Merk beda bridge tidak perlu dikunci. */
+  brandMoveSupported?: boolean;
+  /** Router sedang dibaca untuk ganti Merk. */
+  brandChecking?: boolean;
   /** Ganti Merk; dipanggil hanya bila `id` baru DAN berbeda dari `brandId` (guard yang sama dipindahkan dari kartu asli). */
   onSelectBrand(id: string): void;
   onSelectTipe(item: CatalogItemDto | null): void;
@@ -103,7 +106,6 @@ export interface SingleDeviceFormProps {
   onToggleAutoInject(checked: boolean): void;
   onInject(): void;
   onOpenCredentials(): void;
-  onViewSingle(): void;
   /**
    * `true` menyembunyikan kotak centang Auto Inject dan tombol Inject dari kartu ini (Task 9: ruang kerja menaruhnya
    * di footer panel kontrol, selalu terlihat, bersama tombol Inject All Multi — lihat `ControlPanelProps.footer`,
@@ -136,14 +138,14 @@ export function SingleDeviceForm({
   missing,
   injectBlocker,
   draftNotLoading,
-  deviceWebSupported,
+  brandMoveSupported = false,
+  brandChecking = false,
   onSelectBrand,
   onSelectTipe,
   onSelectFirmware,
   onToggleAutoInject,
   onInject,
   onOpenCredentials,
-  onViewSingle,
   hideInjectRow = false,
 }: SingleDeviceFormProps) {
   // Firmware dikunci hanya bila Tipe terpilih punya firmware yang ada di bundel (aplikasi lama).
@@ -165,10 +167,12 @@ export function SingleDeviceForm({
         placeholder={brandChoices.length === 0 ? 'Belum ada profil Merk' : 'Pilih merk'}
         value={brandId}
         options={brandChoices.map((choice) => {
-          // Gerbang K2 (keputusan pemilik 2026-12-13): ganti Merk diblokir HANYA bila Merk kandidat berbeda
+          // Sejak jembatan v21 port ikut dipindahkan saat Merk diganti (`use-brand-switch.tsx`), jadi gerbang ini hanya
+          // untuk desktop lama. Gerbang K2 (keputusan pemilik 2026-12-13): ganti Merk diblokir HANYA bila Merk kandidat berbeda
           // bridge Mode Tunggal dari Merk AKTIF, DAN rotasi sudah pernah terjadi (`activePort` terisi) -- belum
           // pernah rotasi berarti belum ada bridge yang perlu dilindungi, jadi Merk bebas diganti.
           const blocked =
+            !brandMoveSupported &&
             routerRotation.status?.activePort != null &&
             currentBridgeName !== '' &&
             choice.bridge !== currentBridgeName;
@@ -176,7 +180,7 @@ export function SingleDeviceForm({
             id: choice.brandId,
             label: choice.name,
             disabled: blocked,
-            description: blocked ? 'Rotasi interface sedang berjalan di bridge lain' : undefined,
+            description: blocked ? 'Port perangkat masih di bridge lain' : undefined,
           };
         })}
         // Mengosongkan field tidak membuang pilihan: Merk hanya diganti, tak dilepas.
@@ -184,7 +188,9 @@ export function SingleDeviceForm({
           if (id !== null && id !== brandId) onSelectBrand(id);
         }}
         localFilter
-        disabled={state.injecting || brandChoices.length === 0}
+        disabled={
+          state.injecting || routerRotation.switching || brandChecking || brandChoices.length === 0
+        }
       />
       <div className={showTipe ? 'grid grid-cols-2 gap-4' : ''}>
         {showTipe ? (
@@ -428,18 +434,6 @@ export function SingleDeviceForm({
           <KeyRound />
           Kredensial
         </Button>
-        {deviceWebSupported ? (
-          <Button
-            type="button"
-            variant="outline"
-            color="primary"
-            onClick={onViewSingle}
-            disabled={brandId === null || missingDeviceIp || state.injecting}
-          >
-            <Eye />
-            Lihat perangkat
-          </Button>
-        ) : null}
       </div>
       {injectBlocker !== null && draftNotLoading ? (
         <p role="status" className="text-sm text-warning-text">

@@ -2,6 +2,7 @@ import type { PendingEntry } from '@countrylock/pending';
 import { SERIAL_LIMITS } from '@shared/serials';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
+import { isSafeToReload } from '@/app/pwa/safe-reload';
 import { createFakeBridge } from './fake-bridge';
 import type { InjectedRowInput } from './lib/injected-row';
 import { AUTOSAVE_DELAY_MS, useDraftRows } from './use-draft-rows';
@@ -297,42 +298,100 @@ describe('useDraftRows', () => {
     });
   });
 
-  describe('markNeedsRecheck (Task 9, SN-lebih-awal)', () => {
-    test('menandai serial (dinormalisasi) tanpa mengubah atau menghapus baris draft', async () => {
-      const { result } = await ready();
+  describe('recordInject: hasil inject menempel pada baris draft', () => {
+    const INJECT = {
+      outcome: 'failed' as const,
+      at: '2026-12-24T03:00:00.000Z',
+      model: 'RB941',
+      country: 'Indonesia',
+      firmware: 'AC',
+      interface: 'ether3',
+    };
+
+    test('hasil gagal menandai perlu dicek ulang dan tersimpan; inject ulang yang sukses menghapus tandanya', async () => {
+      const { bridge, result } = await ready();
       await act(async () => {
         await result.current.addInjected(input('aa:bb:cc:dd:ee:ff'));
-      });
-      act(() => {
-        result.current.markNeedsRecheck('AA:BB:CC:DD:EE:FF');
+        await result.current.recordInject('AA:BB:CC:DD:EE:FF', INJECT);
       });
       expect(result.current.needsRecheck.has('AABBCCDDEEFF')).toBe(true);
-      // Baris drafnya tidak terhapus atau berubah.
-      expect(result.current.rows).toHaveLength(1);
-      expect(result.current.rows[0]).toMatchObject({ serial: 'AABBCCDDEEFF' });
+      expect(bridge.draftRows[0]).toMatchObject({ inject: INJECT });
+      await act(() =>
+        result.current.recordInject('aabbccddeeff', { ...INJECT, outcome: 'success' }),
+      );
+      expect(result.current.needsRecheck.size).toBe(0);
+      expect(bridge.draftRows).toHaveLength(1);
     });
 
-    test('menandai serial yang sama dua kali tidak melempar dan tidak mengganti referensi set tanpa alasan', async () => {
+    test('inject ulang lewat Multi (serial sudah ada) memperbarui hasilnya; hasil lama tidak menimpa yang baru', async () => {
       const { result } = await ready();
-      act(() => {
-        result.current.markNeedsRecheck('ab12');
+      await act(async () => {
+        await result.current.addInjected(input('ab12'));
+        await result.current.recordInject('ab12', INJECT);
       });
-      const first = result.current.needsRecheck;
-      act(() => {
-        result.current.markNeedsRecheck('AB12');
+      const newer = { ...INJECT, outcome: 'success' as const, at: '2026-12-24T04:00:00.000Z' };
+      await act(async () => {
+        expect(
+          await result.current.addInjected({ ...input('ab12'), clientId: 'm1', inject: newer }),
+        ).toBe('duplicate');
       });
-      expect(result.current.needsRecheck).toBe(first);
+      expect(result.current.rows).toHaveLength(1);
+      expect(result.current.rows[0]?.inject).toEqual(newer);
+      await act(async () => {
+        await result.current.addInjected({ ...input('ab12'), clientId: 'm2', inject: INJECT });
+      });
+      expect(result.current.rows[0]?.inject).toEqual(newer);
     });
 
-    test('tidak disimpan ke bridge.draft.save: hanya di memori', async () => {
-      const { bridge, result } = await ready();
+    test('penyimpanan gagal menahan muat ulang otomatis sampai berhasil', async () => {
+      let broken = true;
+      const bridge = createFakeBridge({
+        draft: {
+          load: async () => [],
+          save: async () => {
+            if (broken) throw new Error('disk');
+          },
+        },
+      });
+      const { result } = renderHook(() => useDraftRows(bridge));
+      await waitFor(() => expect(result.current.status).toBe('ready'));
+      expect(isSafeToReload()).toBe(true);
+      await act(async () => {
+        expect(await result.current.addInjected(input('ab12'))).toBe('unsaved');
+      });
+      expect(isSafeToReload()).toBe(false);
+      broken = false;
+      await act(() => result.current.recordInject('ab12', INJECT));
+      await waitFor(() => expect(isSafeToReload()).toBe(true));
+    });
+
+    test('hasil Multi yang gagal tersimpan dicoba simpan lagi, bukan dianggap selesai', async () => {
+      let broken = false;
+      const save = vi.fn(async () => {
+        if (broken) throw new Error('disk');
+      });
+      const bridge = createFakeBridge({ draft: { load: async () => [], save } });
+      const { result } = await ready(bridge);
       await act(async () => {
         await result.current.addInjected(input('ab12'));
       });
-      act(() => {
-        result.current.markNeedsRecheck('ab12');
+      broken = true;
+      const event = { ...input('ab12'), clientId: 'm1', inject: INJECT };
+      await act(async () => {
+        expect(await result.current.addInjected(event)).toBe('unsaved');
+        expect(await result.current.addInjected(event)).toBe('unsaved');
       });
-      expect(bridge.draftRows[0]).not.toHaveProperty('needsRecheck');
+      broken = false;
+      await act(async () => {
+        expect(await result.current.addInjected(event)).toBe('duplicate');
+      });
+      expect(save).toHaveBeenCalledTimes(4);
+    });
+
+    test('serial yang tidak ada di draft diabaikan', async () => {
+      const { result } = await ready();
+      await act(() => result.current.recordInject('XX', INJECT));
+      expect(result.current.rows).toEqual([]);
     });
   });
 });

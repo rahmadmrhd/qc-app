@@ -286,6 +286,7 @@ export function createRouterService(deps: RouterServiceDeps): RouterService {
         marker,
         deviceModeKnown: facts.deviceMode !== null,
         flagged: facts.deviceMode?.flagged === 'true',
+        ...(facts.idleDhcpBridges?.length ? { idleDhcpBridges: facts.idleDhcpBridges } : {}),
       };
     }
     const paused = flag(deps.injecting, true);

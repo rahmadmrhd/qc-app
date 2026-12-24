@@ -1,7 +1,9 @@
 // Pemuat bundel Country Lock aktif untuk inject dan mode Multi (spek bundel §5.3, Ruling 2 dan 3). `BundleSession` membaca
 // bundel dari `BundleStore`, memverifikasi ulang isinya (sha256 pengaturan dan skrip yang dirujuk firmware, ukuran berkas
 // router) lalu menyimpannya dalam memori per nomor bundel, jadi satu batch tak pernah memegang dua bundel. Bundel `ready`
-// (hasil sinkron) hanya dipromosikan menjadi `active` saat `isBusy()` false (tak ada inject/Multi berjalan).
+// (hasil sinkron) hanya dipromosikan menjadi `active` saat `isBusy()` false. Yang datang selama inject atau batch Multi
+// menunggu pengguna menekan Terapkan (`apply`) atau aplikasi dibuka kembali (tandanya hanya di memori; keputusan pemilik
+// 2026-12-23), kecuali bundel aktif tak dapat dimuat.
 // Bundel aktif rusak dipulihkan ke `previous`; keduanya rusak = tak ada bundel (`CORRUPT` bila datanya ada, `NO_BUNDLE` bila
 // memang kosong). Setiap promosi, pemulihan, atau temuan rusak diumumkan lewat `onChange` agar renderer tak memakai
 // bundel lama diam-diam. Berkas yang tak terbaca, atau yang tak dapat ditulis/dibuang saat memuat (`BundleReadError`),
@@ -65,6 +67,13 @@ export interface BundleSession {
    * berkasnya tak dapat dibaca atau disimpan).
    */
   refresh(): LoadedBundle | null;
+  /**
+   * Menerima tiap status sinkron. Bundel yang siap ATAU sedang diunduh selama inject atau batch ditahan: sesudahnya hanya
+   * `apply` yang memakainya, dan bundel lebih baru yang menggantikannya ikut menunggu. Tanpa keduanya = penahan lepas.
+   */
+  holdReady(sync: { ready: number | null; downloading: boolean }): void;
+  /** Pengguna menekan Terapkan: seperti `refresh`, tetapi bundel yang ditandai `holdReady` ikut dipakai. */
+  apply(): LoadedBundle | null;
 }
 
 const DECODER = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
@@ -163,6 +172,8 @@ function loadFromDisk(store: BundleStore, number: number): LoadedBundle | null {
 export function createBundleSession(deps: {
   store: BundleStore;
   isBusy: () => boolean;
+  /** Inject tunggal atau batch Multi berjalan (bagian dari `isBusy`, tanpa penerapan router). */
+  isInjecting?: () => boolean;
   /**
    * Dipanggil sesudah `refresh`/`ensure` bila bundel di disk berganti (promosi, pemulihan), ditemukan rusak atau
    * berkasnya bermasalah, atau pulih darinya. `corrupt` = ada datanya tetapi tak satu pun dapat dimuat; `unreadable` =
@@ -172,6 +183,7 @@ export function createBundleSession(deps: {
 }): BundleSession {
   const { store } = deps;
   let held: LoadedBundle | null = null;
+  let readyHeld = false;
   let wasCorrupt = false;
   let wasUnreadable = false;
 
@@ -229,7 +241,9 @@ export function createBundleSession(deps: {
     const before = JSON.stringify(store.readState());
     if (!deps.isBusy()) {
       const state = store.readState();
-      if (state.ready !== null) {
+      const waits = readyHeld && state.active !== null && load(state.active) !== null;
+      if (state.ready !== null && !waits) {
+        readyHeld = false;
         // Dibaca SEBELUM state diubah: bila tak terbaca, promosi tidak dicatat (dan bundel lama tak dipakai).
         const incoming = state.ready === state.active ? null : load(state.ready);
         const next =
@@ -262,6 +276,14 @@ export function createBundleSession(deps: {
   }
 
   return {
+    holdReady({ ready, downloading }) {
+      if (ready === null && !downloading) readyHeld = false;
+      else if (deps.isInjecting?.()) readyHeld = true;
+    },
+    apply() {
+      if (!deps.isBusy()) readyHeld = false;
+      return attempt().bundle;
+    },
     peek() {
       try {
         return held && store.readState().active === held.number

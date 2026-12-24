@@ -352,7 +352,7 @@ Jangan menandai hasil sebelum diuji di komputer Windows nyata dengan perangkat u
 | O15 | Tutup penampil atau dialog, lalu ketik dan pindai kode | Fokus papan ketik dan pemindai kembali ke halaman utama | |
 | O16 | F11 saat fokus di penampil | Jendela masuk dan keluar layar penuh; penampil mengikuti | |
 | O17 | Tekan Esc saat fokus di penampil | Esc sampai ke halaman perangkat (tidak ditelan aplikasi) dan tidak menutup apa pun di aplikasi | |
-| O18 | Isi alamat IP profil dengan IP publik (mis. 8.8.8.8) lalu tekan "Lihat perangkat" | Penampil tidak membuka halaman apa pun dan menampilkan "Perangkat tidak menjawab"/galat generik; "Buka di peramban" tetap dapat dipakai (keputusan 49) | |
+| O18 | Isi alamat IP profil dengan IP publik (mis. 8.8.8.8) lalu pilih Merk itu | Penampil tidak membuka halaman apa pun dan menampilkan "Perangkat tidak menjawab"/galat generik; "Buka di peramban" tetap dapat dipakai (keputusan 49) | |
 | O18 | Di aplikasi Electron terkemas, bandingkan tiga keadaan batas area terlihat (dibaca dari `--headroom-offset`, bukan elemen penanda): (a) dua kolom (≥ 1280 px): penampil terlihat di kolom kanan di bawah header; (b) satu kolom (< 1280 px), gulir halaman sampai badan penampil masuk ke bawah header: penampil bersembunyi di bawah header lalu tampil lagi saat digulir kembali; (c) gulir ke bawah sampai bilah judul bersembunyi (headroom), lalu naik: penampil mengikuti batas yang berubah tanpa menimpa header | Tidak pernah menimpa header atau bilah judul; tidak membeku; jendela sangat pendek menampilkan "Jendela terlalu pendek untuk penampil" (bukan "Gulir ke penampil") | |
 | O19 | Buka dan tutup penampil sekitar 200 kali (ganti perangkat berulang, Task Manager > Details, proses `QC App.exe` dan prosesnya anak) | Memori tidak tumbuh mengganggu setelah ~200 pembukaan; bila ya, ganti ke kolam partisi kecil (partisi sesi Electron tak dapat dibebaskan dari proses) | |
 
@@ -368,7 +368,7 @@ Jangan menandai hasil sebelum diuji di komputer Windows nyata dengan perangkat u
 | P4 | Jendela 800×560 dan 1024 px | Tata letak tetap utuh; tidak ada elemen terpotong atau tumpang tindih; tabel dan panel bawah dapat digulir | |
 | P5 | Mode Multi dengan beberapa perangkat: tabel `DataTable`, lalu tab Data perangkat di panel bawah | Tab Data perangkat satu dan sama untuk semua perangkat (bukan sub-tab per perangkat); data berganti mengikuti baris yang dipilih | |
 | P6 | Mode Tunggal: tambah, ubah, dan hapus kredensial tambahan; kredensial bawaan Merk salah, antrean berisi yang benar | Daftar kredensial tampil sebagai daftar username; perubahan tersimpan; inject mencoba antrean dan berhasil dengan kredensial yang benar | |
-| P7 | Inject Tunggal yang berhasil, lalu perangkat berhenti menjawab setelah skrip | Tahap `verifying` tampil; bila SN sudah tercatat, status "Perlu dicek ulang" muncul dan SN tidak hilang dari draft | |
+| P7 | Inject Tunggal yang berhasil, lalu perangkat berhenti menjawab setelah skrip | Tahap `verifying` tampil; bila SN sudah tercatat, status "Perlu dicek ulang" muncul dan SN tidak hilang dari draft; hilang sendiri begitu perangkat terbaca lagi (U10) | |
 | P8 | Pintasan zoom dan Ctrl+B saat fokus di penampil maupun di halaman utama | Ctrl+B dipakai sidebar; pintasan zoom mengikuti aturan bagian O (diteruskan ke jendela utama; penampil mengikuti ukuran barunya) | |
 | P9 | Status bar | Label "Data Item" tampil dan mengikuti pilihan yang sedang aktif | |
 | P10 | Buka penampil pada perangkat dengan halaman yang memuat teks sertifikat | Penampil tidak menampilkan teks sertifikat (hanya halaman perangkat dan keterangan galat yang sudah ada) | |
@@ -409,6 +409,47 @@ Prasyarat: minimal satu Tipe `isCountryLock` aktif terhubung ke Form QC aktif di
 | S3 | Masih tanpa jaringan: tutup dialog, tutup aplikasi sepenuhnya, lalu buka lagi; juga uji inject Country Lock pada Tipe berform | Baris berform bertahan utuh di draft SQLite; baris hasil inject pada Tipe berform masuk draft tanpa jawaban form | |
 | S4 | Nyalakan jaringan kembali, buka dialog "Catat Serial Number", lalu tekan Simpan | Serial dan hasil Form QC tersimpan ke server; detail Serial menampilkan hasil form dan PDF mulai dibuat | |
 | S5 | Di web, ubah isian Form QC sehingga naik versi sementara draft desktop masih menyimpan hasil versi lama; simpan draft ke server, lalu sinkron ulang katalog di desktop dan catat SN baru | Draft versi lama tetap diterima server dan tersimpan dengan versi saat diisi; setelah sinkron ulang katalog, pengisian baru memakai definisi versi terbaru | |
+
+## T. Perbaikan router, bundel, dan penampil (2026-12-23; BELUM diuji di perangkat nyata)
+
+| No | Langkah | Hasil yang diharapkan | Lulus? |
+|---|---|---|---|
+| T1 | Terbitkan bundel dengan NAT dan DHCP Server "Semua" tanpa DHCP Network, lalu terapkan ke router | Pemeriksaan draf memberi peringatan DHCP Network; NAT dan IP Pool tertulis di router | |
+| T2 | Terapkan dua DHCP Server baru di bridge yang sama | Keduanya tertulis; yang kedua nonaktif; penerapan tidak berhenti | |
+| T3 | Terbitkan bundel baru selagi aplikasi terbuka | Dalam sekitar 1 menit progres unduhan tampil di bilah status dan nomor bundel berganti tanpa membuka ulang aplikasi | |
+| T4 | Klik nomor bundel di bilah status | Pemeriksaan berjalan saat itu juga dan progresnya tampil | |
+| T5 | Mode Tunggal: pilih Merk, lalu pasang perangkat | Halaman perangkat tampil sendiri begitu ping hijau | |
+| T6 | Mode Tunggal dan Multi: cabut lalu pasang lagi perangkat yang dilihat | Halaman dibuka ulang begitu ping hijau lagi | |
+| T8 | Terbitkan bundel baru selagi inject atau batch Multi berjalan | Bundel diunduh, tetapi yang lama tetap dipakai, juga setelah inject selesai; pemberitahuan tampil dan tombol "Terapkan bundel" baru aktif setelah selesai; menekannya mengganti nomor bundel | |
+| T9 | Ulangi T8 tanpa menekan Terapkan, lalu tutup dan buka aplikasi | Bundel baru dipakai | |
+| T10 | Terbitkan bundel lain selagi pemberitahuan T8 masih tampil | Nomor di pemberitahuan berganti ke yang terbaru; bundel tidak berganti sendiri | |
+| T11 | Mulai batch Multi, lalu terbitkan bundel baru | Inject baru di batch itu tetap berjalan selama unduhan | |
+| T12 | Nonaktifkan semua DHCP Server di satu bridge router | Dalam sekitar 1 menit info Router memperingatkan "DHCP nonaktif"; inject tidak ditahan | |
+| T13 | Mode Tunggal: ganti Merk ke Merk yang bridge-nya berbeda dan kosong, lalu setujui | Dialog menyebut port dan kedua bridge; port berpindah di router, port komputer tidak berubah, Merk berganti | |
+| T14 | Ulangi T13 dengan bridge Merk baru yang tidak ada di router | Port kembali ke bridge lama, Merk tetap, alasan tampil | |
+| T15 | Ganti ke Merk yang bridge-nya sudah punya port perangkat | Merk langsung berganti, port yang dipakai disebut, router tidak berubah | |
+| T16 | Putuskan router, ganti ke Merk beda bridge, lalu sambungkan router lagi | Merk langsung berganti dengan pemberitahuan; port berpindah sendiri ke bridge Merk di panel tanpa memilih ulang | |
+| T17 | Tutup aplikasi dengan port di bridge Merk A, buka lagi, langsung pilih Merk B | Konfirmasi pemindahan port dari bridge A muncul | |
+| T18 | Ulangi T16, tetapi sambungkan router lain dengan alamat dan sandi yang sama | Port tidak dipindah otomatis; dialog menyebut nomor seri router berbeda | |
+
+## U. Hasil inject, log, dan pembaruan tampilan (2026-12-24; BELUM diuji di perangkat nyata)
+
+| No | Langkah | Hasil yang diharapkan | Lulus |
+|---|---|---|---|
+| U1 | Inject satu perangkat sampai selesai | Toast "Proses inject" bisa ditutup dan diganti hasilnya; tab Hasil inject memuat log SSH selama berjalan; tab Log hanya peristiwa ringkas dan menyebut negara bila terbaca ulang | |
+| U2 | Cabut perangkat, buka tab Hasil inject, Log, dan Data perangkat | Data tetap ada dengan "Perangkat terputus, ini data terakhir" dan waktu pembaruannya | |
+| U3 | Pindah ke interface lain yang berisi perangkat berbeda, lalu kembali | Tiap interface menampilkan datanya sendiri; serial perangkat lama tidak terbawa ke interface baru | |
+| U4 | Ganti perangkat di interface yang sama | Tampilan berganti ke perangkat baru | |
+| U5 | Draft Serial: cari MAC dengan pemisah, ubah satu baris, hapus satu baris | Pencarian cocok; form ubah langsung terbuka dan menutup sendiri; hapus meminta konfirmasi | |
+| U6 | Simpan serial hasil inject ke Daftar Serial Number, buka riwayatnya | Rincian "Inject Country Lock berhasil: negara ..., firmware ..." tampil | |
+| U7 | Deploy server baru selagi aplikasi terbuka dan senggang | Tampilan berganti sendiri dalam sekitar 1 menit; Merk, Tipe, dan Firmware kembali terisi | |
+| U8 | Ulangi U7 selagi inject berjalan atau form terbuka | Tampilan baru berganti sesudah selesai | |
+| U9 | Batch Multi beberapa perangkat, salah satunya gagal | Satu toast batch dengan jumlah, satu toast untuk yang gagal; pilih baris untuk melihat log SSH-nya | |
+| U10 | Inject Tunggal perangkat yang memulai ulang sesudah skrip, tunggu sampai hidup lagi | Hasil awalnya gagal dan "Perlu dicek ulang", lalu menjadi berhasil dengan negara yang baru; penanda di draft hilang; interface maju bila ada kandidat lain | |
+| U11 | Ulangi U10, tetapi pasang perangkat lain sebelum perangkat pertama hidup lagi | Hasil perangkat pertama tetap gagal; berubah hanya saat perangkat pertama terbaca lagi | |
+| U12 | Ulangi U10, tetapi pindah ke mode Multi sebelum perangkat hidup lagi | Hasil dan draft menjadi berhasil; port router tidak dipindah | |
+| U13 | Pasang installer di komputer yang juga memasang PWA, lihat desktop, Start, taskbar, judul jendela, dan tray | Aplikasi desktop berikon logo QC dengan bilah jendela biru bertiga titik di atasnya; PWA berikon logo QC yang sama tanpa bilah | |
+| T7 | Ubah pengaturan router di bundel sehingga router belum sinkron | Info Router di bilah status berwarna peringatan "belum sinkron"; tombol terapkan hanya ada di sana | |
 
 ## Pengisian hasil
 

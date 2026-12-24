@@ -12,6 +12,7 @@ function propsOf(patch: Partial<StatusBarProps> = {}): StatusBarProps {
     layoutLabel: 'Layout: Standar',
     dataItemLabel: 'Data Item: sinkron 5 menit lalu',
     onSyncDataItem: vi.fn(),
+    onSyncBundle: vi.fn(),
     onItem: vi.fn(),
     ...patch,
   };
@@ -82,4 +83,13 @@ test('bundleLabel opsional: tampil hanya bila diisi', () => {
   expect(screen.queryByText(/Bundel/)).not.toBeInTheDocument();
   rerender(<StatusBar {...propsOf({ bundleLabel: 'Bundel v1.2.3' })} />);
   expect(screen.getByText('Bundel v1.2.3')).toBeInTheDocument();
+});
+
+test('klik segmen bundel menyinkronkan; selama sinkron berjalan segmen nonaktif', async () => {
+  const props = propsOf({ bundleLabel: 'Bundel nomor 4' });
+  const { rerender } = render(<StatusBar {...props} />);
+  await userEvent.click(screen.getByRole('button', { name: 'Bundel nomor 4' }));
+  expect(props.onSyncBundle).toHaveBeenCalledTimes(1);
+  rerender(<StatusBar {...props} bundleLabel="Mengunduh bundel 40%" bundleBusy />);
+  expect(screen.getByRole('button', { name: 'Mengunduh bundel 40%' })).toBeDisabled();
 });

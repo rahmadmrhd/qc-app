@@ -122,6 +122,31 @@ describe('RouterCard: verdict', () => {
     expect(screen.getByText(/Device-mode router tidak terbaca/)).toBeInTheDocument();
   });
 
+  test('bridge yang semua DHCP Server-nya nonaktif diperingatkan', () => {
+    const base = createFakeRouterStatus();
+    const info = base.router as NonNullable<RouterStatus['router']>;
+    render(
+      <RouterCard
+        router={router({ ...base, router: { ...info, idleDhcpBridges: ['BridgeAll'] } })}
+      />,
+    );
+    expect(screen.getByText(/Semua DHCP Server di BridgeAll nonaktif/)).toBeInTheDocument();
+  });
+
+  test('peringatan DHCP nonaktif juga tampil saat device-mode terbatas', () => {
+    const base = createFakeRouterStatus();
+    const info = base.router as NonNullable<RouterStatus['router']>;
+    render(
+      <RouterCard
+        router={router({
+          ...statusOf('device-restricted'),
+          router: { ...info, idleDhcpBridges: ['BridgeAll'] },
+        })}
+      />,
+    );
+    expect(screen.getByText(/Semua DHCP Server di BridgeAll nonaktif/)).toBeInTheDocument();
+  });
+
   test('found-elsewhere mendaftar perangkat dengan alamatnya', () => {
     render(
       <RouterCard
