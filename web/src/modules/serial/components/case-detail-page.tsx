@@ -171,15 +171,18 @@ function UnitServiceSummary({ unit }: { unit: SerialReportUnitDto }) {
 function UnitNoteCell({
   unit,
   timeline,
+  hideEmpty = false,
 }: {
   unit: SerialReportUnitDto;
   timeline: SerialReportDetailDto['timeline'];
+  /** Tanpa tanda "—" bila kosong (kartu ponsel; tabel tetap menampilkannya). */
+  hideEmpty?: boolean;
 }) {
   const services = unitServiceNotes(timeline, unit.caseId);
   const hasNote = unit.unitNote.trim() !== '';
   const photos = unit.unitPhotoIds.length;
   if (!hasNote && photos === 0 && services.length === 0) {
-    return <span className="text-xs text-muted-foreground">—</span>;
+    return hideEmpty ? null : <span className="text-xs text-muted-foreground">—</span>;
   }
   return (
     <div className="space-y-1">
@@ -1080,11 +1083,7 @@ export function CaseDetailPage({
                                   Alasan keluar: {u.removedReason}
                                 </p>
                               ) : null}
-                              {u.unitNote.trim() !== '' ||
-                              u.unitPhotoIds.length > 0 ||
-                              unitServiceNotes(report.timeline, u.caseId).length > 0 ? (
-                                <UnitNoteCell unit={u} timeline={report.timeline} />
-                              ) : null}
+                              <UnitNoteCell unit={u} timeline={report.timeline} hideEmpty />
                             </div>
                           </div>
                           {renderUnitActions(u)}

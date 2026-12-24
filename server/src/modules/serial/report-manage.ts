@@ -48,7 +48,7 @@ async function loadEditableReport(
   env: Env,
   user: UserContext,
   reportId: string,
-  permissionMode: 'edit_or_note' | 'qc_units',
+  permissionMode: 'edit' | 'qc_units',
 ): Promise<{
   report: SerialReportRow;
   cases: SerialCaseRow[];
@@ -64,7 +64,7 @@ async function loadEditableReport(
   if (permissionMode === 'qc_units' && !mods.serial) {
     throw appError('FORBIDDEN', 'Hanya tim QC yang berhak mengelola unit laporan');
   }
-  if (permissionMode === 'edit_or_note' && !mods.serial && !mods.serialservice) {
+  if (permissionMode === 'edit' && !mods.serial && !mods.serialservice) {
     throw appError('FORBIDDEN', 'Kamu tidak punya hak mengubah laporan ini');
   }
   const cases = await loadCasesByReport(env.DB, reportId);
@@ -102,7 +102,7 @@ export async function updateSerialReport(
   user: UserContext,
   input: UpdateSerialReportInput,
 ): Promise<SerialReportDetailDto> {
-  const { report } = await loadEditableReport(env, user, input.id, 'edit_or_note');
+  const { report } = await loadEditableReport(env, user, input.id, 'edit');
   if (report.updated_at !== input.expectedUpdatedAt) {
     throw staleError(STALE_MESSAGE);
   }
@@ -178,7 +178,7 @@ export async function updateSerialReportUnit(
   user: UserContext,
   input: UpdateSerialReportUnitInput,
 ): Promise<SerialReportDetailDto> {
-  const { report, cases, mods } = await loadEditableReport(env, user, input.id, 'edit_or_note');
+  const { report, cases, mods } = await loadEditableReport(env, user, input.id, 'edit');
   if (report.updated_at !== input.expectedUpdatedAt) {
     throw staleError(STALE_MESSAGE);
   }

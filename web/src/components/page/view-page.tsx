@@ -162,17 +162,20 @@ export function pickPrimaryActions(candidates: readonly ViewAction[]): ViewActio
 /**
  * Aksi prioritas halaman: SATU tombol solid primary, sama di desktop dan ponsel (keputusan pemilik 2026-12-24). Bila ada
  * aksi utama aktif yang sudah solid (mis. Mark done, Update Servis), ialah prioritasnya dan tak ada lagi yang ditonjolkan;
- * selain itu aksi utama berwarna primary yang pertama (entri bersubmenu paling akhir karena di ponsel ia masuk menu).
+ * selain itu aksi utama berwarna primary yang pertama. Dihitung dari tombol yang tampil di KEDUANYA, jadi menurut batas
+ * ponsel; hanya bila tak ada satu pun, entri bersubmenu (di ponsel ia di menu ⋯) ditonjolkan di desktop saja.
  */
 export function leadActionId(visible: readonly ViewAction[]): string | undefined {
-  const marked = visible.filter((entry) => entry.primary);
-  const candidates = marked.length > 0 ? marked : pickPrimaryActions(visible);
+  const shared = pickPrimaryActions(visible.filter((entry) => !entry.submenu));
+  const candidates =
+    shared.some((entry) => entry.primary) || !visible.some((entry) => entry.primary)
+      ? shared.slice(0, PHONE_PRIMARY_ACTIONS_MAX)
+      : pickPrimaryActions(visible);
   const solid = (entry: ViewAction) => (entry.variant ?? ACTIONS[entry.action].variant) === 'solid';
   if (candidates.some((entry) => solid(entry) && !entry.disabled)) return undefined;
-  const tinted = candidates.filter(
+  return candidates.find(
     (entry) => !entry.variant && (entry.color ?? ACTIONS[entry.action].color) === 'primary',
-  );
-  return (tinted.find((entry) => !entry.submenu) ?? tinted[0])?.id;
+  )?.id;
 }
 
 /**
