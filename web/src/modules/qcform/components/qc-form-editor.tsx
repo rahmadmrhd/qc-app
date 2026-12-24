@@ -3,6 +3,7 @@ import { type QcFormField, validateQcFields } from '@shared/qc-form';
 import { useQuery } from '@tanstack/react-query';
 import { type FormEvent, useEffect, useState } from 'react';
 import { toast } from 'sonner';
+import { useUnsavedChanges } from '@/app/pwa/unsaved-changes';
 import { FormSection } from '@/components/page/form-section';
 import { FormTabs } from '@/components/page/form-tabs';
 import { Select } from '@/components/select';
@@ -69,6 +70,17 @@ export function QcFormEditor({ form, formId, onSaved, onSubmittingChange }: QcFo
   const [tipeDialogOpen, setTipeDialogOpen] = useState(false);
 
   useEffect(() => onSubmittingChange?.(save.isPending), [save.isPending, onSubmittingChange]);
+  useUnsavedChanges(
+    !save.isSuccess &&
+      JSON.stringify([name, description, status, fields, tipes.map((tipe) => tipe.id)]) !==
+        JSON.stringify([
+          form?.name ?? '',
+          form?.description ?? '',
+          form?.status ?? 'active',
+          form?.fields ?? [],
+          (form?.items ?? []).map((item) => item.id),
+        ]),
+  );
 
   const nameError = serverNameError ?? (name.trim() === '' ? 'Nama template wajib diisi' : null);
   const fieldsError = validateQcFields(fields);

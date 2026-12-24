@@ -22,6 +22,7 @@ import {
   useState,
 } from 'react';
 import { toast } from 'sonner';
+import { useUnsavedChanges } from '@/app/pwa/unsaved-changes';
 import { FieldError } from '@/components/field-error';
 import { LinkField, type LinkOption } from '@/components/link-field';
 import { FormPage } from '@/components/page/form-page';
@@ -146,6 +147,7 @@ export function ReportPage({
 
   const buLocked = rows.length > 0 && buId !== '';
   const dirty = rows.length > 0 || note.trim() !== '' || globalPhotoIds.length > 0;
+  useUnsavedChanges(dirty);
   useEffect(() => {
     onDirtyChange?.(dirty);
   }, [onDirtyChange, dirty]);

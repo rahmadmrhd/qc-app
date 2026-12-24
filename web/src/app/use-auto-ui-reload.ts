@@ -47,7 +47,6 @@ export function useAutoUiReload(version: string | null, reload: () => Promise<bo
     window.addEventListener('pagehide', leaving);
     const timer = setInterval(() => {
       if (running || stopped || Date.now() - lastInput < QUIET_MS || !isSafeToReload()) return;
-      if (document.querySelector('[role="dialog"], [role="alertdialog"]')) return;
       running = true;
       void reloadRef.current().then((ok) => {
         running = false;

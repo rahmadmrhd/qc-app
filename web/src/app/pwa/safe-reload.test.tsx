@@ -40,3 +40,13 @@ test('mutasi react-query yang berjalan membuat tidak aman', () => {
   count = 0;
   expect(isSafeToReload()).toBe(true);
 });
+
+test('dialog terbuka membuat tidak aman; dialog yang sedang menutup tidak', () => {
+  const dialog = document.createElement('div');
+  dialog.setAttribute('role', 'dialog');
+  document.body.append(dialog);
+  expect(isSafeToReload()).toBe(false);
+  dialog.dataset.state = 'closed';
+  expect(isSafeToReload()).toBe(true);
+  dialog.remove();
+});

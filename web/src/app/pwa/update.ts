@@ -26,6 +26,8 @@ const EVENT_CHECK_DEBOUNCE_MS = 2_000;
 const INSTALL_WAIT_MS = 15_000;
 // Jeda membaca kemajuan unduhan SW baru.
 const PROGRESS_POLL_MS = 1_000;
+// `location.reload()` yang tidak berpindah halaman selama ini berarti dibatalkan lewat dialog "Tinggalkan situs?".
+const RELOAD_CANCELLED_MS = 5_000;
 // Batas menunggu SW yang sudah diminta aktif mengambil alih halaman (controllerchange) sebelum memuat ulang saja.
 const ACTIVATE_WAIT_MS = 10_000;
 // Pemulihan cangkang basi (halaman rusak, tak ada SW baru): batas menunggu hasil `registration.update()`, dan batas
@@ -50,6 +52,8 @@ let reloadRequested = false;
 let runCheck: () => void = () => undefined;
 // `registration.update()` milik kita sedang berjalan: belum diketahui ada SW baru atau tidak.
 let checking = false;
+// SW baru terakhir gagal dipasang (mis. penyimpanan penuh): pembaruan diam-diam tidak akan selesai sendiri.
+let installFailed = false;
 // Kemajuan unduhan SW yang sedang dipasang: jumlah berkas tersimpan dan persennya (undefined = belum/tidak terukur).
 let downloadedFiles = 0;
 let downloadPercent: number | undefined;
@@ -190,6 +194,10 @@ function reloadPage(win: Window) {
   if (abortAutoIfUnsafe()) return;
   reloading = true;
   win.location.reload();
+  win.setTimeout(() => {
+    reloading = false;
+    stopWaiting();
+  }, RELOAD_CANCELLED_MS);
 }
 
 function subscribe(listener: () => void): () => void {
@@ -201,7 +209,7 @@ function subscribe(listener: () => void): () => void {
 
 /**
  * Mendaftarkan service worker dan memeriksa pembaruan: saat terdaftar (aplikasi dibuka), saat tab kembali terlihat,
- * dan berkala. Versi baru TIDAK diaktifkan otomatis; hanya `needRefresh` yang menyala (FR-P11, FR-P12).
+ * dan berkala. Versi baru diunduh diam-diam dan baru dipakai pada pemicu aman (`maybeAutoReload`; FR-P11, FR-P12).
  * Tanpa dukungan service worker fungsi ini tidak melakukan apa pun. Mengembalikan fungsi pembersih.
  */
 export function startPwaUpdates(options: {
@@ -241,6 +249,7 @@ export function startPwaUpdates(options: {
     watchedInstalling = installing;
     const onChange = () => {
       if (installing.state === 'installed') announceWaiting();
+      installFailed = installing.state === 'redundant';
       if (installing.state !== 'installing') dispose();
       emit();
     };
@@ -529,6 +538,7 @@ export function attachNavigationTrigger(router: NavigationSource): () => void {
 function waitForInstall(win: Window, worker: ServiceWorker, done: () => void) {
   let timer: ReturnType<Window['setTimeout']> | undefined;
   let extended = false;
+  const safeAtStart = isSafeToReload();
   let seenFiles = downloadedFiles;
   const cancel = () => {
     worker.removeEventListener('statechange', onChange);
@@ -539,7 +549,7 @@ function waitForInstall(win: Window, worker: ServiceWorker, done: () => void) {
     cancel();
     if (abortAutoIfUnsafe()) return;
     // Penantian panjang: pengguna mungkin sudah mengisi sesuatu sejak menekan tombol (FR-P13).
-    if (extended && !isSafeToReload()) stopWaiting();
+    if (extended && safeAtStart && !isSafeToReload()) stopWaiting();
     else done();
   };
   const onTimeout = () => {
@@ -566,10 +576,18 @@ function waitForInstall(win: Window, worker: ServiceWorker, done: () => void) {
   setPending(cancel);
 }
 
-/** Menunggu SW yang sedang dipasang, lalu mengaktifkannya (atau memuat ulang bila ia gagal/melewati batas waktu). */
-function waitForNewWorker(win: Window, installing: ServiceWorker) {
+/**
+ * Menunggu SW yang sedang dipasang, lalu mengaktifkannya. Gagal dipasang = muat ulang biasa hanya membuka cangkang lama
+ * lagi, jadi cangkang itu dibuang dulu; lewat batas waktu = muat ulang saja.
+ */
+function waitForNewWorker(
+  win: Window,
+  registration: ServiceWorkerRegistration,
+  installing: ServiceWorker,
+) {
   waitForInstall(win, installing, () => {
     if (currentRegistration?.waiting && updateSW) activateWaiting(win);
+    else if (installing.state === 'redundant') purgeThenReload(win, registration);
     else reloadPage(win);
   });
 }
@@ -602,11 +620,14 @@ function recoverStaleShell(win: Window, registration: ServiceWorkerRegistration)
       return;
     }
     if (current.installing && updateSW) {
-      // Halaman masih utuh: jangan menahan niat muat ulang selama unduhan; spanduk menampilkan kemajuannya.
-      if (urgent) waitForNewWorker(win, current.installing);
-      else {
-        // Percobaan otomatis dikembalikan untuk dipakai setelah unduhan selesai.
-        if (autoInitiated) returnAutoAttempt();
+      // Halaman masih utuh: jangan menahan niat muat ulang selama unduhan; spanduk menampilkan kemajuannya. Klik setelah
+      // pemasangan gagal ditunggu sampai selesai, agar kegagalan berikutnya memulihkan cangkang.
+      if (urgent || (installFailed && !autoInitiated)) {
+        waitForNewWorker(win, current, current.installing);
+      } else {
+        // Percobaan otomatis dikembalikan untuk dipakai setelah unduhan selesai, kecuali pemasangan sudah pernah gagal
+        // (spanduk tampil).
+        if (autoInitiated && !installFailed) returnAutoAttempt();
         stopWaiting();
       }
       return;
@@ -616,13 +637,7 @@ function recoverStaleShell(win: Window, registration: ServiceWorkerRegistration)
       reloadPage(win);
       return;
     }
-    // Tetap pending (tombol "Memuat…") selama pembersihan; pembersih halaman membatalkannya.
-    setPending(cancel);
-    void purgeStaleShell(win, registration).then(() => {
-      if (cancelled) return;
-      setPending(undefined);
-      reloadPage(win);
-    });
+    purgeThenReload(win, registration);
   };
   timer = win.setTimeout(settle, RECOVER_UPDATE_WAIT_MS);
   setPending(cancel);
@@ -633,11 +648,27 @@ function recoverStaleShell(win: Window, registration: ServiceWorkerRegistration)
   }
 }
 
+/** Tetap pending (tombol "Memuat…") selama pembersihan; pembersih halaman membatalkannya. */
+function purgeThenReload(win: Window, registration: ServiceWorkerRegistration) {
+  let cancelled = false;
+  setPending(() => {
+    cancelled = true;
+    setPending(undefined);
+  });
+  void purgeStaleShell(win, registration).then(() => {
+    if (cancelled) return;
+    setPending(undefined);
+    reloadPage(win);
+  });
+}
+
 /** Melepas pendaftaran SW lama dan menghapus Cache Storage Workbox; galat apa pun diabaikan (muat ulang tetap jalan). */
 async function purgeStaleShell(
   win: Window,
   registration: ServiceWorkerRegistration,
 ): Promise<void> {
+  // Tanpa jaringan cangkang lama satu-satunya yang bisa dibuka: jangan dibuang.
+  if (isOffline()) return;
   const work = (async () => {
     try {
       await registration.unregister();
@@ -715,7 +746,7 @@ function startReload(auto: boolean) {
   }
   // SW baru masih dipasang (mis. potongan gagal sebelum selesai): tunggu dulu, jangan memuat ulang cangkang lama.
   if (registration?.installing && updateSW) {
-    waitForNewWorker(win, registration.installing);
+    waitForNewWorker(win, registration, registration.installing);
     return;
   }
   // Halaman rusak (potongan lazy hilang di server) dan belum ada SW baru: pemeriksaan pembaruan mungkin belum selesai,
@@ -803,6 +834,7 @@ export function resetPwaUpdateForTests(): void {
   autoStorageUnavailable = false;
   autoInitiated = false;
   checking = false;
+  installFailed = false;
   downloadedFiles = 0;
   downloadPercent = undefined;
   runCheck = () => undefined;

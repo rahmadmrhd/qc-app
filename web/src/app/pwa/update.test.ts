@@ -508,11 +508,13 @@ test('N3: SW baru masih installing: Muat ulang menunggu sampai installed lalu me
   expect(installing.listenerCount()).toBe(0);
 });
 
-test('N3: SW baru gagal dipasang (redundant) atau melewati batas waktu: halaman dimuat ulang', () => {
+test('N3: SW baru gagal dipasang (redundant) atau melewati batas waktu: halaman dimuat ulang; yang gagal dipasang membuang cangkang lama dulu', async () => {
   for (const mode of ['redundant', 'timeout'] as const) {
     resetPwaUpdateForTests();
     const reg = fakeRegister({ waiting: false });
-    const view = fakeWindow();
+    const view = fakeWindow({ cacheNames: ['workbox-precache-v2'] });
+    const unregister = vi.fn().mockResolvedValue(true);
+    Object.assign(reg.registration, { unregister });
     const stop = startPwaUpdates({ register: reg.register, win: view.win });
     reg.registerSw();
     const installing = fakeWorker();
@@ -522,7 +524,9 @@ test('N3: SW baru gagal dipasang (redundant) atau melewati batas waktu: halaman 
     expect(view.location.reload).not.toHaveBeenCalled();
     if (mode === 'redundant') installing.setState('redundant');
     else vi.advanceTimersByTime(20_000);
+    await vi.advanceTimersByTimeAsync(0);
     expect(view.location.reload, mode).toHaveBeenCalledTimes(1);
+    expect(unregister, mode).toHaveBeenCalledTimes(mode === 'redundant' ? 1 : 0);
     expect(reg.updateSW).not.toHaveBeenCalled();
     stop();
   }
@@ -1494,4 +1498,71 @@ test('unduhan: Muat ulang dari spanduk lain saat SW sedang dipasang memunculkan 
   expect(hook.result.current.visible).toBe(false);
   act(() => hook.result.current.reload());
   expect(hook.result.current).toMatchObject({ pending: true, downloading: true, visible: true });
+});
+
+test('SW baru yang selalu gagal dipasang: spanduk tampil, dan Muat ulang memulihkan cangkang (kecuali offline)', async () => {
+  for (const onLine of [true, false]) {
+    resetPwaUpdateForTests();
+    const reg = fakeRegister({ waiting: false });
+    const view = fakeWindow({ cacheNames: ['workbox-precache-v2'] });
+    const unregister = vi.fn().mockResolvedValue(true);
+    Object.assign(reg.registration, { unregister });
+    let sw = fakeWorker();
+    reg.update.mockImplementation(async () => {
+      sw = fakeWorker();
+      Object.assign(reg.registration, { installing: sw.worker });
+    });
+    const fail = () => {
+      act(() => sw.setState('redundant'));
+      Object.assign(reg.registration, { installing: null });
+    };
+    const tick = () => act(() => vi.advanceTimersByTimeAsync(0));
+    startPwaUpdates({ register: reg.register, win: view.win });
+    reg.registerSw();
+    raiseBuildChanged();
+    const hook = renderHook(() => usePwaUpdate());
+    await tick();
+    fail();
+    act(() => notifyNavigation());
+    await tick();
+    fail();
+    expect(hook.result.current.visible).toBe(true);
+    expect(view.location.reload).not.toHaveBeenCalled();
+    act(() => hook.result.current.reload());
+    await tick();
+    view.nav.onLine = onLine;
+    fail();
+    await tick();
+    expect(unregister).toHaveBeenCalledTimes(onLine ? 1 : 0);
+    expect(view.location.reload).toHaveBeenCalledTimes(1);
+  }
+});
+
+test('muat ulang yang dibatalkan lewat dialog peramban: tombol Muat ulang tetap berfungsi', () => {
+  const { reg, view, hook } = armed();
+  Object.assign(reg.registration, { waiting: null });
+  act(() => hook.result.current.reload());
+  act(() => hook.result.current.reload());
+  expect(view.location.reload).toHaveBeenCalledTimes(1);
+  act(() => {
+    vi.advanceTimersByTime(5_000);
+  });
+  act(() => hook.result.current.reload());
+  expect(view.location.reload).toHaveBeenCalledTimes(2);
+});
+
+test('isian yang sudah ada sebelum Muat ulang ditekan tidak membatalkan penantian panjang', async () => {
+  const s = downloadSetup();
+  startPwaUpdates({ register: s.reg.register, win: s.view.win });
+  s.install();
+  s.reg.registerSw();
+  notifyChunkLoadFailure();
+  const hook = s.hook();
+  await s.tick(0);
+  beginBusy();
+  act(() => hook.result.current.reload());
+  s.cacheNext();
+  await s.tick(16_000);
+  s.finish();
+  expect(s.reg.updateSW).toHaveBeenCalledTimes(1);
 });
