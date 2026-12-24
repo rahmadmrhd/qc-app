@@ -35,7 +35,7 @@ Operator Country Lock adalah pengguna teknis yang menjalankan banyak inject bert
 - A2. Pintasan atau tombol mengganti mode, mengubah layout, atau menyembunyikan panel saat inject sedang berjalan sehingga merusak sesi.
 - A3. Penyeretan pembatas macet karena tampilan asli menelan peristiwa tetikus (lihat 5.9).
 - ~~A4. Sandi antrean kredensial ditampilkan kembali di renderer atau dicatat.~~ **DIBATALKAN 2026-12-07** (disetujui pemilik produk, butir 63 di spek induk — pembalikan keputusan yang dibuat beberapa menit sebelumnya di sesi yang sama hari itu): pemilik eksplisit menyatakan "tidak masalah jika bocor pun, bahkan perlu password itu ditampilkan apa adanya pada router-jump ataupun perangkat". Sandi antrean kredensial, sandi router-jump, dan sandi perangkat BOLEH ditampilkan apa adanya di renderer; L4.6 (spek Multi-Device) juga dianggap diperbarui untuk konteks ini. Alasan: operator perlu memverifikasi/menyalin sandi terhadap label fisik perangkat; aplikasi lokal satu operator, konsisten dengan penerimaan risiko butir 42 (sandi router lewat HTTP polos).
-- A5. Baris Draft Serial yang tercatat lebih awal (butir 64) dianggap otomatis tervalidasi tanpa penanda; kegagalan `verifying` harus terlihat operator sebagai "Perlu dicek ulang", tidak didiamkan.
+- A5. Baris Draft Serial yang tercatat lebih awal (butir 64) dianggap otomatis tervalidasi tanpa penanda; kegagalan `verifying` harus terlihat operator sebagai "Perlu dicek ulang", tidak didiamkan. (Sejak 2026-12-24 penanda itu hilang sendiri bila SN yang sama terbaca lagi sesudah skrip selesai, lihat §9.)
 
 ## 3. Keadaan nyata sebelum putaran mockup pertama (dasar rancangan awal; dari pemetaan kode 2026-12-07)
 
@@ -225,6 +225,7 @@ Pilihan perancang BARU (dapat diubah pemilik): (g) keadaan kosong Tunggal (Panel
 - **Tombol "Lihat perangkat" mode Tunggal dihapus**: penampil terbuka sendiri. Sesudah ditutup, "Muat ulang" di penampil membukanya lagi.
 - **Draft Serial**: cari, ubah (form yang sama dengan Catat Serial Number, butuh `serial: edit`), dan hapus dengan konfirmasi. 100 baris dirender dulu, pencarian mencakup semua.
 - **Hasil inject disimpan ke riwayat Serial Number** (`data.inject` kejadian `recorded`/`recheck`: hasil, waktu, model, negara, firmware, interface; tanpa log SSH). "Perlu dicek ulang" kini diturunkan dari hasil itu dan ikut tersimpan di draft. Mode Multi tidak membaca ulang perangkat, jadi negaranya tidak dicatat.
+- **Inject yang gagal dibaca karena perangkat memulai ulang menjadi berhasil sendiri** (Mode Tunggal). Alasan: skrip inject rutin diakhiri reboot, sehingga hasilnya hampir selalu "Gagal, perlu dicek ulang" padahal skrip selesai. Syaratnya: skrip selesai (tahap `verifying` tercapai), itu inject terbaru untuk SN tersebut, dan SN yang sama terbaca lagi, di interface mana pun. Hasil inject, Log, toast, dan baris draft ikut berubah dengan negara yang baru terbaca; negaranya ditampilkan apa adanya, tidak dibandingkan dengan negara tujuan. SN lain atau skrip yang tidak selesai tetap gagal. Tetap berlaku sesudah tampilan dimuat ulang. Baris yang sudah disimpan ke Daftar Serial Number sebelum perangkat terbaca lagi tidak ikut berubah. [Pilihan implementer] Interface maju ke kandidat berikutnya seperti inject yang langsung berhasil, hanya bila perangkat terbaca di interface yang sama dalam 10 menit.
 
 ## 10. Diserahkan ke builder
 

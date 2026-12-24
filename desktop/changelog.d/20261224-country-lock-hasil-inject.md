@@ -6,3 +6,4 @@ change(countrylock): tombol Lihat perangkat dihapus karena halaman perangkat ter
 fix(countrylock): serial perangkat lama tidak terbawa saat interface aktif berpindah
 change(ui): tampilan baru dipasang sendiri begitu siap tanpa menutup aplikasi
 fix(countrylock): halaman kembali ke mode Multi bila batch masih berjalan sesudah tampilan dimuat ulang
+fix(countrylock): inject menjadi berhasil sendiri begitu perangkat hidup lagi dengan SN yang sama

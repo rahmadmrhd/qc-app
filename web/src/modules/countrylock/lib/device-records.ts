@@ -91,6 +91,25 @@ export function pickRecord(
   );
 }
 
+/**
+ * Catatan yang menunggu perangkat hidup lagi: skrip inject terakhirnya selesai (`last.info` terisi) tetapi perangkat belum
+ * menjawab. Hanya inject TERBARU serial itu yang dihitung, di interface mana pun ia dijalankan.
+ */
+export function awaitingReboot(records: DeviceRecords, serial: string): DeviceRecord | null {
+  const key = normalizeSerial(serial);
+  if (key === '') return null;
+  const latest = records
+    .filter((record) => record.last && normalizeSerial(record.serial) === key)
+    .sort((a, b) => (b.last?.at ?? 0) - (a.last?.at ?? 0))[0];
+  const last = latest?.last;
+  return latest &&
+    last?.outcome === 'failed' &&
+    last.info &&
+    normalizeSerial(last.info.serial) === key
+    ? latest
+    : null;
+}
+
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 const text = (value: unknown): string => (typeof value === 'string' ? value : '');

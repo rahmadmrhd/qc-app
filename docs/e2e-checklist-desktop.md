@@ -368,7 +368,7 @@ Jangan menandai hasil sebelum diuji di komputer Windows nyata dengan perangkat u
 | P4 | Jendela 800×560 dan 1024 px | Tata letak tetap utuh; tidak ada elemen terpotong atau tumpang tindih; tabel dan panel bawah dapat digulir | |
 | P5 | Mode Multi dengan beberapa perangkat: tabel `DataTable`, lalu tab Data perangkat di panel bawah | Tab Data perangkat satu dan sama untuk semua perangkat (bukan sub-tab per perangkat); data berganti mengikuti baris yang dipilih | |
 | P6 | Mode Tunggal: tambah, ubah, dan hapus kredensial tambahan; kredensial bawaan Merk salah, antrean berisi yang benar | Daftar kredensial tampil sebagai daftar username; perubahan tersimpan; inject mencoba antrean dan berhasil dengan kredensial yang benar | |
-| P7 | Inject Tunggal yang berhasil, lalu perangkat berhenti menjawab setelah skrip | Tahap `verifying` tampil; bila SN sudah tercatat, status "Perlu dicek ulang" muncul dan SN tidak hilang dari draft | |
+| P7 | Inject Tunggal yang berhasil, lalu perangkat berhenti menjawab setelah skrip | Tahap `verifying` tampil; bila SN sudah tercatat, status "Perlu dicek ulang" muncul dan SN tidak hilang dari draft; hilang sendiri begitu perangkat terbaca lagi (U10) | |
 | P8 | Pintasan zoom dan Ctrl+B saat fokus di penampil maupun di halaman utama | Ctrl+B dipakai sidebar; pintasan zoom mengikuti aturan bagian O (diteruskan ke jendela utama; penampil mengikuti ukuran barunya) | |
 | P9 | Status bar | Label "Data Item" tampil dan mengikuti pilihan yang sedang aktif | |
 | P10 | Buka penampil pada perangkat dengan halaman yang memuat teks sertifikat | Penampil tidak menampilkan teks sertifikat (hanya halaman perangkat dan keterangan galat yang sudah ada) | |
@@ -445,6 +445,8 @@ Prasyarat: minimal satu Tipe `isCountryLock` aktif terhubung ke Form QC aktif di
 | U7 | Deploy server baru selagi aplikasi terbuka dan senggang | Tampilan berganti sendiri dalam sekitar 1 menit; Merk, Tipe, dan Firmware kembali terisi | |
 | U8 | Ulangi U7 selagi inject berjalan atau form terbuka | Tampilan baru berganti sesudah selesai | |
 | U9 | Batch Multi beberapa perangkat, salah satunya gagal | Satu toast batch dengan jumlah, satu toast untuk yang gagal; pilih baris untuk melihat log SSH-nya | |
+| U10 | Inject Tunggal perangkat yang memulai ulang sesudah skrip, tunggu sampai hidup lagi | Hasil awalnya gagal dan "Perlu dicek ulang", lalu menjadi berhasil dengan negara yang baru; penanda di draft hilang; interface maju bila ada kandidat lain | |
+| U11 | Ulangi U10, tetapi pasang perangkat lain sebelum perangkat pertama hidup lagi | Hasil perangkat pertama tetap gagal; berubah hanya saat perangkat pertama terbaca lagi | |
 | T7 | Ubah pengaturan router di bundel sehingga router belum sinkron | Info Router di bilah status berwarna peringatan "belum sinkron"; tombol terapkan hanya ada di sana | |
 
 ## Pengisian hasil

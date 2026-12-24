@@ -161,7 +161,12 @@ export function ResultPanel(p: {
           </div>
           {p.last.message ? <p className="text-sm break-words">{p.last.message}</p> : null}
           {needsRecheck ? (
-            <p className="text-sm text-warning-text">Serial sudah tercatat, perlu dicek ulang.</p>
+            <p className="text-sm text-warning-text">
+              Serial sudah tercatat, perlu dicek ulang.
+              {p.last.outcome === 'failed'
+                ? ' Hasil menjadi berhasil sendiri begitu perangkat ini terbaca lagi.'
+                : null}
+            </p>
           ) : null}
           {p.last.outcome === 'success' && p.last.device ? (
             <dl className="grid grid-cols-2 gap-3 rounded-md border p-3">

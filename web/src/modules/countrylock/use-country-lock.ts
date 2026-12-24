@@ -36,7 +36,13 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { runBusy } from '@/app/pwa/busy';
 import { firmwaresOf, profileOf } from './lib/bundle-profile';
-import { countryLabel, type DeviceRecord, pickRecord, recordKey } from './lib/device-records';
+import {
+  awaitingReboot,
+  countryLabel,
+  type DeviceRecord,
+  pickRecord,
+  recordKey,
+} from './lib/device-records';
 import { safeErrorMessage, safeLine } from './lib/safe-text';
 import { resolveTypeApplication, type TypeApplication, tipeOptionsFor } from './lib/type-firmware';
 import { useBundle } from './use-bundle';
@@ -48,6 +54,9 @@ import { type UseRouterRotation, useRouterRotation } from './use-router-rotation
 
 /** Jeda sebelum dialog progres menutup sendiri setelah inject sukses/dibatalkan (legacy: 1 detik). */
 export const AUTO_CLOSE_MS = 1000;
+
+/** Interface hanya maju sendiri bila perangkat hidup lagi dalam waktu ini; lebih lama = operator sudah mengerjakan hal lain. */
+const REBOOT_ADVANCE_MS = 10 * 60_000;
 
 export type ProgressStage = Exclude<InjectProgressDto['stage'], 'sending'>;
 
@@ -192,6 +201,10 @@ interface Credentials {
   username: string;
   password: string;
 }
+
+/** Ringkasan inject berhasil; negara hanya disebut bila terbaca sesudah skrip. */
+const successText = (country: string) =>
+  country === '' ? 'Inject berhasil' : `Country berhasil ${country}`;
 
 /** Satu toast untuk satu proses inject: memuat, lalu diganti hasilnya. */
 const INJECT_TOAST = 'country-lock-inject';
@@ -778,6 +791,40 @@ export function useCountryLock(
   }, [bridge, brand, routerHost, apply]);
 
   // --- Inject -----------------------------------------------------------------------------
+  /**
+   * G6 (fase 6 potongan, Task 8): tandai interface yang BARU SELESAI diinject (sebelum rotasi berjalan -- pesan ini soal
+   * interface yang baru selesai, bukan yang akan dituju), lalu bila ada lebih dari satu kandidat, majukan rotasi ke
+   * kandidat berikutnya.
+   */
+  const advanceInterface = useCallback(
+    async (deviceRef: () => DeviceRef) => {
+      const rotation = currentOf(routerRotationRef);
+      const activePort = rotation.status?.activePort ?? null;
+      if (activePort !== null) {
+        setCompletedInterfaces((previous) =>
+          previous.has(activePort) ? previous : new Set(previous).add(activePort),
+        );
+      }
+      if (rotation.candidates.length <= 1) return;
+      const currentIndex = rotation.candidates.indexOf(activePort ?? '');
+      const targetIndex =
+        currentIndex === -1 ? 0 : nextBridgeIndex(currentIndex, rotation.candidates.length, true);
+      const rotationTarget = rotation.candidates[targetIndex];
+      if (rotationTarget === undefined) return;
+      const rotationResult = await rotation.switchTo(rotationTarget);
+      if (!rotationResult.ok) {
+        // Minor (review akhir): "interface tetap di posisi semula" bisa SALAH untuk outcome `verify-failed`
+        // (port mungkin sudah berpindah, hanya verifikasi yang gagal) dan `busy` (bukan soal posisi port
+        // sama sekali) -- pesan netral, arahkan periksa status alih-alih mengklaim keadaan port secara pasti.
+        noteDevice(
+          deviceRef(),
+          'Rotasi otomatis gagal. Cek interface aktif, pindah manual lewat tombol panah bila perlu.',
+        );
+      }
+    },
+    [noteDevice],
+  );
+
   const runInject = useCallback(async () => {
     const start = stateRef.current;
     const brandName = start.brand;
@@ -926,41 +973,20 @@ export function useCountryLock(
         }
       }
 
-      // G6 (fase 6 potongan, Task 8): tandai interface yang BARU SELESAI diinject (sebelum rotasi di bawah
-      // berjalan -- pesan ini soal interface yang baru selesai, bukan yang akan dituju), lalu bila ada lebih dari
-      // satu kandidat, majukan rotasi ke kandidat berikutnya. DI-AWAIT di sini (sebelum `injecting` kembali ke
-      // `false` di bawah) agar Auto Inject tidak mencoba menginject perangkat berikutnya selagi rotasi masih
-      // menulis port router (lihat Catatan await, brief Task 8).
-      const rotation = currentOf(routerRotationRef);
-      const activePort = rotation.status?.activePort ?? null;
-      if (activePort !== null) {
-        setCompletedInterfaces((previous) =>
-          previous.has(activePort) ? previous : new Set(previous).add(activePort),
-        );
-      }
-      if (rotation.candidates.length > 1) {
-        const currentIndex = rotation.candidates.indexOf(activePort ?? '');
-        const targetIndex =
-          currentIndex === -1 ? 0 : nextBridgeIndex(currentIndex, rotation.candidates.length, true);
-        const rotationTarget = rotation.candidates[targetIndex];
-        if (rotationTarget !== undefined) {
-          const rotationResult = await rotation.switchTo(rotationTarget);
-          if (!rotationResult.ok) {
-            // Minor (review akhir): "interface tetap di posisi semula" bisa SALAH untuk outcome `verify-failed`
-            // (port mungkin sudah berpindah, hanya verifikasi yang gagal) dan `busy` (bukan soal posisi port
-            // sama sekali) -- pesan netral, arahkan periksa status alih-alih mengklaim keadaan port secara pasti.
-            noteDevice(
-              deviceRef(),
-              'Rotasi otomatis gagal. Cek interface aktif, pindah manual lewat tombol panah bila perlu.',
-            );
-          }
-        }
-      }
+      // DI-AWAIT sebelum `injecting` kembali ke `false` di bawah agar Auto Inject tidak mencoba menginject perangkat
+      // berikutnya selagi rotasi masih menulis port router (lihat Catatan await, brief Task 8).
+      await advanceInterface(deviceRef);
     } else if (verifyingAdd) {
       reportDraft(added);
     }
     apply({ type: 'inject-done', outcome });
     if (outcome === 'success') setInfo(null); // dibaca ulang pada ping berikutnya
+    if (outcome === 'failed' && verifyingAdd) {
+      // Skrip selesai tetapi perangkat belum menjawab: serial lama dilepas agar perangkat dibaca ulang walau ia hidup lagi
+      // di antara dua ping. Bacaan itulah yang memastikan hasilnya (efek "Inject dipastikan" di bawah).
+      setInfo(null);
+      apply({ type: 'ping-device', ok: stateRef.current.devicePingable, serial: '' });
+    }
     // Dicatat untuk semua hasil, juga kredensial ditolak (dialog progres ditutup, tetapi percobaannya tetap gagal).
     // `info`: hasil baca-ulang verifikasi (butir 64), dari `result` (jembatan baru) atau dari tahap `verifying`
     // yang sudah terlihat (jaring pengaman bila `result.info` entah mengapa tak ikut pada hasil akhir).
@@ -969,9 +995,7 @@ export function useCountryLock(
     const country = outcome === 'success' ? countryLabel(info?.country ?? '') : '';
     const summary =
       outcome === 'success'
-        ? country === ''
-          ? 'Inject berhasil'
-          : `Country berhasil ${country}`
+        ? successText(country)
         : outcome === 'cancelled'
           ? 'Inject dibatalkan'
           : `Inject gagal: ${message}`;
@@ -1046,10 +1070,67 @@ export function useCountryLock(
     credentialQueue.rows,
     updateDevice,
     noteDevice,
+    advanceInterface,
   ]);
 
   /** Tampilan tidak boleh dimuat ulang sendiri sampai hasilnya selesai dicatat, bukan hanya sampai SSH selesai. */
   const injectSafely = useCallback(() => runBusy(runInject), [runInject]);
+
+  // --- Inject dipastikan sesudah perangkat memulai ulang ----------------------------------
+  // Skrip sudah selesai, tetapi perangkat memulai ulang sehingga pembacaan sesudahnya gagal: begitu SN yang sama terbaca
+  // lagi, hasilnya menjadi berhasil. Diturunkan dari catatan perangkat, jadi tetap berlaku sesudah tampilan dimuat ulang.
+  // Harus sebelum efek Auto Inject: serialnya ditandai selesai lebih dulu.
+  useEffect(() => {
+    if (info === null || state.injecting || draft.status !== 'ready') return;
+    const record = awaitingReboot(records, info.serial);
+    if (!record?.last) return;
+    const { last } = record;
+    const now = Date.now();
+    const country = countryLabel(info.country);
+    const summary = successText(country);
+    injectedSerialsRef.current.add(normalizeSerial(info.serial));
+    updateDevice(record, (current) => ({
+      info,
+      last: {
+        ...last,
+        outcome: 'success',
+        at: now,
+        message: 'Perangkat terbaca lagi sesudah memulai ulang',
+        info,
+      },
+      log: [...current.log, logLine(summary)],
+    }));
+    setProgress((current) => (current?.running ? current : null));
+    toast.success(summary, {
+      id: INJECT_TOAST,
+      description: [info.model, info.serial].filter((part) => part !== '').join(' · '),
+      duration: 5_000,
+      closeButton: true,
+    });
+    void runBusy(async () => {
+      const key = normalizeSerial(info.serial);
+      const inject = draft.rows.find((row) => row.serial === key)?.inject;
+      if (inject) {
+        await draft
+          .recordInject(info.serial, {
+            ...inject,
+            outcome: 'success',
+            at: new Date(now).toISOString(),
+            model: injectText(info.model),
+            country: injectText(country),
+          })
+          .catch(() => undefined);
+      }
+      const rotation = currentOf(routerRotationRef);
+      if (
+        now - last.at <= REBOOT_ADVANCE_MS &&
+        !rotation.switching &&
+        (rotation.status?.activePort ?? '') === record.interface
+      ) {
+        await advanceInterface(() => record);
+      }
+    });
+  }, [info, state.injecting, draft, records, updateDevice, advanceInterface]);
 
   // --- Auto inject ------------------------------------------------------------------------
   useEffect(() => {

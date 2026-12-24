@@ -417,6 +417,151 @@ describe('Task 9: SN-lebih-awal (butir 64)', () => {
   });
 });
 
+describe('hasil gagal karena perangkat memulai ulang (keputusan pemilik 2026-12-24)', () => {
+  const BEFORE = { model: 'RB941', serial: 'ABC123', country: 'united states' };
+  const REBOOT_FAILED = 'Perangkat tidak menjawab setelah skrip berjalan';
+
+  /** Skrip selesai, lalu perangkat memulai ulang: `run` gagal membawa info lama dan ping putus sampai `boot`. */
+  async function injectThenReboot(
+    options: { scriptDone?: boolean; rotation?: FakeOverrides['routerRotation'] } = {},
+  ) {
+    const device = { up: true, info: BEFORE };
+    const holder: { bridge?: ReturnType<typeof createFakeBridge> } = {};
+    let injects = 0;
+    const bridge = createFakeBridge({
+      device: {
+        ping: async () => ({
+          ok: device.up,
+          kind: device.up ? ('success' as const) : ('timeout' as const),
+        }),
+        readInfo: async () => ({ ok: true as const, info: device.info }),
+      },
+      inject: {
+        run: async (req) => {
+          injects += 1;
+          device.up = false;
+          if (options.scriptDone === false) {
+            return { ok: false, stage: 'failed', message: 'Sambungan ke perangkat terputus' };
+          }
+          holder.bridge?.emitProgress(
+            { stage: 'verifying', message: 'Memverifikasi...', info: BEFORE },
+            req.id,
+          );
+          return { ok: false, stage: 'failed', message: REBOOT_FAILED, info: BEFORE };
+        },
+      },
+      ...(options.rotation ? { routerRotation: options.rotation } : {}),
+    });
+    holder.bridge = bridge;
+    const mount = () =>
+      renderHook(() => {
+        const draft = useDraftRows(bridge);
+        return { draft, lock: useCountryLock(bridge, draft) };
+      });
+    const select = async (hook: ReturnType<typeof mount>) => {
+      await waitFor(() => expect(hook.result.current.lock.bundle).not.toBeNull());
+      act(() => hook.result.current.lock.actions.select(FAKE_MIKROTIK_BRAND_ID, 'AC'));
+    };
+    const hook = mount();
+    await select(hook);
+    await waitFor(() => expect(hook.result.current.lock.state.serial).toBe('ABC123'));
+    if (options.rotation) {
+      await waitFor(() =>
+        expect(hook.result.current.lock.routerRotation.status?.activePort).toBe('ether2'),
+      );
+    }
+    act(() => hook.result.current.lock.actions.inject());
+    await waitFor(() => expect(hook.result.current.lock.lastResult?.outcome).toBe('failed'));
+    return {
+      ...hook,
+      mount,
+      select,
+      injects: () => injects,
+      boot: (info: typeof BEFORE) => {
+        device.info = info;
+        device.up = true;
+      },
+    };
+  }
+
+  test('perangkat hidup lagi dengan SN sama: hasil, draft, dan log menjadi berhasil', async () => {
+    const { result, boot, injects } = await injectThenReboot();
+    expect(result.current.draft.needsRecheck.has('ABC123')).toBe(true);
+    act(() => result.current.lock.actions.toggleAuto(true));
+    boot({ ...BEFORE, country: 'indonesia' });
+    await waitFor(() => expect(result.current.lock.lastResult?.outcome).toBe('success'), {
+      timeout: 8000,
+    });
+    expect(result.current.lock.lastResult?.info?.country).toBe('indonesia');
+    await waitFor(() => expect(result.current.draft.needsRecheck.size).toBe(0));
+    expect(result.current.draft.rows).toHaveLength(1);
+    expect(result.current.draft.rows[0]?.inject).toMatchObject({
+      outcome: 'success',
+      country: 'Indonesia',
+    });
+    expect(result.current.lock.device?.log.map((line) => line.text)).toContain(
+      'Country berhasil Indonesia',
+    );
+    // Auto Inject tidak mengulang perangkat yang baru dipastikan berhasil.
+    expect(injects()).toBe(1);
+  }, 15_000);
+
+  test('perangkat lain yang tersambung (SN berbeda) tidak mengubah hasil gagal', async () => {
+    const { result, boot } = await injectThenReboot();
+    boot({ ...BEFORE, serial: 'XYZ999', country: 'indonesia' });
+    await waitFor(() => expect(result.current.lock.state.serial).toBe('XYZ999'), {
+      timeout: 8000,
+    });
+    expect(result.current.draft.needsRecheck.has('ABC123')).toBe(true);
+    expect(result.current.draft.rows[0]?.inject?.outcome).toBe('failed');
+  }, 15_000);
+
+  test('skrip tidak selesai: SN sama yang hidup lagi sesudah memulai ulang tetap gagal', async () => {
+    const { result, boot } = await injectThenReboot({ scriptDone: false });
+    await waitFor(() => expect(result.current.lock.state.serial).toBe(''), { timeout: 8000 });
+    boot({ ...BEFORE, country: 'indonesia' });
+    await waitFor(() => expect(result.current.lock.state.serial).toBe('ABC123'), {
+      timeout: 8000,
+    });
+    expect(result.current.lock.lastResult?.outcome).toBe('failed');
+  }, 20_000);
+
+  test('tampilan dimuat ulang selagi perangkat memulai ulang: tetap dipastikan sesudahnya', async () => {
+    const first = await injectThenReboot();
+    await waitFor(() => expect(isSafeToReload()).toBe(true));
+    first.unmount();
+    const second = first.mount();
+    await first.select(second);
+    first.boot({ ...BEFORE, country: 'indonesia' });
+    await waitFor(() => expect(second.result.current.lock.lastResult?.outcome).toBe('success'), {
+      timeout: 8000,
+    });
+    await waitFor(() =>
+      expect(second.result.current.draft.rows[0]?.inject?.outcome).toBe('success'),
+    );
+  }, 15_000);
+
+  test('sesudah dipastikan berhasil, interface maju seperti inject yang langsung berhasil', async () => {
+    const switchCalls: string[] = [];
+    let activePort = 'ether2';
+    const { result, boot } = await injectThenReboot({
+      rotation: {
+        candidates: async () => ({ computerPort: null, selected: ['ether2', 'ether3'] }),
+        status: async () => ({ activePort, switching: false, drift: 'none', journal: null }),
+        switchTo: async (_brandId, target) => {
+          switchCalls.push(target);
+          activePort = target;
+          return { ok: true, active: target };
+        },
+      },
+    });
+    expect(switchCalls).toEqual([]);
+    boot({ ...BEFORE, country: 'indonesia' });
+    await waitFor(() => expect(switchCalls).toEqual(['ether3']), { timeout: 8000 });
+    expect(result.current.lock.completedInterfaces.has('ether2')).toBe(true);
+  }, 15_000);
+});
+
 describe('Task 8: rotasi otomatis pasca-inject sukses (G6, fase 6 potongan)', () => {
   test('inject tunggal sukses, Single mode, 3 kandidat: switchTo dipanggil dengan kandidat berikutnya', async () => {
     const switchCalls: string[] = [];
