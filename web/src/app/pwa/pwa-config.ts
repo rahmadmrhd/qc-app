@@ -13,6 +13,12 @@ export { SERVER_PATH_DENYLIST };
 export const PRECACHE_MAX_FILE_BYTES = 1_000_000;
 
 /**
+ * Naikkan setiap kali gambar ikon berganti: PWA yang sudah terpasang hanya memperbarui ikonnya bila alamat ikon di
+ * manifest berubah, bukan bila isi berkasnya saja yang berubah.
+ */
+const ICON_VERSION = '?v=2';
+
+/**
  * Konfigurasi `vite-plugin-pwa` (Workbox `generateSW`) di satu tempat.
  *
  * Titik perluasan: skrip service worker tambahan (mis. penanganan pesan atau fitur Fase 2) ditambahkan lewat
@@ -41,10 +47,20 @@ export const pwaOptions: Partial<VitePWAOptions> = {
     theme_color: THEME_COLORS.light,
     background_color: THEME_COLORS.light,
     icons: [
-      { src: '/icons/icon-192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
-      { src: '/icons/icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },
       {
-        src: '/icons/icon-maskable-512.png',
+        src: `/icons/icon-192.png${ICON_VERSION}`,
+        sizes: '192x192',
+        type: 'image/png',
+        purpose: 'any',
+      },
+      {
+        src: `/icons/icon-512.png${ICON_VERSION}`,
+        sizes: '512x512',
+        type: 'image/png',
+        purpose: 'any',
+      },
+      {
+        src: `/icons/icon-maskable-512.png${ICON_VERSION}`,
         sizes: '512x512',
         type: 'image/png',
         purpose: 'maskable',

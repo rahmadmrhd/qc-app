@@ -3,7 +3,8 @@
  * dan huruf C yang saling mengait seperti rantai, palet "Grafit + biru". Tanpa dependensi (rasterisasi supersampling
  * atas bentuk geometris + enkoder PNG `node:zlib`). Ikon desktop (`make-desktop-icon.ts`) memakai logo yang sama.
  *
- * Nama berkas dan ukuran harus tetap sama (dijaga `scripts/verify-dist.ts`).
+ * Nama berkas dan ukuran harus tetap sama (dijaga `scripts/verify-dist.ts`); bila gambarnya berganti, naikkan
+ * `ICON_VERSION` di `web/src/app/pwa/pwa-config.ts` agar PWA yang sudah terpasang ikut memperbarui ikonnya.
  *
  * Jalankan: `bun run scripts/make-pwa-icons.ts` (menulis ke `web/public/`).
  */
